@@ -6,6 +6,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"os"
 	"os/exec"
 	"strings"
 	"time"
@@ -116,10 +117,19 @@ func trimPrefix(prefix, path string) (string, bool) {
 
 // run executes git in the project directory and returns its output.
 func (r *Repo) run(args ...string) ([]byte, error) {
+	return r.runEnv(nil, args...)
+}
+
+// runEnv executes git with extra environment entries, which is how replay
+// pins commit dates.
+func (r *Repo) runEnv(extra []string, args ...string) ([]byte, error) {
 	ctx, cancel := context.WithTimeout(context.Background(), timeout)
 	defer cancel()
 	cmd := exec.CommandContext(ctx, "git", args...) //nolint:gosec // arguments are fixed subcommands, not shell input
 	cmd.Dir = r.Dir
+	if len(extra) > 0 {
+		cmd.Env = append(os.Environ(), extra...)
+	}
 	out, err := cmd.Output()
 	if err != nil {
 		if exitErr, ok := errors.AsType[*exec.ExitError](err); ok {
@@ -133,4 +143,21 @@ func (r *Repo) run(args ...string) ([]byte, error) {
 		return nil, fmt.Errorf("git %s: %w", strings.Join(args, " "), err)
 	}
 	return out, nil
+}
+
+// runOptional runs git and reports a non-zero exit as "not found" rather than
+// an error. It is for queries such as `rev-parse --verify --quiet`.
+func (r *Repo) runOptional(args ...string) ([]byte, bool, error) {
+	ctx, cancel := context.WithTimeout(context.Background(), timeout)
+	defer cancel()
+	cmd := exec.CommandContext(ctx, "git", args...) //nolint:gosec // arguments are fixed subcommands, not shell input
+	cmd.Dir = r.Dir
+	out, err := cmd.Output()
+	if err == nil {
+		return out, true, nil
+	}
+	if _, ok := errors.AsType[*exec.ExitError](err); ok {
+		return nil, false, nil
+	}
+	return nil, false, fmt.Errorf("git %s: %w", strings.Join(args, " "), err)
 }

@@ -140,6 +140,51 @@ func TestTodoValidate(t *testing.T) {
 	}
 }
 
+func TestSetTaskDone(t *testing.T) {
+	t.Parallel()
+	body := "# Design\n\n## TODO\n\n### Phase 1: One\n- [ ] First\n- [ ] Docs: none (test)\n\n" +
+		"### Phase 2: Two\n- [ ] Second\n- [ ] Docs: none (test)\n"
+
+	updated, found, err := change.SetTaskDone(body, 2, "Second", true)
+	require.NoError(t, err)
+	require.True(t, found)
+	assert.Contains(t, updated, "- [x] Second")
+	assert.Contains(t, updated, "- [ ] First", "another phase is untouched")
+	assert.Contains(t, updated, "- [ ] Docs: none (test)")
+
+	reverted, found, err := change.SetTaskDone(updated, 2, "  Second  ", false)
+	require.NoError(t, err)
+	require.True(t, found)
+	assert.Contains(t, reverted, "- [ ] Second", "text matching ignores extra whitespace")
+	assert.NotContains(t, reverted, "- [x]")
+
+	_, found, err = change.SetTaskDone(body, 1, "Second", true)
+	require.NoError(t, err)
+	assert.False(t, found, "a task is matched within its phase")
+
+	unchanged, found, err := change.SetTaskDone(body, 1, "First", false)
+	require.NoError(t, err)
+	assert.True(t, found)
+	assert.Equal(t, body, unchanged)
+}
+
+func TestRevertTicks(t *testing.T) {
+	t.Parallel()
+	before := "# Design\n\n## TODO\n\n### Phase 1: One\n- [x] Already done\n- [ ] Open\n"
+	after := "# Design\n\n## TODO\n\n### Phase 1: One\n- [x] Already done\n- [x] Open\n"
+
+	body, reverted, err := change.RevertTicks(before, after)
+	require.NoError(t, err)
+	assert.Equal(t, []string{"Open"}, reverted)
+	assert.Contains(t, body, "- [x] Already done")
+	assert.Contains(t, body, "- [ ] Open")
+
+	body, reverted, err = change.RevertTicks(before, before)
+	require.NoError(t, err)
+	assert.Empty(t, reverted)
+	assert.Equal(t, before, body)
+}
+
 func TestNormalizeTaskText(t *testing.T) {
 	t.Parallel()
 	assert.Equal(t, "Add the limit middleware", change.NormalizeTaskText("  Add the   limit\nmiddleware "))

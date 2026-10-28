@@ -27,7 +27,9 @@ version, which the release stamps into the binary.
 | `good-vibes propose <slug> [--title <title>]` | Scaffolds `changes/<slug>/proposal.md` |
 | `good-vibes accept <slug> --by <names> --in <url>` | Records `accepted_by`, `accepted_at`, and `accepted_in` |
 | `good-vibes design <slug>` | Scaffolds a missing design, or validates the TODO grammar and marks it designed |
-| `good-vibes implement <slug> [--harness <name>] [--print]` | Starts one interactive harness session for the next phase |
+| `good-vibes implement <slug> [--harness <name>] [--mode <name>] [--resume] [--print]` | Starts one session or an orchestrated run |
+| `good-vibes commit <slug> [--per task\|phase\|squash] [--sign]` | Turns a run's checkpoints into real commits |
+| `good-vibes sign <slug>` | Replays a run's commits with signing on |
 | `good-vibes status [slug]` | Lists active changes, or shows one change's detail |
 | `good-vibes check [slug]` | Validates changes and docs; exits non-zero on errors |
 | `good-vibes done <slug> [--force]` | Writes the ADR, marks the proposal done, and archives the folder |
@@ -38,6 +40,16 @@ existing ADR. The ADR lands at `docs/decisions/<slug>.md` with the doc id `adr-<
 `implement` runs the next phase with an unfinished task. The harness comes from `--harness`, else
 `default_harness`. `--print` writes the prompt and leaves the status alone; a real run marks the change
 `implementing`. See [implement sessions](../concepts/implement-sessions.md).
+
+With `--mode` or `implement.mode`, `implement` starts an orchestrated run: a worktree, a worker, verify, and
+reviewers, task by task. `--resume` continues a stopped run, and `--print` resolves the mode and prints the
+roles, rounds, and next task without creating one. See [orchestrated runs](../concepts/orchestrated-runs.md).
+
+`commit` turns the checkpoints an orchestrated run wrote into real commits. `--per task` writes one commit per
+approved task, `--per phase` one per phase, and `--per squash` one for the whole run. Replaying is idempotent:
+the branch is rebuilt from the run's base, so a second call with the same grouping leaves the same history.
+`--sign` signs the commits; without it, signing follows `implement.commit`. `sign` replays with signing on and
+keeps the last grouping. Both refuse while a run is `running`.
 
 ## Docs
 

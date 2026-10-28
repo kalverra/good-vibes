@@ -7,6 +7,7 @@ import (
 	"io/fs"
 	"os"
 	"path/filepath"
+	"strings"
 
 	"github.com/spf13/cobra"
 
@@ -65,6 +66,9 @@ func (c *command) runInit(harnesses []string, force bool) error {
 	if err := w.writeFile(filepath.Join(dir, "AGENTS.md"), templates.TemplateAgents); err != nil {
 		return err
 	}
+	if err := w.ensureGitignore(); err != nil {
+		return err
+	}
 	if err := w.writeSkills(); err != nil {
 		return err
 	}
@@ -92,11 +96,62 @@ func (c *command) runInit(harnesses []string, force bool) error {
 	return nil
 }
 
-// validateHarnesses rejects harness names this release cannot link.
+// gitignoreEntries are the paths good-vibes owns and git must not see.
+var gitignoreEntries = []string{".good-vibes/", "good-vibes.local.toml"}
+
+// ensureGitignore keeps runtime state out of commits. It creates the file when
+// it is missing and appends only the entries the project does not have.
+func (w *initWriter) ensureGitignore() error {
+	path := filepath.Join(w.dir, ".gitignore")
+	content, err := os.ReadFile(path) //nolint:gosec // project file
+	if err != nil && !errors.Is(err, fs.ErrNotExist) {
+		return fmt.Errorf("read .gitignore: %w", err)
+	}
+	lines := strings.Split(string(content), "\n")
+	have := make(map[string]bool, len(lines))
+	for _, line := range lines {
+		have[strings.TrimSpace(line)] = true
+	}
+	var missing []string
+	for _, entry := range gitignoreEntries {
+		if !have[entry] {
+			missing = append(missing, entry)
+		}
+	}
+	if len(missing) == 0 {
+		writef(w.out, "unchanged .gitignore (ignores run state)\n")
+		return nil
+	}
+
+	var body strings.Builder
+	body.Write(content)
+	if len(content) > 0 && !strings.HasSuffix(string(content), "\n") {
+		body.WriteString("\n")
+	}
+	if len(content) > 0 {
+		body.WriteString("\n")
+	}
+	body.WriteString("# good-vibes runtime state\n")
+	for _, entry := range missing {
+		body.WriteString(entry)
+		body.WriteString("\n")
+	}
+	if err := fsx.WriteFile(path, []byte(body.String())); err != nil {
+		return fmt.Errorf("write .gitignore: %w", err)
+	}
+	if len(content) == 0 {
+		writef(w.out, "created  .gitignore\n")
+	} else {
+		writef(w.out, "updated  .gitignore\n")
+	}
+	return nil
+}
+
+// validateHarnesses rejects harness names init cannot link skills for.
 func validateHarnesses(harnesses []string) error {
 	for _, name := range harnesses {
 		if name != claudeHarness {
-			return fmt.Errorf("unsupported harness %q: supported harnesses are %s", name, claudeHarness)
+			return fmt.Errorf("unsupported harness %q for skill links: init supports %s", name, claudeHarness)
 		}
 	}
 	return nil

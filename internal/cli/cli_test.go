@@ -29,6 +29,8 @@ type harness struct {
 	version string
 	// adapter, when set, replaces the built-in harness registry.
 	adapter agent.Adapter
+	// opts records the options the command passed to the registry.
+	opts agent.Options
 }
 
 func newHarness(t *testing.T) *harness {
@@ -51,7 +53,10 @@ func (h *harness) run(args ...string) error {
 		Now:        func() time.Time { return fixedNow },
 	}
 	if h.adapter != nil {
-		app.Harnesses = func(string) (agent.Adapter, error) { return h.adapter, nil }
+		app.Harnesses = func(_ string, opts agent.Options) (agent.Adapter, error) {
+			h.opts = opts
+			return h.adapter, nil
+		}
 	}
 	root := cli.New(app)
 	root.SetArgs(args)
@@ -92,6 +97,11 @@ func TestInitCreatesProject(t *testing.T) {
 	assert.FileExists(t, h.path("changes/archive/.gitkeep"))
 	assert.FileExists(t, h.path("docs/runbooks/.gitkeep"))
 
+	ignore, err := os.ReadFile(h.path(".gitignore"))
+	require.NoError(t, err)
+	assert.Contains(t, string(ignore), ".good-vibes/")
+	assert.Contains(t, string(ignore), "good-vibes.local.toml")
+
 	target, err := os.Readlink(h.path(".claude/skills/propose"))
 	require.NoError(t, err)
 	assert.Equal(t, filepath.Join("..", "..", ".agents", "skills", "propose"), target)
@@ -105,6 +115,26 @@ func TestInitSecondRunSkips(t *testing.T) {
 	out := h.mustRun("init")
 	assert.Contains(t, out, "skipped  good-vibes.toml (exists)")
 	assert.Contains(t, out, "skipped  AGENTS.md (exists)")
+}
+
+func TestInitKeepsGitignore(t *testing.T) {
+	t.Parallel()
+	h := newHarness(t)
+	require.NoError(t, fsx.WriteFile(h.path(".gitignore"), []byte("/dist/\n")))
+
+	out := h.mustRun("init")
+
+	assert.Contains(t, out, "updated  .gitignore")
+	content, err := os.ReadFile(h.path(".gitignore"))
+	require.NoError(t, err)
+	assert.Contains(t, string(content), "/dist/")
+	assert.Contains(t, string(content), ".good-vibes/")
+
+	out = h.mustRun("init")
+	assert.Contains(t, out, "unchanged .gitignore")
+	content, err = os.ReadFile(h.path(".gitignore"))
+	require.NoError(t, err)
+	assert.Equal(t, 1, strings.Count(string(content), ".good-vibes/"))
 }
 
 func TestInitForceOverwrites(t *testing.T) {

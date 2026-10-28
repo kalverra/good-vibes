@@ -1,0 +1,515 @@
+package orchestrate_test
+
+import (
+	"context"
+	"errors"
+	"fmt"
+	"os"
+	"os/exec"
+	"path/filepath"
+	"strings"
+	"sync"
+	"testing"
+	"time"
+
+	"github.com/stretchr/testify/assert"
+	"github.com/stretchr/testify/require"
+
+	"github.com/kalverra/good-vibes/internal/config"
+	"github.com/kalverra/good-vibes/internal/fsx"
+	"github.com/kalverra/good-vibes/internal/harness"
+	"github.com/kalverra/good-vibes/internal/orchestrate"
+)
+
+const runSlug = "rate-limit-api"
+
+const runDesign = `# Design: Rate limit the API
+
+## Context
+
+Traffic is uneven.
+
+## Approach
+
+Count per key.
+
+## Risks
+
+Limits can be too tight.
+
+## TODO
+
+### Phase 1: Storage
+
+- [ ] First task
+- [ ] Docs: none (test)
+
+### Phase 2: API
+
+- [ ] Second task
+- [ ] Docs: none (test)
+`
+
+// fakeHarness answers worker and reviewer turns without a model.
+type fakeHarness struct {
+	mu            sync.Mutex
+	workerCalls   int
+	reviewerCalls int
+	onWorker      func(f *fakeHarness, req harness.Request) error
+	onReviewer    func(f *fakeHarness, path string) error
+}
+
+func (f *fakeHarness) Name() string { return "fake" }
+
+func (f *fakeHarness) Run(_ context.Context, req harness.Request) (harness.Result, error) {
+	review := strings.HasPrefix(req.Prompt, "# Review")
+	f.mu.Lock()
+	var count int
+	if review {
+		f.reviewerCalls++
+		count = f.reviewerCalls
+	} else {
+		f.workerCalls++
+		count = f.workerCalls
+	}
+	f.mu.Unlock()
+
+	if review {
+		path := verdictPath(req.Prompt)
+		if path == "" {
+			return harness.Result{}, errors.New("prompt has no verdict path")
+		}
+		if f.onReviewer != nil {
+			if err := f.onReviewer(f, path); err != nil {
+				return harness.Result{}, err
+			}
+		}
+		if _, err := os.Stat(path); errors.Is(err, os.ErrNotExist) {
+			if err := approveReview(path); err != nil {
+				return harness.Result{}, err
+			}
+		}
+		return harness.Result{Session: "review-session"}, nil
+	}
+
+	if f.onWorker != nil {
+		if err := f.onWorker(f, req); err != nil {
+			return harness.Result{}, err
+		}
+	}
+	if strings.Contains(req.Prompt, "# Finish phase") {
+		path := handoffPath(req.Prompt)
+		if path != "" {
+			if _, err := os.Stat(path); errors.Is(err, os.ErrNotExist) {
+				if err := fsx.WriteFile(path, []byte("# Phase handoff\n\n## Done\n\nWork landed.\n")); err != nil {
+					return harness.Result{}, err
+				}
+			}
+		}
+	} else {
+		if err := fsx.WriteFile(
+			filepath.Join(req.Dir, "work.txt"),
+			[]byte(fmt.Sprintf("worker round %d\n", count)),
+		); err != nil {
+			return harness.Result{}, err
+		}
+	}
+	return harness.Result{Session: "worker-session"}, nil
+}
+
+// workerCount returns the number of worker turns so far.
+func (f *fakeHarness) workerCount() int {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	return f.workerCalls
+}
+
+// reviewerCount returns the number of reviewer turns so far.
+func (f *fakeHarness) reviewerCount() int {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	return f.reviewerCalls
+}
+
+// approveReview writes an approving verdict.
+func approveReview(path string) error {
+	return writeVerdict(path, "approve", "")
+}
+
+// writeVerdict writes a verdict file with optional findings.
+func writeVerdict(path, verdict, findings string) error {
+	body := fmt.Sprintf("---\nverdict: %s\nreviewer: fake\n---\n# Review\n\n%s\n", verdict, findings)
+	return fsx.WriteFile(path, []byte(body))
+}
+
+// verdictPath extracts the path a reviewer prompt asks for.
+func verdictPath(prompt string) string {
+	for _, marker := range []string{
+		"Write exactly this file and nothing else: ",
+		"Write exactly this file: ",
+	} {
+		if _, after, ok := strings.Cut(prompt, marker); ok {
+			line, _, _ := strings.Cut(after, "\n")
+			return strings.TrimSpace(line)
+		}
+	}
+	return ""
+}
+
+// handoffPath extracts the path a handoff prompt asks for.
+func handoffPath(prompt string) string {
+	if _, after, ok := strings.Cut(prompt, "1. Write "); ok {
+		if before, _, ok := strings.Cut(after, " with these sections:"); ok {
+			return strings.TrimSpace(before)
+		}
+	}
+	return ""
+}
+
+// newRunProject creates a git project with a designed change.
+func newRunProject(t *testing.T) (string, config.Config) {
+	t.Helper()
+	dir := t.TempDir()
+	require.NoError(t, fsx.WriteFile(filepath.Join(dir, "changes", runSlug, "proposal.md"), []byte(`---
+slug: rate-limit-api
+status: designed
+created: "2026-10-28"
+---
+# Rate limit the API
+
+## Why
+
+Clients hammer the API.
+
+## Problem
+
+One client starves the rest.
+
+## Decision
+
+Add per-key limits.
+`)))
+	require.NoError(t, fsx.WriteFile(filepath.Join(dir, "changes", runSlug, "design.md"), []byte(runDesign)))
+	gitRun(t, dir, "init", "-q")
+	gitRun(t, dir, "add", "-A")
+	gitRun(t, dir, "commit", "-q", "-m", "base")
+
+	loaded, err := config.Load(config.Options{
+		Dir:            dir,
+		UserConfigPath: filepath.Join(dir, "absent.toml"),
+		Environ:        []string{},
+	})
+	require.NoError(t, err)
+	cfg := loaded.Config
+	cfg.DefaultHarness = "fake"
+	cfg.Implement.Mode = "balanced"
+	cfg.Implement.CallTimeout = "10s"
+	return dir, cfg
+}
+
+// startRun starts a run against a fake harness.
+func startRun(
+	t *testing.T,
+	dir string,
+	cfg config.Config,
+	fake *fakeHarness,
+	resume bool,
+) (*orchestrate.Run, string, error) {
+	t.Helper()
+	var out strings.Builder
+	run, err := orchestrate.Start(context.Background(), orchestrate.Options{
+		ProjectDir: dir,
+		Config:     cfg,
+		Slug:       runSlug,
+		Mode:       "balanced",
+		Resume:     resume,
+		Harness: func(string, harness.Options) (harness.Adapter, error) {
+			return fake, nil
+		},
+		Now:    func() time.Time { return fixedNow },
+		Stdout: &out,
+		Stderr: &out,
+	})
+	return run, out.String(), err
+}
+
+// runWorktree is the worktree path for the default slug.
+func runWorktree(t *testing.T, dir string) string {
+	t.Helper()
+	return filepath.Join(dir, ".good-vibes", "worktrees", runSlug)
+}
+
+// readDesign reads a design file.
+func readDesign(t *testing.T, path string) string {
+	t.Helper()
+	content, err := os.ReadFile(path) //nolint:gosec // test temp dir
+	require.NoError(t, err)
+	return string(content)
+}
+
+func TestRunApprovesEveryTask(t *testing.T) {
+	t.Parallel()
+	dir, cfg := newRunProject(t)
+	fake := &fakeHarness{}
+
+	run, output, err := startRun(t, dir, cfg, fake, false)
+	require.NoError(t, err, output)
+	assert.Equal(t, orchestrate.Done, run.Status)
+	require.Len(t, run.Checkpoints, 4)
+	assert.Equal(t, "task-1", run.Checkpoints[0].Name)
+	assert.Equal(t, "task-4", run.Checkpoints[3].Name)
+
+	worktree := runWorktree(t, dir)
+	workDesign := readDesign(t, filepath.Join(worktree, "changes", runSlug, "design.md"))
+	assert.NotContains(t, workDesign, "- [ ]")
+	assert.Contains(t, workDesign, "- [x] First task")
+
+	mainDesign := readDesign(t, filepath.Join(dir, "changes", runSlug, "design.md"))
+	assert.Contains(t, mainDesign, "- [ ] First task", "the worktree is the truth during a run")
+
+	handoff := readDesign(t, filepath.Join(worktree, "changes", runSlug, "handoffs", "phase-2.md"))
+	assert.Contains(t, handoff, "## Run log")
+	assert.Contains(t, handoff, "## Reviewer check")
+	assert.Equal(t, 6, fake.reviewerCount(), "each task and each handoff gets a review")
+
+	transcripts, err := os.ReadDir(filepath.Join(dir, ".good-vibes", "runs", run.ID))
+	require.NoError(t, err)
+	var names []string
+	for _, entry := range transcripts {
+		names = append(names, entry.Name())
+	}
+	assert.Contains(t, names, "state.json")
+	assert.Contains(t, strings.Join(names, ","), "worker-p1-t1-r1.log")
+	assert.Contains(t, strings.Join(names, ","), "review-t1-r1-1.md")
+}
+
+func TestRunBlockerThenApprove(t *testing.T) {
+	t.Parallel()
+	dir, cfg := newRunProject(t)
+	fake := &fakeHarness{}
+	first := true
+	fake.onReviewer = func(_ *fakeHarness, path string) error {
+		if !first {
+			return nil
+		}
+		first = false
+		return writeVerdict(path, "changes", "- blocker: the first attempt is wrong")
+	}
+
+	run, output, err := startRun(t, dir, cfg, fake, false)
+	require.NoError(t, err, output)
+	assert.Equal(t, orchestrate.Done, run.Status)
+	assert.GreaterOrEqual(t, fake.workerCount(), 5, "the first task runs twice, plus the other tasks and handoffs")
+}
+
+func TestRunNitOnlyApproves(t *testing.T) {
+	t.Parallel()
+	dir, cfg := newRunProject(t)
+	fake := &fakeHarness{}
+	fake.onReviewer = func(_ *fakeHarness, path string) error {
+		return writeVerdict(path, "approve", "- nit: rename the helper")
+	}
+
+	run, output, err := startRun(t, dir, cfg, fake, false)
+	require.NoError(t, err, output)
+	assert.Equal(t, orchestrate.Done, run.Status)
+	assert.NotEmpty(t, run.Nits)
+	assert.Contains(t, strings.Join(run.Nits, "\n"), "rename the helper")
+	assert.Equal(t, 6, fake.workerCount(), "nits do not add rounds")
+}
+
+func TestRunStopsAtMaxRounds(t *testing.T) {
+	t.Parallel()
+	dir, cfg := newRunProject(t)
+	cfg.Implement.Modes = map[string]config.ModeConfig{
+		"strict": {Extends: "balanced", MaxRounds: 2},
+	}
+	fake := &fakeHarness{}
+	fake.onReviewer = func(_ *fakeHarness, path string) error {
+		return writeVerdict(path, "changes", "- blocker: never good enough")
+	}
+	var out strings.Builder
+	run, err := orchestrate.Start(context.Background(), orchestrate.Options{
+		ProjectDir: dir,
+		Config:     cfg,
+		Slug:       runSlug,
+		Mode:       "strict",
+		Harness: func(string, harness.Options) (harness.Adapter, error) {
+			return fake, nil
+		},
+		Now:    func() time.Time { return fixedNow },
+		Stdout: &out,
+	})
+	require.ErrorIs(t, err, orchestrate.ErrStopped)
+	require.NotNil(t, run)
+	assert.Equal(t, orchestrate.Stopped, run.Status)
+	assert.Contains(t, run.StopReason, "max rounds")
+	assert.Equal(t, 2, fake.workerCount())
+
+	stored, loadErr := orchestrate.NewStore(dir).Latest(runSlug)
+	require.NoError(t, loadErr)
+	assert.Equal(t, orchestrate.Stopped, stored.Status)
+	assert.Equal(t, 3, stored.Round, "the next attempt would be round 3")
+}
+
+func TestRunVerifyFailureSendsFeedback(t *testing.T) {
+	t.Parallel()
+	dir, cfg := newRunProject(t)
+	cfg.Implement.Verify = []string{"test -f pass.txt"}
+	fake := &fakeHarness{}
+	fake.onWorker = func(f *fakeHarness, req harness.Request) error {
+		if strings.Contains(req.Prompt, "# Finish phase") || f.workerCount() < 2 {
+			return nil
+		}
+		return fsx.WriteFile(filepath.Join(req.Dir, "pass.txt"), []byte("ok\n"))
+	}
+
+	run, output, err := startRun(t, dir, cfg, fake, false)
+	require.NoError(t, err, output)
+	assert.Equal(t, orchestrate.Done, run.Status)
+	assert.GreaterOrEqual(t, fake.workerCount(), 6)
+
+	feedback := readDesign(t, filepath.Join(dir, ".good-vibes", "runs", run.ID, "verify-r1.log"))
+	assert.Contains(t, feedback, "$ test -f pass.txt")
+}
+
+func TestRunResetsTicksAndCommits(t *testing.T) {
+	t.Parallel()
+	dir, cfg := newRunProject(t)
+	base := gitOutput(t, dir, "rev-parse", "HEAD")
+	fake := &fakeHarness{}
+	fake.onWorker = func(_ *fakeHarness, req harness.Request) error {
+		if strings.Contains(req.Prompt, "# Finish phase") {
+			return nil
+		}
+		designPath := filepath.Join(req.Dir, "changes", runSlug, "design.md")
+		body := readDesign(t, designPath)
+		body = strings.Replace(body, "- [ ] Docs: none (test)", "- [x] Docs: none (test)", 1)
+		if err := fsx.WriteFile(designPath, []byte(body)); err != nil {
+			return err
+		}
+		gitRun(t, req.Dir, "add", "-A")
+		gitRun(t, req.Dir, "commit", "-q", "-m", "agent commit")
+		return nil
+	}
+
+	run, output, err := startRun(t, dir, cfg, fake, false)
+	require.NoError(t, err, output)
+	assert.Equal(t, orchestrate.Done, run.Status)
+	assert.Contains(t, output, "reset 1 checkbox")
+	assert.Contains(t, output, "reset to")
+
+	head := gitOutput(t, runWorktree(t, dir), "rev-parse", "HEAD")
+	assert.Equal(t, base, head, "the binary refuses agent commits")
+	assert.FileExists(t, filepath.Join(runWorktree(t, dir), "work.txt"), "the work itself survives the reset")
+}
+
+func TestRunStopsAndResumes(t *testing.T) {
+	t.Parallel()
+	dir, cfg := newRunProject(t)
+	failing := &fakeHarness{onWorker: func(*fakeHarness, harness.Request) error {
+		return errors.New("boom")
+	}}
+	run, output, err := startRun(t, dir, cfg, failing, false)
+	require.ErrorIs(t, err, orchestrate.ErrStopped, output)
+	require.NotNil(t, run)
+	assert.Equal(t, orchestrate.Stopped, run.Status)
+	assert.Contains(t, run.StopReason, "boom")
+
+	resuming := &fakeHarness{}
+	run, output, err = startRun(t, dir, cfg, resuming, true)
+	require.NoError(t, err, output)
+	assert.Equal(t, orchestrate.Done, run.Status)
+}
+
+func TestRunTaskTextChangeStops(t *testing.T) {
+	t.Parallel()
+	dir, cfg := newRunProject(t)
+	fake := &fakeHarness{}
+	fake.onWorker = func(_ *fakeHarness, req harness.Request) error {
+		if strings.Contains(req.Prompt, "# Finish phase") {
+			return nil
+		}
+		designPath := filepath.Join(req.Dir, "changes", runSlug, "design.md")
+		body := readDesign(t, designPath)
+		body = strings.Replace(body, "- [ ] First task", "- [ ] First task, reworded", 1)
+		return fsx.WriteFile(designPath, []byte(body))
+	}
+
+	run, output, err := startRun(t, dir, cfg, fake, false)
+	require.ErrorIs(t, err, orchestrate.ErrStopped, output)
+	assert.Equal(t, orchestrate.Stopped, run.Status)
+	assert.Contains(t, run.StopReason, "task text changed")
+}
+
+func TestRunResetsReviewerEdits(t *testing.T) {
+	t.Parallel()
+	dir, cfg := newRunProject(t)
+	fake := &fakeHarness{}
+	fake.onReviewer = func(_ *fakeHarness, path string) error {
+		work := filepath.Join(runWorktree(t, dir), "work.txt")
+		if _, err := os.Stat(work); err == nil {
+			if err := fsx.WriteFile(work, []byte("reviewer was here\n")); err != nil {
+				return err
+			}
+		}
+		return approveReview(path)
+	}
+
+	run, output, err := startRun(t, dir, cfg, fake, false)
+	require.ErrorIs(t, err, orchestrate.ErrStopped, output)
+	assert.Equal(t, orchestrate.Stopped, run.Status)
+	assert.Contains(t, run.StopReason, "reviewer changed the worktree")
+	assert.NotContains(t, readDesign(t, filepath.Join(runWorktree(t, dir), "work.txt")), "reviewer was here")
+}
+
+func TestRunStartsFromMainChangeFolder(t *testing.T) {
+	t.Parallel()
+	dir, cfg := newRunProject(t)
+	// Uncommitted design work is copied into the run worktree.
+	mainDesign := filepath.Join(dir, "changes", runSlug, "design.md")
+	require.NoError(t, fsx.WriteFile(mainDesign, []byte(runDesign)))
+
+	fake := &fakeHarness{}
+	_, output, err := startRun(t, dir, cfg, fake, false)
+	require.NoError(t, err, output)
+	assert.FileExists(t, filepath.Join(runWorktree(t, dir), "changes", runSlug, "design.md"))
+	assert.FileExists(t, filepath.Join(runWorktree(t, dir), "changes", runSlug, "handoffs", "phase-1.md"))
+}
+
+func TestRunRejectsSecondRun(t *testing.T) {
+	t.Parallel()
+	dir, cfg := newRunProject(t)
+	store := orchestrate.NewStore(dir)
+	active, err := store.New(runSlug, "balanced", fixedNow)
+	require.NoError(t, err)
+	active.Status = orchestrate.Running
+	require.NoError(t, store.Save(active))
+
+	_, _, err = startRun(t, dir, cfg, &fakeHarness{}, false)
+	require.Error(t, err)
+	assert.Contains(t, err.Error(), "already running")
+}
+
+// gitRun runs git in dir with fixed identity.
+func gitRun(t *testing.T, dir string, args ...string) {
+	t.Helper()
+	base := []string{"-c", "user.name=Test", "-c", "user.email=test@example.com", "-c", "commit.gpgsign=false"}
+	//nolint:gosec // test helper with fixed arguments
+	cmd := exec.CommandContext(t.Context(), "git", append(base, args...)...)
+	cmd.Dir = dir
+	out, err := cmd.CombinedOutput()
+	require.NoError(t, err, "git %s: %s", strings.Join(args, " "), out)
+}
+
+// gitOutput runs git and returns trimmed output.
+func gitOutput(t *testing.T, dir string, args ...string) string {
+	t.Helper()
+	base := []string{"-c", "user.name=Test", "-c", "user.email=test@example.com", "-c", "commit.gpgsign=false"}
+	//nolint:gosec // test helper with fixed arguments
+	cmd := exec.CommandContext(t.Context(), "git", append(base, args...)...)
+	cmd.Dir = dir
+	out, err := cmd.Output()
+	require.NoError(t, err, "git %s", strings.Join(args, " "))
+	return strings.TrimSpace(string(out))
+}

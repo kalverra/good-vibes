@@ -34,6 +34,7 @@ func TestLoadDefaults(t *testing.T) {
 	assert.Equal(t, "gv/", got.Config.Change.BranchPrefix)
 	assert.Equal(t, "docs", got.Config.Docs.Root)
 	assert.Equal(t, "claude", got.Config.DefaultHarness)
+	assert.Equal(t, config.CommitCheckpoint, got.Config.Implement.Commit)
 	assert.False(t, got.Config.Flow.RequireAccept)
 	assert.Equal(t, []string{"concept", "decision", "guide", "reference", "runbook"}, got.Config.DocTypeNames())
 	assert.Equal(t, "warn", got.Config.Docs.Lint.Existing)
@@ -95,6 +96,30 @@ func TestLoadFlagsWin(t *testing.T) {
 	assert.Equal(t, config.LayerFlag, got.Origins["docs.root"].Layer)
 }
 
+func TestLoadHarnessSettings(t *testing.T) {
+	t.Parallel()
+	dir := t.TempDir()
+	write(t, filepath.Join(dir, config.ProjectFile), `
+[harness.claude.tiers]
+top = "claude-opus-4-1"
+mid = "claude-sonnet-4-5"
+
+[harness.opencode]
+readonly_agent = "review"
+
+[harness.generic]
+command = ["my-agent", "--prompt", "{prompt}"]
+`)
+
+	got := load(t, config.Options{Dir: dir, UserConfigPath: filepath.Join(dir, "absent.toml")})
+
+	assert.Equal(t, "claude-opus-4-1", got.Config.Harness["claude"].Tiers["top"])
+	assert.Equal(t, "review", got.Config.Harness["opencode"].ReadOnlyAgent)
+	assert.Equal(t, []string{"my-agent", "--prompt", "{prompt}"}, got.Config.Harness["generic"].Command)
+	assert.Equal(t, config.LayerProject, got.Origins["harness.claude.tiers.top"].Layer)
+	assert.Equal(t, config.LayerProject, got.Origins["harness.generic.command"].Layer)
+}
+
 func TestLoadAllowsNewDocTypes(t *testing.T) {
 	t.Parallel()
 	dir := t.TempDir()
@@ -110,6 +135,16 @@ func TestLoadAllowsNewDocTypes(t *testing.T) {
 	assert.Equal(t, []string{"Context", "Decision"}, got.Config.Docs.Types["adr"].RequiredSections)
 	assert.Equal(t, "decision.md", got.Config.Docs.Types["adr"].Template)
 	assert.Equal(t, config.LayerProject, got.Origins["docs.types.adr.dir"].Layer)
+}
+
+func TestLoadRejectsBadCommitMode(t *testing.T) {
+	t.Parallel()
+	dir := t.TempDir()
+	write(t, filepath.Join(dir, config.ProjectFile), "[implement]\ncommit = \"sometimes\"\n")
+
+	_, err := config.Load(config.Options{Dir: dir, UserConfigPath: filepath.Join(dir, "absent.toml")})
+	require.Error(t, err)
+	assert.Contains(t, err.Error(), "implement.commit must be")
 }
 
 func TestLoadRejectsBadLintLevel(t *testing.T) {

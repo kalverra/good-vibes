@@ -3,6 +3,7 @@ package cli_test
 import (
 	"context"
 	"testing"
+	"time"
 
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
@@ -10,6 +11,7 @@ import (
 	"github.com/kalverra/good-vibes/internal/change"
 	"github.com/kalverra/good-vibes/internal/fsx"
 	agent "github.com/kalverra/good-vibes/internal/harness"
+	"github.com/kalverra/good-vibes/internal/orchestrate"
 )
 
 const implementDesign = `# Design: rate limit the API
@@ -119,6 +121,92 @@ func TestImplementRejectsUnknownHarness(t *testing.T) {
 	err := h.run("implement", "rate-limit-api", "--harness", "codex", "--print")
 	require.Error(t, err)
 	assert.ErrorIs(t, err, agent.ErrUnsupported)
+}
+
+func TestImplementPassesHarnessOptions(t *testing.T) {
+	t.Parallel()
+	h := newHarness(t)
+	h.mustRun("init")
+	h.designedChange()
+	require.NoError(t, fsx.WriteFile(h.path("good-vibes.toml"), []byte(`
+[harness.claude.tiers]
+top = "claude-opus-4-1"
+`)))
+	fake := &fakeAdapter{}
+	h.adapter = fake
+
+	h.mustRun("implement", "rate-limit-api")
+
+	assert.Equal(t, "claude-opus-4-1", h.opts.Tiers["top"])
+	assert.Contains(t, fake.req.Prompt, "Implement phase 1")
+	assert.Equal(t, agent.Interactive, fake.req.Mode)
+	assert.Equal(t, agent.Edit, fake.req.Permissions)
+}
+
+func TestImplementPrintOrchestrated(t *testing.T) {
+	t.Parallel()
+	h := newHarness(t)
+	h.mustRun("init")
+	h.designedChange()
+
+	out := h.mustRun("implement", "rate-limit-api", "--mode", "balanced", "--print")
+
+	assert.Contains(t, out, "mode balanced")
+	assert.Contains(t, out, "worker claude:mid")
+	assert.Contains(t, out, "reviewer 1 claude:top")
+	assert.Contains(t, out, "max rounds 3")
+	assert.Contains(t, out, "tasks 0/2")
+	assert.Contains(t, out, "next Phase 1: Storage: Add the rate_limits table")
+	assert.NoDirExists(t, h.path(".good-vibes", "runs"))
+
+	proposal, err := change.LoadProposal(h.path("changes/rate-limit-api/proposal.md"))
+	require.NoError(t, err)
+	assert.Equal(t, change.StatusDesigned, proposal.Meta.Status, "--print must not change anything")
+}
+
+func TestImplementRejectsUnknownMode(t *testing.T) {
+	t.Parallel()
+	h := newHarness(t)
+	h.mustRun("init")
+	h.designedChange()
+
+	err := h.run("implement", "rate-limit-api", "--mode", "enormous", "--print")
+	require.Error(t, err)
+	assert.Contains(t, err.Error(), "unknown mode")
+	assert.Contains(t, err.Error(), "balanced")
+}
+
+func TestOrchestratedRunGuardsMainTree(t *testing.T) {
+	t.Parallel()
+	h := newHarness(t)
+	h.mustRun("init")
+	h.designedChange()
+	store := orchestrate.NewStore(h.dir)
+	store.Now = func() time.Time { return fixedNow }
+	run, err := store.New("rate-limit-api", "balanced", fixedNow)
+	require.NoError(t, err)
+	run.Status = orchestrate.Running
+	run.Worktree = h.path(".good-vibes", "worktrees", "rate-limit-api")
+	run.Branch = "gv/rate-limit-api"
+	run.Base = "abc"
+	require.NoError(t, store.Save(run))
+
+	err = h.run("design", "rate-limit-api")
+	require.Error(t, err)
+	assert.Contains(t, err.Error(), "run")
+	assert.Contains(t, err.Error(), "is unfinished")
+
+	err = h.run("done", "rate-limit-api")
+	require.Error(t, err)
+	assert.Contains(t, err.Error(), "is unfinished")
+
+	err = h.run("implement", "rate-limit-api")
+	require.Error(t, err)
+	assert.Contains(t, err.Error(), "use --resume")
+
+	out := h.mustRun("status", "rate-limit-api")
+	assert.Contains(t, out, "run: "+run.ID+" balanced")
+	assert.Contains(t, out, "worktree: .good-vibes/worktrees/rate-limit-api")
 }
 
 func TestImplementRequiresDesign(t *testing.T) {

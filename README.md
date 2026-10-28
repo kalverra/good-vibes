@@ -78,9 +78,35 @@ works from the design and the binary closes the change.
 | Accept | `good-vibes accept rate-limit-api --by adam,sam --in <pr-or-doc-url>` | Records status and audit fields |
 | Design | `good-vibes design rate-limit-api` | Scaffolds `design.md`; run it again on a valid design to mark it designed |
 | Implement | `good-vibes implement rate-limit-api` | Starts your harness with the design, the latest handoff, and the next phase |
+| Implement | `good-vibes implement rate-limit-api --mode balanced` | Runs a worker and reviewers in a worktree, task by task |
 | Done | `good-vibes done rate-limit-api` | Writes an ADR into `docs/decisions/` and archives the change |
 
 `good-vibes status` lists every active change. `good-vibes check` validates proposals, designs, the Docs rule, and changed docs; it exits non-zero on errors.
+
+### Orchestrated runs
+
+Pass `--mode` (or set `implement.mode`) to run a change without watching every step. The binary creates a
+worktree on `gv/<slug>`, runs a worker, runs your verify commands, and has one or more reviewers check each
+task. Only the binary ticks boxes, writes checkpoints, and commits; an agent that tries gets reset.
+
+```sh
+good-vibes implement rate-limit-api --mode balanced
+good-vibes implement rate-limit-api --resume     # after a stop
+good-vibes commit rate-limit-api --per task      # write the branch afterward
+```
+
+Built-in modes are `simple`, `balanced`, `intense`, and `extreme`. Map abstract tiers to models per harness:
+
+```toml
+[harness.claude.tiers]
+mid = "sonnet"
+top = "opus"
+
+[implement]
+verify = ["go test ./..."]
+```
+
+See [orchestrated runs](docs/concepts/orchestrated-runs.md) for the loop, checkpoints, and limits.
 
 ### Design TODOs
 
@@ -166,6 +192,8 @@ good-vibes propose     Scaffold a proposal
 good-vibes accept      Record acceptance of a proposal
 good-vibes design      Scaffold or confirm a design
 good-vibes implement   Start a session for the next phase
+good-vibes commit      Turn run checkpoints into real commits
+good-vibes sign        Re-sign a run's commits
 good-vibes status      Show change status
 good-vibes check       Validate changes and docs
 good-vibes done        Write the ADR and archive a change

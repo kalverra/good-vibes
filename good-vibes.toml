@@ -14,5 +14,9 @@ dir = "changes"
 # Require accepted_by, accepted_at, and accepted_in before design or implement.
 require_accept = false
 
+[implement]
+# The binary runs these after each worker turn in an orchestrated run.
+verify = ["go test ./..."]
+
 [docs]
 root = "docs"

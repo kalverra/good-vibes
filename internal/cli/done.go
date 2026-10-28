@@ -9,6 +9,7 @@ import (
 
 	"github.com/kalverra/good-vibes/internal/change"
 	"github.com/kalverra/good-vibes/internal/docs"
+	"github.com/kalverra/good-vibes/internal/orchestrate"
 )
 
 func (c *command) doneCmd() *cobra.Command {
@@ -24,6 +25,15 @@ func (c *command) doneCmd() *cobra.Command {
 			loaded, dir, err := c.load()
 			if err != nil {
 				return err
+			}
+			if run, ok, err := orchestrate.NewStore(dir).Unfinished(args[0]); err != nil {
+				return err
+			} else if ok {
+				return fmt.Errorf(
+					"run %s is unfinished for %q; finish it before closing the change",
+					run.ID,
+					args[0],
+				)
 			}
 			decision, ok := loaded.Config.Docs.Types["decision"]
 			if !ok {

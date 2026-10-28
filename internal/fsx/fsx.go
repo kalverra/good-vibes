@@ -21,6 +21,32 @@ func WriteFile(path string, content []byte) error {
 	return os.WriteFile(path, content, fileMode)
 }
 
+// WriteFileAtomic writes a file through a temporary sibling and a rename, so a
+// reader never sees a partial file and a crash leaves the old content.
+func WriteFileAtomic(path string, content []byte) error {
+	dir := filepath.Dir(path)
+	if err := MkdirAll(dir); err != nil {
+		return err
+	}
+	temp, err := os.CreateTemp(dir, "."+filepath.Base(path)+".*")
+	if err != nil {
+		return err
+	}
+	name := temp.Name()
+	defer func() { _ = os.Remove(name) }()
+	if _, err := temp.Write(content); err != nil {
+		_ = temp.Close()
+		return err
+	}
+	if err := temp.Close(); err != nil {
+		return err
+	}
+	if err := os.Chmod(name, fileMode); err != nil {
+		return err
+	}
+	return os.Rename(name, path)
+}
+
 // MkdirAll creates a project folder and its parents.
 func MkdirAll(path string) error {
 	return os.MkdirAll(path, dirMode)

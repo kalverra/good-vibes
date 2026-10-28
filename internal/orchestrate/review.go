@@ -1,0 +1,141 @@
+package orchestrate
+
+import (
+	"bytes"
+	"errors"
+	"fmt"
+	"os"
+	"strings"
+
+	"gopkg.in/yaml.v3"
+
+	"github.com/kalverra/good-vibes/internal/frontmatter"
+)
+
+// Verdict is one reviewer's answer, read from its verdict file.
+type Verdict struct {
+	// Reviewer names the role that wrote the file.
+	Reviewer string
+	// Approved is true only for a clean approve with no blockers.
+	Approved bool
+	// Blockers send the task back to the worker.
+	Blockers []string
+	// Nits are recorded on the handoff, not acted on.
+	Nits []string
+	// Path is the verdict file.
+	Path string
+}
+
+// parseVerdict reads a reviewer's verdict file. The front matter must say
+// approve or changes; findings are lines labeled blocker or nit.
+func parseVerdict(path, fallbackReviewer string) (Verdict, error) {
+	content, err := os.ReadFile(path) //nolint:gosec // path is built from the run folder
+	if err != nil {
+		return Verdict{}, fmt.Errorf("read verdict: %w", err)
+	}
+	header, body, ok := frontmatter.Split(content)
+	if !ok {
+		return Verdict{}, fmt.Errorf("%s has no YAML front matter with a verdict", path)
+	}
+	var meta struct {
+		Verdict  string `yaml:"verdict"`
+		Reviewer string `yaml:"reviewer"`
+	}
+	if err := yaml.NewDecoder(bytes.NewReader(header)).Decode(&meta); err != nil {
+		return Verdict{}, fmt.Errorf("%s: parse verdict front matter: %w", path, err)
+	}
+	verdict := strings.ToLower(strings.TrimSpace(meta.Verdict))
+	if verdict != "approve" && verdict != "changes" {
+		return Verdict{}, fmt.Errorf("%s: verdict must be approve or changes, got %q", path, meta.Verdict)
+	}
+	reviewer := strings.TrimSpace(meta.Reviewer)
+	if reviewer == "" {
+		reviewer = fallbackReviewer
+	}
+	result := Verdict{Reviewer: reviewer, Path: path}
+	for line := range strings.SplitSeq(string(body), "\n") {
+		line = strings.TrimSpace(line)
+		line = strings.TrimPrefix(line, "- ")
+		line = strings.TrimPrefix(line, "* ")
+		switch {
+		case hasLabel(line, "blocker"):
+			result.Blockers = append(result.Blockers, trimLabel(line, "blocker"))
+		case hasLabel(line, "nit"):
+			result.Nits = append(result.Nits, trimLabel(line, "nit"))
+		}
+	}
+	if verdict == "changes" && len(result.Blockers) == 0 {
+		result.Blockers = append(result.Blockers, "reviewer requested changes; see "+path)
+	}
+	result.Approved = verdict == "approve" && len(result.Blockers) == 0
+	return result, nil
+}
+
+// hasLabel reports whether a line starts with a finding label.
+func hasLabel(line, label string) bool {
+	return strings.HasPrefix(strings.ToLower(line), label+":")
+}
+
+// trimLabel returns the text after a finding label.
+func trimLabel(line, label string) string {
+	rest := strings.TrimSpace(line[len(label)+1:])
+	if rest == "" {
+		return "(no detail)"
+	}
+	return rest
+}
+
+// mergeFeedback writes the worker's next prompt feedback from verification and
+// review. It is also the file the worker can read directly.
+func mergeFeedback(task string, verification VerifyResult, verdicts []Verdict) string {
+	var b strings.Builder
+	fmt.Fprintf(&b, "# Feedback for %s\n", task)
+	if !verification.Passed {
+		b.WriteString("\n## Verify failed\n\n```text\n")
+		b.WriteString(strings.TrimSpace(verification.Output))
+		b.WriteString("\n```\n")
+	}
+	if len(verdicts) > 0 {
+		b.WriteString("\n## Review\n")
+		for i, verdict := range verdicts {
+			fmt.Fprintf(&b, "\n### Reviewer %d: %s\n", i+1, verdict.Reviewer)
+			for _, blocker := range verdict.Blockers {
+				fmt.Fprintf(&b, "- blocker: %s\n", blocker)
+			}
+			for _, nit := range verdict.Nits {
+				fmt.Fprintf(&b, "- nit: %s\n", nit)
+			}
+			if len(verdict.Blockers) == 0 && len(verdict.Nits) == 0 {
+				b.WriteString("Approved with no findings.\n")
+			}
+		}
+	}
+	return strings.TrimSpace(b.String()) + "\n"
+}
+
+// blockers counts the findings that must be fixed.
+func blockers(verdicts []Verdict) []string {
+	var found []string
+	for _, verdict := range verdicts {
+		found = append(found, verdict.Blockers...)
+	}
+	return found
+}
+
+// requireVerdict reads a verdict or turns a missing or malformed file into a
+// blocker, so a task goes back instead of being approved on silence.
+func requireVerdict(path, reviewer string) Verdict {
+	verdict, err := parseVerdict(path, reviewer)
+	if err == nil {
+		return verdict
+	}
+	reason := "reviewer wrote no verdict file"
+	if !errors.Is(err, os.ErrNotExist) {
+		reason = "reviewer wrote an unreadable verdict: " + err.Error()
+	}
+	return Verdict{
+		Reviewer: reviewer,
+		Blockers: []string{reason},
+		Path:     path,
+	}
+}

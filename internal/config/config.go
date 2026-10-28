@@ -15,6 +15,7 @@ import (
 	"sort"
 	"strconv"
 	"strings"
+	"time"
 
 	"github.com/pelletier/go-toml/v2"
 	"golang.org/x/mod/semver"
@@ -22,11 +23,61 @@ import (
 
 // Config is the merged, typed configuration.
 type Config struct {
-	MinVersion     string       `toml:"min_version"`
-	DefaultHarness string       `toml:"default_harness"`
-	Change         ChangeConfig `toml:"change"`
-	Flow           FlowConfig   `toml:"flow"`
-	Docs           DocsConfig   `toml:"docs"`
+	MinVersion     string                   `toml:"min_version"`
+	DefaultHarness string                   `toml:"default_harness"`
+	Change         ChangeConfig             `toml:"change"`
+	Flow           FlowConfig               `toml:"flow"`
+	Docs           DocsConfig               `toml:"docs"`
+	Harness        map[string]HarnessConfig `toml:"harness"`
+	Implement      ImplementConfig          `toml:"implement"`
+}
+
+// ImplementConfig controls orchestrated runs.
+type ImplementConfig struct {
+	// Mode selects an orchestrated mode. Empty keeps the interactive default.
+	Mode string `toml:"mode"`
+	// WorkerHarness overrides default_harness for the worker role.
+	WorkerHarness string `toml:"worker_harness"`
+	// Permissions is "edit" or "yolo". Yolo skips harness permission checks.
+	Permissions string `toml:"permissions"`
+	// ReviewerSession is "phase" or "task".
+	ReviewerSession string `toml:"reviewer_session"`
+	// Commit records approved tasks as checkpoint, unsigned, sign, or none.
+	Commit string `toml:"commit"`
+	// CallTimeout bounds one harness turn.
+	CallTimeout string `toml:"call_timeout"`
+	// MaxRunDuration bounds a whole run. Zero or empty means no limit.
+	MaxRunDuration string `toml:"max_run_duration"`
+	// Verify holds shell commands the binary runs after each worker turn.
+	Verify []string `toml:"verify"`
+	// Modes defines custom modes that extend a preset.
+	Modes map[string]ModeConfig `toml:"modes"`
+}
+
+// ModeConfig is one custom mode. Fields set here replace the preset's.
+type ModeConfig struct {
+	Extends   string   `toml:"extends"`
+	Worker    string   `toml:"worker"`
+	Reviewers []string `toml:"reviewers"`
+	MaxRounds int      `toml:"max_rounds"`
+}
+
+// Commit modes for a run. Checkpoint writes hidden refs only; unsigned and sign
+// also write a real commit per task; none writes neither.
+const (
+	CommitCheckpoint = "checkpoint"
+	CommitUnsigned   = "unsigned"
+	CommitSign       = "sign"
+	CommitNone       = "none"
+)
+
+// HarnessConfig holds per-harness settings. Tiers map abstract tier names to
+// models. Command is the argv template for the generic adapter, and
+// ReadOnlyAgent names the agent an opencode reviewer uses.
+type HarnessConfig struct {
+	Command       []string          `toml:"command"`
+	Tiers         map[string]string `toml:"tiers"`
+	ReadOnlyAgent string            `toml:"readonly_agent"`
 }
 
 // ChangeConfig controls where changes live and how run branches are named.
@@ -397,6 +448,10 @@ func structKeys(t reflect.Type, prefix string) ([]string, error) {
 			}
 			keys = append(keys, nested...)
 		case reflect.Map:
+			if field.Type.Elem().Kind() != reflect.Struct {
+				keys = append(keys, path+".*")
+				continue
+			}
 			nested, err := structKeys(field.Type.Elem(), path+".*")
 			if err != nil {
 				return nil, err
@@ -449,6 +504,57 @@ func unflatten(flat map[string]any) map[string]any {
 // Validate rejects settings that parse but cannot work: unknown lint levels,
 // empty folders, and paths that escape the project root.
 func (c Config) Validate() error {
+	switch c.Implement.Commit {
+	case CommitCheckpoint, CommitUnsigned, CommitSign, CommitNone:
+	default:
+		return fmt.Errorf(
+			"implement.commit must be %s, %s, %s, or %s, got %q",
+			CommitCheckpoint,
+			CommitUnsigned,
+			CommitSign,
+			CommitNone,
+			c.Implement.Commit,
+		)
+	}
+	switch c.Implement.Permissions {
+	case "edit", "yolo":
+	default:
+		return fmt.Errorf("implement.permissions must be edit or yolo, got %q", c.Implement.Permissions)
+	}
+	switch c.Implement.ReviewerSession {
+	case "phase", "task":
+	default:
+		return fmt.Errorf(
+			"implement.reviewer_session must be phase or task, got %q",
+			c.Implement.ReviewerSession,
+		)
+	}
+	for _, duration := range []struct {
+		key   string
+		value string
+	}{
+		{key: "implement.call_timeout", value: c.Implement.CallTimeout},
+		{key: "implement.max_run_duration", value: c.Implement.MaxRunDuration},
+	} {
+		if duration.value == "" {
+			continue
+		}
+		parsed, err := time.ParseDuration(duration.value)
+		if err != nil {
+			return fmt.Errorf("%s %q is not a duration, for example 30m", duration.key, duration.value)
+		}
+		if parsed < 0 {
+			return fmt.Errorf("%s must not be negative", duration.key)
+		}
+	}
+	for name, mode := range c.Implement.Modes {
+		if strings.TrimSpace(name) == "" {
+			return errors.New("implement.modes has an empty mode name")
+		}
+		if mode.MaxRounds < 0 {
+			return fmt.Errorf("implement.modes.%s.max_rounds must not be negative", name)
+		}
+	}
 	for _, level := range []struct {
 		key   string
 		value string

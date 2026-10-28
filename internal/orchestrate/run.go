@@ -1,0 +1,843 @@
+package orchestrate
+
+import (
+	"context"
+	"errors"
+	"fmt"
+	"io"
+	"os"
+	"path/filepath"
+	"strings"
+	"time"
+
+	"github.com/kalverra/good-vibes/internal/change"
+	"github.com/kalverra/good-vibes/internal/config"
+	"github.com/kalverra/good-vibes/internal/fsx"
+	"github.com/kalverra/good-vibes/internal/gitx"
+	"github.com/kalverra/good-vibes/internal/harness"
+	"github.com/kalverra/good-vibes/internal/implement"
+)
+
+// ErrStopped reports a run that stopped and can resume.
+var ErrStopped = errors.New("run stopped")
+
+// Options configures one orchestrated run.
+type Options struct {
+	ProjectDir string
+	Config     config.Config
+	Slug       string
+	// Mode is the flag value. Empty uses implement.mode.
+	Mode string
+	// Resume continues the newest run for the slug instead of starting one.
+	Resume bool
+	// Harness resolves adapters. Nil uses harness.Lookup.
+	Harness func(string, harness.Options) (harness.Adapter, error)
+	// Now is the clock. Nil uses time.Now.
+	Now func() time.Time
+	// Stdout and Stderr receive streamed harness output. Nil discards it.
+	Stdout io.Writer
+	Stderr io.Writer
+}
+
+// Start runs a change through the worker and reviewer loop. It returns the run
+// record on success and when it stops; a stop wraps ErrStopped.
+func Start(ctx context.Context, opts Options) (*Run, error) {
+	if opts.Harness == nil {
+		opts.Harness = harness.Lookup
+	}
+	if opts.Now == nil {
+		opts.Now = time.Now
+	}
+	if opts.Stdout == nil {
+		opts.Stdout = io.Discard
+	}
+	if opts.Stderr == nil {
+		opts.Stderr = io.Discard
+	}
+	if opts.Slug == "" {
+		return nil, errors.New("orchestrated run needs a change slug")
+	}
+	repo := gitx.New(opts.ProjectDir)
+	if !repo.IsRepo() {
+		return nil, fmt.Errorf("not a git repository: %s", opts.ProjectDir)
+	}
+	if _, err := repo.Head(); err != nil {
+		return nil, fmt.Errorf("%w: create a commit before an orchestrated run", gitx.ErrNoCommits)
+	}
+
+	runs := NewStore(opts.ProjectDir)
+	runs.Now = opts.Now
+
+	var run *Run
+	var mode Mode
+	if opts.Resume {
+		loaded, err := runs.Latest(opts.Slug)
+		if err != nil {
+			if errors.Is(err, ErrNoRun) {
+				return nil, fmt.Errorf("change %q has no run to resume; start with --mode", opts.Slug)
+			}
+			return nil, err
+		}
+		if loaded.Status == Done {
+			return nil, fmt.Errorf("run %s for %q is done", loaded.ID, opts.Slug)
+		}
+		mode, err = ResolveMode(opts.Config, loaded.Mode)
+		if err != nil {
+			return nil, err
+		}
+		run = loaded
+	} else {
+		if pending, ok, err := runs.Unfinished(opts.Slug); err != nil {
+			return nil, err
+		} else if ok {
+			if pending.Status == Running {
+				return nil, fmt.Errorf(
+					"run %s for %q is already running; use --resume",
+					pending.ID,
+					opts.Slug,
+				)
+			}
+			return nil, fmt.Errorf(
+				"run %s for %q is stopped; use --resume to continue it",
+				pending.ID,
+				opts.Slug,
+			)
+		}
+		if _, _, _, _, err := implement.Validate(
+			change.NewStore(opts.Config.ChangesDir(opts.ProjectDir)),
+			opts.Config,
+			opts.Slug,
+		); err != nil {
+			return nil, err
+		}
+		var err error
+		mode, err = ResolveMode(opts.Config, opts.Mode)
+		if err != nil {
+			return nil, err
+		}
+		run, err = runs.New(opts.Slug, mode.Name, opts.Now())
+		if err != nil {
+			return nil, err
+		}
+	}
+
+	r := &runner{opts: opts, mode: mode, run: run, runs: runs}
+	stopReason := ""
+	if err := r.setup(repo, opts.Resume); err != nil {
+		stopReason = err.Error()
+	} else {
+		r.report("run %s: %s on %s (%d reviewers, max %d rounds)",
+			run.ID, mode.Name, run.Branch, len(mode.Reviewers), mode.MaxRounds)
+		runCtx := ctx
+		if r.maxDuration > 0 {
+			var cancel context.CancelFunc
+			runCtx, cancel = context.WithTimeout(ctx, r.maxDuration)
+			defer cancel()
+		}
+		err := r.loop(runCtx)
+		if err == nil {
+			return r.run, nil
+		}
+		if errors.Is(err, ErrStopped) {
+			return r.run, err
+		}
+		stopReason = err.Error()
+	}
+
+	if err := r.stop(stopReason); err != nil {
+		return r.run, err
+	}
+	return r.run, fmt.Errorf("%w: %s", ErrStopped, stopReason)
+}
+
+// runner holds one run's live state.
+type runner struct {
+	opts Options
+	mode Mode
+	run  *Run
+	runs *Store
+
+	changes   *change.Store
+	worktree  *gitx.Worktree
+	worker    harness.Adapter
+	reviewers []harness.Adapter
+
+	callTimeout time.Duration
+	maxDuration time.Duration
+	lastVerify  VerifyResult
+}
+
+// setup creates or reattaches the worktree and resolves the adapters.
+func (r *runner) setup(repo *gitx.Repo, resume bool) error {
+	cfg := r.opts.Config
+	r.callTimeout = parseDuration(cfg.Implement.CallTimeout)
+	r.maxDuration = parseDuration(cfg.Implement.MaxRunDuration)
+
+	if resume {
+		if r.run.Worktree == "" || r.run.Branch == "" || r.run.Base == "" {
+			return errors.New("run state has no worktree, branch, or base; it cannot resume")
+		}
+	} else {
+		branch := cfg.Change.BranchPrefix + r.opts.Slug
+		dir := filepath.Join(r.opts.ProjectDir, ".good-vibes", "worktrees", r.opts.Slug)
+		base, err := repo.Head()
+		if err != nil {
+			return err
+		}
+		r.run.Branch = branch
+		r.run.Worktree = dir
+		r.run.Base = base
+	}
+	worktree, err := repo.EnsureWorktree(r.run.Worktree, r.run.Branch, r.run.Base)
+	if err != nil {
+		return err
+	}
+	r.worktree = worktree
+	r.changes = change.NewStore(filepath.Join(worktree.Dir, cfg.Change.Dir))
+	if err := fsx.MkdirAll(filepath.Join(worktree.Dir, ".good-vibes", "runs", r.run.ID)); err != nil {
+		return fmt.Errorf("create worktree run folder: %w", err)
+	}
+
+	if !resume {
+		// Reusing an existing run branch means the branch head, not the main
+		// tree, is the base replay builds from.
+		head, err := worktree.Head()
+		if err != nil {
+			return err
+		}
+		r.run.Base = head
+		mainChange := filepath.Join(cfg.ChangesDir(r.opts.ProjectDir), r.opts.Slug)
+		runChange := filepath.Join(cfg.ChangesDir(worktree.Dir), r.opts.Slug)
+		if err := copyTree(mainChange, runChange); err != nil {
+			return fmt.Errorf("copy change into worktree: %w", err)
+		}
+	}
+
+	ch, proposal, _, todo, err := implement.Validate(r.changes, cfg, r.opts.Slug)
+	if err != nil {
+		return err
+	}
+	_ = ch
+	if !resume {
+		phase, index, ok := firstOpen(todo)
+		if !ok {
+			return fmt.Errorf("all tasks in %q are done; run `good-vibes done %s`", r.opts.Slug, r.opts.Slug)
+		}
+		r.run.Phase = phase.Number
+		r.run.Task = index
+		r.run.TaskText = change.NormalizeTaskText(phase.Tasks[index-1].Text)
+		if proposal.Meta.Status != change.StatusImplementing {
+			proposal.Meta.Status = change.StatusImplementing
+			if err := proposal.Save(); err != nil {
+				return err
+			}
+		}
+	} else if r.run.TaskText == "" {
+		task, ok := locate(todo, r.run.Phase, r.run.Task)
+		if ok {
+			r.run.TaskText = change.NormalizeTaskText(task.Text)
+		}
+	}
+	if resume {
+		// A resume gets a fresh round budget; the previous stop reason is kept
+		// until the run starts so `status` can show why it stopped.
+		r.run.Round = 1
+	}
+
+	if err := r.resolveAdapters(cfg); err != nil {
+		return err
+	}
+
+	r.run.Status = Running
+	r.run.StopReason = ""
+	if err := r.runs.Save(r.run); err != nil {
+		return err
+	}
+	r.report("worktree %s on %s from %s", worktree.Dir, worktree.Branch, shortCommit(r.run.Base))
+	return nil
+}
+
+// resolveAdapters looks up the worker and reviewer adapters once.
+func (r *runner) resolveAdapters(cfg config.Config) error {
+	worker, err := r.opts.Harness(r.mode.Worker.Harness, harnessOptions(cfg, r.mode.Worker.Harness))
+	if err != nil {
+		return err
+	}
+	r.worker = worker
+	r.reportRole("worker", r.mode.Worker)
+	reviewers := make([]harness.Adapter, 0, len(r.mode.Reviewers))
+	for _, role := range r.mode.Reviewers {
+		adapter, err := r.opts.Harness(role.Harness, harnessOptions(cfg, role.Harness))
+		if err != nil {
+			return err
+		}
+		r.reportRole("reviewer", role)
+		reviewers = append(reviewers, adapter)
+	}
+	r.reviewers = reviewers
+	if cfg.Implement.Permissions == "yolo" {
+		r.report("warning: permissions = yolo; the worker skips harness permission checks")
+	}
+	return nil
+}
+
+// loop walks phases and tasks until it finishes or stops.
+func (r *runner) loop(ctx context.Context) error {
+	for {
+		if err := ctx.Err(); err != nil {
+			return r.stopContext(ctx)
+		}
+		todo, design, err := r.loadTodo()
+		if err != nil {
+			return err
+		}
+		phase, ok := phaseByNumber(todo, r.run.Phase)
+		if !ok {
+			return r.finish()
+		}
+
+		// Skip tasks the binary already ticked, which happens after a crash
+		// between ticking and advancing.
+		for r.run.Task <= len(phase.Tasks) && phase.Tasks[r.run.Task-1].Done {
+			r.run.Task++
+			r.run.Round = 1
+			r.run.TaskText = ""
+		}
+		if r.run.Task > len(phase.Tasks) {
+			if err := r.endPhase(ctx, design, phase); err != nil {
+				return err
+			}
+			next, ok := nextPhase(todo, phase.Number)
+			if !ok {
+				if err := r.save(); err != nil {
+					return err
+				}
+				return r.finish()
+			}
+			r.startPhase(next)
+			if err := r.save(); err != nil {
+				return err
+			}
+			continue
+		}
+
+		task := phase.Tasks[r.run.Task-1]
+		if err := r.task(ctx, todo, phase, task); err != nil {
+			return err
+		}
+		r.run.Task++
+		r.run.Round = 1
+		r.run.TaskText = ""
+		if err := r.save(); err != nil {
+			return err
+		}
+	}
+}
+
+// task runs one task through worker, verify, review, and approval.
+func (r *runner) task(
+	ctx context.Context,
+	todo *change.Todo,
+	phase change.Phase,
+	task change.Task,
+) error {
+	if r.run.TaskText == "" {
+		r.run.TaskText = change.NormalizeTaskText(task.Text)
+	}
+	if change.NormalizeTaskText(task.Text) != r.run.TaskText {
+		return r.stop(fmt.Sprintf(
+			"task text changed: started with %q, design now says %q",
+			r.run.TaskText,
+			change.NormalizeTaskText(task.Text),
+		))
+	}
+	global := globalTask(todo, phase, r.run.Task)
+
+	for {
+		if err := ctx.Err(); err != nil {
+			return r.stopContext(ctx)
+		}
+		if r.run.Round > r.mode.MaxRounds {
+			return r.stop(fmt.Sprintf(
+				"max rounds (%d) reached for task %d: %s",
+				r.mode.MaxRounds,
+				global,
+				task.Text,
+			))
+		}
+		r.report("task %d, round %d: %s", global, r.run.Round, task.Text)
+		current, _, err := r.readDesign()
+		if err != nil {
+			return err
+		}
+		if err := r.workerTurn(ctx, current.Body, phase, task, global); err != nil {
+			return err
+		}
+		_, afterTurn, err := r.readDesign()
+		if err != nil {
+			return err
+		}
+		if err := r.checkTaskText(afterTurn, phase); err != nil {
+			return err
+		}
+
+		verification := r.runVerify(ctx)
+		r.lastVerify = verification
+		if !verification.Passed {
+			r.report("verify failed: %s", verification.Failed)
+			r.failAttempt(task.Text, verification, nil)
+			if err := r.nextRound(); err != nil {
+				return err
+			}
+			continue
+		}
+
+		verdicts, err := r.review(ctx, task, global, verification)
+		if err != nil {
+			return err
+		}
+		if len(blockers(verdicts)) > 0 {
+			r.report("%d blocker(s); sending the task back", len(blockers(verdicts)))
+			r.failAttempt(task.Text, verification, verdicts)
+			if err := r.nextRound(); err != nil {
+				return err
+			}
+			continue
+		}
+
+		if err := r.approve(task, phase, global, verdicts); err != nil {
+			return err
+		}
+		return nil
+	}
+}
+
+// checkTaskText stops when the worker reworded the current task.
+func (r *runner) checkTaskText(todo *change.Todo, phase change.Phase) error {
+	current, ok := locate(todo, phase.Number, r.run.Task)
+	if !ok {
+		return r.stop(fmt.Sprintf("task %d disappeared from the design", r.run.Task))
+	}
+	if change.NormalizeTaskText(current.Text) != r.run.TaskText {
+		return r.stop(fmt.Sprintf(
+			"task text changed during the round: expected %q, design now says %q",
+			r.run.TaskText,
+			change.NormalizeTaskText(current.Text),
+		))
+	}
+	return nil
+}
+
+// nextRound increments the attempt count and saves.
+func (r *runner) nextRound() error {
+	r.run.Round++
+	return r.save()
+}
+
+// failAttempt writes the feedback the next worker turn reads.
+func (r *runner) failAttempt(task string, verification VerifyResult, verdicts []Verdict) {
+	feedback := mergeFeedback(task, verification, verdicts)
+	path := filepath.Join(r.runs.Dir(r.run.ID), "feedback.md")
+	if err := fsx.WriteFile(path, []byte(feedback)); err != nil {
+		r.report("warning: write feedback: %v", err)
+	}
+}
+
+// approve ticks the task, saves a checkpoint, and records nits.
+func (r *runner) approve(
+	task change.Task,
+	phase change.Phase,
+	global int,
+	verdicts []Verdict,
+) error {
+	design, _, err := r.readDesign()
+	if err != nil {
+		return err
+	}
+	body, found, err := change.SetTaskDone(design.Body, phase.Number, task.Text, true)
+	if err != nil {
+		return err
+	}
+	if !found {
+		return r.stop(fmt.Sprintf("approved task %d is no longer in the design", global))
+	}
+	if err := fsx.WriteFile(design.Path, []byte(body)); err != nil {
+		return err
+	}
+
+	ref := fmt.Sprintf("refs/good-vibes/%s/task-%d", r.opts.Slug, global)
+	snapshot, err := r.worktree.Snapshot(ref, task.Text)
+	if err != nil {
+		return fmt.Errorf("checkpoint task %d: %w", global, err)
+	}
+	r.run.Checkpoints = append(r.run.Checkpoints, Checkpoint{
+		Name:      fmt.Sprintf("task-%d", global),
+		Ref:       snapshot.Ref,
+		Commit:    snapshot.Commit,
+		Tree:      snapshot.Tree,
+		Phase:     phase.Number,
+		PhaseName: phase.Name,
+		Task:      global,
+		Message:   task.Text,
+		At:        r.opts.Now().UTC().Format(time.RFC3339),
+	})
+	for _, verdict := range verdicts {
+		for _, nit := range verdict.Nits {
+			r.run.Nits = append(r.run.Nits, fmt.Sprintf("phase %d, task %d: %s", phase.Number, global, nit))
+		}
+	}
+
+	if err := r.materialize(); err != nil {
+		return err
+	}
+	_ = os.Remove(filepath.Join(r.runs.Dir(r.run.ID), "feedback.md"))
+	if err := r.save(); err != nil {
+		return err
+	}
+	r.report("approved task %d: %s (%s)", global, task.Text, snapshot.Ref)
+	return nil
+}
+
+// materialize writes real commits when implement.commit asks for them.
+func (r *runner) materialize() error {
+	mode := r.opts.Config.Implement.Commit
+	if mode != config.CommitUnsigned && mode != config.CommitSign {
+		return nil
+	}
+	plans, err := CommitPlans(r.run, PerTask)
+	if err != nil {
+		return err
+	}
+	sign := mode == config.CommitSign
+	head, err := gitx.New(r.worktree.Dir).Replay(r.run.Branch, r.run.Base, plans, sign)
+	if err != nil {
+		return fmt.Errorf("write commit: %w", err)
+	}
+	r.run.BranchHead = head
+	r.run.CommitPer = PerTask
+	return nil
+}
+
+// endPhase asks the worker for the handoff and has reviewers check it.
+func (r *runner) endPhase(ctx context.Context, design *change.Design, phase change.Phase) error {
+	r.report("phase %d done: %s", phase.Number, phase.Name)
+	handoffPath := filepath.Join(r.changes.Dir(r.opts.Slug), change.HandoffsDir,
+		fmt.Sprintf("phase-%d.md", phase.Number))
+	prompt := renderHandoff(handoffPrompt{
+		Slug:        r.opts.Slug,
+		Mode:        r.mode.Name,
+		Phase:       phase,
+		Design:      design.Body,
+		Handoff:     r.latestHandoff(),
+		HandoffPath: handoffPath,
+		DesignPath:  design.Path,
+	})
+	if err := r.runWorker(ctx, prompt, fmt.Sprintf("handoff-p%d.log", phase.Number)); err != nil {
+		return err
+	}
+	if err := r.revertAgentTicks(design.Body, design.Path); err != nil {
+		return err
+	}
+	if err := r.restoreBranch(); err != nil {
+		return err
+	}
+
+	handoff, err := os.ReadFile(handoffPath) //nolint:gosec // run folder path
+	if err != nil {
+		handoff = []byte(fmt.Sprintf(
+			"# Phase %d: %s\n\n## Done\n\nThe worker did not write a handoff.\n",
+			phase.Number,
+			phase.Name,
+		))
+		if err := fsx.WriteFile(handoffPath, handoff); err != nil {
+			return err
+		}
+	}
+	handoff = append(handoff, []byte(r.runLog(phase))...)
+	if err := fsx.WriteFile(handoffPath, handoff); err != nil {
+		return err
+	}
+
+	verdicts, err := r.reviewHandoff(ctx, phase, string(handoff))
+	if err != nil {
+		return err
+	}
+	if len(verdicts) > 0 {
+		handoff = append(handoff, []byte(renderReviewerCheck(verdicts))...)
+		if err := fsx.WriteFile(handoffPath, handoff); err != nil {
+			return err
+		}
+	}
+	for _, verdict := range verdicts {
+		for _, nit := range verdict.Nits {
+			r.run.Nits = append(r.run.Nits, fmt.Sprintf("phase %d handoff: %s", phase.Number, nit))
+		}
+	}
+	return r.save()
+}
+
+// runLog is the binary's record appended to every phase handoff.
+func (r *runner) runLog(phase change.Phase) string {
+	var checkpoints []string
+	for _, checkpoint := range r.run.Checkpoints {
+		if checkpoint.Phase == phase.Number {
+			checkpoints = append(checkpoints, checkpoint.Name)
+		}
+	}
+	verifyLine := "passed"
+	if !r.lastVerify.Passed {
+		verifyLine = "failed: " + r.lastVerify.Failed
+	}
+	var b strings.Builder
+	b.WriteString("\n## Run log\n\n")
+	fmt.Fprintf(&b, "- Mode: %s\n", r.mode.Name)
+	fmt.Fprintf(&b, "- Checkpoints: %s\n", strings.Join(checkpoints, ", "))
+	fmt.Fprintf(&b, "- Verify: %s\n", verifyLine)
+	fmt.Fprintf(&b, "- Rounds used: %d of %d\n", r.run.Round, r.mode.MaxRounds)
+	if len(r.run.Nits) > 0 {
+		b.WriteString("- Nits:\n")
+		for _, nit := range r.run.Nits {
+			fmt.Fprintf(&b, "  - %s\n", nit)
+		}
+	}
+	return b.String()
+}
+
+// renderReviewerCheck appends the handoff reviewers' findings.
+func renderReviewerCheck(verdicts []Verdict) string {
+	var b strings.Builder
+	b.WriteString("\n## Reviewer check\n\n")
+	for i, verdict := range verdicts {
+		status := "approved"
+		if !verdict.Approved {
+			status = "requested changes"
+		}
+		fmt.Fprintf(&b, "- Reviewer %d (%s): %s\n", i+1, verdict.Reviewer, status)
+		for _, blocker := range verdict.Blockers {
+			fmt.Fprintf(&b, "  - blocker: %s\n", blocker)
+		}
+		for _, nit := range verdict.Nits {
+			fmt.Fprintf(&b, "  - nit: %s\n", nit)
+		}
+	}
+	return b.String()
+}
+
+// finish closes the run.
+func (r *runner) finish() error {
+	r.run.Status = Done
+	r.run.StopReason = ""
+	if err := r.save(); err != nil {
+		return err
+	}
+	done, total := 0, 0
+	if design, todo, err := r.readDesign(); err == nil {
+		_ = design
+		done, total = todo.Counts()
+	}
+	r.report("run %s done: %d/%d tasks, %d checkpoints, branch %s",
+		r.run.ID, done, total, len(r.run.Checkpoints), r.run.Branch)
+	return nil
+}
+
+// startPhase moves the run to a new phase with fresh sessions.
+func (r *runner) startPhase(phase change.Phase) {
+	r.run.Phase = phase.Number
+	r.run.Task = 1
+	r.run.Round = 1
+	r.run.TaskText = ""
+	for key := range r.run.Sessions {
+		if strings.HasPrefix(key, "worker") || strings.HasPrefix(key, "reviewer") {
+			delete(r.run.Sessions, key)
+		}
+	}
+}
+
+// stop marks the run stopped and returns a resumable error.
+func (r *runner) stop(reason string) error {
+	r.run.Status = Stopped
+	r.run.StopReason = reason
+	if err := r.runs.Save(r.run); err != nil {
+		return fmt.Errorf("%s (and save failed: %w)", reason, err)
+	}
+	r.report("run %s stopped: %s", r.run.ID, reason)
+	return fmt.Errorf("%w: %s", ErrStopped, reason)
+}
+
+// stopContext reports why the run context ended.
+func (r *runner) stopContext(ctx context.Context) error {
+	if errors.Is(ctx.Err(), context.DeadlineExceeded) {
+		return r.stop("max_run_duration reached")
+	}
+	return r.stop("canceled")
+}
+
+// save persists the run.
+func (r *runner) save() error {
+	return r.runs.Save(r.run)
+}
+
+// report writes a progress line.
+func (r *runner) report(format string, args ...any) {
+	_, _ = fmt.Fprintf(r.opts.Stdout, format+"\n", args...)
+}
+
+// reportRole reports a resolved role and warns about an unmapped tier.
+func (r *runner) reportRole(role string, spec Role) {
+	model := harnessOptions(r.opts.Config, spec.Harness).Model(spec.Tier)
+	if model == "" {
+		r.report("warning: no model mapped for tier %q on %s; using the harness default", spec.Tier, spec.Harness)
+	}
+	r.report("%s: %s", role, spec.String())
+}
+
+// readDesign loads the worktree design and its TODO.
+func (r *runner) readDesign() (*change.Design, *change.Todo, error) {
+	ch, err := r.changes.Get(r.opts.Slug)
+	if err != nil {
+		return nil, nil, err
+	}
+	design, err := ch.LoadDesign()
+	if err != nil {
+		return nil, nil, err
+	}
+	todo, err := design.Todo()
+	if err != nil {
+		return nil, nil, fmt.Errorf("%s: %w", design.Path, err)
+	}
+	return design, todo, nil
+}
+
+// loadTodo loads the design and TODO.
+func (r *runner) loadTodo() (*change.Todo, *change.Design, error) {
+	design, todo, err := r.readDesign()
+	return todo, design, err
+}
+
+// latestHandoff returns the newest handoff body, or "".
+func (r *runner) latestHandoff() string {
+	ch, err := r.changes.Get(r.opts.Slug)
+	if err != nil {
+		return ""
+	}
+	handoff, err := ch.LatestHandoff()
+	if err != nil || handoff == nil {
+		return ""
+	}
+	return handoff.Body
+}
+
+// firstOpen returns the first unfinished phase and task position.
+func firstOpen(todo *change.Todo) (change.Phase, int, bool) {
+	for _, phase := range todo.Phases {
+		for i, task := range phase.Tasks {
+			if !task.Done {
+				return phase, i + 1, true
+			}
+		}
+	}
+	return change.Phase{}, 0, false
+}
+
+// locate returns the task at a position.
+func locate(todo *change.Todo, phaseNumber, taskIndex int) (change.Task, bool) {
+	phase, ok := phaseByNumber(todo, phaseNumber)
+	if !ok || taskIndex < 1 || taskIndex > len(phase.Tasks) {
+		return change.Task{}, false
+	}
+	return phase.Tasks[taskIndex-1], true
+}
+
+// phaseByNumber finds a phase by its position in the TODO.
+func phaseByNumber(todo *change.Todo, number int) (change.Phase, bool) {
+	for _, phase := range todo.Phases {
+		if phase.Number == number {
+			return phase, true
+		}
+	}
+	return change.Phase{}, false
+}
+
+// nextPhase returns the next phase with tasks.
+func nextPhase(todo *change.Todo, current int) (change.Phase, bool) {
+	for _, phase := range todo.Phases {
+		if phase.Number > current && len(phase.Tasks) > 0 {
+			return phase, true
+		}
+	}
+	return change.Phase{}, false
+}
+
+// globalTask numbers a task across the whole change, 1-based.
+func globalTask(todo *change.Todo, phase change.Phase, index int) int {
+	total := 0
+	for _, candidate := range todo.Phases {
+		if candidate.Number == phase.Number {
+			return total + index
+		}
+		total += len(candidate.Tasks)
+	}
+	return index
+}
+
+// parseDuration reads an optional duration.
+func parseDuration(value string) time.Duration {
+	if value == "" {
+		return 0
+	}
+	parsed, err := time.ParseDuration(value)
+	if err != nil {
+		return 0
+	}
+	return parsed
+}
+
+// shortCommit shortens a hash for logs.
+func shortCommit(hash string) string {
+	if len(hash) <= 7 {
+		return hash
+	}
+	return hash[:7]
+}
+
+// harnessOptions maps config onto one harness's options.
+func harnessOptions(cfg config.Config, name string) harness.Options {
+	settings := cfg.Harness[name]
+	return harness.Options{
+		Tiers:         settings.Tiers,
+		Command:       settings.Command,
+		ReadOnlyAgent: settings.ReadOnlyAgent,
+	}
+}
+
+// copyTree copies files and folders, preserving file modes. It is how the
+// change folder reaches the worktree before the branch has committed it.
+func copyTree(src, dst string) error {
+	info, err := os.Stat(src)
+	if err != nil {
+		return err
+	}
+	if !info.IsDir() {
+		content, err := os.ReadFile(src) //nolint:gosec // project file
+		if err != nil {
+			return err
+		}
+		return fsx.WriteFile(dst, content)
+	}
+	if err := os.MkdirAll(dst, info.Mode().Perm()); err != nil {
+		return err
+	}
+	entries, err := os.ReadDir(src)
+	if err != nil {
+		return err
+	}
+	for _, entry := range entries {
+		if err := copyTree(
+			filepath.Join(src, entry.Name()),
+			filepath.Join(dst, entry.Name()),
+		); err != nil {
+			return err
+		}
+	}
+	return nil
+}

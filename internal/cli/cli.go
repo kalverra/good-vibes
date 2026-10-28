@@ -35,9 +35,9 @@ type App struct {
 	UserConfig string
 	Getwd      func() (string, error)
 	Now        func() time.Time
-	// Harnesses looks up an interactive harness by configured name. Nil uses
-	// the built-in registry.
-	Harnesses func(string) (harness.Adapter, error)
+	// Harnesses looks up a harness by configured name with per-harness
+	// options. Nil uses the built-in registry.
+	Harnesses func(string, harness.Options) (harness.Adapter, error)
 }
 
 // command is the root command plus flag values shared by every subcommand.
@@ -96,6 +96,8 @@ func New(app App) *cobra.Command {
 		cmd.docsCmd(),
 		cmd.doneCmd(),
 		cmd.implementCmd(),
+		cmd.commitCmd(),
+		cmd.signCmd(),
 		cmd.configCmd(),
 	)
 	return root
@@ -170,6 +172,16 @@ func relative(dir, path string) string {
 // is not actionable for a CLI.
 func writef(w io.Writer, format string, args ...any) {
 	_, _ = fmt.Fprintf(w, format, args...)
+}
+
+// harnessOptions maps the merged config onto one harness's options.
+func harnessOptions(cfg config.Config, name string) harness.Options {
+	settings := cfg.Harness[name]
+	return harness.Options{
+		Tiers:         settings.Tiers,
+		Command:       settings.Command,
+		ReadOnlyAgent: settings.ReadOnlyAgent,
+	}
 }
 
 // gitFacts returns changed project-relative paths and a git history lookup.

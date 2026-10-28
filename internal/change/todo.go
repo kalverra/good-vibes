@@ -186,3 +186,104 @@ func (t *Todo) Next() (Phase, Task, bool) {
 func NormalizeTaskText(text string) string {
 	return strings.Join(strings.Fields(text), " ")
 }
+
+// SetTaskDone rewrites one task's checkbox, matching the phase number and the
+// normalized task text. It reports false when the task is not found.
+func SetTaskDone(body string, phaseNumber int, taskText string, done bool) (string, bool, error) {
+	todo, err := ParseTodo(body)
+	if err != nil {
+		return body, false, err
+	}
+	want := NormalizeTaskText(taskText)
+	for _, phase := range todo.Phases {
+		if phase.Number != phaseNumber {
+			continue
+		}
+		for _, task := range phase.Tasks {
+			if NormalizeTaskText(task.Text) != want {
+				continue
+			}
+			if task.Done == done {
+				return body, true, nil
+			}
+			lines := strings.Split(body, "\n")
+			index := task.Line - 1
+			if index < 0 || index >= len(lines) {
+				return body, false, fmt.Errorf("task %q is outside the design body", task.Text)
+			}
+			rewritten, ok := rewriteCheckbox(lines[index], done)
+			if !ok {
+				return body, false, fmt.Errorf("line %d is not a checkbox: %q", task.Line, lines[index])
+			}
+			lines[index] = rewritten
+			return strings.Join(lines, "\n"), true, nil
+		}
+	}
+	return body, false, nil
+}
+
+// RevertTicks resets checkboxes that went from open to done. It returns the new
+// body and the texts it reverted. The binary owns ticking, so a worker that
+// ticks a box gets it reset before verification.
+func RevertTicks(before, after string) (string, []string, error) {
+	previous, err := ParseTodo(before)
+	if err != nil {
+		return after, nil, err
+	}
+	current, err := ParseTodo(after)
+	if err != nil {
+		return after, nil, err
+	}
+	wasDone := make(map[string]bool)
+	for _, phase := range previous.Phases {
+		for _, task := range phase.Tasks {
+			if task.Done {
+				wasDone[taskKey(phase.Number, task.Text)] = true
+			}
+		}
+	}
+	lines := strings.Split(after, "\n")
+	var reverted []string
+	for _, phase := range current.Phases {
+		for _, task := range phase.Tasks {
+			if !task.Done || wasDone[taskKey(phase.Number, task.Text)] {
+				continue
+			}
+			index := task.Line - 1
+			if index < 0 || index >= len(lines) {
+				continue
+			}
+			if rewritten, ok := rewriteCheckbox(lines[index], false); ok {
+				lines[index] = rewritten
+				reverted = append(reverted, task.Text)
+			}
+		}
+	}
+	if len(reverted) == 0 {
+		return after, nil, nil
+	}
+	return strings.Join(lines, "\n"), reverted, nil
+}
+
+// taskKey identifies a task across two parses.
+func taskKey(phase int, text string) string {
+	return fmt.Sprintf("%d\x00%s", phase, NormalizeTaskText(text))
+}
+
+// rewriteCheckbox flips a task line's box. It only touches the box, so any
+// trailing text survives.
+func rewriteCheckbox(line string, done bool) (string, bool) {
+	if done {
+		before, after, ok := strings.Cut(line, "[ ]")
+		if !ok {
+			return line, false
+		}
+		return before + "[x]" + after, true
+	}
+	for _, mark := range []string{"[x]", "[X]"} {
+		if before, after, ok := strings.Cut(line, mark); ok {
+			return before + "[ ]" + after, true
+		}
+	}
+	return line, false
+}

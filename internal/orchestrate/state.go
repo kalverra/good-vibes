@@ -1,0 +1,298 @@
+// Package orchestrate runs a change through worker and reviewer sessions. This
+// file owns the run record: what a run is doing, where it works, and what it
+// has checkpointed.
+package orchestrate
+
+import (
+	"encoding/json"
+	"errors"
+	"fmt"
+	"io/fs"
+	"os"
+	"path/filepath"
+	"sort"
+	"strings"
+	"time"
+
+	"github.com/kalverra/good-vibes/internal/fsx"
+)
+
+// Run folder names and the state file inside one.
+const (
+	runsDir   = ".good-vibes/runs"
+	stateFile = "state.json"
+)
+
+// Status is where a run stands.
+type Status string
+
+// Run statuses. A running run blocks a second run and refuses main-tree edits.
+const (
+	Running Status = "running"
+	Stopped Status = "stopped"
+	Done    Status = "done"
+)
+
+// ErrNoRun reports that a change has no run record.
+var ErrNoRun = errors.New("no run for change")
+
+// Run is the persisted state of one orchestrated run.
+type Run struct {
+	ID string `json:"id"`
+	// Slug is the change this run implements.
+	Slug string `json:"slug"`
+	// Mode is the resolved mode name, for example "balanced".
+	Mode string `json:"mode"`
+	// Status is running, stopped, or done.
+	Status Status `json:"status"`
+	// StopReason explains a stopped run.
+	StopReason string `json:"stop_reason,omitempty"`
+	// Branch is the run branch, for example gv/rate-limit-api.
+	Branch string `json:"branch"`
+	// Worktree is the absolute path of the run worktree.
+	Worktree string `json:"worktree"`
+	// Base is the commit the run started from.
+	Base string `json:"base"`
+	// Phase and Task are the 1-based positions the loop will run next.
+	Phase int `json:"phase"`
+	Task  int `json:"task"`
+	// TaskText is the normalized text the task had when the run started. A
+	// changed text stops the run instead of ticking a moving target.
+	TaskText string `json:"task_text,omitempty"`
+	// BranchHead is the last commit the binary wrote, if any. A worker that
+	// moves the branch is reset to it.
+	BranchHead string `json:"branch_head,omitempty"`
+	// Round counts attempts at the current task, starting at 1.
+	Round int `json:"round"`
+	// Started and Updated are RFC 3339 times.
+	Started string `json:"started"`
+	Updated string `json:"updated"`
+	// Sessions holds the worker and reviewer session ids by role.
+	Sessions map[string]string `json:"sessions,omitempty"`
+	// Checkpoints are the hidden refs written for approved tasks.
+	Checkpoints []Checkpoint `json:"checkpoints,omitempty"`
+	// CommitPer remembers the grouping of the last real commit.
+	CommitPer string `json:"commit_per,omitempty"`
+	// Nits are reviewer notes that did not block approval.
+	Nits []string `json:"nits,omitempty"`
+}
+
+// Checkpoint is one saved tree under a hidden ref. It records the phase and
+// task that produced it, so commit grouping needs no second design read.
+type Checkpoint struct {
+	// Name is the ref suffix, for example task-3.
+	Name string `json:"name"`
+	// Ref is the full ref, for example refs/good-vibes/slug/task-3.
+	Ref string `json:"ref"`
+	// Commit is the snapshot commit object the ref points at.
+	Commit string `json:"commit"`
+	// Tree is the written tree.
+	Tree string `json:"tree"`
+	// Phase is the 1-based phase number.
+	Phase int `json:"phase"`
+	// PhaseName is the phase heading.
+	PhaseName string `json:"phase_name"`
+	// Task is the 1-based task number across the whole change.
+	Task int `json:"task"`
+	// Message is the task text at approval time.
+	Message string `json:"message"`
+	// At is when the checkpoint was written, in RFC 3339.
+	At string `json:"at"`
+}
+
+// Store is the runs folder for one project.
+type Store struct {
+	Root string
+	// Now is the clock for new ids and Updated. Nil uses time.Now.
+	Now func() time.Time
+}
+
+// now returns the store clock.
+func (s *Store) now() time.Time {
+	if s.Now != nil {
+		return s.Now()
+	}
+	return time.Now()
+}
+
+// NewStore returns the store under a project root.
+func NewStore(projectDir string) *Store {
+	return &Store{Root: filepath.Join(projectDir, runsDir)}
+}
+
+// New creates a run, its folder, and its initial state. The id is a UTC
+// timestamp plus the slug; a collision gets a numeric suffix.
+func (s *Store) New(slug, mode string, now time.Time) (*Run, error) {
+	if err := validateSlug(slug); err != nil {
+		return nil, err
+	}
+	if s.Now != nil {
+		now = s.Now()
+	}
+	base := now.UTC().Format("20060102-150405") + "-" + slug
+	id := base
+	for attempt := 2; ; attempt++ {
+		_, err := os.Stat(s.Dir(id))
+		if errors.Is(err, fs.ErrNotExist) {
+			break
+		}
+		if err != nil {
+			return nil, fmt.Errorf("check run folder: %w", err)
+		}
+		id = fmt.Sprintf("%s-%d", base, attempt)
+	}
+	run := &Run{
+		ID:       id,
+		Slug:     slug,
+		Mode:     mode,
+		Status:   Running,
+		Phase:    1,
+		Task:     1,
+		Round:    1,
+		Started:  now.UTC().Format(time.RFC3339),
+		Updated:  now.UTC().Format(time.RFC3339),
+		Sessions: map[string]string{},
+	}
+	if err := s.Save(run); err != nil {
+		return nil, err
+	}
+	return run, nil
+}
+
+// Dir is the folder for one run id.
+func (s *Store) Dir(id string) string {
+	return filepath.Join(s.Root, id)
+}
+
+// Path is the state file for one run id.
+func (s *Store) Path(id string) string {
+	return filepath.Join(s.Dir(id), stateFile)
+}
+
+// Save writes the run state atomically and refreshes Updated.
+func (s *Store) Save(run *Run) error {
+	if run == nil {
+		return errors.New("save run: nil run")
+	}
+	if err := validateSlug(run.Slug); err != nil {
+		return err
+	}
+	run.Updated = s.now().UTC().Format(time.RFC3339)
+	content, err := json.MarshalIndent(run, "", "  ")
+	if err != nil {
+		return fmt.Errorf("encode run state: %w", err)
+	}
+	content = append(content, '\n')
+	if err := fsx.WriteFileAtomic(s.Path(run.ID), content); err != nil {
+		return fmt.Errorf("write run state: %w", err)
+	}
+	return nil
+}
+
+// Load reads one run by id.
+func (s *Store) Load(id string) (*Run, error) {
+	content, err := os.ReadFile(s.Path(id))
+	if err != nil {
+		return nil, fmt.Errorf("read run %s: %w", id, err)
+	}
+	var run Run
+	if err := json.Unmarshal(content, &run); err != nil {
+		return nil, fmt.Errorf("parse run %s: %w", s.Path(id), err)
+	}
+	if run.Sessions == nil {
+		run.Sessions = map[string]string{}
+	}
+	return &run, nil
+}
+
+// Latest returns the newest run for a change. It reports ErrNoRun when the
+// change has never run.
+func (s *Store) Latest(slug string) (*Run, error) {
+	runs, err := s.list()
+	if err != nil {
+		return nil, err
+	}
+	var latest *Run
+	for _, run := range runs {
+		if run.Slug != slug {
+			continue
+		}
+		if latest == nil || run.Started > latest.Started {
+			latest = run
+		}
+	}
+	if latest == nil {
+		return nil, fmt.Errorf("%w %q", ErrNoRun, slug)
+	}
+	return latest, nil
+}
+
+// Active returns the newest run for a change when it is still running.
+func (s *Store) Active(slug string) (*Run, bool, error) {
+	run, err := s.Latest(slug)
+	if err != nil {
+		if errors.Is(err, ErrNoRun) {
+			return nil, false, nil
+		}
+		return nil, false, err
+	}
+	if run.Status != Running {
+		return nil, false, nil
+	}
+	return run, true, nil
+}
+
+// Unfinished returns the newest run when it is running or stopped. A stopped
+// run still owns its worktree, so the main tree must not edit the change.
+func (s *Store) Unfinished(slug string) (*Run, bool, error) {
+	run, err := s.Latest(slug)
+	if err != nil {
+		if errors.Is(err, ErrNoRun) {
+			return nil, false, nil
+		}
+		return nil, false, err
+	}
+	if run.Status == Done {
+		return nil, false, nil
+	}
+	return run, true, nil
+}
+
+// list reads every run in the store, skipping folders without a state file.
+func (s *Store) list() ([]*Run, error) {
+	entries, err := os.ReadDir(s.Root)
+	if err != nil {
+		if errors.Is(err, fs.ErrNotExist) {
+			return nil, nil
+		}
+		return nil, fmt.Errorf("read runs folder: %w", err)
+	}
+	runs := make([]*Run, 0, len(entries))
+	for _, entry := range entries {
+		if !entry.IsDir() {
+			continue
+		}
+		path := filepath.Join(s.Root, entry.Name(), stateFile)
+		if _, err := os.Stat(path); err != nil {
+			if errors.Is(err, fs.ErrNotExist) {
+				continue
+			}
+			return nil, fmt.Errorf("stat run state: %w", err)
+		}
+		run, err := s.Load(entry.Name())
+		if err != nil {
+			return nil, err
+		}
+		runs = append(runs, run)
+	}
+	sort.Slice(runs, func(i, j int) bool { return runs[i].Started < runs[j].Started })
+	return runs, nil
+}
+
+// validateSlug rejects a value that could leave the runs folder.
+func validateSlug(slug string) error {
+	if slug == "" || strings.ContainsAny(slug, `/\`) || slug == "." || slug == ".." {
+		return fmt.Errorf("invalid run slug %q", slug)
+	}
+	return nil
+}

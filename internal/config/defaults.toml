@@ -20,6 +20,51 @@ branch_prefix = "gv/"
 # Require accepted_by, accepted_at, and accepted_in before design or implement.
 require_accept = false
 
+[implement]
+# Orchestrated mode. Empty means `implement` starts one interactive session.
+# Modes: simple, balanced, intense, extreme.
+mode = ""
+# Harness for the worker role. Empty uses default_harness.
+worker_harness = ""
+# edit or yolo. yolo skips the harness's permission checks; opt in deliberately.
+permissions = "edit"
+# phase keeps reviewer sessions for a phase; task starts them fresh per task.
+reviewer_session = "phase"
+# How a run records approved tasks: checkpoint (hidden refs only), unsigned
+# (also a real unsigned commit), sign (also a signed commit), or none.
+commit = "checkpoint"
+# One harness turn. A timeout stops the run and keeps it resumable.
+call_timeout = "30m"
+# A whole run. "0s" means no limit.
+max_run_duration = "0s"
+# Commands the binary runs after each worker turn. The output goes back to the
+# worker on failure.
+verify = []
+#
+# Custom modes extend a preset one level. Fields replace the preset's, and a
+# reviewers list replaces the whole list. A role is "tier" or "harness:tier".
+# [implement.modes.review-heavy]
+# extends = "balanced"
+# worker = "top"
+# reviewers = ["top", "opencode:mid"]
+# max_rounds = 5
+
+# Per-harness settings. Tier names are abstract; map them to models here.
+# [harness.claude.tiers]
+# fast = "claude-haiku-4-5"
+# mid = "claude-sonnet-4-5"
+# top = "claude-opus-4-1"
+#
+# The generic harness runs an argv template. Placeholders are {prompt}, {dir},
+# {model}, {session}, {permissions}, and {mode}.
+# [harness.generic]
+# command = ["my-agent", "--prompt", "{prompt}"]
+#
+# OpenCode has no read-only flag, so a reviewer needs an agent without write
+# tools.
+# [harness.opencode]
+# readonly_agent = "review"
+
 [docs]
 # Root folder for living documentation, relative to the project root.
 root = "docs"

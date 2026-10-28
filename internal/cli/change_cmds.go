@@ -11,8 +11,10 @@ import (
 	"github.com/spf13/cobra"
 
 	"github.com/kalverra/good-vibes/internal/change"
+	"github.com/kalverra/good-vibes/internal/config"
 	"github.com/kalverra/good-vibes/internal/fsx"
 	"github.com/kalverra/good-vibes/internal/markdown"
+	"github.com/kalverra/good-vibes/internal/orchestrate"
 	"github.com/kalverra/good-vibes/internal/templates"
 )
 
@@ -69,6 +71,16 @@ func (c *command) designCmd() *cobra.Command {
 			ch, err := c.change(loaded, dir, args[0])
 			if err != nil {
 				return err
+			}
+			if run, ok, err := orchestrate.NewStore(dir).Unfinished(ch.Slug); err != nil {
+				return err
+			} else if ok {
+				return fmt.Errorf(
+					"run %s is unfinished for %q; edit the design in %s",
+					run.ID,
+					ch.Slug,
+					relative(dir, run.Worktree),
+				)
 			}
 			proposal, err := ch.LoadProposal()
 			if err != nil {
@@ -205,20 +217,20 @@ func (c *command) statusCmd() *cobra.Command {
 				if err != nil {
 					return err
 				}
-				return c.printStatus(ch, dir)
+				return c.printStatus(loaded.Config, ch, dir)
 			}
 			changes, err := store.List()
 			if err != nil {
 				return err
 			}
-			return c.printStatusTable(changes)
+			return c.printStatusTable(loaded.Config, dir, changes)
 		},
 	}
 	return cmd
 }
 
 // printStatusTable lists every active change.
-func (c *command) printStatusTable(changes []*change.Change) error {
+func (c *command) printStatusTable(cfg config.Config, dir string, changes []*change.Change) error {
 	if len(changes) == 0 {
 		writef(c.app.Stdout, "no active changes\n")
 		return nil
@@ -226,15 +238,19 @@ func (c *command) printStatusTable(changes []*change.Change) error {
 	w := tabwriter.NewWriter(c.app.Stdout, 0, 0, 2, ' ', 0)
 	writef(w, "SLUG\tSTATUS\tTASKS\tTITLE\n")
 	for _, ch := range changes {
+		display, run := c.changeForRun(cfg, dir, ch)
 		status, title := "invalid", ""
-		proposal, err := ch.LoadProposal()
+		proposal, err := display.LoadProposal()
 		if err != nil {
 			title = err.Error()
 		} else {
 			status = string(proposal.Meta.Status)
 			title = markdown.Title(proposal.Body)
 		}
-		writef(w, "%s\t%s\t%s\t%s\n", ch.Slug, status, taskProgress(ch), title)
+		if run != nil {
+			status += " (run)"
+		}
+		writef(w, "%s\t%s\t%s\t%s\n", ch.Slug, status, taskProgress(display), title)
 	}
 	return w.Flush()
 }
@@ -254,13 +270,22 @@ func taskProgress(ch *change.Change) string {
 }
 
 // printStatus prints the detail of one change.
-func (c *command) printStatus(ch *change.Change, dir string) error {
-	proposal, err := ch.LoadProposal()
+func (c *command) printStatus(cfg config.Config, ch *change.Change, dir string) error {
+	display, run := c.changeForRun(cfg, dir, ch)
+	proposal, err := display.LoadProposal()
 	if err != nil {
 		return err
 	}
 	out := c.app.Stdout
 	writef(out, "%s: %s\n", ch.Slug, proposal.Meta.Status)
+	if run != nil {
+		writef(out, "run: %s %s phase %d task %d round %d\n",
+			run.ID, run.Mode, run.Phase, run.Task, run.Round)
+		if run.StopReason != "" {
+			writef(out, "stopped: %s\n", run.StopReason)
+		}
+		writef(out, "worktree: %s\n", relative(dir, run.Worktree))
+	}
 	if title := markdown.Title(proposal.Body); title != "" {
 		writef(out, "title: %s\n", title)
 	}
@@ -272,10 +297,10 @@ func (c *command) printStatus(ch *change.Change, dir string) error {
 		writef(out, "accepted in: %s\n", proposal.Meta.AcceptedIn)
 	}
 
-	design, err := ch.LoadDesign()
+	design, err := display.LoadDesign()
 	if err != nil {
 		if errors.Is(err, fs.ErrNotExist) {
-			writef(out, "design: none (%s)\n", relative(dir, ch.DesignPath()))
+			writef(out, "design: none (%s)\n", relative(dir, display.DesignPath()))
 			return nil
 		}
 		return err

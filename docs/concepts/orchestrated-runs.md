@@ -1,0 +1,122 @@
+---
+id: orchestrated-runs
+title: Orchestrated runs
+type: concept
+summary: A mode runs a worker and reviewers task by task in a worktree, while the binary owns verification, checkpoints, and resume.
+tags: [implement, modes, reviewers, checkpoints, worktree]
+related: [implement-sessions, change-lifecycle]
+sources: ["internal/orchestrate/*.go", "internal/cli/implement.go"]
+last_verified: 2026-10-28
+---
+# Orchestrated runs
+
+`good-vibes implement <slug> --mode <name>` runs a change without a person watching every step. One worker does
+the tasks; one or more reviewers check each task; the binary runs verify, ticks boxes, saves checkpoints, and
+keeps enough state to resume. The default interactive session is still available when no mode is set.
+
+## Modes and tiers
+
+| Mode | Worker | Reviewers | Max rounds |
+|---|---|---|---|
+| `simple` | mid | none (verify only) | 3 |
+| `balanced` | mid | 1 × top | 3 |
+| `intense` | top | 2, different harnesses or tiers | 4 |
+| `extreme` | top | 3, different harnesses or tiers | 6 |
+
+Tiers are abstract names. Map them to real models per harness in user config:
+
+```toml
+[harness.claude.tiers]
+fast = "haiku"
+mid = "sonnet"
+top = "opus"
+```
+
+An unmapped tier warns and leaves the model to the harness. Reviewers inherit the worker's harness unless a
+role names another, for example `reviewers = ["claude:top", "opencode:mid"]`.
+
+Custom modes extend one preset. Fields replace the preset's and an explicit list replaces the whole list:
+
+```toml
+[implement.modes.review-heavy]
+extends = "balanced"
+worker = "claude:top"
+reviewers = ["claude:top", "claude:mid"]
+max_rounds = 5
+```
+
+Set `implement.mode` to run a mode by default; `--mode` overrides it.
+
+## The loop
+
+A run works one task at a time:
+
+1. It re-reads `design.md` and matches the current task by text. If the text changed, the run stops.
+2. The worker implements the task. It may read and edit the worktree.
+3. The binary un-ticks boxes the worker ticked and moves back a branch the worker committed to.
+4. It runs the `implement.verify` commands. A failure goes back to the worker as feedback and counts as a
+   round.
+5. Reviewers read the diff since the last checkpoint and write a verdict file in the worktree. The binary
+   copies it to `.good-vibes/runs/<id>/` in the project. Only `blocker` findings send the task back; `nit`
+   findings are saved for the handoff.
+6. On approval the binary ticks the box and writes a checkpoint.
+
+A task that reaches `max_rounds` stops the run with a reason. The state lives in
+`.good-vibes/runs/<id>/state.json`, so `--resume` continues from the same task, with the feedback from the
+last attempt.
+
+## What the binary owns
+
+Only the binary ticks checkboxes, writes commits, runs verify, and manages the worktree. An agent that does
+any of these has its change reset and the run prints a warning. This is why the design re-read happens before
+each task: the binary, not the worker, decides what is next.
+
+Reviewers are told not to change the project. The binary enforces it: after every review it compares the
+worktree tree with the tree before review, resets any difference, and stops. Their only write is the verdict
+file, which they put inside the worktree's run folder so a harness sandbox allows it; the binary copies it to
+the project's `.good-vibes/runs/<id>/`.
+
+## Worktree and main tree
+
+A run creates or reuses a worktree at `.good-vibes/worktrees/<slug>` on `<change.branch_prefix><slug>`. The
+change folder is copied from the main tree, so an uncommitted proposal and design travel with the run.
+
+While the run is unfinished, the worktree is the truth:
+
+- `good-vibes status <slug>` reads the worktree and shows the run position and stop reason.
+- `design`, `done`, and plain `implement` refuse edits to the main copy.
+
+Start a run from a clean tree apart from the change folder. Only that folder is copied; other uncommitted
+files stay in the main tree.
+
+## Handoffs and commits
+
+At a phase end the worker writes `handoffs/phase-<n>.md`, and reviewers check it. The binary appends a run log
+with the mode, checkpoints, verify result, rounds, and nits. The worker may correct the design where reality
+diverged.
+
+Checkpoints are hidden refs, so a walk-away run never needs a signing key. After the run:
+
+```sh
+good-vibes commit <slug> --per task|phase|squash   # write the branch
+good-vibes sign <slug>                             # redo it signed
+```
+
+Then merge the branch. `implement.commit = "unsigned"` or `"sign"` writes real commits during the run instead;
+`commit = "none"` writes neither refs nor commits.
+
+## Stopping and observing
+
+A run stops on `max_rounds`, a harness error, a per-call timeout (`implement.call_timeout`), or a whole-run
+limit (`implement.max_run_duration`). `--resume` continues. Progress streams to the terminal, and every worker
+and reviewer turn leaves a transcript under `.good-vibes/runs/<id>/`.
+
+`good-vibes implement <slug> --mode balanced --print` resolves the mode and prints the roles, rounds, and next
+task without creating a run.
+
+## Limits
+
+- Headless is the only runner. Herdr panes arrive in a later milestone.
+- There is no lock file. Do not start two runs for the same change at once.
+- Pushing and opening a pull request are not automated.
+- A long diff is passed to reviewers whole; split a change that outgrows a review.

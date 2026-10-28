@@ -1,42 +1,46 @@
 package harness
 
-import (
-	"context"
-	"errors"
-	"fmt"
-	"os/exec"
-)
+import "context"
 
-// claudeAdapter runs Claude Code. The prompt is a positional argument, which
-// opens an interactive session; `claude -p` would print and exit.
-type claudeAdapter struct{}
+// claudeAdapter runs Claude Code. The prompt is a positional argument; in
+// interactive mode that opens a session, and in batch mode `-p` prints and
+// exits.
+type claudeAdapter struct{ opts Options }
 
 // Name returns the configured harness name.
 func (claudeAdapter) Name() string {
 	return "claude"
 }
 
-// Run starts an interactive Claude Code session and waits for it to end.
+// Run starts a Claude Code session and waits for it to end.
 func (claudeAdapter) Run(ctx context.Context, req Request) (Result, error) {
-	// The prompt is one argv element, never a shell string.
-	cmd := exec.CommandContext(ctx, "claude", req.Prompt) //nolint:gosec // argv, not a shell command
-	cmd.Dir = req.Dir
-	cmd.Stdin = req.Stdin
-	cmd.Stdout = req.Stdout
-	cmd.Stderr = req.Stderr
+	args := make([]string, 0, 10)
+	if req.Mode == Batch {
+		args = append(args, "-p", "--output-format", "json")
+	}
+	if req.Model != "" {
+		args = append(args, "--model", req.Model)
+	}
+	if req.Session != "" {
+		args = append(args, "--resume", req.Session)
+	}
+	args = append(args, claudePermissionArgs(req.Permissions, req.Mode)...)
+	args = append(args, req.Prompt)
+	return run(ctx, invocation{bin: "claude", args: args, capture: req.Mode == Batch}, req)
+}
 
-	err := cmd.Run()
-	if err == nil {
-		return Result{}, nil
+// claudePermissionArgs maps permissions onto Claude Code's flags. Print mode
+// always needs an explicit mode; an interactive edit session uses the default.
+func claudePermissionArgs(permissions Permissions, mode Mode) []string {
+	switch permissions {
+	case ReadOnly:
+		return []string{"--permission-mode", "plan"}
+	case Yolo:
+		return []string{"--dangerously-skip-permissions"}
+	default:
+		if mode == Batch {
+			return []string{"--permission-mode", "acceptEdits"}
+		}
+		return nil
 	}
-	if ctx.Err() != nil {
-		return Result{}, fmt.Errorf("claude stopped: %w", ctx.Err())
-	}
-	if errors.Is(err, exec.ErrNotFound) {
-		return Result{}, errors.New("claude is not installed; install Claude Code or pass --harness")
-	}
-	if exit, ok := errors.AsType[*exec.ExitError](err); ok {
-		return Result{ExitCode: exit.ExitCode()}, nil
-	}
-	return Result{}, fmt.Errorf("start claude: %w", err)
 }

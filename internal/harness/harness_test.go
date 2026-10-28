@@ -2,10 +2,10 @@ package harness_test
 
 import (
 	"context"
-	"fmt"
 	"os"
 	"path/filepath"
 	"runtime"
+	"strings"
 	"testing"
 
 	"github.com/stretchr/testify/assert"
@@ -16,84 +16,363 @@ import (
 
 func TestLookup(t *testing.T) {
 	t.Parallel()
-	adapter, err := harness.Lookup("claude")
-	require.NoError(t, err)
-	assert.Equal(t, "claude", adapter.Name())
+	for _, name := range []string{"claude", "opencode", "agy", "generic"} {
+		adapter, err := harness.Lookup(name, harness.Options{Command: []string{"agent", "{prompt}"}})
+		require.NoError(t, err)
+		assert.Equal(t, name, adapter.Name())
+	}
 
-	_, err = harness.Lookup("codex")
+	_, err := harness.Lookup("codex", harness.Options{})
 	require.Error(t, err)
 	require.ErrorIs(t, err, harness.ErrUnsupported)
-	assert.Contains(t, err.Error(), "supported harnesses are claude")
+	assert.Contains(t, err.Error(), "supported harnesses are agy, claude, generic, opencode")
 }
 
-func TestClaudeRunsInProjectWithPrompt(t *testing.T) {
-	// The fake harness is a shell script, so this test needs a Unix host.
-	if runtime.GOOS == "windows" {
-		t.Skip("the fake claude harness is a shell script")
-	}
+func TestModelTier(t *testing.T) {
+	t.Parallel()
+	opts := harness.Options{Tiers: map[string]string{"top": "big-model"}}
+	assert.Equal(t, "big-model", opts.Model("top"))
+	assert.Empty(t, opts.Model("mid"), "an unmapped tier falls back to the harness default")
+	assert.Empty(t, opts.Model(""))
+}
+
+func TestClaudeInteractive(t *testing.T) { //nolint:paralleltest // uses PATH
+	requireUnix(t)
 	binDir := t.TempDir()
-	writeFakeClaude(t, binDir, 0)
-	t.Setenv("PATH", binDir)
+	writeFake(t, binDir, "claude", "")
+	setPath(t, binDir)
 
 	workDir := t.TempDir()
-	adapter, err := harness.Lookup("claude")
+	adapter, err := harness.Lookup("claude", harness.Options{})
 	require.NoError(t, err)
-
 	result, err := adapter.Run(context.Background(), harness.Request{
-		Dir:    workDir,
-		Prompt: "implement phase 1",
+		Dir:         workDir,
+		Prompt:      "implement phase 1",
+		Mode:        harness.Interactive,
+		Permissions: harness.Edit,
 	})
 	require.NoError(t, err)
 	assert.Equal(t, 0, result.ExitCode)
-
-	prompt, err := os.ReadFile(filepath.Join(binDir, "prompt")) //nolint:gosec // test temp dir
-	require.NoError(t, err)
-	assert.Equal(t, "implement phase 1", string(prompt))
-
-	cwd, err := os.ReadFile(filepath.Join(binDir, "cwd")) //nolint:gosec // test temp dir
-	require.NoError(t, err)
-	assert.Equal(t, workDir, string(cwd))
+	assert.Empty(t, result.Session)
+	assert.Equal(t, []string{"implement phase 1"}, readArgs(t, binDir))
+	assert.Equal(t, workDir, readFile(t, filepath.Join(binDir, "cwd")))
 }
 
-func TestClaudeReportsExitCode(t *testing.T) {
-	if runtime.GOOS == "windows" {
-		t.Skip("the fake claude harness is a shell script")
-	}
+func TestClaudeBatchReadOnly(t *testing.T) { //nolint:paralleltest // uses PATH
+	requireUnix(t)
 	binDir := t.TempDir()
-	writeFakeClaude(t, binDir, 3)
-	t.Setenv("PATH", binDir)
+	writeFake(t, binDir, "claude", `printf '%s' '{"session_id":"session-1"}'`)
+	setPath(t, binDir)
 
-	adapter, err := harness.Lookup("claude")
+	adapter, err := harness.Lookup("claude", harness.Options{})
 	require.NoError(t, err)
+	result, err := adapter.Run(context.Background(), harness.Request{
+		Dir:         t.TempDir(),
+		Prompt:      "review the diff",
+		Mode:        harness.Batch,
+		Model:       "big-model",
+		Session:     "old-session",
+		Permissions: harness.ReadOnly,
+	})
+	require.NoError(t, err)
+	assert.Equal(t, "session-1", result.Session)
+	assert.Equal(t, []string{
+		"-p", "--output-format", "json",
+		"--model", "big-model",
+		"--resume", "old-session",
+		"--permission-mode", "plan",
+		"review the diff",
+	}, readArgs(t, binDir))
+}
 
+func TestClaudeBatchEditsAndYolo(t *testing.T) { //nolint:paralleltest // uses PATH
+	requireUnix(t)
+	for _, test := range []struct { //nolint:paralleltest // uses PATH
+		name        string
+		permissions harness.Permissions
+		want        []string
+	}{
+		{
+			name:        "edit",
+			permissions: harness.Edit,
+			want:        []string{"-p", "--output-format", "json", "--permission-mode", "acceptEdits", "go"},
+		},
+		{
+			name:        "yolo",
+			permissions: harness.Yolo,
+			want:        []string{"-p", "--output-format", "json", "--dangerously-skip-permissions", "go"},
+		},
+	} {
+		t.Run(test.name, func(t *testing.T) {
+			binDir := t.TempDir()
+			writeFake(t, binDir, "claude", "")
+			setPath(t, binDir)
+
+			adapter, err := harness.Lookup("claude", harness.Options{})
+			require.NoError(t, err)
+			_, err = adapter.Run(context.Background(), harness.Request{
+				Dir:         t.TempDir(),
+				Prompt:      "go",
+				Mode:        harness.Batch,
+				Permissions: test.permissions,
+			})
+			require.NoError(t, err)
+			assert.Equal(t, test.want, readArgs(t, binDir))
+		})
+	}
+}
+
+func TestOpencode(t *testing.T) { //nolint:paralleltest // uses PATH
+	requireUnix(t)
+	binDir := t.TempDir()
+	writeFake(t, binDir, "opencode", `printf '%s\n' '{"type":"step"}' '{"sessionId":"oc-1"}'`)
+	setPath(t, binDir)
+
+	adapter, err := harness.Lookup("opencode", harness.Options{})
+	require.NoError(t, err)
+	result, err := adapter.Run(context.Background(), harness.Request{
+		Dir:         t.TempDir(),
+		Prompt:      "do the task",
+		Mode:        harness.Batch,
+		Model:       "provider/model",
+		Session:     "oc-0",
+		Permissions: harness.Edit,
+	})
+	require.NoError(t, err)
+	assert.Equal(t, "oc-1", result.Session)
+	assert.Equal(t, []string{
+		"run", "--format", "json",
+		"--model", "provider/model",
+		"--session", "oc-0",
+		"do the task",
+	}, readArgs(t, binDir))
+}
+
+func TestOpencodeReadOnlyNeedsAgent(t *testing.T) { //nolint:paralleltest // uses PATH
+	requireUnix(t)
+	binDir := t.TempDir()
+	writeFake(t, binDir, "opencode", "")
+	setPath(t, binDir)
+
+	adapter, err := harness.Lookup("opencode", harness.Options{})
+	require.NoError(t, err)
+	_, err = adapter.Run(context.Background(), harness.Request{
+		Dir:         t.TempDir(),
+		Prompt:      "review",
+		Mode:        harness.Batch,
+		Permissions: harness.ReadOnly,
+	})
+	require.Error(t, err)
+	assert.Contains(t, err.Error(), "harness.opencode.readonly_agent")
+	assert.NoFileExists(t, filepath.Join(binDir, "args"))
+
+	adapter, err = harness.Lookup("opencode", harness.Options{ReadOnlyAgent: "review"})
+	require.NoError(t, err)
+	_, err = adapter.Run(context.Background(), harness.Request{
+		Dir:         t.TempDir(),
+		Prompt:      "review",
+		Mode:        harness.Batch,
+		Permissions: harness.ReadOnly,
+	})
+	require.NoError(t, err)
+	assert.Equal(t, []string{
+		"run", "--format", "json", "--agent", "review", "review",
+	}, readArgs(t, binDir))
+}
+
+func TestAgy(t *testing.T) { //nolint:paralleltest // uses PATH
+	requireUnix(t)
+	binDir := t.TempDir()
+	writeFake(t, binDir, "agy", `printf '%s' '{"conversation_id":"agy-1"}'`)
+	setPath(t, binDir)
+
+	adapter, err := harness.Lookup("agy", harness.Options{})
+	require.NoError(t, err)
+	result, err := adapter.Run(context.Background(), harness.Request{
+		Dir:         t.TempDir(),
+		Prompt:      "fix it",
+		Mode:        harness.Batch,
+		Model:       "agy-model",
+		Session:     "agy-0",
+		Permissions: harness.ReadOnly,
+	})
+	require.NoError(t, err)
+	assert.Equal(t, "agy-1", result.Session)
+	assert.Equal(t, []string{
+		"-p", "--output-format", "json",
+		"--model", "agy-model",
+		"--conversation", "agy-0",
+		"--mode", "plan",
+		"fix it",
+	}, readArgs(t, binDir))
+}
+
+func TestAgyInteractiveYolo(t *testing.T) { //nolint:paralleltest // uses PATH
+	requireUnix(t)
+	binDir := t.TempDir()
+	writeFake(t, binDir, "agy", "")
+	setPath(t, binDir)
+
+	adapter, err := harness.Lookup("agy", harness.Options{})
+	require.NoError(t, err)
+	_, err = adapter.Run(context.Background(), harness.Request{
+		Dir:         t.TempDir(),
+		Prompt:      "go",
+		Mode:        harness.Interactive,
+		Permissions: harness.Yolo,
+	})
+	require.NoError(t, err)
+	assert.Equal(t, []string{
+		"--prompt-interactive", "--dangerously-skip-permissions", "go",
+	}, readArgs(t, binDir))
+}
+
+func TestGenericExpandsTemplate(t *testing.T) { //nolint:paralleltest // uses PATH
+	requireUnix(t)
+	binDir := t.TempDir()
+	writeFake(t, binDir, "my-agent", `printf '%s' '{"id":"generic-1"}'`)
+	setPath(t, binDir)
+
+	adapter, err := harness.Lookup("generic", harness.Options{
+		Command: []string{
+			"my-agent", "--dir", "{dir}", "--mode", "{mode}",
+			"--level", "{permissions}", "--session", "{session}", "{prompt}",
+		},
+	})
+	require.NoError(t, err)
+	workDir := t.TempDir()
+	result, err := adapter.Run(context.Background(), harness.Request{
+		Dir:         workDir,
+		Prompt:      "do it",
+		Mode:        harness.Batch,
+		Session:     "g-0",
+		Permissions: harness.ReadOnly,
+	})
+	require.NoError(t, err)
+	assert.Equal(t, "generic-1", result.Session)
+	assert.Equal(t, []string{
+		"--dir", workDir,
+		"--mode", "batch",
+		"--level", "read-only",
+		"--session", "g-0",
+		"do it",
+	}, readArgs(t, binDir))
+}
+
+func TestGenericTemplateErrors(t *testing.T) {
+	t.Parallel()
+	adapter, err := harness.Lookup("generic", harness.Options{})
+	require.NoError(t, err)
+	_, err = adapter.Run(context.Background(), harness.Request{Dir: ".", Prompt: "go"})
+	require.Error(t, err)
+	assert.Contains(t, err.Error(), "harness.generic.command")
+
+	adapter, err = harness.Lookup("generic", harness.Options{Command: []string{"agent", "--flag"}})
+	require.NoError(t, err)
+	_, err = adapter.Run(context.Background(), harness.Request{Dir: ".", Prompt: "go"})
+	require.Error(t, err)
+	assert.Contains(t, err.Error(), "{prompt}")
+
+	adapter, err = harness.Lookup("generic", harness.Options{Command: []string{"agent", "{nope}", "{prompt}"}})
+	require.NoError(t, err)
+	_, err = adapter.Run(context.Background(), harness.Request{Dir: ".", Prompt: "go"})
+	require.Error(t, err)
+	assert.Contains(t, err.Error(), "unknown placeholder {nope}")
+}
+
+func TestExitCodeAndMissingBinary(t *testing.T) { //nolint:paralleltest // uses PATH
+	requireUnix(t)
+	binDir := t.TempDir()
+	writeFake(t, binDir, "claude", "exit 3")
+	setPath(t, binDir)
+	adapter, err := harness.Lookup("claude", harness.Options{})
+	require.NoError(t, err)
 	result, err := adapter.Run(context.Background(), harness.Request{Dir: t.TempDir(), Prompt: "go"})
 	require.NoError(t, err)
 	assert.Equal(t, 3, result.ExitCode)
-}
 
-func TestClaudeMissing(t *testing.T) {
-	t.Setenv("PATH", t.TempDir())
-
-	adapter, err := harness.Lookup("claude")
-	require.NoError(t, err)
-
+	setPath(t, t.TempDir())
 	_, err = adapter.Run(context.Background(), harness.Request{Dir: t.TempDir(), Prompt: "go"})
 	require.Error(t, err)
-	assert.Contains(t, err.Error(), "not installed")
+	assert.Contains(t, err.Error(), "claude is not installed")
 }
 
-// writeFakeClaude writes a `claude` script that records its prompt and working
-// directory, then exits with the given code. It uses only shell builtins, so a
-// PATH holding nothing but binDir still works.
-func writeFakeClaude(t *testing.T, binDir string, exitCode int) {
+func TestSessionFromJSON(t *testing.T) { //nolint:paralleltest // uses PATH
+	// The adapters read session ids through this path: a single object, a
+	// stream of events, and output with no id.
+	for _, test := range []struct { //nolint:paralleltest // uses PATH
+		name  string
+		reply string
+		want  string
+	}{
+		{name: "single", reply: `{"session_id":"a"}`, want: "a"},
+		{name: "camel", reply: `{"sessionId":"b"}`, want: "b"},
+		{name: "converse", reply: `{"conversation_id":"c"}`, want: "c"},
+		{name: "stream", reply: "{\"type\":\"start\"}\n{\"id\":\"d\"}\n", want: "d"},
+		{name: "none", reply: "not json", want: ""},
+		{name: "blank id", reply: `{"session_id":""}`, want: ""},
+	} {
+		t.Run(test.name, func(t *testing.T) {
+			if runtime.GOOS == "windows" {
+				t.Skip("the fake harness is a shell script")
+			}
+			binDir := t.TempDir()
+			writeFake(t, binDir, "claude", "printf '%s' '"+test.reply+"'")
+			setPath(t, binDir)
+			adapter, err := harness.Lookup("claude", harness.Options{})
+			require.NoError(t, err)
+			result, err := adapter.Run(context.Background(), harness.Request{
+				Dir: t.TempDir(), Prompt: "go", Mode: harness.Batch, Session: "requested",
+			})
+			require.NoError(t, err)
+			assert.Equal(t, test.want, result.Session)
+		})
+	}
+}
+
+// requireUnix skips tests that use a shell script as a fake harness.
+func requireUnix(t *testing.T) {
 	t.Helper()
-	script := fmt.Sprintf(`#!/bin/sh
-out="${0%%/*}"
-printf '%%s' "$1" > "$out/prompt"
-printf '%%s' "$PWD" > "$out/cwd"
-exit %d
-`, exitCode)
+	if runtime.GOOS == "windows" {
+		t.Skip("the fake harness is a shell script")
+	}
+}
+
+// setPath replaces PATH for the fake harness. It cannot run in a parallel test.
+func setPath(t *testing.T, binDir string) {
+	t.Helper()
+	t.Setenv("PATH", binDir)
+}
+
+// writeFake writes a shell script that records its argv and working directory,
+// then runs body. It uses only shell builtins so a bare PATH still works.
+func writeFake(t *testing.T, binDir, name, body string) {
+	t.Helper()
+	script := `#!/bin/sh
+out="${0%/*}"
+: > "$out/args"
+for arg in "$@"; do printf '%s\n' "$arg" >> "$out/args"; done
+printf '%s' "$PWD" > "$out/cwd"
+` + body + "\n"
 	require.NoError(t, os.WriteFile( //nolint:gosec // the fake harness must be executable
-		filepath.Join(binDir, "claude"), []byte(script), 0o755,
+		filepath.Join(binDir, name), []byte(script), 0o755,
 	))
+}
+
+// readArgs returns the argv the fake harness recorded.
+func readArgs(t *testing.T, binDir string) []string {
+	t.Helper()
+	content := readFile(t, filepath.Join(binDir, "args"))
+	if content == "" {
+		return nil
+	}
+	return strings.Split(strings.TrimSuffix(content, "\n"), "\n")
+}
+
+// readFile reads a file written by a fake harness.
+func readFile(t *testing.T, path string) string {
+	t.Helper()
+	content, err := os.ReadFile(path) //nolint:gosec // test temp dir
+	require.NoError(t, err)
+	return string(content)
 }

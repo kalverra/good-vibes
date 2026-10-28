@@ -30,34 +30,9 @@ type Plan struct {
 // writes nothing; MarkStarted records that the session began. A change must
 // have a valid design and at least one unfinished task.
 func Prepare(store *change.Store, cfg config.Config, slug, harnessName string) (*Plan, error) {
-	ch, err := store.Get(slug)
+	ch, proposal, design, todo, err := Validate(store, cfg, slug)
 	if err != nil {
 		return nil, err
-	}
-	proposal, err := ch.LoadProposal()
-	if err != nil {
-		return nil, err
-	}
-	if err := checkAcceptance(proposal, cfg, slug); err != nil {
-		return nil, err
-	}
-	if err := checkStatus(proposal, slug); err != nil {
-		return nil, err
-	}
-
-	design, err := ch.LoadDesign()
-	if err != nil {
-		if errors.Is(err, fs.ErrNotExist) {
-			return nil, fmt.Errorf("change %q has no design; run `good-vibes design %s`", slug, slug)
-		}
-		return nil, err
-	}
-	todo, err := design.Todo()
-	if err != nil {
-		return nil, fmt.Errorf("%s: %w", design.Path, err)
-	}
-	if problems := todo.Validate(); len(problems) > 0 {
-		return nil, todoGrammarError(design.Path, problems)
 	}
 	phase, _, ok := todo.Next()
 	if !ok {
@@ -82,6 +57,49 @@ func Prepare(store *change.Store, cfg config.Config, slug, harnessName string) (
 		Prompt:   buildPrompt(slug, design.Body, phase, handoff),
 		proposal: proposal,
 	}, nil
+}
+
+// Validate checks that a session can start on a change. It returns the change,
+// its proposal, design, and parsed TODO, and never writes.
+func Validate(
+	store *change.Store,
+	cfg config.Config,
+	slug string,
+) (*change.Change, *change.Proposal, *change.Design, *change.Todo, error) {
+	ch, err := store.Get(slug)
+	if err != nil {
+		return nil, nil, nil, nil, err
+	}
+	proposal, err := ch.LoadProposal()
+	if err != nil {
+		return nil, nil, nil, nil, err
+	}
+	if err := checkAcceptance(proposal, cfg, slug); err != nil {
+		return nil, nil, nil, nil, err
+	}
+	if err := checkStatus(proposal, slug); err != nil {
+		return nil, nil, nil, nil, err
+	}
+
+	design, err := ch.LoadDesign()
+	if err != nil {
+		if errors.Is(err, fs.ErrNotExist) {
+			return nil, nil, nil, nil, fmt.Errorf(
+				"change %q has no design; run `good-vibes design %s`",
+				slug,
+				slug,
+			)
+		}
+		return nil, nil, nil, nil, err
+	}
+	todo, err := design.Todo()
+	if err != nil {
+		return nil, nil, nil, nil, fmt.Errorf("%s: %w", design.Path, err)
+	}
+	if problems := todo.Validate(); len(problems) > 0 {
+		return nil, nil, nil, nil, todoGrammarError(design.Path, problems)
+	}
+	return ch, proposal, design, todo, nil
 }
 
 // MarkStarted moves the change to implementing. It is idempotent for a change
