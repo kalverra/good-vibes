@@ -21,7 +21,7 @@ The binary owns structure, status, and the archive. People and agents own the pr
 | `proposed` | Someone wrote the why and the problem |
 | `accepted` | A person or team agreed to it |
 | `designed` | The design passes the TODO grammar |
-| `implementing` | Work is in progress |
+| `implementing` | A session started; unfinished tasks remain |
 | `done` | The ADR is written and the folder is archived |
 | `rejected` | The change will not happen |
 
@@ -34,7 +34,9 @@ The binary owns structure, status, and the archive. People and agents own the pr
    review lives. With `flow.require_accept` on, `design` and `implement` refuse an unaccepted change.
 3. **Design.** `good-vibes design <slug>` writes the template. Run it again once the TODO section is
    valid to move the status to `designed`.
-4. **Implement.** Work the phases in order. Each phase updates the docs it invalidates.
+4. **Implement.** `good-vibes implement <slug>` starts one harness session for the next phase. The prompt
+   carries the design, the latest handoff, and that phase's tasks. Manual runs work the phases in order
+   and update the docs each phase invalidates.
 5. **Done.** `good-vibes done <slug>` writes `docs/decisions/<slug>.md` from the proposal, marks the
    proposal `done`, and moves the folder to `changes/archive/<slug>`.
 

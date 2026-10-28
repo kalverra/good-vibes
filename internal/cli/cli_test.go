@@ -15,6 +15,7 @@ import (
 	"github.com/kalverra/good-vibes/internal/change"
 	"github.com/kalverra/good-vibes/internal/cli"
 	"github.com/kalverra/good-vibes/internal/fsx"
+	agent "github.com/kalverra/good-vibes/internal/harness"
 	"github.com/kalverra/good-vibes/internal/markdown"
 )
 
@@ -26,6 +27,8 @@ type harness struct {
 	dir     string
 	out     *bytes.Buffer
 	version string
+	// adapter, when set, replaces the built-in harness registry.
+	adapter agent.Adapter
 }
 
 func newHarness(t *testing.T) *harness {
@@ -38,7 +41,7 @@ func (h *harness) run(args ...string) error {
 	h.t.Helper()
 	h.out.Reset()
 	dir := h.dir
-	root := cli.New(cli.App{
+	app := cli.App{
 		Version:    h.version,
 		Stdout:     h.out,
 		Stderr:     h.out,
@@ -46,7 +49,11 @@ func (h *harness) run(args ...string) error {
 		UserConfig: filepath.Join(dir, "no-user-config.toml"),
 		Getwd:      func() (string, error) { return dir, nil },
 		Now:        func() time.Time { return fixedNow },
-	})
+	}
+	if h.adapter != nil {
+		app.Harnesses = func(string) (agent.Adapter, error) { return h.adapter, nil }
+	}
+	root := cli.New(app)
 	root.SetArgs(args)
 	return root.Execute()
 }
@@ -59,6 +66,14 @@ func (h *harness) mustRun(args ...string) string {
 
 func (h *harness) path(parts ...string) string {
 	return filepath.Join(append([]string{h.dir}, parts...)...)
+}
+
+func TestVersionFlag(t *testing.T) {
+	t.Parallel()
+	h := newHarness(t)
+
+	out := h.mustRun("--version")
+	assert.Contains(t, out, "good-vibes version 0.1.0")
 }
 
 func TestInitCreatesProject(t *testing.T) {

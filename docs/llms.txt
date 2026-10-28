@@ -5,18 +5,26 @@
 ## Concept
 
 - [Change lifecycle](concepts/change-lifecycle.md): A change moves from a proposal through a design to an ADR and the archive.
+- [Implement sessions](concepts/implement-sessions.md): implement picks the next phase, builds a prompt, and starts one harness session.
 - [Living docs](concepts/living-docs.md): docs/ describes the system as it is now and is updated by every change.
 
 ## Decision
 
+- [Default implement and the Claude Code adapter](decisions/default-implement.md): Add `good-vibes implement <slug>`.
 - [Living docs and the change archive](decisions/living-docs.md): Add an `internal/docs` package that owns doc types, front matter, lint, list/get, the generated `llms.txt` map, and stale detection.
+- [Release pipeline and Homebrew tap](decisions/release-pipeline.md): Add a goreleaser config and a tag-triggered GitHub Actions workflow.
 
 ## Guide
 
 - [Getting started](guides/getting-started.md): Set up good-vibes in a repo and take a change from proposal to archive.
+- [Install](guides/install.md): Install good-vibes with Homebrew, go install, or a pinned project tool.
 
 ## Reference
 
 - [Commands](reference/commands.md): Every good-vibes command, its flags, and what it writes.
 - [Configuration](reference/config.md): The config layers, keys, defaults, and override rules.
 - [Doc front matter](reference/doc-front-matter.md): The fields, doc types, and lint rules for files under docs/.
+
+## Runbook
+
+- [Release](runbooks/release.md): Cut a tagged release that publishes binaries, checksums, and the Homebrew cask.

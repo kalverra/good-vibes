@@ -9,8 +9,9 @@ last_verified: 2026-10-28
 ---
 # Getting started
 
-This guide takes a repo from no setup to a closed change. It assumes `good-vibes` is on `PATH`; see
-the [README](https://github.com/kalverra/good-vibes#install) for install and the `gv` alias.
+This guide takes a repo from no setup to a closed change. It assumes `good-vibes` is on `PATH`; see the
+[install guide](install.md) for Homebrew, `go install`, and pinned tools, and the
+[README](https://github.com/kalverra/good-vibes#alias-it-to-gv) for the `gv` alias.
 
 ## Before you start
 
@@ -52,7 +53,14 @@ good-vibes is optional in the sense that it never changes how the repo builds.
    Fill in Context, Approach, Risks, and the TODO phases in `changes/rate-limit-api/design.md`. Run the
    command again to move the status to `designed`.
 
-5. Implement the phases in order. Update docs as each phase's `Docs:` task says.
+5. Implement the phases:
+
+   ```sh
+   good-vibes implement rate-limit-api
+   ```
+
+   The session gets the design, the latest handoff, and the next phase. Pass `--print` to read the
+   prompt without starting a harness. Update docs as each phase's `Docs:` task says.
 
 6. Check the change:
 

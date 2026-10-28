@@ -6,6 +6,14 @@ good-vibes is one Go binary. It does the deterministic parts — templates, stat
 
 ## Install
 
+With Homebrew on macOS:
+
+```sh
+brew install kalverra/tap/good-vibes
+```
+
+Or with Go:
+
 ```sh
 go install github.com/kalverra/good-vibes/cmd/good-vibes@latest
 ```
@@ -24,6 +32,8 @@ Or with [mise](https://mise.jdx.dev):
 [tools]
 "go:github.com/kalverra/good-vibes/cmd/good-vibes" = "latest"
 ```
+
+See [the install guide](docs/guides/install.md) for checksums and version checks.
 
 ### Alias it to `gv`
 
@@ -59,15 +69,15 @@ The skills are plain Markdown. Symlinks are used where the harness supports them
 
 ## The flow
 
-This release covers propose, accept, design, check, docs, and done. `implement` lands next; until
-then, an agent works from the design and the binary closes the change.
+This release covers the whole flow: propose, accept, design, implement, check, docs, and done. An agent
+works from the design and the binary closes the change.
 
 | Step | Command | What happens |
 |---|---|---|
 | Propose | `good-vibes propose rate-limit-api` | Scaffolds `changes/rate-limit-api/proposal.md`; you and an agent fill in Why, Problem, Decision |
 | Accept | `good-vibes accept rate-limit-api --by adam,sam --in <pr-or-doc-url>` | Records status and audit fields |
 | Design | `good-vibes design rate-limit-api` | Scaffolds `design.md`; run it again on a valid design to mark it designed |
-| Implement | `good-vibes implement rate-limit-api` | Launches your harness with the design and the next phase *(next milestone)* |
+| Implement | `good-vibes implement rate-limit-api` | Starts your harness with the design, the latest handoff, and the next phase |
 | Done | `good-vibes done rate-limit-api` | Writes an ADR into `docs/decisions/` and archives the change |
 
 `good-vibes status` lists every active change. `good-vibes check` validates proposals, designs, the Docs rule, and changed docs; it exits non-zero on errors.
@@ -155,6 +165,7 @@ good-vibes init        Set up good-vibes in a repo
 good-vibes propose     Scaffold a proposal
 good-vibes accept      Record acceptance of a proposal
 good-vibes design      Scaffold or confirm a design
+good-vibes implement   Start a session for the next phase
 good-vibes status      Show change status
 good-vibes check       Validate changes and docs
 good-vibes done        Write the ADR and archive a change

@@ -10,7 +10,8 @@ last_verified: 2026-10-28
 # Commands
 
 Every command accepts `--dir` to point at another project and `--set key=value` to override a config
-setting. Run `good-vibes <command> --help` for the full text.
+setting. Run `good-vibes <command> --help` for the full text. `good-vibes --version` prints the build
+version, which the release stamps into the binary.
 
 ## Setup
 
@@ -26,12 +27,17 @@ setting. Run `good-vibes <command> --help` for the full text.
 | `good-vibes propose <slug> [--title <title>]` | Scaffolds `changes/<slug>/proposal.md` |
 | `good-vibes accept <slug> --by <names> --in <url>` | Records `accepted_by`, `accepted_at`, and `accepted_in` |
 | `good-vibes design <slug>` | Scaffolds a missing design, or validates the TODO grammar and marks it designed |
+| `good-vibes implement <slug> [--harness <name>] [--print]` | Starts one interactive harness session for the next phase |
 | `good-vibes status [slug]` | Lists active changes, or shows one change's detail |
 | `good-vibes check [slug]` | Validates changes and docs; exits non-zero on errors |
 | `good-vibes done <slug> [--force]` | Writes the ADR, marks the proposal done, and archives the folder |
 
 `done` refuses to run while tasks are unchecked. `--force` closes the change anyway and replaces an
 existing ADR. The ADR lands at `docs/decisions/<slug>.md` with the doc id `adr-<slug>`.
+
+`implement` runs the next phase with an unfinished task. The harness comes from `--harness`, else
+`default_harness`. `--print` writes the prompt and leaves the status alone; a real run marks the change
+`implementing`. See [implement sessions](../concepts/implement-sessions.md).
 
 ## Docs
 

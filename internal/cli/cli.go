@@ -17,6 +17,7 @@ import (
 	"github.com/kalverra/good-vibes/internal/config"
 	"github.com/kalverra/good-vibes/internal/docs"
 	"github.com/kalverra/good-vibes/internal/gitx"
+	"github.com/kalverra/good-vibes/internal/harness"
 )
 
 // ErrFindings reports that check found errors. main turns it into exit code 1
@@ -27,12 +28,16 @@ var ErrFindings = errors.New("check found errors")
 // temp dirs and a fixed clock.
 type App struct {
 	Version    string
+	Stdin      io.Reader
 	Stdout     io.Writer
 	Stderr     io.Writer
 	Environ    []string
 	UserConfig string
 	Getwd      func() (string, error)
 	Now        func() time.Time
+	// Harnesses looks up an interactive harness by configured name. Nil uses
+	// the built-in registry.
+	Harnesses func(string) (harness.Adapter, error)
 }
 
 // command is the root command plus flag values shared by every subcommand.
@@ -59,6 +64,12 @@ func New(app App) *cobra.Command {
 	if app.Now == nil {
 		app.Now = time.Now
 	}
+	if app.Stdin == nil {
+		app.Stdin = os.Stdin
+	}
+	if app.Harnesses == nil {
+		app.Harnesses = harness.Lookup
+	}
 
 	cmd := &command{app: app}
 	root := &cobra.Command{
@@ -72,6 +83,7 @@ func New(app App) *cobra.Command {
 	}
 	root.SetOut(app.Stdout)
 	root.SetErr(app.Stderr)
+	root.Version = app.Version
 	root.PersistentFlags().StringVar(&cmd.dir, "dir", "", "project directory (default: current directory)")
 	root.PersistentFlags().StringArrayVar(&cmd.sets, "set", nil, "override a config setting as key=value (repeatable)")
 	root.AddCommand(
@@ -83,6 +95,7 @@ func New(app App) *cobra.Command {
 		cmd.checkCmd(),
 		cmd.docsCmd(),
 		cmd.doneCmd(),
+		cmd.implementCmd(),
 		cmd.configCmd(),
 	)
 	return root

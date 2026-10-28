@@ -38,11 +38,16 @@ func TestParseTodo(t *testing.T) {
 
 	first := todo.Phases[0]
 	assert.Equal(t, "Phase 1: Storage layer", first.Name)
+	assert.Equal(t, 1, first.Number)
 	assert.Equal(t, 9, first.Line)
 	require.Len(t, first.Tasks, 2)
 	assert.Equal(t, "Add rate_limits migration", first.Tasks[0].Text)
 	assert.True(t, first.Tasks[0].Done)
 	assert.False(t, first.Tasks[1].Done)
+
+	second := todo.Phases[1]
+	assert.Equal(t, "Phase 2: API", second.Name)
+	assert.Equal(t, 2, second.Number)
 
 	done, total := todo.Counts()
 	assert.Equal(t, 1, done)

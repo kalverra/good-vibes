@@ -1,0 +1,54 @@
+# Release builds. Run `goreleaser check` after editing, and
+# `goreleaser build --snapshot --clean` to try a build without publishing.
+version: 2
+
+project_name: good-vibes
+
+builds:
+  - main: ./cmd/good-vibes
+    env:
+      - CGO_ENABLED=0
+    goos:
+      - linux
+      - darwin
+    goarch:
+      - amd64
+      - arm64
+    ldflags:
+      - -s -w -X main.version={{ .Version }}
+
+archives:
+  - formats: [tar.gz]
+    name_template: >-
+      {{ .ProjectName }}_{{ .Version }}_{{ .Os }}_{{ .Arch }}
+
+checksum:
+  name_template: checksums.txt
+
+changelog:
+  sort: asc
+  filters:
+    exclude:
+      - "^docs:"
+      - "^test:"
+      - "^ci:"
+      - "^chore:"
+
+# The tap is a separate repository, so it needs its own token with write
+# access. See docs/runbooks/release.md.
+homebrew_casks:
+  - name: good-vibes
+    repository:
+      owner: kalverra
+      name: homebrew-tap
+      token: "{{ .Env.HOMEBREW_TAP_GITHUB_TOKEN }}"
+    homepage: https://github.com/kalverra/good-vibes
+    description: A light change flow - propose, design, implement, document
+    hooks:
+      post:
+        # Unsigned downloads can carry the quarantine flag. Homebrew strips it
+        # so the binary runs without a Gatekeeper warning.
+        install: |
+          if OS.mac?
+            system_command "/usr/bin/xattr", args: ["-dr", "com.apple.quarantine", "#{staged_path}/good-vibes"]
+          end

@@ -18,9 +18,12 @@ type Todo struct {
 
 // Phase is one ordered group of tasks.
 type Phase struct {
-	Name  string
-	Line  int
-	Tasks []Task
+	Name string
+	// Number is the phase's 1-based position in the TODO, not the number
+	// written in its heading. Handoffs use it for their file name.
+	Number int
+	Line   int
+	Tasks  []Task
 }
 
 // Task is one checkbox line.
@@ -55,7 +58,7 @@ func ParseTodo(body string) (*Todo, error) {
 			case level <= 2:
 				inTodo = false
 			case level == 3 && inTodo:
-				todo.Phases = append(todo.Phases, Phase{Name: text, Line: i + 1})
+				todo.Phases = append(todo.Phases, Phase{Name: text, Number: len(todo.Phases) + 1, Line: i + 1})
 			}
 			continue
 		}

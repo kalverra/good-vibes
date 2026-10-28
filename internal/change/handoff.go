@@ -1,0 +1,68 @@
+package change
+
+import (
+	"errors"
+	"fmt"
+	"io/fs"
+	"os"
+	"path/filepath"
+	"regexp"
+	"strconv"
+)
+
+// Handoff is one phase handoff file and its body.
+type Handoff struct {
+	// Name is the file name, for example phase-2.md.
+	Name string
+	// Path is the absolute path to the file.
+	Path string
+	// Phase is the phase number from the file name.
+	Phase int
+	// Body is the file content.
+	Body string
+}
+
+// handoffFile matches the names the implement flow writes.
+var handoffFile = regexp.MustCompile(`^phase-(\d+)\.md$`)
+
+// LatestHandoff returns the handoff with the highest phase number, or nil when
+// the change has none. Files that are not named phase-<n>.md are ignored.
+func (c *Change) LatestHandoff() (*Handoff, error) {
+	dir := c.HandoffsDir()
+	entries, err := os.ReadDir(dir)
+	if err != nil {
+		if errors.Is(err, fs.ErrNotExist) {
+			return nil, nil
+		}
+		return nil, fmt.Errorf("read %s: %w", dir, err)
+	}
+
+	var latest *Handoff
+	for _, entry := range entries {
+		if entry.IsDir() {
+			continue
+		}
+		match := handoffFile.FindStringSubmatch(entry.Name())
+		if match == nil {
+			continue
+		}
+		phase, err := strconv.Atoi(match[1])
+		if err != nil {
+			// The pattern only matches digits, so this cannot happen.
+			continue
+		}
+		if latest != nil && phase <= latest.Phase {
+			continue
+		}
+		latest = &Handoff{Name: entry.Name(), Path: filepath.Join(dir, entry.Name()), Phase: phase}
+	}
+	if latest == nil {
+		return nil, nil
+	}
+	content, err := os.ReadFile(latest.Path)
+	if err != nil {
+		return nil, fmt.Errorf("read handoff: %w", err)
+	}
+	latest.Body = string(content)
+	return latest, nil
+}
