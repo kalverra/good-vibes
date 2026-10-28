@@ -1,0 +1,53 @@
+---
+id: commands
+title: Commands
+type: reference
+summary: Every good-vibes command, its flags, and what it writes.
+tags: [cli]
+sources: ["internal/cli/*.go"]
+last_verified: 2026-10-28
+---
+# Commands
+
+Every command accepts `--dir` to point at another project and `--set key=value` to override a config
+setting. Run `good-vibes <command> --help` for the full text.
+
+## Setup
+
+| Command | What it does |
+|---|---|
+| `good-vibes init [--harness claude] [--force]` | Writes `good-vibes.toml`, `AGENTS.md`, the skills, and the `changes/` and `docs/` folders |
+| `good-vibes config show [--origin]` | Prints the merged config, or where each value came from |
+
+## Changes
+
+| Command | What it does |
+|---|---|
+| `good-vibes propose <slug> [--title <title>]` | Scaffolds `changes/<slug>/proposal.md` |
+| `good-vibes accept <slug> --by <names> --in <url>` | Records `accepted_by`, `accepted_at`, and `accepted_in` |
+| `good-vibes design <slug>` | Scaffolds a missing design, or validates the TODO grammar and marks it designed |
+| `good-vibes status [slug]` | Lists active changes, or shows one change's detail |
+| `good-vibes check [slug]` | Validates changes and docs; exits non-zero on errors |
+| `good-vibes done <slug> [--force]` | Writes the ADR, marks the proposal done, and archives the folder |
+
+`done` refuses to run while tasks are unchecked. `--force` closes the change anyway and replaces an
+existing ADR. The ADR lands at `docs/decisions/<slug>.md` with the doc id `adr-<slug>`.
+
+## Docs
+
+| Command | What it does |
+|---|---|
+| `good-vibes docs list [--type <type>] [--tag <tag>]` | Prints id, path, and summary per doc |
+| `good-vibes docs get <id>[#heading]` | Prints a doc body, or one section of it |
+| `good-vibes docs lint [--all]` | Checks front matter, types, required sections, and sources |
+| `good-vibes docs index` | Writes `docs/llms.txt` and, when `docs.nav` is set, the nav file |
+| `good-vibes docs stale` | Warns about docs whose sources changed after `last_verified` |
+| `good-vibes docs template <type> --id <id> [--title <title>]` | Prints a starter doc for a type |
+
+`docs lint` treats files touched in the working tree as changed. `--all` treats every doc as changed,
+which is what CI should use.
+
+## Exit codes
+
+`check` and `docs lint` exit `1` when they find an error. Warnings are printed and exit `0`. Every
+other command exits `1` on its own failure.

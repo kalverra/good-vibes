@@ -1,0 +1,135 @@
+package change
+
+import (
+	"errors"
+	"fmt"
+	"io/fs"
+	"os"
+	"path/filepath"
+	"time"
+
+	"github.com/kalverra/good-vibes/internal/docs"
+	"github.com/kalverra/good-vibes/internal/fsx"
+	"github.com/kalverra/good-vibes/internal/markdown"
+)
+
+// DoneOptions controls how a change closes.
+type DoneOptions struct {
+	// ADRPath is the absolute path of the decision doc to write.
+	ADRPath string
+	// Today dates the ADR and its last_verified field.
+	Today time.Time
+	// Force closes a change with unfinished tasks and replaces an existing ADR.
+	Force bool
+}
+
+// DoneResult reports what closing a change did.
+type DoneResult struct {
+	ADRPath     string
+	ArchivePath string
+}
+
+// Done closes a change: it renders an ADR from the proposal's Why, Problem, and
+// Decision sections, marks the proposal done, writes the ADR, and moves the
+// change folder into the archive. Everything that can fail is checked before
+// the first write.
+func (s *Store) Done(slug string, opts DoneOptions) (*DoneResult, error) {
+	c, err := s.Get(slug)
+	if err != nil {
+		return nil, err
+	}
+	proposal, err := c.LoadProposal()
+	if err != nil {
+		return nil, err
+	}
+	if proposal.Meta.Status == StatusRejected {
+		return nil, fmt.Errorf("change %q is rejected; leave it or delete it by hand", slug)
+	}
+	design, err := c.LoadDesign()
+	if err != nil {
+		if errors.Is(err, fs.ErrNotExist) {
+			return nil, fmt.Errorf("change %q has no %s; run `good-vibes design %s` first", slug, DesignFile, slug)
+		}
+		return nil, err
+	}
+	todo, err := design.Todo()
+	if err != nil {
+		return nil, fmt.Errorf("%s: %w", design.Path, err)
+	}
+	if done, total := todo.Counts(); done < total && !opts.Force {
+		_, next, _ := todo.Next()
+		return nil, fmt.Errorf(
+			"change %q has %d of %d tasks done; next: %s; finish it or pass --force",
+			slug,
+			done,
+			total,
+			next.Text,
+		)
+	}
+
+	archivePath := filepath.Join(s.Root, ArchiveDir, slug)
+	if err := requireFree(archivePath, "archive"); err != nil {
+		return nil, err
+	}
+	if !opts.Force {
+		if err := requireFree(opts.ADRPath, "ADR"); err != nil {
+			return nil, err
+		}
+	}
+	adr, err := renderADR(c, proposal, opts.Today)
+	if err != nil {
+		return nil, err
+	}
+
+	proposal.Meta.Status = StatusDone
+	if err := proposal.Save(); err != nil {
+		return nil, err
+	}
+	if err := fsx.WriteFile(opts.ADRPath, adr); err != nil {
+		return nil, fmt.Errorf("write ADR: %w", err)
+	}
+	if err := fsx.MkdirAll(filepath.Dir(archivePath)); err != nil {
+		return nil, fmt.Errorf("create archive: %w", err)
+	}
+	if err := os.Rename(c.Dir, archivePath); err != nil {
+		return nil, fmt.Errorf("archive %s: %w", c.Dir, err)
+	}
+	return &DoneResult{ADRPath: opts.ADRPath, ArchivePath: archivePath}, nil
+}
+
+// ADRID returns the doc id for the ADR a change produces. The prefix keeps a
+// decision from colliding with a doc named after the change.
+func ADRID(slug string) string {
+	return "adr-" + slug
+}
+
+// renderADR copies the proposal's decision sections into a decision doc.
+func renderADR(c *Change, proposal *Proposal, today time.Time) ([]byte, error) {
+	sections := make([]docs.Section, 0, len(ProposalSections))
+	for _, name := range ProposalSections {
+		body, ok := markdown.SectionBody(proposal.Body, name)
+		if !ok {
+			return nil, fmt.Errorf("%s is missing the %q section", c.ProposalPath(), name)
+		}
+		sections = append(sections, docs.Section{Heading: name, Body: body})
+	}
+	return docs.RenderDecision(docs.Decision{
+		ID:       ADRID(c.Slug),
+		Title:    markdown.Title(proposal.Body),
+		Sections: sections,
+		Date:     today,
+	})
+}
+
+// requireFree fails when path already exists.
+func requireFree(path, kind string) error {
+	_, err := os.Stat(path)
+	switch {
+	case err == nil:
+		return fmt.Errorf("%s %s already exists; move it or pass --force", kind, path)
+	case errors.Is(err, fs.ErrNotExist):
+		return nil
+	default:
+		return fmt.Errorf("check %s: %w", path, err)
+	}
+}

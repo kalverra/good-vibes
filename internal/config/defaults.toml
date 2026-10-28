@@ -23,18 +23,36 @@ require_accept = false
 [docs]
 # Root folder for living documentation, relative to the project root.
 root = "docs"
+# Optional generated site nav file, relative to the project root. Empty means
+# `docs index` writes llms.txt only.
+nav = ""
+
+[docs.lint]
+# off, warn, or error. Existing docs get a lighter check than changed ones.
+existing = "warn"
+changed = "error"
 
 [docs.types.concept]
 dir = "concepts"
+required_sections = []
+template = "concept.md"
 
 [docs.types.guide]
 dir = "guides"
+required_sections = []
+template = "guide.md"
 
 [docs.types.runbook]
 dir = "runbooks"
+required_sections = ["Purpose", "Preconditions", "Steps", "Rollback", "Verify"]
+template = "runbook.md"
 
 [docs.types.reference]
 dir = "reference"
+required_sections = []
+template = "reference.md"
 
 [docs.types.decision]
 dir = "decisions"
+required_sections = ["Why", "Problem", "Decision"]
+template = "decision.md"

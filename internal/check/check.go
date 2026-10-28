@@ -6,10 +6,13 @@ import (
 	"errors"
 	"fmt"
 	"io/fs"
+	"path/filepath"
 	"strings"
 
 	"github.com/kalverra/good-vibes/internal/change"
 	"github.com/kalverra/good-vibes/internal/config"
+	"github.com/kalverra/good-vibes/internal/docs"
+	"github.com/kalverra/good-vibes/internal/markdown"
 )
 
 // Severity ranks a finding. Only errors make `good-vibes check` fail.
@@ -37,8 +40,34 @@ func (f Finding) String() string {
 	return fmt.Sprintf("%s: %s: %s", f.Path, f.Rule, f.Message)
 }
 
-// All validates every active change in the store.
-func All(store *change.Store, cfg config.Config) ([]Finding, error) {
+// Options configures the checks that span the project.
+type Options struct {
+	// ProjectDir is the project root.
+	ProjectDir string
+	// Config is the merged configuration.
+	Config config.Config
+	// Changed holds project-relative slash paths this change touched. It
+	// selects the stricter lint level for changed docs.
+	Changed map[string]bool
+	// LastChange resolves git history for the stale rule. Nil skips it.
+	LastChange docs.LastChangeFunc
+}
+
+// All validates every active change and the docs tree.
+func All(store *change.Store, opts Options) ([]Finding, error) {
+	findings, err := Changes(store, opts.Config)
+	if err != nil {
+		return nil, err
+	}
+	docFindings, err := Docs(opts)
+	if err != nil {
+		return nil, err
+	}
+	return append(findings, docFindings...), nil
+}
+
+// Changes validates every active change in the store.
+func Changes(store *change.Store, cfg config.Config) ([]Finding, error) {
 	changes, err := store.List()
 	if err != nil {
 		return nil, err
@@ -48,6 +77,42 @@ func All(store *change.Store, cfg config.Config) ([]Finding, error) {
 		findings = append(findings, Change(c, cfg)...)
 	}
 	return findings, nil
+}
+
+// Docs validates the docs tree: front matter and section rules, stale sources,
+// and the generated llms.txt map.
+func Docs(opts Options) ([]Finding, error) {
+	tree := docs.NewTree(opts.ProjectDir, opts.Config.Docs)
+	scan, err := tree.Scan()
+	if err != nil {
+		return nil, err
+	}
+	findings := make([]Finding, 0)
+	for _, finding := range scan.Lint(opts.Config.Docs, docs.LintOptions{Changed: opts.Changed}) {
+		findings = append(findings, docFinding(finding))
+	}
+	for _, finding := range scan.Stale(opts.LastChange) {
+		findings = append(findings, docFinding(finding))
+	}
+	if tree.IndexOutdated(scan, filepath.Base(opts.ProjectDir), opts.Config.Docs.Nav) {
+		findings = append(findings, Finding{
+			Path:     filepath.Join(tree.Root, docs.IndexFile),
+			Rule:     "index",
+			Severity: Warn,
+			Message:  "llms.txt is out of date; run `good-vibes docs index`",
+		})
+	}
+	return findings, nil
+}
+
+// docFinding carries a docs finding into the check output.
+func docFinding(finding docs.Finding) Finding {
+	return Finding{
+		Path:     finding.Path,
+		Rule:     finding.Rule,
+		Severity: Severity(finding.Severity),
+		Message:  finding.Message,
+	}
 }
 
 // Change validates one change and returns every finding, most severe first by
@@ -89,7 +154,7 @@ func proposalFindings(c *change.Change, proposal *change.Proposal, cfg config.Co
 		add("proposal", fmt.Sprintf("created %q is not a %s date", proposal.Meta.Created, change.DateLayout))
 	}
 	for _, section := range change.ProposalSections {
-		if !change.HasSection(proposal.Body, section) {
+		if !markdown.HasSection(proposal.Body, section) {
 			add("proposal", fmt.Sprintf(`missing "## %s" section`, section))
 		}
 	}
@@ -126,7 +191,7 @@ func designFindings(c *change.Change, status change.Status) []Finding {
 		findings = append(findings, Finding{Path: path, Rule: rule, Severity: Error, Message: message})
 	}
 	for _, section := range DesignSections {
-		if !change.HasSection(design.Body, section) {
+		if !markdown.HasSection(design.Body, section) {
 			add("design", fmt.Sprintf(`missing "## %s" section`, section))
 		}
 	}

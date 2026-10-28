@@ -43,12 +43,23 @@ type FlowConfig struct {
 // DocsConfig controls the docs tree. Types map a doc type name to its folder.
 type DocsConfig struct {
 	Root  string             `toml:"root"`
+	Nav   string             `toml:"nav"`
+	Lint  LintConfig         `toml:"lint"`
 	Types map[string]DocType `toml:"types"`
+}
+
+// LintConfig sets how strictly docs are checked. Values are off, warn, or
+// error. Changed docs are checked harder than docs this change did not touch.
+type LintConfig struct {
+	Existing string `toml:"existing"`
+	Changed  string `toml:"changed"`
 }
 
 // DocType is one kind of doc, for example a runbook.
 type DocType struct {
-	Dir string `toml:"dir"`
+	Dir              string   `toml:"dir"`
+	RequiredSections []string `toml:"required_sections"`
+	Template         string   `toml:"template"`
 }
 
 // Layer names a source of configuration values, lowest precedence first.
@@ -196,6 +207,9 @@ func Load(opts Options) (Loaded, error) {
 	}
 	cfg, err := decode(flat)
 	if err != nil {
+		return Loaded{}, err
+	}
+	if err := cfg.Validate(); err != nil {
 		return Loaded{}, err
 	}
 	return Loaded{Config: cfg, Origins: origins, Values: flat}, nil
@@ -430,6 +444,63 @@ func unflatten(flat map[string]any) map[string]any {
 		}
 	}
 	return root
+}
+
+// Validate rejects settings that parse but cannot work: unknown lint levels,
+// empty folders, and paths that escape the project root.
+func (c Config) Validate() error {
+	for _, level := range []struct {
+		key   string
+		value string
+	}{
+		{key: "docs.lint.existing", value: c.Docs.Lint.Existing},
+		{key: "docs.lint.changed", value: c.Docs.Lint.Changed},
+	} {
+		switch level.value {
+		case "off", "warn", "error":
+		default:
+			return fmt.Errorf("%s must be off, warn, or error, got %q", level.key, level.value)
+		}
+	}
+
+	dirs := []struct {
+		key   string
+		value string
+	}{
+		{key: "change.dir", value: c.Change.Dir},
+		{key: "docs.root", value: c.Docs.Root},
+	}
+	for _, dir := range dirs {
+		if err := validateProjectPath(dir.key, dir.value); err != nil {
+			return err
+		}
+	}
+	for _, name := range c.DocTypeNames() {
+		key := "docs.types." + name + ".dir"
+		if err := validateProjectPath(key, c.Docs.Types[name].Dir); err != nil {
+			return err
+		}
+	}
+	if c.Docs.Nav != "" {
+		if err := validateProjectPath("docs.nav", c.Docs.Nav); err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
+// validateProjectPath requires a non-empty relative path that stays inside the
+// project root.
+func validateProjectPath(key, value string) error {
+	switch {
+	case value == "":
+		return fmt.Errorf("%s must not be empty", key)
+	case filepath.IsAbs(value):
+		return fmt.Errorf("%s %q must be relative to the project root", key, value)
+	case value == ".." || strings.HasPrefix(value, ".."+string(filepath.Separator)):
+		return fmt.Errorf("%s %q must stay inside the project root", key, value)
+	}
+	return nil
 }
 
 // ChangesDir returns the active changes folder for a project root.

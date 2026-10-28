@@ -59,7 +59,8 @@ The skills are plain Markdown. Symlinks are used where the harness supports them
 
 ## The flow
 
-This release ships steps 1–4. `implement` and `done` land in the next milestones; until then, agents implement from the design and the binary archives by hand.
+This release covers propose, accept, design, check, docs, and done. `implement` lands next; until
+then, an agent works from the design and the binary closes the change.
 
 | Step | Command | What happens |
 |---|---|---|
@@ -67,9 +68,9 @@ This release ships steps 1–4. `implement` and `done` land in the next mileston
 | Accept | `good-vibes accept rate-limit-api --by adam,sam --in <pr-or-doc-url>` | Records status and audit fields |
 | Design | `good-vibes design rate-limit-api` | Scaffolds `design.md`; run it again on a valid design to mark it designed |
 | Implement | `good-vibes implement rate-limit-api` | Launches your harness with the design and the next phase *(next milestone)* |
-| Done | `good-vibes done rate-limit-api` | Writes an ADR into `docs/decisions/` and archives the change *(next milestone)* |
+| Done | `good-vibes done rate-limit-api` | Writes an ADR into `docs/decisions/` and archives the change |
 
-`good-vibes status` lists every active change. `good-vibes check` validates proposals, designs, and the Docs rule; it exits non-zero on errors.
+`good-vibes status` lists every active change. `good-vibes check` validates proposals, designs, the Docs rule, and changed docs; it exits non-zero on errors.
 
 ### Design TODOs
 
@@ -111,6 +112,19 @@ Environment variables use `__` between sections:
 GOOD_VIBES_FLOW__REQUIRE_ACCEPT=true good-vibes check
 ```
 
+Doc types are tables. They set the folder, the sections a doc of that type must have, and the starter template:
+
+```toml
+[docs.types.runbook]
+dir = "runbooks"
+required_sections = ["Purpose", "Preconditions", "Steps", "Rollback", "Verify"]
+template = "runbook.md"
+
+[docs.lint]
+existing = "warn"   # off, warn, or error
+changed = "error"
+```
+
 Project config can pin a minimum binary version. Older binaries fail with a clear message instead of misreading the file:
 
 ```toml
@@ -119,7 +133,20 @@ min_version = "0.2.0"
 
 ## Docs
 
-`docs/` uses the [Diátaxis](https://diataxis.fr) split by default: `concepts/`, `guides/`, `runbooks/`, `reference/`, `decisions/`. Doc types, folders, and required sections are configurable in `good-vibes.toml`.
+`docs/` uses the [Diátaxis](https://diataxis.fr) split by default: `concepts/`, `guides/`, `runbooks/`, `reference/`, `decisions/`. Doc types, folders, required sections, and starter templates are configurable in `good-vibes.toml`.
+
+Every doc carries YAML front matter: `id`, `title`, `type`, `summary` (one sentence), `tags`, `related`, `sources` (code globs), and `last_verified`. The binary reads it:
+
+```sh
+good-vibes docs list --type runbook    # id, path, and summary
+good-vibes docs get change-lifecycle   # one doc
+good-vibes docs get config#keys        # one section
+good-vibes docs lint                   # changed docs error, existing docs warn
+good-vibes docs index                  # writes docs/llms.txt
+good-vibes docs stale                  # warns when sources moved past last_verified
+```
+
+`docs/llms.txt` is the generated map agents read first. `good-vibes check` warns when it is out of date.
 
 ## Commands
 
@@ -129,7 +156,9 @@ good-vibes propose     Scaffold a proposal
 good-vibes accept      Record acceptance of a proposal
 good-vibes design      Scaffold or confirm a design
 good-vibes status      Show change status
-good-vibes check       Validate changes, designs, and the Docs rule
+good-vibes check       Validate changes and docs
+good-vibes done        Write the ADR and archive a change
+good-vibes docs        List, get, lint, index, and check living docs
 good-vibes config      Show merged config and value origins
 ```
 

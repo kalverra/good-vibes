@@ -1,6 +1,8 @@
 package templates_test
 
 import (
+	"flag"
+	"os"
 	"path/filepath"
 	"testing"
 
@@ -8,11 +10,42 @@ import (
 	"github.com/stretchr/testify/require"
 
 	"github.com/kalverra/good-vibes/internal/change"
+	"github.com/kalverra/good-vibes/internal/docs"
 	"github.com/kalverra/good-vibes/internal/fsx"
+	"github.com/kalverra/good-vibes/internal/markdown"
 	"github.com/kalverra/good-vibes/internal/templates"
 )
 
 var data = templates.Data{Slug: "rate-limit-api", Title: "Rate limit the API", Date: "2026-10-28"}
+
+// update rewrites the golden files instead of comparing them.
+var update = flag.Bool("update", false, "update golden files")
+
+func TestTemplatesGolden(t *testing.T) {
+	t.Parallel()
+	golden := templates.Data{
+		Slug:  "rate-limit-api",
+		Title: "Rate limit the API",
+		ID:    "rate-limit-api",
+		Type:  "concept",
+		Date:  "2026-10-28",
+	}
+	for _, name := range templates.Names() {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+			content, err := templates.Render(name, golden)
+			require.NoError(t, err)
+			path := filepath.Join("testdata", "golden", filepath.FromSlash(name))
+			if *update {
+				require.NoError(t, fsx.WriteFile(path, content))
+				return
+			}
+			want, err := os.ReadFile(path) //nolint:gosec // fixed golden path
+			require.NoError(t, err)
+			assert.Equal(t, string(want), string(content))
+		})
+	}
+}
 
 func TestEveryTemplateRenders(t *testing.T) {
 	t.Parallel()
@@ -39,9 +72,9 @@ func TestProposalTemplateIsAValidProposal(t *testing.T) {
 	assert.Equal(t, "rate-limit-api", proposal.Meta.Slug)
 	assert.Equal(t, change.StatusProposed, proposal.Meta.Status)
 	assert.Equal(t, "2026-10-28", proposal.Meta.Created)
-	assert.Equal(t, "Rate limit the API", change.Title(proposal.Body))
+	assert.Equal(t, "Rate limit the API", markdown.Title(proposal.Body))
 	for _, section := range change.ProposalSections {
-		assert.True(t, change.HasSection(proposal.Body, section), "missing %s", section)
+		assert.True(t, markdown.HasSection(proposal.Body, section), "missing %s", section)
 	}
 }
 
@@ -52,7 +85,7 @@ func TestDesignTemplatePassesTodoGrammar(t *testing.T) {
 	body := string(content)
 
 	for _, section := range []string{"Context", "Approach", "Risks", "TODO"} {
-		assert.True(t, change.HasSection(body, section), "missing %s", section)
+		assert.True(t, markdown.HasSection(body, section), "missing %s", section)
 	}
 	todo, err := change.ParseTodo(body)
 	require.NoError(t, err)
@@ -62,6 +95,28 @@ func TestDesignTemplatePassesTodoGrammar(t *testing.T) {
 func TestSkillNames(t *testing.T) {
 	t.Parallel()
 	assert.Equal(t, []string{"design", "docs", "implement", "propose"}, templates.SkillNames())
+}
+
+func TestDocTemplatesLoad(t *testing.T) {
+	t.Parallel()
+	names := []string{"concept.md", "guide.md", "runbook.md", "reference.md", "decision.md"}
+	for _, name := range names {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+			data := templates.Data{ID: "demo-doc", Title: "Demo: a doc", Type: "runbook", Date: "2026-10-28"}
+			content, err := templates.Render(templates.DocFile(name), data)
+			require.NoError(t, err)
+			path := filepath.Join(t.TempDir(), name)
+			require.NoError(t, fsx.WriteFile(path, content))
+
+			doc, err := docs.Load(path)
+			require.NoError(t, err)
+			assert.Equal(t, "demo-doc", doc.Meta.ID)
+			assert.Equal(t, "Demo: a doc", doc.Meta.Title)
+			assert.NotEmpty(t, doc.Meta.Type)
+			assert.Equal(t, "2026-10-28", doc.Meta.LastVerified)
+		})
+	}
 }
 
 func TestSkillsHaveFrontMatter(t *testing.T) {

@@ -36,6 +36,11 @@ func TestLoadDefaults(t *testing.T) {
 	assert.Equal(t, "claude", got.Config.DefaultHarness)
 	assert.False(t, got.Config.Flow.RequireAccept)
 	assert.Equal(t, []string{"concept", "decision", "guide", "reference", "runbook"}, got.Config.DocTypeNames())
+	assert.Equal(t, "warn", got.Config.Docs.Lint.Existing)
+	assert.Equal(t, "error", got.Config.Docs.Lint.Changed)
+	assert.Equal(t, "runbook.md", got.Config.Docs.Types["runbook"].Template)
+	assert.Equal(t, []string{"Purpose", "Preconditions", "Steps", "Rollback", "Verify"},
+		got.Config.Docs.Types["runbook"].RequiredSections)
 	assert.Equal(t, config.LayerDefault, got.Origins["change.dir"].Layer)
 }
 
@@ -93,12 +98,54 @@ func TestLoadFlagsWin(t *testing.T) {
 func TestLoadAllowsNewDocTypes(t *testing.T) {
 	t.Parallel()
 	dir := t.TempDir()
-	write(t, filepath.Join(dir, config.ProjectFile), "[docs.types.adr]\ndir = \"adr\"\n")
+	write(
+		t,
+		filepath.Join(dir, config.ProjectFile),
+		"[docs.types.adr]\ndir = \"adr\"\nrequired_sections = [\"Context\", \"Decision\"]\ntemplate = \"decision.md\"\n",
+	)
 
 	got := load(t, config.Options{Dir: dir, UserConfigPath: filepath.Join(dir, "absent.toml")})
 
 	assert.Equal(t, "adr", got.Config.Docs.Types["adr"].Dir)
+	assert.Equal(t, []string{"Context", "Decision"}, got.Config.Docs.Types["adr"].RequiredSections)
+	assert.Equal(t, "decision.md", got.Config.Docs.Types["adr"].Template)
 	assert.Equal(t, config.LayerProject, got.Origins["docs.types.adr.dir"].Layer)
+}
+
+func TestLoadRejectsBadLintLevel(t *testing.T) {
+	t.Parallel()
+	dir := t.TempDir()
+	write(t, filepath.Join(dir, config.ProjectFile), "[docs.lint]\nexisting = \"loud\"\n")
+
+	_, err := config.Load(config.Options{Dir: dir, UserConfigPath: filepath.Join(dir, "absent.toml")})
+
+	require.Error(t, err)
+	assert.Contains(t, err.Error(), "docs.lint.existing")
+}
+
+func TestLoadRejectsPathsOutsideProject(t *testing.T) {
+	t.Parallel()
+	tests := []struct {
+		name   string
+		config string
+		key    string
+	}{
+		{name: "empty docs root", config: "[docs]\nroot = \"\"\n", key: "docs.root"},
+		{name: "absolute change dir", config: "[change]\ndir = \"/tmp/changes\"\n", key: "change.dir"},
+		{name: "escaping type dir", config: "[docs.types.adr]\ndir = \"../adr\"\n", key: "docs.types.adr.dir"},
+		{name: "escaping nav", config: "[docs]\nnav = \"../nav.json\"\n", key: "docs.nav"},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+			dir := t.TempDir()
+			write(t, filepath.Join(dir, config.ProjectFile), tt.config)
+
+			_, err := config.Load(config.Options{Dir: dir, UserConfigPath: filepath.Join(dir, "absent.toml")})
+			require.Error(t, err)
+			assert.Contains(t, err.Error(), tt.key)
+		})
+	}
 }
 
 func TestLoadRejectsUnknownSetting(t *testing.T) {

@@ -11,14 +11,20 @@ import (
 	"slices"
 	"strings"
 	"text/template"
+
+	"gopkg.in/yaml.v3"
 )
 
 // Data fills the placeholders in a template. Static templates ignore it.
 type Data struct {
-	// Title is the human title of the change.
+	// Title is the human title of the change or doc.
 	Title string
 	// Slug is the change slug.
 	Slug string
+	// ID is the doc id.
+	ID string
+	// Type is the doc type name.
+	Type string
 	// Date is the creation date in change.DateLayout form.
 	Date string
 }
@@ -34,6 +40,18 @@ const (
 //go:embed all:files
 var files embed.FS
 
+// funcs are template helpers. `yaml` quotes a value so front matter survives
+// titles with colons or quotes.
+var funcs = template.FuncMap{
+	"yaml": func(value any) (string, error) {
+		encoded, err := yaml.Marshal(value)
+		if err != nil {
+			return "", fmt.Errorf("encode template value: %w", err)
+		}
+		return strings.TrimSuffix(string(encoded), "\n"), nil
+	},
+}
+
 // Render returns the named template with data applied. Names are paths under
 // the embedded files folder, for example "skills/propose/SKILL.md".
 func Render(name string, data Data) ([]byte, error) {
@@ -41,7 +59,7 @@ func Render(name string, data Data) ([]byte, error) {
 	if err != nil {
 		return nil, fmt.Errorf("template %s: %w", name, err)
 	}
-	tmpl, err := template.New(name).Option("missingkey=error").Parse(string(raw))
+	tmpl, err := template.New(name).Funcs(funcs).Option("missingkey=error").Parse(string(raw))
 	if err != nil {
 		return nil, fmt.Errorf("parse template %s: %w", name, err)
 	}
@@ -89,4 +107,9 @@ func SkillNames() []string {
 // SkillFile is the embedded path of one skill file.
 func SkillFile(skill string) string {
 	return "skills/" + skill + "/SKILL.md"
+}
+
+// DocFile is the embedded path of a doc type template, for example "runbook.md".
+func DocFile(name string) string {
+	return "docs/" + name
 }

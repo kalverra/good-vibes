@@ -32,6 +32,8 @@ three steps: Propose, Design, Implement + Document.
   The implement flow and the binary own the checkboxes.
 - `docs/` describes the system as it is now. A change updates the docs it
   invalidates; it does not append history.
+- Every doc has YAML front matter. Run `good-vibes docs lint` after writing and
+  `good-vibes docs index` after adding or renaming a doc.
 - Do not edit `design.md` while a `good-vibes implement` run is active. The
   worktree's copy is the truth.
 - Keep commands thin: prefer `good-vibes` commands over hand-editing status,
@@ -41,9 +43,15 @@ three steps: Propose, Design, Implement + Document.
 
 ```sh
 good-vibes status                 # list active changes
-good-vibes check                  # validate proposals, designs, and docs
+good-vibes check                  # validate changes and docs
 good-vibes propose <slug>         # scaffold a proposal
 good-vibes accept <slug> --by a,b --in <url>
 good-vibes design <slug>          # scaffold or confirm a design
+good-vibes done <slug>            # write the ADR and archive the change
+good-vibes docs list              # docs by id, path, and summary
+good-vibes docs get <id>#<head>   # one doc or one section
+good-vibes docs lint              # check docs
+good-vibes docs index             # regenerate docs/llms.txt
+good-vibes docs stale             # docs whose sources moved on
 good-vibes config show --origin   # where each setting came from
 ```

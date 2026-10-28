@@ -1,0 +1,546 @@
+package docs_test
+
+import (
+	"os"
+	"path/filepath"
+	"testing"
+	"time"
+
+	"github.com/stretchr/testify/assert"
+	"github.com/stretchr/testify/require"
+
+	"github.com/kalverra/good-vibes/internal/config"
+	"github.com/kalverra/good-vibes/internal/docs"
+	"github.com/kalverra/good-vibes/internal/fsx"
+	"github.com/kalverra/good-vibes/internal/markdown"
+)
+
+func testConfig() config.DocsConfig {
+	return config.DocsConfig{
+		Root: "docs",
+		Lint: config.LintConfig{Existing: "warn", Changed: "error"},
+		Types: map[string]config.DocType{
+			"concept": {Dir: "concepts"},
+			"runbook": {
+				Dir:              "runbooks",
+				RequiredSections: []string{"Purpose", "Steps"},
+			},
+		},
+	}
+}
+
+const validDoc = `---
+id: deploy-api
+title: Deploy the API
+type: runbook
+summary: How to deploy the API safely.
+tags: [deploy]
+sources: ["internal/cli/*.go"]
+last_verified: 2026-10-01
+---
+
+# Deploy the API
+
+## Purpose
+
+Ship it.
+
+## Steps
+
+1. Run it.
+`
+
+// newProject writes docs into a temp project and returns its root.
+func newProject(t *testing.T, files map[string]string) string {
+	t.Helper()
+	root := t.TempDir()
+	for rel, content := range files {
+		require.NoError(t, fsx.WriteFile(filepath.Join(root, rel), []byte(content)))
+	}
+	return root
+}
+
+func scan(t *testing.T, root string) docs.Scan {
+	t.Helper()
+	got, err := docs.NewTree(root, testConfig()).Scan()
+	require.NoError(t, err)
+	return got
+}
+
+func TestScanAndFind(t *testing.T) {
+	t.Parallel()
+	root := newProject(t, map[string]string{
+		"docs/runbooks/deploy.md": validDoc,
+		"docs/concepts/flow.md": `---
+id: flow
+title: The flow
+type: concept
+summary: How a change moves.
+---
+# The flow
+`,
+		"docs/notes.txt":         "ignored",
+		"docs/broken/broken.md":  "# no front matter\n",
+		"internal/cli/cli.go":    "package cli\n",
+		"docs/.hidden/skipme.md": "# hidden\n",
+	})
+
+	got := scan(t, root)
+
+	require.Len(t, got.Docs, 2)
+	assert.Equal(t, "docs/concepts/flow.md", got.Docs[0].Rel)
+	assert.Equal(t, "concepts/flow.md", got.Docs[0].DocsRel)
+	assert.Equal(t, "docs/runbooks/deploy.md", got.Docs[1].Rel)
+	require.Len(t, got.Broken, 1)
+	assert.Equal(t, "docs/broken/broken.md", got.Broken[0].Rel)
+
+	doc, err := got.Find("deploy-api")
+	require.NoError(t, err)
+	assert.Equal(t, "Deploy the API", doc.Meta.Title)
+
+	_, err = got.Find("missing")
+	require.Error(t, err)
+	assert.Contains(t, err.Error(), "not found")
+}
+
+func TestFindRejectsDuplicateIDs(t *testing.T) {
+	t.Parallel()
+	root := newProject(t, map[string]string{
+		"docs/concepts/one.md": "---\nid: same\ntitle: One\ntype: concept\nsummary: A.\n---\n# One\n",
+		"docs/concepts/two.md": "---\nid: same\ntitle: Two\ntype: concept\nsummary: B.\n---\n# Two\n",
+	})
+
+	_, err := scan(t, root).Find("same")
+	require.Error(t, err)
+	assert.Contains(t, err.Error(), "is used by")
+}
+
+func TestScanMissingRoot(t *testing.T) {
+	t.Parallel()
+	got, err := docs.NewTree(t.TempDir(), testConfig()).Scan()
+	require.NoError(t, err)
+	assert.Empty(t, got.Docs)
+	assert.Empty(t, got.Broken)
+}
+
+func TestLintRules(t *testing.T) {
+	t.Parallel()
+	tests := []struct {
+		name    string
+		files   map[string]string
+		rule    string
+		message string
+	}{
+		{
+			name: "missing summary",
+			files: map[string]string{"docs/concepts/flow.md": `---
+id: flow
+title: The flow
+type: concept
+---
+# The flow
+`},
+			rule:    "front-matter",
+			message: "missing summary",
+		},
+		{
+			name: "unknown type",
+			files: map[string]string{"docs/concepts/flow.md": `---
+id: flow
+title: The flow
+type: widget
+summary: A flow.
+---
+# The flow
+`},
+			rule:    "type",
+			message: `type "widget" is not configured`,
+		},
+		{
+			name: "missing section",
+			files: map[string]string{"docs/runbooks/deploy.md": `---
+id: deploy
+title: Deploy
+type: runbook
+summary: Deploy it.
+---
+# Deploy
+
+## Purpose
+
+Ship it.
+`},
+			rule:    "section",
+			message: `missing "## Steps" section`,
+		},
+		{
+			name: "bad last_verified",
+			files: map[string]string{"docs/concepts/flow.md": `---
+id: flow
+title: The flow
+type: concept
+summary: A flow.
+last_verified: yesterday
+---
+# The flow
+`},
+			rule:    "front-matter",
+			message: "last_verified",
+		},
+		{
+			name: "missing related doc",
+			files: map[string]string{"docs/concepts/flow.md": `---
+id: flow
+title: The flow
+type: concept
+summary: A flow.
+related: [missing]
+---
+# The flow
+`},
+			rule:    "related",
+			message: `related doc "missing" does not exist`,
+		},
+		{
+			name: "wrong folder for type",
+			files: map[string]string{"docs/reference/flow.md": `---
+id: flow
+title: The flow
+type: concept
+summary: A flow.
+---
+# The flow
+`},
+			rule:    "type",
+			message: `type "concept" belongs under docs/concepts/`,
+		},
+		{
+			name: "source matches nothing",
+			files: map[string]string{"docs/concepts/flow.md": `---
+id: flow
+title: The flow
+type: concept
+summary: A flow.
+sources: ["internal/nope/**/*.go"]
+---
+# The flow
+`},
+			rule:    "sources",
+			message: "matches no files",
+		},
+		{
+			name: "source escapes project",
+			files: map[string]string{"docs/concepts/flow.md": `---
+id: flow
+title: The flow
+type: concept
+summary: A flow.
+sources: ["../elsewhere/*.go"]
+---
+# The flow
+`},
+			rule:    "sources",
+			message: "must be a relative path inside the project",
+		},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+			root := newProject(t, tt.files)
+			findings := scan(t, root).Lint(testConfig(), docs.LintOptions{
+				Changed: map[string]bool{docsPath(tt.files): true},
+			})
+			require.NotEmpty(t, findings)
+			assert.Equal(t, tt.rule, findings[0].Rule)
+			assert.Contains(t, findings[0].Message, tt.message)
+		})
+	}
+}
+
+// docsPath returns the single docs path in a fixture.
+func docsPath(files map[string]string) string {
+	for path := range files {
+		return path
+	}
+	return ""
+}
+
+func TestLintDuplicateID(t *testing.T) {
+	t.Parallel()
+	root := newProject(t, map[string]string{
+		"docs/concepts/one.md": "---\nid: same\ntitle: One\ntype: concept\nsummary: A.\n---\n# One\n",
+		"docs/concepts/two.md": "---\nid: same\ntitle: Two\ntype: concept\nsummary: B.\n---\n# Two\n",
+	})
+
+	findings := scan(t, root).Lint(testConfig(), docs.LintOptions{})
+
+	require.Len(t, findings, 2)
+	for _, finding := range findings {
+		assert.Equal(t, "id", finding.Rule)
+		assert.Contains(t, finding.Message, `id "same" is also used by docs/concepts/`)
+	}
+}
+
+func TestLintSeverityFollowsChangeSet(t *testing.T) {
+	t.Parallel()
+	root := newProject(t, map[string]string{
+		"internal/cli/cli.go": "package cli\n",
+		"docs/runbooks/deploy.md": `---
+id: deploy
+title: Deploy
+type: runbook
+summary: Deploy it.
+---
+# Deploy
+
+## Purpose
+
+Ship it.
+`,
+	})
+	tree := docs.NewTree(root, testConfig())
+
+	unchanged := scan(t, root).Lint(testConfig(), docs.LintOptions{})
+	require.Len(t, unchanged, 1)
+	assert.Equal(t, docs.SeverityWarn, unchanged[0].Severity)
+
+	changedMap := map[string]bool{"docs/runbooks/deploy.md": true}
+	changed := scan(t, root).Lint(testConfig(), docs.LintOptions{Changed: changedMap})
+	require.Len(t, changed, 1)
+	assert.Equal(t, docs.SeverityError, changed[0].Severity)
+
+	off := testConfig()
+	off.Lint.Existing = "off"
+	off.Lint.Changed = "off"
+	assert.Empty(t, mustScan(t, tree).Lint(off, docs.LintOptions{Changed: changedMap}))
+}
+
+func mustScan(t *testing.T, tree *docs.Tree) docs.Scan {
+	t.Helper()
+	got, err := tree.Scan()
+	require.NoError(t, err)
+	return got
+}
+
+func TestLintSourceMatches(t *testing.T) {
+	t.Parallel()
+	root := newProject(t, map[string]string{
+		"internal/cli/cli.go":       "package cli\n",
+		"internal/cli/config.go":    "package cli\n",
+		"internal/change/change.go": "package change\n",
+		"docs/concepts/flow.md": `---
+id: flow
+title: The flow
+type: concept
+summary: A flow.
+sources: ["internal/cli/*.go"]
+---
+# The flow
+`,
+	})
+
+	assert.Empty(t, scan(t, root).Lint(testConfig(), docs.LintOptions{}))
+}
+
+func TestIndexGolden(t *testing.T) {
+	t.Parallel()
+	root := newProject(t, map[string]string{
+		"docs/concepts/flow.md": `---
+id: flow
+title: The flow
+type: concept
+summary: How a change moves through good-vibes.
+---
+# The flow
+`,
+		"docs/runbooks/deploy.md": validDoc,
+		"internal/cli/cli.go":     "package cli\n",
+	})
+
+	got := scan(t, root)
+	assertGolden(t, "llms.txt", got.LLMSTxt("demo"))
+	nav, err := got.NavJSON()
+	require.NoError(t, err)
+	assertGolden(t, "nav.json", nav)
+
+	written, err := docs.NewTree(root, testConfig()).WriteIndex("demo", "docs/nav.json")
+	require.NoError(t, err)
+	assert.Equal(t, []string{"docs/llms.txt", "docs/nav.json"}, written)
+	assert.FileExists(t, filepath.Join(root, "docs", "llms.txt"))
+	assert.FileExists(t, filepath.Join(root, "docs", "nav.json"))
+}
+
+// assertGolden compares output with a file under testdata.
+func assertGolden(t *testing.T, name string, got []byte) {
+	t.Helper()
+	want, err := os.ReadFile(filepath.Join("testdata", name)) //nolint:gosec // fixed testdata path
+	require.NoError(t, err)
+	assert.Equal(t, string(want), string(got))
+}
+
+func TestIndexOutdated(t *testing.T) {
+	t.Parallel()
+	root := newProject(t, map[string]string{
+		"docs/concepts/flow.md": `---
+id: flow
+title: The flow
+type: concept
+summary: A flow.
+---
+# The flow
+`,
+	})
+	tree := docs.NewTree(root, testConfig())
+
+	assert.False(t, tree.IndexOutdated(scan(t, root), "demo", ""), "missing index is not reported")
+	_, err := tree.WriteIndex("demo", "")
+	require.NoError(t, err)
+	assert.False(t, tree.IndexOutdated(scan(t, root), "demo", ""))
+
+	require.NoError(t, fsx.WriteFile(filepath.Join(root, "docs", "concepts", "flow.md"), []byte(`---
+id: flow
+title: The flow
+type: concept
+summary: A different summary.
+---
+# The flow
+`)))
+	assert.True(t, tree.IndexOutdated(scan(t, root), "demo", ""))
+}
+
+func TestIndexOutdatedNav(t *testing.T) {
+	t.Parallel()
+	root := newProject(t, map[string]string{
+		"docs/concepts/flow.md": `---
+id: flow
+title: The flow
+type: concept
+summary: A flow.
+---
+# The flow
+`,
+	})
+	tree := docs.NewTree(root, testConfig())
+
+	assert.True(t, tree.IndexOutdated(scan(t, root), "demo", "docs/nav.json"), "a configured nav must exist")
+
+	_, err := tree.WriteIndex("demo", "docs/nav.json")
+	require.NoError(t, err)
+	assert.False(t, tree.IndexOutdated(scan(t, root), "demo", "docs/nav.json"))
+
+	require.NoError(t, fsx.WriteFile(filepath.Join(root, "docs", "concepts", "flow.md"), []byte(`---
+id: flow
+title: The flow
+type: concept
+summary: Another summary.
+---
+# The flow
+`)))
+	assert.True(t, tree.IndexOutdated(scan(t, root), "demo", "docs/nav.json"))
+}
+
+func TestStale(t *testing.T) {
+	t.Parallel()
+	root := newProject(t, map[string]string{
+		"internal/cli/cli.go": "package cli\n",
+		"docs/concepts/flow.md": `---
+id: flow
+title: The flow
+type: concept
+summary: A flow.
+sources: ["internal/cli/*.go"]
+last_verified: 2026-10-01
+---
+# The flow
+`,
+		"docs/concepts/undated.md": `---
+id: undated
+title: Undated
+type: concept
+summary: No sources.
+---
+# Undated
+`,
+	})
+	got := scan(t, root)
+
+	changed := func(date time.Time, err error) docs.LastChangeFunc {
+		return func(_ []string) (time.Time, bool, error) {
+			return date, !date.IsZero(), err
+		}
+	}
+
+	assert.Empty(t, got.Stale(changed(time.Date(2026, 9, 30, 0, 0, 0, 0, time.UTC), nil)))
+	assert.Empty(t, got.Stale(changed(time.Time{}, nil)), "no commits is not stale")
+
+	findings := got.Stale(changed(time.Date(2026, 10, 2, 0, 0, 0, 0, time.UTC), nil))
+	require.Len(t, findings, 1)
+	assert.Equal(t, docs.SeverityWarn, findings[0].Severity)
+	assert.Contains(t, findings[0].Message, "sources changed on 2026-10-02")
+}
+
+func TestStaleReportsGitError(t *testing.T) {
+	t.Parallel()
+	root := newProject(t, map[string]string{
+		"internal/cli/cli.go": "package cli\n",
+		"docs/concepts/flow.md": `---
+id: flow
+title: The flow
+type: concept
+summary: A flow.
+sources: ["internal/cli/*.go"]
+last_verified: 2026-10-01
+---
+# The flow
+`,
+	})
+
+	findings := scan(t, root).Stale(func(_ []string) (time.Time, bool, error) {
+		return time.Time{}, false, assert.AnError
+	})
+
+	require.Len(t, findings, 1)
+	assert.Contains(t, findings[0].Message, "could not read git history")
+}
+
+func TestRenderDecision(t *testing.T) {
+	t.Parallel()
+	content, err := docs.RenderDecision(docs.Decision{
+		ID:    "use-toml",
+		Title: "Use TOML: config files",
+		Date:  time.Date(2026, 10, 28, 0, 0, 0, 0, time.UTC),
+		Sections: []docs.Section{
+			{Heading: "Why", Body: "We hand-edited YAML."},
+			{Heading: "Problem", Body: "YAML indentation broke the build."},
+			{Heading: "Decision", Body: "Use TOML. It is strict and small."},
+		},
+	})
+	require.NoError(t, err)
+
+	path := filepath.Join(t.TempDir(), "use-toml.md")
+	require.NoError(t, fsx.WriteFile(path, content))
+	doc, err := docs.Load(path)
+	require.NoError(t, err)
+
+	assert.Equal(t, "use-toml", doc.Meta.ID)
+	assert.Equal(t, "Use TOML: config files", doc.Meta.Title)
+	assert.Equal(t, "decision", doc.Meta.Type)
+	assert.Equal(t, "2026-10-28", doc.Meta.LastVerified)
+	assert.Equal(t, "Use TOML.", doc.Meta.Summary, "the summary is the first sentence of Decision")
+	assert.Equal(t, "We hand-edited YAML.", mustSection(t, doc, "Why"))
+	assert.Equal(t, "Use TOML. It is strict and small.", mustSection(t, doc, "Decision"))
+}
+
+func mustSection(t *testing.T, doc *docs.Doc, name string) string {
+	t.Helper()
+	section, ok := markdown.SectionBody(doc.Body, name)
+	require.True(t, ok)
+	return section
+}
+
+func TestFirstSentence(t *testing.T) {
+	t.Parallel()
+	assert.Equal(t, "One.", docs.FirstSentence("One. Two."))
+	assert.Equal(t, "One thing, with two lines.", docs.FirstSentence("One thing, with\ntwo lines."))
+	assert.Empty(t, docs.FirstSentence("  "))
+}

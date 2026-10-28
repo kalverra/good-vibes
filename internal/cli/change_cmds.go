@@ -12,6 +12,7 @@ import (
 
 	"github.com/kalverra/good-vibes/internal/change"
 	"github.com/kalverra/good-vibes/internal/fsx"
+	"github.com/kalverra/good-vibes/internal/markdown"
 	"github.com/kalverra/good-vibes/internal/templates"
 )
 
@@ -101,7 +102,7 @@ func (c *command) writeOrConfirmDesign(ch *change.Change, proposal *change.Propo
 	_, err := os.Stat(path)
 	switch {
 	case errors.Is(err, fs.ErrNotExist):
-		title := change.Title(proposal.Body)
+		title := markdown.Title(proposal.Body)
 		if title == "" {
 			title = titleFromSlug(ch.Slug)
 		}
@@ -231,7 +232,7 @@ func (c *command) printStatusTable(changes []*change.Change) error {
 			title = err.Error()
 		} else {
 			status = string(proposal.Meta.Status)
-			title = change.Title(proposal.Body)
+			title = markdown.Title(proposal.Body)
 		}
 		writef(w, "%s\t%s\t%s\t%s\n", ch.Slug, status, taskProgress(ch), title)
 	}
@@ -260,7 +261,7 @@ func (c *command) printStatus(ch *change.Change, dir string) error {
 	}
 	out := c.app.Stdout
 	writef(out, "%s: %s\n", ch.Slug, proposal.Meta.Status)
-	if title := change.Title(proposal.Body); title != "" {
+	if title := markdown.Title(proposal.Body); title != "" {
 		writef(out, "title: %s\n", title)
 	}
 	writef(out, "created: %s\n", proposal.Meta.Created)

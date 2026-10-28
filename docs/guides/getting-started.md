@@ -1,0 +1,81 @@
+---
+id: getting-started
+title: Getting started
+type: guide
+summary: Set up good-vibes in a repo and take a change from proposal to archive.
+tags: [flow, setup]
+sources: ["internal/cli/init.go", "internal/templates/*.go"]
+last_verified: 2026-10-28
+---
+# Getting started
+
+This guide takes a repo from no setup to a closed change. It assumes `good-vibes` is on `PATH`; see
+the [README](https://github.com/kalverra/good-vibes#install) for install and the `gv` alias.
+
+## Before you start
+
+You need a git repo, a terminal, and an agent harness if you want agents to do the writing.
+good-vibes is optional in the sense that it never changes how the repo builds.
+
+## Steps
+
+1. Set up the repo:
+
+   ```sh
+   good-vibes init --harness claude
+   ```
+
+   That writes `good-vibes.toml`, `AGENTS.md`, the four skills under `.agents/skills/`, symlinks into
+   `.claude/skills/`, and the `changes/` and `docs/` folders. Existing files are skipped unless you
+   pass `--force`.
+
+2. Write a proposal:
+
+   ```sh
+   good-vibes propose rate-limit-api
+   ```
+
+   Fill in Why, Problem, and Decision in `changes/rate-limit-api/proposal.md`.
+
+3. Record acceptance when your team requires it:
+
+   ```sh
+   good-vibes accept rate-limit-api --by adam,sam --in https://github.com/o/r/pull/3
+   ```
+
+4. Write the design:
+
+   ```sh
+   good-vibes design rate-limit-api
+   ```
+
+   Fill in Context, Approach, Risks, and the TODO phases in `changes/rate-limit-api/design.md`. Run the
+   command again to move the status to `designed`.
+
+5. Implement the phases in order. Update docs as each phase's `Docs:` task says.
+
+6. Check the change:
+
+   ```sh
+   good-vibes check
+   ```
+
+7. Close it:
+
+   ```sh
+   good-vibes done rate-limit-api
+   ```
+
+   The ADR lands in `docs/decisions/rate-limit-api.md` and the folder moves to
+   `changes/archive/rate-limit-api/`.
+
+8. Refresh the docs map:
+
+   ```sh
+   good-vibes docs index
+   ```
+
+## Check your work
+
+`good-vibes status` should list no active changes, `good-vibes check` should pass, and
+`docs/decisions/rate-limit-api.md` should explain why the change happened.

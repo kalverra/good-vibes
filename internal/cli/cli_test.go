@@ -3,7 +3,9 @@ package cli_test
 import (
 	"bytes"
 	"os"
+	"os/exec"
 	"path/filepath"
+	"strings"
 	"testing"
 	"time"
 
@@ -13,6 +15,7 @@ import (
 	"github.com/kalverra/good-vibes/internal/change"
 	"github.com/kalverra/good-vibes/internal/cli"
 	"github.com/kalverra/good-vibes/internal/fsx"
+	"github.com/kalverra/good-vibes/internal/markdown"
 )
 
 var fixedNow = time.Date(2026, 10, 28, 12, 0, 0, 0, time.UTC)
@@ -122,7 +125,7 @@ func TestPropose(t *testing.T) {
 	assert.Contains(t, out, "created changes/rate-limit-api/proposal.md")
 	proposal, err := change.LoadProposal(h.path("changes/rate-limit-api/proposal.md"))
 	require.NoError(t, err)
-	assert.Equal(t, "Rate Limit Api", change.Title(proposal.Body))
+	assert.Equal(t, "Rate Limit Api", markdown.Title(proposal.Body))
 	assert.Equal(t, "2026-10-28", proposal.Meta.Created)
 	assert.Equal(t, change.StatusProposed, proposal.Meta.Status)
 }
@@ -135,7 +138,7 @@ func TestProposeTitleAndDuplicate(t *testing.T) {
 
 	proposal, err := change.LoadProposal(h.path("changes/rate-limit-api/proposal.md"))
 	require.NoError(t, err)
-	assert.Equal(t, "Rate limit the API", change.Title(proposal.Body))
+	assert.Equal(t, "Rate limit the API", markdown.Title(proposal.Body))
 
 	err = h.run("propose", "rate-limit-api")
 	require.Error(t, err)
@@ -370,4 +373,297 @@ func TestFullLifecycle(t *testing.T) {
 	assert.Contains(t, out, "accepted by: adam")
 	assert.Contains(t, out, "next: Phase 1: Storage - Add the migration")
 	assert.Contains(t, h.mustRun("check"), "ok")
+}
+
+const cliDoc = `---
+id: flow
+title: The flow
+type: concept
+summary: How a change moves through good-vibes.
+tags: [flow]
+---
+# The flow
+
+## Overview
+
+A change moves from proposal to ADR.
+
+## How it works
+
+The binary does the deterministic work.
+`
+
+func TestDocsTemplate(t *testing.T) {
+	t.Parallel()
+	h := newHarness(t)
+
+	out := h.mustRun("docs", "template", "runbook", "--id", "deploy-api", "--title", "Deploy: prod")
+
+	assert.Contains(t, out, "id: deploy-api")
+	assert.Contains(t, out, "title: 'Deploy: prod'")
+	assert.Contains(t, out, "type: runbook")
+	assert.Contains(t, out, "last_verified: 2026-10-28")
+	assert.Contains(t, out, `## Purpose`)
+}
+
+func TestDocsTemplateErrors(t *testing.T) {
+	t.Parallel()
+	h := newHarness(t)
+
+	err := h.run("docs", "template", "widget", "--id", "x")
+	require.Error(t, err)
+	assert.Contains(t, err.Error(), "unknown doc type")
+
+	err = h.run("docs", "template", "runbook")
+	require.Error(t, err)
+	assert.Contains(t, err.Error(), "--id")
+}
+
+func TestDocsListAndGet(t *testing.T) {
+	t.Parallel()
+	h := newHarness(t)
+	require.NoError(t, fsx.WriteFile(h.path("docs/concepts/flow.md"), []byte(cliDoc)))
+	require.NoError(t, fsx.WriteFile(h.path("docs/runbooks/deploy.md"), []byte(`---
+id: deploy-api
+title: Deploy the API
+type: runbook
+summary: How to deploy the API.
+---
+# Deploy the API
+
+## Purpose
+
+Ship it.
+`)))
+
+	out := h.mustRun("docs", "list")
+	assert.Contains(t, out, "ID")
+	assert.Contains(t, out, "flow")
+	assert.Contains(t, out, "docs/concepts/flow.md")
+	assert.Contains(t, out, "How a change moves through good-vibes.")
+	assert.Contains(t, out, "deploy-api")
+
+	out = h.mustRun("docs", "list", "--type", "runbook")
+	assert.Contains(t, out, "deploy-api")
+	assert.NotContains(t, out, "flow")
+
+	out = h.mustRun("docs", "list", "--tag", "flow")
+	assert.Contains(t, out, "flow")
+	assert.NotContains(t, out, "deploy-api")
+
+	out = h.mustRun("docs", "get", "flow")
+	assert.Contains(t, out, "# The flow")
+	assert.NotContains(t, out, "last_verified")
+
+	out = h.mustRun("docs", "get", "flow#how it works")
+	assert.Contains(t, out, "## How it works")
+	assert.Contains(t, out, "The binary does the deterministic work.")
+	assert.NotContains(t, out, "## Overview")
+
+	err := h.run("docs", "get", "flow#missing")
+	require.Error(t, err)
+	assert.Contains(t, err.Error(), "no \"missing\" section")
+
+	err = h.run("docs", "get", "nope")
+	require.Error(t, err)
+	assert.Contains(t, err.Error(), "not found")
+}
+
+func TestDocsLint(t *testing.T) {
+	t.Parallel()
+	h := newHarness(t)
+	require.NoError(t, fsx.WriteFile(h.path("docs/concepts/flow.md"), []byte(cliDoc)))
+
+	assert.Contains(t, h.mustRun("docs", "lint"), "ok")
+	assert.Contains(t, h.mustRun("docs", "lint", "--all"), "ok")
+
+	require.NoError(t, fsx.WriteFile(h.path("docs/concepts/bad.md"), []byte(`---
+id: bad
+title: Bad
+type: concept
+---
+# Bad
+`)))
+	out := h.mustRun("docs", "lint")
+	assert.Contains(t, out, "warning")
+	assert.Contains(t, out, "missing summary")
+
+	err := h.run("docs", "lint", "--all")
+	require.ErrorIs(t, err, cli.ErrFindings)
+	assert.Contains(t, h.out.String(), "error")
+}
+
+func TestDocsIndex(t *testing.T) {
+	t.Parallel()
+	h := newHarness(t)
+	require.NoError(t, fsx.WriteFile(h.path("docs/concepts/flow.md"), []byte(cliDoc)))
+
+	out := h.mustRun("docs", "index")
+	assert.Contains(t, out, "wrote docs/llms.txt")
+	index, err := os.ReadFile(h.path("docs/llms.txt"))
+	require.NoError(t, err)
+	assert.Contains(t, string(index), "# "+filepath.Base(h.dir))
+	assert.Contains(t, string(index), "[The flow](concepts/flow.md)")
+
+	require.NoError(t, fsx.WriteFile(h.path("good-vibes.toml"), []byte("[docs]\nnav = \"docs/nav.json\"\n")))
+	out = h.mustRun("docs", "index")
+	assert.Contains(t, out, "wrote docs/nav.json")
+	assert.FileExists(t, h.path("docs/nav.json"))
+}
+
+func TestDocsStaleOutsideGit(t *testing.T) {
+	t.Parallel()
+	h := newHarness(t)
+
+	assert.Contains(t, h.mustRun("docs", "stale"), "not a git repository")
+}
+
+func TestCheckIncludesDocs(t *testing.T) {
+	t.Parallel()
+	h := newHarness(t)
+	h.mustRun("init")
+	require.NoError(t, fsx.WriteFile(h.path("docs/concepts/flow.md"), []byte(cliDoc)))
+	h.mustRun("docs", "index")
+
+	assert.Contains(t, h.mustRun("check"), "ok")
+
+	require.NoError(t, fsx.WriteFile(h.path("docs/concepts/bad.md"), []byte(`---
+id: bad
+title: Bad
+type: concept
+---
+# Bad
+`)))
+	out := h.mustRun("check")
+	assert.Contains(t, out, `missing summary`)
+	assert.Contains(t, out, "llms.txt is out of date")
+	assert.Contains(t, out, "2 warning(s)")
+}
+
+func TestCheckFailsOnChangedDoc(t *testing.T) {
+	t.Parallel()
+	h := newHarness(t)
+	h.mustRun("init")
+	require.NoError(t, fsx.WriteFile(h.path("docs/concepts/bad.md"), []byte(cliDoc)))
+	h.git("init", "-q")
+	h.git("add", "-A")
+	h.git("commit", "-q", "-m", "base")
+
+	require.NoError(t, fsx.WriteFile(h.path("docs/concepts/bad.md"), []byte(`---
+id: bad
+title: Bad
+type: concept
+---
+# Bad
+`)))
+
+	err := h.run("check")
+	require.ErrorIs(t, err, cli.ErrFindings)
+	assert.Contains(t, h.out.String(), "missing summary")
+	assert.Contains(t, h.out.String(), "error")
+}
+
+// git runs a git command in the harness project.
+func (h *harness) git(args ...string) {
+	h.t.Helper()
+	base := []string{"-c", "user.name=Test", "-c", "user.email=test@example.com", "-c", "commit.gpgsign=false"}
+	//nolint:gosec // test helper with fixed arguments
+	cmd := exec.CommandContext(h.t.Context(), "git", append(base, args...)...)
+	cmd.Dir = h.dir
+	out, err := cmd.CombinedOutput()
+	require.NoError(h.t, err, "git %s: %s", strings.Join(args, " "), out)
+}
+
+func TestDone(t *testing.T) {
+	t.Parallel()
+	h := newHarness(t)
+	h.mustRun("init")
+	h.mustRun("propose", "rate-limit-api")
+	require.NoError(t, fsx.WriteFile(h.path("changes/rate-limit-api/proposal.md"), []byte(`---
+slug: rate-limit-api
+status: designed
+created: 2026-10-20
+---
+# Rate limit the API
+
+## Why
+
+Clients hammer the API.
+
+## Problem
+
+One client can starve everyone else.
+
+## Decision
+
+Add per-key limits. Start with a fixed window.
+`)))
+	require.NoError(t, fsx.WriteFile(h.path("changes/rate-limit-api/design.md"), []byte(
+		"# Design\n\n## Context\n\nA.\n\n## Approach\n\nB.\n\n## Risks\n\nC.\n\n"+
+			"## TODO\n\n### Phase 1: Storage\n- [x] Add the migration\n- [x] Docs: none (internal)\n",
+	)))
+
+	out := h.mustRun("done", "rate-limit-api")
+	assert.Contains(t, out, "wrote    docs/decisions/rate-limit-api.md")
+	assert.Contains(t, out, "archived changes/archive/rate-limit-api")
+	assert.FileExists(t, h.path("docs/decisions/rate-limit-api.md"))
+	assert.DirExists(t, h.path("changes/archive/rate-limit-api"))
+	assert.NoDirExists(t, h.path("changes/rate-limit-api"))
+
+	adr, err := os.ReadFile(h.path("docs/decisions/rate-limit-api.md"))
+	require.NoError(t, err)
+	assert.Contains(t, string(adr), "id: adr-rate-limit-api")
+	assert.Contains(t, string(adr), "type: decision")
+	assert.Contains(t, string(adr), "summary: Add per-key limits.")
+	assert.Contains(t, string(adr), "## Why")
+	assert.Contains(t, string(adr), "last_verified: \"2026-10-28\"")
+
+	proposal, err := change.LoadProposal(h.path("changes/archive/rate-limit-api/proposal.md"))
+	require.NoError(t, err)
+	assert.Equal(t, change.StatusDone, proposal.Meta.Status)
+	assert.Contains(t, h.mustRun("status"), "no active changes")
+}
+
+func TestDoneRefusesUnfinished(t *testing.T) {
+	t.Parallel()
+	h := newHarness(t)
+	h.mustRun("init")
+	h.mustRun("propose", "rate-limit-api")
+	require.NoError(t, fsx.WriteFile(h.path("changes/rate-limit-api/design.md"), []byte(
+		"# Design\n\n## Context\n\n## Approach\n\n## Risks\n\n"+
+			"## TODO\n\n### Phase 1: One\n- [ ] task\n- [ ] Docs: none (n/a)\n",
+	)))
+
+	err := h.run("done", "rate-limit-api")
+	require.Error(t, err)
+	assert.Contains(t, err.Error(), "tasks done")
+	assert.NoFileExists(t, h.path("docs/decisions/rate-limit-api.md"))
+
+	h.mustRun("done", "rate-limit-api", "--force")
+	assert.FileExists(t, h.path("docs/decisions/rate-limit-api.md"))
+}
+
+func TestDoneRefusesADRIDCollision(t *testing.T) {
+	t.Parallel()
+	h := newHarness(t)
+	h.mustRun("init")
+	h.mustRun("propose", "rate-limit-api")
+	require.NoError(t, fsx.WriteFile(h.path("changes/rate-limit-api/design.md"), []byte(
+		"# Design\n\n## Context\n\n## Approach\n\n## Risks\n\n"+
+			"## TODO\n\n### Phase 1: One\n- [x] task\n- [x] Docs: none (n/a)\n",
+	)))
+	require.NoError(t, fsx.WriteFile(h.path("docs/concepts/other.md"), []byte(`---
+id: adr-rate-limit-api
+title: Other
+type: concept
+summary: A doc that already owns the ADR id.
+---
+# Other
+`)))
+
+	err := h.run("done", "rate-limit-api")
+	require.Error(t, err)
+	assert.Contains(t, err.Error(), "already used by docs/concepts/other.md")
+	assert.DirExists(t, h.path("changes/rate-limit-api"))
+	assert.NoFileExists(t, h.path("docs/decisions/rate-limit-api.md"))
 }

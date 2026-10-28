@@ -4,6 +4,8 @@ import (
 	"errors"
 	"fmt"
 	"strings"
+
+	"github.com/kalverra/good-vibes/internal/markdown"
 )
 
 // docsPrefix marks the doc task every phase needs.
@@ -45,7 +47,7 @@ func ParseTodo(body string) (*Todo, error) {
 		if inFence {
 			continue
 		}
-		if level, text, ok := ParseHeading(line); ok {
+		if level, text, ok := markdown.ParseHeading(line); ok {
 			switch {
 			case level == 2 && strings.EqualFold(text, "TODO"):
 				found = true

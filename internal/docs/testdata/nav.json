@@ -1,0 +1,28 @@
+{
+  "groups": [
+    {
+      "type": "concept",
+      "title": "Concept",
+      "docs": [
+        {
+          "id": "flow",
+          "title": "The flow",
+          "path": "concepts/flow.md",
+          "summary": "How a change moves through good-vibes."
+        }
+      ]
+    },
+    {
+      "type": "runbook",
+      "title": "Runbook",
+      "docs": [
+        {
+          "id": "deploy-api",
+          "title": "Deploy the API",
+          "path": "runbooks/deploy.md",
+          "summary": "How to deploy the API safely."
+        }
+      ]
+    }
+  ]
+}

@@ -1,6 +1,9 @@
 # good-vibes runtime state
 .good-vibes/
 
+# Claude Code local state
+.claude/.cc-writes/
+
 # Personal overrides
 good-vibes.local.toml
 

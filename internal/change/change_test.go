@@ -10,6 +10,7 @@ import (
 
 	"github.com/kalverra/good-vibes/internal/change"
 	"github.com/kalverra/good-vibes/internal/fsx"
+	"github.com/kalverra/good-vibes/internal/markdown"
 )
 
 const proposalText = `---
@@ -139,8 +140,8 @@ func TestProposalRoundTrip(t *testing.T) {
 	assert.Equal(t, "rate-limit-api", proposal.Meta.Slug)
 	assert.Equal(t, change.StatusProposed, proposal.Meta.Status)
 	assert.Equal(t, "2026-10-28", proposal.Meta.Created)
-	assert.True(t, change.HasSection(proposal.Body, "why"))
-	assert.Equal(t, "Rate limit the API", change.Title(proposal.Body))
+	assert.True(t, markdown.HasSection(proposal.Body, "why"))
+	assert.Equal(t, "Rate limit the API", markdown.Title(proposal.Body))
 
 	require.NoError(t, proposal.Save())
 	again, err := change.LoadProposal(path)
@@ -207,11 +208,4 @@ func TestProposalAcceptRejects(t *testing.T) {
 			require.Error(t, proposal.Accept(tt.by, tt.in, at))
 		})
 	}
-}
-
-func TestSectionsIgnoreFences(t *testing.T) {
-	t.Parallel()
-	body := "# Title\n\n## Why\n\n```\n## Fake\n```\n\n## Problem\n\n### Detail\n"
-
-	assert.Equal(t, []string{"Why", "Problem"}, change.Sections(body))
 }

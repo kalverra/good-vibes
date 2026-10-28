@@ -164,7 +164,7 @@ func TestAll(t *testing.T) {
 	require.NoError(t, err)
 	require.NoError(t, fsx.WriteFile(bad.ProposalPath(), []byte("# no front matter\n")))
 
-	findings, err := check.All(store, config.Config{})
+	findings, err := check.All(store, check.Options{ProjectDir: root, Config: config.Config{}})
 	require.NoError(t, err)
 	require.Len(t, findings, 1)
 	assert.Equal(t, filepath.Join(root, "bad", change.ProposalFile), findings[0].Path)

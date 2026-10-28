@@ -15,6 +15,8 @@ import (
 
 	"github.com/kalverra/good-vibes/internal/change"
 	"github.com/kalverra/good-vibes/internal/config"
+	"github.com/kalverra/good-vibes/internal/docs"
+	"github.com/kalverra/good-vibes/internal/gitx"
 )
 
 // ErrFindings reports that check found errors. main turns it into exit code 1
@@ -79,6 +81,8 @@ func New(app App) *cobra.Command {
 		cmd.acceptCmd(),
 		cmd.statusCmd(),
 		cmd.checkCmd(),
+		cmd.docsCmd(),
+		cmd.doneCmd(),
 		cmd.configCmd(),
 	)
 	return root
@@ -153,4 +157,19 @@ func relative(dir, path string) string {
 // is not actionable for a CLI.
 func writef(w io.Writer, format string, args ...any) {
 	_, _ = fmt.Fprintf(w, format, args...)
+}
+
+// gitFacts returns changed project-relative paths and a git history lookup.
+// Outside a repository both are nil, so docs checks fall back to the existing
+// severity and skip the stale rule.
+func (c *command) gitFacts(dir string) (map[string]bool, docs.LastChangeFunc, error) {
+	repo := gitx.New(dir)
+	if !repo.IsRepo() {
+		return nil, nil, nil
+	}
+	changed, err := repo.ChangedFiles()
+	if err != nil {
+		return nil, nil, err
+	}
+	return changed, repo.LastChangeDate, nil
 }

@@ -1,0 +1,5 @@
+# Deliberate misspellings used to test that bad config and front matter keys
+# fail loudly.
+[default.extend-words]
+requre = "requre"
+statuss = "statuss"

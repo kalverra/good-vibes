@@ -9,14 +9,25 @@ import (
 func (c *command) checkCmd() *cobra.Command {
 	cmd := &cobra.Command{
 		Use:   "check [slug]",
-		Short: "Validate proposals, designs, and the Docs rule",
-		Long: "Checks one change, or every active change. Exits non-zero when an error\n" +
-			"is found. Warnings are reported but do not fail the command.",
+		Short: "Validate proposals, designs, the Docs rule, and living docs",
+		Long: "Checks one change, or every active change. Also checks living docs and\n" +
+			"warns about stale sources and an out-of-date llms.txt. Exits non-zero when\n" +
+			"an error is found. Warnings are reported but do not fail the command.",
 		Args: cobra.MaximumNArgs(1),
 		RunE: func(_ *cobra.Command, args []string) error {
 			loaded, dir, err := c.load()
 			if err != nil {
 				return err
+			}
+			changed, lastChange, err := c.gitFacts(dir)
+			if err != nil {
+				return err
+			}
+			opts := check.Options{
+				ProjectDir: dir,
+				Config:     loaded.Config,
+				Changed:    changed,
+				LastChange: lastChange,
 			}
 			var findings []check.Finding
 			if len(args) == 1 {
@@ -25,8 +36,13 @@ func (c *command) checkCmd() *cobra.Command {
 					return err
 				}
 				findings = check.Change(ch, loaded.Config)
+				docFindings, err := check.Docs(opts)
+				if err != nil {
+					return err
+				}
+				findings = append(findings, docFindings...)
 			} else {
-				findings, err = check.All(c.store(loaded, dir), loaded.Config)
+				findings, err = check.All(c.store(loaded, dir), opts)
 				if err != nil {
 					return err
 				}
