@@ -1,0 +1,8 @@
+[tools]
+go = "latest"
+"go:actionlint.kjanat.dev/cmd/actionlint" = "latest"
+golangci-lint = "latest"
+
+betterleaks = "latest"
+typos = "latest"
+goreleaser = "latest"

@@ -1,0 +1,92 @@
+// Package templates holds the embedded templates, skills, and starter files
+// that good-vibes writes into a project.
+package templates
+
+import (
+	"bytes"
+	"embed"
+	"fmt"
+	"io/fs"
+	"path"
+	"slices"
+	"strings"
+	"text/template"
+)
+
+// Data fills the placeholders in a template. Static templates ignore it.
+type Data struct {
+	// Title is the human title of the change.
+	Title string
+	// Slug is the change slug.
+	Slug string
+	// Date is the creation date in change.DateLayout form.
+	Date string
+}
+
+// Names of the embedded templates.
+const (
+	TemplateProposal = "proposal.md"
+	TemplateDesign   = "design.md"
+	TemplateAgents   = "agents.md"
+	TemplateConfig   = "config.toml"
+)
+
+//go:embed all:files
+var files embed.FS
+
+// Render returns the named template with data applied. Names are paths under
+// the embedded files folder, for example "skills/propose/SKILL.md".
+func Render(name string, data Data) ([]byte, error) {
+	raw, err := fs.ReadFile(files, path.Join("files", name))
+	if err != nil {
+		return nil, fmt.Errorf("template %s: %w", name, err)
+	}
+	tmpl, err := template.New(name).Option("missingkey=error").Parse(string(raw))
+	if err != nil {
+		return nil, fmt.Errorf("parse template %s: %w", name, err)
+	}
+	var buf bytes.Buffer
+	if err := tmpl.Execute(&buf, data); err != nil {
+		return nil, fmt.Errorf("render template %s: %w", name, err)
+	}
+	return buf.Bytes(), nil
+}
+
+// Names lists every embedded template.
+func Names() []string {
+	var names []string
+	err := fs.WalkDir(files, "files", func(name string, entry fs.DirEntry, err error) error {
+		if err != nil {
+			return err
+		}
+		if entry.IsDir() {
+			return nil
+		}
+		names = append(names, strings.TrimPrefix(name, "files/"))
+		return nil
+	})
+	if err != nil {
+		// The embed is fixed at build time, so walking it cannot fail.
+		panic(fmt.Sprintf("walk embedded templates: %v", err))
+	}
+	slices.Sort(names)
+	return names
+}
+
+// SkillNames lists the embedded skills, sorted.
+func SkillNames() []string {
+	var names []string
+	for _, name := range Names() {
+		rest, ok := strings.CutPrefix(name, "skills/")
+		if !ok || !strings.HasSuffix(rest, "/SKILL.md") {
+			continue
+		}
+		names = append(names, strings.TrimSuffix(rest, "/SKILL.md"))
+	}
+	return names
+}
+
+// SkillFile is the embedded path of one skill file.
+func SkillFile(skill string) string {
+	return "skills/" + skill + "/SKILL.md"
+}

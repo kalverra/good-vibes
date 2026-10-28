@@ -1,0 +1,60 @@
+// Package frontmatter splits and joins YAML front matter in Markdown files.
+package frontmatter
+
+import "bytes"
+
+const delimiter = "---"
+
+// Split returns the YAML header and the body of a document that starts with a
+// front matter block. The header excludes the delimiter lines. When the
+// document has no front matter, ok is false and body is the whole content.
+func Split(content []byte) (header, body []byte, ok bool) {
+	first, rest, _, ok := cutLine(content)
+	if !ok || string(first) != delimiter {
+		return nil, content, false
+	}
+	headerStart := len(content) - len(rest)
+	for {
+		line, next, n, ok := cutLine(rest)
+		if !ok {
+			// A closing delimiter on the final line without a trailing newline
+			// still counts, and leaves an empty body.
+			if string(rest) == delimiter {
+				return content[headerStart : len(content)-len(rest)], nil, true
+			}
+			return nil, content, false
+		}
+		if string(line) == delimiter {
+			return content[headerStart : len(content)-len(rest)], next, true
+		}
+		rest = rest[n:]
+	}
+}
+
+// Join renders a document from a YAML header and a body. The header must not
+// include delimiter lines; a trailing newline is added when missing.
+func Join(header, body []byte) []byte {
+	var buf bytes.Buffer
+	buf.WriteString(delimiter + "\n")
+	buf.Write(header)
+	if len(header) > 0 && !bytes.HasSuffix(header, []byte("\n")) {
+		buf.WriteByte('\n')
+	}
+	buf.WriteString(delimiter + "\n")
+	buf.Write(body)
+	return buf.Bytes()
+}
+
+// cutLine splits off the first line. n counts the consumed bytes, including
+// the newline. When no newline is present, ok is false.
+func cutLine(b []byte) (line, rest []byte, n int, ok bool) {
+	i := bytes.IndexByte(b, '\n')
+	if i < 0 {
+		return nil, nil, 0, false
+	}
+	line = b[:i]
+	if len(line) > 0 && line[len(line)-1] == '\r' {
+		line = line[:len(line)-1]
+	}
+	return line, b[i+1:], i + 1, true
+}

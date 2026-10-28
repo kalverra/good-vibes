@@ -1,0 +1,40 @@
+# Embedded defaults for good-vibes.
+#
+# Every value here can be overridden, lowest to highest:
+#   this file -> ~/.config/good-vibes/config.toml -> good-vibes.toml
+#   -> good-vibes.local.toml -> GOOD_VIBES_* env -> flags
+
+# Old binaries refuse to run when the project requires a newer version.
+min_version = ""
+
+# Harness started by `good-vibes implement` when no --harness flag is given.
+default_harness = "claude"
+
+[change]
+# Folder that holds active changes, relative to the project root.
+dir = "changes"
+# Branch prefix used for orchestrated runs.
+branch_prefix = "gv/"
+
+[flow]
+# Require accepted_by, accepted_at, and accepted_in before design or implement.
+require_accept = false
+
+[docs]
+# Root folder for living documentation, relative to the project root.
+root = "docs"
+
+[docs.types.concept]
+dir = "concepts"
+
+[docs.types.guide]
+dir = "guides"
+
+[docs.types.runbook]
+dir = "runbooks"
+
+[docs.types.reference]
+dir = "reference"
+
+[docs.types.decision]
+dir = "decisions"

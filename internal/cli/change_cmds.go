@@ -1,0 +1,306 @@
+package cli
+
+import (
+	"errors"
+	"fmt"
+	"io/fs"
+	"os"
+	"strings"
+	"text/tabwriter"
+
+	"github.com/spf13/cobra"
+
+	"github.com/kalverra/good-vibes/internal/change"
+	"github.com/kalverra/good-vibes/internal/fsx"
+	"github.com/kalverra/good-vibes/internal/templates"
+)
+
+func (c *command) proposeCmd() *cobra.Command {
+	var title string
+	cmd := &cobra.Command{
+		Use:   "propose <slug>",
+		Short: "Scaffold a proposal in changes/<slug>/proposal.md",
+		Args:  cobra.ExactArgs(1),
+		RunE: func(_ *cobra.Command, args []string) error {
+			loaded, dir, err := c.load()
+			if err != nil {
+				return err
+			}
+			slug := strings.TrimSpace(args[0])
+			if err := change.ValidateSlug(slug); err != nil {
+				return err
+			}
+			if title == "" {
+				title = titleFromSlug(slug)
+			}
+			content, err := templates.Render(templates.TemplateProposal, templates.Data{
+				Slug:  slug,
+				Title: title,
+				Date:  c.app.Now().Format(change.DateLayout),
+			})
+			if err != nil {
+				return err
+			}
+			created, err := c.store(loaded, dir).Create(slug, content)
+			if err != nil {
+				return err
+			}
+			writef(c.app.Stdout, "created %s\n", relative(dir, created.ProposalPath()))
+			return nil
+		},
+	}
+	cmd.Flags().StringVar(&title, "title", "", "human title (default: derived from the slug)")
+	return cmd
+}
+
+func (c *command) designCmd() *cobra.Command {
+	cmd := &cobra.Command{
+		Use:   "design <slug>",
+		Short: "Scaffold a design, or validate an existing one and mark it designed",
+		Long: "With no design.md, writes the template and leaves the status alone.\n" +
+			"With a design.md, validates the TODO grammar and moves the status to designed.",
+		Args: cobra.ExactArgs(1),
+		RunE: func(_ *cobra.Command, args []string) error {
+			loaded, dir, err := c.load()
+			if err != nil {
+				return err
+			}
+			ch, err := c.change(loaded, dir, args[0])
+			if err != nil {
+				return err
+			}
+			proposal, err := ch.LoadProposal()
+			if err != nil {
+				return err
+			}
+			if loaded.Config.Flow.RequireAccept && proposal.Meta.Status != change.StatusRejected {
+				if proposal.Meta.Status == change.StatusProposed {
+					return fmt.Errorf(
+						"change %q is not accepted; run `good-vibes accept %s --by <names> --in <url>` first",
+						ch.Slug,
+						ch.Slug,
+					)
+				}
+				if problems := proposal.Meta.AcceptanceProblems(); len(problems) > 0 {
+					return fmt.Errorf(
+						"change %q has incomplete acceptance: %s",
+						ch.Slug,
+						strings.Join(problems, "; "),
+					)
+				}
+			}
+			return c.writeOrConfirmDesign(ch, proposal, dir)
+		},
+	}
+	return cmd
+}
+
+// writeOrConfirmDesign scaffolds a missing design, or validates an existing one.
+func (c *command) writeOrConfirmDesign(ch *change.Change, proposal *change.Proposal, dir string) error {
+	path := ch.DesignPath()
+	_, err := os.Stat(path)
+	switch {
+	case errors.Is(err, fs.ErrNotExist):
+		title := change.Title(proposal.Body)
+		if title == "" {
+			title = titleFromSlug(ch.Slug)
+		}
+		content, err := templates.Render(templates.TemplateDesign, templates.Data{Slug: ch.Slug, Title: title})
+		if err != nil {
+			return err
+		}
+		if err := fsx.WriteFile(path, content); err != nil {
+			return fmt.Errorf("write %s: %w", path, err)
+		}
+		writef(c.app.Stdout, "created %s\n", relative(dir, path))
+		return nil
+	case err != nil:
+		return fmt.Errorf("check %s: %w", path, err)
+	}
+
+	design, err := change.LoadDesign(path)
+	if err != nil {
+		return err
+	}
+	todo, err := design.Todo()
+	if err != nil {
+		return fmt.Errorf("%s: %w", relative(dir, path), err)
+	}
+	if problems := todo.Validate(); len(problems) > 0 {
+		var message strings.Builder
+		writef(&message, "%s does not follow the TODO grammar:", relative(dir, path))
+		for _, problem := range problems {
+			writef(&message, "\n  - %s", problem)
+		}
+		return errors.New(message.String())
+	}
+
+	switch proposal.Meta.Status {
+	case change.StatusProposed, change.StatusAccepted:
+		proposal.Meta.Status = change.StatusDesigned
+		if err := proposal.Save(); err != nil {
+			return err
+		}
+		writef(c.app.Stdout, "%s is designed\n", ch.Slug)
+	case change.StatusRejected:
+		return fmt.Errorf("change %q is rejected and cannot be designed", ch.Slug)
+	default:
+		writef(c.app.Stdout, "%s is already %s\n", ch.Slug, proposal.Meta.Status)
+	}
+	return nil
+}
+
+func (c *command) acceptCmd() *cobra.Command {
+	var by []string
+	var in string
+	cmd := &cobra.Command{
+		Use:   "accept <slug> --by <names> --in <url>",
+		Short: "Record who accepted a proposal, when, and where the review lives",
+		Args:  cobra.ExactArgs(1),
+		RunE: func(_ *cobra.Command, args []string) error {
+			if len(by) == 0 {
+				return errors.New("--by is required: name at least one person")
+			}
+			if in == "" {
+				return errors.New("--in is required: link the pull request or review doc")
+			}
+			loaded, dir, err := c.load()
+			if err != nil {
+				return err
+			}
+			ch, err := c.change(loaded, dir, args[0])
+			if err != nil {
+				return err
+			}
+			proposal, err := ch.LoadProposal()
+			if err != nil {
+				return err
+			}
+			if err := proposal.Accept(by, in, c.app.Now()); err != nil {
+				return err
+			}
+			writef(c.app.Stdout, "accepted %s by %s (%s)\n", ch.Slug, strings.Join(proposal.Meta.AcceptedBy, ", "), in)
+			return nil
+		},
+	}
+	cmd.Flags().StringSliceVar(&by, "by", nil, "people who accepted (comma-separated or repeated)")
+	cmd.Flags().StringVar(&in, "in", "", "pull request or review doc URL")
+	return cmd
+}
+
+func (c *command) statusCmd() *cobra.Command {
+	cmd := &cobra.Command{
+		Use:   "status [slug]",
+		Short: "Show active changes, or the detail of one change",
+		Args:  cobra.MaximumNArgs(1),
+		RunE: func(_ *cobra.Command, args []string) error {
+			loaded, dir, err := c.load()
+			if err != nil {
+				return err
+			}
+			store := c.store(loaded, dir)
+			if len(args) == 1 {
+				ch, err := store.Get(args[0])
+				if err != nil {
+					return err
+				}
+				return c.printStatus(ch, dir)
+			}
+			changes, err := store.List()
+			if err != nil {
+				return err
+			}
+			return c.printStatusTable(changes)
+		},
+	}
+	return cmd
+}
+
+// printStatusTable lists every active change.
+func (c *command) printStatusTable(changes []*change.Change) error {
+	if len(changes) == 0 {
+		writef(c.app.Stdout, "no active changes\n")
+		return nil
+	}
+	w := tabwriter.NewWriter(c.app.Stdout, 0, 0, 2, ' ', 0)
+	writef(w, "SLUG\tSTATUS\tTASKS\tTITLE\n")
+	for _, ch := range changes {
+		status, title := "invalid", ""
+		proposal, err := ch.LoadProposal()
+		if err != nil {
+			title = err.Error()
+		} else {
+			status = string(proposal.Meta.Status)
+			title = change.Title(proposal.Body)
+		}
+		writef(w, "%s\t%s\t%s\t%s\n", ch.Slug, status, taskProgress(ch), title)
+	}
+	return w.Flush()
+}
+
+// taskProgress returns "done/total" for a parsed design, else "-".
+func taskProgress(ch *change.Change) string {
+	design, err := ch.LoadDesign()
+	if err != nil {
+		return "-"
+	}
+	todo, err := design.Todo()
+	if err != nil {
+		return "?"
+	}
+	done, total := todo.Counts()
+	return fmt.Sprintf("%d/%d", done, total)
+}
+
+// printStatus prints the detail of one change.
+func (c *command) printStatus(ch *change.Change, dir string) error {
+	proposal, err := ch.LoadProposal()
+	if err != nil {
+		return err
+	}
+	out := c.app.Stdout
+	writef(out, "%s: %s\n", ch.Slug, proposal.Meta.Status)
+	if title := change.Title(proposal.Body); title != "" {
+		writef(out, "title: %s\n", title)
+	}
+	writef(out, "created: %s\n", proposal.Meta.Created)
+	if len(proposal.Meta.AcceptedBy) > 0 {
+		writef(out, "accepted by: %s\n", strings.Join(proposal.Meta.AcceptedBy, ", "))
+	}
+	if proposal.Meta.AcceptedIn != "" {
+		writef(out, "accepted in: %s\n", proposal.Meta.AcceptedIn)
+	}
+
+	design, err := ch.LoadDesign()
+	if err != nil {
+		if errors.Is(err, fs.ErrNotExist) {
+			writef(out, "design: none (%s)\n", relative(dir, ch.DesignPath()))
+			return nil
+		}
+		return err
+	}
+	todo, err := design.Todo()
+	if err != nil {
+		// A broken TODO is reported, not treated as a status failure.
+		writef(out, "design: %s\n", relative(dir, design.Path))
+		return nil //nolint:nilerr // the problem is shown in the status line above
+	}
+	done, total := todo.Counts()
+	writef(out, "design: %d phases, %d/%d tasks done\n", len(todo.Phases), done, total)
+	if phase, task, ok := todo.Next(); ok {
+		writef(out, "next: %s - %s\n", phase.Name, task.Text)
+	}
+	return nil
+}
+
+// titleFromSlug turns "rate-limit-api" into "Rate Limit Api".
+func titleFromSlug(slug string) string {
+	words := strings.Split(slug, "-")
+	for i, word := range words {
+		if word == "" {
+			continue
+		}
+		words[i] = strings.ToUpper(word[:1]) + word[1:]
+	}
+	return strings.Join(words, " ")
+}

@@ -1,0 +1,9 @@
+# good-vibes runtime state
+.good-vibes/
+
+# Personal overrides
+good-vibes.local.toml
+
+# Build output
+/dist/
+/good-vibes

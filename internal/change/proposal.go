@@ -1,0 +1,159 @@
+package change
+
+import (
+	"bytes"
+	"errors"
+	"fmt"
+	"net/url"
+	"os"
+	"strings"
+	"time"
+
+	"gopkg.in/yaml.v3"
+
+	"github.com/kalverra/good-vibes/internal/frontmatter"
+	"github.com/kalverra/good-vibes/internal/fsx"
+)
+
+// DateLayout is the created date format used in proposal front matter.
+const DateLayout = "2006-01-02"
+
+// ProposalSections are the sections every proposal must have, in order.
+// `done` builds an ADR from them.
+var ProposalSections = []string{"Why", "Problem", "Decision"}
+
+// Proposal is a parsed proposal.md.
+type Proposal struct {
+	Path string
+	Meta Meta
+	Body string
+}
+
+// Meta is proposal front matter. The flow commands write the audit fields.
+type Meta struct {
+	Slug       string   `yaml:"slug"`
+	Status     Status   `yaml:"status"`
+	Created    string   `yaml:"created"`
+	AcceptedBy []string `yaml:"accepted_by,omitempty"`
+	AcceptedAt string   `yaml:"accepted_at,omitempty"`
+	AcceptedIn string   `yaml:"accepted_in,omitempty"`
+}
+
+// LoadProposal reads the proposal for this change.
+func (c *Change) LoadProposal() (*Proposal, error) {
+	return LoadProposal(c.ProposalPath())
+}
+
+// LoadProposal reads and parses a proposal file. Front matter keys are strict,
+// so a typo fails loudly instead of being ignored.
+func LoadProposal(path string) (*Proposal, error) {
+	content, err := os.ReadFile(path) //nolint:gosec // path comes from the change folder, not untrusted input
+	if err != nil {
+		return nil, fmt.Errorf("read proposal: %w", err)
+	}
+	header, body, ok := frontmatter.Split(content)
+	if !ok {
+		return nil, fmt.Errorf("%s has no YAML front matter", path)
+	}
+	var meta Meta
+	decoder := yaml.NewDecoder(bytes.NewReader(header))
+	decoder.KnownFields(true)
+	if err := decoder.Decode(&meta); err != nil {
+		return nil, fmt.Errorf("%s: parse front matter: %w", path, err)
+	}
+	return &Proposal{Path: path, Meta: meta, Body: string(body)}, nil
+}
+
+// Save writes the proposal back, replacing front matter and keeping the body.
+func (p *Proposal) Save() error {
+	header, err := yaml.Marshal(p.Meta)
+	if err != nil {
+		return fmt.Errorf("encode front matter: %w", err)
+	}
+	if err := fsx.WriteFile(p.Path, frontmatter.Join(header, []byte(p.Body))); err != nil {
+		return fmt.Errorf("write %s: %w", p.Path, err)
+	}
+	return nil
+}
+
+// Accept records acceptance: who accepted, when, and where the review lives.
+// Re-accepting an accepted change updates the audit fields.
+func (p *Proposal) Accept(by []string, in string, at time.Time) error {
+	people, err := normalizePeople(by)
+	if err != nil {
+		return err
+	}
+	if err := validateAcceptanceURL(in); err != nil {
+		return err
+	}
+	if p.Meta.Status != StatusProposed && p.Meta.Status != StatusAccepted {
+		return fmt.Errorf(
+			"cannot accept a change with status %q: only proposed or accepted changes can be accepted",
+			p.Meta.Status,
+		)
+	}
+	p.Meta.Status = StatusAccepted
+	p.Meta.AcceptedBy = people
+	p.Meta.AcceptedAt = at.UTC().Format(time.RFC3339)
+	p.Meta.AcceptedIn = in
+	return p.Save()
+}
+
+// normalizePeople trims names, drops blanks, and removes duplicates.
+func normalizePeople(by []string) ([]string, error) {
+	seen := make(map[string]bool, len(by))
+	people := make([]string, 0, len(by))
+	for _, name := range by {
+		name = strings.TrimSpace(name)
+		if name == "" || seen[name] {
+			continue
+		}
+		seen[name] = true
+		people = append(people, name)
+	}
+	if len(people) == 0 {
+		return nil, errors.New("at least one --by name is required")
+	}
+	return people, nil
+}
+
+// validateAcceptanceURL requires an absolute http(s) URL to a PR or review doc.
+func validateAcceptanceURL(in string) error {
+	parsed, err := url.Parse(strings.TrimSpace(in))
+	if err != nil {
+		return fmt.Errorf("parse --in URL: %w", err)
+	}
+	if parsed.Scheme != "http" && parsed.Scheme != "https" {
+		return fmt.Errorf("--in must be an http(s) URL to a pull request or review doc, got %q", in)
+	}
+	if parsed.Host == "" {
+		return fmt.Errorf("--in must include a host, got %q", in)
+	}
+	return nil
+}
+
+// AcceptanceProblems reports missing or malformed audit fields. It is empty
+// for a proposal that has not been accepted yet.
+func (m Meta) AcceptanceProblems() []string {
+	var problems []string
+	if len(m.AcceptedBy) == 0 {
+		problems = append(problems, "accepted_by is empty")
+	}
+	if m.AcceptedAt == "" {
+		problems = append(problems, "accepted_at is empty")
+	} else if _, err := time.Parse(time.RFC3339, m.AcceptedAt); err != nil {
+		problems = append(problems, "accepted_at is not an RFC 3339 time")
+	}
+	if m.AcceptedIn == "" {
+		problems = append(problems, "accepted_in is empty")
+	} else if err := validateAcceptanceURL(m.AcceptedIn); err != nil {
+		problems = append(problems, "accepted_in is not a PR or doc URL")
+	}
+	return problems
+}
+
+// ValidDate reports whether s is a date in DateLayout form.
+func ValidDate(s string) bool {
+	_, err := time.Parse(DateLayout, s)
+	return err == nil
+}

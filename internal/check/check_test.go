@@ -1,0 +1,172 @@
+package check_test
+
+import (
+	"path/filepath"
+	"strings"
+	"testing"
+
+	"github.com/stretchr/testify/assert"
+	"github.com/stretchr/testify/require"
+
+	"github.com/kalverra/good-vibes/internal/change"
+	"github.com/kalverra/good-vibes/internal/check"
+	"github.com/kalverra/good-vibes/internal/config"
+	"github.com/kalverra/good-vibes/internal/fsx"
+)
+
+const (
+	validDesign = "# Design: Demo\n\n## Context\n\nA.\n\n## Approach\n\nB.\n\n## Risks\n\nC.\n\n" +
+		"## TODO\n\n### Phase 1: One\n- [ ] task\n- [ ] Docs: none (n/a)\n"
+	acceptedMeta = "accepted_by:\n  - adam\naccepted_at: 2026-10-28T00:00:00Z\naccepted_in: https://github.com/o/r/pull/1\n"
+)
+
+func proposal(status, extra string) string {
+	return "---\nslug: demo\nstatus: " + status + "\ncreated: 2026-10-28\n" + extra + "---\n" +
+		"# Demo\n\n## Why\n\nA.\n\n## Problem\n\nB.\n\n## Decision\n\nC.\n"
+}
+
+// newChange writes a change folder.
+func newChange(t *testing.T, proposalText, designText string) *change.Change {
+	t.Helper()
+	root := t.TempDir()
+	store := change.NewStore(root)
+	c, err := store.Create("demo", []byte(proposalText))
+	require.NoError(t, err)
+	if designText != "" {
+		require.NoError(t, fsx.WriteFile(c.DesignPath(), []byte(designText)))
+	}
+	return c
+}
+
+func messages(findings []check.Finding) []string {
+	out := make([]string, 0, len(findings))
+	for _, finding := range findings {
+		out = append(out, finding.Rule+": "+finding.Message)
+	}
+	return out
+}
+
+func TestChangeValidProposal(t *testing.T) {
+	t.Parallel()
+	c := newChange(t, proposal("proposed", ""), "")
+
+	assert.Empty(t, check.Change(c, config.Config{}))
+}
+
+func TestChangeSlugMismatch(t *testing.T) {
+	t.Parallel()
+	text := "---\nslug: other\nstatus: proposed\ncreated: 2026-10-28\n---\n# Demo\n\n## Why\n\n## Problem\n\n## Decision\n"
+	c := newChange(t, text, "")
+
+	findings := check.Change(c, config.Config{})
+	require.Len(t, findings, 1)
+	assert.Contains(t, findings[0].Message, "does not match")
+}
+
+func TestChangeMissingSections(t *testing.T) {
+	t.Parallel()
+	text := "---\nslug: demo\nstatus: proposed\ncreated: 2026-10-28\n---\n# Demo\n\n## Why\n\nA.\n"
+	c := newChange(t, text, "")
+
+	got := messages(check.Change(c, config.Config{}))
+	assert.Contains(t, got, `proposal: missing "## Problem" section`)
+	assert.Contains(t, got, `proposal: missing "## Decision" section`)
+}
+
+func TestChangeInvalidStatusAndDate(t *testing.T) {
+	t.Parallel()
+	text := "---\nslug: demo\nstatus: thinking\ncreated: someday\n---\n# Demo\n\n## Why\n\n## Problem\n\n## Decision\n"
+	c := newChange(t, text, "")
+
+	got := messages(check.Change(c, config.Config{}))
+	require.Len(t, got, 2)
+	assert.Contains(t, got[0], "status")
+	assert.Contains(t, got[1], "created")
+}
+
+func TestChangeRequiresDesignWhenDesigned(t *testing.T) {
+	t.Parallel()
+	c := newChange(t, proposal("designed", ""), "")
+
+	findings := check.Change(c, config.Config{})
+	require.Len(t, findings, 1)
+	assert.Contains(t, findings[0].Message, "is missing")
+}
+
+func TestChangeValidDesign(t *testing.T) {
+	t.Parallel()
+	c := newChange(t, proposal("designed", ""), validDesign)
+
+	assert.Empty(t, check.Change(c, config.Config{}))
+}
+
+func TestChangeDesignMissingSection(t *testing.T) {
+	t.Parallel()
+	design := "## TODO\n\n### Phase 1: One\n- [ ] task\n- [ ] Docs: none (n/a)\n"
+	c := newChange(t, proposal("proposed", ""), design)
+
+	got := messages(check.Change(c, config.Config{}))
+	assert.Contains(t, got, `design: missing "## Context" section`)
+	assert.Contains(t, got, `design: missing "## Approach" section`)
+	assert.Contains(t, got, `design: missing "## Risks" section`)
+}
+
+func TestChangeDesignTodoProblems(t *testing.T) {
+	t.Parallel()
+	design := "# Design\n\n## Context\n\n## Approach\n\n## Risks\n\n## TODO\n\n### Phase 1: One\n- [ ] task\n"
+	c := newChange(t, proposal("proposed", ""), design)
+
+	got := messages(check.Change(c, config.Config{}))
+	require.Len(t, got, 1)
+	assert.Contains(t, got[0], "todo: phase")
+	assert.Contains(t, got[0], `Docs:`)
+}
+
+func TestChangeAcceptanceGate(t *testing.T) {
+	t.Parallel()
+	tests := []struct {
+		name      string
+		gated     bool
+		meta      string
+		wantCount int
+	}{
+		{name: "gate off", gated: false, meta: "", wantCount: 0},
+		{name: "gate on missing fields", gated: true, meta: "", wantCount: 3},
+		{name: "gate on with fields", gated: true, meta: acceptedMeta, wantCount: 0},
+		{name: "proposed skips gate", gated: true, meta: ""},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+			status := "accepted"
+			if tt.name == "proposed skips gate" {
+				status = "proposed"
+			}
+			c := newChange(t, proposal(status, tt.meta), "")
+			cfg := config.Config{Flow: config.FlowConfig{RequireAccept: tt.gated}}
+
+			findings := check.Change(c, cfg)
+			assert.Len(t, findings, tt.wantCount)
+			for _, finding := range findings {
+				assert.Equal(t, "acceptance", finding.Rule)
+			}
+		})
+	}
+}
+
+func TestAll(t *testing.T) {
+	t.Parallel()
+	root := t.TempDir()
+	store := change.NewStore(root)
+	_, err := store.Create("good", []byte(strings.Replace(proposal("proposed", ""), "slug: demo", "slug: good", 1)))
+	require.NoError(t, err)
+	bad, err := store.Create("bad", []byte(proposal("proposed", "")))
+	require.NoError(t, err)
+	require.NoError(t, fsx.WriteFile(bad.ProposalPath(), []byte("# no front matter\n")))
+
+	findings, err := check.All(store, config.Config{})
+	require.NoError(t, err)
+	require.Len(t, findings, 1)
+	assert.Equal(t, filepath.Join(root, "bad", change.ProposalFile), findings[0].Path)
+	assert.Equal(t, check.Error, findings[0].Severity)
+}

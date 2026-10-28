@@ -1,0 +1,178 @@
+package config_test
+
+import (
+	"os"
+	"path/filepath"
+	"testing"
+
+	"github.com/stretchr/testify/assert"
+	"github.com/stretchr/testify/require"
+
+	"github.com/kalverra/good-vibes/internal/config"
+)
+
+func load(t *testing.T, opts config.Options) config.Loaded {
+	t.Helper()
+	got, err := config.Load(opts)
+	require.NoError(t, err)
+	return got
+}
+
+func write(t *testing.T, path, content string) {
+	t.Helper()
+	require.NoError(t, os.MkdirAll(filepath.Dir(path), 0o750))
+	require.NoError(t, os.WriteFile(path, []byte(content), 0o600))
+}
+
+func TestLoadDefaults(t *testing.T) {
+	t.Parallel()
+	dir := t.TempDir()
+
+	got := load(t, config.Options{Dir: dir, UserConfigPath: filepath.Join(dir, "absent.toml")})
+
+	assert.Equal(t, "changes", got.Config.Change.Dir)
+	assert.Equal(t, "gv/", got.Config.Change.BranchPrefix)
+	assert.Equal(t, "docs", got.Config.Docs.Root)
+	assert.Equal(t, "claude", got.Config.DefaultHarness)
+	assert.False(t, got.Config.Flow.RequireAccept)
+	assert.Equal(t, []string{"concept", "decision", "guide", "reference", "runbook"}, got.Config.DocTypeNames())
+	assert.Equal(t, config.LayerDefault, got.Origins["change.dir"].Layer)
+}
+
+func TestLoadLayersOverride(t *testing.T) {
+	t.Parallel()
+	dir := t.TempDir()
+	user := filepath.Join(dir, "home", "config.toml")
+	write(t, user, "default_harness = \"agy\"\n[change]\ndir = \"specs\"\n")
+	write(t, filepath.Join(dir, config.ProjectFile), "[change]\ndir = \"changes\"\n[flow]\nrequire_accept = true\n")
+	write(t, filepath.Join(dir, config.LocalFile), "[flow]\nrequire_accept = false\n")
+
+	got := load(t, config.Options{
+		Dir:            dir,
+		UserConfigPath: user,
+		Environ:        []string{"GOOD_VIBES_CHANGE__DIR=env-changes"},
+	})
+
+	assert.Equal(t, "env-changes", got.Config.Change.Dir)
+	assert.Equal(t, "agy", got.Config.DefaultHarness)
+	assert.False(t, got.Config.Flow.RequireAccept)
+
+	assert.Equal(t, config.LayerEnv, got.Origins["change.dir"].Layer)
+	assert.Equal(t, "GOOD_VIBES_CHANGE__DIR", got.Origins["change.dir"].File)
+	assert.Equal(t, config.LayerUser, got.Origins["default_harness"].Layer)
+	assert.Equal(t, config.LayerLocal, got.Origins["flow.require_accept"].Layer)
+	assert.Equal(t, config.LayerDefault, got.Origins["change.branch_prefix"].Layer)
+	assert.Equal(t, filepath.Join("home", "config.toml"), got.Origins["default_harness"].File)
+}
+
+func TestLoadProjectOriginIsRelative(t *testing.T) {
+	t.Parallel()
+	dir := t.TempDir()
+	write(t, filepath.Join(dir, config.ProjectFile), "min_version = \"0.1.0\"\n")
+
+	got := load(t, config.Options{Dir: dir, UserConfigPath: filepath.Join(dir, "absent.toml")})
+
+	assert.Equal(t, config.Origin{Layer: config.LayerProject, File: config.ProjectFile}, got.Origins["min_version"])
+}
+
+func TestLoadFlagsWin(t *testing.T) {
+	t.Parallel()
+	dir := t.TempDir()
+
+	got := load(t, config.Options{
+		Dir:            dir,
+		UserConfigPath: filepath.Join(dir, "absent.toml"),
+		Environ:        []string{"GOOD_VIBES_DOCS__ROOT=env-docs"},
+		Flags:          map[string]string{"docs.root": "flag-docs"},
+	})
+
+	assert.Equal(t, "flag-docs", got.Config.Docs.Root)
+	assert.Equal(t, config.LayerFlag, got.Origins["docs.root"].Layer)
+}
+
+func TestLoadAllowsNewDocTypes(t *testing.T) {
+	t.Parallel()
+	dir := t.TempDir()
+	write(t, filepath.Join(dir, config.ProjectFile), "[docs.types.adr]\ndir = \"adr\"\n")
+
+	got := load(t, config.Options{Dir: dir, UserConfigPath: filepath.Join(dir, "absent.toml")})
+
+	assert.Equal(t, "adr", got.Config.Docs.Types["adr"].Dir)
+	assert.Equal(t, config.LayerProject, got.Origins["docs.types.adr.dir"].Layer)
+}
+
+func TestLoadRejectsUnknownSetting(t *testing.T) {
+	t.Parallel()
+	dir := t.TempDir()
+	write(t, filepath.Join(dir, config.ProjectFile), "[flow]\nrequre_accept = true\n")
+
+	_, err := config.Load(config.Options{Dir: dir, UserConfigPath: filepath.Join(dir, "absent.toml")})
+
+	require.Error(t, err)
+	assert.Contains(t, err.Error(), config.ProjectFile)
+	assert.Contains(t, err.Error(), "flow.requre_accept")
+}
+
+func TestLoadRejectsUnknownEnvSetting(t *testing.T) {
+	t.Parallel()
+	dir := t.TempDir()
+
+	_, err := config.Load(config.Options{
+		Dir:            dir,
+		UserConfigPath: filepath.Join(dir, "absent.toml"),
+		Environ:        []string{"GOOD_VIBES_NOPE=1"},
+	})
+
+	require.Error(t, err)
+	assert.Contains(t, err.Error(), "GOOD_VIBES_NOPE")
+}
+
+func TestLoadRejectsWrongType(t *testing.T) {
+	t.Parallel()
+	dir := t.TempDir()
+	write(t, filepath.Join(dir, config.ProjectFile), "min_version = 3\n")
+
+	_, err := config.Load(config.Options{Dir: dir, UserConfigPath: filepath.Join(dir, "absent.toml")})
+
+	require.Error(t, err)
+}
+
+func TestLoadRejectsBadTOML(t *testing.T) {
+	t.Parallel()
+	dir := t.TempDir()
+	write(t, filepath.Join(dir, config.ProjectFile), "this is not toml\n")
+
+	_, err := config.Load(config.Options{Dir: dir, UserConfigPath: filepath.Join(dir, "absent.toml")})
+
+	require.Error(t, err)
+	assert.Contains(t, err.Error(), config.ProjectFile)
+}
+
+func TestRequireVersion(t *testing.T) {
+	t.Parallel()
+	tests := []struct {
+		name    string
+		min     string
+		have    string
+		wantErr bool
+	}{
+		{name: "no minimum", min: "", have: "0.1.0"},
+		{name: "older binary", min: "0.2.0", have: "0.1.9", wantErr: true},
+		{name: "same version", min: "0.2.0", have: "0.2.0"},
+		{name: "newer binary", min: "0.2.0", have: "1.0.0"},
+		{name: "dev build", min: "9.0.0", have: "dev"},
+		{name: "invalid minimum", min: "soon", have: "1.0.0", wantErr: true},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+			cfg := config.Config{MinVersion: tt.min}
+			err := cfg.RequireVersion(tt.have)
+			if tt.wantErr {
+				require.Error(t, err)
+				return
+			}
+			require.NoError(t, err)
+		})
+	}
+}

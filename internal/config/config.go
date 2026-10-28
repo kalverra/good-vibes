@@ -1,0 +1,473 @@
+// Package config merges good-vibes configuration from embedded defaults, user
+// and project TOML files, environment variables, and flags. It also records
+// which layer supplied each value.
+package config
+
+import (
+	"bytes"
+	_ "embed"
+	"errors"
+	"fmt"
+	"io/fs"
+	"os"
+	"path/filepath"
+	"reflect"
+	"sort"
+	"strconv"
+	"strings"
+
+	"github.com/pelletier/go-toml/v2"
+	"golang.org/x/mod/semver"
+)
+
+// Config is the merged, typed configuration.
+type Config struct {
+	MinVersion     string       `toml:"min_version"`
+	DefaultHarness string       `toml:"default_harness"`
+	Change         ChangeConfig `toml:"change"`
+	Flow           FlowConfig   `toml:"flow"`
+	Docs           DocsConfig   `toml:"docs"`
+}
+
+// ChangeConfig controls where changes live and how run branches are named.
+type ChangeConfig struct {
+	Dir          string `toml:"dir"`
+	BranchPrefix string `toml:"branch_prefix"`
+}
+
+// FlowConfig controls the gates applied to every change.
+type FlowConfig struct {
+	RequireAccept bool `toml:"require_accept"`
+}
+
+// DocsConfig controls the docs tree. Types map a doc type name to its folder.
+type DocsConfig struct {
+	Root  string             `toml:"root"`
+	Types map[string]DocType `toml:"types"`
+}
+
+// DocType is one kind of doc, for example a runbook.
+type DocType struct {
+	Dir string `toml:"dir"`
+}
+
+// Layer names a source of configuration values, lowest precedence first.
+type Layer string
+
+// Origin names the layer that supplied a value and, for env and file layers,
+// the specific variable or file.
+type Origin struct {
+	Layer Layer
+	File  string
+}
+
+// Options selects where configuration is read from.
+type Options struct {
+	// Dir is the project root. Empty means the current directory.
+	Dir string
+	// UserConfigPath overrides the per-user config file. Empty uses
+	// os.UserConfigDir()/good-vibes/config.toml.
+	UserConfigPath string
+	// Environ holds KEY=VALUE entries, usually os.Environ(). Nil reads nothing.
+	Environ []string
+	// Flags holds dotted setting names to values, applied last.
+	Flags map[string]string
+}
+
+// Loaded is a merged config plus where each value came from.
+type Loaded struct {
+	Config  Config
+	Origins map[string]Origin
+	// Values holds the merged leaves by dotted key, before typed decoding.
+	Values map[string]any
+}
+
+// source is one layer's flattened values and the origin to report for them.
+type source struct {
+	def     Origin
+	values  map[string]any
+	origins map[string]Origin
+}
+
+// Config file names read from a project root.
+const (
+	ProjectFile = "good-vibes.toml"
+	LocalFile   = "good-vibes.local.toml"
+
+	envPrefix = "GOOD_VIBES_"
+)
+
+// Layer values, lowest precedence first.
+const (
+	LayerDefault Layer = "default"
+	LayerUser    Layer = "user"
+	LayerProject Layer = "project"
+	LayerLocal   Layer = "local"
+	LayerEnv     Layer = "env"
+	LayerFlag    Layer = "flag"
+)
+
+//go:embed defaults.toml
+var defaultTOML []byte
+
+// String renders the origin for humans.
+func (o Origin) String() string {
+	if o.File == "" {
+		return string(o.Layer)
+	}
+	return string(o.Layer) + ": " + o.File
+}
+
+// originFor returns the origin of one key, falling back to the layer default.
+func (s source) originFor(key string) Origin {
+	if o, ok := s.origins[key]; ok {
+		return o
+	}
+	return s.def
+}
+
+// DefaultUserPath returns the per-user config file path. The file may not exist.
+func DefaultUserPath() (string, error) {
+	dir, err := os.UserConfigDir()
+	if err != nil {
+		return "", fmt.Errorf("find user config dir: %w", err)
+	}
+	return filepath.Join(dir, "good-vibes", "config.toml"), nil
+}
+
+// Load reads every configured layer and returns the merged config. Missing
+// files are skipped; unreadable files, unknown settings, and values of the
+// wrong type are errors.
+func Load(opts Options) (Loaded, error) {
+	dir := opts.Dir
+	if dir == "" {
+		dir = "."
+	}
+	absDir, err := filepath.Abs(dir)
+	if err != nil {
+		return Loaded{}, fmt.Errorf("resolve project dir: %w", err)
+	}
+
+	defaults, err := parseTOML(defaultTOML, "embedded defaults")
+	if err != nil {
+		return Loaded{}, err
+	}
+	sources := []source{{def: Origin{Layer: LayerDefault}, values: defaults}}
+
+	userPath := opts.UserConfigPath
+	if userPath == "" {
+		userPath, err = DefaultUserPath()
+		if err != nil {
+			return Loaded{}, err
+		}
+	}
+	files := []struct {
+		layer Layer
+		path  string
+	}{
+		{LayerUser, userPath},
+		{LayerProject, filepath.Join(absDir, ProjectFile)},
+		{LayerLocal, filepath.Join(absDir, LocalFile)},
+	}
+	for _, f := range files {
+		s, ok, err := fileSource(f.layer, f.path, absDir)
+		if err != nil {
+			return Loaded{}, err
+		}
+		if ok {
+			sources = append(sources, s)
+		}
+	}
+
+	env := envSource(opts.Environ)
+	sources = append(sources, env)
+
+	if len(opts.Flags) > 0 {
+		sources = append(sources, flagSource(opts.Flags))
+	}
+
+	patterns, err := allowedKeys()
+	if err != nil {
+		return Loaded{}, err
+	}
+	flat, origins, err := merge(sources, patterns)
+	if err != nil {
+		return Loaded{}, err
+	}
+	cfg, err := decode(flat)
+	if err != nil {
+		return Loaded{}, err
+	}
+	return Loaded{Config: cfg, Origins: origins, Values: flat}, nil
+}
+
+// fileSource reads one TOML file into a source. A missing file is not an error.
+func fileSource(layer Layer, path, projectDir string) (source, bool, error) {
+	data, err := os.ReadFile(path) //nolint:gosec // config paths come from the project and user config dirs
+	if err != nil {
+		if errors.Is(err, fs.ErrNotExist) {
+			return source{}, false, nil
+		}
+		return source{}, false, fmt.Errorf("read %s: %w", path, err)
+	}
+	label := displayPath(projectDir, path)
+	values, err := parseTOML(data, label)
+	if err != nil {
+		return source{}, false, err
+	}
+	return source{def: Origin{Layer: layer, File: label}, values: values}, true, nil
+}
+
+// displayPath shortens paths inside the project root to a relative form.
+func displayPath(projectDir, path string) string {
+	rel, err := filepath.Rel(projectDir, path)
+	if err != nil || strings.HasPrefix(rel, "..") {
+		return path
+	}
+	return rel
+}
+
+// envSource reads GOOD_VIBES_* variables. A double underscore separates
+// sections from keys, so GOOD_VIBES_FLOW__REQUIRE_ACCEPT sets flow.require_accept.
+func envSource(environ []string) source {
+	s := source{def: Origin{Layer: LayerEnv}, values: map[string]any{}, origins: map[string]Origin{}}
+	for _, entry := range environ {
+		name, raw, ok := strings.Cut(entry, "=")
+		if !ok || !strings.HasPrefix(name, envPrefix) {
+			continue
+		}
+		suffix := strings.TrimPrefix(name, envPrefix)
+		if suffix == "" {
+			continue
+		}
+		key := strings.ReplaceAll(strings.ToLower(suffix), "__", ".")
+		s.values[key] = parseScalar(raw)
+		s.origins[key] = Origin{Layer: LayerEnv, File: name}
+	}
+	return s
+}
+
+// flagSource turns key=value flag overrides into a source.
+func flagSource(flags map[string]string) source {
+	s := source{def: Origin{Layer: LayerFlag}, values: map[string]any{}, origins: map[string]Origin{}}
+	for key, raw := range flags {
+		key = strings.TrimSpace(key)
+		s.values[key] = parseScalar(raw)
+		s.origins[key] = Origin{Layer: LayerFlag, File: key}
+	}
+	return s
+}
+
+// parseScalar reads a string as an int, then a bool, then a string.
+func parseScalar(raw string) any {
+	if i, err := strconv.ParseInt(raw, 10, 64); err == nil {
+		return i
+	}
+	if b, err := strconv.ParseBool(raw); err == nil {
+		return b
+	}
+	return raw
+}
+
+// parseTOML decodes a TOML document into flattened dotted keys.
+func parseTOML(data []byte, label string) (map[string]any, error) {
+	var tree map[string]any
+	if err := toml.Unmarshal(data, &tree); err != nil {
+		return nil, fmt.Errorf("parse %s: %w", label, err)
+	}
+	flat := map[string]any{}
+	flatten("", tree, flat)
+	return flat, nil
+}
+
+// flatten walks a decoded TOML value and records leaves under dotted keys.
+func flatten(prefix string, value any, out map[string]any) {
+	table, ok := value.(map[string]any)
+	if !ok {
+		if prefix != "" {
+			out[prefix] = value
+		}
+		return
+	}
+	for key, child := range table {
+		name := key
+		if prefix != "" {
+			name = prefix + "." + key
+		}
+		flatten(name, child, out)
+	}
+}
+
+// merge applies sources in order and validates every key against the schema.
+func merge(sources []source, patterns []string) (map[string]any, map[string]Origin, error) {
+	flat := map[string]any{}
+	origins := map[string]Origin{}
+	for _, s := range sources {
+		for _, key := range sortedKeys(s.values) {
+			if !allowed(patterns, key) {
+				return nil, nil, fmt.Errorf("%s: unknown setting %q", s.originFor(key), key)
+			}
+			flat[key] = s.values[key]
+			origins[key] = s.originFor(key)
+		}
+	}
+	return flat, origins, nil
+}
+
+// sortedKeys keeps merge order deterministic so errors report the same key.
+func sortedKeys(values map[string]any) []string {
+	keys := make([]string, 0, len(values))
+	for key := range values {
+		keys = append(keys, key)
+	}
+	sort.Strings(keys)
+	return keys
+}
+
+// allowed reports whether key matches any schema pattern. A "*" segment
+// matches one map key, which is how arbitrary doc type names are allowed.
+func allowed(patterns []string, key string) bool {
+	segments := strings.Split(key, ".")
+	for _, pattern := range patterns {
+		parts := strings.Split(pattern, ".")
+		if len(parts) != len(segments) {
+			continue
+		}
+		match := true
+		for i := range parts {
+			if parts[i] != "*" && parts[i] != segments[i] {
+				match = false
+				break
+			}
+		}
+		if match {
+			return true
+		}
+	}
+	return false
+}
+
+// allowedKeys derives the accepted dotted keys from the Config struct tags, so
+// the schema and the struct cannot drift apart.
+func allowedKeys() ([]string, error) {
+	keys, err := structKeys(reflect.TypeFor[Config](), "")
+	if err != nil {
+		return nil, err
+	}
+	if len(keys) == 0 {
+		return nil, errors.New("config schema is empty")
+	}
+	return keys, nil
+}
+
+// structKeys walks a struct type and returns dotted patterns for its leaves.
+func structKeys(t reflect.Type, prefix string) ([]string, error) {
+	if t.Kind() != reflect.Struct {
+		return nil, fmt.Errorf("config schema: %s is not a struct", t)
+	}
+	var keys []string
+	for field := range t.Fields() {
+		name, _, _ := strings.Cut(field.Tag.Get("toml"), ",")
+		if name == "" {
+			return nil, fmt.Errorf("config schema: field %s has no toml tag", field.Name)
+		}
+		path := name
+		if prefix != "" {
+			path = prefix + "." + name
+		}
+		switch field.Type.Kind() {
+		case reflect.Struct:
+			nested, err := structKeys(field.Type, path)
+			if err != nil {
+				return nil, err
+			}
+			keys = append(keys, nested...)
+		case reflect.Map:
+			nested, err := structKeys(field.Type.Elem(), path+".*")
+			if err != nil {
+				return nil, err
+			}
+			keys = append(keys, nested...)
+		default:
+			keys = append(keys, path)
+		}
+	}
+	return keys, nil
+}
+
+// decode turns flattened values into the typed Config.
+func decode(flat map[string]any) (Config, error) {
+	encoded, err := toml.Marshal(unflatten(flat))
+	if err != nil {
+		return Config{}, fmt.Errorf("encode merged config: %w", err)
+	}
+	var cfg Config
+	decoder := toml.NewDecoder(bytes.NewReader(encoded))
+	decoder.DisallowUnknownFields()
+	if err := decoder.Decode(&cfg); err != nil {
+		return Config{}, fmt.Errorf("decode merged config: %w", err)
+	}
+	return cfg, nil
+}
+
+// unflatten rebuilds a nested table from dotted keys.
+func unflatten(flat map[string]any) map[string]any {
+	root := map[string]any{}
+	for _, key := range sortedKeys(flat) {
+		parts := strings.Split(key, ".")
+		table := root
+		for i, part := range parts {
+			if i == len(parts)-1 {
+				table[part] = flat[key]
+				break
+			}
+			next, ok := table[part].(map[string]any)
+			if !ok {
+				next = map[string]any{}
+				table[part] = next
+			}
+			table = next
+		}
+	}
+	return root
+}
+
+// ChangesDir returns the active changes folder for a project root.
+func (c Config) ChangesDir(projectDir string) string {
+	return filepath.Join(projectDir, c.Change.Dir)
+}
+
+// DocsDir returns the docs root for a project root.
+func (c Config) DocsDir(projectDir string) string {
+	return filepath.Join(projectDir, c.Docs.Root)
+}
+
+// DocTypeNames returns configured doc type names in sorted order.
+func (c Config) DocTypeNames() []string {
+	names := make([]string, 0, len(c.Docs.Types))
+	for name := range c.Docs.Types {
+		names = append(names, name)
+	}
+	sort.Strings(names)
+	return names
+}
+
+// RequireVersion fails when the binary is older than min_version. Unversioned
+// builds are allowed so `go run` and local builds keep working.
+func (c Config) RequireVersion(have string) error {
+	if c.MinVersion == "" || have == "" {
+		return nil
+	}
+	minVersion := "v" + strings.TrimPrefix(c.MinVersion, "v")
+	if !semver.IsValid(minVersion) {
+		return fmt.Errorf("min_version %q is not a valid semantic version", c.MinVersion)
+	}
+	haveVersion := "v" + strings.TrimPrefix(have, "v")
+	if !semver.IsValid(haveVersion) {
+		return nil
+	}
+	if semver.Compare(haveVersion, minVersion) < 0 {
+		return fmt.Errorf("good-vibes %s is older than min_version %s; upgrade good-vibes", have, c.MinVersion)
+	}
+	return nil
+}

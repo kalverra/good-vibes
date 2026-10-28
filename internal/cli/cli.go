@@ -1,0 +1,156 @@
+// Package cli wires the good-vibes commands. Commands stay thin: argument
+// parsing, a call into an internal package, and output.
+package cli
+
+import (
+	"errors"
+	"fmt"
+	"io"
+	"os"
+	"path/filepath"
+	"strings"
+	"time"
+
+	"github.com/spf13/cobra"
+
+	"github.com/kalverra/good-vibes/internal/change"
+	"github.com/kalverra/good-vibes/internal/config"
+)
+
+// ErrFindings reports that check found errors. main turns it into exit code 1
+// without printing another message.
+var ErrFindings = errors.New("check found errors")
+
+// App holds the process dependencies commands use, so tests can run against
+// temp dirs and a fixed clock.
+type App struct {
+	Version    string
+	Stdout     io.Writer
+	Stderr     io.Writer
+	Environ    []string
+	UserConfig string
+	Getwd      func() (string, error)
+	Now        func() time.Time
+}
+
+// command is the root command plus flag values shared by every subcommand.
+type command struct {
+	app  App
+	dir  string
+	sets []string
+}
+
+// New builds the root command.
+func New(app App) *cobra.Command {
+	if app.Stdout == nil {
+		app.Stdout = io.Discard
+	}
+	if app.Stderr == nil {
+		app.Stderr = io.Discard
+	}
+	if app.Environ == nil {
+		app.Environ = os.Environ()
+	}
+	if app.Getwd == nil {
+		app.Getwd = os.Getwd
+	}
+	if app.Now == nil {
+		app.Now = time.Now
+	}
+
+	cmd := &command{app: app}
+	root := &cobra.Command{
+		Use:   "good-vibes",
+		Short: "A light change flow: propose, design, implement, document",
+		Long: "good-vibes keeps changes light: a proposal says why, a design says how,\n" +
+			"and docs describe the system as it is now. Run `good-vibes init` in a repo\n" +
+			"to start.",
+		SilenceUsage:  true,
+		SilenceErrors: true,
+	}
+	root.SetOut(app.Stdout)
+	root.SetErr(app.Stderr)
+	root.PersistentFlags().StringVar(&cmd.dir, "dir", "", "project directory (default: current directory)")
+	root.PersistentFlags().StringArrayVar(&cmd.sets, "set", nil, "override a config setting as key=value (repeatable)")
+	root.AddCommand(
+		cmd.initCmd(),
+		cmd.proposeCmd(),
+		cmd.designCmd(),
+		cmd.acceptCmd(),
+		cmd.statusCmd(),
+		cmd.checkCmd(),
+		cmd.configCmd(),
+	)
+	return root
+}
+
+// projectDir resolves the project root from --dir or the working directory.
+func (c *command) projectDir() (string, error) {
+	if c.dir != "" {
+		dir, err := filepath.Abs(c.dir)
+		if err != nil {
+			return "", fmt.Errorf("resolve --dir: %w", err)
+		}
+		return dir, nil
+	}
+	dir, err := c.app.Getwd()
+	if err != nil {
+		return "", fmt.Errorf("find working directory: %w", err)
+	}
+	return dir, nil
+}
+
+// load merges config and enforces min_version. It also returns the project dir.
+func (c *command) load() (config.Loaded, string, error) {
+	dir, err := c.projectDir()
+	if err != nil {
+		return config.Loaded{}, "", err
+	}
+	flags := make(map[string]string, len(c.sets))
+	for _, entry := range c.sets {
+		key, value, ok := strings.Cut(entry, "=")
+		key = strings.TrimSpace(key)
+		if !ok || key == "" {
+			return config.Loaded{}, "", fmt.Errorf("invalid --set %q: want key=value", entry)
+		}
+		flags[key] = strings.TrimSpace(value)
+	}
+	loaded, err := config.Load(config.Options{
+		Dir:            dir,
+		UserConfigPath: c.app.UserConfig,
+		Environ:        c.app.Environ,
+		Flags:          flags,
+	})
+	if err != nil {
+		return config.Loaded{}, "", err
+	}
+	if err := loaded.Config.RequireVersion(c.app.Version); err != nil {
+		return config.Loaded{}, "", err
+	}
+	return loaded, dir, nil
+}
+
+// store returns the change store for a loaded config.
+func (c *command) store(loaded config.Loaded, dir string) *change.Store {
+	return change.NewStore(loaded.Config.ChangesDir(dir))
+}
+
+// change returns an existing change by slug.
+func (c *command) change(loaded config.Loaded, dir, slug string) (*change.Change, error) {
+	return c.store(loaded, dir).Get(slug)
+}
+
+// relative renders a path relative to the project dir for output.
+func relative(dir, path string) string {
+	rel, err := filepath.Rel(dir, path)
+	if err != nil || strings.HasPrefix(rel, "..") {
+		return path
+	}
+	return rel
+}
+
+// writef writes to w and drops the error. A failed write to a terminal or pipe
+// is not actionable for a CLI.
+func writef(w io.Writer, format string, args ...any) {
+	_, _ = fmt.Fprintf(w, format, args...)
+}
