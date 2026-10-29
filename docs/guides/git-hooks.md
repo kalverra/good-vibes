@@ -54,3 +54,36 @@ Git hooks are local. `git commit --no-verify` skips them, and a teammate who nev
 check at all. Keep the full check in CI as well; the hook is a fast reminder, not the gate.
 
 `check` exits `1` on errors and `0` with warnings, so a warning never blocks a commit.
+
+## Run the check in GitHub Actions
+
+This job runs the same full check as the pre-push hook, so stale sources and the generated index are covered.
+Add it to a workflow such as `.github/workflows/check.yml`:
+
+```yaml
+name: check
+on:
+  pull_request:
+  push:
+    branches: [main]
+
+jobs:
+  check:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+      - uses: actions/setup-go@v5
+        with:
+          go-version-file: go.mod
+      - run: go install github.com/kalverra/good-vibes/cmd/good-vibes@latest
+      - run: go test ./...
+      - run: good-vibes check
+```
+
+- `fetch-depth: 0` gives the stale scan the git history it reads.
+- Do not pass `--fast`. CI is the gate, so it runs everything.
+- `@latest` can change under you. Pin the version the repo already uses, for example
+  `good-vibes/cmd/good-vibes@v1.2.3`, or install with Go's `tool` directive or mise as described in the
+  [install guide](install.md).
