@@ -13,6 +13,7 @@
 
 - [Show the CI check in the hooks guide](decisions/ci-check-snippet.md): Add a short GitHub Actions example to the git hooks guide.
 - [Default implement and the Claude Code adapter](decisions/default-implement.md): Add `good-vibes implement <slug>`.
+- [Name llms.txt after the main project](decisions/docs-index-worktree.md): Derive the project name from the main git worktree, not from the current directory.
 - [Include the phase handoff in the commit](decisions/handoff-checkpoint.md): Re-snapshot the phase's last checkpoint after the handoff and reviewer notes are written, so the checkpoint tree contains them.
 - [Harness adapters for batch runs](decisions/harness-adapters.md): Extend `harness.Request` instead of adding a second interface.
 - [Show how to find a run's agents](decisions/herdr-agent-list.md): Add a short section to the Herdr guide that shows `herdr agent list`, explains the role prefix in an agent name, and points out that the stop reason uses the same name.
