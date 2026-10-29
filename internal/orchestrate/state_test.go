@@ -131,6 +131,63 @@ func TestLatestReportsNoRun(t *testing.T) {
 	assert.Contains(t, err.Error(), "rate-limit-api")
 }
 
+func TestRunsFiltersBySlug(t *testing.T) {
+	t.Parallel()
+	store, clock := newStore(t)
+	older, err := store.New("rate-limit-api", "simple", *clock)
+	require.NoError(t, err)
+	*clock = fixedNow.Add(time.Minute)
+	newer, err := store.New("rate-limit-api", "balanced", *clock)
+	require.NoError(t, err)
+	_, err = store.New("other-change", "intense", *clock)
+	require.NoError(t, err)
+
+	runs, err := store.Runs("rate-limit-api")
+	require.NoError(t, err)
+	require.Len(t, runs, 2)
+	assert.Equal(t, older.ID, runs[0].ID)
+	assert.Equal(t, newer.ID, runs[1].ID)
+}
+
+func TestFindSelectsOneRun(t *testing.T) {
+	t.Parallel()
+	store, clock := newStore(t)
+	older, err := store.New("rate-limit-api", "simple", *clock)
+	require.NoError(t, err)
+	*clock = fixedNow.Add(time.Minute)
+	newer, err := store.New("rate-limit-api", "balanced", *clock)
+	require.NoError(t, err)
+	other, err := store.New("other-change", "intense", *clock)
+	require.NoError(t, err)
+
+	found, err := store.Find("rate-limit-api", older.ID)
+	require.NoError(t, err)
+	assert.Equal(t, older.ID, found.ID)
+
+	_, err = store.Find("rate-limit-api", "20260101-000000-gone")
+	require.Error(t, err)
+	require.NotErrorIs(t, err, orchestrate.ErrNoRun)
+	assert.Contains(t, err.Error(), older.ID)
+	assert.Contains(t, err.Error(), newer.ID)
+
+	_, err = store.Find("rate-limit-api", other.ID)
+	require.Error(t, err)
+	assert.Contains(t, err.Error(), "belongs to")
+
+	_, err = store.Find("rate-limit-api", "../escape")
+	require.Error(t, err)
+	assert.Contains(t, err.Error(), "invalid run id")
+}
+
+func TestFindReportsNoRun(t *testing.T) {
+	t.Parallel()
+	store, _ := newStore(t)
+
+	_, err := store.Find("rate-limit-api", "20260101-000000-gone")
+	require.ErrorIs(t, err, orchestrate.ErrNoRun)
+	assert.Contains(t, err.Error(), "rate-limit-api")
+}
+
 func TestCorruptStateFails(t *testing.T) {
 	t.Parallel()
 	store, _ := newStore(t)

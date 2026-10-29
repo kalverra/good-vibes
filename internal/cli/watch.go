@@ -21,12 +21,13 @@ func (c *command) watchCmd() *cobra.Command {
 	var interval time.Duration
 	var lines int
 	var width int
+	var runID string
 	cmd := &cobra.Command{
 		Use:   "watch [slug]",
 		Short: "Watch one run in a live terminal dashboard",
 		Long: "Shows the run's phase, task, round, verify result, latest review, and log tail.\n" +
-			"With no slug, follows the only unfinished run. Ctrl-C quits. It never changes a run.\n" +
-			"--once prints one frame for scripts or a quick look.",
+			"With no slug, follows the only unfinished run. --run <id> picks a specific run.\n" +
+			"Ctrl-C quits. It never changes a run. --once prints one frame for scripts or a quick look.",
 		Args: cobra.MaximumNArgs(1),
 		RunE: func(cmd *cobra.Command, args []string) error {
 			loaded, dir, err := c.load()
@@ -44,7 +45,7 @@ func (c *command) watchCmd() *cobra.Command {
 			}
 
 			runs := orchestrate.NewStore(dir)
-			run, err := resolveWatchRun(runs, args)
+			run, err := resolveWatchRun(runs, args, runID)
 			if err != nil {
 				return err
 			}
@@ -84,12 +85,28 @@ func (c *command) watchCmd() *cobra.Command {
 	cmd.Flags().DurationVar(&interval, "interval", time.Second, "refresh interval")
 	cmd.Flags().IntVar(&lines, "lines", 12, "log lines to show")
 	cmd.Flags().IntVar(&width, "width", 100, "frame width in columns")
+	cmd.Flags().StringVar(&runID, "run", "", "watch this run id instead of the newest")
 	return cmd
 }
 
-// resolveWatchRun picks the run a watch follows. A slug selects its newest run;
-// no slug accepts the only unfinished run and asks for a slug otherwise.
-func resolveWatchRun(runs *orchestrate.Store, args []string) (*orchestrate.Run, error) {
+// resolveWatchRun picks the run a watch follows. A run id selects that run. A
+// slug selects its newest run; no slug accepts the only unfinished run and asks
+// for a slug or id otherwise.
+func resolveWatchRun(
+	runs *orchestrate.Store,
+	args []string,
+	runID string,
+) (*orchestrate.Run, error) {
+	if runID != "" {
+		if len(args) == 1 {
+			return runs.Find(args[0], runID)
+		}
+		run, err := runs.Load(runID)
+		if err != nil {
+			return nil, fmt.Errorf("no run %q: %w", runID, err)
+		}
+		return run, nil
+	}
 	if len(args) == 1 {
 		run, err := runs.Latest(args[0])
 		if err != nil {
@@ -126,7 +143,7 @@ func resolveWatchRun(runs *orchestrate.Store, args []string) (*orchestrate.Run, 
 			lines = append(lines, fmt.Sprintf("  %s  %s  %s", run.ID, run.Slug, run.Status))
 		}
 		return nil, fmt.Errorf(
-			"several runs are unfinished; pass a change slug:\n%s",
+			"several runs are unfinished; pass a change slug or --run <id>:\n%s",
 			strings.Join(lines, "\n"),
 		)
 	}

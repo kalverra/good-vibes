@@ -919,6 +919,24 @@ func TestWatchWithoutSlug(t *testing.T) {
 	assert.Contains(t, err.Error(), "other-change")
 }
 
+func TestWatchNamedRun(t *testing.T) {
+	t.Parallel()
+	h := newHarness(t)
+	older := writeWatchRun(t, h, "rate-limit-api", orchestrate.Stopped)
+	newer := writeWatchRun(t, h, "rate-limit-api", orchestrate.Running)
+
+	out := h.mustRun("watch", "--run", older.ID, "--once")
+	assert.Contains(t, out, older.ID)
+	assert.NotContains(t, out, newer.ID)
+
+	out = h.mustRun("watch", "rate-limit-api", "--run", older.ID, "--once")
+	assert.Contains(t, out, older.ID)
+
+	err := h.run("watch", "other-change", "--run", older.ID, "--once")
+	require.Error(t, err)
+	assert.Contains(t, err.Error(), "belongs to")
+}
+
 func TestWatchNoRun(t *testing.T) {
 	t.Parallel()
 	h := newHarness(t)

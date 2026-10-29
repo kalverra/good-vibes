@@ -276,6 +276,32 @@ func startRun(
 	return run, out.String(), err
 }
 
+// resumeRun resumes one named run against a fake harness.
+func resumeRun(
+	t *testing.T,
+	dir string,
+	cfg config.Config,
+	fake *fakeHarness,
+	runID string,
+) (*orchestrate.Run, string, error) {
+	t.Helper()
+	var out strings.Builder
+	run, err := orchestrate.Start(context.Background(), orchestrate.Options{
+		ProjectDir: dir,
+		Config:     cfg,
+		Slug:       runSlug,
+		Mode:       "balanced",
+		RunID:      runID,
+		Harness: func(string, harness.Options) (harness.Adapter, error) {
+			return fake, nil
+		},
+		Now:    func() time.Time { return fixedNow },
+		Stdout: &out,
+		Stderr: &out,
+	})
+	return run, out.String(), err
+}
+
 // runWorktree is the worktree path for the default slug.
 func runWorktree(t *testing.T, dir string) string {
 	t.Helper()
@@ -562,7 +588,89 @@ func TestRunRejectsSecondRun(t *testing.T) {
 
 	_, _, err = startRun(t, dir, cfg, &fakeHarness{}, false)
 	require.Error(t, err)
-	assert.Contains(t, err.Error(), "already running")
+	assert.Contains(t, err.Error(), "use --run "+active.ID)
+}
+
+func TestRunRefusesSecondLiveRun(t *testing.T) {
+	t.Parallel()
+	dir, cfg := newRunProject(t)
+
+	entered := make(chan struct{})
+	release := make(chan struct{})
+	var releaseOnce sync.Once
+	unblock := func() { releaseOnce.Do(func() { close(release) }) }
+	t.Cleanup(unblock)
+	var enteredOnce sync.Once
+	blocking := &fakeHarness{onWorker: func(*fakeHarness, harness.Request) error {
+		enteredOnce.Do(func() { close(entered) })
+		<-release
+		return nil
+	}}
+
+	type finished struct {
+		run *orchestrate.Run
+		out string
+		err error
+	}
+	done := make(chan finished, 1)
+	go func() {
+		run, out, err := startRun(t, dir, cfg, blocking, false)
+		done <- finished{run: run, out: out, err: err}
+	}()
+
+	select {
+	case <-entered:
+	case result := <-done:
+		t.Fatalf("the first run finished before the second start: %v\n%s", result.err, result.out)
+	case <-time.After(10 * time.Second):
+		t.Fatal("the first run never reached a worker turn")
+	}
+
+	_, _, err := startRun(t, dir, cfg, &fakeHarness{}, false)
+	require.ErrorIs(t, err, orchestrate.ErrLocked)
+	assert.Contains(t, err.Error(), fmt.Sprintf("pid %d", os.Getpid()))
+
+	unblock()
+	result := <-done
+	require.NoError(t, result.err, result.out)
+	lock, err := orchestrate.NewStore(dir).Lock(runSlug)
+	require.NoError(t, err, "a finished run releases its claim")
+	require.NoError(t, lock.Release())
+}
+
+func TestRunReleasesClaimWhenStopped(t *testing.T) {
+	t.Parallel()
+	dir, cfg := newRunProject(t)
+
+	_, _, err := startRun(t, dir, cfg, &fakeHarness{blockWorkerCall: 1}, false)
+	require.ErrorIs(t, err, orchestrate.ErrStopped)
+
+	lock, err := orchestrate.NewStore(dir).Lock(runSlug)
+	require.NoError(t, err, "a stopped run releases its claim")
+	require.NoError(t, lock.Release())
+}
+
+func TestRunResumesNamedRun(t *testing.T) {
+	t.Parallel()
+	dir, cfg := newRunProject(t)
+	stopped, _, err := startRun(t, dir, cfg, &fakeHarness{blockWorkerCall: 1}, false)
+	require.ErrorIs(t, err, orchestrate.ErrStopped)
+
+	store := orchestrate.NewStore(dir)
+	store.Now = func() time.Time { return fixedNow.Add(time.Hour) }
+	newer, err := store.New(runSlug, "balanced", fixedNow)
+	require.NoError(t, err)
+	newer.Status = orchestrate.Stopped
+	require.NoError(t, store.Save(newer))
+
+	resumed, output, err := resumeRun(t, dir, cfg, &fakeHarness{}, stopped.ID)
+	require.NoError(t, err, output)
+	assert.Equal(t, stopped.ID, resumed.ID)
+	assert.Equal(t, orchestrate.Done, resumed.Status)
+
+	latest, err := store.Latest(runSlug)
+	require.NoError(t, err)
+	assert.Equal(t, newer.ID, latest.ID, "the named resume did not fall back to the newest run")
 }
 
 // gitRun runs git in dir with fixed identity.
@@ -614,7 +722,7 @@ func TestRunStopsWhenWorkerBlocks(t *testing.T) {
 	assert.Equal(t, "worker", run.Pending)
 	assert.Contains(t, run.StopReason, "blocked")
 	assert.Contains(t, run.StopReason, "gv-agent")
-	assert.Contains(t, run.StopReason, "--resume")
+	assert.Contains(t, run.StopReason, "--run "+run.ID)
 
 	stored, loadErr := orchestrate.NewStore(dir).Latest(runSlug)
 	require.NoError(t, loadErr)

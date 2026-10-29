@@ -62,8 +62,9 @@ A run works one task at a time:
 6. On approval the binary ticks the box and writes a checkpoint.
 
 A task that reaches `max_rounds` stops the run with a reason. The state lives in
-`.good-vibes/runs/<id>/state.json`, so `--resume` continues from the same task, with the feedback from the
-last attempt.
+`.good-vibes/runs/<id>/state.json`, so a resume continues from the same task, with the feedback from the last
+attempt. `--resume` takes the newest run for the change; `--run <id>` picks one when several exist. `status`
+and the stop reason print the run id and the command that continues it.
 
 ## What the binary owns
 
@@ -97,7 +98,9 @@ The `generic` harness has no Herdr agent kind. Use `agy`, `claude`, or `opencode
 ## Worktree and main tree
 
 A run creates or reuses a worktree at `.good-vibes/worktrees/<slug>` on `<change.branch_prefix><slug>`. The
-change folder is copied from the main tree, so an uncommitted proposal and design travel with the run.
+change folder is copied from the main tree, so an uncommitted proposal and design travel with the run. Runs for
+one change share that path and branch, so the run id, not a separate checkout, is what tells them apart.
+Resuming an older run continues from its saved position against the worktree as it is now.
 
 While the run is unfinished, the worktree is the truth:
 
@@ -127,8 +130,13 @@ Then merge the branch. `implement.commit = "unsigned"` or `"sign"` writes real c
 ## Stopping and observing
 
 A run stops on `max_rounds`, a harness error, a per-call timeout (`implement.call_timeout`), or a whole-run
-limit (`implement.max_run_duration`). `--resume` continues. Progress streams to the terminal, and every worker
-and reviewer turn leaves a transcript under `.good-vibes/runs/<id>/`.
+limit (`implement.max_run_duration`). `--resume` continues the newest run, and `--run <id>` continues a named
+one. Progress streams to the terminal, and every worker and reviewer turn leaves a transcript under
+`.good-vibes/runs/<id>/`.
+
+Only one process drives a change at a time. A run holds a claim beside the run records, and a second start or
+resume fails with the pid, host, and start time of the process that holds it. The claim ends when that process
+exits, including Ctrl-C, so a crash never leaves it stale.
 
 `good-vibes watch <slug>` draws a live, read-only dashboard from that state and those files: phase, task, round,
 last verify, checkpoints, latest review, nits, stop reason, and the tail of the newest transcript. With no slug
@@ -145,7 +153,8 @@ task without creating a run.
 
 ## Limits
 
-- There is no lock file. Do not start two runs for the same change at once.
+- The claim that stops a second run is advisory: it stops other good-vibes processes on the same project copy,
+  not other tools or another checkout.
 - Pushing and opening a pull request are not automated.
 - A long diff is passed to reviewers whole; split a change that outgrows a review.
 - The Herdr runner keeps each turn's pane output as a tail in the transcript, not as a byte-for-byte log.

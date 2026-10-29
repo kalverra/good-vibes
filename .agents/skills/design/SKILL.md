@@ -5,8 +5,7 @@ description: Write a good-vibes design in changes/<slug>/design.md, including th
 
 # Design a change
 
-The design says how the change works. The TODO section says what to do, in
-order.
+The design says how the change works. The TODO section says what to do, in order.
 
 ## Steps
 
@@ -18,10 +17,8 @@ order.
 3. Write the TODO:
    - One `### Phase N: Name` per step that leaves the repo green.
    - Tasks are concrete: one file, one migration, one test.
-   - Every phase ends with a `Docs:` task naming the doc it updates, or
-     `Docs: none (reason)`.
-4. Run `good-vibes design <slug>` again. It validates the TODO grammar and moves
-   the status to `designed`.
+   - Every phase ends with a `Docs:` task naming the doc it updates, or `Docs: none (reason)`.
+4. Run `good-vibes design <slug>` again. It validates the TODO grammar and moves the status to `designed`.
 5. Run `good-vibes check <slug>`.
 
 ## Rules

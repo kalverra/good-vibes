@@ -9,12 +9,10 @@ A proposal says why a change is worth making. It does not say how.
 
 ## Steps
 
-1. Choose a slug: lowercase, hyphenated, no number prefix. Run
-   `good-vibes propose <slug> --title "<Title>"`. This writes
-   `changes/<slug>/proposal.md`.
+1. Choose a slug: lowercase, hyphenated, no number prefix. Run `good-vibes propose <slug> --title "<Title>"`. This
+   writes `changes/<slug>/proposal.md`.
 2. Fill the three sections in plain language:
-   - **Why** — what happens today and why it hurts. Use numbers or links when
-     you have them.
+   - **Why** — what happens today and why it hurts. Use numbers or links when you have them.
    - **Problem** — the specific problem this change solves.
    - **Decision** — what we will do, in one or two paragraphs.
 3. Delete the HTML comments once a section is done.
@@ -23,8 +21,6 @@ A proposal says why a change is worth making. It does not say how.
 
 ## Rules
 
-- No implementation detail: no file names, schemas, or API signatures. Those
-  belong in the design.
-- Do not accept your own proposal. `good-vibes accept` needs a person's name and
-  a review URL.
+- No implementation detail: no file names, schemas, or API signatures. Those belong in the design.
+- Do not accept your own proposal. `good-vibes accept` needs a person's name and a review URL.
 - One change, one problem. If you need two Decisions, write two proposals.

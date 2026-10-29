@@ -284,6 +284,9 @@ func (c *command) printStatus(cfg config.Config, ch *change.Change, dir string) 
 		if run.StopReason != "" {
 			writef(out, "stopped: %s\n", run.StopReason)
 		}
+		if run.Status == orchestrate.Stopped {
+			writef(out, "resume: good-vibes implement %s --run %s\n", ch.Slug, run.ID)
+		}
 		writef(out, "worktree: %s\n", relative(dir, run.Worktree))
 	}
 	if title := markdown.Title(proposal.Body); title != "" {

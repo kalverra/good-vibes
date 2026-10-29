@@ -79,7 +79,8 @@ folder-trust prompt. The binary sees `blocked`, stops the run, and names the age
 pane turns `blocked` and a toast tells you to look.
 
 1. Open the agent's pane and answer it. A running turn finishes; a startup dialog just gets out of the way.
-2. Run `good-vibes implement <slug> --resume`.
+2. Run the `good-vibes implement <slug> --run <id>` command from the stop reason. `--resume` also works when
+   the blocked run is the newest one.
 
 The resume settles a turn that was already running instead of sending its prompt again. A prompt that never
 reached the agent, because a startup dialog was open, is sent now. If the agent blocks on a second question, the

@@ -194,8 +194,12 @@ func (s *Store) Save(run *Run) error {
 	return nil
 }
 
-// Load reads one run by id.
+// Load reads one run by id. It rejects an id that could leave the runs folder,
+// because the id can come from a flag.
 func (s *Store) Load(id string) (*Run, error) {
+	if err := validateRunID(id); err != nil {
+		return nil, err
+	}
 	content, err := os.ReadFile(s.Path(id))
 	if err != nil {
 		return nil, fmt.Errorf("read run %s: %w", id, err)
@@ -208,6 +212,54 @@ func (s *Store) Load(id string) (*Run, error) {
 		run.Sessions = map[string]string{}
 	}
 	return &run, nil
+}
+
+// Runs returns every run for a change, oldest first.
+func (s *Store) Runs(slug string) ([]*Run, error) {
+	runs, err := s.list()
+	if err != nil {
+		return nil, err
+	}
+	matches := make([]*Run, 0, len(runs))
+	for _, run := range runs {
+		if run.Slug == slug {
+			matches = append(matches, run)
+		}
+	}
+	return matches, nil
+}
+
+// Find returns one run by id and checks that it belongs to the change. An id
+// that does not exist reports the runs that do; a change with no runs wraps
+// ErrNoRun.
+func (s *Store) Find(slug, id string) (*Run, error) {
+	run, err := s.Load(id)
+	if err != nil {
+		if !errors.Is(err, fs.ErrNotExist) {
+			return nil, err
+		}
+		all, listErr := s.Runs(slug)
+		if listErr != nil {
+			return nil, listErr
+		}
+		if len(all) == 0 {
+			return nil, fmt.Errorf("%w %q for %q", ErrNoRun, id, slug)
+		}
+		lines := make([]string, 0, len(all))
+		for _, candidate := range all {
+			lines = append(lines, fmt.Sprintf("  %s  %s  %s", candidate.ID, candidate.Status, candidate.Started))
+		}
+		return nil, fmt.Errorf(
+			"no run %q for %q; runs:\n%s",
+			id,
+			slug,
+			strings.Join(lines, "\n"),
+		)
+	}
+	if run.Slug != slug {
+		return nil, fmt.Errorf("run %s belongs to %q, not %q", run.ID, run.Slug, slug)
+	}
+	return run, nil
 }
 
 // Latest returns the newest run for a change. It reports ErrNoRun when the
@@ -301,8 +353,24 @@ func (s *Store) list() ([]*Run, error) {
 
 // validateSlug rejects a value that could leave the runs folder.
 func validateSlug(slug string) error {
-	if slug == "" || strings.ContainsAny(slug, `/\`) || slug == "." || slug == ".." {
+	if !validName(slug) {
 		return fmt.Errorf("invalid run slug %q", slug)
 	}
 	return nil
+}
+
+// validateRunID rejects a run id that could leave the runs folder.
+func validateRunID(id string) error {
+	if !validName(id) {
+		return fmt.Errorf("invalid run id %q", id)
+	}
+	return nil
+}
+
+// validName reports whether a value is safe as one path element.
+func validName(value string) bool {
+	return value != "" &&
+		!strings.ContainsAny(value, `/\`) &&
+		value != "." &&
+		value != ".."
 }

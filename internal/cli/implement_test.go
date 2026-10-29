@@ -164,6 +164,69 @@ func TestImplementPrintOrchestrated(t *testing.T) {
 	assert.Equal(t, change.StatusDesigned, proposal.Meta.Status, "--print must not change anything")
 }
 
+func TestImplementPrintNamedRun(t *testing.T) {
+	t.Parallel()
+	h := newHarness(t)
+	h.mustRun("init")
+	h.designedChange()
+
+	store := orchestrate.NewStore(h.dir)
+	older, err := store.New("rate-limit-api", "simple", fixedNow)
+	require.NoError(t, err)
+	newer, err := store.New("rate-limit-api", "balanced", fixedNow.Add(time.Minute))
+	require.NoError(t, err)
+	older.Status = orchestrate.Stopped
+	require.NoError(t, store.Save(older))
+
+	out := h.mustRun("implement", "rate-limit-api", "--run", older.ID, "--print")
+	assert.Contains(t, out, "resume "+older.ID+": simple")
+	assert.NotContains(t, out, newer.ID)
+
+	err = h.run("implement", "rate-limit-api", "--run", "20260101-000000-gone", "--print")
+	require.Error(t, err)
+	assert.Contains(t, err.Error(), "runs:")
+	assert.Contains(t, err.Error(), older.ID)
+}
+
+func TestImplementRunRefusesModeAndDone(t *testing.T) {
+	t.Parallel()
+	h := newHarness(t)
+	h.mustRun("init")
+	h.designedChange()
+
+	err := h.run("implement", "rate-limit-api", "--mode", "balanced", "--run", "any", "--print")
+	require.Error(t, err)
+	assert.Contains(t, err.Error(), "leave --mode off")
+
+	store := orchestrate.NewStore(h.dir)
+	done, err := store.New("rate-limit-api", "balanced", fixedNow)
+	require.NoError(t, err)
+	done.Status = orchestrate.Done
+	require.NoError(t, store.Save(done))
+
+	err = h.run("implement", "rate-limit-api", "--run", done.ID, "--print")
+	require.Error(t, err)
+	assert.Contains(t, err.Error(), "is done")
+}
+
+func TestStatusPrintsResumeCommand(t *testing.T) {
+	t.Parallel()
+	h := newHarness(t)
+	h.mustRun("init")
+	h.designedChange()
+
+	store := orchestrate.NewStore(h.dir)
+	run, err := store.New("rate-limit-api", "balanced", fixedNow)
+	require.NoError(t, err)
+	run.Status = orchestrate.Stopped
+	run.StopReason = "max rounds (3) reached"
+	run.Worktree = h.path(".good-vibes", "worktrees", "rate-limit-api")
+	require.NoError(t, store.Save(run))
+
+	out := h.mustRun("status", "rate-limit-api")
+	assert.Contains(t, out, "resume: good-vibes implement rate-limit-api --run "+run.ID)
+}
+
 func TestImplementRejectsUnknownMode(t *testing.T) {
 	t.Parallel()
 	h := newHarness(t)
@@ -202,7 +265,7 @@ func TestOrchestratedRunGuardsMainTree(t *testing.T) {
 
 	err = h.run("implement", "rate-limit-api")
 	require.Error(t, err)
-	assert.Contains(t, err.Error(), "use --resume")
+	assert.Contains(t, err.Error(), "use --run "+run.ID)
 
 	out := h.mustRun("status", "rate-limit-api")
 	assert.Contains(t, out, "run: "+run.ID+" balanced")

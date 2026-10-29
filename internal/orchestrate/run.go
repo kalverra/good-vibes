@@ -32,6 +32,8 @@ type Options struct {
 	Mode string
 	// Resume continues the newest run for the slug instead of starting one.
 	Resume bool
+	// RunID resumes a named run instead of the newest one. It implies Resume.
+	RunID string
 	// Harness resolves adapters. Nil uses harness.Lookup.
 	Harness func(string, harness.Options) (harness.Adapter, error)
 	// Now is the clock. Nil uses time.Now.
@@ -64,6 +66,9 @@ func Start(ctx context.Context, opts Options) (*Run, error) {
 	if opts.Slug == "" {
 		return nil, errors.New("orchestrated run needs a change slug")
 	}
+	if opts.RunID != "" {
+		opts.Resume = true
+	}
 	repo := gitx.New(opts.ProjectDir)
 	if !repo.IsRepo() {
 		return nil, fmt.Errorf("not a git repository: %s", opts.ProjectDir)
@@ -75,10 +80,25 @@ func Start(ctx context.Context, opts Options) (*Run, error) {
 	runs := NewStore(opts.ProjectDir)
 	runs.Now = opts.Now
 
+	// The claim is per change, not per run id: a resume must take the same
+	// claim as the run it continues. The kernel releases it when this process
+	// exits, so a crash never leaves a live claim behind.
+	lock, err := runs.Lock(opts.Slug)
+	if err != nil {
+		return nil, err
+	}
+	defer func() { _ = lock.Release() }()
+
 	var run *Run
 	var mode Mode
 	if opts.Resume {
-		loaded, err := runs.Latest(opts.Slug)
+		var loaded *Run
+		var err error
+		if opts.RunID != "" {
+			loaded, err = runs.Find(opts.Slug, opts.RunID)
+		} else {
+			loaded, err = runs.Latest(opts.Slug)
+		}
 		if err != nil {
 			if errors.Is(err, ErrNoRun) {
 				return nil, fmt.Errorf("change %q has no run to resume; start with --mode", opts.Slug)
@@ -99,15 +119,17 @@ func Start(ctx context.Context, opts Options) (*Run, error) {
 		} else if ok {
 			if pending.Status == Running {
 				return nil, fmt.Errorf(
-					"run %s for %q is already running; use --resume",
+					"run %s for %q is still marked running; use --run %s to continue it",
 					pending.ID,
 					opts.Slug,
+					pending.ID,
 				)
 			}
 			return nil, fmt.Errorf(
-				"run %s for %q is stopped; use --resume to continue it",
+				"run %s for %q is stopped; use --run %s to continue it",
 				pending.ID,
 				opts.Slug,
+				pending.ID,
 			)
 		}
 		if _, _, _, _, err := implement.Validate(
@@ -758,9 +780,10 @@ func (r *runner) stopBlocked(role, agent string, prompted bool) error {
 		target = fmt.Sprintf("%s in Herdr agent %s", role, agent)
 	}
 	return r.stop(fmt.Sprintf(
-		"%s is blocked; answer it in its pane, then run `good-vibes implement %s --resume`",
+		"%s is blocked; answer it in its pane, then run `good-vibes implement %s --run %s`",
 		target,
 		r.opts.Slug,
+		r.run.ID,
 	))
 }
 

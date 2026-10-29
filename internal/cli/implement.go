@@ -18,6 +18,7 @@ func (c *command) implementCmd() *cobra.Command {
 	var printPrompt bool
 	var modeName string
 	var resume bool
+	var runID string
 	cmd := &cobra.Command{
 		Use:   "implement <slug>",
 		Short: "Start one interactive session or an orchestrated run",
@@ -25,28 +26,46 @@ func (c *command) implementCmd() *cobra.Command {
 			"the next phase, then starts the selected harness interactively. --print\n" +
 			"writes the prompt and changes nothing.\n\n" +
 			"With --mode, or when implement.mode is set, runs the worker and reviewer\n" +
-			"loop in a worktree. --resume continues a stopped run.",
+			"loop in a worktree. --resume continues a stopped run; --run <id> picks\n" +
+			"which one.",
 		Args: cobra.ExactArgs(1),
 		RunE: func(cmd *cobra.Command, args []string) error {
 			loaded, dir, err := c.load()
 			if err != nil {
 				return err
 			}
+			if runID != "" && modeName != "" {
+				return errors.New("--run continues a run; leave --mode off")
+			}
 			slug := args[0]
 			selected := modeName
 			if selected == "" {
 				selected = loaded.Config.Implement.Mode
 			}
+			if runID != "" {
+				resume = true
+			}
 			if selected != "" || resume {
-				return c.runOrchestrated(cmd, loaded.Config, dir, slug, selected, harnessName, resume, printPrompt)
+				return c.runOrchestrated(
+					cmd,
+					loaded.Config,
+					dir,
+					slug,
+					selected,
+					harnessName,
+					resume,
+					runID,
+					printPrompt,
+				)
 			}
 			if run, ok, err := orchestrate.NewStore(dir).Unfinished(slug); err != nil {
 				return err
 			} else if ok {
 				return fmt.Errorf(
-					"run %s is unfinished for %q; use --resume or finish it first",
+					"run %s is unfinished for %q; use --run %s to continue it or finish it first",
 					run.ID,
 					slug,
+					run.ID,
 				)
 			}
 
@@ -93,6 +112,7 @@ func (c *command) implementCmd() *cobra.Command {
 		"orchestrated mode: simple, balanced, intense, extreme, or a custom mode",
 	)
 	cmd.Flags().BoolVar(&resume, "resume", false, "continue the newest stopped run for the change")
+	cmd.Flags().StringVar(&runID, "run", "", "continue this run id instead of the newest")
 	return cmd
 }
 
@@ -101,10 +121,12 @@ func (c *command) runOrchestrated(
 	cmd *cobra.Command,
 	cfg config.Config,
 	dir, slug, mode, harnessName string,
-	resume, printOnly bool,
+	resume bool,
+	runID string,
+	printOnly bool,
 ) error {
 	if printOnly {
-		return c.printRunPlan(cfg, dir, slug, mode, resume)
+		return c.printRunPlan(cfg, dir, slug, mode, resume, runID)
 	}
 	if harnessName != "" {
 		cfg.Implement.WorkerHarness = harnessName
@@ -115,6 +137,7 @@ func (c *command) runOrchestrated(
 		Slug:       slug,
 		Mode:       mode,
 		Resume:     resume,
+		RunID:      runID,
 		Harness:    c.app.Harnesses,
 		Now:        c.app.Now,
 		Environ:    c.app.Environ,
@@ -125,15 +148,29 @@ func (c *command) runOrchestrated(
 }
 
 // printRunPlan reports what a mode would do without creating a run.
-func (c *command) printRunPlan(cfg config.Config, dir, slug, modeName string, resume bool) error {
+func (c *command) printRunPlan(
+	cfg config.Config,
+	dir, slug, modeName string,
+	resume bool,
+	runID string,
+) error {
 	runs := orchestrate.NewStore(dir)
 	if resume {
-		run, err := runs.Latest(slug)
+		var run *orchestrate.Run
+		var err error
+		if runID != "" {
+			run, err = runs.Find(slug, runID)
+		} else {
+			run, err = runs.Latest(slug)
+		}
 		if err != nil {
 			if errors.Is(err, orchestrate.ErrNoRun) {
 				return fmt.Errorf("change %q has no run to resume", slug)
 			}
 			return err
+		}
+		if run.Status == orchestrate.Done {
+			return fmt.Errorf("run %s for %q is done", run.ID, slug)
 		}
 		writef(c.app.Stdout, "resume %s: %s on %s, phase %d task %d round %d\n",
 			run.ID, run.Mode, run.Branch, run.Phase, run.Task, run.Round)
