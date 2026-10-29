@@ -47,7 +47,9 @@ existing ADR. The ADR lands at `docs/decisions/<slug>.md` with the doc id `adr-<
 
 With `--mode` or `implement.mode`, `implement` starts an orchestrated run: a worktree, a worker, verify, and
 reviewers, task by task. `--resume` continues a stopped run, and `--print` resolves the mode and prints the
-roles, rounds, and next task without creating one. See [orchestrated runs](../concepts/orchestrated-runs.md).
+roles, rounds, and next task without creating one. `implement.runner` chooses where turns run: headless child
+processes, or interactive agents in Herdr panes. A blocked Herdr agent stops the run with its pane named;
+`--resume` settles that turn and continues. See [orchestrated runs](../concepts/orchestrated-runs.md).
 
 `commit` turns the checkpoints an orchestrated run wrote into real commits. `--per task` writes one commit per
 approved task, `--per phase` one per phase, and `--per squash` one for the whole run. Replaying is idempotent:

@@ -114,7 +114,7 @@ them. A new run id yields new agent names, so panes never join an old conversati
 
 ### Phase 4: Guide and reference
 
-- [ ] Rewrite docs/guides/herdr.md to cover both display and runner, including blocked turns and layout
-- [ ] Update docs/reference/config.md, docs/reference/commands.md, and README.md
-- [ ] Regenerate docs/llms.txt
-- [ ] Docs: the updated guide, reference pages, and README
+- [x] Rewrite docs/guides/herdr.md to cover both display and runner, including blocked turns and layout
+- [x] Update docs/reference/config.md, docs/reference/commands.md, and README.md
+- [x] Regenerate docs/llms.txt
+- [x] Docs: the updated guide, reference pages, and README

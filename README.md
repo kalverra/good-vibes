@@ -107,9 +107,17 @@ top = "opus"
 verify = ["go test ./..."]
 ```
 
-See [orchestrated runs](docs/concepts/orchestrated-runs.md) for the loop, checkpoints, and limits. Inside a
-Herdr pane the run also reports its phase, task, and stop reason in the sidebar; see
-[run inside Herdr](docs/guides/herdr.md).
+Inside Herdr, set `runner = "herdr"` to run the worker and each reviewer as an interactive agent in its own
+pane:
+
+```toml
+[implement]
+runner = "herdr"
+```
+
+A blocked agent stops the run and names its pane. Answer it there, then `--resume`; the turn is not sent twice.
+See [orchestrated runs](docs/concepts/orchestrated-runs.md) for the loop, checkpoints, and limits, and
+[run inside Herdr](docs/guides/herdr.md) for the sidebar, panes, and blocked turns.
 
 ### Design TODOs
 

@@ -36,6 +36,8 @@ Environment variables are upper-cased, and `__` separates sections: `GOOD_VIBES_
 | `implement.permissions` | `edit` | `edit` or `yolo` for the worker |
 | `implement.reviewer_session` | `phase` | `phase` keeps reviewer sessions for a phase; `task` starts fresh ones |
 | `implement.commit` | `checkpoint` | How a run records approved tasks: `checkpoint`, `unsigned`, `sign`, or `none` |
+| `implement.runner` | `headless` | `headless` spawns a child process per turn; `herdr` runs each agent in a pane |
+| `implement.herdr_split` | `right` | Direction for new agent panes: `right` or `down` |
 | `implement.call_timeout` | `30m` | Limit for one harness turn |
 | `implement.max_run_duration` | `0s` | Limit for a whole run; `0s` means none |
 | `implement.verify` | `[]` | Shell commands the binary runs after each worker turn |
@@ -71,6 +73,12 @@ max_rounds = 5
 A role is `tier` or `harness:tier`. `permissions = "yolo"` skips the worker's harness permission checks and
 prints a warning; reviewers are always reset if they change the worktree. `call_timeout` bounds one turn and
 stops the run on expiry; `max_run_duration` bounds the whole run. Both stop resumably.
+
+`implement.runner = "herdr"` runs the worker and each reviewer as an interactive agent in a Herdr pane, inside
+the run worktree, instead of spawning child processes. It needs `HERDR_ENV=1`, so start the run inside Herdr.
+Run a blocked turn by answering it in its pane and resuming; the prompt is not sent twice. `herdr_split` chooses
+the pane direction. Supported harnesses are `agy`, `claude`, and `opencode`; `generic` cannot run in a pane.
+See [run inside Herdr](../guides/herdr.md).
 
 ## Commits
 

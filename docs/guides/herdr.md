@@ -2,18 +2,21 @@
 id: herdr
 title: Run inside Herdr
 type: guide
-summary: See an orchestrated run's phase, task, and stop reason in the Herdr sidebar and toast.
-tags: [herdr, orchestrated-runs, display, notifications]
-related: [orchestrated-runs, commands]
-sources: ["internal/herdr/*.go", "internal/orchestrate/run.go"]
+summary: See a run's progress in the Herdr sidebar, and optionally run the worker and reviewers as agents in panes.
+tags: [herdr, orchestrated-runs, runner, display, notifications]
+related: [orchestrated-runs, commands, config]
+sources: ["internal/herdr/*.go", "internal/runner/*.go", "internal/orchestrate/run.go"]
 last_verified: 2026-10-28
 ---
 # Run inside Herdr
 
-Herdr shows what the agents in its panes are doing. An orchestrated run is not one agent, so good-vibes reports
-its own progress to the pane it runs in. Nothing changes outside Herdr.
+Herdr hosts interactive agents and shows what each one is doing. Good-vibes uses it in two ways: every
+orchestrated run reports its progress to the pane it runs in, and the optional Herdr runner puts the worker and
+reviewers in their own panes so you can watch or step in. Outside Herdr, a run is unchanged.
 
-## What you see
+## Progress in the sidebar
+
+This part needs no config. When `HERDR_ENV=1`:
 
 - The pane title becomes `gv <slug>` while the run is active.
 - The sidebar state label shows `working=p<phase> t<task> r<round>`, or `working=starting` before the first
@@ -26,18 +29,60 @@ its own progress to the pane it runs in. Nothing changes outside Herdr.
 
 The terminal output is unchanged. The sidebar is a second view of the same run.
 
+## Run agents in panes
+
+Set the runner in project or user config:
+
+```toml
+[implement]
+mode = "balanced"
+runner = "herdr"
+herdr_split = "right"   # or "down"
+```
+
+Then start the run from a Herdr pane:
+
+```sh
+good-vibes implement rate-limit-api --mode balanced
+```
+
+The binary creates one pane per role in the run worktree: the worker and each reviewer. Agent panes split from
+the run pane and never take focus, so your cursor stays where it was. The run's terminal output still streams in
+the run pane, and the sidebar still shows its phase, task, and round.
+
+Each agent is named for its role and run, for example `gv-w-3f2a1c` or `gv-r1-3f2a1c`. A resumed run finds the
+same panes, so the conversation continues. If a pane is gone, the runner starts a fresh agent; the prompt and
+handoff carry the context the new session needs.
+
+### When an agent blocks
+
+An interactive agent may ask for permission or wait for an answer. The binary sees `blocked`, stops the run, and
+names the agent in the stop reason. The run pane turns `blocked` and a toast tells you to look.
+
+1. Open the agent's pane and answer it. The agent finishes its turn.
+2. Run `good-vibes implement <slug> --resume`.
+
+The resume settles that turn instead of sending the prompt again, then runs verify and review as usual. If the
+agent blocks on a second question, the run stops again the same way.
+
+To avoid permission prompts altogether, set `[implement] permissions = "yolo"`. The binary prints a warning;
+use it only when you accept the risk.
+
+### Layout and logs
+
+Panes split in the configured direction. Four roles in `extreme` mode make small panes; rearrange them as you
+like, or use `herdr_split = "down"` to stack them instead.
+
+Agent panes stay open when the run ends so you can read the last turn. Each turn's recent pane output is copied
+to its transcript in `.good-vibes/runs/<id>/`. That is a tail, not a byte-for-byte log; the pane keeps the full
+view.
+
 ## Requirements
 
-- Run inside a Herdr pane, so `HERDR_ENV=1` and `HERDR_PANE_ID` are set. Good-vibes ignores the display when
-  either is missing.
-- Keep `herdr` on `PATH`. If a report fails, the run prints one warning and continues. A display failure never
-  stops a run or changes its status.
-
-Nothing needs to be enabled in config. The display is tied to Herdr's environment, not to a project setting.
-
-## What is not here yet
-
-The Herdr *runner*, where the worker and reviewers run in their own panes so you can watch or step in, is a
-later milestone. This is display only: the run still spawns headless harness processes.
+- Run inside a Herdr pane, so `HERDR_ENV=1` and `HERDR_PANE_ID` are set. The display is inert outside. The
+  runner refuses to start and says why.
+- Keep `herdr` on `PATH`. A failed display report prints one warning and never changes the run. A failed runner
+  call stops the run, because the turn did not happen.
+- The runner supports `agy`, `claude`, and `opencode`. The `generic` harness has no Herdr agent kind.
 
 See [orchestrated runs](../concepts/orchestrated-runs.md) for the loop and its limits.
