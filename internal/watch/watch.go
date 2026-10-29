@@ -30,10 +30,11 @@ type Snapshot struct {
 	Branch   string
 	Worktree string
 	// Position is the run's next phase and task.
-	Phase     int
-	PhaseName string
-	Task      int
-	TaskText  string
+	Phase       int
+	PhasesTotal int
+	PhaseName   string
+	Task        int
+	TaskText    string
 	// TasksDone and TasksTotal come from the design's TODO.
 	TasksDone  int
 	TasksTotal int
@@ -128,7 +129,11 @@ func loadPosition(cfg config.Config, projectDir string, run *orchestrate.Run, sn
 	if run.Worktree != "" {
 		stores = append(stores, change.NewStore(cfg.ChangesDir(run.Worktree)))
 	}
-	stores = append(stores, change.NewStore(cfg.ChangesDir(projectDir)))
+	stores = append(
+		stores,
+		change.NewStore(cfg.ChangesDir(projectDir)),
+		change.NewStore(filepath.Join(cfg.ChangesDir(projectDir), change.ArchiveDir)),
+	)
 	for _, store := range stores {
 		ch, err := store.Get(run.Slug)
 		if err != nil {
@@ -143,6 +148,7 @@ func loadPosition(cfg config.Config, projectDir string, run *orchestrate.Run, sn
 			continue
 		}
 		snapshot.TasksDone, snapshot.TasksTotal = todo.Counts()
+		snapshot.PhasesTotal = len(todo.Phases)
 		for _, phase := range todo.Phases {
 			if phase.Number != snapshot.Phase {
 				continue

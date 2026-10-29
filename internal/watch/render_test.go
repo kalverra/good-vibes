@@ -1,0 +1,145 @@
+package watch
+
+import (
+	"strings"
+	"testing"
+
+	"github.com/stretchr/testify/assert"
+
+	"github.com/kalverra/good-vibes/internal/orchestrate"
+)
+
+func testSnapshot() *Snapshot {
+	return &Snapshot{
+		Change:      "rate-limit-api",
+		RunID:       "20261028-120000-rate-limit-api",
+		Mode:        "balanced",
+		Status:      orchestrate.Running,
+		Branch:      "gv/rate-limit-api",
+		Worktree:    ".good-vibes/worktrees/rate-limit-api",
+		Phase:       1,
+		PhasesTotal: 2,
+		PhaseName:   "Phase 1: Storage",
+		Task:        1,
+		TaskText:    "First task",
+		TasksDone:   0,
+		TasksTotal:  4,
+		Round:       2,
+		MaxRounds:   3,
+		Verify:      "passed",
+		Checkpoints: 1,
+		Updated:     testNow,
+		LogName:     "worker-p1-t1-r2.log",
+		Log:         []string{"working on it", "tests pass"},
+		Review: &Review{
+			File:     "review-t1-r2-1.md",
+			Reviewer: "claude:top",
+			Approved: false,
+			Blockers: 1,
+			Nits:     1,
+		},
+		Nits: []string{"rename the helper"},
+	}
+}
+
+func TestRenderRunning(t *testing.T) {
+	t.Parallel()
+	frame := Render(testSnapshot(), 100, false)
+
+	assert.Contains(t, frame, "good-vibes watch  rate-limit-api")
+	assert.Contains(t, frame, "20261028-120000-rate-limit-api")
+	assert.Contains(t, frame, "balanced")
+	assert.Contains(t, frame, "running")
+	assert.Contains(t, frame, "gv/rate-limit-api")
+	assert.Contains(t, frame, "phase     1/2  Phase 1: Storage")
+	assert.Contains(t, frame, "task      0/4  First task")
+	assert.Contains(t, frame, "round     2/3")
+	assert.Contains(t, frame, "verify    passed")
+	assert.Contains(t, frame, "1 checkpoint(s)")
+	assert.Contains(t, frame, "review-t1-r2-1.md")
+	assert.Contains(t, frame, "changes  by claude:top")
+	assert.Contains(t, frame, "1 blocker(s), 1 nit(s)")
+	assert.Contains(t, frame, "nits")
+	assert.Contains(t, frame, "rename the helper")
+	assert.Contains(t, frame, "log  worker-p1-t1-r2.log")
+	assert.Contains(t, frame, "  working on it")
+	assert.NotContains(t, frame, "\x1b[")
+}
+
+func TestRenderStoppedAndPending(t *testing.T) {
+	t.Parallel()
+	snapshot := testSnapshot()
+	snapshot.Status = orchestrate.Stopped
+	snapshot.StopReason = "max rounds (3) reached"
+	snapshot.Pending = "worker"
+	snapshot.Review = nil
+
+	frame := Render(snapshot, 100, true)
+	assert.Contains(t, frame, "stopped")
+	assert.Contains(t, frame, "max rounds (3) reached")
+	assert.Contains(t, frame, "blocked")
+	assert.Contains(t, frame, "worker needs you; answer it, then resume")
+	assert.Contains(t, frame, "\x1b[31m", "a stop is red")
+}
+
+func TestRenderDone(t *testing.T) {
+	t.Parallel()
+	snapshot := testSnapshot()
+	snapshot.Status = orchestrate.Done
+	snapshot.StopReason = ""
+	snapshot.Pending = ""
+	snapshot.Review = nil
+
+	frame := Render(snapshot, 100, true)
+	assert.Contains(t, frame, "done")
+	assert.Contains(t, frame, "\x1b[32m", "done is green")
+	assert.NotContains(t, frame, "stopped")
+	assert.NotContains(t, frame, "blocked")
+}
+
+func TestRenderBrokenReview(t *testing.T) {
+	t.Parallel()
+	snapshot := testSnapshot()
+	snapshot.Review = &Review{File: "review-bad.md", Broken: true}
+
+	frame := Render(snapshot, 100, false)
+	assert.Contains(t, frame, "review-bad.md")
+	assert.Contains(t, frame, "verdict   unreadable")
+}
+
+func TestRenderEmptyParts(t *testing.T) {
+	t.Parallel()
+	snapshot := testSnapshot()
+	snapshot.Log = nil
+	snapshot.LogName = ""
+	snapshot.Review = nil
+	snapshot.Nits = nil
+	snapshot.Verify = ""
+	snapshot.TasksTotal = 0
+	snapshot.PhasesTotal = 0
+
+	frame := Render(snapshot, 100, false)
+	assert.Contains(t, frame, "(no output yet)")
+	assert.Contains(t, frame, "task      0")
+	assert.Contains(t, frame, "phase     1  Phase 1: Storage")
+	assert.NotContains(t, frame, "verify")
+	assert.NotContains(t, frame, "review")
+	assert.NotContains(t, frame, "nits")
+}
+
+func TestRenderTruncatesToWidth(t *testing.T) {
+	t.Parallel()
+	snapshot := testSnapshot()
+	snapshot.TaskText = strings.Repeat("long task ", 30)
+
+	frame := Render(snapshot, 40, false)
+	assert.Contains(t, frame, "…")
+	for line := range strings.SplitSeq(strings.TrimSuffix(frame, "\n"), "\n") {
+		assert.LessOrEqual(t, len([]rune(line)), 40, "line %q", line)
+	}
+}
+
+func TestRenderNil(t *testing.T) {
+	t.Parallel()
+	assert.Empty(t, Render(nil, 80, false))
+}

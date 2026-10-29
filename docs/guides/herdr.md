@@ -29,6 +29,10 @@ This part needs no config. When `HERDR_ENV=1`:
 
 The terminal output is unchanged. The sidebar is a second view of the same run.
 
+For one screen with the details instead of the sidebar, run `good-vibes watch <slug>` in any terminal. It shows
+the phase, last verify, latest review, and log tail, and works with or without Herdr. See
+[orchestrated runs](../concepts/orchestrated-runs.md#stopping-and-observing).
+
 ## Run agents in panes
 
 Set the runner in project or user config:

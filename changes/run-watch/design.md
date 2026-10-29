@@ -73,7 +73,7 @@ log tail, the latest review, and nits.
 
 ### Phase 2: Render and command
 
-- [ ] Add `Render` with truncation, colors, log tail, review, and stop reason
-- [ ] Add `good-vibes watch` with slug lookup, `--once`, interval, lines, width, and Ctrl-C cleanup
-- [ ] Test rendering, the no-slug cases, and a `--once` command run
-- [ ] Docs: update docs/reference/commands.md, docs/concepts/orchestrated-runs.md, README.md, and llms.txt
+- [x] Add `Render` with truncation, colors, log tail, review, and stop reason
+- [x] Add `good-vibes watch` with slug lookup, `--once`, interval, lines, width, and Ctrl-C cleanup
+- [x] Test rendering, the no-slug cases, and a `--once` command run
+- [x] Docs: update docs/reference/commands.md, docs/concepts/orchestrated-runs.md, README.md, and llms.txt

@@ -1,0 +1,144 @@
+package cli
+
+import (
+	"errors"
+	"fmt"
+	"io"
+	"os"
+	"os/signal"
+	"strings"
+	"time"
+
+	"github.com/spf13/cobra"
+
+	"github.com/kalverra/good-vibes/internal/orchestrate"
+	"github.com/kalverra/good-vibes/internal/watch"
+)
+
+// watchCmd renders a live, read-only view of one run.
+func (c *command) watchCmd() *cobra.Command {
+	var once bool
+	var interval time.Duration
+	var lines int
+	var width int
+	cmd := &cobra.Command{
+		Use:   "watch [slug]",
+		Short: "Watch one run in a live terminal dashboard",
+		Long: "Shows the run's phase, task, round, verify result, latest review, and log tail.\n" +
+			"With no slug, follows the only unfinished run. Ctrl-C quits. It never changes a run.\n" +
+			"--once prints one frame for scripts or a quick look.",
+		Args: cobra.MaximumNArgs(1),
+		RunE: func(cmd *cobra.Command, args []string) error {
+			loaded, dir, err := c.load()
+			if err != nil {
+				return err
+			}
+			if interval <= 0 {
+				return errors.New("--interval must be greater than zero")
+			}
+			if lines < 1 {
+				return errors.New("--lines must be at least 1")
+			}
+			if width < 20 {
+				return errors.New("--width must be at least 20")
+			}
+
+			runs := orchestrate.NewStore(dir)
+			run, err := resolveWatchRun(runs, args)
+			if err != nil {
+				return err
+			}
+
+			tty := isTerminal(c.app.Stdout)
+			animate := !once && tty
+			ctx, stop := signal.NotifyContext(cmd.Context(), os.Interrupt)
+			defer stop()
+			if animate {
+				_, _ = fmt.Fprint(c.app.Stdout, "\x1b[?25l")
+				defer func() { _, _ = fmt.Fprint(c.app.Stdout, "\x1b[?25h") }()
+			}
+
+			for {
+				snapshot, err := watch.Load(loaded.Config, dir, run.Slug, run.ID, lines)
+				if err != nil {
+					return err
+				}
+				frame := watch.Render(snapshot, width, tty)
+				if !animate {
+					_, _ = fmt.Fprint(c.app.Stdout, frame)
+					return nil
+				}
+				_, _ = fmt.Fprint(c.app.Stdout, "\x1b[H\x1b[2J", frame, "\nCtrl-C to quit\n")
+				if snapshot.Status == orchestrate.Done {
+					return nil
+				}
+				select {
+				case <-ctx.Done():
+					return nil
+				case <-time.After(interval):
+				}
+			}
+		},
+	}
+	cmd.Flags().BoolVar(&once, "once", false, "print one frame and exit")
+	cmd.Flags().DurationVar(&interval, "interval", time.Second, "refresh interval")
+	cmd.Flags().IntVar(&lines, "lines", 12, "log lines to show")
+	cmd.Flags().IntVar(&width, "width", 100, "frame width in columns")
+	return cmd
+}
+
+// resolveWatchRun picks the run a watch follows. A slug selects its newest run;
+// no slug accepts the only unfinished run and asks for a slug otherwise.
+func resolveWatchRun(runs *orchestrate.Store, args []string) (*orchestrate.Run, error) {
+	if len(args) == 1 {
+		run, err := runs.Latest(args[0])
+		if err != nil {
+			if errors.Is(err, orchestrate.ErrNoRun) {
+				return nil, fmt.Errorf(
+					"change %q has no run; start one with `good-vibes implement %s --mode <name>`",
+					args[0],
+					args[0],
+				)
+			}
+			return nil, err
+		}
+		return run, nil
+	}
+
+	all, err := runs.List()
+	if err != nil {
+		return nil, err
+	}
+	var unfinished []*orchestrate.Run
+	for _, run := range all {
+		if run.Status != orchestrate.Done {
+			unfinished = append(unfinished, run)
+		}
+	}
+	switch len(unfinished) {
+	case 0:
+		return nil, errors.New("no unfinished runs to watch")
+	case 1:
+		return unfinished[0], nil
+	default:
+		var lines []string
+		for _, run := range unfinished {
+			lines = append(lines, fmt.Sprintf("  %s  %s  %s", run.ID, run.Slug, run.Status))
+		}
+		return nil, fmt.Errorf(
+			"several runs are unfinished; pass a change slug:\n%s",
+			strings.Join(lines, "\n"),
+		)
+	}
+}
+
+// isTerminal reports whether a writer is a character device, which is when a
+// live redraw makes sense.
+func isTerminal(w io.Writer) bool {
+	file, ok := w.(*os.File)
+	if !ok {
+		return false
+	}
+	info, err := file.Stat()
+	return err == nil && info.Mode()&os.ModeCharDevice != 0
+}

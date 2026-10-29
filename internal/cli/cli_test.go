@@ -17,6 +17,7 @@ import (
 	"github.com/kalverra/good-vibes/internal/fsx"
 	agent "github.com/kalverra/good-vibes/internal/harness"
 	"github.com/kalverra/good-vibes/internal/markdown"
+	"github.com/kalverra/good-vibes/internal/orchestrate"
 )
 
 var fixedNow = time.Date(2026, 10, 28, 12, 0, 0, 0, time.UTC)
@@ -841,4 +842,113 @@ func TestDocsIndexInWorktreeUsesMainName(t *testing.T) {
 
 	out := h.mustRun("check")
 	assert.NotContains(t, out, "llms.txt is out of date")
+}
+
+const watchDesign = `# Design: Rate limit the API
+
+## Context
+
+Traffic is uneven.
+
+## Approach
+
+Count per key.
+
+## Risks
+
+Limits can be too tight.
+
+## TODO
+
+### Phase 1: Storage
+
+- [ ] First task
+- [ ] Docs: none (test)
+`
+
+// writeWatchRun creates a run for watch tests.
+func writeWatchRun(t *testing.T, h *harness, slug string, status orchestrate.Status) *orchestrate.Run {
+	t.Helper()
+	require.NoError(t, fsx.WriteFile(h.path("changes", slug, "design.md"), []byte(watchDesign)))
+	store := orchestrate.NewStore(h.dir)
+	run, err := store.New(slug, "balanced", fixedNow)
+	require.NoError(t, err)
+	run.Status = status
+	run.Branch = "gv/" + slug
+	run.Verify = "passed"
+	run.Checkpoints = []orchestrate.Checkpoint{{Name: "task-1"}}
+	require.NoError(t, store.Save(run))
+	require.NoError(t, fsx.WriteFile(
+		filepath.Join(store.Dir(run.ID), "worker-p1-t1-r1.log"),
+		[]byte("worker output\n"),
+	))
+	return run
+}
+
+func TestWatchOnce(t *testing.T) {
+	t.Parallel()
+	h := newHarness(t)
+	writeWatchRun(t, h, "rate-limit-api", orchestrate.Running)
+
+	out := h.mustRun("watch", "rate-limit-api", "--once")
+	assert.Contains(t, out, "good-vibes watch  rate-limit-api")
+	assert.Contains(t, out, "First task")
+	assert.Contains(t, out, "verify    passed")
+	assert.Contains(t, out, "1 checkpoint(s)")
+	assert.Contains(t, out, "worker output")
+	assert.NotContains(t, out, "\x1b[", "a non-terminal gets a plain frame")
+
+	out = h.mustRun("watch", "rate-limit-api", "--once", "--width", "20")
+	assert.Contains(t, out, "…")
+}
+
+func TestWatchWithoutSlug(t *testing.T) {
+	t.Parallel()
+	h := newHarness(t)
+	writeWatchRun(t, h, "rate-limit-api", orchestrate.Running)
+
+	out := h.mustRun("watch", "--once")
+	assert.Contains(t, out, "rate-limit-api")
+
+	writeWatchRun(t, h, "other-change", orchestrate.Stopped)
+	err := h.run("watch", "--once")
+	require.Error(t, err)
+	assert.Contains(t, err.Error(), "several runs are unfinished")
+	assert.Contains(t, err.Error(), "pass a change slug")
+	assert.Contains(t, err.Error(), "rate-limit-api")
+	assert.Contains(t, err.Error(), "other-change")
+}
+
+func TestWatchNoRun(t *testing.T) {
+	t.Parallel()
+	h := newHarness(t)
+
+	err := h.run("watch", "missing", "--once")
+	require.Error(t, err)
+	assert.Contains(t, err.Error(), "has no run")
+
+	err = h.run("watch", "--once")
+	require.Error(t, err)
+	assert.Contains(t, err.Error(), "no unfinished runs")
+}
+
+func TestWatchDoneRunAndFlags(t *testing.T) {
+	t.Parallel()
+	h := newHarness(t)
+	writeWatchRun(t, h, "rate-limit-api", orchestrate.Done)
+
+	out := h.mustRun("watch", "rate-limit-api", "--once")
+	assert.Contains(t, out, "done")
+
+	err := h.run("watch", "rate-limit-api", "--once", "--interval", "0s")
+	require.Error(t, err)
+	assert.Contains(t, err.Error(), "--interval")
+
+	err = h.run("watch", "rate-limit-api", "--once", "--lines", "0")
+	require.Error(t, err)
+	assert.Contains(t, err.Error(), "--lines")
+
+	err = h.run("watch", "rate-limit-api", "--once", "--width", "10")
+	require.Error(t, err)
+	assert.Contains(t, err.Error(), "--width")
 }

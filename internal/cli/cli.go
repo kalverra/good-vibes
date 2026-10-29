@@ -92,6 +92,7 @@ func New(app App) *cobra.Command {
 		cmd.designCmd(),
 		cmd.acceptCmd(),
 		cmd.statusCmd(),
+		cmd.watchCmd(),
 		cmd.checkCmd(),
 		cmd.docsCmd(),
 		cmd.doneCmd(),

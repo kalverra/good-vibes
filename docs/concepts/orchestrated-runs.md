@@ -5,7 +5,7 @@ type: concept
 summary: A mode runs a worker and reviewers task by task in a worktree, while the binary owns verification, checkpoints, and resume.
 tags: [implement, modes, reviewers, checkpoints, worktree]
 related: [implement-sessions, change-lifecycle]
-sources: ["internal/orchestrate/*.go", "internal/cli/implement.go", "internal/runner/*.go"]
+sources: ["internal/orchestrate/*.go", "internal/cli/implement.go", "internal/runner/*.go", "internal/watch/*.go"]
 last_verified: 2026-10-28
 ---
 # Orchestrated runs
@@ -130,6 +130,11 @@ A run stops on `max_rounds`, a harness error, a per-call timeout (`implement.cal
 limit (`implement.max_run_duration`). `--resume` continues. Progress streams to the terminal, and every worker
 and reviewer turn leaves a transcript under `.good-vibes/runs/<id>/`.
 
+`good-vibes watch <slug>` draws a live, read-only dashboard from that state and those files: phase, task, round,
+last verify, checkpoints, latest review, nits, stop reason, and the tail of the newest transcript. With no slug
+it follows the only unfinished run. Ctrl-C quits; `--once` prints one frame for a script or a quick look. The
+dashboard exits when the run is done and never starts, stops, or resumes anything.
+
 Inside Herdr (`HERDR_ENV=1`) the run also displays its position through `herdr pane report-metadata`: the
 pane title shows `gv <slug>`, and the sidebar shows the phase, task, and round. A stop marks the pane blocked
 with the reason and sends a `herdr notification show` toast. A failed report only prints a warning and never
@@ -144,3 +149,5 @@ task without creating a run.
 - Pushing and opening a pull request are not automated.
 - A long diff is passed to reviewers whole; split a change that outgrows a review.
 - The Herdr runner keeps each turn's pane output as a tail in the transcript, not as a byte-for-byte log.
+- `watch` shows the last recorded verify, which can lag the in-memory result by one state save. It cannot control
+  a run.

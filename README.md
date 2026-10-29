@@ -94,6 +94,7 @@ task. Only the binary ticks boxes, writes checkpoints, and commits; an agent tha
 good-vibes implement rate-limit-api --mode balanced
 good-vibes implement rate-limit-api --resume     # after a stop
 good-vibes commit rate-limit-api --per task      # write the branch afterward
+good-vibes watch rate-limit-api                  # live phase, verify, review, and log tail
 ```
 
 Built-in modes are `simple`, `balanced`, `intense`, and `extreme`. Map abstract tiers to models per harness:

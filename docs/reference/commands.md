@@ -35,6 +35,7 @@ landing page or change doc types. See [publish the docs site](../guides/docs-sit
 | `good-vibes commit <slug> [--per task\|phase\|squash] [--sign]` | Turns a run's checkpoints into real commits |
 | `good-vibes sign <slug>` | Replays a run's commits with signing on |
 | `good-vibes status [slug]` | Lists active changes, or shows one change's detail |
+| `good-vibes watch [slug] [--once]` | Shows a live, read-only dashboard for one run |
 | `good-vibes check [slug] [--fast]` | Validates changes and docs; exits non-zero on errors |
 | `good-vibes done <slug> [--force]` | Writes the ADR, marks the proposal done, and archives the folder |
 
@@ -50,6 +51,11 @@ reviewers, task by task. `--resume` continues a stopped run, and `--print` resol
 roles, rounds, and next task without creating one. `implement.runner` chooses where turns run: headless child
 processes, or interactive agents in Herdr panes. A blocked Herdr agent stops the run with its pane named;
 `--resume` settles that turn and continues. See [orchestrated runs](../concepts/orchestrated-runs.md).
+
+`watch` draws a live dashboard from the run's state, newest transcript, and verdict files: phase, task, round,
+verify, checkpoints, latest review, nits, and stop reason. With no slug it follows the only unfinished run,
+and it asks for a slug when several are active. A terminal redraws every `--interval` (default 1s) until the run
+is done or Ctrl-C; `--once` prints one plain frame. It never starts, stops, or resumes a run.
 
 `commit` turns the checkpoints an orchestrated run wrote into real commits. `--per task` writes one commit per
 approved task, `--per phase` one per phase, and `--per squash` one for the whole run. Replaying is idempotent:
