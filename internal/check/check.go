@@ -12,6 +12,7 @@ import (
 	"github.com/kalverra/good-vibes/internal/change"
 	"github.com/kalverra/good-vibes/internal/config"
 	"github.com/kalverra/good-vibes/internal/docs"
+	"github.com/kalverra/good-vibes/internal/gitx"
 	"github.com/kalverra/good-vibes/internal/markdown"
 )
 
@@ -100,7 +101,7 @@ func Docs(opts Options) ([]Finding, error) {
 	for _, finding := range scan.Stale(opts.LastChange) {
 		findings = append(findings, docFinding(finding))
 	}
-	if tree.IndexOutdated(scan, filepath.Base(opts.ProjectDir), opts.Config.Docs.Nav) {
+	if tree.IndexOutdated(scan, gitx.New(opts.ProjectDir).ProjectName(), opts.Config.Docs.Nav) {
 		findings = append(findings, Finding{
 			Path:     filepath.Join(tree.Root, docs.IndexFile),
 			Rule:     "index",

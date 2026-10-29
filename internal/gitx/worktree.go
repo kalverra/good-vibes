@@ -264,6 +264,27 @@ func (r *Repo) CurrentBranch() (string, error) {
 	return out, nil
 }
 
+// ProjectName returns the folder name of the main worktree. Inside a linked
+// worktree it names the checkout a person cloned, not the worktree folder, so
+// generated docs keep one title everywhere.
+func (r *Repo) ProjectName() string {
+	out, err := r.run("worktree", "list", "--porcelain")
+	if err == nil {
+		for line := range strings.SplitSeq(string(out), "\n") {
+			path, ok := strings.CutPrefix(line, "worktree ")
+			if !ok {
+				continue
+			}
+			name := filepath.Base(strings.TrimSpace(path))
+			if name != "" && name != "." && name != string(filepath.Separator) {
+				return name
+			}
+			break
+		}
+	}
+	return filepath.Base(r.Dir)
+}
+
 // worktreeFor returns the folder where branch is checked out, if any.
 func (r *Repo) worktreeFor(branch string) (string, bool, error) {
 	out, err := r.run("worktree", "list", "--porcelain")

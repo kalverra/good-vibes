@@ -4,7 +4,6 @@ import (
 	"errors"
 	"fmt"
 	"io"
-	"path/filepath"
 	"slices"
 	"strings"
 	"text/tabwriter"
@@ -204,7 +203,7 @@ func (c *command) docsIndexCmd() *cobra.Command {
 			if err != nil {
 				return err
 			}
-			written, err := tree.WriteIndex(filepath.Base(dir), loaded.Config.Docs.Nav)
+			written, err := tree.WriteIndex(gitx.New(dir).ProjectName(), loaded.Config.Docs.Nav)
 			if err != nil {
 				return err
 			}

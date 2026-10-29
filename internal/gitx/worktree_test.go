@@ -210,3 +210,20 @@ func gitOutput(t *testing.T, dir string, args ...string) string {
 	require.NoError(t, err, "git %s", strings.Join(args, " "))
 	return strings.TrimSpace(string(out))
 }
+
+func TestProjectNameUsesMainWorktree(t *testing.T) {
+	t.Parallel()
+	root, dir := newWorktreeRepo(t)
+	_, err := gitx.New(root).EnsureWorktree(dir, "gv/name", "")
+	require.NoError(t, err)
+
+	assert.Equal(t, filepath.Base(root), gitx.New(root).ProjectName())
+	assert.Equal(t, filepath.Base(root), gitx.New(dir).ProjectName())
+}
+
+func TestProjectNameFallsBackOutsideGit(t *testing.T) {
+	t.Parallel()
+	dir := filepath.Join(t.TempDir(), "plain")
+	require.NoError(t, os.MkdirAll(dir, 0o750))
+	assert.Equal(t, "plain", gitx.New(dir).ProjectName())
+}

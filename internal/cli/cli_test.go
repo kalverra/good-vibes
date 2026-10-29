@@ -818,3 +818,27 @@ func TestHooksPrintRejectsUnknownManager(t *testing.T) {
 	require.Error(t, err)
 	assert.Contains(t, err.Error(), "unknown hook manager")
 }
+
+func TestDocsIndexInWorktreeUsesMainName(t *testing.T) {
+	t.Parallel()
+	h := newHarness(t)
+	h.mustRun("init")
+	require.NoError(t, fsx.WriteFile(h.path("docs/concepts/flow.md"), []byte(cliDoc)))
+	h.git("init", "-q")
+	h.git("add", "-A")
+	h.git("commit", "-q", "-m", "base")
+
+	mainDir := h.dir
+	worktree := filepath.Join(t.TempDir(), "run")
+	h.git("worktree", "add", "-b", "gv/test", worktree, "HEAD")
+	h.dir = worktree
+
+	h.mustRun("docs", "index")
+	index, err := os.ReadFile(filepath.Join(worktree, "docs", "llms.txt")) //nolint:gosec // test temp dir
+	require.NoError(t, err)
+	assert.Contains(t, string(index), "# "+filepath.Base(mainDir))
+	assert.NotContains(t, string(index), "# "+filepath.Base(worktree))
+
+	out := h.mustRun("check")
+	assert.NotContains(t, out, "llms.txt is out of date")
+}
