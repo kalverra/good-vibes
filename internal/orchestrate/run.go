@@ -746,9 +746,13 @@ func (r *runner) clearPending(role string) error {
 	return r.save()
 }
 
-// stopBlocked records the role whose agent needs a person, then stops.
-func (r *runner) stopBlocked(role, agent string) error {
-	r.run.Pending = role
+// stopBlocked records whether the role's prompt was in flight, then stops.
+func (r *runner) stopBlocked(role, agent string, prompted bool) error {
+	if prompted {
+		r.run.Pending = role
+	} else if r.run.Pending == role {
+		r.run.Pending = ""
+	}
 	target := role
 	if agent != "" {
 		target = fmt.Sprintf("%s in Herdr agent %s", role, agent)

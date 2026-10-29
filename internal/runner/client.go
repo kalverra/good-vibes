@@ -29,9 +29,10 @@ const (
 )
 
 // client is the Herdr CLI surface this package uses. Every command returns a
-// JSON envelope with a result, or an error.
+// JSON envelope with a result, or an error. Errors may arrive on stderr with a
+// non-zero exit, so the client keeps both streams.
 type client struct {
-	command func(ctx context.Context, args ...string) ([]byte, error)
+	command func(ctx context.Context, args ...string) (stdout, stderr []byte, err error)
 }
 
 // agentInfo is the part of Herdr's agent view this runner uses.
@@ -49,17 +50,11 @@ type paneInfo struct {
 	Cwd    string `json:"cwd"`
 }
 
-// readInfo is a pane read.
-type readInfo struct {
-	Text string `json:"text"`
-}
-
 // result is the decoded body of a successful call. Commands fill the fields
 // they return.
 type result struct {
 	Agent *agentInfo `json:"agent"`
 	Pane  *paneInfo  `json:"pane"`
-	Read  *readInfo  `json:"read"`
 }
 
 // envelope is the shape every herdr CLI command prints.
@@ -80,32 +75,41 @@ func (e *callError) Error() string {
 	return e.Code + ": " + e.Message
 }
 
-// call runs one herdr command and returns its decoded result.
+// call runs one herdr command and returns its decoded result. A herdr API error
+// can arrive on either stream, with or without a non-zero exit.
 func (c *client) call(ctx context.Context, args ...string) (result, error) {
-	data, runErr := c.command(ctx, args...)
-	var env envelope
-	parseErr := json.Unmarshal(data, &env)
-	if parseErr == nil && env.Error != nil {
-		return result{}, env.Error
-	}
-	if runErr != nil {
-		return result{}, fmt.Errorf("herdr %s: %w", commandLabel(args), runErr)
-	}
-	if parseErr != nil {
-		return result{}, fmt.Errorf(
-			"herdr %s: expected JSON, got %q: %w",
-			commandLabel(args),
-			truncateOutput(data),
-			parseErr,
-		)
-	}
-	var body result
-	if len(env.Result) > 0 {
-		if err := json.Unmarshal(env.Result, &body); err != nil {
-			return result{}, fmt.Errorf("herdr %s: decode result: %w", commandLabel(args), err)
+	stdout, stderr, runErr := c.command(ctx, args...)
+	for _, data := range [][]byte{stdout, stderr} {
+		var env envelope
+		if len(data) == 0 || json.Unmarshal(data, &env) != nil {
+			continue
+		}
+		if env.Error != nil {
+			return result{}, env.Error
+		}
+		if runErr == nil && len(env.Result) > 0 {
+			var body result
+			if err := json.Unmarshal(env.Result, &body); err != nil {
+				return result{}, fmt.Errorf("herdr %s: decode result: %w", commandLabel(args), err)
+			}
+			return body, nil
 		}
 	}
-	return body, nil
+	if runErr != nil {
+		message := strings.TrimSpace(string(stderr))
+		if message == "" {
+			message = truncateOutput(stdout)
+		}
+		if message == "" {
+			return result{}, fmt.Errorf("herdr %s: %w", commandLabel(args), runErr)
+		}
+		return result{}, fmt.Errorf("herdr %s: %w: %s", commandLabel(args), runErr, message)
+	}
+	return result{}, fmt.Errorf(
+		"herdr %s: expected a JSON result, got %q",
+		commandLabel(args),
+		truncateOutput(stdout),
+	)
 }
 
 // getAgent returns one agent by name. A missing agent is not an error.
@@ -207,21 +211,39 @@ func (c *client) waitAgent(ctx context.Context, name string) (agentInfo, error) 
 	return info, nil
 }
 
-// readAgent returns recent output from an agent's pane.
+// readAgent returns recent output from an agent's pane. The CLI renders this as
+// text rather than an API envelope, so it is returned as-is.
 func (c *client) readAgent(ctx context.Context, name string, lines int) (string, error) {
-	body, err := c.call(
+	stdout, stderr, err := c.command(
 		ctx,
 		"agent", "read", name,
 		"--source", "recent-unwrapped",
 		"--lines", strconv.Itoa(lines),
 	)
+	if apiErr := errorEnvelope(stderr); apiErr != nil {
+		return "", apiErr
+	}
 	if err != nil {
-		return "", err
+		message := strings.TrimSpace(string(stderr))
+		if message == "" {
+			message = strings.TrimSpace(string(stdout))
+		}
+		if message == "" {
+			return "", fmt.Errorf("herdr agent read: %w", err)
+		}
+		return "", fmt.Errorf("herdr agent read: %w: %s", err, message)
 	}
-	if body.Read == nil {
-		return "", nil
+	return string(stdout), nil
+}
+
+// errorEnvelope returns a herdr API error from a stream, if it holds one.
+func errorEnvelope(data []byte) *callError {
+	if len(data) == 0 {
+		return nil
 	}
-	return body.Read.Text, nil
+	var env envelope
+	_ = json.Unmarshal(data, &env)
+	return env.Error
 }
 
 // appendTimeout adds herdr's --timeout when the turn has a deadline.
@@ -252,22 +274,13 @@ func truncateOutput(data []byte) string {
 }
 
 // execCommand runs the herdr binary. The context bounds both the CLI and the
-// wait it performs.
-func execCommand(ctx context.Context, args ...string) ([]byte, error) {
+// wait it performs. It returns both streams because a herdr API error can
+// arrive as JSON on stderr with a non-zero exit.
+func execCommand(ctx context.Context, args ...string) ([]byte, []byte, error) {
 	cmd := exec.CommandContext(ctx, "herdr", args...) //nolint:gosec // fixed binary and constructed args
 	var stdout, stderr bytes.Buffer
 	cmd.Stdout = &stdout
 	cmd.Stderr = &stderr
 	err := cmd.Run()
-	if err == nil {
-		return stdout.Bytes(), nil
-	}
-	message := strings.TrimSpace(stderr.String())
-	if message == "" {
-		message = strings.TrimSpace(stdout.String())
-	}
-	if message == "" {
-		return stdout.Bytes(), err
-	}
-	return stdout.Bytes(), fmt.Errorf("%w: %s", err, message)
+	return stdout.Bytes(), stderr.Bytes(), err
 }

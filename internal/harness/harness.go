@@ -85,6 +85,10 @@ type Result struct {
 	// Blocked reports that the agent is waiting for a person. The run stops so
 	// someone can answer it; ResumePending continues the same turn.
 	Blocked bool
+	// Prompted reports that Blocked happened after the prompt was submitted.
+	// A turn that blocked before its prompt was sent has Prompted false, so a
+	// resume sends the prompt once the agent is free.
+	Prompted bool
 	// Agent names the agent or pane a person should look at when Blocked.
 	Agent string
 }

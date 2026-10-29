@@ -60,6 +60,7 @@ type fakeHarness struct {
 	reviewerRequests  []harness.Request
 	blockWorkerCall   int
 	blockReviewerCall int
+	blockBeforePrompt bool
 	onWorker          func(f *fakeHarness, req harness.Request) error
 	onReviewer        func(f *fakeHarness, path string) error
 }
@@ -84,7 +85,11 @@ func (f *fakeHarness) Run(_ context.Context, req harness.Request) (harness.Resul
 	}
 	f.mu.Unlock()
 	if blocked {
-		return harness.Result{Blocked: true, Agent: "gv-agent"}, nil
+		return harness.Result{
+			Blocked:  true,
+			Prompted: !f.blockBeforePrompt,
+			Agent:    "gv-agent",
+		}, nil
 	}
 
 	if review {
@@ -641,4 +646,22 @@ func TestRunStopsWhenReviewerBlocks(t *testing.T) {
 	assert.True(t, resumed.reviewerRequests[0].ResumePending)
 	assert.Equal(t, "reviewer-1", resumed.reviewerRequests[0].Role)
 	assert.False(t, resumed.reviewerRequests[1].ResumePending)
+}
+
+func TestRunStartupBlockDoesNotMarkPending(t *testing.T) {
+	t.Parallel()
+	dir, cfg := newRunProject(t)
+	blocking := &fakeHarness{blockWorkerCall: 1, blockBeforePrompt: true}
+
+	run, output, err := startRun(t, dir, cfg, blocking, false)
+	require.ErrorIs(t, err, orchestrate.ErrStopped, output)
+	assert.Empty(t, run.Pending, "a blocked startup never received the prompt")
+	assert.Contains(t, run.StopReason, "blocked")
+
+	resumed := &fakeHarness{}
+	run, output, err = startRun(t, dir, cfg, resumed, true)
+	require.NoError(t, err, output)
+	assert.Equal(t, orchestrate.Done, run.Status)
+	require.NotEmpty(t, resumed.workerRequests)
+	assert.False(t, resumed.workerRequests[0].ResumePending, "the unsent prompt is sent on resume")
 }

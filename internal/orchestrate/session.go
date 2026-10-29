@@ -60,7 +60,7 @@ func (r *runner) runWorker(ctx context.Context, prompt, logName string) error {
 		return r.stop(err.Error())
 	}
 	if result.Blocked {
-		return r.stopBlocked("worker", result.Agent)
+		return r.stopBlocked("worker", result.Agent, result.Prompted)
 	}
 	if err := r.clearPending("worker"); err != nil {
 		return err
@@ -278,11 +278,12 @@ type reviewerTurn struct {
 
 // reviewerOutcome is one reviewer's result.
 type reviewerOutcome struct {
-	verdict Verdict
-	session string
-	blocked bool
-	agent   string
-	err     error
+	verdict  Verdict
+	session  string
+	blocked  bool
+	prompted bool
+	agent    string
+	err      error
 }
 
 // runReviewers runs reviewers in parallel and collects their verdicts. Their
@@ -309,7 +310,7 @@ func (r *runner) runReviewers(ctx context.Context, turns []reviewerTurn) ([]Verd
 				return
 			}
 			if result.Blocked {
-				outcomes[i] = reviewerOutcome{blocked: true, agent: result.Agent}
+				outcomes[i] = reviewerOutcome{blocked: true, prompted: result.Prompted, agent: result.Agent}
 				return
 			}
 			archiveVerdict(turn.path, turn.archivePath)
@@ -320,14 +321,14 @@ func (r *runner) runReviewers(ctx context.Context, turns []reviewerTurn) ([]Verd
 	wg.Wait()
 
 	verdicts := make([]Verdict, 0, len(turns))
-	blockedRole, blockedAgent := "", ""
+	blockedRole, blockedAgent, blockedPrompted := "", "", false
 	for i, outcome := range outcomes {
 		if outcome.err != nil {
 			return nil, fmt.Errorf("reviewer %d: %w", i+1, outcome.err)
 		}
 		if outcome.blocked {
 			if blockedRole == "" {
-				blockedRole, blockedAgent = turns[i].roleKey, outcome.agent
+				blockedRole, blockedAgent, blockedPrompted = turns[i].roleKey, outcome.agent, outcome.prompted
 			}
 			continue
 		}
@@ -340,7 +341,7 @@ func (r *runner) runReviewers(ctx context.Context, turns []reviewerTurn) ([]Verd
 		verdicts = append(verdicts, outcome.verdict)
 	}
 	if blockedRole != "" {
-		return nil, r.stopBlocked(blockedRole, blockedAgent)
+		return nil, r.stopBlocked(blockedRole, blockedAgent, blockedPrompted)
 	}
 	return verdicts, nil
 }

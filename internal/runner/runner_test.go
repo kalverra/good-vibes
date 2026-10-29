@@ -131,10 +131,7 @@ func (f *fakeHerdr) command(args ...string) ([]byte, error) {
 		if f.readErr != nil {
 			return nil, f.readErr
 		}
-		return jsonResult(map[string]any{
-			"type": "pane_read",
-			"read": map[string]any{"text": f.readText},
-		}), nil
+		return []byte(f.readText), nil
 	case "pane close":
 		delete(f.panes, args[2])
 		return jsonResult(map[string]any{"type": "pane_closed"}), nil
@@ -369,6 +366,7 @@ func TestTurnBlocked(t *testing.T) {
 	})
 	require.NoError(t, err)
 	assert.True(t, result.Blocked)
+	assert.True(t, result.Prompted)
 	assert.Equal(t, agentName("reviewer-1", "run-1"), result.Agent)
 }
 
@@ -433,6 +431,7 @@ func TestResumePendingStillBlocked(t *testing.T) {
 	})
 	require.NoError(t, err)
 	assert.True(t, result.Blocked)
+	assert.True(t, result.Prompted, "the prior turn was already submitted")
 	assert.Empty(t, fake.callsMatching("agent", "prompt"))
 	assert.Empty(t, fake.callsMatching("agent", "wait"))
 }
@@ -468,6 +467,25 @@ func TestTurnRejectsUnknownState(t *testing.T) {
 	})
 	require.Error(t, err)
 	assert.Contains(t, err.Error(), "unknown")
+}
+
+func TestStartupBlockIsNotPrompted(t *testing.T) {
+	t.Parallel()
+	fake := newFakeHerdr()
+	fake.startErr = &callError{Code: "agent_not_ready", Message: "blocked during startup"}
+	runner := newTestRunner(t, fake, nil)
+	adapter, err := runner.Wrap(fakeAdapter{name: "claude"}, "worker")
+	require.NoError(t, err)
+
+	result, err := adapter.Run(context.Background(), harness.Request{
+		Dir: runner.worktree, Prompt: "go",
+	})
+	require.NoError(t, err)
+	assert.True(t, result.Blocked)
+	assert.False(t, result.Prompted, "the prompt never reached the agent")
+	assert.Empty(t, fake.callsMatching("agent", "prompt"))
+	assert.Empty(t, fake.callsMatching("pane", "close"), "the pane keeps the startup dialog")
+	assert.Contains(t, fake.panes, "w1:p11")
 }
 
 func TestStartFailureClosesPane(t *testing.T) {
@@ -518,4 +536,29 @@ func TestAgentNames(t *testing.T) {
 	assert.Equal(t, "gv-r2-866ccc", agentName("reviewer-2", "20261028-120000-change"))
 	assert.NotEqual(t, agentName("worker", "run-1"), agentName("worker", "run-2"))
 	assert.Equal(t, "gv-a_b-866ccc", agentName("A_B", "20261028-120000-change"))
+}
+
+func TestCallReadsErrorEnvelopeFromStderr(t *testing.T) {
+	t.Parallel()
+	calls := 0
+	c := &client{command: func(context.Context, ...string) ([]byte, []byte, error) {
+		calls++
+		if calls == 1 {
+			return nil,
+				[]byte(`{"error":{"code":"agent_not_found","message":"agent target x not found"}}`),
+				errors.New("exit status 1")
+		}
+		return nil,
+			[]byte(`{"error":{"code":"server_down","message":"herdr server stopped"}}`),
+			errors.New("exit status 1")
+	}}
+
+	_, ok, err := c.getAgent(context.Background(), "x")
+	require.NoError(t, err)
+	assert.False(t, ok, "a missing agent is not an error")
+
+	_, _, err = c.getAgent(context.Background(), "y")
+	require.Error(t, err)
+	assert.Contains(t, err.Error(), "server_down")
+	assert.Contains(t, err.Error(), "herdr server stopped")
 }

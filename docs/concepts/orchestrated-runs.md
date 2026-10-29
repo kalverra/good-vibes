@@ -88,8 +88,9 @@ The Herdr runner needs good-vibes to run inside a Herdr pane (`HERDR_ENV=1`). Ag
 and never take focus. `implement.herdr_split` picks `right` or `down`.
 
 When an interactive agent waits for a permission or a question, the run stops and names the agent. Answer it in
-its pane, then `--resume`. The binary waits for that turn to settle instead of sending its prompt again. Panes
-stay open after the run so you can read the last turn.
+its pane, then `--resume`. A turn that was already running is settled instead of repeating its prompt. A startup
+dialog, which blocks before the prompt is sent, is answered the same way; the resume sends the prompt then.
+Panes stay open after the run so you can read the last turn.
 
 The `generic` harness has no Herdr agent kind. Use `agy`, `claude`, or `opencode` with `runner = "herdr"`.
 

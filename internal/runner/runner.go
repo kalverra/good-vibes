@@ -80,8 +80,9 @@ func New(opts Options) (*Runner, error) {
 	client := &client{command: execCommand}
 	if opts.Command != nil {
 		command := opts.Command
-		client.command = func(_ context.Context, args ...string) ([]byte, error) {
-			return command(args...)
+		client.command = func(_ context.Context, args ...string) ([]byte, []byte, error) {
+			stdout, err := command(args...)
+			return stdout, nil, err
 		}
 	}
 	ctx, cancel := context.WithTimeout(context.Background(), probeTimeout)
@@ -142,25 +143,24 @@ func (a *roleAdapter) Run(ctx context.Context, req harness.Request) (harness.Res
 		return harness.Result{}, err
 	}
 
-	if req.ResumePending {
-		if !started {
-			return a.resume(ctx, req, info)
+	if req.ResumePending && !started {
+		return a.resume(ctx, req, info)
+	}
+	switch info.Status {
+	case statusBlocked:
+		if started {
+			// Startup showed a dialog before any prompt reached the agent. The
+			// resume will send the prompt once a person answers.
+			return a.blocked(false), nil
 		}
-		// The pane is gone, so the previous turn cannot be settled. Start a
-		// fresh agent and send the prompt again.
-	} else if info.Status == statusWorking || info.Status == statusBlocked {
-		// A previous turn is still running or waiting for a person. Settle it
-		// before submitting anything new.
-		settled, err := a.settle(ctx)
-		if err != nil {
+		// A turn from before this one is blocked. Let a person settle it, then
+		// submit the new turn.
+		if err := a.settleBeforePrompt(ctx); err != nil {
 			return harness.Result{}, err
 		}
-		if settled.Status == statusBlocked {
-			return harness.Result{}, fmt.Errorf(
-				"%s is still blocked in %s; answer it, then resume",
-				a.role,
-				a.name,
-			)
+	case statusWorking:
+		if err := a.settleBeforePrompt(ctx); err != nil {
+			return harness.Result{}, err
 		}
 	}
 
@@ -168,6 +168,22 @@ func (a *roleAdapter) Run(ctx context.Context, req harness.Request) (harness.Res
 		return harness.Result{}, err
 	}
 	return a.finish(ctx, req)
+}
+
+// settleBeforePrompt waits out an earlier turn so a new prompt can be sent.
+func (a *roleAdapter) settleBeforePrompt(ctx context.Context) error {
+	settled, err := a.settle(ctx)
+	if err != nil {
+		return err
+	}
+	if settled.Status == statusBlocked {
+		return fmt.Errorf(
+			"%s is still blocked in %s; answer it, then resume",
+			a.role,
+			a.name,
+		)
+	}
+	return nil
 }
 
 // ensure finds the role's agent or creates a pane and starts one. It reports
@@ -203,6 +219,17 @@ func (a *roleAdapter) ensure(ctx context.Context, req harness.Request) (agentInf
 	}
 	info, err = a.runner.client.startAgent(ctx, a.name, a.inner.Name(), pane, start.Args)
 	if err != nil {
+		var apiErr *callError
+		if errors.As(err, &apiErr) && apiErr.Code == "agent_not_ready" {
+			// Herdr keeps the agent and its pane. It is showing a startup
+			// dialog, which a person answers like any other blocked turn.
+			return agentInfo{
+				Name:   a.name,
+				Kind:   a.inner.Name(),
+				Pane:   pane,
+				Status: statusBlocked,
+			}, true, nil
+		}
 		a.closePane(ctx)
 		return agentInfo{}, false, fmt.Errorf("start %s in %s: %w", a.inner.Name(), pane, err)
 	}
@@ -243,7 +270,7 @@ func (a *roleAdapter) resume(
 	info agentInfo,
 ) (harness.Result, error) {
 	if info.Status == statusBlocked {
-		return a.blocked(), nil
+		return a.blocked(true), nil
 	}
 	if info.Status == statusIdle || info.Status == statusDone {
 		a.transcript(ctx, req)
@@ -254,7 +281,7 @@ func (a *roleAdapter) resume(
 		return harness.Result{}, err
 	}
 	if info.Status == statusBlocked {
-		return a.blocked(), nil
+		return a.blocked(true), nil
 	}
 	a.transcript(ctx, req)
 	return harness.Result{Agent: a.name}, nil
@@ -315,7 +342,7 @@ func (a *roleAdapter) finish(ctx context.Context, req harness.Request) (harness.
 	}
 	a.transcript(ctx, req)
 	if info.Status == statusBlocked {
-		return a.blocked(), nil
+		return a.blocked(true), nil
 	}
 	if info.Status != statusIdle && info.Status != statusDone {
 		return harness.Result{}, fmt.Errorf(
@@ -329,8 +356,8 @@ func (a *roleAdapter) finish(ctx context.Context, req harness.Request) (harness.
 }
 
 // blocked reports a turn that is waiting for a person.
-func (a *roleAdapter) blocked() harness.Result {
-	return harness.Result{Blocked: true, Agent: a.name}
+func (a *roleAdapter) blocked(prompted bool) harness.Result {
+	return harness.Result{Blocked: true, Prompted: prompted, Agent: a.name}
 }
 
 // transcript appends the pane's recent output to the turn's stream.

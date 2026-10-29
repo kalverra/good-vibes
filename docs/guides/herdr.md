@@ -56,14 +56,16 @@ handoff carry the context the new session needs.
 
 ### When an agent blocks
 
-An interactive agent may ask for permission or wait for an answer. The binary sees `blocked`, stops the run, and
-names the agent in the stop reason. The run pane turns `blocked` and a toast tells you to look.
+An interactive agent may ask for permission or wait for an answer. This includes a startup dialog, such as a
+folder-trust prompt. The binary sees `blocked`, stops the run, and names the agent in the stop reason. The run
+pane turns `blocked` and a toast tells you to look.
 
-1. Open the agent's pane and answer it. The agent finishes its turn.
+1. Open the agent's pane and answer it. A running turn finishes; a startup dialog just gets out of the way.
 2. Run `good-vibes implement <slug> --resume`.
 
-The resume settles that turn instead of sending the prompt again, then runs verify and review as usual. If the
-agent blocks on a second question, the run stops again the same way.
+The resume settles a turn that was already running instead of sending its prompt again. A prompt that never
+reached the agent, because a startup dialog was open, is sent now. If the agent blocks on a second question, the
+run stops again the same way.
 
 To avoid permission prompts altogether, set `[implement] permissions = "yolo"`. The binary prints a warning;
 use it only when you accept the risk.

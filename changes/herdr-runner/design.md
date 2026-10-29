@@ -38,7 +38,7 @@ Claude, OpenCode, and Antigravity implement it by sharing their existing argv he
 not, because Herdr has no matching agent kind. The Herdr runner rejects a harness without `Starter`.
 
 `harness.Request` gains `Role` (for example `worker` or `reviewer-1`) and `ResumePending`. `harness.Result` gains
-`Blocked` and `Agent`. A headless adapter never sets them; orchestrate ignores them from headless.
+`Blocked`, `Prompted`, and `Agent`. A headless adapter never sets them; orchestrate ignores them from headless.
 
 ### The runner package
 
@@ -67,12 +67,17 @@ When `ResumePending` is set, the runner does not send the prompt again. It reads
 `blocked` returns `Blocked` again; `working` waits for `idle` or `done`; a missing agent starts fresh and sends
 the prompt. A turn that timed out but completed later is therefore not repeated.
 
+A startup dialog, such as a folder-trust prompt, blocks before any prompt is sent. Herdr reports that as
+`agent_not_ready` and keeps the agent. The runner returns `Blocked` with `Prompted` false and keeps the pane.
+Orchestrate stops but records no pending turn, so the resume sends the prompt after a person answers.
+
 ### Blocked turns
 
 When a wrapped turn reports `Blocked`, orchestrate records `Run.Pending = <role>` and stops with a reason naming
 the agent and pane. The existing Herdr display marks the run pane blocked and raises a toast. Answering the
 prompt leaves the agent idle or working; `--resume` waits for it and continues from verify. `Pending` is cleared
-after a successful turn and when a new phase starts.
+after a successful turn and when a new phase starts. A block with `Prompted` false records no pending turn and
+clears any stale one.
 
 ### Layout and lifetime
 
@@ -118,3 +123,11 @@ them. A new run id yields new agent names, so panes never join an old conversati
 - [x] Update docs/reference/config.md, docs/reference/commands.md, and README.md
 - [x] Regenerate docs/llms.txt
 - [x] Docs: the updated guide, reference pages, and README
+
+### Phase 5: Blocked startup
+
+- [x] Add `Result.Prompted` and stop without a pending turn when the prompt never reached the agent
+- [x] Treat Herdr's `agent_not_ready` as a blocked startup and keep its pane
+- [x] Read herdr error envelopes from stderr, where a missing agent arrives with a non-zero exit
+- [x] Test startup block, resume without pending, and stderr errors
+- [x] Docs: update docs/guides/herdr.md and docs/concepts/orchestrated-runs.md
