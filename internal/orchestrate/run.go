@@ -15,6 +15,7 @@ import (
 	"github.com/kalverra/good-vibes/internal/fsx"
 	"github.com/kalverra/good-vibes/internal/gitx"
 	"github.com/kalverra/good-vibes/internal/harness"
+	"github.com/kalverra/good-vibes/internal/herdr"
 	"github.com/kalverra/good-vibes/internal/implement"
 )
 
@@ -34,6 +35,11 @@ type Options struct {
 	Harness func(string, harness.Options) (harness.Adapter, error)
 	// Now is the clock. Nil uses time.Now.
 	Now func() time.Time
+	// Environ supplies HERDR_ENV and HERDR_PANE_ID to the display. Nil reads
+	// os.Environ.
+	Environ []string
+	// Display overrides the Herdr reporter. Nil builds one from Environ.
+	Display herdr.Display
 	// Stdout and Stderr receive streamed harness output. Nil discards it.
 	Stdout io.Writer
 	Stderr io.Writer
@@ -121,13 +127,14 @@ func Start(ctx context.Context, opts Options) (*Run, error) {
 		}
 	}
 
-	r := &runner{opts: opts, mode: mode, run: run, runs: runs}
+	r := &runner{opts: opts, mode: mode, run: run, runs: runs, display: newDisplay(opts)}
 	stopReason := ""
 	if err := r.setup(repo, opts.Resume); err != nil {
 		stopReason = err.Error()
 	} else {
 		r.report("run %s: %s on %s (%d reviewers, max %d rounds)",
 			run.ID, mode.Name, run.Branch, len(mode.Reviewers), mode.MaxRounds)
+		r.progress()
 		runCtx := ctx
 		if r.maxDuration > 0 {
 			var cancel context.CancelFunc
@@ -165,6 +172,15 @@ type runner struct {
 	callTimeout time.Duration
 	maxDuration time.Duration
 	lastVerify  VerifyResult
+	display     herdr.Display
+}
+
+// newDisplay returns the run's Herdr reporter, or the injected one.
+func newDisplay(opts Options) herdr.Display {
+	if opts.Display != nil {
+		return opts.Display
+	}
+	return herdr.New(herdr.Options{Environ: opts.Environ, Stderr: opts.Stderr})
 }
 
 // setup creates or reattaches the worktree and resolves the adapters.
@@ -318,6 +334,7 @@ func (r *runner) loop(ctx context.Context) error {
 			if err := r.save(); err != nil {
 				return err
 			}
+			r.progress()
 			continue
 		}
 
@@ -366,6 +383,7 @@ func (r *runner) task(
 			))
 		}
 		r.report("task %d, round %d: %s", global, r.run.Round, task.Text)
+		r.progress()
 		current, _, err := r.readDesign()
 		if err != nil {
 			return err
@@ -637,6 +655,7 @@ func (r *runner) finish() error {
 	}
 	r.report("run %s done: %d/%d tasks, %d checkpoints, branch %s",
 		r.run.ID, done, total, len(r.run.Checkpoints), r.run.Branch)
+	r.display.Done(r.event())
 	return nil
 }
 
@@ -661,6 +680,7 @@ func (r *runner) stop(reason string) error {
 		return fmt.Errorf("%s (and save failed: %w)", reason, err)
 	}
 	r.report("run %s stopped: %s", r.run.ID, reason)
+	r.display.Stopped(r.event(), reason)
 	return fmt.Errorf("%w: %s", ErrStopped, reason)
 }
 
@@ -680,6 +700,23 @@ func (r *runner) save() error {
 // report writes a progress line.
 func (r *runner) report(format string, args ...any) {
 	_, _ = fmt.Fprintf(r.opts.Stdout, format+"\n", args...)
+}
+
+// progress sends the current position to the display.
+func (r *runner) progress() {
+	r.display.Progress(r.event())
+}
+
+// event is the display view of the run.
+func (r *runner) event() herdr.Event {
+	return herdr.Event{
+		Change: r.opts.Slug,
+		Run:    r.run.ID,
+		Mode:   r.mode.Name,
+		Phase:  r.run.Phase,
+		Task:   r.run.Task,
+		Round:  r.run.Round,
+	}
 }
 
 // reportRole reports a resolved role and warns about an unmapped tier.

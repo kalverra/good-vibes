@@ -117,6 +117,7 @@ func (c *command) runOrchestrated(
 		Resume:     resume,
 		Harness:    c.app.Harnesses,
 		Now:        c.app.Now,
+		Environ:    c.app.Environ,
 		Stdout:     c.app.Stdout,
 		Stderr:     c.app.Stderr,
 	})

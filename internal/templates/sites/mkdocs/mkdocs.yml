@@ -1,0 +1,15 @@
+# MkDocs starter written by `good-vibes init --site mkdocs`.
+# Docs stay plain CommonMark under docs/; this file only tells MkDocs where
+# they are.
+site_name: {{PROJECT}}
+docs_dir: docs
+site_dir: site
+theme:
+  name: material
+plugins:
+  - search
+markdown_extensions:
+  - admonition
+  - tables
+  - toc:
+      permalink: true

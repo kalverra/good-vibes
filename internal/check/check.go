@@ -51,6 +51,9 @@ type Options struct {
 	Changed map[string]bool
 	// LastChange resolves git history for the stale rule. Nil skips it.
 	LastChange docs.LastChangeFunc
+	// Fast skips the git-based stale scan and the generated index check, so a
+	// pre-commit hook stays quick. Change structure and doc lint still run.
+	Fast bool
 }
 
 // All validates every active change and the docs tree.
@@ -90,6 +93,9 @@ func Docs(opts Options) ([]Finding, error) {
 	findings := make([]Finding, 0)
 	for _, finding := range scan.Lint(opts.Config.Docs, docs.LintOptions{Changed: opts.Changed}) {
 		findings = append(findings, docFinding(finding))
+	}
+	if opts.Fast {
+		return findings, nil
 	}
 	for _, finding := range scan.Stale(opts.LastChange) {
 		findings = append(findings, docFinding(finding))

@@ -160,6 +160,73 @@ func TestInitRejectsUnknownHarness(t *testing.T) {
 	assert.Contains(t, err.Error(), "unsupported harness")
 }
 
+func TestInitSiteMkdocs(t *testing.T) {
+	t.Parallel()
+	h := newHarness(t)
+
+	out := h.mustRun("init", "--site", "mkdocs")
+
+	assert.Contains(t, out, "created  mkdocs.yml")
+	assert.Contains(t, out, "created  .github/workflows/docs.yml")
+	assert.FileExists(t, h.path("mkdocs.yml"))
+
+	config, err := os.ReadFile(h.path("mkdocs.yml"))
+	require.NoError(t, err)
+	assert.Contains(t, string(config), "docs_dir: docs")
+
+	workflow, err := os.ReadFile(h.path(".github/workflows/docs.yml"))
+	require.NoError(t, err)
+	assert.Contains(t, string(workflow), "${{ steps.deployment.outputs.page_url }}")
+
+	ignore, err := os.ReadFile(h.path(".gitignore"))
+	require.NoError(t, err)
+	assert.Contains(t, string(ignore), "site/")
+}
+
+func TestInitSiteStarlight(t *testing.T) {
+	t.Parallel()
+	h := newHarness(t)
+
+	out := h.mustRun("init", "--site", "starlight")
+
+	assert.Contains(t, out, "created  package.json")
+	assert.Contains(t, out, "created  astro.config.mjs")
+	assert.Contains(t, out, "created  src/content.config.ts")
+	assert.FileExists(t, h.path("tsconfig.json"))
+
+	astro, err := os.ReadFile(h.path("astro.config.mjs"))
+	require.NoError(t, err)
+	assert.Contains(t, string(astro), filepath.Base(h.dir))
+
+	ignore, err := os.ReadFile(h.path(".gitignore"))
+	require.NoError(t, err)
+	assert.Contains(t, string(ignore), "node_modules/")
+	assert.Contains(t, string(ignore), ".astro/")
+}
+
+func TestInitRejectsUnknownSite(t *testing.T) {
+	t.Parallel()
+	h := newHarness(t)
+
+	err := h.run("init", "--site", "hugo")
+	require.Error(t, err)
+	assert.Contains(t, err.Error(), "unknown site")
+	assert.NoFileExists(t, h.path("good-vibes.toml"))
+}
+
+func TestInitSiteKeepsExistingConfig(t *testing.T) {
+	t.Parallel()
+	h := newHarness(t)
+	require.NoError(t, fsx.WriteFile(h.path("mkdocs.yml"), []byte("hand edited\n")))
+
+	out := h.mustRun("init", "--site", "mkdocs")
+
+	assert.Contains(t, out, "skipped  mkdocs.yml (exists)")
+	content, err := os.ReadFile(h.path("mkdocs.yml"))
+	require.NoError(t, err)
+	assert.Equal(t, "hand edited\n", string(content))
+}
+
 func TestPropose(t *testing.T) {
 	t.Parallel()
 	h := newHarness(t)
@@ -711,4 +778,43 @@ summary: A doc that already owns the ADR id.
 	assert.Contains(t, err.Error(), "already used by docs/concepts/other.md")
 	assert.DirExists(t, h.path("changes/rate-limit-api"))
 	assert.NoFileExists(t, h.path("docs/decisions/rate-limit-api.md"))
+}
+
+func TestHooksPrintManagers(t *testing.T) {
+	t.Parallel()
+	cases := map[string]string{
+		"lefthook":   "pre-commit:",
+		"pre-commit": "repo: local",
+		"husky":      ".husky/pre-push",
+	}
+	for name, marker := range cases {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+			h := newHarness(t)
+			out := h.mustRun("hooks", "print", name)
+			assert.Contains(t, out, "good-vibes check --fast")
+			assert.Contains(t, out, "good-vibes check")
+			assert.Contains(t, out, marker)
+		})
+	}
+}
+
+func TestHooksPrintAll(t *testing.T) {
+	t.Parallel()
+	h := newHarness(t)
+
+	out := h.mustRun("hooks", "print")
+
+	assert.Contains(t, out, "# lefthook")
+	assert.Contains(t, out, "# pre-commit")
+	assert.Contains(t, out, "# husky")
+}
+
+func TestHooksPrintRejectsUnknownManager(t *testing.T) {
+	t.Parallel()
+	h := newHarness(t)
+
+	err := h.run("hooks", "print", "overcommit")
+	require.Error(t, err)
+	assert.Contains(t, err.Error(), "unknown hook manager")
 }

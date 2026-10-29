@@ -28,7 +28,9 @@ good-vibes is optional in the sense that it never changes how the repo builds.
 
    That writes `good-vibes.toml`, `AGENTS.md`, the four skills under `.agents/skills/`, symlinks into
    `.claude/skills/`, and the `changes/` and `docs/` folders. Existing files are skipped unless you
-   pass `--force`.
+   pass `--force`. Add `--site mkdocs` or `--site starlight` to write a GitHub Pages site; see
+   [publish the docs site](docs-site.md). To check changes on every commit and push, print a hook snippet;
+   see [git hooks](git-hooks.md).
 
 2. Write a proposal:
 

@@ -7,12 +7,14 @@ import (
 )
 
 func (c *command) checkCmd() *cobra.Command {
+	var fast bool
 	cmd := &cobra.Command{
 		Use:   "check [slug]",
 		Short: "Validate proposals, designs, the Docs rule, and living docs",
 		Long: "Checks one change, or every active change. Also checks living docs and\n" +
 			"warns about stale sources and an out-of-date llms.txt. Exits non-zero when\n" +
-			"an error is found. Warnings are reported but do not fail the command.",
+			"an error is found. Warnings are reported but do not fail the command.\n\n" +
+			"--fast skips the git-based stale scan and the index check, for a commit hook.",
 		Args: cobra.MaximumNArgs(1),
 		RunE: func(_ *cobra.Command, args []string) error {
 			loaded, dir, err := c.load()
@@ -28,6 +30,7 @@ func (c *command) checkCmd() *cobra.Command {
 				Config:     loaded.Config,
 				Changed:    changed,
 				LastChange: lastChange,
+				Fast:       fast,
 			}
 			var findings []check.Finding
 			if len(args) == 1 {
@@ -72,5 +75,6 @@ func (c *command) checkCmd() *cobra.Command {
 			return nil
 		},
 	}
+	cmd.Flags().BoolVar(&fast, "fast", false, "skip the stale scan and the generated index check")
 	return cmd
 }

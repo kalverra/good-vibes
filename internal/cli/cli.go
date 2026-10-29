@@ -98,6 +98,7 @@ func New(app App) *cobra.Command {
 		cmd.implementCmd(),
 		cmd.commitCmd(),
 		cmd.signCmd(),
+		cmd.hooksCmd(),
 		cmd.configCmd(),
 	)
 	return root

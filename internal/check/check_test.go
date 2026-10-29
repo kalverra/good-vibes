@@ -170,3 +170,24 @@ func TestAll(t *testing.T) {
 	assert.Equal(t, filepath.Join(root, "bad", change.ProposalFile), findings[0].Path)
 	assert.Equal(t, check.Error, findings[0].Severity)
 }
+
+func TestDocsFastSkipsIndexAndStale(t *testing.T) {
+	t.Parallel()
+	root := t.TempDir()
+	cfg := config.Config{Docs: config.DocsConfig{
+		Root:  "docs",
+		Types: map[string]config.DocType{"guide": {Dir: "guides"}},
+	}}
+	doc := "---\nid: demo\ntitle: Demo\ntype: guide\nsummary: A doc.\nlast_verified: 2026-10-28\n---\n# Demo\n"
+	require.NoError(t, fsx.WriteFile(filepath.Join(root, "docs", "guides", "demo.md"), []byte(doc)))
+	require.NoError(t, fsx.WriteFile(filepath.Join(root, "docs", "llms.txt"), []byte("stale\n")))
+
+	full, err := check.Docs(check.Options{ProjectDir: root, Config: cfg})
+	require.NoError(t, err)
+	require.Len(t, full, 1)
+	assert.Equal(t, "index", full[0].Rule)
+
+	fast, err := check.Docs(check.Options{ProjectDir: root, Config: cfg, Fast: true})
+	require.NoError(t, err)
+	assert.Empty(t, fast)
+}

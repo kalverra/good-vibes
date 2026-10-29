@@ -64,6 +64,7 @@ That writes:
 - `.agents/skills/` — `propose`, `design`, `implement`, `docs` skills
 - `.claude/skills/` — symlinks to the skills above (with `--harness claude`)
 - `changes/` and `docs/` with the default doc type folders
+- with `--site mkdocs|starlight`: generator config and a GitHub Pages workflow that build from `docs/`
 
 The skills are plain Markdown. Symlinks are used where the harness supports them; good-vibes copies files as a fallback.
 
@@ -81,7 +82,7 @@ works from the design and the binary closes the change.
 | Implement | `good-vibes implement rate-limit-api --mode balanced` | Runs a worker and reviewers in a worktree, task by task |
 | Done | `good-vibes done rate-limit-api` | Writes an ADR into `docs/decisions/` and archives the change |
 
-`good-vibes status` lists every active change. `good-vibes check` validates proposals, designs, the Docs rule, and changed docs; it exits non-zero on errors.
+`good-vibes status` lists every active change. `good-vibes check` validates proposals, designs, the Docs rule, and changed docs; it exits non-zero on errors. `good-vibes hooks print lefthook` (or `pre-commit`, `husky`) prints a snippet that runs the fast check on commit and the full check on push.
 
 ### Orchestrated runs
 
@@ -106,7 +107,9 @@ top = "opus"
 verify = ["go test ./..."]
 ```
 
-See [orchestrated runs](docs/concepts/orchestrated-runs.md) for the loop, checkpoints, and limits.
+See [orchestrated runs](docs/concepts/orchestrated-runs.md) for the loop, checkpoints, and limits. Inside a
+Herdr pane the run also reports its phase, task, and stop reason in the sidebar; see
+[run inside Herdr](docs/guides/herdr.md).
 
 ### Design TODOs
 
@@ -184,6 +187,13 @@ good-vibes docs stale                  # warns when sources moved past last_veri
 
 `docs/llms.txt` is the generated map agents read first. `good-vibes check` warns when it is out of date.
 
+### Publish the docs site
+
+`good-vibes init --site mkdocs` or `--site starlight` writes a starter that reads `docs/` directly and a
+GitHub Pages workflow. The docs stay plain CommonMark; good-vibes has no runtime dependency on the generator.
+After the first push, set Settings → Pages → Source to **GitHub Actions**. See
+[publish the docs site](docs/guides/docs-site.md).
+
 ## Commands
 
 ```
@@ -196,6 +206,7 @@ good-vibes commit      Turn run checkpoints into real commits
 good-vibes sign        Re-sign a run's commits
 good-vibes status      Show change status
 good-vibes check       Validate changes and docs
+good-vibes hooks       Print git hook snippets
 good-vibes done        Write the ADR and archive a change
 good-vibes docs        List, get, lint, index, and check living docs
 good-vibes config      Show merged config and value origins

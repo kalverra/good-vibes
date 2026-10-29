@@ -18,6 +18,7 @@ import (
 	"github.com/kalverra/good-vibes/internal/config"
 	"github.com/kalverra/good-vibes/internal/fsx"
 	"github.com/kalverra/good-vibes/internal/harness"
+	"github.com/kalverra/good-vibes/internal/herdr"
 	"github.com/kalverra/good-vibes/internal/orchestrate"
 )
 
@@ -117,6 +118,25 @@ func (f *fakeHarness) Run(_ context.Context, req harness.Request) (harness.Resul
 	return harness.Result{Session: "worker-session"}, nil
 }
 
+// fakeDisplay records display events.
+type fakeDisplay struct {
+	progress []herdr.Event
+	stopped  []string
+	done     []herdr.Event
+}
+
+func (f *fakeDisplay) Progress(event herdr.Event) {
+	f.progress = append(f.progress, event)
+}
+
+func (f *fakeDisplay) Stopped(_ herdr.Event, reason string) {
+	f.stopped = append(f.stopped, reason)
+}
+
+func (f *fakeDisplay) Done(event herdr.Event) {
+	f.done = append(f.done, event)
+}
+
 // workerCount returns the number of worker turns so far.
 func (f *fakeHarness) workerCount() int {
 	f.mu.Lock()
@@ -214,8 +234,13 @@ func startRun(
 	cfg config.Config,
 	fake *fakeHarness,
 	resume bool,
+	displays ...herdr.Display,
 ) (*orchestrate.Run, string, error) {
 	t.Helper()
+	var display herdr.Display
+	if len(displays) > 0 {
+		display = displays[0]
+	}
 	var out strings.Builder
 	run, err := orchestrate.Start(context.Background(), orchestrate.Options{
 		ProjectDir: dir,
@@ -226,9 +251,10 @@ func startRun(
 		Harness: func(string, harness.Options) (harness.Adapter, error) {
 			return fake, nil
 		},
-		Now:    func() time.Time { return fixedNow },
-		Stdout: &out,
-		Stderr: &out,
+		Now:     func() time.Time { return fixedNow },
+		Display: display,
+		Stdout:  &out,
+		Stderr:  &out,
 	})
 	return run, out.String(), err
 }
@@ -318,6 +344,27 @@ func TestRunNitOnlyApproves(t *testing.T) {
 	assert.Equal(t, 6, fake.workerCount(), "nits do not add rounds")
 }
 
+func TestRunReportsProgressAndDone(t *testing.T) {
+	t.Parallel()
+	dir, cfg := newRunProject(t)
+	fake := &fakeHarness{}
+	display := &fakeDisplay{}
+
+	run, output, err := startRun(t, dir, cfg, fake, false, display)
+	require.NoError(t, err, output)
+	require.Equal(t, orchestrate.Done, run.Status)
+
+	require.NotEmpty(t, display.progress)
+	for _, event := range display.progress {
+		assert.Equal(t, runSlug, event.Change)
+		assert.Equal(t, run.ID, event.Run)
+		assert.Equal(t, "balanced", event.Mode)
+	}
+	require.Len(t, display.done, 1)
+	assert.Equal(t, runSlug, display.done[0].Change)
+	assert.Empty(t, display.stopped)
+}
+
 func TestRunStopsAtMaxRounds(t *testing.T) {
 	t.Parallel()
 	dir, cfg := newRunProject(t)
@@ -328,6 +375,7 @@ func TestRunStopsAtMaxRounds(t *testing.T) {
 	fake.onReviewer = func(_ *fakeHarness, path string) error {
 		return writeVerdict(path, "changes", "- blocker: never good enough")
 	}
+	display := &fakeDisplay{}
 	var out strings.Builder
 	run, err := orchestrate.Start(context.Background(), orchestrate.Options{
 		ProjectDir: dir,
@@ -337,14 +385,19 @@ func TestRunStopsAtMaxRounds(t *testing.T) {
 		Harness: func(string, harness.Options) (harness.Adapter, error) {
 			return fake, nil
 		},
-		Now:    func() time.Time { return fixedNow },
-		Stdout: &out,
+		Now:     func() time.Time { return fixedNow },
+		Display: display,
+		Stdout:  &out,
 	})
 	require.ErrorIs(t, err, orchestrate.ErrStopped)
 	require.NotNil(t, run)
 	assert.Equal(t, orchestrate.Stopped, run.Status)
 	assert.Contains(t, run.StopReason, "max rounds")
 	assert.Equal(t, 2, fake.workerCount())
+
+	require.Len(t, display.stopped, 1)
+	assert.Contains(t, display.stopped[0], "max rounds")
+	assert.Empty(t, display.done)
 
 	stored, loadErr := orchestrate.NewStore(dir).Latest(runSlug)
 	require.NoError(t, loadErr)

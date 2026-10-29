@@ -111,12 +111,17 @@ A run stops on `max_rounds`, a harness error, a per-call timeout (`implement.cal
 limit (`implement.max_run_duration`). `--resume` continues. Progress streams to the terminal, and every worker
 and reviewer turn leaves a transcript under `.good-vibes/runs/<id>/`.
 
+Inside Herdr (`HERDR_ENV=1`) the run also displays its position through `herdr pane report-metadata`: the
+pane title shows `gv <slug>`, and the sidebar shows the phase, task, and round. A stop marks the pane blocked
+with the reason and sends a `herdr notification show` toast. A failed report only prints a warning and never
+changes the run. See [run inside Herdr](../guides/herdr.md).
+
 `good-vibes implement <slug> --mode balanced --print` resolves the mode and prints the roles, rounds, and next
 task without creating a run.
 
 ## Limits
 
-- Headless is the only runner. Herdr panes arrive in a later milestone.
+- Headless is the only runner. The Herdr runner, where agents run in panes, comes in a later milestone.
 - There is no lock file. Do not start two runs for the same change at once.
 - Pushing and opening a pull request are not automated.
 - A long diff is passed to reviewers whole; split a change that outgrows a review.

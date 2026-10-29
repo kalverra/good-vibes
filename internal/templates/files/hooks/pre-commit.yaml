@@ -1,0 +1,15 @@
+# Add to .pre-commit-config.yaml.
+repos:
+  - repo: local
+    hooks:
+      - id: good-vibes-fast
+        name: good-vibes fast check
+        entry: good-vibes check --fast
+        language: system
+        pass_filenames: false
+      - id: good-vibes
+        name: good-vibes check
+        entry: good-vibes check
+        language: system
+        pass_filenames: false
+        stages: [pre-push]

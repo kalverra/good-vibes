@@ -7,6 +7,7 @@ import (
 	"io/fs"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 
 	"github.com/spf13/cobra"
@@ -28,6 +29,7 @@ type initWriter struct {
 
 func (c *command) initCmd() *cobra.Command {
 	var harnesses []string
+	var site string
 	var force bool
 	cmd := &cobra.Command{
 		Use:   "init",
@@ -36,18 +38,24 @@ func (c *command) initCmd() *cobra.Command {
 			"docs folders. Existing files are left alone unless --force is set.",
 		Args: cobra.NoArgs,
 		RunE: func(_ *cobra.Command, _ []string) error {
-			return c.runInit(harnesses, force)
+			return c.runInit(harnesses, site, force)
 		},
 	}
 	cmd.Flags().StringSliceVar(&harnesses, "harness", nil,
 		"also link skills for this harness; supported: "+claudeHarness)
+	cmd.Flags().StringVar(&site, "site", "",
+		"also write a docs site starter; supported: "+strings.Join(templates.SiteNames(), ", "))
 	cmd.Flags().BoolVar(&force, "force", false, "overwrite files that already exist")
 	return cmd
 }
 
 // runInit writes the starter project files.
-func (c *command) runInit(harnesses []string, force bool) error {
+func (c *command) runInit(harnesses []string, site string, force bool) error {
 	if err := validateHarnesses(harnesses); err != nil {
+		return err
+	}
+	starter, err := siteStarter(site)
+	if err != nil {
 		return err
 	}
 	loaded, dir, err := c.load()
@@ -66,7 +74,7 @@ func (c *command) runInit(harnesses []string, force bool) error {
 	if err := w.writeFile(filepath.Join(dir, "AGENTS.md"), templates.TemplateAgents); err != nil {
 		return err
 	}
-	if err := w.ensureGitignore(); err != nil {
+	if err := w.ensureGitignore(starter.Ignore); err != nil {
 		return err
 	}
 	if err := w.writeSkills(); err != nil {
@@ -76,6 +84,9 @@ func (c *command) runInit(harnesses []string, force bool) error {
 		if err := w.linkSkills(claudeHarness); err != nil {
 			return err
 		}
+	}
+	if err := w.writeSite(starter, filepath.Base(dir)); err != nil {
+		return err
 	}
 	if err := w.keepDir(filepath.Join(cfg.ChangesDir(dir), "archive")); err != nil {
 		return err
@@ -96,12 +107,13 @@ func (c *command) runInit(harnesses []string, force bool) error {
 	return nil
 }
 
-// gitignoreEntries are the paths good-vibes owns and git must not see.
+// gitignoreEntries are the paths good-vibes owns and git must not see. A site
+// starter adds its own build folders.
 var gitignoreEntries = []string{".good-vibes/", "good-vibes.local.toml"}
 
 // ensureGitignore keeps runtime state out of commits. It creates the file when
 // it is missing and appends only the entries the project does not have.
-func (w *initWriter) ensureGitignore() error {
+func (w *initWriter) ensureGitignore(extra []string) error {
 	path := filepath.Join(w.dir, ".gitignore")
 	content, err := os.ReadFile(path) //nolint:gosec // project file
 	if err != nil && !errors.Is(err, fs.ErrNotExist) {
@@ -113,9 +125,10 @@ func (w *initWriter) ensureGitignore() error {
 		have[strings.TrimSpace(line)] = true
 	}
 	var missing []string
-	for _, entry := range gitignoreEntries {
+	for _, entry := range slices.Concat(gitignoreEntries, extra) {
 		if !have[entry] {
 			missing = append(missing, entry)
+			have[entry] = true
 		}
 	}
 	if len(missing) == 0 {
@@ -152,6 +165,45 @@ func validateHarnesses(harnesses []string) error {
 	for _, name := range harnesses {
 		if name != claudeHarness {
 			return fmt.Errorf("unsupported harness %q for skill links: init supports %s", name, claudeHarness)
+		}
+	}
+	return nil
+}
+
+// siteStarter resolves an optional --site value before init writes anything.
+func siteStarter(name string) (templates.Site, error) {
+	if name == "" {
+		return templates.Site{}, nil
+	}
+	starter, ok := templates.LookupSite(name)
+	if !ok {
+		return templates.Site{}, fmt.Errorf(
+			"unknown site %q; supported: %s",
+			name,
+			strings.Join(templates.SiteNames(), ", "),
+		)
+	}
+	return starter, nil
+}
+
+// writeSite writes every file of a docs site starter. Existing files are
+// skipped unless force is set.
+func (w *initWriter) writeSite(starter templates.Site, project string) error {
+	if starter.Name == "" {
+		return nil
+	}
+	files, err := templates.SiteFiles(starter.Name)
+	if err != nil {
+		return err
+	}
+	for _, file := range files {
+		content, err := templates.SiteContent(starter.Name, file, project)
+		if err != nil {
+			return err
+		}
+		path := filepath.Join(w.dir, filepath.FromSlash(file))
+		if err := w.writeFileBytes(path, content); err != nil {
+			return err
 		}
 	}
 	return nil

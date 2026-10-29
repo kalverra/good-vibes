@@ -1,0 +1,25 @@
+---
+slug: herdr-display
+status: done
+created: "2026-10-28"
+---
+# Herdr progress and notifications
+
+## Why
+
+An orchestrated run is meant to go unattended. Today its progress exists only in the terminal that started it.
+If that terminal is hidden, or the person switched to another tab, they cannot tell which change is running,
+which phase and task it reached, or why it stopped. Inside Herdr the sidebar already shows that state for
+agents, but good-vibes reports nothing.
+
+## Problem
+
+A run inside Herdr looks like an idle terminal. The only way to see progress is to keep its pane visible, and a
+stopped run waits silently for someone to notice.
+
+## Decision
+
+When `HERDR_ENV=1`, report run progress to the current pane through `herdr pane report-metadata`: change, run,
+phase, task, and state. When a run stops, also send a `herdr notification show` toast with the reason. The
+reports are best-effort: a missing or failing `herdr` command never changes a run's result. Nothing changes
+outside Herdr, and the full herdr runner stays in a later milestone.

@@ -1,0 +1,10 @@
+# Add to lefthook.yml.
+pre-commit:
+  commands:
+    good-vibes:
+      run: good-vibes check --fast
+
+pre-push:
+  commands:
+    good-vibes:
+      run: good-vibes check

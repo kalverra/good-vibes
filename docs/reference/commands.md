@@ -17,8 +17,12 @@ version, which the release stamps into the binary.
 
 | Command | What it does |
 |---|---|
-| `good-vibes init [--harness claude] [--force]` | Writes `good-vibes.toml`, `AGENTS.md`, the skills, and the `changes/` and `docs/` folders |
+| `good-vibes init [--harness claude] [--site mkdocs\|starlight] [--force]` | Writes `good-vibes.toml`, `AGENTS.md`, the skills, the `changes/` and `docs/` folders, and an optional docs site starter |
 | `good-vibes config show [--origin]` | Prints the merged config, or where each value came from |
+
+`--site` writes generator config that reads the existing `docs/` folder, a GitHub Pages workflow, and the
+ignore entries for the generated site. Existing files are skipped unless `--force` is set. It does not write a
+landing page or change doc types. See [publish the docs site](../guides/docs-site.md).
 
 ## Changes
 
@@ -31,7 +35,7 @@ version, which the release stamps into the binary.
 | `good-vibes commit <slug> [--per task\|phase\|squash] [--sign]` | Turns a run's checkpoints into real commits |
 | `good-vibes sign <slug>` | Replays a run's commits with signing on |
 | `good-vibes status [slug]` | Lists active changes, or shows one change's detail |
-| `good-vibes check [slug]` | Validates changes and docs; exits non-zero on errors |
+| `good-vibes check [slug] [--fast]` | Validates changes and docs; exits non-zero on errors |
 | `good-vibes done <slug> [--force]` | Writes the ADR, marks the proposal done, and archives the folder |
 
 `done` refuses to run while tasks are unchecked. `--force` closes the change anyway and replaces an
@@ -64,6 +68,17 @@ keeps the last grouping. Both refuse while a run is `running`.
 
 `docs lint` treats files touched in the working tree as changed. `--all` treats every doc as changed,
 which is what CI should use.
+
+## Git hooks
+
+| Command | What it does |
+|---|---|
+| `good-vibes hooks print [lefthook\|pre-commit\|husky]` | Prints a hook snippet; with no manager, prints all three |
+
+The snippet runs `check --fast` on commit and the full `check` before push. `--fast` skips the git-based
+stale scan and the generated index warning, so it stays quick; structure, the Docs rule, and doc lint still
+run. The command only prints text and never writes `.git/hooks` or a hook manager's config. See
+[git hooks](../guides/git-hooks.md).
 
 ## Exit codes
 
