@@ -1,6 +1,6 @@
 ---
 slug: herdr-runner
-status: designed
+status: done
 created: "2026-10-28"
 ---
 # Run agents in Herdr panes
