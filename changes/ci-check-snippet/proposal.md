@@ -1,6 +1,6 @@
 ---
 slug: ci-check-snippet
-status: designed
+status: implementing
 created: "2026-10-28"
 ---
 # Show the CI check in the hooks guide
