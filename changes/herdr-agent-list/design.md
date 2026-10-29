@@ -14,8 +14,9 @@ herdr agent list
 herdr agent focus gv-r1-3f2a1c
 ```
 
-It explains the name shape: `gv-`, then `w` for the worker or `rN` for reviewer N, then the run hash. The stop
-reason and the transcript names use the same agent.
+It explains the name shape: `gv-`, then `w` for the worker or `rN` for reviewer N, then a short hash of
+the run id. The stop
+reason names the agent the same way. Transcript files are named by phase, task, and round, not by agent.
 
 No code changes. `docs/llms.txt` describes docs by front matter, so the guide's summary does not change.
 
@@ -29,5 +30,5 @@ No code changes. `docs/llms.txt` describes docs by front matter, so the guide's 
 
 ### Phase 1: Guide
 
-- [ ] Add a "Find the agents" section to docs/guides/herdr.md
-- [ ] Docs: update docs/guides/herdr.md and confirm docs/llms.txt needs no change
+- [x] Add a "Find the agents" section to docs/guides/herdr.md
+- [x] Docs: update docs/guides/herdr.md and confirm docs/llms.txt needs no change

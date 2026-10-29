@@ -54,6 +54,20 @@ Each agent is named for its role and run, for example `gv-w-3f2a1c` or `gv-r1-3f
 same panes, so the conversation continues. If a pane is gone, the runner starts a fresh agent; the prompt and
 handoff carry the context the new session needs.
 
+### Find the agents
+
+Ask Herdr for the agents in the session, then jump to one:
+
+```sh
+herdr agent list
+herdr agent focus gv-r1-3f2a1c
+```
+
+A good-vibes agent name has three parts: `gv-`, then `w` for the worker or `rN` for reviewer N, then a short
+hash of the run id. `gv-w-3f2a1c` is the worker and `gv-r2-3f2a1c` is the second reviewer of the same run. The
+stop reason names an agent the same way, so you can paste it into `herdr agent focus`. Run `herdr agent` for the
+full list of commands; Herdr owns them.
+
 ### When an agent blocks
 
 An interactive agent may ask for permission or wait for an answer. This includes a startup dialog, such as a

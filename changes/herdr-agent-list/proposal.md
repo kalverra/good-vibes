@@ -1,6 +1,6 @@
 ---
 slug: herdr-agent-list
-status: designed
+status: implementing
 created: "2026-10-28"
 ---
 # Show how to find a run's agents
