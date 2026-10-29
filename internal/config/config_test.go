@@ -35,6 +35,8 @@ func TestLoadDefaults(t *testing.T) {
 	assert.Equal(t, "docs", got.Config.Docs.Root)
 	assert.Equal(t, "claude", got.Config.DefaultHarness)
 	assert.Equal(t, config.CommitCheckpoint, got.Config.Implement.Commit)
+	assert.Equal(t, config.RunnerHeadless, got.Config.Implement.Runner)
+	assert.Equal(t, config.HerdrSplitRight, got.Config.Implement.HerdrSplit)
 	assert.False(t, got.Config.Flow.RequireAccept)
 	assert.Equal(t, []string{"concept", "decision", "guide", "reference", "runbook"}, got.Config.DocTypeNames())
 	assert.Equal(t, "warn", got.Config.Docs.Lint.Existing)
@@ -145,6 +147,26 @@ func TestLoadRejectsBadCommitMode(t *testing.T) {
 	_, err := config.Load(config.Options{Dir: dir, UserConfigPath: filepath.Join(dir, "absent.toml")})
 	require.Error(t, err)
 	assert.Contains(t, err.Error(), "implement.commit must be")
+}
+
+func TestLoadRejectsBadRunner(t *testing.T) {
+	t.Parallel()
+	dir := t.TempDir()
+	write(t, filepath.Join(dir, config.ProjectFile), "[implement]\nrunner = \"tmux\"\n")
+
+	_, err := config.Load(config.Options{Dir: dir, UserConfigPath: filepath.Join(dir, "absent.toml")})
+	require.Error(t, err)
+	assert.Contains(t, err.Error(), "implement.runner must be")
+}
+
+func TestLoadRejectsBadHerdrSplit(t *testing.T) {
+	t.Parallel()
+	dir := t.TempDir()
+	write(t, filepath.Join(dir, config.ProjectFile), "[implement]\nherdr_split = \"left\"\n")
+
+	_, err := config.Load(config.Options{Dir: dir, UserConfigPath: filepath.Join(dir, "absent.toml")})
+	require.Error(t, err)
+	assert.Contains(t, err.Error(), "implement.herdr_split must be")
 }
 
 func TestLoadRejectsBadLintLevel(t *testing.T) {

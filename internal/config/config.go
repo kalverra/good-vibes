@@ -44,6 +44,10 @@ type ImplementConfig struct {
 	ReviewerSession string `toml:"reviewer_session"`
 	// Commit records approved tasks as checkpoint, unsigned, sign, or none.
 	Commit string `toml:"commit"`
+	// Runner is "headless" or "herdr". Herdr runs agents in panes.
+	Runner string `toml:"runner"`
+	// HerdrSplit is the pane split direction, "right" or "down".
+	HerdrSplit string `toml:"herdr_split"`
 	// CallTimeout bounds one harness turn.
 	CallTimeout string `toml:"call_timeout"`
 	// MaxRunDuration bounds a whole run. Zero or empty means no limit.
@@ -69,6 +73,20 @@ const (
 	CommitUnsigned   = "unsigned"
 	CommitSign       = "sign"
 	CommitNone       = "none"
+)
+
+// Runners decide how a harness turn runs.
+const (
+	// RunnerHeadless spawns a child process per turn.
+	RunnerHeadless = "headless"
+	// RunnerHerdr runs each agent in a Herdr pane.
+	RunnerHerdr = "herdr"
+)
+
+// Herdr split directions for new agent panes.
+const (
+	HerdrSplitRight = "right"
+	HerdrSplitDown  = "down"
 )
 
 // HarnessConfig holds per-harness settings. Tiers map abstract tier names to
@@ -527,6 +545,26 @@ func (c Config) Validate() error {
 		return fmt.Errorf(
 			"implement.reviewer_session must be phase or task, got %q",
 			c.Implement.ReviewerSession,
+		)
+	}
+	switch c.Implement.Runner {
+	case RunnerHeadless, RunnerHerdr:
+	default:
+		return fmt.Errorf(
+			"implement.runner must be %s or %s, got %q",
+			RunnerHeadless,
+			RunnerHerdr,
+			c.Implement.Runner,
+		)
+	}
+	switch c.Implement.HerdrSplit {
+	case HerdrSplitRight, HerdrSplitDown:
+	default:
+		return fmt.Errorf(
+			"implement.herdr_split must be %s or %s, got %q",
+			HerdrSplitRight,
+			HerdrSplitDown,
+			c.Implement.HerdrSplit,
 		)
 	}
 	for _, duration := range []struct {

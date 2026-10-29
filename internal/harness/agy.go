@@ -13,10 +13,27 @@ func (agyAdapter) Name() string {
 
 // Run starts an Antigravity session and waits for it to end.
 func (agyAdapter) Run(ctx context.Context, req Request) (Result, error) {
+	return run(ctx, invocation{
+		bin:     "agy",
+		args:    agyArgs(req, req.Prompt),
+		capture: req.Mode == Batch,
+	}, req)
+}
+
+// Start builds the command for the interactive Antigravity UI without a
+// prompt.
+func (agyAdapter) Start(req Request) (Command, error) {
+	req.Mode = Interactive
+	return Command{Bin: "agy", Args: agyArgs(req, "")}, nil
+}
+
+// agyArgs builds the argv for a session. An empty interactive prompt starts
+// the UI without submitting a turn.
+func agyArgs(req Request, prompt string) []string {
 	args := make([]string, 0, 10)
 	if req.Mode == Batch {
 		args = append(args, "-p", "--output-format", "json")
-	} else {
+	} else if prompt != "" {
 		args = append(args, "--prompt-interactive")
 	}
 	if req.Model != "" {
@@ -26,8 +43,10 @@ func (agyAdapter) Run(ctx context.Context, req Request) (Result, error) {
 		args = append(args, "--conversation", req.Session)
 	}
 	args = append(args, agyPermissionArgs(req.Permissions)...)
-	args = append(args, req.Prompt)
-	return run(ctx, invocation{bin: "agy", args: args, capture: req.Mode == Batch}, req)
+	if prompt != "" {
+		args = append(args, prompt)
+	}
+	return args
 }
 
 // agyPermissionArgs maps permissions onto Antigravity's flags.

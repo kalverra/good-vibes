@@ -227,6 +227,95 @@ func TestAgyInteractiveYolo(t *testing.T) { //nolint:paralleltest // uses PATH
 	}, readArgs(t, binDir))
 }
 
+func TestStartCommands(t *testing.T) {
+	t.Parallel()
+	tests := []struct {
+		name   string
+		lookup string
+		opts   harness.Options
+		req    harness.Request
+		want   harness.Command
+	}{
+		{
+			name:   "claude read-only",
+			lookup: "claude",
+			req: harness.Request{
+				Mode: harness.Batch, Model: "top", Session: "old", Permissions: harness.ReadOnly,
+			},
+			want: harness.Command{
+				Bin:  "claude",
+				Args: []string{"--model", "top", "--resume", "old", "--permission-mode", "plan"},
+			},
+		},
+		{
+			name:   "claude yolo",
+			lookup: "claude",
+			req:    harness.Request{Permissions: harness.Yolo},
+			want: harness.Command{
+				Bin:  "claude",
+				Args: []string{"--dangerously-skip-permissions"},
+			},
+		},
+		{
+			name:   "claude edit has no permission flag",
+			lookup: "claude",
+			req:    harness.Request{Permissions: harness.Edit},
+			want:   harness.Command{Bin: "claude", Args: []string{}},
+		},
+		{
+			name:   "opencode read-only agent",
+			lookup: "opencode",
+			opts:   harness.Options{ReadOnlyAgent: "review"},
+			req:    harness.Request{Model: "small", Permissions: harness.ReadOnly},
+			want: harness.Command{
+				Bin:  "opencode",
+				Args: []string{"--model", "small", "--agent", "review"},
+			},
+		},
+		{
+			name:   "opencode yolo",
+			lookup: "opencode",
+			req:    harness.Request{Permissions: harness.Yolo},
+			want:   harness.Command{Bin: "opencode", Args: []string{"--auto"}},
+		},
+		{
+			name:   "agy read-only",
+			lookup: "agy",
+			req:    harness.Request{Model: "g", Session: "c0", Permissions: harness.ReadOnly},
+			want: harness.Command{
+				Bin:  "agy",
+				Args: []string{"--model", "g", "--conversation", "c0", "--mode", "plan"},
+			},
+		},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+			adapter, err := harness.Lookup(tt.lookup, tt.opts)
+			require.NoError(t, err)
+			starter, ok := adapter.(harness.Starter)
+			require.True(t, ok, "%s should start an interactive session", tt.lookup)
+			got, err := starter.Start(tt.req)
+			require.NoError(t, err)
+			assert.Equal(t, tt.want, got)
+		})
+	}
+}
+
+func TestStartRejectsGenericAndNeedsReadOnlyAgent(t *testing.T) {
+	t.Parallel()
+	generic, err := harness.Lookup("generic", harness.Options{Command: []string{"agent", "{prompt}"}})
+	require.NoError(t, err)
+	_, ok := generic.(harness.Starter)
+	assert.False(t, ok, "generic has no Herdr agent kind")
+
+	opencode, err := harness.Lookup("opencode", harness.Options{})
+	require.NoError(t, err)
+	_, err = opencode.(harness.Starter).Start(harness.Request{Permissions: harness.ReadOnly})
+	require.Error(t, err)
+	assert.Contains(t, err.Error(), "harness.opencode.readonly_agent")
+}
+
 func TestGenericExpandsTemplate(t *testing.T) { //nolint:paralleltest // uses PATH
 	requireUnix(t)
 	binDir := t.TempDir()

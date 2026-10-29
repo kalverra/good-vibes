@@ -66,9 +66,15 @@ type Request struct {
 	Session string
 	// Permissions selects how much the session may do.
 	Permissions Permissions
-	Stdin       io.Reader
-	Stdout      io.Writer
-	Stderr      io.Writer
+	// Role identifies the orchestrated role, for example worker or reviewer-1.
+	// Runners that host sessions in a terminal use it to keep one agent per role.
+	Role string
+	// ResumePending reports that Role's last turn was still running when the run
+	// stopped. A hosting runner waits for that turn instead of sending Prompt again.
+	ResumePending bool
+	Stdin         io.Reader
+	Stdout        io.Writer
+	Stderr        io.Writer
 }
 
 // Result is how a session ended. ExitCode is zero for a clean exit. Session is
@@ -76,6 +82,11 @@ type Request struct {
 type Result struct {
 	ExitCode int
 	Session  string
+	// Blocked reports that the agent is waiting for a person. The run stops so
+	// someone can answer it; ResumePending continues the same turn.
+	Blocked bool
+	// Agent names the agent or pane a person should look at when Blocked.
+	Agent string
 }
 
 // Options are the per-harness settings from config.
@@ -105,6 +116,19 @@ type Adapter interface {
 	// Run starts a session and blocks until it ends. A session that cannot
 	// start returns an error; a non-zero exit is reported in Result.
 	Run(ctx context.Context, req Request) (Result, error)
+}
+
+// Command is one harness argv ready to execute.
+type Command struct {
+	Bin  string
+	Args []string
+}
+
+// Starter builds the command that starts or resumes an interactive session
+// without a prompt. A runner that hosts agents in a terminal, such as Herdr,
+// uses it instead of Run. A harness without Starter cannot be hosted that way.
+type Starter interface {
+	Start(req Request) (Command, error)
 }
 
 // ErrUnsupported reports a harness name this release does not know.

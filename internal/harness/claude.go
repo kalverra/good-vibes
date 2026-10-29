@@ -14,6 +14,23 @@ func (claudeAdapter) Name() string {
 
 // Run starts a Claude Code session and waits for it to end.
 func (claudeAdapter) Run(ctx context.Context, req Request) (Result, error) {
+	return run(ctx, invocation{
+		bin:     "claude",
+		args:    claudeArgs(req, req.Prompt),
+		capture: req.Mode == Batch,
+	}, req)
+}
+
+// Start builds the command for an interactive Claude Code session without a
+// prompt.
+func (claudeAdapter) Start(req Request) (Command, error) {
+	req.Mode = Interactive
+	return Command{Bin: "claude", Args: claudeArgs(req, "")}, nil
+}
+
+// claudeArgs builds the argv for a session. An empty prompt starts the
+// interactive UI without submitting a turn.
+func claudeArgs(req Request, prompt string) []string {
 	args := make([]string, 0, 10)
 	if req.Mode == Batch {
 		args = append(args, "-p", "--output-format", "json")
@@ -25,8 +42,10 @@ func (claudeAdapter) Run(ctx context.Context, req Request) (Result, error) {
 		args = append(args, "--resume", req.Session)
 	}
 	args = append(args, claudePermissionArgs(req.Permissions, req.Mode)...)
-	args = append(args, req.Prompt)
-	return run(ctx, invocation{bin: "claude", args: args, capture: req.Mode == Batch}, req)
+	if prompt != "" {
+		args = append(args, prompt)
+	}
+	return args
 }
 
 // claudePermissionArgs maps permissions onto Claude Code's flags. Print mode

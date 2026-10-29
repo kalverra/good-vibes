@@ -33,6 +33,11 @@ reviewer_session = "phase"
 # How a run records approved tasks: checkpoint (hidden refs only), unsigned
 # (also a real unsigned commit), sign (also a signed commit), or none.
 commit = "checkpoint"
+# headless spawns a child process per turn. herdr runs each agent in a pane and
+# needs good-vibes to run inside Herdr.
+runner = "headless"
+# Direction for new agent panes when runner = "herdr": right or down.
+herdr_split = "right"
 # One harness turn. A timeout stops the run and keeps it resumable.
 call_timeout = "30m"
 # A whole run. "0s" means no limit.
