@@ -35,4 +35,4 @@ No code changes. The guide remains the only file.
 ### Phase 1: CI example
 
 - [x] Add the GitHub Actions example to docs/guides/git-hooks.md
-- [ ] Docs: update docs/guides/git-hooks.md and regenerate docs/llms.txt
+- [x] Docs: update docs/guides/git-hooks.md and regenerate docs/llms.txt

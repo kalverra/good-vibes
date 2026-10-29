@@ -2,8 +2,8 @@
 id: git-hooks
 title: Git hooks
 type: guide
-summary: Print a lefthook, pre-commit, or husky snippet that checks changes on commit and push.
-tags: [hooks, git, checks, lefthook, pre-commit, husky]
+summary: Print a lefthook, pre-commit, or husky snippet that checks changes on commit and push, and run the full check in GitHub Actions.
+tags: [hooks, git, checks, lefthook, pre-commit, husky, ci, github-actions]
 related: [commands, getting-started]
 sources: ["internal/cli/hooks.go", "internal/templates/files/hooks/**"]
 last_verified: 2026-10-28
