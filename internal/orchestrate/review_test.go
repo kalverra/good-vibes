@@ -35,7 +35,7 @@ reviewer: claude:top
 
 - nit: rename the helper
 `)
-	verdict, err := parseVerdict(approve, "fallback")
+	verdict, err := ParseVerdict(approve, "fallback")
 	require.NoError(t, err)
 	assert.True(t, verdict.Approved)
 	assert.Equal(t, "claude:top", verdict.Reviewer)
@@ -51,7 +51,7 @@ verdict: changes
 - BLOCKER: docs missing
 - Nit: naming
 `)
-	verdict, err = parseVerdict(changes, "fallback")
+	verdict, err = ParseVerdict(changes, "fallback")
 	require.NoError(t, err)
 	assert.False(t, verdict.Approved)
 	assert.Equal(t, "fallback", verdict.Reviewer)
@@ -63,7 +63,7 @@ verdict: approve
 ---
 - blocker: still wrong
 `)
-	verdict, err = parseVerdict(blockedApproval, "fallback")
+	verdict, err = ParseVerdict(blockedApproval, "fallback")
 	require.NoError(t, err)
 	assert.False(t, verdict.Approved, "a blocker overrides an approve")
 
@@ -72,16 +72,16 @@ verdict: changes
 ---
 Please fix it.
 `)
-	verdict, err = parseVerdict(unlabeled, "fallback")
+	verdict, err = ParseVerdict(unlabeled, "fallback")
 	require.NoError(t, err)
 	assert.Len(t, verdict.Blockers, 1, "changes must have at least one blocker")
 
 	invalid := writeTestFile(t, filepath.Join(dir, "invalid.md"), "---\nverdict: maybe\n---\n")
-	_, err = parseVerdict(invalid, "fallback")
+	_, err = ParseVerdict(invalid, "fallback")
 	require.Error(t, err)
 	assert.Contains(t, err.Error(), "approve or changes")
 
-	_, err = parseVerdict(filepath.Join(dir, "missing.md"), "fallback")
+	_, err = ParseVerdict(filepath.Join(dir, "missing.md"), "fallback")
 	require.Error(t, err)
 }
 

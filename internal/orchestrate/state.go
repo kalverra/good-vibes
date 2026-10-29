@@ -64,6 +64,8 @@ type Run struct {
 	BranchHead string `json:"branch_head,omitempty"`
 	// Round counts attempts at the current task, starting at 1.
 	Round int `json:"round"`
+	// Verify is the last recorded verify result: "passed" or "failed: <reason>".
+	Verify string `json:"verify,omitempty"`
 	// Started and Updated are RFC 3339 times.
 	Started string `json:"started"`
 	Updated string `json:"updated"`
@@ -259,6 +261,11 @@ func (s *Store) Unfinished(slug string) (*Run, bool, error) {
 		return nil, false, nil
 	}
 	return run, true, nil
+}
+
+// List returns every run in the store, oldest first.
+func (s *Store) List() ([]*Run, error) {
+	return s.list()
 }
 
 // list reads every run in the store, skipping folders without a state file.

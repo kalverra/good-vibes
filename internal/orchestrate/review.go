@@ -26,9 +26,9 @@ type Verdict struct {
 	Path string
 }
 
-// parseVerdict reads a reviewer's verdict file. The front matter must say
+// ParseVerdict reads a reviewer's verdict file. The front matter must say
 // approve or changes; findings are lines labeled blocker or nit.
-func parseVerdict(path, fallbackReviewer string) (Verdict, error) {
+func ParseVerdict(path, fallbackReviewer string) (Verdict, error) {
 	content, err := os.ReadFile(path) //nolint:gosec // path is built from the run folder
 	if err != nil {
 		return Verdict{}, fmt.Errorf("read verdict: %w", err)
@@ -125,7 +125,7 @@ func blockers(verdicts []Verdict) []string {
 // requireVerdict reads a verdict or turns a missing or malformed file into a
 // blocker, so a task goes back instead of being approved on silence.
 func requireVerdict(path, reviewer string) Verdict {
-	verdict, err := parseVerdict(path, reviewer)
+	verdict, err := ParseVerdict(path, reviewer)
 	if err == nil {
 		return verdict
 	}

@@ -1,0 +1,241 @@
+// Package watch builds a read-only view of one orchestrated run from its state
+// and files. It never changes a run.
+package watch
+
+import (
+	"fmt"
+	"os"
+	"path/filepath"
+	"sort"
+	"strings"
+	"time"
+
+	"github.com/kalverra/good-vibes/internal/change"
+	"github.com/kalverra/good-vibes/internal/config"
+	"github.com/kalverra/good-vibes/internal/orchestrate"
+)
+
+// defaultTail is how many log lines a snapshot keeps when none is requested.
+const defaultTail = 12
+
+// Snapshot is one reading of a run and its files.
+type Snapshot struct {
+	Change     string
+	RunID      string
+	Mode       string
+	Status     orchestrate.Status
+	StopReason string
+	// Pending is the role whose turn is blocked, if any.
+	Pending  string
+	Branch   string
+	Worktree string
+	// Position is the run's next phase and task.
+	Phase     int
+	PhaseName string
+	Task      int
+	TaskText  string
+	// TasksDone and TasksTotal come from the design's TODO.
+	TasksDone  int
+	TasksTotal int
+	// Round and MaxRounds are the attempt and its limit.
+	Round     int
+	MaxRounds int
+	// Verify is the last recorded verify result.
+	Verify string
+	// Checkpoints counts approved-task snapshots.
+	Checkpoints int
+	// Updated is when the state was last saved.
+	Updated time.Time
+	// LogName is the newest transcript and Log is its tail.
+	LogName string
+	Log     []string
+	// Review is the newest reviewer verdict, if any.
+	Review *Review
+	// Nits are reviewer notes saved for the handoff.
+	Nits []string
+}
+
+// Review is the newest reviewer verdict found in the run folder.
+type Review struct {
+	File     string
+	Reviewer string
+	Approved bool
+	Blockers int
+	Nits     int
+	// Broken is set when the file has no readable verdict.
+	Broken bool
+}
+
+// Load reads one run and the files the dashboard shows. An empty runID watches
+// the newest run for slug. A missing log, review, or design leaves that part
+// empty; a missing run is an error.
+func Load(
+	cfg config.Config,
+	projectDir, slug, runID string,
+	lines int,
+) (*Snapshot, error) {
+	runs := orchestrate.NewStore(projectDir)
+	var run *orchestrate.Run
+	var err error
+	if runID == "" {
+		run, err = runs.Latest(slug)
+	} else {
+		run, err = runs.Load(runID)
+	}
+	if err != nil {
+		return nil, err
+	}
+	if slug != "" && run.Slug != slug {
+		return nil, fmt.Errorf("run %s belongs to %q, not %q", run.ID, run.Slug, slug)
+	}
+	if lines <= 0 {
+		lines = defaultTail
+	}
+
+	snapshot := &Snapshot{
+		Change:      run.Slug,
+		RunID:       run.ID,
+		Mode:        run.Mode,
+		Status:      run.Status,
+		StopReason:  run.StopReason,
+		Pending:     run.Pending,
+		Branch:      run.Branch,
+		Worktree:    run.Worktree,
+		Phase:       run.Phase,
+		Task:        run.Task,
+		Round:       run.Round,
+		Verify:      run.Verify,
+		Checkpoints: len(run.Checkpoints),
+		Nits:        append([]string(nil), run.Nits...),
+	}
+	if updated, err := time.Parse(time.RFC3339, run.Updated); err == nil {
+		snapshot.Updated = updated
+	}
+	if mode, err := orchestrate.ResolveMode(cfg, run.Mode); err == nil {
+		snapshot.MaxRounds = mode.MaxRounds
+	}
+	loadPosition(cfg, projectDir, run, snapshot)
+
+	runDir := runs.Dir(run.ID)
+	snapshot.LogName, snapshot.Log = loadLog(runDir, lines)
+	snapshot.Review = loadReview(runDir)
+	return snapshot, nil
+}
+
+// loadPosition fills the design-derived fields, preferring the run worktree.
+func loadPosition(cfg config.Config, projectDir string, run *orchestrate.Run, snapshot *Snapshot) {
+	stores := make([]*change.Store, 0, 2)
+	if run.Worktree != "" {
+		stores = append(stores, change.NewStore(cfg.ChangesDir(run.Worktree)))
+	}
+	stores = append(stores, change.NewStore(cfg.ChangesDir(projectDir)))
+	for _, store := range stores {
+		ch, err := store.Get(run.Slug)
+		if err != nil {
+			continue
+		}
+		design, err := ch.LoadDesign()
+		if err != nil {
+			continue
+		}
+		todo, err := design.Todo()
+		if err != nil {
+			continue
+		}
+		snapshot.TasksDone, snapshot.TasksTotal = todo.Counts()
+		for _, phase := range todo.Phases {
+			if phase.Number != snapshot.Phase {
+				continue
+			}
+			snapshot.PhaseName = phase.Name
+			if snapshot.Task >= 1 && snapshot.Task <= len(phase.Tasks) {
+				snapshot.TaskText = phase.Tasks[snapshot.Task-1].Text
+			}
+			return
+		}
+		return
+	}
+}
+
+// loadLog reads the tail of the newest transcript in the run folder.
+func loadLog(runDir string, lines int) (string, []string) {
+	name, path := newest(runDir, func(name string) bool {
+		return strings.HasSuffix(name, ".log")
+	})
+	if path == "" {
+		return "", nil
+	}
+	content, err := os.ReadFile(path) //nolint:gosec // path is inside the run folder
+	if err != nil {
+		return name, nil
+	}
+	all := strings.Split(strings.TrimRight(string(content), "\n"), "\n")
+	if len(all) > lines {
+		all = all[len(all)-lines:]
+	}
+	if len(all) == 1 && all[0] == "" {
+		return name, nil
+	}
+	return name, all
+}
+
+// loadReview parses the newest reviewer verdict in the run folder.
+func loadReview(runDir string) *Review {
+	name, path := newest(runDir, func(name string) bool {
+		return (strings.HasPrefix(name, "review-") || strings.HasPrefix(name, "handoff-")) &&
+			strings.HasSuffix(name, ".md")
+	})
+	if path == "" {
+		return nil
+	}
+	verdict, err := orchestrate.ParseVerdict(path, "")
+	review := &Review{File: name}
+	if err != nil {
+		review.Broken = true
+		return review
+	}
+	review.Reviewer = verdict.Reviewer
+	review.Approved = verdict.Approved
+	review.Blockers = len(verdict.Blockers)
+	review.Nits = len(verdict.Nits)
+	return review
+}
+
+// newest returns the name and path of the newest file in dir that matches. It
+// walks only the top level; a missing folder has no files.
+func newest(dir string, match func(string) bool) (string, string) {
+	entries, err := os.ReadDir(dir)
+	if err != nil {
+		return "", ""
+	}
+	type candidate struct {
+		name    string
+		path    string
+		modTime time.Time
+	}
+	var found []candidate
+	for _, entry := range entries {
+		if entry.IsDir() || !match(entry.Name()) {
+			continue
+		}
+		info, err := entry.Info()
+		if err != nil {
+			continue
+		}
+		found = append(found, candidate{
+			name:    entry.Name(),
+			path:    filepath.Join(dir, entry.Name()),
+			modTime: info.ModTime(),
+		})
+	}
+	if len(found) == 0 {
+		return "", ""
+	}
+	sort.Slice(found, func(i, j int) bool {
+		if found[i].modTime.Equal(found[j].modTime) {
+			return found[i].name > found[j].name
+		}
+		return found[i].modTime.After(found[j].modTime)
+	})
+	return found[0].name, found[0].path
+}

@@ -144,6 +144,11 @@ func (r *runner) feedback() string {
 // runVerify runs the project's verify commands in the worktree.
 func (r *runner) runVerify(ctx context.Context) VerifyResult {
 	verification := verify(ctx, r.worktree.Dir, r.opts.Config.Implement.Verify)
+	if verification.Passed {
+		r.run.Verify = "passed"
+	} else {
+		r.run.Verify = "failed: " + verification.Failed
+	}
 	if err := fsx.WriteFile(
 		filepath.Join(r.runs.Dir(r.run.ID), fmt.Sprintf("verify-r%d.log", r.run.Round)),
 		[]byte(verification.Output),

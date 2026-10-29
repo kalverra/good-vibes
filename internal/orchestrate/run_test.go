@@ -441,6 +441,10 @@ func TestRunVerifyFailureSendsFeedback(t *testing.T) {
 
 	feedback := readDesign(t, filepath.Join(dir, ".good-vibes", "runs", run.ID, "verify-r1.log"))
 	assert.Contains(t, feedback, "$ test -f pass.txt")
+
+	stored, loadErr := orchestrate.NewStore(dir).Latest(runSlug)
+	require.NoError(t, loadErr)
+	assert.Equal(t, "passed", stored.Verify)
 }
 
 func TestRunResetsTicksAndCommits(t *testing.T) {
