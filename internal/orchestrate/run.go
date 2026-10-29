@@ -591,7 +591,30 @@ func (r *runner) endPhase(ctx context.Context, design *change.Design, phase chan
 			r.run.Nits = append(r.run.Nits, fmt.Sprintf("phase %d handoff: %s", phase.Number, nit))
 		}
 	}
+	if err := r.checkpointHandoff(phase); err != nil {
+		return err
+	}
 	return r.save()
+}
+
+// checkpointHandoff folds the handoff and phase-end design edits into the
+// phase's last checkpoint, so a replay carries them onto the branch. Without
+// it the final phase's handoff stays only in the worktree.
+func (r *runner) checkpointHandoff(phase change.Phase) error {
+	if len(r.run.Checkpoints) == 0 {
+		return nil
+	}
+	last := &r.run.Checkpoints[len(r.run.Checkpoints)-1]
+	if last.Phase != phase.Number {
+		return nil
+	}
+	snapshot, err := r.worktree.Snapshot(last.Ref, last.Message)
+	if err != nil {
+		return fmt.Errorf("checkpoint phase %d handoff: %w", phase.Number, err)
+	}
+	last.Commit = snapshot.Commit
+	last.Tree = snapshot.Tree
+	return nil
 }
 
 // runLog is the binary's record appended to every phase handoff.

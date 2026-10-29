@@ -93,7 +93,8 @@ files stay in the main tree.
 
 At a phase end the worker writes `handoffs/phase-<n>.md`, and reviewers check it. The binary appends a run log
 with the mode, checkpoints, verify result, rounds, and nits. The worker may correct the design where reality
-diverged.
+diverged. The binary then re-snapshots the phase's last checkpoint, so the handoff, run log, and design
+corrections reach the branch when the run is replayed.
 
 Checkpoints are hidden refs, so a walk-away run never needs a signing key. After the run:
 

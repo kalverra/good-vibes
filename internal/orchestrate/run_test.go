@@ -566,3 +566,18 @@ func gitOutput(t *testing.T, dir string, args ...string) string {
 	require.NoError(t, err, "git %s", strings.Join(args, " "))
 	return strings.TrimSpace(string(out))
 }
+
+func TestRunCheckpointCarriesPhaseHandoffs(t *testing.T) {
+	t.Parallel()
+	dir, cfg := newRunProject(t)
+	fake := &fakeHarness{}
+
+	run, output, err := startRun(t, dir, cfg, fake, false)
+	require.NoError(t, err, output)
+	require.NotEmpty(t, run.Checkpoints)
+
+	last := run.Checkpoints[len(run.Checkpoints)-1]
+	files := gitOutput(t, dir, "ls-tree", "-r", "--name-only", last.Commit)
+	assert.Contains(t, files, "changes/rate-limit-api/handoffs/phase-1.md")
+	assert.Contains(t, files, "changes/rate-limit-api/handoffs/phase-2.md")
+}
