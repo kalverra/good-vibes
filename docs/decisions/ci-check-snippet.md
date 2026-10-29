@@ -1,7 +1,9 @@
 ---
-slug: ci-check-snippet
-status: implementing
-created: "2026-10-28"
+id: adr-ci-check-snippet
+title: Show the CI check in the hooks guide
+type: decision
+summary: Add a short GitHub Actions example to the git hooks guide.
+last_verified: "2026-10-28"
 ---
 # Show the CI check in the hooks guide
 

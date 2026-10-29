@@ -13,7 +13,7 @@ use one of those without adding a new install path.
 
 Add one section to `docs/guides/git-hooks.md` with a complete GitHub Actions job:
 
-- check out the repo;
+- check out the repo with full history, so the stale scan can read it;
 - set up Go from `go.mod`;
 - install good-vibes with `go install ...@latest`, or a pinned version when the repo pins one;
 - run `go test ./...` and `good-vibes check`.
@@ -22,7 +22,7 @@ The example runs the full check, not `--fast`, so stale sources and the generate
 way as the pre-push hook. It uses Go rather than Homebrew because CI starts clean and the install is already
 documented.
 
-No code changes. The guide remains the only file.
+No code changes. The guide is the only hand-written file; `docs/llms.txt` is regenerated from its summary.
 
 ## Risks
 
