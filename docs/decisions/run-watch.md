@@ -1,7 +1,9 @@
 ---
-slug: run-watch
-status: designed
-created: "2026-10-28"
+id: adr-run-watch
+title: Watch a run in the terminal
+type: decision
+summary: 'Add `good-vibes watch [slug]`: a read-only terminal dashboard for one run.'
+last_verified: "2026-10-28"
 ---
 # Watch a run in the terminal
 
