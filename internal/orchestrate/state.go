@@ -69,6 +69,9 @@ type Run struct {
 	Updated string `json:"updated"`
 	// Sessions holds the worker and reviewer session ids by role.
 	Sessions map[string]string `json:"sessions,omitempty"`
+	// Pending is the role whose turn was blocked when the run stopped. A resume
+	// settles that turn instead of sending its prompt again.
+	Pending string `json:"pending,omitempty"`
 	// Checkpoints are the hidden refs written for approved tasks.
 	Checkpoints []Checkpoint `json:"checkpoints,omitempty"`
 	// CommitPer remembers the grouping of the last real commit.

@@ -17,6 +17,7 @@ import (
 	"github.com/kalverra/good-vibes/internal/harness"
 	"github.com/kalverra/good-vibes/internal/herdr"
 	"github.com/kalverra/good-vibes/internal/implement"
+	herdrrunner "github.com/kalverra/good-vibes/internal/runner"
 )
 
 // ErrStopped reports a run that stopped and can resume.
@@ -168,6 +169,7 @@ type runner struct {
 	worktree  *gitx.Worktree
 	worker    harness.Adapter
 	reviewers []harness.Adapter
+	turns     *herdrrunner.Runner
 
 	callTimeout time.Duration
 	maxDuration time.Duration
@@ -275,15 +277,38 @@ func (r *runner) setup(repo *gitx.Repo, resume bool) error {
 
 // resolveAdapters looks up the worker and reviewer adapters once.
 func (r *runner) resolveAdapters(cfg config.Config) error {
+	if cfg.Implement.Runner == config.RunnerHerdr {
+		turns, err := herdrrunner.New(herdrrunner.Options{
+			Worktree: r.worktree.Dir,
+			RunID:    r.run.ID,
+			Split:    cfg.Implement.HerdrSplit,
+			Environ:  r.opts.Environ,
+			Stderr:   r.opts.Stderr,
+		})
+		if err != nil {
+			return err
+		}
+		r.turns = turns
+		r.report("runner: herdr (agent panes split %s)", cfg.Implement.HerdrSplit)
+	}
+
 	worker, err := r.opts.Harness(r.mode.Worker.Harness, harnessOptions(cfg, r.mode.Worker.Harness))
+	if err != nil {
+		return err
+	}
+	worker, err = r.wrapAdapter(worker, "worker")
 	if err != nil {
 		return err
 	}
 	r.worker = worker
 	r.reportRole("worker", r.mode.Worker)
 	reviewers := make([]harness.Adapter, 0, len(r.mode.Reviewers))
-	for _, role := range r.mode.Reviewers {
+	for i, role := range r.mode.Reviewers {
 		adapter, err := r.opts.Harness(role.Harness, harnessOptions(cfg, role.Harness))
+		if err != nil {
+			return err
+		}
+		adapter, err = r.wrapAdapter(adapter, fmt.Sprintf("reviewer-%d", i+1))
 		if err != nil {
 			return err
 		}
@@ -295,6 +320,15 @@ func (r *runner) resolveAdapters(cfg config.Config) error {
 		r.report("warning: permissions = yolo; the worker skips harness permission checks")
 	}
 	return nil
+}
+
+// wrapAdapter sends an adapter's turns to a Herdr pane when the run uses the
+// Herdr runner.
+func (r *runner) wrapAdapter(adapter harness.Adapter, role string) (harness.Adapter, error) {
+	if r.turns == nil {
+		return adapter, nil
+	}
+	return r.turns.Wrap(adapter, role)
 }
 
 // loop walks phases and tasks until it finishes or stops.
@@ -688,11 +722,42 @@ func (r *runner) startPhase(phase change.Phase) {
 	r.run.Task = 1
 	r.run.Round = 1
 	r.run.TaskText = ""
+	r.run.Pending = ""
 	for key := range r.run.Sessions {
 		if strings.HasPrefix(key, "worker") || strings.HasPrefix(key, "reviewer") {
 			delete(r.run.Sessions, key)
 		}
 	}
+}
+
+// resumePending reports whether a role's last turn was still in flight when
+// the run stopped.
+func (r *runner) resumePending(role string) bool {
+	return r.opts.Resume && r.run.Pending == role
+}
+
+// clearPending drops a pending turn marker and saves it, so a later crash
+// cannot settle the same turn twice.
+func (r *runner) clearPending(role string) error {
+	if r.run.Pending != role {
+		return nil
+	}
+	r.run.Pending = ""
+	return r.save()
+}
+
+// stopBlocked records the role whose agent needs a person, then stops.
+func (r *runner) stopBlocked(role, agent string) error {
+	r.run.Pending = role
+	target := role
+	if agent != "" {
+		target = fmt.Sprintf("%s in Herdr agent %s", role, agent)
+	}
+	return r.stop(fmt.Sprintf(
+		"%s is blocked; answer it in its pane, then run `good-vibes implement %s --resume`",
+		target,
+		r.opts.Slug,
+	))
 }
 
 // stop marks the run stopped and returns a resumable error.

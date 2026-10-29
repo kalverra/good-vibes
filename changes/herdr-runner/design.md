@@ -106,11 +106,11 @@ them. A new run id yields new agent names, so panes never join an old conversati
 
 ### Phase 3: Orchestrate wiring
 
-- [ ] Add `Run.Pending` and pass the role and resume-pending flag into harness requests
-- [ ] Wrap worker and reviewer adapters when `implement.runner = "herdr"`
-- [ ] Stop with the pane named when a turn blocks; clear pending after a successful turn
-- [ ] Test blocked, resume-pending, and clearing pending with a fake adapter
-- [ ] Docs: update docs/concepts/orchestrated-runs.md
+- [x] Add `Run.Pending` and pass the role and resume-pending flag into harness requests
+- [x] Wrap worker and reviewer adapters when `implement.runner = "herdr"`
+- [x] Stop with the pane named when a turn blocks; clear pending after a successful turn
+- [x] Test blocked, resume-pending, and clearing pending with a fake adapter
+- [x] Docs: update docs/concepts/orchestrated-runs.md
 
 ### Phase 4: Guide and reference
 

@@ -46,16 +46,24 @@ func (r *runner) workerTurn(
 func (r *runner) runWorker(ctx context.Context, prompt, logName string) error {
 	role := r.mode.Worker
 	req := harness.Request{
-		Dir:         r.worktree.Dir,
-		Prompt:      prompt,
-		Mode:        harness.Batch,
-		Model:       harnessOptions(r.opts.Config, role.Harness).Model(role.Tier),
-		Session:     r.run.Sessions["worker"],
-		Permissions: r.workerPermissions(),
+		Dir:           r.worktree.Dir,
+		Prompt:        prompt,
+		Mode:          harness.Batch,
+		Model:         harnessOptions(r.opts.Config, role.Harness).Model(role.Tier),
+		Session:       r.run.Sessions["worker"],
+		Permissions:   r.workerPermissions(),
+		Role:          "worker",
+		ResumePending: r.resumePending("worker"),
 	}
 	result, err := r.callHarness(ctx, r.worker, req, "worker", logName, true)
 	if err != nil {
 		return r.stop(err.Error())
+	}
+	if result.Blocked {
+		return r.stopBlocked("worker", result.Agent)
+	}
+	if err := r.clearPending("worker"); err != nil {
+		return err
 	}
 	if result.Session != "" {
 		r.run.Sessions["worker"] = result.Session
@@ -178,6 +186,7 @@ func (r *runner) review(
 		turns = append(turns, reviewerTurn{
 			adapter:     adapter,
 			reviewer:    role.String(),
+			roleKey:     fmt.Sprintf("reviewer-%d", i+1),
 			path:        path,
 			archivePath: filepath.Join(r.runs.Dir(r.run.ID), name),
 			sessionKey:  r.reviewerSessionKey(i),
@@ -227,6 +236,7 @@ func (r *runner) reviewHandoff(
 		turns = append(turns, reviewerTurn{
 			adapter:     adapter,
 			reviewer:    role.String(),
+			roleKey:     fmt.Sprintf("reviewer-%d", i+1),
 			path:        path,
 			archivePath: filepath.Join(r.runs.Dir(r.run.ID), name),
 			sessionKey:  r.reviewerSessionKey(i),
@@ -257,6 +267,7 @@ func (r *runner) reviewHandoff(
 type reviewerTurn struct {
 	adapter     harness.Adapter
 	reviewer    string
+	roleKey     string
 	path        string
 	archivePath string
 	sessionKey  string
@@ -269,6 +280,8 @@ type reviewerTurn struct {
 type reviewerOutcome struct {
 	verdict Verdict
 	session string
+	blocked bool
+	agent   string
 	err     error
 }
 
@@ -281,16 +294,22 @@ func (r *runner) runReviewers(ctx context.Context, turns []reviewerTurn) ([]Verd
 		wg.Go(func() {
 			turn := turns[i]
 			req := harness.Request{
-				Dir:         r.worktree.Dir,
-				Prompt:      turn.prompt,
-				Mode:        harness.Batch,
-				Model:       turn.model,
-				Session:     r.run.Sessions[turn.sessionKey],
-				Permissions: harness.Edit,
+				Dir:           r.worktree.Dir,
+				Prompt:        turn.prompt,
+				Mode:          harness.Batch,
+				Model:         turn.model,
+				Session:       r.run.Sessions[turn.sessionKey],
+				Permissions:   harness.Edit,
+				Role:          turn.roleKey,
+				ResumePending: r.resumePending(turn.roleKey),
 			}
 			result, err := r.callHarness(ctx, turn.adapter, req, "reviewer", turn.logName, false)
 			if err != nil {
 				outcomes[i] = reviewerOutcome{err: err}
+				return
+			}
+			if result.Blocked {
+				outcomes[i] = reviewerOutcome{blocked: true, agent: result.Agent}
 				return
 			}
 			archiveVerdict(turn.path, turn.archivePath)
@@ -301,14 +320,27 @@ func (r *runner) runReviewers(ctx context.Context, turns []reviewerTurn) ([]Verd
 	wg.Wait()
 
 	verdicts := make([]Verdict, 0, len(turns))
+	blockedRole, blockedAgent := "", ""
 	for i, outcome := range outcomes {
 		if outcome.err != nil {
 			return nil, fmt.Errorf("reviewer %d: %w", i+1, outcome.err)
 		}
+		if outcome.blocked {
+			if blockedRole == "" {
+				blockedRole, blockedAgent = turns[i].roleKey, outcome.agent
+			}
+			continue
+		}
 		if outcome.session != "" {
 			r.run.Sessions[turns[i].sessionKey] = outcome.session
 		}
+		if err := r.clearPending(turns[i].roleKey); err != nil {
+			return nil, err
+		}
 		verdicts = append(verdicts, outcome.verdict)
+	}
+	if blockedRole != "" {
+		return nil, r.stopBlocked(blockedRole, blockedAgent)
 	}
 	return verdicts, nil
 }

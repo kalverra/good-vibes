@@ -5,7 +5,7 @@ type: concept
 summary: A mode runs a worker and reviewers task by task in a worktree, while the binary owns verification, checkpoints, and resume.
 tags: [implement, modes, reviewers, checkpoints, worktree]
 related: [implement-sessions, change-lifecycle]
-sources: ["internal/orchestrate/*.go", "internal/cli/implement.go"]
+sources: ["internal/orchestrate/*.go", "internal/cli/implement.go", "internal/runner/*.go"]
 last_verified: 2026-10-28
 ---
 # Orchestrated runs
@@ -76,6 +76,23 @@ worktree tree with the tree before review, resets any difference, and stops. The
 file, which they put inside the worktree's run folder so a harness sandbox allows it; the binary copies it to
 the project's `.good-vibes/runs/<id>/`.
 
+## Runners
+
+`implement.runner` chooses where a harness turn runs:
+
+- `headless` (default) spawns a child process and streams its output to the terminal.
+- `herdr` runs the worker and each reviewer as an interactive agent in its own Herdr pane, in the run worktree.
+  The loop, verify, verdicts, handoffs, and checkpoints are unchanged.
+
+The Herdr runner needs good-vibes to run inside a Herdr pane (`HERDR_ENV=1`). Agent panes split from the run pane
+and never take focus. `implement.herdr_split` picks `right` or `down`.
+
+When an interactive agent waits for a permission or a question, the run stops and names the agent. Answer it in
+its pane, then `--resume`. The binary waits for that turn to settle instead of sending its prompt again. Panes
+stay open after the run so you can read the last turn.
+
+The `generic` harness has no Herdr agent kind. Use `agy`, `claude`, or `opencode` with `runner = "herdr"`.
+
 ## Worktree and main tree
 
 A run creates or reuses a worktree at `.good-vibes/worktrees/<slug>` on `<change.branch_prefix><slug>`. The
@@ -122,7 +139,7 @@ task without creating a run.
 
 ## Limits
 
-- Headless is the only runner. The Herdr runner, where agents run in panes, comes in a later milestone.
 - There is no lock file. Do not start two runs for the same change at once.
 - Pushing and opening a pull request are not automated.
 - A long diff is passed to reviewers whole; split a change that outgrows a review.
+- The Herdr runner keeps each turn's pane output as a tail in the transcript, not as a byte-for-byte log.

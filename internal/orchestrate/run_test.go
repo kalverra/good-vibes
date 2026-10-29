@@ -53,11 +53,15 @@ Limits can be too tight.
 
 // fakeHarness answers worker and reviewer turns without a model.
 type fakeHarness struct {
-	mu            sync.Mutex
-	workerCalls   int
-	reviewerCalls int
-	onWorker      func(f *fakeHarness, req harness.Request) error
-	onReviewer    func(f *fakeHarness, path string) error
+	mu                sync.Mutex
+	workerCalls       int
+	reviewerCalls     int
+	workerRequests    []harness.Request
+	reviewerRequests  []harness.Request
+	blockWorkerCall   int
+	blockReviewerCall int
+	onWorker          func(f *fakeHarness, req harness.Request) error
+	onReviewer        func(f *fakeHarness, path string) error
 }
 
 func (f *fakeHarness) Name() string { return "fake" }
@@ -66,14 +70,22 @@ func (f *fakeHarness) Run(_ context.Context, req harness.Request) (harness.Resul
 	review := strings.HasPrefix(req.Prompt, "# Review")
 	f.mu.Lock()
 	var count int
+	blocked := false
 	if review {
 		f.reviewerCalls++
 		count = f.reviewerCalls
+		f.reviewerRequests = append(f.reviewerRequests, req)
+		blocked = f.blockReviewerCall == count
 	} else {
 		f.workerCalls++
 		count = f.workerCalls
+		f.workerRequests = append(f.workerRequests, req)
+		blocked = f.blockWorkerCall == count
 	}
 	f.mu.Unlock()
+	if blocked {
+		return harness.Result{Blocked: true, Agent: "gv-agent"}, nil
+	}
 
 	if review {
 		path := verdictPath(req.Prompt)
@@ -580,4 +592,53 @@ func TestRunCheckpointCarriesPhaseHandoffs(t *testing.T) {
 	files := gitOutput(t, dir, "ls-tree", "-r", "--name-only", last.Commit)
 	assert.Contains(t, files, "changes/rate-limit-api/handoffs/phase-1.md")
 	assert.Contains(t, files, "changes/rate-limit-api/handoffs/phase-2.md")
+}
+
+func TestRunStopsWhenWorkerBlocks(t *testing.T) {
+	t.Parallel()
+	dir, cfg := newRunProject(t)
+	blocking := &fakeHarness{blockWorkerCall: 1}
+
+	run, output, err := startRun(t, dir, cfg, blocking, false)
+	require.ErrorIs(t, err, orchestrate.ErrStopped, output)
+	assert.Equal(t, orchestrate.Stopped, run.Status)
+	assert.Equal(t, "worker", run.Pending)
+	assert.Contains(t, run.StopReason, "blocked")
+	assert.Contains(t, run.StopReason, "gv-agent")
+	assert.Contains(t, run.StopReason, "--resume")
+
+	stored, loadErr := orchestrate.NewStore(dir).Latest(runSlug)
+	require.NoError(t, loadErr)
+	assert.Equal(t, "worker", stored.Pending, "the pending turn survives the stop")
+
+	resumed := &fakeHarness{}
+	run, output, err = startRun(t, dir, cfg, resumed, true)
+	require.NoError(t, err, output)
+	assert.Equal(t, orchestrate.Done, run.Status)
+	assert.Empty(t, run.Pending)
+	require.GreaterOrEqual(t, len(resumed.workerRequests), 2)
+	assert.True(t, resumed.workerRequests[0].ResumePending, "the stopped turn settles instead of repeating")
+	assert.Equal(t, "worker", resumed.workerRequests[0].Role)
+	assert.False(t, resumed.workerRequests[1].ResumePending, "later turns are fresh prompts")
+}
+
+func TestRunStopsWhenReviewerBlocks(t *testing.T) {
+	t.Parallel()
+	dir, cfg := newRunProject(t)
+	blocking := &fakeHarness{blockReviewerCall: 1}
+
+	run, output, err := startRun(t, dir, cfg, blocking, false)
+	require.ErrorIs(t, err, orchestrate.ErrStopped, output)
+	assert.Equal(t, "reviewer-1", run.Pending)
+	assert.Contains(t, run.StopReason, "reviewer-1")
+
+	resumed := &fakeHarness{}
+	run, output, err = startRun(t, dir, cfg, resumed, true)
+	require.NoError(t, err, output)
+	assert.Equal(t, orchestrate.Done, run.Status)
+	assert.Empty(t, run.Pending)
+	require.NotEmpty(t, resumed.reviewerRequests)
+	assert.True(t, resumed.reviewerRequests[0].ResumePending)
+	assert.Equal(t, "reviewer-1", resumed.reviewerRequests[0].Role)
+	assert.False(t, resumed.reviewerRequests[1].ResumePending)
 }
