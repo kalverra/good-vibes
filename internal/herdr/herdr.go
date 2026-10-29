@@ -85,6 +85,7 @@ func (r *Reporter) Progress(event Event) {
 	if !r.active() {
 		return
 	}
+	r.clearLabels()
 	r.run(
 		"pane", "report-metadata", r.paneID,
 		"--source", source,
@@ -108,10 +109,10 @@ func (r *Reporter) Stopped(event Event, reason string) {
 	if reason == "" {
 		reason = "stopped"
 	}
+	r.clearLabels()
 	r.run(
 		"pane", "report-metadata", r.paneID,
 		"--source", source,
-		"--clear-state-labels",
 		"--state-label", shorten("blocked="+reason),
 	)
 	r.run(
@@ -126,12 +127,18 @@ func (r *Reporter) Done(Event) {
 	if !r.active() {
 		return
 	}
+	r.clearLabels()
 	r.run(
 		"pane", "report-metadata", r.paneID,
 		"--source", source,
-		"--clear-state-labels",
 		"--state-label", "done=complete",
 	)
+}
+
+// clearLabels drops the labels from the previous state. Herdr rejects a call
+// that both clears and sets state labels, so clearing is its own report.
+func (r *Reporter) clearLabels() {
+	r.run("pane", "report-metadata", r.paneID, "--source", source, "--clear-state-labels")
 }
 
 // active reports whether the reporter has a pane to talk to.

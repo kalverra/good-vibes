@@ -60,8 +60,9 @@ func TestProgressReportsPaneMetadata(t *testing.T) {
 
 	reporter.Progress(event())
 
-	require.Len(t, rec.calls, 1)
-	args := rec.calls[0]
+	require.Len(t, rec.calls, 2)
+	assert.Contains(t, rec.calls[0], "--clear-state-labels")
+	args := rec.calls[1]
 	assert.Equal(t, []string{"pane", "report-metadata", "w1:p1"}, args[:3])
 	assert.Contains(t, args, "--source")
 	assert.Contains(t, args, "good-vibes")
@@ -79,8 +80,8 @@ func TestProgressBeforeFirstTask(t *testing.T) {
 
 	reporter.Progress(herdr.Event{Change: "demo", Run: "1"})
 
-	require.Len(t, rec.calls, 1)
-	assert.Contains(t, rec.calls[0], "working=starting")
+	require.Len(t, rec.calls, 2)
+	assert.Contains(t, rec.calls[1], "working=starting")
 }
 
 func TestStoppedReportsAndNotifies(t *testing.T) {
@@ -89,12 +90,12 @@ func TestStoppedReportsAndNotifies(t *testing.T) {
 
 	reporter.Stopped(event(), "max rounds (3) reached for task 4:\nfix the tests")
 
-	require.Len(t, rec.calls, 2)
-	report := rec.calls[0]
-	assert.Contains(t, report, "--clear-state-labels")
+	require.Len(t, rec.calls, 3)
+	assert.Contains(t, rec.calls[0], "--clear-state-labels")
+	report := rec.calls[1]
 	assert.Contains(t, report, "blocked=max rounds (3) reached for task 4: fix the tests")
 
-	notification := rec.calls[1]
+	notification := rec.calls[2]
 	assert.Equal(t, []string{"notification", "show", "good-vibes: rate-limit-api stopped"}, notification[:3])
 	assert.Contains(t, notification, "--body")
 	assert.Contains(t, notification, "max rounds (3) reached for task 4: fix the tests")
@@ -108,9 +109,9 @@ func TestDoneMarksComplete(t *testing.T) {
 
 	reporter.Done(event())
 
-	require.Len(t, rec.calls, 1)
+	require.Len(t, rec.calls, 2)
 	assert.Contains(t, rec.calls[0], "--clear-state-labels")
-	assert.Contains(t, rec.calls[0], "done=complete")
+	assert.Contains(t, rec.calls[1], "done=complete")
 }
 
 func TestLongTextFitsMetadataLimit(t *testing.T) {
@@ -119,7 +120,7 @@ func TestLongTextFitsMetadataLimit(t *testing.T) {
 
 	reporter.Stopped(event(), strings.Repeat("long reason ", 20))
 
-	require.Len(t, rec.calls, 2)
+	require.Len(t, rec.calls, 3)
 	for _, args := range rec.calls {
 		for i, arg := range args {
 			if i+1 >= len(args) {
@@ -148,5 +149,24 @@ func TestFailureWarnsOnce(t *testing.T) {
 	reporter.Done(event())
 
 	assert.Equal(t, 1, strings.Count(stderr.String(), "warning: herdr report failed"))
-	assert.Len(t, rec.calls, 3)
+	assert.Len(t, rec.calls, 6)
+}
+
+func TestNeverSetsAndClearsStateLabelsTogether(t *testing.T) {
+	t.Parallel()
+	reporter, rec := newReporter(t, []string{"HERDR_ENV=1", "HERDR_PANE_ID=w1:p1"})
+
+	reporter.Progress(event())
+	reporter.Stopped(event(), "boom")
+	reporter.Done(event())
+
+	for _, args := range rec.calls {
+		clears := false
+		sets := false
+		for _, arg := range args {
+			clears = clears || arg == "--clear-state-labels"
+			sets = sets || arg == "--state-label"
+		}
+		assert.False(t, clears && sets, "Herdr rejects one call that clears and sets state labels: %v", args)
+	}
 }
