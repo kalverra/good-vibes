@@ -100,9 +100,9 @@ them. A new run id yields new agent names, so panes never join an old conversati
 
 ### Phase 2: Herdr runner
 
-- [ ] Add `internal/runner` with the Herdr client, pane creation, agent start, prompt, wait, state, and transcript read
-- [ ] Test start, reuse, prompt, blocked, resume-pending, missing-agent, and command failures with a fake client
-- [ ] Docs: none (the guide is phase 4)
+- [x] Add `internal/runner` with the Herdr client, pane creation, agent start, prompt, wait, state, and transcript read
+- [x] Test start, reuse, prompt, blocked, resume-pending, missing-agent, and command failures with a fake client
+- [x] Docs: none (the guide is phase 4)
 
 ### Phase 3: Orchestrate wiring
 

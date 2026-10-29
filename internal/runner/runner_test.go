@@ -1,0 +1,521 @@
+package runner
+
+import (
+	"context"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"strings"
+	"sync"
+	"testing"
+	"time"
+
+	"github.com/stretchr/testify/assert"
+	"github.com/stretchr/testify/require"
+
+	"github.com/kalverra/good-vibes/internal/harness"
+)
+
+// fakeHerdr answers the herdr commands the runner uses.
+type fakeHerdr struct {
+	mu           sync.Mutex
+	calls        [][]string
+	agents       map[string]fakeAgent
+	panes        map[string]string
+	nextPane     int
+	promptStatus string
+	waitStatuses []string
+	readText     string
+	failList     bool
+	splitErr     error
+	startErr     error
+	promptErr    error
+	readErr      error
+}
+
+type fakeAgent struct {
+	Kind   string
+	Status string
+	Cwd    string
+	Pane   string
+}
+
+func newFakeHerdr() *fakeHerdr {
+	return &fakeHerdr{
+		agents: map[string]fakeAgent{},
+		panes:  map[string]string{},
+	}
+}
+
+func (f *fakeHerdr) command(args ...string) ([]byte, error) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	f.calls = append(f.calls, append([]string(nil), args...))
+
+	group, sub := args[0], ""
+	if len(args) > 1 {
+		sub = args[1]
+	}
+	switch group + " " + sub {
+	case "agent list":
+		if f.failList {
+			return nil, errors.New("herdr server is not running")
+		}
+		return jsonResult(map[string]any{"type": "agent_list", "agents": []any{}}), nil
+	case "agent get":
+		name := args[2]
+		agent, ok := f.agents[name]
+		if !ok {
+			return jsonBytes(map[string]any{
+				"error": map[string]any{
+					"code":    "agent_not_found",
+					"message": "agent target " + name + " not found",
+				},
+			}), nil
+		}
+		return jsonResult(map[string]any{"type": "agent_info", "agent": agentMap(name, agent)}), nil
+	case "pane split":
+		if f.splitErr != nil {
+			return nil, f.splitErr
+		}
+		f.nextPane++
+		pane := fmt.Sprintf("w1:p%d", f.nextPane+10)
+		cwd := flagValue(args, "--cwd")
+		f.panes[pane] = cwd
+		return jsonResult(map[string]any{
+			"type": "pane_info",
+			"pane": map[string]any{"pane_id": pane, "cwd": cwd},
+		}), nil
+	case "agent start":
+		if f.startErr != nil {
+			return nil, f.startErr
+		}
+		name := args[2]
+		pane := flagValue(args, "--pane")
+		f.agents[name] = fakeAgent{
+			Kind:   flagValue(args, "--kind"),
+			Status: statusIdle,
+			Cwd:    f.panes[pane],
+			Pane:   pane,
+		}
+		return jsonResult(map[string]any{
+			"type":  "agent_started",
+			"agent": agentMap(name, f.agents[name]),
+		}), nil
+	case "agent prompt":
+		if f.promptErr != nil {
+			return nil, f.promptErr
+		}
+		name := args[2]
+		agent := f.agents[name]
+		agent.Status = f.promptStatus
+		if agent.Status == "" {
+			agent.Status = statusIdle
+		}
+		f.agents[name] = agent
+		return jsonResult(map[string]any{
+			"type":  "agent_prompted",
+			"agent": agentMap(name, agent),
+		}), nil
+	case "agent wait":
+		name := args[2]
+		agent := f.agents[name]
+		agent.Status = statusIdle
+		if len(f.waitStatuses) > 0 {
+			agent.Status = f.waitStatuses[0]
+			f.waitStatuses = f.waitStatuses[1:]
+		}
+		f.agents[name] = agent
+		return jsonResult(map[string]any{"type": "wait_matched"}), nil
+	case "agent read":
+		if f.readErr != nil {
+			return nil, f.readErr
+		}
+		return jsonResult(map[string]any{
+			"type": "pane_read",
+			"read": map[string]any{"text": f.readText},
+		}), nil
+	case "pane close":
+		delete(f.panes, args[2])
+		return jsonResult(map[string]any{"type": "pane_closed"}), nil
+	default:
+		return nil, fmt.Errorf("unexpected herdr call: %v", args)
+	}
+}
+
+func (f *fakeHerdr) callsMatching(prefix ...string) [][]string {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	var out [][]string
+	for _, call := range f.calls {
+		if len(call) < len(prefix) {
+			continue
+		}
+		if assert.ObjectsAreEqual(prefix, call[:len(prefix)]) {
+			out = append(out, call)
+		}
+	}
+	return out
+}
+
+func agentMap(name string, agent fakeAgent) map[string]any {
+	return map[string]any{
+		"name":         name,
+		"agent":        agent.Kind,
+		"agent_status": agent.Status,
+		"cwd":          agent.Cwd,
+		"pane_id":      agent.Pane,
+	}
+}
+
+func jsonResult(result any) []byte {
+	return jsonBytes(map[string]any{"result": result})
+}
+
+func jsonBytes(value any) []byte {
+	data, err := json.Marshal(value)
+	if err != nil {
+		panic(err)
+	}
+	return data
+}
+
+func flagValue(args []string, name string) string {
+	for i, arg := range args {
+		if arg == name && i+1 < len(args) {
+			return args[i+1]
+		}
+	}
+	return ""
+}
+
+// fakeAdapter is a harness adapter with a fixed start command.
+type fakeAdapter struct {
+	name     string
+	args     []string
+	startErr error
+}
+
+func (f fakeAdapter) Name() string { return f.name }
+
+func (fakeAdapter) Run(context.Context, harness.Request) (harness.Result, error) {
+	return harness.Result{}, errors.New("the headless adapter must not run")
+}
+
+func (f fakeAdapter) Start(harness.Request) (harness.Command, error) {
+	return harness.Command{Bin: f.name, Args: f.args}, f.startErr
+}
+
+// noStartAdapter is an adapter without the interactive start command.
+type noStartAdapter struct{}
+
+func (noStartAdapter) Name() string { return "generic" }
+
+func (noStartAdapter) Run(context.Context, harness.Request) (harness.Result, error) {
+	return harness.Result{}, nil
+}
+
+func newTestRunner(t *testing.T, fake *fakeHerdr, mutate func(*Options)) *Runner {
+	t.Helper()
+	opts := Options{
+		Worktree:   t.TempDir(),
+		RunID:      "run-1",
+		ParentPane: "w1:p1",
+		Split:      "right",
+		Environ:    []string{"HERDR_ENV=1", "HERDR_PANE_ID=w1:p1"},
+		Command:    fake.command,
+		Stderr:     &strings.Builder{},
+	}
+	if mutate != nil {
+		mutate(&opts)
+	}
+	runner, err := New(opts)
+	require.NoError(t, err)
+	return runner
+}
+
+func TestNewRequiresHerdr(t *testing.T) {
+	t.Parallel()
+	fake := newFakeHerdr()
+	base := Options{
+		Worktree: t.TempDir(),
+		RunID:    "run-1",
+		Environ:  []string{"HERDR_ENV=1", "HERDR_PANE_ID=w1:p1"},
+		Command:  fake.command,
+	}
+
+	_, err := New(Options{
+		Worktree: base.Worktree,
+		RunID:    base.RunID,
+		Environ:  []string{},
+		Command:  fake.command,
+	})
+	require.Error(t, err)
+	assert.Contains(t, err.Error(), "HERDR_ENV")
+
+	_, err = New(Options{
+		Worktree: base.Worktree,
+		RunID:    base.RunID,
+		Environ:  []string{"HERDR_ENV=1"},
+		Command:  fake.command,
+	})
+	require.Error(t, err)
+	assert.Contains(t, err.Error(), "HERDR_PANE_ID")
+
+	_, err = New(Options{Worktree: base.Worktree, RunID: "", Environ: base.Environ, Command: fake.command})
+	require.Error(t, err)
+	assert.Contains(t, err.Error(), "run id")
+
+	_, err = New(Options{Worktree: "", RunID: base.RunID, Environ: base.Environ, Command: fake.command})
+	require.Error(t, err)
+	assert.Contains(t, err.Error(), "worktree")
+
+	failing := newFakeHerdr()
+	failing.failList = true
+	_, err = New(Options{
+		Worktree: base.Worktree,
+		RunID:    base.RunID,
+		Environ:  base.Environ,
+		Command:  failing.command,
+	})
+	require.Error(t, err)
+	assert.Contains(t, err.Error(), "not usable")
+}
+
+func TestWrapRejectsHarnessWithoutStarter(t *testing.T) {
+	t.Parallel()
+	fake := newFakeHerdr()
+	runner := newTestRunner(t, fake, nil)
+	_, err := runner.Wrap(noStartAdapter{}, "worker")
+	require.Error(t, err)
+	assert.Contains(t, err.Error(), "cannot run in a Herdr pane")
+}
+
+func TestTurnStartsPaneAndPrompts(t *testing.T) {
+	t.Parallel()
+	fake := newFakeHerdr()
+	fake.readText = "worker output"
+	var stderr strings.Builder
+	runner := newTestRunner(t, fake, func(opts *Options) { opts.Stderr = &stderr })
+	adapter, err := runner.Wrap(fakeAdapter{name: "claude", args: []string{"--model", "top"}}, "worker")
+	require.NoError(t, err)
+
+	var log strings.Builder
+	result, err := adapter.Run(context.Background(), harness.Request{
+		Dir:         runner.worktree,
+		Prompt:      "apply the change",
+		Model:       "top",
+		Permissions: harness.Edit,
+		Stdout:      &log,
+	})
+	require.NoError(t, err)
+	assert.False(t, result.Blocked)
+	assert.Equal(t, agentName("worker", "run-1"), result.Agent)
+
+	split := fake.callsMatching("pane", "split")
+	require.Len(t, split, 1)
+	assert.Equal(t, "w1:p1", flagValue(split[0], "--pane"))
+	assert.Equal(t, "right", flagValue(split[0], "--direction"))
+	assert.Equal(t, runner.worktree, flagValue(split[0], "--cwd"))
+	assert.Contains(t, split[0], "--no-focus")
+
+	start := fake.callsMatching("agent", "start")
+	require.Len(t, start, 1)
+	assert.Equal(t, agentName("worker", "run-1"), start[0][2])
+	assert.Equal(t, "claude", flagValue(start[0], "--kind"))
+	assert.Equal(t, "w1:p11", flagValue(start[0], "--pane"))
+	assert.Equal(t, []string{
+		"agent", "start", agentName("worker", "run-1"), "--kind", "claude", "--pane", "w1:p11",
+		"--", "--model", "top",
+	}, start[0])
+
+	prompt := fake.callsMatching("agent", "prompt")
+	require.Len(t, prompt, 1)
+	assert.Equal(t, "apply the change", prompt[0][3])
+	assert.Contains(t, prompt[0], "--wait")
+
+	assert.Contains(t, log.String(), "worker output")
+	assert.Empty(t, stderr.String())
+}
+
+func TestTurnReusesLiveAgent(t *testing.T) {
+	t.Parallel()
+	fake := newFakeHerdr()
+	runner := newTestRunner(t, fake, nil)
+	name := agentName("worker", "run-1")
+	fake.agents[name] = fakeAgent{Kind: "claude", Status: statusIdle, Cwd: runner.worktree, Pane: "w1:p9"}
+	adapter, err := runner.Wrap(fakeAdapter{name: "claude"}, "worker")
+	require.NoError(t, err)
+
+	_, err = adapter.Run(context.Background(), harness.Request{
+		Dir: runner.worktree, Prompt: "again",
+	})
+	require.NoError(t, err)
+	assert.Empty(t, fake.callsMatching("pane", "split"))
+	assert.Empty(t, fake.callsMatching("agent", "start"))
+	require.Len(t, fake.callsMatching("agent", "prompt"), 1)
+}
+
+func TestTurnBlocked(t *testing.T) {
+	t.Parallel()
+	fake := newFakeHerdr()
+	fake.promptStatus = statusBlocked
+	runner := newTestRunner(t, fake, nil)
+	adapter, err := runner.Wrap(fakeAdapter{name: "claude"}, "reviewer-1")
+	require.NoError(t, err)
+
+	result, err := adapter.Run(context.Background(), harness.Request{
+		Dir: runner.worktree, Prompt: "review",
+	})
+	require.NoError(t, err)
+	assert.True(t, result.Blocked)
+	assert.Equal(t, agentName("reviewer-1", "run-1"), result.Agent)
+}
+
+func TestPromptRejectedWhileBlocked(t *testing.T) {
+	t.Parallel()
+	fake := newFakeHerdr()
+	runner := newTestRunner(t, fake, nil)
+	name := agentName("worker", "run-1")
+	fake.agents[name] = fakeAgent{Kind: "claude", Status: statusBlocked, Cwd: runner.worktree, Pane: "w1:p9"}
+	fake.promptErr = errors.New("agent target " + name + " is blocked")
+	adapter, err := runner.Wrap(fakeAdapter{name: "claude"}, "worker")
+	require.NoError(t, err)
+
+	_, err = adapter.Run(context.Background(), harness.Request{
+		Dir: runner.worktree, Prompt: "go",
+	})
+	require.Error(t, err)
+	assert.Contains(t, err.Error(), "prompt worker")
+}
+
+func TestResumePendingWaitsAndSkipsPrompt(t *testing.T) {
+	t.Parallel()
+	fake := newFakeHerdr()
+	fake.waitStatuses = []string{statusIdle}
+	fake.readText = "finished output"
+	runner := newTestRunner(t, fake, nil)
+	name := agentName("worker", "run-1")
+	fake.agents[name] = fakeAgent{Kind: "claude", Status: statusWorking, Cwd: runner.worktree, Pane: "w1:p9"}
+	adapter, err := runner.Wrap(fakeAdapter{name: "claude"}, "worker")
+	require.NoError(t, err)
+
+	var log strings.Builder
+	ctx, cancel := context.WithTimeout(context.Background(), time.Minute)
+	defer cancel()
+	result, err := adapter.Run(ctx, harness.Request{
+		Dir: runner.worktree, Prompt: "go", ResumePending: true, Stdout: &log,
+	})
+	require.NoError(t, err)
+	assert.False(t, result.Blocked)
+	assert.Empty(t, fake.callsMatching("agent", "prompt"))
+	wait := fake.callsMatching("agent", "wait")
+	require.Len(t, wait, 1)
+	assert.Equal(t, []string{
+		"agent", "wait", name, "--until", "idle", "--until", "done",
+		"--timeout",
+	}, wait[0][:8])
+	assert.NotEmpty(t, wait[0][8])
+	assert.Contains(t, log.String(), "finished output")
+}
+
+func TestResumePendingStillBlocked(t *testing.T) {
+	t.Parallel()
+	fake := newFakeHerdr()
+	runner := newTestRunner(t, fake, nil)
+	name := agentName("worker", "run-1")
+	fake.agents[name] = fakeAgent{Kind: "claude", Status: statusBlocked, Cwd: runner.worktree, Pane: "w1:p9"}
+	adapter, err := runner.Wrap(fakeAdapter{name: "claude"}, "worker")
+	require.NoError(t, err)
+
+	result, err := adapter.Run(context.Background(), harness.Request{
+		Dir: runner.worktree, Prompt: "go", ResumePending: true,
+	})
+	require.NoError(t, err)
+	assert.True(t, result.Blocked)
+	assert.Empty(t, fake.callsMatching("agent", "prompt"))
+	assert.Empty(t, fake.callsMatching("agent", "wait"))
+}
+
+func TestResumePendingMissingAgentPrompts(t *testing.T) {
+	t.Parallel()
+	fake := newFakeHerdr()
+	fake.readText = "new output"
+	runner := newTestRunner(t, fake, nil)
+	adapter, err := runner.Wrap(fakeAdapter{name: "claude", args: []string{"--model", "top"}}, "worker")
+	require.NoError(t, err)
+
+	result, err := adapter.Run(context.Background(), harness.Request{
+		Dir: runner.worktree, Prompt: "go again", ResumePending: true,
+	})
+	require.NoError(t, err)
+	assert.False(t, result.Blocked)
+	require.Len(t, fake.callsMatching("pane", "split"), 1)
+	require.Len(t, fake.callsMatching("agent", "start"), 1)
+	require.Len(t, fake.callsMatching("agent", "prompt"), 1)
+}
+
+func TestTurnRejectsUnknownState(t *testing.T) {
+	t.Parallel()
+	fake := newFakeHerdr()
+	fake.promptStatus = statusUnknown
+	runner := newTestRunner(t, fake, nil)
+	adapter, err := runner.Wrap(fakeAdapter{name: "claude"}, "worker")
+	require.NoError(t, err)
+
+	_, err = adapter.Run(context.Background(), harness.Request{
+		Dir: runner.worktree, Prompt: "go",
+	})
+	require.Error(t, err)
+	assert.Contains(t, err.Error(), "unknown")
+}
+
+func TestStartFailureClosesPane(t *testing.T) {
+	t.Parallel()
+	fake := newFakeHerdr()
+	fake.startErr = errors.New("agent did not start")
+	runner := newTestRunner(t, fake, nil)
+	adapter, err := runner.Wrap(fakeAdapter{name: "claude"}, "worker")
+	require.NoError(t, err)
+
+	_, err = adapter.Run(context.Background(), harness.Request{
+		Dir: runner.worktree, Prompt: "go",
+	})
+	require.Error(t, err)
+	assert.Contains(t, err.Error(), "agent did not start")
+	closed := fake.callsMatching("pane", "close")
+	require.Len(t, closed, 1)
+	assert.Equal(t, "w1:p11", closed[0][2])
+}
+
+func TestTurnRejectsForeignAgent(t *testing.T) {
+	t.Parallel()
+	fake := newFakeHerdr()
+	runner := newTestRunner(t, fake, nil)
+	name := agentName("worker", "run-1")
+	fake.agents[name] = fakeAgent{Kind: "opencode", Status: statusIdle, Cwd: runner.worktree, Pane: "w1:p9"}
+	adapter, err := runner.Wrap(fakeAdapter{name: "claude"}, "worker")
+	require.NoError(t, err)
+
+	_, err = adapter.Run(context.Background(), harness.Request{
+		Dir: runner.worktree, Prompt: "go",
+	})
+	require.Error(t, err)
+	assert.Contains(t, err.Error(), "runs opencode, not claude")
+
+	fake.agents[name] = fakeAgent{Kind: "claude", Status: statusIdle, Cwd: t.TempDir(), Pane: "w1:p9"}
+	_, err = adapter.Run(context.Background(), harness.Request{
+		Dir: runner.worktree, Prompt: "go",
+	})
+	require.Error(t, err)
+	assert.Contains(t, err.Error(), "works in")
+}
+
+func TestAgentNames(t *testing.T) {
+	t.Parallel()
+	assert.Equal(t, "gv-w-866ccc", agentName("worker", "20261028-120000-change"))
+	assert.Equal(t, "gv-r1-866ccc", agentName("reviewer-1", "20261028-120000-change"))
+	assert.Equal(t, "gv-r2-866ccc", agentName("reviewer-2", "20261028-120000-change"))
+	assert.NotEqual(t, agentName("worker", "run-1"), agentName("worker", "run-2"))
+	assert.Equal(t, "gv-a_b-866ccc", agentName("A_B", "20261028-120000-change"))
+}
