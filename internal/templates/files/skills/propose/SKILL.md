@@ -22,5 +22,5 @@ A proposal says why a change is worth making. It does not say how.
 ## Rules
 
 - No implementation detail: no file names, schemas, or API signatures. Those belong in the design.
-- Do not accept your own proposal. `good-vibes accept` needs a person's name and a review URL.
+- Do not accept your own proposal. `good-vibes accept` needs a person's name; a review URL is optional.
 - One change, one problem. If you need two Decisions, write two proposals.

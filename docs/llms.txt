@@ -22,6 +22,7 @@
 - [Run agents in Herdr panes](decisions/herdr-runner.md): Add a Herdr runner alongside the headless one.
 - [Git hook snippets](decisions/hook-snippets.md): Add `good-vibes hooks print [lefthook|pre-commit|husky]` that prints a ready-to-paste snippet for the selected manager.
 - [Living docs and the change archive](decisions/living-docs.md): Add an `internal/docs` package that owns doc types, front matter, lint, list/get, the generated `llms.txt` map, and stale detection.
+- [Make the acceptance link optional](decisions/optional-accept-link.md): Make `--in` optional.
 - [Orchestrated implementation runs](decisions/orchestrator.md): Add `good-vibes implement <slug> --mode <name>` with the presets `simple`, `balanced`, `intense`, and `extreme`, model tiers mapped per harness, and custom modes that extend a preset.
 - [Release pipeline and Homebrew tap](decisions/release-pipeline.md): Add a goreleaser config and a tag-triggered GitHub Actions workflow.
 - [Run state, worktrees, and checkpoints](decisions/run-checkpoints.md): Add a run state file under `.good-vibes/runs/<id>/state.json` that records the change, mode, branch, worktree, position, sessions, and checkpoints.
@@ -29,6 +30,7 @@
 - [Choose which run to resume](decisions/run-select.md): Let a person resume a named run, and keep the current newest-run behavior when they do not name one.
 - [Watch a run in the terminal](decisions/run-watch.md): Add `good-vibes watch [slug]`: a read-only terminal dashboard for one run.
 - [Site starters and a Pages workflow](decisions/site-starters.md): Add `--site mkdocs|starlight` to `good-vibes init`.
+- [Read wrapped TODO tasks](decisions/wrapped-todo-tasks.md): Read the whole task, including its continuation lines, so a reflowed task means the same thing as an unwrapped one.
 
 ## Guide
 

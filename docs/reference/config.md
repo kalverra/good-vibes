@@ -5,7 +5,7 @@ type: reference
 summary: The config layers, keys, defaults, and override rules.
 tags: [config]
 sources: ["internal/config/*.go", "internal/config/defaults.toml"]
-last_verified: 2026-10-28
+last_verified: 2026-11-01
 ---
 
 # Configuration
@@ -43,7 +43,7 @@ Environment variables are upper-cased, and `__` separates sections: `GOOD_VIBES_
 | `implement.max_run_duration` | `0s` | Limit for a whole run; `0s` means none |
 | `implement.verify` | `[]` | Shell commands the binary runs after each worker turn |
 | `implement.modes.<name>.*` | | Custom modes: `extends`, `worker`, `reviewers`, `max_rounds` |
-| `flow.require_accept` | `false` | Require acceptance audit fields before design |
+| `flow.require_accept` | `false` | Require `accepted_by` and `accepted_at` before design; `accepted_in` is optional |
 | `docs.root` | `docs` | Living docs folder |
 | `docs.nav` | `""` | Optional generated nav file |
 | `docs.lint.existing` | `warn` | Lint level for untouched docs |

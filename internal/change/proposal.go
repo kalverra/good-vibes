@@ -76,15 +76,19 @@ func (p *Proposal) Save() error {
 	return nil
 }
 
-// Accept records acceptance: who accepted, when, and where the review lives.
-// Re-accepting an accepted change updates the audit fields.
+// Accept records acceptance: who accepted, when, and where the review lives
+// when a link is given. Re-accepting an accepted change updates the audit
+// fields.
 func (p *Proposal) Accept(by []string, in string, at time.Time) error {
 	people, err := normalizePeople(by)
 	if err != nil {
 		return err
 	}
-	if err := validateAcceptanceURL(in); err != nil {
-		return err
+	in = strings.TrimSpace(in)
+	if in != "" {
+		if err := validateAcceptanceURL(in); err != nil {
+			return err
+		}
 	}
 	if p.Meta.Status != StatusProposed && p.Meta.Status != StatusAccepted {
 		return fmt.Errorf(
@@ -132,8 +136,9 @@ func validateAcceptanceURL(in string) error {
 	return nil
 }
 
-// AcceptanceProblems reports missing or malformed audit fields. It is empty
-// for a proposal that has not been accepted yet.
+// AcceptanceProblems reports missing or malformed audit fields. The link is
+// optional, so only a non-empty value is checked. It is empty for a proposal
+// that has not been accepted yet.
 func (m Meta) AcceptanceProblems() []string {
 	var problems []string
 	if len(m.AcceptedBy) == 0 {
@@ -144,10 +149,10 @@ func (m Meta) AcceptanceProblems() []string {
 	} else if _, err := time.Parse(time.RFC3339, m.AcceptedAt); err != nil {
 		problems = append(problems, "accepted_at is not an RFC 3339 time")
 	}
-	if m.AcceptedIn == "" {
-		problems = append(problems, "accepted_in is empty")
-	} else if err := validateAcceptanceURL(m.AcceptedIn); err != nil {
-		problems = append(problems, "accepted_in is not a PR or doc URL")
+	if m.AcceptedIn != "" {
+		if err := validateAcceptanceURL(m.AcceptedIn); err != nil {
+			problems = append(problems, "accepted_in is not a PR or doc URL")
+		}
 	}
 	return problems
 }

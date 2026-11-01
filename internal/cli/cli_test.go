@@ -288,19 +288,36 @@ func TestAccept(t *testing.T) {
 	assert.Empty(t, proposal.Meta.AcceptanceProblems())
 }
 
-func TestAcceptRequiresFlags(t *testing.T) {
+func TestAcceptWithoutLink(t *testing.T) {
 	t.Parallel()
 	h := newHarness(t)
 	h.mustRun("init")
 	h.mustRun("propose", "rate-limit-api")
 
-	err := h.run("accept", "rate-limit-api", "--by", "adam")
-	require.Error(t, err)
-	assert.Contains(t, err.Error(), "--in")
+	out := h.mustRun("accept", "rate-limit-api", "--by", "adam")
+	assert.Equal(t, "accepted rate-limit-api by adam\n", out)
 
-	err = h.run("accept", "rate-limit-api", "--in", "https://example.com/pr/1")
+	proposal, err := change.LoadProposal(h.path("changes/rate-limit-api/proposal.md"))
+	require.NoError(t, err)
+	assert.Equal(t, change.StatusAccepted, proposal.Meta.Status)
+	assert.Equal(t, []string{"adam"}, proposal.Meta.AcceptedBy)
+	assert.Empty(t, proposal.Meta.AcceptedIn)
+	assert.Empty(t, proposal.Meta.AcceptanceProblems())
+}
+
+func TestAcceptRequiresBy(t *testing.T) {
+	t.Parallel()
+	h := newHarness(t)
+	h.mustRun("init")
+	h.mustRun("propose", "rate-limit-api")
+
+	err := h.run("accept", "rate-limit-api", "--in", "https://example.com/pr/1")
 	require.Error(t, err)
 	assert.Contains(t, err.Error(), "--by")
+
+	err = h.run("accept", "rate-limit-api", "--by", "adam", "--in", "pull/1")
+	require.Error(t, err)
+	assert.Contains(t, err.Error(), "http(s) URL")
 }
 
 func TestDesignScaffoldAndConfirm(t *testing.T) {

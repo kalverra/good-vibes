@@ -77,7 +77,7 @@ design and the binary closes the change.
 | Step | Command | What happens |
 |---|---|---|
 | Propose | `good-vibes propose rate-limit-api` | Scaffolds `changes/rate-limit-api/proposal.md`; you and an agent fill in Why, Problem, Decision |
-| Accept | `good-vibes accept rate-limit-api --by adam,sam --in <pr-or-doc-url>` | Records status and audit fields |
+| Accept | `good-vibes accept rate-limit-api --by adam,sam [--in <pr-or-doc-url>]` | Records status and audit fields |
 | Design | `good-vibes design rate-limit-api` | Scaffolds `design.md`; run it again on a valid design to mark it designed |
 | Implement | `good-vibes implement rate-limit-api` | Starts your harness with the design, the latest handoff, and the next phase |
 | Implement | `good-vibes implement rate-limit-api --mode balanced` | Runs a worker and reviewers in a worktree, task by task |

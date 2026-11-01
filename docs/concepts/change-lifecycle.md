@@ -5,7 +5,7 @@ type: concept
 summary: A change moves from a proposal through a design and a close-out to an ADR, the only record it leaves.
 tags: [flow, changes]
 sources: ["internal/change/*.go", "internal/check/*.go", "internal/templates/files/skills/close/SKILL.md"]
-last_verified: 2026-10-29
+last_verified: 2026-11-01
 ---
 
 # Change lifecycle
@@ -32,8 +32,8 @@ only record it leaves; the folder is deleted.
 ## Steps
 
 1. **Propose.** `good-vibes propose <slug>` writes the template. Fill in Why, Problem, and Decision.
-2. **Accept.** `good-vibes accept <slug> --by a,b --in <url>` records who agreed, when, and where the review lives. With
-   `flow.require_accept` on, `design` and `implement` refuse an unaccepted change.
+2. **Accept.** `good-vibes accept <slug> --by a,b [--in <url>]` records who agreed and when, plus where the review lives
+   when there is a link. With `flow.require_accept` on, `design` and `implement` refuse an unaccepted change.
 3. **Design.** `good-vibes design <slug>` writes the template. Run it again once the TODO section is valid to move the
    status to `designed`.
 4. **Implement.** `good-vibes implement <slug>` starts one harness session for the next phase. The prompt carries the
@@ -47,7 +47,8 @@ only record it leaves; the folder is deleted.
 ## The TODO contract
 
 `design.md` ends with a `## TODO` section. Each `###` heading is a phase and each checkbox is a task. Every phase needs
-a `Docs:` task, or `Docs: none (reason)`. Phases run in order.
+a `Docs:` task, or `Docs: none (reason)`. A task may wrap onto indented continuation lines; the parser joins them into
+one task, so a reflowed task keeps its full text. Phases run in order.
 
 ```markdown
 ## TODO

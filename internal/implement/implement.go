@@ -128,7 +128,7 @@ func checkAcceptance(proposal *change.Proposal, cfg config.Config, slug string) 
 	}
 	if proposal.Meta.Status == change.StatusProposed {
 		return fmt.Errorf(
-			"change %q is not accepted; run `good-vibes accept %s --by <names> --in <url>` first",
+			"change %q is not accepted; run `good-vibes accept %s --by <names> [--in <url>]` first",
 			slug,
 			slug,
 		)

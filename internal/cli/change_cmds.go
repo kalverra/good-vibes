@@ -89,7 +89,7 @@ func (c *command) designCmd() *cobra.Command {
 			if loaded.Config.Flow.RequireAccept && proposal.Meta.Status != change.StatusRejected {
 				if proposal.Meta.Status == change.StatusProposed {
 					return fmt.Errorf(
-						"change %q is not accepted; run `good-vibes accept %s --by <names> --in <url>` first",
+						"change %q is not accepted; run `good-vibes accept %s --by <names> [--in <url>]` first",
 						ch.Slug,
 						ch.Slug,
 					)
@@ -167,15 +167,12 @@ func (c *command) acceptCmd() *cobra.Command {
 	var by []string
 	var in string
 	cmd := &cobra.Command{
-		Use:   "accept <slug> --by <names> --in <url>",
+		Use:   "accept <slug> --by <names> [--in <url>]",
 		Short: "Record who accepted a proposal, when, and where the review lives",
 		Args:  cobra.ExactArgs(1),
 		RunE: func(_ *cobra.Command, args []string) error {
 			if len(by) == 0 {
 				return errors.New("--by is required: name at least one person")
-			}
-			if in == "" {
-				return errors.New("--in is required: link the pull request or review doc")
 			}
 			loaded, dir, err := c.load()
 			if err != nil {
@@ -192,12 +189,16 @@ func (c *command) acceptCmd() *cobra.Command {
 			if err := proposal.Accept(by, in, c.app.Now()); err != nil {
 				return err
 			}
-			writef(c.app.Stdout, "accepted %s by %s (%s)\n", ch.Slug, strings.Join(proposal.Meta.AcceptedBy, ", "), in)
+			writef(c.app.Stdout, "accepted %s by %s", ch.Slug, strings.Join(proposal.Meta.AcceptedBy, ", "))
+			if in != "" {
+				writef(c.app.Stdout, " (%s)", in)
+			}
+			writef(c.app.Stdout, "\n")
 			return nil
 		},
 	}
 	cmd.Flags().StringSliceVar(&by, "by", nil, "people who accepted (comma-separated or repeated)")
-	cmd.Flags().StringVar(&in, "in", "", "pull request or review doc URL")
+	cmd.Flags().StringVar(&in, "in", "", "pull request or review doc URL (optional)")
 	return cmd
 }
 

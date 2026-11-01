@@ -95,6 +95,108 @@ func TestParseTodoHeadingEndsBlock(t *testing.T) {
 	assert.Len(t, todo.Phases[0].Tasks, 1)
 }
 
+func TestParseTodoJoinsWrappedTasks(t *testing.T) {
+	t.Parallel()
+	body := "## TODO\n\n### Phase 1: One\n" +
+		"- [ ] Add the rate limit middleware that counts each request\n" +
+		"      by key and rejects the burst above the configured budget\n" +
+		"      before the handler runs\n" +
+		"- [ ] Docs: none (internal only)\n"
+
+	todo, err := change.ParseTodo(body)
+	require.NoError(t, err)
+	require.Len(t, todo.Phases, 1)
+	require.Len(t, todo.Phases[0].Tasks, 2)
+
+	task := todo.Phases[0].Tasks[0]
+	assert.Equal(t, "Add the rate limit middleware that counts each request by key and rejects the burst above "+
+		"the configured budget before the handler runs", task.Text)
+	assert.Equal(t, 4, task.Line, "the checkbox line anchors the task")
+	assert.False(t, task.Done)
+	assert.Empty(t, todo.Validate())
+}
+
+func TestParseTodoStopsContinuation(t *testing.T) {
+	t.Parallel()
+	tests := []struct {
+		name  string
+		body  string
+		tasks []string
+	}{
+		{
+			name:  "blank line",
+			body:  "## TODO\n\n### Phase 1: One\n- [ ] first\n\n      stray\n- [ ] Docs: none (n/a)\n",
+			tasks: []string{"first", "Docs: none (n/a)"},
+		},
+		{
+			name: "heading",
+			body: "## TODO\n\n### Phase 1: One\n- [ ] first\n      continued\n" +
+				"### Phase 2: Two\n- [ ] Docs: none (n/a)\n",
+			tasks: []string{"first continued", "Docs: none (n/a)"},
+		},
+		{
+			name: "checkbox",
+			body: "## TODO\n\n### Phase 1: One\n- [ ] first\n      continued\n" +
+				"      - [ ] second\n- [ ] Docs: none (n/a)\n",
+			tasks: []string{"first continued", "second", "Docs: none (n/a)"},
+		},
+		{
+			name: "fence",
+			body: "## TODO\n\n### Phase 1: One\n- [ ] first\n      continued\n  ```\n      after\n  ```\n" +
+				"      later\n- [ ] Docs: none (n/a)\n",
+			tasks: []string{"first continued", "Docs: none (n/a)"},
+		},
+		{
+			name:  "dedented line",
+			body:  "## TODO\n\n### Phase 1: One\n- [ ] first\n      continued\nstray\n      later\n- [ ] Docs: none (n/a)\n",
+			tasks: []string{"first continued", "Docs: none (n/a)"},
+		},
+		{
+			name:  "tab indent",
+			body:  "## TODO\n\n### Phase 1: One\n- [ ] first\n\tcontinued\n- [ ] Docs: none (n/a)\n",
+			tasks: []string{"first continued", "Docs: none (n/a)"},
+		},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+			todo, err := change.ParseTodo(tt.body)
+			require.NoError(t, err)
+			var got []string
+			for _, phase := range todo.Phases {
+				for _, task := range phase.Tasks {
+					got = append(got, task.Text)
+				}
+			}
+			assert.Equal(t, tt.tasks, got)
+		})
+	}
+}
+
+func TestSetTaskDoneOnWrappedTask(t *testing.T) {
+	t.Parallel()
+	body := "## TODO\n\n### Phase 1: One\n" +
+		"- [ ] Add the rate limit middleware that counts each request\n" +
+		"      by key and rejects the burst\n" +
+		"- [ ] Docs: none (n/a)\n"
+	text := "Add the rate limit middleware that counts each request by key and rejects the burst"
+
+	updated, found, err := change.SetTaskDone(body, 1, text, true)
+	require.NoError(t, err)
+	require.True(t, found)
+	assert.Contains(t, updated,
+		"- [x] Add the rate limit middleware that counts each request\n      by key and rejects the burst")
+
+	todo, err := change.ParseTodo(updated)
+	require.NoError(t, err)
+	assert.True(t, todo.Phases[0].Tasks[0].Done)
+
+	reverted, found, err := change.SetTaskDone(updated, 1, text, false)
+	require.NoError(t, err)
+	require.True(t, found)
+	assert.Contains(t, reverted, "- [ ] Add the rate limit middleware that counts each request")
+}
+
 func TestTodoValidate(t *testing.T) {
 	t.Parallel()
 	tests := []struct {

@@ -188,6 +188,24 @@ func TestProposalAccept(t *testing.T) {
 	assert.Equal(t, "https://github.com/o/r/pull/7", again.Meta.AcceptedIn)
 }
 
+func TestProposalAcceptWithoutLink(t *testing.T) {
+	t.Parallel()
+	path := filepath.Join(t.TempDir(), change.ProposalFile)
+	writeFile(t, path, proposalText)
+	proposal, err := change.LoadProposal(path)
+	require.NoError(t, err)
+
+	at := time.Date(2026, 10, 28, 15, 4, 5, 0, time.UTC)
+	require.NoError(t, proposal.Accept([]string{"adam"}, "", at))
+
+	again, err := change.LoadProposal(path)
+	require.NoError(t, err)
+	assert.Equal(t, change.StatusAccepted, again.Meta.Status)
+	assert.Equal(t, []string{"adam"}, again.Meta.AcceptedBy)
+	assert.Empty(t, again.Meta.AcceptedIn)
+	assert.Empty(t, again.Meta.AcceptanceProblems())
+}
+
 func TestProposalAcceptRejects(t *testing.T) {
 	t.Parallel()
 	at := time.Date(2026, 10, 28, 0, 0, 0, 0, time.UTC)

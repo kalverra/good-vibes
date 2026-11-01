@@ -7,7 +7,7 @@ Document.
 
 1. **Propose.** A change starts in `changes/<slug>/proposal.md`. It says *why* the change is worth making and *what*
    problem it solves. No implementation detail.
-2. **Accept.** A person accepts the proposal with `good-vibes accept <slug> --by <names> --in <review-url>`. Agents do
+2. **Accept.** A person accepts the proposal with `good-vibes accept <slug> --by <names> [--in <review-url>]`. Agents do
    not accept their own proposals.
 3. **Design.** `changes/<slug>/design.md` says *how* the change works, and its `## TODO` section lists the phases and
    tasks in order.
@@ -41,7 +41,7 @@ Document.
 good-vibes status                 # list active changes
 good-vibes check                  # validate changes and docs
 good-vibes propose <slug>         # scaffold a proposal
-good-vibes accept <slug> --by a,b --in <url>
+good-vibes accept <slug> --by a,b [--in <url>]
 good-vibes design <slug>          # scaffold or confirm a design
 good-vibes done <slug>            # write the ADR and delete the change folder
 good-vibes docs list              # docs by id, path, and summary

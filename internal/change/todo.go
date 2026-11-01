@@ -34,23 +34,30 @@ type Task struct {
 }
 
 // ParseTodo reads the `## TODO` section of a design body. `###` headings start
-// phases, checkbox lines are tasks, and fences and prose are ignored.
+// phases, checkbox lines are tasks, and fences and prose are ignored. Indented
+// lines directly under a task continue it, so a task the Markdown formatter
+// wrapped is read in full.
 func ParseTodo(body string) (*Todo, error) {
 	todo := &Todo{}
 	found := false
 	inTodo := false
 	inFence := false
+	// current is the task that indented lines continue. It is nil after any
+	// line that cannot continue a task.
+	var current *Task
 	for i, raw := range strings.Split(body, "\n") {
 		line := strings.TrimRight(raw, "\r")
 		trimmed := strings.TrimSpace(line)
 		if strings.HasPrefix(trimmed, "```") || strings.HasPrefix(trimmed, "~~~") {
 			inFence = !inFence
+			current = nil
 			continue
 		}
 		if inFence {
 			continue
 		}
 		if level, text, ok := markdown.ParseHeading(line); ok {
+			current = nil
 			switch {
 			case level == 2 && strings.EqualFold(text, "TODO"):
 				found = true
@@ -63,10 +70,16 @@ func ParseTodo(body string) (*Todo, error) {
 			continue
 		}
 		if !inTodo {
+			current = nil
 			continue
 		}
 		text, done, ok := parseTask(trimmed)
 		if !ok {
+			if current != nil && trimmed != "" && isIndented(line) {
+				current.Text += " " + trimmed
+			} else {
+				current = nil
+			}
 			continue
 		}
 		if len(todo.Phases) == 0 {
@@ -74,11 +87,17 @@ func ParseTodo(body string) (*Todo, error) {
 		}
 		phase := &todo.Phases[len(todo.Phases)-1]
 		phase.Tasks = append(phase.Tasks, Task{Text: text, Line: i + 1, Done: done})
+		current = &phase.Tasks[len(phase.Tasks)-1]
 	}
 	if !found {
 		return nil, errors.New(`design has no "## TODO" section`)
 	}
 	return todo, nil
+}
+
+// isIndented reports whether a line starts with a space or a tab.
+func isIndented(line string) bool {
+	return line != "" && (line[0] == ' ' || line[0] == '\t')
 }
 
 // parseTask reads a checkbox line such as "- [ ] Add the migration".

@@ -11,7 +11,7 @@
 dir = "changes"
 
 [flow]
-# Require accepted_by, accepted_at, and accepted_in before design or implement.
+# Require accepted_by and accepted_at before design or implement. accepted_in is optional; when set, it must be a URL.
 require_accept = false
 
 [implement]

@@ -18,6 +18,8 @@ const (
 	validDesign = "# Design: Demo\n\n## Context\n\nA.\n\n## Approach\n\nB.\n\n## Risks\n\nC.\n\n" +
 		"## TODO\n\n### Phase 1: One\n- [ ] task\n- [ ] Docs: none (n/a)\n"
 	acceptedMeta = "accepted_by:\n  - adam\naccepted_at: 2026-10-28T00:00:00Z\naccepted_in: https://github.com/o/r/pull/1\n"
+	linklessMeta = "accepted_by:\n  - adam\naccepted_at: 2026-10-28T00:00:00Z\n"
+	badLinkMeta  = "accepted_by:\n  - adam\naccepted_at: 2026-10-28T00:00:00Z\naccepted_in: pull/1\n"
 )
 
 func proposal(status, extra string) string {
@@ -131,8 +133,10 @@ func TestChangeAcceptanceGate(t *testing.T) {
 		wantCount int
 	}{
 		{name: "gate off", gated: false, meta: "", wantCount: 0},
-		{name: "gate on missing fields", gated: true, meta: "", wantCount: 3},
+		{name: "gate on missing fields", gated: true, meta: "", wantCount: 2},
 		{name: "gate on with fields", gated: true, meta: acceptedMeta, wantCount: 0},
+		{name: "gate on without link", gated: true, meta: linklessMeta, wantCount: 0},
+		{name: "gate on with bad link", gated: true, meta: badLinkMeta, wantCount: 1},
 		{name: "proposed skips gate", gated: true, meta: ""},
 	}
 	for _, tt := range tests {

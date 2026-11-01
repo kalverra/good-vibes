@@ -5,7 +5,7 @@ type: reference
 summary: Every good-vibes command, its flags, and what it writes.
 tags: [cli]
 sources: ["internal/cli/*.go"]
-last_verified: 2026-10-28
+last_verified: 2026-11-01
 ---
 
 # Commands
@@ -30,7 +30,7 @@ doc types. See [publish the docs site](../guides/docs-site.md).
 | Command | What it does |
 |---|---|
 | `good-vibes propose <slug> [--title <title>]` | Scaffolds `changes/<slug>/proposal.md` |
-| `good-vibes accept <slug> --by <names> --in <url>` | Records `accepted_by`, `accepted_at`, and `accepted_in` |
+| `good-vibes accept <slug> --by <names> [--in <url>]` | Records `accepted_by` and `accepted_at`, plus `accepted_in` when given |
 | `good-vibes design <slug>` | Scaffolds a missing design, or validates the TODO grammar and marks it designed |
 | `good-vibes implement <slug> [--harness <name>] [--mode <name>] [--resume] [--run <id>] [--print]` | Starts one session or an orchestrated run |
 | `good-vibes commit <slug> [--per task\|phase\|squash] [--sign]` | Turns a run's checkpoints into real commits |

@@ -5,8 +5,8 @@ type: guide
 summary: The repo's Markdown standard, how to run rumdl, and where linting runs.
 tags: [markdown, lint, rumdl, tooling]
 related: [git-hooks, doc-front-matter]
-sources: ["rumdl.toml", "internal/templates/files/rumdl.toml", "lefthook.yml", ".github/workflows/lint.yml"]
-last_verified: 2026-10-29
+sources: ["rumdl.toml", "internal/templates/files/rumdl.toml", "internal/change/todo.go", "lefthook.yml", ".github/workflows/lint.yml"]
+last_verified: 2026-11-01
 ---
 
 # Markdown
@@ -23,8 +23,8 @@ linter, [rumdl](https://github.com/rvben/rumdl), checks the repo and the templat
 - The title appears twice: `title:` in front matter and `# Title` in the body. The duplicate-heading rule ignores the
   front-matter title.
 - A fenced code block names its language.
-- A design task stays on one line under 120 columns. The linter splits longer lines, and the TODO parser reads only one
-  task per line.
+- A design task may wrap. The linter reflows long lines, and the TODO parser reads indented continuation lines as part
+  of the task.
 
 ## Run the linter
 
