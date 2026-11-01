@@ -6,8 +6,10 @@ import "bytes"
 const delimiter = "---"
 
 // Split returns the YAML header and the body of a document that starts with a
-// front matter block. The header excludes the delimiter lines. When the
-// document has no front matter, ok is false and body is the whole content.
+// front matter block. The header excludes the delimiter lines, and a single
+// blank line after the closing delimiter is treated as a separator, not body.
+// When the document has no front matter, ok is false and body is the whole
+// content.
 func Split(content []byte) (header, body []byte, ok bool) {
 	first, rest, _, ok := cutLine(content)
 	if !ok || string(first) != delimiter {
@@ -25,14 +27,28 @@ func Split(content []byte) (header, body []byte, ok bool) {
 			return nil, content, false
 		}
 		if string(line) == delimiter {
-			return content[headerStart : len(content)-len(rest)], next, true
+			return content[headerStart : len(content)-len(rest)], skipBlankLine(next), true
 		}
 		rest = rest[n:]
 	}
 }
 
+// skipBlankLine drops one empty line, in LF or CRLF form. It is the separator
+// Join writes between the front matter and the body.
+func skipBlankLine(body []byte) []byte {
+	switch {
+	case len(body) >= 2 && body[0] == '\r' && body[1] == '\n':
+		return body[2:]
+	case len(body) >= 1 && body[0] == '\n':
+		return body[1:]
+	}
+	return body
+}
+
 // Join renders a document from a YAML header and a body. The header must not
-// include delimiter lines; a trailing newline is added when missing.
+// include delimiter lines; a trailing newline is added when missing. A blank
+// line separates the front matter from the body, which is what the Markdown
+// linter expects.
 func Join(header, body []byte) []byte {
 	var buf bytes.Buffer
 	buf.WriteString(delimiter + "\n")
@@ -41,6 +57,9 @@ func Join(header, body []byte) []byte {
 		buf.WriteByte('\n')
 	}
 	buf.WriteString(delimiter + "\n")
+	if !bytes.HasPrefix(body, []byte("\n")) {
+		buf.WriteByte('\n')
+	}
 	buf.Write(body)
 	return buf.Bytes()
 }

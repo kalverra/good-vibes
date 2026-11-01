@@ -31,6 +31,12 @@ pre-commit:
       glob: ".github/**"
       run: actionlint
 
+    rumdl:
+      tags: lint
+      glob: "*.md"
+      run: rumdl check --fix {staged_files}
+      stage_fixed: true
+
     generate:
       tags: generate
       glob:

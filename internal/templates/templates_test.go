@@ -94,7 +94,7 @@ func TestDesignTemplatePassesTodoGrammar(t *testing.T) {
 
 func TestSkillNames(t *testing.T) {
 	t.Parallel()
-	assert.Equal(t, []string{"design", "docs", "implement", "propose"}, templates.SkillNames())
+	assert.Equal(t, []string{"close", "design", "docs", "implement", "propose"}, templates.SkillNames())
 }
 
 func TestDocTemplatesLoad(t *testing.T) {

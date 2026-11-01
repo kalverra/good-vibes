@@ -2,15 +2,17 @@
 id: change-lifecycle
 title: Change lifecycle
 type: concept
-summary: A change moves from a proposal through a design to an ADR and the archive.
+summary: A change moves from a proposal through a design and a close-out to an ADR, the only record it leaves.
 tags: [flow, changes]
-sources: ["internal/change/*.go", "internal/check/*.go"]
-last_verified: 2026-10-28
+sources: ["internal/change/*.go", "internal/check/*.go", "internal/templates/files/skills/close/SKILL.md"]
+last_verified: 2026-10-29
 ---
+
 # Change lifecycle
 
-A change is one folder under `changes/`. It holds a proposal, a design, and the phase handoffs.
-The binary owns structure, status, and the archive. People and agents own the prose.
+A change is one folder under `changes/`. It holds a proposal, a design, the phase handoffs, and at the end a close-out.
+The binary owns structure, status, and closing. People and agents own the prose. When a change closes, its ADR is the
+only record it leaves; the folder is deleted.
 
 ## Statuses
 
@@ -22,28 +24,30 @@ The binary owns structure, status, and the archive. People and agents own the pr
 | `accepted` | A person or team agreed to it |
 | `designed` | The design passes the TODO grammar |
 | `implementing` | A session started; unfinished tasks remain |
-| `done` | The ADR is written and the folder is archived |
+| `done` | Set by older versions of `done`; a closed change now has no folder |
 | `rejected` | The change will not happen |
 
-`good-vibes status` lists active changes. The archive is not listed.
+`good-vibes status` lists active changes. A leftover `changes/archive/` folder from an older version is skipped.
 
 ## Steps
 
 1. **Propose.** `good-vibes propose <slug>` writes the template. Fill in Why, Problem, and Decision.
-2. **Accept.** `good-vibes accept <slug> --by a,b --in <url>` records who agreed, when, and where the
-   review lives. With `flow.require_accept` on, `design` and `implement` refuse an unaccepted change.
-3. **Design.** `good-vibes design <slug>` writes the template. Run it again once the TODO section is
-   valid to move the status to `designed`.
-4. **Implement.** `good-vibes implement <slug>` starts one harness session for the next phase. The prompt
-   carries the design, the latest handoff, and that phase's tasks. Manual runs work the phases in order
-   and update the docs each phase invalidates.
-5. **Done.** `good-vibes done <slug>` writes `docs/decisions/<slug>.md` from the proposal, marks the
-   proposal `done`, and moves the folder to `changes/archive/<slug>`.
+2. **Accept.** `good-vibes accept <slug> --by a,b --in <url>` records who agreed, when, and where the review lives. With
+   `flow.require_accept` on, `design` and `implement` refuse an unaccepted change.
+3. **Design.** `good-vibes design <slug>` writes the template. Run it again once the TODO section is valid to move the
+   status to `designed`.
+4. **Implement.** `good-vibes implement <slug>` starts one harness session for the next phase. The prompt carries the
+   design, the latest handoff, and that phase's tasks. Manual runs work the phases in order and update the docs each
+   phase invalidates.
+5. **Close out.** The `close` skill reads the proposal, design, and handoffs and writes `changes/<slug>/closeout.md`. A
+   person reviews it.
+6. **Done.** `good-vibes done <slug>` writes `docs/decisions/<slug>.md` from the proposal and the close-out, then
+   deletes `changes/<slug>/`. Anything worth keeping must be in the ADR or `docs/` by then.
 
 ## The TODO contract
 
-`design.md` ends with a `## TODO` section. Each `###` heading is a phase and each checkbox is a task.
-Every phase needs a `Docs:` task, or `Docs: none (reason)`. Phases run in order.
+`design.md` ends with a `## TODO` section. Each `###` heading is a phase and each checkbox is a task. Every phase needs
+a `Docs:` task, or `Docs: none (reason)`. Phases run in order.
 
 ```markdown
 ## TODO
@@ -54,12 +58,14 @@ Every phase needs a `Docs:` task, or `Docs: none (reason)`. Phases run in order.
 - [ ] Docs: update docs/reference/schema.md
 ```
 
-`good-vibes check` enforces this grammar. `good-vibes done` refuses to close a change while any task
-is unchecked, unless `--force` is passed.
+`good-vibes check` enforces this grammar. `good-vibes done` refuses to close a change while any task is unchecked,
+unless `--force` is passed.
 
 ## Decisions
 
-`done` copies the proposal's Why, Problem, and Decision sections into the ADR, so the decision record
-never drifts from what was agreed. The ADR's summary is the first sentence of Decision. Its doc id is
-`adr-<slug>`, so it cannot collide with a doc named after the change; `done` refuses to run when that
-id is already taken.
+`done` copies the proposal's Why, Problem, and Decision sections into the ADR, so the decision record never drifts from
+what was agreed. It then appends the close-out's sections: Consequences, Alternatives considered, Implementation notes,
+and Follow-ups. These carry what the work taught, which the proposal could not know. Each section must exist and have
+content; "None." is enough. `done` refuses to close without a close-out unless `--force` is passed, and then writes only
+the proposal's sections. The ADR's summary is the first sentence of Decision. Its doc id is `adr-<slug>`, so it cannot
+collide with a doc named after the change; `done` refuses to run when that id is already taken.

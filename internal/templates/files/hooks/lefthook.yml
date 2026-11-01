@@ -1,6 +1,10 @@
 # Add to lefthook.yml.
 pre-commit:
   commands:
+    markdown:
+      glob: "*.md"
+      run: rumdl check --fix {staged_files}
+      stage_fixed: true
     good-vibes:
       run: good-vibes check --fast
 

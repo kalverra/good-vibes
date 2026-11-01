@@ -1,6 +1,7 @@
 package change_test
 
 import (
+	"os"
 	"path/filepath"
 	"testing"
 	"time"
@@ -10,16 +11,20 @@ import (
 
 	"github.com/kalverra/good-vibes/internal/change"
 	"github.com/kalverra/good-vibes/internal/docs"
-	"github.com/kalverra/good-vibes/internal/fsx"
 	"github.com/kalverra/good-vibes/internal/markdown"
 )
 
 const finishedDesign = "# Design\n\n## Context\n\nA.\n\n## Approach\n\nB.\n\n## Risks\n\nC.\n\n" +
 	"## TODO\n\n### Phase 1: One\n- [x] task\n- [x] Docs: none (n/a)\n"
 
+const closeoutText = "# Close-out\n\n## Consequences\n\nKeys need quotas.\n\n" +
+	"## Alternatives considered\n\nA global limit.\n\n" +
+	"## Implementation notes\n\n<!-- hint -->\nThe limiter is per process.\n\n" +
+	"## Follow-ups\n\nNone.\n"
+
 var doneDate = time.Date(2026, 10, 28, 0, 0, 0, 0, time.UTC)
 
-// doneFixture creates a store with one finished change.
+// doneFixture creates a store with one finished change and its close-out.
 func doneFixture(t *testing.T, design string) (*change.Store, *change.Change, string) {
 	t.Helper()
 	root := t.TempDir()
@@ -29,10 +34,11 @@ func doneFixture(t *testing.T, design string) (*change.Store, *change.Change, st
 	if design != "" {
 		writeFile(t, c.DesignPath(), design)
 	}
+	writeFile(t, c.CloseoutPath(), closeoutText)
 	return store, c, filepath.Join(root, "docs", "decisions", "rate-limit-api.md")
 }
 
-func TestDoneArchivesAndWritesADR(t *testing.T) {
+func TestDoneWritesADRAndRemovesChange(t *testing.T) {
 	t.Parallel()
 	store, c, adrPath := doneFixture(t, finishedDesign)
 
@@ -40,13 +46,9 @@ func TestDoneArchivesAndWritesADR(t *testing.T) {
 	require.NoError(t, err)
 
 	assert.Equal(t, adrPath, result.ADRPath)
-	assert.Equal(t, filepath.Join(store.Root, change.ArchiveDir, "rate-limit-api"), result.ArchivePath)
+	assert.Equal(t, c.Dir, result.Removed)
 	assert.NoDirExists(t, c.Dir)
-	assert.DirExists(t, result.ArchivePath)
-
-	archived, err := change.LoadProposal(filepath.Join(result.ArchivePath, change.ProposalFile))
-	require.NoError(t, err)
-	assert.Equal(t, change.StatusDone, archived.Meta.Status)
+	assert.NoDirExists(t, filepath.Join(store.Root, change.ArchiveDir))
 
 	doc, err := docs.Load(adrPath)
 	require.NoError(t, err)
@@ -61,6 +63,52 @@ func TestDoneArchivesAndWritesADR(t *testing.T) {
 	why, ok := markdown.SectionBody(doc.Body, "Why")
 	require.True(t, ok)
 	assert.Equal(t, "Clients hammer the API.", why)
+	assert.Equal(t, []string{
+		"Why",
+		"Problem",
+		"Decision",
+		"Consequences",
+		"Alternatives considered",
+		"Implementation notes",
+		"Follow-ups",
+	}, markdown.Sections(doc.Body))
+	notes, ok := markdown.SectionBody(doc.Body, "Implementation notes")
+	require.True(t, ok)
+	assert.Equal(t, "The limiter is per process.", notes)
+}
+
+func TestDoneRequiresCloseout(t *testing.T) {
+	t.Parallel()
+	store, c, adrPath := doneFixture(t, finishedDesign)
+	require.NoError(t, os.Remove(c.CloseoutPath()))
+
+	_, err := store.Done("rate-limit-api", change.DoneOptions{ADRPath: adrPath, Today: doneDate})
+	require.Error(t, err)
+	assert.Contains(t, err.Error(), "no closeout.md")
+	assert.Contains(t, err.Error(), "close skill")
+	assert.DirExists(t, c.Dir)
+	assert.NoFileExists(t, adrPath)
+
+	_, err = store.Done("rate-limit-api", change.DoneOptions{ADRPath: adrPath, Today: doneDate, Force: true})
+	require.NoError(t, err)
+	doc, err := docs.Load(adrPath)
+	require.NoError(t, err)
+	assert.Equal(t, []string{"Why", "Problem", "Decision"}, markdown.Sections(doc.Body))
+}
+
+func TestDoneRejectsIncompleteCloseout(t *testing.T) {
+	t.Parallel()
+	store, c, adrPath := doneFixture(t, finishedDesign)
+	writeFile(t, c.CloseoutPath(), "# Close-out\n\n## Consequences\n\n<!-- todo -->\n\n## Follow-ups\n\nNone.\n")
+
+	_, err := store.Done("rate-limit-api", change.DoneOptions{ADRPath: adrPath, Today: doneDate, Force: true})
+	require.Error(t, err)
+	assert.Contains(t, err.Error(), `"## Consequences" is empty`)
+	assert.Contains(t, err.Error(), `missing "## Alternatives considered"`)
+	assert.Contains(t, err.Error(), `missing "## Implementation notes"`)
+	assert.NotContains(t, err.Error(), "Follow-ups")
+	assert.DirExists(t, c.Dir)
+	assert.NoFileExists(t, adrPath)
 }
 
 func TestDoneRefusesUnfinishedTasks(t *testing.T) {
@@ -110,29 +158,18 @@ func TestDoneRejectsRejectedChange(t *testing.T) {
 	assert.Contains(t, err.Error(), "rejected")
 }
 
-func TestDoneRefusesExistingOutputs(t *testing.T) {
+func TestDoneRefusesExistingADR(t *testing.T) {
 	t.Parallel()
-	t.Run("adr", func(t *testing.T) {
-		t.Parallel()
-		store, _, adrPath := doneFixture(t, finishedDesign)
-		writeFile(t, adrPath, "# existing\n")
+	store, c, adrPath := doneFixture(t, finishedDesign)
+	writeFile(t, adrPath, "# existing\n")
 
-		_, err := store.Done("rate-limit-api", change.DoneOptions{ADRPath: adrPath, Today: doneDate})
-		require.Error(t, err)
-		assert.Contains(t, err.Error(), "already exists")
+	_, err := store.Done("rate-limit-api", change.DoneOptions{ADRPath: adrPath, Today: doneDate})
+	require.Error(t, err)
+	assert.Contains(t, err.Error(), "already exists")
+	assert.DirExists(t, c.Dir)
 
-		_, err = store.Done("rate-limit-api", change.DoneOptions{ADRPath: adrPath, Today: doneDate, Force: true})
-		require.NoError(t, err)
-	})
-	t.Run("archive", func(t *testing.T) {
-		t.Parallel()
-		store, _, adrPath := doneFixture(t, finishedDesign)
-		require.NoError(t, fsx.MkdirAll(filepath.Join(store.Root, change.ArchiveDir, "rate-limit-api")))
-
-		_, err := store.Done("rate-limit-api", change.DoneOptions{ADRPath: adrPath, Today: doneDate})
-		require.Error(t, err)
-		assert.Contains(t, err.Error(), "archive")
-	})
+	_, err = store.Done("rate-limit-api", change.DoneOptions{ADRPath: adrPath, Today: doneDate, Force: true})
+	require.NoError(t, err)
 }
 
 func TestDoneRequiresProposalSections(t *testing.T) {

@@ -1,6 +1,9 @@
 # good-vibes runtime state
 .good-vibes/
 
+# rumdl cache
+.rumdl_cache/
+
 # Claude Code local state
 .claude/.cc-writes/
 

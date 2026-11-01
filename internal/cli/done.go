@@ -16,10 +16,10 @@ func (c *command) doneCmd() *cobra.Command {
 	var force bool
 	cmd := &cobra.Command{
 		Use:   "done <slug>",
-		Short: "Close a change: write an ADR and move it to the archive",
+		Short: "Close a change: write an ADR and delete the change folder",
 		Long: "Renders a decision doc from the proposal's Why, Problem, and Decision\n" +
-			"sections, marks the proposal done, and moves the change folder to\n" +
-			"changes/archive/. Every task must be checked unless --force is set.",
+			"sections and the close-out's sections, then deletes the change folder.\n" +
+			"Every task must be checked and closeout.md must exist unless --force is set.",
 		Args: cobra.ExactArgs(1),
 		RunE: func(_ *cobra.Command, args []string) error {
 			loaded, dir, err := c.load()
@@ -60,10 +60,10 @@ func (c *command) doneCmd() *cobra.Command {
 				return err
 			}
 			writef(c.app.Stdout, "wrote    %s\n", relative(dir, result.ADRPath))
-			writef(c.app.Stdout, "archived %s\n", relative(dir, result.ArchivePath))
+			writef(c.app.Stdout, "removed  %s\n", relative(dir, result.Removed))
 			return nil
 		},
 	}
-	cmd.Flags().BoolVar(&force, "force", false, "close with unfinished tasks and replace an existing ADR")
+	cmd.Flags().BoolVar(&force, "force", false, "close without all tasks or a close-out; replace an existing ADR")
 	return cmd
 }

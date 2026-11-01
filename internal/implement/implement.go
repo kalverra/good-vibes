@@ -149,7 +149,7 @@ func checkStatus(proposal *change.Proposal, slug string) error {
 	case change.StatusDesigned, change.StatusImplementing:
 		return nil
 	case change.StatusDone:
-		return fmt.Errorf("change %q is done and archived", slug)
+		return fmt.Errorf("change %q is done", slug)
 	case change.StatusRejected:
 		return fmt.Errorf("change %q is rejected", slug)
 	default:

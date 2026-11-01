@@ -71,6 +71,9 @@ func (c *command) runInit(harnesses []string, site string, force bool) error {
 	if err := w.writeFile(filepath.Join(dir, config.ProjectFile), templates.TemplateConfig); err != nil {
 		return err
 	}
+	if err := w.writeFile(filepath.Join(dir, "rumdl.toml"), templates.TemplateRumdl); err != nil {
+		return err
+	}
 	if err := w.writeFile(filepath.Join(dir, "AGENTS.md"), templates.TemplateAgents); err != nil {
 		return err
 	}
@@ -86,9 +89,6 @@ func (c *command) runInit(harnesses []string, site string, force bool) error {
 		}
 	}
 	if err := w.writeSite(starter, filepath.Base(dir)); err != nil {
-		return err
-	}
-	if err := w.keepDir(filepath.Join(cfg.ChangesDir(dir), "archive")); err != nil {
 		return err
 	}
 	if err := w.keepDir(cfg.ChangesDir(dir)); err != nil {
@@ -107,9 +107,18 @@ func (c *command) runInit(harnesses []string, site string, force bool) error {
 	return nil
 }
 
-// gitignoreEntries are the paths good-vibes owns and git must not see. A site
-// starter adds its own build folders.
-var gitignoreEntries = []string{".good-vibes/", "good-vibes.local.toml"}
+// gitignoreSections are the paths good-vibes and its tools own and git must
+// not see. A site starter adds its own build folders.
+var gitignoreSections = []gitignoreSection{
+	{header: "# good-vibes runtime state", entries: []string{".good-vibes/", "good-vibes.local.toml"}},
+	{header: "# rumdl cache", entries: []string{".rumdl_cache/"}},
+}
+
+// gitignoreSection is one headed block of ignore entries.
+type gitignoreSection struct {
+	header  string
+	entries []string
+}
 
 // ensureGitignore keeps runtime state out of commits. It creates the file when
 // it is missing and appends only the entries the project does not have.
@@ -124,11 +133,21 @@ func (w *initWriter) ensureGitignore(extra []string) error {
 	for _, line := range lines {
 		have[strings.TrimSpace(line)] = true
 	}
-	var missing []string
-	for _, entry := range slices.Concat(gitignoreEntries, extra) {
-		if !have[entry] {
-			missing = append(missing, entry)
-			have[entry] = true
+	sections := slices.Clone(gitignoreSections)
+	if len(extra) > 0 {
+		sections = append(sections, gitignoreSection{header: "# build output", entries: extra})
+	}
+	var missing []gitignoreSection
+	for _, section := range sections {
+		var entries []string
+		for _, entry := range section.entries {
+			if !have[entry] {
+				entries = append(entries, entry)
+				have[entry] = true
+			}
+		}
+		if len(entries) > 0 {
+			missing = append(missing, gitignoreSection{header: section.header, entries: entries})
 		}
 	}
 	if len(missing) == 0 {
@@ -144,10 +163,16 @@ func (w *initWriter) ensureGitignore(extra []string) error {
 	if len(content) > 0 {
 		body.WriteString("\n")
 	}
-	body.WriteString("# good-vibes runtime state\n")
-	for _, entry := range missing {
-		body.WriteString(entry)
+	for i, section := range missing {
+		if i > 0 {
+			body.WriteString("\n")
+		}
+		body.WriteString(section.header)
 		body.WriteString("\n")
+		for _, entry := range section.entries {
+			body.WriteString(entry)
+			body.WriteString("\n")
+		}
 	}
 	if err := fsx.WriteFile(path, []byte(body.String())); err != nil {
 		return fmt.Errorf("write .gitignore: %w", err)

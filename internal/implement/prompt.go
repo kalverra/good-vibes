@@ -30,7 +30,7 @@ func buildPrompt(slug, designBody string, phase change.Phase, handoff *change.Ha
 	b.WriteString("- Stop when this phase is done. Do not start the next phase.\n")
 	fmt.Fprintf(&b, "- Write changes/%s/handoffs/phase-%d.md when the phase is done.\n", slug, phase.Number)
 	fmt.Fprintf(&b, "- Run `good-vibes check %s` before you finish.\n", slug)
-	b.WriteString("- Leave status, commits, and the archive to the binary. Do not run `good-vibes done`")
+	b.WriteString("- Leave status and commits to the binary. Do not run `good-vibes done`")
 	b.WriteString(" or commit unless the user asks.\n")
 
 	b.WriteString("\n## Design\n\n")

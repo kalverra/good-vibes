@@ -35,6 +35,7 @@ const (
 	TemplateDesign   = "design.md"
 	TemplateAgents   = "agents.md"
 	TemplateConfig   = "config.toml"
+	TemplateRumdl    = "rumdl.toml"
 )
 
 //go:embed all:files

@@ -3,6 +3,7 @@ slug: rate-limit-api
 status: proposed
 created: 2026-10-28
 ---
+
 # Rate limit the API
 
 ## Why

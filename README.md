@@ -2,7 +2,8 @@
 
 A light change flow for repos where agents write code: **Propose → Design → Implement + Document**.
 
-good-vibes is one Go binary. It does the deterministic parts — templates, status, checks, archive — and agents do the thinking. Docs live in `docs/` and describe the system as it is now, updated with every change.
+good-vibes is one Go binary. It does the deterministic parts — templates, status, checks, closing — and agents do the
+thinking. Docs live in `docs/` and describe the system as it is now, updated with every change.
 
 ## Install
 
@@ -70,8 +71,8 @@ The skills are plain Markdown. Symlinks are used where the harness supports them
 
 ## The flow
 
-This release covers the whole flow: propose, accept, design, implement, check, docs, and done. An agent
-works from the design and the binary closes the change.
+This release covers the whole flow: propose, accept, design, implement, check, docs, and done. An agent works from the
+design and the binary closes the change.
 
 | Step | Command | What happens |
 |---|---|---|
@@ -80,15 +81,18 @@ works from the design and the binary closes the change.
 | Design | `good-vibes design rate-limit-api` | Scaffolds `design.md`; run it again on a valid design to mark it designed |
 | Implement | `good-vibes implement rate-limit-api` | Starts your harness with the design, the latest handoff, and the next phase |
 | Implement | `good-vibes implement rate-limit-api --mode balanced` | Runs a worker and reviewers in a worktree, task by task |
-| Done | `good-vibes done rate-limit-api` | Writes an ADR into `docs/decisions/` and archives the change |
+| Close | the `close` skill | Writes `closeout.md`: consequences, alternatives, implementation notes, follow-ups |
+| Done | `good-vibes done rate-limit-api` | Folds the proposal and close-out into an ADR in `docs/decisions/` and deletes the change folder |
 
-`good-vibes status` lists every active change. `good-vibes check` validates proposals, designs, the Docs rule, and changed docs; it exits non-zero on errors. `good-vibes hooks print lefthook` (or `pre-commit`, `husky`) prints a snippet that runs the fast check on commit and the full check on push.
+`good-vibes status` lists every active change. `good-vibes check` validates proposals, designs, the Docs rule, and
+changed docs; it exits non-zero on errors. `good-vibes hooks print lefthook` (or `pre-commit`, `husky`) prints a snippet
+that runs the fast check on commit and the full check on push.
 
 ### Orchestrated runs
 
-Pass `--mode` (or set `implement.mode`) to run a change without watching every step. The binary creates a
-worktree on `gv/<slug>`, runs a worker, runs your verify commands, and has one or more reviewers check each
-task. Only the binary ticks boxes, writes checkpoints, and commits; an agent that tries gets reset.
+Pass `--mode` (or set `implement.mode`) to run a change without watching every step. The binary creates a worktree on
+`gv/<slug>`, runs a worker, runs your verify commands, and has one or more reviewers check each task. Only the binary
+ticks boxes, writes checkpoints, and commits; an agent that tries gets reset.
 
 ```sh
 good-vibes implement rate-limit-api --mode balanced
@@ -108,16 +112,15 @@ top = "opus"
 verify = ["go test ./..."]
 ```
 
-Inside Herdr, set `runner = "herdr"` to run the worker and each reviewer as an interactive agent in its own
-pane:
+Inside Herdr, set `runner = "herdr"` to run the worker and each reviewer as an interactive agent in its own pane:
 
 ```toml
 [implement]
 runner = "herdr"
 ```
 
-A blocked agent stops the run and names its pane. Answer it there, then `--resume`; the turn is not sent twice.
-See [orchestrated runs](docs/concepts/orchestrated-runs.md) for the loop, checkpoints, and limits, and
+A blocked agent stops the run and names its pane. Answer it there, then `--resume`; the turn is not sent twice. See
+[orchestrated runs](docs/concepts/orchestrated-runs.md) for the loop, checkpoints, and limits, and
 [run inside Herdr](docs/guides/herdr.md) for the sidebar, panes, and blocked turns.
 
 ### Design TODOs
@@ -173,7 +176,8 @@ existing = "warn"   # off, warn, or error
 changed = "error"
 ```
 
-Project config can pin a minimum binary version. Older binaries fail with a clear message instead of misreading the file:
+Project config can pin a minimum binary version. Older binaries fail with a clear message instead of misreading the
+file:
 
 ```toml
 min_version = "0.2.0"
@@ -181,9 +185,11 @@ min_version = "0.2.0"
 
 ## Docs
 
-`docs/` uses the [Diátaxis](https://diataxis.fr) split by default: `concepts/`, `guides/`, `runbooks/`, `reference/`, `decisions/`. Doc types, folders, required sections, and starter templates are configurable in `good-vibes.toml`.
+`docs/` uses the [Diátaxis](https://diataxis.fr) split by default: `concepts/`, `guides/`, `runbooks/`, `reference/`,
+`decisions/`. Doc types, folders, required sections, and starter templates are configurable in `good-vibes.toml`.
 
-Every doc carries YAML front matter: `id`, `title`, `type`, `summary` (one sentence), `tags`, `related`, `sources` (code globs), and `last_verified`. The binary reads it:
+Every doc carries YAML front matter: `id`, `title`, `type`, `summary` (one sentence), `tags`, `related`, `sources` (code
+globs), and `last_verified`. The binary reads it:
 
 ```sh
 good-vibes docs list --type runbook    # id, path, and summary
@@ -198,14 +204,14 @@ good-vibes docs stale                  # warns when sources moved past last_veri
 
 ### Publish the docs site
 
-`good-vibes init --site mkdocs` or `--site starlight` writes a starter that reads `docs/` directly and a
-GitHub Pages workflow. The docs stay plain CommonMark; good-vibes has no runtime dependency on the generator.
-After the first push, set Settings → Pages → Source to **GitHub Actions**. See
+`good-vibes init --site mkdocs` or `--site starlight` writes a starter that reads `docs/` directly and a GitHub Pages
+workflow. The docs stay plain CommonMark; good-vibes has no runtime dependency on the generator. After the first push,
+set Settings → Pages → Source to **GitHub Actions**. See
 [publish the docs site](docs/guides/docs-site.md).
 
 ## Commands
 
-```
+```text
 good-vibes init        Set up good-vibes in a repo
 good-vibes propose     Scaffold a proposal
 good-vibes accept      Record acceptance of a proposal
@@ -216,7 +222,7 @@ good-vibes sign        Re-sign a run's commits
 good-vibes status      Show change status
 good-vibes check       Validate changes and docs
 good-vibes hooks       Print git hook snippets
-good-vibes done        Write the ADR and archive a change
+good-vibes done        Write the ADR and delete a change folder
 good-vibes docs        List, get, lint, index, and check living docs
 good-vibes config      Show merged config and value origins
 ```

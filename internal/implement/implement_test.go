@@ -178,7 +178,7 @@ func TestPrepareRefusals(t *testing.T) {
 			name:    "done",
 			status:  change.StatusDone,
 			design:  designText,
-			wantErr: "done and archived",
+			wantErr: "is done",
 		},
 		{
 			name:    "no open tasks",
@@ -210,7 +210,7 @@ func TestPrepareRefusals(t *testing.T) {
 			status:  change.StatusDone,
 			design:  designText,
 			cfg:     config.Config{DefaultHarness: "claude", Flow: config.FlowConfig{RequireAccept: true}},
-			wantErr: "done and archived",
+			wantErr: "is done",
 		},
 	}
 	for _, tt := range tests {

@@ -89,19 +89,22 @@ func TestInitCreatesProject(t *testing.T) {
 	out := h.mustRun("init", "--harness", "claude")
 
 	assert.Contains(t, out, "created  good-vibes.toml")
+	assert.Contains(t, out, "created  rumdl.toml")
 	assert.Contains(t, out, "created  AGENTS.md")
 	assert.Contains(t, out, "created  .agents/skills/propose/SKILL.md")
 	assert.Contains(t, out, "linked   .claude/skills/propose")
 	assert.FileExists(t, h.path("good-vibes.toml"))
+	assert.FileExists(t, h.path("rumdl.toml"))
 	assert.FileExists(t, h.path("AGENTS.md"))
 	assert.FileExists(t, h.path(".agents/skills/docs/SKILL.md"))
-	assert.FileExists(t, h.path("changes/archive/.gitkeep"))
+	assert.NoDirExists(t, h.path("changes/archive"))
 	assert.FileExists(t, h.path("docs/runbooks/.gitkeep"))
 
 	ignore, err := os.ReadFile(h.path(".gitignore"))
 	require.NoError(t, err)
 	assert.Contains(t, string(ignore), ".good-vibes/")
 	assert.Contains(t, string(ignore), "good-vibes.local.toml")
+	assert.Contains(t, string(ignore), ".rumdl_cache/")
 
 	target, err := os.Readlink(h.path(".claude/skills/propose"))
 	require.NoError(t, err)
@@ -716,12 +719,20 @@ Add per-key limits. Start with a fixed window.
 			"## TODO\n\n### Phase 1: Storage\n- [x] Add the migration\n- [x] Docs: none (internal)\n",
 	)))
 
+	err := h.run("done", "rate-limit-api")
+	require.Error(t, err)
+	assert.Contains(t, err.Error(), "no closeout.md")
+	require.NoError(t, fsx.WriteFile(h.path("changes/rate-limit-api/closeout.md"), []byte(
+		"# Close-out\n\n## Consequences\n\nKeys need quotas.\n\n## Alternatives considered\n\nNone.\n\n"+
+			"## Implementation notes\n\nNone.\n\n## Follow-ups\n\nNone.\n",
+	)))
+
 	out := h.mustRun("done", "rate-limit-api")
 	assert.Contains(t, out, "wrote    docs/decisions/rate-limit-api.md")
-	assert.Contains(t, out, "archived changes/archive/rate-limit-api")
+	assert.Contains(t, out, "removed  changes/rate-limit-api")
 	assert.FileExists(t, h.path("docs/decisions/rate-limit-api.md"))
-	assert.DirExists(t, h.path("changes/archive/rate-limit-api"))
 	assert.NoDirExists(t, h.path("changes/rate-limit-api"))
+	assert.NoDirExists(t, h.path("changes/archive"))
 
 	adr, err := os.ReadFile(h.path("docs/decisions/rate-limit-api.md"))
 	require.NoError(t, err)
@@ -729,11 +740,9 @@ Add per-key limits. Start with a fixed window.
 	assert.Contains(t, string(adr), "type: decision")
 	assert.Contains(t, string(adr), "summary: Add per-key limits.")
 	assert.Contains(t, string(adr), "## Why")
+	assert.Contains(t, string(adr), "## Consequences\n\nKeys need quotas.")
 	assert.Contains(t, string(adr), "last_verified: \"2026-10-28\"")
 
-	proposal, err := change.LoadProposal(h.path("changes/archive/rate-limit-api/proposal.md"))
-	require.NoError(t, err)
-	assert.Equal(t, change.StatusDone, proposal.Meta.Status)
 	assert.Contains(t, h.mustRun("status"), "no active changes")
 }
 

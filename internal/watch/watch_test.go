@@ -10,7 +10,6 @@ import (
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
-	"github.com/kalverra/good-vibes/internal/change"
 	"github.com/kalverra/good-vibes/internal/config"
 	"github.com/kalverra/good-vibes/internal/fsx"
 	"github.com/kalverra/good-vibes/internal/orchestrate"
@@ -173,24 +172,6 @@ func TestLoadMissingRunAndWrongSlug(t *testing.T) {
 	_, err = Load(cfg, dir, "other-change", run.ID, 5)
 	require.Error(t, err)
 	assert.Contains(t, err.Error(), "belongs to")
-}
-
-func TestLoadFindsArchivedDesign(t *testing.T) {
-	t.Parallel()
-	dir, cfg := newProject(t)
-	run, _ := newRun(t, dir)
-	archive := filepath.Join(dir, "changes", change.ArchiveDir)
-	require.NoError(t, os.MkdirAll(archive, 0o750))
-	require.NoError(t, os.Rename(
-		filepath.Join(dir, "changes", testSlug),
-		filepath.Join(archive, testSlug),
-	))
-
-	snapshot, err := Load(cfg, dir, testSlug, run.ID, 5)
-	require.NoError(t, err)
-	assert.Equal(t, "Phase 1: Storage", snapshot.PhaseName)
-	assert.Equal(t, "First task", snapshot.TaskText)
-	assert.Equal(t, 4, snapshot.TasksTotal)
 }
 
 func TestLoadWithoutDesign(t *testing.T) {

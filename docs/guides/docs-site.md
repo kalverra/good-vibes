@@ -8,16 +8,16 @@ related: [commands, getting-started]
 sources: ["internal/templates/sites/**", "internal/cli/init.go"]
 last_verified: 2026-10-28
 ---
+
 # Publish the docs site
 
-Living docs are plain CommonMark, so any static site generator can publish them. The starter writes the
-generator config and a GitHub Pages workflow; good-vibes has no runtime dependency on either.
+Living docs are plain CommonMark, so any static site generator can publish them. The starter writes the generator config
+and a GitHub Pages workflow; good-vibes has no runtime dependency on either.
 
 ## Before you start
 
-The starter points at `docs/` and writes a few root files. If you already run a docs site, do not pass
-`--site`; keep your setup. On a repo with existing generator files, `init` skips them unless you pass
-`--force`.
+The starter points at `docs/` and writes a few root files. If you already run a docs site, do not pass `--site`; keep
+your setup. On a repo with existing generator files, `init` skips them unless you pass `--force`.
 
 ## Steps
 
@@ -29,23 +29,23 @@ The starter points at `docs/` and writes a few root files. If you already run a 
    good-vibes init --site starlight
    ```
 
-   MkDocs adds `mkdocs.yml` and `.github/workflows/docs.yml`, and ignores `site/`. Starlight adds
-   `package.json`, `astro.config.mjs`, `tsconfig.json`, `src/content.config.ts`, and the same workflow path,
-   and ignores `node_modules/`, `dist/`, and `.astro/`. Other project files are written as usual.
+   MkDocs adds `mkdocs.yml` and `.github/workflows/docs.yml`, and ignores `site/`. Starlight adds `package.json`,
+   `astro.config.mjs`, `tsconfig.json`, `src/content.config.ts`, and the same workflow path, and ignores
+   `node_modules/`, `dist/`, and `.astro/`. Other project files are written as usual.
 
-2. Add a page. Both generators route files under `docs/` by path. Doc types keep docs in their folder, so a
-   site home page can live at `docs/guides/index.md`, which becomes `/guides/`:
+2. Add a page. Both generators route files under `docs/` by path. Doc types keep docs in their folder, so a site home
+   page can live at `docs/guides/index.md`, which becomes `/guides/`:
 
    ```sh
    good-vibes docs template guide --id home --title Home > docs/guides/index.md
    good-vibes docs index
    ```
 
-3. Commit and push, then enable Pages once: repository **Settings → Pages → Source: GitHub Actions**. The
-   workflow cannot change that setting.
+3. Commit and push, then enable Pages once: repository **Settings → Pages → Source: GitHub Actions**. The workflow
+   cannot change that setting.
 
-4. Watch the `docs` workflow. It builds on changes under `docs/` and on the generator config, then deploys the
-   Pages artifact.
+4. Watch the `docs` workflow. It builds on changes under `docs/` and on the generator config, then deploys the Pages
+   artifact.
 
 ## Preview locally
 
@@ -68,15 +68,15 @@ npm run dev
 Both starters map their content folder to `docs/`, so a doc's path is its URL path.
 
 - MkDocs reads the first Markdown heading and ignores the rest of the front matter.
-- Starlight reads `title` from the front matter and ignores good-vibes keys (`id`, `type`, `summary`, and
-  so on). The schema in `src/content.config.ts` uses Starlight's `docsSchema()`; extend it there if a
-  generator release starts rejecting an extra key.
+- Starlight reads `title` from the front matter and ignores good-vibes keys (`id`, `type`, `summary`, and so on). The
+  schema in `src/content.config.ts` uses Starlight's `docsSchema()`; extend it there if a generator release starts
+  rejecting an extra key.
 
-Neither starter writes a sidebar. MkDocs uses the folder tree, and Starlight autogenerates one. Add a
-`sidebar` entry in `astro.config.mjs` or a `nav` list in `mkdocs.yml` when the order matters.
+Neither starter writes a sidebar. MkDocs uses the folder tree, and Starlight autogenerates one. Add a `sidebar` entry in
+`astro.config.mjs` or a `nav` list in `mkdocs.yml` when the order matters.
 
 ## Keep the starter current
 
 The versions in the starter are a starting point. Update `package.json` with `npm outdated`, or run
-`pip install --upgrade mkdocs-material` in the workflow, when the first build warns about old packages. The
-workflow is yours to edit; good-vibes never rewrites it.
+`pip install --upgrade mkdocs-material` in the workflow, when the first build warns about old packages. The workflow is
+yours to edit; good-vibes never rewrites it.

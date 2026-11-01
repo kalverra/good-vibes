@@ -25,6 +25,20 @@ func TestSplit(t *testing.T) {
 			ok:     true,
 		},
 		{
+			name:   "blank line after front matter",
+			in:     "---\nslug: demo\n---\n\n# Demo\n",
+			header: "slug: demo\n",
+			body:   "# Demo\n",
+			ok:     true,
+		},
+		{
+			name:   "crlf blank line after front matter",
+			in:     "---\r\nslug: demo\r\n---\r\n\r\n# Demo\r\n",
+			header: "slug: demo\r\n",
+			body:   "# Demo\r\n",
+			ok:     true,
+		},
+		{
 			name:   "empty header",
 			in:     "---\n---\nbody\n",
 			header: "",
@@ -68,7 +82,7 @@ func TestSplit(t *testing.T) {
 
 func TestJoinRoundTrip(t *testing.T) {
 	t.Parallel()
-	in := "---\nslug: demo\n---\n# Demo\n\nBody.\n"
+	in := "---\nslug: demo\n---\n\n# Demo\n\nBody.\n"
 
 	header, body, ok := frontmatter.Split([]byte(in))
 	assert.True(t, ok)
@@ -77,5 +91,5 @@ func TestJoinRoundTrip(t *testing.T) {
 
 func TestJoinAddsNewline(t *testing.T) {
 	t.Parallel()
-	assert.Equal(t, "---\nslug: demo\n---\nbody", string(frontmatter.Join([]byte("slug: demo"), []byte("body"))))
+	assert.Equal(t, "---\nslug: demo\n---\n\nbody", string(frontmatter.Join([]byte("slug: demo"), []byte("body"))))
 }

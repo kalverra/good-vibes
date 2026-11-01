@@ -2,6 +2,11 @@
 repos:
   - repo: local
     hooks:
+      - id: rumdl
+        name: rumdl
+        entry: rumdl check --fix
+        language: system
+        types: [markdown]
       - id: good-vibes-fast
         name: good-vibes fast check
         entry: good-vibes check --fast

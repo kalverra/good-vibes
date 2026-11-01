@@ -5,7 +5,6 @@ import (
 	"fmt"
 	"io/fs"
 	"os"
-	"path/filepath"
 	"time"
 
 	"github.com/kalverra/good-vibes/internal/docs"
@@ -19,20 +18,22 @@ type DoneOptions struct {
 	ADRPath string
 	// Today dates the ADR and its last_verified field.
 	Today time.Time
-	// Force closes a change with unfinished tasks and replaces an existing ADR.
+	// Force closes a change with unfinished tasks or no close-out, and replaces
+	// an existing ADR.
 	Force bool
 }
 
 // DoneResult reports what closing a change did.
 type DoneResult struct {
-	ADRPath     string
-	ArchivePath string
+	ADRPath string
+	// Removed is the change folder that was deleted.
+	Removed string
 }
 
 // Done closes a change: it renders an ADR from the proposal's Why, Problem, and
-// Decision sections, marks the proposal done, writes the ADR, and moves the
-// change folder into the archive. Everything that can fail is checked before
-// the first write.
+// Decision sections and the close-out's sections, writes the ADR, and deletes
+// the change folder. The ADR is the only record the change leaves. Everything
+// that can fail is checked before the first write.
 func (s *Store) Done(slug string, opts DoneOptions) (*DoneResult, error) {
 	c, err := s.Get(slug)
 	if err != nil {
@@ -67,34 +68,28 @@ func (s *Store) Done(slug string, opts DoneOptions) (*DoneResult, error) {
 		)
 	}
 
-	archivePath := filepath.Join(s.Root, ArchiveDir, slug)
-	if err := requireFree(archivePath, "archive"); err != nil {
+	closeout, err := closeoutSections(c, opts.Force)
+	if err != nil {
 		return nil, err
 	}
+
 	if !opts.Force {
 		if err := requireFree(opts.ADRPath, "ADR"); err != nil {
 			return nil, err
 		}
 	}
-	adr, err := renderADR(c, proposal, opts.Today)
+	adr, err := renderADR(c, proposal, closeout, opts.Today)
 	if err != nil {
 		return nil, err
 	}
 
-	proposal.Meta.Status = StatusDone
-	if err := proposal.Save(); err != nil {
-		return nil, err
-	}
 	if err := fsx.WriteFile(opts.ADRPath, adr); err != nil {
 		return nil, fmt.Errorf("write ADR: %w", err)
 	}
-	if err := fsx.MkdirAll(filepath.Dir(archivePath)); err != nil {
-		return nil, fmt.Errorf("create archive: %w", err)
+	if err := os.RemoveAll(c.Dir); err != nil {
+		return nil, fmt.Errorf("remove %s: %w", c.Dir, err)
 	}
-	if err := os.Rename(c.Dir, archivePath); err != nil {
-		return nil, fmt.Errorf("archive %s: %w", c.Dir, err)
-	}
-	return &DoneResult{ADRPath: opts.ADRPath, ArchivePath: archivePath}, nil
+	return &DoneResult{ADRPath: opts.ADRPath, Removed: c.Dir}, nil
 }
 
 // ADRID returns the doc id for the ADR a change produces. The prefix keeps a
@@ -103,15 +98,19 @@ func ADRID(slug string) string {
 	return "adr-" + slug
 }
 
-// renderADR copies the proposal's decision sections into a decision doc.
-func renderADR(c *Change, proposal *Proposal, today time.Time) ([]byte, error) {
-	sections := make([]docs.Section, 0, len(ProposalSections))
+// renderADR copies the proposal's decision sections, then the close-out's
+// sections when there are any, into a decision doc.
+func renderADR(c *Change, proposal *Proposal, closeout []string, today time.Time) ([]byte, error) {
+	sections := make([]docs.Section, 0, len(ProposalSections)+len(closeout))
 	for _, name := range ProposalSections {
 		body, ok := markdown.SectionBody(proposal.Body, name)
 		if !ok {
 			return nil, fmt.Errorf("%s is missing the %q section", c.ProposalPath(), name)
 		}
 		sections = append(sections, docs.Section{Heading: name, Body: body})
+	}
+	for i, body := range closeout {
+		sections = append(sections, docs.Section{Heading: CloseoutSections[i], Body: body})
 	}
 	return docs.RenderDecision(docs.Decision{
 		ID:       ADRID(c.Slug),

@@ -8,11 +8,12 @@ related: [commands, getting-started]
 sources: ["internal/cli/hooks.go", "internal/templates/files/hooks/**"]
 last_verified: 2026-10-28
 ---
+
 # Git hooks
 
-`good-vibes check` catches a broken proposal, a missing `Docs:` task, and bad doc front matter. A git hook
-runs it without anyone remembering. `good-vibes hooks print` writes the snippet for the manager you already
-use; it never writes into `.git/hooks` or edits a manager's config.
+`good-vibes check` catches a broken proposal, a missing `Docs:` task, and bad doc front matter. A git hook runs it
+without anyone remembering. `good-vibes hooks print` writes the snippet for the manager you already use; it never writes
+into `.git/hooks` or edits a manager's config.
 
 ## Steps
 
@@ -34,31 +35,34 @@ use; it never writes into `.git/hooks` or edits a manager's config.
    | pre-commit | `.pre-commit-config.yaml` |
    | husky | `.husky/pre-commit` and `.husky/pre-push` |
 
-   A manager that already has a `pre-commit` section needs the commands merged into it, not a second
-   section. Commit the config the same way you commit the rest of the project.
+   A manager that already has a `pre-commit` section needs the commands merged into it, not a second section. Commit the
+   config the same way you commit the rest of the project.
 
-3. Make sure `good-vibes` is on `PATH` for the shell that runs the hook. A hook that cannot find the binary
-   fails the commit; that is intentional, because a silent skip would hide the check.
+3. Make sure `good-vibes` is on `PATH` for the shell that runs the hook. A hook that cannot find the binary fails the
+   commit; that is intentional, because a silent skip would hide the check.
 
 ## What runs when
 
-- **pre-commit** runs `good-vibes check --fast`. That checks proposals, designs, the TODO grammar, the
-  `Docs:` rule, and doc lint. It skips the git-based stale scan and the `llms.txt` freshness warning.
+- **pre-commit** runs `good-vibes check --fast`. That checks proposals, designs, the TODO grammar, the `Docs:` rule, and
+  doc lint. It skips the git-based stale scan and the `llms.txt` freshness warning.
 - **pre-push** runs the full `good-vibes check`, including stale sources, the generated index, and nav.
 
 The split keeps a commit quick and still catches drift before the branch leaves the machine.
 
+The lefthook snippet also runs `rumdl check --fix` on staged Markdown files, so the standard in
+[the Markdown guide](markdown.md) holds before a commit lands.
+
 ## Bypass and CI
 
-Git hooks are local. `git commit --no-verify` skips them, and a teammate who never installed them has no
-check at all. Keep the full check in CI as well; the hook is a fast reminder, not the gate.
+Git hooks are local. `git commit --no-verify` skips them, and a teammate who never installed them has no check at all.
+Keep the full check in CI as well; the hook is a fast reminder, not the gate.
 
 `check` exits `1` on errors and `0` with warnings, so a warning never blocks a commit.
 
 ## Run the check in GitHub Actions
 
-This job runs the same full check as the pre-push hook, so stale sources and the generated index are covered.
-Add it to a workflow such as `.github/workflows/check.yml`:
+This job runs the same full check as the pre-push hook, so stale sources and the generated index are covered. Add it to
+a workflow such as `.github/workflows/check.yml`:
 
 ```yaml
 name: check
@@ -84,6 +88,18 @@ jobs:
 
 - `fetch-depth: 0` gives the stale scan the git history it reads.
 - Do not pass `--fast`. CI is the gate, so it runs everything.
-- `@latest` can change under you. Pin the version the repo already uses, for example
-  `good-vibes/cmd/good-vibes@v1.2.3`, or install with Go's `tool` directive or mise as described in the
-  [install guide](install.md).
+- `@latest` can change under you. Pin the version the repo already uses, for example `good-vibes/cmd/good-vibes@v1.2.3`,
+  or install with Go's `tool` directive or mise as described in the [install guide](install.md).
+
+## Lint Markdown in CI
+
+Add rumdl to the same workflow so Markdown is checked even when the hook is missing:
+
+```yaml
+      - uses: jdx/mise-action@v5
+        with:
+          install_args: rumdl
+      - run: rumdl check .
+```
+
+`good-vibes init` writes the `rumdl.toml` the job reads. See [the Markdown guide](markdown.md) for the rules.

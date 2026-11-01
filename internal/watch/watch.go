@@ -129,11 +129,7 @@ func loadPosition(cfg config.Config, projectDir string, run *orchestrate.Run, sn
 	if run.Worktree != "" {
 		stores = append(stores, change.NewStore(cfg.ChangesDir(run.Worktree)))
 	}
-	stores = append(
-		stores,
-		change.NewStore(cfg.ChangesDir(projectDir)),
-		change.NewStore(filepath.Join(cfg.ChangesDir(projectDir), change.ArchiveDir)),
-	)
+	stores = append(stores, change.NewStore(cfg.ChangesDir(projectDir)))
 	for _, store := range stores {
 		ch, err := store.Get(run.Slug)
 		if err != nil {

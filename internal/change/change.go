@@ -19,7 +19,9 @@ const (
 	ProposalFile = "proposal.md"
 	DesignFile   = "design.md"
 	HandoffsDir  = "handoffs"
-	ArchiveDir   = "archive"
+	// ArchiveDir is where older versions of `done` moved closed changes. List
+	// still skips it so a leftover archive is not read as a broken change.
+	ArchiveDir = "archive"
 
 	maxSlugLength = 64
 )
@@ -103,7 +105,7 @@ func (s *Store) Get(slug string) (*Change, error) {
 	return &Change{Slug: slug, Dir: dir}, nil
 }
 
-// List returns active changes, sorted by slug. The archive and folders with
+// List returns active changes, sorted by slug. A leftover archive and folders with
 // invalid slugs are skipped.
 func (s *Store) List() ([]*Change, error) {
 	entries, err := os.ReadDir(s.Root)

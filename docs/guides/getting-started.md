@@ -2,11 +2,12 @@
 id: getting-started
 title: Getting started
 type: guide
-summary: Set up good-vibes in a repo and take a change from proposal to archive.
+summary: Set up good-vibes in a repo and take a change from proposal to ADR.
 tags: [flow, setup]
 sources: ["internal/cli/init.go", "internal/templates/*.go"]
-last_verified: 2026-10-28
+last_verified: 2026-10-29
 ---
+
 # Getting started
 
 This guide takes a repo from no setup to a closed change. It assumes `good-vibes` is on `PATH`; see the
@@ -15,8 +16,8 @@ This guide takes a repo from no setup to a closed change. It assumes `good-vibes
 
 ## Before you start
 
-You need a git repo, a terminal, and an agent harness if you want agents to do the writing.
-good-vibes is optional in the sense that it never changes how the repo builds.
+You need a git repo, a terminal, and an agent harness if you want agents to do the writing. good-vibes is optional in
+the sense that it never changes how the repo builds.
 
 ## Steps
 
@@ -26,11 +27,10 @@ good-vibes is optional in the sense that it never changes how the repo builds.
    good-vibes init --harness claude
    ```
 
-   That writes `good-vibes.toml`, `AGENTS.md`, the four skills under `.agents/skills/`, symlinks into
-   `.claude/skills/`, and the `changes/` and `docs/` folders. Existing files are skipped unless you
-   pass `--force`. Add `--site mkdocs` or `--site starlight` to write a GitHub Pages site; see
-   [publish the docs site](docs-site.md). To check changes on every commit and push, print a hook snippet;
-   see [git hooks](git-hooks.md).
+   That writes `good-vibes.toml`, `rumdl.toml`, `AGENTS.md`, the four skills under `.agents/skills/`, symlinks into
+   `.claude/skills/`, and the `changes/` and `docs/` folders. Existing files are skipped unless you pass `--force`. Add
+   `--site mkdocs` or `--site starlight` to write a GitHub Pages site; see [publish the docs site](docs-site.md). To
+   check changes on every commit and push, print a hook snippet; see [git hooks](git-hooks.md).
 
 2. Write a proposal:
 
@@ -52,8 +52,8 @@ good-vibes is optional in the sense that it never changes how the repo builds.
    good-vibes design rate-limit-api
    ```
 
-   Fill in Context, Approach, Risks, and the TODO phases in `changes/rate-limit-api/design.md`. Run the
-   command again to move the status to `designed`.
+   Fill in Context, Approach, Risks, and the TODO phases in `changes/rate-limit-api/design.md`. Run the command again to
+   move the status to `designed`.
 
 5. Implement the phases:
 
@@ -61,8 +61,8 @@ good-vibes is optional in the sense that it never changes how the repo builds.
    good-vibes implement rate-limit-api
    ```
 
-   The session gets the design, the latest handoff, and the next phase. Pass `--print` to read the
-   prompt without starting a harness. Update docs as each phase's `Docs:` task says.
+   The session gets the design, the latest handoff, and the next phase. Pass `--print` to read the prompt without
+   starting a harness. Update docs as each phase's `Docs:` task says.
 
 6. Check the change:
 
@@ -70,14 +70,14 @@ good-vibes is optional in the sense that it never changes how the repo builds.
    good-vibes check
    ```
 
-7. Close it:
+7. Close it. Ask your agent to use the `close` skill. It writes `changes/rate-limit-api/closeout.md` with the
+   consequences, alternatives, implementation notes, and follow-ups. Review it, then run:
 
    ```sh
    good-vibes done rate-limit-api
    ```
 
-   The ADR lands in `docs/decisions/rate-limit-api.md` and the folder moves to
-   `changes/archive/rate-limit-api/`.
+   The ADR lands in `docs/decisions/rate-limit-api.md` and `changes/rate-limit-api/` is deleted.
 
 8. Refresh the docs map:
 

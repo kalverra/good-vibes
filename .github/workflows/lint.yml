@@ -1,0 +1,25 @@
+name: lint
+
+on:
+  push:
+    branches:
+      - main
+  pull_request:
+
+permissions:
+  contents: read
+
+jobs:
+  markdown:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Check out
+        uses: actions/checkout@v7
+
+      - name: Install rumdl
+        uses: jdx/mise-action@v5
+        with:
+          install_args: rumdl
+
+      - name: Lint Markdown
+        run: rumdl check .

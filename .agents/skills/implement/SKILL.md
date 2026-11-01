@@ -20,6 +20,7 @@ description: Implement one phase of a good-vibes change, following changes/<slug
    - **Files touched**
    - **Next-phase notes**
 6. Run `good-vibes check <slug>`.
+7. After the last phase, close the change with the `close` skill.
 
 ## Rules
 

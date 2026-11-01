@@ -3,6 +3,7 @@ slug: {{.Slug}}
 status: proposed
 created: {{.Date}}
 ---
+
 # {{.Title}}
 
 ## Why

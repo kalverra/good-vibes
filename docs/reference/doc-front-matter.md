@@ -5,12 +5,14 @@ type: reference
 summary: The fields, doc types, and lint rules for files under docs/.
 tags: [docs]
 sources: ["internal/docs/*.go", "internal/config/defaults.toml"]
-last_verified: 2026-10-28
+last_verified: 2026-10-29
 ---
+
 # Doc front matter
 
-Every Markdown file under `docs/` starts with YAML front matter. Keys are strict: an unknown key fails
-to load, so a typo cannot hide.
+Every Markdown file under `docs/` starts with YAML front matter. Keys are strict: an unknown key fails to load, so a
+typo cannot hide. A blank line separates the closing `---` from the body; the templates and `good-vibes done` write one,
+and the Markdown linter requires it.
 
 ## Fields
 
@@ -30,7 +32,7 @@ to load, so a typo cannot hide.
 id: change-lifecycle
 title: Change lifecycle
 type: concept
-summary: A change moves from a proposal through a design to an ADR and the archive.
+summary: A change moves from a proposal through a design and a close-out to an ADR, the only record it leaves.
 tags: [flow, changes]
 sources: ["internal/change/*.go"]
 last_verified: 2026-10-28
@@ -63,11 +65,10 @@ A type also names an embedded `template`, which `good-vibes docs template <type>
 - every `related` id resolves
 - every `sources` pattern is relative, stays inside the project, and matches at least one file
 
-Severity comes from the config. Changed files use `docs.lint.changed` and everything else uses
-`docs.lint.existing`. Both accept `off`, `warn`, or `error`.
+Severity comes from the config. Changed files use `docs.lint.changed` and everything else uses `docs.lint.existing`.
+Both accept `off`, `warn`, or `error`.
 
 ## Staleness
 
-`good-vibes docs stale` expands each doc's `sources` and asks git for the newest commit date across
-them. When that date is after `last_verified`, the doc is reported as stale. Stale warnings never fail
-a build.
+`good-vibes docs stale` expands each doc's `sources` and asks git for the newest commit date across them. When that date
+is after `last_verified`, the doc is reported as stale. Stale warnings never fail a build.

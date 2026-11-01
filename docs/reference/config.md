@@ -7,10 +7,11 @@ tags: [config]
 sources: ["internal/config/*.go", "internal/config/defaults.toml"]
 last_verified: 2026-10-28
 ---
+
 # Configuration
 
-good-vibes reads TOML from several layers. Later layers win. `good-vibes config show --origin` prints
-the merged values and the layer that supplied each one.
+good-vibes reads TOML from several layers. Later layers win. `good-vibes config show --origin` prints the merged values
+and the layer that supplied each one.
 
 ## Layers
 
@@ -51,13 +52,13 @@ Environment variables are upper-cased, and `__` separates sections: `GOOD_VIBES_
 | `harness.<name>.readonly_agent` | `""` | OpenCode agent a read-only reviewer uses |
 | `harness.generic.command` | `[]` | Argv template for the generic harness |
 
-Folders must be relative and stay inside the project. Unknown keys, wrong types, bad lint levels, and
-escaping paths fail before any command runs.
+Folders must be relative and stay inside the project. Unknown keys, wrong types, bad lint levels, and escaping paths
+fail before any command runs.
 
 ## Orchestrated runs
 
-`implement.mode` makes `good-vibes implement <slug>` orchestrated; `--mode` overrides it. Built-in modes are
-`simple`, `balanced`, `intense`, and `extreme`. A custom mode extends one preset:
+`implement.mode` makes `good-vibes implement <slug>` orchestrated; `--mode` overrides it. Built-in modes are `simple`,
+`balanced`, `intense`, and `extreme`. A custom mode extends one preset:
 
 ```toml
 [implement]
@@ -70,15 +71,15 @@ reviewers = ["claude:top", "claude:mid"]
 max_rounds = 5
 ```
 
-A role is `tier` or `harness:tier`. `permissions = "yolo"` skips the worker's harness permission checks and
-prints a warning; reviewers are always reset if they change the worktree. `call_timeout` bounds one turn and
-stops the run on expiry; `max_run_duration` bounds the whole run. Both stop resumably.
+A role is `tier` or `harness:tier`. `permissions = "yolo"` skips the worker's harness permission checks and prints a
+warning; reviewers are always reset if they change the worktree. `call_timeout` bounds one turn and stops the run on
+expiry; `max_run_duration` bounds the whole run. Both stop resumably.
 
-`implement.runner = "herdr"` runs the worker and each reviewer as an interactive agent in a Herdr pane, inside
-the run worktree, instead of spawning child processes. It needs `HERDR_ENV=1`, so start the run inside Herdr.
-Run a blocked turn by answering it in its pane and resuming; the prompt is not sent twice. `herdr_split` chooses
-the pane direction. Supported harnesses are `agy`, `claude`, and `opencode`; `generic` cannot run in a pane.
-See [run inside Herdr](../guides/herdr.md).
+`implement.runner = "herdr"` runs the worker and each reviewer as an interactive agent in a Herdr pane, inside the run
+worktree, instead of spawning child processes. It needs `HERDR_ENV=1`, so start the run inside Herdr. Run a blocked turn
+by answering it in its pane and resuming; the prompt is not sent twice. `herdr_split` chooses the pane direction.
+Supported harnesses are `agy`, `claude`, and `opencode`; `generic` cannot run in a pane. See
+[run inside Herdr](../guides/herdr.md).
 
 ## Commits
 
@@ -91,14 +92,13 @@ See [run inside Herdr](../guides/herdr.md).
 | `sign` | Hidden refs plus a signed real commit per task |
 | `none` | No refs and no commits |
 
-The default never touches a signing key. Run `good-vibes commit <slug> --per task|phase|squash` afterward to
-write real commits, and `good-vibes sign <slug>` to redo them with signatures. Both replay the checkpoints, so
-repeating them is safe. `--sign` signs without changing `implement.commit`.
+The default never touches a signing key. Run `good-vibes commit <slug> --per task|phase|squash` afterward to write real
+commits, and `good-vibes sign <slug>` to redo them with signatures. Both replay the checkpoints, so repeating them is
+safe. `--sign` signs without changing `implement.commit`.
 
 ## Harnesses
 
-Tiers are abstract names (`fast`, `mid`, `top`) that orchestrated modes use. Map them to real models per
-harness:
+Tiers are abstract names (`fast`, `mid`, `top`) that orchestrated modes use. Map them to real models per harness:
 
 ```toml
 [harness.claude.tiers]
@@ -110,9 +110,8 @@ top = "claude-opus-4-1"
 readonly_agent = "review"
 ```
 
-An unmapped tier falls back to the harness's own default model. OpenCode has no read-only flag, so a
-read-only reviewer needs `readonly_agent` pointing at an agent without write tools; without it the run stops
-with a clear error.
+An unmapped tier falls back to the harness's own default model. OpenCode has no read-only flag, so a read-only reviewer
+needs `readonly_agent` pointing at an agent without write tools; without it the run stops with a clear error.
 
 The generic harness runs any command. Its argv template supports `{prompt}`, `{dir}`, `{model}`, `{session}`,
 `{permissions}`, and `{mode}`:
@@ -122,9 +121,8 @@ The generic harness runs any command. Its argv template supports `{prompt}`, `{d
 command = ["my-agent", "--print", "{prompt}"]
 ```
 
-`{prompt}` is required. An unknown placeholder is an error, so a typo fails before a process starts. The
-generic adapter has no JSON contract, so it reports no session id unless the template handles `{session}`
-itself.
+`{prompt}` is required. An unknown placeholder is an error, so a typo fails before a process starts. The generic adapter
+has no JSON contract, so it reports no session id unless the template handles `{session}` itself.
 
 ## Doc types
 
@@ -135,8 +133,8 @@ required_sections = ["Purpose", "Preconditions", "Steps", "Rollback", "Verify"]
 template = "runbook.md"
 ```
 
-Add a type by adding a table. `template` names one of the embedded starter files; `docs template` prints
-it. Removing a type does not delete docs, but lint reports docs whose type is no longer configured.
+Add a type by adding a table. `template` names one of the embedded starter files; `docs template` prints it. Removing a
+type does not delete docs, but lint reports docs whose type is no longer configured.
 
 ## Pinning
 

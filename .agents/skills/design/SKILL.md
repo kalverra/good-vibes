@@ -26,4 +26,6 @@ The design says how the change works. The TODO section says what to do, in order
 - Phases run in sequence. Do not plan parallel work.
 - Do not tick checkboxes. The implement flow owns them.
 - If the design grows past a page, the change is too big. Split it.
+- Keep every task on one line under 120 columns. The linter reflows longer lines, and the TODO parser reads only the
+  first line.
 - Code in the design is a sketch. Keep it short enough to stay true.

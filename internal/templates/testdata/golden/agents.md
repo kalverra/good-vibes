@@ -1,22 +1,20 @@
 # Agent instructions
 
-This repo uses **good-vibes** for change planning. Every change moves through
-three steps: Propose, Design, Implement + Document.
+This repo uses **good-vibes** for change planning. Every change moves through three steps: Propose, Design, Implement +
+Document.
 
 ## The flow
 
-1. **Propose.** A change starts in `changes/<slug>/proposal.md`. It says *why*
-   the change is worth making and *what* problem it solves. No implementation
-   detail.
-2. **Accept.** A person accepts the proposal with
-   `good-vibes accept <slug> --by <names> --in <review-url>`. Agents do not
-   accept their own proposals.
-3. **Design.** `changes/<slug>/design.md` says *how* the change works, and its
-   `## TODO` section lists the phases and tasks in order.
-4. **Implement.** Work through the TODO phases. Update `docs/` in the same
-   change, then write the phase handoff in `changes/<slug>/handoffs/`.
-5. **Done.** The change closes with an ADR in `docs/decisions/` and moves to
-   `changes/archive/`.
+1. **Propose.** A change starts in `changes/<slug>/proposal.md`. It says *why* the change is worth making and *what*
+   problem it solves. No implementation detail.
+2. **Accept.** A person accepts the proposal with `good-vibes accept <slug> --by <names> --in <review-url>`. Agents do
+   not accept their own proposals.
+3. **Design.** `changes/<slug>/design.md` says *how* the change works, and its `## TODO` section lists the phases and
+   tasks in order.
+4. **Implement.** Work through the TODO phases. Update `docs/` in the same change, then write the phase handoff in
+   `changes/<slug>/handoffs/`.
+5. **Close.** Write `changes/<slug>/closeout.md` with the close skill. After a person reviews it,
+   `good-vibes done <slug>` folds it into an ADR in `docs/decisions/` and deletes the change folder.
 
 ## Skills
 
@@ -24,20 +22,18 @@ three steps: Propose, Design, Implement + Document.
 - `.agents/skills/design` — write a design and its TODO phases
 - `.agents/skills/implement` — implement a phase
 - `.agents/skills/docs` — update living docs
+- `.agents/skills/close` — write the close-out before a change closes
 
 ## Rules
 
 - Read the change folder before writing code. The design is the contract.
-- Never tick checkboxes in `design.md` unless you are implementing that change.
-  The implement flow and the binary own the checkboxes.
-- `docs/` describes the system as it is now. A change updates the docs it
-  invalidates; it does not append history.
-- Every doc has YAML front matter. Run `good-vibes docs lint` after writing and
-  `good-vibes docs index` after adding or renaming a doc.
-- Do not edit `design.md` while a `good-vibes implement` run is active. The
-  worktree's copy is the truth.
-- Keep commands thin: prefer `good-vibes` commands over hand-editing status,
-  archive, or ADR files.
+- Never tick checkboxes in `design.md` unless you are implementing that change. The implement flow and the binary own
+  the checkboxes.
+- `docs/` describes the system as it is now. A change updates the docs it invalidates; it does not append history.
+- Every doc has YAML front matter. Run `good-vibes docs lint` after writing and `good-vibes docs index` after adding or
+  renaming a doc.
+- Do not edit `design.md` while a `good-vibes implement` run is active. The worktree's copy is the truth.
+- Keep commands thin: prefer `good-vibes` commands over hand-editing status or ADR files.
 
 ## Commands
 
@@ -47,7 +43,7 @@ good-vibes check                  # validate changes and docs
 good-vibes propose <slug>         # scaffold a proposal
 good-vibes accept <slug> --by a,b --in <url>
 good-vibes design <slug>          # scaffold or confirm a design
-good-vibes done <slug>            # write the ADR and archive the change
+good-vibes done <slug>            # write the ADR and delete the change folder
 good-vibes docs list              # docs by id, path, and summary
 good-vibes docs get <id>#<head>   # one doc or one section
 good-vibes docs lint              # check docs

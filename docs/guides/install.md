@@ -8,10 +8,11 @@ related: [getting-started]
 sources: [".goreleaser.yaml", "cmd/good-vibes/main.go"]
 last_verified: 2026-10-28
 ---
+
 # Install
 
-good-vibes is one binary with no runtime dependencies. Pick the install path that matches how the
-project you work in pins its tools.
+good-vibes is one binary with no runtime dependencies. Pick the install path that matches how the project you work in
+pins its tools.
 
 ## Before you start
 
@@ -63,8 +64,7 @@ You need one of:
 good-vibes --version
 ```
 
-A released build prints its tag, for example `good-vibes version 0.3.0`. A `go build` from a checkout
-prints `dev`.
+A released build prints its tag, for example `good-vibes version 0.3.0`. A `go build` from a checkout prints `dev`.
 
 Downloads also ship with `checksums.txt`. To verify a manual download:
 
