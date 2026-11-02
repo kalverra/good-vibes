@@ -15,6 +15,7 @@
 - [Show Artificial Analysis data in the model picker](decisions/artificial-analysis.md): Add Artificial Analysis as an optional quality data source.
 - [Show the CI check in the hooks guide](decisions/ci-check-snippet.md): Add a short GitHub Actions example to the git hooks guide.
 - [Default implement and the Claude Code adapter](decisions/default-implement.md): Add `good-vibes implement <slug>`.
+- [Auto-discover models and harnesses](decisions/discover-models.md): Discover harnesses and models automatically and feed them to the preview screen.
 - [Name llms.txt after the main project](decisions/docs-index-worktree.md): Derive the project name from the main git worktree, not from the current directory.
 - [Include the phase handoff in the commit](decisions/handoff-checkpoint.md): Re-snapshot the phase's last checkpoint after the handoff and reviewer notes are written, so the checkpoint tree contains them.
 - [Harness adapters for batch runs](decisions/harness-adapters.md): Extend `harness.Request` instead of adding a second interface.
@@ -22,8 +23,10 @@
 - [Herdr progress and notifications](decisions/herdr-display.md): When `HERDR_ENV=1`, report run progress to the current pane through `herdr pane report-metadata`: change, run, phase, task, and state.
 - [Run agents in Herdr panes](decisions/herdr-runner.md): Add a Herdr runner alongside the headless one.
 - [Git hook snippets](decisions/hook-snippets.md): Add `good-vibes hooks print [lefthook|pre-commit|husky]` that prints a ready-to-paste snippet for the selected manager.
+- [Preview the plan and agents before implement starts](decisions/implement-preview.md): Always show a preview and selection screen before an implementation session starts, on a terminal.
 - [Living docs and the change archive](decisions/living-docs.md): Add an `internal/docs` package that owns doc types, front matter, lint, list/get, the generated `llms.txt` map, and stale detection.
 - [Use ~/.config for user config on macOS](decisions/macos-config-path.md): Add a small macOS-aware config-directory helper and keep the rest of the config layers unchanged.
+- [Lint Markdown with rumdl](decisions/markdown-lint.md): Adopt rumdl as the Markdown linter.
 - [Make the acceptance link optional](decisions/optional-accept-link.md): Make `--in` optional.
 - [Orchestrated implementation runs](decisions/orchestrator.md): Add `good-vibes implement <slug> --mode <name>` with the presets `simple`, `balanced`, `intense`, and `extreme`, model tiers mapped per harness, and custom modes that extend a preset.
 - [Release pipeline and Homebrew tap](decisions/release-pipeline.md): Add a goreleaser config and a tag-triggered GitHub Actions workflow.
