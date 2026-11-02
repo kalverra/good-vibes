@@ -14,7 +14,7 @@ import (
 	"github.com/kalverra/good-vibes/internal/markdown"
 )
 
-const finishedDesign = "# Design\n\n## Context\n\nA.\n\n## Approach\n\nB.\n\n## Risks\n\nC.\n\n" +
+const finishedDesign = "# Design\n\n## Context\n\nA.\n\n## Approach\n\nB.\n\n## Verification\n\nV.\n\n## Risks\n\nC.\n\n" +
 	"## TODO\n\n### Phase 1: One\n- [x] task\n- [x] Docs: none (n/a)\n"
 
 const closeoutText = "# Close-out\n\n## Consequences\n\nKeys need quotas.\n\n" +
@@ -57,15 +57,15 @@ func TestDoneWritesADRAndRemovesChange(t *testing.T) {
 	assert.Equal(t, "decision", doc.Meta.Type)
 	assert.Equal(t, "Add per-key limits.", doc.Meta.Summary)
 	assert.Equal(t, "2026-10-28", doc.Meta.LastVerified)
-	assert.True(t, markdown.HasSection(doc.Body, "Why"))
-	assert.True(t, markdown.HasSection(doc.Body, "Problem"))
+	assert.True(t, markdown.HasSection(doc.Body, "Context"))
+	assert.True(t, markdown.HasSection(doc.Body, "Goals and non-goals"))
 	assert.True(t, markdown.HasSection(doc.Body, "Decision"))
-	why, ok := markdown.SectionBody(doc.Body, "Why")
+	contextBody, ok := markdown.SectionBody(doc.Body, "Context")
 	require.True(t, ok)
-	assert.Equal(t, "Clients hammer the API.", why)
+	assert.Equal(t, "Clients hammer the API. One client can starve everyone else.", contextBody)
 	assert.Equal(t, []string{
-		"Why",
-		"Problem",
+		"Context",
+		"Goals and non-goals",
 		"Decision",
 		"Consequences",
 		"Alternatives considered",
@@ -93,7 +93,7 @@ func TestDoneRequiresCloseout(t *testing.T) {
 	require.NoError(t, err)
 	doc, err := docs.Load(adrPath)
 	require.NoError(t, err)
-	assert.Equal(t, []string{"Why", "Problem", "Decision"}, markdown.Sections(doc.Body))
+	assert.Equal(t, []string{"Context", "Goals and non-goals", "Decision"}, markdown.Sections(doc.Body))
 }
 
 func TestDoneRejectsIncompleteCloseout(t *testing.T) {
@@ -178,7 +178,7 @@ func TestDoneRequiresProposalSections(t *testing.T) {
 	c, err := store.Get("rate-limit-api")
 	require.NoError(t, err)
 	writeFile(t, c.ProposalPath(), "---\nslug: rate-limit-api\nstatus: proposed\ncreated: 2026-10-28\n---\n"+
-		"# Title\n\n## Why\n\nA.\n\n## Problem\n\nB.\n")
+		"# Title\n\n## Context\n\nA.\n\n## Goals and non-goals\n\nB.\n")
 
 	_, err = store.Done("rate-limit-api", change.DoneOptions{ADRPath: adrPath, Today: doneDate})
 	require.Error(t, err)

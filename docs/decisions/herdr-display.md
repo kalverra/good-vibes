@@ -8,17 +8,20 @@ last_verified: "2026-10-28"
 
 # Herdr progress and notifications
 
-## Why
+## Context
 
 An orchestrated run is meant to go unattended. Today its progress exists only in the terminal that started it. If that
 terminal is hidden, or the person switched to another tab, they cannot tell which change is running, which phase and
 task it reached, or why it stopped. Inside Herdr the sidebar already shows that state for agents, but good-vibes reports
 nothing.
 
-## Problem
-
 A run inside Herdr looks like an idle terminal. The only way to see progress is to keep its pane visible, and a stopped
 run waits silently for someone to notice.
+
+## Goals and non-goals
+
+Send run progress and blocked notifications to Herdr pane status and toasts. Non-goals: creating custom GUI notification
+daemons.
 
 ## Decision
 

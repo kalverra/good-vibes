@@ -6,7 +6,7 @@ created: "2026-10-29"
 
 # Lint Markdown with rumdl
 
-## Why
+## Context
 
 Markdown is the product of this repo. The binary writes proposals, designs, handoffs, close-outs, ADRs, docs,
 `AGENTS.md`, and skill files, and it scaffolds a whole project for someone else. Today nothing checks that text beyond
@@ -18,10 +18,13 @@ The rule set that produced those numbers lives in one person's home directory. A
 all lint with different settings or none at all. The templates we ship carry the same drift, so every artifact and every
 scaffolded project starts out failing a lint nobody runs.
 
-## Problem
-
 The repo has no checked-in definition of good Markdown, no tool pin, and no gate. Generated Markdown inherits the drift,
 and we cannot tell a clean template from a broken one.
+
+## Goals and non-goals
+
+Adopt a consistent Markdown linter (`rumdl`) with checked-in configuration for repo docs, templates, and CI. Non-goals:
+building a custom Markdown parser or lint engine.
 
 ## Decision
 

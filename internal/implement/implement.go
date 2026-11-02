@@ -26,6 +26,67 @@ type Plan struct {
 	proposal *change.Proposal
 }
 
+// Brief is the read-only plan a start screen shows before a session begins.
+type Brief struct {
+	// Change is the change being implemented.
+	Change *change.Change
+	// Phase is the first phase with an unfinished task.
+	Phase change.Phase
+	// Next is the first unfinished task in that phase.
+	Next change.Task
+	// Handoff is the latest phase handoff, or nil on the first session.
+	Handoff *change.Handoff
+	// Done and Total count tasks across the whole change.
+	Done, Total int
+
+	todo *change.Todo
+}
+
+// Focus moves the brief to a run's saved phase and task. A missing phase or
+// task leaves the brief on the first unfinished task.
+func (b *Brief) Focus(phase, task int) {
+	if b.todo == nil {
+		return
+	}
+	for _, candidate := range b.todo.Phases {
+		if candidate.Number != phase {
+			continue
+		}
+		b.Phase = candidate
+		if task >= 1 && task <= len(candidate.Tasks) {
+			b.Next = candidate.Tasks[task-1]
+		}
+		return
+	}
+}
+
+// Inspect reads a designed change and returns the plan for its next phase. It
+// applies the same checks as Prepare and never writes.
+func Inspect(store *change.Store, cfg config.Config, slug string) (*Brief, error) {
+	ch, _, _, todo, err := Validate(store, cfg, slug)
+	if err != nil {
+		return nil, err
+	}
+	phase, next, ok := todo.Next()
+	if !ok {
+		return nil, fmt.Errorf("all tasks in %q are done; run `good-vibes done %s`", slug, slug)
+	}
+	handoff, err := ch.LatestHandoff()
+	if err != nil {
+		return nil, err
+	}
+	done, total := todo.Counts()
+	return &Brief{
+		Change:  ch,
+		Phase:   phase,
+		Next:    next,
+		Handoff: handoff,
+		Done:    done,
+		Total:   total,
+		todo:    todo,
+	}, nil
+}
+
 // Prepare reads a designed change and builds the plan for its next phase. It
 // writes nothing; MarkStarted records that the session began. A change must
 // have a valid design and at least one unfinished task.
@@ -54,7 +115,7 @@ func Prepare(store *change.Store, cfg config.Config, slug, harnessName string) (
 		Change:   ch,
 		Phase:    phase,
 		Harness:  harnessName,
-		Prompt:   buildPrompt(slug, design.Body, phase, handoff),
+		Prompt:   buildPrompt(slug, proposal.Body, design.Body, phase, handoff),
 		proposal: proposal,
 	}, nil
 }

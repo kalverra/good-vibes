@@ -6,7 +6,7 @@ summary: Print a lefthook, pre-commit, or husky snippet that checks changes on c
 tags: [hooks, git, checks, lefthook, pre-commit, husky, ci, github-actions]
 related: [commands, getting-started]
 sources: ["internal/cli/hooks.go", "internal/templates/files/hooks/**"]
-last_verified: 2026-10-28
+last_verified: 2026-11-02
 ---
 
 # Git hooks
@@ -49,8 +49,8 @@ into `.git/hooks` or edits a manager's config.
 
 The split keeps a commit quick and still catches drift before the branch leaves the machine.
 
-The lefthook snippet also runs `rumdl check --fix` on staged Markdown files, so the standard in
-[the Markdown guide](markdown.md) holds before a commit lands.
+The snippets also run `rumdl check --fix` on Markdown files, so the standard in [the Markdown guide](markdown.md) holds
+before a commit lands.
 
 ## Bypass and CI
 

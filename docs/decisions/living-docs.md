@@ -8,14 +8,12 @@ last_verified: "2026-10-28"
 
 # Living docs and the change archive
 
-## Why
+## Context
 
 `docs/` is the half of good-vibes that keeps a repo understandable after a change lands. Today the binary creates the
 docs folders but cannot read them, so an agent can write a doc with a broken type, a missing summary, or sources that no
 longer exist and nothing notices. Change folders also never close: there is no `done`, so `changes/` grows forever and
 accepted decisions never become ADRs.
-
-## Problem
 
 Milestone 1 stops at change structure. Three gaps make the flow unusable in a real repo:
 
@@ -25,6 +23,11 @@ Milestone 1 stops at change structure. Three gaps make the flow unusable in a re
   `llms.txt` map, or find docs whose sources changed.
 - A finished change has no exit. The plan promises `good-vibes done <slug>`, an ADR in `docs/decisions/`, and an archive
   move, none of which exist.
+
+## Goals and non-goals
+
+Define schemas, front matter linting, and indexing for living documentation in docs/. Non-goals: building a full
+documentation generator.
 
 ## Decision
 

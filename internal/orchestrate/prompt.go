@@ -15,6 +15,7 @@ type workerPrompt struct {
 	Task       change.Task
 	TaskIndex  int // position within the phase, 1-based
 	Global     int
+	Proposal   string
 	Design     string
 	Handoff    string
 	Feedback   string
@@ -69,7 +70,9 @@ func renderWorker(p workerPrompt) string {
 		b.WriteString("\n")
 	}
 
-	b.WriteString("\n## Design\n\n")
+	b.WriteString("\n## Proposal\n\n")
+	b.WriteString(strings.TrimSpace(p.Proposal))
+	b.WriteString("\n\n## Design\n\n")
 	b.WriteString(strings.TrimSpace(p.Design))
 	b.WriteString("\n\n## Latest handoff\n\n")
 	if strings.TrimSpace(p.Handoff) == "" {
@@ -90,6 +93,8 @@ type reviewerPrompt struct {
 	Task        string
 	Diff        string
 	Verify      string
+	Proposal    string
+	Design      string
 	VerdictPath string
 }
 
@@ -121,7 +126,12 @@ func renderReviewer(p reviewerPrompt) string {
 		b.WriteString("\n```\n")
 	}
 
-	b.WriteString("\n## Verdict\n\n")
+	b.WriteString("\n## Proposal\n\n")
+	b.WriteString(strings.TrimSpace(p.Proposal))
+	b.WriteString("\n\n## Design\n\n")
+	b.WriteString(strings.TrimSpace(p.Design))
+
+	b.WriteString("\n\n## Verdict\n\n")
 	fmt.Fprintf(&b, "Write exactly this file and nothing else: %s\n\n", p.VerdictPath)
 	b.WriteString("Its front matter must be:\n\n```yaml\n---\n")
 	fmt.Fprintf(&b, "verdict: approve\nreviewer: %s\n", p.Reviewer)
@@ -141,6 +151,7 @@ type handoffPrompt struct {
 	Slug        string
 	Mode        string
 	Phase       change.Phase
+	Proposal    string
 	Design      string
 	Handoff     string
 	HandoffPath string
@@ -171,7 +182,9 @@ func renderHandoff(p handoffPrompt) string {
 	b.WriteString("3. Do not commit, tag, push, or run `good-vibes done`.\n")
 	b.WriteString("4. Leave the worktree green.\n")
 
-	b.WriteString("\n## Design\n\n")
+	b.WriteString("\n## Proposal\n\n")
+	b.WriteString(strings.TrimSpace(p.Proposal))
+	b.WriteString("\n\n## Design\n\n")
 	b.WriteString(strings.TrimSpace(p.Design))
 	b.WriteString("\n\n## Latest handoff before this phase\n\n")
 	if strings.TrimSpace(p.Handoff) == "" {
@@ -190,6 +203,8 @@ type handoffReviewPrompt struct {
 	Reviewer    string
 	Number      int
 	Phase       change.Phase
+	Proposal    string
+	Design      string
 	Handoff     string
 	VerdictPath string
 }
@@ -211,6 +226,10 @@ func renderHandoffReview(p handoffReviewPrompt) string {
 
 	b.WriteString("## Handoff\n\n")
 	b.WriteString(strings.TrimSpace(p.Handoff))
+	b.WriteString("\n\n## Proposal\n\n")
+	b.WriteString(strings.TrimSpace(p.Proposal))
+	b.WriteString("\n\n## Design\n\n")
+	b.WriteString(strings.TrimSpace(p.Design))
 	b.WriteString("\n\n## Verdict\n\n")
 	fmt.Fprintf(&b, "Write exactly this file: %s\n\n", p.VerdictPath)
 	b.WriteString("Front matter is `verdict: approve` or `verdict: changes`, plus `reviewer:`.\n")

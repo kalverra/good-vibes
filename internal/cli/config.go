@@ -9,12 +9,16 @@ import (
 
 	"github.com/pelletier/go-toml/v2"
 	"github.com/spf13/cobra"
+
+	"github.com/kalverra/good-vibes/internal/config"
 )
 
 func (c *command) configCmd() *cobra.Command {
 	cmd := &cobra.Command{
 		Use:   "config",
 		Short: "Inspect merged configuration",
+		Example: `good-vibes config show
+good-vibes config show --origin`,
 	}
 	cmd.AddCommand(c.configShowCmd())
 	return cmd
@@ -24,15 +28,24 @@ func (c *command) configShowCmd() *cobra.Command {
 	var origin bool
 	cmd := &cobra.Command{
 		Use:   "show",
-		Short: "Print the merged config, or where each value came from",
-		Args:  cobra.NoArgs,
+		Short: "Print merged config or value origins",
+		Long: "Prints the merged TOML. With --origin, prints each key and the layer that\n" +
+			"set it.",
+		Example: `good-vibes config show
+good-vibes config show --origin
+good-vibes --set flow.require_accept=false config show`,
+		Args: cobra.NoArgs,
 		RunE: func(_ *cobra.Command, _ []string) error {
 			loaded, _, err := c.load()
 			if err != nil {
 				return err
 			}
 			if !origin {
-				encoded, err := toml.Marshal(loaded.Config)
+				cfg := loaded.Config
+				if cfg.Quality.APIKey != "" {
+					cfg.Quality.APIKey = "***"
+				}
+				encoded, err := toml.Marshal(cfg)
 				if err != nil {
 					return fmt.Errorf("encode config: %w", err)
 				}
@@ -41,7 +54,11 @@ func (c *command) configShowCmd() *cobra.Command {
 			}
 			w := tabwriter.NewWriter(c.app.Stdout, 0, 0, 2, ' ', 0)
 			for _, key := range slices.Sorted(maps.Keys(loaded.Values)) {
-				writef(w, "%s = %s\t(%s)\n", key, formatScalar(loaded.Values[key]), loaded.Origins[key])
+				value := loaded.Values[key]
+				if config.RedactedKey(key) && value != "" {
+					value = "***"
+				}
+				writef(w, "%s = %s\t(%s)\n", key, formatScalar(value), loaded.Origins[key])
 			}
 			return w.Flush()
 		},

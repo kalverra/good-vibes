@@ -6,7 +6,7 @@ summary: Write a MkDocs or Starlight starter with init and publish docs/ with Gi
 tags: [docs, publishing, github-pages, mkdocs, starlight]
 related: [commands, getting-started]
 sources: ["internal/templates/sites/**", "internal/cli/init.go"]
-last_verified: 2026-10-28
+last_verified: 2026-11-02
 ---
 
 # Publish the docs site
@@ -44,8 +44,8 @@ your setup. On a repo with existing generator files, `init` skips them unless yo
 3. Commit and push, then enable Pages once: repository **Settings → Pages → Source: GitHub Actions**. The workflow
    cannot change that setting.
 
-4. Watch the `docs` workflow. It builds on changes under `docs/` and on the generator config, then deploys the Pages
-   artifact.
+4. Watch the `docs` workflow. It builds on changes under `docs/`, the generator config, and the workflow file itself,
+   then deploys the Pages artifact.
 
 ## Preview locally
 

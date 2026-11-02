@@ -15,7 +15,7 @@ import (
 )
 
 const (
-	validDesign = "# Design: Demo\n\n## Context\n\nA.\n\n## Approach\n\nB.\n\n## Risks\n\nC.\n\n" +
+	validDesign = "# Design: Demo\n\n## Context\n\nA.\n\n## Approach\n\nB.\n\n## Verification\n\nV.\n\n## Risks\n\nC.\n\n" +
 		"## TODO\n\n### Phase 1: One\n- [ ] task\n- [ ] Docs: none (n/a)\n"
 	acceptedMeta = "accepted_by:\n  - adam\naccepted_at: 2026-10-28T00:00:00Z\naccepted_in: https://github.com/o/r/pull/1\n"
 	linklessMeta = "accepted_by:\n  - adam\naccepted_at: 2026-10-28T00:00:00Z\n"
@@ -24,7 +24,7 @@ const (
 
 func proposal(status, extra string) string {
 	return "---\nslug: demo\nstatus: " + status + "\ncreated: 2026-10-28\n" + extra + "---\n" +
-		"# Demo\n\n## Why\n\nA.\n\n## Problem\n\nB.\n\n## Decision\n\nC.\n"
+		"# Demo\n\n## Context\n\nA.\n\n## Goals and non-goals\n\nB.\n\n## Decision\n\nC.\n"
 }
 
 // newChange writes a change folder.
@@ -57,7 +57,7 @@ func TestChangeValidProposal(t *testing.T) {
 
 func TestChangeSlugMismatch(t *testing.T) {
 	t.Parallel()
-	text := "---\nslug: other\nstatus: proposed\ncreated: 2026-10-28\n---\n# Demo\n\n## Why\n\n## Problem\n\n## Decision\n"
+	text := "---\nslug: other\nstatus: proposed\ncreated: 2026-10-28\n---\n# Demo\n\n## Context\n\n## Goals and non-goals\n\n## Decision\n"
 	c := newChange(t, text, "")
 
 	findings := check.Change(c, config.Config{})
@@ -67,17 +67,17 @@ func TestChangeSlugMismatch(t *testing.T) {
 
 func TestChangeMissingSections(t *testing.T) {
 	t.Parallel()
-	text := "---\nslug: demo\nstatus: proposed\ncreated: 2026-10-28\n---\n# Demo\n\n## Why\n\nA.\n"
+	text := "---\nslug: demo\nstatus: proposed\ncreated: 2026-10-28\n---\n# Demo\n\n## Context\n\nA.\n"
 	c := newChange(t, text, "")
 
 	got := messages(check.Change(c, config.Config{}))
-	assert.Contains(t, got, `proposal: missing "## Problem" section`)
+	assert.Contains(t, got, `proposal: missing "## Goals and non-goals" section`)
 	assert.Contains(t, got, `proposal: missing "## Decision" section`)
 }
 
 func TestChangeInvalidStatusAndDate(t *testing.T) {
 	t.Parallel()
-	text := "---\nslug: demo\nstatus: thinking\ncreated: someday\n---\n# Demo\n\n## Why\n\n## Problem\n\n## Decision\n"
+	text := "---\nslug: demo\nstatus: thinking\ncreated: someday\n---\n# Demo\n\n## Context\n\n## Goals and non-goals\n\n## Decision\n"
 	c := newChange(t, text, "")
 
 	got := messages(check.Change(c, config.Config{}))
@@ -110,12 +110,13 @@ func TestChangeDesignMissingSection(t *testing.T) {
 	got := messages(check.Change(c, config.Config{}))
 	assert.Contains(t, got, `design: missing "## Context" section`)
 	assert.Contains(t, got, `design: missing "## Approach" section`)
+	assert.Contains(t, got, `design: missing "## Verification" section`)
 	assert.Contains(t, got, `design: missing "## Risks" section`)
 }
 
 func TestChangeDesignTodoProblems(t *testing.T) {
 	t.Parallel()
-	design := "# Design\n\n## Context\n\n## Approach\n\n## Risks\n\n## TODO\n\n### Phase 1: One\n- [ ] task\n"
+	design := "# Design\n\n## Context\n\n## Approach\n\n## Verification\n\n## Risks\n\n## TODO\n\n### Phase 1: One\n- [ ] task\n"
 	c := newChange(t, proposal("proposed", ""), design)
 
 	got := messages(check.Change(c, config.Config{}))

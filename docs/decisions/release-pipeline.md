@@ -8,17 +8,20 @@ last_verified: "2026-10-28"
 
 # Release pipeline and Homebrew tap
 
-## Why
+## Context
 
 People cannot install a release. `go install` works for anyone with a Go toolchain, and the README documents it, but the
 project has no tagged artifact, no checksums, and no package-manager path. The binary also reports `dev` as its version,
 so a bug report cannot say which build it came from.
 
-## Problem
-
 There is no release process at all: no build config, no workflow, and no tap. Cutting a release means building by hand
 on one machine and hoping the binaries match. Homebrew users have no package, and there is nothing to verify a
 downloaded binary against.
+
+## Goals and non-goals
+
+Set up GoReleaser release automation and Homebrew tap publishing. Non-goals: maintaining native packages across Linux
+distributions.
 
 ## Decision
 

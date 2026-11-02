@@ -538,6 +538,17 @@ func TestAgentNames(t *testing.T) {
 	assert.Equal(t, "gv-a_b-866ccc", agentName("A_B", "20261028-120000-change"))
 }
 
+func TestAgentNameIncludesSignature(t *testing.T) {
+	t.Parallel()
+	assert.Equal(t, agentName("worker", "run-1"), agentNameWith("worker", "run-1", ""))
+	assert.NotEqual(
+		t,
+		agentName("worker", "run-1"),
+		agentNameWith("worker", "run-1", "claude\x00opus"),
+		"a phase that swaps agents gets a new pane name",
+	)
+}
+
 func TestCallReadsErrorEnvelopeFromStderr(t *testing.T) {
 	t.Parallel()
 	calls := 0

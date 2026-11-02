@@ -13,3 +13,7 @@ good-vibes.local.toml
 # Build output
 /dist/
 /good-vibes
+
+# implement E2E fixture output
+/changes/e2e-smoke/
+/tmp/e2e/

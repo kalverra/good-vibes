@@ -34,6 +34,10 @@ Traffic is uneven.
 
 Count per key.
 
+## Verification
+
+Integration test with Redis.
+
 ## Risks
 
 Limits can be too tight.
@@ -214,13 +218,13 @@ created: "2026-10-28"
 ---
 # Rate limit the API
 
-## Why
+## Context
 
-Clients hammer the API.
+Clients hammer the API. One client starves the rest.
 
-## Problem
+## Goals and non-goals
 
-One client starves the rest.
+Add per-key limits and ensure fair sharing.
 
 ## Decision
 
@@ -776,4 +780,249 @@ func TestRunStartupBlockDoesNotMarkPending(t *testing.T) {
 	assert.Equal(t, orchestrate.Done, run.Status)
 	require.NotEmpty(t, resumed.workerRequests)
 	assert.False(t, resumed.workerRequests[0].ResumePending, "the unsent prompt is sent on resume")
+}
+
+func TestRunUsesPickedRoles(t *testing.T) {
+	t.Parallel()
+	dir, cfg := newRunProject(t)
+	fake := &fakeHarness{}
+	roles := orchestrate.Roles{
+		Worker:    orchestrate.Role{Harness: "claude", Model: "worker-v1"},
+		Reviewers: []orchestrate.Role{{Harness: "opencode", Model: "review-v1"}},
+		MaxRounds: 3,
+	}
+	var out strings.Builder
+
+	run, err := orchestrate.Start(context.Background(), orchestrate.Options{
+		ProjectDir: dir,
+		Config:     cfg,
+		Slug:       runSlug,
+		Mode:       "balanced",
+		Roles:      &roles,
+		Harness: func(string, harness.Options) (harness.Adapter, error) {
+			return fake, nil
+		},
+		Now:    func() time.Time { return fixedNow },
+		Stdout: &out,
+		Stderr: &out,
+	})
+	require.NoError(t, err, out.String())
+	assert.Equal(t, orchestrate.Done, run.Status)
+	require.NotNil(t, run.Roles)
+	assert.Equal(t, roles.Worker, run.Roles.Worker)
+	assert.Equal(t, roles.Reviewers, run.Roles.Reviewers)
+
+	require.NotEmpty(t, fake.workerRequests)
+	assert.Equal(t, "worker-v1", fake.workerRequests[0].Model)
+	require.NotEmpty(t, fake.reviewerRequests)
+	assert.Equal(t, "review-v1", fake.reviewerRequests[0].Model)
+}
+
+// recordingObserver collects run events for assertions.
+type recordingObserver struct {
+	mu     sync.Mutex
+	events []orchestrate.Event
+}
+
+func (o *recordingObserver) Observe(event orchestrate.Event) {
+	o.mu.Lock()
+	defer o.mu.Unlock()
+	o.events = append(o.events, event)
+}
+
+func (o *recordingObserver) snapshot() []orchestrate.Event {
+	o.mu.Lock()
+	defer o.mu.Unlock()
+	return append([]orchestrate.Event(nil), o.events...)
+}
+
+func TestRunEmitsObserverEvents(t *testing.T) {
+	t.Parallel()
+	dir, cfg := newRunProject(t)
+	fake := &fakeHarness{}
+	observer := &recordingObserver{}
+	var out strings.Builder
+
+	run, err := orchestrate.Start(context.Background(), orchestrate.Options{
+		ProjectDir: dir,
+		Config:     cfg,
+		Slug:       runSlug,
+		Mode:       "balanced",
+		Observer:   observer,
+		Harness: func(string, harness.Options) (harness.Adapter, error) {
+			return fake, nil
+		},
+		Now:    func() time.Time { return fixedNow },
+		Stdout: &out,
+		Stderr: &out,
+	})
+	require.NoError(t, err, out.String())
+	require.Equal(t, orchestrate.Done, run.Status)
+
+	seen := map[orchestrate.EventKind]bool{}
+	for _, event := range observer.snapshot() {
+		seen[event.Kind] = true
+		assert.Equal(t, runSlug, event.Change)
+	}
+	for _, kind := range []orchestrate.EventKind{
+		orchestrate.EventRunStarted,
+		orchestrate.EventPhaseStarted,
+		orchestrate.EventTaskStarted,
+		orchestrate.EventWorkerStarted,
+		orchestrate.EventWorkerDone,
+		orchestrate.EventVerifyStarted,
+		orchestrate.EventVerifyDone,
+		orchestrate.EventReviewStarted,
+		orchestrate.EventReviewDone,
+		orchestrate.EventApproved,
+		orchestrate.EventHandoffStart,
+		orchestrate.EventHandoffDone,
+		orchestrate.EventDone,
+	} {
+		assert.True(t, seen[kind], "missing event %s", kind)
+	}
+}
+
+func TestRunChangesRolesAtPhaseBoundary(t *testing.T) {
+	t.Parallel()
+	dir, cfg := newRunProject(t)
+	fake := &fakeHarness{}
+	var calls int
+	var requestedPhase int
+	var out strings.Builder
+
+	run, err := orchestrate.Start(context.Background(), orchestrate.Options{
+		ProjectDir: dir,
+		Config:     cfg,
+		Slug:       runSlug,
+		Mode:       "balanced",
+		SelectRoles: func(_ context.Context, req orchestrate.RoleRequest) (*orchestrate.Roles, error) {
+			calls++
+			requestedPhase = req.Phase
+			roles := req.Current
+			roles.Worker = orchestrate.Role{Harness: "claude", Model: "phase-two"}
+			return &roles, nil
+		},
+		Harness: func(string, harness.Options) (harness.Adapter, error) {
+			return fake, nil
+		},
+		Now:    func() time.Time { return fixedNow },
+		Stdout: &out,
+		Stderr: &out,
+	})
+	require.NoError(t, err, out.String())
+	assert.Equal(t, orchestrate.Done, run.Status)
+	assert.Equal(t, 1, calls, "the phase boundary asks once")
+	assert.Equal(t, 2, requestedPhase)
+	require.NotNil(t, run.Roles)
+	assert.Equal(t, "phase-two", run.Roles.Worker.Model)
+
+	var phaseTwo *harness.Request
+	for i := range fake.workerRequests {
+		prompt := fake.workerRequests[i].Prompt
+		if strings.Contains(prompt, "\n## Phase 2:") &&
+			!strings.Contains(prompt, "# Finish phase") {
+			phaseTwo = &fake.workerRequests[i]
+			break
+		}
+	}
+	require.NotNil(t, phaseTwo, "phase 2 ran a worker turn")
+	assert.Equal(t, "phase-two", phaseTwo.Model)
+}
+
+func TestRunResumeAppliesPickedRoles(t *testing.T) {
+	t.Parallel()
+	dir, cfg := newRunProject(t)
+	roles := orchestrate.Roles{
+		Worker:    orchestrate.Role{Harness: "claude", Model: "saved-worker"},
+		Reviewers: []orchestrate.Role{{Harness: "opencode", Model: "saved-reviewer"}},
+		MaxRounds: 3,
+	}
+	stopped := startBlockedRun(t, dir, cfg, roles)
+
+	picked := roles
+	picked.Worker = orchestrate.Role{Harness: "claude", Model: "picked-worker"}
+	run, resumed := resumeWithRoles(t, dir, cfg, stopped.ID, &picked)
+
+	assert.Equal(t, orchestrate.Done, run.Status)
+	require.NotNil(t, run.Roles)
+	assert.Equal(t, "picked-worker", run.Roles.Worker.Model)
+	require.NotEmpty(t, resumed.workerRequests)
+	assert.Equal(t, "picked-worker", resumed.workerRequests[0].Model)
+}
+
+func TestRunResumeKeepsSavedRoles(t *testing.T) {
+	t.Parallel()
+	dir, cfg := newRunProject(t)
+	roles := orchestrate.Roles{
+		Worker:    orchestrate.Role{Harness: "claude", Model: "saved-worker"},
+		Reviewers: []orchestrate.Role{{Harness: "opencode", Model: "saved-reviewer"}},
+		MaxRounds: 3,
+	}
+	stopped := startBlockedRun(t, dir, cfg, roles)
+
+	run, resumed := resumeWithRoles(t, dir, cfg, stopped.ID, nil)
+
+	assert.Equal(t, orchestrate.Done, run.Status)
+	require.NotNil(t, run.Roles)
+	assert.Equal(t, "saved-worker", run.Roles.Worker.Model)
+	require.NotEmpty(t, resumed.workerRequests)
+	assert.Equal(t, "saved-worker", resumed.workerRequests[0].Model)
+}
+
+// startBlockedRun starts a run and stops it during the first worker turn.
+func startBlockedRun(
+	t *testing.T,
+	dir string,
+	cfg config.Config,
+	roles orchestrate.Roles,
+) *orchestrate.Run {
+	t.Helper()
+	blocking := &fakeHarness{blockWorkerCall: 1}
+	out := &strings.Builder{}
+	stopped, err := orchestrate.Start(context.Background(), orchestrate.Options{
+		ProjectDir: dir,
+		Config:     cfg,
+		Slug:       runSlug,
+		Mode:       "balanced",
+		Roles:      &roles,
+		Harness: func(string, harness.Options) (harness.Adapter, error) {
+			return blocking, nil
+		},
+		Now:    func() time.Time { return fixedNow },
+		Stdout: out,
+		Stderr: out,
+	})
+	require.ErrorIs(t, err, orchestrate.ErrStopped, out.String())
+	require.NotNil(t, stopped)
+	return stopped
+}
+
+// resumeWithRoles continues a stopped run with an optional new lineup.
+func resumeWithRoles(
+	t *testing.T,
+	dir string,
+	cfg config.Config,
+	id string,
+	roles *orchestrate.Roles,
+) (*orchestrate.Run, *fakeHarness) {
+	t.Helper()
+	resumed := &fakeHarness{}
+	out := &strings.Builder{}
+	run, err := orchestrate.Start(context.Background(), orchestrate.Options{
+		ProjectDir: dir,
+		Config:     cfg,
+		Slug:       runSlug,
+		Mode:       "balanced",
+		RunID:      id,
+		Roles:      roles,
+		Harness: func(string, harness.Options) (harness.Adapter, error) {
+			return resumed, nil
+		},
+		Now:    func() time.Time { return fixedNow },
+		Stdout: out,
+		Stderr: out,
+	})
+	require.NoError(t, err, out.String())
+	return run, resumed
 }

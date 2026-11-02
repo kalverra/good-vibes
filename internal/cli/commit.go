@@ -17,10 +17,13 @@ func (c *command) commitCmd() *cobra.Command {
 	var sign bool
 	cmd := &cobra.Command{
 		Use:   "commit <slug>",
-		Short: "Turn a run's checkpoints into real commits",
-		Long: "Rebuilds the run branch from its base and the checkpoints written during the run.\n" +
-			"It is safe to repeat: the branch is recreated with the same trees and messages.\n" +
-			"Signing follows implement.commit, or --sign.",
+		Short: "Turn run checkpoints into commits",
+		Long: "Rebuilds the run branch from its base and the checkpoints written during the\n" +
+			"run. Repeating with the same grouping leaves the same history. Signing\n" +
+			"follows implement.commit, or --sign.",
+		Example: `good-vibes commit rate-limit-api --per task
+good-vibes commit rate-limit-api --per phase
+good-vibes commit rate-limit-api --per squash --sign`,
 		Args: cobra.ExactArgs(1),
 		RunE: func(_ *cobra.Command, args []string) error {
 			return c.replayRun(args[0], per, sign)
@@ -38,11 +41,11 @@ func (c *command) commitCmd() *cobra.Command {
 
 func (c *command) signCmd() *cobra.Command {
 	cmd := &cobra.Command{
-		Use:   "sign <slug>",
-		Short: "Replay a run's commits with signing on",
-		Long: "Rebuilds the run branch with the same grouping as the last commit, but signs\n" +
-			"each commit through the user's git config.",
-		Args: cobra.ExactArgs(1),
+		Use:     "sign <slug>",
+		Short:   "Sign a run's commits again",
+		Long:    "Replays the run branch with the last grouping and signs every commit.",
+		Example: "good-vibes sign rate-limit-api",
+		Args:    cobra.ExactArgs(1),
 		RunE: func(_ *cobra.Command, args []string) error {
 			return c.replayRun(args[0], "", true)
 		},

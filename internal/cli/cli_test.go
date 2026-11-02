@@ -2,6 +2,7 @@ package cli_test
 
 import (
 	"bytes"
+	"context"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -14,10 +15,14 @@ import (
 
 	"github.com/kalverra/good-vibes/internal/change"
 	"github.com/kalverra/good-vibes/internal/cli"
+	"github.com/kalverra/good-vibes/internal/discover"
 	"github.com/kalverra/good-vibes/internal/fsx"
 	agent "github.com/kalverra/good-vibes/internal/harness"
 	"github.com/kalverra/good-vibes/internal/markdown"
 	"github.com/kalverra/good-vibes/internal/orchestrate"
+	"github.com/kalverra/good-vibes/internal/pricing"
+	"github.com/kalverra/good-vibes/internal/quality"
+	"github.com/kalverra/good-vibes/internal/tui"
 )
 
 var fixedNow = time.Date(2026, 10, 28, 12, 0, 0, 0, time.UTC)
@@ -32,12 +37,25 @@ type harness struct {
 	adapter agent.Adapter
 	// opts records the options the command passed to the registry.
 	opts agent.Options
+	// preview, when set, replaces the start screen and runs even without a TTY.
+	preview func(context.Context, tui.PickOptions) (*tui.Selection, error)
+	// discover, when set, replaces model discovery.
+	discover func(context.Context, discover.Options) ([]discover.HarnessInfo, error)
+	// prices, when set, replaces models.dev pricing.
+	prices func(context.Context, pricing.Options) (*pricing.Catalog, error)
+	// quality, when set, replaces Artificial Analysis quality data.
+	quality func(context.Context, quality.Options) (*quality.Catalog, error)
 }
 
 func newHarness(t *testing.T) *harness {
 	t.Helper()
 	dir := t.TempDir()
-	return &harness{t: t, dir: dir, out: &bytes.Buffer{}, version: "0.1.0"}
+	return &harness{
+		t: t, dir: dir, out: &bytes.Buffer{}, version: "0.1.0",
+		prices: func(context.Context, pricing.Options) (*pricing.Catalog, error) {
+			return pricing.New(nil), nil
+		},
+	}
 }
 
 func (h *harness) run(args ...string) error {
@@ -50,8 +68,12 @@ func (h *harness) run(args ...string) error {
 		Stderr:     h.out,
 		Environ:    []string{},
 		UserConfig: filepath.Join(dir, "no-user-config.toml"),
+		CachePath:  filepath.Join(dir, "cache", "models.json"),
 		Getwd:      func() (string, error) { return dir, nil },
 		Now:        func() time.Time { return fixedNow },
+		Discover:   h.discover,
+		Prices:     h.prices,
+		Quality:    h.quality,
 	}
 	if h.adapter != nil {
 		app.Harnesses = func(_ string, opts agent.Options) (agent.Adapter, error) {
@@ -59,6 +81,7 @@ func (h *harness) run(args ...string) error {
 			return h.adapter, nil
 		}
 	}
+	app.Preview = h.preview
 	root := cli.New(app)
 	root.SetArgs(args)
 	return root.Execute()
@@ -420,7 +443,7 @@ func TestCheckFails(t *testing.T) {
 
 	err := h.run("check")
 	require.ErrorIs(t, err, cli.ErrFindings)
-	assert.Contains(t, h.out.String(), "missing \"## Why\" section")
+	assert.Contains(t, h.out.String(), "missing \"## Context\" section")
 }
 
 func TestCheckAcceptGate(t *testing.T) {
@@ -453,6 +476,21 @@ func TestConfigShow(t *testing.T) {
 	assert.Contains(t, out, `change.dir = "changes"`)
 	assert.Contains(t, out, "(project: good-vibes.toml)")
 	assert.Contains(t, out, "(default)")
+}
+
+func TestConfigShowRedactsAPIKey(t *testing.T) {
+	t.Parallel()
+	h := newHarness(t)
+	h.mustRun("init")
+
+	out := h.mustRun("config", "show", "--set", "quality.api_key=secret")
+	assert.Contains(t, out, "api_key = '***'")
+	assert.NotContains(t, out, "secret")
+
+	out = h.mustRun("config", "show", "--origin", "--set", "quality.api_key=secret")
+	assert.Contains(t, out, `quality.api_key = "***"`)
+	assert.Contains(t, out, "(flag: quality.api_key)")
+	assert.NotContains(t, out, "secret")
 }
 
 func TestConfigSetFlag(t *testing.T) {
@@ -495,7 +533,7 @@ func TestFullLifecycle(t *testing.T) {
 	h.mustRun("design", "rate-limit-api")
 
 	require.NoError(t, fsx.WriteFile(h.path("changes/rate-limit-api/design.md"), []byte(
-		"# Design: Rate limit the API\n\n## Context\n\nA.\n\n## Approach\n\nB.\n\n## Risks\n\nC.\n\n"+
+		"# Design: Rate limit the API\n\n## Context\n\nA.\n\n## Approach\n\nB.\n\n## Verification\n\nV.\n\n## Risks\n\nC.\n\n"+
 			"## TODO\n\n### Phase 1: Storage\n- [ ] Add the migration\n- [ ] Docs: update docs/reference/schema.md\n",
 	)))
 
@@ -719,20 +757,20 @@ created: 2026-10-20
 ---
 # Rate limit the API
 
-## Why
+## Context
 
-Clients hammer the API.
+Clients hammer the API. One client can starve everyone else.
 
-## Problem
+## Goals and non-goals
 
-One client can starve everyone else.
+Add per-key limits. Start with a fixed window. Non-goal: distributed consensus.
 
 ## Decision
 
 Add per-key limits. Start with a fixed window.
 `)))
 	require.NoError(t, fsx.WriteFile(h.path("changes/rate-limit-api/design.md"), []byte(
-		"# Design\n\n## Context\n\nA.\n\n## Approach\n\nB.\n\n## Risks\n\nC.\n\n"+
+		"# Design\n\n## Context\n\nA.\n\n## Approach\n\nB.\n\n## Verification\n\nV.\n\n## Risks\n\nC.\n\n"+
 			"## TODO\n\n### Phase 1: Storage\n- [x] Add the migration\n- [x] Docs: none (internal)\n",
 	)))
 
@@ -756,7 +794,7 @@ Add per-key limits. Start with a fixed window.
 	assert.Contains(t, string(adr), "id: adr-rate-limit-api")
 	assert.Contains(t, string(adr), "type: decision")
 	assert.Contains(t, string(adr), "summary: Add per-key limits.")
-	assert.Contains(t, string(adr), "## Why")
+	assert.Contains(t, string(adr), "## Context")
 	assert.Contains(t, string(adr), "## Consequences\n\nKeys need quotas.")
 	assert.Contains(t, string(adr), "last_verified: \"2026-10-28\"")
 

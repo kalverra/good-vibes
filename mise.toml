@@ -7,3 +7,12 @@ typos = "latest"
 goreleaser = "latest"
 rumdl = "latest"
 "aqua:kjanat/actionlint" = "latest"
+
+[tasks."test:implement"]
+description = "Install the implement E2E fixture and start an interactive session"
+run = "bash test/e2e/implement/session.sh"
+
+[tasks."test:implement:e2e"]
+description = "Run the implement E2E Go test (build tag e2e)"
+run = "go test -tags=e2e ./test/e2e/implement"
+

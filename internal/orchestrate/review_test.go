@@ -138,6 +138,7 @@ func TestRenderWorkerAndReviewer(t *testing.T) {
 		Task:       taskOne(),
 		TaskIndex:  1,
 		Global:     1,
+		Proposal:   "# Rate limit the API\n\n## Context\n\nTraffic spikes.\n",
 		Design:     "# Design\n\n## TODO\n",
 		Handoff:    "phase notes",
 		Feedback:   "fix the test",
@@ -149,6 +150,7 @@ func TestRenderWorkerAndReviewer(t *testing.T) {
 	assert.Contains(t, worker, "fix the test")
 	assert.Contains(t, worker, "go test ./...")
 	assert.Contains(t, worker, "changes/rate-limit-api/design.md")
+	assert.Contains(t, worker, "Traffic spikes.")
 	assert.Contains(t, worker, "phase notes")
 
 	reviewer := renderReviewer(reviewerPrompt{
@@ -159,10 +161,14 @@ func TestRenderWorkerAndReviewer(t *testing.T) {
 		Task:        "First task",
 		Diff:        "+package main",
 		Verify:      "ok",
+		Proposal:    "# Rate limit the API\n\n## Context\n\nTraffic spikes.\n",
+		Design:      "# Design\n\n## TODO\n",
 		VerdictPath: "/tmp/review.md",
 	})
 	assert.Contains(t, reviewer, "# Review task: First task")
 	assert.Contains(t, reviewer, "reviewer 1 (claude:top)")
+	assert.Contains(t, reviewer, "Traffic spikes.")
+	assert.Contains(t, reviewer, "# Design")
 	assert.Contains(t, reviewer, "+package main")
 	assert.Contains(t, reviewer, "/tmp/review.md")
 	assert.Contains(t, reviewer, "verdict: approve")

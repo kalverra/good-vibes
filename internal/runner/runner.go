@@ -101,6 +101,13 @@ func New(opts Options) (*Runner, error) {
 
 // Wrap returns an adapter that runs the role's turns in one Herdr agent.
 func (r *Runner) Wrap(inner harness.Adapter, role string) (harness.Adapter, error) {
+	return r.WrapWith(inner, role, "")
+}
+
+// WrapWith is Wrap with a signature that distinguishes a harness or model
+// change from the same role. A new phase that swaps agents gets a new agent
+// name instead of colliding with the old pane.
+func (r *Runner) WrapWith(inner harness.Adapter, role, signature string) (harness.Adapter, error) {
 	starter, ok := inner.(harness.Starter)
 	if !ok {
 		return nil, fmt.Errorf(
@@ -116,7 +123,7 @@ func (r *Runner) Wrap(inner harness.Adapter, role string) (harness.Adapter, erro
 		inner:   inner,
 		starter: starter,
 		role:    role,
-		name:    agentName(role, r.opts.RunID),
+		name:    agentNameWith(role, r.opts.RunID, signature),
 	}, nil
 }
 
@@ -399,7 +406,17 @@ func (r *Runner) warnOnce(format string, args ...any) {
 // agentName is a stable, Herdr-legal name for one role in one run. The run hash
 // keeps a new run from reusing an old pane's conversation.
 func agentName(role, runID string) string {
-	sum := sha256.Sum256([]byte(runID))
+	return agentNameWith(role, runID, "")
+}
+
+// agentNameWith includes an optional signature, so a phase that swaps harness
+// or model does not collide with the old agent.
+func agentNameWith(role, runID, signature string) string {
+	seed := runID
+	if signature != "" {
+		seed += "\x00" + signature
+	}
+	sum := sha256.Sum256([]byte(seed))
 	hash := hex.EncodeToString(sum[:3])
 	prefix := rolePrefix(role)
 	return fmt.Sprintf("gv-%s-%s", prefix, hash)

@@ -9,17 +9,17 @@ last_verified: {{.Date}}
 
 # {{.Title}}
 
-## Why
+## Context
 
 <!-- What happened, and why did it hurt? -->
 
-## Problem
+## Goals and non-goals
 
-<!-- The specific problem this decision solves. -->
+<!-- Why solve it now, what success looks like, and explicit non-goals to bound scope. -->
 
 ## Decision
 
-<!-- What we chose, in one or two paragraphs. -->
+<!-- What we chose, why it beats obvious alternatives, in one to three paragraphs. -->
 
 ## Consequences
 

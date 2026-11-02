@@ -12,6 +12,7 @@
 ## Decision
 
 - [Close changes into a richer ADR](decisions/adr-close-out.md): Make the ADR the only record a finished change leaves.
+- [Show Artificial Analysis data in the model picker](decisions/artificial-analysis.md): Add Artificial Analysis as an optional quality data source.
 - [Show the CI check in the hooks guide](decisions/ci-check-snippet.md): Add a short GitHub Actions example to the git hooks guide.
 - [Default implement and the Claude Code adapter](decisions/default-implement.md): Add `good-vibes implement <slug>`.
 - [Name llms.txt after the main project](decisions/docs-index-worktree.md): Derive the project name from the main git worktree, not from the current directory.
@@ -22,6 +23,7 @@
 - [Run agents in Herdr panes](decisions/herdr-runner.md): Add a Herdr runner alongside the headless one.
 - [Git hook snippets](decisions/hook-snippets.md): Add `good-vibes hooks print [lefthook|pre-commit|husky]` that prints a ready-to-paste snippet for the selected manager.
 - [Living docs and the change archive](decisions/living-docs.md): Add an `internal/docs` package that owns doc types, front matter, lint, list/get, the generated `llms.txt` map, and stale detection.
+- [Use ~/.config for user config on macOS](decisions/macos-config-path.md): Add a small macOS-aware config-directory helper and keep the rest of the config layers unchanged.
 - [Make the acceptance link optional](decisions/optional-accept-link.md): Make `--in` optional.
 - [Orchestrated implementation runs](decisions/orchestrator.md): Add `good-vibes implement <slug> --mode <name>` with the presets `simple`, `balanced`, `intense`, and `extreme`, model tiers mapped per harness, and custom modes that extend a preset.
 - [Release pipeline and Homebrew tap](decisions/release-pipeline.md): Add a goreleaser config and a tag-triggered GitHub Actions workflow.
@@ -37,7 +39,7 @@
 - [Publish the docs site](guides/docs-site.md): Write a MkDocs or Starlight starter with init and publish docs/ with GitHub Pages.
 - [Getting started](guides/getting-started.md): Set up good-vibes in a repo and take a change from proposal to ADR.
 - [Git hooks](guides/git-hooks.md): Print a lefthook, pre-commit, or husky snippet that checks changes on commit and push, and run the full check in GitHub Actions.
-- [Run inside Herdr](guides/herdr.md): See a run's progress in the Herdr sidebar, and optionally run the worker and reviewers as agents in panes.
+- [Run inside Herdr](guides/herdr.md): See a run's progress in Herdr, in the desktop app or the multiplexer, and optionally run the worker and reviewers as agents in panes.
 - [Install](guides/install.md): Install good-vibes with Homebrew, go install, or a pinned project tool.
 - [Markdown](guides/markdown.md): The repo's Markdown standard, how to run rumdl, and where linting runs.
 

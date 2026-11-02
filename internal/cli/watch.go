@@ -24,10 +24,12 @@ func (c *command) watchCmd() *cobra.Command {
 	var runID string
 	cmd := &cobra.Command{
 		Use:   "watch [slug]",
-		Short: "Watch one run in a live terminal dashboard",
-		Long: "Shows the run's phase, task, round, verify result, latest review, and log tail.\n" +
-			"With no slug, follows the only unfinished run. --run <id> picks a specific run.\n" +
-			"Ctrl-C quits. It never changes a run. --once prints one frame for scripts or a quick look.",
+		Short: "Watch a run in a live dashboard",
+		Long: "Shows phase, task, round, verify, reviews, and the log tail. With no slug,\n" +
+			"follows the only unfinished run. It never changes a run.",
+		Example: `good-vibes watch rate-limit-api
+good-vibes watch --once
+good-vibes watch --run 20261102-150405-rate-limit-api`,
 		Args: cobra.MaximumNArgs(1),
 		RunE: func(cmd *cobra.Command, args []string) error {
 			loaded, dir, err := c.load()

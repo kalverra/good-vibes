@@ -8,7 +8,7 @@ last_verified: "2026-10-28"
 
 # Git hook snippets
 
-## Why
+## Context
 
 `good-vibes check` catches a broken proposal, a missing Docs task, or a docs front matter error before a branch is
 reviewed. But the check only runs when someone remembers to run it. The failure then shows up in review or CI, after the
@@ -18,10 +18,13 @@ Git hooks are the cheap place to catch this. Every hook manager has its own file
 docs gets the command and the staged-file handling wrong. The binary already knows which checks are fast enough for a
 commit and which belong before a push.
 
-## Problem
-
 There is no way to get a correct good-vibes hook configuration for the hook manager a project already uses. Writing one
 by hand is easy to get subtly wrong, and a slow pre-commit hook teaches people to use `--no-verify`.
+
+## Goals and non-goals
+
+Provide copyable good-vibes hook snippets for lefthook, pre-commit, and husky. Non-goals: managing or installing hook
+runner binaries.
 
 ## Decision
 

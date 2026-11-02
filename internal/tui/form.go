@@ -1,0 +1,1067 @@
+package tui
+
+import (
+	"fmt"
+	"strings"
+
+	"charm.land/bubbles/v2/textinput"
+	tea "charm.land/bubbletea/v2"
+
+	"github.com/kalverra/good-vibes/internal/implement"
+	"github.com/kalverra/good-vibes/internal/orchestrate"
+	"github.com/kalverra/good-vibes/internal/quality"
+)
+
+// formOptions configures one agent picker.
+type formOptions struct {
+	catalog    Catalog
+	initial    orchestrate.Roles
+	change     string
+	mode       string
+	phaseLabel string
+	maxRounds  int
+	allowKeep  bool
+	// brief and styles turn the picker into the start screen. Both are empty
+	// for the per-phase picker.
+	brief  *implement.Brief
+	styles []StyleChoice
+	style  string
+	resume *ResumeInfo
+}
+
+// catalogMsg carries the result of background discovery. A failed refresh
+// keeps the current catalog and shows a quiet hint.
+type catalogMsg struct {
+	catalog Catalog
+	err     error
+}
+
+// roleForm is the agent picker. It edits a worker and a list of reviewers.
+type roleForm struct {
+	opts   formOptions
+	roles  orchestrate.Roles
+	cursor int
+	editor *roleEditor
+	style  int
+
+	width, height int
+	finished      bool
+	canceled      bool
+	result        *orchestrate.Roles
+	errMsg        string
+	discoveryNote string
+}
+
+// newRoleForm builds a picker from the current lineup.
+func newRoleForm(opts formOptions) *roleForm {
+	style := 0
+	if len(opts.styles) > 0 {
+		style = styleIndex(opts.styles, opts.style)
+		if opts.initial.Worker.Harness == "" {
+			opts.initial = opts.styles[style].Roles
+		}
+	}
+	if opts.maxRounds < 1 && len(opts.styles) == 0 {
+		opts.maxRounds = 3
+	}
+	roles := opts.initial
+	if len(opts.styles) == 0 || roles.MaxRounds < 1 {
+		roles.MaxRounds = opts.maxRounds
+	}
+	if roles.MaxRounds < 1 {
+		roles.MaxRounds = 3
+	}
+	roles.Reviewers = append([]orchestrate.Role(nil), opts.initial.Reviewers...)
+	if !roleInCatalog(roles.Worker, opts.catalog) {
+		roles.Worker = orchestrate.Role{Harness: opts.catalog.First().Name}
+	}
+	for i, reviewer := range roles.Reviewers {
+		if !roleInCatalog(reviewer, opts.catalog) {
+			roles.Reviewers[i] = opts.catalog.DefaultReviewer(roles.Worker)
+		}
+	}
+	return &roleForm{opts: opts, roles: roles, style: style}
+}
+
+// styleIndex finds a style by name, defaulting to the first.
+func styleIndex(styles []StyleChoice, name string) int {
+	for i, style := range styles {
+		if style.Name == name {
+			return i
+		}
+	}
+	return 0
+}
+
+// styleName is the selected run style, or the mode for a phase picker.
+func (f *roleForm) styleName() string {
+	if len(f.opts.styles) == 0 {
+		return f.opts.mode
+	}
+	return f.opts.styles[f.style].Name
+}
+
+// styleLabel is the selected style's menu text.
+func (f *roleForm) styleLabel() string {
+	if len(f.opts.styles) == 0 {
+		return f.opts.mode
+	}
+	return f.opts.styles[f.style].Label
+}
+
+// single reports whether the picker is choosing one interactive session.
+func (f *roleForm) single() bool {
+	return len(f.opts.styles) > 0 && f.styleName() == StyleSingle
+}
+
+// changeStyle moves the run-style cursor and reloads that style's lineup.
+func (f *roleForm) changeStyle(delta int) {
+	count := len(f.opts.styles)
+	if count == 0 {
+		return
+	}
+	f.style = (f.style + delta + count) % count
+	f.roles = f.opts.styles[f.style].Roles
+	f.roles.Reviewers = append([]orchestrate.Role(nil), f.opts.styles[f.style].Roles.Reviewers...)
+	if f.roles.MaxRounds < 1 {
+		f.roles.MaxRounds = 3
+	}
+	f.cursor = 0
+	f.errMsg = ""
+}
+
+// itemCount is the worker, its reviewers, and the add row.
+func (f *roleForm) itemCount() int {
+	if f.single() {
+		return 1
+	}
+	return len(f.roles.Reviewers) + 2
+}
+
+// addIndex is the position of the add-reviewer row, or -1 for a single session.
+func (f *roleForm) addIndex() int {
+	if f.single() {
+		return -1
+	}
+	return len(f.roles.Reviewers) + 1
+}
+
+// Update handles one message. It returns a command for the text input when the
+// custom model field is focused.
+func (f *roleForm) Update(msg tea.Msg) tea.Cmd {
+	if catalog, ok := msg.(catalogMsg); ok {
+		f.applyCatalog(catalog)
+		return nil
+	}
+	if size, ok := msg.(tea.WindowSizeMsg); ok {
+		f.width = size.Width
+		f.height = size.Height
+		if f.editor != nil {
+			f.editor.setSize(size.Width, size.Height)
+		}
+		return nil
+	}
+	if f.editor != nil {
+		cmd := f.editor.Update(msg)
+		if f.editor.done {
+			if !f.editor.canceled {
+				f.setRole(f.editor.target, f.editor.role)
+			}
+			f.editor = nil
+		}
+		return cmd
+	}
+	key, ok := msg.(tea.KeyPressMsg)
+	if !ok {
+		return nil
+	}
+	return f.handleKey(key)
+}
+
+// applyCatalog swaps in a refreshed catalog. An empty or failed result keeps
+// the current list and shows a quiet hint.
+func (f *roleForm) applyCatalog(msg catalogMsg) {
+	if msg.err != nil || len(msg.catalog.Harnesses) == 0 {
+		f.discoveryNote = "discovery unavailable · using config"
+		return
+	}
+	f.opts.catalog = msg.catalog
+	f.discoveryNote = ""
+	if f.editor != nil {
+		f.editor.replaceCatalog(msg.catalog)
+	}
+	if !roleInCatalog(f.roles.Worker, f.opts.catalog) {
+		f.roles.Worker = orchestrate.Role{Harness: f.opts.catalog.First().Name}
+	}
+	for i, reviewer := range f.roles.Reviewers {
+		if !roleInCatalog(reviewer, f.opts.catalog) {
+			f.roles.Reviewers[i] = f.opts.catalog.DefaultReviewer(f.roles.Worker)
+		}
+	}
+}
+
+// roleLabel renders a role, resolves a tier to its model and price, and marks a
+// harness discovery could not find.
+func (f *roleForm) roleLabel(role orchestrate.Role) string {
+	label := styledRoleLabel(role, f.opts.catalog.ModelFor(role))
+	if price, ok := f.opts.catalog.PriceFor(role); ok {
+		label += subtleStyle.Render(" · " + price.Compact())
+	}
+	if score, ok := f.opts.catalog.QualityFor(role); ok {
+		if compact := score.Compact(); compact != "" {
+			label += subtleStyle.Render(" · " + compact)
+		}
+	}
+	if choice, ok := f.opts.catalog.Harness(role.Harness); ok && choice.Missing() {
+		label += " (not installed)"
+	}
+	return label
+}
+
+// handleKey moves the cursor, edits a role, or finishes the form.
+func (f *roleForm) handleKey(key tea.KeyPressMsg) tea.Cmd {
+	switch key.String() {
+	case "left", "h":
+		f.changeStyle(-1)
+	case "right", "l":
+		f.changeStyle(1)
+	case "up", "k":
+		f.cursor = (f.cursor - 1 + f.itemCount()) % f.itemCount()
+		f.errMsg = ""
+	case "down", "j":
+		f.cursor = (f.cursor + 1) % f.itemCount()
+		f.errMsg = ""
+	case "enter":
+		if f.cursor == f.addIndex() {
+			f.addReviewer()
+			return nil
+		}
+		f.editRole(f.cursor)
+	case "a":
+		if !f.single() {
+			f.addReviewer()
+		}
+	case "d":
+		if !f.single() {
+			f.removeReviewer(f.cursor)
+		}
+	case "s", "ctrl+s":
+		f.submit()
+	case "q", "esc", "ctrl+c":
+		f.canceled = true
+		f.finished = true
+		f.result = nil
+	}
+	return nil
+}
+
+// addReviewer appends a reviewer and selects it.
+func (f *roleForm) addReviewer() {
+	reviewer := f.opts.catalog.DefaultReviewer(f.roles.Worker)
+	f.roles.Reviewers = append(f.roles.Reviewers, reviewer)
+	f.cursor = len(f.roles.Reviewers)
+	f.errMsg = ""
+}
+
+// removeReviewer deletes a reviewer when the cursor is on one.
+func (f *roleForm) removeReviewer(index int) {
+	if index < 1 || index > len(f.roles.Reviewers) {
+		return
+	}
+	f.roles.Reviewers = append(f.roles.Reviewers[:index-1], f.roles.Reviewers[index:]...)
+	if f.cursor > len(f.roles.Reviewers) {
+		f.cursor = len(f.roles.Reviewers)
+	}
+	f.errMsg = ""
+}
+
+// editRole opens the harness and model editor for one slot.
+func (f *roleForm) editRole(index int) {
+	role := f.roles.Worker
+	if index > 0 {
+		role = f.roles.Reviewers[index-1]
+	}
+	f.editor = newRoleEditor(f.opts.catalog, role, index, f.width)
+}
+
+// setRole writes an edited role back to its slot.
+func (f *roleForm) setRole(index int, role orchestrate.Role) {
+	if index == 0 {
+		f.roles.Worker = role
+	} else if index-1 < len(f.roles.Reviewers) {
+		f.roles.Reviewers[index-1] = role
+	}
+	f.errMsg = ""
+}
+
+// submit validates and closes the form.
+func (f *roleForm) submit() {
+	if len(f.opts.styles) == 0 {
+		f.roles.MaxRounds = f.opts.maxRounds
+	}
+	if f.roles.MaxRounds < 1 {
+		f.roles.MaxRounds = 3
+	}
+	if err := f.roles.Validate(f.styleName()); err != nil {
+		f.errMsg = err.Error()
+		return
+	}
+	result := f.roles
+	result.Reviewers = append([]orchestrate.Role(nil), f.roles.Reviewers...)
+	f.result = &result
+	f.finished = true
+}
+
+// View renders the picker or the start screen.
+func (f *roleForm) View(width int) string {
+	if width < 40 {
+		width = 40
+	}
+	if f.editor != nil {
+		return f.editor.View(width)
+	}
+
+	var b strings.Builder
+	if f.opts.resume != nil {
+		f.renderResume(&b, width)
+		b.WriteByte('\n')
+	}
+	if f.opts.brief != nil {
+		f.renderPlan(&b, width)
+		b.WriteByte('\n')
+	}
+	if len(f.opts.styles) > 0 {
+		f.renderStyle(&b, width)
+		b.WriteByte('\n')
+		b.WriteString(subtleStyle.Render(fmt.Sprintf(
+			"%s · %s", f.opts.change, f.styleLabel(),
+		)))
+		if !f.single() {
+			b.WriteString(subtleStyle.Render(fmt.Sprintf(" · max %d rounds", f.roles.MaxRounds)))
+		}
+		b.WriteString("\n\n")
+	} else {
+		b.WriteString(titleStyle.Render("Agents"))
+		if f.opts.phaseLabel != "" {
+			b.WriteString(subtleStyle.Render("  " + f.opts.phaseLabel))
+		}
+		b.WriteByte('\n')
+		b.WriteString(subtleStyle.Render(fmt.Sprintf(
+			"%s · mode %s · max %d rounds",
+			f.opts.change,
+			f.opts.mode,
+			f.opts.maxRounds,
+		)))
+		b.WriteString("\n\n")
+	}
+
+	workerLabel := "Worker"
+	if f.single() {
+		workerLabel = "Harness"
+	}
+	b.WriteString(labelStyle.Render(workerLabel))
+	b.WriteByte('\n')
+	workerNote := "worker"
+	if f.single() {
+		workerNote = ""
+	}
+	f.renderRow(&b, width, 0, f.roleLabel(f.roles.Worker), workerNote)
+
+	if !f.single() {
+		b.WriteString("\n")
+		b.WriteString(labelStyle.Render("Reviewers"))
+		b.WriteByte('\n')
+		if len(f.roles.Reviewers) == 0 {
+			b.WriteString(subtleStyle.Render("  none · verify still runs"))
+			b.WriteByte('\n')
+		}
+		for i, reviewer := range f.roles.Reviewers {
+			f.renderRow(&b, width, i+1, f.roleLabel(reviewer), fmt.Sprintf("reviewer %d", i+1))
+		}
+		f.renderRow(&b, width, f.addIndex(), "+ add reviewer", "")
+	}
+
+	if f.errMsg != "" {
+		b.WriteString("\n")
+		b.WriteString(failStyle.Render("  " + f.errMsg))
+		b.WriteByte('\n')
+	}
+	if f.discoveryNote != "" {
+		b.WriteString("\n")
+		b.WriteString(subtleStyle.Render("  " + f.discoveryNote))
+		b.WriteByte('\n')
+	}
+	b.WriteString("\n")
+	if len(f.opts.styles) > 0 {
+		b.WriteString(f.startHints())
+		b.WriteByte('\n')
+		f.renderAttribution(&b, width)
+		return b.String()
+	}
+	b.WriteString(hint("↑/↓", "move"))
+	b.WriteString(hintStyle.Render("  ·  "))
+	b.WriteString(hint("enter", "edit"))
+	b.WriteString(hintStyle.Render("  ·  "))
+	b.WriteString(hint("a", "add"))
+	b.WriteString(hintStyle.Render("  ·  "))
+	b.WriteString(hint("d", "remove"))
+	b.WriteString(hintStyle.Render("  ·  "))
+	if f.opts.allowKeep {
+		b.WriteString(hint("s", "keep these"))
+		b.WriteString(hintStyle.Render("  ·  "))
+		b.WriteString(hint("esc", "keep current"))
+	} else {
+		b.WriteString(hint("s", "start run"))
+		b.WriteString(hintStyle.Render("  ·  "))
+		b.WriteString(hint("esc", "cancel"))
+	}
+	b.WriteByte('\n')
+	f.renderAttribution(&b, width)
+	return b.String()
+}
+
+// renderAttribution credits Artificial Analysis whenever the screen can show
+// one of its scores.
+func (f *roleForm) renderAttribution(b *strings.Builder, width int) {
+	if !f.opts.catalog.HasQuality() {
+		return
+	}
+	b.WriteString(subtleStyle.Render("  " + fit(quality.Attribution, width-2)))
+	b.WriteByte('\n')
+}
+
+// startHints renders the start screen's keys on one compact line.
+func (f *roleForm) startHints() string {
+	var parts []string
+	if len(f.opts.styles) > 1 {
+		parts = append(parts, hint("←/→", "style"))
+	}
+	parts = append(parts, hint("↑/↓", "move"), hint("enter", "edit"))
+	if !f.single() {
+		parts = append(parts, hint("a", "add"), hint("d", "del"))
+	}
+	startLabel := "start"
+	if f.opts.resume != nil {
+		startLabel = "resume"
+	}
+	parts = append(parts, hint("s", startLabel), hint("esc", "cancel"))
+	return strings.Join(parts, hintStyle.Render(" · "))
+}
+
+// renderResume draws the run being continued and why it stopped.
+func (f *roleForm) renderResume(b *strings.Builder, width int) {
+	resume := f.opts.resume
+	b.WriteString(labelStyle.Render("Resume"))
+	b.WriteString(subtleStyle.Render("  " + fit(fmt.Sprintf(
+		"run %s · phase %d task %d · round %d",
+		resume.ID,
+		resume.Phase,
+		resume.Task,
+		resume.Round,
+	), width-10)))
+	b.WriteByte('\n')
+	if resume.StopReason != "" {
+		b.WriteString(labelStyle.Render("Stopped"))
+		b.WriteString(subtleStyle.Render("  " + fit(resume.StopReason, width-10)))
+		b.WriteByte('\n')
+	}
+}
+
+// renderPlan draws the next phase, its tasks, and the latest handoff.
+func (f *roleForm) renderPlan(b *strings.Builder, width int) {
+	brief := f.opts.brief
+	b.WriteString(labelStyle.Render("Plan"))
+	b.WriteString(subtleStyle.Render(fmt.Sprintf(
+		"  %s · %d/%d tasks",
+		PhaseLabel(brief.Phase.Number, brief.Phase.Name),
+		brief.Done,
+		brief.Total,
+	)))
+	b.WriteByte('\n')
+	start, end := planWindow(brief)
+	if start > 0 {
+		b.WriteString(subtleStyle.Render(fmt.Sprintf("  … %d earlier tasks", start)))
+		b.WriteByte('\n')
+	}
+	for _, task := range brief.Phase.Tasks[start:end] {
+		marker := "     "
+		if task.Line == brief.Next.Line {
+			marker = "next "
+		}
+		box := "[ ]"
+		if task.Done {
+			box = "[x]"
+		}
+		text := fit(task.Text, width-11)
+		switch {
+		case task.Line == brief.Next.Line:
+			b.WriteString(selectedStyle.Render("  " + marker + box + " " + text))
+		case task.Done:
+			b.WriteString(okStyle.Render("  " + marker + box + " " + text))
+		default:
+			b.WriteString(valueStyle.Render("  " + marker + box + " " + text))
+		}
+		b.WriteByte('\n')
+	}
+	if end < len(brief.Phase.Tasks) {
+		b.WriteString(subtleStyle.Render(fmt.Sprintf(
+			"  … %d more tasks · --print shows the full plan",
+			len(brief.Phase.Tasks)-end,
+		)))
+		b.WriteByte('\n')
+	}
+	if brief.Handoff == nil {
+		b.WriteString(subtleStyle.Render("  Handoff: none yet · first session for this change"))
+		b.WriteByte('\n')
+		return
+	}
+	b.WriteString(subtleStyle.Render("  Handoff: " + brief.Handoff.Name))
+	b.WriteByte('\n')
+	lines := nonEmptyLines(brief.Handoff.Body)
+	const maxHandoffLines = 4
+	for i := 0; i < len(lines) && i < maxHandoffLines; i++ {
+		b.WriteString(subtleStyle.Render("    " + fit(lines[i], width-6)))
+		b.WriteByte('\n')
+	}
+	if len(lines) > maxHandoffLines {
+		b.WriteString(subtleStyle.Render(fmt.Sprintf(
+			"    … %d more lines · --print shows the full plan",
+			len(lines)-maxHandoffLines,
+		)))
+		b.WriteByte('\n')
+	}
+}
+
+// planWindow keeps a long phase from pushing the lineup off screen. It shows
+// a window around the next task and leaves a note for the rest.
+func planWindow(brief *implement.Brief) (start, end int) {
+	const maxTasks = 12
+	tasks := brief.Phase.Tasks
+	if len(tasks) <= maxTasks {
+		return 0, len(tasks)
+	}
+	next := 0
+	for i, task := range tasks {
+		if task.Line == brief.Next.Line {
+			next = i
+			break
+		}
+	}
+	start = max(next-2, 0)
+	if start+maxTasks > len(tasks) {
+		start = len(tasks) - maxTasks
+	}
+	return start, start + maxTasks
+}
+
+// renderStyle draws the run-style row.
+func (f *roleForm) renderStyle(b *strings.Builder, width int) {
+	label := f.opts.styles[f.style].Label
+	b.WriteString(labelStyle.Render("Run"))
+	b.WriteString("  ")
+	if len(f.opts.styles) <= 1 {
+		b.WriteString(selectedStyle.Render(label))
+		return
+	}
+	b.WriteString(subtleStyle.Render("◂ "))
+	b.WriteString(selectedStyle.Render(fit(label, width-10)))
+	b.WriteString(subtleStyle.Render(" ▸  ←/→ change"))
+}
+
+// nonEmptyLines drops blank lines so a handoff preview stays compact.
+func nonEmptyLines(body string) []string {
+	var lines []string
+	for line := range strings.SplitSeq(strings.TrimSpace(body), "\n") {
+		line = strings.TrimSpace(line)
+		if line != "" {
+			lines = append(lines, line)
+		}
+	}
+	return lines
+}
+
+// renderRow draws one selectable line.
+func (f *roleForm) renderRow(b *strings.Builder, width, index int, label, note string) {
+	marker := "  "
+	if f.cursor == index {
+		marker = "▸ "
+	}
+	label = fit(label, width-4)
+	if f.cursor == index {
+		b.WriteString(selectedStyle.Render(marker + label))
+	} else {
+		b.WriteString(valueStyle.Render(marker + label))
+	}
+	if note != "" {
+		b.WriteString(subtleStyle.Render("  " + note))
+	}
+	b.WriteByte('\n')
+}
+
+// hint renders one key and its action.
+func hint(key, action string) string {
+	return hintKeyStyle.Render(key) + hintStyle.Render(" "+action)
+}
+
+// roleEditor edits one role's harness and exact model.
+type roleEditor struct {
+	catalog   Catalog
+	target    int
+	role      orchestrate.Role
+	harnesses []HarnessChoice
+	harness   int
+	models    []ModelChoice
+	model     int
+	focus     int // 0 harness, 1 model
+	custom    bool
+	input     textinput.Model
+	width     int
+	height    int
+	done      bool
+	canceled  bool
+}
+
+// newRoleEditor opens the editor on a role.
+func newRoleEditor(catalog Catalog, role orchestrate.Role, target, width int) *roleEditor {
+	editor := &roleEditor{
+		catalog:   catalog,
+		target:    target,
+		role:      role,
+		harnesses: catalog.Harnesses,
+	}
+	if len(editor.harnesses) == 0 {
+		editor.harnesses = []HarnessChoice{{Name: "claude"}}
+	}
+	for i, choice := range editor.harnesses {
+		if choice.Name == role.Harness {
+			editor.harness = i
+			break
+		}
+	}
+	input := textinput.New()
+	input.Placeholder = "exact model id"
+	input.CharLimit = 120
+	input.Prompt = "  "
+	editor.input = input
+	editor.rebuildModels()
+	editor.setSize(width, 0)
+	return editor
+}
+
+// rebuildModels lists the default, configured models, and a custom entry for
+// the selected harness.
+func (e *roleEditor) rebuildModels() {
+	choice := e.harnesses[e.harness]
+	e.models = []ModelChoice{{Label: "(harness default)"}}
+	e.models = append(e.models, choice.Models...)
+	e.models = append(e.models, ModelChoice{Label: "custom model…", Model: "custom"})
+	e.model = 0
+	for i, model := range choice.Models {
+		if e.role.Model != "" && model.Model == e.role.Model {
+			e.model = i + 1
+		}
+		if e.role.Model == "" && e.role.Tier != "" && model.Tier == e.role.Tier {
+			e.model = i + 1
+		}
+	}
+	if e.role.Model != "" && !e.hasModel(e.role.Model) {
+		e.model = len(e.models) - 1
+		e.custom = true
+		e.input.SetValue(e.role.Model)
+		e.input.Focus()
+	}
+}
+
+// hasModel reports whether a model id is in the configured list.
+func (e *roleEditor) hasModel(model string) bool {
+	for _, choice := range e.harnesses[e.harness].Models {
+		if choice.Model == model {
+			return true
+		}
+	}
+	return false
+}
+
+// setSize keeps the lists and the custom input inside the frame.
+func (e *roleEditor) setSize(width, height int) {
+	e.width = width
+	e.height = height
+	e.input.SetWidth(max(width-8, 20))
+}
+
+// listRows is how many model rows fit without pushing the hints off screen.
+// A zero height means the editor has not seen a window size yet, so it uses a
+// conservative default.
+func (e *roleEditor) listRows() int {
+	if e.height <= 0 {
+		return 12
+	}
+	rows := e.height - 14 - min(len(e.harnesses), 6)
+	if e.custom {
+		rows -= 4
+	}
+	return min(max(rows, 4), 24)
+}
+
+// harnessRows caps the short harness column so the model list keeps most of the
+// screen.
+func (e *roleEditor) harnessRows() int {
+	return min(max(e.listRows()/2, 3), 6)
+}
+
+// selectedChoice returns the model under the cursor when it is a real model.
+func (e *roleEditor) selectedChoice() (ModelChoice, bool) {
+	if e.custom || len(e.models) == 0 || e.model < 0 || e.model >= len(e.models) {
+		return ModelChoice{}, false
+	}
+	choice := e.models[e.model]
+	if choice.Model == "" || choice.Model == "custom" {
+		return ModelChoice{}, false
+	}
+	return choice, true
+}
+
+// exactID is the full id behind the cursor, so a shortened label never hides
+// what will be passed to the harness.
+func (e *roleEditor) exactID() string {
+	if e.custom {
+		return strings.TrimSpace(e.input.Value())
+	}
+	choice, ok := e.selectedChoice()
+	if !ok {
+		return ""
+	}
+	return choice.Model
+}
+
+// windowRange shows rows items and keeps the cursor visible. It centers the
+// cursor when the list is long enough, and pins the window at either end.
+func windowRange(total, cursor, rows int) (start, end int) {
+	if rows < 1 || total == 0 {
+		return 0, 0
+	}
+	if total <= rows {
+		return 0, total
+	}
+	start = min(max(cursor-rows/2, 0), total-rows)
+	return start, start + rows
+}
+
+// replaceCatalog refreshes the lists without closing the editor. It keeps the
+// selected harness and any typed custom model.
+func (e *roleEditor) replaceCatalog(catalog Catalog) {
+	name := ""
+	if len(e.harnesses) > 0 {
+		name = e.harnesses[e.harness].Name
+	}
+	typed := e.input.Value()
+	wasCustom := e.custom
+
+	e.catalog = catalog
+	e.harnesses = catalog.Harnesses
+	if len(e.harnesses) == 0 {
+		e.harnesses = []HarnessChoice{{Name: "claude"}}
+	}
+	e.harness = 0
+	for i, choice := range e.harnesses {
+		if choice.Name == name {
+			e.harness = i
+			break
+		}
+	}
+	e.rebuildModels()
+	if wasCustom {
+		e.custom = true
+		e.model = len(e.models) - 1
+		e.input.SetValue(typed)
+		e.input.Focus()
+	}
+}
+
+// harnessLabel marks a harness whose binary discovery did not find.
+func harnessLabel(choice HarnessChoice) string {
+	if choice.Missing() {
+		return choice.Name + " (not installed)"
+	}
+	return choice.Name
+}
+
+// Update handles navigation and the custom model input.
+func (e *roleEditor) Update(msg tea.Msg) tea.Cmd {
+	if size, ok := msg.(tea.WindowSizeMsg); ok {
+		e.setSize(size.Width, size.Height)
+		return nil
+	}
+	key, ok := msg.(tea.KeyPressMsg)
+	if !ok {
+		if e.custom {
+			var cmd tea.Cmd
+			e.input, cmd = e.input.Update(msg)
+			return cmd
+		}
+		return nil
+	}
+
+	if e.custom {
+		switch key.String() {
+		case "enter":
+			model := strings.TrimSpace(e.input.Value())
+			if model == "" {
+				return nil
+			}
+			e.role = orchestrate.Role{Harness: e.harnesses[e.harness].Name, Model: model}
+			e.done = true
+		case "esc":
+			e.custom = false
+			e.input.Blur()
+		default:
+			var cmd tea.Cmd
+			e.input, cmd = e.input.Update(key)
+			return cmd
+		}
+		return nil
+	}
+
+	switch key.String() {
+	case "esc", "q":
+		e.canceled = true
+		e.done = true
+	case "tab":
+		e.focus = 1 - e.focus
+	case "up", "k":
+		e.move(-1)
+	case "down", "j":
+		e.move(1)
+	case "pgup", "ctrl+b":
+		e.move(-e.listRows())
+	case "pgdown", "ctrl+f":
+		e.move(e.listRows())
+	case "home", "g":
+		if e.focus == 0 {
+			e.selectHarness(0)
+		} else {
+			e.model = 0
+		}
+	case "end", "G":
+		if e.focus == 0 {
+			e.selectHarness(len(e.harnesses) - 1)
+		} else if len(e.models) > 0 {
+			e.model = len(e.models) - 1
+		}
+	case "enter":
+		if e.focus == 0 {
+			e.focus = 1
+			return nil
+		}
+		selected := e.models[e.model]
+		if selected.Model == "custom" {
+			e.custom = true
+			e.input.Focus()
+			return textinput.Blink
+		}
+		e.role = roleFromChoice(e.harnesses[e.harness].Name, selected)
+		e.done = true
+	case "c":
+		e.custom = true
+		e.input.Focus()
+		return textinput.Blink
+	}
+	return nil
+}
+
+// move changes the focused column's selection. It clamps instead of wrapping so
+// a long list does not jump from the bottom back to the top.
+func (e *roleEditor) move(delta int) {
+	if e.focus == 0 {
+		e.selectHarness(e.harness + delta)
+		return
+	}
+	if len(e.models) == 0 {
+		return
+	}
+	e.model = min(max(e.model+delta, 0), len(e.models)-1)
+}
+
+// selectHarness changes the harness and resets the model column.
+func (e *roleEditor) selectHarness(index int) {
+	if len(e.harnesses) == 0 {
+		return
+	}
+	index = min(max(index, 0), len(e.harnesses)-1)
+	if index == e.harness {
+		return
+	}
+	e.harness = index
+	e.role = orchestrate.Role{Harness: e.harnesses[e.harness].Name}
+	e.custom = false
+	e.input.Blur()
+	e.input.SetValue("")
+	e.rebuildModels()
+}
+
+// View renders the harness and model lists.
+func (e *roleEditor) View(width int) string {
+	if width < 40 {
+		width = 40
+	}
+	var b strings.Builder
+	title := "Worker"
+	if e.target > 0 {
+		title = fmt.Sprintf("Reviewer %d", e.target)
+	}
+	b.WriteString(titleStyle.Render("Edit " + title))
+	b.WriteByte('\n')
+	b.WriteString(subtleStyle.Render("Tab switches columns · enter chooses · esc back"))
+	b.WriteString("\n\n")
+
+	harnessLines := make([]string, 0, len(e.harnesses))
+	start, end := windowRange(len(e.harnesses), e.harness, e.harnessRows())
+	if start > 0 {
+		harnessLines = append(harnessLines, subtleStyle.Render(fmt.Sprintf("  ↑ %d more", start)))
+	}
+	for i := start; i < end; i++ {
+		harnessLines = append(
+			harnessLines,
+			e.row(i == e.harness, fit(harnessLabel(e.harnesses[i]), width-4), e.focus == 0),
+		)
+	}
+	if end < len(e.harnesses) {
+		harnessLines = append(
+			harnessLines,
+			subtleStyle.Render(fmt.Sprintf("  ↓ %d more", len(e.harnesses)-end)),
+		)
+	}
+	b.WriteString(e.columnLabel("Harness", e.focus == 0))
+	b.WriteByte('\n')
+	b.WriteString(strings.Join(harnessLines, "\n"))
+	b.WriteByte('\n')
+	b.WriteByte('\n')
+
+	modelLines := make([]string, 0, len(e.models))
+	start, end = windowRange(len(e.models), e.model, e.listRows())
+	if start > 0 {
+		modelLines = append(modelLines, subtleStyle.Render(fmt.Sprintf("  ↑ %d more", start)))
+	}
+	for i := start; i < end; i++ {
+		choice := e.models[i]
+		label := styledModelChoice(choice)
+		if choice.Model == "custom" && e.role.Model != "" && !e.hasModel(e.role.Model) {
+			label = "custom model…  " + styledModel(e.role.Model)
+		}
+		modelLines = append(
+			modelLines,
+			e.row(i == e.model, modelRowLabel(label, choice.Price, choice.Quality, width-4), e.focus == 1),
+		)
+	}
+	if end < len(e.models) {
+		modelLines = append(
+			modelLines,
+			subtleStyle.Render(fmt.Sprintf("  ↓ %d more", len(e.models)-end)),
+		)
+	}
+	b.WriteString(e.columnLabel("Model", e.focus == 1))
+	b.WriteByte('\n')
+	b.WriteString(strings.Join(modelLines, "\n"))
+	b.WriteByte('\n')
+	if choice, ok := e.selectedChoice(); ok {
+		b.WriteString(subtleStyle.Render("  id " + fit(choice.Model, width-6)))
+		b.WriteByte('\n')
+		switch {
+		case choice.Price != nil:
+			b.WriteString(subtleStyle.Render("  " + fit(choice.Price.Detail(), width-4)))
+			b.WriteByte('\n')
+		case choice.Quality != nil && choice.Quality.Price != nil:
+			b.WriteString(subtleStyle.Render(
+				"  Artificial Analysis list price " + fit(choice.Quality.Price.Detail(), width-34),
+			))
+			b.WriteByte('\n')
+		case e.catalog.HasPrices():
+			b.WriteString(subtleStyle.Render("  price unavailable"))
+			b.WriteByte('\n')
+		}
+		e.renderQuality(&b, choice.Quality, width)
+	} else if id := e.exactID(); id != "" {
+		b.WriteString(subtleStyle.Render("  id " + fit(id, width-6)))
+		b.WriteByte('\n')
+	}
+
+	if e.custom {
+		b.WriteByte('\n')
+		b.WriteString(e.columnLabel("Exact model id", true))
+		b.WriteByte('\n')
+		b.WriteString(e.input.View())
+		b.WriteByte('\n')
+		b.WriteString(subtleStyle.Render("enter applies · esc returns to the list"))
+		b.WriteByte('\n')
+	}
+
+	if e.catalog.HasQuality() {
+		if choice, ok := e.selectedChoice(); !ok || choice.Quality == nil {
+			b.WriteByte('\n')
+			b.WriteString(subtleStyle.Render("  " + fit(quality.Attribution, width-4)))
+			b.WriteByte('\n')
+		}
+	}
+
+	b.WriteByte('\n')
+	b.WriteString(hint("↑/↓", "move"))
+	b.WriteString(hintStyle.Render("  ·  "))
+	b.WriteString(hint("pgup/pgdn", "page"))
+	b.WriteString(hintStyle.Render("  ·  "))
+	b.WriteString(hint("tab", "switch column"))
+	b.WriteString(hintStyle.Render("  ·  "))
+	b.WriteString(hint("enter", "choose"))
+	b.WriteString(hintStyle.Render("  ·  "))
+	b.WriteString(hint("c", "custom model"))
+	b.WriteString(hintStyle.Render("  ·  "))
+	b.WriteString(hint("esc", "back"))
+	b.WriteByte('\n')
+	return b.String()
+}
+
+// renderQuality draws the selected model's Artificial Analysis data. It says
+// so when the source is on but the model has no safe match.
+func (e *roleEditor) renderQuality(b *strings.Builder, score *quality.Score, width int) {
+	if score == nil {
+		if e.catalog.HasQuality() {
+			b.WriteString(subtleStyle.Render("  Artificial Analysis: no confident match"))
+			b.WriteByte('\n')
+		}
+		return
+	}
+	if detail := score.Detail(); detail != "" {
+		b.WriteString(subtleStyle.Render("  " + fit(detail, width-4)))
+		b.WriteByte('\n')
+	}
+	if capabilities := score.CapabilityLine(); capabilities != "" {
+		b.WriteString(subtleStyle.Render(
+			"  Capability indexes: " + fit(capabilities, width-24),
+		))
+		b.WriteByte('\n')
+	}
+	b.WriteString(subtleStyle.Render("  " + fit(quality.Attribution, width-4)))
+	b.WriteByte('\n')
+}
+
+// columnLabel styles the focused column heading.
+func (e *roleEditor) columnLabel(label string, focused bool) string {
+	if focused {
+		return labelStyle.Render(label)
+	}
+	return subtleStyle.Render(label)
+}
+
+// row renders one editor row with a selection marker.
+func (e *roleEditor) row(selected bool, label string, focused bool) string {
+	marker := "  "
+	if selected {
+		marker = "▸ "
+	}
+	if selected {
+		return selectedStyle.Render(marker + label)
+	}
+	if focused {
+		return valueStyle.Render(marker + label)
+	}
+	return subtleStyle.Render(marker + label)
+}

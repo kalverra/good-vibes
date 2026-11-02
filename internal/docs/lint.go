@@ -129,6 +129,12 @@ func lintDoc(
 			add("type", fmt.Sprintf("type %q belongs under %s, got %s", doc.Meta.Type, want, doc.Rel))
 		}
 		for _, section := range docType.RequiredSections {
+			if section == "Goals and non-goals" {
+				if !markdown.HasSection(doc.Body, "Goals and non-goals") && !markdown.HasSection(doc.Body, "Goals") {
+					add("section", `missing "## Goals and non-goals" section`)
+				}
+				continue
+			}
 			if !markdown.HasSection(doc.Body, section) {
 				add("section", fmt.Sprintf(`missing "## %s" section`, section))
 			}

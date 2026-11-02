@@ -84,7 +84,7 @@ func TestDesignTemplatePassesTodoGrammar(t *testing.T) {
 	require.NoError(t, err)
 	body := string(content)
 
-	for _, section := range []string{"Context", "Approach", "Risks", "TODO"} {
+	for _, section := range []string{"Context", "Approach", "Verification", "Risks", "TODO"} {
 		assert.True(t, markdown.HasSection(body, section), "missing %s", section)
 	}
 	todo, err := change.ParseTodo(body)

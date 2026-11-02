@@ -11,8 +11,9 @@ import (
 
 func (c *command) hooksCmd() *cobra.Command {
 	cmd := &cobra.Command{
-		Use:   "hooks",
-		Short: "Print git hook snippets",
+		Use:     "hooks",
+		Short:   "Print git hook snippets",
+		Example: "good-vibes hooks print lefthook",
 	}
 	cmd.AddCommand(c.hooksPrintCmd())
 	return cmd
@@ -21,10 +22,12 @@ func (c *command) hooksCmd() *cobra.Command {
 func (c *command) hooksPrintCmd() *cobra.Command {
 	return &cobra.Command{
 		Use:   "print [manager]",
-		Short: "Print a snippet for lefthook, pre-commit, or husky",
-		Long: "Prints a ready-to-paste snippet. The fast check runs on commit and the\n" +
-			"full check runs before push. With no manager, prints every snippet under a\n" +
-			"name heading. The command never writes hook files.",
+		Short: "Print a hook snippet",
+		Long: "The fast check runs on commit and the full check runs before push. With no\n" +
+			"manager, prints every snippet. Never writes hook files.",
+		Example: `good-vibes hooks print lefthook
+good-vibes hooks print pre-commit
+good-vibes hooks print`,
 		Args: cobra.MaximumNArgs(1),
 		RunE: func(_ *cobra.Command, args []string) error {
 			names := templates.HookNames()

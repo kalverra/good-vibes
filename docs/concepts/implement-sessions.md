@@ -5,14 +5,35 @@ type: concept
 summary: implement picks the next phase, builds a prompt, and starts one harness session.
 tags: [implement, harness]
 related: [change-lifecycle]
-sources: ["internal/implement/*.go", "internal/harness/*.go", "internal/cli/implement.go"]
-last_verified: 2026-10-28
+sources: ["internal/implement/*.go", "internal/harness/*.go", "internal/discover/*.go", "internal/pricing/*.go", "internal/quality/*.go", "internal/cli/implement.go", "internal/tui/*.go"]
+last_verified: 2026-11-02
 ---
 
 # Implement sessions
 
 `good-vibes implement <slug>` starts one interactive session for the next phase of a designed change. The binary does
 the setup; the harness does the work.
+
+## Before it starts
+
+On a terminal, `implement` opens a start screen first. It shows the next phase, every task with the next unfinished one
+marked `next`, the task count, and the first lines of the latest handoff. It also shows how the change will run: one
+interactive session, or an orchestrated mode with a worker and reviewers. Left and right change the style; enter edits
+the selected harness, tier, or exact model. Each role shows the actual model behind its tier. Confirming starts the
+session; canceling changes nothing.
+
+`--no-pick` skips the screen and uses the flags and config. `--print` writes the prompt or run plan and exits. A start
+without a terminal also skips the screen, so scripts behave as before.
+
+The screen opens immediately. good-vibes probes `PATH` for known harnesses and asks each installed one for its models in
+the background. When the results land, the harness and model lists fill in; an open agent editor rebuilds without
+closing. A failed discovery keeps the configured tiers and shows a quiet "discovery unavailable" hint. A harness that is
+configured but not installed is marked `(not installed)` instead of disappearing. See
+[harnesses and models](#harnesses-and-models).
+
+A resume opens the same screen with the run's plan, position, and stop reason. Its mode is fixed and its saved lineup is
+prefilled. Changing an agent starts fresh conversations for that role; keeping the lineup resumes the pending turn.
+`--no-pick`, `--print`, and resumes without a terminal skip the screen and keep the saved lineup.
 
 ## Picking the phase
 
@@ -26,11 +47,12 @@ context before committing to a session.
 
 - The phase name and its tasks, with their checkbox state.
 - The rules: tick tasks only after tests pass, stop at the phase end, write the handoff, and run `good-vibes check`.
+- The whole proposal, verbatim.
 - The whole design, verbatim.
 - The latest `phase-<n>.md` handoff, or a note that this is the first session.
 
-The whole design is included because the flow keeps it to one page. The agent gets the approach and the risks without a
-second file lookup.
+The proposal and design are included so the agent gets the problem context, goals, technical approach, verification
+criteria, and risks without a second file lookup.
 
 ## Harness adapters
 
@@ -50,18 +72,49 @@ This release ships four adapters:
 | `agy` | `agy --prompt-interactive <prompt>` | `agy -p --output-format json <prompt>` |
 | `generic` | the configured argv template | the same template |
 
-`--harness` and `default_harness` choose the adapter; an unknown name fails before anything starts. Models come from the
-config tiers, and permissions map to each harness's own flags: Claude and Antigravity have a read-only mode, and
+`--harness` and `default_harness` choose the adapter; an unknown name fails before anything starts. Tiers resolve
+through the config, and permissions map to each harness's own flags: Claude and Antigravity have a read-only mode, and
 OpenCode needs a configured read-only agent. Batch output is copied to the caller's streams and scanned for a session
 id, so the next call can resume the conversation.
 
 The generic adapter runs `harness.generic.command`, an argv template with `{prompt}`, `{dir}`, `{model}`, `{session}`,
 `{permissions}`, and `{mode}`. It is the escape hatch for a harness good-vibes does not know.
 
+## Harnesses and models
+
+Discovery decides what the picker offers. It checks `PATH` for each known harness binary and asks the installed ones for
+their models: `opencode models` for OpenCode, a built-in list for Claude Code, and no list for Antigravity or generic,
+which fall back to the config. Results are cached for 24 hours at `<user-cache-dir>/good-vibes/models.json`, so later
+screens open instantly. `good-vibes models --refresh` bypasses the cache.
+
+The catalog puts `harness.<name>.tiers` first as pinned favorites, then discovered models, with duplicates and ignored
+ids removed. `harness.<name>.ignore` hides model ids and `implement.ignore_harnesses` hides harnesses. Both only hide
+choices, so a mode or flag that names one still resolves. Tiers still resolve preset roles exactly as before.
+
+OpenCode ids carry their provider first, such as `fireworks-ai/accounts/fireworks/models/glm-5p3`. The picker splits
+those into a colored source tag, the model name, and a `[router]` tag for router endpoints; the exact id stays visible
+under the list. Long lists scroll with the arrow keys, page keys move a page, and a `N more` note marks hidden rows.
+
+Prices come from models.dev, the catalog OpenCode uses. The picker matches the provider that serves the model and shows
+the input and output price per million tokens, including that provider's `priority`, `fast`, or `flex` tier when the id
+names one. The selected model shows cache and tier details. Prices are cached for 24 hours at
+`<user-cache-dir>/good-vibes/pricing.json`; a model with no published price shows `price unavailable` instead of a
+guessed number.
+
+With `quality.api_key`, the picker also shows Artificial Analysis data: the Intelligence Index (`IQ`), median output
+speed, time to first token, and the six capability indexes including Engineering. The selected model shows the full line
+and credits Artificial Analysis with a link. Matching is conservative: provider paths and `p` version separators are
+normalized, but an ambiguous name gets no score instead of a guess. The score data is cached for 24 hours at
+`<user-cache-dir>/good-vibes/quality.json`. Artificial Analysis prices are model-level list prices and only appear as
+context when models.dev has no provider price. The Intelligence and Engineering indexes are not programming scores; the
+coding-specific benchmark is not in the free API.
+
 ## Orchestrated runs
 
 `good-vibes implement <slug> --mode <name>` replaces the single session with a worker and reviewer loop in a worktree.
-The binary then owns verification, checkbox ticking, checkpoints, and resume. See
+The binary then owns verification, checkbox ticking, checkpoints, and resume. On a terminal, the start screen shows the
+plan and lets you choose a mode or a single session; choosing a mode then opens the live dashboard. The per-phase picker
+returns at every phase boundary, so each phase can use a different worker or reviewers. See
 [orchestrated runs](orchestrated-runs.md).
 
 ## What the binary owns

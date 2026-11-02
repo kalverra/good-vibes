@@ -41,6 +41,7 @@ func TestDisabledOutsideHerdr(t *testing.T) {
 		"no pane id":  {"HERDR_ENV=1"},
 		"empty pane":  {"HERDR_ENV=1", "HERDR_PANE_ID="},
 		"other value": {"HERDR_ENV=true", "HERDR_PANE_ID=w1:p1"},
+		"desktop app": {"HERDR_ENV=1", "HERDR_PANE_ID=w1:p1", "HC_TERMINAL_ID=t16"},
 	}
 	for name, environ := range cases {
 		t.Run(name, func(t *testing.T) {

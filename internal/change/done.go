@@ -104,10 +104,15 @@ func renderADR(c *Change, proposal *Proposal, closeout []string, today time.Time
 	sections := make([]docs.Section, 0, len(ProposalSections)+len(closeout))
 	for _, name := range ProposalSections {
 		body, ok := markdown.SectionBody(proposal.Body, name)
+		heading := name
+		if !ok && name == "Goals and non-goals" {
+			body, ok = markdown.SectionBody(proposal.Body, "Goals")
+			heading = "Goals and non-goals"
+		}
 		if !ok {
 			return nil, fmt.Errorf("%s is missing the %q section", c.ProposalPath(), name)
 		}
-		sections = append(sections, docs.Section{Heading: name, Body: body})
+		sections = append(sections, docs.Section{Heading: heading, Body: body})
 	}
 	for i, body := range closeout {
 		sections = append(sections, docs.Section{Heading: CloseoutSections[i], Body: body})

@@ -2,15 +2,20 @@
 
 ## Context
 
-<!-- What exists today, and what constrains the change. -->
+<!-- Technical codebase context: packages, seams, invariants, and constraints. Do not repeat the proposal. -->
 
 ## Approach
 
-<!-- How the change works: modules touched, data flow, trade-offs. -->
+<!-- How the change works: module seams, interfaces/types, data flow, and trade-offs or rejected options. -->
+
+## Verification
+
+<!-- Complete behavioral verification, integration scenarios, and edge cases. Collapse standard unit tests/lint into
+one line. -->
 
 ## Risks
 
-<!-- What could break, and how we would notice. -->
+<!-- What could break, failure modes, and how we would notice. -->
 
 ## TODO
 

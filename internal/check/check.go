@@ -26,7 +26,7 @@ const (
 )
 
 // DesignSections are the sections every design must have.
-var DesignSections = []string{"Context", "Approach", "Risks", "TODO"}
+var DesignSections = []string{"Context", "Approach", "Verification", "Risks", "TODO"}
 
 // Finding is one rule violation.
 type Finding struct {
@@ -161,6 +161,13 @@ func proposalFindings(c *change.Change, proposal *change.Proposal, cfg config.Co
 		add("proposal", fmt.Sprintf("created %q is not a %s date", proposal.Meta.Created, change.DateLayout))
 	}
 	for _, section := range change.ProposalSections {
+		if section == "Goals and non-goals" {
+			if !markdown.HasSection(proposal.Body, "Goals and non-goals") &&
+				!markdown.HasSection(proposal.Body, "Goals") {
+				add("proposal", `missing "## Goals and non-goals" section`)
+			}
+			continue
+		}
 		if !markdown.HasSection(proposal.Body, section) {
 			add("proposal", fmt.Sprintf(`missing "## %s" section`, section))
 		}

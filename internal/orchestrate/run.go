@@ -30,6 +30,13 @@ type Options struct {
 	Slug       string
 	// Mode is the flag value. Empty uses implement.mode.
 	Mode string
+	// Roles overrides the mode's worker and reviewers for a new run.
+	Roles *Roles
+	// SelectRoles asks for a new lineup at a phase boundary. Nil keeps the
+	// current roles.
+	SelectRoles RolePicker
+	// Observer receives live events. Nil discards them.
+	Observer Observer
 	// Resume continues the newest run for the slug instead of starting one.
 	Resume bool
 	// RunID resumes a named run instead of the newest one. It implies Resume.
@@ -38,8 +45,9 @@ type Options struct {
 	Harness func(string, harness.Options) (harness.Adapter, error)
 	// Now is the clock. Nil uses time.Now.
 	Now func() time.Time
-	// Environ supplies HERDR_ENV and HERDR_PANE_ID to the display. Nil reads
-	// os.Environ.
+	// Environ tells the display which Herdr this run sits in: HC_TERMINAL_ID
+	// for the desktop app, HERDR_ENV and HERDR_PANE_ID for the multiplexer.
+	// Nil reads os.Environ.
 	Environ []string
 	// Display overrides the Herdr reporter. Nil builds one from Environ.
 	Display herdr.Display
@@ -199,11 +207,19 @@ type runner struct {
 	display     herdr.Display
 }
 
-// newDisplay returns the run's Herdr reporter, or the injected one.
+// newDisplay returns the display for the Herdr this run sits in, or the
+// injected one. The desktop app takes precedence, since a run inside it may
+// also see the multiplexer's variables.
 func newDisplay(opts Options) herdr.Display {
 	if opts.Display != nil {
 		return opts.Display
 	}
+	target := herdr.Detect(opts.Environ)
+	if target.Kind == herdr.TargetCore {
+		return herdr.NewCore(herdr.CoreOptions{Terminal: target.Terminal, Stderr: opts.Stderr})
+	}
+	// The legacy reporter is inert without a multiplexer pane, so it also
+	// serves as the display outside Herdr.
 	return herdr.New(herdr.Options{Environ: opts.Environ, Stderr: opts.Stderr})
 }
 
@@ -284,6 +300,9 @@ func (r *runner) setup(repo *gitx.Repo, resume bool) error {
 		r.run.Round = 1
 	}
 
+	if err := r.applyRunRoles(resume); err != nil {
+		return err
+	}
 	if err := r.resolveAdapters(cfg); err != nil {
 		return err
 	}
@@ -294,12 +313,137 @@ func (r *runner) setup(repo *gitx.Repo, resume bool) error {
 		return err
 	}
 	r.report("worktree %s on %s from %s", worktree.Dir, worktree.Branch, shortCommit(r.run.Base))
+	r.observe(EventRunStarted, func(event *Event) {
+		event.Roles = r.currentRoles()
+		event.Detail = worktree.Dir
+	})
+	if phase, ok := phaseByNumber(todo, r.run.Phase); ok {
+		r.observePhase(EventPhaseStarted, phase)
+	}
 	return nil
 }
 
-// resolveAdapters looks up the worker and reviewer adapters once.
+// applyRunRoles chooses the lineup for the run. A resumed run keeps its saved
+// roles unless the caller supplies an edited lineup; a new run uses the picked
+// roles, the mode, or the mode's defaults.
+func (r *runner) applyRunRoles(resume bool) error {
+	if resume {
+		saved := r.savedRoles()
+		if r.opts.Roles != nil {
+			roles := *r.opts.Roles
+			roles.Reviewers = append([]Role(nil), r.opts.Roles.Reviewers...)
+			if sameAgents(roles, saved) {
+				// An unchanged lineup keeps the saved budget and conversations.
+				if err := saved.Validate(r.mode.Name); err != nil {
+					return fmt.Errorf("saved run roles: %w", err)
+				}
+				r.mode.Roles = saved
+				return nil
+			}
+			roles.MaxRounds = r.mode.MaxRounds
+			if err := roles.Validate(r.mode.Name); err != nil {
+				return fmt.Errorf("resume roles: %w", err)
+			}
+			r.clearRoleSessions()
+			r.mode.Roles = roles
+			saved = roles
+			r.run.Roles = &saved
+			return nil
+		}
+		if err := saved.Validate(r.mode.Name); err != nil {
+			return fmt.Errorf("saved run roles: %w", err)
+		}
+		r.mode.Roles = saved
+		return nil
+	}
+	roles := r.mode.Roles
+	if r.opts.Roles != nil {
+		roles = *r.opts.Roles
+	}
+	// The mode owns the round budget. A picker changes agents, not the limit.
+	roles.MaxRounds = r.mode.MaxRounds
+	if err := roles.Validate(r.mode.Name); err != nil {
+		return err
+	}
+	r.mode.Roles = roles
+	saved := roles
+	r.run.Roles = &saved
+	return nil
+}
+
+// savedRoles returns the lineup a resume starts from.
+func (r *runner) savedRoles() Roles {
+	roles := r.mode.Roles
+	if r.run.Roles == nil {
+		return roles
+	}
+	roles = *r.run.Roles
+	roles.Reviewers = append([]Role(nil), r.run.Roles.Reviewers...)
+	if roles.MaxRounds < 1 {
+		roles.MaxRounds = r.mode.MaxRounds
+	}
+	return roles
+}
+
+// sameAgents compares the roles without the mode-owned round budget.
+func sameAgents(a, b Roles) bool {
+	if a.Worker != b.Worker || len(a.Reviewers) != len(b.Reviewers) {
+		return false
+	}
+	for i := range a.Reviewers {
+		if a.Reviewers[i] != b.Reviewers[i] {
+			return false
+		}
+	}
+	return true
+}
+
+// clearRoleSessions drops the conversations a changed lineup cannot reuse.
+func (r *runner) clearRoleSessions() {
+	for key := range r.run.Sessions {
+		if strings.HasPrefix(key, "worker") || strings.HasPrefix(key, "reviewer") {
+			delete(r.run.Sessions, key)
+		}
+	}
+}
+
+// currentRoles returns a copy of the lineup in force.
+func (r *runner) currentRoles() Roles {
+	roles := r.mode.Roles
+	roles.Reviewers = append([]Role(nil), r.mode.Reviewers...)
+	return roles
+}
+
+// applyRoles switches the lineup and rebuilds the adapters. Sessions belong to
+// the role that made them, so a change starts fresh conversations.
+func (r *runner) applyRoles(roles Roles) error {
+	roles.MaxRounds = r.mode.MaxRounds
+	if err := roles.Validate(r.mode.Name); err != nil {
+		return err
+	}
+	if roles.Equal(r.mode.Roles) {
+		return nil
+	}
+	r.clearRoleSessions()
+	r.mode.Roles = roles
+	saved := roles
+	r.run.Roles = &saved
+	if err := r.resolveAdapters(r.opts.Config); err != nil {
+		return err
+	}
+	if err := r.save(); err != nil {
+		return err
+	}
+	r.observe(EventRoles, func(event *Event) {
+		event.Roles = r.currentRoles()
+		event.Detail = "agents changed"
+	})
+	return nil
+}
+
+// resolveAdapters looks up the worker and reviewer adapters.
 func (r *runner) resolveAdapters(cfg config.Config) error {
-	if cfg.Implement.Runner == config.RunnerHerdr {
+	if cfg.Implement.Runner == config.RunnerHerdr && r.turns == nil {
 		turns, err := herdrrunner.New(herdrrunner.Options{
 			Worktree: r.worktree.Dir,
 			RunID:    r.run.ID,
@@ -318,7 +462,7 @@ func (r *runner) resolveAdapters(cfg config.Config) error {
 	if err != nil {
 		return err
 	}
-	worker, err = r.wrapAdapter(worker, "worker")
+	worker, err = r.wrapAdapter(worker, "worker", roleSignature(cfg, r.mode.Worker))
 	if err != nil {
 		return err
 	}
@@ -330,7 +474,7 @@ func (r *runner) resolveAdapters(cfg config.Config) error {
 		if err != nil {
 			return err
 		}
-		adapter, err = r.wrapAdapter(adapter, fmt.Sprintf("reviewer-%d", i+1))
+		adapter, err = r.wrapAdapter(adapter, fmt.Sprintf("reviewer-%d", i+1), roleSignature(cfg, role))
 		if err != nil {
 			return err
 		}
@@ -346,11 +490,17 @@ func (r *runner) resolveAdapters(cfg config.Config) error {
 
 // wrapAdapter sends an adapter's turns to a Herdr pane when the run uses the
 // Herdr runner.
-func (r *runner) wrapAdapter(adapter harness.Adapter, role string) (harness.Adapter, error) {
+func (r *runner) wrapAdapter(adapter harness.Adapter, role, signature string) (harness.Adapter, error) {
 	if r.turns == nil {
 		return adapter, nil
 	}
-	return r.turns.Wrap(adapter, role)
+	return r.turns.WrapWith(adapter, role, signature)
+}
+
+// roleSignature names the harness and model an agent runs, so a phase that
+// swaps either starts a new Herdr agent.
+func roleSignature(cfg config.Config, role Role) string {
+	return role.Harness + "\x00" + modelFor(cfg, role)
 }
 
 // loop walks phases and tasks until it finishes or stops.
@@ -386,7 +536,9 @@ func (r *runner) loop(ctx context.Context) error {
 				}
 				return r.finish()
 			}
-			r.startPhase(next)
+			if err := r.startPhase(ctx, next); err != nil {
+				return err
+			}
 			if err := r.save(); err != nil {
 				return err
 			}
@@ -425,6 +577,7 @@ func (r *runner) task(
 		))
 	}
 	global := globalTask(todo, phase, r.run.Task)
+	r.observeTask(EventTaskStarted, phase, task)
 
 	for {
 		if err := ctx.Err(); err != nil {
@@ -444,7 +597,7 @@ func (r *runner) task(
 		if err != nil {
 			return err
 		}
-		if err := r.workerTurn(ctx, current.Body, phase, task, global); err != nil {
+		if err := r.workerTurn(ctx, r.readProposal(), current.Body, phase, task, global); err != nil {
 			return err
 		}
 		_, afterTurn, err := r.readDesign()
@@ -455,8 +608,12 @@ func (r *runner) task(
 			return err
 		}
 
+		r.observe(EventVerifyStarted, nil)
 		verification := r.runVerify(ctx)
 		r.lastVerify = verification
+		r.observe(EventVerifyDone, func(event *Event) {
+			event.Verify = r.run.Verify
+		})
 		if !verification.Passed {
 			r.report("verify failed: %s", verification.Failed)
 			r.failAttempt(task.Text, verification, nil)
@@ -515,6 +672,14 @@ func (r *runner) failAttempt(task string, verification VerifyResult, verdicts []
 	if err := fsx.WriteFile(path, []byte(feedback)); err != nil {
 		r.report("warning: write feedback: %v", err)
 	}
+	r.observe(EventFeedback, func(event *Event) {
+		event.Detail = task
+		event.Verify = r.run.Verify
+		event.Blockers = len(blockers(verdicts))
+		for _, verdict := range verdicts {
+			event.Nits += len(verdict.Nits)
+		}
+	})
 }
 
 // approve ticks the task, saves a checkpoint, and records nits.
@@ -569,6 +734,13 @@ func (r *runner) approve(
 		return err
 	}
 	r.report("approved task %d: %s (%s)", global, task.Text, snapshot.Ref)
+	r.observe(EventApproved, func(event *Event) {
+		event.Detail = snapshot.Ref
+		event.Blockers = 0
+		for _, verdict := range verdicts {
+			event.Nits += len(verdict.Nits)
+		}
+	})
 	return nil
 }
 
@@ -595,12 +767,14 @@ func (r *runner) materialize() error {
 // endPhase asks the worker for the handoff and has reviewers check it.
 func (r *runner) endPhase(ctx context.Context, design *change.Design, phase change.Phase) error {
 	r.report("phase %d done: %s", phase.Number, phase.Name)
+	r.observePhase(EventHandoffStart, phase)
 	handoffPath := filepath.Join(r.changes.Dir(r.opts.Slug), change.HandoffsDir,
 		fmt.Sprintf("phase-%d.md", phase.Number))
 	prompt := renderHandoff(handoffPrompt{
 		Slug:        r.opts.Slug,
 		Mode:        r.mode.Name,
 		Phase:       phase,
+		Proposal:    r.readProposal(),
 		Design:      design.Body,
 		Handoff:     r.latestHandoff(),
 		HandoffPath: handoffPath,
@@ -650,7 +824,11 @@ func (r *runner) endPhase(ctx context.Context, design *change.Design, phase chan
 	if err := r.checkpointHandoff(phase); err != nil {
 		return err
 	}
-	return r.save()
+	if err := r.save(); err != nil {
+		return err
+	}
+	r.observePhase(EventHandoffDone, phase)
+	return nil
 }
 
 // checkpointHandoff folds the handoff and phase-end design edits into the
@@ -734,12 +912,22 @@ func (r *runner) finish() error {
 	}
 	r.report("run %s done: %d/%d tasks, %d checkpoints, branch %s",
 		r.run.ID, done, total, len(r.run.Checkpoints), r.run.Branch)
+	r.observe(EventDone, func(event *Event) {
+		event.Detail = fmt.Sprintf("%d/%d tasks", done, total)
+	})
 	r.display.Done(r.event())
 	return nil
 }
 
-// startPhase moves the run to a new phase with fresh sessions.
-func (r *runner) startPhase(phase change.Phase) {
+// startPhase moves the run to a new phase with fresh sessions. A phase
+// boundary is also where a person may swap the agents.
+func (r *runner) startPhase(ctx context.Context, phase change.Phase) error {
+	if err := r.selectRoles(ctx, phase); err != nil {
+		if ctx.Err() != nil {
+			return r.stopContext(ctx)
+		}
+		return err
+	}
 	r.run.Phase = phase.Number
 	r.run.Task = 1
 	r.run.Round = 1
@@ -750,6 +938,31 @@ func (r *runner) startPhase(phase change.Phase) {
 			delete(r.run.Sessions, key)
 		}
 	}
+	r.observePhase(EventPhaseStarted, phase)
+	return nil
+}
+
+// selectRoles asks for a new lineup at a phase boundary. A nil picker or a nil
+// answer keeps the current roles.
+func (r *runner) selectRoles(ctx context.Context, phase change.Phase) error {
+	if r.opts.SelectRoles == nil {
+		return nil
+	}
+	roles, err := r.opts.SelectRoles(ctx, RoleRequest{
+		Change:    r.opts.Slug,
+		Mode:      r.mode.Name,
+		Phase:     phase.Number,
+		PhaseName: phase.Name,
+		MaxRounds: r.mode.MaxRounds,
+		Current:   r.currentRoles(),
+	})
+	if err != nil {
+		return err
+	}
+	if roles == nil {
+		return nil
+	}
+	return r.applyRoles(*roles)
 }
 
 // resumePending reports whether a role's last turn was still in flight when
@@ -795,6 +1008,9 @@ func (r *runner) stop(reason string) error {
 		return fmt.Errorf("%s (and save failed: %w)", reason, err)
 	}
 	r.report("run %s stopped: %s", r.run.ID, reason)
+	r.observe(EventStopped, func(event *Event) {
+		event.Detail = reason
+	})
 	r.display.Stopped(r.event(), reason)
 	return fmt.Errorf("%w: %s", ErrStopped, reason)
 }
@@ -812,14 +1028,65 @@ func (r *runner) save() error {
 	return r.runs.Save(r.run)
 }
 
-// report writes a progress line.
+// report writes a progress line to the plain stream, or to the live observer.
 func (r *runner) report(format string, args ...any) {
-	_, _ = fmt.Fprintf(r.opts.Stdout, format+"\n", args...)
+	line := fmt.Sprintf(format, args...)
+	if r.opts.Observer != nil {
+		r.observe(EventLog, func(event *Event) {
+			event.Detail = "gv"
+			event.Log = line
+		})
+		return
+	}
+	_, _ = fmt.Fprintln(r.opts.Stdout, line)
 }
 
 // progress sends the current position to the display.
 func (r *runner) progress() {
 	r.display.Progress(r.event())
+	r.observe(EventProgress, nil)
+}
+
+// observe sends one event with the run's common fields filled in.
+func (r *runner) observe(kind EventKind, mutate func(*Event)) {
+	if r.opts.Observer == nil {
+		return
+	}
+	event := Event{
+		Kind:      kind,
+		At:        r.opts.Now(),
+		RunID:     r.run.ID,
+		Change:    r.opts.Slug,
+		Mode:      r.mode.Name,
+		Phase:     r.run.Phase,
+		Task:      r.run.Task,
+		TaskText:  r.run.TaskText,
+		Round:     r.run.Round,
+		MaxRounds: r.mode.MaxRounds,
+	}
+	if mutate != nil {
+		mutate(&event)
+	}
+	r.opts.Observer.Observe(event)
+}
+
+// observePhase sends an event that names a phase.
+func (r *runner) observePhase(kind EventKind, phase change.Phase) {
+	r.observe(kind, func(event *Event) {
+		event.Phase = phase.Number
+		event.PhaseName = phase.Name
+		event.Roles = r.currentRoles()
+	})
+}
+
+// observeTask sends an event that names the task about to run.
+func (r *runner) observeTask(kind EventKind, phase change.Phase, task change.Task) {
+	r.observe(kind, func(event *Event) {
+		event.Phase = phase.Number
+		event.PhaseName = phase.Name
+		event.TaskText = change.NormalizeTaskText(task.Text)
+		event.Roles = r.currentRoles()
+	})
 }
 
 // event is the display view of the run.
@@ -836,11 +1103,24 @@ func (r *runner) event() herdr.Event {
 
 // reportRole reports a resolved role and warns about an unmapped tier.
 func (r *runner) reportRole(role string, spec Role) {
-	model := harnessOptions(r.opts.Config, spec.Harness).Model(spec.Tier)
-	if model == "" {
+	model := modelFor(r.opts.Config, spec)
+	if model == "" && spec.Tier != "" {
 		r.report("warning: no model mapped for tier %q on %s; using the harness default", spec.Tier, spec.Harness)
 	}
 	r.report("%s: %s", role, spec.String())
+}
+
+// readProposal loads the worktree proposal body, or "".
+func (r *runner) readProposal() string {
+	ch, err := r.changes.Get(r.opts.Slug)
+	if err != nil {
+		return ""
+	}
+	prop, err := ch.LoadProposal()
+	if err != nil || prop == nil {
+		return ""
+	}
+	return prop.Body
 }
 
 // readDesign loads the worktree design and its TODO.
@@ -960,6 +1240,11 @@ func harnessOptions(cfg config.Config, name string) harness.Options {
 		Command:       settings.Command,
 		ReadOnlyAgent: settings.ReadOnlyAgent,
 	}
+}
+
+// modelFor resolves a role's exact model or its tier.
+func modelFor(cfg config.Config, role Role) string {
+	return role.ModelFor(cfg.Harness[role.Harness].Tiers)
 }
 
 // copyTree copies files and folders, preserving file modes. It is how the

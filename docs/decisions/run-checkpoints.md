@@ -8,18 +8,21 @@ last_verified: "2026-10-28"
 
 # Run state, worktrees, and checkpoints
 
-## Why
+## Context
 
 An orchestrated run changes the repo many times before a person sees it. The plan says the binary alone ticks boxes,
 commits, and manages worktrees, so a walk-away run never needs a YubiKey touch and never leaves a half-written commit.
 The scaffolding for that is missing: there is no run state, no worktree management, and no way to turn saved work into
 real commits.
 
-## Problem
-
 `internal/gitx` can read changed files and dates. It cannot create a worktree, snapshot a tree, or replay snapshots as
 commits. Nothing persists what a run has done, so a stop cannot be resumed and `good-vibes commit` and `good-vibes sign`
 do not exist. The `change.branch_prefix` setting is documented but unused.
+
+## Goals and non-goals
+
+Track run state, worktree isolation, and task checkpoint commits for resumability. Non-goals: merging multiple
+concurrent run branches.
 
 ## Decision
 

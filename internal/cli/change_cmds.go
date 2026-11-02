@@ -22,8 +22,12 @@ func (c *command) proposeCmd() *cobra.Command {
 	var title string
 	cmd := &cobra.Command{
 		Use:   "propose <slug>",
-		Short: "Scaffold a proposal in changes/<slug>/proposal.md",
-		Args:  cobra.ExactArgs(1),
+		Short: "Scaffold a proposal",
+		Long: "Writes changes/<slug>/proposal.md. Fill in Why, Problem, and Decision\n" +
+			"before asking for acceptance.",
+		Example: `good-vibes propose rate-limit-api
+good-vibes propose rate-limit-api --title "Rate limit the API"`,
+		Args: cobra.ExactArgs(1),
 		RunE: func(_ *cobra.Command, args []string) error {
 			loaded, dir, err := c.load()
 			if err != nil {
@@ -59,9 +63,14 @@ func (c *command) proposeCmd() *cobra.Command {
 func (c *command) designCmd() *cobra.Command {
 	cmd := &cobra.Command{
 		Use:   "design <slug>",
-		Short: "Scaffold a design, or validate an existing one and mark it designed",
-		Long: "With no design.md, writes the template and leaves the status alone.\n" +
-			"With a design.md, validates the TODO grammar and moves the status to designed.",
+		Short: "Scaffold or validate a design",
+		Long: "With no design.md, writes the template. With a design.md, checks the TODO\n" +
+			"grammar and moves the status to designed.",
+		Example: `# Write design.md
+good-vibes design rate-limit-api
+
+# Validate the TODO and mark the change designed
+good-vibes design rate-limit-api`,
 		Args: cobra.ExactArgs(1),
 		RunE: func(_ *cobra.Command, args []string) error {
 			loaded, dir, err := c.load()
@@ -168,8 +177,13 @@ func (c *command) acceptCmd() *cobra.Command {
 	var in string
 	cmd := &cobra.Command{
 		Use:   "accept <slug> --by <names> [--in <url>]",
-		Short: "Record who accepted a proposal, when, and where the review lives",
-		Args:  cobra.ExactArgs(1),
+		Short: "Record proposal acceptance and the review",
+		Long: "Sets the proposal to accepted and records who accepted it, when, and the\n" +
+			"optional review URL.",
+		Example: `good-vibes accept rate-limit-api --by adam,sam
+good-vibes accept rate-limit-api --by adam \
+  --in https://github.com/acme/api/pull/42`,
+		Args: cobra.ExactArgs(1),
 		RunE: func(_ *cobra.Command, args []string) error {
 			if len(by) == 0 {
 				return errors.New("--by is required: name at least one person")
@@ -204,9 +218,10 @@ func (c *command) acceptCmd() *cobra.Command {
 
 func (c *command) statusCmd() *cobra.Command {
 	cmd := &cobra.Command{
-		Use:   "status [slug]",
-		Short: "Show active changes, or the detail of one change",
-		Args:  cobra.MaximumNArgs(1),
+		Use:     "status [slug]",
+		Short:   "Show active changes or one change",
+		Example: "good-vibes status\ngood-vibes status rate-limit-api",
+		Args:    cobra.MaximumNArgs(1),
 		RunE: func(_ *cobra.Command, args []string) error {
 			loaded, dir, err := c.load()
 			if err != nil {
@@ -282,6 +297,12 @@ func (c *command) printStatus(cfg config.Config, ch *change.Change, dir string) 
 	if run != nil {
 		writef(out, "run: %s %s phase %d task %d round %d\n",
 			run.ID, run.Mode, run.Phase, run.Task, run.Round)
+		if run.Roles != nil {
+			writef(out, "worker: %s\n", run.Roles.Worker)
+			for i, reviewer := range run.Roles.Reviewers {
+				writef(out, "reviewer %d: %s\n", i+1, reviewer)
+			}
+		}
 		if run.StopReason != "" {
 			writef(out, "stopped: %s\n", run.StopReason)
 		}

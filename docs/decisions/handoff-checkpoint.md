@@ -8,7 +8,7 @@ last_verified: "2026-10-28"
 
 # Include the phase handoff in the commit
 
-## Why
+## Context
 
 An orchestrated run writes its phase handoff after the last task is approved. `good-vibes commit` replays the run from
 its task checkpoints, and none of them contains that handoff. The branch a user merges therefore has every task but the
@@ -16,10 +16,13 @@ final phase's handoff, and `good-vibes done` archives a change whose handoff sta
 
 The same gap hides any design correction the worker makes at phase end.
 
-## Problem
-
 The last checkpoint of a phase is written on task approval, before the handoff and the design corrections. The replay
 cannot see files written after it, so the documented "handoff at phase end" never reaches the branch.
+
+## Goals and non-goals
+
+Commit the phase handoff and design updates into the final phase checkpoint. Non-goals: altering intermediate task
+checkpoint commits.
 
 ## Decision
 

@@ -3,6 +3,7 @@
 package cli
 
 import (
+	"context"
 	"errors"
 	"fmt"
 	"io"
@@ -15,14 +16,26 @@ import (
 
 	"github.com/kalverra/good-vibes/internal/change"
 	"github.com/kalverra/good-vibes/internal/config"
+	"github.com/kalverra/good-vibes/internal/discover"
 	"github.com/kalverra/good-vibes/internal/docs"
 	"github.com/kalverra/good-vibes/internal/gitx"
 	"github.com/kalverra/good-vibes/internal/harness"
+	"github.com/kalverra/good-vibes/internal/pricing"
+	"github.com/kalverra/good-vibes/internal/quality"
+	"github.com/kalverra/good-vibes/internal/tui"
 )
 
 // ErrFindings reports that check found errors. main turns it into exit code 1
 // without printing another message.
 var ErrFindings = errors.New("check found errors")
+
+// Command groups keep the root help short and scannable.
+const (
+	groupFlow  = "flow"
+	groupRuns  = "runs"
+	groupDocs  = "docs"
+	groupSetup = "setup"
+)
 
 // App holds the process dependencies commands use, so tests can run against
 // temp dirs and a fixed clock.
@@ -38,6 +51,21 @@ type App struct {
 	// Harnesses looks up a harness by configured name with per-harness
 	// options. Nil uses the built-in registry.
 	Harnesses func(string, harness.Options) (harness.Adapter, error)
+	// Preview shows the start screen. Nil opens the Bubble Tea picker when the
+	// streams are terminals.
+	Preview func(context.Context, tui.PickOptions) (*tui.Selection, error)
+	// Discover finds installed harnesses and their models. Nil uses the
+	// built-in discovery. Tests inject deterministic results.
+	Discover func(context.Context, discover.Options) ([]discover.HarnessInfo, error)
+	// Prices fetches model prices. Nil uses models.dev and its cache. Tests
+	// inject deterministic results.
+	Prices func(context.Context, pricing.Options) (*pricing.Catalog, error)
+	// Quality fetches model quality data. Nil uses Artificial Analysis and its
+	// cache. Tests inject deterministic results.
+	Quality func(context.Context, quality.Options) (*quality.Catalog, error)
+	// CachePath overrides the discovery cache file. Empty uses the user cache
+	// directory. The pricing and quality caches live beside it.
+	CachePath string
 }
 
 // command is the root command plus flag values shared by every subcommand.
@@ -76,11 +104,28 @@ func New(app App) *cobra.Command {
 		Use:   "good-vibes",
 		Short: "A light change flow: propose, design, implement, document",
 		Long: "good-vibes keeps changes light: a proposal says why, a design says how,\n" +
-			"and docs describe the system as it is now. Run `good-vibes init` in a repo\n" +
-			"to start.",
+			"and docs describe the system as it is now.",
+		Example: `# Start and close a change
+good-vibes init
+good-vibes propose rate-limit-api
+good-vibes accept rate-limit-api --by adam,sam
+good-vibes design rate-limit-api
+good-vibes implement rate-limit-api
+good-vibes done rate-limit-api
+
+# Run it without a person at every step
+good-vibes implement rate-limit-api --mode balanced
+good-vibes watch rate-limit-api
+good-vibes commit rate-limit-api --per task`,
 		SilenceUsage:  true,
 		SilenceErrors: true,
 	}
+	root.AddGroup(
+		&cobra.Group{ID: groupFlow, Title: "Change flow"},
+		&cobra.Group{ID: groupRuns, Title: "Orchestrated runs"},
+		&cobra.Group{ID: groupDocs, Title: "Docs"},
+		&cobra.Group{ID: groupSetup, Title: "Setup"},
+	)
 	root.SetOut(app.Stdout)
 	root.SetErr(app.Stderr)
 	root.Version = app.Version
@@ -101,8 +146,33 @@ func New(app App) *cobra.Command {
 		cmd.signCmd(),
 		cmd.hooksCmd(),
 		cmd.configCmd(),
+		cmd.modelsCmd(),
 	)
+	for _, sub := range root.Commands() {
+		if group, ok := commandGroups[sub.Name()]; ok {
+			sub.GroupID = group
+		}
+	}
 	return root
+}
+
+// commandGroups places each top-level command in the root help.
+var commandGroups = map[string]string{
+	"init":      groupSetup,
+	"config":    groupSetup,
+	"hooks":     groupSetup,
+	"models":    groupSetup,
+	"propose":   groupFlow,
+	"accept":    groupFlow,
+	"design":    groupFlow,
+	"implement": groupFlow,
+	"status":    groupFlow,
+	"check":     groupFlow,
+	"done":      groupFlow,
+	"watch":     groupRuns,
+	"commit":    groupRuns,
+	"sign":      groupRuns,
+	"docs":      groupDocs,
 }
 
 // projectDir resolves the project root from --dir or the working directory.

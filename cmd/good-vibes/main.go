@@ -3,9 +3,13 @@
 package main
 
 import (
+	"context"
 	"errors"
 	"fmt"
+	"io"
 	"os"
+
+	"charm.land/fang/v2"
 
 	"github.com/kalverra/good-vibes/internal/cli"
 )
@@ -19,13 +23,26 @@ func main() {
 		Stdout:  os.Stdout,
 		Stderr:  os.Stderr,
 	})
-	err := root.Execute()
+	err := fang.Execute(
+		context.Background(),
+		root,
+		fang.WithVersion(version),
+		fang.WithErrorHandler(printError),
+	)
 	switch {
 	case err == nil:
 	case errors.Is(err, cli.ErrFindings):
 		os.Exit(1)
 	default:
-		fmt.Fprintf(os.Stderr, "good-vibes: %v\n", err)
 		os.Exit(1)
 	}
+}
+
+// printError reports one failure. Findings are already printed by check, so
+// they exit quietly.
+func printError(w io.Writer, _ fang.Styles, err error) {
+	if errors.Is(err, cli.ErrFindings) {
+		return
+	}
+	_, _ = fmt.Fprintf(w, "good-vibes: %v\n", err)
 }

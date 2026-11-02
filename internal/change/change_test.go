@@ -20,13 +20,13 @@ created: 2026-10-28
 ---
 # Rate limit the API
 
-## Why
+## Context
 
-Clients hammer the API.
+Clients hammer the API. One client can starve everyone else.
 
-## Problem
+## Goals and non-goals
 
-One client can starve everyone else.
+Prevent starvation and set per-key limits. Non-goal: cross-region replication.
 
 ## Decision
 
@@ -140,7 +140,7 @@ func TestProposalRoundTrip(t *testing.T) {
 	assert.Equal(t, "rate-limit-api", proposal.Meta.Slug)
 	assert.Equal(t, change.StatusProposed, proposal.Meta.Status)
 	assert.Equal(t, "2026-10-28", proposal.Meta.Created)
-	assert.True(t, markdown.HasSection(proposal.Body, "why"))
+	assert.True(t, markdown.HasSection(proposal.Body, "context"))
 	assert.Equal(t, "Rate limit the API", markdown.Title(proposal.Body))
 
 	require.NoError(t, proposal.Save())

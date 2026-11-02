@@ -16,10 +16,12 @@ func (c *command) doneCmd() *cobra.Command {
 	var force bool
 	cmd := &cobra.Command{
 		Use:   "done <slug>",
-		Short: "Close a change: write an ADR and delete the change folder",
-		Long: "Renders a decision doc from the proposal's Why, Problem, and Decision\n" +
-			"sections and the close-out's sections, then deletes the change folder.\n" +
-			"Every task must be checked and closeout.md must exist unless --force is set.",
+		Short: "Close a change and write its ADR",
+		Long: "Writes docs/decisions/<slug>.md from the proposal and close-out, then\n" +
+			"deletes the change folder. Refuses while tasks are unchecked or closeout.md\n" +
+			"is missing, unless --force is set.",
+		Example: `good-vibes done rate-limit-api
+good-vibes done rate-limit-api --force`,
 		Args: cobra.ExactArgs(1),
 		RunE: func(_ *cobra.Command, args []string) error {
 			loaded, dir, err := c.load()

@@ -1,8 +1,11 @@
 package cli
 
 import (
+	"context"
 	"errors"
 	"fmt"
+	"io"
+	"os"
 
 	"github.com/spf13/cobra"
 
@@ -11,52 +14,94 @@ import (
 	"github.com/kalverra/good-vibes/internal/harness"
 	"github.com/kalverra/good-vibes/internal/implement"
 	"github.com/kalverra/good-vibes/internal/orchestrate"
+	"github.com/kalverra/good-vibes/internal/tui"
 )
 
+// implementFlags collects the flags shared by the interactive and orchestrated
+// paths.
+type implementFlags struct {
+	harness     string
+	mode        string
+	worker      string
+	reviewers   []string
+	noReviewers bool
+	ui          string
+	noPick      bool
+	print       bool
+	resume      bool
+	runID       string
+}
+
 func (c *command) implementCmd() *cobra.Command {
-	var harnessName string
-	var printPrompt bool
-	var modeName string
-	var resume bool
-	var runID string
+	var flags implementFlags
 	cmd := &cobra.Command{
 		Use:   "implement <slug>",
-		Short: "Start one interactive session or an orchestrated run",
-		Long: "With no mode, builds a prompt from the design, the latest handoff, and\n" +
-			"the next phase, then starts the selected harness interactively. --print\n" +
-			"writes the prompt and changes nothing.\n\n" +
-			"With --mode, or when implement.mode is set, runs the worker and reviewer\n" +
-			"loop in a worktree. --resume continues a stopped run; --run <id> picks\n" +
-			"which one.",
+		Short: "Start a session or an orchestrated run",
+		Long: "On a terminal, opens a start screen first: the next phase's plan, then the run style and\n" +
+			"lineup. Choose one interactive session or an orchestrated mode, and edit the worker and\n" +
+			"reviewers. Confirming starts it; --print writes the prompt or run plan and changes nothing.\n\n" +
+			"With --mode or implement.mode, the screen opens on that orchestrated mode: a worker and\n" +
+			"reviewer loop in a worktree, then a live dashboard.",
+		Example: `# One interactive session for the next phase
+good-vibes implement rate-limit-api
+
+# An orchestrated run with explicit agents
+good-vibes implement rate-limit-api --mode balanced \
+  --worker claude@claude-opus-4-1 \
+  --reviewer codex:high --reviewer claude:high
+
+# Resume a stopped run without pickers
+good-vibes implement rate-limit-api --resume --no-pick
+
+# Show the mode and roles without starting a run
+good-vibes implement rate-limit-api --mode intense --print`,
 		Args: cobra.ExactArgs(1),
 		RunE: func(cmd *cobra.Command, args []string) error {
 			loaded, dir, err := c.load()
 			if err != nil {
 				return err
 			}
-			if runID != "" && modeName != "" {
+			if flags.runID != "" && flags.mode != "" {
 				return errors.New("--run continues a run; leave --mode off")
 			}
 			slug := args[0]
-			selected := modeName
+			selected := flags.mode
 			if selected == "" {
 				selected = loaded.Config.Implement.Mode
 			}
-			if runID != "" {
-				resume = true
+			if flags.runID != "" {
+				flags.resume = true
 			}
-			if selected != "" || resume {
-				return c.runOrchestrated(
-					cmd,
-					loaded.Config,
-					dir,
-					slug,
-					selected,
-					harnessName,
-					resume,
-					runID,
-					printPrompt,
+			if flags.resume && (flags.worker != "" || len(flags.reviewers) > 0 || flags.noReviewers) {
+				return errors.New(
+					"--worker and --reviewer apply to a new run; change agents in the resume preview or at the phase prompt",
 				)
+			}
+			store := c.store(loaded, dir)
+			if flags.print {
+				if selected != "" || flags.resume {
+					return c.printRunPlan(loaded.Config, dir, slug, selected, flags)
+				}
+				if hasOrchestratedFlags(flags) {
+					return errors.New(
+						"--worker, --reviewer, --no-reviewers, and --ui need an orchestrated mode",
+					)
+				}
+				return c.printPrompt(store, loaded.Config, slug, flags)
+			}
+			if flags.resume {
+				selection, err := c.chooseResume(cmd.Context(), loaded.Config, dir, slug, store, flags)
+				if err != nil {
+					if errors.Is(err, tui.ErrCanceled) {
+						writef(c.app.Stdout, "canceled\n")
+						return nil
+					}
+					return err
+				}
+				return c.runOrchestrated(cmd, loaded.Config, dir, slug, selection.Style, selection, flags)
+			}
+			if selected == "" && hasOrchestratedFlags(flags) {
+				return errors.New("--worker, --reviewer, --no-reviewers, and --ui need an orchestrated mode")
 			}
 			if run, ok, err := orchestrate.NewStore(dir).Unfinished(slug); err != nil {
 				return err
@@ -69,97 +114,545 @@ func (c *command) implementCmd() *cobra.Command {
 				)
 			}
 
-			plan, err := implement.Prepare(c.store(loaded, dir), loaded.Config, slug, harnessName)
+			brief, err := implement.Inspect(store, loaded.Config, slug)
 			if err != nil {
 				return err
 			}
-			adapter, err := c.app.Harnesses(plan.Harness, harnessOptions(loaded.Config, plan.Harness))
+			selection, err := c.chooseStart(cmd.Context(), loaded.Config, slug, brief, selected, flags)
 			if err != nil {
+				if errors.Is(err, tui.ErrCanceled) {
+					writef(c.app.Stdout, "canceled\n")
+					return nil
+				}
 				return err
 			}
-			if printPrompt {
-				writef(c.app.Stdout, "%s\n", plan.Prompt)
-				return nil
+			if selection.Style == tui.StyleSingle {
+				return c.runSingle(cmd.Context(), store, loaded.Config, dir, slug, selection.Roles.Worker)
 			}
-			if err := plan.MarkStarted(); err != nil {
-				return err
-			}
-			writef(c.app.Stdout, "implementing %s: %s with %s\n", plan.Change.Slug, plan.Phase.Name, plan.Harness)
-			result, err := adapter.Run(cmd.Context(), harness.Request{
-				Dir:         dir,
-				Prompt:      plan.Prompt,
-				Mode:        harness.Interactive,
-				Permissions: harness.Edit,
-				Stdin:       c.app.Stdin,
-				Stdout:      c.app.Stdout,
-				Stderr:      c.app.Stderr,
-			})
-			if err != nil {
-				return err
-			}
-			if result.ExitCode != 0 {
-				return fmt.Errorf("%s exited with code %d", plan.Harness, result.ExitCode)
-			}
-			return nil
+			return c.runOrchestrated(cmd, loaded.Config, dir, slug, selection.Style, selection, flags)
 		},
 	}
-	cmd.Flags().StringVar(&harnessName, "harness", "", "harness to start (default: default_harness)")
-	cmd.Flags().BoolVar(&printPrompt, "print", false, "print the prompt instead of starting a session")
+	cmd.Flags().StringVar(&flags.harness, "harness", "", "harness to start (default: default_harness)")
+	cmd.Flags().BoolVar(&flags.print, "print", false, "print the plan or prompt instead of starting")
 	cmd.Flags().StringVar(
-		&modeName,
+		&flags.mode,
 		"mode",
 		"",
 		"orchestrated mode: simple, balanced, intense, extreme, or a custom mode",
 	)
-	cmd.Flags().BoolVar(&resume, "resume", false, "continue the newest stopped run for the change")
-	cmd.Flags().StringVar(&runID, "run", "", "continue this run id instead of the newest")
+	cmd.Flags().StringVar(
+		&flags.worker,
+		"worker",
+		"",
+		"worker agent: harness, harness:tier, or harness@model",
+	)
+	cmd.Flags().StringArrayVar(
+		&flags.reviewers,
+		"reviewer",
+		nil,
+		"reviewer agent (repeatable): harness, harness:tier, or harness@model",
+	)
+	cmd.Flags().BoolVar(&flags.noReviewers, "no-reviewers", false, "run without reviewers")
+	cmd.Flags().StringVar(
+		&flags.ui,
+		"ui",
+		"",
+		"run display: auto, dashboard, or plain (default: implement.ui)",
+	)
+	cmd.Flags().BoolVar(&flags.noPick, "no-pick", false, "skip the start screen and per-phase agent pickers")
+	cmd.Flags().BoolVar(&flags.resume, "resume", false, "continue the newest stopped run for the change")
+	cmd.Flags().StringVar(&flags.runID, "run", "", "continue this run id instead of the newest")
 	return cmd
+}
+
+// hasOrchestratedFlags reports whether a flag only makes sense for a run.
+func hasOrchestratedFlags(flags implementFlags) bool {
+	return flags.worker != "" || len(flags.reviewers) > 0 || flags.noReviewers || flags.ui != ""
+}
+
+// chooseStart builds the style choices and opens the start screen when the
+// streams allow it. Otherwise it returns the selection the flags imply.
+func (c *command) chooseStart(
+	ctx context.Context,
+	cfg config.Config,
+	slug string,
+	brief *implement.Brief,
+	selected string,
+	flags implementFlags,
+) (*tui.Selection, error) {
+	interactive := isTerminalReader(c.app.Stdin) && isTerminal(c.app.Stdout)
+	if flags.noPick || (!interactive && c.app.Preview == nil) {
+		selection, err := defaultSelection(cfg, selected, flags)
+		if err != nil {
+			return nil, err
+		}
+		return &selection, nil
+	}
+	styles, initial, err := startChoices(cfg, selected, flags)
+	if err != nil {
+		return nil, err
+	}
+	catalog, refresh := c.catalogFor(cfg)
+	opts := tui.PickOptions{
+		Catalog:   catalog,
+		Refresh:   refresh,
+		Initial:   initial.Roles,
+		Change:    slug,
+		Mode:      initial.Style,
+		Style:     initial.Style,
+		MaxRounds: initial.Roles.MaxRounds,
+		Brief:     brief,
+		Styles:    styles,
+		Stdin:     c.app.Stdin,
+		Stdout:    c.app.Stdout,
+	}
+	return c.openPreview(ctx, opts)
+}
+
+// chooseResume builds the resume selection and opens the screen when the
+// streams allow it.
+func (c *command) chooseResume(
+	ctx context.Context,
+	cfg config.Config,
+	dir, slug string,
+	mainStore *change.Store,
+	flags implementFlags,
+) (*tui.Selection, error) {
+	runs := orchestrate.NewStore(dir)
+	var run *orchestrate.Run
+	var err error
+	if flags.runID != "" {
+		run, err = runs.Find(slug, flags.runID)
+	} else {
+		run, err = runs.Latest(slug)
+	}
+	if err != nil {
+		if errors.Is(err, orchestrate.ErrNoRun) {
+			return nil, fmt.Errorf("change %q has no run to resume", slug)
+		}
+		return nil, err
+	}
+	if run.Status == orchestrate.Done {
+		return nil, fmt.Errorf("run %s for %q is done", run.ID, slug)
+	}
+	if run.Worktree == "" {
+		return nil, fmt.Errorf("run %s has no worktree; it cannot resume", run.ID)
+	}
+	if flags.harness != "" && run.Roles == nil {
+		cfg.Implement.WorkerHarness = flags.harness
+	}
+	mode, err := orchestrate.ResolveMode(cfg, run.Mode)
+	if err != nil {
+		return nil, err
+	}
+	roles := mode.Roles
+	if run.Roles != nil {
+		roles = *run.Roles
+		roles.Reviewers = append([]orchestrate.Role(nil), run.Roles.Reviewers...)
+		if roles.MaxRounds < 1 {
+			roles.MaxRounds = mode.MaxRounds
+		}
+	}
+	selection := tui.Selection{Style: run.Mode, Roles: roles}
+	interactive := isTerminalReader(c.app.Stdin) && isTerminal(c.app.Stdout)
+	if flags.noPick || (!interactive && c.app.Preview == nil) {
+		return &selection, nil
+	}
+
+	store := change.NewStore(cfg.ChangesDir(run.Worktree))
+	if _, err := os.Stat(cfg.ChangesDir(run.Worktree)); err != nil {
+		store = mainStore
+	}
+	brief, err := implement.Inspect(store, cfg, slug)
+	if err != nil {
+		return nil, err
+	}
+	brief.Focus(run.Phase, run.Task)
+	catalog, refresh := c.catalogFor(cfg)
+	return c.openPreview(ctx, tui.PickOptions{
+		Catalog:   catalog,
+		Refresh:   refresh,
+		Initial:   roles,
+		Change:    slug,
+		Mode:      run.Mode,
+		Style:     run.Mode,
+		MaxRounds: mode.MaxRounds,
+		Brief:     brief,
+		Styles:    []tui.StyleChoice{{Name: run.Mode, Label: run.Mode, Roles: roles}},
+		Resume: &tui.ResumeInfo{
+			ID:         run.ID,
+			Phase:      run.Phase,
+			Task:       run.Task,
+			Round:      run.Round,
+			StopReason: run.StopReason,
+		},
+		Stdin:  c.app.Stdin,
+		Stdout: c.app.Stdout,
+	})
+}
+
+// openPreview shows the screen through the injected hook or Bubble Tea.
+func (c *command) openPreview(ctx context.Context, opts tui.PickOptions) (*tui.Selection, error) {
+	if c.app.Preview != nil {
+		selection, err := c.app.Preview(ctx, opts)
+		if err != nil {
+			return nil, err
+		}
+		if selection == nil {
+			return nil, tui.ErrCanceled
+		}
+		return selection, nil
+	}
+	return tui.Pick(ctx, opts)
+}
+
+// defaultSelection is the path the flags imply when the start screen is
+// skipped. It resolves only the chosen style, not every mode.
+func defaultSelection(
+	cfg config.Config,
+	selected string,
+	flags implementFlags,
+) (tui.Selection, error) {
+	if flags.harness != "" {
+		cfg.Implement.WorkerHarness = flags.harness
+	}
+	if selected == "" {
+		harness := cfg.DefaultHarness
+		if flags.harness != "" {
+			harness = flags.harness
+		}
+		if harness == "" {
+			return tui.Selection{}, errors.New(
+				"no harness selected; set default_harness or pass --harness",
+			)
+		}
+		return tui.Selection{
+			Style: tui.StyleSingle,
+			Roles: orchestrate.Roles{
+				Worker:    orchestrate.Role{Harness: harness},
+				MaxRounds: 1,
+			},
+		}, nil
+	}
+	mode, err := orchestrate.ResolveMode(cfg, selected)
+	if err != nil {
+		return tui.Selection{}, err
+	}
+	roles, err := resolveRoles(cfg, mode, flags)
+	if err != nil {
+		return tui.Selection{}, err
+	}
+	return tui.Selection{Style: mode.Name, Roles: roles}, nil
+}
+
+// startChoices builds every way to start and the selection the flags imply.
+func startChoices(
+	cfg config.Config,
+	selected string,
+	flags implementFlags,
+) ([]tui.StyleChoice, tui.Selection, error) {
+	singleHarness := cfg.DefaultHarness
+	if flags.harness != "" {
+		singleHarness = flags.harness
+		cfg.Implement.WorkerHarness = flags.harness
+	}
+	if selected == "" && singleHarness == "" {
+		return nil, tui.Selection{}, errors.New(
+			"no harness selected; set default_harness or pass --harness",
+		)
+	}
+	var styles []tui.StyleChoice
+	if singleHarness != "" {
+		styles = append(styles, tui.StyleChoice{
+			Name:  tui.StyleSingle,
+			Label: "single session",
+			Roles: orchestrate.Roles{
+				Worker:    orchestrate.Role{Harness: singleHarness},
+				MaxRounds: 1,
+			},
+		})
+	}
+	for _, name := range orchestrate.AllModeNames(cfg) {
+		mode, err := orchestrate.ResolveMode(cfg, name)
+		if err != nil {
+			return nil, tui.Selection{}, fmt.Errorf("mode %q: %w", name, err)
+		}
+		styles = append(styles, tui.StyleChoice{Name: name, Label: name, Roles: mode.Roles})
+	}
+
+	initial := tui.Selection{}
+	if selected == "" {
+		initial = tui.Selection{Style: tui.StyleSingle, Roles: styles[0].Roles}
+	} else {
+		mode, err := orchestrate.ResolveMode(cfg, selected)
+		if err != nil {
+			return nil, tui.Selection{}, err
+		}
+		roles, err := resolveRoles(cfg, mode, flags)
+		if err != nil {
+			return nil, tui.Selection{}, err
+		}
+		initial = tui.Selection{Style: mode.Name, Roles: roles}
+		for i := range styles {
+			if styles[i].Name == mode.Name {
+				styles[i].Roles = roles
+			}
+		}
+	}
+
+	if hasOrchestratedFlags(flags) {
+		if initial.Style == tui.StyleSingle {
+			return nil, tui.Selection{}, errors.New(
+				"--worker, --reviewer, --no-reviewers, and --ui need an orchestrated mode",
+			)
+		}
+		filtered := styles[:0]
+		for _, style := range styles {
+			if style.Name != tui.StyleSingle {
+				filtered = append(filtered, style)
+			}
+		}
+		styles = filtered
+	}
+	return styles, initial, nil
+}
+
+// printPrompt writes the single-session prompt without changing anything.
+func (c *command) printPrompt(
+	store *change.Store,
+	cfg config.Config,
+	slug string,
+	flags implementFlags,
+) error {
+	plan, err := implement.Prepare(store, cfg, slug, flags.harness)
+	if err != nil {
+		return err
+	}
+	if _, err := c.app.Harnesses(plan.Harness, harnessOptions(cfg, plan.Harness)); err != nil {
+		return err
+	}
+	writef(c.app.Stdout, "%s\n", plan.Prompt)
+	return nil
+}
+
+// runSingle starts one interactive harness session.
+func (c *command) runSingle(
+	ctx context.Context,
+	store *change.Store,
+	cfg config.Config,
+	dir, slug string,
+	role orchestrate.Role,
+) error {
+	plan, err := implement.Prepare(store, cfg, slug, role.Harness)
+	if err != nil {
+		return err
+	}
+	adapter, err := c.app.Harnesses(plan.Harness, harnessOptions(cfg, plan.Harness))
+	if err != nil {
+		return err
+	}
+	if err := plan.MarkStarted(); err != nil {
+		return err
+	}
+	writef(c.app.Stdout, "implementing %s: %s with %s\n", plan.Change.Slug, plan.Phase.Name, plan.Harness)
+	result, err := adapter.Run(ctx, harness.Request{
+		Dir:         dir,
+		Prompt:      plan.Prompt,
+		Mode:        harness.Interactive,
+		Permissions: harness.Edit,
+		Model:       role.ModelFor(harnessOptions(cfg, plan.Harness).Tiers),
+		Stdin:       c.app.Stdin,
+		Stdout:      c.app.Stdout,
+		Stderr:      c.app.Stderr,
+	})
+	if err != nil {
+		return err
+	}
+	if result.ExitCode != 0 {
+		return fmt.Errorf("%s exited with code %d", plan.Harness, result.ExitCode)
+	}
+	return nil
 }
 
 // runOrchestrated starts or resumes the worker and reviewer loop.
 func (c *command) runOrchestrated(
 	cmd *cobra.Command,
 	cfg config.Config,
-	dir, slug, mode, harnessName string,
-	resume bool,
-	runID string,
-	printOnly bool,
+	dir, slug, modeName string,
+	selection *tui.Selection,
+	flags implementFlags,
 ) error {
-	if printOnly {
-		return c.printRunPlan(cfg, dir, slug, mode, resume, runID)
+	if flags.harness != "" {
+		cfg.Implement.WorkerHarness = flags.harness
 	}
-	if harnessName != "" {
-		cfg.Implement.WorkerHarness = harnessName
+	mode, err := orchestrate.ResolveMode(cfg, modeName)
+	if err != nil {
+		return err
 	}
-	_, err := orchestrate.Start(cmd.Context(), orchestrate.Options{
-		ProjectDir: dir,
-		Config:     cfg,
-		Slug:       slug,
-		Mode:       mode,
-		Resume:     resume,
-		RunID:      runID,
-		Harness:    c.app.Harnesses,
-		Now:        c.app.Now,
-		Environ:    c.app.Environ,
-		Stdout:     c.app.Stdout,
-		Stderr:     c.app.Stderr,
+	var roles orchestrate.Roles
+	if selection != nil {
+		roles = selection.Roles
+	} else {
+		roles, err = resolveRoles(cfg, mode, flags)
+		if err != nil {
+			return err
+		}
+	}
+	ui, err := resolveUI(cfg, flags.ui, c.app.Stdin, c.app.Stdout)
+	if err != nil {
+		return err
+	}
+	interactive := isTerminalReader(c.app.Stdin) && isTerminal(c.app.Stdout)
+	wantsPicker := !flags.noPick && flags.worker == "" && len(flags.reviewers) == 0 && !flags.noReviewers
+
+	runCtx, cancel := context.WithCancel(cmd.Context())
+	defer cancel()
+
+	var observer orchestrate.Observer
+	var selectRoles orchestrate.RolePicker
+	var dashboard *tui.Dashboard
+	catalog, refresh := c.catalogFor(cfg)
+	if ui == config.UIDashboard {
+		dashboard = tui.NewDashboard(tui.DashboardOptions{
+			Catalog:   catalog,
+			Change:    slug,
+			Mode:      mode.Name,
+			Roles:     roles,
+			MaxRounds: roles.MaxRounds,
+			Stdin:     c.app.Stdin,
+			Stdout:    c.app.Stdout,
+			Cancel:    cancel,
+			Now:       c.app.Now,
+			Hold:      interactive,
+		})
+		dashboard.Start()
+		defer dashboard.Close()
+		observer = dashboard
+		if wantsPicker && interactive {
+			selectRoles = dashboard.SelectRoles
+		}
+	} else if interactive && wantsPicker {
+		selectRoles = func(ctx context.Context, req orchestrate.RoleRequest) (*orchestrate.Roles, error) {
+			return tui.PickForPhase(ctx, tui.PickOptions{
+				Catalog:    catalog,
+				Refresh:    refresh,
+				Initial:    req.Current,
+				Change:     req.Change,
+				Mode:       req.Mode,
+				PhaseLabel: tui.PhaseLabel(req.Phase, req.PhaseName),
+				MaxRounds:  req.MaxRounds,
+				Stdin:      c.app.Stdin,
+				Stdout:     c.app.Stdout,
+			})
+		}
+	}
+
+	var roleArg *orchestrate.Roles
+	if selection != nil {
+		roleArg = &roles
+	}
+	_, err = orchestrate.Start(runCtx, orchestrate.Options{
+		ProjectDir:  dir,
+		Config:      cfg,
+		Slug:        slug,
+		Mode:        modeName,
+		Roles:       roleArg,
+		SelectRoles: selectRoles,
+		Observer:    observer,
+		Resume:      flags.resume,
+		RunID:       flags.runID,
+		Harness:     c.app.Harnesses,
+		Now:         c.app.Now,
+		Environ:     c.app.Environ,
+		Stdout:      c.app.Stdout,
+		Stderr:      c.app.Stderr,
 	})
 	return err
+}
+
+// resolveRoles starts from the mode's lineup and applies --worker and
+// --reviewer. An explicit reviewer list replaces the mode's list.
+func resolveRoles(cfg config.Config, mode orchestrate.Mode, flags implementFlags) (orchestrate.Roles, error) {
+	roles := orchestrate.Roles{
+		Worker:    mode.Worker,
+		Reviewers: append([]orchestrate.Role(nil), mode.Reviewers...),
+		MaxRounds: mode.MaxRounds,
+	}
+	known := orchestrate.KnownHarnesses(cfg)
+	defaultHarness := cfg.DefaultHarness
+	if cfg.Implement.WorkerHarness != "" {
+		defaultHarness = cfg.Implement.WorkerHarness
+	}
+	if flags.worker != "" {
+		role, err := orchestrate.ParseRole(flags.worker, defaultHarness, known)
+		if err != nil {
+			return orchestrate.Roles{}, fmt.Errorf("--worker: %w", err)
+		}
+		roles.Worker = role
+	}
+	switch {
+	case flags.noReviewers:
+		roles.Reviewers = nil
+	case len(flags.reviewers) > 0:
+		roles.Reviewers = nil
+		for _, raw := range flags.reviewers {
+			if raw == "none" {
+				roles.Reviewers = nil
+				break
+			}
+			role, err := orchestrate.ParseRole(raw, roles.Worker.Harness, known)
+			if err != nil {
+				return orchestrate.Roles{}, fmt.Errorf("--reviewer %q: %w", raw, err)
+			}
+			roles.Reviewers = append(roles.Reviewers, role)
+		}
+	}
+	if err := roles.Validate(mode.Name); err != nil {
+		return orchestrate.Roles{}, err
+	}
+	return roles, nil
+}
+
+// resolveUI applies the flag, config, and terminal check.
+func resolveUI(cfg config.Config, flag string, stdin io.Reader, stdout io.Writer) (string, error) {
+	ui := flag
+	if ui == "" {
+		ui = cfg.Implement.UI
+	}
+	if ui == "" {
+		ui = config.UIAuto
+	}
+	switch ui {
+	case config.UIAuto:
+		if cfg.Implement.Runner == config.RunnerHerdr ||
+			!isTerminalReader(stdin) || !isTerminal(stdout) {
+			return config.UIPlain, nil
+		}
+		return config.UIDashboard, nil
+	case config.UIDashboard:
+		if !isTerminalReader(stdin) || !isTerminal(stdout) {
+			return config.UIPlain, nil
+		}
+		return config.UIDashboard, nil
+	case config.UIPlain:
+		return ui, nil
+	default:
+		return "", fmt.Errorf("--ui must be auto, dashboard, or plain, got %q", ui)
+	}
 }
 
 // printRunPlan reports what a mode would do without creating a run.
 func (c *command) printRunPlan(
 	cfg config.Config,
 	dir, slug, modeName string,
-	resume bool,
-	runID string,
+	flags implementFlags,
 ) error {
 	runs := orchestrate.NewStore(dir)
-	if resume {
+	if flags.resume {
 		var run *orchestrate.Run
 		var err error
-		if runID != "" {
-			run, err = runs.Find(slug, runID)
+		if flags.runID != "" {
+			run, err = runs.Find(slug, flags.runID)
 		} else {
 			run, err = runs.Latest(slug)
 		}
@@ -174,9 +667,23 @@ func (c *command) printRunPlan(
 		}
 		writef(c.app.Stdout, "resume %s: %s on %s, phase %d task %d round %d\n",
 			run.ID, run.Mode, run.Branch, run.Phase, run.Task, run.Round)
+		if run.Roles != nil {
+			writeRolePlan(c.app.Stdout, *run.Roles)
+		}
 		return nil
 	}
+	if flags.harness != "" {
+		cfg.Implement.WorkerHarness = flags.harness
+	}
 	mode, err := orchestrate.ResolveMode(cfg, modeName)
+	if err != nil {
+		return err
+	}
+	roles, err := resolveRoles(cfg, mode, flags)
+	if err != nil {
+		return err
+	}
+	ui, err := resolveUI(cfg, flags.ui, c.app.Stdin, c.app.Stdout)
 	if err != nil {
 		return err
 	}
@@ -185,17 +692,33 @@ func (c *command) printRunPlan(
 		return err
 	}
 	writef(c.app.Stdout, "mode %s\n", mode.Name)
-	writef(c.app.Stdout, "worker %s\n", mode.Worker)
-	for i, reviewer := range mode.Reviewers {
-		writef(c.app.Stdout, "reviewer %d %s\n", i+1, reviewer)
-	}
-	writef(c.app.Stdout, "max rounds %d\n", mode.MaxRounds)
+	writeRolePlan(c.app.Stdout, roles)
+	writef(c.app.Stdout, "ui %s\n", ui)
+	writef(c.app.Stdout, "max rounds %d\n", roles.MaxRounds)
 	done, total := todo.Counts()
 	writef(c.app.Stdout, "tasks %d/%d\n", done, total)
 	if phase, task, ok := todo.Next(); ok {
 		writef(c.app.Stdout, "next %s: %s\n", phase.Name, task.Text)
 	}
 	return nil
+}
+
+// writeRolePlan prints the worker and reviewers in the plan format.
+func writeRolePlan(w io.Writer, roles orchestrate.Roles) {
+	writef(w, "worker %s\n", roles.Worker)
+	for i, reviewer := range roles.Reviewers {
+		writef(w, "reviewer %d %s\n", i+1, reviewer)
+	}
+}
+
+// isTerminalReader reports whether a reader is a character device.
+func isTerminalReader(r io.Reader) bool {
+	file, ok := r.(*os.File)
+	if !ok {
+		return false
+	}
+	info, err := file.Stat()
+	return err == nil && info.Mode()&os.ModeCharDevice != 0
 }
 
 // changeForRun returns the store a command should read for a change: the

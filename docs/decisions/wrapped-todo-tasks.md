@@ -8,7 +8,7 @@ last_verified: "2026-11-01"
 
 # Read wrapped TODO tasks
 
-## Why
+## Context
 
 Markdown is formatted by `rumdl` with `reflow = true`, so any task longer than 120 columns is split into a checkbox line
 and one or more indented continuation lines. The TODO parser reads only the checkbox line. The rest of the task is
@@ -18,11 +18,14 @@ Today the design skill works around this by telling authors to keep every task o
 rule people must remember, and a task that goes over the limit fails quietly rather than loudly. The markdown-lint
 close-out already listed this as a follow-up.
 
-## Problem
-
 A wrapped task is parsed as a shorter task than the one the author wrote. The implementer sees a truncated instruction,
 and the binary matches, ticks, and reports a task using text that no longer matches the design file. Nothing reports the
 loss, so the work can drift from the design without anyone noticing.
+
+## Goals and non-goals
+
+Parse multi-line indented tasks in design TODO sections without truncation. Non-goals: supporting arbitrary nested
+checkbox hierarchies.
 
 ## Decision
 

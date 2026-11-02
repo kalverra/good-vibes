@@ -12,6 +12,7 @@ import (
 	"os"
 	"path/filepath"
 	"reflect"
+	"runtime"
 	"sort"
 	"strconv"
 	"strings"
@@ -19,6 +20,8 @@ import (
 
 	"github.com/pelletier/go-toml/v2"
 	"golang.org/x/mod/semver"
+
+	"github.com/kalverra/good-vibes/internal/harness"
 )
 
 // Config is the merged, typed configuration.
@@ -27,9 +30,22 @@ type Config struct {
 	DefaultHarness string                   `toml:"default_harness"`
 	Change         ChangeConfig             `toml:"change"`
 	Flow           FlowConfig               `toml:"flow"`
+	Quality        QualityConfig            `toml:"quality"`
 	Docs           DocsConfig               `toml:"docs"`
 	Harness        map[string]HarnessConfig `toml:"harness"`
 	Implement      ImplementConfig          `toml:"implement"`
+}
+
+// QualityConfig controls optional model quality data. An empty API key turns
+// the Artificial Analysis source off.
+type QualityConfig struct {
+	APIKey string `toml:"api_key"`
+}
+
+// RedactedKey reports whether a config key holds a secret that must not be
+// printed by `config show`.
+func RedactedKey(key string) bool {
+	return key == "quality.api_key"
 }
 
 // ImplementConfig controls orchestrated runs.
@@ -46,6 +62,9 @@ type ImplementConfig struct {
 	Commit string `toml:"commit"`
 	// Runner is "headless" or "herdr". Herdr runs agents in panes.
 	Runner string `toml:"runner"`
+	// UI is "auto", "dashboard", or "plain". Auto shows the live dashboard on
+	// a terminal and plain output elsewhere.
+	UI string `toml:"ui"`
 	// HerdrSplit is the pane split direction, "right" or "down".
 	HerdrSplit string `toml:"herdr_split"`
 	// CallTimeout bounds one harness turn.
@@ -54,6 +73,8 @@ type ImplementConfig struct {
 	MaxRunDuration string `toml:"max_run_duration"`
 	// Verify holds shell commands the binary runs after each worker turn.
 	Verify []string `toml:"verify"`
+	// IgnoreHarnesses hides harnesses from discovery and the pickers.
+	IgnoreHarnesses []string `toml:"ignore_harnesses"`
 	// Modes defines custom modes that extend a preset.
 	Modes map[string]ModeConfig `toml:"modes"`
 }
@@ -89,13 +110,25 @@ const (
 	HerdrSplitDown  = "down"
 )
 
+// UI modes for the implement flow.
+const (
+	// UIAuto shows the dashboard on a terminal and plain output otherwise.
+	UIAuto = "auto"
+	// UIDashboard always shows the live agent dashboard.
+	UIDashboard = "dashboard"
+	// UIPlain streams plain lines and harness output.
+	UIPlain = "plain"
+)
+
 // HarnessConfig holds per-harness settings. Tiers map abstract tier names to
 // models. Command is the argv template for the generic adapter, and
-// ReadOnlyAgent names the agent an opencode reviewer uses.
+// ReadOnlyAgent names the agent an opencode reviewer uses. Ignore hides model
+// ids from discovery and the pickers.
 type HarnessConfig struct {
 	Command       []string          `toml:"command"`
 	Tiers         map[string]string `toml:"tiers"`
 	ReadOnlyAgent string            `toml:"readonly_agent"`
+	Ignore        []string          `toml:"ignore"`
 }
 
 // ChangeConfig controls where changes live and how run branches are named.
@@ -145,8 +178,9 @@ type Origin struct {
 type Options struct {
 	// Dir is the project root. Empty means the current directory.
 	Dir string
-	// UserConfigPath overrides the per-user config file. Empty uses
-	// os.UserConfigDir()/good-vibes/config.toml.
+	// UserConfigPath overrides the per-user config file. Empty uses the
+	// platform config directory: ~/.config on macOS and Linux, %AppData% on
+	// Windows.
 	UserConfigPath string
 	// Environ holds KEY=VALUE entries, usually os.Environ(). Nil reads nothing.
 	Environ []string
@@ -208,11 +242,29 @@ func (s source) originFor(key string) Origin {
 
 // DefaultUserPath returns the per-user config file path. The file may not exist.
 func DefaultUserPath() (string, error) {
-	dir, err := os.UserConfigDir()
+	dir, err := userConfigDir()
 	if err != nil {
 		return "", fmt.Errorf("find user config dir: %w", err)
 	}
 	return filepath.Join(dir, "good-vibes", "config.toml"), nil
+}
+
+// userConfigDir returns the platform config directory. macOS uses ~/.config
+// instead of Application Support so the path matches the docs and the
+// convention terminal users expect. Linux already returns ~/.config, and
+// Windows keeps %AppData%.
+func userConfigDir() (string, error) {
+	if runtime.GOOS == "darwin" {
+		if dir := os.Getenv("XDG_CONFIG_HOME"); dir != "" {
+			return dir, nil
+		}
+		home, err := os.UserHomeDir()
+		if err != nil {
+			return "", err
+		}
+		return filepath.Join(home, ".config"), nil
+	}
+	return os.UserConfigDir()
 }
 
 // Load reads every configured layer and returns the merged config. Missing
@@ -557,6 +609,17 @@ func (c Config) Validate() error {
 			c.Implement.Runner,
 		)
 	}
+	switch c.Implement.UI {
+	case UIAuto, UIDashboard, UIPlain:
+	default:
+		return fmt.Errorf(
+			"implement.ui must be %s, %s, or %s, got %q",
+			UIAuto,
+			UIDashboard,
+			UIPlain,
+			c.Implement.UI,
+		)
+	}
 	switch c.Implement.HerdrSplit {
 	case HerdrSplitRight, HerdrSplitDown:
 	default:
@@ -591,6 +654,14 @@ func (c Config) Validate() error {
 		}
 		if mode.MaxRounds < 0 {
 			return fmt.Errorf("implement.modes.%s.max_rounds must not be negative", name)
+		}
+	}
+	if err := validateHarnessIgnores(c.Implement.IgnoreHarnesses); err != nil {
+		return err
+	}
+	for _, name := range sortedHarnessNames(c.Harness) {
+		if err := validateIgnores("harness."+name+".ignore", c.Harness[name].Ignore); err != nil {
+			return err
 		}
 	}
 	for _, level := range []struct {
@@ -645,6 +716,56 @@ func validateProjectPath(key, value string) error {
 		return fmt.Errorf("%s %q must stay inside the project root", key, value)
 	}
 	return nil
+}
+
+// validateHarnessIgnores checks implement.ignore_harnesses against the known
+// harness names, so a typo fails instead of hiding nothing.
+func validateHarnessIgnores(values []string) error {
+	if err := validateIgnores("implement.ignore_harnesses", values); err != nil {
+		return err
+	}
+	known := make(map[string]bool, len(harness.Names()))
+	for _, name := range harness.Names() {
+		known[name] = true
+	}
+	for _, value := range values {
+		name := strings.TrimSpace(value)
+		if !known[name] {
+			return fmt.Errorf(
+				"implement.ignore_harnesses has unknown harness %q; supported harnesses are %s",
+				name,
+				strings.Join(harness.Names(), ", "),
+			)
+		}
+	}
+	return nil
+}
+
+// validateIgnores rejects blank and duplicate entries. Both would hide
+// nothing and are almost always a typo.
+func validateIgnores(key string, values []string) error {
+	seen := make(map[string]bool, len(values))
+	for _, value := range values {
+		value = strings.TrimSpace(value)
+		if value == "" {
+			return fmt.Errorf("%s must not contain an empty entry", key)
+		}
+		if seen[value] {
+			return fmt.Errorf("%s lists %q twice", key, value)
+		}
+		seen[value] = true
+	}
+	return nil
+}
+
+// sortedHarnessNames returns configured harness names in a stable order.
+func sortedHarnessNames(harnesses map[string]HarnessConfig) []string {
+	names := make([]string, 0, len(harnesses))
+	for name := range harnesses {
+		names = append(names, name)
+	}
+	sort.Strings(names)
+	return names
 }
 
 // ChangesDir returns the active changes folder for a project root.

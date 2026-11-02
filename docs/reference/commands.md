@@ -4,15 +4,16 @@ title: Commands
 type: reference
 summary: Every good-vibes command, its flags, and what it writes.
 tags: [cli]
-sources: ["internal/cli/*.go"]
-last_verified: 2026-11-01
+sources: ["internal/cli/*.go", "cmd/good-vibes/main.go"]
+last_verified: 2026-11-02
 ---
 
 # Commands
 
-Every command accepts `--dir` to point at another project and `--set key=value` to override a config setting. Run
-`good-vibes <command> --help` for the full text. `good-vibes --version` prints the build version, which the release
-stamps into the binary.
+Every command accepts `--dir` to point at another project and `--set key=value` to override a config setting. Help is
+styled by fang, grouped by task, and includes examples for the common paths. Run `good-vibes <command> --help` for the
+full text. `good-vibes --version` prints the build version, which the release stamps into the binary.
+`good-vibes completion <shell>` prints a completion script and `good-vibes man` writes a man page.
 
 ## Setup
 
@@ -20,10 +21,22 @@ stamps into the binary.
 |---|---|
 | `good-vibes init [--harness claude] [--site mkdocs\|starlight] [--force]` | Writes `good-vibes.toml`, `AGENTS.md`, the skills, the `changes/` and `docs/` folders, and an optional docs site starter |
 | `good-vibes config show [--origin]` | Prints the merged config, or where each value came from |
+| `good-vibes models [--refresh]` | Lists installed harnesses and their models, with models.dev prices and optional Artificial Analysis scores; `--refresh` ignores the caches |
 
 `--site` writes generator config that reads the existing `docs/` folder, a GitHub Pages workflow, and the ignore entries
 for the generated site. Existing files are skipped unless `--force` is set. It does not write a landing page or change
 doc types. See [publish the docs site](../guides/docs-site.md).
+
+`good-vibes models` probes `PATH`, asks each installed harness for its models, and merges them with the configured
+tiers. Results are cached for 24 hours under the user cache directory; `--refresh` probes again. A configured harness
+whose binary is missing is marked `not installed` instead of disappearing. The picker uses the same catalog. Each model
+also shows its models.dev price per million input and output tokens, matched to the provider that serves it; a model
+without a published price prints no price rather than a guess. The price catalog is cached beside the model cache.
+
+With `quality.api_key` set, each model also shows the Artificial Analysis Intelligence Index and median output speed.
+The command prints the source link once at the end. A model with no confident match shows no score, and a model-level
+Artificial Analysis price appears as `AA list` only when models.dev has no provider price. The quality catalog is cached
+beside the other two, and `--refresh` replaces all three.
 
 ## Changes
 
@@ -32,7 +45,7 @@ doc types. See [publish the docs site](../guides/docs-site.md).
 | `good-vibes propose <slug> [--title <title>]` | Scaffolds `changes/<slug>/proposal.md` |
 | `good-vibes accept <slug> --by <names> [--in <url>]` | Records `accepted_by` and `accepted_at`, plus `accepted_in` when given |
 | `good-vibes design <slug>` | Scaffolds a missing design, or validates the TODO grammar and marks it designed |
-| `good-vibes implement <slug> [--harness <name>] [--mode <name>] [--resume] [--run <id>] [--print]` | Starts one session or an orchestrated run |
+| `good-vibes implement <slug> [--harness <name>] [--mode <name>] [--worker <agent>] [--reviewer <agent>] [--no-reviewers] [--ui auto\|dashboard\|plain] [--no-pick] [--resume] [--run <id>] [--print]` | Starts one session or an orchestrated run |
 | `good-vibes commit <slug> [--per task\|phase\|squash] [--sign]` | Turns a run's checkpoints into real commits |
 | `good-vibes sign <slug>` | Replays a run's commits with signing on |
 | `good-vibes status [slug]` | Lists active changes, or shows one change's detail |
@@ -44,16 +57,25 @@ doc types. See [publish the docs site](../guides/docs-site.md).
 `close` skill. `--force` closes the change anyway, without a close-out, and replaces an existing ADR. An incomplete
 close-out is refused even with `--force`. The ADR lands at `docs/decisions/<slug>.md` with the doc id `adr-<slug>`.
 
-`implement` runs the next phase with an unfinished task. The harness comes from `--harness`, else `default_harness`.
-`--print` writes the prompt and leaves the status alone; a real run marks the change `implementing`. See
-[implement sessions](../concepts/implement-sessions.md).
+`implement` runs the next phase with an unfinished task. On a terminal it opens a start screen first: the phase, its
+tasks, the latest handoff, and the run style. You can run one interactive session or choose an orchestrated mode, then
+edit the worker, reviewers, harnesses, tiers, and models. Confirming marks the change `implementing`; canceling changes
+nothing. `--print` writes the prompt and leaves the status alone. `--no-pick` skips the screen. A start without a
+terminal also skips it. See [implement sessions](../concepts/implement-sessions.md).
 
-With `--mode` or `implement.mode`, `implement` starts an orchestrated run: a worktree, a worker, verify, and reviewers,
-task by task. `--resume` continues the newest stopped run; `--run <id>` continues the run with that id, and the stop
-reason and `status` print the exact command. `--print` resolves the mode and prints the roles, rounds, and next task
-without creating one. `implement.runner` chooses where turns run: headless child processes, or interactive agents in
-Herdr panes. A blocked Herdr agent stops the run with its pane named; `--run` settles that turn and continues. Only one
-process drives a change at a time: a second start or resume fails and names the process that holds it. See
+With `--mode` or `implement.mode`, the start screen opens on that orchestrated mode: a worktree, a worker, verify, and
+reviewers, task by task. After confirming, the live dashboard opens and the per-phase picker returns at every boundary.
+`--worker` and `--reviewer` take `harness`, `harness:tier`, or `harness@model` and prefill the lineup; either flag also
+removes the single-session option, and `--no-reviewers` runs verify only. `--no-pick` skips the start screen and the
+per-phase pickers. `--print` resolves the mode and prints the roles, UI, rounds, and next task without creating one.
+`--resume` continues the newest stopped run; `--run <id>` continues the run with that id. A resume opens the same start
+screen with the run's plan, position, stop reason, and saved lineup. Its mode is fixed; an edited lineup starts fresh
+conversations for the changed roles, and an unchanged one keeps the pending turn. `--no-pick` and `--print` skip it. The
+stop reason and `status` print the exact command. `implement.runner` chooses where turns run: headless child processes,
+or interactive agents in Herdr panes. `implement.ui` and `--ui` choose between the dashboard, plain output, and the
+terminal-aware default. A blocked Herdr agent stops the run with its pane named; `--run` settles that turn and
+continues. Only one process drives a change at a time: a second start or resume fails and names the process that holds
+it. See
 [orchestrated runs](../concepts/orchestrated-runs.md).
 
 `watch` draws a live dashboard from the run's state, newest transcript, and verdict files: phase, task, round, verify,

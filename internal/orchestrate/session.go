@@ -1,6 +1,7 @@
 package orchestrate
 
 import (
+	"bytes"
 	"context"
 	"fmt"
 	"io"
@@ -17,6 +18,7 @@ import (
 // workerTurn runs one worker attempt for a task and undoes forbidden edits.
 func (r *runner) workerTurn(
 	ctx context.Context,
+	proposalBody string,
 	designBody string,
 	phase change.Phase,
 	task change.Task,
@@ -29,6 +31,7 @@ func (r *runner) workerTurn(
 		Task:       task,
 		TaskIndex:  r.run.Task,
 		Global:     global,
+		Proposal:   proposalBody,
 		Design:     designBody,
 		Handoff:    r.latestHandoff(),
 		Feedback:   r.feedback(),
@@ -36,9 +39,20 @@ func (r *runner) workerTurn(
 		DesignPath: filepath.Join(r.changes.Dir(r.opts.Slug), change.DesignFile),
 	})
 	name := fmt.Sprintf("worker-p%d-t%d-r%d.log", phase.Number, global, r.run.Round)
+	r.observe(EventWorkerStarted, func(event *Event) {
+		event.Agent = 0
+		event.AgentRole = r.mode.Worker
+		event.State = AgentWorking
+		event.Detail = fmt.Sprintf("round %d", r.run.Round)
+	})
 	if err := r.runWorker(ctx, prompt, name); err != nil {
 		return err
 	}
+	r.observe(EventWorkerDone, func(event *Event) {
+		event.Agent = 0
+		event.AgentRole = r.mode.Worker
+		event.State = AgentPassed
+	})
 	return r.afterTurn(designBody)
 }
 
@@ -49,7 +63,7 @@ func (r *runner) runWorker(ctx context.Context, prompt, logName string) error {
 		Dir:           r.worktree.Dir,
 		Prompt:        prompt,
 		Mode:          harness.Batch,
-		Model:         harnessOptions(r.opts.Config, role.Harness).Model(role.Tier),
+		Model:         modelFor(r.opts.Config, role),
 		Session:       r.run.Sessions["worker"],
 		Permissions:   r.workerPermissions(),
 		Role:          "worker",
@@ -181,6 +195,12 @@ func (r *runner) review(
 	if err != nil {
 		return nil, err
 	}
+	design, _, err := r.readDesign()
+	if err != nil {
+		return nil, err
+	}
+	proposalBody := r.readProposal()
+	designBody := design.Body
 
 	turns := make([]reviewerTurn, 0, len(r.reviewers))
 	for i, adapter := range r.reviewers {
@@ -191,6 +211,7 @@ func (r *runner) review(
 		turns = append(turns, reviewerTurn{
 			adapter:     adapter,
 			reviewer:    role.String(),
+			role:        role,
 			roleKey:     fmt.Sprintf("reviewer-%d", i+1),
 			path:        path,
 			archivePath: filepath.Join(r.runs.Dir(r.run.ID), name),
@@ -204,9 +225,11 @@ func (r *runner) review(
 				Task:        task.Text,
 				Diff:        diff,
 				Verify:      verification.Output,
+				Proposal:    proposalBody,
+				Design:      designBody,
 				VerdictPath: path,
 			}),
-			model: harnessOptions(r.opts.Config, role.Harness).Model(role.Tier),
+			model: modelFor(r.opts.Config, role),
 		})
 	}
 	verdicts, err := r.runReviewers(ctx, turns)
@@ -232,6 +255,13 @@ func (r *runner) reviewHandoff(
 	if err != nil {
 		return nil, err
 	}
+	design, _, err := r.readDesign()
+	if err != nil {
+		return nil, err
+	}
+	proposalBody := r.readProposal()
+	designBody := design.Body
+
 	turns := make([]reviewerTurn, 0, len(r.reviewers))
 	for i, adapter := range r.reviewers {
 		role := r.mode.Reviewers[i]
@@ -241,6 +271,7 @@ func (r *runner) reviewHandoff(
 		turns = append(turns, reviewerTurn{
 			adapter:     adapter,
 			reviewer:    role.String(),
+			role:        role,
 			roleKey:     fmt.Sprintf("reviewer-%d", i+1),
 			path:        path,
 			archivePath: filepath.Join(r.runs.Dir(r.run.ID), name),
@@ -252,10 +283,12 @@ func (r *runner) reviewHandoff(
 				Reviewer:    role.String(),
 				Number:      i + 1,
 				Phase:       phase,
+				Proposal:    proposalBody,
+				Design:      designBody,
 				Handoff:     handoff,
 				VerdictPath: path,
 			}),
-			model: harnessOptions(r.opts.Config, role.Harness).Model(role.Tier),
+			model: modelFor(r.opts.Config, role),
 		})
 	}
 	verdicts, err := r.runReviewers(ctx, turns)
@@ -272,6 +305,7 @@ func (r *runner) reviewHandoff(
 type reviewerTurn struct {
 	adapter     harness.Adapter
 	reviewer    string
+	role        Role
 	roleKey     string
 	path        string
 	archivePath string
@@ -295,6 +329,16 @@ type reviewerOutcome struct {
 // streams go to transcripts only, so a shared terminal writer is not raced.
 func (r *runner) runReviewers(ctx context.Context, turns []reviewerTurn) ([]Verdict, error) {
 	outcomes := make([]reviewerOutcome, len(turns))
+	for i, turn := range turns {
+		index := i
+		reviewer := turn
+		r.observe(EventReviewStarted, func(event *Event) {
+			event.Agent = index + 1
+			event.AgentRole = reviewer.role
+			event.State = AgentWorking
+			event.Detail = reviewer.reviewer
+		})
+	}
 	var wg sync.WaitGroup
 	for i := range turns {
 		wg.Go(func() {
@@ -309,7 +353,7 @@ func (r *runner) runReviewers(ctx context.Context, turns []reviewerTurn) ([]Verd
 				Role:          turn.roleKey,
 				ResumePending: r.resumePending(turn.roleKey),
 			}
-			result, err := r.callHarness(ctx, turn.adapter, req, "reviewer", turn.logName, false)
+			result, err := r.callHarness(ctx, turn.adapter, req, turn.roleKey, turn.logName, false)
 			if err != nil {
 				outcomes[i] = reviewerOutcome{err: err}
 				return
@@ -329,14 +373,38 @@ func (r *runner) runReviewers(ctx context.Context, turns []reviewerTurn) ([]Verd
 	blockedRole, blockedAgent, blockedPrompted := "", "", false
 	for i, outcome := range outcomes {
 		if outcome.err != nil {
+			r.observe(EventReviewDone, func(event *Event) {
+				event.Agent = i + 1
+				event.AgentRole = turns[i].role
+				event.State = AgentFailed
+				event.Detail = outcome.err.Error()
+			})
 			return nil, fmt.Errorf("reviewer %d: %w", i+1, outcome.err)
 		}
 		if outcome.blocked {
+			r.observe(EventReviewDone, func(event *Event) {
+				event.Agent = i + 1
+				event.AgentRole = turns[i].role
+				event.State = AgentBlocked
+			})
 			if blockedRole == "" {
 				blockedRole, blockedAgent, blockedPrompted = turns[i].roleKey, outcome.agent, outcome.prompted
 			}
 			continue
 		}
+		state := AgentPassed
+		if !outcome.verdict.Approved {
+			state = AgentFailed
+		}
+		verdict := outcome.verdict
+		role := turns[i].role
+		r.observe(EventReviewDone, func(event *Event) {
+			event.Agent = i + 1
+			event.AgentRole = role
+			event.State = state
+			event.Blockers = len(verdict.Blockers)
+			event.Nits = len(verdict.Nits)
+		})
 		if outcome.session != "" {
 			r.run.Sessions[turns[i].sessionKey] = outcome.session
 		}
@@ -390,10 +458,16 @@ func (r *runner) callHarness(
 	}
 	defer func() { _ = logFile.Close() }()
 
-	if stream {
+	switch {
+	case r.opts.Observer != nil:
+		live := &logWriter{runner: r, role: role}
+		req.Stdout = io.MultiWriter(logFile, live)
+		req.Stderr = req.Stdout
+		defer live.Flush()
+	case stream:
 		req.Stdout = io.MultiWriter(logFile, r.opts.Stdout)
 		req.Stderr = io.MultiWriter(logFile, r.opts.Stderr)
-	} else {
+	default:
 		req.Stdout = logFile
 		req.Stderr = logFile
 	}
@@ -415,6 +489,59 @@ func (r *runner) callHarness(
 		return result, fmt.Errorf("%s exited with code %d", role, result.ExitCode)
 	}
 	return result, nil
+}
+
+// logWriter turns a harness stream into line events for the live display. The
+// full stream still goes to the transcript file.
+type logWriter struct {
+	runner *runner
+	role   string
+	buf    []byte
+}
+
+// Write buffers a chunk and emits each complete line.
+func (w *logWriter) Write(p []byte) (int, error) {
+	w.buf = append(w.buf, p...)
+	for {
+		index := bytes.IndexByte(w.buf, '\n')
+		if index < 0 {
+			break
+		}
+		line := strings.TrimRight(string(w.buf[:index]), "\r")
+		w.buf = w.buf[index+1:]
+		w.emit(line)
+	}
+	return len(p), nil
+}
+
+// Flush emits a final line without a newline.
+func (w *logWriter) Flush() {
+	if len(w.buf) > 0 {
+		w.emit(string(w.buf))
+		w.buf = nil
+	}
+}
+
+// emit sends one non-empty line to the observer.
+func (w *logWriter) emit(line string) {
+	line = strings.TrimRight(line, "\r")
+	if strings.TrimSpace(line) == "" {
+		return
+	}
+	line = truncateRunes(line, 300)
+	w.runner.observe(EventLog, func(event *Event) {
+		event.Detail = w.role
+		event.Log = line
+	})
+}
+
+// truncateRunes cuts text to a rune limit.
+func truncateRunes(text string, limit int) string {
+	runes := []rune(text)
+	if len(runes) <= limit {
+		return text
+	}
+	return string(runes[:limit-1]) + "…"
 }
 
 // archiveVerdict copies a reviewer's file into the run folder, where it

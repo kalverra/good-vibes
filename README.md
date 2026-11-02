@@ -94,14 +94,23 @@ Pass `--mode` (or set `implement.mode`) to run a change without watching every s
 `gv/<slug>`, runs a worker, runs your verify commands, and has one or more reviewers check each task. Only the binary
 ticks boxes, writes checkpoints, and commits; an agent that tries gets reset.
 
+On a terminal, the run opens an agent picker first. Choose the worker and reviewers by harness, configured tier, or
+exact model id, then watch the live dashboard as work passes from the worker through verify and review. The picker
+returns at every phase boundary, so each phase can use a different lineup. Start without the picker with `--worker`,
+`--reviewer`, and `--no-reviewers`; use `--ui plain` for streaming output. The picker finds harnesses on `PATH` and
+fills in each harness's models, falling back to the configured tiers when discovery is unavailable. `good-vibes models`
+prints the same list.
+
 ```sh
 good-vibes implement rate-limit-api --mode balanced
+good-vibes implement rate-limit-api --mode balanced --worker claude@claude-opus-4-1
 good-vibes implement rate-limit-api --resume     # after a stop
 good-vibes commit rate-limit-api --per task      # write the branch afterward
-good-vibes watch rate-limit-api                  # live phase, verify, review, and log tail
+good-vibes watch rate-limit-api                  # a separate read-only view
 ```
 
-Built-in modes are `simple`, `balanced`, `intense`, and `extreme`. Map abstract tiers to models per harness:
+Built-in modes are `simple`, `balanced`, `intense`, and `extreme`. Map abstract tiers to models per harness. Tiers are
+pinned favorites in the picker; discovered models fill the rest:
 
 ```toml
 [harness.claude.tiers]
@@ -212,22 +221,25 @@ set Settings → Pages → Source to **GitHub Actions**. See
 ## Commands
 
 ```text
-good-vibes init        Set up good-vibes in a repo
+good-vibes init        Set up good-vibes in a repository
 good-vibes propose     Scaffold a proposal
-good-vibes accept      Record acceptance of a proposal
-good-vibes design      Scaffold or confirm a design
-good-vibes implement   Start a session for the next phase
-good-vibes commit      Turn run checkpoints into real commits
-good-vibes sign        Re-sign a run's commits
-good-vibes status      Show change status
-good-vibes check       Validate changes and docs
+good-vibes accept      Record proposal acceptance and the review
+good-vibes design      Scaffold or validate a design
+good-vibes implement   Start a session or an orchestrated run
+good-vibes commit      Turn run checkpoints into commits
+good-vibes sign        Sign a run's commits again
+good-vibes status      Show active changes or one change
+good-vibes watch       Watch a run in a live dashboard
+good-vibes check       Check proposals, designs, and living docs
 good-vibes hooks       Print git hook snippets
-good-vibes done        Write the ADR and delete a change folder
-good-vibes docs        List, get, lint, index, and check living docs
-good-vibes config      Show merged config and value origins
+good-vibes done        Close a change and write its ADR
+good-vibes docs        Work with living docs
+good-vibes config      Inspect merged configuration
+good-vibes models      List installed harnesses and their models
 ```
 
-Run `good-vibes <command> --help` for flags.
+Run `good-vibes <command> --help` for flags and examples. Print a completion script with `good-vibes completion <shell>`
+or a man page with `good-vibes man`.
 
 ## License
 

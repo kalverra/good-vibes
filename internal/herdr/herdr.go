@@ -1,4 +1,5 @@
-// Package herdr reports run progress to a Herdr pane. It is a display only:
+// Package herdr reports run progress to Herdr: OSC 7501 records in the
+// desktop app, pane metadata in the older multiplexer. It is a display only:
 // a missing binary or a failed report never changes a run's result.
 package herdr
 
@@ -44,7 +45,8 @@ type Display interface {
 
 // Options configures a Reporter.
 type Options struct {
-	// Environ supplies HERDR_ENV and HERDR_PANE_ID. Nil reads os.Environ.
+	// Environ supplies HERDR_ENV and HERDR_PANE_ID, and the HC_TERMINAL_ID
+	// that makes the desktop app win. Nil reads os.Environ.
 	Environ []string
 	// Command runs herdr with one argument list. Nil execs the binary.
 	Command func(args ...string) error
@@ -61,8 +63,9 @@ type Reporter struct {
 	warned  bool
 }
 
-// New builds a reporter. It is inert unless HERDR_ENV is 1 and HERDR_PANE_ID is
-// set, so callers can construct it unconditionally.
+// New builds a reporter. It is inert unless the environment is the legacy
+// multiplexer (HERDR_ENV is 1, HERDR_PANE_ID is set, and HC_TERMINAL_ID is
+// absent), so callers can construct it unconditionally.
 func New(opts Options) *Reporter {
 	env := os.Environ()
 	if opts.Environ != nil {
@@ -70,7 +73,7 @@ func New(opts Options) *Reporter {
 	}
 	values := environMap(env)
 	reporter := &Reporter{command: opts.Command, stderr: opts.Stderr}
-	if values["HERDR_ENV"] != "1" {
+	if detect(values).Kind != TargetLegacy {
 		return reporter
 	}
 	reporter.paneID = values["HERDR_PANE_ID"]
@@ -203,9 +206,19 @@ func truncate(text string, limit int) string {
 
 // execCommand runs the herdr binary with a bounded timeout.
 func execCommand(args ...string) error {
+	return runCommand("herdr", args...)
+}
+
+// execHCCommand runs the desktop app's hc binary with a bounded timeout.
+func execHCCommand(args ...string) error {
+	return runCommand("hc", args...)
+}
+
+// runCommand runs one Herdr binary with a bounded timeout.
+func runCommand(binary string, args ...string) error {
 	ctx, cancel := context.WithTimeout(context.Background(), reportTimeout)
 	defer cancel()
-	cmd := exec.CommandContext(ctx, "herdr", args...) //nolint:gosec // fixed binary and constructed args
+	cmd := exec.CommandContext(ctx, binary, args...) //nolint:gosec // fixed binary and constructed args
 	var stderr bytes.Buffer
 	cmd.Stderr = &stderr
 	if err := cmd.Run(); err != nil {

@@ -6,14 +6,15 @@ created: 2026-10-28
 
 # Rate limit the API
 
-## Why
+## Context
 
 <!-- What happens today, and why does it hurt? Numbers and links help. -->
 
-## Problem
+## Goals and non-goals
 
-<!-- The specific problem this change solves. -->
+<!-- Why solve it now, what success looks like, and explicit non-goals to bound scope. -->
 
 ## Decision
 
-<!-- What we will do, in one or two paragraphs. How it works belongs in design.md. -->
+<!-- Brief HOW + WHY this way: 1–3 paragraphs on the chosen direction, high-level shape, and why it beats obvious
+alternatives. Detailed file paths, schemas, and signatures belong in design.md. -->

@@ -12,6 +12,7 @@ import (
 	"github.com/kalverra/good-vibes/internal/fsx"
 	agent "github.com/kalverra/good-vibes/internal/harness"
 	"github.com/kalverra/good-vibes/internal/orchestrate"
+	"github.com/kalverra/good-vibes/internal/tui"
 )
 
 const implementDesign = `# Design: rate limit the API
@@ -98,6 +99,223 @@ func TestImplementLaunchesHarness(t *testing.T) {
 	// A second run keeps the status and the phase.
 	h.mustRun("implement", "rate-limit-api")
 	assert.Equal(t, change.StatusImplementing, proposal.Meta.Status)
+}
+
+func TestImplementPreviewChoosesSingleHarness(t *testing.T) {
+	t.Parallel()
+	h := newHarness(t)
+	h.mustRun("init")
+	h.designedChange()
+	require.NoError(t, fsx.WriteFile(h.path("good-vibes.toml"), []byte(`
+[harness.opencode.tiers]
+mid = "gpt-5"
+`)))
+	fake := &fakeAdapter{}
+	h.adapter = fake
+	var seen tui.PickOptions
+	h.preview = func(_ context.Context, opts tui.PickOptions) (*tui.Selection, error) {
+		seen = opts
+		return &tui.Selection{
+			Style: tui.StyleSingle,
+			Roles: orchestrate.Roles{
+				Worker:    orchestrate.Role{Harness: "opencode", Tier: "mid"},
+				MaxRounds: 1,
+			},
+		}, nil
+	}
+
+	out := h.mustRun("implement", "rate-limit-api")
+
+	assert.Contains(t, out, "with opencode")
+	assert.Equal(t, "gpt-5", fake.req.Model)
+	assert.Contains(t, fake.req.Prompt, "Add the rate_limits table")
+	assert.Equal(t, "gpt-5", h.opts.Tiers["mid"])
+	require.NotNil(t, seen.Brief)
+	assert.Equal(t, "Phase 1: Storage", seen.Brief.Phase.Name)
+	assert.Equal(t, tui.StyleSingle, seen.Style)
+	assert.GreaterOrEqual(t, len(seen.Styles), 5, "single plus the built-in modes")
+}
+
+func TestImplementPreviewChoosesOrchestrated(t *testing.T) {
+	t.Parallel()
+	h := newHarness(t)
+	h.mustRun("init")
+	h.designedChange()
+	fake := &fakeAdapter{}
+	h.adapter = fake
+	h.preview = func(context.Context, tui.PickOptions) (*tui.Selection, error) {
+		return &tui.Selection{
+			Style: "balanced",
+			Roles: orchestrate.Roles{
+				Worker:    orchestrate.Role{Harness: "claude", Tier: "mid"},
+				Reviewers: []orchestrate.Role{{Harness: "claude", Tier: "top"}},
+				MaxRounds: 3,
+			},
+		}, nil
+	}
+
+	err := h.run("implement", "rate-limit-api")
+
+	require.Error(t, err)
+	assert.Contains(t, err.Error(), "not a git repository")
+	assert.Empty(t, fake.req.Prompt, "the single-session adapter must not run")
+}
+
+func TestImplementPreviewCancel(t *testing.T) {
+	t.Parallel()
+	h := newHarness(t)
+	h.mustRun("init")
+	h.designedChange()
+	fake := &fakeAdapter{}
+	h.adapter = fake
+	h.preview = func(context.Context, tui.PickOptions) (*tui.Selection, error) {
+		return nil, tui.ErrCanceled
+	}
+
+	out := h.mustRun("implement", "rate-limit-api")
+
+	assert.Contains(t, out, "canceled")
+	assert.Empty(t, fake.req.Prompt)
+	proposal, err := change.LoadProposal(h.path("changes/rate-limit-api/proposal.md"))
+	require.NoError(t, err)
+	assert.Equal(t, change.StatusDesigned, proposal.Meta.Status)
+}
+
+// stoppedRun writes a stopped orchestrated run for the fixture change.
+func stoppedRun(t *testing.T, h *harness, roles orchestrate.Roles) *orchestrate.Run {
+	t.Helper()
+	store := orchestrate.NewStore(h.dir)
+	run, err := store.New("rate-limit-api", "balanced", fixedNow)
+	require.NoError(t, err)
+	run.Status = orchestrate.Stopped
+	run.StopReason = "max rounds (3) reached"
+	run.Worktree = h.path(".good-vibes", "worktrees", "rate-limit-api")
+	run.Phase = 1
+	run.Task = 1
+	run.Round = 2
+	run.Roles = &roles
+	require.NoError(t, store.Save(run))
+	return run
+}
+
+func TestImplementResumePreview(t *testing.T) {
+	t.Parallel()
+	h := newHarness(t)
+	h.mustRun("init")
+	h.designedChange()
+	roles := orchestrate.Roles{
+		Worker:    orchestrate.Role{Harness: "claude", Tier: "mid"},
+		Reviewers: []orchestrate.Role{{Harness: "claude", Tier: "top"}},
+		MaxRounds: 3,
+	}
+	run := stoppedRun(t, h, roles)
+	var seen tui.PickOptions
+	h.preview = func(_ context.Context, opts tui.PickOptions) (*tui.Selection, error) {
+		seen = opts
+		return &tui.Selection{Style: "balanced", Roles: roles}, nil
+	}
+
+	err := h.run("implement", "rate-limit-api", "--resume")
+
+	require.Error(t, err)
+	assert.Contains(t, err.Error(), "not a git repository")
+	require.NotNil(t, seen.Resume)
+	assert.Equal(t, run.ID, seen.Resume.ID)
+	assert.Equal(t, 1, seen.Resume.Phase)
+	assert.Equal(t, 1, seen.Resume.Task)
+	assert.Equal(t, 2, seen.Resume.Round)
+	assert.Equal(t, "max rounds (3) reached", seen.Resume.StopReason)
+	assert.Equal(t, "balanced", seen.Style)
+	require.Len(t, seen.Styles, 1, "a resume fixes the run's mode")
+	assert.Equal(t, "balanced", seen.Styles[0].Name)
+	require.NotNil(t, seen.Brief)
+	assert.Equal(t, "Phase 1: Storage", seen.Brief.Phase.Name)
+	assert.Equal(t, roles, seen.Initial)
+}
+
+func TestImplementResumePreviewCancel(t *testing.T) {
+	t.Parallel()
+	h := newHarness(t)
+	h.mustRun("init")
+	h.designedChange()
+	run := stoppedRun(t, h, orchestrate.Roles{
+		Worker:    orchestrate.Role{Harness: "claude", Tier: "mid"},
+		MaxRounds: 3,
+	})
+	h.preview = func(context.Context, tui.PickOptions) (*tui.Selection, error) {
+		return nil, tui.ErrCanceled
+	}
+
+	out := h.mustRun("implement", "rate-limit-api", "--resume")
+
+	assert.Contains(t, out, "canceled")
+	loaded, err := orchestrate.NewStore(h.dir).Find("rate-limit-api", run.ID)
+	require.NoError(t, err)
+	assert.Equal(t, orchestrate.Stopped, loaded.Status)
+}
+
+func TestImplementResumeNoPickSkipsPreview(t *testing.T) {
+	t.Parallel()
+	h := newHarness(t)
+	h.mustRun("init")
+	h.designedChange()
+	stoppedRun(t, h, orchestrate.Roles{
+		Worker:    orchestrate.Role{Harness: "claude", Tier: "mid"},
+		MaxRounds: 3,
+	})
+	h.preview = func(context.Context, tui.PickOptions) (*tui.Selection, error) {
+		t.Fatal("the preview must not open with --no-pick")
+		return nil, nil
+	}
+
+	err := h.run("implement", "rate-limit-api", "--resume", "--no-pick")
+
+	require.Error(t, err)
+	assert.Contains(t, err.Error(), "not a git repository")
+}
+
+func TestImplementResumeNeedsARun(t *testing.T) {
+	t.Parallel()
+	h := newHarness(t)
+	h.mustRun("init")
+	h.designedChange()
+
+	err := h.run("implement", "rate-limit-api", "--resume")
+
+	require.Error(t, err)
+	assert.Contains(t, err.Error(), "has no run to resume")
+}
+
+func TestImplementNoPickSkipsPreview(t *testing.T) {
+	t.Parallel()
+	h := newHarness(t)
+	h.mustRun("init")
+	h.designedChange()
+	fake := &fakeAdapter{}
+	h.adapter = fake
+	h.preview = func(context.Context, tui.PickOptions) (*tui.Selection, error) {
+		t.Fatal("the preview must not open with --no-pick")
+		return nil, nil
+	}
+
+	h.mustRun("implement", "rate-limit-api", "--no-pick")
+
+	assert.Contains(t, fake.req.Prompt, "Add the rate_limits table")
+}
+
+func TestImplementPrintSkipsPreview(t *testing.T) {
+	t.Parallel()
+	h := newHarness(t)
+	h.mustRun("init")
+	h.designedChange()
+	h.preview = func(context.Context, tui.PickOptions) (*tui.Selection, error) {
+		t.Fatal("the preview must not open with --print")
+		return nil, nil
+	}
+
+	out := h.mustRun("implement", "rate-limit-api", "--print")
+
+	assert.Contains(t, out, "Implement phase 1 of the change")
 }
 
 func TestImplementReportsHarnessExit(t *testing.T) {
@@ -221,10 +439,17 @@ func TestStatusPrintsResumeCommand(t *testing.T) {
 	run.Status = orchestrate.Stopped
 	run.StopReason = "max rounds (3) reached"
 	run.Worktree = h.path(".good-vibes", "worktrees", "rate-limit-api")
+	run.Roles = &orchestrate.Roles{
+		Worker:    orchestrate.Role{Harness: "claude", Model: "opus"},
+		Reviewers: []orchestrate.Role{{Harness: "opencode", Tier: "mid"}},
+		MaxRounds: 3,
+	}
 	require.NoError(t, store.Save(run))
 
 	out := h.mustRun("status", "rate-limit-api")
 	assert.Contains(t, out, "resume: good-vibes implement rate-limit-api --run "+run.ID)
+	assert.Contains(t, out, "worker: claude@opus")
+	assert.Contains(t, out, "reviewer 1: opencode:mid")
 }
 
 func TestImplementRejectsUnknownMode(t *testing.T) {
@@ -281,4 +506,75 @@ func TestImplementRequiresDesign(t *testing.T) {
 	err := h.run("implement", "rate-limit-api", "--print")
 	require.Error(t, err)
 	assert.Contains(t, err.Error(), "run `good-vibes design rate-limit-api`")
+}
+
+func TestImplementPrintPickedRoles(t *testing.T) {
+	t.Parallel()
+	h := newHarness(t)
+	h.mustRun("init")
+	h.designedChange()
+
+	out := h.mustRun(
+		"implement", "rate-limit-api",
+		"--mode", "balanced",
+		"--worker", "claude@claude-opus-4-1",
+		"--reviewer", "opencode@anthropic/claude-sonnet-4.5",
+		"--print",
+	)
+
+	assert.Contains(t, out, "worker claude@claude-opus-4-1")
+	assert.Contains(t, out, "reviewer 1 opencode@anthropic/claude-sonnet-4.5")
+	assert.Contains(t, out, "ui plain")
+	assert.Contains(t, out, "max rounds 3")
+}
+
+func TestImplementPrintWithoutReviewers(t *testing.T) {
+	t.Parallel()
+	h := newHarness(t)
+	h.mustRun("init")
+	h.designedChange()
+
+	out := h.mustRun("implement", "rate-limit-api", "--mode", "balanced", "--no-reviewers", "--print")
+
+	assert.Contains(t, out, "worker claude:mid")
+	assert.NotContains(t, out, "reviewer 1")
+}
+
+func TestImplementRoleFlagsNeedMode(t *testing.T) {
+	t.Parallel()
+	h := newHarness(t)
+	h.mustRun("init")
+	h.designedChange()
+
+	err := h.run("implement", "rate-limit-api", "--worker", "claude@opus")
+	require.Error(t, err)
+	assert.Contains(t, err.Error(), "need an orchestrated mode")
+}
+
+func TestImplementResumeRejectsRoleFlags(t *testing.T) {
+	t.Parallel()
+	h := newHarness(t)
+	h.mustRun("init")
+	h.designedChange()
+
+	store := orchestrate.NewStore(h.dir)
+	run, err := store.New("rate-limit-api", "balanced", fixedNow)
+	require.NoError(t, err)
+	run.Status = orchestrate.Stopped
+	require.NoError(t, store.Save(run))
+
+	err = h.run("implement", "rate-limit-api", "--run", run.ID, "--worker", "claude@opus")
+	require.Error(t, err)
+	assert.Contains(t, err.Error(), "phase prompt")
+}
+
+func TestImplementRejectsBadReviewer(t *testing.T) {
+	t.Parallel()
+	h := newHarness(t)
+	h.mustRun("init")
+	h.designedChange()
+
+	err := h.run("implement", "rate-limit-api", "--mode", "balanced", "--reviewer", "claude@", "--print")
+	require.Error(t, err)
+	assert.Contains(t, err.Error(), "no model")
 }

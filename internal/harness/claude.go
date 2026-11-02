@@ -1,6 +1,19 @@
 package harness
 
-import "context"
+import (
+	"context"
+	"slices"
+)
+
+// claudeModels is the built-in model list. Claude Code has no list command, so
+// discovery uses this list and the config tiers and free-text entry cover any
+// model it misses.
+var claudeModels = []string{
+	"claude-opus-4-5",
+	"claude-sonnet-4-5",
+	"claude-haiku-4-5",
+	"claude-opus-4-1",
+}
 
 // claudeAdapter runs Claude Code. The prompt is a positional argument; in
 // interactive mode that opens a session, and in batch mode `-p` prints and
@@ -26,6 +39,12 @@ func (claudeAdapter) Run(ctx context.Context, req Request) (Result, error) {
 func (claudeAdapter) Start(req Request) (Command, error) {
 	req.Mode = Interactive
 	return Command{Bin: "claude", Args: claudeArgs(req, "")}, nil
+}
+
+// Models returns the built-in Claude model list. It needs no CLI or network
+// call, so discovery stays fast.
+func (claudeAdapter) Models(context.Context) ([]string, error) {
+	return slices.Clone(claudeModels), nil
 }
 
 // claudeArgs builds the argv for a session. An empty prompt starts the

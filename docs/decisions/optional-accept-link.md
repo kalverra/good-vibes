@@ -8,7 +8,7 @@ last_verified: "2026-11-01"
 
 # Make the acceptance link optional
 
-## Why
+## Context
 
 `good-vibes accept` refuses to run without `--in`, and the value must be an `http(s)` URL. Many proposals are accepted
 in conversation, in a meeting, or by a single maintainer, so there is no review link to record.
@@ -16,10 +16,12 @@ in conversation, in a meeting, or by a single maintainer, so there is no review 
 Today the command has no valid input for that case. People either leave the proposal unaccepted, paste a placeholder
 URL, or edit the front matter by hand, as happened when this change was accepted.
 
-## Problem
-
 The tool demands an audit field that often does not exist. The result is missing or false acceptance data, and the
 accept flow cannot record the common case of a linkless acceptance.
+
+## Goals and non-goals
+
+Allow accepting proposals without requiring a review URL. Non-goals: removing the acceptance step or signer requirement.
 
 ## Decision
 

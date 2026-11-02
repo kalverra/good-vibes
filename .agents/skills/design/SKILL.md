@@ -11,9 +11,12 @@ The design says how the change works. The TODO section says what to do, in order
 
 1. Run `good-vibes design <slug>` to scaffold `changes/<slug>/design.md`.
 2. Fill the sections:
-   - **Context** — what exists today, and what constrains the change.
-   - **Approach** — modules touched, data flow, trade-offs. Name the seams.
-   - **Risks** — what could break, and how we would notice.
+   - **Context** — technical codebase context: packages, seams, invariants, and constraints. Do not repeat the
+     proposal's pitch.
+   - **Approach** — module seams, interfaces/types, data flow, and technical trade-offs or rejected options.
+   - **Verification** — complete end-to-end checks, integration scenarios, edge cases, and behavioral verification.
+     Collapse standard test/lint commands into one line.
+   - **Risks** — what could break, failure modes, and how we would notice.
 3. Write the TODO:
    - One `### Phase N: Name` per step that leaves the repo green.
    - Tasks are concrete: one file, one migration, one test.
@@ -25,7 +28,6 @@ The design says how the change works. The TODO section says what to do, in order
 
 - Phases run in sequence. Do not plan parallel work.
 - Do not tick checkboxes. The implement flow owns them.
-- If the design grows past a page, the change is too big. Split it.
 - Tasks may wrap. The Markdown formatter reflows long lines, and the TODO parser reads indented continuation lines as
   part of the task.
 - Code in the design is a sketch. Keep it short enough to stay true.

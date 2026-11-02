@@ -1,0 +1,275 @@
+package tui
+
+import (
+	"fmt"
+	"strings"
+	"time"
+
+	"github.com/kalverra/good-vibes/internal/orchestrate"
+)
+
+// apply folds one event into the model.
+func (m *dashModel) apply(event orchestrate.Event) {
+	m.applyPosition(event)
+	switch event.Kind {
+	case orchestrate.EventRunStarted, orchestrate.EventRoles, orchestrate.EventPhaseStarted:
+		m.applyLineup(event)
+	case orchestrate.EventTaskStarted, orchestrate.EventWorkerStarted, orchestrate.EventWorkerDone,
+		orchestrate.EventVerifyStarted, orchestrate.EventVerifyDone,
+		orchestrate.EventReviewStarted, orchestrate.EventReviewDone,
+		orchestrate.EventApproved, orchestrate.EventFeedback:
+		m.applyTask(event)
+	case orchestrate.EventHandoffStart, orchestrate.EventHandoffDone:
+		m.applyHandoff(event)
+	case orchestrate.EventStopped, orchestrate.EventDone:
+		m.applyFinish(event)
+	case orchestrate.EventLog:
+		m.pushLog(event.Detail, event.Log)
+	}
+}
+
+// applyPosition updates the fields every event carries.
+func (m *dashModel) applyPosition(event orchestrate.Event) {
+	if event.Change != "" {
+		m.change = event.Change
+	}
+	if event.Mode != "" {
+		m.mode = event.Mode
+	}
+	if event.Phase != 0 {
+		m.phase = event.Phase
+	}
+	if event.PhaseName != "" {
+		m.phaseName = event.PhaseName
+	}
+	if event.Task != 0 {
+		m.task = event.Task
+	}
+	if event.TaskText != "" {
+		m.taskText = event.TaskText
+	}
+	if event.Round != 0 {
+		m.round = event.Round
+	}
+	if event.MaxRounds != 0 {
+		m.maxRounds = event.MaxRounds
+	}
+	if !event.Roles.Worker.IsZero() {
+		reset := event.Kind == orchestrate.EventPhaseStarted ||
+			event.Kind == orchestrate.EventRoles ||
+			event.Kind == orchestrate.EventRunStarted
+		m.setRoles(event.Roles, reset)
+	}
+}
+
+// applyLineup handles a run, agent, or phase change.
+func (m *dashModel) applyLineup(event orchestrate.Event) {
+	switch event.Kind {
+	case orchestrate.EventRunStarted:
+		m.pushLog("gv", "run started · "+rolesSummary(event.Roles))
+	case orchestrate.EventRoles:
+		m.pushLog("gv", "agents changed · "+rolesSummary(event.Roles))
+	case orchestrate.EventPhaseStarted:
+		m.pushLog("gv", "phase started · "+PhaseLabel(event.Phase, event.PhaseName))
+	}
+}
+
+// applyTask handles one step of a task.
+func (m *dashModel) applyTask(event orchestrate.Event) {
+	switch event.Kind {
+	case orchestrate.EventTaskStarted:
+		m.resetAgents()
+		m.stage = stageWorker
+		m.verify = ""
+		m.passing = -1
+	case orchestrate.EventWorkerStarted:
+		m.setAgent(event.Agent, orchestrate.AgentWorking, event.Detail)
+		m.stage = stageWorker
+		m.passing = -1
+	case orchestrate.EventWorkerDone:
+		m.setAgent(event.Agent, orchestrate.AgentPassed, event.Detail)
+		m.startPassing(0)
+	case orchestrate.EventVerifyStarted:
+		m.stage = stageVerify
+		m.verify = "running"
+		m.startPassing(0)
+	case orchestrate.EventVerifyDone:
+		m.applyVerify(event)
+	case orchestrate.EventReviewStarted:
+		m.setAgent(event.Agent, orchestrate.AgentWorking, event.Detail)
+		m.stage = stageReview
+		m.startPassing(1)
+	case orchestrate.EventReviewDone:
+		m.applyReview(event)
+	case orchestrate.EventApproved:
+		m.stage = stageApproved
+		m.resetAgentsToPassed()
+		m.startPassing(2)
+		m.pushLog("gv", "task approved")
+	case orchestrate.EventFeedback:
+		m.stage = stageWorker
+		m.verify = event.Verify
+		m.passing = -1
+		m.pushLog("gv", fmt.Sprintf("round %d did not pass; sending feedback", m.round))
+	}
+}
+
+// applyVerify records a verify result and moves the pipeline.
+func (m *dashModel) applyVerify(event orchestrate.Event) {
+	m.verify = event.Verify
+	if strings.HasPrefix(event.Verify, "failed") {
+		m.stage = stageVerify
+		m.pushLog("gv", "verify failed")
+		return
+	}
+	m.stage = stageReview
+	m.pushLog("gv", "verify passed")
+	m.startPassing(1)
+}
+
+// applyReview records one reviewer's verdict.
+func (m *dashModel) applyReview(event orchestrate.Event) {
+	m.setAgent(event.Agent, event.State, "")
+	m.setFindings(event.Agent, event.Blockers, event.Nits, event.Detail)
+	switch event.State {
+	case orchestrate.AgentPassed:
+		m.pushLog(fmt.Sprintf("reviewer-%d", event.Agent), "approved")
+	case orchestrate.AgentFailed:
+		m.pushLog(fmt.Sprintf("reviewer-%d", event.Agent),
+			fmt.Sprintf("%d blocker(s)", event.Blockers))
+	}
+	if event.State == orchestrate.AgentPassed && m.allReviewersPassed() {
+		m.stage = stageApproved
+		m.startPassing(2)
+	}
+	if event.State == orchestrate.AgentFailed {
+		m.stage = stageReview
+		m.passing = -1
+	}
+}
+
+// applyHandoff handles the phase-end handoff.
+func (m *dashModel) applyHandoff(event orchestrate.Event) {
+	switch event.Kind {
+	case orchestrate.EventHandoffStart:
+		m.stage = stageHandoff
+		m.passing = -1
+		m.pushLog("gv", "writing the phase handoff")
+	case orchestrate.EventHandoffDone:
+		m.stage = stageApproved
+		m.pushLog("gv", "handoff written")
+	}
+}
+
+// applyFinish handles a stopped or finished run.
+func (m *dashModel) applyFinish(event orchestrate.Event) {
+	switch event.Kind {
+	case orchestrate.EventStopped:
+		m.stopped = true
+		m.finished = true
+		m.stopReason = event.Detail
+		m.stage = stageFailed
+		m.passing = -1
+		m.pushLog("gv", "stopped · "+event.Detail)
+	case orchestrate.EventDone:
+		m.finished = true
+		m.stage = stageApproved
+		m.passing = -1
+		m.pushLog("gv", "run complete")
+	}
+}
+
+// setAgent records one agent's state and detail.
+func (m *dashModel) setAgent(index int, state orchestrate.AgentState, detail string) {
+	for i := range m.agents {
+		if m.agents[i].index != index {
+			continue
+		}
+		m.agents[i].state = state
+		if detail != "" {
+			m.agents[i].detail = detail
+		}
+		switch state {
+		case orchestrate.AgentWorking:
+			m.agents[i].started = m.now()
+		case orchestrate.AgentPassed, orchestrate.AgentFailed, orchestrate.AgentBlocked:
+			m.agents[i].finished = m.now()
+		}
+	}
+}
+
+// setFindings records a reviewer's counts.
+func (m *dashModel) setFindings(index, blockers, nits int, detail string) {
+	for i := range m.agents {
+		if m.agents[i].index == index {
+			m.agents[i].blockers = blockers
+			m.agents[i].nits = nits
+			if detail != "" {
+				m.agents[i].detail = detail
+			}
+		}
+	}
+}
+
+// resetAgents returns every card to idle.
+func (m *dashModel) resetAgents() {
+	for i := range m.agents {
+		m.agents[i].state = orchestrate.AgentIdle
+		m.agents[i].detail = ""
+		m.agents[i].started = time.Time{}
+		m.agents[i].finished = time.Time{}
+		m.agents[i].blockers = 0
+		m.agents[i].nits = 0
+	}
+}
+
+// resetAgentsToPassed marks the lineup as finished.
+func (m *dashModel) resetAgentsToPassed() {
+	for i := range m.agents {
+		if m.agents[i].state != orchestrate.AgentFailed {
+			m.agents[i].state = orchestrate.AgentPassed
+		}
+	}
+}
+
+// allReviewersPassed reports whether every reviewer approved.
+func (m *dashModel) allReviewersPassed() bool {
+	if len(m.agents) < 2 {
+		return true
+	}
+	for _, agent := range m.agents[1:] {
+		if agent.state != orchestrate.AgentPassed {
+			return false
+		}
+	}
+	return true
+}
+
+// startPassing starts the packet animation for one connector.
+func (m *dashModel) startPassing(index int) {
+	m.passing = index
+	m.passingAt = m.now()
+}
+
+// pushLog appends one activity line, keeping a short tail.
+func (m *dashModel) pushLog(role, text string) {
+	if strings.TrimSpace(text) == "" {
+		return
+	}
+	m.logs = append(m.logs, logLine{at: m.now(), role: role, text: text})
+	if len(m.logs) > 40 {
+		m.logs = m.logs[len(m.logs)-40:]
+	}
+}
+
+// rolesSummary renders a lineup in one activity line.
+func rolesSummary(roles orchestrate.Roles) string {
+	if roles.Worker.IsZero() {
+		return "none"
+	}
+	parts := []string{"worker " + RoleLabel(roles.Worker)}
+	for i, reviewer := range roles.Reviewers {
+		parts = append(parts, fmt.Sprintf("r%d %s", i+1, RoleLabel(reviewer)))
+	}
+	return strings.Join(parts, "  ")
+}

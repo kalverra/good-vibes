@@ -25,6 +25,10 @@ Traffic is uneven.
 
 Count requests per key.
 
+## Verification
+
+Run integration tests against Redis and simulate key contention.
+
 ## Risks
 
 Limits can be too tight.
@@ -51,13 +55,13 @@ created: 2026-10-28
 ---
 # Rate limit the API
 
-## Why
+## Context
 
-Clients hammer the API.
+Clients hammer the API. One client can starve everyone else.
 
-## Problem
+## Goals and non-goals
 
-One client can starve everyone else.
+Prevent starvation and set per-key limits. Non-goal: cross-region replication.
 
 ## Decision
 
@@ -98,6 +102,8 @@ func TestPrepareBuildsPromptForNextPhase(t *testing.T) {
 	assert.Contains(t, plan.Prompt, "- [x] Add the rate_limits table")
 	assert.Contains(t, plan.Prompt, "changes/rate-limit-api/handoffs/phase-2.md")
 	assert.Contains(t, plan.Prompt, "good-vibes check rate-limit-api")
+	assert.Contains(t, plan.Prompt, "## Proposal")
+	assert.Contains(t, plan.Prompt, "Clients hammer the API.")
 	assert.Contains(t, plan.Prompt, "Traffic is uneven.")
 	assert.Contains(t, plan.Prompt, "Storage landed.")
 	assert.Contains(t, plan.Prompt, "phase-1.md")
@@ -115,6 +121,56 @@ func TestPrepareFirstPhaseWithoutHandoff(t *testing.T) {
 	assert.Contains(t, plan.Prompt, "None. This is the first session for this change.")
 	assert.Contains(t, plan.Prompt, "changes/rate-limit-api/handoffs/phase-1.md")
 	assert.NotContains(t, plan.Prompt, "Latest handoff\n\nFrom")
+}
+
+func TestInspectReturnsNextPhase(t *testing.T) {
+	t.Parallel()
+	store, c := fixture(t, change.StatusDesigned, designText)
+	handoffPath := filepath.Join(c.HandoffsDir(), "phase-1.md")
+	require.NoError(t, fsx.WriteFile(handoffPath, []byte("# Phase 1 handoff\n\nStorage landed.\n")))
+
+	brief, err := implement.Inspect(store, defaultConfig(), "rate-limit-api")
+	require.NoError(t, err)
+
+	assert.Equal(t, "rate-limit-api", brief.Change.Slug)
+	assert.Equal(t, "Phase 2: API", brief.Phase.Name)
+	assert.Equal(t, 2, brief.Phase.Number)
+	require.Len(t, brief.Phase.Tasks, 3)
+	assert.Equal(t, "Add the limit middleware", brief.Next.Text)
+	assert.False(t, brief.Next.Done)
+	assert.Equal(t, 2, brief.Done)
+	assert.Equal(t, 5, brief.Total)
+	require.NotNil(t, brief.Handoff)
+	assert.Equal(t, "phase-1.md", brief.Handoff.Name)
+	assert.Contains(t, brief.Handoff.Body, "Storage landed.")
+
+	brief.Focus(1, 2)
+	assert.Equal(t, "Phase 1: Storage", brief.Phase.Name)
+	assert.Equal(t, "Docs: update docs/reference/schema.md", brief.Next.Text)
+
+	brief.Focus(99, 1)
+	assert.Equal(t, "Phase 1: Storage", brief.Phase.Name, "a missing phase leaves the brief alone")
+}
+
+func TestInspectRefusesDone(t *testing.T) {
+	t.Parallel()
+	design := "# Design\n\n## TODO\n\n### Phase 1: One\n- [x] task\n- [x] Docs: none (n/a)\n"
+	store, _ := fixture(t, change.StatusDesigned, design)
+
+	brief, err := implement.Inspect(store, defaultConfig(), "rate-limit-api")
+	require.Error(t, err)
+	assert.Nil(t, brief)
+	assert.Contains(t, err.Error(), "all tasks in")
+}
+
+func TestInspectRefusesInvalidDesign(t *testing.T) {
+	t.Parallel()
+	store, _ := fixture(t, change.StatusProposed, designText)
+
+	brief, err := implement.Inspect(store, defaultConfig(), "rate-limit-api")
+	require.Error(t, err)
+	assert.Nil(t, brief)
+	assert.Contains(t, err.Error(), "run `good-vibes design rate-limit-api`")
 }
 
 func TestPrepareHarnessName(t *testing.T) {

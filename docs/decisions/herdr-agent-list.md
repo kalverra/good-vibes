@@ -8,15 +8,18 @@ last_verified: "2026-10-28"
 
 # Show how to find a run's agents
 
-## Why
+## Context
 
 The Herdr guide names the agents a run creates (`gv-w-3f2a1c`, `gv-r1-3f2a1c`) but never says how to find or focus them.
 A person who comes back to a run later, or who has several runs in one Herdr session, has to guess which pane is which.
 
-## Problem
-
 The guide explains what the panes are for and how to answer a blocked turn, but not how to list the agents or find the
 one the stop reason names.
+
+## Goals and non-goals
+
+Document how to find, list, and interact with a run's helper agents in Herdr. Non-goals: modifying Herdr core command
+syntax.
 
 ## Decision
 

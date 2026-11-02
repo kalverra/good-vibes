@@ -31,14 +31,14 @@ only record it leaves; the folder is deleted.
 
 ## Steps
 
-1. **Propose.** `good-vibes propose <slug>` writes the template. Fill in Why, Problem, and Decision.
+1. **Propose.** `good-vibes propose <slug>` writes the template. Fill in Context, Goals and non-goals, and Decision.
 2. **Accept.** `good-vibes accept <slug> --by a,b [--in <url>]` records who agreed and when, plus where the review lives
    when there is a link. With `flow.require_accept` on, `design` and `implement` refuse an unaccepted change.
 3. **Design.** `good-vibes design <slug>` writes the template. Run it again once the TODO section is valid to move the
    status to `designed`.
 4. **Implement.** `good-vibes implement <slug>` starts one harness session for the next phase. The prompt carries the
-   design, the latest handoff, and that phase's tasks. Manual runs work the phases in order and update the docs each
-   phase invalidates.
+   proposal, the design, the latest handoff, and that phase's tasks. Manual runs work the phases in order and update the
+   docs each phase invalidates.
 5. **Close out.** The `close` skill reads the proposal, design, and handoffs and writes `changes/<slug>/closeout.md`. A
    person reviews it.
 6. **Done.** `good-vibes done <slug>` writes `docs/decisions/<slug>.md` from the proposal and the close-out, then
@@ -64,9 +64,10 @@ unless `--force` is passed.
 
 ## Decisions
 
-`done` copies the proposal's Why, Problem, and Decision sections into the ADR, so the decision record never drifts from
-what was agreed. It then appends the close-out's sections: Consequences, Alternatives considered, Implementation notes,
-and Follow-ups. These carry what the work taught, which the proposal could not know. Each section must exist and have
-content; "None." is enough. `done` refuses to close without a close-out unless `--force` is passed, and then writes only
-the proposal's sections. The ADR's summary is the first sentence of Decision. Its doc id is `adr-<slug>`, so it cannot
-collide with a doc named after the change; `done` refuses to run when that id is already taken.
+`done` copies the proposal's Context, Goals and non-goals, and Decision sections into the ADR, so the decision record
+never drifts from what was agreed. It then appends the close-out's sections: Consequences, Alternatives considered,
+Implementation notes, and Follow-ups. These carry what the work taught, which the proposal could not know. Each section
+must exist and have content; "None." is enough. `done` refuses to close without a close-out unless `--force` is passed,
+and then writes only the proposal's sections. The ADR's summary is the first sentence of Decision. Its doc id is
+`adr-<slug>`, so it cannot collide with a doc named after the change; `done` refuses to run when that id is already
+taken.

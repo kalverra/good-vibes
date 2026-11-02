@@ -8,7 +8,7 @@ last_verified: "2026-10-29"
 
 # Close changes into a richer ADR
 
-## Why
+## Context
 
 Every finished change leaves its working papers behind: the proposal, the design, and one handoff per phase. This repo
 has 17 archived changes and 67 Markdown files in `changes/archive/`. Nothing reads them. `status` skips the archive, the
@@ -20,10 +20,13 @@ copied from the proposal. Everything learned during implementation stays in the 
 people read: what the plan got wrong, which alternatives were rejected, what was left unresolved. The run-select
 handoffs, for example, name two deviations and a known limit on resuming older runs. Its ADR mentions none of them.
 
-## Problem
-
 Closing a change keeps everything and distills nothing. The rationale worth keeping is scattered across handoffs, and
 the copy we keep is a folder nobody reads.
+
+## Goals and non-goals
+
+Make the ADR the single authoritative record of a closed change and distill findings. Non-goals: backfilling old ADRs or
+keeping raw working papers.
 
 ## Decision
 

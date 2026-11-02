@@ -5,7 +5,7 @@ type: reference
 summary: The config layers, keys, defaults, and override rules.
 tags: [config]
 sources: ["internal/config/*.go", "internal/config/defaults.toml"]
-last_verified: 2026-11-01
+last_verified: 2026-11-02
 ---
 
 # Configuration
@@ -24,6 +24,9 @@ and the layer that supplied each one.
 
 Environment variables are upper-cased, and `__` separates sections: `GOOD_VIBES_FLOW__REQUIRE_ACCEPT=true`.
 
+On macOS the user file is `~/.config/good-vibes/config.toml`. Set `XDG_CONFIG_HOME` to use a different root. Linux
+already uses the XDG path, and Windows uses `%AppData%\good-vibes\config.toml`.
+
 ## Keys
 
 | Key | Default | Meaning |
@@ -38,22 +41,34 @@ Environment variables are upper-cased, and `__` separates sections: `GOOD_VIBES_
 | `implement.reviewer_session` | `phase` | `phase` keeps reviewer sessions for a phase; `task` starts fresh ones |
 | `implement.commit` | `checkpoint` | How a run records approved tasks: `checkpoint`, `unsigned`, `sign`, or `none` |
 | `implement.runner` | `headless` | `headless` spawns a child process per turn; `herdr` runs each agent in a pane |
+| `implement.ui` | `auto` | Run display: `auto`, `dashboard`, or `plain` |
 | `implement.herdr_split` | `right` | Direction for new agent panes: `right` or `down` |
 | `implement.call_timeout` | `30m` | Limit for one harness turn |
 | `implement.max_run_duration` | `0s` | Limit for a whole run; `0s` means none |
 | `implement.verify` | `[]` | Shell commands the binary runs after each worker turn |
+| `implement.ignore_harnesses` | `[]` | Harnesses hidden from the picker and `models` |
 | `implement.modes.<name>.*` | | Custom modes: `extends`, `worker`, `reviewers`, `max_rounds` |
 | `flow.require_accept` | `false` | Require `accepted_by` and `accepted_at` before design; `accepted_in` is optional |
+| `quality.api_key` | `""` | Artificial Analysis API key for quality and speed data; empty turns the source off |
 | `docs.root` | `docs` | Living docs folder |
 | `docs.nav` | `""` | Optional generated nav file |
 | `docs.lint.existing` | `warn` | Lint level for untouched docs |
 | `docs.lint.changed` | `error` | Lint level for docs this change touched |
 | `harness.<name>.tiers.<tier>` | `""` | Model for an abstract tier, per harness |
+| `harness.<name>.ignore` | `[]` | Model ids hidden from the picker and `models` |
 | `harness.<name>.readonly_agent` | `""` | OpenCode agent a read-only reviewer uses |
 | `harness.generic.command` | `[]` | Argv template for the generic harness |
 
 Folders must be relative and stay inside the project. Unknown keys, wrong types, bad lint levels, and escaping paths
 fail before any command runs.
+
+## Quality data
+
+Set `quality.api_key` to show Artificial Analysis Intelligence, capability, and speed data in the picker and
+`good-vibes models`. Put the key in the user config (`~/.config/good-vibes/config.toml`, mode `0600`) or export
+`GOOD_VIBES_QUALITY__API_KEY`; keep it out of a committed project file. `config show` and `config show --origin` print
+`***` instead of the key. With no key, good-vibes makes no quality request and shows no quality data. Per-provider
+prices still come from models.dev.
 
 ## Orchestrated runs
 
@@ -71,9 +86,23 @@ reviewers = ["claude:top", "claude:mid"]
 max_rounds = 5
 ```
 
-A role is `tier` or `harness:tier`. `permissions = "yolo"` skips the worker's harness permission checks and prints a
-warning; reviewers are always reset if they change the worktree. `call_timeout` bounds one turn and stops the run on
-expiry; `max_run_duration` bounds the whole run. Both stop resumably.
+A role is `harness`, `harness:tier`, or `harness@model`. A bare value that names a known harness is that harness with
+its default model; any other bare value is abstract as a tier on the worker's harness. `harness@model` bypasses the tier
+map and uses an exact model id.
+
+On a terminal, `implement` opens a start screen before the run and an agent picker at every phase boundary. The screen
+lists the configured modes, and each mode's lineup lists the configured tiers and a custom model field. `--worker`,
+`--reviewer`, and `--no-reviewers` prefill the lineup and remove the single-session option; `--no-pick` skips the start
+screen and the per-phase pickers. The chosen lineup is saved in the run state. A resume opens the screen with that saved
+lineup; changing it starts fresh conversations for the changed roles.
+
+`permissions = "yolo"` skips the worker's harness permission checks and prints a warning; reviewers are always reset if
+they change the worktree. `call_timeout` bounds one turn and stops the run on expiry; `max_run_duration` bounds the
+whole run. Both stop resumably.
+
+`implement.ui` chooses what the terminal shows: `auto` uses the live dashboard on a terminal and plain output otherwise,
+`dashboard` forces the live view, and `plain` streams runner lines and harness output. `--ui` overrides it for one run.
+The Herdr runner always defaults to plain output so its panes stay readable.
 
 `implement.runner = "herdr"` runs the worker and each reviewer as an interactive agent in a Herdr pane, inside the run
 worktree, instead of spawning child processes. It needs `HERDR_ENV=1`, so start the run inside Herdr. Run a blocked turn
@@ -110,8 +139,14 @@ top = "claude-opus-4-1"
 readonly_agent = "review"
 ```
 
-An unmapped tier falls back to the harness's own default model. OpenCode has no read-only flag, so a read-only reviewer
-needs `readonly_agent` pointing at an agent without write tools; without it the run stops with a clear error.
+An unmapped tier falls back to the harness's own default model. A role can also name an exact model with
+`harness@model`, which skips the tier map. OpenCode has no read-only flag, so a read-only reviewer needs
+`readonly_agent` pointing at an agent without write tools; without it the run stops with a clear error.
+
+good-vibes discovers the harnesses on `PATH` and the models each one can run. Tiers stay the favorites and still resolve
+preset roles; discovered models fill the rest of the picker. `harness.<name>.ignore` hides model ids and
+`implement.ignore_harnesses` hides harnesses. Both lists only hide choices: a preset or flag that names an ignored model
+or harness still resolves. Run `good-vibes models --refresh` to see the merged list and refresh the cache.
 
 The generic harness runs any command. Its argv template supports `{prompt}`, `{dir}`, `{model}`, `{session}`,
 `{permissions}`, and `{mode}`:

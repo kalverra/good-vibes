@@ -20,6 +20,9 @@ func (c *command) docsCmd() *cobra.Command {
 	cmd := &cobra.Command{
 		Use:   "docs",
 		Short: "Work with living docs",
+		Example: `good-vibes docs list
+good-vibes docs get config#keys
+good-vibes docs lint --all`,
 	}
 	cmd.AddCommand(
 		c.docsListCmd(),
@@ -46,8 +49,11 @@ func (c *command) docsListCmd() *cobra.Command {
 	var tag string
 	cmd := &cobra.Command{
 		Use:   "list",
-		Short: "List docs with their id, path, and summary",
-		Args:  cobra.NoArgs,
+		Short: "List docs with id, path, and summary",
+		Example: `good-vibes docs list
+good-vibes docs list --type runbook
+good-vibes docs list --tag cli`,
+		Args: cobra.NoArgs,
 		RunE: func(_ *cobra.Command, _ []string) error {
 			tree, _, _, err := c.docsTree()
 			if err != nil {
@@ -90,9 +96,11 @@ func (c *command) docsListCmd() *cobra.Command {
 func (c *command) docsGetCmd() *cobra.Command {
 	return &cobra.Command{
 		Use:   "get <id>[#heading]",
-		Short: "Print one doc, or one section of it",
-		Long: "Prints the doc body without its front matter. Add #heading to print a\n" +
-			"single section. Matching ignores heading case.",
+		Short: "Print one doc or one section",
+		Long: "Prints the body without front matter. Add #heading to print one section;\n" +
+			"matching ignores heading case.",
+		Example: `good-vibes docs get config
+good-vibes docs get config#keys`,
 		Args: cobra.ExactArgs(1),
 		RunE: func(_ *cobra.Command, args []string) error {
 			tree, _, _, err := c.docsTree()
@@ -126,9 +134,11 @@ func (c *command) docsLintCmd() *cobra.Command {
 	var all bool
 	cmd := &cobra.Command{
 		Use:   "lint",
-		Short: "Check doc front matter, types, sections, and sources",
-		Long: "Changed docs must pass. Docs this change did not touch are only warnings by\n" +
-			"default. Changed files come from git; --all checks every doc as changed.",
+		Short: "Check doc front matter and sources",
+		Long: "Changed docs must pass; untouched docs warn. Changed files come from git.\n" +
+			"Use --all in CI to check every doc.",
+		Example: `good-vibes docs lint
+good-vibes docs lint --all`,
 		Args: cobra.NoArgs,
 		RunE: func(_ *cobra.Command, _ []string) error {
 			tree, loaded, dir, err := c.docsTree()
@@ -195,9 +205,11 @@ func (c *command) printDocFindings(dir string, findings []docs.Finding) error {
 
 func (c *command) docsIndexCmd() *cobra.Command {
 	return &cobra.Command{
-		Use:   "index",
-		Short: "Write llms.txt and, if configured, the site nav",
-		Args:  cobra.NoArgs,
+		Use:     "index",
+		Short:   "Write the docs index",
+		Long:    "Writes docs/llms.txt and, when docs.nav is set, the site nav file.",
+		Example: `good-vibes docs index`,
+		Args:    cobra.NoArgs,
 		RunE: func(_ *cobra.Command, _ []string) error {
 			tree, loaded, dir, err := c.docsTree()
 			if err != nil {
@@ -217,9 +229,11 @@ func (c *command) docsIndexCmd() *cobra.Command {
 
 func (c *command) docsStaleCmd() *cobra.Command {
 	return &cobra.Command{
-		Use:   "stale",
-		Short: "Warn about docs whose sources changed after last_verified",
-		Args:  cobra.NoArgs,
+		Use:     "stale",
+		Short:   "Warn about docs that may be out of date",
+		Long:    "Reports docs whose sources changed after last_verified.",
+		Example: "good-vibes docs stale",
+		Args:    cobra.NoArgs,
 		RunE: func(_ *cobra.Command, _ []string) error {
 			tree, _, dir, err := c.docsTree()
 			if err != nil {
@@ -252,9 +266,12 @@ func (c *command) docsTemplateCmd() *cobra.Command {
 	var title string
 	cmd := &cobra.Command{
 		Use:   "template <type>",
-		Short: "Print a starter doc for a type",
+		Short: "Print a starter doc",
 		Long: "Prints the configured template with front matter filled, ready to save\n" +
 			"under the type's folder.",
+		Example: `good-vibes docs template reference --id retry-policy
+good-vibes docs template guide --id deploy --title "Deploy the API"
+good-vibes docs template reference --id retry-policy > docs/reference/retry-policy.md`,
 		Args: cobra.ExactArgs(1),
 		RunE: func(_ *cobra.Command, args []string) error {
 			loaded, _, err := c.load()

@@ -8,19 +8,22 @@ last_verified: "2026-10-28"
 
 # Orchestrated implementation runs
 
-## Why
+## Context
 
 The default implement flow hands one phase to one interactive session and trusts it to do everything right: implement,
 test, tick boxes, and write the handoff. A person has to watch, and the design's rules are advice, not enforcement. The
 plan calls for modes where several agents work and review a change while the binary holds the invariants, so a run can
 go for an hour and be trusted or resumed.
 
-## Problem
-
 `implement` has no mode, no worktree, no verify loop, and no reviewers. Nothing re-reads the design between tasks,
 nothing stops an agent from ticking its own boxes or committing, and a stopped session leaves no record to resume.
 Milestones 1–3 built the pieces this loop needs — TODO parsing, handoffs, harness adapters, run state, worktrees,
 checkpoints — but nothing drives them.
+
+## Goals and non-goals
+
+Implement automated worker-verify-reviewer execution loops in isolated worktrees. Non-goals: replacing single-session
+interactive implement.
 
 ## Decision
 

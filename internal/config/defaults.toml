@@ -20,6 +20,12 @@ branch_prefix = "gv/"
 # Require accepted_by and accepted_at before design or implement. accepted_in is optional; when set, it must be a URL.
 require_accept = false
 
+[quality]
+# Artificial Analysis API key for model quality and speed data. Empty turns the
+# source off. Prefer the user config or GOOD_VIBES_QUALITY__API_KEY over a
+# committed project file. `config show` redacts this value.
+api_key = ""
+
 [implement]
 # Orchestrated mode. Empty means `implement` starts one interactive session.
 # Modes: simple, balanced, intense, extreme.
@@ -36,6 +42,9 @@ commit = "checkpoint"
 # headless spawns a child process per turn. herdr runs each agent in a pane and
 # needs good-vibes to run inside Herdr.
 runner = "headless"
+# auto shows the live agent dashboard on a terminal and plain output elsewhere.
+# dashboard forces the live view; plain streams lines and harness output.
+ui = "auto"
 # Direction for new agent panes when runner = "herdr": right or down.
 herdr_split = "right"
 # One harness turn. A timeout stops the run and keeps it resumable.
@@ -45,9 +54,13 @@ max_run_duration = "0s"
 # Commands the binary runs after each worker turn. The output goes back to the
 # worker on failure.
 verify = []
+# Harnesses never to show in the picker, for example ["agy"]. Discovery still
+# probes them; the ignore list only hides choices.
+# ignore_harnesses = []
 #
 # Custom modes extend a preset one level. Fields replace the preset's, and a
-# reviewers list replaces the whole list. A role is "tier" or "harness:tier".
+# reviewers list replaces the whole list. A role is "harness", "harness:tier",
+# or "harness@model".
 # [implement.modes.review-heavy]
 # extends = "balanced"
 # worker = "top"
@@ -69,6 +82,7 @@ verify = []
 # tools.
 # [harness.opencode]
 # readonly_agent = "review"
+# ignore = ["openai/old-model"]
 
 [docs]
 # Root folder for living documentation, relative to the project root.
@@ -104,5 +118,5 @@ template = "reference.md"
 
 [docs.types.decision]
 dir = "decisions"
-required_sections = ["Why", "Problem", "Decision"]
+required_sections = ["Context", "Goals and non-goals", "Decision"]
 template = "decision.md"

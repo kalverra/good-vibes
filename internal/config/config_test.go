@@ -3,6 +3,7 @@ package config_test
 import (
 	"os"
 	"path/filepath"
+	"runtime"
 	"testing"
 
 	"github.com/stretchr/testify/assert"
@@ -22,6 +23,31 @@ func write(t *testing.T, path, content string) {
 	t.Helper()
 	require.NoError(t, os.MkdirAll(filepath.Dir(path), 0o750))
 	require.NoError(t, os.WriteFile(path, []byte(content), 0o600))
+}
+
+func TestDefaultUserPathUsesHomeDotConfigOnDarwin(t *testing.T) {
+	if runtime.GOOS != "darwin" {
+		t.Skip("the ~/.config default is macOS-only")
+	}
+	home := t.TempDir()
+	t.Setenv("HOME", home)
+	t.Setenv("XDG_CONFIG_HOME", "")
+
+	path, err := config.DefaultUserPath()
+	require.NoError(t, err)
+	assert.Equal(t, filepath.Join(home, ".config", "good-vibes", "config.toml"), path)
+}
+
+func TestDefaultUserPathUsesXDGOnDarwin(t *testing.T) {
+	if runtime.GOOS != "darwin" {
+		t.Skip("the XDG override is macOS-only")
+	}
+	dir := filepath.Join(t.TempDir(), "xdg")
+	t.Setenv("XDG_CONFIG_HOME", dir)
+
+	path, err := config.DefaultUserPath()
+	require.NoError(t, err)
+	assert.Equal(t, filepath.Join(dir, "good-vibes", "config.toml"), path)
 }
 
 func TestLoadDefaults(t *testing.T) {
@@ -122,6 +148,48 @@ command = ["my-agent", "--prompt", "{prompt}"]
 	assert.Equal(t, config.LayerProject, got.Origins["harness.generic.command"].Layer)
 }
 
+func TestLoadIgnores(t *testing.T) {
+	t.Parallel()
+	dir := t.TempDir()
+	write(t, filepath.Join(dir, config.ProjectFile), `
+[implement]
+ignore_harnesses = ["agy"]
+
+[harness.claude]
+ignore = ["claude-opus-4-1", "claude-sonnet-4-5"]
+`)
+
+	got := load(t, config.Options{Dir: dir, UserConfigPath: filepath.Join(dir, "absent.toml")})
+
+	assert.Equal(t, []string{"agy"}, got.Config.Implement.IgnoreHarnesses)
+	assert.Equal(t,
+		[]string{"claude-opus-4-1", "claude-sonnet-4-5"},
+		got.Config.Harness["claude"].Ignore,
+	)
+	assert.Equal(t, config.LayerProject, got.Origins["implement.ignore_harnesses"].Layer)
+	assert.Equal(t, config.LayerProject, got.Origins["harness.claude.ignore"].Layer)
+}
+
+func TestLoadRejectsUnknownIgnoredHarness(t *testing.T) {
+	t.Parallel()
+	dir := t.TempDir()
+	write(t, filepath.Join(dir, config.ProjectFile), "[implement]\nignore_harnesses = [\"codex\"]\n")
+
+	_, err := config.Load(config.Options{Dir: dir, UserConfigPath: filepath.Join(dir, "absent.toml")})
+	require.Error(t, err)
+	assert.Contains(t, err.Error(), "unknown harness \"codex\"")
+}
+
+func TestLoadRejectsBlankIgnore(t *testing.T) {
+	t.Parallel()
+	dir := t.TempDir()
+	write(t, filepath.Join(dir, config.ProjectFile), "[harness.claude]\nignore = [\"\"]\n")
+
+	_, err := config.Load(config.Options{Dir: dir, UserConfigPath: filepath.Join(dir, "absent.toml")})
+	require.Error(t, err)
+	assert.Contains(t, err.Error(), "harness.claude.ignore must not contain an empty entry")
+}
+
 func TestLoadAllowsNewDocTypes(t *testing.T) {
 	t.Parallel()
 	dir := t.TempDir()
@@ -167,6 +235,16 @@ func TestLoadRejectsBadHerdrSplit(t *testing.T) {
 	_, err := config.Load(config.Options{Dir: dir, UserConfigPath: filepath.Join(dir, "absent.toml")})
 	require.Error(t, err)
 	assert.Contains(t, err.Error(), "implement.herdr_split must be")
+}
+
+func TestLoadRejectsBadUI(t *testing.T) {
+	t.Parallel()
+	dir := t.TempDir()
+	write(t, filepath.Join(dir, config.ProjectFile), "[implement]\nui = \"sparkles\"\n")
+
+	_, err := config.Load(config.Options{Dir: dir, UserConfigPath: filepath.Join(dir, "absent.toml")})
+	require.Error(t, err)
+	assert.Contains(t, err.Error(), "implement.ui must be")
 }
 
 func TestLoadRejectsBadLintLevel(t *testing.T) {

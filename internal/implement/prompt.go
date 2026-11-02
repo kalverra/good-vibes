@@ -8,8 +8,8 @@ import (
 )
 
 // buildPrompt renders the text a harness session receives. The prompt carries
-// the phase tasks, the rules, the whole design, and the latest handoff.
-func buildPrompt(slug, designBody string, phase change.Phase, handoff *change.Handoff) string {
+// the phase tasks, the rules, the proposal, the design, and the latest handoff.
+func buildPrompt(slug, proposalBody, designBody string, phase change.Phase, handoff *change.Handoff) string {
 	var b strings.Builder
 	fmt.Fprintf(&b, "# Implement phase %d of the change %q\n\n", phase.Number, slug)
 	b.WriteString("You are the implementation session for this good-vibes change. Follow the\n")
@@ -33,7 +33,9 @@ func buildPrompt(slug, designBody string, phase change.Phase, handoff *change.Ha
 	b.WriteString("- Leave status and commits to the binary. Do not run `good-vibes done`")
 	b.WriteString(" or commit unless the user asks.\n")
 
-	b.WriteString("\n## Design\n\n")
+	b.WriteString("\n## Proposal\n\n")
+	b.WriteString(strings.TrimSpace(proposalBody))
+	b.WriteString("\n\n## Design\n\n")
 	b.WriteString(strings.TrimSpace(designBody))
 	b.WriteString("\n\n## Latest handoff\n\n")
 	if handoff == nil {

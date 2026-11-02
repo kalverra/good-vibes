@@ -135,8 +135,35 @@ type Starter interface {
 	Start(req Request) (Command, error)
 }
 
+// Discoverer lists the models a harness can run. Adapters that cannot list
+// their models do not implement it, and callers fall back to the config tiers.
+type Discoverer interface {
+	Models(ctx context.Context) ([]string, error)
+}
+
 // ErrUnsupported reports a harness name this release does not know.
 var ErrUnsupported = errors.New("unsupported harness")
+
+// Names lists the built-in adapter names, sorted.
+func Names() []string {
+	return []string{"agy", "claude", "generic", "opencode"}
+}
+
+// Binary returns the executable a harness runs, so discovery can probe PATH.
+// The generic adapter uses the first element of its command template.
+func Binary(name string, opts Options) (string, error) {
+	switch name {
+	case "claude", "opencode", "agy":
+		return name, nil
+	case "generic":
+		if len(opts.Command) == 0 {
+			return "", errors.New("generic harness needs harness.generic.command; set an argv template")
+		}
+		return opts.Command[0], nil
+	default:
+		return "", fmt.Errorf("%w %q", ErrUnsupported, name)
+	}
+}
 
 // Lookup returns the adapter for a configured harness name.
 func Lookup(name string, opts Options) (Adapter, error) {

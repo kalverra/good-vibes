@@ -1,12 +1,16 @@
-# Agent instructions
+# Agents
 
-This repo uses **good-vibes** for change planning. Every change moves through three steps: Propose, Design, Implement +
-Document.
+**This repo is in PoC status and can have frequent breaking changes! Breaking changes are good and encouraged if they
+increase overall quality. No need to worry about backwards compatibility!**
+
+This is the **good-vibes** project, and we use itself for development dogfooding. Every significant change moves through
+three steps: Propose, Design, Implement + Document.
 
 ## The flow
 
-1. **Propose.** A change starts in `changes/<slug>/proposal.md`. It says *why* the change is worth making and *what*
-   problem it solves. No implementation detail.
+1. **Propose.** A change starts in `changes/<slug>/proposal.md`. It explains *why* the change is worth making, sets
+   goals and non-goals, and describes the high-level direction and rationale over alternatives. Detailed file paths,
+   schemas, and signatures belong in the design.
 2. **Accept.** A person accepts the proposal with `good-vibes accept <slug> --by <names> [--in <review-url>]`. Agents do
    not accept their own proposals.
 3. **Design.** `changes/<slug>/design.md` says *how* the change works, and its `## TODO` section lists the phases and

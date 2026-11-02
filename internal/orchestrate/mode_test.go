@@ -126,3 +126,87 @@ func TestResolveCustomModeWithoutPreset(t *testing.T) {
 	assert.Empty(t, mode.Reviewers, "an explicit empty list removes reviewers")
 	assert.Equal(t, 4, mode.MaxRounds)
 }
+
+func TestParseRole(t *testing.T) {
+	t.Parallel()
+	known := map[string]bool{"claude": true, "opencode": true, "agy": true}
+
+	tests := []struct {
+		name  string
+		raw   string
+		want  orchestrate.Role
+		error string
+	}{
+		{
+			name: "bare tier",
+			raw:  "top",
+			want: orchestrate.Role{Harness: "claude", Tier: "top"},
+		},
+		{
+			name: "bare harness",
+			raw:  "opencode",
+			want: orchestrate.Role{Harness: "opencode"},
+		},
+		{
+			name: "harness and tier",
+			raw:  "opencode:fast",
+			want: orchestrate.Role{Harness: "opencode", Tier: "fast"},
+		},
+		{
+			name: "exact model",
+			raw:  "claude@claude-opus-4-1",
+			want: orchestrate.Role{Harness: "claude", Model: "claude-opus-4-1"},
+		},
+		{
+			name: "exact model with slashes",
+			raw:  "opencode@anthropic/claude-sonnet-4.5",
+			want: orchestrate.Role{Harness: "opencode", Model: "anthropic/claude-sonnet-4.5"},
+		},
+		{
+			name:  "missing model",
+			raw:   "claude@",
+			error: "no model",
+		},
+		{
+			name:  "missing tier",
+			raw:   "claude:",
+			error: "no tier",
+		},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+			got, err := orchestrate.ParseRole(tt.raw, "claude", known)
+			if tt.error != "" {
+				require.Error(t, err)
+				assert.Contains(t, err.Error(), tt.error)
+				return
+			}
+			require.NoError(t, err)
+			assert.Equal(t, tt.want, got)
+		})
+	}
+}
+
+func TestRoleString(t *testing.T) {
+	t.Parallel()
+	assert.Equal(t, "claude", orchestrate.Role{Harness: "claude"}.String())
+	assert.Equal(t, "claude:top", orchestrate.Role{Harness: "claude", Tier: "top"}.String())
+	assert.Equal(t, "claude@opus", orchestrate.Role{Harness: "claude", Model: "opus"}.String())
+}
+
+func TestRolesValidateDuplicates(t *testing.T) {
+	t.Parallel()
+	roles := orchestrate.Roles{
+		Worker:    orchestrate.Role{Harness: "claude"},
+		Reviewers: []orchestrate.Role{{Harness: "claude", Model: "opus"}, {Harness: "claude", Model: "opus"}},
+		MaxRounds: 3,
+	}
+	err := roles.Validate("balanced")
+	require.Error(t, err)
+	assert.Contains(t, err.Error(), "two reviewers")
+
+	roles.Reviewers[1] = orchestrate.Role{Harness: "claude", Tier: "mid"}
+	require.NoError(t, roles.Validate("balanced"))
+}

@@ -43,6 +43,9 @@ type Run struct {
 	Slug string `json:"slug"`
 	// Mode is the resolved mode name, for example "balanced".
 	Mode string `json:"mode"`
+	// Roles is the agent lineup for the current phase. A resumed run keeps it,
+	// even when config changed since the run started.
+	Roles *Roles `json:"roles,omitempty"`
 	// Status is running, stopped, or done.
 	Status Status `json:"status"`
 	// StopReason explains a stopped run.

@@ -148,6 +148,26 @@ func TestOpencode(t *testing.T) { //nolint:paralleltest // uses PATH
 	}, readArgs(t, binDir))
 }
 
+// TestOpencodeInteractivePrompt pins the prompt to --prompt: the interactive
+// command reads a positional argument as the directory to start in.
+func TestOpencodeInteractivePrompt(t *testing.T) { //nolint:paralleltest // uses PATH
+	requireUnix(t)
+	binDir := t.TempDir()
+	writeFake(t, binDir, "opencode", "")
+	setPath(t, binDir)
+
+	adapter, err := harness.Lookup("opencode", harness.Options{})
+	require.NoError(t, err)
+	_, err = adapter.Run(context.Background(), harness.Request{
+		Dir:         t.TempDir(),
+		Prompt:      "do the task",
+		Mode:        harness.Interactive,
+		Permissions: harness.Edit,
+	})
+	require.NoError(t, err)
+	assert.Equal(t, []string{"--prompt", "do the task"}, readArgs(t, binDir))
+}
+
 func TestOpencodeReadOnlyNeedsAgent(t *testing.T) { //nolint:paralleltest // uses PATH
 	requireUnix(t)
 	binDir := t.TempDir()
@@ -417,6 +437,70 @@ func TestSessionFromJSON(t *testing.T) { //nolint:paralleltest // uses PATH
 			assert.Equal(t, test.want, result.Session)
 		})
 	}
+}
+
+func TestOpencodeModels(t *testing.T) { //nolint:paralleltest // uses PATH
+	requireUnix(t)
+	binDir := t.TempDir()
+	writeFake(t, binDir, "opencode", `printf '%s\n' \
+		'anthropic/claude-sonnet-4.5' \
+		'' \
+		'Providers' \
+		'openai/gpt-5' \
+		'anthropic/claude-sonnet-4.5' \
+		'  spaced line  '`)
+	setPath(t, binDir)
+
+	adapter, err := harness.Lookup("opencode", harness.Options{})
+	require.NoError(t, err)
+	discoverer, ok := adapter.(harness.Discoverer)
+	require.True(t, ok, "opencode should list its models")
+	models, err := discoverer.Models(context.Background())
+	require.NoError(t, err)
+	assert.Equal(t, []string{"anthropic/claude-sonnet-4.5", "openai/gpt-5"}, models)
+	assert.Equal(t, []string{"models"}, readArgs(t, binDir))
+}
+
+func TestClaudeModelsBuiltIn(t *testing.T) {
+	t.Parallel()
+	adapter, err := harness.Lookup("claude", harness.Options{})
+	require.NoError(t, err)
+	discoverer, ok := adapter.(harness.Discoverer)
+	require.True(t, ok, "claude should list its built-in models")
+	models, err := discoverer.Models(context.Background())
+	require.NoError(t, err)
+	assert.NotEmpty(t, models)
+	assert.Contains(t, models, "claude-opus-4-5")
+}
+
+func TestHarnessesWithoutDiscoverer(t *testing.T) {
+	t.Parallel()
+	for _, name := range []string{"agy", "generic"} {
+		adapter, err := harness.Lookup(name, harness.Options{Command: []string{"agent", "{prompt}"}})
+		require.NoError(t, err)
+		_, ok := adapter.(harness.Discoverer)
+		assert.False(t, ok, "%s should not claim to list models", name)
+	}
+}
+
+func TestBinary(t *testing.T) {
+	t.Parallel()
+	for _, name := range []string{"claude", "opencode", "agy"} {
+		got, err := harness.Binary(name, harness.Options{})
+		require.NoError(t, err)
+		assert.Equal(t, name, got)
+	}
+
+	got, err := harness.Binary("generic", harness.Options{Command: []string{"my-agent", "{prompt}"}})
+	require.NoError(t, err)
+	assert.Equal(t, "my-agent", got)
+
+	_, err = harness.Binary("generic", harness.Options{})
+	require.Error(t, err)
+	assert.Contains(t, err.Error(), "harness.generic.command")
+
+	_, err = harness.Binary("codex", harness.Options{})
+	require.ErrorIs(t, err, harness.ErrUnsupported)
 }
 
 // requireUnix skips tests that use a shell script as a fake harness.

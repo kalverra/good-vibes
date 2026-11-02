@@ -10,11 +10,13 @@ func (c *command) checkCmd() *cobra.Command {
 	var fast bool
 	cmd := &cobra.Command{
 		Use:   "check [slug]",
-		Short: "Validate proposals, designs, the Docs rule, and living docs",
-		Long: "Checks one change, or every active change. Also checks living docs and\n" +
-			"warns about stale sources and an out-of-date llms.txt. Exits non-zero when\n" +
-			"an error is found. Warnings are reported but do not fail the command.\n\n" +
-			"--fast skips the git-based stale scan and the index check, for a commit hook.",
+		Short: "Check proposals, designs, and living docs",
+		Long: "Checks one change, or every active change, plus living docs. Exits non-zero\n" +
+			"on errors; warnings are printed but pass. --fast skips the git stale scan\n" +
+			"and index check for a commit hook.",
+		Example: `good-vibes check
+good-vibes check rate-limit-api
+good-vibes check --fast`,
 		Args: cobra.MaximumNArgs(1),
 		RunE: func(_ *cobra.Command, args []string) error {
 			loaded, dir, err := c.load()

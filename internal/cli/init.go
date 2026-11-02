@@ -34,8 +34,11 @@ func (c *command) initCmd() *cobra.Command {
 	cmd := &cobra.Command{
 		Use:   "init",
 		Short: "Set up good-vibes in a repository",
-		Long: "Writes good-vibes.toml, AGENTS.md, the agent skills, and the changes and\n" +
-			"docs folders. Existing files are left alone unless --force is set.",
+		Long: "Writes good-vibes.toml, AGENTS.md, the agent skills, and the changes and docs\n" +
+			"folders. Existing files are skipped unless --force is set.",
+		Example: `good-vibes init
+good-vibes init --harness claude --site mkdocs
+good-vibes init --force`,
 		Args: cobra.NoArgs,
 		RunE: func(_ *cobra.Command, _ []string) error {
 			return c.runInit(harnesses, site, force)

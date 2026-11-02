@@ -66,6 +66,14 @@ it. A second assertion compares the embedded config with the root one so the two
 Trade-offs: the reflow pass rewrites line breaks in prose, so it lands alone before behavior changes; `MD025` keeps the
 duplicate title instead of changing the docs schema; the guard test can skip locally, which CI covers.
 
+## Verification
+
+Run rumdl linter checks across all docs and templates:
+
+```sh
+rumdl check
+```
+
 ## Risks
 
 - The corpus pass rewrites 55 files and hides `git blame` behind whitespace. Land it in Phase 1 alone, with no other

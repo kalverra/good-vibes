@@ -8,7 +8,7 @@ last_verified: "2026-10-28"
 
 # Choose which run to resume
 
-## Why
+## Context
 
 `good-vibes implement <slug> --resume` always takes the newest run for a change. Runs outlive the loop that made them: a
 change can be worked again after a run closes, a stopped run is the only record of what a worker tried, and a repaired
@@ -19,10 +19,13 @@ every run's state, transcripts, and checkpoints are still on disk.
 continue a run other than the newest. The only workaround is to edit or delete files under `.good-vibes/runs`, which the
 docs discourage.
 
-## Problem
-
 The run id is the only stable name for a run, and `implement --resume` does not accept it. A person cannot pick which
 run continues.
+
+## Goals and non-goals
+
+Support resuming a run by specific ID when multiple runs exist for a change. Non-goals: merging or reconciling divergent
+runs.
 
 ## Decision
 

@@ -8,17 +8,20 @@ last_verified: "2026-10-28"
 
 # Site starters and a Pages workflow
 
-## Why
+## Context
 
 good-vibes keeps living docs as plain CommonMark so any static site generator can publish them. But a team still has to
 pick a generator, wire its content folder to `docs/`, and write a GitHub Pages workflow before the docs are online. That
 setup is the same in every repo, and getting it wrong is easy: the site builds from the wrong folder, the workflow lacks
 the Pages permissions, or the generated site is committed.
 
-## Problem
-
 `good-vibes init` creates the docs tree but nothing that publishes it. There is no supported path from a fresh project
 to a live docs site, and no reference for how the front matter maps onto a generator.
+
+## Goals and non-goals
+
+Scaffold documentation site configurations and GitHub Pages publishing workflows. Non-goals: creating custom site
+themes.
 
 ## Decision
 
