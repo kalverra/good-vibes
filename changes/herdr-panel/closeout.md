@@ -53,9 +53,9 @@ app-side state the feed cannot fully see, and both would get simpler with per-la
   file from a future app release looks like a hand edit until it joins that list.
 - With `herdr.app = "ask"` and a mod that is already current, the offer is skipped but the key stays `ask`, so the auto
   runner stays `headless` until someone runs `good-vibes herdr setup`.
-- `place: none` means the mod adds no block of its own. A fresh install claims its `workspace.panels` slot, but the
-  panel stays invisible until the active layout has a `good-vibes` block in its panel stack and the tab bar offers a
-  button. Setup does not edit layouts.
+- `place: none` means the mod adds no block of its own. A fresh install has no block in the layout, so the panel stays
+  invisible until one is added; the mod claims its `workspace.panels` slot the first time the panel shows. Setup does
+  not edit layouts.
 - The design's live app checks were only partly done. `herdr-app check` covers loading and rendering, and spaces were
   driven from a fixture, but no run used the panel end to end with the matching binary.
 

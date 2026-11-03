@@ -87,8 +87,8 @@ changes through the app with the core runner, and the panel is the part that kee
   the person's yes.
 - Accepting proposals or closing changes from the panel. Those are a person's decisions made with `good-vibes accept`
   and `good-vibes done`; the panel may show the command but does not run it.
-- Shipping layouts, themes, or key bindings. The panel docks itself into the person's layout once; where it lives after
-  that is the person's choice.
+- Shipping layouts, themes, or key bindings. The panel is one block in a layout's side stack; where it lives and which
+  tab-bar button shows it are the person's choice.
 - Support in the older `herdr` multiplexer. It has no mod system. Its sidebar reports stay as they are.
 - Remote Herdr machines. Runs still need a local worktree.
 

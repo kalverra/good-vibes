@@ -77,9 +77,10 @@ panels are wired:
 { "id": "good-vibes", "type": "block", "content": { "mod": "good-vibes" } }
 ```
 
-Setup installs the mod and claims its place in the panel list (`workspace.panels`); the layout still decides where the
-block sits, and the panel choice is remembered per space. The panel is a view over `good-vibes status --json` and
-Herdr's own live data. It never reads a design or a run file itself, so it cannot disagree with the binary.
+Setup installs the mod. The panel claims its place in the panel list (`workspace.panels`) once it first shows; the
+layout still decides where the block sits, and the panel choice is remembered per space. The panel is a view over
+`good-vibes status --json` and Herdr's own live data. It never reads a design or a run file itself, so it cannot
+disagree with the binary.
 
 The panel finds every good-vibes project with an open space, plus any project with a live run, and draws them together.
 When it finds more than one, the list groups changes under each project name.
