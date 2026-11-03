@@ -400,12 +400,7 @@ func (l *lane) task(
 			return err
 		}
 
-		l.observe(EventVerifyStarted, nil)
-		verification := l.runVerify(ctx, global, reviewScopeTask)
-		l.lastVerify = verification
-		l.observe(EventVerifyDone, func(event *Event) {
-			event.Verify = l.cur().Verify
-		})
+		verification := l.verifyAttempt(ctx, global, reviewScopeTask)
 		if !verification.Passed {
 			l.r.report("verify failed: %s", verification.Failed)
 			l.failAttempt(task.Text, verification, nil)
@@ -683,37 +678,17 @@ func (l *lane) phaseFixTurn(ctx context.Context, phase change.Phase) (bool, erro
 
 	l.beginTask()
 	defer l.clearTask()
-	l.observe(EventWorkerStarted, func(event *Event) {
-		event.Agent = 0
-		event.AgentRole = l.lineup().Worker
-		event.State = AgentWorking
-		event.Detail = fmt.Sprintf("phase %d review fix, round %d", phase.Number, l.cur().Round)
-	})
-	if err := l.runWorker(
+	if err := l.workerAttempt(
 		ctx,
 		prompt,
 		fmt.Sprintf("worker-p%d-review-r%d.log", phase.Number, l.cur().Round),
+		fmt.Sprintf("phase %d review fix, round %d", phase.Number, l.cur().Round),
+		design.Body,
 	); err != nil {
 		return false, err
 	}
-	l.observe(EventWorkerDone, func(event *Event) {
-		event.Agent = 0
-		event.AgentRole = l.lineup().Worker
-		event.State = AgentPassed
-	})
-	if err := l.revertAgentTicks(design.Body, design.Path); err != nil {
-		return false, err
-	}
-	if err := l.restoreBranch(); err != nil {
-		return false, err
-	}
 
-	l.observe(EventVerifyStarted, nil)
-	verification := l.runVerify(ctx, 0, reviewScopePhase)
-	l.lastVerify = verification
-	l.observe(EventVerifyDone, func(event *Event) {
-		event.Verify = l.cur().Verify
-	})
+	verification := l.verifyAttempt(ctx, 0, reviewScopePhase)
 	if !verification.Passed {
 		l.r.report("verify failed: %s", verification.Failed)
 		l.failAttempt(phaseReviewLabel(phase), verification, nil)
@@ -1005,14 +980,26 @@ func (l *lane) workerTurn(
 		DesignPath: filepath.Join(l.changes.Dir(l.r.opts.Slug), change.DesignFile),
 		Siblings:   siblings,
 	})
-	name := fmt.Sprintf("worker-p%d-t%d-r%d.log", phase.Number, global, l.cur().Round)
+	return l.workerAttempt(
+		ctx,
+		prompt,
+		fmt.Sprintf("worker-p%d-t%d-r%d.log", phase.Number, global, l.cur().Round),
+		fmt.Sprintf("round %d", l.cur().Round),
+		designBody,
+	)
+}
+
+// workerAttempt runs one worker turn with its events, then resets anything the
+// worker did that only the binary may do. Tasks, phase review fixes, and
+// integration rounds all start an attempt this way.
+func (l *lane) workerAttempt(ctx context.Context, prompt, logName, detail, designBefore string) error {
 	l.observe(EventWorkerStarted, func(event *Event) {
 		event.Agent = 0
 		event.AgentRole = l.lineup().Worker
 		event.State = AgentWorking
-		event.Detail = fmt.Sprintf("round %d", l.cur().Round)
+		event.Detail = detail
 	})
-	if err := l.runWorker(ctx, prompt, name); err != nil {
+	if err := l.runWorker(ctx, prompt, logName); err != nil {
 		return err
 	}
 	l.observe(EventWorkerDone, func(event *Event) {
@@ -1020,7 +1007,19 @@ func (l *lane) workerTurn(
 		event.AgentRole = l.lineup().Worker
 		event.State = AgentPassed
 	})
-	return l.afterTurn(designBody)
+	return l.afterTurn(designBefore)
+}
+
+// verifyAttempt runs verify with its events and keeps the result for the
+// reviewers and the handoff.
+func (l *lane) verifyAttempt(ctx context.Context, global int, scope string) VerifyResult {
+	l.observe(EventVerifyStarted, nil)
+	verification := l.runVerify(ctx, global, scope)
+	l.lastVerify = verification
+	l.observe(EventVerifyDone, func(event *Event) {
+		event.Verify = l.cur().Verify
+	})
+	return verification
 }
 
 // resolveAdapters looks up a group lane's worker and reviewer adapters and
