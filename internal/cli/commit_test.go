@@ -59,6 +59,158 @@ func checkpointedRun(t *testing.T, h *harness) (base string, run *orchestrate.Ru
 	return base, run
 }
 
+const landingProposal = `---
+slug: rate-limit-api
+status: designed
+created: "2026-10-28"
+---
+# Rate limit the API
+
+## Context
+
+Clients hammer the API.
+
+## Goals and non-goals
+
+Add per-key limits.
+
+## Decision
+
+Add per-key limits.
+`
+
+const landingDesign = `# Design: Rate limit the API
+
+## Context
+
+Traffic is uneven.
+
+## Approach
+
+Count per key.
+
+## Verification
+
+Integration test.
+
+## Risks
+
+Limits can be too tight.
+
+## TODO
+
+### Phase 1: Storage
+
+- [ ] First task
+- [ ] Docs: none (test)
+`
+
+// finishedWorktreeRun creates a project with a done run whose worktree has
+// all tasks ticked and a phase handoff.
+func finishedWorktreeRun(t *testing.T, h *harness) (base string, run *orchestrate.Run) {
+	t.Helper()
+	h.mustRun("init")
+	require.NoError(t, fsx.WriteFile(
+		h.path("changes", "rate-limit-api", "proposal.md"),
+		[]byte(landingProposal),
+	))
+	require.NoError(t, fsx.WriteFile(
+		h.path("changes", "rate-limit-api", "design.md"),
+		[]byte(landingDesign),
+	))
+	h.git("init", "-q")
+	h.git("add", "-A")
+	h.git("commit", "-q", "-m", "base")
+	base = gitIn(t, h.dir, "rev-parse", "HEAD")
+
+	store := orchestrate.NewStore(h.dir)
+	store.Now = func() time.Time { return fixedNow }
+	run, err := store.New("rate-limit-api", "balanced", fixedNow)
+	require.NoError(t, err)
+	run.Branch = "rate-limit-api"
+	run.Base = base
+	run.Status = orchestrate.Done
+	worktreeDir := h.path(".good-vibes", "worktrees", "rate-limit-api")
+	worktree, err := gitx.New(h.dir).EnsureWorktree(worktreeDir, run.Branch, base)
+	require.NoError(t, err)
+	run.Worktree = worktreeDir
+
+	require.NoError(t, fsx.WriteFile(
+		filepath.Join(worktreeDir, "changes", "rate-limit-api", "proposal.md"),
+		[]byte(strings.Replace(landingProposal, "status: designed", "status: implementing", 1)),
+	))
+	require.NoError(t, fsx.WriteFile(
+		filepath.Join(worktreeDir, "changes", "rate-limit-api", "design.md"),
+		[]byte(strings.ReplaceAll(landingDesign, "- [ ]", "- [x]")),
+	))
+	require.NoError(t, fsx.WriteFile(
+		filepath.Join(worktreeDir, "changes", "rate-limit-api", "handoffs", "phase-1.md"),
+		[]byte("# Phase 1: Storage\n\n## Done\n\nWork landed.\n"),
+	))
+	require.NoError(t, fsx.WriteFile(filepath.Join(worktreeDir, "work.txt"), []byte("work\n")))
+
+	snapshot, err := worktree.Snapshot("refs/good-vibes/rate-limit-api/task-1", "First task")
+	require.NoError(t, err)
+	run.Checkpoints = []orchestrate.Checkpoint{{
+		Name: "task-1", Ref: snapshot.Ref, Commit: snapshot.Commit, Tree: snapshot.Tree,
+		Phase: 1, PhaseName: "Storage", Task: 1, Message: "First task",
+		At: fixedNow.Format(time.RFC3339),
+	}}
+	require.NoError(t, store.Save(run))
+	return base, run
+}
+
+// readTestFile reads a test file.
+func readTestFile(t *testing.T, path string) string {
+	t.Helper()
+	content, err := os.ReadFile(path) //nolint:gosec // test temp dir
+	require.NoError(t, err)
+	return string(content)
+}
+
+func TestCommitMergeLandsBranch(t *testing.T) {
+	t.Parallel()
+	h := newHarness(t)
+	base, run := finishedWorktreeRun(t, h)
+
+	out := h.mustRun("commit", "rate-limit-api", "--merge")
+
+	assert.Contains(t, out, "merged rate-limit-api into")
+	assert.NoDirExists(t, run.Worktree, "the finished worktree is removed")
+	assert.Equal(t, "First task", gitIn(t, h.dir, "log", "--format=%s", base+"..HEAD"))
+	assert.NotContains(t, readTestFile(t, h.path("changes", "rate-limit-api", "design.md")), "- [ ]")
+	assert.Contains(t, readTestFile(t, h.path("changes", "rate-limit-api", "design.md")), "- [x] First task")
+	assert.FileExists(t, h.path("changes", "rate-limit-api", "handoffs", "phase-1.md"))
+	assert.FileExists(t, h.path("work.txt"))
+}
+
+func TestCommitCheckoutLandsBranch(t *testing.T) {
+	t.Parallel()
+	h := newHarness(t)
+	_, run := finishedWorktreeRun(t, h)
+
+	out := h.mustRun("commit", "rate-limit-api", "--checkout")
+
+	assert.Contains(t, out, "checked out rate-limit-api")
+	assert.NoDirExists(t, run.Worktree, "the finished worktree is removed")
+	assert.Equal(t, run.Branch, gitIn(t, h.dir, "rev-parse", "--abbrev-ref", "HEAD"))
+	assert.Contains(t, readTestFile(t, h.path("changes", "rate-limit-api", "design.md")), "- [x] First task")
+	assert.FileExists(t, h.path("changes", "rate-limit-api", "handoffs", "phase-1.md"))
+	assert.FileExists(t, h.path("work.txt"))
+}
+
+func TestCommitRefusesUncheckpointedWorktreeEdits(t *testing.T) {
+	t.Parallel()
+	h := newHarness(t)
+	_, run := finishedWorktreeRun(t, h)
+	require.NoError(t, fsx.WriteFile(filepath.Join(run.Worktree, "manual.txt"), []byte("manual\n")))
+
+	err := h.run("commit", "rate-limit-api", "--merge")
+	require.Error(t, err)
+	assert.Contains(t, err.Error(), "did not checkpoint")
+	assert.DirExists(t, run.Worktree, "manual work keeps the worktree alive")
+}
+
 func TestCommitPerTask(t *testing.T) {
 	t.Parallel()
 	h := newHarness(t)

@@ -17,6 +17,7 @@ import (
 	"github.com/kalverra/good-vibes/internal/cli"
 	"github.com/kalverra/good-vibes/internal/discover"
 	"github.com/kalverra/good-vibes/internal/fsx"
+	"github.com/kalverra/good-vibes/internal/gitx"
 	agent "github.com/kalverra/good-vibes/internal/harness"
 	"github.com/kalverra/good-vibes/internal/markdown"
 	"github.com/kalverra/good-vibes/internal/orchestrate"
@@ -419,6 +420,29 @@ func TestStatus(t *testing.T) {
 	assert.Contains(t, out, "next: Phase 1")
 }
 
+func TestStatusReadsFinishedRunWorktreeUntilLanded(t *testing.T) {
+	t.Parallel()
+	h := newHarness(t)
+	finishedWorktreeRun(t, h)
+
+	out := h.mustRun("status", "rate-limit-api")
+	assert.Contains(t, out, "rate-limit-api: implementing")
+	assert.Contains(t, out, "design: 1 phases, 2/2 tasks done")
+	assert.Contains(t, out, "land: good-vibes commit rate-limit-api --merge")
+
+	table := h.mustRun("status")
+	assert.Contains(t, table, "implementing (run)")
+	assert.Contains(t, table, "2/2")
+
+	h.mustRun("commit", "rate-limit-api", "--merge")
+
+	out = h.mustRun("status", "rate-limit-api")
+	assert.Contains(t, out, "design: 1 phases, 2/2 tasks done")
+	assert.NotContains(t, out, "land:")
+	table = h.mustRun("status")
+	assert.NotContains(t, table, "(run)")
+}
+
 func TestCheckPasses(t *testing.T) {
 	t.Parallel()
 	h := newHarness(t)
@@ -801,6 +825,38 @@ Add per-key limits. Start with a fixed window.
 	assert.Contains(t, h.mustRun("status"), "no active changes")
 }
 
+func TestDoneCleansUpRunState(t *testing.T) {
+	t.Parallel()
+	h := newHarness(t)
+	_, run := finishedWorktreeRun(t, h)
+
+	plans, err := orchestrate.CommitPlans(run, orchestrate.PerTask)
+	require.NoError(t, err)
+	_, err = gitx.New(h.dir).Replay(run.Branch, run.Base, plans, false)
+	require.NoError(t, err)
+	h.git("merge", "--ff-only", run.Branch)
+
+	require.NoError(t, fsx.WriteFile(
+		h.path("changes", "rate-limit-api", "design.md"),
+		[]byte(strings.ReplaceAll(landingDesign, "- [ ]", "- [x]")),
+	))
+	require.NoError(t, fsx.WriteFile(
+		h.path("changes", "rate-limit-api", "closeout.md"),
+		[]byte("# Close-out\n\n## Consequences\n\nA.\n\n## Alternatives considered\n\nB.\n\n"+
+			"## Implementation notes\n\nC.\n\n## Follow-ups\n\nD.\n"),
+	))
+
+	h.mustRun("done", "rate-limit-api")
+
+	assert.NoDirExists(t, run.Worktree, "the leftover worktree is removed")
+	assert.Empty(
+		t,
+		gitIn(t, h.dir, "for-each-ref", "--format=%(refname)", "refs/good-vibes/rate-limit-api/"),
+		"checkpoint refs are deleted",
+	)
+	assert.Empty(t, gitIn(t, h.dir, "branch", "--list", run.Branch), "the merged branch is deleted")
+}
+
 func TestDoneRefusesUnfinished(t *testing.T) {
 	t.Parallel()
 	h := newHarness(t)
@@ -938,7 +994,7 @@ func writeWatchRun(t *testing.T, h *harness, slug string, status orchestrate.Sta
 	run, err := store.New(slug, "balanced", fixedNow)
 	require.NoError(t, err)
 	run.Status = status
-	run.Branch = "gv/" + slug
+	run.Branch = slug
 	run.Verify = "passed"
 	run.Checkpoints = []orchestrate.Checkpoint{{Name: "task-1"}}
 	require.NoError(t, store.Save(run))

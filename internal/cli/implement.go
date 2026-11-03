@@ -808,20 +808,71 @@ func isTerminalReader(r io.Reader) bool {
 }
 
 // changeForRun returns the store a command should read for a change: the
-// run worktree when one is active, else the project.
+// run worktree when one is active, or when a finished run's worktree still
+// holds more progress than the main checkout.
 func (c *command) changeForRun(
 	cfg config.Config,
 	dir string,
 	ch *change.Change,
 ) (*change.Change, *orchestrate.Run) {
-	run, ok, err := orchestrate.NewStore(dir).Unfinished(ch.Slug)
-	if err != nil || !ok {
+	store := orchestrate.NewStore(dir)
+	run, active, err := store.Unfinished(ch.Slug)
+	if err != nil {
 		return ch, nil
 	}
-	store := change.NewStore(cfg.ChangesDir(run.Worktree))
-	inRun, err := store.Get(ch.Slug)
+	if !active {
+		latest, err := store.Latest(ch.Slug)
+		if err != nil || latest.Status != orchestrate.Done || !isDir(latest.Worktree) {
+			return ch, nil
+		}
+		run = latest
+	}
+	inRun, err := change.NewStore(cfg.ChangesDir(run.Worktree)).Get(ch.Slug)
 	if err != nil {
-		return ch, run
+		if active {
+			return ch, run
+		}
+		return ch, nil
+	}
+	if active {
+		return inRun, run
+	}
+	if !moreDoneTasks(inRun, ch) {
+		return ch, nil
 	}
 	return inRun, run
+}
+
+// moreDoneTasks reports whether the worktree copy has more ticked tasks than
+// the main checkout copy.
+func moreDoneTasks(worktree, main *change.Change) bool {
+	inRun, ok := doneTasks(worktree)
+	if !ok {
+		return false
+	}
+	mainDone, mainOK := doneTasks(main)
+	return !mainOK || inRun > mainDone
+}
+
+// doneTasks returns the number of ticked tasks in a change.
+func doneTasks(ch *change.Change) (int, bool) {
+	design, err := ch.LoadDesign()
+	if err != nil {
+		return 0, false
+	}
+	todo, err := design.Todo()
+	if err != nil {
+		return 0, false
+	}
+	done, _ := todo.Counts()
+	return done, true
+}
+
+// isDir reports whether path exists and is a directory.
+func isDir(path string) bool {
+	if path == "" {
+		return false
+	}
+	info, err := os.Stat(path)
+	return err == nil && info.IsDir()
 }

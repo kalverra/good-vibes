@@ -547,7 +547,7 @@ func TestOrchestratedRunGuardsMainTree(t *testing.T) {
 	require.NoError(t, err)
 	run.Status = orchestrate.Running
 	run.Worktree = h.path(".good-vibes", "worktrees", "rate-limit-api")
-	run.Branch = "gv/rate-limit-api"
+	run.Branch = "rate-limit-api"
 	run.Base = "abc"
 	require.NoError(t, store.Save(run))
 

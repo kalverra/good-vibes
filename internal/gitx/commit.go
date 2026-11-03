@@ -58,3 +58,97 @@ func (r *Repo) Replay(branch, base string, plans []CommitPlan, sign bool) (strin
 	}
 	return parent, nil
 }
+
+// DeleteRefsWithPrefix deletes every ref under prefix, for example
+// "refs/good-vibes/rate-limit-api/". It returns the number of refs deleted and
+// treats a prefix with no refs as success.
+func (r *Repo) DeleteRefsWithPrefix(prefix string) (int, error) {
+	if prefix == "" {
+		return 0, errors.New("delete refs needs a prefix")
+	}
+	out, err := r.trimmed("for-each-ref", "--format=%(refname)", prefix)
+	if err != nil {
+		return 0, err
+	}
+	if out == "" {
+		return 0, nil
+	}
+	refs := strings.Split(out, "\n")
+	for _, ref := range refs {
+		if _, err := r.run("update-ref", "-d", ref); err != nil {
+			return 0, fmt.Errorf("delete ref %s: %w", ref, err)
+		}
+	}
+	return len(refs), nil
+}
+
+// MergeBranch merges branch into the current checkout, preferring --ff-only
+// and falling back to --no-edit when histories have diverged.
+func (r *Repo) MergeBranch(branch string) error {
+	if branch == "" {
+		return errors.New("merge needs a branch")
+	}
+	if _, err := r.run("merge", "--ff-only", branch); err == nil {
+		return nil
+	}
+	if _, err := r.run("merge", "--no-edit", branch); err != nil {
+		return fmt.Errorf("merge %s: %w", branch, err)
+	}
+	return nil
+}
+
+// Checkout switches the repository's working tree to branch.
+func (r *Repo) Checkout(branch string) error {
+	if branch == "" {
+		return errors.New("checkout needs a branch")
+	}
+	if _, err := r.run("checkout", branch); err != nil {
+		return fmt.Errorf("checkout %s: %w", branch, err)
+	}
+	return nil
+}
+
+// DeleteMergedBranch deletes branch with `git branch -d` when it exists, is not
+// the current branch, and is an ancestor of HEAD. It reports whether the branch
+// was deleted.
+func (r *Repo) DeleteMergedBranch(branch string) (bool, error) {
+	if branch == "" {
+		return false, nil
+	}
+	if _, ok, err := r.RefHash("HEAD"); err != nil {
+		return false, err
+	} else if !ok {
+		return false, nil
+	}
+	current, err := r.CurrentBranch()
+	if err != nil {
+		return false, err
+	}
+	if current == branch {
+		return false, nil
+	}
+	exists, err := r.refExists("refs/heads/" + branch)
+	if err != nil {
+		return false, err
+	}
+	if !exists {
+		return false, nil
+	}
+	merged, err := r.isAncestor(branch, "HEAD")
+	if err != nil {
+		return false, err
+	}
+	if !merged {
+		return false, nil
+	}
+	if _, err := r.run("branch", "-d", branch); err != nil {
+		return false, fmt.Errorf("delete branch %s: %w", branch, err)
+	}
+	return true, nil
+}
+
+// isAncestor reports whether ancestor is reachable from descendant.
+func (r *Repo) isAncestor(ancestor, descendant string) (bool, error) {
+	_, ok, err := r.runOptional("merge-base", "--is-ancestor", ancestor, descendant)
+	return ok, err
+}

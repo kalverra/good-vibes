@@ -5,8 +5,8 @@ type: concept
 summary: A mode runs a worker and reviewers task by task in a worktree, while the binary owns verification, checkpoints, and resume.
 tags: [implement, modes, reviewers, checkpoints, worktree, dashboard]
 related: [implement-sessions, change-lifecycle]
-sources: ["internal/orchestrate/*.go", "internal/cli/implement.go", "internal/runner/*.go", "internal/tui/*.go", "internal/watch/*.go"]
-last_verified: 2026-11-02
+sources: ["internal/orchestrate/*.go", "internal/cli/implement.go", "internal/cli/commit.go", "internal/cli/change_cmds.go", "internal/cli/done.go", "internal/gitx/*.go", "internal/runner/*.go", "internal/tui/*.go", "internal/watch/*.go"]
+last_verified: 2026-11-03
 ---
 
 # Orchestrated runs
@@ -148,17 +148,17 @@ herdr-core, and the multiplexer, which reports through pane metadata.
 - `dashboard` forces the live dashboard on a terminal.
 - `plain` streams runner lines and the worker's harness output.
 
-`--ui` overrides the setting for one run. The dashboard has two layouts. Overview Mode is the default. Its top line is
-a HUD: the change and mode on the left, then the run's task count, total spend, and elapsed time on the right. Below it
-is the run plan. Finished phases fold to one line with their task count, spend, and time. The current phase opens into
-its tasks, and later phases stay one line each. Task statuses sit in one right-aligned column, and a long task wraps
-under its text. Backticked paths and types in task text render as code spans. A completed task keeps the time and spend
-saved with its checkpoint, so a resumed run shows the same totals. A phase line totals the tasks under it. Cost shows
-`$—` when no harness reported it. A long phase or a long run shows a window around the current position instead of
-pushing the rest of the frame away.
+`--ui` overrides the setting for one run. The dashboard has two layouts. Overview Mode is the default. Its top line is a
+HUD: the change and mode on the left, then the run's task count, total spend, and elapsed time on the right. Below it is
+the run plan. Finished phases fold to one line with their task count, spend, and time. The current phase opens into its
+tasks, and later phases stay one line each. Task statuses sit in one right-aligned column, and a long task wraps under
+its text. Backticked paths and types in task text render as code spans. A completed task keeps the time and spend saved
+with its checkpoint, so a resumed run shows the same totals. A phase line totals the tasks under it. Cost shows `$—`
+when no harness reported it. A long phase or a long run shows a window around the current position instead of pushing
+the rest of the frame away.
 
-The worker → verify → reviewers → gate → approved pipeline sits under the active task, with its round in the label.
-When a reviewer asks for changes, the connectors flip to `◀──`, the worker card names the fix round, and the gate shows
+The worker → verify → reviewers → gate → approved pipeline sits under the active task, with its round in the label. When
+a reviewer asks for changes, the connectors flip to `◀──`, the worker card names the fix round, and the gate shows
 `↺ changes requested` until the next approval. Each agent card keeps a fixed height, puts its hotkey in the top border,
 and shows its state, running token totals, a five-bar throughput sparkline, and its recent task verdicts. The terminal
 Gate Consensus card summarizes reviewer convergence with approval, blocker, and nit counts. Below the cards, the bottom
@@ -174,13 +174,13 @@ The Live Inspector follows the newest working agent, falls back to a blocked age
 focused agent with `★` in its card and in the inspector header. Press `1` through `9` to pin an agent by position; the
 header switches to `[PINNED]` and the dashboard opens Focus Mode. In Focus Mode the active phase collapses to one
 summary line, a vertical Pipeline Minimap takes the left 30% of the frame, and the Live Inspector fills the right 70%
-with the agent's verdict breakdown, wrapped tool history, and streaming thought prose. Agent cards no longer clip
-prose; full tool calls and thoughts stay in the inspector. Press `f` to resume auto-follow and jump back to the live
-tail, `j`/`k` or the arrow keys to scroll the inspector, `v` to toggle layouts, and `esc` to return to Overview Mode and
+with the agent's verdict breakdown, wrapped tool history, and streaming thought prose. Agent cards no longer clip prose;
+full tool calls and thoughts stay in the inspector. Press `f` to resume auto-follow and jump back to the live tail,
+`j`/`k` or the arrow keys to scroll the inspector, `v` to toggle layouts, and `esc` to return to Overview Mode and
 auto-follow. Ctrl-C stops the run. When the run finishes or stops, the frame stays until a key is pressed.
 
-Press `a` to open the agent that needs attention first (blocked, then working, then the worker). `1` through `9` now
-pin the Live Inspector instead of attaching. The dashboard hands the terminal to that harness's own UI on the same
+Press `a` to open the agent that needs attention first (blocked, then working, then the worker). `1` through `9` now pin
+the Live Inspector instead of attaching. The dashboard hands the terminal to that harness's own UI on the same
 conversation and returns when it exits. The session id appears once the turn's stream starts; an agent with no id yet
 says so instead of failing. Attach is off for the `generic` harness, which has no session contract, and for the Herdr
 runner, where agents already have their own Herdr UI.
@@ -198,15 +198,30 @@ The `generic` harness has no Herdr agent kind. Use `agy`, `claude`, or `opencode
 
 ## Worktree and main tree
 
-A run creates or reuses a worktree at `.good-vibes/worktrees/<slug>` on `<change.branch_prefix><slug>`. The change
-folder is copied from the main tree, so an uncommitted proposal and design travel with the run. Runs for one change
-share that path and branch, so the run id, not a separate checkout, is what tells them apart. Resuming an older run
-continues from its saved position against the worktree as it is now.
+A run creates or reuses a worktree at `.good-vibes/worktrees/<slug>` on `<change.branch_prefix><slug>`. The default
+prefix is empty, so the branch is `<slug>`. The change folder is copied from the main tree, so an uncommitted proposal
+and design travel with the run. Runs for one change share that path and branch, so the run id, not a separate checkout,
+is what tells them apart. Resuming an older run continues from its saved position against the worktree as it is now.
 
 While the run is unfinished, the worktree is the truth:
 
 - `good-vibes status <slug>` reads the worktree and shows the run position and stop reason.
 - `design`, `done`, and plain `implement` refuse edits to the main copy.
+
+The worktree is scratch space, not a second checkout you keep. After a run finishes, `status` keeps reading the worktree
+so a completed run still shows `N/N` tasks instead of dropping to the main tree's `0/N`. `status <slug>` prints the
+command that lands the work:
+
+```sh
+good-vibes commit <slug> --merge
+```
+
+`commit` removes the worktree before replaying its checkpoints, which unlocks the branch for the main checkout. It
+refuses to remove a worktree with edits the last checkpoint does not contain, so manual work is never discarded.
+`--checkout` lands the branch by switching to it instead of merging it into the current checkout.
+
+When `implement.commit` is `"unsigned"` or `"sign"`, the run writes real commits while it works and removes the worktree
+when it finishes. The branch already holds every task, so no separate landing step is needed.
 
 Start a run from a clean tree apart from the change folder. Only that folder is copied; other uncommitted files stay in
 the main tree.
@@ -216,7 +231,8 @@ the main tree.
 At a phase end the worker writes `handoffs/phase-<n>.md`, and reviewers check it. The binary appends a run log with the
 mode, checkpoints, verify result, rounds, and nits. The worker may correct the design where reality diverged. The binary
 then re-snapshots the phase's last checkpoint, so the handoff, run log, and design corrections reach the branch when the
-run is replayed.
+run is replayed. With `implement.commit = "unsigned"` or `"sign"`, the last phase's handoff also reaches the real
+commits the run writes.
 
 Each checkpoint also records how long the task took while the run was active and what the harnesses reported spending on
 it. The dashboard plan reads those totals, so a resumed run shows the same time and spend for finished tasks.
@@ -225,11 +241,17 @@ Checkpoints are hidden refs, so a walk-away run never needs a signing key. After
 
 ```sh
 good-vibes commit <slug> --per task|phase|squash   # write the branch
-good-vibes sign <slug>                             # redo it signed
+good-vibes commit <slug> --merge                   # write the branch, then merge it into the current checkout
+good-vibes commit <slug> --checkout                # write the branch, then check it out
+good-vibes sign <slug>                             # redo the branch signed
 ```
 
-Then merge the branch. `implement.commit = "unsigned"` or `"sign"` writes real commits during the run instead;
-`commit = "none"` writes neither refs nor commits.
+`--merge` and `--checkout` are mutually exclusive. `--merge` fast-forwards when it can and otherwise merges. Committing
+a finished run removes its worktree before replaying. That keeps the worktree from going stale and unlocks the branch
+for the main checkout. A replay is deterministic: the same grouping produces the same history.
+
+`good-vibes done` finishes the cleanup when the change closes: it removes any leftover worktree, deletes the
+`refs/good-vibes/<slug>/*` checkpoint refs, and deletes the local change branch when it is already merged into `HEAD`.
 
 ## Stopping and observing
 

@@ -194,6 +194,64 @@ func TestRemoveWorktree(t *testing.T) {
 	assert.False(t, ok)
 }
 
+func TestRemoveWorktreeRemovesDirAndKeepsBranch(t *testing.T) {
+	t.Parallel()
+	root, dir := newWorktreeRepo(t)
+	repo := gitx.New(root)
+	_, err := repo.EnsureWorktree(dir, "feature", "")
+	require.NoError(t, err)
+	require.Len(t, worktreeLines(t, root), 2)
+
+	require.NoError(t, repo.RemoveWorktree(dir))
+
+	assert.NoDirExists(t, dir)
+	assert.Len(t, worktreeLines(t, root), 1, "the worktree registration is pruned")
+	_, ok, err := repo.RefHash("refs/heads/feature")
+	require.NoError(t, err)
+	assert.True(t, ok, "RemoveWorktree leaves the branch alone")
+}
+
+func TestRemoveWorktreeMissingDirIsNotAnError(t *testing.T) {
+	t.Parallel()
+	root, _ := newWorktreeRepo(t)
+
+	require.NoError(t, gitx.New(root).RemoveWorktree(filepath.Join(t.TempDir(), "gone")))
+}
+
+func TestRemoveWorktreeMissingDirPrunesMetadata(t *testing.T) {
+	t.Parallel()
+	root, dir := newWorktreeRepo(t)
+	repo := gitx.New(root)
+	_, err := repo.EnsureWorktree(dir, "feature", "")
+	require.NoError(t, err)
+	require.NoError(t, os.RemoveAll(dir))
+	require.Len(t, worktreeLines(t, root), 2)
+
+	require.NoError(t, repo.RemoveWorktree(dir))
+
+	assert.Len(t, worktreeLines(t, root), 1, "stale worktree metadata is pruned")
+}
+
+func TestRemoveWorktreeAcceptsRelativePath(t *testing.T) {
+	t.Parallel()
+	root, dir := newWorktreeRepo(t)
+	rel, err := filepath.Rel(root, dir)
+	require.NoError(t, err)
+	repo := gitx.New(root)
+	_, err = repo.EnsureWorktree(dir, "feature", "")
+	require.NoError(t, err)
+
+	require.NoError(t, repo.RemoveWorktree(rel))
+
+	assert.NoDirExists(t, dir)
+}
+
+// worktreeLines returns the connected worktree entries git reports.
+func worktreeLines(t *testing.T, dir string) []string {
+	t.Helper()
+	return strings.Split(gitOutput(t, dir, "worktree", "list", "--porcelain"), "\n\n")
+}
+
 // treePaths lists the paths in a commit.
 func treePaths(t *testing.T, dir, commit string) string {
 	t.Helper()

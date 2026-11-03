@@ -14,19 +14,22 @@ import (
 
 func (c *command) commitCmd() *cobra.Command {
 	var per string
-	var sign bool
+	var sign, merge, checkout bool
 	cmd := &cobra.Command{
 		Use:   "commit <slug>",
 		Short: "Turn run checkpoints into commits",
 		Long: "Rebuilds the run branch from its base and the checkpoints written during the\n" +
 			"run. Repeating with the same grouping leaves the same history. Signing\n" +
-			"follows implement.commit, or --sign.",
+			"follows implement.commit, or --sign. --merge brings the branch into the\n" +
+			"current checkout, and --checkout switches to the branch instead.",
 		Example: `good-vibes commit rate-limit-api --per task
 good-vibes commit rate-limit-api --per phase
-good-vibes commit rate-limit-api --per squash --sign`,
+good-vibes commit rate-limit-api --per squash --sign
+good-vibes commit rate-limit-api --merge
+good-vibes commit rate-limit-api --checkout`,
 		Args: cobra.ExactArgs(1),
 		RunE: func(_ *cobra.Command, args []string) error {
-			return c.replayRun(args[0], per, sign)
+			return c.replayRun(args[0], per, sign, merge, checkout)
 		},
 	}
 	cmd.Flags().StringVar(
@@ -36,6 +39,9 @@ good-vibes commit rate-limit-api --per squash --sign`,
 		"one commit per task, per phase, or squash the run",
 	)
 	cmd.Flags().BoolVar(&sign, "sign", false, "sign the commits")
+	cmd.Flags().BoolVar(&merge, "merge", false, "merge the branch into the current checkout")
+	cmd.Flags().BoolVar(&checkout, "checkout", false, "check out the branch in the main workspace")
+	cmd.MarkFlagsMutuallyExclusive("merge", "checkout")
 	return cmd
 }
 
@@ -47,7 +53,7 @@ func (c *command) signCmd() *cobra.Command {
 		Example: "good-vibes sign rate-limit-api",
 		Args:    cobra.ExactArgs(1),
 		RunE: func(_ *cobra.Command, args []string) error {
-			return c.replayRun(args[0], "", true)
+			return c.replayRun(args[0], "", true, false, false)
 		},
 	}
 	return cmd
@@ -55,7 +61,7 @@ func (c *command) signCmd() *cobra.Command {
 
 // replayRun turns checkpoints into commits. An empty per keeps the grouping the
 // last commit used, which is what sign needs.
-func (c *command) replayRun(slug, per string, sign bool) error {
+func (c *command) replayRun(slug, per string, sign, merge, checkout bool) error {
 	loaded, dir, err := c.load()
 	if err != nil {
 		return err
@@ -95,15 +101,15 @@ func (c *command) replayRun(slug, per string, sign bool) error {
 		return err
 	}
 
-	replayDir := dir
-	if run.Worktree != "" {
-		if info, statErr := os.Stat(run.Worktree); statErr == nil && info.IsDir() {
-			replayDir = run.Worktree
-		}
-	}
-	repo := gitx.New(replayDir)
+	repo := gitx.New(dir)
 	if !repo.IsRepo() {
-		return fmt.Errorf("not a git repository: %s", replayDir)
+		return fmt.Errorf("not a git repository: %s", dir)
+	}
+	removeWorktree := run.Status == orchestrate.Done || merge || checkout
+	if removeWorktree {
+		if err := c.removeWorktreeForReplay(repo, run); err != nil {
+			return err
+		}
 	}
 	head, err := repo.Replay(run.Branch, run.Base, plans, sign)
 	if err != nil {
@@ -127,7 +133,54 @@ func (c *command) replayRun(slug, per string, sign bool) error {
 		per,
 		kind,
 	)
+	if merge {
+		if err := repo.MergeBranch(run.Branch); err != nil {
+			return err
+		}
+		current, err := repo.CurrentBranch()
+		if err != nil {
+			return err
+		}
+		writef(c.app.Stdout, "merged %s into %s\n", run.Branch, current)
+	}
+	if checkout {
+		if err := repo.Checkout(run.Branch); err != nil {
+			return err
+		}
+		writef(c.app.Stdout, "checked out %s\n", run.Branch)
+	}
 	return nil
+}
+
+// removeWorktreeForReplay removes a run's linked worktree before its branch is
+// replayed. It refuses when the worktree holds edits the last checkpoint does
+// not, so manual work is never discarded.
+func (c *command) removeWorktreeForReplay(repo *gitx.Repo, run *orchestrate.Run) error {
+	if run.Worktree == "" {
+		return nil
+	}
+	info, err := os.Stat(run.Worktree)
+	if err != nil {
+		if errors.Is(err, os.ErrNotExist) {
+			return nil
+		}
+		return fmt.Errorf("check worktree %s: %w", run.Worktree, err)
+	}
+	if !info.IsDir() {
+		return fmt.Errorf("worktree %s is not a directory", run.Worktree)
+	}
+	last := run.Checkpoints[len(run.Checkpoints)-1]
+	current, err := (&gitx.Worktree{Dir: run.Worktree}).Tree()
+	if err != nil {
+		return fmt.Errorf("read worktree %s: %w", run.Worktree, err)
+	}
+	if last.Tree != "" && current != last.Tree {
+		return fmt.Errorf(
+			"worktree %s has changes the run did not checkpoint; commit or discard them before replaying",
+			run.Worktree,
+		)
+	}
+	return repo.RemoveWorktree(run.Worktree)
 }
 
 // shortHash shortens a commit hash for terminal output.

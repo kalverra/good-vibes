@@ -307,6 +307,9 @@ func (c *command) printStatus(cfg config.Config, ch *change.Change, dir string) 
 		if run.StopReason != "" {
 			writef(out, "stopped: %s\n", run.StopReason)
 		}
+		if run.Status == orchestrate.Done {
+			writef(out, "land: good-vibes commit %s --merge\n", ch.Slug)
+		}
 		if run.Status == orchestrate.Stopped {
 			writef(out, "resume: good-vibes implement %s --run %s\n", ch.Slug, run.ID)
 		}

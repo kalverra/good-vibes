@@ -57,7 +57,7 @@ func TestLoadDefaults(t *testing.T) {
 	got := load(t, config.Options{Dir: dir, UserConfigPath: filepath.Join(dir, "absent.toml")})
 
 	assert.Equal(t, "changes", got.Config.Change.Dir)
-	assert.Equal(t, "gv/", got.Config.Change.BranchPrefix)
+	assert.Empty(t, got.Config.Change.BranchPrefix)
 	assert.Equal(t, "docs", got.Config.Docs.Root)
 	assert.Equal(t, "claude", got.Config.DefaultHarness)
 	assert.Equal(t, config.CommitCheckpoint, got.Config.Implement.Commit)
@@ -98,6 +98,17 @@ func TestLoadLayersOverride(t *testing.T) {
 	assert.Equal(t, config.LayerLocal, got.Origins["flow.require_accept"].Layer)
 	assert.Equal(t, config.LayerDefault, got.Origins["change.branch_prefix"].Layer)
 	assert.Equal(t, filepath.Join("home", "config.toml"), got.Origins["default_harness"].File)
+}
+
+func TestBranchPrefixCanBeOverridden(t *testing.T) {
+	t.Parallel()
+	dir := t.TempDir()
+	write(t, filepath.Join(dir, config.ProjectFile), "[change]\nbranch_prefix = \"gv/\"\n")
+
+	got := load(t, config.Options{Dir: dir, UserConfigPath: filepath.Join(dir, "absent.toml")})
+
+	assert.Equal(t, "gv/", got.Config.Change.BranchPrefix)
+	assert.Equal(t, config.LayerProject, got.Origins["change.branch_prefix"].Layer)
 }
 
 func TestLoadProjectOriginIsRelative(t *testing.T) {
