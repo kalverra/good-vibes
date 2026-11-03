@@ -23,6 +23,8 @@ type StyleChoice struct {
 	Profile string
 	// Roles is the default lineup for this style.
 	Roles orchestrate.Roles
+	// Teams is how many phases of a parallel group this style runs at once.
+	Teams int
 }
 
 // Selection is how a person chose to start a change.
@@ -36,6 +38,8 @@ type Selection struct {
 	// Roster is the lineup for every phase the run will cover. It is empty for
 	// a single session and for a picker that edits one phase.
 	Roster []orchestrate.PhaseLineup
+	// Teams is how many phases of a parallel group the run may start at once.
+	Teams int
 }
 
 // ResumeInfo describes the run a start screen is continuing.

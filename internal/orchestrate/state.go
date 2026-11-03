@@ -115,6 +115,9 @@ type RunSettings struct {
 	ReviewCadence   string              `json:"review_cadence,omitempty"`
 	ReviewContext   []string            `json:"review_context,omitempty"`
 	Prompts         config.PromptConfig `json:"prompts"`
+	// Teams is how many phases of a parallel group run at once. A run saved
+	// before this field existed has zero and keeps reading config.
+	Teams int `json:"teams,omitempty"`
 }
 
 // hasSettings reports whether a run saved settings. A run from before this
@@ -130,6 +133,7 @@ func settingsFromConfig(cfg config.Config) RunSettings {
 		ReviewCadence:   cfg.Implement.ReviewCadence,
 		ReviewContext:   append([]string(nil), cfg.Implement.ReviewContext...),
 		Prompts:         cfg.Implement.Prompts,
+		Teams:           cfg.Implement.Teams,
 	}
 }
 
@@ -145,6 +149,10 @@ func applyRunSettings(cfg *config.Config, settings RunSettings) {
 	}
 	cfg.Implement.ReviewContext = append([]string(nil), settings.ReviewContext...)
 	cfg.Implement.Prompts = settings.Prompts
+	// A run saved before teams existed keeps its config value.
+	if settings.Teams > 0 {
+		cfg.Implement.Teams = settings.Teams
+	}
 }
 
 // GroupState is one parallel group of phases in flight. Lanes each work a

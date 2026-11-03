@@ -37,6 +37,39 @@ Limits can be too tight.
 - [ ] Docs: none (internal only)
 `
 
+const implementGroupDesign = `# Design: rate limit the API
+
+## Context
+
+Traffic is uneven.
+
+## Approach
+
+Count per key.
+
+## Risks
+
+Limits can be too tight.
+
+## TODO
+
+### Phase 1: Base first
+Parallel: base
+- [ ] Add the first base task
+
+### Phase 2: Base second
+Parallel: base
+- [ ] Add the second base task
+
+### Phase 3: Panel first
+Parallel: panel
+- [ ] Add the first panel task
+
+### Phase 4: Panel second
+Parallel: panel
+- [ ] Add the second panel task
+`
+
 // fakeAdapter records the request and returns a fixed result.
 type fakeAdapter struct {
 	req    agent.Request
@@ -418,6 +451,171 @@ func TestImplementMaxRoundsFlag(t *testing.T) {
 
 	assert.Contains(t, out, "style orchestrated")
 	assert.Contains(t, out, "max rounds 7")
+}
+
+func TestImplementPrintTeamsWithGroups(t *testing.T) {
+	t.Parallel()
+	h := newHarness(t)
+	h.mustRun("init")
+	h.mustRun("propose", "rate-limit-api")
+	h.mustRun("design", "rate-limit-api")
+	require.NoError(t, fsx.WriteFile(
+		h.path("changes/rate-limit-api/design.md"),
+		[]byte(implementGroupDesign),
+	))
+	h.mustRun("design", "rate-limit-api")
+
+	out := h.mustRun("implement", "rate-limit-api", "--style", "orchestrated", "--teams", "3", "--print")
+
+	assert.Contains(t, out, "teams: 3 (groups: base, panel)")
+}
+
+func TestImplementPrintTeamsWithoutGroup(t *testing.T) {
+	t.Parallel()
+	h := newHarness(t)
+	h.mustRun("init")
+	h.designedChange()
+
+	out := h.mustRun("implement", "rate-limit-api", "--teams", "3", "--print")
+
+	assert.NotContains(t, out, "teams:", "a design without a group shows no team count")
+}
+
+func TestImplementRejectsZeroTeams(t *testing.T) {
+	t.Parallel()
+	h := newHarness(t)
+	h.mustRun("init")
+	h.designedChange()
+
+	err := h.run("implement", "rate-limit-api", "--teams", "0", "--print")
+	require.Error(t, err)
+	assert.Contains(t, err.Error(), "--teams must be at least 1")
+}
+
+func TestImplementTeamsFlagWithSessionStyle(t *testing.T) {
+	t.Parallel()
+	h := newHarness(t)
+	h.mustRun("init")
+	h.designedChange()
+
+	err := h.run("implement", "rate-limit-api", "--style", "session", "--teams", "3", "--print")
+
+	require.Error(t, err)
+	assert.Contains(t, err.Error(), "--teams need an orchestrated run")
+}
+
+func TestImplementPrintResumeTeams(t *testing.T) {
+	t.Parallel()
+	h := newHarness(t)
+	h.mustRun("init")
+	h.designedChange()
+	run := stoppedRun(t, h, orchestrate.Roles{
+		Worker:    orchestrate.Role{Harness: "claude", Tier: "mid"},
+		MaxRounds: 3,
+	})
+	run.Settings.Teams = 3
+	require.NoError(t, orchestrate.NewStore(h.dir).Save(run))
+
+	out := h.mustRun("implement", "rate-limit-api", "--run", run.ID, "--print")
+
+	assert.Contains(t, out, "teams 3", "a resume plan prints the saved count")
+}
+
+func TestImplementResumeTeamsReachesOptions(t *testing.T) {
+	t.Parallel()
+	h := newHarness(t)
+	h.mustRun("init")
+	h.designedChange()
+	h.git("init", "-q")
+	h.git("add", "-A")
+	h.git("commit", "-q", "-m", "base")
+	run := stoppedRun(t, h, orchestrate.Roles{
+		Worker:    orchestrate.Role{Harness: "claude", Tier: "mid"},
+		MaxRounds: 3,
+	})
+	run.Settings.ReviewerSession = "task"
+	run.Settings.Teams = 1
+	store := orchestrate.NewStore(h.dir)
+	require.NoError(t, store.Save(run))
+
+	// The run has no branch or base, so setup stops after the resume applies
+	// the flag and saves it. That leaves the saved count to inspect.
+	err := h.run("implement", "rate-limit-api", "--resume", "--teams", "3", "--no-pick")
+	require.Error(t, err)
+	assert.Contains(t, err.Error(), "cannot resume")
+
+	loaded, err := store.Find("rate-limit-api", run.ID)
+	require.NoError(t, err)
+	assert.Equal(t, 3, loaded.Settings.Teams, "--teams reaches Options.Teams on a resume")
+}
+
+func TestImplementStartPreviewSeedsTeams(t *testing.T) {
+	t.Parallel()
+	h := newHarness(t)
+	h.mustRun("init")
+	h.designedChange()
+	var seen tui.PickOptions
+	h.preview = func(_ context.Context, opts tui.PickOptions) (*tui.Selection, error) {
+		seen = opts
+		return &tui.Selection{
+			Style: tui.StyleOrchestrated,
+			Roles: orchestrate.Roles{
+				Worker:    orchestrate.Role{Harness: "claude", Tier: "mid"},
+				MaxRounds: 3,
+			},
+		}, nil
+	}
+
+	err := h.run("implement", "rate-limit-api", "--teams", "3")
+
+	require.Error(t, err)
+	assert.Contains(t, err.Error(), "not a git repository")
+	assert.Equal(t, 3, seen.Teams, "--teams seeds the start screen")
+	require.NotEmpty(t, seen.Styles)
+	for _, style := range seen.Styles {
+		assert.Equal(t, 3, style.Teams, "every style starts from the flag layer")
+	}
+}
+
+func TestImplementResumePreviewTeamsReachesOptions(t *testing.T) {
+	t.Parallel()
+	h := newHarness(t)
+	h.mustRun("init")
+	h.designedChange()
+	h.git("init", "-q")
+	h.git("add", "-A")
+	h.git("commit", "-q", "-m", "base")
+	roles := orchestrate.Roles{
+		Worker:    orchestrate.Role{Harness: "claude", Tier: "mid"},
+		MaxRounds: 3,
+	}
+	run := stoppedRun(t, h, roles)
+	run.Settings.Teams = 1
+	store := orchestrate.NewStore(h.dir)
+	require.NoError(t, store.Save(run))
+	var seen tui.PickOptions
+	h.preview = func(_ context.Context, opts tui.PickOptions) (*tui.Selection, error) {
+		seen = opts
+		return &tui.Selection{
+			Style:  tui.StyleOrchestrated,
+			Roles:  roles,
+			Roster: orchestrate.CloneLineups(opts.Roster),
+			Teams:  2,
+		}, nil
+	}
+
+	// The run has no branch or base, so setup stops after the resume applies
+	// the selection and saves it.
+	err := h.run("implement", "rate-limit-api", "--resume")
+	require.Error(t, err)
+	assert.Contains(t, err.Error(), "cannot resume")
+	assert.Equal(t, 1, seen.Teams, "the saved count seeds the resume preview")
+	require.NotEmpty(t, seen.Styles)
+	assert.Equal(t, 1, seen.Styles[0].Teams)
+
+	loaded, err := store.Find("rate-limit-api", run.ID)
+	require.NoError(t, err)
+	assert.Equal(t, 2, loaded.Settings.Teams, "the preview's count reaches Options.Teams")
 }
 
 func TestImplementStyleSessionRejectsRunFlags(t *testing.T) {

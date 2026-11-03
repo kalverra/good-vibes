@@ -23,6 +23,7 @@ type PickOptions struct {
 	Mode       string
 	PhaseLabel string
 	MaxRounds  int
+	Teams      int
 	Profile    string
 	Stdin      io.Reader
 	Stdout     io.Writer
@@ -65,6 +66,7 @@ func (m *pickerModel) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 				Profile: m.form.styleProfile(),
 				Roles:   *m.form.result,
 				Roster:  m.form.resultRoster,
+				Teams:   m.form.selectionTeams(),
 			}
 		}
 		return m, tea.Quit
@@ -93,6 +95,7 @@ func Pick(ctx context.Context, opts PickOptions) (*Selection, error) {
 		mode:       opts.Mode,
 		phaseLabel: opts.PhaseLabel,
 		maxRounds:  opts.MaxRounds,
+		teams:      opts.Teams,
 		allowKeep:  opts.AllowKeep,
 		brief:      opts.Brief,
 		styles:     opts.Styles,

@@ -2699,6 +2699,182 @@ func TestRunResumeWithoutSettingsUsesConfig(t *testing.T) {
 	assert.Positive(t, taskReviews)
 }
 
+func TestRunSavesTeamsOption(t *testing.T) {
+	t.Parallel()
+	dir, cfg := newRunProjectWithDesign(t, runConflictDesign)
+	cfg.Implement.Teams = 1
+	fake := &fakeHarness{skipWorkWrite: true}
+
+	var mu sync.Mutex
+	started := 0
+	allAtOnce := false
+	released := false
+	release := make(chan struct{})
+	unblock := func() {
+		mu.Lock()
+		defer mu.Unlock()
+		if released {
+			return
+		}
+		released = true
+		close(release)
+	}
+	fake.onWorker = func(_ *fakeHarness, req harness.Request) error {
+		if workerPhase(req.Prompt) == 0 {
+			return nil
+		}
+		mu.Lock()
+		started++
+		if started == 3 && !released {
+			allAtOnce = true
+			released = true
+			close(release)
+		}
+		mu.Unlock()
+		<-release
+		return laneWork(req)
+	}
+	// A run that cannot start three lanes would otherwise wait forever.
+	go func() {
+		time.Sleep(10 * time.Second)
+		unblock()
+	}()
+
+	var out strings.Builder
+	run, err := orchestrate.Start(context.Background(), orchestrate.Options{
+		ProjectDir: dir,
+		Config:     cfg,
+		Slug:       runSlug,
+		Mode:       "careful",
+		Teams:      3,
+		Harness: func(string, harness.Options) (harness.Adapter, error) {
+			return fake, nil
+		},
+		Now:    func() time.Time { return fixedNow },
+		Stdout: &out,
+		Stderr: &out,
+	})
+	require.NoError(t, err, out.String())
+	assert.Equal(t, orchestrate.Done, run.Status)
+
+	mu.Lock()
+	assert.True(t, allAtOnce, "a new run with three teams starts three lanes at once")
+	assert.Equal(t, 3, started)
+	mu.Unlock()
+
+	stored, err := orchestrate.NewStore(dir).Load(run.ID)
+	require.NoError(t, err)
+	assert.Equal(t, 3, stored.Settings.Teams, "a new run saves the picked count")
+	assert.Contains(t, out.String(), "up to 3 teams")
+}
+
+func TestRunResumeUsesSavedTeams(t *testing.T) {
+	t.Parallel()
+	dir, cfg := newRunProjectWithDesign(t, runSequentialThenParallelDesign)
+	stopped := startStoppedRun(t, dir, cfg, 3)
+
+	changed := cfg
+	changed.Implement.Teams = 1
+	run, output := resumeWithTeams(t, dir, changed, stopped.ID, 0)
+
+	assert.Equal(t, orchestrate.Done, run.Status)
+	assert.Equal(t, 3, run.Settings.Teams)
+	assert.Contains(t, output, "up to 3 teams", "a resume uses the saved count over config")
+}
+
+func TestRunResumeTeamsOptionOverridesSaved(t *testing.T) {
+	t.Parallel()
+	dir, cfg := newRunProjectWithDesign(t, runSequentialThenParallelDesign)
+	stopped := startStoppedRun(t, dir, cfg, 3)
+
+	changed := cfg
+	changed.Implement.Teams = 1
+	run, output := resumeWithTeams(t, dir, changed, stopped.ID, 2)
+
+	assert.Equal(t, orchestrate.Done, run.Status)
+	assert.Equal(t, 2, run.Settings.Teams, "a resume saves the count it picked")
+	assert.Contains(t, output, "up to 2 teams")
+}
+
+func TestRunResumeWithoutSavedTeamsUsesConfig(t *testing.T) {
+	t.Parallel()
+	dir, cfg := newRunProjectWithDesign(t, runSequentialThenParallelDesign)
+	stopped := startStoppedRun(t, dir, cfg, 1)
+
+	runs := orchestrate.NewStore(dir)
+	stored, err := runs.Load(stopped.ID)
+	require.NoError(t, err)
+	stored.Settings.Teams = 0
+	require.NoError(t, runs.Save(stored))
+
+	changed := cfg
+	changed.Implement.Teams = 2
+	run, output := resumeWithTeams(t, dir, changed, stopped.ID, 0)
+
+	assert.Equal(t, orchestrate.Done, run.Status)
+	assert.Contains(t, output, "up to 2 teams", "an old run reads the config value")
+}
+
+// startStoppedRun starts a run with a team count and stops it during the first
+// worker turn, before it reaches a parallel group.
+func startStoppedRun(
+	t *testing.T,
+	dir string,
+	cfg config.Config,
+	teams int,
+) *orchestrate.Run {
+	t.Helper()
+	blocking := &fakeHarness{blockWorkerCall: 1}
+	out := &strings.Builder{}
+	stopped, err := orchestrate.Start(context.Background(), orchestrate.Options{
+		ProjectDir: dir,
+		Config:     cfg,
+		Slug:       runSlug,
+		Mode:       "careful",
+		Teams:      teams,
+		Harness: func(string, harness.Options) (harness.Adapter, error) {
+			return blocking, nil
+		},
+		Now:    func() time.Time { return fixedNow },
+		Stdout: out,
+		Stderr: out,
+	})
+	require.ErrorIs(t, err, orchestrate.ErrStopped, out.String())
+	require.NotNil(t, stopped)
+	return stopped
+}
+
+// resumeWithTeams continues a stopped run with a team count and a fake that
+// writes disjoint lane files so a group can land.
+func resumeWithTeams(
+	t *testing.T,
+	dir string,
+	cfg config.Config,
+	id string,
+	teams int,
+) (*orchestrate.Run, string) {
+	t.Helper()
+	resumed := &fakeHarness{skipWorkWrite: true}
+	resumed.onWorker = func(_ *fakeHarness, req harness.Request) error { return laneWork(req) }
+	out := &strings.Builder{}
+	run, err := orchestrate.Start(context.Background(), orchestrate.Options{
+		ProjectDir: dir,
+		Config:     cfg,
+		Slug:       runSlug,
+		Mode:       "careful",
+		RunID:      id,
+		Teams:      teams,
+		Harness: func(string, harness.Options) (harness.Adapter, error) {
+			return resumed, nil
+		},
+		Now:    func() time.Time { return fixedNow },
+		Stdout: out,
+		Stderr: out,
+	})
+	require.NoError(t, err, out.String())
+	return run, out.String()
+}
+
 func TestRunResumeFollowsSavedRoster(t *testing.T) {
 	t.Parallel()
 	dir, cfg := newRunProject(t)

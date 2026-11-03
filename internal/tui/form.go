@@ -22,6 +22,7 @@ type formOptions struct {
 	mode       string
 	phaseLabel string
 	maxRounds  int
+	teams      int
 	allowKeep  bool
 	// brief and styles turn the picker into the start screen. Both are empty
 	// for the per-phase picker.
@@ -47,6 +48,7 @@ type roleForm struct {
 	cursor int
 	editor *roleEditor
 	style  int
+	teams  int
 
 	// planning is true when the form edits a lineup per phase.
 	planning     bool
@@ -84,9 +86,65 @@ func newRoleForm(opts formOptions) *roleForm {
 	}
 	roles.Reviewers = append([]orchestrate.Role(nil), opts.initial.Reviewers...)
 	roles = normalizeRoles(roles, opts.catalog)
-	form := &roleForm{opts: opts, roles: roles, style: style}
+	teams := opts.teams
+	if len(opts.styles) > 0 && teams < 1 {
+		teams = opts.styles[style].Teams
+	}
+	form := &roleForm{opts: opts, roles: roles, style: style, teams: teams}
+	form.normalizeTeams()
 	form.initRoster()
 	return form
+}
+
+// teamLimit is the widest parallel group still ahead. Zero means the brief has
+// no group, so the team count has nothing to cap.
+func (f *roleForm) teamLimit() int {
+	if f.opts.brief == nil {
+		return 0
+	}
+	counts := make(map[string]int)
+	widest := 0
+	for _, phase := range f.opts.brief.Phases {
+		if phase.Group == "" {
+			continue
+		}
+		counts[phase.Group]++
+		widest = max(widest, counts[phase.Group])
+	}
+	return widest
+}
+
+// showTeams reports whether the screen offers the team count. It needs an
+// orchestrated start or resume and a phase in a parallel group.
+func (f *roleForm) showTeams() bool {
+	return len(f.opts.styles) > 0 && !f.single() && f.teamLimit() > 0
+}
+
+// normalizeTeams keeps the count in the range the control offers.
+func (f *roleForm) normalizeTeams() {
+	if f.teams < 1 {
+		f.teams = 1
+	}
+	if f.showTeams() {
+		f.teams = min(f.teams, f.teamLimit())
+	}
+}
+
+// changeTeams raises or lowers the team count without leaving its range.
+func (f *roleForm) changeTeams(delta int) {
+	if !f.showTeams() {
+		return
+	}
+	f.teams = min(max(f.teams+delta, 1), f.teamLimit())
+	f.errMsg = ""
+}
+
+// selectionTeams is the count a finished screen returns to the run.
+func (f *roleForm) selectionTeams() int {
+	if len(f.opts.styles) == 0 || f.single() {
+		return 0
+	}
+	return f.teams
 }
 
 // normalizeRoles replaces roles the catalog cannot offer with defaults.
@@ -297,6 +355,8 @@ func (f *roleForm) changeStyle(delta int) {
 	if f.roles.MaxRounds < 1 {
 		f.roles.MaxRounds = 3
 	}
+	f.teams = f.opts.styles[f.style].Teams
+	f.normalizeTeams()
 	if f.opts.resume == nil {
 		f.planning = f.canPlan()
 		if f.planning {
@@ -418,6 +478,10 @@ func (f *roleForm) handleKey(key tea.KeyPressMsg) tea.Cmd {
 		f.changePhase(1)
 	case "shift+tab":
 		f.changePhase(-1)
+	case "+", "=":
+		f.changeTeams(1)
+	case "-":
+		f.changeTeams(-1)
 	case "enter":
 		if f.cursor == f.addIndex() {
 			f.addReviewer()
@@ -541,6 +605,9 @@ func (f *roleForm) View(width int) string {
 		if !f.single() {
 			b.WriteString(subtleStyle.Render(fmt.Sprintf(" · max %d rounds", f.roles.MaxRounds)))
 		}
+		if f.showTeams() {
+			b.WriteString(subtleStyle.Render(fmt.Sprintf(" · %d teams", f.teams)))
+		}
 		b.WriteString("\n\n")
 	} else {
 		b.WriteString(titleStyle.Render("Agents"))
@@ -646,6 +713,9 @@ func (f *roleForm) startHints() string {
 	parts = append(parts, hint("↑/↓", "move"), hint("enter", "edit"))
 	if !f.single() {
 		parts = append(parts, hint("a", "add"), hint("d", "del"))
+	}
+	if f.showTeams() {
+		parts = append(parts, hint("+/-", "teams"))
 	}
 	if f.planning && len(f.phases) > 1 {
 		parts = append(parts, hint("tab", "phase"))
@@ -777,8 +847,9 @@ func (f *roleForm) renderPhases(b *strings.Builder, width int) {
 		done, total := phaseCounts(phase)
 		lineup, _ := orchestrate.FindLineup(f.roster, phase.Number)
 		label := fit(fmt.Sprintf(
-			"%s  %d/%d tasks  %s",
+			"%s%s  %d/%d tasks  %s",
 			PhaseLabel(phase.Number, phase.Name),
+			groupSuffix(phase.Group),
 			done,
 			total,
 			lineupLabel(lineup),
@@ -794,6 +865,14 @@ func (f *roleForm) renderPhases(b *strings.Builder, width int) {
 		b.WriteString(subtleStyle.Render(fmt.Sprintf("  ↓ %d more", len(f.phases)-end)))
 		b.WriteByte('\n')
 	}
+}
+
+// groupSuffix marks a phase that shares a parallel group.
+func groupSuffix(group string) string {
+	if group == "" {
+		return ""
+	}
+	return "  ∥ " + group
 }
 
 // lineupLabel renders a phase's agents compactly for the phase list.
