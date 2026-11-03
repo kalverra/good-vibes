@@ -145,7 +145,7 @@ In `internal/herdr/mod/panel.js`, `internal/herdr/mod/actions.js`, and `internal
 
 ### Phase 1: Per-lane status in the feed
 
-- [ ] Add `Lane` and `Run.Lanes` to `internal/feed/feed.go`, populate per-lane progress, verify, pending, landed, and
+- [x] Add `Lane` and `Run.Lanes` to `internal/feed/feed.go`, populate per-lane progress, verify, pending, landed, and
   worktree fields from `orchestrate.Run` and `watch.Snapshot`, qualify parallel `Run.Pending` with `-p<phase>`, and
   update `internal/feed/feed_test.go` and `internal/feed/testdata/document.golden.json`.
 

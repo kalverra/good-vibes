@@ -8,6 +8,7 @@ import (
 	"fmt"
 	"io/fs"
 	"path/filepath"
+	"strings"
 	"time"
 
 	"github.com/kalverra/good-vibes/internal/change"
@@ -91,6 +92,29 @@ type Run struct {
 	// Roles is one entry per agent slot. Role is always the base role; Team is
 	// the lane's phase marker (p3) in a parallel group and empty otherwise.
 	Roles []Role `json:"roles"`
+	// Lanes is one entry per phase in a parallel group, in design order. It is
+	// empty when the run is not in a group.
+	Lanes []Lane `json:"lanes"`
+}
+
+// Lane is one phase's saved position in a parallel group. Worktree is empty
+// once the lane has landed, because landing removes its worktree.
+type Lane struct {
+	Number     int    `json:"number"`
+	Team       string `json:"team"`
+	Phase      int    `json:"phase"`
+	PhaseName  string `json:"phase_name"`
+	Task       int    `json:"task"`
+	TasksDone  int    `json:"tasks_done"`
+	TasksTotal int    `json:"tasks_total"`
+	TaskText   string `json:"task_text"`
+	Round      int    `json:"round"`
+	MaxRounds  int    `json:"max_rounds"`
+	Status     string `json:"status"`
+	Verify     string `json:"verify"`
+	Pending    string `json:"pending"`
+	Worktree   string `json:"worktree"`
+	Landed     bool   `json:"landed"`
 }
 
 // Review is the newest reviewer verdict in the run folder.
@@ -192,7 +216,7 @@ func buildChange(cfg config.Config, project string, ch *change.Change) Change {
 	}
 
 	if run != nil {
-		entry.Run, err = buildRun(cfg, project, ch.Slug, run)
+		entry.Run, err = buildRun(cfg, project, ch.Slug, run, entry.Phases)
 		if err != nil {
 			setError(&entry, err)
 		}
@@ -349,6 +373,7 @@ func buildRun(
 	cfg config.Config,
 	project, slug string,
 	run *orchestrate.Run,
+	phases []Phase,
 ) (*Run, error) {
 	snapshot, err := watch.Load(cfg, project, slug, run.ID, 0)
 	if err != nil {
@@ -374,6 +399,7 @@ func buildRun(
 		Branch:         run.Branch,
 		Resume:         fmt.Sprintf("good-vibes implement %s --run %s", slug, run.ID),
 		Roles:          roles(cfg, run),
+		Lanes:          buildLanes(run, snapshot, phases),
 	}
 	if run.Terminal != "" {
 		terminal := run.Terminal
@@ -391,8 +417,59 @@ func buildRun(
 	return entry, nil
 }
 
+// buildLanes joins a parallel group's saved lanes with the run snapshot and
+// the design's per-phase counts. It returns an empty slice outside a group.
+func buildLanes(run *orchestrate.Run, snapshot *watch.Snapshot, phases []Phase) []Lane {
+	lanes := make([]Lane, 0)
+	if run.Group == nil {
+		return lanes
+	}
+	watched := make(map[int]watch.Lane, len(snapshot.Lanes))
+	for _, lane := range snapshot.Lanes {
+		watched[lane.Phase] = lane
+	}
+	progress := make(map[int]Phase, len(phases))
+	for _, phase := range phases {
+		progress[phase.Number] = phase
+	}
+	for i, saved := range run.Group.Lanes {
+		lane := Lane{
+			Number:   i + 1,
+			Team:     fmt.Sprintf("p%d", saved.Phase),
+			Phase:    saved.Phase,
+			Task:     saved.Task,
+			TaskText: saved.TaskText,
+			Round:    saved.Round,
+			Status:   saved.Status,
+			Verify:   saved.Verify,
+			Pending:  saved.Pending,
+			Landed:   i < run.Group.Landed,
+		}
+		if seen, ok := watched[saved.Phase]; ok {
+			lane.PhaseName = seen.PhaseName
+			lane.MaxRounds = seen.MaxRounds
+			lane.TasksTotal = seen.TasksTotal
+			if seen.TaskText != "" {
+				lane.TaskText = seen.TaskText
+			}
+		}
+		if phase, ok := progress[saved.Phase]; ok {
+			lane.PhaseName = phase.Name
+			lane.TasksDone = phase.TasksDone
+			lane.TasksTotal = phase.TasksTotal
+		}
+		// Landing removes the lane worktree, so a landed lane has none to show.
+		if !lane.Landed {
+			lane.Worktree = saved.Worktree
+		}
+		lanes = append(lanes, lane)
+	}
+	return lanes
+}
+
 // pendingRole returns the blocked role. A parallel group saves pending on the
-// lane, so the first pending lane stands in for the run.
+// lane, so the first pending lane stands in for the run, qualified with its
+// phase so it identifies both the role and the lane.
 func pendingRole(run *orchestrate.Run, snapshot *watch.Snapshot) string {
 	if snapshot.Pending != "" {
 		return snapshot.Pending
@@ -401,9 +478,14 @@ func pendingRole(run *orchestrate.Run, snapshot *watch.Snapshot) string {
 		return ""
 	}
 	for _, lane := range run.Group.Lanes {
-		if lane.Pending != "" {
+		if lane.Pending == "" {
+			continue
+		}
+		suffix := fmt.Sprintf("-p%d", lane.Phase)
+		if strings.HasSuffix(lane.Pending, suffix) {
 			return lane.Pending
 		}
+		return lane.Pending + suffix
 	}
 	return ""
 }

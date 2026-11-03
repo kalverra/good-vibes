@@ -14,6 +14,7 @@ import (
 	"github.com/kalverra/good-vibes/internal/config"
 	"github.com/kalverra/good-vibes/internal/feed"
 	"github.com/kalverra/good-vibes/internal/fsx"
+	"github.com/kalverra/good-vibes/internal/orchestrate"
 )
 
 // update rewrites the golden file instead of comparing it.
@@ -88,8 +89,80 @@ func TestBuildOneChangeAndBadSlug(t *testing.T) {
 	assert.Equal(t, feed.Version, document.Version)
 	assert.Equal(t, "running-change", document.Changes[0].Slug)
 	require.NotNil(t, document.Changes[0].Run)
-	require.Len(t, document.Changes[0].Run.Roles, 4)
+	run := document.Changes[0].Run
+	require.Len(t, run.Roles, 4)
+	require.Len(t, run.Lanes, 2)
+	assert.Equal(t, feed.Lane{
+		Number:     1,
+		Team:       "p2",
+		Phase:      2,
+		PhaseName:  "Phase 2: Store",
+		Task:       1,
+		TasksDone:  1,
+		TasksTotal: 2,
+		TaskText:   "Add the store",
+		Round:      2,
+		MaxRounds:  2,
+		Status:     "running",
+		Worktree:   filepath.Join(root, ".good-vibes", "worktrees", "running-change-p2"),
+	}, run.Lanes[0])
+	assert.Equal(t, feed.Lane{
+		Number:     2,
+		Team:       "p3",
+		Phase:      3,
+		PhaseName:  "Phase 3: API",
+		Task:       1,
+		TasksDone:  0,
+		TasksTotal: 1,
+		TaskText:   "Add the route",
+		Round:      1,
+		MaxRounds:  2,
+		Status:     "pending",
+		Worktree:   filepath.Join(root, ".good-vibes", "worktrees", "running-change-p3"),
+	}, run.Lanes[1])
+	assert.Empty(t, run.Lanes[0].Pending)
+	assert.False(t, run.Lanes[0].Landed)
 
 	_, err = feed.Build(cfg, root, "missing-change")
 	require.Error(t, err)
+}
+
+func TestBuildLanesLandedAndPending(t *testing.T) {
+	t.Parallel()
+	tests := []struct {
+		name    string
+		pending string
+		want    string
+	}{
+		{name: "qualifies a base role", pending: "reviewer-1", want: "reviewer-1-p2"},
+		{name: "keeps a qualified role", pending: "reviewer-1-p2", want: "reviewer-1-p2"},
+	}
+	for _, test := range tests {
+		t.Run(test.name, func(t *testing.T) {
+			t.Parallel()
+			root, cfg := fixture(t)
+			store := orchestrate.NewStore(root)
+			run, err := store.Load("20261102-100000-running-change")
+			require.NoError(t, err)
+			require.NotNil(t, run.Group)
+			run.Group.Landed = 1
+			run.Group.Lanes[0].Pending = test.pending
+			require.NoError(t, store.Save(run))
+
+			document, err := feed.Build(cfg, root, "running-change")
+			require.NoError(t, err)
+			require.Len(t, document.Changes, 1)
+			require.NotNil(t, document.Changes[0].Run)
+			got := document.Changes[0].Run
+			assert.Equal(t, test.want, got.Pending)
+			require.Len(t, got.Lanes, 2)
+			assert.True(t, got.Lanes[0].Landed)
+			assert.Empty(t, got.Lanes[0].Worktree)
+			assert.False(t, got.Lanes[1].Landed)
+			assert.Equal(t,
+				filepath.Join(root, ".good-vibes", "worktrees", "running-change-p3"),
+				got.Lanes[1].Worktree,
+			)
+		})
+	}
 }
