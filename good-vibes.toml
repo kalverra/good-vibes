@@ -16,7 +16,11 @@ require_accept = false
 
 [implement]
 # The binary runs these after each worker turn in an orchestrated run.
-verify = ["go test ./..."]
+verify = [
+    "golangci-lint run ./... --fix",
+    "go test ./...",
+    "good-vibes docs lint",
+]
 
 [docs]
 root = "docs"
