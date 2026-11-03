@@ -222,21 +222,22 @@ func TestDefaultIntegrationTemplate(t *testing.T) {
 		Group: change.Group{
 			Name: "surfaces",
 			Phases: []change.Phase{
-				{Number: 2, Name: "Storage"},
+				{Number: 2, Name: "Phase 2: Storage"},
 				{Number: 3, Name: "API"},
 			},
 		},
 		Phase:          change.Phase{Number: 3, Name: "API"},
-		Conflicts:      []string{"shared.txt"},
+		Conflicts:      []string{"shared.txt", "docs/llms.txt"},
 		Handoffs:       "## Phase 2\n\nWork landed.",
 		DesignPath:     "/tmp/design.md",
 		VerifyCommands: []string{"go test ./..."},
 	})
 	require.NoError(t, err)
 	assert.Contains(t, prompt, `Integrate the parallel group "surfaces"`)
-	assert.Contains(t, prompt, "shared.txt")
-	assert.Contains(t, prompt, "Phase 2: Storage")
+	// Each list item is its own line, and a "Phase N:" heading is not repeated.
+	assert.Contains(t, prompt, "- Phase 2: Storage\n- Phase 3: API\n")
+	assert.Contains(t, prompt, "- shared.txt\n- docs/llms.txt\n")
 	assert.Contains(t, prompt, "Work landed.")
-	assert.Contains(t, prompt, "go test ./...")
-	assert.Contains(t, prompt, "/tmp/design.md")
+	assert.Contains(t, prompt, "- The binary will also run: go test ./...\n- The design lives at /tmp/design.md.\n")
+	assert.NotContains(t, prompt, "Combined verify failed", "a conflict alone has no verify section")
 }

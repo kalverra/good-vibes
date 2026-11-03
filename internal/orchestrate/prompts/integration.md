@@ -6,17 +6,21 @@ run can continue.
 
 ## Phases in this group
 
-{{range .Group.Phases}}- Phase {{.Number}}: {{.Name}}
-{{end}}
+{{.PhaseList}}
 
 ## Problem
 
-{{if .Conflicts}}The merge conflicted in these files:
+{{if .Conflicts}}
 
-{{range .Conflicts}}- {{.}}
+The merge conflicted in these files:
+
+{{.ConflictList}}
+
+Resolve every conflict marker. Keep the intent of both sides; do not drop a phase's work.
 {{end}}
-Resolve every conflict marker. Keep the intent of both sides; do not drop a phase's work. {{end}}{{if .Verify}}Combined
-verify failed after the group's phases landed:
+{{if .Verify}}
+
+Combined verify failed after the group's phases landed:
 
 ```text
 {{.Verify}}
@@ -32,24 +36,29 @@ Fix the combined result.
 - Do not run `good-vibes done`, `commit`, or `sign`.
 - Keep the worktree green. Run the tests yourself before you finish.
 - Run only the package tests you touch while iterating, for example `go test ./internal/tui/`. Do not run
-  `go test ./...` or pass `-count=1`; the binary runs full verify after you finish. {{if .VerifyCommands}}- The binary
-  will also run: {{range $index, $command := .VerifyCommands}}{{if $index}}; {{end}}{{$command}}{{end}} {{else}}- The
-  binary has no verify commands for this project. {{end}}- The design lives at {{.DesignPath}}. {{if .Feedback}}
+  `go test ./...` or pass `-count=1`; the binary runs full verify after you finish.
+- {{.VerifyRule}}
+- The design lives at {{.DesignPath}}.
+
+{{if .Feedback}}
 
 ## Feedback from the last integration round
 
 {{.Feedback}}
-{{end}}{{if .Handoffs}}
+{{end}}
+{{if .Handoffs}}
 
 ## Handoffs from the group's phases
 
 {{.Handoffs}}
-{{end}}{{if .Proposal}}
+{{end}}
+{{if .Proposal}}
 
 ## Proposal
 
 {{.Proposal}}
-{{end}}{{if .Design}}
+{{end}}
+{{if .Design}}
 
 ## Design
 

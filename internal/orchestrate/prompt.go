@@ -215,6 +215,35 @@ type integrationPrompt struct {
 	VerifyCommands []string
 }
 
+// The list helpers below build whole Markdown lines in Go, so the template
+// stays free of range loops that a Markdown formatter would reflow.
+
+// PhaseList is one bullet per phase in the group.
+func (p integrationPrompt) PhaseList() string {
+	lines := make([]string, 0, len(p.Group.Phases))
+	for _, phase := range p.Group.Phases {
+		lines = append(lines, fmt.Sprintf("- Phase %d: %s", phase.Number, displayPhaseName(phase)))
+	}
+	return strings.Join(lines, "\n")
+}
+
+// ConflictList is one bullet per conflicted file.
+func (p integrationPrompt) ConflictList() string {
+	lines := make([]string, 0, len(p.Conflicts))
+	for _, path := range p.Conflicts {
+		lines = append(lines, "- "+path)
+	}
+	return strings.Join(lines, "\n")
+}
+
+// VerifyRule names the verify commands the binary runs after the turn.
+func (p integrationPrompt) VerifyRule() string {
+	if len(p.VerifyCommands) == 0 {
+		return "The binary has no verify commands for this project."
+	}
+	return "The binary will also run: " + strings.Join(p.VerifyCommands, "; ")
+}
+
 // handoffPrompt is the context for the worker's phase-end turn.
 type handoffPrompt struct {
 	Slug        string
