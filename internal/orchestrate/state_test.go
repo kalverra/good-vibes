@@ -70,6 +70,104 @@ func TestRunRoundTrip(t *testing.T) {
 	assert.Equal(t, "2026-10-28T12:00:00Z", loaded.Updated)
 }
 
+func TestGroupStateRoundTrip(t *testing.T) {
+	t.Parallel()
+	store, _ := newStore(t)
+
+	run, err := store.New("rate-limit-api", "careful", fixedNow)
+	require.NoError(t, err)
+	run.Group = &orchestrate.GroupState{
+		Name:        "surfaces",
+		Base:        "8e2f4c1",
+		Landed:      1,
+		Round:       2,
+		Integrating: true,
+		Problem:     &orchestrate.IntegrationProblem{Conflicts: []string{"shared.txt"}},
+		Lanes: []orchestrate.LaneState{
+			{
+				Phase:    3,
+				Task:     2,
+				Round:    1,
+				TaskText: "add the export command",
+				Verify:   "passed",
+				Pending:  "reviewer",
+				Status:   "running",
+				Branch:   "gv/rate-limit-api-p3",
+				Worktree: "/tmp/rate-limit-api-p3",
+				Sessions: map[string]string{"worker": "worker-1", "reviewer": "reviewer-1"},
+				Nits:     []string{"phase 3: name the export flag"},
+				Checkpoints: []orchestrate.Checkpoint{{
+					Name: "p3/task-1", Ref: "refs/good-vibes/rate-limit-api/p3/task-1",
+					Phase: 3, Task: 1, Message: "add the export command",
+				}},
+			},
+			{
+				Phase:    4,
+				Task:     1,
+				Round:    1,
+				TaskText: "add the dashboard panel",
+				Status:   "pending",
+				Branch:   "gv/rate-limit-api-p4",
+				Worktree: "/tmp/rate-limit-api-p4",
+			},
+		},
+	}
+	require.NoError(t, store.Save(run))
+
+	loaded, err := store.Load(run.ID)
+	require.NoError(t, err)
+	require.NotNil(t, loaded.Group)
+	group := loaded.Group
+	assert.Equal(t, "surfaces", group.Name)
+	assert.Equal(t, "8e2f4c1", group.Base)
+	assert.Equal(t, 1, group.Landed)
+	assert.Equal(t, 2, group.Round)
+	assert.True(t, group.Integrating)
+	require.NotNil(t, group.Problem)
+	assert.Equal(t, []string{"shared.txt"}, group.Problem.Conflicts)
+	require.Len(t, group.Lanes, 2)
+
+	first := group.Lanes[0]
+	assert.Equal(t, 3, first.Phase)
+	assert.Equal(t, 2, first.Task)
+	assert.Equal(t, 1, first.Round)
+	assert.Equal(t, "add the export command", first.TaskText)
+	assert.Equal(t, "passed", first.Verify)
+	assert.Equal(t, "reviewer", first.Pending)
+	assert.Equal(t, "running", first.Status)
+	assert.Equal(t, "gv/rate-limit-api-p3", first.Branch)
+	assert.Equal(t, "/tmp/rate-limit-api-p3", first.Worktree)
+	assert.Equal(t, map[string]string{"worker": "worker-1", "reviewer": "reviewer-1"}, first.Sessions)
+	assert.Equal(t, []string{"phase 3: name the export flag"}, first.Nits)
+	require.Len(t, first.Checkpoints, 1)
+	assert.Equal(t, "p3/task-1", first.Checkpoints[0].Name)
+	assert.Equal(t, "refs/good-vibes/rate-limit-api/p3/task-1", first.Checkpoints[0].Ref)
+
+	second := group.Lanes[1]
+	assert.Equal(t, 4, second.Phase)
+	assert.Equal(t, "pending", second.Status)
+	assert.NotNil(t, second.Sessions, "a loaded lane can always record a session")
+	assert.Empty(t, second.Sessions)
+	assert.Empty(t, second.Checkpoints)
+}
+
+func TestGroupStateIsOmittedOutsideAGroup(t *testing.T) {
+	t.Parallel()
+	store, _ := newStore(t)
+
+	run, err := store.New("rate-limit-api", "careful", fixedNow)
+	require.NoError(t, err)
+	require.NoError(t, store.Save(run))
+
+	content, err := os.ReadFile(store.Path(run.ID))
+	require.NoError(t, err)
+	var state map[string]any
+	require.NoError(t, json.Unmarshal(content, &state))
+
+	_, ok := state["group"]
+	assert.False(t, ok, "a sequential run writes no group key, so its state stays as it was")
+}
+
 func TestCheckpointTokensRoundTrip(t *testing.T) {
 	t.Parallel()
 	store, _ := newStore(t)

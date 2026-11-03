@@ -72,9 +72,9 @@ good-vibes done rate-limit-api --force`,
 	return cmd
 }
 
-// cleanupRun removes a closed change's run worktree, hidden checkpoint refs,
-// and local run branch. A branch that is unmerged or currently checked out is
-// left alone.
+// cleanupRun removes a closed change's run worktree, leftover lane worktrees and
+// branches, hidden checkpoint refs, and local run branch. A branch that is
+// unmerged or currently checked out is left alone.
 func (c *command) cleanupRun(dir, branchPrefix, slug string) error {
 	repo := gitx.New(dir)
 	if !repo.IsRepo() {
@@ -98,6 +98,9 @@ func (c *command) cleanupRun(dir, branchPrefix, slug string) error {
 		}
 	} else if !errors.Is(err, os.ErrNotExist) {
 		return fmt.Errorf("check worktree %s: %w", worktreeDir, err)
+	}
+	if err := repo.RemoveLaneWorktrees(worktreeDir, branch); err != nil {
+		return err
 	}
 	if _, err := repo.DeleteRefsWithPrefix("refs/good-vibes/" + slug + "/"); err != nil {
 		return err

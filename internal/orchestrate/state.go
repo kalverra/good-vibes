@@ -64,15 +64,31 @@ type Run struct {
 	Worktree string `json:"worktree"`
 	// Base is the commit the run started from.
 	Base string `json:"base"`
-	// Phase and Task are the 1-based positions the loop will run next.
-	Phase int `json:"phase"`
-	Task  int `json:"task"`
-	// TaskText is the normalized text the task had when the run started. A
-	// changed text stops the run instead of ticking a moving target.
-	TaskText string `json:"task_text,omitempty"`
 	// BranchHead is the last commit the binary wrote, if any. A worker that
 	// moves the branch is reset to it.
 	BranchHead string `json:"branch_head,omitempty"`
+	// Started and Updated are RFC 3339 times.
+	Started string `json:"started"`
+	Updated string `json:"updated"`
+	// Cursor is the sequential lane's position. Its Checkpoints are the run's
+	// replay list; lane checkpoints stay in each lane's state.
+	Cursor
+	// Group is the parallel group in flight. It is nil outside a group.
+	Group *GroupState `json:"group,omitempty"`
+	// CommitPer remembers the grouping of the last real commit.
+	CommitPer string `json:"commit_per,omitempty"`
+}
+
+// Cursor is one lane's saved position and conversations. The run record
+// embeds the sequential lane's cursor, so its JSON fields stay flat, and each
+// group lane owns its own.
+type Cursor struct {
+	// Phase and Task are the 1-based positions the lane will run next.
+	Phase int `json:"phase"`
+	Task  int `json:"task"`
+	// TaskText is the normalized text the task had when the lane started it. A
+	// changed text stops the run instead of ticking a moving target.
+	TaskText string `json:"task_text,omitempty"`
 	// Round counts attempts at the current task or phase review, starting at 1.
 	Round int `json:"round"`
 	// PhaseReview is true while a phase review blocker waits for its fix turn.
@@ -80,18 +96,14 @@ type Run struct {
 	PhaseReview bool `json:"phase_review,omitempty"`
 	// Verify is the last recorded verify result: "passed" or "failed: <reason>".
 	Verify string `json:"verify,omitempty"`
-	// Started and Updated are RFC 3339 times.
-	Started string `json:"started"`
-	Updated string `json:"updated"`
 	// Sessions holds the worker and reviewer session ids by role.
 	Sessions map[string]string `json:"sessions,omitempty"`
-	// Pending is the role whose turn was blocked when the run stopped. A resume
-	// settles that turn instead of sending its prompt again.
+	// Pending is the role whose turn was blocked when the lane stopped. A
+	// resume settles that turn instead of sending its prompt again.
 	Pending string `json:"pending,omitempty"`
-	// Checkpoints are the hidden refs written for approved tasks.
+	// Checkpoints are the lane's hidden refs. For a group lane they are
+	// private and carry p<n> in each ref path.
 	Checkpoints []Checkpoint `json:"checkpoints,omitempty"`
-	// CommitPer remembers the grouping of the last real commit.
-	CommitPer string `json:"commit_per,omitempty"`
 	// Nits are reviewer notes that did not block approval.
 	Nits []string `json:"nits,omitempty"`
 }
@@ -135,12 +147,85 @@ func applyRunSettings(cfg *config.Config, settings RunSettings) {
 	cfg.Implement.Prompts = settings.Prompts
 }
 
+// GroupState is one parallel group of phases in flight. Lanes each work a
+// phase in their own worktree, and the run lands them in design order.
+type GroupState struct {
+	// Name is the group name from the Parallel: line.
+	Name string `json:"name"`
+	// Base is the checkpoint commit every lane branched from.
+	Base string `json:"base"`
+	// Lanes holds one lane per phase in the group, in design order.
+	Lanes []LaneState `json:"lanes"`
+	// Landed is how many lanes are merged into the run worktree.
+	Landed int `json:"landed"`
+	// Round counts integration attempts for a conflict or failed verify.
+	Round int `json:"round"`
+	// Integrating is true while a conflict or combined verify failure waits
+	// for an integration turn. A resume continues the saved round instead of
+	// landing the group again.
+	Integrating bool `json:"integrating,omitempty"`
+	// Problem is what the first integration turn must fix. It is saved so a
+	// resume carries the same conflict files or verify output.
+	Problem *IntegrationProblem `json:"problem,omitempty"`
+}
+
+// IntegrationProblem is the input to an integration round: the files a merge
+// conflicted in, the output of a failed combined verify, or both.
+type IntegrationProblem struct {
+	Conflicts []string `json:"conflicts,omitempty"`
+	Verify    string   `json:"verify,omitempty"`
+}
+
+// LaneState is one team's saved position inside a group. A lane's checkpoints
+// are private: they drive its own diffs and resume and are never replayed as
+// the run history.
+type LaneState struct {
+	// Cursor is the lane's position, sessions, checkpoints, and nits.
+	Cursor
+	// Status is pending, running, done, or stopped.
+	Status string `json:"status"`
+	// Branch is the lane branch and Worktree is its absolute path.
+	Branch   string `json:"branch"`
+	Worktree string `json:"worktree"`
+}
+
+// LaneApproved returns the tasks approved in a parallel group's unlanded
+// lanes, keyed by global task number, with the checkpoint that approved each.
+// Landed lanes are left out because they already ticked the run design. It is
+// empty outside a group.
+func (run *Run) LaneApproved() map[int]Checkpoint {
+	approved := map[int]Checkpoint{}
+	if run.Group == nil {
+		return approved
+	}
+	for index, lane := range run.Group.Lanes {
+		if index < run.Group.Landed {
+			continue
+		}
+		for _, checkpoint := range lane.Checkpoints {
+			if checkpoint.Task > 0 {
+				approved[checkpoint.Task] = checkpoint
+			}
+		}
+	}
+	return approved
+}
+
+// Lane statuses. A pending lane has not started, a running lane is mid-phase,
+// a done lane finished its phase, and a stopped lane needs a resume.
+const (
+	LanePending = "pending"
+	LaneRunning = "running"
+	LaneDone    = "done"
+	LaneStopped = "stopped"
+)
+
 // Checkpoint is one saved tree under a hidden ref. It records the phase and
 // task that produced it, so commit grouping needs no second design read. The
 // final checkpoint of a phase also carries that phase's handoff turn spend and
 // tokens, since the handoff folds into the same snapshot.
 type Checkpoint struct {
-	// Name is the ref suffix, for example task-3.
+	// Name is the ref suffix, for example task-3 or phase-2.
 	Name string `json:"name"`
 	// Ref is the full ref, for example refs/good-vibes/slug/task-3.
 	Ref string `json:"ref"`
@@ -216,16 +301,13 @@ func (s *Store) New(slug, profile string, now time.Time) (*Run, error) {
 		id = fmt.Sprintf("%s-%d", base, attempt)
 	}
 	run := &Run{
-		ID:       id,
-		Slug:     slug,
-		Profile:  profile,
-		Status:   Running,
-		Phase:    1,
-		Task:     1,
-		Round:    1,
-		Started:  now.UTC().Format(time.RFC3339),
-		Updated:  now.UTC().Format(time.RFC3339),
-		Sessions: map[string]string{},
+		ID:      id,
+		Slug:    slug,
+		Profile: profile,
+		Status:  Running,
+		Started: now.UTC().Format(time.RFC3339),
+		Updated: now.UTC().Format(time.RFC3339),
+		Phase:   1, Task: 1, Round: 1, Sessions: map[string]string{},
 	}
 	if err := s.Save(run); err != nil {
 		return nil, err
@@ -279,6 +361,13 @@ func (s *Store) Load(id string) (*Run, error) {
 	}
 	if run.Sessions == nil {
 		run.Sessions = map[string]string{}
+	}
+	if run.Group != nil {
+		for i := range run.Group.Lanes {
+			if run.Group.Lanes[i].Sessions == nil {
+				run.Group.Lanes[i].Sessions = map[string]string{}
+			}
+		}
 	}
 	return &run, nil
 }

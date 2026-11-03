@@ -2,8 +2,8 @@
 id: orchestrated-runs
 title: Orchestrated runs
 type: concept
-summary: A style and optional profile run a worker and reviewers through a change in a worktree, while the binary owns verification, checkpoints, and resume.
-tags: [implement, profiles, reviewers, checkpoints, worktree, dashboard]
+summary: A style and optional profile run a worker and reviewers through a change in a worktree, while the binary owns verification, checkpoints, resume, and landing parallel lanes.
+tags: [implement, profiles, reviewers, checkpoints, worktree, dashboard, parallel]
 related: [implement-sessions, change-lifecycle]
 sources: ["internal/orchestrate/*.go", "internal/cli/implement.go", "internal/cli/commit.go", "internal/cli/change_cmds.go", "internal/cli/done.go", "internal/gitx/*.go", "internal/runner/*.go", "internal/tui/*.go", "internal/watch/*.go"]
 last_verified: 2026-11-03
@@ -14,8 +14,9 @@ last_verified: 2026-11-03
 `good-vibes implement <slug> --style orchestrated` runs a change without a person watching every step.
 `--profile <name>` starts from a saved set of run settings. One worker does the tasks; one or more reviewers check the
 work once per phase by default, or after every task when the review cadence is `task`; the binary runs verify, ticks
-boxes, saves checkpoints, and keeps enough state to resume. The start screen can still choose a single interactive
-session instead.
+boxes, saves checkpoints, and keeps enough state to resume. Phases that share a parallel group can run at the same time
+in separate lane worktrees when `implement.teams` is above `1`; the run lands them in design order. The start screen can
+still choose a single interactive session instead.
 
 ## Picking agents
 
@@ -167,6 +168,80 @@ must render `.Context` when review context is set. Templates no longer receive `
 uses it fails to render. An override that drops the verdict instructions makes reviewers write no usable verdict, which
 sends the work back. See [configuration](../reference/config.md#reviewer-standards-and-prompts).
 
+## Parallel groups
+
+A design marks adjacent phases with `Parallel: <name>` when they depend only on the work before the group, not on each
+other. `implement.teams` says how many of them may run at once:
+
+```toml
+[implement]
+teams = 2
+```
+
+The default is `1`, which runs every phase in order in the run worktree and ignores the `Parallel:` lines. The group
+grammar and its validation rules live in the [change lifecycle](change-lifecycle.md#parallel-groups).
+
+### Lanes
+
+When the loop reaches a group's first phase, it picks a lineup for every phase up front. Each phase then gets a lane:
+one worker and its reviewers, with its own worktree at `.good-vibes/worktrees/<slug>-p<n>` on branch
+`<run-branch>-p<n>`. Every lane branches from the group's base: a snapshot of the run worktree taken when the group
+starts, under `refs/good-vibes/<slug>/group-<name>-base`. The snapshot holds the change folder even when it is
+uncommitted on the main tree. Lanes therefore never see each other's edits. Up to `implement.teams` lanes run at once,
+and when one lane finishes the next pending phase in the group starts in the freed slot.
+
+Lane workers follow the same loop as a sequential run. Their prompt marks the other phases in the group off-limits, the
+same way it marks later tasks. With one team there are no lanes, so the prompt has no such rule. Transcripts, verify
+logs, and feedback files use per-phase names, and Herdr agents add the phase to their role (`worker-p3`), so two lanes
+never share a pane or a file. A lane's checkpoints are private to that lane and live under
+`refs/good-vibes/<slug>/p<n>/`.
+
+If a lane stops, the other lanes finish their current task, save, and halt. The run stops with the first lane's reason.
+A resume restarts every lane that is not done from its saved position in its own worktree.
+
+### Landing
+
+After every lane in the group is done, the run lands them in design order in the run worktree. Each landing starts by
+resetting the run worktree to the last landed tree, so a crash mid-landing replays that landing on a resume:
+
+1. Untick the boxes the lane ticked since the group's checkpoint, so `design.md` ticks never conflict during the merge.
+2. Three-way merge the lane's tree into the run worktree, with the group checkpoint as the merge base.
+3. Re-tick the phase's tasks in the run worktree, write one checkpoint for the phase, and record the phase's summed
+   duration, cost, and tokens.
+4. Remove the lane's worktree and branch.
+
+Each group phase lands as one checkpoint, not one per task. `commit --per task` therefore writes one commit per phase in
+the group, and `--per phase` groups the same way it does for a sequential run.
+
+With `implement.commit = "unsigned"` or `"sign"`, the real commits are written after the whole group lands and verify
+passes.
+
+### Integration rounds
+
+A merge conflict or a failed verify on the combined tree does not stop the run immediately. The binary writes the
+conflicted tree into the run worktree and starts an integration round. The group's last phase lineup owns the turn: its
+worker gets a prompt with the conflicted files or the failed verify output, the group's phase names, and their handoffs.
+The worker fixes the combination, verify runs on the run worktree, and the reviewers check the diff since the last
+landed checkpoint, like a task. A blocker or a failed verify writes feedback and starts another round, so the next
+worker turn sees what still fails.
+
+An approved round writes an `integrate-<group>` checkpoint and carries the round's duration, cost, and tokens. It is
+filed under the group's last phase; a conflict on an earlier phase files it under that phase so checkpoint replay stays
+in design order. `max_rounds` bounds these rounds too, and each problem in a group gets its own budget: a conflict and a
+later combined verify failure each get `max_rounds` rounds. When it runs out the run stops, the conflicted or failed
+combined tree stays in the run worktree, and a resume continues the integration with a fresh round budget, without
+restarting the group's lanes or landing them again.
+
+Each lane still lands as one checkpoint per phase. The integration checkpoint is additional only when the combination
+needed a fix.
+
+### Verify safety
+
+With more than one team, the binary runs `implement.verify` in several lane worktrees at the same time. Verify commands
+must be safe to run in parallel: they must not bind a fixed port, write a fixed temporary path, or otherwise share
+process-wide state. A flaky failure shows up as a lane that fails a round and retries. After every lane lands, verify
+runs once more on the combined tree.
+
 ## What the binary owns
 
 Only the binary ticks checkboxes, writes commits, runs verify, and manages the worktree. An agent that does any of these
@@ -204,7 +279,8 @@ The current phase opens into its tasks, and later phases stay one line each. Tas
 column, and a long task wraps under its text. Backticked paths and types in task text render as code spans. A completed
 task keeps the time and spend saved with its checkpoint, so a resumed run shows the same totals. A phase line totals the
 tasks under it. Cost shows `$—` when no harness reported it. A long phase or a long run shows a window around the
-current position instead of pushing the rest of the frame away.
+current position instead of pushing the rest of the frame away. In a parallel group, one row per running lane sits under
+the plan, with that lane's phase, task, and round.
 
 The worker → verify → reviewers → gate → approved pipeline sits under the active task, with its round in the label. When
 a reviewer asks for changes, the connectors flip to `◀──`, the worker card names the fix round, and the gate shows
@@ -312,10 +388,13 @@ good-vibes sign <slug>                             # redo the branch signed
 
 `--merge` and `--checkout` are mutually exclusive. `--merge` fast-forwards when it can and otherwise merges. Committing
 a finished run removes its worktree before replaying. That keeps the worktree from going stale and unlocks the branch
-for the main checkout. A replay is deterministic: the same grouping produces the same history.
+for the main checkout. A replay is deterministic: the same grouping produces the same history. A parallel group must be
+fully landed and verified before `commit` runs; while any group is in flight the command refuses and prints the resume
+command.
 
-`good-vibes done` finishes the cleanup when the change closes: it removes any leftover worktree, deletes the
-`refs/good-vibes/<slug>/*` checkpoint refs, and deletes the local change branch when it is already merged into `HEAD`.
+`good-vibes done` finishes the cleanup when the change closes: it removes any leftover run worktree and lane worktrees,
+deletes their `<slug>-p<n>` branches, deletes the `refs/good-vibes/<slug>/*` checkpoint refs, and deletes the local
+change branch when it is already merged into `HEAD`.
 
 ## Stopping and observing
 
@@ -323,19 +402,26 @@ A run stops on `max_rounds`, a harness error, a per-call timeout (`implement.cal
 (`implement.max_run_duration`). `--resume` continues the newest run, and `--run <id>` continues a named one. Every
 worker and reviewer turn leaves a transcript under `.good-vibes/runs/<id>/`.
 
+In a parallel group, a stop in one lane halts its siblings after their current task, and the run stops with the first
+lane's reason. A resume restarts every lane that is not done from its saved position in its own worktree.
+`status <slug>` adds the approved tasks of unlanded lanes to the design counts and lists each lane's phase, task, and
+round.
+
 Each verify writes its own log there, named by step: `verify-p<phase>-t<task>-r<round>.log` for a task turn and
 `verify-p<phase>-review-r<round>.log` for a phase review fix round. For example, the third task of phase 2 on its first
-round writes `verify-p2-t3-r1.log`, and the first fix round for phase 1 writes `verify-p1-review-r1.log`. No step
-overwrites another step's log.
+round writes `verify-p2-t3-r1.log`, and the first fix round for phase 1 writes `verify-p1-review-r1.log`. An integration
+round writes `verify-integrate-<group>-r<round>.log`. Lanes use their own phase number, so two teams never write the
+same verify file. No step overwrites another step's log.
 
 Only one process drives a change at a time. A run holds a claim beside the run records, and a second start or resume
 fails with the pid, host, and start time of the process that holds it. The claim ends when that process exits, including
 Ctrl-C, so a crash never leaves it stale.
 
 `good-vibes watch <slug>` draws a separate, read-only dashboard from that state and those files: phase, task, round,
-last verify, checkpoints, latest review, nits, stop reason, and the tail of the newest transcript. With no slug it
-follows the only unfinished run. Ctrl-C quits; `--once` prints one frame for a script or a quick look. The dashboard
-exits when the run is done and never starts, stops, or resumes anything.
+last verify, checkpoints, latest review, nits, stop reason, and the tail of the newest transcript. In a parallel group
+it adds one row per running lane with that lane's phase, task, and round. With no slug it follows the only unfinished
+run. Ctrl-C quits; `--once` prints one frame for a script or a quick look. The dashboard exits when the run is done and
+never starts, stops, or resumes anything.
 
 Inside Herdr the run also reports its position. In the desktop app (`HC_TERMINAL_ID`), the terminal shows `working` with
 `gv <slug>` and `p<phase> t<task> r<round>`, carries `gv.change` and `gv.run` labels, and marks the terminal blocked

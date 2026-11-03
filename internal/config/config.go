@@ -68,6 +68,9 @@ type ImplementConfig struct {
 	// ReviewCadence is "phase" or "task". Phase reviews once per phase against
 	// the full phase diff; task reviews after every task.
 	ReviewCadence string `toml:"review_cadence"`
+	// Teams bounds how many phases of a parallel group run at once. One runs
+	// a group's phases in order in the run worktree.
+	Teams int `toml:"teams"`
 	// Commit records approved tasks as checkpoint, unsigned, sign, or none.
 	Commit string `toml:"commit"`
 	// Runner is "headless" or "herdr". Herdr runs agents in panes.
@@ -101,6 +104,7 @@ type ProfileConfig struct {
 	MaxRounds       int          `toml:"max_rounds"`
 	ReviewerSession string       `toml:"reviewer_session"`
 	ReviewCadence   string       `toml:"review_cadence"`
+	Teams           int          `toml:"teams"`
 	ReviewContext   []string     `toml:"review_context"`
 	Prompts         PromptConfig `toml:"prompts"`
 }
@@ -753,6 +757,9 @@ func (c Config) Validate() error {
 	if c.Implement.MaxRounds < 0 {
 		return errors.New("implement.max_rounds must not be negative")
 	}
+	if c.Implement.Teams < 1 {
+		return errors.New("implement.teams must be at least 1")
+	}
 	switch c.Implement.Runner {
 	case RunnerHeadless, RunnerHerdr:
 	default:
@@ -870,6 +877,9 @@ func (c Config) validateProfiles() error {
 		}
 		if profile.MaxRounds < 0 {
 			return fmt.Errorf("implement.profiles.%s.max_rounds must not be negative", name)
+		}
+		if profile.Teams < 0 {
+			return fmt.Errorf("implement.profiles.%s.teams must not be negative", name)
 		}
 		switch profile.ReviewerSession {
 		case "", "phase", "task":

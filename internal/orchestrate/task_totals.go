@@ -20,50 +20,50 @@ type taskUsageTotals struct {
 
 // beginTask starts the clock for one task and clears its usage. A retry round
 // keeps the same clock.
-func (r *runner) beginTask() {
-	r.taskMu.Lock()
-	defer r.taskMu.Unlock()
-	r.taskStarted = r.opts.Now()
-	r.taskUsage = taskUsageTotals{}
+func (l *lane) beginTask() {
+	l.taskMu.Lock()
+	defer l.taskMu.Unlock()
+	l.taskStarted = l.r.opts.Now()
+	l.taskUsage = taskUsageTotals{}
 }
 
 // beginHandoff starts collecting usage for the end-of-phase worker turn. That
 // turn runs after the last task is cleared, so it gets its own accumulator
 // instead of counting toward a task.
-func (r *runner) beginHandoff() {
-	r.taskMu.Lock()
-	defer r.taskMu.Unlock()
-	r.handingOff = true
-	r.handoffUsage = taskUsageTotals{}
+func (l *lane) beginHandoff() {
+	l.taskMu.Lock()
+	defer l.taskMu.Unlock()
+	l.handingOff = true
+	l.handoffUsage = taskUsageTotals{}
 }
 
 // handoffTotals returns the end-of-phase worker turn's usage.
-func (r *runner) handoffTotals() taskUsageTotals {
-	r.taskMu.Lock()
-	defer r.taskMu.Unlock()
-	return r.handoffUsage
+func (l *lane) handoffTotals() taskUsageTotals {
+	l.taskMu.Lock()
+	defer l.taskMu.Unlock()
+	return l.handoffUsage
 }
 
 // clearHandoff stops collecting end-of-phase usage.
-func (r *runner) clearHandoff() {
-	r.taskMu.Lock()
-	defer r.taskMu.Unlock()
-	r.handingOff = false
-	r.handoffUsage = taskUsageTotals{}
+func (l *lane) clearHandoff() {
+	l.taskMu.Lock()
+	defer l.taskMu.Unlock()
+	l.handingOff = false
+	l.handoffUsage = taskUsageTotals{}
 }
 
 // addTaskUsage adds one harness usage delta to the active task or handoff
 // window. Timer and token deltas accumulate independently: a harness without a
 // USD cost still reports tokens. Late reviewer output after both windows close
 // is dropped, so it never lands on a finished task.
-func (r *runner) addTaskUsage(usage harness.Usage) {
-	r.taskMu.Lock()
-	defer r.taskMu.Unlock()
+func (l *lane) addTaskUsage(usage harness.Usage) {
+	l.taskMu.Lock()
+	defer l.taskMu.Unlock()
 	switch {
-	case r.handingOff:
-		r.handoffUsage.add(usage)
-	case !r.taskStarted.IsZero():
-		r.taskUsage.add(usage)
+	case l.handingOff:
+		l.handoffUsage.add(usage)
+	case !l.taskStarted.IsZero():
+		l.taskUsage.add(usage)
 	}
 }
 
@@ -80,20 +80,20 @@ func (t *taskUsageTotals) add(usage harness.Usage) {
 }
 
 // taskTotals returns the active task's elapsed time and usage.
-func (r *runner) taskTotals() taskUsageTotals {
-	r.taskMu.Lock()
-	defer r.taskMu.Unlock()
-	totals := r.taskUsage
-	if !r.taskStarted.IsZero() {
-		totals.duration = max(r.opts.Now().Sub(r.taskStarted), 0)
+func (l *lane) taskTotals() taskUsageTotals {
+	l.taskMu.Lock()
+	defer l.taskMu.Unlock()
+	totals := l.taskUsage
+	if !l.taskStarted.IsZero() {
+		totals.duration = max(l.r.opts.Now().Sub(l.taskStarted), 0)
 	}
 	return totals
 }
 
 // clearTask forgets the active task after approval.
-func (r *runner) clearTask() {
-	r.taskMu.Lock()
-	defer r.taskMu.Unlock()
-	r.taskStarted = time.Time{}
-	r.taskUsage = taskUsageTotals{}
+func (l *lane) clearTask() {
+	l.taskMu.Lock()
+	defer l.taskMu.Unlock()
+	l.taskStarted = time.Time{}
+	l.taskUsage = taskUsageTotals{}
 }

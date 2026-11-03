@@ -12,6 +12,7 @@ import (
 // apply folds one event into the model.
 func (m *dashModel) apply(event orchestrate.Event) {
 	m.applyPosition(event)
+	m.applyLane(event)
 	m.touchAgentEvent(event)
 	switch event.Kind {
 	case orchestrate.EventRunStarted, orchestrate.EventRoles, orchestrate.EventPhaseStarted:
@@ -37,6 +38,41 @@ func (m *dashModel) apply(event orchestrate.Event) {
 			m.setDoing(event.Agent, event.Log)
 			m.recordInspectorLog(event)
 		}
+	}
+}
+
+// applyLane keeps one row per running parallel lane. A lane's handoff done
+// event retires its row; a stopped run clears every row.
+func (m *dashModel) applyLane(event orchestrate.Event) {
+	if event.Lane == 0 {
+		return
+	}
+	if event.Kind == orchestrate.EventHandoffDone {
+		delete(m.lanes, event.Lane)
+		return
+	}
+	row := m.lanes[event.Lane]
+	if row == nil {
+		row = &laneRow{}
+		m.lanes[event.Lane] = row
+	}
+	if event.Phase != 0 {
+		row.phase = event.Phase
+	}
+	if event.PhaseName != "" {
+		row.phaseName = event.PhaseName
+	}
+	if event.Task != 0 {
+		row.task = event.Task
+	}
+	if event.TaskText != "" {
+		row.taskText = event.TaskText
+	}
+	if event.Round != 0 {
+		row.round = event.Round
+	}
+	if event.MaxRounds != 0 {
+		row.maxRounds = event.MaxRounds
 	}
 }
 
@@ -352,11 +388,13 @@ func (m *dashModel) applyFinish(event orchestrate.Event) {
 		m.pauseTaskStat()
 		m.stage = stageFailed
 		m.passing = -1
+		clear(m.lanes)
 		m.pushLog("gv", "stopped · "+event.Detail)
 	case orchestrate.EventDone:
 		m.finished = true
 		m.stage = stageApproved
 		m.passing = -1
+		clear(m.lanes)
 		m.pushLog("gv", "run complete")
 	}
 }

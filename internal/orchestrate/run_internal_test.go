@@ -104,6 +104,30 @@ func (c *eventCollector) Observe(event Event) {
 	c.events = append(c.events, event)
 }
 
+func TestLaneEventsCarryLaneNumber(t *testing.T) {
+	t.Parallel()
+	observer := &eventCollector{}
+	r := &runner{
+		opts: Options{Observer: observer, Now: func() time.Time { return time.Time{} }},
+		run:  &Run{ID: "run-1", Phase: 1, Task: 1, Round: 1},
+	}
+
+	group := &lane{
+		r:          r,
+		state:      &LaneState{Phase: 2, Task: 1, Round: 1},
+		groupIndex: 1,
+	}
+	group.observe(EventProgress, nil)
+
+	sequential := &lane{r: r, groupIndex: -1}
+	sequential.observe(EventProgress, nil)
+
+	require.Len(t, observer.events, 2)
+	assert.Equal(t, 2, observer.events[0].Lane, "a group lane carries its 1-based row")
+	assert.Equal(t, 2, observer.events[0].Phase)
+	assert.Equal(t, 0, observer.events[1].Lane, "the sequential lane has no row")
+}
+
 func TestLogWriterNarratesAndPublishesSession(t *testing.T) {
 	t.Parallel()
 	observer := &eventCollector{}

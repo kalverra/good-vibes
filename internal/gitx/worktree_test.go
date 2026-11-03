@@ -48,6 +48,25 @@ func TestEnsureWorktreeCreates(t *testing.T) {
 	assert.Equal(t, base, head)
 }
 
+func TestEnsureWorktreeCreatesBranchAtBase(t *testing.T) {
+	t.Parallel()
+	root, dir := newWorktreeRepo(t)
+	write(t, filepath.Join(root, "base.txt"), "second\n")
+	commitAll(t, root, "2026-10-02T12:00:00Z", "second")
+	second := gitOutput(t, root, "rev-parse", "HEAD")
+	base := gitOutput(t, root, "rev-parse", "HEAD~1")
+	require.NotEqual(t, second, base)
+
+	worktree, err := gitx.New(root).EnsureWorktree(dir, "gv/rate-limit-api-p3", base)
+	require.NoError(t, err)
+
+	head, err := worktree.Head()
+	require.NoError(t, err)
+	assert.Equal(t, base, head, "a lane branch starts at the base commit, not HEAD")
+	assert.Equal(t, "base\n", readFile(t, filepath.Join(dir, "base.txt")))
+	assert.Equal(t, base, gitOutput(t, root, "rev-parse", "refs/heads/gv/rate-limit-api-p3"))
+}
+
 func TestEnsureWorktreeReuses(t *testing.T) {
 	t.Parallel()
 	root, dir := newWorktreeRepo(t)
@@ -267,6 +286,69 @@ func gitOutput(t *testing.T, dir string, args ...string) string {
 	out, err := cmd.Output()
 	require.NoError(t, err, "git %s", strings.Join(args, " "))
 	return strings.TrimSpace(string(out))
+}
+
+func TestRemoveLaneWorktrees(t *testing.T) {
+	t.Parallel()
+	root, _ := newWorktreeRepo(t)
+	repo := gitx.New(root)
+	base, ok, err := repo.RefHash("HEAD")
+	require.NoError(t, err)
+	require.True(t, ok)
+
+	parent := t.TempDir()
+	runDir := filepath.Join(parent, "my-change")
+	lane1 := filepath.Join(parent, "my-change-p1")
+	lane3 := filepath.Join(parent, "my-change-p3")
+	preview := filepath.Join(parent, "my-change-preview")
+	_, err = repo.EnsureWorktree(runDir, "gv/my-change", base)
+	require.NoError(t, err)
+	_, err = repo.EnsureWorktree(lane1, "gv/my-change-p1", base)
+	require.NoError(t, err)
+	_, err = repo.EnsureWorktree(lane3, "gv/my-change-p3", base)
+	require.NoError(t, err)
+	_, err = repo.EnsureWorktree(preview, "gv/my-change-preview", base)
+	require.NoError(t, err)
+	// A lane branch can outlive its worktree.
+	git(t, root, "branch", "gv/my-change-p4", base)
+
+	require.NoError(t, repo.RemoveLaneWorktrees(runDir, "gv/my-change"))
+
+	assert.DirExists(t, runDir)
+	assert.DirExists(t, preview)
+	assert.NoDirExists(t, lane1)
+	assert.NoDirExists(t, lane3)
+	for _, branch := range []string{"gv/my-change-p1", "gv/my-change-p3", "gv/my-change-p4"} {
+		_, ok, err := repo.RefHash("refs/heads/" + branch)
+		require.NoError(t, err)
+		assert.False(t, ok, "lane branch %s is removed", branch)
+	}
+	for _, branch := range []string{"gv/my-change", "gv/my-change-preview"} {
+		_, ok, err := repo.RefHash("refs/heads/" + branch)
+		require.NoError(t, err)
+		assert.True(t, ok, "non-lane branch %s stays", branch)
+	}
+
+	// Running again finds nothing left to remove.
+	require.NoError(t, repo.RemoveLaneWorktrees(runDir, "gv/my-change"))
+}
+
+func TestRemoveLaneWorktreesNeedsNames(t *testing.T) {
+	t.Parallel()
+	root, _ := newWorktreeRepo(t)
+	repo := gitx.New(root)
+
+	require.Error(t, repo.RemoveLaneWorktrees("", "gv/my-change"))
+	require.Error(t, repo.RemoveLaneWorktrees(filepath.Join(t.TempDir(), "my-change"), ""))
+}
+
+func TestRemoveLaneWorktreesNotARepo(t *testing.T) {
+	t.Parallel()
+	dir := t.TempDir()
+
+	err := gitx.New(dir).RemoveLaneWorktrees(filepath.Join(dir, "my-change"), "gv/my-change")
+	require.Error(t, err)
+	assert.Contains(t, err.Error(), "not a git repository")
 }
 
 func TestProjectNameUsesMainWorktree(t *testing.T) {

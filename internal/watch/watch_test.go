@@ -122,6 +122,37 @@ func TestLoadRunningRun(t *testing.T) {
 	assert.Equal(t, 1, snapshot.Review.Nits)
 }
 
+func TestLoadAndRenderRunningLanes(t *testing.T) {
+	t.Parallel()
+	dir, cfg := newProject(t)
+	run, _ := newRun(t, dir)
+	run.Group = &orchestrate.GroupState{
+		Name:   "surfaces",
+		Landed: 0,
+		Lanes: []orchestrate.LaneState{
+			{Phase: 1, Task: 2, Round: 1, TaskText: "Second task", Status: orchestrate.LaneRunning},
+			{Phase: 2, Task: 1, Round: 2, Status: orchestrate.LaneDone},
+		},
+	}
+	require.NoError(t, orchestrate.NewStore(dir).Save(run))
+
+	snapshot, err := Load(cfg, dir, testSlug, run.ID, 5)
+	require.NoError(t, err)
+	require.Len(t, snapshot.Lanes, 2)
+	assert.Equal(t, "Phase 1: Storage", snapshot.Lanes[0].PhaseName)
+	assert.Equal(t, 2, snapshot.Lanes[0].TasksTotal)
+	assert.Equal(t, 2, snapshot.Lanes[0].Task)
+	assert.Equal(t, "Second task", snapshot.Lanes[0].TaskText)
+	assert.Equal(t, orchestrate.LaneRunning, snapshot.Lanes[0].Status)
+	assert.Equal(t, "Phase 2: API", snapshot.Lanes[1].PhaseName)
+	assert.Equal(t, 2, snapshot.Lanes[1].Round)
+
+	frame := Render(snapshot, 100, false)
+	assert.Contains(t, frame, "lanes")
+	assert.Contains(t, frame, "lane 1    Phase 1: Storage  task 2/2  round 1/2  Second task")
+	assert.NotContains(t, frame, "lane 2", "a finished lane has no running row")
+}
+
 func TestLoadStoppedAndDone(t *testing.T) {
 	t.Parallel()
 	dir, cfg := newProject(t)

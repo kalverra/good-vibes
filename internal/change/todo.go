@@ -19,11 +19,20 @@ type Todo struct {
 // Phase is one ordered group of tasks.
 type Phase struct {
 	Name string
+	// Group is the parallel group named by a `Parallel: <name>` line under the
+	// heading. It is empty when the phase runs on its own.
+	Group string
 	// Number is the phase's 1-based position in the TODO, not the number
 	// written in its heading. Handoffs use it for their file name.
 	Number int
 	Line   int
 	Tasks  []Task
+}
+
+// Group is a set of phases that a design marks to run in parallel.
+type Group struct {
+	Name   string
+	Phases []Phase
 }
 
 // Task is one checkbox line.
@@ -73,6 +82,16 @@ func ParseTodo(body string) (*Todo, error) {
 			current = nil
 			continue
 		}
+		if len(todo.Phases) > 0 && !isIndented(line) {
+			phase := &todo.Phases[len(todo.Phases)-1]
+			if len(phase.Tasks) == 0 {
+				if name, ok := parseParallel(trimmed); ok {
+					phase.Group = name
+					current = nil
+					continue
+				}
+			}
+		}
 		text, done, ok := parseTask(trimmed)
 		if !ok {
 			if current != nil && trimmed != "" && isIndented(line) {
@@ -98,6 +117,20 @@ func ParseTodo(body string) (*Todo, error) {
 // isIndented reports whether a line starts with a space or a tab.
 func isIndented(line string) bool {
 	return line != "" && (line[0] == ' ' || line[0] == '\t')
+}
+
+// parseParallel reads a `Parallel: <name>` line. A line without a name is
+// prose, not a group marker.
+func parseParallel(line string) (string, bool) {
+	const prefix = "parallel:"
+	if len(line) < len(prefix) || !strings.EqualFold(line[:len(prefix)], prefix) {
+		return "", false
+	}
+	name := strings.TrimSpace(line[len(prefix):])
+	if name == "" {
+		return "", false
+	}
+	return name, true
 }
 
 // parseTask reads a checkbox line such as "- [ ] Add the migration".
@@ -126,8 +159,29 @@ func parseTask(line string) (text string, done, ok bool) {
 	return text, done, true
 }
 
-// Validate reports grammar problems: no phases, empty phases, and a Docs task
-// that says none without a reason. A Docs task is optional.
+// Groups returns the parallel groups in the order their names first appear.
+// A group collects every phase that carries its name; a valid group's phases
+// are adjacent, which Validate enforces.
+func (t *Todo) Groups() []Group {
+	var groups []Group
+	index := make(map[string]int)
+	for _, phase := range t.Phases {
+		if phase.Group == "" {
+			continue
+		}
+		if position, ok := index[phase.Group]; ok {
+			groups[position].Phases = append(groups[position].Phases, phase)
+			continue
+		}
+		index[phase.Group] = len(groups)
+		groups = append(groups, Group{Name: phase.Group, Phases: []Phase{phase}})
+	}
+	return groups
+}
+
+// Validate reports grammar problems: no phases, empty phases, a Docs task that
+// says none without a reason, and malformed parallel groups. A Docs task is
+// optional.
 func (t *Todo) Validate() []string {
 	var problems []string
 	if len(t.Phases) == 0 {
@@ -144,6 +198,29 @@ func (t *Todo) Validate() []string {
 		}
 		if problem := docsTaskProblem(task); problem != "" {
 			problems = append(problems, fmt.Sprintf("phase %q: %s", phase.Name, problem))
+		}
+	}
+	problems = append(problems, t.groupProblems()...)
+	return problems
+}
+
+// groupProblems checks the parallel group rules: a group has at least two
+// phases, and its phases are next to each other. A name reused for a second
+// run of phases breaks the second rule, so it reports once.
+func (t *Todo) groupProblems() []string {
+	var problems []string
+	for _, group := range t.Groups() {
+		if len(group.Phases) < 2 {
+			problems = append(problems, fmt.Sprintf(
+				"parallel group %q needs at least two phases", group.Name))
+		}
+		for i := 1; i < len(group.Phases); i++ {
+			if group.Phases[i].Number != group.Phases[i-1].Number+1 {
+				problems = append(problems, fmt.Sprintf(
+					"parallel group %q has phases that are not next to each other; "+
+						"give each run of adjacent phases its own name", group.Name))
+				break
+			}
 		}
 	}
 	return problems

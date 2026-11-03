@@ -50,6 +50,7 @@ already uses the XDG path, and Windows uses `%AppData%\good-vibes\config.toml`.
 | `implement.permissions` | `edit` | `edit` or `yolo` for the worker |
 | `implement.reviewer_session` | `task` | `task` keeps a reviewer session for one task; `phase` keeps it for a whole phase |
 | `implement.review_cadence` | `phase` | `phase` reviews once per phase; `task` reviews after every task |
+| `implement.teams` | `1` | Phases in a parallel group that may run at once; `1` runs them in order |
 | `implement.commit` | `checkpoint` | How a run records approved tasks: `checkpoint`, `unsigned`, `sign`, or `none` |
 | `implement.runner` | `headless` | `headless` spawns a child process per turn; `herdr` runs each agent in Herdr |
 | `implement.ui` | `auto` | Run display: `auto`, `dashboard`, or `plain` |
@@ -61,7 +62,7 @@ already uses the XDG path, and Windows uses `%AppData%\good-vibes\config.toml`.
 | `implement.review_context` | `[]` | Files whose contents the first turn of each reviewer conversation includes |
 | `implement.prompts.reviewer` | `""` | Replacement task-review prompt template |
 | `implement.prompts.handoff_reviewer` | `""` | Replacement handoff-review prompt template |
-| `implement.profiles.<name>.*` | | Named run settings: `worker`, `reviewers`, `max_rounds`, `reviewer_session`, `review_cadence`, `review_context`, and `prompts.*` |
+| `implement.profiles.<name>.*` | | Named run settings: `worker`, `reviewers`, `max_rounds`, `reviewer_session`, `review_cadence`, `teams`, `review_context`, and `prompts.*` |
 | `flow.require_accept` | `false` | Require `accepted_by` and `accepted_at` before design; `accepted_in` is optional |
 | `quality.api_key` | `""` | Artificial Analysis API key for quality and speed data; empty turns the source off |
 | `docs.root` | `docs` | Living docs folder |
@@ -120,9 +121,9 @@ review_cadence = "task"
 review_context = ["docs/standards.md"]
 ```
 
-A profile can set `worker`, `reviewers`, `max_rounds`, `reviewer_session`, `review_cadence`, `review_context`, and
-`prompts.*`. Its values use the same rules as the plain keys. It may live in the user config and be tuned key by key in
-a project file.
+A profile can set `worker`, `reviewers`, `max_rounds`, `reviewer_session`, `review_cadence`, `teams`, `review_context`,
+and `prompts.*`. Its values use the same rules as the plain keys. It may live in the user config and be tuned key by key
+in a project file.
 
 A role is `harness`, `harness:tier`, or `harness@model`. A bare value that names a known harness is that harness with
 its default model; any other bare value is abstract as a tier on the worker's harness. `harness@model` bypasses the tier
@@ -141,6 +142,13 @@ conversations for the changed roles. A resume without a saved roster keeps the o
 after the last task and before the handoff. `task` reviews after every task. A phase blocker starts a fix round with the
 findings and the phase task list; the fix is checked again against the whole phase diff and writes another checkpoint.
 Rounds count against `max_rounds`, and a stopped phase review resumes at its fix turn.
+
+`teams` controls parallel groups. With `teams = 1` (the default) every phase runs in order in the run worktree, even
+when the design marks a group. With a higher value, phases that share a `Parallel:` name run at the same time, up to
+that many, each in its own lane worktree. Lanes land in design order when all of them finish; one checkpoint is written
+per phase, and verify runs once on the combined tree. A merge conflict or a failed combined verify stops the run. Verify
+commands must be safe to run in several worktrees at once. See
+[orchestrated runs](../concepts/orchestrated-runs.md#parallel-groups).
 
 `reviewer_session = "task"` gives each task its own reviewer conversation under task cadence, shared across that task's
 rounds and cleared when the task is approved; `phase` reuses one conversation across every task in a phase. Phase

@@ -70,6 +70,7 @@ func TestLoadDefaults(t *testing.T) {
 	assert.Equal(t, config.CommitCheckpoint, got.Config.Implement.Commit)
 	assert.Equal(t, "task", got.Config.Implement.ReviewerSession)
 	assert.Equal(t, "phase", got.Config.Implement.ReviewCadence)
+	assert.Equal(t, 1, got.Config.Implement.Teams)
 	assert.Equal(t, config.RunnerHeadless, got.Config.Implement.Runner)
 	assert.Equal(t, config.HerdrSplitRight, got.Config.Implement.HerdrSplit)
 	assert.False(t, got.Config.Flow.RequireAccept)
@@ -305,6 +306,70 @@ func TestLoadRejectsBadReviewCadence(t *testing.T) {
 	assert.Contains(t, err.Error(), "implement.review_cadence must be phase or task")
 }
 
+func TestLoadRejectsTooFewTeams(t *testing.T) {
+	t.Parallel()
+	for _, teams := range []string{"0", "-1"} {
+		t.Run("teams = "+teams, func(t *testing.T) {
+			t.Parallel()
+			dir := t.TempDir()
+			write(t, filepath.Join(dir, config.ProjectFile), "[implement]\nteams = "+teams+"\n")
+
+			_, err := config.Load(config.Options{Dir: dir, UserConfigPath: filepath.Join(dir, "absent.toml")})
+			require.Error(t, err)
+			assert.Contains(t, err.Error(), "implement.teams must be at least 1")
+		})
+	}
+}
+
+func TestTeamsLayerOrder(t *testing.T) {
+	t.Parallel()
+	tests := []struct {
+		name      string
+		project   string
+		environ   []string
+		flags     map[string]string
+		want      int
+		wantLayer config.Layer
+	}{
+		{
+			name:      "project file",
+			project:   "[implement]\nteams = 3\n",
+			want:      3,
+			wantLayer: config.LayerProject,
+		},
+		{
+			name:      "env",
+			environ:   []string{"GOOD_VIBES_IMPLEMENT__TEAMS=2"},
+			want:      2,
+			wantLayer: config.LayerEnv,
+		},
+		{
+			name:      "flag beats env",
+			environ:   []string{"GOOD_VIBES_IMPLEMENT__TEAMS=2"},
+			flags:     map[string]string{"implement.teams": "4"},
+			want:      4,
+			wantLayer: config.LayerFlag,
+		},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+			dir := t.TempDir()
+			write(t, filepath.Join(dir, config.ProjectFile), tt.project)
+
+			got := load(t, config.Options{
+				Dir:            dir,
+				UserConfigPath: filepath.Join(dir, "absent.toml"),
+				Environ:        tt.environ,
+				Flags:          tt.flags,
+			})
+
+			assert.Equal(t, tt.want, got.Config.Implement.Teams)
+			assert.Equal(t, tt.wantLayer, got.Origins["implement.teams"].Layer)
+		})
+	}
+}
+
 func TestLoadRejectsBadProfileValues(t *testing.T) {
 	t.Parallel()
 	tests := []struct {
@@ -316,6 +381,11 @@ func TestLoadRejectsBadProfileValues(t *testing.T) {
 			name:   "negative max rounds",
 			config: "[implement.profiles.careful]\nmax_rounds = -1\n",
 			want:   "implement.profiles.careful.max_rounds must not be negative",
+		},
+		{
+			name:   "negative teams",
+			config: "[implement.profiles.careful]\nteams = -1\n",
+			want:   "implement.profiles.careful.teams must not be negative",
 		},
 		{
 			name:   "bad reviewer session",
@@ -352,6 +422,7 @@ reviewers = ["claude:top", "opencode:mid"]
 max_rounds = 5
 reviewer_session = "phase"
 review_cadence = "task"
+teams = 4
 review_context = ["docs/standards.md"]
 
 [implement.profiles.careful.prompts]
@@ -360,6 +431,7 @@ reviewer = "prompts/reviewer.md"
 	write(t, filepath.Join(dir, config.ProjectFile), `
 [implement.profiles.careful]
 max_rounds = 2
+teams = 2
 reviewers = ["claude:fast"]
 `)
 
@@ -375,6 +447,7 @@ reviewers = ["claude:fast"]
 	assert.Equal(t, 2, got.Config.Implement.MaxRounds)
 	assert.Equal(t, "phase", got.Config.Implement.ReviewerSession)
 	assert.Equal(t, "task", got.Config.Implement.ReviewCadence)
+	assert.Equal(t, 2, got.Config.Implement.Teams)
 	assert.Equal(t, []string{"docs/standards.md"}, got.Config.Implement.ReviewContext)
 	assert.Equal(t, "prompts/reviewer.md", got.Config.Implement.Prompts.Reviewer)
 
@@ -393,6 +466,7 @@ reviewers = ["claude:fast"]
 		"implement.max_rounds",
 		"implement.reviewer_session",
 		"implement.review_cadence",
+		"implement.teams",
 		"implement.review_context",
 		"implement.prompts.reviewer",
 	} {
