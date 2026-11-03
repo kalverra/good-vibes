@@ -24,7 +24,11 @@ func (r *recorder) run(args ...string) error {
 
 // event is a run in phase 2, task 3, round 1.
 func event() herdr.Event {
-	return herdr.Event{Change: "rate-limit-api", Run: "20261028-120000", Mode: "balanced", Phase: 2, Task: 3, Round: 1}
+	return herdr.Event{
+		Change: "rate-limit-api", Run: "20261028-120000", Mode: "balanced",
+		Phase: 2, PhaseName: "Storage", Task: 3, TaskText: "Add the store",
+		Round: 1, MaxRounds: 2,
+	}
 }
 
 func newReporter(t *testing.T, environ []string) (*herdr.Reporter, *recorder) {

@@ -234,6 +234,7 @@ func newCoreRunner(t *testing.T, fake *fakeHC) *Runner {
 	runner, err := New(Options{
 		Worktree:    worktree,
 		RunID:       "run-1",
+		Change:      "rate-limit-api",
 		Environ:     []string{"HC_TERMINAL_ID=" + fake.terminal},
 		CoreCommand: fake.command,
 		Stderr:      &strings.Builder{},
@@ -272,9 +273,12 @@ func TestCoreTurnStartsChildAndPrompts(t *testing.T) {
 		"--cwd", runner.worktree,
 		"--label", "gv.run=run-1",
 		"--label", "gv.harness=claude",
+		"--label", "gv.role=worker",
+		"--label", "gv.change=rate-limit-api",
 		"--", "claude", "--model", "top",
 	}, run[0])
 	assert.Empty(t, fake.callsMatching("pane"), "core agents need no pane split")
+	assert.Empty(t, labelValue(run[0], "gv.team"), "a sequential role has no team")
 
 	send := fake.callsMatching("send")
 	require.Len(t, send, 1)
@@ -284,6 +288,45 @@ func TestCoreTurnStartsChildAndPrompts(t *testing.T) {
 	require.Len(t, read, 1)
 	assert.Equal(t, []string{"read", name, "--lines", "400"}, read[0])
 	assert.Contains(t, log.String(), "worker output")
+}
+
+func TestCoreLaneAgentLabelsTeam(t *testing.T) {
+	t.Parallel()
+	fake := newFakeHC()
+	runner := newCoreRunner(t, fake)
+	adapter, err := runner.Wrap(fakeAdapter{name: "claude", args: []string{"--model", "top"}}, "worker-p3")
+	require.NoError(t, err)
+
+	_, err = adapter.Run(context.Background(), harness.Request{
+		Dir: runner.worktree, Prompt: "go", Stdout: &strings.Builder{},
+	})
+	require.NoError(t, err)
+
+	run := fake.callsMatching("run")
+	require.Len(t, run, 1)
+	assert.Equal(t, agentName("worker-p3", "run-1"), flagValue(run[0], "--name"))
+	assert.Equal(t, "worker", labelValue(run[0], "gv.role"))
+	assert.Equal(t, "p3", labelValue(run[0], "gv.team"))
+	assert.Equal(t, "rate-limit-api", labelValue(run[0], "gv.change"))
+}
+
+func TestCoreLaneReviewerLabelsBaseRole(t *testing.T) {
+	t.Parallel()
+	fake := newFakeHC()
+	runner := newCoreRunner(t, fake)
+	adapter, err := runner.Wrap(fakeAdapter{name: "claude"}, "reviewer-2-p4")
+	require.NoError(t, err)
+
+	_, err = adapter.Run(context.Background(), harness.Request{
+		Dir: runner.worktree, Prompt: "go", Stdout: &strings.Builder{},
+	})
+	require.NoError(t, err)
+
+	run := fake.callsMatching("run")
+	require.Len(t, run, 1)
+	assert.Equal(t, agentName("reviewer-2-p4", "run-1"), flagValue(run[0], "--name"))
+	assert.Equal(t, "reviewer-2", labelValue(run[0], "gv.role"))
+	assert.Equal(t, "p4", labelValue(run[0], "gv.team"))
 }
 
 func TestCoreResumeSettlesLiveAgent(t *testing.T) {

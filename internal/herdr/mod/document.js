@@ -1,0 +1,152 @@
+// The Document view: one project file rendered as markdown in a pane beside
+// the panel. The panel's Design, Handoff, and Review buttons open it with a
+// { file } prop; it reloads when the file's folder changes.
+import { View, div } from "gpui-kit";
+import { h_flex, v_flex, TextView } from "gpui-base";
+import { props, readTextFile, theme, watchFolder } from "herdr";
+
+// MAX is the largest file this viewer reads. A huge file would stall a frame.
+const MAX = 400000;
+
+// stripFrontmatter drops the YAML block our documents start with. TextView has
+// no frontmatter support, so it would draw the metadata as a rule and heading.
+const stripFrontmatter = (text) =>
+  text.replace(/^\uFEFF/, "").replace(/^---\r?\n[\s\S]*?\r?\n---\r?\n/, "");
+
+export default class Document extends View {
+  init(pr, cx) {
+    this.file = pr?.file ?? props()?.file ?? "";
+    this.text = null;
+    this.error = this.file ? null : "No file to show";
+    this.loading = Boolean(this.file);
+    this.load(cx);
+    this.watch(cx);
+  }
+
+  /** Reads the file once. A later read replaces the text in place. */
+  load(cx) {
+    const file = this.file;
+    if (!file) return;
+    cx.spawn(async (cx) => {
+      try {
+        const text = await readTextFile(file);
+        if (this.file !== file) return;
+        if (text === null) {
+          this.text = null;
+          this.error = `${name(file)} is not there yet.`;
+        } else if (text.includes("\0")) {
+          this.text = null;
+          this.error = "Binary file · no text preview";
+        } else {
+          const shown = text.length > MAX ? `${text.slice(0, MAX)}\n… (file truncated)` : text;
+          this.text = stripFrontmatter(shown);
+          this.error = null;
+        }
+      } catch (e) {
+        if (this.file === file) {
+          this.text = null;
+          this.error = String(e?.message ?? e);
+        }
+      } finally {
+        if (this.file === file) {
+          this.loading = false;
+          cx.notify();
+        }
+      }
+    });
+  }
+
+  /** Reloads whenever the file's folder changes. */
+  watch(cx) {
+    const file = this.file;
+    const folder = parent(file);
+    if (!folder) return;
+    cx.spawn(async (cx) => {
+      for (;;) {
+        try {
+          await watchFolder(folder);
+        } catch {
+          // The folder is gone; there is nothing left to watch.
+          return;
+        }
+        if (this.file !== file) return;
+        this.load(cx);
+      }
+    });
+  }
+
+  render() {
+    const t = theme();
+    const parts = splitPath(this.file);
+    return v_flex()
+      .id("good-vibes-document")
+      .size_full()
+      .min_h(0)
+      .bg(t.background)
+      .text_color(t.foreground)
+      .text_size(13)
+      .child(
+        h_flex()
+          .id("good-vibes-document-header")
+          .h(36)
+          .flex_none()
+          .px(12)
+          .gap(8)
+          .items_center()
+          .border_b(1)
+          .border_color(t.border)
+          .child(div().font_semibold().truncate().child(parts.name || "Document"))
+          .child(
+            div()
+              .flex_1()
+              .min_w(0)
+              .truncate()
+              .text_size(10.5)
+              .text_color(t.dim)
+              .child(parts.folder),
+          ),
+      )
+      .child(
+        v_flex()
+          .id("good-vibes-document-scroll")
+          .flex_1()
+          .min_h(0)
+          .overflow_y_scrollbar()
+          .px(16)
+          .py(12)
+          .when(this.text != null, (el) =>
+            el.child(
+              TextView.markdown(`good-vibes-document-${this.file}`, this.text)
+                .w_full()
+                .selectable(true)
+                .scrollable(true)
+                .text_size(13.5),
+            ),
+          )
+          .when(this.text == null, (el) =>
+            el.child(
+              div()
+                .text_size(12)
+                .text_color(this.error ? t.ansi1 : t.dim)
+                .child(this.error || (this.loading ? "Loading…" : "Nothing to show")),
+            ),
+          ),
+      );
+  }
+}
+
+/** The path's last component and the folder above it. */
+function splitPath(path) {
+  const parts = String(path ?? "").split(/[\\/]/);
+  const name = parts.pop() || "";
+  return { name, folder: parts.join("/") };
+}
+
+function name(path) {
+  return splitPath(path).name || "This file";
+}
+
+function parent(path) {
+  const at = Math.max(String(path ?? "").lastIndexOf("/"), String(path ?? "").lastIndexOf("\\"));
+  return at > 0 ? String(path).slice(0, at) : "";
+}

@@ -43,6 +43,20 @@ func planFor(todo *change.Todo, checkpoints []Checkpoint, lanes map[int]Checkpoi
 	return plan
 }
 
+// planPhaseName returns a phase's display name from the plan, or "" when the
+// plan does not hold the phase yet.
+func planPhaseName(plan []PlanPhase, number int) string {
+	if number == 0 {
+		return ""
+	}
+	for _, phase := range plan {
+		if phase.Number == number {
+			return displayPhaseName(change.Phase{Number: phase.Number, Name: phase.Name})
+		}
+	}
+	return ""
+}
+
 // setPlan refreshes the plan attached to events.
 func (r *runner) setPlan(todo *change.Todo) {
 	r.mu.Lock()

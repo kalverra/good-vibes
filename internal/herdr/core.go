@@ -48,6 +48,9 @@ type CoreOptions struct {
 	// Terminal is the desktop app's terminal address (HC_TERMINAL_ID). Empty
 	// makes the display inert.
 	Terminal string
+	// Project is the absolute project directory. The run terminal carries it so
+	// a Herdr panel can find projects with live runs.
+	Project string
 	// Write sends one record to the controlling terminal. Nil writes to
 	// /dev/tty. Every record is one Write call.
 	Write io.Writer
@@ -61,6 +64,7 @@ type CoreOptions struct {
 // records on the run's own terminal. Outside the app its methods do nothing.
 type CoreDisplay struct {
 	terminal string
+	project  string
 	write    io.Writer
 	command  func(args ...string) error
 	stderr   io.Writer
@@ -73,6 +77,7 @@ type CoreDisplay struct {
 func NewCore(opts CoreOptions) *CoreDisplay {
 	display := &CoreDisplay{
 		terminal: opts.Terminal,
+		project:  opts.Project,
 		write:    opts.Write,
 		command:  opts.Command,
 		stderr:   opts.Stderr,
@@ -98,9 +103,36 @@ func (d *CoreDisplay) Progress(event Event) {
 		"state=working",
 		"app="+appName,
 		textPair("title", "gv "+event.Change, coreTitleLimit),
-		textPair("msg", progressLabel(event), coreMsgLimit),
+		textPair("msg", coreProgressLabel(event), coreMsgLimit),
 	))
 	d.labelOnce(event)
+}
+
+// coreProgressLabel names the phase and task in the run's status message. The
+// record limit applies to the whole message, so textPair clips it.
+func coreProgressLabel(event Event) string {
+	if event.Phase == 0 {
+		return "starting"
+	}
+	parts := make([]string, 0, 3)
+	phase := fmt.Sprintf("p%d", event.Phase)
+	if name := singleLine(event.PhaseName); name != "" {
+		phase += " " + name
+	}
+	parts = append(parts, phase)
+
+	task := fmt.Sprintf("t%d", event.Task)
+	if text := singleLine(event.TaskText); text != "" {
+		task += " " + text
+	}
+	parts = append(parts, task)
+
+	round := fmt.Sprintf("r%d", event.Round)
+	if event.MaxRounds > 0 {
+		round += fmt.Sprintf("/%d", event.MaxRounds)
+	}
+	parts = append(parts, round)
+	return strings.Join(parts, " · ")
 }
 
 // Stopped marks the run blocked with the reason. The app raises its own note
@@ -142,7 +174,11 @@ func (d *CoreDisplay) labelOnce(event Event) {
 		return
 	}
 	d.labeled = true
-	if err := d.command("label", d.terminal, "gv.change="+event.Change, "gv.run="+event.Run); err != nil {
+	labels := []string{"gv.change=" + event.Change, "gv.run=" + event.Run}
+	if d.project != "" {
+		labels = append(labels, "gv.project="+d.project)
+	}
+	if err := d.command(append([]string{"label", d.terminal}, labels...)...); err != nil {
 		d.warn(err)
 	}
 }

@@ -27,6 +27,11 @@ require_accept = false
 # committed project file. `config show` redacts this value.
 api_key = ""
 
+[herdr]
+# Whether good-vibes offers and keeps the native Herdr app setup. ask offers it
+# once; on keeps it installed and current; off never asks.
+app = "ask"
+
 [implement]
 # session starts one interactive harness. orchestrated starts the worker and
 # reviewer loop in a worktree.
@@ -55,9 +60,10 @@ teams = 1
 # How a run records approved tasks: checkpoint (hidden refs only), unsigned
 # (also a real unsigned commit), sign (also a signed commit), or none.
 commit = "checkpoint"
+# auto uses herdr inside the desktop app when herdr.app = "on", else headless.
 # headless spawns a child process per turn. herdr runs each agent in a pane and
 # needs good-vibes to run inside Herdr.
-runner = "headless"
+runner = "auto"
 # auto shows the live agent dashboard on a terminal and plain output elsewhere.
 # dashboard forces the live view; plain streams lines and harness output.
 ui = "auto"

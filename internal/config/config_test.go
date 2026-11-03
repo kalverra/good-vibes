@@ -71,8 +71,9 @@ func TestLoadDefaults(t *testing.T) {
 	assert.Equal(t, "task", got.Config.Implement.ReviewerSession)
 	assert.Equal(t, "phase", got.Config.Implement.ReviewCadence)
 	assert.Equal(t, 1, got.Config.Implement.Teams)
-	assert.Equal(t, config.RunnerHeadless, got.Config.Implement.Runner)
+	assert.Equal(t, config.RunnerAuto, got.Config.Implement.Runner)
 	assert.Equal(t, config.HerdrSplitRight, got.Config.Implement.HerdrSplit)
+	assert.Equal(t, config.HerdrAppAsk, got.Config.Herdr.App)
 	assert.False(t, got.Config.Flow.RequireAccept)
 	assert.Equal(t, []string{"concept", "decision", "guide", "reference", "runbook"}, got.Config.DocTypeNames())
 	assert.Equal(t, "warn", got.Config.Docs.Lint.Existing)
@@ -692,6 +693,65 @@ func TestLoadRejectsBadHerdrSplit(t *testing.T) {
 	assert.Contains(t, err.Error(), "implement.herdr_split must be")
 }
 
+func TestLoadRejectsBadHerdrApp(t *testing.T) {
+	t.Parallel()
+	dir := t.TempDir()
+	write(t, filepath.Join(dir, config.ProjectFile), "[herdr]\napp = \"maybe\"\n")
+
+	_, err := config.Load(config.Options{Dir: dir, UserConfigPath: filepath.Join(dir, "absent.toml")})
+	require.Error(t, err)
+	assert.Contains(t, err.Error(), "herdr.app must be ask, on, or off")
+}
+
+func TestHerdrAppLayerOrder(t *testing.T) {
+	t.Parallel()
+	tests := []struct {
+		name      string
+		project   string
+		environ   []string
+		flags     map[string]string
+		want      string
+		wantLayer config.Layer
+	}{
+		{
+			name:      "project file",
+			project:   "[herdr]\napp = \"on\"\n",
+			want:      config.HerdrAppOn,
+			wantLayer: config.LayerProject,
+		},
+		{
+			name:      "env",
+			environ:   []string{"GOOD_VIBES_HERDR__APP=off"},
+			want:      config.HerdrAppOff,
+			wantLayer: config.LayerEnv,
+		},
+		{
+			name:      "flag beats env",
+			environ:   []string{"GOOD_VIBES_HERDR__APP=off"},
+			flags:     map[string]string{"herdr.app": config.HerdrAppOn},
+			want:      config.HerdrAppOn,
+			wantLayer: config.LayerFlag,
+		},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+			dir := t.TempDir()
+			write(t, filepath.Join(dir, config.ProjectFile), tt.project)
+
+			got := load(t, config.Options{
+				Dir:            dir,
+				UserConfigPath: filepath.Join(dir, "absent.toml"),
+				Environ:        tt.environ,
+				Flags:          tt.flags,
+			})
+
+			assert.Equal(t, tt.want, got.Config.Herdr.App)
+			assert.Equal(t, tt.wantLayer, got.Origins["herdr.app"].Layer)
+		})
+	}
+}
+
 func TestLoadRejectsBadUI(t *testing.T) {
 	t.Parallel()
 	dir := t.TempDir()
@@ -812,4 +872,150 @@ func TestRequireVersion(t *testing.T) {
 			require.NoError(t, err)
 		})
 	}
+}
+
+func TestSetUserKey(t *testing.T) {
+	t.Parallel()
+	tests := []struct {
+		name    string
+		missing bool
+		content string
+		want    string
+		wantErr string
+	}{
+		{
+			name:    "no file",
+			missing: true,
+			want:    "[herdr]\napp = \"on\"\n",
+		},
+		{
+			name:    "no table",
+			content: "default_harness = \"agy\"\n",
+			want:    "default_harness = \"agy\"\n\n[herdr]\napp = \"on\"\n",
+		},
+		{
+			name:    "table without key",
+			content: "[herdr]\n",
+			want:    "[herdr]\napp = \"on\"\n",
+		},
+		{
+			name:    "table with comment and no key",
+			content: "[herdr]\n# turn this on\n",
+			want:    "[herdr]\n# turn this on\napp = \"on\"\n",
+		},
+		{
+			name:    "table with key",
+			content: "[herdr]\napp = \"off\"\n",
+			want:    "[herdr]\napp = \"on\"\n",
+		},
+		{
+			name: "comments and order kept",
+			content: "# my config\n" +
+				"default_harness = \"agy\"\n\n" +
+				"[implement]\n" +
+				"# tuned by hand\n" +
+				"max_rounds = 3\n\n" +
+				"[herdr]\n" +
+				"# turn this on to use the panel\n" +
+				"app = \"ask\"\n",
+			want: "# my config\n" +
+				"default_harness = \"agy\"\n\n" +
+				"[implement]\n" +
+				"# tuned by hand\n" +
+				"max_rounds = 3\n\n" +
+				"[herdr]\n" +
+				"# turn this on to use the panel\n" +
+				"app = \"on\"\n",
+		},
+		{
+			name:    "key in another table is left alone",
+			content: "[implement]\napp = \"off\"\n\n[herdr]\n",
+			want:    "[implement]\napp = \"off\"\n\n[herdr]\napp = \"on\"\n",
+		},
+		{
+			name:    "keeps trailing comment",
+			content: "[herdr]\napp = \"off\" # set by the setup command\n",
+			want:    "[herdr]\napp = \"on\" # set by the setup command\n",
+		},
+		{
+			name:    "no trailing newline",
+			content: "[herdr]\napp = \"off\"",
+			want:    "[herdr]\napp = \"on\"\n",
+		},
+		{
+			name:    "top-level dotted key refused",
+			content: "herdr.app = \"on\"\n",
+			wantErr: "add this by hand",
+		},
+		{
+			name:    "top-level inline table refused",
+			content: "herdr = { app = \"on\" }\n",
+			wantErr: "add this by hand",
+		},
+		{
+			name:    "subtable refused",
+			content: "[herdr.app]\nvalue = 1\n",
+			wantErr: "add this by hand",
+		},
+		{
+			name:    "array of tables refused",
+			content: "[[herdr]]\napp = \"on\"\n",
+			wantErr: "add this by hand",
+		},
+		{
+			name:    "dotted key inside the table refused",
+			content: "[herdr]\napp.name = \"on\"\n",
+			wantErr: "add this by hand",
+		},
+		{
+			name:    "inline table value refused",
+			content: "[herdr]\napp = { name = \"on\" }\n",
+			wantErr: "add this by hand",
+		},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+			path := filepath.Join(t.TempDir(), "nested", "config.toml")
+			if !tt.missing {
+				write(t, path, tt.content)
+			}
+
+			err := config.SetUserKey(path, "herdr.app", config.HerdrAppOn)
+			if tt.wantErr != "" {
+				require.Error(t, err)
+				assert.Contains(t, err.Error(), tt.wantErr)
+				return
+			}
+			require.NoError(t, err)
+
+			data, readErr := os.ReadFile(path) //nolint:gosec // the test reads the temp file it just wrote
+			require.NoError(t, readErr)
+			assert.Equal(t, tt.want, string(data))
+		})
+	}
+}
+
+func TestSetUserKeyRejectsBareKey(t *testing.T) {
+	t.Parallel()
+	path := filepath.Join(t.TempDir(), "config.toml")
+
+	err := config.SetUserKey(path, "herdr", config.HerdrAppOn)
+
+	require.Error(t, err)
+	assert.Contains(t, err.Error(), "must be table.name")
+}
+
+func TestSetUserKeyWritesLoadableConfig(t *testing.T) {
+	t.Parallel()
+	dir := t.TempDir()
+	user := filepath.Join(dir, "config.toml")
+	write(t, user, "# keep me\n[implement]\nmax_rounds = 3\n")
+
+	require.NoError(t, config.SetUserKey(user, "herdr.app", config.HerdrAppOn))
+
+	got := load(t, config.Options{Dir: t.TempDir(), UserConfigPath: user})
+	assert.Equal(t, config.HerdrAppOn, got.Config.Herdr.App)
+	assert.Equal(t, 3, got.Config.Implement.MaxRounds)
+	assert.Equal(t, config.LayerUser, got.Origins["herdr.app"].Layer)
 }

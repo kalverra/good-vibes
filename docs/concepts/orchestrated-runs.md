@@ -3,9 +3,9 @@ id: orchestrated-runs
 title: Orchestrated runs
 type: concept
 summary: A style and optional profile run a worker and reviewers through a change in a worktree, while the binary owns verification, checkpoints, resume, and landing parallel lanes.
-tags: [implement, profiles, reviewers, checkpoints, worktree, dashboard, parallel]
+tags: [implement, profiles, reviewers, checkpoints, worktree, dashboard, parallel, herdr]
 related: [implement-sessions, change-lifecycle]
-sources: ["internal/orchestrate/*.go", "internal/cli/implement.go", "internal/cli/commit.go", "internal/cli/change_cmds.go", "internal/cli/done.go", "internal/gitx/*.go", "internal/runner/*.go", "internal/tui/*.go", "internal/watch/*.go"]
+sources: ["internal/orchestrate/*.go", "internal/feed/*.go", "internal/cli/implement.go", "internal/cli/commit.go", "internal/cli/change_cmds.go", "internal/cli/done.go", "internal/gitx/*.go", "internal/runner/*.go", "internal/herdr/mod/*.js", "internal/tui/*.go", "internal/watch/*.go"]
 last_verified: 2026-11-03
 ---
 
@@ -268,7 +268,10 @@ inside the worktree's run folder so a harness sandbox allows it; the binary copi
 
 `implement.runner` chooses where a harness turn runs:
 
-- `headless` (default) spawns a child process per turn.
+- `auto` (default) uses `herdr` inside the Herdr desktop app once the native setup is on (`herdr.app = "on"`), and
+  `headless` everywhere else. The CLI resolves it before the run starts, so the loop and the saved run settings only
+  ever see a concrete runner.
+- `headless` spawns a child process per turn.
 - `herdr` runs the worker and each reviewer as an interactive agent in the run worktree: a sub-agent of the run's
   terminal in the desktop app, or its own pane in the multiplexer. The loop, verify, verdicts, handoffs, and checkpoints
   are unchanged.
@@ -276,12 +279,25 @@ inside the worktree's run folder so a harness sandbox allows it; the binary copi
 The progress display is separate from the runner and works in both Herdr shapes: the desktop app, which reports through
 herdr-core, and the multiplexer, which reports through pane metadata.
 
+Inside the desktop app, `[herdr] app = "ask"` offers the native setup once before the start screen: it installs the
+good-vibes panel, turns on the Herdr runner, and uses plain output for the run. Answering no is remembered;
+`good-vibes herdr setup` and `herdr remove` change the choice later. `herdr.app = "on"` refreshes an outdated mod
+without asking, and an edited mod is only a warning. See [run inside Herdr](../guides/herdr.md#set-up-the-desktop-app).
+
+Agents started by the Herdr runner carry `gv.run`, `gv.change`, `gv.role`, and, on a lane, `gv.team=p<n>` labels. The
+panel joins live app terminals to the run's roles through those labels rather than through agent names, whose hash
+changes with harness and model.
+
 `implement.ui` chooses what the terminal shows around those turns:
 
 - `auto` (default) shows the live dashboard on a terminal and plain output elsewhere, and always uses plain output with
   the Herdr runner.
 - `dashboard` forces the live dashboard on a terminal.
 - `plain` streams runner lines and the worker's harness output.
+
+With the panel set up, a plain run in the desktop app is a short log of phase, task, verify, and review lines plus the
+line `Run details are in the good-vibes panel.` Two live views of one run compete for space, so the full dashboard is
+there when you ask for it with `--ui dashboard`.
 
 `--ui` overrides the setting for one run. The dashboard has two layouts. Overview Mode is the default. Its top line is a
 HUD: the change and, when one is selected, the profile on the left, then the run's task count, total spend, and elapsed
@@ -326,11 +342,12 @@ the run's terminal. In the multiplexer, agent panes split from the run pane and 
 `implement.herdr_split` picks `right` or `down`; the direction applies only to the multiplexer.
 
 When an interactive agent waits for a permission or a question, the run stops and names the agent. Answer it (open it in
-the app, or its pane), then `--resume`. A turn that was already running is settled instead of repeating its prompt. A
-startup dialog, which blocks before the prompt is sent, is answered the same way; the resume sends the prompt then.
-Multiplexer panes stay open after the run so you can read the last turn; desktop-app agents end with the run's terminal.
+the app, or its pane), then resume: press **Resume** on the panel, or run `--resume`. A turn that was already running is
+settled instead of repeating its prompt. A startup dialog, which blocks before the prompt is sent, is answered the same
+way; the resume sends the prompt then. Multiplexer panes stay open after the run so you can read the last turn;
+desktop-app agents end with the run's terminal.
 
-The `generic` harness has no Herdr agent kind. Use `agy`, `claude`, or `opencode` with `runner = "herdr"`.
+The `generic` harness has no Herdr agent kind. Use `agy`, `claude`, or `opencode` when the Herdr runner is in use.
 
 ## Worktree and main tree
 
@@ -338,6 +355,11 @@ A run creates or reuses a worktree at `.good-vibes/worktrees/<slug>` on `<change
 prefix is empty, so the branch is `<slug>`. The change folder is copied from the main tree, so an uncommitted proposal
 and design travel with the run. Runs for one change share that path and branch, so the run id, not a separate checkout,
 is what tells them apart. Resuming an older run continues from its saved position against the worktree as it is now.
+
+In the Herdr desktop app, the panel opens a running run's worktree as a `gv <slug>` space under the repo, so the app's
+Files and Changes panels show its branch and diff live. Lane worktrees open only from their `Worktree p<n>` button. When
+good-vibes removes a worktree, the panel closes the space it opened. Do not use Herdr's own Remove worktree on a live
+run's space: that deletes the worktree the run is using and the run stops. End runs with good-vibes.
 
 While the run is unfinished, the worktree is the truth:
 
@@ -435,11 +457,12 @@ run. Ctrl-C quits; `--once` prints one frame for a script or a quick look. The d
 never starts, stops, or resumes anything.
 
 Inside Herdr the run also reports its position. In the desktop app (`HC_TERMINAL_ID`), the terminal shows `working` with
-`gv <slug>` and `p<phase> t<task> r<round>`, carries `gv.change` and `gv.run` labels, and marks the terminal blocked
-with the reason on a stop; the app raises its own note and sound. In the multiplexer (`HERDR_ENV=1`),
-`herdr pane report-metadata` sets the pane title and sidebar, a stop marks the pane blocked and sends a
-`herdr notification show` toast, and a finish marks it done. A failed report only prints a warning and never changes the
-run. See
+`gv <slug>` and a message naming the phase and task, `p<phase> <name> · t<task> <text> · r<round>/<max>`. It carries
+`gv.change`, `gv.run`, and `gv.project` labels and marks the terminal blocked with the reason on a stop; the app raises
+its own note and sound. The good-vibes panel draws the change list, the run card, the team rows, the run's saved status
+after that record clears, and the run's worktree space. In the multiplexer (`HERDR_ENV=1`), `herdr pane report-metadata`
+sets the pane title and sidebar, a stop marks the pane blocked and sends a `herdr notification show` toast, and a finish
+marks it done. A failed report only prints a warning and never changes the run. See
 [run inside Herdr](../guides/herdr.md).
 
 `good-vibes implement <slug> --style orchestrated --print` resolves the roles and settings and prints them, the UI,

@@ -1,0 +1,43 @@
+{
+  "id": "20261102-110000-done-change",
+  "slug": "done-change",
+  "profile": "careful",
+  "settings": {
+    "reviewer_session": "phase",
+    "prompts": {}
+  },
+  "roles": {
+    "worker": {
+      "harness": "claude",
+      "model": "claude-sonnet-4-5"
+    },
+    "reviewers": [
+      {
+        "harness": "opencode"
+      }
+    ],
+    "max_rounds": 2
+  },
+  "status": "done",
+  "branch": "gv/done-change",
+  "worktree": "{{project}}/.good-vibes/worktrees/done-change",
+  "base": "cccc3333",
+  "started": "2026-11-02T11:00:00Z",
+  "updated": "2026-11-02T11:20:00Z",
+  "phase": 1,
+  "task": 2,
+  "round": 1,
+  "verify": "passed",
+  "sessions": {},
+  "checkpoints": [
+    {
+      "name": "phase-1",
+      "phase": 1,
+      "phase_name": "Phase 1: Digest",
+      "task": 2,
+      "message": "Phase 1: Digest",
+      "duration_ms": 1200000,
+      "at": "2026-11-02T11:20:00Z"
+    }
+  ]
+}

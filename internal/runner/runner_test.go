@@ -558,6 +558,23 @@ func TestAgentNameIncludesLanePhase(t *testing.T) {
 	assert.Contains(t, agentName("reviewer-1-p4", "run-1"), "r1-p4")
 }
 
+func TestRoleBaseTeam(t *testing.T) {
+	t.Parallel()
+	cases := map[string][2]string{
+		"worker":         {"worker", ""},
+		"reviewer-1":     {"reviewer-1", ""},
+		"worker-p3":      {"worker", "p3"},
+		"reviewer-2-p12": {"reviewer-2", "p12"},
+		"worker-px":      {"worker-px", ""},
+		"worker-p":       {"worker-p", ""},
+	}
+	for role, want := range cases {
+		base, team := roleBaseTeam(role)
+		assert.Equal(t, want[0], base, role)
+		assert.Equal(t, want[1], team, role)
+	}
+}
+
 func TestCallReadsErrorEnvelopeFromStderr(t *testing.T) {
 	t.Parallel()
 	calls := 0

@@ -3,6 +3,7 @@ package cli_test
 import (
 	"bytes"
 	"context"
+	"encoding/json"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -40,6 +41,10 @@ type harness struct {
 	opts agent.Options
 	// preview, when set, replaces the start screen and runs even without a TTY.
 	preview func(context.Context, tui.PickOptions) (*tui.Selection, error)
+	// ask, when set, answers implement's yes/no questions.
+	ask func(string) (bool, error)
+	// env is the environment commands detect a host from.
+	env []string
 	// discover, when set, replaces model discovery.
 	discover func(context.Context, discover.Options) ([]discover.HarnessInfo, error)
 	// prices, when set, replaces models.dev pricing.
@@ -52,7 +57,7 @@ func newHarness(t *testing.T) *harness {
 	t.Helper()
 	dir := t.TempDir()
 	return &harness{
-		t: t, dir: dir, out: &bytes.Buffer{}, version: "0.1.0",
+		t: t, dir: dir, out: &bytes.Buffer{}, version: "0.1.0", env: []string{},
 		prices: func(context.Context, pricing.Options) (*pricing.Catalog, error) {
 			return pricing.New(nil), nil
 		},
@@ -67,7 +72,7 @@ func (h *harness) run(args ...string) error {
 		Version:    h.version,
 		Stdout:     h.out,
 		Stderr:     h.out,
-		Environ:    []string{},
+		Environ:    h.env,
 		UserConfig: filepath.Join(dir, "no-user-config.toml"),
 		CachePath:  filepath.Join(dir, "cache", "models.json"),
 		Getwd:      func() (string, error) { return dir, nil },
@@ -83,6 +88,7 @@ func (h *harness) run(args ...string) error {
 		}
 	}
 	app.Preview = h.preview
+	app.Ask = h.ask
 	root := cli.New(app)
 	root.SetArgs(args)
 	return root.Execute()
@@ -418,6 +424,44 @@ func TestStatus(t *testing.T) {
 	assert.Contains(t, out, "rate-limit-api: proposed")
 	assert.Contains(t, out, "1 phases, 0/2 tasks done")
 	assert.Contains(t, out, "next: Phase 1")
+}
+
+func TestStatusJSON(t *testing.T) {
+	t.Parallel()
+	h := newHarness(t)
+	h.mustRun("init")
+	h.mustRun("propose", "rate-limit-api")
+	h.mustRun("design", "rate-limit-api")
+
+	type document struct {
+		Version int    `json:"version"`
+		Project string `json:"project"`
+		Changes []struct {
+			Slug   string `json:"slug"`
+			Status string `json:"status"`
+			Files  struct {
+				Proposal string `json:"proposal"`
+				Design   string `json:"design"`
+			} `json:"files"`
+		} `json:"changes"`
+	}
+
+	var all document
+	require.NoError(t, json.Unmarshal([]byte(h.mustRun("status", "--json")), &all))
+	assert.Equal(t, 1, all.Version)
+	assert.Equal(t, h.dir, all.Project)
+	require.Len(t, all.Changes, 1)
+	assert.Equal(t, "rate-limit-api", all.Changes[0].Slug)
+	assert.Equal(t, "proposed", all.Changes[0].Status)
+	assert.Equal(t, h.path("changes", "rate-limit-api", "proposal.md"), all.Changes[0].Files.Proposal)
+	assert.Equal(t, h.path("changes", "rate-limit-api", "design.md"), all.Changes[0].Files.Design)
+
+	var one document
+	require.NoError(t, json.Unmarshal([]byte(h.mustRun("status", "rate-limit-api", "--json")), &one))
+	require.Len(t, one.Changes, 1)
+	assert.Equal(t, "rate-limit-api", one.Changes[0].Slug)
+
+	require.Error(t, h.run("status", "missing-change", "--json"))
 }
 
 func TestStatusShowsLanePositionsAndTicks(t *testing.T) {

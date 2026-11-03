@@ -31,6 +31,7 @@ type Config struct {
 	Change         ChangeConfig             `toml:"change"`
 	Flow           FlowConfig               `toml:"flow"`
 	Quality        QualityConfig            `toml:"quality"`
+	Herdr          HerdrConfig              `toml:"herdr"`
 	Docs           DocsConfig               `toml:"docs"`
 	Harness        map[string]HarnessConfig `toml:"harness"`
 	Implement      ImplementConfig          `toml:"implement"`
@@ -46,6 +47,13 @@ type QualityConfig struct {
 // printed by `config show`.
 func RedactedKey(key string) bool {
 	return key == "quality.api_key"
+}
+
+// HerdrConfig controls the native Herdr desktop app setup.
+type HerdrConfig struct {
+	// App is "ask", "on", or "off". Ask offers the setup once inside the app;
+	// on keeps it installed and current; off never asks.
+	App string `toml:"app"`
 }
 
 // ImplementConfig controls orchestrated runs.
@@ -134,6 +142,9 @@ const (
 
 // Runners decide how a harness turn runs.
 const (
+	// RunnerAuto picks herdr inside the desktop app with setup on, else
+	// headless. The CLI resolves it before a run starts.
+	RunnerAuto = "auto"
 	// RunnerHeadless spawns a child process per turn.
 	RunnerHeadless = "headless"
 	// RunnerHerdr runs each agent in a Herdr pane.
@@ -144,6 +155,14 @@ const (
 const (
 	HerdrSplitRight = "right"
 	HerdrSplitDown  = "down"
+)
+
+// Herdr app setup modes. Ask offers the native setup once inside the app, on
+// keeps it installed and current, and off never asks.
+const (
+	HerdrAppAsk = "ask"
+	HerdrAppOn  = "on"
+	HerdrAppOff = "off"
 )
 
 // UI modes for the implement flow.
@@ -761,10 +780,11 @@ func (c Config) Validate() error {
 		return errors.New("implement.teams must be at least 1")
 	}
 	switch c.Implement.Runner {
-	case RunnerHeadless, RunnerHerdr:
+	case RunnerAuto, RunnerHeadless, RunnerHerdr:
 	default:
 		return fmt.Errorf(
-			"implement.runner must be %s or %s, got %q",
+			"implement.runner must be %s, %s, or %s, got %q",
+			RunnerAuto,
 			RunnerHeadless,
 			RunnerHerdr,
 			c.Implement.Runner,
@@ -789,6 +809,17 @@ func (c Config) Validate() error {
 			HerdrSplitRight,
 			HerdrSplitDown,
 			c.Implement.HerdrSplit,
+		)
+	}
+	switch c.Herdr.App {
+	case HerdrAppAsk, HerdrAppOn, HerdrAppOff:
+	default:
+		return fmt.Errorf(
+			"herdr.app must be %s, %s, or %s, got %q",
+			HerdrAppAsk,
+			HerdrAppOn,
+			HerdrAppOff,
+			c.Herdr.App,
 		)
 	}
 	for _, duration := range []struct {

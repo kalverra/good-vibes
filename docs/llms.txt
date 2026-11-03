@@ -55,7 +55,7 @@
 - [Publish the docs site](guides/docs-site.md): Write a MkDocs or Starlight starter with init and publish docs/ with GitHub Pages.
 - [Getting started](guides/getting-started.md): Set up good-vibes in a repo and take a change from proposal to ADR.
 - [Git hooks](guides/git-hooks.md): Print a lefthook, pre-commit, or husky snippet that checks changes on commit and push, and run the full check in GitHub Actions.
-- [Run inside Herdr](guides/herdr.md): See a run's progress in Herdr, in the desktop app or the multiplexer, and optionally run the worker and reviewers as agents.
+- [Run inside Herdr](guides/herdr.md): Set up the good-vibes panel in the Herdr desktop app, watch a run there or in the multiplexer, and optionally run the worker and reviewers as agents.
 - [Install](guides/install.md): Install good-vibes with Homebrew, go install, or a pinned project tool.
 - [Markdown](guides/markdown.md): The repo's Markdown standard, how to run rumdl, and where linting runs.
 

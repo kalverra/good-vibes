@@ -55,6 +55,9 @@ type App struct {
 	// Preview shows the start screen. Nil opens the Bubble Tea picker when the
 	// streams are terminals.
 	Preview func(context.Context, tui.PickOptions) (*tui.Selection, error)
+	// Ask asks a yes/no question and reports the answer. Nil prompts on the
+	// terminal when the streams are terminals. Tests inject an answer.
+	Ask func(question string) (bool, error)
 	// Discover finds installed harnesses and their models. Nil uses the
 	// built-in discovery. Tests inject deterministic results.
 	Discover func(context.Context, discover.Options) ([]discover.HarnessInfo, error)
@@ -148,6 +151,7 @@ good-vibes commit rate-limit-api --per task`,
 		cmd.hooksCmd(),
 		cmd.configCmd(),
 		cmd.modelsCmd(),
+		cmd.herdrCmd(),
 	)
 	for _, sub := range root.Commands() {
 		if group, ok := commandGroups[sub.Name()]; ok {
@@ -163,6 +167,7 @@ var commandGroups = map[string]string{
 	"config":    groupSetup,
 	"hooks":     groupSetup,
 	"models":    groupSetup,
+	"herdr":     groupSetup,
 	"propose":   groupFlow,
 	"accept":    groupFlow,
 	"design":    groupFlow,

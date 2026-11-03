@@ -3204,3 +3204,28 @@ func TestRunParallelGroupReplaysLandingAfterCrash(t *testing.T) {
 	assert.Equal(t, orchestrate.Done, resumed.Status)
 	assert.Equal(t, 1, markers, "the landing replays from the last landed tree, not on top of the markers")
 }
+
+func TestRunRecordsCoreTerminal(t *testing.T) {
+	t.Parallel()
+	dir, cfg := newRunProject(t)
+	fake := &fakeHarness{}
+
+	run, err := orchestrate.Start(context.Background(), orchestrate.Options{
+		ProjectDir: dir,
+		Config:     cfg,
+		Slug:       runSlug,
+		Mode:       "careful",
+		Harness: func(string, harness.Options) (harness.Adapter, error) {
+			return fake, nil
+		},
+		Now:     func() time.Time { return fixedNow },
+		Display: &fakeDisplay{},
+		Environ: []string{"HC_TERMINAL_ID=t16"},
+	})
+	require.NoError(t, err)
+	require.Equal(t, orchestrate.Done, run.Status)
+
+	loaded, err := orchestrate.NewStore(dir).Load(run.ID)
+	require.NoError(t, err)
+	assert.Equal(t, "t16", loaded.Terminal, "the run records the app terminal it reports from")
+}

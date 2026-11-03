@@ -80,7 +80,9 @@ type Lane struct {
 // Review is the newest reviewer verdict found in the run folder.
 type Review struct {
 	File     string
+	Path     string
 	Reviewer string
+	Verdict  string
 	Approved bool
 	Blockers int
 	Nits     int
@@ -255,16 +257,25 @@ func loadReview(runDir string) *Review {
 		return nil
 	}
 	verdict, err := orchestrate.ParseVerdict(path, "")
-	review := &Review{File: name}
+	review := &Review{File: name, Path: path}
 	if err != nil {
 		review.Broken = true
 		return review
 	}
 	review.Reviewer = verdict.Reviewer
+	review.Verdict = verdictWord(verdict)
 	review.Approved = verdict.Approved
 	review.Blockers = len(verdict.Blockers)
 	review.Nits = len(verdict.Nits)
 	return review
+}
+
+// verdictWord names the verdict the way reviewers write it in front matter.
+func verdictWord(verdict orchestrate.Verdict) string {
+	if verdict.Approved {
+		return "approve"
+	}
+	return "changes"
 }
 
 // newest returns the name and path of the newest file in dir that matches. It

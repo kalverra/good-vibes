@@ -1,0 +1,252 @@
+// Worktree spaces: a running run's worktree opens as its own space, nested
+// under the repo, so Herdr shows the run's branch, diff, and files. The panel
+// opens one space per run id, records what it opened in shared state, and
+// closes only those spaces once good-vibes removes the worktree. Lane
+// worktrees open only from the Worktree button, not automatically.
+import { div } from "gpui-kit";
+import { h_flex } from "gpui-base";
+import { exec, panes, run, setShared, shared, spaces, theme } from "herdr";
+
+// WORKTREE_SPACES is the shared record of the spaces this mod opened. Keys are
+// a run id for its worktree, or `<run id>/<team>` for a lane. Each value holds
+// the folder and, once Herdr reports it, the space id. Recording before
+// `space.new` keeps two copies of the mod from opening the same space, and
+// keeping the record after a person closes the space keeps it closed.
+const WORKTREE_SPACES = "good-vibes.worktree-spaces";
+
+// CHECK_MS is how often a folder behind a live mod-opened space is checked. A
+// space outlives the worktree when good-vibes removes it, so the mod looks for
+// that and closes the space.
+const CHECK_MS = 5000;
+
+// checking holds folders with a check in flight, so renders do not stack git
+// processes.
+const checking = new Set();
+
+// slugs remembers each run's change slug from the last sync, so the Worktree
+// buttons name a space the same way the automatic path does.
+const slugs = new Map();
+
+// checkedAt remembers when each folder was last answered, keyed by its path.
+const checkedAt = new Map();
+
+// pathKey makes two spellings of the same folder compare equal.
+function pathKey(folder) {
+  return String(folder ?? "")
+    .replace(/\\/g, "/")
+    .replace(/\/+$/, "");
+}
+
+// inside reports whether path is folder or below it.
+function inside(path, folder) {
+  const [at, dir] = [pathKey(path), pathKey(folder)];
+  if (!at || !dir) return false;
+  return at === dir || at.startsWith(`${dir}/`);
+}
+
+// spaceAt finds the space that shows a folder: a space with a live terminal in
+// it, else a space whose own folder is that folder.
+function spaceAt(folder) {
+  const dir = pathKey(folder);
+  if (!dir) return null;
+  const all = spaces() ?? [];
+  for (const pane of panes() ?? []) {
+    if (!pane?.cwd || !inside(pane.cwd, dir)) continue;
+    const space = all.find((candidate) =>
+      (candidate.tabs ?? []).some((tab) => tab.id === pane.tab),
+    );
+    if (space) return space;
+  }
+  return all.find((candidate) => pathKey(candidate.folder) === dir) ?? null;
+}
+
+// records reads the shared record, dropping shapes this mod does not know.
+function records() {
+  const raw = shared(WORKTREE_SPACES);
+  if (!raw || typeof raw !== "object" || Array.isArray(raw)) return {};
+  const out = {};
+  for (const [key, value] of Object.entries(raw)) {
+    if (!value || typeof value !== "object") continue;
+    if (!pathKey(value.folder)) continue;
+    out[key] = {
+      folder: String(value.folder),
+      space: typeof value.space === "string" ? value.space : null,
+      // claimed means the mod already matched its space to a folder, so a
+      // space that takes the folder later is not one this mod opened.
+      claimed: value.claimed === true,
+      closed: value.closed === true,
+    };
+  }
+  return out;
+}
+
+function save(next) {
+  setShared(WORKTREE_SPACES, next);
+  return next;
+}
+
+// remember records a space this mod is about to open, before it opens it.
+// `space` stays null until Herdr reports the id.
+function remember(key, folder) {
+  const next = records();
+  next[key] = { folder, space: null };
+  save(next);
+}
+
+// claim fills in the space id Herdr made for a recorded folder.
+function claim(next, all) {
+  const known = new Set(all.map((space) => space.id));
+  let changed = false;
+  for (const entry of Object.values(next)) {
+    if (entry.closed || entry.claimed) continue;
+    if (entry.space && known.has(entry.space)) continue;
+    const space = spaceAt(entry.folder);
+    if (!space) continue;
+    entry.space = space.id;
+    entry.claimed = true;
+    changed = true;
+  }
+  return changed;
+}
+
+// folderGone reports whether a worktree folder is no longer there. `exec`
+// rejects when its folder is missing, which is what good-vibes leaves behind
+// after it removes a worktree.
+async function folderGone(folder) {
+  try {
+    const result = await exec("git", ["rev-parse", "--show-toplevel"], { cwd: folder });
+    return result.code !== 0;
+  } catch {
+    return true;
+  }
+}
+
+// checkGone closes the spaces this mod opened whose worktree has gone. A space
+// the person already closed has nothing to do; its record stays so the run's
+// space does not open again.
+function checkGone(all) {
+  const now = Date.now();
+  for (const [key, entry] of Object.entries(records())) {
+    if (!entry.space || !all.some((space) => space.id === entry.space)) continue;
+    if (checking.has(entry.folder)) continue;
+    if (now - (checkedAt.get(entry.folder) ?? 0) < CHECK_MS) continue;
+    checkedAt.set(entry.folder, now);
+    checking.add(entry.folder);
+    folderGone(entry.folder)
+      .then((gone) => {
+        if (!gone) return;
+        const current = records();
+        const opened = current[key];
+        if (!opened) return;
+        if (opened.space) run("space.close", { id: opened.space, confirmed: true });
+        // Keep the record so the run's space does not open again, but forget
+        // the closed space.
+        current[key] = { folder: opened.folder, space: null, closed: true };
+        save(current);
+        checkedAt.delete(entry.folder);
+      })
+      .catch(() => {
+        // A failed check leaves the record for the next render.
+      })
+      .finally(() => checking.delete(entry.folder));
+  }
+}
+
+// syncSpaces opens a running run's worktree once and closes mod-opened spaces
+// whose worktree is gone. It runs on every panel render.
+export function syncSpaces(feed) {
+  if (!feed) return;
+  const all = spaces() ?? [];
+  const next = records();
+  let changed = claim(next, all);
+
+  for (const change of feed.changes()) {
+    const entry = change?.run;
+    if (!entry) continue;
+    if (change.slug) slugs.set(entry.id, change.slug);
+    if (entry.status !== "running" || !entry.worktree) continue;
+    if (next[entry.id]) continue;
+    if (spaceAt(entry.worktree)) continue;
+    next[entry.id] = { folder: entry.worktree, space: null };
+    // Record before asking Herdr, so a second copy of the panel sees the run
+    // as taken and does not open its own space.
+    save(next);
+    changed = false;
+    run("space.new", { name: `gv ${change.slug ?? entry.id}`, folder: entry.worktree });
+  }
+
+  if (changed) save(next);
+  checkGone(all);
+}
+
+// openWorktree selects a worktree's space, or opens one and records it. The
+// key keeps a run's worktree and each lane apart.
+function openWorktree(folder, key, name) {
+  const space = spaceAt(folder);
+  if (space) {
+    run("space.select", { id: space.id });
+    return;
+  }
+  remember(key, folder);
+  run("space.new", { name, folder });
+}
+
+// laneFolders lists a run's lane worktrees by team. The run's worktree is the
+// base: a lane p<n> lives at `<worktree>-p<n>`.
+function laneFolders(entry) {
+  if (!entry?.worktree) return [];
+  const teams = new Set();
+  for (const role of entry.roles ?? []) {
+    if (/^p\d+$/.test(role.team ?? "")) teams.add(role.team);
+  }
+  return [...teams].sort((a, b) => teamNumber(a) - teamNumber(b));
+}
+
+function teamNumber(team) {
+  const match = /^p(\d+)$/.exec(team ?? "");
+  return match ? Number(match[1]) : Number.MAX_SAFE_INTEGER;
+}
+
+// worktreeButton returns the Worktree controls for a run and its lanes. Lanes
+// appear while the run has teams, and a group that ends leaves none.
+export function worktreeButton(entry) {
+  if (!entry?.worktree) return null;
+  const t = theme();
+  const slug = slugs.get(entry.id) ?? entry.id;
+  const buttons = [
+    button(t, "Worktree", () => openWorktree(entry.worktree, entry.id, `gv ${slug}`)),
+  ];
+  for (const team of laneFolders(entry)) {
+    buttons.push(
+      button(t, `Worktree ${team}`, () =>
+        openWorktree(`${entry.worktree}-${team}`, `${entry.id}/${team}`, `gv ${slug} ${team}`),
+      ),
+    );
+  }
+  return h_flex()
+    .id("good-vibes-worktrees")
+    .flex_none()
+    .gap(4)
+    .items_center()
+    .children(buttons);
+}
+
+function button(t, label, onClick) {
+  return h_flex()
+    .h(22)
+    .flex_none()
+    .px(8)
+    .items_center()
+    .rounded(5)
+    .border_1()
+    .border_color(t.border)
+    .text_size(10)
+    .text_color(t.muted)
+    .cursor_pointer()
+    .hover((s) => s.bg(t.hover).text_color(t.foreground))
+    .on_click((_e, cx) => {
+      cx.stop_propagation();
+      onClick();
+    })
+    .child(div().child(label));
+}

@@ -62,6 +62,9 @@ type Run struct {
 	Branch string `json:"branch"`
 	// Worktree is the absolute path of the run worktree.
 	Worktree string `json:"worktree"`
+	// Terminal is the Herdr desktop app terminal the run last reported from.
+	// It is empty outside the app. A resume from another terminal overwrites it.
+	Terminal string `json:"terminal,omitempty"`
 	// Base is the commit the run started from.
 	Base string `json:"base"`
 	// BranchHead is the last commit the binary wrote, if any. A worker that

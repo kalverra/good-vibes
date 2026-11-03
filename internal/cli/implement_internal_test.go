@@ -7,6 +7,7 @@ import (
 	"github.com/stretchr/testify/require"
 
 	"github.com/kalverra/good-vibes/internal/config"
+	"github.com/kalverra/good-vibes/internal/herdr"
 	"github.com/kalverra/good-vibes/internal/orchestrate"
 	"github.com/kalverra/good-vibes/internal/tui"
 )
@@ -275,6 +276,157 @@ func TestWantsPhasePicker(t *testing.T) {
 		t.Run(test.name, func(t *testing.T) {
 			t.Parallel()
 			assert.Equal(t, test.want, wantsPhasePicker(test.flags, test.roster, test.interactive))
+		})
+	}
+}
+
+func TestResolveRunner(t *testing.T) {
+	t.Parallel()
+	core := []string{"HC_TERMINAL_ID=t16"}
+	legacy := []string{"HERDR_ENV=1", "HERDR_PANE_ID=w1:p1"}
+	tests := []struct {
+		name    string
+		runner  string
+		app     string
+		environ []string
+		want    string
+	}{
+		{
+			name:    "auto in the app with setup on",
+			runner:  config.RunnerAuto,
+			app:     config.HerdrAppOn,
+			environ: core,
+			want:    config.RunnerHerdr,
+		},
+		{
+			name:    "an empty runner means auto",
+			runner:  "",
+			app:     config.HerdrAppOn,
+			environ: core,
+			want:    config.RunnerHerdr,
+		},
+		{
+			name:    "auto in the app before setup",
+			runner:  config.RunnerAuto,
+			app:     config.HerdrAppAsk,
+			environ: core,
+			want:    config.RunnerHeadless,
+		},
+		{
+			name:    "auto in the app with setup off",
+			runner:  config.RunnerAuto,
+			app:     config.HerdrAppOff,
+			environ: core,
+			want:    config.RunnerHeadless,
+		},
+		{
+			name:    "auto outside the app",
+			runner:  config.RunnerAuto,
+			app:     config.HerdrAppOn,
+			environ: []string{},
+			want:    config.RunnerHeadless,
+		},
+		{
+			name:    "auto in the multiplexer",
+			runner:  config.RunnerAuto,
+			app:     config.HerdrAppOn,
+			environ: legacy,
+			want:    config.RunnerHeadless,
+		},
+		{
+			name:    "explicit herdr outside the app",
+			runner:  config.RunnerHerdr,
+			app:     config.HerdrAppOff,
+			environ: []string{},
+			want:    config.RunnerHerdr,
+		},
+		{
+			name:    "explicit headless in the app with setup on",
+			runner:  config.RunnerHeadless,
+			app:     config.HerdrAppOn,
+			environ: core,
+			want:    config.RunnerHeadless,
+		},
+		{
+			name:    "explicit herdr in the multiplexer",
+			runner:  config.RunnerHerdr,
+			app:     config.HerdrAppOn,
+			environ: legacy,
+			want:    config.RunnerHerdr,
+		},
+	}
+	for _, test := range tests {
+		t.Run(test.name, func(t *testing.T) {
+			t.Parallel()
+			cfg := config.Config{
+				Herdr:     config.HerdrConfig{App: test.app},
+				Implement: config.ImplementConfig{Runner: test.runner},
+			}
+
+			assert.Equal(t, test.want, resolveRunner(cfg, test.environ))
+		})
+	}
+}
+
+func TestShowsPanelPointer(t *testing.T) {
+	t.Parallel()
+	tests := []struct {
+		name   string
+		ui     string
+		target herdr.TargetKind
+		state  herdr.ModState
+		want   bool
+	}{
+		{
+			name:   "plain in the app with the mod",
+			ui:     config.UIPlain,
+			target: herdr.TargetCore,
+			state:  herdr.StateCurrent,
+			want:   true,
+		},
+		{
+			name:   "an outdated mod still has a panel",
+			ui:     config.UIPlain,
+			target: herdr.TargetCore,
+			state:  herdr.StateOutdated,
+			want:   true,
+		},
+		{
+			name:   "an edited mod still has a panel",
+			ui:     config.UIPlain,
+			target: herdr.TargetCore,
+			state:  herdr.StateEdited,
+			want:   true,
+		},
+		{
+			name:   "a missing mod has no panel",
+			ui:     config.UIPlain,
+			target: herdr.TargetCore,
+			state:  herdr.StateMissing,
+		},
+		{
+			name:   "the dashboard gets no pointer",
+			ui:     config.UIDashboard,
+			target: herdr.TargetCore,
+			state:  herdr.StateCurrent,
+		},
+		{
+			name:   "outside the app",
+			ui:     config.UIPlain,
+			target: herdr.TargetNone,
+			state:  herdr.StateCurrent,
+		},
+		{
+			name:   "the multiplexer",
+			ui:     config.UIPlain,
+			target: herdr.TargetLegacy,
+			state:  herdr.StateCurrent,
+		},
+	}
+	for _, test := range tests {
+		t.Run(test.name, func(t *testing.T) {
+			t.Parallel()
+			assert.Equal(t, test.want, showsPanelPointer(test.ui, test.target, test.state))
 		})
 	}
 }
