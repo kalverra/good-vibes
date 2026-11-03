@@ -4,8 +4,8 @@ title: Change lifecycle
 type: concept
 summary: A change moves from a proposal through a design and a close-out to an ADR, the only record it leaves.
 tags: [flow, changes]
-sources: ["internal/change/*.go", "internal/check/*.go", "internal/templates/files/skills/close/SKILL.md"]
-last_verified: 2026-11-02
+sources: ["internal/change/*.go", "internal/check/*.go", "internal/cli/commit.go", "internal/cli/done.go", "internal/gitx/*.go", "internal/templates/files/skills/close/SKILL.md"]
+last_verified: 2026-11-03
 ---
 
 # Change lifecycle
@@ -29,6 +29,10 @@ only record it leaves; the folder is deleted.
 
 `good-vibes status` lists active changes. A leftover `changes/archive/` folder from an older version is skipped.
 
+An orchestrated run works in `.good-vibes/worktrees/<slug>`. After the run finishes, `status` keeps reading that
+worktree until its tasks are landed in the main checkout, so a completed run does not drop back to `0/N` before
+`good-vibes commit <slug> --merge` or `--checkout`.
+
 ## Steps
 
 1. **Propose.** `good-vibes propose <slug>` writes the template. Fill in Context, Goals and non-goals, and Decision.
@@ -38,11 +42,14 @@ only record it leaves; the folder is deleted.
    status to `designed`.
 4. **Implement.** `good-vibes implement <slug>` starts one harness session for the next phase. The prompt carries the
    proposal, the design, the latest handoff, and that phase's tasks. Manual runs work the phases in order and update the
-   docs each phase invalidates.
+   docs each phase invalidates. Orchestrated runs work in a linked worktree and leave hidden checkpoints; see
+   [orchestrated runs](orchestrated-runs.md#worktree-and-main-tree) for landing the branch.
 5. **Close out.** The `close` skill reads the proposal, design, and handoffs and writes `changes/<slug>/closeout.md`. A
    person reviews it.
 6. **Done.** `good-vibes done <slug>` writes `docs/decisions/<slug>.md` from the proposal and the close-out, then
-   deletes `changes/<slug>/`. Anything worth keeping must be in the ADR or `docs/` by then.
+   deletes `changes/<slug>/`. It also removes any leftover run worktree under `.good-vibes/worktrees/<slug>`, deletes
+   the change's hidden `refs/good-vibes/<slug>/*` checkpoint refs, and deletes the local run branch when it is already
+   merged into `HEAD`. Anything worth keeping must be in the ADR or `docs/` by then.
 
 ## The TODO contract
 

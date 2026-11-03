@@ -1095,6 +1095,23 @@ func TestRunCheckpointCarriesPhaseHandoffs(t *testing.T) {
 	assert.Contains(t, files, "changes/rate-limit-api/handoffs/phase-2.md")
 }
 
+func TestRunRemovesWorktreeWhenCommitsAreReal(t *testing.T) {
+	t.Parallel()
+	dir, cfg := newRunProject(t)
+	cfg.Implement.Commit = config.CommitUnsigned
+	fake := &fakeHarness{}
+
+	run, output, err := startRun(t, dir, cfg, fake, false)
+	require.NoError(t, err, output)
+	assert.Equal(t, orchestrate.Done, run.Status)
+	assert.NoDirExists(t, runWorktree(t, dir), "real commits are on the branch, so the worktree is scratch space")
+
+	files := gitOutput(t, dir, "ls-tree", "-r", "--name-only", run.Branch)
+	assert.Contains(t, files, "changes/rate-limit-api/handoffs/phase-1.md")
+	assert.Contains(t, files, "changes/rate-limit-api/handoffs/phase-2.md",
+		"checkpointHandoff materializes the final handoff onto the branch")
+}
+
 func TestRunReportsTranscriptWhenHarnessExits(t *testing.T) {
 	t.Parallel()
 	dir, cfg := newRunProject(t)

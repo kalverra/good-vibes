@@ -5,7 +5,7 @@ type: concept
 summary: A mode runs a worker and reviewers task by task in a worktree, while the binary owns verification, checkpoints, and resume.
 tags: [implement, modes, reviewers, checkpoints, worktree, dashboard]
 related: [implement-sessions, change-lifecycle]
-sources: ["internal/orchestrate/*.go", "internal/cli/implement.go", "internal/runner/*.go", "internal/tui/*.go", "internal/watch/*.go"]
+sources: ["internal/orchestrate/*.go", "internal/cli/implement.go", "internal/cli/commit.go", "internal/cli/change_cmds.go", "internal/cli/done.go", "internal/gitx/*.go", "internal/runner/*.go", "internal/tui/*.go", "internal/watch/*.go"]
 last_verified: 2026-11-03
 ---
 
@@ -204,15 +204,30 @@ The `generic` harness has no Herdr agent kind. Use `agy`, `claude`, or `opencode
 
 ## Worktree and main tree
 
-A run creates or reuses a worktree at `.good-vibes/worktrees/<slug>` on `<change.branch_prefix><slug>`. The change
-folder is copied from the main tree, so an uncommitted proposal and design travel with the run. Runs for one change
-share that path and branch, so the run id, not a separate checkout, is what tells them apart. Resuming an older run
-continues from its saved position against the worktree as it is now.
+A run creates or reuses a worktree at `.good-vibes/worktrees/<slug>` on `<change.branch_prefix><slug>`. The default
+prefix is empty, so the branch is `<slug>`. The change folder is copied from the main tree, so an uncommitted proposal
+and design travel with the run. Runs for one change share that path and branch, so the run id, not a separate checkout,
+is what tells them apart. Resuming an older run continues from its saved position against the worktree as it is now.
 
 While the run is unfinished, the worktree is the truth:
 
 - `good-vibes status <slug>` reads the worktree and shows the run position and stop reason.
 - `design`, `done`, and plain `implement` refuse edits to the main copy.
+
+The worktree is scratch space, not a second checkout you keep. After a run finishes, `status` keeps reading the worktree
+so a completed run still shows `N/N` tasks instead of dropping to the main tree's `0/N`. `status <slug>` prints the
+command that lands the work:
+
+```sh
+good-vibes commit <slug> --merge
+```
+
+`commit` removes the worktree before replaying its checkpoints, which unlocks the branch for the main checkout. It
+refuses to remove a worktree with edits the last checkpoint does not contain, so manual work is never discarded.
+`--checkout` lands the branch by switching to it instead of merging it into the current checkout.
+
+When `implement.commit` is `"unsigned"` or `"sign"`, the run writes real commits while it works and removes the worktree
+when it finishes. The branch already holds every task, so no separate landing step is needed.
 
 Start a run from a clean tree apart from the change folder. Only that folder is copied; other uncommitted files stay in
 the main tree.
@@ -222,6 +237,7 @@ the main tree.
 At a phase end the worker writes `handoffs/phase-<n>.md`. The binary appends a run log with the mode, checkpoints,
 verify result, rounds, and nits. The worker may correct the design where reality diverged. The binary then re-snapshots
 the phase's last checkpoint, so the handoff, run log, and design corrections reach the branch when the run is replayed.
+With `implement.commit = "unsigned"` or `"sign"`, the last phase's handoff also reaches the real commits the run writes.
 
 Handoff reviews are conditional. In the `simple` and `balanced` modes with `implement.reviewer_session = "task"`, no
 reviewer turn runs at a phase boundary: each task in the phase already had its own task-scoped review, so the handoff
@@ -244,11 +260,17 @@ Checkpoints are hidden refs, so a walk-away run never needs a signing key. After
 
 ```sh
 good-vibes commit <slug> --per task|phase|squash   # write the branch
-good-vibes sign <slug>                             # redo it signed
+good-vibes commit <slug> --merge                   # write the branch, then merge it into the current checkout
+good-vibes commit <slug> --checkout                # write the branch, then check it out
+good-vibes sign <slug>                             # redo the branch signed
 ```
 
-Then merge the branch. `implement.commit = "unsigned"` or `"sign"` writes real commits during the run instead;
-`commit = "none"` writes neither refs nor commits.
+`--merge` and `--checkout` are mutually exclusive. `--merge` fast-forwards when it can and otherwise merges. Committing
+a finished run removes its worktree before replaying. That keeps the worktree from going stale and unlocks the branch
+for the main checkout. A replay is deterministic: the same grouping produces the same history.
+
+`good-vibes done` finishes the cleanup when the change closes: it removes any leftover worktree, deletes the
+`refs/good-vibes/<slug>/*` checkpoint refs, and deletes the local change branch when it is already merged into `HEAD`.
 
 ## Stopping and observing
 

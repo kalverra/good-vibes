@@ -13,8 +13,9 @@ default_harness = "claude"
 [change]
 # Folder that holds active changes, relative to the project root.
 dir = "changes"
-# Branch prefix used for orchestrated runs.
-branch_prefix = "gv/"
+# Branch prefix used for orchestrated runs. Empty means the branch is named
+# after the change slug, for example "rate-limit-api".
+branch_prefix = ""
 
 [flow]
 # Require accepted_by and accepted_at before design or implement. accepted_in is optional; when set, it must be a URL.

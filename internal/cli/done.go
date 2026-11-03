@@ -3,12 +3,14 @@ package cli
 import (
 	"errors"
 	"fmt"
+	"os"
 	"path/filepath"
 
 	"github.com/spf13/cobra"
 
 	"github.com/kalverra/good-vibes/internal/change"
 	"github.com/kalverra/good-vibes/internal/docs"
+	"github.com/kalverra/good-vibes/internal/gitx"
 	"github.com/kalverra/good-vibes/internal/orchestrate"
 )
 
@@ -63,9 +65,45 @@ good-vibes done rate-limit-api --force`,
 			}
 			writef(c.app.Stdout, "wrote    %s\n", relative(dir, result.ADRPath))
 			writef(c.app.Stdout, "removed  %s\n", relative(dir, result.Removed))
-			return nil
+			return c.cleanupRun(dir, loaded.Config.Change.BranchPrefix, args[0])
 		},
 	}
 	cmd.Flags().BoolVar(&force, "force", false, "close without all tasks or a close-out; replace an existing ADR")
 	return cmd
+}
+
+// cleanupRun removes a closed change's run worktree, hidden checkpoint refs,
+// and local run branch. A branch that is unmerged or currently checked out is
+// left alone.
+func (c *command) cleanupRun(dir, branchPrefix, slug string) error {
+	repo := gitx.New(dir)
+	if !repo.IsRepo() {
+		return nil
+	}
+	worktreeDir := filepath.Join(dir, ".good-vibes", "worktrees", slug)
+	branch := branchPrefix + slug
+	if run, err := orchestrate.NewStore(dir).Latest(slug); err == nil {
+		if run.Worktree != "" {
+			worktreeDir = run.Worktree
+		}
+		if run.Branch != "" {
+			branch = run.Branch
+		}
+	} else if !errors.Is(err, orchestrate.ErrNoRun) {
+		return err
+	}
+	if _, err := os.Stat(worktreeDir); err == nil {
+		if err := repo.RemoveWorktree(worktreeDir); err != nil {
+			return err
+		}
+	} else if !errors.Is(err, os.ErrNotExist) {
+		return fmt.Errorf("check worktree %s: %w", worktreeDir, err)
+	}
+	if _, err := repo.DeleteRefsWithPrefix("refs/good-vibes/" + slug + "/"); err != nil {
+		return err
+	}
+	if _, err := repo.DeleteMergedBranch(branch); err != nil {
+		return err
+	}
+	return nil
 }

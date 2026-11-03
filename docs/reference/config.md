@@ -34,7 +34,7 @@ already uses the XDG path, and Windows uses `%AppData%\good-vibes\config.toml`.
 | `min_version` | `""` | Old binaries refuse to run |
 | `default_harness` | `claude` | Harness started by `implement` |
 | `change.dir` | `changes` | Active change folder |
-| `change.branch_prefix` | `gv/` | Branch prefix for orchestrated runs |
+| `change.branch_prefix` | `""` | Branch prefix for orchestrated runs; empty names the branch after the slug |
 | `implement.mode` | `""` | Default orchestrated mode; empty keeps the interactive default |
 | `implement.worker_harness` | `""` | Worker harness; empty uses `default_harness` |
 | `implement.permissions` | `edit` | `edit` or `yolo` for the worker |

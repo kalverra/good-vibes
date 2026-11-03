@@ -91,8 +91,9 @@ that runs the fast check on commit and the full check on push.
 ### Orchestrated runs
 
 Pass `--mode` (or set `implement.mode`) to run a change without watching every step. The binary creates a worktree on
-`gv/<slug>`, runs a worker, runs your verify commands, and has one or more reviewers check each task. Only the binary
-ticks boxes, writes checkpoints, and commits; an agent that tries gets reset.
+`<slug>` (or `<change.branch_prefix><slug>` when you set a prefix), runs a worker, runs your verify commands, and has
+one or more reviewers check each task. Only the binary ticks boxes, writes checkpoints, and commits; an agent that tries
+gets reset.
 
 On a terminal, the run opens a start screen first. It lists every phase and the worker and reviewers each will use, so
 you can set the whole run before it starts and leave it unattended. `tab` moves between phases, `A` copies one lineup to

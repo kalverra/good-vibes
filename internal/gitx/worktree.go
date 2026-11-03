@@ -111,16 +111,35 @@ func (w *Worktree) Remove(deleteBranch bool) error {
 	if w.repo == nil {
 		return errors.New("remove worktree: no repository")
 	}
-	if _, err := w.repo.run("worktree", "remove", "--force", w.Dir); err != nil {
-		return err
-	}
-	if _, err := w.repo.run("worktree", "prune"); err != nil {
+	if err := w.repo.RemoveWorktree(w.Dir); err != nil {
 		return err
 	}
 	if deleteBranch {
 		if _, err := w.repo.run("branch", "-D", w.Branch); err != nil {
 			return err
 		}
+	}
+	return nil
+}
+
+// RemoveWorktree forces removal of a linked worktree directory and prunes
+// stale worktree metadata. A missing directory is not an error.
+func (r *Repo) RemoveWorktree(dir string) error {
+	if !r.IsRepo() {
+		return fmt.Errorf("not a git repository: %s", r.Dir)
+	}
+	if !filepath.IsAbs(dir) {
+		dir = filepath.Join(r.Dir, dir)
+	}
+	if _, err := os.Stat(dir); err == nil {
+		if _, err := r.run("worktree", "remove", "--force", dir); err != nil {
+			return fmt.Errorf("remove worktree %s: %w", dir, err)
+		}
+	} else if !errors.Is(err, os.ErrNotExist) {
+		return fmt.Errorf("check worktree %s: %w", dir, err)
+	}
+	if _, err := r.run("worktree", "prune"); err != nil {
+		return fmt.Errorf("prune worktrees: %w", err)
 	}
 	return nil
 }

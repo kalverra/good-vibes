@@ -130,34 +130,35 @@ After `c.store(loaded, dir).Done(...)` writes the ADR and deletes `changes/<slug
   collide with an existing branch. Mitigation: `EnsureWorktree` already checks whether the branch is checked out in
   another worktree (`branch %q is already checked out at %s`), and `change.branch_prefix` remains configurable for repos
   that want a namespace.
-- **Existing tests expecting `gv/<slug>`:** Unit tests across `internal/config`, `internal/cli`, `internal/orchestrate`,
-  and `internal/watch` hardcode `gv/`. Each affected test will be updated in Phase 1.
+- **Existing tests expecting `gv/<slug>`:** Most `internal/cli`, `internal/gitx`, `internal/orchestrate`, and
+  `internal/watch` fixtures set an explicit branch name, so they keep working after the default changes. Phase 1 updated
+  the default assertion in `internal/config` and the CLI fixtures that mirrored the old default.
 
 ## TODO
 
 ### Phase 1: Default Branch Prefix and Git Worktree Lifecycle Helpers
 
-- [ ] Change `change.branch_prefix` from `"gv/"` to `""` in `internal/config/defaults.toml` and update default-prefix
+- [x] Change `change.branch_prefix` from `"gv/"` to `""` in `internal/config/defaults.toml` and update default-prefix
       assertions in `internal/config/config_test.go`, `internal/cli/cli_test.go`, and `internal/cli/implement_test.go`
-- [ ] Add `RemoveWorktree`, `DeleteRefsWithPrefix`, `MergeBranch`, `Checkout`, and `DeleteMergedBranch` to
+- [x] Add `RemoveWorktree`, `DeleteRefsWithPrefix`, `MergeBranch`, `Checkout`, and `DeleteMergedBranch` to
       `internal/gitx/worktree.go` and `internal/gitx/commit.go`, and refactor `Worktree.Remove` to use `RemoveWorktree`
-- [ ] Add unit tests in `internal/gitx/worktree_test.go` and `internal/gitx/commit_test.go` covering `RemoveWorktree`,
+- [x] Add unit tests in `internal/gitx/worktree_test.go` and `internal/gitx/commit_test.go` covering `RemoveWorktree`,
       `DeleteRefsWithPrefix`, `MergeBranch`, `Checkout`, and `DeleteMergedBranch`
-- [ ] Docs: update `docs/reference/config.md` and `README.md` for the empty default `change.branch_prefix`
+- [x] Docs: update `docs/reference/config.md` and `README.md` for the empty default `change.branch_prefix`
 
 ### Phase 2: Post-Run Worktree Teardown, Commit Landing Flags, and Done Cleanup
 
-- [ ] Call `r.materialize()` at the end of `runner.checkpointHandoff` and remove the worktree in `runner.finish` when
+- [x] Call `r.materialize()` at the end of `runner.checkpointHandoff` and remove the worktree in `runner.finish` when
       `implement.commit` is `"unsigned"` or `"sign"` in `internal/orchestrate/run.go`
-- [ ] Update `command.commitCmd` and `command.replayRun` in `internal/cli/commit.go` to support `--merge` and
+- [x] Update `command.commitCmd` and `command.replayRun` in `internal/cli/commit.go` to support `--merge` and
       `--checkout`, verify no uncheckpointed edits exist in the worktree, and remove the finished run worktree when
       replaying checkpoints
-- [ ] Update `command.changeForRun` in `internal/cli/implement.go` and `command.printStatus` in
+- [x] Update `command.changeForRun` in `internal/cli/implement.go` and `command.printStatus` in
       `internal/cli/change_cmds.go` so `good-vibes status` reads a finished run's worktree until its tasks are landed in
       the main checkout
-- [ ] Update `command.doneCmd` in `internal/cli/done.go` to remove any leftover run worktree, delete
+- [x] Update `command.doneCmd` in `internal/cli/done.go` to remove any leftover run worktree, delete
       `refs/good-vibes/<slug>/*` refs, and delete the local run branch when it is merged into `HEAD`
-- [ ] Add integration tests in `internal/cli/commit_test.go` and `internal/cli/cli_test.go` covering `commit --merge`,
+- [x] Add integration tests in `internal/cli/commit_test.go` and `internal/cli/cli_test.go` covering `commit --merge`,
       `commit --checkout`, `status` after a finished run before landing, and worktree/ref/branch cleanup on `done`
-- [ ] Docs: update `docs/concepts/orchestrated-runs.md` and `docs/concepts/change-lifecycle.md` to document the post-run
+- [x] Docs: update `docs/concepts/orchestrated-runs.md` and `docs/concepts/change-lifecycle.md` to document the post-run
       worktree lifecycle, `commit --merge` / `--checkout`, and `done` cleanup

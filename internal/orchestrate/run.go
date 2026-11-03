@@ -1075,7 +1075,7 @@ func (r *runner) checkpointHandoff(phase change.Phase, handoff taskUsageTotals) 
 	}
 	last.Commit = snapshot.Commit
 	last.Tree = snapshot.Tree
-	return nil
+	return r.materialize()
 }
 
 // runLog is the binary's record appended to every phase handoff.
@@ -1136,6 +1136,12 @@ func (r *runner) finish() error {
 	if design, todo, err := r.readDesign(); err == nil {
 		_ = design
 		done, total = todo.Counts()
+	}
+	commitMode := r.opts.Config.Implement.Commit
+	if (commitMode == config.CommitUnsigned || commitMode == config.CommitSign) && r.worktree != nil {
+		if err := r.worktree.Remove(false); err != nil {
+			return fmt.Errorf("remove worktree: %w", err)
+		}
 	}
 	r.report("run %s done: %d/%d tasks, %d checkpoints, branch %s",
 		r.run.ID, done, total, len(r.run.Checkpoints), r.run.Branch)
