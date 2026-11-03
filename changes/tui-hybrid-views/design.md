@@ -16,7 +16,7 @@ Activity lines are trimmed to 200 characters in `internal/harness` line narrator
 
 Introduce two layout modes managed by a `viewMode` enum:
 - `viewOverview` (default): Top section displays the collapsible phase/task plan, middle section displays a 3-stage DAG pipeline with a Gate Consensus card, and bottom section is a 50/50 horizontal split drawer with Global Activity on the left and Live Inspector on the right.
-- `viewFocus`: Top bar collapses the active phase to a 1-line summary. The left pane (30% width) renders a vertical Pipeline Minimap. The right pane (70% width) renders the full-height Live Inspector with verdict breakdown, scrollable tool calls, and streaming markdown thought prose.
+- `viewFocus`: Top bar collapses the active phase to a 1-line summary. The left pane (30% width) renders a vertical Pipeline Minimap. The right pane (70% width) renders the full-height Live Inspector with verdict breakdown, scrollable tool calls, and streaming thought prose with inline code spans.
 
 State fields added to `dashModel`:
 ```go
@@ -92,11 +92,11 @@ Run all unit tests and linter checks with `go test ./...` and `golangci-lint run
 
 ### Phase 3: Focus Mode layout and keyboard navigation
 
-- [ ] Implement Focus Mode 1-line phase summary and vertical Pipeline Minimap in `internal/tui/dashboard_render.go`
-- [ ] Implement full-height Live Inspector with verdict breakdown, tool history, and streaming thoughts in `internal/tui/dashboard_render.go`
-- [ ] Implement keyboard handling for `v`, `1`-`9`, `f`, `esc`, and scrolling keys in `internal/tui/dashboard.go`
-- [ ] Add unit tests for Focus Mode rendering, mode toggles, and inspector scrolling in `internal/tui/tui_test.go`
-- [ ] Docs: update live dashboard description in `docs/concepts/orchestrated-runs.md`
+- [x] Implement Focus Mode 1-line phase summary and vertical Pipeline Minimap in `internal/tui/dashboard_render.go`
+- [x] Implement full-height Live Inspector with verdict breakdown, tool history, and streaming thoughts in `internal/tui/dashboard_render.go`
+- [x] Implement keyboard handling for `v`, `1`-`9`, `f`, `esc`, and scrolling keys in `internal/tui/dashboard.go`
+- [x] Add unit tests for Focus Mode rendering, mode toggles, and inspector scrolling in `internal/tui/tui_test.go`
+- [x] Docs: update live dashboard description in `docs/concepts/orchestrated-runs.md`
 
 ### Phase 4: Viewport responsiveness and documentation
 

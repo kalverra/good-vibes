@@ -15,12 +15,9 @@ import (
 
 // render draws the dashboard frame.
 func (m *dashModel) render() string {
-	width := m.width
-	if width <= 0 {
-		width = 100
-	}
-	if width < 40 {
-		width = 40
+	width := m.frameWidth()
+	if m.view == viewFocus {
+		return m.renderFocus(width)
 	}
 
 	var b strings.Builder
@@ -39,6 +36,62 @@ func (m *dashModel) render() string {
 	b.WriteString("\n")
 	b.WriteString(m.renderFooter(width))
 	return b.String()
+}
+
+// frameWidth returns the width every layout section draws into.
+func (m *dashModel) frameWidth() int {
+	width := m.width
+	if width <= 0 {
+		width = 100
+	}
+	if width < 40 {
+		width = 40
+	}
+	return width
+}
+
+// renderFocus draws the focused layout: a one-line phase summary, a vertical
+// pipeline minimap on the left, and a full-height Live Inspector on the right.
+func (m *dashModel) renderFocus(width int) string {
+	var b strings.Builder
+	b.WriteString(m.renderFocusSummary(width))
+	b.WriteByte('\n')
+	leftWidth, rightWidth := m.focusPaneWidths()
+	height := m.focusBodyHeight()
+	left := m.renderMinimap(leftWidth, height)
+	right := m.renderFocusInspector(rightWidth, height)
+	b.WriteString(joinPanes(left, right, leftWidth, rightWidth, height))
+	b.WriteByte('\n')
+	b.WriteString(m.renderFooter(width))
+	return b.String()
+}
+
+// renderFocusSummary collapses the plan into one run line above the split.
+func (m *dashModel) renderFocusSummary(width int) string {
+	left := titleStyle.Render("good-vibes implement") + " · " + valueStyle.Render(m.change)
+	if position := m.positionLine(); position != "" {
+		left += subtleStyle.Render(" · ") + position
+	}
+	line := planLine(left, subtleStyle.Render(m.runStats()), width)
+	return line + "\n" + subtleStyle.Render(strings.Repeat("─", width))
+}
+
+// focusPaneWidths splits Focus Mode into a 30% minimap and a 70% inspector.
+func (m *dashModel) focusPaneWidths() (int, int) {
+	width := m.frameWidth()
+	left := max(width*3/10, 16)
+	left = min(left, max(width/2-2, 16))
+	right := max(width-left-3, 16)
+	return left, right
+}
+
+// focusBodyHeight is the room left for the split panes under the summary and
+// above the footer.
+func (m *dashModel) focusBodyHeight() int {
+	if m.height <= 0 {
+		return 20
+	}
+	return max(m.height-5, 6)
 }
 
 // renderDrawer splits the bottom of Overview Mode into Global Activity on the
@@ -83,6 +136,98 @@ func padPane(block string, width, height int) []string {
 		}
 	}
 	return lines
+}
+
+// renderMinimap draws the pipeline vertically beside the Focus Mode inspector,
+// then lists the lineup compactly so a person can see every agent at once.
+func (m *dashModel) renderMinimap(width, height int) string {
+	var b strings.Builder
+	b.WriteString(activityDivider("Pipeline", "", width))
+	b.WriteByte('\n')
+	summary := m.gateSummary()
+	nodes := []string{
+		m.chip("worker", m.stageState(stageWorker), "◉"),
+		m.chip("verify", m.verifyState(), "✓"),
+		m.chip("reviewers", m.reviewState(), "◉"),
+		m.chip("gate", m.gateChipState(summary), "Σ"),
+		m.chip("approved", m.approvedState(), "★"),
+	}
+	for i, node := range nodes {
+		if i > 0 {
+			b.WriteString(subtleStyle.Render(m.minimapConnector(i - 1)))
+			b.WriteByte('\n')
+		}
+		b.WriteString("  " + fit(node, max(width-2, 1)))
+		b.WriteByte('\n')
+	}
+	if len(m.agents) == 0 || height <= 8 {
+		return padFocusPane(b.String(), width, height)
+	}
+	b.WriteString(activityDivider("Agents", "", width))
+	b.WriteByte('\n')
+	focused := m.focusIndex()
+	for i, agent := range m.agents {
+		marker := "  "
+		if i == focused {
+			marker = selectedStyle.Render("★ ")
+		}
+		label := fmt.Sprintf("%s%d %s", marker, agent.index+1, agentLabel(agent))
+		b.WriteString(planLine(label, m.agentStatus(agent), max(width-2, 1)))
+		b.WriteByte('\n')
+	}
+	return padFocusPane(b.String(), width, height)
+}
+
+// minimapConnector draws the vertical link between two pipeline nodes. Rework
+// rounds point the link up, toward the worker.
+func (m *dashModel) minimapConnector(index int) string {
+	base := "  │"
+	if m.reworking() {
+		base = "  ▲"
+	}
+	if m.passing != index {
+		return base
+	}
+	frames := []string{"  ◆", "  │", "  ◆", "  │"}
+	if m.reworking() {
+		frames = []string{"  ◆", "  ▲", "  ◆", "  ▲"}
+	}
+	frame := int(m.now().Sub(m.passingAt)/(120*time.Millisecond)) % len(frames)
+	return barStyle.Render(frames[frame])
+}
+
+// renderFocusInspector fills the right pane with the pinned agent's identity,
+// verdict breakdown, and scrollable tool and thought stream. It pads itself to
+// the full pane height so the deep-dive inspector never leaves dead rows for
+// the outer join to fill.
+func (m *dashModel) renderFocusInspector(width, height int) string {
+	index := m.focusIndex()
+	right := ""
+	if index >= 0 {
+		if m.autoFollow {
+			right = "★ following"
+		} else {
+			right = "[PINNED]"
+		}
+	}
+	var b strings.Builder
+	b.WriteString(activityDivider("Live Inspector", m.inspectorScrollLabel(right, index), width))
+	b.WriteByte('\n')
+	if index < 0 {
+		b.WriteString(subtleStyle.Render("  no agents"))
+		b.WriteByte('\n')
+		return padFocusPane(b.String(), width, height)
+	}
+	for _, line := range m.inspectorLines(index, width, max(height-1, 0), true) {
+		b.WriteString(line)
+		b.WriteByte('\n')
+	}
+	return padFocusPane(b.String(), width, height)
+}
+
+// padFocusPane fits a Focus Mode pane to its full width and height.
+func padFocusPane(block string, width, height int) string {
+	return strings.Join(padPane(block, width, max(height, 0)), "\n")
 }
 
 // renderHeader draws one HUD line with the run's totals on the right.
@@ -753,6 +898,9 @@ func (m *dashModel) renderCard(agent agentCard, width int) string {
 		}
 	}
 	title := fmt.Sprintf("[%d] %s", agent.index+1, name)
+	if agent.index == m.focusIndex() {
+		title += " ★"
+	}
 	rendered := style.Width(width).Height(cardBodyHeight).Render(m.cardBody(agent, width))
 	lines := strings.Split(rendered, "\n")
 	if len(lines) > 0 {
@@ -824,6 +972,27 @@ func (m *dashModel) gateState(summary gateSummary) (string, lipgloss.Style, colo
 		return fmt.Sprintf("⏳ %d/%d Reviewing", reviewed, summary.reviewers), selectedStyle, colorCyan
 	default:
 		return "○ waiting", subtleStyle, colorLine
+	}
+}
+
+// gateChipState maps reviewer convergence to a minimap node.
+func (m *dashModel) gateChipState(summary gateSummary) chipState {
+	switch {
+	case m.stopped:
+		return chipFailed
+	case summary.reviewers == 0:
+		if m.stage >= stageReview {
+			return chipDone
+		}
+		return chipPending
+	case summary.failed > 0 || m.changesRequested:
+		return chipChanges
+	case summary.approved == summary.reviewers:
+		return chipDone
+	case summary.approved+summary.failed > 0 || summary.working > 0 || m.stage >= stageReview:
+		return chipActive
+	default:
+		return chipPending
 	}
 }
 
@@ -1085,8 +1254,8 @@ func (m *dashModel) renderActivity(width, planLines int) string {
 	return b.String()
 }
 
-// renderInspector draws the followed agent's recent tools and thoughts. The
-// full-height Focus Mode inspector is a later layout over the same buffers.
+// renderInspector draws the followed agent's recent tools and thoughts in the
+// Overview Mode drawer.
 func (m *dashModel) renderInspector(width, planLines int) string {
 	limit := m.drawerLineLimit(planLines)
 	index := m.focusIndex()
@@ -1099,39 +1268,180 @@ func (m *dashModel) renderInspector(width, planLines int) string {
 		}
 	}
 	var b strings.Builder
-	b.WriteString(activityDivider("Live Inspector", right, width))
+	b.WriteString(activityDivider("Live Inspector", m.inspectorScrollLabel(right, index), width))
 	b.WriteByte('\n')
 	if index < 0 {
 		b.WriteString(subtleStyle.Render("  no agents"))
 		b.WriteByte('\n')
 		return b.String()
 	}
-	for _, line := range m.inspectorPaneLines(index, limit, width) {
+	for _, line := range m.inspectorLines(index, width, limit, false) {
 		b.WriteString(line)
 		b.WriteByte('\n')
 	}
 	return b.String()
 }
 
-// inspectorPaneLines keeps the focused agent's identity and verdicts pinned at
-// the top, then shows the newest tools and thoughts that fit.
-func (m *dashModel) inspectorPaneLines(index, limit, width int) []string {
+// inspectorLines keeps the focused agent's identity and verdicts pinned at the
+// top, then shows the newest stream lines that fit. Focus Mode adds the full
+// verdict breakdown to the pinned header.
+func (m *dashModel) inspectorLines(index, width, limit int, focus bool) []string {
+	if index < 0 || index >= len(m.agents) || limit <= 0 {
+		return nil
+	}
+	header := m.inspectorHeaderLines(index, width, focus)
+	if len(header) >= limit {
+		return header[:limit]
+	}
+	stream := m.inspectorStream(index, width)
+	room := limit - len(header)
+	offset := 0
+	if buffer, ok := m.inspectors[index]; ok && buffer != nil {
+		offset = buffer.scrollOffset
+	}
+	lines := make([]string, 0, limit)
+	lines = append(lines, header...)
+	lines = append(lines, inspectorWindow(stream, room, offset)...)
+	return lines[:min(len(lines), limit)]
+}
+
+// inspectorHeaderLines renders the identity and finding lines that stay above
+// the scrollable stream.
+func (m *dashModel) inspectorHeaderLines(index, width int, focus bool) []string {
+	if index < 0 || index >= len(m.agents) {
+		return nil
+	}
 	agent := m.agents[index]
 	identity := agentLabel(agent) + " · " + RoleLabel(agent.role) + " · " + m.agentStatus(agent)
 	lines := []string{fit(identity, width)}
-	if agent.index > 0 {
-		lines = append(lines, fit(m.verdictLine(agent), width))
+	if agent.index <= 0 {
+		return lines
 	}
-	room := max(limit-len(lines), 0)
-	if room == 0 {
-		return lines[:min(len(lines), limit)]
+	if !focus {
+		return append(lines, fit(m.verdictLine(agent), width))
 	}
+	lines = append(lines, subtleStyle.Render(fit(fmt.Sprintf(
+		"findings %d block · %d nit · reviewed %d · %d approved",
+		agent.blockers, agent.nits, agent.reviews, agent.approvals,
+	), width)))
+	return append(lines, m.verdictBreakdown(index, width)...)
+}
+
+// verdictBreakdownLimit keeps the pinned verdict history from crowding the
+// stream out of a short Focus Mode pane.
+const verdictBreakdownLimit = 5
+
+// verdictBreakdown lists a reviewer's recent decisions with their findings.
+func (m *dashModel) verdictBreakdown(index, width int) []string {
+	buffer, ok := m.inspectors[index]
+	if !ok || buffer == nil || len(buffer.verdicts) == 0 {
+		return []string{subtleStyle.Render(fit("verdicts none yet", width))}
+	}
+	verdicts := buffer.verdicts
+	if len(verdicts) > verdictBreakdownLimit {
+		verdicts = verdicts[len(verdicts)-verdictBreakdownLimit:]
+	}
+	lines := make([]string, 0, len(verdicts)+1)
+	lines = append(lines, subtleStyle.Render(fit("verdicts", width)))
+	for _, verdict := range verdicts {
+		glyph := okStyle.Render("✔")
+		if !verdict.approved {
+			glyph = failStyle.Render("✗")
+		}
+		task := "task"
+		if verdict.task > 0 {
+			task = fmt.Sprintf("task %d", verdict.task)
+		}
+		text := fmt.Sprintf("%s · round %d · %d block · %d nit",
+			task, verdict.round, verdict.blockers, verdict.nits)
+		lines = append(lines, "  "+glyph+" "+subtleStyle.Render(fit(text, max(width-5, 1))))
+	}
+	return lines
+}
+
+// inspectorWindow picks the visible slice of stream lines. Offset counts back
+// from the newest line, so zero follows the stream and a positive offset reads
+// older output.
+func inspectorWindow(stream []string, room, offset int) []string {
+	if room <= 0 || len(stream) == 0 {
+		return nil
+	}
+	offset = min(max(offset, 0), max(len(stream)-room, 0))
+	end := len(stream) - offset
+	start := max(end-room, 0)
+	return stream[start:end]
+}
+
+// inspectorScrollLabel adds the clamped scroll position to the divider.
+func (m *dashModel) inspectorScrollLabel(label string, index int) string {
+	if index < 0 {
+		return label
+	}
+	offset := m.clampedScrollOffset(index)
+	if offset <= 0 {
+		return label
+	}
+	scroll := fmt.Sprintf("↑%d", offset)
+	if label == "" {
+		return scroll
+	}
+	return label + " · " + scroll
+}
+
+// clampedScrollOffset keeps a stored offset honest after a resize or after
+// eviction shortens the focused agent's stream.
+func (m *dashModel) clampedScrollOffset(index int) int {
+	buffer, ok := m.inspectors[index]
+	if !ok || buffer == nil {
+		return 0
+	}
+	return min(max(buffer.scrollOffset, 0), m.maxInspectorScroll(index))
+}
+
+// inspectorViewport returns the focused pane's stream width and visible line
+// count for the current layout, so scrolling can clamp to the stream.
+func (m *dashModel) inspectorViewport(index int) (int, int) {
+	if m.view == viewFocus {
+		_, width := m.focusPaneWidths()
+		limit := max(m.focusBodyHeight()-1, 0)
+		visible := max(limit-len(m.inspectorHeaderLines(index, width, true)), 0)
+		return width, visible
+	}
+	width := m.frameWidth()
+	leftWidth := (width - 3) / 2
+	rightWidth := width - 3 - leftWidth
+	limit := m.drawerLineLimit(m.planRenderLines())
+	visible := max(limit-len(m.inspectorHeaderLines(index, rightWidth, false)), 0)
+	return rightWidth, visible
+}
+
+// planRenderLines counts the plan block the current frame draws.
+func (m *dashModel) planRenderLines() int {
+	plan := m.renderPlan(m.frameWidth())
+	if plan == "" {
+		return 0
+	}
+	return strings.Count(plan, "\n") + 1
+}
+
+// maxInspectorScroll is the newest offset that still fills the pane.
+func (m *dashModel) maxInspectorScroll(index int) int {
+	if index < 0 || index >= len(m.agents) {
+		return 0
+	}
+	width, visible := m.inspectorViewport(index)
 	stream := m.inspectorStream(index, width)
-	if len(stream) > room {
-		stream = stream[len(stream)-room:]
+	return max(len(stream)-visible, 0)
+}
+
+// scrollInspector moves the focused stream. Positive delta reads older lines.
+func (m *dashModel) scrollInspector(delta int) {
+	index := m.focusIndex()
+	if index < 0 {
+		return
 	}
-	lines = append(lines, stream...)
-	return lines[:min(len(lines), limit)]
+	buffer := m.inspector(index)
+	buffer.scrollOffset = min(max(buffer.scrollOffset+delta, 0), m.maxInspectorScroll(index))
 }
 
 // inspectorStream renders tool calls and thought prose in arrival order.
@@ -1204,8 +1514,18 @@ func (m *dashModel) renderFooter(width int) string {
 		if m.opts.OpenSession != nil {
 			b.WriteString(hintStyle.Render("  ·  "))
 			b.WriteString(hint("a", "attach"))
-			b.WriteString(hintStyle.Render(" / "))
-			b.WriteString(hint("1-9", "agent"))
+		}
+		b.WriteString(hintStyle.Render("  ·  "))
+		b.WriteString(hint("1-9", "focus"))
+		b.WriteString(hintStyle.Render("  ·  "))
+		if m.view == viewFocus {
+			b.WriteString(hint("esc", "overview"))
+			b.WriteString(hintStyle.Render("  ·  "))
+			b.WriteString(hint("j/k", "scroll"))
+			b.WriteString(hintStyle.Render("  ·  "))
+			b.WriteString(hint("f", "follow"))
+		} else {
+			b.WriteString(hint("v", "focus view"))
 		}
 		switch {
 		case m.opts.PickPhases:

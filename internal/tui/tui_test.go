@@ -1102,6 +1102,306 @@ func TestDashboardOverviewSplitsActivityAndInspector(t *testing.T) {
 	assert.Contains(t, drawer, "│", "a rule separates global activity from the inspector")
 }
 
+func TestDashboardFocusModeRendersSummaryMinimapAndInspector(t *testing.T) {
+	t.Parallel()
+	start := time.Date(2026, 11, 1, 12, 0, 0, 0, time.UTC)
+	roles := testRoles()
+	plan := []orchestrate.PlanPhase{
+		{
+			Number: 1,
+			Name:   "Phase 1: Storage",
+			Tasks: []orchestrate.PlanTask{
+				{Text: "Add the rate_limits table"},
+				{Text: "Serve the row"},
+			},
+		},
+	}
+	model := newDashModel(DashboardOptions{
+		Catalog:   testCatalog(),
+		Change:    "rate-limit-api",
+		Mode:      "balanced",
+		Roles:     roles,
+		MaxRounds: 3,
+		Now:       func() time.Time { return start },
+	})
+	model.width = 120
+	model.height = 30
+	model.apply(orchestrate.Event{
+		Kind:  orchestrate.EventRunStarted,
+		Phase: 1,
+		Plan:  plan,
+	})
+	model.apply(orchestrate.Event{
+		Kind:      orchestrate.EventTaskStarted,
+		Phase:     1,
+		PhaseName: "Storage",
+		Task:      1,
+		TaskText:  "Add the rate_limits table",
+		Round:     1,
+	})
+	model.apply(orchestrate.Event{
+		Kind:      orchestrate.EventWorkerStarted,
+		At:        start,
+		Agent:     0,
+		AgentRole: roles.Worker,
+		State:     orchestrate.AgentWorking,
+	})
+	model.apply(orchestrate.Event{
+		Kind:      orchestrate.EventLog,
+		At:        start,
+		Agent:     0,
+		AgentRole: roles.Worker,
+		Note:      harness.NoteAction,
+		Log:       "read internal/tui/dashboard_render.go",
+	})
+	model.apply(orchestrate.Event{
+		Kind:      orchestrate.EventLog,
+		At:        start,
+		Agent:     0,
+		AgentRole: roles.Worker,
+		Note:      harness.NoteText,
+		Log:       "reviewing the focus split",
+	})
+
+	model.view = viewFocus
+	view := plain(model.render())
+	assert.Contains(t, view, "good-vibes implement")
+	assert.Contains(t, view, "Phase 1: Storage")
+	assert.Contains(t, view, "task 1")
+	assert.Contains(t, view, "Pipeline", "the minimap names the vertical pipeline")
+	assert.Contains(t, view, "worker")
+	assert.Contains(t, view, "gate")
+	assert.Contains(t, view, "│", "the minimap stacks its nodes vertically")
+	assert.Contains(t, view, "Live Inspector")
+	assert.Contains(t, view, "★ following")
+	assert.Contains(t, view, "read internal/tui/dashboard_render.go")
+	assert.Contains(t, view, "reviewing the focus split")
+	assert.NotContains(t, view, "Serve the row", "Focus Mode collapses the plan to one summary line")
+
+	summary := strings.Split(plain(model.renderFocusSummary(120)), "\n")
+	require.Len(t, summary, 2, "the phase summary and its rule are one compact header")
+
+	left, right := model.focusPaneWidths()
+	ratio := float64(left) / float64(left+right+3)
+	assert.InDelta(t, 0.30, ratio, 0.05, "the minimap takes about 30% of the frame")
+
+	height := model.focusBodyHeight()
+	assert.Equal(t, height, strings.Count(model.renderFocusInspector(right, height), "\n")+1,
+		"the Live Inspector fills the full pane height")
+	assert.Equal(t, height, strings.Count(model.renderMinimap(left, height), "\n")+1,
+		"the minimap fills the same body height")
+}
+
+func TestDashboardKeyboardSwitchesViewsAndPinsInspector(t *testing.T) {
+	t.Parallel()
+	roles := testRoles()
+	roles.Reviewers = []orchestrate.Role{
+		{Harness: "claude", Tier: "top"},
+		{Harness: "claude", Tier: "mid"},
+	}
+	model := newDashModel(DashboardOptions{
+		Catalog:   testCatalog(),
+		Change:    "rate-limit-api",
+		Mode:      "balanced",
+		Roles:     roles,
+		MaxRounds: 3,
+		Now:       time.Now,
+	})
+	model.width = 120
+	model.height = 30
+	require.Equal(t, viewOverview, model.view)
+	require.True(t, model.autoFollow)
+
+	model.Update(press('v', "v"))
+	assert.Equal(t, viewFocus, model.view, "v opens Focus Mode")
+	model.Update(press('v', "v"))
+	assert.Equal(t, viewOverview, model.view, "v returns to Overview Mode")
+
+	model.Update(press('2', "2"))
+	assert.Equal(t, viewFocus, model.view, "a number opens Focus Mode from Overview")
+	assert.False(t, model.autoFollow, "a pinned agent stops auto-follow")
+	assert.Equal(t, 1, model.focusedAgent)
+	view := plain(model.render())
+	assert.Contains(t, view, "[PINNED]")
+	assert.Contains(t, plain(model.renderCard(model.agents[1], 44)), "★",
+		"the focused agent's card carries the follow badge")
+
+	model.Update(press('f', "f"))
+	assert.True(t, model.autoFollow, "f resumes auto-follow")
+	assert.Contains(t, plain(model.render()), "★ following")
+
+	model.Update(press('3', "3"))
+	model.Update(tea.KeyPressMsg{Code: tea.KeyEscape})
+	assert.Equal(t, viewOverview, model.view, "esc leaves Focus Mode")
+	assert.True(t, model.autoFollow, "esc re-enables auto-follow")
+
+	model.Update(press('1', "1"))
+	assert.Equal(t, viewFocus, model.view)
+	assert.Equal(t, 0, model.focusedAgent)
+	assert.False(t, model.autoFollow)
+}
+
+func TestDashboardFollowAndEscapeReturnInspectorToTail(t *testing.T) {
+	t.Parallel()
+	start := time.Date(2026, 11, 1, 12, 0, 0, 0, time.UTC)
+	roles := testRoles()
+	model := newDashModel(DashboardOptions{
+		Catalog:   testCatalog(),
+		Change:    "rate-limit-api",
+		Mode:      "balanced",
+		Roles:     roles,
+		MaxRounds: 3,
+		Now:       func() time.Time { return start },
+	})
+	model.width = 120
+	model.height = 30
+	model.apply(orchestrate.Event{
+		Kind:      orchestrate.EventWorkerStarted,
+		At:        start,
+		Agent:     0,
+		AgentRole: roles.Worker,
+		State:     orchestrate.AgentWorking,
+	})
+	model.view = viewFocus
+	model.autoFollow = false
+	model.focusedAgent = 0
+	for i := range 40 {
+		model.inspector(0).addTool(inspectorToolEntry{
+			at:   start,
+			verb: "read",
+			arg:  fmt.Sprintf("tool-%02d", i),
+		})
+	}
+
+	for range 3 {
+		model.Update(press('k', "k"))
+	}
+	require.Equal(t, 3, model.inspector(0).scrollOffset)
+
+	model.Update(press('f', "f"))
+	assert.True(t, model.autoFollow)
+	assert.Equal(t, 0, model.inspector(0).scrollOffset, "f returns the stream to the live tail")
+
+	for range 3 {
+		model.Update(press('k', "k"))
+	}
+	require.Equal(t, 3, model.inspector(0).scrollOffset)
+
+	model.Update(tea.KeyPressMsg{Code: tea.KeyEscape})
+	assert.Equal(t, viewOverview, model.view)
+	assert.True(t, model.autoFollow)
+	assert.Equal(t, 0, model.inspector(0).scrollOffset, "esc also returns the stream to the live tail")
+}
+
+func TestDashboardFocusInspectorShowsVerdictBreakdown(t *testing.T) {
+	t.Parallel()
+	start := time.Date(2026, 11, 1, 12, 0, 0, 0, time.UTC)
+	roles := testRoles()
+	model := newDashModel(DashboardOptions{
+		Catalog:   testCatalog(),
+		Change:    "rate-limit-api",
+		Mode:      "balanced",
+		Roles:     roles,
+		MaxRounds: 3,
+		Now:       func() time.Time { return start },
+	})
+	model.width = 120
+	model.height = 30
+	model.apply(orchestrate.Event{
+		Kind:  orchestrate.EventTaskStarted,
+		Phase: 1,
+		Task:  1,
+		Round: 1,
+	})
+	model.apply(orchestrate.Event{
+		Kind:      orchestrate.EventReviewStarted,
+		At:        start,
+		Agent:     1,
+		AgentRole: roles.Reviewers[0],
+		State:     orchestrate.AgentWorking,
+	})
+	model.apply(orchestrate.Event{
+		Kind:      orchestrate.EventReviewDone,
+		At:        start,
+		Agent:     1,
+		AgentRole: roles.Reviewers[0],
+		State:     orchestrate.AgentFailed,
+		Blockers:  2,
+		Nits:      1,
+	})
+
+	model.Update(press('2', "2"))
+
+	view := plain(model.render())
+	assert.Contains(t, view, "[PINNED]")
+	assert.Contains(t, view, "findings 2 block · 1 nit")
+	assert.Contains(t, view, "verdicts")
+	assert.Contains(t, view, "task 1 · round 1 · 2 block · 1 nit")
+}
+
+func TestDashboardInspectorScrollsWithKeys(t *testing.T) {
+	t.Parallel()
+	start := time.Date(2026, 11, 1, 12, 0, 0, 0, time.UTC)
+	model := newDashModel(DashboardOptions{
+		Catalog:   testCatalog(),
+		Change:    "rate-limit-api",
+		Mode:      "balanced",
+		Roles:     testRoles(),
+		MaxRounds: 3,
+		Now:       func() time.Time { return start },
+	})
+	model.width = 120
+	model.height = 30
+	model.view = viewFocus
+	for i := range 40 {
+		model.inspector(0).addTool(inspectorToolEntry{
+			at:   start,
+			verb: "read",
+			arg:  fmt.Sprintf("tool-%02d", i),
+		})
+	}
+
+	view := plain(model.render())
+	assert.Contains(t, view, "tool-39", "the inspector follows the newest line by default")
+	assert.NotContains(t, view, "tool-14", "older lines are outside the pane")
+
+	for range 3 {
+		model.Update(press('k', "k"))
+	}
+	assert.Equal(t, 3, model.inspector(0).scrollOffset, "k scrolls toward older output")
+	view = plain(model.render())
+	assert.Contains(t, view, "tool-14", "scrolling reveals older tools")
+	assert.NotContains(t, view, "tool-39", "the newest tools leave the pane")
+	assert.Contains(t, view, "↑3", "the divider shows the scroll position")
+
+	model.Update(tea.KeyPressMsg{Code: tea.KeyDown})
+	assert.Equal(t, 2, model.inspector(0).scrollOffset, "the down arrow scrolls toward newer output")
+	assert.Contains(t, plain(model.render()), "↑2")
+
+	for range 2 {
+		model.Update(press('j', "j"))
+	}
+	assert.Equal(t, 0, model.inspector(0).scrollOffset, "j returns to the live tail")
+	assert.Contains(t, plain(model.render()), "tool-39")
+
+	model.Update(press('k', "k"))
+	model.Update(tea.KeyPressMsg{Code: tea.KeyUp})
+	assert.Equal(t, 2, model.inspector(0).scrollOffset, "the up arrow also scrolls the stream")
+
+	for range 100 {
+		model.Update(press('k', "k"))
+	}
+	maxOffset := model.maxInspectorScroll(0)
+	require.Positive(t, maxOffset)
+	assert.Equal(t, maxOffset, model.inspector(0).scrollOffset, "scrolling stops at the oldest line")
+	assert.Contains(t, plain(model.render()), "tool-00", "the oldest tool is visible at the limit")
+
+	for range 100 {
+		model.Update(press('j', "j"))
+	}
+	assert.Equal(t, 0, model.inspector(0).scrollOffset, "scrolling stops at the live tail")
+}
+
 func TestDashboardGateConsensusStates(t *testing.T) {
 	t.Parallel()
 	roles := testRoles()

@@ -148,32 +148,42 @@ herdr-core, and the multiplexer, which reports through pane metadata.
 - `dashboard` forces the live dashboard on a terminal.
 - `plain` streams runner lines and the worker's harness output.
 
-`--ui` overrides the setting for one run. The top line of the dashboard is a HUD: the change and mode on the left, then
-the run's task count, total spend, and elapsed time on the right. Below it is the run plan. Finished phases fold to one
-line with their task count, spend, and time. The current phase opens into its tasks, and later phases stay one line
-each. Task statuses sit in one right-aligned column, and a long task wraps under its text. Backticked paths and types in
-task text render as code spans. A completed task keeps the time and spend saved with its checkpoint, so a resumed run
-shows the same totals. A phase line totals the tasks under it. Cost shows `$—` when no harness reported it. A long phase
-or a long run shows a window around the current position instead of pushing the rest of the frame away.
+`--ui` overrides the setting for one run. The dashboard has two layouts. Overview Mode is the default. Its top line is
+a HUD: the change and mode on the left, then the run's task count, total spend, and elapsed time on the right. Below it
+is the run plan. Finished phases fold to one line with their task count, spend, and time. The current phase opens into
+its tasks, and later phases stay one line each. Task statuses sit in one right-aligned column, and a long task wraps
+under its text. Backticked paths and types in task text render as code spans. A completed task keeps the time and spend
+saved with its checkpoint, so a resumed run shows the same totals. A phase line totals the tasks under it. Cost shows
+`$—` when no harness reported it. A long phase or a long run shows a window around the current position instead of
+pushing the rest of the frame away.
 
-The worker → verify → reviewers → approved pipeline sits under the active task, with its round in the label. When a
-reviewer asks for changes, the reviewers node shows `↺ changes requested` until the next approval. The agent cards keep
-a fixed height, put the attach hotkey in the top border, and show the current action. A reviewer card also shows its
-last verdict and how many tasks it has reviewed and approved. A short activity feed at the bottom frames itself with a
-divider and a scroll position. The feed decodes each harness's batch stream into what the agent read, changed, searched,
-or ran, plus a brief line of what it said. Tool verbs get a fixed-width, colored badge and assistant prose is softer and
-italic. Paths inside the run worktree lose their absolute prefix. The card keeps running totals for input plus output
-tokens, reported cost, and average output speed (output tokens over time spent working). Input counts cached prompt
-tokens. Cost shows `$—` when a harness reports none, as Antigravity does. A phase boundary keeps the totals when the
-lineup stays the same; changing an agent starts its totals fresh. The full JSON stream stays in the turn transcript
-under `.good-vibes/runs/<id>/`. Ctrl-C stops the run. When the run finishes or stops, the frame stays until a key is
-pressed.
+The worker → verify → reviewers → gate → approved pipeline sits under the active task, with its round in the label.
+When a reviewer asks for changes, the connectors flip to `◀──`, the worker card names the fix round, and the gate shows
+`↺ changes requested` until the next approval. Each agent card keeps a fixed height, puts its hotkey in the top border,
+and shows its state, running token totals, a five-bar throughput sparkline, and its recent task verdicts. The terminal
+Gate Consensus card summarizes reviewer convergence with approval, blocker, and nit counts. Below the cards, the bottom
+drawer splits in half: Global Activity on the left and the Live Inspector on the right. The feed decodes each harness's
+batch stream into what the agent read, changed, searched, or ran, plus a brief line of what it said. Tool verbs get a
+fixed-width, colored badge and assistant prose is softer and italic. Paths inside the run worktree lose their absolute
+prefix. The card keeps running totals for input plus output tokens, reported cost, and average output speed (output
+tokens over time spent working). Input counts cached prompt tokens. Cost shows `$—` when a harness reports none, as
+Antigravity does. A phase boundary keeps the totals when the lineup stays the same; changing an agent starts its totals
+fresh. The full JSON stream stays in the turn transcript under `.good-vibes/runs/<id>/`.
 
-Press `a` to open the agent that needs attention first (blocked, then working, then the worker), or `1` through `9` to
-open a card by position. The dashboard hands the terminal to that harness's own UI on the same conversation and returns
-when it exits. The session id appears once the turn's stream starts; an agent with no id yet says so instead of failing.
-Attach is off for the `generic` harness, which has no session contract, and for the Herdr runner, where agents already
-have their own Herdr UI.
+The Live Inspector follows the newest working agent, falls back to a blocked agent and then the worker, and marks the
+focused agent with `★` in its card and in the inspector header. Press `1` through `9` to pin an agent by position; the
+header switches to `[PINNED]` and the dashboard opens Focus Mode. In Focus Mode the active phase collapses to one
+summary line, a vertical Pipeline Minimap takes the left 30% of the frame, and the Live Inspector fills the right 70%
+with the agent's verdict breakdown, wrapped tool history, and streaming thought prose. Agent cards no longer clip
+prose; full tool calls and thoughts stay in the inspector. Press `f` to resume auto-follow and jump back to the live
+tail, `j`/`k` or the arrow keys to scroll the inspector, `v` to toggle layouts, and `esc` to return to Overview Mode and
+auto-follow. Ctrl-C stops the run. When the run finishes or stops, the frame stays until a key is pressed.
+
+Press `a` to open the agent that needs attention first (blocked, then working, then the worker). `1` through `9` now
+pin the Live Inspector instead of attaching. The dashboard hands the terminal to that harness's own UI on the same
+conversation and returns when it exits. The session id appears once the turn's stream starts; an agent with no id yet
+says so instead of failing. Attach is off for the `generic` harness, which has no session contract, and for the Herdr
+runner, where agents already have their own Herdr UI.
 
 The Herdr runner needs good-vibes to run inside Herdr. In the desktop app, the worker and reviewers are sub-agents of
 the run's terminal. In the multiplexer, agent panes split from the run pane and never take focus, and

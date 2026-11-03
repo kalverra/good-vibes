@@ -462,19 +462,39 @@ func (m *dashModel) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		if m.holding {
 			return m, tea.Quit
 		}
-		switch key := msg.String(); {
-		case key == "ctrl+c" || key == "q":
-			if m.cancel != nil {
-				m.cancel()
-			}
-			return m, tea.Quit
-		case key == "a":
-			return m, m.attach(m.followAgent())
-		case len(key) == 1 && key[0] >= '1' && key[0] <= '9':
-			return m, m.attach(int(key[0] - '1'))
-		}
+		return m.handleKey(msg.String())
 	case phasePickMsg:
 		m.openPick(msg)
+	}
+	return m, nil
+}
+
+// handleKey applies one dashboard key. It returns a command when the key hands
+// the terminal to an agent or closes the dashboard.
+func (m *dashModel) handleKey(key string) (tea.Model, tea.Cmd) {
+	switch {
+	case key == "ctrl+c" || key == "q":
+		if m.cancel != nil {
+			m.cancel()
+		}
+		return m, tea.Quit
+	case key == "a":
+		return m, m.attach(m.followAgent())
+	case key == "v":
+		m.toggleView()
+	case key == "f":
+		m.resumeFollow()
+	case key == "esc":
+		if m.view == viewFocus {
+			m.view = viewOverview
+			m.resumeFollow()
+		}
+	case key == "j" || key == "down":
+		m.scrollInspector(-1)
+	case key == "k" || key == "up":
+		m.scrollInspector(1)
+	case len(key) == 1 && key[0] >= '1' && key[0] <= '9':
+		m.pinAgent(int(key[0] - '1'))
 	}
 	return m, nil
 }
@@ -573,6 +593,36 @@ func (m *dashModel) followAgent() int {
 		}
 	}
 	return 0
+}
+
+// toggleView flips between the overview and focused layouts.
+func (m *dashModel) toggleView() {
+	if m.view == viewFocus {
+		m.view = viewOverview
+		return
+	}
+	m.view = viewFocus
+}
+
+// resumeFollow points the inspector back at the active agent and returns its
+// stream to the live tail, so a person who scrolled up can rejoin the run.
+func (m *dashModel) resumeFollow() {
+	m.autoFollow = true
+	if index := m.focusIndex(); index >= 0 {
+		m.inspector(index).scrollOffset = 0
+	}
+}
+
+// pinAgent points the Live Inspector at one agent and opens Focus Mode. The
+// pin clears auto-follow so a busy reviewer cannot move the inspector.
+func (m *dashModel) pinAgent(index int) {
+	if index < 0 || index >= len(m.agents) {
+		return
+	}
+	m.focusedAgent = index
+	m.autoFollow = false
+	m.inspector(index).scrollOffset = 0
+	m.view = viewFocus
 }
 
 // attach hands the terminal to one agent's harness UI on its conversation.
