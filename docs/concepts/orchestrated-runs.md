@@ -6,7 +6,7 @@ summary: A mode runs a worker and reviewers task by task in a worktree, while th
 tags: [implement, modes, reviewers, checkpoints, worktree, dashboard]
 related: [implement-sessions, change-lifecycle]
 sources: ["internal/orchestrate/*.go", "internal/cli/implement.go", "internal/runner/*.go", "internal/tui/*.go", "internal/watch/*.go"]
-last_verified: 2026-11-02
+last_verified: 2026-11-03
 ---
 
 # Orchestrated runs
@@ -89,9 +89,10 @@ A run works one task at a time:
 3. The binary un-ticks boxes the worker ticked and moves back a branch the worker committed to.
 4. It runs the `implement.verify` commands. A failure goes back to the worker as feedback and counts as a round.
 5. Reviewers evaluate the task against the proposal, design, diff since the last checkpoint, verification output, and
-   any configured review context, then write a verdict file in the worktree. They see the proposal and design on the
-   first turn of their session only; the prompt states that the diff and verify output are authoritative and should not
-   be re-run. The binary copies the verdict to `.good-vibes/runs/<id>/` in the project. Only `blocker` findings send the
+   any configured review context, then write a verdict file in the worktree. They see the proposal, design, and review
+   context on the first turn of their session only. The prompt states that the diff and verify output are authoritative,
+   forbids re-running test suites, linters, or check commands, and tells the reviewer to stop once the verdict file is
+   written. The binary copies the verdict to `.good-vibes/runs/<id>/` in the project. Only `blocker` findings send the
    task back; `nit` findings are saved for the handoff.
 6. On approval the binary ticks the box and writes a checkpoint.
 
@@ -110,8 +111,13 @@ continues it.
 ### Reviewer prompts
 
 Reviewers get the proposal, design, diff, and verification output. `implement.review_context` adds your own standards to
-every task and handoff review; set it in the user config to use the same file everywhere. The files are read once at
-start, front matter is dropped, and a missing file stops the run.
+task and handoff reviews; set it in the user config to use the same file everywhere. The files are read once at start,
+front matter is dropped, and a missing file stops the run. A reviewer sees that context on the first turn of its
+conversation only, like the proposal and design. Resumed turns carry the new task, diff, and verify output without
+repeating the documents or the standards.
+
+The default templates tell reviewers not to re-run test suites, linters, or check commands, and to stop immediately
+after writing the verdict instead of reading the file back. Reviewers still read the worktree and may cite files.
 
 `implement.prompts.reviewer` and `implement.prompts.handoff_reviewer` replace the prompt templates. They receive the
 prompt fields plus `.Context`; an override must render `.Context` when review context is set. An override that drops the
@@ -148,17 +154,17 @@ herdr-core, and the multiplexer, which reports through pane metadata.
 - `dashboard` forces the live dashboard on a terminal.
 - `plain` streams runner lines and the worker's harness output.
 
-`--ui` overrides the setting for one run. The dashboard has two layouts. Overview Mode is the default. Its top line is
-a HUD: the change and mode on the left, then the run's task count, total spend, and elapsed time on the right. Below it
-is the run plan. Finished phases fold to one line with their task count, spend, and time. The current phase opens into
-its tasks, and later phases stay one line each. Task statuses sit in one right-aligned column, and a long task wraps
-under its text. Backticked paths and types in task text render as code spans. A completed task keeps the time and spend
-saved with its checkpoint, so a resumed run shows the same totals. A phase line totals the tasks under it. Cost shows
-`$—` when no harness reported it. A long phase or a long run shows a window around the current position instead of
-pushing the rest of the frame away.
+`--ui` overrides the setting for one run. The dashboard has two layouts. Overview Mode is the default. Its top line is a
+HUD: the change and mode on the left, then the run's task count, total spend, and elapsed time on the right. Below it is
+the run plan. Finished phases fold to one line with their task count, spend, and time. The current phase opens into its
+tasks, and later phases stay one line each. Task statuses sit in one right-aligned column, and a long task wraps under
+its text. Backticked paths and types in task text render as code spans. A completed task keeps the time and spend saved
+with its checkpoint, so a resumed run shows the same totals. A phase line totals the tasks under it. Cost shows `$—`
+when no harness reported it. A long phase or a long run shows a window around the current position instead of pushing
+the rest of the frame away.
 
-The worker → verify → reviewers → gate → approved pipeline sits under the active task, with its round in the label.
-When a reviewer asks for changes, the connectors flip to `◀──`, the worker card names the fix round, and the gate shows
+The worker → verify → reviewers → gate → approved pipeline sits under the active task, with its round in the label. When
+a reviewer asks for changes, the connectors flip to `◀──`, the worker card names the fix round, and the gate shows
 `↺ changes requested` until the next approval. Each agent card keeps a fixed height, puts its hotkey in the top border,
 and shows its state, running token totals, a five-bar throughput sparkline, and its recent task verdicts. The terminal
 Gate Consensus card summarizes reviewer convergence with approval, blocker, and nit counts. Below the cards, the bottom
@@ -174,13 +180,13 @@ The Live Inspector follows the newest working agent, falls back to a blocked age
 focused agent with `★` in its card and in the inspector header. Press `1` through `9` to pin an agent by position; the
 header switches to `[PINNED]` and the dashboard opens Focus Mode. In Focus Mode the active phase collapses to one
 summary line, a vertical Pipeline Minimap takes the left 30% of the frame, and the Live Inspector fills the right 70%
-with the agent's verdict breakdown, wrapped tool history, and streaming thought prose. Agent cards no longer clip
-prose; full tool calls and thoughts stay in the inspector. Press `f` to resume auto-follow and jump back to the live
-tail, `j`/`k` or the arrow keys to scroll the inspector, `v` to toggle layouts, and `esc` to return to Overview Mode and
+with the agent's verdict breakdown, wrapped tool history, and streaming thought prose. Agent cards no longer clip prose;
+full tool calls and thoughts stay in the inspector. Press `f` to resume auto-follow and jump back to the live tail,
+`j`/`k` or the arrow keys to scroll the inspector, `v` to toggle layouts, and `esc` to return to Overview Mode and
 auto-follow. Ctrl-C stops the run. When the run finishes or stops, the frame stays until a key is pressed.
 
-Press `a` to open the agent that needs attention first (blocked, then working, then the worker). `1` through `9` now
-pin the Live Inspector instead of attaching. The dashboard hands the terminal to that harness's own UI on the same
+Press `a` to open the agent that needs attention first (blocked, then working, then the worker). `1` through `9` now pin
+the Live Inspector instead of attaching. The dashboard hands the terminal to that harness's own UI on the same
 conversation and returns when it exits. The session id appears once the turn's stream starts; an agent with no id yet
 says so instead of failing. Attach is off for the `generic` harness, which has no session contract, and for the Herdr
 runner, where agents already have their own Herdr UI.
@@ -213,13 +219,26 @@ the main tree.
 
 ## Handoffs and commits
 
-At a phase end the worker writes `handoffs/phase-<n>.md`, and reviewers check it. The binary appends a run log with the
-mode, checkpoints, verify result, rounds, and nits. The worker may correct the design where reality diverged. The binary
-then re-snapshots the phase's last checkpoint, so the handoff, run log, and design corrections reach the branch when the
-run is replayed.
+At a phase end the worker writes `handoffs/phase-<n>.md`. The binary appends a run log with the mode, checkpoints,
+verify result, rounds, and nits. The worker may correct the design where reality diverged. The binary then re-snapshots
+the phase's last checkpoint, so the handoff, run log, and design corrections reach the branch when the run is replayed.
 
-Each checkpoint also records how long the task took while the run was active and what the harnesses reported spending on
-it. The dashboard plan reads those totals, so a resumed run shows the same time and spend for finished tasks.
+Handoff reviews are conditional. In the `simple` and `balanced` modes with `implement.reviewer_session = "task"`, no
+reviewer turn runs at a phase boundary: each task in the phase already had its own task-scoped review, so the handoff
+only needs the worker's notes and the run log. Every other combination still sends the handoff to the reviewers — the
+`intense` and `extreme` modes, a phase-scoped `reviewer_session = "phase"`, and custom modes. The reviewers' findings
+are appended under `## Reviewer check`, and their nits are recorded as phase handoff nits. A handoff that skips the
+review keeps the run log and the phase checkpoint, just without a reviewer section.
+
+Each checkpoint records its task's phase and number, hidden ref, and write time. It also records how long the task took
+while the run was active and what the harnesses reported: `duration_ms`, `cost_usd`, `has_cost`, `input_tokens`,
+`output_tokens`, and `cache_read_tokens`. `has_cost` is false when no harness reported a USD amount, but token counts
+are still saved, so a harness that reports only tokens still contributes. Cache reads are the part of `input_tokens`
+served from the prompt cache, not a separate total.
+
+The final checkpoint of a phase also carries the worker handoff turn's cost and tokens, because the handoff folds into
+that snapshot. The dashboard plan reads the duration and spend totals, so a resumed run shows the same numbers for
+finished tasks.
 
 Checkpoints are hidden refs, so a walk-away run never needs a signing key. After the run:
 

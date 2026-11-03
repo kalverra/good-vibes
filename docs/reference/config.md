@@ -5,7 +5,7 @@ type: reference
 summary: The config layers, keys, defaults, and override rules.
 tags: [config]
 sources: ["internal/config/*.go", "internal/config/defaults.toml"]
-last_verified: 2026-11-02
+last_verified: 2026-11-03
 ---
 
 # Configuration
@@ -47,7 +47,7 @@ already uses the XDG path, and Windows uses `%AppData%\good-vibes\config.toml`.
 | `implement.max_run_duration` | `0s` | Limit for a whole run; `0s` means none |
 | `implement.verify` | `[]` | Shell commands the binary runs after each worker turn |
 | `implement.ignore_harnesses` | `[]` | Harnesses hidden from the picker and `models` |
-| `implement.review_context` | `[]` | Files whose contents every reviewer prompt includes |
+| `implement.review_context` | `[]` | Files whose contents the first turn of each reviewer conversation includes |
 | `implement.prompts.reviewer` | `""` | Replacement task-review prompt template |
 | `implement.prompts.handoff_reviewer` | `""` | Replacement handoff-review prompt template |
 | `implement.modes.<name>.*` | | Custom modes: `extends`, `worker`, `reviewers`, `max_rounds` |
@@ -115,7 +115,8 @@ whole run. Both stop resumably.
 
 ### Reviewer standards and prompts
 
-`review_context` adds your own rules to every task and handoff review. Put it in the user config to apply the same
+`review_context` adds your own rules to task and handoff reviews. The first turn of each reviewer conversation carries
+them; resumed turns omit the standards along with the proposal and design. Put it in the user config to apply the same
 standards to every project:
 
 ```toml

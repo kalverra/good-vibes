@@ -90,7 +90,9 @@ type Run struct {
 }
 
 // Checkpoint is one saved tree under a hidden ref. It records the phase and
-// task that produced it, so commit grouping needs no second design read.
+// task that produced it, so commit grouping needs no second design read. The
+// final checkpoint of a phase also carries that phase's handoff turn spend and
+// tokens, since the handoff folds into the same snapshot.
 type Checkpoint struct {
 	// Name is the ref suffix, for example task-3.
 	Name string `json:"name"`
@@ -114,6 +116,14 @@ type Checkpoint struct {
 	CostUSD float64 `json:"cost_usd,omitempty"`
 	// HasCost reports whether any harness reported cost for the task.
 	HasCost bool `json:"has_cost,omitempty"`
+	// InputTokens is the prompt tokens harnesses reported for the task,
+	// including tokens served from the prompt cache.
+	InputTokens int `json:"input_tokens,omitempty"`
+	// OutputTokens is the completion tokens harnesses reported for the task.
+	OutputTokens int `json:"output_tokens,omitempty"`
+	// CacheReadTokens is the part of InputTokens that came from the prompt
+	// cache. It is a subset of InputTokens, not a separate total.
+	CacheReadTokens int `json:"cache_read_tokens,omitempty"`
 	// At is when the checkpoint was written, in RFC 3339.
 	At string `json:"at"`
 }

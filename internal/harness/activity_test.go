@@ -107,10 +107,11 @@ func TestOpenCodeNarratorUsage(t *testing.T) {
 	require.Len(t, notes, 1)
 	require.NotNil(t, notes[0].Usage)
 	assert.Equal(t, harness.Usage{
-		InputTokens:  142,
-		OutputTokens: 25,
-		CostUSD:      0.002,
-		HasCost:      true,
+		InputTokens:     142,
+		OutputTokens:    25,
+		CacheReadTokens: 40,
+		CostUSD:         0.002,
+		HasCost:         true,
 	}, *notes[0].Usage)
 }
 
@@ -126,6 +127,7 @@ func TestClaudeNarratorUsage(t *testing.T) {
 	require.Len(t, notes, 1)
 	require.NotNil(t, notes[0].Usage)
 	assert.Equal(t, 302, notes[0].Usage.InputTokens)
+	assert.Equal(t, 200, notes[0].Usage.CacheReadTokens)
 	assert.Equal(t, 10, notes[0].Usage.OutputTokens)
 
 	notes, ok = narrate([]byte(`{"type":"result","total_cost_usd":0.05}`))
@@ -150,6 +152,7 @@ func TestAgyNarratorUsage(t *testing.T) {
 	require.Len(t, notes, 1)
 	require.NotNil(t, notes[0].Usage)
 	assert.Equal(t, 120, notes[0].Usage.InputTokens)
+	assert.Equal(t, 20, notes[0].Usage.CacheReadTokens)
 	assert.Equal(t, 15, notes[0].Usage.OutputTokens)
 	assert.False(t, notes[0].Usage.HasCost, "Antigravity reports no cost")
 }

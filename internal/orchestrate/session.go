@@ -225,10 +225,11 @@ func (r *runner) review(
 		path := filepath.Join(r.worktree.Dir, ".good-vibes", "runs", r.run.ID, name)
 		_ = os.Remove(path)
 		sessionKey := r.reviewerSessionKey(i)
-		// A resumed reviewer conversation already holds the proposal and design.
-		proposal, designText := "", ""
+		// A resumed reviewer conversation already holds the proposal, design,
+		// and review context. Send them only when this turn starts it.
+		proposal, designText, reviewContext := "", "", ""
 		if r.run.Sessions[sessionKey] == "" {
-			proposal, designText = proposalBody, designBody
+			proposal, designText, reviewContext = proposalBody, designBody, r.prompts.context
 		}
 		prompt, err := renderPrompt(r.prompts.reviewer, reviewerPrompt{
 			Slug:        r.opts.Slug,
@@ -242,7 +243,7 @@ func (r *runner) review(
 			Design:      designText,
 			DesignPath:  design.Path,
 			VerdictPath: path,
-			Context:     r.prompts.context,
+			Context:     reviewContext,
 		})
 		if err != nil {
 			return nil, r.stop(err.Error())
@@ -297,10 +298,11 @@ func (r *runner) reviewHandoff(
 		path := filepath.Join(r.worktree.Dir, ".good-vibes", "runs", r.run.ID, name)
 		_ = os.Remove(path)
 		sessionKey := r.reviewerSessionKey(i)
-		// A resumed reviewer conversation already holds the proposal and design.
-		proposal, designText := "", ""
+		// A resumed reviewer conversation already holds the proposal, design,
+		// and review context. Send them only when this turn starts it.
+		proposal, designText, reviewContext := "", "", ""
 		if r.run.Sessions[sessionKey] == "" {
-			proposal, designText = proposalBody, designBody
+			proposal, designText, reviewContext = proposalBody, designBody, r.prompts.context
 		}
 		prompt, err := renderPrompt(r.prompts.handoff, handoffReviewPrompt{
 			Slug:        r.opts.Slug,
@@ -313,7 +315,7 @@ func (r *runner) reviewHandoff(
 			DesignPath:  design.Path,
 			Handoff:     handoff,
 			VerdictPath: path,
-			Context:     r.prompts.context,
+			Context:     reviewContext,
 		})
 		if err != nil {
 			return nil, r.stop(err.Error())

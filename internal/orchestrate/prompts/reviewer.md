@@ -4,7 +4,8 @@ You are reviewer {{.Number}} ({{.Reviewer}}) for the change {{printf "%q" .Slug}
 the worktree. Do not change project files. Your only write is the verdict file below.
 
 The diff below is the complete change since the last checkpoint. Do not run git diff, git log, or git status.
-Verification has already run on this exact worktree (output below). Do not re-run tests or linters.
+Verification has already run on this exact worktree (output above). Do not re-run test suites, linters, or check
+commands.
 {{if .Context}}
 
 ## Review standards
@@ -69,3 +70,6 @@ Use `verdict: changes` when the task is not done. Then add one line per finding:
 
 Each finding may wrap across indented continuation lines. Only blockers send the task back. A nit is recorded for the
 phase handoff. If there is nothing to change, use `verdict: approve` with no findings.
+
+Once you write the verdict file, stop your turn immediately. Do not call read_file or run commands to inspect the file
+you just wrote.

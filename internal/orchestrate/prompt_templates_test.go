@@ -68,6 +68,70 @@ Name the rule in every finding.
 	assert.Contains(t, handoff, "Name the rule in every finding.")
 }
 
+func TestReviewPromptsOmitContextOnResumedTurns(t *testing.T) {
+	t.Parallel()
+	dir := t.TempDir()
+	require.NoError(t, fsx.WriteFile(filepath.Join(dir, "standards.md"), []byte(`# Universal rules
+
+Name the rule in every finding.
+`)))
+	cfg := config.Config{Implement: config.ImplementConfig{
+		ReviewContext: []string{"standards.md"},
+	}}
+	prompts, err := loadReviewPrompts(cfg, dir)
+	require.NoError(t, err)
+	require.NotEmpty(t, prompts.context)
+
+	firstReview := reviewerPrompt{
+		Slug:        "rate-limit-api",
+		Mode:        "balanced",
+		Reviewer:    "claude:top",
+		Number:      1,
+		Task:        "First task",
+		Diff:        "+package main",
+		Verify:      "ok",
+		VerdictPath: "/tmp/review.md",
+		Context:     prompts.context,
+	}
+	reviewer, err := renderPrompt(prompts.reviewer, firstReview)
+	require.NoError(t, err)
+	assert.Contains(t, reviewer, "## Review standards")
+	assert.Contains(t, reviewer, "Name the rule in every finding.")
+
+	// session.go sends no review context once the reviewer session is active.
+	resumedReview := firstReview
+	resumedReview.Context = ""
+	reviewer, err = renderPrompt(prompts.reviewer, resumedReview)
+	require.NoError(t, err)
+	assert.NotContains(t, reviewer, "## Review standards")
+	assert.NotContains(t, reviewer, "Name the rule in every finding.")
+	assert.Contains(t, reviewer, "## Verify output")
+	assert.Contains(t, reviewer, "## Verdict")
+
+	firstHandoff := handoffReviewPrompt{
+		Slug:        "rate-limit-api",
+		Mode:        "balanced",
+		Reviewer:    "claude:top",
+		Number:      1,
+		Phase:       phaseOne(),
+		Handoff:     "# Phase 1 handoff",
+		VerdictPath: "/tmp/handoff.md",
+		Context:     prompts.context,
+	}
+	handoff, err := renderPrompt(prompts.handoff, firstHandoff)
+	require.NoError(t, err)
+	assert.Contains(t, handoff, "## Review standards")
+	assert.Contains(t, handoff, "Name the rule in every finding.")
+
+	resumedHandoff := firstHandoff
+	resumedHandoff.Context = ""
+	handoff, err = renderPrompt(prompts.handoff, resumedHandoff)
+	require.NoError(t, err)
+	assert.NotContains(t, handoff, "## Review standards")
+	assert.NotContains(t, handoff, "Name the rule in every finding.")
+	assert.Contains(t, handoff, "## Verdict")
+}
+
 func TestLoadReviewPromptsUsesOverride(t *testing.T) {
 	t.Parallel()
 	dir := t.TempDir()

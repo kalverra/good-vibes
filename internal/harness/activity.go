@@ -20,14 +20,16 @@ const (
 
 // Usage is one harness report of token and cost spend. A narrator reports
 // deltas; a display adds them to an agent's totals. InputTokens includes fresh
-// and cached prompt tokens. OutputTokens includes reasoning or thinking tokens
-// when the harness reports them separately. CostUSD is valid only when HasCost
-// is true.
+// and cached prompt tokens. CacheReadTokens is the cached part of InputTokens,
+// so it never exceeds InputTokens and is not added to it. OutputTokens includes
+// reasoning or thinking tokens when the harness reports them separately.
+// CostUSD is valid only when HasCost is true.
 type Usage struct {
-	InputTokens  int
-	OutputTokens int
-	CostUSD      float64
-	HasCost      bool
+	InputTokens     int
+	OutputTokens    int
+	CacheReadTokens int
+	CostUSD         float64
+	HasCost         bool
 }
 
 // Note is one short line of activity. Text has no newlines and is already

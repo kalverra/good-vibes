@@ -62,7 +62,8 @@ func (claudeAdapter) Narrator(dir string) LineNarrator {
 			InputTokens: event.Message.Usage.InputTokens +
 				event.Message.Usage.CacheCreationInputTokens +
 				event.Message.Usage.CacheReadInputTokens,
-			OutputTokens: event.Message.Usage.OutputTokens,
+			OutputTokens:    event.Message.Usage.OutputTokens,
+			CacheReadTokens: event.Message.Usage.CacheReadInputTokens,
 		}
 		if usage.InputTokens > 0 || usage.OutputTokens > 0 {
 			notes = append(notes, Note{Usage: usage})

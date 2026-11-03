@@ -89,7 +89,8 @@ func agyUsage(object map[string]any) *Usage {
 	result := &Usage{
 		InputTokens: intAt(usage, "input_tokens") +
 			intAt(usage, "cache_read_tokens") + intAt(usage, "cache_creation_tokens"),
-		OutputTokens: intAt(usage, "output_tokens") + intAt(usage, "thinking_tokens"),
+		OutputTokens:    intAt(usage, "output_tokens") + intAt(usage, "thinking_tokens"),
+		CacheReadTokens: intAt(usage, "cache_read_tokens"),
 	}
 	if result.InputTokens == 0 && result.OutputTokens == 0 {
 		return nil

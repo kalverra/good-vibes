@@ -7,6 +7,7 @@ import (
 	"io"
 	"os"
 	"path/filepath"
+	"runtime/debug"
 	"strings"
 	"sync"
 	"time"
@@ -244,12 +245,13 @@ type runner struct {
 	// plan is the TODO as the runner last saw it, attached to every event.
 	plan []PlanPhase
 
-	// taskMu guards the active task's clock and spend, which reviewer turns
-	// update in parallel.
-	taskMu      sync.Mutex
-	taskStarted time.Time
-	taskCost    float64
-	taskHasCost bool
+	// taskMu guards the active task's and handoff turn's usage, which reviewer
+	// turns update in parallel.
+	taskMu       sync.Mutex
+	taskStarted  time.Time
+	taskUsage    taskUsageTotals
+	handingOff   bool
+	handoffUsage taskUsageTotals
 }
 
 // newDisplay returns the display for the Herdr this run sits in, or the
@@ -268,9 +270,81 @@ func newDisplay(opts Options) herdr.Display {
 	return herdr.New(herdr.Options{Environ: opts.Environ, Stderr: opts.Stderr})
 }
 
+// warnStaleBinary tells the operator when the running binary predates the
+// project's HEAD, so recent orchestrator fixes are known to be missing.
+func (r *runner) warnStaleBinary(repo *gitx.Repo) {
+	revision, modified, ok := buildRevision()
+	if !ok {
+		return
+	}
+	if warning := StaleBinaryWarning(repo, revision, modified); warning != "" {
+		r.report("%s", warning)
+	}
+}
+
+// buildRevision reads the VCS revision the running binary was built from,
+// whether that build had uncommitted changes, and whether it carries VCS
+// stamping at all. A plain `go run` build or a source tarball build may lack the
+// stamping.
+func buildRevision() (string, bool, bool) {
+	info, hasInfo := debug.ReadBuildInfo()
+	if !hasInfo || info == nil {
+		return "", false, false
+	}
+	var revision string
+	var modified bool
+	for _, setting := range info.Settings {
+		switch setting.Key {
+		case "vcs.revision":
+			revision = setting.Value
+		case "vcs.modified":
+			modified = setting.Value == "true"
+		}
+	}
+	return revision, modified, revision != ""
+}
+
+// StaleBinaryWarning reports a binary built from a commit the repository's HEAD
+// has moved past, so the binary is missing commits HEAD carries. It returns ""
+// when the binary is current, already at or ahead of HEAD, or built from a
+// revision this repository does not know.
+func StaleBinaryWarning(repo *gitx.Repo, revision string, modified bool) string {
+	if revision == "" || repo == nil || !repo.IsRepo() {
+		return ""
+	}
+	head, err := repo.Head()
+	if err != nil || head == "" {
+		return ""
+	}
+	if revision == head {
+		return ""
+	}
+	// A binary commit that HEAD descends from already contains every commit in
+	// HEAD, so the binary is current even when it is not the same commit.
+	ahead, err := repo.IsAncestor(head, revision)
+	if err != nil {
+		// A revision this project does not have means the binary was built
+		// from another checkout, so there is nothing to compare.
+		return ""
+	}
+	if ahead {
+		return ""
+	}
+	binary := shortCommit(revision)
+	if modified {
+		binary += "-dirty"
+	}
+	return fmt.Sprintf(
+		"warning: good-vibes binary (%s) is behind HEAD (%s); build with 'go install ./cmd/good-vibes' to pick up recent changes",
+		binary,
+		shortCommit(head),
+	)
+}
+
 // setup creates or reattaches the worktree and resolves the adapters.
 func (r *runner) setup(repo *gitx.Repo, resume bool) error {
 	cfg := r.opts.Config
+	r.warnStaleBinary(repo)
 	r.callTimeout = parseDuration(cfg.Implement.CallTimeout)
 	r.maxDuration = parseDuration(cfg.Implement.MaxRunDuration)
 	prompts, err := loadReviewPrompts(cfg, r.opts.ProjectDir)
@@ -818,20 +892,23 @@ func (r *runner) approve(
 	if err != nil {
 		return fmt.Errorf("checkpoint task %d: %w", global, err)
 	}
-	duration, cost, hasCost := r.taskTotals()
+	totals := r.taskTotals()
 	r.run.Checkpoints = append(r.run.Checkpoints, Checkpoint{
-		Name:       fmt.Sprintf("task-%d", global),
-		Ref:        snapshot.Ref,
-		Commit:     snapshot.Commit,
-		Tree:       snapshot.Tree,
-		Phase:      phase.Number,
-		PhaseName:  phase.Name,
-		Task:       global,
-		Message:    task.Text,
-		DurationMS: duration.Milliseconds(),
-		CostUSD:    cost,
-		HasCost:    hasCost,
-		At:         r.opts.Now().UTC().Format(time.RFC3339),
+		Name:            fmt.Sprintf("task-%d", global),
+		Ref:             snapshot.Ref,
+		Commit:          snapshot.Commit,
+		Tree:            snapshot.Tree,
+		Phase:           phase.Number,
+		PhaseName:       phase.Name,
+		Task:            global,
+		Message:         task.Text,
+		DurationMS:      totals.duration.Milliseconds(),
+		CostUSD:         totals.costUSD,
+		HasCost:         totals.hasCost,
+		InputTokens:     totals.inputTokens,
+		OutputTokens:    totals.outputTokens,
+		CacheReadTokens: totals.cacheReadTokens,
+		At:              r.opts.Now().UTC().Format(time.RFC3339),
 	})
 	for _, verdict := range verdicts {
 		for _, nit := range verdict.Nits {
@@ -880,6 +957,20 @@ func (r *runner) materialize() error {
 	return nil
 }
 
+// shouldReviewHandoff reports whether a phase boundary spends reviewer turns.
+// Task-scoped reviewers in the light modes already checked every task, so a
+// handoff review there mostly rubber-stamps the worker's notes.
+func (r *runner) shouldReviewHandoff() bool {
+	if len(r.reviewers) == 0 {
+		return false
+	}
+	if r.opts.Config.Implement.ReviewerSession == "task" &&
+		(r.mode.Name == "simple" || r.mode.Name == "balanced") {
+		return false
+	}
+	return true
+}
+
 // endPhase asks the worker for the handoff and has reviewers check it.
 func (r *runner) endPhase(ctx context.Context, design *change.Design, phase change.Phase) error {
 	r.report("phase %d done: %s", phase.Number, phase.Name)
@@ -901,8 +992,14 @@ func (r *runner) endPhase(ctx context.Context, design *change.Design, phase chan
 		HandoffPath: handoffPath,
 		DesignPath:  design.Path,
 	})
-	if err := r.runWorker(ctx, prompt, fmt.Sprintf("handoff-p%d.log", phase.Number)); err != nil {
-		return err
+	// The handoff turn runs outside task tracking, so it collects its own usage
+	// and lands on the phase's final checkpoint below.
+	r.beginHandoff()
+	workerErr := r.runWorker(ctx, prompt, fmt.Sprintf("handoff-p%d.log", phase.Number))
+	handoffUsage := r.handoffTotals()
+	r.clearHandoff()
+	if workerErr != nil {
+		return workerErr
 	}
 	if err := r.revertAgentTicks(design.Body, design.Path); err != nil {
 		return err
@@ -927,22 +1024,24 @@ func (r *runner) endPhase(ctx context.Context, design *change.Design, phase chan
 		return err
 	}
 
-	verdicts, err := r.reviewHandoff(ctx, phase, string(handoff))
-	if err != nil {
-		return err
-	}
-	if len(verdicts) > 0 {
-		handoff = append(handoff, []byte(renderReviewerCheck(verdicts))...)
-		if err := fsx.WriteFile(handoffPath, handoff); err != nil {
+	if r.shouldReviewHandoff() {
+		verdicts, err := r.reviewHandoff(ctx, phase, string(handoff))
+		if err != nil {
 			return err
 		}
-	}
-	for _, verdict := range verdicts {
-		for _, nit := range verdict.Nits {
-			r.run.Nits = append(r.run.Nits, fmt.Sprintf("phase %d handoff: %s", phase.Number, nit))
+		if len(verdicts) > 0 {
+			handoff = append(handoff, []byte(renderReviewerCheck(verdicts))...)
+			if err := fsx.WriteFile(handoffPath, handoff); err != nil {
+				return err
+			}
+		}
+		for _, verdict := range verdicts {
+			for _, nit := range verdict.Nits {
+				r.run.Nits = append(r.run.Nits, fmt.Sprintf("phase %d handoff: %s", phase.Number, nit))
+			}
 		}
 	}
-	if err := r.checkpointHandoff(phase); err != nil {
+	if err := r.checkpointHandoff(phase, handoffUsage); err != nil {
 		return err
 	}
 	if err := r.save(); err != nil {
@@ -952,10 +1051,10 @@ func (r *runner) endPhase(ctx context.Context, design *change.Design, phase chan
 	return nil
 }
 
-// checkpointHandoff folds the handoff and phase-end design edits into the
-// phase's last checkpoint, so a replay carries them onto the branch. Without
-// it the final phase's handoff stays only in the worktree.
-func (r *runner) checkpointHandoff(phase change.Phase) error {
+// checkpointHandoff folds the handoff and its usage into the phase's last
+// checkpoint, so a replay carries them onto the branch. Without it the final
+// phase's handoff stays only in the worktree.
+func (r *runner) checkpointHandoff(phase change.Phase, handoff taskUsageTotals) error {
 	if len(r.run.Checkpoints) == 0 {
 		return nil
 	}
@@ -963,6 +1062,13 @@ func (r *runner) checkpointHandoff(phase change.Phase) error {
 	if last.Phase != phase.Number {
 		return nil
 	}
+	// The checkpoint covers every task in the phase plus the handoff turn, so
+	// its cost and token counts stay a real slice of run spend.
+	last.CostUSD += handoff.costUSD
+	last.HasCost = last.HasCost || handoff.hasCost
+	last.InputTokens += handoff.inputTokens
+	last.OutputTokens += handoff.outputTokens
+	last.CacheReadTokens += handoff.cacheReadTokens
 	snapshot, err := r.worktree.Snapshot(last.Ref, last.Message)
 	if err != nil {
 		return fmt.Errorf("checkpoint phase %d handoff: %w", phase.Number, err)

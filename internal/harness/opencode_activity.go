@@ -54,6 +54,7 @@ func openCodeUsage(event, part map[string]any) *Usage {
 			intAt(tokens, "cache_read") + intAt(tokens, "cache_write"),
 		OutputTokens: intAt(tokens, "output", "output_tokens") +
 			intAt(tokens, "reasoning", "thinking"),
+		CacheReadTokens: intAt(cache, "read") + intAt(tokens, "cache_read"),
 	}
 	usage.CostUSD, usage.HasCost = floatAt(part, "cost")
 	if !usage.HasCost {

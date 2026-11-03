@@ -17,6 +17,7 @@ import (
 
 	"github.com/kalverra/good-vibes/internal/config"
 	"github.com/kalverra/good-vibes/internal/fsx"
+	"github.com/kalverra/good-vibes/internal/gitx"
 	"github.com/kalverra/good-vibes/internal/harness"
 	"github.com/kalverra/good-vibes/internal/herdr"
 	"github.com/kalverra/good-vibes/internal/orchestrate"
@@ -273,12 +274,26 @@ Add per-key limits.
 	return dir, cfg
 }
 
-// startRun starts a run against a fake harness.
+// startRun starts a balanced run against a fake harness.
 func startRun(
 	t *testing.T,
 	dir string,
 	cfg config.Config,
 	fake *fakeHarness,
+	resume bool,
+	displays ...herdr.Display,
+) (*orchestrate.Run, string, error) {
+	t.Helper()
+	return startRunMode(t, dir, cfg, fake, "balanced", resume, displays...)
+}
+
+// startRunMode starts a run in a named mode against a fake harness.
+func startRunMode(
+	t *testing.T,
+	dir string,
+	cfg config.Config,
+	fake *fakeHarness,
+	mode string,
 	resume bool,
 	displays ...herdr.Display,
 ) (*orchestrate.Run, string, error) {
@@ -292,7 +307,7 @@ func startRun(
 		ProjectDir: dir,
 		Config:     cfg,
 		Slug:       runSlug,
-		Mode:       "balanced",
+		Mode:       mode,
 		Resume:     resume,
 		Harness: func(string, harness.Options) (harness.Adapter, error) {
 			return fake, nil
@@ -348,6 +363,9 @@ func readDesign(t *testing.T, path string) string {
 func TestRunApprovesEveryTask(t *testing.T) {
 	t.Parallel()
 	dir, cfg := newRunProject(t)
+	// Phase-scoped reviewers still check every handoff; task-scoped reviewers in
+	// the light modes skip that check.
+	cfg.Implement.ReviewerSession = "phase"
 	fake := &fakeHarness{}
 
 	run, output, err := startRun(t, dir, cfg, fake, false)
@@ -409,7 +427,87 @@ func TestRunIncludesReviewContext(t *testing.T) {
 		}
 	}
 	assert.Positive(t, taskReviews)
-	assert.Positive(t, handoffReviews)
+	assert.Zero(t, handoffReviews, "balanced task-scoped runs skip handoff reviews")
+}
+
+// handoffReviewCount counts the reviewer turns that checked a phase handoff.
+func handoffReviewCount(fake *fakeHarness) int {
+	fake.mu.Lock()
+	defer fake.mu.Unlock()
+	count := 0
+	for _, request := range fake.reviewerRequests {
+		if strings.HasPrefix(request.Prompt, "# Review the phase") {
+			count++
+		}
+	}
+	return count
+}
+
+func TestRunHandoffReviewCriteria(t *testing.T) {
+	t.Parallel()
+	cases := []struct {
+		name string
+		// mode is the run's mode name; the handoff check depends on it.
+		mode string
+		// session is implement.reviewer_session.
+		session string
+		// reviewers is the lineup size; two real tasks each get a review.
+		reviewers int
+		// addSimpleReviewers gives the reviewer-less simple preset a lineup, so
+		// only the mode check can skip its handoff review.
+		addSimpleReviewers bool
+		// wantHandoffs is the expected number of phase handoff reviews.
+		wantHandoffs int
+	}{
+		{name: "simple task-scoped", mode: "simple", session: "task", reviewers: 1, addSimpleReviewers: true},
+		{name: "balanced task-scoped", mode: "balanced", session: "task", reviewers: 1},
+		{
+			name:               "simple phase-scoped",
+			mode:               "simple",
+			session:            "phase",
+			reviewers:          1,
+			addSimpleReviewers: true,
+			wantHandoffs:       2,
+		},
+		{name: "balanced phase-scoped", mode: "balanced", session: "phase", reviewers: 1, wantHandoffs: 2},
+		{name: "intense task-scoped", mode: "intense", session: "task", reviewers: 2, wantHandoffs: 4},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+			dir, cfg := newRunProject(t)
+			cfg.Implement.ReviewerSession = tc.session
+			if tc.addSimpleReviewers {
+				cfg.Implement.Modes = map[string]config.ModeConfig{
+					"simple": {Reviewers: []string{"top"}},
+				}
+			}
+			fake := &fakeHarness{}
+
+			run, output, err := startRunMode(t, dir, cfg, fake, tc.mode, false)
+			require.NoError(t, err, output)
+			require.Equal(t, orchestrate.Done, run.Status)
+
+			handoffs := handoffReviewCount(fake)
+			assert.Equal(t, tc.wantHandoffs, handoffs)
+			assert.Equal(
+				t,
+				2*tc.reviewers,
+				fake.reviewerCount()-handoffs,
+				"every real task still gets a review",
+			)
+
+			handoff := readDesign(t, filepath.Join(
+				runWorktree(t, dir), "changes", runSlug, "handoffs", "phase-2.md",
+			))
+			assert.Contains(t, handoff, "## Run log")
+			if tc.wantHandoffs > 0 {
+				assert.Contains(t, handoff, "## Reviewer check")
+			} else {
+				assert.NotContains(t, handoff, "## Reviewer check")
+			}
+		})
+	}
 }
 
 func TestRunSkipsDocsNoneTasks(t *testing.T) {
@@ -883,6 +981,105 @@ func gitOutput(t *testing.T, dir string, args ...string) string {
 	return strings.TrimSpace(string(out))
 }
 
+// commitFile writes a file and commits it, returning the new commit.
+func commitFile(t *testing.T, dir, name, content, message string) string {
+	t.Helper()
+	require.NoError(t, os.WriteFile(filepath.Join(dir, name), []byte(content), 0o600))
+	gitRun(t, dir, "add", "-A")
+	gitRun(t, dir, "commit", "-q", "-m", message)
+	return gitOutput(t, dir, "rev-parse", "HEAD")
+}
+
+// staleBinaryRepo builds a history with a first commit, a HEAD commit, a
+// descendant commit HEAD was reset away from, and a sibling commit on another
+// branch. The binary revisions under test are these four commits.
+func staleBinaryRepo(t *testing.T) (dir, first, head, ahead, sibling string) {
+	t.Helper()
+	dir = t.TempDir()
+	gitRun(t, dir, "init", "-q")
+	first = commitFile(t, dir, "first.txt", "one\n", "first")
+	head = commitFile(t, dir, "second.txt", "two\n", "head")
+	ahead = commitFile(t, dir, "ahead.txt", "three\n", "ahead")
+	// Move HEAD back so the binary's revision is ahead of it.
+	gitRun(t, dir, "reset", "-q", "--hard", head)
+	gitRun(t, dir, "checkout", "-q", "-b", "side", first)
+	sibling = commitFile(t, dir, "side.txt", "side\n", "sibling")
+	gitRun(t, dir, "checkout", "-q", "-")
+	return dir, first, head, ahead, sibling
+}
+
+// staleWarningText is the message a binary built behind HEAD prints. Both
+// hashes are already shortened.
+func staleWarningText(binary, head string) string {
+	return fmt.Sprintf(
+		"warning: good-vibes binary (%s) is behind HEAD (%s); "+
+			"build with 'go install ./cmd/good-vibes' to pick up recent changes",
+		binary,
+		head,
+	)
+}
+
+func TestStaleBinaryWarning(t *testing.T) {
+	t.Parallel()
+	dir, first, head, ahead, sibling := staleBinaryRepo(t)
+	repo := gitx.New(dir)
+	behind := staleWarningText(first[:7], head[:7])
+
+	cases := []struct {
+		name     string
+		revision string
+		modified bool
+		want     string
+	}{
+		{
+			name:     "current commit",
+			revision: head,
+		},
+		{
+			name:     "behind HEAD",
+			revision: first,
+			want:     behind,
+		},
+		{
+			name:     "behind HEAD from a modified tree",
+			revision: first,
+			modified: true,
+			want:     staleWarningText(first[:7]+"-dirty", head[:7]),
+		},
+		{
+			name:     "ahead of HEAD",
+			revision: ahead,
+		},
+		{
+			name:     "diverged from HEAD",
+			revision: sibling,
+			want:     staleWarningText(sibling[:7], head[:7]),
+		},
+		{
+			name:     "unknown revision",
+			revision: "0123456789012345678901234567890123456789",
+		},
+		{
+			name: "no revision",
+		},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+			assert.Equal(t, tc.want, orchestrate.StaleBinaryWarning(repo, tc.revision, tc.modified))
+		})
+	}
+
+	t.Run("not a repository", func(t *testing.T) {
+		t.Parallel()
+		assert.Empty(t, orchestrate.StaleBinaryWarning(gitx.New(t.TempDir()), head, false))
+	})
+	t.Run("no repository", func(t *testing.T) {
+		t.Parallel()
+		assert.Empty(t, orchestrate.StaleBinaryWarning(nil, head, false))
+	})
+}
+
 func TestRunCheckpointCarriesPhaseHandoffs(t *testing.T) {
 	t.Parallel()
 	dir, cfg := newRunProject(t)
@@ -1206,6 +1403,9 @@ func TestRunChangesRolesAtPhaseBoundary(t *testing.T) {
 func TestRunFollowsPhaseRosterWithoutPicking(t *testing.T) {
 	t.Parallel()
 	dir, cfg := newRunProject(t)
+	// Phase-scoped reviewers keep the handoff check, so the roster applies to
+	// every review turn.
+	cfg.Implement.ReviewerSession = "phase"
 	fake := &fakeHarness{}
 	roster := []orchestrate.PhaseLineup{
 		{

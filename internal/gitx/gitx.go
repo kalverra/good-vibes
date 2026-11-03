@@ -95,6 +95,21 @@ func (r *Repo) LastChangeDate(paths []string) (time.Time, bool, error) {
 	return date, true, nil
 }
 
+// IsAncestor reports whether commit is an ancestor of other. A commit on an
+// unrelated history is not an ancestor. A commit this repository does not know
+// is an error, so callers can tell "behind" from "cannot compare".
+func (r *Repo) IsAncestor(commit, other string) (bool, error) {
+	if _, err := r.run("merge-base", "--is-ancestor", commit, other); err != nil {
+		// Exit status 1 is git's answer for "not an ancestor". Anything else,
+		// such as an unknown object, is a real failure to compare.
+		if exitErr, ok := errors.AsType[*exec.ExitError](err); ok && exitErr.ExitCode() == 1 {
+			return false, nil
+		}
+		return false, err
+	}
+	return true, nil
+}
+
 // projectPrefix returns the project path relative to the work tree root, in
 // slash form, or "" when they are the same directory.
 func (r *Repo) projectPrefix() (string, error) {
