@@ -1,7 +1,9 @@
 ---
-slug: optimize-implement
-status: implementing
-created: "2026-11-02"
+id: adr-optimize-implement
+title: Optimize the orchestrated implement loop
+type: decision
+summary: 'Fix the loop in four small adjustments to the orchestrator and config defaults: 1.'
+last_verified: "2026-11-02"
 ---
 
 # Optimize the orchestrated implement loop
@@ -66,3 +68,55 @@ Fix the loop in four small adjustments to the orchestrator and config defaults:
    worker prompt, hide future tasks' text or mark them off-limits for the current turn; in the reviewer prompt, state
    that the diff and verification output in the prompt are authoritative and that `git diff` and test commands should
    not be re-run.
+
+## Consequences
+
+Wrapped reviewer findings now survive the whole loop. A `blocker` or `nit` that reflows across lines reaches the
+worker's feedback file, `state.json`, and the handoff run log as one finding, so the worker no longer acts on a cut-off
+sentence.
+
+Resumed worker and reviewer turns no longer re-send the proposal, design, and handoff. Static documents go out on the
+first turn of a conversation; later turns carry only the task, feedback, diff, and verify output, plus the design path
+on disk. Reviewers also default to a task-scoped session, so a big first task no longer taxes every later review in the
+phase with its tool history. `reviewer_session = "phase"` is still there for projects that want cross-task memory.
+
+`Docs: none (...)` tasks skip the worker, verify, and reviewer entirely. The checkbox and checkpoint are still written,
+so commit replay, status, and the TUI plan look unchanged. Workers see later task text redacted and are told to run only
+targeted tests; reviewers are told the supplied diff and verify output are authoritative.
+
+Harder: a resumed worker that lost context through compaction must read `design.md` from disk, and a resumed reviewer
+must trust the supplied diff instead of checking it. The prompt always prints the design path, and the design and
+commands docs now describe both rules.
+
+## Alternatives considered
+
+- **Keep `reviewer_session = "phase"` as the default.** Rejected: one large task's tool output then follows the reviewer
+  into every later review in the phase.
+- **Keep sending the static documents on every turn.** Rejected: the session already has them, and resending them was
+  the largest driver of context growth in the sampled runs.
+- **Drop the end-of-phase handoff review in `simple` and `balanced`.** The proposal asked for it, but the design did not
+  include it and it never landed. Left open rather than slipped in; see Follow-ups.
+- **Add a config flag for the `Docs: none` fast-path.** Rejected: the grammar check already recognizes the marker, so a
+  flag would be a second source of truth.
+
+## Implementation notes
+
+- The fast-path uses `Task.IsDocsNone`, the same rule as the grammar check, and requires a parenthesized reason.
+- `clearTaskReviewerSessions` runs from `approve` and keys off the phase-local `r.run.Task`. Do not reuse it for handoff
+  sessions, which use the task count plus one by construction.
+- Keep the raw design body used for tick reversion separate from the possibly-empty body sent to a resumed prompt.
+  `workerTurn` and `endPhase` depend on that split.
+- `writeSection` omits an empty `## Proposal`, `## Design`, `## Latest handoff`, or handoff variant rather than printing
+  an empty heading.
+- Edge case: a finding whose first line is only `- blocker:` comes out as `(no detail) <continuation>` because the
+  placeholder is filled before continuation joining. Reviewers put text on the label line in practice.
+- The `runDesign` fixture has two `Docs: none (test)` tasks. Any new test that counts worker or reviewer calls must
+  account for both being skipped.
+- In this environment the user config had an unknown `implement.review_context` key, so `docs lint` and `check` failed
+  before reading the repo. Both pass with a temporary `XDG_CONFIG_HOME`; the failure is unrelated to this change.
+
+## Follow-ups
+
+- Drop the end-of-phase handoff reviewer check in `simple` and `balanced` when `reviewer_session = "task"`, as the
+  proposal's third decision asked. It still runs today with a fresh session keyed by the task count plus one.
+- Fix the `(no detail)` placeholder so a finding that starts with an empty label line keeps only its continuation text.
