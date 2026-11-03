@@ -261,6 +261,9 @@ land the work with `good-vibes commit <slug>`. Treat a run's space as a view of 
   `herdr-app check` step.
 - A failed display report prints one warning and never changes the run. A failed runner call stops the run, because the
   turn did not happen. A mod error or a broken feed leaves the panel empty and does not touch the run.
-- The runner supports `agy`, `claude`, and `opencode`. The `generic` harness has no Herdr agent kind.
+- The runner supports `agy`, `claude`, and `opencode`. The `generic` harness has no Herdr agent kind. OpenCode v2's
+  full-screen command has no model or agent flag, so an interactive OpenCode agent runs on OpenCode's configured default
+  model and prints one warning; a read-only OpenCode reviewer stops with an error. Use the headless runner for those
+  roles, or use Claude or Antigravity.
 
 See [orchestrated runs](../concepts/orchestrated-runs.md) for the loop and its limits.

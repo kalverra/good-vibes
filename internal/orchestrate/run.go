@@ -805,7 +805,7 @@ func (r *runner) resolveAdapters(cfg config.Config) error {
 	}
 	r.reviewers = reviewers
 	if cfg.Implement.Permissions == "yolo" {
-		r.report("warning: permissions = yolo; the worker skips harness permission checks")
+		r.report("warning: permissions = yolo; the worker and reviewers skip harness permission checks")
 	}
 	return nil
 }

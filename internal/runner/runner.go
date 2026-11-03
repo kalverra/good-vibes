@@ -45,6 +45,11 @@ type agentInfo struct {
 	Pane   string `json:"pane_id"`
 }
 
+// errAgentBlocked reports that an agent refused a prompt because its terminal
+// is blocked. The prompt never reached the agent, so a turn that sees this
+// error is an unprompted block, not a turn to settle.
+var errAgentBlocked = errors.New("agent is blocked")
+
 // host is the Herdr surface a runner uses to host one agent per role. The
 // desktop app and the legacy multiplexer each provide an implementation.
 type host interface {
@@ -197,16 +202,10 @@ func (a *roleAdapter) Run(ctx context.Context, req harness.Request) (harness.Res
 	}
 	switch info.Status {
 	case statusBlocked:
-		if started {
-			// Startup showed a dialog before any prompt reached the agent. The
-			// resume will send the prompt once a person answers.
-			return a.blocked(false), nil
-		}
-		// A turn from before this one is blocked. Let a person settle it, then
-		// submit the new turn.
-		if err := a.settleBeforePrompt(ctx); err != nil {
-			return harness.Result{}, err
-		}
+		// The agent is already waiting on a dialog before this turn's prompt.
+		// Return an unprompted block so a resume sends the prompt once a
+		// person answers.
+		return a.blocked(false), nil
 	case statusWorking:
 		if err := a.settleBeforePrompt(ctx); err != nil {
 			return harness.Result{}, err
@@ -214,6 +213,9 @@ func (a *roleAdapter) Run(ctx context.Context, req harness.Request) (harness.Res
 	}
 
 	if err := a.prompt(ctx, req); err != nil {
+		if errors.Is(err, errAgentBlocked) {
+			return a.blocked(false), nil
+		}
 		return harness.Result{}, err
 	}
 	return a.finish(ctx, req)
@@ -258,6 +260,9 @@ func (a *roleAdapter) ensure(ctx context.Context, req harness.Request) (agentInf
 	})
 	if err != nil {
 		return agentInfo{}, false, err
+	}
+	if start.Warning != "" {
+		a.runner.warnOnce("%s: %s", a.role, start.Warning)
 	}
 	info, err = a.runner.host.start(ctx, a.name, a.role, start, a.inner.Name())
 	if err != nil {

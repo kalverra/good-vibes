@@ -13,6 +13,7 @@
 
 - [Show what agents are doing, and let a person step in](decisions/activity-view.md): Add a small narration seam in the harness layer.
 - [Close changes into a richer ADR](decisions/adr-close-out.md): Make the ADR the only record a finished change leaves.
+- [Fix Antigravity reviewer permission blocks and Herdr blocked sends](decisions/agy-reviewer-permissions.md): Map `edit` permissions in the Antigravity harness adapter to `--mode accept-edits`, matching Claude Code's `acceptEdits` behavior while keeping `read-only` on `--mode plan` and `yolo` on `--dangerously-skip-permissions`.
 - [Show Artificial Analysis data in the model picker](decisions/artificial-analysis.md): Add Artificial Analysis as an optional quality data source.
 - [Show the CI check in the hooks guide](decisions/ci-check-snippet.md): Add a short GitHub Actions example to the git hooks guide.
 - [Default implement and the Claude Code adapter](decisions/default-implement.md): Add `good-vibes implement <slug>`.

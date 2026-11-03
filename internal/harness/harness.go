@@ -126,6 +126,9 @@ type Adapter interface {
 type Command struct {
 	Bin  string
 	Args []string
+	// Warning reports a request setting the command cannot carry, such as a
+	// model the interactive UI has no flag for. A hosting runner shows it once.
+	Warning string
 }
 
 // Starter builds the command that starts or resumes an interactive session

@@ -168,6 +168,45 @@ func TestOpencodeInteractivePrompt(t *testing.T) { //nolint:paralleltest // uses
 	assert.Equal(t, []string{"--prompt", "do the task"}, readArgs(t, binDir))
 }
 
+// TestOpencodeInteractiveSkipsModel pins the model to batch mode: the
+// full-screen command has no --model flag in OpenCode v2, so an interactive
+// start warns instead of passing a flag the CLI rejects.
+func TestOpencodeInteractiveSkipsModel(t *testing.T) { //nolint:paralleltest // uses PATH
+	requireUnix(t)
+	binDir := t.TempDir()
+	writeFake(t, binDir, "opencode", "")
+	setPath(t, binDir)
+
+	adapter, err := harness.Lookup("opencode", harness.Options{})
+	require.NoError(t, err)
+	var stderr strings.Builder
+	_, err = adapter.Run(context.Background(), harness.Request{
+		Dir:         t.TempDir(),
+		Prompt:      "do the task",
+		Mode:        harness.Interactive,
+		Model:       "provider/model",
+		Permissions: harness.Edit,
+		Stderr:      &stderr,
+	})
+	require.NoError(t, err)
+	assert.Equal(t, []string{"--prompt", "do the task"}, readArgs(t, binDir))
+	assert.Contains(t, stderr.String(), "cannot select a model")
+	assert.Contains(t, stderr.String(), "provider/model")
+}
+
+// TestOpencodeInteractiveReadOnlyNeedsBatch rejects a read-only interactive
+// session: without --agent the full-screen command would let a reviewer edit.
+func TestOpencodeInteractiveReadOnlyNeedsBatch(t *testing.T) {
+	t.Parallel()
+	adapter, err := harness.Lookup("opencode", harness.Options{ReadOnlyAgent: "review"})
+	require.NoError(t, err)
+	_, err = adapter.(harness.Starter).Start(harness.Request{Permissions: harness.ReadOnly})
+	require.Error(t, err)
+	assert.Contains(t, err.Error(), "cannot select the read-only agent")
+	assert.Contains(t, err.Error(), `"review"`)
+	assert.Contains(t, err.Error(), "headless")
+}
+
 func TestOpencodeReadOnlyNeedsAgent(t *testing.T) { //nolint:paralleltest // uses PATH
 	requireUnix(t)
 	binDir := t.TempDir()
@@ -223,6 +262,29 @@ func TestAgy(t *testing.T) { //nolint:paralleltest // uses PATH
 		"--model", "agy-model",
 		"--conversation", "agy-0",
 		"--mode", "plan",
+		"-p=fix it",
+	}, readArgs(t, binDir))
+}
+
+func TestAgyBatchEdit(t *testing.T) { //nolint:paralleltest // uses PATH
+	requireUnix(t)
+	binDir := t.TempDir()
+	writeFake(t, binDir, "agy", `printf '%s' '{"conversation_id":"agy-2"}'`)
+	setPath(t, binDir)
+
+	adapter, err := harness.Lookup("agy", harness.Options{})
+	require.NoError(t, err)
+	result, err := adapter.Run(context.Background(), harness.Request{
+		Dir:         t.TempDir(),
+		Prompt:      "fix it",
+		Mode:        harness.Batch,
+		Permissions: harness.Edit,
+	})
+	require.NoError(t, err)
+	assert.Equal(t, "agy-2", result.Session)
+	assert.Equal(t, []string{
+		"--output-format", "stream-json",
+		"--mode", "accept-edits",
 		"-p=fix it",
 	}, readArgs(t, binDir))
 }
@@ -283,13 +345,15 @@ func TestStartCommands(t *testing.T) {
 			want:   harness.Command{Bin: "claude", Args: []string{}},
 		},
 		{
-			name:   "opencode read-only agent",
+			name:   "opencode skips the model flag",
 			lookup: "opencode",
-			opts:   harness.Options{ReadOnlyAgent: "review"},
-			req:    harness.Request{Model: "small", Permissions: harness.ReadOnly},
+			req:    harness.Request{Model: "small"},
 			want: harness.Command{
 				Bin:  "opencode",
-				Args: []string{"--model", "small", "--agent", "review"},
+				Args: []string{},
+				Warning: "opencode's interactive command cannot select a model; " +
+					"it uses opencode's configured model, so set \"model\": \"small\" in opencode.jsonc " +
+					"to use this one",
 			},
 		},
 		{
@@ -297,6 +361,15 @@ func TestStartCommands(t *testing.T) {
 			lookup: "opencode",
 			req:    harness.Request{Permissions: harness.Yolo},
 			want:   harness.Command{Bin: "opencode", Args: []string{"--auto"}},
+		},
+		{
+			name:   "agy edit",
+			lookup: "agy",
+			req:    harness.Request{Permissions: harness.Edit},
+			want: harness.Command{
+				Bin:  "agy",
+				Args: []string{"--mode", "accept-edits"},
+			},
 		},
 		{
 			name:   "agy read-only",

@@ -95,6 +95,6 @@ func agyPermissionArgs(permissions Permissions) []string {
 	case Yolo:
 		return []string{"--dangerously-skip-permissions"}
 	default:
-		return nil
+		return []string{"--mode", "accept-edits"}
 	}
 }

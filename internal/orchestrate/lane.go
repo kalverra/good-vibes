@@ -1419,7 +1419,7 @@ func (l *lane) runReviewers(ctx context.Context, turns []reviewerTurn) ([]Verdic
 				Mode:          harness.Batch,
 				Model:         reviewer.model,
 				Session:       l.cur().Sessions[reviewer.sessionKey],
-				Permissions:   harness.Edit,
+				Permissions:   l.workerPermissions(),
 				Role:          reviewer.roleKey,
 				ResumePending: l.resumePending(reviewer.roleKey),
 			}

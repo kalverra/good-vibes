@@ -8,8 +8,10 @@ import (
 	"strings"
 )
 
-// opencodeAdapter runs OpenCode. Interactive sessions take a prompt flag;
-// batch sessions use the `run` subcommand.
+// opencodeAdapter runs OpenCode. Interactive sessions use the full-screen
+// command, which takes a prompt, a session, and the auto-approve flag; batch
+// sessions use the `run` subcommand, which also takes a model and an agent.
+// OpenCode v2 has no interactive flag for a model or an agent.
 type opencodeAdapter struct{ opts Options }
 
 // Name returns the configured harness name.
@@ -19,9 +21,12 @@ func (opencodeAdapter) Name() string {
 
 // Run starts an OpenCode session and waits for it to end.
 func (a opencodeAdapter) Run(ctx context.Context, req Request) (Result, error) {
-	args, err := a.args(req, req.Prompt)
+	args, warning, err := a.args(req, req.Prompt)
 	if err != nil {
 		return Result{}, err
+	}
+	if warning != "" && req.Stderr != nil {
+		_, _ = fmt.Fprintf(req.Stderr, "warning: %s\n", warning)
 	}
 	return run(ctx, invocation{bin: "opencode", args: args, capture: req.Mode == Batch}, req)
 }
@@ -30,11 +35,11 @@ func (a opencodeAdapter) Run(ctx context.Context, req Request) (Result, error) {
 // prompt.
 func (a opencodeAdapter) Start(req Request) (Command, error) {
 	req.Mode = Interactive
-	args, err := a.args(req, "")
+	args, warning, err := a.args(req, "")
 	if err != nil {
 		return Command{}, err
 	}
-	return Command{Bin: "opencode", Args: args}, nil
+	return Command{Bin: "opencode", Args: args, Warning: warning}, nil
 }
 
 // Models asks OpenCode for its model list. The output is one provider/model id
@@ -67,15 +72,28 @@ func parseModelLines(output string) []string {
 	return models
 }
 
-// args builds the argv for a session. An empty prompt opens the interactive UI
+// args builds the argv for a session and reports a request setting the
+// interactive command cannot carry. An empty prompt opens the interactive UI
 // without submitting a turn.
-func (a opencodeAdapter) args(req Request, prompt string) ([]string, error) {
+func (a opencodeAdapter) args(req Request, prompt string) ([]string, string, error) {
 	args := make([]string, 0, 10)
 	if req.Mode == Batch {
 		args = append(args, "run", "--format", "json")
 	}
+	warning := ""
 	if req.Model != "" {
-		args = append(args, "--model", req.Model)
+		if req.Mode == Batch {
+			args = append(args, "--model", req.Model)
+		} else {
+			// The full-screen command has no --model flag in v2; it ends with
+			// "Unrecognized flag" before the first turn. The session takes the
+			// model from opencode's config or the /models picker instead.
+			warning = fmt.Sprintf(
+				"opencode's interactive command cannot select a model; it uses opencode's "+
+					"configured model, so set \"model\": %q in opencode.jsonc to use this one",
+				req.Model,
+			)
+		}
 	}
 	if req.Session != "" {
 		args = append(args, "--session", req.Session)
@@ -85,9 +103,16 @@ func (a opencodeAdapter) args(req Request, prompt string) ([]string, error) {
 		// OpenCode has no read-only flag. A reviewer needs an agent
 		// configured without write tools, or the run would let it edit.
 		if a.opts.ReadOnlyAgent == "" {
-			return nil, errors.New(
+			return nil, "", errors.New(
 				"opencode needs harness.opencode.readonly_agent for a read-only reviewer; " +
 					"name an agent without write tools",
+			)
+		}
+		if req.Mode != Batch {
+			return nil, "", fmt.Errorf(
+				"opencode's interactive command cannot select the read-only agent %q; "+
+					"run this role headless (implement.runner = \"headless\") or give it claude or agy",
+				a.opts.ReadOnlyAgent,
 			)
 		}
 		args = append(args, "--agent", a.opts.ReadOnlyAgent)
@@ -104,5 +129,5 @@ func (a opencodeAdapter) args(req Request, prompt string) ([]string, error) {
 		// to start in, so the prompt must go through --prompt.
 		args = append(args, "--prompt", prompt)
 	}
-	return args, nil
+	return args, warning, nil
 }

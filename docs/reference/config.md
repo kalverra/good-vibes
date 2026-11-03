@@ -47,7 +47,7 @@ already uses the XDG path, and Windows uses `%AppData%\good-vibes\config.toml`.
 | `implement.worker` | `mid` | Worker role |
 | `implement.reviewers` | `["top"]` | Reviewer roles; an empty list means verify only |
 | `implement.max_rounds` | `2` | Attempts at one task or phase review before the run stops |
-| `implement.permissions` | `edit` | `edit` or `yolo` for the worker |
+| `implement.permissions` | `edit` | `edit` or `yolo` for the worker and reviewers |
 | `implement.reviewer_session` | `task` | `task` keeps a reviewer session for one task; `phase` keeps it for a whole phase |
 | `implement.review_cadence` | `phase` | `phase` reviews once per phase; `task` reviews after every task |
 | `implement.teams` | `1` | Phases in a parallel group that may run at once; `1` runs them in order. `--teams` overrides it for one run and a resume uses the saved count |
@@ -174,9 +174,9 @@ so a resumed conversation carries only the new task, feedback, diff, and verify 
 needs no edits, so the binary approves it directly without a worker, verify, or review turn; it still ticks the box and
 writes the task checkpoint.
 
-`permissions = "yolo"` skips the worker's harness permission checks and prints a warning; reviewers are always reset if
-they change the worktree. `call_timeout` bounds one turn and stops the run on expiry; `max_run_duration` bounds the
-whole run. Both stop resumably.
+`permissions = "yolo"` skips the worker's and reviewers' harness permission checks and prints a warning; reviewers are
+still reset if they change the worktree. `call_timeout` bounds one turn and stops the run on expiry; `max_run_duration`
+bounds the whole run. Both stop resumably.
 
 ### Final gate
 
@@ -299,6 +299,12 @@ readonly_agent = "review"
 An unmapped tier falls back to the harness's own default model. A role can also name an exact model with
 `harness@model`, which skips the tier map. OpenCode has no read-only flag, so a read-only reviewer needs
 `readonly_agent` pointing at an agent without write tools; without it the run stops with a clear error.
+
+OpenCode v2's full-screen command cannot take a model or an agent, so an interactive OpenCode agent ignores the role's
+model and prints a warning that the session uses OpenCode's own default; set `model` in `opencode.jsonc` to change it. A
+read-only OpenCode reviewer stops with a clear error, because the interactive command cannot select `readonly_agent`;
+run it headless (`implement.runner = "headless"`) or use Claude or Antigravity. `opencode run` has both flags, so batch
+turns are not affected.
 
 good-vibes discovers the harnesses on `PATH` and the models each one can run. Tiers stay the favorites and still resolve
 roles from config; discovered models fill the rest of the picker. `harness.<name>.ignore` hides model ids and

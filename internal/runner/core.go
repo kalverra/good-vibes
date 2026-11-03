@@ -205,14 +205,10 @@ func (h *coreHost) prompt(ctx context.Context, name, text string) (agentInfo, er
 	data, err := h.client.call(ctx, args...)
 	if err != nil {
 		var apiErr *coreError
-		if errors.As(err, &apiErr) && apiErr.Kind == "blocked" {
-			// The prompt never reached the agent, so this is not a blocked
-			// turn to resume: stop and tell the person to answer the dialog.
-			return agentInfo{}, fmt.Errorf(
-				"agent %s is blocked; answer it, then resume: %w",
-				name,
-				err,
-			)
+		if errors.As(err, &apiErr) && apiErr.Kind == statusBlocked {
+			// The send was refused, so the prompt never reached the agent.
+			// Report an unprompted block to resume once a person answers.
+			return agentInfo{}, errAgentBlocked
 		}
 		return agentInfo{}, err
 	}

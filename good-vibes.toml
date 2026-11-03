@@ -22,5 +22,8 @@ verify = [
     "good-vibes docs lint",
 ]
 
+[implement.final]
+verify = ["go test -race ./..."]
+
 [docs]
 root = "docs"

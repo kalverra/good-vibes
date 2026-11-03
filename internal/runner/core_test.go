@@ -497,12 +497,46 @@ func TestCoreNotStartedWithOtherStatus(t *testing.T) {
 	assert.Contains(t, err.Error(), "inspect it and resume")
 }
 
-func TestCoreSendBlockedRefusalIsAnError(t *testing.T) {
+func TestCoreBlockedAgentBeforePrompt(t *testing.T) {
+	t.Parallel()
+	fake := newFakeHC()
+	runner := newCoreRunner(t, fake)
+	name := agentName("worker", "run-1")
+	fake.addAgent(name, "claude", statusBlocked, runner.worktree)
+	adapter, err := runner.Wrap(fakeAdapter{name: "claude"}, "worker")
+	require.NoError(t, err)
+
+	result, err := adapter.Run(context.Background(), harness.Request{
+		Dir: runner.worktree, Prompt: "go",
+	})
+	require.NoError(t, err)
+	assert.True(t, result.Blocked)
+	assert.False(t, result.Prompted, "the prompt never reached the agent")
+	assert.Empty(t, fake.callsMatching("send"))
+	assert.Empty(t, fake.callsMatching("wait"), "a blocked agent is not settled")
+
+	// Answering the dialog leaves the agent idle; the next turn sends the
+	// prompt instead of blocking again.
+	fake.mu.Lock()
+	terminal := fake.terminals[name]
+	terminal.status = statusIdle
+	fake.terminals[name] = terminal
+	fake.mu.Unlock()
+
+	result, err = adapter.Run(context.Background(), harness.Request{
+		Dir: runner.worktree, Prompt: "go",
+	})
+	require.NoError(t, err)
+	assert.False(t, result.Blocked)
+	assert.Len(t, fake.callsMatching("send"), 1)
+}
+
+func TestCoreSendBlockedRefusalIsUnpromptedBlock(t *testing.T) {
 	t.Parallel()
 	fake := newFakeHC()
 	fake.sendErr = &coreError{
-		Kind:    "blocked",
-		Message: "t16 is blocked (waiting)",
+		Kind:    statusBlocked,
+		Message: "t16 is blocked (permission)",
 	}
 	runner := newCoreRunner(t, fake)
 	adapter, err := runner.Wrap(fakeAdapter{name: "claude"}, "worker")
@@ -511,11 +545,22 @@ func TestCoreSendBlockedRefusalIsAnError(t *testing.T) {
 	result, err := adapter.Run(context.Background(), harness.Request{
 		Dir: runner.worktree, Prompt: "go",
 	})
-	require.Error(t, err)
-	assert.Contains(t, err.Error(), "is blocked")
-	assert.Contains(t, err.Error(), "answer it, then resume")
-	assert.False(t, result.Blocked)
+	require.NoError(t, err)
+	assert.True(t, result.Blocked)
 	assert.False(t, result.Prompted, "the refused prompt never reached the agent")
+	assert.Equal(t, agentName("worker", "run-1"), result.Agent)
+
+	// Answering the dialog clears the refusal; the next turn sends the prompt.
+	fake.mu.Lock()
+	fake.sendErr = nil
+	fake.mu.Unlock()
+
+	result, err = adapter.Run(context.Background(), harness.Request{
+		Dir: runner.worktree, Prompt: "go",
+	})
+	require.NoError(t, err)
+	assert.False(t, result.Blocked)
+	assert.Len(t, fake.callsMatching("send"), 2)
 }
 
 func TestCoreErrorStatus(t *testing.T) {

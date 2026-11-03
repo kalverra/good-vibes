@@ -79,6 +79,12 @@ copied to the caller's streams and the turn transcript, scanned for a session id
 for the live dashboard. A harness with no JSON contract, such as `generic`, still works: its lines fall back to plain
 text.
 
+OpenCode v2's full-screen command has no `--model` or `--agent` flag, so an interactive OpenCode session cannot take the
+role's model or a read-only agent. The adapter skips the model and warns that the session will use OpenCode's own
+configured default. A read-only role stops with a clear error, because an interactive session has no way to select an
+agent without write tools; run that role headless with `implement.runner = "headless"`, which uses `opencode run`, or
+give it Claude or Antigravity. Batch mode passes both flags as before.
+
 The generic adapter runs `harness.generic.command`, an argv template with `{prompt}`, `{dir}`, `{model}`, `{session}`,
 `{permissions}`, and `{mode}`. It is the escape hatch for a harness good-vibes does not know.
 

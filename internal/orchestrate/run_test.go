@@ -856,6 +856,41 @@ func TestRunResumeSavesEditedFinalLineup(t *testing.T) {
 		"a resume saves the final lineup edited on the start screen")
 }
 
+func TestRunReviewerPermissionsFollowImplementPermissions(t *testing.T) {
+	t.Parallel()
+	tests := []struct {
+		name        string
+		permissions string
+		want        harness.Permissions
+	}{
+		{name: "edit by default", permissions: "edit", want: harness.Edit},
+		{name: "yolo", permissions: "yolo", want: harness.Yolo},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+			dir, cfg := newRunProject(t)
+			cfg.Implement.Permissions = tt.permissions
+			fake := &fakeHarness{}
+
+			run, output, err := startRun(t, dir, cfg, fake, false)
+			require.NoError(t, err, output)
+			assert.Equal(t, orchestrate.Done, run.Status)
+
+			fake.mu.Lock()
+			defer fake.mu.Unlock()
+			require.NotEmpty(t, fake.workerRequests)
+			require.NotEmpty(t, fake.reviewerRequests)
+			for _, request := range fake.workerRequests {
+				assert.Equal(t, tt.want, request.Permissions, "worker")
+			}
+			for _, request := range fake.reviewerRequests {
+				assert.Equal(t, tt.want, request.Permissions, "reviewer")
+			}
+		})
+	}
+}
+
 func TestRunTaskCadenceReviewsEachTask(t *testing.T) {
 	t.Parallel()
 	dir, cfg := newRunProject(t)

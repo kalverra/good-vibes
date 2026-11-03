@@ -190,6 +190,7 @@ func flagValue(args []string, name string) string {
 type fakeAdapter struct {
 	name     string
 	args     []string
+	warning  string
 	startErr error
 }
 
@@ -200,7 +201,7 @@ func (fakeAdapter) Run(context.Context, harness.Request) (harness.Result, error)
 }
 
 func (f fakeAdapter) Start(harness.Request) (harness.Command, error) {
-	return harness.Command{Bin: f.name, Args: f.args}, f.startErr
+	return harness.Command{Bin: f.name, Args: f.args, Warning: f.warning}, f.startErr
 }
 
 // noStartAdapter is an adapter without the interactive start command.
@@ -335,6 +336,24 @@ func TestTurnStartsPaneAndPrompts(t *testing.T) {
 	assert.Empty(t, stderr.String())
 }
 
+func TestTurnWarnsWhenStartDropsASetting(t *testing.T) {
+	t.Parallel()
+	fake := newFakeHerdr()
+	var stderr strings.Builder
+	runner := newTestRunner(t, fake, func(opts *Options) { opts.Stderr = &stderr })
+	adapter, err := runner.Wrap(fakeAdapter{
+		name:    "opencode",
+		warning: "opencode's interactive command cannot select a model",
+	}, "worker")
+	require.NoError(t, err)
+
+	_, err = adapter.Run(context.Background(), harness.Request{
+		Dir: runner.worktree, Prompt: "go", Model: "mid", Stdout: &strings.Builder{},
+	})
+	require.NoError(t, err)
+	assert.Contains(t, stderr.String(), "warning: worker: opencode's interactive command cannot select a model")
+}
+
 func TestTurnReusesLiveAgent(t *testing.T) {
 	t.Parallel()
 	fake := newFakeHerdr()
@@ -370,21 +389,38 @@ func TestTurnBlocked(t *testing.T) {
 	assert.Equal(t, agentName("reviewer-1", "run-1"), result.Agent)
 }
 
-func TestPromptRejectedWhileBlocked(t *testing.T) {
+func TestBlockedAgentBeforePromptIsUnpromptedBlock(t *testing.T) {
 	t.Parallel()
 	fake := newFakeHerdr()
 	runner := newTestRunner(t, fake, nil)
 	name := agentName("worker", "run-1")
 	fake.agents[name] = fakeAgent{Kind: "claude", Status: statusBlocked, Cwd: runner.worktree, Pane: "w1:p9"}
-	fake.promptErr = errors.New("agent target " + name + " is blocked")
 	adapter, err := runner.Wrap(fakeAdapter{name: "claude"}, "worker")
 	require.NoError(t, err)
 
-	_, err = adapter.Run(context.Background(), harness.Request{
+	result, err := adapter.Run(context.Background(), harness.Request{
 		Dir: runner.worktree, Prompt: "go",
 	})
-	require.Error(t, err)
-	assert.Contains(t, err.Error(), "prompt worker")
+	require.NoError(t, err)
+	assert.True(t, result.Blocked)
+	assert.False(t, result.Prompted, "the prompt never reached the agent")
+	assert.Empty(t, fake.callsMatching("agent", "prompt"), "a blocked agent is not prompted")
+	assert.Empty(t, fake.callsMatching("agent", "wait"), "a blocked agent is not settled")
+
+	// Answering the dialog leaves the agent idle; the next turn sends the
+	// prompt instead of blocking again.
+	fake.mu.Lock()
+	agent := fake.agents[name]
+	agent.Status = statusIdle
+	fake.agents[name] = agent
+	fake.mu.Unlock()
+
+	result, err = adapter.Run(context.Background(), harness.Request{
+		Dir: runner.worktree, Prompt: "go",
+	})
+	require.NoError(t, err)
+	assert.False(t, result.Blocked)
+	assert.Len(t, fake.callsMatching("agent", "prompt"), 1)
 }
 
 func TestResumePendingWaitsAndSkipsPrompt(t *testing.T) {
