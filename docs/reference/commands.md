@@ -5,7 +5,7 @@ type: reference
 summary: Every good-vibes command, its flags, and what it writes.
 tags: [cli]
 sources: ["internal/cli/*.go", "cmd/good-vibes/main.go"]
-last_verified: 2026-11-02
+last_verified: 2026-11-03
 ---
 
 # Commands
@@ -46,7 +46,7 @@ beside the other two, and `--refresh` replaces all three.
 | `good-vibes accept <slug> --by <names> [--in <url>]` | Records `accepted_by` and `accepted_at`, plus `accepted_in` when given |
 | `good-vibes design <slug>` | Scaffolds a missing design, or validates the TODO grammar and marks it designed |
 | `good-vibes implement <slug> [--harness <name>] [--mode <name>] [--worker <agent>] [--reviewer <agent>] [--no-reviewers] [--ui auto\|dashboard\|plain] [--no-pick] [--pick-phases] [--resume] [--run <id>] [--print]` | Starts one session or an orchestrated run |
-| `good-vibes commit <slug> [--per task\|phase\|squash] [--sign]` | Turns a run's checkpoints into real commits |
+| `good-vibes commit <slug> [--per task\|phase\|squash] [--sign] [--merge\|--checkout]` | Turns a run's checkpoints into real commits |
 | `good-vibes sign <slug>` | Replays a run's commits with signing on |
 | `good-vibes status [slug]` | Lists active changes, or shows one change's detail |
 | `good-vibes watch [slug] [--run <id>] [--once]` | Shows a live, read-only dashboard for one run |
@@ -56,6 +56,8 @@ beside the other two, and `--refresh` replaces all three.
 `done` refuses to run while tasks are unchecked or `changes/<slug>/closeout.md` is missing. Write the close-out with the
 `close` skill. `--force` closes the change anyway, without a close-out, and replaces an existing ADR. An incomplete
 close-out is refused even with `--force`. The ADR lands at `docs/decisions/<slug>.md` with the doc id `adr-<slug>`.
+After closing, `done` removes any leftover run worktree, deletes the `refs/good-vibes/<slug>/*` checkpoint refs, and
+deletes the local change branch when it is already merged into `HEAD`.
 
 `implement` runs the next phase with an unfinished task. On a terminal it opens a start screen first: the phase, its
 tasks, the latest handoff, and the run style. You can run one interactive session or choose an orchestrated mode, then
@@ -111,6 +113,11 @@ task, `--per phase` one per phase, and `--per squash` one for the whole run. Rep
 rebuilt from the run's base, so a second call with the same grouping leaves the same history. `--sign` signs the
 commits; without it, signing follows `implement.commit`. `sign` replays with signing on and keeps the last grouping.
 Both refuse while a run is `running`.
+
+Committing also removes the finished run's worktree first, so the branch is no longer locked to that folder. The command
+refuses when the worktree holds edits the last checkpoint does not, so manual work is never discarded. `--merge` then
+merges the branch into the current checkout, fast-forwarding when it can, and `--checkout` switches the checkout to the
+branch instead. The two flags are mutually exclusive.
 
 ## Docs
 

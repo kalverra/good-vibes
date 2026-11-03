@@ -5,7 +5,7 @@ type: reference
 summary: The fields, doc types, and lint rules for files under docs/.
 tags: [docs]
 sources: ["internal/docs/*.go", "internal/config/defaults.toml"]
-last_verified: 2026-11-02
+last_verified: 2026-11-03
 ---
 
 # Doc front matter
