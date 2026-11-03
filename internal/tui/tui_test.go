@@ -487,7 +487,7 @@ func TestRoleFormHidesTeamsWithoutGroup(t *testing.T) {
 	assert.NotContains(t, view, "+/-")
 }
 
-func TestRoleFormHidesTeamsForSingleSession(t *testing.T) {
+func TestRoleFormShowsTeamsGuidanceForSingleSession(t *testing.T) {
 	t.Parallel()
 	form := newRoleForm(formOptions{
 		catalog: testCatalog(),
@@ -501,8 +501,13 @@ func TestRoleFormHidesTeamsForSingleSession(t *testing.T) {
 
 	require.False(t, form.showTeams())
 	view := plain(form.View(120))
-	assert.NotContains(t, view, "teams")
-	assert.NotContains(t, view, "+/-")
+	assert.Contains(t, view, "Teams")
+	assert.Contains(t, view, "choose an orchestrated run to set parallel phases")
+	assert.NotContains(t, view, "+/- changes", "a single session cannot change the count")
+
+	form.Update(press('+', "+"))
+	assert.Contains(t, plain(form.View(120)), "teams need an orchestrated run")
+	assert.Equal(t, 1, form.teams, "the count does not move for a single session")
 }
 
 func TestRoleFormChangesTeamsWithinWidestGroup(t *testing.T) {
@@ -521,20 +526,20 @@ func TestRoleFormChangesTeamsWithinWidestGroup(t *testing.T) {
 	assert.Equal(t, 1, form.teams)
 
 	view := plain(form.View(120))
-	assert.Contains(t, view, "1 teams")
-	assert.Contains(t, view, "+/- teams")
+	assert.Contains(t, view, "1 of 3")
+	assert.Contains(t, view, "+/- changes")
 
 	for range 5 {
 		form.Update(press('+', "+"))
 	}
 	assert.Equal(t, 3, form.teams, "the count stops at the widest group")
-	assert.Contains(t, plain(form.View(120)), "3 teams")
+	assert.Contains(t, plain(form.View(120)), "3 of 3")
 
 	for range 5 {
 		form.Update(press('-', "-"))
 	}
 	assert.Equal(t, 1, form.teams, "the count stops at one")
-	assert.Contains(t, plain(form.View(120)), "1 teams")
+	assert.Contains(t, plain(form.View(120)), "1 of 3")
 
 	form.Update(press('=', "="))
 	assert.Equal(t, 2, form.teams, "= raises the count like +")
@@ -594,7 +599,7 @@ func TestRoleFormResumeStartsFromSavedTeams(t *testing.T) {
 		resume:  &ResumeInfo{ID: "run-1"},
 	})
 	require.Equal(t, 2, form.teams, "the saved count seeds the preview")
-	assert.Contains(t, plain(form.View(120)), "2 teams")
+	assert.Contains(t, plain(form.View(120)), "2 of 3")
 
 	model := &pickerModel{form: form, width: 120}
 	model.Update(press('+', "+"))

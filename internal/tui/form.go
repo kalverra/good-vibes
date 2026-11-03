@@ -114,10 +114,15 @@ func (f *roleForm) teamLimit() int {
 	return widest
 }
 
-// showTeams reports whether the screen offers the team count. It needs an
+// hasTeams reports whether a phase in a parallel group is still ahead.
+func (f *roleForm) hasTeams() bool {
+	return f.teamLimit() > 0
+}
+
+// showTeams reports whether the team count can be changed. It needs an
 // orchestrated start or resume and a phase in a parallel group.
 func (f *roleForm) showTeams() bool {
-	return len(f.opts.styles) > 0 && !f.single() && f.teamLimit() > 0
+	return len(f.opts.styles) > 0 && !f.single() && f.hasTeams()
 }
 
 // normalizeTeams keeps the count in the range the control offers.
@@ -133,6 +138,9 @@ func (f *roleForm) normalizeTeams() {
 // changeTeams raises or lowers the team count without leaving its range.
 func (f *roleForm) changeTeams(delta int) {
 	if !f.showTeams() {
+		if f.hasTeams() && len(f.opts.styles) > 0 {
+			f.errMsg = "teams need an orchestrated run; press → to choose one"
+		}
 		return
 	}
 	f.teams = min(max(f.teams+delta, 1), f.teamLimit())
@@ -478,9 +486,9 @@ func (f *roleForm) handleKey(key tea.KeyPressMsg) tea.Cmd {
 		f.changePhase(1)
 	case "shift+tab":
 		f.changePhase(-1)
-	case "+", "=":
+	case "+", "=", "shift+=", "equal", "plus":
 		f.changeTeams(1)
-	case "-":
+	case "-", "shift+-", "minus":
 		f.changeTeams(-1)
 	case "enter":
 		if f.cursor == f.addIndex() {
@@ -605,9 +613,6 @@ func (f *roleForm) View(width int) string {
 		if !f.single() {
 			b.WriteString(subtleStyle.Render(fmt.Sprintf(" · max %d rounds", f.roles.MaxRounds)))
 		}
-		if f.showTeams() {
-			b.WriteString(subtleStyle.Render(fmt.Sprintf(" · %d teams", f.teams)))
-		}
 		b.WriteString("\n\n")
 	} else {
 		b.WriteString(titleStyle.Render("Agents"))
@@ -624,6 +629,10 @@ func (f *roleForm) View(width int) string {
 		b.WriteString("\n\n")
 	}
 
+	if f.hasTeams() && len(f.opts.styles) > 0 {
+		f.renderTeams(&b, width)
+		b.WriteByte('\n')
+	}
 	if f.planning {
 		f.renderPhases(&b, width)
 		b.WriteByte('\n')
@@ -829,6 +838,28 @@ func (f *roleForm) nextTaskLine(phase change.Phase) int {
 		}
 	}
 	return 0
+}
+
+// renderTeams draws the parallel phase count. The control is read-only until
+// the selected style is an orchestrated run.
+func (f *roleForm) renderTeams(b *strings.Builder, width int) {
+	b.WriteString(labelStyle.Render("Teams"))
+	b.WriteByte('\n')
+	if !f.showTeams() {
+		b.WriteString(subtleStyle.Render(fit(
+			"  choose an orchestrated run to set parallel phases · ←/→",
+			width-2,
+		)))
+		b.WriteByte('\n')
+		return
+	}
+	label := fmt.Sprintf("  %d of %d", f.teams, f.teamLimit())
+	b.WriteString(selectedStyle.Render(label))
+	b.WriteString(subtleStyle.Render(fit(
+		"  ·  phases of a parallel group run at once  ·  +/- changes",
+		width-len(label),
+	)))
+	b.WriteByte('\n')
 }
 
 // renderPhases lists every phase the run will cover and its lineup.

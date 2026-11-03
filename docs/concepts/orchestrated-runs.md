@@ -39,11 +39,12 @@ The roster is saved with the run. Phase boundaries follow it silently, so a run 
 the last. `--pick-phases` keeps the older flow: the boundary picker opens, prefilled with that phase's roster entry, and
 a change is written back to the roster. `--worker` and `--reviewer` turn that picker off.
 
-When the design has a parallel group, the start screen also shows and sets the team count. The header reads, for
-example, `herdr-panel · orchestrated · max 3 rounds · 3 teams`. `+` (or `=`) raises the count and `-` lowers it, from
-`1` to the widest group still ahead. Grouped phases carry their group in the roster, such as `Phase 4: Panel  ∥ panel`,
-so it is clear which phases the count affects. The control is hidden for a single session and for a design without a
-group. Changing the run style loads that style's or profile's count.
+When the design has a parallel group, the start screen shows a Teams section. For an orchestrated run it reads, for
+example, `3 of 3 · phases of a parallel group run at once · +/- changes`. `+` (or `=`) raises the count and `-` lowers
+it, from `1` to the widest group still ahead. Grouped phases carry their group in the roster, such as
+`Phase 4: Panel  ∥ panel`, so it is clear which phases the count affects. On a single session the section explains that
+parallel phases need an orchestrated run and points at `←/→`; pressing `+` or `-` shows the same reason. A design
+without a group has no Teams section. Changing the run style loads that style's or profile's count.
 
 A resume opens the screen with the run's plan, position, stop reason, saved roster, and saved team count. Its saved
 lineup and settings are fixed, but `+` and `-` can change the team count; the resume saves the new count for the next
