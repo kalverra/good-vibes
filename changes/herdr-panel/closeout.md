@@ -2,10 +2,11 @@
 
 ## Consequences
 
-A run is legible in the app. A person can see every change, a run's plan progress, the run card, and one row per agent
-with its role and live state, then peek at a blocked agent and resume the run without typing a good-vibes command. The
-run's worktree opens as its own space, so the app's branch, diff, and file views show the work in place. Setup is one
-question the first time good-vibes runs in the app, and the answer is remembered.
+A run is legible in the app. A person can see every change in the project they are working in, a run's plan progress,
+the run card, and one row per agent with its role and live state, then peek at a blocked agent and resume the run
+without typing a good-vibes command. The panel follows the active space, so a run in another project stays out of the
+way. The run's worktree opens as its own space, so the app's branch, diff, and file views show the work in place. Setup
+is one question the first time good-vibes runs in the app, and the answer is remembered.
 
 Easier: watching and recovering a run no longer needs a terminal. The status message and the agent labels also make the
 shipped agents list more useful on its own, and `status --json` gives scripts and other tools the same view the panel
@@ -56,6 +57,9 @@ app-side state the feed cannot fully see, and both would get simpler with per-la
 - `place: none` means the mod adds no block of its own. A fresh install has no block in the layout, so the panel stays
   invisible until one is added; the mod claims its `workspace.panels` slot the first time the panel shows. Setup does
   not edit layouts.
+- The panel follows the active space. It reads the focused terminal's folder, then the active tab's first terminal, then
+  the space folder, and maps a run worktree back to its project. Switching spaces switches the project; a run in another
+  project no longer appears.
 - The design's live app checks were only partly done. `herdr-app check` covers loading and rendering, and spaces were
   driven from a fixture, but no run used the panel end to end with the matching binary.
 
@@ -65,6 +69,8 @@ app-side state the feed cannot fully see, and both would get simpler with per-la
   nested worktree space, a forced block and Resume, the kept done card, and the edited-mod warning.
 - Make `herdr setup` add the panel block to the active layout, cloning a shipped layout first, so a fresh install shows
   the panel without a manual layout edit.
+- Let the panel show another project on demand, so a background run elsewhere is one click away without switching
+  spaces.
 - Carry lane worktrees and per-lane landed state in the feed, so Worktree buttons stop pointing at removed folders.
 - Make `elapsed_seconds` live, or let the panel tick from `started`.
 - Remember "no" to the setup offer without a terminal, so a non-interactive run stops printing the setup line.

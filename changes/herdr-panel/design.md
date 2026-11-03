@@ -81,8 +81,8 @@ The run terminal address needs to be saved: `CoreDisplay` already knows it, so t
   The feed takes `team` from the run state's lanes instead, since the lane rules below keep the two lanes free of shared
   new code. Both emit the same `p<n>` format, pinned by tests. The panel joins agents to roles through `terminals()`
   labels, never through names.
-- The run terminal gets `gv.project=<abs project dir>` next to `gv.change` and `gv.run`. That is how the mod finds
-  projects with live runs without scanning disks.
+- The run terminal gets `gv.project=<abs project dir>` next to `gv.change` and `gv.run`, so a terminal says which
+  project it belongs to. The panel follows the active space instead of using the label for discovery.
 - The run terminal's status message becomes `p3 Name · t2 Task text · r1/2`, clipped to the record limit by the existing
   `clip`. The title stays `gv <slug>`. The older multiplexer's 80-character pane label keeps its short `p<n> t<n> r<n>`
   form.
@@ -100,7 +100,7 @@ The mod is split into files so later phases can work on it in parallel without t
 | File | Owns | Filled by |
 | --- | --- | --- |
 | `mod.json`, `main.js` | entry point; picks the view, wires the modules | install phase (stub), panel phase |
-| `feed.js` | finds projects, runs `status --json`, watches folders | panel phase |
+| `feed.js` | finds the active project, runs `status --json`, watches folders | panel phase |
 | `panel.js` | changes list, run card, team rows | panel phase |
 | `actions.js` | `runButtons(change, run)` returns buttons; Run, Resume, document buttons | actions phase |
 | `document.js` | the Document view | actions phase |
@@ -113,11 +113,12 @@ and test install, hashing, and `herdr-app check`. The panel phase replaces it an
 
 One mod, two views, picked by `props()`:
 
-- **Panel** (no `file` prop). Finds projects from `gv.project` labels on live terminals plus the git top of each local,
-  non-worktree space folder. For each project, runs `good-vibes status --json` through `exec` and skips folders that are
-  not good-vibes projects. It refreshes on `watchFolder(<project>/.good-vibes)` and `watchFolder(<project>/changes)`
-  with a 500 ms debounce, plus a 15 s timer as a fallback. Live agent state is not polled; it comes from `terminals()`
-  and `agents()`, which re-render the mod on change.
+- **Panel** (no `file` prop). Follows the active space: the project at the focused terminal's folder, else the active
+  tab's first terminal, else the space folder. A run worktree space maps back to its project. It runs
+  `good-vibes status --json` through `exec` for that one project and skips a folder that is not a good-vibes project. It
+  refreshes on `watchFolder(<project>/.good-vibes)` and `watchFolder(<project>/changes)` with a 500 ms debounce, plus a
+  15 s timer as a fallback. Changing spaces switches the project. Live agent state is not polled; it comes from
+  `terminals()` and `agents()`, which re-render the mod on change.
   - Changes list: slug, title, status, progress bar from `tasks_done/tasks_total`. Proposed changes show "waiting for
     accept".
   - Run card for the selected change: phase and task names, round, verify, review verdict with counts, elapsed, spend,
@@ -366,3 +367,9 @@ Parallel: actions
       Update the install tests for the new file, the guide's panel section, and the close-out's live-check follow-up.
       Wire the dogfooding layout (`main-plus`) and tab bar (`tabs-plus`) to show the panel beside Files, Changes, and
       GitHub.
+
+### Phase 10: Scope the panel to the active project
+
+- [x] Discover the project from the active space: the focused terminal's folder, else the active tab's first terminal,
+      else the space folder. Map a run worktree back to its project, refresh when the space changes, and show the
+      project name in the header. Update the guide, design, proposal, and close-out.

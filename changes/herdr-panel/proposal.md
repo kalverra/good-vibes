@@ -52,8 +52,9 @@ changes through the app with the core runner, and the panel is the part that kee
 
 **Features the panel should offer:**
 
-- **Changes list.** Every active change with its status (`proposed`, `designed`, `implementing`), task count, and a
-  progress bar from the TODO. A proposed change shows that it waits for a person to accept it.
+- **Changes list.** Every active change in the project the person is working in, with its status (`proposed`,
+  `designed`, `implementing`), task count, and a progress bar from the TODO. A proposed change shows that it waits for a
+  person to accept it.
 - **Run card.** For the selected run: phase and task names (not just numbers), round out of max rounds, last verify
   result, latest review verdict with blocker and nit counts, elapsed time and spend, and the stop reason when stopped.
 - **Team rows.** One row per agent with its role (worker, reviewer 1, ...), harness and model, and its live app status.

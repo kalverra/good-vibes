@@ -1,30 +1,44 @@
-// Finds good-vibes projects and reads their machine-readable status feed.
-// The panel draws what this returns; the run files stay the binary's business.
-import { exec, spaces, terminals, watchFolder } from "herdr";
+// Finds the good-vibes project for the active space and reads its
+// machine-readable status feed. The panel draws what this returns; the run
+// files stay the binary's business.
+import { exec, focused, panes, spaces, watchFolder } from "herdr";
 
 // FEED_VERSION is the `status --json` schema this panel knows.
 const FEED_VERSION = 1;
 
 // WORKTREES marks a linked worktree good-vibes owns. Its git top is the
-// worktree, not the project, so a space there does not name a project.
+// worktree, not the project, so a space there maps back to its project.
 const WORKTREES = "/.good-vibes/worktrees/";
 
-/** Projects that live terminals label with gv.project. */
-function labeledProjects() {
-  const found = new Set();
-  for (const terminal of terminals() ?? []) {
-    const project = terminal?.labels?.["gv.project"];
-    if (project) found.add(project);
-  }
-  return found;
+/** The folder the active space is looking at: its focused terminal, else its
+ *  active tab's first terminal, else the space folder. */
+function currentFolder() {
+  const space = (spaces() ?? []).find((candidate) => candidate.active);
+  if (!space) return null;
+  const tabs = new Set((space.tabs ?? []).map((tab) => tab.id));
+  const terminals = (panes() ?? []).filter(
+    (pane) => pane.terminal && pane.cwd && tabs.has(pane.tab),
+  );
+  const focusedPane = focused();
+  const focusedTerminal = terminals.find((pane) => pane.pane === focusedPane?.pane);
+  if (focusedTerminal) return focusedTerminal.cwd;
+  const activeTab = (space.tabs ?? []).find((tab) => tab.active);
+  return (
+    terminals.find((pane) => pane.tab === activeTab?.id)?.cwd ?? space.folder ?? null
+  );
 }
 
-/** Whether a folder is a run worktree, whose project is somewhere else. */
-function isWorktree(folder) {
-  return folder.replace(/\\/g, "/").includes(WORKTREES);
+/** The project the panel follows. A run worktree space maps back to the project
+ *  that owns it; every other folder is left to git. */
+function projectFolder() {
+  const folder = currentFolder();
+  if (!folder) return null;
+  const normalized = folder.replace(/\\/g, "/");
+  const marker = normalized.indexOf(WORKTREES);
+  return marker >= 0 ? normalized.slice(0, marker) : folder;
 }
 
-/** The git top of a local space folder, or null when it has none. */
+/** The git top of a folder, or null when it has none. */
 async function gitTop(folder) {
   try {
     const result = await exec("git", ["rev-parse", "--show-toplevel"], { cwd: folder });
@@ -34,23 +48,6 @@ async function gitTop(folder) {
   } catch {
     return null;
   }
-}
-
-/** Every project to ask: labelled by a live run, or the git top of a local
- *  space that is not one of our run worktrees. */
-async function discoverProjects() {
-  const found = labeledProjects();
-  const visits = [];
-  for (const space of spaces() ?? []) {
-    if (space.machine) continue;
-    const folder = space.folder;
-    if (!folder || isWorktree(folder)) continue;
-    visits.push(gitTop(folder));
-  }
-  for (const top of await Promise.all(visits)) {
-    if (top) found.add(top);
-  }
-  return [...found].sort();
 }
 
 /** Runs `good-vibes status --json` in a project. A folder that is not a
@@ -80,46 +77,48 @@ async function readProject(project) {
 export class Feed {
   constructor() {
     this.documents = [];
+    this.project = null;
     this.error = null;
     this.loading = false;
     this.again = false;
     this.watched = new Set();
-    this.labeled = "";
+    this.scope = null;
     this.scheduled = false;
   }
 
-  /** Reads every project once and starts watching their folders. */
+  /** Reads the active project once and starts watching its folders. */
   start(cx) {
-    this.labeled = [...labeledProjects()].sort().join("\n");
+    this.scope = null;
     this.refresh(cx);
   }
 
-  /** Refreshes when the set of labelled live projects changes. */
+  /** Refreshes when the active space moves to another project. */
   checkProjects(cx) {
-    const next = [...labeledProjects()].sort().join("\n");
-    if (next === this.labeled) return;
-    this.labeled = next;
+    if (projectFolder() === this.scope) return;
     this.refresh(cx);
   }
 
-  /** Reads every project. Calls made while one is running queue one more. */
+  /** Reads the active project. Calls made while one is running queue one more. */
   refresh(cx) {
     if (this.loading) {
       this.again = true;
       return;
     }
+    const scope = projectFolder();
+    this.scope = scope;
     this.loading = true;
     cx.spawn(async (cx) => {
       try {
-        const projects = await discoverProjects();
+        const project = scope ? await gitTop(scope) : null;
+        this.project = project;
         const documents = [];
-        for (const project of projects) {
+        if (project) {
           const document = await readProject(project);
           if (document) documents.push(document);
+          this.watchProject(project, cx);
         }
         this.documents = documents;
         this.error = null;
-        for (const project of projects) this.watchProject(project, cx);
       } catch (e) {
         this.error = String(e?.message ?? e);
       } finally {

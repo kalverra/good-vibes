@@ -72,7 +72,13 @@ export default class Panel extends View {
   }
 
   header(t, count) {
-    const projects = this.feed.documents.length;
+    const project = this.feed.project;
+    const name = project ? projectName(project) : null;
+    const summary = this.feed.loading
+      ? "refreshing…"
+      : name
+        ? `${count} change${count === 1 ? "" : "s"}`
+        : "no project in this space";
     return h_flex()
       .id("good-vibes-header")
       .h(42)
@@ -82,39 +88,12 @@ export default class Panel extends View {
       .items_center()
       .border_b(1)
       .border_color(t.border)
-      .child(div().font_semibold().child("good-vibes"))
-      .child(
-        div()
-          .text_size(11)
-          .text_color(t.dim)
-          .child(
-            this.feed.loading
-              ? "refreshing…"
-              : `${count} change${count === 1 ? "" : "s"}${projects > 1 ? ` · ${projects} projects` : ""}`,
-          ),
-      );
+      .child(div().font_semibold().child(name ?? "good-vibes"))
+      .child(div().text_size(11).text_color(t.dim).child(summary));
   }
 
   list(t, rows) {
-    const cards = [];
-    let project = null;
-    for (const row of rows) {
-      if (rows.length > 1 && row.project !== project) {
-        project = row.project;
-        cards.push(
-          h_flex()
-            .id(`good-vibes-project-${cards.length}`)
-            .h(24)
-            .flex_none()
-            .px(4)
-            .items_center()
-            .text_size(10.5)
-            .text_color(t.dim)
-            .child(projectName(project)),
-        );
-      }
-      cards.push(this.row(t, row, cards.length));
-    }
+    const cards = rows.map((row, index) => this.row(t, row, index));
     if (cards.length) return cards;
     return [
       div()

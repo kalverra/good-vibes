@@ -54,8 +54,8 @@ its own terminal:
 - The app shows the terminal as `working` while the run is active, with `gv <slug>` as the record's title.
 - The message line names the phase and task: `p3 Phase name · t2 Task text · r1/2`, or `starting` before the first task.
   A long message is clipped to the record limit.
-- The terminal carries `gv.change`, `gv.run`, and `gv.project` labels, so the panel can find runs and their projects.
-  `hc get <terminal> --json` shows them.
+- The terminal carries `gv.change`, `gv.run`, and `gv.project` labels, so other tools and the agents list can tell a
+  terminal's change, run, and project. `hc get <terminal> --json` shows them.
 - A stop reports `blocked` with the reason. The app raises its own note and sound for the transition; good-vibes adds
   none. The note names the terminal, so you can open it and read the run.
 - A finished run reports `done`.
@@ -82,8 +82,9 @@ layout still decides where the block sits, and the panel choice is remembered pe
 `good-vibes status --json` and Herdr's own live data. It never reads a design or a run file itself, so it cannot
 disagree with the binary.
 
-The panel finds every good-vibes project with an open space, plus any project with a live run, and draws them together.
-When it finds more than one, the list groups changes under each project name.
+The panel follows the space you are in. It reads the project at the focused terminal's folder, or the active tab's first
+terminal, and switches when you change spaces. A run worktree space maps back to the project that owns it. The title
+names the project; if the space has no git project, the panel says so instead of showing other projects.
 
 **Changes list.** Every active change with its slug, title, status, and a progress bar from the design's checked tasks.
 A proposed change reads `waiting for accept`; a designed one can be started with its **Run** button. A change with a
