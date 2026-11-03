@@ -1,7 +1,7 @@
 ---
 slug: tui-hybrid-views
-status: proposed
-created: 2026-11-02
+status: implementing
+created: "2026-11-02"
 ---
 
 # Hybrid DAG and Live Inspector TUI Views

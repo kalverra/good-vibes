@@ -1217,6 +1217,242 @@ func TestDashboardFollowAgentPrefersBlockedThenWorking(t *testing.T) {
 	assert.Equal(t, 0, model.followAgent(), "finally the worker")
 }
 
+func TestDashboardInspectorRecordsToolsThoughtsAndVerdicts(t *testing.T) {
+	t.Parallel()
+	start := time.Date(2026, 11, 1, 12, 0, 0, 0, time.UTC)
+	clock := start
+	roles := testRoles()
+	model := newDashModel(DashboardOptions{
+		Catalog:   testCatalog(),
+		Change:    "rate-limit-api",
+		Mode:      "balanced",
+		Roles:     roles,
+		MaxRounds: 3,
+		Now:       func() time.Time { return clock },
+	})
+	model.apply(orchestrate.Event{
+		Kind:  orchestrate.EventTaskStarted,
+		Phase: 1,
+		Task:  2,
+		Round: 1,
+	})
+	model.apply(orchestrate.Event{
+		Kind:      orchestrate.EventWorkerStarted,
+		Agent:     0,
+		AgentRole: roles.Worker,
+		State:     orchestrate.AgentWorking,
+	})
+	clock = start.Add(2 * time.Second)
+	model.apply(orchestrate.Event{
+		Kind:      orchestrate.EventLog,
+		At:        clock,
+		Agent:     0,
+		AgentRole: roles.Worker,
+		Note:      harness.NoteAction,
+		Log:       "read internal/tui/dashboard.go",
+	})
+	model.apply(orchestrate.Event{
+		Kind:      orchestrate.EventLog,
+		At:        clock,
+		Agent:     0,
+		AgentRole: roles.Worker,
+		Note:      harness.NoteText,
+		Log:       "I reviewed the plan and started with the dashboard state.",
+	})
+	model.apply(orchestrate.Event{
+		Kind:      orchestrate.EventLog,
+		At:        clock,
+		Agent:     0,
+		AgentRole: roles.Worker,
+		Note:      harness.NoteError,
+		Log:       "go test failed: exit 1",
+	})
+	model.apply(orchestrate.Event{
+		Kind:      orchestrate.EventReviewDone,
+		At:        clock,
+		Agent:     1,
+		AgentRole: roles.Reviewers[0],
+		State:     orchestrate.AgentFailed,
+		Blockers:  2,
+		Nits:      1,
+	})
+
+	worker := model.inspector(0)
+	require.Len(t, worker.tools, 2)
+	assert.Equal(t, "read", worker.tools[0].verb)
+	assert.Equal(t, "internal/tui/dashboard.go", worker.tools[0].arg)
+	assert.False(t, worker.tools[0].failed)
+	assert.Equal(t, "go", worker.tools[1].verb)
+	assert.True(t, worker.tools[1].failed, "errors keep their place in tool history")
+	assert.Contains(t, worker.thoughtsText(), "I reviewed the plan")
+	assert.Equal(t, clock, worker.lastThought)
+	worker.scrollOffset = 2
+	assert.Equal(t, 2, model.focusedInspector().scrollOffset, "the inspector follows the working worker")
+
+	reviewer := model.inspector(1)
+	require.Len(t, reviewer.verdicts, 1)
+	assert.Equal(t, 1, reviewer.verdicts[0].phase)
+	assert.Equal(t, 2, reviewer.verdicts[0].task)
+	assert.Equal(t, 1, reviewer.verdicts[0].round)
+	assert.False(t, reviewer.verdicts[0].approved)
+	assert.Equal(t, 2, reviewer.verdicts[0].blockers)
+	assert.Equal(t, 1, reviewer.verdicts[0].nits)
+}
+
+func TestDashboardInspectorBoundsToolHistory(t *testing.T) {
+	t.Parallel()
+	roles := testRoles()
+	model := newDashModel(DashboardOptions{
+		Catalog:   testCatalog(),
+		Change:    "rate-limit-api",
+		Mode:      "balanced",
+		Roles:     roles,
+		MaxRounds: 3,
+		Now:       time.Now,
+	})
+	for i := range inspectorLogLimit + 25 {
+		model.apply(orchestrate.Event{
+			Kind:      orchestrate.EventLog,
+			Agent:     0,
+			AgentRole: roles.Worker,
+			Note:      harness.NoteAction,
+			Log:       fmt.Sprintf("read file-%03d.go", i),
+		})
+	}
+
+	tools := model.inspector(0).tools
+	require.Len(t, tools, inspectorLogLimit, "oldest entries fall off the front")
+	assert.Equal(t, "file-025.go", tools[0].arg)
+	assert.Equal(t, fmt.Sprintf("file-%03d.go", inspectorLogLimit+24), tools[len(tools)-1].arg)
+}
+
+func TestAgentInspectorBoundsVerdictHistory(t *testing.T) {
+	t.Parallel()
+	start := time.Date(2026, 11, 1, 12, 0, 0, 0, time.UTC)
+	var inspector agentInspector
+	for i := range inspectorLogLimit + 50 {
+		inspector.addVerdict(taskVerdict{
+			at:       start.Add(time.Duration(i) * time.Second),
+			phase:    i,
+			task:     i,
+			round:    1,
+			approved: i%2 == 0,
+			blockers: i % 3,
+			nits:     i % 2,
+		})
+	}
+
+	require.Len(t, inspector.verdicts, inspectorLogLimit, "oldest verdicts fall off the front")
+	assert.Equal(t, 50, inspector.verdicts[0].phase)
+	assert.Equal(t, inspectorLogLimit+49, inspector.verdicts[len(inspector.verdicts)-1].phase)
+}
+
+func TestAgentInspectorBoundsThoughtText(t *testing.T) {
+	t.Parallel()
+	start := time.Date(2026, 11, 1, 12, 0, 0, 0, time.UTC)
+	var inspector agentInspector
+	inspector.addThought(start, "   ")
+	assert.Empty(t, inspector.thoughtsText(), "blank prose is ignored")
+	assert.True(t, inspector.lastThought.IsZero())
+
+	line := strings.Repeat("reviewed the diff ", 8)
+	for i := range 400 {
+		inspector.addThought(start.Add(time.Duration(i)*time.Second), fmt.Sprintf("%03d %s", i, line))
+	}
+
+	thoughts := inspector.thoughtsText()
+	assert.LessOrEqual(t, len(thoughts), inspectorThoughtLimit, "the prose budget is bounded")
+	assert.Contains(t, thoughts, "399 ", "the newest prose survives eviction")
+	assert.NotContains(t, thoughts, "000 ", "the oldest prose is evicted")
+	assert.False(t, strings.HasPrefix(thoughts, " "), "eviction keeps whole lines")
+	assert.Equal(t, start.Add(399*time.Second), inspector.lastThought)
+}
+
+func TestDashboardAutoFollowResolvesMostRecentWorkingAgent(t *testing.T) {
+	t.Parallel()
+	start := time.Date(2026, 11, 1, 12, 0, 0, 0, time.UTC)
+	roles := testRoles()
+	roles.Reviewers = []orchestrate.Role{
+		{Harness: "claude", Tier: "top"},
+		{Harness: "claude", Tier: "mid"},
+	}
+	model := newDashModel(DashboardOptions{
+		Catalog:   testCatalog(),
+		Change:    "rate-limit-api",
+		Mode:      "balanced",
+		Roles:     roles,
+		MaxRounds: 3,
+		Now:       func() time.Time { return start },
+	})
+	require.Len(t, model.agents, 3)
+	assert.Equal(t, viewOverview, model.view, "the dashboard opens in overview mode")
+
+	model.apply(orchestrate.Event{
+		Kind:      orchestrate.EventReviewStarted,
+		At:        start,
+		Agent:     1,
+		AgentRole: roles.Reviewers[0],
+		State:     orchestrate.AgentWorking,
+	})
+	model.apply(orchestrate.Event{
+		Kind:      orchestrate.EventReviewStarted,
+		At:        start.Add(time.Second),
+		Agent:     2,
+		AgentRole: roles.Reviewers[1],
+		State:     orchestrate.AgentWorking,
+	})
+
+	assert.True(t, model.autoFollow, "auto-follow is the default")
+	assert.Equal(t, 2, model.focusIndex(), "the newest working agent wins")
+
+	model.autoFollow = false
+	model.focusedAgent = 0
+	assert.Equal(t, 0, model.focusIndex(), "a pinned agent overrides auto-follow")
+
+	model.autoFollow = true
+	model.agents[2].state = orchestrate.AgentPassed
+	assert.Equal(t, 1, model.focusIndex(), "follow the remaining working agent")
+
+	model.agents[1].state = orchestrate.AgentPassed
+	model.agents[0].state = orchestrate.AgentBlocked
+	assert.Equal(t, 0, model.focusIndex(), "fall back to a blocked agent")
+
+	model.agents[0].state = orchestrate.AgentIdle
+	assert.Equal(t, 0, model.focusIndex(), "an idle lineup shows the worker")
+
+	model.autoFollow = false
+	model.focusedAgent = 99
+	assert.Equal(t, 0, model.focusIndex(), "an out-of-range pin falls back to the worker")
+
+	model.view = viewFocus
+	assert.Equal(t, viewFocus, model.view, "focus mode is a later layout of the same state")
+}
+
+func TestSparklineRendersThroughputLevels(t *testing.T) {
+	t.Parallel()
+	assert.Equal(t, "▁▁▁▁▁", sparkline(nil), "an empty window stays at the baseline")
+	assert.Equal(t, "▁▁▁▁▁", sparkline([]float64{0, 0, 0, 0, 0}), "no output is flat")
+	assert.Equal(t, "▁▂▄▆█", sparkline([]float64{1, 2, 3, 4, 5}), "a rising window climbs the bars")
+	assert.Equal(t, "█████", sparkline([]float64{5, 5, 5, 5, 5}), "a constant window holds one level")
+	assert.Equal(t, "▁▁▁▄█", sparkline([]float64{10, 20}), "a short window pads on the left")
+}
+
+func TestThroughputTrackerComputesRatesAndResets(t *testing.T) {
+	t.Parallel()
+	start := time.Date(2026, 11, 1, 12, 0, 0, 0, time.UTC)
+	var tracker throughputTracker
+	tracker.add(start, 0)
+	tracker.add(start.Add(time.Second), 10)
+	tracker.add(start.Add(2*time.Second), 30)
+
+	assert.Equal(t, []float64{10, 20}, tracker.rates())
+	assert.Equal(t, "▁▁▁▄█", tracker.render())
+
+	tracker.add(start.Add(3*time.Second), 5)
+	require.Len(t, tracker.samples, 1, "a counter reset starts a new window")
+	assert.Empty(t, tracker.rates())
+}
+
 func TestDashboardAttachKeyUsesOpenSession(t *testing.T) {
 	t.Parallel()
 	roles := testRoles()

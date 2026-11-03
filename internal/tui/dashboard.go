@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"io"
 	"os/exec"
+	"strings"
 	"sync"
 	"sync/atomic"
 	"time"
@@ -26,6 +27,14 @@ const (
 	stageApproved
 	stageHandoff
 	stageFailed
+)
+
+// viewMode selects the dashboard layout.
+type viewMode int
+
+const (
+	viewOverview viewMode = iota
+	viewFocus
 )
 
 // DashboardOptions configures the live run view.
@@ -186,6 +195,12 @@ type agentCard struct {
 	reviews     int
 	approvals   int
 	lastVerdict string
+	// lastEvent is the time of the agent's most recent event, so auto-follow
+	// can pick between agents that work at the same time.
+	lastEvent time.Time
+	// throughput keeps a rolling window of output-token speeds for the card's
+	// sparkline.
+	throughput throughputTracker
 }
 
 // activityLine is one line in the activity feed. count collapses consecutive
@@ -211,6 +226,90 @@ type taskStat struct {
 	cost     float64
 	hasCost  bool
 	done     bool
+}
+
+// inspectorLogLimit bounds each inspector buffer. Oldest entries are dropped
+// first so a long run cannot grow the dashboard without limit.
+const inspectorLogLimit = 200
+
+// inspectorThoughtLimit bounds the thought prose kept per agent, in bytes.
+const inspectorThoughtLimit = 16 * 1024
+
+// inspectorToolEntry is one tool call in an agent's inspector stream.
+type inspectorToolEntry struct {
+	at     time.Time
+	verb   string
+	arg    string
+	failed bool
+}
+
+// taskVerdict is one reviewer decision on one task.
+type taskVerdict struct {
+	at       time.Time
+	phase    int
+	task     int
+	round    int
+	approved bool
+	blockers int
+	nits     int
+}
+
+// agentInspector buffers one agent's live output for the inspector. Tools and
+// verdicts evict oldest entries first; thoughts keep the newest prose.
+type agentInspector struct {
+	tools        []inspectorToolEntry
+	thoughts     strings.Builder
+	lastThought  time.Time
+	verdicts     []taskVerdict
+	scrollOffset int
+}
+
+// addTool records one tool call and evicts the oldest past the limit.
+func (in *agentInspector) addTool(entry inspectorToolEntry) {
+	in.tools = append(in.tools, entry)
+	if len(in.tools) > inspectorLogLimit {
+		in.tools = in.tools[len(in.tools)-inspectorLogLimit:]
+	}
+}
+
+// addVerdict records one reviewer verdict and evicts the oldest past the limit.
+func (in *agentInspector) addVerdict(verdict taskVerdict) {
+	in.verdicts = append(in.verdicts, verdict)
+	if len(in.verdicts) > inspectorLogLimit {
+		in.verdicts = in.verdicts[len(in.verdicts)-inspectorLogLimit:]
+	}
+}
+
+// addThought appends streaming prose, keeping the newest whole lines inside the
+// byte budget.
+func (in *agentInspector) addThought(at time.Time, text string) {
+	text = strings.TrimSpace(text)
+	if text == "" {
+		return
+	}
+	if in.thoughts.Len() > 0 {
+		in.thoughts.WriteByte('\n')
+	}
+	in.thoughts.WriteString(text)
+	in.lastThought = at
+	if in.thoughts.Len() <= inspectorThoughtLimit {
+		return
+	}
+	keep := in.thoughts.String()
+	keep = keep[len(keep)-inspectorThoughtLimit:]
+	if index := strings.IndexByte(keep, '\n'); index >= 0 && index+1 < len(keep) {
+		keep = keep[index+1:]
+	}
+	in.thoughts.Reset()
+	in.thoughts.WriteString(strings.ToValidUTF8(keep, ""))
+}
+
+// thoughtsText returns the buffered prose.
+func (in *agentInspector) thoughtsText() string {
+	if in == nil {
+		return ""
+	}
+	return in.thoughts.String()
 }
 
 // dashModel is the dashboard state.
@@ -242,6 +341,13 @@ type dashModel struct {
 	roles  orchestrate.Roles
 	agents []agentCard
 
+	// view is the layout mode, focusedAgent is the inspected agent's slot, and
+	// autoFollow points the inspector at whichever agent is working.
+	view         viewMode
+	focusedAgent int
+	autoFollow   bool
+	inspectors   map[int]*agentInspector
+
 	stage     stage
 	passing   int
 	passingAt time.Time
@@ -266,15 +372,17 @@ type dashModel struct {
 // newDashModel builds the initial dashboard.
 func newDashModel(opts DashboardOptions) *dashModel {
 	model := &dashModel{
-		opts:      opts,
-		change:    opts.Change,
-		mode:      opts.Mode,
-		maxRounds: opts.MaxRounds,
-		taskStats: make(map[taskKey]*taskStat),
-		passing:   -1,
-		started:   opts.Now(),
-		now:       opts.Now,
-		cancel:    opts.Cancel,
+		opts:       opts,
+		change:     opts.Change,
+		mode:       opts.Mode,
+		maxRounds:  opts.MaxRounds,
+		taskStats:  make(map[taskKey]*taskStat),
+		inspectors: make(map[int]*agentInspector),
+		autoFollow: true,
+		passing:    -1,
+		started:    opts.Now(),
+		now:        opts.Now,
+		cancel:     opts.Cancel,
 	}
 	model.setRoles(opts.Roles, true)
 	return model
@@ -391,6 +499,63 @@ func (m *dashModel) cancelForm() {
 	m.pickResponse = nil
 }
 
+// inspector returns one agent's inspector buffer, creating it on first use.
+func (m *dashModel) inspector(index int) *agentInspector {
+	if m.inspectors == nil {
+		m.inspectors = make(map[int]*agentInspector)
+	}
+	buffer, ok := m.inspectors[index]
+	if !ok {
+		buffer = &agentInspector{}
+		m.inspectors[index] = buffer
+	}
+	return buffer
+}
+
+// focusedInspector returns the buffer for the agent the inspector shows.
+func (m *dashModel) focusedInspector() *agentInspector {
+	index := m.focusIndex()
+	if index < 0 {
+		return &agentInspector{}
+	}
+	return m.inspector(index)
+}
+
+// focusIndex resolves which agent the Live Inspector shows. Auto-follow tracks
+// the working agent with the most recent event; a pinned focus keeps its slot.
+func (m *dashModel) focusIndex() int {
+	if len(m.agents) == 0 {
+		return -1
+	}
+	if !m.autoFollow {
+		if m.focusedAgent >= 0 && m.focusedAgent < len(m.agents) {
+			return m.focusedAgent
+		}
+		return 0
+	}
+	if index := m.mostRecentWorking(); index >= 0 {
+		return index
+	}
+	return m.followAgent()
+}
+
+// mostRecentWorking returns the working agent whose latest event is newest, or
+// -1 when no agent is working.
+func (m *dashModel) mostRecentWorking() int {
+	best := -1
+	var bestAt time.Time
+	for i, agent := range m.agents {
+		if agent.state != orchestrate.AgentWorking {
+			continue
+		}
+		if best < 0 || agent.lastEvent.After(bestAt) {
+			best = i
+			bestAt = agent.lastEvent
+		}
+	}
+	return best
+}
+
 // followAgent picks the agent a person most likely wants to see: one that is
 // blocked, then one that is working, then the worker.
 func (m *dashModel) followAgent() int {
@@ -494,19 +659,25 @@ func (m *dashModel) setRoles(roles orchestrate.Roles, reset bool) {
 	for _, agent := range m.agents {
 		previous[agent.index] = agent
 	}
+	inspectors := make(map[int]*agentInspector, len(m.inspectors))
 	m.roles = roles
 	m.agents = m.agents[:0]
 	add := func(index int, role orchestrate.Role) {
 		card := agentCard{index: index, role: role, state: orchestrate.AgentIdle}
 		if old, ok := previous[index]; ok && old.role == role {
 			// Spend belongs to the role, so a phase boundary keeps it when the
-			// lineup stays the same.
+			// lineup stays the same. Inspector output follows the role too.
 			card.active = old.active
 			card.tokensIn = old.tokensIn
 			card.tokensOut = old.tokensOut
 			card.cost = old.cost
 			card.hasCost = old.hasCost
 			card.hasUsage = old.hasUsage
+			card.lastEvent = old.lastEvent
+			card.throughput = old.throughput
+			if buffer, ok := m.inspectors[index]; ok {
+				inspectors[index] = buffer
+			}
 			if !reset {
 				card = old
 			}
@@ -516,5 +687,9 @@ func (m *dashModel) setRoles(roles orchestrate.Roles, reset bool) {
 	add(0, roles.Worker)
 	for i, reviewer := range roles.Reviewers {
 		add(i+1, reviewer)
+	}
+	m.inspectors = inspectors
+	if m.focusedAgent >= len(m.agents) {
+		m.focusedAgent = 0
 	}
 }

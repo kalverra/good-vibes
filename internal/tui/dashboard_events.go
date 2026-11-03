@@ -12,6 +12,7 @@ import (
 // apply folds one event into the model.
 func (m *dashModel) apply(event orchestrate.Event) {
 	m.applyPosition(event)
+	m.touchAgentEvent(event)
 	switch event.Kind {
 	case orchestrate.EventRunStarted, orchestrate.EventRoles, orchestrate.EventPhaseStarted:
 		m.applyLineup(event)
@@ -32,7 +33,50 @@ func (m *dashModel) apply(event orchestrate.Event) {
 		m.pushNote(event.Detail, event.Note, event.Log)
 		if !event.AgentRole.IsZero() {
 			m.setDoing(event.Agent, event.Log)
+			m.recordInspectorLog(event)
 		}
+	}
+}
+
+// touchAgentEvent remembers when an agent was last heard from, so auto-follow
+// can choose between agents that work at the same time.
+func (m *dashModel) touchAgentEvent(event orchestrate.Event) {
+	if event.AgentRole.IsZero() &&
+		event.Kind != orchestrate.EventUsage &&
+		event.Kind != orchestrate.EventSession {
+		return
+	}
+	at := event.At
+	if at.IsZero() {
+		at = m.now()
+	}
+	for i := range m.agents {
+		if m.agents[i].index == event.Agent {
+			m.agents[i].lastEvent = at
+			return
+		}
+	}
+}
+
+// recordInspectorLog streams one agent log line into its inspector buffer.
+func (m *dashModel) recordInspectorLog(event orchestrate.Event) {
+	if event.AgentRole.IsZero() {
+		return
+	}
+	buffer := m.inspector(event.Agent)
+	at := event.At
+	if at.IsZero() {
+		at = m.now()
+	}
+	switch event.Note {
+	case harness.NoteAction:
+		verb, arg := splitVerb(event.Log)
+		buffer.addTool(inspectorToolEntry{at: at, verb: verb, arg: arg})
+	case harness.NoteText:
+		buffer.addThought(at, event.Log)
+	case harness.NoteError:
+		verb, arg := splitVerb(event.Log)
+		buffer.addTool(inspectorToolEntry{at: at, verb: verb, arg: arg, failed: true})
 	}
 }
 
@@ -154,6 +198,7 @@ func (m *dashModel) applyReview(event orchestrate.Event) {
 	m.setAgent(event.Agent, event.State, "")
 	m.setFindings(event.Agent, event.Blockers, event.Nits, event.Detail)
 	m.recordReview(event.Agent, event.State, event.Blockers, event.Nits)
+	m.recordVerdict(event)
 	switch event.State {
 	case orchestrate.AgentPassed:
 		m.pushLog(fmt.Sprintf("reviewer-%d", event.Agent), "approved")
@@ -188,6 +233,26 @@ func (m *dashModel) recordReview(index int, state orchestrate.AgentState, blocke
 		agent.lastVerdict = fmt.Sprintf("Last: ✗ requested changes (%s)", noteCount(blockers+nits))
 		return
 	}
+}
+
+// recordVerdict keeps one reviewer's decision in their inspector.
+func (m *dashModel) recordVerdict(event orchestrate.Event) {
+	if event.Agent == 0 {
+		return
+	}
+	at := event.At
+	if at.IsZero() {
+		at = m.now()
+	}
+	m.inspector(event.Agent).addVerdict(taskVerdict{
+		at:       at,
+		phase:    m.phase,
+		task:     m.task,
+		round:    m.round,
+		approved: event.State == orchestrate.AgentPassed,
+		blockers: event.Blockers,
+		nits:     event.Nits,
+	})
 }
 
 // taskLabel names the current task for a card.
@@ -244,6 +309,11 @@ func (m *dashModel) applyUsage(event orchestrate.Event) {
 		}
 		m.agents[i].tokensIn += usage.InputTokens
 		m.agents[i].tokensOut += usage.OutputTokens
+		at := event.At
+		if at.IsZero() {
+			at = m.now()
+		}
+		m.agents[i].throughput.add(at, m.agents[i].tokensOut)
 		if usage.HasCost {
 			m.agents[i].cost += usage.CostUSD
 			m.agents[i].hasCost = true
@@ -288,6 +358,9 @@ func (m *dashModel) setAgent(index int, state orchestrate.AgentState, detail str
 		case orchestrate.AgentWorking:
 			m.agents[i].started = m.now()
 			m.agents[i].doing = ""
+			// A fresh turn seeds the throughput window so the first usage
+			// report already has a baseline.
+			m.agents[i].throughput.add(m.now(), m.agents[i].tokensOut)
 		case orchestrate.AgentPassed, orchestrate.AgentFailed, orchestrate.AgentBlocked:
 			m.agents[i].finished = m.now()
 			if !m.agents[i].started.IsZero() {
