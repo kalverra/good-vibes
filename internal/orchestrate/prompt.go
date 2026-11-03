@@ -42,10 +42,14 @@ func renderWorker(p workerPrompt) string {
 			box = "[x]"
 		}
 		marker := " "
-		if i+1 == p.TaskIndex {
+		text := task.Text
+		switch {
+		case i+1 == p.TaskIndex:
 			marker = ">"
+		case !task.Done && i+1 > p.TaskIndex:
+			text = "(later task — do not implement in this turn)"
 		}
-		fmt.Fprintf(&b, "%s - %s %s\n", marker, box, task.Text)
+		fmt.Fprintf(&b, "%s - %s %s\n", marker, box, text)
 	}
 
 	b.WriteString("\n## Rules\n\n")
@@ -55,6 +59,7 @@ func renderWorker(p workerPrompt) string {
 	b.WriteString("- Do not run `good-vibes done`, `commit`, or `sign`.\n")
 	b.WriteString("- Do not reword a task. If the design is wrong, stop and say so.\n")
 	b.WriteString("- Keep the worktree green. Run the tests yourself before you finish.\n")
+	b.WriteString("- Run only targeted package tests while iterating; the binary runs full verify after you finish.\n")
 	if len(p.Verify) > 0 {
 		fmt.Fprintf(&b, "- The binary will also run: %s\n", strings.Join(p.Verify, "; "))
 	} else {
@@ -70,18 +75,30 @@ func renderWorker(p workerPrompt) string {
 		b.WriteString("\n")
 	}
 
-	b.WriteString("\n## Proposal\n\n")
-	b.WriteString(strings.TrimSpace(p.Proposal))
-	b.WriteString("\n\n## Design\n\n")
-	b.WriteString(strings.TrimSpace(p.Design))
-	b.WriteString("\n\n## Latest handoff\n\n")
-	if strings.TrimSpace(p.Handoff) == "" {
-		b.WriteString("None. This is the first phase of the run.\n")
-	} else {
-		b.WriteString(strings.TrimSpace(p.Handoff))
-		b.WriteString("\n")
-	}
+	writeSection(&b, "Proposal", p.Proposal)
+	writeSection(&b, "Design", p.Design)
+	writeSection(&b, "Latest handoff", p.Handoff)
 	return b.String()
+}
+
+// writeSection appends a titled section when the body has text. A resumed
+// session already holds these documents, so the caller passes empty strings to
+// leave the section out.
+func writeSection(b *strings.Builder, title, body string) {
+	body = strings.TrimSpace(body)
+	if body == "" {
+		return
+	}
+	fmt.Fprintf(b, "\n## %s\n\n%s\n", title, body)
+}
+
+// writeDesignPath points a resumed reviewer at the design on disk when the
+// session already holds its contents.
+func writeDesignPath(b *strings.Builder, design, path string) {
+	if strings.TrimSpace(design) != "" || path == "" {
+		return
+	}
+	fmt.Fprintf(b, "\nThe design lives at %s.\n", path)
 }
 
 // reviewerPrompt is the context for one reviewer turn.
@@ -95,6 +112,7 @@ type reviewerPrompt struct {
 	Verify      string
 	Proposal    string
 	Design      string
+	DesignPath  string
 	VerdictPath string
 }
 
@@ -114,6 +132,11 @@ func renderReviewer(p reviewerPrompt) string {
 	b.WriteString("You may read files in the worktree. Do not change project files.\n")
 	b.WriteString("Your only write is the verdict file below.\n\n")
 
+	b.WriteString("The diff below is the complete change since the last checkpoint. " +
+		"Do not run git diff, git log, or git status.\n")
+	b.WriteString("Verification has already run on this exact worktree (output below). " +
+		"Do not re-run tests or linters.\n\n")
+
 	b.WriteString("## Verify output\n\n```text\n")
 	b.WriteString(strings.TrimSpace(p.Verify))
 	b.WriteString("\n```\n\n")
@@ -126,12 +149,11 @@ func renderReviewer(p reviewerPrompt) string {
 		b.WriteString("\n```\n")
 	}
 
-	b.WriteString("\n## Proposal\n\n")
-	b.WriteString(strings.TrimSpace(p.Proposal))
-	b.WriteString("\n\n## Design\n\n")
-	b.WriteString(strings.TrimSpace(p.Design))
+	writeSection(&b, "Proposal", p.Proposal)
+	writeSection(&b, "Design", p.Design)
+	writeDesignPath(&b, p.Design, p.DesignPath)
 
-	b.WriteString("\n\n## Verdict\n\n")
+	b.WriteString("\n## Verdict\n\n")
 	fmt.Fprintf(&b, "Write exactly this file and nothing else: %s\n\n", p.VerdictPath)
 	b.WriteString("Its front matter must be:\n\n```yaml\n---\n")
 	fmt.Fprintf(&b, "verdict: approve\nreviewer: %s\n", p.Reviewer)
@@ -141,6 +163,7 @@ func renderReviewer(p reviewerPrompt) string {
 	b.WriteString("- blocker: what is wrong and where\n")
 	b.WriteString("- nit: optional improvement\n")
 	b.WriteString("```\n\n")
+	b.WriteString("Each finding may wrap across indented continuation lines.\n")
 	b.WriteString("Only blockers send the task back. A nit is recorded for the phase handoff.\n")
 	b.WriteString("If there is nothing to change, use `verdict: approve` with no findings.\n")
 	return b.String()
@@ -182,17 +205,9 @@ func renderHandoff(p handoffPrompt) string {
 	b.WriteString("3. Do not commit, tag, push, or run `good-vibes done`.\n")
 	b.WriteString("4. Leave the worktree green.\n")
 
-	b.WriteString("\n## Proposal\n\n")
-	b.WriteString(strings.TrimSpace(p.Proposal))
-	b.WriteString("\n\n## Design\n\n")
-	b.WriteString(strings.TrimSpace(p.Design))
-	b.WriteString("\n\n## Latest handoff before this phase\n\n")
-	if strings.TrimSpace(p.Handoff) == "" {
-		b.WriteString("None.\n")
-	} else {
-		b.WriteString(strings.TrimSpace(p.Handoff))
-		b.WriteString("\n")
-	}
+	writeSection(&b, "Proposal", p.Proposal)
+	writeSection(&b, "Design", p.Design)
+	writeSection(&b, "Latest handoff before this phase", p.Handoff)
 	return b.String()
 }
 
@@ -205,6 +220,7 @@ type handoffReviewPrompt struct {
 	Phase       change.Phase
 	Proposal    string
 	Design      string
+	DesignPath  string
 	Handoff     string
 	VerdictPath string
 }
@@ -222,15 +238,14 @@ func renderHandoffReview(p handoffReviewPrompt) string {
 		p.Mode,
 	)
 	b.WriteString("Check that the handoff is accurate, specific, and names real deviations.\n")
-	b.WriteString("Do not change project files. Your only write is the verdict file.\n\n")
+	b.WriteString("Do not change project files. Your only write is the verdict file.\n")
 
-	b.WriteString("## Handoff\n\n")
-	b.WriteString(strings.TrimSpace(p.Handoff))
-	b.WriteString("\n\n## Proposal\n\n")
-	b.WriteString(strings.TrimSpace(p.Proposal))
-	b.WriteString("\n\n## Design\n\n")
-	b.WriteString(strings.TrimSpace(p.Design))
-	b.WriteString("\n\n## Verdict\n\n")
+	writeSection(&b, "Handoff", p.Handoff)
+	writeSection(&b, "Proposal", p.Proposal)
+	writeSection(&b, "Design", p.Design)
+	writeDesignPath(&b, p.Design, p.DesignPath)
+
+	b.WriteString("\n## Verdict\n\n")
 	fmt.Fprintf(&b, "Write exactly this file: %s\n\n", p.VerdictPath)
 	b.WriteString("Front matter is `verdict: approve` or `verdict: changes`, plus `reviewer:`.\n")
 	b.WriteString("Use `- blocker:` for a claim that is wrong or missing, and `- nit:` for style.\n")

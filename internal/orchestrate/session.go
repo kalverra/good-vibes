@@ -24,6 +24,12 @@ func (r *runner) workerTurn(
 	task change.Task,
 	global int,
 ) error {
+	// A resumed worker conversation already holds these documents. Send them
+	// only when this turn starts the conversation.
+	proposal, design, handoff := proposalBody, designBody, r.latestHandoff()
+	if r.run.Sessions["worker"] != "" {
+		proposal, design, handoff = "", "", ""
+	}
 	prompt := renderWorker(workerPrompt{
 		Slug:       r.opts.Slug,
 		Mode:       r.mode.Name,
@@ -31,9 +37,9 @@ func (r *runner) workerTurn(
 		Task:       task,
 		TaskIndex:  r.run.Task,
 		Global:     global,
-		Proposal:   proposalBody,
-		Design:     designBody,
-		Handoff:    r.latestHandoff(),
+		Proposal:   proposal,
+		Design:     design,
+		Handoff:    handoff,
 		Feedback:   r.feedback(),
 		Verify:     r.opts.Config.Implement.Verify,
 		DesignPath: filepath.Join(r.changes.Dir(r.opts.Slug), change.DesignFile),
@@ -218,6 +224,12 @@ func (r *runner) review(
 		name := fmt.Sprintf("review-t%d-r%d-%d.md", global, r.run.Round, i+1)
 		path := filepath.Join(r.worktree.Dir, ".good-vibes", "runs", r.run.ID, name)
 		_ = os.Remove(path)
+		sessionKey := r.reviewerSessionKey(i)
+		// A resumed reviewer conversation already holds the proposal and design.
+		proposal, designText := "", ""
+		if r.run.Sessions[sessionKey] == "" {
+			proposal, designText = proposalBody, designBody
+		}
 		turns = append(turns, reviewerTurn{
 			adapter:     adapter,
 			reviewer:    role.String(),
@@ -225,7 +237,7 @@ func (r *runner) review(
 			roleKey:     fmt.Sprintf("reviewer-%d", i+1),
 			path:        path,
 			archivePath: filepath.Join(r.runs.Dir(r.run.ID), name),
-			sessionKey:  r.reviewerSessionKey(i),
+			sessionKey:  sessionKey,
 			logName:     fmt.Sprintf("review-p%d-t%d-r%d-%d.log", r.run.Phase, global, r.run.Round, i+1),
 			prompt: renderReviewer(reviewerPrompt{
 				Slug:        r.opts.Slug,
@@ -235,8 +247,9 @@ func (r *runner) review(
 				Task:        task.Text,
 				Diff:        diff,
 				Verify:      verification.Output,
-				Proposal:    proposalBody,
-				Design:      designBody,
+				Proposal:    proposal,
+				Design:      designText,
+				DesignPath:  design.Path,
 				VerdictPath: path,
 			}),
 			model: modelFor(r.opts.Config, role),
@@ -278,6 +291,12 @@ func (r *runner) reviewHandoff(
 		name := fmt.Sprintf("handoff-p%d-%d.md", phase.Number, i+1)
 		path := filepath.Join(r.worktree.Dir, ".good-vibes", "runs", r.run.ID, name)
 		_ = os.Remove(path)
+		sessionKey := r.reviewerSessionKey(i)
+		// A resumed reviewer conversation already holds the proposal and design.
+		proposal, designText := "", ""
+		if r.run.Sessions[sessionKey] == "" {
+			proposal, designText = proposalBody, designBody
+		}
 		turns = append(turns, reviewerTurn{
 			adapter:     adapter,
 			reviewer:    role.String(),
@@ -285,7 +304,7 @@ func (r *runner) reviewHandoff(
 			roleKey:     fmt.Sprintf("reviewer-%d", i+1),
 			path:        path,
 			archivePath: filepath.Join(r.runs.Dir(r.run.ID), name),
-			sessionKey:  r.reviewerSessionKey(i),
+			sessionKey:  sessionKey,
 			logName:     fmt.Sprintf("handoff-review-p%d-%d.log", phase.Number, i+1),
 			prompt: renderHandoffReview(handoffReviewPrompt{
 				Slug:        r.opts.Slug,
@@ -293,8 +312,9 @@ func (r *runner) reviewHandoff(
 				Reviewer:    role.String(),
 				Number:      i + 1,
 				Phase:       phase,
-				Proposal:    proposalBody,
-				Design:      designBody,
+				Proposal:    proposal,
+				Design:      designText,
+				DesignPath:  design.Path,
 				Handoff:     handoff,
 				VerdictPath: path,
 			}),
@@ -444,6 +464,20 @@ func (r *runner) reviewerSessionKey(index int) string {
 		return fmt.Sprintf("reviewer-%d-t%d", index+1, r.run.Task)
 	}
 	return fmt.Sprintf("reviewer-%d-p%d", index+1, r.run.Phase)
+}
+
+// clearTaskReviewerSessions drops task-scoped reviewer conversations once the
+// task is approved, so state.json holds only active sessions.
+func (r *runner) clearTaskReviewerSessions() {
+	if r.opts.Config.Implement.ReviewerSession != "task" {
+		return
+	}
+	suffix := fmt.Sprintf("-t%d", r.run.Task)
+	for key := range r.run.Sessions {
+		if strings.HasPrefix(key, "reviewer-") && strings.HasSuffix(key, suffix) {
+			delete(r.run.Sessions, key)
+		}
+	}
 }
 
 // checkReviewTree enforces the reviewer's read-only rule. A reviewer that

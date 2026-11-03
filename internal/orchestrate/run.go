@@ -671,6 +671,17 @@ func (r *runner) task(
 	r.beginTask()
 	r.observeTask(EventTaskStarted, phase, task)
 
+	// A "Docs: none (...)" task asks for no edits, so approve it without a
+	// worker, verify, or review turn. The approval still ticks the box and
+	// writes the checkpoint.
+	if task.IsDocsNone() {
+		r.report("task %d: %s (skipped: no docs needed)", global, task.Text)
+		if err := r.approve(task, phase, global, nil); err != nil {
+			return err
+		}
+		return nil
+	}
+
 	for {
 		if err := ctx.Err(); err != nil {
 			return r.stopContext(ctx)
@@ -822,6 +833,7 @@ func (r *runner) approve(
 		}
 	}
 	r.refreshPlan(body)
+	r.clearTaskReviewerSessions()
 
 	if err := r.materialize(); err != nil {
 		return err
@@ -868,13 +880,18 @@ func (r *runner) endPhase(ctx context.Context, design *change.Design, phase chan
 	r.observePhase(EventHandoffStart, phase)
 	handoffPath := filepath.Join(r.changes.Dir(r.opts.Slug), change.HandoffsDir,
 		fmt.Sprintf("phase-%d.md", phase.Number))
+	// A resumed worker conversation already holds these documents.
+	proposalText, designText, handoffText := r.readProposal(), design.Body, r.latestHandoff()
+	if r.run.Sessions["worker"] != "" {
+		proposalText, designText, handoffText = "", "", ""
+	}
 	prompt := renderHandoff(handoffPrompt{
 		Slug:        r.opts.Slug,
 		Mode:        r.mode.Name,
 		Phase:       phase,
-		Proposal:    r.readProposal(),
-		Design:      design.Body,
-		Handoff:     r.latestHandoff(),
+		Proposal:    proposalText,
+		Design:      designText,
+		Handoff:     handoffText,
 		HandoffPath: handoffPath,
 		DesignPath:  design.Path,
 	})

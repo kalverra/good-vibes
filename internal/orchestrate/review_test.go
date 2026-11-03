@@ -58,6 +58,62 @@ verdict: changes
 	assert.Equal(t, []string{"tests fail", "docs missing"}, verdict.Blockers)
 	assert.Equal(t, []string{"naming"}, verdict.Nits)
 
+	wrapped := writeTestFile(t, filepath.Join(dir, "wrapped.md"), `---
+verdict: changes
+---
+# Review
+
+- blocker: tests fail because the fixture
+  is missing from testdata
+  and the helper panics
+- nit: rename the helper to be
+  clearer
+`)
+	verdict, err = ParseVerdict(wrapped, "fallback")
+	require.NoError(t, err)
+	assert.Equal(t, []string{
+		"tests fail because the fixture is missing from testdata and the helper panics",
+	}, verdict.Blockers)
+	assert.Equal(t, []string{"rename the helper to be clearer"}, verdict.Nits)
+
+	stopped := writeTestFile(t, filepath.Join(dir, "stopped.md"), `---
+verdict: changes
+---
+- blocker: stops at a blank line
+  kept
+
+  dropped after blank
+- nit: stops at a heading
+  kept
+# Heading
+  dropped after heading
+- nit: stops at the next bullet
+  first
+- blocker: second finding
+  continues
+- nit: stops at a fence
+  kept
+~~~text
+  dropped inside fence
+~~~
+- nit: stops at a plus bullet
+  kept
++ plain bullet
+  dropped after plus
+`)
+	verdict, err = ParseVerdict(stopped, "fallback")
+	require.NoError(t, err)
+	assert.Equal(t, []string{
+		"stops at a blank line kept",
+		"second finding continues",
+	}, verdict.Blockers)
+	assert.Equal(t, []string{
+		"stops at a heading kept",
+		"stops at the next bullet first",
+		"stops at a fence kept",
+		"stops at a plus bullet kept",
+	}, verdict.Nits)
+
 	blockedApproval := writeTestFile(t, filepath.Join(dir, "blocked.md"), `---
 verdict: approve
 ---
@@ -152,6 +208,7 @@ func TestRenderWorkerAndReviewer(t *testing.T) {
 	assert.Contains(t, worker, "changes/rate-limit-api/design.md")
 	assert.Contains(t, worker, "Traffic spikes.")
 	assert.Contains(t, worker, "phase notes")
+	assert.Contains(t, worker, "Run only targeted package tests")
 
 	reviewer := renderReviewer(reviewerPrompt{
 		Slug:        "rate-limit-api",
@@ -173,6 +230,93 @@ func TestRenderWorkerAndReviewer(t *testing.T) {
 	assert.Contains(t, reviewer, "/tmp/review.md")
 	assert.Contains(t, reviewer, "verdict: approve")
 	assert.Contains(t, reviewer, "blocker")
+	assert.Contains(t, reviewer, "Do not run git diff, git log, or git status")
+	assert.Contains(t, reviewer, "Do not re-run tests or linters")
+	assert.Contains(t, reviewer, "indented continuation lines")
+}
+
+func TestRenderOmitsResumedContext(t *testing.T) {
+	t.Parallel()
+	worker := renderWorker(workerPrompt{
+		Slug:       "rate-limit-api",
+		Mode:       "balanced",
+		Phase:      phaseOne(),
+		Task:       taskOne(),
+		TaskIndex:  1,
+		Global:     1,
+		Feedback:   "fix the test",
+		DesignPath: "changes/rate-limit-api/design.md",
+	})
+	assert.NotContains(t, worker, "## Proposal")
+	assert.NotContains(t, worker, "## Design")
+	assert.NotContains(t, worker, "## Latest handoff")
+	assert.Contains(t, worker, "## Feedback from the last attempt")
+	assert.Contains(t, worker, "changes/rate-limit-api/design.md")
+
+	reviewer := renderReviewer(reviewerPrompt{
+		Slug:        "rate-limit-api",
+		Mode:        "balanced",
+		Reviewer:    "claude:top",
+		Number:      1,
+		Task:        "First task",
+		Diff:        "+package main",
+		Verify:      "ok",
+		DesignPath:  "changes/rate-limit-api/design.md",
+		VerdictPath: "/tmp/review.md",
+	})
+	assert.NotContains(t, reviewer, "## Proposal")
+	assert.NotContains(t, reviewer, "## Design")
+	assert.Contains(t, reviewer, "The design lives at changes/rate-limit-api/design.md")
+	assert.Contains(t, reviewer, "## Verdict")
+
+	handoff := renderHandoff(handoffPrompt{
+		Slug:        "rate-limit-api",
+		Mode:        "balanced",
+		Phase:       phaseOne(),
+		HandoffPath: "changes/rate-limit-api/handoffs/phase-1.md",
+		DesignPath:  "changes/rate-limit-api/design.md",
+	})
+	assert.NotContains(t, handoff, "## Proposal")
+	assert.NotContains(t, handoff, "## Design")
+	assert.NotContains(t, handoff, "## Latest handoff before this phase")
+
+	handoffReview := renderHandoffReview(handoffReviewPrompt{
+		Slug:        "rate-limit-api",
+		Mode:        "balanced",
+		Reviewer:    "claude:top",
+		Number:      1,
+		Phase:       phaseOne(),
+		DesignPath:  "changes/rate-limit-api/design.md",
+		VerdictPath: "/tmp/handoff-review.md",
+	})
+	assert.NotContains(t, handoffReview, "## Handoff")
+	assert.NotContains(t, handoffReview, "## Proposal")
+	assert.NotContains(t, handoffReview, "## Design")
+	assert.Contains(t, handoffReview, "The design lives at changes/rate-limit-api/design.md")
+	assert.Contains(t, handoffReview, "## Verdict")
+}
+
+func TestRenderWorkerRedactsLaterTasks(t *testing.T) {
+	t.Parallel()
+	phase := change.Phase{Number: 1, Name: "Storage", Tasks: []change.Task{
+		{Text: "First task", Line: 1},
+		{Text: "Second task", Line: 2},
+		{Text: "Third task", Line: 3},
+	}}
+
+	worker := renderWorker(workerPrompt{
+		Slug:      "rate-limit-api",
+		Mode:      "balanced",
+		Phase:     phase,
+		Task:      phase.Tasks[1],
+		TaskIndex: 2,
+		Global:    2,
+	})
+
+	assert.Contains(t, worker, "> - [ ] Second task")
+	assert.Contains(t, worker, "  - [ ] First task", "earlier open tasks stay visible")
+	assert.NotContains(t, worker, "Third task")
+	assert.Contains(t, worker, "(later task — do not implement in this turn)")
 }
 
 func phaseOne() change.Phase {

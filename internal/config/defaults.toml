@@ -34,8 +34,8 @@ mode = ""
 worker_harness = ""
 # edit or yolo. yolo skips the harness's permission checks; opt in deliberately.
 permissions = "edit"
-# phase keeps reviewer sessions for a phase; task starts them fresh per task.
-reviewer_session = "phase"
+# task keeps reviewer sessions for one task; phase keeps them for a whole phase.
+reviewer_session = "task"
 # How a run records approved tasks: checkpoint (hidden refs only), unsigned
 # (also a real unsigned commit), sign (also a signed commit), or none.
 commit = "checkpoint"

@@ -368,7 +368,7 @@ func TestRunApprovesEveryTask(t *testing.T) {
 	handoff := readDesign(t, filepath.Join(worktree, "changes", runSlug, "handoffs", "phase-2.md"))
 	assert.Contains(t, handoff, "## Run log")
 	assert.Contains(t, handoff, "## Reviewer check")
-	assert.Equal(t, 6, fake.reviewerCount(), "each task and each handoff gets a review")
+	assert.Equal(t, 4, fake.reviewerCount(), "each task and each handoff gets a review; Docs: none tasks are skipped")
 
 	transcripts, err := os.ReadDir(filepath.Join(dir, ".good-vibes", "runs", run.ID))
 	require.NoError(t, err)
@@ -379,6 +379,133 @@ func TestRunApprovesEveryTask(t *testing.T) {
 	assert.Contains(t, names, "state.json")
 	assert.Contains(t, strings.Join(names, ","), "worker-p1-t1-r1.log")
 	assert.Contains(t, strings.Join(names, ","), "review-t1-r1-1.md")
+}
+
+func TestRunSkipsDocsNoneTasks(t *testing.T) {
+	t.Parallel()
+	dir, cfg := newRunProject(t)
+	fake := &fakeHarness{}
+
+	run, output, err := startRun(t, dir, cfg, fake, false)
+	require.NoError(t, err, output)
+	assert.Equal(t, orchestrate.Done, run.Status)
+	assert.Contains(t, output, "skipped: no docs needed")
+
+	require.Len(t, run.Checkpoints, 4, "skipped tasks still get a checkpoint")
+	assert.Equal(t, "task-2", run.Checkpoints[1].Name)
+	assert.Equal(t, "task-4", run.Checkpoints[3].Name)
+
+	for _, request := range fake.workerRequests {
+		assert.NotContains(t, request.Prompt, "# Task 2: Docs: none")
+		assert.NotContains(t, request.Prompt, "# Task 4: Docs: none")
+	}
+	for _, request := range fake.reviewerRequests {
+		assert.NotContains(t, request.Prompt, "# Review task: Docs: none")
+	}
+
+	workDesign := readDesign(t, filepath.Join(runWorktree(t, dir), "changes", runSlug, "design.md"))
+	assert.Contains(t, workDesign, "- [x] Docs: none (test)")
+	assert.NotContains(t, workDesign, "- [ ]")
+}
+
+func TestRunSendsStaticDocsOnFirstSessionTurn(t *testing.T) {
+	t.Parallel()
+	dir, cfg := newRunProject(t)
+	fake := &fakeHarness{}
+	firstReview := true
+	fake.onReviewer = func(_ *fakeHarness, path string) error {
+		if !firstReview {
+			return nil
+		}
+		firstReview = false
+		return writeVerdict(path, "changes", "- blocker: the first attempt is wrong")
+	}
+
+	run, output, err := startRun(t, dir, cfg, fake, false)
+	require.NoError(t, err, output)
+	require.Equal(t, orchestrate.Done, run.Status)
+
+	var firstTask, handoff, secondTask *harness.Request
+	for i := range fake.workerRequests {
+		request := &fake.workerRequests[i]
+		switch {
+		case strings.HasPrefix(request.Prompt, "# Task 1: First task"):
+			if firstTask == nil {
+				firstTask = request
+			}
+		case strings.HasPrefix(request.Prompt, "# Finish phase 1"):
+			if handoff == nil {
+				handoff = request
+			}
+		case strings.HasPrefix(request.Prompt, "# Task 3: Second task"):
+			secondTask = request
+		}
+	}
+	require.NotNil(t, firstTask, "the first task ran a worker turn")
+	require.NotNil(t, handoff, "phase 1 ran a handoff turn")
+	require.NotNil(t, secondTask, "phase 2 ran a worker turn")
+
+	assert.Empty(t, firstTask.Session, "the first worker turn starts the conversation")
+	assert.Contains(t, firstTask.Prompt, "## Proposal")
+	assert.Contains(t, firstTask.Prompt, "## Design")
+
+	assert.NotEmpty(t, handoff.Session, "the handoff reuses the worker conversation")
+	assert.NotContains(t, handoff.Prompt, "## Proposal")
+	assert.NotContains(t, handoff.Prompt, "## Design")
+	assert.NotContains(t, handoff.Prompt, "## Latest handoff before this phase")
+
+	assert.Empty(t, secondTask.Session, "a new phase starts a fresh worker conversation")
+	assert.Contains(t, secondTask.Prompt, "## Proposal")
+	assert.Contains(t, secondTask.Prompt, "## Design")
+	assert.Contains(t, secondTask.Prompt, "## Latest handoff")
+}
+
+func TestRunReviewerSessionsAreTaskScoped(t *testing.T) {
+	t.Parallel()
+	dir, cfg := newRunProject(t)
+	fake := &fakeHarness{}
+	firstReview := true
+	fake.onReviewer = func(_ *fakeHarness, path string) error {
+		if !firstReview {
+			return nil
+		}
+		firstReview = false
+		return writeVerdict(path, "changes", "- blocker: the first attempt is wrong")
+	}
+
+	run, output, err := startRun(t, dir, cfg, fake, false)
+	require.NoError(t, err, output)
+	require.Equal(t, orchestrate.Done, run.Status)
+
+	var firstRound, secondRound, secondTask *harness.Request
+	for i := range fake.reviewerRequests {
+		request := &fake.reviewerRequests[i]
+		switch {
+		case strings.HasPrefix(request.Prompt, "# Review task: First task"):
+			if firstRound == nil {
+				firstRound = request
+			} else {
+				secondRound = request
+			}
+		case strings.HasPrefix(request.Prompt, "# Review task: Second task"):
+			secondTask = request
+		}
+	}
+	require.NotNil(t, firstRound, "the first task ran a review")
+	require.NotNil(t, secondRound, "the second round of the first task ran a review")
+	require.NotNil(t, secondTask, "the second task ran a review")
+
+	assert.Empty(t, firstRound.Session, "the first review starts the task's conversation")
+	assert.Contains(t, firstRound.Prompt, "## Proposal")
+	assert.Contains(t, firstRound.Prompt, "## Design")
+
+	assert.NotEmpty(t, secondRound.Session, "the next round reuses the task's conversation")
+	assert.NotContains(t, secondRound.Prompt, "## Proposal")
+	assert.NotContains(t, secondRound.Prompt, "## Design")
+
+	assert.Empty(t, secondTask.Session, "a new task starts a fresh reviewer conversation")
+	assert.Contains(t, secondTask.Prompt, "## Proposal")
+	assert.Contains(t, secondTask.Prompt, "## Design")
 }
 
 func TestRunBlockerThenApprove(t *testing.T) {
@@ -413,7 +540,7 @@ func TestRunNitOnlyApproves(t *testing.T) {
 	assert.Equal(t, orchestrate.Done, run.Status)
 	assert.NotEmpty(t, run.Nits)
 	assert.Contains(t, strings.Join(run.Nits, "\n"), "rename the helper")
-	assert.Equal(t, 6, fake.workerCount(), "nits do not add rounds")
+	assert.Equal(t, 4, fake.workerCount(), "nits do not add rounds and Docs: none tasks are skipped")
 }
 
 func TestRunReportsProgressAndDone(t *testing.T) {
@@ -492,7 +619,7 @@ func TestRunVerifyFailureSendsFeedback(t *testing.T) {
 	run, output, err := startRun(t, dir, cfg, fake, false)
 	require.NoError(t, err, output)
 	assert.Equal(t, orchestrate.Done, run.Status)
-	assert.GreaterOrEqual(t, fake.workerCount(), 6)
+	assert.GreaterOrEqual(t, fake.workerCount(), 5)
 
 	feedback := readDesign(t, filepath.Join(dir, ".good-vibes", "runs", run.ID, "verify-r1.log"))
 	assert.Contains(t, feedback, "$ test -f pass.txt")
@@ -1099,10 +1226,10 @@ func TestRunFollowsPhaseRosterWithoutPicking(t *testing.T) {
 	assert.Equal(t, "phase-one-worker", phaseOne.Model)
 	assert.Equal(t, "phase-two-worker", phaseTwo.Model)
 
-	require.Len(t, fake.reviewerRequests, 6, "each task and handoff gets a review")
+	require.Len(t, fake.reviewerRequests, 4, "each task and handoff gets a review")
 	for i, request := range fake.reviewerRequests {
 		want := "phase-one-reviewer"
-		if i >= 3 {
+		if i >= 2 {
 			want = "phase-two-reviewer"
 		}
 		assert.Equal(t, want, request.Model, "reviewer %d", i+1)

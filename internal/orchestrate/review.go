@@ -53,22 +53,68 @@ func ParseVerdict(path, fallbackReviewer string) (Verdict, error) {
 		reviewer = fallbackReviewer
 	}
 	result := Verdict{Reviewer: reviewer, Path: path}
-	for line := range strings.SplitSeq(string(body), "\n") {
-		line = strings.TrimSpace(line)
-		line = strings.TrimPrefix(line, "- ")
-		line = strings.TrimPrefix(line, "* ")
-		switch {
-		case hasLabel(line, "blocker"):
-			result.Blockers = append(result.Blockers, trimLabel(line, "blocker"))
-		case hasLabel(line, "nit"):
-			result.Nits = append(result.Nits, trimLabel(line, "nit"))
+	inFence := false
+	// current is the finding that indented lines continue. It is nil after any
+	// line that cannot continue a finding.
+	var current *string
+	for raw := range strings.SplitSeq(string(body), "\n") {
+		line := strings.TrimRight(raw, "\r")
+		trimmed := strings.TrimSpace(line)
+		if strings.HasPrefix(trimmed, "```") || strings.HasPrefix(trimmed, "~~~") {
+			inFence = !inFence
+			current = nil
+			continue
 		}
+		if inFence {
+			continue
+		}
+		if trimmed == "" || strings.HasPrefix(trimmed, "#") {
+			current = nil
+			continue
+		}
+		bullet := isBullet(trimmed)
+		if bullet {
+			// A bullet starts a new item, so it cannot continue the last one.
+			current = nil
+		}
+		text := trimmed
+		if bullet {
+			text = strings.TrimSpace(text[2:])
+		}
+		switch {
+		case hasLabel(text, "blocker"):
+			result.Blockers = append(result.Blockers, trimLabel(text, "blocker"))
+			current = &result.Blockers[len(result.Blockers)-1]
+			continue
+		case hasLabel(text, "nit"):
+			result.Nits = append(result.Nits, trimLabel(text, "nit"))
+			current = &result.Nits[len(result.Nits)-1]
+			continue
+		}
+		if current != nil && isIndented(line) {
+			*current += " " + trimmed
+			continue
+		}
+		current = nil
 	}
 	if verdict == "changes" && len(result.Blockers) == 0 {
 		result.Blockers = append(result.Blockers, "reviewer requested changes; see "+path)
 	}
 	result.Approved = verdict == "approve" && len(result.Blockers) == 0
 	return result, nil
+}
+
+// isBullet reports whether a trimmed line starts a Markdown bullet.
+func isBullet(line string) bool {
+	if len(line) < 2 || line[1] != ' ' {
+		return false
+	}
+	return line[0] == '-' || line[0] == '*' || line[0] == '+'
+}
+
+// isIndented reports whether a line starts with a space or a tab.
+func isIndented(line string) bool {
+	return line != "" && (line[0] == ' ' || line[0] == '\t')
 }
 
 // hasLabel reports whether a line starts with a finding label.

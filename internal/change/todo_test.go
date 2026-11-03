@@ -242,6 +242,31 @@ func TestTodoValidate(t *testing.T) {
 	}
 }
 
+func TestTaskIsDocsNone(t *testing.T) {
+	t.Parallel()
+	tests := []struct {
+		name string
+		text string
+		want bool
+	}{
+		{name: "none with reason", text: "Docs: none (internal only)", want: true},
+		{name: "none without reason", text: "Docs: none", want: false},
+		{name: "docs update", text: "Docs: update docs/reference/api.md", want: false},
+		{name: "wrapped none", text: "Docs: none (the parser joined this task\nacross lines)", want: true},
+		{name: "case insensitive", text: "docs: NONE (n/a)", want: true},
+		{name: "leading space", text: "  Docs: none (n/a)  ", want: true},
+		{name: "not a docs task", text: "Add the limit middleware", want: false},
+		{name: "empty", text: "", want: false},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+			task := change.Task{Text: tt.text}
+			assert.Equal(t, tt.want, task.IsDocsNone())
+		})
+	}
+}
+
 func TestSetTaskDone(t *testing.T) {
 	t.Parallel()
 	body := "# Design\n\n## TODO\n\n### Phase 1: One\n- [ ] First\n- [ ] Docs: none (test)\n\n" +
