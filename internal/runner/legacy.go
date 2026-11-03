@@ -6,42 +6,20 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"os"
 	"os/exec"
 	"strconv"
 	"strings"
 	"time"
+
+	"github.com/kalverra/good-vibes/internal/harness"
 )
 
-const (
-	// probeTimeout bounds the check that herdr answers at run setup.
-	probeTimeout = 10 * time.Second
-	// transcriptLines is how much pane output one turn copies to its log.
-	transcriptLines = 400
-)
-
-// Agent states reported by Herdr.
-const (
-	statusIdle    = "idle"
-	statusWorking = "working"
-	statusBlocked = "blocked"
-	statusDone    = "done"
-	statusUnknown = "unknown"
-)
-
-// client is the Herdr CLI surface this package uses. Every command returns a
-// JSON envelope with a result, or an error. Errors may arrive on stderr with a
-// non-zero exit, so the client keeps both streams.
+// client is the legacy herdr CLI surface this package uses. Every command
+// returns a JSON envelope with a result, or an error. Errors may arrive on
+// stderr with a non-zero exit, so the client keeps both streams.
 type client struct {
 	command func(ctx context.Context, args ...string) (stdout, stderr []byte, err error)
-}
-
-// agentInfo is the part of Herdr's agent view this runner uses.
-type agentInfo struct {
-	Name   string `json:"name"`
-	Kind   string `json:"agent"`
-	Status string `json:"agent_status"`
-	Cwd    string `json:"cwd"`
-	Pane   string `json:"pane_id"`
 }
 
 // paneInfo is the part of Herdr's pane view this runner uses.
@@ -73,6 +51,115 @@ type callError struct {
 // Error renders the code and message.
 func (e *callError) Error() string {
 	return e.Code + ": " + e.Message
+}
+
+// legacyHost hosts each role's agent in a pane of the `herdr` terminal
+// multiplexer.
+type legacyHost struct {
+	client   *client
+	parent   string
+	split    string
+	worktree string
+}
+
+// newLegacyHost checks that the process is inside the multiplexer and that the
+// run has a pane to split from.
+func newLegacyHost(opts Options) (*legacyHost, error) {
+	env := environMap(opts.Environ)
+	if env["HERDR_ENV"] != "1" {
+		return nil, errors.New(
+			"implement.runner = herdr needs to run inside Herdr: HERDR_ENV is not 1",
+		)
+	}
+	parent := opts.ParentPane
+	if parent == "" {
+		parent = env["HERDR_PANE_ID"]
+	}
+	if parent == "" {
+		return nil, errors.New("herdr runner needs HERDR_PANE_ID or a parent pane")
+	}
+	split := opts.Split
+	if split == "" {
+		split = "right"
+	}
+	if split != "right" && split != "down" {
+		return nil, fmt.Errorf("herdr split must be right or down, got %q", split)
+	}
+
+	command := &client{command: execCommand}
+	if opts.Command != nil {
+		injected := opts.Command
+		command.command = func(_ context.Context, args ...string) ([]byte, []byte, error) {
+			stdout, err := injected(args...)
+			return stdout, nil, err
+		}
+	}
+	return &legacyHost{
+		client:   command,
+		parent:   parent,
+		split:    split,
+		worktree: opts.Worktree,
+	}, nil
+}
+
+// probe checks that the herdr CLI answers.
+func (h *legacyHost) probe(ctx context.Context) error {
+	_, err := h.client.call(ctx, "agent", "list")
+	return err
+}
+
+// get returns one agent by name. A missing agent is not an error.
+func (h *legacyHost) get(ctx context.Context, name string) (agentInfo, bool, error) {
+	return h.client.getAgent(ctx, name)
+}
+
+// start splits a pane in the run worktree and starts the harness agent in it.
+// A startup dialog keeps the pane and reports the agent as blocked.
+func (h *legacyHost) start(
+	ctx context.Context,
+	name string,
+	cmd harness.Command,
+	harnessName string,
+) (agentInfo, error) {
+	pane, err := h.client.splitPane(ctx, h.parent, h.split, h.worktree)
+	if err != nil {
+		return agentInfo{}, fmt.Errorf("create a pane for %s: %w", name, err)
+	}
+	info, err := h.client.startAgent(ctx, name, harnessName, pane, cmd.Args)
+	if err != nil {
+		var apiErr *callError
+		if errors.As(err, &apiErr) && apiErr.Code == "agent_not_ready" {
+			// Herdr keeps the agent and its pane. It is showing a startup
+			// dialog, which a person answers like any other blocked turn.
+			return agentInfo{
+				Name:   name,
+				Kind:   harnessName,
+				Pane:   pane,
+				Status: statusBlocked,
+			}, nil
+		}
+		_, _ = h.client.call(ctx, "pane", "close", pane)
+		return agentInfo{}, fmt.Errorf("start %s in %s: %w", harnessName, pane, err)
+	}
+	if info.Pane == "" {
+		info.Pane = pane
+	}
+	return info, nil
+}
+
+// prompt submits a turn and waits for the agent to settle or block.
+func (h *legacyHost) prompt(ctx context.Context, name, text string) (agentInfo, error) {
+	return h.client.prompt(ctx, name, text)
+}
+
+// wait waits for a working agent to settle or block.
+func (h *legacyHost) wait(ctx context.Context, name string) (agentInfo, error) {
+	return h.client.waitAgent(ctx, name)
+}
+
+// read returns recent output from an agent's pane.
+func (h *legacyHost) read(ctx context.Context, name string, lines int) (string, error) {
+	return h.client.readAgent(ctx, name, lines)
 }
 
 // call runs one herdr command and returns its decoded result. A herdr API error
@@ -271,6 +358,21 @@ func truncateOutput(data []byte) string {
 		return text
 	}
 	return text[:157] + "..."
+}
+
+// environMap turns KEY=VALUE entries into a map. Later entries win.
+func environMap(environ []string) map[string]string {
+	if environ == nil {
+		environ = os.Environ()
+	}
+	values := make(map[string]string, len(environ))
+	for _, entry := range environ {
+		key, value, ok := strings.Cut(entry, "=")
+		if ok {
+			values[key] = value
+		}
+	}
+	return values
 }
 
 // execCommand runs the herdr binary. The context bounds both the CLI and the

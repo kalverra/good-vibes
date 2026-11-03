@@ -441,6 +441,16 @@ func (r *runner) applyRoles(roles Roles) error {
 	return nil
 }
 
+// runnerReport describes where the Herdr runner puts the worker and reviewers.
+// The desktop app hosts them as sub-agents; the multiplexer splits a pane per
+// role, which is the only shape where the split direction applies.
+func runnerReport(environ []string, split string) string {
+	if herdr.Detect(environ).Kind == herdr.TargetCore {
+		return "runner: herdr (agents as sub-agents of this terminal)"
+	}
+	return fmt.Sprintf("runner: herdr (agent panes split %s)", split)
+}
+
 // resolveAdapters looks up the worker and reviewer adapters.
 func (r *runner) resolveAdapters(cfg config.Config) error {
 	if cfg.Implement.Runner == config.RunnerHerdr && r.turns == nil {
@@ -455,7 +465,7 @@ func (r *runner) resolveAdapters(cfg config.Config) error {
 			return err
 		}
 		r.turns = turns
-		r.report("runner: herdr (agent panes split %s)", cfg.Implement.HerdrSplit)
+		r.report("%s", runnerReport(r.opts.Environ, cfg.Implement.HerdrSplit))
 	}
 
 	worker, err := r.opts.Harness(r.mode.Worker.Harness, harnessOptions(cfg, r.mode.Worker.Harness))

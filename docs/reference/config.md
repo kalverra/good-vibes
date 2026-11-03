@@ -40,9 +40,9 @@ already uses the XDG path, and Windows uses `%AppData%\good-vibes\config.toml`.
 | `implement.permissions` | `edit` | `edit` or `yolo` for the worker |
 | `implement.reviewer_session` | `phase` | `phase` keeps reviewer sessions for a phase; `task` starts fresh ones |
 | `implement.commit` | `checkpoint` | How a run records approved tasks: `checkpoint`, `unsigned`, `sign`, or `none` |
-| `implement.runner` | `headless` | `headless` spawns a child process per turn; `herdr` runs each agent in a pane |
+| `implement.runner` | `headless` | `headless` spawns a child process per turn; `herdr` runs each agent in Herdr |
 | `implement.ui` | `auto` | Run display: `auto`, `dashboard`, or `plain` |
-| `implement.herdr_split` | `right` | Direction for new agent panes: `right` or `down` |
+| `implement.herdr_split` | `right` | Direction for new agent panes in the multiplexer: `right` or `down`; unused by the desktop app |
 | `implement.call_timeout` | `30m` | Limit for one harness turn |
 | `implement.max_run_duration` | `0s` | Limit for a whole run; `0s` means none |
 | `implement.verify` | `[]` | Shell commands the binary runs after each worker turn |
@@ -102,12 +102,13 @@ whole run. Both stop resumably.
 
 `implement.ui` chooses what the terminal shows: `auto` uses the live dashboard on a terminal and plain output otherwise,
 `dashboard` forces the live view, and `plain` streams runner lines and harness output. `--ui` overrides it for one run.
-The Herdr runner always defaults to plain output so its panes stay readable.
+The Herdr runner always defaults to plain output so its agents and the run's output stay readable.
 
-`implement.runner = "herdr"` runs the worker and each reviewer as an interactive agent in a Herdr pane, inside the run
-worktree, instead of spawning child processes. It needs `HERDR_ENV=1`, so start the run inside Herdr. Run a blocked turn
-by answering it in its pane and resuming; the prompt is not sent twice. `herdr_split` chooses the pane direction.
-Supported harnesses are `agy`, `claude`, and `opencode`; `generic` cannot run in a pane. See
+`implement.runner = "herdr"` runs the worker and each reviewer as an interactive agent inside the run worktree instead
+of spawning child processes. In the desktop app they are sub-agents of the run's terminal; in the multiplexer they get a
+pane each. `herdr_split` chooses the pane direction and applies only to the multiplexer. Start the run inside whichever
+Herdr you want to use. Run a blocked turn by answering the agent and resuming; the prompt is not sent twice. Supported
+harnesses are `agy`, `claude`, and `opencode`; `generic` cannot run as an agent. See
 [run inside Herdr](../guides/herdr.md).
 
 ## Commits

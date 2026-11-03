@@ -118,17 +118,17 @@ go test ./internal/herdr/...
 
 ### Phase 2: Put the runner behind a host interface
 
-- [ ] Add the `host` interface and move `client` and pane handling into a legacy host in `internal/runner/legacy.go`
-- [ ] Make `roleAdapter` and `Runner` use `host`; `New` picks the host from the target and keeps today's errors for the
+- [x] Add the `host` interface and move `client` and pane handling into a legacy host in `internal/runner/legacy.go`
+- [x] Make `roleAdapter` and `Runner` use `host`; `New` picks the host from the target and keeps today's errors for the
       legacy path
-- [ ] Run `go test ./internal/runner ./internal/orchestrate` with no test expectation changes
-- [ ] Docs: none (refactor only; behavior is unchanged)
+- [x] Run `go test ./internal/runner ./internal/orchestrate` with no test expectation changes
+- [x] Docs: none (refactor only; behavior is unchanged)
 
 ### Phase 3: Run agents through herdr-core
 
-- [ ] Add the core host in `internal/runner/core.go`: `hc` command, JSON decoding, timeout loop, and status mapping
-- [ ] Add `internal/runner/core_test.go` with a fake `hc` covering start, resume of a live agent, wrong harness, startup
+- [x] Add the core host in `internal/runner/core.go`: `hc` command, JSON decoding, timeout loop, and status mapping
+- [x] Add `internal/runner/core_test.go` with a fake `hc` covering start, resume of a live agent, wrong harness, startup
       dialog, blocked during settle, `not_started`, `error`, timeout check-ins, and transcript reads
-- [ ] Report the core runner at setup in `internal/orchestrate/run.go` without the split direction
-- [ ] Docs: update `docs/guides/herdr.md` for agents as sub-agents, and `docs/reference/config.md` to say `herdr_split`
+- [x] Report the core runner at setup in `internal/orchestrate/run.go` without the split direction
+- [x] Docs: update `docs/guides/herdr.md` for agents as sub-agents, and `docs/reference/config.md` to say `herdr_split`
       applies to the multiplexer only

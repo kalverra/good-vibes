@@ -1,0 +1,454 @@
+package runner
+
+import (
+	"bytes"
+	"context"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"os/exec"
+	"strconv"
+	"strings"
+	"time"
+
+	"github.com/kalverra/good-vibes/internal/harness"
+	"github.com/kalverra/good-vibes/internal/herdr"
+)
+
+// hcCommand runs one hc invocation. Both streams are kept because hc reports
+// its errors as JSON on stderr with a non-zero exit.
+type hcCommand func(ctx context.Context, args ...string) (stdout, stderr []byte, err error)
+
+// coreClient is the herdr-core CLI surface this package uses.
+type coreClient struct {
+	command hcCommand
+}
+
+// coreEnvelope is the shape hc prints for an error.
+type coreEnvelope struct {
+	Error *coreError `json:"error"`
+}
+
+// coreError is one hc API error. The kind separates a missing terminal from a
+// blocked one, which need different handling.
+type coreError struct {
+	Kind    string `json:"kind"`
+	Message string `json:"message"`
+}
+
+// Error renders the kind and message.
+func (e *coreError) Error() string {
+	if e.Kind == "" {
+		return e.Message
+	}
+	return e.Kind + ": " + e.Message
+}
+
+// terminalInfo is the part of `hc get`'s terminal view this runner uses.
+type terminalInfo struct {
+	Address string            `json:"address"`
+	Name    string            `json:"name"`
+	Cwd     string            `json:"cwd"`
+	State   string            `json:"state"`
+	Labels  map[string]string `json:"labels"`
+	Status  *terminalStatus   `json:"status"`
+}
+
+// terminalStatus is the program's own OSC 7501 word.
+type terminalStatus struct {
+	State string `json:"state"`
+}
+
+// sendResult is the body of `hc send --wait --json`.
+type sendResult struct {
+	Wait *waitResult `json:"wait"`
+}
+
+// waitResult is one `hc wait --json` reply. ended false is a check-in, not the
+// end of the turn.
+type waitResult struct {
+	Ended    bool   `json:"ended"`
+	Reason   string `json:"reason"`
+	Status   string `json:"status"`
+	Terminal string `json:"terminal"`
+}
+
+// coreHost hosts each role's agent as a child terminal of the run terminal in
+// the Herdr desktop app. Children appear as sub-agents in the run's tab.
+type coreHost struct {
+	client   *coreClient
+	terminal string
+	worktree string
+	runID    string
+}
+
+// newCoreHost builds the desktop-app host for one run.
+func newCoreHost(opts Options, target herdr.Target) (*coreHost, error) {
+	if target.Terminal == "" {
+		return nil, errors.New("herdr runner: the Herdr desktop app terminal is not set")
+	}
+	command := hcCommand(execHC)
+	if opts.CoreCommand != nil {
+		command = opts.CoreCommand
+	}
+	return &coreHost{
+		client:   &coreClient{command: command},
+		terminal: target.Terminal,
+		worktree: opts.Worktree,
+		runID:    opts.RunID,
+	}, nil
+}
+
+// probe checks that hc answers for the run's terminal.
+func (h *coreHost) probe(ctx context.Context) error {
+	_, err := h.client.call(ctx, "get", h.terminal, "--json")
+	return err
+}
+
+// get returns one agent by name. A missing or finished terminal is not found.
+func (h *coreHost) get(ctx context.Context, name string) (agentInfo, bool, error) {
+	args := []string{"get", name, "--json"}
+	data, err := h.client.call(ctx, args...)
+	if err != nil {
+		var apiErr *coreError
+		if errors.As(err, &apiErr) && apiErr.Kind == "not_found" {
+			return agentInfo{}, false, nil
+		}
+		return agentInfo{}, false, fmt.Errorf("look up agent %s: %w", name, err)
+	}
+	var terminal terminalInfo
+	if err := decodeHC(args, data, &terminal); err != nil {
+		return agentInfo{}, false, err
+	}
+	if terminal.State != "live" {
+		return agentInfo{}, false, nil
+	}
+	info := h.info(name, terminal)
+	if info.Status == statusError {
+		return agentInfo{}, false, fmt.Errorf(
+			"agent %s reported an error; inspect it and resume",
+			name,
+		)
+	}
+	return info, true, nil
+}
+
+// start runs the harness as a named child of the run terminal. No task is
+// passed: the prompt stays in prompt, so a startup dialog is handled first.
+func (h *coreHost) start(
+	ctx context.Context,
+	name string,
+	cmd harness.Command,
+	harnessName string,
+) (agentInfo, error) {
+	if cmd.Bin == "" {
+		return agentInfo{}, fmt.Errorf("start %s as %s: no command", harnessName, name)
+	}
+	args := []string{
+		"run", "--bg", "--json",
+		"--name", name,
+		"--cwd", h.worktree,
+		"--label", "gv.run=" + h.runID,
+		"--label", "gv.harness=" + harnessName,
+		"--", cmd.Bin,
+	}
+	args = append(args, cmd.Args...)
+	data, err := h.client.call(ctx, args...)
+	if err != nil {
+		return agentInfo{}, fmt.Errorf("start %s as %s: %w", harnessName, name, err)
+	}
+	var terminal terminalInfo
+	if err := decodeHC([]string{"run"}, data, &terminal); err != nil {
+		return agentInfo{}, err
+	}
+	info := h.info(name, terminal)
+	if info.Kind == "" {
+		info.Kind = harnessName
+	}
+	if info.Cwd == "" {
+		info.Cwd = h.worktree
+	}
+
+	// The run reply says the terminal exists; a second read carries the status
+	// a startup dialog reports.
+	live, ok, err := h.get(ctx, name)
+	if err != nil {
+		return agentInfo{}, err
+	}
+	if ok {
+		info = live
+		if info.Kind == "" {
+			info.Kind = harnessName
+		}
+	}
+	return info, nil
+}
+
+// prompt submits a turn and waits for the agent to settle or block.
+func (h *coreHost) prompt(ctx context.Context, name, text string) (agentInfo, error) {
+	args := []string{"send", "--wait", "--json"}
+	if timeout := hcTimeout(ctx); timeout != "" {
+		args = append(args, "--timeout", timeout)
+	}
+	args = append(args, name, text)
+	data, err := h.client.call(ctx, args...)
+	if err != nil {
+		var apiErr *coreError
+		if errors.As(err, &apiErr) && apiErr.Kind == "blocked" {
+			// The prompt never reached the agent, so this is not a blocked
+			// turn to resume: stop and tell the person to answer the dialog.
+			return agentInfo{}, fmt.Errorf(
+				"agent %s is blocked; answer it, then resume: %w",
+				name,
+				err,
+			)
+		}
+		return agentInfo{}, err
+	}
+	var sent sendResult
+	if err := decodeHC([]string{"send"}, data, &sent); err != nil {
+		return agentInfo{}, err
+	}
+	if sent.Wait == nil {
+		return h.currentStatus(ctx, name)
+	}
+	return h.waitLoop(ctx, name, *sent.Wait)
+}
+
+// wait waits for a working agent to settle or block.
+func (h *coreHost) wait(ctx context.Context, name string) (agentInfo, error) {
+	result, err := h.waitOnce(ctx, name)
+	if err != nil {
+		return agentInfo{}, err
+	}
+	return h.waitLoop(ctx, name, result)
+}
+
+// waitLoop follows check-in replies until the turn ends or the context runs
+// out of time.
+func (h *coreHost) waitLoop(
+	ctx context.Context,
+	name string,
+	wait waitResult,
+) (agentInfo, error) {
+	for {
+		info, done, err := h.finishWait(ctx, name, wait)
+		if done {
+			return info, err
+		}
+		if err := ctx.Err(); err != nil {
+			return agentInfo{}, err
+		}
+		next, err := h.waitOnce(ctx, name)
+		if err != nil {
+			return agentInfo{}, err
+		}
+		wait = next
+	}
+}
+
+// waitOnce asks hc to check in on one turn.
+func (h *coreHost) waitOnce(ctx context.Context, name string) (waitResult, error) {
+	args := []string{"wait", name, "--json"}
+	if timeout := hcTimeout(ctx); timeout != "" {
+		args = append(args, "--timeout", timeout)
+	}
+	data, err := h.client.call(ctx, args...)
+	if err != nil {
+		return waitResult{}, err
+	}
+	var wait waitResult
+	if err := decodeHC([]string{"wait"}, data, &wait); err != nil {
+		return waitResult{}, err
+	}
+	return wait, nil
+}
+
+// finishWait maps one wait reply. done is false for a timeout check-in.
+func (h *coreHost) finishWait(
+	ctx context.Context,
+	name string,
+	wait waitResult,
+) (agentInfo, bool, error) {
+	if wait.Reason == "not_started" {
+		info, err := h.notStarted(ctx, name)
+		return info, true, err
+	}
+	if !wait.Ended {
+		return agentInfo{}, false, nil
+	}
+	status := strings.TrimSpace(wait.Status)
+	if status == "" {
+		if wait.Reason == "exit" {
+			return agentInfo{}, true, fmt.Errorf(
+				"agent %s exited before it settled; inspect it and resume",
+				name,
+			)
+		}
+		return agentInfo{}, true, fmt.Errorf(
+			"agent %s did not report a status; inspect it and resume",
+			name,
+		)
+	}
+	if status == statusError {
+		return agentInfo{}, true, fmt.Errorf(
+			"agent %s reported an error; inspect it and resume",
+			name,
+		)
+	}
+	return agentInfo{Name: name, Status: status, Pane: wait.Terminal}, true, nil
+}
+
+// notStarted reads the current status after a prompt that never started. A
+// first-turn dialog is a block; anything else is an error.
+func (h *coreHost) notStarted(ctx context.Context, name string) (agentInfo, error) {
+	info, ok, err := h.get(ctx, name)
+	if err != nil {
+		return agentInfo{}, err
+	}
+	if ok && info.Status == statusBlocked {
+		return info, nil
+	}
+	return agentInfo{}, fmt.Errorf(
+		"agent %s did not start the turn; inspect it and resume",
+		name,
+	)
+}
+
+// currentStatus reads an agent's state after a send that returned no wait.
+func (h *coreHost) currentStatus(ctx context.Context, name string) (agentInfo, error) {
+	info, ok, err := h.get(ctx, name)
+	if err != nil {
+		return agentInfo{}, err
+	}
+	if !ok {
+		return agentInfo{}, fmt.Errorf("agent %s disappeared after the prompt", name)
+	}
+	return info, nil
+}
+
+// read returns recent output from the agent's terminal. hc prints this as text
+// rather than JSON, so it is returned as-is.
+func (h *coreHost) read(ctx context.Context, name string, lines int) (string, error) {
+	stdout, stderr, err := h.client.command(
+		ctx,
+		"read", name,
+		"--lines", strconv.Itoa(lines),
+	)
+	if apiErr := coreErrorEnvelope(stderr); apiErr != nil {
+		return "", apiErr
+	}
+	if err != nil {
+		message := strings.TrimSpace(string(stderr))
+		if message == "" {
+			message = strings.TrimSpace(string(stdout))
+		}
+		if message == "" {
+			return "", fmt.Errorf("hc read: %w", err)
+		}
+		return "", fmt.Errorf("hc read: %w: %s", err, message)
+	}
+	return string(stdout), nil
+}
+
+// info maps a terminal onto the runner's shared agent view. Kind comes from the
+// label the agent started with, so a wrong harness is still rejected.
+func (h *coreHost) info(name string, terminal terminalInfo) agentInfo {
+	info := agentInfo{
+		Name: name,
+		Cwd:  terminal.Cwd,
+		Pane: terminal.Address,
+	}
+	if info.Name == "" {
+		info.Name = terminal.Name
+	}
+	if terminal.Labels != nil {
+		info.Kind = terminal.Labels["gv.harness"]
+	}
+	if terminal.Status != nil {
+		info.Status = strings.TrimSpace(terminal.Status.State)
+	}
+	return info
+}
+
+// call runs one hc command and returns its JSON body. An error can arrive on
+// either stream, with or without a non-zero exit.
+func (c *coreClient) call(ctx context.Context, args ...string) ([]byte, error) {
+	stdout, stderr, runErr := c.command(ctx, args...)
+	for _, data := range [][]byte{stdout, stderr} {
+		data = bytes.TrimSpace(data)
+		if len(data) == 0 {
+			continue
+		}
+		var env coreEnvelope
+		if json.Unmarshal(data, &env) != nil {
+			continue
+		}
+		if env.Error != nil {
+			return nil, env.Error
+		}
+		if runErr == nil {
+			return data, nil
+		}
+	}
+	if runErr != nil {
+		message := strings.TrimSpace(string(stderr))
+		if message == "" {
+			message = truncateOutput(stdout)
+		}
+		if message == "" {
+			return nil, fmt.Errorf("hc %s: %w", commandLabel(args), runErr)
+		}
+		return nil, fmt.Errorf("hc %s: %w: %s", commandLabel(args), runErr, message)
+	}
+	return nil, fmt.Errorf(
+		"hc %s: expected a JSON result, got %q",
+		commandLabel(args),
+		truncateOutput(stdout),
+	)
+}
+
+// decodeHC decodes one reply and names the command when a field changes.
+func decodeHC(args []string, data []byte, target any) error {
+	if err := json.Unmarshal(data, target); err != nil {
+		return fmt.Errorf("hc %s: decode result: %w", commandLabel(args), err)
+	}
+	return nil
+}
+
+// coreErrorEnvelope returns an hc API error from a stream, if it holds one.
+func coreErrorEnvelope(data []byte) *coreError {
+	data = bytes.TrimSpace(data)
+	if len(data) == 0 {
+		return nil
+	}
+	var env coreEnvelope
+	_ = json.Unmarshal(data, &env)
+	return env.Error
+}
+
+// hcTimeout turns a context deadline into hc's seconds check-in. No deadline
+// keeps hc's own default.
+func hcTimeout(ctx context.Context) string {
+	deadline, ok := ctx.Deadline()
+	if !ok {
+		return ""
+	}
+	remaining := time.Until(deadline)
+	if remaining <= 0 {
+		return "1"
+	}
+	seconds := max(int((remaining+time.Second-1)/time.Second), 1)
+	return strconv.Itoa(seconds)
+}
+
+// execHC runs the hc binary. The context bounds both the CLI and the wait it
+// performs.
+func execHC(ctx context.Context, args ...string) ([]byte, []byte, error) {
+	cmd := exec.CommandContext(ctx, "hc", args...) //nolint:gosec // fixed binary and constructed args
+	var stdout, stderr bytes.Buffer
+	cmd.Stdout = &stdout
+	cmd.Stderr = &stderr
+	err := cmd.Run()
+	return stdout.Bytes(), stderr.Bytes(), err
+}

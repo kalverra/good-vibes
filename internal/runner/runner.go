@@ -9,17 +9,61 @@ import (
 	"errors"
 	"fmt"
 	"io"
-	"os"
 	"path/filepath"
 	"strings"
 	"sync"
+	"time"
 
 	"github.com/kalverra/good-vibes/internal/harness"
+	"github.com/kalverra/good-vibes/internal/herdr"
 )
+
+const (
+	// probeTimeout bounds the check that Herdr answers at run setup.
+	probeTimeout = 10 * time.Second
+	// transcriptLines is how much terminal output one turn copies to its log.
+	transcriptLines = 400
+)
+
+// Agent states reported by Herdr.
+const (
+	statusIdle    = "idle"
+	statusWorking = "working"
+	statusBlocked = "blocked"
+	statusDone    = "done"
+	statusError   = "error"
+	statusUnknown = "unknown"
+)
+
+// agentInfo is the part of Herdr's agent view this runner uses.
+type agentInfo struct {
+	Name   string `json:"name"`
+	Kind   string `json:"agent"`
+	Status string `json:"agent_status"`
+	Cwd    string `json:"cwd"`
+	Pane   string `json:"pane_id"`
+}
+
+// host is the Herdr surface a runner uses to host one agent per role. The
+// desktop app and the legacy multiplexer each provide an implementation.
+type host interface {
+	// probe checks that the Herdr CLI answers at run setup.
+	probe(ctx context.Context) error
+	// get returns one agent by name. A missing agent is not an error.
+	get(ctx context.Context, name string) (agentInfo, bool, error)
+	// start hosts the command as the named agent and returns its first state.
+	start(ctx context.Context, name string, cmd harness.Command, harnessName string) (agentInfo, error)
+	// prompt submits a turn and waits for the agent to settle or block.
+	prompt(ctx context.Context, name, text string) (agentInfo, error)
+	// wait waits for a working agent to settle or block.
+	wait(ctx context.Context, name string) (agentInfo, error)
+	// read returns recent output from the agent's terminal.
+	read(ctx context.Context, name string, lines int) (string, error)
+}
 
 // Options configures a Herdr runner for one run.
 type Options struct {
-	// Worktree is the run worktree. Agent panes start in this directory.
+	// Worktree is the run worktree. Agents start in this directory.
 	Worktree string
 	// RunID names the agents, so a resumed process finds its panes.
 	RunID string
@@ -27,11 +71,16 @@ type Options struct {
 	ParentPane string
 	// Split is "right" or "down" for new agent panes.
 	Split string
-	// Environ supplies HERDR_ENV and HERDR_PANE_ID. Nil reads os.Environ.
+	// Environ supplies the Herdr variables that pick the target and the pane
+	// to split. Nil reads os.Environ.
 	Environ []string
 	// Command runs one herdr invocation and returns its stdout. Nil execs the
 	// herdr binary. Tests inject a fake.
 	Command func(args ...string) ([]byte, error)
+	// CoreCommand runs one hc invocation and returns both streams, because hc
+	// can report an error as JSON on stderr with a non-zero exit. Nil execs the
+	// hc binary. Tests inject a fake.
+	CoreCommand func(ctx context.Context, args ...string) (stdout, stderr []byte, err error)
 	// Stderr receives warnings that do not fail a turn. Nil is silent.
 	Stderr io.Writer
 }
@@ -39,9 +88,7 @@ type Options struct {
 // Runner owns the Herdr calls for one run. Each wrapped adapter is one role.
 type Runner struct {
 	opts      Options
-	client    *client
-	parent    string
-	split     string
+	host      host
 	worktree  string
 	warned    bool
 	warnMutex sync.Mutex
@@ -56,47 +103,38 @@ func New(opts Options) (*Runner, error) {
 	if opts.Worktree == "" {
 		return nil, errors.New("herdr runner needs a worktree")
 	}
-	env := environMap(opts.Environ)
-	if env["HERDR_ENV"] != "1" {
-		return nil, errors.New(
-			"implement.runner = herdr needs to run inside Herdr: HERDR_ENV is not 1",
-		)
-	}
-	parent := opts.ParentPane
-	if parent == "" {
-		parent = env["HERDR_PANE_ID"]
-	}
-	if parent == "" {
-		return nil, errors.New("herdr runner needs HERDR_PANE_ID or a parent pane")
-	}
-	split := opts.Split
-	if split == "" {
-		split = "right"
-	}
-	if split != "right" && split != "down" {
-		return nil, fmt.Errorf("herdr split must be right or down, got %q", split)
-	}
-
-	client := &client{command: execCommand}
-	if opts.Command != nil {
-		command := opts.Command
-		client.command = func(_ context.Context, args ...string) ([]byte, []byte, error) {
-			stdout, err := command(args...)
-			return stdout, nil, err
-		}
+	target := herdr.Detect(opts.Environ)
+	h, err := newHost(opts, target)
+	if err != nil {
+		return nil, err
 	}
 	ctx, cancel := context.WithTimeout(context.Background(), probeTimeout)
 	defer cancel()
-	if _, err := client.call(ctx, "agent", "list"); err != nil {
-		return nil, fmt.Errorf("herdr runner: the herdr CLI is not usable: %w", err)
+	if err := h.probe(ctx); err != nil {
+		return nil, fmt.Errorf("herdr runner: the %s is not usable: %w", targetCLI(target), err)
 	}
 	return &Runner{
 		opts:     opts,
-		client:   client,
-		parent:   parent,
-		split:    split,
+		host:     h,
 		worktree: opts.Worktree,
 	}, nil
+}
+
+// newHost picks the Herdr the run sits in. The desktop app hosts agents through
+// herdr-core; every other target keeps the multiplexer's checks and errors.
+func newHost(opts Options, target herdr.Target) (host, error) {
+	if target.Kind == herdr.TargetCore {
+		return newCoreHost(opts, target)
+	}
+	return newLegacyHost(opts)
+}
+
+// targetCLI names the CLI a target talks to in setup errors.
+func targetCLI(target herdr.Target) string {
+	if target.Kind == herdr.TargetCore {
+		return "herdr-core CLI (hc)"
+	}
+	return "herdr CLI"
 }
 
 // Wrap returns an adapter that runs the role's turns in one Herdr agent.
@@ -134,7 +172,6 @@ type roleAdapter struct {
 	starter harness.Starter
 	role    string
 	name    string
-	pane    string
 }
 
 // Name renders the role for logs.
@@ -193,10 +230,10 @@ func (a *roleAdapter) settleBeforePrompt(ctx context.Context) error {
 	return nil
 }
 
-// ensure finds the role's agent or creates a pane and starts one. It reports
-// whether the agent was started by this call.
+// ensure finds the role's agent or starts one. It reports whether the agent
+// was started by this call.
 func (a *roleAdapter) ensure(ctx context.Context, req harness.Request) (agentInfo, bool, error) {
-	info, ok, err := a.runner.client.getAgent(ctx, a.name)
+	info, ok, err := a.runner.host.get(ctx, a.name)
 	if err != nil {
 		return agentInfo{}, false, err
 	}
@@ -204,15 +241,9 @@ func (a *roleAdapter) ensure(ctx context.Context, req harness.Request) (agentInf
 		if err := a.checkAgent(info); err != nil {
 			return agentInfo{}, false, err
 		}
-		a.pane = info.Pane
 		return info, false, nil
 	}
 
-	pane, err := a.runner.client.splitPane(ctx, a.runner.parent, a.runner.split, a.runner.worktree)
-	if err != nil {
-		return agentInfo{}, false, fmt.Errorf("create a pane for %s: %w", a.role, err)
-	}
-	a.pane = pane
 	start, err := a.starter.Start(harness.Request{
 		Dir:         req.Dir,
 		Model:       req.Model,
@@ -221,27 +252,11 @@ func (a *roleAdapter) ensure(ctx context.Context, req harness.Request) (agentInf
 		Role:        a.role,
 	})
 	if err != nil {
-		a.closePane(ctx)
 		return agentInfo{}, false, err
 	}
-	info, err = a.runner.client.startAgent(ctx, a.name, a.inner.Name(), pane, start.Args)
+	info, err = a.runner.host.start(ctx, a.name, start, a.inner.Name())
 	if err != nil {
-		var apiErr *callError
-		if errors.As(err, &apiErr) && apiErr.Code == "agent_not_ready" {
-			// Herdr keeps the agent and its pane. It is showing a startup
-			// dialog, which a person answers like any other blocked turn.
-			return agentInfo{
-				Name:   a.name,
-				Kind:   a.inner.Name(),
-				Pane:   pane,
-				Status: statusBlocked,
-			}, true, nil
-		}
-		a.closePane(ctx)
-		return agentInfo{}, false, fmt.Errorf("start %s in %s: %w", a.inner.Name(), pane, err)
-	}
-	if info.Pane == "" {
-		info.Pane = pane
+		return agentInfo{}, false, err
 	}
 	if err := a.checkAgent(info); err != nil {
 		return agentInfo{}, false, err
@@ -296,7 +311,7 @@ func (a *roleAdapter) resume(
 
 // settle waits for a working agent to reach a state that needs no input.
 func (a *roleAdapter) settle(ctx context.Context) (agentInfo, error) {
-	info, err := a.runner.client.waitAgent(ctx, a.name)
+	info, err := a.runner.host.wait(ctx, a.name)
 	if err != nil {
 		return agentInfo{}, fmt.Errorf("wait for %s: %w", a.role, err)
 	}
@@ -313,12 +328,12 @@ func (a *roleAdapter) settle(ctx context.Context) (agentInfo, error) {
 
 // prompt submits the turn and reports whether it settled or blocked.
 func (a *roleAdapter) prompt(ctx context.Context, req harness.Request) error {
-	info, err := a.runner.client.prompt(ctx, a.name, req.Prompt)
+	info, err := a.runner.host.prompt(ctx, a.name, req.Prompt)
 	if err != nil {
 		return fmt.Errorf("prompt %s in %s: %w", a.role, a.name, err)
 	}
 	if info.Status == "" {
-		info, _, err = a.runner.client.getAgent(ctx, a.name)
+		info, _, err = a.runner.host.get(ctx, a.name)
 		if err != nil {
 			return err
 		}
@@ -340,7 +355,7 @@ func (a *roleAdapter) prompt(ctx context.Context, req harness.Request) error {
 
 // finish reads the agent state after a prompt and copies its output.
 func (a *roleAdapter) finish(ctx context.Context, req harness.Request) (harness.Result, error) {
-	info, ok, err := a.runner.client.getAgent(ctx, a.name)
+	info, ok, err := a.runner.host.get(ctx, a.name)
 	if err != nil {
 		return harness.Result{}, err
 	}
@@ -372,7 +387,7 @@ func (a *roleAdapter) transcript(ctx context.Context, req harness.Request) {
 	if req.Stdout == nil {
 		return
 	}
-	text, err := a.runner.client.readAgent(ctx, a.name, transcriptLines)
+	text, err := a.runner.host.read(ctx, a.name, transcriptLines)
 	if err != nil {
 		a.runner.warnOnce("read transcript for %s: %v", a.name, err)
 		return
@@ -381,15 +396,6 @@ func (a *roleAdapter) transcript(ctx context.Context, req harness.Request) {
 		return
 	}
 	_, _ = fmt.Fprintf(req.Stdout, "\n--- herdr agent %s ---\n%s\n", a.name, text)
-}
-
-// closePane is a best-effort cleanup after a failed start.
-func (a *roleAdapter) closePane(ctx context.Context) {
-	if a.pane == "" {
-		return
-	}
-	_, _ = a.runner.client.call(ctx, "pane", "close", a.pane)
-	a.pane = ""
 }
 
 // warnOnce writes one warning per runner.
@@ -443,21 +449,6 @@ func rolePrefix(role string) string {
 		return "a"
 	}
 	return b.String()
-}
-
-// environMap turns KEY=VALUE entries into a map. Later entries win.
-func environMap(environ []string) map[string]string {
-	if environ == nil {
-		environ = os.Environ()
-	}
-	values := make(map[string]string, len(environ))
-	for _, entry := range environ {
-		key, value, ok := strings.Cut(entry, "=")
-		if ok {
-			values[key] = value
-		}
-	}
-	return values
 }
 
 // samePath compares two paths after resolving symlinks when possible.

@@ -120,13 +120,14 @@ inside the worktree's run folder so a harness sandbox allows it; the binary copi
 approved pipeline, and the tail of the activity. Ctrl-C stops the run. When the run finishes or stops, the frame stays
 until a key is pressed.
 
-The Herdr runner needs good-vibes to run inside a Herdr pane (`HERDR_ENV=1`). Agent panes split from the run pane and
-never take focus. `implement.herdr_split` picks `right` or `down`.
+The Herdr runner needs good-vibes to run inside Herdr. In the desktop app, agents are sub-agents of the run's terminal.
+In the multiplexer, agent panes split from the run pane and never take focus, and `implement.herdr_split` picks `right`
+or `down`.
 
-When an interactive agent waits for a permission or a question, the run stops and names the agent. Answer it in its
-pane, then `--resume`. A turn that was already running is settled instead of repeating its prompt. A startup dialog,
-which blocks before the prompt is sent, is answered the same way; the resume sends the prompt then. Panes stay open
-after the run so you can read the last turn.
+When an interactive agent waits for a permission or a question, the run stops and names the agent. Answer it (open it in
+the app, or its pane), then `--resume`. A turn that was already running is settled instead of repeating its prompt. A
+startup dialog, which blocks before the prompt is sent, is answered the same way; the resume sends the prompt then.
+Multiplexer panes stay open after the run so you can read the last turn; desktop-app agents end with the run's terminal.
 
 The `generic` harness has no Herdr agent kind. Use `agy`, `claude`, or `opencode` with `runner = "herdr"`.
 
