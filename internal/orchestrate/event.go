@@ -80,6 +80,10 @@ type Event struct {
 	TaskText  string
 	Round     int
 	MaxRounds int
+	// Lane is the 1-based lane number in a parallel group, or 0 for a
+	// sequential run and integration turns. A display uses it to keep one row
+	// per running lane.
+	Lane int
 
 	// Plan is the change's TODO as the runner last saw it. It is attached to
 	// every event so a display can show the whole run, not only its position.

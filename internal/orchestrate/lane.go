@@ -1,0 +1,1768 @@
+package orchestrate
+
+import (
+	"context"
+	"errors"
+	"fmt"
+	"io"
+	"os"
+	"path/filepath"
+	"strings"
+	"sync"
+	"time"
+
+	"github.com/kalverra/good-vibes/internal/change"
+	"github.com/kalverra/good-vibes/internal/config"
+	"github.com/kalverra/good-vibes/internal/fsx"
+	"github.com/kalverra/good-vibes/internal/gitx"
+	"github.com/kalverra/good-vibes/internal/harness"
+	"github.com/kalverra/good-vibes/internal/herdr"
+	herdrrunner "github.com/kalverra/good-vibes/internal/runner"
+)
+
+// lane is one team's view of a run. A sequential run uses one lane on the run
+// worktree; a parallel run gives each phase its own lane and worktree.
+type lane struct {
+	// r holds the state and services every lane shares: options, roles,
+	// adapters, prompts, the run store, the display, and events.
+	r *runner
+	// state is the lane's position, sessions, pending turn, checkpoints, and
+	// verify result. A sequential lane leaves it nil and uses the run record.
+	state *LaneState
+	// groupIndex is the lane's position in Run.Group.Lanes, or -1 for the
+	// sequential lane.
+	groupIndex int
+	// worktree is the tree this lane edits and verifies.
+	worktree *gitx.Worktree
+	// changes reads and writes the change folder inside the lane's worktree.
+	changes *change.Store
+
+	// roles, worker, reviewers, and turns are a group lane's own lineup and
+	// adapters. A sequential lane leaves them zero and uses the runner's.
+	roles     Roles
+	worker    harness.Adapter
+	reviewers []harness.Adapter
+	turns     *herdrrunner.Runner
+
+	// phaseReview marks a phase review blocker whose fix turn is next. The
+	// sequential lane keeps this on the run record instead.
+	phaseReview bool
+
+	lastVerify VerifyResult
+	// verifyName overrides the verify log name for an integration round, which
+	// is not a task or phase review.
+	verifyName string
+
+	// taskMu guards the active task's and handoff turn's usage, which reviewer
+	// turns update in parallel.
+	taskMu       sync.Mutex
+	taskStarted  time.Time
+	taskUsage    taskUsageTotals
+	handingOff   bool
+	handoffUsage taskUsageTotals
+}
+
+// lane returns the run's single lane. A run without a parallel group works one
+// lane on the run worktree. Tests may build a runner directly, so the lane is
+// created on first use.
+func (r *runner) lane() *lane {
+	if r.seq == nil {
+		r.seq = &lane{r: r, groupIndex: -1, worktree: r.worktree, changes: r.changes}
+	}
+	return r.seq
+}
+
+// groupLane reports whether the lane owns a LaneState instead of the run record.
+func (l *lane) groupLane() bool {
+	return l.state != nil
+}
+
+// laneNumber is the lane's 1-based row in a parallel group, or 0 for the
+// sequential lane. Events carry it so a display can group lane updates.
+func (l *lane) laneNumber() int {
+	if !l.groupLane() {
+		return 0
+	}
+	return l.groupIndex + 1
+}
+
+// phaseNo is the lane's current phase number.
+func (l *lane) phaseNo() int {
+	if l.groupLane() {
+		return l.state.Phase
+	}
+	return l.r.run.Phase
+}
+
+// taskNo is the lane's current task number within its phase.
+func (l *lane) taskNo() int {
+	if l.groupLane() {
+		return l.state.Task
+	}
+	return l.r.run.Task
+}
+
+// roundNo counts attempts at the lane's current task or phase review.
+func (l *lane) roundNo() int {
+	if l.groupLane() {
+		return l.state.Round
+	}
+	return l.r.run.Round
+}
+
+// taskText is the normalized task text the lane started with.
+func (l *lane) taskText() string {
+	if l.groupLane() {
+		return l.state.TaskText
+	}
+	return l.r.run.TaskText
+}
+
+// verifyResult is the lane's last verify result.
+func (l *lane) verifyResult() string {
+	if l.groupLane() {
+		return l.state.Verify
+	}
+	return l.r.run.Verify
+}
+
+// pendingRole is the role whose turn was in flight when the lane stopped.
+func (l *lane) pendingRole() string {
+	if l.groupLane() {
+		return l.state.Pending
+	}
+	return l.r.run.Pending
+}
+
+// sessions are the lane's worker and reviewer conversations.
+func (l *lane) sessions() map[string]string {
+	if l.groupLane() {
+		return l.state.Sessions
+	}
+	return l.r.run.Sessions
+}
+
+// checkpoints are the lane's private snapshots.
+func (l *lane) checkpoints() []Checkpoint {
+	if l.groupLane() {
+		return l.state.Checkpoints
+	}
+	return l.r.run.Checkpoints
+}
+
+// nits are the lane's non-blocking reviewer notes.
+func (l *lane) nits() []string {
+	if l.groupLane() {
+		return l.state.Nits
+	}
+	return l.r.run.Nits
+}
+
+// taskBase is the commit the lane branched from.
+func (l *lane) taskBase() string {
+	if l.groupLane() && l.r.run.Group != nil {
+		return l.r.run.Group.Base
+	}
+	return l.r.run.Base
+}
+
+// branchName is the lane's branch.
+func (l *lane) branchName() string {
+	if l.groupLane() {
+		return l.state.Branch
+	}
+	return l.r.run.Branch
+}
+
+// runID is the run record's id, shared by every lane.
+func (l *lane) runID() string {
+	return l.r.run.ID
+}
+
+// profile names the run's saved profile, shared by every lane.
+func (l *lane) profile() string {
+	return l.r.run.Profile
+}
+
+// lineup is the agent lineup this lane runs.
+func (l *lane) lineup() Roles {
+	if l.groupLane() {
+		return l.roles
+	}
+	return l.r.roles
+}
+
+// maxRounds is the run's round budget, shared by every lane.
+func (l *lane) maxRounds() int {
+	return l.r.roles.MaxRounds
+}
+
+// workerAdapter is the lane's worker harness.
+func (l *lane) workerAdapter() harness.Adapter {
+	if l.groupLane() {
+		return l.worker
+	}
+	return l.r.worker
+}
+
+// reviewerAdapters are the lane's reviewer harnesses.
+func (l *lane) reviewerAdapters() []harness.Adapter {
+	if l.groupLane() {
+		return l.reviewers
+	}
+	return l.r.reviewers
+}
+
+// setTaskNo moves the lane to a task position.
+func (l *lane) setTaskNo(task int) {
+	if l.groupLane() {
+		l.state.Task = task
+		return
+	}
+	l.r.run.Task = task
+}
+
+// setRoundNo sets the lane's attempt count.
+func (l *lane) setRoundNo(round int) {
+	if l.groupLane() {
+		l.state.Round = round
+		return
+	}
+	l.r.run.Round = round
+}
+
+// setTaskText records the normalized text of the task the lane started.
+func (l *lane) setTaskText(text string) {
+	if l.groupLane() {
+		l.state.TaskText = text
+		return
+	}
+	l.r.run.TaskText = text
+}
+
+// setVerify records the lane's last verify result.
+func (l *lane) setVerify(result string) {
+	if l.groupLane() {
+		l.state.Verify = result
+		return
+	}
+	l.r.run.Verify = result
+}
+
+// setPending records the role whose turn was in flight.
+func (l *lane) setPending(role string) {
+	if l.groupLane() {
+		l.state.Pending = role
+		return
+	}
+	l.r.run.Pending = role
+}
+
+// setCheckpoints replaces the lane's private snapshot list.
+func (l *lane) setCheckpoints(checkpoints []Checkpoint) {
+	if l.groupLane() {
+		l.state.Checkpoints = checkpoints
+		return
+	}
+	l.r.run.Checkpoints = checkpoints
+}
+
+// setNits replaces the lane's non-blocking notes.
+func (l *lane) setNits(nits []string) {
+	if l.groupLane() {
+		l.state.Nits = nits
+		return
+	}
+	l.r.run.Nits = nits
+}
+
+// phaseReviewPending reports whether a phase review blocker waits for its fix.
+func (l *lane) phaseReviewPending() bool {
+	if l.groupLane() {
+		return l.phaseReview
+	}
+	return l.r.run.PhaseReview
+}
+
+// setPhaseReviewPending records whether a phase fix turn is next.
+func (l *lane) setPhaseReviewPending(pending bool) {
+	if l.groupLane() {
+		l.phaseReview = pending
+		return
+	}
+	l.r.run.PhaseReview = pending
+}
+
+// save persists this lane's state. A sequential lane saves the run record; a
+// group lane copies its state into the group's lane list first.
+func (l *lane) save() error {
+	if !l.groupLane() {
+		return l.r.save()
+	}
+	return l.r.saveLane(l)
+}
+
+// agentRole names a role's Herdr agent. A group lane adds its phase so two
+// teams with the same lineup do not share a pane.
+func (l *lane) agentRole(role string) string {
+	if l.groupLane() {
+		return fmt.Sprintf("%s-p%d", role, l.phaseNo())
+	}
+	return role
+}
+
+// observe sends one event with this lane's position filled in.
+func (l *lane) observe(kind EventKind, mutate func(*Event)) {
+	l.r.eventMu.Lock()
+	defer l.r.eventMu.Unlock()
+	if l.r.opts.Observer == nil {
+		return
+	}
+	event := Event{
+		Kind:      kind,
+		At:        l.r.opts.Now(),
+		RunID:     l.runID(),
+		Change:    l.r.opts.Slug,
+		Mode:      l.profile(),
+		Phase:     l.phaseNo(),
+		Task:      l.taskNo(),
+		TaskText:  l.taskText(),
+		Round:     l.roundNo(),
+		MaxRounds: l.maxRounds(),
+		Lane:      l.laneNumber(),
+		Plan:      l.r.plan,
+	}
+	if mutate != nil {
+		mutate(&event)
+	}
+	l.r.opts.Observer.Observe(event)
+}
+
+// observePhase sends an event that names a phase.
+func (l *lane) observePhase(kind EventKind, phase change.Phase) {
+	l.observe(kind, func(event *Event) {
+		event.Phase = phase.Number
+		event.PhaseName = phase.Name
+		event.Roles = l.lineup()
+	})
+}
+
+// observeTask sends an event that names the task about to run.
+func (l *lane) observeTask(kind EventKind, phase change.Phase, task change.Task) {
+	l.observe(kind, func(event *Event) {
+		event.Phase = phase.Number
+		event.PhaseName = phase.Name
+		event.TaskText = change.NormalizeTaskText(task.Text)
+		event.Roles = l.lineup()
+	})
+}
+
+// progress sends this lane's position to the display.
+func (l *lane) progress() {
+	l.r.eventMu.Lock()
+	l.r.display.Progress(l.event())
+	l.r.eventMu.Unlock()
+	l.observe(EventProgress, nil)
+}
+
+// event is the display view of the lane.
+func (l *lane) event() herdr.Event {
+	return herdr.Event{
+		Change: l.r.opts.Slug,
+		Run:    l.runID(),
+		Mode:   l.profile(),
+		Phase:  l.phaseNo(),
+		Task:   l.taskNo(),
+		Round:  l.roundNo(),
+	}
+}
+
+// resumePending reports whether a role's last turn was still in flight when
+// the lane stopped.
+func (l *lane) resumePending(role string) bool {
+	return l.r.opts.Resume && l.pendingRole() == role
+}
+
+// clearPending drops a pending turn marker and saves it, so a later crash
+// cannot settle the same turn twice.
+func (l *lane) clearPending(role string) error {
+	if l.pendingRole() != role {
+		return nil
+	}
+	l.setPending("")
+	return l.save()
+}
+
+// stopBlocked records whether the role's prompt was in flight, then stops.
+func (l *lane) stopBlocked(role, agent string, prompted bool) error {
+	if prompted {
+		l.setPending(role)
+	} else if l.pendingRole() == role {
+		l.setPending("")
+	}
+	if err := l.save(); err != nil {
+		return err
+	}
+	target := role
+	if agent != "" {
+		target = fmt.Sprintf("%s in Herdr agent %s", role, agent)
+	}
+	return l.stop(fmt.Sprintf(
+		"%s is blocked; answer it in its pane, then run `good-vibes implement %s --run %s`",
+		target,
+		l.r.opts.Slug,
+		l.runID(),
+	))
+}
+
+// stop marks the lane and run stopped and returns a resumable error.
+func (l *lane) stop(reason string) error {
+	if l.groupLane() {
+		l.state.Status = LaneStopped
+		if err := l.save(); err != nil {
+			return fmt.Errorf("%s (and save failed: %w)", reason, err)
+		}
+	}
+	return l.r.stop(reason)
+}
+
+// stopContext reports why the run context ended.
+func (l *lane) stopContext(ctx context.Context) error {
+	if errors.Is(ctx.Err(), context.DeadlineExceeded) {
+		return l.stop("max_run_duration reached")
+	}
+	return l.stop("canceled")
+}
+
+// lastCheckpointBase is the commit a task review diff starts from, or the run
+// base before the first checkpoint.
+func (l *lane) lastCheckpointBase() string {
+	base := l.taskBase()
+	if len(l.checkpoints()) > 0 {
+		base = l.checkpoints()[len(l.checkpoints())-1].Commit
+	}
+	return base
+}
+
+// phaseStartBase is the commit a phase review diff starts from: the last
+// checkpoint before the phase, or the run base for the first phase.
+func (l *lane) phaseStartBase(phase int) string {
+	base := l.taskBase()
+	for _, checkpoint := range l.checkpoints() {
+		if checkpoint.Phase >= phase {
+			break
+		}
+		base = checkpoint.Commit
+	}
+	return base
+}
+
+// reviewsPerTask reports whether every task gets its own reviewer turn.
+func (l *lane) reviewsPerTask() bool {
+	return l.r.opts.Config.Implement.ReviewCadence != reviewScopePhase
+}
+
+// reviewsPhase reports whether reviewers check the whole phase once.
+func (l *lane) reviewsPhase() bool {
+	return l.r.opts.Config.Implement.ReviewCadence == reviewScopePhase
+}
+
+// task runs one task through worker, verify, review, and approval.
+func (l *lane) task(
+	ctx context.Context,
+	todo *change.Todo,
+	phase change.Phase,
+	task change.Task,
+) error {
+	if l.taskText() == "" {
+		l.setTaskText(change.NormalizeTaskText(task.Text))
+	}
+	if change.NormalizeTaskText(task.Text) != l.taskText() {
+		return l.stop(fmt.Sprintf(
+			"task text changed: started with %q, design now says %q",
+			l.taskText(),
+			change.NormalizeTaskText(task.Text),
+		))
+	}
+	global := globalTask(todo, phase, l.taskNo())
+	l.beginTask()
+	l.observeTask(EventTaskStarted, phase, task)
+
+	// A "Docs: none (...)" task asks for no edits, so approve it without a
+	// worker, verify, or review turn. The approval still ticks the box and
+	// writes the checkpoint.
+	if task.IsDocsNone() {
+		l.r.report("task %d: %s (skipped: no docs needed)", global, task.Text)
+		if err := l.approve(task, phase, global, nil); err != nil {
+			return err
+		}
+		return nil
+	}
+
+	for {
+		if err := ctx.Err(); err != nil {
+			return l.stopContext(ctx)
+		}
+		if l.roundNo() > l.lineup().MaxRounds {
+			return l.stop(fmt.Sprintf(
+				"max rounds (%d) reached for task %d: %s",
+				l.lineup().MaxRounds,
+				global,
+				task.Text,
+			))
+		}
+		l.r.report("task %d, round %d: %s", global, l.roundNo(), task.Text)
+		l.progress()
+		current, _, err := l.readDesign()
+		if err != nil {
+			return err
+		}
+		if err := l.workerTurn(
+			ctx,
+			l.readProposal(),
+			current.Body,
+			phase,
+			task,
+			global,
+			siblingPhases(todo, phase),
+		); err != nil {
+			return err
+		}
+		_, afterTurn, err := l.readDesign()
+		if err != nil {
+			return err
+		}
+		if err := l.checkTaskText(afterTurn, phase); err != nil {
+			return err
+		}
+
+		l.observe(EventVerifyStarted, nil)
+		verification := l.runVerify(ctx, global, reviewScopeTask)
+		l.lastVerify = verification
+		l.observe(EventVerifyDone, func(event *Event) {
+			event.Verify = l.verifyResult()
+		})
+		if !verification.Passed {
+			l.r.report("verify failed: %s", verification.Failed)
+			l.failAttempt(task.Text, verification, nil)
+			if err := l.nextRound(); err != nil {
+				return err
+			}
+			continue
+		}
+
+		var verdicts []Verdict
+		if l.reviewsPerTask() {
+			verdicts, err = l.review(ctx, task, global, verification, l.lastCheckpointBase(), reviewScopeTask)
+			if err != nil {
+				return err
+			}
+		}
+		if len(blockers(verdicts)) > 0 {
+			l.r.report("%d blocker(s); sending the task back", len(blockers(verdicts)))
+			l.failAttempt(task.Text, verification, verdicts)
+			if err := l.nextRound(); err != nil {
+				return err
+			}
+			continue
+		}
+
+		if err := l.approve(task, phase, global, verdicts); err != nil {
+			return err
+		}
+		return nil
+	}
+}
+
+// checkTaskText stops when the worker reworded the current task.
+func (l *lane) checkTaskText(todo *change.Todo, phase change.Phase) error {
+	current, ok := locate(todo, phase.Number, l.taskNo())
+	if !ok {
+		return l.stop(fmt.Sprintf("task %d disappeared from the design", l.taskNo()))
+	}
+	if change.NormalizeTaskText(current.Text) != l.taskText() {
+		return l.stop(fmt.Sprintf(
+			"task text changed during the round: expected %q, design now says %q",
+			l.taskText(),
+			change.NormalizeTaskText(current.Text),
+		))
+	}
+	return nil
+}
+
+// nextRound increments the attempt count and saves.
+func (l *lane) nextRound() error {
+	l.setRoundNo(l.roundNo() + 1)
+	return l.save()
+}
+
+// feedbackName is the feedback file for this lane. Group lanes add the phase so
+// two teams never write the same file.
+func (l *lane) feedbackName() string {
+	if l.groupLane() {
+		return fmt.Sprintf("feedback-p%d.md", l.phaseNo())
+	}
+	return "feedback.md"
+}
+
+// failAttempt writes the feedback the next worker turn reads.
+func (l *lane) failAttempt(task string, verification VerifyResult, verdicts []Verdict) {
+	feedback := mergeFeedback(task, verification, verdicts)
+	path := filepath.Join(l.r.runs.Dir(l.runID()), l.feedbackName())
+	if err := fsx.WriteFile(path, []byte(feedback)); err != nil {
+		l.r.report("warning: write feedback: %v", err)
+	}
+	l.observe(EventFeedback, func(event *Event) {
+		event.Detail = task
+		event.Verify = l.verifyResult()
+		event.Blockers = len(blockers(verdicts))
+		for _, verdict := range verdicts {
+			event.Nits += len(verdict.Nits)
+		}
+	})
+}
+
+// approve ticks the task, saves a checkpoint, and records nits.
+func (l *lane) approve(
+	task change.Task,
+	phase change.Phase,
+	global int,
+	verdicts []Verdict,
+) error {
+	design, _, err := l.readDesign()
+	if err != nil {
+		return err
+	}
+	body, found, err := change.SetTaskDone(design.Body, phase.Number, task.Text, true)
+	if err != nil {
+		return err
+	}
+	if !found {
+		return l.stop(fmt.Sprintf("approved task %d is no longer in the design", global))
+	}
+	if err := fsx.WriteFile(design.Path, []byte(body)); err != nil {
+		return err
+	}
+
+	ref := l.checkpointRef(fmt.Sprintf("task-%d", global))
+	snapshot, err := l.worktree.Snapshot(ref, task.Text)
+	if err != nil {
+		return fmt.Errorf("checkpoint task %d: %w", global, err)
+	}
+	totals := l.taskTotals()
+	l.setCheckpoints(append(l.checkpoints(), Checkpoint{
+		Name:            fmt.Sprintf("task-%d", global),
+		Ref:             snapshot.Ref,
+		Commit:          snapshot.Commit,
+		Tree:            snapshot.Tree,
+		Phase:           phase.Number,
+		PhaseName:       phase.Name,
+		Task:            global,
+		Message:         task.Text,
+		DurationMS:      totals.duration.Milliseconds(),
+		CostUSD:         totals.costUSD,
+		HasCost:         totals.hasCost,
+		InputTokens:     totals.inputTokens,
+		OutputTokens:    totals.outputTokens,
+		CacheReadTokens: totals.cacheReadTokens,
+		At:              l.r.opts.Now().UTC().Format(time.RFC3339),
+	}))
+	for _, verdict := range verdicts {
+		for _, nit := range verdict.Nits {
+			l.setNits(append(l.nits(), fmt.Sprintf("phase %d, task %d: %s", phase.Number, global, nit)))
+		}
+	}
+	l.r.refreshPlan(body)
+	l.clearTaskReviewerSessions()
+
+	if err := l.materialize(); err != nil {
+		return err
+	}
+	_ = os.Remove(filepath.Join(l.r.runs.Dir(l.runID()), l.feedbackName()))
+	if err := l.save(); err != nil {
+		return err
+	}
+	l.clearTask()
+	l.r.report("approved task %d: %s (%s)", global, task.Text, snapshot.Ref)
+	l.observe(EventApproved, func(event *Event) {
+		event.Detail = snapshot.Ref
+		event.Blockers = 0
+		for _, verdict := range verdicts {
+			event.Nits += len(verdict.Nits)
+		}
+	})
+	return nil
+}
+
+// checkpointRef names a lane checkpoint. Group lanes put their refs under a
+// phase folder so teams never share a ref.
+func (l *lane) checkpointRef(name string) string {
+	if l.groupLane() {
+		return fmt.Sprintf("refs/good-vibes/%s/p%d/%s", l.r.opts.Slug, l.phaseNo(), name)
+	}
+	return fmt.Sprintf("refs/good-vibes/%s/%s", l.r.opts.Slug, name)
+}
+
+// materialize writes real commits when implement.commit asks for them.
+// A group lane leaves commits to landing, which writes one per phase.
+func (l *lane) materialize() error {
+	if l.groupLane() {
+		return nil
+	}
+	mode := l.r.opts.Config.Implement.Commit
+	if mode != config.CommitUnsigned && mode != config.CommitSign {
+		return nil
+	}
+	plans, err := CommitPlans(l.r.run, PerTask)
+	if err != nil {
+		return err
+	}
+	sign := mode == config.CommitSign
+	head, err := gitx.New(l.worktree.Dir).Replay(l.branchName(), l.taskBase(), plans, sign)
+	if err != nil {
+		return fmt.Errorf("write commit: %w", err)
+	}
+	l.r.run.BranchHead = head
+	l.r.run.CommitPer = PerTask
+	return nil
+}
+
+// reviewPhase reviews the whole phase under phase cadence and runs fix rounds
+// until reviewers approve or the round limit stops the run.
+func (l *lane) reviewPhase(ctx context.Context, phase change.Phase) error {
+	if !l.reviewsPhase() || len(l.reviewerAdapters()) == 0 {
+		return nil
+	}
+	for {
+		if err := ctx.Err(); err != nil {
+			return l.stopContext(ctx)
+		}
+		if l.roundNo() > l.lineup().MaxRounds {
+			return l.stop(fmt.Sprintf(
+				"max rounds (%d) reached for phase %d: %s",
+				l.lineup().MaxRounds,
+				phase.Number,
+				phase.Name,
+			))
+		}
+		// A saved PhaseReview means the last phase review blocked and its fix
+		// turn is the next step. A fresh phase review sets it only on blockers.
+		if l.phaseReviewPending() {
+			l.r.report("phase %d fix, round %d: %s", phase.Number, l.roundNo(), phase.Name)
+			l.progress()
+			ready, err := l.phaseFixTurn(ctx, phase)
+			if err != nil {
+				return err
+			}
+			if !ready {
+				continue
+			}
+			l.setPhaseReviewPending(false)
+			if err := l.save(); err != nil {
+				return err
+			}
+			continue
+		}
+
+		l.r.report("phase %d review, round %d: %s", phase.Number, l.roundNo(), phase.Name)
+		l.progress()
+		verdicts, err := l.review(
+			ctx,
+			phaseReviewTask(phase),
+			0,
+			l.lastVerify,
+			l.phaseStartBase(phase.Number),
+			reviewScopePhase,
+		)
+		if err != nil {
+			return err
+		}
+		if len(blockers(verdicts)) == 0 {
+			l.recordPhaseNits(phase, verdicts)
+			l.r.report("phase %d review approved", phase.Number)
+			return nil
+		}
+		l.r.report("%d phase blocker(s); starting a fix round", len(blockers(verdicts)))
+		l.failAttempt(phaseReviewLabel(phase), l.lastVerify, verdicts)
+		l.setPhaseReviewPending(true)
+		if err := l.nextRound(); err != nil {
+			return err
+		}
+	}
+}
+
+// phaseFixTurn runs one phase review fix turn and reports whether it is ready
+// for another phase review. A verify failure stays in the fix loop.
+func (l *lane) phaseFixTurn(ctx context.Context, phase change.Phase) (bool, error) {
+	design, todo, err := l.readDesign()
+	if err != nil {
+		return false, err
+	}
+	// A resumed worker conversation already holds these documents.
+	proposal, designText, handoff := l.readProposal(), design.Body, l.latestHandoff()
+	if l.sessions()["worker"] != "" {
+		proposal, designText, handoff = "", "", ""
+	}
+	prompt := renderPhaseFix(phaseFixPrompt{
+		Slug:       l.r.opts.Slug,
+		Phase:      phase,
+		Proposal:   proposal,
+		Design:     designText,
+		Handoff:    handoff,
+		Feedback:   l.feedback(),
+		Verify:     l.r.opts.Config.Implement.Verify,
+		DesignPath: filepath.Join(l.changes.Dir(l.r.opts.Slug), change.DesignFile),
+		Siblings:   siblingPhases(todo, phase),
+	})
+
+	l.beginTask()
+	defer l.clearTask()
+	l.observe(EventWorkerStarted, func(event *Event) {
+		event.Agent = 0
+		event.AgentRole = l.lineup().Worker
+		event.State = AgentWorking
+		event.Detail = fmt.Sprintf("phase %d review fix, round %d", phase.Number, l.roundNo())
+	})
+	if err := l.runWorker(
+		ctx,
+		prompt,
+		fmt.Sprintf("worker-p%d-review-r%d.log", phase.Number, l.roundNo()),
+	); err != nil {
+		return false, err
+	}
+	l.observe(EventWorkerDone, func(event *Event) {
+		event.Agent = 0
+		event.AgentRole = l.lineup().Worker
+		event.State = AgentPassed
+	})
+	if err := l.revertAgentTicks(design.Body, design.Path); err != nil {
+		return false, err
+	}
+	if err := l.restoreBranch(); err != nil {
+		return false, err
+	}
+
+	l.observe(EventVerifyStarted, nil)
+	verification := l.runVerify(ctx, 0, reviewScopePhase)
+	l.lastVerify = verification
+	l.observe(EventVerifyDone, func(event *Event) {
+		event.Verify = l.verifyResult()
+	})
+	if !verification.Passed {
+		l.r.report("verify failed: %s", verification.Failed)
+		l.failAttempt(phaseReviewLabel(phase), verification, nil)
+		if err := l.nextRound(); err != nil {
+			return false, err
+		}
+		return false, nil
+	}
+
+	if err := l.checkpointPhaseFix(phase); err != nil {
+		return false, err
+	}
+	_ = os.Remove(filepath.Join(l.r.runs.Dir(l.runID()), "feedback.md"))
+	after, _, err := l.readDesign()
+	if err != nil {
+		return false, err
+	}
+	l.r.refreshPlan(after.Body)
+	return true, nil
+}
+
+// checkpointPhaseFix records a phase review fix as its own checkpoint on top of
+// the phase's last task.
+func (l *lane) checkpointPhaseFix(phase change.Phase) error {
+	name := fmt.Sprintf("phase-%d-review-%d", phase.Number, l.roundNo())
+	ref := l.checkpointRef(name)
+	message := fmt.Sprintf("Fix phase %d review findings: %s", phase.Number, phase.Name)
+	snapshot, err := l.worktree.Snapshot(ref, message)
+	if err != nil {
+		return fmt.Errorf("checkpoint %s: %w", name, err)
+	}
+	totals := l.taskTotals()
+	l.setCheckpoints(append(l.checkpoints(), Checkpoint{
+		Name:            name,
+		Ref:             snapshot.Ref,
+		Commit:          snapshot.Commit,
+		Tree:            snapshot.Tree,
+		Phase:           phase.Number,
+		PhaseName:       phase.Name,
+		Message:         message,
+		DurationMS:      totals.duration.Milliseconds(),
+		CostUSD:         totals.costUSD,
+		HasCost:         totals.hasCost,
+		InputTokens:     totals.inputTokens,
+		OutputTokens:    totals.outputTokens,
+		CacheReadTokens: totals.cacheReadTokens,
+		At:              l.r.opts.Now().UTC().Format(time.RFC3339),
+	}))
+	return l.materialize()
+}
+
+// recordPhaseNits keeps the final phase review's non-blocking notes.
+func (l *lane) recordPhaseNits(phase change.Phase, verdicts []Verdict) {
+	for _, verdict := range verdicts {
+		for _, nit := range verdict.Nits {
+			l.setNits(append(l.nits(), fmt.Sprintf("phase %d review: %s", phase.Number, nit)))
+		}
+	}
+}
+
+// shouldReviewHandoff reports whether a phase boundary spends reviewer turns.
+// Task-scoped reviewers already checked every task, so a handoff review there
+// mostly rubber-stamps the worker's notes.
+func (l *lane) shouldReviewHandoff() bool {
+	if len(l.reviewerAdapters()) == 0 {
+		return false
+	}
+	return l.r.opts.Config.Implement.ReviewerSession != "task"
+}
+
+// endPhase asks the worker for the handoff and has reviewers check it.
+func (l *lane) endPhase(ctx context.Context, phase change.Phase) error {
+	l.r.report("phase %d done: %s", phase.Number, phase.Name)
+	if err := l.reviewPhase(ctx, phase); err != nil {
+		return err
+	}
+	design, _, err := l.readDesign()
+	if err != nil {
+		return err
+	}
+	l.observePhase(EventHandoffStart, phase)
+	handoffPath := filepath.Join(l.changes.Dir(l.r.opts.Slug), change.HandoffsDir,
+		fmt.Sprintf("phase-%d.md", phase.Number))
+	// A resumed worker conversation already holds these documents.
+	proposalText, designText, handoffText := l.readProposal(), design.Body, l.latestHandoff()
+	if l.sessions()["worker"] != "" {
+		proposalText, designText, handoffText = "", "", ""
+	}
+	prompt := renderHandoff(handoffPrompt{
+		Slug:        l.r.opts.Slug,
+		Phase:       phase,
+		Proposal:    proposalText,
+		Design:      designText,
+		Handoff:     handoffText,
+		HandoffPath: handoffPath,
+		DesignPath:  design.Path,
+	})
+	// The handoff turn runs outside task tracking, so it collects its own usage
+	// and lands on the phase's final checkpoint below.
+	l.beginHandoff()
+	workerErr := l.runWorker(ctx, prompt, fmt.Sprintf("handoff-p%d.log", phase.Number))
+	handoffUsage := l.handoffTotals()
+	l.clearHandoff()
+	if workerErr != nil {
+		return workerErr
+	}
+	if err := l.revertAgentTicks(design.Body, design.Path); err != nil {
+		return err
+	}
+	if err := l.restoreBranch(); err != nil {
+		return err
+	}
+
+	handoff, err := os.ReadFile(handoffPath) //nolint:gosec // run folder path
+	if err != nil {
+		handoff = []byte(fmt.Sprintf(
+			"# Phase %d: %s\n\n## Done\n\nThe worker did not write a handoff.\n",
+			phase.Number,
+			phase.Name,
+		))
+		if err := fsx.WriteFile(handoffPath, handoff); err != nil {
+			return err
+		}
+	}
+	handoff = append(handoff, []byte(l.runLog(phase))...)
+	if err := fsx.WriteFile(handoffPath, handoff); err != nil {
+		return err
+	}
+
+	if l.shouldReviewHandoff() {
+		verdicts, err := l.reviewHandoff(ctx, phase, string(handoff))
+		if err != nil {
+			return err
+		}
+		if len(verdicts) > 0 {
+			handoff = append(handoff, []byte(renderReviewerCheck(verdicts))...)
+			if err := fsx.WriteFile(handoffPath, handoff); err != nil {
+				return err
+			}
+		}
+		for _, verdict := range verdicts {
+			for _, nit := range verdict.Nits {
+				l.setNits(append(l.nits(), fmt.Sprintf("phase %d handoff: %s", phase.Number, nit)))
+			}
+		}
+	}
+	if err := l.checkpointHandoff(phase, handoffUsage); err != nil {
+		return err
+	}
+	if err := l.save(); err != nil {
+		return err
+	}
+	l.observePhase(EventHandoffDone, phase)
+	return nil
+}
+
+// checkpointHandoff folds the handoff and its usage into the phase's last
+// checkpoint, so a replay carries them onto the branch. Without it the final
+// phase's handoff stays only in the worktree.
+func (l *lane) checkpointHandoff(phase change.Phase, handoff taskUsageTotals) error {
+	checkpoints := l.checkpoints()
+	if len(checkpoints) == 0 {
+		return nil
+	}
+	last := &checkpoints[len(checkpoints)-1]
+	if last.Phase != phase.Number {
+		return nil
+	}
+	// The checkpoint covers every task in the phase plus the handoff turn, so
+	// its cost and token counts stay a real slice of run spend.
+	last.CostUSD += handoff.costUSD
+	last.HasCost = last.HasCost || handoff.hasCost
+	last.InputTokens += handoff.inputTokens
+	last.OutputTokens += handoff.outputTokens
+	last.CacheReadTokens += handoff.cacheReadTokens
+	snapshot, err := l.worktree.Snapshot(last.Ref, last.Message)
+	if err != nil {
+		return fmt.Errorf("checkpoint phase %d handoff: %w", phase.Number, err)
+	}
+	last.Commit = snapshot.Commit
+	last.Tree = snapshot.Tree
+	l.setCheckpoints(checkpoints)
+	return l.materialize()
+}
+
+// runLog is the binary's record appended to every phase handoff.
+func (l *lane) runLog(phase change.Phase) string {
+	var checkpoints []string
+	for _, checkpoint := range l.checkpoints() {
+		if checkpoint.Phase == phase.Number {
+			checkpoints = append(checkpoints, checkpoint.Name)
+		}
+	}
+	verifyLine := "passed"
+	if !l.lastVerify.Passed {
+		verifyLine = "failed: " + l.lastVerify.Failed
+	}
+	var b strings.Builder
+	b.WriteString("\n## Run log\n\n")
+	fmt.Fprintf(&b, "- Mode: %s\n", l.profile())
+	fmt.Fprintf(&b, "- Checkpoints: %s\n", strings.Join(checkpoints, ", "))
+	fmt.Fprintf(&b, "- Verify: %s\n", verifyLine)
+	fmt.Fprintf(&b, "- Rounds used: %d of %d\n", l.roundNo(), l.lineup().MaxRounds)
+	if len(l.nits()) > 0 {
+		b.WriteString("- Nits:\n")
+		for _, nit := range l.nits() {
+			fmt.Fprintf(&b, "  - %s\n", nit)
+		}
+	}
+	return b.String()
+}
+
+// readProposal loads the worktree proposal body, or "".
+func (l *lane) readProposal() string {
+	ch, err := l.changes.Get(l.r.opts.Slug)
+	if err != nil {
+		return ""
+	}
+	prop, err := ch.LoadProposal()
+	if err != nil || prop == nil {
+		return ""
+	}
+	return prop.Body
+}
+
+// readDesign loads the worktree design and its TODO.
+func (l *lane) readDesign() (*change.Design, *change.Todo, error) {
+	ch, err := l.changes.Get(l.r.opts.Slug)
+	if err != nil {
+		return nil, nil, err
+	}
+	design, err := ch.LoadDesign()
+	if err != nil {
+		return nil, nil, err
+	}
+	todo, err := design.Todo()
+	if err != nil {
+		return nil, nil, fmt.Errorf("%s: %w", design.Path, err)
+	}
+	return design, todo, nil
+}
+
+// loadTodo loads the design and TODO.
+func (l *lane) loadTodo() (*change.Todo, *change.Design, error) {
+	design, todo, err := l.readDesign()
+	return todo, design, err
+}
+
+// latestHandoff returns the newest handoff body, or "".
+func (l *lane) latestHandoff() string {
+	ch, err := l.changes.Get(l.r.opts.Slug)
+	if err != nil {
+		return ""
+	}
+	handoff, err := ch.LatestHandoff()
+	if err != nil || handoff == nil {
+		return ""
+	}
+	return handoff.Body
+}
+
+// workerTurn runs one worker attempt for a task and undoes forbidden edits.
+func (l *lane) workerTurn(
+	ctx context.Context,
+	proposalBody string,
+	designBody string,
+	phase change.Phase,
+	task change.Task,
+	global int,
+	siblings []change.Phase,
+) error {
+	// A resumed worker conversation already holds these documents. Send them
+	// only when this turn starts the conversation.
+	proposal, design, handoff := proposalBody, designBody, l.latestHandoff()
+	if l.sessions()["worker"] != "" {
+		proposal, design, handoff = "", "", ""
+	}
+	prompt := renderWorker(workerPrompt{
+		Slug:       l.r.opts.Slug,
+		Phase:      phase,
+		Task:       task,
+		TaskIndex:  l.taskNo(),
+		Global:     global,
+		Proposal:   proposal,
+		Design:     design,
+		Handoff:    handoff,
+		Feedback:   l.feedback(),
+		Verify:     l.r.opts.Config.Implement.Verify,
+		DesignPath: filepath.Join(l.changes.Dir(l.r.opts.Slug), change.DesignFile),
+		Siblings:   siblings,
+	})
+	name := fmt.Sprintf("worker-p%d-t%d-r%d.log", phase.Number, global, l.roundNo())
+	l.observe(EventWorkerStarted, func(event *Event) {
+		event.Agent = 0
+		event.AgentRole = l.lineup().Worker
+		event.State = AgentWorking
+		event.Detail = fmt.Sprintf("round %d", l.roundNo())
+	})
+	if err := l.runWorker(ctx, prompt, name); err != nil {
+		return err
+	}
+	l.observe(EventWorkerDone, func(event *Event) {
+		event.Agent = 0
+		event.AgentRole = l.lineup().Worker
+		event.State = AgentPassed
+	})
+	return l.afterTurn(designBody)
+}
+
+// resolveAdapters looks up a group lane's worker and reviewer adapters and
+// starts its Herdr runner when the run uses panes.
+func (l *lane) resolveAdapters(cfg config.Config) error {
+	if cfg.Implement.Runner == config.RunnerHerdr && l.turns == nil {
+		turns, err := herdrrunner.New(herdrrunner.Options{
+			Worktree: l.worktree.Dir,
+			RunID:    l.runID(),
+			Split:    cfg.Implement.HerdrSplit,
+			Environ:  l.r.opts.Environ,
+			Stderr:   l.r.opts.Stderr,
+		})
+		if err != nil {
+			return err
+		}
+		l.turns = turns
+		l.r.report("phase %d %s", l.phaseNo(), runnerReport(l.r.opts.Environ, cfg.Implement.HerdrSplit))
+	}
+
+	worker, err := l.r.opts.Harness(
+		l.roles.Worker.Harness,
+		harnessOptions(cfg, l.roles.Worker.Harness),
+	)
+	if err != nil {
+		return err
+	}
+	worker, err = l.wrapAdapter(worker, l.agentRole("worker"), roleSignature(cfg, l.roles.Worker))
+	if err != nil {
+		return err
+	}
+	l.worker = worker
+	l.r.reportRole(fmt.Sprintf("phase %d worker", l.phaseNo()), l.roles.Worker)
+	reviewers := make([]harness.Adapter, 0, len(l.roles.Reviewers))
+	for i, role := range l.roles.Reviewers {
+		adapter, err := l.r.opts.Harness(role.Harness, harnessOptions(cfg, role.Harness))
+		if err != nil {
+			return err
+		}
+		agent := l.agentRole(fmt.Sprintf("reviewer-%d", i+1))
+		adapter, err = l.wrapAdapter(adapter, agent, roleSignature(cfg, role))
+		if err != nil {
+			return err
+		}
+		l.r.reportRole(fmt.Sprintf("phase %d reviewer", l.phaseNo()), role)
+		reviewers = append(reviewers, adapter)
+	}
+	l.reviewers = reviewers
+	return nil
+}
+
+// wrapAdapter sends a group lane's turns to its own Herdr pane.
+func (l *lane) wrapAdapter(adapter harness.Adapter, role, signature string) (harness.Adapter, error) {
+	if l.turns == nil {
+		return adapter, nil
+	}
+	return l.turns.WrapWith(adapter, role, signature)
+}
+
+// runWorker runs the worker adapter and keeps its session for the phase.
+func (l *lane) runWorker(ctx context.Context, prompt, logName string) error {
+	role := l.lineup().Worker
+	req := harness.Request{
+		Dir:           l.worktree.Dir,
+		Prompt:        prompt,
+		Mode:          harness.Batch,
+		Model:         modelFor(l.r.opts.Config, role),
+		Session:       l.sessions()["worker"],
+		Permissions:   l.workerPermissions(),
+		Role:          "worker",
+		ResumePending: l.resumePending("worker"),
+	}
+	l.observeSession(0, role, l.sessions()["worker"])
+	result, err := l.callHarness(ctx, turn{
+		adapter: l.workerAdapter(),
+		req:     req,
+		role:    "worker",
+		spec:    role,
+		agent:   0,
+		logName: logName,
+		stream:  true,
+	})
+	if err != nil {
+		return l.stop(err.Error())
+	}
+	if result.Blocked {
+		return l.stopBlocked("worker", result.Agent, result.Prompted)
+	}
+	if err := l.clearPending("worker"); err != nil {
+		return err
+	}
+	if result.Session != "" {
+		l.sessions()["worker"] = result.Session
+		l.observeSession(0, role, result.Session)
+	}
+	return nil
+}
+
+// workerPermissions is Edit unless the project opted into yolo.
+func (l *lane) workerPermissions() harness.Permissions {
+	if l.r.opts.Config.Implement.Permissions == "yolo" {
+		return harness.Yolo
+	}
+	return harness.Edit
+}
+
+// afterTurn resets anything the worker did that only the binary may do.
+func (l *lane) afterTurn(designBefore string) error {
+	if err := l.revertAgentTicks(designBefore, filepath.Join(
+		l.changes.Dir(l.r.opts.Slug), change.DesignFile,
+	)); err != nil {
+		return err
+	}
+	return l.restoreBranch()
+}
+
+// revertAgentTicks un-ticks boxes the worker ticked.
+func (l *lane) revertAgentTicks(designBefore, designPath string) error {
+	after, err := os.ReadFile(designPath) //nolint:gosec // worktree file
+	if err != nil {
+		return l.stop(fmt.Sprintf("read design after the turn: %v", err))
+	}
+	body, reverted, err := change.RevertTicks(designBefore, string(after))
+	if err != nil {
+		return l.stop(fmt.Sprintf("design TODO no longer parses: %v", err))
+	}
+	if len(reverted) == 0 {
+		return nil
+	}
+	if err := fsx.WriteFile(designPath, []byte(body)); err != nil {
+		return err
+	}
+	l.r.report("warning: reset %d checkbox(es) the worker ticked: %s",
+		len(reverted), strings.Join(reverted, ", "))
+	return nil
+}
+
+// restoreBranch rewinds a branch the worker moved. The working tree keeps its
+// changes, so no work is lost.
+func (l *lane) restoreBranch() error {
+	expected := ""
+	if !l.groupLane() {
+		expected = l.r.run.BranchHead
+	}
+	if expected == "" {
+		expected = l.taskBase()
+	}
+	head, err := l.worktree.Head()
+	if err != nil {
+		return err
+	}
+	if head == expected {
+		return nil
+	}
+	if err := l.worktree.ResetMixed(expected); err != nil {
+		return l.stop(fmt.Sprintf("reset branch after the worker moved it: %v", err))
+	}
+	l.r.report("warning: the worker moved branch %s; reset to %s and kept the working tree",
+		l.branchName(), shortCommit(expected))
+	return nil
+}
+
+// feedback reads the current feedback file, if any.
+func (l *lane) feedback() string {
+	content, err := os.ReadFile(filepath.Join(l.r.runs.Dir(l.runID()), l.feedbackName()))
+	if err != nil {
+		return ""
+	}
+	return string(content)
+}
+
+// runVerify runs the project's verify commands in the worktree. The task is
+// the global task number, or zero for a phase review fix round.
+func (l *lane) runVerify(ctx context.Context, task int, scope string) VerifyResult {
+	verification := verify(ctx, l.worktree.Dir, l.r.opts.Config.Implement.Verify)
+	if verification.Passed {
+		l.setVerify("passed")
+	} else {
+		l.setVerify("failed: " + verification.Failed)
+	}
+	name := verifyLogName(l.phaseNo(), task, l.roundNo(), scope)
+	if l.verifyName != "" {
+		name = l.verifyName
+	}
+	if err := fsx.WriteFile(
+		filepath.Join(
+			l.r.runs.Dir(l.runID()),
+			name,
+		),
+		[]byte(verification.Output),
+	); err != nil {
+		l.r.report("warning: write verify log: %v", err)
+	}
+	return verification
+}
+
+// review runs every reviewer against the diff since base and returns their
+// verdicts. The scope is the prompt kind, "task" or "phase".
+func (l *lane) review(
+	ctx context.Context,
+	task change.Task,
+	global int,
+	verification VerifyResult,
+	base string,
+	scope string,
+) ([]Verdict, error) {
+	diff, err := l.worktree.DiffSince(base)
+	if err != nil {
+		return nil, err
+	}
+	if strings.TrimSpace(diff) == "" {
+		l.r.report("no changes since the last checkpoint; skipping reviewers")
+		return nil, nil
+	}
+	if verification.Passed && l.r.shouldSkipReview(diff) {
+		l.r.report("review skipped: tests and docs only")
+		l.observe(EventReviewSkipped, func(event *Event) {
+			event.Detail = "tests and docs only"
+		})
+		return nil, nil
+	}
+	preTree, err := l.worktree.Tree()
+	if err != nil {
+		return nil, err
+	}
+	design, _, err := l.readDesign()
+	if err != nil {
+		return nil, err
+	}
+	proposalBody := l.readProposal()
+	designBody := design.Body
+
+	turns := make([]reviewerTurn, 0, len(l.reviewerAdapters()))
+	stem := fmt.Sprintf("review-t%d-r%d", global, l.roundNo())
+	logStem := fmt.Sprintf("review-p%d-t%d-r%d", l.phaseNo(), global, l.roundNo())
+	if scope == reviewScopePhase {
+		stem = fmt.Sprintf("review-p%d-r%d", l.phaseNo(), l.roundNo())
+		logStem = stem
+	}
+	for i, adapter := range l.reviewerAdapters() {
+		role := l.lineup().Reviewers[i]
+		name := fmt.Sprintf("%s-%d.md", stem, i+1)
+		path := filepath.Join(l.worktree.Dir, ".good-vibes", "runs", l.runID(), name)
+		_ = os.Remove(path)
+		sessionKey := l.reviewerSessionKey(i)
+		// A resumed reviewer conversation already holds the proposal, design,
+		// and review context. Send them only when this turn starts it.
+		proposal, designText, reviewContext := "", "", ""
+		if l.sessions()[sessionKey] == "" {
+			proposal, designText, reviewContext = proposalBody, designBody, l.r.prompts.context
+		}
+		prompt, err := renderPrompt(l.r.prompts.reviewer, reviewerPrompt{
+			Slug:        l.r.opts.Slug,
+			Reviewer:    role.String(),
+			Number:      i + 1,
+			Task:        task.Text,
+			Diff:        diff,
+			Verify:      verification.Output,
+			Scope:       scope,
+			Proposal:    proposal,
+			Design:      designText,
+			DesignPath:  design.Path,
+			VerdictPath: path,
+			Context:     reviewContext,
+		})
+		if err != nil {
+			return nil, l.stop(err.Error())
+		}
+		turns = append(turns, reviewerTurn{
+			adapter:     adapter,
+			reviewer:    role.String(),
+			role:        role,
+			roleKey:     fmt.Sprintf("reviewer-%d", i+1),
+			path:        path,
+			archivePath: filepath.Join(l.r.runs.Dir(l.runID()), name),
+			sessionKey:  sessionKey,
+			logName:     fmt.Sprintf("%s-%d.log", logStem, i+1),
+			prompt:      prompt,
+			model:       modelFor(l.r.opts.Config, role),
+		})
+	}
+	verdicts, err := l.runReviewers(ctx, turns)
+	if err != nil {
+		return nil, l.stop(err.Error())
+	}
+	if err := l.checkReviewTree(preTree); err != nil {
+		return nil, err
+	}
+	return verdicts, nil
+}
+
+// reviewHandoff asks reviewers to check the phase handoff.
+func (l *lane) reviewHandoff(
+	ctx context.Context,
+	phase change.Phase,
+	handoff string,
+) ([]Verdict, error) {
+	if len(l.reviewerAdapters()) == 0 {
+		return nil, nil
+	}
+	preTree, err := l.worktree.Tree()
+	if err != nil {
+		return nil, err
+	}
+	design, _, err := l.readDesign()
+	if err != nil {
+		return nil, err
+	}
+	proposalBody := l.readProposal()
+	designBody := design.Body
+
+	turns := make([]reviewerTurn, 0, len(l.reviewerAdapters()))
+	for i, adapter := range l.reviewerAdapters() {
+		role := l.lineup().Reviewers[i]
+		name := fmt.Sprintf("handoff-p%d-%d.md", phase.Number, i+1)
+		path := filepath.Join(l.worktree.Dir, ".good-vibes", "runs", l.runID(), name)
+		_ = os.Remove(path)
+		sessionKey := l.reviewerSessionKey(i)
+		// A resumed reviewer conversation already holds the proposal, design,
+		// and review context. Send them only when this turn starts it.
+		proposal, designText, reviewContext := "", "", ""
+		if l.sessions()[sessionKey] == "" {
+			proposal, designText, reviewContext = proposalBody, designBody, l.r.prompts.context
+		}
+		prompt, err := renderPrompt(l.r.prompts.handoff, handoffReviewPrompt{
+			Slug:        l.r.opts.Slug,
+			Reviewer:    role.String(),
+			Number:      i + 1,
+			Phase:       phase,
+			Proposal:    proposal,
+			Design:      designText,
+			DesignPath:  design.Path,
+			Handoff:     handoff,
+			VerdictPath: path,
+			Context:     reviewContext,
+		})
+		if err != nil {
+			return nil, l.stop(err.Error())
+		}
+		turns = append(turns, reviewerTurn{
+			adapter:     adapter,
+			reviewer:    role.String(),
+			role:        role,
+			roleKey:     fmt.Sprintf("reviewer-%d", i+1),
+			path:        path,
+			archivePath: filepath.Join(l.r.runs.Dir(l.runID()), name),
+			sessionKey:  sessionKey,
+			logName:     fmt.Sprintf("handoff-review-p%d-%d.log", phase.Number, i+1),
+			prompt:      prompt,
+			model:       modelFor(l.r.opts.Config, role),
+		})
+	}
+	verdicts, err := l.runReviewers(ctx, turns)
+	if err != nil {
+		return nil, l.stop(err.Error())
+	}
+	if err := l.checkReviewTree(preTree); err != nil {
+		return nil, err
+	}
+	return verdicts, nil
+}
+
+// runReviewers runs reviewers in parallel and collects their verdicts. Their
+// streams go to transcripts only, so a shared terminal writer is not raced.
+func (l *lane) runReviewers(ctx context.Context, turns []reviewerTurn) ([]Verdict, error) {
+	outcomes := make([]reviewerOutcome, len(turns))
+	for i, turn := range turns {
+		index := i
+		reviewer := turn
+		l.observe(EventReviewStarted, func(event *Event) {
+			event.Agent = index + 1
+			event.AgentRole = reviewer.role
+			event.State = AgentWorking
+			event.Detail = reviewer.reviewer
+		})
+		l.observeSession(index+1, reviewer.role, l.sessions()[reviewer.sessionKey])
+	}
+	var wg sync.WaitGroup
+	for i := range turns {
+		wg.Go(func() {
+			reviewer := turns[i]
+			req := harness.Request{
+				Dir:           l.worktree.Dir,
+				Prompt:        reviewer.prompt,
+				Mode:          harness.Batch,
+				Model:         reviewer.model,
+				Session:       l.sessions()[reviewer.sessionKey],
+				Permissions:   harness.Edit,
+				Role:          reviewer.roleKey,
+				ResumePending: l.resumePending(reviewer.roleKey),
+			}
+			result, err := l.callHarness(ctx, turn{
+				adapter: reviewer.adapter,
+				req:     req,
+				role:    reviewer.roleKey,
+				spec:    reviewer.role,
+				agent:   i + 1,
+				logName: reviewer.logName,
+			})
+			if err != nil {
+				outcomes[i] = reviewerOutcome{err: err}
+				return
+			}
+			if result.Blocked {
+				outcomes[i] = reviewerOutcome{blocked: true, prompted: result.Prompted, agent: result.Agent}
+				return
+			}
+			archiveVerdict(reviewer.path, reviewer.archivePath)
+			verdict := requireVerdict(reviewer.path, reviewer.reviewer)
+			outcomes[i] = reviewerOutcome{verdict: verdict, session: result.Session}
+		})
+	}
+	wg.Wait()
+
+	verdicts := make([]Verdict, 0, len(turns))
+	blockedRole, blockedAgent, blockedPrompted := "", "", false
+	for i, outcome := range outcomes {
+		if outcome.err != nil {
+			l.observe(EventReviewDone, func(event *Event) {
+				event.Agent = i + 1
+				event.AgentRole = turns[i].role
+				event.State = AgentFailed
+				event.Detail = outcome.err.Error()
+			})
+			return nil, fmt.Errorf("reviewer %d: %w", i+1, outcome.err)
+		}
+		if outcome.blocked {
+			l.observe(EventReviewDone, func(event *Event) {
+				event.Agent = i + 1
+				event.AgentRole = turns[i].role
+				event.State = AgentBlocked
+			})
+			if blockedRole == "" {
+				blockedRole, blockedAgent, blockedPrompted = turns[i].roleKey, outcome.agent, outcome.prompted
+			}
+			continue
+		}
+		state := AgentPassed
+		if !outcome.verdict.Approved {
+			state = AgentFailed
+		}
+		verdict := outcome.verdict
+		role := turns[i].role
+		l.observe(EventReviewDone, func(event *Event) {
+			event.Agent = i + 1
+			event.AgentRole = role
+			event.State = state
+			event.Blockers = len(verdict.Blockers)
+			event.Nits = len(verdict.Nits)
+		})
+		if outcome.session != "" {
+			l.sessions()[turns[i].sessionKey] = outcome.session
+			l.observeSession(i+1, role, outcome.session)
+		}
+		if err := l.clearPending(turns[i].roleKey); err != nil {
+			return nil, err
+		}
+		verdicts = append(verdicts, outcome.verdict)
+	}
+	if blockedRole != "" {
+		return nil, l.stopBlocked(blockedRole, blockedAgent, blockedPrompted)
+	}
+	return verdicts, nil
+}
+
+// reviewerSessionKey keeps a reviewer session for a phase or a task. Phase
+// review cadence has one review per phase, so it always keeps one conversation
+// per phase.
+func (l *lane) reviewerSessionKey(index int) string {
+	if l.r.opts.Config.Implement.ReviewCadence == reviewScopePhase {
+		return fmt.Sprintf("reviewer-%d-p%d", index+1, l.phaseNo())
+	}
+	if l.r.opts.Config.Implement.ReviewerSession == "task" {
+		return fmt.Sprintf("reviewer-%d-t%d", index+1, l.taskNo())
+	}
+	return fmt.Sprintf("reviewer-%d-p%d", index+1, l.phaseNo())
+}
+
+// clearTaskReviewerSessions drops task-scoped reviewer conversations once the
+// task is approved, so state.json holds only active sessions.
+func (l *lane) clearTaskReviewerSessions() {
+	if l.r.opts.Config.Implement.ReviewCadence == reviewScopePhase {
+		return
+	}
+	if l.r.opts.Config.Implement.ReviewerSession != "task" {
+		return
+	}
+	suffix := fmt.Sprintf("-t%d", l.taskNo())
+	for key := range l.sessions() {
+		if strings.HasPrefix(key, "reviewer-") && strings.HasSuffix(key, suffix) {
+			delete(l.sessions(), key)
+		}
+	}
+}
+
+// checkReviewTree enforces the reviewer's read-only rule. A reviewer that
+// changed the worktree is undone and the run stops.
+func (l *lane) checkReviewTree(preTree string) error {
+	postTree, err := l.worktree.Tree()
+	if err != nil {
+		return err
+	}
+	if postTree == preTree {
+		return nil
+	}
+	if err := l.worktree.ResetToTree(preTree); err != nil {
+		return l.stop(fmt.Sprintf("a reviewer changed the worktree and the reset failed: %v", err))
+	}
+	return l.stop("a reviewer changed the worktree; its changes were reset")
+}
+
+// callHarness runs one adapter turn with a timeout and a transcript.
+func (l *lane) callHarness(ctx context.Context, t turn) (harness.Result, error) {
+	logFile, err := l.r.openLog(t.logName)
+	if err != nil {
+		return harness.Result{}, err
+	}
+	defer func() { _ = logFile.Close() }()
+
+	req := t.req
+	switch {
+	case l.r.opts.Observer != nil:
+		live := &logWriter{
+			runner:  l.r,
+			lane:    l,
+			role:    t.role,
+			agent:   t.agent,
+			spec:    t.spec,
+			narrate: narratorFor(t.adapter, req.Dir),
+		}
+		req.Stdout = io.MultiWriter(logFile, live)
+		req.Stderr = req.Stdout
+		defer live.Flush()
+	case t.stream:
+		req.Stdout = io.MultiWriter(logFile, l.r.opts.Stdout)
+		req.Stderr = io.MultiWriter(logFile, l.r.opts.Stderr)
+	default:
+		req.Stdout = logFile
+		req.Stderr = logFile
+	}
+
+	callCtx := ctx
+	if l.r.callTimeout > 0 {
+		var cancel context.CancelFunc
+		callCtx, cancel = context.WithTimeout(ctx, l.r.callTimeout)
+		defer cancel()
+	}
+	result, runErr := t.adapter.Run(callCtx, req)
+	if runErr != nil {
+		if callCtx.Err() != nil && ctx.Err() == nil {
+			return result, fmt.Errorf(
+				"%s timed out after %s; %s",
+				t.role,
+				l.r.callTimeout,
+				l.transcriptHint(t.logName),
+			)
+		}
+		return result, fmt.Errorf("%s: %w; %s", t.role, runErr, l.transcriptHint(t.logName))
+	}
+	if result.ExitCode != 0 {
+		return result, fmt.Errorf(
+			"%s exited with code %d; %s",
+			t.role,
+			result.ExitCode,
+			l.transcriptHint(t.logName),
+		)
+	}
+	return result, nil
+}
+
+// observeSession tells a display which harness conversation an agent uses.
+func (l *lane) observeSession(agent int, role Role, session string) {
+	if session == "" {
+		return
+	}
+	l.observe(EventSession, func(event *Event) {
+		event.Agent = agent
+		event.AgentRole = role
+		event.Session = session
+		event.Dir = l.worktree.Dir
+	})
+}
+
+// transcriptHint points a person at the turn's transcript and repeats the last
+// output line. It runs only on a failed turn, so the read cost is paid once.
+func (l *lane) transcriptHint(logName string) string {
+	path := filepath.Join(l.r.runs.Dir(l.runID()), logName)
+	shown := path
+	if rel, err := filepath.Rel(l.r.opts.ProjectDir, path); err == nil && !strings.HasPrefix(rel, "..") {
+		shown = rel
+	}
+	content, err := os.ReadFile(path) //nolint:gosec // path is inside the run folder
+	if err != nil {
+		return "transcript: " + shown
+	}
+	var tail []string
+	for line := range strings.SplitSeq(strings.TrimRight(string(content), "\n"), "\n") {
+		line = strings.TrimSpace(line)
+		if line == "" {
+			continue
+		}
+		tail = append(tail, line)
+		if len(tail) > 2 {
+			tail = tail[1:]
+		}
+	}
+	if len(tail) == 0 {
+		return "transcript: " + shown
+	}
+	return fmt.Sprintf("%s (transcript: %s)", truncateRunes(strings.Join(tail, " · "), 240), shown)
+}

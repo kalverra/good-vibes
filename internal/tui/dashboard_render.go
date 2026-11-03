@@ -3,6 +3,7 @@ package tui
 import (
 	"fmt"
 	"image/color"
+	"sort"
 	"strconv"
 	"strings"
 	"time"
@@ -41,6 +42,10 @@ func (m *dashModel) render() string {
 	if plan != "" {
 		planLines = strings.Count(plan, "\n") + 1
 		b.WriteString(plan)
+		b.WriteString("\n\n")
+	}
+	if lanes := m.renderLanes(width); lanes != "" {
+		b.WriteString(lanes)
 		b.WriteString("\n\n")
 	}
 	b.WriteString(m.renderAgents(width))
@@ -106,6 +111,12 @@ func (m *dashModel) renderCompact(width int) string {
 			if remaining > 0 {
 				remaining--
 			}
+		}
+	}
+	if lanes := m.renderLanes(width); lanes != "" {
+		blocks = append(blocks, lanes)
+		if remaining > 0 {
+			remaining -= lineCount(lanes)
 		}
 	}
 
@@ -237,6 +248,9 @@ func (m *dashModel) compactDrawerRows(width int) int {
 		if plan := m.renderCompactPlan(width); plan != "" {
 			remaining--
 		}
+	}
+	if lanes := m.renderLanes(width); lanes != "" {
+		remaining -= lineCount(lanes)
 	}
 	if agentLimit := max(remaining-2, 0); agentLimit != 0 {
 		if agents := m.renderCompactAgents(width, agentLimit); agents != "" {
@@ -417,6 +431,48 @@ func (m *dashModel) renderFocusInspector(width, height int) string {
 // padFocusPane fits a Focus Mode pane to its full width and height.
 func padFocusPane(block string, width, height int) string {
 	return strings.Join(padPane(block, width, max(height, 0)), "\n")
+}
+
+// renderLanes draws one row per running parallel lane. A sequential run has no
+// rows, so the section disappears.
+func (m *dashModel) renderLanes(width int) string {
+	if len(m.lanes) == 0 {
+		return ""
+	}
+	numbers := make([]int, 0, len(m.lanes))
+	for number := range m.lanes {
+		numbers = append(numbers, number)
+	}
+	sort.Ints(numbers)
+	width = min(width, 100)
+	var b strings.Builder
+	b.WriteString(activityDivider("Lanes", fmt.Sprintf("%d running", len(numbers)), width))
+	for _, number := range numbers {
+		row := m.lanes[number]
+		left := fmt.Sprintf("  lane %d  %s", number, PhaseLabel(row.phase, row.phaseName))
+		task := fmt.Sprintf("task %d", row.task)
+		if total := m.phaseTasks(row.phase); total > 0 {
+			task = fmt.Sprintf("task %d/%d", row.task, total)
+		}
+		right := fmt.Sprintf("%s  round %d/%d", task, row.round, row.maxRounds)
+		if row.taskText != "" {
+			left += "  " + row.taskText
+		}
+		b.WriteByte('\n')
+		b.WriteString(planLine(left, subtleStyle.Render(right), width))
+	}
+	return b.String()
+}
+
+// phaseTasks returns a phase's task count from the plan, or 0 when the plan
+// does not carry it.
+func (m *dashModel) phaseTasks(number int) int {
+	for _, phase := range m.plan {
+		if phase.Number == number {
+			return len(phase.Tasks)
+		}
+	}
+	return 0
 }
 
 // renderHeader draws one HUD line with the run's totals on the right.

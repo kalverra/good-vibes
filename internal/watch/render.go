@@ -66,6 +66,32 @@ func Render(s *Snapshot, width int, color bool) string {
 	}
 	line(&b, width, "checks", fmt.Sprintf("%d checkpoint(s)", s.Checkpoints))
 
+	if lanes := runningLanes(s.Lanes); len(lanes) > 0 {
+		b.WriteByte('\n')
+		b.WriteString(paint(color, styleDim, "lanes"))
+		b.WriteByte('\n')
+		for _, lane := range lanes {
+			position := fmt.Sprintf("phase %d", lane.Phase)
+			if lane.PhaseName != "" {
+				position = lane.PhaseName
+			}
+			task := fmt.Sprintf("task %d", lane.Task)
+			if lane.TasksTotal > 0 {
+				task = fmt.Sprintf("task %d/%d", lane.Task, lane.TasksTotal)
+			}
+			round := ""
+			if lane.Round > 0 {
+				round = fmt.Sprintf("  round %d/%d", lane.Round, lane.MaxRounds)
+			}
+			text := ""
+			if lane.TaskText != "" {
+				text = "  " + lane.TaskText
+			}
+			linePaint(&b, width, fmt.Sprintf("lane %d", lane.Number),
+				position+"  "+task+round+text, styleYellow, color)
+		}
+	}
+
 	if s.StopReason != "" {
 		b.WriteByte('\n')
 		linePaint(&b, width, "stopped", s.StopReason, styleRed, color)
@@ -126,6 +152,17 @@ func Render(s *Snapshot, width int, color bool) string {
 		b.WriteByte('\n')
 	}
 	return b.String()
+}
+
+// runningLanes returns the lanes still working, in design order.
+func runningLanes(lanes []Lane) []Lane {
+	var running []Lane
+	for _, lane := range lanes {
+		if lane.Status == orchestrate.LaneRunning {
+			running = append(running, lane)
+		}
+	}
+	return running
 }
 
 // line writes a dim label and a value on one fitted line.

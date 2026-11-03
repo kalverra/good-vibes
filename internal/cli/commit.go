@@ -84,6 +84,28 @@ func (c *command) replayRun(slug, per string, sign, merge, checkout bool) error 
 			slug,
 		)
 	}
+	if run.Group != nil {
+		if run.Group.Integrating {
+			return fmt.Errorf(
+				"run %s for %q is still integrating group %q; resume it with `good-vibes implement %s --run %s`",
+				run.ID,
+				slug,
+				run.Group.Name,
+				slug,
+				run.ID,
+			)
+		}
+		if run.Group.Landed < len(run.Group.Lanes) {
+			return fmt.Errorf(
+				"run %s for %q has %d lane(s) that have not landed; resume it with `good-vibes implement %s --run %s`",
+				run.ID,
+				slug,
+				len(run.Group.Lanes)-run.Group.Landed,
+				slug,
+				run.ID,
+			)
+		}
+	}
 	if len(run.Checkpoints) == 0 {
 		return fmt.Errorf("run %s has no checkpoints", run.ID)
 	}

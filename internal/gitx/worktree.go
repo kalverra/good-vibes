@@ -3,8 +3,11 @@ package gitx
 import (
 	"errors"
 	"fmt"
+	"maps"
 	"os"
 	"path/filepath"
+	"slices"
+	"strconv"
 	"strings"
 )
 
@@ -17,8 +20,11 @@ type Worktree struct {
 }
 
 // EnsureWorktree returns a worktree at dir on branch, creating it or reusing
-// an existing one. An existing dir must be a worktree of this repo on the same
-// branch. A branch checked out in another worktree is an error.
+// an existing one. A new branch starts at base, which is how a lane begins at
+// a group's checkpoint; an empty base means HEAD. An existing dir must be a
+// worktree of this repo on the same branch, and its branch is left where it
+// is so a lane can resume. A branch checked out in another worktree is an
+// error.
 func (r *Repo) EnsureWorktree(dir, branch, base string) (*Worktree, error) {
 	if !r.IsRepo() {
 		return nil, fmt.Errorf("not a git repository: %s", r.Dir)
@@ -144,6 +150,138 @@ func (r *Repo) RemoveWorktree(dir string) error {
 	return nil
 }
 
+// RemoveLaneWorktrees removes the worktrees and branches for every lane of a
+// run. Lane n lives at <worktreeDir>-p<n> on branch <branch>-p<n>, where n is
+// the phase number. It clears leftovers from a crashed run or a group that
+// stopped before landing; lanes that are already gone are not an error.
+func (r *Repo) RemoveLaneWorktrees(worktreeDir, branch string) error {
+	if !r.IsRepo() {
+		return fmt.Errorf("not a git repository: %s", r.Dir)
+	}
+	if strings.TrimSpace(worktreeDir) == "" || strings.TrimSpace(branch) == "" {
+		return errors.New("remove lane worktrees needs a worktree and a branch")
+	}
+	dirs, err := r.laneWorktreeDirs(worktreeDir, branch)
+	if err != nil {
+		return err
+	}
+	numbers, err := r.laneBranchNumbers(branch)
+	if err != nil {
+		return err
+	}
+
+	seen := make(map[int]bool, len(dirs)+len(numbers))
+	for n := range dirs {
+		seen[n] = true
+	}
+	for _, n := range numbers {
+		seen[n] = true
+	}
+	for _, n := range slices.Sorted(maps.Keys(seen)) {
+		laneBranch := fmt.Sprintf("%s-p%d", branch, n)
+		if dir, ok := dirs[n]; ok {
+			if err := r.RemoveWorktree(dir); err != nil {
+				return fmt.Errorf("remove lane %d worktree: %w", n, err)
+			}
+		} else if path, ok, err := r.worktreeFor(laneBranch); err != nil {
+			return err
+		} else if ok {
+			if err := r.RemoveWorktree(path); err != nil {
+				return fmt.Errorf("remove lane %d worktree: %w", n, err)
+			}
+		}
+		exists, err := r.refExists("refs/heads/" + laneBranch)
+		if err != nil {
+			return err
+		}
+		if !exists {
+			continue
+		}
+		if _, err := r.run("branch", "-D", laneBranch); err != nil {
+			return fmt.Errorf("delete lane %d branch %s: %w", n, laneBranch, err)
+		}
+	}
+	return nil
+}
+
+// laneWorktreeDirs returns the registered lane worktrees for worktreeDir,
+// keyed by phase number. A worktree counts only when its branch is the lane
+// branch for the same number, so a sibling run whose folder happens to look
+// like a lane is left alone.
+func (r *Repo) laneWorktreeDirs(worktreeDir, branch string) (map[int]string, error) {
+	out, err := r.run("worktree", "list", "--porcelain")
+	if err != nil {
+		return nil, err
+	}
+	dirs := map[int]string{}
+	dirPrefix := filepath.Base(worktreeDir) + "-p"
+	branchPrefix := "refs/heads/" + branch + "-p"
+	var path, ref string
+	flush := func() {
+		if path == "" || ref == "" {
+			return
+		}
+		n, ok := laneNumber(dirPrefix, filepath.Base(path))
+		if !ok {
+			return
+		}
+		branchNumber, ok := laneNumber(branchPrefix, ref)
+		if !ok || branchNumber != n {
+			return
+		}
+		dirs[n] = path
+	}
+	for line := range strings.SplitSeq(string(out), "\n") {
+		switch {
+		case strings.HasPrefix(line, "worktree "):
+			flush()
+			path = strings.TrimSpace(strings.TrimPrefix(line, "worktree "))
+			ref = ""
+		case strings.HasPrefix(line, "branch "):
+			ref = strings.TrimSpace(strings.TrimPrefix(line, "branch "))
+		}
+	}
+	flush()
+	return dirs, nil
+}
+
+// laneBranchNumbers returns the phase numbers of branch's lane branches.
+func (r *Repo) laneBranchNumbers(branch string) ([]int, error) {
+	out, err := r.trimmed("for-each-ref", "--format=%(refname)", "refs/heads/")
+	if err != nil {
+		return nil, err
+	}
+	if out == "" {
+		return nil, nil
+	}
+	prefix := "refs/heads/" + branch + "-p"
+	var numbers []int
+	for ref := range strings.SplitSeq(out, "\n") {
+		if n, ok := laneNumber(prefix, ref); ok {
+			numbers = append(numbers, n)
+		}
+	}
+	return numbers, nil
+}
+
+// laneNumber reports the phase number in a lane name such as slug-p3.
+func laneNumber(prefix, name string) (int, bool) {
+	suffix, ok := strings.CutPrefix(name, prefix)
+	if !ok || suffix == "" {
+		return 0, false
+	}
+	for _, digit := range suffix {
+		if digit < '0' || digit > '9' {
+			return 0, false
+		}
+	}
+	number, err := strconv.Atoi(suffix)
+	if err != nil || number < 1 {
+		return 0, false
+	}
+	return number, true
+}
+
 // Snapshot stages the worktree, writes its tree, and stores a snapshot commit
 // under ref without moving the branch. It is how a checkpoint is recorded.
 func (w *Worktree) Snapshot(ref, message string) (Snapshot, error) {
@@ -246,6 +384,12 @@ func (r *Repo) Head() (string, error) {
 // Head returns the commit the worktree branch points at.
 func (w *Worktree) Head() (string, error) {
 	return New(w.Dir).Head()
+}
+
+// FileAt returns one tracked file's contents at a revision. Landing uses it to
+// compare a lane's design with the group base without checking it out.
+func (r *Repo) FileAt(rev, path string) ([]byte, error) {
+	return r.run("show", rev+":"+path)
 }
 
 // Tree stages the worktree and returns its tree hash.

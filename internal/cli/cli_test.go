@@ -420,6 +420,86 @@ func TestStatus(t *testing.T) {
 	assert.Contains(t, out, "next: Phase 1")
 }
 
+func TestStatusShowsLanePositionsAndTicks(t *testing.T) {
+	t.Parallel()
+	h := newHarness(t)
+	h.mustRun("init")
+	h.designedChange()
+
+	worktree := h.path(".good-vibes", "worktrees", "rate-limit-api")
+	proposal, err := os.ReadFile(h.path("changes", "rate-limit-api", "proposal.md"))
+	require.NoError(t, err)
+	require.NoError(t, fsx.WriteFile(
+		filepath.Join(worktree, "changes", "rate-limit-api", "proposal.md"), proposal,
+	))
+	require.NoError(t, fsx.WriteFile(
+		filepath.Join(worktree, "changes", "rate-limit-api", "design.md"), []byte(laneStatusDesign),
+	))
+
+	store := orchestrate.NewStore(h.dir)
+	store.Now = func() time.Time { return fixedNow }
+	run, err := store.New("rate-limit-api", "careful", fixedNow)
+	require.NoError(t, err)
+	run.Status = orchestrate.Running
+	run.Worktree = worktree
+	run.Roles = &orchestrate.Roles{
+		Worker:    orchestrate.Role{Harness: "claude", Model: "sonnet"},
+		MaxRounds: 3,
+	}
+	run.Group = &orchestrate.GroupState{
+		Name:   "surfaces",
+		Landed: 1,
+		Lanes: []orchestrate.LaneState{
+			{
+				Phase: 1, Task: 2, Round: 1, Status: orchestrate.LaneDone,
+				Checkpoints: []orchestrate.Checkpoint{{Name: "task-1", Task: 1}},
+			},
+			{
+				Phase: 2, Task: 1, Round: 2, Status: orchestrate.LaneRunning,
+				Checkpoints: []orchestrate.Checkpoint{{Name: "task-3", Task: 3}},
+			},
+		},
+	}
+	require.NoError(t, store.Save(run))
+
+	out := h.mustRun("status", "rate-limit-api")
+	assert.Contains(t, out, "design: 2 phases, 2/4 tasks done",
+		"the unlanded lane's approved task adds to the run worktree's ticks")
+	assert.Contains(t, out, "group: surfaces, 1/2 lanes landed")
+	assert.Contains(t, out, "lane 1: done  Phase 1: One  task 2/2  round 1/3")
+	assert.Contains(t, out, "lane 2: running  Phase 2: Two  task 1/2  round 2/3")
+
+	table := h.mustRun("status")
+	assert.Contains(t, table, "2/4")
+}
+
+const laneStatusDesign = `# Design: Rate limit the API
+
+## Context
+
+Traffic is uneven.
+
+## Approach
+
+Count per key.
+
+## Risks
+
+Limits can be too tight.
+
+## TODO
+
+### Phase 1: One
+
+- [x] First task
+- [ ] Second task
+
+### Phase 2: Two
+
+- [ ] Third task
+- [ ] Fourth task
+`
+
 func TestStatusReadsFinishedRunWorktreeUntilLanded(t *testing.T) {
 	t.Parallel()
 	h := newHarness(t)
@@ -855,6 +935,37 @@ func TestDoneCleansUpRunState(t *testing.T) {
 		"checkpoint refs are deleted",
 	)
 	assert.Empty(t, gitIn(t, h.dir, "branch", "--list", run.Branch), "the merged branch is deleted")
+}
+
+func TestDoneCleansUpLaneWorktreesAndBranches(t *testing.T) {
+	t.Parallel()
+	h := newHarness(t)
+	base, run := finishedWorktreeRun(t, h)
+	laneDir := h.path(".good-vibes", "worktrees", "rate-limit-api-p1")
+	laneBranch := run.Branch + "-p1"
+	_, err := gitx.New(h.dir).EnsureWorktree(laneDir, laneBranch, base)
+	require.NoError(t, err)
+
+	plans, err := orchestrate.CommitPlans(run, orchestrate.PerTask)
+	require.NoError(t, err)
+	_, err = gitx.New(h.dir).Replay(run.Branch, run.Base, plans, false)
+	require.NoError(t, err)
+	h.git("merge", "--ff-only", run.Branch)
+
+	require.NoError(t, fsx.WriteFile(
+		h.path("changes", "rate-limit-api", "design.md"),
+		[]byte(strings.ReplaceAll(landingDesign, "- [ ]", "- [x]")),
+	))
+	require.NoError(t, fsx.WriteFile(
+		h.path("changes", "rate-limit-api", "closeout.md"),
+		[]byte("# Close-out\n\n## Consequences\n\nA.\n\n## Alternatives considered\n\nB.\n\n"+
+			"## Implementation notes\n\nC.\n\n## Follow-ups\n\nD.\n"),
+	))
+
+	h.mustRun("done", "rate-limit-api")
+
+	assert.NoDirExists(t, laneDir, "the leftover lane worktree is removed")
+	assert.Empty(t, gitIn(t, h.dir, "branch", "--list", laneBranch), "the lane branch is deleted")
 }
 
 func TestDoneRefusesUnfinished(t *testing.T) {

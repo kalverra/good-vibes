@@ -14,6 +14,7 @@ import (
 const (
 	reviewerTemplate        = "reviewer"
 	handoffReviewerTemplate = "handoff-reviewer"
+	integrationTemplate     = "integration"
 )
 
 //go:embed prompts/*.md
@@ -22,14 +23,15 @@ var promptFiles embed.FS
 // promptSet is the parsed reviewer prompt templates and the context they share
 // for one run.
 type promptSet struct {
-	reviewer *template.Template
-	handoff  *template.Template
-	context  string
+	reviewer    *template.Template
+	handoff     *template.Template
+	integration *template.Template
+	context     string
 }
 
-// loadReviewPrompts reads the review context and parses the reviewer prompt
-// templates. An override must render .Context when review context is set, so a
-// configured standards file is never silently dropped.
+// loadReviewPrompts reads the review context and parses the reviewer and
+// integration prompt templates. An override must render .Context when review
+// context is set, so a configured standards file is never silently dropped.
 func loadReviewPrompts(cfg config.Config, projectDir string) (promptSet, error) {
 	context, err := loadReviewContext(projectDir, cfg.Implement.ReviewContext)
 	if err != nil {
@@ -64,7 +66,17 @@ func loadReviewPrompts(cfg config.Config, projectDir string) (promptSet, error) 
 		)
 	}
 
-	return promptSet{reviewer: reviewer, handoff: handoff, context: context}, nil
+	integration, _, err := loadPromptTemplate(integrationTemplate, "", projectDir)
+	if err != nil {
+		return promptSet{}, fmt.Errorf("integration prompt: %w", err)
+	}
+
+	return promptSet{
+		reviewer:    reviewer,
+		handoff:     handoff,
+		integration: integration,
+		context:     context,
+	}, nil
 }
 
 // loadPromptTemplate parses the embedded prompt or its configured override. It

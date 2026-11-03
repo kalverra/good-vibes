@@ -1,6 +1,7 @@
 package change_test
 
 import (
+	"strings"
 	"testing"
 
 	"github.com/stretchr/testify/assert"
@@ -171,6 +172,130 @@ func TestParseTodoStopsContinuation(t *testing.T) {
 			assert.Equal(t, tt.tasks, got)
 		})
 	}
+}
+
+func TestParseTodoParallelGroup(t *testing.T) {
+	t.Parallel()
+	body := "# Design\n\n## TODO\n\n" +
+		"### Phase 1: Foundation\n- [ ] Add the shared registry\n- [ ] Docs: none (internal only)\n\n" +
+		"### Phase 2: Export command\nParallel: surfaces\n- [ ] Add the export command\n" +
+		"- [ ] Docs: none (internal only)\n\n" +
+		"### Phase 3: Dashboard panel\nParallel: surfaces\n- [ ] Add the dashboard panel\n" +
+		"- [ ] Docs: none (internal only)\n\n" +
+		"### Phase 4: Final wiring\n- [ ] Wire them together\n- [ ] Docs: none (internal only)\n"
+
+	todo, err := change.ParseTodo(body)
+	require.NoError(t, err)
+	require.Len(t, todo.Phases, 4)
+	assert.Empty(t, todo.Phases[0].Group)
+	assert.Equal(t, "surfaces", todo.Phases[1].Group)
+	assert.Equal(t, "surfaces", todo.Phases[2].Group)
+	assert.Empty(t, todo.Phases[3].Group)
+
+	groups := todo.Groups()
+	require.Len(t, groups, 1)
+	assert.Equal(t, "surfaces", groups[0].Name)
+	require.Len(t, groups[0].Phases, 2)
+	assert.Equal(t, 2, groups[0].Phases[0].Number)
+	assert.Equal(t, 3, groups[0].Phases[1].Number)
+	assert.Equal(t, "Phase 2: Export command", groups[0].Phases[0].Name)
+
+	assert.Empty(t, todo.Validate())
+}
+
+func TestParseTodoParallelAfterTasksIsProse(t *testing.T) {
+	t.Parallel()
+	body := "## TODO\n\n### Phase 1: One\n- [ ] task\nParallel: late\n- [ ] Docs: none (n/a)\n"
+
+	todo, err := change.ParseTodo(body)
+	require.NoError(t, err)
+	require.Len(t, todo.Phases, 1)
+	assert.Empty(t, todo.Phases[0].Group)
+	assert.Empty(t, todo.Groups())
+}
+
+func TestParseTodoParallelWithoutNameIsProse(t *testing.T) {
+	t.Parallel()
+	body := "## TODO\n\n### Phase 1: One\nParallel:\n- [ ] task\n- [ ] Docs: none (n/a)\n"
+
+	todo, err := change.ParseTodo(body)
+	require.NoError(t, err)
+	require.Len(t, todo.Phases, 1)
+	assert.Empty(t, todo.Phases[0].Group)
+}
+
+func TestTodoGroups(t *testing.T) {
+	t.Parallel()
+	body := "## TODO\n\n" +
+		"### Phase 1: One\nParallel: alpha\n- [ ] task\n- [ ] Docs: none (n/a)\n\n" +
+		"### Phase 2: Two\nParallel: alpha\n- [ ] task\n- [ ] Docs: none (n/a)\n\n" +
+		"### Phase 3: Three\nParallel: beta\n- [ ] task\n- [ ] Docs: none (n/a)\n\n" +
+		"### Phase 4: Four\nParallel: beta\n- [ ] task\n- [ ] Docs: none (n/a)\n"
+
+	todo, err := change.ParseTodo(body)
+	require.NoError(t, err)
+	groups := todo.Groups()
+	require.Len(t, groups, 2)
+	assert.Equal(t, "alpha", groups[0].Name)
+	assert.Equal(t, 1, groups[0].Phases[0].Number)
+	assert.Equal(t, 2, groups[0].Phases[1].Number)
+	assert.Equal(t, "beta", groups[1].Name)
+	assert.Equal(t, 3, groups[1].Phases[0].Number)
+	assert.Equal(t, 4, groups[1].Phases[1].Number)
+	assert.Empty(t, todo.Validate())
+}
+
+func TestTodoValidateParallelGroups(t *testing.T) {
+	t.Parallel()
+	tests := []struct {
+		name     string
+		body     string
+		contains string
+	}{
+		{
+			name: "one phase group",
+			body: "## TODO\n\n### Phase 1: One\nParallel: alpha\n- [ ] task\n- [ ] Docs: none (n/a)\n\n" +
+				"### Phase 2: Two\n- [ ] task\n- [ ] Docs: none (n/a)\n",
+			contains: "needs at least two phases",
+		},
+		{
+			name: "split group",
+			body: "## TODO\n\n### Phase 1: One\nParallel: alpha\n- [ ] task\n- [ ] Docs: none (n/a)\n\n" +
+				"### Phase 2: Two\n- [ ] task\n- [ ] Docs: none (n/a)\n\n" +
+				"### Phase 3: Three\nParallel: alpha\n- [ ] task\n- [ ] Docs: none (n/a)\n",
+			contains: "not next to each other",
+		},
+		{
+			name: "reused group name",
+			body: "## TODO\n\n### Phase 1: One\nParallel: alpha\n- [ ] task\n- [ ] Docs: none (n/a)\n\n" +
+				"### Phase 2: Two\nParallel: alpha\n- [ ] task\n- [ ] Docs: none (n/a)\n\n" +
+				"### Phase 3: Three\n- [ ] task\n- [ ] Docs: none (n/a)\n\n" +
+				"### Phase 4: Four\nParallel: alpha\n- [ ] task\n- [ ] Docs: none (n/a)\n\n" +
+				"### Phase 5: Five\nParallel: alpha\n- [ ] task\n- [ ] Docs: none (n/a)\n",
+			contains: "used more than once",
+		},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+			todo, err := change.ParseTodo(tt.body)
+			require.NoError(t, err)
+			problems := todo.Validate()
+			require.NotEmpty(t, problems)
+			assert.Contains(t, strings.Join(problems, "\n"), tt.contains)
+		})
+	}
+}
+
+func TestTodoValidateParallelGroupsAreOptional(t *testing.T) {
+	t.Parallel()
+	body := "## TODO\n\n### Phase 1: One\n- [ ] task\n- [ ] Docs: none (n/a)\n\n" +
+		"### Phase 2: Two\n- [ ] task\n- [ ] Docs: none (n/a)\n"
+
+	todo, err := change.ParseTodo(body)
+	require.NoError(t, err)
+	assert.Empty(t, todo.Groups())
+	assert.Empty(t, todo.Validate())
 }
 
 func TestSetTaskDoneOnWrappedTask(t *testing.T) {

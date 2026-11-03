@@ -239,6 +239,12 @@ func handoffPath(prompt string) string {
 // newRunProject creates a git project with a designed change.
 func newRunProject(t *testing.T) (string, config.Config) {
 	t.Helper()
+	return newRunProjectWithDesign(t, runDesign)
+}
+
+// newRunProjectWithDesign creates a git project with the given design.
+func newRunProjectWithDesign(t *testing.T, design string) (string, config.Config) {
+	t.Helper()
 	dir := t.TempDir()
 	require.NoError(t, fsx.WriteFile(filepath.Join(dir, "changes", runSlug, "proposal.md"), []byte(`---
 slug: rate-limit-api
@@ -259,7 +265,7 @@ Add per-key limits and ensure fair sharing.
 
 Add per-key limits.
 `)))
-	require.NoError(t, fsx.WriteFile(filepath.Join(dir, "changes", runSlug, "design.md"), []byte(runDesign)))
+	require.NoError(t, fsx.WriteFile(filepath.Join(dir, "changes", runSlug, "design.md"), []byte(design)))
 	gitRun(t, dir, "init", "-q")
 	gitRun(t, dir, "add", "-A")
 	gitRun(t, dir, "commit", "-q", "-m", "base")
@@ -1302,6 +1308,627 @@ func TestRunResumesNamedRun(t *testing.T) {
 	latest, err := store.Latest(runSlug)
 	require.NoError(t, err)
 	assert.Equal(t, newer.ID, latest.ID, "the named resume did not fall back to the newest run")
+}
+
+const runParallelDesign = `# Design: Rate limit the API
+
+## Context
+
+Traffic is uneven.
+
+## Approach
+
+Count per key.
+
+## Verification
+
+Integration test with Redis.
+
+## Risks
+
+Limits can be too tight.
+
+## TODO
+
+### Phase 1: Storage
+Parallel: surfaces
+- [ ] First task
+
+### Phase 2: API
+Parallel: surfaces
+- [ ] Second task
+`
+
+// workerPhase reads the phase a task prompt names, or 0 for a non-task turn.
+func workerPhase(prompt string) int {
+	if strings.HasPrefix(prompt, "# Finish phase") {
+		return 0
+	}
+	_, after, ok := strings.Cut(prompt, "\n## Phase ")
+	if !ok {
+		return 0
+	}
+	var number int
+	_, _ = fmt.Sscanf(after, "%d:", &number)
+	return number
+}
+
+const runSequentialThenParallelDesign = `# Design: Rate limit the API
+
+## Context
+
+Traffic is uneven.
+
+## Approach
+
+Count per key.
+
+## Verification
+
+Integration test with Redis.
+
+## Risks
+
+Limits can be too tight.
+
+## TODO
+
+### Phase 1: Foundation
+- [ ] Shared task
+
+### Phase 2: Storage
+Parallel: surfaces
+- [ ] First lane task
+
+### Phase 3: API
+Parallel: surfaces
+- [ ] Second lane task
+`
+
+const runParallelThenSequentialDesign = `# Design: Rate limit the API
+
+## Context
+
+Traffic is uneven.
+
+## Approach
+
+Count per key.
+
+## Verification
+
+Integration test with Redis.
+
+## Risks
+
+Limits can be too tight.
+
+## TODO
+
+### Phase 1: Storage
+Parallel: surfaces
+- [ ] First lane task
+
+### Phase 2: API
+Parallel: surfaces
+- [ ] Second lane task
+
+### Phase 3: Finish
+- [ ] Final task
+`
+
+const runConflictDesign = `# Design: Rate limit the API
+
+## Context
+
+Traffic is uneven.
+
+## Approach
+
+Count per key.
+
+## Verification
+
+Integration test with Redis.
+
+## Risks
+
+Limits can be too tight.
+
+## TODO
+
+### Phase 1: One
+Parallel: surfaces
+- [ ] First task
+
+### Phase 2: Two
+Parallel: surfaces
+- [ ] Second task
+
+### Phase 3: Three
+Parallel: surfaces
+- [ ] Third task
+`
+
+// laneWork writes a file named for the worker's phase. Disjoint paths keep two
+// lanes' trees mergeable; the fake's default work.txt would conflict.
+func laneWork(req harness.Request) error {
+	phase := workerPhase(req.Prompt)
+	if phase == 0 {
+		return nil
+	}
+	return fsx.WriteFile(
+		filepath.Join(req.Dir, fmt.Sprintf("lane-p%d.txt", phase)),
+		[]byte(fmt.Sprintf("phase %d\n", phase)),
+	)
+}
+
+// isIntegrationPrompt reports whether a worker prompt is an integration turn.
+func isIntegrationPrompt(prompt string) bool {
+	return strings.HasPrefix(prompt, "# Integrate the parallel group")
+}
+
+func TestRunParallelGroupStartsAtLastCheckpoint(t *testing.T) {
+	t.Parallel()
+	dir, cfg := newRunProjectWithDesign(t, runSequentialThenParallelDesign)
+	cfg.Implement.Teams = 2
+	fake := &fakeHarness{skipWorkWrite: true}
+	fake.onWorker = func(_ *fakeHarness, req harness.Request) error { return laneWork(req) }
+
+	run, output, err := startRun(t, dir, cfg, fake, false)
+	require.NoError(t, err, output)
+	assert.Equal(t, orchestrate.Done, run.Status)
+	assert.Nil(t, run.Group)
+	require.Len(t, run.Checkpoints, 3)
+	assert.Equal(t, "task-1", run.Checkpoints[0].Name)
+	assert.Equal(t, "phase-2", run.Checkpoints[1].Name)
+	assert.Equal(t, "phase-3", run.Checkpoints[2].Name)
+
+	var lanePrompts []string
+	fake.mu.Lock()
+	for _, request := range fake.workerRequests {
+		switch workerPhase(request.Prompt) {
+		case 2, 3:
+			lanePrompts = append(lanePrompts, request.Prompt)
+		}
+	}
+	fake.mu.Unlock()
+	require.Len(t, lanePrompts, 2)
+	for _, prompt := range lanePrompts {
+		assert.Contains(t, prompt, "- [x] Shared task",
+			"the lane starts from the checkpoint, not the run's base commit")
+	}
+	for _, phase := range []int{2, 3} {
+		assert.NoDirExists(
+			t,
+			filepath.Join(dir, ".good-vibes", "worktrees", fmt.Sprintf("%s-p%d", runSlug, phase)),
+			"a landed lane is removed",
+		)
+	}
+}
+
+func TestRunParallelGroupRunsLanesAtOnce(t *testing.T) {
+	t.Parallel()
+	dir, cfg := newRunProjectWithDesign(t, runParallelDesign)
+	cfg.Implement.Teams = 2
+	fake := &fakeHarness{skipWorkWrite: true}
+
+	started := make(chan int, 2)
+	release := make(chan struct{})
+	var releaseOnce sync.Once
+	unblock := func() { releaseOnce.Do(func() { close(release) }) }
+	t.Cleanup(unblock)
+	var seen sync.Map
+	fake.onWorker = func(_ *fakeHarness, req harness.Request) error {
+		phase := workerPhase(req.Prompt)
+		if phase == 0 {
+			return nil
+		}
+		if _, loaded := seen.LoadOrStore(phase, true); !loaded {
+			started <- phase
+			<-release
+		}
+		return laneWork(req)
+	}
+	go func() {
+		for range 2 {
+			select {
+			case <-started:
+			case <-time.After(10 * time.Second):
+				return
+			}
+		}
+		unblock()
+	}()
+
+	run, output, err := startRun(t, dir, cfg, fake, false)
+	require.NoError(t, err, output)
+	assert.Equal(t, orchestrate.Done, run.Status)
+	assert.Nil(t, run.Group)
+	require.Len(t, run.Checkpoints, 2)
+	assert.Equal(t, "phase-1", run.Checkpoints[0].Name)
+	assert.Equal(t, "phase-2", run.Checkpoints[1].Name)
+
+	design := readDesign(t, filepath.Join(runWorktree(t, dir), "changes", runSlug, "design.md"))
+	assert.NotContains(t, design, "- [ ]")
+	for _, phase := range []int{1, 2} {
+		assert.NoDirExists(
+			t,
+			filepath.Join(dir, ".good-vibes", "worktrees", fmt.Sprintf("%s-p%d", runSlug, phase)),
+		)
+	}
+
+	runDir := filepath.Join(dir, ".good-vibes", "runs", run.ID)
+	assert.FileExists(t, filepath.Join(runDir, "worker-p1-t1-r1.log"))
+	assert.FileExists(t, filepath.Join(runDir, "worker-p2-t2-r1.log"))
+
+	var phaseOne, phaseTwo string
+	fake.mu.Lock()
+	for _, request := range fake.workerRequests {
+		switch workerPhase(request.Prompt) {
+		case 1:
+			phaseOne = request.Prompt
+		case 2:
+			phaseTwo = request.Prompt
+		}
+	}
+	fake.mu.Unlock()
+	require.NotEmpty(t, phaseOne)
+	require.NotEmpty(t, phaseTwo)
+	assert.Contains(t, phaseOne, "2 (API)", "a lane marks its sibling phase off-limits")
+	assert.Contains(t, phaseTwo, "1 (Storage)")
+}
+
+func TestRunParallelGroupStopsLanesAndResumes(t *testing.T) {
+	t.Parallel()
+	dir, cfg := newRunProjectWithDesign(t, runParallelDesign)
+	cfg.Implement.Teams = 2
+	cfg.Implement.MaxRounds = 2
+	rejecting := &fakeHarness{skipWorkWrite: true}
+	rejecting.onWorker = func(_ *fakeHarness, req harness.Request) error { return laneWork(req) }
+	rejecting.onReviewer = func(_ *fakeHarness, path string) error {
+		if strings.Contains(path, "review-t1-") {
+			return writeVerdict(path, "changes", "- blocker: not yet")
+		}
+		return approveReview(path)
+	}
+
+	run, output, err := startRun(t, dir, cfg, rejecting, false)
+	require.ErrorIs(t, err, orchestrate.ErrStopped, output)
+	assert.Contains(t, run.StopReason, "max rounds")
+	require.NotNil(t, run.Group)
+	require.Len(t, run.Group.Lanes, 2)
+	assert.Equal(t, orchestrate.LaneStopped, run.Group.Lanes[0].Status)
+	assert.Equal(t, orchestrate.LaneDone, run.Group.Lanes[1].Status,
+		"the other lane finished its current task before halting")
+	assert.FileExists(t, filepath.Join(dir, ".good-vibes", "runs", run.ID, "feedback-p1.md"))
+
+	approving := &fakeHarness{skipWorkWrite: true}
+	approving.onWorker = func(_ *fakeHarness, req harness.Request) error { return laneWork(req) }
+	run, output, err = startRun(t, dir, cfg, approving, true)
+	require.NoError(t, err, output)
+	assert.Equal(t, orchestrate.Done, run.Status)
+	assert.Nil(t, run.Group)
+	require.Len(t, run.Checkpoints, 2, "landing writes one checkpoint per group phase")
+	assert.Equal(t, 2, approving.workerCount(), "resume reruns only the unfinished lane")
+	assert.Equal(t, 1, approving.reviewerCount())
+	for _, phase := range []int{1, 2} {
+		assert.NoDirExists(
+			t,
+			filepath.Join(dir, ".good-vibes", "worktrees", fmt.Sprintf("%s-p%d", runSlug, phase)),
+		)
+	}
+}
+
+func TestRunParallelGroupWithOneTeamRunsInOrder(t *testing.T) {
+	t.Parallel()
+	dir, cfg := newRunProjectWithDesign(t, runParallelDesign)
+	cfg.Implement.Teams = 1
+	fake := &fakeHarness{}
+
+	run, output, err := startRun(t, dir, cfg, fake, false)
+	require.NoError(t, err, output)
+	assert.Equal(t, orchestrate.Done, run.Status)
+	assert.Nil(t, run.Group, "one team keeps the sequential run record")
+	assert.Len(t, run.Checkpoints, 2)
+	assert.DirExists(t, runWorktree(t, dir))
+	assert.NoDirExists(t, filepath.Join(dir, ".good-vibes", "worktrees", runSlug+"-p1"))
+}
+
+func TestRunParallelGroupPicksRolesUpFront(t *testing.T) {
+	t.Parallel()
+	dir, cfg := newRunProjectWithDesign(t, runParallelDesign)
+	cfg.Implement.Teams = 2
+	fake := &fakeHarness{skipWorkWrite: true}
+
+	var mu sync.Mutex
+	picked := make([]int, 0, 2)
+	pickedBeforeWork := true
+	fake.onWorker = func(_ *fakeHarness, req harness.Request) error {
+		if workerPhase(req.Prompt) == 0 {
+			return nil
+		}
+		mu.Lock()
+		if len(picked) < 2 {
+			pickedBeforeWork = false
+		}
+		mu.Unlock()
+		return laneWork(req)
+	}
+
+	var out strings.Builder
+	run, err := orchestrate.Start(context.Background(), orchestrate.Options{
+		ProjectDir: dir,
+		Config:     cfg,
+		Slug:       runSlug,
+		Mode:       "careful",
+		SelectRoles: func(_ context.Context, req orchestrate.RoleRequest) (*orchestrate.Roles, error) {
+			mu.Lock()
+			picked = append(picked, req.Phase)
+			mu.Unlock()
+			roles := req.Current
+			roles.Worker = orchestrate.Role{Harness: "claude", Model: fmt.Sprintf("phase-%d", req.Phase)}
+			return &roles, nil
+		},
+		Harness: func(string, harness.Options) (harness.Adapter, error) {
+			return fake, nil
+		},
+		Now:    func() time.Time { return fixedNow },
+		Stdout: &out,
+		Stderr: &out,
+	})
+	require.NoError(t, err, out.String())
+	require.Equal(t, orchestrate.Done, run.Status)
+
+	mu.Lock()
+	assert.Equal(t, []int{1, 2}, picked, "every group phase is picked before lanes start")
+	assert.True(t, pickedBeforeWork, "no worker turn starts before the lineups are chosen")
+	mu.Unlock()
+
+	models := map[int]string{}
+	fake.mu.Lock()
+	for _, request := range fake.workerRequests {
+		phase := workerPhase(request.Prompt)
+		if phase != 0 {
+			models[phase] = request.Model
+		}
+	}
+	fake.mu.Unlock()
+	assert.Equal(t, "phase-1", models[1])
+	assert.Equal(t, "phase-2", models[2])
+}
+
+func TestRunParallelGroupCommitPlans(t *testing.T) {
+	t.Parallel()
+	dir, cfg := newRunProjectWithDesign(t, runParallelDesign)
+	cfg.Implement.Teams = 2
+	fake := &fakeHarness{skipWorkWrite: true}
+	fake.onWorker = func(_ *fakeHarness, req harness.Request) error { return laneWork(req) }
+
+	run, output, err := startRun(t, dir, cfg, fake, false)
+	require.NoError(t, err, output)
+	require.Len(t, run.Checkpoints, 2)
+
+	plans, err := orchestrate.CommitPlans(run, orchestrate.PerTask)
+	require.NoError(t, err)
+	require.Len(t, plans, 2, "a group lands as one commit per phase")
+
+	runTree := runWorktree(t, dir)
+	require.NoError(t, gitx.New(runTree).StageAll())
+	assert.Equal(t, gitOutput(t, runTree, "write-tree"), plans[1].Tree,
+		"the last replayed tree matches the run worktree")
+
+	files := gitOutput(t, dir, "ls-tree", "-r", "--name-only", plans[1].Tree)
+	assert.Contains(t, files, "lane-p1.txt")
+	assert.Contains(t, files, "lane-p2.txt")
+
+	perPhase, err := orchestrate.CommitPlans(run, orchestrate.PerPhase)
+	require.NoError(t, err)
+	require.Len(t, perPhase, 2)
+	assert.Equal(t, plans[1].Tree, perPhase[1].Tree)
+}
+
+func TestRunParallelGroupContinuesToNextPhase(t *testing.T) {
+	t.Parallel()
+	dir, cfg := newRunProjectWithDesign(t, runParallelThenSequentialDesign)
+	cfg.Implement.Teams = 2
+	fake := &fakeHarness{skipWorkWrite: true}
+	fake.onWorker = func(_ *fakeHarness, req harness.Request) error { return laneWork(req) }
+
+	run, output, err := startRun(t, dir, cfg, fake, false)
+	require.NoError(t, err, output)
+	assert.Equal(t, orchestrate.Done, run.Status)
+	assert.Nil(t, run.Group)
+	require.Len(t, run.Checkpoints, 3)
+	assert.Equal(t, "phase-1", run.Checkpoints[0].Name)
+	assert.Equal(t, "phase-2", run.Checkpoints[1].Name)
+	assert.Equal(t, "task-3", run.Checkpoints[2].Name,
+		"the phase after the group runs in the run worktree")
+
+	design := readDesign(t, filepath.Join(runWorktree(t, dir), "changes", runSlug, "design.md"))
+	assert.NotContains(t, design, "- [ ]")
+	assert.FileExists(t, filepath.Join(runWorktree(t, dir), "lane-p3.txt"))
+}
+
+func TestRunParallelGroupIntegratesConflict(t *testing.T) {
+	t.Parallel()
+	dir, cfg := newRunProjectWithDesign(t, runConflictDesign)
+	cfg.Implement.Teams = 3
+	fake := &fakeHarness{skipWorkWrite: true}
+	var integrationPrompt string
+	fake.onWorker = func(_ *fakeHarness, req harness.Request) error {
+		if isIntegrationPrompt(req.Prompt) {
+			integrationPrompt = req.Prompt
+			return fsx.WriteFile(filepath.Join(req.Dir, "shared.txt"), []byte("resolved\n"))
+		}
+		phase := workerPhase(req.Prompt)
+		if phase == 0 {
+			return nil
+		}
+		if err := laneWork(req); err != nil {
+			return err
+		}
+		if phase < 2 {
+			return nil
+		}
+		return fsx.WriteFile(
+			filepath.Join(req.Dir, "shared.txt"),
+			[]byte(fmt.Sprintf("phase %d\n", phase)),
+		)
+	}
+
+	run, output, err := startRun(t, dir, cfg, fake, false)
+	require.NoError(t, err, output)
+	assert.Equal(t, orchestrate.Done, run.Status)
+	assert.Nil(t, run.Group)
+	require.Len(t, run.Checkpoints, 3)
+	assert.Equal(t, "phase-1", run.Checkpoints[0].Name)
+	assert.Equal(t, "phase-2", run.Checkpoints[1].Name)
+	assert.Equal(t, "integrate-surfaces", run.Checkpoints[2].Name)
+	assert.Equal(t, 3, run.Checkpoints[2].Phase,
+		"a conflict on the last group phase files the checkpoint under that phase")
+	assert.Equal(t, "Phase 3: Three", run.Checkpoints[2].PhaseName)
+	assert.Equal(t, "resolved\n", readDesign(t, filepath.Join(runWorktree(t, dir), "shared.txt")))
+
+	design := readDesign(t, filepath.Join(runWorktree(t, dir), "changes", runSlug, "design.md"))
+	assert.NotContains(t, design, "- [ ]")
+	for _, phase := range []int{1, 2, 3} {
+		assert.NoDirExists(
+			t,
+			filepath.Join(dir, ".good-vibes", "worktrees", fmt.Sprintf("%s-p%d", runSlug, phase)),
+		)
+	}
+
+	require.NotEmpty(t, integrationPrompt)
+	assert.Contains(t, integrationPrompt, "shared.txt")
+	assert.Contains(t, integrationPrompt, "Phase 1: One")
+	assert.Contains(t, integrationPrompt, "Phase 3: Three")
+	assert.Contains(t, integrationPrompt, "Work landed.",
+		"the prompt carries the group's phase handoffs")
+}
+
+func TestRunParallelGroupIntegratesCombinedVerifyFailure(t *testing.T) {
+	t.Parallel()
+	dir, cfg := newRunProjectWithDesign(t, runParallelDesign)
+	cfg.Implement.Teams = 2
+	cfg.Implement.Verify = []string{`test "$(ls lane-p*.txt 2>/dev/null | wc -l | tr -d ' ')" -le 1`}
+	fake := &fakeHarness{skipWorkWrite: true}
+	var integrationPrompt string
+	fake.onWorker = func(_ *fakeHarness, req harness.Request) error {
+		if isIntegrationPrompt(req.Prompt) {
+			integrationPrompt = req.Prompt
+			return os.Remove(filepath.Join(req.Dir, "lane-p1.txt"))
+		}
+		return laneWork(req)
+	}
+
+	run, output, err := startRun(t, dir, cfg, fake, false)
+	require.NoError(t, err, output)
+	assert.Equal(t, orchestrate.Done, run.Status)
+	assert.Nil(t, run.Group)
+	require.Len(t, run.Checkpoints, 3, "both lanes land, then the integration checkpoint")
+	assert.Equal(t, "phase-1", run.Checkpoints[0].Name)
+	assert.Equal(t, "phase-2", run.Checkpoints[1].Name)
+	assert.Equal(t, "integrate-surfaces", run.Checkpoints[2].Name)
+	assert.Equal(t, 2, run.Checkpoints[2].Phase)
+	assert.NoFileExists(t, filepath.Join(runWorktree(t, dir), "lane-p1.txt"))
+	assert.FileExists(t, filepath.Join(runWorktree(t, dir), "lane-p2.txt"))
+
+	require.NotEmpty(t, integrationPrompt)
+	assert.Contains(t, integrationPrompt, "Combined verify failed")
+	assert.Contains(t, integrationPrompt, "lane-p*.txt")
+}
+
+func TestRunParallelGroupResumesIntegrationAfterMaxRounds(t *testing.T) {
+	t.Parallel()
+	dir, cfg := newRunProjectWithDesign(t, runConflictDesign)
+	cfg.Implement.Teams = 3
+	cfg.Implement.MaxRounds = 2
+	cfg.Implement.Verify = []string{`! grep -q '<<<<<<<' shared.txt`}
+	stuck := &fakeHarness{skipWorkWrite: true}
+	stuck.onWorker = func(_ *fakeHarness, req harness.Request) error {
+		if isIntegrationPrompt(req.Prompt) {
+			return nil
+		}
+		return conflictingLaneWork(req)
+	}
+
+	stopped, output, err := startRun(t, dir, cfg, stuck, false)
+	require.ErrorIs(t, err, orchestrate.ErrStopped, output)
+	require.NotNil(t, stopped.Group)
+	assert.True(t, stopped.Group.Integrating)
+	assert.Equal(t, 2, stopped.Group.Round)
+
+	fixing := &fakeHarness{skipWorkWrite: true}
+	fixing.onWorker = func(_ *fakeHarness, req harness.Request) error {
+		if isIntegrationPrompt(req.Prompt) {
+			return fsx.WriteFile(filepath.Join(req.Dir, "shared.txt"), []byte("resolved\n"))
+		}
+		return conflictingLaneWork(req)
+	}
+
+	resumed, output, err := startRun(t, dir, cfg, fixing, true)
+	require.NoError(t, err, output)
+	assert.Equal(t, orchestrate.Done, resumed.Status)
+	assert.Nil(t, resumed.Group)
+	assert.Equal(t, 1, fixing.workerCount(),
+		"a resume gets a fresh round budget and runs the integration turn")
+	assert.Equal(t, "resolved\n", readDesign(t, filepath.Join(runWorktree(t, dir), "shared.txt")))
+	require.Len(t, resumed.Checkpoints, 3)
+	assert.Equal(t, "integrate-surfaces", resumed.Checkpoints[2].Name)
+}
+
+// conflictingLaneWork writes a lane file and makes phases 2 and 3 fight over
+// shared.txt, leaving phase 3 to a landing conflict.
+func conflictingLaneWork(req harness.Request) error {
+	if isIntegrationPrompt(req.Prompt) {
+		return nil
+	}
+	phase := workerPhase(req.Prompt)
+	if phase == 0 {
+		return nil
+	}
+	if err := laneWork(req); err != nil {
+		return err
+	}
+	if phase < 2 {
+		return nil
+	}
+	return fsx.WriteFile(
+		filepath.Join(req.Dir, "shared.txt"),
+		[]byte(fmt.Sprintf("phase %d\n", phase)),
+	)
+}
+
+func TestRunParallelGroupIntegrationStopsAtMaxRounds(t *testing.T) {
+	t.Parallel()
+	dir, cfg := newRunProjectWithDesign(t, runConflictDesign)
+	cfg.Implement.Teams = 3
+	cfg.Implement.MaxRounds = 2
+	cfg.Implement.Verify = []string{`! grep -q '<<<<<<<' shared.txt`}
+	fake := &fakeHarness{skipWorkWrite: true}
+	fake.onWorker = func(_ *fakeHarness, req harness.Request) error {
+		return conflictingLaneWork(req)
+	}
+
+	run, output, err := startRun(t, dir, cfg, fake, false)
+	require.ErrorIs(t, err, orchestrate.ErrStopped, output)
+	assert.Contains(t, run.StopReason, "max rounds")
+	assert.Contains(t, run.StopReason, "surfaces")
+	require.NotNil(t, run.Group)
+	assert.Equal(t, 2, run.Group.Round)
+	assert.True(t, run.Group.Integrating)
+	require.NotNil(t, run.Group.Problem)
+	assert.Contains(t, run.Group.Problem.Conflicts, "shared.txt")
+	require.Len(t, run.Checkpoints, 2, "a failed integration writes no checkpoint")
+	assert.Equal(t, "phase-1", run.Checkpoints[0].Name)
+	assert.Equal(t, "phase-2", run.Checkpoints[1].Name)
+	assert.Contains(
+		t,
+		readDesign(t, filepath.Join(runWorktree(t, dir), "shared.txt")),
+		"<<<<<<<",
+		"the conflicted tree waits in the run worktree for a resume",
+	)
 }
 
 // gitRun runs git in dir with fixed identity.

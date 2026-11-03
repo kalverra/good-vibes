@@ -615,6 +615,63 @@ func TestDashboardRendersRunningAgents(t *testing.T) {
 	assert.Contains(t, view, "opened docs/reference")
 }
 
+func TestDashboardShowsOneRowPerRunningLane(t *testing.T) {
+	t.Parallel()
+	now := time.Date(2026, 11, 1, 12, 0, 0, 0, time.UTC)
+	model := newDashModel(DashboardOptions{
+		Catalog:   testCatalog(),
+		Change:    "rate-limit-api",
+		Profile:   "careful",
+		Roles:     testRoles(),
+		MaxRounds: 3,
+		Now:       func() time.Time { return now },
+	})
+	model.width = 100
+	model.height = 30
+
+	model.apply(orchestrate.Event{
+		Kind:      orchestrate.EventTaskStarted,
+		Lane:      1,
+		Phase:     3,
+		PhaseName: "Phase 3: Add the export command",
+		Task:      2,
+		TaskText:  "Wire the export",
+		Round:     1,
+		MaxRounds: 3,
+	})
+	model.apply(orchestrate.Event{
+		Kind:      orchestrate.EventTaskStarted,
+		Lane:      2,
+		Phase:     4,
+		PhaseName: "Phase 4: Add the dashboard panel",
+		Task:      1,
+		TaskText:  "Draw the panel",
+		Round:     2,
+		MaxRounds: 3,
+	})
+
+	view := plain(model.render())
+	assert.Contains(t, view, "Lanes")
+	assert.Contains(t, view, "2 running")
+	assert.Contains(t, view, "lane 1")
+	assert.Contains(t, view, "Phase 3: Add the export command")
+	assert.Contains(t, view, "Wire the export")
+	assert.Contains(t, view, "lane 2")
+	assert.Contains(t, view, "Phase 4: Add the dashboard panel")
+	assert.Contains(t, view, "task 1  round 2/3")
+
+	model.apply(orchestrate.Event{
+		Kind:      orchestrate.EventHandoffDone,
+		Lane:      1,
+		Phase:     3,
+		PhaseName: "Phase 3: Add the export command",
+	})
+	view = plain(model.render())
+	assert.NotContains(t, view, "lane 1", "a lane retires when its handoff is done")
+	assert.Contains(t, view, "lane 2")
+	assert.Contains(t, view, "1 running")
+}
+
 func TestDashboardPipelineApprovesTask(t *testing.T) {
 	t.Parallel()
 	now := time.Date(2026, 11, 1, 12, 0, 0, 0, time.UTC)

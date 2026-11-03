@@ -3,6 +3,7 @@ package cli
 import (
 	"errors"
 	"fmt"
+	"io"
 	"io/fs"
 	"os"
 	"strings"
@@ -266,13 +267,14 @@ func (c *command) printStatusTable(cfg config.Config, dir string, changes []*cha
 		if run != nil {
 			status += " (run)"
 		}
-		writef(w, "%s\t%s\t%s\t%s\n", ch.Slug, status, taskProgress(display), title)
+		writef(w, "%s\t%s\t%s\t%s\n", ch.Slug, status, taskProgress(display, run), title)
 	}
 	return w.Flush()
 }
 
-// taskProgress returns "done/total" for a parsed design, else "-".
-func taskProgress(ch *change.Change) string {
+// taskProgress returns "done/total" for a parsed design, else "-". A parallel
+// group's unlanded lanes add the tasks they have already approved.
+func taskProgress(ch *change.Change, run *orchestrate.Run) string {
 	design, err := ch.LoadDesign()
 	if err != nil {
 		return "-"
@@ -282,7 +284,49 @@ func taskProgress(ch *change.Change) string {
 		return "?"
 	}
 	done, total := todo.Counts()
-	return fmt.Sprintf("%d/%d", done, total)
+	return fmt.Sprintf("%d/%d", done+laneTicks(run, todo), total)
+}
+
+// laneTicks counts tasks approved in a group's unlanded lanes. A landed lane
+// already ticked the run worktree, and a task the run worktree already shows
+// done is skipped, so a crash between ticking and saving the landing cannot
+// count one task twice.
+func laneTicks(run *orchestrate.Run, todo *change.Todo) int {
+	if run == nil || run.Group == nil {
+		return 0
+	}
+	done := doneTaskSet(todo)
+	ticks := 0
+	for index, lane := range run.Group.Lanes {
+		if index < run.Group.Landed {
+			continue
+		}
+		for _, checkpoint := range lane.Checkpoints {
+			if checkpoint.Task > 0 && !done[checkpoint.Task] {
+				ticks++
+			}
+		}
+	}
+	return ticks
+}
+
+// doneTaskSet maps a design's 1-based global task numbers to whether they are
+// already ticked.
+func doneTaskSet(todo *change.Todo) map[int]bool {
+	done := make(map[int]bool)
+	if todo == nil {
+		return done
+	}
+	global := 0
+	for _, phase := range todo.Phases {
+		for _, task := range phase.Tasks {
+			global++
+			if task.Done {
+				done[global] = true
+			}
+		}
+	}
+	return done
 }
 
 // printStatus prints the detail of one change.
@@ -341,11 +385,52 @@ func (c *command) printStatus(cfg config.Config, ch *change.Change, dir string) 
 		return nil //nolint:nilerr // the problem is shown in the status line above
 	}
 	done, total := todo.Counts()
+	done += laneTicks(run, todo)
 	writef(out, "design: %d phases, %d/%d tasks done\n", len(todo.Phases), done, total)
+	if run != nil && run.Group != nil {
+		writeGroupLanes(out, run, todo)
+	}
 	if phase, task, ok := todo.Next(); ok {
 		writef(out, "next: %s - %s\n", phase.Name, task.Text)
 	}
 	return nil
+}
+
+// writeGroupLanes lists a parallel group's lanes and each lane's position.
+func writeGroupLanes(out io.Writer, run *orchestrate.Run, todo *change.Todo) {
+	group := run.Group
+	writef(out, "group: %s, %d/%d lanes landed\n", group.Name, group.Landed, len(group.Lanes))
+	maxRounds := 0
+	if run.Roles != nil {
+		maxRounds = run.Roles.MaxRounds
+	}
+	for i, lane := range group.Lanes {
+		phaseName, tasksTotal := "", 0
+		for _, phase := range todo.Phases {
+			if phase.Number == lane.Phase {
+				phaseName = phase.Name
+				tasksTotal = len(phase.Tasks)
+				break
+			}
+		}
+		position := fmt.Sprintf("phase %d", lane.Phase)
+		if phaseName != "" {
+			position = phaseName
+		}
+		task := fmt.Sprintf("task %d", lane.Task)
+		if tasksTotal > 0 {
+			task = fmt.Sprintf("task %d/%d", lane.Task, tasksTotal)
+		}
+		status := lane.Status
+		if status == "" {
+			status = orchestrate.LanePending
+		}
+		writef(out, "lane %d: %s  %s  %s", i+1, status, position, task)
+		if lane.Round > 0 {
+			writef(out, "  round %d/%d", lane.Round, maxRounds)
+		}
+		writef(out, "\n")
+	}
 }
 
 // titleFromSlug turns "rate-limit-api" into "Rate Limit Api".

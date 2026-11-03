@@ -231,6 +231,17 @@ type taskStat struct {
 	done     bool
 }
 
+// laneRow is one running lane's live position in a parallel group. Events from
+// a group lane carry the lane number and its own phase and task.
+type laneRow struct {
+	phase     int
+	phaseName string
+	task      int
+	taskText  string
+	round     int
+	maxRounds int
+}
+
 // inspectorLogLimit bounds each inspector buffer. Oldest entries are dropped
 // first so a long run cannot grow the dashboard without limit.
 const inspectorLogLimit = 200
@@ -346,6 +357,8 @@ type dashModel struct {
 
 	roles  orchestrate.Roles
 	agents []agentCard
+	// lanes holds one row per running parallel lane, keyed by lane number.
+	lanes map[int]*laneRow
 
 	// view is the layout mode, focusedAgent is the inspected agent's slot, and
 	// autoFollow points the inspector at whichever agent is working.
@@ -388,6 +401,7 @@ func newDashModel(opts DashboardOptions) *dashModel {
 		maxRounds:  opts.MaxRounds,
 		taskStats:  make(map[taskKey]*taskStat),
 		inspectors: make(map[int]*agentInspector),
+		lanes:      make(map[int]*laneRow),
 		autoFollow: true,
 		passing:    -1,
 		started:    opts.Now(),

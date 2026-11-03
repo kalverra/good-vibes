@@ -64,6 +64,21 @@ func TestIsRepo(t *testing.T) {
 	assert.True(t, gitx.New(newRepo(t)).IsRepo())
 }
 
+func TestFileAt(t *testing.T) {
+	t.Parallel()
+	dir := newRepo(t)
+	write(t, filepath.Join(dir, "docs", "note.md"), "one\n")
+	commitAll(t, dir, "2026-10-01T12:00:00Z", "first")
+	write(t, filepath.Join(dir, "docs", "note.md"), "two\n")
+
+	content, err := gitx.New(dir).FileAt("HEAD", "docs/note.md")
+	require.NoError(t, err)
+	assert.Equal(t, "one\n", string(content), "reads the revision, not the worktree")
+
+	_, err = gitx.New(dir).FileAt("HEAD", "docs/missing.md")
+	require.Error(t, err)
+}
+
 func TestChangedFiles(t *testing.T) {
 	t.Parallel()
 	dir := newRepo(t)

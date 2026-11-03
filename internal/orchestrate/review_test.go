@@ -462,6 +462,23 @@ func TestRenderWorkerRedactsLaterTasks(t *testing.T) {
 	assert.Contains(t, worker, "(later task — do not implement in this turn)")
 }
 
+func TestRenderWorkerMarksSiblingPhasesOffLimits(t *testing.T) {
+	t.Parallel()
+	worker := renderWorker(workerPrompt{
+		Slug:      "rate-limit-api",
+		Phase:     phaseOne(),
+		Task:      taskOne(),
+		TaskIndex: 1,
+		Global:    1,
+		Siblings: []change.Phase{
+			{Number: 2, Name: "API"},
+			{Number: 3, Name: "Dashboard"},
+		},
+	})
+	assert.Contains(t, worker, "Phases 2 (API), 3 (Dashboard) are running in parallel elsewhere")
+	assert.Contains(t, worker, "their tasks are off-limits")
+}
+
 func TestRenderPhaseFixRules(t *testing.T) {
 	t.Parallel()
 	prompt := renderPhaseFix(phaseFixPrompt{

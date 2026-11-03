@@ -41,7 +41,10 @@ func planFor(todo *change.Todo, checkpoints []Checkpoint) []PlanPhase {
 
 // setPlan refreshes the plan attached to events.
 func (r *runner) setPlan(todo *change.Todo) {
-	r.plan = planFor(todo, r.run.Checkpoints)
+	plan := planFor(todo, r.run.Checkpoints)
+	r.eventMu.Lock()
+	r.plan = plan
+	r.eventMu.Unlock()
 }
 
 // refreshPlan re-reads the design and updates the plan. A design that no

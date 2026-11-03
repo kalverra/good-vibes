@@ -56,8 +56,14 @@ beside the other two, and `--refresh` replaces all three.
 `done` refuses to run while tasks are unchecked or `changes/<slug>/closeout.md` is missing. Write the close-out with the
 `close` skill. `--force` closes the change anyway, without a close-out, and replaces an existing ADR. An incomplete
 close-out is refused even with `--force`. The ADR lands at `docs/decisions/<slug>.md` with the doc id `adr-<slug>`.
-After closing, `done` removes any leftover run worktree, deletes the `refs/good-vibes/<slug>/*` checkpoint refs, and
-deletes the local change branch when it is already merged into `HEAD`.
+After closing, `done` removes any leftover run worktree and any leftover lane worktrees and branches (`<slug>-p<n>`),
+deletes the `refs/good-vibes/<slug>/*` checkpoint refs, and deletes the local change branch when it is already merged
+into `HEAD`.
+
+`status` lists active changes in a table of slug, status, task progress, and title. `status <slug>` shows the run id,
+profile, worker and reviewers, saved roster, stop reason, resume or landing command, worktree, and the design's next
+task. In a parallel group it adds the tasks the unlanded lanes have approved to the design's done count and lists each
+lane's phase, task, and round.
 
 `implement` runs the next phase with an unfinished task. On a terminal it opens a start screen first: the phase, its
 tasks, the latest handoff, and the run style. You can run one interactive session, use the current orchestrated config,
@@ -117,6 +123,9 @@ task, `--per phase` one per phase, and `--per squash` one for the whole run. Rep
 rebuilt from the run's base, so a second call with the same grouping leaves the same history. `--sign` signs the
 commits; without it, signing follows `implement.commit`. `sign` replays with signing on and keeps the last grouping.
 Both refuse while a run is `running`.
+
+They also refuse a parallel group that is still integrating or has lanes that have not landed. The refusal prints the
+`good-vibes implement <slug> --run <id>` command that resumes the run.
 
 Committing also removes the finished run's worktree first, so the branch is no longer locked to that folder. The command
 refuses when the worktree holds edits the last checkpoint does not, so manual work is never discarded. `--merge` then

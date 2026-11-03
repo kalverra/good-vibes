@@ -77,6 +77,34 @@ approves it without an agent turn, but a phase with no doc work can leave the ta
 `good-vibes check` enforces this grammar. `good-vibes done` refuses to close a change while any task is unchecked,
 unless `--force` is passed.
 
+### Parallel groups
+
+A phase can join a parallel group with a `Parallel: <name>` line directly under its heading, before its tasks. Use the
+same name on every phase in the group:
+
+```markdown
+### Phase 3: Add the export command
+
+Parallel: surfaces
+
+- [ ] ...
+
+### Phase 4: Add the dashboard panel
+
+Parallel: surfaces
+
+- [ ] ...
+```
+
+A group marks phases that depend only on the work before the group, not on each other. `good-vibes check` enforces three
+rules:
+
+- A group needs at least two phases.
+- A group's phases must be next to each other in the TODO.
+- A group name may mark only one group.
+
+A TODO without `Parallel:` lines reads as it always did: every phase runs in order.
+
 ## Decisions
 
 `done` copies the proposal's Context, Goals and non-goals, and Decision sections into the ADR, so the decision record

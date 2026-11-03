@@ -49,6 +49,9 @@ reviewer_session = "task"
 # phase reviews once at the end of each phase against the full phase diff;
 # task reviews after every task.
 review_cadence = "phase"
+# How many phases of a parallel group run at once. One runs them in order in the
+# run worktree.
+teams = 1
 # How a run records approved tasks: checkpoint (hidden refs only), unsigned
 # (also a real unsigned commit), sign (also a signed commit), or none.
 commit = "checkpoint"
@@ -94,6 +97,7 @@ verify = []
 # max_rounds = 5
 # reviewer_session = "phase"
 # review_cadence = "task"
+# teams = 2
 # review_context = ["docs/standards.md"]
 #
 # [implement.profiles.careful.prompts]

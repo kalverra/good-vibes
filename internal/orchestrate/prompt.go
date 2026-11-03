@@ -20,6 +20,9 @@ type workerPrompt struct {
 	Feedback   string
 	Verify     []string
 	DesignPath string
+	// Siblings are the other phases in this phase's parallel group. Their
+	// tasks run elsewhere and are off-limits.
+	Siblings []change.Phase
 }
 
 // renderWorker builds the worker's task prompt.
@@ -52,6 +55,10 @@ func renderWorker(p workerPrompt) string {
 
 	b.WriteString("\n## Rules\n\n")
 	b.WriteString("- Do only this task. Do not start the next one.\n")
+	if len(p.Siblings) > 0 {
+		fmt.Fprintf(&b, "- Phases %s are running in parallel elsewhere; their tasks are off-limits.\n",
+			parallelPhaseNames(p.Siblings))
+	}
 	b.WriteString("- Do not tick checkboxes in the design. The binary owns them and resets any you touch.\n")
 	b.WriteString("- Do not commit, tag, or push. The binary records checkpoints and real commits.\n")
 	b.WriteString("- Do not run `good-vibes done`, `commit`, or `sign`.\n")
@@ -80,6 +87,24 @@ func renderWorker(p workerPrompt) string {
 	return b.String()
 }
 
+// parallelPhaseNames names sibling phases in a worker rule.
+func parallelPhaseNames(phases []change.Phase) string {
+	names := make([]string, 0, len(phases))
+	for _, phase := range phases {
+		names = append(names, fmt.Sprintf("%d (%s)", phase.Number, displayPhaseName(phase)))
+	}
+	return strings.Join(names, ", ")
+}
+
+// displayPhaseName drops a repeated "Phase N:" prefix from a heading name.
+func displayPhaseName(phase change.Phase) string {
+	prefix := fmt.Sprintf("Phase %d:", phase.Number)
+	if rest, ok := strings.CutPrefix(phase.Name, prefix); ok {
+		return strings.TrimSpace(rest)
+	}
+	return phase.Name
+}
+
 // phaseFixPrompt is the context for the worker's phase review fix turn.
 type phaseFixPrompt struct {
 	Slug       string
@@ -90,6 +115,7 @@ type phaseFixPrompt struct {
 	Feedback   string
 	Verify     []string
 	DesignPath string
+	Siblings   []change.Phase
 }
 
 // renderPhaseFix asks the worker to fix the blockers a phase review found.
@@ -111,6 +137,10 @@ func renderPhaseFix(p phaseFixPrompt) string {
 
 	b.WriteString("\n## Rules\n\n")
 	b.WriteString("- Fix the phase review findings. Do not start or reword a task.\n")
+	if len(p.Siblings) > 0 {
+		fmt.Fprintf(&b, "- Phases %s are running in parallel elsewhere; their tasks are off-limits.\n",
+			parallelPhaseNames(p.Siblings))
+	}
 	b.WriteString("- Do not tick checkboxes in the design. The binary owns them and resets any you touch.\n")
 	b.WriteString("- Do not commit, tag, or push. The binary records checkpoints and real commits.\n")
 	b.WriteString("- Do not run `good-vibes done`, `commit`, or `sign`.\n")
@@ -165,6 +195,24 @@ type reviewerPrompt struct {
 	Scope string
 	// Context is the joined review context files from config.
 	Context string
+}
+
+// integrationPrompt is the context for a worker's integration turn. It fixes
+// the combination of a parallel group's lanes: a merge conflict or a failed
+// verify on the combined tree.
+type integrationPrompt struct {
+	Slug       string
+	Group      change.Group
+	Phase      change.Phase
+	Conflicts  []string
+	Verify     string
+	Feedback   string
+	Handoffs   string
+	Proposal   string
+	Design     string
+	DesignPath string
+	// VerifyCommands are the commands the binary runs after the turn.
+	VerifyCommands []string
 }
 
 // handoffPrompt is the context for the worker's phase-end turn.

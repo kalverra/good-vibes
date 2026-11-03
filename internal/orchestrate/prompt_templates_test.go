@@ -212,3 +212,31 @@ func TestDefaultHandoffReviewTemplate(t *testing.T) {
 	assert.Contains(t, handoff, "verdict: approve")
 	assert.Contains(t, handoff, "/tmp/handoff.md")
 }
+
+func TestDefaultIntegrationTemplate(t *testing.T) {
+	t.Parallel()
+	tmpl, _, err := loadPromptTemplate(integrationTemplate, "", t.TempDir())
+	require.NoError(t, err)
+	prompt, err := renderPrompt(tmpl, integrationPrompt{
+		Slug: "rate-limit-api",
+		Group: change.Group{
+			Name: "surfaces",
+			Phases: []change.Phase{
+				{Number: 2, Name: "Storage"},
+				{Number: 3, Name: "API"},
+			},
+		},
+		Phase:          change.Phase{Number: 3, Name: "API"},
+		Conflicts:      []string{"shared.txt"},
+		Handoffs:       "## Phase 2\n\nWork landed.",
+		DesignPath:     "/tmp/design.md",
+		VerifyCommands: []string{"go test ./..."},
+	})
+	require.NoError(t, err)
+	assert.Contains(t, prompt, `Integrate the parallel group "surfaces"`)
+	assert.Contains(t, prompt, "shared.txt")
+	assert.Contains(t, prompt, "Phase 2: Storage")
+	assert.Contains(t, prompt, "Work landed.")
+	assert.Contains(t, prompt, "go test ./...")
+	assert.Contains(t, prompt, "/tmp/design.md")
+}

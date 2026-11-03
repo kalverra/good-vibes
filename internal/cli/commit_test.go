@@ -260,6 +260,54 @@ func TestCommitRefusesRunningRun(t *testing.T) {
 	assert.Contains(t, err.Error(), "still running")
 }
 
+func TestCommitRefusesUnfinishedGroup(t *testing.T) {
+	t.Parallel()
+	cases := []struct {
+		name  string
+		group *orchestrate.GroupState
+		want  string
+	}{
+		{
+			name: "unlanded lanes",
+			group: &orchestrate.GroupState{
+				Name:   "surfaces",
+				Landed: 1,
+				Lanes:  []orchestrate.LaneState{{Phase: 1}, {Phase: 2}},
+			},
+			want: "have not landed",
+		},
+		{
+			name: "integration in flight",
+			group: &orchestrate.GroupState{
+				Name:        "surfaces",
+				Landed:      2,
+				Integrating: true,
+				Lanes:       []orchestrate.LaneState{{Phase: 1}, {Phase: 2}},
+			},
+			want: "still integrating",
+		},
+	}
+	for _, testCase := range cases {
+		t.Run(testCase.name, func(t *testing.T) {
+			t.Parallel()
+			h := newHarness(t)
+			_, run := checkpointedRun(t, h)
+			run.Group = testCase.group
+			require.NoError(t, orchestrate.NewStore(h.dir).Save(run))
+
+			err := h.run("commit", "rate-limit-api")
+			require.Error(t, err)
+			assert.Contains(t, err.Error(), testCase.want)
+			assert.Contains(
+				t,
+				err.Error(),
+				"good-vibes implement rate-limit-api --run "+run.ID,
+				"the refusal tells the person how to resume",
+			)
+		})
+	}
+}
+
 func TestCommitNeedsCheckpoints(t *testing.T) {
 	t.Parallel()
 	h := newHarness(t)

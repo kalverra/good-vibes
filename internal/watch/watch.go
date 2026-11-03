@@ -54,6 +54,27 @@ type Snapshot struct {
 	Review *Review
 	// Nits are reviewer notes saved for the handoff.
 	Nits []string
+	// Lanes are the parallel group's lanes in design order. An empty slice
+	// means the run is not in a group.
+	Lanes []Lane
+}
+
+// Lane is one team's saved position in a parallel group.
+type Lane struct {
+	// Number is the lane's 1-based row in design order.
+	Number int
+	// Phase and PhaseName are the lane's phase.
+	Phase     int
+	PhaseName string
+	// Task is the task the lane runs next, and TasksTotal is its phase's size.
+	Task       int
+	TasksTotal int
+	TaskText   string
+	// Round and MaxRounds are the lane's attempt and its limit.
+	Round     int
+	MaxRounds int
+	// Status is pending, running, done, or stopped.
+	Status string
 }
 
 // Review is the newest reviewer verdict found in the run folder.
@@ -117,6 +138,7 @@ func Load(
 	} else if roles, err := orchestrate.ResolveRoles(cfg); err == nil {
 		snapshot.MaxRounds = roles.MaxRounds
 	}
+	snapshot.Lanes = laneSnapshots(run, snapshot.MaxRounds)
 	loadPosition(cfg, projectDir, run, snapshot)
 
 	runDir := runs.Dir(run.ID)
@@ -147,6 +169,7 @@ func loadPosition(cfg config.Config, projectDir string, run *orchestrate.Run, sn
 		}
 		snapshot.TasksDone, snapshot.TasksTotal = todo.Counts()
 		snapshot.PhasesTotal = len(todo.Phases)
+		fillLanePhases(todo, snapshot.Lanes)
 		for _, phase := range todo.Phases {
 			if phase.Number != snapshot.Phase {
 				continue
@@ -158,6 +181,45 @@ func loadPosition(cfg config.Config, projectDir string, run *orchestrate.Run, sn
 			return
 		}
 		return
+	}
+}
+
+// laneSnapshots copies a group's lanes from the run record. Phase names and
+// task counts fill in once a design is loaded.
+func laneSnapshots(run *orchestrate.Run, maxRounds int) []Lane {
+	if run.Group == nil {
+		return nil
+	}
+	lanes := make([]Lane, 0, len(run.Group.Lanes))
+	for i, saved := range run.Group.Lanes {
+		lanes = append(lanes, Lane{
+			Number:    i + 1,
+			Phase:     saved.Phase,
+			Task:      saved.Task,
+			TaskText:  saved.TaskText,
+			Round:     saved.Round,
+			MaxRounds: maxRounds,
+			Status:    saved.Status,
+		})
+	}
+	return lanes
+}
+
+// fillLanePhases names each lane's phase and counts its tasks. A missing phase
+// leaves the lane's saved position visible without a name.
+func fillLanePhases(todo *change.Todo, lanes []Lane) {
+	for i := range lanes {
+		for _, phase := range todo.Phases {
+			if phase.Number != lanes[i].Phase {
+				continue
+			}
+			lanes[i].PhaseName = phase.Name
+			lanes[i].TasksTotal = len(phase.Tasks)
+			if lanes[i].TaskText == "" && lanes[i].Task >= 1 && lanes[i].Task <= len(phase.Tasks) {
+				lanes[i].TaskText = phase.Tasks[lanes[i].Task-1].Text
+			}
+			break
+		}
 	}
 }
 

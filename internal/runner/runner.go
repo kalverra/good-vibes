@@ -10,6 +10,7 @@ import (
 	"fmt"
 	"io"
 	"path/filepath"
+	"strconv"
 	"strings"
 	"sync"
 	"time"
@@ -428,13 +429,21 @@ func agentNameWith(role, runID, signature string) string {
 	return fmt.Sprintf("gv-%s-%s", prefix, hash)
 }
 
-// rolePrefix shortens worker and reviewer roles for an agent name.
+// rolePrefix shortens worker and reviewer roles for an agent name. A trailing
+// "-p<n>" phase marker is kept so two lanes with the same lineup get separate
+// panes.
 func rolePrefix(role string) string {
-	if role == "worker" {
-		return "w"
+	base, suffix := role, ""
+	if before, after, ok := strings.Cut(role, "-p"); ok && after != "" {
+		if _, err := strconv.Atoi(after); err == nil {
+			base, suffix = before, "-p"+after
+		}
 	}
-	if rest, ok := strings.CutPrefix(role, "reviewer-"); ok && rest != "" {
-		return "r" + rest
+	if base == "worker" {
+		return "w" + suffix
+	}
+	if rest, ok := strings.CutPrefix(base, "reviewer-"); ok && rest != "" {
+		return "r" + rest + suffix
 	}
 	var b strings.Builder
 	for _, r := range strings.ToLower(role) {

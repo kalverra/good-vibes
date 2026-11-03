@@ -9,8 +9,10 @@ section:
 
 For a real example, `changes/herdr-app/design.md` has phases 2 and 3 open.
 
-This folder is a fake change for interactive test sessions. It has two cheap phases and never touches product code. The
-installed copy at `changes/e2e-smoke` and its scratch output at `tmp/e2e` are ignored by git.
+This folder is a fake change for interactive test sessions. It has two cheap phases in one two-lane parallel group and
+never touches product code. With `implement.teams = 2` the phases run at the same time in separate worktrees; with the
+default `teams = 1` they run one after another. The installed copy at `changes/e2e-smoke` and its scratch output at
+`tmp/e2e` are ignored by git.
 
 ## Interactive session
 

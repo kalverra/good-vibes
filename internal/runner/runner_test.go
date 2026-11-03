@@ -549,6 +549,15 @@ func TestAgentNameIncludesSignature(t *testing.T) {
 	)
 }
 
+func TestAgentNameIncludesLanePhase(t *testing.T) {
+	t.Parallel()
+	worker3 := agentName("worker-p3", "run-1")
+	worker4 := agentName("worker-p4", "run-1")
+	assert.NotEqual(t, worker3, worker4, "lanes with the same lineup get separate panes")
+	assert.Contains(t, worker3, "w-p3")
+	assert.Contains(t, agentName("reviewer-1-p4", "run-1"), "r1-p4")
+}
+
 func TestCallReadsErrorEnvelopeFromStderr(t *testing.T) {
 	t.Parallel()
 	calls := 0

@@ -6,11 +6,11 @@ This variant has every task ticked. `implement` should refuse to start and say a
 
 ## Approach
 
-Same fixture as `design.md`, with both phases complete.
+Same fixture as `design.md`, with both lanes complete.
 
 ## Verification
 
-Check scratch file creation, edits, and deletion under `tmp/e2e`.
+Check scratch file creation and reads under `tmp/e2e`.
 
 ## Risks
 
@@ -20,12 +20,16 @@ Check scratch file creation, edits, and deletion under `tmp/e2e`.
 
 ### Phase 1: Write a scratch file
 
+Parallel: scratch
+
 - [x] Create `tmp/e2e/hello.txt` with the single line `hello from good-vibes`
 - [x] Read `tmp/e2e/hello.txt` back and confirm the line matches
 - [x] Docs: none (E2E fixture; no product behavior changes)
 
-### Phase 2: Edit and remove the scratch file
+### Phase 2: Write a second scratch file
 
-- [x] Append a second line `phase 2 reached` to `tmp/e2e/hello.txt`
-- [x] Delete `tmp/e2e/hello.txt` and confirm `tmp/e2e` is empty
+Parallel: scratch
+
+- [x] Create `tmp/e2e/second.txt` with the single line `second lane reached`
+- [x] Read `tmp/e2e/second.txt` back and confirm the line matches
 - [x] Docs: none (E2E fixture; no product behavior changes)
