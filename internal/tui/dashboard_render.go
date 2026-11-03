@@ -13,9 +13,22 @@ import (
 	"github.com/kalverra/good-vibes/internal/orchestrate"
 )
 
+// Terminal sizes below these thresholds cannot hold the split layouts without
+// clipping, so the dashboard degrades to a single column.
+const (
+	compactViewportWidth  = 80
+	compactViewportHeight = 20
+)
+
 // render draws the dashboard frame.
 func (m *dashModel) render() string {
 	width := m.frameWidth()
+	if m.compactViewport() {
+		if m.view == viewFocus {
+			return m.renderCompactFocus(width)
+		}
+		return m.renderCompact(width)
+	}
 	if m.view == viewFocus {
 		return m.renderFocus(width)
 	}
@@ -44,10 +57,19 @@ func (m *dashModel) frameWidth() int {
 	if width <= 0 {
 		width = 100
 	}
-	if width < 40 {
-		width = 40
+	if width < 20 {
+		width = 20
 	}
 	return width
+}
+
+// compactViewport reports whether the terminal is too small for a split layout.
+// An unknown dimension (zero) is not treated as narrow.
+func (m *dashModel) compactViewport() bool {
+	if m.width > 0 && m.width < compactViewportWidth {
+		return true
+	}
+	return m.height > 0 && m.height < compactViewportHeight
 }
 
 // renderFocus draws the focused layout: a one-line phase summary, a vertical
@@ -64,6 +86,173 @@ func (m *dashModel) renderFocus(width int) string {
 	b.WriteByte('\n')
 	b.WriteString(m.renderFooter(width))
 	return b.String()
+}
+
+// renderCompact draws Overview Mode as one stacked column when the terminal is
+// too small for the card row and the split drawer. Every section keeps its own
+// row budget, so a short terminal drops sections instead of clipping them.
+func (m *dashModel) renderCompact(width int) string {
+	header := m.renderHeader(width)
+	footer := strings.TrimRight(m.renderFooter(width), "\n")
+	remaining := -1
+	if m.height > 0 {
+		remaining = max(m.height-lineCount(header)-lineCount(footer), 1)
+	}
+
+	blocks := []string{header}
+	if remaining < 0 || remaining > 2 {
+		if plan := m.renderCompactPlan(width); plan != "" {
+			blocks = append(blocks, plan)
+			if remaining > 0 {
+				remaining--
+			}
+		}
+	}
+
+	agentLimit := -1
+	if remaining >= 0 {
+		agentLimit = max(remaining-2, 0)
+	}
+	if agents := m.renderCompactAgents(width, agentLimit); agents != "" {
+		blocks = append(blocks, agents)
+	}
+
+	drawerBudget := m.compactDrawerRows(width)
+	if drawer := m.renderCompactDrawer(width, drawerBudget); drawer != "" {
+		blocks = append(blocks, drawer)
+	}
+	if footer != "" {
+		blocks = append(blocks, footer)
+	}
+	return strings.Join(blocks, "\n")
+}
+
+// renderCompactFocus draws Focus Mode as one column: the collapsed summary, a
+// one-line pipeline, then the full-width Live Inspector.
+func (m *dashModel) renderCompactFocus(width int) string {
+	summary := m.renderFocusSummary(width)
+	pipeline := fit(m.pipelineLine("", width), width)
+	inspector := m.renderFocusInspector(width, m.compactFocusInspectorHeight())
+	footer := strings.TrimRight(m.renderFooter(width), "\n")
+	blocks := []string{summary, pipeline, inspector}
+	if footer != "" {
+		blocks = append(blocks, footer)
+	}
+	return strings.Join(blocks, "\n")
+}
+
+// compactFocusInspectorHeight is the room left for the inspector after the
+// summary, one-line pipeline, and footer.
+func (m *dashModel) compactFocusInspectorHeight() int {
+	if m.height <= 0 {
+		return 12
+	}
+	width := m.frameWidth()
+	used := lineCount(m.renderFocusSummary(width)) + 1 + lineCount(m.renderFooter(width))
+	return max(m.height-used, 3)
+}
+
+// renderCompactPlan folds the whole plan into one line naming the current phase
+// and task.
+func (m *dashModel) renderCompactPlan(width int) string {
+	if len(m.plan) == 0 {
+		return ""
+	}
+	index := m.currentPhaseIndex()
+	if index < 0 {
+		position := m.positionLine()
+		if position == "" {
+			return ""
+		}
+		return subtleStyle.Render(fit(position, width))
+	}
+	phase := m.plan[index]
+	done, total := m.phaseCount(phase)
+	left := "▸ " + PhaseLabel(phase.Number, phase.Name) + fmt.Sprintf("  (%d/%d tasks)", done, total)
+	right := ""
+	if m.task > 0 {
+		right = fmt.Sprintf("task %d", m.task)
+	}
+	return selectedStyle.Render(planLine(left, right, width))
+}
+
+// renderCompactAgents lists one line per agent and the gate summary. A limit of
+// zero hides the list; a negative limit keeps every row.
+func (m *dashModel) renderCompactAgents(width, limit int) string {
+	if limit == 0 || len(m.agents) == 0 {
+		return ""
+	}
+	lines := make([]string, 0, len(m.agents)+1)
+	focused := m.focusIndex()
+	for _, agent := range m.agents {
+		label := fmt.Sprintf("[%d] %s", agent.index+1, agentLabel(agent))
+		if agent.index == focused {
+			label += " ★"
+		}
+		lines = append(lines, planLine(label, m.agentStatus(agent), width))
+	}
+	status, _, _ := m.gateState(m.gateSummary())
+	lines = append(lines, planLine("[Σ] Gate Consensus", status, width))
+	if limit > 0 && len(lines) > limit {
+		hidden := len(lines) - limit + 1
+		lines = append(lines[:limit-1], subtleStyle.Render(fmt.Sprintf("  +%d more", hidden)))
+	}
+	return strings.Join(lines, "\n")
+}
+
+// renderCompactDrawer stacks Global Activity above the Live Inspector instead
+// of putting them side by side.
+func (m *dashModel) renderCompactDrawer(width, budget int) string {
+	if budget < 2 {
+		return ""
+	}
+	body := budget - 2
+	activityLimit := body / 2
+	inspectorLimit := body - activityLimit
+	var b strings.Builder
+	b.WriteString(m.renderActivityLimit(width, activityLimit))
+	b.WriteString(m.renderInspectorLimit(width, inspectorLimit))
+	return strings.TrimRight(b.String(), "\n")
+}
+
+// compactDrawerBudget bounds the stacked drawer so the compact frame stays
+// short.
+func (m *dashModel) compactDrawerBudget() int {
+	if m.height <= 0 {
+		return 6
+	}
+	return min(max(m.height/3, 2), 8)
+}
+
+// compactDrawerRows is the drawer budget left after the header, plan, agent
+// rows, and footer. Scrolling uses the same number so its clamp matches what
+// the compact frame draws.
+func (m *dashModel) compactDrawerRows(width int) int {
+	budget := m.compactDrawerBudget()
+	if m.height <= 0 {
+		return budget
+	}
+	remaining := max(m.height-lineCount(m.renderHeader(width))-lineCount(m.renderFooter(width)), 1)
+	if remaining > 2 {
+		if plan := m.renderCompactPlan(width); plan != "" {
+			remaining--
+		}
+	}
+	if agentLimit := max(remaining-2, 0); agentLimit != 0 {
+		if agents := m.renderCompactAgents(width, agentLimit); agents != "" {
+			remaining -= lineCount(agents)
+		}
+	}
+	return min(budget, remaining)
+}
+
+// lineCount counts the rendered rows in a block, ignoring a trailing newline.
+func lineCount(block string) int {
+	block = strings.TrimRight(block, "\n")
+	if block == "" {
+		return 0
+	}
+	return strings.Count(block, "\n") + 1
 }
 
 // renderFocusSummary collapses the plan into one run line above the split.
@@ -1223,21 +1412,30 @@ func (m *dashModel) drawerLineLimit(planLines int) int {
 
 // renderActivity draws the tail of runner and harness output under a divider.
 func (m *dashModel) renderActivity(width, planLines int) string {
-	limit := m.drawerLineLimit(planLines)
+	return m.renderActivityLimit(width, m.drawerLineLimit(planLines))
+}
+
+// renderActivityLimit draws the newest log lines up to a fixed row budget.
+func (m *dashModel) renderActivityLimit(width, limit int) string {
 	lines := m.logs
-	if len(lines) > limit {
+	switch {
+	case limit <= 0:
+		lines = nil
+	case len(lines) > limit:
 		lines = lines[len(lines)-limit:]
 	}
 	right := ""
-	if len(m.logs) > limit {
+	if limit > 0 && len(m.logs) > limit {
 		right = fmt.Sprintf("last %d of %d", limit, len(m.logs))
 	}
 	var b strings.Builder
 	b.WriteString(activityDivider("Global Activity", right, width))
 	b.WriteByte('\n')
 	if len(lines) == 0 {
-		b.WriteString(subtleStyle.Render("  waiting for the first turn"))
-		b.WriteByte('\n')
+		if limit > 0 {
+			b.WriteString(subtleStyle.Render("  waiting for the first turn"))
+			b.WriteByte('\n')
+		}
 		return b.String()
 	}
 	for _, line := range lines {
@@ -1257,7 +1455,12 @@ func (m *dashModel) renderActivity(width, planLines int) string {
 // renderInspector draws the followed agent's recent tools and thoughts in the
 // Overview Mode drawer.
 func (m *dashModel) renderInspector(width, planLines int) string {
-	limit := m.drawerLineLimit(planLines)
+	return m.renderInspectorLimit(width, m.drawerLineLimit(planLines))
+}
+
+// renderInspectorLimit draws the pinned identity and the newest stream lines up
+// to a fixed row budget.
+func (m *dashModel) renderInspectorLimit(width, limit int) string {
 	index := m.focusIndex()
 	right := ""
 	if index >= 0 {
@@ -1270,6 +1473,9 @@ func (m *dashModel) renderInspector(width, planLines int) string {
 	var b strings.Builder
 	b.WriteString(activityDivider("Live Inspector", m.inspectorScrollLabel(right, index), width))
 	b.WriteByte('\n')
+	if limit <= 0 {
+		return b.String()
+	}
 	if index < 0 {
 		b.WriteString(subtleStyle.Render("  no agents"))
 		b.WriteByte('\n')
@@ -1401,6 +1607,9 @@ func (m *dashModel) clampedScrollOffset(index int) int {
 // inspectorViewport returns the focused pane's stream width and visible line
 // count for the current layout, so scrolling can clamp to the stream.
 func (m *dashModel) inspectorViewport(index int) (int, int) {
+	if m.compactViewport() {
+		return m.compactInspectorViewport(index)
+	}
 	if m.view == viewFocus {
 		_, width := m.focusPaneWidths()
 		limit := max(m.focusBodyHeight()-1, 0)
@@ -1422,6 +1631,22 @@ func (m *dashModel) planRenderLines() int {
 		return 0
 	}
 	return strings.Count(plan, "\n") + 1
+}
+
+// compactInspectorViewport reports the single-column inspector's width and
+// visible stream rows so scrolling clamps to what the compact frame shows.
+func (m *dashModel) compactInspectorViewport(index int) (int, int) {
+	width := m.frameWidth()
+	if m.view == viewFocus {
+		height := m.compactFocusInspectorHeight()
+		visible := max(height-1-len(m.inspectorHeaderLines(index, width, true)), 0)
+		return width, visible
+	}
+	budget := m.compactDrawerRows(width)
+	body := max(budget-2, 0)
+	limit := body - body/2
+	visible := max(limit-len(m.inspectorHeaderLines(index, width, false)), 0)
+	return width, visible
 }
 
 // maxInspectorScroll is the newest offset that still fills the pane.
@@ -1535,7 +1760,11 @@ func (m *dashModel) renderFooter(width int) string {
 		}
 	}
 	b.WriteByte('\n')
-	return b.String()
+	lines := strings.Split(strings.TrimRight(b.String(), "\n"), "\n")
+	for i, line := range lines {
+		lines[i] = fit(line, width)
+	}
+	return strings.Join(lines, "\n") + "\n"
 }
 
 // spinnerFrame returns one frame of the braille spinner.

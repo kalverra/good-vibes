@@ -66,6 +66,16 @@ func plain(view string) string {
 	return ansi.Strip(view)
 }
 
+// dashboardLine returns the first plain line that contains needle.
+func dashboardLine(view, needle string) string {
+	for line := range strings.SplitSeq(view, "\n") {
+		if strings.Contains(line, needle) {
+			return line
+		}
+	}
+	return ""
+}
+
 func TestRoleFormAddsAndRemovesReviewers(t *testing.T) {
 	t.Parallel()
 	form := newRoleForm(formOptions{
@@ -1190,6 +1200,253 @@ func TestDashboardFocusModeRendersSummaryMinimapAndInspector(t *testing.T) {
 		"the Live Inspector fills the full pane height")
 	assert.Equal(t, height, strings.Count(model.renderMinimap(left, height), "\n")+1,
 		"the minimap fills the same body height")
+}
+
+func TestDashboardCompactViewportThresholds(t *testing.T) {
+	t.Parallel()
+	model := newDashModel(DashboardOptions{
+		Catalog:   testCatalog(),
+		Change:    "rate-limit-api",
+		Roles:     testRoles(),
+		MaxRounds: 3,
+		Now:       time.Now,
+	})
+
+	model.width = 120
+	model.height = 30
+	assert.False(t, model.compactViewport(), "a normal terminal keeps the split layouts")
+
+	model.width = 80
+	assert.False(t, model.compactViewport(), "80 columns is still wide enough")
+	model.width = 79
+	assert.True(t, model.compactViewport(), "79 columns degrades to one column")
+
+	model.width = 120
+	model.height = 20
+	assert.False(t, model.compactViewport(), "20 lines is still tall enough")
+	model.height = 19
+	assert.True(t, model.compactViewport(), "19 lines degrades to one column")
+
+	model.width = 0
+	model.height = 0
+	assert.False(t, model.compactViewport(), "unknown dimensions do not force the compact layout")
+}
+
+// compactTestModel builds a run with a plan, an active worker, and both
+// activity and inspector content for compact-layout tests.
+func compactTestModel(width, height int) *dashModel {
+	start := time.Date(2026, 11, 1, 12, 0, 0, 0, time.UTC)
+	roles := testRoles()
+	roles.Reviewers = []orchestrate.Role{
+		{Harness: "claude", Tier: "top"},
+		{Harness: "claude", Tier: "mid"},
+	}
+	model := newDashModel(DashboardOptions{
+		Catalog:   testCatalog(),
+		Change:    "rate-limit-api",
+		Mode:      "balanced",
+		Roles:     roles,
+		MaxRounds: 3,
+		Now:       func() time.Time { return start },
+	})
+	model.width = width
+	model.height = height
+	model.apply(orchestrate.Event{
+		Kind:  orchestrate.EventRunStarted,
+		Phase: 1,
+		Plan: []orchestrate.PlanPhase{{
+			Number: 1,
+			Name:   "Phase 1: Storage",
+			Tasks: []orchestrate.PlanTask{
+				{Text: "Add the rate_limits table"},
+				{Text: "Serve the row"},
+			},
+		}},
+	})
+	model.apply(orchestrate.Event{
+		Kind:      orchestrate.EventTaskStarted,
+		Phase:     1,
+		PhaseName: "Storage",
+		Task:      1,
+		TaskText:  "Add the rate_limits table",
+		Round:     1,
+	})
+	model.apply(orchestrate.Event{
+		Kind:      orchestrate.EventWorkerStarted,
+		At:        start,
+		Agent:     0,
+		AgentRole: roles.Worker,
+		State:     orchestrate.AgentWorking,
+	})
+	model.apply(orchestrate.Event{
+		Kind:      orchestrate.EventLog,
+		At:        start,
+		Agent:     0,
+		AgentRole: roles.Worker,
+		Detail:    "worker",
+		Note:      harness.NoteAction,
+		Log:       "read internal/tui/dashboard_render.go",
+	})
+	model.apply(orchestrate.Event{
+		Kind:      orchestrate.EventLog,
+		At:        start,
+		Agent:     0,
+		AgentRole: roles.Worker,
+		Detail:    "worker",
+		Note:      harness.NoteText,
+		Log:       "reviewing the compact fallback",
+	})
+	return model
+}
+
+func TestDashboardCompactViewportFallsBackToSingleColumn(t *testing.T) {
+	t.Parallel()
+	model := compactTestModel(70, 30)
+	require.True(t, model.compactViewport())
+
+	view := plain(model.render())
+	for line := range strings.SplitSeq(view, "\n") {
+		assert.LessOrEqual(t, ansi.StringWidth(line), 70, "no line may run past the terminal")
+	}
+	assert.Contains(t, view, "[1] worker", "compact cards become one line each")
+	assert.Contains(t, view, "[Σ] Gate Consensus")
+	assert.NotContains(t, view, "╭", "the compact layout drops the boxed card row")
+	assert.Contains(t, view, "Phase 1: Storage")
+	assert.Contains(t, view, "task 1")
+	assert.NotContains(t, view, "Add the rate_limits table", "the compact plan drops the task list")
+	assert.NotContains(t, view, "Serve the row", "the compact plan drops the task list")
+
+	activity := dashboardLine(view, "Global Activity")
+	inspector := dashboardLine(view, "Live Inspector")
+	require.NotEmpty(t, activity)
+	require.NotEmpty(t, inspector)
+	assert.NotEqual(t, activity, inspector, "the two panes stack instead of sharing a row")
+}
+
+func TestDashboardCompactViewportFitsShortTerminal(t *testing.T) {
+	t.Parallel()
+	model := compactTestModel(120, 14)
+	require.True(t, model.compactViewport())
+
+	view := plain(model.render())
+	assert.LessOrEqual(t, len(strings.Split(view, "\n")), 14, "the compact frame fits the terminal height")
+	assert.Contains(t, view, "Global Activity")
+	assert.Contains(t, view, "Live Inspector")
+	assert.NotContains(t, view, "╭", "the compact layout drops the boxed card row")
+}
+
+func TestDashboardCompactFocusStacksPipelineAboveInspector(t *testing.T) {
+	t.Parallel()
+	model := compactTestModel(70, 30)
+	model.view = viewFocus
+	require.True(t, model.compactViewport())
+
+	view := plain(model.render())
+	for line := range strings.SplitSeq(view, "\n") {
+		assert.LessOrEqual(t, ansi.StringWidth(line), 70, "no line may run past the terminal")
+	}
+	assert.Contains(t, view, "Pipeline")
+	assert.Contains(t, view, "Live Inspector")
+	assert.Contains(t, view, "read internal/tui/dashboard_render.go")
+	assert.NotContains(t, view, "Serve the row", "Focus Mode still collapses the plan")
+
+	pipeline := dashboardLine(view, "Pipeline")
+	require.NotEmpty(t, pipeline)
+	assert.NotContains(t, pipeline, "Live Inspector", "the pipeline is its own row, not a side pane")
+	inspector := dashboardLine(view, "Live Inspector")
+	assert.Equal(t, 70, ansi.StringWidth(inspector), "the inspector spans the whole frame")
+
+	width, visible := model.inspectorViewport(model.focusIndex())
+	assert.Equal(t, 70, width, "scrolling clamps to the single-column inspector")
+	assert.Positive(t, visible, "the compact inspector exposes stream rows")
+}
+
+func TestDashboardCompactFocusFitsShortTerminal(t *testing.T) {
+	t.Parallel()
+	model := compactTestModel(120, 13)
+	model.view = viewFocus
+	require.True(t, model.compactViewport())
+
+	view := plain(model.render())
+	assert.LessOrEqual(t, len(strings.Split(view, "\n")), 13, "the compact Focus frame fits the terminal height")
+	assert.Contains(t, view, "Live Inspector")
+	assert.Contains(t, view, "Pipeline")
+}
+
+func TestDashboardCompactViewportStaysInsideBounds(t *testing.T) {
+	t.Parallel()
+	sizes := []struct {
+		name          string
+		width, height int
+	}{
+		{name: "narrow width", width: 79, height: 30},
+		{name: "short height", width: 120, height: 19},
+		{name: "narrow and short", width: 60, height: 12},
+		{name: "very narrow", width: 40, height: 20},
+	}
+	for _, size := range sizes {
+		for _, focus := range []bool{false, true} {
+			name := size.name + " overview"
+			if focus {
+				name = size.name + " focus"
+			}
+			t.Run(name, func(t *testing.T) {
+				t.Parallel()
+				model := compactTestModel(size.width, size.height)
+				if focus {
+					model.view = viewFocus
+				}
+				require.True(t, model.compactViewport())
+
+				lines := strings.Split(plain(model.render()), "\n")
+				assert.LessOrEqual(t, len(lines), size.height, "the frame fits the terminal height")
+				for _, line := range lines {
+					assert.LessOrEqual(t, ansi.StringWidth(line), size.width,
+						"no line may run past the terminal width")
+				}
+			})
+		}
+	}
+}
+
+func TestDashboardCompactInspectorScrollsWithinThePane(t *testing.T) {
+	t.Parallel()
+	start := time.Date(2026, 11, 1, 12, 0, 0, 0, time.UTC)
+	model := compactTestModel(70, 30)
+	for i := range 40 {
+		model.inspector(0).addTool(inspectorToolEntry{
+			at:   start,
+			verb: "read",
+			arg:  fmt.Sprintf("tool-%02d", i),
+		})
+	}
+
+	view := plain(model.render())
+	assert.Contains(t, view, "tool-39", "the compact inspector follows the newest line")
+	assert.NotContains(t, view, "tool-00", "older lines sit outside the small pane")
+
+	for range 3 {
+		model.Update(press('k', "k"))
+	}
+	assert.Equal(t, 3, model.inspector(0).scrollOffset, "k scrolls the compact inspector")
+	view = plain(model.render())
+	assert.Contains(t, view, "↑3", "the divider keeps the compact scroll position")
+	assert.Contains(t, view, "tool-36", "scrolling reveals older tools")
+	assert.NotContains(t, view, "tool-39", "the newest tools leave the pane")
+
+	for range 100 {
+		model.Update(press('k', "k"))
+	}
+	maxOffset := model.maxInspectorScroll(0)
+	require.Positive(t, maxOffset)
+	assert.Equal(t, maxOffset, model.inspector(0).scrollOffset, "compact scrolling stops at the oldest line")
+	assert.Contains(t, plain(model.render()), "tool-00", "the oldest tool is visible at the compact limit")
+
+	for range 100 {
+		model.Update(press('j', "j"))
+	}
+	assert.Equal(t, 0, model.inspector(0).scrollOffset, "compact scrolling stops at the live tail")
+	assert.Contains(t, plain(model.render()), "tool-39")
 }
 
 func TestDashboardKeyboardSwitchesViewsAndPinsInspector(t *testing.T) {

@@ -100,7 +100,7 @@ Run all unit tests and linter checks with `go test ./...` and `golangci-lint run
 
 ### Phase 4: Viewport responsiveness and documentation
 
-- [ ] Add narrow viewport degradation (<80 columns, <20 lines) to `internal/tui/dashboard_render.go`
-- [ ] Add unit tests for narrow viewport layout fallbacks in `internal/tui/tui_test.go`
-- [ ] Update dashboard keybindings table in `docs/reference/commands.md`
-- [ ] Docs: index updated docs and verify with `good-vibes docs lint`
+- [x] Add narrow viewport degradation (<80 columns, <20 lines) to `internal/tui/dashboard_render.go`
+- [x] Add unit tests for narrow viewport layout fallbacks in `internal/tui/tui_test.go`
+- [x] Update dashboard keybindings table in `docs/reference/commands.md`
+- [x] Docs: index updated docs and verify with `good-vibes docs lint`

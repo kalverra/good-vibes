@@ -81,6 +81,26 @@ agent stops the run with its pane named; `--run` settles that turn and continues
 time: a second start or resume fails and names the process that holds it. See
 [orchestrated runs](../concepts/orchestrated-runs.md).
 
+### Dashboard keys
+
+The live dashboard opens in Overview Mode with the phase plan, the agent cards, and a split drawer for Global Activity
+and the Live Inspector. Focus Mode collapses the plan and gives the inspector most of the screen. The inspector follows
+the working agent until you pin one.
+
+| Key | What it does |
+|---|---|
+| `v` | Toggles Overview and Focus Mode |
+| `1`-`9` | Pins that agent to the Live Inspector, marks it `[PINNED]`, and opens Focus Mode |
+| `f` | Resumes auto-follow (`★ following`) and returns the pane to the newest line |
+| `esc` | Returns to Overview Mode and resumes auto-follow |
+| `j` / Down | Scrolls the Live Inspector toward newer output |
+| `k` / Up | Scrolls the Live Inspector toward older output |
+| `a` | Attaches to the focused agent's harness session when the runner offers one |
+| `q` / `ctrl+c` | Stops the run and quits |
+
+Below 80 columns or 20 lines the dashboard drops the side-by-side splits and the card row, stacking the plan, one-line
+agent list, Global Activity, and Live Inspector in a single column so nothing clips.
+
 `watch` draws a live dashboard from the run's state, newest transcript, and verdict files: phase, task, round, verify,
 checkpoints, latest review, nits, and stop reason. With no slug it follows the only unfinished run, and it asks for a
 slug or `--run <id>` when several are active. A terminal redraws every `--interval` (default 1s) until the run is done
