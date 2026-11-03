@@ -39,11 +39,18 @@ The roster is saved with the run. Phase boundaries follow it silently, so a run 
 the last. `--pick-phases` keeps the older flow: the boundary picker opens, prefilled with that phase's roster entry, and
 a change is written back to the roster. `--worker` and `--reviewer` turn that picker off.
 
-A resume opens the screen with the run's plan, position, stop reason, and saved roster. Its saved lineup and settings
-are fixed. Changing an agent starts fresh conversations for the changed roles; keeping the lineup resumes the pending
-turn. A run from before rosters has no saved roster and keeps the old boundary picker. A phase the design adds mid-run
-has no entry and keeps the current lineup. `--no-pick`, `--print`, and resumes without a terminal skip the screen and
-keep the saved roster. `--print` and `status` both show the roster.
+When the design has a parallel group, the start screen also shows and sets the team count. The header reads, for
+example, `herdr-panel · orchestrated · max 3 rounds · 3 teams`. `+` (or `=`) raises the count and `-` lowers it, from
+`1` to the widest group still ahead. Grouped phases carry their group in the roster, such as `Phase 4: Panel  ∥ panel`,
+so it is clear which phases the count affects. The control is hidden for a single session and for a design without a
+group. Changing the run style loads that style's or profile's count.
+
+A resume opens the screen with the run's plan, position, stop reason, saved roster, and saved team count. Its saved
+lineup and settings are fixed, but `+` and `-` can change the team count; the resume saves the new count for the next
+resume. Changing an agent starts fresh conversations for the changed roles; keeping the lineup resumes the pending turn.
+A run from before rosters has no saved roster and keeps the old boundary picker. A phase the design adds mid-run has no
+entry and keeps the current lineup. `--no-pick`, `--print`, and resumes without a terminal skip the screen and keep the
+saved roster and team count. `--print` and `status` both show the roster.
 
 Changing a role starts fresh conversations for that phase. The run settings own `max_rounds`; the roster changes agents
 only.
@@ -178,8 +185,12 @@ other. `implement.teams` says how many of them may run at once:
 teams = 2
 ```
 
-The default is `1`, which runs every phase in order in the run worktree and ignores the `Parallel:` lines. The group
-grammar and its validation rules live in the [change lifecycle](change-lifecycle.md#parallel-groups).
+The default is `1`, which runs every phase in order in the run worktree and ignores the `Parallel:` lines. `--teams <n>`
+overrides `implement.teams` for one run. The count is saved with the run, so a resume keeps it even when config changes;
+pass `--teams` on the resume or change the count in the resume preview to pick a different one. On a terminal, the start
+screen and resume preview show the count and let `+`/`-` change it within the widest group ahead. The group grammar and
+its validation rules live in the
+[change lifecycle](change-lifecycle.md#parallel-groups).
 
 ### Lanes
 

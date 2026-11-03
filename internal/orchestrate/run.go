@@ -43,6 +43,10 @@ type Options struct {
 	SelectRoles RolePicker
 	// Observer receives live events. Nil discards them.
 	Observer Observer
+	// Teams caps how many phases of a parallel group run at once. Zero uses
+	// config for a new run and the saved setting for a resume. Above zero it
+	// wins over both.
+	Teams int
 	// Resume continues the newest run for the slug instead of starting one.
 	Resume bool
 	// RunID resumes a named run instead of the newest one. It implies Resume.
@@ -103,12 +107,23 @@ func Start(ctx context.Context, opts Options) (*Run, error) {
 	}
 	defer func() { _ = lock.Release() }()
 
+	// A new run records the picked team count through settingsFromConfig, so
+	// set it before the claim creates the run.
+	if !opts.Resume && opts.Teams > 0 {
+		opts.Config.Implement.Teams = opts.Teams
+	}
 	run, roles, err := claimRun(runs, opts)
 	if err != nil {
 		return nil, err
 	}
 	if opts.Resume {
 		applyRunSettings(&opts.Config, run.Settings)
+		// A resume may pick a new count. It wins over the saved setting and is
+		// saved for the next resume.
+		if opts.Teams > 0 {
+			opts.Config.Implement.Teams = opts.Teams
+			run.Settings.Teams = opts.Teams
+		}
 	}
 
 	r := &runner{opts: opts, roles: roles, run: run, runs: runs, display: newDisplay(opts)}

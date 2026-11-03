@@ -31,6 +31,8 @@ type implementFlags struct {
 	noReviewers  bool
 	maxRounds    int
 	maxRoundsSet bool
+	teams        int
+	teamsSet     bool
 	ui           string
 	noPick       bool
 	pickPhases   bool
@@ -51,7 +53,7 @@ func (c *command) implementCmd() *cobra.Command {
 			"Use --pick-phases to ask at each boundary instead. --print writes the prompt or run plan and\n" +
 			"changes nothing.\n\n" +
 			"Set implement.style or pass --style to choose without the screen. --profile, --worker,\n" +
-			"--reviewer, --no-reviewers, and --max-rounds imply an orchestrated run.",
+			"--reviewer, --no-reviewers, --max-rounds, and --teams imply an orchestrated run.",
 		Example: `# One interactive session for the next phase
 good-vibes implement rate-limit-api
 
@@ -62,6 +64,9 @@ good-vibes implement rate-limit-api --style orchestrated \
 
 # Use a saved profile
 good-vibes implement rate-limit-api --profile careful
+
+# Run a parallel group three phases at a time
+good-vibes implement rate-limit-api --teams 3
 
 # Ask for agents at every phase boundary instead of following the roster
 good-vibes implement rate-limit-api --style orchestrated --pick-phases
@@ -74,13 +79,17 @@ good-vibes implement rate-limit-api --style orchestrated --print`,
 		Args: cobra.ExactArgs(1),
 		RunE: func(cmd *cobra.Command, args []string) error {
 			flags.maxRoundsSet = cmd.Flags().Changed("max-rounds")
+			flags.teamsSet = cmd.Flags().Changed("teams")
+			if flags.teamsSet && flags.teams < 1 {
+				return errors.New("--teams must be at least 1")
+			}
 			if flags.runID != "" {
 				flags.resume = true
 			}
 			if flags.runID != "" && (flags.style != "" || flags.profile != "") {
 				return errors.New("--run continues a run; leave --style and --profile off")
 			}
-			if flags.resume && flags.impliesOrchestrated() {
+			if flags.resume && flags.impliesNewRun() {
 				return errors.New(
 					"--profile, --worker, --reviewer, --no-reviewers, and --max-rounds apply to a new run; " +
 						"change agents in the resume preview or at the phase prompt",
@@ -93,7 +102,7 @@ good-vibes implement rate-limit-api --style orchestrated --print`,
 			if !flags.resume && flags.needsOrchestrated() && loaded.Config.Implement.Style == config.StyleSession {
 				if flags.impliesOrchestrated() {
 					return errors.New(
-						"--profile, --worker, --reviewer, --no-reviewers, and --max-rounds need an " +
+						"--profile, --worker, --reviewer, --no-reviewers, --max-rounds, and --teams need an " +
 							"orchestrated run; leave --style session off",
 					)
 				}
@@ -191,6 +200,12 @@ good-vibes implement rate-limit-api --style orchestrated --print`,
 		0,
 		"attempts at one task before the run stops (default: implement.max_rounds)",
 	)
+	cmd.Flags().IntVar(
+		&flags.teams,
+		"teams",
+		0,
+		"phases of a parallel group to run at once (default: implement.teams)",
+	)
 	cmd.Flags().StringVar(
 		&flags.ui,
 		"ui",
@@ -235,6 +250,9 @@ func (f implementFlags) configFlags() map[string]string {
 	if f.maxRoundsSet {
 		flags["implement.max_rounds"] = strconv.Itoa(f.maxRounds)
 	}
+	if f.teamsSet {
+		flags["implement.teams"] = strconv.Itoa(f.teams)
+	}
 	if f.impliesOrchestrated() && f.style == "" {
 		flags["implement.style"] = config.StyleOrchestrated
 	}
@@ -244,6 +262,12 @@ func (f implementFlags) configFlags() map[string]string {
 // impliesOrchestrated reports whether a flag only makes sense for a run and
 // turns a plain default into an orchestrated one.
 func (f implementFlags) impliesOrchestrated() bool {
+	return f.impliesNewRun() || f.teamsSet
+}
+
+// impliesNewRun reports whether a flag only applies to a new run. Unlike the
+// team count, a resume accepts these in its preview only.
+func (f implementFlags) impliesNewRun() bool {
 	return f.profile != "" || f.worker != "" || len(f.reviewers) > 0 || f.noReviewers || f.maxRoundsSet
 }
 
@@ -297,6 +321,7 @@ func (c *command) chooseStart(
 		Style:     initial.Style,
 		Profile:   initial.Profile,
 		MaxRounds: initial.Roles.MaxRounds,
+		Teams:     initial.Teams,
 		Brief:     brief,
 		Styles:    styles,
 		Stdin:     c.app.Stdin,
@@ -370,11 +395,19 @@ func (c *command) chooseResume(
 	if label == "" {
 		label = "orchestrated"
 	}
+	teams := cfg.Implement.Teams
+	if run.Settings.Teams > 0 {
+		teams = run.Settings.Teams
+	}
+	if flags.teamsSet {
+		teams = flags.teams
+	}
 	selection := tui.Selection{
 		Style:   tui.StyleOrchestrated,
 		Profile: profile,
 		Roles:   roles,
 		Roster:  orchestrate.CloneLineups(run.Roster),
+		Teams:   teams,
 	}
 	interactive := isTerminalReader(c.app.Stdin) && isTerminal(c.app.Stdout)
 	if flags.noPick || (!interactive && c.app.Preview == nil) {
@@ -401,12 +434,14 @@ func (c *command) chooseResume(
 		Style:     tui.StyleOrchestrated,
 		Profile:   profile,
 		MaxRounds: roles.MaxRounds,
+		Teams:     teams,
 		Brief:     brief,
 		Styles: []tui.StyleChoice{{
 			Name:    tui.StyleOrchestrated,
 			Label:   label,
 			Profile: profile,
 			Roles:   roles,
+			Teams:   teams,
 		}},
 		Resume: &tui.ResumeInfo{
 			ID:         run.ID,
@@ -460,6 +495,7 @@ func defaultSelection(cfg config.Config) (tui.Selection, error) {
 		Style:   tui.StyleOrchestrated,
 		Profile: cfg.Implement.Profile,
 		Roles:   roles,
+		Teams:   cfg.Implement.Teams,
 	}, nil
 }
 
@@ -483,6 +519,7 @@ func startChoices(
 				Worker:    orchestrate.Role{Harness: cfg.DefaultHarness},
 				MaxRounds: 1,
 			},
+			Teams: cfg.Implement.Teams,
 		})
 	}
 	roles, err := orchestrate.ResolveRoles(cfg)
@@ -493,6 +530,7 @@ func startChoices(
 		Name:  tui.StyleOrchestrated,
 		Label: "orchestrated",
 		Roles: roles,
+		Teams: cfg.Implement.Teams,
 	})
 	names := make([]string, 0, len(profiles))
 	for name := range profiles {
@@ -509,6 +547,7 @@ func startChoices(
 			Label:   name,
 			Profile: name,
 			Roles:   profile,
+			Teams:   profiles[name].Implement.Teams,
 		})
 	}
 
@@ -524,6 +563,7 @@ func startChoices(
 				Style:   style.Name,
 				Profile: style.Profile,
 				Roles:   style.Roles,
+				Teams:   style.Teams,
 			}, nil
 		}
 	}
@@ -536,6 +576,7 @@ func startChoices(
 		Style:   styles[0].Name,
 		Profile: styles[0].Profile,
 		Roles:   styles[0].Roles,
+		Teams:   styles[0].Teams,
 	}, nil
 }
 
@@ -690,8 +731,12 @@ func (c *command) runOrchestrated(
 	}
 
 	var roleArg *orchestrate.Roles
+	teams := flags.teams
 	if selection != nil {
 		roleArg = &roles
+		if selection.Teams > 0 {
+			teams = selection.Teams
+		}
 	}
 	_, err = orchestrate.Start(runCtx, orchestrate.Options{
 		ProjectDir:  dir,
@@ -702,6 +747,7 @@ func (c *command) runOrchestrated(
 		Roster:      roster,
 		SelectRoles: selectRoles,
 		Observer:    observer,
+		Teams:       teams,
 		Resume:      flags.resume,
 		RunID:       flags.runID,
 		Harness:     c.app.Harnesses,
@@ -771,6 +817,11 @@ func (c *command) printRunPlan(
 			writeRolePlan(c.app.Stdout, *run.Roles)
 		}
 		writeSavedRoster(c.app.Stdout, run.Roster)
+		if run.Settings.Teams > 0 {
+			writef(c.app.Stdout, "teams %d\n", run.Settings.Teams)
+		} else if cfg.Implement.Teams > 0 {
+			writef(c.app.Stdout, "teams %d\n", cfg.Implement.Teams)
+		}
 		return nil
 	}
 	roles, err := orchestrate.ResolveRoles(cfg)
@@ -798,6 +849,13 @@ func (c *command) printRunPlan(
 	writeNewRoster(c.app.Stdout, implement.PhasesFrom(todo, from), roles)
 	writef(c.app.Stdout, "ui %s\n", ui)
 	writef(c.app.Stdout, "max rounds %d\n", roles.MaxRounds)
+	if groups := todo.Groups(); len(groups) > 0 {
+		names := make([]string, 0, len(groups))
+		for _, group := range groups {
+			names = append(names, group.Name)
+		}
+		writef(c.app.Stdout, "teams: %d (groups: %s)\n", cfg.Implement.Teams, strings.Join(names, ", "))
+	}
 	done, total := todo.Counts()
 	writef(c.app.Stdout, "tasks %d/%d\n", done, total)
 	if phase, task, ok := todo.Next(); ok {

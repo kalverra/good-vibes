@@ -50,7 +50,7 @@ already uses the XDG path, and Windows uses `%AppData%\good-vibes\config.toml`.
 | `implement.permissions` | `edit` | `edit` or `yolo` for the worker |
 | `implement.reviewer_session` | `task` | `task` keeps a reviewer session for one task; `phase` keeps it for a whole phase |
 | `implement.review_cadence` | `phase` | `phase` reviews once per phase; `task` reviews after every task |
-| `implement.teams` | `1` | Phases in a parallel group that may run at once; `1` runs them in order |
+| `implement.teams` | `1` | Phases in a parallel group that may run at once; `1` runs them in order. `--teams` overrides it for one run and a resume uses the saved count |
 | `implement.commit` | `checkpoint` | How a run records approved tasks: `checkpoint`, `unsigned`, `sign`, or `none` |
 | `implement.runner` | `headless` | `headless` spawns a child process per turn; `herdr` runs each agent in Herdr |
 | `implement.ui` | `auto` | Run display: `auto`, `dashboard`, or `plain` |
@@ -145,10 +145,11 @@ Rounds count against `max_rounds`, and a stopped phase review resumes at its fix
 
 `teams` controls parallel groups. With `teams = 1` (the default) every phase runs in order in the run worktree, even
 when the design marks a group. With a higher value, phases that share a `Parallel:` name run at the same time, up to
-that many, each in its own lane worktree. Lanes land in design order when all of them finish; one checkpoint is written
-per phase, and verify runs once on the combined tree. A merge conflict or a failed combined verify stops the run. Verify
-commands must be safe to run in several worktrees at once. See
-[orchestrated runs](../concepts/orchestrated-runs.md#parallel-groups).
+that many, each in its own lane worktree. `--teams` overrides the setting for one run, and a run saves its count so a
+resume keeps it even when config changes; pass `--teams` on the resume to pick a different count. Lanes land in design
+order when all of them finish; one checkpoint is written per phase, and verify runs once on the combined tree. A merge
+conflict or a failed combined verify stops the run. Verify commands must be safe to run in several worktrees at once.
+See [orchestrated runs](../concepts/orchestrated-runs.md#parallel-groups).
 
 `reviewer_session = "task"` gives each task its own reviewer conversation under task cadence, shared across that task's
 rounds and cleared when the task is approved; `phase` reuses one conversation across every task in a phase. Phase

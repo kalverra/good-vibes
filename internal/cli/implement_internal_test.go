@@ -51,6 +51,8 @@ func TestImplementFlagsBecomeConfigKeys(t *testing.T) {
 		reviewers:    []string{"opencode:mid", "claude:top"},
 		maxRounds:    5,
 		maxRoundsSet: true,
+		teams:        3,
+		teamsSet:     true,
 	}
 
 	assert.Equal(t, map[string]string{
@@ -59,6 +61,7 @@ func TestImplementFlagsBecomeConfigKeys(t *testing.T) {
 		"implement.worker":     "claude@opus",
 		"implement.reviewers":  `["opencode:mid", "claude:top"]`,
 		"implement.max_rounds": "5",
+		"implement.teams":      "3",
 	}, flags.configFlags())
 }
 
@@ -69,6 +72,11 @@ func TestImplementFlagsImplyOrchestrated(t *testing.T) {
 
 	noReviewers := implementFlags{noReviewers: true}
 	assert.Equal(t, "[]", noReviewers.configFlags()["implement.reviewers"])
+
+	teams := implementFlags{teams: 3, teamsSet: true}
+	assert.Equal(t, config.StyleOrchestrated, teams.configFlags()["implement.style"])
+	assert.True(t, teams.impliesOrchestrated())
+	assert.False(t, teams.impliesNewRun(), "a resume accepts a new team count")
 }
 
 func TestStartChoicesUsesConfigRoles(t *testing.T) {

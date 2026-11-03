@@ -418,6 +418,191 @@ func TestRoleFormStyleChangeBuildsAndClearsRoster(t *testing.T) {
 	assert.Empty(t, form.roster)
 }
 
+// groupedPhases is a TODO with a one-phase base group and a three-phase panel
+// group, so the widest group is three.
+func groupedPhases() []change.Phase {
+	names := []string{
+		"Phase 1: Intro",
+		"Phase 2: Base A",
+		"Phase 3: Base B",
+		"Phase 4: Panel A",
+		"Phase 5: Panel B",
+		"Phase 6: Panel C",
+	}
+	groups := []string{"", "base", "base", "panel", "panel", "panel"}
+	phases := make([]change.Phase, len(names))
+	for i := range names {
+		phases[i] = change.Phase{
+			Name:   names[i],
+			Number: i + 1,
+			Group:  groups[i],
+			Tasks:  []change.Task{{Text: "Do " + names[i], Line: 10 + i}},
+		}
+	}
+	return phases
+}
+
+// groupedBrief is the start-screen plan for team-count tests.
+func groupedBrief() *implement.Brief {
+	phases := groupedPhases()
+	return &implement.Brief{
+		Phase:  phases[0],
+		Next:   phases[0].Tasks[0],
+		Phases: phases,
+		Total:  len(phases),
+	}
+}
+
+// groupedStyles offers a single session, the current config, and a careful
+// profile with a wider team count.
+func groupedStyles() []StyleChoice {
+	styles := planStyles()
+	styles[0].Teams = 1
+	styles[1].Teams = 1
+	styles = append(styles, StyleChoice{
+		Name:    StyleOrchestrated,
+		Label:   "careful",
+		Profile: "careful",
+		Roles:   testRoles(),
+		Teams:   3,
+	})
+	return styles
+}
+
+func TestRoleFormHidesTeamsWithoutGroup(t *testing.T) {
+	t.Parallel()
+	form := newRoleForm(formOptions{
+		catalog: testCatalog(),
+		initial: testRoles(),
+		change:  "rate-limit-api",
+		mode:    "careful",
+		style:   StyleOrchestrated,
+		styles:  planStyles(),
+		brief:   rosterBrief(),
+	})
+
+	require.False(t, form.showTeams())
+	view := plain(form.View(120))
+	assert.NotContains(t, view, "teams")
+	assert.NotContains(t, view, "+/-")
+}
+
+func TestRoleFormHidesTeamsForSingleSession(t *testing.T) {
+	t.Parallel()
+	form := newRoleForm(formOptions{
+		catalog: testCatalog(),
+		initial: planStyles()[0].Roles,
+		change:  "rate-limit-api",
+		mode:    "careful",
+		style:   StyleSingle,
+		styles:  groupedStyles(),
+		brief:   groupedBrief(),
+	})
+
+	require.False(t, form.showTeams())
+	view := plain(form.View(120))
+	assert.NotContains(t, view, "teams")
+	assert.NotContains(t, view, "+/-")
+}
+
+func TestRoleFormChangesTeamsWithinWidestGroup(t *testing.T) {
+	t.Parallel()
+	form := newRoleForm(formOptions{
+		catalog: testCatalog(),
+		initial: testRoles(),
+		change:  "rate-limit-api",
+		style:   StyleOrchestrated,
+		styles:  groupedStyles(),
+		brief:   groupedBrief(),
+		teams:   1,
+	})
+	require.True(t, form.showTeams())
+	assert.Equal(t, 3, form.teamLimit(), "the panel group is the widest")
+	assert.Equal(t, 1, form.teams)
+
+	view := plain(form.View(120))
+	assert.Contains(t, view, "1 teams")
+	assert.Contains(t, view, "+/- teams")
+
+	for range 5 {
+		form.Update(press('+', "+"))
+	}
+	assert.Equal(t, 3, form.teams, "the count stops at the widest group")
+	assert.Contains(t, plain(form.View(120)), "3 teams")
+
+	for range 5 {
+		form.Update(press('-', "-"))
+	}
+	assert.Equal(t, 1, form.teams, "the count stops at one")
+	assert.Contains(t, plain(form.View(120)), "1 teams")
+
+	form.Update(press('=', "="))
+	assert.Equal(t, 2, form.teams, "= raises the count like +")
+}
+
+func TestRoleFormRosterMarksGroupedPhases(t *testing.T) {
+	t.Parallel()
+	form := newRoleForm(formOptions{
+		catalog: testCatalog(),
+		initial: testRoles(),
+		change:  "rate-limit-api",
+		style:   StyleOrchestrated,
+		styles:  groupedStyles(),
+		brief:   groupedBrief(),
+	})
+	require.True(t, form.planning)
+
+	view := plain(form.View(120))
+	assert.Contains(t, view, "∥ base")
+	assert.Contains(t, view, "∥ panel")
+	assert.Contains(t, view, "Phase 1: Intro", "an ungrouped phase has no marker")
+}
+
+func TestRoleFormStyleChangeLoadsTeamCount(t *testing.T) {
+	t.Parallel()
+	form := newRoleForm(formOptions{
+		catalog: testCatalog(),
+		initial: testRoles(),
+		change:  "rate-limit-api",
+		style:   StyleOrchestrated,
+		styles:  groupedStyles(),
+		brief:   groupedBrief(),
+	})
+	require.Equal(t, 1, form.teams)
+
+	form.Update(tea.KeyPressMsg{Code: tea.KeyRight})
+	assert.Equal(t, "careful", form.styleProfile())
+	assert.Equal(t, 3, form.teams, "the selected profile's count replaces the old one")
+
+	form.Update(tea.KeyPressMsg{Code: tea.KeyLeft})
+	assert.Equal(t, 1, form.teams)
+}
+
+func TestRoleFormResumeStartsFromSavedTeams(t *testing.T) {
+	t.Parallel()
+	styles := groupedStyles()[2:]
+	form := newRoleForm(formOptions{
+		catalog: testCatalog(),
+		initial: testRoles(),
+		change:  "rate-limit-api",
+		mode:    "careful",
+		style:   StyleOrchestrated,
+		profile: "careful",
+		styles:  styles,
+		brief:   groupedBrief(),
+		teams:   2,
+		resume:  &ResumeInfo{ID: "run-1"},
+	})
+	require.Equal(t, 2, form.teams, "the saved count seeds the preview")
+	assert.Contains(t, plain(form.View(120)), "2 teams")
+
+	model := &pickerModel{form: form, width: 120}
+	model.Update(press('+', "+"))
+	model.Update(press('s', "s"))
+	require.NotNil(t, model.result)
+	assert.Equal(t, 3, model.result.Teams, "a changed count returns in the selection")
+}
+
 func TestRoleFormPreviewWithoutHandoff(t *testing.T) {
 	t.Parallel()
 	brief := &implement.Brief{
