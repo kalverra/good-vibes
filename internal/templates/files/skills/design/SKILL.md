@@ -19,8 +19,12 @@ The design says how the change works. The TODO section says what to do, in order
    - **Risks** — what could break, failure modes, and how we would notice.
 3. Write the TODO:
    - One `### Phase N: Name` per step that leaves the repo green.
-   - Tasks are concrete: one file, one migration, one test.
-   - Every phase ends with a `Docs:` task naming the doc it updates, or `Docs: none (reason)`.
+   - Give each phase 1–3 vertical tasks. Each task ships a working slice of behavior with its tests, so code and tests
+     land together.
+   - Do not make standalone "add tests" tasks. Do not split one feature into horizontal layers like types, helpers,
+     wiring, and tests.
+   - Put doc updates in the task that changes the behavior. When docs span the whole phase, add one `Docs:` task at the
+     end. Do not add `Docs: none` placeholders.
 4. Run `good-vibes design <slug>` again. It validates the TODO grammar and moves the status to `designed`.
 5. Run `good-vibes check <slug>`.
 

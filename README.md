@@ -149,20 +149,22 @@ A blocked agent stops the run and names its pane. Answer it there, then `--resum
 
 ### Design TODOs
 
-Every phase in a design names the doc work it needs. The binary reads this grammar, so the text is the contract:
+Each phase in a design is a short list of vertical tasks. A task ships working behavior with its tests. The binary reads
+this grammar, so the text is the contract:
 
 ```markdown
 ## TODO
 ### Phase 1: Storage layer
-- [ ] Add rate_limits migration
+- [ ] Add the rate_limits migration with its migration test
+- [ ] Add the rate limit store and test window trimming
 - [ ] Docs: update docs/reference/schema.md
 
 ### Phase 2: API
-- [ ] Add the limit middleware
-- [ ] Docs: none (internal only)
+- [ ] Add the limit middleware and test over-limit rejection
 ```
 
-Phases run in order. A phase without a `Docs:` task fails `good-vibes check`.
+Phases run in order. A `Docs:` task is optional; add one when doc work spans the phase. A phase with no tasks fails
+`good-vibes check`.
 
 ## Configuration
 

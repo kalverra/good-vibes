@@ -12,6 +12,7 @@ import (
 	"github.com/stretchr/testify/require"
 
 	"github.com/kalverra/good-vibes/internal/change"
+	"github.com/kalverra/good-vibes/internal/config"
 	"github.com/kalverra/good-vibes/internal/fsx"
 )
 
@@ -165,6 +166,12 @@ func TestMergeFeedback(t *testing.T) {
 	assert.Contains(t, text, "- nit: naming")
 }
 
+func TestVerifyLogName(t *testing.T) {
+	t.Parallel()
+	assert.Equal(t, "verify-p2-t5-r3.log", verifyLogName(2, 5, 3, reviewScopeTask))
+	assert.Equal(t, "verify-p2-review-r3.log", verifyLogName(2, 0, 3, reviewScopePhase))
+}
+
 func TestVerifyCommands(t *testing.T) {
 	t.Parallel()
 	if runtime.GOOS == "windows" {
@@ -183,6 +190,88 @@ func TestVerifyCommands(t *testing.T) {
 	assert.Equal(t, "false", result.Failed)
 	assert.Contains(t, result.Output, "hi")
 	assert.NotContains(t, result.Output, "never")
+}
+
+func TestShouldSkipReview(t *testing.T) {
+	t.Parallel()
+	r := &runner{opts: Options{Config: config.Config{
+		Docs: config.DocsConfig{Root: "docs"},
+	}}}
+	tests := []struct {
+		name string
+		diff string
+		want bool
+	}{
+		{
+			name: "test file",
+			diff: "diff --git a/internal/store/store_test.go b/internal/store/store_test.go\n" +
+				"--- a/internal/store/store_test.go\n+++ b/internal/store/store_test.go\n",
+			want: true,
+		},
+		{
+			name: "test directory",
+			diff: "diff --git a/test/harness.go b/test/harness.go\n" +
+				"--- a/test/harness.go\n+++ b/test/harness.go\n",
+			want: true,
+		},
+		{
+			name: "docs",
+			diff: "diff --git a/docs/concepts/runs.md b/docs/concepts/runs.md\n" +
+				"--- a/docs/concepts/runs.md\n+++ b/docs/concepts/runs.md\n",
+			want: true,
+		},
+		{
+			name: "deleted docs",
+			diff: "diff --git a/docs/old.md b/docs/old.md\n" +
+				"--- a/docs/old.md\n+++ /dev/null\n",
+			want: true,
+		},
+		{
+			name: "renamed docs",
+			diff: "diff --git a/docs/old.md b/docs/new.md\n" +
+				"similarity index 100%\nrename from docs/old.md\nrename to docs/new.md\n",
+			want: true,
+		},
+		{
+			name: "mirrored test and doc",
+			diff: "diff --git a/internal/store/store_test.go b/internal/store/store_test.go\n" +
+				"--- a/internal/store/store_test.go\n+++ b/internal/store/store_test.go\n" +
+				"diff --git a/docs/concepts/runs.md b/docs/concepts/runs.md\n" +
+				"--- a/docs/concepts/runs.md\n+++ b/docs/concepts/runs.md\n",
+			want: true,
+		},
+		{
+			name: "code",
+			diff: "diff --git a/internal/store/store.go b/internal/store/store.go\n" +
+				"--- a/internal/store/store.go\n+++ b/internal/store/store.go\n",
+			want: false,
+		},
+		{
+			name: "mixed test and code",
+			diff: "diff --git a/internal/store/store_test.go b/internal/store/store_test.go\n" +
+				"--- a/internal/store/store_test.go\n+++ b/internal/store/store_test.go\n" +
+				"diff --git a/internal/store/store.go b/internal/store/store.go\n" +
+				"--- a/internal/store/store.go\n+++ b/internal/store/store.go\n",
+			want: false,
+		},
+		{
+			name: "markdown outside docs",
+			diff: "diff --git a/README.md b/README.md\n" +
+				"--- a/README.md\n+++ b/README.md\n",
+			want: false,
+		},
+		{
+			name: "empty",
+			diff: "",
+			want: false,
+		},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+			assert.Equal(t, tt.want, r.shouldSkipReview(tt.diff))
+		})
+	}
 }
 
 func TestRenderWorkerAndReviewer(t *testing.T) {
@@ -207,7 +296,9 @@ func TestRenderWorkerAndReviewer(t *testing.T) {
 	assert.Contains(t, worker, "changes/rate-limit-api/design.md")
 	assert.Contains(t, worker, "Traffic spikes.")
 	assert.Contains(t, worker, "phase notes")
-	assert.Contains(t, worker, "Run only targeted package tests")
+	assert.Contains(t, worker, "Run only the package tests you touch while iterating")
+	assert.Contains(t, worker, "`go test ./internal/tui/`")
+	assert.Contains(t, worker, "Do not run `go test ./...` or pass `-count=1`")
 
 	tmpl, _, err := loadPromptTemplate(reviewerTemplate, "", t.TempDir())
 	require.NoError(t, err)
@@ -218,6 +309,7 @@ func TestRenderWorkerAndReviewer(t *testing.T) {
 		Task:        "First task",
 		Diff:        "+package main",
 		Verify:      "ok",
+		Scope:       reviewScopeTask,
 		Proposal:    "# Rate limit the API\n\n## Context\n\nTraffic spikes.\n",
 		Design:      "# Design\n\n## TODO\n",
 		VerdictPath: "/tmp/review.md",
@@ -238,6 +330,50 @@ func TestRenderWorkerAndReviewer(t *testing.T) {
 	assert.Contains(t, reviewer, "Do not call read_file")
 	assert.Contains(t, reviewer, "inspect the file")
 	assert.Contains(t, reviewer, "indented continuation lines")
+}
+
+func TestRenderReviewerScope(t *testing.T) {
+	t.Parallel()
+	tmpl, _, err := loadPromptTemplate(reviewerTemplate, "", t.TempDir())
+	require.NoError(t, err)
+	tests := []struct {
+		name      string
+		scope     string
+		wantHead  string
+		wantLabel string
+	}{
+		{
+			name:      "task",
+			scope:     reviewScopeTask,
+			wantHead:  "# Review task: First task",
+			wantLabel: "## Diff since the last approved checkpoint",
+		},
+		{
+			name:      "phase",
+			scope:     reviewScopePhase,
+			wantHead:  "# Review phase: First task",
+			wantLabel: "## Diff since the start of the phase",
+		},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+			reviewer, err := renderPrompt(tmpl, reviewerPrompt{
+				Slug:        "rate-limit-api",
+				Reviewer:    "claude:top",
+				Number:      1,
+				Task:        "First task",
+				Diff:        "+package main",
+				Verify:      "ok",
+				Scope:       tt.scope,
+				VerdictPath: "/tmp/review.md",
+			})
+			require.NoError(t, err)
+			assert.Contains(t, reviewer, tt.wantHead)
+			assert.Contains(t, reviewer, tt.wantLabel)
+			assert.Contains(t, reviewer, "The diff below is the complete change for this "+tt.scope+".")
+		})
+	}
 }
 
 func TestRenderOmitsResumedContext(t *testing.T) {
@@ -266,6 +402,7 @@ func TestRenderOmitsResumedContext(t *testing.T) {
 		Task:        "First task",
 		Diff:        "+package main",
 		Verify:      "ok",
+		Scope:       reviewScopeTask,
 		DesignPath:  "changes/rate-limit-api/design.md",
 		VerdictPath: "/tmp/review.md",
 	})
@@ -323,6 +460,19 @@ func TestRenderWorkerRedactsLaterTasks(t *testing.T) {
 	assert.Contains(t, worker, "  - [ ] First task", "earlier open tasks stay visible")
 	assert.NotContains(t, worker, "Third task")
 	assert.Contains(t, worker, "(later task — do not implement in this turn)")
+}
+
+func TestRenderPhaseFixRules(t *testing.T) {
+	t.Parallel()
+	prompt := renderPhaseFix(phaseFixPrompt{
+		Slug:       "rate-limit-api",
+		Phase:      phaseOne(),
+		Feedback:   "handle the empty key",
+		DesignPath: "changes/rate-limit-api/design.md",
+	})
+	assert.Contains(t, prompt, "Run only the package tests you touch while iterating")
+	assert.Contains(t, prompt, "Do not run `go test ./...` or pass `-count=1`")
+	assert.Contains(t, prompt, "handle the empty key")
 }
 
 func phaseOne() change.Phase {

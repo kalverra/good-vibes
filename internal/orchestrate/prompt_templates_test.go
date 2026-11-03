@@ -40,6 +40,7 @@ Name the rule in every finding.
 		Task:        "First task",
 		Diff:        "+package main",
 		Verify:      "ok",
+		Scope:       reviewScopeTask,
 		Proposal:    "# Proposal",
 		Design:      "# Design",
 		VerdictPath: "/tmp/review.md",
@@ -87,6 +88,7 @@ Name the rule in every finding.
 		Task:        "First task",
 		Diff:        "+package main",
 		Verify:      "ok",
+		Scope:       reviewScopeTask,
 		VerdictPath: "/tmp/review.md",
 		Context:     prompts.context,
 	}
@@ -132,7 +134,7 @@ func TestLoadReviewPromptsUsesOverride(t *testing.T) {
 	t.Parallel()
 	dir := t.TempDir()
 	require.NoError(t, fsx.WriteFile(filepath.Join(dir, "review.md"), []byte(
-		"# Custom review of {{.Task}}\n\n{{.Context}}\n",
+		"# Custom {{.Scope}} review of {{.Task}}\n\n{{.Context}}\n",
 	)))
 	cfg := config.Config{Implement: config.ImplementConfig{
 		ReviewContext: []string{"standards.md"},
@@ -142,9 +144,13 @@ func TestLoadReviewPromptsUsesOverride(t *testing.T) {
 
 	prompts, err := loadReviewPrompts(cfg, dir)
 	require.NoError(t, err)
-	reviewer, err := renderPrompt(prompts.reviewer, reviewerPrompt{Task: "First task", Context: prompts.context})
+	reviewer, err := renderPrompt(prompts.reviewer, reviewerPrompt{
+		Task:    "First task",
+		Scope:   reviewScopeTask,
+		Context: prompts.context,
+	})
 	require.NoError(t, err)
-	assert.Contains(t, reviewer, "# Custom review of First task")
+	assert.Contains(t, reviewer, "# Custom task review of First task")
 	assert.Contains(t, reviewer, "Apply the rules.")
 }
 

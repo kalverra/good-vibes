@@ -3,7 +3,7 @@
 #
 #   reset.sh          phase 1 open, the default
 #   reset.sh done     every task ticked (implement should refuse)
-#   reset.sh broken   a phase with no Docs: task (implement should refuse)
+#   reset.sh broken   a phase with no tasks (implement should refuse)
 set -euo pipefail
 
 variant="${1:-open}"

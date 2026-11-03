@@ -73,8 +73,11 @@ type Run struct {
 	// BranchHead is the last commit the binary wrote, if any. A worker that
 	// moves the branch is reset to it.
 	BranchHead string `json:"branch_head,omitempty"`
-	// Round counts attempts at the current task, starting at 1.
+	// Round counts attempts at the current task or phase review, starting at 1.
 	Round int `json:"round"`
+	// PhaseReview is true while a phase review blocker waits for its fix turn.
+	// A resume starts at that fix turn instead of repeating a task.
+	PhaseReview bool `json:"phase_review,omitempty"`
 	// Verify is the last recorded verify result: "passed" or "failed: <reason>".
 	Verify string `json:"verify,omitempty"`
 	// Started and Updated are RFC 3339 times.
@@ -97,6 +100,7 @@ type Run struct {
 // agents and round limit separately.
 type RunSettings struct {
 	ReviewerSession string              `json:"reviewer_session"`
+	ReviewCadence   string              `json:"review_cadence,omitempty"`
 	ReviewContext   []string            `json:"review_context,omitempty"`
 	Prompts         config.PromptConfig `json:"prompts"`
 }
@@ -111,6 +115,7 @@ func (s RunSettings) hasSettings() bool {
 func settingsFromConfig(cfg config.Config) RunSettings {
 	return RunSettings{
 		ReviewerSession: cfg.Implement.ReviewerSession,
+		ReviewCadence:   cfg.Implement.ReviewCadence,
 		ReviewContext:   append([]string(nil), cfg.Implement.ReviewContext...),
 		Prompts:         cfg.Implement.Prompts,
 	}
@@ -122,6 +127,10 @@ func applyRunSettings(cfg *config.Config, settings RunSettings) {
 		return
 	}
 	cfg.Implement.ReviewerSession = settings.ReviewerSession
+	// A run saved before review_cadence existed keeps its config value.
+	if settings.ReviewCadence != "" {
+		cfg.Implement.ReviewCadence = settings.ReviewCadence
+	}
 	cfg.Implement.ReviewContext = append([]string(nil), settings.ReviewContext...)
 	cfg.Implement.Prompts = settings.Prompts
 }

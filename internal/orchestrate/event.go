@@ -23,6 +23,7 @@ const (
 	EventVerifyDone    EventKind = "verify-done"
 	EventReviewStarted EventKind = "review-started"
 	EventReviewDone    EventKind = "review-done"
+	EventReviewSkipped EventKind = "review-skipped"
 	EventApproved      EventKind = "approved"
 	EventFeedback      EventKind = "feedback"
 	EventHandoffStart  EventKind = "handoff-started"

@@ -8,7 +8,7 @@ import (
 	"github.com/kalverra/good-vibes/internal/markdown"
 )
 
-// docsPrefix marks the doc task every phase needs.
+// docsPrefix marks a task that updates docs.
 const docsPrefix = "docs:"
 
 // Todo is the parsed task list from a design's task section.
@@ -126,8 +126,8 @@ func parseTask(line string) (text string, done, ok bool) {
 	return text, done, true
 }
 
-// Validate reports grammar problems: no phases, empty phases, missing Docs
-// tasks, and a Docs task that says none without a reason.
+// Validate reports grammar problems: no phases, empty phases, and a Docs task
+// that says none without a reason. A Docs task is optional.
 func (t *Todo) Validate() []string {
 	var problems []string
 	if len(t.Phases) == 0 {
@@ -140,10 +140,6 @@ func (t *Todo) Validate() []string {
 		}
 		task, ok := phase.DocsTask()
 		if !ok {
-			problems = append(problems, fmt.Sprintf(
-				`phase %q needs a "Docs:" task, for example "Docs: update docs/reference/api.md" or "Docs: none (reason)"`,
-				phase.Name,
-			))
 			continue
 		}
 		if problem := docsTaskProblem(task); problem != "" {

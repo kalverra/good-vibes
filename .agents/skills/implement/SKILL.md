@@ -12,7 +12,7 @@ description: Implement one phase of a good-vibes change, following changes/<slug
 2. Work through the current phase in order, one task at a time.
 3. After each task, build and run the project's tests. Tick the task in `design.md` (`- [ ]` to `- [x]`) only after it
    works.
-4. Do the phase's `Docs:` task. If the doc does not exist, write it.
+4. Do any `Docs:` task in the phase. If the doc the change needs does not exist, write it.
 5. At the end of the phase, write `changes/<slug>/handoffs/phase-N.md` with:
    - **Done** — what landed
    - **Deviations** — where the design was wrong, and what you did instead

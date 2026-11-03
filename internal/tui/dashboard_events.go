@@ -23,6 +23,8 @@ func (m *dashModel) apply(event orchestrate.Event) {
 		m.applyTask(event)
 	case orchestrate.EventHandoffStart, orchestrate.EventHandoffDone:
 		m.applyHandoff(event)
+	case orchestrate.EventReviewSkipped:
+		m.applyReviewSkip(event)
 	case orchestrate.EventSession:
 		m.applySession(event)
 	case orchestrate.EventUsage:
@@ -215,6 +217,21 @@ func (m *dashModel) applyReview(event orchestrate.Event) {
 		m.changesRequested = true
 		m.passing = -1
 	}
+}
+
+// applyReviewSkip records a reviewer turn the binary skipped because the diff
+// held only tests and docs. It still moves the pipeline past review, so the
+// skip is visible instead of looking like a stall.
+func (m *dashModel) applyReviewSkip(event orchestrate.Event) {
+	m.ensureTaskStat()
+	m.skippedReviews++
+	m.stage = stageApproved
+	m.startPassing(2)
+	reason := event.Detail
+	if reason == "" {
+		reason = "tests and docs only"
+	}
+	m.pushLog("gv", "review skipped · "+reason)
 }
 
 // recordReview keeps a reviewer's cumulative count and last verdict.

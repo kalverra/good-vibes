@@ -331,6 +331,9 @@ type dashModel struct {
 	// changesRequested marks a reviewer loopback so the pipeline can explain
 	// why the run is on a later round.
 	changesRequested bool
+	// skippedReviews counts reviewer turns the binary skipped for tests-only
+	// or docs-only diffs, so the saving stays visible.
+	skippedReviews int
 
 	// worktree is the run's working tree. Activity and cards shorten paths
 	// inside it before rendering.

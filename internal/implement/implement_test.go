@@ -251,7 +251,7 @@ func TestPrepareRefusals(t *testing.T) {
 		{
 			name:    "todo grammar",
 			status:  change.StatusDesigned,
-			design:  "# Design\n\n## TODO\n\n### Phase 1: One\n- [ ] task\n",
+			design:  "# Design\n\n## TODO\n\n### Phase 1: Empty\n",
 			wantErr: "TODO grammar",
 		},
 		{

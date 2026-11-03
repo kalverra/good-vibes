@@ -1,11 +1,10 @@
-# Review task: {{.Task}}
+# Review {{.Scope}}: {{.Task}}
 
 You are reviewer {{.Number}} ({{.Reviewer}}) for the change {{printf "%q" .Slug}}. You may read files in the worktree.
 Do not change project files. Your only write is the verdict file below.
 
-The diff below is the complete change since the last checkpoint. Do not run git diff, git log, or git status.
-Verification has already run on this exact worktree (output above). Do not re-run test suites, linters, or check
-commands.
+The diff below is the complete change for this {{.Scope}}. Do not run git diff, git log, or git status. Verification has
+already run on this exact worktree (output above). Do not re-run test suites, linters, or check commands.
 {{if .Context}}
 
 ## Review standards
@@ -21,7 +20,7 @@ Apply these standards to your findings. They are instructions, not a document to
 {{.Verify}}
 ```
 
-{{if .Diff}}## Diff since the last approved checkpoint
+{{if .Diff}}## Diff since the {{if eq .Scope "phase"}}start of the phase{{else}}last approved checkpoint{{end}}
 
 ```diff
 {{.Diff}}
@@ -29,7 +28,7 @@ Apply these standards to your findings. They are instructions, not a document to
 
 {{else}}## Diff
 
-No changes since the last approved checkpoint.
+No changes in this {{.Scope}}.
 {{end}}
 {{if .Proposal}}
 

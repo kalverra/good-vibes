@@ -116,13 +116,13 @@ func TestChangeDesignMissingSection(t *testing.T) {
 
 func TestChangeDesignTodoProblems(t *testing.T) {
 	t.Parallel()
-	design := "# Design\n\n## Context\n\n## Approach\n\n## Verification\n\n## Risks\n\n## TODO\n\n### Phase 1: One\n- [ ] task\n"
+	design := "# Design\n\n## Context\n\n## Approach\n\n## Verification\n\n## Risks\n\n## TODO\n\n### Phase 1: Empty\n"
 	c := newChange(t, proposal("proposed", ""), design)
 
 	got := messages(check.Change(c, config.Config{}))
 	require.Len(t, got, 1)
 	assert.Contains(t, got[0], "todo: phase")
-	assert.Contains(t, got[0], `Docs:`)
+	assert.Contains(t, got[0], "no tasks")
 }
 
 func TestChangeAcceptanceGate(t *testing.T) {

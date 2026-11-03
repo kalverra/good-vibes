@@ -62,7 +62,7 @@ the sense that it never changes how the repo builds.
    ```
 
    The session gets the design, the latest handoff, and the next phase. Pass `--print` to read the prompt without
-   starting a harness. Update docs as each phase's `Docs:` task says.
+   starting a harness. Update docs as the phase's tasks say.
 
 6. Check the change:
 

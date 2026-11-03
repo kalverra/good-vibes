@@ -40,12 +40,15 @@ worker = "mid"
 # Reviewer roles. A bare tier uses the worker's harness. An empty list means
 # verify only, with no review.
 reviewers = ["top"]
-# Attempts at one task before the run stops.
-max_rounds = 3
+# Attempts at one task or phase before the run stops.
+max_rounds = 2
 # edit or yolo. yolo skips the harness's permission checks; opt in deliberately.
 permissions = "edit"
 # task keeps reviewer sessions for one task; phase keeps them for a whole phase.
 reviewer_session = "task"
+# phase reviews once at the end of each phase against the full phase diff;
+# task reviews after every task.
+review_cadence = "phase"
 # How a run records approved tasks: checkpoint (hidden refs only), unsigned
 # (also a real unsigned commit), sign (also a signed commit), or none.
 commit = "checkpoint"
@@ -90,6 +93,7 @@ verify = []
 # reviewers = ["top", "opencode:mid"]
 # max_rounds = 5
 # reviewer_session = "phase"
+# review_cadence = "task"
 # review_context = ["docs/standards.md"]
 #
 # [implement.profiles.careful.prompts]

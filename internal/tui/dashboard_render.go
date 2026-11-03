@@ -337,7 +337,7 @@ func (m *dashModel) renderMinimap(width, height int) string {
 	nodes := []string{
 		m.chip("worker", m.stageState(stageWorker), "◉"),
 		m.chip("verify", m.verifyState(), "✓"),
-		m.chip("reviewers", m.reviewState(), "◉"),
+		m.chip(m.reviewLabel(), m.reviewState(), "◉"),
 		m.chip("gate", m.gateChipState(summary), "Σ"),
 		m.chip("approved", m.approvedState(), "★"),
 	}
@@ -869,7 +869,7 @@ func (m *dashModel) pipelineLine(indent string, width int) string {
 	chips := []string{
 		m.chip("worker", m.stageState(stageWorker), "◉"),
 		m.chip("verify", m.verifyState(), "✓"),
-		m.chip("reviewers", m.reviewState(), "◉"),
+		m.chip(m.reviewLabel(), m.reviewState(), "◉"),
 		m.chip("approved", m.approvedState(), "★"),
 	}
 	var b strings.Builder
@@ -971,6 +971,14 @@ func (m *dashModel) verifyState() chipState {
 		return chipActive
 	}
 	return chipPending
+}
+
+// reviewLabel names the reviewer stage and keeps the skipped count in view.
+func (m *dashModel) reviewLabel() string {
+	if m.skippedReviews == 0 {
+		return "reviewers"
+	}
+	return fmt.Sprintf("reviewers · %d skipped", m.skippedReviews)
 }
 
 // reviewState maps the reviewer results to their chip.

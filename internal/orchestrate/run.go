@@ -699,7 +699,7 @@ func (r *runner) loop(ctx context.Context) error {
 		if err := ctx.Err(); err != nil {
 			return r.stopContext(ctx)
 		}
-		todo, design, err := r.loadTodo()
+		todo, _, err := r.loadTodo()
 		if err != nil {
 			return err
 		}
@@ -717,7 +717,7 @@ func (r *runner) loop(ctx context.Context) error {
 			r.run.TaskText = ""
 		}
 		if r.run.Task > len(phase.Tasks) {
-			if err := r.endPhase(ctx, design, phase); err != nil {
+			if err := r.endPhase(ctx, phase); err != nil {
 				return err
 			}
 			next, ok := nextPhase(todo, phase.Number)
@@ -748,6 +748,39 @@ func (r *runner) loop(ctx context.Context) error {
 			return err
 		}
 	}
+}
+
+// lastCheckpointBase is the commit a task review diff starts from, or the run
+// base before the first checkpoint.
+func (r *runner) lastCheckpointBase() string {
+	base := r.run.Base
+	if len(r.run.Checkpoints) > 0 {
+		base = r.run.Checkpoints[len(r.run.Checkpoints)-1].Commit
+	}
+	return base
+}
+
+// phaseStartBase is the commit a phase review diff starts from: the last
+// checkpoint before the phase, or the run base for the first phase.
+func (r *runner) phaseStartBase(phase int) string {
+	base := r.run.Base
+	for _, checkpoint := range r.run.Checkpoints {
+		if checkpoint.Phase >= phase {
+			break
+		}
+		base = checkpoint.Commit
+	}
+	return base
+}
+
+// reviewsPerTask reports whether every task gets its own reviewer turn.
+func (r *runner) reviewsPerTask() bool {
+	return r.opts.Config.Implement.ReviewCadence != reviewScopePhase
+}
+
+// reviewsPhase reports whether reviewers check the whole phase once.
+func (r *runner) reviewsPhase() bool {
+	return r.opts.Config.Implement.ReviewCadence == reviewScopePhase
 }
 
 // task runs one task through worker, verify, review, and approval.
@@ -812,7 +845,7 @@ func (r *runner) task(
 		}
 
 		r.observe(EventVerifyStarted, nil)
-		verification := r.runVerify(ctx)
+		verification := r.runVerify(ctx, global, reviewScopeTask)
 		r.lastVerify = verification
 		r.observe(EventVerifyDone, func(event *Event) {
 			event.Verify = r.run.Verify
@@ -826,9 +859,12 @@ func (r *runner) task(
 			continue
 		}
 
-		verdicts, err := r.review(ctx, task, global, verification)
-		if err != nil {
-			return err
+		var verdicts []Verdict
+		if r.reviewsPerTask() {
+			verdicts, err = r.review(ctx, task, global, verification, r.lastCheckpointBase(), reviewScopeTask)
+			if err != nil {
+				return err
+			}
 		}
 		if len(blockers(verdicts)) > 0 {
 			r.report("%d blocker(s); sending the task back", len(blockers(verdicts)))
@@ -977,6 +1013,201 @@ func (r *runner) materialize() error {
 	return nil
 }
 
+// phaseReviewTask is the reviewer's task label for the whole phase.
+func phaseReviewTask(phase change.Phase) change.Task {
+	var b strings.Builder
+	b.WriteString(phase.Name)
+	for _, task := range phase.Tasks {
+		fmt.Fprintf(&b, "\n- %s", task.Text)
+	}
+	return change.Task{Text: b.String()}
+}
+
+// phaseReviewLabel names a phase in feedback and run logs.
+func phaseReviewLabel(phase change.Phase) string {
+	return fmt.Sprintf("phase %d (%s)", phase.Number, phase.Name)
+}
+
+// reviewPhase reviews the whole phase under phase cadence and runs fix rounds
+// until reviewers approve or the round limit stops the run.
+func (r *runner) reviewPhase(ctx context.Context, phase change.Phase) error {
+	if !r.reviewsPhase() || len(r.reviewers) == 0 {
+		return nil
+	}
+	for {
+		if err := ctx.Err(); err != nil {
+			return r.stopContext(ctx)
+		}
+		if r.run.Round > r.roles.MaxRounds {
+			return r.stop(fmt.Sprintf(
+				"max rounds (%d) reached for phase %d: %s",
+				r.roles.MaxRounds,
+				phase.Number,
+				phase.Name,
+			))
+		}
+		// A saved PhaseReview means the last phase review blocked and its fix
+		// turn is the next step. A fresh phase review sets it only on blockers.
+		if r.run.PhaseReview {
+			r.report("phase %d fix, round %d: %s", phase.Number, r.run.Round, phase.Name)
+			r.progress()
+			ready, err := r.phaseFixTurn(ctx, phase)
+			if err != nil {
+				return err
+			}
+			if !ready {
+				continue
+			}
+			r.run.PhaseReview = false
+			if err := r.save(); err != nil {
+				return err
+			}
+			continue
+		}
+
+		r.report("phase %d review, round %d: %s", phase.Number, r.run.Round, phase.Name)
+		r.progress()
+		verdicts, err := r.review(
+			ctx,
+			phaseReviewTask(phase),
+			0,
+			r.lastVerify,
+			r.phaseStartBase(phase.Number),
+			reviewScopePhase,
+		)
+		if err != nil {
+			return err
+		}
+		if len(blockers(verdicts)) == 0 {
+			r.recordPhaseNits(phase, verdicts)
+			r.report("phase %d review approved", phase.Number)
+			return nil
+		}
+		r.report("%d phase blocker(s); starting a fix round", len(blockers(verdicts)))
+		r.failAttempt(phaseReviewLabel(phase), r.lastVerify, verdicts)
+		r.run.PhaseReview = true
+		if err := r.nextRound(); err != nil {
+			return err
+		}
+	}
+}
+
+// phaseFixTurn runs one phase review fix turn and reports whether it is ready
+// for another phase review. A verify failure stays in the fix loop.
+func (r *runner) phaseFixTurn(ctx context.Context, phase change.Phase) (bool, error) {
+	design, _, err := r.readDesign()
+	if err != nil {
+		return false, err
+	}
+	// A resumed worker conversation already holds these documents.
+	proposal, designText, handoff := r.readProposal(), design.Body, r.latestHandoff()
+	if r.run.Sessions["worker"] != "" {
+		proposal, designText, handoff = "", "", ""
+	}
+	prompt := renderPhaseFix(phaseFixPrompt{
+		Slug:       r.opts.Slug,
+		Phase:      phase,
+		Proposal:   proposal,
+		Design:     designText,
+		Handoff:    handoff,
+		Feedback:   r.feedback(),
+		Verify:     r.opts.Config.Implement.Verify,
+		DesignPath: filepath.Join(r.changes.Dir(r.opts.Slug), change.DesignFile),
+	})
+
+	r.beginTask()
+	defer r.clearTask()
+	r.observe(EventWorkerStarted, func(event *Event) {
+		event.Agent = 0
+		event.AgentRole = r.roles.Worker
+		event.State = AgentWorking
+		event.Detail = fmt.Sprintf("phase %d review fix, round %d", phase.Number, r.run.Round)
+	})
+	if err := r.runWorker(
+		ctx,
+		prompt,
+		fmt.Sprintf("worker-p%d-review-r%d.log", phase.Number, r.run.Round),
+	); err != nil {
+		return false, err
+	}
+	r.observe(EventWorkerDone, func(event *Event) {
+		event.Agent = 0
+		event.AgentRole = r.roles.Worker
+		event.State = AgentPassed
+	})
+	if err := r.revertAgentTicks(design.Body, design.Path); err != nil {
+		return false, err
+	}
+	if err := r.restoreBranch(); err != nil {
+		return false, err
+	}
+
+	r.observe(EventVerifyStarted, nil)
+	verification := r.runVerify(ctx, 0, reviewScopePhase)
+	r.lastVerify = verification
+	r.observe(EventVerifyDone, func(event *Event) {
+		event.Verify = r.run.Verify
+	})
+	if !verification.Passed {
+		r.report("verify failed: %s", verification.Failed)
+		r.failAttempt(phaseReviewLabel(phase), verification, nil)
+		if err := r.nextRound(); err != nil {
+			return false, err
+		}
+		return false, nil
+	}
+
+	if err := r.checkpointPhaseFix(phase); err != nil {
+		return false, err
+	}
+	_ = os.Remove(filepath.Join(r.runs.Dir(r.run.ID), "feedback.md"))
+	after, _, err := r.readDesign()
+	if err != nil {
+		return false, err
+	}
+	r.refreshPlan(after.Body)
+	return true, nil
+}
+
+// checkpointPhaseFix records a phase review fix as its own checkpoint on top of
+// the phase's last task.
+func (r *runner) checkpointPhaseFix(phase change.Phase) error {
+	name := fmt.Sprintf("phase-%d-review-%d", phase.Number, r.run.Round)
+	ref := fmt.Sprintf("refs/good-vibes/%s/%s", r.opts.Slug, name)
+	message := fmt.Sprintf("Fix phase %d review findings: %s", phase.Number, phase.Name)
+	snapshot, err := r.worktree.Snapshot(ref, message)
+	if err != nil {
+		return fmt.Errorf("checkpoint %s: %w", name, err)
+	}
+	totals := r.taskTotals()
+	r.run.Checkpoints = append(r.run.Checkpoints, Checkpoint{
+		Name:            name,
+		Ref:             snapshot.Ref,
+		Commit:          snapshot.Commit,
+		Tree:            snapshot.Tree,
+		Phase:           phase.Number,
+		PhaseName:       phase.Name,
+		Message:         message,
+		DurationMS:      totals.duration.Milliseconds(),
+		CostUSD:         totals.costUSD,
+		HasCost:         totals.hasCost,
+		InputTokens:     totals.inputTokens,
+		OutputTokens:    totals.outputTokens,
+		CacheReadTokens: totals.cacheReadTokens,
+		At:              r.opts.Now().UTC().Format(time.RFC3339),
+	})
+	return r.materialize()
+}
+
+// recordPhaseNits keeps the final phase review's non-blocking notes.
+func (r *runner) recordPhaseNits(phase change.Phase, verdicts []Verdict) {
+	for _, verdict := range verdicts {
+		for _, nit := range verdict.Nits {
+			r.run.Nits = append(r.run.Nits, fmt.Sprintf("phase %d review: %s", phase.Number, nit))
+		}
+	}
+}
+
 // shouldReviewHandoff reports whether a phase boundary spends reviewer turns.
 // Task-scoped reviewers already checked every task, so a handoff review there
 // mostly rubber-stamps the worker's notes.
@@ -988,8 +1219,15 @@ func (r *runner) shouldReviewHandoff() bool {
 }
 
 // endPhase asks the worker for the handoff and has reviewers check it.
-func (r *runner) endPhase(ctx context.Context, design *change.Design, phase change.Phase) error {
+func (r *runner) endPhase(ctx context.Context, phase change.Phase) error {
 	r.report("phase %d done: %s", phase.Number, phase.Name)
+	if err := r.reviewPhase(ctx, phase); err != nil {
+		return err
+	}
+	design, _, err := r.readDesign()
+	if err != nil {
+		return err
+	}
 	r.observePhase(EventHandoffStart, phase)
 	handoffPath := filepath.Join(r.changes.Dir(r.opts.Slug), change.HandoffsDir,
 		fmt.Sprintf("phase-%d.md", phase.Number))
@@ -1181,6 +1419,7 @@ func (r *runner) startPhase(ctx context.Context, phase change.Phase) error {
 	r.run.Round = 1
 	r.run.TaskText = ""
 	r.run.Pending = ""
+	r.run.PhaseReview = false
 	for key := range r.run.Sessions {
 		if strings.HasPrefix(key, "worker") || strings.HasPrefix(key, "reviewer") {
 			delete(r.run.Sessions, key)
