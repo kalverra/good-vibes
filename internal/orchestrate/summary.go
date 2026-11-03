@@ -35,7 +35,7 @@ func BuildSummary(run *Run, todo *change.Todo, handoffs map[int]string) string {
 	writeSummaryPhases(&b, run, todo, handoffs)
 	writeSummaryGate(&b, run)
 	writeSummaryNits(&b, run)
-	return b.String()
+	return strings.TrimRight(b.String(), "\n") + "\n"
 }
 
 // summaryOutcome names a finished run done, and a stopped run stopped. A run
@@ -145,10 +145,13 @@ func writeSummaryPhases(b *strings.Builder, run *Run, todo *change.Todo, handoff
 		b.WriteString("\n")
 		checkpoints := checkpointsForPhase(run.Checkpoints, phase.Number)
 		fmt.Fprintf(b, "Phase totals: %s\n\n", summaryPhaseTotals(checkpoints))
-		fmt.Fprintf(b, "Checkpoints: %s\n", summaryCheckpointNames(checkpoints))
-		fmt.Fprintf(b, "Review fixes: %d\n", countCheckpointPrefix(checkpoints,
-			fmt.Sprintf("phase-%d-review-", phase.Number)))
-		fmt.Fprintf(b, "Integration checks: %d\n\n", countCheckpointPrefix(checkpoints, "integrate-"))
+		fmt.Fprintf(
+			b,
+			"Checkpoints: %s Review fixes: %d Integration checks: %d\n\n",
+			summaryCheckpointNames(checkpoints),
+			countCheckpointPrefix(checkpoints, fmt.Sprintf("phase-%d-review-", phase.Number)),
+			countCheckpointPrefix(checkpoints, "integrate-"),
+		)
 		b.WriteString("#### Done\n\n")
 		writeHandoffDone(b, handoffs[phase.Number])
 		b.WriteString("\n")
