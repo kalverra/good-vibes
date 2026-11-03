@@ -18,11 +18,13 @@
 - [Default implement and the Claude Code adapter](decisions/default-implement.md): Add `good-vibes implement <slug>`.
 - [Auto-discover models and harnesses](decisions/discover-models.md): Discover harnesses and models automatically and feed them to the preview screen.
 - [Name llms.txt after the main project](decisions/docs-index-worktree.md): Derive the project name from the main git worktree, not from the current directory.
+- [Add a final gate to orchestrated runs](decisions/final-gate.md): Add a final stage to the orchestrated loop that runs after the last phase's handoff and before the run is marked done.
 - [Include the phase handoff in the commit](decisions/handoff-checkpoint.md): Re-snapshot the phase's last checkpoint after the handoff and reviewer notes are written, so the checkpoint tree contains them.
 - [Harness adapters for batch runs](decisions/harness-adapters.md): Extend `harness.Request` instead of adding a second interface.
 - [Show how to find a run's agents](decisions/herdr-agent-list.md): Add a short section to the Herdr guide that shows `herdr agent list`, explains the role prefix in an agent name, and points out that the stop reason uses the same name.
 - [Integrate with the Herdr desktop app](decisions/herdr-app.md): Make good-vibes work natively in the Herdr desktop app, in two parts that match today's two parts: 1.
 - [Herdr progress and notifications](decisions/herdr-display.md): When `HERDR_ENV=1`, report run progress to the current pane through `herdr pane report-metadata`: change, run, phase, task, and state.
+- [A good-vibes panel for the Herdr app](decisions/herdr-panel.md): Ship a good-vibes mod for the Herdr app, carried inside the binary, and give the binary a stable machine-readable view of changes and runs for that mod to draw.
 - [Run agents in Herdr panes](decisions/herdr-runner.md): Add a Herdr runner alongside the headless one.
 - [Git hook snippets](decisions/hook-snippets.md): Add `good-vibes hooks print [lefthook|pre-commit|husky]` that prints a ready-to-paste snippet for the selected manager.
 - [Preview the plan and agents before implement starts](decisions/implement-preview.md): Always show a preview and selection screen before an implementation session starts, on a terminal.
