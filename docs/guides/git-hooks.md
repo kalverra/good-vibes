@@ -11,9 +11,9 @@ last_verified: 2026-11-02
 
 # Git hooks
 
-`good-vibes check` catches a broken proposal, a missing `Docs:` task, and bad doc front matter. A git hook runs it
-without anyone remembering. `good-vibes hooks print` writes the snippet for the manager you already use; it never writes
-into `.git/hooks` or edits a manager's config.
+`good-vibes check` catches a broken proposal, a malformed TODO, and bad doc front matter. A git hook runs it without
+anyone remembering. `good-vibes hooks print` writes the snippet for the manager you already use; it never writes into
+`.git/hooks` or edits a manager's config.
 
 ## Steps
 

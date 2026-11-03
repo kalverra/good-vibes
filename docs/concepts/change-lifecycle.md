@@ -53,16 +53,24 @@ worktree until its tasks are landed in the main checkout, so a completed run doe
 
 ## The TODO contract
 
-`design.md` ends with a `## TODO` section. Each `###` heading is a phase and each checkbox is a task. Every phase needs
-a `Docs:` task, or `Docs: none (reason)`. A task may wrap onto indented continuation lines; the parser joins them into
-one task, so a reflowed task keeps its full text. Phases run in order.
+`design.md` ends with a `## TODO` section. Each `###` heading is a phase and each checkbox is a task. Phases run in
+order, and each phase should leave the repo green. A task may wrap onto indented continuation lines; the parser joins
+them into one task, so a reflowed task keeps its full text.
+
+Give each phase 1–3 vertical tasks. A task is a working slice: behavior and its tests land together. Do not write
+standalone "add tests" tasks or split one feature into horizontal layers like types, helpers, wiring, and tests.
+
+A `Docs:` task is optional. Put doc updates in the task that changes the behavior. When doc work spans the whole phase,
+end the phase with one `Docs:` task naming the docs it updates. `Docs: none (reason)` is still valid and the binary
+approves it without an agent turn, but a phase with no doc work can leave the task out.
 
 ```markdown
 ## TODO
 
 ### Phase 1: Storage
 
-- [ ] Add the rate_limits migration
+- [ ] Add the rate_limits migration with its migration test
+- [ ] Add the rate limit store and test its window trimming
 - [ ] Docs: update docs/reference/schema.md
 ```
 

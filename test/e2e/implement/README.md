@@ -5,7 +5,7 @@ section:
 
 - `### Phase N: name` starts a phase.
 - `- [ ] task` and `- [x] task` are the tasks, in order.
-- Every phase needs a `Docs:` task, for example `Docs: none (E2E fixture; no product behavior changes)`.
+- A `Docs:` task is optional; add one when a phase changes docs.
 
 For a real example, `changes/herdr-app/design.md` has phases 2 and 3 open.
 
@@ -35,7 +35,7 @@ The script is `test/e2e/implement/session.sh`; you can run it directly with the 
 ```sh
 ./test/e2e/implement/reset.sh          # phase 1 open (default)
 ./test/e2e/implement/reset.sh done     # every task ticked
-./test/e2e/implement/reset.sh broken   # a phase with no Docs: task
+./test/e2e/implement/reset.sh broken   # a phase with no tasks
 ```
 
 The script writes `changes/e2e-smoke` and removes `tmp/e2e`. Run it again to start over. Remove the fixture with:
@@ -48,7 +48,7 @@ rm -rf changes/e2e-smoke tmp/e2e
 |---|---|
 | `open` (default) | `implement` picks Phase 1 and says this is the first session |
 | `done` | refuses with `all tasks in "e2e-smoke" are done` |
-| `broken` | refuses and names the phase with no `Docs:` task |
+| `broken` | refuses and names the phase with no tasks |
 
 After a real session finishes Phase 1, running `implement` again picks Phase 2 and includes the phase-1 handoff in the
 prompt.

@@ -2,7 +2,7 @@
 id: orchestrated-runs
 title: Orchestrated runs
 type: concept
-summary: A style and optional profile run a worker and reviewers task by task in a worktree, while the binary owns verification, checkpoints, and resume.
+summary: A style and optional profile run a worker and reviewers through a change in a worktree, while the binary owns verification, checkpoints, and resume.
 tags: [implement, profiles, reviewers, checkpoints, worktree, dashboard]
 related: [implement-sessions, change-lifecycle]
 sources: ["internal/orchestrate/*.go", "internal/cli/implement.go", "internal/cli/commit.go", "internal/cli/change_cmds.go", "internal/cli/done.go", "internal/gitx/*.go", "internal/runner/*.go", "internal/tui/*.go", "internal/watch/*.go"]
@@ -12,9 +12,10 @@ last_verified: 2026-11-03
 # Orchestrated runs
 
 `good-vibes implement <slug> --style orchestrated` runs a change without a person watching every step.
-`--profile <name>` starts from a saved set of run settings. One worker does the tasks; one or more reviewers check each
-task; the binary runs verify, ticks boxes, saves checkpoints, and keeps enough state to resume. The start screen can
-still choose a single interactive session instead.
+`--profile <name>` starts from a saved set of run settings. One worker does the tasks; one or more reviewers check the
+work once per phase by default, or after every task when the review cadence is `task`; the binary runs verify, ticks
+boxes, saves checkpoints, and keeps enough state to resume. The start screen can still choose a single interactive
+session instead.
 
 ## Picking agents
 
@@ -49,14 +50,15 @@ only.
 ## Styles, profiles, and tiers
 
 `implement.style` is `session` or `orchestrated`. The plain `[implement]` settings are enough for an orchestrated run: a
-`mid` worker, one `top` reviewer, and three rounds.
+`mid` worker, one `top` reviewer, two rounds, and one review per phase.
 
 ```toml
 [implement]
 style = "orchestrated"
 worker = "mid"
 reviewers = ["top"]
-max_rounds = 3
+max_rounds = 2
+review_cadence = "phase"
 ```
 
 A profile is a named set of run settings. It overlays the plain values and changes no step in the loop. good-vibes ships
@@ -71,12 +73,14 @@ worker = "claude:top"
 reviewers = ["claude:top", "claude:mid"]
 max_rounds = 5
 reviewer_session = "phase"
+review_cadence = "task"
 review_context = ["docs/standards.md"]
 ```
 
-A profile may set `worker`, `reviewers`, `max_rounds`, `reviewer_session`, `review_context`, and `prompts.*`. Keys it
-omits keep their plain value. A profile in the user config is available in every project, and a project file can tune
-one key without repeating the rest. `--profile <name>` selects one for a run; `implement.profile` sets the default.
+A profile may set `worker`, `reviewers`, `max_rounds`, `reviewer_session`, `review_cadence`, `review_context`, and
+`prompts.*`. Keys it omits keep their plain value. A profile in the user config is available in every project, and a
+project file can tune one key without repeating the rest. `--profile <name>` selects one for a run; `implement.profile`
+sets the default.
 
 Tiers are abstract names. Map them to real models per harness:
 
@@ -105,31 +109,52 @@ A run works one task at a time:
    as off-limits so the worker does not implement them early.
 3. The binary un-ticks boxes the worker ticked and moves back a branch the worker committed to.
 4. It runs the `implement.verify` commands. A failure goes back to the worker as feedback and counts as a round.
-5. Reviewers evaluate the task against the proposal, design, diff since the last checkpoint, verification output, and
-   any configured review context, then write a verdict file in the worktree. They see the proposal, design, and review
-   context on the first turn of their session only. The prompt states that the diff and verify output are authoritative,
-   forbids re-running test suites, linters, or check commands, and tells the reviewer to stop once the verdict file is
-   written. The binary copies the verdict to `.good-vibes/runs/<id>/` in the project. Only `blocker` findings send the
-   task back; `nit` findings are saved for the handoff.
-6. On approval the binary ticks the box and writes a checkpoint.
+5. Review runs according to `implement.review_cadence`. With `task`, reviewers evaluate the task now, against the diff
+   since the last checkpoint. With `phase` (the default), the binary approves the task after verify and reviewers check
+   the whole phase once, after the last task and before the handoff. Reviewers see the proposal, design, verification
+   output, and any configured review context, then write a verdict file in the worktree. They see the proposal, design,
+   and review context on the first turn of their session only. The prompt states that the diff and verify output are
+   authoritative, forbids re-running test suites, linters, or check commands, and tells the reviewer to stop once the
+   verdict file is written. The binary copies the verdict to `.good-vibes/runs/<id>/` in the project. Only `blocker`
+   findings send work back; `nit` findings are saved for the handoff.
+6. When the task is approved, the binary ticks the box and writes a checkpoint.
 
 A `Docs: none (reason)` task needs no edits, so the binary approves it directly. It ticks the box and writes the task
 checkpoint without a worker, verify, or review turn.
 
-`implement.reviewer_session` decides how long a reviewer conversation lives. The default `task` gives each task its own
-conversation, shared by that task's rounds and cleared when the task is approved. `phase` keeps one conversation across
-every task in a phase, so a reviewer carries its earlier tool history into later reviews.
+### Review cadence
 
-A task that reaches `max_rounds` stops the run with a reason. The state lives in `.good-vibes/runs/<id>/state.json`, so
-a resume continues from the same task, with the feedback from the last attempt. `--resume` takes the newest run for the
-change; `--run <id>` picks one when several exist. `status` and the stop reason print the run id and the command that
-continues it.
+`implement.review_cadence` picks when reviewers run. `phase` (the default) reviews the integrated phase diff once, after
+every task in the phase is approved and before the handoff. `task` reviews after every task.
+
+Both cadences run verify after every worker turn. Under `task`, a blocker sends the task back for another round. Under
+`phase`, a blocker starts a phase fix round: the worker gets the findings and the phase task list, verify runs, and
+reviewers check the whole phase diff again. An approved fix writes one more checkpoint on top of the phase's last task.
+Rounds count against `max_rounds` in both cadences.
+
+Both cadences skip the reviewer turn when verify passes and the reviewed diff holds only tests and docs. A test file is
+one ending in `_test.go` or living under `test/`; a doc lives under `docs.root` or the change folder. The binary logs
+`review skipped: tests and docs only` and approves without reviewers, so a phase still reaches its handoff. The live
+dashboard shows the skip as a review event and keeps a running count in the review chip. One code file in the diff keeps
+the review.
+
+`implement.reviewer_session` decides how long a reviewer conversation lives under task cadence. The default `task` gives
+each task its own conversation, shared by that task's rounds and cleared when the task is approved. `phase` keeps one
+conversation across every task in a phase, so a reviewer carries its earlier tool history into later reviews. Phase
+cadence always keeps one conversation per phase, whatever `reviewer_session` says, because there is one review per
+phase.
+
+A task or phase review that reaches `max_rounds` stops the run with a reason. The state lives in
+`.good-vibes/runs/<id>/state.json`, so a resume continues from the saved position with the feedback from the last
+attempt. A stopped phase review resumes at its fix turn with the saved findings, not at an approved task. `--resume`
+takes the newest run for the change; `--run <id>` picks one when several exist. `status` and the stop reason print the
+run id and the command that continues it.
 
 ### Reviewer prompts
 
 Reviewers get the proposal, design, diff, and verification output. `implement.review_context` adds your own standards to
-task and handoff reviews; set it in the user config to use the same file everywhere. The files are read once at start,
-front matter is dropped, and a missing file stops the run. A reviewer sees that context on the first turn of its
+task, phase, and handoff reviews; set it in the user config to use the same file everywhere. The files are read once at
+start, front matter is dropped, and a missing file stops the run. A reviewer sees that context on the first turn of its
 conversation only, like the proposal and design. Resumed turns carry the new task, diff, and verify output without
 repeating the documents or the standards.
 
@@ -137,10 +162,10 @@ The default templates tell reviewers not to re-run test suites, linters, or chec
 after writing the verdict instead of reading the file back. Reviewers still read the worktree and may cite files.
 
 `implement.prompts.reviewer` and `implement.prompts.handoff_reviewer` replace the prompt templates. They receive the
-prompt fields plus `.Context`; an override must render `.Context` when review context is set. Templates no longer
-receive `.Mode`: a custom template that still uses it fails to render. An override that drops the verdict instructions
-makes reviewers write no usable verdict, which sends the task back. See
-[configuration](../reference/config.md#reviewer-standards-and-prompts).
+prompt fields plus `.Context`; the task-review template also receives `.Scope`, which is `task` or `phase`. An override
+must render `.Context` when review context is set. Templates no longer receive `.Mode`: a custom template that still
+uses it fails to render. An override that drops the verdict instructions makes reviewers write no usable verdict, which
+sends the work back. See [configuration](../reference/config.md#reviewer-standards-and-prompts).
 
 ## What the binary owns
 
@@ -258,11 +283,13 @@ re-snapshots the phase's last checkpoint, so the handoff, run log, and design co
 is replayed. With `implement.commit = "unsigned"` or `"sign"`, the last phase's handoff also reaches the real commits
 the run writes.
 
-Handoff reviews are conditional. With `implement.reviewer_session = "task"`, no reviewer turn runs at a phase boundary:
-each task in the phase already had its own task-scoped review, so the handoff only needs the worker's notes and the run
-log. With `implement.reviewer_session = "phase"`, reviewers keep one conversation across the phase and check the handoff
-too. The reviewers' findings are appended under `## Reviewer check`, and their nits are recorded as phase handoff nits.
-A handoff that skips the review keeps the run log and the phase checkpoint, just without a reviewer section.
+Handoff reviews are conditional. A phase review, when cadence is `phase`, runs before the handoff and checks the code.
+The handoff review then checks the written notes. With `implement.reviewer_session = "task"`, no handoff reviewer turn
+runs at a phase boundary: the task reviews or the phase review already covered the work, so the handoff only needs the
+worker's notes and the run log. With `implement.reviewer_session = "phase"`, reviewers keep one conversation across the
+phase and check the handoff too. The reviewers' findings are appended under `## Reviewer check`, and their nits are
+recorded as phase handoff nits. A handoff that skips the review keeps the run log and the phase checkpoint, just without
+a reviewer section.
 
 Each checkpoint records its task's phase and number, hidden ref, and write time. It also records how long the task took
 while the run was active and what the harnesses reported: `duration_ms`, `cost_usd`, `has_cost`, `input_tokens`,
@@ -295,6 +322,11 @@ for the main checkout. A replay is deterministic: the same grouping produces the
 A run stops on `max_rounds`, a harness error, a per-call timeout (`implement.call_timeout`), or a whole-run limit
 (`implement.max_run_duration`). `--resume` continues the newest run, and `--run <id>` continues a named one. Every
 worker and reviewer turn leaves a transcript under `.good-vibes/runs/<id>/`.
+
+Each verify writes its own log there, named by step: `verify-p<phase>-t<task>-r<round>.log` for a task turn and
+`verify-p<phase>-review-r<round>.log` for a phase review fix round. For example, the third task of phase 2 on its first
+round writes `verify-p2-t3-r1.log`, and the first fix round for phase 1 writes `verify-p1-review-r1.log`. No step
+overwrites another step's log.
 
 Only one process drives a change at a time. A run holds a claim beside the run records, and a second start or resume
 fails with the pid, host, and start time of the process that holds it. The claim ends when that process exits, including

@@ -170,8 +170,19 @@ func (r *runner) feedback() string {
 	return string(content)
 }
 
-// runVerify runs the project's verify commands in the worktree.
-func (r *runner) runVerify(ctx context.Context) VerifyResult {
+// verifyLogName names a verify log by phase, task, and round. A phase fix
+// round has no task, so it uses "review" in the task slot. No step overwrites
+// another step's log.
+func verifyLogName(phase, task, round int, scope string) string {
+	if scope == reviewScopePhase {
+		return fmt.Sprintf("verify-p%d-review-r%d.log", phase, round)
+	}
+	return fmt.Sprintf("verify-p%d-t%d-r%d.log", phase, task, round)
+}
+
+// runVerify runs the project's verify commands in the worktree. The task is
+// the global task number, or zero for a phase review fix round.
+func (r *runner) runVerify(ctx context.Context, task int, scope string) VerifyResult {
 	verification := verify(ctx, r.worktree.Dir, r.opts.Config.Implement.Verify)
 	if verification.Passed {
 		r.run.Verify = "passed"
@@ -179,7 +190,10 @@ func (r *runner) runVerify(ctx context.Context) VerifyResult {
 		r.run.Verify = "failed: " + verification.Failed
 	}
 	if err := fsx.WriteFile(
-		filepath.Join(r.runs.Dir(r.run.ID), fmt.Sprintf("verify-r%d.log", r.run.Round)),
+		filepath.Join(
+			r.runs.Dir(r.run.ID),
+			verifyLogName(r.run.Phase, task, r.run.Round, scope),
+		),
 		[]byte(verification.Output),
 	); err != nil {
 		r.report("warning: write verify log: %v", err)
@@ -187,23 +201,35 @@ func (r *runner) runVerify(ctx context.Context) VerifyResult {
 	return verification
 }
 
-// review runs every reviewer and returns their verdicts.
+// Review scopes tell a reviewer prompt what it covers.
+const (
+	reviewScopeTask  = "task"
+	reviewScopePhase = "phase"
+)
+
+// review runs every reviewer against the diff since base and returns their
+// verdicts. The scope is the prompt kind, "task" or "phase".
 func (r *runner) review(
 	ctx context.Context,
 	task change.Task,
 	global int,
 	verification VerifyResult,
+	base string,
+	scope string,
 ) ([]Verdict, error) {
-	base := r.run.Base
-	if len(r.run.Checkpoints) > 0 {
-		base = r.run.Checkpoints[len(r.run.Checkpoints)-1].Commit
-	}
 	diff, err := r.worktree.DiffSince(base)
 	if err != nil {
 		return nil, err
 	}
 	if strings.TrimSpace(diff) == "" {
 		r.report("no changes since the last checkpoint; skipping reviewers")
+		return nil, nil
+	}
+	if verification.Passed && r.shouldSkipReview(diff) {
+		r.report("review skipped: tests and docs only")
+		r.observe(EventReviewSkipped, func(event *Event) {
+			event.Detail = "tests and docs only"
+		})
 		return nil, nil
 	}
 	preTree, err := r.worktree.Tree()
@@ -218,9 +244,15 @@ func (r *runner) review(
 	designBody := design.Body
 
 	turns := make([]reviewerTurn, 0, len(r.reviewers))
+	stem := fmt.Sprintf("review-t%d-r%d", global, r.run.Round)
+	logStem := fmt.Sprintf("review-p%d-t%d-r%d", r.run.Phase, global, r.run.Round)
+	if scope == reviewScopePhase {
+		stem = fmt.Sprintf("review-p%d-r%d", r.run.Phase, r.run.Round)
+		logStem = stem
+	}
 	for i, adapter := range r.reviewers {
 		role := r.roles.Reviewers[i]
-		name := fmt.Sprintf("review-t%d-r%d-%d.md", global, r.run.Round, i+1)
+		name := fmt.Sprintf("%s-%d.md", stem, i+1)
 		path := filepath.Join(r.worktree.Dir, ".good-vibes", "runs", r.run.ID, name)
 		_ = os.Remove(path)
 		sessionKey := r.reviewerSessionKey(i)
@@ -237,6 +269,7 @@ func (r *runner) review(
 			Task:        task.Text,
 			Diff:        diff,
 			Verify:      verification.Output,
+			Scope:       scope,
 			Proposal:    proposal,
 			Design:      designText,
 			DesignPath:  design.Path,
@@ -254,7 +287,7 @@ func (r *runner) review(
 			path:        path,
 			archivePath: filepath.Join(r.runs.Dir(r.run.ID), name),
 			sessionKey:  sessionKey,
-			logName:     fmt.Sprintf("review-p%d-t%d-r%d-%d.log", r.run.Phase, global, r.run.Round, i+1),
+			logName:     fmt.Sprintf("%s-%d.log", logStem, i+1),
 			prompt:      prompt,
 			model:       modelFor(r.opts.Config, role),
 		})
@@ -267,6 +300,86 @@ func (r *runner) review(
 		return nil, err
 	}
 	return verdicts, nil
+}
+
+// shouldSkipReview reports whether a passing diff holds only tests and docs, so
+// a reviewer turn would add nothing. The caller must have a passing verify.
+func (r *runner) shouldSkipReview(diff string) bool {
+	paths := diffPaths(diff)
+	if len(paths) == 0 {
+		return false
+	}
+	docsRoot := filepath.ToSlash(filepath.Clean(r.opts.Config.Docs.Root))
+	// The change folder holds the proposal, design, and handoffs. Approving a
+	// task ticks its box there, so those edits must not force a review of a
+	// phase whose code changes are only tests or docs.
+	changeRoot := filepath.ToSlash(filepath.Join(r.opts.Config.Change.Dir, r.opts.Slug))
+	for _, path := range paths {
+		if isTestPath(path) || withinDir(path, docsRoot) || withinDir(path, changeRoot) {
+			continue
+		}
+		return false
+	}
+	return true
+}
+
+// isTestPath reports whether a changed path is a test file.
+func isTestPath(path string) bool {
+	return strings.HasSuffix(path, "_test.go") ||
+		path == "test" ||
+		strings.HasPrefix(path, "test/")
+}
+
+// withinDir reports whether a path is a folder or lives under it.
+func withinDir(path, dir string) bool {
+	if dir == "" || dir == "." {
+		return false
+	}
+	return path == dir || strings.HasPrefix(path, dir+"/")
+}
+
+// diffPaths returns the project paths a unified diff touches. It reads the
+// --- and +++ headers plus rename lines, so added, deleted, and renamed files
+// all count. A header-only window keeps added lines that start with +++ from
+// looking like a path.
+func diffPaths(diff string) []string {
+	var paths []string
+	seen := make(map[string]bool)
+	header := false
+	add := func(path string) {
+		path = trimDiffPrefix(strings.Trim(path, `"`))
+		if path == "" || path == "/dev/null" || seen[path] {
+			return
+		}
+		seen[path] = true
+		paths = append(paths, path)
+	}
+	for line := range strings.SplitSeq(diff, "\n") {
+		switch {
+		case strings.HasPrefix(line, "diff --git "):
+			header = true
+		case strings.HasPrefix(line, "@@"):
+			header = false
+		case strings.HasPrefix(line, "rename from "):
+			add(strings.TrimPrefix(line, "rename from "))
+		case strings.HasPrefix(line, "rename to "):
+			add(strings.TrimPrefix(line, "rename to "))
+		case header && strings.HasPrefix(line, "+++ "):
+			add(strings.TrimPrefix(line, "+++ "))
+		case header && strings.HasPrefix(line, "--- "):
+			add(strings.TrimPrefix(line, "--- "))
+		}
+	}
+	return paths
+}
+
+// trimDiffPrefix strips git's single-letter path prefix, which is a/, b/, or a
+// mnemonic pair such as c/ and i/ under a custom diff.mnemonicPrefix.
+func trimDiffPrefix(path string) string {
+	if len(path) > 2 && path[1] == '/' {
+		return path[2:]
+	}
+	return path
 }
 
 // reviewHandoff asks reviewers to check the phase handoff.
@@ -467,8 +580,13 @@ func (r *runner) runReviewers(ctx context.Context, turns []reviewerTurn) ([]Verd
 	return verdicts, nil
 }
 
-// reviewerSessionKey keeps a reviewer session for a phase or a task.
+// reviewerSessionKey keeps a reviewer session for a phase or a task. Phase
+// review cadence has one review per phase, so it always keeps one conversation
+// per phase.
 func (r *runner) reviewerSessionKey(index int) string {
+	if r.opts.Config.Implement.ReviewCadence == reviewScopePhase {
+		return fmt.Sprintf("reviewer-%d-p%d", index+1, r.run.Phase)
+	}
 	if r.opts.Config.Implement.ReviewerSession == "task" {
 		return fmt.Sprintf("reviewer-%d-t%d", index+1, r.run.Task)
 	}
@@ -478,6 +596,9 @@ func (r *runner) reviewerSessionKey(index int) string {
 // clearTaskReviewerSessions drops task-scoped reviewer conversations once the
 // task is approved, so state.json holds only active sessions.
 func (r *runner) clearTaskReviewerSessions() {
+	if r.opts.Config.Implement.ReviewCadence == reviewScopePhase {
+		return
+	}
 	if r.opts.Config.Implement.ReviewerSession != "task" {
 		return
 	}

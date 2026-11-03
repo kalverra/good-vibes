@@ -377,7 +377,7 @@ func TestImplementPrintOrchestrated(t *testing.T) {
 	assert.Contains(t, out, "reviewer 1 claude:top")
 	assert.Contains(t, out, "roster 1")
 	assert.Contains(t, out, "Phase 1: Storage · worker claude:mid; reviewers claude:top")
-	assert.Contains(t, out, "max rounds 3")
+	assert.Contains(t, out, "max rounds 2")
 	assert.Contains(t, out, "tasks 0/2")
 	assert.Contains(t, out, "next Phase 1: Storage: Add the rate_limits table")
 	assert.NoDirExists(t, h.path(".good-vibes", "runs"))
@@ -676,7 +676,7 @@ func TestImplementPrintPickedRoles(t *testing.T) {
 	assert.Contains(t, out, "worker claude@claude-opus-4-1")
 	assert.Contains(t, out, "reviewer 1 opencode@anthropic/claude-sonnet-4.5")
 	assert.Contains(t, out, "ui plain")
-	assert.Contains(t, out, "max rounds 3")
+	assert.Contains(t, out, "max rounds 2")
 }
 
 func TestImplementPrintWithoutReviewers(t *testing.T) {

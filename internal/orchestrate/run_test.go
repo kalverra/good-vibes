@@ -68,6 +68,7 @@ type fakeHarness struct {
 	blockBeforePrompt bool
 	workerExit        int
 	workerOutput      string
+	skipWorkWrite     bool
 	usage             *harness.Usage
 	onWorker          func(f *fakeHarness, req harness.Request) error
 	onReviewer        func(f *fakeHarness, path string) error
@@ -149,11 +150,13 @@ func (f *fakeHarness) Run(_ context.Context, req harness.Request) (harness.Resul
 		if f.usage != nil && req.Stdout != nil {
 			_, _ = fmt.Fprintln(req.Stdout, "usage")
 		}
-		if err := fsx.WriteFile(
-			filepath.Join(req.Dir, "work.txt"),
-			[]byte(fmt.Sprintf("worker round %d\n", count)),
-		); err != nil {
-			return harness.Result{}, err
+		if !f.skipWorkWrite {
+			if err := fsx.WriteFile(
+				filepath.Join(req.Dir, "work.txt"),
+				[]byte(fmt.Sprintf("worker round %d\n", count)),
+			); err != nil {
+				return harness.Result{}, err
+			}
 		}
 		if f.workerExit != 0 {
 			if req.Stdout != nil {
@@ -270,6 +273,9 @@ Add per-key limits.
 	cfg := loaded.Config
 	cfg.DefaultHarness = "fake"
 	cfg.Implement.CallTimeout = "10s"
+	// Most loop tests exercise task cadence; phase cadence tests set it
+	// explicitly.
+	cfg.Implement.ReviewCadence = "task"
 	return dir, cfg
 }
 
@@ -396,6 +402,129 @@ func TestRunApprovesEveryTask(t *testing.T) {
 	assert.Contains(t, names, "state.json")
 	assert.Contains(t, strings.Join(names, ","), "worker-p1-t1-r1.log")
 	assert.Contains(t, strings.Join(names, ","), "review-t1-r1-1.md")
+}
+
+func TestRunTaskCadenceReviewsEachTask(t *testing.T) {
+	t.Parallel()
+	dir, cfg := newRunProject(t)
+	cfg.Implement.ReviewCadence = "task"
+	fake := &fakeHarness{}
+
+	run, output, err := startRun(t, dir, cfg, fake, false)
+	require.NoError(t, err, output)
+	assert.Equal(t, orchestrate.Done, run.Status)
+	assert.Equal(t, 2, fake.reviewerCount(), "each real task gets a review; Docs: none tasks are skipped")
+
+	fake.mu.Lock()
+	defer fake.mu.Unlock()
+	require.Len(t, fake.reviewerRequests, 2)
+	for _, request := range fake.reviewerRequests {
+		assert.True(t, strings.HasPrefix(request.Prompt, "# Review task:"), request.Prompt)
+		assert.NotContains(t, request.Prompt, "# Review phase:")
+	}
+}
+
+func TestRunPhaseCadenceReviewsWholePhase(t *testing.T) {
+	t.Parallel()
+	dir, cfg := newRunProject(t)
+	cfg.Implement.ReviewCadence = "phase"
+	fake := &fakeHarness{}
+
+	run, output, err := startRun(t, dir, cfg, fake, false)
+	require.NoError(t, err, output)
+	assert.Equal(t, orchestrate.Done, run.Status)
+	assert.Equal(t, 2, fake.reviewerCount(), "one review per phase")
+
+	fake.mu.Lock()
+	defer fake.mu.Unlock()
+	require.Len(t, fake.reviewerRequests, 2)
+	for _, request := range fake.reviewerRequests {
+		assert.True(t, strings.HasPrefix(request.Prompt, "# Review phase:"), request.Prompt)
+	}
+	assert.Contains(t, fake.reviewerRequests[0].Prompt, "Phase 1: Storage")
+	assert.Contains(t, fake.reviewerRequests[0].Prompt, "- First task")
+	assert.Contains(t, fake.reviewerRequests[0].Prompt, "worker round 1", "the phase diff spans its task")
+	assert.Contains(t, fake.reviewerRequests[1].Prompt, "Phase 2: API")
+	assert.Contains(t, fake.reviewerRequests[1].Prompt, "- Second task")
+	assert.Equal(t, "review-session", run.Sessions["reviewer-1-p2"],
+		"phase cadence keeps one reviewer conversation per phase")
+	for key := range run.Sessions {
+		assert.NotContains(t, key, "-t", "phase cadence never stores a task-scoped reviewer session")
+	}
+}
+
+func TestRunPhaseCadenceBlockerFixRound(t *testing.T) {
+	t.Parallel()
+	dir, cfg := newRunProject(t)
+	cfg.Implement.ReviewCadence = "phase"
+	fake := &fakeHarness{}
+	fake.onReviewer = func(f *fakeHarness, path string) error {
+		if f.reviewerCount() == 1 {
+			return writeVerdict(path, "changes", "- blocker: the phase leaves a gap")
+		}
+		return nil
+	}
+
+	run, output, err := startRun(t, dir, cfg, fake, false)
+	require.NoError(t, err, output)
+	assert.Equal(t, orchestrate.Done, run.Status)
+	assert.Equal(t, 3, fake.reviewerCount(), "phase 1 blocks then approves; phase 2 approves")
+
+	fake.mu.Lock()
+	defer fake.mu.Unlock()
+	var fixes []harness.Request
+	for _, request := range fake.workerRequests {
+		if strings.HasPrefix(request.Prompt, "# Fix phase 1:") {
+			fixes = append(fixes, request)
+		}
+	}
+	require.Len(t, fixes, 1, "one phase fix turn")
+	assert.Contains(t, fixes[0].Prompt, "the phase leaves a gap")
+	assert.Contains(t, fixes[0].Prompt, "First task", "the fix prompt carries the phase task list")
+
+	require.Len(t, run.Checkpoints, 5, "four task checkpoints plus the phase fix")
+	fix := run.Checkpoints[2]
+	assert.Equal(t, "phase-1-review-2", fix.Name)
+	assert.Equal(t, "Fix phase 1 review findings: Phase 1: Storage", fix.Message)
+	assert.Equal(t, 1, fix.Phase)
+	assert.FileExists(t,
+		filepath.Join(dir, ".good-vibes", "runs", run.ID, "verify-p1-review-r2.log"),
+		"the phase fix verify keeps its own log")
+}
+
+func TestRunPhaseReviewStopsAtMaxRoundsAndResumesAtFix(t *testing.T) {
+	t.Parallel()
+	dir, cfg := newRunProject(t)
+	cfg.Implement.ReviewCadence = "phase"
+	cfg.Implement.MaxRounds = 1
+	fake := &fakeHarness{}
+	fake.onReviewer = func(_ *fakeHarness, path string) error {
+		return writeVerdict(path, "changes", "- blocker: the phase leaves a gap")
+	}
+
+	stopped, output, err := startRun(t, dir, cfg, fake, false)
+	require.ErrorIs(t, err, orchestrate.ErrStopped, output)
+	require.NotNil(t, stopped)
+	assert.Equal(t, orchestrate.Stopped, stopped.Status)
+	assert.Contains(t, stopped.StopReason, "max rounds")
+	assert.True(t, stopped.PhaseReview, "the run remembers the pending phase review")
+	assert.Equal(t, 2, stopped.Round, "the next attempt would be the phase fix round")
+	assert.Equal(t, 1, fake.workerCount(), "no handoff or fix turn ran yet")
+
+	resumed, resumedFake := resumeWithRoles(t, dir, cfg, stopped.ID, nil)
+	assert.Equal(t, orchestrate.Done, resumed.Status)
+	require.NotEmpty(t, resumedFake.workerRequests)
+	assert.True(t,
+		strings.HasPrefix(resumedFake.workerRequests[0].Prompt, "# Fix phase 1:"),
+		"the resume starts at the phase fix turn: %s",
+		resumedFake.workerRequests[0].Prompt,
+	)
+	assert.Contains(t, resumedFake.workerRequests[0].Prompt, "the phase leaves a gap",
+		"the fix turn reads the saved findings")
+	for _, request := range resumedFake.workerRequests {
+		assert.NotContains(t, request.Prompt, "# Task 1: First task",
+			"the resume does not repeat an approved task")
+	}
 }
 
 func TestRunIncludesReviewContext(t *testing.T) {
@@ -526,6 +655,210 @@ func TestRunSkipsDocsNoneTasks(t *testing.T) {
 	workDesign := readDesign(t, filepath.Join(runWorktree(t, dir), "changes", runSlug, "design.md"))
 	assert.Contains(t, workDesign, "- [x] Docs: none (test)")
 	assert.NotContains(t, workDesign, "- [ ]")
+}
+
+const skipTaskDesign = `# Design: Rate limit the API
+
+## Context
+
+Traffic is uneven.
+
+## Approach
+
+Count per key.
+
+## Verification
+
+Integration test with Redis.
+
+## Risks
+
+Limits can be too tight.
+
+## TODO
+
+### Phase 1: Storage
+
+- [ ] Add code
+- [ ] Add tests
+- [ ] Docs: none (test)
+`
+
+const skipPhaseDesign = `# Design: Rate limit the API
+
+## Context
+
+Traffic is uneven.
+
+## Approach
+
+Count per key.
+
+## Verification
+
+Integration test with Redis.
+
+## Risks
+
+Limits can be too tight.
+
+## TODO
+
+### Phase 1: Storage
+
+- [ ] Add code
+- [ ] Docs: none (test)
+
+### Phase 2: Follow-up
+
+- [ ] Add tests
+- [ ] Docs: none (test)
+`
+
+// useMainDesign replaces and commits the change's design before a run copies it
+// into the worktree, so the copy itself is not part of the first diff.
+func useMainDesign(t *testing.T, dir, design string) {
+	t.Helper()
+	require.NoError(t, fsx.WriteFile(
+		filepath.Join(dir, "changes", runSlug, "design.md"),
+		[]byte(design),
+	))
+	gitRun(t, dir, "add", "-A")
+	gitRun(t, dir, "commit", "-q", "-m", "design for review skip")
+}
+
+// workerTaskLine returns the heading of a worker prompt, which names the task
+// the turn is for. The design body later in the prompt mentions every task.
+func workerTaskLine(prompt string) string {
+	line, _, _ := strings.Cut(prompt, "\n")
+	return line
+}
+
+// writeSkipWorker writes one code file for every task that is not "Add tests"
+// and the given change for the test task.
+func writeSkipWorker(t *testing.T, path, content string) func(*fakeHarness, harness.Request) error {
+	t.Helper()
+	return func(_ *fakeHarness, req harness.Request) error {
+		if strings.Contains(req.Prompt, "# Finish phase") {
+			return nil
+		}
+		if strings.Contains(workerTaskLine(req.Prompt), "Add tests") {
+			return fsx.WriteFile(filepath.Join(req.Dir, path), []byte(content))
+		}
+		return fsx.WriteFile(
+			filepath.Join(req.Dir, "internal/store/store.go"),
+			[]byte("package store\n"),
+		)
+	}
+}
+
+// TestRunSkipsTaskReviewForTestsAndDocs checks task cadence: a diff that only
+// touches tests or docs approves without a reviewer turn.
+func TestRunSkipsTaskReviewForTestsAndDocs(t *testing.T) {
+	t.Parallel()
+	cases := []struct {
+		name    string
+		path    string
+		content string
+	}{
+		{name: "test file", path: "internal/store/store_test.go", content: "package store\n"},
+		{name: "test directory", path: "test/harness.go", content: "package test\n"},
+		{name: "docs", path: "docs/concepts/skip.md", content: "# Skip\n"},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+			dir, cfg := newRunProject(t)
+			cfg.Implement.ReviewCadence = "task"
+			useMainDesign(t, dir, skipTaskDesign)
+			fake := &fakeHarness{skipWorkWrite: true}
+			fake.onWorker = writeSkipWorker(t, tc.path, tc.content)
+
+			run, output, err := startRun(t, dir, cfg, fake, false)
+			require.NoError(t, err, output)
+			assert.Equal(t, orchestrate.Done, run.Status)
+			assert.Equal(t, 1, fake.reviewerCount(), "only the code task gets a review")
+			assert.Contains(t, output, "review skipped: tests and docs only")
+
+			fake.mu.Lock()
+			defer fake.mu.Unlock()
+			for _, request := range fake.reviewerRequests {
+				assert.NotContains(t, request.Prompt, "# Review task: Add tests")
+			}
+		})
+	}
+}
+
+// TestRunReviewsMixedDiff checks that one code file keeps the review.
+func TestRunReviewsMixedDiff(t *testing.T) {
+	t.Parallel()
+	dir, cfg := newRunProject(t)
+	cfg.Implement.ReviewCadence = "task"
+	useMainDesign(t, dir, skipTaskDesign)
+	fake := &fakeHarness{skipWorkWrite: true}
+	fake.onWorker = func(_ *fakeHarness, req harness.Request) error {
+		if strings.Contains(req.Prompt, "# Finish phase") {
+			return nil
+		}
+		if strings.Contains(workerTaskLine(req.Prompt), "Add tests") {
+			if err := fsx.WriteFile(
+				filepath.Join(req.Dir, "internal/store/store_test.go"),
+				[]byte("package store\n"),
+			); err != nil {
+				return err
+			}
+			return fsx.WriteFile(
+				filepath.Join(req.Dir, "internal/store/mixed.go"),
+				[]byte("package store\n"),
+			)
+		}
+		return fsx.WriteFile(
+			filepath.Join(req.Dir, "internal/store/store.go"),
+			[]byte("package store\n"),
+		)
+	}
+
+	run, output, err := startRun(t, dir, cfg, fake, false)
+	require.NoError(t, err, output)
+	assert.Equal(t, orchestrate.Done, run.Status)
+	assert.Equal(t, 2, fake.reviewerCount(), "the mixed diff still gets a review")
+	assert.NotContains(t, output, "review skipped")
+}
+
+// TestRunSkipsPhaseReviewForTestsAndDocs checks phase cadence: a phase diff
+// that only touches tests or docs approves without a reviewer turn.
+func TestRunSkipsPhaseReviewForTestsAndDocs(t *testing.T) {
+	t.Parallel()
+	cases := []struct {
+		name    string
+		path    string
+		content string
+	}{
+		{name: "test file", path: "internal/store/store_test.go", content: "package store\n"},
+		{name: "docs", path: "docs/concepts/skip.md", content: "# Skip\n"},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+			dir, cfg := newRunProject(t)
+			cfg.Implement.ReviewCadence = "phase"
+			useMainDesign(t, dir, skipPhaseDesign)
+			fake := &fakeHarness{skipWorkWrite: true}
+			fake.onWorker = writeSkipWorker(t, tc.path, tc.content)
+
+			run, output, err := startRun(t, dir, cfg, fake, false)
+			require.NoError(t, err, output)
+			assert.Equal(t, orchestrate.Done, run.Status)
+			assert.Equal(t, 1, fake.reviewerCount(), "only the code phase gets a review")
+			assert.Contains(t, output, "review skipped: tests and docs only")
+
+			fake.mu.Lock()
+			defer fake.mu.Unlock()
+			for _, request := range fake.reviewerRequests {
+				assert.NotContains(t, request.Prompt, "# Review phase: Phase 2")
+			}
+		})
+	}
 }
 
 func TestRunSendsStaticDocsOnFirstSessionTurn(t *testing.T) {
@@ -739,12 +1072,36 @@ func TestRunVerifyFailureSendsFeedback(t *testing.T) {
 	assert.Equal(t, orchestrate.Done, run.Status)
 	assert.GreaterOrEqual(t, fake.workerCount(), 5)
 
-	feedback := readDesign(t, filepath.Join(dir, ".good-vibes", "runs", run.ID, "verify-r1.log"))
+	feedback := readDesign(
+		t,
+		filepath.Join(dir, ".good-vibes", "runs", run.ID, "verify-p1-t1-r1.log"),
+	)
 	assert.Contains(t, feedback, "$ test -f pass.txt")
 
 	stored, loadErr := orchestrate.NewStore(dir).Latest(runSlug)
 	require.NoError(t, loadErr)
 	assert.Equal(t, "passed", stored.Verify)
+}
+
+func TestRunVerifyLogsAreNamedByStep(t *testing.T) {
+	t.Parallel()
+	dir, cfg := newRunProject(t)
+	fake := &fakeHarness{}
+
+	run, output, err := startRun(t, dir, cfg, fake, false)
+	require.NoError(t, err, output)
+	assert.Equal(t, orchestrate.Done, run.Status)
+
+	runDir := filepath.Join(dir, ".good-vibes", "runs", run.ID)
+	entries, readErr := os.ReadDir(runDir)
+	require.NoError(t, readErr)
+	names := make(map[string]bool)
+	for _, entry := range entries {
+		names[entry.Name()] = true
+	}
+	assert.True(t, names["verify-p1-t1-r1.log"], "the first task's verify log is kept")
+	assert.True(t, names["verify-p2-t3-r1.log"], "the next phase's verify log is kept")
+	assert.False(t, names["verify-r1.log"], "the unsuffixed name is gone")
 }
 
 func TestRunResetsTicksAndCommits(t *testing.T) {
@@ -1612,6 +1969,7 @@ func TestRunSavesSettings(t *testing.T) {
 		[]byte("SAVED CONTEXT\n"),
 	))
 	cfg.Implement.ReviewerSession = "phase"
+	cfg.Implement.ReviewCadence = "task"
 	cfg.Implement.ReviewContext = []string{"saved.md"}
 	stopped := startBlockedRun(t, dir, cfg, orchestrate.Roles{
 		Worker:    orchestrate.Role{Harness: "claude", Tier: "mid"},
@@ -1623,6 +1981,7 @@ func TestRunSavesSettings(t *testing.T) {
 	require.NoError(t, err)
 	assert.Equal(t, "careful", stored.Profile)
 	assert.Equal(t, "phase", stored.Settings.ReviewerSession)
+	assert.Equal(t, "task", stored.Settings.ReviewCadence)
 	assert.Equal(t, []string{"saved.md"}, stored.Settings.ReviewContext)
 	assert.Equal(t, cfg.Implement.Prompts, stored.Settings.Prompts)
 }
@@ -1639,6 +1998,7 @@ func TestRunResumeUsesSavedSettings(t *testing.T) {
 		[]byte("NEW CONTEXT\n"),
 	))
 	cfg.Implement.ReviewerSession = "phase"
+	cfg.Implement.ReviewCadence = "task"
 	cfg.Implement.ReviewContext = []string{"saved.md"}
 	stopped := startBlockedRun(t, dir, cfg, orchestrate.Roles{
 		Worker:    orchestrate.Role{Harness: "claude", Tier: "mid"},
@@ -1648,12 +2008,14 @@ func TestRunResumeUsesSavedSettings(t *testing.T) {
 
 	changed := cfg
 	changed.Implement.ReviewerSession = "task"
+	changed.Implement.ReviewCadence = "phase"
 	changed.Implement.ReviewContext = []string{"new.md"}
 	run, resumed := resumeWithRoles(t, dir, changed, stopped.ID, nil)
 
 	assert.Equal(t, orchestrate.Done, run.Status)
 	assert.Equal(t, "careful", run.Profile, "a resume keeps the saved profile label")
 	assert.Equal(t, "phase", run.Settings.ReviewerSession)
+	assert.Equal(t, "task", run.Settings.ReviewCadence)
 	require.NotEmpty(t, resumed.reviewerRequests)
 	taskReviews := 0
 	for _, request := range resumed.reviewerRequests {

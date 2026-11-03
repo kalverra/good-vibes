@@ -2,11 +2,11 @@
 
 ## Context
 
-This variant breaks the TODO grammar. `implement` should refuse to start and name the phase that has no `Docs:` task.
+This variant breaks the TODO grammar. `implement` should refuse to start and name the phase that has no tasks.
 
 ## Approach
 
-Same fixture as `design.md`, with the `Docs:` task removed from phase 1.
+Same fixture as `design.md`, with the tasks removed from phase 1.
 
 ## Verification
 
@@ -19,9 +19,6 @@ Check scratch file creation, edits, and deletion under `tmp/e2e`.
 ## TODO
 
 ### Phase 1: Write a scratch file
-
-- [ ] Create `tmp/e2e/hello.txt` with the single line `hello from good-vibes`
-- [ ] Read `tmp/e2e/hello.txt` back and confirm the line matches
 
 ### Phase 2: Edit and remove the scratch file
 

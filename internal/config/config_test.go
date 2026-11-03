@@ -66,9 +66,10 @@ func TestLoadDefaults(t *testing.T) {
 	assert.Empty(t, got.Config.Implement.Profile)
 	assert.Equal(t, "mid", got.Config.Implement.Worker)
 	assert.Equal(t, []string{"top"}, got.Config.Implement.Reviewers)
-	assert.Equal(t, 3, got.Config.Implement.MaxRounds)
+	assert.Equal(t, 2, got.Config.Implement.MaxRounds)
 	assert.Equal(t, config.CommitCheckpoint, got.Config.Implement.Commit)
 	assert.Equal(t, "task", got.Config.Implement.ReviewerSession)
+	assert.Equal(t, "phase", got.Config.Implement.ReviewCadence)
 	assert.Equal(t, config.RunnerHeadless, got.Config.Implement.Runner)
 	assert.Equal(t, config.HerdrSplitRight, got.Config.Implement.HerdrSplit)
 	assert.False(t, got.Config.Flow.RequireAccept)
@@ -294,6 +295,16 @@ func TestLoadRejectsNegativeMaxRounds(t *testing.T) {
 	assert.Contains(t, err.Error(), "implement.max_rounds must not be negative")
 }
 
+func TestLoadRejectsBadReviewCadence(t *testing.T) {
+	t.Parallel()
+	dir := t.TempDir()
+	write(t, filepath.Join(dir, config.ProjectFile), "[implement]\nreview_cadence = \"sometimes\"\n")
+
+	_, err := config.Load(config.Options{Dir: dir, UserConfigPath: filepath.Join(dir, "absent.toml")})
+	require.Error(t, err)
+	assert.Contains(t, err.Error(), "implement.review_cadence must be phase or task")
+}
+
 func TestLoadRejectsBadProfileValues(t *testing.T) {
 	t.Parallel()
 	tests := []struct {
@@ -310,6 +321,11 @@ func TestLoadRejectsBadProfileValues(t *testing.T) {
 			name:   "bad reviewer session",
 			config: "[implement.profiles.careful]\nreviewer_session = \"sometimes\"\n",
 			want:   "implement.profiles.careful.reviewer_session must be phase or task",
+		},
+		{
+			name:   "bad review cadence",
+			config: "[implement.profiles.careful]\nreview_cadence = \"sometimes\"\n",
+			want:   "implement.profiles.careful.review_cadence must be phase or task",
 		},
 	}
 	for _, tt := range tests {
@@ -335,6 +351,7 @@ worker = "claude:top"
 reviewers = ["claude:top", "opencode:mid"]
 max_rounds = 5
 reviewer_session = "phase"
+review_cadence = "task"
 review_context = ["docs/standards.md"]
 
 [implement.profiles.careful.prompts]
@@ -357,6 +374,7 @@ reviewers = ["claude:fast"]
 	assert.Equal(t, []string{"claude:fast"}, got.Config.Implement.Reviewers)
 	assert.Equal(t, 2, got.Config.Implement.MaxRounds)
 	assert.Equal(t, "phase", got.Config.Implement.ReviewerSession)
+	assert.Equal(t, "task", got.Config.Implement.ReviewCadence)
 	assert.Equal(t, []string{"docs/standards.md"}, got.Config.Implement.ReviewContext)
 	assert.Equal(t, "prompts/reviewer.md", got.Config.Implement.Prompts.Reviewer)
 
@@ -374,6 +392,7 @@ reviewers = ["claude:fast"]
 		"implement.reviewers",
 		"implement.max_rounds",
 		"implement.reviewer_session",
+		"implement.review_cadence",
 		"implement.review_context",
 		"implement.prompts.reviewer",
 	} {

@@ -215,11 +215,6 @@ func TestTodoValidate(t *testing.T) {
 			contains: "no tasks",
 		},
 		{
-			name:     "missing docs task",
-			body:     "## TODO\n\n### Phase 1: One\n- [ ] task\n",
-			contains: `needs a "Docs:" task`,
-		},
-		{
 			name:     "docs none without reason",
 			body:     "## TODO\n\n### Phase 1: One\n- [ ] task\n- [ ] Docs: none\n",
 			contains: "needs a reason",
@@ -238,6 +233,36 @@ func TestTodoValidate(t *testing.T) {
 			problems := todo.Validate()
 			require.NotEmpty(t, problems)
 			assert.Contains(t, problems[0], tt.contains)
+		})
+	}
+}
+
+func TestTodoValidateDocsTaskIsOptional(t *testing.T) {
+	t.Parallel()
+	tests := []struct {
+		name string
+		body string
+	}{
+		{
+			name: "phase with a docs task",
+			body: "## TODO\n\n### Phase 1: One\n- [ ] task\n- [ ] Docs: update docs/reference/api.md\n",
+		},
+		{
+			name: "phase without a docs task",
+			body: "## TODO\n\n### Phase 1: One\n- [ ] task\n",
+		},
+		{
+			name: "mixed phases",
+			body: "## TODO\n\n### Phase 1: One\n- [ ] task\n\n" +
+				"### Phase 2: Two\n- [ ] task\n- [ ] Docs: none (internal only)\n",
+		},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+			todo, err := change.ParseTodo(tt.body)
+			require.NoError(t, err)
+			assert.Empty(t, todo.Validate())
 		})
 	}
 }

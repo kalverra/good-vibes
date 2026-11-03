@@ -46,9 +46,10 @@ already uses the XDG path, and Windows uses `%AppData%\good-vibes\config.toml`.
 | `implement.profile` | `""` | Profile from `implement.profiles`; empty uses the plain run settings |
 | `implement.worker` | `mid` | Worker role |
 | `implement.reviewers` | `["top"]` | Reviewer roles; an empty list means verify only |
-| `implement.max_rounds` | `3` | Attempts at one task before the run stops |
+| `implement.max_rounds` | `2` | Attempts at one task or phase review before the run stops |
 | `implement.permissions` | `edit` | `edit` or `yolo` for the worker |
 | `implement.reviewer_session` | `task` | `task` keeps a reviewer session for one task; `phase` keeps it for a whole phase |
+| `implement.review_cadence` | `phase` | `phase` reviews once per phase; `task` reviews after every task |
 | `implement.commit` | `checkpoint` | How a run records approved tasks: `checkpoint`, `unsigned`, `sign`, or `none` |
 | `implement.runner` | `headless` | `headless` spawns a child process per turn; `herdr` runs each agent in Herdr |
 | `implement.ui` | `auto` | Run display: `auto`, `dashboard`, or `plain` |
@@ -60,7 +61,7 @@ already uses the XDG path, and Windows uses `%AppData%\good-vibes\config.toml`.
 | `implement.review_context` | `[]` | Files whose contents the first turn of each reviewer conversation includes |
 | `implement.prompts.reviewer` | `""` | Replacement task-review prompt template |
 | `implement.prompts.handoff_reviewer` | `""` | Replacement handoff-review prompt template |
-| `implement.profiles.<name>.*` | | Named run settings: `worker`, `reviewers`, `max_rounds`, `reviewer_session`, `review_context`, and `prompts.*` |
+| `implement.profiles.<name>.*` | | Named run settings: `worker`, `reviewers`, `max_rounds`, `reviewer_session`, `review_cadence`, `review_context`, and `prompts.*` |
 | `flow.require_accept` | `false` | Require `accepted_by` and `accepted_at` before design; `accepted_in` is optional |
 | `quality.api_key` | `""` | Artificial Analysis API key for quality and speed data; empty turns the source off |
 | `docs.root` | `docs` | Living docs folder |
@@ -91,14 +92,15 @@ prices still come from models.dev.
 `implement.style` picks how `implement` starts. `session` opens one interactive harness. `orchestrated` starts the
 worker and reviewer loop in a worktree. No profile is needed: the plain settings work on their own.
 
-The plain defaults use a `mid` worker, one `top` reviewer, and three rounds per task:
+The plain defaults use a `mid` worker, one `top` reviewer, two rounds, and one review per phase:
 
 ```toml
 [implement]
 style = "orchestrated"
 worker = "mid"
 reviewers = ["top"]
-max_rounds = 3
+max_rounds = 2
+review_cadence = "phase"
 ```
 
 A profile is a named set of those run settings. It overlays the plain values, and keys it omits keep their plain value.
@@ -114,11 +116,13 @@ worker = "claude:top"
 reviewers = ["claude:top", "claude:mid"]
 max_rounds = 5
 reviewer_session = "phase"
+review_cadence = "task"
 review_context = ["docs/standards.md"]
 ```
 
-A profile can set `worker`, `reviewers`, `max_rounds`, `reviewer_session`, `review_context`, and `prompts.*`. Its values
-use the same rules as the plain keys. It may live in the user config and be tuned key by key in a project file.
+A profile can set `worker`, `reviewers`, `max_rounds`, `reviewer_session`, `review_cadence`, `review_context`, and
+`prompts.*`. Its values use the same rules as the plain keys. It may live in the user config and be tuned key by key in
+a project file.
 
 A role is `harness`, `harness:tier`, or `harness@model`. A bare value that names a known harness is that harness with
 its default model; any other bare value is abstract as a tier on the worker's harness. `harness@model` bypasses the tier
@@ -133,12 +137,18 @@ and the per-phase pickers. The roster is saved in the run state, so boundaries f
 `--pick-phases` asks at each boundary instead. A resume opens the screen with the saved roster; changing it starts fresh
 conversations for the changed roles. A resume without a saved roster keeps the old boundary picker.
 
-`reviewer_session = "task"` gives each task its own reviewer conversation, shared across that task's rounds and cleared
-when the task is approved; `phase` reuses one conversation across every task in a phase. The first turn of a worker or
-reviewer conversation inlines the proposal, design, and latest handoff. Later turns omit them and point at `design.md`
-on disk, so a resumed conversation carries only the new task, feedback, diff, and verify output. A `Docs: none (reason)`
-task needs no edits, so the binary approves it directly without a worker, verify, or review turn; it still ticks the box
-and writes the task checkpoint.
+`review_cadence = "phase"` (the default) runs verify after every task but sends reviewers the whole phase diff once,
+after the last task and before the handoff. `task` reviews after every task. A phase blocker starts a fix round with the
+findings and the phase task list; the fix is checked again against the whole phase diff and writes another checkpoint.
+Rounds count against `max_rounds`, and a stopped phase review resumes at its fix turn.
+
+`reviewer_session = "task"` gives each task its own reviewer conversation under task cadence, shared across that task's
+rounds and cleared when the task is approved; `phase` reuses one conversation across every task in a phase. Phase
+cadence always uses one conversation per phase, whatever `reviewer_session` says. The first turn of a worker or reviewer
+conversation inlines the proposal, design, and latest handoff. Later turns omit them and point at `design.md` on disk,
+so a resumed conversation carries only the new task, feedback, diff, and verify output. A `Docs: none (reason)` task
+needs no edits, so the binary approves it directly without a worker, verify, or review turn; it still ticks the box and
+writes the task checkpoint.
 
 `permissions = "yolo"` skips the worker's harness permission checks and prints a warning; reviewers are always reset if
 they change the worktree. `call_timeout` bounds one turn and stops the run on expiry; `max_run_duration` bounds the
@@ -146,9 +156,9 @@ whole run. Both stop resumably.
 
 ### Reviewer standards and prompts
 
-`review_context` adds your own rules to task and handoff reviews. The first turn of each reviewer conversation carries
-them; resumed turns omit the standards along with the proposal and design. Put it in the user config to apply the same
-standards to every project, or in a profile to keep a named set:
+`review_context` adds your own rules to task, phase, and handoff reviews. The first turn of each reviewer conversation
+carries them; resumed turns omit the standards along with the proposal and design. Put it in the user config to apply
+the same standards to every project, or in a profile to keep a named set:
 
 ```toml
 [implement]
@@ -163,10 +173,11 @@ A project-level `review_context` replaces the user-level list rather than adding
 that way. Repeat the universal file in the project list if you need both.
 
 To replace the prompt text, point `implement.prompts.reviewer` or `implement.prompts.handoff_reviewer` at a template.
-Templates receive the prompt fields plus `.Context`, the joined review context. An override must render `{{.Context}}`
-when `review_context` is set; otherwise the run stops at start. Templates no longer receive `.Mode`; remove it from a
-custom template or rendering fails. An override that drops the verdict instructions makes reviewers write no usable
-verdict, which sends the task back to the worker.
+Templates receive the prompt fields plus `.Context`, the joined review context; the task-review template also receives
+`.Scope`, which is `task` or `phase`. An override must render `{{.Context}}` when `review_context` is set; otherwise the
+run stops at start. Templates no longer receive `.Mode`; remove it from a custom template or rendering fails. An
+override that drops the verdict instructions makes reviewers write no usable verdict, which sends the work back to the
+worker.
 
 `implement.ui` chooses what the terminal shows: `auto` uses the live dashboard on a terminal and plain output otherwise,
 `dashboard` forces the live view, and `plain` streams runner lines and harness output. `--ui` overrides it for one run.
@@ -185,9 +196,9 @@ harnesses are `agy`, `claude`, and `opencode`; `generic` cannot run as an agent.
 
 | Value | What the run writes |
 |---|---|
-| `checkpoint` | Hidden refs under `refs/good-vibes/<slug>/task-<n>` only |
-| `unsigned` | Hidden refs plus an unsigned real commit per task |
-| `sign` | Hidden refs plus a signed real commit per task |
+| `checkpoint` | Hidden refs under `refs/good-vibes/<slug>/` for approved tasks and phase review fixes only |
+| `unsigned` | Hidden refs plus an unsigned real commit per checkpoint |
+| `sign` | Hidden refs plus a signed real commit per checkpoint |
 | `none` | No refs and no commits |
 
 The default never touches a signing key. Run `good-vibes commit <slug> --per task|phase|squash` afterward to write real

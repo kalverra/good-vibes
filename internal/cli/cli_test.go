@@ -374,12 +374,12 @@ func TestDesignRejectsBadTodo(t *testing.T) {
 	h.mustRun("init")
 	h.mustRun("propose", "rate-limit-api")
 	h.mustRun("design", "rate-limit-api")
-	design := "# Design\n\n## Context\n\n## Approach\n\n## Risks\n\n## TODO\n\n### Phase 1: One\n- [ ] task\n"
+	design := "# Design\n\n## Context\n\n## Approach\n\n## Risks\n\n## TODO\n\n### Phase 1: One\n- [ ] task\n- [ ] Docs: none\n"
 	require.NoError(t, fsx.WriteFile(h.path("changes/rate-limit-api/design.md"), []byte(design)))
 
 	err := h.run("design", "rate-limit-api")
 	require.Error(t, err)
-	assert.Contains(t, err.Error(), "Docs:")
+	assert.Contains(t, err.Error(), "needs a reason")
 }
 
 func TestDesignHonorsAcceptGate(t *testing.T) {

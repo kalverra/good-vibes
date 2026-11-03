@@ -19,7 +19,7 @@ one line. -->
 
 ## TODO
 
-<!-- One phase per step that leaves the repo green. Every phase needs a Docs task. -->
+<!-- One phase per step that leaves the repo green. Add a Docs task when docs span the phase. -->
 
 ### Phase 1: Name the first phase
 

@@ -57,7 +57,8 @@ func renderWorker(p workerPrompt) string {
 	b.WriteString("- Do not run `good-vibes done`, `commit`, or `sign`.\n")
 	b.WriteString("- Do not reword a task. If the design is wrong, stop and say so.\n")
 	b.WriteString("- Keep the worktree green. Run the tests yourself before you finish.\n")
-	b.WriteString("- Run only targeted package tests while iterating; the binary runs full verify after you finish.\n")
+	b.WriteString("- Run only the package tests you touch while iterating, for example `go test ./internal/tui/`. ")
+	b.WriteString("Do not run `go test ./...` or pass `-count=1`; the binary runs full verify after you finish.\n")
 	if len(p.Verify) > 0 {
 		fmt.Fprintf(&b, "- The binary will also run: %s\n", strings.Join(p.Verify, "; "))
 	} else {
@@ -69,6 +70,64 @@ func renderWorker(p workerPrompt) string {
 
 	if strings.TrimSpace(p.Feedback) != "" {
 		b.WriteString("\n## Feedback from the last attempt\n\n")
+		b.WriteString(strings.TrimSpace(p.Feedback))
+		b.WriteString("\n")
+	}
+
+	writeSection(&b, "Proposal", p.Proposal)
+	writeSection(&b, "Design", p.Design)
+	writeSection(&b, "Latest handoff", p.Handoff)
+	return b.String()
+}
+
+// phaseFixPrompt is the context for the worker's phase review fix turn.
+type phaseFixPrompt struct {
+	Slug       string
+	Phase      change.Phase
+	Proposal   string
+	Design     string
+	Handoff    string
+	Feedback   string
+	Verify     []string
+	DesignPath string
+}
+
+// renderPhaseFix asks the worker to fix the blockers a phase review found.
+func renderPhaseFix(p phaseFixPrompt) string {
+	var b strings.Builder
+	fmt.Fprintf(&b, "# Fix phase %d: %s\n\n", p.Phase.Number, p.Phase.Name)
+	fmt.Fprintf(&b, "You are the worker for the change %q in the run worktree.\n", p.Slug)
+	b.WriteString("Reviewers found blockers in the full phase diff. Fix them and close the phase, ")
+	b.WriteString("do not start the next one.\n\n")
+
+	b.WriteString("## Phase tasks\n\n")
+	for _, task := range p.Phase.Tasks {
+		box := "[ ]"
+		if task.Done {
+			box = "[x]"
+		}
+		fmt.Fprintf(&b, "- %s %s\n", box, task.Text)
+	}
+
+	b.WriteString("\n## Rules\n\n")
+	b.WriteString("- Fix the phase review findings. Do not start or reword a task.\n")
+	b.WriteString("- Do not tick checkboxes in the design. The binary owns them and resets any you touch.\n")
+	b.WriteString("- Do not commit, tag, or push. The binary records checkpoints and real commits.\n")
+	b.WriteString("- Do not run `good-vibes done`, `commit`, or `sign`.\n")
+	b.WriteString("- Keep the worktree green. Run the tests yourself before you finish.\n")
+	b.WriteString("- Run only the package tests you touch while iterating, for example `go test ./internal/tui/`. ")
+	b.WriteString("Do not run `go test ./...` or pass `-count=1`; the binary runs full verify after you finish.\n")
+	if len(p.Verify) > 0 {
+		fmt.Fprintf(&b, "- The binary will also run: %s\n", strings.Join(p.Verify, "; "))
+	} else {
+		b.WriteString("- The binary has no verify commands for this project.\n")
+	}
+	fmt.Fprintf(&b, "- Write docs the task names under docs/.\n")
+	fmt.Fprintf(&b, "- Do not write the phase handoff; the phase end asks for it.\n")
+	fmt.Fprintf(&b, "- The design lives at %s.\n", p.DesignPath)
+
+	if strings.TrimSpace(p.Feedback) != "" {
+		b.WriteString("\n## Findings from the phase review\n\n")
 		b.WriteString(strings.TrimSpace(p.Feedback))
 		b.WriteString("\n")
 	}
@@ -102,6 +161,8 @@ type reviewerPrompt struct {
 	Design      string
 	DesignPath  string
 	VerdictPath string
+	// Scope is "task" or "phase", so a custom template can tell them apart.
+	Scope string
 	// Context is the joined review context files from config.
 	Context string
 }

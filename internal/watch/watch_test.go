@@ -109,7 +109,7 @@ func TestLoadRunningRun(t *testing.T) {
 	assert.Equal(t, 0, snapshot.TasksDone)
 	assert.Equal(t, 4, snapshot.TasksTotal)
 	assert.Equal(t, 2, snapshot.Round)
-	assert.Equal(t, 3, snapshot.MaxRounds)
+	assert.Equal(t, 2, snapshot.MaxRounds)
 	assert.Equal(t, "passed", snapshot.Verify)
 	assert.Equal(t, 1, snapshot.Checkpoints)
 	assert.Equal(t, []string{"rename the helper"}, snapshot.Nits)

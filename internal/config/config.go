@@ -65,6 +65,9 @@ type ImplementConfig struct {
 	Permissions string `toml:"permissions"`
 	// ReviewerSession is "phase" or "task".
 	ReviewerSession string `toml:"reviewer_session"`
+	// ReviewCadence is "phase" or "task". Phase reviews once per phase against
+	// the full phase diff; task reviews after every task.
+	ReviewCadence string `toml:"review_cadence"`
 	// Commit records approved tasks as checkpoint, unsigned, sign, or none.
 	Commit string `toml:"commit"`
 	// Runner is "headless" or "herdr". Herdr runs agents in panes.
@@ -97,6 +100,7 @@ type ProfileConfig struct {
 	Reviewers       []string     `toml:"reviewers"`
 	MaxRounds       int          `toml:"max_rounds"`
 	ReviewerSession string       `toml:"reviewer_session"`
+	ReviewCadence   string       `toml:"review_cadence"`
 	ReviewContext   []string     `toml:"review_context"`
 	Prompts         PromptConfig `toml:"prompts"`
 }
@@ -738,6 +742,14 @@ func (c Config) Validate() error {
 			c.Implement.ReviewerSession,
 		)
 	}
+	switch c.Implement.ReviewCadence {
+	case "phase", "task":
+	default:
+		return fmt.Errorf(
+			"implement.review_cadence must be phase or task, got %q",
+			c.Implement.ReviewCadence,
+		)
+	}
 	if c.Implement.MaxRounds < 0 {
 		return errors.New("implement.max_rounds must not be negative")
 	}
@@ -790,28 +802,8 @@ func (c Config) Validate() error {
 			return fmt.Errorf("%s must not be negative", duration.key)
 		}
 	}
-	profileNames := make([]string, 0, len(c.Implement.Profiles))
-	for name := range c.Implement.Profiles {
-		profileNames = append(profileNames, name)
-	}
-	sort.Strings(profileNames)
-	for _, name := range profileNames {
-		profile := c.Implement.Profiles[name]
-		if strings.TrimSpace(name) == "" {
-			return errors.New("implement.profiles has an empty profile name")
-		}
-		if profile.MaxRounds < 0 {
-			return fmt.Errorf("implement.profiles.%s.max_rounds must not be negative", name)
-		}
-		switch profile.ReviewerSession {
-		case "", "phase", "task":
-		default:
-			return fmt.Errorf(
-				"implement.profiles.%s.reviewer_session must be phase or task, got %q",
-				name,
-				profile.ReviewerSession,
-			)
-		}
+	if err := c.validateProfiles(); err != nil {
+		return err
 	}
 	if err := validateHarnessIgnores(c.Implement.IgnoreHarnesses); err != nil {
 		return err
@@ -859,6 +851,43 @@ func (c Config) Validate() error {
 	if c.Docs.Nav != "" {
 		if err := validateProjectPath("docs.nav", c.Docs.Nav); err != nil {
 			return err
+		}
+	}
+	return nil
+}
+
+// validateProfiles checks every named profile's run settings.
+func (c Config) validateProfiles() error {
+	profileNames := make([]string, 0, len(c.Implement.Profiles))
+	for name := range c.Implement.Profiles {
+		profileNames = append(profileNames, name)
+	}
+	sort.Strings(profileNames)
+	for _, name := range profileNames {
+		profile := c.Implement.Profiles[name]
+		if strings.TrimSpace(name) == "" {
+			return errors.New("implement.profiles has an empty profile name")
+		}
+		if profile.MaxRounds < 0 {
+			return fmt.Errorf("implement.profiles.%s.max_rounds must not be negative", name)
+		}
+		switch profile.ReviewerSession {
+		case "", "phase", "task":
+		default:
+			return fmt.Errorf(
+				"implement.profiles.%s.reviewer_session must be phase or task, got %q",
+				name,
+				profile.ReviewerSession,
+			)
+		}
+		switch profile.ReviewCadence {
+		case "", "phase", "task":
+		default:
+			return fmt.Errorf(
+				"implement.profiles.%s.review_cadence must be phase or task, got %q",
+				name,
+				profile.ReviewCadence,
+			)
 		}
 	}
 	return nil

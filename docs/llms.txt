@@ -7,7 +7,7 @@
 - [Change lifecycle](concepts/change-lifecycle.md): A change moves from a proposal through a design and a close-out to an ADR, the only record it leaves.
 - [Implement sessions](concepts/implement-sessions.md): implement picks the next phase, builds a prompt, and starts one harness session.
 - [Living docs](concepts/living-docs.md): docs/ describes the system as it is now and is updated by every change.
-- [Orchestrated runs](concepts/orchestrated-runs.md): A style and optional profile run a worker and reviewers task by task in a worktree, while the binary owns verification, checkpoints, and resume.
+- [Orchestrated runs](concepts/orchestrated-runs.md): A style and optional profile run a worker and reviewers through a change in a worktree, while the binary owns verification, checkpoints, and resume.
 
 ## Decision
 

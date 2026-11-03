@@ -645,6 +645,44 @@ func TestDashboardPipelineApprovesTask(t *testing.T) {
 	assert.True(t, model.allReviewersPassed())
 }
 
+func TestDashboardShowsSkippedReview(t *testing.T) {
+	t.Parallel()
+	now := time.Date(2026, 11, 1, 12, 0, 0, 0, time.UTC)
+	model := newDashModel(DashboardOptions{
+		Catalog:   testCatalog(),
+		Change:    "rate-limit-api",
+		Profile:   "careful",
+		Roles:     testRoles(),
+		MaxRounds: 3,
+		Now:       func() time.Time { return now },
+	})
+	model.width = 120
+	model.height = 32
+
+	model.apply(orchestrate.Event{
+		Kind:  orchestrate.EventTaskStarted,
+		Phase: 1,
+		Task:  1,
+		Plan: []orchestrate.PlanPhase{{
+			Number: 1,
+			Name:   "Phase 1: Storage",
+			Tasks:  []orchestrate.PlanTask{{Text: "Add tests"}},
+		}},
+	})
+	model.apply(orchestrate.Event{Kind: orchestrate.EventVerifyDone, Verify: "passed"})
+	model.apply(orchestrate.Event{
+		Kind:   orchestrate.EventReviewSkipped,
+		Detail: "tests and docs only",
+	})
+
+	assert.Equal(t, stageApproved, model.stage)
+	assert.Equal(t, 1, model.skippedReviews)
+
+	view := plain(model.render())
+	assert.Contains(t, view, "review skipped · tests and docs only")
+	assert.Contains(t, view, "1 skipped")
+}
+
 func TestDashboardRendersPhasePlanWithTotals(t *testing.T) {
 	t.Parallel()
 	start := time.Date(2026, 11, 1, 12, 0, 0, 0, time.UTC)

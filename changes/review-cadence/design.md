@@ -64,9 +64,11 @@ and it is optional. Mixing them would make a code blocker look like a handoff pr
 ### 2. Trivial-diff skip
 
 Add `shouldSkipReview(diff string) bool` in `session.go`, called by the review step for both cadences. It returns true
-when verify passed and every changed path is a test file (`*_test.go`, or under `test/`) or a doc (under `docs.root`).
-The step then approves with no reviewer turn and logs `review skipped: tests and docs only`. The dashboard shows the
-skip as a review event so the count of skipped reviews stays visible.
+when verify passed and every changed path is a test file (`*_test.go`, or under `test/`), a doc (under `docs.root`), or
+a change document under the change folder. The change folder counts because approving a task ticks its design there, so
+a tests-and-docs-only phase would otherwise never skip. The step then approves with no reviewer turn and logs
+`review skipped: tests and docs only`. The dashboard shows the skip as a review event so the count of skipped reviews
+stays visible.
 
 ### 3. Worker prompt and verify logs
 
@@ -111,36 +113,36 @@ skip as a review event so the count of skipped reviews stays visible.
   phases limit the cost; a person who wants earlier review sets `task`.
 - **Weak tests skip review.** A test-only diff with poor assertions passes without review. Verify still runs, the next
   phase review sees the code under test, and a person reviews the PR.
-- **Doc changes skip review.** A wrong doc edit can land unreviewed. `good-vibes docs lint` still runs in verify, and
-  the close-out review reads the docs.
+- **Doc changes skip review.** A wrong doc edit or change-note edit can land unreviewed. `good-vibes docs lint` still
+  runs in verify, and the close-out review reads the docs.
 
 ## TODO
 
 ### Phase 1: Review cadence setting and phase review
 
-- [ ] Add `review_cadence` to `ImplementConfig`, `ProfileConfig`, `defaults.toml`, validation, and `Run.Settings`, and
+- [x] Add `review_cadence` to `ImplementConfig`, `ProfileConfig`, `defaults.toml`, validation, and `Run.Settings`, and
   lower the `max_rounds` default to 2, with config tests
-- [ ] Generalize `review()` over its diff base and add `.Scope` to the reviewer prompt fields and templates
-- [ ] Add phase review, phase fix rounds, and `Run.PhaseReview` resume to `run.go`, skipping per-task review under
+- [x] Generalize `review()` over its diff base and add `.Scope` to the reviewer prompt fields and templates
+- [x] Add phase review, phase fix rounds, and `Run.PhaseReview` resume to `run.go`, skipping per-task review under
   `phase` cadence, with loop tests for both cadences and a stopped phase review
-- [ ] Docs: describe review cadence in `docs/concepts/orchestrated-runs.md` and the new key and default in
+- [x] Docs: describe review cadence in `docs/concepts/orchestrated-runs.md` and the new key and default in
   `docs/reference/config.md`
 
 ### Phase 2: Trivial-diff review skip
 
-- [ ] Add `shouldSkipReview` to the review step for both cadences, show skips on the dashboard, and test test-only,
+- [x] Add `shouldSkipReview` to the review step for both cadences, show skips on the dashboard, and test test-only,
   docs-only, and mixed diffs
-- [ ] Docs: describe the skip rule in `docs/concepts/orchestrated-runs.md`
+- [x] Docs: describe the skip rule in `docs/concepts/orchestrated-runs.md`
 
 ### Phase 3: Worker test rule and verify log names
 
-- [ ] Add the targeted-test rule to `renderWorker()` and name verify logs by phase, task, and round, with prompt and
+- [x] Add the targeted-test rule to `renderWorker()` and name verify logs by phase, task, and round, with prompt and
   log-name tests
-- [ ] Docs: list the verify log names in the "Stopping and observing" section of `docs/concepts/orchestrated-runs.md`
+- [x] Docs: list the verify log names in the "Stopping and observing" section of `docs/concepts/orchestrated-runs.md`
 
 ### Phase 4: Vertical task scoping
 
-- [ ] Make the `Docs:` task optional in `internal/change/todo.go`, with parser tests for phases with and without one
-- [ ] Update `.agents/skills/design/SKILL.md` and `internal/templates/files/skills/design/SKILL.md` for vertical tasks,
+- [x] Make the `Docs:` task optional in `internal/change/todo.go`, with parser tests for phases with and without one
+- [x] Update `.agents/skills/design/SKILL.md` and `internal/templates/files/skills/design/SKILL.md` for vertical tasks,
   and refresh the template golden tests
-- [ ] Docs: update the TODO rules in `docs/concepts/change-lifecycle.md`
+- [x] Docs: update the TODO rules in `docs/concepts/change-lifecycle.md`
