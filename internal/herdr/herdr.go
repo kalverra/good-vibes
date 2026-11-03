@@ -27,12 +27,15 @@ const metadataTextLimit = 80
 
 // Event is the run state a report shows.
 type Event struct {
-	Change string
-	Run    string
-	Mode   string
-	Phase  int
-	Task   int
-	Round  int
+	Change    string
+	Run       string
+	Mode      string
+	Phase     int
+	PhaseName string
+	Task      int
+	TaskText  string
+	Round     int
+	MaxRounds int
 }
 
 // Display receives run progress. A nil Display is never called; orchestrate

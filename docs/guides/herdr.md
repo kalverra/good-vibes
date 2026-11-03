@@ -2,23 +2,49 @@
 id: herdr
 title: Run inside Herdr
 type: guide
-summary: See a run's progress in Herdr, in the desktop app or the multiplexer, and optionally run the worker and reviewers as agents.
-tags: [herdr, orchestrated-runs, runner, display, notifications]
+summary: Set up the good-vibes panel in the Herdr desktop app, watch a run there or in the multiplexer, and optionally run the worker and reviewers as agents.
+tags: [herdr, orchestrated-runs, runner, panel, worktree, display]
 related: [orchestrated-runs, commands, config]
-sources: ["internal/herdr/*.go", "internal/runner/*.go", "internal/orchestrate/run.go", "internal/tui/*.go"]
-last_verified: 2026-11-02
+sources: ["internal/herdr/*.go", "internal/herdr/mod/*.js", "internal/feed/*.go", "internal/runner/*.go", "internal/orchestrate/run.go", "internal/cli/herdr.go", "internal/tui/*.go"]
+last_verified: 2026-11-03
 ---
 
 # Run inside Herdr
 
-Herdr hosts interactive agents and shows what each one is doing. Good-vibes uses it in two ways: every orchestrated run
-reports its progress to the terminal it runs in, and the optional Herdr runner runs the worker and reviewers as their
-own agents so you can watch or step in.
+Herdr hosts interactive agents and shows what each one is doing. Good-vibes uses it to report every orchestrated run's
+progress, to run the worker and reviewers as their own agents, and, in the desktop app, to show a panel beside the run.
 
 Herdr has two shapes: the desktop app, whose terminals run on herdr-core, and the older `herdr` terminal multiplexer.
 Good-vibes picks the shape from its environment, so there is no setting to choose. `HC_TERMINAL_ID` means the desktop
 app; otherwise `HERDR_ENV=1` with `HERDR_PANE_ID` means the multiplexer. When both are set, the app wins. Outside both,
 a run is unchanged.
+
+## Set up the desktop app
+
+The panel, the Herdr runner, and the lighter run terminal are one setup. Inside the desktop app, `implement` offers it
+once before the start screen:
+
+```text
+Set up good-vibes for the Herdr app? It adds a run panel and runs agents as Herdr sub-agents. [Y/n]
+```
+
+Yes installs the panel, turns on the Herdr runner, and uses plain output for the run. No is remembered, so the question
+does not come back. Without a terminal to ask in, `implement` prints one line naming the command to run later. The
+answer lives in your user config as `herdr.app`:
+
+| Value | Meaning |
+| --- | --- |
+| `ask` | Default. Offer the setup once inside the app. |
+| `on` | Keep the mod installed and refresh an outdated copy without asking. |
+| `off` | Never ask. Keep the status record and notes, without the panel or the Herdr runner. |
+
+`good-vibes herdr setup` does the same setup on demand, and `good-vibes herdr remove` takes it back. Setup writes the
+bundled mod to the app's mods folder, `$HERDR_APP_HOME/mods/good-vibes` or `~/.config/herdr-app/mods/good-vibes` when
+that variable is unset, so the panel always matches the binary that feeds it. A mod you edited by hand is kept with a
+warning; `--force` replaces it. When `herdr-app` is on `PATH`, setup validates the result with `herdr-app check`.
+
+With `herdr.app = "on"`, `implement` refreshes a missing or outdated mod without asking. An edited mod is left alone
+with a warning. A mod problem never fails a run.
 
 ## Progress in the desktop app
 
@@ -26,18 +52,59 @@ This part needs no config. When `HC_TERMINAL_ID` is set, the run reports itself 
 its own terminal:
 
 - The app shows the terminal as `working` while the run is active, with `gv <slug>` as the record's title.
-- The message line shows `p<phase> t<task> r<round>`, or `starting` before the first task.
-- The terminal carries `gv.change` and `gv.run` labels, so a later panel can find runs. `hc get <t> --json` shows them.
+- The message line names the phase and task: `p3 Phase name · t2 Task text · r1/2`, or `starting` before the first task.
+  A long message is clipped to the record limit.
+- The terminal carries `gv.change`, `gv.run`, and `gv.project` labels, so the panel can find runs and their projects.
+  `hc get <terminal> --json` shows them.
 - A stop reports `blocked` with the reason. The app raises its own note and sound for the transition; good-vibes adds
   none. The note names the terminal, so you can open it and read the run.
 - A finished run reports `done`.
 
 The app keeps a record while the program that sent it runs. Good-vibes exits right after a stop or a finish, so the
-badge clears then; the note raised at the stop stays. The record belongs to the terminal, not the screen, so it works
-beside a full-screen dashboard.
+badge clears then; the note raised at the stop stays. The panel covers that gap: it keeps showing the run's saved status
+after the record is gone.
 
-With `runner = "herdr"`, the worker and reviewers run in the app too, as sub-agents of the run's terminal. The runner
+With the Herdr runner, the worker and reviewers run in the app too, as sub-agents of the run's terminal. The runner
 section below covers both shapes.
+
+## The panel
+
+Once set up, the good-vibes mod docks a panel on the right of the layout the first time. Move or resize it afterward;
+the app remembers where it lives. The panel is a view over `good-vibes status --json` and Herdr's own live data. It
+never reads a design or a run file itself, so it cannot disagree with the binary.
+
+The panel finds every good-vibes project with an open space, plus any project with a live run, and draws them together.
+When it finds more than one, the list groups changes under each project name.
+
+**Changes list.** Every active change with its slug, title, status, and a progress bar from the design's checked tasks.
+A proposed change reads `waiting for accept`; a designed one can be started with its **Run** button. A change with a
+broken design shows the error in place instead of failing the panel.
+
+**Run card.** For the selected change: phase and task names, round out of max rounds, the last verify result, the latest
+review verdict with blocker and nit counts, elapsed time, spend, the branch, and the stop reason when stopped. The card
+is built from the run's saved state, so `blocked`, `failed`, or `done` stays visible after the terminal's badge clears.
+
+**Team rows.** One row per agent slot: its role (`Worker`, `Reviewer 1`), its harness and model, and its live status
+color. With parallel phases the rows group by phase. Click a row to peek at that agent, or press `pin` to pin it. A role
+with no live terminal reads `not running`, which is normal before a resume and after a run ends.
+
+**Blocked flow.** When the run is waiting on an agent, or a joined agent reports `blocked`, that row is highlighted with
+`needs you`. Peek at it, answer it, then press **Resume**. The panel sends the run's resume command to the run terminal
+when that terminal is still live and sitting at a shell; otherwise it opens a new tab with the same command. The command
+is the exact one the stop reason prints.
+
+**Actions.** A designed change that has never run gets a **Run** button, which opens a `gv <slug>` tab and starts
+`good-vibes implement <slug>` there. A stopped or failed run gets **Resume**. **Design**, **Handoff**, and **Review**
+open that file in a markdown pane beside the panel; the review button appears once a reviewer writes a verdict.
+
+**Worktree.** The run's worktree gets its own button, and each lane of a parallel group gets `Worktree p<n>`. The next
+section covers what those open.
+
+The panel refreshes when a project's `changes/` or `.good-vibes/` folder changes, with a 15-second fallback. If the feed
+comes from a good-vibes that the panel does not know, the panel says so and names `good-vibes herdr setup`.
+
+Herdr owns the mod API and changes it between app versions. A mod error shows in `herdr-app status` and leaves the panel
+empty; the run is not affected. Running `good-vibes herdr setup` after an app or binary upgrade fixes a stale panel.
 
 ## Progress in the multiplexer sidebar
 
@@ -51,7 +118,7 @@ This part needs no config. When the environment selects the multiplexer (`HERDR_
   `good-vibes: <slug> stopped` with the reason and the needs-attention sound.
 - A finished run marks the pane `done=complete`. Completion does not raise a toast.
 
-The sidebar is a second view of the same run. With `runner = "herdr"`, `implement.ui = auto` keeps the run terminal in
+The sidebar is a second view of the same run. With the Herdr runner, `implement.ui = auto` keeps the run terminal in
 plain output so the agents and the run's output stay readable; force the dashboard with `--ui dashboard` if you want it
 anyway.
 
@@ -61,15 +128,21 @@ phase, last verify, latest review, and log tail, and works with or without Herdr
 
 ## Run agents
 
-Set the runner in project or user config:
+`implement.runner` defaults to `auto`. Inside the desktop app with the setup on (`herdr.app = "on"`), `auto` uses the
+Herdr runner. Everywhere else, including the multiplexer, it spawns a child process per turn. To force it, set the
+runner:
 
 ```toml
 [implement]
 style = "orchestrated"
 profile = "careful"
-runner = "herdr"
+runner = "herdr"        # "auto" is the default; "herdr" forces agent turns
 herdr_split = "right"   # multiplexer only: "right" or "down"
 ```
+
+`runner = "herdr"` also works in the multiplexer, where `auto` stays headless because there is no panel and agents would
+end with the run's terminal. `good-vibes implement <slug> --print` shows the resolved UI and settings without starting a
+run.
 
 Then start the run the same way from either Herdr:
 
@@ -94,10 +167,16 @@ agents, so the conversation continues. A phase that swaps a role's harness or mo
 the old conversation does not carry into the new one. If an agent is gone, the runner starts a fresh one; the prompt and
 handoff carry the context the new session needs.
 
+Each app agent also carries labels, which are what the panel joins on: `gv.run`, `gv.change`, `gv.role` with the base
+role (`worker`, `reviewer-1`), and `gv.team=p<n>` when it works a lane. The name is not the join key, because its hash
+changes with the harness and model. In the multiplexer, a lane's role keeps the phase suffix (`worker-p3`) so two lanes
+never share a pane.
+
 ### Find the agents
 
-In the desktop app, the run's agents are in its tab's agents list. `hc ls` also lists them with their status, and
-`hc get gv-r1-3f2a1c --json` shows the terminal, its labels, and its status. Use the app to peek at or pin one.
+In the desktop app, the run's agents are in its tab's agents list, and the panel's team rows name each one by role.
+`hc ls` also lists them with their status, and `hc get gv-r1-3f2a1c --json` shows the terminal, its labels, and its
+status. Use the app to peek at or pin one.
 
 In the multiplexer, ask Herdr for the agents in the session, then jump to one:
 
@@ -117,10 +196,11 @@ An interactive agent may ask for permission or wait for an answer. This includes
 folder-trust prompt. The binary sees `blocked`, stops the run, and names the agent in the stop reason. The run reports
 `blocked`, and Herdr raises its own note or toast so you know to look.
 
-1. Open the agent and answer it. In the desktop app, pick it from the run's agents list. In the multiplexer, open its
-   pane. A running turn finishes; a startup dialog just gets out of the way.
-2. Run the `good-vibes implement <slug> --run <id>` command from the stop reason. `--resume` also works when the blocked
-   run is the newest one.
+1. Open the agent and answer it. In the desktop app, use the panel's highlighted team row or pick it from the run's
+   agents list. In the multiplexer, open its pane. A running turn finishes; a startup dialog just gets out of the way.
+2. Resume the run. In the desktop app, press **Resume** on the panel; otherwise run the
+   `good-vibes implement <slug> --run <id>` command from the stop reason. `--resume` also works when the blocked run is
+   the newest one.
 
 The resume settles a turn that was already running instead of sending its prompt again. A prompt that never reached the
 agent, because a startup dialog was open, is sent now. If the agent blocks on a second question, the run stops again the
@@ -131,13 +211,33 @@ when you accept the risk.
 
 ### Layout and logs
 
+In the desktop app with the panel set up, `implement` uses plain output: a short log of phase, task, verify, and review
+lines, and the line `Run details are in the good-vibes panel.` Two live views of one run compete for space, and the
+panel shows it better. The start screen still runs, because choosing agents is a decision made before the run starts.
+Force the full dashboard with `--ui dashboard`.
+
 In the multiplexer, panes split in the configured direction. A profile with a worker and three reviewers makes small
 panes; rearrange them as you like, or use `herdr_split = "down"` to stack them instead. In the desktop app there are no
-panes to arrange; open or pin an agent when you want to watch it.
+panes to arrange; open or pin an agent when you want to watch it, or read the panel's team rows.
 
 Multiplexer panes stay open when the run ends so you can read the last turn. Desktop-app agents end with the run's
 terminal. Each turn's recent output is copied to its transcript in `.good-vibes/runs/<id>/`. That is a tail, not a
 byte-for-byte log; the terminal keeps the full view.
+
+### Worktree spaces
+
+While a run is `running`, the panel opens its worktree as a space named `gv <slug>`, nested under the repo in the spaces
+sidebar. Herdr already nests a linked worktree, so the space shows the run's branch, ahead and behind counts, and
+uncommitted changes. Its Files and Changes panels show the run's diff live, which is the cheapest way to read the run's
+code without leaving the app.
+
+The panel opens one space per run and remembers it, so closing the space keeps it closed for that run. A lane worktree
+from a parallel group does not open on its own; use its `Worktree p<n>` button. When good-vibes removes a worktree, such
+as on `commit` or `done`, the panel closes the space it opened. It never closes a space it did not open.
+
+**Do not use Herdr's own Remove worktree on a live run's space.** That command deletes the worktree the run is using,
+and the run then stops because its worktree is gone. End a run with good-vibes: answer the blocked agent and resume, or
+land the work with `good-vibes commit <slug>`. Treat a run's space as a view of the worktree, not as a way to manage it.
 
 ## Requirements
 
@@ -146,8 +246,11 @@ byte-for-byte log; the terminal keeps the full view.
   it is inert.
 - The runner needs the desktop app (`HC_TERMINAL_ID`) and `hc` on `PATH`, or a multiplexer pane (`HERDR_ENV=1` and
   `HERDR_PANE_ID`) and `herdr` on `PATH`.
+- The panel needs the desktop app and a `good-vibes` on `PATH` that the app's shell can find, because it reads each
+  project through `good-vibes status --json`. Setup writes the mod; `herdr-app` on `PATH` only adds the
+  `herdr-app check` step.
 - A failed display report prints one warning and never changes the run. A failed runner call stops the run, because the
-  turn did not happen.
+  turn did not happen. A mod error or a broken feed leaves the panel empty and does not touch the run.
 - The runner supports `agy`, `claude`, and `opencode`. The `generic` harness has no Herdr agent kind.
 
 See [orchestrated runs](../concepts/orchestrated-runs.md) for the loop and its limits.

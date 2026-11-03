@@ -1,0 +1,102 @@
+{
+  "id": "20261102-100000-running-change",
+  "slug": "running-change",
+  "profile": "careful",
+  "settings": {
+    "reviewer_session": "phase",
+    "prompts": {}
+  },
+  "roles": {
+    "worker": {
+      "harness": "claude",
+      "model": "claude-sonnet-4-5"
+    },
+    "reviewers": [
+      {
+        "harness": "opencode"
+      }
+    ],
+    "max_rounds": 2
+  },
+  "roster": [
+    {
+      "phase": 2,
+      "phase_name": "Phase 2: Store",
+      "worker": {
+        "harness": "claude",
+        "model": "claude-sonnet-4-5"
+      },
+      "reviewers": [
+        {
+          "harness": "opencode"
+        }
+      ]
+    },
+    {
+      "phase": 3,
+      "phase_name": "Phase 3: API",
+      "worker": {
+        "harness": "agy",
+        "tier": "top"
+      },
+      "reviewers": [
+        {
+          "harness": "claude",
+          "model": "claude-haiku-4-5"
+        }
+      ]
+    }
+  ],
+  "status": "running",
+  "branch": "gv/running-change",
+  "worktree": "{{project}}/.good-vibes/worktrees/running-change",
+  "base": "aaaa1111",
+  "started": "2026-11-02T10:00:00Z",
+  "updated": "2026-11-02T10:30:00Z",
+  "phase": 2,
+  "task": 1,
+  "task_text": "Add the store",
+  "round": 2,
+  "verify": "passed",
+  "sessions": {},
+  "terminal": "t16",
+  "group": {
+    "name": "surfaces",
+    "base": "aaaa1111",
+    "lanes": [
+      {
+        "phase": 2,
+        "task": 1,
+        "round": 2,
+        "task_text": "Add the store",
+        "status": "running",
+        "branch": "gv/running-change-p2",
+        "worktree": "{{project}}/.good-vibes/worktrees/running-change-p2",
+        "sessions": {},
+        "checkpoints": [
+          {
+            "name": "task-3",
+            "phase": 2,
+            "task": 3,
+            "message": "Add the store",
+            "cost_usd": 0.25,
+            "has_cost": true,
+            "at": "2026-11-02T10:20:00Z"
+          }
+        ]
+      },
+      {
+        "phase": 3,
+        "task": 1,
+        "round": 1,
+        "task_text": "Add the route",
+        "status": "pending",
+        "branch": "gv/running-change-p3",
+        "worktree": "{{project}}/.good-vibes/worktrees/running-change-p3",
+        "sessions": {}
+      }
+    ],
+    "landed": 0,
+    "round": 0
+  }
+}

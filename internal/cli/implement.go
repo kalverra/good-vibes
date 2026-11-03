@@ -15,6 +15,7 @@ import (
 	"github.com/kalverra/good-vibes/internal/change"
 	"github.com/kalverra/good-vibes/internal/config"
 	"github.com/kalverra/good-vibes/internal/harness"
+	"github.com/kalverra/good-vibes/internal/herdr"
 	"github.com/kalverra/good-vibes/internal/implement"
 	"github.com/kalverra/good-vibes/internal/orchestrate"
 	"github.com/kalverra/good-vibes/internal/tui"
@@ -117,6 +118,7 @@ good-vibes implement rate-limit-api --style orchestrated --print`,
 				return c.printPrompt(store, loaded.Config, slug, flags)
 			}
 			if flags.resume {
+				c.maybeOfferHerdrSetup(&loaded.Config)
 				selection, err := c.chooseResume(cmd.Context(), loaded.Config, dir, slug, store, flags)
 				if err != nil {
 					if errors.Is(err, tui.ErrCanceled) {
@@ -143,6 +145,7 @@ good-vibes implement rate-limit-api --style orchestrated --print`,
 			if err != nil {
 				return err
 			}
+			c.maybeOfferHerdrSetup(&loaded.Config)
 			selection, err := c.chooseStart(cmd.Context(), loaded.Config, slug, brief, flags)
 			if err != nil {
 				if errors.Is(err, tui.ErrCanceled) {
@@ -727,6 +730,7 @@ func (c *command) runOrchestrated(
 	selection *tui.Selection,
 	flags implementFlags,
 ) error {
+	cfg = withResolvedRunner(cfg, c.app.Environ)
 	var roles orchestrate.Roles
 	var err error
 	if selection != nil && selection.Roles.Worker.Harness != "" {
@@ -745,6 +749,7 @@ func (c *command) runOrchestrated(
 	if err != nil {
 		return err
 	}
+	c.writePanelPointer(ui)
 	interactive := isTerminalReader(c.app.Stdin) && isTerminal(c.app.Stdout)
 	var roster []orchestrate.PhaseLineup
 	if selection != nil {
@@ -853,6 +858,48 @@ func (c *command) runOrchestrated(
 	return c.applyLand(dir, cfg, run, interactive)
 }
 
+// resolveRunner turns auto into the concrete runner this process uses. Auto
+// picks herdr only inside the desktop app with the native setup on; the
+// multiplexer and every other host stay headless.
+func resolveRunner(cfg config.Config, environ []string) string {
+	runner := cfg.Implement.Runner
+	if runner != "" && runner != config.RunnerAuto {
+		return runner
+	}
+	if herdr.Detect(environ).Kind == herdr.TargetCore && cfg.Herdr.App == config.HerdrAppOn {
+		return config.RunnerHerdr
+	}
+	return config.RunnerHeadless
+}
+
+// withResolvedRunner returns cfg with a concrete runner, so the run, the UI
+// choice, and the saved settings never see auto.
+func withResolvedRunner(cfg config.Config, environ []string) config.Config {
+	cfg.Implement.Runner = resolveRunner(cfg, environ)
+	return cfg
+}
+
+// showsPanelPointer reports whether a plain run should point at the panel. The
+// dashboard and a missing mod stay quiet.
+func showsPanelPointer(ui string, target herdr.TargetKind, state herdr.ModState) bool {
+	return ui == config.UIPlain && target == herdr.TargetCore && state != herdr.StateMissing
+}
+
+// writePanelPointer points a plain run inside the app at the panel.
+func (c *command) writePanelPointer(ui string) {
+	target := herdr.Detect(c.app.Environ).Kind
+	if target != herdr.TargetCore {
+		return
+	}
+	state, err := herdr.State()
+	if err != nil {
+		return
+	}
+	if showsPanelPointer(ui, target, state) {
+		writef(c.app.Stdout, "Run details are in the good-vibes panel.\n")
+	}
+}
+
 // resolveUI applies the flag, config, and terminal check.
 func resolveUI(cfg config.Config, flag string, stdin io.Reader, stdout io.Writer) (string, error) {
 	ui := flag
@@ -925,6 +972,7 @@ func (c *command) printRunPlan(
 	if err != nil {
 		return err
 	}
+	cfg = withResolvedRunner(cfg, c.app.Environ)
 	ui, err := resolveUI(cfg, flags.ui, c.app.Stdin, c.app.Stdout)
 	if err != nil {
 		return err

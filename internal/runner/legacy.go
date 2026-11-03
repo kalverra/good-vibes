@@ -118,6 +118,7 @@ func (h *legacyHost) get(ctx context.Context, name string) (agentInfo, bool, err
 func (h *legacyHost) start(
 	ctx context.Context,
 	name string,
+	_ string,
 	cmd harness.Command,
 	harnessName string,
 ) (agentInfo, error) {

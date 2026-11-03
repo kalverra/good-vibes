@@ -80,6 +80,7 @@ type coreHost struct {
 	terminal string
 	worktree string
 	runID    string
+	change   string
 }
 
 // newCoreHost builds the desktop-app host for one run.
@@ -96,6 +97,7 @@ func newCoreHost(opts Options, target herdr.Target) (*coreHost, error) {
 		terminal: target.Terminal,
 		worktree: opts.Worktree,
 		runID:    opts.RunID,
+		change:   opts.Change,
 	}, nil
 }
 
@@ -138,20 +140,29 @@ func (h *coreHost) get(ctx context.Context, name string) (agentInfo, bool, error
 func (h *coreHost) start(
 	ctx context.Context,
 	name string,
+	role string,
 	cmd harness.Command,
 	harnessName string,
 ) (agentInfo, error) {
 	if cmd.Bin == "" {
 		return agentInfo{}, fmt.Errorf("start %s as %s: no command", harnessName, name)
 	}
+	base, team := roleBaseTeam(role)
 	args := []string{
 		"run", "--bg", "--json",
 		"--name", name,
 		"--cwd", h.worktree,
 		"--label", "gv.run=" + h.runID,
 		"--label", "gv.harness=" + harnessName,
-		"--", cmd.Bin,
+		"--label", "gv.role=" + base,
 	}
+	if h.change != "" {
+		args = append(args, "--label", "gv.change="+h.change)
+	}
+	if team != "" {
+		args = append(args, "--label", "gv.team="+team)
+	}
+	args = append(args, "--", cmd.Bin)
 	args = append(args, cmd.Args...)
 	data, err := h.client.call(ctx, args...)
 	if err != nil {

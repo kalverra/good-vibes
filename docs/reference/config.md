@@ -52,7 +52,7 @@ already uses the XDG path, and Windows uses `%AppData%\good-vibes\config.toml`.
 | `implement.review_cadence` | `phase` | `phase` reviews once per phase; `task` reviews after every task |
 | `implement.teams` | `1` | Phases in a parallel group that may run at once; `1` runs them in order. `--teams` overrides it for one run and a resume uses the saved count |
 | `implement.commit` | `checkpoint` | How a run records approved tasks: `checkpoint`, `unsigned`, `sign`, or `none` |
-| `implement.runner` | `headless` | `headless` spawns a child process per turn; `herdr` runs each agent in Herdr |
+| `implement.runner` | `auto` | `auto` picks `herdr` inside the desktop app when `herdr.app = "on"`, else `headless`; `headless` spawns a child process per turn; `herdr` runs each agent in Herdr |
 | `implement.ui` | `auto` | Run display: `auto`, `dashboard`, or `plain` |
 | `implement.herdr_split` | `right` | Direction for new agent panes in the multiplexer: `right` or `down`; unused by the desktop app |
 | `implement.call_timeout` | `30m` | Limit for one harness turn |
@@ -70,6 +70,7 @@ already uses the XDG path, and Windows uses `%AppData%\good-vibes\config.toml`.
 | `implement.prompts.final_reviewer` | `""` | Replacement whole-change final review prompt template |
 | `implement.prompts.final_worker` | `""` | Replacement final gate fix prompt template |
 | `implement.profiles.<name>.*` | | Named run settings: `worker`, `reviewers`, `max_rounds`, `reviewer_session`, `review_cadence`, `teams`, `review_context`, `prompts.*`, and `final.*` |
+| `herdr.app` | `ask` | Native Herdr app setup: `ask` offers it once inside the app, `on` keeps it installed and current, `off` never asks |
 | `flow.require_accept` | `false` | Require `accepted_by` and `accepted_at` before design; `accepted_in` is optional |
 | `quality.api_key` | `""` | Artificial Analysis API key for quality and speed data; empty turns the source off |
 | `docs.root` | `docs` | Living docs folder |
@@ -252,6 +253,17 @@ pane each. `herdr_split` chooses the pane direction and applies only to the mult
 Herdr you want to use. Run a blocked turn by answering the agent and resuming; the prompt is not sent twice. Supported
 harnesses are `agy`, `claude`, and `opencode`; `generic` cannot run as an agent. See
 [run inside Herdr](../guides/herdr.md).
+
+## Herdr app
+
+`herdr.app` controls the native Herdr desktop app setup. `ask` (the default) offers the setup once when `implement` runs
+inside the app; `on` keeps the setup installed and current without asking; `off` never asks. Setup writes this key to
+your user config, so a project file does not need it:
+
+```toml
+[herdr]
+app = "ask"
+```
 
 ## Commits
 

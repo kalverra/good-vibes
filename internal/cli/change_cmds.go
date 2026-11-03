@@ -1,6 +1,7 @@
 package cli
 
 import (
+	"encoding/json"
 	"errors"
 	"fmt"
 	"io"
@@ -13,6 +14,7 @@ import (
 
 	"github.com/kalverra/good-vibes/internal/change"
 	"github.com/kalverra/good-vibes/internal/config"
+	"github.com/kalverra/good-vibes/internal/feed"
 	"github.com/kalverra/good-vibes/internal/fsx"
 	"github.com/kalverra/good-vibes/internal/markdown"
 	"github.com/kalverra/good-vibes/internal/orchestrate"
@@ -218,15 +220,29 @@ good-vibes accept rate-limit-api --by adam \
 }
 
 func (c *command) statusCmd() *cobra.Command {
+	var asJSON bool
 	cmd := &cobra.Command{
 		Use:     "status [slug]",
 		Short:   "Show active changes or one change",
-		Example: "good-vibes status\ngood-vibes status rate-limit-api",
+		Example: "good-vibes status\ngood-vibes status rate-limit-api\ngood-vibes status --json",
 		Args:    cobra.MaximumNArgs(1),
 		RunE: func(_ *cobra.Command, args []string) error {
 			loaded, dir, err := c.load()
 			if err != nil {
 				return err
+			}
+			if asJSON {
+				slug := ""
+				if len(args) == 1 {
+					slug = args[0]
+				}
+				document, err := feed.Build(loaded.Config, dir, slug)
+				if err != nil {
+					return err
+				}
+				encoder := json.NewEncoder(c.app.Stdout)
+				encoder.SetIndent("", "  ")
+				return encoder.Encode(document)
 			}
 			store := c.store(loaded, dir)
 			if len(args) == 1 {
@@ -243,6 +259,7 @@ func (c *command) statusCmd() *cobra.Command {
 			return c.printStatusTable(loaded.Config, dir, changes)
 		},
 	}
+	cmd.Flags().BoolVar(&asJSON, "json", false, "print the machine-readable feed")
 	return cmd
 }
 

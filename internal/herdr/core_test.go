@@ -44,6 +44,7 @@ func newCore(t *testing.T) (*herdr.CoreDisplay, *recordWriter, *hcRecorder) {
 	command := &hcRecorder{}
 	display := herdr.NewCore(herdr.CoreOptions{
 		Terminal: "t16",
+		Project:  "/tmp/project",
 		Write:    writer,
 		Command:  command.run,
 	})
@@ -83,11 +84,12 @@ func TestCoreProgressReportsWorking(t *testing.T) {
 	assert.Equal(t, "working", fields["state"])
 	assert.Equal(t, "good-vibes", fields["app"])
 	assert.Equal(t, "gv rate-limit-api", fields["title"])
-	assert.Equal(t, "p2 t3 r1", fields["msg"])
+	assert.Equal(t, "p2 Storage · t3 Add the store · r1/2", fields["msg"])
 
 	require.Len(t, command.calls, 1)
 	assert.Equal(t, []string{
-		"label", "t16", "gv.change=rate-limit-api", "gv.run=20261028-120000",
+		"label", "t16",
+		"gv.change=rate-limit-api", "gv.run=20261028-120000", "gv.project=/tmp/project",
 	}, command.calls[0])
 }
 
@@ -162,6 +164,27 @@ func TestCoreStripsControlCharacters(t *testing.T) {
 	for _, text := range []string{fields["msg"], fields["title"]} {
 		assert.False(t, hasControl(text), "record text still has a control character: %q", text)
 	}
+}
+
+func TestCoreProgressClipLongTask(t *testing.T) {
+	t.Parallel()
+	display, writer, _ := newCore(t)
+
+	display.Progress(herdr.Event{
+		Change: "demo", Run: "1", Phase: 3,
+		PhaseName: strings.Repeat("long phase ", 100),
+		Task:      2,
+		TaskText:  strings.Repeat("task ", 600),
+		Round:     1, MaxRounds: 2,
+	})
+
+	require.Len(t, writer.records, 1)
+	msg := decodeReport(t, writer.records[0])["msg"]
+	assert.LessOrEqual(t, len(msg), 2048)
+	assert.True(t, strings.HasPrefix(msg, "p3 long phase"))
+	assert.Contains(t, msg, " · t2 task")
+	assert.True(t, strings.HasSuffix(msg, "…"))
+	assert.True(t, utf8.ValidString(msg))
 }
 
 func TestCoreLongTextFitsProtocolLimits(t *testing.T) {

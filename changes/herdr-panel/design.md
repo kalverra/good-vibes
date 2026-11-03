@@ -77,12 +77,15 @@ The run terminal address needs to be saved: `CoreDisplay` already knows it, so t
 ### 2. Richer core reports
 
 - Every agent started by `coreHost.start` gets `gv.role=<base role>`, `gv.change=<slug>`, and `gv.team=p<n>` when it
-  works a lane. Both values come from one helper that splits a `-p<n>` role suffix, shared with the feed, so labels and
-  feed always agree. The panel joins agents to roles through `terminals()` labels, never through names.
+  works a lane. The runner derives the base role and team from one unexported helper that splits a `-p<n>` role suffix.
+  The feed takes `team` from the run state's lanes instead, since the lane rules below keep the two lanes free of shared
+  new code. Both emit the same `p<n>` format, pinned by tests. The panel joins agents to roles through `terminals()`
+  labels, never through names.
 - The run terminal gets `gv.project=<abs project dir>` next to `gv.change` and `gv.run`. That is how the mod finds
   projects with live runs without scanning disks.
-- The status message becomes `p3 Name · t2 Task text · r1/2`, clipped to the record limit by the existing `clip`. The
-  title stays `gv <slug>`.
+- The run terminal's status message becomes `p3 Name · t2 Task text · r1/2`, clipped to the record limit by the existing
+  `clip`. The title stays `gv <slug>`. The older multiplexer's 80-character pane label keeps its short `p<n> t<n> r<n>`
+  form.
 
 ### 3. The mod
 
@@ -125,15 +128,17 @@ One mod, two views, picked by `props()`:
   - Calls `setAgentOrder` only for its own rows when it is focused, so it does not steal `agent.next` from the shipped
     agents list otherwise.
 - **Document** (`{file}` prop). Renders the file with `TextView.markdown` and reloads it on `watchFolder` of its folder.
-  Opened with `pane.split {direction: "right", mod: "good-vibes", props: {file}}`.
+  Drops a leading YAML front matter block, which the viewer would otherwise draw as a rule and heading. Opened with
+  `pane.split {direction: "right", mod: "good-vibes", props: {file}}`.
 
 Actions:
 
 - **Run** (designed change, no run):
   `tab.new {name: "gv <slug>", folder: project, argv: ["good-vibes", "implement", slug]}`. Herdr runs argv in the
   person's shell, which stays after the run exits, so agents stay alive for a resume.
-- **Resume**: if `run.terminal` is live and its program is a shell, `hc send <terminal> "<run.resume>\n"`, so the resume
-  runs where the agents are. Otherwise `tab.new` with the resume argv, as for Run.
+- **Resume** (stopped or failed run): if `run.terminal` is live, idle, and its program is a shell,
+  `hc send <terminal> "<run.resume>"` (it pastes the command and presses Enter), so the resume runs where the agents
+  are. Otherwise `tab.new` with the resume argv, as for Run.
 - **Design / Handoff / Review**: open the Document view on that file.
 - **Worktree**: select the space whose folder is the run worktree, or open it (below).
 
@@ -151,14 +156,16 @@ the spaces phase checks this case by hand.
 New `internal/herdr/install.go`:
 
 - `ModDir()`: `$HERDR_APP_HOME/mods/good-vibes`, else `~/.config/herdr-app/mods/good-vibes`.
-- `Install(force bool)`: writes the embedded files, `main.js` last (Herdr reloads on save, and a partial set keeps the
-  old build running). Then writes `.gv-install.json` with the good-vibes version and a hash of each file. Hidden files
-  do not trigger reloads.
+- `Install(version, force bool)`: writes the embedded files, `main.js` last (Herdr reloads on save, and a partial set
+  keeps the old build running). Then writes `.gv-install.json` with the good-vibes version and a hash of each file.
+  Hidden files do not trigger reloads. An update deletes files the previous record lists that the binary no longer
+  ships; `--force` also deletes unrecorded files, so a replaced mod ends up matching the new record.
 - Before overwriting, compare the files on disk with the recorded hashes. A mismatch means the person edited the mod;
   refuse without `--force` and say so.
 - `Check()`: runs `herdr-app check <dir>` when `herdr-app` is on `PATH`; a failure is returned with the tool's output. A
   missing `herdr-app` skips the check with a note.
-- `State()`: `missing`, `current`, `outdated`, or `edited`.
+- `State()`: `missing`, `current`, `outdated`, or `edited`. Files the app generates (`herdr.d.ts`, `gpui-kit.d.ts`,
+  `jsconfig.json`) and `.DS_Store` are ignored, because `herdr-app check` writes them after install.
 
 New `[herdr]` config section:
 
@@ -263,7 +270,8 @@ Rules that keep the groups merging cleanly:
 
 - **The mod API moves.** Herdr is 0.1.x and rewrites its `.d.ts` files each start. A breaking change shows as a mod
   error in `herdr-app status` and an empty panel. Runs are not affected. `herdr-app check` in tests catches load errors
-  on a machine with the app; setup prints the check output.
+  on a machine with the app; setup prints the check output. The state check ignores generated files by exact name, so a
+  new file name from a future app release looks like a hand edit until it joins that list.
 - **`hc send` into the wrong program.** If the run terminal's shell is busy, sent text lands in another program. The mod
   sends only when the terminal's program is a shell and is not an agent; otherwise it opens a new tab.
 - **Worktree space removal.** Herdr's own "Remove worktree" on a run's space deletes a live run worktree. good-vibes
@@ -284,7 +292,7 @@ Rules that keep the groups merging cleanly:
 
 Parallel: base
 
-- [ ] Add `good-vibes status --json` and `status <slug> --json` built in a new `internal/feed` package from the change
+- [x] Add `good-vibes status --json` and `status <slug> --json` built in a new `internal/feed` package from the change
   store, run store, and `watch.Load`; take each role's `team` from the run state's lanes; record the run terminal
   address in `state.json`; golden tests over a fixture project, including a run with lanes; document the flag and
   schema in the `status` section of `docs/reference/commands.md`
@@ -293,7 +301,7 @@ Parallel: base
 
 Parallel: base
 
-- [ ] Split the `-p<n>` suffix out of `rolePrefix` into a helper, label core agents with `gv.role`, `gv.change`, and
+- [x] Split the `-p<n>` suffix out of `rolePrefix` into a helper, label core agents with `gv.role`, `gv.change`, and
   `gv.team`, label the run terminal with `gv.project`, and name the phase and task in the status message, with
   fake-`hc` tests for sequential and lane roles
 
@@ -301,9 +309,9 @@ Parallel: base
 
 Parallel: base
 
-- [ ] Add the `[herdr] app` setting and `SetUserKey` in `internal/config` with table tests; document the setting in
+- [x] Add the `[herdr] app` setting and `SetUserKey` in `internal/config` with table tests; document the setting in
   `docs/reference/config.md`
-- [ ] Embed a stub `good-vibes` mod under `internal/herdr/mod/`; add `internal/herdr/install.go` and
+- [x] Embed a stub `good-vibes` mod under `internal/herdr/mod/`; add `internal/herdr/install.go` and
   `good-vibes herdr setup [--force]` / `herdr remove` in a new command file, with hash-guarded install, `main.js`
   written last, `herdr-app check`, and `herdr.app` set on setup and remove; tests in a temp `HERDR_APP_HOME`; add a
   `herdr` section to `docs/reference/commands.md`
@@ -312,39 +320,39 @@ Parallel: base
 
 Parallel: panel
 
-- [ ] Replace the stub with `main.js`, `feed.js`, and `panel.js`: find projects, read `status --json`, refresh on folder
+- [x] Replace the stub with `main.js`, `feed.js`, and `panel.js`: find projects, read `status --json`, refresh on folder
       changes, list changes, and show a run card with saved status after a run exits; add `actions.js`, `document.js`,
       and `spaces.js` as stubs already called from `main.js` and `panel.js`; checked with `herdr-app check`
-- [ ] Add team rows in `panel.js` that join live terminals by `gv.run` and `gv.role`, group by `gv.team`, peek and pin
+- [x] Add team rows in `panel.js` that join live terminals by `gv.run` and `gv.role`, group by `gv.team`, peek and pin
   on click, and highlight the blocked role, checked with `herdr-app check` and by hand in the app
 
 ### Phase 5: Guided setup and the auto runner
 
 Parallel: panel
 
-- [ ] Ask once from `implement` inside the app, remember yes or no, refresh an outdated mod when `herdr.app = "on"`, and
+- [x] Ask once from `implement` inside the app, remember yes or no, refresh an outdated mod when `herdr.app = "on"`, and
       warn about an edited one, with CLI tests for yes, no, non-interactive, outdated, and `off`
-- [ ] Add `implement.runner = "auto"` as the default, resolved in the CLI before the run, and print the panel pointer
+- [x] Add `implement.runner = "auto"` as the default, resolved in the CLI before the run, and print the panel pointer
   line in plain runs inside the app, with tests; update the `implement.runner` row in `docs/reference/config.md`
 
 ### Phase 6: Act from the panel
 
 Parallel: actions
 
-- [ ] In `actions.js`, add Run and Resume buttons: Run opens a `gv <slug>` tab running `implement`; Resume sends the
+- [x] In `actions.js`, add Run and Resume buttons: Run opens a `gv <slug>` tab running `implement`; Resume sends the
   resume command to a live, idle run terminal or opens a new tab otherwise
-- [ ] In `document.js`, add the Document view, and in `actions.js` the Design, Handoff, and Review buttons that open it
+- [x] In `document.js`, add the Document view, and in `actions.js` the Design, Handoff, and Review buttons that open it
       in a split pane beside the run
 
 ### Phase 7: Worktree spaces
 
 Parallel: actions
 
-- [ ] In `spaces.js`, open a running run's worktree as a `gv <slug>` space once per run id, guarded by shared state; add
+- [x] In `spaces.js`, open a running run's worktree as a `gv <slug>` space once per run id, guarded by shared state; add
       the Worktree button for runs and lanes; close only mod-opened spaces whose folder is gone; check by hand that a
       lane space closes when its group lands
 
 ### Phase 8: Docs
 
-- [ ] Docs: update `docs/guides/herdr.md` and `docs/concepts/orchestrated-runs.md` for setup, the panel, team rows,
+- [x] Docs: update `docs/guides/herdr.md` and `docs/concepts/orchestrated-runs.md` for setup, the panel, team rows,
   worktree spaces (including the warning not to use Herdr's Remove worktree on a live run), and the `auto` runner

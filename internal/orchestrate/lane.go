@@ -232,12 +232,15 @@ func (l *lane) progress() {
 // event is the display view of the lane.
 func (l *lane) event() herdr.Event {
 	return herdr.Event{
-		Change: l.r.opts.Slug,
-		Run:    l.runID(),
-		Mode:   l.profile(),
-		Phase:  l.cur().Phase,
-		Task:   l.cur().Task,
-		Round:  l.cur().Round,
+		Change:    l.r.opts.Slug,
+		Run:       l.runID(),
+		Mode:      l.profile(),
+		Phase:     l.cur().Phase,
+		PhaseName: planPhaseName(l.r.plan, l.cur().Phase),
+		Task:      l.cur().Task,
+		TaskText:  l.cur().TaskText,
+		Round:     l.cur().Round,
+		MaxRounds: l.maxRounds(),
 	}
 }
 
@@ -1029,6 +1032,7 @@ func (l *lane) resolveAdapters(cfg config.Config) error {
 		turns, err := herdrrunner.New(herdrrunner.Options{
 			Worktree: l.worktree.Dir,
 			RunID:    l.runID(),
+			Change:   l.r.opts.Slug,
 			Split:    cfg.Implement.HerdrSplit,
 			Environ:  l.r.opts.Environ,
 			Stderr:   l.r.opts.Stderr,

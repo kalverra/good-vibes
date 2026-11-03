@@ -1,0 +1,272 @@
+{
+  "version": 1,
+  "project": "/project",
+  "changes": [
+    {
+      "slug": "broken-design",
+      "title": "Broken design",
+      "status": "designed",
+      "accepted": true,
+      "tasks_done": 0,
+      "tasks_total": 0,
+      "phases": [],
+      "files": {
+        "proposal": "/project/changes/broken-design/proposal.md",
+        "design": "/project/changes/broken-design/design.md",
+        "handoff": null
+      },
+      "run": null,
+      "error": "/project/changes/broken-design/design.md: design has no \"## TODO\" section"
+    },
+    {
+      "slug": "designed-change",
+      "title": "Rate limit the API",
+      "status": "designed",
+      "accepted": true,
+      "tasks_done": 1,
+      "tasks_total": 3,
+      "phases": [
+        {
+          "number": 1,
+          "name": "Phase 1: Storage",
+          "tasks_done": 1,
+          "tasks_total": 2
+        },
+        {
+          "number": 2,
+          "name": "Phase 2: API",
+          "tasks_done": 0,
+          "tasks_total": 1
+        }
+      ],
+      "files": {
+        "proposal": "/project/changes/designed-change/proposal.md",
+        "design": "/project/changes/designed-change/design.md",
+        "handoff": "/project/changes/designed-change/handoffs/phase-1.md"
+      },
+      "run": null
+    },
+    {
+      "slug": "done-change",
+      "title": "Send the digest",
+      "status": "implementing",
+      "accepted": true,
+      "tasks_done": 2,
+      "tasks_total": 2,
+      "phases": [
+        {
+          "number": 1,
+          "name": "Phase 1: Digest",
+          "tasks_done": 2,
+          "tasks_total": 2
+        }
+      ],
+      "files": {
+        "proposal": "/project/changes/done-change/proposal.md",
+        "design": "/project/changes/done-change/design.md",
+        "handoff": "/project/changes/done-change/handoffs/phase-1.md"
+      },
+      "run": {
+        "id": "20261102-110000-done-change",
+        "status": "done",
+        "stop_reason": "",
+        "pending": "",
+        "phase": 1,
+        "phase_name": "Phase 1: Digest",
+        "task": 2,
+        "task_text": "Add the sender",
+        "round": 1,
+        "max_rounds": 2,
+        "verify": "passed",
+        "review": null,
+        "started": "2026-11-02T11:00:00Z",
+        "updated": "2026-11-02T11:20:00Z",
+        "elapsed_seconds": 1200,
+        "cost_usd": null,
+        "worktree": "/project/.good-vibes/worktrees/done-change",
+        "branch": "gv/done-change",
+        "terminal": null,
+        "resume": "good-vibes implement done-change --run 20261102-110000-done-change",
+        "roles": [
+          {
+            "role": "worker",
+            "harness": "claude",
+            "model": "claude-sonnet-4-5",
+            "team": ""
+          },
+          {
+            "role": "reviewer-1",
+            "harness": "opencode",
+            "model": "",
+            "team": ""
+          }
+        ]
+      }
+    },
+    {
+      "slug": "proposed-change",
+      "title": "A proposed change",
+      "status": "proposed",
+      "accepted": false,
+      "tasks_done": 0,
+      "tasks_total": 0,
+      "phases": [],
+      "files": {
+        "proposal": "/project/changes/proposed-change/proposal.md",
+        "design": "/project/changes/proposed-change/design.md",
+        "handoff": null
+      },
+      "run": null
+    },
+    {
+      "slug": "running-change",
+      "title": "Add parallel storage",
+      "status": "implementing",
+      "accepted": true,
+      "tasks_done": 3,
+      "tasks_total": 5,
+      "phases": [
+        {
+          "number": 1,
+          "name": "Phase 1: Setup",
+          "tasks_done": 2,
+          "tasks_total": 2
+        },
+        {
+          "number": 2,
+          "name": "Phase 2: Store",
+          "tasks_done": 1,
+          "tasks_total": 2
+        },
+        {
+          "number": 3,
+          "name": "Phase 3: API",
+          "tasks_done": 0,
+          "tasks_total": 1
+        }
+      ],
+      "files": {
+        "proposal": "/project/.good-vibes/worktrees/running-change/changes/running-change/proposal.md",
+        "design": "/project/.good-vibes/worktrees/running-change/changes/running-change/design.md",
+        "handoff": null
+      },
+      "run": {
+        "id": "20261102-100000-running-change",
+        "status": "running",
+        "stop_reason": "",
+        "pending": "",
+        "phase": 2,
+        "phase_name": "Phase 2: Store",
+        "task": 1,
+        "task_text": "Add the store",
+        "round": 2,
+        "max_rounds": 2,
+        "verify": "passed",
+        "review": {
+          "reviewer": "opencode",
+          "verdict": "approve",
+          "blockers": 0,
+          "nits": 1,
+          "file": "/project/.good-vibes/runs/20261102-100000-running-change/review-p2-t3-r1.md"
+        },
+        "started": "2026-11-02T10:00:00Z",
+        "updated": "2026-11-02T10:30:00Z",
+        "elapsed_seconds": 1800,
+        "cost_usd": 0.25,
+        "worktree": "/project/.good-vibes/worktrees/running-change",
+        "branch": "gv/running-change",
+        "terminal": "t16",
+        "resume": "good-vibes implement running-change --run 20261102-100000-running-change",
+        "roles": [
+          {
+            "role": "worker",
+            "harness": "claude",
+            "model": "claude-sonnet-4-5",
+            "team": "p2"
+          },
+          {
+            "role": "reviewer-1",
+            "harness": "opencode",
+            "model": "",
+            "team": "p2"
+          },
+          {
+            "role": "worker",
+            "harness": "agy",
+            "model": "agy-top",
+            "team": "p3"
+          },
+          {
+            "role": "reviewer-1",
+            "harness": "claude",
+            "model": "claude-haiku-4-5",
+            "team": "p3"
+          }
+        ]
+      }
+    },
+    {
+      "slug": "stopped-change",
+      "title": "Retry the webhook",
+      "status": "implementing",
+      "accepted": true,
+      "tasks_done": 1,
+      "tasks_total": 2,
+      "phases": [
+        {
+          "number": 1,
+          "name": "Phase 1: Queue",
+          "tasks_done": 1,
+          "tasks_total": 2
+        }
+      ],
+      "files": {
+        "proposal": "/project/changes/stopped-change/proposal.md",
+        "design": "/project/changes/stopped-change/design.md",
+        "handoff": null
+      },
+      "run": {
+        "id": "20261102-090000-stopped-change",
+        "status": "stopped",
+        "stop_reason": "worker is blocked",
+        "pending": "worker",
+        "phase": 1,
+        "phase_name": "Phase 1: Queue",
+        "task": 2,
+        "task_text": "Add the worker",
+        "round": 2,
+        "max_rounds": 2,
+        "verify": "failed: worker is blocked",
+        "review": {
+          "reviewer": "claude:opus",
+          "verdict": "changes",
+          "blockers": 1,
+          "nits": 1,
+          "file": "/project/.good-vibes/runs/20261102-090000-stopped-change/review-t1-r2.md"
+        },
+        "started": "2026-11-02T09:00:00Z",
+        "updated": "2026-11-02T09:10:00Z",
+        "elapsed_seconds": 600,
+        "cost_usd": 0.4,
+        "worktree": "/project/.good-vibes/worktrees/stopped-change",
+        "branch": "gv/stopped-change",
+        "terminal": "t20",
+        "resume": "good-vibes implement stopped-change --run 20261102-090000-stopped-change",
+        "roles": [
+          {
+            "role": "worker",
+            "harness": "claude",
+            "model": "claude-sonnet-4-5",
+            "team": ""
+          },
+          {
+            "role": "reviewer-1",
+            "harness": "claude",
+            "model": "claude-opus-4-5",
+            "team": ""
+          }
+        ]
+      }
+    }
+  ]
+}

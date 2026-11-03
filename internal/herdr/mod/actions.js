@@ -1,0 +1,154 @@
+// The panel's action buttons. Run starts a designed change in its own tab;
+// Resume continues a stopped run where its agents are, or in a new tab when
+// the run terminal is gone or busy.
+import { h_flex } from "gpui-base";
+import { hc, notify, run as runCommand, terminals, theme } from "herdr";
+
+/** The buttons a change and its newest run offer, in one row. */
+export function runButtons(change, run) {
+  if (!change) return [];
+  const t = theme();
+  const buttons = [];
+  if (canRun(change, run)) {
+    buttons.push(
+      button(t, `good-vibes-run-${change.slug}`, "Run", true, () => {
+        openTab(change, runArgv(change.slug));
+      }),
+    );
+  }
+  if (canResume(run)) {
+    buttons.push(
+      button(t, `good-vibes-resume-${change.slug}`, "Resume", false, (_e, cx) =>
+        resume(change, run, cx),
+      ),
+    );
+  }
+  buttons.push(...documentButtons(t, change, run));
+  if (!buttons.length) return [];
+  return [h_flex().id("good-vibes-actions").gap(6).mt(2).items_center().children(buttons)];
+}
+
+// canRun reports whether the change is designed and has never run.
+function canRun(change, run) {
+  return !run && change.status === "designed" && Boolean(change.project);
+}
+
+// canResume reports whether the run stopped before finishing. A live run owns
+// its agents, and a done run has nothing left to continue.
+function canResume(run) {
+  if (!run) return false;
+  return run.status === "stopped" || run.status === "failed";
+}
+
+// resume sends the command into the run's own shell when it is idle there, so
+// the resumed process finds the agents that shell started. Otherwise it opens
+// a tab, which also gives the run a fresh home for new agents.
+function resume(change, run, cx) {
+  const terminal = idleShell(run);
+  if (!terminal) {
+    openTab(change, resumeArgv(change, run));
+    return;
+  }
+  const command = run.resume || resumeArgv(change, run).join(" ");
+  cx.spawn(async () => {
+    // hc send pastes the text and submits it with Enter itself.
+    const result = await hc(["send", terminal.address, command]).catch((e) => ({
+      code: 1,
+      stderr: String(e?.message ?? e),
+    }));
+    if (result.code !== 0) {
+      notify({
+        title: `Cannot resume ${change.slug}`,
+        body: (result.stderr || "").trim() || "hc send failed",
+        level: "error",
+      });
+    }
+  });
+}
+
+// idleShell finds the run's own terminal when it is live, sitting at a shell
+// prompt, and not hosting an agent. Exactly then is it safe to type into it.
+function idleShell(run) {
+  if (!run?.terminal) return null;
+  const terminal = (terminals() ?? []).find((it) => it?.address === run.terminal);
+  if (!terminal || terminal.state === "finished") return null;
+  const program = terminal.program ?? {};
+  if (!program.shell || program.agent) return null;
+  const status = terminal.status ?? terminal.report?.state ?? terminal.report?.status;
+  const word = typeof status === "string" ? status : (status?.state ?? null);
+  // A shell reports no status; an agent's stale "done" is not a prompt either.
+  return !word || word === "idle" ? terminal : null;
+}
+
+// openTab starts a run in a tab named for the change. The shell stays after
+// the process exits, which is what lets a later Resume find its agents.
+function openTab(change, argv) {
+  runCommand("tab.new", {
+    name: `gv ${change.slug}`,
+    folder: change.project,
+    argv,
+  });
+}
+
+// DESIGNED lists the statuses that have a design.md on disk.
+const DESIGNED = new Set(["designed", "implementing", "done"]);
+
+// documentButtons opens a change's files in the Document view. Design appears
+// once the change has one; Handoff and Review only once the run wrote them.
+function documentButtons(t, change, run) {
+  const buttons = [];
+  const files = change.files ?? {};
+  if (files.design && DESIGNED.has(change.status)) {
+    buttons.push(documentButton(t, change, "design", "Design", files.design));
+  }
+  if (files.handoff) {
+    buttons.push(documentButton(t, change, "handoff", "Handoff", files.handoff));
+  }
+  if (run?.review?.file) {
+    buttons.push(documentButton(t, change, "review", "Review", run.review.file));
+  }
+  return buttons;
+}
+
+function documentButton(t, change, kind, label, file) {
+  return button(t, `good-vibes-${kind}-${change.slug}`, label, false, () => {
+    runCommand("pane.split", {
+      direction: "right",
+      mod: "good-vibes",
+      props: { file },
+    });
+  });
+}
+
+// runArgv is the command for a change that has never run.
+function runArgv(slug) {
+  return ["good-vibes", "implement", slug];
+}
+
+// resumeArgv splits the feed's exact resume command so the tab runs the same
+// command the CLI prints. The feed's slugs and run ids never hold spaces.
+function resumeArgv(change, run) {
+  const command = String(run?.resume ?? "").trim();
+  if (command) return command.split(/\s+/);
+  return ["good-vibes", "implement", change.slug, "--run", run.id];
+}
+
+function button(t, id, label, primary, onClick) {
+  return h_flex()
+    .id(id)
+    .h(24)
+    .px(9)
+    .flex_none()
+    .items_center()
+    .rounded(6)
+    .border_1()
+    .border_color(primary ? t.solid : t.border)
+    .bg(primary ? t.solid : t.background)
+    .text_color(primary ? t.solid_foreground : t.foreground)
+    .text_size(11)
+    .font_medium()
+    .cursor_pointer()
+    .hover((s) => s.opacity(0.86))
+    .on_click(onClick)
+    .child(label);
+}

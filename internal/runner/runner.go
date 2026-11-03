@@ -53,7 +53,8 @@ type host interface {
 	// get returns one agent by name. A missing agent is not an error.
 	get(ctx context.Context, name string) (agentInfo, bool, error)
 	// start hosts the command as the named agent and returns its first state.
-	start(ctx context.Context, name string, cmd harness.Command, harnessName string) (agentInfo, error)
+	// role is the lane role, for hosts that label an agent by its run role.
+	start(ctx context.Context, name, role string, cmd harness.Command, harnessName string) (agentInfo, error)
 	// prompt submits a turn and waits for the agent to settle or block.
 	prompt(ctx context.Context, name, text string) (agentInfo, error)
 	// wait waits for a working agent to settle or block.
@@ -68,6 +69,9 @@ type Options struct {
 	Worktree string
 	// RunID names the agents, so a resumed process finds its panes.
 	RunID string
+	// Change is the change slug. Agents carry it so a panel can match them to
+	// a run without parsing names.
+	Change string
 	// ParentPane is the pane to split. Empty reads HERDR_PANE_ID.
 	ParentPane string
 	// Split is "right" or "down" for new agent panes.
@@ -255,7 +259,7 @@ func (a *roleAdapter) ensure(ctx context.Context, req harness.Request) (agentInf
 	if err != nil {
 		return agentInfo{}, false, err
 	}
-	info, err = a.runner.host.start(ctx, a.name, start, a.inner.Name())
+	info, err = a.runner.host.start(ctx, a.name, a.role, start, a.inner.Name())
 	if err != nil {
 		return agentInfo{}, false, err
 	}
@@ -429,15 +433,29 @@ func agentNameWith(role, runID, signature string) string {
 	return fmt.Sprintf("gv-%s-%s", prefix, hash)
 }
 
+// roleBaseTeam splits a lane role's trailing "-p<n>" phase marker from its base
+// role. A group lane names its agents "worker-p3" and "reviewer-1-p3" so two
+// teams with the same lineup get separate panes; the base role and team feed
+// both the agent labels and the agent name.
+func roleBaseTeam(role string) (base, team string) {
+	before, after, ok := strings.Cut(role, "-p")
+	if !ok || after == "" {
+		return role, ""
+	}
+	if _, err := strconv.Atoi(after); err != nil {
+		return role, ""
+	}
+	return before, "p" + after
+}
+
 // rolePrefix shortens worker and reviewer roles for an agent name. A trailing
 // "-p<n>" phase marker is kept so two lanes with the same lineup get separate
 // panes.
 func rolePrefix(role string) string {
-	base, suffix := role, ""
-	if before, after, ok := strings.Cut(role, "-p"); ok && after != "" {
-		if _, err := strconv.Atoi(after); err == nil {
-			base, suffix = before, "-p"+after
-		}
+	base, team := roleBaseTeam(role)
+	suffix := ""
+	if team != "" {
+		suffix = "-" + team
 	}
 	if base == "worker" {
 		return "w" + suffix

@@ -119,6 +119,14 @@ func Start(ctx context.Context, opts Options) (*Run, error) {
 	if err != nil {
 		return nil, err
 	}
+	// Remember the app terminal this run reports from, so a panel can resume it
+	// where its agents live. A resume from another terminal keeps the newest.
+	if target := herdr.Detect(opts.Environ); target.Kind == herdr.TargetCore && run.Terminal != target.Terminal {
+		run.Terminal = target.Terminal
+		if err := runs.Save(run); err != nil {
+			return nil, err
+		}
+	}
 	if opts.Resume {
 		applyRunSettings(&opts.Config, run.Settings)
 		// A resume may pick a new count. It wins over the saved setting and is
@@ -324,7 +332,17 @@ func newDisplay(opts Options) herdr.Display {
 	}
 	target := herdr.Detect(opts.Environ)
 	if target.Kind == herdr.TargetCore {
-		return herdr.NewCore(herdr.CoreOptions{Terminal: target.Terminal, Stderr: opts.Stderr})
+		project := opts.ProjectDir
+		if project != "" {
+			if abs, err := filepath.Abs(project); err == nil {
+				project = abs
+			}
+		}
+		return herdr.NewCore(herdr.CoreOptions{
+			Terminal: target.Terminal,
+			Project:  project,
+			Stderr:   opts.Stderr,
+		})
 	}
 	// The legacy reporter is inert without a multiplexer pane, so it also
 	// serves as the display outside Herdr.
@@ -750,6 +768,7 @@ func (r *runner) resolveAdapters(cfg config.Config) error {
 		turns, err := herdrrunner.New(herdrrunner.Options{
 			Worktree: r.worktree.Dir,
 			RunID:    r.run.ID,
+			Change:   r.opts.Slug,
 			Split:    cfg.Implement.HerdrSplit,
 			Environ:  r.opts.Environ,
 			Stderr:   r.opts.Stderr,
@@ -1196,12 +1215,15 @@ func (r *runner) observePhase(kind EventKind, phase change.Phase) {
 // event is the display view of the run.
 func (r *runner) event() herdr.Event {
 	return herdr.Event{
-		Change: r.opts.Slug,
-		Run:    r.run.ID,
-		Mode:   r.run.Profile,
-		Phase:  r.run.Phase,
-		Task:   r.run.Task,
-		Round:  r.run.Round,
+		Change:    r.opts.Slug,
+		Run:       r.run.ID,
+		Mode:      r.run.Profile,
+		Phase:     r.run.Phase,
+		PhaseName: planPhaseName(r.plan, r.run.Phase),
+		Task:      r.run.Task,
+		TaskText:  r.run.TaskText,
+		Round:     r.run.Round,
+		MaxRounds: r.roles.MaxRounds,
 	}
 }
 

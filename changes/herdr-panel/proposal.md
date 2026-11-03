@@ -1,6 +1,6 @@
 ---
 slug: herdr-panel
-status: designed
+status: implementing
 created: "2026-11-03"
 accepted_by:
     - Adam

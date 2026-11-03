@@ -22,6 +22,8 @@ full text. `good-vibes --version` prints the build version, which the release st
 | `good-vibes init [--harness claude] [--site mkdocs\|starlight] [--force]` | Writes `good-vibes.toml`, `AGENTS.md`, the skills, the `changes/` and `docs/` folders, and an optional docs site starter |
 | `good-vibes config show [--origin]` | Prints the merged config, or where each value came from |
 | `good-vibes models [--refresh]` | Lists installed harnesses and their models, with models.dev prices and optional Artificial Analysis scores; `--refresh` ignores the caches |
+| `good-vibes herdr setup [--force]` | Installs the good-vibes mod for the Herdr desktop app, checks it, and sets `herdr.app = "on"` |
+| `good-vibes herdr remove [--force]` | Deletes the mod and sets `herdr.app = "off"` |
 
 `--site` writes generator config that reads the existing `docs/` folder, a GitHub Pages workflow, and the ignore entries
 for the generated site. Existing files are skipped unless `--force` is set. It does not write a landing page or change
@@ -38,6 +40,13 @@ The command prints the source link once at the end. A model with no confident ma
 Artificial Analysis price appears as `AA list` only when models.dev has no provider price. The quality catalog is cached
 beside the other two, and `--refresh` replaces all three.
 
+`herdr setup` writes the bundled mod to `$HERDR_APP_HOME/mods/good-vibes`, or `~/.config/herdr-app/mods/good-vibes` when
+that variable is unset. It later compares the files with a recorded hash of each one, so a mod edited by hand is kept
+unless `--force` is set. `main.js` is written last so the app never reloads a partial mod. When `herdr-app` is on
+`PATH`, the command validates the result with `herdr-app check`; otherwise it prints a note and skips the check.
+`herdr remove` deletes the folder under the same edited-mod rule. Both commands record the choice in `herdr.app`, which
+lives in the user config. See [configuration](config.md#herdr-app).
+
 ## Changes
 
 | Command | What it does |
@@ -48,7 +57,7 @@ beside the other two, and `--refresh` replaces all three.
 | `good-vibes implement <slug> [--style session\|orchestrated] [--profile <name>] [--harness <name>] [--worker <agent>] [--reviewer <agent>] [--no-reviewers] [--max-rounds <n>] [--teams <n>] [--ui auto\|dashboard\|plain] [--no-pick] [--pick-phases] [--resume] [--run <id>] [--print]` | Starts one session or an orchestrated run |
 | `good-vibes commit <slug> [--per task\|phase\|squash] [--sign] [--merge\|--checkout]` | Turns a run's checkpoints into real commits |
 | `good-vibes sign <slug>` | Replays a run's commits with signing on |
-| `good-vibes status [slug]` | Lists active changes, or shows one change's detail |
+| `good-vibes status [slug] [--json]` | Lists active changes, or shows one change's detail; `--json` prints the panel feed with runs and roles |
 | `good-vibes watch [slug] [--run <id>] [--once]` | Shows a live, read-only dashboard for one run |
 | `good-vibes check [slug] [--fast]` | Validates changes and docs; exits non-zero on errors |
 | `good-vibes done <slug> [--force]` | Writes the ADR from the proposal and close-out, then deletes the change folder |
@@ -64,6 +73,43 @@ into `HEAD`.
 profile, worker and reviewers, saved roster, stop reason, resume or landing command, worktree, and the design's next
 task. In a parallel group it adds the tasks the unlanded lanes have approved to the design's done count and lists each
 lane's phase, task, and round.
+
+`status --json` prints the machine-readable feed the Herdr panel reads, and `status <slug> --json` prints the same
+document with one change. The document has a schema `version`, the absolute `project` path, and a `changes` list. Each
+change carries its title, lifecycle status, whether it is accepted, task progress overall and per phase, absolute paths
+for the proposal, design, and latest handoff, and its newest run. A change that cannot be read carries an `error` string
+and does not fail the command. Paths are absolute so a reader never joins paths. `version` changes on any breaking
+change and a reader must refuse a version it does not know.
+
+```json
+{
+  "version": 1,
+  "project": "/abs/project",
+  "changes": [{
+    "slug": "herdr-panel", "title": "A good-vibes panel", "status": "implementing",
+    "accepted": true, "tasks_done": 5, "tasks_total": 12,
+    "phases": [{"number": 1, "name": "Phase 1: Feed", "tasks_done": 2, "tasks_total": 2}],
+    "files": {"proposal": "/abs/proposal.md", "design": "/abs/design.md", "handoff": null},
+    "run": {
+      "id": "20261102-150405-herdr-panel", "status": "running", "stop_reason": "",
+      "pending": "", "phase": 1, "phase_name": "Phase 1: Feed", "task": 1,
+      "task_text": "Add the feed", "round": 1, "max_rounds": 2, "verify": "passed",
+      "review": {"reviewer": "claude:top", "verdict": "approve", "blockers": 0,
+                 "nits": 1, "file": "/abs/review.md"},
+      "started": "2026-11-02T15:04:05Z", "updated": "2026-11-02T15:20:00Z",
+      "elapsed_seconds": 955, "cost_usd": 0.42,
+      "worktree": "/abs/worktree", "branch": "gv/herdr-panel", "terminal": "t16",
+      "resume": "good-vibes implement herdr-panel --run 20261102-150405-herdr-panel",
+      "roles": [{"role": "worker", "harness": "claude", "model": "sonnet", "team": "p1"}]
+    }
+  }]
+}
+```
+
+A run's `review` is null until a reviewer writes a verdict, `cost_usd` is null when no harness reported spend, and
+`terminal` is null outside the Herdr desktop app. In a parallel group `roles` holds one entry per agent slot per lane:
+`role` is always the base role (`worker`, `reviewer-1`) and `team` is the lane's phase marker (`p3`). `resume` is the
+exact command that continues the run.
 
 `implement` runs the next phase with an unfinished task. On a terminal it opens a start screen first: the phase, its
 tasks, the latest handoff, and the run style. You can run one interactive session, use the current orchestrated config,

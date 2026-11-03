@@ -31,6 +31,7 @@ type Config struct {
 	Change         ChangeConfig             `toml:"change"`
 	Flow           FlowConfig               `toml:"flow"`
 	Quality        QualityConfig            `toml:"quality"`
+	Herdr          HerdrConfig              `toml:"herdr"`
 	Docs           DocsConfig               `toml:"docs"`
 	Harness        map[string]HarnessConfig `toml:"harness"`
 	Implement      ImplementConfig          `toml:"implement"`
@@ -46,6 +47,13 @@ type QualityConfig struct {
 // printed by `config show`.
 func RedactedKey(key string) bool {
 	return key == "quality.api_key"
+}
+
+// HerdrConfig controls the native Herdr desktop app setup.
+type HerdrConfig struct {
+	// App is "ask", "on", or "off". Ask offers the setup once inside the app;
+	// on keeps it installed and current; off never asks.
+	App string `toml:"app"`
 }
 
 // ImplementConfig controls orchestrated runs.
@@ -169,6 +177,9 @@ const (
 
 // Runners decide how a harness turn runs.
 const (
+	// RunnerAuto picks herdr inside the desktop app with setup on, else
+	// headless. The CLI resolves it before a run starts.
+	RunnerAuto = "auto"
 	// RunnerHeadless spawns a child process per turn.
 	RunnerHeadless = "headless"
 	// RunnerHerdr runs each agent in a Herdr pane.
@@ -179,6 +190,14 @@ const (
 const (
 	HerdrSplitRight = "right"
 	HerdrSplitDown  = "down"
+)
+
+// Herdr app setup modes. Ask offers the native setup once inside the app, on
+// keeps it installed and current, and off never asks.
+const (
+	HerdrAppAsk = "ask"
+	HerdrAppOn  = "on"
+	HerdrAppOff = "off"
 )
 
 // UI modes for the implement flow.
@@ -811,10 +830,11 @@ func (c Config) Validate() error {
 		return errors.New("implement.teams must be at least 1")
 	}
 	switch c.Implement.Runner {
-	case RunnerHeadless, RunnerHerdr:
+	case RunnerAuto, RunnerHeadless, RunnerHerdr:
 	default:
 		return fmt.Errorf(
-			"implement.runner must be %s or %s, got %q",
+			"implement.runner must be %s, %s, or %s, got %q",
+			RunnerAuto,
 			RunnerHeadless,
 			RunnerHerdr,
 			c.Implement.Runner,
@@ -841,6 +861,17 @@ func (c Config) Validate() error {
 			c.Implement.HerdrSplit,
 		)
 	}
+	switch c.Herdr.App {
+	case HerdrAppAsk, HerdrAppOn, HerdrAppOff:
+	default:
+		return fmt.Errorf(
+			"herdr.app must be %s, %s, or %s, got %q",
+			HerdrAppAsk,
+			HerdrAppOn,
+			HerdrAppOff,
+			c.Herdr.App,
+		)
+	}
 	for _, duration := range []struct {
 		key   string
 		value string
@@ -848,15 +879,8 @@ func (c Config) Validate() error {
 		{key: "implement.call_timeout", value: c.Implement.CallTimeout},
 		{key: "implement.max_run_duration", value: c.Implement.MaxRunDuration},
 	} {
-		if duration.value == "" {
-			continue
-		}
-		parsed, err := time.ParseDuration(duration.value)
-		if err != nil {
-			return fmt.Errorf("%s %q is not a duration, for example 30m", duration.key, duration.value)
-		}
-		if parsed < 0 {
-			return fmt.Errorf("%s must not be negative", duration.key)
+		if err := validateDuration(duration.key, duration.value); err != nil {
+			return err
 		}
 	}
 	if err := c.validateProfiles(); err != nil {
@@ -909,6 +933,22 @@ func (c Config) Validate() error {
 		if err := validateProjectPath("docs.nav", c.Docs.Nav); err != nil {
 			return err
 		}
+	}
+	return nil
+}
+
+// validateDuration checks an optional Go duration setting. An empty value is
+// left unset.
+func validateDuration(key, value string) error {
+	if value == "" {
+		return nil
+	}
+	parsed, err := time.ParseDuration(value)
+	if err != nil {
+		return fmt.Errorf("%s %q is not a duration, for example 30m", key, value)
+	}
+	if parsed < 0 {
+		return fmt.Errorf("%s must not be negative", key)
 	}
 	return nil
 }

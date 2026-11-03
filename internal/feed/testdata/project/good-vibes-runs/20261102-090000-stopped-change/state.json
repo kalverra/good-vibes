@@ -1,0 +1,50 @@
+{
+  "id": "20261102-090000-stopped-change",
+  "slug": "stopped-change",
+  "profile": "fast",
+  "settings": {
+    "reviewer_session": "task",
+    "prompts": {}
+  },
+  "roles": {
+    "worker": {
+      "harness": "claude",
+      "model": "claude-sonnet-4-5"
+    },
+    "reviewers": [
+      {
+        "harness": "claude",
+        "model": "claude-opus-4-5"
+      }
+    ],
+    "max_rounds": 2
+  },
+  "status": "stopped",
+  "stop_reason": "worker is blocked",
+  "branch": "gv/stopped-change",
+  "worktree": "{{project}}/.good-vibes/worktrees/stopped-change",
+  "base": "bbbb2222",
+  "started": "2026-11-02T09:00:00Z",
+  "updated": "2026-11-02T09:10:00Z",
+  "phase": 1,
+  "task": 2,
+  "task_text": "Add the worker",
+  "round": 2,
+  "verify": "failed: worker is blocked",
+  "sessions": {},
+  "pending": "worker",
+  "terminal": "t20",
+  "checkpoints": [
+    {
+      "name": "task-1",
+      "phase": 1,
+      "phase_name": "Phase 1: Queue",
+      "task": 1,
+      "message": "Add the table",
+      "duration_ms": 60000,
+      "cost_usd": 0.4,
+      "has_cost": true,
+      "at": "2026-11-02T09:05:00Z"
+    }
+  ]
+}
