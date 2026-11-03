@@ -381,6 +381,37 @@ func TestRunApprovesEveryTask(t *testing.T) {
 	assert.Contains(t, strings.Join(names, ","), "review-t1-r1-1.md")
 }
 
+func TestRunIncludesReviewContext(t *testing.T) {
+	t.Parallel()
+	dir, cfg := newRunProject(t)
+	require.NoError(t, fsx.WriteFile(
+		filepath.Join(dir, "standards.md"),
+		[]byte("# Universal rules\n\nName the rule in every finding.\n"),
+	))
+	cfg.Implement.ReviewContext = []string{"standards.md"}
+	fake := &fakeHarness{}
+
+	run, output, err := startRun(t, dir, cfg, fake, false)
+	require.NoError(t, err, output)
+	assert.Equal(t, orchestrate.Done, run.Status)
+
+	fake.mu.Lock()
+	defer fake.mu.Unlock()
+	require.NotEmpty(t, fake.reviewerRequests)
+	taskReviews := 0
+	handoffReviews := 0
+	for _, req := range fake.reviewerRequests {
+		assert.Contains(t, req.Prompt, "Name the rule in every finding.")
+		if strings.HasPrefix(req.Prompt, "# Review the phase") {
+			handoffReviews++
+		} else {
+			taskReviews++
+		}
+	}
+	assert.Positive(t, taskReviews)
+	assert.Positive(t, handoffReviews)
+}
+
 func TestRunBlockerThenApprove(t *testing.T) {
 	t.Parallel()
 	dir, cfg := newRunProject(t)

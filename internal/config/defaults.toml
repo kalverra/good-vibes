@@ -58,6 +58,19 @@ verify = []
 # probes them; the ignore list only hides choices.
 # ignore_harnesses = []
 #
+# Files whose contents every reviewer prompt includes, for example a universal
+# coding-standards file. Set this in the user config to apply it to every
+# project. Relative paths resolve from the project root; "~/" means your home
+# directory.
+# review_context = []
+#
+# Replacement reviewer prompt templates. Empty uses the embedded default.
+# Templates receive the prompt fields plus .Context, the joined review_context
+# files.
+# [implement.prompts]
+# reviewer = ""
+# handoff_reviewer = ""
+#
 # Custom modes extend a preset one level. Fields replace the preset's, and a
 # reviewers list replaces the whole list. A role is "harness", "harness:tier",
 # or "harness@model".

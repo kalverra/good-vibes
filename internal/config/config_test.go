@@ -170,6 +170,38 @@ ignore = ["claude-opus-4-1", "claude-sonnet-4-5"]
 	assert.Equal(t, config.LayerProject, got.Origins["harness.claude.ignore"].Layer)
 }
 
+func TestLoadReviewPromptSettings(t *testing.T) {
+	t.Parallel()
+	dir := t.TempDir()
+	write(t, filepath.Join(dir, config.ProjectFile), `
+[implement]
+review_context = ["docs/standards.md", "~/universal.md"]
+
+[implement.prompts]
+reviewer = "prompts/reviewer.md"
+handoff_reviewer = "prompts/handoff-reviewer.md"
+`)
+
+	got := load(t, config.Options{Dir: dir, UserConfigPath: filepath.Join(dir, "absent.toml")})
+
+	assert.Equal(t, []string{"docs/standards.md", "~/universal.md"}, got.Config.Implement.ReviewContext)
+	assert.Equal(t, "prompts/reviewer.md", got.Config.Implement.Prompts.Reviewer)
+	assert.Equal(t, "prompts/handoff-reviewer.md", got.Config.Implement.Prompts.HandoffReviewer)
+	assert.Equal(t, config.LayerProject, got.Origins["implement.review_context"].Layer)
+	assert.Equal(t, config.LayerProject, got.Origins["implement.prompts.reviewer"].Layer)
+}
+
+func TestLoadRejectsBlankReviewContext(t *testing.T) {
+	t.Parallel()
+	dir := t.TempDir()
+	write(t, filepath.Join(dir, config.ProjectFile), "[implement]\nreview_context = [\"\"]\n")
+
+	_, err := config.Load(config.Options{Dir: dir, UserConfigPath: filepath.Join(dir, "absent.toml")})
+
+	require.Error(t, err)
+	assert.Contains(t, err.Error(), "implement.review_context must not contain an empty entry")
+}
+
 func TestLoadRejectsUnknownIgnoredHarness(t *testing.T) {
 	t.Parallel()
 	dir := t.TempDir()

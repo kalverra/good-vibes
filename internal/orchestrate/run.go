@@ -239,6 +239,7 @@ type runner struct {
 	maxDuration time.Duration
 	lastVerify  VerifyResult
 	display     herdr.Display
+	prompts     promptSet
 
 	// plan is the TODO as the runner last saw it, attached to every event.
 	plan []PlanPhase
@@ -272,6 +273,11 @@ func (r *runner) setup(repo *gitx.Repo, resume bool) error {
 	cfg := r.opts.Config
 	r.callTimeout = parseDuration(cfg.Implement.CallTimeout)
 	r.maxDuration = parseDuration(cfg.Implement.MaxRunDuration)
+	prompts, err := loadReviewPrompts(cfg, r.opts.ProjectDir)
+	if err != nil {
+		return err
+	}
+	r.prompts = prompts
 
 	if resume {
 		if r.run.Worktree == "" || r.run.Branch == "" || r.run.Base == "" {

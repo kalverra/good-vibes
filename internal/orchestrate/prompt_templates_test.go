@@ -1,0 +1,149 @@
+package orchestrate
+
+import (
+	"path/filepath"
+	"testing"
+
+	"github.com/stretchr/testify/assert"
+	"github.com/stretchr/testify/require"
+
+	"github.com/kalverra/good-vibes/internal/change"
+	"github.com/kalverra/good-vibes/internal/config"
+	"github.com/kalverra/good-vibes/internal/fsx"
+)
+
+func TestLoadReviewPromptsReadsContext(t *testing.T) {
+	t.Parallel()
+	dir := t.TempDir()
+	require.NoError(t, fsx.WriteFile(filepath.Join(dir, "standards.md"), []byte(`---
+name: coding-standards
+description: Universal rules.
+---
+
+# Universal rules
+
+Name the rule in every finding.
+`)))
+	cfg := config.Config{Implement: config.ImplementConfig{
+		ReviewContext: []string{"standards.md"},
+	}}
+
+	prompts, err := loadReviewPrompts(cfg, dir)
+	require.NoError(t, err)
+	assert.Contains(t, prompts.context, "# Universal rules")
+	assert.NotContains(t, prompts.context, "name: coding-standards")
+
+	reviewer, err := renderPrompt(prompts.reviewer, reviewerPrompt{
+		Slug:        "rate-limit-api",
+		Mode:        "balanced",
+		Reviewer:    "claude:top",
+		Number:      1,
+		Task:        "First task",
+		Diff:        "+package main",
+		Verify:      "ok",
+		Proposal:    "# Proposal",
+		Design:      "# Design",
+		VerdictPath: "/tmp/review.md",
+		Context:     prompts.context,
+	})
+	require.NoError(t, err)
+	assert.Contains(t, reviewer, "## Review standards")
+	assert.Contains(t, reviewer, "Name the rule in every finding.")
+	assert.NotContains(t, reviewer, "description: Universal rules.")
+
+	handoff, err := renderPrompt(prompts.handoff, handoffReviewPrompt{
+		Slug:        "rate-limit-api",
+		Mode:        "balanced",
+		Reviewer:    "claude:top",
+		Number:      1,
+		Phase:       phaseOne(),
+		Proposal:    "# Proposal",
+		Design:      "# Design",
+		Handoff:     "# Phase 1 handoff",
+		VerdictPath: "/tmp/handoff.md",
+		Context:     prompts.context,
+	})
+	require.NoError(t, err)
+	assert.Contains(t, handoff, "## Review standards")
+	assert.Contains(t, handoff, "Name the rule in every finding.")
+}
+
+func TestLoadReviewPromptsUsesOverride(t *testing.T) {
+	t.Parallel()
+	dir := t.TempDir()
+	require.NoError(t, fsx.WriteFile(filepath.Join(dir, "review.md"), []byte(
+		"# Custom review of {{.Task}}\n\n{{.Context}}\n",
+	)))
+	cfg := config.Config{Implement: config.ImplementConfig{
+		ReviewContext: []string{"standards.md"},
+		Prompts:       config.PromptConfig{Reviewer: "review.md"},
+	}}
+	require.NoError(t, fsx.WriteFile(filepath.Join(dir, "standards.md"), []byte("Apply the rules.\n")))
+
+	prompts, err := loadReviewPrompts(cfg, dir)
+	require.NoError(t, err)
+	reviewer, err := renderPrompt(prompts.reviewer, reviewerPrompt{Task: "First task", Context: prompts.context})
+	require.NoError(t, err)
+	assert.Contains(t, reviewer, "# Custom review of First task")
+	assert.Contains(t, reviewer, "Apply the rules.")
+}
+
+func TestLoadReviewPromptsRejectsOverrideWithoutContext(t *testing.T) {
+	t.Parallel()
+	dir := t.TempDir()
+	require.NoError(t, fsx.WriteFile(filepath.Join(dir, "review.md"), []byte("# Custom review of {{.Task}}\n")))
+	cfg := config.Config{Implement: config.ImplementConfig{
+		ReviewContext: []string{"standards.md"},
+		Prompts:       config.PromptConfig{Reviewer: "review.md"},
+	}}
+	require.NoError(t, fsx.WriteFile(filepath.Join(dir, "standards.md"), []byte("Apply the rules.\n")))
+
+	_, err := loadReviewPrompts(cfg, dir)
+
+	require.Error(t, err)
+	assert.Contains(t, err.Error(), "implement.prompts.reviewer")
+	assert.Contains(t, err.Error(), ".Context")
+}
+
+func TestLoadPromptTemplateRejectsBadTemplate(t *testing.T) {
+	t.Parallel()
+	dir := t.TempDir()
+	require.NoError(t, fsx.WriteFile(filepath.Join(dir, "review.md"), []byte("# Broken {{.Task\n")))
+
+	_, _, err := loadPromptTemplate(reviewerTemplate, "review.md", dir)
+
+	require.Error(t, err)
+	assert.Contains(t, err.Error(), "parse")
+}
+
+func TestRenderPromptReportsMissingField(t *testing.T) {
+	t.Parallel()
+	tmpl, _, err := loadPromptTemplate(reviewerTemplate, "", t.TempDir())
+	require.NoError(t, err)
+
+	_, err = renderPrompt(tmpl, struct{ Task string }{Task: "First task"})
+
+	require.Error(t, err)
+	assert.Contains(t, err.Error(), "render")
+}
+
+func TestDefaultHandoffReviewTemplate(t *testing.T) {
+	t.Parallel()
+	tmpl, _, err := loadPromptTemplate(handoffReviewerTemplate, "", t.TempDir())
+	require.NoError(t, err)
+	handoff, err := renderPrompt(tmpl, handoffReviewPrompt{
+		Slug:        "rate-limit-api",
+		Mode:        "balanced",
+		Reviewer:    "claude:top",
+		Number:      1,
+		Phase:       change.Phase{Number: 2, Name: "API"},
+		Proposal:    "# Proposal",
+		Design:      "# Design",
+		Handoff:     "- Done: storage",
+		VerdictPath: "/tmp/handoff.md",
+	})
+	require.NoError(t, err)
+	assert.Contains(t, handoff, "# Review the phase 2 handoff")
+	assert.Contains(t, handoff, "verdict: approve")
+	assert.Contains(t, handoff, "/tmp/handoff.md")
+}

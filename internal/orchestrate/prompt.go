@@ -96,54 +96,8 @@ type reviewerPrompt struct {
 	Proposal    string
 	Design      string
 	VerdictPath string
-}
-
-// renderReviewer builds a reviewer's task prompt. The reviewer is read-only in
-// the project; its only write target is the verdict file.
-func renderReviewer(p reviewerPrompt) string {
-	var b strings.Builder
-	fmt.Fprintf(&b, "# Review task: %s\n\n", p.Task)
-	fmt.Fprintf(
-		&b,
-		"You are reviewer %d (%s) for the change %q, mode %s.\n",
-		p.Number,
-		p.Reviewer,
-		p.Slug,
-		p.Mode,
-	)
-	b.WriteString("You may read files in the worktree. Do not change project files.\n")
-	b.WriteString("Your only write is the verdict file below.\n\n")
-
-	b.WriteString("## Verify output\n\n```text\n")
-	b.WriteString(strings.TrimSpace(p.Verify))
-	b.WriteString("\n```\n\n")
-
-	if strings.TrimSpace(p.Diff) == "" {
-		b.WriteString("## Diff\n\nNo changes since the last approved checkpoint.\n")
-	} else {
-		b.WriteString("## Diff since the last approved checkpoint\n\n```diff\n")
-		b.WriteString(strings.TrimSpace(p.Diff))
-		b.WriteString("\n```\n")
-	}
-
-	b.WriteString("\n## Proposal\n\n")
-	b.WriteString(strings.TrimSpace(p.Proposal))
-	b.WriteString("\n\n## Design\n\n")
-	b.WriteString(strings.TrimSpace(p.Design))
-
-	b.WriteString("\n\n## Verdict\n\n")
-	fmt.Fprintf(&b, "Write exactly this file and nothing else: %s\n\n", p.VerdictPath)
-	b.WriteString("Its front matter must be:\n\n```yaml\n---\n")
-	fmt.Fprintf(&b, "verdict: approve\nreviewer: %s\n", p.Reviewer)
-	b.WriteString("---\n```\n\n")
-	b.WriteString("Use `verdict: changes` when the task is not done. Then add one line per finding:\n\n")
-	b.WriteString("```markdown\n## Findings\n\n")
-	b.WriteString("- blocker: what is wrong and where\n")
-	b.WriteString("- nit: optional improvement\n")
-	b.WriteString("```\n\n")
-	b.WriteString("Only blockers send the task back. A nit is recorded for the phase handoff.\n")
-	b.WriteString("If there is nothing to change, use `verdict: approve` with no findings.\n")
-	return b.String()
+	// Context is the joined review context files from config.
+	Context string
 }
 
 // handoffPrompt is the context for the worker's phase-end turn.
@@ -207,32 +161,6 @@ type handoffReviewPrompt struct {
 	Design      string
 	Handoff     string
 	VerdictPath string
-}
-
-// renderHandoffReview builds the short handoff check.
-func renderHandoffReview(p handoffReviewPrompt) string {
-	var b strings.Builder
-	fmt.Fprintf(&b, "# Review the phase %d handoff\n\n", p.Phase.Number)
-	fmt.Fprintf(
-		&b,
-		"You are reviewer %d (%s) for the change %q, mode %s.\n",
-		p.Number,
-		p.Reviewer,
-		p.Slug,
-		p.Mode,
-	)
-	b.WriteString("Check that the handoff is accurate, specific, and names real deviations.\n")
-	b.WriteString("Do not change project files. Your only write is the verdict file.\n\n")
-
-	b.WriteString("## Handoff\n\n")
-	b.WriteString(strings.TrimSpace(p.Handoff))
-	b.WriteString("\n\n## Proposal\n\n")
-	b.WriteString(strings.TrimSpace(p.Proposal))
-	b.WriteString("\n\n## Design\n\n")
-	b.WriteString(strings.TrimSpace(p.Design))
-	b.WriteString("\n\n## Verdict\n\n")
-	fmt.Fprintf(&b, "Write exactly this file: %s\n\n", p.VerdictPath)
-	b.WriteString("Front matter is `verdict: approve` or `verdict: changes`, plus `reviewer:`.\n")
-	b.WriteString("Use `- blocker:` for a claim that is wrong or missing, and `- nit:` for style.\n")
-	return b.String()
+	// Context is the joined review context files from config.
+	Context string
 }

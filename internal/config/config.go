@@ -75,8 +75,19 @@ type ImplementConfig struct {
 	Verify []string `toml:"verify"`
 	// IgnoreHarnesses hides harnesses from discovery and the pickers.
 	IgnoreHarnesses []string `toml:"ignore_harnesses"`
+	// ReviewContext names files whose contents every reviewer prompt includes.
+	ReviewContext []string `toml:"review_context"`
+	// Prompts names replacement reviewer prompt templates.
+	Prompts PromptConfig `toml:"prompts"`
 	// Modes defines custom modes that extend a preset.
 	Modes map[string]ModeConfig `toml:"modes"`
+}
+
+// PromptConfig names replacement prompt templates. An empty value uses the
+// embedded default.
+type PromptConfig struct {
+	Reviewer        string `toml:"reviewer"`
+	HandoffReviewer string `toml:"handoff_reviewer"`
 }
 
 // ModeConfig is one custom mode. Fields set here replace the preset's.
@@ -657,6 +668,9 @@ func (c Config) Validate() error {
 		}
 	}
 	if err := validateHarnessIgnores(c.Implement.IgnoreHarnesses); err != nil {
+		return err
+	}
+	if err := validateIgnores("implement.review_context", c.Implement.ReviewContext); err != nil {
 		return err
 	}
 	for _, name := range sortedHarnessNames(c.Harness) {

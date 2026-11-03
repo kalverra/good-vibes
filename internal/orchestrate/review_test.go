@@ -153,7 +153,9 @@ func TestRenderWorkerAndReviewer(t *testing.T) {
 	assert.Contains(t, worker, "Traffic spikes.")
 	assert.Contains(t, worker, "phase notes")
 
-	reviewer := renderReviewer(reviewerPrompt{
+	tmpl, _, err := loadPromptTemplate(reviewerTemplate, "", t.TempDir())
+	require.NoError(t, err)
+	reviewer, err := renderPrompt(tmpl, reviewerPrompt{
 		Slug:        "rate-limit-api",
 		Mode:        "balanced",
 		Reviewer:    "claude:top",
@@ -164,7 +166,9 @@ func TestRenderWorkerAndReviewer(t *testing.T) {
 		Proposal:    "# Rate limit the API\n\n## Context\n\nTraffic spikes.\n",
 		Design:      "# Design\n\n## TODO\n",
 		VerdictPath: "/tmp/review.md",
+		Context:     "Name the rule in every finding.",
 	})
+	require.NoError(t, err)
 	assert.Contains(t, reviewer, "# Review task: First task")
 	assert.Contains(t, reviewer, "reviewer 1 (claude:top)")
 	assert.Contains(t, reviewer, "Traffic spikes.")
@@ -173,6 +177,7 @@ func TestRenderWorkerAndReviewer(t *testing.T) {
 	assert.Contains(t, reviewer, "/tmp/review.md")
 	assert.Contains(t, reviewer, "verdict: approve")
 	assert.Contains(t, reviewer, "blocker")
+	assert.Contains(t, reviewer, "Name the rule in every finding.")
 }
 
 func phaseOne() change.Phase {

@@ -86,15 +86,27 @@ A run works one task at a time:
 2. The worker implements the task. Its prompt carries the proposal, design, task context, and latest handoff.
 3. The binary un-ticks boxes the worker ticked and moves back a branch the worker committed to.
 4. It runs the `implement.verify` commands. A failure goes back to the worker as feedback and counts as a round.
-5. Reviewers evaluate the task against the proposal, design, diff since the last checkpoint, and verification output,
-   then write a verdict file in the worktree. The binary copies it to `.good-vibes/runs/<id>/` in the project. Only
-   `blocker` findings send the task back; `nit` findings are saved for the handoff.
+5. Reviewers evaluate the task against the proposal, design, diff since the last checkpoint, verification output, and
+   any configured review context, then write a verdict file in the worktree. The binary copies it to
+   `.good-vibes/runs/<id>/` in the project. Only `blocker` findings send the task back; `nit` findings are saved for the
+   handoff.
 6. On approval the binary ticks the box and writes a checkpoint.
 
 A task that reaches `max_rounds` stops the run with a reason. The state lives in `.good-vibes/runs/<id>/state.json`, so
 a resume continues from the same task, with the feedback from the last attempt. `--resume` takes the newest run for the
 change; `--run <id>` picks one when several exist. `status` and the stop reason print the run id and the command that
 continues it.
+
+### Reviewer prompts
+
+Reviewers get the proposal, design, diff, and verification output. `implement.review_context` adds your own standards to
+every task and handoff review; set it in the user config to use the same file everywhere. The files are read once at
+start, front matter is dropped, and a missing file stops the run.
+
+`implement.prompts.reviewer` and `implement.prompts.handoff_reviewer` replace the prompt templates. They receive the
+prompt fields plus `.Context`; an override must render `.Context` when review context is set. An override that drops the
+verdict instructions makes reviewers write no usable verdict, which sends the task back. See
+[configuration](../reference/config.md#reviewer-standards-and-prompts).
 
 ## What the binary owns
 

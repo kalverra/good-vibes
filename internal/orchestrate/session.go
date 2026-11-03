@@ -218,6 +218,22 @@ func (r *runner) review(
 		name := fmt.Sprintf("review-t%d-r%d-%d.md", global, r.run.Round, i+1)
 		path := filepath.Join(r.worktree.Dir, ".good-vibes", "runs", r.run.ID, name)
 		_ = os.Remove(path)
+		prompt, err := renderPrompt(r.prompts.reviewer, reviewerPrompt{
+			Slug:        r.opts.Slug,
+			Mode:        r.mode.Name,
+			Reviewer:    role.String(),
+			Number:      i + 1,
+			Task:        task.Text,
+			Diff:        diff,
+			Verify:      verification.Output,
+			Proposal:    proposalBody,
+			Design:      designBody,
+			VerdictPath: path,
+			Context:     r.prompts.context,
+		})
+		if err != nil {
+			return nil, r.stop(err.Error())
+		}
 		turns = append(turns, reviewerTurn{
 			adapter:     adapter,
 			reviewer:    role.String(),
@@ -227,19 +243,8 @@ func (r *runner) review(
 			archivePath: filepath.Join(r.runs.Dir(r.run.ID), name),
 			sessionKey:  r.reviewerSessionKey(i),
 			logName:     fmt.Sprintf("review-p%d-t%d-r%d-%d.log", r.run.Phase, global, r.run.Round, i+1),
-			prompt: renderReviewer(reviewerPrompt{
-				Slug:        r.opts.Slug,
-				Mode:        r.mode.Name,
-				Reviewer:    role.String(),
-				Number:      i + 1,
-				Task:        task.Text,
-				Diff:        diff,
-				Verify:      verification.Output,
-				Proposal:    proposalBody,
-				Design:      designBody,
-				VerdictPath: path,
-			}),
-			model: modelFor(r.opts.Config, role),
+			prompt:      prompt,
+			model:       modelFor(r.opts.Config, role),
 		})
 	}
 	verdicts, err := r.runReviewers(ctx, turns)
@@ -278,6 +283,21 @@ func (r *runner) reviewHandoff(
 		name := fmt.Sprintf("handoff-p%d-%d.md", phase.Number, i+1)
 		path := filepath.Join(r.worktree.Dir, ".good-vibes", "runs", r.run.ID, name)
 		_ = os.Remove(path)
+		prompt, err := renderPrompt(r.prompts.handoff, handoffReviewPrompt{
+			Slug:        r.opts.Slug,
+			Mode:        r.mode.Name,
+			Reviewer:    role.String(),
+			Number:      i + 1,
+			Phase:       phase,
+			Proposal:    proposalBody,
+			Design:      designBody,
+			Handoff:     handoff,
+			VerdictPath: path,
+			Context:     r.prompts.context,
+		})
+		if err != nil {
+			return nil, r.stop(err.Error())
+		}
 		turns = append(turns, reviewerTurn{
 			adapter:     adapter,
 			reviewer:    role.String(),
@@ -287,18 +307,8 @@ func (r *runner) reviewHandoff(
 			archivePath: filepath.Join(r.runs.Dir(r.run.ID), name),
 			sessionKey:  r.reviewerSessionKey(i),
 			logName:     fmt.Sprintf("handoff-review-p%d-%d.log", phase.Number, i+1),
-			prompt: renderHandoffReview(handoffReviewPrompt{
-				Slug:        r.opts.Slug,
-				Mode:        r.mode.Name,
-				Reviewer:    role.String(),
-				Number:      i + 1,
-				Phase:       phase,
-				Proposal:    proposalBody,
-				Design:      designBody,
-				Handoff:     handoff,
-				VerdictPath: path,
-			}),
-			model: modelFor(r.opts.Config, role),
+			prompt:      prompt,
+			model:       modelFor(r.opts.Config, role),
 		})
 	}
 	verdicts, err := r.runReviewers(ctx, turns)

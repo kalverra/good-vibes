@@ -33,6 +33,7 @@
 - [Show phase and task progress in the live run view](decisions/phase-progress-view.md): Give the dashboard the design's phase and task plan up front, then keep it current from the run events it already receives.
 - [Set every phase's agents before a run starts](decisions/phase-roster.md): Turn the start screen's single lineup into a phase roster.
 - [Release pipeline and Homebrew tap](decisions/release-pipeline.md): Add a goreleaser config and a tag-triggered GitHub Actions workflow.
+- [Make reviewer prompts templated and add review context](decisions/reviewer-prompt-templates.md): Move the two reviewer prompts out of Go strings and into embedded `text/template` files, following the pattern in `internal/templates`.
 - [Run state, worktrees, and checkpoints](decisions/run-checkpoints.md): Add a run state file under `.good-vibes/runs/<id>/state.json` that records the change, mode, branch, worktree, position, sessions, and checkpoints.
 - [Stop two runs from driving one change](decisions/run-lock.md): Give each run an exclusive claim on its change for as long as a process drives it.
 - [Choose which run to resume](decisions/run-select.md): Let a person resume a named run, and keep the current newest-run behavior when they do not name one.

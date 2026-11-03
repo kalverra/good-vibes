@@ -47,6 +47,9 @@ already uses the XDG path, and Windows uses `%AppData%\good-vibes\config.toml`.
 | `implement.max_run_duration` | `0s` | Limit for a whole run; `0s` means none |
 | `implement.verify` | `[]` | Shell commands the binary runs after each worker turn |
 | `implement.ignore_harnesses` | `[]` | Harnesses hidden from the picker and `models` |
+| `implement.review_context` | `[]` | Files whose contents every reviewer prompt includes |
+| `implement.prompts.reviewer` | `""` | Replacement task-review prompt template |
+| `implement.prompts.handoff_reviewer` | `""` | Replacement handoff-review prompt template |
 | `implement.modes.<name>.*` | | Custom modes: `extends`, `worker`, `reviewers`, `max_rounds` |
 | `flow.require_accept` | `false` | Require `accepted_by` and `accepted_at` before design; `accepted_in` is optional |
 | `quality.api_key` | `""` | Artificial Analysis API key for quality and speed data; empty turns the source off |
@@ -102,6 +105,28 @@ conversations for the changed roles. A resume without a saved roster keeps the o
 `permissions = "yolo"` skips the worker's harness permission checks and prints a warning; reviewers are always reset if
 they change the worktree. `call_timeout` bounds one turn and stops the run on expiry; `max_run_duration` bounds the
 whole run. Both stop resumably.
+
+### Reviewer standards and prompts
+
+`review_context` adds your own rules to every task and handoff review. Put it in the user config to apply the same
+standards to every project:
+
+```toml
+[implement]
+review_context = ["~/Projects/agents/skills/coding-standards/SKILL.md"]
+```
+
+Relative paths resolve from the project root; `~/` means your home directory. The files are read once when a run starts.
+A missing file stops the run instead of reviewing without the standards. YAML front matter is dropped, so a skill file
+contributes its body only.
+
+A project-level `review_context` replaces the user-level list rather than adding to it, because every config list works
+that way. Repeat the universal file in the project list if you need both.
+
+To replace the prompt text, point `implement.prompts.reviewer` or `implement.prompts.handoff_reviewer` at a template.
+Templates receive the prompt fields plus `.Context`, the joined review context. An override must render `{{.Context}}`
+when `review_context` is set; otherwise the run stops at start. An override that drops the verdict instructions makes
+reviewers write no usable verdict, which sends the task back to the worker.
 
 `implement.ui` chooses what the terminal shows: `auto` uses the live dashboard on a terminal and plain output otherwise,
 `dashboard` forces the live view, and `plain` streams runner lines and harness output. `--ui` overrides it for one run.
