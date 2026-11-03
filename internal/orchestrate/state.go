@@ -10,6 +10,7 @@ import (
 	"io/fs"
 	"os"
 	"path/filepath"
+	"slices"
 	"sort"
 	"strings"
 	"time"
@@ -50,6 +51,9 @@ type Run struct {
 	// Roles is the agent lineup for the current phase. A resumed run keeps it,
 	// even when config changed since the run started.
 	Roles *Roles `json:"roles,omitempty"`
+	// Final is the lineup and round budget for the final gate, resolved at run
+	// start so a resume uses the same agents.
+	Final *FinalLineup `json:"final,omitempty"`
 	// Roster is the saved lineup for every phase the run will cover. An empty
 	// roster keeps the profile's lineup and, when interactive, asks at each
 	// boundary.
@@ -64,6 +68,10 @@ type Run struct {
 	Worktree string `json:"worktree"`
 	// Base is the commit the run started from.
 	Base string `json:"base"`
+	// ChangeCopy holds the blob hash of each change-folder file copied from
+	// the main tree when the run started, keyed by repo-relative path. Landing
+	// uses it to tell the run's own start copy from a person's later edits.
+	ChangeCopy map[string]string `json:"change_copy,omitempty"`
 	// BranchHead is the last commit the binary wrote, if any. A worker that
 	// moves the branch is reset to it.
 	BranchHead string `json:"branch_head,omitempty"`
@@ -75,6 +83,9 @@ type Run struct {
 	Cursor
 	// Group is the parallel group in flight. It is nil outside a group.
 	Group *GroupState `json:"group,omitempty"`
+	// Gate is the final gate's saved position. It is nil before the gate
+	// starts and on runs that have no final settings.
+	Gate *GateState `json:"gate,omitempty"`
 	// CommitPer remembers the grouping of the last real commit.
 	CommitPer string `json:"commit_per,omitempty"`
 }
@@ -115,9 +126,41 @@ type RunSettings struct {
 	ReviewCadence   string              `json:"review_cadence,omitempty"`
 	ReviewContext   []string            `json:"review_context,omitempty"`
 	Prompts         config.PromptConfig `json:"prompts"`
+	// FinalVerify are the commands the final gate runs. A resume keeps them
+	// even when config changed since the run started.
+	FinalVerify []string `json:"final_verify,omitempty"`
+	// Land is what the run does when it ends: ask, merge, checkout, or none.
+	// A resume keeps it even when config changed.
+	Land string `json:"land,omitempty"`
 	// Teams is how many phases of a parallel group run at once. A run saved
 	// before this field existed has zero and keeps reading config.
 	Teams int `json:"teams,omitempty"`
+}
+
+// FinalLineup is the saved final gate lineup. It is separate from Roles because
+// the gate has its own worker and round budget.
+type FinalLineup struct {
+	Worker    Role   `json:"worker"`
+	Reviewers []Role `json:"reviewers,omitempty"`
+	MaxRounds int    `json:"max_rounds"`
+}
+
+// Roles converts the final lineup to a Roles for the lane.
+func (f FinalLineup) Roles() Roles {
+	return Roles{
+		Worker:    f.Worker,
+		Reviewers: append([]Role(nil), f.Reviewers...),
+		MaxRounds: f.MaxRounds,
+	}
+}
+
+// Clone copies a final lineup, including its reviewer slice.
+func (f FinalLineup) Clone() FinalLineup {
+	return FinalLineup{
+		Worker:    f.Worker,
+		Reviewers: append([]Role(nil), f.Reviewers...),
+		MaxRounds: f.MaxRounds,
+	}
 }
 
 // hasSettings reports whether a run saved settings. A run from before this
@@ -133,6 +176,8 @@ func settingsFromConfig(cfg config.Config) RunSettings {
 		ReviewCadence:   cfg.Implement.ReviewCadence,
 		ReviewContext:   append([]string(nil), cfg.Implement.ReviewContext...),
 		Prompts:         cfg.Implement.Prompts,
+		FinalVerify:     slices.Clone(cfg.Implement.Final.Verify),
+		Land:            cfg.Implement.Final.Land,
 		Teams:           cfg.Implement.Teams,
 	}
 }
@@ -149,6 +194,14 @@ func applyRunSettings(cfg *config.Config, settings RunSettings) {
 	}
 	cfg.Implement.ReviewContext = append([]string(nil), settings.ReviewContext...)
 	cfg.Implement.Prompts = settings.Prompts
+	// A run saved before final verify existed keeps its config value.
+	if settings.FinalVerify != nil {
+		cfg.Implement.Final.Verify = slices.Clone(settings.FinalVerify)
+	}
+	// A run saved before final land existed keeps its config value.
+	if settings.Land != "" {
+		cfg.Implement.Final.Land = settings.Land
+	}
 	// A run saved before teams existed keeps its config value.
 	if settings.Teams > 0 {
 		cfg.Implement.Teams = settings.Teams
@@ -175,6 +228,37 @@ type GroupState struct {
 	// Problem is what the first integration turn must fix. It is saved so a
 	// resume carries the same conflict files or verify output.
 	Problem *IntegrationProblem `json:"problem,omitempty"`
+}
+
+// Gate stages. A run resumes the stage it saved, with a fresh round budget.
+const (
+	GateStageVerify   = "verify"
+	GateStageFix      = "fix"
+	GateStageReview   = "review"
+	GateStageApproved = "approved"
+)
+
+// GateState is the final gate's saved position. A resume continues the stage
+// instead of repeating the last handoff or an earlier phase.
+type GateState struct {
+	// Stage is verify, fix, review, or approved.
+	Stage string `json:"stage"`
+	// Round counts fix turns used in this invocation. A resume resets it.
+	Round int `json:"round"`
+	// Verify is the last failed final verify output.
+	Verify string `json:"verify,omitempty"`
+	// Blockers are the last final review's blockers.
+	Blockers []string `json:"blockers,omitempty"`
+	// Verdicts are the last final review's results.
+	Verdicts []GateVerdict `json:"verdicts,omitempty"`
+}
+
+// GateVerdict is one final reviewer's saved result.
+type GateVerdict struct {
+	Reviewer string `json:"reviewer"`
+	Approved bool   `json:"approved"`
+	Blockers int    `json:"blockers,omitempty"`
+	Nits     int    `json:"nits,omitempty"`
 }
 
 // IntegrationProblem is the input to an integration round: the files a merge
@@ -247,6 +331,8 @@ type Checkpoint struct {
 	PhaseName string `json:"phase_name"`
 	// Task is the 1-based task number across the whole change.
 	Task int `json:"task"`
+	// Final marks the checkpoint the final gate wrote after its last fix round.
+	Final bool `json:"final,omitempty"`
 	// Message is the task text at approval time.
 	Message string `json:"message"`
 	// DurationMS is how long the task took while the run was active.

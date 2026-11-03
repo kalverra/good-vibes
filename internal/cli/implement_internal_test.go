@@ -1,12 +1,17 @@
 package cli
 
 import (
+	"bytes"
+	"path/filepath"
 	"testing"
+	"time"
 
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
+	"github.com/kalverra/good-vibes/internal/change"
 	"github.com/kalverra/good-vibes/internal/config"
+	"github.com/kalverra/good-vibes/internal/fsx"
 	"github.com/kalverra/good-vibes/internal/orchestrate"
 	"github.com/kalverra/good-vibes/internal/tui"
 )
@@ -18,6 +23,28 @@ func styleNames(styles []tui.StyleChoice) []string {
 		names = append(names, style.Name)
 	}
 	return names
+}
+
+func TestPrintRunSummaryPrintsTheBody(t *testing.T) {
+	t.Parallel()
+	dir := t.TempDir()
+	store := orchestrate.NewStore(dir)
+	run, err := store.New("rate-limit-api", "", time.Now())
+	require.NoError(t, err)
+	summary := "---\nslug: rate-limit-api\nrun: " + run.ID + "\noutcome: done\n---\n\n" +
+		"# Run summary: rate-limit-api\n\n## Outcome\n\n- Status: done\n"
+	require.NoError(t, fsx.WriteFile(
+		filepath.Join(store.Dir(run.ID), change.SummaryFile),
+		[]byte(summary),
+	))
+
+	var out bytes.Buffer
+	c := &command{app: App{Stdout: &out, Stderr: &out}}
+	c.printRunSummary(dir, run)
+
+	assert.NotContains(t, out.String(), "outcome: done", "front matter stays in the file")
+	assert.Contains(t, out.String(), "# Run summary: rate-limit-api")
+	assert.Contains(t, out.String(), "- Status: done")
 }
 
 func TestStartChoicesIncludesSingleAndOrchestrated(t *testing.T) {

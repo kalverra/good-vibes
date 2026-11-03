@@ -126,7 +126,8 @@ files under the last phase.
 - **Phases**: one subsection per phase with its task list, the phase totals, its review fix and integration checkpoints
   (counted by name), and the `## Done` section of that phase's handoff, copied as written. A missing handoff or section
   says so.
-- **Final gate**: rounds used, the final verify result, and the blockers that were fixed.
+- **Final gate**: rounds used, the final verify result, and the blockers still open. The gate state keeps the last
+  review's open blockers, not a count of the blockers a fix round resolved, so an approved run reports none open.
 - **Open nits**: `run.Nits`, grouped by prefix.
 
 The summary comes only from the run state and the handoff files, so the same run always produces the same file. A
@@ -175,8 +176,8 @@ merges or checks out.
 ### Start screen and print
 
 When the gate is on, the roster gains one last row, `Final gate`, with the final worker and reviewers. It is edited the
-same way as a phase row, and `A` does not copy into it. `--print` and `status` print the final lineup, the final verify
-commands, and `land`. A resume shows the saved final lineup.
+same way as a phase row, and `A` does not copy into it. `--print` prints the final lineup, the final verify commands,
+and `land`; `status` keeps its landing command for a done run. A resume shows the saved final lineup.
 
 ## Verification
 
@@ -221,6 +222,9 @@ Unit tests, `golangci-lint run ./...`, and `good-vibes docs lint` pass. Behavior
   the backup path, and files are moved, never deleted.
 - **Summary drifts from the handoff format.** The `## Done` extractor depends on a heading the worker writes. A missing
   section is reported in the summary, not treated as an error, so drift shows up as "no Done section" lines.
+- **Status loses the run after its worktree goes away.** `status` reads a finished run through its worktree. A
+  real-commit run removes the worktree when it finishes, and landing removes it too, so the gate stage and summary path
+  lines may stop appearing. The summary file itself stays in the change folder.
 - **Resume state from older runs.** A run saved before this change has no `Gate`, `Final`, or `ChangeCopy`. It finishes
   as before. When a person enables the gate later, it resolves final roles from the current config. Landing without
   `ChangeCopy` falls back to comparing only against the branch blob.
@@ -229,45 +233,45 @@ Unit tests, `golangci-lint run ./...`, and `good-vibes docs lint` pass. Behavior
 
 ### Phase 1: Final verify and fix rounds
 
-- [ ] Add `[implement.final]` with `verify`, `worker`, and `max_rounds` to config, profiles, defaults, and validation.
+- [x] Add `[implement.final]` with `verify`, `worker`, and `max_rounds` to config, profiles, defaults, and validation.
       Resolve and save the final worker on the run and the final verify commands in `RunSettings`. Route the three
       `finish` call sites through `complete`. After the last handoff, run final verify, send failures to the final
       worker with `final-worker.md` until verify passes or rounds run out, then write the `final` checkpoint. Cover
       approval, a fix round, running out of rounds, and a run with no final settings.
-- [ ] Save `GateState` after the last handoff and resume a stopped gate at its saved stage with a fresh round budget,
+- [x] Save `GateState` after the last handoff and resume a stopped gate at its saved stage with a fresh round budget,
       including a run whose last phase is a parallel group. Give a `Final` checkpoint its own commit in `CommitPlans`,
       and have `commit` warn when the gate has not approved.
-- [ ] Docs: update `docs/concepts/orchestrated-runs.md` and `docs/reference/config.md` for the final verify, final
+- [x] Docs: update `docs/concepts/orchestrated-runs.md` and `docs/reference/config.md` for the final verify, final
   worker, and resume.
 
 ### Phase 2: Final review
 
-- [ ] Add `final.reviewers`, the `final-reviewer.md` template, and the `prompts.final_reviewer` and
+- [x] Add `final.reviewers`, the `final-reviewer.md` template, and the `prompts.final_reviewer` and
       `prompts.final_worker` overrides. Review the diff since the run base with every handoff, send blockers into fix
       rounds, record nits, and inline or point at `final.diff` by size. Cover a blocker round, an approval, a reviewer
       that edits the tree, and a large diff.
-- [ ] Show the final lineup as the last roster row on the start screen, and in `--print`, `status`, and the resume
+- [x] Show the final lineup as the last roster row on the start screen, and in `--print`, `status`, and the resume
   preview. Save edits to it on the run.
-- [ ] Docs: update `docs/concepts/orchestrated-runs.md` and `docs/reference/config.md` for final review and the roster
+- [x] Docs: update `docs/concepts/orchestrated-runs.md` and `docs/reference/config.md` for final review and the roster
   row.
 
 ### Phase 3: Run summary
 
 Parallel: finish
 
-- [ ] Add `BuildSummary` and the handoff section reader. Write `summary.md` into the change folder at the end of a done
+- [x] Add `BuildSummary` and the handoff section reader. Write `summary.md` into the change folder at the end of a done
   run and fold it into the last checkpoint. Write it to the run folder for a run stopped in the gate. Let the change
   validator accept the file. Cover it with golden tests.
-- [ ] Print the summary when `implement` ends, show the gate stage and summary path in `status`, and add `summary.md` to
+- [x] Print the summary when `implement` ends, show the gate stage and summary path in `status`, and add `summary.md` to
   the close skill's inputs. Update `docs/concepts/orchestrated-runs.md` and `docs/concepts/change-lifecycle.md`.
 
 ### Phase 4: Landing
 
 Parallel: finish
 
-- [ ] Record the start copy of the change folder in `ChangeCopy`. Add `LandBlockers` and the backup move, and make
+- [x] Record the start copy of the change folder in `ChangeCopy`. Add `LandBlockers` and the backup move, and make
       `MergeBranch` abort a conflicted merge and return the conflicted paths. Move landing into one `land` helper used
       by `commit`. Cover a matching untracked folder, a hand-edited one, and a conflicting main branch.
-- [ ] Add `final.land` and apply it when `implement` ends: merge, checkout, ask on a terminal, or print the command.
+- [x] Add `final.land` and apply it when `implement` ends: merge, checkout, ask on a terminal, or print the command.
       Skip the replay for real-commit runs and never land a stopped run. Update `docs/concepts/orchestrated-runs.md` and
       `docs/reference/config.md`.

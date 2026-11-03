@@ -91,6 +91,70 @@ func (r Roles) Validate() error {
 	return nil
 }
 
+// FinalRoles is the lineup and round budget for the final gate.
+type FinalRoles struct {
+	Worker    Role
+	Reviewers []Role
+	MaxRounds int
+}
+
+// ResolveFinalRoles reads the final worker, reviewers, and round budget from
+// config. An empty final worker inherits the last phase's worker, reviewers
+// inherit the final worker's harness, and a zero round budget inherits the
+// run's budget.
+func ResolveFinalRoles(cfg config.Config, last Roles) (FinalRoles, error) {
+	final := FinalRoles{
+		Worker:    last.Worker,
+		MaxRounds: last.MaxRounds,
+	}
+	if strings.TrimSpace(cfg.Implement.Final.Worker) != "" {
+		worker, err := parseRole(
+			cfg.Implement.Final.Worker,
+			cfg.DefaultHarness,
+			KnownHarnesses(cfg),
+		)
+		if err != nil {
+			return FinalRoles{}, fmt.Errorf("implement.final.worker: %w", err)
+		}
+		final.Worker = worker
+	}
+	if cfg.Implement.Final.MaxRounds > 0 {
+		final.MaxRounds = cfg.Implement.Final.MaxRounds
+	}
+	if final.MaxRounds < 1 {
+		final.MaxRounds = cfg.Implement.MaxRounds
+	}
+	if final.Worker.Harness == "" {
+		return FinalRoles{}, errors.New("implement.final.worker has no harness to inherit")
+	}
+	if final.MaxRounds < 1 {
+		return FinalRoles{}, errors.New("implement.final.max_rounds must be at least 1")
+	}
+	known := KnownHarnesses(cfg)
+	final.Reviewers = make([]Role, 0, len(cfg.Implement.Final.Reviewers))
+	for i, raw := range cfg.Implement.Final.Reviewers {
+		reviewer, err := parseRole(raw, final.Worker.Harness, known)
+		if err != nil {
+			return FinalRoles{}, fmt.Errorf("implement.final.reviewers[%d]: %w", i, err)
+		}
+		final.Reviewers = append(final.Reviewers, reviewer)
+	}
+	seen := make(map[string]bool, len(final.Reviewers))
+	for _, reviewer := range final.Reviewers {
+		if reviewer.Harness == "" {
+			return FinalRoles{}, errors.New("implement.final.reviewers has a reviewer with no harness")
+		}
+		if seen[reviewer.String()] {
+			return FinalRoles{}, fmt.Errorf(
+				"implement.final.reviewers has two reviewers with %q; use different harnesses or models",
+				reviewer.String(),
+			)
+		}
+		seen[reviewer.String()] = true
+	}
+	return final, nil
+}
+
 // KnownHarnesses returns the harness names a role may name: the built-in
 // adapters plus any harness table in config.
 func KnownHarnesses(cfg config.Config) map[string]bool {

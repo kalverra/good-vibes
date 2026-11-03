@@ -317,6 +317,178 @@ func TestRoleFormPlansEveryPhase(t *testing.T) {
 	}
 }
 
+func TestRoleFormEditsFinalGateRow(t *testing.T) {
+	t.Parallel()
+	final := &orchestrate.FinalLineup{
+		Worker:    orchestrate.Role{Harness: "claude", Tier: "top"},
+		Reviewers: []orchestrate.Role{{Harness: "opencode", Tier: "mid"}},
+		MaxRounds: 2,
+	}
+	styles := planStyles()
+	styles[1].Final = final
+	form := newRoleForm(formOptions{
+		catalog: testCatalog(),
+		initial: styles[1].Roles,
+		change:  "rate-limit-api",
+		mode:    "careful",
+		style:   StyleOrchestrated,
+		styles:  styles,
+		brief:   rosterBrief(),
+	})
+
+	view := plain(form.View(120))
+	assert.Contains(t, view, "Final gate")
+	assert.Contains(t, view, "claude:top + opencode:mid")
+	assert.Equal(t, final.Worker, form.finalRoles.Worker)
+	assert.NotEqual(t, final.Worker, form.roles.Worker, "the final gate has its own lineup")
+
+	// Two phases, then the final gate row.
+	form.Update(tea.KeyPressMsg{Code: tea.KeyTab})
+	form.Update(tea.KeyPressMsg{Code: tea.KeyTab})
+	require.True(t, form.finalEditing)
+
+	form.setRole(0, orchestrate.Role{Harness: "claude", Model: "final-opus"})
+	require.NotNil(t, form.final)
+	assert.Equal(t, "final-opus", form.final.Worker.Model)
+
+	// A copies phases only, never into the final gate.
+	form.Update(press('A', "A"))
+	assert.Equal(t, "final-opus", form.final.Worker.Model)
+	first, ok := orchestrate.FindLineup(form.roster, 1)
+	require.True(t, ok)
+	assert.Equal(t, "claude", first.Worker.Harness)
+	assert.Empty(t, first.Worker.Model)
+
+	form.Update(press('a', "a"))
+	require.Len(t, form.finalRoles.Reviewers, 2)
+
+	form.Update(press('s', "s"))
+	require.True(t, form.finished)
+	require.NotNil(t, form.resultFinal)
+	assert.Equal(t, "final-opus", form.resultFinal.Worker.Model)
+	assert.Len(t, form.resultFinal.Reviewers, 2)
+	assert.Equal(t, 2, form.resultFinal.MaxRounds, "the final budget is preserved")
+}
+
+func TestRoleFormStyleChangeSwapsFinalGate(t *testing.T) {
+	t.Parallel()
+	first := &orchestrate.FinalLineup{
+		Worker:    orchestrate.Role{Harness: "claude", Tier: "top"},
+		MaxRounds: 2,
+	}
+	second := &orchestrate.FinalLineup{
+		Worker:    orchestrate.Role{Harness: "opencode", Tier: "mid"},
+		MaxRounds: 3,
+	}
+	styles := planStyles()
+	styles[1].Final = first
+	styles = append(styles, StyleChoice{
+		Name:    StyleOrchestrated,
+		Label:   "fast",
+		Profile: "fast",
+		Roles:   testRoles(),
+		Final:   second,
+		Teams:   1,
+	})
+	form := newRoleForm(formOptions{
+		catalog: testCatalog(),
+		initial: styles[1].Roles,
+		final:   first,
+		change:  "rate-limit-api",
+		mode:    "careful",
+		style:   StyleOrchestrated,
+		styles:  styles,
+		brief:   rosterBrief(),
+	})
+	require.NotNil(t, form.final)
+	assert.Equal(t, first.Worker, form.finalRoles.Worker)
+
+	form.Update(tea.KeyPressMsg{Code: tea.KeyRight})
+	require.NotNil(t, form.final)
+	assert.Equal(t, second.Worker, form.final.Worker)
+	assert.Equal(t, second.Worker, form.finalRoles.Worker)
+}
+
+func TestRoleFormSinglePhaseCanEditFinalGate(t *testing.T) {
+	t.Parallel()
+	phases := rosterPhases()[:1]
+	brief := &implement.Brief{
+		Phase:  phases[0],
+		Next:   phases[0].Tasks[0],
+		Phases: phases,
+		Total:  2,
+	}
+	final := &orchestrate.FinalLineup{
+		Worker:    orchestrate.Role{Harness: "claude", Tier: "top"},
+		Reviewers: []orchestrate.Role{{Harness: "opencode", Tier: "mid"}},
+		MaxRounds: 2,
+	}
+	styles := planStyles()
+	styles[1].Final = final
+	form := newRoleForm(formOptions{
+		catalog: testCatalog(),
+		initial: styles[1].Roles,
+		change:  "rate-limit-api",
+		mode:    "careful",
+		style:   StyleOrchestrated,
+		styles:  styles,
+		brief:   brief,
+	})
+	require.False(t, form.planning, "one phase needs no phase plan")
+	require.NotNil(t, form.final)
+	assert.Contains(t, plain(form.View(120)), "Final gate")
+
+	form.Update(tea.KeyPressMsg{Code: tea.KeyTab})
+	require.True(t, form.finalEditing, "tab reaches the final row without a phase plan")
+
+	form.setRole(0, orchestrate.Role{Harness: "claude", Model: "single-final"})
+	form.Update(tea.KeyPressMsg{Code: tea.KeyTab})
+	require.False(t, form.finalEditing, "tab returns to the current lineup")
+
+	form.Update(tea.KeyPressMsg{Code: tea.KeyTab})
+	require.True(t, form.finalEditing)
+	form.Update(press('s', "s"))
+	require.True(t, form.finished)
+	require.NotNil(t, form.resultFinal)
+	assert.Equal(t, "single-final", form.resultFinal.Worker.Model)
+	assert.Equal(t, testRoles().Worker, form.result.Worker,
+		"the phase lineup stays separate from the final gate")
+}
+
+func TestRoleFormResumeKeepsSavedFinalGate(t *testing.T) {
+	t.Parallel()
+	saved := &orchestrate.FinalLineup{
+		Worker:    orchestrate.Role{Harness: "claude", Model: "saved-final"},
+		Reviewers: []orchestrate.Role{{Harness: "opencode", Model: "saved-final-review"}},
+		MaxRounds: 4,
+	}
+	styles := planStyles()
+	styles[1].Final = &orchestrate.FinalLineup{
+		Worker:    orchestrate.Role{Harness: "claude", Model: "config-final"},
+		MaxRounds: 2,
+	}
+	form := newRoleForm(formOptions{
+		catalog: testCatalog(),
+		initial: testRoles(),
+		final:   saved,
+		change:  "rate-limit-api",
+		mode:    "careful",
+		style:   StyleOrchestrated,
+		styles:  styles,
+		brief:   rosterBrief(),
+		resume:  &ResumeInfo{ID: "run-1"},
+	})
+	require.NotNil(t, form.final)
+	assert.Equal(t, "saved-final", form.final.Worker.Model)
+
+	form.Update(press('s', "s"))
+	require.True(t, form.finished)
+	require.NotNil(t, form.resultFinal)
+	assert.Equal(t, "saved-final", form.resultFinal.Worker.Model)
+	assert.Equal(t, "saved-final-review", form.resultFinal.Reviewers[0].Model)
+	assert.Equal(t, 4, form.resultFinal.MaxRounds)
+}
+
 func TestRoleFormSingleSessionHasNoRoster(t *testing.T) {
 	t.Parallel()
 	form := newRoleForm(formOptions{

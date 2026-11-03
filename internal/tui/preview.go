@@ -23,6 +23,9 @@ type StyleChoice struct {
 	Profile string
 	// Roles is the default lineup for this style.
 	Roles orchestrate.Roles
+	// Final is the final gate lineup when this style runs one. Nil leaves the
+	// gate off.
+	Final *orchestrate.FinalLineup
 	// Teams is how many phases of a parallel group this style runs at once.
 	Teams int
 }
@@ -38,6 +41,8 @@ type Selection struct {
 	// Roster is the lineup for every phase the run will cover. It is empty for
 	// a single session and for a picker that edits one phase.
 	Roster []orchestrate.PhaseLineup
+	// Final is the edited final gate lineup. Nil leaves the gate off.
+	Final *orchestrate.FinalLineup
 	// Teams is how many phases of a parallel group the run may start at once.
 	Teams int
 }

@@ -10,7 +10,8 @@ record the change leaves, so the close-out keeps what a future reader needs and 
 
 ## Steps
 
-1. Read `changes/<slug>/proposal.md`, `design.md`, and every handoff in `changes/<slug>/handoffs/`.
+1. Read `changes/<slug>/proposal.md`, `design.md`, `summary.md` when the change ran, and every handoff in
+   `changes/<slug>/handoffs/`.
 2. Write `changes/<slug>/closeout.md` with a `# Close-out` title and these sections, in order:
    - **Consequences** — what got easier, what got harder, and what we would revisit.
    - **Alternatives considered** — rejected options and trade-offs distilled from `proposal.md`, `design.md`, and

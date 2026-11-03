@@ -19,6 +19,7 @@ type PickOptions struct {
 	Catalog    Catalog
 	Initial    orchestrate.Roles
 	Roster     []orchestrate.PhaseLineup
+	Final      *orchestrate.FinalLineup
 	Change     string
 	Mode       string
 	PhaseLabel string
@@ -66,6 +67,7 @@ func (m *pickerModel) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 				Profile: m.form.styleProfile(),
 				Roles:   *m.form.result,
 				Roster:  m.form.resultRoster,
+				Final:   m.form.resultFinal,
 				Teams:   m.form.selectionTeams(),
 			}
 		}
@@ -91,6 +93,7 @@ func Pick(ctx context.Context, opts PickOptions) (*Selection, error) {
 		catalog:    opts.Catalog,
 		initial:    opts.Initial,
 		roster:     opts.Roster,
+		final:      opts.Final,
 		change:     opts.Change,
 		mode:       opts.Mode,
 		phaseLabel: opts.PhaseLabel,

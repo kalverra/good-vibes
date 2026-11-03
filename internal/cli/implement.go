@@ -316,6 +316,7 @@ func (c *command) chooseStart(
 		Catalog:   catalog,
 		Refresh:   refresh,
 		Initial:   initial.Roles,
+		Final:     initial.Final,
 		Change:    slug,
 		Mode:      initial.Profile,
 		Style:     initial.Style,
@@ -402,11 +403,13 @@ func (c *command) chooseResume(
 	if flags.teamsSet {
 		teams = flags.teams
 	}
+	final, _ := savedFinalLineup(cfg, run)
 	selection := tui.Selection{
 		Style:   tui.StyleOrchestrated,
 		Profile: profile,
 		Roles:   roles,
 		Roster:  orchestrate.CloneLineups(run.Roster),
+		Final:   final,
 		Teams:   teams,
 	}
 	interactive := isTerminalReader(c.app.Stdin) && isTerminal(c.app.Stdout)
@@ -429,6 +432,7 @@ func (c *command) chooseResume(
 		Refresh:   refresh,
 		Initial:   roles,
 		Roster:    orchestrate.CloneLineups(run.Roster),
+		Final:     final,
 		Change:    slug,
 		Mode:      label,
 		Style:     tui.StyleOrchestrated,
@@ -470,6 +474,67 @@ func (c *command) openPreview(ctx context.Context, opts tui.PickOptions) (*tui.S
 	return tui.Pick(ctx, opts)
 }
 
+// finalLineupFor resolves the final gate lineup for a style's roles. It
+// returns nil when neither final verify nor final reviewers are configured.
+func finalLineupFor(cfg config.Config, roles orchestrate.Roles) (*orchestrate.FinalLineup, error) {
+	if len(cfg.Implement.Final.Verify) == 0 && len(cfg.Implement.Final.Reviewers) == 0 {
+		return nil, nil
+	}
+	final, err := orchestrate.ResolveFinalRoles(cfg, roles)
+	if err != nil {
+		return nil, err
+	}
+	return &orchestrate.FinalLineup{
+		Worker:    final.Worker,
+		Reviewers: final.Reviewers,
+		MaxRounds: final.MaxRounds,
+	}, nil
+}
+
+// savedFinalLineup returns a run's final gate lineup and verify commands when
+// the gate is on. An old run keeps its saved settings; a run from before
+// settings existed falls back to the current config's verify commands.
+func savedFinalLineup(
+	cfg config.Config,
+	run *orchestrate.Run,
+) (*orchestrate.FinalLineup, []string) {
+	if run == nil {
+		return nil, nil
+	}
+	if run.Final == nil {
+		// A run saved before the gate existed resolves it from current config,
+		// the same way its resume will.
+		if len(cfg.Implement.Final.Verify) == 0 && len(cfg.Implement.Final.Reviewers) == 0 {
+			return nil, nil
+		}
+		last, err := orchestrate.ResolveRoles(cfg)
+		if err != nil {
+			return nil, nil
+		}
+		if run.Roles != nil {
+			last = *run.Roles
+		}
+		final, err := orchestrate.ResolveFinalRoles(cfg, last)
+		if err != nil {
+			return nil, nil
+		}
+		return &orchestrate.FinalLineup{
+			Worker:    final.Worker,
+			Reviewers: final.Reviewers,
+			MaxRounds: final.MaxRounds,
+		}, cfg.Implement.Final.Verify
+	}
+	verify := run.Settings.FinalVerify
+	if verify == nil {
+		verify = cfg.Implement.Final.Verify
+	}
+	if len(verify) == 0 && len(run.Final.Reviewers) == 0 {
+		return nil, verify
+	}
+	final := run.Final.Clone()
+	return &final, verify
+}
+
 // defaultSelection is the path the config implies when the start screen is
 // skipped.
 func defaultSelection(cfg config.Config) (tui.Selection, error) {
@@ -491,10 +556,15 @@ func defaultSelection(cfg config.Config) (tui.Selection, error) {
 	if err != nil {
 		return tui.Selection{}, err
 	}
+	final, err := finalLineupFor(cfg, roles)
+	if err != nil {
+		return tui.Selection{}, err
+	}
 	return tui.Selection{
 		Style:   tui.StyleOrchestrated,
 		Profile: cfg.Implement.Profile,
 		Roles:   roles,
+		Final:   final,
 		Teams:   cfg.Implement.Teams,
 	}, nil
 }
@@ -526,10 +596,15 @@ func startChoices(
 	if err != nil {
 		return nil, tui.Selection{}, err
 	}
+	final, err := finalLineupFor(cfg, roles)
+	if err != nil {
+		return nil, tui.Selection{}, err
+	}
 	styles = append(styles, tui.StyleChoice{
 		Name:  tui.StyleOrchestrated,
 		Label: "orchestrated",
 		Roles: roles,
+		Final: final,
 		Teams: cfg.Implement.Teams,
 	})
 	names := make([]string, 0, len(profiles))
@@ -542,11 +617,16 @@ func startChoices(
 		if err != nil {
 			return nil, tui.Selection{}, fmt.Errorf("profile %q: %w", name, err)
 		}
+		profileFinal, err := finalLineupFor(profiles[name], profile)
+		if err != nil {
+			return nil, tui.Selection{}, fmt.Errorf("profile %q: %w", name, err)
+		}
 		styles = append(styles, tui.StyleChoice{
 			Name:    tui.StyleOrchestrated,
 			Label:   name,
 			Profile: name,
 			Roles:   profile,
+			Final:   profileFinal,
 			Teams:   profiles[name].Implement.Teams,
 		})
 	}
@@ -563,6 +643,7 @@ func startChoices(
 				Style:   style.Name,
 				Profile: style.Profile,
 				Roles:   style.Roles,
+				Final:   style.Final,
 				Teams:   style.Teams,
 			}, nil
 		}
@@ -576,6 +657,7 @@ func startChoices(
 		Style:   styles[0].Name,
 		Profile: styles[0].Profile,
 		Roles:   styles[0].Roles,
+		Final:   styles[0].Final,
 		Teams:   styles[0].Teams,
 	}, nil
 }
@@ -731,20 +813,23 @@ func (c *command) runOrchestrated(
 	}
 
 	var roleArg *orchestrate.Roles
+	var finalArg *orchestrate.FinalLineup
 	teams := flags.teams
 	if selection != nil {
 		roleArg = &roles
+		finalArg = selection.Final
 		if selection.Teams > 0 {
 			teams = selection.Teams
 		}
 	}
-	_, err = orchestrate.Start(runCtx, orchestrate.Options{
+	run, err := orchestrate.Start(runCtx, orchestrate.Options{
 		ProjectDir:  dir,
 		Config:      cfg,
 		Slug:        slug,
 		Mode:        label,
 		Roles:       roleArg,
 		Roster:      roster,
+		Final:       finalArg,
 		SelectRoles: selectRoles,
 		Observer:    observer,
 		Teams:       teams,
@@ -756,7 +841,16 @@ func (c *command) runOrchestrated(
 		Stdout:      c.app.Stdout,
 		Stderr:      c.app.Stderr,
 	})
-	return err
+	// Release the terminal before the summary, and print it only after the
+	// dashboard's final frame or the plain stream has ended.
+	if dashboard != nil {
+		dashboard.Close()
+	}
+	c.printRunSummary(dir, run)
+	if err != nil {
+		return err
+	}
+	return c.applyLand(dir, cfg, run, interactive)
 }
 
 // resolveUI applies the flag, config, and terminal check.
@@ -817,6 +911,9 @@ func (c *command) printRunPlan(
 			writeRolePlan(c.app.Stdout, *run.Roles)
 		}
 		writeSavedRoster(c.app.Stdout, run.Roster)
+		final, verify := savedFinalLineup(cfg, run)
+		writeFinalPlan(c.app.Stdout, final, verify)
+		writeLandPlan(c.app.Stdout, landMode(cfg, run))
 		if run.Settings.Teams > 0 {
 			writef(c.app.Stdout, "teams %d\n", run.Settings.Teams)
 		} else if cfg.Implement.Teams > 0 {
@@ -847,6 +944,12 @@ func (c *command) printRunPlan(
 		from = phase.Number
 	}
 	writeNewRoster(c.app.Stdout, implement.PhasesFrom(todo, from), roles)
+	final, err := finalLineupFor(cfg, roles)
+	if err != nil {
+		return err
+	}
+	writeFinalPlan(c.app.Stdout, final, cfg.Implement.Final.Verify)
+	writeLandPlan(c.app.Stdout, landMode(cfg, nil))
 	writef(c.app.Stdout, "ui %s\n", ui)
 	writef(c.app.Stdout, "max rounds %d\n", roles.MaxRounds)
 	if groups := todo.Groups(); len(groups) > 0 {
@@ -897,6 +1000,29 @@ func writeSavedRoster(w io.Writer, roster []orchestrate.PhaseLineup) {
 		}
 		writef(w, "%s · %s\n", name, orchestrate.LineupSummary(lineup))
 	}
+}
+
+// writeFinalPlan prints the final gate lineup and the commands it runs. A nil
+// lineup means the gate is off, so it prints nothing.
+func writeFinalPlan(w io.Writer, final *orchestrate.FinalLineup, verify []string) {
+	if final == nil {
+		return
+	}
+	lineup := orchestrate.PhaseLineup{
+		Worker:    final.Worker,
+		Reviewers: final.Reviewers,
+	}
+	writef(w, "final gate · %s\n", orchestrate.LineupSummary(lineup))
+	if len(verify) == 0 {
+		writef(w, "final verify none\n")
+		return
+	}
+	writef(w, "final verify %s\n", strings.Join(verify, "; "))
+}
+
+// writeLandPlan prints what the run does when it ends.
+func writeLandPlan(w io.Writer, mode string) {
+	writef(w, "land %s\n", mode)
 }
 
 // isTerminalReader reports whether a reader is a character device.

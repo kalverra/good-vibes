@@ -1,0 +1,141 @@
+package gitx_test
+
+import (
+	"os"
+	"path/filepath"
+	"testing"
+
+	"github.com/stretchr/testify/assert"
+	"github.com/stretchr/testify/require"
+
+	"github.com/kalverra/good-vibes/internal/gitx"
+)
+
+func TestLandBlockersListsDirtyFilesTheBranchTouches(t *testing.T) {
+	t.Parallel()
+	root, dir := newWorktreeRepo(t)
+	repo := gitx.New(root)
+	_, err := repo.EnsureWorktree(dir, "feature", "")
+	require.NoError(t, err)
+
+	write(t, filepath.Join(dir, "changes", "x", "proposal.md"), "proposal\n")
+	write(t, filepath.Join(dir, "changes", "x", "design.md"), "design\n")
+	write(t, filepath.Join(dir, "base.txt"), "branch\n")
+	git(t, dir, "add", "-A")
+	git(t, dir, "commit", "-q", "-m", "feature")
+	require.NoError(t, repo.RemoveWorktree(dir))
+
+	// The main tree keeps an untracked copy of the change folder and a
+	// modified tracked file the branch also changes.
+	write(t, filepath.Join(root, "changes", "x", "proposal.md"), "proposal\n")
+	write(t, filepath.Join(root, "changes", "x", "design.md"), "design\n")
+	write(t, filepath.Join(root, "base.txt"), "branch\n")
+	// A dirty file the branch does not touch must not block the merge.
+	write(t, filepath.Join(root, "unrelated.txt"), "local\n")
+
+	blockers, err := repo.LandBlockers("feature")
+	require.NoError(t, err)
+	require.Len(t, blockers, 3)
+
+	byPath := map[string]gitx.LandBlocker{}
+	for _, blocker := range blockers {
+		byPath[blocker.Path] = blocker
+	}
+	assert.True(t, byPath["changes/x/proposal.md"].Untracked)
+	assert.True(t, byPath["changes/x/design.md"].Untracked)
+	assert.False(t, byPath["base.txt"].Untracked)
+	assert.Equal(
+		t,
+		gitOutput(t, root, "hash-object", "changes/x/proposal.md"),
+		byPath["changes/x/proposal.md"].Hash,
+	)
+	assert.Equal(
+		t,
+		gitOutput(t, root, "hash-object", "base.txt"),
+		byPath["base.txt"].Hash,
+	)
+
+	_, err = repo.LandBlockers("")
+	require.Error(t, err)
+}
+
+func TestLandBlockersIgnoresFilesOnlyMainChanged(t *testing.T) {
+	t.Parallel()
+	root, dir := newWorktreeRepo(t)
+	repo := gitx.New(root)
+	_, err := repo.EnsureWorktree(dir, "feature", "")
+	require.NoError(t, err)
+	write(t, filepath.Join(dir, "feature.txt"), "feature\n")
+	git(t, dir, "add", "-A")
+	git(t, dir, "commit", "-q", "-m", "feature")
+	require.NoError(t, repo.RemoveWorktree(dir))
+
+	// Main moves on, changing a file the branch never touched.
+	write(t, filepath.Join(root, "base.txt"), "main\n")
+	git(t, root, "add", "-A")
+	git(t, root, "commit", "-q", "-m", "main")
+	write(t, filepath.Join(root, "base.txt"), "local\n")
+
+	blockers, err := repo.LandBlockers("feature")
+	require.NoError(t, err)
+	assert.Empty(t, blockers, "a file only main changed is not a merge blocker")
+}
+
+func TestRestorePathUnstagesStagedAdd(t *testing.T) {
+	t.Parallel()
+	dir := newRepo(t)
+	write(t, filepath.Join(dir, "tracked.txt"), "base\n")
+	commitAll(t, dir, "2026-10-01T12:00:00Z", "base")
+	write(t, filepath.Join(dir, "new.txt"), "new\n")
+	git(t, dir, "add", "new.txt")
+	require.Equal(t, "A  new.txt", gitOutput(t, dir, "status", "--porcelain"))
+
+	// Landing moves the file aside before restoring the path, so the worktree
+	// copy is already gone.
+	require.NoError(t, os.Remove(filepath.Join(dir, "new.txt")))
+	require.NoError(t, gitx.New(dir).RestorePath("new.txt"))
+
+	assert.Empty(t, gitOutput(t, dir, "status", "--porcelain"))
+}
+
+func TestLandBlockersCleanTree(t *testing.T) {
+	t.Parallel()
+	root, dir := newWorktreeRepo(t)
+	repo := gitx.New(root)
+	_, err := repo.EnsureWorktree(dir, "feature", "")
+	require.NoError(t, err)
+	write(t, filepath.Join(dir, "feature.txt"), "feature\n")
+	git(t, dir, "add", "-A")
+	git(t, dir, "commit", "-q", "-m", "feature")
+	require.NoError(t, repo.RemoveWorktree(dir))
+
+	blockers, err := repo.LandBlockers("feature")
+	require.NoError(t, err)
+	assert.Empty(t, blockers)
+}
+
+func TestMergeBranchConflictAborts(t *testing.T) {
+	t.Parallel()
+	root, dir := newWorktreeRepo(t)
+	configureRepo(t, root)
+	repo := gitx.New(root)
+	_, err := repo.EnsureWorktree(dir, "feature", "")
+	require.NoError(t, err)
+	write(t, filepath.Join(dir, "base.txt"), "feature\n")
+	git(t, dir, "add", "-A")
+	git(t, dir, "commit", "-q", "-m", "feature")
+	require.NoError(t, repo.RemoveWorktree(dir))
+
+	write(t, filepath.Join(root, "base.txt"), "main\n")
+	git(t, root, "add", "-A")
+	git(t, root, "commit", "-q", "-m", "main")
+	mainHead := gitOutput(t, root, "rev-parse", "HEAD")
+
+	conflicts, err := repo.MergeBranch("feature")
+	require.Error(t, err)
+	assert.Equal(t, []string{"base.txt"}, conflicts)
+
+	assert.Equal(t, "main\n", readFile(t, filepath.Join(root, "base.txt")))
+	assert.Equal(t, mainHead, gitOutput(t, root, "rev-parse", "HEAD"), "the merge did not land")
+	assert.Empty(t, gitOutput(t, root, "status", "--porcelain"), "the aborted merge left the tree clean")
+}

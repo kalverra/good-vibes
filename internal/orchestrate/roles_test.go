@@ -122,6 +122,97 @@ func TestResolveRolesErrors(t *testing.T) {
 	})
 }
 
+func TestResolveFinalRolesInheritsLastPhase(t *testing.T) {
+	t.Parallel()
+	cfg := baseConfig(t)
+	last := orchestrate.Roles{
+		Worker:    orchestrate.Role{Harness: "opencode", Tier: "top"},
+		MaxRounds: 4,
+	}
+
+	final, err := orchestrate.ResolveFinalRoles(cfg, last)
+	require.NoError(t, err)
+	assert.Equal(t, last.Worker, final.Worker)
+	assert.Equal(t, 4, final.MaxRounds)
+}
+
+func TestResolveFinalRolesFromConfig(t *testing.T) {
+	t.Parallel()
+	cfg := baseConfig(t)
+	cfg.Implement.Final.Worker = "claude@claude-opus-4-1"
+	cfg.Implement.Final.Reviewers = []string{"opencode:top", "agy"}
+	cfg.Implement.Final.MaxRounds = 3
+	last := orchestrate.Roles{
+		Worker:    orchestrate.Role{Harness: "opencode", Tier: "top"},
+		MaxRounds: 4,
+	}
+
+	final, err := orchestrate.ResolveFinalRoles(cfg, last)
+	require.NoError(t, err)
+	assert.Equal(t, orchestrate.Role{Harness: "claude", Model: "claude-opus-4-1"}, final.Worker)
+	assert.Equal(t, []orchestrate.Role{
+		{Harness: "opencode", Tier: "top"},
+		{Harness: "agy"},
+	}, final.Reviewers)
+	assert.Equal(t, 3, final.MaxRounds)
+}
+
+func TestResolveFinalRolesReviewersInheritWorkerHarness(t *testing.T) {
+	t.Parallel()
+	cfg := baseConfig(t)
+	cfg.Implement.Final.Reviewers = []string{"top"}
+
+	final, err := orchestrate.ResolveFinalRoles(cfg, orchestrate.Roles{
+		Worker:    orchestrate.Role{Harness: "opencode", Tier: "top"},
+		MaxRounds: 2,
+	})
+	require.NoError(t, err)
+	assert.Equal(t, []orchestrate.Role{
+		{Harness: "opencode", Tier: "top"},
+	}, final.Reviewers)
+}
+
+func TestResolveFinalRolesErrors(t *testing.T) {
+	t.Parallel()
+
+	t.Run("worker names no harness", func(t *testing.T) {
+		t.Parallel()
+		cfg := baseConfig(t)
+		cfg.DefaultHarness = ""
+		cfg.Implement.Final.Worker = "top"
+
+		_, err := orchestrate.ResolveFinalRoles(cfg, orchestrate.Roles{})
+		require.Error(t, err)
+		assert.Contains(t, err.Error(), "implement.final.worker")
+		assert.Contains(t, err.Error(), "no harness")
+	})
+
+	t.Run("no round budget", func(t *testing.T) {
+		t.Parallel()
+		cfg := baseConfig(t)
+		cfg.Implement.MaxRounds = 0
+
+		_, err := orchestrate.ResolveFinalRoles(cfg, orchestrate.Roles{
+			Worker: orchestrate.Role{Harness: "claude"},
+		})
+		require.Error(t, err)
+		assert.Contains(t, err.Error(), "implement.final.max_rounds")
+	})
+
+	t.Run("duplicate reviewers", func(t *testing.T) {
+		t.Parallel()
+		cfg := baseConfig(t)
+		cfg.Implement.Final.Reviewers = []string{"claude:top", "claude:top"}
+
+		_, err := orchestrate.ResolveFinalRoles(cfg, orchestrate.Roles{
+			Worker:    orchestrate.Role{Harness: "claude"},
+			MaxRounds: 2,
+		})
+		require.Error(t, err)
+		assert.Contains(t, err.Error(), "implement.final.reviewers has two reviewers")
+	})
+}
+
 func TestParseRole(t *testing.T) {
 	t.Parallel()
 	known := map[string]bool{"claude": true, "opencode": true, "agy": true}

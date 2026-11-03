@@ -83,18 +83,52 @@ func (r *Repo) DeleteRefsWithPrefix(prefix string) (int, error) {
 }
 
 // MergeBranch merges branch into the current checkout, preferring --ff-only
-// and falling back to --no-edit when histories have diverged.
-func (r *Repo) MergeBranch(branch string) error {
+// and falling back to --no-edit when histories have diverged. A conflict
+// aborts the merge so the main tree is never left half merged, and the
+// conflicted paths come back with the error.
+func (r *Repo) MergeBranch(branch string) ([]string, error) {
 	if branch == "" {
-		return errors.New("merge needs a branch")
+		return nil, errors.New("merge needs a branch")
 	}
 	if _, err := r.run("merge", "--ff-only", branch); err == nil {
-		return nil
+		return nil, nil
 	}
 	if _, err := r.run("merge", "--no-edit", branch); err != nil {
-		return fmt.Errorf("merge %s: %w", branch, err)
+		conflicts, listErr := r.conflictedPaths()
+		if listErr != nil {
+			return nil, fmt.Errorf("merge %s: %w", branch, err)
+		}
+		if len(conflicts) == 0 {
+			return nil, fmt.Errorf("merge %s: %w", branch, err)
+		}
+		if abortErr := r.abortMerge(); abortErr != nil {
+			return conflicts, fmt.Errorf("merge %s: %w; abort: %w", branch, err, abortErr)
+		}
+		return conflicts, fmt.Errorf("merge %s: %w", branch, err)
 	}
-	return nil
+	return nil, nil
+}
+
+// conflictedPaths returns the repo-relative paths left unmerged by a failed
+// merge.
+func (r *Repo) conflictedPaths() ([]string, error) {
+	out, err := r.run("diff", "--name-only", "--diff-filter=U", "-z")
+	if err != nil {
+		return nil, err
+	}
+	var paths []string
+	for field := range strings.SplitSeq(string(out), "\x00") {
+		if field != "" {
+			paths = append(paths, field)
+		}
+	}
+	return paths, nil
+}
+
+// abortMerge cancels a conflicted merge and restores the tree to HEAD.
+func (r *Repo) abortMerge() error {
+	_, err := r.run("merge", "--abort")
+	return err
 }
 
 // Checkout switches the repository's working tree to branch.

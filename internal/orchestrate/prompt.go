@@ -244,6 +244,54 @@ func (p integrationPrompt) VerifyRule() string {
 	return "The binary will also run: " + strings.Join(p.VerifyCommands, "; ")
 }
 
+// finalWorkerPrompt is the context for one final gate fix turn.
+type finalWorkerPrompt struct {
+	Slug           string
+	Verify         string
+	Blockers       []string
+	Handoffs       string
+	Proposal       string
+	Design         string
+	DesignPath     string
+	VerifyCommands []string
+}
+
+// VerifyRule names the final verify commands the binary runs after the turn.
+func (p finalWorkerPrompt) VerifyRule() string {
+	if len(p.VerifyCommands) == 0 {
+		return "The binary has no final verify commands for this project."
+	}
+	return "The binary will also run the final verify commands: " + strings.Join(p.VerifyCommands, "; ")
+}
+
+// BlockerList is one bullet per final review blocker.
+func (p finalWorkerPrompt) BlockerList() string {
+	lines := make([]string, 0, len(p.Blockers))
+	for _, blocker := range p.Blockers {
+		lines = append(lines, "- "+blocker)
+	}
+	return strings.Join(lines, "\n")
+}
+
+// finalReviewerPrompt is the context for one final gate reviewer turn.
+type finalReviewerPrompt struct {
+	Slug          string
+	Reviewer      string
+	Number        int
+	Proposal      string
+	Design        string
+	DesignPath    string
+	Handoffs      string
+	Context       string
+	Verify        string
+	VerifySkipped bool
+	Diff          string
+	DiffStat      string
+	DiffPath      string
+	LargeDiff     bool
+	VerdictPath   string
+}
+
 // handoffPrompt is the context for the worker's phase-end turn.
 type handoffPrompt struct {
 	Slug        string

@@ -43,23 +43,33 @@ func CommitPlans(run *Run, per string) ([]gitx.CommitPlan, error) {
 	}
 }
 
-// taskPlans writes one commit per approved task.
+// taskPlans writes one commit per approved task. The final gate checkpoint gets
+// its own commit with a subject that names it.
 func taskPlans(run *Run) []gitx.CommitPlan {
 	plans := make([]gitx.CommitPlan, 0, len(run.Checkpoints))
 	for _, checkpoint := range run.Checkpoints {
+		message := fmt.Sprintf(
+			"%s\n\nChange: %s\nPhase %d: %s\n",
+			checkpoint.Message,
+			run.Slug,
+			checkpoint.Phase,
+			checkpoint.PhaseName,
+		)
+		if checkpoint.Final {
+			message = finalCommitMessage(run)
+		}
 		plans = append(plans, gitx.CommitPlan{
-			Tree: checkpoint.Tree,
-			Date: checkpoint.At,
-			Message: fmt.Sprintf(
-				"%s\n\nChange: %s\nPhase %d: %s\n",
-				checkpoint.Message,
-				run.Slug,
-				checkpoint.Phase,
-				checkpoint.PhaseName,
-			),
+			Tree:    checkpoint.Tree,
+			Date:    checkpoint.At,
+			Message: message,
 		})
 	}
 	return plans
+}
+
+// finalCommitMessage is the commit the final gate's checkpoint writes.
+func finalCommitMessage(run *Run) string {
+	return fmt.Sprintf("Final gate fixes for %s\n\nChange: %s\n", run.Slug, run.Slug)
 }
 
 // phasePlans writes one commit per phase, using that phase's last tree.
@@ -94,6 +104,22 @@ func phasePlans(run *Run) ([]gitx.CommitPlan, error) {
 				checkpoint.Phase,
 				phase,
 			)
+		}
+		if checkpoint.Final {
+			// The gate fix is not a task, so it gets its own commit instead
+			// of folding into the last phase.
+			flush()
+			plans = append(plans, gitx.CommitPlan{
+				Tree:    checkpoint.Tree,
+				Date:    checkpoint.At,
+				Message: finalCommitMessage(run),
+			})
+			phase = 0
+			name = ""
+			tasks = nil
+			tree = ""
+			date = ""
+			continue
 		}
 		if checkpoint.Phase != phase {
 			flush()

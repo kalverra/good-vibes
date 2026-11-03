@@ -38,6 +38,9 @@ type Options struct {
 	// resume. Nil keeps the saved roster on a resume and the config's lineup on
 	// a new run.
 	Roster []PhaseLineup
+	// Final is the edited final gate lineup from the start screen. Nil keeps
+	// the config's lineup on a new run and the saved lineup on a resume.
+	Final *FinalLineup
 	// SelectRoles asks for a new lineup at a phase boundary. Nil keeps the
 	// current roles.
 	SelectRoles RolePicker
@@ -182,6 +185,13 @@ func resumeRun(runs *Store, opts Options) (*Run, Roles, error) {
 	if loaded.Status == Done {
 		return nil, Roles{}, fmt.Errorf("run %s for %q is done", loaded.ID, opts.Slug)
 	}
+	if opts.Final != nil {
+		final := opts.Final.Clone()
+		if err := validateFinalLineup(final); err != nil {
+			return nil, Roles{}, err
+		}
+		loaded.Final = &final
+	}
 	var roles Roles
 	if loaded.Roles != nil && loaded.Roles.Worker.Harness != "" {
 		roles = *loaded.Roles
@@ -251,6 +261,13 @@ func newRun(runs *Store, opts Options) (*Run, Roles, error) {
 	}
 	run.Settings = settingsFromConfig(opts.Config)
 	run.Roster = CloneLineups(opts.Roster)
+	if opts.Final != nil {
+		final := opts.Final.Clone()
+		if err := validateFinalLineup(final); err != nil {
+			return nil, Roles{}, err
+		}
+		run.Final = &final
+	}
 	if err := runs.Save(run); err != nil {
 		return nil, Roles{}, err
 	}
@@ -437,6 +454,15 @@ func (r *runner) setup(repo *gitx.Repo, resume bool) error {
 		if err := copyTree(mainChange, runChange); err != nil {
 			return fmt.Errorf("copy change into worktree: %w", err)
 		}
+		root, err := repo.Root()
+		if err != nil {
+			return fmt.Errorf("find repository root: %w", err)
+		}
+		copied, err := recordChangeCopy(repo, root, mainChange)
+		if err != nil {
+			return fmt.Errorf("record change copy: %w", err)
+		}
+		r.run.ChangeCopy = copied
 	}
 
 	ch, proposal, _, todo, err := implement.Validate(r.changes, cfg, r.opts.Slug)
@@ -475,12 +501,20 @@ func (r *runner) setup(repo *gitx.Repo, resume bool) error {
 			// and the saved problem and sessions still continue it.
 			r.run.Group.Round = 0
 		}
+		if r.run.Gate != nil {
+			// Like integration, a resume gets a fresh fix budget and keeps the
+			// saved stage and feedback.
+			r.run.Gate.Round = 0
+		}
 	}
 
 	if err := r.applyRunRoles(resume); err != nil {
 		return err
 	}
 	if err := r.resolveAdapters(cfg); err != nil {
+		return err
+	}
+	if err := r.resolveFinalLineup(todo); err != nil {
 		return err
 	}
 
@@ -498,6 +532,52 @@ func (r *runner) setup(repo *gitx.Repo, resume bool) error {
 		r.observePhase(EventPhaseStarted, phase)
 	}
 	return nil
+}
+
+// resolveFinalLineup saves the final gate's worker and round budget. A new run
+// resolves them from config and the last phase's lineup; a resume keeps what
+// it saved. An empty final worker inherits the last phase's worker.
+func (r *runner) resolveFinalLineup(todo *change.Todo) error {
+	if r.run.Final != nil && r.run.Final.Worker.Harness != "" {
+		return nil
+	}
+	last := r.roles
+	if phase, ok := lastPhaseWithTasks(todo); ok {
+		if planned, ok := FindLineup(r.run.Roster, phase.Number); ok {
+			last = planned.Roles(r.roles.MaxRounds)
+		}
+	}
+	final, err := ResolveFinalRoles(r.opts.Config, last)
+	if err != nil {
+		return err
+	}
+	r.run.Final = &FinalLineup{
+		Worker:    final.Worker,
+		Reviewers: final.Reviewers,
+		MaxRounds: final.MaxRounds,
+	}
+	return nil
+}
+
+// validateFinalLineup checks a lineup the start screen edited.
+func validateFinalLineup(final FinalLineup) error {
+	if err := final.Roles().Validate(); err != nil {
+		return fmt.Errorf("final gate lineup: %w", err)
+	}
+	return nil
+}
+
+// lastPhaseWithTasks returns the final phase that carries work.
+func lastPhaseWithTasks(todo *change.Todo) (change.Phase, bool) {
+	var last change.Phase
+	found := false
+	for _, phase := range todo.Phases {
+		if len(phase.Tasks) > 0 {
+			last = phase
+			found = true
+		}
+	}
+	return last, found
 }
 
 // applyRunRoles chooses the lineup for the run. A resumed run keeps its saved
@@ -732,6 +812,11 @@ func (r *runner) loop(ctx context.Context) error {
 		if err := ctx.Err(); err != nil {
 			return r.stopContext(ctx)
 		}
+		// A saved gate resumes at its stage instead of repeating the last
+		// handoff or any phase.
+		if r.run.Gate != nil {
+			return r.complete(ctx)
+		}
 		l := r.lane()
 		todo, _, err := l.loadTodo()
 		if err != nil {
@@ -740,7 +825,7 @@ func (r *runner) loop(ctx context.Context) error {
 		r.setPlan(todo)
 		phase, ok := phaseByNumber(todo, r.run.Phase)
 		if !ok {
-			return r.finish()
+			return r.complete(ctx)
 		}
 
 		// A group in flight resumes every lane that is not done. A fresh group
@@ -783,10 +868,13 @@ func (r *runner) loop(ctx context.Context) error {
 			}
 			next, ok := nextPhase(todo, phase.Number)
 			if !ok {
+				if err := r.beginFinalGate(); err != nil {
+					return err
+				}
 				if err := r.save(); err != nil {
 					return err
 				}
-				return r.finish()
+				return r.complete(ctx)
 			}
 			if group, ok := groupStartingAt(todo, next.Number); ok && r.teams() > 1 {
 				r.beginPhase(next)
@@ -859,6 +947,35 @@ func renderReviewerCheck(verdicts []Verdict) string {
 		}
 	}
 	return b.String()
+}
+
+// complete runs the final gate, writes the run summary, then closes the run.
+func (r *runner) complete(ctx context.Context) error {
+	if err := r.beginFinalGate(); err != nil {
+		return err
+	}
+	if err := r.finalGate(ctx); err != nil {
+		return err
+	}
+	if err := r.writeRunSummary(); err != nil {
+		return err
+	}
+	return r.finish()
+}
+
+// beginFinalGate records the gate's starting position as soon as the last
+// handoff is written, so a crash resumes into the gate. A run with no final
+// verify commands and no final reviewers keeps today's behavior.
+func (r *runner) beginFinalGate() error {
+	if r.run.Gate != nil {
+		return nil
+	}
+	if len(r.opts.Config.Implement.Final.Verify) == 0 &&
+		(r.run.Final == nil || len(r.run.Final.Reviewers) == 0) {
+		return nil
+	}
+	r.run.Gate = &GateState{Stage: GateStageVerify}
+	return r.save()
 }
 
 // finish closes the run.
@@ -974,6 +1091,7 @@ func (r *runner) stop(reason string) error {
 	if saveErr != nil {
 		return fmt.Errorf("%s (and save failed: %w)", reason, saveErr)
 	}
+	r.writeStoppedSummary()
 	r.report("run %s stopped: %s", r.run.ID, reason)
 	r.observe(EventStopped, func(event *Event) {
 		event.Detail = reason
@@ -1214,4 +1332,42 @@ func copyTree(src, dst string) error {
 		}
 	}
 	return nil
+}
+
+// recordChangeCopy hashes every file in the main tree's change folder, keyed
+// by its repo-relative path. Landing compares those hashes with the main tree
+// before a merge, so it can move the run's own start copy out of the way and
+// refuse to overwrite a person's later edits.
+func recordChangeCopy(repo *gitx.Repo, root, dir string) (map[string]string, error) {
+	copied := map[string]string{}
+	resolvedRoot := root
+	if resolved, err := filepath.EvalSymlinks(root); err == nil {
+		resolvedRoot = resolved
+	}
+	err := filepath.WalkDir(dir, func(path string, entry os.DirEntry, err error) error {
+		if err != nil {
+			return err
+		}
+		if entry.IsDir() {
+			return nil
+		}
+		hash, err := repo.HashObject(path)
+		if err != nil {
+			return fmt.Errorf("hash %s: %w", path, err)
+		}
+		resolved := path
+		if resolvedPath, err := filepath.EvalSymlinks(path); err == nil {
+			resolved = resolvedPath
+		}
+		rel, err := filepath.Rel(resolvedRoot, resolved)
+		if err != nil {
+			return fmt.Errorf("make %s relative to %s: %w", path, root, err)
+		}
+		copied[filepath.ToSlash(rel)] = hash
+		return nil
+	})
+	if err != nil {
+		return nil, err
+	}
+	return copied, nil
 }

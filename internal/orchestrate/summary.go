@@ -1,0 +1,436 @@
+package orchestrate
+
+import (
+	"fmt"
+	"path/filepath"
+	"strings"
+	"time"
+
+	"github.com/kalverra/good-vibes/internal/change"
+	"github.com/kalverra/good-vibes/internal/fsx"
+)
+
+// summaryDoneHeading is the handoff section the summary copies for each phase.
+const summaryDoneHeading = "Done"
+
+// BuildSummary renders the run summary from the run record and the phase
+// handoffs. It is pure: the same state always produces the same bytes. The
+// summary is written into the change folder so it lands with the branch, and a
+// copy stays in the run folder.
+func BuildSummary(run *Run, todo *change.Todo, handoffs map[int]string) string {
+	var b strings.Builder
+	generated := run.Updated
+	if generated == "" {
+		generated = run.Started
+	}
+	fmt.Fprintf(&b, "---\nslug: %s\nrun: %s\noutcome: %s\ngenerated: %s\n---\n\n",
+		run.Slug,
+		run.ID,
+		summaryOutcome(run),
+		generated,
+	)
+	fmt.Fprintf(&b, "# Run summary: %s\n\n", run.Slug)
+	writeSummaryOutcome(&b, run)
+	writeSummaryTotals(&b, run, todo)
+	writeSummaryPhases(&b, run, todo, handoffs)
+	writeSummaryGate(&b, run)
+	writeSummaryNits(&b, run)
+	return b.String()
+}
+
+// summaryOutcome names a finished run done, and a stopped run stopped. A run
+// still marked running is being summarized by the done path before finish
+// flips its status.
+func summaryOutcome(run *Run) string {
+	if run.Status == Stopped {
+		return "stopped"
+	}
+	return "done"
+}
+
+// writeSummaryOutcome renders the status, branch, and final verdicts.
+func writeSummaryOutcome(b *strings.Builder, run *Run) {
+	b.WriteString("## Outcome\n\n")
+	fmt.Fprintf(b, "- Status: %s\n", summaryOutcome(run))
+	branch := run.Branch
+	if branch == "" {
+		branch = "—"
+	}
+	fmt.Fprintf(b, "- Branch: %s\n", branch)
+	if summaryOutcome(run) == "stopped" && run.StopReason != "" {
+		fmt.Fprintf(b, "- Stop reason: %s\n", run.StopReason)
+	}
+	if run.Gate != nil && len(run.Gate.Verdicts) > 0 {
+		for _, verdict := range run.Gate.Verdicts {
+			b.WriteString("- Final verdict: ")
+			fmt.Fprintf(b, "%s %s (blockers: %d, nits: %d)\n",
+				verdict.Reviewer,
+				verdictStatus(verdict.Approved),
+				verdict.Blockers,
+				verdict.Nits,
+			)
+		}
+	} else {
+		b.WriteString("- Final verdict: no final review\n")
+	}
+	if run.Gate != nil && len(run.Gate.Blockers) > 0 {
+		b.WriteString("- Open blockers:\n")
+		for _, blocker := range run.Gate.Blockers {
+			fmt.Fprintf(b, "  - %s\n", blocker)
+		}
+	}
+	b.WriteString("\n")
+}
+
+// verdictStatus renders one reviewer's result.
+func verdictStatus(approved bool) string {
+	if approved {
+		return "approved"
+	}
+	return "requested changes"
+}
+
+// writeSummaryTotals renders the run totals. Every number comes from the run's
+// checkpoints.
+func writeSummaryTotals(b *strings.Builder, run *Run, todo *change.Todo) {
+	b.WriteString("## Totals\n\n")
+	done, total := 0, 0
+	phases := 0
+	if todo != nil {
+		done, total = todo.Counts()
+		phases = len(todo.Phases)
+	}
+	var ms int64
+	var cost float64
+	hasCost := false
+	var input, output, cache int
+	for _, checkpoint := range run.Checkpoints {
+		ms += checkpoint.DurationMS
+		if checkpoint.HasCost {
+			cost += checkpoint.CostUSD
+			hasCost = true
+		}
+		input += checkpoint.InputTokens
+		output += checkpoint.OutputTokens
+		cache += checkpoint.CacheReadTokens
+	}
+	fmt.Fprintf(b, "- Tasks: %d of %d\n", done, total)
+	fmt.Fprintf(b, "- Phases: %d\n", phases)
+	fmt.Fprintf(b, "- Checkpoints: %d\n", len(run.Checkpoints))
+	fmt.Fprintf(b, "- Duration: %s\n", summaryDuration(time.Duration(ms)*time.Millisecond))
+	fmt.Fprintf(b, "- Cost: %s\n", summaryCost(cost, hasCost))
+	fmt.Fprintf(b, "- Input tokens: %d\n", input)
+	fmt.Fprintf(b, "- Output tokens: %d\n", output)
+	fmt.Fprintf(b, "- Cache read tokens: %d\n", cache)
+	b.WriteString("\n")
+}
+
+// writeSummaryPhases renders each phase's tasks, totals, checkpoints, and the
+// Done section of its handoff.
+func writeSummaryPhases(b *strings.Builder, run *Run, todo *change.Todo, handoffs map[int]string) {
+	b.WriteString("## Phases\n\n")
+	if todo == nil || len(todo.Phases) == 0 {
+		b.WriteString("None.\n\n")
+		return
+	}
+	for _, phase := range todo.Phases {
+		fmt.Fprintf(b, "### Phase %d: %s\n\n", phase.Number, displayPhaseName(phase))
+		b.WriteString("Tasks:\n\n")
+		if len(phase.Tasks) == 0 {
+			b.WriteString("- None.\n")
+		}
+		for _, task := range phase.Tasks {
+			fmt.Fprintf(b, "- [%s] %s\n", taskBox(task.Done), task.Text)
+		}
+		b.WriteString("\n")
+		checkpoints := checkpointsForPhase(run.Checkpoints, phase.Number)
+		fmt.Fprintf(b, "Phase totals: %s\n\n", summaryPhaseTotals(checkpoints))
+		fmt.Fprintf(b, "Checkpoints: %s\n", summaryCheckpointNames(checkpoints))
+		fmt.Fprintf(b, "Review fixes: %d\n", countCheckpointPrefix(checkpoints,
+			fmt.Sprintf("phase-%d-review-", phase.Number)))
+		fmt.Fprintf(b, "Integration checks: %d\n\n", countCheckpointPrefix(checkpoints, "integrate-"))
+		b.WriteString("#### Done\n\n")
+		writeHandoffDone(b, handoffs[phase.Number])
+		b.WriteString("\n")
+	}
+}
+
+// writeHandoffDone copies one phase's Done section, or says why it is missing.
+func writeHandoffDone(b *strings.Builder, handoff string) {
+	if handoff == "" {
+		b.WriteString("_No handoff was written for this phase._\n")
+		return
+	}
+	done, ok := change.HandoffSection(handoff, summaryDoneHeading)
+	switch {
+	case !ok:
+		b.WriteString("_The handoff has no \"## Done\" section._\n")
+	case done == "":
+		b.WriteString("_The handoff's \"## Done\" section is empty._\n")
+	default:
+		b.WriteString(done)
+		b.WriteString("\n")
+	}
+}
+
+// taskBox renders a task's checkbox state.
+func taskBox(done bool) string {
+	if done {
+		return "x"
+	}
+	return " "
+}
+
+// checkpointsForPhase returns the checkpoints filed under one phase.
+func checkpointsForPhase(checkpoints []Checkpoint, phase int) []Checkpoint {
+	var found []Checkpoint
+	for _, checkpoint := range checkpoints {
+		if checkpoint.Phase == phase {
+			found = append(found, checkpoint)
+		}
+	}
+	return found
+}
+
+// summaryPhaseTotals renders the duration, cost, and tokens of one phase.
+func summaryPhaseTotals(checkpoints []Checkpoint) string {
+	var ms int64
+	var cost float64
+	hasCost := false
+	var input, output, cache int
+	for _, checkpoint := range checkpoints {
+		ms += checkpoint.DurationMS
+		if checkpoint.HasCost {
+			cost += checkpoint.CostUSD
+			hasCost = true
+		}
+		input += checkpoint.InputTokens
+		output += checkpoint.OutputTokens
+		cache += checkpoint.CacheReadTokens
+	}
+	return fmt.Sprintf("%d checkpoints, %s, %s, %d input / %d output / %d cache tokens",
+		len(checkpoints),
+		summaryDuration(time.Duration(ms)*time.Millisecond),
+		summaryCost(cost, hasCost),
+		input,
+		output,
+		cache,
+	)
+}
+
+// summaryCheckpointNames joins a phase's checkpoint names, or says there are
+// none.
+func summaryCheckpointNames(checkpoints []Checkpoint) string {
+	if len(checkpoints) == 0 {
+		return "None."
+	}
+	names := make([]string, 0, len(checkpoints))
+	for _, checkpoint := range checkpoints {
+		names = append(names, checkpoint.Name)
+	}
+	return strings.Join(names, ", ")
+}
+
+// countCheckpointPrefix counts a phase's checkpoints whose name starts with a
+// prefix. Review fixes are phase-<n>-review-* and integration checks are
+// integrate-*.
+func countCheckpointPrefix(checkpoints []Checkpoint, prefix string) int {
+	count := 0
+	for _, checkpoint := range checkpoints {
+		if strings.HasPrefix(checkpoint.Name, prefix) {
+			count++
+		}
+	}
+	return count
+}
+
+// writeSummaryGate renders the gate's rounds, verify result, and blockers.
+func writeSummaryGate(b *strings.Builder, run *Run) {
+	b.WriteString("## Final gate\n\n")
+	if run.Gate == nil {
+		b.WriteString("The final gate did not run.\n\n")
+		return
+	}
+	fmt.Fprintf(b, "- Rounds used: %d\n", run.Gate.Round)
+	fmt.Fprintf(b, "- Final verify: %s\n", summaryVerify(run))
+	if len(run.Gate.Blockers) == 0 {
+		b.WriteString("- Open blockers: none\n")
+	} else {
+		b.WriteString("- Open blockers:\n")
+		for _, blocker := range run.Gate.Blockers {
+			fmt.Fprintf(b, "  - %s\n", blocker)
+		}
+	}
+	b.WriteString("\n")
+}
+
+// summaryVerify names the final verify result from the saved stage.
+func summaryVerify(run *Run) string {
+	if len(run.Settings.FinalVerify) == 0 {
+		return "no commands configured"
+	}
+	switch run.Gate.Stage {
+	case GateStageApproved, GateStageReview:
+		return "passed"
+	case GateStageFix:
+		return "failed"
+	default:
+		return "not run yet"
+	}
+}
+
+// writeSummaryNits groups the run's remaining notes by their prefix.
+func writeSummaryNits(b *strings.Builder, run *Run) {
+	b.WriteString("## Open nits\n\n")
+	if len(run.Nits) == 0 {
+		b.WriteString("None.\n")
+		return
+	}
+	groups := groupNits(run.Nits)
+	for _, group := range groups {
+		fmt.Fprintf(b, "### %s\n\n", group.label)
+		for _, nit := range group.nits {
+			fmt.Fprintf(b, "- %s\n", nit)
+		}
+		b.WriteString("\n")
+	}
+}
+
+// nitGroup is one prefix and its notes.
+type nitGroup struct {
+	label string
+	nits  []string
+}
+
+// groupNits groups notes by the prefix before ": ", keeping the order each
+// prefix first appeared.
+func groupNits(nits []string) []nitGroup {
+	index := make(map[string]int)
+	var groups []nitGroup
+	for _, nit := range nits {
+		label, text, ok := strings.Cut(nit, ": ")
+		if !ok || label == "" {
+			label = "other"
+			text = nit
+		}
+		i, seen := index[label]
+		if !seen {
+			i = len(groups)
+			index[label] = i
+			groups = append(groups, nitGroup{label: label})
+		}
+		groups[i].nits = append(groups[i].nits, text)
+	}
+	return groups
+}
+
+// summaryDuration renders a run or phase duration in the same shape the
+// dashboard uses.
+func summaryDuration(d time.Duration) string {
+	if d < 0 {
+		d = 0
+	}
+	d = d.Round(time.Second)
+	switch {
+	case d < time.Minute:
+		return fmt.Sprintf("%ds", int(d.Seconds()))
+	case d < time.Hour:
+		return fmt.Sprintf("%dm%ds", int(d/time.Minute), int((d%time.Minute)/time.Second))
+	default:
+		return fmt.Sprintf("%dh%dm", int(d/time.Hour), int((d%time.Hour)/time.Minute))
+	}
+}
+
+// summaryCost renders reported spend, or the dashboard's dash when no harness
+// reported any.
+func summaryCost(cost float64, hasCost bool) string {
+	if !hasCost {
+		return "$—"
+	}
+	if cost >= 0.01 {
+		return fmt.Sprintf("$%.2f", cost)
+	}
+	return fmt.Sprintf("$%.4f", cost)
+}
+
+// writeRunSummary renders the summary into the run's change folder, folds it
+// into the last checkpoint so it lands with the branch, and keeps a copy in the
+// run folder.
+func (r *runner) writeRunSummary() error {
+	l := r.lane()
+	todo, _, err := l.loadTodo()
+	if err != nil {
+		return err
+	}
+	content := []byte(BuildSummary(r.run, todo, l.handoffBodies(todo)))
+	path := filepath.Join(l.changes.Dir(r.opts.Slug), change.SummaryFile)
+	if err := fsx.WriteFile(path, content); err != nil {
+		return fmt.Errorf("write run summary: %w", err)
+	}
+	if err := r.foldSummary(); err != nil {
+		return err
+	}
+	if err := fsx.WriteFile(filepath.Join(r.runs.Dir(r.run.ID), change.SummaryFile), content); err != nil {
+		return fmt.Errorf("copy run summary: %w", err)
+	}
+	return nil
+}
+
+// writeStoppedSummary keeps a summary for a run that stopped inside the final
+// gate. It writes only to the run folder: the change folder and its checkpoint
+// belong to a run that reached the end.
+func (r *runner) writeStoppedSummary() {
+	if r.run.Gate == nil || r.changes == nil {
+		return
+	}
+	todo, _, err := r.lane().loadTodo()
+	if err != nil {
+		r.report("warning: write stopped summary: %v", err)
+		return
+	}
+	content := []byte(BuildSummary(r.run, todo, r.lane().handoffBodies(todo)))
+	path := filepath.Join(r.runs.Dir(r.run.ID), change.SummaryFile)
+	if err := fsx.WriteFile(path, content); err != nil {
+		r.report("warning: write stopped summary: %v", err)
+	}
+}
+
+// foldSummary re-snapshots the last checkpoint so the summary reaches the
+// branch, the same way checkpointHandoff folds in a handoff.
+func (r *runner) foldSummary() error {
+	l := r.lane()
+	checkpoints := l.cur().Checkpoints
+	if len(checkpoints) == 0 {
+		return nil
+	}
+	last := &checkpoints[len(checkpoints)-1]
+	snapshot, err := l.worktree.Snapshot(last.Ref, last.Message)
+	if err != nil {
+		return fmt.Errorf("checkpoint summary: %w", err)
+	}
+	last.Commit = snapshot.Commit
+	last.Tree = snapshot.Tree
+	l.cur().Checkpoints = checkpoints
+	return l.materialize()
+}
+
+// handoffBodies reads every phase handoff the run wrote, keyed by phase
+// number. A missing handoff is left out so the summary can say so.
+func (l *lane) handoffBodies(todo *change.Todo) map[int]string {
+	handoffs := make(map[int]string)
+	if todo == nil {
+		return handoffs
+	}
+	for _, phase := range todo.Phases {
+		body := readHandoffFile(filepath.Join(
+			l.changes.Dir(l.r.opts.Slug),
+			change.HandoffsDir,
+			fmt.Sprintf("phase-%d.md", phase.Number),
+		))
+		if body == "" {
+			continue
+		}
+		handoffs[phase.Number] = body
+	}
+	return handoffs
+}
