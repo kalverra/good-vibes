@@ -2,8 +2,8 @@
 id: orchestrated-runs
 title: Orchestrated runs
 type: concept
-summary: A mode runs a worker and reviewers task by task in a worktree, while the binary owns verification, checkpoints, and resume.
-tags: [implement, modes, reviewers, checkpoints, worktree, dashboard]
+summary: A style and optional profile run a worker and reviewers task by task in a worktree, while the binary owns verification, checkpoints, and resume.
+tags: [implement, profiles, reviewers, checkpoints, worktree, dashboard]
 related: [implement-sessions, change-lifecycle]
 sources: ["internal/orchestrate/*.go", "internal/cli/implement.go", "internal/cli/commit.go", "internal/cli/change_cmds.go", "internal/cli/done.go", "internal/gitx/*.go", "internal/runner/*.go", "internal/tui/*.go", "internal/watch/*.go"]
 last_verified: 2026-11-03
@@ -11,17 +11,18 @@ last_verified: 2026-11-03
 
 # Orchestrated runs
 
-`good-vibes implement <slug> --mode <name>` runs a change without a person watching every step. One worker does the
-tasks; one or more reviewers check each task; the binary runs verify, ticks boxes, saves checkpoints, and keeps enough
-state to resume. The start screen can still choose a single interactive session instead.
+`good-vibes implement <slug> --style orchestrated` runs a change without a person watching every step.
+`--profile <name>` starts from a saved set of run settings. One worker does the tasks; one or more reviewers check each
+task; the binary runs verify, ticks boxes, saves checkpoints, and keeps enough state to resume. The start screen can
+still choose a single interactive session instead.
 
 ## Picking agents
 
-On a terminal, `implement` opens a start screen first. It shows the plan and the run style: one interactive session, or
-an orchestrated mode. Choosing a mode shows every phase the run will cover, in order, with the worker and reviewers each
-will use. Every phase begins with the mode's lineup. `tab` moves between phases, `enter` edits the selected phase's
-agents, and `A` copies the selected lineup to every phase. Each role can name a harness, a configured tier, or an exact
-model id:
+On a terminal, `implement` opens a start screen first. It shows the plan and the run style: one interactive session, the
+orchestrated run with the current config, or a saved profile. Choosing a run shows every phase it will cover, in order,
+with the worker and reviewers each will use. Every phase begins with that lineup. `tab` moves between phases, `enter`
+edits the selected phase's agents, and `A` copies the selected lineup to every phase. Each role can name a harness, a
+configured tier, or an exact model id:
 
 - `claude` uses the harness's default model.
 - `claude:top` uses the `top` model mapped in `[harness.claude.tiers]`.
@@ -30,30 +31,54 @@ model id:
 The screen lists the models already mapped in config as quick choices and has a custom field for any other model id. Use
 `--worker` and `--reviewer` to prefill every phase; either flag also removes the single-session option. `--reviewer`
 replaces the whole reviewer list and `--no-reviewers` runs verify only. `--no-pick` skips the start screen and the
-per-phase pickers and keeps the mode's roles. `--print` shows the resolved plan and roster without starting a run.
+per-phase pickers and keeps the configured roles. `--print` shows the resolved plan and roster without starting a run.
 
 The roster is saved with the run. Phase boundaries follow it silently, so a run can be left alone from the first task to
 the last. `--pick-phases` keeps the older flow: the boundary picker opens, prefilled with that phase's roster entry, and
 a change is written back to the roster. `--worker` and `--reviewer` turn that picker off.
 
-A resume opens the screen with the run's plan, position, stop reason, and saved roster. Its mode is fixed. Changing an
-agent starts fresh conversations for the changed roles; keeping the lineup resumes the pending turn. A run from before
-rosters has no saved roster and keeps the old boundary picker. A phase the design adds mid-run has no entry and keeps
-the current lineup. `--no-pick`, `--print`, and resumes without a terminal skip the screen and keep the saved roster.
-`--print` and `status` both show the roster.
+A resume opens the screen with the run's plan, position, stop reason, and saved roster. Its saved lineup and settings
+are fixed. Changing an agent starts fresh conversations for the changed roles; keeping the lineup resumes the pending
+turn. A run from before rosters has no saved roster and keeps the old boundary picker. A phase the design adds mid-run
+has no entry and keeps the current lineup. `--no-pick`, `--print`, and resumes without a terminal skip the screen and
+keep the saved roster. `--print` and `status` both show the roster.
 
-Changing a role starts fresh conversations for that phase. The mode owns `max_rounds`; the roster changes agents only.
+Changing a role starts fresh conversations for that phase. The run settings own `max_rounds`; the roster changes agents
+only.
 
-## Modes and tiers
+## Styles, profiles, and tiers
 
-| Mode | Worker | Reviewers | Max rounds |
-|---|---|---|---|
-| `simple` | mid | none (verify only) | 3 |
-| `balanced` | mid | 1 × top | 3 |
-| `intense` | top | 2, different harnesses or tiers | 4 |
-| `extreme` | top | 3, different harnesses or tiers | 6 |
+`implement.style` is `session` or `orchestrated`. The plain `[implement]` settings are enough for an orchestrated run: a
+`mid` worker, one `top` reviewer, and three rounds.
 
-Tiers are abstract names. Map them to real models per harness in user config:
+```toml
+[implement]
+style = "orchestrated"
+worker = "mid"
+reviewers = ["top"]
+max_rounds = 3
+```
+
+A profile is a named set of run settings. It overlays the plain values and changes no step in the loop. good-vibes ships
+no profiles; define your own under `implement.profiles`:
+
+```toml
+[implement]
+profile = "careful"
+
+[implement.profiles.careful]
+worker = "claude:top"
+reviewers = ["claude:top", "claude:mid"]
+max_rounds = 5
+reviewer_session = "phase"
+review_context = ["docs/standards.md"]
+```
+
+A profile may set `worker`, `reviewers`, `max_rounds`, `reviewer_session`, `review_context`, and `prompts.*`. Keys it
+omits keep their plain value. A profile in the user config is available in every project, and a project file can tune
+one key without repeating the rest. `--profile <name>` selects one for a run; `implement.profile` sets the default.
+
+Tiers are abstract names. Map them to real models per harness:
 
 ```toml
 [harness.claude.tiers]
@@ -62,21 +87,13 @@ mid = "sonnet"
 top = "opus"
 ```
 
-An unmapped tier warns and leaves the model to the harness. A role with an exact model skips the tier map. Reviewers
-inherit the worker's harness unless a role names another, for example `reviewers = ["claude:top", "opencode:mid"]`.
+An unmapped tier warns and leaves the model to the harness. A role with an exact model skips the tier map. A bare role
+value that is not a known harness is a tier on the worker's harness. Reviewers inherit the worker's harness unless a
+role names another, for example `reviewers = ["claude:top", "opencode:mid"]`.
 
-Custom modes extend one preset. Fields replace the preset's and an explicit list replaces the whole list:
-
-```toml
-[implement.modes.review-heavy]
-extends = "balanced"
-worker = "claude:top"
-reviewers = ["claude:top", "claude:mid"]
-max_rounds = 5
-```
-
-A bare value that is not a known harness is a tier on the worker's harness. Set `implement.mode` to run a mode by
-default; `--mode` overrides it.
+`--profile`, `--worker`, `--reviewer`, `--no-reviewers`, and `--max-rounds` imply an orchestrated run. Combining them
+with `--style session` is an error. `--max-rounds` overrides the setting for one run, and `--harness` overrides
+`default_harness`, which both a single session and a bare worker tier use.
 
 ## The loop
 
@@ -120,8 +137,9 @@ The default templates tell reviewers not to re-run test suites, linters, or chec
 after writing the verdict instead of reading the file back. Reviewers still read the worktree and may cite files.
 
 `implement.prompts.reviewer` and `implement.prompts.handoff_reviewer` replace the prompt templates. They receive the
-prompt fields plus `.Context`; an override must render `.Context` when review context is set. An override that drops the
-verdict instructions makes reviewers write no usable verdict, which sends the task back. See
+prompt fields plus `.Context`; an override must render `.Context` when review context is set. Templates no longer
+receive `.Mode`: a custom template that still uses it fails to render. An override that drops the verdict instructions
+makes reviewers write no usable verdict, which sends the task back. See
 [configuration](../reference/config.md#reviewer-standards-and-prompts).
 
 ## What the binary owns
@@ -155,13 +173,13 @@ herdr-core, and the multiplexer, which reports through pane metadata.
 - `plain` streams runner lines and the worker's harness output.
 
 `--ui` overrides the setting for one run. The dashboard has two layouts. Overview Mode is the default. Its top line is a
-HUD: the change and mode on the left, then the run's task count, total spend, and elapsed time on the right. Below it is
-the run plan. Finished phases fold to one line with their task count, spend, and time. The current phase opens into its
-tasks, and later phases stay one line each. Task statuses sit in one right-aligned column, and a long task wraps under
-its text. Backticked paths and types in task text render as code spans. A completed task keeps the time and spend saved
-with its checkpoint, so a resumed run shows the same totals. A phase line totals the tasks under it. Cost shows `$—`
-when no harness reported it. A long phase or a long run shows a window around the current position instead of pushing
-the rest of the frame away.
+HUD: the change and, when one is selected, the profile on the left, then the run's task count, total spend, and elapsed
+time on the right. Below it is the run plan. Finished phases fold to one line with their task count, spend, and time.
+The current phase opens into its tasks, and later phases stay one line each. Task statuses sit in one right-aligned
+column, and a long task wraps under its text. Backticked paths and types in task text render as code spans. A completed
+task keeps the time and spend saved with its checkpoint, so a resumed run shows the same totals. A phase line totals the
+tasks under it. Cost shows `$—` when no harness reported it. A long phase or a long run shows a window around the
+current position instead of pushing the rest of the frame away.
 
 The worker → verify → reviewers → gate → approved pipeline sits under the active task, with its round in the label. When
 a reviewer asks for changes, the connectors flip to `◀──`, the worker card names the fix round, and the gate shows
@@ -234,17 +252,17 @@ the main tree.
 
 ## Handoffs and commits
 
-At a phase end the worker writes `handoffs/phase-<n>.md`. The binary appends a run log with the mode, checkpoints,
-verify result, rounds, and nits. The worker may correct the design where reality diverged. The binary then re-snapshots
-the phase's last checkpoint, so the handoff, run log, and design corrections reach the branch when the run is replayed.
-With `implement.commit = "unsigned"` or `"sign"`, the last phase's handoff also reaches the real commits the run writes.
+At a phase end the worker writes `handoffs/phase-<n>.md`. The binary appends a run log with the profile label,
+checkpoints, verify result, rounds, and nits. The worker may correct the design where reality diverged. The binary then
+re-snapshots the phase's last checkpoint, so the handoff, run log, and design corrections reach the branch when the run
+is replayed. With `implement.commit = "unsigned"` or `"sign"`, the last phase's handoff also reaches the real commits
+the run writes.
 
-Handoff reviews are conditional. In the `simple` and `balanced` modes with `implement.reviewer_session = "task"`, no
-reviewer turn runs at a phase boundary: each task in the phase already had its own task-scoped review, so the handoff
-only needs the worker's notes and the run log. Every other combination still sends the handoff to the reviewers — the
-`intense` and `extreme` modes, a phase-scoped `reviewer_session = "phase"`, and custom modes. The reviewers' findings
-are appended under `## Reviewer check`, and their nits are recorded as phase handoff nits. A handoff that skips the
-review keeps the run log and the phase checkpoint, just without a reviewer section.
+Handoff reviews are conditional. With `implement.reviewer_session = "task"`, no reviewer turn runs at a phase boundary:
+each task in the phase already had its own task-scoped review, so the handoff only needs the worker's notes and the run
+log. With `implement.reviewer_session = "phase"`, reviewers keep one conversation across the phase and check the handoff
+too. The reviewers' findings are appended under `## Reviewer check`, and their nits are recorded as phase handoff nits.
+A handoff that skips the review keeps the run log and the phase checkpoint, just without a reviewer section.
 
 Each checkpoint records its task's phase and number, hidden ref, and write time. It also records how long the task took
 while the run was active and what the harnesses reported: `duration_ms`, `cost_usd`, `has_cost`, `input_tokens`,
@@ -295,8 +313,8 @@ with the reason on a stop; the app raises its own note and sound. In the multipl
 run. See
 [run inside Herdr](../guides/herdr.md).
 
-`good-vibes implement <slug> --mode balanced --print` resolves the mode and prints the roles, UI, rounds, and next task
-without creating a run.
+`good-vibes implement <slug> --style orchestrated --print` resolves the roles and settings and prints them, the UI,
+rounds, and next task without creating a run.
 
 ## Limits
 

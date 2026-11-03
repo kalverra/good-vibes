@@ -114,7 +114,7 @@ func resolveWatchRun(
 		if err != nil {
 			if errors.Is(err, orchestrate.ErrNoRun) {
 				return nil, fmt.Errorf(
-					"change %q has no run; start one with `good-vibes implement %s --mode <name>`",
+					"change %q has no run; start one with `good-vibes implement %s --style orchestrated`",
 					args[0],
 					args[0],
 				)

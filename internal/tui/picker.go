@@ -23,6 +23,7 @@ type PickOptions struct {
 	Mode       string
 	PhaseLabel string
 	MaxRounds  int
+	Profile    string
 	Stdin      io.Reader
 	Stdout     io.Writer
 	// AllowKeep lets esc mean "keep the current lineup" instead of cancel.
@@ -60,9 +61,10 @@ func (m *pickerModel) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 	if m.form.finished {
 		if m.form.result != nil {
 			m.result = &Selection{
-				Style:  m.form.styleName(),
-				Roles:  *m.form.result,
-				Roster: m.form.resultRoster,
+				Style:   m.form.styleName(),
+				Profile: m.form.styleProfile(),
+				Roles:   *m.form.result,
+				Roster:  m.form.resultRoster,
 			}
 		}
 		return m, tea.Quit
@@ -95,6 +97,7 @@ func Pick(ctx context.Context, opts PickOptions) (*Selection, error) {
 		brief:      opts.Brief,
 		styles:     opts.Styles,
 		style:      opts.Style,
+		profile:    opts.Profile,
 		resume:     opts.Resume,
 	})
 	model := &pickerModel{form: form, width: 80}
@@ -134,6 +137,7 @@ func PickForPhase(ctx context.Context, opts PickOptions) (*orchestrate.Roles, er
 		Mode:       opts.Mode,
 		PhaseLabel: opts.PhaseLabel,
 		MaxRounds:  opts.MaxRounds,
+		Profile:    opts.Profile,
 		AllowKeep:  true,
 		Refresh:    opts.Refresh,
 	})

@@ -82,7 +82,7 @@ func TestRoleFormAddsAndRemovesReviewers(t *testing.T) {
 		catalog:    testCatalog(),
 		initial:    testRoles(),
 		change:     "rate-limit-api",
-		mode:       "balanced",
+		mode:       "careful",
 		phaseLabel: "choose the starting lineup",
 		maxRounds:  3,
 	})
@@ -126,14 +126,14 @@ func TestRoleFormShowsPlanAndChangesStyle(t *testing.T) {
 			Label: "single session",
 			Roles: orchestrate.Roles{Worker: orchestrate.Role{Harness: "claude"}, MaxRounds: 3},
 		},
-		{Name: "balanced", Label: "balanced", Roles: testRoles()},
+		{Name: StyleOrchestrated, Label: "careful", Profile: "careful", Roles: testRoles()},
 	}
 	form := newRoleForm(formOptions{
 		catalog: testCatalog(),
 		initial: testRoles(),
 		change:  "rate-limit-api",
-		mode:    "balanced",
-		style:   "balanced",
+		mode:    "careful",
+		style:   StyleOrchestrated,
 		styles:  styles,
 		brief:   brief,
 	})
@@ -148,7 +148,7 @@ func TestRoleFormShowsPlanAndChangesStyle(t *testing.T) {
 	assert.Contains(t, view, "Handoff: phase-1.md")
 	assert.Contains(t, view, "Storage landed.")
 	assert.Contains(t, view, "Run")
-	assert.Contains(t, view, "balanced")
+	assert.Contains(t, view, "careful")
 
 	// Left moves to the single session style and drops reviewers.
 	form.Update(tea.KeyPressMsg{Code: tea.KeyLeft})
@@ -160,9 +160,10 @@ func TestRoleFormShowsPlanAndChangesStyle(t *testing.T) {
 	assert.NotContains(t, view, "Reviewers")
 	assert.NotContains(t, view, "+ add reviewer")
 
-	// Right returns to the mode and reloads its lineup.
+	// Right returns to the orchestrated choice and reloads its lineup.
 	form.Update(tea.KeyPressMsg{Code: tea.KeyRight})
-	assert.Equal(t, "balanced", form.styleName())
+	assert.Equal(t, StyleOrchestrated, form.styleName())
+	assert.Equal(t, "careful", form.styleProfile())
 	assert.Len(t, form.roles.Reviewers, 1)
 
 	form.Update(press('s', "s"))
@@ -204,7 +205,7 @@ func rosterBrief() *implement.Brief {
 	}
 }
 
-// planStyles offers a single session and one orchestrated mode.
+// planStyles offers a single session and one orchestrated choice.
 func planStyles() []StyleChoice {
 	return []StyleChoice{
 		{
@@ -215,8 +216,58 @@ func planStyles() []StyleChoice {
 				MaxRounds: 1,
 			},
 		},
-		{Name: "balanced", Label: "balanced", Roles: testRoles()},
+		{Name: StyleOrchestrated, Label: "careful", Profile: "careful", Roles: testRoles()},
 	}
+}
+
+func TestStyleSelectionUsesProfile(t *testing.T) {
+	t.Parallel()
+	careful := testRoles()
+	careful.MaxRounds = 5
+	careful.Reviewers = append(careful.Reviewers, orchestrate.Role{Harness: "opencode", Tier: "mid"})
+	styles := []StyleChoice{
+		{
+			Name:  StyleSingle,
+			Label: "single session",
+			Roles: orchestrate.Roles{Worker: orchestrate.Role{Harness: "claude"}, MaxRounds: 1},
+		},
+		{Name: StyleOrchestrated, Label: "orchestrated", Roles: testRoles()},
+		{Name: StyleOrchestrated, Label: "careful", Profile: "careful", Roles: careful},
+	}
+
+	form := newRoleForm(formOptions{
+		catalog: testCatalog(),
+		initial: careful,
+		change:  "rate-limit-api",
+		style:   StyleOrchestrated,
+		profile: "careful",
+		styles:  styles,
+	})
+
+	assert.Equal(t, StyleOrchestrated, form.styleName())
+	assert.Equal(t, "careful", form.styleProfile())
+	assert.Equal(t, careful, form.roles)
+	assert.Contains(t, plain(form.View(100)), "careful")
+}
+
+func TestDashboardHUDShowsProfile(t *testing.T) {
+	t.Parallel()
+	model := newDashModel(DashboardOptions{
+		Catalog:   testCatalog(),
+		Change:    "rate-limit-api",
+		Profile:   "careful",
+		Roles:     testRoles(),
+		MaxRounds: 3,
+		Now:       time.Now,
+	})
+
+	header := plain(model.renderHeader(120))
+	assert.Contains(t, header, "good-vibes implement · rate-limit-api · careful")
+
+	model.profile = ""
+	header = plain(model.renderHeader(120))
+	assert.Contains(t, header, "good-vibes implement · rate-limit-api")
+	assert.NotContains(t, header, " · careful")
 }
 
 func TestRoleFormPlansEveryPhase(t *testing.T) {
@@ -225,8 +276,8 @@ func TestRoleFormPlansEveryPhase(t *testing.T) {
 		catalog: testCatalog(),
 		initial: testRoles(),
 		change:  "rate-limit-api",
-		mode:    "balanced",
-		style:   "balanced",
+		mode:    "careful",
+		style:   StyleOrchestrated,
 		styles:  planStyles(),
 		brief:   rosterBrief(),
 	})
@@ -272,7 +323,7 @@ func TestRoleFormSingleSessionHasNoRoster(t *testing.T) {
 		catalog: testCatalog(),
 		initial: planStyles()[0].Roles,
 		change:  "rate-limit-api",
-		mode:    "balanced",
+		mode:    "careful",
 		style:   StyleSingle,
 		styles:  planStyles(),
 		brief:   rosterBrief(),
@@ -305,9 +356,9 @@ func TestRoleFormResumeKeepsSavedRoster(t *testing.T) {
 		initial: testRoles(),
 		roster:  saved,
 		change:  "rate-limit-api",
-		mode:    "balanced",
-		style:   "balanced",
-		styles:  []StyleChoice{{Name: "balanced", Label: "balanced", Roles: testRoles()}},
+		mode:    "careful",
+		style:   StyleOrchestrated,
+		styles:  []StyleChoice{{Name: StyleOrchestrated, Label: "careful", Profile: "careful", Roles: testRoles()}},
 		brief:   rosterBrief(),
 		resume:  &ResumeInfo{ID: "run-1"},
 	})
@@ -332,9 +383,9 @@ func TestRoleFormResumeWithoutRosterKeepsBoundaryPicker(t *testing.T) {
 		catalog: testCatalog(),
 		initial: testRoles(),
 		change:  "rate-limit-api",
-		mode:    "balanced",
-		style:   "balanced",
-		styles:  []StyleChoice{{Name: "balanced", Label: "balanced", Roles: testRoles()}},
+		mode:    "careful",
+		style:   StyleOrchestrated,
+		styles:  []StyleChoice{{Name: StyleOrchestrated, Label: "careful", Profile: "careful", Roles: testRoles()}},
 		brief:   rosterBrief(),
 		resume:  &ResumeInfo{ID: "run-1"},
 	})
@@ -351,7 +402,7 @@ func TestRoleFormStyleChangeBuildsAndClearsRoster(t *testing.T) {
 		catalog: testCatalog(),
 		initial: planStyles()[0].Roles,
 		change:  "rate-limit-api",
-		mode:    "balanced",
+		mode:    "careful",
 		style:   StyleSingle,
 		styles:  planStyles(),
 		brief:   rosterBrief(),
@@ -380,10 +431,10 @@ func TestRoleFormPreviewWithoutHandoff(t *testing.T) {
 		catalog: testCatalog(),
 		initial: testRoles(),
 		change:  "rate-limit-api",
-		mode:    "balanced",
-		style:   "balanced",
+		mode:    "careful",
+		style:   StyleOrchestrated,
 		styles: []StyleChoice{
-			{Name: "balanced", Label: "balanced", Roles: testRoles()},
+			{Name: StyleOrchestrated, Label: "careful", Profile: "careful", Roles: testRoles()},
 		},
 		brief: brief,
 	})
@@ -407,10 +458,10 @@ func TestRoleFormShowsResumeInfo(t *testing.T) {
 		catalog: testCatalog(),
 		initial: testRoles(),
 		change:  "rate-limit-api",
-		mode:    "balanced",
-		style:   "balanced",
+		mode:    "careful",
+		style:   StyleOrchestrated,
 		styles: []StyleChoice{
-			{Name: "balanced", Label: "balanced", Roles: testRoles()},
+			{Name: StyleOrchestrated, Label: "careful", Profile: "careful", Roles: testRoles()},
 		},
 		brief: brief,
 		resume: &ResumeInfo{
@@ -431,7 +482,7 @@ func TestRoleFormShowsResumeInfo(t *testing.T) {
 	assert.Contains(t, view, "max rounds (3) reached")
 	assert.Contains(t, view, " resume")
 	assert.Contains(t, view, " cancel")
-	assert.NotContains(t, view, "←/→ style", "a resume fixes the run's mode")
+	assert.NotContains(t, view, "←/→ style", "a resume fixes the run's lineup")
 }
 
 func TestPlanWindowKeepsNextTaskVisible(t *testing.T) {
@@ -461,7 +512,7 @@ func TestRoleFormCustomModel(t *testing.T) {
 		catalog:   testCatalog(),
 		initial:   initial,
 		change:    "rate-limit-api",
-		mode:      "balanced",
+		mode:      "careful",
 		maxRounds: 3,
 	})
 
@@ -502,7 +553,7 @@ func TestRoleFormShowsHintsAndRoles(t *testing.T) {
 		catalog:    testCatalog(),
 		initial:    testRoles(),
 		change:     "rate-limit-api",
-		mode:       "balanced",
+		mode:       "careful",
 		phaseLabel: "choose the starting lineup",
 		maxRounds:  3,
 	})
@@ -522,7 +573,7 @@ func TestDashboardRendersRunningAgents(t *testing.T) {
 	model := newDashModel(DashboardOptions{
 		Catalog:   testCatalog(),
 		Change:    "rate-limit-api",
-		Mode:      "balanced",
+		Profile:   "careful",
 		Roles:     roles,
 		MaxRounds: 3,
 		Now:       func() time.Time { return now },
@@ -571,7 +622,7 @@ func TestDashboardPipelineApprovesTask(t *testing.T) {
 	model := newDashModel(DashboardOptions{
 		Catalog:   testCatalog(),
 		Change:    "rate-limit-api",
-		Mode:      "balanced",
+		Profile:   "careful",
 		Roles:     roles,
 		MaxRounds: 3,
 		Now:       func() time.Time { return now },
@@ -632,7 +683,7 @@ func TestDashboardRendersPhasePlanWithTotals(t *testing.T) {
 	model := newDashModel(DashboardOptions{
 		Catalog:   testCatalog(),
 		Change:    "rate-limit-api",
-		Mode:      "balanced",
+		Profile:   "careful",
 		Roles:     roles,
 		MaxRounds: 3,
 		Now:       func() time.Time { return clock },
@@ -702,7 +753,7 @@ func TestDashboardPlanShowsSavedTotalsAfterResume(t *testing.T) {
 	model := newDashModel(DashboardOptions{
 		Catalog:   testCatalog(),
 		Change:    "rate-limit-api",
-		Mode:      "balanced",
+		Profile:   "careful",
 		Roles:     roles,
 		MaxRounds: 3,
 		Now:       time.Now,
@@ -743,7 +794,7 @@ func TestDashboardPlanWindowsLongRuns(t *testing.T) {
 	model := newDashModel(DashboardOptions{
 		Catalog:   testCatalog(),
 		Change:    "rate-limit-api",
-		Mode:      "balanced",
+		Profile:   "careful",
 		Roles:     roles,
 		MaxRounds: 3,
 		Now:       time.Now,
@@ -780,7 +831,7 @@ func TestDashboardPlanFitsANarrowTerminal(t *testing.T) {
 	model := newDashModel(DashboardOptions{
 		Catalog:   testCatalog(),
 		Change:    "rate-limit-api",
-		Mode:      "balanced",
+		Profile:   "careful",
 		Roles:     roles,
 		MaxRounds: 3,
 		Now:       time.Now,
@@ -819,7 +870,7 @@ func TestDashboardPlanMarksStoppedTask(t *testing.T) {
 	model := newDashModel(DashboardOptions{
 		Catalog:   testCatalog(),
 		Change:    "rate-limit-api",
-		Mode:      "balanced",
+		Profile:   "careful",
 		Roles:     roles,
 		MaxRounds: 3,
 		Now:       func() time.Time { return clock },
@@ -847,7 +898,7 @@ func TestDashboardActivityShowsKindsAndCollapsesRepeats(t *testing.T) {
 	model := newDashModel(DashboardOptions{
 		Catalog:   testCatalog(),
 		Change:    "rate-limit-api",
-		Mode:      "balanced",
+		Profile:   "careful",
 		Roles:     roles,
 		MaxRounds: 3,
 		Now:       func() time.Time { return now },
@@ -920,7 +971,7 @@ func TestDashboardHeaderCarriesRunTotals(t *testing.T) {
 	model := newDashModel(DashboardOptions{
 		Catalog:   testCatalog(),
 		Change:    "rate-limit-api",
-		Mode:      "balanced",
+		Profile:   "careful",
 		Roles:     roles,
 		MaxRounds: 3,
 		Now:       time.Now,
@@ -962,7 +1013,7 @@ func TestDashboardPlanAlignsStatusColumn(t *testing.T) {
 	model := newDashModel(DashboardOptions{
 		Catalog:   testCatalog(),
 		Change:    "rate-limit-api",
-		Mode:      "balanced",
+		Profile:   "careful",
 		Roles:     roles,
 		MaxRounds: 3,
 		Now:       time.Now,
@@ -1006,7 +1057,7 @@ func TestDashboardPipelineShowsReviewerLoopback(t *testing.T) {
 	model := newDashModel(DashboardOptions{
 		Catalog:   testCatalog(),
 		Change:    "rate-limit-api",
-		Mode:      "balanced",
+		Profile:   "careful",
 		Roles:     roles,
 		MaxRounds: 3,
 		Now:       time.Now,
@@ -1053,7 +1104,7 @@ func TestDashboardOverviewSplitsActivityAndInspector(t *testing.T) {
 	model := newDashModel(DashboardOptions{
 		Catalog:   testCatalog(),
 		Change:    "rate-limit-api",
-		Mode:      "balanced",
+		Profile:   "careful",
 		Roles:     roles,
 		MaxRounds: 3,
 		Now:       func() time.Time { return start },
@@ -1129,7 +1180,7 @@ func TestDashboardFocusModeRendersSummaryMinimapAndInspector(t *testing.T) {
 	model := newDashModel(DashboardOptions{
 		Catalog:   testCatalog(),
 		Change:    "rate-limit-api",
-		Mode:      "balanced",
+		Profile:   "careful",
 		Roles:     roles,
 		MaxRounds: 3,
 		Now:       func() time.Time { return start },
@@ -1244,7 +1295,7 @@ func compactTestModel(width, height int) *dashModel {
 	model := newDashModel(DashboardOptions{
 		Catalog:   testCatalog(),
 		Change:    "rate-limit-api",
-		Mode:      "balanced",
+		Profile:   "careful",
 		Roles:     roles,
 		MaxRounds: 3,
 		Now:       func() time.Time { return start },
@@ -1459,7 +1510,7 @@ func TestDashboardKeyboardSwitchesViewsAndPinsInspector(t *testing.T) {
 	model := newDashModel(DashboardOptions{
 		Catalog:   testCatalog(),
 		Change:    "rate-limit-api",
-		Mode:      "balanced",
+		Profile:   "careful",
 		Roles:     roles,
 		MaxRounds: 3,
 		Now:       time.Now,
@@ -1505,7 +1556,7 @@ func TestDashboardFollowAndEscapeReturnInspectorToTail(t *testing.T) {
 	model := newDashModel(DashboardOptions{
 		Catalog:   testCatalog(),
 		Change:    "rate-limit-api",
-		Mode:      "balanced",
+		Profile:   "careful",
 		Roles:     roles,
 		MaxRounds: 3,
 		Now:       func() time.Time { return start },
@@ -1557,7 +1608,7 @@ func TestDashboardFocusInspectorShowsVerdictBreakdown(t *testing.T) {
 	model := newDashModel(DashboardOptions{
 		Catalog:   testCatalog(),
 		Change:    "rate-limit-api",
-		Mode:      "balanced",
+		Profile:   "careful",
 		Roles:     roles,
 		MaxRounds: 3,
 		Now:       func() time.Time { return start },
@@ -1602,7 +1653,7 @@ func TestDashboardInspectorScrollsWithKeys(t *testing.T) {
 	model := newDashModel(DashboardOptions{
 		Catalog:   testCatalog(),
 		Change:    "rate-limit-api",
-		Mode:      "balanced",
+		Profile:   "careful",
 		Roles:     testRoles(),
 		MaxRounds: 3,
 		Now:       func() time.Time { return start },
@@ -1670,7 +1721,7 @@ func TestDashboardGateConsensusStates(t *testing.T) {
 		return newDashModel(DashboardOptions{
 			Catalog:   testCatalog(),
 			Change:    "rate-limit-api",
-			Mode:      "balanced",
+			Profile:   "careful",
 			Roles:     roles,
 			MaxRounds: 3,
 			Now:       time.Now,
@@ -1746,7 +1797,7 @@ func TestDashboardCardsRenderSparklineAndVerdictPills(t *testing.T) {
 	model := newDashModel(DashboardOptions{
 		Catalog:   testCatalog(),
 		Change:    "rate-limit-api",
-		Mode:      "balanced",
+		Profile:   "careful",
 		Roles:     roles,
 		MaxRounds: 3,
 		Now:       func() time.Time { return clock },
@@ -1805,7 +1856,7 @@ func TestDashboardActivityStripsWorktreeAndLabelsTools(t *testing.T) {
 	model := newDashModel(DashboardOptions{
 		Catalog:   testCatalog(),
 		Change:    "herdr-app",
-		Mode:      "balanced",
+		Profile:   "careful",
 		Roles:     testRoles(),
 		MaxRounds: 3,
 		Now:       time.Now,
@@ -1833,7 +1884,7 @@ func TestDashboardCardsShareHeightAndShowHotkeys(t *testing.T) {
 	model := newDashModel(DashboardOptions{
 		Catalog:   testCatalog(),
 		Change:    "rate-limit-api",
-		Mode:      "balanced",
+		Profile:   "careful",
 		Roles:     testRoles(),
 		MaxRounds: 3,
 		Now:       time.Now,
@@ -1860,7 +1911,7 @@ func TestDashboardAccumulatesUsagePerAgent(t *testing.T) {
 	model := newDashModel(DashboardOptions{
 		Catalog:   testCatalog(),
 		Change:    "rate-limit-api",
-		Mode:      "balanced",
+		Profile:   "careful",
 		Roles:     roles,
 		MaxRounds: 3,
 		Now:       func() time.Time { return clock },
@@ -1916,7 +1967,7 @@ func TestDashboardAttachesToAgentSession(t *testing.T) {
 	model := newDashModel(DashboardOptions{
 		Catalog:   testCatalog(),
 		Change:    "rate-limit-api",
-		Mode:      "balanced",
+		Profile:   "careful",
 		Roles:     roles,
 		MaxRounds: 3,
 		Now:       time.Now,
@@ -1948,7 +1999,7 @@ func TestDashboardAttachWithoutSessionExplains(t *testing.T) {
 	model := newDashModel(DashboardOptions{
 		Catalog:     testCatalog(),
 		Change:      "rate-limit-api",
-		Mode:        "balanced",
+		Profile:     "careful",
 		Roles:       testRoles(),
 		MaxRounds:   3,
 		Now:         time.Now,
@@ -1964,7 +2015,7 @@ func TestDashboardFollowAgentPrefersBlockedThenWorking(t *testing.T) {
 	model := newDashModel(DashboardOptions{
 		Catalog:   testCatalog(),
 		Change:    "rate-limit-api",
-		Mode:      "balanced",
+		Profile:   "careful",
 		Roles:     testRoles(),
 		MaxRounds: 3,
 		Now:       time.Now,
@@ -1990,7 +2041,7 @@ func TestDashboardInspectorRecordsToolsThoughtsAndVerdicts(t *testing.T) {
 	model := newDashModel(DashboardOptions{
 		Catalog:   testCatalog(),
 		Change:    "rate-limit-api",
-		Mode:      "balanced",
+		Profile:   "careful",
 		Roles:     roles,
 		MaxRounds: 3,
 		Now:       func() time.Time { return clock },
@@ -2070,7 +2121,7 @@ func TestDashboardInspectorBoundsToolHistory(t *testing.T) {
 	model := newDashModel(DashboardOptions{
 		Catalog:   testCatalog(),
 		Change:    "rate-limit-api",
-		Mode:      "balanced",
+		Profile:   "careful",
 		Roles:     roles,
 		MaxRounds: 3,
 		Now:       time.Now,
@@ -2144,7 +2195,7 @@ func TestDashboardAutoFollowResolvesMostRecentWorkingAgent(t *testing.T) {
 	model := newDashModel(DashboardOptions{
 		Catalog:   testCatalog(),
 		Change:    "rate-limit-api",
-		Mode:      "balanced",
+		Profile:   "careful",
 		Roles:     roles,
 		MaxRounds: 3,
 		Now:       func() time.Time { return start },
@@ -2225,7 +2276,7 @@ func TestDashboardAttachKeyUsesOpenSession(t *testing.T) {
 	model := newDashModel(DashboardOptions{
 		Catalog:   testCatalog(),
 		Change:    "rate-limit-api",
-		Mode:      "balanced",
+		Profile:   "careful",
 		Roles:     roles,
 		MaxRounds: 3,
 		Now:       time.Now,
@@ -2254,7 +2305,7 @@ func TestDashboardPhasePickerReturnsRoles(t *testing.T) {
 	model := newDashModel(DashboardOptions{
 		Catalog:   testCatalog(),
 		Change:    "rate-limit-api",
-		Mode:      "balanced",
+		Profile:   "careful",
 		Roles:     roles,
 		MaxRounds: 3,
 		Now:       time.Now,
@@ -2263,7 +2314,7 @@ func TestDashboardPhasePickerReturnsRoles(t *testing.T) {
 	model.openPick(phasePickMsg{
 		request: orchestrate.RoleRequest{
 			Change:    "rate-limit-api",
-			Mode:      "balanced",
+			Mode:      "careful",
 			Phase:     2,
 			PhaseName: "API",
 			MaxRounds: 3,
@@ -2291,7 +2342,7 @@ func TestDashboardFooterNamesRoster(t *testing.T) {
 	model := newDashModel(DashboardOptions{
 		Catalog:   testCatalog(),
 		Change:    "rate-limit-api",
-		Mode:      "balanced",
+		Profile:   "careful",
 		Roles:     roles,
 		Roster:    []orchestrate.PhaseLineup{roles.ForPhase(1, "Storage")},
 		MaxRounds: 3,
@@ -2406,7 +2457,7 @@ func TestRoleFormAppliesDiscoveredCatalog(t *testing.T) {
 		catalog:   testCatalog(),
 		initial:   testRoles(),
 		change:    "rate-limit-api",
-		mode:      "balanced",
+		mode:      "careful",
 		maxRounds: 3,
 	})
 	discovered := []discover.HarnessInfo{
@@ -2432,7 +2483,7 @@ func TestRoleFormShowsDiscoveryUnavailable(t *testing.T) {
 		catalog:   testCatalog(),
 		initial:   testRoles(),
 		change:    "rate-limit-api",
-		mode:      "balanced",
+		mode:      "careful",
 		maxRounds: 3,
 	})
 
@@ -2451,7 +2502,7 @@ func TestRoleFormMarksMissingHarness(t *testing.T) {
 		}),
 		initial:   testRoles(),
 		change:    "rate-limit-api",
-		mode:      "balanced",
+		mode:      "careful",
 		maxRounds: 3,
 	})
 
@@ -2571,7 +2622,7 @@ func TestRoleFormShowsModelBehindTier(t *testing.T) {
 			MaxRounds: 3,
 		},
 		change:    "rate-limit-api",
-		mode:      "balanced",
+		mode:      "careful",
 		maxRounds: 3,
 	})
 
@@ -2616,7 +2667,7 @@ func TestRoleFormShowsTierPrice(t *testing.T) {
 			MaxRounds: 3,
 		},
 		change:    "rate-limit-api",
-		mode:      "balanced",
+		mode:      "careful",
 		maxRounds: 3,
 	})
 
@@ -2811,7 +2862,7 @@ func TestRoleFormShowsQuality(t *testing.T) {
 			MaxRounds: 3,
 		},
 		change:    "rate-limit-api",
-		mode:      "balanced",
+		mode:      "careful",
 		maxRounds: 3,
 	})
 
@@ -2845,7 +2896,7 @@ func TestPickerModelAppliesRefreshedCatalog(t *testing.T) {
 		catalog:   testCatalog(),
 		initial:   testRoles(),
 		change:    "rate-limit-api",
-		mode:      "balanced",
+		mode:      "careful",
 		maxRounds: 3,
 	})
 	model := &pickerModel{form: form}

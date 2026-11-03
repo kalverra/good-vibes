@@ -1,0 +1,208 @@
+package orchestrate_test
+
+import (
+	"testing"
+
+	"github.com/stretchr/testify/assert"
+	"github.com/stretchr/testify/require"
+
+	"github.com/kalverra/good-vibes/internal/config"
+	"github.com/kalverra/good-vibes/internal/orchestrate"
+)
+
+func baseConfig(t *testing.T) config.Config {
+	t.Helper()
+	dir := t.TempDir()
+	loaded, err := config.Load(config.Options{
+		Dir:            dir,
+		UserConfigPath: dir + "/absent.toml",
+		Environ:        []string{},
+	})
+	if err != nil {
+		panic(err)
+	}
+	cfg := loaded.Config
+	cfg.DefaultHarness = "claude"
+	return cfg
+}
+
+func TestResolveRolesDefaults(t *testing.T) {
+	t.Parallel()
+	cfg := baseConfig(t)
+
+	roles, err := orchestrate.ResolveRoles(cfg)
+	require.NoError(t, err)
+	assert.Equal(t, orchestrate.Role{Harness: "claude", Tier: "mid"}, roles.Worker)
+	assert.Equal(t, []orchestrate.Role{{Harness: "claude", Tier: "top"}}, roles.Reviewers)
+	assert.Equal(t, 3, roles.MaxRounds)
+}
+
+func TestResolveRolesFromConfig(t *testing.T) {
+	t.Parallel()
+	cfg := baseConfig(t)
+	cfg.Implement.Worker = "claude@claude-opus-4-1"
+	cfg.Implement.Reviewers = []string{"opencode:mid", "agy:fast"}
+	cfg.Implement.MaxRounds = 5
+
+	roles, err := orchestrate.ResolveRoles(cfg)
+	require.NoError(t, err)
+	assert.Equal(t, orchestrate.Role{Harness: "claude", Model: "claude-opus-4-1"}, roles.Worker)
+	assert.Equal(t, []orchestrate.Role{
+		{Harness: "opencode", Tier: "mid"},
+		{Harness: "agy", Tier: "fast"},
+	}, roles.Reviewers)
+	assert.Equal(t, 5, roles.MaxRounds)
+}
+
+func TestResolveRolesReviewersInheritWorkerHarness(t *testing.T) {
+	t.Parallel()
+	cfg := baseConfig(t)
+	cfg.Implement.Worker = "opencode:top"
+	cfg.Implement.Reviewers = []string{"mid"}
+
+	roles, err := orchestrate.ResolveRoles(cfg)
+	require.NoError(t, err)
+	assert.Equal(t, orchestrate.Role{Harness: "opencode", Tier: "top"}, roles.Worker)
+	assert.Equal(t, []orchestrate.Role{{Harness: "opencode", Tier: "mid"}}, roles.Reviewers)
+}
+
+func TestResolveRolesWithoutReviewers(t *testing.T) {
+	t.Parallel()
+	cfg := baseConfig(t)
+	cfg.Implement.Reviewers = []string{}
+
+	roles, err := orchestrate.ResolveRoles(cfg)
+	require.NoError(t, err)
+	assert.Empty(t, roles.Reviewers)
+}
+
+func TestResolveRolesErrors(t *testing.T) {
+	t.Parallel()
+
+	t.Run("worker names no harness", func(t *testing.T) {
+		t.Parallel()
+		cfg := baseConfig(t)
+		cfg.DefaultHarness = ""
+
+		_, err := orchestrate.ResolveRoles(cfg)
+		require.Error(t, err)
+		assert.Contains(t, err.Error(), "implement.worker")
+		assert.Contains(t, err.Error(), "no harness")
+	})
+
+	t.Run("bad reviewer", func(t *testing.T) {
+		t.Parallel()
+		cfg := baseConfig(t)
+		cfg.Implement.Reviewers = []string{"claude:"}
+
+		_, err := orchestrate.ResolveRoles(cfg)
+		require.Error(t, err)
+		assert.Contains(t, err.Error(), "implement.reviewers[0]")
+		assert.Contains(t, err.Error(), "no tier")
+	})
+
+	t.Run("zero rounds", func(t *testing.T) {
+		t.Parallel()
+		cfg := baseConfig(t)
+		cfg.Implement.MaxRounds = 0
+
+		_, err := orchestrate.ResolveRoles(cfg)
+		require.Error(t, err)
+		assert.Contains(t, err.Error(), "implement.max_rounds")
+	})
+
+	t.Run("duplicate reviewers", func(t *testing.T) {
+		t.Parallel()
+		cfg := baseConfig(t)
+		cfg.Implement.Reviewers = []string{"top", "claude:top"}
+
+		_, err := orchestrate.ResolveRoles(cfg)
+		require.Error(t, err)
+		assert.Contains(t, err.Error(), "two reviewers")
+	})
+}
+
+func TestParseRole(t *testing.T) {
+	t.Parallel()
+	known := map[string]bool{"claude": true, "opencode": true, "agy": true}
+
+	tests := []struct {
+		name  string
+		raw   string
+		want  orchestrate.Role
+		error string
+	}{
+		{
+			name: "bare tier",
+			raw:  "top",
+			want: orchestrate.Role{Harness: "claude", Tier: "top"},
+		},
+		{
+			name: "bare harness",
+			raw:  "opencode",
+			want: orchestrate.Role{Harness: "opencode"},
+		},
+		{
+			name: "harness and tier",
+			raw:  "opencode:fast",
+			want: orchestrate.Role{Harness: "opencode", Tier: "fast"},
+		},
+		{
+			name: "exact model",
+			raw:  "claude@claude-opus-4-1",
+			want: orchestrate.Role{Harness: "claude", Model: "claude-opus-4-1"},
+		},
+		{
+			name: "exact model with slashes",
+			raw:  "opencode@anthropic/claude-sonnet-4.5",
+			want: orchestrate.Role{Harness: "opencode", Model: "anthropic/claude-sonnet-4.5"},
+		},
+		{
+			name:  "missing model",
+			raw:   "claude@",
+			error: "no model",
+		},
+		{
+			name:  "missing tier",
+			raw:   "claude:",
+			error: "no tier",
+		},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+			got, err := orchestrate.ParseRole(tt.raw, "claude", known)
+			if tt.error != "" {
+				require.Error(t, err)
+				assert.Contains(t, err.Error(), tt.error)
+				return
+			}
+			require.NoError(t, err)
+			assert.Equal(t, tt.want, got)
+		})
+	}
+}
+
+func TestRoleString(t *testing.T) {
+	t.Parallel()
+	assert.Equal(t, "claude", orchestrate.Role{Harness: "claude"}.String())
+	assert.Equal(t, "claude:top", orchestrate.Role{Harness: "claude", Tier: "top"}.String())
+	assert.Equal(t, "claude@opus", orchestrate.Role{Harness: "claude", Model: "opus"}.String())
+}
+
+func TestRolesValidateDuplicates(t *testing.T) {
+	t.Parallel()
+	roles := orchestrate.Roles{
+		Worker:    orchestrate.Role{Harness: "claude"},
+		Reviewers: []orchestrate.Role{{Harness: "claude", Model: "opus"}, {Harness: "claude", Model: "opus"}},
+		MaxRounds: 3,
+	}
+	err := roles.Validate()
+	require.Error(t, err)
+	assert.Contains(t, err.Error(), "implement.reviewers")
+	assert.Contains(t, err.Error(), "two reviewers")
+
+	roles.Reviewers[1] = orchestrate.Role{Harness: "claude", Tier: "mid"}
+	require.NoError(t, roles.Validate())
+}

@@ -10,7 +10,6 @@ import (
 // workerPrompt is the context for one worker turn.
 type workerPrompt struct {
 	Slug       string
-	Mode       string
 	Phase      change.Phase
 	Task       change.Task
 	TaskIndex  int // position within the phase, 1-based
@@ -29,9 +28,8 @@ func renderWorker(p workerPrompt) string {
 	fmt.Fprintf(&b, "# Task %d: %s\n\n", p.Global, p.Task.Text)
 	fmt.Fprintf(
 		&b,
-		"You are the worker for the change %q, mode %s, in the run worktree.\n",
+		"You are the worker for the change %q in the run worktree.\n",
 		p.Slug,
-		p.Mode,
 	)
 	fmt.Fprintf(&b, "The run worktree is the truth. Implement only the current task.\n\n")
 
@@ -95,7 +93,6 @@ func writeSection(b *strings.Builder, title, body string) {
 // reviewerPrompt is the context for one reviewer turn.
 type reviewerPrompt struct {
 	Slug        string
-	Mode        string
 	Reviewer    string
 	Number      int
 	Task        string
@@ -112,7 +109,6 @@ type reviewerPrompt struct {
 // handoffPrompt is the context for the worker's phase-end turn.
 type handoffPrompt struct {
 	Slug        string
-	Mode        string
 	Phase       change.Phase
 	Proposal    string
 	Design      string
@@ -126,7 +122,7 @@ type handoffPrompt struct {
 func renderHandoff(p handoffPrompt) string {
 	var b strings.Builder
 	fmt.Fprintf(&b, "# Finish phase %d: %s\n\n", p.Phase.Number, p.Phase.Name)
-	fmt.Fprintf(&b, "You are the worker for the change %q, mode %s.\n", p.Slug, p.Mode)
+	fmt.Fprintf(&b, "You are the worker for the change %q.\n", p.Slug)
 	b.WriteString("Every task in this phase is approved. Close the phase, do not start the next one.\n\n")
 
 	b.WriteString("## Steps\n\n")
@@ -154,7 +150,6 @@ func renderHandoff(p handoffPrompt) string {
 // handoffReviewPrompt asks a reviewer to check a phase handoff.
 type handoffReviewPrompt struct {
 	Slug        string
-	Mode        string
 	Reviewer    string
 	Number      int
 	Phase       change.Phase

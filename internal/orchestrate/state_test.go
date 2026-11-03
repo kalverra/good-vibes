@@ -28,7 +28,7 @@ func TestRunRoundTrip(t *testing.T) {
 	t.Parallel()
 	store, _ := newStore(t)
 
-	run, err := store.New("rate-limit-api", "balanced", fixedNow)
+	run, err := store.New("rate-limit-api", "careful", fixedNow)
 	require.NoError(t, err)
 	assert.Equal(t, "20261028-120000-rate-limit-api", run.ID)
 	assert.Equal(t, orchestrate.Running, run.Status)
@@ -74,7 +74,7 @@ func TestCheckpointTokensRoundTrip(t *testing.T) {
 	t.Parallel()
 	store, _ := newStore(t)
 
-	run, err := store.New("rate-limit-api", "balanced", fixedNow)
+	run, err := store.New("rate-limit-api", "careful", fixedNow)
 	require.NoError(t, err)
 	run.Checkpoints = []orchestrate.Checkpoint{{
 		Name: "task-1", Task: 1, Phase: 1,
@@ -96,7 +96,7 @@ func TestCheckpointTokensUseSchemaNamesAndOmitEmpty(t *testing.T) {
 	t.Parallel()
 	store, _ := newStore(t)
 
-	run, err := store.New("rate-limit-api", "balanced", fixedNow)
+	run, err := store.New("rate-limit-api", "careful", fixedNow)
 	require.NoError(t, err)
 	run.Checkpoints = []orchestrate.Checkpoint{
 		{Name: "task-1", Task: 1, Phase: 1},
@@ -131,9 +131,9 @@ func TestNewAvoidsCollisions(t *testing.T) {
 	t.Parallel()
 	store, _ := newStore(t)
 
-	first, err := store.New("rate-limit-api", "simple", fixedNow)
+	first, err := store.New("rate-limit-api", "fast", fixedNow)
 	require.NoError(t, err)
-	second, err := store.New("rate-limit-api", "simple", fixedNow)
+	second, err := store.New("rate-limit-api", "fast", fixedNow)
 	require.NoError(t, err)
 
 	assert.Equal(t, first.ID+"-2", second.ID)
@@ -145,15 +145,15 @@ func TestLatestAndActive(t *testing.T) {
 	t.Parallel()
 	store, clock := newStore(t)
 
-	older, err := store.New("rate-limit-api", "simple", fixedNow)
+	older, err := store.New("rate-limit-api", "fast", fixedNow)
 	require.NoError(t, err)
 	older.Status = orchestrate.Stopped
 	require.NoError(t, store.Save(older))
 
 	*clock = fixedNow.Add(time.Minute)
-	newer, err := store.New("rate-limit-api", "balanced", *clock)
+	newer, err := store.New("rate-limit-api", "careful", *clock)
 	require.NoError(t, err)
-	other, err := store.New("other-change", "intense", *clock)
+	other, err := store.New("other-change", "careful", *clock)
 	require.NoError(t, err)
 	assert.NotEqual(t, newer.ID, other.ID)
 
@@ -210,12 +210,12 @@ func TestLatestReportsNoRun(t *testing.T) {
 func TestRunsFiltersBySlug(t *testing.T) {
 	t.Parallel()
 	store, clock := newStore(t)
-	older, err := store.New("rate-limit-api", "simple", *clock)
+	older, err := store.New("rate-limit-api", "fast", *clock)
 	require.NoError(t, err)
 	*clock = fixedNow.Add(time.Minute)
-	newer, err := store.New("rate-limit-api", "balanced", *clock)
+	newer, err := store.New("rate-limit-api", "careful", *clock)
 	require.NoError(t, err)
-	_, err = store.New("other-change", "intense", *clock)
+	_, err = store.New("other-change", "careful", *clock)
 	require.NoError(t, err)
 
 	runs, err := store.Runs("rate-limit-api")
@@ -228,12 +228,12 @@ func TestRunsFiltersBySlug(t *testing.T) {
 func TestFindSelectsOneRun(t *testing.T) {
 	t.Parallel()
 	store, clock := newStore(t)
-	older, err := store.New("rate-limit-api", "simple", *clock)
+	older, err := store.New("rate-limit-api", "fast", *clock)
 	require.NoError(t, err)
 	*clock = fixedNow.Add(time.Minute)
-	newer, err := store.New("rate-limit-api", "balanced", *clock)
+	newer, err := store.New("rate-limit-api", "careful", *clock)
 	require.NoError(t, err)
-	other, err := store.New("other-change", "intense", *clock)
+	other, err := store.New("other-change", "careful", *clock)
 	require.NoError(t, err)
 
 	found, err := store.Find("rate-limit-api", older.ID)
@@ -284,7 +284,7 @@ func TestNewRejectsUnsafeSlug(t *testing.T) {
 	t.Parallel()
 	store, _ := newStore(t)
 
-	_, err := store.New("../escape", "simple", fixedNow)
+	_, err := store.New("../escape", "fast", fixedNow)
 	require.Error(t, err)
 	assert.Contains(t, err.Error(), "invalid run slug")
 }

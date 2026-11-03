@@ -13,7 +13,7 @@ func testSnapshot() *Snapshot {
 	return &Snapshot{
 		Change:      "rate-limit-api",
 		RunID:       "20261028-120000-rate-limit-api",
-		Mode:        "balanced",
+		Mode:        "careful",
 		Status:      orchestrate.Running,
 		Branch:      "gv/rate-limit-api",
 		Worktree:    ".good-vibes/worktrees/rate-limit-api",
@@ -48,7 +48,7 @@ func TestRenderRunning(t *testing.T) {
 
 	assert.Contains(t, frame, "good-vibes watch  rate-limit-api")
 	assert.Contains(t, frame, "20261028-120000-rate-limit-api")
-	assert.Contains(t, frame, "balanced")
+	assert.Contains(t, frame, "careful")
 	assert.Contains(t, frame, "running")
 	assert.Contains(t, frame, "gv/rate-limit-api")
 	assert.Contains(t, frame, "phase     1/2  Phase 1: Storage")

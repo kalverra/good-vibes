@@ -28,11 +28,20 @@ require_accept = false
 api_key = ""
 
 [implement]
-# Orchestrated mode. Empty means `implement` starts one interactive session.
-# Modes: simple, balanced, intense, extreme.
-mode = ""
-# Harness for the worker role. Empty uses default_harness.
-worker_harness = ""
+# session starts one interactive harness. orchestrated starts the worker and
+# reviewer loop in a worktree.
+style = "session"
+# Profile names a saved set of run settings from [implement.profiles]. Empty
+# uses the plain defaults below.
+profile = ""
+# Worker role: harness, harness:tier, harness@model, or a bare tier on
+# default_harness.
+worker = "mid"
+# Reviewer roles. A bare tier uses the worker's harness. An empty list means
+# verify only, with no review.
+reviewers = ["top"]
+# Attempts at one task before the run stops.
+max_rounds = 3
 # edit or yolo. yolo skips the harness's permission checks; opt in deliberately.
 permissions = "edit"
 # task keeps reviewer sessions for one task; phase keeps them for a whole phase.
@@ -72,14 +81,20 @@ verify = []
 # reviewer = ""
 # handoff_reviewer = ""
 #
-# Custom modes extend a preset one level. Fields replace the preset's, and a
-# reviewers list replaces the whole list. A role is "harness", "harness:tier",
-# or "harness@model".
-# [implement.modes.review-heavy]
-# extends = "balanced"
+# Profiles are named sets of run settings. A profile overlays these defaults;
+# keys it omits keep their plain value. Profiles merge across config layers, so
+# a project file can tune one key of a user-config profile. Role strings follow
+# the same rules as worker and reviewers above.
+# [implement.profiles.careful]
 # worker = "top"
 # reviewers = ["top", "opencode:mid"]
 # max_rounds = 5
+# reviewer_session = "phase"
+# review_context = ["docs/standards.md"]
+#
+# [implement.profiles.careful.prompts]
+# reviewer = ""
+# handoff_reviewer = ""
 
 # Per-harness settings. Tier names are abstract; map them to models here.
 # [harness.claude.tiers]

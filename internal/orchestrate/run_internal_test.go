@@ -11,7 +11,7 @@ import (
 	"github.com/kalverra/good-vibes/internal/harness"
 )
 
-// rolesForTest is a saved balanced lineup.
+// rolesForTest is a saved lineup.
 func rolesForTest() Roles {
 	return Roles{
 		Worker:    Role{Harness: "claude", Tier: "mid"},
@@ -23,15 +23,13 @@ func rolesForTest() Roles {
 // runnerForRoles builds the smallest runner applyRunRoles needs.
 func runnerForRoles(saved, picked *Roles) *runner {
 	return &runner{
-		mode: Mode{
-			Name: "balanced",
-			Roles: Roles{
-				Worker:    Role{Harness: "claude", Tier: "mid"},
-				MaxRounds: 3,
-			},
+		roles: Roles{
+			Worker:    Role{Harness: "claude", Tier: "mid"},
+			MaxRounds: 3,
 		},
 		run: &Run{
-			Roles: saved,
+			Profile: "careful",
+			Roles:   saved,
 			Sessions: map[string]string{
 				"worker":     "worker-session",
 				"reviewer-1": "review-session",
@@ -48,7 +46,7 @@ func TestApplyRunRolesResumeKeepsSavedLineup(t *testing.T) {
 
 	require.NoError(t, r.applyRunRoles(true))
 
-	assert.Equal(t, saved, r.mode.Roles)
+	assert.Equal(t, saved, r.roles)
 	assert.Len(t, r.run.Sessions, 2, "an unchanged lineup keeps the pending conversations")
 }
 
@@ -60,7 +58,7 @@ func TestApplyRunRolesResumeEqualPickedKeepsSessions(t *testing.T) {
 
 	require.NoError(t, r.applyRunRoles(true))
 
-	assert.Equal(t, saved, r.mode.Roles)
+	assert.Equal(t, saved, r.roles)
 	assert.Len(t, r.run.Sessions, 2)
 }
 
@@ -73,7 +71,7 @@ func TestApplyRunRolesResumeSameAgentsKeepsSavedBudget(t *testing.T) {
 
 	require.NoError(t, r.applyRunRoles(true))
 
-	assert.Equal(t, 3, r.mode.MaxRounds, "the saved run keeps its own budget")
+	assert.Equal(t, 3, r.roles.MaxRounds, "the saved run keeps its own budget")
 	assert.Len(t, r.run.Sessions, 2)
 }
 
@@ -90,7 +88,7 @@ func TestApplyRunRolesResumeChangedLineupStartsFresh(t *testing.T) {
 	require.NoError(t, r.applyRunRoles(true))
 
 	picked.MaxRounds = 3
-	assert.Equal(t, picked, r.mode.Roles, "a changed lineup adopts the mode's budget")
+	assert.Equal(t, picked, r.roles, "a changed lineup adopts the run's budget")
 	require.NotNil(t, r.run.Roles)
 	assert.Equal(t, picked, *r.run.Roles)
 	assert.Empty(t, r.run.Sessions, "a changed lineup cannot reuse the old conversations")
@@ -180,7 +178,7 @@ func TestApplyRunRolesNewRunUsesPickedLineup(t *testing.T) {
 
 	require.NoError(t, r.applyRunRoles(false))
 
-	assert.Equal(t, picked, r.mode.Roles)
+	assert.Equal(t, picked, r.roles)
 	require.NotNil(t, r.run.Roles)
 	assert.Equal(t, picked, *r.run.Roles)
 }

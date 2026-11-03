@@ -6,6 +6,9 @@ import (
 	"fmt"
 	"io"
 	"os"
+	"sort"
+	"strconv"
+	"strings"
 
 	"github.com/spf13/cobra"
 
@@ -20,17 +23,20 @@ import (
 // implementFlags collects the flags shared by the interactive and orchestrated
 // paths.
 type implementFlags struct {
-	harness     string
-	mode        string
-	worker      string
-	reviewers   []string
-	noReviewers bool
-	ui          string
-	noPick      bool
-	pickPhases  bool
-	print       bool
-	resume      bool
-	runID       string
+	harness      string
+	style        string
+	profile      string
+	worker       string
+	reviewers    []string
+	noReviewers  bool
+	maxRounds    int
+	maxRoundsSet bool
+	ui           string
+	noPick       bool
+	pickPhases   bool
+	print        bool
+	resume       bool
+	runID        string
 }
 
 func (c *command) implementCmd() *cobra.Command {
@@ -39,58 +45,65 @@ func (c *command) implementCmd() *cobra.Command {
 		Use:   "implement <slug>",
 		Short: "Start a session or an orchestrated run",
 		Long: "On a terminal, opens a start screen first: the plan, then the run style. Choose one interactive\n" +
-			"session or an orchestrated mode. A mode lists every phase, and you can edit each phase's worker and\n" +
-			"reviewers before it starts. Confirming saves the roster; phase boundaries follow it. Use --pick-phases\n" +
-			"to ask at each boundary instead. --print writes the prompt or run plan and changes nothing.\n\n" +
-			"With --mode or implement.mode, the screen opens on that orchestrated mode: a worker and\n" +
-			"reviewer loop in a worktree, then a live dashboard.",
+			"session or an orchestrated run. The orchestrated entry uses the current [implement] settings;\n" +
+			"each profile adds its own entry. Choosing a run lists every phase, and you can edit each phase's\n" +
+			"worker and reviewers before it starts. Confirming saves the roster; phase boundaries follow it.\n" +
+			"Use --pick-phases to ask at each boundary instead. --print writes the prompt or run plan and\n" +
+			"changes nothing.\n\n" +
+			"Set implement.style or pass --style to choose without the screen. --profile, --worker,\n" +
+			"--reviewer, --no-reviewers, and --max-rounds imply an orchestrated run.",
 		Example: `# One interactive session for the next phase
 good-vibes implement rate-limit-api
 
 # An orchestrated run with explicit agents
-good-vibes implement rate-limit-api --mode balanced \
+good-vibes implement rate-limit-api --style orchestrated \
   --worker claude@claude-opus-5-5 \
   --reviewer codex:high --reviewer claude:high
 
+# Use a saved profile
+good-vibes implement rate-limit-api --profile careful
+
 # Ask for agents at every phase boundary instead of following the roster
-good-vibes implement rate-limit-api --mode balanced --pick-phases
+good-vibes implement rate-limit-api --style orchestrated --pick-phases
 
 # Resume a stopped run without pickers
 good-vibes implement rate-limit-api --resume --no-pick
 
-# Show the mode and roles without starting a run
-good-vibes implement rate-limit-api --mode intense --print`,
+# Show the run plan without starting it
+good-vibes implement rate-limit-api --style orchestrated --print`,
 		Args: cobra.ExactArgs(1),
 		RunE: func(cmd *cobra.Command, args []string) error {
-			loaded, dir, err := c.load()
-			if err != nil {
-				return err
-			}
-			if flags.runID != "" && flags.mode != "" {
-				return errors.New("--run continues a run; leave --mode off")
-			}
-			slug := args[0]
-			selected := flags.mode
-			if selected == "" {
-				selected = loaded.Config.Implement.Mode
-			}
+			flags.maxRoundsSet = cmd.Flags().Changed("max-rounds")
 			if flags.runID != "" {
 				flags.resume = true
 			}
-			if flags.resume && (flags.worker != "" || len(flags.reviewers) > 0 || flags.noReviewers) {
+			if flags.runID != "" && (flags.style != "" || flags.profile != "") {
+				return errors.New("--run continues a run; leave --style and --profile off")
+			}
+			if flags.resume && flags.impliesOrchestrated() {
 				return errors.New(
-					"--worker and --reviewer apply to a new run; change agents in the resume preview or at the phase prompt",
+					"--profile, --worker, --reviewer, --no-reviewers, and --max-rounds apply to a new run; " +
+						"change agents in the resume preview or at the phase prompt",
 				)
 			}
+			loaded, dir, err := c.loadWith(flags.profile, flags.configFlags())
+			if err != nil {
+				return err
+			}
+			if !flags.resume && flags.needsOrchestrated() && loaded.Config.Implement.Style == config.StyleSession {
+				if flags.impliesOrchestrated() {
+					return errors.New(
+						"--profile, --worker, --reviewer, --no-reviewers, and --max-rounds need an " +
+							"orchestrated run; leave --style session off",
+					)
+				}
+				return errors.New("--ui and --pick-phases need an orchestrated run")
+			}
+			slug := args[0]
 			store := c.store(loaded, dir)
 			if flags.print {
-				if selected != "" || flags.resume {
-					return c.printRunPlan(loaded.Config, dir, slug, selected, flags)
-				}
-				if hasOrchestratedFlags(flags) {
-					return errors.New(
-						"--worker, --reviewer, --no-reviewers, --ui, and --pick-phases need an orchestrated mode",
-					)
+				if flags.resume || loaded.Config.Implement.Style == config.StyleOrchestrated {
+					return c.printRunPlan(loaded.Config, dir, slug, flags)
 				}
 				return c.printPrompt(store, loaded.Config, slug, flags)
 			}
@@ -103,12 +116,7 @@ good-vibes implement rate-limit-api --mode intense --print`,
 					}
 					return err
 				}
-				return c.runOrchestrated(cmd, loaded.Config, dir, slug, selection.Style, selection, flags)
-			}
-			if selected == "" && hasOrchestratedFlags(flags) {
-				return errors.New(
-					"--worker, --reviewer, --no-reviewers, --ui, and --pick-phases need an orchestrated mode",
-				)
+				return c.runOrchestrated(cmd, loaded.Config, dir, slug, selection, flags)
 			}
 			if run, ok, err := orchestrate.NewStore(dir).Unfinished(slug); err != nil {
 				return err
@@ -126,7 +134,7 @@ good-vibes implement rate-limit-api --mode intense --print`,
 			if err != nil {
 				return err
 			}
-			selection, err := c.chooseStart(cmd.Context(), loaded.Config, slug, brief, selected, flags)
+			selection, err := c.chooseStart(cmd.Context(), loaded.Config, slug, brief, flags)
 			if err != nil {
 				if errors.Is(err, tui.ErrCanceled) {
 					writef(c.app.Stdout, "canceled\n")
@@ -137,16 +145,32 @@ good-vibes implement rate-limit-api --mode intense --print`,
 			if selection.Style == tui.StyleSingle {
 				return c.runSingle(cmd.Context(), store, loaded.Config, dir, slug, selection.Roles.Worker)
 			}
-			return c.runOrchestrated(cmd, loaded.Config, dir, slug, selection.Style, selection, flags)
+			if selection.Profile != "" {
+				// A profile entry reloads config with that profile so its run
+				// settings, not just its lineup, reach the loop.
+				profileFlags := flags.configFlags()
+				profileFlags["implement.style"] = config.StyleOrchestrated
+				loaded, dir, err = c.loadWith(selection.Profile, profileFlags)
+				if err != nil {
+					return err
+				}
+			}
+			return c.runOrchestrated(cmd, loaded.Config, dir, slug, selection, flags)
 		},
 	}
 	cmd.Flags().StringVar(&flags.harness, "harness", "", "harness to start (default: default_harness)")
 	cmd.Flags().BoolVar(&flags.print, "print", false, "print the plan or prompt instead of starting")
 	cmd.Flags().StringVar(
-		&flags.mode,
-		"mode",
+		&flags.style,
+		"style",
 		"",
-		"orchestrated mode: simple, balanced, intense, extreme, or a custom mode",
+		"run style: session or orchestrated (default: implement.style)",
+	)
+	cmd.Flags().StringVar(
+		&flags.profile,
+		"profile",
+		"",
+		"saved run profile from implement.profiles",
 	)
 	cmd.Flags().StringVar(
 		&flags.worker,
@@ -161,6 +185,12 @@ good-vibes implement rate-limit-api --mode intense --print`,
 		"reviewer agent (repeatable): harness, harness:tier, or harness@model",
 	)
 	cmd.Flags().BoolVar(&flags.noReviewers, "no-reviewers", false, "run without reviewers")
+	cmd.Flags().IntVar(
+		&flags.maxRounds,
+		"max-rounds",
+		0,
+		"attempts at one task before the run stops (default: implement.max_rounds)",
+	)
 	cmd.Flags().StringVar(
 		&flags.ui,
 		"ui",
@@ -179,10 +209,47 @@ good-vibes implement rate-limit-api --mode intense --print`,
 	return cmd
 }
 
-// hasOrchestratedFlags reports whether a flag only makes sense for a run.
-func hasOrchestratedFlags(flags implementFlags) bool {
-	return flags.worker != "" || len(flags.reviewers) > 0 || flags.noReviewers || flags.ui != "" ||
-		flags.pickPhases
+// configFlags maps the flags that name run settings onto config keys. They
+// land in the flag layer, so they beat files, env, and profiles.
+func (f implementFlags) configFlags() map[string]string {
+	flags := map[string]string{}
+	if f.harness != "" {
+		flags["default_harness"] = f.harness
+	}
+	if f.style != "" {
+		flags["implement.style"] = f.style
+	}
+	if f.worker != "" {
+		flags["implement.worker"] = f.worker
+	}
+	switch {
+	case f.noReviewers:
+		flags["implement.reviewers"] = "[]"
+	case len(f.reviewers) > 0:
+		quoted := make([]string, len(f.reviewers))
+		for i, reviewer := range f.reviewers {
+			quoted[i] = strconv.Quote(reviewer)
+		}
+		flags["implement.reviewers"] = "[" + strings.Join(quoted, ", ") + "]"
+	}
+	if f.maxRoundsSet {
+		flags["implement.max_rounds"] = strconv.Itoa(f.maxRounds)
+	}
+	if f.impliesOrchestrated() && f.style == "" {
+		flags["implement.style"] = config.StyleOrchestrated
+	}
+	return flags
+}
+
+// impliesOrchestrated reports whether a flag only makes sense for a run and
+// turns a plain default into an orchestrated one.
+func (f implementFlags) impliesOrchestrated() bool {
+	return f.profile != "" || f.worker != "" || len(f.reviewers) > 0 || f.noReviewers || f.maxRoundsSet
+}
+
+// needsOrchestrated reports whether a flag only makes sense for a run.
+func (f implementFlags) needsOrchestrated() bool {
+	return f.impliesOrchestrated() || f.ui != "" || f.pickPhases
 }
 
 // wantsPhasePicker reports whether the run should ask for agents at each phase
@@ -196,24 +263,27 @@ func wantsPhasePicker(flags implementFlags, roster []orchestrate.PhaseLineup, in
 }
 
 // chooseStart builds the style choices and opens the start screen when the
-// streams allow it. Otherwise it returns the selection the flags imply.
+// streams allow it. Otherwise it returns the selection the config implies.
 func (c *command) chooseStart(
 	ctx context.Context,
 	cfg config.Config,
 	slug string,
 	brief *implement.Brief,
-	selected string,
 	flags implementFlags,
 ) (*tui.Selection, error) {
 	interactive := isTerminalReader(c.app.Stdin) && isTerminal(c.app.Stdout)
 	if flags.noPick || (!interactive && c.app.Preview == nil) {
-		selection, err := defaultSelection(cfg, selected, flags)
+		selection, err := defaultSelection(cfg)
 		if err != nil {
 			return nil, err
 		}
 		return &selection, nil
 	}
-	styles, initial, err := startChoices(cfg, selected, flags)
+	profiles, err := c.profileConfigs(cfg, flags)
+	if err != nil {
+		return nil, err
+	}
+	styles, initial, err := startChoices(cfg, profiles)
 	if err != nil {
 		return nil, err
 	}
@@ -223,8 +293,9 @@ func (c *command) chooseStart(
 		Refresh:   refresh,
 		Initial:   initial.Roles,
 		Change:    slug,
-		Mode:      initial.Style,
+		Mode:      initial.Profile,
 		Style:     initial.Style,
+		Profile:   initial.Profile,
 		MaxRounds: initial.Roles.MaxRounds,
 		Brief:     brief,
 		Styles:    styles,
@@ -232,6 +303,25 @@ func (c *command) chooseStart(
 		Stdout:    c.app.Stdout,
 	}
 	return c.openPreview(ctx, opts)
+}
+
+// profileConfigs reloads the merged config once per named profile, so the
+// start screen can show each profile's lineup.
+func (c *command) profileConfigs(cfg config.Config, flags implementFlags) (map[string]config.Config, error) {
+	names := make([]string, 0, len(cfg.Implement.Profiles))
+	for name := range cfg.Implement.Profiles {
+		names = append(names, name)
+	}
+	sort.Strings(names)
+	configs := make(map[string]config.Config, len(names))
+	for _, name := range names {
+		loaded, _, err := c.loadWith(name, flags.configFlags())
+		if err != nil {
+			return nil, fmt.Errorf("profile %q: %w", name, err)
+		}
+		configs[name] = loaded.Config
+	}
+	return configs, nil
 }
 
 // chooseResume builds the resume selection and opens the screen when the
@@ -263,25 +353,28 @@ func (c *command) chooseResume(
 	if run.Worktree == "" {
 		return nil, fmt.Errorf("run %s has no worktree; it cannot resume", run.ID)
 	}
-	if flags.harness != "" && run.Roles == nil {
-		cfg.Implement.WorkerHarness = flags.harness
-	}
-	mode, err := orchestrate.ResolveMode(cfg, run.Mode)
-	if err != nil {
+	base, err := orchestrate.ResolveRoles(cfg)
+	if err != nil && (run.Roles == nil || run.Roles.MaxRounds < 1) {
 		return nil, err
 	}
-	roles := mode.Roles
+	roles := base
 	if run.Roles != nil {
 		roles = *run.Roles
 		roles.Reviewers = append([]orchestrate.Role(nil), run.Roles.Reviewers...)
 		if roles.MaxRounds < 1 {
-			roles.MaxRounds = mode.MaxRounds
+			roles.MaxRounds = base.MaxRounds
 		}
 	}
+	profile := run.Profile
+	label := profile
+	if label == "" {
+		label = "orchestrated"
+	}
 	selection := tui.Selection{
-		Style:  run.Mode,
-		Roles:  roles,
-		Roster: orchestrate.CloneLineups(run.Roster),
+		Style:   tui.StyleOrchestrated,
+		Profile: profile,
+		Roles:   roles,
+		Roster:  orchestrate.CloneLineups(run.Roster),
 	}
 	interactive := isTerminalReader(c.app.Stdin) && isTerminal(c.app.Stdout)
 	if flags.noPick || (!interactive && c.app.Preview == nil) {
@@ -304,11 +397,17 @@ func (c *command) chooseResume(
 		Initial:   roles,
 		Roster:    orchestrate.CloneLineups(run.Roster),
 		Change:    slug,
-		Mode:      run.Mode,
-		Style:     run.Mode,
-		MaxRounds: mode.MaxRounds,
+		Mode:      label,
+		Style:     tui.StyleOrchestrated,
+		Profile:   profile,
+		MaxRounds: roles.MaxRounds,
 		Brief:     brief,
-		Styles:    []tui.StyleChoice{{Name: run.Mode, Label: run.Mode, Roles: roles}},
+		Styles: []tui.StyleChoice{{
+			Name:    tui.StyleOrchestrated,
+			Label:   label,
+			Profile: profile,
+			Roles:   roles,
+		}},
 		Resume: &tui.ResumeInfo{
 			ID:         run.ID,
 			Phase:      run.Phase,
@@ -336,22 +435,11 @@ func (c *command) openPreview(ctx context.Context, opts tui.PickOptions) (*tui.S
 	return tui.Pick(ctx, opts)
 }
 
-// defaultSelection is the path the flags imply when the start screen is
-// skipped. It resolves only the chosen style, not every mode.
-func defaultSelection(
-	cfg config.Config,
-	selected string,
-	flags implementFlags,
-) (tui.Selection, error) {
-	if flags.harness != "" {
-		cfg.Implement.WorkerHarness = flags.harness
-	}
-	if selected == "" {
-		harness := cfg.DefaultHarness
-		if flags.harness != "" {
-			harness = flags.harness
-		}
-		if harness == "" {
+// defaultSelection is the path the config implies when the start screen is
+// skipped.
+func defaultSelection(cfg config.Config) (tui.Selection, error) {
+	if cfg.Implement.Style != config.StyleOrchestrated {
+		if cfg.DefaultHarness == "" {
 			return tui.Selection{}, errors.New(
 				"no harness selected; set default_harness or pass --harness",
 			)
@@ -359,92 +447,96 @@ func defaultSelection(
 		return tui.Selection{
 			Style: tui.StyleSingle,
 			Roles: orchestrate.Roles{
-				Worker:    orchestrate.Role{Harness: harness},
+				Worker:    orchestrate.Role{Harness: cfg.DefaultHarness},
 				MaxRounds: 1,
 			},
 		}, nil
 	}
-	mode, err := orchestrate.ResolveMode(cfg, selected)
+	roles, err := orchestrate.ResolveRoles(cfg)
 	if err != nil {
 		return tui.Selection{}, err
 	}
-	roles, err := resolveRoles(cfg, mode, flags)
-	if err != nil {
-		return tui.Selection{}, err
-	}
-	return tui.Selection{Style: mode.Name, Roles: roles}, nil
+	return tui.Selection{
+		Style:   tui.StyleOrchestrated,
+		Profile: cfg.Implement.Profile,
+		Roles:   roles,
+	}, nil
 }
 
-// startChoices builds every way to start and the selection the flags imply.
+// startChoices builds every way to start: one session, the current config, and
+// each named profile.
 func startChoices(
 	cfg config.Config,
-	selected string,
-	flags implementFlags,
+	profiles map[string]config.Config,
 ) ([]tui.StyleChoice, tui.Selection, error) {
-	singleHarness := cfg.DefaultHarness
-	if flags.harness != "" {
-		singleHarness = flags.harness
-		cfg.Implement.WorkerHarness = flags.harness
-	}
-	if selected == "" && singleHarness == "" {
+	if cfg.Implement.Style != config.StyleOrchestrated && cfg.DefaultHarness == "" {
 		return nil, tui.Selection{}, errors.New(
 			"no harness selected; set default_harness or pass --harness",
 		)
 	}
-	var styles []tui.StyleChoice
-	if singleHarness != "" {
+	styles := make([]tui.StyleChoice, 0, 2+len(profiles))
+	if cfg.DefaultHarness != "" {
 		styles = append(styles, tui.StyleChoice{
 			Name:  tui.StyleSingle,
 			Label: "single session",
 			Roles: orchestrate.Roles{
-				Worker:    orchestrate.Role{Harness: singleHarness},
+				Worker:    orchestrate.Role{Harness: cfg.DefaultHarness},
 				MaxRounds: 1,
 			},
 		})
 	}
-	for _, name := range orchestrate.AllModeNames(cfg) {
-		mode, err := orchestrate.ResolveMode(cfg, name)
+	roles, err := orchestrate.ResolveRoles(cfg)
+	if err != nil {
+		return nil, tui.Selection{}, err
+	}
+	styles = append(styles, tui.StyleChoice{
+		Name:  tui.StyleOrchestrated,
+		Label: "orchestrated",
+		Roles: roles,
+	})
+	names := make([]string, 0, len(profiles))
+	for name := range profiles {
+		names = append(names, name)
+	}
+	sort.Strings(names)
+	for _, name := range names {
+		profile, err := orchestrate.ResolveRoles(profiles[name])
 		if err != nil {
-			return nil, tui.Selection{}, fmt.Errorf("mode %q: %w", name, err)
+			return nil, tui.Selection{}, fmt.Errorf("profile %q: %w", name, err)
 		}
-		styles = append(styles, tui.StyleChoice{Name: name, Label: name, Roles: mode.Roles})
+		styles = append(styles, tui.StyleChoice{
+			Name:    tui.StyleOrchestrated,
+			Label:   name,
+			Profile: name,
+			Roles:   profile,
+		})
 	}
 
-	initial := tui.Selection{}
-	if selected == "" {
-		initial = tui.Selection{Style: tui.StyleSingle, Roles: styles[0].Roles}
-	} else {
-		mode, err := orchestrate.ResolveMode(cfg, selected)
-		if err != nil {
-			return nil, tui.Selection{}, err
-		}
-		roles, err := resolveRoles(cfg, mode, flags)
-		if err != nil {
-			return nil, tui.Selection{}, err
-		}
-		initial = tui.Selection{Style: mode.Name, Roles: roles}
-		for i := range styles {
-			if styles[i].Name == mode.Name {
-				styles[i].Roles = roles
-			}
+	initialStyle := tui.StyleSingle
+	initialProfile := ""
+	if cfg.Implement.Style == config.StyleOrchestrated {
+		initialStyle = tui.StyleOrchestrated
+		initialProfile = cfg.Implement.Profile
+	}
+	for _, style := range styles {
+		if style.Name == initialStyle && style.Profile == initialProfile {
+			return styles, tui.Selection{
+				Style:   style.Name,
+				Profile: style.Profile,
+				Roles:   style.Roles,
+			}, nil
 		}
 	}
-
-	if hasOrchestratedFlags(flags) {
-		if initial.Style == tui.StyleSingle {
-			return nil, tui.Selection{}, errors.New(
-				"--worker, --reviewer, --no-reviewers, --ui, and --pick-phases need an orchestrated mode",
-			)
-		}
-		filtered := styles[:0]
-		for _, style := range styles {
-			if style.Name != tui.StyleSingle {
-				filtered = append(filtered, style)
-			}
-		}
-		styles = filtered
+	if len(styles) == 0 {
+		return nil, tui.Selection{}, errors.New(
+			"no harness selected; set default_harness or pass --harness",
+		)
 	}
-	return styles, initial, nil
+	return styles, tui.Selection{
+		Style:   styles[0].Name,
+		Profile: styles[0].Profile,
+		Roles:   styles[0].Roles,
+	}, nil
 }
 
 // printPrompt writes the single-session prompt without changing anything.
@@ -508,25 +600,23 @@ func (c *command) runSingle(
 func (c *command) runOrchestrated(
 	cmd *cobra.Command,
 	cfg config.Config,
-	dir, slug, modeName string,
+	dir, slug string,
 	selection *tui.Selection,
 	flags implementFlags,
 ) error {
-	if flags.harness != "" {
-		cfg.Implement.WorkerHarness = flags.harness
-	}
-	mode, err := orchestrate.ResolveMode(cfg, modeName)
-	if err != nil {
-		return err
-	}
 	var roles orchestrate.Roles
-	if selection != nil {
+	var err error
+	if selection != nil && selection.Roles.Worker.Harness != "" {
 		roles = selection.Roles
 	} else {
-		roles, err = resolveRoles(cfg, mode, flags)
+		roles, err = orchestrate.ResolveRoles(cfg)
 		if err != nil {
 			return err
 		}
+	}
+	label := cfg.Implement.Profile
+	if selection != nil && selection.Profile != "" {
+		label = selection.Profile
 	}
 	ui, err := resolveUI(cfg, flags.ui, c.app.Stdin, c.app.Stdout)
 	if err != nil {
@@ -550,7 +640,7 @@ func (c *command) runOrchestrated(
 		dashboard = tui.NewDashboard(tui.DashboardOptions{
 			Catalog:    catalog,
 			Change:     slug,
-			Mode:       mode.Name,
+			Profile:    label,
 			Roles:      roles,
 			Roster:     roster,
 			MaxRounds:  roles.MaxRounds,
@@ -607,7 +697,7 @@ func (c *command) runOrchestrated(
 		ProjectDir:  dir,
 		Config:      cfg,
 		Slug:        slug,
-		Mode:        modeName,
+		Mode:        label,
 		Roles:       roleArg,
 		Roster:      roster,
 		SelectRoles: selectRoles,
@@ -621,49 +711,6 @@ func (c *command) runOrchestrated(
 		Stderr:      c.app.Stderr,
 	})
 	return err
-}
-
-// resolveRoles starts from the mode's lineup and applies --worker and
-// --reviewer. An explicit reviewer list replaces the mode's list.
-func resolveRoles(cfg config.Config, mode orchestrate.Mode, flags implementFlags) (orchestrate.Roles, error) {
-	roles := orchestrate.Roles{
-		Worker:    mode.Worker,
-		Reviewers: append([]orchestrate.Role(nil), mode.Reviewers...),
-		MaxRounds: mode.MaxRounds,
-	}
-	known := orchestrate.KnownHarnesses(cfg)
-	defaultHarness := cfg.DefaultHarness
-	if cfg.Implement.WorkerHarness != "" {
-		defaultHarness = cfg.Implement.WorkerHarness
-	}
-	if flags.worker != "" {
-		role, err := orchestrate.ParseRole(flags.worker, defaultHarness, known)
-		if err != nil {
-			return orchestrate.Roles{}, fmt.Errorf("--worker: %w", err)
-		}
-		roles.Worker = role
-	}
-	switch {
-	case flags.noReviewers:
-		roles.Reviewers = nil
-	case len(flags.reviewers) > 0:
-		roles.Reviewers = nil
-		for _, raw := range flags.reviewers {
-			if raw == "none" {
-				roles.Reviewers = nil
-				break
-			}
-			role, err := orchestrate.ParseRole(raw, roles.Worker.Harness, known)
-			if err != nil {
-				return orchestrate.Roles{}, fmt.Errorf("--reviewer %q: %w", raw, err)
-			}
-			roles.Reviewers = append(roles.Reviewers, role)
-		}
-	}
-	if err := roles.Validate(mode.Name); err != nil {
-		return orchestrate.Roles{}, err
-	}
-	return roles, nil
 }
 
 // resolveUI applies the flag, config, and terminal check.
@@ -694,10 +741,10 @@ func resolveUI(cfg config.Config, flag string, stdin io.Reader, stdout io.Writer
 	}
 }
 
-// printRunPlan reports what a mode would do without creating a run.
+// printRunPlan reports what a run would do without creating one.
 func (c *command) printRunPlan(
 	cfg config.Config,
-	dir, slug, modeName string,
+	dir, slug string,
 	flags implementFlags,
 ) error {
 	runs := orchestrate.NewStore(dir)
@@ -719,21 +766,14 @@ func (c *command) printRunPlan(
 			return fmt.Errorf("run %s for %q is done", run.ID, slug)
 		}
 		writef(c.app.Stdout, "resume %s: %s on %s, phase %d task %d round %d\n",
-			run.ID, run.Mode, run.Branch, run.Phase, run.Task, run.Round)
+			run.ID, run.Profile, run.Branch, run.Phase, run.Task, run.Round)
 		if run.Roles != nil {
 			writeRolePlan(c.app.Stdout, *run.Roles)
 		}
 		writeSavedRoster(c.app.Stdout, run.Roster)
 		return nil
 	}
-	if flags.harness != "" {
-		cfg.Implement.WorkerHarness = flags.harness
-	}
-	mode, err := orchestrate.ResolveMode(cfg, modeName)
-	if err != nil {
-		return err
-	}
-	roles, err := resolveRoles(cfg, mode, flags)
+	roles, err := orchestrate.ResolveRoles(cfg)
 	if err != nil {
 		return err
 	}
@@ -745,7 +785,11 @@ func (c *command) printRunPlan(
 	if err != nil {
 		return err
 	}
-	writef(c.app.Stdout, "mode %s\n", mode.Name)
+	if cfg.Implement.Profile != "" {
+		writef(c.app.Stdout, "profile %s\n", cfg.Implement.Profile)
+	} else {
+		writef(c.app.Stdout, "style %s\n", config.StyleOrchestrated)
+	}
 	writeRolePlan(c.app.Stdout, roles)
 	from := 1
 	if phase, _, ok := todo.Next(); ok {

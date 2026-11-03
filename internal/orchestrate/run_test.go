@@ -269,12 +269,11 @@ Add per-key limits.
 	require.NoError(t, err)
 	cfg := loaded.Config
 	cfg.DefaultHarness = "fake"
-	cfg.Implement.Mode = "balanced"
 	cfg.Implement.CallTimeout = "10s"
 	return dir, cfg
 }
 
-// startRun starts a balanced run against a fake harness.
+// startRun starts a default run against a fake harness.
 func startRun(
 	t *testing.T,
 	dir string,
@@ -284,16 +283,16 @@ func startRun(
 	displays ...herdr.Display,
 ) (*orchestrate.Run, string, error) {
 	t.Helper()
-	return startRunMode(t, dir, cfg, fake, "balanced", resume, displays...)
+	return startRunProfile(t, dir, cfg, fake, "careful", resume, displays...)
 }
 
-// startRunMode starts a run in a named mode against a fake harness.
-func startRunMode(
+// startRunProfile starts a run with a profile label against a fake harness.
+func startRunProfile(
 	t *testing.T,
 	dir string,
 	cfg config.Config,
 	fake *fakeHarness,
-	mode string,
+	profile string,
 	resume bool,
 	displays ...herdr.Display,
 ) (*orchestrate.Run, string, error) {
@@ -307,7 +306,7 @@ func startRunMode(
 		ProjectDir: dir,
 		Config:     cfg,
 		Slug:       runSlug,
-		Mode:       mode,
+		Mode:       profile,
 		Resume:     resume,
 		Harness: func(string, harness.Options) (harness.Adapter, error) {
 			return fake, nil
@@ -334,7 +333,7 @@ func resumeRun(
 		ProjectDir: dir,
 		Config:     cfg,
 		Slug:       runSlug,
-		Mode:       "balanced",
+		Mode:       "careful",
 		RunID:      runID,
 		Harness: func(string, harness.Options) (harness.Adapter, error) {
 			return fake, nil
@@ -364,7 +363,7 @@ func TestRunApprovesEveryTask(t *testing.T) {
 	t.Parallel()
 	dir, cfg := newRunProject(t)
 	// Phase-scoped reviewers still check every handoff; task-scoped reviewers in
-	// the light modes skip that check.
+	// task-scoped reviewers skip that check.
 	cfg.Implement.ReviewerSession = "phase"
 	fake := &fakeHarness{}
 
@@ -427,7 +426,7 @@ func TestRunIncludesReviewContext(t *testing.T) {
 		}
 	}
 	assert.Positive(t, taskReviews)
-	assert.Zero(t, handoffReviews, "balanced task-scoped runs skip handoff reviews")
+	assert.Zero(t, handoffReviews, "task-scoped runs skip handoff reviews")
 }
 
 // handoffReviewCount counts the reviewer turns that checked a phase handoff.
@@ -447,44 +446,36 @@ func TestRunHandoffReviewCriteria(t *testing.T) {
 	t.Parallel()
 	cases := []struct {
 		name string
-		// mode is the run's mode name; the handoff check depends on it.
-		mode string
 		// session is implement.reviewer_session.
 		session string
 		// reviewers is the lineup size; two real tasks each get a review.
-		reviewers int
-		// addSimpleReviewers gives the reviewer-less simple preset a lineup, so
-		// only the mode check can skip its handoff review.
-		addSimpleReviewers bool
+		reviewers []string
 		// wantHandoffs is the expected number of phase handoff reviews.
 		wantHandoffs int
 	}{
-		{name: "simple task-scoped", mode: "simple", session: "task", reviewers: 1, addSimpleReviewers: true},
-		{name: "balanced task-scoped", mode: "balanced", session: "task", reviewers: 1},
+		{name: "task-scoped", session: "task", reviewers: []string{"top"}},
+		{name: "phase-scoped", session: "phase", reviewers: []string{"top"}, wantHandoffs: 2},
 		{
-			name:               "simple phase-scoped",
-			mode:               "simple",
-			session:            "phase",
-			reviewers:          1,
-			addSimpleReviewers: true,
-			wantHandoffs:       2,
+			name:      "task-scoped with two reviewers",
+			session:   "task",
+			reviewers: []string{"top", "mid"},
 		},
-		{name: "balanced phase-scoped", mode: "balanced", session: "phase", reviewers: 1, wantHandoffs: 2},
-		{name: "intense task-scoped", mode: "intense", session: "task", reviewers: 2, wantHandoffs: 4},
+		{
+			name:         "phase-scoped with two reviewers",
+			session:      "phase",
+			reviewers:    []string{"top", "mid"},
+			wantHandoffs: 4,
+		},
 	}
 	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {
 			t.Parallel()
 			dir, cfg := newRunProject(t)
 			cfg.Implement.ReviewerSession = tc.session
-			if tc.addSimpleReviewers {
-				cfg.Implement.Modes = map[string]config.ModeConfig{
-					"simple": {Reviewers: []string{"top"}},
-				}
-			}
+			cfg.Implement.Reviewers = tc.reviewers
 			fake := &fakeHarness{}
 
-			run, output, err := startRunMode(t, dir, cfg, fake, tc.mode, false)
+			run, output, err := startRun(t, dir, cfg, fake, false)
 			require.NoError(t, err, output)
 			require.Equal(t, orchestrate.Done, run.Status)
 
@@ -492,7 +483,7 @@ func TestRunHandoffReviewCriteria(t *testing.T) {
 			assert.Equal(t, tc.wantHandoffs, handoffs)
 			assert.Equal(
 				t,
-				2*tc.reviewers,
+				2*len(tc.reviewers),
 				fake.reviewerCount()-handoffs,
 				"every real task still gets a review",
 			)
@@ -686,7 +677,7 @@ func TestRunReportsProgressAndDone(t *testing.T) {
 	for _, event := range display.progress {
 		assert.Equal(t, runSlug, event.Change)
 		assert.Equal(t, run.ID, event.Run)
-		assert.Equal(t, "balanced", event.Mode)
+		assert.Equal(t, "careful", event.Mode)
 	}
 	require.Len(t, display.done, 1)
 	assert.Equal(t, runSlug, display.done[0].Change)
@@ -696,9 +687,7 @@ func TestRunReportsProgressAndDone(t *testing.T) {
 func TestRunStopsAtMaxRounds(t *testing.T) {
 	t.Parallel()
 	dir, cfg := newRunProject(t)
-	cfg.Implement.Modes = map[string]config.ModeConfig{
-		"strict": {Extends: "balanced", MaxRounds: 2},
-	}
+	cfg.Implement.MaxRounds = 2
 	fake := &fakeHarness{}
 	fake.onReviewer = func(_ *fakeHarness, path string) error {
 		return writeVerdict(path, "changes", "- blocker: never good enough")
@@ -709,7 +698,7 @@ func TestRunStopsAtMaxRounds(t *testing.T) {
 		ProjectDir: dir,
 		Config:     cfg,
 		Slug:       runSlug,
-		Mode:       "strict",
+		Mode:       "careful",
 		Harness: func(string, harness.Options) (harness.Adapter, error) {
 			return fake, nil
 		},
@@ -866,7 +855,7 @@ func TestRunRejectsSecondRun(t *testing.T) {
 	t.Parallel()
 	dir, cfg := newRunProject(t)
 	store := orchestrate.NewStore(dir)
-	active, err := store.New(runSlug, "balanced", fixedNow)
+	active, err := store.New(runSlug, "careful", fixedNow)
 	require.NoError(t, err)
 	active.Status = orchestrate.Running
 	require.NoError(t, store.Save(active))
@@ -943,7 +932,7 @@ func TestRunResumesNamedRun(t *testing.T) {
 
 	store := orchestrate.NewStore(dir)
 	store.Now = func() time.Time { return fixedNow.Add(time.Hour) }
-	newer, err := store.New(runSlug, "balanced", fixedNow)
+	newer, err := store.New(runSlug, "careful", fixedNow)
 	require.NoError(t, err)
 	newer.Status = orchestrate.Stopped
 	require.NoError(t, store.Save(newer))
@@ -1211,7 +1200,7 @@ func TestRunUsesPickedRoles(t *testing.T) {
 		ProjectDir: dir,
 		Config:     cfg,
 		Slug:       runSlug,
-		Mode:       "balanced",
+		Mode:       "careful",
 		Roles:      &roles,
 		Harness: func(string, harness.Options) (harness.Adapter, error) {
 			return fake, nil
@@ -1261,7 +1250,7 @@ func TestRunEmitsObserverEvents(t *testing.T) {
 		ProjectDir: dir,
 		Config:     cfg,
 		Slug:       runSlug,
-		Mode:       "balanced",
+		Mode:       "careful",
 		Observer:   observer,
 		Harness: func(string, harness.Options) (harness.Adapter, error) {
 			return fake, nil
@@ -1343,7 +1332,7 @@ func TestRunSavesTaskTimeAndSpend(t *testing.T) {
 		ProjectDir: dir,
 		Config:     cfg,
 		Slug:       runSlug,
-		Mode:       "balanced",
+		Mode:       "careful",
 		Observer:   observer,
 		Harness: func(string, harness.Options) (harness.Adapter, error) {
 			return fake, nil
@@ -1382,7 +1371,7 @@ func TestRunChangesRolesAtPhaseBoundary(t *testing.T) {
 		ProjectDir: dir,
 		Config:     cfg,
 		Slug:       runSlug,
-		Mode:       "balanced",
+		Mode:       "careful",
 		SelectRoles: func(_ context.Context, req orchestrate.RoleRequest) (*orchestrate.Roles, error) {
 			calls++
 			requestedPhase = req.Phase
@@ -1443,7 +1432,7 @@ func TestRunFollowsPhaseRosterWithoutPicking(t *testing.T) {
 		ProjectDir: dir,
 		Config:     cfg,
 		Slug:       runSlug,
-		Mode:       "balanced",
+		Mode:       "careful",
 		Roster:     roster,
 		Harness: func(string, harness.Options) (harness.Adapter, error) {
 			return fake, nil
@@ -1509,7 +1498,7 @@ func TestRunPickerUpdatesRosterAtBoundary(t *testing.T) {
 		ProjectDir: dir,
 		Config:     cfg,
 		Slug:       runSlug,
-		Mode:       "balanced",
+		Mode:       "careful",
 		Roster:     roster,
 		SelectRoles: func(_ context.Context, req orchestrate.RoleRequest) (*orchestrate.Roles, error) {
 			requested = req.Current
@@ -1554,7 +1543,7 @@ func TestRunRejectsInvalidRosterBeforeWorktree(t *testing.T) {
 		ProjectDir: dir,
 		Config:     cfg,
 		Slug:       runSlug,
-		Mode:       "balanced",
+		Mode:       "careful",
 		Roster: []orchestrate.PhaseLineup{
 			{Phase: 1, PhaseName: "Storage"},
 		},
@@ -1568,7 +1557,7 @@ func TestRunRejectsInvalidRosterBeforeWorktree(t *testing.T) {
 
 	require.Error(t, err)
 	assert.Contains(t, err.Error(), "roster")
-	assert.Contains(t, err.Error(), "needs a worker harness")
+	assert.Contains(t, err.Error(), "has no harness")
 	runs, listErr := orchestrate.NewStore(dir).List()
 	require.NoError(t, listErr)
 	assert.Empty(t, runs, "an invalid roster does not create a run")
@@ -1615,6 +1604,112 @@ func TestRunResumeKeepsSavedRoles(t *testing.T) {
 	assert.Equal(t, "saved-worker", resumed.workerRequests[0].Model)
 }
 
+func TestRunSavesSettings(t *testing.T) {
+	t.Parallel()
+	dir, cfg := newRunProject(t)
+	require.NoError(t, fsx.WriteFile(
+		filepath.Join(dir, "saved.md"),
+		[]byte("SAVED CONTEXT\n"),
+	))
+	cfg.Implement.ReviewerSession = "phase"
+	cfg.Implement.ReviewContext = []string{"saved.md"}
+	stopped := startBlockedRun(t, dir, cfg, orchestrate.Roles{
+		Worker:    orchestrate.Role{Harness: "claude", Tier: "mid"},
+		Reviewers: []orchestrate.Role{{Harness: "claude", Tier: "top"}},
+		MaxRounds: 3,
+	})
+
+	stored, err := orchestrate.NewStore(dir).Load(stopped.ID)
+	require.NoError(t, err)
+	assert.Equal(t, "careful", stored.Profile)
+	assert.Equal(t, "phase", stored.Settings.ReviewerSession)
+	assert.Equal(t, []string{"saved.md"}, stored.Settings.ReviewContext)
+	assert.Equal(t, cfg.Implement.Prompts, stored.Settings.Prompts)
+}
+
+func TestRunResumeUsesSavedSettings(t *testing.T) {
+	t.Parallel()
+	dir, cfg := newRunProject(t)
+	require.NoError(t, fsx.WriteFile(
+		filepath.Join(dir, "saved.md"),
+		[]byte("SAVED CONTEXT\n"),
+	))
+	require.NoError(t, fsx.WriteFile(
+		filepath.Join(dir, "new.md"),
+		[]byte("NEW CONTEXT\n"),
+	))
+	cfg.Implement.ReviewerSession = "phase"
+	cfg.Implement.ReviewContext = []string{"saved.md"}
+	stopped := startBlockedRun(t, dir, cfg, orchestrate.Roles{
+		Worker:    orchestrate.Role{Harness: "claude", Tier: "mid"},
+		Reviewers: []orchestrate.Role{{Harness: "claude", Tier: "top"}},
+		MaxRounds: 3,
+	})
+
+	changed := cfg
+	changed.Implement.ReviewerSession = "task"
+	changed.Implement.ReviewContext = []string{"new.md"}
+	run, resumed := resumeWithRoles(t, dir, changed, stopped.ID, nil)
+
+	assert.Equal(t, orchestrate.Done, run.Status)
+	assert.Equal(t, "careful", run.Profile, "a resume keeps the saved profile label")
+	assert.Equal(t, "phase", run.Settings.ReviewerSession)
+	require.NotEmpty(t, resumed.reviewerRequests)
+	taskReviews := 0
+	for _, request := range resumed.reviewerRequests {
+		if strings.HasPrefix(request.Prompt, "# Review the phase") {
+			continue
+		}
+		taskReviews++
+		assert.Contains(t, request.Prompt, "SAVED CONTEXT")
+		assert.NotContains(t, request.Prompt, "NEW CONTEXT")
+	}
+	assert.Positive(t, taskReviews)
+}
+
+func TestRunResumeWithoutSettingsUsesConfig(t *testing.T) {
+	t.Parallel()
+	dir, cfg := newRunProject(t)
+	require.NoError(t, fsx.WriteFile(
+		filepath.Join(dir, "saved.md"),
+		[]byte("SAVED CONTEXT\n"),
+	))
+	require.NoError(t, fsx.WriteFile(
+		filepath.Join(dir, "new.md"),
+		[]byte("NEW CONTEXT\n"),
+	))
+	cfg.Implement.ReviewContext = []string{"saved.md"}
+	stopped := startBlockedRun(t, dir, cfg, orchestrate.Roles{
+		Worker:    orchestrate.Role{Harness: "claude", Tier: "mid"},
+		Reviewers: []orchestrate.Role{{Harness: "claude", Tier: "top"}},
+		MaxRounds: 3,
+	})
+
+	runs := orchestrate.NewStore(dir)
+	stored, err := runs.Load(stopped.ID)
+	require.NoError(t, err)
+	stored.Settings = orchestrate.RunSettings{}
+	require.NoError(t, runs.Save(stored))
+
+	changed := cfg
+	changed.Implement.ReviewerSession = "phase"
+	changed.Implement.ReviewContext = []string{"new.md"}
+	run, resumed := resumeWithRoles(t, dir, changed, stopped.ID, nil)
+
+	assert.Equal(t, orchestrate.Done, run.Status)
+	require.NotEmpty(t, resumed.reviewerRequests)
+	taskReviews := 0
+	for _, request := range resumed.reviewerRequests {
+		if strings.HasPrefix(request.Prompt, "# Review the phase") {
+			continue
+		}
+		taskReviews++
+		assert.Contains(t, request.Prompt, "NEW CONTEXT")
+		assert.NotContains(t, request.Prompt, "SAVED CONTEXT")
+	}
+	assert.Positive(t, taskReviews)
+}
+
 func TestRunResumeFollowsSavedRoster(t *testing.T) {
 	t.Parallel()
 	dir, cfg := newRunProject(t)
@@ -1638,7 +1733,7 @@ func TestRunResumeFollowsSavedRoster(t *testing.T) {
 		ProjectDir: dir,
 		Config:     cfg,
 		Slug:       runSlug,
-		Mode:       "balanced",
+		Mode:       "careful",
 		Roster:     roster,
 		Harness: func(string, harness.Options) (harness.Adapter, error) {
 			return blocking, nil
@@ -1683,7 +1778,7 @@ func startBlockedRun(
 		ProjectDir: dir,
 		Config:     cfg,
 		Slug:       runSlug,
-		Mode:       "balanced",
+		Mode:       "careful",
 		Roles:      &roles,
 		Harness: func(string, harness.Options) (harness.Adapter, error) {
 			return blocking, nil
@@ -1712,7 +1807,7 @@ func resumeWithRoles(
 		ProjectDir: dir,
 		Config:     cfg,
 		Slug:       runSlug,
-		Mode:       "balanced",
+		Mode:       "careful",
 		RunID:      id,
 		Roles:      roles,
 		Harness: func(string, harness.Options) (harness.Adapter, error) {

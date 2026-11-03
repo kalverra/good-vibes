@@ -106,7 +106,7 @@ func NewCatalog(cfg config.Config, discovered []discover.HarnessInfo) Catalog {
 // harnessConfigured reports whether a person configured a harness, either by
 // naming it in a harness table or by choosing it as a default.
 func harnessConfigured(cfg config.Config, name string) bool {
-	if name == cfg.DefaultHarness || name == cfg.Implement.WorkerHarness {
+	if name == cfg.DefaultHarness {
 		return true
 	}
 	settings, ok := cfg.Harness[name]

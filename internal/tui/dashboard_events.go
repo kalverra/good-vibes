@@ -85,8 +85,8 @@ func (m *dashModel) applyPosition(event orchestrate.Event) {
 	if event.Change != "" {
 		m.change = event.Change
 	}
-	if event.Mode != "" {
-		m.mode = event.Mode
+	if event.Mode != "" && m.profile == "" {
+		m.profile = event.Mode
 	}
 	if event.Phase != 0 {
 		m.phase = event.Phase

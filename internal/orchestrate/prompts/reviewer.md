@@ -1,7 +1,7 @@
 # Review task: {{.Task}}
 
-You are reviewer {{.Number}} ({{.Reviewer}}) for the change {{printf "%q" .Slug}}, mode {{.Mode}}. You may read files in
-the worktree. Do not change project files. Your only write is the verdict file below.
+You are reviewer {{.Number}} ({{.Reviewer}}) for the change {{printf "%q" .Slug}}. You may read files in the worktree.
+Do not change project files. Your only write is the verdict file below.
 
 The diff below is the complete change since the last checkpoint. Do not run git diff, git log, or git status.
 Verification has already run on this exact worktree (output above). Do not re-run test suites, linters, or check

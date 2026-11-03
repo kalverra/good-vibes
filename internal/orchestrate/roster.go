@@ -6,7 +6,7 @@ import (
 )
 
 // PhaseLineup is the worker and reviewers planned for one phase. It has no
-// round budget because the mode owns that.
+// round budget because the run settings own that.
 type PhaseLineup struct {
 	Phase     int    `json:"phase"`
 	PhaseName string `json:"phase_name,omitempty"`
@@ -14,7 +14,7 @@ type PhaseLineup struct {
 	Reviewers []Role `json:"reviewers,omitempty"`
 }
 
-// Roles converts a lineup to a Roles with the mode's round budget.
+// Roles converts a lineup to a Roles with the run's round budget.
 func (p PhaseLineup) Roles(maxRounds int) Roles {
 	return Roles{
 		Worker:    p.Worker,
@@ -33,12 +33,12 @@ func (r Roles) ForPhase(phase int, name string) PhaseLineup {
 	}
 }
 
-// Validate checks a lineup with the mode's invariants.
-func (p PhaseLineup) Validate(mode string, maxRounds int) error {
+// Validate checks a lineup with the run's invariants.
+func (p PhaseLineup) Validate(maxRounds int) error {
 	if p.Phase < 1 {
 		return fmt.Errorf("phase lineup has phase %d; phases are numbered from 1", p.Phase)
 	}
-	if err := p.Roles(maxRounds).Validate(mode); err != nil {
+	if err := p.Roles(maxRounds).Validate(); err != nil {
 		return fmt.Errorf("phase %d: %w", p.Phase, err)
 	}
 	return nil
@@ -84,14 +84,14 @@ func CloneLineups(lineups []PhaseLineup) []PhaseLineup {
 }
 
 // ValidateLineups checks every phase and rejects duplicate phase numbers.
-func ValidateLineups(mode string, maxRounds int, lineups []PhaseLineup) error {
+func ValidateLineups(maxRounds int, lineups []PhaseLineup) error {
 	seen := make(map[int]bool, len(lineups))
 	for _, lineup := range lineups {
 		if seen[lineup.Phase] {
 			return fmt.Errorf("phase %d appears twice in the roster", lineup.Phase)
 		}
 		seen[lineup.Phase] = true
-		if err := lineup.Validate(mode, maxRounds); err != nil {
+		if err := lineup.Validate(maxRounds); err != nil {
 			return err
 		}
 	}

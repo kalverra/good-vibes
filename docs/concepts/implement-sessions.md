@@ -18,9 +18,9 @@ the setup; the harness does the work.
 
 On a terminal, `implement` opens a start screen first. It shows the next phase, every task with the next unfinished one
 marked `next`, the task count, and the first lines of the latest handoff. It also shows how the change will run: one
-interactive session, or an orchestrated mode with a worker and reviewers. Left and right change the style; enter edits
-the selected harness, tier, or exact model. Each role shows the actual model behind its tier. Confirming starts the
-session; canceling changes nothing.
+interactive session, or an orchestrated run with the current config or a saved profile. Left and right change the
+choice; enter edits the selected harness, tier, or exact model. Each role shows the actual model behind its tier.
+Confirming starts the session; canceling changes nothing.
 
 `--no-pick` skips the screen and uses the flags and config. `--print` writes the prompt or run plan and exits. A start
 without a terminal also skips the screen, so scripts behave as before.
@@ -31,8 +31,8 @@ closing. A failed discovery keeps the configured tiers and shows a quiet "discov
 configured but not installed is marked `(not installed)` instead of disappearing. See
 [harnesses and models](#harnesses-and-models).
 
-A resume opens the same screen with the run's plan, position, and stop reason. Its mode is fixed and its saved lineup is
-prefilled. Changing an agent starts fresh conversations for that role; keeping the lineup resumes the pending turn.
+A resume opens the same screen with the run's plan, position, and stop reason. Its saved lineup and settings are fixed
+and prefilled. Changing an agent starts fresh conversations for that role; keeping the lineup resumes the pending turn.
 `--no-pick`, `--print`, and resumes without a terminal skip the screen and keep the saved lineup.
 
 ## Picking the phase
@@ -92,7 +92,7 @@ cache.
 
 The catalog puts `harness.<name>.tiers` first as pinned favorites, then discovered models, with duplicates and ignored
 ids removed. `harness.<name>.ignore` hides model ids and `implement.ignore_harnesses` hides harnesses. Both only hide
-choices, so a mode or flag that names one still resolves. Tiers still resolve preset roles exactly as before.
+choices, so a profile or flag that names one still resolves. Tiers map to the worker and reviewer roles the same way.
 
 OpenCode ids carry their provider first, such as `fireworks-ai/accounts/fireworks/models/glm-5p3`. The picker shows a
 colored source tag, a human model name from the provider's pricing entry (falling back to the quality source), and a
@@ -118,11 +118,12 @@ coding-specific benchmark is not in the free API.
 
 ## Orchestrated runs
 
-`good-vibes implement <slug> --mode <name>` replaces the single session with a worker and reviewer loop in a worktree.
-The binary then owns verification, checkbox ticking, checkpoints, and resume. On a terminal, the start screen shows the
-plan and lets you choose a mode or a single session; choosing a mode lists every phase and lets you set each phase's
-worker and reviewers before the run. The roster is saved with the run, so phase boundaries follow it without a prompt.
-`--pick-phases` asks at each boundary instead. See [orchestrated runs](orchestrated-runs.md).
+`good-vibes implement <slug> --style orchestrated` replaces the single session with a worker and reviewer loop in a
+worktree. `--profile <name>` starts with a saved set of run settings instead of the plain defaults. The binary then owns
+verification, checkbox ticking, checkpoints, and resume. On a terminal, the start screen shows the plan and lets you
+choose a single session, the current config, or a profile; choosing a run lists every phase and lets you set each
+phase's worker and reviewers before the run. The roster is saved with the run, so phase boundaries follow it without a
+prompt. `--pick-phases` asks at each boundary instead. See [orchestrated runs](orchestrated-runs.md).
 
 ## What the binary owns
 

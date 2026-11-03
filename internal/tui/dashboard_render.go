@@ -422,8 +422,8 @@ func padFocusPane(block string, width, height int) string {
 // renderHeader draws one HUD line with the run's totals on the right.
 func (m *dashModel) renderHeader(width int) string {
 	left := titleStyle.Render("good-vibes implement") + " · " + valueStyle.Render(m.change)
-	if m.mode != "" {
-		left += subtleStyle.Render(" · " + m.mode)
+	if m.profile != "" {
+		left += subtleStyle.Render(" · " + m.profile)
 	}
 	right := subtleStyle.Render(m.runStats())
 	line := planLine(left, right, width)

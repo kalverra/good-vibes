@@ -80,7 +80,7 @@ func TestValidateLineups(t *testing.T) {
 		rosterRoles().ForPhase(1, "Storage"),
 		rosterRoles().ForPhase(2, "API"),
 	}
-	require.NoError(t, orchestrate.ValidateLineups("balanced", 3, valid))
+	require.NoError(t, orchestrate.ValidateLineups(3, valid))
 
 	tests := []struct {
 		name   string
@@ -98,7 +98,7 @@ func TestValidateLineups(t *testing.T) {
 		{
 			name:   "missing worker",
 			roster: []orchestrate.PhaseLineup{{Phase: 1, PhaseName: "One"}},
-			text:   "needs a worker harness",
+			text:   "has no harness",
 		},
 		{
 			name: "zero phase",
@@ -124,7 +124,7 @@ func TestValidateLineups(t *testing.T) {
 	for _, test := range tests {
 		t.Run(test.name, func(t *testing.T) {
 			t.Parallel()
-			err := orchestrate.ValidateLineups("balanced", 3, test.roster)
+			err := orchestrate.ValidateLineups(3, test.roster)
 			require.Error(t, err)
 			assert.Contains(t, err.Error(), test.text)
 		})

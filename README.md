@@ -80,7 +80,7 @@ design and the binary closes the change.
 | Accept | `good-vibes accept rate-limit-api --by adam,sam [--in <pr-or-doc-url>]` | Records status and audit fields |
 | Design | `good-vibes design rate-limit-api` | Scaffolds `design.md`; run it again on a valid design to mark it designed |
 | Implement | `good-vibes implement rate-limit-api` | Starts your harness with the design, the latest handoff, and the next phase |
-| Implement | `good-vibes implement rate-limit-api --mode balanced` | Runs a worker and reviewers in a worktree, task by task |
+| Implement | `good-vibes implement rate-limit-api --style orchestrated` | Runs a worker and reviewers in a worktree, task by task |
 | Close | the `close` skill | Writes `closeout.md`: consequences, alternatives, implementation notes, follow-ups |
 | Done | `good-vibes done rate-limit-api` | Folds the proposal and close-out into an ADR in `docs/decisions/` and deletes the change folder |
 
@@ -90,29 +90,32 @@ that runs the fast check on commit and the full check on push.
 
 ### Orchestrated runs
 
-Pass `--mode` (or set `implement.mode`) to run a change without watching every step. The binary creates a worktree on
-`<slug>` (or `<change.branch_prefix><slug>` when you set a prefix), runs a worker, runs your verify commands, and has
-one or more reviewers check each task. Only the binary ticks boxes, writes checkpoints, and commits; an agent that tries
-gets reset.
+Pass `--style orchestrated` (or set `implement.style = "orchestrated"`) to run a change without watching every step. The
+binary creates a worktree on `<slug>` (or `<change.branch_prefix><slug>` when you set a prefix), runs a worker, runs
+your verify commands, and has one or more reviewers check each task. Only the binary ticks boxes, writes checkpoints,
+and commits; an agent that tries gets reset.
 
-On a terminal, the run opens a start screen first. It lists every phase and the worker and reviewers each will use, so
-you can set the whole run before it starts and leave it unattended. `tab` moves between phases, `A` copies one lineup to
-all of them, and `enter` edits the selected phase. Agents can be a harness, a configured tier, or an exact model id.
-Confirming saves the roster; phase boundaries follow it without a prompt. `--pick-phases` keeps the interactive boundary
-picker, and `--worker`/`--reviewer`/`--no-reviewers` prefill or simplify the lineup. Use `--ui plain` for streaming
-output. The picker finds harnesses on `PATH` and fills in each harness's models, falling back to the configured tiers
-when discovery is unavailable. `good-vibes models` prints the same list.
+On a terminal, the run opens a start screen first. It lists one interactive session, an orchestrated run with the
+current config, and one entry per profile. A profile is a named set of run settings; it changes values, not the order of
+steps. Choosing a run lists every phase and the worker and reviewers each will use, so you can set the whole run before
+it starts and leave it unattended. `tab` moves between phases, `A` copies one lineup to all of them, and `enter` edits
+the selected phase. Agents can be a harness, a configured tier, or an exact model id. Confirming saves the roster; phase
+boundaries follow it without a prompt. `--pick-phases` keeps the interactive boundary picker, and
+`--worker`/`--reviewer`/`--no-reviewers` prefill or simplify the lineup. Use `--ui plain` for streaming output. The
+picker finds harnesses on `PATH` and fills in each harness's models, falling back to the configured tiers when discovery
+is unavailable. `good-vibes models` prints the same list.
 
 ```sh
-good-vibes implement rate-limit-api --mode balanced
-good-vibes implement rate-limit-api --mode balanced --worker claude@claude-opus-5-5
+good-vibes implement rate-limit-api --style orchestrated
+good-vibes implement rate-limit-api --profile careful
+good-vibes implement rate-limit-api --profile careful --worker claude@claude-opus-5-5
 good-vibes implement rate-limit-api --resume     # after a stop
 good-vibes commit rate-limit-api --per task      # write the branch afterward
 good-vibes watch rate-limit-api                  # a separate read-only view
 ```
 
-Built-in modes are `simple`, `balanced`, `intense`, and `extreme`. Map abstract tiers to models per harness. Tiers are
-pinned favorites in the picker; discovered models fill the rest:
+No profiles are built in. The plain defaults are a `mid` worker, one `top` reviewer, and three rounds. Map abstract
+tiers to models per harness; tiers are pinned favorites in the picker and discovered models fill the rest:
 
 ```toml
 [harness.claude.tiers]
@@ -120,8 +123,17 @@ mid = "sonnet"
 top = "opus"
 
 [implement]
+style = "orchestrated"
 verify = ["go test ./..."]
+
+[implement.profiles.careful]
+worker = "claude:top"
+reviewers = ["claude:top", "claude:mid"]
+max_rounds = 5
 ```
+
+`--profile`, `--worker`, `--reviewer`, `--no-reviewers`, and `--max-rounds` imply an orchestrated run. Combining them
+with `--style session` is an error.
 
 Inside the Herdr desktop app, a run reports its progress and stop state automatically. In the older multiplexer, set
 `runner = "herdr"` to run the worker and each reviewer as an interactive agent in its own pane:

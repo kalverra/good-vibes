@@ -71,7 +71,7 @@ func (c *command) replayRun(slug, per string, sign, merge, checkout bool) error 
 	if err != nil {
 		if errors.Is(err, orchestrate.ErrNoRun) {
 			return fmt.Errorf(
-				"change %q has no run; checkpoints are written by `good-vibes implement --mode`",
+				"change %q has no run; checkpoints are written by `good-vibes implement --style orchestrated`",
 				slug,
 			)
 		}

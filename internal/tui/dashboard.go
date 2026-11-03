@@ -39,8 +39,11 @@ const (
 
 // DashboardOptions configures the live run view.
 type DashboardOptions struct {
-	Catalog   Catalog
-	Change    string
+	Catalog Catalog
+	Change  string
+	// Profile is the run profile shown in the HUD. Empty shows nothing.
+	Profile string
+	// Mode is the legacy run label. Deprecated: use Profile.
 	Mode      string
 	Roles     orchestrate.Roles
 	Roster    []orchestrate.PhaseLineup
@@ -317,7 +320,7 @@ type dashModel struct {
 	opts DashboardOptions
 
 	change    string
-	mode      string
+	profile   string
 	phase     int
 	phaseName string
 	task      int
@@ -371,10 +374,14 @@ type dashModel struct {
 
 // newDashModel builds the initial dashboard.
 func newDashModel(opts DashboardOptions) *dashModel {
+	profile := opts.Profile
+	if profile == "" {
+		profile = opts.Mode
+	}
 	model := &dashModel{
 		opts:       opts,
 		change:     opts.Change,
-		mode:       opts.Mode,
+		profile:    profile,
 		maxRounds:  opts.MaxRounds,
 		taskStats:  make(map[taskKey]*taskStat),
 		inspectors: make(map[int]*agentInspector),

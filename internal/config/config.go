@@ -50,10 +50,17 @@ func RedactedKey(key string) bool {
 
 // ImplementConfig controls orchestrated runs.
 type ImplementConfig struct {
-	// Mode selects an orchestrated mode. Empty keeps the interactive default.
-	Mode string `toml:"mode"`
-	// WorkerHarness overrides default_harness for the worker role.
-	WorkerHarness string `toml:"worker_harness"`
+	// Style selects how implement starts: "session" or "orchestrated".
+	Style string `toml:"style"`
+	// Profile names a saved set of run settings from implement.profiles.
+	Profile string `toml:"profile"`
+	// Worker is the worker role: harness, harness:tier, or harness@model. A
+	// bare tier uses default_harness.
+	Worker string `toml:"worker"`
+	// Reviewers are reviewer roles. An empty list means verify only.
+	Reviewers []string `toml:"reviewers"`
+	// MaxRounds bounds attempts at one task before the run stops.
+	MaxRounds int `toml:"max_rounds"`
 	// Permissions is "edit" or "yolo". Yolo skips harness permission checks.
 	Permissions string `toml:"permissions"`
 	// ReviewerSession is "phase" or "task".
@@ -79,8 +86,19 @@ type ImplementConfig struct {
 	ReviewContext []string `toml:"review_context"`
 	// Prompts names replacement reviewer prompt templates.
 	Prompts PromptConfig `toml:"prompts"`
-	// Modes defines custom modes that extend a preset.
-	Modes map[string]ModeConfig `toml:"modes"`
+	// Profiles are named sets of run settings that overlay the plain defaults.
+	Profiles map[string]ProfileConfig `toml:"profiles"`
+}
+
+// ProfileConfig is one named set of run settings. Its keys mirror the run
+// settings in [implement].
+type ProfileConfig struct {
+	Worker          string       `toml:"worker"`
+	Reviewers       []string     `toml:"reviewers"`
+	MaxRounds       int          `toml:"max_rounds"`
+	ReviewerSession string       `toml:"reviewer_session"`
+	ReviewContext   []string     `toml:"review_context"`
+	Prompts         PromptConfig `toml:"prompts"`
 }
 
 // PromptConfig names replacement prompt templates. An empty value uses the
@@ -90,13 +108,12 @@ type PromptConfig struct {
 	HandoffReviewer string `toml:"handoff_reviewer"`
 }
 
-// ModeConfig is one custom mode. Fields set here replace the preset's.
-type ModeConfig struct {
-	Extends   string   `toml:"extends"`
-	Worker    string   `toml:"worker"`
-	Reviewers []string `toml:"reviewers"`
-	MaxRounds int      `toml:"max_rounds"`
-}
+// Implement styles. A session is one interactive harness. An orchestrated run
+// starts a worker and reviewer loop in a worktree.
+const (
+	StyleSession      = "session"
+	StyleOrchestrated = "orchestrated"
+)
 
 // Commit modes for a run. Checkpoint writes hidden refs only; unsigned and sign
 // also write a real commit per task; none writes neither.
@@ -197,6 +214,9 @@ type Options struct {
 	Environ []string
 	// Flags holds dotted setting names to values, applied last.
 	Flags map[string]string
+	// Profile overlays implement.profiles.<name> after files and env. Empty
+	// uses implement.profile.
+	Profile string
 }
 
 // Loaded is a merged config plus where each value came from.
@@ -229,6 +249,7 @@ const (
 	LayerProject Layer = "project"
 	LayerLocal   Layer = "local"
 	LayerEnv     Layer = "env"
+	LayerProfile Layer = "profile"
 	LayerFlag    Layer = "flag"
 )
 
@@ -325,14 +346,40 @@ func Load(opts Options) (Loaded, error) {
 	env := envSource(opts.Environ)
 	sources = append(sources, env)
 
-	if len(opts.Flags) > 0 {
-		sources = append(sources, flagSource(opts.Flags))
-	}
-
 	patterns, err := allowedKeys()
 	if err != nil {
 		return Loaded{}, err
 	}
+	base, _, err := merge(sources, patterns)
+	if err != nil {
+		return Loaded{}, err
+	}
+
+	profile := strings.TrimSpace(opts.Profile)
+	explicitProfile := profile != ""
+	if profile == "" {
+		if selected, ok := base["implement.profile"].(string); ok {
+			profile = strings.TrimSpace(selected)
+		}
+	}
+	if profile != "" {
+		overlay, err := profileSource(base, profile)
+		if err != nil {
+			return Loaded{}, err
+		}
+		if explicitProfile {
+			// The option names the effective profile even when the config
+			// file names a different one.
+			overlay.values["implement.profile"] = profile
+			overlay.origins["implement.profile"] = Origin{Layer: LayerProfile, File: profile}
+		}
+		sources = append(sources, overlay)
+	}
+
+	if len(opts.Flags) > 0 {
+		sources = append(sources, flagSource(opts.Flags))
+	}
+
 	flat, origins, err := merge(sources, patterns)
 	if err != nil {
 		return Loaded{}, err
@@ -404,13 +451,80 @@ func flagSource(flags map[string]string) source {
 	return s
 }
 
-// parseScalar reads a string as an int, then a bool, then a string.
+// profileSource turns implement.profiles.<name>.* into a layer of plain
+// implement.* values. Profiles merge by key, so the source reads the merged
+// values rather than one file.
+func profileSource(flat map[string]any, name string) (source, error) {
+	prefix := "implement.profiles." + name + "."
+	values := map[string]any{}
+	origins := map[string]Origin{}
+	for _, key := range sortedKeys(flat) {
+		rest, ok := strings.CutPrefix(key, prefix)
+		if !ok {
+			continue
+		}
+		target := "implement." + rest
+		values[target] = flat[key]
+		origins[target] = Origin{Layer: LayerProfile, File: name}
+	}
+	if len(values) == 0 {
+		known := profileNames(flat)
+		if len(known) == 0 {
+			return source{}, fmt.Errorf("unknown profile %q: no profiles are defined", name)
+		}
+		return source{}, fmt.Errorf(
+			"unknown profile %q: known profiles are %s",
+			name,
+			strings.Join(known, ", "),
+		)
+	}
+	return source{
+		def:     Origin{Layer: LayerProfile, File: name},
+		values:  values,
+		origins: origins,
+	}, nil
+}
+
+// profileNames lists every profile that has at least one key, sorted.
+func profileNames(flat map[string]any) []string {
+	seen := map[string]bool{}
+	for key := range flat {
+		rest, ok := strings.CutPrefix(key, "implement.profiles.")
+		if !ok {
+			continue
+		}
+		name, _, ok := strings.Cut(rest, ".")
+		if !ok || name == "" {
+			continue
+		}
+		seen[name] = true
+	}
+	names := make([]string, 0, len(seen))
+	for name := range seen {
+		names = append(names, name)
+	}
+	sort.Strings(names)
+	return names
+}
+
+// parseScalar reads a string as an int, then a bool, then a TOML array, then
+// the raw string. Arrays let repeatable flags such as --reviewer reach a
+// list-valued setting through the flag layer.
 func parseScalar(raw string) any {
 	if i, err := strconv.ParseInt(raw, 10, 64); err == nil {
 		return i
 	}
 	if b, err := strconv.ParseBool(raw); err == nil {
 		return b
+	}
+	trimmed := strings.TrimSpace(raw)
+	if strings.HasPrefix(trimmed, "[") {
+		var tree map[string]any
+		if err := toml.Unmarshal([]byte("value = "+trimmed), &tree); err == nil {
+			if list, ok := tree["value"].([]any); ok {
+				return list
+			}
+		}
 	}
 	return raw
 }
@@ -513,7 +627,11 @@ func structKeys(t reflect.Type, prefix string) ([]string, error) {
 	}
 	var keys []string
 	for field := range t.Fields() {
-		name, _, _ := strings.Cut(field.Tag.Get("toml"), ",")
+		tag := field.Tag.Get("toml")
+		name, _, _ := strings.Cut(tag, ",")
+		if name == "-" {
+			continue
+		}
 		if name == "" {
 			return nil, fmt.Errorf("config schema: field %s has no toml tag", field.Name)
 		}
@@ -585,6 +703,16 @@ func unflatten(flat map[string]any) map[string]any {
 // Validate rejects settings that parse but cannot work: unknown lint levels,
 // empty folders, and paths that escape the project root.
 func (c Config) Validate() error {
+	switch c.Implement.Style {
+	case StyleSession, StyleOrchestrated:
+	default:
+		return fmt.Errorf(
+			"implement.style must be %s or %s, got %q",
+			StyleSession,
+			StyleOrchestrated,
+			c.Implement.Style,
+		)
+	}
 	switch c.Implement.Commit {
 	case CommitCheckpoint, CommitUnsigned, CommitSign, CommitNone:
 	default:
@@ -609,6 +737,9 @@ func (c Config) Validate() error {
 			"implement.reviewer_session must be phase or task, got %q",
 			c.Implement.ReviewerSession,
 		)
+	}
+	if c.Implement.MaxRounds < 0 {
+		return errors.New("implement.max_rounds must not be negative")
 	}
 	switch c.Implement.Runner {
 	case RunnerHeadless, RunnerHerdr:
@@ -659,12 +790,27 @@ func (c Config) Validate() error {
 			return fmt.Errorf("%s must not be negative", duration.key)
 		}
 	}
-	for name, mode := range c.Implement.Modes {
+	profileNames := make([]string, 0, len(c.Implement.Profiles))
+	for name := range c.Implement.Profiles {
+		profileNames = append(profileNames, name)
+	}
+	sort.Strings(profileNames)
+	for _, name := range profileNames {
+		profile := c.Implement.Profiles[name]
 		if strings.TrimSpace(name) == "" {
-			return errors.New("implement.modes has an empty mode name")
+			return errors.New("implement.profiles has an empty profile name")
 		}
-		if mode.MaxRounds < 0 {
-			return fmt.Errorf("implement.modes.%s.max_rounds must not be negative", name)
+		if profile.MaxRounds < 0 {
+			return fmt.Errorf("implement.profiles.%s.max_rounds must not be negative", name)
+		}
+		switch profile.ReviewerSession {
+		case "", "phase", "task":
+		default:
+			return fmt.Errorf(
+				"implement.profiles.%s.reviewer_session must be phase or task, got %q",
+				name,
+				profile.ReviewerSession,
+			)
 		}
 	}
 	if err := validateHarnessIgnores(c.Implement.IgnoreHarnesses); err != nil {
