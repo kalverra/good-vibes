@@ -42,10 +42,14 @@ func renderWorker(p workerPrompt) string {
 			box = "[x]"
 		}
 		marker := " "
-		if i+1 == p.TaskIndex {
+		text := task.Text
+		switch {
+		case i+1 == p.TaskIndex:
 			marker = ">"
+		case !task.Done && i+1 > p.TaskIndex:
+			text = "(later task — do not implement in this turn)"
 		}
-		fmt.Fprintf(&b, "%s - %s %s\n", marker, box, task.Text)
+		fmt.Fprintf(&b, "%s - %s %s\n", marker, box, text)
 	}
 
 	b.WriteString("\n## Rules\n\n")
@@ -55,6 +59,7 @@ func renderWorker(p workerPrompt) string {
 	b.WriteString("- Do not run `good-vibes done`, `commit`, or `sign`.\n")
 	b.WriteString("- Do not reword a task. If the design is wrong, stop and say so.\n")
 	b.WriteString("- Keep the worktree green. Run the tests yourself before you finish.\n")
+	b.WriteString("- Run only targeted package tests while iterating; the binary runs full verify after you finish.\n")
 	if len(p.Verify) > 0 {
 		fmt.Fprintf(&b, "- The binary will also run: %s\n", strings.Join(p.Verify, "; "))
 	} else {
@@ -70,18 +75,21 @@ func renderWorker(p workerPrompt) string {
 		b.WriteString("\n")
 	}
 
-	b.WriteString("\n## Proposal\n\n")
-	b.WriteString(strings.TrimSpace(p.Proposal))
-	b.WriteString("\n\n## Design\n\n")
-	b.WriteString(strings.TrimSpace(p.Design))
-	b.WriteString("\n\n## Latest handoff\n\n")
-	if strings.TrimSpace(p.Handoff) == "" {
-		b.WriteString("None. This is the first phase of the run.\n")
-	} else {
-		b.WriteString(strings.TrimSpace(p.Handoff))
-		b.WriteString("\n")
-	}
+	writeSection(&b, "Proposal", p.Proposal)
+	writeSection(&b, "Design", p.Design)
+	writeSection(&b, "Latest handoff", p.Handoff)
 	return b.String()
+}
+
+// writeSection appends a titled section when the body has text. A resumed
+// session already holds these documents, so the caller passes empty strings to
+// leave the section out.
+func writeSection(b *strings.Builder, title, body string) {
+	body = strings.TrimSpace(body)
+	if body == "" {
+		return
+	}
+	fmt.Fprintf(b, "\n## %s\n\n%s\n", title, body)
 }
 
 // reviewerPrompt is the context for one reviewer turn.
@@ -95,6 +103,7 @@ type reviewerPrompt struct {
 	Verify      string
 	Proposal    string
 	Design      string
+	DesignPath  string
 	VerdictPath string
 	// Context is the joined review context files from config.
 	Context string
@@ -136,17 +145,9 @@ func renderHandoff(p handoffPrompt) string {
 	b.WriteString("3. Do not commit, tag, push, or run `good-vibes done`.\n")
 	b.WriteString("4. Leave the worktree green.\n")
 
-	b.WriteString("\n## Proposal\n\n")
-	b.WriteString(strings.TrimSpace(p.Proposal))
-	b.WriteString("\n\n## Design\n\n")
-	b.WriteString(strings.TrimSpace(p.Design))
-	b.WriteString("\n\n## Latest handoff before this phase\n\n")
-	if strings.TrimSpace(p.Handoff) == "" {
-		b.WriteString("None.\n")
-	} else {
-		b.WriteString(strings.TrimSpace(p.Handoff))
-		b.WriteString("\n")
-	}
+	writeSection(&b, "Proposal", p.Proposal)
+	writeSection(&b, "Design", p.Design)
+	writeSection(&b, "Latest handoff before this phase", p.Handoff)
 	return b.String()
 }
 
@@ -159,6 +160,7 @@ type handoffReviewPrompt struct {
 	Phase       change.Phase
 	Proposal    string
 	Design      string
+	DesignPath  string
 	Handoff     string
 	VerdictPath string
 	// Context is the joined review context files from config.

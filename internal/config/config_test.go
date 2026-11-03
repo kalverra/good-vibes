@@ -61,6 +61,7 @@ func TestLoadDefaults(t *testing.T) {
 	assert.Equal(t, "docs", got.Config.Docs.Root)
 	assert.Equal(t, "claude", got.Config.DefaultHarness)
 	assert.Equal(t, config.CommitCheckpoint, got.Config.Implement.Commit)
+	assert.Equal(t, "task", got.Config.Implement.ReviewerSession)
 	assert.Equal(t, config.RunnerHeadless, got.Config.Implement.Runner)
 	assert.Equal(t, config.HerdrSplitRight, got.Config.Implement.HerdrSplit)
 	assert.False(t, got.Config.Flow.RequireAccept)

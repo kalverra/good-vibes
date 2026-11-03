@@ -165,6 +165,17 @@ func docsTaskProblem(task Task) string {
 	return ""
 }
 
+// IsDocsNone reports whether a task is a "Docs: none (...)" marker that needs
+// no agent turn.
+func (t Task) IsDocsNone() bool {
+	rest, ok := strings.CutPrefix(strings.ToLower(strings.TrimSpace(t.Text)), docsPrefix)
+	if !ok {
+		return false
+	}
+	rest = strings.TrimSpace(rest)
+	return strings.HasPrefix(rest, "none") && strings.Contains(rest, "(")
+}
+
 // DocsTask returns the phase's first Docs task.
 func (p Phase) DocsTask() (Task, bool) {
 	for _, task := range p.Tasks {

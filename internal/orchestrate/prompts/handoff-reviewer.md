@@ -11,22 +11,30 @@ Apply these standards to your findings. They are instructions, not a document to
 
 {{.Context}}
 {{end}}
+{{if .Handoff}}
 
 ## Handoff
 
 {{.Handoff}}
+{{end}}
+{{if .Proposal}}
 
 ## Proposal
 
 {{.Proposal}}
+{{end}}
+{{if .Design}}
 
 ## Design
 
 {{.Design}}
+{{else if .DesignPath}}
+The design lives at {{.DesignPath}}.
+{{end}}
 
 ## Verdict
 
 Write exactly this file: {{.VerdictPath}}
 
 Front matter is `verdict: approve` or `verdict: changes`, plus `reviewer:`. Use `- blocker:` for a claim that is wrong
-or missing, and `- nit:` for style.
+or missing, and `- nit:` for style. Each finding may wrap across indented continuation lines.

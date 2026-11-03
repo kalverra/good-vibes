@@ -83,14 +83,24 @@ default; `--mode` overrides it.
 A run works one task at a time:
 
 1. It re-reads `design.md` and matches the current task by text. If the text changed, the run stops.
-2. The worker implements the task. Its prompt carries the proposal, design, task context, and latest handoff.
+2. The worker implements the task. The first turn of its conversation carries the proposal, design, task context, and
+   latest handoff; later turns omit those documents and point at `design.md` on disk. The prompt marks later open tasks
+   as off-limits so the worker does not implement them early.
 3. The binary un-ticks boxes the worker ticked and moves back a branch the worker committed to.
 4. It runs the `implement.verify` commands. A failure goes back to the worker as feedback and counts as a round.
 5. Reviewers evaluate the task against the proposal, design, diff since the last checkpoint, verification output, and
-   any configured review context, then write a verdict file in the worktree. The binary copies it to
-   `.good-vibes/runs/<id>/` in the project. Only `blocker` findings send the task back; `nit` findings are saved for the
-   handoff.
+   any configured review context, then write a verdict file in the worktree. They see the proposal and design on the
+   first turn of their session only; the prompt states that the diff and verify output are authoritative and should not
+   be re-run. The binary copies the verdict to `.good-vibes/runs/<id>/` in the project. Only `blocker` findings send the
+   task back; `nit` findings are saved for the handoff.
 6. On approval the binary ticks the box and writes a checkpoint.
+
+A `Docs: none (reason)` task needs no edits, so the binary approves it directly. It ticks the box and writes the task
+checkpoint without a worker, verify, or review turn.
+
+`implement.reviewer_session` decides how long a reviewer conversation lives. The default `task` gives each task its own
+conversation, shared by that task's rounds and cleared when the task is approved. `phase` keeps one conversation across
+every task in a phase, so a reviewer carries its earlier tool history into later reviews.
 
 A task that reaches `max_rounds` stops the run with a reason. The state lives in `.good-vibes/runs/<id>/state.json`, so
 a resume continues from the same task, with the feedback from the last attempt. `--resume` takes the newest run for the

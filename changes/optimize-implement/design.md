@@ -137,22 +137,22 @@ go test -count=1 ./... && golangci-lint run ./... && go run ./cmd/good-vibes doc
 
 ### Phase 1: Multi-line verdict parsing and unit tests
 
-- [ ] Update `ParseVerdict` in `internal/orchestrate/review.go` to join indented continuation lines onto the active
+- [x] Update `ParseVerdict` in `internal/orchestrate/review.go` to join indented continuation lines onto the active
       `blocker` or `nit` finding until a blank line, heading, fence, or new bullet
-- [ ] Add multi-line `blocker` and `nit` cases to `TestParseVerdict` in `internal/orchestrate/review_test.go`
-- [ ] Docs: none (bug fix to match the existing verdict format)
+- [x] Add multi-line `blocker` and `nit` cases to `TestParseVerdict` in `internal/orchestrate/review_test.go`
+- [x] Docs: none (bug fix to match the existing verdict format)
 
 ### Phase 2: Session-aware prompts, default `reviewer_session`, and `Docs: none` fast-path
 
-- [ ] Add `Task.IsDocsNone` in `internal/change/todo.go` with unit tests in `internal/change/todo_test.go`, and
+- [x] Add `Task.IsDocsNone` in `internal/change/todo.go` with unit tests in `internal/change/todo_test.go`, and
       auto-approve `Docs: none` tasks in `runner.task` in `internal/orchestrate/run.go`
-- [ ] Update `renderWorker`, `renderReviewer`, `renderHandoff`, and `renderHandoffReview` in
+- [x] Update `renderWorker`, `renderReviewer`, `renderHandoff`, and `renderHandoffReview` in
       `internal/orchestrate/prompt.go` to omit empty `Proposal`, `Design`, and `Handoff` sections, redact future open
       task text in `renderWorker`, and instruct reviewers not to re-run `git diff` or `go test`
-- [ ] Pass `Proposal`, `Design`, and `Handoff` in `internal/orchestrate/session.go` and `run.go` only when the role's
+- [x] Pass `Proposal`, `Design`, and `Handoff` in `internal/orchestrate/session.go` and `run.go` only when the role's
       session is empty, and change `reviewer_session` default to `"task"` in `internal/config/defaults.toml`
-- [ ] Update `internal/orchestrate/review_test.go`, `internal/orchestrate/run_test.go`, and
+- [x] Update `internal/orchestrate/review_test.go`, `internal/orchestrate/run_test.go`, and
       `internal/config/config_test.go` for `Docs: none` fast-path, first-turn-only static docs, and the `"task"`
       reviewer session default
-- [ ] Docs: update `docs/reference/config.md` and `docs/concepts/orchestrated-runs.md` for `reviewer_session = "task"`,
+- [x] Docs: update `docs/reference/config.md` and `docs/concepts/orchestrated-runs.md` for `reviewer_session = "task"`,
       first-turn-only prompt context, and automatic `Docs: none` approval

@@ -38,7 +38,7 @@ already uses the XDG path, and Windows uses `%AppData%\good-vibes\config.toml`.
 | `implement.mode` | `""` | Default orchestrated mode; empty keeps the interactive default |
 | `implement.worker_harness` | `""` | Worker harness; empty uses `default_harness` |
 | `implement.permissions` | `edit` | `edit` or `yolo` for the worker |
-| `implement.reviewer_session` | `phase` | `phase` keeps reviewer sessions for a phase; `task` starts fresh ones |
+| `implement.reviewer_session` | `task` | `task` keeps a reviewer session for one task; `phase` keeps it for a whole phase |
 | `implement.commit` | `checkpoint` | How a run records approved tasks: `checkpoint`, `unsigned`, `sign`, or `none` |
 | `implement.runner` | `headless` | `headless` spawns a child process per turn; `herdr` runs each agent in Herdr |
 | `implement.ui` | `auto` | Run display: `auto`, `dashboard`, or `plain` |
@@ -101,6 +101,13 @@ lists the configured modes, and each mode's lineup lists the configured tiers an
 screen and the per-phase pickers. The roster is saved in the run state, so boundaries follow it without a prompt.
 `--pick-phases` asks at each boundary instead. A resume opens the screen with the saved roster; changing it starts fresh
 conversations for the changed roles. A resume without a saved roster keeps the old boundary picker.
+
+`reviewer_session = "task"` gives each task its own reviewer conversation, shared across that task's rounds and cleared
+when the task is approved; `phase` reuses one conversation across every task in a phase. The first turn of a worker or
+reviewer conversation inlines the proposal, design, and latest handoff. Later turns omit them and point at `design.md`
+on disk, so a resumed conversation carries only the new task, feedback, diff, and verify output. A `Docs: none (reason)`
+task needs no edits, so the binary approves it directly without a worker, verify, or review turn; it still ticks the box
+and writes the task checkpoint.
 
 `permissions = "yolo"` skips the worker's harness permission checks and prints a warning; reviewers are always reset if
 they change the worktree. `call_timeout` bounds one turn and stops the run on expiry; `max_run_duration` bounds the
