@@ -70,6 +70,48 @@ func TestRunRoundTrip(t *testing.T) {
 	assert.Equal(t, "2026-10-28T12:00:00Z", loaded.Updated)
 }
 
+func TestFinalGateStateRoundTrip(t *testing.T) {
+	t.Parallel()
+	store, _ := newStore(t)
+
+	run, err := store.New("rate-limit-api", "careful", fixedNow)
+	require.NoError(t, err)
+	run.Final = &orchestrate.FinalLineup{
+		Worker:    orchestrate.Role{Harness: "claude", Tier: "top"},
+		Reviewers: []orchestrate.Role{{Harness: "opencode", Tier: "top"}},
+		MaxRounds: 3,
+	}
+	run.Settings.FinalVerify = []string{"go test -race ./..."}
+	run.Settings.Land = "merge"
+	run.Gate = &orchestrate.GateState{
+		Stage:    orchestrate.GateStageFix,
+		Round:    2,
+		Verify:   "$ go test\nFAIL",
+		Blockers: []string{"the seam is bypassed"},
+		Verdicts: []orchestrate.GateVerdict{
+			{Reviewer: "opencode:top", Approved: false, Blockers: 1, Nits: 2},
+		},
+	}
+	require.NoError(t, store.Save(run))
+
+	loaded, err := store.Load(run.ID)
+	require.NoError(t, err)
+	require.NotNil(t, loaded.Final)
+	assert.Equal(t, orchestrate.Role{Harness: "claude", Tier: "top"}, loaded.Final.Worker)
+	assert.Equal(t, []orchestrate.Role{{Harness: "opencode", Tier: "top"}}, loaded.Final.Reviewers)
+	assert.Equal(t, 3, loaded.Final.MaxRounds)
+	assert.Equal(t, []string{"go test -race ./..."}, loaded.Settings.FinalVerify)
+	assert.Equal(t, "merge", loaded.Settings.Land)
+	require.NotNil(t, loaded.Gate)
+	assert.Equal(t, orchestrate.GateStageFix, loaded.Gate.Stage)
+	assert.Equal(t, 2, loaded.Gate.Round)
+	assert.Contains(t, loaded.Gate.Verify, "FAIL")
+	assert.Equal(t, []string{"the seam is bypassed"}, loaded.Gate.Blockers)
+	assert.Equal(t, []orchestrate.GateVerdict{
+		{Reviewer: "opencode:top", Approved: false, Blockers: 1, Nits: 2},
+	}, loaded.Gate.Verdicts)
+}
+
 func TestGroupStateRoundTrip(t *testing.T) {
 	t.Parallel()
 	store, _ := newStore(t)

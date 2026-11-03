@@ -58,11 +58,18 @@ already uses the XDG path, and Windows uses `%AppData%\good-vibes\config.toml`.
 | `implement.call_timeout` | `30m` | Limit for one harness turn |
 | `implement.max_run_duration` | `0s` | Limit for a whole run; `0s` means none |
 | `implement.verify` | `[]` | Shell commands the binary runs after each worker turn |
+| `implement.final.verify` | `[]` | Shell commands the binary runs once on the whole change after the last handoff; empty and no final reviewers means no gate |
+| `implement.final.worker` | `""` | Final gate fix worker role; empty inherits the last phase's worker |
+| `implement.final.reviewers` | `[]` | Whole-change final reviewer roles; empty means no final review. Each inherits the final worker's harness |
+| `implement.final.max_rounds` | `0` | Fix rounds in the final gate; `0` inherits `implement.max_rounds` |
+| `implement.final.land` | `ask` | What an approved run does when it ends: `ask`, `merge`, `checkout`, or `none` |
 | `implement.ignore_harnesses` | `[]` | Harnesses hidden from the picker and `models` |
 | `implement.review_context` | `[]` | Files whose contents the first turn of each reviewer conversation includes |
 | `implement.prompts.reviewer` | `""` | Replacement task-review prompt template |
 | `implement.prompts.handoff_reviewer` | `""` | Replacement handoff-review prompt template |
-| `implement.profiles.<name>.*` | | Named run settings: `worker`, `reviewers`, `max_rounds`, `reviewer_session`, `review_cadence`, `teams`, `review_context`, and `prompts.*` |
+| `implement.prompts.final_reviewer` | `""` | Replacement whole-change final review prompt template |
+| `implement.prompts.final_worker` | `""` | Replacement final gate fix prompt template |
+| `implement.profiles.<name>.*` | | Named run settings: `worker`, `reviewers`, `max_rounds`, `reviewer_session`, `review_cadence`, `teams`, `review_context`, `prompts.*`, and `final.*` |
 | `flow.require_accept` | `false` | Require `accepted_by` and `accepted_at` before design; `accepted_in` is optional |
 | `quality.api_key` | `""` | Artificial Analysis API key for quality and speed data; empty turns the source off |
 | `docs.root` | `docs` | Living docs folder |
@@ -119,24 +126,31 @@ max_rounds = 5
 reviewer_session = "phase"
 review_cadence = "task"
 review_context = ["docs/standards.md"]
+
+[implement.profiles.careful.final]
+verify = ["go test -race ./..."]
+reviewers = ["claude:top"]
+land = "merge"
 ```
 
 A profile can set `worker`, `reviewers`, `max_rounds`, `reviewer_session`, `review_cadence`, `teams`, `review_context`,
-and `prompts.*`. Its values use the same rules as the plain keys. It may live in the user config and be tuned key by key
-in a project file.
+`prompts.*`, and `final.*`. Its values use the same rules as the plain keys. It may live in the user config and be tuned
+key by key in a project file.
 
 A role is `harness`, `harness:tier`, or `harness@model`. A bare value that names a known harness is that harness with
 its default model; any other bare value is abstract as a tier on the worker's harness. `harness@model` bypasses the tier
 map and uses an exact model id.
 
 On a terminal, `implement` opens a start screen before an orchestrated run. It lists every phase the run will cover and
-the worker and reviewers each will use. Every phase starts with the chosen lineup; `tab` moves between phases, `A`
-copies the selected lineup to every phase, and the agent editor changes the selected phase. The screen also lists the
-start styles and profiles, and each lineup lists the configured tiers and a custom model field. `--worker`,
+the worker and reviewers each will use. Every phase starts with the chosen lineup; `tab` moves between rows, `A` copies
+the selected phase lineup to every phase, and the agent editor changes the selected row. When the final gate is on, a
+`Final gate` row follows the phases with the final worker and reviewers. `A` never copies into it. The screen also lists
+the start styles and profiles, and each lineup lists the configured tiers and a custom model field. `--worker`,
 `--reviewer`, and `--no-reviewers` prefill every phase and rule out a single session; `--no-pick` skips the start screen
-and the per-phase pickers. The roster is saved in the run state, so boundaries follow it without a prompt.
-`--pick-phases` asks at each boundary instead. A resume opens the screen with the saved roster; changing it starts fresh
-conversations for the changed roles. A resume without a saved roster keeps the old boundary picker.
+and the per-phase pickers. The roster and final gate lineup are saved in the run state, so boundaries follow them
+without a prompt. `--pick-phases` asks at each boundary instead. A resume opens the screen with the saved roster and
+final lineup; changing either starts fresh conversations for the changed roles. A resume without a saved roster keeps
+the old boundary picker. `--print` shows the roster, final gate lineup, final verify commands, and landing choice.
 
 `review_cadence = "phase"` (the default) runs verify after every task but sends reviewers the whole phase diff once,
 after the last task and before the handoff. `task` reviews after every task. A phase blocker starts a fix round with the
@@ -163,11 +177,50 @@ writes the task checkpoint.
 they change the worktree. `call_timeout` bounds one turn and stops the run on expiry; `max_run_duration` bounds the
 whole run. Both stop resumably.
 
+### Final gate
+
+`final.verify` runs once after the last phase's handoff, on the whole change and in the run worktree. It is separate
+from `implement.verify`, which runs after every worker turn and has to stay fast. `final.reviewers` then reviews the
+whole change. The gate is on when `final.verify` or `final.reviewers` is non-empty; `final.worker` alone does nothing.
+
+```toml
+[implement.final]
+verify = ["go test -race ./..."]
+worker = "top"
+reviewers = ["claude:top"]
+max_rounds = 3
+land = "ask"
+```
+
+A failed final verify goes to the final worker with the failed output, every phase handoff, and, on the first turn, the
+proposal and design. Empty `final.worker` inherits the last phase's worker. `final.max_rounds` bounds fix turns and `0`
+inherits `implement.max_rounds`; when the budget runs out the run stops resumably. A gate that runs any fix round and
+then passes writes a `final` checkpoint under the last phase, with task `0`.
+
+After verify passes, each final reviewer gets the diff since the run base, every phase handoff, the proposal, the
+design, the final verify output, and the review context. The final review is not skipped for a diff that only touches
+tests and docs. A blocker starts a fix round: the final worker gets the blockers and every handoff, verify runs again,
+and the reviewers check the new whole-change diff. Nits are recorded in the run's open nits with a `final review:`
+prefix. A reviewer that edits the worktree is reset and stops the run. The full diff is written to
+`.good-vibes/runs/<id>/final.diff` inside the worktree; prompts inline up to 200 KB and above that use `git diff --stat`
+plus the file path.
+
+A profile can set `final.verify`, `final.worker`, `final.reviewers`, `final.max_rounds`, and `final.land`; keys it omits
+keep their plain value. The run saves the final worker, the final reviewers, the final verify commands, the landing
+choice, and the gate stage. A resume keeps them even when config changed, continues at the saved stage with the failed
+output or blockers, and gets a fresh fix budget without repeating the last handoff or a phase. See
+[orchestrated runs](../concepts/orchestrated-runs.md#final-gate).
+
+`final.land` applies after an approved run ends. `ask` prompts on a terminal with `[m]erge`, `[c]heckout`, or `[l]ater`;
+without a terminal, or on `later`, it prints the `commit` command. `merge` and `checkout` land the branch directly, and
+`none` prints the command. A stopped run never lands automatically. A run under `implement.commit = "unsigned"` or
+`"sign"` already has real commits on its branch, so landing skips the replay; a checkpoint run replays first.
+
 ### Reviewer standards and prompts
 
-`review_context` adds your own rules to task, phase, and handoff reviews. The first turn of each reviewer conversation
-carries them; resumed turns omit the standards along with the proposal and design. Put it in the user config to apply
-the same standards to every project, or in a profile to keep a named set:
+`review_context` adds your own rules to task, phase, handoff, and final reviews. The first turn of each reviewer
+conversation carries them; resumed turns omit the standards along with the proposal and design. Put it in the user
+config to apply the same standards to every project, or in a profile to keep a named set:
 
 ```toml
 [implement]
@@ -181,12 +234,13 @@ contributes its body only.
 A project-level `review_context` replaces the user-level list rather than adding to it, because every config list works
 that way. Repeat the universal file in the project list if you need both.
 
-To replace the prompt text, point `implement.prompts.reviewer` or `implement.prompts.handoff_reviewer` at a template.
-Templates receive the prompt fields plus `.Context`, the joined review context; the task-review template also receives
-`.Scope`, which is `task` or `phase`. An override must render `{{.Context}}` when `review_context` is set; otherwise the
-run stops at start. Templates no longer receive `.Mode`; remove it from a custom template or rendering fails. An
-override that drops the verdict instructions makes reviewers write no usable verdict, which sends the work back to the
-worker.
+To replace the prompt text, point `implement.prompts.reviewer`, `implement.prompts.handoff_reviewer`, or
+`implement.prompts.final_reviewer` at a template. `implement.prompts.final_worker` replaces the final fix prompt.
+Reviewer templates receive the prompt fields plus `.Context`, the joined review context; the task-review template also
+receives `.Scope`, which is `task` or `phase`. An override must render `{{.Context}}` when `review_context` is set;
+otherwise the run stops at start. Templates no longer receive `.Mode`; remove it from a custom template or rendering
+fails. An override that drops the verdict instructions makes reviewers write no usable verdict, which sends the work
+back to the worker.
 
 `implement.ui` chooses what the terminal shows: `auto` uses the live dashboard on a terminal and plain output otherwise,
 `dashboard` forces the live view, and `plain` streams runner lines and harness output. `--ui` overrides it for one run.
@@ -212,7 +266,9 @@ harnesses are `agy`, `claude`, and `opencode`; `generic` cannot run as an agent.
 
 The default never touches a signing key. Run `good-vibes commit <slug> --per task|phase|squash` afterward to write real
 commits, and `good-vibes sign <slug>` to redo them with signatures. Both replay the checkpoints, so repeating them is
-safe. `--sign` signs without changing `implement.commit`.
+safe. `--sign` signs without changing `implement.commit`. A final gate fix gets its own commit,
+`Final gate fixes for <slug>`, under `--per task` and `--per phase`; `--per squash` folds it into the single commit. A
+run that stopped inside the gate still replays, with a warning that the gate did not approve it.
 
 ## Harnesses
 

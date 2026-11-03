@@ -127,14 +127,17 @@ func TestMergeBranchFastForwards(t *testing.T) {
 	require.True(t, ok)
 	require.NoError(t, repo.RemoveWorktree(dir))
 
-	require.NoError(t, repo.MergeBranch("feature"))
+	conflicts, err := repo.MergeBranch("feature")
+	require.NoError(t, err)
+	assert.Empty(t, conflicts)
 
 	head, err := repo.Head()
 	require.NoError(t, err)
 	assert.Equal(t, featureHead, head, "a fast-forward keeps the branch commit")
 	assert.FileExists(t, filepath.Join(root, "feature.txt"))
 
-	require.Error(t, repo.MergeBranch(""))
+	_, err = repo.MergeBranch("")
+	require.Error(t, err)
 }
 
 func TestMergeBranchDivergedFallsBackToMergeCommit(t *testing.T) {
@@ -153,7 +156,9 @@ func TestMergeBranchDivergedFallsBackToMergeCommit(t *testing.T) {
 	git(t, root, "add", "-A")
 	git(t, root, "commit", "-q", "-m", "main")
 
-	require.NoError(t, repo.MergeBranch("feature"))
+	conflicts, err := repo.MergeBranch("feature")
+	require.NoError(t, err)
+	assert.Empty(t, conflicts)
 
 	assert.FileExists(t, filepath.Join(root, "feature.txt"))
 	assert.FileExists(t, filepath.Join(root, "main.txt"))

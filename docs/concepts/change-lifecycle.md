@@ -4,15 +4,15 @@ title: Change lifecycle
 type: concept
 summary: A change moves from a proposal through a design and a close-out to an ADR, the only record it leaves.
 tags: [flow, changes]
-sources: ["internal/change/*.go", "internal/check/*.go", "internal/cli/commit.go", "internal/cli/done.go", "internal/gitx/*.go", "internal/templates/files/skills/close/SKILL.md"]
+sources: ["internal/change/*.go", "internal/check/*.go", "internal/cli/commit.go", "internal/cli/done.go", "internal/cli/summary.go", "internal/orchestrate/summary.go", "internal/gitx/*.go", "internal/templates/files/skills/close/SKILL.md"]
 last_verified: 2026-11-03
 ---
 
 # Change lifecycle
 
-A change is one folder under `changes/`. It holds a proposal, a design, the phase handoffs, and at the end a close-out.
-The binary owns structure, status, and closing. People and agents own the prose. When a change closes, its ADR is the
-only record it leaves; the folder is deleted.
+A change is one folder under `changes/`. It holds a proposal, a design, the phase handoffs, the run summary, and at the
+end a close-out. The binary owns structure, status, and closing. People and agents own the prose. When a change closes,
+its ADR is the only record it leaves; the folder is deleted.
 
 ## Statuses
 
@@ -31,7 +31,11 @@ only record it leaves; the folder is deleted.
 
 An orchestrated run works in `.good-vibes/worktrees/<slug>`. After the run finishes, `status` keeps reading that
 worktree until its tasks are landed in the main checkout, so a completed run does not drop back to `0/N` before
-`good-vibes commit <slug> --merge` or `--checkout`.
+`good-vibes commit <slug> --merge` or `--checkout`. `status <slug>` also prints the final gate's stage and the path to
+the run summary.
+
+When an orchestrated run ends, the binary writes `changes/<slug>/summary.md` with the outcome, totals, phase notes, gate
+result, and open nits. The summary lands with the branch and gives the close-out its facts.
 
 ## Steps
 
@@ -44,8 +48,8 @@ worktree until its tasks are landed in the main checkout, so a completed run doe
    proposal, the design, the latest handoff, and that phase's tasks. Manual runs work the phases in order and update the
    docs each phase invalidates. Orchestrated runs work in a linked worktree and leave hidden checkpoints; see
    [orchestrated runs](orchestrated-runs.md#worktree-and-main-tree) for landing the branch.
-5. **Close out.** The `close` skill reads the proposal, design, and handoffs and writes `changes/<slug>/closeout.md`. A
-   person reviews it.
+5. **Close out.** The `close` skill reads the proposal, design, run summary when one exists, and handoffs, then writes
+   `changes/<slug>/closeout.md`. A person reviews it.
 6. **Done.** `good-vibes done <slug>` writes `docs/decisions/<slug>.md` from the proposal and the close-out, then
    deletes `changes/<slug>/`. It also removes any leftover run worktree under `.good-vibes/worktrees/<slug>`, deletes
    the change's hidden `refs/good-vibes/<slug>/*` checkpoint refs, and deletes the local run branch when it is already

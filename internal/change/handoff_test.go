@@ -44,6 +44,22 @@ func TestLatestHandoffUsesPhaseNumber(t *testing.T) {
 	assert.Equal(t, filepath.Join(c.HandoffsDir(), "phase-10.md"), handoff.Path)
 }
 
+func TestHandoffSectionReturnsDone(t *testing.T) {
+	t.Parallel()
+	body := "# Phase 1: Storage\n\n## Done\n\nAdded storage.\n\n## Next\n\nKeep going.\n"
+
+	done, ok := change.HandoffSection(body, "Done")
+	require.True(t, ok)
+	assert.Equal(t, "Added storage.", done)
+
+	_, ok = change.HandoffSection(body, "Missing")
+	assert.False(t, ok)
+
+	empty, ok := change.HandoffSection("# Phase 1\n\n## Done\n\n## Next\n\nLater.\n", "Done")
+	require.True(t, ok)
+	assert.Empty(t, empty)
+}
+
 // writeHandoff writes one file into the change's handoff folder.
 func writeHandoff(t *testing.T, c *change.Change, name, body string) {
 	t.Helper()

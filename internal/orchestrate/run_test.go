@@ -15,6 +15,7 @@ import (
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
+	"github.com/kalverra/good-vibes/internal/change"
 	"github.com/kalverra/good-vibes/internal/config"
 	"github.com/kalverra/good-vibes/internal/fsx"
 	"github.com/kalverra/good-vibes/internal/gitx"
@@ -90,7 +91,8 @@ func (f *fakeHarness) Narrator(string) harness.LineNarrator {
 }
 
 func (f *fakeHarness) Run(_ context.Context, req harness.Request) (harness.Result, error) {
-	review := strings.HasPrefix(req.Prompt, "# Review")
+	review := strings.HasPrefix(req.Prompt, "# Review") ||
+		strings.HasPrefix(req.Prompt, "# Final review")
 	f.mu.Lock()
 	var count int
 	blocked := false
@@ -357,6 +359,34 @@ func resumeRun(
 	return run, out.String(), err
 }
 
+// startRunWithFinal starts or resumes a run with an edited final lineup.
+func startRunWithFinal(
+	t *testing.T,
+	dir string,
+	cfg config.Config,
+	fake *fakeHarness,
+	final *orchestrate.FinalLineup,
+	resume bool,
+) (*orchestrate.Run, string, error) {
+	t.Helper()
+	var out strings.Builder
+	run, err := orchestrate.Start(context.Background(), orchestrate.Options{
+		ProjectDir: dir,
+		Config:     cfg,
+		Slug:       runSlug,
+		Mode:       "careful",
+		Resume:     resume,
+		Final:      final,
+		Harness: func(string, harness.Options) (harness.Adapter, error) {
+			return fake, nil
+		},
+		Now:    func() time.Time { return fixedNow },
+		Stdout: &out,
+		Stderr: &out,
+	})
+	return run, out.String(), err
+}
+
 // runWorktree is the worktree path for the default slug.
 func runWorktree(t *testing.T, dir string) string {
 	t.Helper()
@@ -408,6 +438,422 @@ func TestRunApprovesEveryTask(t *testing.T) {
 	assert.Contains(t, names, "state.json")
 	assert.Contains(t, strings.Join(names, ","), "worker-p1-t1-r1.log")
 	assert.Contains(t, strings.Join(names, ","), "review-t1-r1-1.md")
+}
+
+// runLogNames lists the files in a run's folder.
+func runLogNames(t *testing.T, dir string, run *orchestrate.Run) []string {
+	t.Helper()
+	entries, err := os.ReadDir(filepath.Join(dir, ".good-vibes", "runs", run.ID))
+	require.NoError(t, err)
+	names := make([]string, 0, len(entries))
+	for _, entry := range entries {
+		names = append(names, entry.Name())
+	}
+	return names
+}
+
+func TestRunRecordsChangeCopy(t *testing.T) {
+	t.Parallel()
+	dir, cfg := newRunProject(t)
+	fake := &fakeHarness{}
+
+	run, output, err := startRun(t, dir, cfg, fake, false)
+	require.NoError(t, err, output)
+	require.NotEmpty(t, run.ChangeCopy)
+	for _, name := range []string{"proposal.md", "design.md"} {
+		path := filepath.ToSlash(filepath.Join("changes", runSlug, name))
+		assert.Equal(t, gitOutput(t, dir, "hash-object", path), run.ChangeCopy[path], path)
+	}
+}
+
+func TestRunWithoutFinalSettingsSkipsFinalGate(t *testing.T) {
+	t.Parallel()
+	dir, cfg := newRunProject(t)
+	fake := &fakeHarness{}
+
+	run, output, err := startRun(t, dir, cfg, fake, false)
+	require.NoError(t, err, output)
+	assert.Equal(t, orchestrate.Done, run.Status)
+	assert.Empty(t, cfg.Implement.Final.Verify)
+	require.NotNil(t, run.Final, "the final worker is still resolved and saved")
+	assert.Equal(t, "fake", run.Final.Worker.Harness)
+	assert.NotContains(t, runLogNames(t, dir, run), "verify-final-r1.log")
+	for _, checkpoint := range run.Checkpoints {
+		assert.False(t, checkpoint.Final, "no final checkpoint without final settings")
+	}
+	summary := readDesign(t, filepath.Join(
+		runWorktree(t, dir), "changes", runSlug, change.SummaryFile,
+	))
+	assert.Contains(t, summary, "outcome: done")
+	assert.Contains(t, summary, "The final gate did not run.")
+}
+
+func TestRunFinalGateApprovesWhenVerifyPasses(t *testing.T) {
+	t.Parallel()
+	dir, cfg := newRunProject(t)
+	cfg.Implement.Final.Verify = []string{"true"}
+	fake := &fakeHarness{}
+
+	run, output, err := startRun(t, dir, cfg, fake, false)
+	require.NoError(t, err, output)
+	assert.Equal(t, orchestrate.Done, run.Status)
+	assert.Equal(t, []string{"true"}, run.Settings.FinalVerify)
+	assert.Equal(t, 4, fake.workerCount(), "two tasks and two handoffs; no final worker turn")
+	for _, checkpoint := range run.Checkpoints {
+		assert.False(t, checkpoint.Final, "a passing final verify writes no final checkpoint")
+	}
+	assert.Contains(t, runLogNames(t, dir, run), "verify-final-r1.log")
+}
+
+func TestRunFinalGateFixRoundWritesFinalCheckpoint(t *testing.T) {
+	t.Parallel()
+	dir, cfg := newRunProject(t)
+	cfg.Implement.Final.Verify = []string{"test -f final-fixed"}
+	cfg.Implement.Final.MaxRounds = 2
+	fake := &fakeHarness{}
+	fake.onWorker = func(_ *fakeHarness, req harness.Request) error {
+		if !strings.Contains(req.Prompt, "# Fix the final gate") {
+			return nil
+		}
+		return fsx.WriteFile(filepath.Join(req.Dir, "final-fixed"), []byte("fixed\n"))
+	}
+
+	run, output, err := startRun(t, dir, cfg, fake, false)
+	require.NoError(t, err, output)
+	assert.Equal(t, orchestrate.Done, run.Status)
+	assert.Equal(t, 5, fake.workerCount(), "two tasks, two handoffs, and one final fix turn")
+
+	last := run.Checkpoints[len(run.Checkpoints)-1]
+	assert.Equal(t, "final", last.Name)
+	assert.True(t, last.Final)
+	assert.Equal(t, 0, last.Task)
+	assert.Equal(t, 2, last.Phase)
+	assert.Contains(t, runLogNames(t, dir, run), "verify-final-r1.log")
+	assert.Contains(t, runLogNames(t, dir, run), "verify-final-r2.log")
+
+	fake.mu.Lock()
+	defer fake.mu.Unlock()
+	require.NotEmpty(t, fake.workerRequests)
+	finalPrompt := fake.workerRequests[len(fake.workerRequests)-1].Prompt
+	assert.Contains(t, finalPrompt, "## Phase handoffs")
+	assert.Contains(t, finalPrompt, "Phase 1: Storage")
+	assert.Contains(t, finalPrompt, "## Proposal")
+	assert.Contains(t, finalPrompt, "## Design")
+	assert.Contains(t, finalPrompt, "test -f final-fixed")
+}
+
+func TestRunFinalGateStopsWhenRoundsRunOut(t *testing.T) {
+	t.Parallel()
+	dir, cfg := newRunProject(t)
+	cfg.Implement.Final.Verify = []string{"false"}
+	cfg.Implement.Final.MaxRounds = 2
+	fake := &fakeHarness{}
+
+	run, output, err := startRun(t, dir, cfg, fake, false)
+	require.ErrorIs(t, err, orchestrate.ErrStopped, output)
+	assert.Contains(t, err.Error(), "max rounds (2) reached in the final gate")
+	require.NotNil(t, run)
+	assert.Equal(t, orchestrate.Stopped, run.Status)
+	require.NotNil(t, run.Gate)
+	assert.Equal(t, orchestrate.GateStageFix, run.Gate.Stage)
+	assert.Equal(t, 2, run.Gate.Round)
+	assert.NotEmpty(t, run.Gate.Verify)
+	assert.Equal(t, 6, fake.workerCount(), "two tasks, two handoffs, and two final fix turns")
+	for _, checkpoint := range run.Checkpoints {
+		assert.False(t, checkpoint.Final)
+	}
+	names := runLogNames(t, dir, run)
+	assert.Contains(t, names, "verify-final-r1.log")
+	assert.Contains(t, names, "verify-final-r3.log")
+}
+
+func TestRunFinalGateResumesAtSavedFixWithFreshBudget(t *testing.T) {
+	t.Parallel()
+	dir, cfg := newRunProject(t)
+	cfg.Implement.Final.Verify = []string{"test -f final-fixed"}
+	cfg.Implement.Final.MaxRounds = 1
+	fixed := false
+	worker := func(_ *fakeHarness, req harness.Request) error {
+		if !strings.Contains(req.Prompt, "# Fix the final gate") || !fixed {
+			return nil
+		}
+		return fsx.WriteFile(filepath.Join(req.Dir, "final-fixed"), []byte("fixed\n"))
+	}
+	first := &fakeHarness{onWorker: worker}
+
+	run, output, err := startRun(t, dir, cfg, first, false)
+	require.ErrorIs(t, err, orchestrate.ErrStopped, output)
+	require.NotNil(t, run.Gate)
+	assert.Equal(t, orchestrate.GateStageFix, run.Gate.Stage)
+	assert.Equal(t, 1, run.Gate.Round)
+	assert.NotEmpty(t, run.Gate.Verify, "the saved stage carries the failed output")
+
+	// The saved round budget is spent, but a resume gets a fresh one and
+	// continues the fix instead of repeating a task or the last handoff.
+	fixed = true
+	resuming := &fakeHarness{onWorker: worker}
+	run, output, err = startRun(t, dir, cfg, resuming, true)
+	require.NoError(t, err, output)
+	assert.Equal(t, orchestrate.Done, run.Status)
+	require.NotNil(t, run.Gate)
+	assert.Equal(t, orchestrate.GateStageApproved, run.Gate.Stage)
+	assert.Equal(t, 1, resuming.workerCount(), "the resume runs only the saved fix turn")
+	last := run.Checkpoints[len(run.Checkpoints)-1]
+	assert.Equal(t, "final", last.Name)
+	assert.True(t, last.Final)
+}
+
+func TestRunParallelGroupFinalGateResumesAtSavedStage(t *testing.T) {
+	t.Parallel()
+	dir, cfg := newRunProjectWithDesign(t, runParallelDesign)
+	cfg.Implement.Teams = 2
+	cfg.Implement.Final.Verify = []string{"test -f final-fixed"}
+	cfg.Implement.Final.MaxRounds = 1
+	fixed := false
+	worker := func(_ *fakeHarness, req harness.Request) error {
+		if strings.Contains(req.Prompt, "# Fix the final gate") {
+			if !fixed {
+				return nil
+			}
+			return fsx.WriteFile(filepath.Join(req.Dir, "final-fixed"), []byte("fixed\n"))
+		}
+		return laneWork(req)
+	}
+	first := &fakeHarness{skipWorkWrite: true, onWorker: worker}
+
+	run, output, err := startRun(t, dir, cfg, first, false)
+	require.ErrorIs(t, err, orchestrate.ErrStopped, output)
+	assert.Nil(t, run.Group, "the group landed before the gate started")
+	require.NotNil(t, run.Gate)
+	assert.Equal(t, orchestrate.GateStageFix, run.Gate.Stage)
+
+	fixed = true
+	resuming := &fakeHarness{skipWorkWrite: true, onWorker: worker}
+	run, output, err = startRun(t, dir, cfg, resuming, true)
+	require.NoError(t, err, output)
+	assert.Equal(t, orchestrate.Done, run.Status)
+	require.NotNil(t, run.Gate)
+	assert.Equal(t, orchestrate.GateStageApproved, run.Gate.Stage)
+	assert.Nil(t, run.Group)
+	assert.Equal(t, 1, resuming.workerCount(), "the resume does not rerun a group lane")
+	last := run.Checkpoints[len(run.Checkpoints)-1]
+	assert.Equal(t, "final", last.Name)
+	assert.True(t, last.Final)
+}
+
+func TestRunResumeKeepsSavedFinalVerify(t *testing.T) {
+	t.Parallel()
+	dir, cfg := newRunProject(t)
+	cfg.Implement.Final.Verify = []string{"true"}
+	failing := &fakeHarness{onWorker: func(*fakeHarness, harness.Request) error {
+		return errors.New("boom")
+	}}
+	_, output, err := startRun(t, dir, cfg, failing, false)
+	require.ErrorIs(t, err, orchestrate.ErrStopped, output)
+
+	// Config moved on, but the run keeps the commands it saved.
+	cfg.Implement.Final.Verify = []string{"false"}
+	resuming := &fakeHarness{}
+	run, output, err := startRun(t, dir, cfg, resuming, true)
+	require.NoError(t, err, output)
+	assert.Equal(t, orchestrate.Done, run.Status)
+	names := runLogNames(t, dir, run)
+	assert.Contains(t, names, "verify-final-r1.log")
+	assert.NotContains(t, names, "verify-final-r2.log")
+}
+
+func TestRunFinalReviewApprovesWholeChange(t *testing.T) {
+	t.Parallel()
+	dir, cfg := newRunProject(t)
+	// Final reviewers turn the gate on even without final verify commands.
+	cfg.Implement.Final.Reviewers = []string{"fake"}
+	fake := &fakeHarness{}
+
+	run, output, err := startRun(t, dir, cfg, fake, false)
+	require.NoError(t, err, output)
+	assert.Equal(t, orchestrate.Done, run.Status)
+	require.NotNil(t, run.Gate)
+	assert.Equal(t, orchestrate.GateStageApproved, run.Gate.Stage)
+	require.Len(t, run.Gate.Verdicts, 1)
+	assert.True(t, run.Gate.Verdicts[0].Approved)
+	assert.Empty(t, run.Gate.Blockers)
+	assert.Equal(t, 4, fake.workerCount(), "two tasks and two handoffs; no final worker turn")
+	for _, checkpoint := range run.Checkpoints {
+		assert.False(t, checkpoint.Final, "an approving review writes no final checkpoint")
+	}
+
+	fake.mu.Lock()
+	defer fake.mu.Unlock()
+	var finalPrompts []string
+	for _, request := range fake.reviewerRequests {
+		if strings.HasPrefix(request.Prompt, "# Final review") {
+			finalPrompts = append(finalPrompts, request.Prompt)
+		}
+	}
+	require.Len(t, finalPrompts, 1)
+	assert.Contains(t, finalPrompts[0], "## Diff since the run base")
+	assert.Contains(t, finalPrompts[0], "## Phase handoffs")
+	assert.Contains(t, finalPrompts[0], "Phase 1: Storage")
+	assert.Contains(t, finalPrompts[0], "## Proposal")
+	assert.Contains(t, finalPrompts[0], "## Design")
+	assert.Contains(t, finalPrompts[0], "No final verify commands are configured")
+}
+
+func TestRunFinalReviewBlockerFixRound(t *testing.T) {
+	t.Parallel()
+	dir, cfg := newRunProject(t)
+	cfg.Implement.Final.Verify = []string{"true"}
+	cfg.Implement.Final.Reviewers = []string{"fake"}
+	finalReviews := 0
+	fake := &fakeHarness{}
+	fake.onReviewer = func(_ *fakeHarness, path string) error {
+		if !strings.Contains(path, "final-review-") {
+			return nil
+		}
+		finalReviews++
+		if finalReviews == 1 {
+			return writeVerdict(path, "changes",
+				"- blocker: the seam is bypassed in the last phase\n- nit: rename the helper")
+		}
+		return nil
+	}
+
+	run, output, err := startRun(t, dir, cfg, fake, false)
+	require.NoError(t, err, output)
+	assert.Equal(t, orchestrate.Done, run.Status)
+	require.NotNil(t, run.Gate)
+	assert.Equal(t, orchestrate.GateStageApproved, run.Gate.Stage)
+	assert.Empty(t, run.Gate.Blockers)
+	require.Len(t, run.Gate.Verdicts, 1)
+	assert.True(t, run.Gate.Verdicts[0].Approved)
+	assert.Contains(t, run.Nits, "final review: rename the helper")
+	assert.Equal(t, 2, finalReviews, "the blocker round and the approving round")
+
+	names := runLogNames(t, dir, run)
+	assert.Contains(t, names, "verify-final-r1.log")
+	assert.Contains(t, names, "verify-final-r2.log", "verify runs again after the fix")
+
+	last := run.Checkpoints[len(run.Checkpoints)-1]
+	assert.Equal(t, "final", last.Name)
+	assert.True(t, last.Final)
+
+	fake.mu.Lock()
+	defer fake.mu.Unlock()
+	var fix string
+	for _, request := range fake.workerRequests {
+		if strings.HasPrefix(request.Prompt, "# Fix the final gate") {
+			fix = request.Prompt
+		}
+	}
+	require.NotEmpty(t, fix)
+	assert.Contains(t, fix, "the seam is bypassed in the last phase")
+	assert.Contains(t, fix, "## Phase handoffs")
+}
+
+func TestRunFinalReviewerEditStops(t *testing.T) {
+	t.Parallel()
+	dir, cfg := newRunProject(t)
+	cfg.Implement.Final.Reviewers = []string{"fake"}
+	fake := &fakeHarness{}
+	fake.onReviewer = func(_ *fakeHarness, path string) error {
+		if !strings.Contains(path, "final-review-") {
+			return nil
+		}
+		work := filepath.Join(runWorktree(t, dir), "work.txt")
+		if _, err := os.Stat(work); err == nil {
+			if err := fsx.WriteFile(work, []byte("final reviewer was here\n")); err != nil {
+				return err
+			}
+		}
+		return approveReview(path)
+	}
+
+	run, output, err := startRun(t, dir, cfg, fake, false)
+	require.ErrorIs(t, err, orchestrate.ErrStopped, output)
+	assert.Equal(t, orchestrate.Stopped, run.Status)
+	assert.Contains(t, run.StopReason, "reviewer changed the worktree")
+	assert.NotContains(t, readDesign(t, filepath.Join(runWorktree(t, dir), "work.txt")),
+		"final reviewer was here")
+}
+
+func TestRunFinalReviewLargeDiffPointsAtFile(t *testing.T) {
+	t.Parallel()
+	dir, cfg := newRunProject(t)
+	cfg.Implement.Final.Reviewers = []string{"fake"}
+	fake := &fakeHarness{}
+	fake.onWorker = func(_ *fakeHarness, req harness.Request) error {
+		if !strings.Contains(req.Prompt, "# Task 1:") {
+			return nil
+		}
+		big := strings.Repeat("BIG-MARKER filler line for the large final diff\n", 6000)
+		return fsx.WriteFile(filepath.Join(req.Dir, "big.txt"), []byte(big))
+	}
+
+	run, output, err := startRun(t, dir, cfg, fake, false)
+	require.NoError(t, err, output)
+	assert.Equal(t, orchestrate.Done, run.Status)
+
+	fake.mu.Lock()
+	defer fake.mu.Unlock()
+	var final string
+	for _, request := range fake.reviewerRequests {
+		if strings.HasPrefix(request.Prompt, "# Final review") {
+			final = request.Prompt
+		}
+	}
+	require.NotEmpty(t, final)
+	assert.Contains(t, final, "The diff is too large to inline")
+	assert.Contains(t, final, "final.diff")
+	assert.Contains(t, final, "big.txt", "the stat names the file")
+	assert.NotContains(t, final, "BIG-MARKER", "the full diff is not inlined")
+
+	diffPath := filepath.Join(runWorktree(t, dir), ".good-vibes", "runs", run.ID, "final.diff")
+	info, err := os.Stat(diffPath)
+	require.NoError(t, err)
+	assert.Greater(t, info.Size(), int64(200*1024))
+}
+
+func TestRunSavesEditedFinalLineup(t *testing.T) {
+	t.Parallel()
+	dir, cfg := newRunProject(t)
+	cfg.Implement.Final.Verify = []string{"true"}
+	final := &orchestrate.FinalLineup{
+		Worker:    orchestrate.Role{Harness: "fake", Model: "edited-worker"},
+		Reviewers: []orchestrate.Role{{Harness: "fake", Model: "edited-reviewer"}},
+		MaxRounds: 2,
+	}
+	fake := &fakeHarness{}
+
+	run, output, err := startRunWithFinal(t, dir, cfg, fake, final, false)
+	require.NoError(t, err, output)
+	require.NotNil(t, run.Final)
+	assert.Equal(t, *final, *run.Final)
+}
+
+func TestRunResumeSavesEditedFinalLineup(t *testing.T) {
+	t.Parallel()
+	dir, cfg := newRunProject(t)
+	cfg.Implement.Final.Verify = []string{"true"}
+	original := &orchestrate.FinalLineup{
+		Worker:    orchestrate.Role{Harness: "fake", Model: "original-worker"},
+		Reviewers: []orchestrate.Role{{Harness: "fake", Model: "original-reviewer"}},
+		MaxRounds: 2,
+	}
+	failing := &fakeHarness{onWorker: func(*fakeHarness, harness.Request) error {
+		return errors.New("boom")
+	}}
+	_, output, err := startRunWithFinal(t, dir, cfg, failing, original, false)
+	require.ErrorIs(t, err, orchestrate.ErrStopped, output)
+	edited := &orchestrate.FinalLineup{
+		Worker:    orchestrate.Role{Harness: "fake", Model: "edited-worker"},
+		Reviewers: []orchestrate.Role{{Harness: "fake", Model: "edited-reviewer"}},
+		MaxRounds: 3,
+	}
+	run, output, err := startRunWithFinal(t, dir, cfg, &fakeHarness{}, edited, true)
+	require.NoError(t, err, output)
+	require.NotNil(t, run.Final)
+	assert.Equal(t, *edited, *run.Final,
+		"a resume saves the final lineup edited on the start screen")
 }
 
 func TestRunTaskCadenceReviewsEachTask(t *testing.T) {
@@ -2598,6 +3044,7 @@ func TestRunSavesSettings(t *testing.T) {
 	cfg.Implement.ReviewerSession = "phase"
 	cfg.Implement.ReviewCadence = "task"
 	cfg.Implement.ReviewContext = []string{"saved.md"}
+	cfg.Implement.Final.Land = config.LandMerge
 	stopped := startBlockedRun(t, dir, cfg, orchestrate.Roles{
 		Worker:    orchestrate.Role{Harness: "claude", Tier: "mid"},
 		Reviewers: []orchestrate.Role{{Harness: "claude", Tier: "top"}},
@@ -2611,6 +3058,7 @@ func TestRunSavesSettings(t *testing.T) {
 	assert.Equal(t, "task", stored.Settings.ReviewCadence)
 	assert.Equal(t, []string{"saved.md"}, stored.Settings.ReviewContext)
 	assert.Equal(t, cfg.Implement.Prompts, stored.Settings.Prompts)
+	assert.Equal(t, "merge", stored.Settings.Land)
 }
 
 func TestRunResumeUsesSavedSettings(t *testing.T) {
@@ -2627,6 +3075,7 @@ func TestRunResumeUsesSavedSettings(t *testing.T) {
 	cfg.Implement.ReviewerSession = "phase"
 	cfg.Implement.ReviewCadence = "task"
 	cfg.Implement.ReviewContext = []string{"saved.md"}
+	cfg.Implement.Final.Land = config.LandMerge
 	stopped := startBlockedRun(t, dir, cfg, orchestrate.Roles{
 		Worker:    orchestrate.Role{Harness: "claude", Tier: "mid"},
 		Reviewers: []orchestrate.Role{{Harness: "claude", Tier: "top"}},
@@ -2637,12 +3086,14 @@ func TestRunResumeUsesSavedSettings(t *testing.T) {
 	changed.Implement.ReviewerSession = "task"
 	changed.Implement.ReviewCadence = "phase"
 	changed.Implement.ReviewContext = []string{"new.md"}
+	changed.Implement.Final.Land = config.LandCheckout
 	run, resumed := resumeWithRoles(t, dir, changed, stopped.ID, nil)
 
 	assert.Equal(t, orchestrate.Done, run.Status)
 	assert.Equal(t, "careful", run.Profile, "a resume keeps the saved profile label")
 	assert.Equal(t, "phase", run.Settings.ReviewerSession)
 	assert.Equal(t, "task", run.Settings.ReviewCadence)
+	assert.Equal(t, config.LandMerge, run.Settings.Land, "a resume keeps the saved landing choice")
 	require.NotEmpty(t, resumed.reviewerRequests)
 	taskReviews := 0
 	for _, request := range resumed.reviewerRequests {

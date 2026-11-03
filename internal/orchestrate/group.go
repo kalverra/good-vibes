@@ -411,7 +411,10 @@ func (r *runner) landGroup(
 	next, ok := nextPhase(todo, group.Phases[len(group.Phases)-1].Number)
 	if !ok {
 		r.run.Group = nil
-		return true, r.finish()
+		if err := r.beginFinalGate(); err != nil {
+			return false, err
+		}
+		return true, r.complete(ctx)
 	}
 	// The lineup in force after a group is the last lane's, the way a
 	// sequential boundary keeps the previous phase's agents.

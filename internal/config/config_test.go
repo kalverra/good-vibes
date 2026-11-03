@@ -217,6 +217,8 @@ review_context = ["docs/standards.md", "~/universal.md"]
 [implement.prompts]
 reviewer = "prompts/reviewer.md"
 handoff_reviewer = "prompts/handoff-reviewer.md"
+final_worker = "prompts/final-worker.md"
+final_reviewer = "prompts/final-reviewer.md"
 `)
 
 	got := load(t, config.Options{Dir: dir, UserConfigPath: filepath.Join(dir, "absent.toml")})
@@ -224,8 +226,11 @@ handoff_reviewer = "prompts/handoff-reviewer.md"
 	assert.Equal(t, []string{"docs/standards.md", "~/universal.md"}, got.Config.Implement.ReviewContext)
 	assert.Equal(t, "prompts/reviewer.md", got.Config.Implement.Prompts.Reviewer)
 	assert.Equal(t, "prompts/handoff-reviewer.md", got.Config.Implement.Prompts.HandoffReviewer)
+	assert.Equal(t, "prompts/final-worker.md", got.Config.Implement.Prompts.FinalWorker)
+	assert.Equal(t, "prompts/final-reviewer.md", got.Config.Implement.Prompts.FinalReviewer)
 	assert.Equal(t, config.LayerProject, got.Origins["implement.review_context"].Layer)
 	assert.Equal(t, config.LayerProject, got.Origins["implement.prompts.reviewer"].Layer)
+	assert.Equal(t, config.LayerProject, got.Origins["implement.prompts.final_reviewer"].Layer)
 }
 
 func TestLoadRejectsBlankReviewContext(t *testing.T) {
@@ -294,6 +299,120 @@ func TestLoadRejectsNegativeMaxRounds(t *testing.T) {
 	_, err := config.Load(config.Options{Dir: dir, UserConfigPath: filepath.Join(dir, "absent.toml")})
 	require.Error(t, err)
 	assert.Contains(t, err.Error(), "implement.max_rounds must not be negative")
+}
+
+func TestLoadRejectsNegativeFinalMaxRounds(t *testing.T) {
+	t.Parallel()
+	dir := t.TempDir()
+	write(t, filepath.Join(dir, config.ProjectFile), "[implement.final]\nmax_rounds = -1\n")
+
+	_, err := config.Load(config.Options{Dir: dir, UserConfigPath: filepath.Join(dir, "absent.toml")})
+	require.Error(t, err)
+	assert.Contains(t, err.Error(), "implement.final.max_rounds must not be negative")
+}
+
+func TestLoadFinalConfig(t *testing.T) {
+	t.Parallel()
+	dir := t.TempDir()
+	write(t, filepath.Join(dir, config.ProjectFile), `
+[implement.final]
+verify = ["go test -race ./..."]
+worker = "claude:top"
+reviewers = ["claude:top"]
+max_rounds = 3
+land = "merge"
+
+[implement.profiles.careful.final]
+worker = "claude:fast"
+reviewers = ["opencode:mid"]
+land = "checkout"
+`)
+	userPath := filepath.Join(dir, "absent.toml")
+
+	plain, err := config.Load(config.Options{Dir: dir, UserConfigPath: userPath})
+	require.NoError(t, err)
+	assert.Equal(t, []string{"go test -race ./..."}, plain.Config.Implement.Final.Verify)
+	assert.Equal(t, "claude:top", plain.Config.Implement.Final.Worker)
+	assert.Equal(t, []string{"claude:top"}, plain.Config.Implement.Final.Reviewers)
+	assert.Equal(t, 3, plain.Config.Implement.Final.MaxRounds)
+	assert.Equal(t, config.LandMerge, plain.Config.Implement.Final.Land)
+
+	profile, err := config.Load(config.Options{
+		Dir:            dir,
+		UserConfigPath: userPath,
+		Profile:        "careful",
+	})
+	require.NoError(t, err)
+	assert.Equal(t, []string{"go test -race ./..."}, profile.Config.Implement.Final.Verify,
+		"an omitted profile key keeps the plain value")
+	assert.Equal(t, "claude:fast", profile.Config.Implement.Final.Worker)
+	assert.Equal(t, []string{"opencode:mid"}, profile.Config.Implement.Final.Reviewers,
+		"a profile's final reviewers override the plain value")
+	assert.Equal(t, 3, profile.Config.Implement.Final.MaxRounds)
+	assert.Equal(t, config.LandCheckout, profile.Config.Implement.Final.Land,
+		"a profile's final land overrides the plain value")
+
+	assert.Equal(t,
+		config.Origin{Layer: config.LayerProfile, File: "careful"},
+		profile.Origins["implement.final.worker"],
+	)
+	assert.Equal(t,
+		config.Origin{Layer: config.LayerProfile, File: "careful"},
+		profile.Origins["implement.final.reviewers"],
+	)
+	assert.Equal(t,
+		config.Origin{Layer: config.LayerProfile, File: "careful"},
+		profile.Origins["implement.final.land"],
+	)
+	assert.Equal(t,
+		config.Origin{Layer: config.LayerProject, File: config.ProjectFile},
+		profile.Origins["implement.final.verify"],
+	)
+}
+
+func TestLoadFinalLandDefaultsToAsk(t *testing.T) {
+	t.Parallel()
+	dir := t.TempDir()
+
+	loaded, err := config.Load(config.Options{
+		Dir:            dir,
+		UserConfigPath: filepath.Join(dir, "absent.toml"),
+	})
+	require.NoError(t, err)
+	assert.Equal(t, config.LandAsk, loaded.Config.Implement.Final.Land)
+}
+
+func TestLoadRejectsUnknownFinalLand(t *testing.T) {
+	t.Parallel()
+	tests := []struct {
+		name string
+		body string
+		want string
+	}{
+		{
+			name: "plain",
+			body: "[implement.final]\nland = \"sometimes\"\n",
+			want: "implement.final.land must be",
+		},
+		{
+			name: "profile",
+			body: "[implement.profiles.careful.final]\nland = \"sometimes\"\n",
+			want: "implement.profiles.careful.final.land must be",
+		},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+			dir := t.TempDir()
+			write(t, filepath.Join(dir, config.ProjectFile), tt.body)
+			_, err := config.Load(config.Options{
+				Dir:            dir,
+				UserConfigPath: filepath.Join(dir, "absent.toml"),
+			})
+			require.Error(t, err)
+			assert.Contains(t, err.Error(), tt.want)
+		})
+	}
 }
 
 func TestLoadRejectsBadReviewCadence(t *testing.T) {
@@ -386,6 +505,11 @@ func TestLoadRejectsBadProfileValues(t *testing.T) {
 			name:   "negative teams",
 			config: "[implement.profiles.careful]\nteams = -1\n",
 			want:   "implement.profiles.careful.teams must not be negative",
+		},
+		{
+			name:   "negative final max rounds",
+			config: "[implement.profiles.careful.final]\nmax_rounds = -1\n",
+			want:   "implement.profiles.careful.final.max_rounds must not be negative",
 		},
 		{
 			name:   "bad reviewer session",

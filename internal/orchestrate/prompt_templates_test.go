@@ -130,6 +130,59 @@ Name the rule in every finding.
 	assert.Contains(t, handoff, "## Verdict")
 }
 
+func TestLoadReviewPromptsUsesFinalOverrides(t *testing.T) {
+	t.Parallel()
+	dir := t.TempDir()
+	require.NoError(t, fsx.WriteFile(filepath.Join(dir, "final-worker.md"), []byte(
+		"# Custom final worker for {{.Slug}}\n",
+	)))
+	require.NoError(t, fsx.WriteFile(filepath.Join(dir, "final-reviewer.md"), []byte(
+		"# Custom final review for {{.Slug}}\n\n{{.Context}}\n",
+	)))
+	require.NoError(t, fsx.WriteFile(filepath.Join(dir, "standards.md"), []byte("Apply the rules.\n")))
+	cfg := config.Config{Implement: config.ImplementConfig{
+		ReviewContext: []string{"standards.md"},
+		Prompts: config.PromptConfig{
+			FinalWorker:   "final-worker.md",
+			FinalReviewer: "final-reviewer.md",
+		},
+	}}
+
+	prompts, err := loadReviewPrompts(cfg, dir)
+	require.NoError(t, err)
+
+	worker, err := renderPrompt(prompts.finalWorker, finalWorkerPrompt{Slug: "rate-limit-api"})
+	require.NoError(t, err)
+	assert.Contains(t, worker, "# Custom final worker for rate-limit-api")
+
+	reviewer, err := renderPrompt(prompts.finalReviewer, finalReviewerPrompt{
+		Slug:    "rate-limit-api",
+		Context: prompts.context,
+	})
+	require.NoError(t, err)
+	assert.Contains(t, reviewer, "# Custom final review for rate-limit-api")
+	assert.Contains(t, reviewer, "Apply the rules.")
+}
+
+func TestLoadReviewPromptsRejectsFinalReviewerOverrideWithoutContext(t *testing.T) {
+	t.Parallel()
+	dir := t.TempDir()
+	require.NoError(t, fsx.WriteFile(filepath.Join(dir, "final-reviewer.md"), []byte(
+		"# Custom final review for {{.Slug}}\n",
+	)))
+	require.NoError(t, fsx.WriteFile(filepath.Join(dir, "standards.md"), []byte("Apply the rules.\n")))
+	cfg := config.Config{Implement: config.ImplementConfig{
+		ReviewContext: []string{"standards.md"},
+		Prompts:       config.PromptConfig{FinalReviewer: "final-reviewer.md"},
+	}}
+
+	_, err := loadReviewPrompts(cfg, dir)
+
+	require.Error(t, err)
+	assert.Contains(t, err.Error(), "implement.prompts.final_reviewer")
+	assert.Contains(t, err.Error(), ".Context")
+}
+
 func TestLoadReviewPromptsUsesOverride(t *testing.T) {
 	t.Parallel()
 	dir := t.TempDir()

@@ -86,6 +86,8 @@ verify = []
 # [implement.prompts]
 # reviewer = ""
 # handoff_reviewer = ""
+# final_worker = ""
+# final_reviewer = ""
 #
 # Profiles are named sets of run settings. A profile overlays these defaults;
 # keys it omits keep their plain value. Profiles merge across config layers, so
@@ -103,6 +105,34 @@ verify = []
 # [implement.profiles.careful.prompts]
 # reviewer = ""
 # handoff_reviewer = ""
+# final_worker = ""
+# final_reviewer = ""
+#
+# [implement.profiles.careful.final]
+# verify = ["go test -race ./..."]
+# worker = "top"
+# reviewers = ["top"]
+# max_rounds = 3
+# land = "ask"
+
+# The final gate runs once after the last phase's handoff. Empty verify commands
+# and no reviewers turn it off.
+[implement.final]
+# Commands the binary runs on the whole change after the last phase. The output
+# goes to the final worker on failure.
+verify = []
+# Final worker role: harness, harness:tier, harness@model, or a bare tier on
+# default_harness. Empty inherits the last phase's worker.
+worker = ""
+# Final reviewer roles. A bare tier uses the final worker's harness. Empty means
+# no final review.
+reviewers = []
+# Fix rounds in the final gate before the run stops. Zero inherits
+# implement.max_rounds.
+max_rounds = 0
+# What happens when an approved run ends: ask on a terminal, merge, check out
+# the branch, or none to leave the commit command for later.
+land = "ask"
 
 # Per-harness settings. Tier names are abstract; map them to models here.
 # [harness.claude.tiers]

@@ -2,10 +2,10 @@
 id: orchestrated-runs
 title: Orchestrated runs
 type: concept
-summary: A style and optional profile run a worker and reviewers through a change in a worktree, while the binary owns verification, checkpoints, resume, and landing parallel lanes.
-tags: [implement, profiles, reviewers, checkpoints, worktree, dashboard, parallel]
+summary: A style and optional profile run a worker and reviewers through a change in a worktree, while the binary owns verification, checkpoints, resume, landing parallel lanes, and the final gate.
+tags: [implement, profiles, reviewers, checkpoints, worktree, dashboard, parallel, final-gate]
 related: [implement-sessions, change-lifecycle]
-sources: ["internal/orchestrate/*.go", "internal/cli/implement.go", "internal/cli/commit.go", "internal/cli/change_cmds.go", "internal/cli/done.go", "internal/gitx/*.go", "internal/runner/*.go", "internal/tui/*.go", "internal/watch/*.go"]
+sources: ["internal/orchestrate/*.go", "internal/cli/implement.go", "internal/cli/summary.go", "internal/cli/commit.go", "internal/cli/change_cmds.go", "internal/cli/done.go", "internal/gitx/*.go", "internal/runner/*.go", "internal/tui/*.go", "internal/watch/*.go"]
 last_verified: 2026-11-03
 ---
 
@@ -22,8 +22,9 @@ still choose a single interactive session instead.
 
 On a terminal, `implement` opens a start screen first. It shows the plan and the run style: one interactive session, the
 orchestrated run with the current config, or a saved profile. Choosing a run shows every phase it will cover, in order,
-with the worker and reviewers each will use. Every phase begins with that lineup. `tab` moves between phases, `enter`
-edits the selected phase's agents, and `A` copies the selected lineup to every phase. Each role can name a harness, a
+with the worker and reviewers each will use. Every phase begins with that lineup. When the final gate is on, the screen
+adds a `Final gate` row after the last phase. `tab` moves between rows, `enter` edits the selected row's agents, and `A`
+copies the selected phase lineup to every phase; it never copies into the final gate. Each role can name a harness, a
 configured tier, or an exact model id:
 
 - `claude` uses the harness's default model.
@@ -33,27 +34,33 @@ configured tier, or an exact model id:
 The screen lists the models already mapped in config as quick choices and has a custom field for any other model id. Use
 `--worker` and `--reviewer` to prefill every phase; either flag also removes the single-session option. `--reviewer`
 replaces the whole reviewer list and `--no-reviewers` runs verify only. `--no-pick` skips the start screen and the
-per-phase pickers and keeps the configured roles. `--print` shows the resolved plan and roster without starting a run.
+per-phase pickers and keeps the configured roles. `--print` shows the resolved plan, roster, final gate lineup, final
+verify commands, and landing choice without starting a run.
 
 The roster is saved with the run. Phase boundaries follow it silently, so a run can be left alone from the first task to
 the last. `--pick-phases` keeps the older flow: the boundary picker opens, prefilled with that phase's roster entry, and
 a change is written back to the roster. `--worker` and `--reviewer` turn that picker off.
 
+The final gate row is saved on the run with the phase roster. A resume shows the saved final worker and reviewers even
+when config changed, and edits to the row replace them. `--print` and `status` print the final lineup and the final
+verify commands beside the phase roster. `--print` also prints `final.land`.
+
 When the design has a parallel group, the start screen also shows and sets the team count. The header reads, for
 example, `herdr-panel · orchestrated · max 3 rounds · 3 teams`. `+` (or `=`) raises the count and `-` lowers it, from
 `1` to the widest group still ahead. Grouped phases carry their group in the roster, such as `Phase 4: Panel  ∥ panel`,
 so it is clear which phases the count affects. The control is hidden for a single session and for a design without a
-group. Changing the run style loads that style's or profile's count.
+group. Changing the run style loads that style's or profile's count and final gate lineup.
 
-A resume opens the screen with the run's plan, position, stop reason, saved roster, and saved team count. Its saved
-lineup and settings are fixed, but `+` and `-` can change the team count; the resume saves the new count for the next
-resume. Changing an agent starts fresh conversations for the changed roles; keeping the lineup resumes the pending turn.
-A run from before rosters has no saved roster and keeps the old boundary picker. A phase the design adds mid-run has no
-entry and keeps the current lineup. `--no-pick`, `--print`, and resumes without a terminal skip the screen and keep the
-saved roster and team count. `--print` and `status` both show the roster.
+A resume opens the screen with the run's plan, position, stop reason, saved roster, final gate lineup, and saved team
+count. Its saved lineup and settings are fixed, but `+` and `-` can change the team count; the resume saves the new
+count for the next resume. Changing an agent starts fresh conversations for the changed roles; keeping the lineup
+resumes the pending turn. A run from before rosters has no saved roster and keeps the old boundary picker. A phase the
+design adds mid-run has no entry and keeps the current lineup. `--no-pick`, `--print`, and resumes without a terminal
+skip the screen and keep the saved roster, final lineup, and team count. `--print` and `status` both show the roster and
+final gate lineup.
 
-Changing a role starts fresh conversations for that phase. The run settings own `max_rounds`; the roster changes agents
-only.
+Changing a role starts fresh conversations for that phase, and changing one in the final gate starts fresh conversations
+for the gate. Run settings own `max_rounds`; the roster and final row change agents only.
 
 ## Styles, profiles, and tiers
 
@@ -83,12 +90,16 @@ max_rounds = 5
 reviewer_session = "phase"
 review_cadence = "task"
 review_context = ["docs/standards.md"]
+
+[implement.profiles.careful.final]
+verify = ["go test -race ./..."]
+reviewers = ["claude:top"]
 ```
 
-A profile may set `worker`, `reviewers`, `max_rounds`, `reviewer_session`, `review_cadence`, `review_context`, and
-`prompts.*`. Keys it omits keep their plain value. A profile in the user config is available in every project, and a
-project file can tune one key without repeating the rest. `--profile <name>` selects one for a run; `implement.profile`
-sets the default.
+A profile may set `worker`, `reviewers`, `max_rounds`, `reviewer_session`, `review_cadence`, `review_context`,
+`prompts.*`, and `final.*`. Keys it omits keep their plain value. A profile in the user config is available in every
+project, and a project file can tune one key without repeating the rest. `--profile <name>` selects one for a run;
+`implement.profile` sets the default.
 
 Tiers are abstract names. Map them to real models per harness:
 
@@ -128,7 +139,8 @@ A run works one task at a time:
 6. When the task is approved, the binary ticks the box and writes a checkpoint.
 
 A `Docs: none (reason)` task needs no edits, so the binary approves it directly. It ticks the box and writes the task
-checkpoint without a worker, verify, or review turn.
+checkpoint without a worker, verify, or review turn. After the last phase's handoff, the optional
+[final gate](#final-gate) runs its verify and whole-change review once.
 
 ### Review cadence
 
@@ -161,19 +173,21 @@ run id and the command that continues it.
 ### Reviewer prompts
 
 Reviewers get the proposal, design, diff, and verification output. `implement.review_context` adds your own standards to
-task, phase, and handoff reviews; set it in the user config to use the same file everywhere. The files are read once at
-start, front matter is dropped, and a missing file stops the run. A reviewer sees that context on the first turn of its
-conversation only, like the proposal and design. Resumed turns carry the new task, diff, and verify output without
-repeating the documents or the standards.
+task, phase, handoff, and final reviews; set it in the user config to use the same file everywhere. The files are read
+once at start, front matter is dropped, and a missing file stops the run. A reviewer sees that context on the first turn
+of its conversation only, like the proposal and design. Resumed turns carry the new task, diff, and verify output
+without repeating the documents or the standards.
 
 The default templates tell reviewers not to re-run test suites, linters, or check commands, and to stop immediately
 after writing the verdict instead of reading the file back. Reviewers still read the worktree and may cite files.
 
-`implement.prompts.reviewer` and `implement.prompts.handoff_reviewer` replace the prompt templates. They receive the
-prompt fields plus `.Context`; the task-review template also receives `.Scope`, which is `task` or `phase`. An override
-must render `.Context` when review context is set. Templates no longer receive `.Mode`: a custom template that still
-uses it fails to render. An override that drops the verdict instructions makes reviewers write no usable verdict, which
-sends the work back. See [configuration](../reference/config.md#reviewer-standards-and-prompts).
+`implement.prompts.reviewer` and `implement.prompts.handoff_reviewer` replace the task and handoff prompt templates.
+`implement.prompts.final_reviewer` replaces the whole-change review template, and `implement.prompts.final_worker`
+replaces the final fix template. The reviewer templates receive the prompt fields plus `.Context`; the task-review
+template also receives `.Scope`, which is `task` or `phase`. An override must render `.Context` when review context is
+set. Templates no longer receive `.Mode`: a custom template that still uses it fails to render. An override that drops
+the verdict instructions makes reviewers write no usable verdict, which sends the work back. See
+[configuration](../reference/config.md#reviewer-standards-and-prompts).
 
 ## Parallel groups
 
@@ -388,6 +402,10 @@ The final checkpoint of a phase also carries the worker handoff turn's cost and 
 that snapshot. The dashboard plan reads the duration and spend totals, so a resumed run shows the same numbers for
 finished tasks.
 
+The `final` checkpoint is not a task: `--per task` and `--per phase` write it as its own commit,
+`Final gate fixes for <slug>`, and `--per squash` folds it into the single commit. A run that stopped inside the gate
+still replays, with a warning that the gate did not approve it.
+
 Checkpoints are hidden refs, so a walk-away run never needs a signing key. After the run:
 
 ```sh
@@ -403,9 +421,104 @@ for the main checkout. A replay is deterministic: the same grouping produces the
 fully landed and verified before `commit` runs; while any group is in flight the command refuses and prints the resume
 command.
 
+### Landing when a run ends
+
+`implement.final.land` decides what happens after an approved run ends. `ask`, the default, prompts on a terminal with
+`Land <branch>? [m]erge / [c]heckout / [l]ater`; `l`, an empty answer, or EOF leaves the work for later. Without a
+terminal it never prompts. `merge` and `checkout` land the branch the same way `commit --merge` and `commit --checkout`
+do. `none`, and choosing `later`, print the `commit` command instead:
+
+```toml
+[implement.final]
+land = "ask"  # ask | merge | checkout | none
+```
+
+A stopped run never lands automatically: `implement` returns its stop reason and leaves the branch for a resume or a
+person. A run under `implement.commit = "unsigned"` or `"sign"` already has real commits on the branch, so landing skips
+the replay and only merges or checks out. A checkpoint run replays its checkpoints first, after the summary is folded
+into the last one.
+
+Landing also protects the main checkout. When the main tree has an untracked change folder the branch adds, or a
+modified tracked file the branch changes, landing compares each file's hash with the run's start copy and the branch's
+blob. A match is moved to `.good-vibes/runs/<id>/main-backup/` before the merge. Any other file stops the landing and
+names the files, so a person's edits are never lost. A merge that conflicts aborts and leaves the main tree clean; the
+error names the conflicted files and suggests `commit --checkout`.
+
 `good-vibes done` finishes the cleanup when the change closes: it removes any leftover run worktree and lane worktrees,
 deletes their `<slug>-p<n>` branches, deletes the `refs/good-vibes/<slug>/*` checkpoint refs, and deletes the local
 change branch when it is already merged into `HEAD`.
+
+## Final gate
+
+After the last phase's handoff, a run can check the finished change once. The gate lives in `[implement.final]` and is
+on when `final.verify` or `final.reviewers` is non-empty:
+
+```toml
+[implement.final]
+verify = ["go test -race ./...", "golangci-lint run ./..."]
+worker = "top"
+reviewers = ["claude:top"]
+max_rounds = 2
+```
+
+`implement.verify` runs after every worker turn, so it has to stay fast. `final.verify` runs once, on the whole change,
+in the run worktree. With empty `final.verify`, the run skips straight to the final review. A `final.worker` without
+final verify commands or final reviewers does nothing, because there is no failure to send it.
+
+A failed final verify goes to the final worker with the failed output and every phase handoff. The first turn of its
+conversation also carries the proposal and design. The final worker follows the same rules as any worker: it fixes the
+change, ticks no boxes, and writes no commits. Verify runs again after each fix. An empty `final.worker` inherits the
+last phase's worker. `final.max_rounds` bounds fix turns, and `0` inherits `implement.max_rounds`; when the budget runs
+out the run stops with `max rounds (N) reached in the final gate`.
+
+When verify passes, each `final.reviewers` agent reviews the entire change: the diff since the run base, every phase
+handoff, the proposal, the design, the final verify output, and any review context. The final review is not skipped for
+a diff that only touches tests and docs, because the whole change is what these reviewers judge. Their prompt asks
+whether the change meets the proposal's goals and calls out problems that cross phases, such as duplicated helpers, a
+seam added in one phase and bypassed later, or docs that contradict each other. An empty `final.reviewers` skips the
+review and approves after verify.
+
+A blocker sends the change to the final worker like a failed verify. The worker gets the blockers and every handoff,
+verify runs again, and the final reviewers check the new whole-change diff. Nits are recorded in the run's open nits
+with a `final review:` prefix. A reviewer that edits the worktree has its changes reset and the run stops, the same as
+any other review. A gate that runs any fix round and then passes writes a `final` checkpoint under the last phase, with
+task `0`; a clean first-pass gate writes no checkpoint, so its checkpoints match a run without a gate. Real-commit runs
+include the final checkpoint in the branch.
+
+A whole-change diff can be large. The full diff is written to `.good-vibes/runs/<id>/final.diff` inside the run
+worktree. The reviewer prompt inlines up to 200 KB; above that it carries `git diff --stat` and points at the file.
+
+The run saves the final worker, the final reviewers, the final verify commands, and the gate's stage. A resume keeps
+them even when config changed, continues at the saved stage with the failed output or blockers, and gets a fresh fix
+budget. It does not repeat the last handoff or any phase. This works when the last phase is a parallel group too: the
+gate starts after the group lands and its combined verify passes.
+
+A final verify writes `verify-final-r<round>.log`, its worker turn writes `worker-final-r<round>.log`, and its reviewers
+write `final-review-<n>.log`, all under `.good-vibes/runs/<id>/`.
+
+## Run summary
+
+When the run ends, the binary writes `changes/<slug>/summary.md` from data it already has: the run state, checkpoints,
+handoff run logs, and gate verdicts. No agent writes it, so the same run always produces the same file. Its front matter
+records the slug, run id, outcome (`done` or `stopped`), and generation time.
+
+The summary covers:
+
+- **Outcome**: done or stopped, the branch, each final reviewer's verdict, and any open blockers.
+- **Totals**: tasks, phases, checkpoints, duration, cost (`$—` when no harness reported any), and input, output, and
+  cache-read tokens. Every number is summed from the run's checkpoints.
+- **Phases**: each phase's task list, totals, checkpoint names, and review-fix and integration counts, plus the `Done`
+  section of its handoff copied as written. A missing handoff or section says so.
+- **Final gate**: fix rounds used, the final verify result, and the blockers still open.
+- **Open nits**: the run's remaining reviewer notes, grouped by prefix.
+
+The summary is folded into the last checkpoint, so it lands with the branch when the run is replayed. A copy stays in
+`.good-vibes/runs/<id>/summary.md`. A run that stops inside the gate also writes a summary, to the run folder only, with
+outcome `stopped` and the open blockers.
+
+`implement` prints the summary when the run ends, after the dashboard closes or the plain stream finishes.
+`status <slug>` prints the gate stage and the summary path, and the close skill reads the summary before writing the
+close-out.
 
 ## Stopping and observing
 

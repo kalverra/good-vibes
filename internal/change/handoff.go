@@ -8,6 +8,8 @@ import (
 	"path/filepath"
 	"regexp"
 	"strconv"
+
+	"github.com/kalverra/good-vibes/internal/markdown"
 )
 
 // Handoff is one phase handoff file and its body.
@@ -24,6 +26,13 @@ type Handoff struct {
 
 // handoffFile matches the names the implement flow writes.
 var handoffFile = regexp.MustCompile(`^phase-(\d+)\.md$`)
+
+// HandoffSection returns the body of one level-two section from a handoff,
+// found by heading. The run summary copies the Done section through it. A
+// missing heading reports false, and an empty section reports an empty body.
+func HandoffSection(body, heading string) (string, bool) {
+	return markdown.SectionBody(body, heading)
+}
 
 // LatestHandoff returns the handoff with the highest phase number, or nil when
 // the change has none. Files that are not named phase-<n>.md are ignored.

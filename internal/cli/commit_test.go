@@ -160,6 +160,72 @@ func finishedWorktreeRun(t *testing.T, h *harness) (base string, run *orchestrat
 	return base, run
 }
 
+// untrackedChangeRun creates a done run whose branch adds a change folder that
+// the main tree still has untracked. The run records the main copy's hashes,
+// the way setup does, so landing can tell it from a person's edit.
+func untrackedChangeRun(t *testing.T, h *harness) *orchestrate.Run {
+	t.Helper()
+	h.mustRun("init")
+	require.NoError(t, fsx.WriteFile(h.path("base.txt"), []byte("base\n")))
+	h.git("init", "-q")
+	h.git("add", "-A")
+	h.git("commit", "-q", "-m", "base")
+	base := gitIn(t, h.dir, "rev-parse", "HEAD")
+
+	require.NoError(t, fsx.WriteFile(
+		h.path("changes", "rate-limit-api", "proposal.md"),
+		[]byte(landingProposal),
+	))
+	require.NoError(t, fsx.WriteFile(
+		h.path("changes", "rate-limit-api", "design.md"),
+		[]byte(landingDesign),
+	))
+
+	store := orchestrate.NewStore(h.dir)
+	store.Now = func() time.Time { return fixedNow }
+	run, err := store.New("rate-limit-api", "careful", fixedNow)
+	require.NoError(t, err)
+	run.Branch = "rate-limit-api"
+	run.Base = base
+	run.Status = orchestrate.Done
+	worktreeDir := h.path(".good-vibes", "worktrees", "rate-limit-api")
+	worktree, err := gitx.New(h.dir).EnsureWorktree(worktreeDir, run.Branch, base)
+	require.NoError(t, err)
+	run.Worktree = worktreeDir
+
+	require.NoError(t, fsx.WriteFile(
+		filepath.Join(worktreeDir, "changes", "rate-limit-api", "proposal.md"),
+		[]byte(strings.Replace(landingProposal, "status: designed", "status: implementing", 1)),
+	))
+	require.NoError(t, fsx.WriteFile(
+		filepath.Join(worktreeDir, "changes", "rate-limit-api", "design.md"),
+		[]byte(strings.ReplaceAll(landingDesign, "- [ ]", "- [x]")),
+	))
+	require.NoError(t, fsx.WriteFile(
+		filepath.Join(worktreeDir, "changes", "rate-limit-api", "handoffs", "phase-1.md"),
+		[]byte("# Phase 1: Storage\n\n## Done\n\nWork landed.\n"),
+	))
+	require.NoError(t, fsx.WriteFile(filepath.Join(worktreeDir, "work.txt"), []byte("work\n")))
+
+	snapshot, err := worktree.Snapshot("refs/good-vibes/rate-limit-api/task-1", "First task")
+	require.NoError(t, err)
+	run.Checkpoints = []orchestrate.Checkpoint{{
+		Name: "task-1", Ref: snapshot.Ref, Commit: snapshot.Commit, Tree: snapshot.Tree,
+		Phase: 1, PhaseName: "Storage", Task: 1, Message: "First task",
+		At: fixedNow.Format(time.RFC3339),
+	}}
+	run.ChangeCopy = map[string]string{
+		"changes/rate-limit-api/proposal.md": gitIn(
+			t, h.dir, "hash-object", "changes/rate-limit-api/proposal.md",
+		),
+		"changes/rate-limit-api/design.md": gitIn(
+			t, h.dir, "hash-object", "changes/rate-limit-api/design.md",
+		),
+	}
+	require.NoError(t, store.Save(run))
+	return run
+}
+
 // readTestFile reads a test file.
 func readTestFile(t *testing.T, path string) string {
 	t.Helper()
@@ -182,6 +248,74 @@ func TestCommitMergeLandsBranch(t *testing.T) {
 	assert.Contains(t, readTestFile(t, h.path("changes", "rate-limit-api", "design.md")), "- [x] First task")
 	assert.FileExists(t, h.path("changes", "rate-limit-api", "handoffs", "phase-1.md"))
 	assert.FileExists(t, h.path("work.txt"))
+}
+
+func TestCommitMergeMovesMatchingUntrackedChangeFolder(t *testing.T) {
+	t.Parallel()
+	h := newHarness(t)
+	run := untrackedChangeRun(t, h)
+
+	out := h.mustRun("commit", "rate-limit-api", "--merge")
+
+	assert.Contains(t, out, "moved 2 main-tree file(s) to")
+	assert.Contains(t, out, "main-backup")
+	assert.Contains(t, out, "merged rate-limit-api into")
+	backup := filepath.Join(
+		h.dir, ".good-vibes", "runs", run.ID, "main-backup", "changes", "rate-limit-api",
+	)
+	assert.Equal(t, landingProposal, readTestFile(t, filepath.Join(backup, "proposal.md")))
+	assert.Equal(t, landingDesign, readTestFile(t, filepath.Join(backup, "design.md")))
+	assert.Contains(
+		t,
+		readTestFile(t, h.path("changes", "rate-limit-api", "design.md")),
+		"- [x] First task",
+		"the branch copy lands in the main tree",
+	)
+}
+
+func TestCommitMergeStopsOnHandEditedChangeFolder(t *testing.T) {
+	t.Parallel()
+	h := newHarness(t)
+	run := untrackedChangeRun(t, h)
+	edited := landingDesign + "\nA person's edit.\n"
+	require.NoError(t, fsx.WriteFile(
+		h.path("changes", "rate-limit-api", "design.md"),
+		[]byte(edited),
+	))
+
+	err := h.run("commit", "rate-limit-api", "--merge")
+	require.Error(t, err)
+	assert.Contains(t, err.Error(), "changes/rate-limit-api/design.md")
+	assert.Contains(t, err.Error(), "your edits would be lost")
+
+	assert.Equal(t, edited, readTestFile(t, h.path("changes", "rate-limit-api", "design.md")))
+	assert.Equal(
+		t,
+		landingProposal,
+		readTestFile(t, h.path("changes", "rate-limit-api", "proposal.md")),
+		"nothing moves when one file does not match",
+	)
+	assert.NoDirExists(t, filepath.Join(h.dir, ".good-vibes", "runs", run.ID, "main-backup"))
+}
+
+func TestCommitMergeAbortsConflictingMainBranch(t *testing.T) {
+	t.Parallel()
+	h := newHarness(t)
+	_, run := checkpointedRun(t, h)
+	require.NoError(t, fsx.WriteFile(h.path("one.txt"), []byte("main\n")))
+	h.git("add", "-A")
+	h.git("commit", "-q", "-m", "main moves on")
+	mainHead := gitIn(t, h.dir, "rev-parse", "HEAD")
+
+	err := h.run("commit", "rate-limit-api", "--merge")
+	require.Error(t, err)
+	assert.Contains(t, err.Error(), "conflicts in one.txt")
+	assert.Contains(t, err.Error(), "--checkout")
+
+	assert.Equal(t, "main\n", readTestFile(t, h.path("one.txt")))
+	assert.Equal(t, mainHead, gitIn(t, h.dir, "rev-parse", "HEAD"), "the merge did not land")
+	assert.Empty(t, gitIn(t, h.dir, "status", "--porcelain"), "the aborted merge left the tree clean")
+	assert.NoDirExists(t, run.Worktree)
 }
 
 func TestCommitCheckoutLandsBranch(t *testing.T) {
@@ -245,6 +379,35 @@ func TestCommitPerPhaseAndSquash(t *testing.T) {
 	assert.Equal(t, "Complete rate-limit-api", gitIn(t, run.Worktree, "log", "--format=%s", base+"..HEAD"))
 	files := strings.Split(gitIn(t, run.Worktree, "show", "--name-only", "--format=", "HEAD"), "\n")
 	assert.ElementsMatch(t, []string{"one.txt", "two.txt"}, files)
+}
+
+func TestCommitWarnsWhenFinalGateNotApproved(t *testing.T) {
+	t.Parallel()
+	tests := []struct {
+		name string
+		gate *orchestrate.GateState
+		warn bool
+	}{
+		{name: "stopped in the gate", gate: &orchestrate.GateState{Stage: orchestrate.GateStageFix}, warn: true},
+		{name: "approved", gate: &orchestrate.GateState{Stage: orchestrate.GateStageApproved}},
+		{name: "no final gate", gate: nil},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+			h := newHarness(t)
+			_, run := checkpointedRun(t, h)
+			run.Gate = tt.gate
+			require.NoError(t, orchestrate.NewStore(h.dir).Save(run))
+
+			out := h.mustRun("commit", "rate-limit-api")
+			if tt.warn {
+				assert.Contains(t, out, "warning: final gate has not approved this run")
+			} else {
+				assert.NotContains(t, out, "warning: final gate has not approved this run")
+			}
+		})
+	}
 }
 
 func TestCommitRefusesRunningRun(t *testing.T) {

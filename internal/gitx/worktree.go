@@ -348,6 +348,23 @@ func (w *Worktree) DiffSince(base string) (string, error) {
 	return string(out), nil
 }
 
+// DiffStatSince returns the staged diff stat from base. An empty base compares
+// against HEAD. A large final diff inlines this instead of the full diff.
+func (w *Worktree) DiffStatSince(base string) (string, error) {
+	repo := New(w.Dir)
+	if err := repo.StageAll(); err != nil {
+		return "", err
+	}
+	if base == "" {
+		base = "HEAD"
+	}
+	out, err := repo.run("diff", "--cached", "--stat", "--no-color", base)
+	if err != nil {
+		return "", err
+	}
+	return string(out), nil
+}
+
 // ChangedSince returns project-relative paths staged from base.
 func (w *Worktree) ChangedSince(base string) ([]string, error) {
 	repo := New(w.Dir)

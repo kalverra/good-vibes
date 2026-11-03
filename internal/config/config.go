@@ -86,6 +86,8 @@ type ImplementConfig struct {
 	MaxRunDuration string `toml:"max_run_duration"`
 	// Verify holds shell commands the binary runs after each worker turn.
 	Verify []string `toml:"verify"`
+	// Final configures the gate that runs after the last phase.
+	Final FinalConfig `toml:"final"`
 	// IgnoreHarnesses hides harnesses from discovery and the pickers.
 	IgnoreHarnesses []string `toml:"ignore_harnesses"`
 	// ReviewContext names files whose contents every reviewer prompt includes.
@@ -107,6 +109,28 @@ type ProfileConfig struct {
 	Teams           int          `toml:"teams"`
 	ReviewContext   []string     `toml:"review_context"`
 	Prompts         PromptConfig `toml:"prompts"`
+	Final           FinalConfig  `toml:"final"`
+}
+
+// FinalConfig controls the gate that runs once after the last phase. Its
+// verify commands run on the whole change, its reviewers check the whole diff,
+// and its worker fixes what they report. The gate is off when verify and
+// reviewers are both empty.
+type FinalConfig struct {
+	// Verify holds shell commands the binary runs after the last phase.
+	Verify []string `toml:"verify"`
+	// Worker is the final gate's worker role. Empty inherits the last phase's
+	// worker.
+	Worker string `toml:"worker"`
+	// Reviewers are the final gate's reviewer roles. Empty means no final
+	// review. Each one inherits the final worker's harness unless it names one.
+	Reviewers []string `toml:"reviewers"`
+	// MaxRounds bounds fix rounds in the gate. Zero inherits
+	// implement.max_rounds.
+	MaxRounds int `toml:"max_rounds"`
+	// Land chooses what happens when an approved run ends: ask, merge,
+	// checkout, or none.
+	Land string `toml:"land"`
 }
 
 // PromptConfig names replacement prompt templates. An empty value uses the
@@ -114,6 +138,8 @@ type ProfileConfig struct {
 type PromptConfig struct {
 	Reviewer        string `toml:"reviewer"`
 	HandoffReviewer string `toml:"handoff_reviewer"`
+	FinalWorker     string `toml:"final_worker"`
+	FinalReviewer   string `toml:"final_reviewer"`
 }
 
 // Implement styles. A session is one interactive harness. An orchestrated run
@@ -130,6 +156,15 @@ const (
 	CommitUnsigned   = "unsigned"
 	CommitSign       = "sign"
 	CommitNone       = "none"
+)
+
+// Landing modes for the end of a run. Ask prompts on a terminal; merge and
+// checkout land the branch; none leaves the commit command for the person.
+const (
+	LandAsk      = "ask"
+	LandMerge    = "merge"
+	LandCheckout = "checkout"
+	LandNone     = "none"
 )
 
 // Runners decide how a harness turn runs.
@@ -757,6 +792,21 @@ func (c Config) Validate() error {
 	if c.Implement.MaxRounds < 0 {
 		return errors.New("implement.max_rounds must not be negative")
 	}
+	if c.Implement.Final.MaxRounds < 0 {
+		return errors.New("implement.final.max_rounds must not be negative")
+	}
+	switch c.Implement.Final.Land {
+	case LandAsk, LandMerge, LandCheckout, LandNone:
+	default:
+		return fmt.Errorf(
+			"implement.final.land must be %s, %s, %s, or %s, got %q",
+			LandAsk,
+			LandMerge,
+			LandCheckout,
+			LandNone,
+			c.Implement.Final.Land,
+		)
+	}
 	if c.Implement.Teams < 1 {
 		return errors.New("implement.teams must be at least 1")
 	}
@@ -877,6 +927,22 @@ func (c Config) validateProfiles() error {
 		}
 		if profile.MaxRounds < 0 {
 			return fmt.Errorf("implement.profiles.%s.max_rounds must not be negative", name)
+		}
+		if profile.Final.MaxRounds < 0 {
+			return fmt.Errorf("implement.profiles.%s.final.max_rounds must not be negative", name)
+		}
+		switch profile.Final.Land {
+		case "", LandAsk, LandMerge, LandCheckout, LandNone:
+		default:
+			return fmt.Errorf(
+				"implement.profiles.%s.final.land must be %s, %s, %s, or %s, got %q",
+				name,
+				LandAsk,
+				LandMerge,
+				LandCheckout,
+				LandNone,
+				profile.Final.Land,
+			)
 		}
 		if profile.Teams < 0 {
 			return fmt.Errorf("implement.profiles.%s.teams must not be negative", name)

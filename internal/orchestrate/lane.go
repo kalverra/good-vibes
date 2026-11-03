@@ -1194,25 +1194,33 @@ func (l *lane) feedback() string {
 // runVerify runs the project's verify commands in the worktree. The task is
 // the global task number, or zero for a phase review fix round.
 func (l *lane) runVerify(ctx context.Context, task int, scope string) VerifyResult {
-	verification := verify(ctx, l.worktree.Dir, l.r.opts.Config.Implement.Verify)
+	name := verifyLogName(l.cur().Phase, task, l.cur().Round, scope)
+	if l.verifyName != "" {
+		name = l.verifyName
+	}
+	return l.verifyCommands(ctx, l.r.opts.Config.Implement.Verify, name)
+}
+
+// verifyCommands runs a command list in the worktree, keeps the result for
+// reviewers, and writes its log. The final gate passes its own commands.
+func (l *lane) verifyCommands(
+	ctx context.Context,
+	commands []string,
+	logName string,
+) VerifyResult {
+	verification := verify(ctx, l.worktree.Dir, commands)
 	if verification.Passed {
 		l.cur().Verify = "passed"
 	} else {
 		l.cur().Verify = "failed: " + verification.Failed
 	}
-	name := verifyLogName(l.cur().Phase, task, l.cur().Round, scope)
-	if l.verifyName != "" {
-		name = l.verifyName
-	}
 	if err := fsx.WriteFile(
-		filepath.Join(
-			l.r.runs.Dir(l.runID()),
-			name,
-		),
+		filepath.Join(l.r.runs.Dir(l.runID()), logName),
 		[]byte(verification.Output),
 	); err != nil {
 		l.r.report("warning: write verify log: %v", err)
 	}
+	l.lastVerify = verification
 	return verification
 }
 

@@ -18,6 +18,7 @@ type formOptions struct {
 	catalog    Catalog
 	initial    orchestrate.Roles
 	roster     []orchestrate.PhaseLineup
+	final      *orchestrate.FinalLineup
 	change     string
 	mode       string
 	phaseLabel string
@@ -57,6 +58,13 @@ type roleForm struct {
 	phase        int
 	resultRoster []orchestrate.PhaseLineup
 
+	// final is the final gate row when the gate is on. finalRoles is its
+	// editable lineup; roles stays the current phase's lineup.
+	final        *orchestrate.FinalLineup
+	finalRoles   orchestrate.Roles
+	finalEditing bool
+	resultFinal  *orchestrate.FinalLineup
+
 	width, height int
 	finished      bool
 	canceled      bool
@@ -93,7 +101,61 @@ func newRoleForm(opts formOptions) *roleForm {
 	form := &roleForm{opts: opts, roles: roles, style: style, teams: teams}
 	form.normalizeTeams()
 	form.initRoster()
+	form.initFinal()
 	return form
+}
+
+// initFinal adopts the saved final lineup on a resume or the selected style's
+// lineup on a new run. A single session has no final gate.
+func (f *roleForm) initFinal() {
+	f.finalEditing = false
+	f.final = nil
+	if len(f.opts.styles) == 0 || f.single() {
+		f.finalRoles = orchestrate.Roles{}
+		return
+	}
+	switch {
+	case f.opts.resume == nil:
+		if f.style >= 0 && f.style < len(f.opts.styles) {
+			if styleFinal := f.opts.styles[f.style].Final; styleFinal != nil {
+				final := styleFinal.Clone()
+				f.final = &final
+			}
+		}
+	case f.opts.final != nil:
+		final := f.opts.final.Clone()
+		f.final = &final
+	}
+	f.syncFinalRoles()
+}
+
+// syncFinalRoles copies the final lineup into the editor's roles.
+func (f *roleForm) syncFinalRoles() {
+	if f.final == nil {
+		f.finalRoles = orchestrate.Roles{}
+		return
+	}
+	maxRounds := f.final.MaxRounds
+	if maxRounds < 1 {
+		maxRounds = f.roles.MaxRounds
+	}
+	if maxRounds < 1 {
+		maxRounds = 3
+	}
+	f.final.MaxRounds = maxRounds
+	f.finalRoles = orchestrate.Roles{
+		Worker:    f.final.Worker,
+		Reviewers: append([]orchestrate.Role(nil), f.final.Reviewers...),
+		MaxRounds: maxRounds,
+	}
+}
+
+// editingRoles is the lineup the worker and reviewer editor changes.
+func (f *roleForm) editingRoles() *orchestrate.Roles {
+	if f.finalEditing {
+		return &f.finalRoles
+	}
+	return &f.roles
 }
 
 // teamLimit is the widest parallel group still ahead. Zero means the brief has
@@ -319,21 +381,72 @@ func (f *roleForm) loadPhase() {
 	f.roles = lineup.Roles(maxRounds)
 }
 
-// changePhase moves the phase cursor and loads that phase's lineup.
-func (f *roleForm) changePhase(delta int) {
-	if !f.planning || len(f.phases) < 2 {
+// saveCurrent persists whichever lineup the editor is changing.
+func (f *roleForm) saveCurrent() {
+	if f.finalEditing {
+		f.saveFinal()
 		return
 	}
 	f.savePhase()
-	f.phase = (f.phase + delta + len(f.phases)) % len(f.phases)
-	f.loadPhase()
+}
+
+// saveFinal writes the edited final lineup back to its row.
+func (f *roleForm) saveFinal() {
+	if f.final == nil {
+		return
+	}
+	f.final.Worker = f.finalRoles.Worker
+	f.final.Reviewers = append([]orchestrate.Role(nil), f.finalRoles.Reviewers...)
+}
+
+// rowCount is the phase rows plus the final gate row. Without a phase plan,
+// the current lineup is still one implicit row that tab can leave.
+func (f *roleForm) rowCount() int {
+	count := 0
+	if f.planning {
+		count = len(f.phases)
+	}
+	if f.final != nil {
+		if !f.planning {
+			count++
+		}
+		count++
+	}
+	return max(count, 1)
+}
+
+// rowIndex is the focused roster row.
+func (f *roleForm) rowIndex() int {
+	if f.finalEditing {
+		return f.rowCount() - 1
+	}
+	if f.planning {
+		return f.phase
+	}
+	return 0
+}
+
+// changePhase moves the roster cursor to the next phase or the final gate.
+func (f *roleForm) changePhase(delta int) {
+	count := f.rowCount()
+	if count < 2 {
+		return
+	}
+	f.saveCurrent()
+	target := (f.rowIndex() + delta + count) % count
+	f.finalEditing = f.final != nil && target == count-1
+	if !f.finalEditing && f.planning {
+		f.phase = target
+		f.loadPhase()
+	}
 	f.cursor = 0
 	f.errMsg = ""
 }
 
-// applyToAll copies the selected phase's lineup to every phase.
+// applyToAll copies the selected phase's lineup to every phase. It never
+// copies into the final gate row.
 func (f *roleForm) applyToAll() {
-	if !f.planning {
+	if !f.planning || f.finalEditing {
 		return
 	}
 	f.savePhase()
@@ -349,6 +462,7 @@ func (f *roleForm) changeStyle(delta int) {
 	if count <= 1 {
 		return
 	}
+	f.saveCurrent()
 	f.style = (f.style + delta + count) % count
 	f.roles = f.opts.styles[f.style].Roles
 	f.roles.Reviewers = append([]orchestrate.Role(nil), f.opts.styles[f.style].Roles.Reviewers...)
@@ -357,6 +471,24 @@ func (f *roleForm) changeStyle(delta int) {
 	}
 	f.teams = f.opts.styles[f.style].Teams
 	f.normalizeTeams()
+	f.finalEditing = false
+	switch {
+	case f.single():
+		f.final = nil
+	case f.opts.resume == nil:
+		if styleFinal := f.opts.styles[f.style].Final; styleFinal != nil {
+			final := styleFinal.Clone()
+			f.final = &final
+		} else {
+			f.final = nil
+		}
+	case f.opts.final != nil:
+		final := f.opts.final.Clone()
+		f.final = &final
+	default:
+		f.final = nil
+	}
+	f.syncFinalRoles()
 	if f.opts.resume == nil {
 		f.planning = f.canPlan()
 		if f.planning {
@@ -376,7 +508,7 @@ func (f *roleForm) itemCount() int {
 	if f.single() {
 		return 1
 	}
-	return len(f.roles.Reviewers) + 2
+	return len(f.editingRoles().Reviewers) + 2
 }
 
 // addIndex is the position of the add-reviewer row, or -1 for a single session.
@@ -384,7 +516,7 @@ func (f *roleForm) addIndex() int {
 	if f.single() {
 		return -1
 	}
-	return len(f.roles.Reviewers) + 1
+	return len(f.editingRoles().Reviewers) + 1
 }
 
 // Update handles one message. It returns a command for the text input when the
@@ -431,13 +563,10 @@ func (f *roleForm) applyCatalog(msg catalogMsg) {
 	if f.editor != nil {
 		f.editor.replaceCatalog(msg.catalog)
 	}
-	if !roleInCatalog(f.roles.Worker, f.opts.catalog) {
-		f.roles.Worker = orchestrate.Role{Harness: f.opts.catalog.First().Name}
-	}
-	for i, reviewer := range f.roles.Reviewers {
-		if !roleInCatalog(reviewer, f.opts.catalog) {
-			f.roles.Reviewers[i] = f.opts.catalog.DefaultReviewer(f.roles.Worker)
-		}
+	f.roles = normalizeRoles(f.roles, f.opts.catalog)
+	if f.final != nil {
+		f.finalRoles = normalizeRoles(f.finalRoles, f.opts.catalog)
+		f.saveFinal()
 	}
 	f.savePhase()
 }
@@ -510,49 +639,53 @@ func (f *roleForm) handleKey(key tea.KeyPressMsg) tea.Cmd {
 
 // addReviewer appends a reviewer and selects it.
 func (f *roleForm) addReviewer() {
-	reviewer := f.opts.catalog.DefaultReviewer(f.roles.Worker)
-	f.roles.Reviewers = append(f.roles.Reviewers, reviewer)
-	f.cursor = len(f.roles.Reviewers)
+	roles := f.editingRoles()
+	reviewer := f.opts.catalog.DefaultReviewer(roles.Worker)
+	roles.Reviewers = append(roles.Reviewers, reviewer)
+	f.cursor = len(roles.Reviewers)
 	f.errMsg = ""
-	f.savePhase()
+	f.saveCurrent()
 }
 
 // removeReviewer deletes a reviewer when the cursor is on one.
 func (f *roleForm) removeReviewer(index int) {
-	if index < 1 || index > len(f.roles.Reviewers) {
+	roles := f.editingRoles()
+	if index < 1 || index > len(roles.Reviewers) {
 		return
 	}
-	f.roles.Reviewers = append(f.roles.Reviewers[:index-1], f.roles.Reviewers[index:]...)
-	if f.cursor > len(f.roles.Reviewers) {
-		f.cursor = len(f.roles.Reviewers)
+	roles.Reviewers = append(roles.Reviewers[:index-1], roles.Reviewers[index:]...)
+	if f.cursor > len(roles.Reviewers) {
+		f.cursor = len(roles.Reviewers)
 	}
 	f.errMsg = ""
-	f.savePhase()
+	f.saveCurrent()
 }
 
 // editRole opens the harness and model editor for one slot.
 func (f *roleForm) editRole(index int) {
-	role := f.roles.Worker
+	roles := f.editingRoles()
+	role := roles.Worker
 	if index > 0 {
-		role = f.roles.Reviewers[index-1]
+		role = roles.Reviewers[index-1]
 	}
 	f.editor = newRoleEditor(f.opts.catalog, role, index, f.width)
 }
 
 // setRole writes an edited role back to its slot.
 func (f *roleForm) setRole(index int, role orchestrate.Role) {
+	roles := f.editingRoles()
 	if index == 0 {
-		f.roles.Worker = role
-	} else if index-1 < len(f.roles.Reviewers) {
-		f.roles.Reviewers[index-1] = role
+		roles.Worker = role
+	} else if index-1 < len(roles.Reviewers) {
+		roles.Reviewers[index-1] = role
 	}
 	f.errMsg = ""
-	f.savePhase()
+	f.saveCurrent()
 }
 
 // submit validates and closes the form.
 func (f *roleForm) submit() {
-	f.savePhase()
+	f.saveCurrent()
 	if len(f.opts.styles) == 0 {
 		f.roles.MaxRounds = f.opts.maxRounds
 	}
@@ -569,11 +702,25 @@ func (f *roleForm) submit() {
 		f.errMsg = err.Error()
 		return
 	}
+	if f.final != nil {
+		if err := f.finalRoles.Validate(); err != nil {
+			f.errMsg = "final gate: " + err.Error()
+			return
+		}
+	}
 	result := f.roles
 	result.Reviewers = append([]orchestrate.Role(nil), f.roles.Reviewers...)
 	f.result = &result
 	if f.planning {
 		f.resultRoster = orchestrate.CloneLineups(f.roster)
+	}
+	if f.final != nil {
+		final := f.final.Clone()
+		final.Worker = f.finalRoles.Worker
+		final.Reviewers = append([]orchestrate.Role(nil), f.finalRoles.Reviewers...)
+		f.resultFinal = &final
+	} else {
+		f.resultFinal = nil
 	}
 	f.finished = true
 }
@@ -624,11 +771,12 @@ func (f *roleForm) View(width int) string {
 		b.WriteString("\n\n")
 	}
 
-	if f.planning {
-		f.renderPhases(&b, width)
+	if f.planning || f.final != nil {
+		f.renderRoster(&b, width)
 		b.WriteByte('\n')
 	}
 
+	roles := f.editingRoles()
 	workerLabel := "Worker"
 	if f.single() {
 		workerLabel = "Harness"
@@ -639,17 +787,17 @@ func (f *roleForm) View(width int) string {
 	if f.single() {
 		workerNote = ""
 	}
-	f.renderRow(&b, width, 0, f.roleLabel(f.roles.Worker), workerNote)
+	f.renderRow(&b, width, 0, f.roleLabel(roles.Worker), workerNote)
 
 	if !f.single() {
 		b.WriteString("\n")
 		b.WriteString(labelStyle.Render("Reviewers"))
 		b.WriteByte('\n')
-		if len(f.roles.Reviewers) == 0 {
+		if len(roles.Reviewers) == 0 {
 			b.WriteString(subtleStyle.Render("  none · verify still runs"))
 			b.WriteByte('\n')
 		}
-		for i, reviewer := range f.roles.Reviewers {
+		for i, reviewer := range roles.Reviewers {
 			f.renderRow(&b, width, i+1, f.roleLabel(reviewer), fmt.Sprintf("reviewer %d", i+1))
 		}
 		f.renderRow(&b, width, f.addIndex(), "+ add reviewer", "")
@@ -717,10 +865,12 @@ func (f *roleForm) startHints() string {
 	if f.showTeams() {
 		parts = append(parts, hint("+/-", "teams"))
 	}
-	if f.planning && len(f.phases) > 1 {
+	if f.final != nil {
+		parts = append(parts, hint("tab", "row"))
+	} else if f.planning && len(f.phases) > 1 {
 		parts = append(parts, hint("tab", "phase"))
 	}
-	if f.planning {
+	if f.planning && !f.finalEditing {
 		parts = append(parts, hint("A", "all phases"))
 	}
 	startLabel := "start"
@@ -831,6 +981,26 @@ func (f *roleForm) nextTaskLine(phase change.Phase) int {
 	return 0
 }
 
+// renderRoster lists the phase rows and the final gate row.
+func (f *roleForm) renderRoster(b *strings.Builder, width int) {
+	if f.planning {
+		f.renderPhases(b, width)
+	}
+	if f.final == nil {
+		return
+	}
+	label := fit("Final gate  "+lineupLabel(orchestrate.PhaseLineup{
+		Worker:    f.finalRoles.Worker,
+		Reviewers: f.finalRoles.Reviewers,
+	}), width-4)
+	if f.finalEditing {
+		b.WriteString(selectedStyle.Render("▸ " + label))
+	} else {
+		b.WriteString(valueStyle.Render("  " + label))
+	}
+	b.WriteByte('\n')
+}
+
 // renderPhases lists every phase the run will cover and its lineup.
 func (f *roleForm) renderPhases(b *strings.Builder, width int) {
 	b.WriteString(labelStyle.Render("Phases"))
@@ -854,7 +1024,7 @@ func (f *roleForm) renderPhases(b *strings.Builder, width int) {
 			total,
 			lineupLabel(lineup),
 		), width-4)
-		if i == f.phase {
+		if i == f.phase && !f.finalEditing {
 			b.WriteString(selectedStyle.Render("▸ " + label))
 		} else {
 			b.WriteString(valueStyle.Render("  " + label))

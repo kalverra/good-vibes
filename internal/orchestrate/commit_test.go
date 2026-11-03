@@ -48,6 +48,55 @@ func TestCommitPlansPerPhase(t *testing.T) {
 	assert.Contains(t, plans[1].Message, "- Add the handler")
 }
 
+// finalCheckpointRun adds the final gate's checkpoint to the sample run.
+func finalCheckpointRun() *orchestrate.Run {
+	run := checkpointRun()
+	run.Checkpoints = append(run.Checkpoints, orchestrate.Checkpoint{
+		Name: "final", Phase: 2, PhaseName: "API", Final: true,
+		Tree: "tf", Message: "Final gate fixes",
+	})
+	return run
+}
+
+func TestCommitPlansFinalCheckpointPerTask(t *testing.T) {
+	t.Parallel()
+	plans, err := orchestrate.CommitPlans(finalCheckpointRun(), orchestrate.PerTask)
+	require.NoError(t, err)
+	require.Len(t, plans, 4)
+
+	last := plans[len(plans)-1]
+	assert.Equal(t, "tf", last.Tree)
+	assert.Contains(t, last.Message, "Final gate fixes for rate-limit-api")
+	assert.NotContains(t, last.Message, "Phase 2: API",
+		"the final gate is not a phase task")
+}
+
+func TestCommitPlansFinalCheckpointPerPhase(t *testing.T) {
+	t.Parallel()
+	plans, err := orchestrate.CommitPlans(finalCheckpointRun(), orchestrate.PerPhase)
+	require.NoError(t, err)
+	require.Len(t, plans, 3)
+
+	phase := plans[1]
+	assert.Equal(t, "t3", phase.Tree)
+	assert.Contains(t, phase.Message, "Phase 2: API")
+	assert.NotContains(t, phase.Message, "Final gate fixes")
+
+	last := plans[2]
+	assert.Equal(t, "tf", last.Tree)
+	assert.Contains(t, last.Message, "Final gate fixes for rate-limit-api")
+}
+
+func TestCommitPlansFinalCheckpointSquash(t *testing.T) {
+	t.Parallel()
+	plans, err := orchestrate.CommitPlans(finalCheckpointRun(), orchestrate.PerSquash)
+	require.NoError(t, err)
+	require.Len(t, plans, 1)
+
+	assert.Equal(t, "tf", plans[0].Tree)
+	assert.Contains(t, plans[0].Message, "Final gate fixes")
+}
+
 func TestCommitPlansSquash(t *testing.T) {
 	t.Parallel()
 	plans, err := orchestrate.CommitPlans(checkpointRun(), orchestrate.PerSquash)

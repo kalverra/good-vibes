@@ -15,6 +15,8 @@ const (
 	reviewerTemplate        = "reviewer"
 	handoffReviewerTemplate = "handoff-reviewer"
 	integrationTemplate     = "integration"
+	finalWorkerTemplate     = "final-worker"
+	finalReviewerTemplate   = "final-reviewer"
 )
 
 //go:embed prompts/*.md
@@ -23,10 +25,12 @@ var promptFiles embed.FS
 // promptSet is the parsed reviewer prompt templates and the context they share
 // for one run.
 type promptSet struct {
-	reviewer    *template.Template
-	handoff     *template.Template
-	integration *template.Template
-	context     string
+	reviewer      *template.Template
+	handoff       *template.Template
+	integration   *template.Template
+	finalWorker   *template.Template
+	finalReviewer *template.Template
+	context       string
 }
 
 // loadReviewPrompts reads the review context and parses the reviewer and
@@ -71,11 +75,36 @@ func loadReviewPrompts(cfg config.Config, projectDir string) (promptSet, error) 
 		return promptSet{}, fmt.Errorf("integration prompt: %w", err)
 	}
 
+	finalWorker, _, err := loadPromptTemplate(
+		finalWorkerTemplate,
+		cfg.Implement.Prompts.FinalWorker,
+		projectDir,
+	)
+	if err != nil {
+		return promptSet{}, fmt.Errorf("implement.prompts.final_worker: %w", err)
+	}
+
+	finalReviewer, finalReviewerSource, err := loadPromptTemplate(
+		finalReviewerTemplate,
+		cfg.Implement.Prompts.FinalReviewer,
+		projectDir,
+	)
+	if err != nil {
+		return promptSet{}, fmt.Errorf("implement.prompts.final_reviewer: %w", err)
+	}
+	if context != "" && !strings.Contains(finalReviewerSource, ".Context") {
+		return promptSet{}, errors.New(
+			"implement.prompts.final_reviewer does not use .Context; add {{.Context}} or remove implement.review_context",
+		)
+	}
+
 	return promptSet{
-		reviewer:    reviewer,
-		handoff:     handoff,
-		integration: integration,
-		context:     context,
+		reviewer:      reviewer,
+		handoff:       handoff,
+		integration:   integration,
+		finalWorker:   finalWorker,
+		finalReviewer: finalReviewer,
+		context:       context,
 	}, nil
 }
 

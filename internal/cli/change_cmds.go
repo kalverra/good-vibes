@@ -343,6 +343,18 @@ func (c *command) printStatus(cfg config.Config, ch *change.Change, dir string) 
 			}
 		}
 		writeSavedRoster(out, run.Roster)
+		final, verify := savedFinalLineup(cfg, run)
+		writeFinalPlan(out, final, verify)
+		if run.Gate != nil {
+			writef(out, "gate: %s\n", run.Gate.Stage)
+		}
+		summaryPath, ok := runSummaryPath(dir, run, display)
+		if !ok && run.Gate != nil {
+			summaryPath, ok = plannedSummaryPath(dir, run, display), true
+		}
+		if ok {
+			writef(out, "summary: %s\n", relative(dir, summaryPath))
+		}
 		if run.StopReason != "" {
 			writef(out, "stopped: %s\n", run.StopReason)
 		}

@@ -2,6 +2,7 @@ package cli_test
 
 import (
 	"context"
+	"path/filepath"
 	"testing"
 	"time"
 
@@ -9,6 +10,7 @@ import (
 	"github.com/stretchr/testify/require"
 
 	"github.com/kalverra/good-vibes/internal/change"
+	"github.com/kalverra/good-vibes/internal/config"
 	"github.com/kalverra/good-vibes/internal/fsx"
 	agent "github.com/kalverra/good-vibes/internal/harness"
 	"github.com/kalverra/good-vibes/internal/orchestrate"
@@ -420,6 +422,82 @@ func TestImplementPrintOrchestrated(t *testing.T) {
 	assert.Equal(t, change.StatusDesigned, proposal.Meta.Status, "--print must not change anything")
 }
 
+func TestImplementPrintFinalGate(t *testing.T) {
+	t.Parallel()
+	h := newHarness(t)
+	h.mustRun("init")
+	h.designedChange()
+	require.NoError(t, fsx.WriteFile(h.path("good-vibes.toml"), []byte(`
+[implement.final]
+verify = ["go test -race ./...", "go vet ./..."]
+reviewers = ["claude:top"]
+land = "merge"
+`)))
+
+	out := h.mustRun("implement", "rate-limit-api", "--style", "orchestrated", "--print")
+
+	assert.Contains(t, out, "final gate · worker claude:mid; reviewers claude:top")
+	assert.Contains(t, out, "final verify go test -race ./...; go vet ./...")
+	assert.Contains(t, out, "land merge")
+}
+
+func TestImplementPrintResumeFinalGate(t *testing.T) {
+	t.Parallel()
+	h := newHarness(t)
+	h.mustRun("init")
+	h.designedChange()
+	run := stoppedRun(t, h, orchestrate.Roles{
+		Worker:    orchestrate.Role{Harness: "claude", Tier: "mid"},
+		MaxRounds: 3,
+	})
+	run.Final = &orchestrate.FinalLineup{
+		Worker:    orchestrate.Role{Harness: "claude", Model: "saved-final"},
+		Reviewers: []orchestrate.Role{{Harness: "opencode", Tier: "top"}},
+		MaxRounds: 2,
+	}
+	run.Settings.FinalVerify = []string{"go test ./..."}
+	run.Settings.Land = config.LandCheckout
+	require.NoError(t, orchestrate.NewStore(h.dir).Save(run))
+
+	out := h.mustRun("implement", "rate-limit-api", "--run", run.ID, "--print")
+
+	assert.Contains(t, out, "final gate · worker claude@saved-final; reviewers opencode:top")
+	assert.Contains(t, out, "final verify go test ./...")
+	assert.Contains(t, out, "land checkout")
+}
+
+func TestStatusPrintsFinalGate(t *testing.T) {
+	t.Parallel()
+	h := newHarness(t)
+	h.mustRun("init")
+	h.designedChange()
+	run := stoppedRun(t, h, orchestrate.Roles{
+		Worker:    orchestrate.Role{Harness: "claude", Tier: "mid"},
+		MaxRounds: 3,
+	})
+	run.Final = &orchestrate.FinalLineup{
+		Worker:    orchestrate.Role{Harness: "claude", Model: "status-final"},
+		Reviewers: []orchestrate.Role{{Harness: "opencode", Tier: "mid"}},
+		MaxRounds: 2,
+	}
+	run.Settings.FinalVerify = []string{"go test ./..."}
+	run.Gate = &orchestrate.GateState{Stage: orchestrate.GateStageFix, Round: 2}
+	store := orchestrate.NewStore(h.dir)
+	require.NoError(t, store.Save(run))
+	summary := "---\nslug: rate-limit-api\nrun: " + run.ID + "\noutcome: stopped\n---\n\n# Run summary\n"
+	require.NoError(t, fsx.WriteFile(
+		filepath.Join(store.Dir(run.ID), change.SummaryFile),
+		[]byte(summary),
+	))
+
+	out := h.mustRun("status", "rate-limit-api")
+
+	assert.Contains(t, out, "final gate · worker claude@status-final; reviewers opencode:mid")
+	assert.Contains(t, out, "final verify go test ./...")
+	assert.Contains(t, out, "gate: fix")
+	assert.Contains(t, out, "summary: "+filepath.Join(".good-vibes", "runs", run.ID, change.SummaryFile))
+}
+
 func TestImplementPrintProfile(t *testing.T) {
 	t.Parallel()
 	h := newHarness(t)
@@ -616,6 +694,74 @@ func TestImplementResumePreviewTeamsReachesOptions(t *testing.T) {
 	loaded, err := store.Find("rate-limit-api", run.ID)
 	require.NoError(t, err)
 	assert.Equal(t, 2, loaded.Settings.Teams, "the preview's count reaches Options.Teams")
+}
+
+func TestImplementStartPreviewSeedsFinalGate(t *testing.T) {
+	t.Parallel()
+	h := newHarness(t)
+	h.mustRun("init")
+	h.designedChange()
+	require.NoError(t, fsx.WriteFile(h.path("good-vibes.toml"), []byte(`
+[implement.final]
+verify = ["go test -race ./..."]
+reviewers = ["claude:top"]
+`)))
+	var seen tui.PickOptions
+	h.preview = func(_ context.Context, opts tui.PickOptions) (*tui.Selection, error) {
+		seen = opts
+		return &tui.Selection{
+			Style: tui.StyleOrchestrated,
+			Roles: orchestrate.Roles{
+				Worker:    orchestrate.Role{Harness: "claude", Tier: "mid"},
+				MaxRounds: 3,
+			},
+		}, nil
+	}
+
+	err := h.run("implement", "rate-limit-api", "--style", "orchestrated")
+
+	require.Error(t, err)
+	assert.Contains(t, err.Error(), "not a git repository")
+	require.NotNil(t, seen.Final)
+	assert.Equal(t, orchestrate.Role{Harness: "claude", Tier: "mid"}, seen.Final.Worker)
+	assert.Equal(t, []orchestrate.Role{{Harness: "claude", Tier: "top"}}, seen.Final.Reviewers)
+}
+
+func TestImplementResumePreviewSeedsSavedFinalGate(t *testing.T) {
+	t.Parallel()
+	h := newHarness(t)
+	h.mustRun("init")
+	h.designedChange()
+	run := stoppedRun(t, h, orchestrate.Roles{
+		Worker:    orchestrate.Role{Harness: "claude", Tier: "mid"},
+		MaxRounds: 3,
+	})
+	run.Final = &orchestrate.FinalLineup{
+		Worker:    orchestrate.Role{Harness: "claude", Model: "saved-final"},
+		Reviewers: []orchestrate.Role{{Harness: "opencode", Tier: "top"}},
+		MaxRounds: 2,
+	}
+	run.Settings.FinalVerify = []string{"go test ./..."}
+	require.NoError(t, orchestrate.NewStore(h.dir).Save(run))
+	var seen tui.PickOptions
+	h.preview = func(_ context.Context, opts tui.PickOptions) (*tui.Selection, error) {
+		seen = opts
+		return &tui.Selection{
+			Style: tui.StyleOrchestrated,
+			Roles: orchestrate.Roles{
+				Worker:    orchestrate.Role{Harness: "claude", Tier: "mid"},
+				MaxRounds: 3,
+			},
+		}, nil
+	}
+
+	err := h.run("implement", "rate-limit-api", "--resume")
+
+	require.Error(t, err)
+	assert.Contains(t, err.Error(), "not a git repository")
+	require.NotNil(t, seen.Final)
+	assert.Equal(t, "saved-final", seen.Final.Worker.Model)
+	assert.Equal(t, 2, seen.Final.MaxRounds)
 }
 
 func TestImplementStyleSessionRejectsRunFlags(t *testing.T) {

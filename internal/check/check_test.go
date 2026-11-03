@@ -102,6 +102,17 @@ func TestChangeValidDesign(t *testing.T) {
 	assert.Empty(t, check.Change(c, config.Config{}))
 }
 
+func TestChangeAcceptsRunSummary(t *testing.T) {
+	t.Parallel()
+	c := newChange(t, proposal("designed", ""), validDesign)
+	summary := "---\nslug: demo\nrun: 20261028-120000-demo\noutcome: done\ngenerated: 2026-10-28T12:00:00Z\n---\n" +
+		"# Run summary: demo\n\n## Outcome\n\nDone.\n"
+	require.NoError(t, fsx.WriteFile(c.SummaryPath(), []byte(summary)))
+
+	assert.Empty(t, check.Change(c, config.Config{}),
+		"the run summary lives in the change folder and is not a design or proposal")
+}
+
 func TestChangeDesignMissingSection(t *testing.T) {
 	t.Parallel()
 	design := "## TODO\n\n### Phase 1: One\n- [ ] task\n- [ ] Docs: none (n/a)\n"

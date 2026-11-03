@@ -97,6 +97,11 @@ func (c *command) replayRun(slug, per string, sign, merge, checkout bool) error 
 			run.ID,
 		)
 	}
+	if run.Gate != nil && run.Gate.Stage != orchestrate.GateStageApproved {
+		// The run stopped inside the gate, so the replay is still allowed but
+		// the person should know it was never approved.
+		writef(c.app.Stderr, "warning: final gate has not approved this run\n")
+	}
 	if len(run.Checkpoints) == 0 {
 		return fmt.Errorf("run %s has no checkpoints", run.ID)
 	}
@@ -146,21 +151,14 @@ func (c *command) replayRun(slug, per string, sign, merge, checkout bool) error 
 		per,
 		kind,
 	)
-	if merge {
-		if err := repo.MergeBranch(run.Branch); err != nil {
+	if merge || checkout {
+		mode := landMerge
+		if checkout {
+			mode = landCheckout
+		}
+		if err := c.land(dir, run, mode); err != nil {
 			return err
 		}
-		current, err := repo.CurrentBranch()
-		if err != nil {
-			return err
-		}
-		writef(c.app.Stdout, "merged %s into %s\n", run.Branch, current)
-	}
-	if checkout {
-		if err := repo.Checkout(run.Branch); err != nil {
-			return err
-		}
-		writef(c.app.Stdout, "checked out %s\n", run.Branch)
 	}
 	return nil
 }

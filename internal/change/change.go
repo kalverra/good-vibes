@@ -19,6 +19,9 @@ const (
 	ProposalFile = "proposal.md"
 	DesignFile   = "design.md"
 	HandoffsDir  = "handoffs"
+	// SummaryFile is the run summary the binary writes into a change folder
+	// when an orchestrated run ends.
+	SummaryFile = "summary.md"
 	// ArchiveDir is where older versions of `done` moved closed changes. List
 	// still skips it so a leftover archive is not read as a broken change.
 	ArchiveDir = "archive"
@@ -140,4 +143,10 @@ func (c *Change) DesignPath() string {
 // HandoffsDir is where phase handoffs are written.
 func (c *Change) HandoffsDir() string {
 	return filepath.Join(c.Dir, HandoffsDir)
+}
+
+// SummaryPath is the run summary file for this change. A change that has not
+// run yet does not have one.
+func (c *Change) SummaryPath() string {
+	return filepath.Join(c.Dir, SummaryFile)
 }

@@ -1,0 +1,250 @@
+package orchestrate_test
+
+import (
+	"flag"
+	"os"
+	"path/filepath"
+	"strings"
+	"testing"
+
+	"github.com/stretchr/testify/assert"
+	"github.com/stretchr/testify/require"
+
+	"github.com/kalverra/good-vibes/internal/change"
+	"github.com/kalverra/good-vibes/internal/fsx"
+	"github.com/kalverra/good-vibes/internal/orchestrate"
+)
+
+// updateSummaryGolden rewrites the summary goldens instead of comparing them.
+var updateSummaryGolden = flag.Bool("update", false, "update summary golden files")
+
+// summaryTodo is the two-phase design the summary fixtures share.
+func summaryTodo() *change.Todo {
+	return &change.Todo{Phases: []change.Phase{
+		{
+			Name:   "Storage",
+			Number: 1,
+			Tasks: []change.Task{
+				{Text: "Add the table", Done: true},
+				{Text: "Docs: none (test)", Done: true},
+			},
+		},
+		{
+			Name:   "API",
+			Number: 2,
+			Tasks: []change.Task{
+				{Text: "Add the middleware", Done: true},
+				{Text: "Docs: none (test)", Done: true},
+			},
+		},
+	}}
+}
+
+// summaryDoneRun is a finished run with a fix checkpoint, an integration check,
+// spend, tokens, and an approving final review.
+func summaryDoneRun() *orchestrate.Run {
+	return &orchestrate.Run{
+		ID:      "20261028-120000-rate-limit-api",
+		Slug:    "rate-limit-api",
+		Status:  orchestrate.Done,
+		Branch:  "rate-limit-api",
+		Started: "2026-10-28T12:00:00Z",
+		Updated: "2026-10-28T12:34:56Z",
+		Settings: orchestrate.RunSettings{
+			FinalVerify: []string{"go test ./..."},
+		},
+		Checkpoints: []orchestrate.Checkpoint{
+			{
+				Name: "task-1", Phase: 1, Task: 1,
+				DurationMS: 60000, CostUSD: 0.10, HasCost: true,
+				InputTokens: 1000, OutputTokens: 200, CacheReadTokens: 300,
+			},
+			{
+				Name: "task-2", Phase: 1, Task: 2,
+				DurationMS: 90000, CostUSD: 0.20, HasCost: true,
+				InputTokens: 1500, OutputTokens: 300, CacheReadTokens: 400,
+			},
+			{
+				Name: "phase-1-review-1", Phase: 1,
+				DurationMS: 30000, CostUSD: 0.05, HasCost: true,
+				InputTokens: 500, OutputTokens: 100, CacheReadTokens: 100,
+			},
+			{
+				Name: "integrate-surfaces", Phase: 1,
+				DurationMS: 20000, CostUSD: 0.02, HasCost: true,
+				InputTokens: 200, OutputTokens: 50, CacheReadTokens: 20,
+			},
+			{
+				Name: "task-3", Phase: 2, Task: 3,
+				DurationMS: 120000, CostUSD: 0.30, HasCost: true,
+				InputTokens: 2000, OutputTokens: 400, CacheReadTokens: 600,
+			},
+			{
+				Name: "final", Phase: 2, Final: true,
+				DurationMS: 40000, CostUSD: 0.08, HasCost: true,
+				InputTokens: 800, OutputTokens: 150, CacheReadTokens: 200,
+			},
+		},
+		Nits: []string{
+			"phase 1 review: move the helper",
+			"final review: rename the seam",
+			"phase 2, task 3: drop the stale comment",
+		},
+		Gate: &orchestrate.GateState{
+			Stage: orchestrate.GateStageApproved,
+			Round: 1,
+			Verdicts: []orchestrate.GateVerdict{
+				{Reviewer: "top", Approved: true, Nits: 1},
+			},
+		},
+	}
+}
+
+// summaryStoppedRun is a gate stop with lanes, review and integration
+// checkpoints, missing handoffs, and no reported cost.
+func summaryStoppedRun() *orchestrate.Run {
+	return &orchestrate.Run{
+		ID:         "20261028-130000-rate-limit-api",
+		Slug:       "rate-limit-api",
+		Status:     orchestrate.Stopped,
+		StopReason: "max rounds (2) reached in the final gate",
+		Branch:     "rate-limit-api",
+		Started:    "2026-10-28T12:00:00Z",
+		Updated:    "2026-10-28T13:00:00Z",
+		Settings: orchestrate.RunSettings{
+			FinalVerify: []string{"go test -race ./..."},
+		},
+		Checkpoints: []orchestrate.Checkpoint{
+			{
+				Name: "phase-1", Phase: 1, Task: 2,
+				DurationMS: 180000, CostUSD: 0.50, HasCost: false,
+				InputTokens: 2000, OutputTokens: 400, CacheReadTokens: 100,
+			},
+			{
+				Name: "phase-2-review-1", Phase: 2,
+				DurationMS: 60000, CostUSD: 0.25, HasCost: false,
+				InputTokens: 800, OutputTokens: 200, CacheReadTokens: 50,
+			},
+			{
+				Name: "integrate-surfaces", Phase: 2,
+				DurationMS: 30000, CostUSD: 0.10, HasCost: false,
+				InputTokens: 300, OutputTokens: 100, CacheReadTokens: 20,
+			},
+		},
+		Nits: []string{
+			"phase 2 review: tighten the seam",
+			"phase 2, task 3: drop the stale comment",
+		},
+		Group: &orchestrate.GroupState{
+			Name: "surfaces",
+			Lanes: []orchestrate.LaneState{
+				{Phase: 1, Task: 2, Checkpoints: []orchestrate.Checkpoint{
+					{Name: "task-1", Phase: 1, Task: 1},
+					{Name: "task-2", Phase: 1, Task: 2},
+				}},
+			},
+		},
+		Gate: &orchestrate.GateState{
+			Stage:  orchestrate.GateStageFix,
+			Round:  2,
+			Verify: "FAIL: TestRateLimit",
+			Blockers: []string{
+				"phase 2 bypasses the seam",
+				"docs contradict each other",
+			},
+		},
+	}
+}
+
+// summaryDoneHandoffs is the handoff set for the finished run.
+func summaryDoneHandoffs() map[int]string {
+	return map[int]string{
+		1: "# Phase 1: Storage\n\n## Done\n\nAdded the table.\n\n## Open issues\n\nNone.\n",
+		2: "# Phase 2: API\n\n## Done\n\nAdded the middleware.\n",
+	}
+}
+
+// summaryStoppedHandoffs leaves phase 2 out, so the summary reports it missing.
+func summaryStoppedHandoffs() map[int]string {
+	return map[int]string{
+		1: "# Phase 1: Storage\n\n## Done\n\nAdded the table.\n",
+	}
+}
+
+func TestBuildSummaryGolden(t *testing.T) {
+	t.Parallel()
+	cases := []struct {
+		name     string
+		run      *orchestrate.Run
+		todo     *change.Todo
+		handoffs map[int]string
+	}{
+		{name: "done", run: summaryDoneRun(), todo: summaryTodo(), handoffs: summaryDoneHandoffs()},
+		{name: "stopped", run: summaryStoppedRun(), todo: summaryTodo(), handoffs: summaryStoppedHandoffs()},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+			got := orchestrate.BuildSummary(tc.run, tc.todo, tc.handoffs)
+			assert.Equal(t, got, orchestrate.BuildSummary(tc.run, tc.todo, tc.handoffs),
+				"the same run always renders the same summary")
+
+			path := filepath.Join("testdata", "summary", tc.name+".md")
+			if *updateSummaryGolden {
+				require.NoError(t, fsx.WriteFile(path, []byte(got)))
+				return
+			}
+			want, err := os.ReadFile(path) //nolint:gosec // fixed golden path
+			require.NoError(t, err)
+			assert.Equal(t, string(want), got)
+		})
+	}
+}
+
+func TestRunWritesSummaryForDoneRun(t *testing.T) {
+	t.Parallel()
+	dir, cfg := newRunProject(t)
+	cfg.Implement.Final.Verify = []string{"true"}
+	fake := &fakeHarness{}
+
+	run, output, err := startRun(t, dir, cfg, fake, false)
+	require.NoError(t, err, output)
+	require.Equal(t, orchestrate.Done, run.Status)
+
+	worktree := runWorktree(t, dir)
+	summaryPath := filepath.Join(worktree, "changes", runSlug, change.SummaryFile)
+	summary := readDesign(t, summaryPath)
+	assert.Contains(t, summary, "outcome: done")
+	assert.Contains(t, summary, "### Phase 1: Storage")
+	assert.Contains(t, summary, "Work landed.", "the summary copies each handoff's Done section")
+	assert.Contains(t, summary, "## Final gate")
+
+	runSummary := readDesign(t, filepath.Join(dir, ".good-vibes", "runs", run.ID, change.SummaryFile))
+	assert.Equal(t, summary, runSummary, "the run folder keeps a copy")
+
+	last := run.Checkpoints[len(run.Checkpoints)-1]
+	committed := gitOutput(t, worktree, "show", last.Commit+":changes/"+runSlug+"/"+change.SummaryFile)
+	assert.Equal(t, strings.TrimSpace(summary), committed,
+		"the summary folds into the last checkpoint so it lands with the branch")
+}
+
+func TestRunStoppedGateWritesSummaryOnlyToRunFolder(t *testing.T) {
+	t.Parallel()
+	dir, cfg := newRunProject(t)
+	cfg.Implement.Final.Verify = []string{"false"}
+	cfg.Implement.Final.MaxRounds = 1
+	fake := &fakeHarness{}
+
+	run, output, err := startRun(t, dir, cfg, fake, false)
+	require.ErrorIs(t, err, orchestrate.ErrStopped, output)
+	require.NotNil(t, run)
+
+	summary := readDesign(t, filepath.Join(dir, ".good-vibes", "runs", run.ID, change.SummaryFile))
+	assert.Contains(t, summary, "outcome: stopped")
+	assert.Contains(t, summary, "max rounds (1) reached in the final gate")
+	assert.Contains(t, summary, "- Final verify: failed")
+
+	_, err = os.Stat(filepath.Join(runWorktree(t, dir), "changes", runSlug, change.SummaryFile))
+	assert.ErrorIs(t, err, os.ErrNotExist,
+		"a stopped run keeps the summary in the run folder, not the change folder")
+}
