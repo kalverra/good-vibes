@@ -64,15 +64,31 @@ type Run struct {
 	Worktree string `json:"worktree"`
 	// Base is the commit the run started from.
 	Base string `json:"base"`
-	// Phase and Task are the 1-based positions the loop will run next.
-	Phase int `json:"phase"`
-	Task  int `json:"task"`
-	// TaskText is the normalized text the task had when the run started. A
-	// changed text stops the run instead of ticking a moving target.
-	TaskText string `json:"task_text,omitempty"`
 	// BranchHead is the last commit the binary wrote, if any. A worker that
 	// moves the branch is reset to it.
 	BranchHead string `json:"branch_head,omitempty"`
+	// Started and Updated are RFC 3339 times.
+	Started string `json:"started"`
+	Updated string `json:"updated"`
+	// Cursor is the sequential lane's position. Its Checkpoints are the run's
+	// replay list; lane checkpoints stay in each lane's state.
+	Cursor
+	// Group is the parallel group in flight. It is nil outside a group.
+	Group *GroupState `json:"group,omitempty"`
+	// CommitPer remembers the grouping of the last real commit.
+	CommitPer string `json:"commit_per,omitempty"`
+}
+
+// Cursor is one lane's saved position and conversations. The run record
+// embeds the sequential lane's cursor, so its JSON fields stay flat, and each
+// group lane owns its own.
+type Cursor struct {
+	// Phase and Task are the 1-based positions the lane will run next.
+	Phase int `json:"phase"`
+	Task  int `json:"task"`
+	// TaskText is the normalized text the task had when the lane started it. A
+	// changed text stops the run instead of ticking a moving target.
+	TaskText string `json:"task_text,omitempty"`
 	// Round counts attempts at the current task or phase review, starting at 1.
 	Round int `json:"round"`
 	// PhaseReview is true while a phase review blocker waits for its fix turn.
@@ -80,21 +96,14 @@ type Run struct {
 	PhaseReview bool `json:"phase_review,omitempty"`
 	// Verify is the last recorded verify result: "passed" or "failed: <reason>".
 	Verify string `json:"verify,omitempty"`
-	// Started and Updated are RFC 3339 times.
-	Started string `json:"started"`
-	Updated string `json:"updated"`
 	// Sessions holds the worker and reviewer session ids by role.
 	Sessions map[string]string `json:"sessions,omitempty"`
-	// Pending is the role whose turn was blocked when the run stopped. A resume
-	// settles that turn instead of sending its prompt again.
+	// Pending is the role whose turn was blocked when the lane stopped. A
+	// resume settles that turn instead of sending its prompt again.
 	Pending string `json:"pending,omitempty"`
-	// Checkpoints are the run's replay list: hidden refs for approved tasks in
-	// the run worktree. Lane checkpoints stay in each lane's state.
+	// Checkpoints are the lane's hidden refs. For a group lane they are
+	// private and carry p<n> in each ref path.
 	Checkpoints []Checkpoint `json:"checkpoints,omitempty"`
-	// Group is the parallel group in flight. It is nil outside a group.
-	Group *GroupState `json:"group,omitempty"`
-	// CommitPer remembers the grouping of the last real commit.
-	CommitPer string `json:"commit_per,omitempty"`
 	// Nits are reviewer notes that did not block approval.
 	Nits []string `json:"nits,omitempty"`
 }
@@ -171,27 +180,13 @@ type IntegrationProblem struct {
 // are private: they drive its own diffs and resume and are never replayed as
 // the run history.
 type LaneState struct {
-	// Phase, Task, and Round are the 1-based positions the lane runs next.
-	Phase int `json:"phase"`
-	Task  int `json:"task"`
-	Round int `json:"round"`
-	// TaskText is the normalized task text the lane started with.
-	TaskText string `json:"task_text,omitempty"`
-	// Verify is the lane's last verify result: "passed" or "failed: <reason>".
-	Verify string `json:"verify,omitempty"`
-	// Pending is the role whose turn was blocked when the lane stopped.
-	Pending string `json:"pending,omitempty"`
+	// Cursor is the lane's position, sessions, checkpoints, and nits.
+	Cursor
 	// Status is pending, running, done, or stopped.
 	Status string `json:"status"`
 	// Branch is the lane branch and Worktree is its absolute path.
 	Branch   string `json:"branch"`
 	Worktree string `json:"worktree"`
-	// Sessions holds the lane's worker and reviewer session ids by role.
-	Sessions map[string]string `json:"sessions,omitempty"`
-	// Checkpoints are the lane's hidden refs, with p<n> in each ref path.
-	Checkpoints []Checkpoint `json:"checkpoints,omitempty"`
-	// Nits are the lane's non-blocking reviewer notes.
-	Nits []string `json:"nits,omitempty"`
 }
 
 // Lane statuses. A pending lane has not started, a running lane is mid-phase,
@@ -284,16 +279,13 @@ func (s *Store) New(slug, profile string, now time.Time) (*Run, error) {
 		id = fmt.Sprintf("%s-%d", base, attempt)
 	}
 	run := &Run{
-		ID:       id,
-		Slug:     slug,
-		Profile:  profile,
-		Status:   Running,
-		Phase:    1,
-		Task:     1,
-		Round:    1,
-		Started:  now.UTC().Format(time.RFC3339),
-		Updated:  now.UTC().Format(time.RFC3339),
-		Sessions: map[string]string{},
+		ID:      id,
+		Slug:    slug,
+		Profile: profile,
+		Status:  Running,
+		Started: now.UTC().Format(time.RFC3339),
+		Updated: now.UTC().Format(time.RFC3339),
+		Phase:   1, Task: 1, Round: 1, Sessions: map[string]string{},
 	}
 	if err := s.Save(run); err != nil {
 		return nil, err

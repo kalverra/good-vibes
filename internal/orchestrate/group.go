@@ -231,7 +231,7 @@ func (r *runner) prepareLanes(group change.Group) ([]*lane, error) {
 		if l.state.TaskText == "" {
 			if laneTodo, _, err := l.loadTodo(); err == nil {
 				if task, ok := locate(laneTodo, phase.Number, saved.Task); ok {
-					l.setTaskText(change.NormalizeTaskText(task.Text))
+					l.cur().TaskText = change.NormalizeTaskText(task.Text)
 				}
 			}
 		}
@@ -311,25 +311,25 @@ func (l *lane) runPhase(ctx context.Context) error {
 		if !ok {
 			return l.stop(fmt.Sprintf("phase %d disappeared from the lane design", saved))
 		}
-		for l.taskNo() <= len(phase.Tasks) && phase.Tasks[l.taskNo()-1].Done {
-			l.setTaskNo(l.taskNo() + 1)
-			l.setRoundNo(1)
-			l.setTaskText("")
+		for l.cur().Task <= len(phase.Tasks) && phase.Tasks[l.cur().Task-1].Done {
+			l.cur().Task = l.cur().Task + 1
+			l.cur().Round = 1
+			l.cur().TaskText = ""
 		}
-		if l.taskNo() > len(phase.Tasks) {
+		if l.cur().Task > len(phase.Tasks) {
 			if err := l.endPhase(ctx, phase); err != nil {
 				return err
 			}
 			l.state.Status = LaneDone
 			return l.save()
 		}
-		task := phase.Tasks[l.taskNo()-1]
+		task := phase.Tasks[l.cur().Task-1]
 		if err := l.task(ctx, todo, phase, task); err != nil {
 			return err
 		}
-		l.setTaskNo(l.taskNo() + 1)
-		l.setRoundNo(1)
-		l.setTaskText("")
+		l.cur().Task = l.cur().Task + 1
+		l.cur().Round = 1
+		l.cur().TaskText = ""
 		if err := l.save(); err != nil {
 			return err
 		}
@@ -822,7 +822,7 @@ func (r *runner) integrateGroup(
 		}
 		// A resumed worker conversation already holds these documents.
 		proposal, designText, handoffs := l.readProposal(), design.Body, r.groupHandoffs(group)
-		if l.sessions()["worker"] != "" {
+		if l.cur().Sessions["worker"] != "" {
 			proposal, designText, handoffs = "", "", ""
 		}
 		feedback := ""
@@ -882,7 +882,7 @@ func (r *runner) integrateGroup(
 		l.verifyName = ""
 		l.lastVerify = verification
 		l.observe(EventVerifyDone, func(event *Event) {
-			event.Verify = l.verifyResult()
+			event.Verify = l.cur().Verify
 		})
 		if !verification.Passed {
 			l.r.report("integration verify failed: %s", verification.Failed)

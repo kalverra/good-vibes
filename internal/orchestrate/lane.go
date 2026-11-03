@@ -26,8 +26,8 @@ type lane struct {
 	// r holds the state and services every lane shares: options, roles,
 	// adapters, prompts, the run store, the display, and events.
 	r *runner
-	// state is the lane's position, sessions, pending turn, checkpoints, and
-	// verify result. A sequential lane leaves it nil and uses the run record.
+	// state is a group lane's saved state. A sequential lane leaves it nil and
+	// uses the cursor on the run record.
 	state *LaneState
 	// groupIndex is the lane's position in Run.Group.Lanes, or -1 for the
 	// sequential lane.
@@ -43,10 +43,6 @@ type lane struct {
 	worker    harness.Adapter
 	reviewers []harness.Adapter
 	turns     *herdrrunner.Runner
-
-	// phaseReview marks a phase review blocker whose fix turn is next. The
-	// sequential lane keeps this on the run record instead.
-	phaseReview bool
 
 	lastVerify VerifyResult
 	// verifyName overrides the verify log name for an integration round, which
@@ -86,76 +82,14 @@ func (l *lane) laneNumber() int {
 	return l.groupIndex + 1
 }
 
-// phaseNo is the lane's current phase number.
-func (l *lane) phaseNo() int {
+// cur is the lane's position, sessions, checkpoints, and nits: its own
+// cursor for a group lane, the run record's for the sequential lane. It is
+// read through the run each time so a replaced run record is never stale.
+func (l *lane) cur() *Cursor {
 	if l.groupLane() {
-		return l.state.Phase
+		return &l.state.Cursor
 	}
-	return l.r.run.Phase
-}
-
-// taskNo is the lane's current task number within its phase.
-func (l *lane) taskNo() int {
-	if l.groupLane() {
-		return l.state.Task
-	}
-	return l.r.run.Task
-}
-
-// roundNo counts attempts at the lane's current task or phase review.
-func (l *lane) roundNo() int {
-	if l.groupLane() {
-		return l.state.Round
-	}
-	return l.r.run.Round
-}
-
-// taskText is the normalized task text the lane started with.
-func (l *lane) taskText() string {
-	if l.groupLane() {
-		return l.state.TaskText
-	}
-	return l.r.run.TaskText
-}
-
-// verifyResult is the lane's last verify result.
-func (l *lane) verifyResult() string {
-	if l.groupLane() {
-		return l.state.Verify
-	}
-	return l.r.run.Verify
-}
-
-// pendingRole is the role whose turn was in flight when the lane stopped.
-func (l *lane) pendingRole() string {
-	if l.groupLane() {
-		return l.state.Pending
-	}
-	return l.r.run.Pending
-}
-
-// sessions are the lane's worker and reviewer conversations.
-func (l *lane) sessions() map[string]string {
-	if l.groupLane() {
-		return l.state.Sessions
-	}
-	return l.r.run.Sessions
-}
-
-// checkpoints are the lane's private snapshots.
-func (l *lane) checkpoints() []Checkpoint {
-	if l.groupLane() {
-		return l.state.Checkpoints
-	}
-	return l.r.run.Checkpoints
-}
-
-// nits are the lane's non-blocking reviewer notes.
-func (l *lane) nits() []string {
-	if l.groupLane() {
-		return l.state.Nits
-	}
-	return l.r.run.Nits
+	return &l.r.run.Cursor
 }
 
 // taskBase is the commit the lane branched from.
@@ -213,86 +147,6 @@ func (l *lane) reviewerAdapters() []harness.Adapter {
 	return l.r.reviewers
 }
 
-// setTaskNo moves the lane to a task position.
-func (l *lane) setTaskNo(task int) {
-	if l.groupLane() {
-		l.state.Task = task
-		return
-	}
-	l.r.run.Task = task
-}
-
-// setRoundNo sets the lane's attempt count.
-func (l *lane) setRoundNo(round int) {
-	if l.groupLane() {
-		l.state.Round = round
-		return
-	}
-	l.r.run.Round = round
-}
-
-// setTaskText records the normalized text of the task the lane started.
-func (l *lane) setTaskText(text string) {
-	if l.groupLane() {
-		l.state.TaskText = text
-		return
-	}
-	l.r.run.TaskText = text
-}
-
-// setVerify records the lane's last verify result.
-func (l *lane) setVerify(result string) {
-	if l.groupLane() {
-		l.state.Verify = result
-		return
-	}
-	l.r.run.Verify = result
-}
-
-// setPending records the role whose turn was in flight.
-func (l *lane) setPending(role string) {
-	if l.groupLane() {
-		l.state.Pending = role
-		return
-	}
-	l.r.run.Pending = role
-}
-
-// setCheckpoints replaces the lane's private snapshot list.
-func (l *lane) setCheckpoints(checkpoints []Checkpoint) {
-	if l.groupLane() {
-		l.state.Checkpoints = checkpoints
-		return
-	}
-	l.r.run.Checkpoints = checkpoints
-}
-
-// setNits replaces the lane's non-blocking notes.
-func (l *lane) setNits(nits []string) {
-	if l.groupLane() {
-		l.state.Nits = nits
-		return
-	}
-	l.r.run.Nits = nits
-}
-
-// phaseReviewPending reports whether a phase review blocker waits for its fix.
-func (l *lane) phaseReviewPending() bool {
-	if l.groupLane() {
-		return l.phaseReview
-	}
-	return l.r.run.PhaseReview
-}
-
-// setPhaseReviewPending records whether a phase fix turn is next.
-func (l *lane) setPhaseReviewPending(pending bool) {
-	if l.groupLane() {
-		l.phaseReview = pending
-		return
-	}
-	l.r.run.PhaseReview = pending
-}
-
 // save persists this lane's state. A sequential lane saves the run record; a
 // group lane copies its state into the group's lane list first.
 func (l *lane) save() error {
@@ -306,7 +160,7 @@ func (l *lane) save() error {
 // teams with the same lineup do not share a pane.
 func (l *lane) agentRole(role string) string {
 	if l.groupLane() {
-		return fmt.Sprintf("%s-p%d", role, l.phaseNo())
+		return fmt.Sprintf("%s-p%d", role, l.cur().Phase)
 	}
 	return role
 }
@@ -324,10 +178,10 @@ func (l *lane) observe(kind EventKind, mutate func(*Event)) {
 		RunID:     l.runID(),
 		Change:    l.r.opts.Slug,
 		Mode:      l.profile(),
-		Phase:     l.phaseNo(),
-		Task:      l.taskNo(),
-		TaskText:  l.taskText(),
-		Round:     l.roundNo(),
+		Phase:     l.cur().Phase,
+		Task:      l.cur().Task,
+		TaskText:  l.cur().TaskText,
+		Round:     l.cur().Round,
 		MaxRounds: l.maxRounds(),
 		Lane:      l.laneNumber(),
 		Plan:      l.r.plan,
@@ -371,34 +225,34 @@ func (l *lane) event() herdr.Event {
 		Change: l.r.opts.Slug,
 		Run:    l.runID(),
 		Mode:   l.profile(),
-		Phase:  l.phaseNo(),
-		Task:   l.taskNo(),
-		Round:  l.roundNo(),
+		Phase:  l.cur().Phase,
+		Task:   l.cur().Task,
+		Round:  l.cur().Round,
 	}
 }
 
 // resumePending reports whether a role's last turn was still in flight when
 // the lane stopped.
 func (l *lane) resumePending(role string) bool {
-	return l.r.opts.Resume && l.pendingRole() == role
+	return l.r.opts.Resume && l.cur().Pending == role
 }
 
 // clearPending drops a pending turn marker and saves it, so a later crash
 // cannot settle the same turn twice.
 func (l *lane) clearPending(role string) error {
-	if l.pendingRole() != role {
+	if l.cur().Pending != role {
 		return nil
 	}
-	l.setPending("")
+	l.cur().Pending = ""
 	return l.save()
 }
 
 // stopBlocked records whether the role's prompt was in flight, then stops.
 func (l *lane) stopBlocked(role, agent string, prompted bool) error {
 	if prompted {
-		l.setPending(role)
-	} else if l.pendingRole() == role {
-		l.setPending("")
+		l.cur().Pending = role
+	} else if l.cur().Pending == role {
+		l.cur().Pending = ""
 	}
 	if err := l.save(); err != nil {
 		return err
@@ -438,8 +292,8 @@ func (l *lane) stopContext(ctx context.Context) error {
 // base before the first checkpoint.
 func (l *lane) lastCheckpointBase() string {
 	base := l.taskBase()
-	if len(l.checkpoints()) > 0 {
-		base = l.checkpoints()[len(l.checkpoints())-1].Commit
+	if len(l.cur().Checkpoints) > 0 {
+		base = l.cur().Checkpoints[len(l.cur().Checkpoints)-1].Commit
 	}
 	return base
 }
@@ -448,7 +302,7 @@ func (l *lane) lastCheckpointBase() string {
 // checkpoint before the phase, or the run base for the first phase.
 func (l *lane) phaseStartBase(phase int) string {
 	base := l.taskBase()
-	for _, checkpoint := range l.checkpoints() {
+	for _, checkpoint := range l.cur().Checkpoints {
 		if checkpoint.Phase >= phase {
 			break
 		}
@@ -474,17 +328,17 @@ func (l *lane) task(
 	phase change.Phase,
 	task change.Task,
 ) error {
-	if l.taskText() == "" {
-		l.setTaskText(change.NormalizeTaskText(task.Text))
+	if l.cur().TaskText == "" {
+		l.cur().TaskText = change.NormalizeTaskText(task.Text)
 	}
-	if change.NormalizeTaskText(task.Text) != l.taskText() {
+	if change.NormalizeTaskText(task.Text) != l.cur().TaskText {
 		return l.stop(fmt.Sprintf(
 			"task text changed: started with %q, design now says %q",
-			l.taskText(),
+			l.cur().TaskText,
 			change.NormalizeTaskText(task.Text),
 		))
 	}
-	global := globalTask(todo, phase, l.taskNo())
+	global := globalTask(todo, phase, l.cur().Task)
 	l.beginTask()
 	l.observeTask(EventTaskStarted, phase, task)
 
@@ -503,7 +357,7 @@ func (l *lane) task(
 		if err := ctx.Err(); err != nil {
 			return l.stopContext(ctx)
 		}
-		if l.roundNo() > l.lineup().MaxRounds {
+		if l.cur().Round > l.lineup().MaxRounds {
 			return l.stop(fmt.Sprintf(
 				"max rounds (%d) reached for task %d: %s",
 				l.lineup().MaxRounds,
@@ -511,7 +365,7 @@ func (l *lane) task(
 				task.Text,
 			))
 		}
-		l.r.report("task %d, round %d: %s", global, l.roundNo(), task.Text)
+		l.r.report("task %d, round %d: %s", global, l.cur().Round, task.Text)
 		l.progress()
 		current, _, err := l.readDesign()
 		if err != nil {
@@ -540,7 +394,7 @@ func (l *lane) task(
 		verification := l.runVerify(ctx, global, reviewScopeTask)
 		l.lastVerify = verification
 		l.observe(EventVerifyDone, func(event *Event) {
-			event.Verify = l.verifyResult()
+			event.Verify = l.cur().Verify
 		})
 		if !verification.Passed {
 			l.r.report("verify failed: %s", verification.Failed)
@@ -576,14 +430,14 @@ func (l *lane) task(
 
 // checkTaskText stops when the worker reworded the current task.
 func (l *lane) checkTaskText(todo *change.Todo, phase change.Phase) error {
-	current, ok := locate(todo, phase.Number, l.taskNo())
+	current, ok := locate(todo, phase.Number, l.cur().Task)
 	if !ok {
-		return l.stop(fmt.Sprintf("task %d disappeared from the design", l.taskNo()))
+		return l.stop(fmt.Sprintf("task %d disappeared from the design", l.cur().Task))
 	}
-	if change.NormalizeTaskText(current.Text) != l.taskText() {
+	if change.NormalizeTaskText(current.Text) != l.cur().TaskText {
 		return l.stop(fmt.Sprintf(
 			"task text changed during the round: expected %q, design now says %q",
-			l.taskText(),
+			l.cur().TaskText,
 			change.NormalizeTaskText(current.Text),
 		))
 	}
@@ -592,7 +446,7 @@ func (l *lane) checkTaskText(todo *change.Todo, phase change.Phase) error {
 
 // nextRound increments the attempt count and saves.
 func (l *lane) nextRound() error {
-	l.setRoundNo(l.roundNo() + 1)
+	l.cur().Round = l.cur().Round + 1
 	return l.save()
 }
 
@@ -600,7 +454,7 @@ func (l *lane) nextRound() error {
 // two teams never write the same file.
 func (l *lane) feedbackName() string {
 	if l.groupLane() {
-		return fmt.Sprintf("feedback-p%d.md", l.phaseNo())
+		return fmt.Sprintf("feedback-p%d.md", l.cur().Phase)
 	}
 	return "feedback.md"
 }
@@ -614,7 +468,7 @@ func (l *lane) failAttempt(task string, verification VerifyResult, verdicts []Ve
 	}
 	l.observe(EventFeedback, func(event *Event) {
 		event.Detail = task
-		event.Verify = l.verifyResult()
+		event.Verify = l.cur().Verify
 		event.Blockers = len(blockers(verdicts))
 		for _, verdict := range verdicts {
 			event.Nits += len(verdict.Nits)
@@ -650,7 +504,7 @@ func (l *lane) approve(
 		return fmt.Errorf("checkpoint task %d: %w", global, err)
 	}
 	totals := l.taskTotals()
-	l.setCheckpoints(append(l.checkpoints(), Checkpoint{
+	l.cur().Checkpoints = append(l.cur().Checkpoints, Checkpoint{
 		Name:            fmt.Sprintf("task-%d", global),
 		Ref:             snapshot.Ref,
 		Commit:          snapshot.Commit,
@@ -666,10 +520,10 @@ func (l *lane) approve(
 		OutputTokens:    totals.outputTokens,
 		CacheReadTokens: totals.cacheReadTokens,
 		At:              l.r.opts.Now().UTC().Format(time.RFC3339),
-	}))
+	})
 	for _, verdict := range verdicts {
 		for _, nit := range verdict.Nits {
-			l.setNits(append(l.nits(), fmt.Sprintf("phase %d, task %d: %s", phase.Number, global, nit)))
+			l.cur().Nits = append(l.cur().Nits, fmt.Sprintf("phase %d, task %d: %s", phase.Number, global, nit))
 		}
 	}
 	l.r.refreshPlan(body)
@@ -698,7 +552,7 @@ func (l *lane) approve(
 // phase folder so teams never share a ref.
 func (l *lane) checkpointRef(name string) string {
 	if l.groupLane() {
-		return fmt.Sprintf("refs/good-vibes/%s/p%d/%s", l.r.opts.Slug, l.phaseNo(), name)
+		return fmt.Sprintf("refs/good-vibes/%s/p%d/%s", l.r.opts.Slug, l.cur().Phase, name)
 	}
 	return fmt.Sprintf("refs/good-vibes/%s/%s", l.r.opts.Slug, name)
 }
@@ -737,7 +591,7 @@ func (l *lane) reviewPhase(ctx context.Context, phase change.Phase) error {
 		if err := ctx.Err(); err != nil {
 			return l.stopContext(ctx)
 		}
-		if l.roundNo() > l.lineup().MaxRounds {
+		if l.cur().Round > l.lineup().MaxRounds {
 			return l.stop(fmt.Sprintf(
 				"max rounds (%d) reached for phase %d: %s",
 				l.lineup().MaxRounds,
@@ -747,8 +601,8 @@ func (l *lane) reviewPhase(ctx context.Context, phase change.Phase) error {
 		}
 		// A saved PhaseReview means the last phase review blocked and its fix
 		// turn is the next step. A fresh phase review sets it only on blockers.
-		if l.phaseReviewPending() {
-			l.r.report("phase %d fix, round %d: %s", phase.Number, l.roundNo(), phase.Name)
+		if l.cur().PhaseReview {
+			l.r.report("phase %d fix, round %d: %s", phase.Number, l.cur().Round, phase.Name)
 			l.progress()
 			ready, err := l.phaseFixTurn(ctx, phase)
 			if err != nil {
@@ -757,14 +611,14 @@ func (l *lane) reviewPhase(ctx context.Context, phase change.Phase) error {
 			if !ready {
 				continue
 			}
-			l.setPhaseReviewPending(false)
+			l.cur().PhaseReview = false
 			if err := l.save(); err != nil {
 				return err
 			}
 			continue
 		}
 
-		l.r.report("phase %d review, round %d: %s", phase.Number, l.roundNo(), phase.Name)
+		l.r.report("phase %d review, round %d: %s", phase.Number, l.cur().Round, phase.Name)
 		l.progress()
 		verdicts, err := l.review(
 			ctx,
@@ -784,7 +638,7 @@ func (l *lane) reviewPhase(ctx context.Context, phase change.Phase) error {
 		}
 		l.r.report("%d phase blocker(s); starting a fix round", len(blockers(verdicts)))
 		l.failAttempt(phaseReviewLabel(phase), l.lastVerify, verdicts)
-		l.setPhaseReviewPending(true)
+		l.cur().PhaseReview = true
 		if err := l.nextRound(); err != nil {
 			return err
 		}
@@ -800,7 +654,7 @@ func (l *lane) phaseFixTurn(ctx context.Context, phase change.Phase) (bool, erro
 	}
 	// A resumed worker conversation already holds these documents.
 	proposal, designText, handoff := l.readProposal(), design.Body, l.latestHandoff()
-	if l.sessions()["worker"] != "" {
+	if l.cur().Sessions["worker"] != "" {
 		proposal, designText, handoff = "", "", ""
 	}
 	prompt := renderPhaseFix(phaseFixPrompt{
@@ -821,12 +675,12 @@ func (l *lane) phaseFixTurn(ctx context.Context, phase change.Phase) (bool, erro
 		event.Agent = 0
 		event.AgentRole = l.lineup().Worker
 		event.State = AgentWorking
-		event.Detail = fmt.Sprintf("phase %d review fix, round %d", phase.Number, l.roundNo())
+		event.Detail = fmt.Sprintf("phase %d review fix, round %d", phase.Number, l.cur().Round)
 	})
 	if err := l.runWorker(
 		ctx,
 		prompt,
-		fmt.Sprintf("worker-p%d-review-r%d.log", phase.Number, l.roundNo()),
+		fmt.Sprintf("worker-p%d-review-r%d.log", phase.Number, l.cur().Round),
 	); err != nil {
 		return false, err
 	}
@@ -846,7 +700,7 @@ func (l *lane) phaseFixTurn(ctx context.Context, phase change.Phase) (bool, erro
 	verification := l.runVerify(ctx, 0, reviewScopePhase)
 	l.lastVerify = verification
 	l.observe(EventVerifyDone, func(event *Event) {
-		event.Verify = l.verifyResult()
+		event.Verify = l.cur().Verify
 	})
 	if !verification.Passed {
 		l.r.report("verify failed: %s", verification.Failed)
@@ -872,7 +726,7 @@ func (l *lane) phaseFixTurn(ctx context.Context, phase change.Phase) (bool, erro
 // checkpointPhaseFix records a phase review fix as its own checkpoint on top of
 // the phase's last task.
 func (l *lane) checkpointPhaseFix(phase change.Phase) error {
-	name := fmt.Sprintf("phase-%d-review-%d", phase.Number, l.roundNo())
+	name := fmt.Sprintf("phase-%d-review-%d", phase.Number, l.cur().Round)
 	ref := l.checkpointRef(name)
 	message := fmt.Sprintf("Fix phase %d review findings: %s", phase.Number, phase.Name)
 	snapshot, err := l.worktree.Snapshot(ref, message)
@@ -880,7 +734,7 @@ func (l *lane) checkpointPhaseFix(phase change.Phase) error {
 		return fmt.Errorf("checkpoint %s: %w", name, err)
 	}
 	totals := l.taskTotals()
-	l.setCheckpoints(append(l.checkpoints(), Checkpoint{
+	l.cur().Checkpoints = append(l.cur().Checkpoints, Checkpoint{
 		Name:            name,
 		Ref:             snapshot.Ref,
 		Commit:          snapshot.Commit,
@@ -895,7 +749,7 @@ func (l *lane) checkpointPhaseFix(phase change.Phase) error {
 		OutputTokens:    totals.outputTokens,
 		CacheReadTokens: totals.cacheReadTokens,
 		At:              l.r.opts.Now().UTC().Format(time.RFC3339),
-	}))
+	})
 	return l.materialize()
 }
 
@@ -903,7 +757,7 @@ func (l *lane) checkpointPhaseFix(phase change.Phase) error {
 func (l *lane) recordPhaseNits(phase change.Phase, verdicts []Verdict) {
 	for _, verdict := range verdicts {
 		for _, nit := range verdict.Nits {
-			l.setNits(append(l.nits(), fmt.Sprintf("phase %d review: %s", phase.Number, nit)))
+			l.cur().Nits = append(l.cur().Nits, fmt.Sprintf("phase %d review: %s", phase.Number, nit))
 		}
 	}
 }
@@ -933,7 +787,7 @@ func (l *lane) endPhase(ctx context.Context, phase change.Phase) error {
 		fmt.Sprintf("phase-%d.md", phase.Number))
 	// A resumed worker conversation already holds these documents.
 	proposalText, designText, handoffText := l.readProposal(), design.Body, l.latestHandoff()
-	if l.sessions()["worker"] != "" {
+	if l.cur().Sessions["worker"] != "" {
 		proposalText, designText, handoffText = "", "", ""
 	}
 	prompt := renderHandoff(handoffPrompt{
@@ -990,7 +844,7 @@ func (l *lane) endPhase(ctx context.Context, phase change.Phase) error {
 		}
 		for _, verdict := range verdicts {
 			for _, nit := range verdict.Nits {
-				l.setNits(append(l.nits(), fmt.Sprintf("phase %d handoff: %s", phase.Number, nit)))
+				l.cur().Nits = append(l.cur().Nits, fmt.Sprintf("phase %d handoff: %s", phase.Number, nit))
 			}
 		}
 	}
@@ -1008,7 +862,7 @@ func (l *lane) endPhase(ctx context.Context, phase change.Phase) error {
 // checkpoint, so a replay carries them onto the branch. Without it the final
 // phase's handoff stays only in the worktree.
 func (l *lane) checkpointHandoff(phase change.Phase, handoff taskUsageTotals) error {
-	checkpoints := l.checkpoints()
+	checkpoints := l.cur().Checkpoints
 	if len(checkpoints) == 0 {
 		return nil
 	}
@@ -1029,14 +883,14 @@ func (l *lane) checkpointHandoff(phase change.Phase, handoff taskUsageTotals) er
 	}
 	last.Commit = snapshot.Commit
 	last.Tree = snapshot.Tree
-	l.setCheckpoints(checkpoints)
+	l.cur().Checkpoints = checkpoints
 	return l.materialize()
 }
 
 // runLog is the binary's record appended to every phase handoff.
 func (l *lane) runLog(phase change.Phase) string {
 	var checkpoints []string
-	for _, checkpoint := range l.checkpoints() {
+	for _, checkpoint := range l.cur().Checkpoints {
 		if checkpoint.Phase == phase.Number {
 			checkpoints = append(checkpoints, checkpoint.Name)
 		}
@@ -1050,10 +904,10 @@ func (l *lane) runLog(phase change.Phase) string {
 	fmt.Fprintf(&b, "- Mode: %s\n", l.profile())
 	fmt.Fprintf(&b, "- Checkpoints: %s\n", strings.Join(checkpoints, ", "))
 	fmt.Fprintf(&b, "- Verify: %s\n", verifyLine)
-	fmt.Fprintf(&b, "- Rounds used: %d of %d\n", l.roundNo(), l.lineup().MaxRounds)
-	if len(l.nits()) > 0 {
+	fmt.Fprintf(&b, "- Rounds used: %d of %d\n", l.cur().Round, l.lineup().MaxRounds)
+	if len(l.cur().Nits) > 0 {
 		b.WriteString("- Nits:\n")
-		for _, nit := range l.nits() {
+		for _, nit := range l.cur().Nits {
 			fmt.Fprintf(&b, "  - %s\n", nit)
 		}
 	}
@@ -1122,14 +976,14 @@ func (l *lane) workerTurn(
 	// A resumed worker conversation already holds these documents. Send them
 	// only when this turn starts the conversation.
 	proposal, design, handoff := proposalBody, designBody, l.latestHandoff()
-	if l.sessions()["worker"] != "" {
+	if l.cur().Sessions["worker"] != "" {
 		proposal, design, handoff = "", "", ""
 	}
 	prompt := renderWorker(workerPrompt{
 		Slug:       l.r.opts.Slug,
 		Phase:      phase,
 		Task:       task,
-		TaskIndex:  l.taskNo(),
+		TaskIndex:  l.cur().Task,
 		Global:     global,
 		Proposal:   proposal,
 		Design:     design,
@@ -1139,12 +993,12 @@ func (l *lane) workerTurn(
 		DesignPath: filepath.Join(l.changes.Dir(l.r.opts.Slug), change.DesignFile),
 		Siblings:   siblings,
 	})
-	name := fmt.Sprintf("worker-p%d-t%d-r%d.log", phase.Number, global, l.roundNo())
+	name := fmt.Sprintf("worker-p%d-t%d-r%d.log", phase.Number, global, l.cur().Round)
 	l.observe(EventWorkerStarted, func(event *Event) {
 		event.Agent = 0
 		event.AgentRole = l.lineup().Worker
 		event.State = AgentWorking
-		event.Detail = fmt.Sprintf("round %d", l.roundNo())
+		event.Detail = fmt.Sprintf("round %d", l.cur().Round)
 	})
 	if err := l.runWorker(ctx, prompt, name); err != nil {
 		return err
@@ -1172,7 +1026,7 @@ func (l *lane) resolveAdapters(cfg config.Config) error {
 			return err
 		}
 		l.turns = turns
-		l.r.report("phase %d %s", l.phaseNo(), runnerReport(l.r.opts.Environ, cfg.Implement.HerdrSplit))
+		l.r.report("phase %d %s", l.cur().Phase, runnerReport(l.r.opts.Environ, cfg.Implement.HerdrSplit))
 	}
 
 	worker, err := l.r.opts.Harness(
@@ -1187,7 +1041,7 @@ func (l *lane) resolveAdapters(cfg config.Config) error {
 		return err
 	}
 	l.worker = worker
-	l.r.reportRole(fmt.Sprintf("phase %d worker", l.phaseNo()), l.roles.Worker)
+	l.r.reportRole(fmt.Sprintf("phase %d worker", l.cur().Phase), l.roles.Worker)
 	reviewers := make([]harness.Adapter, 0, len(l.roles.Reviewers))
 	for i, role := range l.roles.Reviewers {
 		adapter, err := l.r.opts.Harness(role.Harness, harnessOptions(cfg, role.Harness))
@@ -1199,7 +1053,7 @@ func (l *lane) resolveAdapters(cfg config.Config) error {
 		if err != nil {
 			return err
 		}
-		l.r.reportRole(fmt.Sprintf("phase %d reviewer", l.phaseNo()), role)
+		l.r.reportRole(fmt.Sprintf("phase %d reviewer", l.cur().Phase), role)
 		reviewers = append(reviewers, adapter)
 	}
 	l.reviewers = reviewers
@@ -1222,12 +1076,12 @@ func (l *lane) runWorker(ctx context.Context, prompt, logName string) error {
 		Prompt:        prompt,
 		Mode:          harness.Batch,
 		Model:         modelFor(l.r.opts.Config, role),
-		Session:       l.sessions()["worker"],
+		Session:       l.cur().Sessions["worker"],
 		Permissions:   l.workerPermissions(),
 		Role:          "worker",
 		ResumePending: l.resumePending("worker"),
 	}
-	l.observeSession(0, role, l.sessions()["worker"])
+	l.observeSession(0, role, l.cur().Sessions["worker"])
 	result, err := l.callHarness(ctx, turn{
 		adapter: l.workerAdapter(),
 		req:     req,
@@ -1247,7 +1101,7 @@ func (l *lane) runWorker(ctx context.Context, prompt, logName string) error {
 		return err
 	}
 	if result.Session != "" {
-		l.sessions()["worker"] = result.Session
+		l.cur().Sessions["worker"] = result.Session
 		l.observeSession(0, role, result.Session)
 	}
 	return nil
@@ -1331,11 +1185,11 @@ func (l *lane) feedback() string {
 func (l *lane) runVerify(ctx context.Context, task int, scope string) VerifyResult {
 	verification := verify(ctx, l.worktree.Dir, l.r.opts.Config.Implement.Verify)
 	if verification.Passed {
-		l.setVerify("passed")
+		l.cur().Verify = "passed"
 	} else {
-		l.setVerify("failed: " + verification.Failed)
+		l.cur().Verify = "failed: " + verification.Failed
 	}
-	name := verifyLogName(l.phaseNo(), task, l.roundNo(), scope)
+	name := verifyLogName(l.cur().Phase, task, l.cur().Round, scope)
 	if l.verifyName != "" {
 		name = l.verifyName
 	}
@@ -1388,10 +1242,10 @@ func (l *lane) review(
 	designBody := design.Body
 
 	turns := make([]reviewerTurn, 0, len(l.reviewerAdapters()))
-	stem := fmt.Sprintf("review-t%d-r%d", global, l.roundNo())
-	logStem := fmt.Sprintf("review-p%d-t%d-r%d", l.phaseNo(), global, l.roundNo())
+	stem := fmt.Sprintf("review-t%d-r%d", global, l.cur().Round)
+	logStem := fmt.Sprintf("review-p%d-t%d-r%d", l.cur().Phase, global, l.cur().Round)
 	if scope == reviewScopePhase {
-		stem = fmt.Sprintf("review-p%d-r%d", l.phaseNo(), l.roundNo())
+		stem = fmt.Sprintf("review-p%d-r%d", l.cur().Phase, l.cur().Round)
 		logStem = stem
 	}
 	for i, adapter := range l.reviewerAdapters() {
@@ -1403,7 +1257,7 @@ func (l *lane) review(
 		// A resumed reviewer conversation already holds the proposal, design,
 		// and review context. Send them only when this turn starts it.
 		proposal, designText, reviewContext := "", "", ""
-		if l.sessions()[sessionKey] == "" {
+		if l.cur().Sessions[sessionKey] == "" {
 			proposal, designText, reviewContext = proposalBody, designBody, l.r.prompts.context
 		}
 		prompt, err := renderPrompt(l.r.prompts.reviewer, reviewerPrompt{
@@ -1476,7 +1330,7 @@ func (l *lane) reviewHandoff(
 		// A resumed reviewer conversation already holds the proposal, design,
 		// and review context. Send them only when this turn starts it.
 		proposal, designText, reviewContext := "", "", ""
-		if l.sessions()[sessionKey] == "" {
+		if l.cur().Sessions[sessionKey] == "" {
 			proposal, designText, reviewContext = proposalBody, designBody, l.r.prompts.context
 		}
 		prompt, err := renderPrompt(l.r.prompts.handoff, handoffReviewPrompt{
@@ -1530,7 +1384,7 @@ func (l *lane) runReviewers(ctx context.Context, turns []reviewerTurn) ([]Verdic
 			event.State = AgentWorking
 			event.Detail = reviewer.reviewer
 		})
-		l.observeSession(index+1, reviewer.role, l.sessions()[reviewer.sessionKey])
+		l.observeSession(index+1, reviewer.role, l.cur().Sessions[reviewer.sessionKey])
 	}
 	var wg sync.WaitGroup
 	for i := range turns {
@@ -1541,7 +1395,7 @@ func (l *lane) runReviewers(ctx context.Context, turns []reviewerTurn) ([]Verdic
 				Prompt:        reviewer.prompt,
 				Mode:          harness.Batch,
 				Model:         reviewer.model,
-				Session:       l.sessions()[reviewer.sessionKey],
+				Session:       l.cur().Sessions[reviewer.sessionKey],
 				Permissions:   harness.Edit,
 				Role:          reviewer.roleKey,
 				ResumePending: l.resumePending(reviewer.roleKey),
@@ -1606,7 +1460,7 @@ func (l *lane) runReviewers(ctx context.Context, turns []reviewerTurn) ([]Verdic
 			event.Nits = len(verdict.Nits)
 		})
 		if outcome.session != "" {
-			l.sessions()[turns[i].sessionKey] = outcome.session
+			l.cur().Sessions[turns[i].sessionKey] = outcome.session
 			l.observeSession(i+1, role, outcome.session)
 		}
 		if err := l.clearPending(turns[i].roleKey); err != nil {
@@ -1625,12 +1479,12 @@ func (l *lane) runReviewers(ctx context.Context, turns []reviewerTurn) ([]Verdic
 // per phase.
 func (l *lane) reviewerSessionKey(index int) string {
 	if l.r.opts.Config.Implement.ReviewCadence == reviewScopePhase {
-		return fmt.Sprintf("reviewer-%d-p%d", index+1, l.phaseNo())
+		return fmt.Sprintf("reviewer-%d-p%d", index+1, l.cur().Phase)
 	}
 	if l.r.opts.Config.Implement.ReviewerSession == "task" {
-		return fmt.Sprintf("reviewer-%d-t%d", index+1, l.taskNo())
+		return fmt.Sprintf("reviewer-%d-t%d", index+1, l.cur().Task)
 	}
-	return fmt.Sprintf("reviewer-%d-p%d", index+1, l.phaseNo())
+	return fmt.Sprintf("reviewer-%d-p%d", index+1, l.cur().Phase)
 }
 
 // clearTaskReviewerSessions drops task-scoped reviewer conversations once the
@@ -1642,10 +1496,10 @@ func (l *lane) clearTaskReviewerSessions() {
 	if l.r.opts.Config.Implement.ReviewerSession != "task" {
 		return
 	}
-	suffix := fmt.Sprintf("-t%d", l.taskNo())
-	for key := range l.sessions() {
+	suffix := fmt.Sprintf("-t%d", l.cur().Task)
+	for key := range l.cur().Sessions {
 		if strings.HasPrefix(key, "reviewer-") && strings.HasSuffix(key, suffix) {
-			delete(l.sessions(), key)
+			delete(l.cur().Sessions, key)
 		}
 	}
 }
