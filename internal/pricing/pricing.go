@@ -140,6 +140,28 @@ func (c *Catalog) Price(harness, model string) (Price, bool) {
 	return c.unique(model)
 }
 
+// Name resolves a harness model id to the human name models.dev publishes. It
+// uses the same matching rules as Price, so a name and a price never disagree
+// about which model an id means.
+func (c *Catalog) Name(harness, model string) (string, bool) {
+	if c == nil || len(c.providers) == 0 {
+		return "", false
+	}
+	model = strings.TrimSpace(model)
+	if model == "" || model == "custom" {
+		return "", false
+	}
+	if provider, rest, found := strings.Cut(model, "/"); found {
+		return c.lookupName(provider, rest)
+	}
+	if provider := harnessProvider(harness); provider != "" {
+		if name, found := c.lookupName(provider, model); found {
+			return name, true
+		}
+	}
+	return c.uniqueName(model)
+}
+
 // harnessProvider maps a harness whose model ids do not carry a provider to
 // the provider that serves it.
 func harnessProvider(harness string) string {
@@ -151,6 +173,64 @@ func harnessProvider(harness string) string {
 	default:
 		return ""
 	}
+}
+
+// lookupName finds one provider model's human name, falling back to a service
+// tier variant when the id ends with a known mode suffix.
+func (c *Catalog) lookupName(provider, model string) (string, bool) {
+	models, ok := c.providers[strings.ToLower(provider)]
+	if !ok {
+		return "", false
+	}
+	if entry, ok := models[model]; ok {
+		if name := entry.humanName(); name != "" {
+			return name, true
+		}
+	}
+	for _, suffix := range modeSuffixes {
+		base, found := strings.CutSuffix(model, suffix.suffix)
+		if !found {
+			continue
+		}
+		if entry, ok := models[base]; ok {
+			if name := entry.humanName(); name != "" {
+				return name, true
+			}
+		}
+	}
+	return "", false
+}
+
+// uniqueName returns a name only when exactly one provider publishes the bare
+// model id with a usable name.
+func (c *Catalog) uniqueName(model string) (string, bool) {
+	var found string
+	matches := 0
+	for _, models := range c.providers {
+		entry, ok := models[model]
+		if !ok {
+			continue
+		}
+		name := entry.humanName()
+		if name == "" {
+			continue
+		}
+		found = name
+		matches++
+	}
+	if matches == 1 {
+		return found, true
+	}
+	return "", false
+}
+
+// humanName prefers the display name models.dev publishes and falls back to a
+// canonical id when the display name is missing.
+func (m model) humanName() string {
+	if name := strings.TrimSpace(m.name); name != "" {
+		return name
+	}
+	return strings.TrimSpace(m.canonical)
 }
 
 // lookup finds one provider model, falling back to a service-tier variant when

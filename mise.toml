@@ -8,6 +8,10 @@ goreleaser = "latest"
 rumdl = "latest"
 "aqua:kjanat/actionlint" = "latest"
 
+[tasks."install:local"]
+description = "Install the local source as good-vibes on PATH"
+run = "go install ./cmd/good-vibes"
+
 [tasks."test:implement"]
 description = "Install the implement E2E fixture and start an interactive session"
 run = "bash test/e2e/implement/session.sh"

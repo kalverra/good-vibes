@@ -168,6 +168,8 @@ func TestScoreFormatting(t *testing.T) {
 	require.True(t, ok)
 
 	assert.Equal(t, "IQ 31.7 · 80 t/s", score.Compact())
+	assert.Equal(t, "IQ 31.7", score.IntelligenceLabel())
+	assert.Equal(t, "80 t/s", score.SpeedLabel())
 	assert.Equal(t, "Intelligence 31.7 · 80 tok/s · TTFT 2.2s", score.Detail())
 	assert.Equal(t, "legal 35.8 · engineering 37.6", score.CapabilityLine())
 	value, ok := score.Intelligence()
@@ -192,6 +194,8 @@ func TestScoreWithoutIndex(t *testing.T) {
 		OutputTokensPerSecond: new(42.4),
 	}
 	assert.Equal(t, "42 t/s", score.Compact())
+	assert.Empty(t, score.IntelligenceLabel())
+	assert.Equal(t, "42 t/s", score.SpeedLabel())
 	assert.Equal(t, "42 tok/s", score.Detail())
 	assert.Empty(t, score.CapabilityLine())
 }

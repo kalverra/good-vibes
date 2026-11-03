@@ -65,11 +65,27 @@ type fakeHarness struct {
 	blockWorkerCall   int
 	blockReviewerCall int
 	blockBeforePrompt bool
+	workerExit        int
+	workerOutput      string
+	usage             *harness.Usage
 	onWorker          func(f *fakeHarness, req harness.Request) error
 	onReviewer        func(f *fakeHarness, path string) error
 }
 
 func (f *fakeHarness) Name() string { return "fake" }
+
+// Narrator turns the fake's "usage" line into one spend delta.
+func (f *fakeHarness) Narrator(string) harness.LineNarrator {
+	if f.usage == nil {
+		return nil
+	}
+	return func(line []byte) ([]harness.Note, bool) {
+		if string(line) != "usage" {
+			return nil, false
+		}
+		return []harness.Note{{Usage: f.usage}}, true
+	}
+}
 
 func (f *fakeHarness) Run(_ context.Context, req harness.Request) (harness.Result, error) {
 	review := strings.HasPrefix(req.Prompt, "# Review")
@@ -129,11 +145,20 @@ func (f *fakeHarness) Run(_ context.Context, req harness.Request) (harness.Resul
 			}
 		}
 	} else {
+		if f.usage != nil && req.Stdout != nil {
+			_, _ = fmt.Fprintln(req.Stdout, "usage")
+		}
 		if err := fsx.WriteFile(
 			filepath.Join(req.Dir, "work.txt"),
 			[]byte(fmt.Sprintf("worker round %d\n", count)),
 		); err != nil {
 			return harness.Result{}, err
+		}
+		if f.workerExit != 0 {
+			if req.Stdout != nil {
+				_, _ = fmt.Fprintln(req.Stdout, f.workerOutput)
+			}
+			return harness.Result{ExitCode: f.workerExit}, nil
 		}
 	}
 	return harness.Result{Session: "worker-session"}, nil
@@ -592,7 +617,7 @@ func TestRunRejectsSecondRun(t *testing.T) {
 
 	_, _, err = startRun(t, dir, cfg, &fakeHarness{}, false)
 	require.Error(t, err)
-	assert.Contains(t, err.Error(), "use --run "+active.ID)
+	assert.Contains(t, err.Error(), "good-vibes implement "+runSlug+" --run "+active.ID)
 }
 
 func TestRunRefusesSecondLiveRun(t *testing.T) {
@@ -713,6 +738,23 @@ func TestRunCheckpointCarriesPhaseHandoffs(t *testing.T) {
 	files := gitOutput(t, dir, "ls-tree", "-r", "--name-only", last.Commit)
 	assert.Contains(t, files, "changes/rate-limit-api/handoffs/phase-1.md")
 	assert.Contains(t, files, "changes/rate-limit-api/handoffs/phase-2.md")
+}
+
+func TestRunReportsTranscriptWhenHarnessExits(t *testing.T) {
+	t.Parallel()
+	dir, cfg := newRunProject(t)
+	fake := &fakeHarness{workerExit: 2, workerOutput: "Error: the harness rejected its arguments"}
+
+	run, output, err := startRun(t, dir, cfg, fake, false)
+	require.ErrorIs(t, err, orchestrate.ErrStopped, output)
+	assert.Contains(t, run.StopReason, "exited with code 2")
+	assert.Contains(t, run.StopReason, "the harness rejected its arguments")
+	assert.Contains(
+		t,
+		run.StopReason,
+		filepath.Join(".good-vibes", "runs", run.ID, "worker-p1-t1-r1.log"),
+		"a failed turn names its transcript",
+	)
 }
 
 func TestRunStopsWhenWorkerBlocks(t *testing.T) {
@@ -860,10 +902,28 @@ func TestRunEmitsObserverEvents(t *testing.T) {
 	require.Equal(t, orchestrate.Done, run.Status)
 
 	seen := map[orchestrate.EventKind]bool{}
+	var sessions []orchestrate.Event
+	var approvals []orchestrate.Event
 	for _, event := range observer.snapshot() {
 		seen[event.Kind] = true
 		assert.Equal(t, runSlug, event.Change)
+		switch event.Kind {
+		case orchestrate.EventSession:
+			sessions = append(sessions, event)
+		case orchestrate.EventApproved:
+			approvals = append(approvals, event)
+		case orchestrate.EventRunStarted:
+			require.Len(t, event.Plan, 2, "the run starts with the whole plan")
+			assert.Equal(t, "Phase 1: Storage", event.Plan[0].Name)
+		}
 	}
+	require.NotEmpty(t, approvals)
+	require.Len(t, approvals[0].Plan, 2)
+	assert.True(t, approvals[0].Plan[0].Tasks[0].Done, "an approval carries the ticked task")
+	require.NotEmpty(t, sessions, "a finished turn publishes its session")
+	assert.Equal(t, "worker-session", sessions[0].Session)
+	assert.Equal(t, 0, sessions[0].Agent)
+	require.NotEmpty(t, sessions[0].Dir)
 	for _, kind := range []orchestrate.EventKind{
 		orchestrate.EventRunStarted,
 		orchestrate.EventPhaseStarted,
@@ -874,6 +934,7 @@ func TestRunEmitsObserverEvents(t *testing.T) {
 		orchestrate.EventVerifyDone,
 		orchestrate.EventReviewStarted,
 		orchestrate.EventReviewDone,
+		orchestrate.EventSession,
 		orchestrate.EventApproved,
 		orchestrate.EventHandoffStart,
 		orchestrate.EventHandoffDone,
@@ -881,6 +942,60 @@ func TestRunEmitsObserverEvents(t *testing.T) {
 	} {
 		assert.True(t, seen[kind], "missing event %s", kind)
 	}
+}
+
+func TestRunSavesTaskTimeAndSpend(t *testing.T) {
+	t.Parallel()
+	dir, cfg := newRunProject(t)
+	usage := &harness.Usage{InputTokens: 10, OutputTokens: 2, CostUSD: 0.25, HasCost: true}
+	fake := &fakeHarness{usage: usage}
+	var clockMu sync.Mutex
+	clock := fixedNow
+	now := func() time.Time {
+		clockMu.Lock()
+		defer clockMu.Unlock()
+		return clock
+	}
+	fake.onWorker = func(_ *fakeHarness, req harness.Request) error {
+		if strings.Contains(req.Prompt, "# Finish phase") {
+			return nil
+		}
+		clockMu.Lock()
+		clock = clock.Add(5 * time.Second)
+		clockMu.Unlock()
+		return nil
+	}
+	observer := &recordingObserver{}
+
+	run, err := orchestrate.Start(context.Background(), orchestrate.Options{
+		ProjectDir: dir,
+		Config:     cfg,
+		Slug:       runSlug,
+		Mode:       "balanced",
+		Observer:   observer,
+		Harness: func(string, harness.Options) (harness.Adapter, error) {
+			return fake, nil
+		},
+		Now: now,
+	})
+
+	require.NoError(t, err)
+	require.NotEmpty(t, run.Checkpoints)
+	first := run.Checkpoints[0]
+	assert.GreaterOrEqual(t, first.DurationMS, int64(5000), "the task clock covers the worker turn")
+	assert.True(t, first.HasCost)
+	assert.InDelta(t, 0.25, first.CostUSD, 0.0001)
+
+	var lastPlan []orchestrate.PlanPhase
+	for _, event := range observer.snapshot() {
+		if len(event.Plan) > 0 {
+			lastPlan = event.Plan
+		}
+	}
+	require.NotEmpty(t, lastPlan)
+	assert.GreaterOrEqual(t, lastPlan[0].Tasks[0].Duration, 5*time.Second)
+	assert.True(t, lastPlan[0].Tasks[0].HasCost)
+	assert.InDelta(t, 0.25, lastPlan[0].Tasks[0].CostUSD, 0.0001)
 }
 
 func TestRunChangesRolesAtPhaseBoundary(t *testing.T) {
@@ -930,6 +1045,161 @@ func TestRunChangesRolesAtPhaseBoundary(t *testing.T) {
 	assert.Equal(t, "phase-two", phaseTwo.Model)
 }
 
+func TestRunFollowsPhaseRosterWithoutPicking(t *testing.T) {
+	t.Parallel()
+	dir, cfg := newRunProject(t)
+	fake := &fakeHarness{}
+	roster := []orchestrate.PhaseLineup{
+		{
+			Phase:     1,
+			PhaseName: "Storage",
+			Worker:    orchestrate.Role{Harness: "claude", Model: "phase-one-worker"},
+			Reviewers: []orchestrate.Role{{Harness: "opencode", Model: "phase-one-reviewer"}},
+		},
+		{
+			Phase:     2,
+			PhaseName: "API",
+			Worker:    orchestrate.Role{Harness: "claude", Model: "phase-two-worker"},
+			Reviewers: []orchestrate.Role{{Harness: "opencode", Model: "phase-two-reviewer"}},
+		},
+	}
+	var out strings.Builder
+	run, err := orchestrate.Start(context.Background(), orchestrate.Options{
+		ProjectDir: dir,
+		Config:     cfg,
+		Slug:       runSlug,
+		Mode:       "balanced",
+		Roster:     roster,
+		Harness: func(string, harness.Options) (harness.Adapter, error) {
+			return fake, nil
+		},
+		Now:    func() time.Time { return fixedNow },
+		Stdout: &out,
+		Stderr: &out,
+	})
+	require.NoError(t, err, out.String())
+	assert.Equal(t, orchestrate.Done, run.Status)
+	assert.Equal(t, roster, run.Roster)
+
+	var phaseOne, phaseTwo *harness.Request
+	for i := range fake.workerRequests {
+		prompt := fake.workerRequests[i].Prompt
+		if strings.Contains(prompt, "# Finish phase") {
+			continue
+		}
+		switch {
+		case strings.Contains(prompt, "\n## Phase 1:"):
+			phaseOne = &fake.workerRequests[i]
+		case strings.Contains(prompt, "\n## Phase 2:"):
+			phaseTwo = &fake.workerRequests[i]
+		}
+	}
+	require.NotNil(t, phaseOne, "phase 1 ran a worker turn")
+	require.NotNil(t, phaseTwo, "phase 2 ran a worker turn")
+	assert.Equal(t, "phase-one-worker", phaseOne.Model)
+	assert.Equal(t, "phase-two-worker", phaseTwo.Model)
+
+	require.Len(t, fake.reviewerRequests, 6, "each task and handoff gets a review")
+	for i, request := range fake.reviewerRequests {
+		want := "phase-one-reviewer"
+		if i >= 3 {
+			want = "phase-two-reviewer"
+		}
+		assert.Equal(t, want, request.Model, "reviewer %d", i+1)
+	}
+}
+
+func TestRunPickerUpdatesRosterAtBoundary(t *testing.T) {
+	t.Parallel()
+	dir, cfg := newRunProject(t)
+	fake := &fakeHarness{}
+	planned := orchestrate.Role{Harness: "claude", Model: "planned"}
+	roster := []orchestrate.PhaseLineup{
+		{
+			Phase:     1,
+			PhaseName: "Storage",
+			Worker:    planned,
+			Reviewers: []orchestrate.Role{{Harness: "opencode", Model: "reviewer"}},
+		},
+		{
+			Phase:     2,
+			PhaseName: "API",
+			Worker:    planned,
+			Reviewers: []orchestrate.Role{{Harness: "opencode", Model: "reviewer"}},
+		},
+	}
+	var requested orchestrate.Roles
+	var out strings.Builder
+	run, err := orchestrate.Start(context.Background(), orchestrate.Options{
+		ProjectDir: dir,
+		Config:     cfg,
+		Slug:       runSlug,
+		Mode:       "balanced",
+		Roster:     roster,
+		SelectRoles: func(_ context.Context, req orchestrate.RoleRequest) (*orchestrate.Roles, error) {
+			requested = req.Current
+			roles := req.Current
+			roles.Worker = orchestrate.Role{Harness: "claude", Model: "picked"}
+			return &roles, nil
+		},
+		Harness: func(string, harness.Options) (harness.Adapter, error) {
+			return fake, nil
+		},
+		Now:    func() time.Time { return fixedNow },
+		Stdout: &out,
+		Stderr: &out,
+	})
+	require.NoError(t, err, out.String())
+	assert.Equal(t, "planned", requested.Worker.Model, "the picker starts from the plan")
+
+	updated, ok := orchestrate.FindLineup(run.Roster, 2)
+	require.True(t, ok)
+	assert.Equal(t, "picked", updated.Worker.Model, "the picker's change is saved in the roster")
+
+	var phaseTwo *harness.Request
+	for i := range fake.workerRequests {
+		prompt := fake.workerRequests[i].Prompt
+		if strings.Contains(prompt, "# Finish phase") {
+			continue
+		}
+		if strings.Contains(prompt, "\n## Phase 2:") {
+			phaseTwo = &fake.workerRequests[i]
+		}
+	}
+	require.NotNil(t, phaseTwo)
+	assert.Equal(t, "picked", phaseTwo.Model)
+}
+
+func TestRunRejectsInvalidRosterBeforeWorktree(t *testing.T) {
+	t.Parallel()
+	dir, cfg := newRunProject(t)
+	out := &strings.Builder{}
+
+	_, err := orchestrate.Start(context.Background(), orchestrate.Options{
+		ProjectDir: dir,
+		Config:     cfg,
+		Slug:       runSlug,
+		Mode:       "balanced",
+		Roster: []orchestrate.PhaseLineup{
+			{Phase: 1, PhaseName: "Storage"},
+		},
+		Harness: func(string, harness.Options) (harness.Adapter, error) {
+			return &fakeHarness{}, nil
+		},
+		Now:    func() time.Time { return fixedNow },
+		Stdout: out,
+		Stderr: out,
+	})
+
+	require.Error(t, err)
+	assert.Contains(t, err.Error(), "roster")
+	assert.Contains(t, err.Error(), "needs a worker harness")
+	runs, listErr := orchestrate.NewStore(dir).List()
+	require.NoError(t, listErr)
+	assert.Empty(t, runs, "an invalid roster does not create a run")
+	assert.NoDirExists(t, filepath.Join(dir, ".good-vibes", "worktrees"))
+}
+
 func TestRunResumeAppliesPickedRoles(t *testing.T) {
 	t.Parallel()
 	dir, cfg := newRunProject(t)
@@ -968,6 +1238,60 @@ func TestRunResumeKeepsSavedRoles(t *testing.T) {
 	assert.Equal(t, "saved-worker", run.Roles.Worker.Model)
 	require.NotEmpty(t, resumed.workerRequests)
 	assert.Equal(t, "saved-worker", resumed.workerRequests[0].Model)
+}
+
+func TestRunResumeFollowsSavedRoster(t *testing.T) {
+	t.Parallel()
+	dir, cfg := newRunProject(t)
+	roster := []orchestrate.PhaseLineup{
+		{
+			Phase:     1,
+			PhaseName: "Storage",
+			Worker:    orchestrate.Role{Harness: "claude", Model: "phase-one-worker"},
+			Reviewers: []orchestrate.Role{{Harness: "opencode", Model: "phase-one-reviewer"}},
+		},
+		{
+			Phase:     2,
+			PhaseName: "API",
+			Worker:    orchestrate.Role{Harness: "claude", Model: "phase-two-worker"},
+			Reviewers: []orchestrate.Role{{Harness: "opencode", Model: "phase-two-reviewer"}},
+		},
+	}
+	blocking := &fakeHarness{blockWorkerCall: 1}
+	var out strings.Builder
+	stopped, err := orchestrate.Start(context.Background(), orchestrate.Options{
+		ProjectDir: dir,
+		Config:     cfg,
+		Slug:       runSlug,
+		Mode:       "balanced",
+		Roster:     roster,
+		Harness: func(string, harness.Options) (harness.Adapter, error) {
+			return blocking, nil
+		},
+		Now:    func() time.Time { return fixedNow },
+		Stdout: &out,
+		Stderr: &out,
+	})
+	require.ErrorIs(t, err, orchestrate.ErrStopped, out.String())
+	require.NotNil(t, stopped)
+	require.Equal(t, roster, stopped.Roster)
+
+	run, resumed := resumeWithRoles(t, dir, cfg, stopped.ID, nil)
+	assert.Equal(t, orchestrate.Done, run.Status)
+	assert.Equal(t, roster, run.Roster, "a resume keeps the saved roster")
+
+	var phaseTwo *harness.Request
+	for i := range resumed.workerRequests {
+		prompt := resumed.workerRequests[i].Prompt
+		if strings.Contains(prompt, "# Finish phase") {
+			continue
+		}
+		if strings.Contains(prompt, "\n## Phase 2:") {
+			phaseTwo = &resumed.workerRequests[i]
+		}
+	}
+	require.NotNil(t, phaseTwo, "the resume reaches phase 2")
+	assert.Equal(t, "phase-two-worker", phaseTwo.Model)
 }
 
 // startBlockedRun starts a run and stops it during the first worker turn.

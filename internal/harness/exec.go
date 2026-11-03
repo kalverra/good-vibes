@@ -3,7 +3,6 @@ package harness
 import (
 	"bytes"
 	"context"
-	"encoding/json"
 	"errors"
 	"fmt"
 	"io"
@@ -94,18 +93,8 @@ var sessionKeys = []string{
 // error because not every harness reports one.
 func sessionFromJSON(data []byte) string {
 	for line := range strings.SplitSeq(string(data), "\n") {
-		line = strings.TrimSpace(line)
-		if line == "" {
-			continue
-		}
-		var object map[string]any
-		if err := json.Unmarshal([]byte(line), &object); err != nil {
-			continue
-		}
-		for _, key := range sessionKeys {
-			if value, ok := object[key].(string); ok && value != "" {
-				return value
-			}
+		if session := SessionID([]byte(line)); session != "" {
+			return session
 		}
 	}
 	return ""

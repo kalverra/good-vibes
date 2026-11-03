@@ -10,8 +10,11 @@ var (
 	colorRed    = lipgloss.Color("#FF5F5F")
 	colorYellow = lipgloss.Color("#FFD75F")
 	colorMuted  = lipgloss.Color("#6C6C6C")
+	colorSoft   = lipgloss.Color("#B8B8B8")
 	colorText   = lipgloss.Color("#E4E4E4")
 	colorLine   = lipgloss.Color("#3A3A3A")
+	colorCodeBg = lipgloss.Color("236")
+	colorCodeFg = lipgloss.Color("252")
 )
 
 var (
@@ -61,4 +64,24 @@ var (
 
 	barStyle = lipgloss.NewStyle().
 			Foreground(colorCyan)
+
+	codeStyle = lipgloss.NewStyle().
+			Background(colorCodeBg).
+			Foreground(colorCodeFg)
+
+	italicStyle = lipgloss.NewStyle().
+			Italic(true).
+			Foreground(colorSoft)
+
+	readBadgeStyle = lipgloss.NewStyle().
+			Bold(true).
+			Foreground(colorCyan)
+
+	editBadgeStyle = lipgloss.NewStyle().
+			Bold(true).
+			Foreground(colorYellow)
+
+	bashBadgeStyle = lipgloss.NewStyle().
+			Bold(true).
+			Foreground(colorGreen)
 )

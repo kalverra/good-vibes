@@ -6,13 +6,13 @@ import (
 )
 
 // claudeModels is the built-in model list. Claude Code has no list command, so
-// discovery uses this list and the config tiers and free-text entry cover any
-// model it misses.
+// discovery uses the current models and the config tiers and free-text entry
+// cover any model it misses. Update this list when Claude Code's latest models
+// change, and bump discover.CacheVersion so old caches do not keep the old list.
 var claudeModels = []string{
-	"claude-opus-4-5",
-	"claude-sonnet-4-5",
-	"claude-haiku-4-5",
-	"claude-opus-4-1",
+	"claude-opus-5-5",
+	"claude-sonnet-5-5",
+	"claude-haiku-5-5",
 }
 
 // claudeAdapter runs Claude Code. The prompt is a positional argument; in
@@ -52,7 +52,9 @@ func (claudeAdapter) Models(context.Context) ([]string, error) {
 func claudeArgs(req Request, prompt string) []string {
 	args := make([]string, 0, 10)
 	if req.Mode == Batch {
-		args = append(args, "-p", "--output-format", "json")
+		// stream-json publishes tool calls and the session id while the turn
+		// runs; --verbose is required with print mode.
+		args = append(args, "-p", "--output-format", "stream-json", "--verbose")
 	}
 	if req.Model != "" {
 		args = append(args, "--model", req.Model)

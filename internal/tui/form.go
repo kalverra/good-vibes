@@ -7,6 +7,7 @@ import (
 	"charm.land/bubbles/v2/textinput"
 	tea "charm.land/bubbletea/v2"
 
+	"github.com/kalverra/good-vibes/internal/change"
 	"github.com/kalverra/good-vibes/internal/implement"
 	"github.com/kalverra/good-vibes/internal/orchestrate"
 	"github.com/kalverra/good-vibes/internal/quality"
@@ -16,6 +17,7 @@ import (
 type formOptions struct {
 	catalog    Catalog
 	initial    orchestrate.Roles
+	roster     []orchestrate.PhaseLineup
 	change     string
 	mode       string
 	phaseLabel string
@@ -43,6 +45,13 @@ type roleForm struct {
 	cursor int
 	editor *roleEditor
 	style  int
+
+	// planning is true when the form edits a lineup per phase.
+	planning     bool
+	phases       []change.Phase
+	roster       []orchestrate.PhaseLineup
+	phase        int
+	resultRoster []orchestrate.PhaseLineup
 
 	width, height int
 	finished      bool
@@ -72,15 +81,23 @@ func newRoleForm(opts formOptions) *roleForm {
 		roles.MaxRounds = 3
 	}
 	roles.Reviewers = append([]orchestrate.Role(nil), opts.initial.Reviewers...)
-	if !roleInCatalog(roles.Worker, opts.catalog) {
-		roles.Worker = orchestrate.Role{Harness: opts.catalog.First().Name}
+	roles = normalizeRoles(roles, opts.catalog)
+	form := &roleForm{opts: opts, roles: roles, style: style}
+	form.initRoster()
+	return form
+}
+
+// normalizeRoles replaces roles the catalog cannot offer with defaults.
+func normalizeRoles(roles orchestrate.Roles, catalog Catalog) orchestrate.Roles {
+	if !roleInCatalog(roles.Worker, catalog) {
+		roles.Worker = orchestrate.Role{Harness: catalog.First().Name}
 	}
 	for i, reviewer := range roles.Reviewers {
-		if !roleInCatalog(reviewer, opts.catalog) {
-			roles.Reviewers[i] = opts.catalog.DefaultReviewer(roles.Worker)
+		if !roleInCatalog(reviewer, catalog) {
+			roles.Reviewers[i] = catalog.DefaultReviewer(roles.Worker)
 		}
 	}
-	return &roleForm{opts: opts, roles: roles, style: style}
+	return roles
 }
 
 // styleIndex finds a style by name, defaulting to the first.
@@ -114,10 +131,138 @@ func (f *roleForm) single() bool {
 	return len(f.opts.styles) > 0 && f.styleName() == StyleSingle
 }
 
+// canPlan reports whether a new run can edit a lineup per phase.
+func (f *roleForm) canPlan() bool {
+	return f.opts.resume == nil &&
+		len(f.opts.styles) > 0 &&
+		f.opts.brief != nil &&
+		len(f.opts.brief.Phases) > 1 &&
+		!f.single()
+}
+
+// initRoster builds or adopts the per-phase lineups. A resume keeps its saved
+// roster; a new run starts every phase from the chosen style.
+func (f *roleForm) initRoster() {
+	if f.opts.brief == nil || len(f.opts.brief.Phases) == 0 {
+		return
+	}
+	f.planning = len(f.opts.roster) > 0 || f.canPlan()
+	if !f.planning {
+		return
+	}
+	f.phases = append([]change.Phase(nil), f.opts.brief.Phases...)
+	if len(f.opts.roster) > 0 {
+		f.roster = orchestrate.CloneLineups(f.opts.roster)
+	}
+	inherited := f.roles
+	for _, phase := range f.phases {
+		if entry, ok := orchestrate.FindLineup(f.roster, phase.Number); ok {
+			inherited = entry.Roles(f.roles.MaxRounds)
+			continue
+		}
+		f.roster = append(f.roster, inherited.ForPhase(phase.Number, phase.Name))
+	}
+	f.phase = f.phaseIndex(f.opts.brief.Phase.Number)
+	f.loadPhase()
+	f.roles = normalizeRoles(f.roles, f.opts.catalog)
+	f.savePhase()
+}
+
+// rebuildRoster resets every phase to the selected style's lineup.
+func (f *roleForm) rebuildRoster() {
+	if f.opts.brief == nil {
+		return
+	}
+	number := 0
+	if f.planning {
+		number = f.currentPhase().Number
+	}
+	f.phases = append([]change.Phase(nil), f.opts.brief.Phases...)
+	f.roster = nil
+	for _, phase := range f.phases {
+		f.roster = append(f.roster, f.roles.ForPhase(phase.Number, phase.Name))
+	}
+	f.phase = f.phaseIndex(number)
+	f.loadPhase()
+}
+
+// phaseIndex finds a phase by number.
+func (f *roleForm) phaseIndex(number int) int {
+	for i, phase := range f.phases {
+		if phase.Number == number {
+			return i
+		}
+	}
+	return 0
+}
+
+// currentPhase is the phase whose tasks and lineup the form shows.
+func (f *roleForm) currentPhase() change.Phase {
+	if f.planning && f.phase >= 0 && f.phase < len(f.phases) {
+		return f.phases[f.phase]
+	}
+	if f.opts.brief != nil {
+		return f.opts.brief.Phase
+	}
+	return change.Phase{}
+}
+
+// savePhase writes the edited lineup back to the selected phase.
+func (f *roleForm) savePhase() {
+	if !f.planning || f.phase < 0 || f.phase >= len(f.phases) {
+		return
+	}
+	phase := f.phases[f.phase]
+	f.roster = orchestrate.SetLineup(f.roster, f.roles.ForPhase(phase.Number, phase.Name))
+}
+
+// loadPhase loads the selected phase's lineup into the editor.
+func (f *roleForm) loadPhase() {
+	if !f.planning || f.phase < 0 || f.phase >= len(f.phases) {
+		return
+	}
+	maxRounds := f.roles.MaxRounds
+	if maxRounds < 1 {
+		maxRounds = f.opts.maxRounds
+	}
+	if maxRounds < 1 {
+		maxRounds = 3
+	}
+	lineup, ok := orchestrate.FindLineup(f.roster, f.phases[f.phase].Number)
+	if !ok {
+		return
+	}
+	f.roles = lineup.Roles(maxRounds)
+}
+
+// changePhase moves the phase cursor and loads that phase's lineup.
+func (f *roleForm) changePhase(delta int) {
+	if !f.planning || len(f.phases) < 2 {
+		return
+	}
+	f.savePhase()
+	f.phase = (f.phase + delta + len(f.phases)) % len(f.phases)
+	f.loadPhase()
+	f.cursor = 0
+	f.errMsg = ""
+}
+
+// applyToAll copies the selected phase's lineup to every phase.
+func (f *roleForm) applyToAll() {
+	if !f.planning {
+		return
+	}
+	f.savePhase()
+	for _, phase := range f.phases {
+		f.roster = orchestrate.SetLineup(f.roster, f.roles.ForPhase(phase.Number, phase.Name))
+	}
+	f.errMsg = ""
+}
+
 // changeStyle moves the run-style cursor and reloads that style's lineup.
 func (f *roleForm) changeStyle(delta int) {
 	count := len(f.opts.styles)
-	if count == 0 {
+	if count <= 1 {
 		return
 	}
 	f.style = (f.style + delta + count) % count
@@ -125,6 +270,16 @@ func (f *roleForm) changeStyle(delta int) {
 	f.roles.Reviewers = append([]orchestrate.Role(nil), f.opts.styles[f.style].Roles.Reviewers...)
 	if f.roles.MaxRounds < 1 {
 		f.roles.MaxRounds = 3
+	}
+	if f.opts.resume == nil {
+		f.planning = f.canPlan()
+		if f.planning {
+			f.rebuildRoster()
+		} else {
+			f.phases = nil
+			f.roster = nil
+			f.resultRoster = nil
+		}
 	}
 	f.cursor = 0
 	f.errMsg = ""
@@ -198,12 +353,14 @@ func (f *roleForm) applyCatalog(msg catalogMsg) {
 			f.roles.Reviewers[i] = f.opts.catalog.DefaultReviewer(f.roles.Worker)
 		}
 	}
+	f.savePhase()
 }
 
 // roleLabel renders a role, resolves a tier to its model and price, and marks a
 // harness discovery could not find.
 func (f *roleForm) roleLabel(role orchestrate.Role) string {
-	label := styledRoleLabel(role, f.opts.catalog.ModelFor(role))
+	model := f.opts.catalog.ModelFor(role)
+	label := styledRoleLabel(role, model, f.opts.catalog.NameFor(role.Harness, model))
 	if price, ok := f.opts.catalog.PriceFor(role); ok {
 		label += subtleStyle.Render(" · " + price.Compact())
 	}
@@ -231,6 +388,10 @@ func (f *roleForm) handleKey(key tea.KeyPressMsg) tea.Cmd {
 	case "down", "j":
 		f.cursor = (f.cursor + 1) % f.itemCount()
 		f.errMsg = ""
+	case "tab":
+		f.changePhase(1)
+	case "shift+tab":
+		f.changePhase(-1)
 	case "enter":
 		if f.cursor == f.addIndex() {
 			f.addReviewer()
@@ -241,6 +402,8 @@ func (f *roleForm) handleKey(key tea.KeyPressMsg) tea.Cmd {
 		if !f.single() {
 			f.addReviewer()
 		}
+	case "A":
+		f.applyToAll()
 	case "d":
 		if !f.single() {
 			f.removeReviewer(f.cursor)
@@ -261,6 +424,7 @@ func (f *roleForm) addReviewer() {
 	f.roles.Reviewers = append(f.roles.Reviewers, reviewer)
 	f.cursor = len(f.roles.Reviewers)
 	f.errMsg = ""
+	f.savePhase()
 }
 
 // removeReviewer deletes a reviewer when the cursor is on one.
@@ -273,6 +437,7 @@ func (f *roleForm) removeReviewer(index int) {
 		f.cursor = len(f.roles.Reviewers)
 	}
 	f.errMsg = ""
+	f.savePhase()
 }
 
 // editRole opens the harness and model editor for one slot.
@@ -292,15 +457,23 @@ func (f *roleForm) setRole(index int, role orchestrate.Role) {
 		f.roles.Reviewers[index-1] = role
 	}
 	f.errMsg = ""
+	f.savePhase()
 }
 
 // submit validates and closes the form.
 func (f *roleForm) submit() {
+	f.savePhase()
 	if len(f.opts.styles) == 0 {
 		f.roles.MaxRounds = f.opts.maxRounds
 	}
 	if f.roles.MaxRounds < 1 {
 		f.roles.MaxRounds = 3
+	}
+	if f.planning {
+		if err := orchestrate.ValidateLineups(f.styleName(), f.roles.MaxRounds, f.roster); err != nil {
+			f.errMsg = err.Error()
+			return
+		}
 	}
 	if err := f.roles.Validate(f.styleName()); err != nil {
 		f.errMsg = err.Error()
@@ -309,6 +482,9 @@ func (f *roleForm) submit() {
 	result := f.roles
 	result.Reviewers = append([]orchestrate.Role(nil), f.roles.Reviewers...)
 	f.result = &result
+	if f.planning {
+		f.resultRoster = orchestrate.CloneLineups(f.roster)
+	}
 	f.finished = true
 }
 
@@ -353,6 +529,11 @@ func (f *roleForm) View(width int) string {
 			f.opts.maxRounds,
 		)))
 		b.WriteString("\n\n")
+	}
+
+	if f.planning {
+		f.renderPhases(&b, width)
+		b.WriteByte('\n')
 	}
 
 	workerLabel := "Worker"
@@ -440,6 +621,12 @@ func (f *roleForm) startHints() string {
 	if !f.single() {
 		parts = append(parts, hint("a", "add"), hint("d", "del"))
 	}
+	if f.planning && len(f.phases) > 1 {
+		parts = append(parts, hint("tab", "phase"))
+	}
+	if f.planning {
+		parts = append(parts, hint("A", "all phases"))
+	}
 	startLabel := "start"
 	if f.opts.resume != nil {
 		startLabel = "resume"
@@ -467,25 +654,27 @@ func (f *roleForm) renderResume(b *strings.Builder, width int) {
 	}
 }
 
-// renderPlan draws the next phase, its tasks, and the latest handoff.
+// renderPlan draws the selected phase, its tasks, and the latest handoff.
 func (f *roleForm) renderPlan(b *strings.Builder, width int) {
 	brief := f.opts.brief
+	phase := f.currentPhase()
 	b.WriteString(labelStyle.Render("Plan"))
 	b.WriteString(subtleStyle.Render(fmt.Sprintf(
 		"  %s · %d/%d tasks",
-		PhaseLabel(brief.Phase.Number, brief.Phase.Name),
+		PhaseLabel(phase.Number, phase.Name),
 		brief.Done,
 		brief.Total,
 	)))
 	b.WriteByte('\n')
-	start, end := planWindow(brief)
+	nextLine := f.nextTaskLine(phase)
+	start, end := planWindow(phase.Tasks, nextLine)
 	if start > 0 {
 		b.WriteString(subtleStyle.Render(fmt.Sprintf("  … %d earlier tasks", start)))
 		b.WriteByte('\n')
 	}
-	for _, task := range brief.Phase.Tasks[start:end] {
+	for _, task := range phase.Tasks[start:end] {
 		marker := "     "
-		if task.Line == brief.Next.Line {
+		if task.Line == nextLine {
 			marker = "next "
 		}
 		box := "[ ]"
@@ -494,7 +683,7 @@ func (f *roleForm) renderPlan(b *strings.Builder, width int) {
 		}
 		text := fit(task.Text, width-11)
 		switch {
-		case task.Line == brief.Next.Line:
+		case task.Line == nextLine:
 			b.WriteString(selectedStyle.Render("  " + marker + box + " " + text))
 		case task.Done:
 			b.WriteString(okStyle.Render("  " + marker + box + " " + text))
@@ -503,10 +692,10 @@ func (f *roleForm) renderPlan(b *strings.Builder, width int) {
 		}
 		b.WriteByte('\n')
 	}
-	if end < len(brief.Phase.Tasks) {
+	if end < len(phase.Tasks) {
 		b.WriteString(subtleStyle.Render(fmt.Sprintf(
 			"  … %d more tasks · --print shows the full plan",
-			len(brief.Phase.Tasks)-end,
+			len(phase.Tasks)-end,
 		)))
 		b.WriteByte('\n')
 	}
@@ -532,17 +721,88 @@ func (f *roleForm) renderPlan(b *strings.Builder, width int) {
 	}
 }
 
+// nextTaskLine is the first open task in a phase. The brief names it for the
+// run's starting phase; other phases use their own first open task.
+func (f *roleForm) nextTaskLine(phase change.Phase) int {
+	if f.opts.brief != nil && phase.Number == f.opts.brief.Phase.Number {
+		return f.opts.brief.Next.Line
+	}
+	for _, task := range phase.Tasks {
+		if !task.Done {
+			return task.Line
+		}
+	}
+	return 0
+}
+
+// renderPhases lists every phase the run will cover and its lineup.
+func (f *roleForm) renderPhases(b *strings.Builder, width int) {
+	b.WriteString(labelStyle.Render("Phases"))
+	b.WriteString(subtleStyle.Render(fmt.Sprintf("  %d/%d", f.phase+1, len(f.phases))))
+	b.WriteByte('\n')
+	const maxPhases = 6
+	start, end := windowRange(len(f.phases), f.phase, maxPhases)
+	if start > 0 {
+		b.WriteString(subtleStyle.Render(fmt.Sprintf("  ↑ %d more", start)))
+		b.WriteByte('\n')
+	}
+	for i := start; i < end; i++ {
+		phase := f.phases[i]
+		done, total := phaseCounts(phase)
+		lineup, _ := orchestrate.FindLineup(f.roster, phase.Number)
+		label := fit(fmt.Sprintf(
+			"%s  %d/%d tasks  %s",
+			PhaseLabel(phase.Number, phase.Name),
+			done,
+			total,
+			lineupLabel(lineup),
+		), width-4)
+		if i == f.phase {
+			b.WriteString(selectedStyle.Render("▸ " + label))
+		} else {
+			b.WriteString(valueStyle.Render("  " + label))
+		}
+		b.WriteByte('\n')
+	}
+	if end < len(f.phases) {
+		b.WriteString(subtleStyle.Render(fmt.Sprintf("  ↓ %d more", len(f.phases)-end)))
+		b.WriteByte('\n')
+	}
+}
+
+// lineupLabel renders a phase's agents compactly for the phase list.
+func lineupLabel(lineup orchestrate.PhaseLineup) string {
+	if lineup.Worker.Harness == "" {
+		return ""
+	}
+	parts := []string{lineup.Worker.String()}
+	for _, reviewer := range lineup.Reviewers {
+		parts = append(parts, reviewer.String())
+	}
+	return strings.Join(parts, " + ")
+}
+
+// phaseCounts returns a phase's task progress.
+func phaseCounts(phase change.Phase) (done, total int) {
+	total = len(phase.Tasks)
+	for _, task := range phase.Tasks {
+		if task.Done {
+			done++
+		}
+	}
+	return done, total
+}
+
 // planWindow keeps a long phase from pushing the lineup off screen. It shows
 // a window around the next task and leaves a note for the rest.
-func planWindow(brief *implement.Brief) (start, end int) {
+func planWindow(tasks []change.Task, nextLine int) (start, end int) {
 	const maxTasks = 12
-	tasks := brief.Phase.Tasks
 	if len(tasks) <= maxTasks {
 		return 0, len(tasks)
 	}
 	next := 0
 	for i, task := range tasks {
-		if task.Line == brief.Next.Line {
+		if task.Line == nextLine {
 			next = i
 			break
 		}
@@ -780,10 +1040,11 @@ func (e *roleEditor) replaceCatalog(catalog Catalog) {
 
 // harnessLabel marks a harness whose binary discovery did not find.
 func harnessLabel(choice HarnessChoice) string {
+	label := styledHarness(choice.Name)
 	if choice.Missing() {
-		return choice.Name + " (not installed)"
+		label += subtleStyle.Render(" (not installed)")
 	}
-	return choice.Name
+	return label
 }
 
 // Update handles navigation and the custom model input.
@@ -939,6 +1200,8 @@ func (e *roleEditor) View(width int) string {
 
 	modelLines := make([]string, 0, len(e.models))
 	start, end = windowRange(len(e.models), e.model, e.listRows())
+	showQuality := e.catalog.HasQuality()
+	showPrice := e.catalog.HasPrices()
 	if start > 0 {
 		modelLines = append(modelLines, subtleStyle.Render(fmt.Sprintf("  ↑ %d more", start)))
 	}
@@ -946,11 +1209,18 @@ func (e *roleEditor) View(width int) string {
 		choice := e.models[i]
 		label := styledModelChoice(choice)
 		if choice.Model == "custom" && e.role.Model != "" && !e.hasModel(e.role.Model) {
-			label = "custom model…  " + styledModel(e.role.Model)
+			label = "custom model…  " + styledModelNamed(
+				e.role.Model,
+				e.catalog.NameFor(e.harnesses[e.harness].Name, e.role.Model),
+			)
 		}
 		modelLines = append(
 			modelLines,
-			e.row(i == e.model, modelRowLabel(label, choice.Price, choice.Quality, width-4), e.focus == 1),
+			e.row(
+				i == e.model,
+				modelRowLabel(label, choice.Price, choice.Quality, width-4, showQuality, showPrice),
+				e.focus == 1,
+			),
 		)
 	}
 	if end < len(e.models) {

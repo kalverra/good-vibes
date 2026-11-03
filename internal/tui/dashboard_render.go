@@ -2,6 +2,7 @@ package tui
 
 import (
 	"fmt"
+	"strconv"
 	"strings"
 	"time"
 
@@ -24,49 +25,468 @@ func (m *dashModel) render() string {
 	var b strings.Builder
 	b.WriteString(m.renderHeader(width))
 	b.WriteByte('\n')
-	b.WriteString(m.renderPipeline(width))
-	b.WriteString("\n\n")
+	plan := m.renderPlan(width)
+	planLines := 0
+	if plan != "" {
+		planLines = strings.Count(plan, "\n") + 1
+		b.WriteString(plan)
+		b.WriteString("\n\n")
+	}
 	b.WriteString(m.renderAgents(width))
-	b.WriteString("\n")
-	b.WriteString(m.renderActivity(width))
+	b.WriteString("\n\n")
+	b.WriteString(m.renderActivity(width, planLines))
 	b.WriteString("\n")
 	b.WriteString(m.renderFooter(width))
 	return b.String()
 }
 
-// renderHeader draws the title and current position.
+// renderHeader draws one HUD line with the run's totals on the right.
 func (m *dashModel) renderHeader(width int) string {
-	left := titleStyle.Render("good-vibes implement") + "  " + valueStyle.Render(m.change)
-	right := subtleStyle.Render(m.mode)
-	if right != "" {
-		pad := width - lipgloss.Width(left) - lipgloss.Width(right)
-		if pad > 1 {
-			left += strings.Repeat(" ", pad) + right
+	left := titleStyle.Render("good-vibes implement") + " · " + valueStyle.Render(m.change)
+	if m.mode != "" {
+		left += subtleStyle.Render(" · " + m.mode)
+	}
+	right := subtleStyle.Render(m.runStats())
+	line := planLine(left, right, width)
+	if len(m.plan) == 0 {
+		if position := m.positionLine(); position != "" {
+			line += "\n" + subtleStyle.Render(fit(position, width))
 		}
 	}
-	line := lipgloss.NewStyle().MaxWidth(width).Render(left)
+	return line + "\n" + subtleStyle.Render(strings.Repeat("─", width))
+}
 
-	phase := ""
+// positionLine names the phase, task, and round when a run has no plan yet.
+func (m *dashModel) positionLine() string {
+	parts := make([]string, 0, 2)
 	if m.phase > 0 {
-		phase = PhaseLabel(m.phase, m.phaseName)
+		parts = append(parts, PhaseLabel(m.phase, m.phaseName))
 	}
 	position := fmt.Sprintf("task %d  round %d/%d", m.task, m.round, m.maxRounds)
 	if m.taskText != "" {
 		position += "  " + m.taskText
 	}
-	elapsed := m.now().Sub(m.started).Round(time.Second)
-	if m.finished {
-		elapsed = time.Duration(0)
+	if m.task > 0 {
+		parts = append(parts, position)
 	}
-	meta := subtleStyle.Render(strings.Join(nonEmpty(phase, position), "  ·  "))
-	if !m.finished {
-		meta += subtleStyle.Render("  ·  " + elapsed.String())
-	}
-	return line + "\n" + lipgloss.NewStyle().MaxWidth(width).Render(meta)
+	return strings.Join(parts, "  ·  ")
 }
 
-// renderPipeline draws the worker to approved handoff line.
-func (m *dashModel) renderPipeline(width int) string {
+// runStats is the global tasks, spend, and time cluster.
+func (m *dashModel) runStats() string {
+	parts := make([]string, 0, 3)
+	done, total := m.planProgress()
+	if total > 0 {
+		parts = append(parts, fmt.Sprintf("Tasks: %d/%d", done, total))
+	}
+	if cost, ok := m.runCost(); ok {
+		parts = append(parts, "Cost: "+formatPlanCost(cost))
+	}
+	elapsed := m.now().Sub(m.started).Round(time.Second)
+	if !m.finished {
+		parts = append(parts, "⏱ "+formatPlanDuration(elapsed))
+	}
+	return strings.Join(parts, "  │  ")
+}
+
+// planProgress counts finished tasks across the whole plan.
+func (m *dashModel) planProgress() (done, total int) {
+	for _, phase := range m.plan {
+		total += len(phase.Tasks)
+		for i, task := range phase.Tasks {
+			if m.taskDone(phase, i+1, task) {
+				done++
+			}
+		}
+	}
+	return done, total
+}
+
+// runCost adds every task's spend, preferring live stats over saved totals.
+func (m *dashModel) runCost() (float64, bool) {
+	if len(m.plan) > 0 {
+		var cost float64
+		hasCost := false
+		for _, phase := range m.plan {
+			for i, task := range phase.Tasks {
+				current := phase.Number == m.phase && i+1 == m.task
+				_, taskCost, _, taskHas := m.taskTotals(phase, i+1, task, current)
+				if taskHas {
+					cost += taskCost
+					hasCost = true
+				}
+			}
+		}
+		if hasCost {
+			return cost, true
+		}
+	}
+	var cost float64
+	hasCost := false
+	for _, agent := range m.agents {
+		if agent.hasCost {
+			cost += agent.cost
+			hasCost = true
+		}
+	}
+	return cost, hasCost
+}
+
+// renderPlan draws the phases around the run's position. Finished phases fold
+// to one line, the current phase opens into its tasks, and future phases stay
+// one line each.
+func (m *dashModel) renderPlan(width int) string {
+	if len(m.plan) == 0 {
+		return ""
+	}
+	// Keep task rows readable on an ultrawide terminal. The status column
+	// stays near the text instead of drifting to the far right.
+	width = min(width, 100)
+	current := m.currentPhaseIndex()
+	start, end := windowRange(len(m.plan), current, m.planPhaseLimit())
+	var b strings.Builder
+	if start > 0 {
+		b.WriteString(subtleStyle.Render(fmt.Sprintf("  ↑ %d earlier phases", start)))
+		b.WriteByte('\n')
+	}
+	for i := start; i < end; i++ {
+		b.WriteString(m.renderPhaseLine(m.plan[i], i == current, width))
+		b.WriteByte('\n')
+		if i == current {
+			b.WriteString(m.renderPhaseTasks(m.plan[i], width))
+		}
+	}
+	if end < len(m.plan) {
+		b.WriteString(subtleStyle.Render(fmt.Sprintf("  ↓ %d later phases", len(m.plan)-end)))
+		b.WriteByte('\n')
+	}
+	return strings.TrimRight(b.String(), "\n")
+}
+
+// currentPhaseIndex finds the run's phase in the plan, or -1 when the plan is
+// stale enough to no longer name it.
+func (m *dashModel) currentPhaseIndex() int {
+	for i, phase := range m.plan {
+		if phase.Number == m.phase {
+			return i
+		}
+	}
+	return -1
+}
+
+// planPhaseLimit keeps the plan from crowding out the rest of the frame.
+func (m *dashModel) planPhaseLimit() int {
+	if m.height <= 0 {
+		return 6
+	}
+	return min(max(m.height/6, 3), 8)
+}
+
+// planTaskLimit keeps a long phase readable.
+func (m *dashModel) planTaskLimit() int {
+	if m.height <= 0 {
+		return 8
+	}
+	return min(max(m.height/5, 4), 12)
+}
+
+// renderPhaseLine draws one phase and its totals.
+func (m *dashModel) renderPhaseLine(phase orchestrate.PlanPhase, current bool, width int) string {
+	done, total := m.phaseCount(phase)
+	marker := "  "
+	style := subtleStyle
+	switch {
+	case current:
+		marker = "▸ "
+		style = selectedStyle
+	case phase.Number < m.phase:
+		marker = "✓ "
+		style = okStyle
+	}
+	count := "(" + taskCount(total) + ")"
+	switch {
+	case current:
+		count = fmt.Sprintf("(%d/%d tasks)", done, total)
+	case phase.Number < m.phase && done == total:
+		count = "(" + taskCount(total) + " complete)"
+	case phase.Number < m.phase:
+		count = fmt.Sprintf("(%d/%d tasks)", done, total)
+	}
+	left := marker + PhaseLabel(phase.Number, phase.Name) + "  " + count
+	right := m.phaseCluster(phase, current)
+	return style.Render(planLine(left, right, width))
+}
+
+// phaseCluster renders a phase's saved or live spend and time.
+func (m *dashModel) phaseCluster(phase orchestrate.PlanPhase, current bool) string {
+	if !current && phase.Number > m.phase {
+		return ""
+	}
+	duration, cost, hasTime, hasCost := m.phaseTotals(phase, current)
+	if !current && !hasTime && !hasCost {
+		return ""
+	}
+	parts := make([]string, 0, 2)
+	switch {
+	case hasCost:
+		parts = append(parts, formatPlanCost(cost))
+	case current:
+		parts = append(parts, "$—")
+	}
+	switch {
+	case hasTime:
+		parts = append(parts, formatPlanDuration(duration))
+	case current:
+		parts = append(parts, "0s")
+	}
+	return strings.Join(parts, " | ")
+}
+
+// phaseTotals adds the task totals in a phase. A local stat wins over the
+// checkpoint totals in the plan.
+func (m *dashModel) phaseTotals(phase orchestrate.PlanPhase, current bool) (time.Duration, float64, bool, bool) {
+	var duration time.Duration
+	var cost float64
+	var hasTime, hasCost bool
+	for i, task := range phase.Tasks {
+		index := i + 1
+		live := current && index == m.task
+		stat := m.taskStats[taskKey{phase.Number, index}]
+		if stat != nil {
+			if !stat.done && !live {
+				continue
+			}
+			if value, ok := m.statDuration(stat, live && !stat.done); ok {
+				duration += value
+				hasTime = true
+			}
+			if stat.hasCost {
+				cost += stat.cost
+				hasCost = true
+			}
+			continue
+		}
+		if task.Duration > 0 {
+			duration += task.Duration
+			hasTime = true
+		}
+		if task.HasCost {
+			cost += task.CostUSD
+			hasCost = true
+		}
+	}
+	return duration, cost, hasTime, hasCost
+}
+
+// renderPhaseTasks draws the current phase's tasks with a window around the
+// running task.
+func (m *dashModel) renderPhaseTasks(phase orchestrate.PlanPhase, width int) string {
+	cursor := -1
+	if phase.Number == m.phase {
+		cursor = m.task - 1
+	}
+	start, end := windowRange(len(phase.Tasks), cursor, m.planTaskLimit())
+	var b strings.Builder
+	if start > 0 {
+		b.WriteString(subtleStyle.Render(fmt.Sprintf("    … %d earlier tasks", start)))
+		b.WriteByte('\n')
+	}
+	for i := start; i < end; i++ {
+		b.WriteString(m.renderTaskLine(phase, i+1, phase.Tasks[i], width))
+		b.WriteByte('\n')
+	}
+	if end < len(phase.Tasks) {
+		b.WriteString(subtleStyle.Render(fmt.Sprintf(
+			"    … %d more tasks", len(phase.Tasks)-end,
+		)))
+		b.WriteByte('\n')
+	}
+	return b.String()
+}
+
+// taskStatusWidth keeps every task state in one right-aligned column.
+const taskStatusWidth = 13
+
+// renderTaskLine draws one task, its status, and its totals. A long task wraps
+// under its own text instead of running past the status column.
+func (m *dashModel) renderTaskLine(
+	phase orchestrate.PlanPhase,
+	index int,
+	task orchestrate.PlanTask,
+	width int,
+) string {
+	current := phase.Number == m.phase && index == m.task
+	done := m.taskDone(phase, index, task)
+	status, statusStyle := m.taskStatus(done, current)
+	statusCell := taskStatusCell(statusStyle.Render(status), taskStatusWidth)
+
+	right := ""
+	if done || current {
+		duration, cost, hasTime, hasCost := m.taskTotals(phase, index, task, current)
+		parts := make([]string, 0, 2)
+		switch {
+		case hasCost:
+			parts = append(parts, formatPlanCost(cost))
+		case current:
+			parts = append(parts, "$—")
+		}
+		switch {
+		case hasTime:
+			parts = append(parts, formatPlanDuration(duration))
+		case current:
+			parts = append(parts, "0s")
+		}
+		right = subtleStyle.Render(strings.Join(parts, " | "))
+	}
+	rightCluster := statusCell
+	if right != "" {
+		rightCluster = right + "  " + statusCell
+	}
+
+	prefix := fmt.Sprintf("    %d. ", index)
+	room := width - lipgloss.Width(prefix) - lipgloss.Width(rightCluster) - 2
+	wrapped := wrapInline(task.Text, max(room, 12))
+	if len(wrapped) == 0 {
+		wrapped = []string{""}
+	}
+	indent := strings.Repeat(" ", lipgloss.Width(prefix))
+	lines := make([]string, 0, len(wrapped)+1)
+	lines = append(lines, planLine(valueStyle.Render(prefix)+wrapped[0], rightCluster, width))
+	for _, line := range wrapped[1:] {
+		lines = append(lines, fit(indent+line, width))
+	}
+	if current && !done {
+		lines = append(lines, m.pipelineLine(indent, width))
+	}
+	return strings.Join(lines, "\n")
+}
+
+// taskStatusCell right-aligns a styled state inside a fixed column.
+func taskStatusCell(status string, width int) string {
+	pad := max(width-lipgloss.Width(status), 0)
+	return strings.Repeat(" ", pad) + status
+}
+
+// taskDone reports whether a task is finished.
+func (m *dashModel) taskDone(phase orchestrate.PlanPhase, index int, task orchestrate.PlanTask) bool {
+	if stat := m.taskStats[taskKey{phase.Number, index}]; stat != nil && stat.done {
+		return true
+	}
+	if task.Done {
+		return true
+	}
+	if phase.Number < m.phase {
+		return true
+	}
+	if phase.Number == m.phase && index < m.task {
+		return true
+	}
+	return m.finished && !m.stopped && phase.Number == m.phase && index <= m.task
+}
+
+// taskTotals returns a task's time and spend, preferring a live stat over the
+// totals saved in the plan.
+func (m *dashModel) taskTotals(
+	phase orchestrate.PlanPhase,
+	index int,
+	task orchestrate.PlanTask,
+	current bool,
+) (time.Duration, float64, bool, bool) {
+	stat := m.taskStats[taskKey{phase.Number, index}]
+	if stat == nil {
+		return task.Duration, task.CostUSD, task.Duration > 0, task.HasCost
+	}
+	duration, hasTime := m.statDuration(stat, current && index == m.task && !stat.done)
+	return duration, stat.cost, hasTime, stat.hasCost
+}
+
+// statDuration returns a task's elapsed time, adding the live segment when it
+// is still running.
+func (m *dashModel) statDuration(stat *taskStat, live bool) (time.Duration, bool) {
+	if stat == nil {
+		return 0, false
+	}
+	if live && !stat.started.IsZero() {
+		elapsed := max(m.now().Sub(stat.started), 0)
+		return stat.duration + elapsed, true
+	}
+	if stat.done || stat.duration > 0 {
+		return stat.duration, true
+	}
+	return 0, false
+}
+
+// taskStatus labels a task and styles it.
+func (m *dashModel) taskStatus(done, current bool) (string, lipgloss.Style) {
+	switch {
+	case done:
+		return "✓ complete", okStyle
+	case current && m.stopped:
+		return "! stopped", failStyle
+	case current:
+		return spinnerFrame(m.frame) + " working", selectedStyle
+	default:
+		return "○ waiting", subtleStyle
+	}
+}
+
+// taskCount renders a task count with the right singular or plural noun.
+func taskCount(count int) string {
+	if count == 1 {
+		return "1 task"
+	}
+	return fmt.Sprintf("%d tasks", count)
+}
+
+// phaseCount returns a phase's task progress.
+func (m *dashModel) phaseCount(phase orchestrate.PlanPhase) (done, total int) {
+	total = len(phase.Tasks)
+	for i, task := range phase.Tasks {
+		if m.taskDone(phase, i+1, task) {
+			done++
+		}
+	}
+	return done, total
+}
+
+// planLine right-aligns a totals cluster and fits the line to the frame.
+func planLine(left, right string, width int) string {
+	if right == "" {
+		return fit(left, width)
+	}
+	room := width - lipgloss.Width(right) - 1
+	if room < 1 {
+		return fit(left+" "+right, width)
+	}
+	left = fit(left, room)
+	gap := max(width-lipgloss.Width(left)-lipgloss.Width(right), 1)
+	return left + strings.Repeat(" ", gap) + right
+}
+
+// formatPlanDuration renders a task or phase time the way the run log does.
+func formatPlanDuration(d time.Duration) string {
+	if d < 0 {
+		d = 0
+	}
+	d = d.Round(time.Second)
+	switch {
+	case d < time.Minute:
+		return fmt.Sprintf("%ds", int(d.Seconds()))
+	case d < time.Hour:
+		return fmt.Sprintf("%dm%ds", int(d/time.Minute), int((d%time.Minute)/time.Second))
+	default:
+		return fmt.Sprintf("%dh%dm", int(d/time.Hour), int((d%time.Hour)/time.Minute))
+	}
+}
+
+// pipelineLine draws the worker to approved handoff beneath the active task.
+func (m *dashModel) pipelineLine(indent string, width int) string {
+	header := "└─ Pipeline"
+	if m.maxRounds > 1 {
+		header += fmt.Sprintf(" (Round %d/%d)", max(m.round, 1), m.maxRounds)
+	}
+	header += ": "
+
 	chips := []string{
 		m.chip("worker", m.stageState(stageWorker), "◉"),
 		m.chip("verify", m.verifyState(), "✓"),
@@ -74,44 +494,44 @@ func (m *dashModel) renderPipeline(width int) string {
 		m.chip("approved", m.approvedState(), "★"),
 	}
 	var b strings.Builder
+	b.WriteString(indent)
+	b.WriteString(subtleStyle.Render(header))
 	for i, chip := range chips {
 		if i > 0 {
 			b.WriteString(m.connector(i - 1))
 		}
 		b.WriteString(chip)
 	}
-	line := b.String()
-	if lipgloss.Width(line) > width {
-		line = lipgloss.NewStyle().MaxWidth(width).Render(line)
-	}
-	return line
+	return fit(b.String(), width)
 }
 
 // connector draws one pipeline arrow, animating when a packet is passing.
 func (m *dashModel) connector(index int) string {
-	base := subtleStyle.Render(" ──▶ ")
+	base := subtleStyle.Render(" ──▸ ")
 	if m.passing != index {
 		return base
 	}
-	frames := []string{" ◆──▶ ", " ─◆─▶ ", " ──◆▶ ", " ──▶◆ "}
+	frames := []string{" ◆──▸ ", " ─◆─▸ ", " ──◆▸ ", " ──▸◆ "}
 	frame := int(m.now().Sub(m.passingAt)/(120*time.Millisecond)) % len(frames)
 	return barStyle.Render(frames[frame])
 }
 
-// chip renders one pipeline stage.
+// chip renders one pipeline stage as a bracket node.
 func (m *dashModel) chip(label string, state chipState, icon string) string {
 	switch state {
 	case chipActive:
 		icon = spinnerFrame(m.frame)
-		return selectedStyle.Render(icon + " " + label)
+		return selectedStyle.Render("[" + icon + " " + label + "]")
 	case chipDone:
-		return okStyle.Render("✓ " + label)
+		return okStyle.Render("[✓ " + label + "]")
 	case chipFailed:
-		return failStyle.Render("✗ " + label)
+		return failStyle.Render("[✗ " + label + "]")
+	case chipChanges:
+		return warnStyle.Render("[↺ changes requested]")
 	case chipWaiting:
-		return warnStyle.Render(icon + " " + label)
+		return warnStyle.Render("[" + icon + " " + label + "]")
 	default:
-		return subtleStyle.Render("○ " + label)
+		return subtleStyle.Render("[○ " + label + "]")
 	}
 }
 
@@ -124,6 +544,7 @@ const (
 	chipDone
 	chipFailed
 	chipWaiting
+	chipChanges
 )
 
 // stageState maps the current stage to the worker/approved chip.
@@ -165,6 +586,9 @@ func (m *dashModel) verifyState() chipState {
 func (m *dashModel) reviewState() chipState {
 	if m.stopped {
 		return chipFailed
+	}
+	if m.changesRequested && m.stage < stageReview {
+		return chipChanges
 	}
 	if len(m.agents) < 2 {
 		if m.stage >= stageReview {
@@ -217,25 +641,33 @@ func (m *dashModel) renderAgents(width int) string {
 		extra = len(agents) - maxCards + 1
 		agents = agents[:maxCards-1]
 	}
-	cardWidth := (width - 2*(len(agents)-1)) / max(len(agents), 1)
+	cardCount := len(agents)
+	if extra > 0 {
+		cardCount++
+	}
+	cardWidth := (width - 2*(cardCount-1)) / max(cardCount, 1)
 	cardWidth = min(max(cardWidth, 18), 44)
 	cards := make([]string, 0, len(agents)+1)
 	for _, agent := range agents {
 		cards = append(cards, m.renderCard(agent, cardWidth))
 	}
 	if extra > 0 {
-		cards = append(cards, idleStyle.Width(cardWidth).Render(
-			subtleStyle.Render(fmt.Sprintf("+%d more", extra)),
-		))
+		cards = append(cards, m.renderMoreCard(extra, cardWidth))
 	}
 	return lipgloss.JoinHorizontal(lipgloss.Top, cards...)
 }
 
-// renderCard draws one agent.
+// cardBodyHeight keeps every card in the row the same height.
+const cardBodyHeight = 4
+
+// renderCard draws one agent. The name and selection hotkey sit in the top
+// border so the body stays free for live state.
 func (m *dashModel) renderCard(agent agentCard, width int) string {
 	style := idleStyle
+	borderColor := colorLine
 	if agent.state == orchestrate.AgentWorking {
 		style = focusStyle
+		borderColor = colorCyan
 	}
 	name := RoleLabel(agent.role)
 	if len(m.agents) > 1 {
@@ -245,15 +677,134 @@ func (m *dashModel) renderCard(agent agentCard, width int) string {
 			name = fmt.Sprintf("reviewer %d · %s", agent.index, name)
 		}
 	}
-	status := m.agentStatus(agent)
-	body := labelStyle.Render(fit(name, width-4)) + "\n" + status
-	if agent.detail != "" {
-		body += "\n" + subtleStyle.Render(fit(agent.detail, width-4))
+	title := fmt.Sprintf("[%d] %s", agent.index+1, name)
+	rendered := style.Width(width).Height(cardBodyHeight).Render(m.cardBody(agent, width))
+	lines := strings.Split(rendered, "\n")
+	if len(lines) > 0 {
+		top := cardTop(title, width)
+		lines[0] = lipgloss.NewStyle().Foreground(borderColor).Render(top)
 	}
-	if agent.blockers > 0 || agent.nits > 0 {
-		body += "\n" + subtleStyle.Render(fmt.Sprintf("%d blocker(s) · %d nit(s)", agent.blockers, agent.nits))
+	return strings.Join(lines, "\n")
+}
+
+// renderMoreCard stands in for agents hidden by the card limit.
+func (m *dashModel) renderMoreCard(extra, width int) string {
+	rendered := idleStyle.Width(width).Height(cardBodyHeight).Render(
+		subtleStyle.Render(fmt.Sprintf("+%d more", extra)),
+	)
+	lines := strings.Split(rendered, "\n")
+	if len(lines) > 0 {
+		top := cardTop(fmt.Sprintf("[+%d]", extra), width)
+		lines[0] = lipgloss.NewStyle().Foreground(colorLine).Render(top)
 	}
-	return style.Width(width).Render(body)
+	return strings.Join(lines, "\n")
+}
+
+// cardBody fills the four content lines shared by every card.
+func (m *dashModel) cardBody(agent agentCard, width int) string {
+	room := max(width-4, 1)
+	lines := make([]string, 0, cardBodyHeight)
+	lines = append(lines, fit(m.agentStatus(agent), room))
+	lines = append(lines, subtleStyle.Render(fit(m.usageLine(agent), room)))
+
+	action := ""
+	switch {
+	case agent.state == orchestrate.AgentWorking && agent.doing != "":
+		action = "▸ " + stripWorktreeRoot(agent.doing, m.worktree)
+	case agent.index > 0 && agent.lastVerdict != "":
+		action = agent.lastVerdict
+	case agent.doing != "":
+		action = "▸ " + stripWorktreeRoot(agent.doing, m.worktree)
+	case agent.detail != "":
+		action = stripWorktreeRoot(agent.detail, m.worktree)
+	}
+	lines = append(lines, subtleStyle.Render(fit(action, room)))
+
+	extra := ""
+	switch {
+	case agent.blockers > 0 || agent.nits > 0:
+		extra = fmt.Sprintf("%d blocker(s) · %d nit(s)", agent.blockers, agent.nits)
+	case agent.index > 0 && agent.reviews > 0:
+		extra = fmt.Sprintf("Reviewed %d · %d approved", agent.reviews, agent.approvals)
+	}
+	lines = append(lines, subtleStyle.Render(fit(extra, room)))
+	for len(lines) < cardBodyHeight {
+		lines = append(lines, "")
+	}
+	return strings.Join(lines[:cardBodyHeight], "\n")
+}
+
+// cardTop draws a top border with the card's name and hotkey inside it.
+func cardTop(title string, width int) string {
+	label := fit(" "+title+" ", max(width-3, 1))
+	fill := max(width-3-lipgloss.Width(label), 0)
+	return "╭─" + label + strings.Repeat("─", fill) + "╮"
+}
+
+// usageLine formats an agent's token, cost, and speed totals.
+func (m *dashModel) usageLine(agent agentCard) string {
+	if !agent.hasUsage {
+		return ""
+	}
+	tokens := formatTokens(agent.tokensIn+agent.tokensOut) + " tok"
+	cost := "$—"
+	if agent.hasCost {
+		cost = formatCost(agent.cost)
+	}
+	return tokens + " · " + cost + " · " + formatSpeed(m.agentSpeed(agent))
+}
+
+// agentSpeed is output tokens per second of time spent working. Completed
+// turns keep their duration; a working turn adds its elapsed time.
+func (m *dashModel) agentSpeed(agent agentCard) float64 {
+	seconds := agent.active.Seconds()
+	if agent.state == orchestrate.AgentWorking && !agent.started.IsZero() {
+		seconds += m.now().Sub(agent.started).Seconds()
+	}
+	if seconds <= 0 {
+		return 0
+	}
+	return float64(agent.tokensOut) / seconds
+}
+
+// formatTokens shortens a token count for a card.
+func formatTokens(tokens int) string {
+	switch {
+	case tokens >= 1_000_000:
+		return fmt.Sprintf("%.1fM", float64(tokens)/1_000_000)
+	case tokens >= 10_000:
+		return fmt.Sprintf("%.0fk", float64(tokens)/1_000)
+	case tokens >= 1_000:
+		return fmt.Sprintf("%.1fk", float64(tokens)/1_000)
+	default:
+		return strconv.Itoa(tokens)
+	}
+}
+
+// formatCost keeps small per-turn costs visible.
+func formatCost(cost float64) string {
+	switch {
+	case cost >= 1:
+		return fmt.Sprintf("$%.2f", cost)
+	case cost >= 0.01:
+		return fmt.Sprintf("$%.3f", cost)
+	default:
+		return fmt.Sprintf("$%.4f", cost)
+	}
+}
+
+// formatPlanCost keeps task and phase totals at cents, with more detail only
+// for very small spends.
+func formatPlanCost(cost float64) string {
+	if cost >= 0.01 {
+		return fmt.Sprintf("$%.2f", cost)
+	}
+	return fmt.Sprintf("$%.4f", cost)
+}
+
+// formatSpeed renders whole output tokens per second.
+func formatSpeed(speed float64) string {
+	return fmt.Sprintf("%.0f tok/s", speed)
 }
 
 // agentStatus renders the spinner and state for one agent.
@@ -261,7 +812,7 @@ func (m *dashModel) agentStatus(agent agentCard) string {
 	switch agent.state {
 	case orchestrate.AgentWorking:
 		elapsed := m.now().Sub(agent.started).Round(time.Second)
-		return selectedStyle.Render(spinnerFrame(m.frame)+" working ") + subtleStyle.Render(elapsed.String())
+		return selectedStyle.Render(spinnerFrame(m.frame)+" working") + subtleStyle.Render(" "+elapsed.String())
 	case orchestrate.AgentPassed:
 		return okStyle.Render("✓ passed")
 	case orchestrate.AgentFailed:
@@ -273,19 +824,23 @@ func (m *dashModel) agentStatus(agent agentCard) string {
 	}
 }
 
-// renderActivity draws the tail of runner and harness output.
-func (m *dashModel) renderActivity(width int) string {
+// renderActivity draws the tail of runner and harness output under a divider.
+func (m *dashModel) renderActivity(width, planLines int) string {
 	limit := 6
 	if m.height > 0 {
-		limit = max(m.height-18, 3)
+		limit = max(m.height-18-planLines, 3)
 		limit = min(limit, 10)
 	}
 	lines := m.logs
 	if len(lines) > limit {
 		lines = lines[len(lines)-limit:]
 	}
+	right := ""
+	if len(m.logs) > limit {
+		right = fmt.Sprintf("last %d of %d", limit, len(m.logs))
+	}
 	var b strings.Builder
-	b.WriteString(subtleStyle.Render("activity"))
+	b.WriteString(activityDivider("activity", right, width))
 	b.WriteByte('\n')
 	if len(lines) == 0 {
 		b.WriteString(subtleStyle.Render("  waiting for the first turn"))
@@ -293,13 +848,36 @@ func (m *dashModel) renderActivity(width int) string {
 		return b.String()
 	}
 	for _, line := range lines {
+		text := stripWorktreeRoot(line.text, m.worktree)
+		if line.count > 1 {
+			text = fmt.Sprintf("%s ×%d", text, line.count)
+		}
 		prefix := subtleStyle.Render(line.at.Format("15:04:05") + " ")
 		tag := labelStyle.Render(fit(line.role, 10))
-		text := subtleStyle.Render(fit(line.text, width-18))
-		b.WriteString(prefix + tag + " " + text)
+		body := activityNote(line.kind, fit(text, max(width-20, 8)))
+		b.WriteString(prefix + tag + " " + body)
 		b.WriteByte('\n')
 	}
 	return b.String()
+}
+
+// activityDivider frames the log with a label and a scroll position.
+func activityDivider(label, right string, width int) string {
+	left := "── " + label + " "
+	fill := width - lipgloss.Width(left) - 2
+	if right != "" {
+		fill = width - lipgloss.Width(left) - lipgloss.Width(right) - 4
+	}
+	if fill < 2 {
+		return subtleStyle.Render(fit(left+right, width))
+	}
+	line := left + strings.Repeat("─", fill)
+	if right != "" {
+		line += " " + right + " ──"
+	} else {
+		line += "──"
+	}
+	return subtleStyle.Render(fit(line, width))
 }
 
 // renderFooter draws the keys and the stop reason.
@@ -318,7 +896,18 @@ func (m *dashModel) renderFooter(width int) string {
 		b.WriteString(okStyle.Render("press any key to close"))
 	} else {
 		b.WriteString(hint("ctrl+c", "quit"))
-		b.WriteString(hintStyle.Render("  ·  agents are editable at each phase boundary"))
+		if m.opts.OpenSession != nil {
+			b.WriteString(hintStyle.Render("  ·  "))
+			b.WriteString(hint("a", "attach"))
+			b.WriteString(hintStyle.Render(" / "))
+			b.WriteString(hint("1-9", "agent"))
+		}
+		switch {
+		case m.opts.PickPhases:
+			b.WriteString(hintStyle.Render("  ·  agents are editable at each phase boundary"))
+		case len(m.opts.Roster) > 0:
+			b.WriteString(hintStyle.Render("  ·  agents follow the saved phase roster"))
+		}
 	}
 	b.WriteByte('\n')
 	return b.String()
@@ -328,17 +917,6 @@ func (m *dashModel) renderFooter(width int) string {
 func spinnerFrame(frame int) string {
 	frames := []string{"⠋", "⠙", "⠹", "⠸", "⠼", "⠴", "⠦", "⠧", "⠇", "⠏"}
 	return frames[frame%len(frames)]
-}
-
-// nonEmpty drops empty strings from a list.
-func nonEmpty(values ...string) []string {
-	out := make([]string, 0, len(values))
-	for _, value := range values {
-		if value != "" {
-			out = append(out, value)
-		}
-	}
-	return out
 }
 
 // fit truncates text to a display width. ANSI styling is preserved when the

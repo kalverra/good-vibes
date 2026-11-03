@@ -1,6 +1,11 @@
 package harness
 
-import "context"
+import (
+	"context"
+	"fmt"
+	"os/exec"
+	"strings"
+)
 
 // agyAdapter runs Antigravity. Interactive sessions use `-i`; batch sessions
 // use `-p` and print JSON.
@@ -27,12 +32,41 @@ func (agyAdapter) Start(req Request) (Command, error) {
 	return Command{Bin: "agy", Args: agyArgs(req, "")}, nil
 }
 
+// Models asks Antigravity for its model slugs. Each row pairs a slug with a
+// display name, separated by a tab; progress and diagnostics go to stderr.
+func (agyAdapter) Models(ctx context.Context) ([]string, error) {
+	out, err := exec.CommandContext(ctx, "agy", "models").Output()
+	if err != nil {
+		return nil, fmt.Errorf("list agy models: %w", err)
+	}
+	return parseAgyModels(string(out)), nil
+}
+
+// parseAgyModels keeps the slug from each `agy models` row. A row without a
+// tab is progress text or a header, not a model, so it is skipped.
+func parseAgyModels(output string) []string {
+	var models []string
+	seen := map[string]bool{}
+	for line := range strings.SplitSeq(output, "\n") {
+		slug, _, ok := strings.Cut(line, "\t")
+		slug = strings.TrimSpace(slug)
+		if !ok || slug == "" || seen[slug] {
+			continue
+		}
+		seen[slug] = true
+		models = append(models, slug)
+	}
+	return models
+}
+
 // agyArgs builds the argv for a session. An empty interactive prompt starts
 // the UI without submitting a turn.
 func agyArgs(req Request, prompt string) []string {
 	args := make([]string, 0, 10)
 	if req.Mode == Batch {
-		args = append(args, "-p", "--output-format", "json")
+		// --print takes the next argument as its prompt, so the output format
+		// must come first and the prompt must be attached with "=".
+		args = append(args, "--output-format", "stream-json")
 	} else if prompt != "" {
 		args = append(args, "--prompt-interactive")
 	}
@@ -44,7 +78,11 @@ func agyArgs(req Request, prompt string) []string {
 	}
 	args = append(args, agyPermissionArgs(req.Permissions)...)
 	if prompt != "" {
-		args = append(args, prompt)
+		if req.Mode == Batch {
+			args = append(args, "-p="+prompt)
+		} else {
+			args = append(args, prompt)
+		}
 	}
 	return args
 }

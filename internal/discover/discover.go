@@ -21,6 +21,9 @@ const (
 	CacheTTL = 24 * time.Hour
 	// DefaultTimeout bounds one harness's model listing.
 	DefaultTimeout = 5 * time.Second
+	// CacheVersion marks the cached discovery shape and the built-in model
+	// lists. Bump it whenever either changes so an old cache is ignored once.
+	CacheVersion = 2
 )
 
 // HarnessInfo is what discovery learned about one harness.
@@ -79,6 +82,9 @@ func Cached(opts Options) (infos []HarnessInfo, fresh bool) {
 	}
 	var cache cacheFile
 	if err := json.Unmarshal(data, &cache); err != nil || cache.FetchedAt.IsZero() {
+		return nil, false
+	}
+	if cache.Version != CacheVersion {
 		return nil, false
 	}
 	if len(cache.Harnesses) == 0 {
@@ -160,6 +166,7 @@ func listModels(
 
 // cacheFile is the JSON shape of the discovery cache.
 type cacheFile struct {
+	Version   int           `json:"version"`
 	FetchedAt time.Time     `json:"fetched_at"`
 	Harnesses []HarnessInfo `json:"harnesses"`
 }
@@ -170,7 +177,11 @@ func writeCache(opts Options, infos []HarnessInfo) {
 	if opts.CachePath == "" {
 		return
 	}
-	encoded, err := json.Marshal(cacheFile{FetchedAt: opts.Now(), Harnesses: infos})
+	encoded, err := json.Marshal(cacheFile{
+		Version:   CacheVersion,
+		FetchedAt: opts.Now(),
+		Harnesses: infos,
+	})
 	if err != nil {
 		return
 	}

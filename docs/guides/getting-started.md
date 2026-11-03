@@ -5,7 +5,7 @@ type: guide
 summary: Set up good-vibes in a repo and take a change from proposal to ADR.
 tags: [flow, setup]
 sources: ["internal/cli/init.go", "internal/templates/*.go"]
-last_verified: 2026-11-01
+last_verified: 2026-11-02
 ---
 
 # Getting started
@@ -27,7 +27,7 @@ the sense that it never changes how the repo builds.
    good-vibes init --harness claude
    ```
 
-   That writes `good-vibes.toml`, `rumdl.toml`, `AGENTS.md`, the four skills under `.agents/skills/`, symlinks into
+   That writes `good-vibes.toml`, `rumdl.toml`, `AGENTS.md`, the skills under `.agents/skills/`, symlinks into
    `.claude/skills/`, and the `changes/` and `docs/` folders. Existing files are skipped unless you pass `--force`. Add
    `--site mkdocs` or `--site starlight` to write a GitHub Pages site; see [publish the docs site](docs-site.md). To
    check changes on every commit and push, print a hook snippet; see [git hooks](git-hooks.md).

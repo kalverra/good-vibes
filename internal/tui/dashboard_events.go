@@ -5,6 +5,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/kalverra/good-vibes/internal/harness"
 	"github.com/kalverra/good-vibes/internal/orchestrate"
 )
 
@@ -21,10 +22,17 @@ func (m *dashModel) apply(event orchestrate.Event) {
 		m.applyTask(event)
 	case orchestrate.EventHandoffStart, orchestrate.EventHandoffDone:
 		m.applyHandoff(event)
+	case orchestrate.EventSession:
+		m.applySession(event)
+	case orchestrate.EventUsage:
+		m.applyUsage(event)
 	case orchestrate.EventStopped, orchestrate.EventDone:
 		m.applyFinish(event)
 	case orchestrate.EventLog:
-		m.pushLog(event.Detail, event.Log)
+		m.pushNote(event.Detail, event.Note, event.Log)
+		if !event.AgentRole.IsZero() {
+			m.setDoing(event.Agent, event.Log)
+		}
 	}
 }
 
@@ -54,6 +62,12 @@ func (m *dashModel) applyPosition(event orchestrate.Event) {
 	if event.MaxRounds != 0 {
 		m.maxRounds = event.MaxRounds
 	}
+	if event.Plan != nil {
+		m.plan = event.Plan
+	}
+	if event.Kind == orchestrate.EventRunStarted && event.Detail != "" {
+		m.worktree = event.Detail
+	}
 	if !event.Roles.Worker.IsZero() {
 		reset := event.Kind == orchestrate.EventPhaseStarted ||
 			event.Kind == orchestrate.EventRoles ||
@@ -78,11 +92,14 @@ func (m *dashModel) applyLineup(event orchestrate.Event) {
 func (m *dashModel) applyTask(event orchestrate.Event) {
 	switch event.Kind {
 	case orchestrate.EventTaskStarted:
+		m.beginTaskStat()
 		m.resetAgents()
 		m.stage = stageWorker
 		m.verify = ""
+		m.changesRequested = false
 		m.passing = -1
 	case orchestrate.EventWorkerStarted:
+		m.ensureTaskStat()
 		m.setAgent(event.Agent, orchestrate.AgentWorking, event.Detail)
 		m.stage = stageWorker
 		m.passing = -1
@@ -90,25 +107,30 @@ func (m *dashModel) applyTask(event orchestrate.Event) {
 		m.setAgent(event.Agent, orchestrate.AgentPassed, event.Detail)
 		m.startPassing(0)
 	case orchestrate.EventVerifyStarted:
+		m.ensureTaskStat()
 		m.stage = stageVerify
 		m.verify = "running"
 		m.startPassing(0)
 	case orchestrate.EventVerifyDone:
 		m.applyVerify(event)
 	case orchestrate.EventReviewStarted:
+		m.ensureTaskStat()
 		m.setAgent(event.Agent, orchestrate.AgentWorking, event.Detail)
 		m.stage = stageReview
 		m.startPassing(1)
 	case orchestrate.EventReviewDone:
 		m.applyReview(event)
 	case orchestrate.EventApproved:
+		m.finishTaskStat()
 		m.stage = stageApproved
+		m.changesRequested = false
 		m.resetAgentsToPassed()
 		m.startPassing(2)
 		m.pushLog("gv", "task approved")
 	case orchestrate.EventFeedback:
 		m.stage = stageWorker
 		m.verify = event.Verify
+		m.changesRequested = true
 		m.passing = -1
 		m.pushLog("gv", fmt.Sprintf("round %d did not pass; sending feedback", m.round))
 	}
@@ -131,6 +153,7 @@ func (m *dashModel) applyVerify(event orchestrate.Event) {
 func (m *dashModel) applyReview(event orchestrate.Event) {
 	m.setAgent(event.Agent, event.State, "")
 	m.setFindings(event.Agent, event.Blockers, event.Nits, event.Detail)
+	m.recordReview(event.Agent, event.State, event.Blockers, event.Nits)
 	switch event.State {
 	case orchestrate.AgentPassed:
 		m.pushLog(fmt.Sprintf("reviewer-%d", event.Agent), "approved")
@@ -144,8 +167,43 @@ func (m *dashModel) applyReview(event orchestrate.Event) {
 	}
 	if event.State == orchestrate.AgentFailed {
 		m.stage = stageReview
+		m.changesRequested = true
 		m.passing = -1
 	}
+}
+
+// recordReview keeps a reviewer's cumulative count and last verdict.
+func (m *dashModel) recordReview(index int, state orchestrate.AgentState, blockers, nits int) {
+	for i := range m.agents {
+		agent := &m.agents[i]
+		if agent.index != index || index == 0 {
+			continue
+		}
+		agent.reviews++
+		if state == orchestrate.AgentPassed {
+			agent.approvals++
+			agent.lastVerdict = "Last: ✓ approved " + m.taskLabel()
+			return
+		}
+		agent.lastVerdict = fmt.Sprintf("Last: ✗ requested changes (%s)", noteCount(blockers+nits))
+		return
+	}
+}
+
+// taskLabel names the current task for a card.
+func (m *dashModel) taskLabel() string {
+	if m.task <= 0 {
+		return "the task"
+	}
+	return fmt.Sprintf("task %d", m.task)
+}
+
+// noteCount renders a finding count with the right singular or plural noun.
+func noteCount(count int) string {
+	if count == 1 {
+		return "1 note"
+	}
+	return fmt.Sprintf("%d notes", count)
 }
 
 // applyHandoff handles the phase-end handoff.
@@ -161,6 +219,42 @@ func (m *dashModel) applyHandoff(event orchestrate.Event) {
 	}
 }
 
+// applySession records which conversation an agent is using, so a person can
+// open it from the dashboard.
+func (m *dashModel) applySession(event orchestrate.Event) {
+	if event.Dir != "" {
+		m.worktree = event.Dir
+	}
+	for i := range m.agents {
+		if m.agents[i].index == event.Agent {
+			m.agents[i].session = event.Session
+			m.agents[i].dir = event.Dir
+			return
+		}
+	}
+}
+
+// applyUsage adds one token and cost delta to an agent's totals.
+func (m *dashModel) applyUsage(event orchestrate.Event) {
+	usage := event.Usage
+	m.addTaskUsage(usage)
+	for i := range m.agents {
+		if m.agents[i].index != event.Agent {
+			continue
+		}
+		m.agents[i].tokensIn += usage.InputTokens
+		m.agents[i].tokensOut += usage.OutputTokens
+		if usage.HasCost {
+			m.agents[i].cost += usage.CostUSD
+			m.agents[i].hasCost = true
+		}
+		if usage.InputTokens > 0 || usage.OutputTokens > 0 || usage.HasCost {
+			m.agents[i].hasUsage = true
+		}
+		return
+	}
+}
+
 // applyFinish handles a stopped or finished run.
 func (m *dashModel) applyFinish(event orchestrate.Event) {
 	switch event.Kind {
@@ -168,6 +262,7 @@ func (m *dashModel) applyFinish(event orchestrate.Event) {
 		m.stopped = true
 		m.finished = true
 		m.stopReason = event.Detail
+		m.pauseTaskStat()
 		m.stage = stageFailed
 		m.passing = -1
 		m.pushLog("gv", "stopped · "+event.Detail)
@@ -192,8 +287,23 @@ func (m *dashModel) setAgent(index int, state orchestrate.AgentState, detail str
 		switch state {
 		case orchestrate.AgentWorking:
 			m.agents[i].started = m.now()
+			m.agents[i].doing = ""
 		case orchestrate.AgentPassed, orchestrate.AgentFailed, orchestrate.AgentBlocked:
 			m.agents[i].finished = m.now()
+			if !m.agents[i].started.IsZero() {
+				m.agents[i].active += m.agents[i].finished.Sub(m.agents[i].started)
+				m.agents[i].started = time.Time{}
+			}
+		}
+	}
+}
+
+// setDoing records the agent's latest action.
+func (m *dashModel) setDoing(index int, text string) {
+	for i := range m.agents {
+		if m.agents[i].index == index {
+			m.agents[i].doing = text
+			return
 		}
 	}
 }
@@ -211,11 +321,80 @@ func (m *dashModel) setFindings(index, blockers, nits int, detail string) {
 	}
 }
 
+// beginTaskStat starts the clock for a new task.
+func (m *dashModel) beginTaskStat() {
+	if m.phase == 0 || m.task == 0 {
+		return
+	}
+	m.taskStats[taskKey{m.phase, m.task}] = &taskStat{started: m.now()}
+}
+
+// ensureTaskStat returns the current task's stat, creating it when an older
+// caller skipped EventTaskStarted.
+func (m *dashModel) ensureTaskStat() *taskStat {
+	if m.phase == 0 || m.task == 0 {
+		return nil
+	}
+	key := taskKey{m.phase, m.task}
+	stat, ok := m.taskStats[key]
+	if !ok {
+		stat = &taskStat{started: m.now()}
+		m.taskStats[key] = stat
+	}
+	return stat
+}
+
+// addTaskUsage adds a spend delta to the current task.
+func (m *dashModel) addTaskUsage(usage harness.Usage) {
+	if !usage.HasCost {
+		return
+	}
+	stat := m.ensureTaskStat()
+	if stat == nil || stat.done {
+		return
+	}
+	stat.cost += usage.CostUSD
+	stat.hasCost = true
+}
+
+// finishTaskStat stops the clock and marks the current task final.
+func (m *dashModel) finishTaskStat() {
+	if m.phase == 0 || m.task == 0 {
+		return
+	}
+	key := taskKey{m.phase, m.task}
+	stat, ok := m.taskStats[key]
+	if !ok {
+		stat = &taskStat{}
+		m.taskStats[key] = stat
+	}
+	if !stat.started.IsZero() {
+		stat.duration += max(m.now().Sub(stat.started), 0)
+	}
+	stat.started = time.Time{}
+	stat.done = true
+}
+
+// pauseTaskStat stops the clock without marking the current task done. A
+// stopped run keeps the time it spent on the task.
+func (m *dashModel) pauseTaskStat() {
+	if m.phase == 0 || m.task == 0 {
+		return
+	}
+	stat, ok := m.taskStats[taskKey{m.phase, m.task}]
+	if !ok || stat.done || stat.started.IsZero() {
+		return
+	}
+	stat.duration += max(m.now().Sub(stat.started), 0)
+	stat.started = time.Time{}
+}
+
 // resetAgents returns every card to idle.
 func (m *dashModel) resetAgents() {
 	for i := range m.agents {
 		m.agents[i].state = orchestrate.AgentIdle
 		m.agents[i].detail = ""
+		m.agents[i].doing = ""
 		m.agents[i].started = time.Time{}
 		m.agents[i].finished = time.Time{}
 		m.agents[i].blockers = 0
@@ -251,12 +430,30 @@ func (m *dashModel) startPassing(index int) {
 	m.passingAt = m.now()
 }
 
-// pushLog appends one activity line, keeping a short tail.
+// pushLog appends one plain activity line.
 func (m *dashModel) pushLog(role, text string) {
-	if strings.TrimSpace(text) == "" {
+	m.pushNote(role, harness.NotePlain, text)
+}
+
+// pushNote appends one activity line, collapsing consecutive duplicates and
+// keeping a short tail.
+func (m *dashModel) pushNote(role string, kind harness.NoteKind, text string) {
+	text = strings.TrimSpace(text)
+	if text == "" {
 		return
 	}
-	m.logs = append(m.logs, logLine{at: m.now(), role: role, text: text})
+	if kind == "" {
+		kind = harness.NotePlain
+	}
+	if n := len(m.logs); n > 0 {
+		last := &m.logs[n-1]
+		if last.role == role && last.kind == kind && last.text == text {
+			last.count++
+			last.at = m.now()
+			return
+		}
+	}
+	m.logs = append(m.logs, activityLine{at: m.now(), role: role, kind: kind, text: text, count: 1})
 	if len(m.logs) > 40 {
 		m.logs = m.logs[len(m.logs)-40:]
 	}

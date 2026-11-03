@@ -11,6 +11,7 @@
 
 ## Decision
 
+- [Show what agents are doing, and let a person step in](decisions/activity-view.md): Add a small narration seam in the harness layer.
 - [Close changes into a richer ADR](decisions/adr-close-out.md): Make the ADR the only record a finished change leaves.
 - [Show Artificial Analysis data in the model picker](decisions/artificial-analysis.md): Add Artificial Analysis as an optional quality data source.
 - [Show the CI check in the hooks guide](decisions/ci-check-snippet.md): Add a short GitHub Actions example to the git hooks guide.
@@ -29,6 +30,8 @@
 - [Lint Markdown with rumdl](decisions/markdown-lint.md): Adopt rumdl as the Markdown linter.
 - [Make the acceptance link optional](decisions/optional-accept-link.md): Make `--in` optional.
 - [Orchestrated implementation runs](decisions/orchestrator.md): Add `good-vibes implement <slug> --mode <name>` with the presets `simple`, `balanced`, `intense`, and `extreme`, model tiers mapped per harness, and custom modes that extend a preset.
+- [Show phase and task progress in the live run view](decisions/phase-progress-view.md): Give the dashboard the design's phase and task plan up front, then keep it current from the run events it already receives.
+- [Set every phase's agents before a run starts](decisions/phase-roster.md): Turn the start screen's single lineup into a phase roster.
 - [Release pipeline and Homebrew tap](decisions/release-pipeline.md): Add a goreleaser config and a tag-triggered GitHub Actions workflow.
 - [Run state, worktrees, and checkpoints](decisions/run-checkpoints.md): Add a run state file under `.good-vibes/runs/<id>/state.json` that records the change, mode, branch, worktree, position, sessions, and checkpoints.
 - [Stop two runs from driving one change](decisions/run-lock.md): Give each run an exclusive claim on its change for as long as a process drives it.

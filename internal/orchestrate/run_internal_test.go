@@ -2,9 +2,13 @@ package orchestrate
 
 import (
 	"testing"
+	"time"
 
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
+
+	"github.com/kalverra/good-vibes/internal/gitx"
+	"github.com/kalverra/good-vibes/internal/harness"
 )
 
 // rolesForTest is a saved balanced lineup.
@@ -90,6 +94,82 @@ func TestApplyRunRolesResumeChangedLineupStartsFresh(t *testing.T) {
 	require.NotNil(t, r.run.Roles)
 	assert.Equal(t, picked, *r.run.Roles)
 	assert.Empty(t, r.run.Sessions, "a changed lineup cannot reuse the old conversations")
+}
+
+// eventCollector keeps run events for one assertion.
+type eventCollector struct {
+	events []Event
+}
+
+// Observe appends one event.
+func (c *eventCollector) Observe(event Event) {
+	c.events = append(c.events, event)
+}
+
+func TestLogWriterNarratesAndPublishesSession(t *testing.T) {
+	t.Parallel()
+	observer := &eventCollector{}
+	r := &runner{
+		opts:     Options{Observer: observer, Now: func() time.Time { return time.Time{} }},
+		run:      &Run{ID: "run-1"},
+		worktree: &gitx.Worktree{Dir: "/work/tree"},
+	}
+	adapter, err := harness.Lookup("opencode", harness.Options{})
+	require.NoError(t, err)
+	narrator, ok := adapter.(harness.Narrator)
+	require.True(t, ok)
+	w := &logWriter{
+		runner:  r,
+		role:    "worker",
+		agent:   0,
+		spec:    Role{Harness: "opencode", Tier: "mid"},
+		narrate: narrator.Narrator("/work/tree"),
+	}
+
+	_, err = w.Write([]byte(
+		`{"type":"tool_use","sessionID":"ses_1","part":{"tool":"read","state":{"status":"completed","input":{"path":"/work/tree/a.go"}}}}` + "\n",
+	))
+	require.NoError(t, err)
+	_, err = w.Write([]byte("plain warning\n"))
+	require.NoError(t, err)
+	_, err = w.Write([]byte(
+		`{"type":"text","sessionID":"ses_1","part":{"type":"text","text":"done"}}` + "\n",
+	))
+	require.NoError(t, err)
+	_, err = w.Write([]byte(
+		`{"type":"step_finish","sessionID":"ses_1","part":{"cost":0.002,` +
+			`"tokens":{"input":100,"output":20}}}` + "\n",
+	))
+	require.NoError(t, err)
+
+	events := observer.events
+	require.Len(t, events, 5)
+	assert.Equal(t, EventSession, events[0].Kind)
+	assert.Equal(t, "ses_1", events[0].Session)
+	assert.Equal(t, "/work/tree", events[0].Dir)
+	assert.Equal(t, 0, events[0].Agent)
+
+	assert.Equal(t, EventLog, events[1].Kind)
+	assert.Equal(t, harness.NoteAction, events[1].Note)
+	assert.Equal(t, "read a.go", events[1].Log)
+	assert.Equal(t, 0, events[1].Agent)
+
+	assert.Equal(t, EventLog, events[2].Kind)
+	assert.Equal(t, harness.NotePlain, events[2].Note)
+	assert.Equal(t, "plain warning", events[2].Log)
+
+	assert.Equal(t, EventLog, events[3].Kind)
+	assert.Equal(t, harness.NoteText, events[3].Note)
+	assert.Equal(t, "done", events[3].Log)
+
+	assert.Equal(t, EventUsage, events[4].Kind)
+	assert.Equal(t, 0, events[4].Agent)
+	assert.Equal(t, harness.Usage{
+		InputTokens:  100,
+		OutputTokens: 20,
+		CostUSD:      0.002,
+		HasCost:      true,
+	}, events[4].Usage)
 }
 
 func TestApplyRunRolesNewRunUsesPickedLineup(t *testing.T) {

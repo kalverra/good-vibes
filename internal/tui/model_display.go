@@ -52,14 +52,25 @@ func (m modelID) plain() string {
 	return m.Provider + "/" + m.Name
 }
 
-// styledModel renders a model id with a colored provider tag and, for router
-// ids, a tag that says so. The tags make the source readable at a glance.
-func styledModel(id string) string {
+// styledModelNamed renders a model id with a human name when one is known. The
+// provider tag keeps the source visible, and the model name takes its vendor's
+// color so Claude, GPT, and Gemini rows are easy to tell apart.
+func styledModelNamed(id, name string) string {
 	parts := parseModelID(id)
-	if parts.Provider == "" {
-		return parts.Name
+	display := strings.TrimSpace(name)
+	if display == "" {
+		display = parts.Name
 	}
-	label := providerTag(parts.Provider) + " " + parts.Name
+	if display == "" {
+		return ""
+	}
+	label := lipgloss.NewStyle().
+		Foreground(modelColor(id, display)).
+		Render(display)
+	if parts.Provider == "" {
+		return label
+	}
+	label = providerTag(parts.Provider) + " " + label
 	if parts.Kind == "routers" {
 		label += " " + kindTag("router")
 	}
@@ -71,20 +82,97 @@ func styledModelChoice(choice ModelChoice) string {
 	if choice.Model == "" || choice.Model == "custom" {
 		return choice.Label
 	}
-	label := styledModel(choice.Model)
+	label := styledModelNamed(choice.Model, choice.Name)
 	if choice.Tier != "" {
 		label = tierTag(choice.Tier) + " " + label
 	}
 	return label
 }
 
-// modelRowLabel aligns a compact score and price at the right edge of a model
-// row. It drops the score first and then the price when the row is too narrow
-// to keep everything readable.
-func modelRowLabel(label string, price *pricing.Price, score *quality.Score, width int) string {
+// model table columns keep IQ, speed, and price in the same place on every
+// row. The name column is capped so the stats stay near the left edge instead
+// of drifting to the far right of a wide terminal.
+const (
+	modelNameColumnMax = 48
+	modelColumnGap     = 2
+	modelIQWidth       = 8
+	modelSpeedWidth    = 9
+	modelPriceWidth    = 16
+)
+
+// modelRowLabel renders one model row as a small table: a padded name column,
+// then aligned IQ, speed, and price columns. showQuality and showPrice reserve
+// a column even when one model has no data, so rows stay lined up. A narrow
+// row falls back to the compact right edge layout.
+func modelRowLabel(
+	label string,
+	price *pricing.Price,
+	score *quality.Score,
+	width int,
+	showQuality, showPrice bool,
+) string {
 	if width <= 0 {
 		return fit(label, width)
 	}
+	showQuality = showQuality || score != nil
+	showPrice = showPrice || price != nil
+	statsWidth := modelStatsWidth(showQuality, showPrice)
+	if statsWidth == 0 {
+		return fit(label, width)
+	}
+	nameWidth := min(modelNameColumnMax, width-statsWidth-modelColumnGap)
+	if nameWidth < 12 {
+		return compactModelRow(label, price, score, width)
+	}
+	name := padCell(fit(label, nameWidth), nameWidth)
+	stats := modelStats(price, score, showQuality, showPrice)
+	return strings.TrimRight(name+strings.Repeat(" ", modelColumnGap)+stats, " ")
+}
+
+// modelStatsWidth is the room the reserved stat columns take.
+func modelStatsWidth(showQuality, showPrice bool) int {
+	width := 0
+	if showQuality {
+		width += modelIQWidth + modelColumnGap + modelSpeedWidth + modelColumnGap
+	}
+	if showPrice {
+		width += modelPriceWidth
+	}
+	return width
+}
+
+// modelStats renders the aligned stat columns. Empty cells stay blank so a
+// row without a score still puts its price under the price column.
+func modelStats(price *pricing.Price, score *quality.Score, showQuality, showPrice bool) string {
+	var b strings.Builder
+	if showQuality {
+		iq, speed := "", ""
+		if score != nil {
+			iq = score.IntelligenceLabel()
+			speed = score.SpeedLabel()
+		}
+		b.WriteString(padCell(subtleStyle.Render(iq), modelIQWidth))
+		b.WriteString(strings.Repeat(" ", modelColumnGap))
+		b.WriteString(padCell(subtleStyle.Render(speed), modelSpeedWidth))
+		b.WriteString(strings.Repeat(" ", modelColumnGap))
+	}
+	if showPrice && price != nil {
+		b.WriteString(subtleStyle.Render(price.Compact()))
+	}
+	return strings.TrimRight(b.String(), " ")
+}
+
+// padCell pads text to a visible width, measuring styled text correctly.
+func padCell(text string, width int) string {
+	if gap := width - lipgloss.Width(text); gap > 0 {
+		return text + strings.Repeat(" ", gap)
+	}
+	return text
+}
+
+// compactModelRow is the narrow fallback: it aligns a short detail string at
+// the right edge and drops the score before the price.
+func compactModelRow(label string, price *pricing.Price, score *quality.Score, width int) string {
 	right := rowDetail(price, score)
 	if right == "" {
 		return fit(label, width)
@@ -118,21 +206,31 @@ func rowDetail(price *pricing.Price, score *quality.Score) string {
 	return strings.Join(parts, "  ")
 }
 
-// styledRoleLabel renders a role with the same tags as the model list. The
-// model argument is the resolved model for a tier role.
-func styledRoleLabel(role orchestrate.Role, model string) string {
+// styledRoleLabel renders a role with the same brand colors as the model list.
+// The model argument is the resolved model for a tier role, and modelName is
+// the human name when a source knows one.
+func styledRoleLabel(role orchestrate.Role, model, modelName string) string {
+	harness := styledHarness(role.Harness)
 	switch {
 	case role.Model != "":
-		return role.Harness + " · " + styledModel(role.Model)
+		return harness + " · " + styledModelNamed(role.Model, modelName)
 	case role.Tier != "":
-		label := role.Harness + " · " + tierTag(role.Tier)
+		label := harness + " · " + tierTag(role.Tier)
 		if model != "" {
-			label += " " + styledModel(model)
+			label += " " + styledModelNamed(model, modelName)
 		}
 		return label
 	default:
-		return role.Harness + " · default"
+		return harness + " · default"
 	}
+}
+
+// styledHarness colors a harness name with its vendor's brand color.
+func styledHarness(name string) string {
+	return lipgloss.NewStyle().
+		Bold(true).
+		Foreground(providerColor(name)).
+		Render(name)
 }
 
 // providerTag colors a provider name consistently across screens.
@@ -159,8 +257,58 @@ func tag(text string, c color.Color) string {
 		Render("[" + text + "]")
 }
 
-// tagPalette is the set of provider tag colors. Bright colors stay readable on
-// both dark and light terminals.
+// Vendor brand colors. They stay readable on both dark and light terminals and
+// make a harness or model family recognizable before a person reads the name.
+var (
+	colorClaude    = lipgloss.Color("#D97757") // Anthropic terracotta
+	colorOpenAI    = lipgloss.Color("#10A37F")
+	colorGoogle    = lipgloss.Color("#4285F4")
+	colorFireworks = lipgloss.Color("#FF6D00")
+	colorOpenCode  = lipgloss.Color("#9D7CFF")
+	colorGitHub    = lipgloss.Color("#8957E5")
+	colorDeepSeek  = lipgloss.Color("#4D6BFE")
+	colorMistral   = lipgloss.Color("#FF7000")
+	colorMeta      = lipgloss.Color("#0866FF")
+	colorQwen      = lipgloss.Color("#615CED")
+	colorKimi      = lipgloss.Color("#16A085")
+	colorGLM       = lipgloss.Color("#3B82F6")
+	colorXAI       = lipgloss.Color("#C9C9C9")
+)
+
+// brandColors maps a provider or harness name to its vendor color.
+var brandColors = map[string]color.Color{
+	"claude":         colorClaude,
+	"anthropic":      colorClaude,
+	"openai":         colorOpenAI,
+	"gpt":            colorOpenAI,
+	"codex":          colorOpenAI,
+	"google":         colorGoogle,
+	"gemini":         colorGoogle,
+	"agy":            colorGoogle,
+	"fireworks-ai":   colorFireworks,
+	"fireworks":      colorFireworks,
+	"opencode":       colorOpenCode,
+	"github-copilot": colorGitHub,
+	"github":         colorGitHub,
+	"deepseek":       colorDeepSeek,
+	"mistral":        colorMistral,
+	"mistralai":      colorMistral,
+	"meta":           colorMeta,
+	"llama":          colorMeta,
+	"qwen":           colorQwen,
+	"alibaba":        colorQwen,
+	"kimi":           colorKimi,
+	"moonshot":       colorKimi,
+	"moonshotai":     colorKimi,
+	"z-ai":           colorGLM,
+	"zai":            colorGLM,
+	"glm":            colorGLM,
+	"xai":            colorXAI,
+	"grok":           colorXAI,
+}
+
+// tagPalette is the fallback set of provider tag colors. Bright colors stay
+// readable on both dark and light terminals.
 var tagPalette = []color.Color{
 	colorCyan,
 	colorPink,
@@ -172,13 +320,35 @@ var tagPalette = []color.Color{
 	lipgloss.Color("#73DACA"),
 }
 
-// providerColor picks a stable tag color for a provider name.
+// providerColor picks a vendor brand color when one is known, then a stable
+// palette color for everyone else.
 func providerColor(provider string) color.Color {
+	if c, ok := brandColors[strings.ToLower(strings.TrimSpace(provider))]; ok {
+		return c
+	}
 	var hash int
 	for _, r := range provider {
 		hash = (hash*31 + int(r)) & 0x7fffffff
 	}
 	return tagPalette[hash%len(tagPalette)]
+}
+
+// modelColor picks a vendor color from the model name first, because a
+// marketplace such as fireworks-ai serves models from many vendors.
+func modelColor(id, name string) color.Color {
+	haystack := strings.ToLower(name + " " + id)
+	for _, key := range []string{
+		"claude", "anthropic", "gemini", "gpt", "openai", "deepseek",
+		"glm", "qwen", "kimi", "moonshot", "llama", "mistral", "grok",
+	} {
+		if strings.Contains(haystack, key) {
+			return providerColor(key)
+		}
+	}
+	if parts := parseModelID(id); parts.Provider != "" {
+		return providerColor(parts.Provider)
+	}
+	return colorText
 }
 
 // tierColor gives the well-known tiers a fixed color and hashes the rest.

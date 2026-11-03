@@ -303,6 +303,7 @@ func (c *command) printStatus(cfg config.Config, ch *change.Change, dir string) 
 				writef(out, "reviewer %d: %s\n", i+1, reviewer)
 			}
 		}
+		writeSavedRoster(out, run.Roster)
 		if run.StopReason != "" {
 			writef(out, "stopped: %s\n", run.StopReason)
 		}

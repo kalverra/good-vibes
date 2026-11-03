@@ -84,8 +84,9 @@ In the multiplexer, the binary creates one pane per role in the run worktree. Ag
 never take focus, so your cursor stays where it was; `herdr_split` picks the direction.
 
 In both shapes the run's terminal output still streams, and the run reports its phase, task, and round. The start screen
-runs before the run and before a resume, and the agent picker runs at each phase boundary; use `--no-pick` or
-`--worker`/`--reviewer` to skip them.
+runs before the run and before a resume. It can set every phase's agents up front; the saved roster then runs the
+boundaries without a prompt. Use `--pick-phases` for the interactive boundary picker, or `--no-pick` and
+`--worker`/`--reviewer` to skip the screen.
 
 Each agent is named for its role and run, for example `gv-w-3f2a1c` or `gv-r1-3f2a1c`. A resumed run finds the same
 agents, so the conversation continues. A phase that swaps a role's harness or model gets a new hash and a new agent, so

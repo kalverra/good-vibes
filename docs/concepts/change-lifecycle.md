@@ -5,7 +5,7 @@ type: concept
 summary: A change moves from a proposal through a design and a close-out to an ADR, the only record it leaves.
 tags: [flow, changes]
 sources: ["internal/change/*.go", "internal/check/*.go", "internal/templates/files/skills/close/SKILL.md"]
-last_verified: 2026-11-01
+last_verified: 2026-11-02
 ---
 
 # Change lifecycle

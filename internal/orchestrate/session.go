@@ -69,7 +69,16 @@ func (r *runner) runWorker(ctx context.Context, prompt, logName string) error {
 		Role:          "worker",
 		ResumePending: r.resumePending("worker"),
 	}
-	result, err := r.callHarness(ctx, r.worker, req, "worker", logName, true)
+	r.observeSession(0, role, r.run.Sessions["worker"])
+	result, err := r.callHarness(ctx, turn{
+		adapter: r.worker,
+		req:     req,
+		role:    "worker",
+		spec:    role,
+		agent:   0,
+		logName: logName,
+		stream:  true,
+	})
 	if err != nil {
 		return r.stop(err.Error())
 	}
@@ -81,6 +90,7 @@ func (r *runner) runWorker(ctx context.Context, prompt, logName string) error {
 	}
 	if result.Session != "" {
 		r.run.Sessions["worker"] = result.Session
+		r.observeSession(0, role, result.Session)
 	}
 	return nil
 }
@@ -338,22 +348,30 @@ func (r *runner) runReviewers(ctx context.Context, turns []reviewerTurn) ([]Verd
 			event.State = AgentWorking
 			event.Detail = reviewer.reviewer
 		})
+		r.observeSession(index+1, reviewer.role, r.run.Sessions[reviewer.sessionKey])
 	}
 	var wg sync.WaitGroup
 	for i := range turns {
 		wg.Go(func() {
-			turn := turns[i]
+			reviewer := turns[i]
 			req := harness.Request{
 				Dir:           r.worktree.Dir,
-				Prompt:        turn.prompt,
+				Prompt:        reviewer.prompt,
 				Mode:          harness.Batch,
-				Model:         turn.model,
-				Session:       r.run.Sessions[turn.sessionKey],
+				Model:         reviewer.model,
+				Session:       r.run.Sessions[reviewer.sessionKey],
 				Permissions:   harness.Edit,
-				Role:          turn.roleKey,
-				ResumePending: r.resumePending(turn.roleKey),
+				Role:          reviewer.roleKey,
+				ResumePending: r.resumePending(reviewer.roleKey),
 			}
-			result, err := r.callHarness(ctx, turn.adapter, req, turn.roleKey, turn.logName, false)
+			result, err := r.callHarness(ctx, turn{
+				adapter: reviewer.adapter,
+				req:     req,
+				role:    reviewer.roleKey,
+				spec:    reviewer.role,
+				agent:   i + 1,
+				logName: reviewer.logName,
+			})
 			if err != nil {
 				outcomes[i] = reviewerOutcome{err: err}
 				return
@@ -362,8 +380,8 @@ func (r *runner) runReviewers(ctx context.Context, turns []reviewerTurn) ([]Verd
 				outcomes[i] = reviewerOutcome{blocked: true, prompted: result.Prompted, agent: result.Agent}
 				return
 			}
-			archiveVerdict(turn.path, turn.archivePath)
-			verdict := requireVerdict(turn.path, turn.reviewer)
+			archiveVerdict(reviewer.path, reviewer.archivePath)
+			verdict := requireVerdict(reviewer.path, reviewer.reviewer)
 			outcomes[i] = reviewerOutcome{verdict: verdict, session: result.Session}
 		})
 	}
@@ -407,6 +425,7 @@ func (r *runner) runReviewers(ctx context.Context, turns []reviewerTurn) ([]Verd
 		})
 		if outcome.session != "" {
 			r.run.Sessions[turns[i].sessionKey] = outcome.session
+			r.observeSession(i+1, role, outcome.session)
 		}
 		if err := r.clearPending(turns[i].roleKey); err != nil {
 			return nil, err
@@ -443,28 +462,45 @@ func (r *runner) checkReviewTree(preTree string) error {
 	return r.stop("a reviewer changed the worktree; its changes were reset")
 }
 
+// turn is one harness turn plus the display metadata around it.
+type turn struct {
+	adapter harness.Adapter
+	req     harness.Request
+	// role names the turn in logs and errors, for example reviewer-1.
+	role string
+	// spec is the role's harness and model, for a display.
+	spec Role
+	// agent is 0 for the worker and 1..N for reviewers.
+	agent int
+	// logName is the transcript file inside the run folder.
+	logName string
+	// stream copies the worker's output to the terminal when no observer is
+	// present. Reviewer streams go to transcripts only.
+	stream bool
+}
+
 // callHarness runs one adapter turn with a timeout and a transcript.
-func (r *runner) callHarness(
-	ctx context.Context,
-	adapter harness.Adapter,
-	req harness.Request,
-	role string,
-	logName string,
-	stream bool,
-) (harness.Result, error) {
-	logFile, err := r.openLog(logName)
+func (r *runner) callHarness(ctx context.Context, t turn) (harness.Result, error) {
+	logFile, err := r.openLog(t.logName)
 	if err != nil {
 		return harness.Result{}, err
 	}
 	defer func() { _ = logFile.Close() }()
 
+	req := t.req
 	switch {
 	case r.opts.Observer != nil:
-		live := &logWriter{runner: r, role: role}
+		live := &logWriter{
+			runner:  r,
+			role:    t.role,
+			agent:   t.agent,
+			spec:    t.spec,
+			narrate: narratorFor(t.adapter, req.Dir),
+		}
 		req.Stdout = io.MultiWriter(logFile, live)
 		req.Stderr = req.Stdout
 		defer live.Flush()
-	case stream:
+	case t.stream:
 		req.Stdout = io.MultiWriter(logFile, r.opts.Stdout)
 		req.Stderr = io.MultiWriter(logFile, r.opts.Stderr)
 	default:
@@ -478,25 +514,90 @@ func (r *runner) callHarness(
 		callCtx, cancel = context.WithTimeout(ctx, r.callTimeout)
 		defer cancel()
 	}
-	result, runErr := adapter.Run(callCtx, req)
+	result, runErr := t.adapter.Run(callCtx, req)
 	if runErr != nil {
 		if callCtx.Err() != nil && ctx.Err() == nil {
-			return result, fmt.Errorf("%s timed out after %s", role, r.callTimeout)
+			return result, fmt.Errorf(
+				"%s timed out after %s; %s",
+				t.role,
+				r.callTimeout,
+				r.transcriptHint(t.logName),
+			)
 		}
-		return result, fmt.Errorf("%s: %w", role, runErr)
+		return result, fmt.Errorf("%s: %w; %s", t.role, runErr, r.transcriptHint(t.logName))
 	}
 	if result.ExitCode != 0 {
-		return result, fmt.Errorf("%s exited with code %d", role, result.ExitCode)
+		return result, fmt.Errorf(
+			"%s exited with code %d; %s",
+			t.role,
+			result.ExitCode,
+			r.transcriptHint(t.logName),
+		)
 	}
 	return result, nil
 }
 
-// logWriter turns a harness stream into line events for the live display. The
-// full stream still goes to the transcript file.
+// narratorFor asks an adapter for a per-turn stream decoder.
+func narratorFor(adapter harness.Adapter, dir string) harness.LineNarrator {
+	narrator, ok := adapter.(harness.Narrator)
+	if !ok {
+		return nil
+	}
+	return narrator.Narrator(dir)
+}
+
+// observeSession tells a display which harness conversation an agent uses.
+func (r *runner) observeSession(agent int, role Role, session string) {
+	if session == "" {
+		return
+	}
+	r.observe(EventSession, func(event *Event) {
+		event.Agent = agent
+		event.AgentRole = role
+		event.Session = session
+		event.Dir = r.worktree.Dir
+	})
+}
+
+// transcriptHint points a person at the turn's transcript and repeats the last
+// output line. It runs only on a failed turn, so the read cost is paid once.
+func (r *runner) transcriptHint(logName string) string {
+	path := filepath.Join(r.runs.Dir(r.run.ID), logName)
+	shown := path
+	if rel, err := filepath.Rel(r.opts.ProjectDir, path); err == nil && !strings.HasPrefix(rel, "..") {
+		shown = rel
+	}
+	content, err := os.ReadFile(path) //nolint:gosec // path is inside the run folder
+	if err != nil {
+		return "transcript: " + shown
+	}
+	var tail []string
+	for line := range strings.SplitSeq(strings.TrimRight(string(content), "\n"), "\n") {
+		line = strings.TrimSpace(line)
+		if line == "" {
+			continue
+		}
+		tail = append(tail, line)
+		if len(tail) > 2 {
+			tail = tail[1:]
+		}
+	}
+	if len(tail) == 0 {
+		return "transcript: " + shown
+	}
+	return fmt.Sprintf("%s (transcript: %s)", truncateRunes(strings.Join(tail, " · "), 240), shown)
+}
+
+// logWriter turns a harness stream into activity events for the live display.
+// The full stream still goes to the transcript file.
 type logWriter struct {
-	runner *runner
-	role   string
-	buf    []byte
+	runner  *runner
+	role    string
+	agent   int
+	spec    Role
+	narrate harness.LineNarrator
+	session string
+	buf     []byte
 }
 
 // Write buffers a chunk and emits each complete line.
@@ -522,17 +623,45 @@ func (w *logWriter) Flush() {
 	}
 }
 
-// emit sends one non-empty line to the observer.
+// emit sends one non-empty line to the observer as a compact note.
 func (w *logWriter) emit(line string) {
 	line = strings.TrimRight(line, "\r")
 	if strings.TrimSpace(line) == "" {
 		return
 	}
-	line = truncateRunes(line, 300)
-	w.runner.observe(EventLog, func(event *Event) {
-		event.Detail = w.role
-		event.Log = line
-	})
+	if session := harness.SessionID([]byte(line)); session != "" && session != w.session {
+		w.session = session
+		w.runner.observeSession(w.agent, w.spec, session)
+	}
+
+	notes := []harness.Note{{Kind: harness.NotePlain, Text: truncateRunes(line, 240)}}
+	if w.narrate != nil {
+		if parsed, ok := w.narrate([]byte(line)); ok {
+			notes = parsed
+		}
+	}
+	for _, note := range notes {
+		if note.Usage != nil {
+			usage := *note.Usage
+			w.runner.addTaskUsage(usage)
+			w.runner.observe(EventUsage, func(event *Event) {
+				event.Detail = w.role
+				event.Agent = w.agent
+				event.AgentRole = w.spec
+				event.Usage = usage
+			})
+		}
+		if note.Text == "" {
+			continue
+		}
+		w.runner.observe(EventLog, func(event *Event) {
+			event.Detail = w.role
+			event.Agent = w.agent
+			event.AgentRole = w.spec
+			event.Note = note.Kind
+			event.Log = note.Text
+		})
+	}
 }
 
 // truncateRunes cuts text to a rune limit.

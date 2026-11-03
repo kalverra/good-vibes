@@ -37,8 +37,15 @@ func TestRunRoundTrip(t *testing.T) {
 	run.Phase = 2
 	run.Task = 3
 	run.Branch = "gv/rate-limit-api"
+	run.Roster = []orchestrate.PhaseLineup{{
+		Phase:     2,
+		PhaseName: "API",
+		Worker:    orchestrate.Role{Harness: "claude", Model: "opus"},
+		Reviewers: []orchestrate.Role{{Harness: "opencode", Tier: "top"}},
+	}}
 	run.Checkpoints = append(run.Checkpoints, orchestrate.Checkpoint{
 		Name: "task-3", Ref: "refs/good-vibes/rate-limit-api/task-3", Task: 3, Phase: 2,
+		DurationMS: 302000, CostUSD: 0.42, HasCost: true,
 	})
 	require.NoError(t, store.Save(run))
 
@@ -46,8 +53,15 @@ func TestRunRoundTrip(t *testing.T) {
 	require.NoError(t, err)
 	assert.Equal(t, 2, loaded.Phase)
 	assert.Equal(t, "gv/rate-limit-api", loaded.Branch)
+	require.Len(t, loaded.Roster, 1)
+	assert.Equal(t, "API", loaded.Roster[0].PhaseName)
+	assert.Equal(t, "opus", loaded.Roster[0].Worker.Model)
+	assert.Equal(t, "top", loaded.Roster[0].Reviewers[0].Tier)
 	require.Len(t, loaded.Checkpoints, 1)
 	assert.Equal(t, "task-3", loaded.Checkpoints[0].Name)
+	assert.Equal(t, int64(302000), loaded.Checkpoints[0].DurationMS)
+	assert.InDelta(t, 0.42, loaded.Checkpoints[0].CostUSD, 0.0001)
+	assert.True(t, loaded.Checkpoints[0].HasCost)
 	assert.Equal(t, "2026-10-28T12:00:00Z", loaded.Updated)
 }
 

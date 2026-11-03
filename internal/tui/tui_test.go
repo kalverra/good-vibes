@@ -3,6 +3,7 @@ package tui
 import (
 	"errors"
 	"fmt"
+	"strings"
 	"testing"
 	"time"
 
@@ -14,6 +15,7 @@ import (
 	"github.com/kalverra/good-vibes/internal/change"
 	"github.com/kalverra/good-vibes/internal/config"
 	"github.com/kalverra/good-vibes/internal/discover"
+	"github.com/kalverra/good-vibes/internal/harness"
 	"github.com/kalverra/good-vibes/internal/implement"
 	"github.com/kalverra/good-vibes/internal/orchestrate"
 	"github.com/kalverra/good-vibes/internal/pricing"
@@ -160,6 +162,201 @@ func TestRoleFormShowsPlanAndChangesStyle(t *testing.T) {
 	assert.Len(t, form.result.Reviewers, 1)
 }
 
+// rosterPhases is a two-phase TODO for roster tests.
+func rosterPhases() []change.Phase {
+	return []change.Phase{
+		{
+			Name: "Phase 1: Storage", Number: 1,
+			Tasks: []change.Task{
+				{Text: "Store the row", Line: 10},
+				{Text: "Docs: none (test)", Line: 11},
+			},
+		},
+		{
+			Name: "Phase 2: API", Number: 2,
+			Tasks: []change.Task{
+				{Text: "Serve the row", Line: 20},
+				{Text: "Docs: none (test)", Line: 21},
+			},
+		},
+	}
+}
+
+// rosterBrief is the start-screen plan for roster tests.
+func rosterBrief() *implement.Brief {
+	phases := rosterPhases()
+	return &implement.Brief{
+		Phase:  phases[0],
+		Next:   phases[0].Tasks[0],
+		Phases: phases,
+		Done:   0,
+		Total:  4,
+	}
+}
+
+// planStyles offers a single session and one orchestrated mode.
+func planStyles() []StyleChoice {
+	return []StyleChoice{
+		{
+			Name:  StyleSingle,
+			Label: "single session",
+			Roles: orchestrate.Roles{
+				Worker:    orchestrate.Role{Harness: "claude"},
+				MaxRounds: 1,
+			},
+		},
+		{Name: "balanced", Label: "balanced", Roles: testRoles()},
+	}
+}
+
+func TestRoleFormPlansEveryPhase(t *testing.T) {
+	t.Parallel()
+	form := newRoleForm(formOptions{
+		catalog: testCatalog(),
+		initial: testRoles(),
+		change:  "rate-limit-api",
+		mode:    "balanced",
+		style:   "balanced",
+		styles:  planStyles(),
+		brief:   rosterBrief(),
+	})
+	require.True(t, form.planning)
+	require.Len(t, form.roster, 2)
+
+	view := plain(form.View(100))
+	assert.Contains(t, view, "Phases")
+	assert.Contains(t, view, "1/2")
+	assert.Contains(t, view, "Phase 1: Storage")
+	assert.Contains(t, view, "Phase 2: API")
+	assert.Contains(t, view, "claude:mid + claude:top")
+	assert.Contains(t, view, "Store the row")
+	assert.NotContains(t, view, "Serve the row")
+
+	form.Update(tea.KeyPressMsg{Code: tea.KeyTab})
+	assert.Equal(t, 1, form.phase)
+	view = plain(form.View(100))
+	assert.Contains(t, view, "Serve the row")
+	assert.NotContains(t, view, "Store the row")
+
+	form.setRole(0, orchestrate.Role{Harness: "opencode", Model: "phase-two"})
+	assert.Equal(t, "phase-two", form.roles.Worker.Model)
+	first, ok := orchestrate.FindLineup(form.roster, 1)
+	require.True(t, ok)
+	assert.Equal(t, "claude", first.Worker.Harness, "editing phase 2 leaves phase 1 alone")
+
+	form.Update(press('A', "A"))
+	first, _ = orchestrate.FindLineup(form.roster, 1)
+	assert.Equal(t, "opencode", first.Worker.Harness, "A copies the selected lineup to every phase")
+
+	form.Update(press('s', "s"))
+	require.True(t, form.finished)
+	require.Len(t, form.resultRoster, 2)
+	for _, lineup := range form.resultRoster {
+		assert.Equal(t, "opencode", lineup.Worker.Harness)
+	}
+}
+
+func TestRoleFormSingleSessionHasNoRoster(t *testing.T) {
+	t.Parallel()
+	form := newRoleForm(formOptions{
+		catalog: testCatalog(),
+		initial: planStyles()[0].Roles,
+		change:  "rate-limit-api",
+		mode:    "balanced",
+		style:   StyleSingle,
+		styles:  planStyles(),
+		brief:   rosterBrief(),
+	})
+	require.False(t, form.planning)
+	assert.Empty(t, form.roster)
+
+	form.Update(press('s', "s"))
+	require.True(t, form.finished)
+	assert.Empty(t, form.resultRoster)
+}
+
+func TestRoleFormResumeKeepsSavedRoster(t *testing.T) {
+	t.Parallel()
+	saved := []orchestrate.PhaseLineup{
+		{
+			Phase:     1,
+			PhaseName: "Storage",
+			Worker:    orchestrate.Role{Harness: "claude", Model: "saved-one"},
+			Reviewers: []orchestrate.Role{{Harness: "claude", Model: "saved-review"}},
+		},
+		{
+			Phase:     2,
+			PhaseName: "API",
+			Worker:    orchestrate.Role{Harness: "claude", Model: "saved-two"},
+		},
+	}
+	form := newRoleForm(formOptions{
+		catalog: testCatalog(),
+		initial: testRoles(),
+		roster:  saved,
+		change:  "rate-limit-api",
+		mode:    "balanced",
+		style:   "balanced",
+		styles:  []StyleChoice{{Name: "balanced", Label: "balanced", Roles: testRoles()}},
+		brief:   rosterBrief(),
+		resume:  &ResumeInfo{ID: "run-1"},
+	})
+	require.True(t, form.planning)
+	require.Len(t, form.roster, 2)
+	assert.Equal(t, "saved-one", form.roles.Worker.Model)
+
+	form.Update(tea.KeyPressMsg{Code: tea.KeyTab})
+	assert.Equal(t, "saved-two", form.roles.Worker.Model)
+	form.Update(tea.KeyPressMsg{Code: tea.KeyTab, Mod: tea.ModShift})
+	assert.Equal(t, "saved-one", form.roles.Worker.Model)
+
+	form.Update(press('s', "s"))
+	require.True(t, form.finished)
+	require.Len(t, form.resultRoster, 2)
+	assert.Equal(t, "saved-two", form.resultRoster[1].Worker.Model)
+}
+
+func TestRoleFormResumeWithoutRosterKeepsBoundaryPicker(t *testing.T) {
+	t.Parallel()
+	form := newRoleForm(formOptions{
+		catalog: testCatalog(),
+		initial: testRoles(),
+		change:  "rate-limit-api",
+		mode:    "balanced",
+		style:   "balanced",
+		styles:  []StyleChoice{{Name: "balanced", Label: "balanced", Roles: testRoles()}},
+		brief:   rosterBrief(),
+		resume:  &ResumeInfo{ID: "run-1"},
+	})
+	require.False(t, form.planning, "an old run keeps the per-phase picker")
+
+	form.Update(press('s', "s"))
+	require.True(t, form.finished)
+	assert.Empty(t, form.resultRoster)
+}
+
+func TestRoleFormStyleChangeBuildsAndClearsRoster(t *testing.T) {
+	t.Parallel()
+	form := newRoleForm(formOptions{
+		catalog: testCatalog(),
+		initial: planStyles()[0].Roles,
+		change:  "rate-limit-api",
+		mode:    "balanced",
+		style:   StyleSingle,
+		styles:  planStyles(),
+		brief:   rosterBrief(),
+	})
+	require.False(t, form.planning)
+
+	form.Update(tea.KeyPressMsg{Code: tea.KeyRight})
+	require.True(t, form.planning)
+	require.Len(t, form.roster, 2)
+
+	form.Update(tea.KeyPressMsg{Code: tea.KeyLeft})
+	require.False(t, form.planning)
+	assert.Empty(t, form.roster)
+}
+
 func TestRoleFormPreviewWithoutHandoff(t *testing.T) {
 	t.Parallel()
 	brief := &implement.Brief{
@@ -235,12 +432,12 @@ func TestPlanWindowKeepsNextTaskVisible(t *testing.T) {
 	}
 	brief := &implement.Brief{Phase: change.Phase{Tasks: tasks}, Next: tasks[15]}
 
-	start, end := planWindow(brief)
+	start, end := planWindow(brief.Phase.Tasks, brief.Next.Line)
 	assert.Equal(t, 8, start)
 	assert.Equal(t, 20, end, "the window reaches the end so the next task is visible")
 
 	brief.Next = tasks[1]
-	start, end = planWindow(brief)
+	start, end = planWindow(brief.Phase.Tasks, brief.Next.Line)
 	assert.Equal(t, 0, start)
 	assert.Equal(t, 12, end)
 }
@@ -387,6 +584,669 @@ func TestDashboardPipelineApprovesTask(t *testing.T) {
 	assert.True(t, model.allReviewersPassed())
 }
 
+func TestDashboardRendersPhasePlanWithTotals(t *testing.T) {
+	t.Parallel()
+	start := time.Date(2026, 11, 1, 12, 0, 0, 0, time.UTC)
+	clock := start
+	roles := testRoles()
+	plan := []orchestrate.PlanPhase{
+		{
+			Number: 1,
+			Name:   "Phase 1: Storage",
+			Tasks: []orchestrate.PlanTask{
+				{Text: "Add the table", Done: true, Duration: 5 * time.Minute, CostUSD: 0.12, HasCost: true},
+				{
+					Text:     "Docs: schema",
+					Done:     true,
+					Duration: 5*time.Minute + 2*time.Second,
+					CostUSD:  0.12,
+					HasCost:  true,
+				},
+			},
+		},
+		{
+			Number: 2,
+			Name:   "Phase 2: API",
+			Tasks: []orchestrate.PlanTask{
+				{Text: "Serve the row", Done: true, Duration: 5 * time.Minute, CostUSD: 0.12, HasCost: true},
+				{Text: "Read the reader"},
+				{Text: "Add the tests"},
+			},
+		},
+		{
+			Number: 3,
+			Name:   "Phase 3: CLI",
+			Tasks:  []orchestrate.PlanTask{{Text: "Wire the command"}},
+		},
+	}
+	model := newDashModel(DashboardOptions{
+		Catalog:   testCatalog(),
+		Change:    "rate-limit-api",
+		Mode:      "balanced",
+		Roles:     roles,
+		MaxRounds: 3,
+		Now:       func() time.Time { return clock },
+	})
+	model.width = 120
+	model.height = 32
+	model.apply(orchestrate.Event{
+		Kind:  orchestrate.EventRunStarted,
+		Phase: 1,
+		Plan:  plan,
+		Roles: roles,
+	})
+	model.apply(orchestrate.Event{
+		Kind:      orchestrate.EventTaskStarted,
+		Phase:     2,
+		PhaseName: "Phase 2: API",
+		Task:      2,
+		TaskText:  "Read the reader",
+		Round:     1,
+		MaxRounds: 3,
+		Plan:      plan,
+		Roles:     roles,
+	})
+	clock = start.Add(2 * time.Minute)
+	model.apply(orchestrate.Event{
+		Kind:  orchestrate.EventUsage,
+		Agent: 0,
+		Usage: harness.Usage{CostUSD: 0.08, HasCost: true},
+	})
+
+	view := plain(model.render())
+	assert.Contains(t, view, "Phase 1: Storage")
+	assert.Contains(t, view, "(2 tasks complete)")
+	assert.Contains(t, view, "$0.24")
+	assert.Contains(t, view, "10m2s")
+	assert.Contains(t, view, "Phase 2: API")
+	assert.Contains(t, view, "(1/3 tasks)")
+	assert.Contains(t, view, "Read the reader")
+	assert.Contains(t, view, "working")
+	assert.Contains(t, view, "Pipeline (Round 1/3)")
+	assert.Contains(t, view, "$0.08")
+	assert.Contains(t, view, "2m0s")
+	assert.Contains(t, view, "$0.20", "the current phase total adds its finished and running tasks")
+	assert.Contains(t, view, "7m0s")
+	assert.Contains(t, view, "Phase 3: CLI")
+	assert.Contains(t, view, "(1 task)")
+}
+
+func TestDashboardPlanShowsSavedTotalsAfterResume(t *testing.T) {
+	t.Parallel()
+	roles := testRoles()
+	plan := []orchestrate.PlanPhase{
+		{
+			Number: 1,
+			Name:   "Phase 1: Storage",
+			Tasks:  []orchestrate.PlanTask{{Text: "Add the table", Done: true}},
+		},
+		{
+			Number: 2,
+			Name:   "Phase 2: API",
+			Tasks: []orchestrate.PlanTask{
+				{Text: "Serve the row", Done: true, Duration: 5 * time.Minute, CostUSD: 0.12, HasCost: true},
+				{Text: "Add the tests"},
+			},
+		},
+	}
+	model := newDashModel(DashboardOptions{
+		Catalog:   testCatalog(),
+		Change:    "rate-limit-api",
+		Mode:      "balanced",
+		Roles:     roles,
+		MaxRounds: 3,
+		Now:       time.Now,
+	})
+	model.width = 120
+	model.apply(orchestrate.Event{
+		Kind:  orchestrate.EventTaskStarted,
+		Phase: 2,
+		Task:  2,
+		Plan:  plan,
+		Roles: roles,
+	})
+
+	view := plain(model.render())
+	assert.Contains(t, view, "Serve the row")
+	assert.Contains(t, view, "✓ complete")
+	assert.Contains(t, view, "$0.12")
+	assert.Contains(t, view, "5m0s", "a resume reads the saved task totals from the plan")
+}
+
+func TestDashboardPlanWindowsLongRuns(t *testing.T) {
+	t.Parallel()
+	roles := testRoles()
+	plan := make([]orchestrate.PlanPhase, 0, 10)
+	for phase := 1; phase <= 10; phase++ {
+		tasks := make([]orchestrate.PlanTask, 0, 12)
+		for task := 1; task <= 12; task++ {
+			tasks = append(tasks, orchestrate.PlanTask{
+				Text: fmt.Sprintf("Task %d.%d", phase, task),
+			})
+		}
+		plan = append(plan, orchestrate.PlanPhase{
+			Number: phase,
+			Name:   fmt.Sprintf("Phase %d", phase),
+			Tasks:  tasks,
+		})
+	}
+	model := newDashModel(DashboardOptions{
+		Catalog:   testCatalog(),
+		Change:    "rate-limit-api",
+		Mode:      "balanced",
+		Roles:     roles,
+		MaxRounds: 3,
+		Now:       time.Now,
+	})
+	model.width = 100
+	model.apply(orchestrate.Event{
+		Kind:  orchestrate.EventTaskStarted,
+		Phase: 5,
+		Task:  10,
+		Plan:  plan,
+		Roles: roles,
+	})
+
+	view := plain(model.render())
+	assert.Contains(t, view, "↑ 1 earlier phases")
+	assert.Contains(t, view, "↓ 3 later phases")
+	assert.Contains(t, view, "… 4 earlier tasks")
+	assert.NotContains(t, view, "Task 1.1", "phases before the window are hidden")
+	assert.Contains(t, view, "Task 5.12", "the window reaches the end of the current phase")
+}
+
+func TestDashboardPlanFitsANarrowTerminal(t *testing.T) {
+	t.Parallel()
+	roles := testRoles()
+	plan := []orchestrate.PlanPhase{{
+		Number: 1,
+		Name:   "Phase 1: A phase with a long name",
+		Tasks: []orchestrate.PlanTask{
+			{Text: "A task with a very long description that should be cut before the status"},
+			{Text: "Serve the row"},
+			{Text: "Add the tests"},
+		},
+	}}
+	model := newDashModel(DashboardOptions{
+		Catalog:   testCatalog(),
+		Change:    "rate-limit-api",
+		Mode:      "balanced",
+		Roles:     roles,
+		MaxRounds: 3,
+		Now:       time.Now,
+	})
+	model.height = 20
+	model.apply(orchestrate.Event{
+		Kind:  orchestrate.EventTaskStarted,
+		Phase: 1,
+		Task:  2,
+		Plan:  plan,
+		Round: 1,
+		Roles: roles,
+	})
+
+	view := plain(model.render())
+	assert.Contains(t, view, "✓ complete")
+	assert.Contains(t, view, "working")
+	for line := range strings.SplitSeq(view, "\n") {
+		assert.LessOrEqual(t, ansi.StringWidth(line), 100)
+	}
+	for line := range strings.SplitSeq(plain(model.renderPlan(40)), "\n") {
+		assert.LessOrEqual(t, ansi.StringWidth(line), 40)
+	}
+}
+
+func TestDashboardPlanMarksStoppedTask(t *testing.T) {
+	t.Parallel()
+	start := time.Date(2026, 11, 1, 12, 0, 0, 0, time.UTC)
+	clock := start
+	roles := testRoles()
+	plan := []orchestrate.PlanPhase{{
+		Number: 1,
+		Name:   "Phase 1: Storage",
+		Tasks:  []orchestrate.PlanTask{{Text: "Add the table"}},
+	}}
+	model := newDashModel(DashboardOptions{
+		Catalog:   testCatalog(),
+		Change:    "rate-limit-api",
+		Mode:      "balanced",
+		Roles:     roles,
+		MaxRounds: 3,
+		Now:       func() time.Time { return clock },
+	})
+	model.width = 120
+	model.apply(orchestrate.Event{
+		Kind:  orchestrate.EventTaskStarted,
+		Phase: 1,
+		Task:  1,
+		Plan:  plan,
+		Roles: roles,
+	})
+	clock = start.Add(90 * time.Second)
+	model.apply(orchestrate.Event{Kind: orchestrate.EventStopped, Detail: "blocked"})
+
+	view := plain(model.render())
+	assert.Contains(t, view, "! stopped")
+	assert.Contains(t, view, "1m30s")
+}
+
+func TestDashboardActivityShowsKindsAndCollapsesRepeats(t *testing.T) {
+	t.Parallel()
+	now := time.Date(2026, 11, 1, 12, 0, 0, 0, time.UTC)
+	roles := testRoles()
+	model := newDashModel(DashboardOptions{
+		Catalog:   testCatalog(),
+		Change:    "rate-limit-api",
+		Mode:      "balanced",
+		Roles:     roles,
+		MaxRounds: 3,
+		Now:       func() time.Time { return now },
+	})
+	model.width = 120
+	model.height = 30
+	model.apply(orchestrate.Event{Kind: orchestrate.EventTaskStarted})
+	model.apply(orchestrate.Event{
+		Kind:      orchestrate.EventWorkerStarted,
+		AgentRole: roles.Worker,
+		State:     orchestrate.AgentWorking,
+	})
+
+	action := orchestrate.Event{
+		Kind:      orchestrate.EventLog,
+		Detail:    "worker",
+		Agent:     0,
+		AgentRole: roles.Worker,
+		Note:      harness.NoteAction,
+		Log:       "read a.go",
+	}
+	model.apply(action)
+	model.apply(action)
+	model.apply(orchestrate.Event{
+		Kind:      orchestrate.EventLog,
+		Detail:    "worker",
+		Agent:     0,
+		AgentRole: roles.Worker,
+		Note:      harness.NoteError,
+		Log:       "the harness failed",
+	})
+
+	view := plain(model.render())
+	assert.Contains(t, view, "READ")
+	assert.Contains(t, view, "a.go ×2")
+	assert.Contains(t, view, "! the harness failed")
+	assert.Contains(t, view, "the harness failed", "the current action shows on the worker card")
+}
+
+func TestWrapInlineStylesCodeAndWraps(t *testing.T) {
+	t.Parallel()
+	lines := wrapInline("Add the `host` interface in `internal/runner/legacy.go` and keep errors", 34)
+	require.NotEmpty(t, lines)
+	for _, line := range lines {
+		assert.LessOrEqual(t, ansi.StringWidth(line), 34)
+		assert.NotContains(t, ansi.Strip(line), "`")
+	}
+	all := ansi.Strip(strings.Join(lines, " "))
+	assert.Contains(t, all, "host")
+	assert.Contains(t, all, "internal/runner/legacy.go")
+	assert.Contains(t, strings.Join(lines, "\n"), "\x1b[", "code spans carry a style")
+
+	lines = wrapInline("Make `roleAdapter` and `Runner` use `host`; `New` picks the host.", 80)
+	all = ansi.Strip(strings.Join(lines, " "))
+	assert.Contains(t, all, "host; New")
+	assert.Contains(t, all, "Runner use host")
+}
+
+func TestDashboardHeaderCarriesRunTotals(t *testing.T) {
+	t.Parallel()
+	roles := testRoles()
+	plan := []orchestrate.PlanPhase{{
+		Number: 1,
+		Name:   "Phase 1: Storage",
+		Tasks: []orchestrate.PlanTask{
+			{Text: "Add the table", Done: true},
+			{Text: "Serve the row"},
+		},
+	}}
+	model := newDashModel(DashboardOptions{
+		Catalog:   testCatalog(),
+		Change:    "rate-limit-api",
+		Mode:      "balanced",
+		Roles:     roles,
+		MaxRounds: 3,
+		Now:       time.Now,
+	})
+	model.width = 120
+	model.apply(orchestrate.Event{
+		Kind:  orchestrate.EventTaskStarted,
+		Phase: 1,
+		Task:  2,
+		Plan:  plan,
+		Roles: roles,
+	})
+	model.apply(orchestrate.Event{
+		Kind:  orchestrate.EventUsage,
+		Agent: 0,
+		Usage: harness.Usage{CostUSD: 0.42, HasCost: true},
+	})
+
+	lines := strings.Split(plain(model.renderHeader(120)), "\n")
+	require.Len(t, lines, 2, "a planned run keeps the HUD on one line plus the divider")
+	assert.Contains(t, lines[0], "good-vibes implement · rate-limit-api")
+	assert.Contains(t, lines[0], "Tasks: 1/2")
+	assert.Contains(t, lines[0], "Cost: $0.42")
+	assert.Contains(t, lines[0], "⏱")
+}
+
+func TestDashboardPlanAlignsStatusColumn(t *testing.T) {
+	t.Parallel()
+	roles := testRoles()
+	plan := []orchestrate.PlanPhase{{
+		Number: 1,
+		Name:   "Phase 1: Storage",
+		Tasks: []orchestrate.PlanTask{
+			{Text: "Add the rate_limits table", Done: true},
+			{Text: "Serve the row"},
+			{Text: "Add the tests"},
+		},
+	}}
+	model := newDashModel(DashboardOptions{
+		Catalog:   testCatalog(),
+		Change:    "rate-limit-api",
+		Mode:      "balanced",
+		Roles:     roles,
+		MaxRounds: 3,
+		Now:       time.Now,
+	})
+	model.apply(orchestrate.Event{
+		Kind:  orchestrate.EventTaskStarted,
+		Phase: 1,
+		Task:  2,
+		Plan:  plan,
+		Roles: roles,
+	})
+
+	lines := strings.Split(plain(model.renderPlan(100)), "\n")
+	complete := statusColumn(t, lines, "✓ complete")
+	working := statusColumn(t, lines, "⠋ working")
+	waiting := statusColumn(t, lines, "○ waiting")
+	assert.Equal(t, complete, working)
+	assert.Equal(t, complete, waiting)
+}
+
+func statusColumn(t *testing.T, lines []string, status string) int {
+	t.Helper()
+	for _, line := range lines {
+		index := strings.Index(line, status)
+		if index >= 0 {
+			return ansi.StringWidth(line[:index+len(status)])
+		}
+	}
+	t.Fatalf("status %q not found in %q", status, strings.Join(lines, "\n"))
+	return 0
+}
+
+func TestDashboardPipelineShowsReviewerLoopback(t *testing.T) {
+	t.Parallel()
+	roles := testRoles()
+	plan := []orchestrate.PlanPhase{{
+		Number: 1,
+		Name:   "Phase 1: Storage",
+		Tasks:  []orchestrate.PlanTask{{Text: "Add the table"}},
+	}}
+	model := newDashModel(DashboardOptions{
+		Catalog:   testCatalog(),
+		Change:    "rate-limit-api",
+		Mode:      "balanced",
+		Roles:     roles,
+		MaxRounds: 3,
+		Now:       time.Now,
+	})
+	model.width = 120
+	model.apply(orchestrate.Event{
+		Kind:  orchestrate.EventTaskStarted,
+		Phase: 1,
+		Task:  1,
+		Plan:  plan,
+		Round: 1,
+	})
+	model.apply(orchestrate.Event{Kind: orchestrate.EventWorkerStarted, Agent: 0})
+	model.apply(orchestrate.Event{Kind: orchestrate.EventWorkerDone, Agent: 0})
+	model.apply(orchestrate.Event{Kind: orchestrate.EventVerifyStarted})
+	model.apply(orchestrate.Event{Kind: orchestrate.EventVerifyDone, Verify: "passed"})
+	model.apply(orchestrate.Event{Kind: orchestrate.EventReviewStarted, Agent: 1})
+	model.apply(orchestrate.Event{
+		Kind:     orchestrate.EventReviewDone,
+		Agent:    1,
+		State:    orchestrate.AgentFailed,
+		Blockers: 2,
+		Nits:     1,
+	})
+	model.apply(orchestrate.Event{
+		Kind:   orchestrate.EventFeedback,
+		Round:  1,
+		Verify: "failed: tests",
+	})
+	model.apply(orchestrate.Event{Kind: orchestrate.EventWorkerStarted, Agent: 0, Round: 2})
+
+	view := plain(model.render())
+	assert.Contains(t, view, "Round 2/3")
+	assert.Contains(t, view, "↺ changes requested")
+	assert.Contains(t, view, "Last: ✗ requested changes (3 notes)")
+}
+
+func TestDashboardActivityStripsWorktreeAndLabelsTools(t *testing.T) {
+	t.Parallel()
+	worktree := "/work/.good-vibes/worktrees/herdr-app"
+	model := newDashModel(DashboardOptions{
+		Catalog:   testCatalog(),
+		Change:    "herdr-app",
+		Mode:      "balanced",
+		Roles:     testRoles(),
+		MaxRounds: 3,
+		Now:       time.Now,
+	})
+	model.width = 120
+	model.apply(orchestrate.Event{
+		Kind:   orchestrate.EventRunStarted,
+		Detail: worktree,
+	})
+	model.apply(orchestrate.Event{
+		Kind:   orchestrate.EventLog,
+		Detail: "worker",
+		Note:   harness.NoteAction,
+		Log:    "read " + worktree + "/internal/runner/legacy.go",
+	})
+
+	view := plain(model.render())
+	assert.Contains(t, view, "READ")
+	assert.Contains(t, view, "./internal/runner/legacy.go")
+	assert.NotContains(t, view, worktree)
+}
+
+func TestDashboardCardsShareHeightAndShowHotkeys(t *testing.T) {
+	t.Parallel()
+	model := newDashModel(DashboardOptions{
+		Catalog:   testCatalog(),
+		Change:    "rate-limit-api",
+		Mode:      "balanced",
+		Roles:     testRoles(),
+		MaxRounds: 3,
+		Now:       time.Now,
+	})
+	model.agents[0].state = orchestrate.AgentWorking
+	model.agents[0].hasUsage = true
+	model.agents[0].tokensIn = 1000
+	model.agents[0].tokensOut = 200
+	model.agents[0].hasCost = true
+	model.agents[0].cost = 0.02
+
+	worker := model.renderCard(model.agents[0], 40)
+	reviewer := model.renderCard(model.agents[1], 40)
+	assert.Equal(t, strings.Count(worker, "\n"), strings.Count(reviewer, "\n"))
+	assert.Contains(t, plain(worker), "[1] worker · claude · mid")
+	assert.Contains(t, plain(reviewer), "[2] reviewer 1 · claude · top")
+}
+
+func TestDashboardAccumulatesUsagePerAgent(t *testing.T) {
+	t.Parallel()
+	start := time.Date(2026, 11, 1, 12, 0, 0, 0, time.UTC)
+	clock := start
+	roles := testRoles()
+	model := newDashModel(DashboardOptions{
+		Catalog:   testCatalog(),
+		Change:    "rate-limit-api",
+		Mode:      "balanced",
+		Roles:     roles,
+		MaxRounds: 3,
+		Now:       func() time.Time { return clock },
+	})
+	model.width = 100
+	model.height = 30
+	model.apply(orchestrate.Event{Kind: orchestrate.EventTaskStarted})
+	model.apply(orchestrate.Event{
+		Kind:      orchestrate.EventWorkerStarted,
+		AgentRole: roles.Worker,
+		State:     orchestrate.AgentWorking,
+	})
+	model.apply(orchestrate.Event{
+		Kind:  orchestrate.EventUsage,
+		Agent: 0,
+		Usage: harness.Usage{InputTokens: 1000, OutputTokens: 200, CostUSD: 0.002, HasCost: true},
+	})
+	clock = start.Add(10 * time.Second)
+	model.apply(orchestrate.Event{
+		Kind:  orchestrate.EventUsage,
+		Agent: 0,
+		Usage: harness.Usage{InputTokens: 800, OutputTokens: 100, CostUSD: 0.001, HasCost: true},
+	})
+	model.apply(orchestrate.Event{
+		Kind:      orchestrate.EventWorkerDone,
+		Agent:     0,
+		AgentRole: roles.Worker,
+		State:     orchestrate.AgentPassed,
+	})
+
+	view := plain(model.render())
+	assert.Contains(t, view, "2.1k tok")
+	assert.Contains(t, view, "$0.0030")
+	assert.Contains(t, view, "30 tok/s", "300 output tokens over 10 working seconds")
+
+	model.apply(orchestrate.Event{Kind: orchestrate.EventPhaseStarted, Phase: 2, Roles: roles})
+	assert.Contains(t, plain(model.render()), "2.1k tok", "an unchanged role keeps its run totals")
+
+	model.apply(orchestrate.Event{
+		Kind:  orchestrate.EventUsage,
+		Agent: 1,
+		Usage: harness.Usage{InputTokens: 10, OutputTokens: 5},
+	})
+	view = plain(model.render())
+	assert.Contains(t, view, "$—", "a harness that reports no cost keeps the slot")
+}
+
+func TestDashboardAttachesToAgentSession(t *testing.T) {
+	t.Parallel()
+	roles := testRoles()
+	var openedName string
+	var openedReq harness.Request
+	model := newDashModel(DashboardOptions{
+		Catalog:   testCatalog(),
+		Change:    "rate-limit-api",
+		Mode:      "balanced",
+		Roles:     roles,
+		MaxRounds: 3,
+		Now:       time.Now,
+		OpenSession: func(name string, req harness.Request) (harness.Command, error) {
+			openedName = name
+			openedReq = req
+			return harness.Command{Bin: "true"}, nil
+		},
+	})
+	model.apply(orchestrate.Event{
+		Kind:      orchestrate.EventSession,
+		Agent:     0,
+		AgentRole: roles.Worker,
+		Session:   "ses_1",
+		Dir:       "/work/tree",
+	})
+
+	cmd := model.attach(0)
+
+	require.NotNil(t, cmd)
+	assert.Equal(t, "claude", openedName)
+	assert.Equal(t, "ses_1", openedReq.Session)
+	assert.Equal(t, "/work/tree", openedReq.Dir)
+	assert.Equal(t, "sonnet", openedReq.Model)
+}
+
+func TestDashboardAttachWithoutSessionExplains(t *testing.T) {
+	t.Parallel()
+	model := newDashModel(DashboardOptions{
+		Catalog:     testCatalog(),
+		Change:      "rate-limit-api",
+		Mode:        "balanced",
+		Roles:       testRoles(),
+		MaxRounds:   3,
+		Now:         time.Now,
+		OpenSession: func(string, harness.Request) (harness.Command, error) { return harness.Command{}, nil },
+	})
+
+	assert.Nil(t, model.attach(0))
+	assert.Contains(t, plain(model.render()), "worker has no session yet")
+}
+
+func TestDashboardFollowAgentPrefersBlockedThenWorking(t *testing.T) {
+	t.Parallel()
+	model := newDashModel(DashboardOptions{
+		Catalog:   testCatalog(),
+		Change:    "rate-limit-api",
+		Mode:      "balanced",
+		Roles:     testRoles(),
+		MaxRounds: 3,
+		Now:       time.Now,
+	})
+	require.Len(t, model.agents, 2)
+
+	model.agents[0].state = orchestrate.AgentWorking
+	model.agents[1].state = orchestrate.AgentBlocked
+	assert.Equal(t, 1, model.followAgent(), "a blocked agent needs a person first")
+
+	model.agents[1].state = orchestrate.AgentIdle
+	assert.Equal(t, 0, model.followAgent(), "then the working agent")
+
+	model.agents[0].state = orchestrate.AgentPassed
+	assert.Equal(t, 0, model.followAgent(), "finally the worker")
+}
+
+func TestDashboardAttachKeyUsesOpenSession(t *testing.T) {
+	t.Parallel()
+	roles := testRoles()
+	called := false
+	model := newDashModel(DashboardOptions{
+		Catalog:   testCatalog(),
+		Change:    "rate-limit-api",
+		Mode:      "balanced",
+		Roles:     roles,
+		MaxRounds: 3,
+		Now:       time.Now,
+		OpenSession: func(string, harness.Request) (harness.Command, error) {
+			called = true
+			return harness.Command{Bin: "true"}, nil
+		},
+	})
+	model.apply(orchestrate.Event{
+		Kind:      orchestrate.EventSession,
+		Agent:     0,
+		AgentRole: roles.Worker,
+		Session:   "ses_1",
+		Dir:       "/work/tree",
+	})
+
+	_, cmd := model.Update(press('a', "a"))
+
+	require.NotNil(t, cmd)
+	assert.True(t, called)
+}
+
 func TestDashboardPhasePickerReturnsRoles(t *testing.T) {
 	t.Parallel()
 	roles := testRoles()
@@ -422,6 +1282,28 @@ func TestDashboardPhasePickerReturnsRoles(t *testing.T) {
 		t.Fatal("the dashboard never returned the picked roles")
 	}
 	assert.Nil(t, model.form)
+}
+
+func TestDashboardFooterNamesRoster(t *testing.T) {
+	t.Parallel()
+	roles := testRoles()
+	model := newDashModel(DashboardOptions{
+		Catalog:   testCatalog(),
+		Change:    "rate-limit-api",
+		Mode:      "balanced",
+		Roles:     roles,
+		Roster:    []orchestrate.PhaseLineup{roles.ForPhase(1, "Storage")},
+		MaxRounds: 3,
+		Now:       time.Now,
+	})
+
+	view := plain(model.renderFooter(120))
+	assert.Contains(t, view, "agents follow the saved phase roster")
+	assert.NotContains(t, view, "editable at each phase boundary")
+
+	model.opts.PickPhases = true
+	view = plain(model.renderFooter(120))
+	assert.Contains(t, view, "agents are editable at each phase boundary")
 }
 
 func TestCatalogMergesDiscovery(t *testing.T) {
@@ -809,11 +1691,44 @@ func TestRoleEditorShowsQuality(t *testing.T) {
 	}, 0, 100)
 
 	view := plain(editor.View(100))
-	assert.Contains(t, view, "IQ 31.7 · 80 t/s")
+	assert.Contains(t, view, "IQ 31.7")
+	assert.Contains(t, view, "80 t/s")
+	assert.Contains(t, view, "GLM-5.3 (Max)", "the row uses the published human name")
 	assert.Contains(t, view, "Intelligence 31.7 · 80 tok/s · TTFT 2.2s")
 	assert.Contains(t, view, "Capability indexes: engineering 37.6")
 	assert.Contains(t, view, quality.Attribution)
 	assert.Contains(t, view, "Artificial Analysis list price $1.40 in · $4.40 out per 1M")
+}
+
+func TestCatalogPrefersProviderModelName(t *testing.T) {
+	t.Parallel()
+	prices, err := pricing.Parse(strings.NewReader(`{
+		"fireworks-ai": {"models": {
+			"accounts/fireworks/models/glm-5p3": {
+				"name": "GLM 5.3",
+				"cost": {"input": 1.4, "output": 4.4}
+			}
+		}}
+	}`))
+	require.NoError(t, err)
+	scores := quality.New([]quality.Score{{
+		Name:                  "GLM-5.3 (Reasoning)",
+		Slug:                  "glm-5-3",
+		Creator:               "z-ai",
+		Evaluations:           map[string]float64{"artificial_analysis_intelligence_index": 31.7},
+		OutputTokensPerSecond: new(80.0),
+	}})
+	catalog := Catalog{Harnesses: []HarnessChoice{{
+		Name: "opencode",
+		Models: []ModelChoice{{
+			Label: "glm", Model: "fireworks-ai/accounts/fireworks/models/glm-5p3",
+		}},
+	}}}.WithPrices(prices).WithQuality(scores)
+
+	choice := catalog.Harnesses[0].Models[0]
+	assert.Equal(t, "GLM 5.3", choice.Name,
+		"the provider name is exact; the quality name is only a fallback")
+	assert.Equal(t, "GLM 5.3", catalog.NameFor("opencode", choice.Model))
 }
 
 func TestRoleEditorShowsNoQualityMatch(t *testing.T) {
@@ -842,10 +1757,37 @@ func TestModelRowDropsQualityBeforePrice(t *testing.T) {
 		OutputTokensPerSecond: new(150.0),
 	}
 	label := plain(modelRowLabel(
-		"gpt-5", &pricing.Price{Input: 1.25, Output: 10}, score, 40,
+		"gpt-5", &pricing.Price{Input: 1.25, Output: 10}, score, 40, true, true,
 	))
 	assert.NotContains(t, label, "IQ", "a narrow row drops the score")
 	assert.Contains(t, label, "$1.25/$10.00", "the price stays when it fits")
+}
+
+func TestModelRowAlignsStatsColumns(t *testing.T) {
+	t.Parallel()
+	score := &quality.Score{
+		Evaluations:           map[string]float64{"artificial_analysis_intelligence_index": 32.5},
+		OutputTokensPerSecond: new(173.0),
+	}
+	withScore := plain(modelRowLabel(
+		"[fireworks-ai] DeepSeek V4.1 Flash",
+		&pricing.Price{Input: 0.3, Output: 1.2}, score, 120, true, true,
+	))
+	priceOnly := plain(modelRowLabel(
+		"[fireworks-ai] GLM-5.3",
+		&pricing.Price{Input: 1.4, Output: 4.4}, nil, 120, true, true,
+	))
+
+	iq := strings.Index(withScore, "IQ")
+	speed := strings.Index(withScore, "173 t/s")
+	price := strings.Index(withScore, "$0.30/$1.20")
+	require.NotEqual(t, -1, iq)
+	require.NotEqual(t, -1, speed)
+	require.NotEqual(t, -1, price)
+	assert.Less(t, iq, speed, "IQ comes before speed")
+	assert.Less(t, speed, price, "speed comes before cost")
+	assert.Equal(t, price, strings.Index(priceOnly, "$1.40/$4.40"),
+		"a row without a score still puts its price in the same column")
 }
 
 func TestRoleFormShowsQuality(t *testing.T) {

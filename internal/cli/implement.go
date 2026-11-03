@@ -27,6 +27,7 @@ type implementFlags struct {
 	noReviewers bool
 	ui          string
 	noPick      bool
+	pickPhases  bool
 	print       bool
 	resume      bool
 	runID       string
@@ -37,9 +38,10 @@ func (c *command) implementCmd() *cobra.Command {
 	cmd := &cobra.Command{
 		Use:   "implement <slug>",
 		Short: "Start a session or an orchestrated run",
-		Long: "On a terminal, opens a start screen first: the next phase's plan, then the run style and\n" +
-			"lineup. Choose one interactive session or an orchestrated mode, and edit the worker and\n" +
-			"reviewers. Confirming starts it; --print writes the prompt or run plan and changes nothing.\n\n" +
+		Long: "On a terminal, opens a start screen first: the plan, then the run style. Choose one interactive\n" +
+			"session or an orchestrated mode. A mode lists every phase, and you can edit each phase's worker and\n" +
+			"reviewers before it starts. Confirming saves the roster; phase boundaries follow it. Use --pick-phases\n" +
+			"to ask at each boundary instead. --print writes the prompt or run plan and changes nothing.\n\n" +
 			"With --mode or implement.mode, the screen opens on that orchestrated mode: a worker and\n" +
 			"reviewer loop in a worktree, then a live dashboard.",
 		Example: `# One interactive session for the next phase
@@ -47,8 +49,11 @@ good-vibes implement rate-limit-api
 
 # An orchestrated run with explicit agents
 good-vibes implement rate-limit-api --mode balanced \
-  --worker claude@claude-opus-4-1 \
+  --worker claude@claude-opus-5-5 \
   --reviewer codex:high --reviewer claude:high
+
+# Ask for agents at every phase boundary instead of following the roster
+good-vibes implement rate-limit-api --mode balanced --pick-phases
 
 # Resume a stopped run without pickers
 good-vibes implement rate-limit-api --resume --no-pick
@@ -84,7 +89,7 @@ good-vibes implement rate-limit-api --mode intense --print`,
 				}
 				if hasOrchestratedFlags(flags) {
 					return errors.New(
-						"--worker, --reviewer, --no-reviewers, and --ui need an orchestrated mode",
+						"--worker, --reviewer, --no-reviewers, --ui, and --pick-phases need an orchestrated mode",
 					)
 				}
 				return c.printPrompt(store, loaded.Config, slug, flags)
@@ -101,14 +106,17 @@ good-vibes implement rate-limit-api --mode intense --print`,
 				return c.runOrchestrated(cmd, loaded.Config, dir, slug, selection.Style, selection, flags)
 			}
 			if selected == "" && hasOrchestratedFlags(flags) {
-				return errors.New("--worker, --reviewer, --no-reviewers, and --ui need an orchestrated mode")
+				return errors.New(
+					"--worker, --reviewer, --no-reviewers, --ui, and --pick-phases need an orchestrated mode",
+				)
 			}
 			if run, ok, err := orchestrate.NewStore(dir).Unfinished(slug); err != nil {
 				return err
 			} else if ok {
 				return fmt.Errorf(
-					"run %s is unfinished for %q; use --run %s to continue it or finish it first",
+					"run %s is unfinished for %q; continue it with `good-vibes implement %s --run %s` or finish it first",
 					run.ID,
+					slug,
 					slug,
 					run.ID,
 				)
@@ -160,6 +168,12 @@ good-vibes implement rate-limit-api --mode intense --print`,
 		"run display: auto, dashboard, or plain (default: implement.ui)",
 	)
 	cmd.Flags().BoolVar(&flags.noPick, "no-pick", false, "skip the start screen and per-phase agent pickers")
+	cmd.Flags().BoolVar(
+		&flags.pickPhases,
+		"pick-phases",
+		false,
+		"ask for agents at each phase boundary instead of following the saved roster",
+	)
 	cmd.Flags().BoolVar(&flags.resume, "resume", false, "continue the newest stopped run for the change")
 	cmd.Flags().StringVar(&flags.runID, "run", "", "continue this run id instead of the newest")
 	return cmd
@@ -167,7 +181,18 @@ good-vibes implement rate-limit-api --mode intense --print`,
 
 // hasOrchestratedFlags reports whether a flag only makes sense for a run.
 func hasOrchestratedFlags(flags implementFlags) bool {
-	return flags.worker != "" || len(flags.reviewers) > 0 || flags.noReviewers || flags.ui != ""
+	return flags.worker != "" || len(flags.reviewers) > 0 || flags.noReviewers || flags.ui != "" ||
+		flags.pickPhases
+}
+
+// wantsPhasePicker reports whether the run should ask for agents at each phase
+// boundary. A saved roster is followed silently unless --pick-phases asks for
+// the picker. An explicit lineup or --no-pick turns it off.
+func wantsPhasePicker(flags implementFlags, roster []orchestrate.PhaseLineup, interactive bool) bool {
+	return interactive &&
+		!flags.noPick &&
+		flags.worker == "" && len(flags.reviewers) == 0 && !flags.noReviewers &&
+		(flags.pickPhases || len(roster) == 0)
 }
 
 // chooseStart builds the style choices and opens the start screen when the
@@ -253,7 +278,11 @@ func (c *command) chooseResume(
 			roles.MaxRounds = mode.MaxRounds
 		}
 	}
-	selection := tui.Selection{Style: run.Mode, Roles: roles}
+	selection := tui.Selection{
+		Style:  run.Mode,
+		Roles:  roles,
+		Roster: orchestrate.CloneLineups(run.Roster),
+	}
 	interactive := isTerminalReader(c.app.Stdin) && isTerminal(c.app.Stdout)
 	if flags.noPick || (!interactive && c.app.Preview == nil) {
 		return &selection, nil
@@ -273,6 +302,7 @@ func (c *command) chooseResume(
 		Catalog:   catalog,
 		Refresh:   refresh,
 		Initial:   roles,
+		Roster:    orchestrate.CloneLineups(run.Roster),
 		Change:    slug,
 		Mode:      run.Mode,
 		Style:     run.Mode,
@@ -403,7 +433,7 @@ func startChoices(
 	if hasOrchestratedFlags(flags) {
 		if initial.Style == tui.StyleSingle {
 			return nil, tui.Selection{}, errors.New(
-				"--worker, --reviewer, --no-reviewers, and --ui need an orchestrated mode",
+				"--worker, --reviewer, --no-reviewers, --ui, and --pick-phases need an orchestrated mode",
 			)
 		}
 		filtered := styles[:0]
@@ -503,7 +533,11 @@ func (c *command) runOrchestrated(
 		return err
 	}
 	interactive := isTerminalReader(c.app.Stdin) && isTerminal(c.app.Stdout)
-	wantsPicker := !flags.noPick && flags.worker == "" && len(flags.reviewers) == 0 && !flags.noReviewers
+	var roster []orchestrate.PhaseLineup
+	if selection != nil {
+		roster = orchestrate.CloneLineups(selection.Roster)
+	}
+	wantsPicker := wantsPhasePicker(flags, roster, interactive)
 
 	runCtx, cancel := context.WithCancel(cmd.Context())
 	defer cancel()
@@ -514,16 +548,34 @@ func (c *command) runOrchestrated(
 	catalog, refresh := c.catalogFor(cfg)
 	if ui == config.UIDashboard {
 		dashboard = tui.NewDashboard(tui.DashboardOptions{
-			Catalog:   catalog,
-			Change:    slug,
-			Mode:      mode.Name,
-			Roles:     roles,
-			MaxRounds: roles.MaxRounds,
-			Stdin:     c.app.Stdin,
-			Stdout:    c.app.Stdout,
-			Cancel:    cancel,
-			Now:       c.app.Now,
-			Hold:      interactive,
+			Catalog:    catalog,
+			Change:     slug,
+			Mode:       mode.Name,
+			Roles:      roles,
+			Roster:     roster,
+			MaxRounds:  roles.MaxRounds,
+			PickPhases: wantsPicker,
+			Stdin:      c.app.Stdin,
+			Stdout:     c.app.Stdout,
+			Cancel:     cancel,
+			Now:        c.app.Now,
+			Hold:       interactive,
+			OpenSession: func(name string, req harness.Request) (harness.Command, error) {
+				if cfg.Implement.Runner == config.RunnerHerdr {
+					return harness.Command{}, errors.New(
+						"runner = herdr hosts agents in panes; open the agent's pane instead",
+					)
+				}
+				adapter, err := c.app.Harnesses(name, harnessOptions(cfg, name))
+				if err != nil {
+					return harness.Command{}, err
+				}
+				starter, ok := adapter.(harness.Starter)
+				if !ok {
+					return harness.Command{}, fmt.Errorf("%s cannot open an interactive session", name)
+				}
+				return starter.Start(req)
+			},
 		})
 		dashboard.Start()
 		defer dashboard.Close()
@@ -557,6 +609,7 @@ func (c *command) runOrchestrated(
 		Slug:        slug,
 		Mode:        modeName,
 		Roles:       roleArg,
+		Roster:      roster,
 		SelectRoles: selectRoles,
 		Observer:    observer,
 		Resume:      flags.resume,
@@ -670,6 +723,7 @@ func (c *command) printRunPlan(
 		if run.Roles != nil {
 			writeRolePlan(c.app.Stdout, *run.Roles)
 		}
+		writeSavedRoster(c.app.Stdout, run.Roster)
 		return nil
 	}
 	if flags.harness != "" {
@@ -693,6 +747,11 @@ func (c *command) printRunPlan(
 	}
 	writef(c.app.Stdout, "mode %s\n", mode.Name)
 	writeRolePlan(c.app.Stdout, roles)
+	from := 1
+	if phase, _, ok := todo.Next(); ok {
+		from = phase.Number
+	}
+	writeNewRoster(c.app.Stdout, implement.PhasesFrom(todo, from), roles)
 	writef(c.app.Stdout, "ui %s\n", ui)
 	writef(c.app.Stdout, "max rounds %d\n", roles.MaxRounds)
 	done, total := todo.Counts()
@@ -708,6 +767,33 @@ func writeRolePlan(w io.Writer, roles orchestrate.Roles) {
 	writef(w, "worker %s\n", roles.Worker)
 	for i, reviewer := range roles.Reviewers {
 		writef(w, "reviewer %d %s\n", i+1, reviewer)
+	}
+}
+
+// writeNewRoster prints the default lineup for every upcoming phase.
+func writeNewRoster(w io.Writer, phases []change.Phase, roles orchestrate.Roles) {
+	if len(phases) == 0 {
+		return
+	}
+	writef(w, "roster %d\n", len(phases))
+	for _, phase := range phases {
+		lineup := roles.ForPhase(phase.Number, phase.Name)
+		writef(w, "%s · %s\n", phase.Name, orchestrate.LineupSummary(lineup))
+	}
+}
+
+// writeSavedRoster prints a run's saved phase roster.
+func writeSavedRoster(w io.Writer, roster []orchestrate.PhaseLineup) {
+	if len(roster) == 0 {
+		return
+	}
+	writef(w, "roster %d\n", len(roster))
+	for _, lineup := range roster {
+		name := lineup.PhaseName
+		if name == "" {
+			name = fmt.Sprintf("Phase %d", lineup.Phase)
+		}
+		writef(w, "%s · %s\n", name, orchestrate.LineupSummary(lineup))
 	}
 }
 

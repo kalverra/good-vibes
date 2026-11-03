@@ -5,7 +5,7 @@ type: concept
 summary: docs/ describes the system as it is now and is updated by every change.
 tags: [docs, flow]
 sources: ["internal/docs/*.go"]
-last_verified: 2026-10-28
+last_verified: 2026-11-02
 ---
 
 # Living docs

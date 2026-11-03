@@ -44,8 +44,8 @@ in every caller. The claude list is hand-maintained and will age. Discovery adds
 user-level cache whose corruption has to stay harmless. An ignore entry is invisible at the point it hides something, so
 a person can forget why a model does not show up.
 
-Revisit: whether a role that points at a missing harness should move itself, and whether `agy` and generic harnesses
-ever gain a list command worth discovering.
+Revisit: whether a role that points at a missing harness should move itself, and whether the generic harness ever gains
+a list command worth discovering.
 
 ## Alternatives considered
 
@@ -77,11 +77,12 @@ ever gain a list command worth discovering.
 - Ignore entries are trimmed for matching, so `" claude "` and `"claude"` agree. Validation still rejects an entry that
   is only whitespace.
 - `config` imports `internal/harness` to validate harness names. There is no cycle and it keeps one list of names.
+- Antigravity later gained `agy models`, so its adapter now lists models too. Rows pair a slug with a display name; the
+  parser keeps the slug and skips progress lines, which the CLI writes to stderr.
 
 ## Follow-ups
 
 - Refresh claude's built-in list on a schedule or find a CLI source, so a new Anthropic model does not need a code
   change.
 - Move a role off a harness that is not installed, or offer a one-key fix from the missing-binary marker.
-- Add discovery for `agy` or generic harnesses if they gain a stable list command.
 - Name the failing harness in the `discovery unavailable` hint, so a broken adapter is easier to report.

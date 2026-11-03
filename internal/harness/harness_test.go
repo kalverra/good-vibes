@@ -77,7 +77,7 @@ func TestClaudeBatchReadOnly(t *testing.T) { //nolint:paralleltest // uses PATH
 	require.NoError(t, err)
 	assert.Equal(t, "session-1", result.Session)
 	assert.Equal(t, []string{
-		"-p", "--output-format", "json",
+		"-p", "--output-format", "stream-json", "--verbose",
 		"--model", "big-model",
 		"--resume", "old-session",
 		"--permission-mode", "plan",
@@ -95,12 +95,12 @@ func TestClaudeBatchEditsAndYolo(t *testing.T) { //nolint:paralleltest // uses P
 		{
 			name:        "edit",
 			permissions: harness.Edit,
-			want:        []string{"-p", "--output-format", "json", "--permission-mode", "acceptEdits", "go"},
+			want:        []string{"-p", "--output-format", "stream-json", "--verbose", "--permission-mode", "acceptEdits", "go"},
 		},
 		{
 			name:        "yolo",
 			permissions: harness.Yolo,
-			want:        []string{"-p", "--output-format", "json", "--dangerously-skip-permissions", "go"},
+			want:        []string{"-p", "--output-format", "stream-json", "--verbose", "--dangerously-skip-permissions", "go"},
 		},
 	} {
 		t.Run(test.name, func(t *testing.T) {
@@ -219,11 +219,11 @@ func TestAgy(t *testing.T) { //nolint:paralleltest // uses PATH
 	require.NoError(t, err)
 	assert.Equal(t, "agy-1", result.Session)
 	assert.Equal(t, []string{
-		"-p", "--output-format", "json",
+		"--output-format", "stream-json",
 		"--model", "agy-model",
 		"--conversation", "agy-0",
 		"--mode", "plan",
-		"fix it",
+		"-p=fix it",
 	}, readArgs(t, binDir))
 }
 
@@ -470,17 +470,36 @@ func TestClaudeModelsBuiltIn(t *testing.T) {
 	models, err := discoverer.Models(context.Background())
 	require.NoError(t, err)
 	assert.NotEmpty(t, models)
-	assert.Contains(t, models, "claude-opus-4-5")
+	assert.Contains(t, models, "claude-opus-5-5")
+	assert.Contains(t, models, "claude-sonnet-5-5")
+	assert.Contains(t, models, "claude-haiku-5-5")
+}
+
+func TestAgyModels(t *testing.T) { //nolint:paralleltest // uses PATH
+	requireUnix(t)
+	binDir := t.TempDir()
+	writeFake(t, binDir, "agy", `printf '%s\n' 'Fetching available models...'; printf '%s\t%s\n' \
+		'gemini-4-argon-medium' 'Gemini 4 Argon (Medium)' \
+		'gemini-3.8-flash-high' 'Gemini 3.8 Flash (High)' \
+		'gemini-4-argon-medium' 'Gemini 4 Argon (Medium)'`)
+	setPath(t, binDir)
+
+	adapter, err := harness.Lookup("agy", harness.Options{})
+	require.NoError(t, err)
+	discoverer, ok := adapter.(harness.Discoverer)
+	require.True(t, ok, "agy should list its models")
+	models, err := discoverer.Models(context.Background())
+	require.NoError(t, err)
+	assert.Equal(t, []string{"gemini-4-argon-medium", "gemini-3.8-flash-high"}, models)
+	assert.Equal(t, []string{"models"}, readArgs(t, binDir))
 }
 
 func TestHarnessesWithoutDiscoverer(t *testing.T) {
 	t.Parallel()
-	for _, name := range []string{"agy", "generic"} {
-		adapter, err := harness.Lookup(name, harness.Options{Command: []string{"agent", "{prompt}"}})
-		require.NoError(t, err)
-		_, ok := adapter.(harness.Discoverer)
-		assert.False(t, ok, "%s should not claim to list models", name)
-	}
+	adapter, err := harness.Lookup("generic", harness.Options{Command: []string{"agent", "{prompt}"}})
+	require.NoError(t, err)
+	_, ok := adapter.(harness.Discoverer)
+	assert.False(t, ok, "generic should not claim to list models")
 }
 
 func TestBinary(t *testing.T) {

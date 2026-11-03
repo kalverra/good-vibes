@@ -3,6 +3,8 @@ package orchestrate
 import (
 	"context"
 	"time"
+
+	"github.com/kalverra/good-vibes/internal/harness"
 )
 
 // EventKind names one point in a run's life.
@@ -26,6 +28,8 @@ const (
 	EventHandoffStart  EventKind = "handoff-started"
 	EventHandoffDone   EventKind = "handoff-done"
 	EventLog           EventKind = "log"
+	EventSession       EventKind = "session"
+	EventUsage         EventKind = "usage"
 	EventStopped       EventKind = "stopped"
 	EventDone          EventKind = "done"
 )
@@ -41,6 +45,23 @@ const (
 	AgentBlocked AgentState = "blocked"
 	AgentFailed  AgentState = "failed"
 )
+
+// PlanPhase is one phase of a change's TODO as a live display sees it.
+type PlanPhase struct {
+	Number int
+	Name   string
+	Tasks  []PlanTask
+}
+
+// PlanTask is one task in a plan. An approved task may carry the duration and
+// spend its checkpoint saved; a task from an older run carries neither.
+type PlanTask struct {
+	Text     string
+	Done     bool
+	Duration time.Duration
+	CostUSD  float64
+	HasCost  bool
+}
 
 // Event is one observation of a run. The runner fills the common position
 // fields on every event; each kind adds its own.
@@ -59,6 +80,10 @@ type Event struct {
 	Round     int
 	MaxRounds int
 
+	// Plan is the change's TODO as the runner last saw it. It is attached to
+	// every event so a display can show the whole run, not only its position.
+	Plan []PlanPhase
+
 	// Roles is the lineup in force when the event was sent.
 	Roles Roles
 	// Agent is 0 for the worker and 1..N for reviewers.
@@ -70,6 +95,15 @@ type Event struct {
 	Detail string
 	// Log is one line of harness or runner output.
 	Log string
+	// Note is how to render Log on an EventLog.
+	Note harness.NoteKind
+	// Session is the harness conversation a display may open. It is set on
+	// EventSession.
+	Session string
+	// Dir is the worktree a session runs in. It is set on EventSession.
+	Dir string
+	// Usage is a token and cost delta. It is set on EventUsage.
+	Usage harness.Usage
 	// Verify is "passed" or "failed: <reason>".
 	Verify string
 	// Blockers and Nits count a reviewer's findings.

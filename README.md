@@ -62,7 +62,7 @@ That writes:
 
 - `good-vibes.toml` — project config
 - `AGENTS.md` — flow instructions for agents
-- `.agents/skills/` — `propose`, `design`, `implement`, `docs` skills
+- `.agents/skills/` — `propose`, `design`, `implement`, `docs`, and `close` skills
 - `.claude/skills/` — symlinks to the skills above (with `--harness claude`)
 - `changes/` and `docs/` with the default doc type folders
 - with `--site mkdocs|starlight`: generator config and a GitHub Pages workflow that build from `docs/`
@@ -94,16 +94,17 @@ Pass `--mode` (or set `implement.mode`) to run a change without watching every s
 `gv/<slug>`, runs a worker, runs your verify commands, and has one or more reviewers check each task. Only the binary
 ticks boxes, writes checkpoints, and commits; an agent that tries gets reset.
 
-On a terminal, the run opens an agent picker first. Choose the worker and reviewers by harness, configured tier, or
-exact model id, then watch the live dashboard as work passes from the worker through verify and review. The picker
-returns at every phase boundary, so each phase can use a different lineup. Start without the picker with `--worker`,
-`--reviewer`, and `--no-reviewers`; use `--ui plain` for streaming output. The picker finds harnesses on `PATH` and
-fills in each harness's models, falling back to the configured tiers when discovery is unavailable. `good-vibes models`
-prints the same list.
+On a terminal, the run opens a start screen first. It lists every phase and the worker and reviewers each will use, so
+you can set the whole run before it starts and leave it unattended. `tab` moves between phases, `A` copies one lineup to
+all of them, and `enter` edits the selected phase. Agents can be a harness, a configured tier, or an exact model id.
+Confirming saves the roster; phase boundaries follow it without a prompt. `--pick-phases` keeps the interactive boundary
+picker, and `--worker`/`--reviewer`/`--no-reviewers` prefill or simplify the lineup. Use `--ui plain` for streaming
+output. The picker finds harnesses on `PATH` and fills in each harness's models, falling back to the configured tiers
+when discovery is unavailable. `good-vibes models` prints the same list.
 
 ```sh
 good-vibes implement rate-limit-api --mode balanced
-good-vibes implement rate-limit-api --mode balanced --worker claude@claude-opus-4-1
+good-vibes implement rate-limit-api --mode balanced --worker claude@claude-opus-5-5
 good-vibes implement rate-limit-api --resume     # after a stop
 good-vibes commit rate-limit-api --per task      # write the branch afterward
 good-vibes watch rate-limit-api                  # a separate read-only view
@@ -121,7 +122,8 @@ top = "opus"
 verify = ["go test ./..."]
 ```
 
-Inside Herdr, set `runner = "herdr"` to run the worker and each reviewer as an interactive agent in its own pane:
+Inside the Herdr desktop app, a run reports its progress and stop state automatically. In the older multiplexer, set
+`runner = "herdr"` to run the worker and each reviewer as an interactive agent in its own pane:
 
 ```toml
 [implement]
@@ -130,7 +132,7 @@ runner = "herdr"
 
 A blocked agent stops the run and names its pane. Answer it there, then `--resume`; the turn is not sent twice. See
 [orchestrated runs](docs/concepts/orchestrated-runs.md) for the loop, checkpoints, and limits, and
-[run inside Herdr](docs/guides/herdr.md) for the sidebar, panes, and blocked turns.
+[run inside Herdr](docs/guides/herdr.md) for status, panes, and blocked turns.
 
 ### Design TODOs
 

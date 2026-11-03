@@ -18,6 +18,7 @@ var ErrCanceled = errors.New("picker canceled")
 type PickOptions struct {
 	Catalog    Catalog
 	Initial    orchestrate.Roles
+	Roster     []orchestrate.PhaseLineup
 	Change     string
 	Mode       string
 	PhaseLabel string
@@ -58,7 +59,11 @@ func (m *pickerModel) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 	cmd := m.form.Update(msg)
 	if m.form.finished {
 		if m.form.result != nil {
-			m.result = &Selection{Style: m.form.styleName(), Roles: *m.form.result}
+			m.result = &Selection{
+				Style:  m.form.styleName(),
+				Roles:  *m.form.result,
+				Roster: m.form.resultRoster,
+			}
 		}
 		return m, tea.Quit
 	}
@@ -81,6 +86,7 @@ func Pick(ctx context.Context, opts PickOptions) (*Selection, error) {
 	form := newRoleForm(formOptions{
 		catalog:    opts.Catalog,
 		initial:    opts.Initial,
+		roster:     opts.Roster,
 		change:     opts.Change,
 		mode:       opts.Mode,
 		phaseLabel: opts.PhaseLabel,

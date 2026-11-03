@@ -67,15 +67,17 @@ This release ships four adapters:
 
 | Name | Interactive | Batch |
 |---|---|---|
-| `claude` | `claude <prompt>` | `claude -p --output-format json <prompt>` |
+| `claude` | `claude <prompt>` | `claude -p --output-format stream-json --verbose <prompt>` |
 | `opencode` | `opencode --prompt <prompt>` | `opencode run --format json <prompt>` |
-| `agy` | `agy --prompt-interactive <prompt>` | `agy -p --output-format json <prompt>` |
+| `agy` | `agy --prompt-interactive <prompt>` | `agy --output-format stream-json -p=<prompt>` |
 | `generic` | the configured argv template | the same template |
 
 `--harness` and `default_harness` choose the adapter; an unknown name fails before anything starts. Tiers resolve
 through the config, and permissions map to each harness's own flags: Claude and Antigravity have a read-only mode, and
-OpenCode needs a configured read-only agent. Batch output is copied to the caller's streams and scanned for a session
-id, so the next call can resume the conversation.
+OpenCode needs a configured read-only agent. The built-in batch streams are newline-delimited JSON. The full stream is
+copied to the caller's streams and the turn transcript, scanned for a session id, and decoded into short activity notes
+for the live dashboard. A harness with no JSON contract, such as `generic`, still works: its lines fall back to plain
+text.
 
 The generic adapter runs `harness.generic.command`, an argv template with `{prompt}`, `{dir}`, `{model}`, `{session}`,
 `{permissions}`, and `{mode}`. It is the escape hatch for a harness good-vibes does not know.
@@ -83,17 +85,21 @@ The generic adapter runs `harness.generic.command`, an argv template with `{prom
 ## Harnesses and models
 
 Discovery decides what the picker offers. It checks `PATH` for each known harness binary and asks the installed ones for
-their models: `opencode models` for OpenCode, a built-in list for Claude Code, and no list for Antigravity or generic,
-which fall back to the config. Results are cached for 24 hours at `<user-cache-dir>/good-vibes/models.json`, so later
-screens open instantly. `good-vibes models --refresh` bypasses the cache.
+their models: `opencode models` for OpenCode, `agy models` for Antigravity, and a built-in list for Claude Code. The
+generic harness has no list and falls back to the config. Results are cached for 24 hours at
+`<user-cache-dir>/good-vibes/models.json`, so later screens open instantly. `good-vibes models --refresh` bypasses the
+cache.
 
 The catalog puts `harness.<name>.tiers` first as pinned favorites, then discovered models, with duplicates and ignored
 ids removed. `harness.<name>.ignore` hides model ids and `implement.ignore_harnesses` hides harnesses. Both only hide
 choices, so a mode or flag that names one still resolves. Tiers still resolve preset roles exactly as before.
 
-OpenCode ids carry their provider first, such as `fireworks-ai/accounts/fireworks/models/glm-5p3`. The picker splits
-those into a colored source tag, the model name, and a `[router]` tag for router endpoints; the exact id stays visible
-under the list. Long lists scroll with the arrow keys, page keys move a page, and a `N more` note marks hidden rows.
+OpenCode ids carry their provider first, such as `fireworks-ai/accounts/fireworks/models/glm-5p3`. The picker shows a
+colored source tag, a human model name from the provider's pricing entry (falling back to the quality source), and a
+`[router]` tag for router endpoints; the exact id stays visible under the list. Harnesses and model families keep their
+brand colors, such as Anthropic's terracotta for Claude and Google blue for Gemini and Antigravity, and providers
+without a brand color get a stable palette color. Long lists scroll with the arrow keys, page keys move a page, and a
+`N more` note marks hidden rows.
 
 Prices come from models.dev, the catalog OpenCode uses. The picker matches the provider that serves the model and shows
 the input and output price per million tokens, including that provider's `priority`, `fast`, or `flex` tier when the id
@@ -102,7 +108,8 @@ names one. The selected model shows cache and tier details. Prices are cached fo
 guessed number.
 
 With `quality.api_key`, the picker also shows Artificial Analysis data: the Intelligence Index (`IQ`), median output
-speed, time to first token, and the six capability indexes including Engineering. The selected model shows the full line
+speed, time to first token, and the six capability indexes including Engineering. Cost, speed, and `IQ` sit in fixed
+columns after the model name, so rows line up even when one model has no score. The selected model shows the full line
 and credits Artificial Analysis with a link. Matching is conservative: provider paths and `p` version separators are
 normalized, but an ambiguous name gets no score instead of a guess. The score data is cached for 24 hours at
 `<user-cache-dir>/good-vibes/quality.json`. Artificial Analysis prices are model-level list prices and only appear as
@@ -113,9 +120,9 @@ coding-specific benchmark is not in the free API.
 
 `good-vibes implement <slug> --mode <name>` replaces the single session with a worker and reviewer loop in a worktree.
 The binary then owns verification, checkbox ticking, checkpoints, and resume. On a terminal, the start screen shows the
-plan and lets you choose a mode or a single session; choosing a mode then opens the live dashboard. The per-phase picker
-returns at every phase boundary, so each phase can use a different worker or reviewers. See
-[orchestrated runs](orchestrated-runs.md).
+plan and lets you choose a mode or a single session; choosing a mode lists every phase and lets you set each phase's
+worker and reviewers before the run. The roster is saved with the run, so phase boundaries follow it without a prompt.
+`--pick-phases` asks at each boundary instead. See [orchestrated runs](orchestrated-runs.md).
 
 ## What the binary owns
 

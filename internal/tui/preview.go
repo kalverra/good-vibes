@@ -22,6 +22,9 @@ type Selection struct {
 	Style string
 	// Roles is the lineup. A single session uses Worker only.
 	Roles orchestrate.Roles
+	// Roster is the lineup for every phase the run will cover. It is empty for
+	// a single session and for a picker that edits one phase.
+	Roster []orchestrate.PhaseLineup
 }
 
 // ResumeInfo describes the run a start screen is continuing.

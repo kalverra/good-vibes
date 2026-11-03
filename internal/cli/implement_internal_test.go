@@ -92,3 +92,74 @@ func TestStartChoicesNeedsHarness(t *testing.T) {
 	require.Error(t, err)
 	assert.Contains(t, err.Error(), "no harness selected")
 }
+
+func TestWantsPhasePicker(t *testing.T) {
+	t.Parallel()
+	roster := []orchestrate.PhaseLineup{{
+		Phase:  1,
+		Worker: orchestrate.Role{Harness: "claude"},
+	}}
+
+	tests := []struct {
+		name        string
+		flags       implementFlags
+		roster      []orchestrate.PhaseLineup
+		interactive bool
+		want        bool
+	}{
+		{
+			name:        "interactive run without a roster",
+			interactive: true,
+			want:        true,
+		},
+		{
+			name:        "a saved roster is silent",
+			roster:      roster,
+			interactive: true,
+			want:        false,
+		},
+		{
+			name:        "pick-phases overrides a roster",
+			flags:       implementFlags{pickPhases: true},
+			roster:      roster,
+			interactive: true,
+			want:        true,
+		},
+		{
+			name:        "no terminal means no picker",
+			roster:      roster,
+			interactive: false,
+			want:        false,
+		},
+		{
+			name:        "no-pick wins",
+			flags:       implementFlags{noPick: true},
+			interactive: true,
+			want:        false,
+		},
+		{
+			name:        "an explicit worker turns the picker off",
+			flags:       implementFlags{worker: "claude"},
+			interactive: true,
+			want:        false,
+		},
+		{
+			name:        "an explicit reviewer turns the picker off",
+			flags:       implementFlags{reviewers: []string{"claude"}},
+			interactive: true,
+			want:        false,
+		},
+		{
+			name:        "no reviewers turns the picker off",
+			flags:       implementFlags{noReviewers: true},
+			interactive: true,
+			want:        false,
+		},
+	}
+	for _, test := range tests {
+		t.Run(test.name, func(t *testing.T) {
+			t.Parallel()
+			assert.Equal(t, test.want, wantsPhasePicker(test.flags, test.roster, test.interactive))
+		})
+	}
+}

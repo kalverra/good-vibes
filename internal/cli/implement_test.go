@@ -372,6 +372,8 @@ func TestImplementPrintOrchestrated(t *testing.T) {
 	assert.Contains(t, out, "mode balanced")
 	assert.Contains(t, out, "worker claude:mid")
 	assert.Contains(t, out, "reviewer 1 claude:top")
+	assert.Contains(t, out, "roster 1")
+	assert.Contains(t, out, "Phase 1: Storage · worker claude:mid; reviewers claude:top")
 	assert.Contains(t, out, "max rounds 3")
 	assert.Contains(t, out, "tasks 0/2")
 	assert.Contains(t, out, "next Phase 1: Storage: Add the rate_limits table")
@@ -404,6 +406,61 @@ func TestImplementPrintNamedRun(t *testing.T) {
 	require.Error(t, err)
 	assert.Contains(t, err.Error(), "runs:")
 	assert.Contains(t, err.Error(), older.ID)
+}
+
+func TestImplementPrintResumeRoster(t *testing.T) {
+	t.Parallel()
+	h := newHarness(t)
+	h.mustRun("init")
+	h.designedChange()
+	run := stoppedRun(t, h, orchestrate.Roles{
+		Worker:    orchestrate.Role{Harness: "claude", Tier: "mid"},
+		Reviewers: []orchestrate.Role{{Harness: "claude", Tier: "top"}},
+		MaxRounds: 3,
+	})
+	run.Roster = []orchestrate.PhaseLineup{
+		{
+			Phase:     1,
+			PhaseName: "Phase 1: Storage",
+			Worker:    orchestrate.Role{Harness: "claude", Tier: "mid"},
+			Reviewers: []orchestrate.Role{{Harness: "opencode", Tier: "top"}},
+		},
+		{
+			Phase:     2,
+			PhaseName: "Phase 2: API",
+			Worker:    orchestrate.Role{Harness: "opencode", Model: "gpt-5"},
+		},
+	}
+	require.NoError(t, orchestrate.NewStore(h.dir).Save(run))
+
+	out := h.mustRun("implement", "rate-limit-api", "--run", run.ID, "--print")
+
+	assert.Contains(t, out, "roster 2")
+	assert.Contains(t, out, "Phase 1: Storage · worker claude:mid; reviewers opencode:top")
+	assert.Contains(t, out, "Phase 2: API · worker opencode@gpt-5; reviewers none")
+}
+
+func TestImplementPickPhasesNeedsMode(t *testing.T) {
+	t.Parallel()
+	h := newHarness(t)
+	h.mustRun("init")
+	h.designedChange()
+
+	err := h.run("implement", "rate-limit-api", "--pick-phases")
+	require.Error(t, err)
+	assert.Contains(t, err.Error(), "--pick-phases need an orchestrated mode")
+}
+
+func TestImplementPickPhasesAcceptsMode(t *testing.T) {
+	t.Parallel()
+	h := newHarness(t)
+	h.mustRun("init")
+	h.designedChange()
+
+	err := h.run("implement", "rate-limit-api", "--mode", "balanced", "--pick-phases")
+	require.Error(t, err)
+	assert.Contains(t, err.Error(), "not a git repository")
+	assert.NotContains(t, err.Error(), "need an orchestrated mode")
 }
 
 func TestImplementRunRefusesModeAndDone(t *testing.T) {
@@ -444,12 +501,27 @@ func TestStatusPrintsResumeCommand(t *testing.T) {
 		Reviewers: []orchestrate.Role{{Harness: "opencode", Tier: "mid"}},
 		MaxRounds: 3,
 	}
+	run.Roster = []orchestrate.PhaseLineup{
+		{
+			Phase:     1,
+			PhaseName: "Phase 1: Storage",
+			Worker:    orchestrate.Role{Harness: "claude", Model: "opus"},
+			Reviewers: []orchestrate.Role{{Harness: "opencode", Tier: "mid"}},
+		},
+		{
+			Phase:     2,
+			PhaseName: "Phase 2: API",
+			Worker:    orchestrate.Role{Harness: "claude", Model: "sonnet"},
+		},
+	}
 	require.NoError(t, store.Save(run))
 
 	out := h.mustRun("status", "rate-limit-api")
 	assert.Contains(t, out, "resume: good-vibes implement rate-limit-api --run "+run.ID)
 	assert.Contains(t, out, "worker: claude@opus")
 	assert.Contains(t, out, "reviewer 1: opencode:mid")
+	assert.Contains(t, out, "roster 2")
+	assert.Contains(t, out, "Phase 2: API · worker claude@sonnet; reviewers none")
 }
 
 func TestImplementRejectsUnknownMode(t *testing.T) {
@@ -490,7 +562,7 @@ func TestOrchestratedRunGuardsMainTree(t *testing.T) {
 
 	err = h.run("implement", "rate-limit-api")
 	require.Error(t, err)
-	assert.Contains(t, err.Error(), "use --run "+run.ID)
+	assert.Contains(t, err.Error(), "good-vibes implement rate-limit-api --run "+run.ID)
 
 	out := h.mustRun("status", "rate-limit-api")
 	assert.Contains(t, out, "run: "+run.ID+" balanced")

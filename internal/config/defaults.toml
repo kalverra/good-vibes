@@ -69,9 +69,9 @@ verify = []
 
 # Per-harness settings. Tier names are abstract; map them to models here.
 # [harness.claude.tiers]
-# fast = "claude-haiku-4-5"
-# mid = "claude-sonnet-4-5"
-# top = "claude-opus-4-1"
+# fast = "claude-haiku-5-5"
+# mid = "claude-sonnet-5-5"
+# top = "claude-opus-5-5"
 #
 # The generic harness runs an argv template. Placeholders are {prompt}, {dir},
 # {model}, {session}, {permissions}, and {mode}.

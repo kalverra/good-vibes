@@ -17,26 +17,32 @@ state to resume. The start screen can still choose a single interactive session 
 
 ## Picking agents
 
-On a terminal, `implement` opens a start screen first. It shows the next phase and its tasks, then the run style: one
-interactive session, or an orchestrated mode. Choosing a mode shows its worker and reviewers, and each role can name a
-harness, a configured tier, or an exact model id:
+On a terminal, `implement` opens a start screen first. It shows the plan and the run style: one interactive session, or
+an orchestrated mode. Choosing a mode shows every phase the run will cover, in order, with the worker and reviewers each
+will use. Every phase begins with the mode's lineup. `tab` moves between phases, `enter` edits the selected phase's
+agents, and `A` copies the selected lineup to every phase. Each role can name a harness, a configured tier, or an exact
+model id:
 
 - `claude` uses the harness's default model.
 - `claude:top` uses the `top` model mapped in `[harness.claude.tiers]`.
-- `claude@claude-opus-4-1` uses that exact model id.
+- `claude@claude-opus-5-5` uses that exact model id.
 
 The screen lists the models already mapped in config as quick choices and has a custom field for any other model id. Use
-`--worker` and `--reviewer` to prefill the lineup; either flag also removes the single-session option. `--reviewer`
+`--worker` and `--reviewer` to prefill every phase; either flag also removes the single-session option. `--reviewer`
 replaces the whole reviewer list and `--no-reviewers` runs verify only. `--no-pick` skips the start screen and the
-per-phase pickers and keeps the mode's roles. `--print` shows the resolved plan without starting a run.
+per-phase pickers and keeps the mode's roles. `--print` shows the resolved plan and roster without starting a run.
 
-A resume opens the screen with the run's plan, position, and stop reason. Its mode is fixed, and its saved lineup is
-prefilled. Changing an agent starts fresh conversations for the changed roles; keeping the lineup resumes the pending
-turn. `--no-pick`, `--print`, and resumes without a terminal skip the screen and keep the saved lineup.
+The roster is saved with the run. Phase boundaries follow it silently, so a run can be left alone from the first task to
+the last. `--pick-phases` keeps the older flow: the boundary picker opens, prefilled with that phase's roster entry, and
+a change is written back to the roster. `--worker` and `--reviewer` turn that picker off.
 
-At every phase boundary the picker opens again, prefilled with the current lineup. Keep it, or swap the worker and
-reviewers for the next phase. The chosen lineup is saved in the run state, so a resume keeps it even if config changed.
-Changing a role starts fresh conversations for that phase.
+A resume opens the screen with the run's plan, position, stop reason, and saved roster. Its mode is fixed. Changing an
+agent starts fresh conversations for the changed roles; keeping the lineup resumes the pending turn. A run from before
+rosters has no saved roster and keeps the old boundary picker. A phase the design adds mid-run has no entry and keeps
+the current lineup. `--no-pick`, `--print`, and resumes without a terminal skip the screen and keep the saved roster.
+`--print` and `status` both show the roster.
+
+Changing a role starts fresh conversations for that phase. The mode owns `max_rounds`; the roster changes agents only.
 
 ## Modes and tiers
 
@@ -106,8 +112,12 @@ inside the worktree's run folder so a harness sandbox allows it; the binary copi
 `implement.runner` chooses where a harness turn runs:
 
 - `headless` (default) spawns a child process per turn.
-- `herdr` runs the worker and each reviewer as an interactive agent in its own Herdr pane, in the run worktree. The
-  loop, verify, verdicts, handoffs, and checkpoints are unchanged.
+- `herdr` runs the worker and each reviewer as an interactive agent in the run worktree: a sub-agent of the run's
+  terminal in the desktop app, or its own pane in the multiplexer. The loop, verify, verdicts, handoffs, and checkpoints
+  are unchanged.
+
+The progress display is separate from the runner and works in both Herdr shapes: the desktop app, which reports through
+herdr-core, and the multiplexer, which reports through pane metadata.
 
 `implement.ui` chooses what the terminal shows around those turns:
 
@@ -116,13 +126,36 @@ inside the worktree's run folder so a harness sandbox allows it; the binary copi
 - `dashboard` forces the live dashboard on a terminal.
 - `plain` streams runner lines and the worker's harness output.
 
-`--ui` overrides the setting for one run. The dashboard shows the agent cards, the worker → verify → reviewers →
-approved pipeline, and the tail of the activity. Ctrl-C stops the run. When the run finishes or stops, the frame stays
-until a key is pressed.
+`--ui` overrides the setting for one run. The top line of the dashboard is a HUD: the change and mode on the left, then
+the run's task count, total spend, and elapsed time on the right. Below it is the run plan. Finished phases fold to one
+line with their task count, spend, and time. The current phase opens into its tasks, and later phases stay one line
+each. Task statuses sit in one right-aligned column, and a long task wraps under its text. Backticked paths and types in
+task text render as code spans. A completed task keeps the time and spend saved with its checkpoint, so a resumed run
+shows the same totals. A phase line totals the tasks under it. Cost shows `$—` when no harness reported it. A long phase
+or a long run shows a window around the current position instead of pushing the rest of the frame away.
 
-The Herdr runner needs good-vibes to run inside Herdr. In the desktop app, agents are sub-agents of the run's terminal.
-In the multiplexer, agent panes split from the run pane and never take focus, and `implement.herdr_split` picks `right`
-or `down`.
+The worker → verify → reviewers → approved pipeline sits under the active task, with its round in the label. When a
+reviewer asks for changes, the reviewers node shows `↺ changes requested` until the next approval. The agent cards keep
+a fixed height, put the attach hotkey in the top border, and show the current action. A reviewer card also shows its
+last verdict and how many tasks it has reviewed and approved. A short activity feed at the bottom frames itself with a
+divider and a scroll position. The feed decodes each harness's batch stream into what the agent read, changed, searched,
+or ran, plus a brief line of what it said. Tool verbs get a fixed-width, colored badge and assistant prose is softer and
+italic. Paths inside the run worktree lose their absolute prefix. The card keeps running totals for input plus output
+tokens, reported cost, and average output speed (output tokens over time spent working). Input counts cached prompt
+tokens. Cost shows `$—` when a harness reports none, as Antigravity does. A phase boundary keeps the totals when the
+lineup stays the same; changing an agent starts its totals fresh. The full JSON stream stays in the turn transcript
+under `.good-vibes/runs/<id>/`. Ctrl-C stops the run. When the run finishes or stops, the frame stays until a key is
+pressed.
+
+Press `a` to open the agent that needs attention first (blocked, then working, then the worker), or `1` through `9` to
+open a card by position. The dashboard hands the terminal to that harness's own UI on the same conversation and returns
+when it exits. The session id appears once the turn's stream starts; an agent with no id yet says so instead of failing.
+Attach is off for the `generic` harness, which has no session contract, and for the Herdr runner, where agents already
+have their own Herdr UI.
+
+The Herdr runner needs good-vibes to run inside Herdr. In the desktop app, the worker and reviewers are sub-agents of
+the run's terminal. In the multiplexer, agent panes split from the run pane and never take focus, and
+`implement.herdr_split` picks `right` or `down`; the direction applies only to the multiplexer.
 
 When an interactive agent waits for a permission or a question, the run stops and names the agent. Answer it (open it in
 the app, or its pane), then `--resume`. A turn that was already running is settled instead of repeating its prompt. A
@@ -153,6 +186,9 @@ mode, checkpoints, verify result, rounds, and nits. The worker may correct the d
 then re-snapshots the phase's last checkpoint, so the handoff, run log, and design corrections reach the branch when the
 run is replayed.
 
+Each checkpoint also records how long the task took while the run was active and what the harnesses reported spending on
+it. The dashboard plan reads those totals, so a resumed run shows the same time and spend for finished tasks.
+
 Checkpoints are hidden refs, so a walk-away run never needs a signing key. After the run:
 
 ```sh
@@ -178,9 +214,12 @@ last verify, checkpoints, latest review, nits, stop reason, and the tail of the 
 follows the only unfinished run. Ctrl-C quits; `--once` prints one frame for a script or a quick look. The dashboard
 exits when the run is done and never starts, stops, or resumes anything.
 
-Inside Herdr (`HERDR_ENV=1`) the run also displays its position through `herdr pane report-metadata`: the pane title
-shows `gv <slug>`, and the sidebar shows the phase, task, and round. A stop marks the pane blocked with the reason and
-sends a `herdr notification show` toast. A failed report only prints a warning and never changes the run. See
+Inside Herdr the run also reports its position. In the desktop app (`HC_TERMINAL_ID`), the terminal shows `working` with
+`gv <slug>` and `p<phase> t<task> r<round>`, carries `gv.change` and `gv.run` labels, and marks the terminal blocked
+with the reason on a stop; the app raises its own note and sound. In the multiplexer (`HERDR_ENV=1`),
+`herdr pane report-metadata` sets the pane title and sidebar, a stop marks the pane blocked and sends a
+`herdr notification show` toast, and a finish marks it done. A failed report only prints a warning and never changes the
+run. See
 [run inside Herdr](../guides/herdr.md).
 
 `good-vibes implement <slug> --mode balanced --print` resolves the mode and prints the roles, UI, rounds, and next task

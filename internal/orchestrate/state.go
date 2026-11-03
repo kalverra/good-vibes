@@ -46,6 +46,10 @@ type Run struct {
 	// Roles is the agent lineup for the current phase. A resumed run keeps it,
 	// even when config changed since the run started.
 	Roles *Roles `json:"roles,omitempty"`
+	// Roster is the saved lineup for every phase the run will cover. An empty
+	// roster keeps the mode's lineup and, when interactive, asks at each
+	// boundary.
+	Roster []PhaseLineup `json:"roster,omitempty"`
 	// Status is running, stopped, or done.
 	Status Status `json:"status"`
 	// StopReason explains a stopped run.
@@ -104,6 +108,12 @@ type Checkpoint struct {
 	Task int `json:"task"`
 	// Message is the task text at approval time.
 	Message string `json:"message"`
+	// DurationMS is how long the task took while the run was active.
+	DurationMS int64 `json:"duration_ms,omitempty"`
+	// CostUSD is the spend harnesses reported for that task.
+	CostUSD float64 `json:"cost_usd,omitempty"`
+	// HasCost reports whether any harness reported cost for the task.
+	HasCost bool `json:"has_cost,omitempty"`
 	// At is when the checkpoint was written, in RFC 3339.
 	At string `json:"at"`
 }

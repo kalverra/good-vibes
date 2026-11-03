@@ -97,14 +97,32 @@ func (s Score) Capabilities() []CapabilityScore {
 	return out
 }
 
+// IntelligenceLabel renders the short intelligence score for a column, or an
+// empty string when the source did not publish one.
+func (s Score) IntelligenceLabel() string {
+	if value, ok := s.Intelligence(); ok {
+		return "IQ " + formatScore(value)
+	}
+	return ""
+}
+
+// SpeedLabel renders the short output speed for a column, or an empty string
+// when the source did not publish one.
+func (s Score) SpeedLabel() string {
+	if s.OutputTokensPerSecond != nil {
+		return fmt.Sprintf("%.0f t/s", *s.OutputTokensPerSecond)
+	}
+	return ""
+}
+
 // Compact renders the shortest useful quality signal for a model row.
 func (s Score) Compact() string {
 	var parts []string
-	if value, ok := s.Intelligence(); ok {
-		parts = append(parts, "IQ "+formatScore(value))
+	if label := s.IntelligenceLabel(); label != "" {
+		parts = append(parts, label)
 	}
-	if s.OutputTokensPerSecond != nil {
-		parts = append(parts, fmt.Sprintf("%.0f t/s", *s.OutputTokensPerSecond))
+	if label := s.SpeedLabel(); label != "" {
+		parts = append(parts, label)
 	}
 	return strings.Join(parts, " · ")
 }

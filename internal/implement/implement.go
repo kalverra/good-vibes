@@ -36,6 +36,9 @@ type Brief struct {
 	Next change.Task
 	// Handoff is the latest phase handoff, or nil on the first session.
 	Handoff *change.Handoff
+	// Phases are the phases the run will cover, from the starting phase to the
+	// end of the TODO, in order.
+	Phases []change.Phase
 	// Done and Total count tasks across the whole change.
 	Done, Total int
 
@@ -53,11 +56,23 @@ func (b *Brief) Focus(phase, task int) {
 			continue
 		}
 		b.Phase = candidate
+		b.Phases = PhasesFrom(b.todo, phase)
 		if task >= 1 && task <= len(candidate.Tasks) {
 			b.Next = candidate.Tasks[task-1]
 		}
 		return
 	}
+}
+
+// PhasesFrom returns the phases from a phase number onward, in order.
+func PhasesFrom(todo *change.Todo, from int) []change.Phase {
+	var phases []change.Phase
+	for _, phase := range todo.Phases {
+		if phase.Number >= from {
+			phases = append(phases, phase)
+		}
+	}
+	return phases
 }
 
 // Inspect reads a designed change and returns the plan for its next phase. It
@@ -81,6 +96,7 @@ func Inspect(store *change.Store, cfg config.Config, slug string) (*Brief, error
 		Phase:   phase,
 		Next:    next,
 		Handoff: handoff,
+		Phases:  PhasesFrom(todo, phase.Number),
 		Done:    done,
 		Total:   total,
 		todo:    todo,

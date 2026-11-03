@@ -90,11 +90,14 @@ A role is `harness`, `harness:tier`, or `harness@model`. A bare value that names
 its default model; any other bare value is abstract as a tier on the worker's harness. `harness@model` bypasses the tier
 map and uses an exact model id.
 
-On a terminal, `implement` opens a start screen before the run and an agent picker at every phase boundary. The screen
+On a terminal, `implement` opens a start screen before the run. For an orchestrated mode it lists every phase the run
+will cover and the worker and reviewers each will use. Every phase starts with the mode's lineup; `tab` moves between
+phases, `A` copies the selected lineup to every phase, and the agent editor changes the selected phase. The screen also
 lists the configured modes, and each mode's lineup lists the configured tiers and a custom model field. `--worker`,
-`--reviewer`, and `--no-reviewers` prefill the lineup and remove the single-session option; `--no-pick` skips the start
-screen and the per-phase pickers. The chosen lineup is saved in the run state. A resume opens the screen with that saved
-lineup; changing it starts fresh conversations for the changed roles.
+`--reviewer`, and `--no-reviewers` prefill every phase and remove the single-session option; `--no-pick` skips the start
+screen and the per-phase pickers. The roster is saved in the run state, so boundaries follow it without a prompt.
+`--pick-phases` asks at each boundary instead. A resume opens the screen with the saved roster; changing it starts fresh
+conversations for the changed roles. A resume without a saved roster keeps the old boundary picker.
 
 `permissions = "yolo"` skips the worker's harness permission checks and prints a warning; reviewers are always reset if
 they change the worktree. `call_timeout` bounds one turn and stops the run on expiry; `max_run_duration` bounds the
@@ -132,9 +135,9 @@ Tiers are abstract names (`fast`, `mid`, `top`) that orchestrated modes use. Map
 
 ```toml
 [harness.claude.tiers]
-fast = "claude-haiku-4-5"
-mid = "claude-sonnet-4-5"
-top = "claude-opus-4-1"
+fast = "claude-haiku-5-5"
+mid = "claude-sonnet-5-5"
+top = "claude-opus-5-5"
 
 [harness.opencode]
 readonly_agent = "review"

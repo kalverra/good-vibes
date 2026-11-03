@@ -25,6 +25,9 @@ type ModelChoice struct {
 	Tier string
 	// Model is the exact harness model id.
 	Model string
+	// Name is a human-readable model name from the price or quality source,
+	// empty when neither source knows one.
+	Name string
 	// Price is the published models.dev price, or nil when none is known.
 	Price *pricing.Price
 	// Quality is the Artificial Analysis score, or nil when the source is off
@@ -224,6 +227,9 @@ func (c Catalog) WithPrices(prices *pricing.Catalog) Catalog {
 		copy(models, choice.Models)
 		for j, model := range models {
 			models[j].Price = nil
+			if name, ok := prices.Name(choice.Name, model.Model); ok {
+				models[j].Name = name
+			}
 			if price, ok := prices.Price(choice.Name, model.Model); ok {
 				p := price
 				models[j].Price = &p
@@ -246,6 +252,29 @@ func (c Catalog) PriceFor(role orchestrate.Role) (pricing.Price, bool) {
 		return pricing.Price{}, false
 	}
 	return c.prices.Price(role.Harness, model)
+}
+
+// NameFor resolves a model id to a human-readable name. The provider price
+// source wins because it names the exact model a harness runs; the quality
+// source covers models the price catalog does not know. An empty result means
+// the id is the best label.
+func (c Catalog) NameFor(harness, model string) string {
+	if model == "" || model == "custom" {
+		return ""
+	}
+	if c.prices != nil {
+		if name, ok := c.prices.Name(harness, model); ok {
+			return name
+		}
+	}
+	if c.quality != nil {
+		if score, ok := c.quality.Score(harness, model); ok {
+			if name := strings.TrimSpace(score.Name); name != "" {
+				return name
+			}
+		}
+	}
+	return ""
 }
 
 // HasPrices reports whether the catalog has any pricing data. It lets the UI
@@ -271,6 +300,11 @@ func (c Catalog) WithQuality(scores *quality.Catalog) Catalog {
 			if score, ok := scores.Score(choice.Name, model.Model); ok {
 				found := score
 				models[j].Quality = &found
+				if models[j].Name == "" {
+					if name := strings.TrimSpace(score.Name); name != "" {
+						models[j].Name = name
+					}
+				}
 			}
 		}
 		choice.Models = models

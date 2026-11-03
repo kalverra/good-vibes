@@ -143,13 +143,19 @@ func TestInspectReturnsNextPhase(t *testing.T) {
 	require.NotNil(t, brief.Handoff)
 	assert.Equal(t, "phase-1.md", brief.Handoff.Name)
 	assert.Contains(t, brief.Handoff.Body, "Storage landed.")
+	require.Len(t, brief.Phases, 1, "the done phase is not part of the run")
+	assert.Equal(t, 2, brief.Phases[0].Number)
 
 	brief.Focus(1, 2)
 	assert.Equal(t, "Phase 1: Storage", brief.Phase.Name)
 	assert.Equal(t, "Docs: update docs/reference/schema.md", brief.Next.Text)
+	require.Len(t, brief.Phases, 2, "a focus on an earlier phase restores it")
+	assert.Equal(t, 1, brief.Phases[0].Number)
+	assert.Equal(t, 2, brief.Phases[1].Number)
 
 	brief.Focus(99, 1)
 	assert.Equal(t, "Phase 1: Storage", brief.Phase.Name, "a missing phase leaves the brief alone")
+	require.Len(t, brief.Phases, 2, "a missing phase leaves the phases alone")
 }
 
 func TestInspectRefusesDone(t *testing.T) {

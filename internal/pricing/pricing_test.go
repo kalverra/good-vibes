@@ -136,6 +136,61 @@ func TestParseAPIPrices(t *testing.T) {
 	}
 }
 
+func TestParseAPINames(t *testing.T) {
+	t.Parallel()
+	catalog, err := parseFixture()
+	require.NoError(t, err)
+
+	tests := []struct {
+		name    string
+		harness string
+		model   string
+		want    string
+		ok      bool
+	}{
+		{
+			name:    "explicit provider",
+			harness: "opencode",
+			model:   "fireworks-ai/accounts/fireworks/models/glm-5p3",
+			want:    "GLM 5.3",
+			ok:      true,
+		},
+		{
+			name:    "mode suffix uses the base name",
+			harness: "opencode",
+			model:   "fireworks-ai/accounts/fireworks/models/glm-5p3-priority",
+			want:    "GLM 5.3",
+			ok:      true,
+		},
+		{
+			name:    "harness provider",
+			harness: "claude",
+			model:   "claude-sonnet-4-5",
+			want:    "Claude Sonnet 4.5",
+			ok:      true,
+		},
+		{
+			name:    "unique bare id",
+			harness: "",
+			model:   "claude-sonnet-4-5",
+			want:    "Claude Sonnet 4.5",
+			ok:      true,
+		},
+		{name: "unnamed provider model", harness: "opencode", model: "github-copilot/claude-haiku-4.5"},
+		{name: "unknown model", harness: "opencode", model: "openai/unknown"},
+		{name: "ambiguous bare id", harness: "opencode", model: "shared-model"},
+		{name: "missing provider entry", harness: "opencode", model: "openai/glm-5p3"},
+	}
+	for _, test := range tests {
+		t.Run(test.name, func(t *testing.T) {
+			t.Parallel()
+			got, ok := catalog.Name(test.harness, test.model)
+			assert.Equal(t, test.ok, ok)
+			assert.Equal(t, test.want, got)
+		})
+	}
+}
+
 func TestPriceFormatting(t *testing.T) {
 	t.Parallel()
 	price := pricing.Price{

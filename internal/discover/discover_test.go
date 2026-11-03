@@ -183,12 +183,35 @@ func index(infos []discover.HarnessInfo) map[string]discover.HarnessInfo {
 func writeCache(t *testing.T, path string, fetched time.Time, infos []discover.HarnessInfo) {
 	t.Helper()
 	data, err := json.Marshal(struct {
+		Version   int                    `json:"version"`
 		FetchedAt time.Time              `json:"fetched_at"`
 		Harnesses []discover.HarnessInfo `json:"harnesses"`
-	}{FetchedAt: fetched, Harnesses: infos})
+	}{Version: discover.CacheVersion, FetchedAt: fetched, Harnesses: infos})
 	require.NoError(t, err)
 	require.NoError(t, os.MkdirAll(filepath.Dir(path), 0o750))
 	require.NoError(t, os.WriteFile(path, data, 0o600))
+}
+
+func TestDiscoverTreatsOldCacheVersionAsMiss(t *testing.T) {
+	t.Parallel()
+	opts := testOptions(t, map[string]bool{"claude": true})
+	data, err := json.Marshal(struct {
+		Version   int                    `json:"version"`
+		FetchedAt time.Time              `json:"fetched_at"`
+		Harnesses []discover.HarnessInfo `json:"harnesses"`
+	}{
+		Version:   discover.CacheVersion - 1,
+		FetchedAt: now.Add(-time.Hour),
+		Harnesses: []discover.HarnessInfo{
+			{Name: "claude", Installed: true, Models: []string{"claude-sonnet-4-5"}},
+		},
+	})
+	require.NoError(t, err)
+	require.NoError(t, os.WriteFile(opts.CachePath, data, 0o600))
+
+	infos, err := discover.Discover(context.Background(), opts)
+	require.NoError(t, err)
+	assert.Equal(t, []string{"claude-model"}, index(infos)["claude"].Models)
 }
 
 func TestRefreshDoesNotCacheCanceledDiscovery(t *testing.T) {
