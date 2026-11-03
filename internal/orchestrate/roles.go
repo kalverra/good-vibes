@@ -1,0 +1,184 @@
+package orchestrate
+
+import (
+	"errors"
+	"fmt"
+	"strings"
+
+	"github.com/kalverra/good-vibes/internal/config"
+)
+
+// Role is one harness and model choice. Tier names a model in the harness tier
+// map; Model names a harness model directly. Model wins when both are set.
+type Role struct {
+	Harness string `json:"harness"`
+	Tier    string `json:"tier,omitempty"`
+	Model   string `json:"model,omitempty"`
+}
+
+// String renders the role as a flag or config spells it. An exact model uses
+// "@" so it cannot be mistaken for a tier.
+func (r Role) String() string {
+	switch {
+	case r.Model != "":
+		return r.Harness + "@" + r.Model
+	case r.Tier != "":
+		return r.Harness + ":" + r.Tier
+	default:
+		return r.Harness
+	}
+}
+
+// IsZero reports whether the role names nothing.
+func (r Role) IsZero() bool {
+	return r.Harness == "" && r.Tier == "" && r.Model == ""
+}
+
+// ModelFor resolves the role's harness model. An exact model wins; otherwise a
+// tier is looked up and an unknown tier leaves the harness default.
+func (r Role) ModelFor(tiers map[string]string) string {
+	if r.Model != "" {
+		return r.Model
+	}
+	return tiers[r.Tier]
+}
+
+// Roles is the worker and reviewer lineup for a run or one phase.
+type Roles struct {
+	Worker    Role   `json:"worker"`
+	Reviewers []Role `json:"reviewers,omitempty"`
+	MaxRounds int    `json:"max_rounds"`
+}
+
+// Equal reports whether two lineups have the same agents and round limit.
+func (r Roles) Equal(other Roles) bool {
+	if r.Worker != other.Worker || r.MaxRounds != other.MaxRounds {
+		return false
+	}
+	if len(r.Reviewers) != len(other.Reviewers) {
+		return false
+	}
+	for i := range r.Reviewers {
+		if r.Reviewers[i] != other.Reviewers[i] {
+			return false
+		}
+	}
+	return true
+}
+
+// Validate checks the invariants the loop relies on. Its messages name the
+// config keys, so a bad profile or flag points at the setting to change.
+func (r Roles) Validate() error {
+	if r.Worker.Harness == "" {
+		return errors.New("implement.worker has no harness")
+	}
+	if r.MaxRounds < 1 {
+		return errors.New("implement.max_rounds must be at least 1")
+	}
+	seen := make(map[string]bool, len(r.Reviewers))
+	for _, reviewer := range r.Reviewers {
+		if reviewer.Harness == "" {
+			return errors.New("implement.reviewers has a reviewer with no harness")
+		}
+		if seen[reviewer.String()] {
+			return fmt.Errorf(
+				"implement.reviewers has two reviewers with %q; use different harnesses or models",
+				reviewer.String(),
+			)
+		}
+		seen[reviewer.String()] = true
+	}
+	return nil
+}
+
+// KnownHarnesses returns the harness names a role may name: the built-in
+// adapters plus any harness table in config.
+func KnownHarnesses(cfg config.Config) map[string]bool {
+	names := map[string]bool{
+		"agy":      true,
+		"claude":   true,
+		"generic":  true,
+		"opencode": true,
+	}
+	for name := range cfg.Harness {
+		names[name] = true
+	}
+	return names
+}
+
+// ResolveRoles reads the worker, reviewers, and round limit from the merged
+// config. Reviewers inherit the worker's harness unless they name one.
+func ResolveRoles(cfg config.Config) (Roles, error) {
+	known := KnownHarnesses(cfg)
+	worker, err := parseRole(cfg.Implement.Worker, cfg.DefaultHarness, known)
+	if err != nil {
+		return Roles{}, fmt.Errorf("implement.worker: %w", err)
+	}
+	reviewers := make([]Role, 0, len(cfg.Implement.Reviewers))
+	for i, raw := range cfg.Implement.Reviewers {
+		reviewer, err := parseRole(raw, worker.Harness, known)
+		if err != nil {
+			return Roles{}, fmt.Errorf("implement.reviewers[%d]: %w", i, err)
+		}
+		reviewers = append(reviewers, reviewer)
+	}
+	roles := Roles{
+		Worker:    worker,
+		Reviewers: reviewers,
+		MaxRounds: cfg.Implement.MaxRounds,
+	}
+	if err := roles.Validate(); err != nil {
+		return Roles{}, err
+	}
+	return roles, nil
+}
+
+// ParseRole reads a flag value: "harness", "harness:tier", or
+// "harness@model". A bare value that names a known harness is the harness; any
+// other bare value is a tier on defaultHarness.
+func ParseRole(raw, defaultHarness string, known map[string]bool) (Role, error) {
+	return parseRole(raw, defaultHarness, known)
+}
+
+// parseRole reads a role value with the harness rules above.
+func parseRole(raw, defaultHarness string, known map[string]bool) (Role, error) {
+	raw = strings.TrimSpace(raw)
+	if raw == "" {
+		return Role{}, errors.New("role is empty")
+	}
+	if left, right, ok := strings.Cut(raw, "@"); ok {
+		harness := strings.TrimSpace(left)
+		model := strings.TrimSpace(right)
+		if harness == "" {
+			harness = defaultHarness
+		}
+		if harness == "" {
+			return Role{}, errors.New("role has no harness")
+		}
+		if model == "" {
+			return Role{}, fmt.Errorf("role %q has no model", raw)
+		}
+		return Role{Harness: harness, Model: model}, nil
+	}
+	if left, right, ok := strings.Cut(raw, ":"); ok {
+		harness := strings.TrimSpace(left)
+		tier := strings.TrimSpace(right)
+		if harness == "" {
+			harness = defaultHarness
+		}
+		if harness == "" {
+			return Role{}, errors.New("role has no harness")
+		}
+		if tier == "" {
+			return Role{}, fmt.Errorf("role %q has no tier", raw)
+		}
+		return Role{Harness: harness, Tier: tier}, nil
+	}
+	if known[raw] {
+		return Role{Harness: raw}, nil
+	}
+	if defaultHarness == "" {
+		return Role{}, errors.New("role has no harness")
+	}
+	return Role{Harness: defaultHarness, Tier: raw}, nil
+}

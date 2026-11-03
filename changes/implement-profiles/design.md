@@ -150,25 +150,25 @@ profile name when set, and nothing otherwise.
 
 ### Phase 1: Run settings and profiles in config
 
-- [ ] Add `implement.worker`, `implement.reviewers`, `implement.max_rounds`, `implement.style`, `implement.profile`, and
+- [x] Add `implement.worker`, `implement.reviewers`, `implement.max_rounds`, `implement.style`, `implement.profile`, and
   `implement.profiles` to `ImplementConfig` and `internal/config/defaults.toml`; remove `mode`, `modes`, and
   `worker_harness`; validate profile values with the base rules
-- [ ] Add the profile layer to `config.Load` (`Options.Profile`, `LayerProfile`) and `--profile` to `config show`
-- [ ] Add config tests for profile merging across layers, layer order against env and flags, unknown profiles, and
+- [x] Add the profile layer to `config.Load` (`Options.Profile`, `LayerProfile`) and `--profile` to `config show`
+- [x] Add config tests for profile merging across layers, layer order against env and flags, unknown profiles, and
   `ProfileConfig` keys mirroring `implement.*`
-- [ ] Docs: update `docs/reference/config.md` for the new keys, the profile layer, and the removed keys
+- [x] Docs: update `docs/reference/config.md` for the new keys, the profile layer, and the removed keys
 
 ### Phase 2: Roles, style, and run state without modes
 
-- [ ] Replace `mode.go` with `roles.go` and `ResolveRoles`; drop the mode argument from `Roles.Validate`
-- [ ] Rework `internal/cli/implement.go`: `--style`, `--profile`, `--max-rounds`; agent flags and `--harness` as
+- [x] Replace `mode.go` with `roles.go` and `ResolveRoles`; drop the mode argument from `Roles.Validate`
+- [x] Rework `internal/cli/implement.go`: `--style`, `--profile`, `--max-rounds`; agent flags and `--harness` as
   flag-layer values; start choices from the session, the current config, and each profile; resume without
   `ResolveMode`
-- [ ] Add `StyleOrchestrated` and `Profile` to `internal/tui` start-screen types and show the profile in the dashboard
+- [x] Add `StyleOrchestrated` and `Profile` to `internal/tui` start-screen types and show the profile in the dashboard
   HUD
-- [ ] Rename `Run.Mode` to `Run.Profile`, save `Run.Settings`, and apply them on resume in `internal/orchestrate`
-- [ ] Drop `Mode` from the worker prompt, the prompt structs, and `prompts/reviewer.md` and
+- [x] Rename `Run.Mode` to `Run.Profile`, save `Run.Settings`, and apply them on resume in `internal/orchestrate`
+- [x] Drop `Mode` from the worker prompt, the prompt structs, and `prompts/reviewer.md` and
   `prompts/handoff-reviewer.md`
-- [ ] Update CLI, TUI, orchestrate, and watch tests that name modes
-- [ ] Docs: update `docs/concepts/orchestrated-runs.md`, `docs/concepts/implement-sessions.md`, and `README.md` to
+- [x] Update CLI, TUI, orchestrate, and watch tests that name modes
+- [x] Docs: update `docs/concepts/orchestrated-runs.md`, `docs/concepts/implement-sessions.md`, and `README.md` to
   describe styles and profiles instead of modes

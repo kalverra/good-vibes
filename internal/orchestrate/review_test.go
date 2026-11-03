@@ -189,7 +189,6 @@ func TestRenderWorkerAndReviewer(t *testing.T) {
 	t.Parallel()
 	worker := renderWorker(workerPrompt{
 		Slug:       "rate-limit-api",
-		Mode:       "balanced",
 		Phase:      phaseOne(),
 		Task:       taskOne(),
 		TaskIndex:  1,
@@ -214,7 +213,6 @@ func TestRenderWorkerAndReviewer(t *testing.T) {
 	require.NoError(t, err)
 	reviewer, err := renderPrompt(tmpl, reviewerPrompt{
 		Slug:        "rate-limit-api",
-		Mode:        "balanced",
 		Reviewer:    "claude:top",
 		Number:      1,
 		Task:        "First task",
@@ -246,7 +244,6 @@ func TestRenderOmitsResumedContext(t *testing.T) {
 	t.Parallel()
 	worker := renderWorker(workerPrompt{
 		Slug:       "rate-limit-api",
-		Mode:       "balanced",
 		Phase:      phaseOne(),
 		Task:       taskOne(),
 		TaskIndex:  1,
@@ -264,7 +261,6 @@ func TestRenderOmitsResumedContext(t *testing.T) {
 	require.NoError(t, err)
 	reviewer, err := renderPrompt(tmpl, reviewerPrompt{
 		Slug:        "rate-limit-api",
-		Mode:        "balanced",
 		Reviewer:    "claude:top",
 		Number:      1,
 		Task:        "First task",
@@ -281,7 +277,6 @@ func TestRenderOmitsResumedContext(t *testing.T) {
 
 	handoff := renderHandoff(handoffPrompt{
 		Slug:        "rate-limit-api",
-		Mode:        "balanced",
 		Phase:       phaseOne(),
 		HandoffPath: "changes/rate-limit-api/handoffs/phase-1.md",
 		DesignPath:  "changes/rate-limit-api/design.md",
@@ -294,7 +289,6 @@ func TestRenderOmitsResumedContext(t *testing.T) {
 	require.NoError(t, err)
 	handoffReview, err := renderPrompt(handoffTmpl, handoffReviewPrompt{
 		Slug:        "rate-limit-api",
-		Mode:        "balanced",
 		Reviewer:    "claude:top",
 		Number:      1,
 		Phase:       phaseOne(),
@@ -319,7 +313,6 @@ func TestRenderWorkerRedactsLaterTasks(t *testing.T) {
 
 	worker := renderWorker(workerPrompt{
 		Slug:      "rate-limit-api",
-		Mode:      "balanced",
 		Phase:     phase,
 		Task:      phase.Tasks[1],
 		TaskIndex: 2,
@@ -346,7 +339,7 @@ func TestOpenLogIsPrivate(t *testing.T) {
 	t.Parallel()
 	dir := t.TempDir()
 	store := NewStore(dir)
-	run, err := store.New("rate-limit-api", "balanced", time.Date(2026, 10, 28, 12, 0, 0, 0, time.UTC))
+	run, err := store.New("rate-limit-api", "careful", time.Date(2026, 10, 28, 12, 0, 0, 0, time.UTC))
 	require.NoError(t, err)
 	r := &runner{run: run, runs: store}
 	file, err := r.openLog("worker.log")

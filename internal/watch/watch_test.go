@@ -67,7 +67,7 @@ func newProject(t *testing.T) (string, config.Config) {
 func newRun(t *testing.T, dir string) (*orchestrate.Run, string) {
 	t.Helper()
 	store := orchestrate.NewStore(dir)
-	run, err := store.New(testSlug, "balanced", testNow)
+	run, err := store.New(testSlug, "careful", testNow)
 	require.NoError(t, err)
 	run.Status = orchestrate.Running
 	run.Branch = "gv/" + testSlug
@@ -99,7 +99,7 @@ func TestLoadRunningRun(t *testing.T) {
 	require.NoError(t, err)
 	assert.Equal(t, testSlug, snapshot.Change)
 	assert.Equal(t, run.ID, snapshot.RunID)
-	assert.Equal(t, "balanced", snapshot.Mode)
+	assert.Equal(t, "careful", snapshot.Mode)
 	assert.Equal(t, orchestrate.Running, snapshot.Status)
 	assert.Equal(t, "gv/"+testSlug, snapshot.Branch)
 	assert.Equal(t, 1, snapshot.Phase)
@@ -153,7 +153,7 @@ func TestLoadUsesNewestRunWithoutID(t *testing.T) {
 	t.Parallel()
 	dir, cfg := newProject(t)
 	first, _ := newRun(t, dir)
-	second, err := orchestrate.NewStore(dir).New(testSlug, "simple", testNow.Add(time.Hour))
+	second, err := orchestrate.NewStore(dir).New(testSlug, "fast", testNow.Add(time.Hour))
 	require.NoError(t, err)
 
 	snapshot, err := Load(cfg, dir, testSlug, "", 5)

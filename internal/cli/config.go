@@ -26,17 +26,19 @@ good-vibes config show --origin`,
 
 func (c *command) configShowCmd() *cobra.Command {
 	var origin bool
+	var profile string
 	cmd := &cobra.Command{
 		Use:   "show",
 		Short: "Print merged config or value origins",
 		Long: "Prints the merged TOML. With --origin, prints each key and the layer that\n" +
-			"set it.",
+			"set it. --profile overlays implement.profiles.<name> before printing.",
 		Example: `good-vibes config show
 good-vibes config show --origin
+good-vibes config show --origin --profile careful
 good-vibes --set flow.require_accept=false config show`,
 		Args: cobra.NoArgs,
 		RunE: func(_ *cobra.Command, _ []string) error {
-			loaded, _, err := c.load()
+			loaded, _, err := c.loadProfile(profile)
 			if err != nil {
 				return err
 			}
@@ -64,6 +66,7 @@ good-vibes --set flow.require_accept=false config show`,
 		},
 	}
 	cmd.Flags().BoolVar(&origin, "origin", false, "show which layer set each value")
+	cmd.Flags().StringVar(&profile, "profile", "", "overlay this profile from implement.profiles")
 	return cmd
 }
 

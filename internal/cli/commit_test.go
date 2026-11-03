@@ -28,7 +28,7 @@ func checkpointedRun(t *testing.T, h *harness) (base string, run *orchestrate.Ru
 
 	store := orchestrate.NewStore(h.dir)
 	store.Now = func() time.Time { return fixedNow }
-	run, err := store.New("rate-limit-api", "balanced", fixedNow)
+	run, err := store.New("rate-limit-api", "careful", fixedNow)
 	require.NoError(t, err)
 	run.Branch = "gv/rate-limit-api"
 	run.Base = base
@@ -125,7 +125,7 @@ func finishedWorktreeRun(t *testing.T, h *harness) (base string, run *orchestrat
 
 	store := orchestrate.NewStore(h.dir)
 	store.Now = func() time.Time { return fixedNow }
-	run, err := store.New("rate-limit-api", "balanced", fixedNow)
+	run, err := store.New("rate-limit-api", "careful", fixedNow)
 	require.NoError(t, err)
 	run.Branch = "rate-limit-api"
 	run.Base = base
@@ -274,7 +274,7 @@ func TestCommitNeedsCheckpoints(t *testing.T) {
 	h.git("add", "-A")
 	h.git("commit", "-q", "-m", "base")
 	store := orchestrate.NewStore(h.dir)
-	run, err := store.New("rate-limit-api", "simple", fixedNow)
+	run, err := store.New("rate-limit-api", "fast", fixedNow)
 	require.NoError(t, err)
 	run.Status = orchestrate.Stopped
 	require.NoError(t, store.Save(run))

@@ -65,7 +65,8 @@ Set the runner in project or user config:
 
 ```toml
 [implement]
-mode = "balanced"
+style = "orchestrated"
+profile = "careful"
 runner = "herdr"
 herdr_split = "right"   # multiplexer only: "right" or "down"
 ```
@@ -73,7 +74,7 @@ herdr_split = "right"   # multiplexer only: "right" or "down"
 Then start the run the same way from either Herdr:
 
 ```sh
-good-vibes implement rate-limit-api --mode balanced
+good-vibes implement rate-limit-api --profile careful
 ```
 
 In the desktop app, the binary starts the worker and each reviewer as a child of the run's terminal. They appear as
@@ -130,9 +131,9 @@ when you accept the risk.
 
 ### Layout and logs
 
-In the multiplexer, panes split in the configured direction. Four roles in `extreme` mode make small panes; rearrange
-them as you like, or use `herdr_split = "down"` to stack them instead. In the desktop app there are no panes to arrange;
-open or pin an agent when you want to watch it.
+In the multiplexer, panes split in the configured direction. A profile with a worker and three reviewers makes small
+panes; rearrange them as you like, or use `herdr_split = "down"` to stack them instead. In the desktop app there are no
+panes to arrange; open or pin an agent when you want to watch it.
 
 Multiplexer panes stay open when the run ends so you can read the last turn. Desktop-app agents end with the run's
 terminal. Each turn's recent output is copied to its transcript in `.good-vibes/runs/<id>/`. That is a tail, not a

@@ -96,7 +96,7 @@ func Load(
 	snapshot := &Snapshot{
 		Change:      run.Slug,
 		RunID:       run.ID,
-		Mode:        run.Mode,
+		Mode:        run.Profile,
 		Status:      run.Status,
 		StopReason:  run.StopReason,
 		Pending:     run.Pending,
@@ -112,8 +112,10 @@ func Load(
 	if updated, err := time.Parse(time.RFC3339, run.Updated); err == nil {
 		snapshot.Updated = updated
 	}
-	if mode, err := orchestrate.ResolveMode(cfg, run.Mode); err == nil {
-		snapshot.MaxRounds = mode.MaxRounds
+	if run.Roles != nil {
+		snapshot.MaxRounds = run.Roles.MaxRounds
+	} else if roles, err := orchestrate.ResolveRoles(cfg); err == nil {
+		snapshot.MaxRounds = roles.MaxRounds
 	}
 	loadPosition(cfg, projectDir, run, snapshot)
 

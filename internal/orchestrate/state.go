@@ -14,6 +14,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/kalverra/good-vibes/internal/config"
 	"github.com/kalverra/good-vibes/internal/fsx"
 )
 
@@ -41,13 +42,16 @@ type Run struct {
 	ID string `json:"id"`
 	// Slug is the change this run implements.
 	Slug string `json:"slug"`
-	// Mode is the resolved mode name, for example "balanced".
-	Mode string `json:"mode"`
+	// Profile is the saved profile name. It may be empty.
+	Profile string `json:"profile"`
+	// Settings are the run settings copied from config at start, so a resume
+	// does not depend on a profile that has since changed.
+	Settings RunSettings `json:"settings"`
 	// Roles is the agent lineup for the current phase. A resumed run keeps it,
 	// even when config changed since the run started.
 	Roles *Roles `json:"roles,omitempty"`
 	// Roster is the saved lineup for every phase the run will cover. An empty
-	// roster keeps the mode's lineup and, when interactive, asks at each
+	// roster keeps the profile's lineup and, when interactive, asks at each
 	// boundary.
 	Roster []PhaseLineup `json:"roster,omitempty"`
 	// Status is running, stopped, or done.
@@ -87,6 +91,39 @@ type Run struct {
 	CommitPer string `json:"commit_per,omitempty"`
 	// Nits are reviewer notes that did not block approval.
 	Nits []string `json:"nits,omitempty"`
+}
+
+// RunSettings are the config values a resume must preserve. Roles carries the
+// agents and round limit separately.
+type RunSettings struct {
+	ReviewerSession string              `json:"reviewer_session"`
+	ReviewContext   []string            `json:"review_context,omitempty"`
+	Prompts         config.PromptConfig `json:"prompts"`
+}
+
+// hasSettings reports whether a run saved settings. A run from before this
+// field existed has an empty reviewer session and uses the current config.
+func (s RunSettings) hasSettings() bool {
+	return s.ReviewerSession != ""
+}
+
+// settingsFromConfig captures the settings a resume should not re-read.
+func settingsFromConfig(cfg config.Config) RunSettings {
+	return RunSettings{
+		ReviewerSession: cfg.Implement.ReviewerSession,
+		ReviewContext:   append([]string(nil), cfg.Implement.ReviewContext...),
+		Prompts:         cfg.Implement.Prompts,
+	}
+}
+
+// applyRunSettings copies saved settings over the config the loop will read.
+func applyRunSettings(cfg *config.Config, settings RunSettings) {
+	if !settings.hasSettings() {
+		return
+	}
+	cfg.Implement.ReviewerSession = settings.ReviewerSession
+	cfg.Implement.ReviewContext = append([]string(nil), settings.ReviewContext...)
+	cfg.Implement.Prompts = settings.Prompts
 }
 
 // Checkpoint is one saved tree under a hidden ref. It records the phase and
@@ -150,7 +187,7 @@ func NewStore(projectDir string) *Store {
 
 // New creates a run, its folder, and its initial state. The id is a UTC
 // timestamp plus the slug; a collision gets a numeric suffix.
-func (s *Store) New(slug, mode string, now time.Time) (*Run, error) {
+func (s *Store) New(slug, profile string, now time.Time) (*Run, error) {
 	if err := validateSlug(slug); err != nil {
 		return nil, err
 	}
@@ -172,7 +209,7 @@ func (s *Store) New(slug, mode string, now time.Time) (*Run, error) {
 	run := &Run{
 		ID:       id,
 		Slug:     slug,
-		Mode:     mode,
+		Profile:  profile,
 		Status:   Running,
 		Phase:    1,
 		Task:     1,

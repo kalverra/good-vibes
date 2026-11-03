@@ -35,7 +35,6 @@ Name the rule in every finding.
 
 	reviewer, err := renderPrompt(prompts.reviewer, reviewerPrompt{
 		Slug:        "rate-limit-api",
-		Mode:        "balanced",
 		Reviewer:    "claude:top",
 		Number:      1,
 		Task:        "First task",
@@ -53,7 +52,6 @@ Name the rule in every finding.
 
 	handoff, err := renderPrompt(prompts.handoff, handoffReviewPrompt{
 		Slug:        "rate-limit-api",
-		Mode:        "balanced",
 		Reviewer:    "claude:top",
 		Number:      1,
 		Phase:       phaseOne(),
@@ -84,7 +82,6 @@ Name the rule in every finding.
 
 	firstReview := reviewerPrompt{
 		Slug:        "rate-limit-api",
-		Mode:        "balanced",
 		Reviewer:    "claude:top",
 		Number:      1,
 		Task:        "First task",
@@ -110,7 +107,6 @@ Name the rule in every finding.
 
 	firstHandoff := handoffReviewPrompt{
 		Slug:        "rate-limit-api",
-		Mode:        "balanced",
 		Reviewer:    "claude:top",
 		Number:      1,
 		Phase:       phaseOne(),
@@ -197,7 +193,6 @@ func TestDefaultHandoffReviewTemplate(t *testing.T) {
 	require.NoError(t, err)
 	handoff, err := renderPrompt(tmpl, handoffReviewPrompt{
 		Slug:        "rate-limit-api",
-		Mode:        "balanced",
 		Reviewer:    "claude:top",
 		Number:      1,
 		Phase:       change.Phase{Number: 2, Name: "API"},

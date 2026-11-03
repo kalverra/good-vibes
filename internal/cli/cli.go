@@ -7,6 +7,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"maps"
 	"os"
 	"path/filepath"
 	"strings"
@@ -114,7 +115,7 @@ good-vibes implement rate-limit-api
 good-vibes done rate-limit-api
 
 # Run it without a person at every step
-good-vibes implement rate-limit-api --mode balanced
+good-vibes implement rate-limit-api --style orchestrated
 good-vibes watch rate-limit-api
 good-vibes commit rate-limit-api --per task`,
 		SilenceUsage:  true,
@@ -193,11 +194,23 @@ func (c *command) projectDir() (string, error) {
 
 // load merges config and enforces min_version. It also returns the project dir.
 func (c *command) load() (config.Loaded, string, error) {
+	return c.loadProfile("")
+}
+
+// loadProfile merges config with an optional profile overlay and enforces
+// min_version. It also returns the project dir.
+func (c *command) loadProfile(profile string) (config.Loaded, string, error) {
+	return c.loadWith(profile, nil)
+}
+
+// loadWith merges config plus per-command flag values and an optional profile
+// overlay, then enforces min_version. It also returns the project dir.
+func (c *command) loadWith(profile string, extra map[string]string) (config.Loaded, string, error) {
 	dir, err := c.projectDir()
 	if err != nil {
 		return config.Loaded{}, "", err
 	}
-	flags := make(map[string]string, len(c.sets))
+	flags := make(map[string]string, len(c.sets)+len(extra))
 	for _, entry := range c.sets {
 		key, value, ok := strings.Cut(entry, "=")
 		key = strings.TrimSpace(key)
@@ -206,11 +219,13 @@ func (c *command) load() (config.Loaded, string, error) {
 		}
 		flags[key] = strings.TrimSpace(value)
 	}
+	maps.Copy(flags, extra)
 	loaded, err := config.Load(config.Options{
 		Dir:            dir,
 		UserConfigPath: c.app.UserConfig,
 		Environ:        c.app.Environ,
 		Flags:          flags,
+		Profile:        profile,
 	})
 	if err != nil {
 		return config.Loaded{}, "", err

@@ -32,7 +32,6 @@ func (r *runner) workerTurn(
 	}
 	prompt := renderWorker(workerPrompt{
 		Slug:       r.opts.Slug,
-		Mode:       r.mode.Name,
 		Phase:      phase,
 		Task:       task,
 		TaskIndex:  r.run.Task,
@@ -47,7 +46,7 @@ func (r *runner) workerTurn(
 	name := fmt.Sprintf("worker-p%d-t%d-r%d.log", phase.Number, global, r.run.Round)
 	r.observe(EventWorkerStarted, func(event *Event) {
 		event.Agent = 0
-		event.AgentRole = r.mode.Worker
+		event.AgentRole = r.roles.Worker
 		event.State = AgentWorking
 		event.Detail = fmt.Sprintf("round %d", r.run.Round)
 	})
@@ -56,7 +55,7 @@ func (r *runner) workerTurn(
 	}
 	r.observe(EventWorkerDone, func(event *Event) {
 		event.Agent = 0
-		event.AgentRole = r.mode.Worker
+		event.AgentRole = r.roles.Worker
 		event.State = AgentPassed
 	})
 	return r.afterTurn(designBody)
@@ -64,7 +63,7 @@ func (r *runner) workerTurn(
 
 // runWorker runs the worker adapter and keeps its session for the phase.
 func (r *runner) runWorker(ctx context.Context, prompt, logName string) error {
-	role := r.mode.Worker
+	role := r.roles.Worker
 	req := harness.Request{
 		Dir:           r.worktree.Dir,
 		Prompt:        prompt,
@@ -220,7 +219,7 @@ func (r *runner) review(
 
 	turns := make([]reviewerTurn, 0, len(r.reviewers))
 	for i, adapter := range r.reviewers {
-		role := r.mode.Reviewers[i]
+		role := r.roles.Reviewers[i]
 		name := fmt.Sprintf("review-t%d-r%d-%d.md", global, r.run.Round, i+1)
 		path := filepath.Join(r.worktree.Dir, ".good-vibes", "runs", r.run.ID, name)
 		_ = os.Remove(path)
@@ -233,7 +232,6 @@ func (r *runner) review(
 		}
 		prompt, err := renderPrompt(r.prompts.reviewer, reviewerPrompt{
 			Slug:        r.opts.Slug,
-			Mode:        r.mode.Name,
 			Reviewer:    role.String(),
 			Number:      i + 1,
 			Task:        task.Text,
@@ -293,7 +291,7 @@ func (r *runner) reviewHandoff(
 
 	turns := make([]reviewerTurn, 0, len(r.reviewers))
 	for i, adapter := range r.reviewers {
-		role := r.mode.Reviewers[i]
+		role := r.roles.Reviewers[i]
 		name := fmt.Sprintf("handoff-p%d-%d.md", phase.Number, i+1)
 		path := filepath.Join(r.worktree.Dir, ".good-vibes", "runs", r.run.ID, name)
 		_ = os.Remove(path)
@@ -306,7 +304,6 @@ func (r *runner) reviewHandoff(
 		}
 		prompt, err := renderPrompt(r.prompts.handoff, handoffReviewPrompt{
 			Slug:        r.opts.Slug,
-			Mode:        r.mode.Name,
 			Reviewer:    role.String(),
 			Number:      i + 1,
 			Phase:       phase,

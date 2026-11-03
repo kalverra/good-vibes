@@ -296,7 +296,7 @@ func (c *command) printStatus(cfg config.Config, ch *change.Change, dir string) 
 	writef(out, "%s: %s\n", ch.Slug, proposal.Meta.Status)
 	if run != nil {
 		writef(out, "run: %s %s phase %d task %d round %d\n",
-			run.ID, run.Mode, run.Phase, run.Task, run.Round)
+			run.ID, run.Profile, run.Phase, run.Task, run.Round)
 		if run.Roles != nil {
 			writef(out, "worker: %s\n", run.Roles.Worker)
 			for i, reviewer := range run.Roles.Reviewers {

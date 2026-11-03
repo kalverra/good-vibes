@@ -133,7 +133,7 @@ mid = "gpt-5"
 	require.NotNil(t, seen.Brief)
 	assert.Equal(t, "Phase 1: Storage", seen.Brief.Phase.Name)
 	assert.Equal(t, tui.StyleSingle, seen.Style)
-	assert.GreaterOrEqual(t, len(seen.Styles), 5, "single plus the built-in modes")
+	assert.GreaterOrEqual(t, len(seen.Styles), 2, "single plus orchestrated")
 }
 
 func TestImplementPreviewChoosesOrchestrated(t *testing.T) {
@@ -145,7 +145,7 @@ func TestImplementPreviewChoosesOrchestrated(t *testing.T) {
 	h.adapter = fake
 	h.preview = func(context.Context, tui.PickOptions) (*tui.Selection, error) {
 		return &tui.Selection{
-			Style: "balanced",
+			Style: tui.StyleOrchestrated,
 			Roles: orchestrate.Roles{
 				Worker:    orchestrate.Role{Harness: "claude", Tier: "mid"},
 				Reviewers: []orchestrate.Role{{Harness: "claude", Tier: "top"}},
@@ -185,7 +185,7 @@ func TestImplementPreviewCancel(t *testing.T) {
 func stoppedRun(t *testing.T, h *harness, roles orchestrate.Roles) *orchestrate.Run {
 	t.Helper()
 	store := orchestrate.NewStore(h.dir)
-	run, err := store.New("rate-limit-api", "balanced", fixedNow)
+	run, err := store.New("rate-limit-api", "careful", fixedNow)
 	require.NoError(t, err)
 	run.Status = orchestrate.Stopped
 	run.StopReason = "max rounds (3) reached"
@@ -212,7 +212,7 @@ func TestImplementResumePreview(t *testing.T) {
 	var seen tui.PickOptions
 	h.preview = func(_ context.Context, opts tui.PickOptions) (*tui.Selection, error) {
 		seen = opts
-		return &tui.Selection{Style: "balanced", Roles: roles}, nil
+		return &tui.Selection{Style: tui.StyleOrchestrated, Roles: roles}, nil
 	}
 
 	err := h.run("implement", "rate-limit-api", "--resume")
@@ -225,9 +225,12 @@ func TestImplementResumePreview(t *testing.T) {
 	assert.Equal(t, 1, seen.Resume.Task)
 	assert.Equal(t, 2, seen.Resume.Round)
 	assert.Equal(t, "max rounds (3) reached", seen.Resume.StopReason)
-	assert.Equal(t, "balanced", seen.Style)
-	require.Len(t, seen.Styles, 1, "a resume fixes the run's mode")
-	assert.Equal(t, "balanced", seen.Styles[0].Name)
+	assert.Equal(t, tui.StyleOrchestrated, seen.Style)
+	assert.Equal(t, "careful", seen.Profile)
+	require.Len(t, seen.Styles, 1, "a resume fixes the run's lineup")
+	assert.Equal(t, tui.StyleOrchestrated, seen.Styles[0].Name)
+	assert.Equal(t, "careful", seen.Styles[0].Label)
+	assert.Equal(t, "careful", seen.Styles[0].Profile)
 	require.NotNil(t, seen.Brief)
 	assert.Equal(t, "Phase 1: Storage", seen.Brief.Phase.Name)
 	assert.Equal(t, roles, seen.Initial)
@@ -367,9 +370,9 @@ func TestImplementPrintOrchestrated(t *testing.T) {
 	h.mustRun("init")
 	h.designedChange()
 
-	out := h.mustRun("implement", "rate-limit-api", "--mode", "balanced", "--print")
+	out := h.mustRun("implement", "rate-limit-api", "--style", "orchestrated", "--print")
 
-	assert.Contains(t, out, "mode balanced")
+	assert.Contains(t, out, "style orchestrated")
 	assert.Contains(t, out, "worker claude:mid")
 	assert.Contains(t, out, "reviewer 1 claude:top")
 	assert.Contains(t, out, "roster 1")
@@ -384,6 +387,74 @@ func TestImplementPrintOrchestrated(t *testing.T) {
 	assert.Equal(t, change.StatusDesigned, proposal.Meta.Status, "--print must not change anything")
 }
 
+func TestImplementPrintProfile(t *testing.T) {
+	t.Parallel()
+	h := newHarness(t)
+	h.mustRun("init")
+	h.designedChange()
+	require.NoError(t, fsx.WriteFile(h.path("good-vibes.toml"), []byte(`
+[implement.profiles.careful]
+worker = "claude:top"
+reviewers = ["claude:mid", "opencode:fast"]
+max_rounds = 5
+`)))
+
+	out := h.mustRun("implement", "rate-limit-api", "--profile", "careful", "--print")
+
+	assert.Contains(t, out, "profile careful")
+	assert.Contains(t, out, "worker claude:top")
+	assert.Contains(t, out, "reviewer 1 claude:mid")
+	assert.Contains(t, out, "reviewer 2 opencode:fast")
+	assert.Contains(t, out, "max rounds 5")
+}
+
+func TestImplementMaxRoundsFlag(t *testing.T) {
+	t.Parallel()
+	h := newHarness(t)
+	h.mustRun("init")
+	h.designedChange()
+
+	out := h.mustRun("implement", "rate-limit-api", "--max-rounds", "7", "--print")
+
+	assert.Contains(t, out, "style orchestrated")
+	assert.Contains(t, out, "max rounds 7")
+}
+
+func TestImplementStyleSessionRejectsRunFlags(t *testing.T) {
+	t.Parallel()
+	h := newHarness(t)
+	h.mustRun("init")
+	h.designedChange()
+
+	err := h.run(
+		"implement", "rate-limit-api",
+		"--style", "session",
+		"--reviewer", "claude:top",
+		"--print",
+	)
+
+	require.Error(t, err)
+	assert.Contains(t, err.Error(), "orchestrated")
+}
+
+func TestImplementHarnessFlagFeedsRoles(t *testing.T) {
+	t.Parallel()
+	h := newHarness(t)
+	h.mustRun("init")
+	h.designedChange()
+
+	out := h.mustRun(
+		"implement", "rate-limit-api",
+		"--harness", "opencode",
+		"--max-rounds", "2",
+		"--print",
+	)
+
+	assert.Contains(t, out, "worker opencode:mid")
+	assert.Contains(t, out, "reviewer 1 opencode:top")
+	assert.Contains(t, out, "max rounds 2")
+}
+
 func TestImplementPrintNamedRun(t *testing.T) {
 	t.Parallel()
 	h := newHarness(t)
@@ -391,15 +462,15 @@ func TestImplementPrintNamedRun(t *testing.T) {
 	h.designedChange()
 
 	store := orchestrate.NewStore(h.dir)
-	older, err := store.New("rate-limit-api", "simple", fixedNow)
+	older, err := store.New("rate-limit-api", "fast", fixedNow)
 	require.NoError(t, err)
-	newer, err := store.New("rate-limit-api", "balanced", fixedNow.Add(time.Minute))
+	newer, err := store.New("rate-limit-api", "careful", fixedNow.Add(time.Minute))
 	require.NoError(t, err)
 	older.Status = orchestrate.Stopped
 	require.NoError(t, store.Save(older))
 
 	out := h.mustRun("implement", "rate-limit-api", "--run", older.ID, "--print")
-	assert.Contains(t, out, "resume "+older.ID+": simple")
+	assert.Contains(t, out, "resume "+older.ID+": fast")
 	assert.NotContains(t, out, newer.ID)
 
 	err = h.run("implement", "rate-limit-api", "--run", "20260101-000000-gone", "--print")
@@ -440,7 +511,7 @@ func TestImplementPrintResumeRoster(t *testing.T) {
 	assert.Contains(t, out, "Phase 2: API · worker opencode@gpt-5; reviewers none")
 }
 
-func TestImplementPickPhasesNeedsMode(t *testing.T) {
+func TestImplementPickPhasesNeedsRun(t *testing.T) {
 	t.Parallel()
 	h := newHarness(t)
 	h.mustRun("init")
@@ -448,33 +519,33 @@ func TestImplementPickPhasesNeedsMode(t *testing.T) {
 
 	err := h.run("implement", "rate-limit-api", "--pick-phases")
 	require.Error(t, err)
-	assert.Contains(t, err.Error(), "--pick-phases need an orchestrated mode")
+	assert.Contains(t, err.Error(), "need an orchestrated run")
 }
 
-func TestImplementPickPhasesAcceptsMode(t *testing.T) {
+func TestImplementPickPhasesAcceptsRun(t *testing.T) {
 	t.Parallel()
 	h := newHarness(t)
 	h.mustRun("init")
 	h.designedChange()
 
-	err := h.run("implement", "rate-limit-api", "--mode", "balanced", "--pick-phases")
+	err := h.run("implement", "rate-limit-api", "--style", "orchestrated", "--pick-phases")
 	require.Error(t, err)
 	assert.Contains(t, err.Error(), "not a git repository")
-	assert.NotContains(t, err.Error(), "need an orchestrated mode")
+	assert.NotContains(t, err.Error(), "need an orchestrated run")
 }
 
-func TestImplementRunRefusesModeAndDone(t *testing.T) {
+func TestImplementRunRefusesStyleAndDone(t *testing.T) {
 	t.Parallel()
 	h := newHarness(t)
 	h.mustRun("init")
 	h.designedChange()
 
-	err := h.run("implement", "rate-limit-api", "--mode", "balanced", "--run", "any", "--print")
+	err := h.run("implement", "rate-limit-api", "--style", "orchestrated", "--run", "any", "--print")
 	require.Error(t, err)
-	assert.Contains(t, err.Error(), "leave --mode off")
+	assert.Contains(t, err.Error(), "leave --style")
 
 	store := orchestrate.NewStore(h.dir)
-	done, err := store.New("rate-limit-api", "balanced", fixedNow)
+	done, err := store.New("rate-limit-api", "careful", fixedNow)
 	require.NoError(t, err)
 	done.Status = orchestrate.Done
 	require.NoError(t, store.Save(done))
@@ -491,7 +562,7 @@ func TestStatusPrintsResumeCommand(t *testing.T) {
 	h.designedChange()
 
 	store := orchestrate.NewStore(h.dir)
-	run, err := store.New("rate-limit-api", "balanced", fixedNow)
+	run, err := store.New("rate-limit-api", "careful", fixedNow)
 	require.NoError(t, err)
 	run.Status = orchestrate.Stopped
 	run.StopReason = "max rounds (3) reached"
@@ -524,16 +595,24 @@ func TestStatusPrintsResumeCommand(t *testing.T) {
 	assert.Contains(t, out, "Phase 2: API · worker claude@sonnet; reviewers none")
 }
 
-func TestImplementRejectsUnknownMode(t *testing.T) {
+func TestImplementPrintUsesConfigRoles(t *testing.T) {
 	t.Parallel()
 	h := newHarness(t)
 	h.mustRun("init")
 	h.designedChange()
+	require.NoError(t, fsx.WriteFile(h.path("good-vibes.toml"), []byte(`
+[implement]
+worker = "top"
+reviewers = ["mid"]
+max_rounds = 5
+`)))
 
-	err := h.run("implement", "rate-limit-api", "--mode", "enormous", "--print")
-	require.Error(t, err)
-	assert.Contains(t, err.Error(), "unknown mode")
-	assert.Contains(t, err.Error(), "balanced")
+	out := h.mustRun("implement", "rate-limit-api", "--style", "orchestrated", "--print")
+
+	assert.Contains(t, out, "style orchestrated")
+	assert.Contains(t, out, "worker claude:top")
+	assert.Contains(t, out, "reviewer 1 claude:mid")
+	assert.Contains(t, out, "max rounds 5")
 }
 
 func TestOrchestratedRunGuardsMainTree(t *testing.T) {
@@ -543,7 +622,7 @@ func TestOrchestratedRunGuardsMainTree(t *testing.T) {
 	h.designedChange()
 	store := orchestrate.NewStore(h.dir)
 	store.Now = func() time.Time { return fixedNow }
-	run, err := store.New("rate-limit-api", "balanced", fixedNow)
+	run, err := store.New("rate-limit-api", "careful", fixedNow)
 	require.NoError(t, err)
 	run.Status = orchestrate.Running
 	run.Worktree = h.path(".good-vibes", "worktrees", "rate-limit-api")
@@ -565,7 +644,7 @@ func TestOrchestratedRunGuardsMainTree(t *testing.T) {
 	assert.Contains(t, err.Error(), "good-vibes implement rate-limit-api --run "+run.ID)
 
 	out := h.mustRun("status", "rate-limit-api")
-	assert.Contains(t, out, "run: "+run.ID+" balanced")
+	assert.Contains(t, out, "run: "+run.ID+" careful")
 	assert.Contains(t, out, "worktree: .good-vibes/worktrees/rate-limit-api")
 }
 
@@ -588,7 +667,7 @@ func TestImplementPrintPickedRoles(t *testing.T) {
 
 	out := h.mustRun(
 		"implement", "rate-limit-api",
-		"--mode", "balanced",
+		"--style", "orchestrated",
 		"--worker", "claude@claude-opus-4-1",
 		"--reviewer", "opencode@anthropic/claude-sonnet-4.5",
 		"--print",
@@ -606,21 +685,22 @@ func TestImplementPrintWithoutReviewers(t *testing.T) {
 	h.mustRun("init")
 	h.designedChange()
 
-	out := h.mustRun("implement", "rate-limit-api", "--mode", "balanced", "--no-reviewers", "--print")
+	out := h.mustRun("implement", "rate-limit-api", "--no-reviewers", "--print")
 
 	assert.Contains(t, out, "worker claude:mid")
 	assert.NotContains(t, out, "reviewer 1")
 }
 
-func TestImplementRoleFlagsNeedMode(t *testing.T) {
+func TestImplementWorkerFlagImpliesOrchestrated(t *testing.T) {
 	t.Parallel()
 	h := newHarness(t)
 	h.mustRun("init")
 	h.designedChange()
 
-	err := h.run("implement", "rate-limit-api", "--worker", "claude@opus")
-	require.Error(t, err)
-	assert.Contains(t, err.Error(), "need an orchestrated mode")
+	out := h.mustRun("implement", "rate-limit-api", "--worker", "claude@opus", "--print")
+
+	assert.Contains(t, out, "style orchestrated")
+	assert.Contains(t, out, "worker claude@opus")
 }
 
 func TestImplementResumeRejectsRoleFlags(t *testing.T) {
@@ -630,7 +710,7 @@ func TestImplementResumeRejectsRoleFlags(t *testing.T) {
 	h.designedChange()
 
 	store := orchestrate.NewStore(h.dir)
-	run, err := store.New("rate-limit-api", "balanced", fixedNow)
+	run, err := store.New("rate-limit-api", "careful", fixedNow)
 	require.NoError(t, err)
 	run.Status = orchestrate.Stopped
 	require.NoError(t, store.Save(run))
@@ -646,7 +726,7 @@ func TestImplementRejectsBadReviewer(t *testing.T) {
 	h.mustRun("init")
 	h.designedChange()
 
-	err := h.run("implement", "rate-limit-api", "--mode", "balanced", "--reviewer", "claude@", "--print")
+	err := h.run("implement", "rate-limit-api", "--reviewer", "claude@", "--print")
 	require.Error(t, err)
 	assert.Contains(t, err.Error(), "no model")
 }

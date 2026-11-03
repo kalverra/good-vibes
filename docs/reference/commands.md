@@ -45,7 +45,7 @@ beside the other two, and `--refresh` replaces all three.
 | `good-vibes propose <slug> [--title <title>]` | Scaffolds `changes/<slug>/proposal.md` |
 | `good-vibes accept <slug> --by <names> [--in <url>]` | Records `accepted_by` and `accepted_at`, plus `accepted_in` when given |
 | `good-vibes design <slug>` | Scaffolds a missing design, or validates the TODO grammar and marks it designed |
-| `good-vibes implement <slug> [--harness <name>] [--mode <name>] [--worker <agent>] [--reviewer <agent>] [--no-reviewers] [--ui auto\|dashboard\|plain] [--no-pick] [--pick-phases] [--resume] [--run <id>] [--print]` | Starts one session or an orchestrated run |
+| `good-vibes implement <slug> [--style session\|orchestrated] [--profile <name>] [--harness <name>] [--worker <agent>] [--reviewer <agent>] [--no-reviewers] [--max-rounds <n>] [--ui auto\|dashboard\|plain] [--no-pick] [--pick-phases] [--resume] [--run <id>] [--print]` | Starts one session or an orchestrated run |
 | `good-vibes commit <slug> [--per task\|phase\|squash] [--sign] [--merge\|--checkout]` | Turns a run's checkpoints into real commits |
 | `good-vibes sign <slug>` | Replays a run's commits with signing on |
 | `good-vibes status [slug]` | Lists active changes, or shows one change's detail |
@@ -60,27 +60,31 @@ After closing, `done` removes any leftover run worktree, deletes the `refs/good-
 deletes the local change branch when it is already merged into `HEAD`.
 
 `implement` runs the next phase with an unfinished task. On a terminal it opens a start screen first: the phase, its
-tasks, the latest handoff, and the run style. You can run one interactive session or choose an orchestrated mode, then
-edit the worker, reviewers, harnesses, tiers, and models. Confirming marks the change `implementing`; canceling changes
-nothing. `--print` writes the prompt and leaves the status alone. `--no-pick` skips the screen. A start without a
-terminal also skips it. See [implement sessions](../concepts/implement-sessions.md).
+tasks, the latest handoff, and the run style. You can run one interactive session, use the current orchestrated config,
+or choose a profile, then edit the worker, reviewers, harnesses, tiers, and models. Confirming marks the change
+`implementing`; canceling changes nothing. `--print` writes the prompt and leaves the status alone. `--no-pick` skips
+the screen. A start without a terminal also skips it. See
+[implement sessions](../concepts/implement-sessions.md).
 
-With `--mode` or `implement.mode`, the start screen opens on that orchestrated mode: a worktree, a worker, verify, and
-reviewers, task by task. It lists every phase the run will cover and the lineup each will use. `tab` moves between
-phases, `A` copies the selected lineup to every phase, and `enter` edits the selected phase. Confirming saves the roster
-with the run, so phase boundaries use it without stopping for a person. `--pick-phases` asks at each boundary instead.
+With `--style orchestrated`, or with a profile, the start screen opens an orchestrated run: a worktree, a worker,
+verify, and reviewers, task by task. It lists every phase the run will cover and the lineup each will use. `tab` moves
+between phases, `A` copies the selected lineup to every phase, and `enter` edits the selected phase. Confirming saves
+the roster with the run, so phase boundaries use it without stopping for a person. `--pick-phases` asks at each boundary
+instead. `--profile` selects a saved set of run settings, and `--max-rounds` overrides the round limit for one run.
 `--worker` and `--reviewer` take `harness`, `harness:tier`, or `harness@model` and prefill every phase; either flag also
-removes the single-session option, and `--no-reviewers` runs verify only. `--no-pick` skips the start screen and the
-per-phase pickers. `--print` resolves the mode and prints the roles, roster, UI, rounds, and next task without creating
-one. `--resume` continues the newest stopped run; `--run <id>` continues the run with that id. A resume opens the same
-start screen with the run's plan, position, stop reason, and saved roster. Its mode is fixed; an edited lineup starts
-fresh conversations for the changed roles, and an unchanged one keeps the pending turn. A resume without a saved roster
-keeps the old boundary picker; a saved roster is followed silently unless `--pick-phases` is set. `--no-pick` and
-`--print` skip the screen. The stop reason and `status` print the exact command, and `status` lists the saved roster.
-`implement.runner` chooses where turns run: headless child processes, or interactive agents in Herdr panes.
-`implement.ui` and `--ui` choose between the dashboard, plain output, and the terminal-aware default. A blocked Herdr
-agent stops the run with its pane named; `--run` settles that turn and continues. Only one process drives a change at a
-time: a second start or resume fails and names the process that holds it. See
+removes the single-session option, and `--no-reviewers` runs verify only. Agent flags, `--profile`, and `--max-rounds`
+imply an orchestrated run, so combining them with `--style session` is an error. `--no-pick` skips the start screen and
+the per-phase pickers. `--print` resolves the run settings and prints the roles, roster, UI, rounds, and next task
+without creating one. `--resume` continues the newest stopped run; `--run <id>` continues the run with that id. A resume
+opens the same start screen with the run's plan, position, stop reason, and saved roster. Its saved lineup and settings
+are fixed; an edited lineup starts fresh conversations for the changed roles, and an unchanged one keeps the pending
+turn. A resume without a saved roster keeps the old boundary picker; a saved roster is followed silently unless
+`--pick-phases` is set. `--no-pick` and `--print` skip the screen. The stop reason and `status` print the exact command,
+and `status` lists the saved roster. `implement.runner` chooses where turns run: headless child processes, or
+interactive agents in Herdr panes. `implement.ui` and `--ui` choose between the dashboard, plain output, and the
+terminal-aware default. A blocked Herdr agent stops the run with its pane named; `--run` settles that turn and
+continues. Only one process drives a change at a time: a second start or resume fails and names the process that holds
+it. See
 [orchestrated runs](../concepts/orchestrated-runs.md).
 
 ### Dashboard keys

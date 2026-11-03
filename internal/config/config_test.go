@@ -3,7 +3,9 @@ package config_test
 import (
 	"os"
 	"path/filepath"
+	"reflect"
 	"runtime"
+	"strings"
 	"testing"
 
 	"github.com/stretchr/testify/assert"
@@ -60,6 +62,11 @@ func TestLoadDefaults(t *testing.T) {
 	assert.Empty(t, got.Config.Change.BranchPrefix)
 	assert.Equal(t, "docs", got.Config.Docs.Root)
 	assert.Equal(t, "claude", got.Config.DefaultHarness)
+	assert.Equal(t, config.StyleSession, got.Config.Implement.Style)
+	assert.Empty(t, got.Config.Implement.Profile)
+	assert.Equal(t, "mid", got.Config.Implement.Worker)
+	assert.Equal(t, []string{"top"}, got.Config.Implement.Reviewers)
+	assert.Equal(t, 3, got.Config.Implement.MaxRounds)
 	assert.Equal(t, config.CommitCheckpoint, got.Config.Implement.Commit)
 	assert.Equal(t, "task", got.Config.Implement.ReviewerSession)
 	assert.Equal(t, config.RunnerHeadless, got.Config.Implement.Runner)
@@ -134,6 +141,22 @@ func TestLoadFlagsWin(t *testing.T) {
 
 	assert.Equal(t, "flag-docs", got.Config.Docs.Root)
 	assert.Equal(t, config.LayerFlag, got.Origins["docs.root"].Layer)
+}
+
+func TestLoadListFlag(t *testing.T) {
+	t.Parallel()
+	dir := t.TempDir()
+
+	got := load(t, config.Options{
+		Dir:            dir,
+		UserConfigPath: filepath.Join(dir, "absent.toml"),
+		Flags: map[string]string{
+			"implement.reviewers": `["claude:top", "opencode:mid"]`,
+		},
+	})
+
+	assert.Equal(t, []string{"claude:top", "opencode:mid"}, got.Config.Implement.Reviewers)
+	assert.Equal(t, config.LayerFlag, got.Origins["implement.reviewers"].Layer)
 }
 
 func TestLoadHarnessSettings(t *testing.T) {
@@ -249,6 +272,301 @@ func TestLoadAllowsNewDocTypes(t *testing.T) {
 	assert.Equal(t, []string{"Context", "Decision"}, got.Config.Docs.Types["adr"].RequiredSections)
 	assert.Equal(t, "decision.md", got.Config.Docs.Types["adr"].Template)
 	assert.Equal(t, config.LayerProject, got.Origins["docs.types.adr.dir"].Layer)
+}
+
+func TestLoadRejectsBadStyle(t *testing.T) {
+	t.Parallel()
+	dir := t.TempDir()
+	write(t, filepath.Join(dir, config.ProjectFile), "[implement]\nstyle = \"wild\"\n")
+
+	_, err := config.Load(config.Options{Dir: dir, UserConfigPath: filepath.Join(dir, "absent.toml")})
+	require.Error(t, err)
+	assert.Contains(t, err.Error(), "implement.style must be session or orchestrated")
+}
+
+func TestLoadRejectsNegativeMaxRounds(t *testing.T) {
+	t.Parallel()
+	dir := t.TempDir()
+	write(t, filepath.Join(dir, config.ProjectFile), "[implement]\nmax_rounds = -1\n")
+
+	_, err := config.Load(config.Options{Dir: dir, UserConfigPath: filepath.Join(dir, "absent.toml")})
+	require.Error(t, err)
+	assert.Contains(t, err.Error(), "implement.max_rounds must not be negative")
+}
+
+func TestLoadRejectsBadProfileValues(t *testing.T) {
+	t.Parallel()
+	tests := []struct {
+		name   string
+		config string
+		want   string
+	}{
+		{
+			name:   "negative max rounds",
+			config: "[implement.profiles.careful]\nmax_rounds = -1\n",
+			want:   "implement.profiles.careful.max_rounds must not be negative",
+		},
+		{
+			name:   "bad reviewer session",
+			config: "[implement.profiles.careful]\nreviewer_session = \"sometimes\"\n",
+			want:   "implement.profiles.careful.reviewer_session must be phase or task",
+		},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+			dir := t.TempDir()
+			write(t, filepath.Join(dir, config.ProjectFile), tt.config)
+
+			_, err := config.Load(config.Options{Dir: dir, UserConfigPath: filepath.Join(dir, "absent.toml")})
+			require.Error(t, err)
+			assert.Contains(t, err.Error(), tt.want)
+		})
+	}
+}
+
+func TestLoadProfileMergesAcrossLayers(t *testing.T) {
+	t.Parallel()
+	dir := t.TempDir()
+	user := filepath.Join(dir, "home", "config.toml")
+	write(t, user, `
+[implement.profiles.careful]
+worker = "claude:top"
+reviewers = ["claude:top", "opencode:mid"]
+max_rounds = 5
+reviewer_session = "phase"
+review_context = ["docs/standards.md"]
+
+[implement.profiles.careful.prompts]
+reviewer = "prompts/reviewer.md"
+`)
+	write(t, filepath.Join(dir, config.ProjectFile), `
+[implement.profiles.careful]
+max_rounds = 2
+reviewers = ["claude:fast"]
+`)
+
+	got := load(t, config.Options{
+		Dir:            dir,
+		UserConfigPath: user,
+		Profile:        "careful",
+	})
+
+	assert.Equal(t, "careful", got.Config.Implement.Profile)
+	assert.Equal(t, "claude:top", got.Config.Implement.Worker)
+	assert.Equal(t, []string{"claude:fast"}, got.Config.Implement.Reviewers)
+	assert.Equal(t, 2, got.Config.Implement.MaxRounds)
+	assert.Equal(t, "phase", got.Config.Implement.ReviewerSession)
+	assert.Equal(t, []string{"docs/standards.md"}, got.Config.Implement.ReviewContext)
+	assert.Equal(t, "prompts/reviewer.md", got.Config.Implement.Prompts.Reviewer)
+
+	assert.Equal(t,
+		config.Origin{Layer: config.LayerUser, File: filepath.Join("home", "config.toml")},
+		got.Origins["implement.profiles.careful.worker"],
+	)
+	assert.Equal(t,
+		config.Origin{Layer: config.LayerProject, File: config.ProjectFile},
+		got.Origins["implement.profiles.careful.max_rounds"],
+	)
+	for _, key := range []string{
+		"implement.profile",
+		"implement.worker",
+		"implement.reviewers",
+		"implement.max_rounds",
+		"implement.reviewer_session",
+		"implement.review_context",
+		"implement.prompts.reviewer",
+	} {
+		assert.Equal(t,
+			config.Origin{Layer: config.LayerProfile, File: "careful"},
+			got.Origins[key],
+			"origin of %s",
+			key,
+		)
+	}
+}
+
+func TestLoadProfileLayerOrder(t *testing.T) {
+	t.Parallel()
+	tests := []struct {
+		name       string
+		project    string
+		profile    string
+		environ    []string
+		flags      map[string]string
+		wantRounds int
+		wantWorker string
+		wantLayer  config.Layer
+	}{
+		{
+			name: "profile beats env",
+			project: `
+[implement.profiles.careful]
+worker = "claude:top"
+max_rounds = 2
+`,
+			profile: "careful",
+			environ: []string{
+				"GOOD_VIBES_IMPLEMENT__WORKER=claude:fast",
+				"GOOD_VIBES_IMPLEMENT__MAX_ROUNDS=9",
+			},
+			wantRounds: 2,
+			wantWorker: "claude:top",
+			wantLayer:  config.LayerProfile,
+		},
+		{
+			name: "flag beats profile and env",
+			project: `
+[implement.profiles.careful]
+worker = "claude:top"
+max_rounds = 2
+`,
+			profile: "careful",
+			environ: []string{
+				"GOOD_VIBES_IMPLEMENT__WORKER=claude:fast",
+				"GOOD_VIBES_IMPLEMENT__MAX_ROUNDS=9",
+			},
+			flags:      map[string]string{"implement.max_rounds": "7"},
+			wantRounds: 7,
+			wantWorker: "claude:top",
+			wantLayer:  config.LayerFlag,
+		},
+		{
+			name: "config selects the profile",
+			project: `
+[implement]
+profile = "careful"
+
+[implement.profiles.careful]
+worker = "claude:top"
+max_rounds = 2
+`,
+			environ:    []string{"GOOD_VIBES_IMPLEMENT__MAX_ROUNDS=9"},
+			wantRounds: 2,
+			wantWorker: "claude:top",
+			wantLayer:  config.LayerProfile,
+		},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+			dir := t.TempDir()
+			write(t, filepath.Join(dir, config.ProjectFile), tt.project)
+
+			got := load(t, config.Options{
+				Dir:            dir,
+				UserConfigPath: filepath.Join(dir, "absent.toml"),
+				Environ:        tt.environ,
+				Flags:          tt.flags,
+				Profile:        tt.profile,
+			})
+
+			assert.Equal(t, tt.wantRounds, got.Config.Implement.MaxRounds)
+			assert.Equal(t, tt.wantWorker, got.Config.Implement.Worker)
+			assert.Equal(t, tt.wantLayer, got.Origins["implement.max_rounds"].Layer)
+		})
+	}
+}
+
+func TestLoadUnknownProfile(t *testing.T) {
+	t.Parallel()
+	t.Run("known profiles are listed", func(t *testing.T) {
+		t.Parallel()
+		dir := t.TempDir()
+		write(t, filepath.Join(dir, config.ProjectFile), `
+[implement.profiles.careful]
+max_rounds = 2
+
+[implement.profiles.fast]
+max_rounds = 1
+`)
+
+		_, err := config.Load(config.Options{
+			Dir:            dir,
+			UserConfigPath: filepath.Join(dir, "absent.toml"),
+			Profile:        "nope",
+		})
+
+		require.Error(t, err)
+		assert.Contains(t, err.Error(), `unknown profile "nope"`)
+		assert.Contains(t, err.Error(), "careful, fast")
+	})
+
+	t.Run("no profiles are defined", func(t *testing.T) {
+		t.Parallel()
+		dir := t.TempDir()
+
+		_, err := config.Load(config.Options{
+			Dir:            dir,
+			UserConfigPath: filepath.Join(dir, "absent.toml"),
+			Profile:        "nope",
+		})
+
+		require.Error(t, err)
+		assert.Contains(t, err.Error(), `unknown profile "nope"`)
+		assert.Contains(t, err.Error(), "no profiles are defined")
+	})
+}
+
+func TestProfileConfigKeysMirrorImplement(t *testing.T) {
+	t.Parallel()
+	implement := make(map[string]bool)
+	for _, key := range tomlLeaves(reflect.TypeFor[config.ImplementConfig](), "") {
+		implement[key] = true
+	}
+	for _, key := range tomlLeaves(reflect.TypeFor[config.ProfileConfig](), "") {
+		assert.True(t, implement[key], "implement.%s must exist for ProfileConfig key %s", key, key)
+	}
+}
+
+// tomlLeaves lists the leaf paths a struct's toml tags describe.
+func tomlLeaves(t reflect.Type, prefix string) []string {
+	var paths []string
+	for field := range t.Fields() {
+		name, _, _ := strings.Cut(field.Tag.Get("toml"), ",")
+		if name == "" || name == "-" {
+			continue
+		}
+		path := name
+		if prefix != "" {
+			path = prefix + "." + name
+		}
+		if field.Type.Kind() == reflect.Struct {
+			paths = append(paths, tomlLeaves(field.Type, path)...)
+			continue
+		}
+		paths = append(paths, path)
+	}
+	return paths
+}
+
+func TestLoadRejectsRemovedImplementKeys(t *testing.T) {
+	t.Parallel()
+	tests := []struct {
+		name   string
+		config string
+		key    string
+	}{
+		{name: "mode", config: "[implement]\nmode = \"balanced\"\n", key: "implement.mode"},
+		{name: "worker harness", config: "[implement]\nworker_harness = \"agy\"\n", key: "implement.worker_harness"},
+		{
+			name:   "modes",
+			config: "[implement.modes.review-heavy]\nextends = \"balanced\"\n",
+			key:    "implement.modes.review-heavy.extends",
+		},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+			dir := t.TempDir()
+			write(t, filepath.Join(dir, config.ProjectFile), tt.config)
+
+			_, err := config.Load(config.Options{Dir: dir, UserConfigPath: filepath.Join(dir, "absent.toml")})
+			require.Error(t, err)
+			assert.Contains(t, err.Error(), "unknown setting")
+			assert.Contains(t, err.Error(), tt.key)
+		})
+	}
 }
 
 func TestLoadRejectsBadCommitMode(t *testing.T) {

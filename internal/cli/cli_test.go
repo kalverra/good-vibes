@@ -991,7 +991,7 @@ func writeWatchRun(t *testing.T, h *harness, slug string, status orchestrate.Sta
 	t.Helper()
 	require.NoError(t, fsx.WriteFile(h.path("changes", slug, "design.md"), []byte(watchDesign)))
 	store := orchestrate.NewStore(h.dir)
-	run, err := store.New(slug, "balanced", fixedNow)
+	run, err := store.New(slug, "careful", fixedNow)
 	require.NoError(t, err)
 	run.Status = status
 	run.Branch = slug

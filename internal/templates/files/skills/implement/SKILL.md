@@ -24,8 +24,8 @@ description: Implement one phase of a good-vibes change, following changes/<slug
 
 ## Rules
 
-- In an orchestrated run (`good-vibes implement --mode`), the binary ticks boxes, commits, and runs verify. Follow the
-  prompt you are given; do not tick, commit, or run `good-vibes done`.
+- In an orchestrated run (`good-vibes implement --style orchestrated`), the binary ticks boxes, commits, and runs
+  verify. Follow the prompt you are given; do not tick, commit, or run `good-vibes done`.
 - Do not reword an open task. If the design is wrong, update `design.md` first, then implement.
 - Do not commit or push unless the user asks.
 - Keep the tree green after every task. A half-done task is not ticked.

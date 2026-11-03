@@ -28,7 +28,9 @@ type formOptions struct {
 	brief  *implement.Brief
 	styles []StyleChoice
 	style  string
-	resume *ResumeInfo
+	// profile is the selected profile for a start screen with profile entries.
+	profile string
+	resume  *ResumeInfo
 }
 
 // catalogMsg carries the result of background discovery. A failed refresh
@@ -65,7 +67,7 @@ type roleForm struct {
 func newRoleForm(opts formOptions) *roleForm {
 	style := 0
 	if len(opts.styles) > 0 {
-		style = styleIndex(opts.styles, opts.style)
+		style = styleIndex(opts.styles, opts.style, opts.profile)
 		if opts.initial.Worker.Harness == "" {
 			opts.initial = opts.styles[style].Roles
 		}
@@ -100,8 +102,20 @@ func normalizeRoles(roles orchestrate.Roles, catalog Catalog) orchestrate.Roles 
 	return roles
 }
 
-// styleIndex finds a style by name, defaulting to the first.
-func styleIndex(styles []StyleChoice, name string) int {
+// styleIndex finds a style by name and profile, defaulting to the first.
+func styleIndex(styles []StyleChoice, name, profile string) int {
+	for i, style := range styles {
+		if style.Name == name && style.Profile == profile {
+			return i
+		}
+	}
+	if profile != "" {
+		for i, style := range styles {
+			if style.Profile == profile {
+				return i
+			}
+		}
+	}
 	for i, style := range styles {
 		if style.Name == name {
 			return i
@@ -118,12 +132,24 @@ func (f *roleForm) styleName() string {
 	return f.opts.styles[f.style].Name
 }
 
+// styleProfile is the selected profile, or empty for the current config.
+func (f *roleForm) styleProfile() string {
+	if len(f.opts.styles) == 0 {
+		return ""
+	}
+	return f.opts.styles[f.style].Profile
+}
+
 // styleLabel is the selected style's menu text.
 func (f *roleForm) styleLabel() string {
 	if len(f.opts.styles) == 0 {
 		return f.opts.mode
 	}
-	return f.opts.styles[f.style].Label
+	style := f.opts.styles[f.style]
+	if style.Label != "" {
+		return style.Label
+	}
+	return style.Profile
 }
 
 // single reports whether the picker is choosing one interactive session.
@@ -470,12 +496,12 @@ func (f *roleForm) submit() {
 		f.roles.MaxRounds = 3
 	}
 	if f.planning {
-		if err := orchestrate.ValidateLineups(f.styleName(), f.roles.MaxRounds, f.roster); err != nil {
+		if err := orchestrate.ValidateLineups(f.roles.MaxRounds, f.roster); err != nil {
 			f.errMsg = err.Error()
 			return
 		}
 	}
-	if err := f.roles.Validate(f.styleName()); err != nil {
+	if err := f.roles.Validate(); err != nil {
 		f.errMsg = err.Error()
 		return
 	}

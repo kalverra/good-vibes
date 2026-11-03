@@ -20,9 +20,16 @@ and the layer that supplied each one.
 3. `good-vibes.toml` (project, committed)
 4. `good-vibes.local.toml` (personal, gitignored)
 5. `GOOD_VIBES_*` environment variables
-6. `--set key=value` flags
+6. Named profile (`implement.profile` or `--profile`)
+7. `--set key=value` flags
 
 Environment variables are upper-cased, and `__` separates sections: `GOOD_VIBES_FLOW__REQUIRE_ACCEPT=true`.
+
+A named profile overlays `implement.profiles.<name>.*` as plain `implement.*` values. It goes after files and env,
+before flags. An explicit profile beats an env value; a `--set` flag still wins. Profiles merge by key across layers, so
+a project file can tune one setting of a profile defined in the user config.
+`good-vibes config show --origin --profile <name>` shows which keys the profile set. An unknown profile fails and lists
+the profiles that are defined.
 
 On macOS the user file is `~/.config/good-vibes/config.toml`. Set `XDG_CONFIG_HOME` to use a different root. Linux
 already uses the XDG path, and Windows uses `%AppData%\good-vibes\config.toml`.
@@ -35,8 +42,11 @@ already uses the XDG path, and Windows uses `%AppData%\good-vibes\config.toml`.
 | `default_harness` | `claude` | Harness started by `implement` |
 | `change.dir` | `changes` | Active change folder |
 | `change.branch_prefix` | `""` | Branch prefix for orchestrated runs; empty names the branch after the slug |
-| `implement.mode` | `""` | Default orchestrated mode; empty keeps the interactive default |
-| `implement.worker_harness` | `""` | Worker harness; empty uses `default_harness` |
+| `implement.style` | `session` | `session` opens one interactive harness; `orchestrated` starts the worker and reviewer loop |
+| `implement.profile` | `""` | Profile from `implement.profiles`; empty uses the plain run settings |
+| `implement.worker` | `mid` | Worker role |
+| `implement.reviewers` | `["top"]` | Reviewer roles; an empty list means verify only |
+| `implement.max_rounds` | `3` | Attempts at one task before the run stops |
 | `implement.permissions` | `edit` | `edit` or `yolo` for the worker |
 | `implement.reviewer_session` | `task` | `task` keeps a reviewer session for one task; `phase` keeps it for a whole phase |
 | `implement.commit` | `checkpoint` | How a run records approved tasks: `checkpoint`, `unsigned`, `sign`, or `none` |
@@ -50,7 +60,7 @@ already uses the XDG path, and Windows uses `%AppData%\good-vibes\config.toml`.
 | `implement.review_context` | `[]` | Files whose contents the first turn of each reviewer conversation includes |
 | `implement.prompts.reviewer` | `""` | Replacement task-review prompt template |
 | `implement.prompts.handoff_reviewer` | `""` | Replacement handoff-review prompt template |
-| `implement.modes.<name>.*` | | Custom modes: `extends`, `worker`, `reviewers`, `max_rounds` |
+| `implement.profiles.<name>.*` | | Named run settings: `worker`, `reviewers`, `max_rounds`, `reviewer_session`, `review_context`, and `prompts.*` |
 | `flow.require_accept` | `false` | Require `accepted_by` and `accepted_at` before design; `accepted_in` is optional |
 | `quality.api_key` | `""` | Artificial Analysis API key for quality and speed data; empty turns the source off |
 | `docs.root` | `docs` | Living docs folder |
@@ -65,6 +75,9 @@ already uses the XDG path, and Windows uses `%AppData%\good-vibes\config.toml`.
 Folders must be relative and stay inside the project. Unknown keys, wrong types, bad lint levels, and escaping paths
 fail before any command runs.
 
+The old `implement.mode`, `implement.modes`, and `implement.worker_harness` keys are gone. A file that still sets one
+fails as an unknown setting. Use `implement.style`, `implement.profiles`, and `implement.worker` instead.
+
 ## Quality data
 
 Set `quality.api_key` to show Artificial Analysis Intelligence, capability, and speed data in the picker and
@@ -75,30 +88,48 @@ prices still come from models.dev.
 
 ## Orchestrated runs
 
-`implement.mode` makes `good-vibes implement <slug>` orchestrated; `--mode` overrides it. Built-in modes are `simple`,
-`balanced`, `intense`, and `extreme`. A custom mode extends one preset:
+`implement.style` picks how `implement` starts. `session` opens one interactive harness. `orchestrated` starts the
+worker and reviewer loop in a worktree. No profile is needed: the plain settings work on their own.
+
+The plain defaults use a `mid` worker, one `top` reviewer, and three rounds per task:
 
 ```toml
 [implement]
-verify = ["go test ./..."]
+style = "orchestrated"
+worker = "mid"
+reviewers = ["top"]
+max_rounds = 3
+```
 
-[implement.modes.review-heavy]
-extends = "balanced"
+A profile is a named set of those run settings. It overlays the plain values, and keys it omits keep their plain value.
+good-vibes ships no profiles, and a profile never changes the order of steps in the loop. Set `implement.profile` to
+choose one, or pass a profile to `config show` to preview it:
+
+```toml
+[implement]
+profile = "careful"
+
+[implement.profiles.careful]
 worker = "claude:top"
 reviewers = ["claude:top", "claude:mid"]
 max_rounds = 5
+reviewer_session = "phase"
+review_context = ["docs/standards.md"]
 ```
+
+A profile can set `worker`, `reviewers`, `max_rounds`, `reviewer_session`, `review_context`, and `prompts.*`. Its values
+use the same rules as the plain keys. It may live in the user config and be tuned key by key in a project file.
 
 A role is `harness`, `harness:tier`, or `harness@model`. A bare value that names a known harness is that harness with
 its default model; any other bare value is abstract as a tier on the worker's harness. `harness@model` bypasses the tier
 map and uses an exact model id.
 
-On a terminal, `implement` opens a start screen before the run. For an orchestrated mode it lists every phase the run
-will cover and the worker and reviewers each will use. Every phase starts with the mode's lineup; `tab` moves between
-phases, `A` copies the selected lineup to every phase, and the agent editor changes the selected phase. The screen also
-lists the configured modes, and each mode's lineup lists the configured tiers and a custom model field. `--worker`,
-`--reviewer`, and `--no-reviewers` prefill every phase and remove the single-session option; `--no-pick` skips the start
-screen and the per-phase pickers. The roster is saved in the run state, so boundaries follow it without a prompt.
+On a terminal, `implement` opens a start screen before an orchestrated run. It lists every phase the run will cover and
+the worker and reviewers each will use. Every phase starts with the chosen lineup; `tab` moves between phases, `A`
+copies the selected lineup to every phase, and the agent editor changes the selected phase. The screen also lists the
+start styles and profiles, and each lineup lists the configured tiers and a custom model field. `--worker`,
+`--reviewer`, and `--no-reviewers` prefill every phase and rule out a single session; `--no-pick` skips the start screen
+and the per-phase pickers. The roster is saved in the run state, so boundaries follow it without a prompt.
 `--pick-phases` asks at each boundary instead. A resume opens the screen with the saved roster; changing it starts fresh
 conversations for the changed roles. A resume without a saved roster keeps the old boundary picker.
 
@@ -117,7 +148,7 @@ whole run. Both stop resumably.
 
 `review_context` adds your own rules to task and handoff reviews. The first turn of each reviewer conversation carries
 them; resumed turns omit the standards along with the proposal and design. Put it in the user config to apply the same
-standards to every project:
+standards to every project, or in a profile to keep a named set:
 
 ```toml
 [implement]
@@ -133,8 +164,9 @@ that way. Repeat the universal file in the project list if you need both.
 
 To replace the prompt text, point `implement.prompts.reviewer` or `implement.prompts.handoff_reviewer` at a template.
 Templates receive the prompt fields plus `.Context`, the joined review context. An override must render `{{.Context}}`
-when `review_context` is set; otherwise the run stops at start. An override that drops the verdict instructions makes
-reviewers write no usable verdict, which sends the task back to the worker.
+when `review_context` is set; otherwise the run stops at start. Templates no longer receive `.Mode`; remove it from a
+custom template or rendering fails. An override that drops the verdict instructions makes reviewers write no usable
+verdict, which sends the task back to the worker.
 
 `implement.ui` chooses what the terminal shows: `auto` uses the live dashboard on a terminal and plain output otherwise,
 `dashboard` forces the live view, and `plain` streams runner lines and harness output. `--ui` overrides it for one run.
@@ -164,7 +196,7 @@ safe. `--sign` signs without changing `implement.commit`.
 
 ## Harnesses
 
-Tiers are abstract names (`fast`, `mid`, `top`) that orchestrated modes use. Map them to real models per harness:
+Tiers are abstract names (`fast`, `mid`, `top`) that run settings use. Map them to real models per harness:
 
 ```toml
 [harness.claude.tiers]
@@ -181,8 +213,8 @@ An unmapped tier falls back to the harness's own default model. A role can also 
 `readonly_agent` pointing at an agent without write tools; without it the run stops with a clear error.
 
 good-vibes discovers the harnesses on `PATH` and the models each one can run. Tiers stay the favorites and still resolve
-preset roles; discovered models fill the rest of the picker. `harness.<name>.ignore` hides model ids and
-`implement.ignore_harnesses` hides harnesses. Both lists only hide choices: a preset or flag that names an ignored model
+roles from config; discovered models fill the rest of the picker. `harness.<name>.ignore` hides model ids and
+`implement.ignore_harnesses` hides harnesses. Both lists only hide choices: a role or flag that names an ignored model
 or harness still resolves. Run `good-vibes models --refresh` to see the merged list and refresh the cache.
 
 The generic harness runs any command. Its argv template supports `{prompt}`, `{dir}`, `{model}`, `{session}`,

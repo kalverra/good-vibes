@@ -30,13 +30,13 @@ type Options struct {
 	ProjectDir string
 	Config     config.Config
 	Slug       string
-	// Mode is the flag value. Empty uses implement.mode.
+	// Mode is the run label. Empty leaves the run unlabeled.
 	Mode string
-	// Roles overrides the mode's worker and reviewers for a new run.
+	// Roles overrides the config's worker and reviewers for a new run.
 	Roles *Roles
 	// Roster is the per-phase lineup for a new run, or an edited roster on a
-	// resume. Nil keeps the saved roster on a resume and the mode's lineup on a
-	// new run.
+	// resume. Nil keeps the saved roster on a resume and the config's lineup on
+	// a new run.
 	Roster []PhaseLineup
 	// SelectRoles asks for a new lineup at a phase boundary. Nil keeps the
 	// current roles.
@@ -103,18 +103,21 @@ func Start(ctx context.Context, opts Options) (*Run, error) {
 	}
 	defer func() { _ = lock.Release() }()
 
-	run, mode, err := claimRun(runs, opts)
+	run, roles, err := claimRun(runs, opts)
 	if err != nil {
 		return nil, err
 	}
+	if opts.Resume {
+		applyRunSettings(&opts.Config, run.Settings)
+	}
 
-	r := &runner{opts: opts, mode: mode, run: run, runs: runs, display: newDisplay(opts)}
+	r := &runner{opts: opts, roles: roles, run: run, runs: runs, display: newDisplay(opts)}
 	stopReason := ""
 	if err := r.setup(repo, opts.Resume); err != nil {
 		stopReason = err.Error()
 	} else {
 		r.report("run %s: %s on %s (%d reviewers, max %d rounds)",
-			run.ID, mode.Name, run.Branch, len(mode.Reviewers), mode.MaxRounds)
+			run.ID, run.Profile, run.Branch, len(roles.Reviewers), roles.MaxRounds)
 		r.progress()
 		runCtx := ctx
 		if r.maxDuration > 0 {
@@ -138,16 +141,16 @@ func Start(ctx context.Context, opts Options) (*Run, error) {
 	return r.run, fmt.Errorf("%w: %s", ErrStopped, stopReason)
 }
 
-// claimRun loads the run a start or resume will drive, along with its mode.
-func claimRun(runs *Store, opts Options) (*Run, Mode, error) {
+// claimRun loads the run a start or resume will drive, along with its roles.
+func claimRun(runs *Store, opts Options) (*Run, Roles, error) {
 	if opts.Resume {
 		return resumeRun(runs, opts)
 	}
 	return newRun(runs, opts)
 }
 
-// resumeRun loads a saved run and the mode it was started with.
-func resumeRun(runs *Store, opts Options) (*Run, Mode, error) {
+// resumeRun loads a saved run and the roles it was started with.
+func resumeRun(runs *Store, opts Options) (*Run, Roles, error) {
 	var loaded *Run
 	var err error
 	if opts.RunID != "" {
@@ -157,35 +160,47 @@ func resumeRun(runs *Store, opts Options) (*Run, Mode, error) {
 	}
 	if err != nil {
 		if errors.Is(err, ErrNoRun) {
-			return nil, Mode{}, fmt.Errorf("change %q has no run to resume; start with --mode", opts.Slug)
+			return nil, Roles{}, fmt.Errorf("change %q has no run to resume", opts.Slug)
 		}
-		return nil, Mode{}, err
+		return nil, Roles{}, err
 	}
 	if loaded.Status == Done {
-		return nil, Mode{}, fmt.Errorf("run %s for %q is done", loaded.ID, opts.Slug)
+		return nil, Roles{}, fmt.Errorf("run %s for %q is done", loaded.ID, opts.Slug)
 	}
-	mode, err := ResolveMode(opts.Config, loaded.Mode)
-	if err != nil {
-		return nil, Mode{}, err
+	var roles Roles
+	if loaded.Roles != nil && loaded.Roles.Worker.Harness != "" {
+		roles = *loaded.Roles
+		roles.Reviewers = append([]Role(nil), loaded.Roles.Reviewers...)
+	}
+	if roles.MaxRounds < 1 {
+		resolved, err := ResolveRoles(opts.Config)
+		if err != nil {
+			return nil, Roles{}, err
+		}
+		if loaded.Roles == nil || loaded.Roles.Worker.Harness == "" {
+			roles = resolved
+		} else {
+			roles.MaxRounds = resolved.MaxRounds
+		}
 	}
 	if opts.Roster != nil {
-		if err := ValidateLineups(mode.Name, mode.MaxRounds, opts.Roster); err != nil {
-			return nil, Mode{}, fmt.Errorf("roster: %w", err)
+		if err := ValidateLineups(roles.MaxRounds, opts.Roster); err != nil {
+			return nil, Roles{}, fmt.Errorf("roster: %w", err)
 		}
 		loaded.Roster = CloneLineups(opts.Roster)
-	} else if err := ValidateLineups(mode.Name, mode.MaxRounds, loaded.Roster); err != nil {
-		return nil, Mode{}, fmt.Errorf("saved roster: %w", err)
+	} else if err := ValidateLineups(roles.MaxRounds, loaded.Roster); err != nil {
+		return nil, Roles{}, fmt.Errorf("saved roster: %w", err)
 	}
-	return loaded, mode, nil
+	return loaded, roles, nil
 }
 
 // newRun validates the change and creates a fresh run record.
-func newRun(runs *Store, opts Options) (*Run, Mode, error) {
+func newRun(runs *Store, opts Options) (*Run, Roles, error) {
 	if pending, ok, err := runs.Unfinished(opts.Slug); err != nil {
-		return nil, Mode{}, err
+		return nil, Roles{}, err
 	} else if ok {
 		if pending.Status == Running {
-			return nil, Mode{}, fmt.Errorf(
+			return nil, Roles{}, fmt.Errorf(
 				"run %s for %q is still marked running; continue it with `good-vibes implement %s --run %s`",
 				pending.ID,
 				opts.Slug,
@@ -193,7 +208,7 @@ func newRun(runs *Store, opts Options) (*Run, Mode, error) {
 				pending.ID,
 			)
 		}
-		return nil, Mode{}, fmt.Errorf(
+		return nil, Roles{}, fmt.Errorf(
 			"run %s for %q is stopped; continue it with `good-vibes implement %s --run %s`",
 			pending.ID,
 			opts.Slug,
@@ -206,29 +221,33 @@ func newRun(runs *Store, opts Options) (*Run, Mode, error) {
 		opts.Config,
 		opts.Slug,
 	); err != nil {
-		return nil, Mode{}, err
+		return nil, Roles{}, err
 	}
-	mode, err := ResolveMode(opts.Config, opts.Mode)
+	roles, err := ResolveRoles(opts.Config)
 	if err != nil {
-		return nil, Mode{}, err
+		return nil, Roles{}, err
 	}
-	if err := ValidateLineups(mode.Name, mode.MaxRounds, opts.Roster); err != nil {
-		return nil, Mode{}, fmt.Errorf("roster: %w", err)
+	if err := ValidateLineups(roles.MaxRounds, opts.Roster); err != nil {
+		return nil, Roles{}, fmt.Errorf("roster: %w", err)
 	}
-	run, err := runs.New(opts.Slug, mode.Name, opts.Now())
+	run, err := runs.New(opts.Slug, opts.Mode, opts.Now())
 	if err != nil {
-		return nil, Mode{}, err
+		return nil, Roles{}, err
 	}
+	run.Settings = settingsFromConfig(opts.Config)
 	run.Roster = CloneLineups(opts.Roster)
-	return run, mode, nil
+	if err := runs.Save(run); err != nil {
+		return nil, Roles{}, err
+	}
+	return run, roles, nil
 }
 
 // runner holds one run's live state.
 type runner struct {
-	opts Options
-	mode Mode
-	run  *Run
-	runs *Store
+	opts  Options
+	roles Roles
+	run   *Run
+	runs  *Store
 
 	changes   *change.Store
 	worktree  *gitx.Worktree
@@ -451,7 +470,7 @@ func (r *runner) setup(repo *gitx.Repo, resume bool) error {
 // applyRunRoles chooses the lineup for the run. A resumed run keeps its saved
 // roles unless the caller supplies an edited lineup or the roster plans a
 // different one; a new run uses the starting phase's roster entry, the picked
-// roles, or the mode's defaults.
+// roles, or the config's defaults.
 func (r *runner) applyRunRoles(resume bool) error {
 	if resume {
 		saved := r.savedRoles()
@@ -460,72 +479,73 @@ func (r *runner) applyRunRoles(resume bool) error {
 			roles.Reviewers = append([]Role(nil), r.opts.Roles.Reviewers...)
 			if sameAgents(roles, saved) {
 				// An unchanged lineup keeps the saved budget and conversations.
-				if err := saved.Validate(r.mode.Name); err != nil {
+				if err := saved.Validate(); err != nil {
 					return fmt.Errorf("saved run roles: %w", err)
 				}
-				r.mode.Roles = saved
+				r.roles = saved
 				return nil
 			}
-			roles.MaxRounds = r.mode.MaxRounds
-			if err := roles.Validate(r.mode.Name); err != nil {
+			roles.MaxRounds = r.roles.MaxRounds
+			if err := roles.Validate(); err != nil {
 				return fmt.Errorf("resume roles: %w", err)
 			}
 			r.clearRoleSessions()
-			r.mode.Roles = roles
+			r.roles = roles
 			r.run.Roles = &roles
 			r.storeLineup(r.run.Phase, roles)
 			return nil
 		}
 		if planned, ok := FindLineup(r.run.Roster, r.run.Phase); ok {
-			roles := planned.Roles(r.mode.MaxRounds)
+			roles := planned.Roles(r.roles.MaxRounds)
 			if !sameAgents(roles, saved) {
-				if err := roles.Validate(r.mode.Name); err != nil {
+				if err := roles.Validate(); err != nil {
 					return fmt.Errorf("resume roster: %w", err)
 				}
 				r.clearRoleSessions()
-				r.mode.Roles = roles
+				r.roles = roles
 				r.run.Roles = &roles
 				return nil
 			}
 		}
-		if err := saved.Validate(r.mode.Name); err != nil {
+		if err := saved.Validate(); err != nil {
 			return fmt.Errorf("saved run roles: %w", err)
 		}
-		r.mode.Roles = saved
+		r.roles = saved
 		return nil
 	}
-	roles := r.mode.Roles
+	roles := r.roles
 	if r.opts.Roles != nil {
 		roles = *r.opts.Roles
 	}
 	if planned, ok := FindLineup(r.run.Roster, r.run.Phase); ok {
-		roles = planned.Roles(r.mode.MaxRounds)
+		roles = planned.Roles(r.roles.MaxRounds)
 	}
-	// The mode owns the round budget. A picker changes agents, not the limit.
-	roles.MaxRounds = r.mode.MaxRounds
-	if err := roles.Validate(r.mode.Name); err != nil {
+	// The run settings own the round budget. A picker changes agents, not the
+	// limit.
+	roles.MaxRounds = r.roles.MaxRounds
+	if err := roles.Validate(); err != nil {
 		return err
 	}
-	r.mode.Roles = roles
+	r.roles = roles
 	r.run.Roles = &roles
 	return nil
 }
 
 // savedRoles returns the lineup a resume starts from.
 func (r *runner) savedRoles() Roles {
-	roles := r.mode.Roles
+	roles := r.roles
 	if r.run.Roles == nil {
 		return roles
 	}
 	roles = *r.run.Roles
 	roles.Reviewers = append([]Role(nil), r.run.Roles.Reviewers...)
 	if roles.MaxRounds < 1 {
-		roles.MaxRounds = r.mode.MaxRounds
+		roles.MaxRounds = r.roles.MaxRounds
 	}
 	return roles
 }
 
-// sameAgents compares the roles without the mode-owned round budget.
+// sameAgents compares the roles without the run-owned round budget.
 func sameAgents(a, b Roles) bool {
 	if a.Worker != b.Worker || len(a.Reviewers) != len(b.Reviewers) {
 		return false
@@ -549,8 +569,8 @@ func (r *runner) clearRoleSessions() {
 
 // currentRoles returns a copy of the lineup in force.
 func (r *runner) currentRoles() Roles {
-	roles := r.mode.Roles
-	roles.Reviewers = append([]Role(nil), r.mode.Reviewers...)
+	roles := r.roles
+	roles.Reviewers = append([]Role(nil), r.roles.Reviewers...)
 	return roles
 }
 
@@ -559,19 +579,19 @@ func (r *runner) currentRoles() Roles {
 // conversations. The chosen lineup is written back to the roster when one is
 // saved.
 func (r *runner) applyRoles(phase int, roles Roles) error {
-	roles.MaxRounds = r.mode.MaxRounds
-	if err := roles.Validate(r.mode.Name); err != nil {
+	roles.MaxRounds = r.roles.MaxRounds
+	if err := roles.Validate(); err != nil {
 		return err
 	}
 	changed := r.storeLineup(phase, roles)
-	if roles.Equal(r.mode.Roles) {
+	if roles.Equal(r.roles) {
 		if changed {
 			return r.save()
 		}
 		return nil
 	}
 	r.clearRoleSessions()
-	r.mode.Roles = roles
+	r.roles = roles
 	r.run.Roles = &roles
 	if err := r.resolveAdapters(r.opts.Config); err != nil {
 		return err
@@ -603,7 +623,7 @@ func (r *runner) storeLineup(phase int, roles Roles) bool {
 		return false
 	}
 	if current, ok := FindLineup(r.run.Roster, phase); ok {
-		if sameAgents(current.Roles(r.mode.MaxRounds), roles) {
+		if sameAgents(current.Roles(r.roles.MaxRounds), roles) {
 			return false
 		}
 	}
@@ -628,18 +648,18 @@ func (r *runner) resolveAdapters(cfg config.Config) error {
 		r.report("%s", runnerReport(r.opts.Environ, cfg.Implement.HerdrSplit))
 	}
 
-	worker, err := r.opts.Harness(r.mode.Worker.Harness, harnessOptions(cfg, r.mode.Worker.Harness))
+	worker, err := r.opts.Harness(r.roles.Worker.Harness, harnessOptions(cfg, r.roles.Worker.Harness))
 	if err != nil {
 		return err
 	}
-	worker, err = r.wrapAdapter(worker, "worker", roleSignature(cfg, r.mode.Worker))
+	worker, err = r.wrapAdapter(worker, "worker", roleSignature(cfg, r.roles.Worker))
 	if err != nil {
 		return err
 	}
 	r.worker = worker
-	r.reportRole("worker", r.mode.Worker)
-	reviewers := make([]harness.Adapter, 0, len(r.mode.Reviewers))
-	for i, role := range r.mode.Reviewers {
+	r.reportRole("worker", r.roles.Worker)
+	reviewers := make([]harness.Adapter, 0, len(r.roles.Reviewers))
+	for i, role := range r.roles.Reviewers {
 		adapter, err := r.opts.Harness(role.Harness, harnessOptions(cfg, role.Harness))
 		if err != nil {
 			return err
@@ -766,10 +786,10 @@ func (r *runner) task(
 		if err := ctx.Err(); err != nil {
 			return r.stopContext(ctx)
 		}
-		if r.run.Round > r.mode.MaxRounds {
+		if r.run.Round > r.roles.MaxRounds {
 			return r.stop(fmt.Sprintf(
 				"max rounds (%d) reached for task %d: %s",
-				r.mode.MaxRounds,
+				r.roles.MaxRounds,
 				global,
 				task.Text,
 			))
@@ -958,17 +978,13 @@ func (r *runner) materialize() error {
 }
 
 // shouldReviewHandoff reports whether a phase boundary spends reviewer turns.
-// Task-scoped reviewers in the light modes already checked every task, so a
-// handoff review there mostly rubber-stamps the worker's notes.
+// Task-scoped reviewers already checked every task, so a handoff review there
+// mostly rubber-stamps the worker's notes.
 func (r *runner) shouldReviewHandoff() bool {
 	if len(r.reviewers) == 0 {
 		return false
 	}
-	if r.opts.Config.Implement.ReviewerSession == "task" &&
-		(r.mode.Name == "simple" || r.mode.Name == "balanced") {
-		return false
-	}
-	return true
+	return r.opts.Config.Implement.ReviewerSession != "task"
 }
 
 // endPhase asks the worker for the handoff and has reviewers check it.
@@ -984,7 +1000,6 @@ func (r *runner) endPhase(ctx context.Context, design *change.Design, phase chan
 	}
 	prompt := renderHandoff(handoffPrompt{
 		Slug:        r.opts.Slug,
-		Mode:        r.mode.Name,
 		Phase:       phase,
 		Proposal:    proposalText,
 		Design:      designText,
@@ -1092,10 +1107,10 @@ func (r *runner) runLog(phase change.Phase) string {
 	}
 	var b strings.Builder
 	b.WriteString("\n## Run log\n\n")
-	fmt.Fprintf(&b, "- Mode: %s\n", r.mode.Name)
+	fmt.Fprintf(&b, "- Mode: %s\n", r.run.Profile)
 	fmt.Fprintf(&b, "- Checkpoints: %s\n", strings.Join(checkpoints, ", "))
 	fmt.Fprintf(&b, "- Verify: %s\n", verifyLine)
-	fmt.Fprintf(&b, "- Rounds used: %d of %d\n", r.run.Round, r.mode.MaxRounds)
+	fmt.Fprintf(&b, "- Rounds used: %d of %d\n", r.run.Round, r.roles.MaxRounds)
 	if len(r.run.Nits) > 0 {
 		b.WriteString("- Nits:\n")
 		for _, nit := range r.run.Nits {
@@ -1183,7 +1198,7 @@ func (r *runner) selectRoles(ctx context.Context, phase change.Phase) error {
 	current := r.currentRoles()
 	planned, hasPlan := FindLineup(r.run.Roster, phase.Number)
 	if hasPlan {
-		current = planned.Roles(r.mode.MaxRounds)
+		current = planned.Roles(r.roles.MaxRounds)
 	}
 	if r.opts.SelectRoles == nil {
 		if hasPlan {
@@ -1193,10 +1208,10 @@ func (r *runner) selectRoles(ctx context.Context, phase change.Phase) error {
 	}
 	roles, err := r.opts.SelectRoles(ctx, RoleRequest{
 		Change:    r.opts.Slug,
-		Mode:      r.mode.Name,
+		Mode:      r.run.Profile,
 		Phase:     phase.Number,
 		PhaseName: phase.Name,
-		MaxRounds: r.mode.MaxRounds,
+		MaxRounds: r.roles.MaxRounds,
 		Current:   current,
 	})
 	if err != nil {
@@ -1303,12 +1318,12 @@ func (r *runner) observe(kind EventKind, mutate func(*Event)) {
 		At:        r.opts.Now(),
 		RunID:     r.run.ID,
 		Change:    r.opts.Slug,
-		Mode:      r.mode.Name,
+		Mode:      r.run.Profile,
 		Phase:     r.run.Phase,
 		Task:      r.run.Task,
 		TaskText:  r.run.TaskText,
 		Round:     r.run.Round,
-		MaxRounds: r.mode.MaxRounds,
+		MaxRounds: r.roles.MaxRounds,
 		Plan:      r.plan,
 	}
 	if mutate != nil {
@@ -1341,7 +1356,7 @@ func (r *runner) event() herdr.Event {
 	return herdr.Event{
 		Change: r.opts.Slug,
 		Run:    r.run.ID,
-		Mode:   r.mode.Name,
+		Mode:   r.run.Profile,
 		Phase:  r.run.Phase,
 		Task:   r.run.Task,
 		Round:  r.run.Round,
