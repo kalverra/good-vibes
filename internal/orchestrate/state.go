@@ -189,6 +189,28 @@ type LaneState struct {
 	Worktree string `json:"worktree"`
 }
 
+// LaneApproved returns the tasks approved in a parallel group's unlanded
+// lanes, keyed by global task number, with the checkpoint that approved each.
+// Landed lanes are left out because they already ticked the run design. It is
+// empty outside a group.
+func (run *Run) LaneApproved() map[int]Checkpoint {
+	approved := map[int]Checkpoint{}
+	if run.Group == nil {
+		return approved
+	}
+	for index, lane := range run.Group.Lanes {
+		if index < run.Group.Landed {
+			continue
+		}
+		for _, checkpoint := range lane.Checkpoints {
+			if checkpoint.Task > 0 {
+				approved[checkpoint.Task] = checkpoint
+			}
+		}
+	}
+	return approved
+}
+
 // Lane statuses. A pending lane has not started, a running lane is mid-phase,
 // a done lane finished its phase, and a stopped lane needs a resume.
 const (

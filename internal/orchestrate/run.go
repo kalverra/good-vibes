@@ -854,8 +854,7 @@ func (r *runner) finish() error {
 		return err
 	}
 	done, total := 0, 0
-	if design, todo, err := r.lane().readDesign(); err == nil {
-		_ = design
+	if _, todo, err := r.lane().readDesign(); err == nil {
 		done, total = todo.Counts()
 	}
 	commitMode := r.opts.Config.Implement.Commit

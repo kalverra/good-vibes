@@ -30,7 +30,7 @@ func TestPlanForKeepsEveryPhaseAndTask(t *testing.T) {
 		},
 	}}
 
-	plan := planFor(todo, nil)
+	plan := planFor(todo, nil, nil)
 
 	require.Len(t, plan, 2)
 	assert.Equal(t, 1, plan[0].Number)
@@ -64,7 +64,7 @@ func TestPlanForCopiesSavedTotals(t *testing.T) {
 		{Phase: 9, Task: 3, DurationMS: 9999, CostUSD: 9, HasCost: true},
 	}
 
-	plan := planFor(todo, checkpoints)
+	plan := planFor(todo, checkpoints, nil)
 
 	assert.Equal(t, 62*time.Second, plan[0].Tasks[0].Duration)
 	assert.InDelta(t, 0.25, plan[0].Tasks[0].CostUSD, 0.0001)
@@ -76,5 +76,37 @@ func TestPlanForCopiesSavedTotals(t *testing.T) {
 
 func TestPlanForReturnsNilWithoutATodo(t *testing.T) {
 	t.Parallel()
-	assert.Nil(t, planFor(nil, nil))
+	assert.Nil(t, planFor(nil, nil, nil))
+}
+
+func TestPlanForMarksUnlandedLaneTasksDone(t *testing.T) {
+	t.Parallel()
+	todo := &change.Todo{Phases: []change.Phase{
+		{Number: 1, Name: "Storage", Group: "surfaces", Tasks: []change.Task{{Text: "Add the table"}}},
+		{Number: 2, Name: "API", Group: "surfaces", Tasks: []change.Task{{Text: "Serve the row"}}},
+	}}
+	run := &Run{Group: &GroupState{Lanes: []LaneState{
+		{Phase: 1, Checkpoints: []Checkpoint{{Phase: 1, Task: 1, DurationMS: 3000}}},
+		{Phase: 2},
+	}}}
+
+	plan := planFor(todo, nil, run.LaneApproved())
+
+	assert.True(t, plan[0].Tasks[0].Done, "a lane's approved task shows done before it lands")
+	assert.Equal(t, 3*time.Second, plan[0].Tasks[0].Duration)
+	assert.False(t, plan[1].Tasks[0].Done)
+}
+
+func TestLaneApprovedSkipsLandedLanes(t *testing.T) {
+	t.Parallel()
+	run := &Run{Group: &GroupState{Landed: 1, Lanes: []LaneState{
+		{Checkpoints: []Checkpoint{{Task: 1}}},
+		{Checkpoints: []Checkpoint{{Task: 2}}},
+	}}}
+
+	approved := run.LaneApproved()
+
+	assert.NotContains(t, approved, 1, "a landed lane already ticked the run design")
+	assert.Contains(t, approved, 2)
+	assert.Empty(t, (&Run{}).LaneApproved())
 }

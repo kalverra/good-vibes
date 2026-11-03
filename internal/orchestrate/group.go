@@ -110,11 +110,17 @@ func (r *runner) startGroupState(ctx context.Context, group change.Group) error 
 	if err := r.pickGroupLineups(ctx, group); err != nil {
 		return err
 	}
-	base := r.run.Base
-	if len(r.run.Checkpoints) > 0 {
-		base = r.run.Checkpoints[len(r.run.Checkpoints)-1].Commit
+	// Lanes branch from a snapshot of the run worktree, not from the run's
+	// base commit. The change folder can be uncommitted on the main tree, and
+	// only the run worktree holds it before the first checkpoint.
+	base, err := r.worktree.Snapshot(
+		fmt.Sprintf("refs/good-vibes/%s/group-%s-base", r.opts.Slug, refToken(group.Name)),
+		fmt.Sprintf("Base of parallel group %q", group.Name),
+	)
+	if err != nil {
+		return fmt.Errorf("snapshot group base: %w", err)
 	}
-	state := &GroupState{Name: group.Name, Base: base}
+	state := &GroupState{Name: group.Name, Base: base.Commit}
 	for _, phase := range group.Phases {
 		task, text := firstOpenTask(phase)
 		name := fmt.Sprintf("%s-p%d", r.opts.Slug, phase.Number)
@@ -355,6 +361,12 @@ func (r *runner) landGroup(
 			}
 			continue
 		}
+		// Start every landing from the last landed tree. A crash after an
+		// earlier attempt wrote a merged or conflicted tree, but before it
+		// saved, then replays that landing instead of merging on top of it.
+		if err := r.worktree.ResetToTree(r.landedTree()); err != nil {
+			return false, fmt.Errorf("reset run worktree before landing phase %d: %w", phase.Number, err)
+		}
 		worktree, conflict, err := r.landLane(index, phase, todo)
 		if err != nil {
 			return false, err
@@ -437,6 +449,15 @@ func (r *runner) landGroup(
 	return false, nil
 }
 
+// landedTree is the run worktree's tree before the next lane lands: the group
+// base, or the checkpoint the last landing or conflict integration wrote.
+func (r *runner) landedTree() string {
+	if r.run.Group.Landed == 0 || len(r.run.Checkpoints) == 0 {
+		return r.run.Group.Base
+	}
+	return r.run.Checkpoints[len(r.run.Checkpoints)-1].Commit
+}
+
 // landLane merges one finished lane into the run worktree. It returns the lane
 // worktree so the caller can remove it after saving the checkpoint. A conflict
 // returns the conflicted merge instead of changing the run worktree; the caller
@@ -475,13 +496,7 @@ func (r *runner) landLane(
 	))
 	baseBody, err := r.repo.FileAt(r.run.Group.Base, designPath)
 	if err != nil {
-		// The change folder can be uncommitted when a run starts. Fall back to
-		// the run worktree, which still holds the group's base design.
-		design, _, loadErr := r.lane().readDesign()
-		if loadErr != nil {
-			return nil, nil, fmt.Errorf("read lane base design: %w", err)
-		}
-		baseBody = []byte(design.Body)
+		return nil, nil, fmt.Errorf("read group base design: %w", err)
 	}
 	laneChanges := change.NewStore(filepath.Join(worktree.Dir, r.opts.Config.Change.Dir))
 	laneChange, err := laneChanges.Get(r.opts.Slug)
@@ -721,6 +736,9 @@ func (r *runner) setIntegrationProblem(problem IntegrationProblem) error {
 func (r *runner) clearIntegrationProblem() error {
 	r.run.Group.Integrating = false
 	r.run.Group.Problem = nil
+	// The next problem in this group gets its own round budget and a fresh
+	// team conversation.
+	r.run.Group.Round = 0
 	return r.save()
 }
 
@@ -1039,6 +1057,6 @@ func joinPhrases(names []string) string {
 	case 2:
 		return names[0] + " and " + names[1]
 	default:
-		return fmt.Sprintf("%s, and %s", joinPhrases(names[:len(names)-1]), names[len(names)-1])
+		return strings.Join(names[:len(names)-1], ", ") + ", and " + names[len(names)-1]
 	}
 }

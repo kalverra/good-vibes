@@ -124,8 +124,8 @@ rebuilt from the run's base, so a second call with the same grouping leaves the 
 commits; without it, signing follows `implement.commit`. `sign` replays with signing on and keeps the last grouping.
 Both refuse while a run is `running`.
 
-They also refuse a parallel group that is still integrating or has lanes that have not landed. The refusal prints the
-`good-vibes implement <slug> --run <id>` command that resumes the run.
+They also refuse while a parallel group is in flight: lanes that have not landed, an integration, or a combined verify
+that has not passed. The refusal prints the `good-vibes implement <slug> --run <id>` command that resumes the run.
 
 Committing also removes the finished run's worktree first, so the branch is no longer locked to that folder. The command
 refuses when the worktree holds edits the last checkpoint does not, so manual work is never discarded. `--merge` then

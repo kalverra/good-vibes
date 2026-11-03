@@ -84,27 +84,18 @@ func (c *command) replayRun(slug, per string, sign, merge, checkout bool) error 
 			slug,
 		)
 	}
+	// A group in flight has not landed as checkpoints the replay can trust,
+	// even when every lane merged: the combined verify may not have passed.
 	if run.Group != nil {
-		if run.Group.Integrating {
-			return fmt.Errorf(
-				"run %s for %q is still integrating group %q; resume it with `good-vibes implement %s --run %s`",
-				run.ID,
-				slug,
-				run.Group.Name,
-				slug,
-				run.ID,
-			)
-		}
-		if run.Group.Landed < len(run.Group.Lanes) {
-			return fmt.Errorf(
-				"run %s for %q has %d lane(s) that have not landed; resume it with `good-vibes implement %s --run %s`",
-				run.ID,
-				slug,
-				len(run.Group.Lanes)-run.Group.Landed,
-				slug,
-				run.ID,
-			)
-		}
+		return fmt.Errorf(
+			"run %s for %q is inside parallel group %q (%s); resume it with `good-vibes implement %s --run %s`",
+			run.ID,
+			slug,
+			run.Group.Name,
+			groupProgress(run.Group),
+			slug,
+			run.ID,
+		)
 	}
 	if len(run.Checkpoints) == 0 {
 		return fmt.Errorf("run %s has no checkpoints", run.ID)
@@ -211,4 +202,16 @@ func shortHash(hash string) string {
 		return hash
 	}
 	return hash[:7]
+}
+
+// groupProgress says why a group in flight is not ready to commit.
+func groupProgress(group *orchestrate.GroupState) string {
+	switch {
+	case group.Integrating:
+		return "still integrating"
+	case group.Landed < len(group.Lanes):
+		return fmt.Sprintf("%d lane(s) have not landed", len(group.Lanes)-group.Landed)
+	default:
+		return "the combined verify has not passed"
+	}
 }

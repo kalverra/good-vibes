@@ -292,19 +292,14 @@ func taskProgress(ch *change.Change, run *orchestrate.Run) string {
 // done is skipped, so a crash between ticking and saving the landing cannot
 // count one task twice.
 func laneTicks(run *orchestrate.Run, todo *change.Todo) int {
-	if run == nil || run.Group == nil {
+	if run == nil {
 		return 0
 	}
 	done := doneTaskSet(todo)
 	ticks := 0
-	for index, lane := range run.Group.Lanes {
-		if index < run.Group.Landed {
-			continue
-		}
-		for _, checkpoint := range lane.Checkpoints {
-			if checkpoint.Task > 0 && !done[checkpoint.Task] {
-				ticks++
-			}
+	for task := range run.LaneApproved() {
+		if !done[task] {
+			ticks++
 		}
 	}
 	return ticks

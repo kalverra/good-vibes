@@ -1,7 +1,6 @@
 package change_test
 
 import (
-	"strings"
 	"testing"
 
 	"github.com/stretchr/testify/assert"
@@ -272,7 +271,7 @@ func TestTodoValidateParallelGroups(t *testing.T) {
 				"### Phase 3: Three\n- [ ] task\n- [ ] Docs: none (n/a)\n\n" +
 				"### Phase 4: Four\nParallel: alpha\n- [ ] task\n- [ ] Docs: none (n/a)\n\n" +
 				"### Phase 5: Five\nParallel: alpha\n- [ ] task\n- [ ] Docs: none (n/a)\n",
-			contains: "used more than once",
+			contains: "not next to each other",
 		},
 	}
 	for _, tt := range tests {
@@ -281,8 +280,8 @@ func TestTodoValidateParallelGroups(t *testing.T) {
 			todo, err := change.ParseTodo(tt.body)
 			require.NoError(t, err)
 			problems := todo.Validate()
-			require.NotEmpty(t, problems)
-			assert.Contains(t, strings.Join(problems, "\n"), tt.contains)
+			require.Len(t, problems, 1, "one mistake reports one problem")
+			assert.Contains(t, problems[0], tt.contains)
 		})
 	}
 }

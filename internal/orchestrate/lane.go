@@ -92,6 +92,16 @@ func (l *lane) cur() *Cursor {
 	return &l.r.run.Cursor
 }
 
+// siblings are the phases running beside this lane in its group. Only a
+// group lane has any: with one team, a group's phases run one after another
+// and earlier phases are already in the tree.
+func (l *lane) siblings(todo *change.Todo, phase change.Phase) []change.Phase {
+	if !l.groupLane() {
+		return nil
+	}
+	return siblingPhases(todo, phase)
+}
+
 // taskBase is the commit the lane branched from.
 func (l *lane) taskBase() string {
 	if l.groupLane() && l.r.run.Group != nil {
@@ -378,7 +388,7 @@ func (l *lane) task(
 			phase,
 			task,
 			global,
-			siblingPhases(todo, phase),
+			l.siblings(todo, phase),
 		); err != nil {
 			return err
 		}
@@ -526,7 +536,6 @@ func (l *lane) approve(
 			l.cur().Nits = append(l.cur().Nits, fmt.Sprintf("phase %d, task %d: %s", phase.Number, global, nit))
 		}
 	}
-	l.r.refreshPlan(body)
 	l.clearTaskReviewerSessions()
 
 	if err := l.materialize(); err != nil {
@@ -536,6 +545,9 @@ func (l *lane) approve(
 	if err := l.save(); err != nil {
 		return err
 	}
+	// Refresh after the save so a group lane's new checkpoint is in the run
+	// record the plan reads.
+	l.refreshPlan(body)
 	l.clearTask()
 	l.r.report("approved task %d: %s (%s)", global, task.Text, snapshot.Ref)
 	l.observe(EventApproved, func(event *Event) {
@@ -666,7 +678,7 @@ func (l *lane) phaseFixTurn(ctx context.Context, phase change.Phase) (bool, erro
 		Feedback:   l.feedback(),
 		Verify:     l.r.opts.Config.Implement.Verify,
 		DesignPath: filepath.Join(l.changes.Dir(l.r.opts.Slug), change.DesignFile),
-		Siblings:   siblingPhases(todo, phase),
+		Siblings:   l.siblings(todo, phase),
 	})
 
 	l.beginTask()
@@ -714,12 +726,12 @@ func (l *lane) phaseFixTurn(ctx context.Context, phase change.Phase) (bool, erro
 	if err := l.checkpointPhaseFix(phase); err != nil {
 		return false, err
 	}
-	_ = os.Remove(filepath.Join(l.r.runs.Dir(l.runID()), "feedback.md"))
+	_ = os.Remove(filepath.Join(l.r.runs.Dir(l.runID()), l.feedbackName()))
 	after, _, err := l.readDesign()
 	if err != nil {
 		return false, err
 	}
-	l.r.refreshPlan(after.Body)
+	l.refreshPlan(after.Body)
 	return true, nil
 }
 

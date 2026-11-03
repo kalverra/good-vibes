@@ -185,21 +185,24 @@ grammar and its validation rules live in the [change lifecycle](change-lifecycle
 
 When the loop reaches a group's first phase, it picks a lineup for every phase up front. Each phase then gets a lane:
 one worker and its reviewers, with its own worktree at `.good-vibes/worktrees/<slug>-p<n>` on branch
-`<run-branch>-p<n>`. Every lane branches from the group's base: the last checkpoint before the group, or the run's base
-commit when there is none. Lanes therefore never see each other's edits. Up to `implement.teams` lanes run at once, and
-when one lane finishes the next pending phase in the group starts in the freed slot.
+`<run-branch>-p<n>`. Every lane branches from the group's base: a snapshot of the run worktree taken when the group
+starts, under `refs/good-vibes/<slug>/group-<name>-base`. The snapshot holds the change folder even when it is
+uncommitted on the main tree. Lanes therefore never see each other's edits. Up to `implement.teams` lanes run at once,
+and when one lane finishes the next pending phase in the group starts in the freed slot.
 
 Lane workers follow the same loop as a sequential run. Their prompt marks the other phases in the group off-limits, the
-same way it marks later tasks. Transcripts, verify logs, and feedback files use per-phase names, and Herdr agents add
-the phase to their role (`worker-p3`), so two lanes never share a pane or a file. A lane's checkpoints are private to
-that lane and live under `refs/good-vibes/<slug>/p<n>/`.
+same way it marks later tasks. With one team there are no lanes, so the prompt has no such rule. Transcripts, verify
+logs, and feedback files use per-phase names, and Herdr agents add the phase to their role (`worker-p3`), so two lanes
+never share a pane or a file. A lane's checkpoints are private to that lane and live under
+`refs/good-vibes/<slug>/p<n>/`.
 
 If a lane stops, the other lanes finish their current task, save, and halt. The run stops with the first lane's reason.
 A resume restarts every lane that is not done from its saved position in its own worktree.
 
 ### Landing
 
-After every lane in the group is done, the run lands them in design order in the run worktree:
+After every lane in the group is done, the run lands them in design order in the run worktree. Each landing starts by
+resetting the run worktree to the last landed tree, so a crash mid-landing replays that landing on a resume:
 
 1. Untick the boxes the lane ticked since the group's checkpoint, so `design.md` ticks never conflict during the merge.
 2. Three-way merge the lane's tree into the run worktree, with the group checkpoint as the merge base.
@@ -224,9 +227,10 @@ worker turn sees what still fails.
 
 An approved round writes an `integrate-<group>` checkpoint and carries the round's duration, cost, and tokens. It is
 filed under the group's last phase; a conflict on an earlier phase files it under that phase so checkpoint replay stays
-in design order. `max_rounds` bounds these rounds too. When it runs out the run stops, the conflicted or failed combined
-tree stays in the run worktree, and a resume continues the integration with a fresh round budget, without restarting the
-group's lanes or landing them again.
+in design order. `max_rounds` bounds these rounds too, and each problem in a group gets its own budget: a conflict and a
+later combined verify failure each get `max_rounds` rounds. When it runs out the run stops, the conflicted or failed
+combined tree stays in the run worktree, and a resume continues the integration with a fresh round budget, without
+restarting the group's lanes or landing them again.
 
 Each lane still lands as one checkpoint per phase. The integration checkpoint is additional only when the combination
 needed a fix.
@@ -385,7 +389,8 @@ good-vibes sign <slug>                             # redo the branch signed
 `--merge` and `--checkout` are mutually exclusive. `--merge` fast-forwards when it can and otherwise merges. Committing
 a finished run removes its worktree before replaying. That keeps the worktree from going stale and unlocks the branch
 for the main checkout. A replay is deterministic: the same grouping produces the same history. A parallel group must be
-fully landed and not integrating before `commit` runs; otherwise the command refuses and prints the resume command.
+fully landed and verified before `commit` runs; while any group is in flight the command refuses and prints the resume
+command.
 
 `good-vibes done` finishes the cleanup when the change closes: it removes any leftover run worktree and lane worktrees,
 deletes their `<slug>-p<n>` branches, deletes the `refs/good-vibes/<slug>/*` checkpoint refs, and deletes the local

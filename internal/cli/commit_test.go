@@ -286,6 +286,15 @@ func TestCommitRefusesUnfinishedGroup(t *testing.T) {
 			},
 			want: "still integrating",
 		},
+		{
+			name: "landed but not verified",
+			group: &orchestrate.GroupState{
+				Name:   "surfaces",
+				Landed: 2,
+				Lanes:  []orchestrate.LaneState{{Phase: 1}, {Phase: 2}},
+			},
+			want: "combined verify has not passed",
+		},
 	}
 	for _, testCase := range cases {
 		t.Run(testCase.name, func(t *testing.T) {

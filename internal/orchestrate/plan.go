@@ -1,21 +1,24 @@
 package orchestrate
 
 import (
+	"maps"
 	"time"
 
 	"github.com/kalverra/good-vibes/internal/change"
 )
 
 // planFor builds the display plan from a parsed TODO and the totals saved on
-// completed task checkpoints.
-func planFor(todo *change.Todo, checkpoints []Checkpoint) []PlanPhase {
+// completed task checkpoints. Lane checkpoints mark tasks a parallel group has
+// approved but not yet landed in the run design.
+func planFor(todo *change.Todo, checkpoints []Checkpoint, lanes map[int]Checkpoint) []PlanPhase {
 	if todo == nil {
 		return nil
 	}
-	saved := make(map[int]Checkpoint, len(checkpoints))
+	saved := make(map[int]Checkpoint, len(checkpoints)+len(lanes))
 	for _, checkpoint := range checkpoints {
 		saved[checkpoint.Task] = checkpoint
 	}
+	maps.Copy(saved, lanes)
 	plan := make([]PlanPhase, 0, len(todo.Phases))
 	global := 0
 	for _, phase := range todo.Phases {
@@ -26,7 +29,8 @@ func planFor(todo *change.Todo, checkpoints []Checkpoint) []PlanPhase {
 		}
 		for _, task := range phase.Tasks {
 			global++
-			item := PlanTask{Text: task.Text, Done: task.Done}
+			_, laneDone := lanes[global]
+			item := PlanTask{Text: task.Text, Done: task.Done || laneDone}
 			if checkpoint, ok := saved[global]; ok && checkpoint.Phase == phase.Number {
 				item.Duration = time.Duration(checkpoint.DurationMS) * time.Millisecond
 				item.CostUSD = checkpoint.CostUSD
@@ -41,7 +45,10 @@ func planFor(todo *change.Todo, checkpoints []Checkpoint) []PlanPhase {
 
 // setPlan refreshes the plan attached to events.
 func (r *runner) setPlan(todo *change.Todo) {
-	plan := planFor(todo, r.run.Checkpoints)
+	r.mu.Lock()
+	lanes := r.run.LaneApproved()
+	r.mu.Unlock()
+	plan := planFor(todo, r.run.Checkpoints, lanes)
 	r.eventMu.Lock()
 	r.plan = plan
 	r.eventMu.Unlock()
@@ -56,4 +63,19 @@ func (r *runner) refreshPlan(body string) {
 		return
 	}
 	r.setPlan(todo)
+}
+
+// refreshPlan updates the display plan after the lane changed its design. A
+// group lane's design holds only its own ticks, so the plan comes from the run
+// design plus every unlanded lane's approved tasks.
+func (l *lane) refreshPlan(body string) {
+	if !l.groupLane() {
+		l.r.refreshPlan(body)
+		return
+	}
+	design, _, err := l.r.lane().readDesign()
+	if err != nil {
+		return
+	}
+	l.r.refreshPlan(design.Body)
 }

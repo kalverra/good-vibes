@@ -205,7 +205,8 @@ func (t *Todo) Validate() []string {
 }
 
 // groupProblems checks the parallel group rules: a group has at least two
-// phases, its phases are next to each other, and its name starts only one run.
+// phases, and its phases are next to each other. A name reused for a second
+// run of phases breaks the second rule, so it reports once.
 func (t *Todo) groupProblems() []string {
 	var problems []string
 	for _, group := range t.Groups() {
@@ -216,28 +217,11 @@ func (t *Todo) groupProblems() []string {
 		for i := 1; i < len(group.Phases); i++ {
 			if group.Phases[i].Number != group.Phases[i-1].Number+1 {
 				problems = append(problems, fmt.Sprintf(
-					"parallel group %q has phases that are not next to each other", group.Name))
+					"parallel group %q has phases that are not next to each other; "+
+						"give each run of adjacent phases its own name", group.Name))
 				break
 			}
 		}
-	}
-	seen := make(map[string]bool)
-	reported := make(map[string]bool)
-	previous := ""
-	for _, phase := range t.Phases {
-		if phase.Group == "" {
-			previous = ""
-			continue
-		}
-		if phase.Group != previous {
-			if seen[phase.Group] && !reported[phase.Group] {
-				problems = append(problems, fmt.Sprintf(
-					"parallel group %q is used more than once", phase.Group))
-				reported[phase.Group] = true
-			}
-			seen[phase.Group] = true
-		}
-		previous = phase.Group
 	}
 	return problems
 }

@@ -96,12 +96,12 @@ Parallel: surfaces
 - [ ] ...
 ```
 
-A group marks phases that depend only on the work before the group, not on each other. `good-vibes check` enforces three
+A group marks phases that depend only on the work before the group, not on each other. `good-vibes check` enforces two
 rules:
 
 - A group needs at least two phases.
-- A group's phases must be next to each other in the TODO.
-- A group name may mark only one group.
+- A group's phases must be next to each other in the TODO. Reusing a name for a second run of phases breaks this rule;
+  give each group its own name.
 
 A TODO without `Parallel:` lines reads as it always did: every phase runs in order.
 

@@ -53,8 +53,9 @@ Parallel: surfaces
 ```
 
 `ParseTodo` sets `Phase.Group`. Older binaries already ignore the line as prose. `Todo.Groups()` returns the phases that
-share a group name, in design order. `Validate` adds three rules: a group has at least two phases, a group's phases are
-adjacent, and a group name is used once. `good-vibes check` reports these through the existing validation path.
+share a group name, in design order. `Validate` adds two rules: a group has at least two phases, and a group's phases
+are adjacent. A name reused for a second run of phases breaks adjacency and reports once. `good-vibes check` reports
+these through the existing validation path.
 
 We rejected a heading suffix such as `### Phase 3: Name [parallel]`. The phase name flows into prompts, commits, and the
 dashboard, and every reader would need to strip the tag.
@@ -66,18 +67,28 @@ A refactor comes first: split per-team state out of `runner` into a `lane`.
 ```go
 type lane struct {
     r          *runner
-    state      *LaneState // group lane only; nil reads the run record
+    state      *LaneState // group lane only; nil uses the run record's Cursor
     groupIndex int        // index in Run.Group.Lanes, -1 for the sequential lane
     worktree   *gitx.Worktree
     usage      taskUsageTotals // and handoff usage, guarded by its own mutex
 }
+
+// Cursor is one lane's position and conversations. Run and LaneState embed it.
+type Cursor struct {
+    Phase, Task, Round      int
+    TaskText, Verify, Pending string
+    PhaseReview             bool
+    Sessions                map[string]string
+    Checkpoints             []Checkpoint
+    Nits                    []string
+}
 ```
 
 `task()`, `approve()`, `endPhase()`, `workerTurn()`, `review()`, `runVerify()`, and the feedback file become lane
-methods. A sequential lane reads the run record and edits the run worktree; a group lane owns a `LaneState` and its own
-worktree. Lane accessors route positions, sessions, pending turns, checkpoints, and verify results, so one loop serves
-both. `runner` keeps its `run` and `worktree` fields as the sequential lane's pointers, so the white-box tests that
-build a runner directly stay unchanged and a sequential run's `state.json` stays the same.
+methods. A sequential lane uses the run record's `Cursor` and edits the run worktree; a group lane owns a `LaneState`
+and its own worktree. One `cur()` accessor returns the right cursor, so one loop serves both. `Run` embeds `Cursor`
+without a tag, so its JSON fields stay flat; only their order in `state.json` changes. `runner` keeps its `run` and
+`worktree` fields as the sequential lane's pointers, so the white-box tests that build a runner directly stay unchanged.
 
 `runner` keeps state saving behind one mutex, and events, reporting, and display calls behind another. The sequential
 lane uses the runner's adapters. Each group lane resolves its own adapters and Herdr runner, because every phase in a
@@ -110,13 +121,9 @@ type IntegrationProblem struct {
 }
 
 type LaneState struct {
-    Phase, Task, Round int
-    TaskText, Verify, Pending string
-    Status      string            // pending, running, done, stopped
+    Cursor                  // lane-local checkpoints are not replayed; nits fold into the run when it lands
+    Status           string // pending, running, done, stopped
     Branch, Worktree string
-    Sessions    map[string]string
-    Checkpoints []Checkpoint      // lane-local; not replayed
-    Nits        []string          // lane-local; folded into the run when it lands
 }
 ```
 
@@ -128,7 +135,9 @@ their refs live under `refs/good-vibes/<slug>/p<n>/task-<m>`.
 When `loop()` reaches the first phase of a group and `implement.teams > 1`:
 
 1. Pick roles for every phase in the group up front, so no picker opens while lanes run.
-2. Set `Group.Base` to the last checkpoint commit, or the run base when there is none.
+2. Snapshot the run worktree to `refs/good-vibes/<slug>/group-<name>-base` and set `Group.Base` to that commit. The
+   run's base commit can lack the change folder, which is often uncommitted on the main tree; the snapshot always has
+   it.
 3. Start up to `teams` lanes. Each lane gets a worktree at `.good-vibes/worktrees/<slug>-p<n>` on branch
    `<run-branch>-p<n>`, created at `Group.Base`. The change folder comes with it because it is in the base tree.
 4. Each lane runs today's per-phase loop: tasks, then `endPhase()` with the handoff. It ticks boxes in its own
@@ -136,7 +145,8 @@ When `loop()` reaches the first phase of a group and `implement.teams > 1`:
 5. When every lane is done, land the group.
 
 The worker prompt gains one rule in a lane: the sibling phases are running elsewhere and their tasks are off-limits, the
-same way later tasks already are.
+same way later tasks already are. Only group lanes get the rule; with `teams = 1` the prompts match a design without
+`Parallel:` lines.
 
 Herdr agent names gain the phase (`worker-p3`) so panes do not collide. Transcript, verify, and feedback file names gain
 `p<n>` where they do not have it already.
@@ -147,7 +157,8 @@ existing worktree. Ctrl-C cancels all lanes through the shared context.
 
 ### Landing a group
 
-Landing runs in the run worktree, one lane at a time in design order:
+Landing runs in the run worktree, one lane at a time in design order. Each landing first resets the run worktree to the
+last landed tree, `Group.Base` or the newest checkpoint, so a crash mid-landing replays that landing:
 
 1. In the lane's final tree, untick the boxes the lane ticked since `Group.Base`. Ticks then never conflict in
    `design.md`; worker edits to the design still merge like any file.
@@ -171,9 +182,10 @@ An integration round is a worker turn in the run worktree. Its prompt carries th
 output, the group's phase names, and their handoffs. Then verify runs and the reviewers check the diff since the last
 landed checkpoint, like a task. Approval writes a checkpoint named `integrate-<group>`, filed under the phase the round
 resolves: the group's last phase for a combined verify failure, and the conflicted phase when a conflict lands before
-the group's last phase, so checkpoint replay stays in design order. `Group.Round` counts rounds against `max_rounds`.
-When it runs out, the run stops with the problem saved. A resume continues that integration with a fresh round budget
-and does not land the group's lanes again. The worker is the one in the group's last phase lineup.
+the group's last phase, so checkpoint replay stays in design order. `Group.Round` counts rounds against `max_rounds`,
+and resets when an integration finishes, so each problem in a group gets its own budget. When it runs out, the run stops
+with the problem saved. A resume continues that integration with a fresh round budget and does not land the group's
+lanes again. The worker is the one in the group's last phase lineup.
 
 ### Settings, status, and cleanup
 
@@ -183,8 +195,8 @@ and does not land the group's lanes again. The worker is the one in the group's 
   position.
 - `watch` and the dashboard show one active row per running lane. Lane events carry the lane's number and phase, so a
   display can keep the rows separate.
-- `commit` refuses a run whose group has lanes that have not landed or is still integrating, and prints the resume
-  command.
+- `commit` refuses a run with any group in flight: lanes that have not landed, an integration, or a combined verify that
+  has not passed. It prints the resume command.
 - `done` removes leftover `<slug>-p<n>` worktrees and branches with the run worktree.
 
 ### Rejected options
@@ -202,7 +214,7 @@ and does not land the group's lanes again. The worker is the one in the group's 
 - Parser: a `Parallel:` line sets the group. A one-phase group, a split group, and a reused name fail validation. A TODO
   without the line parses as today.
 - Lane refactor: the existing `run_test.go` suite passes unchanged, with no edits to its expectations. A sequential
-  run's `state.json` is byte-identical to the old format, apart from timestamps.
+  run's `state.json` keeps the same fields.
 - gitx: merge-tree returns the merged tree on a clean merge, and a conflicted tree plus file list on a conflict. The
   version check rejects git older than 2.40.
 - Loop, with fake harnesses:
