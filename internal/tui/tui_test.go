@@ -550,8 +550,8 @@ func TestDashboardRendersRunningAgents(t *testing.T) {
 	assert.Contains(t, view, "worker · claude · mid")
 	assert.Contains(t, view, "reviewer 1 · claude · top")
 	assert.Contains(t, view, "working")
-	assert.Contains(t, view, "activity")
-	assert.Contains(t, view, "opened docs/reference/schema.md")
+	assert.Contains(t, view, "Global Activity")
+	assert.Contains(t, view, "opened docs/reference")
 }
 
 func TestDashboardPipelineApprovesTask(t *testing.T) {
@@ -1031,7 +1031,215 @@ func TestDashboardPipelineShowsReviewerLoopback(t *testing.T) {
 	view := plain(model.render())
 	assert.Contains(t, view, "Round 2/3")
 	assert.Contains(t, view, "↺ changes requested")
-	assert.Contains(t, view, "Last: ✗ requested changes (3 notes)")
+	assert.Contains(t, view, "[✗] 2 Block · 1 Nit")
+	assert.Contains(t, view, "◀──", "rework rounds reverse the pipeline connectors")
+	assert.Contains(t, view, "(Round 2: Fixing)", "the worker card names the fix round")
+}
+
+func TestDashboardOverviewSplitsActivityAndInspector(t *testing.T) {
+	t.Parallel()
+	start := time.Date(2026, 11, 1, 12, 0, 0, 0, time.UTC)
+	roles := testRoles()
+	model := newDashModel(DashboardOptions{
+		Catalog:   testCatalog(),
+		Change:    "rate-limit-api",
+		Mode:      "balanced",
+		Roles:     roles,
+		MaxRounds: 3,
+		Now:       func() time.Time { return start },
+	})
+	model.width = 120
+	model.height = 30
+	model.apply(orchestrate.Event{
+		Kind:  orchestrate.EventTaskStarted,
+		Phase: 1,
+		Task:  1,
+		Round: 1,
+	})
+	model.apply(orchestrate.Event{
+		Kind:      orchestrate.EventWorkerStarted,
+		At:        start,
+		Agent:     0,
+		AgentRole: roles.Worker,
+		State:     orchestrate.AgentWorking,
+	})
+	model.apply(orchestrate.Event{
+		Kind:      orchestrate.EventLog,
+		At:        start,
+		Agent:     0,
+		AgentRole: roles.Worker,
+		Detail:    "worker",
+		Note:      harness.NoteAction,
+		Log:       "read internal/tui/dashboard_render.go",
+	})
+	model.apply(orchestrate.Event{
+		Kind:      orchestrate.EventLog,
+		At:        start,
+		Agent:     0,
+		AgentRole: roles.Worker,
+		Detail:    "worker",
+		Note:      harness.NoteText,
+		Log:       "reviewing the split drawer",
+	})
+
+	view := plain(model.render())
+	assert.Contains(t, view, "Global Activity")
+	assert.Contains(t, view, "Live Inspector")
+	assert.Contains(t, view, "★ following")
+	assert.Contains(t, view, "READ", "the activity pane keeps global tool notes")
+	assert.Contains(t, view, "read internal/tui/dashboard_render.go", "the inspector shows full tool calls")
+	assert.Contains(t, view, "reviewing the split drawer", "the inspector streams thought prose")
+
+	drawer := ""
+	for line := range strings.SplitSeq(view, "\n") {
+		if strings.Contains(line, "Global Activity") {
+			drawer = line
+			break
+		}
+	}
+	require.NotEmpty(t, drawer)
+	assert.Contains(t, drawer, "Live Inspector", "the drawer panes sit side by side")
+	assert.Contains(t, drawer, "│", "a rule separates global activity from the inspector")
+}
+
+func TestDashboardGateConsensusStates(t *testing.T) {
+	t.Parallel()
+	roles := testRoles()
+	roles.Reviewers = []orchestrate.Role{
+		{Harness: "claude", Tier: "top"},
+		{Harness: "claude", Tier: "mid"},
+	}
+	newModel := func() *dashModel {
+		return newDashModel(DashboardOptions{
+			Catalog:   testCatalog(),
+			Change:    "rate-limit-api",
+			Mode:      "balanced",
+			Roles:     roles,
+			MaxRounds: 3,
+			Now:       time.Now,
+		})
+	}
+
+	tests := []struct {
+		name    string
+		prepare func(*dashModel)
+		want    []string
+	}{
+		{
+			name:    "waiting",
+			prepare: func(model *dashModel) { model.stage = stageWorker },
+			want:    []string{"○ waiting", "approved 0 · blockers 0 · nits 0"},
+		},
+		{
+			name: "reviewing",
+			prepare: func(model *dashModel) {
+				model.stage = stageReview
+				model.agents[1].state = orchestrate.AgentPassed
+				model.agents[2].state = orchestrate.AgentWorking
+			},
+			want: []string{"⏳ 1/2 Reviewing"},
+		},
+		{
+			name: "approved",
+			prepare: func(model *dashModel) {
+				model.stage = stageApproved
+				model.agents[1].state = orchestrate.AgentPassed
+				model.agents[2].state = orchestrate.AgentPassed
+			},
+			want: []string{"✓ 2/2 approved"},
+		},
+		{
+			name: "changes requested",
+			prepare: func(model *dashModel) {
+				model.stage = stageReview
+				model.changesRequested = true
+				model.agents[1].state = orchestrate.AgentFailed
+				model.agents[1].blockers = 2
+				model.agents[1].nits = 1
+				model.agents[2].state = orchestrate.AgentPassed
+			},
+			want: []string{"↺ changes requested", "blockers 2", "nits 1"},
+		},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+			model := newModel()
+			tt.prepare(model)
+
+			view := plain(model.renderGateCard(44))
+			assert.Contains(t, view, "Gate Consensus")
+			for _, want := range tt.want {
+				assert.Contains(t, view, want)
+			}
+		})
+	}
+}
+
+func TestDashboardCardsRenderSparklineAndVerdictPills(t *testing.T) {
+	t.Parallel()
+	start := time.Date(2026, 11, 1, 12, 0, 0, 0, time.UTC)
+	clock := start
+	roles := testRoles()
+	roles.Reviewers = []orchestrate.Role{
+		{Harness: "claude", Tier: "top"},
+		{Harness: "claude", Tier: "mid"},
+	}
+	model := newDashModel(DashboardOptions{
+		Catalog:   testCatalog(),
+		Change:    "rate-limit-api",
+		Mode:      "balanced",
+		Roles:     roles,
+		MaxRounds: 3,
+		Now:       func() time.Time { return clock },
+	})
+	model.apply(orchestrate.Event{
+		Kind:  orchestrate.EventTaskStarted,
+		Phase: 1,
+		Task:  1,
+		Round: 1,
+	})
+	model.apply(orchestrate.Event{
+		Kind:      orchestrate.EventWorkerStarted,
+		At:        start,
+		Agent:     0,
+		AgentRole: roles.Worker,
+		State:     orchestrate.AgentWorking,
+	})
+	clock = start.Add(time.Second)
+	model.apply(orchestrate.Event{
+		Kind:  orchestrate.EventUsage,
+		At:    clock,
+		Agent: 0,
+		Usage: harness.Usage{OutputTokens: 100},
+	})
+	model.apply(orchestrate.Event{
+		Kind:      orchestrate.EventReviewDone,
+		At:        clock,
+		Agent:     1,
+		AgentRole: roles.Reviewers[0],
+		State:     orchestrate.AgentPassed,
+	})
+	model.apply(orchestrate.Event{
+		Kind:      orchestrate.EventReviewDone,
+		At:        clock,
+		Agent:     2,
+		AgentRole: roles.Reviewers[1],
+		State:     orchestrate.AgentFailed,
+		Blockers:  2,
+		Nits:      1,
+	})
+
+	worker := plain(model.renderCard(model.agents[0], 40))
+	approved := plain(model.renderCard(model.agents[1], 40))
+	failed := plain(model.renderCard(model.agents[2], 40))
+
+	assert.Contains(t, worker, "▁▁▁▁█", "the card renders the throughput window")
+	assert.Contains(t, approved, "[✔]", "an approving reviewer gets a check pill")
+	assert.Contains(t, approved, "0 Block · 0 Nit")
+	assert.Contains(t, failed, "[✗]", "a rejecting reviewer gets a cross pill")
+	assert.Contains(t, failed, "2 Block · 1 Nit")
 }
 
 func TestDashboardActivityStripsWorktreeAndLabelsTools(t *testing.T) {

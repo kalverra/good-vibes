@@ -2,6 +2,7 @@ package tui
 
 import (
 	"fmt"
+	"image/color"
 	"strconv"
 	"strings"
 	"time"
@@ -34,10 +35,54 @@ func (m *dashModel) render() string {
 	}
 	b.WriteString(m.renderAgents(width))
 	b.WriteString("\n\n")
-	b.WriteString(m.renderActivity(width, planLines))
+	b.WriteString(m.renderDrawer(width, planLines))
 	b.WriteString("\n")
 	b.WriteString(m.renderFooter(width))
 	return b.String()
+}
+
+// renderDrawer splits the bottom of Overview Mode into Global Activity on the
+// left and the Live Inspector on the right.
+func (m *dashModel) renderDrawer(width, planLines int) string {
+	if width < 5 {
+		return m.renderActivity(width, planLines)
+	}
+	leftWidth := (width - 3) / 2
+	rightWidth := width - 3 - leftWidth
+	height := m.drawerLineLimit(planLines) + 1
+	left := m.renderActivity(leftWidth, planLines)
+	right := m.renderInspector(rightWidth, planLines)
+	return joinPanes(left, right, leftWidth, rightWidth, height)
+}
+
+// joinPanes pads two blocks to the same height and joins them with a rule.
+func joinPanes(left, right string, leftWidth, rightWidth, height int) string {
+	leftLines := padPane(left, leftWidth, height)
+	rightLines := padPane(right, rightWidth, height)
+	separator := " " + subtleStyle.Render("│") + " "
+	lines := make([]string, 0, height)
+	for i := range height {
+		lines = append(lines, leftLines[i]+separator+rightLines[i])
+	}
+	return strings.Join(lines, "\n")
+}
+
+// padPane fits every line to one pane column and pads the block to height.
+func padPane(block string, width, height int) []string {
+	lines := strings.Split(block, "\n")
+	if len(lines) > height {
+		lines = lines[:height]
+	}
+	for len(lines) < height {
+		lines = append(lines, "")
+	}
+	for i, line := range lines {
+		lines[i] = fit(line, width)
+		if pad := width - lipgloss.Width(lines[i]); pad > 0 {
+			lines[i] += strings.Repeat(" ", pad)
+		}
+	}
+	return lines
 }
 
 // renderHeader draws one HUD line with the run's totals on the right.
@@ -505,13 +550,25 @@ func (m *dashModel) pipelineLine(indent string, width int) string {
 	return fit(b.String(), width)
 }
 
-// connector draws one pipeline arrow, animating when a packet is passing.
+// reworking reports whether reviewers sent the task back to the worker and a
+// fresh round is underway. The pipeline flips its arrows so the loopback reads
+// left instead of right.
+func (m *dashModel) reworking() bool {
+	return m.changesRequested && m.round > 1 && !m.finished && !m.stopped
+}
+
+// connector draws one pipeline arrow, animating when a packet is passing. A
+// rework round reverses the arrow so the reviewer loopback is visible.
 func (m *dashModel) connector(index int) string {
 	base := subtleStyle.Render(" ──▸ ")
+	frames := []string{" ◆──▸ ", " ─◆─▸ ", " ──◆▸ ", " ──▸◆ "}
+	if m.reworking() {
+		base = subtleStyle.Render(" ◀── ")
+		frames = []string{" ◀──◆ ", " ◀─◆─ ", " ◀◆── ", " ◆◀── "}
+	}
 	if m.passing != index {
 		return base
 	}
-	frames := []string{" ◆──▸ ", " ─◆─▸ ", " ──◆▸ ", " ──▸◆ "}
 	frame := int(m.now().Sub(m.passingAt)/(120*time.Millisecond)) % len(frames)
 	return barStyle.Render(frames[frame])
 }
@@ -629,7 +686,8 @@ func (m *dashModel) approvedState() chipState {
 	return chipPending
 }
 
-// renderAgents draws one card per worker and reviewer.
+// renderAgents draws one card per worker and reviewer, followed by the Gate
+// Consensus card that closes the DAG.
 func (m *dashModel) renderAgents(width int) string {
 	if len(m.agents) == 0 {
 		return ""
@@ -645,15 +703,32 @@ func (m *dashModel) renderAgents(width int) string {
 	if extra > 0 {
 		cardCount++
 	}
-	cardWidth := (width - 2*(cardCount-1)) / max(cardCount, 1)
+	// Count the gate as a column so its width comes out of the same grid. Only
+	// split the gate onto its own row when the shared columns would be too
+	// narrow to read.
+	gateStacked := false
+	cardWidth := width / max(cardCount+1, 1)
+	if cardWidth < 18 {
+		gateStacked = true
+		cardWidth = (width - 2*(cardCount-1)) / max(cardCount, 1)
+	}
 	cardWidth = min(max(cardWidth, 18), 44)
-	cards := make([]string, 0, len(agents)+1)
+	gateWidth := cardWidth
+	if gateStacked {
+		gateWidth = min(max(width, 18), 44)
+	}
+	cards := make([]string, 0, len(agents)+2)
 	for _, agent := range agents {
 		cards = append(cards, m.renderCard(agent, cardWidth))
 	}
 	if extra > 0 {
 		cards = append(cards, m.renderMoreCard(extra, cardWidth))
 	}
+	gate := m.renderGateCard(gateWidth)
+	if gateStacked {
+		return lipgloss.JoinHorizontal(lipgloss.Top, cards...) + "\n" + gate
+	}
+	cards = append(cards, gate)
 	return lipgloss.JoinHorizontal(lipgloss.Top, cards...)
 }
 
@@ -700,31 +775,105 @@ func (m *dashModel) renderMoreCard(extra, width int) string {
 	return strings.Join(lines, "\n")
 }
 
-// cardBody fills the four content lines shared by every card.
+// gateSummary is reviewer convergence for the Gate Consensus card.
+type gateSummary struct {
+	reviewers int
+	approved  int
+	failed    int
+	working   int
+	blockers  int
+	nits      int
+}
+
+// gateSummary folds every reviewer card into one convergence breakdown.
+func (m *dashModel) gateSummary() gateSummary {
+	var summary gateSummary
+	for _, agent := range m.agents[1:] {
+		summary.reviewers++
+		summary.blockers += agent.blockers
+		summary.nits += agent.nits
+		switch agent.state {
+		case orchestrate.AgentPassed:
+			summary.approved++
+		case orchestrate.AgentFailed, orchestrate.AgentBlocked:
+			summary.failed++
+		case orchestrate.AgentWorking:
+			summary.working++
+		}
+	}
+	return summary
+}
+
+// gateState names the consensus state, picks its style, and chooses the card's
+// border color so the border and label never drift apart.
+func (m *dashModel) gateState(summary gateSummary) (string, lipgloss.Style, color.Color) {
+	switch {
+	case m.stopped:
+		return "✗ stopped", failStyle, colorRed
+	case summary.reviewers == 0:
+		if m.stage >= stageReview {
+			return "✓ no reviewers", okStyle, colorGreen
+		}
+		return "○ waiting", subtleStyle, colorLine
+	case summary.failed > 0 || m.changesRequested:
+		return "↺ changes requested", warnStyle, colorYellow
+	case summary.approved == summary.reviewers:
+		return fmt.Sprintf("✓ %d/%d approved", summary.approved, summary.reviewers), okStyle, colorGreen
+	case summary.approved+summary.failed > 0 || summary.working > 0 || m.stage >= stageReview:
+		reviewed := summary.approved + summary.failed
+		return fmt.Sprintf("⏳ %d/%d Reviewing", reviewed, summary.reviewers), selectedStyle, colorCyan
+	default:
+		return "○ waiting", subtleStyle, colorLine
+	}
+}
+
+// renderGateCard draws the terminal DAG node that summarizes reviewer
+// convergence. It shares the agent cards' height so the row stays aligned.
+func (m *dashModel) renderGateCard(width int) string {
+	summary := m.gateSummary()
+	status, statusStyle, borderColor := m.gateState(summary)
+
+	room := max(width-4, 1)
+	lines := make([]string, 0, cardBodyHeight)
+	lines = append(lines, statusStyle.Render(fit(status, room)))
+	lines = append(lines, subtleStyle.Render(fit(fmt.Sprintf(
+		"approved %d · blockers %d · nits %d",
+		summary.approved, summary.blockers, summary.nits,
+	), room)))
+	detail := "gate opens after verify"
+	if m.maxRounds > 1 && m.round > 0 {
+		detail = fmt.Sprintf("round %d/%d", m.round, m.maxRounds)
+	}
+	if m.reworking() {
+		detail = fmt.Sprintf("loopback · Round %d: Fixing", m.round)
+	}
+	lines = append(lines, subtleStyle.Render(fit(detail, room)))
+	for len(lines) < cardBodyHeight {
+		lines = append(lines, "")
+	}
+
+	rendered := idleStyle.BorderForeground(borderColor).Width(width).Height(cardBodyHeight).Render(
+		strings.Join(lines[:cardBodyHeight], "\n"),
+	)
+	renderedLines := strings.Split(rendered, "\n")
+	if len(renderedLines) > 0 {
+		top := cardTop("[Σ] Gate Consensus", width)
+		renderedLines[0] = lipgloss.NewStyle().Foreground(borderColor).Render(top)
+	}
+	return strings.Join(renderedLines, "\n")
+}
+
+// cardBody fills the four content lines shared by every card. Prose stays in
+// the Live Inspector; a card carries status, usage, throughput, and verdicts.
 func (m *dashModel) cardBody(agent agentCard, width int) string {
 	room := max(width-4, 1)
 	lines := make([]string, 0, cardBodyHeight)
-	lines = append(lines, fit(m.agentStatus(agent), room))
+	lines = append(lines, m.cardStatusLine(agent, room))
 	lines = append(lines, subtleStyle.Render(fit(m.usageLine(agent), room)))
-
-	action := ""
-	switch {
-	case agent.state == orchestrate.AgentWorking && agent.doing != "":
-		action = "▸ " + stripWorktreeRoot(agent.doing, m.worktree)
-	case agent.index > 0 && agent.lastVerdict != "":
-		action = agent.lastVerdict
-	case agent.doing != "":
-		action = "▸ " + stripWorktreeRoot(agent.doing, m.worktree)
-	case agent.detail != "":
-		action = stripWorktreeRoot(agent.detail, m.worktree)
-	}
-	lines = append(lines, subtleStyle.Render(fit(action, room)))
+	lines = append(lines, fit(m.verdictLine(agent), room))
 
 	extra := ""
-	switch {
-	case agent.blockers > 0 || agent.nits > 0:
-		extra = fmt.Sprintf("%d blocker(s) · %d nit(s)", agent.blockers, agent.nits)
-	case agent.index > 0 && agent.reviews > 0:
+	if agent.index > 0 && agent.reviews > 0 {
 		extra = fmt.Sprintf("Reviewed %d · %d approved", agent.reviews, agent.approvals)
 	}
 	lines = append(lines, subtleStyle.Render(fit(extra, room)))
@@ -734,9 +883,74 @@ func (m *dashModel) cardBody(agent agentCard, width int) string {
 	return strings.Join(lines[:cardBodyHeight], "\n")
 }
 
+// cardStatusLine right-aligns the throughput sparkline beside the agent state.
+func (m *dashModel) cardStatusLine(agent agentCard, width int) string {
+	status := m.agentStatus(agent)
+	spark := ""
+	if agent.hasUsage || len(agent.throughput.samples) > 0 {
+		spark = barStyle.Render(agent.throughput.render())
+	}
+	if spark == "" {
+		return fit(status, width)
+	}
+	return planLine(status, spark, width)
+}
+
+// verdictPillLimit keeps a long run's verdict history from crowding a card.
+const verdictPillLimit = 6
+
+// verdictPills draws a reviewer's recent task verdicts as bracket pills.
+func (m *dashModel) verdictPills(agent agentCard) string {
+	if agent.index <= 0 {
+		return ""
+	}
+	var verdicts []taskVerdict
+	if buffer, ok := m.inspectors[agent.index]; ok {
+		verdicts = buffer.verdicts
+	}
+	if len(verdicts) > verdictPillLimit {
+		verdicts = verdicts[len(verdicts)-verdictPillLimit:]
+	}
+	var b strings.Builder
+	for _, verdict := range verdicts {
+		if verdict.approved {
+			b.WriteString(okStyle.Render("[✔]"))
+		} else {
+			b.WriteString(failStyle.Render("[✗]"))
+		}
+	}
+	switch agent.state {
+	case orchestrate.AgentWorking:
+		b.WriteString(selectedStyle.Render("[" + spinnerFrame(m.frame) + "]"))
+	case orchestrate.AgentBlocked:
+		b.WriteString(warnStyle.Render("[!]"))
+	}
+	return b.String()
+}
+
+// verdictLine pairs the verdict pills with the task's blocker and nit counts.
+func (m *dashModel) verdictLine(agent agentCard) string {
+	if agent.index <= 0 {
+		return ""
+	}
+	findings := subtleStyle.Render(fmt.Sprintf("%d Block · %d Nit", agent.blockers, agent.nits))
+	pills := m.verdictPills(agent)
+	if pills == "" {
+		return findings
+	}
+	return pills + " " + findings
+}
+
 // cardTop draws a top border with the card's name and hotkey inside it.
 func cardTop(title string, width int) string {
-	label := fit(" "+title+" ", max(width-3, 1))
+	room := max(width-3, 1)
+	label := " " + title + " "
+	if lipgloss.Width(label) > room {
+		// On narrow cards, trade the trailing space for the last title rune
+		// instead of clipping the name.
+		label = " " + title
+	}
+	label = fit(label, room)
 	fill := max(width-3-lipgloss.Width(label), 0)
 	return "╭─" + label + strings.Repeat("─", fill) + "╮"
 }
@@ -812,7 +1026,11 @@ func (m *dashModel) agentStatus(agent agentCard) string {
 	switch agent.state {
 	case orchestrate.AgentWorking:
 		elapsed := m.now().Sub(agent.started).Round(time.Second)
-		return selectedStyle.Render(spinnerFrame(m.frame)+" working") + subtleStyle.Render(" "+elapsed.String())
+		status := selectedStyle.Render(spinnerFrame(m.frame)+" working") + subtleStyle.Render(" "+elapsed.String())
+		if agent.index == 0 && m.reworking() {
+			status += " " + warnStyle.Render(fmt.Sprintf("(Round %d: Fixing)", m.round))
+		}
+		return status
 	case orchestrate.AgentPassed:
 		return okStyle.Render("✓ passed")
 	case orchestrate.AgentFailed:
@@ -824,13 +1042,19 @@ func (m *dashModel) agentStatus(agent agentCard) string {
 	}
 }
 
-// renderActivity draws the tail of runner and harness output under a divider.
-func (m *dashModel) renderActivity(width, planLines int) string {
+// drawerLineLimit bounds the bottom drawer so the cards and plan stay visible.
+func (m *dashModel) drawerLineLimit(planLines int) int {
 	limit := 6
 	if m.height > 0 {
 		limit = max(m.height-18-planLines, 3)
 		limit = min(limit, 10)
 	}
+	return limit
+}
+
+// renderActivity draws the tail of runner and harness output under a divider.
+func (m *dashModel) renderActivity(width, planLines int) string {
+	limit := m.drawerLineLimit(planLines)
 	lines := m.logs
 	if len(lines) > limit {
 		lines = lines[len(lines)-limit:]
@@ -840,7 +1064,7 @@ func (m *dashModel) renderActivity(width, planLines int) string {
 		right = fmt.Sprintf("last %d of %d", limit, len(m.logs))
 	}
 	var b strings.Builder
-	b.WriteString(activityDivider("activity", right, width))
+	b.WriteString(activityDivider("Global Activity", right, width))
 	b.WriteByte('\n')
 	if len(lines) == 0 {
 		b.WriteString(subtleStyle.Render("  waiting for the first turn"))
@@ -859,6 +1083,87 @@ func (m *dashModel) renderActivity(width, planLines int) string {
 		b.WriteByte('\n')
 	}
 	return b.String()
+}
+
+// renderInspector draws the followed agent's recent tools and thoughts. The
+// full-height Focus Mode inspector is a later layout over the same buffers.
+func (m *dashModel) renderInspector(width, planLines int) string {
+	limit := m.drawerLineLimit(planLines)
+	index := m.focusIndex()
+	right := ""
+	if index >= 0 {
+		if m.autoFollow {
+			right = "★ following"
+		} else {
+			right = "[PINNED]"
+		}
+	}
+	var b strings.Builder
+	b.WriteString(activityDivider("Live Inspector", right, width))
+	b.WriteByte('\n')
+	if index < 0 {
+		b.WriteString(subtleStyle.Render("  no agents"))
+		b.WriteByte('\n')
+		return b.String()
+	}
+	for _, line := range m.inspectorPaneLines(index, limit, width) {
+		b.WriteString(line)
+		b.WriteByte('\n')
+	}
+	return b.String()
+}
+
+// inspectorPaneLines keeps the focused agent's identity and verdicts pinned at
+// the top, then shows the newest tools and thoughts that fit.
+func (m *dashModel) inspectorPaneLines(index, limit, width int) []string {
+	agent := m.agents[index]
+	identity := agentLabel(agent) + " · " + RoleLabel(agent.role) + " · " + m.agentStatus(agent)
+	lines := []string{fit(identity, width)}
+	if agent.index > 0 {
+		lines = append(lines, fit(m.verdictLine(agent), width))
+	}
+	room := max(limit-len(lines), 0)
+	if room == 0 {
+		return lines[:min(len(lines), limit)]
+	}
+	stream := m.inspectorStream(index, width)
+	if len(stream) > room {
+		stream = stream[len(stream)-room:]
+	}
+	lines = append(lines, stream...)
+	return lines[:min(len(lines), limit)]
+}
+
+// inspectorStream renders tool calls and thought prose in arrival order.
+func (m *dashModel) inspectorStream(index, width int) []string {
+	buffer, ok := m.inspectors[index]
+	if !ok || buffer == nil {
+		return nil
+	}
+	lines := make([]string, 0, len(buffer.tools))
+	for _, tool := range buffer.tools {
+		text := tool.at.Format("15:04:05") + " " + tool.verb
+		if tool.arg != "" {
+			text += " " + tool.arg
+		}
+		style := subtleStyle
+		if tool.failed {
+			style = failStyle
+		}
+		for _, wrapped := range wrapInline(text, width) {
+			lines = append(lines, style.Render(wrapped))
+		}
+	}
+	thoughts := buffer.thoughtsText()
+	if thoughts == "" {
+		return lines
+	}
+	for paragraph := range strings.SplitSeq(thoughts, "\n") {
+		for _, wrapped := range wrapInline(paragraph, width) {
+			lines = append(lines, italicStyle.Render(wrapped))
+		}
+	}
+	return lines
 }
 
 // activityDivider frames the log with a label and a scroll position.

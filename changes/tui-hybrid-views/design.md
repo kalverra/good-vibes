@@ -84,11 +84,11 @@ Run all unit tests and linter checks with `go test ./...` and `golangci-lint run
 
 ### Phase 2: Overview Mode layout and polished DAG cards
 
-- [ ] Implement the Gate Consensus card and rework loop connectors in `internal/tui/dashboard_render.go`
-- [ ] Add sparklines and verdict pills to agent cards in `internal/tui/dashboard_render.go`
-- [ ] Implement the 50/50 split bottom drawer with Global Activity and Live Inspector in `internal/tui/dashboard_render.go`
-- [ ] Add unit tests for Overview Mode layout and Gate Consensus rendering in `internal/tui/tui_test.go`
-- [ ] Docs: none (Overview Mode rendering changes)
+- [x] Implement the Gate Consensus card and rework loop connectors in `internal/tui/dashboard_render.go`
+- [x] Add sparklines and verdict pills to agent cards in `internal/tui/dashboard_render.go`
+- [x] Implement the 50/50 split bottom drawer with Global Activity and Live Inspector in `internal/tui/dashboard_render.go`
+- [x] Add unit tests for Overview Mode layout and Gate Consensus rendering in `internal/tui/tui_test.go`
+- [x] Docs: none (Overview Mode rendering changes)
 
 ### Phase 3: Focus Mode layout and keyboard navigation
 
