@@ -90,8 +90,10 @@ The run terminal address needs to be saved: `CoreDisplay` already knows it, so t
 ### 3. The mod
 
 The mod source lives in the repo under `internal/herdr/mod/` and is embedded with `go:embed`. `mod.json` is
-`{"place": "right", "size": 340}`: Herdr docks one copy into the shown layout the first time and leaves placement to the
-person after that. The folder name is `good-vibes`.
+`{"place": "none"}`: the mod is a side panel like Files, Changes, and GitHub, placed by a `good-vibes` block in a
+layout's `panel-body` stack, not a block of its own. On its first panel start it claims its place in `workspace.panels`
+once, so a tab bar that draws panel buttons can offer a toggle. The layout still decides where the block sits. The
+folder name is `good-vibes`.
 
 The mod is split into files so later phases can work on it in parallel without touching the same lines:
 
@@ -256,8 +258,9 @@ Rules that keep the groups merging cleanly:
 - Setup flow: CLI tests with a `TargetCore` environment for yes, no, non-interactive, `on` with outdated mod, `off`, and
   `auto` runner resolving to `herdr` only with `TargetCore` and `on`.
 - Live, by hand in the Herdr app (no headless app exists):
-  1. Fresh home: run `good-vibes implement e2e-smoke` in the app, answer yes. The panel docks on the right; the run uses
-     sub-agents; the run terminal shows plain output and the panel line.
+  1. Fresh home: run `good-vibes implement e2e-smoke` in the app, answer yes. The panel appears in the layout's side
+     stack and toggles from the tab bar; the run uses sub-agents; the run terminal shows plain output and the panel
+     line.
   2. Panel shows the change list and run card; team rows peek and pin; `herdr-app shot` for the record.
   3. A worktree space `gv e2e-smoke` appears nested under the repo with branch and diff counts; closing it does not
      bring it back.
@@ -356,3 +359,10 @@ Parallel: actions
 
 - [x] Docs: update `docs/guides/herdr.md` and `docs/concepts/orchestrated-runs.md` for setup, the panel, team rows,
   worktree spaces (including the warning not to use Herdr's Remove worktree on a live run), and the `auto` runner
+
+### Phase 9: Toggle-able panel
+
+- [x] Set `mod.json` to `place: none`, add a panel icon, and claim the `workspace.panels` slot once from `main.js`.
+      Update the install tests for the new file, the guide's panel section, and the close-out's live-check follow-up.
+      Wire the dogfooding layout (`main-plus`) and tab bar (`tabs-plus`) to show the panel beside Files, Changes, and
+      GitHub.

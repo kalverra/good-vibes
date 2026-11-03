@@ -13,6 +13,7 @@ import (
 	"maps"
 	"os"
 	"os/exec"
+	"path"
 	"path/filepath"
 	"slices"
 	"strings"
@@ -180,6 +181,9 @@ func embeddedFiles() (map[string][]byte, error) {
 			return err
 		}
 		rel := strings.TrimPrefix(name, "mod/")
+		if isGenerated(path.Base(rel)) {
+			return nil
+		}
 		files[rel] = data
 		return nil
 	})

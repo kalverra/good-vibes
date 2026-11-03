@@ -17,3 +17,7 @@ good-vibes.local.toml
 # implement E2E fixture output
 /changes/e2e-smoke/
 /tmp/e2e/
+
+# Herdr app type files written by `herdr-app check`
+/internal/herdr/mod/gpui-kit.d.ts
+/internal/herdr/mod/jsconfig.json

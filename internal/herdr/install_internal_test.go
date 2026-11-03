@@ -22,12 +22,15 @@ func TestInstallWritesMainLast(t *testing.T) {
 
 	assert.Equal(
 		t,
-		[]string{"actions.js", "document.js", "feed.js", "mod.json", "panel.js", "spaces.js", mainFile, recordFile},
+		[]string{
+			"actions.js", "document.js", "feed.js", "icon.svg", "mod.json",
+			"panel.js", "spaces.js", mainFile, recordFile,
+		},
 		wrote,
 	)
 	record, ok, err := readRecord(dir)
 	require.NoError(t, err)
 	require.True(t, ok)
 	assert.Equal(t, "0.1.0", record.Version)
-	assert.Len(t, record.Files, 7)
+	assert.Len(t, record.Files, 8)
 }
