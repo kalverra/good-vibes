@@ -33,6 +33,19 @@ func (d Dependency) Missing() bool {
 	return !d.Closed && d.Status == ""
 }
 
+// State names the dependency's state for a person: its status, done for a
+// closed change, or not found when neither exists.
+func (d Dependency) State() string {
+	switch {
+	case d.Missing():
+		return "not found"
+	case d.Closed:
+		return string(StatusDone)
+	default:
+		return string(d.Status)
+	}
+}
+
 // NewDependencies returns a resolver for a main-tree change store and its
 // decisions folder. An empty decisionsDir means no decision doc type is set.
 func NewDependencies(store *Store, decisionsDir string) Dependencies {

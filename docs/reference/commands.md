@@ -87,7 +87,8 @@ tasks the unlanded lanes have approved to the design's done count and lists each
 `status --json` prints the machine-readable feed the Herdr panel reads, and `status <slug> --json` prints the same
 document with one change. The document has a schema `version`, the absolute `project` path, and a `changes` list. Each
 change carries its title, lifecycle status, whether it is accepted, task progress overall and per phase, absolute paths
-for the proposal, design, and latest handoff, and its newest run, including the per-lane state of a parallel group. A
+for the proposal, design, and latest handoff, its `depends_on` entries (each with `slug`, `state`, and `met`, read from
+the main tree), `waiting` when any is unmet, and its newest run, including the per-lane state of a parallel group. A
 change that cannot be read carries an `error` string and does not fail the command. Paths are absolute so a reader never
 joins paths. `version` changes on any breaking change and a reader must refuse a version it does not know.
 
@@ -98,6 +99,7 @@ joins paths. `version` changes on any breaking change and a reader must refuse a
   "changes": [{
     "slug": "herdr-panel", "title": "A good-vibes panel", "status": "implementing",
     "accepted": true, "tasks_done": 5, "tasks_total": 12,
+    "depends_on": [{ "slug": "status-feed", "state": "done", "met": true }], "waiting": false,
     "phases": [{
       "number": 1, "name": "Phase 1: Feed", "tasks_done": 2, "tasks_total": 2,
       "usage": {"duration_seconds": 600, "cost_usd": 0.18, "has_cost": true,

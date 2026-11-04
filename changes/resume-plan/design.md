@@ -173,8 +173,8 @@ saved nothing, so an older run kept reading config on later resumes. The termina
 
 - **Overlap with `lane-ownership`.** That change edits `run.go` and `lane.go` and moves roles and adapters onto the
   lane, including `runner.roles`. This change edits `resumeRun`, `applyRunRoles`, `resolveFinalLineup`, and `Options` in
-  `run.go`. Land this change first. `lane-ownership` then moves the plan's roles onto the run lane in one place, the
-  resume branch of `applyRunRoles`. The run tests for resume roles catch a bad merge.
+  `run.go`. `lane-ownership` moves the plan's roles onto the run lane in one place, the resume branch of
+  `applyRunRoles`. The run tests for resume roles catch a bad merge.
 - **Overlap with `usage-rollup`.** It changes usage types in `state.go`. This change only calls `applyRunSettings` there
   and adds no fields, so the two should merge cleanly.
 - **Planning before the lock.** The CLI computes the plan before `Start` takes the run lock. Another process could

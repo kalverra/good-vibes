@@ -5,6 +5,7 @@ created: 2026-11-01
 accepted_by: [ada, grace]
 accepted_at: 2026-11-01T10:00:00Z
 accepted_in: https://example.com/pr/1
+depends_on: [shipped-change, proposed-change]
 ---
 
 # Rate limit the API

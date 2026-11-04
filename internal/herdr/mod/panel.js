@@ -133,7 +133,10 @@ export default class Panel extends View {
         cx.notify();
       })
       .child(div().text_size(10.5).font_medium().truncate().child(change.slug))
-      .when(Boolean(run), (el) => el.child(runStatus(t, run)));
+      .when(Boolean(run), (el) => el.child(runStatus(t, run)))
+      .when(!run && Boolean(change.waiting), (el) =>
+        el.child(div().text_size(10).text_color(t.dim).child("waiting")),
+      );
   }
 
   empty(t) {
@@ -231,6 +234,7 @@ export default class Panel extends View {
             el.child(h_flex().gap(4).items_center().flex_wrap().children(actions)),
           ),
       )
+      .when(Boolean(change.waiting), (el) => el.child(this.dependencyRow(t, change)))
       .child(
         h_flex()
           .gap(7)
@@ -244,6 +248,35 @@ export default class Panel extends View {
               .child(total ? `${done}/${total}` : "no tasks"),
           ),
       );
+  }
+
+  /**
+   * The unfinished changes this one waits on, from the feed's depends_on. A
+   * dependency that is an active change in this project selects it on click.
+   */
+  dependencyRow(t, change) {
+    const keys = new Set(this.rows().map((row) => row.key));
+    const pills = (change.depends_on ?? [])
+      .filter((dep) => !dep.met)
+      .map((dep) => {
+        const key = `${change.project}\u0000${dep.slug}`;
+        const tone = dep.state === "not found" ? t.ansi1 : changeTone(t, dep.state);
+        const select = keys.has(key)
+          ? (cx) => {
+              this.selected = key;
+              cx.notify();
+            }
+          : null;
+        return pill(t, `${dep.slug} · ${dep.state}`, tone, select);
+      });
+    return h_flex()
+      .id("good-vibes-depends")
+      .flex_none()
+      .gap(4)
+      .items_center()
+      .flex_wrap()
+      .child(div().text_size(10).text_color(t.dim).child("waits on"))
+      .children(pills);
   }
 
   /** Run-wide active time, tokens, spend, branch, and the worktree control. */
@@ -913,7 +946,7 @@ function pill(t, label, tone, onClick) {
     .when(Boolean(onClick), (el) =>
       el.cursor_pointer().hover((s) => s.bg(t.hover)).on_click((_e, cx) => {
         cx.stop_propagation();
-        onClick();
+        onClick(cx);
       }),
     )
     .child(div().child(label));

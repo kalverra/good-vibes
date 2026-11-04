@@ -128,8 +128,8 @@ and building its adapters are one step that cannot drift apart:
 `Equal`/`sameAgents` guards. Reads of `r.roles.MaxRounds` (group lineups in `group.go`, integration, the final lineup)
 read `r.lane().maxRounds()`. Reads of the whole lineup read `r.lane().lineup()`.
 
-This lands after `resume-plan`. That change puts resume role selection behind one plan and one branch of
-`applyRunRoles`, which leaves a short, fixed list of writers to convert.
+`resume-plan` puts resume role selection behind one plan and one branch of `applyRunRoles`, which leaves a short, fixed
+list of writers to convert.
 
 Lane accessors read their own fields: `lineup()` returns `l.roles`, `maxRounds()` returns `l.roles.MaxRounds` (group
 lineups already carry the run's budget), and `workerAdapter()`/`reviewerAdapters()` return `l.worker`/`l.reviewers`.
@@ -228,9 +228,9 @@ all follow the same store, so they belong in one place; separate fields would le
   since the fake writes no verdict or handoff for an unknown step. Real adapters ignore `Step`, so production behavior
   does not depend on it.
 - **Overlap with other changes.** `resume-plan` rewrites role and resume code in `run.go` (`applyRunRoles`,
-  `savedRoles`). Land it first; Phase 3 here then converts the writers it leaves. `usage-rollup` changes `laneTotals` in
-  `group.go` and `task_totals.go`; this change touches `prepareLanes`, `runPhase`, and `saveLane` in `group.go` but not
-  `laneTotals`. Whichever lands second rebases; conflicts should be small and local.
+  `savedRoles`). Phase 3 here converts the writers it leaves. `usage-rollup` changes `laneTotals` in `group.go` and
+  `task_totals.go`; this change touches `prepareLanes`, `runPhase`, and `saveLane` in `group.go` but not `laneTotals`.
+  Whichever lands second rebases; conflicts should be small and local.
 
 ## TODO
 

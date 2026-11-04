@@ -698,7 +698,7 @@ func (c *command) writeDependencyWait(cfg config.Config, dir, slug string) error
 		return err
 	}
 	for _, dep := range unmet {
-		writef(c.app.Stdout, "waits on: %s (%s)\n", dep.Slug, implement.DependencyState(dep))
+		writef(c.app.Stdout, "waits on: %s (%s)\n", dep.Slug, dep.State())
 	}
 	return nil
 }

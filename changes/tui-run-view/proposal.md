@@ -5,6 +5,9 @@ created: "2026-11-04"
 accepted_by:
     - Adam
 accepted_at: "2026-11-04T15:01:24Z"
+depends_on:
+    - usage-rollup
+    - run-view
 ---
 
 # Render the TUI dashboard from the run view
@@ -46,5 +49,5 @@ than the view itself, because the orchestrator cannot depend on the run view mod
 still drive what is truly live: log lines, agent activity, and turn timers.
 
 This beats teaching the dashboard the same rules, because a fifth copy of the progress rules would drift like the first
-four. It depends on `usage-rollup` and `run-view`. The `herdr-panel-consolidate` decision kept the TUI out of scope for
-that change only, so it does not block this one.
+four. The `herdr-panel-consolidate` decision kept the TUI out of scope for that change only, so it does not block this
+one.

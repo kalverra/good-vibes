@@ -44,7 +44,7 @@ func CheckDependencies(projectDir string, cfg config.Config, slug string) error 
 	var message strings.Builder
 	fmt.Fprintf(&message, "change %q depends on unfinished changes:", slug)
 	for _, dep := range unmet {
-		fmt.Fprintf(&message, "\n  %s (%s)", dep.Slug, DependencyState(dep))
+		fmt.Fprintf(&message, "\n  %s (%s)", dep.Slug, dep.State())
 	}
 	fmt.Fprintf(
 		&message,
@@ -52,17 +52,4 @@ func CheckDependencies(projectDir string, cfg config.Config, slug string) error 
 		filepath.ToSlash(filepath.Join(cfg.Change.Dir, slug, "proposal.md")),
 	)
 	return errors.New(message.String())
-}
-
-// DependencyState names a dependency's state for a person: its status, done
-// for a closed change, or not found when neither exists.
-func DependencyState(dep change.Dependency) string {
-	switch {
-	case dep.Missing():
-		return "not found"
-	case dep.Closed:
-		return string(change.StatusDone)
-	default:
-		return string(dep.Status)
-	}
 }

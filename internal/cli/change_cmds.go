@@ -16,7 +16,6 @@ import (
 	"github.com/kalverra/good-vibes/internal/config"
 	"github.com/kalverra/good-vibes/internal/feed"
 	"github.com/kalverra/good-vibes/internal/fsx"
-	"github.com/kalverra/good-vibes/internal/implement"
 	"github.com/kalverra/good-vibes/internal/markdown"
 	"github.com/kalverra/good-vibes/internal/orchestrate"
 	"github.com/kalverra/good-vibes/internal/templates"
@@ -478,7 +477,7 @@ func writeDependsOn(out io.Writer, dependencies change.Dependencies, meta change
 		return err
 	}
 	for _, dep := range resolved {
-		writef(out, "depends on: %s (%s)\n", dep.Slug, implement.DependencyState(dep))
+		writef(out, "depends on: %s (%s)\n", dep.Slug, dep.State())
 	}
 	return nil
 }

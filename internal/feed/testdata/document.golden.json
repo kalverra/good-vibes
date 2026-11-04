@@ -16,6 +16,8 @@
         "handoff": null
       },
       "run": null,
+      "depends_on": [],
+      "waiting": false,
       "error": "/project/changes/broken-design/design.md: design has no \"## TODO\" section"
     },
     {
@@ -46,7 +48,20 @@
         "design": "/project/changes/designed-change/design.md",
         "handoff": "/project/changes/designed-change/handoffs/phase-1.md"
       },
-      "run": null
+      "run": null,
+      "depends_on": [
+        {
+          "slug": "shipped-change",
+          "state": "done",
+          "met": true
+        },
+        {
+          "slug": "proposed-change",
+          "state": "proposed",
+          "met": false
+        }
+      ],
+      "waiting": true
     },
     {
       "slug": "done-change",
@@ -169,7 +184,9 @@
           }
         ],
         "lanes": []
-      }
+      },
+      "depends_on": [],
+      "waiting": false
     },
     {
       "slug": "proposed-change",
@@ -184,7 +201,9 @@
         "design": "/project/changes/proposed-change/design.md",
         "handoff": null
       },
-      "run": null
+      "run": null,
+      "depends_on": [],
+      "waiting": false
     },
     {
       "slug": "running-change",
@@ -488,7 +507,9 @@
             ]
           }
         ]
-      }
+      },
+      "depends_on": [],
+      "waiting": false
     },
     {
       "slug": "stopped-change",
@@ -585,7 +606,9 @@
           }
         ],
         "lanes": []
-      }
+      },
+      "depends_on": [],
+      "waiting": false
     }
   ]
 }

@@ -6,7 +6,7 @@
 import { h_flex } from "gpui-base";
 import { hc, notify, run as runCommand, terminals, theme } from "herdr";
 
-/** The primary Run button for a designed change that has never run. */
+/** The primary Run button for a designed change that has never run and waits on nothing. */
 export function runButton(t, change, run) {
   if (!canRun(change, run)) return null;
   return button(t, `good-vibes-run-${change.slug}`, "Run", true, () => {
@@ -45,9 +45,10 @@ export function reviewDocument(change, run) {
   return () => openDocument(run.review.file);
 }
 
-// canRun reports whether the change is designed and has never run.
+// canRun reports whether the change is designed, has never run, and waits on
+// no unfinished change. implement would refuse a waiting change anyway.
 function canRun(change, run) {
-  return !run && change.status === "designed" && Boolean(change.project);
+  return !run && change.status === "designed" && !change.waiting && Boolean(change.project);
 }
 
 // canResume reports whether the run stopped before finishing. A live run owns

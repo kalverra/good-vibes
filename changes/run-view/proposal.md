@@ -5,6 +5,8 @@ created: "2026-11-04"
 accepted_by:
     - Adam
 accepted_at: "2026-11-04T15:01:24Z"
+depends_on:
+    - usage-rollup
 ---
 
 # Build one run view for status, watch, and the panel
@@ -59,5 +61,5 @@ The panel reads phase state from the feed and drops its own rule.
 
 This beats patching each consumer, because the four copies would drift again on the next feature. It also beats making
 the feed the shared source and having watch parse JSON: the feed is a wire format for the panel, and Go callers should
-not pay for a JSON round trip or be limited to its fields. This change depends on `usage-rollup` and fits the
+not pay for a JSON round trip or be limited to its fields. It takes spend from the usage rollup and fits the
 `herdr-panel-consolidate` decision that the status feed does the aggregating.

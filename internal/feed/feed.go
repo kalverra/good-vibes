@@ -40,9 +40,23 @@ type Change struct {
 	Phases     []Phase `json:"phases"`
 	Files      Files   `json:"files"`
 	Run        *Run    `json:"run"`
+	// DependsOn lists the proposal's depends_on entries in order, read from the
+	// main tree. It is empty, never null, when the change has none.
+	DependsOn []Dependency `json:"depends_on"`
+	// Waiting is true while any dependency is unmet, so implement would refuse
+	// to start.
+	Waiting bool `json:"waiting"`
 	// Error reports why this change could not be read. The rest of the feed is
 	// still usable.
 	Error string `json:"error,omitempty"`
+}
+
+// Dependency is one depends_on entry. State is the change's status, done once
+// it is closed, or not found.
+type Dependency struct {
+	Slug  string `json:"slug"`
+	State string `json:"state"`
+	Met   bool   `json:"met"`
 }
 
 // Phase is one TODO phase and its progress.
@@ -177,6 +191,8 @@ func Build(cfg config.Config, projectDir, slug string) (*Document, error) {
 		return nil, fmt.Errorf("resolve project: %w", err)
 	}
 	store := change.NewStore(cfg.ChangesDir(project))
+	decisionsDir, _ := cfg.DecisionsDir(project)
+	dependencies := change.NewDependencies(store, decisionsDir)
 	var changes []*change.Change
 	if slug != "" {
 		ch, err := store.Get(slug)
@@ -197,16 +213,17 @@ func Build(cfg config.Config, projectDir, slug string) (*Document, error) {
 		Changes: make([]Change, 0, len(changes)),
 	}
 	for _, ch := range changes {
-		document.Changes = append(document.Changes, buildChange(cfg, project, ch))
+		document.Changes = append(document.Changes, buildChange(cfg, project, dependencies, ch))
 	}
 	return document, nil
 }
 
 // buildChange reads one change and its newest run.
-func buildChange(cfg config.Config, project string, ch *change.Change) Change {
+func buildChange(cfg config.Config, project string, dependencies change.Dependencies, ch *change.Change) Change {
 	entry := Change{
-		Slug:   ch.Slug,
-		Phases: []Phase{},
+		Slug:      ch.Slug,
+		Phases:    []Phase{},
+		DependsOn: []Dependency{},
 		Files: Files{
 			Proposal: ch.ProposalPath(),
 			Design:   ch.DesignPath(),
@@ -237,6 +254,10 @@ func buildChange(cfg config.Config, project string, ch *change.Change) Change {
 		entry.Title = markdown.Title(proposal.Body)
 	}
 
+	if err := addDependencies(&entry, dependencies, ch); err != nil {
+		setError(&entry, err)
+	}
+
 	todo, err := loadTodo(display)
 	if err != nil {
 		setError(&entry, err)
@@ -257,6 +278,24 @@ func buildChange(cfg config.Config, project string, ch *change.Change) Change {
 		}
 	}
 	return entry
+}
+
+// addDependencies resolves the main copy's depends_on list, the same list the
+// implement gate reads, even when the panel shows a run worktree's copy.
+func addDependencies(entry *Change, dependencies change.Dependencies, ch *change.Change) error {
+	proposal, err := ch.LoadProposal()
+	if err != nil {
+		return err
+	}
+	resolved, err := dependencies.Resolve(proposal.Meta)
+	if err != nil {
+		return err
+	}
+	for _, dep := range resolved {
+		entry.DependsOn = append(entry.DependsOn, Dependency{Slug: dep.Slug, State: dep.State(), Met: dep.Met()})
+		entry.Waiting = entry.Waiting || !dep.Met()
+	}
+	return nil
 }
 
 // latestRun returns the newest run for a change, or nil when it has none.

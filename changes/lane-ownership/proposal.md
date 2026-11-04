@@ -5,6 +5,8 @@ created: "2026-11-04"
 accepted_by:
     - Adam
 accepted_at: "2026-11-04T15:01:24Z"
+depends_on:
+    - resume-plan
 ---
 
 # Let every lane own its tree, roles, and adapters
