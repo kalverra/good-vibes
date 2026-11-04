@@ -490,8 +490,8 @@ time. The run's own cursor holds the window for a sequential run, and each lane 
 window is cleared when the work checkpoints, so a live number never counts a turn twice. A run that stops mid-task keeps
 the window, so a person can see what the unfinished task already spent before resuming.
 
-The final checkpoint of a phase also carries the worker handoff turn's cost and tokens, because the handoff folds into
-that snapshot. The dashboard plan reads the duration and spend totals, so a resumed run shows the same numbers for
+The final checkpoint of a phase also carries the worker handoff turn's active time, cost, and tokens, because the
+handoff folds into that snapshot. The dashboard plan reads the duration and spend totals, so a resumed run shows the same numbers for
 finished tasks.
 
 The `final` checkpoint is not a task: `--per task` and `--per phase` write it as its own commit,

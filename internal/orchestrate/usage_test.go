@@ -290,7 +290,7 @@ func TestWindowLifecycleTable(t *testing.T) {
 			clockTime := time.Date(2026, 11, 4, 12, 0, 0, 0, time.UTC)
 			nowFunc := func() time.Time { return clockTime }
 
-			helper := orchestrate.NewWindowTestHelper(nowFunc)
+			helper := orchestrate.NewWindowTestHelper(t.TempDir(), nowFunc)
 
 			// Start the window.
 			if tt.isHandoff {
@@ -315,9 +315,14 @@ func TestWindowLifecycleTable(t *testing.T) {
 			// Advance clock and simulate saves.
 			for _, elapsedSec := range tt.stepSeconds {
 				clockTime = time.Date(2026, 11, 4, 12, 0, elapsedSec, 0, time.UTC)
-				helper.SnapshotInFlight()
+				require.NoError(t, helper.Save())
 				assert.Equal(t, int64(elapsedSec*1000), helper.InFlight().DurationMS,
 					"in_flight duration must match elapsed wall-clock time at save")
+				loaded, err := helper.LoadPersisted()
+				require.NoError(t, err)
+				require.NotNil(t, loaded.InFlight)
+				assert.Equal(t, int64(elapsedSec*1000), loaded.InFlight.DurationMS,
+					"persisted in_flight duration must match elapsed wall-clock time at save")
 			}
 
 			// Verify role duration kept its turn sum while window duration reflects wall clock.
@@ -344,12 +349,61 @@ func TestWindowLifecycleTable(t *testing.T) {
 
 	t.Run("clear task drops open window without saving", func(t *testing.T) {
 		t.Parallel()
-		helper := orchestrate.NewWindowTestHelper(time.Now)
+		helper := orchestrate.NewWindowTestHelper(t.TempDir(), time.Now)
 		helper.BeginTask()
 		require.NotNil(t, helper.InFlight())
 		helper.AddRoleUsage("worker", harness.Usage{InputTokens: 40})
 		helper.ClearTask()
 		assert.Nil(t, helper.InFlight(), "clearTask must reset InFlight to nil")
+	})
+
+	t.Run("save persists in-flight duration to disk", func(t *testing.T) {
+		t.Parallel()
+		clockTime := time.Date(2026, 11, 4, 12, 0, 0, 0, time.UTC)
+		helper := orchestrate.NewWindowTestHelper(t.TempDir(), func() time.Time { return clockTime })
+		helper.BeginTask()
+		helper.AddRoleUsage(
+			"worker",
+			harness.Usage{InputTokens: 10, OutputTokens: 2, CostUSD: 0.01, HasCost: true},
+		)
+
+		clockTime = clockTime.Add(5 * time.Second)
+		require.NoError(t, helper.Save())
+
+		loaded, err := helper.LoadPersisted()
+		require.NoError(t, err)
+		require.NotNil(t, loaded.InFlight)
+		assert.Equal(
+			t,
+			int64(5000),
+			loaded.InFlight.DurationMS,
+			"persisted duration must reflect wall-clock time at save",
+		)
+	})
+
+	t.Run("stop persists in-flight duration to disk", func(t *testing.T) {
+		t.Parallel()
+		clockTime := time.Date(2026, 11, 4, 12, 0, 0, 0, time.UTC)
+		helper := orchestrate.NewWindowTestHelper(t.TempDir(), func() time.Time { return clockTime })
+		helper.BeginTask()
+		helper.AddRoleUsage(
+			"worker",
+			harness.Usage{InputTokens: 10, OutputTokens: 2, CostUSD: 0.01, HasCost: true},
+		)
+
+		clockTime = clockTime.Add(4 * time.Second)
+		err := helper.Stop("budget exceeded")
+		require.ErrorIs(t, err, orchestrate.ErrStopped)
+
+		loaded, err := helper.LoadPersisted()
+		require.NoError(t, err)
+		require.NotNil(t, loaded.InFlight)
+		assert.Equal(
+			t,
+			int64(4000),
+			loaded.InFlight.DurationMS,
+			"stop must snapshot in-flight duration before saving",
+		)
 	})
 }
 

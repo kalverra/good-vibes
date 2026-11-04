@@ -1170,6 +1170,9 @@ func (r *runner) stop(reason string) error {
 	r.halted = true
 	r.run.Status = Stopped
 	r.run.StopReason = reason
+	if r.seq != nil {
+		r.seq.snapshotInFlight()
+	}
 	saveErr := r.runs.Save(r.run)
 	r.mu.Unlock()
 	if saveErr != nil {
@@ -1235,7 +1238,9 @@ func (r *runner) report(format string, args ...any) {
 	}
 	r.eventMu.Lock()
 	defer r.eventMu.Unlock()
-	_, _ = fmt.Fprintln(r.opts.Stdout, line)
+	if r.opts.Stdout != nil {
+		_, _ = fmt.Fprintln(r.opts.Stdout, line)
+	}
 }
 
 // progress sends the current position to the display.

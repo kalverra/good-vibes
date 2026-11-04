@@ -7,7 +7,7 @@ import (
 	"github.com/stretchr/testify/require"
 )
 
-func TestLaneTotalsMergesCheckpointAndInFlightRoles(t *testing.T) {
+func TestLaneUsageMergesCheckpointAndInFlightRoles(t *testing.T) {
 	t.Parallel()
 	cursor := Cursor{
 		Checkpoints: []Checkpoint{
