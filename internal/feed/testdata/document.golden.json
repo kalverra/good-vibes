@@ -65,22 +65,38 @@
             "duration_seconds": 1200,
             "cost_usd": 0,
             "has_cost": false,
-            "input_tokens": 0,
-            "output_tokens": 0,
-            "cache_read_tokens": 0
+            "input_tokens": 5000,
+            "output_tokens": 900,
+            "cache_read_tokens": 1200
           },
           "roles": [
             {
               "role": "worker",
               "harness": "claude",
               "model": "claude-sonnet-4-5",
-              "team": ""
+              "team": "",
+              "usage": {
+                "duration_seconds": 900,
+                "cost_usd": 0,
+                "has_cost": false,
+                "input_tokens": 3500,
+                "output_tokens": 700,
+                "cache_read_tokens": 800
+              }
             },
             {
               "role": "reviewer-1",
               "harness": "opencode",
               "model": "",
-              "team": ""
+              "team": "",
+              "usage": {
+                "duration_seconds": 300,
+                "cost_usd": 0,
+                "has_cost": false,
+                "input_tokens": 1500,
+                "output_tokens": 200,
+                "cache_read_tokens": 400
+              }
             }
           ]
         }
@@ -113,9 +129,9 @@
           "duration_seconds": 1200,
           "cost_usd": 0,
           "has_cost": false,
-          "input_tokens": 0,
-          "output_tokens": 0,
-          "cache_read_tokens": 0
+          "input_tokens": 5000,
+          "output_tokens": 900,
+          "cache_read_tokens": 1200
         },
         "terminal": null,
         "resume": "good-vibes implement done-change --run 20261102-110000-done-change",
@@ -124,13 +140,29 @@
             "role": "worker",
             "harness": "claude",
             "model": "claude-sonnet-4-5",
-            "team": ""
+            "team": "",
+            "usage": {
+              "duration_seconds": 900,
+              "cost_usd": 0,
+              "has_cost": false,
+              "input_tokens": 3500,
+              "output_tokens": 700,
+              "cache_read_tokens": 800
+            }
           },
           {
             "role": "reviewer-1",
             "harness": "opencode",
             "model": "",
-            "team": ""
+            "team": "",
+            "usage": {
+              "duration_seconds": 300,
+              "cost_usd": 0,
+              "has_cost": false,
+              "input_tokens": 1500,
+              "output_tokens": 200,
+              "cache_read_tokens": 400
+            }
           }
         ],
         "lanes": []
@@ -185,25 +217,41 @@
           "tasks_done": 1,
           "tasks_total": 2,
           "usage": {
-            "duration_seconds": 0,
-            "cost_usd": 0.25,
+            "duration_seconds": 420,
+            "cost_usd": 0.35,
             "has_cost": true,
-            "input_tokens": 0,
-            "output_tokens": 0,
-            "cache_read_tokens": 0
+            "input_tokens": 1500,
+            "output_tokens": 280,
+            "cache_read_tokens": 550
           },
           "roles": [
             {
               "role": "worker",
               "harness": "claude",
               "model": "claude-sonnet-4-5",
-              "team": "p2"
+              "team": "p2",
+              "usage": {
+                "duration_seconds": 270,
+                "cost_usd": 0.24,
+                "has_cost": true,
+                "input_tokens": 1000,
+                "output_tokens": 190,
+                "cache_read_tokens": 390
+              }
             },
             {
               "role": "reviewer-1",
               "harness": "opencode",
               "model": "",
-              "team": "p2"
+              "team": "p2",
+              "usage": {
+                "duration_seconds": 150,
+                "cost_usd": 0.11000000000000001,
+                "has_cost": true,
+                "input_tokens": 500,
+                "output_tokens": 90,
+                "cache_read_tokens": 160
+              }
             }
           ]
         },
@@ -259,12 +307,12 @@
         "worktree": "/project/.good-vibes/worktrees/running-change",
         "branch": "gv/running-change",
         "usage": {
-          "duration_seconds": 0,
-          "cost_usd": 0.25,
+          "duration_seconds": 420,
+          "cost_usd": 0.35,
           "has_cost": true,
-          "input_tokens": 0,
-          "output_tokens": 0,
-          "cache_read_tokens": 0
+          "input_tokens": 1500,
+          "output_tokens": 280,
+          "cache_read_tokens": 550
         },
         "terminal": "t16",
         "resume": "good-vibes implement running-change --run 20261102-100000-running-change",
@@ -273,25 +321,57 @@
             "role": "worker",
             "harness": "claude",
             "model": "claude-sonnet-4-5",
-            "team": "p2"
+            "team": "p2",
+            "usage": {
+              "duration_seconds": 270,
+              "cost_usd": 0.24,
+              "has_cost": true,
+              "input_tokens": 1000,
+              "output_tokens": 190,
+              "cache_read_tokens": 390
+            }
           },
           {
             "role": "reviewer-1",
             "harness": "opencode",
             "model": "",
-            "team": "p2"
+            "team": "p2",
+            "usage": {
+              "duration_seconds": 150,
+              "cost_usd": 0.11000000000000001,
+              "has_cost": true,
+              "input_tokens": 500,
+              "output_tokens": 90,
+              "cache_read_tokens": 160
+            }
           },
           {
             "role": "worker",
             "harness": "agy",
             "model": "agy-top",
-            "team": "p3"
+            "team": "p3",
+            "usage": {
+              "duration_seconds": 270,
+              "cost_usd": 0.24,
+              "has_cost": true,
+              "input_tokens": 1000,
+              "output_tokens": 190,
+              "cache_read_tokens": 390
+            }
           },
           {
             "role": "reviewer-1",
             "harness": "claude",
             "model": "claude-haiku-4-5",
-            "team": "p3"
+            "team": "p3",
+            "usage": {
+              "duration_seconds": 150,
+              "cost_usd": 0.11000000000000001,
+              "has_cost": true,
+              "input_tokens": 500,
+              "output_tokens": 90,
+              "cache_read_tokens": 160
+            }
           }
         ],
         "lanes": [
@@ -312,12 +392,12 @@
             "worktree": "/project/.good-vibes/worktrees/running-change-p2",
             "landed": false,
             "usage": {
-              "duration_seconds": 0,
-              "cost_usd": 0.25,
+              "duration_seconds": 420,
+              "cost_usd": 0.35,
               "has_cost": true,
-              "input_tokens": 0,
-              "output_tokens": 0,
-              "cache_read_tokens": 0
+              "input_tokens": 1500,
+              "output_tokens": 280,
+              "cache_read_tokens": 550
             },
             "review": {
               "reviewer": "opencode",
@@ -331,13 +411,29 @@
                 "role": "worker",
                 "harness": "claude",
                 "model": "claude-sonnet-4-5",
-                "team": "p2"
+                "team": "p2",
+                "usage": {
+                  "duration_seconds": 270,
+                  "cost_usd": 0.24,
+                  "has_cost": true,
+                  "input_tokens": 1000,
+                  "output_tokens": 190,
+                  "cache_read_tokens": 390
+                }
               },
               {
                 "role": "reviewer-1",
                 "harness": "opencode",
                 "model": "",
-                "team": "p2"
+                "team": "p2",
+                "usage": {
+                  "duration_seconds": 150,
+                  "cost_usd": 0.11000000000000001,
+                  "has_cost": true,
+                  "input_tokens": 500,
+                  "output_tokens": 90,
+                  "cache_read_tokens": 160
+                }
               }
             ]
           },
@@ -357,6 +453,13 @@
             "pending": "",
             "worktree": "/project/.good-vibes/worktrees/running-change-p3",
             "landed": false,
+            "review": {
+              "reviewer": "opencode",
+              "verdict": "changes",
+              "blockers": 1,
+              "nits": 1,
+              "file": "/project/.good-vibes/runs/20261102-100000-running-change/handoff-p3-r1-1.md"
+            },
             "roles": [
               {
                 "role": "worker",

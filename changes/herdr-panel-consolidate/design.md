@@ -179,6 +179,8 @@ Key design rules in `panel.js`:
 ## Risks
 
 - **Older `state.json` files without `roles` or `in_flight`:** Existing runs on disk will have checkpoints with task-level `duration_ms`, `cost_usd`, and token fields, but empty `roles` maps. `feed.Build` must still populate `Run.Usage`, `Phase.Usage`, and `Lane.Usage` from the checkpoint-level fields even when `cp.Roles` is empty, omitting `Role.Usage` gracefully when zero.
+- **Run-wide role usage repeats across parallel lanes:** `Role.Usage` on `Run.Roles` is the run-wide total for a role name, so two lanes with a `worker` slot carry the same total. The panel must use `Lane.Roles` or `Phase.Roles` for per-agent telemetry.
+- **Live spend differs from checkpoint spend:** `Run.Usage.CostUSD` includes open in-flight windows, while the backward-compatible `Run.CostUSD` still sums checkpoints only. The two can disagree mid-task; `Run.Usage` is the live number.
 - **Herdr mod file count and bundle check:** `internal/herdr/install_test.go` checks the embedded file count (`8`) and runs `herdr-app check` when installed. Keeping all panel changes inside the existing `internal/herdr/mod/*.js` files preserves the manifest and test invariants.
 
 ## TODO
@@ -193,7 +195,7 @@ Key design rules in `panel.js`:
 
 - [x] Extend `watch.Load` in `internal/watch/watch.go` (and tests in `internal/watch/watch_test.go`) to resolve the newest `review-p<phase>-*.md` or `handoff-p<phase>-*.md` per parallel lane onto `watch.Lane.Review`.
 - [x] Add `feed.Usage` to `internal/feed/feed.go` and populate `Run.Usage`, `Phase.Usage`, `Lane.Usage`, `Lane.Review`, and `Role.Usage` (run-wide on `Run.Roles` and phase-scoped on `Phase.Roles` and `Lane.Roles`) from landed checkpoints, unlanded lane checkpoints, and `InFlight` cursors.
-- [ ] Update `internal/feed/feed_test.go` and `internal/feed/testdata/` fixtures (`state.json` and `document.golden.json`) to verify run, phase, lane, and role telemetry rollups and per-lane review verdicts.
+- [x] Update `internal/feed/feed_test.go` and `internal/feed/testdata/` fixtures (`state.json` and `document.golden.json`) to verify run, phase, lane, and role telemetry rollups and per-lane review verdicts.
 
 ### Phase 3: Unified Herdr panel, inline phase stream, and telemetry UI
 
