@@ -278,6 +278,7 @@ func newCoreRunner(t *testing.T, fake *fakeHC) *Runner {
 		Worktree:    worktree,
 		RunID:       "run-1",
 		Change:      "rate-limit-api",
+		Reviewers:   2,
 		Environ:     []string{"HC_TERMINAL_ID=" + fake.terminal},
 		CoreCommand: fake.command,
 		Stderr:      &strings.Builder{},
@@ -305,9 +306,9 @@ func TestCoreTurnStartsChildAndPrompts(t *testing.T) {
 	require.NoError(t, err)
 	assert.False(t, result.Blocked)
 	assert.False(t, result.Prompted)
-	assert.Equal(t, agentName("worker", "run-1"), result.Agent)
+	assert.Equal(t, agentName("rate-limit-api", "worker", 2), result.Agent)
 
-	name := agentName("worker", "run-1")
+	name := agentName("rate-limit-api", "worker", 2)
 	run := fake.callsMatching("run")
 	require.Len(t, run, 1)
 	assert.Equal(t, []string{
@@ -347,7 +348,7 @@ func TestCoreLaneAgentLabelsTeam(t *testing.T) {
 
 	run := fake.callsMatching("run")
 	require.Len(t, run, 1)
-	assert.Equal(t, agentName("worker-p3", "run-1"), flagValue(run[0], "--name"))
+	assert.Equal(t, agentName("rate-limit-api", "worker-p3", 2), flagValue(run[0], "--name"))
 	assert.Equal(t, "worker", labelValue(run[0], "gv.role"))
 	assert.Equal(t, "p3", labelValue(run[0], "gv.team"))
 	assert.Equal(t, "rate-limit-api", labelValue(run[0], "gv.change"))
@@ -357,7 +358,7 @@ func TestCoreLaneReviewerLabelsBaseRole(t *testing.T) {
 	t.Parallel()
 	fake := newFakeHC()
 	runner := newCoreRunner(t, fake)
-	adapter, err := runner.Wrap(fakeAdapter{name: "claude"}, "reviewer-2-p4")
+	adapter, err := runner.Wrap(fakeAdapter{name: "claude"}, "reviewer-1-p4")
 	require.NoError(t, err)
 
 	_, err = adapter.Run(context.Background(), harness.Request{
@@ -367,8 +368,8 @@ func TestCoreLaneReviewerLabelsBaseRole(t *testing.T) {
 
 	run := fake.callsMatching("run")
 	require.Len(t, run, 1)
-	assert.Equal(t, agentName("reviewer-2-p4", "run-1"), flagValue(run[0], "--name"))
-	assert.Equal(t, "reviewer-2", labelValue(run[0], "gv.role"))
+	assert.Equal(t, "rate-limit-api-reviewer-1-phase4", flagValue(run[0], "--name"))
+	assert.Equal(t, "reviewer-1", labelValue(run[0], "gv.role"))
 	assert.Equal(t, "p4", labelValue(run[0], "gv.team"))
 }
 
@@ -377,7 +378,7 @@ func TestCoreResumeSettlesLiveAgent(t *testing.T) {
 	fake := newFakeHC()
 	fake.readText = "finished output"
 	runner := newCoreRunner(t, fake)
-	name := agentName("worker", "run-1")
+	name := agentName("rate-limit-api", "worker", 2)
 	fake.addAgent(name, "claude", statusWorking, runner.worktree)
 	fake.waitResults = []waitResult{{
 		Ended:  true,
@@ -426,7 +427,7 @@ func TestCoreNewSessionStopsAndRestarts(t *testing.T) {
 	require.NoError(t, err)
 	assert.NotEqual(t, first.Session, fresh.Session)
 
-	name := agentName("worker", "run-1")
+	name := agentName("rate-limit-api", "worker", 2)
 	assert.Equal(t, [][]string{{"kill", name, "--json"}}, fake.callsMatching("kill"))
 	// The fake refuses rm on a live terminal, so one rm call proves stop
 	// waited for the kill to land.
@@ -439,7 +440,7 @@ func TestCoreResumePendingWithoutSessionKeepsAgent(t *testing.T) {
 	t.Parallel()
 	fake := newFakeHC()
 	runner := newCoreRunner(t, fake)
-	name := agentName("worker", "run-1")
+	name := agentName("rate-limit-api", "worker", 2)
 	fake.addAgent(name, "claude", statusIdle, runner.worktree)
 	adapter, err := runner.Wrap(fakeAdapter{name: "claude"}, "worker")
 	require.NoError(t, err)
@@ -465,7 +466,7 @@ func TestCoreRejectsWrongHarness(t *testing.T) {
 	t.Parallel()
 	fake := newFakeHC()
 	runner := newCoreRunner(t, fake)
-	name := agentName("worker", "run-1")
+	name := agentName("rate-limit-api", "worker", 2)
 	fake.addAgent(name, "opencode", statusIdle, runner.worktree)
 	adapter, err := runner.Wrap(fakeAdapter{name: "claude"}, "worker")
 	require.NoError(t, err)
@@ -505,7 +506,7 @@ func TestCoreBlockedDuringSettle(t *testing.T) {
 	t.Parallel()
 	fake := newFakeHC()
 	runner := newCoreRunner(t, fake)
-	name := agentName("worker", "run-1")
+	name := agentName("rate-limit-api", "worker", 2)
 	fake.addAgent(name, "claude", statusWorking, runner.worktree)
 	fake.waitResults = []waitResult{{
 		Ended:  true,
@@ -528,7 +529,7 @@ func TestCoreResumePendingBlockedDuringSettle(t *testing.T) {
 	t.Parallel()
 	fake := newFakeHC()
 	runner := newCoreRunner(t, fake)
-	name := agentName("worker", "run-1")
+	name := agentName("rate-limit-api", "worker", 2)
 	fake.addAgent(name, "claude", statusWorking, runner.worktree)
 	fake.waitResults = []waitResult{{
 		Ended:  true,
@@ -551,7 +552,7 @@ func TestCoreFinishedAgentStartsFresh(t *testing.T) {
 	t.Parallel()
 	fake := newFakeHC()
 	runner := newCoreRunner(t, fake)
-	name := agentName("worker", "run-1")
+	name := agentName("rate-limit-api", "worker", 2)
 	fake.addAgent(name, "claude", statusDone, runner.worktree)
 	fake.finish(name)
 	adapter, err := runner.Wrap(fakeAdapter{name: "claude"}, "worker")
@@ -602,7 +603,7 @@ func TestCoreBlockedAgentBeforePrompt(t *testing.T) {
 	t.Parallel()
 	fake := newFakeHC()
 	runner := newCoreRunner(t, fake)
-	name := agentName("worker", "run-1")
+	name := agentName("rate-limit-api", "worker", 2)
 	fake.addAgent(name, "claude", statusBlocked, runner.worktree)
 	adapter, err := runner.Wrap(fakeAdapter{name: "claude"}, "worker")
 	require.NoError(t, err)
@@ -649,7 +650,7 @@ func TestCoreSendBlockedRefusalIsUnpromptedBlock(t *testing.T) {
 	require.NoError(t, err)
 	assert.True(t, result.Blocked)
 	assert.False(t, result.Prompted, "the refused prompt never reached the agent")
-	assert.Equal(t, agentName("worker", "run-1"), result.Agent)
+	assert.Equal(t, agentName("rate-limit-api", "worker", 2), result.Agent)
 
 	// Answering the dialog clears the refusal; the next turn sends the prompt.
 	fake.mu.Lock()

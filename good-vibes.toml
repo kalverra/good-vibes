@@ -15,14 +15,14 @@ dir = "changes"
 require_accept = false
 
 [implement.verify]
-fix = ["golangci-lint fmt"]
+fix = ["golangci-lint run ./... --fix"]
 max_fails = 5
 parallel = true
 
 [[implement.verify.checks]]
 name = "lint"
 run = "golangci-lint run ./..."
-quick = "golangci-lint run ./path/to/pkg/..."
+quick = "golangci-lint run ./path/to/pkg/... --fix"
 paths = ["**/*.go", "go.mod", ".golangci.yaml"]
 
 [[implement.verify.checks]]

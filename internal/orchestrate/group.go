@@ -423,9 +423,6 @@ func (r *runner) landGroup(
 		if !roles.Equal(r.roles) {
 			r.roles = roles
 			r.run.Roles = &roles
-			if err := r.resolveAdapters(r.opts.Config); err != nil {
-				return false, err
-			}
 		}
 	}
 	// Record the new phase and clear the group in one save. A crash in this
@@ -440,6 +437,11 @@ func (r *runner) landGroup(
 	if _, ok := groupStartingAt(todo, next.Number); ok && r.teams() > 1 {
 		r.progress()
 		return false, nil
+	}
+	// The phase moved, so resolve the sequential adapters again to pick up the
+	// new phase's agent names even when the lineup did not change.
+	if err := r.resolveAdapters(r.opts.Config); err != nil {
+		return false, err
 	}
 	if err := r.selectRoles(ctx, next); err != nil {
 		if ctx.Err() != nil {

@@ -227,7 +227,7 @@ func (r *runner) useFinalLineup(roles Roles) error {
 		r.clearRoleSessions()
 	}
 	r.roles = roles
-	return r.resolveAdapters(r.opts.Config)
+	return r.resolveFinalAdapters(r.opts.Config)
 }
 
 // finalWorkerTurn runs one final gate fix turn with every phase handoff and the

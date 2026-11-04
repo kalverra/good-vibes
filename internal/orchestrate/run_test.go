@@ -120,10 +120,14 @@ func (f *fakeHarness) Run(_ context.Context, req harness.Request) (harness.Resul
 	}
 	f.mu.Unlock()
 	if blocked {
+		agent := "rate-limit-api-worker-phase1"
+		if review {
+			agent = "rate-limit-api-reviewer-1-phase1"
+		}
 		return harness.Result{
 			Blocked:  true,
 			Prompted: !f.blockBeforePrompt,
-			Agent:    "gv-agent",
+			Agent:    agent,
 		}, nil
 	}
 
@@ -3009,7 +3013,7 @@ func TestRunStopsWhenWorkerBlocks(t *testing.T) {
 	assert.Equal(t, orchestrate.Stopped, run.Status)
 	assert.Equal(t, "worker", run.Pending)
 	assert.Contains(t, run.StopReason, "blocked")
-	assert.Contains(t, run.StopReason, "gv-agent")
+	assert.Contains(t, run.StopReason, "rate-limit-api-worker-phase1")
 	assert.Contains(t, run.StopReason, "--run "+run.ID)
 
 	stored, loadErr := orchestrate.NewStore(dir).Latest(runSlug)
@@ -3036,6 +3040,7 @@ func TestRunStopsWhenReviewerBlocks(t *testing.T) {
 	require.ErrorIs(t, err, orchestrate.ErrStopped, output)
 	assert.Equal(t, "reviewer-1", run.Pending)
 	assert.Contains(t, run.StopReason, "reviewer-1")
+	assert.Contains(t, run.StopReason, "rate-limit-api-reviewer-1-phase1")
 
 	resumed := &fakeHarness{}
 	run, output, err = startRun(t, dir, cfg, resumed, true)

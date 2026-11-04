@@ -318,7 +318,7 @@ func TestTurnStartsPaneAndPrompts(t *testing.T) {
 	})
 	require.NoError(t, err)
 	assert.False(t, result.Blocked)
-	assert.Equal(t, agentName("worker", "run-1"), result.Agent)
+	assert.Equal(t, agentName("", "worker", 0), result.Agent)
 
 	split := fake.callsMatching("pane", "split")
 	require.Len(t, split, 1)
@@ -329,11 +329,11 @@ func TestTurnStartsPaneAndPrompts(t *testing.T) {
 
 	start := fake.callsMatching("agent", "start")
 	require.Len(t, start, 1)
-	assert.Equal(t, agentName("worker", "run-1"), start[0][2])
+	assert.Equal(t, agentName("", "worker", 0), start[0][2])
 	assert.Equal(t, "claude", flagValue(start[0], "--kind"))
 	assert.Equal(t, "w1:p11", flagValue(start[0], "--pane"))
 	assert.Equal(t, []string{
-		"agent", "start", agentName("worker", "run-1"), "--kind", "claude", "--pane", "w1:p11",
+		"agent", "start", agentName("", "worker", 0), "--kind", "claude", "--pane", "w1:p11",
 		"--", "--model", "top",
 	}, start[0])
 
@@ -368,7 +368,7 @@ func TestTurnReusesLiveAgent(t *testing.T) {
 	t.Parallel()
 	fake := newFakeHerdr()
 	runner := newTestRunner(t, fake, nil)
-	name := agentName("worker", "run-1")
+	name := agentName("", "worker", 0)
 	fake.agents[name] = fakeAgent{Kind: "claude", Status: statusIdle, Cwd: runner.worktree, Pane: "w1:p9"}
 	adapter, err := runner.Wrap(fakeAdapter{name: "claude"}, "worker")
 	require.NoError(t, err)
@@ -473,7 +473,7 @@ func TestTurnBlocked(t *testing.T) {
 	require.NoError(t, err)
 	assert.True(t, result.Blocked)
 	assert.True(t, result.Prompted)
-	assert.Equal(t, agentName("reviewer-1", "run-1"), result.Agent)
+	assert.Equal(t, agentName("", "reviewer-1", 0), result.Agent)
 	assert.NotEmpty(t, result.Session, "a blocked turn carries the session a resume settles it in")
 }
 
@@ -481,7 +481,7 @@ func TestBlockedAgentBeforePromptIsUnpromptedBlock(t *testing.T) {
 	t.Parallel()
 	fake := newFakeHerdr()
 	runner := newTestRunner(t, fake, nil)
-	name := agentName("worker", "run-1")
+	name := agentName("", "worker", 0)
 	fake.agents[name] = fakeAgent{Kind: "claude", Status: statusBlocked, Cwd: runner.worktree, Pane: "w1:p9"}
 	adapter, err := runner.Wrap(fakeAdapter{name: "claude"}, "worker")
 	require.NoError(t, err)
@@ -517,7 +517,7 @@ func TestResumePendingWaitsAndSkipsPrompt(t *testing.T) {
 	fake.waitStatuses = []string{statusIdle}
 	fake.readText = "finished output"
 	runner := newTestRunner(t, fake, nil)
-	name := agentName("worker", "run-1")
+	name := agentName("", "worker", 0)
 	fake.agents[name] = fakeAgent{Kind: "claude", Status: statusWorking, Cwd: runner.worktree, Pane: "w1:p9"}
 	adapter, err := runner.Wrap(fakeAdapter{name: "claude"}, "worker")
 	require.NoError(t, err)
@@ -547,7 +547,7 @@ func TestResumePendingStillBlocked(t *testing.T) {
 	t.Parallel()
 	fake := newFakeHerdr()
 	runner := newTestRunner(t, fake, nil)
-	name := agentName("worker", "run-1")
+	name := agentName("", "worker", 0)
 	fake.agents[name] = fakeAgent{Kind: "claude", Status: statusBlocked, Cwd: runner.worktree, Pane: "w1:p9"}
 	adapter, err := runner.Wrap(fakeAdapter{name: "claude"}, "worker")
 	require.NoError(t, err)
@@ -636,7 +636,7 @@ func TestTurnRejectsForeignAgent(t *testing.T) {
 	t.Parallel()
 	fake := newFakeHerdr()
 	runner := newTestRunner(t, fake, nil)
-	name := agentName("worker", "run-1")
+	name := agentName("", "worker", 0)
 	fake.agents[name] = fakeAgent{Kind: "opencode", Status: statusIdle, Cwd: runner.worktree, Pane: "w1:p9"}
 	adapter, err := runner.Wrap(fakeAdapter{name: "claude"}, "worker")
 	require.NoError(t, err)
@@ -657,31 +657,47 @@ func TestTurnRejectsForeignAgent(t *testing.T) {
 
 func TestAgentNames(t *testing.T) {
 	t.Parallel()
-	assert.Equal(t, "gv-w-866ccc", agentName("worker", "20261028-120000-change"))
-	assert.Equal(t, "gv-r1-866ccc", agentName("reviewer-1", "20261028-120000-change"))
-	assert.Equal(t, "gv-r2-866ccc", agentName("reviewer-2", "20261028-120000-change"))
-	assert.NotEqual(t, agentName("worker", "run-1"), agentName("worker", "run-2"))
-	assert.Equal(t, "gv-a_b-866ccc", agentName("A_B", "20261028-120000-change"))
-}
-
-func TestAgentNameIncludesSignature(t *testing.T) {
-	t.Parallel()
-	assert.Equal(t, agentName("worker", "run-1"), agentNameWith("worker", "run-1", ""))
-	assert.NotEqual(
-		t,
-		agentName("worker", "run-1"),
-		agentNameWith("worker", "run-1", "claude\x00opus"),
-		"a phase that swaps agents gets a new pane name",
-	)
+	cases := map[string]struct {
+		change    string
+		role      string
+		reviewers int
+		want      string
+	}{
+		"worker with phase":    {change: "change", role: "worker-p1", reviewers: 1, want: "change-worker-phase1"},
+		"worker without phase": {change: "change", role: "worker", reviewers: 1, want: "change-worker"},
+		"single reviewer":      {change: "change", role: "reviewer-1-p2", reviewers: 1, want: "change-reviewer-phase2"},
+		"first of two reviewers": {
+			change: "change", role: "reviewer-1-p2", reviewers: 2, want: "change-reviewer-1-phase2",
+		},
+		"second of two reviewers": {
+			change: "change", role: "reviewer-2-p2", reviewers: 2, want: "change-reviewer-2-phase2",
+		},
+		"final worker":   {change: "change", role: "final-worker", reviewers: 1, want: "change-final-worker"},
+		"final reviewer": {change: "change", role: "final-reviewer", reviewers: 1, want: "change-final-reviewer"},
+		"single final reviewer": {
+			change: "change", role: "final-reviewer-1", reviewers: 1, want: "change-final-reviewer",
+		},
+		"numbered final reviewer": {
+			change: "change", role: "final-reviewer-2", reviewers: 2, want: "change-final-reviewer-2",
+		},
+		"empty change": {change: "", role: "worker-p1", reviewers: 0, want: "gv-worker-phase1"},
+	}
+	for name, tc := range cases {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+			assert.Equal(t, tc.want, agentName(tc.change, tc.role, tc.reviewers))
+		})
+	}
 }
 
 func TestAgentNameIncludesLanePhase(t *testing.T) {
 	t.Parallel()
-	worker3 := agentName("worker-p3", "run-1")
-	worker4 := agentName("worker-p4", "run-1")
+	worker3 := agentName("change", "worker-p3", 1)
+	worker4 := agentName("change", "worker-p4", 1)
 	assert.NotEqual(t, worker3, worker4, "lanes with the same lineup get separate panes")
-	assert.Contains(t, worker3, "w-p3")
-	assert.Contains(t, agentName("reviewer-1-p4", "run-1"), "r1-p4")
+	assert.Equal(t, "change-worker-phase3", worker3)
+	assert.Equal(t, "change-reviewer-phase4", agentName("change", "reviewer-1-p4", 1))
+	assert.Equal(t, "change-reviewer-1-phase4", agentName("change", "reviewer-1-p4", 2))
 }
 
 func TestRoleBaseTeam(t *testing.T) {

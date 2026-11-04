@@ -5,8 +5,6 @@ package runner
 import (
 	"context"
 	"crypto/rand"
-	"crypto/sha256"
-	"encoding/hex"
 	"errors"
 	"fmt"
 	"io"
@@ -76,11 +74,15 @@ type host interface {
 type Options struct {
 	// Worktree is the run worktree. Agents start in this directory.
 	Worktree string
-	// RunID names the agents, so a resumed process finds its panes.
+	// RunID identifies the run in terminal labels, so a resumed process finds
+	// its panes.
 	RunID string
-	// Change is the change slug. Agents carry it so a panel can match them to
-	// a run without parsing names.
+	// Change is the change slug. Agent names start with it, and the terminal
+	// labels carry it so a panel can match agents to a run.
 	Change string
+	// Reviewers is how many reviewers the lineup has. One reviewer is named
+	// "reviewer"; more than one are numbered ("reviewer-1", "reviewer-2").
+	Reviewers int
 	// ParentPane is the pane to split. Empty reads HERDR_PANE_ID.
 	ParentPane string
 	// Split is "right" or "down" for new agent panes.
@@ -151,15 +153,21 @@ func targetCLI(target herdr.Target) string {
 	return "herdr CLI"
 }
 
+// SetReviewers updates how many reviewers the lineup has, so an adapter
+// resolved after a lineup change numbers reviewer agents correctly.
+func (r *Runner) SetReviewers(reviewers int) {
+	r.opts.Reviewers = reviewers
+}
+
 // Wrap returns an adapter that runs the role's turns in one Herdr agent.
 func (r *Runner) Wrap(inner harness.Adapter, role string) (harness.Adapter, error) {
 	return r.WrapWith(inner, role, "")
 }
 
-// WrapWith is Wrap with a signature that distinguishes a harness or model
-// change from the same role. A new phase that swaps agents gets a new agent
-// name instead of colliding with the old pane.
-func (r *Runner) WrapWith(inner harness.Adapter, role, signature string) (harness.Adapter, error) {
+// WrapWith is Wrap with a signature the orchestrator passes for a harness or
+// model change. Agent names are now stable per change, role, and phase, so the
+// signature is reserved for callers and does not change the name.
+func (r *Runner) WrapWith(inner harness.Adapter, role, _ string) (harness.Adapter, error) {
 	starter, ok := inner.(harness.Starter)
 	if !ok {
 		return nil, fmt.Errorf(
@@ -175,7 +183,7 @@ func (r *Runner) WrapWith(inner harness.Adapter, role, signature string) (harnes
 		inner:   inner,
 		starter: starter,
 		role:    role,
-		name:    agentNameWith(role, r.opts.RunID, signature),
+		name:    agentName(r.opts.Change, role, r.opts.Reviewers),
 	}, nil
 }
 
@@ -470,23 +478,35 @@ func (r *Runner) warnOnce(format string, args ...any) {
 	_, _ = fmt.Fprintf(r.opts.Stderr, "warning: "+format+"\n", args...)
 }
 
-// agentName is a stable, Herdr-legal name for one role in one run. The run hash
-// keeps a new run from reusing an old pane's conversation.
-func agentName(role, runID string) string {
-	return agentNameWith(role, runID, "")
+// agentName is a readable, Herdr-legal name for one role in one change:
+// <change>-<role>[-phase<n>]. The change slug falls back to "gv" for ad-hoc
+// runs. A single reviewer is named "reviewer"; multiple reviewers keep their
+// lane number.
+func agentName(change, role string, reviewers int) string {
+	if change == "" {
+		change = "gv"
+	}
+	base, team := roleBaseTeam(role)
+	name := change + "-" + agentRole(base, reviewers)
+	if team != "" {
+		name += "-phase" + strings.TrimPrefix(team, "p")
+	}
+	return name
 }
 
-// agentNameWith includes an optional signature, so a phase that swaps harness
-// or model does not collide with the old agent.
-func agentNameWith(role, runID, signature string) string {
-	seed := runID
-	if signature != "" {
-		seed += "\x00" + signature
+// agentRole renders a base lane role for a person. One reviewer drops the lane
+// number so a singular reviewer reads as "reviewer" rather than "reviewer-1".
+func agentRole(base string, reviewers int) string {
+	if reviewers > 1 {
+		return base
 	}
-	sum := sha256.Sum256([]byte(seed))
-	hash := hex.EncodeToString(sum[:3])
-	prefix := rolePrefix(role)
-	return fmt.Sprintf("gv-%s-%s", prefix, hash)
+	if base == "reviewer" || strings.HasPrefix(base, "reviewer-") {
+		return "reviewer"
+	}
+	if strings.HasPrefix(base, "final-reviewer-") {
+		return "final-reviewer"
+	}
+	return base
 }
 
 // roleBaseTeam splits a lane role's trailing "-p<n>" phase marker from its base
@@ -502,36 +522,6 @@ func roleBaseTeam(role string) (base, team string) {
 		return role, ""
 	}
 	return before, "p" + after
-}
-
-// rolePrefix shortens worker and reviewer roles for an agent name. A trailing
-// "-p<n>" phase marker is kept so two lanes with the same lineup get separate
-// panes.
-func rolePrefix(role string) string {
-	base, team := roleBaseTeam(role)
-	suffix := ""
-	if team != "" {
-		suffix = "-" + team
-	}
-	if base == "worker" {
-		return "w" + suffix
-	}
-	if rest, ok := strings.CutPrefix(base, "reviewer-"); ok && rest != "" {
-		return "r" + rest + suffix
-	}
-	var b strings.Builder
-	for _, r := range strings.ToLower(role) {
-		if (r >= 'a' && r <= 'z') || (r >= '0' && r <= '9') || r == '_' || r == '-' {
-			b.WriteRune(r)
-		}
-		if b.Len() == 8 {
-			break
-		}
-	}
-	if b.Len() == 0 {
-		return "a"
-	}
-	return b.String()
 }
 
 // samePath compares two paths after resolving symlinks when possible.

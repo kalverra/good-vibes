@@ -1211,20 +1211,28 @@ func (l *lane) verifyAttempt(
 // resolveAdapters looks up a group lane's worker and reviewer adapters and
 // starts its Herdr runner when the run uses panes.
 func (l *lane) resolveAdapters(cfg config.Config) error {
-	if cfg.Implement.Runner == config.RunnerHerdr && l.turns == nil {
-		turns, err := herdrrunner.New(herdrrunner.Options{
-			Worktree: l.worktree.Dir,
-			RunID:    l.runID(),
-			Change:   l.r.opts.Slug,
-			Split:    cfg.Implement.HerdrSplit,
-			Environ:  l.r.opts.Environ,
-			Stderr:   l.r.opts.Stderr,
-		})
-		if err != nil {
-			return err
+	if cfg.Implement.Runner == config.RunnerHerdr {
+		if l.turns == nil {
+			turns, err := herdrrunner.New(herdrrunner.Options{
+				Worktree:  l.worktree.Dir,
+				RunID:     l.runID(),
+				Change:    l.r.opts.Slug,
+				Reviewers: len(l.roles.Reviewers),
+				Split:     cfg.Implement.HerdrSplit,
+				Environ:   l.r.opts.Environ,
+				Stderr:    l.r.opts.Stderr,
+			})
+			if err != nil {
+				return err
+			}
+			l.turns = turns
+			l.r.report(
+				"phase %d %s",
+				l.cur().Phase,
+				runnerReport(l.r.opts.Environ, cfg.Implement.HerdrSplit),
+			)
 		}
-		l.turns = turns
-		l.r.report("phase %d %s", l.cur().Phase, runnerReport(l.r.opts.Environ, cfg.Implement.HerdrSplit))
+		l.turns.SetReviewers(len(l.roles.Reviewers))
 	}
 
 	worker, err := l.r.opts.Harness(

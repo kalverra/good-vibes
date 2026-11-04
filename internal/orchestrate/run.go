@@ -789,29 +789,46 @@ func (r *runner) storeLineup(phase int, roles Roles) bool {
 	return true
 }
 
-// resolveAdapters looks up the worker and reviewer adapters.
+// resolveAdapters looks up the worker and reviewer adapters for the current
+// phase.
 func (r *runner) resolveAdapters(cfg config.Config) error {
-	if cfg.Implement.Runner == config.RunnerHerdr && r.turns == nil {
-		turns, err := herdrrunner.New(herdrrunner.Options{
-			Worktree: r.worktree.Dir,
-			RunID:    r.run.ID,
-			Change:   r.opts.Slug,
-			Split:    cfg.Implement.HerdrSplit,
-			Environ:  r.opts.Environ,
-			Stderr:   r.opts.Stderr,
-		})
-		if err != nil {
-			return err
+	return r.resolveAdaptersWith(cfg, r.agentRole)
+}
+
+// resolveFinalAdapters looks up the final gate's adapters. Final roles carry no
+// phase suffix and read as "final-worker" and "final-reviewer".
+func (r *runner) resolveFinalAdapters(cfg config.Config) error {
+	return r.resolveAdaptersWith(cfg, finalAgentRole)
+}
+
+// resolveAdaptersWith looks up the worker and reviewer adapters and wraps each
+// under the name the role namer returns.
+func (r *runner) resolveAdaptersWith(cfg config.Config, namer func(string) string) error {
+	if cfg.Implement.Runner == config.RunnerHerdr {
+		if r.turns == nil {
+			turns, err := herdrrunner.New(herdrrunner.Options{
+				Worktree:  r.worktree.Dir,
+				RunID:     r.run.ID,
+				Change:    r.opts.Slug,
+				Reviewers: len(r.roles.Reviewers),
+				Split:     cfg.Implement.HerdrSplit,
+				Environ:   r.opts.Environ,
+				Stderr:    r.opts.Stderr,
+			})
+			if err != nil {
+				return err
+			}
+			r.turns = turns
+			r.report("%s", runnerReport(r.opts.Environ, cfg.Implement.HerdrSplit))
 		}
-		r.turns = turns
-		r.report("%s", runnerReport(r.opts.Environ, cfg.Implement.HerdrSplit))
+		r.turns.SetReviewers(len(r.roles.Reviewers))
 	}
 
 	worker, err := r.opts.Harness(r.roles.Worker.Harness, harnessOptions(cfg, r.roles.Worker.Harness))
 	if err != nil {
 		return err
 	}
-	worker, err = r.wrapAdapter(worker, "worker", roleSignature(cfg, r.roles.Worker))
+	worker, err = r.wrapAdapter(worker, namer("worker"), roleSignature(cfg, r.roles.Worker))
 	if err != nil {
 		return err
 	}
@@ -823,7 +840,11 @@ func (r *runner) resolveAdapters(cfg config.Config) error {
 		if err != nil {
 			return err
 		}
-		adapter, err = r.wrapAdapter(adapter, fmt.Sprintf("reviewer-%d", i+1), roleSignature(cfg, role))
+		adapter, err = r.wrapAdapter(
+			adapter,
+			namer(fmt.Sprintf("reviewer-%d", i+1)),
+			roleSignature(cfg, role),
+		)
 		if err != nil {
 			return err
 		}
@@ -835,6 +856,22 @@ func (r *runner) resolveAdapters(cfg config.Config) error {
 		r.report("warning: permissions = yolo; the worker and reviewers skip harness permission checks")
 	}
 	return nil
+}
+
+// agentRole qualifies a sequential role with the run's phase so each phase's
+// agents get their own Herdr name.
+func (r *runner) agentRole(role string) string {
+	return phaseAgentRole(r.run.Phase, role)
+}
+
+// phaseAgentRole qualifies a role with a phase number.
+func phaseAgentRole(phase int, role string) string {
+	return fmt.Sprintf("%s-p%d", role, phase)
+}
+
+// finalAgentRole names a final gate role without a phase suffix.
+func finalAgentRole(role string) string {
+	return "final-" + role
 }
 
 // wrapAdapter sends an adapter's turns to a Herdr pane when the run uses the
@@ -1062,7 +1099,9 @@ func (r *runner) startPhase(ctx context.Context, phase change.Phase) error {
 		return err
 	}
 	r.beginPhase(phase)
-	return nil
+	// Resolve again after the phase moves so the adapters carry the new phase's
+	// agent names even when the lineup itself did not change.
+	return r.resolveAdapters(r.opts.Config)
 }
 
 // beginPhase moves the run to a phase without asking for a lineup.

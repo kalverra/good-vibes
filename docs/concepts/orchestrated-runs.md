@@ -265,8 +265,8 @@ and when one lane finishes the next pending phase in the group starts in the fre
 
 Lane workers follow the same loop as a sequential run. Their prompt marks the other phases in the group off-limits, the
 same way it marks later tasks. With one team there are no lanes, so the prompt has no such rule. Transcripts, verify
-logs, and feedback files use per-phase names, and Herdr agents add the phase to their role (`worker-p3`), so two lanes
-never share a pane or a file. A lane's checkpoints are private to that lane and live under
+logs, and feedback files use per-phase names, and Herdr agents carry the phase in their name (`<change>-worker-phase3`),
+so two lanes never share a pane or a file. A lane's checkpoints are private to that lane and live under
 `refs/good-vibes/<slug>/p<n>/`.
 
 If a lane stops, the other lanes finish their current task, save, and halt. The run stops with the first lane's reason.
@@ -350,8 +350,9 @@ good-vibes panel, turns on the Herdr runner, and uses plain output for the run. 
 without asking, and an edited mod is only a warning. See [run inside Herdr](../guides/herdr.md#set-up-the-desktop-app).
 
 Agents started by the Herdr runner carry `gv.run`, `gv.change`, `gv.role`, and, on a lane, `gv.team=p<n>` labels. The
-panel joins live app terminals to the run's roles through those labels rather than through agent names, whose hash
-changes with harness and model.
+panel joins live app terminals to the run's roles through those labels. Agent names are readable:
+`<change>-<role>-phase<n>`, with a numbered reviewer when the phase has more than one (`<change>-reviewer-1-phase2`),
+and `final-worker` or `final-reviewer` at the final gate.
 
 `implement.ui` chooses what the terminal shows around those turns:
 

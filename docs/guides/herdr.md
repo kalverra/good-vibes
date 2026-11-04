@@ -204,8 +204,11 @@ runs before the run and before a resume. It can set every phase's agents up fron
 boundaries without a prompt. Use `--pick-phases` for the interactive boundary picker, or `--no-pick` and
 `--worker`/`--reviewer` to skip the screen.
 
-Each agent is named for its role and run, for example `gv-w-3f2a1c` or `gv-r1-3f2a1c`. A phase that swaps a role's
-harness or model gets a new hash and a new agent, so the old conversation does not carry into the new one.
+Each agent is named for its change, role, and phase, for example `rate-limit-api-worker-phase1`,
+`rate-limit-api-reviewer-phase2`, or `rate-limit-api-reviewer-1-phase2` when the phase has more than one reviewer. The
+final gate drops the phase suffix: `rate-limit-api-final-worker` and `rate-limit-api-final-reviewer`. A run with no
+change slug falls back to `gv-worker-phase1`. A phase that swaps a role's harness or model keeps the same agent name;
+the runner stops the old agent and starts the new one under that name, so the old conversation does not carry over.
 
 The runner gives each live agent a session token and hands it back with every turn. A turn that passes the token back,
 such as a fix round within one task, reuses the agent and its conversation. A turn that starts a new session, such as
@@ -219,27 +222,28 @@ role's next turn starts a fresh agent with the design and handoff in its prompt.
 the run stopped is the exception: the resume settles it in its live agent.
 
 Each app agent also carries labels, which are what the panel joins on: `gv.run`, `gv.change`, `gv.role` with the base
-role (`worker`, `reviewer-1`), and `gv.team=p<n>` when it works a lane. The name is not the join key, because its hash
-changes with the harness and model. In the multiplexer, a lane's role keeps the phase suffix (`worker-p3`) so two lanes
-never share a pane.
+role (`worker`, `reviewer-1`), and `gv.team=p<n>` when it works a lane. The name also carries the change, role, and
+phase so a person can find an agent without cross-referencing labels. In the multiplexer, a lane's role keeps the phase
+suffix (`worker-p3`) so two lanes never share a pane.
 
 ### Find the agents
 
 In the desktop app, the run's agents are in its tab's agents list, and the panel names each one by role in its agent
-pills or rows. `hc ls` also lists them with their status, and `hc get gv-r1-3f2a1c --json` shows the terminal, its
-labels, and its status. Use the app to peek at or pin one.
+pills or rows. `hc ls` also lists them with their status, and `hc get rate-limit-api-reviewer-1-phase2 --json` shows the
+terminal, its labels, and its status. Use the app to peek at or pin one.
 
 In the multiplexer, ask Herdr for the agents in the session, then jump to one:
 
 ```sh
 herdr agent list
-herdr agent focus gv-r1-3f2a1c
+herdr agent focus rate-limit-api-reviewer-1-phase2
 ```
 
-A good-vibes agent name has three parts: `gv-`, then `w` for the worker or `rN` for reviewer N, then a short hash of the
-run id and the agent's harness and model. `gv-w-3f2a1c` is the worker and `gv-r2-3f2a1c` is the second reviewer of the
-same run. The stop reason names an agent the same way, so you can find or focus it by that name. Run `herdr agent` or
-`hc --help` for the full list of commands; Herdr owns them.
+A good-vibes agent name has three parts: the change slug, the role, and the phase. `rate-limit-api-worker-phase2` is the
+worker in phase 2, `rate-limit-api-reviewer-1-phase2` is the first of several reviewers, and
+`rate-limit-api-final-reviewer` is a final gate reviewer. A phase with one reviewer drops the number:
+`rate-limit-api-reviewer-phase2`. The stop reason names an agent the same way, so you can find or focus it by that name.
+Run `herdr agent` or `hc --help` for the full list of commands; Herdr owns them.
 
 ### When an agent blocks
 

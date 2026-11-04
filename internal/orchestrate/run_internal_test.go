@@ -1,6 +1,8 @@
 package orchestrate
 
 import (
+	"context"
+	"io"
 	"testing"
 	"time"
 
@@ -193,6 +195,60 @@ func TestLogWriterNarratesAndPublishesSession(t *testing.T) {
 		CostUSD:      0.002,
 		HasCost:      true,
 	}, events[4].Usage)
+}
+
+func TestAgentRoleAdvancesWithPhase(t *testing.T) {
+	t.Parallel()
+	r := &runner{run: &Run{Phase: 1}}
+
+	assert.Equal(t, "worker-p1", r.agentRole("worker"))
+	assert.Equal(t, "reviewer-1-p1", r.agentRole("reviewer-1"))
+
+	r.run.Phase = 2
+
+	assert.Equal(t, "worker-p2", r.agentRole("worker"), "a new phase gets a new agent name")
+	assert.Equal(t, "reviewer-2-p2", r.agentRole("reviewer-2"))
+}
+
+func TestFinalAgentRoleDropsPhase(t *testing.T) {
+	t.Parallel()
+	assert.Equal(t, "final-worker", finalAgentRole("worker"))
+	assert.Equal(t, "final-reviewer", finalAgentRole("reviewer"))
+	assert.Equal(t, "final-reviewer-2", finalAgentRole("reviewer-2"))
+}
+
+// nameOnlyAdapter is a harness adapter that only carries a name.
+type nameOnlyAdapter struct{}
+
+func (nameOnlyAdapter) Name() string { return "fake" }
+
+func (nameOnlyAdapter) Run(context.Context, harness.Request) (harness.Result, error) {
+	return harness.Result{}, nil
+}
+
+func TestResolveAdaptersNamesRolesByPhase(t *testing.T) {
+	t.Parallel()
+	var named []string
+	r := &runner{
+		roles: rolesForTest(),
+		run:   &Run{ID: "run-1", Phase: 2},
+		opts: Options{
+			Stdout: io.Discard,
+			Harness: func(string, harness.Options) (harness.Adapter, error) {
+				return nameOnlyAdapter{}, nil
+			},
+		},
+	}
+
+	err := r.resolveAdaptersWith(r.opts.Config, func(role string) string {
+		name := r.agentRole(role)
+		named = append(named, name)
+		return name
+	})
+	require.NoError(t, err)
+
+	assert.Equal(t, []string{"worker-p2", "reviewer-1-p2"}, named)
+	assert.Len(t, r.reviewers, 1)
 }
 
 func TestApplyRunRolesNewRunUsesPickedLineup(t *testing.T) {
