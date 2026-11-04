@@ -240,6 +240,9 @@ type laneRow struct {
 	taskText  string
 	round     int
 	maxRounds int
+	// verifyFails counts gate failures in a row; maxVerifyFails is their limit.
+	verifyFails    int
+	maxVerifyFails int
 }
 
 // inspectorLogLimit bounds each inspector buffer. Oldest entries are dropped
@@ -339,6 +342,9 @@ type dashModel struct {
 	round     int
 	maxRounds int
 	verify    string
+	// verifyFails counts gate failures in a row; maxVerifyFails is their limit.
+	verifyFails    int
+	maxVerifyFails int
 	// changesRequested marks a reviewer loopback so the pipeline can explain
 	// why the run is on a later round.
 	changesRequested bool

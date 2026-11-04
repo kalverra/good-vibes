@@ -480,7 +480,7 @@ func (c *command) openPreview(ctx context.Context, opts tui.PickOptions) (*tui.S
 // finalLineupFor resolves the final gate lineup for a style's roles. It
 // returns nil when neither final verify nor final reviewers are configured.
 func finalLineupFor(cfg config.Config, roles orchestrate.Roles) (*orchestrate.FinalLineup, error) {
-	if len(cfg.Implement.Final.Verify) == 0 && len(cfg.Implement.Final.Reviewers) == 0 {
+	if cfg.Implement.Final.Verify.Empty() && len(cfg.Implement.Final.Reviewers) == 0 {
 		return nil, nil
 	}
 	final, err := orchestrate.ResolveFinalRoles(cfg, roles)
@@ -500,26 +500,26 @@ func finalLineupFor(cfg config.Config, roles orchestrate.Roles) (*orchestrate.Fi
 func savedFinalLineup(
 	cfg config.Config,
 	run *orchestrate.Run,
-) (*orchestrate.FinalLineup, []string) {
+) (*orchestrate.FinalLineup, config.VerifyConfig) {
 	if run == nil {
-		return nil, nil
+		return nil, config.VerifyConfig{}
 	}
 	if run.Final == nil {
 		// A run saved before the gate existed resolves it from current config,
 		// the same way its resume will.
-		if len(cfg.Implement.Final.Verify) == 0 && len(cfg.Implement.Final.Reviewers) == 0 {
-			return nil, nil
+		if cfg.Implement.Final.Verify.Empty() && len(cfg.Implement.Final.Reviewers) == 0 {
+			return nil, config.VerifyConfig{}
 		}
 		last, err := orchestrate.ResolveRoles(cfg)
 		if err != nil {
-			return nil, nil
+			return nil, config.VerifyConfig{}
 		}
 		if run.Roles != nil {
 			last = *run.Roles
 		}
 		final, err := orchestrate.ResolveFinalRoles(cfg, last)
 		if err != nil {
-			return nil, nil
+			return nil, config.VerifyConfig{}
 		}
 		return &orchestrate.FinalLineup{
 			Worker:    final.Worker,
@@ -528,10 +528,10 @@ func savedFinalLineup(
 		}, cfg.Implement.Final.Verify
 	}
 	verify := run.Settings.FinalVerify
-	if verify == nil {
+	if verify.Empty() {
 		verify = cfg.Implement.Final.Verify
 	}
-	if len(verify) == 0 && len(run.Final.Reviewers) == 0 {
+	if verify.Empty() && len(run.Final.Reviewers) == 0 {
 		return nil, verify
 	}
 	final := run.Final.Clone()
@@ -1052,7 +1052,7 @@ func writeSavedRoster(w io.Writer, roster []orchestrate.PhaseLineup) {
 
 // writeFinalPlan prints the final gate lineup and the commands it runs. A nil
 // lineup means the gate is off, so it prints nothing.
-func writeFinalPlan(w io.Writer, final *orchestrate.FinalLineup, verify []string) {
+func writeFinalPlan(w io.Writer, final *orchestrate.FinalLineup, verify config.VerifyConfig) {
 	if final == nil {
 		return
 	}
@@ -1061,11 +1061,11 @@ func writeFinalPlan(w io.Writer, final *orchestrate.FinalLineup, verify []string
 		Reviewers: final.Reviewers,
 	}
 	writef(w, "final gate · %s\n", orchestrate.LineupSummary(lineup))
-	if len(verify) == 0 {
+	if verify.Empty() {
 		writef(w, "final verify none\n")
 		return
 	}
-	writef(w, "final verify %s\n", strings.Join(verify, "; "))
+	writef(w, "final verify %s\n", strings.Join(verify.Commands(), "; "))
 }
 
 // writeLandPlan prints what the run does when it ends.

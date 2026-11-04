@@ -58,7 +58,7 @@ Added the middleware.
 
 ## Final gate
 
-- Rounds used: 1
+- Rounds used: 1; verify failures: 0
 - Final verify: passed
 - Open blockers: none
 

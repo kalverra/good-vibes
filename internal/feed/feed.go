@@ -80,6 +80,9 @@ type Run struct {
 	TaskText       string  `json:"task_text"`
 	Round          int     `json:"round"`
 	MaxRounds      int     `json:"max_rounds"`
+	Attempt        int     `json:"attempt"`
+	VerifyFails    int     `json:"verify_fails"`
+	MaxVerifyFails int     `json:"max_verify_fails"`
 	Verify         string  `json:"verify"`
 	Review         *Review `json:"review"`
 	Started        string  `json:"started"`
@@ -108,21 +111,24 @@ type Run struct {
 // Lane is one phase's saved position in a parallel group. Worktree is empty
 // once the lane has landed, because landing removes its worktree.
 type Lane struct {
-	Number     int    `json:"number"`
-	Team       string `json:"team"`
-	Phase      int    `json:"phase"`
-	PhaseName  string `json:"phase_name"`
-	Task       int    `json:"task"`
-	TasksDone  int    `json:"tasks_done"`
-	TasksTotal int    `json:"tasks_total"`
-	TaskText   string `json:"task_text"`
-	Round      int    `json:"round"`
-	MaxRounds  int    `json:"max_rounds"`
-	Status     string `json:"status"`
-	Verify     string `json:"verify"`
-	Pending    string `json:"pending"`
-	Worktree   string `json:"worktree"`
-	Landed     bool   `json:"landed"`
+	Number         int    `json:"number"`
+	Team           string `json:"team"`
+	Phase          int    `json:"phase"`
+	PhaseName      string `json:"phase_name"`
+	Task           int    `json:"task"`
+	TasksDone      int    `json:"tasks_done"`
+	TasksTotal     int    `json:"tasks_total"`
+	TaskText       string `json:"task_text"`
+	Round          int    `json:"round"`
+	MaxRounds      int    `json:"max_rounds"`
+	Attempt        int    `json:"attempt"`
+	VerifyFails    int    `json:"verify_fails"`
+	MaxVerifyFails int    `json:"max_verify_fails"`
+	Status         string `json:"status"`
+	Verify         string `json:"verify"`
+	Pending        string `json:"pending"`
+	Worktree       string `json:"worktree"`
+	Landed         bool   `json:"landed"`
 	// Usage is the lane's active time, spend, and tokens. It is null when the
 	// lane has no checkpointed or in-flight work.
 	Usage *Usage `json:"usage,omitempty"`
@@ -428,6 +434,9 @@ func buildRun(
 		TaskText:       snapshot.TaskText,
 		Round:          snapshot.Round,
 		MaxRounds:      snapshot.MaxRounds,
+		Attempt:        snapshot.Attempt,
+		VerifyFails:    snapshot.VerifyFails,
+		MaxVerifyFails: snapshot.MaxVerifyFails,
 		Verify:         snapshot.Verify,
 		Started:        run.Started,
 		Updated:        run.Updated,
@@ -472,22 +481,26 @@ func buildLanes(
 	for i, saved := range run.Group.Lanes {
 		rollup := laneUsage(saved)
 		lane := Lane{
-			Number:   i + 1,
-			Team:     fmt.Sprintf("p%d", saved.Phase),
-			Phase:    saved.Phase,
-			Task:     saved.Task,
-			TaskText: saved.TaskText,
-			Round:    saved.Round,
-			Status:   saved.Status,
-			Verify:   saved.Verify,
-			Pending:  saved.Pending,
-			Landed:   i < run.Group.Landed,
-			Usage:    rollup.pointer(),
-			Roles:    withRoleUsage(phaseRoleEntries(cfg, run, saved.Phase), rollup.roles),
+			Number:         i + 1,
+			Team:           fmt.Sprintf("p%d", saved.Phase),
+			Phase:          saved.Phase,
+			Task:           saved.Task,
+			TaskText:       saved.TaskText,
+			Round:          saved.Round,
+			Attempt:        saved.Attempt,
+			VerifyFails:    saved.VerifyFails,
+			MaxVerifyFails: max(1, cfg.Implement.Verify.MaxFails),
+			Status:         saved.Status,
+			Verify:         saved.Verify,
+			Pending:        saved.Pending,
+			Landed:         i < run.Group.Landed,
+			Usage:          rollup.pointer(),
+			Roles:          withRoleUsage(phaseRoleEntries(cfg, run, saved.Phase), rollup.roles),
 		}
 		if seen, ok := watched[saved.Phase]; ok {
 			lane.PhaseName = seen.PhaseName
 			lane.MaxRounds = seen.MaxRounds
+			lane.MaxVerifyFails = seen.MaxVerifyFails
 			lane.TasksTotal = seen.TasksTotal
 			if seen.TaskText != "" {
 				lane.TaskText = seen.TaskText

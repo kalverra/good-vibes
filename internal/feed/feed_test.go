@@ -104,6 +104,9 @@ func TestBuildOneChangeAndBadSlug(t *testing.T) {
 	assert.Equal(t, "running-change", document.Changes[0].Slug)
 	require.NotNil(t, document.Changes[0].Run)
 	run := document.Changes[0].Run
+	assert.Equal(t, 2, run.VerifyFails)
+	assert.Equal(t, 3, run.Attempt)
+	assert.Equal(t, 5, run.MaxVerifyFails)
 	require.Len(t, run.Roles, 4)
 	require.Len(t, run.Lanes, 2)
 	lane := run.Lanes[0]
@@ -112,18 +115,21 @@ func TestBuildOneChangeAndBadSlug(t *testing.T) {
 	assert.Equal(t, "p2", lane.Roles[0].Team)
 	lane.Usage, lane.Review, lane.Roles = nil, nil, nil
 	assert.Equal(t, feed.Lane{
-		Number:     1,
-		Team:       "p2",
-		Phase:      2,
-		PhaseName:  "Phase 2: Store",
-		Task:       1,
-		TasksDone:  1,
-		TasksTotal: 2,
-		TaskText:   "Add the store",
-		Round:      2,
-		MaxRounds:  2,
-		Status:     "running",
-		Worktree:   filepath.Join(root, ".good-vibes", "worktrees", "running-change-p2"),
+		Number:         1,
+		Team:           "p2",
+		Phase:          2,
+		PhaseName:      "Phase 2: Store",
+		Task:           1,
+		TasksDone:      1,
+		TasksTotal:     2,
+		TaskText:       "Add the store",
+		Round:          2,
+		MaxRounds:      2,
+		Attempt:        3,
+		VerifyFails:    2,
+		MaxVerifyFails: 5,
+		Status:         "running",
+		Worktree:       filepath.Join(root, ".good-vibes", "worktrees", "running-change-p2"),
 	}, lane)
 	second := run.Lanes[1]
 	require.NotNil(t, second.Review)
@@ -132,18 +138,20 @@ func TestBuildOneChangeAndBadSlug(t *testing.T) {
 	assert.Equal(t, "p3", second.Roles[0].Team)
 	second.Usage, second.Review, second.Roles = nil, nil, nil
 	assert.Equal(t, feed.Lane{
-		Number:     2,
-		Team:       "p3",
-		Phase:      3,
-		PhaseName:  "Phase 3: API",
-		Task:       1,
-		TasksDone:  0,
-		TasksTotal: 1,
-		TaskText:   "Add the route",
-		Round:      1,
-		MaxRounds:  2,
-		Status:     "pending",
-		Worktree:   filepath.Join(root, ".good-vibes", "worktrees", "running-change-p3"),
+		Number:         2,
+		Team:           "p3",
+		Phase:          3,
+		PhaseName:      "Phase 3: API",
+		Task:           1,
+		TasksDone:      0,
+		TasksTotal:     1,
+		TaskText:       "Add the route",
+		Round:          1,
+		MaxRounds:      2,
+		Attempt:        1,
+		MaxVerifyFails: 5,
+		Status:         "pending",
+		Worktree:       filepath.Join(root, ".good-vibes", "worktrees", "running-change-p3"),
 	}, second)
 	assert.Empty(t, run.Lanes[0].Pending)
 	assert.False(t, run.Lanes[0].Landed)

@@ -280,6 +280,19 @@ func newRunProject(t *testing.T) (string, config.Config) {
 	return newRunProjectWithDesign(t, runDesign)
 }
 
+// gateConfig builds a gate whose checks run the given commands. The names stay
+// stable so tests can look for them in logs and feedback.
+func gateConfig(commands ...string) config.VerifyConfig {
+	cfg := config.VerifyConfig{MaxFails: 5, Parallel: true}
+	for i, command := range commands {
+		cfg.Checks = append(cfg.Checks, config.CheckConfig{
+			Name: fmt.Sprintf("check-%d", i+1),
+			Run:  command,
+		})
+	}
+	return cfg
+}
+
 // newRunProjectWithDesign creates a git project with the given design.
 func newRunProjectWithDesign(t *testing.T, design string) (string, config.Config) {
 	t.Helper()
@@ -472,8 +485,8 @@ func TestRunApprovesEveryTask(t *testing.T) {
 		names = append(names, entry.Name())
 	}
 	assert.Contains(t, names, "state.json")
-	assert.Contains(t, strings.Join(names, ","), "worker-p1-t1-r1.log")
-	assert.Contains(t, strings.Join(names, ","), "review-t1-r1-1.md")
+	assert.Contains(t, strings.Join(names, ","), "worker-p1-t1-a1.log")
+	assert.Contains(t, strings.Join(names, ","), "review-t1-a1-1.md")
 }
 
 // runLogNames lists the files in a run's folder.
@@ -510,10 +523,10 @@ func TestRunWithoutFinalSettingsSkipsFinalGate(t *testing.T) {
 	run, output, err := startRun(t, dir, cfg, fake, false)
 	require.NoError(t, err, output)
 	assert.Equal(t, orchestrate.Done, run.Status)
-	assert.Empty(t, cfg.Implement.Final.Verify)
+	assert.True(t, cfg.Implement.Final.Verify.Empty())
 	require.NotNil(t, run.Final, "the final worker is still resolved and saved")
 	assert.Equal(t, "fake", run.Final.Worker.Harness)
-	assert.NotContains(t, runLogNames(t, dir, run), "verify-final-r1.log")
+	assert.NotContains(t, runLogNames(t, dir, run), "verify-final-a1.log")
 	for _, checkpoint := range run.Checkpoints {
 		assert.False(t, checkpoint.Final, "no final checkpoint without final settings")
 	}
@@ -527,24 +540,24 @@ func TestRunWithoutFinalSettingsSkipsFinalGate(t *testing.T) {
 func TestRunFinalGateApprovesWhenVerifyPasses(t *testing.T) {
 	t.Parallel()
 	dir, cfg := newRunProject(t)
-	cfg.Implement.Final.Verify = []string{"true"}
+	cfg.Implement.Final.Verify = gateConfig("true")
 	fake := &fakeHarness{}
 
 	run, output, err := startRun(t, dir, cfg, fake, false)
 	require.NoError(t, err, output)
 	assert.Equal(t, orchestrate.Done, run.Status)
-	assert.Equal(t, []string{"true"}, run.Settings.FinalVerify)
+	assert.Equal(t, []string{"true"}, run.Settings.FinalVerify.Commands())
 	assert.Equal(t, 4, fake.workerCount(), "two tasks and two handoffs; no final worker turn")
 	for _, checkpoint := range run.Checkpoints {
 		assert.False(t, checkpoint.Final, "a passing final verify writes no final checkpoint")
 	}
-	assert.Contains(t, runLogNames(t, dir, run), "verify-final-r1.log")
+	assert.Contains(t, runLogNames(t, dir, run), "verify-final-a1.log")
 }
 
 func TestRunFinalGateFixRoundWritesFinalCheckpoint(t *testing.T) {
 	t.Parallel()
 	dir, cfg := newRunProject(t)
-	cfg.Implement.Final.Verify = []string{"test -f final-fixed"}
+	cfg.Implement.Final.Verify = gateConfig("test -f final-fixed")
 	cfg.Implement.Final.MaxRounds = 2
 	fake := &fakeHarness{}
 	fake.onWorker = func(_ *fakeHarness, req harness.Request) error {
@@ -564,8 +577,8 @@ func TestRunFinalGateFixRoundWritesFinalCheckpoint(t *testing.T) {
 	assert.True(t, last.Final)
 	assert.Equal(t, 0, last.Task)
 	assert.Equal(t, 2, last.Phase)
-	assert.Contains(t, runLogNames(t, dir, run), "verify-final-r1.log")
-	assert.Contains(t, runLogNames(t, dir, run), "verify-final-r2.log")
+	assert.Contains(t, runLogNames(t, dir, run), "verify-final-a1.log")
+	assert.Contains(t, runLogNames(t, dir, run), "verify-final-a2.log")
 
 	fake.mu.Lock()
 	defer fake.mu.Unlock()
@@ -579,36 +592,51 @@ func TestRunFinalGateFixRoundWritesFinalCheckpoint(t *testing.T) {
 	assert.Contains(t, finalPrompt, "test -f final-fixed")
 }
 
-func TestRunFinalGateStopsWhenRoundsRunOut(t *testing.T) {
+func TestRunFinalGateStopsWhenVerifyFailsRunOut(t *testing.T) {
 	t.Parallel()
 	dir, cfg := newRunProject(t)
-	cfg.Implement.Final.Verify = []string{"false"}
-	cfg.Implement.Final.MaxRounds = 2
+	cfg.Implement.Final.Verify = gateConfig("false")
+	cfg.Implement.Final.Verify.MaxFails = 2
 	fake := &fakeHarness{}
 
 	run, output, err := startRun(t, dir, cfg, fake, false)
 	require.ErrorIs(t, err, orchestrate.ErrStopped, output)
-	assert.Contains(t, err.Error(), "max rounds (2) reached in the final gate")
+	assert.Contains(t, err.Error(), "verify failed 3 times in a row for the final gate: check-1")
 	require.NotNil(t, run)
 	assert.Equal(t, orchestrate.Stopped, run.Status)
 	require.NotNil(t, run.Gate)
 	assert.Equal(t, orchestrate.GateStageFix, run.Gate.Stage)
-	assert.Equal(t, 2, run.Gate.Round)
+	assert.Equal(t, 3, run.Gate.VerifyFails)
 	assert.NotEmpty(t, run.Gate.Verify)
 	assert.Equal(t, 6, fake.workerCount(), "two tasks, two handoffs, and two final fix turns")
 	for _, checkpoint := range run.Checkpoints {
 		assert.False(t, checkpoint.Final)
 	}
 	names := runLogNames(t, dir, run)
-	assert.Contains(t, names, "verify-final-r1.log")
-	assert.Contains(t, names, "verify-final-r3.log")
+	assert.Contains(t, names, "verify-final-a1.log")
+	assert.Contains(t, names, "verify-final-a3.log")
+}
+
+func TestRunFinalGateStopsOnRepeatedVerifyFailure(t *testing.T) {
+	t.Parallel()
+	dir, cfg := newRunProject(t)
+	cfg.Implement.Final.Verify = gateConfig("false")
+	fake := &fakeHarness{}
+
+	run, output, err := startRun(t, dir, cfg, fake, false)
+	require.ErrorIs(t, err, orchestrate.ErrStopped, output)
+	assert.Contains(t, run.StopReason, "the same verify failure came back 3 times for the final gate: check-1")
+	require.NotNil(t, run.Gate)
+	assert.Equal(t, 3, run.Gate.VerifyFails)
+	assert.Equal(t, 3, run.Gate.Repeats)
+	assert.Equal(t, 6, fake.workerCount(), "two tasks, two handoffs, and two final fix turns")
 }
 
 func TestRunFinalGateResumesAtSavedFixWithFreshBudget(t *testing.T) {
 	t.Parallel()
 	dir, cfg := newRunProject(t)
-	cfg.Implement.Final.Verify = []string{"test -f final-fixed"}
-	cfg.Implement.Final.MaxRounds = 1
+	cfg.Implement.Final.Verify = gateConfig("test -f final-fixed")
+	cfg.Implement.Final.Verify.MaxFails = 1
 	fixed := false
 	worker := func(_ *fakeHarness, req harness.Request) error {
 		if !strings.Contains(req.Prompt, "# Fix the final gate") || !fixed {
@@ -622,10 +650,10 @@ func TestRunFinalGateResumesAtSavedFixWithFreshBudget(t *testing.T) {
 	require.ErrorIs(t, err, orchestrate.ErrStopped, output)
 	require.NotNil(t, run.Gate)
 	assert.Equal(t, orchestrate.GateStageFix, run.Gate.Stage)
-	assert.Equal(t, 1, run.Gate.Round)
+	assert.Equal(t, 2, run.Gate.VerifyFails)
 	assert.NotEmpty(t, run.Gate.Verify, "the saved stage carries the failed output")
 
-	// The saved round budget is spent, but a resume gets a fresh one and
+	// The saved failure budget is spent, but a resume gets a fresh one and
 	// continues the fix instead of repeating a task or the last handoff.
 	fixed = true
 	resuming := &fakeHarness{onWorker: worker}
@@ -644,8 +672,8 @@ func TestRunParallelGroupFinalGateResumesAtSavedStage(t *testing.T) {
 	t.Parallel()
 	dir, cfg := newRunProjectWithDesign(t, runParallelDesign)
 	cfg.Implement.Teams = 2
-	cfg.Implement.Final.Verify = []string{"test -f final-fixed"}
-	cfg.Implement.Final.MaxRounds = 1
+	cfg.Implement.Final.Verify = gateConfig("test -f final-fixed")
+	cfg.Implement.Final.Verify.MaxFails = 1
 	fixed := false
 	worker := func(_ *fakeHarness, req harness.Request) error {
 		if strings.Contains(req.Prompt, "# Fix the final gate") {
@@ -681,7 +709,7 @@ func TestRunParallelGroupFinalGateResumesAtSavedStage(t *testing.T) {
 func TestRunResumeKeepsSavedFinalVerify(t *testing.T) {
 	t.Parallel()
 	dir, cfg := newRunProject(t)
-	cfg.Implement.Final.Verify = []string{"true"}
+	cfg.Implement.Final.Verify = gateConfig("true")
 	failing := &fakeHarness{onWorker: func(*fakeHarness, harness.Request) error {
 		return errors.New("boom")
 	}}
@@ -689,14 +717,14 @@ func TestRunResumeKeepsSavedFinalVerify(t *testing.T) {
 	require.ErrorIs(t, err, orchestrate.ErrStopped, output)
 
 	// Config moved on, but the run keeps the commands it saved.
-	cfg.Implement.Final.Verify = []string{"false"}
+	cfg.Implement.Final.Verify = gateConfig("false")
 	resuming := &fakeHarness{}
 	run, output, err := startRun(t, dir, cfg, resuming, true)
 	require.NoError(t, err, output)
 	assert.Equal(t, orchestrate.Done, run.Status)
 	names := runLogNames(t, dir, run)
-	assert.Contains(t, names, "verify-final-r1.log")
-	assert.NotContains(t, names, "verify-final-r2.log")
+	assert.Contains(t, names, "verify-final-a1.log")
+	assert.NotContains(t, names, "verify-final-a2.log")
 }
 
 func TestRunFinalReviewApprovesWholeChange(t *testing.T) {
@@ -739,7 +767,7 @@ func TestRunFinalReviewApprovesWholeChange(t *testing.T) {
 func TestRunFinalReviewBlockerFixRound(t *testing.T) {
 	t.Parallel()
 	dir, cfg := newRunProject(t)
-	cfg.Implement.Final.Verify = []string{"true"}
+	cfg.Implement.Final.Verify = gateConfig("true")
 	cfg.Implement.Final.Reviewers = []string{"fake"}
 	finalReviews := 0
 	fake := &fakeHarness{}
@@ -765,10 +793,12 @@ func TestRunFinalReviewBlockerFixRound(t *testing.T) {
 	assert.True(t, run.Gate.Verdicts[0].Approved)
 	assert.Contains(t, run.Nits, "final review: rename the helper")
 	assert.Equal(t, 2, finalReviews, "the blocker round and the approving round")
+	assert.Equal(t, 1, run.Gate.Round, "the blocker spent one review round")
+	assert.Zero(t, run.Gate.VerifyFails, "a passing verify leaves no failure count")
 
 	names := runLogNames(t, dir, run)
-	assert.Contains(t, names, "verify-final-r1.log")
-	assert.Contains(t, names, "verify-final-r2.log", "verify runs again after the fix")
+	assert.Contains(t, names, "verify-final-a1.log")
+	assert.Contains(t, names, "verify-final-a2.log", "verify runs again after the fix")
 
 	last := run.Checkpoints[len(run.Checkpoints)-1]
 	assert.Equal(t, "final", last.Name)
@@ -853,7 +883,7 @@ func TestRunFinalReviewLargeDiffPointsAtFile(t *testing.T) {
 func TestRunSavesEditedFinalLineup(t *testing.T) {
 	t.Parallel()
 	dir, cfg := newRunProject(t)
-	cfg.Implement.Final.Verify = []string{"true"}
+	cfg.Implement.Final.Verify = gateConfig("true")
 	final := &orchestrate.FinalLineup{
 		Worker:    orchestrate.Role{Harness: "fake", Model: "edited-worker"},
 		Reviewers: []orchestrate.Role{{Harness: "fake", Model: "edited-reviewer"}},
@@ -870,7 +900,7 @@ func TestRunSavesEditedFinalLineup(t *testing.T) {
 func TestRunResumeSavesEditedFinalLineup(t *testing.T) {
 	t.Parallel()
 	dir, cfg := newRunProject(t)
-	cfg.Implement.Final.Verify = []string{"true"}
+	cfg.Implement.Final.Verify = gateConfig("true")
 	original := &orchestrate.FinalLineup{
 		Worker:    orchestrate.Role{Harness: "fake", Model: "original-worker"},
 		Reviewers: []orchestrate.Role{{Harness: "fake", Model: "original-reviewer"}},
@@ -1012,7 +1042,7 @@ func TestRunPhaseCadenceBlockerFixRound(t *testing.T) {
 	assert.Equal(t, "Fix phase 1 review findings: Phase 1: Storage", fix.Message)
 	assert.Equal(t, 1, fix.Phase)
 	assert.FileExists(t,
-		filepath.Join(dir, ".good-vibes", "runs", run.ID, "verify-p1-review-r2.log"),
+		filepath.Join(dir, ".good-vibes", "runs", run.ID, "verify-p1-review-a2.log"),
 		"the phase fix verify keeps its own log")
 }
 
@@ -1628,7 +1658,7 @@ func TestRunStopsAtMaxRounds(t *testing.T) {
 func TestRunVerifyFailureSendsFeedback(t *testing.T) {
 	t.Parallel()
 	dir, cfg := newRunProject(t)
-	cfg.Implement.Verify = []string{"test -f pass.txt"}
+	cfg.Implement.Verify = gateConfig("test -f pass.txt")
 	fake := &fakeHarness{}
 	fake.onWorker = func(f *fakeHarness, req harness.Request) error {
 		if strings.Contains(req.Prompt, "# Finish phase") || f.workerCount() < 2 {
@@ -1641,19 +1671,57 @@ func TestRunVerifyFailureSendsFeedback(t *testing.T) {
 	require.NoError(t, err, output)
 	assert.Equal(t, orchestrate.Done, run.Status)
 	assert.GreaterOrEqual(t, fake.workerCount(), 5)
-	require.True(t, strings.HasPrefix(fake.workerRequests[1].Prompt, "# Task 1:"), "task 1 got a verify fix round")
+	require.True(t, strings.HasPrefix(fake.workerRequests[1].Prompt, "# Fix task 1:"),
+		"the live session got the short gate-fix prompt")
+	assert.Contains(t, fake.workerRequests[1].Prompt, "Before you end your turn, re-run each failing check")
+	assert.NotContains(t, fake.workerRequests[1].Prompt, "## Phase 1:", "the short prompt skips the phase list")
 	assert.Empty(t, fake.workerRequests[0].Session)
 	assert.Equal(t, "worker-session", fake.workerRequests[1].Session, "a verify fix round keeps the task's session")
 
 	feedback := readDesign(
 		t,
-		filepath.Join(dir, ".good-vibes", "runs", run.ID, "verify-p1-t1-r1.log"),
+		filepath.Join(dir, ".good-vibes", "runs", run.ID, "verify-p1-t1-a1.log"),
 	)
 	assert.Contains(t, feedback, "$ test -f pass.txt")
 
 	stored, loadErr := orchestrate.NewStore(dir).Latest(runSlug)
 	require.NoError(t, loadErr)
 	assert.Equal(t, "passed", stored.Verify)
+
+	require.NotEmpty(t, fake.reviewerRequests)
+	foundSummary := false
+	for _, request := range fake.reviewerRequests {
+		assert.NotContains(t, request.Prompt, "# Verify gate", "reviewers do not get the raw log")
+		if strings.Contains(request.Prompt, "verify passed:") {
+			foundSummary = true
+		}
+	}
+	assert.True(t, foundSummary, "reviewers get the verify summary")
+}
+
+func TestRunVerifySkipsChecksWithNoMatchingChanges(t *testing.T) {
+	t.Parallel()
+	dir, cfg := newRunProject(t)
+	cfg.Implement.Verify = config.VerifyConfig{
+		MaxFails: 5,
+		Checks: []config.CheckConfig{
+			{Name: "go", Run: "false", Paths: []string{"**/*.go"}},
+			{Name: "always", Run: "true"},
+		},
+	}
+	fake := &fakeHarness{}
+
+	run, output, err := startRun(t, dir, cfg, fake, false)
+	require.NoError(t, err, output)
+	assert.Equal(t, orchestrate.Done, run.Status)
+	assert.Equal(t, "passed", run.Verify)
+
+	logBody := readDesign(
+		t,
+		filepath.Join(dir, ".good-vibes", "runs", run.ID, "verify-p1-t1-a1.log"),
+	)
+	assert.Contains(t, logBody, "### go (skipped)")
+	assert.Contains(t, logBody, "### always (passed")
 }
 
 func TestRunVerifyLogsAreNamedByStep(t *testing.T) {
@@ -1672,9 +1740,168 @@ func TestRunVerifyLogsAreNamedByStep(t *testing.T) {
 	for _, entry := range entries {
 		names[entry.Name()] = true
 	}
-	assert.True(t, names["verify-p1-t1-r1.log"], "the first task's verify log is kept")
-	assert.True(t, names["verify-p2-t3-r1.log"], "the next phase's verify log is kept")
-	assert.False(t, names["verify-r1.log"], "the unsuffixed name is gone")
+	assert.True(t, names["verify-p1-t1-a1.log"], "the first task's verify log is kept")
+	assert.True(t, names["verify-p2-t3-a1.log"], "the next phase's verify log is kept")
+	assert.False(t, names["verify-a1.log"], "the unsuffixed name is gone")
+}
+
+func TestRunGateFailuresDoNotSpendRounds(t *testing.T) {
+	t.Parallel()
+	dir, cfg := newRunProject(t)
+	cfg.Implement.MaxRounds = 1
+	cfg.Implement.Verify = gateConfig("test -f pass.txt")
+	turns := 0
+	fake := &fakeHarness{}
+	fake.onWorker = func(_ *fakeHarness, req harness.Request) error {
+		if strings.Contains(req.Prompt, "# Finish phase") {
+			return nil
+		}
+		turns++
+		if turns < 3 {
+			return nil
+		}
+		return fsx.WriteFile(filepath.Join(req.Dir, "pass.txt"), []byte("ok\n"))
+	}
+
+	run, output, err := startRun(t, dir, cfg, fake, false)
+	require.NoError(t, err, output)
+	assert.Equal(t, orchestrate.Done, run.Status)
+	assert.Equal(t, 1, run.Round, "two gate failures spend no review rounds")
+
+	names := runLogNames(t, dir, run)
+	for _, name := range []string{
+		"worker-p1-t1-a1.log", "worker-p1-t1-a2.log", "worker-p1-t1-a3.log",
+		"verify-p1-t1-a1.log", "verify-p1-t1-a2.log", "verify-p1-t1-a3.log",
+	} {
+		assert.Contains(t, names, name)
+	}
+
+	handoff := readDesign(t, filepath.Join(
+		runWorktree(t, dir), "changes", runSlug, "handoffs", "phase-1.md",
+	))
+	assert.Contains(t, handoff, "Rounds used: 1 of 1; verify failures: 2",
+		"the handoff keeps the phase's cumulative gate failures")
+}
+
+func TestRunReviewBlockerResetsVerifyFailures(t *testing.T) {
+	t.Parallel()
+	dir, cfg := newRunProject(t)
+	cfg.Implement.MaxRounds = 3
+	cfg.Implement.Verify = gateConfig("test -f pass.txt")
+	turns := 0
+	reviews := 0
+	blockedRound, blockedFails := 0, 0
+	fake := &fakeHarness{}
+	fake.onWorker = func(_ *fakeHarness, req harness.Request) error {
+		if strings.Contains(req.Prompt, "# Finish phase") {
+			return nil
+		}
+		turns++
+		if turns == 4 {
+			// The blocker's save has landed; the gate budget must be fresh
+			// before the next worker turn starts.
+			stored, err := orchestrate.NewStore(dir).Latest(runSlug)
+			if err != nil {
+				return err
+			}
+			blockedRound, blockedFails = stored.Round, stored.VerifyFails
+		}
+		if turns < 3 {
+			return nil
+		}
+		return fsx.WriteFile(filepath.Join(req.Dir, "pass.txt"), []byte("ok\n"))
+	}
+	fake.onReviewer = func(_ *fakeHarness, path string) error {
+		if !strings.Contains(path, "review-t1-") {
+			return nil
+		}
+		reviews++
+		if reviews == 1 {
+			return writeVerdict(path, "changes", "- blocker: try again")
+		}
+		return nil
+	}
+
+	run, output, err := startRun(t, dir, cfg, fake, false)
+	require.NoError(t, err, output)
+	assert.Equal(t, orchestrate.Done, run.Status)
+	assert.Equal(t, 2, reviews, "the blocker and the approving review")
+	assert.Equal(t, 2, blockedRound, "the blocker spent one review round")
+	assert.Equal(t, 0, blockedFails, "a review round gives the gate a fresh budget")
+
+	names := runLogNames(t, dir, run)
+	assert.Contains(t, names, "worker-p1-t1-a4.log")
+	assert.Contains(t, names, "verify-p1-t1-a4.log")
+}
+
+func TestRunStopsWhenVerifyFailsRunOut(t *testing.T) {
+	t.Parallel()
+	dir, cfg := newRunProject(t)
+	cfg.Implement.Verify = gateConfig("false")
+	cfg.Implement.Verify.MaxFails = 2
+	fake := &fakeHarness{}
+
+	run, output, err := startRun(t, dir, cfg, fake, false)
+	require.ErrorIs(t, err, orchestrate.ErrStopped, output)
+	assert.Contains(t, run.StopReason, "verify failed 3 times in a row for task 1: check-1")
+	assert.Equal(t, orchestrate.Stopped, run.Status)
+	assert.Equal(t, 1, run.Round, "gate failures spend no review rounds")
+	assert.Equal(t, 3, run.VerifyFails)
+	assert.Equal(t, 3, fake.workerCount(), "three worker turns, then the stop")
+
+	// A resume gets a fresh failure budget and continues the same task.
+	cfg.Implement.Verify = gateConfig("true")
+	resuming := &fakeHarness{}
+	run, output, err = startRun(t, dir, cfg, resuming, true)
+	require.NoError(t, err, output)
+	assert.Equal(t, orchestrate.Done, run.Status)
+	assert.Zero(t, run.VerifyFails)
+}
+
+func TestRunStopsOnRepeatedVerifyFailure(t *testing.T) {
+	t.Parallel()
+	dir, cfg := newRunProject(t)
+	cfg.Implement.Verify = gateConfig("false")
+	cfg.Implement.Verify.MaxFails = 5
+	fake := &fakeHarness{}
+
+	run, output, err := startRun(t, dir, cfg, fake, false)
+	require.ErrorIs(t, err, orchestrate.ErrStopped, output)
+	assert.Contains(t, run.StopReason, "the same verify failure came back 3 times for task 1: check-1")
+	assert.Equal(t, 3, run.VerifyFails)
+	assert.Equal(t, 3, run.Repeats)
+	assert.Equal(t, 3, fake.workerCount(), "the repeat stop beats the larger max_fails budget")
+}
+
+func TestRunPhaseFixStopsOnRepeatedVerifyFailure(t *testing.T) {
+	t.Parallel()
+	dir, cfg := newRunProject(t)
+	cfg.Implement.ReviewCadence = "phase"
+	cfg.Implement.MaxRounds = 3
+	cfg.Implement.Verify = gateConfig("test -f phase-ok")
+	fake := &fakeHarness{}
+	fake.onWorker = func(_ *fakeHarness, req harness.Request) error {
+		if strings.Contains(req.Prompt, "# Finish phase") {
+			return nil
+		}
+		if strings.HasPrefix(req.Prompt, "# Fix phase 1:") {
+			_ = os.Remove(filepath.Join(req.Dir, "phase-ok"))
+			return nil
+		}
+		return fsx.WriteFile(filepath.Join(req.Dir, "phase-ok"), []byte("ok\n"))
+	}
+	fake.onReviewer = func(_ *fakeHarness, path string) error {
+		if strings.Contains(path, "review-p1-") {
+			return writeVerdict(path, "changes", "- blocker: the phase leaves a gap")
+		}
+		return nil
+	}
+
+	run, output, err := startRun(t, dir, cfg, fake, false)
+	require.ErrorIs(t, err, orchestrate.ErrStopped, output)
+	assert.Contains(t, run.StopReason, "the same verify failure came back 3 times for phase 1")
+	assert.Equal(t, 2, run.Round, "the phase blocker spent one round")
+	assert.Equal(t, 3, run.VerifyFails)
 }
 
 func TestRunResetsTicksAndCommits(t *testing.T) {
@@ -2165,8 +2392,8 @@ func TestRunParallelGroupRunsLanesAtOnce(t *testing.T) {
 	}
 
 	runDir := filepath.Join(dir, ".good-vibes", "runs", run.ID)
-	assert.FileExists(t, filepath.Join(runDir, "worker-p1-t1-r1.log"))
-	assert.FileExists(t, filepath.Join(runDir, "worker-p2-t2-r1.log"))
+	assert.FileExists(t, filepath.Join(runDir, "worker-p1-t1-a1.log"))
+	assert.FileExists(t, filepath.Join(runDir, "worker-p2-t2-a1.log"))
 
 	var phaseOne, phaseTwo string
 	fake.mu.Lock()
@@ -2418,7 +2645,7 @@ func TestRunParallelGroupIntegratesCombinedVerifyFailure(t *testing.T) {
 	t.Parallel()
 	dir, cfg := newRunProjectWithDesign(t, runParallelDesign)
 	cfg.Implement.Teams = 2
-	cfg.Implement.Verify = []string{`test "$(ls lane-p*.txt 2>/dev/null | wc -l | tr -d ' ')" -le 1`}
+	cfg.Implement.Verify = gateConfig(`test "$(ls lane-p*.txt 2>/dev/null | wc -l | tr -d ' ')" -le 1`)
 	fake := &fakeHarness{skipWorkWrite: true}
 	var integrationPrompt string
 	fake.onWorker = func(_ *fakeHarness, req harness.Request) error {
@@ -2446,12 +2673,13 @@ func TestRunParallelGroupIntegratesCombinedVerifyFailure(t *testing.T) {
 	assert.Contains(t, integrationPrompt, "lane-p*.txt")
 }
 
-func TestRunParallelGroupResumesIntegrationAfterMaxRounds(t *testing.T) {
+func TestRunParallelGroupResumesIntegrationAfterVerifyFails(t *testing.T) {
 	t.Parallel()
 	dir, cfg := newRunProjectWithDesign(t, runConflictDesign)
 	cfg.Implement.Teams = 3
 	cfg.Implement.MaxRounds = 2
-	cfg.Implement.Verify = []string{`! grep -q '<<<<<<<' shared.txt`}
+	cfg.Implement.Verify = gateConfig(`! grep -q '<<<<<<<' shared.txt`)
+	cfg.Implement.Verify.MaxFails = 1
 	stuck := &fakeHarness{skipWorkWrite: true}
 	stuck.onWorker = func(_ *fakeHarness, req harness.Request) error {
 		if isIntegrationPrompt(req.Prompt) {
@@ -2464,7 +2692,8 @@ func TestRunParallelGroupResumesIntegrationAfterMaxRounds(t *testing.T) {
 	require.ErrorIs(t, err, orchestrate.ErrStopped, output)
 	require.NotNil(t, stopped.Group)
 	assert.True(t, stopped.Group.Integrating)
-	assert.Equal(t, 2, stopped.Group.Round)
+	assert.Equal(t, 1, stopped.Group.Round, "the conflict spent one integration round")
+	assert.Equal(t, 2, stopped.Group.VerifyFails)
 
 	fixing := &fakeHarness{skipWorkWrite: true}
 	fixing.onWorker = func(_ *fakeHarness, req harness.Request) error {
@@ -2507,12 +2736,13 @@ func conflictingLaneWork(req harness.Request) error {
 	)
 }
 
-func TestRunParallelGroupIntegrationStopsAtMaxRounds(t *testing.T) {
+func TestRunParallelGroupIntegrationStopsWhenVerifyFailsRunOut(t *testing.T) {
 	t.Parallel()
 	dir, cfg := newRunProjectWithDesign(t, runConflictDesign)
 	cfg.Implement.Teams = 3
 	cfg.Implement.MaxRounds = 2
-	cfg.Implement.Verify = []string{`! grep -q '<<<<<<<' shared.txt`}
+	cfg.Implement.Verify = gateConfig(`! grep -q '<<<<<<<' shared.txt`)
+	cfg.Implement.Verify.MaxFails = 2
 	fake := &fakeHarness{skipWorkWrite: true}
 	fake.onWorker = func(_ *fakeHarness, req harness.Request) error {
 		return conflictingLaneWork(req)
@@ -2520,10 +2750,10 @@ func TestRunParallelGroupIntegrationStopsAtMaxRounds(t *testing.T) {
 
 	run, output, err := startRun(t, dir, cfg, fake, false)
 	require.ErrorIs(t, err, orchestrate.ErrStopped, output)
-	assert.Contains(t, run.StopReason, "max rounds")
-	assert.Contains(t, run.StopReason, "surfaces")
+	assert.Contains(t, run.StopReason, "verify failed 3 times in a row for group \"surfaces\"")
 	require.NotNil(t, run.Group)
-	assert.Equal(t, 2, run.Group.Round)
+	assert.Equal(t, 1, run.Group.Round, "the conflict spent one round; verify failures spend none")
+	assert.Equal(t, 3, run.Group.VerifyFails)
 	assert.True(t, run.Group.Integrating)
 	require.NotNil(t, run.Group.Problem)
 	assert.Contains(t, run.Group.Problem.Conflicts, "shared.txt")
@@ -2536,6 +2766,27 @@ func TestRunParallelGroupIntegrationStopsAtMaxRounds(t *testing.T) {
 		"<<<<<<<",
 		"the conflicted tree waits in the run worktree for a resume",
 	)
+}
+
+func TestRunParallelGroupIntegrationStopsOnRepeatedVerifyFailure(t *testing.T) {
+	t.Parallel()
+	dir, cfg := newRunProjectWithDesign(t, runConflictDesign)
+	cfg.Implement.Teams = 3
+	cfg.Implement.MaxRounds = 2
+	cfg.Implement.Verify = gateConfig(`! grep -q '<<<<<<<' shared.txt`)
+	fake := &fakeHarness{skipWorkWrite: true}
+	fake.onWorker = func(_ *fakeHarness, req harness.Request) error {
+		return conflictingLaneWork(req)
+	}
+
+	run, output, err := startRun(t, dir, cfg, fake, false)
+	require.ErrorIs(t, err, orchestrate.ErrStopped, output)
+	assert.Contains(t, run.StopReason,
+		"the same verify failure came back 3 times for group \"surfaces\"")
+	require.NotNil(t, run.Group)
+	assert.Equal(t, 1, run.Group.Round)
+	assert.Equal(t, 3, run.Group.VerifyFails)
+	assert.Equal(t, 3, run.Group.Repeats)
 }
 
 // gitRun runs git in dir with fixed identity.
@@ -2704,7 +2955,7 @@ func TestRunReportsTranscriptWhenHarnessExits(t *testing.T) {
 	assert.Contains(
 		t,
 		run.StopReason,
-		filepath.Join(".good-vibes", "runs", run.ID, "worker-p1-t1-r1.log"),
+		filepath.Join(".good-vibes", "runs", run.ID, "worker-p1-t1-a1.log"),
 		"a failed turn names its transcript",
 	)
 }
@@ -3659,10 +3910,10 @@ func TestRunParallelGroupEarlyConflictThenCombinedVerifyFailure(t *testing.T) {
 	// One round per integration: a second integration in the group must get
 	// its own budget instead of inheriting the first one's spent rounds.
 	cfg.Implement.MaxRounds = 1
-	cfg.Implement.Verify = []string{
+	cfg.Implement.Verify = gateConfig(
 		`! grep -q '<<<<<<<' shared.txt 2>/dev/null`,
 		`test "$(ls lane-p*.txt 2>/dev/null | wc -l | tr -d ' ')" -le 2`,
-	}
+	)
 	fake := &fakeHarness{skipWorkWrite: true}
 	var conflictTurns, verifyTurns int
 	fake.onWorker = func(_ *fakeHarness, req harness.Request) error {
@@ -3785,7 +4036,7 @@ func TestRunParallelGroupReplaysLandingAfterCrash(t *testing.T) {
 	dir, cfg := newRunProjectWithDesign(t, runConflictDesign)
 	cfg.Implement.Teams = 3
 	cfg.Implement.MaxRounds = 1
-	cfg.Implement.Verify = []string{`! grep -q '<<<<<<<' shared.txt`}
+	cfg.Implement.Verify = gateConfig(`! grep -q '<<<<<<<' shared.txt`)
 	stuck := &fakeHarness{skipWorkWrite: true}
 	stuck.onWorker = func(_ *fakeHarness, req harness.Request) error { return conflictingLaneWork(req) }
 

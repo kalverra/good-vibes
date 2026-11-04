@@ -1,0 +1,202 @@
+package orchestrate
+
+import (
+	"testing"
+
+	"github.com/stretchr/testify/assert"
+	"github.com/stretchr/testify/require"
+
+	"github.com/kalverra/good-vibes/internal/config"
+)
+
+func TestChecksSectionListsConfiguredChecks(t *testing.T) {
+	t.Parallel()
+	section := checksSection(
+		[]string{"golangci-lint fmt"},
+		[]config.CheckConfig{
+			{
+				Name:  "lint",
+				Run:   "golangci-lint run ./...",
+				Quick: "golangci-lint run ./internal/tui/...",
+			},
+			{Name: "test", Run: "go test ./...", Quick: "go test ./internal/tui/"},
+			{Name: "docs", Run: "good-vibes docs lint"},
+		},
+		false,
+	)
+	assert.Contains(t, section, "## Checks")
+	assert.Contains(t, section,
+		"- lint: `golangci-lint run ./...` (quick: `golangci-lint run ./internal/tui/...`)")
+	assert.Contains(t, section, "- test: `go test ./...` (quick: `go test ./internal/tui/`)")
+	assert.Contains(t, section, "- docs: `good-vibes docs lint`\n")
+	assert.Contains(t, section, "It runs `golangci-lint fmt` first; you do not need to run it yourself.")
+	assert.NotContains(t, section, "Before you end your turn")
+}
+
+func TestChecksSectionNoChecks(t *testing.T) {
+	t.Parallel()
+	section := checksSection(nil, nil, false)
+	assert.Contains(t, section, "This project configures no checks. Run the tests for what you touch.")
+	assert.NotContains(t, section, "The binary runs these after your turn")
+}
+
+func TestChecksSectionDoesNotNameCommandsOutsideConfig(t *testing.T) {
+	t.Parallel()
+	section := checksSection(nil, []config.CheckConfig{{Name: "test", Run: "npm test"}}, false)
+	assert.Contains(t, section, "- test: `npm test`")
+	assert.NotContains(t, section, "go test")
+	assert.NotContains(t, section, "golangci")
+}
+
+func TestChecksSectionReRunRuleOnlyAfterGateFailure(t *testing.T) {
+	t.Parallel()
+	checks := []config.CheckConfig{{Name: "test", Run: "go test ./..."}}
+	passed := checksSection(nil, checks, false)
+	failed := checksSection(nil, checks, true)
+	assert.NotContains(t, passed, "Before you end your turn")
+	assert.Contains(t, failed, "Before you end your turn, re-run each failing check")
+	assert.Contains(t, failed, "(quick form if it covers your change) until it passes.")
+}
+
+func TestChecksSectionListsEveryFixCommand(t *testing.T) {
+	t.Parallel()
+	section := checksSection([]string{"gofmt -w .", "go mod tidy"}, nil, false)
+	assert.Contains(t, section, "It runs `gofmt -w .`, `go mod tidy` first; you do not need to run them yourself.")
+}
+
+func TestRenderGateFixIsShort(t *testing.T) {
+	t.Parallel()
+	prompt := renderGateFix(gateFixPrompt{
+		Global:   3,
+		Task:     taskOne(),
+		Feedback: "# Feedback for task 3\n\n## Verify failed\n\n### test failed: `go test ./...`\n",
+		Checks: checksSection(nil, []config.CheckConfig{
+			{Name: "test", Run: "go test ./...", Quick: "go test ./internal/tui/"},
+		}, true),
+		DesignPath: "changes/rate-limit-api/design.md",
+	})
+	assert.Contains(t, prompt, "# Fix task 3: First task")
+	assert.Contains(t, prompt, "- test: `go test ./...` (quick: `go test ./internal/tui/`)")
+	assert.Contains(t, prompt, "Before you end your turn, re-run each failing check")
+	assert.Contains(t, prompt, "## Feedback from the last attempt")
+	assert.Contains(t, prompt, "changes/rate-limit-api/design.md")
+	assert.NotContains(t, prompt, "## Phase")
+	assert.NotContains(t, prompt, "## Proposal")
+	assert.NotContains(t, prompt, "## Design")
+	assert.NotContains(t, prompt, "## Latest handoff")
+}
+
+func TestGateFixPromptEligibleOnlyForLiveSessionAfterGateFailure(t *testing.T) {
+	t.Parallel()
+	tests := []struct {
+		name    string
+		session string
+		verify  string
+		want    bool
+	}{
+		{name: "fresh session", verify: "failed: test", want: false},
+		{name: "live session, gate passed", session: "worker-session", verify: "passed", want: false},
+		{name: "live session, gate failed", session: "worker-session", verify: "failed: test", want: true},
+		{name: "live session, no verify yet", session: "worker-session", verify: "", want: false},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+			l := &lane{}
+			run := &Run{}
+			run.Cursor = Cursor{
+				Sessions: map[string]string{"worker": tt.session},
+				Verify:   tt.verify,
+			}
+			l.r = &runner{run: run}
+			assert.Equal(t, tt.want, l.gateFixEligible())
+		})
+	}
+}
+
+func TestReviewerPromptCarriesVerifySummary(t *testing.T) {
+	t.Parallel()
+	tmpl, _, err := loadPromptTemplate(reviewerTemplate, "", t.TempDir())
+	require.NoError(t, err)
+	summary := "verify passed: lint 4.2s, test 11.8s; skipped: docs (no matching files)"
+	reviewer, err := renderPrompt(tmpl, reviewerPrompt{
+		Slug:        "rate-limit-api",
+		Reviewer:    "claude:top",
+		Number:      1,
+		Task:        "First task",
+		Diff:        "+package main",
+		Verify:      summary,
+		Scope:       reviewScopeTask,
+		VerdictPath: "/tmp/review.md",
+	})
+	require.NoError(t, err)
+	assert.Contains(t, reviewer, "## Verify\n\n"+summary)
+	assert.NotContains(t, reviewer, "# Verify gate", "the raw log is gone")
+	assert.NotContains(t, reviewer, "```text")
+}
+
+func TestFinalReviewerPromptCarriesVerifySummary(t *testing.T) {
+	t.Parallel()
+	tmpl, _, err := loadPromptTemplate(finalReviewerTemplate, "", t.TempDir())
+	require.NoError(t, err)
+	summary := "verify passed: race 22.1s"
+	reviewer, err := renderPrompt(tmpl, finalReviewerPrompt{
+		Slug:        "rate-limit-api",
+		Reviewer:    "claude:top",
+		Number:      1,
+		Verify:      summary,
+		VerdictPath: "/tmp/final-review.md",
+	})
+	require.NoError(t, err)
+	assert.Contains(t, reviewer, "## Final verify\n\n"+summary)
+	assert.NotContains(t, reviewer, "# Verify gate")
+
+	skipped, err := renderPrompt(tmpl, finalReviewerPrompt{
+		Slug:          "rate-limit-api",
+		Reviewer:      "claude:top",
+		Number:        1,
+		VerifySkipped: true,
+		VerdictPath:   "/tmp/final-review.md",
+	})
+	require.NoError(t, err)
+	assert.Contains(t, skipped, "No final verify commands are configured for this project.")
+}
+
+func TestChecksSectionIsUsedByEveryWorkerPrompt(t *testing.T) {
+	t.Parallel()
+	checks := checksSection(nil, []config.CheckConfig{
+		{Name: "npm", Run: "npm test", Quick: "npm test -- --watch=false"},
+	}, false)
+
+	worker := renderWorker(workerPrompt{
+		Slug:       "rate-limit-api",
+		Phase:      phaseOne(),
+		Task:       taskOne(),
+		TaskIndex:  1,
+		Global:     1,
+		Checks:     checks,
+		DesignPath: "changes/rate-limit-api/design.md",
+	})
+	phaseFix := renderPhaseFix(phaseFixPrompt{
+		Slug:       "rate-limit-api",
+		Phase:      phaseOne(),
+		Checks:     checks,
+		DesignPath: "changes/rate-limit-api/design.md",
+	})
+	handoff := renderHandoff(handoffPrompt{
+		Slug:        "rate-limit-api",
+		Phase:       phaseOne(),
+		HandoffPath: "changes/rate-limit-api/handoffs/phase-1.md",
+		DesignPath:  "changes/rate-limit-api/design.md",
+		Checks:      checks,
+	})
+
+	for name, prompt := range map[string]string{
+		"worker":    worker,
+		"phase fix": phaseFix,
+		"handoff":   handoff,
+	} {
+		assert.Contains(t, prompt, "- npm: `npm test` (quick: `npm test -- --watch=false`)", name)
+		assert.NotContains(t, prompt, "go test", name)
+	}
+}

@@ -127,6 +127,7 @@ func (r *runner) startGroupState(ctx context.Context, group change.Group) error 
 			Phase:    phase.Number,
 			Task:     task,
 			Round:    1,
+			Budgets:  newBudgets(1),
 			TaskText: text,
 			Status:   LanePending,
 			Branch:   fmt.Sprintf("%s-p%d", r.run.Branch, phase.Number),
@@ -206,6 +207,7 @@ func (r *runner) prepareLanes(group change.Group) ([]*lane, error) {
 		if r.opts.Resume {
 			// A resume gets a fresh round budget, like the sequential loop.
 			saved.Round = 1
+			saved.resetGateFailures()
 		}
 		if saved.Sessions == nil {
 			saved.Sessions = map[string]string{}
@@ -376,9 +378,7 @@ func (r *runner) landGroup(
 					"write conflicted tree landing phase %d: %v", phase.Number, err,
 				))
 			}
-			if err := r.setIntegrationProblem(IntegrationProblem{
-				Conflicts: conflict.Conflicts,
-			}); err != nil {
+			if err := r.setConflictProblem(conflict.Conflicts); err != nil {
 				return false, err
 			}
 			if err := r.finishConflictIntegration(ctx, todo, group, index, phase); err != nil {

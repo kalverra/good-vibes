@@ -429,9 +429,16 @@ func TestImplementPrintFinalGate(t *testing.T) {
 	h.designedChange()
 	require.NoError(t, fsx.WriteFile(h.path("good-vibes.toml"), []byte(`
 [implement.final]
-verify = ["go test -race ./...", "go vet ./..."]
 reviewers = ["claude:top"]
 land = "merge"
+
+[[implement.final.verify.checks]]
+name = "race"
+run = "go test -race ./..."
+
+[[implement.final.verify.checks]]
+name = "vet"
+run = "go vet ./..."
 `)))
 
 	out := h.mustRun("implement", "rate-limit-api", "--style", "orchestrated", "--print")
@@ -455,7 +462,7 @@ func TestImplementPrintResumeFinalGate(t *testing.T) {
 		Reviewers: []orchestrate.Role{{Harness: "opencode", Tier: "top"}},
 		MaxRounds: 2,
 	}
-	run.Settings.FinalVerify = []string{"go test ./..."}
+	run.Settings.FinalVerify = config.VerifyConfig{Checks: []config.CheckConfig{{Name: "test", Run: "go test ./..."}}}
 	run.Settings.Land = config.LandCheckout
 	require.NoError(t, orchestrate.NewStore(h.dir).Save(run))
 
@@ -480,7 +487,7 @@ func TestStatusPrintsFinalGate(t *testing.T) {
 		Reviewers: []orchestrate.Role{{Harness: "opencode", Tier: "mid"}},
 		MaxRounds: 2,
 	}
-	run.Settings.FinalVerify = []string{"go test ./..."}
+	run.Settings.FinalVerify = config.VerifyConfig{Checks: []config.CheckConfig{{Name: "test", Run: "go test ./..."}}}
 	run.Gate = &orchestrate.GateState{Stage: orchestrate.GateStageFix, Round: 2}
 	store := orchestrate.NewStore(h.dir)
 	require.NoError(t, store.Save(run))
@@ -703,8 +710,11 @@ func TestImplementStartPreviewSeedsFinalGate(t *testing.T) {
 	h.designedChange()
 	require.NoError(t, fsx.WriteFile(h.path("good-vibes.toml"), []byte(`
 [implement.final]
-verify = ["go test -race ./..."]
 reviewers = ["claude:top"]
+
+[[implement.final.verify.checks]]
+name = "race"
+run = "go test -race ./..."
 `)))
 	var seen tui.PickOptions
 	h.preview = func(_ context.Context, opts tui.PickOptions) (*tui.Selection, error) {
@@ -741,7 +751,7 @@ func TestImplementResumePreviewSeedsSavedFinalGate(t *testing.T) {
 		Reviewers: []orchestrate.Role{{Harness: "opencode", Tier: "top"}},
 		MaxRounds: 2,
 	}
-	run.Settings.FinalVerify = []string{"go test ./..."}
+	run.Settings.FinalVerify = config.VerifyConfig{Checks: []config.CheckConfig{{Name: "test", Run: "go test ./..."}}}
 	require.NoError(t, orchestrate.NewStore(h.dir).Save(run))
 	var seen tui.PickOptions
 	h.preview = func(_ context.Context, opts tui.PickOptions) (*tui.Selection, error) {

@@ -66,6 +66,34 @@ func TestRenderRunning(t *testing.T) {
 	assert.NotContains(t, frame, "\x1b[")
 }
 
+func TestRenderVerifyFailures(t *testing.T) {
+	t.Parallel()
+	snapshot := testSnapshot()
+	snapshot.VerifyFails = 2
+	snapshot.MaxVerifyFails = 5
+
+	frame := Render(snapshot, 100, false)
+	assert.Contains(t, frame, "round     2/3  verify 2/5")
+}
+
+func TestRenderHidesZeroVerifyFailures(t *testing.T) {
+	t.Parallel()
+	frame := Render(testSnapshot(), 100, false)
+	assert.NotContains(t, frame, "verify  /", "a zero count shows no budget")
+}
+
+func TestRenderLaneVerifyFailures(t *testing.T) {
+	t.Parallel()
+	snapshot := testSnapshot()
+	snapshot.Lanes = []Lane{{
+		Number: 1, Phase: 1, PhaseName: "Phase 1: Storage", Task: 2, TasksTotal: 2,
+		Round: 1, MaxRounds: 3, VerifyFails: 2, MaxVerifyFails: 5, Status: "running",
+	}}
+
+	frame := Render(snapshot, 100, false)
+	assert.Contains(t, frame, "round 1/3  verify 2/5")
+}
+
 func TestRenderStoppedAndPending(t *testing.T) {
 	t.Parallel()
 	snapshot := testSnapshot()

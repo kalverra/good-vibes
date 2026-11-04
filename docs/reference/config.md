@@ -46,7 +46,7 @@ already uses the XDG path, and Windows uses `%AppData%\good-vibes\config.toml`.
 | `implement.profile` | `""` | Profile from `implement.profiles`; empty uses the plain run settings |
 | `implement.worker` | `mid` | Worker role |
 | `implement.reviewers` | `["top"]` | Reviewer roles; an empty list means verify only |
-| `implement.max_rounds` | `2` | Attempts at one task or phase review before the run stops |
+| `implement.max_rounds` | `2` | Reviewer rejections at one task or phase review before the run stops |
 | `implement.permissions` | `edit` | `edit` or `yolo` for the worker and reviewers |
 | `implement.reviewer_session` | `task` | `task` keeps a reviewer session for one task; `phase` keeps it for a whole phase |
 | `implement.review_cadence` | `phase` | `phase` reviews once per phase; `task` reviews after every task |
@@ -57,11 +57,15 @@ already uses the XDG path, and Windows uses `%AppData%\good-vibes\config.toml`.
 | `implement.herdr_split` | `right` | Direction for new agent panes in the multiplexer: `right` or `down`; unused by the desktop app |
 | `implement.call_timeout` | `30m` | Limit for one harness turn |
 | `implement.max_run_duration` | `0s` | Limit for a whole run; `0s` means none |
-| `implement.verify` | `[]` | Shell commands the binary runs after each worker turn |
-| `implement.final.verify` | `[]` | Shell commands the binary runs once on the whole change after the last handoff; empty and no final reviewers means no gate |
+| `implement.verify` | table | The gate the binary runs after each worker turn: `fix`, `checks`, `max_fails`, and `parallel` |
+| `implement.verify.fix` | `[]` | Commands that change files before the checks run; their exit status is logged, not gated |
+| `implement.verify.max_fails` | `5` | Gate failures in a row before the run stops; a third identical failure stops earlier |
+| `implement.verify.parallel` | `true` | Run independent checks at the same time |
+| `implement.verify.checks` | `[]` | Named checks, each with `name`, `run`, and optional `quick` and `paths` |
+| `implement.final.verify` | table | The gate that runs once on the whole change after the last handoff, with the same shape as `implement.verify`; empty and no final reviewers means no gate |
 | `implement.final.worker` | `""` | Final gate fix worker role; empty inherits the last phase's worker |
 | `implement.final.reviewers` | `[]` | Whole-change final reviewer roles; empty means no final review. Each inherits the final worker's harness |
-| `implement.final.max_rounds` | `0` | Fix rounds in the final gate; `0` inherits `implement.max_rounds` |
+| `implement.final.max_rounds` | `0` | Reviewer rejections in the final gate; `0` inherits `implement.max_rounds` |
 | `implement.final.land` | `ask` | What an approved run does when it ends: `ask`, `merge`, `checkout`, or `none` |
 | `implement.ignore_harnesses` | `[]` | Harnesses hidden from the picker and `models` |
 | `implement.review_context` | `[]` | Files whose contents the first turn of each reviewer conversation includes |
@@ -87,6 +91,9 @@ fail before any command runs.
 
 The old `implement.mode`, `implement.modes`, and `implement.worker_harness` keys are gone. A file that still sets one
 fails as an unknown setting. Use `implement.style`, `implement.profiles`, and `implement.worker` instead.
+
+`implement.verify` and `implement.final.verify` are now tables. An old string list such as `verify = ["go test ./..."]`
+fails with a message naming `[[implement.verify.checks]]`; move every command into a named check instead.
 
 ## Quality data
 
@@ -129,9 +136,12 @@ review_cadence = "task"
 review_context = ["docs/standards.md"]
 
 [implement.profiles.careful.final]
-verify = ["go test -race ./..."]
 reviewers = ["claude:top"]
 land = "merge"
+
+[[implement.profiles.careful.final.verify.checks]]
+name = "race"
+run = "go test -race ./..."
 ```
 
 A profile can set `worker`, `reviewers`, `max_rounds`, `reviewer_session`, `review_cadence`, `teams`, `review_context`,
@@ -156,22 +166,23 @@ the old boundary picker. `--print` shows the roster, final gate lineup, final ve
 `review_cadence = "phase"` (the default) runs verify after every task but sends reviewers the whole phase diff once,
 after the last task and before the handoff. `task` reviews after every task. A phase blocker starts a fix round with the
 findings and the phase task list; the fix is checked again against the whole phase diff and writes another checkpoint.
-Rounds count against `max_rounds`, and a stopped phase review resumes at its fix turn.
+Reviewer rejections count against `max_rounds`; gate failures count against `implement.verify.max_fails`, and a stopped
+phase review resumes at its fix turn.
 
 `teams` controls parallel groups. With `teams = 1` (the default) every phase runs in order in the run worktree, even
 when the design marks a group. With a higher value, phases that share a `Parallel:` name run at the same time, up to
 that many, each in its own lane worktree. `--teams` overrides the setting for one run, and a run saves its count so a
 resume keeps it even when config changes; pass `--teams` on the resume to pick a different count. Lanes land in design
 order when all of them finish; one checkpoint is written per phase, and verify runs once on the combined tree. A merge
-conflict or a failed combined verify stops the run. Verify commands must be safe to run in several worktrees at once.
-See [orchestrated runs](../concepts/orchestrated-runs.md#parallel-groups).
+conflict or a failed combined verify starts an integration round. Verify commands must be safe to run in several
+worktrees at once. See [orchestrated runs](../concepts/orchestrated-runs.md#parallel-groups).
 
 `reviewer_session = "task"` gives each task its own reviewer conversation under task cadence, shared across that task's
 rounds and cleared when the task is approved; `phase` reuses one conversation across every task in a phase. Phase
 cadence always uses one conversation per phase, whatever `reviewer_session` says. Worker conversations always last one
 task; there is no setting for them. The first turn of a worker or reviewer conversation inlines the design without its
 TODO and the forward-looking sections of the latest handoff. Later turns omit them and point at `design.md` on disk, so
-a continuing conversation carries only the new task, feedback, diff, and verify output. See
+a continuing conversation carries only the new task, feedback, diff, and verify summary. See
 [worker sessions and prompt context](../concepts/orchestrated-runs.md#worker-sessions-and-prompt-context). A
 `Docs: none (reason)` task needs no edits, so the binary approves it directly without a worker, verify, or review turn;
 it still ticks the box and writes the task checkpoint.
@@ -179,6 +190,53 @@ it still ticks the box and writes the task checkpoint.
 `permissions = "yolo"` skips the worker's and reviewers' harness permission checks and prints a warning; reviewers are
 still reset if they change the worktree. `call_timeout` bounds one turn and stops the run on expiry; `max_run_duration`
 bounds the whole run. Both stop resumably.
+
+### Verify gate
+
+`implement.verify` is the gate the binary runs after every worker turn. It has two steps. `fix` commands run first, in
+order. They may change files, and their exit status is logged but not gated: a formatter that exits non-zero on
+unfixable findings leaves those findings to the checks. `checks` run next. Each check is a named command, so the log,
+the worker feedback, and the reviewer summary can name every failure instead of showing one raw command.
+
+```toml
+[implement.verify]
+fix = ["golangci-lint fmt"]
+max_fails = 5
+parallel = true
+
+[[implement.verify.checks]]
+name = "lint"
+run = "golangci-lint run ./..."
+quick = "golangci-lint run ./path/to/pkg/..."
+paths = ["**/*.go", "go.mod", ".golangci.yaml"]
+
+[[implement.verify.checks]]
+name = "test"
+run = "go test ./..."
+quick = "go test ./path/to/pkg/"
+paths = ["**/*.go", "go.mod", "go.sum", "**/testdata/**"]
+```
+
+`name` and `run` are required. Names must be unique within a gate, and `max_fails` must be at least 1. `quick` is plain
+text shown to the worker as a fast form of the check; the binary never runs it. A worker prompt lists every configured
+check with its `quick` form and every `fix` command, and never names a command the config omits. After a gate failure
+the same section asks the worker to re-run each failing check until it passes. `paths` are
+[doublestar](https://github.com/bmatcuk/doublestar) patterns, for example `**/*.go` or `docs/**/*.md`. A check with
+`paths` is skipped when no file changed since the loop's review base matches one of its patterns. A check without
+`paths` always runs, and a failure to list the changed files runs every check rather than hiding one. The reviewer
+summary names skipped checks. Paths are optional, so leave them out for a check that depends on something the patterns
+cannot express.
+
+`parallel = true` runs independent checks at the same time, so one gate run reports every failure in about the time of
+the slowest check. Set it to `false` when two checks fight over a shared resource. A failed check does not cancel the
+others. A check that writes files still passes, but the binary warns and lists the paths; a command that changes files
+belongs in `fix`.
+
+The gate writes one log per run, `verify-<step>.log` in `.good-vibes/runs/<id>/`, with the fix output, every check's
+status and output, and any files a check changed. On failure the worker feedback keeps the tail of each failing check
+and points at the log for the rest. `max_fails` bounds gate failures in a row; three failures with the same fingerprint
+stop earlier, because that means the worker is stuck rather than slow. A review rejection resets the count, and a resume
+gives the task a fresh budget.
 
 ### Final gate
 
@@ -188,20 +246,33 @@ whole change. The gate is on when `final.verify` or `final.reviewers` is non-emp
 
 ```toml
 [implement.final]
-verify = ["go test -race ./..."]
 worker = "top"
 reviewers = ["claude:top"]
 max_rounds = 3
 land = "ask"
+
+[implement.final.verify]
+max_fails = 0
+parallel = true
+
+[[implement.final.verify.checks]]
+name = "race"
+run = "go test -race ./..."
+paths = ["**/*.go", "go.mod"]
 ```
 
-A failed final verify goes to the final worker with the failed output, every phase handoff, and, on the first turn, the
-proposal and design. Empty `final.worker` inherits the last phase's worker. `final.max_rounds` bounds fix turns and `0`
-inherits `implement.max_rounds`; when the budget runs out the run stops resumably. A gate that runs any fix round and
-then passes writes a `final` checkpoint under the last phase, with task `0`.
+`final.verify` has the same shape as `implement.verify`, including `fix`, `checks`, `max_fails`, and `parallel`. Its
+`max_fails = 0` inherits `implement.verify.max_fails`. A check with `paths` runs when a file changed since the run base
+matches it; an empty table with no checks and no final reviewers turns the gate off.
+
+A failed final verify goes to the final worker with the failing checks' feedback, every phase handoff, and, on the first
+turn, the proposal and design. Empty `final.worker` inherits the last phase's worker. `final.max_rounds` bounds review
+rejections and `0` inherits `implement.max_rounds`; verify failures use `final.verify.max_fails` instead, with the same
+early stop on three identical failures. When a budget runs out the run stops resumably. A gate that runs any fix round
+and then passes writes a `final` checkpoint under the last phase, with task `0`.
 
 After verify passes, each final reviewer gets the diff since the run base, every phase handoff, the proposal, the
-design, the final verify output, and the review context. The final review is not skipped for a diff that only touches
+design, the final verify summary, and the review context. The final review is not skipped for a diff that only touches
 tests and docs. A blocker starts a fix round: the final worker gets the blockers and every handoff, verify runs again,
 and the reviewers check the new whole-change diff. Nits are recorded in the run's open nits with a `final review:`
 prefix. A reviewer that edits the worktree is reset and stops the run. The full diff is written to
@@ -209,9 +280,9 @@ prefix. A reviewer that edits the worktree is reset and stops the run. The full 
 plus the file path.
 
 A profile can set `final.verify`, `final.worker`, `final.reviewers`, `final.max_rounds`, and `final.land`; keys it omits
-keep their plain value. The run saves the final worker, the final reviewers, the final verify commands, the landing
-choice, and the gate stage. A resume keeps them even when config changed, continues at the saved stage with the failed
-output or blockers, and gets a fresh fix budget without repeating the last handoff or a phase. See
+keep their plain value. The run saves the final worker, the final reviewers, the final gate config, the landing choice,
+and the gate stage. A resume keeps them even when config changed, continues at the saved stage with the failed output or
+blockers, and gets a fresh fix budget without repeating the last handoff or a phase. See
 [orchestrated runs](../concepts/orchestrated-runs.md#final-gate).
 
 `final.land` applies after an approved run ends. `ask` prompts on a terminal with `[m]erge`, `[c]heckout`, or `[l]ater`;

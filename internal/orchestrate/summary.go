@@ -247,14 +247,15 @@ func countCheckpointPrefix(checkpoints []Checkpoint, prefix string) int {
 	return count
 }
 
-// writeSummaryGate renders the gate's rounds, verify result, and blockers.
+// writeSummaryGate renders the gate's rounds, verify failures, verify result,
+// and blockers.
 func writeSummaryGate(b *strings.Builder, run *Run) {
 	b.WriteString("## Final gate\n\n")
 	if run.Gate == nil {
 		b.WriteString("The final gate did not run.\n\n")
 		return
 	}
-	fmt.Fprintf(b, "- Rounds used: %d\n", run.Gate.Round)
+	fmt.Fprintf(b, "- Rounds used: %d; verify failures: %d\n", run.Gate.Round, run.Gate.VerifyTotal)
 	fmt.Fprintf(b, "- Final verify: %s\n", summaryVerify(run))
 	if len(run.Gate.Blockers) == 0 {
 		b.WriteString("- Open blockers: none\n")
@@ -269,7 +270,7 @@ func writeSummaryGate(b *strings.Builder, run *Run) {
 
 // summaryVerify names the final verify result from the saved stage.
 func summaryVerify(run *Run) string {
-	if len(run.Settings.FinalVerify) == 0 {
+	if run.Settings.FinalVerify.Empty() {
 		return "no commands configured"
 	}
 	switch run.Gate.Stage {

@@ -5,6 +5,7 @@ import (
 	"strings"
 
 	"github.com/kalverra/good-vibes/internal/change"
+	"github.com/kalverra/good-vibes/internal/config"
 )
 
 // workerPrompt is the context for one worker turn.
@@ -18,7 +19,7 @@ type workerPrompt struct {
 	Design     string
 	Handoff    string
 	Feedback   string
-	Verify     []string
+	Checks     string
 	DesignPath string
 	// Siblings are the other phases in this phase's parallel group. Their
 	// tasks run elsewhere and are off-limits.
@@ -63,11 +64,11 @@ func renderWorker(p workerPrompt) string {
 	b.WriteString("- Do not commit, tag, or push. The binary records checkpoints and real commits.\n")
 	b.WriteString("- Do not run `good-vibes done`, `commit`, or `sign`.\n")
 	b.WriteString("- Do not reword a task. If the design is wrong, stop and say so.\n")
-	fmt.Fprintf(&b, "- %s\n", targetedTestsRule)
-	fmt.Fprintf(&b, "- %s\n", verifyRule("full verify", p.Verify))
 	fmt.Fprintf(&b, "- Write docs the task names under docs/.\n")
 	fmt.Fprintf(&b, "- Do not write the phase handoff; the phase end asks for it.\n")
 	fmt.Fprintf(&b, "- The design lives at %s.\n", p.DesignPath)
+
+	writeChecks(&b, p.Checks)
 
 	if strings.TrimSpace(p.Feedback) != "" {
 		b.WriteString("\n## Feedback from the last attempt\n\n")
@@ -81,22 +82,107 @@ func renderWorker(p workerPrompt) string {
 	return b.String()
 }
 
-// targetedTestsRule keeps a worker from running the suite the binary runs
-// right after the turn.
-const targetedTestsRule = "Run only the package tests you touch, for example `go test ./internal/tui/`. " +
-	"Do not run `go test ./...`, linters, or `good-vibes check`."
-
-// verifyRule tells a worker which commands the binary runs after its turn.
-// name is the verify's name in the sentence, for example "full verify".
-func verifyRule(name string, commands []string) string {
-	if len(commands) == 0 {
-		return fmt.Sprintf("The binary has no %s commands for this project.", name)
+// writeChecks appends a rendered checks section, or nothing when the prompt
+// carries none.
+func writeChecks(b *strings.Builder, checks string) {
+	checks = strings.TrimSpace(checks)
+	if checks == "" {
+		return
 	}
-	return fmt.Sprintf(
-		"The binary runs the %s (%s) right after your turn and sends you any failure.",
-		name,
-		strings.Join(commands, "; "),
-	)
+	b.WriteString("\n")
+	b.WriteString(checks)
+	b.WriteString("\n")
+}
+
+// checksSection tells a worker which commands the binary runs after its turn.
+// failed adds the re-run rule for a turn that follows a gate failure.
+func checksSection(fix []string, checks []config.CheckConfig, failed bool) string {
+	var b strings.Builder
+	b.WriteString("## Checks\n\n")
+	if len(checks) == 0 {
+		b.WriteString("This project configures no checks. Run the tests for what you touch.\n")
+	} else {
+		b.WriteString("The binary runs these after your turn, before any reviewer sees the code:\n\n")
+		for _, check := range checks {
+			fmt.Fprintf(&b, "- %s: `%s`", check.Name, check.Run)
+			if strings.TrimSpace(check.Quick) != "" {
+				fmt.Fprintf(&b, " (quick: `%s`)", check.Quick)
+			}
+			b.WriteString("\n")
+		}
+		b.WriteString("\n")
+	}
+	if len(fix) > 0 {
+		fmt.Fprintf(&b, "It runs %s first; you do not need to run %s yourself.\n",
+			commandList(fix), pronoun(len(fix)))
+	}
+	if len(checks) > 0 {
+		b.WriteString("Run the quick form of any check on what you touched, as often as you like. ")
+		b.WriteString("You do not need to run the full list yourself; the binary runs it once for everyone.\n")
+	}
+	if failed {
+		b.WriteString("\nBefore you end your turn, re-run each failing check ")
+		b.WriteString("(quick form if it covers your change) until it passes.\n")
+	}
+	return b.String()
+}
+
+// commandList quotes commands for a sentence.
+func commandList(commands []string) string {
+	quoted := make([]string, 0, len(commands))
+	for _, command := range commands {
+		quoted = append(quoted, "`"+command+"`")
+	}
+	return strings.Join(quoted, ", ")
+}
+
+// pronoun picks the pronoun for a command list.
+func pronoun(count int) string {
+	if count == 1 {
+		return "it"
+	}
+	return "them"
+}
+
+// gateFixPrompt is the short prompt for a worker whose live session already
+// holds the task and only the gate failed.
+type gateFixPrompt struct {
+	Global     int
+	Task       change.Task
+	Feedback   string
+	Checks     string
+	DesignPath string
+	Siblings   []change.Phase
+}
+
+// renderGateFix asks a live worker session to fix the gate's findings without
+// repeating the phase list or the design.
+func renderGateFix(p gateFixPrompt) string {
+	var b strings.Builder
+	fmt.Fprintf(&b, "# Fix task %d: %s\n\n", p.Global, p.Task.Text)
+	b.WriteString("The binary's gate failed after your last turn. Fix only what it reports; ")
+	b.WriteString("the worktree is the truth.\n\n")
+
+	b.WriteString("## Rules\n\n")
+	b.WriteString("- Fix the gate failure. Do not start, reword, or tick a task.\n")
+	if len(p.Siblings) > 0 {
+		fmt.Fprintf(&b, "- Phases %s are running in parallel elsewhere; their tasks are off-limits.\n",
+			parallelPhaseNames(p.Siblings))
+	}
+	b.WriteString("- Do not tick checkboxes in the design. The binary owns them and resets any you touch.\n")
+	b.WriteString("- Do not commit, tag, or push. The binary records checkpoints and real commits.\n")
+	b.WriteString("- Do not run `good-vibes done`, `commit`, or `sign`.\n")
+	b.WriteString("- Write docs the task names under docs/.\n")
+	fmt.Fprintf(&b, "- The design lives at %s.\n", p.DesignPath)
+
+	writeChecks(&b, p.Checks)
+
+	if strings.TrimSpace(p.Feedback) != "" {
+		b.WriteString("\n## Feedback from the last attempt\n\n")
+		b.WriteString(strings.TrimSpace(p.Feedback))
+		b.WriteString("\n")
+	}
+	return b.String()
 }
 
 // parallelPhaseNames names sibling phases in a worker rule.
@@ -125,7 +211,7 @@ type phaseFixPrompt struct {
 	Design     string
 	Handoff    string
 	Feedback   string
-	Verify     []string
+	Checks     string
 	DesignPath string
 	Siblings   []change.Phase
 }
@@ -156,11 +242,11 @@ func renderPhaseFix(p phaseFixPrompt) string {
 	b.WriteString("- Do not tick checkboxes in the design. The binary owns them and resets any you touch.\n")
 	b.WriteString("- Do not commit, tag, or push. The binary records checkpoints and real commits.\n")
 	b.WriteString("- Do not run `good-vibes done`, `commit`, or `sign`.\n")
-	fmt.Fprintf(&b, "- %s\n", targetedTestsRule)
-	fmt.Fprintf(&b, "- %s\n", verifyRule("full verify", p.Verify))
 	fmt.Fprintf(&b, "- Write docs the task names under docs/.\n")
 	fmt.Fprintf(&b, "- Do not write the phase handoff; the phase end asks for it.\n")
 	fmt.Fprintf(&b, "- The design lives at %s.\n", p.DesignPath)
+
+	writeChecks(&b, p.Checks)
 
 	if strings.TrimSpace(p.Feedback) != "" {
 		b.WriteString("\n## Findings from the phase review\n\n")
@@ -217,8 +303,8 @@ type integrationPrompt struct {
 	Proposal   string
 	Design     string
 	DesignPath string
-	// VerifyCommands are the commands the binary runs after the turn.
-	VerifyCommands []string
+	// Checks is the rendered checks section the binary runs after the turn.
+	Checks string
 }
 
 // The list helpers below build whole Markdown lines in Go, so the template
@@ -242,26 +328,17 @@ func (p integrationPrompt) ConflictList() string {
 	return strings.Join(lines, "\n")
 }
 
-// VerifyRule names the verify commands the binary runs after the turn.
-func (p integrationPrompt) VerifyRule() string {
-	return verifyRule("full verify", p.VerifyCommands)
-}
-
 // finalWorkerPrompt is the context for one final gate fix turn.
 type finalWorkerPrompt struct {
-	Slug           string
-	Verify         string
-	Blockers       []string
-	Handoffs       string
-	Proposal       string
-	Design         string
-	DesignPath     string
-	VerifyCommands []string
-}
-
-// VerifyRule names the final verify commands the binary runs after the turn.
-func (p finalWorkerPrompt) VerifyRule() string {
-	return verifyRule("final verify", p.VerifyCommands)
+	Slug       string
+	Verify     string
+	Blockers   []string
+	Handoffs   string
+	Proposal   string
+	Design     string
+	DesignPath string
+	// Checks is the rendered checks section the binary runs after the turn.
+	Checks string
 }
 
 // BlockerList is one bullet per final review blocker.
@@ -307,6 +384,8 @@ type handoffPrompt struct {
 	// Files are the paths changed since the phase began. The binary also
 	// writes them into the handoff, so the worker does not list them.
 	Files []string
+	// Checks is the rendered checks section the binary runs after the handoff.
+	Checks string
 }
 
 // renderHandoff asks the worker to write the phase handoff and correct the
@@ -333,6 +412,7 @@ func renderHandoff(p handoffPrompt) string {
 	b.WriteString("3. Do not commit, tag, push, or run `good-vibes done`.\n")
 	b.WriteString("4. Leave the worktree green.\n")
 
+	writeChecks(&b, p.Checks)
 	writeThisPhase(&b, p.Tasks, p.Files)
 	writeSection(&b, "Proposal", p.Proposal)
 	writeSection(&b, "Design", p.Design)

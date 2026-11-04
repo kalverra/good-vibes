@@ -74,6 +74,11 @@ func (m *dashModel) applyLane(event orchestrate.Event) {
 	if event.MaxRounds != 0 {
 		row.maxRounds = event.MaxRounds
 	}
+	// A passing gate sends zero, which clears the count.
+	row.verifyFails = event.VerifyFails
+	if event.MaxVerifyFails != 0 {
+		row.maxVerifyFails = event.MaxVerifyFails
+	}
 }
 
 // touchAgentEvent remembers when an agent was last heard from, so auto-follow
@@ -143,6 +148,11 @@ func (m *dashModel) applyPosition(event orchestrate.Event) {
 	}
 	if event.MaxRounds != 0 {
 		m.maxRounds = event.MaxRounds
+	}
+	// A passing gate sends zero, which clears the count.
+	m.verifyFails = event.VerifyFails
+	if event.MaxVerifyFails != 0 {
+		m.maxVerifyFails = event.MaxVerifyFails
 	}
 	if event.Plan != nil {
 		m.plan = event.Plan

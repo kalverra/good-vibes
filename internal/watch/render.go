@@ -56,7 +56,11 @@ func Render(s *Snapshot, width int, color bool) string {
 		task = strconv.Itoa(s.TasksDone)
 	}
 	line(&b, width, "task", task+"  "+s.TaskText)
-	line(&b, width, "round", fmt.Sprintf("%d/%d", s.Round, s.MaxRounds))
+	round := fmt.Sprintf("%d/%d", s.Round, s.MaxRounds)
+	if s.VerifyFails > 0 {
+		round += fmt.Sprintf("  verify %d/%d", s.VerifyFails, s.MaxVerifyFails)
+	}
+	line(&b, width, "round", round)
 	if s.Verify != "" {
 		verifyStyle := styleGreen
 		if strings.HasPrefix(s.Verify, "failed") {
@@ -82,6 +86,9 @@ func Render(s *Snapshot, width int, color bool) string {
 			round := ""
 			if lane.Round > 0 {
 				round = fmt.Sprintf("  round %d/%d", lane.Round, lane.MaxRounds)
+			}
+			if lane.VerifyFails > 0 {
+				round += fmt.Sprintf("  verify %d/%d", lane.VerifyFails, lane.MaxVerifyFails)
 			}
 			text := ""
 			if lane.TaskText != "" {

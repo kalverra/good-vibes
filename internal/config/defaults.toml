@@ -73,9 +73,31 @@ herdr_split = "right"
 call_timeout = "30m"
 # A whole run. "0s" means no limit.
 max_run_duration = "0s"
-# Commands the binary runs after each worker turn. The output goes back to the
-# worker on failure.
-verify = []
+# The gate the binary runs after each worker turn. fix commands run first and
+# may change files; their exit status is logged, not gated. Each check is one
+# named command; quick is a narrower form the worker may run itself, and paths
+# skips the check when no changed file matches one of its patterns.
+#
+# [implement.verify]
+# fix = ["golangci-lint fmt"]
+# max_fails = 5
+# parallel = true
+#
+# [[implement.verify.checks]]
+# name = "lint"
+# run = "golangci-lint run ./..."
+# quick = "golangci-lint run ./path/to/pkg/..."
+# paths = ["**/*.go", "go.mod"]
+#
+# [[implement.verify.checks]]
+# name = "test"
+# run = "go test ./..."
+# quick = "go test ./path/to/pkg/"
+# paths = ["**/*.go", "go.mod", "go.sum", "**/testdata/**"]
+
+[implement.verify]
+max_fails = 5
+parallel = true
 # Harnesses never to show in the picker, for example ["agy"]. Discovery still
 # probes them; the ignore list only hides choices.
 # ignore_harnesses = []
@@ -115,18 +137,31 @@ verify = []
 # final_reviewer = ""
 #
 # [implement.profiles.careful.final]
-# verify = ["go test -race ./..."]
 # worker = "top"
 # reviewers = ["top"]
 # max_rounds = 3
 # land = "ask"
+#
+# [[implement.profiles.careful.final.verify.checks]]
+# name = "race"
+# run = "go test -race ./..."
+# paths = ["**/*.go", "go.mod"]
 
 # The final gate runs once after the last phase's handoff. Empty verify commands
 # and no reviewers turn it off.
 [implement.final]
-# Commands the binary runs on the whole change after the last phase. The output
-# goes to the final worker on failure.
-verify = []
+# The gate that runs on the whole change after the last phase. It has the same
+# shape as implement.verify. A max_fails of 0 inherits implement.verify.max_fails.
+#
+# [implement.final.verify]
+# max_fails = 0
+# parallel = true
+#
+# [[implement.final.verify.checks]]
+# name = "race"
+# run = "go test -race ./..."
+# paths = ["**/*.go", "go.mod"]
+
 # Final worker role: harness, harness:tier, harness@model, or a bare tier on
 # default_harness. Empty inherits the last phase's worker.
 worker = ""
@@ -139,6 +174,10 @@ max_rounds = 0
 # What happens when an approved run ends: ask on a terminal, merge, check out
 # the branch, or none to leave the commit command for later.
 land = "ask"
+
+[implement.final.verify]
+max_fails = 0
+parallel = true
 
 # Per-harness settings. Tier names are abstract; map them to models here.
 # [harness.claude.tiers]

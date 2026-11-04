@@ -622,6 +622,9 @@ func TestConfigShow(t *testing.T) {
 
 	out = h.mustRun("config", "show", "--origin")
 	assert.Contains(t, out, `change.dir = "changes"`)
+	assert.Contains(t, out, `implement.verify.max_fails = 5`)
+	assert.Contains(t, out, `implement.verify.parallel = true`)
+	assert.Contains(t, out, `implement.final.verify.max_fails = 0`)
 	assert.Contains(t, out, "(project: good-vibes.toml)")
 	assert.Contains(t, out, "(default)")
 }

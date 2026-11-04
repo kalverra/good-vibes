@@ -300,6 +300,15 @@ export default class Panel extends View {
         ),
       );
     }
+    if (run.verify_fails > 0) {
+      pills.push(
+        pill(
+          t,
+          `verify ${run.verify_fails}${run.max_verify_fails ? `/${run.max_verify_fails}` : ""}`,
+          t.blocked,
+        ),
+      );
+    }
     if (run.verify) {
       pills.push(
         pill(
@@ -771,8 +780,18 @@ function usageTelemetry(usage, formatDuration) {
 }
 
 function roundLabel(entry) {
-  if (!entry?.round) return "";
-  return entry.max_rounds ? `r${entry.round}/${entry.max_rounds}` : `r${entry.round}`;
+  const parts = [];
+  if (entry?.round) {
+    parts.push(entry.max_rounds ? `r${entry.round}/${entry.max_rounds}` : `r${entry.round}`);
+  }
+  if (entry?.verify_fails > 0) {
+    parts.push(
+      entry.max_verify_fails
+        ? `verify ${entry.verify_fails}/${entry.max_verify_fails}`
+        : `verify ${entry.verify_fails}`,
+    );
+  }
+  return parts.join(" · ");
 }
 
 // phaseAgents lists the lineup slots for one phase's lane, or the whole run

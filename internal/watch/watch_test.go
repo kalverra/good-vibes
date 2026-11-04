@@ -161,6 +161,7 @@ func TestLoadStoppedAndDone(t *testing.T) {
 	run.Status = orchestrate.Stopped
 	run.StopReason = "worker is blocked"
 	run.Pending = "worker"
+	run.VerifyFails = 2
 	require.NoError(t, orchestrate.NewStore(dir).Save(run))
 
 	snapshot, err := Load(cfg, dir, testSlug, run.ID, 5)
@@ -168,6 +169,8 @@ func TestLoadStoppedAndDone(t *testing.T) {
 	assert.Equal(t, orchestrate.Stopped, snapshot.Status)
 	assert.Equal(t, "worker is blocked", snapshot.StopReason)
 	assert.Equal(t, "worker", snapshot.Pending)
+	assert.Equal(t, 2, snapshot.VerifyFails)
+	assert.Equal(t, 5, snapshot.MaxVerifyFails)
 	assert.Nil(t, snapshot.Review)
 	assert.Empty(t, snapshot.LogName)
 

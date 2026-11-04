@@ -1,10 +1,9 @@
 package orchestrate
 
 import (
-	"context"
 	"os"
 	"path/filepath"
-	"runtime"
+	"strings"
 	"testing"
 	"time"
 
@@ -14,6 +13,7 @@ import (
 	"github.com/kalverra/good-vibes/internal/change"
 	"github.com/kalverra/good-vibes/internal/config"
 	"github.com/kalverra/good-vibes/internal/fsx"
+	"github.com/kalverra/good-vibes/internal/gate"
 )
 
 func writeTestFile(t *testing.T, path, content string) string {
@@ -152,44 +152,60 @@ func TestRequireVerdictMissingIsBlocker(t *testing.T) {
 func TestMergeFeedback(t *testing.T) {
 	t.Parallel()
 	text := mergeFeedback(
-		"Add the table",
-		VerifyResult{Passed: false, Output: "go test failed", Failed: "go test"},
+		"task 1",
+		gate.Result{
+			Fixed: []string{"internal/x.go"},
+			Checks: []gate.CheckResult{
+				{
+					Name:    "test",
+					Command: "go test",
+					Status:  gate.Failed,
+					Output:  "go test failed",
+				},
+				{
+					Name:   "docs",
+					Status: gate.Skipped,
+				},
+			},
+		},
 		[]Verdict{
 			{Reviewer: "claude:top", Blockers: []string{"missing test"}, Nits: []string{"naming"}},
 		},
+		false,
 	)
-	assert.Contains(t, text, "Add the table")
+	assert.Contains(t, text, "# Feedback for task 1")
+	assert.NotContains(t, text, "Add the table")
 	assert.Contains(t, text, "## Verify failed")
+	assert.Contains(t, text, "### test failed: `go test`")
 	assert.Contains(t, text, "go test failed")
+	assert.Contains(t, text, "Skipped: docs (no matching files)")
+	assert.Contains(t, text, "Fix changed: internal/x.go")
+	assert.NotContains(t, text, "This is the same failure")
 	assert.Contains(t, text, "Reviewer 1: claude:top")
 	assert.Contains(t, text, "- blocker: missing test")
 	assert.Contains(t, text, "- nit: naming")
 }
 
-func TestVerifyLogName(t *testing.T) {
+func TestMergeFeedbackRepeatNote(t *testing.T) {
 	t.Parallel()
-	assert.Equal(t, "verify-p2-t5-r3.log", verifyLogName(2, 5, 3, reviewScopeTask))
-	assert.Equal(t, "verify-p2-review-r3.log", verifyLogName(2, 0, 3, reviewScopePhase))
+	failed := gate.Result{Checks: []gate.CheckResult{{
+		Name:    "test",
+		Command: "go test",
+		Status:  gate.Failed,
+		Output:  "go test failed",
+	}}}
+	text := mergeFeedback("task 2", failed, nil, true)
+	assert.Contains(t, text, "This is the same failure as your last attempt. Your last change did not fix it.")
+	assert.Less(t, strings.Index(text, "This is the same failure"), strings.Index(text, "### test failed"))
+
+	passed := mergeFeedback("task 2", gate.Result{}, nil, true)
+	assert.NotContains(t, passed, "This is the same failure")
 }
 
-func TestVerifyCommands(t *testing.T) {
+func TestVerifyLogName(t *testing.T) {
 	t.Parallel()
-	if runtime.GOOS == "windows" {
-		t.Skip("verify runs sh commands")
-	}
-	dir := t.TempDir()
-	result := verify(context.Background(), dir, nil)
-	assert.True(t, result.Passed)
-
-	result = verify(context.Background(), dir, []string{"true"})
-	assert.True(t, result.Passed)
-	assert.Contains(t, result.Output, "$ true")
-
-	result = verify(context.Background(), dir, []string{"echo hi", "false", "echo never"})
-	assert.False(t, result.Passed)
-	assert.Equal(t, "false", result.Failed)
-	assert.Contains(t, result.Output, "hi")
-	assert.NotContains(t, result.Output, "never")
+	assert.Equal(t, "verify-p2-t5-a3.log", verifyLogName(2, 5, 3, reviewScopeTask))
+	assert.Equal(t, "verify-p2-review-a3.log", verifyLogName(2, 0, 3, reviewScopePhase))
 }
 
 func TestShouldSkipReview(t *testing.T) {
@@ -277,28 +293,36 @@ func TestShouldSkipReview(t *testing.T) {
 func TestRenderWorkerAndReviewer(t *testing.T) {
 	t.Parallel()
 	worker := renderWorker(workerPrompt{
-		Slug:       "rate-limit-api",
-		Phase:      phaseOne(),
-		Task:       taskOne(),
-		TaskIndex:  1,
-		Global:     1,
-		Proposal:   "# Rate limit the API\n\n## Context\n\nTraffic spikes.\n",
-		Design:     "# Design\n\n## TODO\n",
-		Handoff:    "phase notes",
-		Feedback:   "fix the test",
-		Verify:     []string{"go test ./..."},
+		Slug:      "rate-limit-api",
+		Phase:     phaseOne(),
+		Task:      taskOne(),
+		TaskIndex: 1,
+		Global:    1,
+		Proposal:  "# Rate limit the API\n\n## Context\n\nTraffic spikes.\n",
+		Design:    "# Design\n\n## TODO\n",
+		Handoff:   "phase notes",
+		Feedback:  "fix the test",
+		Checks: checksSection(
+			[]string{"golangci-lint fmt"},
+			[]config.CheckConfig{{
+				Name:  "test",
+				Run:   "go test ./...",
+				Quick: "go test ./internal/tui/",
+			}},
+			false,
+		),
 		DesignPath: "changes/rate-limit-api/design.md",
 	})
 	assert.Contains(t, worker, "# Task 1: First task")
 	assert.Contains(t, worker, "Do not tick checkboxes")
 	assert.Contains(t, worker, "fix the test")
-	assert.Contains(t, worker, "go test ./...")
+	assert.Contains(t, worker, "- test: `go test ./...` (quick: `go test ./internal/tui/`)")
+	assert.Contains(t, worker, "It runs `golangci-lint fmt` first")
 	assert.Contains(t, worker, "changes/rate-limit-api/design.md")
 	assert.Contains(t, worker, "Traffic spikes.")
 	assert.Contains(t, worker, "phase notes")
-	assert.Contains(t, worker, "Run only the package tests you touch")
-	assert.Contains(t, worker, "`go test ./internal/tui/`")
-	assert.Contains(t, worker, "Do not run `go test ./...`, linters, or `good-vibes check`")
+	assert.NotContains(t, worker, "Run only the package tests you touch")
+	assert.NotContains(t, worker, "Do not run `go test ./...`, linters, or `good-vibes check`")
 	assert.NotContains(t, worker, "Run the tests yourself")
 
 	tmpl, _, err := loadPromptTemplate(reviewerTemplate, "", t.TempDir())
@@ -487,10 +511,14 @@ func TestRenderPhaseFixRules(t *testing.T) {
 		Phase:      phaseOne(),
 		Feedback:   "handle the empty key",
 		DesignPath: "changes/rate-limit-api/design.md",
+		Checks: checksSection(nil, []config.CheckConfig{
+			{Name: "test", Run: "go test ./..."},
+		}, false),
 	})
-	assert.Contains(t, prompt, "Run only the package tests you touch")
-	assert.Contains(t, prompt, "Do not run `go test ./...`, linters, or `good-vibes check`")
-	assert.NotContains(t, prompt, "Run the tests yourself")
+	assert.Contains(t, prompt, "- test: `go test ./...`")
+	assert.NotContains(t, prompt, "Run only the package tests you touch")
+	assert.NotContains(t, prompt, "Do not run `go test ./...`, linters, or `good-vibes check`")
+	assert.NotContains(t, prompt, "Before you end your turn")
 	assert.Contains(t, prompt, "handle the empty key")
 }
 

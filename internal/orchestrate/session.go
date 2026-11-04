@@ -11,14 +11,14 @@ import (
 	"github.com/kalverra/good-vibes/internal/harness"
 )
 
-// verifyLogName names a verify log by phase, task, and round. A phase fix
+// verifyLogName names a verify log by phase, task, and attempt. A phase fix
 // round has no task, so it uses "review" in the task slot. No step overwrites
 // another step's log.
-func verifyLogName(phase, task, round int, scope string) string {
+func verifyLogName(phase, task, attempt int, scope string) string {
 	if scope == reviewScopePhase {
-		return fmt.Sprintf("verify-p%d-review-r%d.log", phase, round)
+		return fmt.Sprintf("verify-p%d-review-a%d.log", phase, attempt)
 	}
-	return fmt.Sprintf("verify-p%d-t%d-r%d.log", phase, task, round)
+	return fmt.Sprintf("verify-p%d-t%d-a%d.log", phase, task, attempt)
 }
 
 // Review scopes tell a reviewer prompt what it covers.

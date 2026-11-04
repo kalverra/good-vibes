@@ -104,7 +104,7 @@ Name the rule in every finding.
 	require.NoError(t, err)
 	assert.NotContains(t, reviewer, "## Review standards")
 	assert.NotContains(t, reviewer, "Name the rule in every finding.")
-	assert.Contains(t, reviewer, "## Verify output")
+	assert.Contains(t, reviewer, "## Verify")
 	assert.Contains(t, reviewer, "## Verdict")
 
 	firstHandoff := handoffReviewPrompt{
@@ -279,11 +279,15 @@ func TestDefaultIntegrationTemplate(t *testing.T) {
 				{Number: 3, Name: "API"},
 			},
 		},
-		Phase:          change.Phase{Number: 3, Name: "API"},
-		Conflicts:      []string{"shared.txt", "docs/llms.txt"},
-		Handoffs:       "## Phase 2\n\nWork landed.",
-		DesignPath:     "/tmp/design.md",
-		VerifyCommands: []string{"go test ./..."},
+		Phase:      change.Phase{Number: 3, Name: "API"},
+		Conflicts:  []string{"shared.txt", "docs/llms.txt"},
+		Handoffs:   "## Phase 2\n\nWork landed.",
+		DesignPath: "/tmp/design.md",
+		Checks: checksSection(
+			[]string{"golangci-lint fmt"},
+			[]config.CheckConfig{{Name: "test", Run: "go test ./...", Quick: "go test ./pkg/"}},
+			false,
+		),
 	})
 	require.NoError(t, err)
 	assert.Contains(t, prompt, `Integrate the parallel group "surfaces"`)
@@ -291,11 +295,11 @@ func TestDefaultIntegrationTemplate(t *testing.T) {
 	assert.Contains(t, prompt, "- Phase 2: Storage\n- Phase 3: API\n")
 	assert.Contains(t, prompt, "- shared.txt\n- docs/llms.txt\n")
 	assert.Contains(t, prompt, "Work landed.")
-	assert.Contains(t, prompt, "- The binary runs the full verify (go test ./...) right after your turn and sends you "+
-		"any failure.\n- The design lives at /tmp/design.md.\n")
+	assert.Contains(t, prompt, "- The design lives at /tmp/design.md.\n")
+	assert.Contains(t, prompt, "- test: `go test ./...` (quick: `go test ./pkg/`)\n")
+	assert.Contains(t, prompt, "It runs `golangci-lint fmt` first")
+	assert.NotContains(t, prompt, "Run only the package tests you touch")
 	assert.NotContains(t, prompt, "Combined verify failed", "a conflict alone has no verify section")
-	assert.Contains(t, prompt, "Do not run `go test ./...`, linters,\n  or `good-vibes check`.")
-	assert.NotContains(t, prompt, "Run the tests yourself")
 }
 
 func TestDefaultFinalWorkerTemplateVerifyRules(t *testing.T) {
@@ -303,17 +307,23 @@ func TestDefaultFinalWorkerTemplateVerifyRules(t *testing.T) {
 	tmpl, _, err := loadPromptTemplate(finalWorkerTemplate, "", t.TempDir())
 	require.NoError(t, err)
 	prompt, err := renderPrompt(tmpl, finalWorkerPrompt{
-		Slug:           "rate-limit-api",
-		Blockers:       []string{"the seam is bypassed"},
-		DesignPath:     "/tmp/design.md",
-		VerifyCommands: []string{"make check"},
+		Slug:       "rate-limit-api",
+		Blockers:   []string{"the seam is bypassed"},
+		DesignPath: "/tmp/design.md",
+		Checks: checksSection(nil, []config.CheckConfig{
+			{Name: "race", Run: "go test -race ./..."},
+		}, false),
 	})
 	require.NoError(t, err)
-	assert.Contains(t, prompt, "Do not run `go test ./...`, linters,\n  or `good-vibes check`.")
-	assert.Contains(t, prompt, "- The binary runs the final verify (make check) right after your turn")
-	assert.NotContains(t, prompt, "Run the tests yourself")
+	assert.NotContains(t, prompt, "Run only the package tests you touch")
+	assert.Contains(t, prompt, "- race: `go test -race ./...`\n")
+	assert.NotContains(t, prompt, "Before you end your turn")
 
-	none, err := renderPrompt(tmpl, finalWorkerPrompt{Slug: "rate-limit-api", DesignPath: "/tmp/design.md"})
+	none, err := renderPrompt(tmpl, finalWorkerPrompt{
+		Slug:       "rate-limit-api",
+		DesignPath: "/tmp/design.md",
+		Checks:     checksSection(nil, nil, false),
+	})
 	require.NoError(t, err)
-	assert.Contains(t, none, "- The binary has no final verify commands for this project.")
+	assert.Contains(t, none, "This project configures no checks.")
 }

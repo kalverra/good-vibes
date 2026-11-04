@@ -10,13 +10,13 @@ import (
 	"io/fs"
 	"os"
 	"path/filepath"
-	"slices"
 	"sort"
 	"strings"
 	"time"
 
 	"github.com/kalverra/good-vibes/internal/config"
 	"github.com/kalverra/good-vibes/internal/fsx"
+	"github.com/kalverra/good-vibes/internal/gate"
 )
 
 // Run folder names and the state file inside one.
@@ -93,6 +93,69 @@ type Run struct {
 	CommitPer string `json:"commit_per,omitempty"`
 }
 
+// Budgets counts worker attempts and gate failures. Round and Attempt are
+// separate budgets: a reviewer rejection spends a round, a gate failure spends
+// an attempt and a failure. Embedding it keeps the JSON fields flat in every
+// state that tracks a loop.
+type Budgets struct {
+	// Attempt is the worker turn at the current task or phase review. It names
+	// the logs, so no step overwrites another step's transcript.
+	Attempt int `json:"attempt"`
+	// VerifyFails is how many gate failures in a row the loop has seen. A
+	// passing gate resets it.
+	VerifyFails int `json:"verify_fails"`
+	// VerifyTotal counts gate failures in this phase, including ones a later
+	// turn fixed. The handoff run log reports it.
+	VerifyTotal int `json:"verify_total,omitempty"`
+	// LastFailure is the fingerprint of the last failed gate run.
+	LastFailure string `json:"last_failure,omitempty"`
+	// Repeats counts failures in a row with the same fingerprint. The first
+	// failure in a series sets it to 1.
+	Repeats int `json:"repeats,omitempty"`
+}
+
+// newBudgets starts a loop at its first worker attempt.
+func newBudgets(attempt int) Budgets {
+	return Budgets{Attempt: attempt}
+}
+
+// nextReviewRound records a reviewer rejection. It spends a round and an
+// attempt and gives the gate a fresh failure budget.
+func (b *Budgets) nextReviewRound() {
+	b.Attempt++
+	b.clearGateFailures()
+}
+
+// nextGateAttempt records a gate failure. It spends an attempt and updates the
+// repeat count from the result's fingerprint.
+func (b *Budgets) nextGateAttempt(result gate.Result) {
+	b.Attempt++
+	b.VerifyFails++
+	b.VerifyTotal++
+	fingerprint := result.Fingerprint()
+	if fingerprint != "" && fingerprint == b.LastFailure {
+		b.Repeats++
+	} else {
+		b.Repeats = 1
+	}
+	b.LastFailure = fingerprint
+}
+
+// clearGateFailures resets the failure series after a passing gate or a
+// reviewer rejection.
+func (b *Budgets) clearGateFailures() {
+	b.VerifyFails = 0
+	b.LastFailure = ""
+	b.Repeats = 0
+}
+
+// resetGateFailures gives a resumed loop a fresh failure budget while keeping
+// the attempt number, so a later turn does not overwrite an earlier log.
+func (b *Budgets) resetGateFailures() {
+	b.VerifyFails = 0
+	b.Repeats = 0
+}
+
 // Cursor is one lane's saved position and conversations. The run record
 // embeds the sequential lane's cursor, so its JSON fields stay flat, and each
 // group lane owns its own.
@@ -103,8 +166,11 @@ type Cursor struct {
 	// TaskText is the normalized text the task had when the lane started it. A
 	// changed text stops the run instead of ticking a moving target.
 	TaskText string `json:"task_text,omitempty"`
-	// Round counts attempts at the current task or phase review, starting at 1.
+	// Round counts reviewer rejections at the current task or phase review,
+	// starting at 1. A gate failure does not spend a round.
 	Round int `json:"round"`
+	// Budgets counts worker attempts and gate failures.
+	Budgets
 	// PhaseReview is true while a phase review blocker waits for its fix turn.
 	// A resume starts at that fix turn instead of repeating a task.
 	PhaseReview bool `json:"phase_review,omitempty"`
@@ -134,6 +200,12 @@ func (c *Cursor) clearWorkerReviewerSessions() {
 			delete(c.Sessions, key)
 		}
 	}
+}
+
+// nextReviewRound records a reviewer rejection at this cursor.
+func (c *Cursor) nextReviewRound() {
+	c.Round++
+	c.Budgets.nextReviewRound()
 }
 
 // UsageTotals is active time, spend, and token use for some slice of a run. The
@@ -167,9 +239,9 @@ type RunSettings struct {
 	ReviewCadence   string              `json:"review_cadence,omitempty"`
 	ReviewContext   []string            `json:"review_context,omitempty"`
 	Prompts         config.PromptConfig `json:"prompts"`
-	// FinalVerify are the commands the final gate runs. A resume keeps them
-	// even when config changed since the run started.
-	FinalVerify []string `json:"final_verify,omitempty"`
+	// FinalVerify is the gate the final run executes. A resume keeps it even
+	// when config changed since the run started.
+	FinalVerify config.VerifyConfig `json:"final_verify"`
 	// Land is what the run does when it ends: ask, merge, checkout, or none.
 	// A resume keeps it even when config changed.
 	Land string `json:"land,omitempty"`
@@ -217,7 +289,7 @@ func settingsFromConfig(cfg config.Config) RunSettings {
 		ReviewCadence:   cfg.Implement.ReviewCadence,
 		ReviewContext:   append([]string(nil), cfg.Implement.ReviewContext...),
 		Prompts:         cfg.Implement.Prompts,
-		FinalVerify:     slices.Clone(cfg.Implement.Final.Verify),
+		FinalVerify:     cfg.Implement.Final.Verify.Clone(),
 		Land:            cfg.Implement.Final.Land,
 		Teams:           cfg.Implement.Teams,
 	}
@@ -235,10 +307,7 @@ func applyRunSettings(cfg *config.Config, settings RunSettings) {
 	}
 	cfg.Implement.ReviewContext = append([]string(nil), settings.ReviewContext...)
 	cfg.Implement.Prompts = settings.Prompts
-	// A run saved before final verify existed keeps its config value.
-	if settings.FinalVerify != nil {
-		cfg.Implement.Final.Verify = slices.Clone(settings.FinalVerify)
-	}
+	cfg.Implement.Final.Verify = settings.FinalVerify.Clone()
 	// A run saved before final land existed keeps its config value.
 	if settings.Land != "" {
 		cfg.Implement.Final.Land = settings.Land
@@ -260,8 +329,10 @@ type GroupState struct {
 	Lanes []LaneState `json:"lanes"`
 	// Landed is how many lanes are merged into the run worktree.
 	Landed int `json:"landed"`
-	// Round counts integration attempts for a conflict or failed verify.
+	// Round counts integration rounds for a conflict or a reviewer rejection.
 	Round int `json:"round"`
+	// Budgets counts integration worker attempts and gate failures.
+	Budgets
 	// Integrating is true while a conflict or combined verify failure waits
 	// for an integration turn. A resume continues the saved round instead of
 	// landing the group again.
@@ -269,6 +340,13 @@ type GroupState struct {
 	// Problem is what the first integration turn must fix. It is saved so a
 	// resume carries the same conflict files or verify output.
 	Problem *IntegrationProblem `json:"problem,omitempty"`
+}
+
+// nextReviewRound records an integration round spent on a conflict or a
+// reviewer rejection.
+func (g *GroupState) nextReviewRound() {
+	g.Round++
+	g.Budgets.nextReviewRound()
 }
 
 // Gate stages. A run resumes the stage it saved, with a fresh round budget.
@@ -284,14 +362,23 @@ const (
 type GateState struct {
 	// Stage is verify, fix, review, or approved.
 	Stage string `json:"stage"`
-	// Round counts fix turns used in this invocation. A resume resets it.
+	// Round counts review rejections and fix turns spent on them. A resume
+	// resets it.
 	Round int `json:"round"`
+	// Budgets counts final gate worker attempts and verify failures.
+	Budgets
 	// Verify is the last failed final verify output.
 	Verify string `json:"verify,omitempty"`
 	// Blockers are the last final review's blockers.
 	Blockers []string `json:"blockers,omitempty"`
 	// Verdicts are the last final review's results.
 	Verdicts []GateVerdict `json:"verdicts,omitempty"`
+}
+
+// nextReviewRound records a final review rejection.
+func (g *GateState) nextReviewRound() {
+	g.Round++
+	g.Budgets.nextReviewRound()
 }
 
 // GateVerdict is one final reviewer's saved result.
@@ -446,6 +533,7 @@ func (s *Store) New(slug, profile string, now time.Time) (*Run, error) {
 		Started: now.UTC().Format(time.RFC3339),
 		Updated: now.UTC().Format(time.RFC3339),
 		Phase:   1, Task: 1, Round: 1, Sessions: map[string]string{},
+		Budgets: newBudgets(1),
 	}
 	if err := s.Save(run); err != nil {
 		return nil, err

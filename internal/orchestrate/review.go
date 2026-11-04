@@ -10,6 +10,7 @@ import (
 	"gopkg.in/yaml.v3"
 
 	"github.com/kalverra/good-vibes/internal/frontmatter"
+	"github.com/kalverra/good-vibes/internal/gate"
 )
 
 // Verdict is one reviewer's answer, read from its verdict file.
@@ -132,14 +133,19 @@ func trimLabel(line, label string) string {
 }
 
 // mergeFeedback writes the worker's next prompt feedback from verification and
-// review. It is also the file the worker can read directly.
-func mergeFeedback(task string, verification VerifyResult, verdicts []Verdict) string {
+// review. It is also the file the worker can read directly. label names the
+// task, phase, or integration, and repeated adds the note for a failure that
+// came back unchanged.
+func mergeFeedback(label string, verification gate.Result, verdicts []Verdict, repeated bool) string {
 	var b strings.Builder
-	fmt.Fprintf(&b, "# Feedback for %s\n", task)
-	if !verification.Passed {
-		b.WriteString("\n## Verify failed\n\n```text\n")
-		b.WriteString(strings.TrimSpace(verification.Output))
-		b.WriteString("\n```\n")
+	fmt.Fprintf(&b, "# Feedback for %s\n", label)
+	if !verification.Passed() {
+		b.WriteString("\n## Verify failed\n\n")
+		if repeated {
+			b.WriteString("This is the same failure as your last attempt. Your last change did not fix it.\n\n")
+		}
+		b.WriteString(verification.Feedback(0))
+		writeFeedbackExtras(&b, verification)
 	}
 	if len(verdicts) > 0 {
 		b.WriteString("\n## Review\n")
@@ -157,6 +163,21 @@ func mergeFeedback(task string, verification VerifyResult, verdicts []Verdict) s
 		}
 	}
 	return strings.TrimSpace(b.String()) + "\n"
+}
+
+// writeFeedbackExtras adds the one-line notes for skipped checks and files the
+// fix step changed.
+func writeFeedbackExtras(b *strings.Builder, verification gate.Result) {
+	if skipped := verification.Skipped(); len(skipped) > 0 {
+		names := make([]string, 0, len(skipped))
+		for _, check := range skipped {
+			names = append(names, check.Name+" (no matching files)")
+		}
+		fmt.Fprintf(b, "\nSkipped: %s\n", strings.Join(names, ", "))
+	}
+	if len(verification.Fixed) > 0 {
+		fmt.Fprintf(b, "\nFix changed: %s\n", strings.Join(verification.Fixed, ", "))
+	}
 }
 
 // blockers counts the findings that must be fixed.

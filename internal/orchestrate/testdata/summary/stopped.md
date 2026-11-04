@@ -62,7 +62,7 @@ _No handoff was written for this phase._
 
 ## Final gate
 
-- Rounds used: 2
+- Rounds used: 2; verify failures: 0
 - Final verify: failed
 - Open blockers:
   - phase 2 bypasses the seam

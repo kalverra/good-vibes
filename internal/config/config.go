@@ -6,6 +6,7 @@ package config
 import (
 	"bytes"
 	_ "embed"
+	"encoding/json"
 	"errors"
 	"fmt"
 	"io/fs"
@@ -18,6 +19,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/bmatcuk/doublestar/v4"
 	"github.com/pelletier/go-toml/v2"
 	"golang.org/x/mod/semver"
 
@@ -92,8 +94,8 @@ type ImplementConfig struct {
 	CallTimeout string `toml:"call_timeout"`
 	// MaxRunDuration bounds a whole run. Zero or empty means no limit.
 	MaxRunDuration string `toml:"max_run_duration"`
-	// Verify holds shell commands the binary runs after each worker turn.
-	Verify []string `toml:"verify"`
+	// Verify configures the gate the binary runs after each worker turn.
+	Verify VerifyConfig `toml:"verify"`
 	// Final configures the gate that runs after the last phase.
 	Final FinalConfig `toml:"final"`
 	// IgnoreHarnesses hides harnesses from discovery and the pickers.
@@ -120,13 +122,99 @@ type ProfileConfig struct {
 	Final           FinalConfig  `toml:"final"`
 }
 
+// VerifyConfig is one gate: deterministic fixes first, then the checks.
+type VerifyConfig struct {
+	// Fix holds commands that change files before the checks run. Their exit
+	// status is logged, not gated; the checks report what remains.
+	Fix []string `json:"fix,omitempty" toml:"fix"`
+	// Checks are the commands the gate runs and reports on.
+	Checks []CheckConfig `json:"checks,omitempty" toml:"checks"`
+	// MaxFails is how many gate failures in a row the run allows before it
+	// stops. A final gate with zero inherits implement.verify.max_fails.
+	MaxFails int `json:"max_fails" toml:"max_fails"`
+	// Parallel runs independent checks at the same time.
+	Parallel bool `json:"parallel" toml:"parallel"`
+}
+
+// CheckConfig is one named command in a gate.
+type CheckConfig struct {
+	// Name identifies the check in logs, feedback, and summaries.
+	Name string `json:"name" toml:"name"`
+	// Run is the full command the gate runs.
+	Run string `json:"run" toml:"run"`
+	// Quick is a narrower command shown to the worker for fast feedback. The
+	// binary never runs it.
+	Quick string `json:"quick,omitempty" toml:"quick"`
+	// Paths are doublestar patterns the check depends on. When no changed
+	// path matches, the gate skips the check. Empty means it always runs.
+	Paths []string `json:"paths,omitempty" toml:"paths"`
+}
+
+// UnmarshalJSON accepts the legacy JSON shape as well as the table. Runs from
+// before the gate became a table saved a bare command list. TOML keeps
+// rejecting that list, because config validation owns the migration message;
+// this path only lets old run records load.
+func (v *VerifyConfig) UnmarshalJSON(data []byte) error {
+	trimmed := bytes.TrimSpace(data)
+	if len(trimmed) == 0 || trimmed[0] != '[' {
+		type plain VerifyConfig
+		return json.Unmarshal(data, (*plain)(v))
+	}
+	var commands []string
+	if err := json.Unmarshal(trimmed, &commands); err != nil {
+		return err
+	}
+	legacy := VerifyConfig{MaxFails: 5, Parallel: true}
+	for i, command := range commands {
+		legacy.Checks = append(legacy.Checks, CheckConfig{
+			Name: fmt.Sprintf("check-%d", i+1),
+			Run:  command,
+		})
+	}
+	*v = legacy
+	return nil
+}
+
+// Empty reports whether the gate has nothing to do.
+func (v VerifyConfig) Empty() bool {
+	return len(v.Fix) == 0 && len(v.Checks) == 0
+}
+
+// Commands returns the full check commands in order.
+func (v VerifyConfig) Commands() []string {
+	commands := make([]string, 0, len(v.Checks))
+	for _, check := range v.Checks {
+		commands = append(commands, check.Run)
+	}
+	return commands
+}
+
+// Clone copies a gate config, including its slices.
+func (v VerifyConfig) Clone() VerifyConfig {
+	clone := VerifyConfig{
+		Fix:      append([]string(nil), v.Fix...),
+		MaxFails: v.MaxFails,
+		Parallel: v.Parallel,
+	}
+	for _, check := range v.Checks {
+		clone.Checks = append(clone.Checks, CheckConfig{
+			Name:  check.Name,
+			Run:   check.Run,
+			Quick: check.Quick,
+			Paths: append([]string(nil), check.Paths...),
+		})
+	}
+	return clone
+}
+
 // FinalConfig controls the gate that runs once after the last phase. Its
 // verify commands run on the whole change, its reviewers check the whole diff,
 // and its worker fixes what they report. The gate is off when verify and
 // reviewers are both empty.
 type FinalConfig struct {
-	// Verify holds shell commands the binary runs after the last phase.
-	Verify []string `toml:"verify"`
+	// Verify configures the gate that runs on the whole change after the last
+	// phase.
+	Verify VerifyConfig `toml:"verify"`
 	// Worker is the final gate's worker role. Empty inherits the last phase's
 	// worker.
 	Worker string `toml:"worker"`
@@ -450,6 +538,9 @@ func Load(opts Options) (Loaded, error) {
 	if err != nil {
 		return Loaded{}, err
 	}
+	if cfg.Implement.Final.Verify.MaxFails == 0 {
+		cfg.Implement.Final.Verify.MaxFails = cfg.Implement.Verify.MaxFails
+	}
 	if err := cfg.Validate(); err != nil {
 		return Loaded{}, err
 	}
@@ -627,6 +718,15 @@ func merge(sources []source, patterns []string) (map[string]any, map[string]Orig
 	for _, s := range sources {
 		for _, key := range sortedKeys(s.values) {
 			if !allowed(patterns, key) {
+				if strings.HasSuffix(key, ".verify") {
+					return nil, nil, fmt.Errorf(
+						"%s: %s is now a table; define checks with [[%s.checks]] and "+
+							"fix commands with fix = [...]",
+						s.originFor(key),
+						key,
+						key,
+					)
+				}
 				return nil, nil, fmt.Errorf("%s: unknown setting %q", s.originFor(key), key)
 			}
 			flat[key] = s.values[key]
@@ -814,6 +914,9 @@ func (c Config) Validate() error {
 	if c.Implement.Final.MaxRounds < 0 {
 		return errors.New("implement.final.max_rounds must not be negative")
 	}
+	if err := c.validateVerifyGates(); err != nil {
+		return err
+	}
 	switch c.Implement.Final.Land {
 	case LandAsk, LandMerge, LandCheckout, LandNone:
 	default:
@@ -953,6 +1056,49 @@ func validateDuration(key, value string) error {
 	return nil
 }
 
+// validateVerifyGates checks both plain gates.
+func (c Config) validateVerifyGates() error {
+	if err := c.Implement.Verify.validate("implement.verify", false); err != nil {
+		return err
+	}
+	return c.Implement.Final.Verify.validate("implement.final.verify", true)
+}
+
+// validate checks one gate's checks and budget. inherit permits a zero
+// max_fails, which the final gate uses to inherit implement.verify.
+func (v VerifyConfig) validate(key string, inherit bool) error {
+	if !inherit && v.MaxFails < 1 {
+		return fmt.Errorf("%s.max_fails must be at least 1", key)
+	}
+	if inherit && v.MaxFails < 0 {
+		return fmt.Errorf("%s.max_fails must not be negative", key)
+	}
+	seen := make(map[string]bool, len(v.Checks))
+	for _, check := range v.Checks {
+		name := strings.TrimSpace(check.Name)
+		switch {
+		case name == "":
+			return fmt.Errorf("%s.checks must have a name", key)
+		case strings.TrimSpace(check.Run) == "":
+			return fmt.Errorf("%s.checks %q must have a run command", key, name)
+		case seen[name]:
+			return fmt.Errorf("%s.checks lists %q twice", key, name)
+		}
+		seen[name] = true
+		for _, pattern := range check.Paths {
+			if !doublestar.ValidatePattern(pattern) {
+				return fmt.Errorf(
+					"%s.checks %q has invalid path pattern %q",
+					key,
+					name,
+					pattern,
+				)
+			}
+		}
+	}
+	return nil
+}
+
 // validateProfiles checks every named profile's run settings.
 func (c Config) validateProfiles() error {
 	profileNames := make([]string, 0, len(c.Implement.Profiles))
@@ -970,6 +1116,12 @@ func (c Config) validateProfiles() error {
 		}
 		if profile.Final.MaxRounds < 0 {
 			return fmt.Errorf("implement.profiles.%s.final.max_rounds must not be negative", name)
+		}
+		if err := profile.Final.Verify.validate(
+			"implement.profiles."+name+".final.verify",
+			true,
+		); err != nil {
+			return err
 		}
 		switch profile.Final.Land {
 		case "", LandAsk, LandMerge, LandCheckout, LandNone:

@@ -53,6 +53,7 @@
 - [Watch a run in the terminal](decisions/run-watch.md): Add `good-vibes watch [slug]`: a read-only terminal dashboard for one run.
 - [Site starters and a Pages workflow](decisions/site-starters.md): Add `--site mkdocs|starlight` to `good-vibes init`.
 - [Hybrid DAG and Live Inspector TUI Views](decisions/tui-hybrid-views.md): Adopt a two-mode hybrid TUI layout that balances pipeline visualization with deep agent inspection.
+- [Redesign the verify gate as a pre-review check](decisions/verify-gate.md): Treat the gate as a pre-commit check the binary owns and the worker can rehearse.
 - [Worktree Lifecycle and Post-Run Landing](decisions/worktree-lifecycle.md): Treat the linked worktree as ephemeral execution state that exists only while a run has uncommitted work.
 - [Read wrapped TODO tasks](decisions/wrapped-todo-tasks.md): Read the whole task, including its continuation lines, so a reflowed task means the same thing as an unwrapped one.
 

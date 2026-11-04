@@ -317,11 +317,14 @@ func TestLoadFinalConfig(t *testing.T) {
 	dir := t.TempDir()
 	write(t, filepath.Join(dir, config.ProjectFile), `
 [implement.final]
-verify = ["go test -race ./..."]
 worker = "claude:top"
 reviewers = ["claude:top"]
 max_rounds = 3
 land = "merge"
+
+[[implement.final.verify.checks]]
+name = "race"
+run = "go test -race ./..."
 
 [implement.profiles.careful.final]
 worker = "claude:fast"
@@ -332,7 +335,7 @@ land = "checkout"
 
 	plain, err := config.Load(config.Options{Dir: dir, UserConfigPath: userPath})
 	require.NoError(t, err)
-	assert.Equal(t, []string{"go test -race ./..."}, plain.Config.Implement.Final.Verify)
+	assert.Equal(t, []string{"go test -race ./..."}, plain.Config.Implement.Final.Verify.Commands())
 	assert.Equal(t, "claude:top", plain.Config.Implement.Final.Worker)
 	assert.Equal(t, []string{"claude:top"}, plain.Config.Implement.Final.Reviewers)
 	assert.Equal(t, 3, plain.Config.Implement.Final.MaxRounds)
@@ -344,7 +347,7 @@ land = "checkout"
 		Profile:        "careful",
 	})
 	require.NoError(t, err)
-	assert.Equal(t, []string{"go test -race ./..."}, profile.Config.Implement.Final.Verify,
+	assert.Equal(t, []string{"go test -race ./..."}, profile.Config.Implement.Final.Verify.Commands(),
 		"an omitted profile key keeps the plain value")
 	assert.Equal(t, "claude:fast", profile.Config.Implement.Final.Worker)
 	assert.Equal(t, []string{"opencode:mid"}, profile.Config.Implement.Final.Reviewers,
@@ -367,8 +370,211 @@ land = "checkout"
 	)
 	assert.Equal(t,
 		config.Origin{Layer: config.LayerProject, File: config.ProjectFile},
-		profile.Origins["implement.final.verify"],
+		profile.Origins["implement.final.verify.checks"],
 	)
+}
+
+func TestLoadVerifyGateDefaults(t *testing.T) {
+	t.Parallel()
+	dir := t.TempDir()
+
+	got := load(t, config.Options{Dir: dir, UserConfigPath: filepath.Join(dir, "absent.toml")})
+
+	assert.Equal(t, 5, got.Config.Implement.Verify.MaxFails)
+	assert.True(t, got.Config.Implement.Verify.Parallel)
+	assert.Empty(t, got.Config.Implement.Verify.Checks)
+	assert.Equal(t, 5, got.Config.Implement.Final.Verify.MaxFails,
+		"an unset final budget inherits implement.verify")
+	assert.Equal(t, config.LayerDefault, got.Origins["implement.verify.max_fails"].Layer)
+	assert.Equal(t, config.LayerDefault, got.Origins["implement.verify.parallel"].Layer)
+}
+
+func TestLoadVerifyGateLayers(t *testing.T) {
+	t.Parallel()
+	dir := t.TempDir()
+	write(t, filepath.Join(dir, config.ProjectFile), `
+[implement.verify]
+fix = ["golangci-lint fmt"]
+max_fails = 4
+parallel = false
+
+[[implement.verify.checks]]
+name = "lint"
+run = "golangci-lint run ./..."
+quick = "golangci-lint run ./internal/tui/..."
+paths = ["**/*.go", "go.mod"]
+
+[implement.profiles.careful.final.verify]
+max_fails = 2
+
+[[implement.profiles.careful.final.verify.checks]]
+name = "test"
+run = "go test ./..."
+`)
+	userPath := filepath.Join(dir, "absent.toml")
+
+	plain, err := config.Load(config.Options{Dir: dir, UserConfigPath: userPath})
+	require.NoError(t, err)
+	assert.Equal(t, []string{"golangci-lint fmt"}, plain.Config.Implement.Verify.Fix)
+	assert.Equal(t, 4, plain.Config.Implement.Verify.MaxFails)
+	assert.False(t, plain.Config.Implement.Verify.Parallel)
+	require.Len(t, plain.Config.Implement.Verify.Checks, 1)
+	assert.Equal(t, config.CheckConfig{
+		Name:  "lint",
+		Run:   "golangci-lint run ./...",
+		Quick: "golangci-lint run ./internal/tui/...",
+		Paths: []string{"**/*.go", "go.mod"},
+	}, plain.Config.Implement.Verify.Checks[0])
+
+	profile, err := config.Load(config.Options{
+		Dir:            dir,
+		UserConfigPath: userPath,
+		Profile:        "careful",
+	})
+	require.NoError(t, err)
+	assert.Equal(t, 4, profile.Config.Implement.Verify.MaxFails, "a profile keeps the plain task gate")
+	assert.Equal(t, 2, profile.Config.Implement.Final.Verify.MaxFails)
+	require.Len(t, profile.Config.Implement.Final.Verify.Checks, 1)
+	assert.Equal(t, "test", profile.Config.Implement.Final.Verify.Checks[0].Name)
+	assert.Equal(t,
+		config.Origin{Layer: config.LayerProfile, File: "careful"},
+		profile.Origins["implement.final.verify.checks"],
+	)
+}
+
+func TestLoadRejectsOldVerifyShape(t *testing.T) {
+	t.Parallel()
+	tests := []struct {
+		name string
+		body string
+		want string
+	}{
+		{
+			name: "task gate",
+			body: "[implement]\nverify = [\"go test ./...\"]\n",
+			want: "[[implement.verify.checks]]",
+		},
+		{
+			name: "final gate",
+			body: "[implement.final]\nverify = [\"go test -race ./...\"]\n",
+			want: "[[implement.final.verify.checks]]",
+		},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+			dir := t.TempDir()
+			write(t, filepath.Join(dir, config.ProjectFile), tt.body)
+			_, err := config.Load(config.Options{
+				Dir:            dir,
+				UserConfigPath: filepath.Join(dir, "absent.toml"),
+			})
+			require.Error(t, err)
+			assert.Contains(t, err.Error(), tt.want)
+		})
+	}
+}
+
+func TestLoadRejectsBadVerifyGates(t *testing.T) {
+	t.Parallel()
+	tests := []struct {
+		name string
+		body string
+		want string
+	}{
+		{
+			name: "missing name",
+			body: "[implement.verify]\n[[implement.verify.checks]]\nrun = \"true\"\n",
+			want: "implement.verify.checks must have a name",
+		},
+		{
+			name: "missing run",
+			body: "[implement.verify]\n[[implement.verify.checks]]\nname = \"lint\"\n",
+			want: "implement.verify.checks \"lint\" must have a run command",
+		},
+		{
+			name: "duplicate name",
+			body: `[implement.verify]
+[[implement.verify.checks]]
+name = "lint"
+run = "true"
+[[implement.verify.checks]]
+name = "lint"
+run = "true"
+`,
+			want: "implement.verify.checks lists \"lint\" twice",
+		},
+		{
+			name: "bad glob",
+			body: `[implement.verify]
+[[implement.verify.checks]]
+name = "lint"
+run = "true"
+paths = ["[bad"]
+`,
+			want: "invalid path pattern",
+		},
+		{
+			name: "zero max fails",
+			body: "[implement.verify]\nmax_fails = 0\n",
+			want: "implement.verify.max_fails must be at least 1",
+		},
+		{
+			name: "profile bad glob",
+			body: `[implement.profiles.careful.final.verify]
+[[implement.profiles.careful.final.verify.checks]]
+name = "race"
+run = "true"
+paths = ["[bad"]
+`,
+			want: "implement.profiles.careful.final.verify.checks \"race\" has invalid path pattern",
+		},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+			dir := t.TempDir()
+			write(t, filepath.Join(dir, config.ProjectFile), tt.body)
+			_, err := config.Load(config.Options{
+				Dir:            dir,
+				UserConfigPath: filepath.Join(dir, "absent.toml"),
+			})
+			require.Error(t, err)
+			assert.Contains(t, err.Error(), tt.want)
+		})
+	}
+}
+
+func TestFinalVerifyMaxFailsInherits(t *testing.T) {
+	t.Parallel()
+	dir := t.TempDir()
+	write(t, filepath.Join(dir, config.ProjectFile), `
+[implement.verify]
+max_fails = 3
+
+[implement.final.verify]
+max_fails = 0
+`)
+	got := load(t, config.Options{Dir: dir, UserConfigPath: filepath.Join(dir, "absent.toml")})
+
+	assert.Equal(t, 3, got.Config.Implement.Verify.MaxFails)
+	assert.Equal(t, 3, got.Config.Implement.Final.Verify.MaxFails)
+}
+
+func TestFinalVerifyMaxFailsOverrides(t *testing.T) {
+	t.Parallel()
+	dir := t.TempDir()
+	write(t, filepath.Join(dir, config.ProjectFile), `
+[implement.verify]
+max_fails = 3
+
+[implement.final.verify]
+max_fails = 7
+`)
+	got := load(t, config.Options{Dir: dir, UserConfigPath: filepath.Join(dir, "absent.toml")})
+
+	assert.Equal(t, 3, got.Config.Implement.Verify.MaxFails)
+	assert.Equal(t, 7, got.Config.Implement.Final.Verify.MaxFails)
 }
 
 func TestLoadFinalLandDefaultsToAsk(t *testing.T) {

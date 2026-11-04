@@ -8,6 +8,7 @@ import (
 	"strings"
 
 	"github.com/kalverra/good-vibes/internal/change"
+	"github.com/kalverra/good-vibes/internal/gate"
 )
 
 // finishConflictIntegration resolves a lane's merge conflict, ticks the lane's
@@ -107,10 +108,23 @@ func addTotals(a, b taskUsageTotals) taskUsageTotals {
 	}
 }
 
-// setIntegrationProblem saves what the next integration round must fix.
-func (r *runner) setIntegrationProblem(problem IntegrationProblem) error {
+// setConflictProblem saves a merge conflict for the next integration turn and
+// spends an integration round on it.
+func (r *runner) setConflictProblem(conflicts []string) error {
+	r.run.Group.nextReviewRound()
 	r.run.Group.Integrating = true
-	r.run.Group.Problem = &problem
+	r.run.Group.Problem = &IntegrationProblem{Conflicts: conflicts}
+	r.clearRoleSessions()
+	return r.save()
+}
+
+// setVerifyProblem saves a failed combined verify for the next integration turn
+// and spends a gate attempt on it.
+func (r *runner) setVerifyProblem(verification gate.Result) error {
+	r.run.Group.nextGateAttempt(verification)
+	r.run.Group.Integrating = true
+	r.run.Group.Problem = &IntegrationProblem{Verify: verification.Feedback(0)}
+	r.clearRoleSessions()
 	return r.save()
 }
 
@@ -118,9 +132,10 @@ func (r *runner) setIntegrationProblem(problem IntegrationProblem) error {
 func (r *runner) clearIntegrationProblem() error {
 	r.run.Group.Integrating = false
 	r.run.Group.Problem = nil
-	// The next problem in this group gets its own round budget and a fresh
-	// team conversation.
+	// The next problem in this group gets its own budgets and a fresh team
+	// conversation.
 	r.run.Group.Round = 0
+	r.run.Group.Budgets = Budgets{}
 	return r.save()
 }
 
@@ -155,14 +170,17 @@ func (r *runner) integrateCombinedTree(
 	last change.Phase,
 ) error {
 	if !r.run.Group.Integrating {
-		verification := r.lane().runVerify(ctx, 0, reviewScopePhase)
-		if verification.Passed {
+		verification := r.lane().runVerify(
+			ctx,
+			0,
+			reviewScopePhase,
+			r.lane().changedSince(r.run.Group.Base),
+		)
+		if verification.Passed() {
 			return nil
 		}
-		r.report("combined verify failed: %s", verification.Failed)
-		if err := r.setIntegrationProblem(IntegrationProblem{
-			Verify: verification.Output,
-		}); err != nil {
+		r.report("combined verify failed: %s", strings.Join(verification.FailedNames(), ", "))
+		if err := r.setVerifyProblem(verification); err != nil {
 			return err
 		}
 	}
@@ -187,33 +205,32 @@ func (r *runner) integrateGroup(
 	if err := r.useLastGroupLineup(group); err != nil {
 		return taskUsageTotals{}, err
 	}
-	if r.run.Group.Round == 0 {
-		// A new integration starts a fresh team conversation. A resumed one
-		// keeps its worker and reviewer sessions.
-		r.clearRoleSessions()
-		if err := r.save(); err != nil {
-			return taskUsageTotals{}, err
-		}
-	}
+	// The integration turns keep their own attempt and failure counters, so a
+	// conflict round and a gate retry spend separate budgets.
+	l.budget = &r.run.Group.Budgets
+	defer func() { l.budget = nil }()
 	label := integrationLabel(group)
 	for {
 		if err := ctx.Err(); err != nil {
 			return taskUsageTotals{}, l.stopContext(ctx)
 		}
-		if r.run.Group.Round >= l.maxRounds() {
+		if r.run.Group.Round > l.maxRounds() {
 			return taskUsageTotals{}, l.stop(fmt.Sprintf(
 				"max rounds (%d) reached integrating group %q",
 				l.maxRounds(),
 				group.Name,
 			))
 		}
-		r.run.Group.Round++
+		if err := l.gateBudgetStop(fmt.Sprintf("group %q", group.Name)); err != nil {
+			return taskUsageTotals{}, err
+		}
 		r.run.Round = r.run.Group.Round
-		round := r.run.Group.Round
 		if err := r.save(); err != nil {
 			return taskUsageTotals{}, err
 		}
-		r.report("integration round %d: group %q", round, group.Name)
+		round := r.run.Group.Round
+		attempt := r.run.Group.Attempt
+		r.report("integration round %d, attempt %d: group %q", round, attempt, group.Name)
 		l.progress()
 
 		design, _, err := l.readDesign()
@@ -222,21 +239,25 @@ func (r *runner) integrateGroup(
 		}
 		docs := l.promptDocs("worker", design.Body, func() string { return r.groupHandoffs(group) })
 		feedback := ""
-		if round > 1 {
+		if attempt > 1 {
 			feedback = l.feedback()
 		}
 		prompt, err := renderPrompt(r.prompts.integration, integrationPrompt{
-			Slug:           r.opts.Slug,
-			Group:          group,
-			Phase:          last,
-			Conflicts:      r.run.Group.Problem.Conflicts,
-			Verify:         r.run.Group.Problem.Verify,
-			Feedback:       feedback,
-			Handoffs:       docs.Handoff,
-			Proposal:       docs.Proposal,
-			Design:         docs.Design,
-			DesignPath:     design.Path,
-			VerifyCommands: r.opts.Config.Implement.Verify,
+			Slug:       r.opts.Slug,
+			Group:      group,
+			Phase:      last,
+			Conflicts:  r.run.Group.Problem.Conflicts,
+			Verify:     r.run.Group.Problem.Verify,
+			Feedback:   feedback,
+			Handoffs:   docs.Handoff,
+			Proposal:   docs.Proposal,
+			Design:     docs.Design,
+			DesignPath: design.Path,
+			Checks: checksSection(
+				r.opts.Config.Implement.Verify.Fix,
+				r.opts.Config.Implement.Verify.Checks,
+				r.run.Group.Problem.Verify != "" || l.lastGateFailed(),
+			),
 		})
 		if err != nil {
 			return taskUsageTotals{}, l.stop(err.Error())
@@ -246,26 +267,34 @@ func (r *runner) integrateGroup(
 		if err := l.workerAttempt(
 			ctx,
 			prompt,
-			fmt.Sprintf("integration-%s-r%d.log", refToken(group.Name), round),
-			fmt.Sprintf("integration round %d", round),
+			fmt.Sprintf("integration-%s-a%d.log", refToken(group.Name), attempt),
+			fmt.Sprintf("integration attempt %d", attempt),
 			design.Body,
 		); err != nil {
 			l.clearTask()
 			return taskUsageTotals{}, err
 		}
 
-		l.verifyName = fmt.Sprintf("verify-integrate-%s-r%d.log", refToken(group.Name), round)
-		verification := l.verifyAttempt(ctx, 0, reviewScopePhase)
+		l.verifyName = fmt.Sprintf("verify-integrate-%s-a%d.log", refToken(group.Name), attempt)
+		verification := l.verifyAttempt(
+			ctx,
+			0,
+			reviewScopePhase,
+			l.changedSince(r.run.Group.Base),
+		)
 		l.verifyName = ""
-		if !verification.Passed {
-			l.r.report("integration verify failed: %s", verification.Failed)
+		if !verification.Passed() {
+			l.r.report("integration verify failed: %s",
+				strings.Join(verification.FailedNames(), ", "))
 			l.clearTask()
-			l.failAttempt(label, verification, nil)
+			l.failAttempt(label, verification, nil, r.run.Group.Repeats >= 1)
+			r.run.Group.nextGateAttempt(verification)
 			if err := r.save(); err != nil {
 				return taskUsageTotals{}, err
 			}
 			continue
 		}
+		r.run.Group.clearGateFailures()
 
 		verdicts, err := l.review(
 			ctx,
@@ -282,7 +311,8 @@ func (r *runner) integrateGroup(
 		if len(blockers(verdicts)) > 0 {
 			l.r.report("%d integration blocker(s); sending it back", len(blockers(verdicts)))
 			l.clearTask()
-			l.failAttempt(label, verification, verdicts)
+			l.failAttempt(label, verification, verdicts, false)
+			r.run.Group.nextReviewRound()
 			if err := r.save(); err != nil {
 				return taskUsageTotals{}, err
 			}

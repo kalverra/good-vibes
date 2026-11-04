@@ -94,8 +94,11 @@ review_cadence = "task"
 review_context = ["docs/standards.md"]
 
 [implement.profiles.careful.final]
-verify = ["go test -race ./..."]
 reviewers = ["claude:top"]
+
+[[implement.profiles.careful.final.verify.checks]]
+name = "race"
+run = "go test -race ./..."
 ```
 
 A profile may set `worker`, `reviewers`, `max_rounds`, `reviewer_session`, `review_cadence`, `review_context`,
@@ -130,15 +133,18 @@ A run works one task at a time:
    `design.md` on disk. The prompt marks later open tasks as off-limits so the worker does not implement them early. See
    [worker sessions and prompt context](#worker-sessions-and-prompt-context).
 3. The binary un-ticks boxes the worker ticked and moves back a branch the worker committed to.
-4. It runs the `implement.verify` commands. A failure goes back to the worker as feedback and counts as a round.
+4. It runs the `implement.verify` gate: deterministic `fix` commands first, then every configured check that a changed
+   file applies to. The gate reports every failing check, not just the first. A failure goes back to the worker as
+   feedback with the command and the tail of each failing check, and counts against `implement.verify.max_fails`, not
+   against `max_rounds`.
 5. Review runs according to `implement.review_cadence`. With `task`, reviewers evaluate the task now, against the diff
    since the last checkpoint. With `phase` (the default), the binary approves the task after verify and reviewers check
-   the whole phase once, after the last task and before the handoff. Reviewers see the design, verification output, and
-   any configured review context, then write a verdict file in the worktree. They see the design and review context on
-   the first turn of their session only. The prompt states that the diff and verify output are authoritative, forbids
-   re-running test suites, linters, or check commands, and tells the reviewer to stop once the verdict file is written.
-   The binary copies the verdict to `.good-vibes/runs/<id>/` in the project. Only `blocker` findings send work back;
-   `nit` findings are saved for the handoff.
+   the whole phase once, after the last task and before the handoff. Reviewers see the design and a one-line verify
+   summary, plus any configured review context, then write a verdict file in the worktree. They see the design and
+   review context on the first turn of their session only. The prompt states that the diff and verify summary are
+   authoritative, forbids re-running test suites, linters, or check commands, and tells the reviewer to stop once the
+   verdict file is written. The binary copies the verdict to `.good-vibes/runs/<id>/` in the project. Only `blocker`
+   findings send work back; `nit` findings are saved for the handoff.
 6. When the task is approved, the binary ticks the box and writes a checkpoint.
 
 A `Docs: none (reason)` task needs no edits, so the binary approves it directly. It ticks the box and writes the task
@@ -150,10 +156,15 @@ checkpoint without a worker, verify, or review turn. After the last phase's hand
 `implement.review_cadence` picks when reviewers run. `phase` (the default) reviews the integrated phase diff once, after
 every task in the phase is approved and before the handoff. `task` reviews after every task.
 
-Both cadences run verify after every worker turn. Under `task`, a blocker sends the task back for another round. Under
-`phase`, a blocker starts a phase fix round: the worker gets the findings and the phase task list, verify runs, and
-reviewers check the whole phase diff again. An approved fix writes one more checkpoint on top of the phase's last task.
-Rounds count against `max_rounds` in both cadences.
+Both cadences run the gate after every worker turn. The gate runs its `fix` commands first, then every check whose
+`paths` match a file changed since the review base. Independent checks run at the same time by default, and a failing
+check does not stop the others, so one run lists every problem. A check with no `paths` always runs; a skipped check is
+named in the reviewer summary. Under `task`, a blocker sends the task back for another round. Under `phase`, a blocker
+starts a phase fix round: the worker gets the findings and the phase task list, the gate runs, and reviewers check the
+whole phase diff again. An approved fix writes one more checkpoint on top of the phase's last task. Reviewer rejections
+count against `max_rounds` in both cadences. Gate failures have their own budget: `implement.verify.max_fails` counts
+failures in a row, and three failures with the same fingerprint stop earlier because the worker is stuck rather than
+slow. A passing gate resets both the failure count and the repeat count.
 
 Both cadences skip the reviewer turn when verify passes and the reviewed diff holds only tests and docs. A test file is
 one ending in `_test.go` or living under `test/`; a doc lives under `docs.root` or the change folder. The binary logs
@@ -182,27 +193,38 @@ The first turn of a session carries the static documents once:
 - Only the `Deviations`, `Open issues`, and `Next-phase notes` sections of inlined handoffs. `Done`, `Files touched`,
   and the run log are an audit trail the code already shows. A handoff with none of these sections is left out.
 
-The worker rules ask for targeted package tests only, for example `go test ./internal/tui/`. Workers do not run
-`go test ./...`, linters, or `good-vibes check`, because the binary runs the full verify right after the turn and sends
-back any failure.
+The worker prompt carries a checks section built from `implement.verify`. It lists every configured check with its
+`quick` form and every `fix` command, and it never names a command the config omits. It tells the worker to run the
+quick form on what it touched and that the binary runs the full list once for everyone. A turn after a gate failure adds
+one rule: re-run each failing check until it passes.
+
+When the task's worker session is still live and the last attempt failed only the gate, the next turn is a short gate
+fix prompt. It names the task, repeats the checks section and the feedback, and stops there; the phase list and the
+documents stay out because the live conversation already holds them. A fresh session, for example after a Herdr resume,
+gets the full task prompt with the same feedback section. A failed phase review keeps the full phase fix prompt, because
+its findings and phase tasks are new work.
 
 A headless resume continues the saved worker and reviewer sessions. A Herdr resume clears them, because the runner's
 session tokens live in the old process. Each role's next turn starts a fresh agent with full documents. A turn that was
 already running when the run stopped still settles in its live agent.
 
-A task or phase review that reaches `max_rounds` stops the run with a reason. The state lives in
+A task or phase review that reaches `max_rounds` stops the run with a reason. A gate that fails more than
+`implement.verify.max_fails` times in a row stops with the failing check names, and so does a third identical failure
+under a larger budget. These are separate budgets: a task that fails the gate twice and then passes with
+`max_rounds = 1` is still approved, and a reviewer rejection resets the gate's failure count. The state lives in
 `.good-vibes/runs/<id>/state.json`, so a resume continues from the saved position with the feedback from the last
-attempt. A stopped phase review resumes at its fix turn with the saved findings, not at an approved task. `--resume`
-takes the newest run for the change; `--run <id>` picks one when several exist. `status` and the stop reason print the
-run id and the command that continues it.
+attempt. A resume also resets the gate-failure and repeat counts, so a person who fixed the code or the config gets a
+fresh budget. A stopped phase review resumes at its fix turn with the saved findings, not at an approved task.
+`--resume` takes the newest run for the change; `--run <id>` picks one when several exist. `status` and the stop reason
+print the run id and the command that continues it.
 
 ### Reviewer prompts
 
-Reviewers get the design, diff, and verification output. `implement.review_context` adds your own standards to task,
-phase, handoff, and final reviews; set it in the user config to use the same file everywhere. The files are read once at
-start, front matter is dropped, and a missing file stops the run. A reviewer sees that context on the first turn of its
-conversation only, like the design. Resumed turns carry the new task, diff, and verify output without repeating the
-documents or the standards.
+Reviewers get the design, diff, and a one-line verify summary that names each check's duration, skipped checks, and any
+files the fix step changed. `implement.review_context` adds your own standards to task, phase, handoff, and final
+reviews; set it in the user config to use the same file everywhere. The files are read once at start, front matter is
+dropped, and a missing file stops the run. A reviewer sees that context on the first turn of its conversation only, like
+the design. Resumed turns carry the new task, diff, and verify summary without repeating the documents or the standards.
 
 The default templates tell reviewers not to re-run test suites, linters, or check commands, and to stop immediately
 after writing the verdict instead of reading the file back. Reviewers still read the worktree and may cite files.
@@ -271,27 +293,29 @@ passes.
 
 A merge conflict or a failed verify on the combined tree does not stop the run immediately. The binary writes the
 conflicted tree into the run worktree and starts an integration round. The group's last phase lineup owns the turn: its
-worker gets a prompt with the conflicted files or the failed verify output, the group's phase names, and the
-forward-looking sections of their handoffs. The worker fixes the combination, verify runs on the run worktree, and the
-reviewers check the diff since the last landed checkpoint, like a task. A blocker or a failed verify writes feedback and
-starts another round, so the next worker turn sees what still fails.
+worker gets a prompt with the conflicted files or the failing checks' feedback, the group's phase names, the checks
+section, and the forward-looking sections of their handoffs. The worker fixes the combination, verify runs on the run
+worktree, and the reviewers check the diff since the last landed checkpoint, like a task. A blocker or a failed verify
+writes feedback and starts another round, so the next worker turn sees what still fails.
 
 An approved round writes an `integrate-<group>` checkpoint and carries the round's duration, cost, and tokens. It is
 filed under the group's last phase; a conflict on an earlier phase files it under that phase so checkpoint replay stays
-in design order. `max_rounds` bounds these rounds too, and each problem in a group gets its own budget: a conflict and a
-later combined verify failure each get `max_rounds` rounds. When it runs out the run stops, the conflicted or failed
-combined tree stays in the run worktree, and a resume continues the integration with a fresh round budget, without
-restarting the group's lanes or landing them again.
+in design order. The two budgets apply here too: a merge conflict or a reviewer rejection spends one of the group's
+`max_rounds`, while a failed verify spends `implement.verify.max_fails`, and three identical verify failures stop the
+integration early. Each problem in a group gets its own budget, so a conflict and a later combined verify failure do not
+drain each other. When a budget runs out the run stops, the conflicted or failed combined tree stays in the run
+worktree, and a resume continues the integration with a fresh budget, without restarting the group's lanes or landing
+them again.
 
 Each lane still lands as one checkpoint per phase. The integration checkpoint is additional only when the combination
 needed a fix.
 
 ### Verify safety
 
-With more than one team, the binary runs `implement.verify` in several lane worktrees at the same time. Verify commands
-must be safe to run in parallel: they must not bind a fixed port, write a fixed temporary path, or otherwise share
-process-wide state. A flaky failure shows up as a lane that fails a round and retries. After every lane lands, verify
-runs once more on the combined tree.
+With more than one team, the binary runs the `implement.verify` gate in several lane worktrees at the same time. Check
+and fix commands must be safe to run in parallel: they must not bind a fixed port, write a fixed temporary path, or
+otherwise share process-wide state. A flaky failure shows up as a lane that fails the gate and retries. After every lane
+lands, the gate runs once more on the combined tree, checking paths changed since the group base.
 
 ## What the binary owns
 
@@ -348,7 +372,8 @@ column, and a long task wraps under its text. Backticked paths and types in task
 task keeps the time and spend saved with its checkpoint, so a resumed run shows the same totals. A phase line totals the
 tasks under it. Cost shows `$—` when no harness reported it. A long phase or a long run shows a window around the
 current position instead of pushing the rest of the frame away. In a parallel group, one row per running lane sits under
-the plan, with that lane's phase, task, and round.
+the plan, with that lane's phase, task, and round. When the gate has failed in a row, the row also shows `verify N/M`,
+where `M` is the configured failure budget. Watch renders the same count beside its round line.
 
 The worker → verify → reviewers → gate → approved pipeline sits under the active task, with its round in the label. When
 a reviewer asks for changes, the connectors flip to `◀──`, the worker card names the fix round, and the gate shows
@@ -431,10 +456,10 @@ At a phase end a fresh worker session writes `handoffs/phase-<n>.md`. It does no
 prompt lists the phase's approved tasks from the run's checkpoints and the files changed since the phase began. The
 change folder is left out of that list. The worker writes `Done`, `Deviations`, `Open issues`, and `Next-phase notes`.
 The binary then appends `## Files touched` from the same file list, unless the worker wrote that section, and a run log
-with the profile label, checkpoints, verify result, rounds, and nits. The worker may correct the design where reality
-diverged. The binary then re-snapshots the phase's last checkpoint, so the handoff, run log, and design corrections
-reach the branch when the run is replayed. With `implement.commit = "unsigned"` or `"sign"`, the last phase's handoff
-also reaches the real commits the run writes.
+with the profile label, checkpoints, verify result, rounds, verify failures, and nits. The worker may correct the design
+where reality diverged. The binary then re-snapshots the phase's last checkpoint, so the handoff, run log, and design
+corrections reach the branch when the run is replayed. With `implement.commit = "unsigned"` or `"sign"`, the last
+phase's handoff also reaches the real commits the run writes.
 
 Handoff reviews are conditional. A phase review, when cadence is `phase`, runs before the handoff and checks the code.
 The handoff review then checks the written notes. With `implement.reviewer_session = "task"`, no handoff reviewer turn
@@ -519,24 +544,40 @@ on when `final.verify` or `final.reviewers` is non-empty:
 
 ```toml
 [implement.final]
-verify = ["go test -race ./...", "golangci-lint run ./..."]
 worker = "top"
 reviewers = ["claude:top"]
 max_rounds = 2
+
+[implement.final.verify]
+parallel = true
+
+[[implement.final.verify.checks]]
+name = "race"
+run = "go test -race ./..."
+paths = ["**/*.go", "go.mod"]
+
+[[implement.final.verify.checks]]
+name = "lint"
+run = "golangci-lint run ./..."
+paths = ["**/*.go", "go.mod", ".golangci.yaml"]
 ```
 
 `implement.verify` runs after every worker turn, so it has to stay fast. `final.verify` runs once, on the whole change,
-in the run worktree. With empty `final.verify`, the run skips straight to the final review. A `final.worker` without
-final verify commands or final reviewers does nothing, because there is no failure to send it.
+in the run worktree and with the same shape as `implement.verify`: optional `fix` commands, named `checks`, `max_fails`,
+and `parallel`. With empty `final.verify`, the run skips straight to the final review. A `final.worker` without final
+verify commands or final reviewers does nothing, because there is no failure to send it.
 
-A failed final verify goes to the final worker with the failed output and the forward-looking sections of every phase
-handoff. The first turn of its conversation also carries the design without its TODO. The final worker follows the same
-rules as any worker: it fixes the change, ticks no boxes, and writes no commits. Verify runs again after each fix. An
-empty `final.worker` inherits the last phase's worker. `final.max_rounds` bounds fix turns, and `0` inherits
-`implement.max_rounds`; when the budget runs out the run stops with `max rounds (N) reached in the final gate`.
+A failed final verify goes to the final worker with every failing check's trimmed output, the checks section, and the
+forward-looking sections of every phase handoff. The first turn of its conversation also carries the design without its
+TODO. The final worker follows the same rules as any worker: it fixes the change, ticks no boxes, and writes no commits.
+The gate runs again after each fix. An empty `final.worker` inherits the last phase's worker. `final.max_rounds` bounds
+review rejections, and `0` inherits `implement.max_rounds`; a failed final verify spends `final.verify.max_fails`
+instead, and three identical failures stop early. When a budget runs out the run stops with
+`max rounds (N) reached in the final gate` or `verify failed N times in a row for the final gate`.
+`final.verify.max_fails = 0` inherits `implement.verify.max_fails`.
 
 When verify passes, each `final.reviewers` agent reviews the entire change: the diff since the run base, every phase
-handoff's forward-looking sections, the proposal, the design without its TODO, the final verify output, and any review
+handoff's forward-looking sections, the proposal, the design without its TODO, the verify summary, and any review
 context. The final review is not skipped for a diff that only touches tests and docs, because the whole change is what
 these reviewers judge. Their prompt asks whether the change meets the proposal's goals and calls out problems that cross
 phases, such as duplicated helpers, a seam added in one phase and bypassed later, or docs that contradict each other. An
@@ -552,13 +593,13 @@ include the final checkpoint in the branch.
 A whole-change diff can be large. The full diff is written to `.good-vibes/runs/<id>/final.diff` inside the run
 worktree. The reviewer prompt inlines up to 200 KB; above that it carries `git diff --stat` and points at the file.
 
-The run saves the final worker, the final reviewers, the final verify commands, and the gate's stage. A resume keeps
-them even when config changed, continues at the saved stage with the failed output or blockers, and gets a fresh fix
-budget. It does not repeat the last handoff or any phase. This works when the last phase is a parallel group too: the
-gate starts after the group lands and its combined verify passes.
+The run saves the final worker, the final reviewers, the final gate config, and the gate's stage. A resume keeps them
+even when config changed, continues at the saved stage with the failed output or blockers, and gets a fresh fix budget.
+It does not repeat the last handoff or any phase. This works when the last phase is a parallel group too: the gate
+starts after the group lands and its combined verify passes.
 
-A final verify writes `verify-final-r<round>.log`, its worker turn writes `worker-final-r<round>.log`, and its reviewers
-write `final-review-<n>.log`, all under `.good-vibes/runs/<id>/`.
+A final gate run writes `verify-final-r<round>.log`, its worker turn writes `worker-final-r<round>.log`, and its
+reviewers write `final-review-<n>.log`, all under `.good-vibes/runs/<id>/`.
 
 ## Run summary
 
@@ -573,7 +614,7 @@ The summary covers:
   cache-read tokens. Every number is summed from the run's checkpoints.
 - **Phases**: each phase's task list, totals, checkpoint names, and review-fix and integration counts, plus the `Done`
   section of its handoff copied as written. A missing handoff or section says so.
-- **Final gate**: fix rounds used, the final verify result, and the blockers still open.
+- **Final gate**: review rounds and verify failures used, the final verify result, and the blockers still open.
 - **Open nits**: the run's remaining reviewer notes, grouped by prefix.
 
 The summary is folded into the last checkpoint, so it lands with the branch when the run is replayed. A copy stays in
@@ -586,20 +627,23 @@ close-out.
 
 ## Stopping and observing
 
-A run stops on `max_rounds`, a harness error, a per-call timeout (`implement.call_timeout`), or a whole-run limit
-(`implement.max_run_duration`). `--resume` continues the newest run, and `--run <id>` continues a named one. Every
-worker and reviewer turn leaves a transcript under `.good-vibes/runs/<id>/`.
+A run stops on `max_rounds`, `implement.verify.max_fails`, three identical verify failures in a row, a harness error, a
+per-call timeout (`implement.call_timeout`), or a whole-run limit (`implement.max_run_duration`). `--resume` continues
+the newest run, and `--run <id>` continues a named one. Every worker and reviewer turn leaves a transcript under
+`.good-vibes/runs/<id>/`.
 
 In a parallel group, a stop in one lane halts its siblings after their current task, and the run stops with the first
 lane's reason. A resume restarts every lane that is not done from its saved position in its own worktree.
 `status <slug>` adds the approved tasks of unlanded lanes to the design counts and lists each lane's phase, task, and
 round.
 
-Each verify writes its own log there, named by step: `verify-p<phase>-t<task>-r<round>.log` for a task turn and
-`verify-p<phase>-review-r<round>.log` for a phase review fix round. For example, the third task of phase 2 on its first
-round writes `verify-p2-t3-r1.log`, and the first fix round for phase 1 writes `verify-p1-review-r1.log`. An integration
-round writes `verify-integrate-<group>-r<round>.log`. Lanes use their own phase number, so two teams never write the
-same verify file. No step overwrites another step's log.
+Each gate run writes its own log there, named by step and attempt: `verify-p<phase>-t<task>-a<attempt>.log` for a task
+turn and `verify-p<phase>-review-a<attempt>.log` for a phase review fix round. Attempts count every worker turn since
+the phase started. For example, the first task of phase 2 (global task 3) on its first attempt writes
+`verify-p2-t3-a1.log`, and a phase 1 fix turn after one task attempt writes `verify-p1-review-a2.log`. An integration
+attempt writes `verify-integrate-<group>-a<attempt>.log`, and the final gate writes `verify-final-a<attempt>.log`. The
+log holds the fix commands' output, every check with its status, output, and duration, and any files a check changed.
+Lanes use their own phase number, so two teams never write the same verify file. No step overwrites another step's log.
 
 Only one process drives a change at a time. A run holds a claim beside the run records, and a second start or resume
 fails with the pid, host, and start time of the process that holds it. The claim ends when that process exits, including

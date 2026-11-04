@@ -41,6 +41,12 @@ type Snapshot struct {
 	// Round and MaxRounds are the attempt and its limit.
 	Round     int
 	MaxRounds int
+	// Attempt names the worker turn at the current task or phase review.
+	Attempt int
+	// VerifyFails and MaxVerifyFails are the gate failures in a row and their
+	// budget. A display shows them only when the count is above zero.
+	VerifyFails    int
+	MaxVerifyFails int
 	// Verify is the last recorded verify result.
 	Verify string
 	// Checkpoints counts approved-task snapshots.
@@ -73,6 +79,12 @@ type Lane struct {
 	// Round and MaxRounds are the lane's attempt and its limit.
 	Round     int
 	MaxRounds int
+	// Attempt names the lane's current worker turn.
+	Attempt int
+	// VerifyFails and MaxVerifyFails are the lane's gate failures in a row and
+	// their budget.
+	VerifyFails    int
+	MaxVerifyFails int
 	// Status is pending, running, done, or stopped.
 	Status string
 	// Review is the newest reviewer verdict for this lane's phase, if any.
@@ -130,7 +142,9 @@ func Load(
 		Phase:       run.Phase,
 		Task:        run.Task,
 		Round:       run.Round,
+		Attempt:     run.Attempt,
 		Verify:      run.Verify,
+		VerifyFails: run.VerifyFails,
 		Checkpoints: len(run.Checkpoints),
 		Nits:        append([]string(nil), run.Nits...),
 	}
@@ -142,7 +156,8 @@ func Load(
 	} else if roles, err := orchestrate.ResolveRoles(cfg); err == nil {
 		snapshot.MaxRounds = roles.MaxRounds
 	}
-	snapshot.Lanes = laneSnapshots(run, snapshot.MaxRounds)
+	snapshot.MaxVerifyFails = max(1, cfg.Implement.Verify.MaxFails)
+	snapshot.Lanes = laneSnapshots(run, snapshot.MaxRounds, snapshot.MaxVerifyFails)
 	loadPosition(cfg, projectDir, run, snapshot)
 
 	runDir := runs.Dir(run.ID)
@@ -193,20 +208,23 @@ func loadPosition(cfg config.Config, projectDir string, run *orchestrate.Run, sn
 
 // laneSnapshots copies a group's lanes from the run record. Phase names and
 // task counts fill in once a design is loaded.
-func laneSnapshots(run *orchestrate.Run, maxRounds int) []Lane {
+func laneSnapshots(run *orchestrate.Run, maxRounds, maxVerifyFails int) []Lane {
 	if run.Group == nil {
 		return nil
 	}
 	lanes := make([]Lane, 0, len(run.Group.Lanes))
 	for i, saved := range run.Group.Lanes {
 		lanes = append(lanes, Lane{
-			Number:    i + 1,
-			Phase:     saved.Phase,
-			Task:      saved.Task,
-			TaskText:  saved.TaskText,
-			Round:     saved.Round,
-			MaxRounds: maxRounds,
-			Status:    saved.Status,
+			Number:         i + 1,
+			Phase:          saved.Phase,
+			Task:           saved.Task,
+			TaskText:       saved.TaskText,
+			Round:          saved.Round,
+			MaxRounds:      maxRounds,
+			Attempt:        saved.Attempt,
+			VerifyFails:    saved.VerifyFails,
+			MaxVerifyFails: maxVerifyFails,
+			Status:         saved.Status,
 		})
 	}
 	return lanes

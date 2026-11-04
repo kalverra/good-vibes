@@ -1,0 +1,467 @@
+// Package gate runs one verify gate: deterministic fixes first, then every
+// configured check. It owns the command execution, the changed-file guard, and
+// the text the log, worker feedback, and reviewers read.
+package gate
+
+import (
+	"context"
+	"crypto/sha256"
+	"encoding/hex"
+	"fmt"
+	"os"
+	"os/exec"
+	"path/filepath"
+	"regexp"
+	"sort"
+	"strings"
+	"sync"
+	"time"
+
+	"github.com/bmatcuk/doublestar/v4"
+
+	"github.com/kalverra/good-vibes/internal/config"
+)
+
+// Status is one check's outcome.
+type Status string
+
+// Check statuses.
+const (
+	Passed  Status = "passed"
+	Failed  Status = "failed"
+	Skipped Status = "skipped"
+)
+
+// defaultFeedbackLines is the tail Feedback keeps when the caller passes no
+// limit.
+const defaultFeedbackLines = 60
+
+// Options is one gate run.
+type Options struct {
+	// Dir is the worktree the commands run in.
+	Dir string
+	// Config is the gate to run.
+	Config config.VerifyConfig
+	// Changed holds repo-relative paths changed since the loop's review base.
+	// Nil means no filtering, so every check runs.
+	Changed []string
+}
+
+// Result is the outcome of one gate run, in config order.
+type Result struct {
+	// Fixed are the paths the fix step changed.
+	Fixed []string
+	// FixLog is the fix commands' output, for the log only.
+	FixLog string
+	// Checks holds one result per configured check, including skipped ones.
+	Checks []CheckResult
+	// Moved are the paths the checks changed. A check that writes files is a
+	// config mistake, but it does not fail the gate.
+	Moved []string
+}
+
+// CheckResult is one check's outcome.
+type CheckResult struct {
+	Name     string
+	Command  string
+	Quick    string
+	Status   Status
+	Output   string
+	Duration time.Duration
+}
+
+// Run executes the fix commands, then every check that applies. A failing fix
+// command does not fail the gate; a failing check does not stop the others.
+func Run(ctx context.Context, opts Options) Result {
+	result := Result{}
+	before, beforeErr := worktreeSnapshot(ctx, opts.Dir)
+	result.FixLog = runFixes(ctx, opts.Dir, opts.Config.Fix)
+	afterFix := before
+	afterFixErr := beforeErr
+	if afterFixErr == nil {
+		if snapshot, err := worktreeSnapshot(ctx, opts.Dir); err == nil {
+			afterFix = snapshot
+			result.Fixed = changedPaths(before, snapshot)
+		} else {
+			afterFixErr = err
+		}
+	}
+
+	result.Checks = make([]CheckResult, len(opts.Config.Checks))
+	run := make([]int, 0, len(opts.Config.Checks))
+	for i, check := range opts.Config.Checks {
+		result.Checks[i] = CheckResult{
+			Name:    check.Name,
+			Command: check.Run,
+			Quick:   check.Quick,
+		}
+		if skipCheck(check, opts.Changed) {
+			result.Checks[i].Status = Skipped
+			continue
+		}
+		run = append(run, i)
+	}
+
+	if opts.Config.Parallel {
+		var wg sync.WaitGroup
+		for _, index := range run {
+			wg.Go(func() {
+				runCheck(ctx, opts.Dir, opts.Config, index, result.Checks)
+			})
+		}
+		wg.Wait()
+	} else {
+		for _, index := range run {
+			if ctx.Err() != nil {
+				result.Checks[index].Status = Failed
+				result.Checks[index].Output = "canceled"
+				continue
+			}
+			runCheck(ctx, opts.Dir, opts.Config, index, result.Checks)
+		}
+	}
+
+	if afterFixErr == nil {
+		if final, err := worktreeSnapshot(ctx, opts.Dir); err == nil {
+			result.Moved = changedPaths(afterFix, final)
+		}
+	}
+	return result
+}
+
+// runCheck runs one configured check into results[index].
+func runCheck(ctx context.Context, dir string, cfg config.VerifyConfig, index int, results []CheckResult) {
+	check := cfg.Checks[index]
+	started := time.Now()
+	output, err := runShell(ctx, dir, check.Run)
+	result := CheckResult{
+		Name:     check.Name,
+		Command:  check.Run,
+		Quick:    check.Quick,
+		Duration: time.Since(started),
+	}
+	if err != nil {
+		result.Status = Failed
+		if strings.TrimSpace(output) != "" {
+			output = strings.TrimRight(output, "\n") + "\n"
+		}
+		output += err.Error()
+		if ctx.Err() != nil {
+			output = "canceled"
+		}
+	} else {
+		result.Status = Passed
+	}
+	result.Output = output
+	results[index] = result
+}
+
+// skipCheck reports whether the check's paths match none of the changed files.
+// A check without paths, or a run with no changed list, always runs.
+func skipCheck(check config.CheckConfig, changed []string) bool {
+	if changed == nil || len(check.Paths) == 0 {
+		return false
+	}
+	for _, path := range changed {
+		for _, pattern := range check.Paths {
+			if ok, err := doublestar.Match(pattern, path); err == nil && ok {
+				return false
+			}
+		}
+	}
+	return true
+}
+
+// runFixes runs the fix commands in order and records their output. The exit
+// status is logged, not gated: a --fix mode can exit non-zero when unfixable
+// findings remain, and the checks report those.
+func runFixes(ctx context.Context, dir string, commands []string) string {
+	var b strings.Builder
+	for _, command := range commands {
+		if ctx.Err() != nil {
+			fmt.Fprintf(&b, "$ %s\n(canceled)\n", command)
+			continue
+		}
+		fmt.Fprintf(&b, "$ %s\n", command)
+		output, err := runShell(ctx, dir, command)
+		if output != "" {
+			b.WriteString(strings.TrimRight(output, "\n"))
+			b.WriteString("\n")
+		}
+		if err != nil {
+			fmt.Fprintf(&b, "(%v)\n", err)
+		}
+	}
+	return b.String()
+}
+
+// runShell runs one shell command in a directory and returns its combined
+// output.
+func runShell(ctx context.Context, dir, command string) (string, error) {
+	cmd := exec.CommandContext(ctx, "sh", "-c", command) //nolint:gosec // the project's own check command
+	cmd.Dir = dir
+	output, err := cmd.CombinedOutput()
+	return string(output), err
+}
+
+// Passed reports whether no check failed.
+func (r Result) Passed() bool {
+	return len(r.Failed()) == 0
+}
+
+// Failed returns the failed checks in config order.
+func (r Result) Failed() []CheckResult {
+	failed := make([]CheckResult, 0, len(r.Checks))
+	for _, check := range r.Checks {
+		if check.Status == Failed {
+			failed = append(failed, check)
+		}
+	}
+	return failed
+}
+
+// Skipped returns the skipped checks in config order.
+func (r Result) Skipped() []CheckResult {
+	skipped := make([]CheckResult, 0, len(r.Checks))
+	for _, check := range r.Checks {
+		if check.Status == Skipped {
+			skipped = append(skipped, check)
+		}
+	}
+	return skipped
+}
+
+// FailedNames names the failed checks in config order.
+func (r Result) FailedNames() []string {
+	failed := r.Failed()
+	names := make([]string, 0, len(failed))
+	for _, check := range failed {
+		names = append(names, check.Name)
+	}
+	return names
+}
+
+var (
+	durationPattern = regexp.MustCompile(`\b\d+(?:\.\d+)?(?:ns|µs|us|ms|s)\b`)
+	okTimingPattern = regexp.MustCompile(`(?m)^ok([ \t]+\S+)[ \t]+[0-9.]+s$`)
+)
+
+// Fingerprint hashes the failing check names and their normalized output, so a
+// repeat is visible even when tools print fresh durations.
+func (r Result) Fingerprint() string {
+	failed := r.Failed()
+	if len(failed) == 0 {
+		return ""
+	}
+	hash := sha256.New()
+	for _, check := range failed {
+		_, _ = fmt.Fprintf(hash, "### %s\n", check.Name)
+		hash.Write([]byte(NormalizeOutput(check.Output)))
+	}
+	return hex.EncodeToString(hash.Sum(nil))
+}
+
+// NormalizeOutput drops timing noise so two runs of the same failure match.
+func NormalizeOutput(output string) string {
+	output = okTimingPattern.ReplaceAllString(output, "ok$1")
+	return durationPattern.ReplaceAllString(output, "<dur>")
+}
+
+// Log is the full log file body.
+func (r Result) Log() string {
+	var b strings.Builder
+	b.WriteString("# Verify gate\n")
+	if strings.TrimSpace(r.FixLog) != "" {
+		b.WriteString("\n## Fix\n\n")
+		b.WriteString(strings.TrimRight(r.FixLog, "\n"))
+		b.WriteString("\n")
+	}
+	b.WriteString("\n## Checks\n")
+	if len(r.Checks) == 0 {
+		b.WriteString("\nNo checks configured.\n")
+	}
+	for _, check := range r.Checks {
+		fmt.Fprintf(&b, "\n### %s (%s", check.Name, check.Status)
+		if check.Status != Skipped {
+			fmt.Fprintf(&b, ", %s", formatDuration(check.Duration))
+		}
+		b.WriteString(")\n")
+		if check.Status == Skipped {
+			b.WriteString("No changed file matches its paths.\n")
+			continue
+		}
+		fmt.Fprintf(&b, "$ %s\n", check.Command)
+		if strings.TrimSpace(check.Output) != "" {
+			b.WriteString(strings.TrimRight(check.Output, "\n"))
+			b.WriteString("\n")
+		}
+	}
+	if len(r.Moved) > 0 {
+		b.WriteString("\n## Files changed by checks\n\n")
+		for _, path := range r.Moved {
+			fmt.Fprintf(&b, "- %s\n", path)
+		}
+	}
+	return b.String()
+}
+
+// Summary is one line for reviewers and the handoff run log.
+func (r Result) Summary() string {
+	var b strings.Builder
+	if r.Passed() {
+		b.WriteString("verify passed")
+	} else {
+		b.WriteString("verify failed")
+	}
+	b.WriteString(": ")
+	if len(r.Checks) == 0 {
+		b.WriteString("no checks configured")
+	} else {
+		parts := make([]string, 0, len(r.Checks))
+		for _, check := range r.Checks {
+			if check.Status == Skipped {
+				continue
+			}
+			parts = append(parts, fmt.Sprintf("%s %s", check.Name, formatDuration(check.Duration)))
+		}
+		if len(parts) == 0 {
+			b.WriteString("no checks ran")
+		} else {
+			b.WriteString(strings.Join(parts, ", "))
+		}
+	}
+	if skipped := r.Skipped(); len(skipped) > 0 {
+		names := make([]string, 0, len(skipped))
+		for _, check := range skipped {
+			names = append(names, check.Name+" (no matching files)")
+		}
+		fmt.Fprintf(&b, "; skipped: %s", strings.Join(names, ", "))
+	}
+	if len(r.Fixed) > 0 {
+		fmt.Fprintf(&b, "; fix changed: %s", strings.Join(r.Fixed, ", "))
+	}
+	if len(r.Moved) > 0 {
+		fmt.Fprintf(&b, "; checks changed: %s", strings.Join(r.Moved, ", "))
+	}
+	return b.String()
+}
+
+// Feedback is the failing checks' output, tail-trimmed, for the worker.
+func (r Result) Feedback(maxLines int) string {
+	if maxLines <= 0 {
+		maxLines = defaultFeedbackLines
+	}
+	failed := r.Failed()
+	if len(failed) == 0 {
+		return ""
+	}
+	var b strings.Builder
+	for i, check := range failed {
+		if i > 0 {
+			b.WriteString("\n")
+		}
+		fmt.Fprintf(&b, "### %s failed: `%s`\n\n", check.Name, check.Command)
+		lines := splitLines(check.Output)
+		trimmed := false
+		if len(lines) > maxLines {
+			lines = lines[len(lines)-maxLines:]
+			trimmed = true
+		}
+		b.WriteString("```text\n")
+		if trimmed {
+			b.WriteString("... earlier output trimmed ...\n")
+		}
+		b.WriteString(strings.Join(lines, "\n"))
+		if len(lines) > 0 {
+			b.WriteString("\n")
+		}
+		b.WriteString("```\n")
+	}
+	b.WriteString("\nThe full output is in the verify log.\n")
+	return b.String()
+}
+
+// formatDuration keeps a timing short in summaries. A check faster than a
+// tenth of a second reads as 0s, which is close enough for a person scanning
+// the line.
+func formatDuration(d time.Duration) string {
+	if d < 100*time.Millisecond {
+		return "0s"
+	}
+	return d.Round(100 * time.Millisecond).String()
+}
+
+// splitLines returns the output's lines without a trailing empty line.
+func splitLines(output string) []string {
+	trimmed := strings.TrimRight(output, "\n")
+	if trimmed == "" {
+		return nil
+	}
+	return strings.Split(trimmed, "\n")
+}
+
+// changedPaths returns the paths whose snapshot value differs, sorted.
+func changedPaths(before, after map[string]string) []string {
+	seen := make(map[string]bool)
+	for path, value := range after {
+		if before[path] != value {
+			seen[path] = true
+		}
+	}
+	for path := range before {
+		if _, ok := after[path]; !ok {
+			seen[path] = true
+		}
+	}
+	paths := make([]string, 0, len(seen))
+	for path := range seen {
+		paths = append(paths, path)
+	}
+	sort.Strings(paths)
+	return paths
+}
+
+// worktreeSnapshot maps every changed path to its status and content digest.
+// Hashing the content catches a fix or check that rewrites a file already
+// listed as modified.
+func worktreeSnapshot(ctx context.Context, dir string) (map[string]string, error) {
+	cmd := exec.CommandContext(
+		ctx,
+		"git",
+		"status",
+		"--porcelain=v1",
+		"-z",
+		"--untracked-files=all",
+	)
+	cmd.Dir = dir
+	output, err := cmd.Output()
+	if err != nil {
+		return nil, fmt.Errorf("snapshot worktree: %w", err)
+	}
+	snapshot := map[string]string{}
+	tokens := strings.Split(string(output), "\x00")
+	for i := 0; i < len(tokens); i++ {
+		entry := tokens[i]
+		if len(entry) < 4 {
+			continue
+		}
+		status := entry[:2]
+		path := entry[3:]
+		snapshot[path] = status + ":" + fileDigest(filepath.Join(dir, filepath.FromSlash(path)))
+		if strings.ContainsAny(status, "RC") && i+1 < len(tokens) && tokens[i+1] != "" {
+			i++
+			snapshot[tokens[i]] = "D:missing"
+		}
+	}
+	return snapshot, nil
+}
+
+// fileDigest hashes one file, or records that it is missing.
+func fileDigest(path string) string {
+	content, err := os.ReadFile(path) //nolint:gosec // path comes from git status in the worktree
+	if err != nil {
+		return "missing"
+	}
+	sum := sha256.Sum256(content)
+	return hex.EncodeToString(sum[:])
+}

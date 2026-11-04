@@ -51,7 +51,7 @@ func summaryDoneRun() *orchestrate.Run {
 		Started: "2026-10-28T12:00:00Z",
 		Updated: "2026-10-28T12:34:56Z",
 		Settings: orchestrate.RunSettings{
-			FinalVerify: []string{"go test ./..."},
+			FinalVerify: gateConfig("go test ./..."),
 		},
 		Checkpoints: []orchestrate.Checkpoint{
 			{
@@ -112,7 +112,7 @@ func summaryStoppedRun() *orchestrate.Run {
 		Started:    "2026-10-28T12:00:00Z",
 		Updated:    "2026-10-28T13:00:00Z",
 		Settings: orchestrate.RunSettings{
-			FinalVerify: []string{"go test -race ./..."},
+			FinalVerify: gateConfig("go test -race ./..."),
 		},
 		Checkpoints: []orchestrate.Checkpoint{
 			{
@@ -204,7 +204,7 @@ func TestBuildSummaryGolden(t *testing.T) {
 func TestRunWritesSummaryForDoneRun(t *testing.T) {
 	t.Parallel()
 	dir, cfg := newRunProject(t)
-	cfg.Implement.Final.Verify = []string{"true"}
+	cfg.Implement.Final.Verify = gateConfig("true")
 	fake := &fakeHarness{}
 
 	run, output, err := startRun(t, dir, cfg, fake, false)
@@ -231,8 +231,8 @@ func TestRunWritesSummaryForDoneRun(t *testing.T) {
 func TestRunStoppedGateWritesSummaryOnlyToRunFolder(t *testing.T) {
 	t.Parallel()
 	dir, cfg := newRunProject(t)
-	cfg.Implement.Final.Verify = []string{"false"}
-	cfg.Implement.Final.MaxRounds = 1
+	cfg.Implement.Final.Verify = gateConfig("false")
+	cfg.Implement.Final.Verify.MaxFails = 1
 	fake := &fakeHarness{}
 
 	run, output, err := startRun(t, dir, cfg, fake, false)
@@ -241,7 +241,7 @@ func TestRunStoppedGateWritesSummaryOnlyToRunFolder(t *testing.T) {
 
 	summary := readDesign(t, filepath.Join(dir, ".good-vibes", "runs", run.ID, change.SummaryFile))
 	assert.Contains(t, summary, "outcome: stopped")
-	assert.Contains(t, summary, "max rounds (1) reached in the final gate")
+	assert.Contains(t, summary, "verify failed 2 times in a row for the final gate")
 	assert.Contains(t, summary, "- Final verify: failed")
 
 	_, err = os.Stat(filepath.Join(runWorktree(t, dir), "changes", runSlug, change.SummaryFile))

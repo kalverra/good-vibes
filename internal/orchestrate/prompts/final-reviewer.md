@@ -21,10 +21,7 @@ Apply these standards to your findings. They are instructions, not a document to
 
 ## Final verify
 
-{{if .VerifySkipped}}No final verify commands are configured for this project.{{else if .Verify}}```text
-{{.Verify}}
-
-```text {{else}}The final verify passed.{{end}}
+{{if .VerifySkipped}}No final verify commands are configured for this project.{{else}}{{.Verify}}{{end}}
 
 {{if .LargeDiff}}## Diff since the run base
 

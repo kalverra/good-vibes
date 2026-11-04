@@ -455,6 +455,9 @@ func (m *dashModel) renderLanes(width int) string {
 			task = fmt.Sprintf("task %d/%d", row.task, total)
 		}
 		right := fmt.Sprintf("%s  round %d/%d", task, row.round, row.maxRounds)
+		if row.verifyFails > 0 {
+			right += fmt.Sprintf("  verify %d/%d", row.verifyFails, row.maxVerifyFails)
+		}
 		if row.taskText != "" {
 			left += "  " + row.taskText
 		}
@@ -498,6 +501,9 @@ func (m *dashModel) positionLine() string {
 		parts = append(parts, PhaseLabel(m.phase, m.phaseName))
 	}
 	position := fmt.Sprintf("task %d  round %d/%d", m.task, m.round, m.maxRounds)
+	if m.verifyFails > 0 {
+		position += fmt.Sprintf("  verify %d/%d", m.verifyFails, m.maxVerifyFails)
+	}
 	if m.taskText != "" {
 		position += "  " + m.taskText
 	}
@@ -919,6 +925,9 @@ func (m *dashModel) pipelineLine(indent string, width int) string {
 	header := "└─ Pipeline"
 	if m.maxRounds > 1 {
 		header += fmt.Sprintf(" (Round %d/%d)", max(m.round, 1), m.maxRounds)
+	}
+	if m.verifyFails > 0 {
+		header += fmt.Sprintf(" (Verify %d/%d)", m.verifyFails, m.maxVerifyFails)
 	}
 	header += ": "
 

@@ -80,6 +80,11 @@ type Event struct {
 	TaskText  string
 	Round     int
 	MaxRounds int
+	// Attempt names the worker turn. VerifyFails and MaxVerifyFails are the
+	// gate-failure budget for the loop the event came from.
+	Attempt        int
+	VerifyFails    int
+	MaxVerifyFails int
 	// Lane is the 1-based lane number in a parallel group, or 0 for a
 	// sequential run and integration turns. A display uses it to keep one row
 	// per running lane.

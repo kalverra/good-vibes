@@ -518,12 +518,15 @@ func (r *runner) setup(repo *gitx.Repo, resume bool) error {
 			// A fresh invocation gets the same fresh budget as a task or lane,
 			// and the saved problem and sessions still continue it.
 			r.run.Group.Round = 0
+			r.run.Group.resetGateFailures()
 		}
 		if r.run.Gate != nil {
 			// Like integration, a resume gets a fresh fix budget and keeps the
 			// saved stage and feedback.
 			r.run.Gate.Round = 0
+			r.run.Gate.resetGateFailures()
 		}
+		r.run.resetGateFailures()
 		r.clearHerdrSessions()
 	}
 
@@ -1008,11 +1011,11 @@ func (r *runner) beginFinalGate() error {
 	if r.run.Gate != nil {
 		return nil
 	}
-	if len(r.opts.Config.Implement.Final.Verify) == 0 &&
+	if r.opts.Config.Implement.Final.Verify.Empty() &&
 		(r.run.Final == nil || len(r.run.Final.Reviewers) == 0) {
 		return nil
 	}
-	r.run.Gate = &GateState{Stage: GateStageVerify}
+	r.run.Gate = &GateState{Stage: GateStageVerify, Budgets: newBudgets(1)}
 	return r.save()
 }
 
@@ -1062,6 +1065,9 @@ func (r *runner) beginPhase(phase change.Phase) {
 	r.run.Phase = phase.Number
 	r.run.Task = 1
 	r.run.Round = 1
+	r.run.Attempt = 1
+	r.run.VerifyTotal = 0
+	r.run.clearGateFailures()
 	r.run.TaskText = ""
 	r.run.Pending = ""
 	r.run.PhaseReview = false

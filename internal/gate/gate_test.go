@@ -1,0 +1,255 @@
+package gate_test
+
+import (
+	"context"
+	"fmt"
+	"os"
+	"os/exec"
+	"path/filepath"
+	"strings"
+	"testing"
+	"time"
+
+	"github.com/stretchr/testify/assert"
+	"github.com/stretchr/testify/require"
+
+	"github.com/kalverra/good-vibes/internal/config"
+	"github.com/kalverra/good-vibes/internal/gate"
+)
+
+// newRepo creates a git worktree with one committed file.
+func newRepo(t *testing.T) string {
+	t.Helper()
+	dir := t.TempDir()
+	git(t, dir, "init", "-q")
+	git(t, dir, "config", "user.email", "test@example.com")
+	git(t, dir, "config", "user.name", "Test")
+	git(t, dir, "config", "commit.gpgsign", "false")
+	require.NoError(t, os.WriteFile(filepath.Join(dir, "README.md"), []byte("base\n"), 0o600))
+	git(t, dir, "add", "-A")
+	git(t, dir, "commit", "-q", "-m", "base")
+	return dir
+}
+
+func git(t *testing.T, dir string, args ...string) {
+	t.Helper()
+	//nolint:gosec // tests run git with fixed arguments
+	cmd := exec.CommandContext(context.Background(), "git", args...)
+	cmd.Dir = dir
+	output, err := cmd.CombinedOutput()
+	require.NoError(t, err, string(output))
+}
+
+func check(name, run string) config.CheckConfig {
+	return config.CheckConfig{Name: name, Run: run}
+}
+
+func TestRunFixesBeforeChecks(t *testing.T) {
+	t.Parallel()
+	dir := newRepo(t)
+
+	result := gate.Run(context.Background(), gate.Options{
+		Dir: dir,
+		Config: config.VerifyConfig{
+			Fix: []string{"printf 'fixed\\n' > fixed.txt"},
+			Checks: []config.CheckConfig{
+				{Name: "reads fix", Run: "test -f fixed.txt"},
+			},
+		},
+	})
+
+	assert.True(t, result.Passed())
+	assert.Equal(t, []string{"fixed.txt"}, result.Fixed)
+	assert.Contains(t, result.FixLog, "fixed.txt")
+	assert.Contains(t, result.Log(), "## Fix")
+}
+
+func TestRunFailingFixDoesNotFailGate(t *testing.T) {
+	t.Parallel()
+	dir := newRepo(t)
+
+	result := gate.Run(context.Background(), gate.Options{
+		Dir: dir,
+		Config: config.VerifyConfig{
+			Fix:    []string{"false"},
+			Checks: []config.CheckConfig{check("ok", "true")},
+		},
+	})
+
+	assert.True(t, result.Passed(), "the checks decide, not the fix status")
+	assert.Contains(t, result.FixLog, "exit status 1")
+}
+
+func TestRunRunsEveryCheckAfterFailure(t *testing.T) {
+	t.Parallel()
+	for _, parallel := range []bool{false, true} {
+		t.Run(fmt.Sprintf("parallel=%v", parallel), func(t *testing.T) {
+			t.Parallel()
+			dir := newRepo(t)
+
+			result := gate.Run(context.Background(), gate.Options{
+				Dir: dir,
+				Config: config.VerifyConfig{
+					Parallel: parallel,
+					Checks: []config.CheckConfig{
+						check("first", "echo first; false"),
+						check("second", "echo second"),
+					},
+				},
+			})
+
+			require.False(t, result.Passed())
+			require.Len(t, result.Checks, 2)
+			assert.Equal(t, gate.Failed, result.Checks[0].Status)
+			assert.Equal(t, gate.Passed, result.Checks[1].Status,
+				"a failure in the first check does not cancel the second")
+			assert.Contains(t, result.Checks[1].Output, "second")
+			assert.Equal(t, []string{"first"}, result.FailedNames())
+		})
+	}
+}
+
+func TestRunSkipsChecksWithNoMatchingChanges(t *testing.T) {
+	t.Parallel()
+	dir := newRepo(t)
+
+	result := gate.Run(context.Background(), gate.Options{
+		Dir: dir,
+		Config: config.VerifyConfig{
+			Checks: []config.CheckConfig{
+				{
+					Name:  "lint",
+					Run:   "true",
+					Paths: []string{"**/*.go", "go.mod"},
+				},
+				{
+					Name:  "docs",
+					Run:   "false",
+					Paths: []string{"docs/**"},
+				},
+				check("always", "true"),
+			},
+		},
+		Changed: []string{"internal/app/main.go"},
+	})
+
+	assert.True(t, result.Passed(), "the skipped docs check never fails")
+	require.Len(t, result.Checks, 3)
+	assert.Equal(t, gate.Passed, result.Checks[0].Status)
+	assert.Equal(t, gate.Skipped, result.Checks[1].Status)
+	assert.Equal(t, gate.Passed, result.Checks[2].Status, "a check without paths always runs")
+	assert.Contains(t, result.Summary(), "skipped: docs (no matching files)")
+	assert.Contains(t, result.Log(), "### docs (skipped)")
+}
+
+func TestRunNilChangedRunsEveryCheck(t *testing.T) {
+	t.Parallel()
+	dir := newRepo(t)
+
+	result := gate.Run(context.Background(), gate.Options{
+		Dir: dir,
+		Config: config.VerifyConfig{
+			Checks: []config.CheckConfig{
+				{Name: "docs", Run: "true", Paths: []string{"docs/**"}},
+			},
+		},
+	})
+
+	assert.Equal(t, gate.Passed, result.Checks[0].Status)
+	assert.Empty(t, result.Skipped())
+}
+
+func TestRunRecordsFilesChangedByChecks(t *testing.T) {
+	t.Parallel()
+	dir := newRepo(t)
+
+	result := gate.Run(context.Background(), gate.Options{
+		Dir: dir,
+		Config: config.VerifyConfig{
+			Checks: []config.CheckConfig{
+				check("generates", "printf 'made\\n' > generated.txt"),
+			},
+		},
+	})
+
+	assert.True(t, result.Passed(), "a check that writes files still passes")
+	assert.Equal(t, []string{"generated.txt"}, result.Moved)
+	assert.Contains(t, result.Summary(), "checks changed: generated.txt")
+}
+
+func TestRunCancellationStopsChecks(t *testing.T) {
+	t.Parallel()
+	dir := newRepo(t)
+	ctx, cancel := context.WithTimeout(context.Background(), 100*time.Millisecond)
+	defer cancel()
+
+	started := time.Now()
+	result := gate.Run(ctx, gate.Options{
+		Dir: dir,
+		Config: config.VerifyConfig{
+			Checks: []config.CheckConfig{check("slow", "sleep 5")},
+		},
+	})
+
+	assert.Less(t, time.Since(started), 3*time.Second)
+	require.Len(t, result.Checks, 1)
+	assert.Equal(t, gate.Failed, result.Checks[0].Status)
+}
+
+func TestFingerprintIgnoresDurations(t *testing.T) {
+	t.Parallel()
+	first := gate.Result{Checks: []gate.CheckResult{{
+		Name:   "test",
+		Status: gate.Failed,
+		Output: "--- FAIL: TestThing (0.12s)\nmain_test.go:4: boom\nFAIL\texample.com/pkg\t0.532s",
+	}}}
+	second := gate.Result{Checks: []gate.CheckResult{{
+		Name:   "test",
+		Status: gate.Failed,
+		Output: "--- FAIL: TestThing (0.31s)\nmain_test.go:4: boom\nFAIL\texample.com/pkg\t1.204s",
+	}}}
+	assert.Equal(t, first.Fingerprint(), second.Fingerprint())
+
+	changed := gate.Result{Checks: []gate.CheckResult{{
+		Name:   "test",
+		Status: gate.Failed,
+		Output: "--- FAIL: TestThing (0.12s)\nmain_test.go:5: boom",
+	}}}
+	assert.NotEqual(t, first.Fingerprint(), changed.Fingerprint())
+}
+
+func TestFeedbackKeepsTail(t *testing.T) {
+	t.Parallel()
+	var lines []string
+	for i := 1; i <= 100; i++ {
+		lines = append(lines, fmt.Sprintf("line %d", i))
+	}
+	result := gate.Result{Checks: []gate.CheckResult{{
+		Name:    "lint",
+		Command: "golangci-lint run ./...",
+		Status:  gate.Failed,
+		Output:  strings.Join(lines, "\n"),
+	}}}
+
+	feedback := result.Feedback(5)
+
+	assert.Contains(t, feedback, "lint failed")
+	assert.Contains(t, feedback, "golangci-lint run ./...")
+	assert.Contains(t, feedback, "line 100")
+	assert.NotContains(t, feedback, "line 90")
+	assert.Contains(t, feedback, "verify log")
+}
+
+func TestSummaryListsChecksAndSkipped(t *testing.T) {
+	t.Parallel()
+	result := gate.Result{
+		Fixed: []string{"internal/x/y.go"},
+		Checks: []gate.CheckResult{
+			{Name: "lint", Status: gate.Passed, Duration: 4200 * time.Millisecond},
+			{Name: "docs", Status: gate.Skipped},
+		},
+	}
+
+	assert.Equal(t, "verify passed: lint 4.2s; skipped: docs (no matching files); fix changed: internal/x/y.go",
+		result.Summary())
+}

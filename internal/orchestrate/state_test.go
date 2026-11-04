@@ -24,6 +24,31 @@ func newStore(t *testing.T) (*orchestrate.Store, *time.Time) {
 	return store, &clock
 }
 
+func TestStoreLoadsLegacyFinalVerifyList(t *testing.T) {
+	t.Parallel()
+	store, _ := newStore(t)
+	id := "20261028-120000-legacy"
+	require.NoError(t, os.MkdirAll(store.Dir(id), 0o750))
+	body := `{
+  "id": "20261028-120000-legacy",
+  "slug": "legacy",
+  "status": "stopped",
+  "started": "2026-10-28T12:00:00Z",
+  "updated": "2026-10-28T12:10:00Z",
+  "settings": {
+    "reviewer_session": "phase",
+    "final_verify": ["go test -race ./..."]
+  }
+}`
+	require.NoError(t, os.WriteFile(store.Path(id), []byte(body), 0o600))
+
+	run, err := store.Load(id)
+	require.NoError(t, err)
+	assert.Equal(t, []string{"go test -race ./..."}, run.Settings.FinalVerify.Commands())
+	assert.Equal(t, 5, run.Settings.FinalVerify.MaxFails)
+	assert.True(t, run.Settings.FinalVerify.Parallel)
+}
+
 func TestRunRoundTrip(t *testing.T) {
 	t.Parallel()
 	store, _ := newStore(t)
@@ -81,7 +106,7 @@ func TestFinalGateStateRoundTrip(t *testing.T) {
 		Reviewers: []orchestrate.Role{{Harness: "opencode", Tier: "top"}},
 		MaxRounds: 3,
 	}
-	run.Settings.FinalVerify = []string{"go test -race ./..."}
+	run.Settings.FinalVerify = gateConfig("go test -race ./...")
 	run.Settings.Land = "merge"
 	run.Gate = &orchestrate.GateState{
 		Stage:    orchestrate.GateStageFix,
@@ -100,7 +125,7 @@ func TestFinalGateStateRoundTrip(t *testing.T) {
 	assert.Equal(t, orchestrate.Role{Harness: "claude", Tier: "top"}, loaded.Final.Worker)
 	assert.Equal(t, []orchestrate.Role{{Harness: "opencode", Tier: "top"}}, loaded.Final.Reviewers)
 	assert.Equal(t, 3, loaded.Final.MaxRounds)
-	assert.Equal(t, []string{"go test -race ./..."}, loaded.Settings.FinalVerify)
+	assert.Equal(t, []string{"go test -race ./..."}, loaded.Settings.FinalVerify.Commands())
 	assert.Equal(t, "merge", loaded.Settings.Land)
 	require.NotNil(t, loaded.Gate)
 	assert.Equal(t, orchestrate.GateStageFix, loaded.Gate.Stage)

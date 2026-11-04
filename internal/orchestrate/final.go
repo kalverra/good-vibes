@@ -11,7 +11,9 @@ import (
 	"time"
 
 	"github.com/kalverra/good-vibes/internal/change"
+	"github.com/kalverra/good-vibes/internal/config"
 	"github.com/kalverra/good-vibes/internal/fsx"
+	"github.com/kalverra/good-vibes/internal/gate"
 )
 
 // finalDiffInlineLimit is how much of the full diff a final reviewer prompt
@@ -27,11 +29,11 @@ func (r *runner) finalGate(ctx context.Context) error {
 	if r.run.Gate == nil {
 		return nil
 	}
-	if len(commands) == 0 && (r.run.Final == nil || len(r.run.Final.Reviewers) == 0) {
+	if commands.Empty() && (r.run.Final == nil || len(r.run.Final.Reviewers) == 0) {
 		return nil
 	}
-	gate := r.run.Gate
-	if gate.Stage == GateStageApproved {
+	state := r.run.Gate
+	if state.Stage == GateStageApproved {
 		return nil
 	}
 	if r.run.Final == nil || r.run.Final.Worker.Harness == "" {
@@ -41,19 +43,27 @@ func (r *runner) finalGate(ctx context.Context) error {
 		return err
 	}
 	l := r.lane()
+	// The gate keeps its own attempt and failure budget, so a fix turn after a
+	// verify failure does not spend a review round.
+	l.budget = &state.Budgets
+	l.failsLimit = max(1, commands.MaxFails)
+	defer func() {
+		l.budget = nil
+		l.failsLimit = 0
+	}()
 	todo, _, err := l.loadTodo()
 	if err != nil {
 		return err
 	}
 
 	var totals taskUsageTotals
-	var lastVerify VerifyResult
-	verifySkipped := len(commands) == 0
+	var lastVerify gate.Result
+	verifySkipped := commands.Empty()
 	for {
 		if err := ctx.Err(); err != nil {
 			return l.stopContext(ctx)
 		}
-		switch gate.Stage {
+		switch state.Stage {
 		case GateStageVerify:
 			if err := r.finalVerifyStep(ctx, commands, verifySkipped, &lastVerify); err != nil {
 				return err
@@ -71,7 +81,7 @@ func (r *runner) finalGate(ctx context.Context) error {
 		case GateStageApproved:
 			return nil
 		default:
-			return l.stop(fmt.Sprintf("final gate has unknown stage %q", gate.Stage))
+			return l.stop(fmt.Sprintf("final gate has unknown stage %q", state.Stage))
 		}
 	}
 }
@@ -80,9 +90,9 @@ func (r *runner) finalGate(ctx context.Context) error {
 // it passes. A failure records the output and moves to a fix turn.
 func (r *runner) finalVerifyStep(
 	ctx context.Context,
-	commands []string,
+	commands config.VerifyConfig,
 	skipped bool,
-	lastVerify *VerifyResult,
+	lastVerify *gate.Result,
 ) error {
 	gate := r.run.Gate
 	if skipped {
@@ -90,25 +100,28 @@ func (r *runner) finalVerifyStep(
 		return r.save()
 	}
 	l := r.lane()
-	attempt := gate.Round + 1
-	r.report("final verify, round %d", attempt)
+	attempt := max(1, gate.Attempt)
+	r.report("final verify, attempt %d", attempt)
 	l.progress()
 	l.observe(EventVerifyStarted, nil)
 	verification := l.verifyCommands(
 		ctx,
 		commands,
-		fmt.Sprintf("verify-final-r%d.log", attempt),
+		fmt.Sprintf("verify-final-a%d.log", attempt),
+		l.changedSince(r.run.Base),
 	)
 	l.observe(EventVerifyDone, func(event *Event) {
 		event.Verify = l.cur().Verify
 	})
-	if verification.Passed {
+	if verification.Passed() {
 		*lastVerify = verification
+		gate.clearGateFailures()
 		gate.Stage = GateStageReview
 		return r.save()
 	}
-	r.report("final verify failed: %s", verification.Failed)
-	gate.Verify = verification.Output
+	r.report("final verify failed: %s", strings.Join(verification.FailedNames(), ", "))
+	gate.Verify = verification.Feedback(0)
+	gate.nextGateAttempt(verification)
 	gate.Stage = GateStageFix
 	return r.save()
 }
@@ -117,19 +130,18 @@ func (r *runner) finalVerifyStep(
 // blockers, then sends the gate back to verify.
 func (r *runner) finalFixStep(ctx context.Context, todo *change.Todo) (taskUsageTotals, error) {
 	gate := r.run.Gate
-	if gate.Round >= r.run.Final.MaxRounds {
+	if gate.Round > r.run.Final.MaxRounds {
 		return taskUsageTotals{}, r.lane().stop(fmt.Sprintf(
 			"max rounds (%d) reached in the final gate",
 			r.run.Final.MaxRounds,
 		))
 	}
-	gate.Round++
-	if err := r.save(); err != nil {
+	if err := r.lane().gateBudgetStop("the final gate"); err != nil {
 		return taskUsageTotals{}, err
 	}
 	l := r.lane()
 	l.beginTask()
-	workerErr := l.finalWorkerTurn(ctx, todo, gate.Verify, gate.Blockers, gate.Round)
+	workerErr := l.finalWorkerTurn(ctx, todo, gate.Verify, gate.Blockers, gate.Attempt)
 	totals := l.taskTotals()
 	l.clearTask()
 	if workerErr != nil {
@@ -148,7 +160,7 @@ func (r *runner) finalFixStep(ctx context.Context, todo *change.Todo) (taskUsage
 func (r *runner) finalReviewStep(
 	ctx context.Context,
 	todo *change.Todo,
-	lastVerify VerifyResult,
+	lastVerify gate.Result,
 	verifySkipped bool,
 	totals taskUsageTotals,
 ) error {
@@ -172,6 +184,7 @@ func (r *runner) finalReviewStep(
 	}
 	r.report("%d final blocker(s); starting a fix round", len(found))
 	gate.Blockers = found
+	gate.nextReviewRound()
 	gate.Stage = GateStageFix
 	return r.save()
 }
@@ -194,7 +207,8 @@ func gateVerdicts(verdicts []Verdict) []GateVerdict {
 // the gate approved.
 func (r *runner) approveFinalGate(todo *change.Todo, totals taskUsageTotals) error {
 	gate := r.run.Gate
-	if (gate.Verify != "" || gate.Round > 0) && !checkpointNamed(r.run.Checkpoints, "final") {
+	if (gate.Verify != "" || gate.Attempt > 1) &&
+		!checkpointNamed(r.run.Checkpoints, "final") {
 		if err := r.saveFinalCheckpoint(todo, totals); err != nil {
 			return err
 		}
@@ -223,22 +237,23 @@ func (l *lane) finalWorkerTurn(
 	todo *change.Todo,
 	failure string,
 	blockers []string,
-	round int,
+	attempt int,
 ) error {
 	design, _, err := l.readDesign()
 	if err != nil {
 		return err
 	}
 	docs := l.promptDocs("worker", design.Body, func() string { return l.allHandoffs(todo) })
+	final := l.r.opts.Config.Implement.Final.Verify
 	prompt, err := renderPrompt(l.r.prompts.finalWorker, finalWorkerPrompt{
-		Slug:           l.r.opts.Slug,
-		Verify:         failure,
-		Blockers:       blockers,
-		Handoffs:       docs.Handoff,
-		Proposal:       docs.Proposal,
-		Design:         docs.Design,
-		DesignPath:     design.Path,
-		VerifyCommands: l.r.opts.Config.Implement.Final.Verify,
+		Slug:       l.r.opts.Slug,
+		Verify:     failure,
+		Blockers:   blockers,
+		Handoffs:   docs.Handoff,
+		Proposal:   docs.Proposal,
+		Design:     docs.Design,
+		DesignPath: design.Path,
+		Checks:     checksSection(final.Fix, final.Checks, failure != ""),
 	})
 	if err != nil {
 		return l.stop(err.Error())
@@ -246,8 +261,8 @@ func (l *lane) finalWorkerTurn(
 	return l.workerAttempt(
 		ctx,
 		prompt,
-		fmt.Sprintf("worker-final-r%d.log", round),
-		fmt.Sprintf("final gate fix, round %d", round),
+		fmt.Sprintf("worker-final-a%d.log", attempt),
+		fmt.Sprintf("final gate fix, attempt %d", attempt),
 		design.Body,
 	)
 }
@@ -258,7 +273,7 @@ func (l *lane) finalWorkerTurn(
 func (l *lane) finalReview(
 	ctx context.Context,
 	todo *change.Todo,
-	verification VerifyResult,
+	verification gate.Result,
 	verifySkipped bool,
 ) ([]Verdict, error) {
 	diff, err := l.worktree.DiffSince(l.r.run.Base)
@@ -320,7 +335,7 @@ func (l *lane) finalReview(
 			DesignPath:    design.Path,
 			Handoffs:      docs.Handoff,
 			Context:       reviewContext,
-			Verify:        verification.Output,
+			Verify:        verification.Summary(),
 			VerifySkipped: verifySkipped,
 			Diff:          diffText,
 			DiffStat:      diffStat,

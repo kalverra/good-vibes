@@ -14,6 +14,7 @@ import (
 	"github.com/kalverra/good-vibes/internal/change"
 	"github.com/kalverra/good-vibes/internal/config"
 	"github.com/kalverra/good-vibes/internal/fsx"
+	"github.com/kalverra/good-vibes/internal/gate"
 	"github.com/kalverra/good-vibes/internal/gitx"
 	"github.com/kalverra/good-vibes/internal/harness"
 	"github.com/kalverra/good-vibes/internal/herdr"
@@ -45,10 +46,16 @@ type lane struct {
 	reviewers []harness.Adapter
 	turns     *herdrrunner.Runner
 
-	lastVerify VerifyResult
+	lastVerify gate.Result
 	// verifyName overrides the verify log name for an integration round, which
 	// is not a task or phase review.
 	verifyName string
+	// budget overrides the cursor's attempt and failure counters for an
+	// integration or final gate turn, which own separate state.
+	budget *Budgets
+	// failsLimit overrides the configured gate-failure budget for the final
+	// gate, which may set its own max_fails.
+	failsLimit int
 
 	// taskMu guards the active task's and handoff turn's usage, which reviewer
 	// turns update in parallel.
@@ -142,6 +149,28 @@ func (l *lane) maxRounds() int {
 	return l.r.roles.MaxRounds
 }
 
+// budgets are the attempt and failure counters for the loop the lane is in.
+// A task or phase review uses the cursor; integration and the final gate own
+// their own state.
+func (l *lane) budgets() *Budgets {
+	if l.budget != nil {
+		return l.budget
+	}
+	return &l.cur().Budgets
+}
+
+// maxVerifyFails is the gate-failure budget for the lane's current loop.
+func (l *lane) maxVerifyFails() int {
+	if l.failsLimit > 0 {
+		return l.failsLimit
+	}
+	return max(1, l.r.opts.Config.Implement.Verify.MaxFails)
+}
+
+// repeatsLimit is how many identical gate failures in a row stop a loop. It is
+// a constant because it catches a stuck worker, not a slow one.
+const repeatsLimit = 3
+
 // workerAdapter is the lane's worker harness.
 func (l *lane) workerAdapter() harness.Adapter {
 	if l.groupLane() {
@@ -184,18 +213,21 @@ func (l *lane) observe(kind EventKind, mutate func(*Event)) {
 		return
 	}
 	event := Event{
-		Kind:      kind,
-		At:        l.r.opts.Now(),
-		RunID:     l.runID(),
-		Change:    l.r.opts.Slug,
-		Mode:      l.profile(),
-		Phase:     l.cur().Phase,
-		Task:      l.cur().Task,
-		TaskText:  l.cur().TaskText,
-		Round:     l.cur().Round,
-		MaxRounds: l.maxRounds(),
-		Lane:      l.laneNumber(),
-		Plan:      l.r.plan,
+		Kind:           kind,
+		At:             l.r.opts.Now(),
+		RunID:          l.runID(),
+		Change:         l.r.opts.Slug,
+		Mode:           l.profile(),
+		Phase:          l.cur().Phase,
+		Task:           l.cur().Task,
+		TaskText:       l.cur().TaskText,
+		Round:          l.cur().Round,
+		MaxRounds:      l.maxRounds(),
+		Attempt:        l.budgets().Attempt,
+		VerifyFails:    l.budgets().VerifyFails,
+		MaxVerifyFails: l.maxVerifyFails(),
+		Lane:           l.laneNumber(),
+		Plan:           l.r.plan,
 	}
 	if mutate != nil {
 		mutate(&event)
@@ -379,6 +411,9 @@ func (l *lane) task(
 				task.Text,
 			))
 		}
+		if err := l.gateBudgetStop(fmt.Sprintf("task %d", global)); err != nil {
+			return err
+		}
 		l.r.report("task %d, round %d: %s", global, l.cur().Round, task.Text)
 		l.progress()
 		current, _, err := l.readDesign()
@@ -403,15 +438,22 @@ func (l *lane) task(
 			return err
 		}
 
-		verification := l.verifyAttempt(ctx, global, reviewScopeTask)
-		if !verification.Passed {
-			l.r.report("verify failed: %s", verification.Failed)
-			l.failAttempt(task.Text, verification, nil)
-			if err := l.nextRound(); err != nil {
+		verification := l.verifyAttempt(
+			ctx,
+			global,
+			reviewScopeTask,
+			l.changedSince(l.lastCheckpointBase()),
+		)
+		if !verification.Passed() {
+			l.r.report("verify failed: %s", strings.Join(verification.FailedNames(), ", "))
+			l.failAttempt(fmt.Sprintf("task %d", global), verification, nil, l.cur().Repeats >= 1)
+			l.cur().nextGateAttempt(verification)
+			if err := l.save(); err != nil {
 				return err
 			}
 			continue
 		}
+		l.cur().clearGateFailures()
 
 		var verdicts []Verdict
 		if l.reviewsPerTask() {
@@ -422,8 +464,9 @@ func (l *lane) task(
 		}
 		if len(blockers(verdicts)) > 0 {
 			l.r.report("%d blocker(s); sending the task back", len(blockers(verdicts)))
-			l.failAttempt(task.Text, verification, verdicts)
-			if err := l.nextRound(); err != nil {
+			l.failAttempt(fmt.Sprintf("task %d", global), verification, verdicts, false)
+			l.cur().nextReviewRound()
+			if err := l.save(); err != nil {
 				return err
 			}
 			continue
@@ -452,10 +495,37 @@ func (l *lane) checkTaskText(todo *change.Todo, phase change.Phase) error {
 	return nil
 }
 
-// nextRound increments the attempt count and saves.
-func (l *lane) nextRound() error {
-	l.cur().Round = l.cur().Round + 1
-	return l.save()
+// gateBudgetStop stops the lane when gate failures exhaust a budget. label
+// names the task, phase, group, or gate in the stop text.
+func (l *lane) gateBudgetStop(label string) error {
+	budgets := l.budgets()
+	failed := l.failedChecks()
+	if budgets.VerifyFails > l.maxVerifyFails() {
+		return l.stop(fmt.Sprintf(
+			"verify failed %d times in a row for %s: %s",
+			budgets.VerifyFails,
+			label,
+			failed,
+		))
+	}
+	if budgets.Repeats >= repeatsLimit {
+		return l.stop(fmt.Sprintf(
+			"the same verify failure came back %d times for %s: %s",
+			repeatsLimit,
+			label,
+			failed,
+		))
+	}
+	return nil
+}
+
+// failedChecks names the checks the last gate run failed.
+func (l *lane) failedChecks() string {
+	names := l.lastVerify.FailedNames()
+	if len(names) == 0 {
+		return "the gate failed"
+	}
+	return strings.Join(names, ", ")
 }
 
 // feedbackName is the feedback file for this lane. Group lanes add the phase so
@@ -467,15 +537,17 @@ func (l *lane) feedbackName() string {
 	return "feedback.md"
 }
 
-// failAttempt writes the feedback the next worker turn reads.
-func (l *lane) failAttempt(task string, verification VerifyResult, verdicts []Verdict) {
-	feedback := mergeFeedback(task, verification, verdicts)
+// failAttempt writes the feedback the next worker turn reads. label names the
+// task, phase, or integration in the header. repeated marks a gate failure
+// identical to the previous one.
+func (l *lane) failAttempt(label string, verification gate.Result, verdicts []Verdict, repeated bool) {
+	feedback := mergeFeedback(label, verification, verdicts, repeated)
 	path := filepath.Join(l.r.runs.Dir(l.runID()), l.feedbackName())
 	if err := fsx.WriteFile(path, []byte(feedback)); err != nil {
 		l.r.report("warning: write feedback: %v", err)
 	}
 	l.observe(EventFeedback, func(event *Event) {
-		event.Detail = task
+		event.Detail = label
 		event.Verify = l.cur().Verify
 		event.Blockers = len(blockers(verdicts))
 		for _, verdict := range verdicts {
@@ -613,6 +685,9 @@ func (l *lane) reviewPhase(ctx context.Context, phase change.Phase) error {
 				phase.Name,
 			))
 		}
+		if err := l.gateBudgetStop(fmt.Sprintf("phase %d", phase.Number)); err != nil {
+			return err
+		}
 		// A saved PhaseReview means the last phase review blocked and its fix
 		// turn is the next step. A fresh phase review sets it only on blockers.
 		if l.cur().PhaseReview {
@@ -651,9 +726,10 @@ func (l *lane) reviewPhase(ctx context.Context, phase change.Phase) error {
 			return nil
 		}
 		l.r.report("%d phase blocker(s); starting a fix round", len(blockers(verdicts)))
-		l.failAttempt(phaseReviewLabel(phase), l.lastVerify, verdicts)
+		l.failAttempt(phaseReviewLabel(phase), l.lastVerify, verdicts, false)
 		l.cur().PhaseReview = true
-		if err := l.nextRound(); err != nil {
+		l.cur().nextReviewRound()
+		if err := l.save(); err != nil {
 			return err
 		}
 	}
@@ -667,6 +743,7 @@ func (l *lane) phaseFixTurn(ctx context.Context, phase change.Phase) (bool, erro
 		return false, err
 	}
 	docs := l.promptDocs("worker", design.Body, l.latestHandoff)
+	verify := l.r.opts.Config.Implement.Verify
 	prompt := renderPhaseFix(phaseFixPrompt{
 		Slug:       l.r.opts.Slug,
 		Phase:      phase,
@@ -674,7 +751,7 @@ func (l *lane) phaseFixTurn(ctx context.Context, phase change.Phase) (bool, erro
 		Design:     docs.Design,
 		Handoff:    docs.Handoff,
 		Feedback:   l.feedback(),
-		Verify:     l.r.opts.Config.Implement.Verify,
+		Checks:     checksSection(verify.Fix, verify.Checks, l.lastGateFailed()),
 		DesignPath: filepath.Join(l.changes.Dir(l.r.opts.Slug), change.DesignFile),
 		Siblings:   l.siblings(todo, phase),
 	})
@@ -684,22 +761,29 @@ func (l *lane) phaseFixTurn(ctx context.Context, phase change.Phase) (bool, erro
 	if err := l.workerAttempt(
 		ctx,
 		prompt,
-		fmt.Sprintf("worker-p%d-review-r%d.log", phase.Number, l.cur().Round),
-		fmt.Sprintf("phase %d review fix, round %d", phase.Number, l.cur().Round),
+		fmt.Sprintf("worker-p%d-review-a%d.log", phase.Number, l.cur().Attempt),
+		fmt.Sprintf("phase %d review fix, attempt %d", phase.Number, l.cur().Attempt),
 		design.Body,
 	); err != nil {
 		return false, err
 	}
 
-	verification := l.verifyAttempt(ctx, 0, reviewScopePhase)
-	if !verification.Passed {
-		l.r.report("verify failed: %s", verification.Failed)
-		l.failAttempt(phaseReviewLabel(phase), verification, nil)
-		if err := l.nextRound(); err != nil {
+	verification := l.verifyAttempt(
+		ctx,
+		0,
+		reviewScopePhase,
+		l.changedSince(l.phaseStartBase(phase.Number)),
+	)
+	if !verification.Passed() {
+		l.r.report("verify failed: %s", strings.Join(verification.FailedNames(), ", "))
+		l.failAttempt(phaseReviewLabel(phase), verification, nil, l.cur().Repeats >= 1)
+		l.cur().nextGateAttempt(verification)
+		if err := l.save(); err != nil {
 			return false, err
 		}
 		return false, nil
 	}
+	l.cur().clearGateFailures()
 
 	if err := l.checkpointPhaseFix(phase); err != nil {
 		return false, err
@@ -796,6 +880,11 @@ func (l *lane) endPhase(ctx context.Context, phase change.Phase) error {
 		DesignPath:  design.Path,
 		Tasks:       l.phaseTasks(phase),
 		Files:       files,
+		Checks: checksSection(
+			l.r.opts.Config.Implement.Verify.Fix,
+			l.r.opts.Config.Implement.Verify.Checks,
+			false,
+		),
 	})
 	// The handoff turn runs outside task tracking, so it collects its own usage
 	// and lands on the phase's final checkpoint below.
@@ -935,16 +1024,14 @@ func (l *lane) runLog(phase change.Phase) string {
 			checkpoints = append(checkpoints, checkpoint.Name)
 		}
 	}
-	verifyLine := "passed"
-	if !l.lastVerify.Passed {
-		verifyLine = "failed: " + l.lastVerify.Failed
-	}
+	verifyLine := l.lastVerify.Summary()
 	var b strings.Builder
 	b.WriteString("\n## Run log\n\n")
 	fmt.Fprintf(&b, "- Mode: %s\n", l.profile())
 	fmt.Fprintf(&b, "- Checkpoints: %s\n", strings.Join(checkpoints, ", "))
 	fmt.Fprintf(&b, "- Verify: %s\n", verifyLine)
-	fmt.Fprintf(&b, "- Rounds used: %d of %d\n", l.cur().Round, l.lineup().MaxRounds)
+	fmt.Fprintf(&b, "- Rounds used: %d of %d; verify failures: %d\n",
+		l.cur().Round, l.lineup().MaxRounds, l.cur().VerifyTotal)
 	if len(l.cur().Nits) > 0 {
 		b.WriteString("- Nits:\n")
 		for _, nit := range l.cur().Nits {
@@ -1042,26 +1129,43 @@ func (l *lane) workerTurn(
 	global int,
 	siblings []change.Phase,
 ) error {
-	docs := l.promptDocs("worker", designBody, l.latestHandoff)
-	prompt := renderWorker(workerPrompt{
-		Slug:       l.r.opts.Slug,
-		Phase:      phase,
-		Task:       task,
-		TaskIndex:  l.cur().Task,
-		Global:     global,
-		Proposal:   docs.Proposal,
-		Design:     docs.Design,
-		Handoff:    docs.Handoff,
-		Feedback:   l.feedback(),
-		Verify:     l.r.opts.Config.Implement.Verify,
-		DesignPath: filepath.Join(l.changes.Dir(l.r.opts.Slug), change.DesignFile),
-		Siblings:   siblings,
-	})
+	designPath := filepath.Join(l.changes.Dir(l.r.opts.Slug), change.DesignFile)
+	verify := l.r.opts.Config.Implement.Verify
+	checks := checksSection(verify.Fix, verify.Checks, l.lastGateFailed())
+	prompt := ""
+	if l.gateFixEligible() {
+		// The live session already holds the task and its documents, so the
+		// short gate-fix prompt is enough.
+		prompt = renderGateFix(gateFixPrompt{
+			Global:     global,
+			Task:       task,
+			Feedback:   l.feedback(),
+			Checks:     checks,
+			DesignPath: designPath,
+			Siblings:   siblings,
+		})
+	} else {
+		docs := l.promptDocs("worker", designBody, l.latestHandoff)
+		prompt = renderWorker(workerPrompt{
+			Slug:       l.r.opts.Slug,
+			Phase:      phase,
+			Task:       task,
+			TaskIndex:  l.cur().Task,
+			Global:     global,
+			Proposal:   docs.Proposal,
+			Design:     docs.Design,
+			Handoff:    docs.Handoff,
+			Feedback:   l.feedback(),
+			Checks:     checks,
+			DesignPath: designPath,
+			Siblings:   siblings,
+		})
+	}
 	return l.workerAttempt(
 		ctx,
 		prompt,
-		fmt.Sprintf("worker-p%d-t%d-r%d.log", phase.Number, global, l.cur().Round),
-		fmt.Sprintf("round %d", l.cur().Round),
+		fmt.Sprintf("worker-p%d-t%d-a%d.log", phase.Number, global, l.cur().Attempt),
+		fmt.Sprintf("attempt %d", l.cur().Attempt),
 		designBody,
 	)
 }
@@ -1089,9 +1193,14 @@ func (l *lane) workerAttempt(ctx context.Context, prompt, logName, detail, desig
 
 // verifyAttempt runs verify with its events and keeps the result for the
 // reviewers and the handoff.
-func (l *lane) verifyAttempt(ctx context.Context, global int, scope string) VerifyResult {
+func (l *lane) verifyAttempt(
+	ctx context.Context,
+	global int,
+	scope string,
+	changed []string,
+) gate.Result {
 	l.observe(EventVerifyStarted, nil)
-	verification := l.runVerify(ctx, global, scope)
+	verification := l.runVerify(ctx, global, scope, changed)
 	l.lastVerify = verification
 	l.observe(EventVerifyDone, func(event *Event) {
 		event.Verify = l.cur().Verify
@@ -1269,32 +1378,70 @@ func (l *lane) feedback() string {
 	return string(content)
 }
 
-// runVerify runs the project's verify commands in the worktree. The task is
-// the global task number, or zero for a phase review fix round.
-func (l *lane) runVerify(ctx context.Context, task int, scope string) VerifyResult {
-	name := verifyLogName(l.cur().Phase, task, l.cur().Round, scope)
+// changedSince returns the paths changed since a review base. A failure passes
+// nil, which runs every check instead of hiding one.
+func (l *lane) changedSince(base string) []string {
+	changed, err := l.worktree.ChangedSince(base)
+	if err != nil {
+		l.r.report("warning: list changed files for verify: %v", err)
+		return nil
+	}
+	return changed
+}
+
+// lastGateFailed reports whether the last recorded gate run failed. A review
+// blocker leaves the cursor as "passed", so only gate failures add the re-run
+// rule.
+func (l *lane) lastGateFailed() bool {
+	return strings.HasPrefix(l.cur().Verify, "failed")
+}
+
+// gateFixEligible reports whether the next task turn can use the short gate-fix
+// prompt: the worker session is live and the last attempt failed only the gate.
+func (l *lane) gateFixEligible() bool {
+	return l.cur().Sessions["worker"] != "" && l.lastGateFailed()
+}
+
+// runVerify runs the project's gate in the worktree. The task is the global
+// task number, or zero for a phase review fix round.
+func (l *lane) runVerify(
+	ctx context.Context,
+	task int,
+	scope string,
+	changed []string,
+) gate.Result {
+	name := verifyLogName(l.cur().Phase, task, l.cur().Attempt, scope)
 	if l.verifyName != "" {
 		name = l.verifyName
 	}
-	return l.verifyCommands(ctx, l.r.opts.Config.Implement.Verify, name)
+	return l.verifyCommands(ctx, l.r.opts.Config.Implement.Verify, name, changed)
 }
 
-// verifyCommands runs a command list in the worktree, keeps the result for
-// reviewers, and writes its log. The final gate passes its own commands.
+// verifyCommands runs one gate in the worktree, keeps the result for reviewers,
+// and writes its log. The final gate passes its own gate config.
 func (l *lane) verifyCommands(
 	ctx context.Context,
-	commands []string,
+	cfg config.VerifyConfig,
 	logName string,
-) VerifyResult {
-	verification := verify(ctx, l.worktree.Dir, commands)
-	if verification.Passed {
+	changed []string,
+) gate.Result {
+	verification := gate.Run(ctx, gate.Options{
+		Dir:     l.worktree.Dir,
+		Config:  cfg,
+		Changed: changed,
+	})
+	if verification.Passed() {
 		l.cur().Verify = "passed"
 	} else {
-		l.cur().Verify = "failed: " + verification.Failed
+		l.cur().Verify = "failed: " + strings.Join(verification.FailedNames(), ", ")
+	}
+	if len(verification.Moved) > 0 {
+		l.r.report("warning: verify checks changed files (move them to fix): %s",
+			strings.Join(verification.Moved, ", "))
 	}
 	if err := fsx.WriteFile(
 		filepath.Join(l.r.runs.Dir(l.runID()), logName),
-		[]byte(verification.Output),
+		[]byte(verification.Log()),
 	); err != nil {
 		l.r.report("warning: write verify log: %v", err)
 	}
@@ -1308,7 +1455,7 @@ func (l *lane) review(
 	ctx context.Context,
 	task change.Task,
 	global int,
-	verification VerifyResult,
+	verification gate.Result,
 	base string,
 	scope string,
 ) ([]Verdict, error) {
@@ -1320,7 +1467,7 @@ func (l *lane) review(
 		l.r.report("no changes since the last checkpoint; skipping reviewers")
 		return nil, nil
 	}
-	if verification.Passed && l.r.shouldSkipReview(diff) {
+	if verification.Passed() && l.r.shouldSkipReview(diff) {
 		l.r.report("review skipped: tests and docs only")
 		l.observe(EventReviewSkipped, func(event *Event) {
 			event.Detail = "tests and docs only"
@@ -1336,10 +1483,10 @@ func (l *lane) review(
 		return nil, err
 	}
 	turns := make([]reviewerTurn, 0, len(l.reviewerAdapters()))
-	stem := fmt.Sprintf("review-t%d-r%d", global, l.cur().Round)
-	logStem := fmt.Sprintf("review-p%d-t%d-r%d", l.cur().Phase, global, l.cur().Round)
+	stem := fmt.Sprintf("review-t%d-a%d", global, l.cur().Attempt)
+	logStem := fmt.Sprintf("review-p%d-t%d-a%d", l.cur().Phase, global, l.cur().Attempt)
 	if scope == reviewScopePhase {
-		stem = fmt.Sprintf("review-p%d-r%d", l.cur().Phase, l.cur().Round)
+		stem = fmt.Sprintf("review-p%d-a%d", l.cur().Phase, l.cur().Attempt)
 		logStem = stem
 	}
 	for i, adapter := range l.reviewerAdapters() {
@@ -1359,7 +1506,7 @@ func (l *lane) review(
 			Number:      i + 1,
 			Task:        task.Text,
 			Diff:        diff,
-			Verify:      verification.Output,
+			Verify:      verification.Summary(),
 			Scope:       scope,
 			Proposal:    docs.Proposal,
 			Design:      docs.Design,
