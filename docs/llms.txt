@@ -25,6 +25,7 @@
 - [Show how to find a run's agents](decisions/herdr-agent-list.md): Add a short section to the Herdr guide that shows `herdr agent list`, explains the role prefix in an agent name, and points out that the stop reason uses the same name.
 - [Integrate with the Herdr desktop app](decisions/herdr-app.md): Make good-vibes work natively in the Herdr desktop app, in two parts that match today's two parts: 1.
 - [Herdr progress and notifications](decisions/herdr-display.md): When `HERDR_ENV=1`, report run progress to the current pane through `herdr pane report-metadata`: change, run, phase, task, and state.
+- [Consolidate the Herdr panel and add run, phase, and agent telemetry](decisions/herdr-panel-consolidate.md): Unify the Herdr panel into one change-and-run view, and extend run state and the status feed with rolled-up timing, token, and cost telemetry at the run, phase, and agent levels.
 - [Redesign the Herdr panel for phase progress and parallel runs](decisions/herdr-panel-redesign.md): Redesign the Herdr panel around phases and lanes, and extend the status feed to include the per-lane state that the binary already computes for `watch`.
 - [A good-vibes panel for the Herdr app](decisions/herdr-panel.md): Ship a good-vibes mod for the Herdr app, carried inside the binary, and give the binary a stable machine-readable view of changes and runs for that mod to draw.
 - [Run agents in Herdr panes](decisions/herdr-runner.md): Add a Herdr runner alongside the headless one.

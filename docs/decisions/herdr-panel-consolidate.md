@@ -1,10 +1,9 @@
 ---
-slug: herdr-panel-consolidate
-status: implementing
-created: "2026-11-03"
-accepted_by:
-    - Adam
-accepted_at: "2026-11-04T01:11:09Z"
+id: adr-herdr-panel-consolidate
+title: Consolidate the Herdr panel and add run, phase, and agent telemetry
+type: decision
+summary: Unify the Herdr panel into one change-and-run view, and extend run state and the status feed with rolled-up timing, token, and cost telemetry at the run, phase, and agent levels.
+last_verified: "2026-11-03"
 ---
 
 # Consolidate the Herdr panel and add run, phase, and agent telemetry
@@ -83,3 +82,48 @@ these numbers for the total run, each phase, and each agent slot so the panel re
 and live Herdr terminal state. This beats computing rollups in the panel by parsing logs or checkpoints directly,
 because the Go binary already owns usage accounting for `summary.md` and the terminal dashboard, and extending the feed
 keeps one consistent source of truth across all surfaces.
+
+## Consequences
+
+- Following parallel runs in Herdr is simpler. One unified card replaces three separate views, in-order phase streaming
+  folds finished and queued phases, and active phases show inline progress.
+- Telemetry is visible everywhere. Live in-flight and checkpointed turn duration, token counts, and cost are available
+  at run, phase, lane, and agent levels across the panel and `status --json`.
+- Per-lane review verdicts and verify states show directly on their lane rather than hiding parallel results under a
+  single global pill.
+- Usage aggregation logic is more complex. Checkpoints, unlanded lane checkpoints, and live in-flight windows must be
+  combined without double counting.
+- Role names on `Run.Roles` aggregate globally across all phases; consumers must read `Lane.Roles` or `Phase.Roles` for
+  specific agent slots.
+- We would revisit the duplicate **Resume** button (present in both the header and alert banner) and the fact that
+  expanded fold state in the panel resets when reopening the view.
+
+## Alternatives considered
+
+- **Computing rollups in the JavaScript panel:** Rejected because the Go binary already owns usage tracking for
+  summaries and terminal dashboards. Keeping rollups in the status feed keeps all surfaces consistent.
+- **Sorting lanes by status rank:** Rejected because sorting by status scrambled phase order during parallel execution.
+  Sorting strictly by ascending phase number keeps the sequence clear.
+- **Keeping completed unlanded lanes expanded as active cards:** Rejected because lanes waiting to land cluttered the
+  active view with stale working indicators. Folding them into completed summaries with an `unlanded` tag keeps the
+  active view focused.
+- **Adding token and cost estimation for harnesses that lack narrators:** Rejected because estimated numbers mislead
+  users. Only real stream usage is captured.
+
+## Implementation notes
+
+- Older checkpoint runs lack `Roles` maps and `InFlight` cursors; feed rollups fall back to checkpoint-level aggregate
+  duration, cost, and tokens.
+- `InFlight` duration measures the sum of completed turn runtimes within the open task, whereas checkpoint `DurationMS`
+  measures wall-clock time from task start to approval.
+- Handoff reviewer turns run after the handoff task window closes, so their usage is not attributed to handoff
+  checkpoints.
+- The Herdr panel mod has automated syntax and embed checks (`herdr-app check`), but lacks browser/layout automated
+  tests; visual layout and text wrapping require manual validation.
+
+## Follow-ups
+
+- Deduplicate the **Resume** button between the panel header and the alert banner.
+- Persist expanded phase summary state in the Herdr panel across panel switches.
+- Attribute handoff reviewer turns to handoff checkpoints in `internal/orchestrate`.
+- Add telemetry rollups to `good-vibes watch` and the terminal TUI dashboard to match the feed and panel.
