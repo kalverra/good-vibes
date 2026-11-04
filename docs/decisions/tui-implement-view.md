@@ -1,7 +1,9 @@
 ---
-slug: tui-implement-view
-status: implementing
-created: "2026-11-04"
+id: adr-tui-implement-view
+title: Two-column master-detail layout for the implement start screen
+type: decision
+summary: 'Restructure the start screen into three distinct visual regions: a full-width run header, a two-column master-detail split, and a contextual footer.'
+last_verified: "2026-11-04"
 ---
 
 # Two-column master-detail layout for the implement start screen
@@ -69,3 +71,62 @@ actions available in the active pane, and Artificial Analysis attribution moves 
 This beats the existing vertical stack because it groups related controls spatially and keeps context visible while
 editing. It beats a multi-step setup wizard because it preserves quick one-key starts for the common path while making
 per-phase inspection clear.
+
+## Consequences
+
+The implement start screen now has a stable spatial model: run settings in a header, phases on the left, and the
+selected phase's lineup plus task preview on the right. A developer can inspect one phase while keeping the rest of the
+plan visible.
+
+Focus is explicit. Only one pane owns the keyboard and shows the active cursor, and the footer lists only the keys that
+pane understands. The old dual-cursor ambiguity and the flat dump of nine hotkeys are gone.
+
+Keyboard navigation changed. Tab and Shift-Tab move between panes, while the arrow keys move inside the active pane.
+Anyone used to Tab stepping through phases must use up/down instead. Changing the run mode or team count now requires
+the header pane, so those controls are one or two Tab presses away rather than global.
+
+The screen falls back to a single column below 80 columns. Narrow terminals lose the side-by-side comparison but keep
+every control and stay readable.
+
+`internal/tui/form.go` carries more responsibility: focus state, pane layout, and two rendering formats. It stays in one
+file because the form owns the state that drives all three, but it is the first place to look if the screen grows again.
+
+Artificial Analysis attribution now lives only in the role editor. The start screen can show scores without repeating
+the credit line, so a screenshot of the start screen does not carry attribution.
+
+## Alternatives considered
+
+**Multi-step wizard.** Staging phase selection, agent picking, and task review into separate screens hides context and
+adds steps to the common one-key start. The master-detail split keeps everything visible.
+
+**Collapsible phase accordions in one column.** Expanding phases in place pushes controls off screen and makes heights
+jump. Two stable panes keep the controls in the same place.
+
+**Keeping every hotkey global.** Keys like `a` and `d` would still act while the cursor sits on the header or phase
+list, recreating the ambiguity the change set out to remove. Input is scoped to the focused pane instead.
+
+**Changing mode with left/right from any pane.** That can discard agent edits from the agents pane. Mode changes belong
+to the header.
+
+**Hiding the phase pane whenever there is no multi-phase plan.** A single-phase change can still have a final gate. The
+pane keeps one phase row and the final gate row so the left selection matches the right detail.
+
+## Implementation notes
+
+- Tests that used Tab to move between phase rows were rewritten to use up/down, matching the new pane navigation.
+- The agents footer keeps `s start` even though the design's footer sketch omitted it, so a run can start without
+  leaving the agents pane.
+- The telemetry provider comes from the model id's path prefix, such as `openai` in `openai/gpt-5`. The catalog and
+  pricing entries do not expose a provider separately, so tier-only roles show no provider.
+- The phase task preview counts the selected phase; the header's total task count remains the run total.
+- The final gate keeps the phase task preview visible while its assignment is selected.
+- Below roughly 70 columns the header metadata wraps to a second line. It stays readable, and the panes still stack
+  below 80.
+
+## Follow-ups
+
+- Consider splitting the pane rendering out of `internal/tui/form.go` if another screen reuses the master-detail
+  components.
+- Add a first-class way to abandon a stopped orchestrated run. This change was finished by hand on `main`, and the stale
+  run had to be marked done before `good-vibes done` would close it.
+- Decide whether selecting the final gate should hide the phase task preview.
