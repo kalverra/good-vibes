@@ -90,8 +90,8 @@ func verdictStatus(approved bool) string {
 	return "requested changes"
 }
 
-// writeSummaryTotals renders the run totals. Every number comes from the run's
-// checkpoints.
+// writeSummaryTotals renders the run totals. Spend, duration, and tokens come
+// from the run's usage rollup.
 func writeSummaryTotals(b *strings.Builder, run *Run, todo *change.Todo) {
 	b.WriteString("## Totals\n\n")
 	done, total := 0, 0
@@ -100,28 +100,15 @@ func writeSummaryTotals(b *strings.Builder, run *Run, todo *change.Todo) {
 		done, total = todo.Counts()
 		phases = len(todo.Phases)
 	}
-	var ms int64
-	var cost float64
-	hasCost := false
-	var input, output, cache int
-	for _, checkpoint := range run.Checkpoints {
-		ms += checkpoint.Usage.DurationMS
-		if checkpoint.Usage.HasCost {
-			cost += checkpoint.Usage.CostUSD
-			hasCost = true
-		}
-		input += checkpoint.Usage.InputTokens
-		output += checkpoint.Usage.OutputTokens
-		cache += checkpoint.Usage.CacheReadTokens
-	}
+	usage := run.Usage(RunScope())
 	fmt.Fprintf(b, "- Tasks: %d of %d\n", done, total)
 	fmt.Fprintf(b, "- Phases: %d\n", phases)
 	fmt.Fprintf(b, "- Checkpoints: %d\n", len(run.Checkpoints))
-	fmt.Fprintf(b, "- Duration: %s\n", summaryDuration(time.Duration(ms)*time.Millisecond))
-	fmt.Fprintf(b, "- Cost: %s\n", summaryCost(cost, hasCost))
-	fmt.Fprintf(b, "- Input tokens: %d\n", input)
-	fmt.Fprintf(b, "- Output tokens: %d\n", output)
-	fmt.Fprintf(b, "- Cache read tokens: %d\n", cache)
+	fmt.Fprintf(b, "- Duration: %s\n", summaryDuration(time.Duration(usage.DurationMS)*time.Millisecond))
+	fmt.Fprintf(b, "- Cost: %s\n", summaryCost(usage.CostUSD, usage.HasCost))
+	fmt.Fprintf(b, "- Input tokens: %d\n", usage.InputTokens)
+	fmt.Fprintf(b, "- Output tokens: %d\n", usage.OutputTokens)
+	fmt.Fprintf(b, "- Cache read tokens: %d\n", usage.CacheReadTokens)
 	b.WriteString("\n")
 }
 
@@ -144,7 +131,7 @@ func writeSummaryPhases(b *strings.Builder, run *Run, todo *change.Todo, handoff
 		}
 		b.WriteString("\n")
 		checkpoints := checkpointsForPhase(run.Checkpoints, phase.Number)
-		fmt.Fprintf(b, "Phase totals: %s\n\n", summaryPhaseTotals(checkpoints))
+		fmt.Fprintf(b, "Phase totals: %s\n\n", summaryPhaseTotals(run, phase.Number, checkpoints))
 		fmt.Fprintf(
 			b,
 			"Checkpoints: %s Review fixes: %d Integration checks: %d\n\n",
@@ -195,29 +182,17 @@ func checkpointsForPhase(checkpoints []Checkpoint, phase int) []Checkpoint {
 	return found
 }
 
-// summaryPhaseTotals renders the duration, cost, and tokens of one phase.
-func summaryPhaseTotals(checkpoints []Checkpoint) string {
-	var ms int64
-	var cost float64
-	hasCost := false
-	var input, output, cache int
-	for _, checkpoint := range checkpoints {
-		ms += checkpoint.Usage.DurationMS
-		if checkpoint.Usage.HasCost {
-			cost += checkpoint.Usage.CostUSD
-			hasCost = true
-		}
-		input += checkpoint.Usage.InputTokens
-		output += checkpoint.Usage.OutputTokens
-		cache += checkpoint.Usage.CacheReadTokens
-	}
+// summaryPhaseTotals renders the duration, cost, and tokens of one phase from
+// the run's usage rollup.
+func summaryPhaseTotals(run *Run, phase int, checkpoints []Checkpoint) string {
+	usage := run.Usage(PhaseScope(phase))
 	return fmt.Sprintf("%d checkpoints, %s, %s, %d input / %d output / %d cache tokens",
 		len(checkpoints),
-		summaryDuration(time.Duration(ms)*time.Millisecond),
-		summaryCost(cost, hasCost),
-		input,
-		output,
-		cache,
+		summaryDuration(time.Duration(usage.DurationMS)*time.Millisecond),
+		summaryCost(usage.CostUSD, usage.HasCost),
+		usage.InputTokens,
+		usage.OutputTokens,
+		usage.CacheReadTokens,
 	)
 }
 

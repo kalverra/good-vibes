@@ -219,7 +219,7 @@ Two loops stay, on purpose:
       `internal/orchestrate/rollup.go`, with `unlandedLanes` as the only `Group.Lanes[Landed:]` slice and
       `taskCheckpointName` as the only task checkpoint name. Move `Run.LaneApproved` onto `unlandedLanes`. Add the table
       tests from Verification in `internal/orchestrate/rollup_test.go`.
-- [ ] Make `writeSummaryTotals` and `summaryPhaseTotals` read `Run.Usage`, so a summary counts unlanded lanes and
+- [x] Make `writeSummaryTotals` and `summaryPhaseTotals` read `Run.Usage`, so a summary counts unlanded lanes and
       in-flight windows the same way as the rollup. Update `internal/orchestrate/summary_test.go` and the "Run summary"
       section of `docs/concepts/orchestrated-runs.md`.
 

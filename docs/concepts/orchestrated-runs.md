@@ -614,9 +614,11 @@ The summary covers:
 
 - **Outcome**: done or stopped, the branch, each final reviewer's verdict, and any open blockers.
 - **Totals**: tasks, phases, checkpoints, duration, cost (`$—` when no harness reported any), and input, output, and
-  cache-read tokens. Every number is summed from the run's checkpoints.
+  cache-read tokens. Duration, cost, and tokens come from the run's usage rollup, counting unlanded lanes and in-flight
+  windows alongside checkpoints. Checkpoint counts reflect recorded checkpoints.
 - **Phases**: each phase's task list, totals, checkpoint names, and review-fix and integration counts, plus the `Done`
-  section of its handoff copied as written. A missing handoff or section says so.
+  section of its handoff copied as written. A missing handoff or section says so. Phase totals use the phase's usage
+  rollup.
 - **Final gate**: review rounds and verify failures used, the final verify result, and the blockers still open.
 - **Open nits**: the run's remaining reviewer notes, grouped by prefix.
 

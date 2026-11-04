@@ -266,3 +266,126 @@ func TestRunStoppedGateWritesSummaryOnlyToRunFolder(t *testing.T) {
 	assert.ErrorIs(t, err, os.ErrNotExist,
 		"a stopped run keeps the summary in the run folder, not the change folder")
 }
+
+func TestBuildSummaryCountsUnlandedLanesAndInFlight(t *testing.T) {
+	t.Parallel()
+	todo := &change.Todo{Phases: []change.Phase{
+		{
+			Name:   "Storage",
+			Number: 1,
+			Tasks:  []change.Task{{Text: "Add the table", Done: true}},
+		},
+		{
+			Name:   "API",
+			Number: 2,
+			Tasks:  []change.Task{{Text: "Add the middleware", Done: true}},
+		},
+	}}
+
+	run := &orchestrate.Run{
+		ID:      "20261104-120000-usage-rollup",
+		Slug:    "usage-rollup",
+		Status:  orchestrate.Done,
+		Branch:  "usage-rollup",
+		Started: "2026-11-04T12:00:00Z",
+		Updated: "2026-11-04T12:30:00Z",
+		Phase:   2,
+		InFlight: &orchestrate.Usage{
+			DurationMS:      15000,
+			CostUSD:         0.05,
+			HasCost:         true,
+			InputTokens:     200,
+			OutputTokens:    50,
+			CacheReadTokens: 20,
+		},
+		Checkpoints: []orchestrate.Checkpoint{
+			{
+				Name:  "phase-1",
+				Phase: 1,
+				Usage: orchestrate.Usage{
+					DurationMS:      60000,
+					CostUSD:         0.10,
+					HasCost:         true,
+					InputTokens:     500,
+					OutputTokens:    100,
+					CacheReadTokens: 50,
+				},
+			},
+		},
+		Group: &orchestrate.GroupState{
+			Name:   "surfaces",
+			Landed: 1,
+			Lanes: []orchestrate.LaneState{
+				{
+					Phase: 1,
+					Checkpoints: []orchestrate.Checkpoint{
+						{
+							Name:  "task-1",
+							Phase: 1,
+							Usage: orchestrate.Usage{
+								DurationMS:      999999,
+								CostUSD:         99.00,
+								HasCost:         true,
+								InputTokens:     99999,
+								OutputTokens:    99999,
+								CacheReadTokens: 99999,
+							},
+						},
+					},
+					InFlight: &orchestrate.Usage{
+						DurationMS: 999999,
+						CostUSD:    99.00,
+						HasCost:    true,
+					},
+				},
+				{
+					Phase: 2,
+					Checkpoints: []orchestrate.Checkpoint{
+						{
+							Name:  "task-2",
+							Phase: 2,
+							Usage: orchestrate.Usage{
+								DurationMS:      30000,
+								CostUSD:         0.20,
+								HasCost:         true,
+								InputTokens:     1000,
+								OutputTokens:    200,
+								CacheReadTokens: 100,
+							},
+						},
+					},
+					InFlight: &orchestrate.Usage{
+						DurationMS:      10000,
+						CostUSD:         0.15,
+						HasCost:         true,
+						InputTokens:     300,
+						OutputTokens:    60,
+						CacheReadTokens: 30,
+					},
+				},
+			},
+		},
+	}
+
+	handoffs := map[int]string{
+		1: "# Phase 1\n\n## Done\n\nPhase 1 done.\n",
+		2: "# Phase 2\n\n## Done\n\nPhase 2 done.\n",
+	}
+
+	summary := orchestrate.BuildSummary(run, todo, handoffs)
+
+	// Totals should aggregate run checkpoints + unlanded lane 1 + unlanded in-flight + run in-flight,
+	// ignoring landed lane 0.
+	assert.Contains(t, summary, "- Checkpoints: 1\n", "checkpoints count reflects recorded run checkpoints")
+	assert.Contains(t, summary, "- Duration: 1m55s\n")
+	assert.Contains(t, summary, "- Cost: $0.50\n")
+	assert.Contains(t, summary, "- Input tokens: 2000\n")
+	assert.Contains(t, summary, "- Output tokens: 410\n")
+	assert.Contains(t, summary, "- Cache read tokens: 200\n")
+
+	// Phase 1 totals should only count phase 1's landed checkpoint.
+	assert.Contains(t, summary, "Phase totals: 1 checkpoints, 1m0s, $0.10, 500 input / 100 output / 50 cache tokens")
+
+	// Phase 2 totals should count unlanded lane 1 checkpoints + lane 1 in-flight + run in-flight.
+	assert.Contains(t, summary, "Phase totals: 0 checkpoints, 55s, $0.40, 1500 input / 310 output / 150 cache tokens")
+}
