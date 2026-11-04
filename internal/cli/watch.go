@@ -12,6 +12,7 @@ import (
 	"github.com/spf13/cobra"
 
 	"github.com/kalverra/good-vibes/internal/orchestrate"
+	"github.com/kalverra/good-vibes/internal/runview"
 	"github.com/kalverra/good-vibes/internal/watch"
 )
 
@@ -61,18 +62,20 @@ good-vibes watch --run 20261102-150405-rate-limit-api`,
 				defer func() { _, _ = fmt.Fprint(c.app.Stdout, "\x1b[?25h") }()
 			}
 
+			runDir := orchestrate.NewStore(dir).Dir(run.ID)
 			for {
-				snapshot, err := watch.Load(loaded.Config, dir, run.Slug, run.ID, lines)
+				view, err := runview.Load(loaded.Config, dir, run.Slug, run.ID)
 				if err != nil {
 					return err
 				}
-				frame := watch.Render(snapshot, width, tty)
+				tail := watch.LoadTail(runDir, lines)
+				frame := watch.Render(view, tail, width, tty)
 				if !animate {
 					_, _ = fmt.Fprint(c.app.Stdout, frame)
 					return nil
 				}
 				_, _ = fmt.Fprint(c.app.Stdout, "\x1b[H\x1b[2J", frame, "\nCtrl-C to quit\n")
-				if snapshot.Status == orchestrate.Done {
+				if view.Run.Status == orchestrate.Done {
 					return nil
 				}
 				select {

@@ -506,7 +506,7 @@ func TestStatusJSON(t *testing.T) {
 
 	var all document
 	require.NoError(t, json.Unmarshal([]byte(h.mustRun("status", "--json")), &all))
-	assert.Equal(t, 2, all.Version)
+	assert.Equal(t, 3, all.Version)
 	assert.Equal(t, h.dir, all.Project)
 	require.Len(t, all.Changes, 1)
 	assert.Equal(t, "rate-limit-api", all.Changes[0].Slug)
@@ -573,6 +573,66 @@ func TestStatusShowsLanePositionsAndTicks(t *testing.T) {
 
 	table := h.mustRun("status")
 	assert.Contains(t, table, "2/4")
+}
+
+func TestWatchStatusAgreementDuringParallelGroup(t *testing.T) {
+	t.Parallel()
+	h := newHarness(t)
+	h.mustRun("init")
+	h.designedChange()
+
+	worktree := h.path(".good-vibes", "worktrees", "rate-limit-api")
+	proposal, err := os.ReadFile(h.path("changes", "rate-limit-api", "proposal.md"))
+	require.NoError(t, err)
+	require.NoError(t, fsx.WriteFile(
+		filepath.Join(worktree, "changes", "rate-limit-api", "proposal.md"), proposal,
+	))
+	require.NoError(t, fsx.WriteFile(
+		filepath.Join(worktree, "changes", "rate-limit-api", "design.md"), []byte(laneStatusDesign),
+	))
+
+	store := orchestrate.NewStore(h.dir)
+	store.Now = func() time.Time { return fixedNow }
+	run, err := store.New("rate-limit-api", "careful", fixedNow)
+	require.NoError(t, err)
+	run.Status = orchestrate.Running
+	run.Worktree = worktree
+	run.Roles = &orchestrate.Roles{
+		Worker:    orchestrate.Role{Harness: "claude", Model: "sonnet"},
+		MaxRounds: 3,
+	}
+	run.Group = &orchestrate.GroupState{
+		Name:   "surfaces",
+		Landed: 1,
+		Lanes: []orchestrate.LaneState{
+			{
+				Phase: 1, Task: 2, Round: 1, Status: orchestrate.LaneDone,
+				Checkpoints: []orchestrate.Checkpoint{{Name: "task-1", Task: 1}},
+			},
+			{
+				Phase: 2, Task: 1, Round: 2, Status: orchestrate.LaneRunning,
+				Checkpoints: []orchestrate.Checkpoint{{Name: "task-3", Task: 3}},
+			},
+		},
+	}
+	require.NoError(t, store.Save(run))
+
+	status := h.mustRun("status", "rate-limit-api")
+	assert.Contains(t, status, "design: 2 phases, 2/4 tasks done")
+
+	var document struct {
+		Changes []struct {
+			TasksDone  int `json:"tasks_done"`
+			TasksTotal int `json:"tasks_total"`
+		} `json:"changes"`
+	}
+	require.NoError(t, json.Unmarshal([]byte(h.mustRun("status", "--json")), &document))
+	require.Len(t, document.Changes, 1)
+	assert.Equal(t, 2, document.Changes[0].TasksDone)
+	assert.Equal(t, 4, document.Changes[0].TasksTotal)
+
+	frame := h.mustRun("watch", "rate-limit-api", "--once", "--width", "120")
+	assert.Contains(t, frame, "task      2/4")
 }
 
 const laneStatusDesign = `# Design: Rate limit the API

@@ -90,6 +90,7 @@ type Task struct {
 
 type Lane struct {
 	Number, Phase, Task, Round, MaxRounds, TasksDone, TasksTotal int
+	Attempt, VerifyFails, MaxVerifyFails                        int
 	PhaseName, TaskText, Status, Verify, Pending, Worktree      string
 	Landed          bool
 	Review          *Review
@@ -109,8 +110,9 @@ func (v *View) Segments() []Segment
 func (v *View) Next() (Phase, Task, bool)
 ```
 
-`Position` holds `Phase`, `PhaseName`, `Task`, `TaskText`, `Round`, and `MaxRounds`. `Review` keeps the fields of
-today's `watch.Review`: `File`, `Path`, `Reviewer`, `Verdict`, `Approved`, `Blockers`, `Nits`, and `Broken`.
+`Position` holds `Phase`, `PhaseName`, `Task`, `TaskText`, `Round`, `MaxRounds`, and `MaxVerifyFails`. `Review` keeps
+the fields of today's `watch.Review`: `File`, `Path`, `Reviewer`, `Verdict`, `Approved`, `Blockers`, `Nits`, and
+`Broken`.
 
 ### Rules the view owns
 
@@ -219,32 +221,32 @@ today's `watch.Review`: `File`, `Path`, `Reviewer`, `Verdict`, `Approved`, `Bloc
 
 ### Phase 1: Run view behind status and the implement preview
 
-- [ ] Add `internal/runview` with `Load`, `ChangeCopy`, `View`, `Phase`, `Task`, `Lane`, `Position`, `Review`,
+- [x] Add `internal/runview` with `Load`, `ChangeCopy`, `View`, `Phase`, `Task`, `Lane`, `Position`, `Review`,
       `Segments`, and `Next`. Port the copy rule, lane-tick progress, the `panel.js` phase-state rule, segments, pending
       role, lane rows, and review parsing, with spend from `Run.Usage`. Add the table tests and fixtures from
       Verification under `internal/runview/`.
-- [ ] Make `printStatusTable`, `printStatus`, and `writeGroupLanes` in `internal/cli/change_cmds.go` read the view, and
+- [x] Make `printStatusTable`, `printStatus`, and `writeGroupLanes` in `internal/cli/change_cmds.go` read the view, and
       make `chooseResume` read the brief from `runview.ChangeCopy`. Delete `changeForRun`, `laneTicks`, `doneTaskSet`,
       `moreDoneTasks`, and `doneTasks` from `internal/cli`. Update the status tests, and update the copy-rule paragraph
       in "Worktree and main tree" in `docs/concepts/orchestrated-runs.md`.
 
 ### Phase 2: Feed and panel render the view
 
-- [ ] Rebuild `buildChange` and `buildRun` in `internal/feed/feed.go` on one `runview.Load` per change. Add
+- [x] Rebuild `buildChange` and `buildRun` in `internal/feed/feed.go` on one `runview.Load` per change. Add
       `Phase.State` and `Change.Segments`, include lane-only phases, set `feed.Version` and `FEED_VERSION` to 3, and
       drop the `watch` import and the copied helpers. Regenerate `internal/feed/testdata/document.golden.json`.
-- [ ] Make `phaseStream` in `internal/herdr/mod/panel.js` walk `change.segments` and read `phase.state`. Delete
+- [x] Make `phaseStream` in `internal/herdr/mod/panel.js` walk `change.segments` and read `phase.state`. Delete
       `phaseState`, `groupUsage`, the grouping loop, and the lane-only branch of `phaseEntries`.
-- [ ] Docs: update the `status --json` section of `docs/reference/commands.md` (`state`, `segments`, version 3) and the
+- [x] Docs: update the `status --json` section of `docs/reference/commands.md` (`state`, `segments`, version 3) and the
       phase stream paragraphs in `docs/guides/herdr.md` to say the binary decides phase state and folding. Add
       `internal/runview/*.go` to the `sources` of `docs/concepts/orchestrated-runs.md`, and run `good-vibes docs lint`.
 
 ### Phase 3: Watch renders the view
 
-- [ ] Replace `watch.Load` and `Snapshot` with `watch.LoadTail` and `Render(view, tail, width, color)`. Make
+- [x] Replace `watch.Load` and `Snapshot` with `watch.LoadTail` and `Render(view, tail, width, color)`. Make
       `internal/cli/watch.go` load a `runview.View` per refresh, and delete the position, lane, and review loaders from
       `internal/watch`. Update `internal/watch/render_test.go` to render from view fixtures, and add the agreement test
       that `watch --once`, `status`, and `status --json` show the same done counts during a parallel group.
-- [ ] Docs: update the `watch` paragraph in `docs/reference/commands.md` and "Stopping and observing" in
+- [x] Docs: update the `watch` paragraph in `docs/reference/commands.md` and "Stopping and observing" in
       `docs/concepts/orchestrated-runs.md` (watch follows the shared copy rule and counts lane ticks), and run
       `good-vibes docs lint`.

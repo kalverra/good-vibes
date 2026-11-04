@@ -94,7 +94,7 @@ joins paths. `version` changes on any breaking change and a reader must refuse a
 
 ```json
 {
-  "version": 2,
+  "version": 3,
   "project": "/abs/project",
   "changes": [{
     "slug": "herdr-panel", "title": "A good-vibes panel", "status": "implementing",
@@ -102,6 +102,7 @@ joins paths. `version` changes on any breaking change and a reader must refuse a
     "depends_on": [{ "slug": "status-feed", "state": "done", "met": true }], "waiting": false,
     "phases": [{
       "number": 1, "name": "Phase 1: Feed", "tasks_done": 2, "tasks_total": 2,
+      "state": "done",
       "usage": {"duration_seconds": 600, "cost_usd": 0.18, "has_cost": true,
                 "input_tokens": 240000, "output_tokens": 18000, "cache_read_tokens": 90000},
       "roles": [{
@@ -109,6 +110,12 @@ joins paths. `version` changes on any breaking change and a reader must refuse a
         "usage": {"duration_seconds": 360, "cost_usd": 0.12, "has_cost": true,
                   "input_tokens": 160000, "output_tokens": 12000, "cache_read_tokens": 60000}
       }]
+    }],
+    "segments": [{
+      "state": "done", "first": 1, "last": 1, "tasks_done": 2, "tasks_total": 2,
+      "unlanded": 0,
+      "usage": {"duration_seconds": 600, "cost_usd": 0.18, "has_cost": true,
+                "input_tokens": 240000, "output_tokens": 18000, "cache_read_tokens": 90000}
     }],
     "files": {"proposal": "/abs/proposal.md", "design": "/abs/design.md", "handoff": null},
     "run": {
@@ -153,11 +160,16 @@ joins paths. `version` changes on any breaking change and a reader must refuse a
 A run's `review` is null until a reviewer writes a verdict, and `terminal` is null outside the Herdr desktop app. Run
 spend lives in `usage.cost_usd` as one live total, covering checkpointed work and open in-flight turns.
 
+Each phase carries `state`: `done`, `active`, or `queued`. The binary decides that state and the folding, so every
+reader shows the same phase marks. `segments` groups adjacent phases in one state: `done` and `queued` runs become one
+segment each, and every `active` phase is its own. A segment holds its `state`, `first` and `last` phase numbers, summed
+`tasks_done` and `tasks_total`, the count of `unlanded` lanes, and the summed `usage`.
+
 `usage` is always present on the run. On a phase, lane, or role it is omitted when every field is zero. It carries
 `duration_seconds` of active time, `cost_usd`, `has_cost`, and `input_tokens`, `output_tokens`, and `cache_read_tokens`.
-Input includes cache-read tokens; cache-read is a subset, not an extra total. Run usage sums checkpointed work,
-unlanded lane checkpoints, and any open in-flight window. Phase and lane usage stay scoped to that phase, and a landed
-lane's source checkpoints are already folded into the run.
+Input includes cache-read tokens; cache-read is a subset, not an extra total. Run usage sums checkpointed work, unlanded
+lane checkpoints, and any open in-flight window. Phase and lane usage stay scoped to that phase, and a landed lane's
+source checkpoints are already folded into the run.
 
 In a parallel group `roles` holds one entry per agent slot per lane: `role` is always the base role (`worker`,
 `reviewer-1`) and `team` is the lane's phase marker (`p3`). Run-wide role usage repeats a role name across lanes, so
@@ -226,10 +238,11 @@ the working agent until you pin one.
 Below 80 columns or 20 lines the dashboard drops the side-by-side splits and the card row, stacking the plan, one-line
 agent list, Global Activity, and Live Inspector in a single column so nothing clips.
 
-`watch` draws a live dashboard from the run's state, newest transcript, and verdict files: phase, task, round, verify,
-checkpoints, latest review, nits, and stop reason. With no slug it follows the only unfinished run, and it asks for a
-slug or `--run <id>` when several are active. A terminal redraws every `--interval` (default 1s) until the run is done
-or Ctrl-C; `--once` prints one plain frame. It never starts, stops, or resumes a run.
+`watch` draws a live dashboard from the same run view as `status` and the panel, plus the newest transcript: phase,
+task, round, verify, checkpoints, latest review, nits, and stop reason. It follows the shared copy rule and counts lane
+ticks, so its `done/total` matches `status`. With no slug it follows the only unfinished run, and it asks for a slug or
+`--run <id>` when several are active. A terminal redraws every `--interval` (default 1s) until the run is done or
+Ctrl-C; `--once` prints one plain frame. It never starts, stops, or resumes a run.
 
 `commit` turns the checkpoints an orchestrated run wrote into real commits. `--per task` writes one commit per approved
 task, `--per phase` one per phase, and `--per squash` one for the whole run. Replaying is idempotent: the branch is

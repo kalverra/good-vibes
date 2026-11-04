@@ -1,26 +1,23 @@
 // Package feed builds the machine-readable view of a project's changes and
-// runs that the Herdr panel draws. It reads the change store, the run store,
-// and the run files through watch.Load; it never changes a run.
+// runs that the Herdr panel draws. It reads the change store and the run store
+// through runview; it never changes a run.
 package feed
 
 import (
-	"errors"
 	"fmt"
-	"io/fs"
 	"path/filepath"
-	"strings"
 	"time"
 
 	"github.com/kalverra/good-vibes/internal/change"
 	"github.com/kalverra/good-vibes/internal/config"
 	"github.com/kalverra/good-vibes/internal/markdown"
 	"github.com/kalverra/good-vibes/internal/orchestrate"
-	"github.com/kalverra/good-vibes/internal/watch"
+	"github.com/kalverra/good-vibes/internal/runview"
 )
 
 // Version is the feed schema version. It bumps on any breaking change, and the
 // panel refuses a version it does not know.
-const Version = 2
+const Version = 3
 
 // Document is one reading of a project.
 type Document struct {
@@ -31,15 +28,16 @@ type Document struct {
 
 // Change is one active change, its files, and its newest run.
 type Change struct {
-	Slug       string  `json:"slug"`
-	Title      string  `json:"title"`
-	Status     string  `json:"status"`
-	Accepted   bool    `json:"accepted"`
-	TasksDone  int     `json:"tasks_done"`
-	TasksTotal int     `json:"tasks_total"`
-	Phases     []Phase `json:"phases"`
-	Files      Files   `json:"files"`
-	Run        *Run    `json:"run"`
+	Slug       string    `json:"slug"`
+	Title      string    `json:"title"`
+	Status     string    `json:"status"`
+	Accepted   bool      `json:"accepted"`
+	TasksDone  int       `json:"tasks_done"`
+	TasksTotal int       `json:"tasks_total"`
+	Phases     []Phase   `json:"phases"`
+	Segments   []Segment `json:"segments"`
+	Files      Files     `json:"files"`
+	Run        *Run      `json:"run"`
 	// DependsOn lists the proposal's depends_on entries in order, read from the
 	// main tree. It is empty, never null, when the change has none.
 	DependsOn []Dependency `json:"depends_on"`
@@ -65,11 +63,27 @@ type Phase struct {
 	Name       string `json:"name"`
 	TasksDone  int    `json:"tasks_done"`
 	TasksTotal int    `json:"tasks_total"`
+	// State is done, active, or queued.
+	State string `json:"state"`
 	// Usage is the phase's active time, spend, and tokens. It is null when the
 	// phase has no checkpointed or in-flight work.
 	Usage *Usage `json:"usage,omitempty"`
 	// Roles is the phase's lineup with that phase's usage attached.
 	Roles []Role `json:"roles"`
+}
+
+// Segment is a run of adjacent phases in one state. An active phase is always
+// its own segment.
+type Segment struct {
+	State      string `json:"state"`
+	First      int    `json:"first"`
+	Last       int    `json:"last"`
+	TasksDone  int    `json:"tasks_done"`
+	TasksTotal int    `json:"tasks_total"`
+	Unlanded   int    `json:"unlanded"`
+	// Usage is the segment's summed active time, spend, and tokens. It is null
+	// when every phase in the segment is empty.
+	Usage *Usage `json:"usage,omitempty"`
 }
 
 // Files are the absolute paths the panel can open. Handoff is null until the
@@ -150,7 +164,8 @@ type Lane struct {
 	Roles []Role `json:"roles"`
 }
 
-// Usage is active time, spend, and token use for a run, phase, lane, or role.
+// Usage is active time, spend, and token use for a run, phase, lane, role, or
+// segment.
 type Usage struct {
 	DurationSeconds int64   `json:"duration_seconds"`
 	CostUSD         float64 `json:"cost_usd"`
@@ -216,11 +231,12 @@ func Build(cfg config.Config, projectDir, slug string) (*Document, error) {
 	return document, nil
 }
 
-// buildChange reads one change and its newest run.
+// buildChange reads one change and its newest run once.
 func buildChange(cfg config.Config, project string, dependencies change.Dependencies, ch *change.Change) Change {
 	entry := Change{
 		Slug:      ch.Slug,
 		Phases:    []Phase{},
+		Segments:  []Segment{},
 		DependsOn: []Dependency{},
 		Files: Files{
 			Proposal: ch.ProposalPath(),
@@ -228,14 +244,14 @@ func buildChange(cfg config.Config, project string, dependencies change.Dependen
 		},
 	}
 
-	run, err := latestRun(project, ch.Slug)
+	view, err := runview.Load(cfg, project, ch.Slug, "")
 	if err != nil {
 		setError(&entry, err)
+		view = &runview.View{Slug: ch.Slug, Change: ch}
 	}
-
-	display := ch
-	if run != nil {
-		display = displayChange(cfg, ch, run)
+	display := view.Change
+	if display == nil {
+		display = ch
 	}
 	entry.Files = Files{
 		Proposal: display.ProposalPath(),
@@ -256,11 +272,13 @@ func buildChange(cfg config.Config, project string, dependencies change.Dependen
 		setError(&entry, err)
 	}
 
-	todo, err := loadTodo(display)
-	if err != nil {
-		setError(&entry, err)
+	if view.Problem != "" {
+		setError(&entry, fmt.Errorf("%s", view.Problem))
 	}
-	entry.TasksDone, entry.TasksTotal, entry.Phases = countTodo(todo, run)
+	entry.TasksDone = view.TasksDone
+	entry.TasksTotal = view.TasksTotal
+	entry.Phases = phases(cfg, view)
+	entry.Segments = segments(view)
 
 	if handoff, err := display.LatestHandoff(); err != nil {
 		setError(&entry, err)
@@ -269,11 +287,8 @@ func buildChange(cfg config.Config, project string, dependencies change.Dependen
 		entry.Files.Handoff = &path
 	}
 
-	if run != nil {
-		entry.Run, entry.Phases, err = buildRun(cfg, project, ch.Slug, run, entry.Phases)
-		if err != nil {
-			setError(&entry, err)
-		}
+	if view.Run != nil {
+		entry.Run = buildRun(cfg, ch.Slug, view)
 	}
 	return entry
 }
@@ -296,189 +311,68 @@ func addDependencies(entry *Change, dependencies change.Dependencies, ch *change
 	return nil
 }
 
-// latestRun returns the newest run for a change, or nil when it has none.
-func latestRun(project, slug string) (*orchestrate.Run, error) {
-	run, err := orchestrate.NewStore(project).Latest(slug)
-	if err != nil {
-		if errors.Is(err, orchestrate.ErrNoRun) {
-			return nil, nil
-		}
-		return nil, err
-	}
-	return run, nil
-}
-
-// displayChange returns the copy of a change a reader should show: the run
-// worktree while the run is unfinished, and a finished run's worktree only when
-// it holds more progress than the main checkout.
-func displayChange(cfg config.Config, main *change.Change, run *orchestrate.Run) *change.Change {
-	if run.Worktree == "" {
-		return main
-	}
-	inRun, err := change.NewStore(cfg.ChangesDir(run.Worktree)).Get(main.Slug)
-	if err != nil {
-		return main
-	}
-	switch run.Status {
-	case orchestrate.Running, orchestrate.Stopped:
-		return inRun
-	case orchestrate.Done:
-		if moreDoneTasks(inRun, main) {
-			return inRun
-		}
-	}
-	return main
-}
-
-// loadTodo parses a change's design TODO. A missing design is not an error.
-func loadTodo(ch *change.Change) (*change.Todo, error) {
-	design, err := ch.LoadDesign()
-	if err != nil {
-		if errors.Is(err, fs.ErrNotExist) {
-			return nil, nil
-		}
-		return nil, err
-	}
-	todo, err := design.Todo()
-	if err != nil {
-		return nil, fmt.Errorf("%s: %w", ch.DesignPath(), err)
-	}
-	return todo, nil
-}
-
-// countTodo returns the project-wide and per-phase task counts. A parallel
-// group's unlanded lanes add the tasks they have already approved, matching
-// the text status command.
-func countTodo(todo *change.Todo, run *orchestrate.Run) (int, int, []Phase) {
-	phases := make([]Phase, 0)
-	if todo == nil {
-		return 0, 0, phases
-	}
-	total := 0
-	for _, phase := range todo.Phases {
-		total += len(phase.Tasks)
-	}
-	extra := laneTicks(run, todo)
-	done := 0
-	for _, phase := range todo.Phases {
-		phaseDone := extra[phase.Number]
-		for _, task := range phase.Tasks {
-			if task.Done {
-				phaseDone++
-			}
-		}
-		done += phaseDone
-		phases = append(phases, Phase{
+// phases maps a run view's phases onto the wire. A lane-only phase appears here
+// too, so the panel does not have to merge lanes into phases.
+func phases(cfg config.Config, view *runview.View) []Phase {
+	out := make([]Phase, 0, len(view.Phases))
+	for _, phase := range view.Phases {
+		entry := Phase{
 			Number:     phase.Number,
 			Name:       phase.Name,
-			TasksDone:  phaseDone,
-			TasksTotal: len(phase.Tasks),
+			TasksDone:  phase.TasksDone,
+			TasksTotal: phase.TasksTotal,
+			State:      string(phase.State),
+			Usage:      wireUsage(phase.Usage),
 			Roles:      []Role{},
+		}
+		if view.Run != nil {
+			entry.Roles = withRoleUsage(phaseRoleEntries(cfg, view.Run, phase.Number), phase.Usage.Roles)
+		}
+		out = append(out, entry)
+	}
+	return out
+}
+
+// segments maps a run view's segments onto the wire.
+func segments(view *runview.View) []Segment {
+	out := make([]Segment, 0, len(view.Phases))
+	for _, segment := range view.Segments() {
+		out = append(out, Segment{
+			State:      string(segment.State),
+			First:      segment.First,
+			Last:       segment.Last,
+			TasksDone:  segment.TasksDone,
+			TasksTotal: segment.TasksTotal,
+			Unlanded:   segment.Unlanded,
+			Usage:      wireUsage(segment.Usage),
 		})
 	}
-	return done, total, phases
+	return out
 }
 
-// laneTicks counts the unlanded lanes' approved tasks per phase, skipping a
-// task the run worktree already ticks.
-func laneTicks(run *orchestrate.Run, todo *change.Todo) map[int]int {
-	ticks := make(map[int]int)
-	if run == nil || run.Group == nil {
-		return ticks
-	}
-	ticked := doneTaskSet(todo)
-	for task, checkpoint := range run.LaneApproved() {
-		if task <= 0 || checkpoint.Phase <= 0 || ticked[task] {
-			continue
-		}
-		ticks[checkpoint.Phase]++
-	}
-	return ticks
-}
-
-// doneTaskSet maps a design's 1-based global task numbers to whether they are
-// already ticked.
-func doneTaskSet(todo *change.Todo) map[int]bool {
-	done := make(map[int]bool)
-	if todo == nil {
-		return done
-	}
-	global := 0
-	for _, phase := range todo.Phases {
-		for _, task := range phase.Tasks {
-			global++
-			if task.Done {
-				done[global] = true
-			}
-		}
-	}
-	return done
-}
-
-// moreDoneTasks reports whether the worktree copy has more ticked tasks than
-// the main checkout copy.
-func moreDoneTasks(worktree, main *change.Change) bool {
-	inRun, ok := doneTasks(worktree)
-	if !ok {
-		return false
-	}
-	mainDone, mainOK := doneTasks(main)
-	return !mainOK || inRun > mainDone
-}
-
-// doneTasks returns the number of ticked tasks in a change.
-func doneTasks(ch *change.Change) (int, bool) {
-	design, err := ch.LoadDesign()
-	if err != nil {
-		return 0, false
-	}
-	todo, err := design.Todo()
-	if err != nil {
-		return 0, false
-	}
-	done, _ := todo.Counts()
-	return done, true
-}
-
-// buildRun reads the run's files through watch.Load and fills the fields the
-// run record owns. It also returns the design phases with their telemetry, so a
-// single rollup pass covers run, phase, lane, and role usage.
-func buildRun(
-	cfg config.Config,
-	project, slug string,
-	run *orchestrate.Run,
-	phases []Phase,
-) (*Run, []Phase, error) {
-	snapshot, err := watch.Load(cfg, project, slug, run.ID, 0)
-	if err != nil {
-		return nil, phases, err
-	}
-	runUsage := run.Usage(orchestrate.RunScope())
-	for i := range phases {
-		phase := &phases[i]
-		phaseUsage := run.Usage(orchestrate.PhaseScope(phase.Number))
-		phase.Usage = wireUsage(phaseUsage)
-		phase.Roles = withRoleUsage(phaseRoleEntries(cfg, run, phase.Number), phaseUsage.Roles)
-	}
+// buildRun fills the fields the run record owns and joins it with the view.
+func buildRun(cfg config.Config, slug string, view *runview.View) *Run {
+	run := view.Run
+	position := view.Position
 	var runWire Usage
-	if wire := wireUsage(runUsage); wire != nil {
+	if wire := wireUsage(view.Usage); wire != nil {
 		runWire = *wire
 	}
 	entry := &Run{
 		ID:             run.ID,
 		Status:         string(run.Status),
-		StopReason:     snapshot.StopReason,
-		Pending:        pendingRole(run, snapshot),
-		Phase:          snapshot.Phase,
-		PhaseName:      snapshot.PhaseName,
-		Task:           snapshot.Task,
-		TaskText:       snapshot.TaskText,
-		Round:          snapshot.Round,
-		MaxRounds:      snapshot.MaxRounds,
-		Attempt:        snapshot.Attempt,
-		VerifyFails:    snapshot.VerifyFails,
-		MaxVerifyFails: snapshot.MaxVerifyFails,
-		Verify:         snapshot.Verify,
+		StopReason:     run.StopReason,
+		Pending:        view.Pending,
+		Phase:          position.Phase,
+		PhaseName:      position.PhaseName,
+		Task:           position.Task,
+		TaskText:       position.TaskText,
+		Round:          position.Round,
+		MaxRounds:      position.MaxRounds,
+		Attempt:        run.Attempt,
+		VerifyFails:    run.VerifyFails,
+		MaxVerifyFails: max(1, cfg.Implement.Verify.MaxFails),
+		Verify:         run.Verify,
 		Started:        run.Started,
 		Updated:        run.Updated,
 		ElapsedSeconds: elapsedSeconds(run),
@@ -486,77 +380,48 @@ func buildRun(
 		Branch:         run.Branch,
 		Usage:          runWire,
 		Resume:         fmt.Sprintf("good-vibes implement %s --run %s", slug, run.ID),
-		Roles:          withRoleUsage(roles(cfg, run), runUsage.Roles),
-		Lanes:          buildLanes(cfg, run, snapshot, phases),
+		Roles:          withRoleUsage(roles(cfg, run), view.Usage.Roles),
+		Lanes:          buildLanes(cfg, run, view),
 	}
 	if run.Terminal != "" {
 		terminal := run.Terminal
 		entry.Terminal = &terminal
 	}
-	entry.Review = reviewFromWatch(snapshot.Review)
-	return entry, phases, nil
+	entry.Review = reviewFromView(view.Review)
+	return entry
 }
 
-// buildLanes joins a parallel group's saved lanes with the run snapshot, the
-// design's per-phase counts, and each lane's usage and review. It returns an
+// buildLanes joins the view's lanes with each phase's lineup. It returns an
 // empty slice outside a group.
-func buildLanes(
-	cfg config.Config,
-	run *orchestrate.Run,
-	snapshot *watch.Snapshot,
-	phases []Phase,
-) []Lane {
-	lanes := make([]Lane, 0)
-	if run.Group == nil {
-		return lanes
-	}
-	watched := make(map[int]watch.Lane, len(snapshot.Lanes))
-	for _, lane := range snapshot.Lanes {
-		watched[lane.Phase] = lane
-	}
-	progress := make(map[int]Phase, len(phases))
-	for _, phase := range phases {
-		progress[phase.Number] = phase
-	}
-	for i, saved := range run.Group.Lanes {
-		laneUsage := run.Usage(orchestrate.LaneScope(i))
-		lane := Lane{
-			Number:         i + 1,
-			Team:           fmt.Sprintf("p%d", saved.Phase),
-			Phase:          saved.Phase,
-			Task:           saved.Task,
-			TaskText:       saved.TaskText,
-			Round:          saved.Round,
-			Attempt:        saved.Attempt,
-			VerifyFails:    saved.VerifyFails,
-			MaxVerifyFails: max(1, cfg.Implement.Verify.MaxFails),
-			Status:         saved.Status,
-			Verify:         saved.Verify,
-			Pending:        saved.Pending,
-			Landed:         i < run.Group.Landed,
-			Usage:          wireUsage(laneUsage),
-			Roles:          withRoleUsage(phaseRoleEntries(cfg, run, saved.Phase), laneUsage.Roles),
-		}
-		if seen, ok := watched[saved.Phase]; ok {
-			lane.PhaseName = seen.PhaseName
-			lane.MaxRounds = seen.MaxRounds
-			lane.MaxVerifyFails = seen.MaxVerifyFails
-			lane.TasksTotal = seen.TasksTotal
-			if seen.TaskText != "" {
-				lane.TaskText = seen.TaskText
-			}
-			lane.Review = reviewFromWatch(seen.Review)
-		}
-		if phase, ok := progress[saved.Phase]; ok {
-			lane.PhaseName = phase.Name
-			lane.TasksDone = phase.TasksDone
-			lane.TasksTotal = phase.TasksTotal
-		}
-		// Landing removes the lane worktree, so a landed lane has none to show.
-		if !lane.Landed {
-			lane.Worktree = saved.Worktree
-		}
-		lanes = append(lanes, lane)
+func buildLanes(cfg config.Config, run *orchestrate.Run, view *runview.View) []Lane {
+	lanes := make([]Lane, 0, len(view.Lanes))
+	for _, seen := range view.Lanes {
+		lanes = append(lanes, Lane{
+			Number:         seen.Number,
+			Team:           fmt.Sprintf("p%d", seen.Phase),
+			Phase:          seen.Phase,
+			PhaseName:      seen.PhaseName,
+			Task:           seen.Task,
+			TasksDone:      seen.TasksDone,
+			TasksTotal:     seen.TasksTotal,
+			TaskText:       seen.TaskText,
+			Round:          seen.Round,
+			MaxRounds:      seen.MaxRounds,
+			Attempt:        seen.Attempt,
+			VerifyFails:    seen.VerifyFails,
+			MaxVerifyFails: seen.MaxVerifyFails,
+			Status:         seen.Status,
+			Verify:         seen.Verify,
+			Pending:        seen.Pending,
+			Worktree:       seen.Worktree,
+			Landed:         seen.Landed,
+			Usage:          wireUsage(seen.Usage),
+			Review:         reviewFromView(seen.Review),
+			Roles: withRoleUsage(
+				phaseRoleEntries(cfg, run, seen.Phase),
+				seen.Usage.Roles,
+			),
+		})
 	}
 	return lanes
 }
@@ -615,8 +480,8 @@ func laneTeam(run *orchestrate.Run, phase int) string {
 	return ""
 }
 
-// reviewFromWatch converts a watched verdict to a feed verdict.
-func reviewFromWatch(review *watch.Review) *Review {
+// reviewFromView converts a view verdict to a feed verdict.
+func reviewFromView(review *runview.Review) *Review {
 	if review == nil {
 		return nil
 	}
@@ -627,29 +492,6 @@ func reviewFromWatch(review *watch.Review) *Review {
 		Nits:     review.Nits,
 		File:     review.Path,
 	}
-}
-
-// pendingRole returns the blocked role. A parallel group saves pending on the
-// lane, so the first pending lane stands in for the run, qualified with its
-// phase so it identifies both the role and the lane.
-func pendingRole(run *orchestrate.Run, snapshot *watch.Snapshot) string {
-	if snapshot.Pending != "" {
-		return snapshot.Pending
-	}
-	if run.Group == nil {
-		return ""
-	}
-	for _, lane := range run.Group.Lanes {
-		if lane.Pending == "" {
-			continue
-		}
-		suffix := fmt.Sprintf("-p%d", lane.Phase)
-		if strings.HasSuffix(lane.Pending, suffix) {
-			return lane.Pending
-		}
-		return lane.Pending + suffix
-	}
-	return ""
 }
 
 // roles lists the run's agent slots. A parallel group uses each lane's planned

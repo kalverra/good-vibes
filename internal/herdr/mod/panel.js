@@ -389,77 +389,71 @@ export default class Panel extends View {
     return [h_flex().gap(4).items_center().flex_wrap().children(pills)];
   }
 
-  /** One ascending phase stream: folded completed and queued ranges with
-   *  active phases drawn inline. */
+  /** One ascending phase stream: folded done and queued segments with active
+   *  phases drawn inline. */
   phaseStream(t, change) {
     const run = change.run;
-    const entries = phaseEntries(change);
-    if (!entries.length) return [];
+    const segments = change.segments ?? [];
+    if (!segments.length) return [];
+    const phases = new Map(phaseEntries(change).map((phase) => [phase.number, phase]));
     const live = liveTerminals();
     const pinned = pinnedAgents();
     const nodes = [];
     const order = [];
-    let index = 0;
-    while (index < entries.length) {
-      const state = phaseState(run, entries[index]);
-      if (state !== "active") {
-        let end = index;
-        while (end < entries.length && phaseState(run, entries[end]) === state) {
-          end++;
+    for (const segment of segments) {
+      if (segment.state === "active") {
+        for (let number = segment.first; number <= segment.last; number++) {
+          const phase = phases.get(number);
+          if (!phase) continue;
+          const agents = phaseAgents(run, phase, live);
+          for (const entry of agents) {
+            if (entry.terminal) order.push(entry.terminal.address);
+          }
+          nodes.push(this.phaseCard(t, change, phase, agents, pinned));
         }
-        const group = entries.slice(index, end);
-        nodes.push(
-          ...(state === "completed"
-            ? this.completedGroup(t, change, group)
-            : this.queuedGroup(t, change, group)),
-        );
-        index = end;
         continue;
       }
-      const phase = entries[index];
-      const agents = phaseAgents(run, phase, live);
-      for (const entry of agents) {
-        if (entry.terminal) order.push(entry.terminal.address);
+      const key = segmentKey(change, segment);
+      const expanded =
+        segment.state === "done"
+          ? this.expandedDoneGroups.has(key)
+          : this.expandedQueuedGroups.has(key);
+      if (expanded) {
+        for (let number = segment.first; number <= segment.last; number++) {
+          const phase = phases.get(number);
+          if (phase) nodes.push(this.compactPhaseRow(t, phase));
+        }
+        continue;
       }
-      nodes.push(this.phaseCard(t, change, phase, agents, pinned));
-      index++;
+      nodes.push(this.segmentSummary(t, change, segment, key));
     }
     if (order.length && panelFocused(this.pane)) setAgentOrder(order);
     return nodes;
   }
 
-  completedGroup(t, change, group) {
-    const key = groupKey(change, group);
-    const expanded = this.expandedDoneGroups.has(key);
-    if (expanded) return group.map((phase) => this.compactPhaseRow(t, phase, true));
-    return [this.groupSummary(t, key, "completed", group)];
-  }
-
-  queuedGroup(t, change, group) {
-    const key = groupKey(change, group);
-    const expanded = this.expandedQueuedGroups.has(key);
-    if (expanded) return group.map((phase) => this.compactPhaseRow(t, phase, false));
-    return [this.groupSummary(t, key, "queued", group)];
-  }
-
-  groupSummary(t, key, kind, group) {
-    const first = group[0].number;
-    const last = group[group.length - 1].number;
-    const range = first === last ? `Phase ${first}` : `Phases ${first}–${last}`;
-    const done = group.reduce((sum, phase) => sum + phase.tasksDone, 0);
-    const total = group.reduce((sum, phase) => sum + phase.tasksTotal, 0);
-    const mark = kind === "completed" ? "✓" : "○";
-    const parts = [`${mark} ${range}`, `${done}/${total} tasks`];
-    if (kind === "completed") {
-      const usage = groupUsage(group);
-      if (usage.duration > 0) parts.push(elapsed(usage.duration));
-      if (usage.tokens > 0) parts.push(`${formatTokens(usage.tokens)} tok`);
-      if (usage.cost != null) parts.push(`$${usage.cost.toFixed(2)}`);
-      const unlanded = group.filter((phase) => phase.lane && !phase.lane.landed).length;
-      if (unlanded > 0) parts.push(`${unlanded} unlanded`);
+  /** One folded run of phases in the same state. */
+  segmentSummary(t, change, segment, key) {
+    const completed = segment.state === "done";
+    const range =
+      segment.first === segment.last
+        ? `Phase ${segment.first}`
+        : `Phases ${segment.first}–${segment.last}`;
+    const mark = completed ? "✓" : "○";
+    const parts = [`${mark} ${range}`, `${segment.tasks_done}/${segment.tasks_total} tasks`];
+    if (completed) {
+      const usage = segment.usage ?? {};
+      const duration = Number(usage.duration_seconds) || 0;
+      const tokens = (Number(usage.input_tokens) || 0) + (Number(usage.output_tokens) || 0);
+      if (duration > 0) parts.push(elapsed(duration));
+      if (tokens > 0) parts.push(`${formatTokens(tokens)} tok`);
+      if (usage.has_cost || Number(usage.cost_usd) > 0) {
+        parts.push(`$${(Number(usage.cost_usd) || 0).toFixed(2)}`);
+      }
+      if (segment.unlanded > 0) parts.push(`${segment.unlanded} unlanded`);
     }
+    const kind = completed ? "done" : "queued";
     return h_flex()
-      .id(`good-vibes-${kind}-group-${first}-${last}`)
+      .id(`good-vibes-${kind}-segment-${segment.first}-${segment.last}`)
       .flex_none()
       .px(4)
       .py(3)
@@ -469,8 +463,7 @@ export default class Panel extends View {
       .cursor_pointer()
       .hover((s) => s.bg(t.hover))
       .on_click((_e, cx) => {
-        const expanded =
-          kind === "completed" ? this.expandedDoneGroups : this.expandedQueuedGroups;
+        const expanded = completed ? this.expandedDoneGroups : this.expandedQueuedGroups;
         if (expanded.has(key)) expanded.delete(key);
         else expanded.add(key);
         cx.notify();
@@ -478,12 +471,13 @@ export default class Panel extends View {
       .child(
         div()
           .text_size(10.5)
-          .text_color(kind === "completed" ? t.done : t.dim)
+          .text_color(completed ? t.done : t.dim)
           .child(parts.join(" · ")),
       );
   }
 
-  compactPhaseRow(t, phase, complete) {
+  compactPhaseRow(t, phase) {
+    const complete = phase.state === "done";
     const title = cleanPhaseTitle(phase);
     const telemetry = phaseTelemetry(phase.usage);
     return h_flex()
@@ -786,80 +780,31 @@ function laneTone(t, lane, blocked) {
   return t.dim;
 }
 
-// phaseEntries merges the design's phases with the run's lanes by number, so a
-// lane-only phase still appears and a design phase keeps its counts.
+// phaseEntries joins each feed phase with its lane by number, so a card can
+// show the lane's worktree, review, and agents. The feed already includes
+// lane-only phases.
 function phaseEntries(change) {
   const run = change.run;
   const lanes = new Map((run?.lanes ?? []).map((lane) => [lane.phase, lane]));
-  const entries = new Map();
-  for (const phase of change.phases ?? []) {
-    const lane = lanes.get(phase.number) ?? null;
-    entries.set(phase.number, {
-      number: phase.number,
-      name: phase.name || lane?.phase_name || "",
-      tasksDone: Number(phase.tasks_done) || 0,
-      tasksTotal: Number(phase.tasks_total) || 0,
-      usage: phase.usage ?? lane?.usage ?? null,
-      roles: (phase.roles ?? []).length ? phase.roles : (lane?.roles ?? []),
-      lane,
-    });
-  }
-  for (const lane of run?.lanes ?? []) {
-    if (entries.has(lane.phase)) continue;
-    entries.set(lane.phase, {
-      number: lane.phase,
-      name: lane.phase_name || "",
-      tasksDone: Number(lane.tasks_done) || 0,
-      tasksTotal: Number(lane.tasks_total) || 0,
-      usage: lane.usage ?? null,
-      roles: lane.roles ?? [],
-      lane,
-    });
-  }
-  return [...entries.values()].sort((a, b) => a.number - b.number);
+  return (change.phases ?? [])
+    .map((phase) => {
+      const lane = lanes.get(phase.number) ?? null;
+      return {
+        number: phase.number,
+        name: phase.name || lane?.phase_name || "",
+        tasksDone: Number(phase.tasks_done) || 0,
+        tasksTotal: Number(phase.tasks_total) || 0,
+        state: phase.state,
+        usage: phase.usage ?? lane?.usage ?? null,
+        roles: (phase.roles ?? []).length ? phase.roles : (lane?.roles ?? []),
+        lane,
+      };
+    })
+    .sort((a, b) => a.number - b.number);
 }
 
-// phaseState classifies one phase for the stream: completed, queued, or the
-// active/blocked card drawn inline.
-function phaseState(run, phase) {
-  const done = phase.tasksDone;
-  const total = phase.tasksTotal;
-  const lane = phase.lane;
-  const activeRun = run && (run.status === "running" || run.status === "stopped");
-  if (lane) {
-    if (lane.status === "done") return "completed";
-    if (total > 0 && done >= total) return "completed";
-    if (lane.status === "pending" && done === 0) return "queued";
-    return "active";
-  }
-  if (activeRun && run.phase === phase.number) return "active";
-  if (total > 0 && done >= total) return "completed";
-  if (done > 0) return "active";
-  return "queued";
-}
-
-function groupKey(change, group) {
-  return `${change.slug}:${group[0].number}-${group[group.length - 1].number}`;
-}
-
-function groupUsage(group) {
-  let duration = 0;
-  let input = 0;
-  let output = 0;
-  let cost = 0;
-  let hasCost = false;
-  for (const phase of group) {
-    const usage = phase.usage;
-    if (!usage) continue;
-    duration += Number(usage.duration_seconds) || 0;
-    input += Number(usage.input_tokens) || 0;
-    output += Number(usage.output_tokens) || 0;
-    if (usage.has_cost) {
-      cost += Number(usage.cost_usd) || 0;
-      hasCost = true;
-    }
-  }
-  return { duration, tokens: input + output, cost: hasCost ? cost : null };
+function segmentKey(change, segment) {
+  return `${change.slug}:${segment.first}-${segment.last}`;
 }
 
 // cleanPhaseTitle drops a leading "Phase N:" so a card can add it once.
@@ -1082,25 +1027,14 @@ function pinGlyph(t, terminal, pinned) {
     .child(pinned ? "★" : "☆");
 }
 
-// activePhaseNumbers is the set of phases the progress bar marks active:
-// partially done phases, the run's current phase, running or stopped lanes,
-// and the first open phase when nothing is running.
+// activePhaseNumbers is the set of phases the progress bar marks active.
 function activePhaseNumbers(change) {
-  const run = change.run;
   const active = new Set();
   for (const phase of change.phases ?? []) {
-    const done = Number(phase.tasks_done) || 0;
-    const total = Number(phase.tasks_total) || 0;
-    if (done > 0 && done < total) active.add(phase.number);
-  }
-  if (run?.phase) active.add(run.phase);
-  for (const lane of run?.lanes ?? []) {
-    if (lane.status === "running" || lane.status === "stopped") active.add(lane.phase);
+    if (phase.state === "active") active.add(phase.number);
   }
   if (active.size === 0) {
-    const firstOpen = (change.phases ?? []).find(
-      (phase) => (Number(phase.tasks_done) || 0) < (Number(phase.tasks_total) || 0),
-    );
+    const firstOpen = (change.phases ?? []).find((phase) => phase.state !== "done");
     if (firstOpen) active.add(firstOpen.number);
   }
   return active;

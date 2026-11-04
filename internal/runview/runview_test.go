@@ -1,0 +1,453 @@
+package runview
+
+import (
+	"io/fs"
+	"os"
+	"path/filepath"
+	"strings"
+	"testing"
+	"time"
+
+	"github.com/stretchr/testify/assert"
+	"github.com/stretchr/testify/require"
+
+	"github.com/kalverra/good-vibes/internal/change"
+	"github.com/kalverra/good-vibes/internal/config"
+	"github.com/kalverra/good-vibes/internal/fsx"
+	"github.com/kalverra/good-vibes/internal/orchestrate"
+)
+
+const fixtureSlug = "parallel-change"
+
+// fixture copies the fixture project into a temp dir and resolves its project
+// placeholder, so absolute paths stay inside the temp dir.
+func fixture(t *testing.T) (string, config.Config) {
+	t.Helper()
+	root := t.TempDir()
+	require.NoError(t, os.CopyFS(root, os.DirFS(filepath.Join("testdata", "project"))))
+
+	runs := filepath.Join(root, ".good-vibes", "runs")
+	require.NoError(t, filepath.WalkDir(runs, func(path string, entry fs.DirEntry, err error) error {
+		if err != nil || entry.IsDir() {
+			return err
+		}
+		content, err := os.ReadFile(path) //nolint:gosec // path is inside the temp fixture
+		if err != nil {
+			return err
+		}
+		content = []byte(strings.ReplaceAll(string(content), "{{project}}", filepath.ToSlash(root)))
+		return fsx.WriteFile(path, content)
+	}))
+
+	fixed := time.Date(2026, 11, 4, 12, 0, 0, 0, time.UTC)
+	require.NoError(t, filepath.WalkDir(runs, func(path string, entry fs.DirEntry, err error) error {
+		if err != nil || entry.IsDir() {
+			return err
+		}
+		name := entry.Name()
+		at := fixed
+		if strings.HasPrefix(name, "handoff-") {
+			at = fixed.Add(time.Minute)
+		}
+		return os.Chtimes(path, at, at) //nolint:gosec // test temp fixture
+	}))
+
+	loaded, err := config.Load(config.Options{
+		Dir:            root,
+		UserConfigPath: filepath.Join(root, "absent.toml"),
+		Environ:        []string{},
+	})
+	require.NoError(t, err)
+	return root, loaded.Config
+}
+
+func TestLoadParallelFixture(t *testing.T) {
+	t.Parallel()
+	root, cfg := fixture(t)
+
+	view, err := Load(cfg, root, fixtureSlug, "")
+	require.NoError(t, err)
+	require.NotNil(t, view.Run)
+	require.NotNil(t, view.Change)
+	assert.True(t, view.InRun, "a running run reads the worktree copy")
+	assert.Equal(t, orchestrate.Running, view.Run.Status)
+
+	// Two ticks in the worktree plus the unlanded lane's approved task.
+	assert.Equal(t, 3, view.TasksDone)
+	assert.Equal(t, 6, view.TasksTotal)
+
+	require.Len(t, view.Phases, 4)
+	assert.Equal(t, PhaseDone, view.Phases[0].State)
+	assert.Equal(t, PhaseActive, view.Phases[1].State)
+	assert.Equal(t, PhaseQueued, view.Phases[2].State)
+	assert.Equal(t, PhaseQueued, view.Phases[3].State)
+
+	require.Len(t, view.Phases[1].Tasks, 2)
+	assert.True(t, view.Phases[1].Tasks[0].Done, "the unlanded lane approved this task")
+	assert.False(t, view.Phases[1].Tasks[1].Done)
+	assert.Equal(t, "Docs: none (fixture)", view.Phases[1].Tasks[1].Text)
+
+	require.Len(t, view.Lanes, 2)
+	assert.Equal(t, 1, view.Lanes[0].Number)
+	assert.Equal(t, 2, view.Lanes[0].Phase)
+	assert.Equal(t, "Phase 2: Store", view.Lanes[0].PhaseName)
+	assert.Equal(t, "Add the store", view.Lanes[0].TaskText)
+	assert.Equal(t, orchestrate.LaneRunning, view.Lanes[0].Status)
+	assert.Equal(t, 2, view.Lanes[0].MaxRounds)
+	assert.Equal(t, 5, view.Lanes[0].MaxVerifyFails)
+	assert.False(t, view.Lanes[0].Landed)
+	assert.Equal(t,
+		filepath.Join(root, ".good-vibes", "worktrees", "parallel-change-p2"),
+		view.Lanes[0].Worktree,
+	)
+	require.NotNil(t, view.Lanes[0].Review)
+	assert.Equal(t, "review-p2-t3-r1.md", view.Lanes[0].Review.File)
+
+	second := view.Lanes[1]
+	assert.Equal(t, 2, second.Number)
+	assert.Equal(t, 3, second.Phase)
+	assert.Equal(t, orchestrate.LanePending, second.Status)
+	assert.Empty(t, second.TasksDone)
+	assert.Equal(t, 1, second.TasksTotal)
+	require.NotNil(t, second.Review)
+	assert.Equal(t, "handoff-p3-r1-1.md", second.Review.File)
+
+	assert.Equal(t, 2, view.Position.Phase)
+	assert.Equal(t, "Phase 2: Store", view.Position.PhaseName)
+	assert.Equal(t, 1, view.Position.Task)
+	assert.Equal(t, "Add the store", view.Position.TaskText)
+	assert.Equal(t, 2, view.Position.Round)
+	assert.Equal(t, 2, view.Position.MaxRounds)
+	assert.Equal(t, "reviewer-1-p3", view.Pending)
+
+	// The run total is the lane checkpoint plus its open window.
+	assert.Equal(t, int64(420000), view.Usage.DurationMS)
+	assert.InDelta(t, 0.35, view.Usage.CostUSD, 1e-9)
+	assert.True(t, view.Usage.HasCost)
+	assert.Equal(t, 1500, view.Usage.InputTokens)
+	assert.Equal(t, 280, view.Usage.OutputTokens)
+	assert.Equal(t, 550, view.Usage.CacheReadTokens)
+	assert.True(t, view.InFlight.Empty(), "the run cursor has no open window in a group")
+	assert.Equal(t, int64(120000), view.Lanes[0].InFlight.DurationMS)
+	assert.Equal(t, view.Usage, view.Phases[1].Usage)
+	assert.True(t, view.Phases[2].Usage.Empty())
+
+	// The run-wide review picks the newest file overall.
+	require.NotNil(t, view.Review)
+	assert.Equal(t, "handoff-p3-r1-1.md", view.Review.File)
+
+	require.Len(t, view.Phases[1].Tasks, 2)
+	assert.Equal(t, "Add the store", view.Phases[1].Tasks[0].Text)
+}
+
+func TestLaneApprovedTaskCountsOnce(t *testing.T) {
+	t.Parallel()
+	root, cfg := fixture(t)
+
+	// Tick the task the lane already approved in the worktree copy.
+	worktreeDesign := filepath.Join(
+		root, ".good-vibes", "worktrees", fixtureSlug, "changes", fixtureSlug, "design.md",
+	)
+	content, err := os.ReadFile(worktreeDesign) //nolint:gosec // path is inside the temp fixture
+	require.NoError(t, err)
+	body, ok, err := changeSetDone(string(content), 2, "Add the store")
+	require.NoError(t, err)
+	require.True(t, ok)
+	require.NoError(t, os.WriteFile(worktreeDesign, []byte(body), 0o600)) //nolint:gosec // test temp fixture
+
+	view, err := Load(cfg, root, fixtureSlug, "")
+	require.NoError(t, err)
+	assert.Equal(t, 3, view.TasksDone, "the ticked task and the lane approval count once")
+}
+
+func TestLoadNeverRan(t *testing.T) {
+	t.Parallel()
+	root := t.TempDir()
+	slug := "new-change"
+	require.NoError(t, fsx.WriteFile(
+		filepath.Join(root, "changes", slug, "design.md"),
+		[]byte("## TODO\n\n### Phase 1: One\n\n- [ ] A task\n"),
+	))
+	loaded, err := config.Load(config.Options{
+		Dir:            root,
+		UserConfigPath: filepath.Join(root, "absent.toml"),
+		Environ:        []string{},
+	})
+	require.NoError(t, err)
+
+	view, err := Load(loaded.Config, root, slug, "")
+	require.NoError(t, err)
+	assert.Nil(t, view.Run)
+	require.NotNil(t, view.Change)
+	assert.False(t, view.InRun)
+	assert.Equal(t, 0, view.TasksDone)
+	assert.Equal(t, 1, view.TasksTotal)
+	require.Len(t, view.Phases, 1)
+	assert.Equal(t, PhaseQueued, view.Phases[0].State)
+	assert.Empty(t, view.Lanes)
+	assert.True(t, view.Usage.Empty())
+}
+
+func TestLoadWrongSlugAndMissingChange(t *testing.T) {
+	t.Parallel()
+	root, cfg := fixture(t)
+	_, err := Load(cfg, root, "other-change", "20261104-120000-parallel-change")
+	require.Error(t, err)
+	assert.Contains(t, err.Error(), "belongs to")
+
+	_, err = Load(cfg, root, "missing-change", "")
+	require.Error(t, err)
+}
+
+func TestChangeCopy(t *testing.T) {
+	t.Parallel()
+	root, cfg := fixture(t)
+	main, err := newMainChange(cfg, root)
+	require.NoError(t, err)
+	run, err := orchestrate.NewStore(root).Load("20261104-120000-parallel-change")
+	require.NoError(t, err)
+
+	running := *run
+	assert.NotEqual(t, main.Dir, ChangeCopy(cfg, main, &running).Dir, "a running run reads the worktree")
+
+	stopped := *run
+	stopped.Status = orchestrate.Stopped
+	assert.NotEqual(t, main.Dir, ChangeCopy(cfg, main, &stopped).Dir, "a stopped run reads the worktree")
+
+	// A done run reads the worktree only when it has more ticks.
+	worktree, err := changeCopyStore(cfg, *run)
+	require.NoError(t, err)
+	mainDesign, err := os.ReadFile(main.DesignPath())
+	require.NoError(t, err)
+	require.NoError(t, os.WriteFile(worktree.DesignPath(), mainDesign, 0o600)) //nolint:gosec // test temp fixture
+	done := *run
+	done.Status = orchestrate.Done
+	assert.Equal(t, main.Dir, ChangeCopy(cfg, main, &done).Dir,
+		"a done run with no extra ticks reads main")
+
+	require.NoError(t, tickDesign(worktree.DesignPath()))
+	assert.Equal(t, worktree.Dir, ChangeCopy(cfg, main, &done).Dir,
+		"a done run with more ticks reads the worktree")
+
+	// A missing worktree reads main.
+	missing := *run
+	missing.Worktree = filepath.Join(root, "absent-worktree")
+	assert.Equal(t, main.Dir, ChangeCopy(cfg, main, &missing).Dir)
+
+	// A run with no worktree reads main.
+	nowhere := *run
+	nowhere.Worktree = ""
+	assert.Equal(t, main.Dir, ChangeCopy(cfg, main, &nowhere).Dir)
+}
+
+func TestPhaseStateRules(t *testing.T) {
+	t.Parallel()
+	lane := func(status string) *Lane { return &Lane{Status: status} }
+	running := &orchestrate.Run{Status: orchestrate.Running, Phase: 2}
+	stopped := &orchestrate.Run{Status: orchestrate.Stopped, Phase: 2}
+	done := &orchestrate.Run{Status: orchestrate.Done, Phase: 2}
+
+	tests := []struct {
+		name  string
+		run   *orchestrate.Run
+		phase Phase
+		want  PhaseState
+	}{
+		{
+			name:  "done lane with unticked tasks",
+			run:   running,
+			phase: Phase{Number: 3, TasksDone: 0, TasksTotal: 2, Lane: lane(orchestrate.LaneDone)},
+			want:  PhaseDone,
+		},
+		{
+			name:  "lane with every task done",
+			run:   running,
+			phase: Phase{Number: 3, TasksDone: 2, TasksTotal: 2, Lane: lane(orchestrate.LaneRunning)},
+			want:  PhaseDone,
+		},
+		{
+			name:  "pending lane with no ticks",
+			run:   running,
+			phase: Phase{Number: 3, TasksDone: 0, TasksTotal: 2, Lane: lane(orchestrate.LanePending)},
+			want:  PhaseQueued,
+		},
+		{
+			name:  "running lane with no ticks",
+			run:   running,
+			phase: Phase{Number: 3, TasksDone: 0, TasksTotal: 2, Lane: lane(orchestrate.LaneRunning)},
+			want:  PhaseActive,
+		},
+		{
+			name:  "stopped run on its cursor phase",
+			run:   stopped,
+			phase: Phase{Number: 2, TasksDone: 0, TasksTotal: 2},
+			want:  PhaseActive,
+		},
+		{
+			name:  "done run on its cursor phase falls through",
+			run:   done,
+			phase: Phase{Number: 2, TasksDone: 0, TasksTotal: 2},
+			want:  PhaseQueued,
+		},
+		{
+			name:  "all tasks done",
+			run:   running,
+			phase: Phase{Number: 4, TasksDone: 2, TasksTotal: 2},
+			want:  PhaseDone,
+		},
+		{
+			name:  "some tasks done",
+			run:   running,
+			phase: Phase{Number: 4, TasksDone: 1, TasksTotal: 2},
+			want:  PhaseActive,
+		},
+		{
+			name:  "no tasks done",
+			run:   running,
+			phase: Phase{Number: 4, TasksDone: 0, TasksTotal: 2},
+			want:  PhaseQueued,
+		},
+	}
+	for _, test := range tests {
+		t.Run(test.name, func(t *testing.T) {
+			t.Parallel()
+			view := &View{Run: test.run}
+			assert.Equal(t, test.want, view.phaseState(test.phase))
+		})
+	}
+}
+
+func TestSegments(t *testing.T) {
+	t.Parallel()
+	view := &View{}
+	for number := 1; number <= 35; number++ {
+		phase := Phase{Number: number, TasksDone: 1, TasksTotal: 1}
+		switch {
+		case number <= 13:
+			phase.State = PhaseDone
+			if number >= 12 {
+				phase.Lane = &Lane{Landed: false}
+			}
+		case number == 14, number == 16, number == 17:
+			phase.State = PhaseActive
+		case number == 15:
+			phase.State = PhaseDone
+		default:
+			phase.State = PhaseQueued
+			phase.TasksDone = 0
+		}
+		phase.Usage = orchestrate.Usage{DurationMS: int64(number) * 1000}
+		view.Phases = append(view.Phases, phase)
+	}
+
+	segments := view.Segments()
+	require.Len(t, segments, 6)
+	assert.Equal(t, Segment{
+		State: PhaseDone, First: 1, Last: 13, TasksDone: 13, TasksTotal: 13, Unlanded: 2,
+		Usage: orchestrate.Usage{DurationMS: 91000},
+	}, segments[0])
+	assert.Equal(t, PhaseActive, segments[1].State)
+	assert.Equal(t, 14, segments[1].First)
+	assert.Equal(t, 14, segments[1].Last)
+	assert.Equal(t, PhaseDone, segments[2].State)
+	assert.Equal(t, 15, segments[2].First)
+	assert.Equal(t, PhaseActive, segments[3].State)
+	assert.Equal(t, 16, segments[3].First)
+	assert.Equal(t, PhaseActive, segments[4].State)
+	assert.Equal(t, 17, segments[4].First)
+	assert.Equal(t, Segment{
+		State: PhaseQueued, First: 18, Last: 35, TasksDone: 0, TasksTotal: 18,
+		Usage: orchestrate.Usage{DurationMS: (18 + 35) * 18 / 2 * 1000},
+	}, segments[5])
+}
+
+func TestNext(t *testing.T) {
+	t.Parallel()
+	view := &View{Phases: []Phase{
+		{Number: 1, Tasks: []Task{{Number: 1, Done: true}}},
+		{Number: 2, Tasks: []Task{{Number: 2, Text: "Next one"}}},
+	}}
+	phase, task, ok := view.Next()
+	require.True(t, ok)
+	assert.Equal(t, 2, phase.Number)
+	assert.Equal(t, "Next one", task.Text)
+
+	view.Phases[1].Tasks[0].Done = true
+	_, _, ok = view.Next()
+	assert.False(t, ok)
+}
+
+func TestLaneOnlyPhase(t *testing.T) {
+	t.Parallel()
+	root, cfg := fixture(t)
+	store := orchestrate.NewStore(root)
+	run, err := store.Load("20261104-120000-parallel-change")
+	require.NoError(t, err)
+	run.Group.Lanes[1].Phase = 9
+	run.Group.Lanes[1].Task = 1
+	run.Group.Lanes[1].TaskText = ""
+	run.Roster[1].Phase = 9
+	require.NoError(t, store.Save(run))
+
+	view, err := Load(cfg, root, fixtureSlug, "")
+	require.NoError(t, err)
+	phase := findViewPhase(view.Phases, 9)
+	require.NotNil(t, phase, "a lane-only phase is added")
+	assert.Equal(t, "Phase 3: API", phase.Name, "the saved roster names it")
+	assert.Empty(t, phase.Tasks)
+	assert.Equal(t, PhaseQueued, phase.State)
+	require.NotNil(t, phase.Lane)
+}
+
+func TestBrokenReview(t *testing.T) {
+	t.Parallel()
+	root, cfg := fixture(t)
+	runDir := filepath.Join(root, ".good-vibes", "runs", "20261104-120000-parallel-change")
+	require.NoError(t, fsx.WriteFile(filepath.Join(runDir, "review-p4-r1-1.md"), []byte("no front matter\n")))
+
+	view, err := Load(cfg, root, fixtureSlug, "")
+	require.NoError(t, err)
+	assert.True(t, view.Review.Broken)
+}
+
+// newMainChange returns the main tree's copy of the fixture change.
+func newMainChange(cfg config.Config, root string) (*change.Change, error) {
+	return change.NewStore(cfg.ChangesDir(root)).Get(fixtureSlug)
+}
+
+// changeCopyStore returns the worktree copy of the fixture change.
+func changeCopyStore(cfg config.Config, run orchestrate.Run) (*change.Change, error) {
+	return change.NewStore(cfg.ChangesDir(run.Worktree)).Get(fixtureSlug)
+}
+
+// tickDesign ticks a design's first open task.
+func tickDesign(path string) error {
+	content, err := os.ReadFile(path) //nolint:gosec // path is a test fixture
+	if err != nil {
+		return err
+	}
+	body, ok, err := changeSetDone(string(content), 2, "Add the store")
+	if err != nil {
+		return err
+	}
+	if !ok {
+		return os.ErrNotExist
+	}
+	return os.WriteFile(path, []byte(body), 0o600) //nolint:gosec // path is a test fixture
+}
+
+// changeSetDone is a small wrapper so the tests do not import change directly
+// for one call.
+func changeSetDone(body string, phase int, text string) (string, bool, error) {
+	return change.SetTaskDone(body, phase, text, true)
+}
+
+// findViewPhase returns one phase by number.
+func findViewPhase(phases []Phase, number int) *Phase {
+	for i := range phases {
+		if phases[i].Number == number {
+			return &phases[i]
+		}
+	}
+	return nil
+}

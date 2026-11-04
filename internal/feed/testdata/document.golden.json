@@ -1,5 +1,5 @@
 {
-  "version": 2,
+  "version": 3,
   "project": "/project",
   "changes": [
     {
@@ -10,6 +10,7 @@
       "tasks_done": 0,
       "tasks_total": 0,
       "phases": [],
+      "segments": [],
       "files": {
         "proposal": "/project/changes/broken-design/proposal.md",
         "design": "/project/changes/broken-design/design.md",
@@ -33,6 +34,7 @@
           "name": "Phase 1: Storage",
           "tasks_done": 1,
           "tasks_total": 2,
+          "state": "active",
           "roles": []
         },
         {
@@ -40,7 +42,26 @@
           "name": "Phase 2: API",
           "tasks_done": 0,
           "tasks_total": 1,
+          "state": "queued",
           "roles": []
+        }
+      ],
+      "segments": [
+        {
+          "state": "active",
+          "first": 1,
+          "last": 1,
+          "tasks_done": 1,
+          "tasks_total": 2,
+          "unlanded": 0
+        },
+        {
+          "state": "queued",
+          "first": 2,
+          "last": 2,
+          "tasks_done": 0,
+          "tasks_total": 1,
+          "unlanded": 0
         }
       ],
       "files": {
@@ -76,6 +97,7 @@
           "name": "Phase 1: Digest",
           "tasks_done": 2,
           "tasks_total": 2,
+          "state": "done",
           "usage": {
             "duration_seconds": 1200,
             "cost_usd": 0,
@@ -114,6 +136,24 @@
               }
             }
           ]
+        }
+      ],
+      "segments": [
+        {
+          "state": "done",
+          "first": 1,
+          "last": 1,
+          "tasks_done": 2,
+          "tasks_total": 2,
+          "unlanded": 0,
+          "usage": {
+            "duration_seconds": 1200,
+            "cost_usd": 0,
+            "has_cost": false,
+            "input_tokens": 5000,
+            "output_tokens": 900,
+            "cache_read_tokens": 1200
+          }
         }
       ],
       "files": {
@@ -195,6 +235,7 @@
       "tasks_done": 0,
       "tasks_total": 0,
       "phases": [],
+      "segments": [],
       "files": {
         "proposal": "/project/changes/proposed-change/proposal.md",
         "design": "/project/changes/proposed-change/design.md",
@@ -217,6 +258,7 @@
           "name": "Phase 1: Setup",
           "tasks_done": 2,
           "tasks_total": 2,
+          "state": "done",
           "roles": [
             {
               "role": "worker",
@@ -237,6 +279,7 @@
           "name": "Phase 2: Store",
           "tasks_done": 1,
           "tasks_total": 2,
+          "state": "active",
           "usage": {
             "duration_seconds": 420,
             "cost_usd": 0.35,
@@ -281,6 +324,7 @@
           "name": "Phase 3: API",
           "tasks_done": 0,
           "tasks_total": 1,
+          "state": "queued",
           "roles": [
             {
               "role": "worker",
@@ -295,6 +339,40 @@
               "team": "p3"
             }
           ]
+        }
+      ],
+      "segments": [
+        {
+          "state": "done",
+          "first": 1,
+          "last": 1,
+          "tasks_done": 2,
+          "tasks_total": 2,
+          "unlanded": 0
+        },
+        {
+          "state": "active",
+          "first": 2,
+          "last": 2,
+          "tasks_done": 1,
+          "tasks_total": 2,
+          "unlanded": 1,
+          "usage": {
+            "duration_seconds": 420,
+            "cost_usd": 0.35,
+            "has_cost": true,
+            "input_tokens": 1500,
+            "output_tokens": 280,
+            "cache_read_tokens": 550
+          }
+        },
+        {
+          "state": "queued",
+          "first": 3,
+          "last": 3,
+          "tasks_done": 0,
+          "tasks_total": 1,
+          "unlanded": 1
         }
       ],
       "files": {
@@ -522,6 +600,7 @@
           "name": "Phase 1: Queue",
           "tasks_done": 1,
           "tasks_total": 2,
+          "state": "active",
           "usage": {
             "duration_seconds": 60,
             "cost_usd": 0.4,
@@ -544,6 +623,24 @@
               "team": ""
             }
           ]
+        }
+      ],
+      "segments": [
+        {
+          "state": "active",
+          "first": 1,
+          "last": 1,
+          "tasks_done": 1,
+          "tasks_total": 2,
+          "unlanded": 0,
+          "usage": {
+            "duration_seconds": 60,
+            "cost_usd": 0.4,
+            "has_cost": true,
+            "input_tokens": 0,
+            "output_tokens": 0,
+            "cache_read_tokens": 0
+          }
         }
       ],
       "files": {

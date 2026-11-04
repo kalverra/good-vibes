@@ -7,44 +7,55 @@ import (
 	"github.com/stretchr/testify/assert"
 
 	"github.com/kalverra/good-vibes/internal/orchestrate"
+	"github.com/kalverra/good-vibes/internal/runview"
 )
 
-func testSnapshot() *Snapshot {
-	return &Snapshot{
-		Change:      "rate-limit-api",
-		RunID:       "20261028-120000-rate-limit-api",
-		Mode:        "careful",
-		Status:      orchestrate.Running,
-		Branch:      "gv/rate-limit-api",
-		Worktree:    ".good-vibes/worktrees/rate-limit-api",
-		Phase:       1,
-		PhasesTotal: 2,
-		PhaseName:   "Phase 1: Storage",
-		Task:        1,
-		TaskText:    "First task",
-		TasksDone:   0,
-		TasksTotal:  4,
-		Round:       2,
-		MaxRounds:   3,
-		Verify:      "passed",
-		Checkpoints: 1,
-		Updated:     testNow,
-		LogName:     "worker-p1-t1-r2.log",
-		Log:         []string{"working on it", "tests pass"},
-		Review: &Review{
+func testView() *runview.View {
+	return &runview.View{
+		Slug:       "rate-limit-api",
+		TasksDone:  0,
+		TasksTotal: 4,
+		Phases:     []runview.Phase{{Number: 1}, {Number: 2}},
+		Run: &orchestrate.Run{
+			ID:          "20261028-120000-rate-limit-api",
+			Profile:     "careful",
+			Status:      orchestrate.Running,
+			Branch:      "gv/rate-limit-api",
+			Worktree:    ".good-vibes/worktrees/rate-limit-api",
+			Updated:     "2026-10-28T12:00:00Z",
+			Verify:      "passed",
+			Checkpoints: []orchestrate.Checkpoint{{Name: "task-1"}},
+			Nits:        []string{"rename the helper"},
+		},
+		Position: runview.Position{
+			Phase:          1,
+			PhaseName:      "Phase 1: Storage",
+			Task:           1,
+			TaskText:       "First task",
+			Round:          2,
+			MaxRounds:      3,
+			MaxVerifyFails: 5,
+		},
+		Review: &runview.Review{
 			File:     "review-t1-r2-1.md",
 			Reviewer: "claude:top",
 			Approved: false,
 			Blockers: 1,
 			Nits:     1,
 		},
-		Nits: []string{"rename the helper"},
+	}
+}
+
+func testTail() Tail {
+	return Tail{
+		Name:  "worker-p1-t1-r2.log",
+		Lines: []string{"working on it", "tests pass"},
 	}
 }
 
 func TestRenderRunning(t *testing.T) {
 	t.Parallel()
-	frame := Render(testSnapshot(), 100, false)
+	frame := Render(testView(), testTail(), 100, false)
 
 	assert.Contains(t, frame, "good-vibes watch  rate-limit-api")
 	assert.Contains(t, frame, "20261028-120000-rate-limit-api")
@@ -68,41 +79,41 @@ func TestRenderRunning(t *testing.T) {
 
 func TestRenderVerifyFailures(t *testing.T) {
 	t.Parallel()
-	snapshot := testSnapshot()
-	snapshot.VerifyFails = 2
-	snapshot.MaxVerifyFails = 5
+	view := testView()
+	view.Run.VerifyFails = 2
 
-	frame := Render(snapshot, 100, false)
+	frame := Render(view, testTail(), 100, false)
 	assert.Contains(t, frame, "round     2/3  verify 2/5")
 }
 
 func TestRenderHidesZeroVerifyFailures(t *testing.T) {
 	t.Parallel()
-	frame := Render(testSnapshot(), 100, false)
+	frame := Render(testView(), testTail(), 100, false)
 	assert.NotContains(t, frame, "verify  /", "a zero count shows no budget")
 }
 
 func TestRenderLaneVerifyFailures(t *testing.T) {
 	t.Parallel()
-	snapshot := testSnapshot()
-	snapshot.Lanes = []Lane{{
+	view := testView()
+	view.Lanes = []runview.Lane{{
 		Number: 1, Phase: 1, PhaseName: "Phase 1: Storage", Task: 2, TasksTotal: 2,
-		Round: 1, MaxRounds: 3, VerifyFails: 2, MaxVerifyFails: 5, Status: "running",
+		Round: 1, MaxRounds: 3, VerifyFails: 2, MaxVerifyFails: 5,
+		Status: orchestrate.LaneRunning,
 	}}
 
-	frame := Render(snapshot, 100, false)
+	frame := Render(view, testTail(), 100, false)
 	assert.Contains(t, frame, "round 1/3  verify 2/5")
 }
 
 func TestRenderStoppedAndPending(t *testing.T) {
 	t.Parallel()
-	snapshot := testSnapshot()
-	snapshot.Status = orchestrate.Stopped
-	snapshot.StopReason = "max rounds (3) reached"
-	snapshot.Pending = "worker"
-	snapshot.Review = nil
+	view := testView()
+	view.Run.Status = orchestrate.Stopped
+	view.Run.StopReason = "max rounds (3) reached"
+	view.Pending = "worker"
+	view.Review = nil
 
-	frame := Render(snapshot, 100, true)
+	frame := Render(view, testTail(), 100, true)
 	assert.Contains(t, frame, "stopped")
 	assert.Contains(t, frame, "max rounds (3) reached")
 	assert.Contains(t, frame, "blocked")
@@ -112,13 +123,13 @@ func TestRenderStoppedAndPending(t *testing.T) {
 
 func TestRenderDone(t *testing.T) {
 	t.Parallel()
-	snapshot := testSnapshot()
-	snapshot.Status = orchestrate.Done
-	snapshot.StopReason = ""
-	snapshot.Pending = ""
-	snapshot.Review = nil
+	view := testView()
+	view.Run.Status = orchestrate.Done
+	view.Run.StopReason = ""
+	view.Pending = ""
+	view.Review = nil
 
-	frame := Render(snapshot, 100, true)
+	frame := Render(view, testTail(), 100, true)
 	assert.Contains(t, frame, "done")
 	assert.Contains(t, frame, "\x1b[32m", "done is green")
 	assert.NotContains(t, frame, "stopped")
@@ -127,26 +138,24 @@ func TestRenderDone(t *testing.T) {
 
 func TestRenderBrokenReview(t *testing.T) {
 	t.Parallel()
-	snapshot := testSnapshot()
-	snapshot.Review = &Review{File: "review-bad.md", Broken: true}
+	view := testView()
+	view.Review = &runview.Review{File: "review-bad.md", Broken: true}
 
-	frame := Render(snapshot, 100, false)
+	frame := Render(view, testTail(), 100, false)
 	assert.Contains(t, frame, "review-bad.md")
 	assert.Contains(t, frame, "verdict   unreadable")
 }
 
 func TestRenderEmptyParts(t *testing.T) {
 	t.Parallel()
-	snapshot := testSnapshot()
-	snapshot.Log = nil
-	snapshot.LogName = ""
-	snapshot.Review = nil
-	snapshot.Nits = nil
-	snapshot.Verify = ""
-	snapshot.TasksTotal = 0
-	snapshot.PhasesTotal = 0
+	view := testView()
+	view.TasksTotal = 0
+	view.Phases = nil
+	view.Review = nil
+	view.Run.Nits = nil
+	view.Run.Verify = ""
 
-	frame := Render(snapshot, 100, false)
+	frame := Render(view, Tail{}, 100, false)
 	assert.Contains(t, frame, "(no output yet)")
 	assert.Contains(t, frame, "task      0")
 	assert.Contains(t, frame, "phase     1  Phase 1: Storage")
@@ -157,10 +166,10 @@ func TestRenderEmptyParts(t *testing.T) {
 
 func TestRenderTruncatesToWidth(t *testing.T) {
 	t.Parallel()
-	snapshot := testSnapshot()
-	snapshot.TaskText = strings.Repeat("long task ", 30)
+	view := testView()
+	view.Position.TaskText = strings.Repeat("long task ", 30)
 
-	frame := Render(snapshot, 40, false)
+	frame := Render(view, testTail(), 40, false)
 	assert.Contains(t, frame, "…")
 	for line := range strings.SplitSeq(strings.TrimSuffix(frame, "\n"), "\n") {
 		assert.LessOrEqual(t, len([]rune(line)), 40, "line %q", line)
@@ -169,5 +178,6 @@ func TestRenderTruncatesToWidth(t *testing.T) {
 
 func TestRenderNil(t *testing.T) {
 	t.Parallel()
-	assert.Empty(t, Render(nil, 80, false))
+	assert.Empty(t, Render(nil, Tail{}, 80, false))
+	assert.Empty(t, Render(&runview.View{}, Tail{}, 80, false))
 }

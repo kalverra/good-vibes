@@ -108,7 +108,8 @@ those pills to each phase card, because one run-wide verdict would misrepresent 
 progress bar and the telemetry strip. It names the agent that needs you, shows the core stop reason with nested role
 prefixes and transcript paths removed, and places **Peek** and **Resume** in the banner.
 
-**Phase stream.** Below the header, the design's phases and the run's lanes merge into one ascending list:
+**Phase stream.** Below the header, the feed's phases form one ascending list. The feed already includes a phase that
+only a lane names, so the panel draws it without merging lanes itself:
 
 - A contiguous run of completed phases folds into one summary row, for example
   `✓ Phases 1–13 · 53/53 tasks · 31m · 980k tok · $0.68`. A completed parallel lane that has not landed yet adds
@@ -117,6 +118,9 @@ prefixes and transcript paths removed, and places **Peek** and **Resume** in the
   expand.
 - Every active or blocked phase stays inline at its numbered position as its own card, including a lane that finished
   its tasks and is only waiting to land in design order.
+
+The binary decides each phase's state and the folded segments, and the panel draws them. The panel does not work out
+phase state or group totals; `status --json`, `watch`, and the panel therefore agree by construction.
 
 A phase card header shows a status dot, `Phase N: Title` with a duplicated `Phase N:` prefix stripped, `done/total`
 tasks, the round, the phase's duration, tokens, and spend, per-lane verify and review pills, and a **Worktree** button

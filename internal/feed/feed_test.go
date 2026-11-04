@@ -49,7 +49,7 @@ func fixture(t *testing.T) (string, config.Config) {
 		content = []byte(strings.ReplaceAll(string(content), "{{project}}", filepath.ToSlash(root)))
 		require.NoError(t, fsx.WriteFile(path, content))
 	}
-	// watch.Load picks the newest run file by mod time. Pin every file to one
+	// runview picks the newest review file by mod time. Pin every file to one
 	// time so the name tie-break keeps the golden readable and stable.
 	fixedTime := time.Date(2026, 11, 3, 0, 0, 0, 0, time.UTC)
 	require.NoError(t, filepath.WalkDir(
@@ -310,6 +310,40 @@ func TestBuildTelemetryRollups(t *testing.T) {
 	assert.InDelta(t, 0.4, stopped.Run.Usage.CostUSD, 1e-9)
 	require.Len(t, stopped.Run.Roles, 2)
 	assert.Nil(t, stopped.Run.Roles[0].Usage)
+}
+
+func TestBuildSegmentsAndPhaseState(t *testing.T) {
+	t.Parallel()
+	root, cfg := fixture(t)
+
+	document, err := feed.Build(cfg, root, "running-change")
+	require.NoError(t, err)
+	require.Len(t, document.Changes, 1)
+	change := document.Changes[0]
+
+	require.Len(t, change.Phases, 3)
+	assert.Equal(t, "done", change.Phases[0].State)
+	assert.Equal(t, "active", change.Phases[1].State)
+	assert.Equal(t, "queued", change.Phases[2].State)
+
+	require.Len(t, change.Segments, 3)
+	assert.Equal(t, feed.Segment{
+		State:      "done",
+		First:      1,
+		Last:       1,
+		TasksDone:  2,
+		TasksTotal: 2,
+	}, *withoutUsage(change.Segments[0]))
+	assert.Equal(t, "active", change.Segments[1].State)
+	assert.Equal(t, 2, change.Segments[1].First)
+	assert.Equal(t, "queued", change.Segments[2].State)
+	assert.Equal(t, 3, change.Segments[2].First)
+}
+
+// withoutUsage copies a segment without its usage block for equality checks.
+func withoutUsage(segment feed.Segment) *feed.Segment {
+	segment.Usage = nil
+	return &segment
 }
 
 // roleByName returns one lineup slot by role name and team.

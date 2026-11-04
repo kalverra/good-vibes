@@ -1,0 +1,603 @@
+// Package runview builds one read-only view of a change's run for the status
+// command, watch, the Herdr feed, and the dashboard. It reads the change store
+// and the run store; it never changes a run.
+package runview
+
+import (
+	"errors"
+	"fmt"
+	"io/fs"
+	"sort"
+
+	"github.com/kalverra/good-vibes/internal/change"
+	"github.com/kalverra/good-vibes/internal/config"
+	"github.com/kalverra/good-vibes/internal/orchestrate"
+)
+
+// PhaseState is where one phase stands in a run.
+type PhaseState string
+
+// Phase states. A done phase is ticked or its lane landed, an active phase is
+// being worked or partly done, and a queued phase has not started.
+const (
+	PhaseDone   PhaseState = "done"
+	PhaseActive PhaseState = "active"
+	PhaseQueued PhaseState = "queued"
+)
+
+// View is one reading of a change and its run.
+type View struct {
+	Slug string
+	// Run is the run being shown. It is nil when the change never ran.
+	Run *orchestrate.Run
+	// Change is the copy to show: the worktree copy while a run is unfinished,
+	// and a done run's worktree copy only when it holds more ticks. It is nil
+	// when no copy can be read.
+	Change *change.Change
+	// InRun is true when Change is the run worktree's copy.
+	InRun bool
+	// TasksDone includes the approved tasks of a group's unlanded lanes.
+	TasksDone  int
+	TasksTotal int
+	// Phases are in design order, plus any phase that only a lane names.
+	Phases []Phase
+	// Lanes are the current group's lanes in design order, or empty outside a
+	// group.
+	Lanes []Lane
+	// Position is the run cursor with names from the design.
+	Position Position
+	// Pending is the role whose turn is blocked, qualified with -p<n> for a
+	// lane.
+	Pending string
+	// Review is the newest verdict in the run folder.
+	Review *Review
+	// Usage is the run's active time, spend, and tokens.
+	Usage orchestrate.Usage
+	// InFlight is the run cursor's open usage window.
+	InFlight orchestrate.Usage
+	// Problem is the first non-fatal read problem.
+	Problem string
+}
+
+// Position is the run's next phase and task with the design's names.
+type Position struct {
+	Phase          int
+	PhaseName      string
+	Task           int
+	TaskText       string
+	Round          int
+	MaxRounds      int
+	MaxVerifyFails int
+}
+
+// Phase is one TODO phase and its progress.
+type Phase struct {
+	Number     int
+	Name       string
+	TasksDone  int
+	TasksTotal int
+	State      PhaseState
+	Tasks      []Task
+	// Usage is the phase's active time, spend, and tokens.
+	Usage orchestrate.Usage
+	// Lane is set when the phase runs as a lane in the current group.
+	Lane *Lane
+}
+
+// Task is one task in a phase.
+type Task struct {
+	// Number is the task's 1-based position across the whole change.
+	Number int
+	Text   string
+	// Done is true when the copy ticks the task, or when an unlanded lane
+	// approved it.
+	Done  bool
+	Usage orchestrate.Usage
+}
+
+// Lane is one phase's position in a parallel group.
+type Lane struct {
+	Number         int
+	Phase          int
+	PhaseName      string
+	Task           int
+	TaskText       string
+	Round          int
+	MaxRounds      int
+	Attempt        int
+	VerifyFails    int
+	TasksDone      int
+	TasksTotal     int
+	Status         string
+	Verify         string
+	Pending        string
+	Worktree       string
+	Landed         bool
+	Review         *Review
+	Usage          orchestrate.Usage
+	InFlight       orchestrate.Usage
+	MaxVerifyFails int
+}
+
+// Segment is a run of adjacent phases in the same state. An active phase is
+// always its own segment.
+type Segment struct {
+	State      PhaseState
+	First      int
+	Last       int
+	TasksDone  int
+	TasksTotal int
+	Unlanded   int
+	Usage      orchestrate.Usage
+}
+
+// Load reads one change and its run once. An empty runID uses the newest run.
+// A change that never ran returns a view with Run nil. It fails only when the
+// run cannot be read or neither the change nor the run exists.
+func Load(cfg config.Config, project, slug, runID string) (*View, error) {
+	runs := orchestrate.NewStore(project)
+	var run *orchestrate.Run
+	if runID == "" {
+		latest, err := runs.Latest(slug)
+		switch {
+		case errors.Is(err, orchestrate.ErrNoRun):
+		case err != nil:
+			return nil, err
+		default:
+			run = latest
+		}
+	} else {
+		loaded, err := runs.Load(runID)
+		if err != nil {
+			return nil, err
+		}
+		if slug != "" && loaded.Slug != slug {
+			return nil, fmt.Errorf("run %s belongs to %q, not %q", loaded.ID, loaded.Slug, slug)
+		}
+		run = loaded
+		slug = run.Slug
+	}
+
+	var main *change.Change
+	if slug != "" {
+		loaded, err := change.NewStore(cfg.ChangesDir(project)).Get(slug)
+		switch {
+		case err == nil:
+			main = loaded
+		case errors.Is(err, fs.ErrNotExist):
+		default:
+			return nil, err
+		}
+	}
+	if main == nil && run == nil {
+		return nil, fmt.Errorf("change %q has no folder and no run", slug)
+	}
+	shown := ChangeCopy(cfg, main, run)
+	if shown == nil {
+		shown = main
+	}
+
+	view := &View{
+		Slug:   slug,
+		Run:    run,
+		Change: shown,
+		Lanes:  []Lane{},
+		Phases: []Phase{},
+	}
+	if main != nil && shown != nil {
+		view.InRun = shown.Dir != main.Dir
+	}
+	if run != nil {
+		view.Usage = run.Usage(orchestrate.RunScope())
+		if run.InFlight != nil {
+			view.InFlight = *run.InFlight
+		}
+		view.Pending = pendingRole(run)
+		view.Review = loadReview(runs.Dir(run.ID))
+	}
+	view.Position = positionOf(cfg, run, shown)
+	view.fill(cfg, runs, shown)
+	return view, nil
+}
+
+// ChangeCopy returns the copy of a change a reader shows for a run: the
+// worktree copy while the run is running or stopped, and for a done run only
+// when the worktree copy has more ticked tasks. Otherwise the main copy.
+func ChangeCopy(cfg config.Config, main *change.Change, run *orchestrate.Run) *change.Change {
+	if run == nil || run.Worktree == "" {
+		return main
+	}
+	inRun, err := change.NewStore(cfg.ChangesDir(run.Worktree)).Get(run.Slug)
+	if err != nil {
+		return main
+	}
+	switch run.Status {
+	case orchestrate.Running, orchestrate.Stopped:
+		return inRun
+	case orchestrate.Done:
+		if moreDoneTasks(inRun, main) {
+			return inRun
+		}
+	}
+	return main
+}
+
+// fill reads the design copy and the run's lanes into the view.
+func (v *View) fill(cfg config.Config, runs *orchestrate.Store, shown *change.Change) {
+	todo, err := loadTodo(shown)
+	if err != nil {
+		v.Problem = err.Error()
+	}
+	if todo == nil {
+		return
+	}
+
+	approved := map[int]orchestrate.Checkpoint{}
+	if v.Run != nil {
+		approved = v.Run.LaneApproved()
+	}
+	global := 0
+	for _, phase := range todo.Phases {
+		entry := Phase{
+			Number: phase.Number,
+			Name:   phase.Name,
+			Tasks:  make([]Task, 0, len(phase.Tasks)),
+		}
+		for _, task := range phase.Tasks {
+			global++
+			_, laneDone := approved[global]
+			done := task.Done || laneDone
+			entry.Tasks = append(entry.Tasks, Task{
+				Number: global,
+				Text:   task.Text,
+				Done:   done,
+				Usage:  v.usage(orchestrate.TaskScope(global)),
+			})
+			if done {
+				entry.TasksDone++
+			}
+		}
+		entry.TasksTotal = len(phase.Tasks)
+		entry.Usage = v.usage(orchestrate.PhaseScope(phase.Number))
+		v.Phases = append(v.Phases, entry)
+		v.TasksDone += entry.TasksDone
+		v.TasksTotal += entry.TasksTotal
+	}
+
+	v.Lanes = v.buildLanes(cfg, runs, todo)
+	// Add a phase that only a lane names, so a design edited mid-run still
+	// shows the lane's saved position.
+	for _, lane := range v.Lanes {
+		if hasPhase(v.Phases, lane.Phase) {
+			continue
+		}
+		v.Phases = append(v.Phases, Phase{
+			Number: lane.Phase,
+			Name:   lane.PhaseName,
+			Tasks:  []Task{},
+			Usage:  v.usage(orchestrate.PhaseScope(lane.Phase)),
+		})
+	}
+	sort.SliceStable(v.Phases, func(i, j int) bool { return v.Phases[i].Number < v.Phases[j].Number })
+
+	byPhase := make(map[int]int, len(v.Lanes))
+	for i, lane := range v.Lanes {
+		byPhase[lane.Phase] = i
+	}
+	for i := range v.Phases {
+		if index, ok := byPhase[v.Phases[i].Number]; ok {
+			v.Phases[i].Lane = &v.Lanes[index]
+		}
+		v.Phases[i].State = v.phaseState(v.Phases[i])
+	}
+}
+
+// buildLanes joins a group's saved lanes with the design copy and the run's
+// usage. It returns an empty slice outside a group.
+func (v *View) buildLanes(cfg config.Config, runs *orchestrate.Store, todo *change.Todo) []Lane {
+	lanes := make([]Lane, 0)
+	if v.Run == nil || v.Run.Group == nil {
+		return lanes
+	}
+	maxRounds := maxRoundsFor(cfg, v.Run)
+	for i, saved := range v.Run.Group.Lanes {
+		lane := Lane{
+			Number:         i + 1,
+			Phase:          saved.Phase,
+			Task:           saved.Task,
+			Round:          saved.Round,
+			MaxRounds:      maxRounds,
+			Attempt:        saved.Attempt,
+			VerifyFails:    saved.VerifyFails,
+			MaxVerifyFails: max(1, cfg.Implement.Verify.MaxFails),
+			Status:         saved.Status,
+			Verify:         saved.Verify,
+			Pending:        saved.Pending,
+			Landed:         v.Run.Group.Landed > i,
+			Usage:          v.usage(orchestrate.LaneScope(i)),
+		}
+		lane.TaskText = saved.TaskText
+		if saved.InFlight != nil {
+			lane.InFlight = *saved.InFlight
+		}
+		if saved.Status == "" {
+			lane.Status = orchestrate.LanePending
+		}
+		if phase := findPhase(todo, saved.Phase); phase != nil {
+			lane.PhaseName = phase.Name
+			lane.TasksTotal = len(phase.Tasks)
+			lane.TasksDone = v.phaseTasksDone(saved.Phase)
+			if lane.TaskText == "" && saved.Task >= 1 && saved.Task <= len(phase.Tasks) {
+				lane.TaskText = phase.Tasks[saved.Task-1].Text
+			}
+		}
+		if lane.PhaseName == "" {
+			lane.PhaseName = savedPhaseName(v.Run, saved.Phase)
+		}
+		if !lane.Landed {
+			lane.Worktree = saved.Worktree
+		}
+		if v.Run != nil {
+			lane.Review = loadLaneReview(runs.Dir(v.Run.ID), saved.Phase)
+		}
+		lanes = append(lanes, lane)
+	}
+	return lanes
+}
+
+// phaseTasksDone counts the done tasks in a design phase.
+func (v *View) phaseTasksDone(number int) int {
+	for _, phase := range v.Phases {
+		if phase.Number == number {
+			return phase.TasksDone
+		}
+	}
+	return 0
+}
+
+// usage returns run usage for a scope, or zero when the change never ran.
+func (v *View) usage(scope orchestrate.Scope) orchestrate.Usage {
+	if v.Run == nil {
+		return orchestrate.Usage{}
+	}
+	return v.Run.Usage(scope)
+}
+
+// phaseState classifies one phase for the phase stream.
+func (v *View) phaseState(phase Phase) PhaseState {
+	done, total := phase.TasksDone, phase.TasksTotal
+	if phase.Lane != nil {
+		if phase.Lane.Status == orchestrate.LaneDone {
+			return PhaseDone
+		}
+		if total > 0 && done >= total {
+			return PhaseDone
+		}
+		if phase.Lane.Status == orchestrate.LanePending && done == 0 {
+			return PhaseQueued
+		}
+		return PhaseActive
+	}
+	if v.Run != nil && (v.Run.Status == orchestrate.Running || v.Run.Status == orchestrate.Stopped) &&
+		v.Run.Phase == phase.Number {
+		return PhaseActive
+	}
+	if total > 0 && done >= total {
+		return PhaseDone
+	}
+	if done > 0 {
+		return PhaseActive
+	}
+	return PhaseQueued
+}
+
+// Segments groups adjacent phases by state. A done or queued run of phases is
+// one segment, and each active phase is its own.
+func (v *View) Segments() []Segment {
+	segments := make([]Segment, 0)
+	for i := 0; i < len(v.Phases); {
+		state := v.Phases[i].State
+		end := i + 1
+		if state != PhaseActive {
+			for end < len(v.Phases) && v.Phases[end].State == state {
+				end++
+			}
+		}
+		segments = append(segments, segmentOf(v.Phases[i:end]))
+		i = end
+	}
+	return segments
+}
+
+// segmentOf sums one run of phases into a segment.
+func segmentOf(phases []Phase) Segment {
+	segment := Segment{
+		State: phases[0].State,
+		First: phases[0].Number,
+		Last:  phases[len(phases)-1].Number,
+	}
+	for _, phase := range phases {
+		segment.TasksDone += phase.TasksDone
+		segment.TasksTotal += phase.TasksTotal
+		segment.Usage = segment.Usage.Add(phase.Usage)
+		if phase.Lane != nil && !phase.Lane.Landed {
+			segment.Unlanded++
+		}
+	}
+	return segment
+}
+
+// Next returns the first unfinished task in phase order.
+func (v *View) Next() (Phase, Task, bool) {
+	for _, phase := range v.Phases {
+		for _, task := range phase.Tasks {
+			if !task.Done {
+				return phase, task, true
+			}
+		}
+	}
+	return Phase{}, Task{}, false
+}
+
+// positionOf names the run cursor from the design copy.
+func positionOf(cfg config.Config, run *orchestrate.Run, shown *change.Change) Position {
+	if run == nil {
+		return Position{}
+	}
+	position := Position{
+		Phase:          run.Phase,
+		Task:           run.Task,
+		Round:          run.Round,
+		MaxRounds:      maxRoundsFor(cfg, run),
+		MaxVerifyFails: max(1, cfg.Implement.Verify.MaxFails),
+	}
+	if shown == nil {
+		return position
+	}
+	design, err := shown.LoadDesign()
+	if err != nil {
+		return position
+	}
+	todo, err := design.Todo()
+	if err != nil {
+		return position
+	}
+	for _, phase := range todo.Phases {
+		if phase.Number != run.Phase {
+			continue
+		}
+		position.PhaseName = phase.Name
+		if run.Task >= 1 && run.Task <= len(phase.Tasks) {
+			position.TaskText = phase.Tasks[run.Task-1].Text
+		}
+		break
+	}
+	return position
+}
+
+// maxRoundsFor returns the round budget the run started with.
+func maxRoundsFor(cfg config.Config, run *orchestrate.Run) int {
+	if run != nil && run.Roles != nil {
+		return run.Roles.MaxRounds
+	}
+	roles, err := orchestrate.ResolveRoles(cfg)
+	if err != nil {
+		return 0
+	}
+	return roles.MaxRounds
+}
+
+// pendingRole returns the blocked role. A parallel group saves pending on the
+// lane, so the first pending lane stands in for the run, qualified with its
+// phase.
+func pendingRole(run *orchestrate.Run) string {
+	if run == nil {
+		return ""
+	}
+	if run.Pending != "" {
+		return run.Pending
+	}
+	if run.Group == nil {
+		return ""
+	}
+	for _, lane := range run.Group.Lanes {
+		if lane.Pending == "" {
+			continue
+		}
+		suffix := fmt.Sprintf("-p%d", lane.Phase)
+		if len(lane.Pending) >= len(suffix) && lane.Pending[len(lane.Pending)-len(suffix):] == suffix {
+			return lane.Pending
+		}
+		return lane.Pending + suffix
+	}
+	return ""
+}
+
+// loadTodo parses the copy's design TODO. A missing design is not an error.
+func loadTodo(shown *change.Change) (*change.Todo, error) {
+	if shown == nil {
+		return nil, nil
+	}
+	design, err := shown.LoadDesign()
+	if err != nil {
+		if errors.Is(err, fs.ErrNotExist) {
+			return nil, nil
+		}
+		return nil, err
+	}
+	todo, err := design.Todo()
+	if err != nil {
+		return nil, fmt.Errorf("%s: %w", shown.DesignPath(), err)
+	}
+	return todo, nil
+}
+
+// moreDoneTasks reports whether the worktree copy has more ticked tasks than
+// the main checkout shown.
+func moreDoneTasks(worktree, main *change.Change) bool {
+	inRun, ok := doneTasks(worktree)
+	if !ok {
+		return false
+	}
+	mainDone, mainOK := doneTasks(main)
+	return !mainOK || inRun > mainDone
+}
+
+// doneTasks returns the number of ticked tasks in a change.
+func doneTasks(ch *change.Change) (int, bool) {
+	if ch == nil {
+		return 0, false
+	}
+	design, err := ch.LoadDesign()
+	if err != nil {
+		return 0, false
+	}
+	todo, err := design.Todo()
+	if err != nil {
+		return 0, false
+	}
+	done, _ := todo.Counts()
+	return done, true
+}
+
+// findPhase returns one design phase by number.
+func findPhase(todo *change.Todo, number int) *change.Phase {
+	if todo == nil {
+		return nil
+	}
+	for i := range todo.Phases {
+		if todo.Phases[i].Number == number {
+			return &todo.Phases[i]
+		}
+	}
+	return nil
+}
+
+// hasPhase reports whether a phase number is present.
+func hasPhase(phases []Phase, number int) bool {
+	for _, phase := range phases {
+		if phase.Number == number {
+			return true
+		}
+	}
+	return false
+}
+
+// savedPhaseName finds a lane-only phase's name in the saved roster or its
+// checkpoints.
+func savedPhaseName(run *orchestrate.Run, phase int) string {
+	if line, ok := orchestrate.FindLineup(run.Roster, phase); ok && line.PhaseName != "" {
+		return line.PhaseName
+	}
+	for _, lane := range run.Group.Lanes {
+		if lane.Phase != phase {
+			continue
+		}
+		for _, checkpoint := range lane.Checkpoints {
+			if checkpoint.PhaseName != "" {
+				return checkpoint.PhaseName
+			}
+		}
+	}
+	return ""
+}

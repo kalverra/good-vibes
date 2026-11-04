@@ -5,7 +5,7 @@ type: concept
 summary: A style and optional profile run a worker and reviewers through a change in a worktree, while the binary owns verification, checkpoints, usage accounting, resume, landing parallel lanes, and the final gate.
 tags: [implement, profiles, reviewers, checkpoints, worktree, dashboard, parallel, final-gate, herdr, telemetry]
 related: [implement-sessions, change-lifecycle]
-sources: ["internal/orchestrate/*.go", "internal/feed/*.go", "internal/cli/implement.go", "internal/cli/summary.go", "internal/cli/commit.go", "internal/cli/change_cmds.go", "internal/cli/done.go", "internal/gitx/*.go", "internal/runner/*.go", "internal/herdr/mod/*.js", "internal/tui/*.go", "internal/watch/*.go"]
+sources: ["internal/orchestrate/*.go", "internal/runview/*.go", "internal/feed/*.go", "internal/cli/implement.go", "internal/cli/summary.go", "internal/cli/commit.go", "internal/cli/change_cmds.go", "internal/cli/done.go", "internal/gitx/*.go", "internal/runner/*.go", "internal/herdr/mod/*.js", "internal/tui/*.go", "internal/watch/*.go"]
 last_verified: 2026-11-04
 ---
 
@@ -431,9 +431,10 @@ While the run is unfinished, the worktree is the truth:
 - `good-vibes status <slug>` reads the worktree and shows the run position and stop reason.
 - `design`, `done`, and plain `implement` refuse edits to the main copy.
 
-The worktree is scratch space, not a second checkout you keep. After a run finishes, `status` keeps reading the worktree
-so a completed run still shows `N/N` tasks instead of dropping to the main tree's `0/N`. `status <slug>` prints the
-command that lands the work:
+The worktree is scratch space, not a second checkout you keep. `status`, `watch`, and `status --json` share one copy
+rule: they read the worktree while the run is running or stopped, and for a done run only while the worktree copy still
+ticks more tasks than the main tree. A finished run therefore keeps showing `N/N` until it lands, and reads the main
+tree once the work has merged. `status <slug>` prints the command that lands the work:
 
 ```sh
 good-vibes commit <slug> --merge
@@ -653,10 +654,11 @@ fails with the pid, host, and start time of the process that holds it. The claim
 Ctrl-C, so a crash never leaves it stale.
 
 `good-vibes watch <slug>` draws a separate, read-only dashboard from that state and those files: phase, task, round,
-last verify, checkpoints, latest review, nits, stop reason, and the tail of the newest transcript. In a parallel group
-it adds one row per running lane with that lane's phase, task, and round. With no slug it follows the only unfinished
-run. Ctrl-C quits; `--once` prints one frame for a script or a quick look. The dashboard exits when the run is done and
-never starts, stops, or resumes anything.
+last verify, checkpoints, latest review, nits, stop reason, and the tail of the newest transcript. It loads the same run
+view as `status` and the panel, so it follows the shared copy rule, counts lane ticks, and reports the same phase
+states. In a parallel group it adds one row per running lane with that lane's phase, task, and round. With no slug it
+follows the only unfinished run. Ctrl-C quits; `--once` prints one frame for a script or a quick look. The dashboard
+exits when the run is done and never starts, stops, or resumes anything.
 
 Inside Herdr the run also reports its position. In the desktop app (`HC_TERMINAL_ID`), the terminal shows `working` with
 `gv <slug>` and a message naming the phase and task, `p<phase> <name> · t<task> <text> · r<round>/<max>`. It carries

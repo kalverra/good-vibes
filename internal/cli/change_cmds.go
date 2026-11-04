@@ -18,6 +18,7 @@ import (
 	"github.com/kalverra/good-vibes/internal/fsx"
 	"github.com/kalverra/good-vibes/internal/markdown"
 	"github.com/kalverra/good-vibes/internal/orchestrate"
+	"github.com/kalverra/good-vibes/internal/runview"
 	"github.com/kalverra/good-vibes/internal/templates"
 )
 
@@ -300,7 +301,11 @@ func (c *command) printStatusTable(cfg config.Config, dir string, changes []*cha
 	writef(w, "SLUG\tSTATUS\tTASKS\tTITLE\n")
 	dependencies := dependenciesIn(cfg, dir)
 	for _, ch := range changes {
-		display, run := c.changeForRun(cfg, dir, ch)
+		view := loadView(cfg, dir, ch.Slug)
+		display := view.Change
+		if display == nil {
+			display = ch
+		}
 		status, title := "invalid", ""
 		waiting := false
 		proposal, err := display.LoadProposal()
@@ -315,15 +320,37 @@ func (c *command) printStatusTable(cfg config.Config, dir string, changes []*cha
 			}
 			waiting = len(unmet) > 0
 		}
-		if run != nil {
+		if currentRun(view) != nil {
 			status += " (run)"
 		}
 		if waiting {
 			status += " (waiting)"
 		}
-		writef(w, "%s\t%s\t%s\t%s\n", ch.Slug, status, taskProgress(display, run), title)
+		writef(w, "%s\t%s\t%s\t%s\n", ch.Slug, status, taskProgress(view, display), title)
 	}
 	return w.Flush()
+}
+
+// currentRun returns the run a change should show. A done run whose worktree
+// no longer holds more ticks has been landed, so the change reads as closed.
+func currentRun(view *runview.View) *orchestrate.Run {
+	if view.Run == nil {
+		return nil
+	}
+	if view.Run.Status == orchestrate.Done && !view.InRun {
+		return nil
+	}
+	return view.Run
+}
+
+// loadView reads a change's run view. A change whose run cannot be read keeps
+// its main copy and no run, so one bad run does not hide the rest of the table.
+func loadView(cfg config.Config, dir, slug string) *runview.View {
+	view, err := runview.Load(cfg, dir, slug, "")
+	if err != nil {
+		return &runview.View{Slug: slug}
+	}
+	return view
 }
 
 // dependenciesIn returns the resolver status uses. It always reads the main
@@ -334,61 +361,29 @@ func dependenciesIn(cfg config.Config, dir string) change.Dependencies {
 	return change.NewDependencies(change.NewStore(cfg.ChangesDir(dir)), decisionsDir)
 }
 
-// taskProgress returns "done/total" for a parsed design, else "-". A parallel
-// group's unlanded lanes add the tasks they have already approved.
-func taskProgress(ch *change.Change, run *orchestrate.Run) string {
-	design, err := ch.LoadDesign()
-	if err != nil {
+// taskProgress returns "done/total" for a parsed design, else "-" or "?" when
+// the design or its TODO cannot be read.
+func taskProgress(view *runview.View, ch *change.Change) string {
+	if ch == nil {
 		return "-"
 	}
-	todo, err := design.Todo()
-	if err != nil {
+	if _, err := ch.LoadDesign(); err != nil {
+		return "-"
+	}
+	if view.Problem != "" {
 		return "?"
 	}
-	done, total := todo.Counts()
-	return fmt.Sprintf("%d/%d", done+laneTicks(run, todo), total)
-}
-
-// laneTicks counts tasks approved in a group's unlanded lanes. A landed lane
-// already ticked the run worktree, and a task the run worktree already shows
-// done is skipped, so a crash between ticking and saving the landing cannot
-// count one task twice.
-func laneTicks(run *orchestrate.Run, todo *change.Todo) int {
-	if run == nil {
-		return 0
-	}
-	done := doneTaskSet(todo)
-	ticks := 0
-	for task := range run.LaneApproved() {
-		if !done[task] {
-			ticks++
-		}
-	}
-	return ticks
-}
-
-// doneTaskSet maps a design's 1-based global task numbers to whether they are
-// already ticked.
-func doneTaskSet(todo *change.Todo) map[int]bool {
-	done := make(map[int]bool)
-	if todo == nil {
-		return done
-	}
-	global := 0
-	for _, phase := range todo.Phases {
-		for _, task := range phase.Tasks {
-			global++
-			if task.Done {
-				done[global] = true
-			}
-		}
-	}
-	return done
+	return fmt.Sprintf("%d/%d", view.TasksDone, view.TasksTotal)
 }
 
 // printStatus prints the detail of one change.
 func (c *command) printStatus(cfg config.Config, ch *change.Change, dir string) error {
-	display, run := c.changeForRun(cfg, dir, ch)
+	view := loadView(cfg, dir, ch.Slug)
+	display := view.Change
+	if display == nil {
+		display = ch
+	}
+	run := currentRun(view)
 	proposal, err := display.LoadProposal()
 	if err != nil {
 		return err
@@ -450,19 +445,17 @@ func (c *command) printStatus(cfg config.Config, ch *change.Change, dir string) 
 		}
 		return err
 	}
-	todo, err := design.Todo()
-	if err != nil {
+	if _, err := design.Todo(); err != nil {
 		// A broken TODO is reported, not treated as a status failure.
 		writef(out, "design: %s\n", relative(dir, design.Path))
 		return nil //nolint:nilerr // the problem is shown in the status line above
 	}
-	done, total := todo.Counts()
-	done += laneTicks(run, todo)
-	writef(out, "design: %d phases, %d/%d tasks done\n", len(todo.Phases), done, total)
+	writef(out, "design: %d phases, %d/%d tasks done\n",
+		len(view.Phases), view.TasksDone, view.TasksTotal)
 	if run != nil && run.Group != nil {
-		writeGroupLanes(out, run, todo)
+		writeGroupLanes(out, view)
 	}
-	if phase, task, ok := todo.Next(); ok {
+	if phase, task, ok := view.Next(); ok {
 		writef(out, "next: %s - %s\n", phase.Name, task.Text)
 	}
 	return nil
@@ -483,29 +476,17 @@ func writeDependsOn(out io.Writer, dependencies change.Dependencies, meta change
 }
 
 // writeGroupLanes lists a parallel group's lanes and each lane's position.
-func writeGroupLanes(out io.Writer, run *orchestrate.Run, todo *change.Todo) {
-	group := run.Group
+func writeGroupLanes(out io.Writer, view *runview.View) {
+	group := view.Run.Group
 	writef(out, "group: %s, %d/%d lanes landed\n", group.Name, group.Landed, len(group.Lanes))
-	maxRounds := 0
-	if run.Roles != nil {
-		maxRounds = run.Roles.MaxRounds
-	}
-	for i, lane := range group.Lanes {
-		phaseName, tasksTotal := "", 0
-		for _, phase := range todo.Phases {
-			if phase.Number == lane.Phase {
-				phaseName = phase.Name
-				tasksTotal = len(phase.Tasks)
-				break
-			}
-		}
+	for i, lane := range view.Lanes {
 		position := fmt.Sprintf("phase %d", lane.Phase)
-		if phaseName != "" {
-			position = phaseName
+		if lane.PhaseName != "" {
+			position = lane.PhaseName
 		}
 		task := fmt.Sprintf("task %d", lane.Task)
-		if tasksTotal > 0 {
-			task = fmt.Sprintf("task %d/%d", lane.Task, tasksTotal)
+		if lane.TasksTotal > 0 {
+			task = fmt.Sprintf("task %d/%d", lane.Task, lane.TasksTotal)
 		}
 		status := lane.Status
 		if status == "" {
@@ -513,7 +494,7 @@ func writeGroupLanes(out io.Writer, run *orchestrate.Run, todo *change.Todo) {
 		}
 		writef(out, "lane %d: %s  %s  %s", i+1, status, position, task)
 		if lane.Round > 0 {
-			writef(out, "  round %d/%d", lane.Round, maxRounds)
+			writef(out, "  round %d/%d", lane.Round, lane.MaxRounds)
 		}
 		writef(out, "\n")
 	}
