@@ -30,13 +30,15 @@
           "number": 1,
           "name": "Phase 1: Storage",
           "tasks_done": 1,
-          "tasks_total": 2
+          "tasks_total": 2,
+          "roles": []
         },
         {
           "number": 2,
           "name": "Phase 2: API",
           "tasks_done": 0,
-          "tasks_total": 1
+          "tasks_total": 1,
+          "roles": []
         }
       ],
       "files": {
@@ -58,7 +60,29 @@
           "number": 1,
           "name": "Phase 1: Digest",
           "tasks_done": 2,
-          "tasks_total": 2
+          "tasks_total": 2,
+          "usage": {
+            "duration_seconds": 1200,
+            "cost_usd": 0,
+            "has_cost": false,
+            "input_tokens": 0,
+            "output_tokens": 0,
+            "cache_read_tokens": 0
+          },
+          "roles": [
+            {
+              "role": "worker",
+              "harness": "claude",
+              "model": "claude-sonnet-4-5",
+              "team": ""
+            },
+            {
+              "role": "reviewer-1",
+              "harness": "opencode",
+              "model": "",
+              "team": ""
+            }
+          ]
         }
       ],
       "files": {
@@ -85,6 +109,14 @@
         "cost_usd": null,
         "worktree": "/project/.good-vibes/worktrees/done-change",
         "branch": "gv/done-change",
+        "usage": {
+          "duration_seconds": 1200,
+          "cost_usd": 0,
+          "has_cost": false,
+          "input_tokens": 0,
+          "output_tokens": 0,
+          "cache_read_tokens": 0
+        },
         "terminal": null,
         "resume": "good-vibes implement done-change --run 20261102-110000-done-change",
         "roles": [
@@ -131,19 +163,69 @@
           "number": 1,
           "name": "Phase 1: Setup",
           "tasks_done": 2,
-          "tasks_total": 2
+          "tasks_total": 2,
+          "roles": [
+            {
+              "role": "worker",
+              "harness": "claude",
+              "model": "claude-sonnet-4-5",
+              "team": ""
+            },
+            {
+              "role": "reviewer-1",
+              "harness": "opencode",
+              "model": "",
+              "team": ""
+            }
+          ]
         },
         {
           "number": 2,
           "name": "Phase 2: Store",
           "tasks_done": 1,
-          "tasks_total": 2
+          "tasks_total": 2,
+          "usage": {
+            "duration_seconds": 0,
+            "cost_usd": 0.25,
+            "has_cost": true,
+            "input_tokens": 0,
+            "output_tokens": 0,
+            "cache_read_tokens": 0
+          },
+          "roles": [
+            {
+              "role": "worker",
+              "harness": "claude",
+              "model": "claude-sonnet-4-5",
+              "team": "p2"
+            },
+            {
+              "role": "reviewer-1",
+              "harness": "opencode",
+              "model": "",
+              "team": "p2"
+            }
+          ]
         },
         {
           "number": 3,
           "name": "Phase 3: API",
           "tasks_done": 0,
-          "tasks_total": 1
+          "tasks_total": 1,
+          "roles": [
+            {
+              "role": "worker",
+              "harness": "agy",
+              "model": "agy-top",
+              "team": "p3"
+            },
+            {
+              "role": "reviewer-1",
+              "harness": "claude",
+              "model": "claude-haiku-4-5",
+              "team": "p3"
+            }
+          ]
         }
       ],
       "files": {
@@ -176,6 +258,14 @@
         "cost_usd": 0.25,
         "worktree": "/project/.good-vibes/worktrees/running-change",
         "branch": "gv/running-change",
+        "usage": {
+          "duration_seconds": 0,
+          "cost_usd": 0.25,
+          "has_cost": true,
+          "input_tokens": 0,
+          "output_tokens": 0,
+          "cache_read_tokens": 0
+        },
         "terminal": "t16",
         "resume": "good-vibes implement running-change --run 20261102-100000-running-change",
         "roles": [
@@ -220,7 +310,36 @@
             "verify": "",
             "pending": "",
             "worktree": "/project/.good-vibes/worktrees/running-change-p2",
-            "landed": false
+            "landed": false,
+            "usage": {
+              "duration_seconds": 0,
+              "cost_usd": 0.25,
+              "has_cost": true,
+              "input_tokens": 0,
+              "output_tokens": 0,
+              "cache_read_tokens": 0
+            },
+            "review": {
+              "reviewer": "opencode",
+              "verdict": "approve",
+              "blockers": 0,
+              "nits": 1,
+              "file": "/project/.good-vibes/runs/20261102-100000-running-change/review-p2-t3-r1.md"
+            },
+            "roles": [
+              {
+                "role": "worker",
+                "harness": "claude",
+                "model": "claude-sonnet-4-5",
+                "team": "p2"
+              },
+              {
+                "role": "reviewer-1",
+                "harness": "opencode",
+                "model": "",
+                "team": "p2"
+              }
+            ]
           },
           {
             "number": 2,
@@ -237,7 +356,21 @@
             "verify": "",
             "pending": "",
             "worktree": "/project/.good-vibes/worktrees/running-change-p3",
-            "landed": false
+            "landed": false,
+            "roles": [
+              {
+                "role": "worker",
+                "harness": "agy",
+                "model": "agy-top",
+                "team": "p3"
+              },
+              {
+                "role": "reviewer-1",
+                "harness": "claude",
+                "model": "claude-haiku-4-5",
+                "team": "p3"
+              }
+            ]
           }
         ]
       }
@@ -254,7 +387,29 @@
           "number": 1,
           "name": "Phase 1: Queue",
           "tasks_done": 1,
-          "tasks_total": 2
+          "tasks_total": 2,
+          "usage": {
+            "duration_seconds": 60,
+            "cost_usd": 0.4,
+            "has_cost": true,
+            "input_tokens": 0,
+            "output_tokens": 0,
+            "cache_read_tokens": 0
+          },
+          "roles": [
+            {
+              "role": "worker",
+              "harness": "claude",
+              "model": "claude-sonnet-4-5",
+              "team": ""
+            },
+            {
+              "role": "reviewer-1",
+              "harness": "claude",
+              "model": "claude-opus-4-5",
+              "team": ""
+            }
+          ]
         }
       ],
       "files": {
@@ -287,6 +442,14 @@
         "cost_usd": 0.4,
         "worktree": "/project/.good-vibes/worktrees/stopped-change",
         "branch": "gv/stopped-change",
+        "usage": {
+          "duration_seconds": 60,
+          "cost_usd": 0.4,
+          "has_cost": true,
+          "input_tokens": 0,
+          "output_tokens": 0,
+          "cache_read_tokens": 0
+        },
         "terminal": "t20",
         "resume": "good-vibes implement stopped-change --run 20261102-090000-stopped-change",
         "roles": [

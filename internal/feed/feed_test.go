@@ -92,6 +92,21 @@ func TestBuildOneChangeAndBadSlug(t *testing.T) {
 	run := document.Changes[0].Run
 	require.Len(t, run.Roles, 4)
 	require.Len(t, run.Lanes, 2)
+	lane := run.Lanes[0]
+	assert.Equal(t, &feed.Usage{CostUSD: 0.25, HasCost: true}, lane.Usage)
+	require.NotNil(t, lane.Review)
+	assert.Equal(t, "opencode", lane.Review.Reviewer)
+	assert.Equal(t, "approve", lane.Review.Verdict)
+	assert.Equal(t, 1, lane.Review.Nits)
+	assert.Equal(t,
+		filepath.Join(root, ".good-vibes", "runs", "20261102-100000-running-change", "review-p2-t3-r1.md"),
+		lane.Review.File,
+	)
+	require.Len(t, lane.Roles, 2)
+	assert.Equal(t, "worker", lane.Roles[0].Role)
+	assert.Equal(t, "p2", lane.Roles[0].Team)
+	assert.Nil(t, lane.Roles[0].Usage)
+	lane.Usage, lane.Review, lane.Roles = nil, nil, nil
 	assert.Equal(t, feed.Lane{
 		Number:     1,
 		Team:       "p2",
@@ -105,7 +120,14 @@ func TestBuildOneChangeAndBadSlug(t *testing.T) {
 		MaxRounds:  2,
 		Status:     "running",
 		Worktree:   filepath.Join(root, ".good-vibes", "worktrees", "running-change-p2"),
-	}, run.Lanes[0])
+	}, lane)
+	assert.Nil(t, run.Lanes[1].Usage)
+	assert.Nil(t, run.Lanes[1].Review)
+	require.Len(t, run.Lanes[1].Roles, 2)
+	assert.Equal(t, "agy", run.Lanes[1].Roles[0].Harness)
+	assert.Equal(t, "p3", run.Lanes[1].Roles[0].Team)
+	second := run.Lanes[1]
+	second.Roles = nil
 	assert.Equal(t, feed.Lane{
 		Number:     2,
 		Team:       "p3",
@@ -119,7 +141,7 @@ func TestBuildOneChangeAndBadSlug(t *testing.T) {
 		MaxRounds:  2,
 		Status:     "pending",
 		Worktree:   filepath.Join(root, ".good-vibes", "worktrees", "running-change-p3"),
-	}, run.Lanes[1])
+	}, second)
 	assert.Empty(t, run.Lanes[0].Pending)
 	assert.False(t, run.Lanes[0].Landed)
 
