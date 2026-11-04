@@ -52,6 +52,7 @@
 - [Run state, worktrees, and checkpoints](decisions/run-checkpoints.md): Add a run state file under `.good-vibes/runs/<id>/state.json` that records the change, mode, branch, worktree, position, sessions, and checkpoints.
 - [Stop two runs from driving one change](decisions/run-lock.md): Give each run an exclusive claim on its change for as long as a process drives it.
 - [Choose which run to resume](decisions/run-select.md): Let a person resume a named run, and keep the current newest-run behavior when they do not name one.
+- [Build one run view for status, watch, and the panel](decisions/run-view.md): Add one run view module that takes a project and a change and returns a single read-only view of the run.
 - [Watch a run in the terminal](decisions/run-watch.md): Add `good-vibes watch [slug]`: a read-only terminal dashboard for one run.
 - [Site starters and a Pages workflow](decisions/site-starters.md): Add `--site mkdocs|starlight` to `good-vibes init`.
 - [Hybrid DAG and Live Inspector TUI Views](decisions/tui-hybrid-views.md): Adopt a two-mode hybrid TUI layout that balances pipeline visualization with deep agent inspection.
