@@ -3,10 +3,12 @@ package feed_test
 import (
 	"encoding/json"
 	"flag"
+	"io/fs"
 	"os"
 	"path/filepath"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
@@ -47,6 +49,18 @@ func fixture(t *testing.T) (string, config.Config) {
 		content = []byte(strings.ReplaceAll(string(content), "{{project}}", filepath.ToSlash(root)))
 		require.NoError(t, fsx.WriteFile(path, content))
 	}
+	// watch.Load picks the newest run file by mod time. Pin every file to one
+	// time so the name tie-break keeps the golden readable and stable.
+	fixedTime := time.Date(2026, 11, 3, 0, 0, 0, 0, time.UTC)
+	require.NoError(t, filepath.WalkDir(
+		filepath.Join(runtime, "runs"),
+		func(path string, entry fs.DirEntry, err error) error {
+			if err != nil || entry.IsDir() {
+				return err
+			}
+			return os.Chtimes(path, fixedTime, fixedTime) //nolint:gosec // test temp fixture
+		},
+	))
 
 	loaded, err := config.Load(config.Options{
 		Dir:            root,
@@ -92,6 +106,11 @@ func TestBuildOneChangeAndBadSlug(t *testing.T) {
 	run := document.Changes[0].Run
 	require.Len(t, run.Roles, 4)
 	require.Len(t, run.Lanes, 2)
+	lane := run.Lanes[0]
+	require.Len(t, lane.Roles, 2)
+	assert.Equal(t, "worker", lane.Roles[0].Role)
+	assert.Equal(t, "p2", lane.Roles[0].Team)
+	lane.Usage, lane.Review, lane.Roles = nil, nil, nil
 	assert.Equal(t, feed.Lane{
 		Number:     1,
 		Team:       "p2",
@@ -105,7 +124,13 @@ func TestBuildOneChangeAndBadSlug(t *testing.T) {
 		MaxRounds:  2,
 		Status:     "running",
 		Worktree:   filepath.Join(root, ".good-vibes", "worktrees", "running-change-p2"),
-	}, run.Lanes[0])
+	}, lane)
+	second := run.Lanes[1]
+	require.NotNil(t, second.Review)
+	require.Len(t, second.Roles, 2)
+	assert.Equal(t, "agy", second.Roles[0].Harness)
+	assert.Equal(t, "p3", second.Roles[0].Team)
+	second.Usage, second.Review, second.Roles = nil, nil, nil
 	assert.Equal(t, feed.Lane{
 		Number:     2,
 		Team:       "p3",
@@ -119,7 +144,7 @@ func TestBuildOneChangeAndBadSlug(t *testing.T) {
 		MaxRounds:  2,
 		Status:     "pending",
 		Worktree:   filepath.Join(root, ".good-vibes", "worktrees", "running-change-p3"),
-	}, run.Lanes[1])
+	}, second)
 	assert.Empty(t, run.Lanes[0].Pending)
 	assert.False(t, run.Lanes[0].Landed)
 
@@ -165,4 +190,136 @@ func TestBuildLanesLandedAndPending(t *testing.T) {
 			)
 		})
 	}
+}
+
+func TestBuildTelemetryRollups(t *testing.T) {
+	t.Parallel()
+	root, cfg := fixture(t)
+
+	document, err := feed.Build(cfg, root, "")
+	require.NoError(t, err)
+	changes := make(map[string]feed.Change, len(document.Changes))
+	for _, ch := range document.Changes {
+		changes[ch.Slug] = ch
+	}
+
+	running := changes["running-change"]
+	require.NotNil(t, running.Run)
+	run := running.Run
+
+	// The run total is the unlanded lane's checkpoint plus its open window.
+	assert.Equal(t, feed.Usage{
+		DurationSeconds: 420,
+		CostUSD:         0.35,
+		HasCost:         true,
+		InputTokens:     1500,
+		OutputTokens:    280,
+		CacheReadTokens: 550,
+	}, run.Usage)
+
+	// Run roles carry the run-wide total for each role name.
+	worker := roleByName(run.Roles, "worker", "p2")
+	require.NotNil(t, worker, "the phase 2 worker is in the lineup")
+	require.NotNil(t, worker.Usage)
+	assert.Equal(t, int64(270), worker.Usage.DurationSeconds)
+	assert.InDelta(t, 0.24, worker.Usage.CostUSD, 1e-9)
+	assert.Equal(t, 1000, worker.Usage.InputTokens)
+	assert.Equal(t, 190, worker.Usage.OutputTokens)
+	assert.Equal(t, 390, worker.Usage.CacheReadTokens)
+	reviewer := roleByName(run.Roles, "reviewer-1", "p2")
+	require.NotNil(t, reviewer)
+	require.NotNil(t, reviewer.Usage)
+	assert.Equal(t, int64(150), reviewer.Usage.DurationSeconds)
+	assert.InDelta(t, 0.11, reviewer.Usage.CostUSD, 1e-9)
+	// The p3 worker shows the same run-wide role total.
+	otherWorker := roleByName(run.Roles, "worker", "p3")
+	require.NotNil(t, otherWorker)
+	require.NotNil(t, otherWorker.Usage)
+	assert.Equal(t, *worker.Usage, *otherWorker.Usage)
+
+	// Phase 2 is the only phase with usage, so it matches the run total.
+	phaseTwo := phaseByNumber(running.Phases, 2)
+	require.NotNil(t, phaseTwo)
+	require.NotNil(t, phaseTwo.Usage)
+	assert.Equal(t, run.Usage, *phaseTwo.Usage)
+	phaseWorker := roleByName(phaseTwo.Roles, "worker", "p2")
+	require.NotNil(t, phaseWorker)
+	require.NotNil(t, phaseWorker.Usage)
+	assert.Equal(t, *worker.Usage, *phaseWorker.Usage)
+	assert.Nil(t, phaseByNumber(running.Phases, 1).Usage)
+	assert.Nil(t, phaseByNumber(running.Phases, 3).Usage)
+
+	// Lane 1 mirrors phase 2 and carries its own review verdict.
+	lane := run.Lanes[0]
+	require.NotNil(t, lane.Usage)
+	assert.Equal(t, *phaseTwo.Usage, *lane.Usage)
+	require.NotNil(t, lane.Review)
+	assert.Equal(t, "review-p2-t3-r1.md", filepath.Base(lane.Review.File))
+	assert.Equal(t, "opencode", lane.Review.Reviewer)
+	assert.Equal(t, "approve", lane.Review.Verdict)
+	assert.Equal(t, 0, lane.Review.Blockers)
+	assert.Equal(t, 1, lane.Review.Nits)
+	laneWorker := roleByName(lane.Roles, "worker", "p2")
+	require.NotNil(t, laneWorker)
+	require.NotNil(t, laneWorker.Usage)
+	assert.Equal(t, *worker.Usage, *laneWorker.Usage)
+
+	// Lane 2 has no usage yet and resolves its review from a handoff file.
+	second := run.Lanes[1]
+	assert.Nil(t, second.Usage)
+	require.NotNil(t, second.Review)
+	assert.Equal(t, "handoff-p3-r1-1.md", filepath.Base(second.Review.File))
+	assert.Equal(t, "changes", second.Review.Verdict)
+	assert.Equal(t, 1, second.Review.Blockers)
+	assert.Equal(t, 1, second.Review.Nits)
+
+	// A landed checkpoint contributes aggregate and per-role usage without
+	// reporting cost.
+	done := changes["done-change"]
+	require.NotNil(t, done.Run)
+	assert.Equal(t, feed.Usage{
+		DurationSeconds: 1200,
+		InputTokens:     5000,
+		OutputTokens:    900,
+		CacheReadTokens: 1200,
+	}, done.Run.Usage)
+	donePhase := phaseByNumber(done.Phases, 1)
+	require.NotNil(t, donePhase)
+	require.NotNil(t, donePhase.Usage)
+	assert.Equal(t, done.Run.Usage, *donePhase.Usage)
+	doneWorker := roleByName(done.Run.Roles, "worker", "")
+	require.NotNil(t, doneWorker)
+	require.NotNil(t, doneWorker.Usage)
+	assert.Equal(t, int64(900), doneWorker.Usage.DurationSeconds)
+	assert.Equal(t, 3500, doneWorker.Usage.InputTokens)
+	assert.False(t, doneWorker.Usage.HasCost)
+
+	// A run checkpoint without a roles map still reports aggregate usage, and
+	// its lineup roles stay without a per-role split.
+	stopped := changes["stopped-change"]
+	require.NotNil(t, stopped.Run)
+	assert.Equal(t, int64(60), stopped.Run.Usage.DurationSeconds)
+	assert.InDelta(t, 0.4, stopped.Run.Usage.CostUSD, 1e-9)
+	require.Len(t, stopped.Run.Roles, 2)
+	assert.Nil(t, stopped.Run.Roles[0].Usage)
+}
+
+// roleByName returns one lineup slot by role name and team.
+func roleByName(roles []feed.Role, name, team string) *feed.Role {
+	for i := range roles {
+		if roles[i].Role == name && roles[i].Team == team {
+			return &roles[i]
+		}
+	}
+	return nil
+}
+
+// phaseByNumber returns one design phase by number.
+func phaseByNumber(phases []feed.Phase, number int) *feed.Phase {
+	for i := range phases {
+		if phases[i].Number == number {
+			return &phases[i]
+		}
+	}
+	return nil
 }

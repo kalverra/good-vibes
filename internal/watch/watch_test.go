@@ -1,6 +1,7 @@
 package watch
 
 import (
+	"fmt"
 	"os"
 	"path/filepath"
 	"strings"
@@ -216,6 +217,67 @@ func TestLoadWithoutDesign(t *testing.T) {
 	assert.Equal(t, 0, snapshot.TasksTotal)
 	assert.Empty(t, snapshot.PhaseName)
 	assert.Empty(t, snapshot.TaskText)
+}
+
+func TestLoadLaneReviews(t *testing.T) {
+	t.Parallel()
+	dir, cfg := newProject(t)
+	run, runDir := newRun(t, dir)
+	run.Group = &orchestrate.GroupState{
+		Name: "surfaces",
+		Lanes: []orchestrate.LaneState{
+			{Phase: 1, Task: 2, Round: 1, Status: orchestrate.LaneRunning},
+			{Phase: 2, Task: 1, Round: 1, Status: orchestrate.LaneRunning},
+			{Phase: 3, Task: 1, Round: 1, Status: orchestrate.LaneRunning},
+		},
+	}
+	require.NoError(t, orchestrate.NewStore(dir).Save(run))
+
+	writeReview := func(name, verdict, reviewer, findings string, mod time.Time) {
+		t.Helper()
+		body := fmt.Sprintf(
+			"---\nverdict: %s\nreviewer: %s\n---\n# Review\n\n%s\n",
+			verdict,
+			reviewer,
+			findings,
+		)
+		path := filepath.Join(runDir, name)
+		require.NoError(t, fsx.WriteFile(path, []byte(body)))
+		require.NoError(t, os.Chtimes(path, mod, mod))
+	}
+	writeReview("review-p1-t1-r1-1.md", "changes", "claude:top", "- blocker: fix phase one", testNow)
+	writeReview("review-p1-t2-r1-1.md", "approve", "claude:top", "- nit: rename", testNow.Add(time.Minute))
+	writeReview(
+		"handoff-p2-r1-1.md",
+		"changes",
+		"opencode:mid",
+		"- blocker: one\n- blocker: two",
+		testNow.Add(2*time.Minute),
+	)
+	// A later phase number must not match the shorter phase's prefix.
+	writeReview("review-p11-t1-r1-1.md", "approve", "other:mid", "", testNow.Add(3*time.Minute))
+
+	snapshot, err := Load(cfg, dir, testSlug, run.ID, 5)
+	require.NoError(t, err)
+	require.Len(t, snapshot.Lanes, 3)
+
+	require.NotNil(t, snapshot.Lanes[0].Review, "phase 1 resolves its own newest review")
+	assert.Equal(t, "review-p1-t2-r1-1.md", snapshot.Lanes[0].Review.File)
+	assert.True(t, snapshot.Lanes[0].Review.Approved)
+	assert.Equal(t, 0, snapshot.Lanes[0].Review.Blockers)
+	assert.Equal(t, 1, snapshot.Lanes[0].Review.Nits)
+	assert.Equal(t, "claude:top", snapshot.Lanes[0].Review.Reviewer)
+
+	require.NotNil(t, snapshot.Lanes[1].Review, "phase 2 resolves its handoff review")
+	assert.Equal(t, "handoff-p2-r1-1.md", snapshot.Lanes[1].Review.File)
+	assert.False(t, snapshot.Lanes[1].Review.Approved)
+	assert.Equal(t, 2, snapshot.Lanes[1].Review.Blockers)
+
+	assert.Nil(t, snapshot.Lanes[2].Review, "a lane with no review file has no verdict")
+
+	require.NotNil(t, snapshot.Review)
+	assert.Equal(t, "review-p11-t1-r1-1.md", snapshot.Review.File,
+		"the run-wide review still picks the newest file overall")
 }
 
 func TestLoadBrokenReview(t *testing.T) {

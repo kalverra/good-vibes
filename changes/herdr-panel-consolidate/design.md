@@ -79,20 +79,23 @@ type RoleUsage struct {
   so existing `state.json` files and `summary.md` readers continue to work unchanged.
 - **`Cursor.InFlight`:** Add `InFlight *UsageTotals` (`json:"in_flight,omitempty"`) to `Cursor`. While a task or handoff
   is executing on a sequential cursor or a parallel lane cursor, `lane` updates `cursor().InFlight` after each turn and
-  persists it on `save()`. When `checkpointTask` or `checkpointHandoff` writes a `Checkpoint`, it copies `Roles` onto
-  the new `Checkpoint` and clears `cursor().InFlight` in `clearTask` / `clearHandoff`.
-- **Always-on stream usage collection in `callHarness`:** In `internal/orchestrate/lane.go`, always wrap `call.Stdout`
-  with `logWriter` whenever `narratorFor(h.Name())` is non-nil, even when `l.r.opts.Observer == nil`. In
-  `logWriter.emit`, guard `w.r.notify(...)` on `w.r.opts.Observer != nil`, while always forwarding `note.Usage != nil`
-  to `w.activeLane().addRoleUsage(w.role, *note.Usage)`.
+  persists it on `save()`. When `approve` (task), `checkpointPhaseFix`, or `checkpointHandoff` writes a `Checkpoint`, it
+  copies the open window's `Roles` onto the new `Checkpoint` and clears `cursor().InFlight` in `clearTask` /
+  `clearHandoff`.
+- **Always-on stream usage collection in `callHarness`:** In `internal/orchestrate/lane.go`, always wrap the adapter's
+  `Stdout`/`Stderr` with `logWriter` whenever `narratorFor(t.adapter, req.Dir)` is non-nil, even when
+  `l.r.opts.Observer == nil`. A `logWriter` is still built when an observer exists without a narrator, so live log
+  events keep working. In `logWriter.emit`, send events through a `notify` helper that returns early when
+  `w.runner.opts.Observer == nil`, while always forwarding `note.Usage != nil` to
+  `w.activeLane().addRoleUsage(w.role, *note.Usage)`.
 - **Turn duration per role:** In `callHarness`, measure wall-clock turn duration (`l.r.opts.Now().Sub(turnStarted)`)
-  around both `l.runTurn` (Herdr / interactive runner) and `h.Run` (headless runner), and record that duration against
-  the active role (`t.role`) via `l.addRoleDuration(t.role, turnDuration)` before saving state. This guarantees every
-  worker and reviewer turn records accurate active timing even when a harness or interactive terminal does not emit
-  token usage events.
+  around the adapter's `Run`, which covers headless and Herdr-wrapped adapters alike, and record that duration against
+  the active role (`t.role`) via `l.addRoleDuration(t.role, turnDuration)`. This guarantees every worker and reviewer
+  turn records accurate active timing even when a harness or interactive terminal does not emit token usage events.
 - **Preserving role usage across parallel lane landing:** In `laneTotals` (`internal/orchestrate/group.go`), merge
-  `cp.Roles` (and any uncheckpointed `saved.Cursor.InFlight`) across all checkpoints in the lane worktree so the landed
-  `phase` checkpoint on the parent `Run` preserves the per-role breakdown for that phase.
+  `cp.Roles` (and any uncheckpointed `saved.InFlight`) across all checkpoints in the lane worktree. `addTotals` also
+  merges role maps so a conflict integration round keeps them, and `saveCheckpoint` writes `totals.roles` onto the
+  landed `phase` checkpoint on the parent `Run`.
 
 ### 2. Telemetry rollups and per-lane review verdicts in `internal/watch` and `internal/feed`
 
@@ -195,11 +198,12 @@ Key design rules in `panel.js`:
 3. **Single ordered phase stream with contiguous folding:**
    - Merge `change.phases` and `change.run.lanes` by phase number into one ascending list (`1..N`).
    - Classify each phase into one of three display states:
-     - **Completed:** `phase.status === "done"` OR its lane has `tasks_total > 0 && tasks_done >= tasks_total` and is
-       not blocked. (If a lane finished all its tasks and is merely waiting in `lanes` to land in design order, it is
-       treated as completed with an `unlanded` badge, not as an active lane card.)
+     - **Completed:** its lane is `done`, its lane has finished all its tasks and is not blocked, or every design task
+       is done. Phase entries carry task counts, not their own status, so completion comes from the lane and task
+       counts.
      - **Active / Blocked:** The phase has an in-progress or blocked lane (`tasks_done < tasks_total` or
-       `lane.blocked`), or—in a sequential run—matches `run.phase` while the run is active/stopped.
+       `lane.blocked`), or—in a sequential run—matches `run.phase` while the run is active/stopped. A stopped lane or
+       pending role is treated as blocked.
      - **Queued / Pending:** Any remaining phase with `0` tasks done and not active.
    - Walk phases in ascending order (`1..N`) and group any contiguous run of **Completed** phases into a single
      collapsible summary row (`✓ Phases 1–13 · 53/53 tasks · 31m · 980k tok · $0.68`, plus `· N unlanded` if any
@@ -271,45 +275,54 @@ Key design rules in `panel.js`:
   task-level `duration_ms`, `cost_usd`, and token fields, but empty `roles` maps. `feed.Build` must still populate
   `Run.Usage`, `Phase.Usage`, and `Lane.Usage` from the checkpoint-level fields even when `cp.Roles` is empty, omitting
   `Role.Usage` gracefully when zero.
+- **Run-wide role usage repeats across parallel lanes:** `Role.Usage` on `Run.Roles` is the run-wide total for a role
+  name, so two lanes with a `worker` slot carry the same total. The panel must use `Lane.Roles` or `Phase.Roles` for
+  per-agent telemetry.
+- **Live spend differs from checkpoint spend:** `Run.Usage.CostUSD` includes open in-flight windows, while the
+  backward-compatible `Run.CostUSD` still sums checkpoints only. The two can disagree mid-task; `Run.Usage` is the live
+  number.
 - **Herdr mod file count and bundle check:** `internal/herdr/install_test.go` checks the embedded file count (`8`) and
   runs `herdr-app check` when installed. Keeping all panel changes inside the existing `internal/herdr/mod/*.js` files
   preserves the manifest and test invariants.
+- **No automated panel layout tests:** the mod has no JavaScript unit tests, and `herdr-app check` does not evaluate
+  layout, paint, wrapping, or asynchronous states. Folding and telemetry layout need a manual look against a real
+  parallel run.
 
 ## TODO
 
 ### Phase 1: Per-role and in-flight usage tracking in orchestrate
 
-- [ ] Add `UsageTotals` and `RoleUsage` to `internal/orchestrate/state.go`, add `Roles map[string]RoleUsage` to
+- [x] Add `UsageTotals` and `RoleUsage` to `internal/orchestrate/state.go`, add `Roles map[string]RoleUsage` to
       `Checkpoint`, and add `InFlight *UsageTotals` to `Cursor`.
-- [ ] Update `internal/orchestrate/task_totals.go` and `internal/orchestrate/lane.go` so `callHarness` always attaches
+- [x] Update `internal/orchestrate/task_totals.go` and `internal/orchestrate/lane.go` so `callHarness` always attaches
       `logWriter` for usage collection (even when `Observer == nil`), measures wall-clock turn duration per role,
       updates `Cursor.InFlight` on each turn, and writes `Roles` onto task and handoff checkpoints before clearing
       `InFlight`.
-- [ ] Update `laneTotals` in `internal/orchestrate/group.go` to merge per-role usage when folding a parallel lane's
+- [x] Update `laneTotals` in `internal/orchestrate/group.go` to merge per-role usage when folding a parallel lane's
       checkpoints into the parent `Run`, and add unit tests in `internal/orchestrate/` covering plain-mode usage
       capture, in-flight persistence, and parallel lane role folding.
 
 ### Phase 2: Feed telemetry rollups and per-lane review verdicts
 
-- [ ] Extend `watch.Load` in `internal/watch/watch.go` (and tests in `internal/watch/watch_test.go`) to resolve the
+- [x] Extend `watch.Load` in `internal/watch/watch.go` (and tests in `internal/watch/watch_test.go`) to resolve the
       newest `review-p<phase>-*.md` or `handoff-p<phase>-*.md` per parallel lane onto `watch.Lane.Review`.
-- [ ] Add `feed.Usage` to `internal/feed/feed.go` and populate `Run.Usage`, `Phase.Usage`, `Lane.Usage`, `Lane.Review`,
+- [x] Add `feed.Usage` to `internal/feed/feed.go` and populate `Run.Usage`, `Phase.Usage`, `Lane.Usage`, `Lane.Review`,
       and `Role.Usage` (run-wide on `Run.Roles` and phase-scoped on `Phase.Roles` and `Lane.Roles`) from landed
       checkpoints, unlanded lane checkpoints, and `InFlight` cursors.
-- [ ] Update `internal/feed/feed_test.go` and `internal/feed/testdata/` fixtures (`state.json` and
+- [x] Update `internal/feed/feed_test.go` and `internal/feed/testdata/` fixtures (`state.json` and
       `document.golden.json`) to verify run, phase, lane, and role telemetry rollups and per-lane review verdicts.
 
 ### Phase 3: Unified Herdr panel, inline phase stream, and telemetry UI
 
-- [ ] Refactor `internal/herdr/mod/panel.js` to render a single unified card when one change is visible (and a compact
+- [x] Refactor `internal/herdr/mod/panel.js` to render a single unified card when one change is visible (and a compact
       switcher when multiple changes exist), combining the change header, action buttons, segmented bar, alert banner,
       and run telemetry strip (`active` + `wall` time, tokens, cost, branch, and worktree link).
-- [ ] Replace the separate `phasePlan` and `laneRows` sections in `internal/herdr/mod/panel.js` with a single
+- [x] Replace the separate `phasePlan` and `laneRows` sections in `internal/herdr/mod/panel.js` with a single
       ascending-order phase stream that folds any contiguous completed phases (including completed unlanded lanes with
       an `unlanded` note) and contiguous queued phases into expandable summary rows while rendering active/blocked
       phases inline as phase cards with deduplicated `Phase N:` titles, phase telemetry, and per-lane verify/review
       pills.
-- [ ] Redesign `agentPill` in `internal/herdr/mod/panel.js` to display per-agent duration, token, and cost telemetry and
+- [x] Redesign `agentPill` in `internal/herdr/mod/panel.js` to display per-agent duration, token, and cost telemetry and
       replace the nested `pin`/`pinned` button box with a compact `★`/`☆` pin toggle and pinned border treatment.
-- [ ] Docs: update `docs/guides/herdr.md` and `docs/concepts/orchestrated-runs.md` for the unified Herdr panel layout
+- [x] Docs: update `docs/guides/herdr.md` and `docs/concepts/orchestrated-runs.md` for the unified Herdr panel layout
       and run/phase/agent telemetry, and run `good-vibes docs lint`.

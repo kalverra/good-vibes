@@ -118,8 +118,36 @@ type Cursor struct {
 	// Checkpoints are the lane's hidden refs. For a group lane they are
 	// private and carry p<n> in each ref path.
 	Checkpoints []Checkpoint `json:"checkpoints,omitempty"`
+	// InFlight is the usage a task or handoff has gathered since it started.
+	// It is cleared when the work checkpoints, so state.json shows live turns
+	// before approval and role totals after.
+	InFlight *UsageTotals `json:"in_flight,omitempty"`
 	// Nits are reviewer notes that did not block approval.
 	Nits []string `json:"nits,omitempty"`
+}
+
+// UsageTotals is active time, spend, and token use for some slice of a run. The
+// same shape carries a task, a handoff, a phase, or a whole run so callers can
+// add and copy totals without juggling parallel structs.
+type UsageTotals struct {
+	DurationMS      int64                `json:"duration_ms,omitempty"`
+	CostUSD         float64              `json:"cost_usd,omitempty"`
+	HasCost         bool                 `json:"has_cost,omitempty"`
+	InputTokens     int                  `json:"input_tokens,omitempty"`
+	OutputTokens    int                  `json:"output_tokens,omitempty"`
+	CacheReadTokens int                  `json:"cache_read_tokens,omitempty"`
+	Roles           map[string]RoleUsage `json:"roles,omitempty"`
+}
+
+// RoleUsage is one role's share of a usage window. It mirrors UsageTotals
+// without the nested role map, which stops a role breakdown from recursing.
+type RoleUsage struct {
+	DurationMS      int64   `json:"duration_ms,omitempty"`
+	CostUSD         float64 `json:"cost_usd,omitempty"`
+	HasCost         bool    `json:"has_cost,omitempty"`
+	InputTokens     int     `json:"input_tokens,omitempty"`
+	OutputTokens    int     `json:"output_tokens,omitempty"`
+	CacheReadTokens int     `json:"cache_read_tokens,omitempty"`
 }
 
 // RunSettings are the config values a resume must preserve. Roles carries the
@@ -352,6 +380,9 @@ type Checkpoint struct {
 	// CacheReadTokens is the part of InputTokens that came from the prompt
 	// cache. It is a subset of InputTokens, not a separate total.
 	CacheReadTokens int `json:"cache_read_tokens,omitempty"`
+	// Roles splits the task's usage by role. A checkpoint saved before this
+	// field existed has none, so readers must fall back to the totals above.
+	Roles map[string]RoleUsage `json:"roles,omitempty"`
 	// At is when the checkpoint was written, in RFC 3339.
 	At string `json:"at"`
 }

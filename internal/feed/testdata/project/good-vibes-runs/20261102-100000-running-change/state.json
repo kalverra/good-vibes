@@ -79,11 +79,59 @@
             "phase": 2,
             "task": 3,
             "message": "Add the store",
+            "duration_ms": 300000,
             "cost_usd": 0.25,
             "has_cost": true,
+            "input_tokens": 1000,
+            "output_tokens": 200,
+            "cache_read_tokens": 400,
+            "roles": {
+              "worker": {
+                "duration_ms": 200000,
+                "cost_usd": 0.18,
+                "has_cost": true,
+                "input_tokens": 700,
+                "output_tokens": 140,
+                "cache_read_tokens": 300
+              },
+              "reviewer-1": {
+                "duration_ms": 100000,
+                "cost_usd": 0.07,
+                "has_cost": true,
+                "input_tokens": 300,
+                "output_tokens": 60,
+                "cache_read_tokens": 100
+              }
+            },
             "at": "2026-11-02T10:20:00Z"
           }
-        ]
+        ],
+        "in_flight": {
+          "duration_ms": 120000,
+          "cost_usd": 0.1,
+          "has_cost": true,
+          "input_tokens": 500,
+          "output_tokens": 80,
+          "cache_read_tokens": 150,
+          "roles": {
+            "worker": {
+              "duration_ms": 70000,
+              "cost_usd": 0.06,
+              "has_cost": true,
+              "input_tokens": 300,
+              "output_tokens": 50,
+              "cache_read_tokens": 90
+            },
+            "reviewer-1": {
+              "duration_ms": 50000,
+              "cost_usd": 0.04,
+              "has_cost": true,
+              "input_tokens": 200,
+              "output_tokens": 30,
+              "cache_read_tokens": 60
+            }
+          }
+        }
       },
       {
         "phase": 3,

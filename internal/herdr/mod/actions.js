@@ -1,7 +1,8 @@
 // The panel's action buttons. Run starts a designed change in its own tab;
 // Resume continues a stopped run where its agents are, or in a new tab when
-// the run terminal is gone or busy. Design and Handoff open in the document
-// viewer, and the run's review pill opens its newest verdict the same way.
+// the run terminal is gone or busy. Proposal, Design, and Handoff open in the
+// document viewer, and the run's review pill opens its newest verdict the same
+// way.
 import { h_flex } from "gpui-base";
 import { hc, notify, run as runCommand, terminals, theme } from "herdr";
 
@@ -22,7 +23,7 @@ export function resumeButton(change, run) {
   );
 }
 
-/** Design and Handoff belong on the change header, not the run card. */
+/** Proposal, Design, and Handoff belong on the change header, not the run card. */
 export function changeDocumentButtons(t, change) {
   const buttons = [];
   const files = change.files ?? {};
@@ -31,6 +32,9 @@ export function changeDocumentButtons(t, change) {
   }
   if (files.handoff) {
     buttons.push(documentButton(t, change, "handoff", "Handoff", files.handoff));
+  }
+  if (files.proposal) {
+    buttons.push(documentButton(t, change, "proposal", "Proposal", files.proposal));
   }
   return buttons;
 }

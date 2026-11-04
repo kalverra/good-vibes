@@ -2,11 +2,11 @@
 id: orchestrated-runs
 title: Orchestrated runs
 type: concept
-summary: A style and optional profile run a worker and reviewers through a change in a worktree, while the binary owns verification, checkpoints, resume, landing parallel lanes, and the final gate.
-tags: [implement, profiles, reviewers, checkpoints, worktree, dashboard, parallel, final-gate, herdr]
+summary: A style and optional profile run a worker and reviewers through a change in a worktree, while the binary owns verification, checkpoints, usage accounting, resume, landing parallel lanes, and the final gate.
+tags: [implement, profiles, reviewers, checkpoints, worktree, dashboard, parallel, final-gate, herdr, telemetry]
 related: [implement-sessions, change-lifecycle]
 sources: ["internal/orchestrate/*.go", "internal/feed/*.go", "internal/cli/implement.go", "internal/cli/summary.go", "internal/cli/commit.go", "internal/cli/change_cmds.go", "internal/cli/done.go", "internal/gitx/*.go", "internal/runner/*.go", "internal/herdr/mod/*.js", "internal/tui/*.go", "internal/watch/*.go"]
-last_verified: 2026-11-03
+last_verified: 2026-11-04
 ---
 
 # Orchestrated runs
@@ -234,7 +234,7 @@ resetting the run worktree to the last landed tree, so a crash mid-landing repla
 1. Untick the boxes the lane ticked since the group's checkpoint, so `design.md` ticks never conflict during the merge.
 2. Three-way merge the lane's tree into the run worktree, with the group checkpoint as the merge base.
 3. Re-tick the phase's tasks in the run worktree, write one checkpoint for the phase, and record the phase's summed
-   duration, cost, and tokens.
+   duration, cost, tokens, and merged per-role breakdown.
 4. Remove the lane's worktree and branch.
 
 Each group phase lands as one checkpoint, not one per task. `commit --per task` therefore writes one commit per phase in
@@ -422,6 +422,18 @@ while the run was active and what the harnesses reported: `duration_ms`, `cost_u
 are still saved, so a harness that reports only tokens still contributes. Cache reads are the part of `input_tokens`
 served from the prompt cache, not a separate total.
 
+A checkpoint's `roles` map splits the same time, spend, and tokens by role: `worker`, `reviewer-1`, and so on. The
+binary collects stream usage even in plain mode, where no live dashboard is attached, by decoding each harness's output
+the same way. It also records each turn's wall-clock time against its role, so a harness that reports no tokens still
+contributes accurate active timing. A task's roles are merged into the checkpoint when the task is approved; a handoff's
+worker role is added to the phase's last checkpoint. When a parallel lane lands, its checkpoints' roles merge into the
+single phase checkpoint, so the parent run keeps the per-role breakdown.
+
+While a task or handoff is still running, the cursor carries an `in_flight` window with the same duration, spend, token,
+and role fields. The run's own cursor holds it for a sequential run, and each lane cursor holds it for a parallel one.
+The window is cleared when the work checkpoints, so a live number never counts a turn twice. A run that stops mid-task
+keeps the window, so a person can see what the unfinished task already spent before resuming.
+
 The final checkpoint of a phase also carries the worker handoff turn's cost and tokens, because the handoff folds into
 that snapshot. The dashboard plan reads the duration and spend totals, so a resumed run shows the same numbers for
 finished tasks.
@@ -574,11 +586,19 @@ never starts, stops, or resumes anything.
 Inside Herdr the run also reports its position. In the desktop app (`HC_TERMINAL_ID`), the terminal shows `working` with
 `gv <slug>` and a message naming the phase and task, `p<phase> <name> · t<task> <text> · r<round>/<max>`. It carries
 `gv.change`, `gv.run`, and `gv.project` labels and marks the terminal blocked with the reason on a stop; the app raises
-its own note and sound. The good-vibes panel draws the change list, the run card, the team rows, the run's saved status
-after that record clears, and the run's worktree space. In the multiplexer (`HERDR_ENV=1`), `herdr pane report-metadata`
-sets the pane title and sidebar, a stop marks the pane blocked and sends a `herdr notification show` toast, and a finish
-marks it done. A failed report only prints a warning and never changes the run. See
-[run inside Herdr](../guides/herdr.md).
+its own note and sound. The good-vibes panel draws one unified change-and-run card: run-wide active time, tokens, and
+spend, an ordered phase stream with folded completed and queued ranges, per-lane verdicts and worktrees, and agent pills
+with their own timing and spend. It keeps the run's saved status after the terminal record clears and opens the run's
+worktree space. In the multiplexer (`HERDR_ENV=1`), `herdr pane report-metadata` sets the pane title and sidebar, a stop
+marks the pane blocked and sends a `herdr notification show` toast, and a finish marks it done. A failed report only
+prints a warning and never changes the run. See [run inside Herdr](../guides/herdr.md).
+
+`good-vibes status --json` carries the same telemetry for the panel. The run has a `usage` block with active seconds,
+cost, and input, output, and cache-read tokens, summed over checkpointed work plus any open `in_flight` window. Each
+phase, lane, and lineup role also carries its own scoped `usage`, and each parallel lane carries its newest `review`.
+Run-wide role usage repeats across lanes by role name, so the panel reads phase or lane roles when it needs one agent's
+numbers. A run saved before roles and in-flight windows still reports its checkpoint totals; a missing role split is
+simply absent.
 
 `good-vibes implement <slug> --style orchestrated --print` resolves the roles and settings and prints them, the UI,
 rounds, and next task without creating a run.

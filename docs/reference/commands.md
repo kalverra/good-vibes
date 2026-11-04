@@ -5,7 +5,7 @@ type: reference
 summary: Every good-vibes command, its flags, and what it writes.
 tags: [cli]
 sources: ["internal/cli/*.go", "cmd/good-vibes/main.go"]
-last_verified: 2026-11-03
+last_verified: 2026-11-04
 ---
 
 # Commands
@@ -88,7 +88,16 @@ joins paths. `version` changes on any breaking change and a reader must refuse a
   "changes": [{
     "slug": "herdr-panel", "title": "A good-vibes panel", "status": "implementing",
     "accepted": true, "tasks_done": 5, "tasks_total": 12,
-    "phases": [{"number": 1, "name": "Phase 1: Feed", "tasks_done": 2, "tasks_total": 2}],
+    "phases": [{
+      "number": 1, "name": "Phase 1: Feed", "tasks_done": 2, "tasks_total": 2,
+      "usage": {"duration_seconds": 600, "cost_usd": 0.18, "has_cost": true,
+                "input_tokens": 240000, "output_tokens": 18000, "cache_read_tokens": 90000},
+      "roles": [{
+        "role": "worker", "harness": "claude", "model": "sonnet", "team": "p1",
+        "usage": {"duration_seconds": 360, "cost_usd": 0.12, "has_cost": true,
+                  "input_tokens": 160000, "output_tokens": 12000, "cache_read_tokens": 60000}
+      }]
+    }],
     "files": {"proposal": "/abs/proposal.md", "design": "/abs/design.md", "handoff": null},
     "run": {
       "id": "20261102-150405-herdr-panel", "status": "stopped",
@@ -99,14 +108,27 @@ joins paths. `version` changes on any breaking change and a reader must refuse a
                  "nits": 1, "file": "/abs/review.md"},
       "started": "2026-11-02T15:04:05Z", "updated": "2026-11-02T15:20:00Z",
       "elapsed_seconds": 955, "cost_usd": 0.42,
+      "usage": {"duration_seconds": 955, "cost_usd": 0.42, "has_cost": true,
+                "input_tokens": 400000, "output_tokens": 30000, "cache_read_tokens": 150000},
       "worktree": "/abs/worktree", "branch": "gv/herdr-panel", "terminal": "t16",
       "resume": "good-vibes implement herdr-panel --run 20261102-150405-herdr-panel",
-      "roles": [{"role": "worker", "harness": "claude", "model": "sonnet", "team": "p1"}],
+      "roles": [{"role": "worker", "harness": "claude", "model": "sonnet", "team": "p1",
+                 "usage": {"duration_seconds": 720, "cost_usd": 0.3, "has_cost": true,
+                           "input_tokens": 300000, "output_tokens": 24000,
+                           "cache_read_tokens": 120000}}],
       "lanes": [{
         "number": 1, "team": "p1", "phase": 1, "phase_name": "Phase 1: Feed",
         "task": 1, "tasks_done": 1, "tasks_total": 2, "task_text": "Add the feed",
         "round": 1, "max_rounds": 2, "status": "stopped", "verify": "passed",
-        "pending": "worker", "worktree": "/abs/worktree-p1", "landed": false
+        "pending": "worker", "worktree": "/abs/worktree-p1", "landed": false,
+        "usage": {"duration_seconds": 600, "cost_usd": 0.18, "has_cost": true,
+                  "input_tokens": 240000, "output_tokens": 18000, "cache_read_tokens": 90000},
+        "review": {"reviewer": "claude:top", "verdict": "approve", "blockers": 0,
+                   "nits": 1, "file": "/abs/review-p1.md"},
+        "roles": [{"role": "worker", "harness": "claude", "model": "sonnet", "team": "p1",
+                   "usage": {"duration_seconds": 360, "cost_usd": 0.12, "has_cost": true,
+                             "input_tokens": 160000, "output_tokens": 12000,
+                             "cache_read_tokens": 60000}}]
       }]
     }
   }]
@@ -114,14 +136,25 @@ joins paths. `version` changes on any breaking change and a reader must refuse a
 ```
 
 A run's `review` is null until a reviewer writes a verdict, `cost_usd` is null when no harness reported spend, and
-`terminal` is null outside the Herdr desktop app. In a parallel group `roles` holds one entry per agent slot per lane:
-`role` is always the base role (`worker`, `reviewer-1`) and `team` is the lane's phase marker (`p3`). `lanes` holds one
-entry per phase in design order and is `[]` outside a group. Each lane carries its phase number, name, and `team`
-marker, the next `task` and its text, the phase's done and total tasks, the round and limit, a status (`pending`,
-`running`, `done`, or `stopped`), its own `verify` and `pending` role, its worktree, and whether it has `landed`. A
-landed lane's worktree is already removed, so its `worktree` is empty. When a lane waits on an agent, `run.pending` adds
-the lane suffix (`reviewer-1-p3`) to the base role so a reader can tell two lanes apart. `resume` is the exact command
-that continues the run.
+`terminal` is null outside the Herdr desktop app. `cost_usd` remains the checkpoint-only spend for backward
+compatibility; `usage.cost_usd` is the live total and can include a task that has not checkpointed yet.
+
+`usage` is always present on the run. On a phase, lane, or role it is omitted when every field is zero. It carries
+`duration_seconds` of active time, `cost_usd`, `has_cost`, and `input_tokens`, `output_tokens`, and `cache_read_tokens`.
+Input includes cache-read tokens; cache-read is a subset, not an extra total. Run usage sums checkpointed work plus any
+open in-flight window. Phase and lane usage stay scoped to that phase, and a landed lane's source checkpoints are
+already folded into the run.
+
+In a parallel group `roles` holds one entry per agent slot per lane: `role` is always the base role (`worker`,
+`reviewer-1`) and `team` is the lane's phase marker (`p3`). Run-wide role usage repeats a role name across lanes, so
+read a lane's or phase's `roles` when you need one agent's numbers. `lanes` holds one entry per phase in design order
+and is `[]` outside a group. Each lane carries its phase number, name, and `team` marker, the next `task` and its text,
+the phase's done and total tasks, the round and limit, a status (`pending`, `running`, `done`, or `stopped`), its own
+`verify` and `pending` role, its worktree, whether it has `landed`, a `usage` block, its newest `review`, and the
+phase's `roles` with per-role usage. A landed lane's worktree is already removed, so its `worktree` is empty. When a
+lane waits on an agent, `run.pending` adds the lane suffix (`reviewer-1-p3`) to the base role so a reader can tell two
+lanes apart. `resume` is the exact command that continues the run. Older runs without `roles` or in-flight windows still
+report checkpoint totals; a missing role split is simply absent.
 
 `implement` runs the next phase with an unfinished task. On a terminal it opens a start screen first: the phase, its
 tasks, the latest handoff, and the run style. You can run one interactive session, use the current orchestrated config,

@@ -30,9 +30,8 @@ export default class Panel extends View {
     this.feed.start(cx);
     cx.timer.every(REFRESH_MS, (cx) => this.feed.refresh(cx));
     this.selected = null;
-    this.expandedDonePhases = false;
-    this.expandedQueuedPhases = false;
-    this.expandedQueuedLanes = false;
+    this.expandedDoneGroups = new Set();
+    this.expandedQueuedGroups = new Set();
   }
 
   render(cx) {
@@ -57,8 +56,9 @@ export default class Panel extends View {
           .p(8)
           .gap(8)
           .overflow_y_scrollbar()
-          .children(this.list(t, rows))
-          .when(selected, (el) => el.child(this.card(t, selected))),
+          .when(rows.length > 1, (el) => el.child(this.switcher(t, rows)))
+          .when(Boolean(selected), (el) => el.child(this.changeCard(t, selected)))
+          .when(!selected, (el) => el.child(this.empty(t))),
       )
       .when(Boolean(this.problem()), (el) =>
         el.child(footer(t, this.problem(), t.ansi1)),
@@ -101,53 +101,135 @@ export default class Panel extends View {
       .child(div().text_size(11).text_color(t.dim).child(summary));
   }
 
-  list(t, rows) {
-    const cards = rows.map((row, index) => this.row(t, row, index));
-    if (cards.length) return cards;
-    return [
-      div()
-        .p(8)
-        .text_size(12)
-        .text_color(t.dim)
-        .child(this.feed.loading ? "Loading changes…" : "No active changes"),
-    ];
+  /** A compact selector bar, shown only when more than one change exists. */
+  switcher(t, rows) {
+    return h_flex()
+      .id("good-vibes-switcher")
+      .flex_none()
+      .gap(4)
+      .items_center()
+      .flex_wrap()
+      .children(rows.map((row, index) => this.switcherChip(t, row, index)));
   }
 
-  row(t, { key, change }, index) {
+  switcherChip(t, { key, change }, index) {
     const run = change.run;
-    const done = Number(change.tasks_done) || 0;
-    const total = Number(change.tasks_total) || 0;
-    return v_flex()
-      .id(`good-vibes-change-${index}`)
+    const selected = key === this.selected;
+    return h_flex()
+      .id(`good-vibes-switch-${index}`)
       .flex_none()
+      .h(24)
       .px(8)
-      .py(6)
-      .gap(4)
-      .rounded(7)
+      .gap(5)
+      .items_center()
+      .rounded(5)
+      .border_1()
+      .border_color(selected ? t.accent : t.border)
+      .bg(selected ? t.selected : t.background)
       .cursor_pointer()
-      .when(key === this.selected, (el) => el.bg(t.selected))
-      .when(key !== this.selected, (el) => el.hover((s) => s.bg(t.hover)))
+      .when(!selected, (el) => el.hover((s) => s.bg(t.hover)))
       .on_click((_e, cx) => {
         this.selected = key;
         cx.notify();
       })
+      .child(div().text_size(10.5).font_medium().truncate().child(change.slug))
+      .when(Boolean(run), (el) => el.child(runStatus(t, run)));
+  }
+
+  empty(t) {
+    return div()
+      .p(8)
+      .text_size(12)
+      .text_color(t.dim)
+      .child(this.feed.loading ? "Loading changes…" : "No active changes");
+  }
+
+  /** One unified card for the selected change and its run. */
+  changeCard(t, { change }) {
+    const run = change.run;
+    const live = liveTerminals();
+    const blocked = run ? blockedAgents(run, live) : [];
+    const phases = change.phases ?? [];
+    const done = Number(change.tasks_done) || 0;
+    const total = Number(change.tasks_total) || 0;
+    const lineup = run ? lineupSummary(run) : "";
+    return v_flex()
+      .id("good-vibes-card")
+      .flex_none()
+      .p(10)
+      .gap(8)
+      .rounded(8)
+      .border_1()
+      .border_color(t.border)
+      .bg(t.raised)
+      .child(this.changeHeader(t, change, run, done, total))
+      .when(Boolean(run) && shouldStopBanner(run, blocked), (el) =>
+        el.child(this.stopBanner(t, change, run, blocked)),
+      )
+      .when(Boolean(run), (el) => el.child(this.telemetryStrip(t, change, run)))
+      .when(Boolean(lineup), (el) =>
+        el.child(
+          div()
+            .id("good-vibes-lineup")
+            .flex_none()
+            .text_size(9.5)
+            .text_color(t.dim)
+            .truncate()
+            .child(lineup),
+        ),
+      )
+      .when(Boolean(change.error), (el) =>
+        el.child(div().text_size(10.5).text_color(t.ansi1).truncate().child(change.error)),
+      )
+      .when(!phases.length, (el) =>
+        el.child(div().text_size(11).text_color(t.dim).child("No phases in the design yet.")),
+      )
+      .children(this.phaseStream(t, change));
+  }
+
+  /** The change title, identity, actions, and segmented phase progress. */
+  changeHeader(t, change, run, done, total) {
+    const actions = changeDocumentButtons(t, change);
+    const start = runButton(t, change, run);
+    if (start) actions.push(start);
+    const resume = resumeButton(change, run);
+    if (resume) actions.push(resume);
+    return v_flex()
+      .id("good-vibes-change-header")
+      .flex_none()
+      .gap(5)
       .child(
         h_flex()
-          .gap(6)
           .items_center()
+          .justify_between()
+          .gap(6)
+          .child(
+            div()
+              .flex_1()
+              .min_w(0)
+              .font_semibold()
+              .truncate()
+              .child(change.title || change.slug),
+          )
+          .child(lifecyclePill(t, change)),
+      )
+      .child(
+        h_flex()
+          .items_center()
+          .gap(6)
+          .flex_wrap()
           .child(
             h_flex()
               .flex_1()
               .min_w(0)
-              .gap(6)
+              .gap(5)
               .items_center()
-              .child(div().font_semibold().truncate().child(change.slug))
+              .child(div().text_size(10.5).text_color(t.dim).truncate().child(change.slug))
               .when(Boolean(run), (el) => el.child(runStatus(t, run))),
           )
-          .child(lifecyclePill(t, change)),
-      )
-      .when(Boolean(change.title), (el) =>
-        el.child(div().text_size(11.5).text_color(t.muted).truncate().child(change.title)),
+          .when(actions.length > 0, (el) =>
+            el.child(h_flex().gap(4).items_center().flex_wrap().children(actions)),
+          ),
       )
       .child(
         h_flex()
@@ -161,129 +243,154 @@ export default class Panel extends View {
               .text_color(t.dim)
               .child(total ? `${done}/${total}` : "no tasks"),
           ),
-      )
-      .when(Boolean(change.error), (el) =>
-        el.child(div().text_size(10.5).text_color(t.ansi1).truncate().child(change.error)),
       );
   }
 
-  card(t, { change }) {
+  /** Run-wide active time, tokens, spend, branch, and the worktree control. */
+  telemetryStrip(t, change, run) {
+    const usage = run.usage ?? {};
+    const active = Number(usage.duration_seconds) || 0;
+    const wall = Number(run.elapsed_seconds) || 0;
+    const parts = [];
+    const time = activeTime(active, wall);
+    if (time) parts.push(time);
+    const input = Number(usage.input_tokens) || 0;
+    const output = Number(usage.output_tokens) || 0;
+    if (input > 0 || output > 0) {
+      parts.push(`${formatTokens(input)} in / ${formatTokens(output)} out`);
+    }
+    const cost = runCostValue(run);
+    if (cost != null) parts.push(`$${cost.toFixed(2)}`);
+    if (run.branch) parts.push(run.branch);
+    const tree = worktreeButton(run);
+    return v_flex()
+      .id("good-vibes-telemetry")
+      .flex_none()
+      .gap(4)
+      .when(parts.length > 0 || Boolean(tree), (el) =>
+        el.child(
+          h_flex()
+            .gap(8)
+            .items_center()
+            .justify_between()
+            .child(
+              div()
+                .flex_1()
+                .min_w(0)
+                .text_size(10.5)
+                .text_color(t.dim)
+                .truncate()
+                .child(parts.join(" · ")),
+            )
+            .when(Boolean(tree), (child) => child.child(tree)),
+        ),
+      )
+      .when((run.lanes ?? []).length === 0, (el) => el.children(this.statusPills(t, change, run)));
+  }
+
+  /** Sequential runs keep their round, verify, and review pills in the strip. */
+  statusPills(t, change, run) {
+    const pills = [];
+    if (run.round) {
+      pills.push(
+        pill(
+          t,
+          `round ${run.round}${run.max_rounds ? `/${run.max_rounds}` : ""}`,
+          t.muted,
+        ),
+      );
+    }
+    if (run.verify) {
+      pills.push(
+        pill(
+          t,
+          `verify ${run.verify}`,
+          /^failed/i.test(run.verify) ? t.blocked : t.done,
+        ),
+      );
+    }
+    if (run.review) {
+      const label =
+        `review ${run.review.verdict || "unreadable"}` +
+        ` · ${plural(run.review.blockers, "blocker", "blockers")}` +
+        ` · ${plural(run.review.nits, "nit", "nits")}`;
+      pills.push(pill(t, label, reviewTone(t, run.review.verdict), reviewDocument(change, run)));
+    }
+    if (!pills.length) return [];
+    return [h_flex().gap(4).items_center().flex_wrap().children(pills)];
+  }
+
+  /** One ascending phase stream: folded completed and queued ranges with
+   *  active phases drawn inline. */
+  phaseStream(t, change) {
     const run = change.run;
-    return v_flex()
-      .id("good-vibes-card")
-      .flex_none()
-      .mt(4)
-      .gap(8)
-      .child(this.planCard(t, change))
-      .when(Boolean(run), (el) => el.child(this.runCard(t, change, run)));
-  }
-
-  /** The change header and its collapsible phase checklist. */
-  planCard(t, change) {
-    const actions = changeDocumentButtons(t, change);
-    const start = runButton(t, change, change.run);
-    if (start) actions.push(start);
-    return v_flex()
-      .id("good-vibes-plan-card")
-      .flex_none()
-      .p(10)
-      .gap(6)
-      .rounded(8)
-      .border_1()
-      .border_color(t.border)
-      .bg(t.raised)
-      .child(
-        h_flex()
-          .items_center()
-          .justify_between()
-          .gap(6)
-          .child(
-            v_flex()
-              .flex_1()
-              .min_w(0)
-              .gap(1)
-              .child(div().font_semibold().truncate().child(change.title || change.slug))
-              .child(div().text_size(10.5).text_color(t.dim).truncate().child(change.slug)),
-          )
-          .child(lifecyclePill(t, change)),
-      )
-      .when(actions.length > 0, (el) =>
-        el.child(h_flex().gap(4).items_center().flex_wrap().children(actions)),
-      )
-      .when(Boolean(change.error), (el) =>
-        el.child(div().text_size(10.5).text_color(t.ansi1).truncate().child(change.error)),
-      )
-      .when(!(change.phases ?? []).length, (el) =>
-        el.child(div().text_size(11).text_color(t.dim).child("No phases in the design yet.")),
-      )
-      .children(this.phasePlan(t, change));
-  }
-
-  /** Folds completed ranges and the untouched tail into clickable summaries. */
-  phasePlan(t, change) {
-    const phases = change.phases ?? [];
-    if (!phases.length) return [];
-    const active = activePhaseNumbers(change);
-    const lastActive = phases.reduce(
-      (last, phase, index) => (active.has(phase.number) ? index : last),
-      -1,
-    );
+    const entries = phaseEntries(change);
+    if (!entries.length) return [];
+    const live = liveTerminals();
+    const pinned = pinnedAgents();
     const nodes = [];
+    const order = [];
     let index = 0;
-    while (index < phases.length) {
-      const phase = phases[index];
-      if (isPhaseComplete(phase) && !active.has(phase.number)) {
+    while (index < entries.length) {
+      const state = phaseState(run, entries[index]);
+      if (state !== "active") {
         let end = index;
-        while (
-          end < phases.length &&
-          isPhaseComplete(phases[end]) &&
-          !active.has(phases[end].number)
-        ) {
+        while (end < entries.length && phaseState(run, entries[end]) === state) {
           end++;
         }
-        nodes.push(...this.phaseRange(t, phases.slice(index, end), "done"));
+        const group = entries.slice(index, end);
+        nodes.push(
+          ...(state === "completed"
+            ? this.completedGroup(t, change, group)
+            : this.queuedGroup(t, change, group)),
+        );
         index = end;
         continue;
       }
-      if (
-        isPhaseUntouched(phase) &&
-        !active.has(phase.number) &&
-        index > lastActive
-      ) {
-        let end = index;
-        while (
-          end < phases.length &&
-          isPhaseUntouched(phases[end]) &&
-          !active.has(phases[end].number)
-        ) {
-          end++;
-        }
-        nodes.push(...this.phaseRange(t, phases.slice(index, end), "queued"));
-        index = end;
-        continue;
+      const phase = entries[index];
+      const agents = phaseAgents(run, phase, live);
+      for (const entry of agents) {
+        if (entry.terminal) order.push(entry.terminal.address);
       }
-      nodes.push(this.phaseRow(t, phase, active.has(phase.number)));
+      nodes.push(this.phaseCard(t, change, phase, agents, pinned));
       index++;
     }
+    if (order.length && panelFocused(this.pane)) setAgentOrder(order);
     return nodes;
   }
 
-  phaseRange(t, group, kind) {
-    const expanded =
-      kind === "done" ? this.expandedDonePhases : this.expandedQueuedPhases;
-    if (expanded) return group.map((phase) => this.phaseRow(t, phase, false));
-    return [this.phaseSummary(t, group, kind)];
+  completedGroup(t, change, group) {
+    const key = groupKey(change, group);
+    const expanded = this.expandedDoneGroups.has(key);
+    if (expanded) return group.map((phase) => this.compactPhaseRow(t, phase, true));
+    return [this.groupSummary(t, key, "completed", group)];
   }
 
-  phaseSummary(t, group, kind) {
+  queuedGroup(t, change, group) {
+    const key = groupKey(change, group);
+    const expanded = this.expandedQueuedGroups.has(key);
+    if (expanded) return group.map((phase) => this.compactPhaseRow(t, phase, false));
+    return [this.groupSummary(t, key, "queued", group)];
+  }
+
+  groupSummary(t, key, kind, group) {
     const first = group[0].number;
     const last = group[group.length - 1].number;
-    const done = group.reduce((sum, phase) => sum + (Number(phase.tasks_done) || 0), 0);
-    const total = group.reduce((sum, phase) => sum + (Number(phase.tasks_total) || 0), 0);
     const range = first === last ? `Phase ${first}` : `Phases ${first}–${last}`;
-    const mark = kind === "done" ? "✓" : "○";
+    const done = group.reduce((sum, phase) => sum + phase.tasksDone, 0);
+    const total = group.reduce((sum, phase) => sum + phase.tasksTotal, 0);
+    const mark = kind === "completed" ? "✓" : "○";
+    const parts = [`${mark} ${range}`, `${done}/${total} tasks`];
+    if (kind === "completed") {
+      const usage = groupUsage(group);
+      if (usage.duration > 0) parts.push(elapsed(usage.duration));
+      if (usage.tokens > 0) parts.push(`${formatTokens(usage.tokens)} tok`);
+      if (usage.cost != null) parts.push(`$${usage.cost.toFixed(2)}`);
+      const unlanded = group.filter((phase) => phase.lane && !phase.lane.landed).length;
+      if (unlanded > 0) parts.push(`${unlanded} unlanded`);
+    }
     return h_flex()
-      .id(`good-vibes-phases-${kind}-${first}`)
+      .id(`good-vibes-${kind}-group-${first}-${last}`)
       .flex_none()
       .px(4)
       .py(3)
@@ -293,22 +400,23 @@ export default class Panel extends View {
       .cursor_pointer()
       .hover((s) => s.bg(t.hover))
       .on_click((_e, cx) => {
-        if (kind === "done") this.expandedDonePhases = !this.expandedDonePhases;
-        else this.expandedQueuedPhases = !this.expandedQueuedPhases;
+        const expanded =
+          kind === "completed" ? this.expandedDoneGroups : this.expandedQueuedGroups;
+        if (expanded.has(key)) expanded.delete(key);
+        else expanded.add(key);
         cx.notify();
       })
       .child(
         div()
           .text_size(10.5)
-          .text_color(kind === "done" ? t.done : t.dim)
-          .child(`${mark} ${range} · ${done}/${total} tasks`),
+          .text_color(kind === "completed" ? t.done : t.dim)
+          .child(parts.join(" · ")),
       );
   }
 
-  phaseRow(t, phase, active) {
-    const done = Number(phase.tasks_done) || 0;
-    const total = Number(phase.tasks_total) || 0;
-    const complete = isPhaseComplete(phase);
+  compactPhaseRow(t, phase, complete) {
+    const title = cleanPhaseTitle(phase);
+    const telemetry = phaseTelemetry(phase.usage);
     return h_flex()
       .id(`good-vibes-phase-${phase.number}`)
       .flex_none()
@@ -321,7 +429,7 @@ export default class Panel extends View {
           .flex_none()
           .w(18)
           .text_size(10)
-          .text_color(active ? t.accent : t.dim)
+          .text_color(complete ? t.done : t.dim)
           .child(String(phase.number)),
       )
       .child(
@@ -330,48 +438,91 @@ export default class Panel extends View {
           .min_w(0)
           .text_size(11)
           .truncate()
-          .text_color(active ? t.foreground : t.muted)
-          .child(phase.name || `Phase ${phase.number}`),
+          .text_color(complete ? t.muted : t.dim)
+          .child(title || "—"),
+      )
+      .when(Boolean(telemetry), (el) =>
+        el.child(div().flex_none().text_size(9.5).text_color(t.dim).child(telemetry)),
       )
       .child(
         div()
           .flex_none()
           .text_size(10)
           .text_color(complete ? t.done : t.dim)
-          .child(`${done}/${total}`),
+          .child(`${phase.tasksDone}/${phase.tasksTotal}`),
       );
   }
 
-  /** The run card: alert banner, telemetry strip, and phase lanes. */
-  runCard(t, change, run) {
-    const live = liveTerminals();
-    const pinned = pinnedAgents();
-    const blocked = blockedAgents(run, live);
+  /** One active or blocked phase, with its own progress, telemetry, and agents. */
+  phaseCard(t, change, phase, agents, pinned) {
+    const run = change.run;
+    const lane = phase.lane;
+    const blocked =
+      Boolean(lane?.pending) ||
+      agents.some((entry) => isRoleBlocked(run, lane, entry.role, entry.terminal));
+    const tone = lane ? laneTone(t, lane, blocked) : runTone(t, run?.status);
+    const telemetry = phaseTelemetry(phase.usage);
+    const round = lane
+      ? roundLabel(lane)
+      : phase.number === run?.phase
+        ? roundLabel(run)
+        : "";
+    const task = lane ? lane.task_text : (run?.task_text ?? "");
+    const tree = lane ? laneWorktreeButton(run, lane) : null;
+    const verify = lane ? verifyPill(t, lane.verify) : null;
+    const review = lane?.review
+      ? reviewPill(t, change, lane.review)
+      : null;
     return v_flex()
-      .id("good-vibes-run-card")
+      .id(`good-vibes-phase-${phase.number}`)
       .flex_none()
-      .p(10)
-      .gap(6)
-      .rounded(8)
-      .border_1()
-      .border_color(t.border)
-      .bg(t.raised)
+      .p(7)
+      .gap(4)
+      .rounded(6)
+      .bg(t.background)
+      .when(blocked, (el) => el.bg(t.blocked + "10").border_1().border_color(t.blocked))
       .child(
         h_flex()
+          .gap(6)
           .items_center()
-          .justify_between()
-          .child(div().font_semibold().child("Run"))
-          .child(runStatus(t, run)),
+          .child(div().size(6).rounded(3).bg(tone))
+          .child(
+            div()
+              .flex_1()
+              .min_w(0)
+              .text_size(11.5)
+              .font_medium()
+              .truncate()
+              .child(phaseTitle(phase)),
+          )
+          .child(
+            div()
+              .flex_none()
+              .text_size(10)
+              .text_color(t.muted)
+              .child(`${phase.tasksDone}/${phase.tasksTotal}`),
+          )
+          .when(Boolean(round), (el) =>
+            el.child(div().flex_none().text_size(10).text_color(t.dim).child(round)),
+          )
+          .when(Boolean(telemetry), (el) =>
+            el.child(div().flex_none().text_size(9.5).text_color(t.dim).child(telemetry)),
+          )
+          .when(Boolean(verify), (el) => el.child(verify))
+          .when(Boolean(review), (el) => el.child(review))
+          .when(Boolean(tree), (el) => el.child(tree)),
       )
-      .when(shouldStopBanner(run, blocked), (el) =>
-        el.child(this.stopBanner(t, change, run, blocked)),
+      .when(Boolean(task), (el) =>
+        el.child(div().text_size(10.5).text_color(t.muted).truncate().child(task)),
       )
-      .child(this.runHud(t, change, run))
-      .when((run.lanes ?? []).length > 0, (el) =>
-        el.children(this.laneRows(t, run, live, pinned)),
-      )
-      .when((run.lanes ?? []).length === 0 && (run.roles ?? []).length > 0, (el) =>
-        el.children(this.sequentialTeam(t, run, live, pinned)),
+      .when(agents.length > 0, (el) =>
+        el.child(
+          h_flex()
+            .gap(4)
+            .items_center()
+            .flex_wrap()
+            .children(agents.map((entry) => this.agentPill(t, run, lane, entry, pinned))),
+        ),
       );
   }
 
@@ -415,184 +566,15 @@ export default class Panel extends View {
       );
   }
 
-  /** Compact telemetry, the main worktree, and clickable status pills. */
-  runHud(t, change, run) {
-    const left = [];
-    if (run.elapsed_seconds) left.push(elapsed(run.elapsed_seconds));
-    if (run.cost_usd != null) left.push(`$${Number(run.cost_usd).toFixed(2)}`);
-    if (run.branch) left.push(run.branch);
-    const tree = worktreeButton(run);
-    const pills = [];
-    if ((run.lanes ?? []).length === 0 && run.round) {
-      pills.push(
-        pill(
-          t,
-          `round ${run.round}${run.max_rounds ? `/${run.max_rounds}` : ""}`,
-          t.muted,
-        ),
-      );
-    }
-    if (run.verify) {
-      pills.push(
-        pill(
-          t,
-          `verify ${run.verify}`,
-          /^failed/i.test(run.verify) ? t.blocked : t.done,
-        ),
-      );
-    }
-    if (run.review) {
-      const label =
-        `review ${run.review.verdict || "unreadable"}` +
-        ` · ${plural(run.review.blockers, "blocker", "blockers")}` +
-        ` · ${plural(run.review.nits, "nit", "nits")}`;
-      pills.push(pill(t, label, reviewTone(t, run.review.verdict), reviewDocument(change, run)));
-    }
-    return v_flex()
-      .id("good-vibes-run-hud")
-      .flex_none()
-      .gap(4)
-      .when(left.length > 0 || Boolean(tree), (el) =>
-        el.child(
-          h_flex()
-            .gap(8)
-            .items_center()
-            .justify_between()
-            .child(
-              div()
-                .flex_1()
-                .min_w(0)
-                .text_size(10.5)
-                .text_color(t.dim)
-                .truncate()
-                .child(left.join(" · ")),
-            )
-            .when(Boolean(tree), (child) => child.child(tree)),
-        ),
-      )
-      .when(pills.length > 0, (el) =>
-        el.child(h_flex().gap(4).items_center().flex_wrap().children(pills)),
-      );
-  }
-
-  /** Phase lane cards for a parallel group, with queued phases folded away. */
-  laneRows(t, run, live, pinned) {
-    const roles = run.roles ?? [];
-    const lanes = (run.lanes ?? []).map((lane) => {
-      const entries = roles
-        .filter((role) => (role.team || "") === lane.team)
-        .map((role) => ({ role, terminal: matchTerminal(live, run.id, role) }));
-      const blocked = entries.some((entry) =>
-        isRoleBlocked(run, lane, entry.role, entry.terminal),
-      );
-      const liveHere = entries.some((entry) => Boolean(entry.terminal));
-      const done = Number(lane.tasks_done) || 0;
-      const total = Number(lane.tasks_total) || 0;
-      const completed = (total > 0 && done >= total) || lane.status === "done";
-      const queued = !blocked && !liveHere && done === 0 && Number(lane.round) <= 1 && !completed;
-      return {
-        lane,
-        entries,
-        blocked,
-        completed,
-        queued,
-        active: !blocked && !queued && !completed,
-      };
-    });
-    const visible = lanes
-      .filter((state) => !state.queued)
-      .sort((a, b) => laneRank(a) - laneRank(b));
-    const queued = lanes.filter((state) => state.queued);
-    const nodes = [];
-    const summary = lineupSummary(run);
-    if (summary) {
-      nodes.push(
-        div()
-          .id("good-vibes-lineup")
-          .flex_none()
-          .text_size(9.5)
-          .text_color(t.dim)
-          .truncate()
-          .child(summary),
-      );
-    }
-    for (const state of visible) nodes.push(this.laneCard(t, run, state, pinned));
-    if (queued.length) nodes.push(this.queuedLanes(t, run, queued, pinned));
-    const order = visible
-      .flatMap((state) => state.entries.map((entry) => entry.terminal?.address))
-      .filter(Boolean);
-    if (order.length && panelFocused(this.pane)) setAgentOrder(order);
-    return nodes;
-  }
-
-  laneCard(t, run, state, pinned) {
-    const { lane, entries, blocked } = state;
-    const phaseName = lane.phase_name || "";
-    const title = /^phase\s/i.test(phaseName)
-      ? phaseName
-      : `Phase ${lane.phase}${phaseName ? `: ${phaseName}` : ""}`;
-    const tree = laneWorktreeButton(run, lane);
-    return v_flex()
-      .id(`good-vibes-lane-${lane.team || lane.number}`)
-      .flex_none()
-      .p(7)
-      .gap(4)
-      .rounded(6)
-      .bg(t.background)
-      .when(blocked, (el) => el.bg(t.blocked + "10").border_1().border_color(t.blocked))
-      .child(
-        h_flex()
-          .gap(6)
-          .items_center()
-          .child(div().size(6).rounded(3).bg(laneTone(t, lane, blocked)))
-          .child(
-            div()
-              .flex_1()
-              .min_w(0)
-              .text_size(11.5)
-              .font_medium()
-              .truncate()
-              .child(title),
-          )
-          .child(
-            div()
-              .flex_none()
-              .text_size(10)
-              .text_color(t.muted)
-              .child(`${Number(lane.tasks_done) || 0}/${Number(lane.tasks_total) || 0}`),
-          )
-          .when(Boolean(lane.max_rounds), (el) =>
-            el.child(
-              div()
-                .flex_none()
-                .text_size(10)
-                .text_color(t.dim)
-                .child(`r${lane.round}/${lane.max_rounds}`),
-            ),
-          )
-          .when(Boolean(tree), (el) => el.child(tree)),
-      )
-      .when((blocked || state.active) && Boolean(lane.task_text), (el) =>
-        el.child(div().text_size(10.5).text_color(t.muted).truncate().child(lane.task_text)),
-      )
-      .when(entries.length > 0, (el) =>
-        el.child(
-          h_flex()
-            .gap(4)
-            .items_center()
-            .flex_wrap()
-            .children(entries.map((entry) => this.agentPill(t, run, lane, entry, pinned))),
-        ),
-      );
-  }
-
   agentPill(t, run, lane, { role, terminal }, pinned) {
     const blocked = isRoleBlocked(run, lane, role, terminal);
-    const observed = terminalStatus(terminal) ?? lane.status;
+    const observed = terminalStatus(terminal) ?? lane?.status;
     const status = blocked ? "needs you" : (observed || "not running");
     const tone = blocked ? t.blocked : statusTone(t, observed);
     const override = laneOverridesModel(run, role);
     const meta = override ? shortModel(role.model) || role.harness : "";
+    const telemetry = agentTelemetry(role.usage);
+    const isPinned = Boolean(terminal) && pinned.has(terminal.address);
     return h_flex()
       .id(`good-vibes-role-${role.team || "team"}-${role.role}`)
       .flex_none()
@@ -602,8 +584,8 @@ export default class Panel extends View {
       .items_center()
       .rounded(4)
       .border_1()
-      .border_color(blocked ? t.blocked : t.border)
-      .bg(blocked ? t.blocked + "18" : t.background)
+      .border_color(isPinned ? t.accent : blocked ? t.blocked : t.border)
+      .bg(blocked ? t.blocked + "18" : isPinned ? t.selected : t.background)
       .when(Boolean(terminal), (el) =>
         el.cursor_pointer().hover((s) => s.bg(t.hover)).on_click((_e, cx) => {
           cx.stop_propagation();
@@ -616,134 +598,12 @@ export default class Panel extends View {
         el.child(div().text_size(9).text_color(t.dim).child(meta)),
       )
       .child(div().text_size(9).text_color(tone).child(status))
-      .when(Boolean(terminal), (el) => el.child(pinButton(t, terminal, pinned)));
+      .when(Boolean(telemetry), (el) =>
+        el.child(div().text_size(9).text_color(t.dim).child(`· ${telemetry}`)),
+      )
+      .when(Boolean(terminal), (el) => el.child(pinGlyph(t, terminal, isPinned)));
   }
 
-  queuedLanes(t, run, queued, pinned) {
-    if (this.expandedQueuedLanes) {
-      return v_flex()
-        .gap(3)
-        .children(queued.map((state) => this.laneCard(t, run, state, pinned)));
-    }
-    const phases = queued.map((state) => state.lane.phase);
-    const first = Math.min(...phases);
-    const last = Math.max(...phases);
-    const range = first === last ? `Phase ${first}` : `Phases ${first}–${last}`;
-    return h_flex()
-      .id("good-vibes-queued-lanes")
-      .flex_none()
-      .px(4)
-      .py(3)
-      .rounded(5)
-      .cursor_pointer()
-      .hover((s) => s.bg(t.hover))
-      .on_click((_e, cx) => {
-        this.expandedQueuedLanes = !this.expandedQueuedLanes;
-        cx.notify();
-      })
-      .child(
-        div()
-          .text_size(10.5)
-          .text_color(t.dim)
-          .child(`+ ${queued.length} queued phases (${range}) — not started`),
-      );
-  }
-
-  /** A sequential run's current phase and its agent rows. */
-  sequentialTeam(t, run, live, pinned) {
-    const nodes = [];
-    const summary = lineupSummary(run);
-    if (summary) {
-      nodes.push(
-        div()
-          .id("good-vibes-lineup")
-          .flex_none()
-          .text_size(9.5)
-          .text_color(t.dim)
-          .truncate()
-          .child(summary),
-      );
-    }
-    const phase = run.phase_name || (run.phase ? `Phase ${run.phase}` : "");
-    const task = run.task_text || (run.task ? `Task ${run.task}` : "");
-    if (phase || task) {
-      nodes.push(
-        v_flex()
-          .gap(2)
-          .child(div().text_size(11.5).text_color(t.foreground).truncate().child(phase || "—"))
-          .when(Boolean(task), (el) =>
-            el.child(div().text_size(11).text_color(t.muted).truncate().child(task)),
-          ),
-      );
-    }
-    const order = [];
-    for (const role of run.roles ?? []) {
-      const terminal = matchTerminal(live, run.id, role);
-      if (terminal) order.push(terminal.address);
-      nodes.push(this.teamRow(t, run, role, terminal, pinned.has(terminal?.address)));
-    }
-    if (order.length && panelFocused(this.pane)) setAgentOrder(order);
-    return nodes;
-  }
-
-  teamRow(t, run, role, terminal, pinned) {
-    const blocked = isRoleBlocked(run, null, role, terminal);
-    const status = blocked ? "needs you" : terminalStatus(terminal);
-    const tone = blocked ? t.blocked : statusTone(t, status);
-    const id = `${role.team || "team"}-${role.role}`;
-    const meta = [role.harness, shortModel(role.model)].filter(Boolean).join(" · ") || "—";
-    return h_flex()
-      .id(`good-vibes-team-${id}`)
-      .h(34)
-      .flex_none()
-      .px(6)
-      .gap(6)
-      .items_center()
-      .rounded(6)
-      .when(blocked, (el) => el.bg(t.blocked + "18").border_1().border_color(t.blocked))
-      .when(!blocked, (el) => el.hover((s) => s.bg(t.hover)))
-      .when(Boolean(terminal), (el) =>
-        el.cursor_pointer().on_click(() =>
-          runCommand("terminal.peek", { terminal: terminal.address }),
-        ),
-      )
-      .child(
-        v_flex()
-          .flex_1()
-          .min_w(0)
-          .gap(1)
-          .child(
-            h_flex()
-              .gap(5)
-              .items_center()
-              .child(div().text_size(11.5).font_medium().truncate().child(roleLabel(role.role)))
-              .when(blocked, (el) =>
-                el.child(
-                  div()
-                    .flex_none()
-                    .px(4)
-                    .py(1)
-                    .rounded(3)
-                    .bg(t.blocked + "26")
-                    .text_size(9)
-                    .font_semibold()
-                    .text_color(t.blocked)
-                    .child("needs you"),
-                ),
-              ),
-          )
-          .child(div().text_size(9.5).text_color(t.dim).truncate().child(meta)),
-      )
-      .child(
-        h_flex()
-          .flex_none()
-          .gap(3)
-          .items_center()
-          .child(div().size(6).rounded(3).bg(tone))
-          .child(div().text_size(9).text_color(tone).child(status ?? "not running")),
-      )
-      .when(Boolean(terminal), (el) => el.child(pinButton(t, terminal, pinned)));
-  }
 }
 
 function footer(t, text, color) {
@@ -798,10 +658,147 @@ function laneTone(t, lane, blocked) {
   return t.dim;
 }
 
-function laneRank(state) {
-  if (state.blocked) return 0;
-  if (state.active) return 1;
-  return 2;
+// phaseEntries merges the design's phases with the run's lanes by number, so a
+// lane-only phase still appears and a design phase keeps its counts.
+function phaseEntries(change) {
+  const run = change.run;
+  const lanes = new Map((run?.lanes ?? []).map((lane) => [lane.phase, lane]));
+  const entries = new Map();
+  for (const phase of change.phases ?? []) {
+    const lane = lanes.get(phase.number) ?? null;
+    entries.set(phase.number, {
+      number: phase.number,
+      name: phase.name || lane?.phase_name || "",
+      tasksDone: Number(phase.tasks_done) || 0,
+      tasksTotal: Number(phase.tasks_total) || 0,
+      usage: phase.usage ?? lane?.usage ?? null,
+      roles: (phase.roles ?? []).length ? phase.roles : (lane?.roles ?? []),
+      lane,
+    });
+  }
+  for (const lane of run?.lanes ?? []) {
+    if (entries.has(lane.phase)) continue;
+    entries.set(lane.phase, {
+      number: lane.phase,
+      name: lane.phase_name || "",
+      tasksDone: Number(lane.tasks_done) || 0,
+      tasksTotal: Number(lane.tasks_total) || 0,
+      usage: lane.usage ?? null,
+      roles: lane.roles ?? [],
+      lane,
+    });
+  }
+  return [...entries.values()].sort((a, b) => a.number - b.number);
+}
+
+// phaseState classifies one phase for the stream: completed, queued, or the
+// active/blocked card drawn inline.
+function phaseState(run, phase) {
+  const done = phase.tasksDone;
+  const total = phase.tasksTotal;
+  const lane = phase.lane;
+  const activeRun = run && (run.status === "running" || run.status === "stopped");
+  if (lane) {
+    if (lane.status === "done") return "completed";
+    if (total > 0 && done >= total) return "completed";
+    if (lane.status === "pending" && done === 0) return "queued";
+    return "active";
+  }
+  if (activeRun && run.phase === phase.number) return "active";
+  if (total > 0 && done >= total) return "completed";
+  if (done > 0) return "active";
+  return "queued";
+}
+
+function groupKey(change, group) {
+  return `${change.slug}:${group[0].number}-${group[group.length - 1].number}`;
+}
+
+function groupUsage(group) {
+  let duration = 0;
+  let input = 0;
+  let output = 0;
+  let cost = 0;
+  let hasCost = false;
+  for (const phase of group) {
+    const usage = phase.usage;
+    if (!usage) continue;
+    duration += Number(usage.duration_seconds) || 0;
+    input += Number(usage.input_tokens) || 0;
+    output += Number(usage.output_tokens) || 0;
+    if (usage.has_cost) {
+      cost += Number(usage.cost_usd) || 0;
+      hasCost = true;
+    }
+  }
+  return { duration, tokens: input + output, cost: hasCost ? cost : null };
+}
+
+// cleanPhaseTitle drops a leading "Phase N:" so a card can add it once.
+function cleanPhaseTitle(phase) {
+  return String(phase?.name ?? "")
+    .trim()
+    .replace(/^phase\s+\d+\s*[:—–-]\s*/i, "")
+    .replace(/^phase\s+\d+\s*$/i, "")
+    .trim();
+}
+
+function phaseTitle(phase) {
+  const clean = cleanPhaseTitle(phase);
+  return clean ? `Phase ${phase.number}: ${clean}` : `Phase ${phase.number}`;
+}
+
+function phaseTelemetry(usage) {
+  return usageTelemetry(usage, elapsed);
+}
+
+function agentTelemetry(usage) {
+  return usageTelemetry(usage, agentDuration);
+}
+
+function usageTelemetry(usage, formatDuration) {
+  if (!usage) return "";
+  const parts = [];
+  const duration = Number(usage.duration_seconds) || 0;
+  const input = Number(usage.input_tokens) || 0;
+  const output = Number(usage.output_tokens) || 0;
+  if (duration > 0) parts.push(formatDuration(duration));
+  if (input > 0 || output > 0) parts.push(`${formatTokens(input + output)} tok`);
+  if (usage.has_cost || Number(usage.cost_usd) > 0) {
+    parts.push(`$${(Number(usage.cost_usd) || 0).toFixed(2)}`);
+  }
+  return parts.join(" · ");
+}
+
+function roundLabel(entry) {
+  if (!entry?.round) return "";
+  return entry.max_rounds ? `r${entry.round}/${entry.max_rounds}` : `r${entry.round}`;
+}
+
+// phaseAgents lists the lineup slots for one phase's lane, or the whole run
+// lineup for a sequential phase. Phase roles carry phase-scoped usage, which is
+// the right number for one agent slot; run-wide role usage repeats across lanes.
+function phaseAgents(run, phase, live) {
+  if (!run) return [];
+  const team = phase.lane?.team ?? "";
+  const roles = (phase.roles ?? []).length
+    ? phase.roles
+    : (run.roles ?? []).filter((role) => (role.team || "") === team);
+  return roles.map((role) => ({ role, terminal: matchTerminal(live, run.id, role) }));
+}
+
+function verifyPill(t, verify) {
+  if (!verify) return null;
+  return pill(t, `verify ${verify}`, /^failed/i.test(verify) ? t.blocked : t.done);
+}
+
+function reviewPill(t, change, review) {
+  if (!review) return null;
+  const label =
+    `review ${review.verdict || "unreadable"}` +
+    ` · ${plural(review.blockers, "blocker", "blockers")}` +
+    ` · ${plural(review.nits, "nit", "nits")}`;
+  return pill(t, label, reviewTone(t, review.verdict), reviewDocument(change, { review }));
 }
 
 // isRoleBlocked matches a base role or its lane-qualified form, and falls back
@@ -924,30 +921,27 @@ function smallButton(t, id, label, onClick) {
     .child(label);
 }
 
-function pinButton(t, terminal, pinned) {
-  return h_flex()
+// pinGlyph is the compact pin toggle on an agent pill. The pill body focuses
+// the agent; only the glyph toggles the pin.
+function pinGlyph(t, terminal, pinned) {
+  return div()
     .id(`good-vibes-pin-${terminal.address}`)
-    .h(18)
-    .px(4)
     .flex_none()
-    .items_center()
-    .rounded(3)
-    .border_1()
-    .border_color(t.border)
-    .text_size(8.5)
-    .text_color(pinned ? t.accent : t.muted)
+    .text_size(10)
+    .text_color(pinned ? t.accent : t.dim)
     .cursor_pointer()
-    .hover((s) => s.bg(t.hover).text_color(t.foreground))
+    .when(!pinned, (el) => el.opacity(0.55))
+    .hover((s) => s.text_color(t.foreground).opacity(1))
     .on_click((_e, cx) => {
       cx.stop_propagation();
       runCommand("terminal.pin", { terminal: terminal.address, pinned: !pinned });
     })
-    .child(pinned ? "pinned" : "pin");
+    .child(pinned ? "★" : "☆");
 }
 
-// activePhaseNumbers is the set of phases the plan keeps expanded: partially
-// done phases, the run's current phase, running or stopped lanes, and the
-// first open phase when nothing is running.
+// activePhaseNumbers is the set of phases the progress bar marks active:
+// partially done phases, the run's current phase, running or stopped lanes,
+// and the first open phase when nothing is running.
 function activePhaseNumbers(change) {
   const run = change.run;
   const active = new Set();
@@ -967,16 +961,6 @@ function activePhaseNumbers(change) {
     if (firstOpen) active.add(firstOpen.number);
   }
   return active;
-}
-
-function isPhaseComplete(phase) {
-  const done = Number(phase.tasks_done) || 0;
-  const total = Number(phase.tasks_total) || 0;
-  return total > 0 && done >= total;
-}
-
-function isPhaseUntouched(phase) {
-  return (Number(phase.tasks_done) || 0) === 0;
 }
 
 function segmentedProgress(t, change, done, total) {
@@ -1120,6 +1104,40 @@ function plural(count, one, many) {
   return `${n} ${n === 1 ? one : many}`;
 }
 
+// activeTime shows active duration, with wall-clock time beside it when a run
+// sat paused long enough that the two differ.
+function activeTime(activeSeconds, wallSeconds) {
+  const active = Math.max(0, Number(activeSeconds) || 0);
+  const wall = Math.max(0, Number(wallSeconds) || 0);
+  if (!active) return wall > 0 ? `⏱ ${elapsed(wall)}` : "";
+  if (wall > active + 60 && wall > active * 1.25) {
+    return `⏱ ${elapsed(active)} active (${elapsed(wall)} wall)`;
+  }
+  return `⏱ ${elapsed(active)} active`;
+}
+
+// formatTokens shortens a token count: 950, 1.4k, 198k, 1.4M.
+function formatTokens(count) {
+  const n = Math.max(0, Number(count) || 0);
+  if (n < 1000) return String(n);
+  if (n < 1_000_000) return `${rounded(n / 1000)}k`;
+  return `${rounded(n / 1_000_000)}M`;
+}
+
+function rounded(value) {
+  return String(Math.round(value * 10) / 10);
+}
+
+// runCostValue prefers live usage spend and falls back to the checkpoint-only
+// cost an older feed carries.
+function runCostValue(run) {
+  const usage = run?.usage ?? {};
+  const live = Number(usage.cost_usd) || 0;
+  if (usage.has_cost || live > 0) return live;
+  if (run?.cost_usd != null) return Number(run.cost_usd) || 0;
+  return null;
+}
+
 function elapsed(seconds) {
   const total = Math.max(0, Math.round(Number(seconds) || 0));
   if (total < 60) return `${total}s`;
@@ -1127,4 +1145,17 @@ function elapsed(seconds) {
   if (minutes < 60) return `${minutes}m`;
   const hours = Math.floor(minutes / 60);
   return `${hours}h ${minutes % 60}m`;
+}
+
+// agentDuration keeps seconds for shorter agent turns, so 4m 12s stays
+// distinct from 4m 48s.
+function agentDuration(seconds) {
+  const total = Math.max(0, Math.round(Number(seconds) || 0));
+  if (total < 60) return `${total}s`;
+  const minutes = Math.floor(total / 60);
+  const rest = total % 60;
+  if (minutes < 60) return rest ? `${minutes}m ${rest}s` : `${minutes}m`;
+  const hours = Math.floor(minutes / 60);
+  const remainder = minutes % 60;
+  return remainder ? `${hours}h ${remainder}m` : `${hours}h`;
 }
