@@ -549,7 +549,7 @@ func (r *runner) landLane(
 		message,
 		phase,
 		todo,
-		laneTotals(saved),
+		saved.Usage(),
 	); err != nil {
 		return nil, nil, err
 	}
@@ -588,7 +588,7 @@ func (r *runner) saveCheckpoint(
 	name, message string,
 	phase change.Phase,
 	todo *change.Todo,
-	totals taskUsageTotals,
+	totals Usage,
 ) error {
 	lastTask := 0
 	if len(phase.Tasks) > 0 {
@@ -600,22 +600,16 @@ func (r *runner) saveCheckpoint(
 		return fmt.Errorf("checkpoint %s: %w", name, err)
 	}
 	r.run.Checkpoints = append(r.run.Checkpoints, Checkpoint{
-		Name:            name,
-		Ref:             snapshot.Ref,
-		Commit:          snapshot.Commit,
-		Tree:            snapshot.Tree,
-		Phase:           phase.Number,
-		PhaseName:       phase.Name,
-		Task:            lastTask,
-		Message:         message,
-		DurationMS:      totals.duration.Milliseconds(),
-		CostUSD:         totals.costUSD,
-		HasCost:         totals.hasCost,
-		InputTokens:     totals.inputTokens,
-		OutputTokens:    totals.outputTokens,
-		CacheReadTokens: totals.cacheReadTokens,
-		Roles:           totals.roles,
-		At:              r.opts.Now().UTC().Format(time.RFC3339),
+		Name:      name,
+		Ref:       snapshot.Ref,
+		Commit:    snapshot.Commit,
+		Tree:      snapshot.Tree,
+		Phase:     phase.Number,
+		PhaseName: phase.Name,
+		Task:      lastTask,
+		Message:   message,
+		Usage:     totals,
+		At:        r.opts.Now().UTC().Format(time.RFC3339),
 	})
 	return nil
 }
@@ -634,42 +628,19 @@ func refToken(name string) string {
 	return strings.Trim(b.String(), "-.")
 }
 
-// laneTotals sums the spend of every checkpoint a lane wrote, including the
-// handoff that folds into its last checkpoint, and keeps the per-role split.
-// Turns that ran after the last checkpoint and are still in flight count too,
-// so a landing never loses work a person can already see.
-func laneTotals(saved LaneState) taskUsageTotals {
-	var totals taskUsageTotals
-	for _, checkpoint := range saved.Checkpoints {
-		totals.duration += time.Duration(checkpoint.DurationMS) * time.Millisecond
-		totals.costUSD += checkpoint.CostUSD
-		totals.hasCost = totals.hasCost || checkpoint.HasCost
-		totals.inputTokens += checkpoint.InputTokens
-		totals.outputTokens += checkpoint.OutputTokens
-		totals.cacheReadTokens += checkpoint.CacheReadTokens
-		totals.roles = mergeRoles(totals.roles, checkpoint.Roles)
-	}
-	if inFlight := saved.InFlight; inFlight != nil {
-		totals.duration += time.Duration(inFlight.DurationMS) * time.Millisecond
-		totals.costUSD += inFlight.CostUSD
-		totals.hasCost = totals.hasCost || inFlight.HasCost
-		totals.inputTokens += inFlight.InputTokens
-		totals.outputTokens += inFlight.OutputTokens
-		totals.cacheReadTokens += inFlight.CacheReadTokens
-		totals.roles = mergeRoles(totals.roles, inFlight.Roles)
-	}
-	return totals
-}
-
 // cloneLaneState copies a lane's slices and map so the saved snapshot never
 // shares memory with a running lane.
 func cloneLaneState(state LaneState) LaneState {
 	state.Sessions = maps.Clone(state.Sessions)
 	state.Checkpoints = slices.Clone(state.Checkpoints)
 	for i := range state.Checkpoints {
-		state.Checkpoints[i].Roles = maps.Clone(state.Checkpoints[i].Roles)
+		state.Checkpoints[i].Usage.Roles = maps.Clone(state.Checkpoints[i].Usage.Roles)
 	}
-	state.InFlight = cloneUsageTotals(state.InFlight)
+	if state.InFlight != nil {
+		inFlight := *state.InFlight
+		inFlight.Roles = maps.Clone(state.InFlight.Roles)
+		state.InFlight = &inFlight
+	}
 	state.Nits = slices.Clone(state.Nits)
 	return state
 }

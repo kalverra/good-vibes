@@ -1170,6 +1170,9 @@ func (r *runner) stop(reason string) error {
 	r.halted = true
 	r.run.Status = Stopped
 	r.run.StopReason = reason
+	if r.seq != nil {
+		r.seq.snapshotInFlight()
+	}
 	saveErr := r.runs.Save(r.run)
 	r.mu.Unlock()
 	if saveErr != nil {
@@ -1198,11 +1201,15 @@ func (r *runner) stopContext(ctx context.Context) error {
 func (r *runner) save() error {
 	r.mu.Lock()
 	defer r.mu.Unlock()
+	if r.seq != nil {
+		r.seq.snapshotInFlight()
+	}
 	return r.runs.Save(r.run)
 }
 
 // saveLane copies a group lane's state into the run record and saves it.
 func (r *runner) saveLane(l *lane) error {
+	l.snapshotInFlight()
 	r.mu.Lock()
 	defer r.mu.Unlock()
 	if r.run.Group == nil || l.groupIndex < 0 || l.groupIndex >= len(r.run.Group.Lanes) {
@@ -1231,7 +1238,9 @@ func (r *runner) report(format string, args ...any) {
 	}
 	r.eventMu.Lock()
 	defer r.eventMu.Unlock()
-	_, _ = fmt.Fprintln(r.opts.Stdout, line)
+	if r.opts.Stdout != nil {
+		_, _ = fmt.Fprintln(r.opts.Stdout, line)
+	}
 }
 
 // progress sends the current position to the display.

@@ -3229,9 +3229,9 @@ func TestRunSavesTaskTimeAndSpend(t *testing.T) {
 	require.NoError(t, err)
 	require.NotEmpty(t, run.Checkpoints)
 	first := run.Checkpoints[0]
-	assert.GreaterOrEqual(t, first.DurationMS, int64(5000), "the task clock covers the worker turn")
-	assert.True(t, first.HasCost)
-	assert.InDelta(t, 0.25, first.CostUSD, 0.0001)
+	assert.GreaterOrEqual(t, first.Usage.DurationMS, int64(5000), "the task clock covers the worker turn")
+	assert.True(t, first.Usage.HasCost)
+	assert.InDelta(t, 0.25, first.Usage.CostUSD, 0.0001)
 
 	var lastPlan []orchestrate.PlanPhase
 	for _, event := range observer.snapshot() {
@@ -3240,9 +3240,9 @@ func TestRunSavesTaskTimeAndSpend(t *testing.T) {
 		}
 	}
 	require.NotEmpty(t, lastPlan)
-	assert.GreaterOrEqual(t, lastPlan[0].Tasks[0].Duration, 5*time.Second)
-	assert.True(t, lastPlan[0].Tasks[0].HasCost)
-	assert.InDelta(t, 0.25, lastPlan[0].Tasks[0].CostUSD, 0.0001)
+	assert.GreaterOrEqual(t, lastPlan[0].Tasks[0].Usage.DurationMS, int64(5000))
+	assert.True(t, lastPlan[0].Tasks[0].Usage.HasCost)
+	assert.InDelta(t, 0.25, lastPlan[0].Tasks[0].Usage.CostUSD, 0.0001)
 }
 
 func TestRunChangesRolesAtPhaseBoundary(t *testing.T) {

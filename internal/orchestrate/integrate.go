@@ -42,7 +42,7 @@ func (r *runner) finishConflictIntegration(
 		group,
 		phase,
 		todo,
-		addTotals(totals, laneTotals(saved)),
+		totals.Add(saved.Usage()),
 	); err != nil {
 		return err
 	}
@@ -60,7 +60,7 @@ func (r *runner) saveIntegrationCheckpoint(
 	group change.Group,
 	phase change.Phase,
 	todo *change.Todo,
-	totals taskUsageTotals,
+	totals Usage,
 ) error {
 	name := integrationCheckpointName(r.run.Checkpoints, group.Name)
 	message := fmt.Sprintf("Integrate group %q", group.Name)
@@ -93,19 +93,6 @@ func checkpointNamed(checkpoints []Checkpoint, name string) bool {
 		}
 	}
 	return false
-}
-
-// addTotals sums two usage windows.
-func addTotals(a, b taskUsageTotals) taskUsageTotals {
-	return taskUsageTotals{
-		duration:        a.duration + b.duration,
-		costUSD:         a.costUSD + b.costUSD,
-		hasCost:         a.hasCost || b.hasCost,
-		inputTokens:     a.inputTokens + b.inputTokens,
-		outputTokens:    a.outputTokens + b.outputTokens,
-		cacheReadTokens: a.cacheReadTokens + b.cacheReadTokens,
-		roles:           mergeRoles(a.roles, b.roles),
-	}
 }
 
 // setConflictProblem saves a merge conflict for the next integration turn and
@@ -199,11 +186,11 @@ func (r *runner) integrateCombinedTree(
 func (r *runner) integrateGroup(
 	ctx context.Context,
 	group change.Group,
-) (taskUsageTotals, error) {
+) (Usage, error) {
 	l := r.lane()
 	last := group.Phases[len(group.Phases)-1]
 	if err := r.useLastGroupLineup(group); err != nil {
-		return taskUsageTotals{}, err
+		return Usage{}, err
 	}
 	// The integration turns keep their own attempt and failure counters, so a
 	// conflict round and a gate retry spend separate budgets.
@@ -212,21 +199,21 @@ func (r *runner) integrateGroup(
 	label := integrationLabel(group)
 	for {
 		if err := ctx.Err(); err != nil {
-			return taskUsageTotals{}, l.stopContext(ctx)
+			return Usage{}, l.stopContext(ctx)
 		}
 		if r.run.Group.Round > l.maxRounds() {
-			return taskUsageTotals{}, l.stop(fmt.Sprintf(
+			return Usage{}, l.stop(fmt.Sprintf(
 				"max rounds (%d) reached integrating group %q",
 				l.maxRounds(),
 				group.Name,
 			))
 		}
 		if err := l.gateBudgetStop(fmt.Sprintf("group %q", group.Name)); err != nil {
-			return taskUsageTotals{}, err
+			return Usage{}, err
 		}
 		r.run.Round = r.run.Group.Round
 		if err := r.save(); err != nil {
-			return taskUsageTotals{}, err
+			return Usage{}, err
 		}
 		round := r.run.Group.Round
 		attempt := r.run.Group.Attempt
@@ -235,7 +222,7 @@ func (r *runner) integrateGroup(
 
 		design, _, err := l.readDesign()
 		if err != nil {
-			return taskUsageTotals{}, err
+			return Usage{}, err
 		}
 		docs := l.promptDocs("worker", design.Body, func() string { return r.groupHandoffs(group) })
 		feedback := ""
@@ -260,7 +247,7 @@ func (r *runner) integrateGroup(
 			),
 		})
 		if err != nil {
-			return taskUsageTotals{}, l.stop(err.Error())
+			return Usage{}, l.stop(err.Error())
 		}
 
 		l.beginTask()
@@ -272,7 +259,7 @@ func (r *runner) integrateGroup(
 			design.Body,
 		); err != nil {
 			l.clearTask()
-			return taskUsageTotals{}, err
+			return Usage{}, err
 		}
 
 		l.verifyName = fmt.Sprintf("verify-integrate-%s-a%d.log", refToken(group.Name), attempt)
@@ -290,7 +277,7 @@ func (r *runner) integrateGroup(
 			l.failAttempt(label, verification, nil, r.run.Group.Repeats >= 1)
 			r.run.Group.nextGateAttempt(verification)
 			if err := r.save(); err != nil {
-				return taskUsageTotals{}, err
+				return Usage{}, err
 			}
 			continue
 		}
@@ -306,7 +293,7 @@ func (r *runner) integrateGroup(
 		)
 		if err != nil {
 			l.clearTask()
-			return taskUsageTotals{}, err
+			return Usage{}, err
 		}
 		if len(blockers(verdicts)) > 0 {
 			l.r.report("%d integration blocker(s); sending it back", len(blockers(verdicts)))
@@ -314,17 +301,16 @@ func (r *runner) integrateGroup(
 			l.failAttempt(label, verification, verdicts, false)
 			r.run.Group.nextReviewRound()
 			if err := r.save(); err != nil {
-				return taskUsageTotals{}, err
+				return Usage{}, err
 			}
 			continue
 		}
 
-		totals := l.taskTotals()
-		l.clearTask()
+		totals := l.closeWindow()
 		_ = os.Remove(filepath.Join(l.r.runs.Dir(l.runID()), l.feedbackName()))
 		l.r.refreshPlan(design.Body)
 		if err := r.save(); err != nil {
-			return taskUsageTotals{}, err
+			return Usage{}, err
 		}
 		l.observe(EventApproved, func(event *Event) {
 			event.Detail = fmt.Sprintf("integration round %d", round)

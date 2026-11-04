@@ -2,7 +2,6 @@ package orchestrate
 
 import (
 	"testing"
-	"time"
 
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
@@ -30,7 +29,7 @@ func TestPlanForKeepsEveryPhaseAndTask(t *testing.T) {
 		},
 	}}
 
-	plan := planFor(todo, nil, nil)
+	plan := planFor(todo, nil)
 
 	require.Len(t, plan, 2)
 	assert.Equal(t, 1, plan[0].Number)
@@ -58,25 +57,55 @@ func TestPlanForCopiesSavedTotals(t *testing.T) {
 			Tasks:  []change.Task{{Text: "Serve the row"}},
 		},
 	}}
-	checkpoints := []Checkpoint{
-		{Phase: 1, Task: 1, DurationMS: 62000, CostUSD: 0.25, HasCost: true},
-		{Phase: 1, Task: 2, DurationMS: 1000},
-		{Phase: 9, Task: 3, DurationMS: 9999, CostUSD: 9, HasCost: true},
+	run := &Run{
+		Checkpoints: []Checkpoint{
+			{Name: "task-1", Phase: 1, Task: 1, Usage: Usage{DurationMS: 62000, CostUSD: 0.25, HasCost: true}},
+			{Name: "task-2", Phase: 1, Task: 2, Usage: Usage{DurationMS: 1000}},
+			{Name: "task-99", Phase: 9, Task: 3, Usage: Usage{DurationMS: 9999, CostUSD: 9, HasCost: true}},
+		},
 	}
 
-	plan := planFor(todo, checkpoints, nil)
+	plan := planFor(todo, run)
 
-	assert.Equal(t, 62*time.Second, plan[0].Tasks[0].Duration)
-	assert.InDelta(t, 0.25, plan[0].Tasks[0].CostUSD, 0.0001)
-	assert.True(t, plan[0].Tasks[0].HasCost)
-	assert.Equal(t, time.Second, plan[0].Tasks[1].Duration)
-	assert.False(t, plan[0].Tasks[1].HasCost)
-	assert.Zero(t, plan[1].Tasks[0].Duration, "a checkpoint for another phase does not attach")
+	assert.Equal(t, int64(62000), plan[0].Tasks[0].Usage.DurationMS)
+	assert.InDelta(t, 0.25, plan[0].Tasks[0].Usage.CostUSD, 0.0001)
+	assert.True(t, plan[0].Tasks[0].Usage.HasCost)
+	assert.Equal(t, int64(1000), plan[0].Tasks[1].Usage.DurationMS)
+	assert.False(t, plan[0].Tasks[1].Usage.HasCost)
+	assert.True(t, plan[1].Tasks[0].Usage.Empty(), "a checkpoint for another task does not attach")
+}
+
+func TestPlanForLandedPhaseTaskDoesNotCarryPhaseTotal(t *testing.T) {
+	t.Parallel()
+	todo := &change.Todo{Phases: []change.Phase{
+		{
+			Number: 1,
+			Name:   "Storage",
+			Tasks: []change.Task{
+				{Text: "Add the table", Done: true},
+				{Text: "Docs: reference", Done: true},
+			},
+		},
+	}}
+	run := &Run{
+		Checkpoints: []Checkpoint{
+			{Name: "phase-1", Phase: 1, Task: 2, Usage: Usage{DurationMS: 62000, CostUSD: 0.25, HasCost: true}},
+		},
+	}
+
+	plan := planFor(todo, run)
+
+	require.Len(t, plan, 1)
+	require.Len(t, plan[0].Tasks, 2)
+	assert.Equal(t, int64(62000), plan[0].Usage.DurationMS)
+	assert.InDelta(t, 0.25, plan[0].Usage.CostUSD, 0.0001)
+	assert.True(t, plan[0].Usage.HasCost)
+	assert.True(t, plan[0].Tasks[1].Usage.Empty(), "a landed phase's last task no longer carries the phase total")
 }
 
 func TestPlanForReturnsNilWithoutATodo(t *testing.T) {
 	t.Parallel()
-	assert.Nil(t, planFor(nil, nil, nil))
+	assert.Nil(t, planFor(nil, nil))
 }
 
 func TestPlanForMarksUnlandedLaneTasksDone(t *testing.T) {
@@ -86,14 +115,14 @@ func TestPlanForMarksUnlandedLaneTasksDone(t *testing.T) {
 		{Number: 2, Name: "API", Group: "surfaces", Tasks: []change.Task{{Text: "Serve the row"}}},
 	}}
 	run := &Run{Group: &GroupState{Lanes: []LaneState{
-		{Phase: 1, Checkpoints: []Checkpoint{{Phase: 1, Task: 1, DurationMS: 3000}}},
+		{Phase: 1, Checkpoints: []Checkpoint{{Name: "task-1", Phase: 1, Task: 1, Usage: Usage{DurationMS: 3000}}}},
 		{Phase: 2},
 	}}}
 
-	plan := planFor(todo, nil, run.LaneApproved())
+	plan := planFor(todo, run)
 
 	assert.True(t, plan[0].Tasks[0].Done, "a lane's approved task shows done before it lands")
-	assert.Equal(t, 3*time.Second, plan[0].Tasks[0].Duration)
+	assert.Equal(t, int64(3000), plan[0].Tasks[0].Usage.DurationMS)
 	assert.False(t, plan[1].Tasks[0].Done)
 }
 

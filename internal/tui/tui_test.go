@@ -1112,13 +1112,15 @@ func TestDashboardRendersPhasePlanWithTotals(t *testing.T) {
 			Number: 1,
 			Name:   "Phase 1: Storage",
 			Tasks: []orchestrate.PlanTask{
-				{Text: "Add the table", Done: true, Duration: 5 * time.Minute, CostUSD: 0.12, HasCost: true},
 				{
-					Text:     "Docs: schema",
-					Done:     true,
-					Duration: 5*time.Minute + 2*time.Second,
-					CostUSD:  0.12,
-					HasCost:  true,
+					Text:  "Add the table",
+					Done:  true,
+					Usage: orchestrate.Usage{DurationMS: 5 * 60 * 1000, CostUSD: 0.12, HasCost: true},
+				},
+				{
+					Text:  "Docs: schema",
+					Done:  true,
+					Usage: orchestrate.Usage{DurationMS: (5*60 + 2) * 1000, CostUSD: 0.12, HasCost: true},
 				},
 			},
 		},
@@ -1126,7 +1128,11 @@ func TestDashboardRendersPhasePlanWithTotals(t *testing.T) {
 			Number: 2,
 			Name:   "Phase 2: API",
 			Tasks: []orchestrate.PlanTask{
-				{Text: "Serve the row", Done: true, Duration: 5 * time.Minute, CostUSD: 0.12, HasCost: true},
+				{
+					Text:  "Serve the row",
+					Done:  true,
+					Usage: orchestrate.Usage{DurationMS: 5 * 60 * 1000, CostUSD: 0.12, HasCost: true},
+				},
 				{Text: "Read the reader"},
 				{Text: "Add the tests"},
 			},
@@ -1202,7 +1208,11 @@ func TestDashboardPlanShowsSavedTotalsAfterResume(t *testing.T) {
 			Number: 2,
 			Name:   "Phase 2: API",
 			Tasks: []orchestrate.PlanTask{
-				{Text: "Serve the row", Done: true, Duration: 5 * time.Minute, CostUSD: 0.12, HasCost: true},
+				{
+					Text:  "Serve the row",
+					Done:  true,
+					Usage: orchestrate.Usage{DurationMS: 5 * 60 * 1000, CostUSD: 0.12, HasCost: true},
+				},
 				{Text: "Add the tests"},
 			},
 		},
@@ -1229,6 +1239,58 @@ func TestDashboardPlanShowsSavedTotalsAfterResume(t *testing.T) {
 	assert.Contains(t, view, "✓ complete")
 	assert.Contains(t, view, "$0.12")
 	assert.Contains(t, view, "5m0s", "a resume reads the saved task totals from the plan")
+}
+
+func TestDashboardPlanShowsLandedPhaseTotalsAfterResume(t *testing.T) {
+	t.Parallel()
+	roles := testRoles()
+	plan := []orchestrate.PlanPhase{
+		{
+			Number: 1,
+			Name:   "Phase 1: Storage",
+			Usage:  orchestrate.Usage{DurationMS: 6 * 60 * 1000, CostUSD: 0.35, HasCost: true},
+			Tasks: []orchestrate.PlanTask{
+				{Text: "Add the table", Done: true},
+				{Text: "Docs: schema", Done: true},
+			},
+		},
+		{
+			Number: 2,
+			Name:   "Phase 2: API",
+			Tasks: []orchestrate.PlanTask{
+				{
+					Text:  "Serve the row",
+					Done:  true,
+					Usage: orchestrate.Usage{DurationMS: 4 * 60 * 1000, CostUSD: 0.15, HasCost: true},
+				},
+				{Text: "Add the tests"},
+			},
+		},
+	}
+	model := newDashModel(DashboardOptions{
+		Catalog:   testCatalog(),
+		Change:    "rate-limit-api",
+		Profile:   "careful",
+		Roles:     roles,
+		MaxRounds: 3,
+		Now:       time.Now,
+	})
+	model.width = 120
+	model.apply(orchestrate.Event{
+		Kind:  orchestrate.EventTaskStarted,
+		Phase: 2,
+		Task:  2,
+		Plan:  plan,
+		Roles: roles,
+	})
+
+	view := plain(model.render())
+	assert.Contains(t, view, "Phase 1: Storage")
+	assert.Contains(t, view, "$0.35")
+	assert.Contains(t, view, "6m0s", "a resume shows the landed phase total on the phase line")
+
+	header := plain(model.renderHeader(120))
+	assert.Contains(t, header, "Cost: $0.50", "run cost includes the landed phase spend")
 }
 
 func TestDashboardPlanWindowsLongRuns(t *testing.T) {
@@ -2347,11 +2409,12 @@ func TestDashboardCardsShareHeightAndShowHotkeys(t *testing.T) {
 		Now:       time.Now,
 	})
 	model.agents[0].state = orchestrate.AgentWorking
-	model.agents[0].hasUsage = true
-	model.agents[0].tokensIn = 1000
-	model.agents[0].tokensOut = 200
-	model.agents[0].hasCost = true
-	model.agents[0].cost = 0.02
+	model.agents[0].usage = orchestrate.Usage{
+		InputTokens:  1000,
+		OutputTokens: 200,
+		CostUSD:      0.02,
+		HasCost:      true,
+	}
 
 	worker := model.renderCard(model.agents[0], 40)
 	reviewer := model.renderCard(model.agents[1], 40)

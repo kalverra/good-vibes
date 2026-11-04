@@ -506,7 +506,7 @@ func TestStatusJSON(t *testing.T) {
 
 	var all document
 	require.NoError(t, json.Unmarshal([]byte(h.mustRun("status", "--json")), &all))
-	assert.Equal(t, 1, all.Version)
+	assert.Equal(t, 2, all.Version)
 	assert.Equal(t, h.dir, all.Project)
 	require.Len(t, all.Changes, 1)
 	assert.Equal(t, "rate-limit-api", all.Changes[0].Slug)

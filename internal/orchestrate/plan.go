@@ -1,24 +1,21 @@
 package orchestrate
 
 import (
-	"maps"
-	"time"
-
 	"github.com/kalverra/good-vibes/internal/change"
 )
 
-// planFor builds the display plan from a parsed TODO and the totals saved on
-// completed task checkpoints. Lane checkpoints mark tasks a parallel group has
-// approved but not yet landed in the run design.
-func planFor(todo *change.Todo, checkpoints []Checkpoint, lanes map[int]Checkpoint) []PlanPhase {
+// planFor builds the display plan from a parsed TODO. Each task carries its
+// own task checkpoint's usage, and each phase carries the run's phase rollup,
+// so a landed phase keeps its total. Lane checkpoints mark tasks a parallel
+// group has approved but not yet landed in the run design.
+func planFor(todo *change.Todo, run *Run) []PlanPhase {
 	if todo == nil {
 		return nil
 	}
-	saved := make(map[int]Checkpoint, len(checkpoints)+len(lanes))
-	for _, checkpoint := range checkpoints {
-		saved[checkpoint.Task] = checkpoint
+	var lanes map[int]Checkpoint
+	if run != nil {
+		lanes = run.LaneApproved()
 	}
-	maps.Copy(saved, lanes)
 	plan := make([]PlanPhase, 0, len(todo.Phases))
 	global := 0
 	for _, phase := range todo.Phases {
@@ -26,15 +23,15 @@ func planFor(todo *change.Todo, checkpoints []Checkpoint, lanes map[int]Checkpoi
 			Number: phase.Number,
 			Name:   phase.Name,
 			Tasks:  make([]PlanTask, 0, len(phase.Tasks)),
+			Usage:  run.Usage(PhaseScope(phase.Number)),
 		}
 		for _, task := range phase.Tasks {
 			global++
 			_, laneDone := lanes[global]
-			item := PlanTask{Text: task.Text, Done: task.Done || laneDone}
-			if checkpoint, ok := saved[global]; ok && checkpoint.Phase == phase.Number {
-				item.Duration = time.Duration(checkpoint.DurationMS) * time.Millisecond
-				item.CostUSD = checkpoint.CostUSD
-				item.HasCost = checkpoint.HasCost
+			item := PlanTask{
+				Text:  task.Text,
+				Done:  task.Done || laneDone,
+				Usage: run.Usage(TaskScope(global)),
 			}
 			planned.Tasks = append(planned.Tasks, item)
 		}
@@ -60,9 +57,8 @@ func planPhaseName(plan []PlanPhase, number int) string {
 // setPlan refreshes the plan attached to events.
 func (r *runner) setPlan(todo *change.Todo) {
 	r.mu.Lock()
-	lanes := r.run.LaneApproved()
+	plan := planFor(todo, r.run)
 	r.mu.Unlock()
-	plan := planFor(todo, r.run.Checkpoints, lanes)
 	r.eventMu.Lock()
 	r.plan = plan
 	r.eventMu.Unlock()

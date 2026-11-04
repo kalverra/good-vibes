@@ -1,5 +1,5 @@
 {
-  "version": 1,
+  "version": 2,
   "project": "/project",
   "changes": [
     {
@@ -140,7 +140,6 @@
         "started": "2026-11-02T11:00:00Z",
         "updated": "2026-11-02T11:20:00Z",
         "elapsed_seconds": 1200,
-        "cost_usd": null,
         "worktree": "/project/.good-vibes/worktrees/done-change",
         "branch": "gv/done-change",
         "usage": {
@@ -328,7 +327,6 @@
         "started": "2026-11-02T10:00:00Z",
         "updated": "2026-11-02T10:30:00Z",
         "elapsed_seconds": 1800,
-        "cost_usd": 0.25,
         "worktree": "/project/.good-vibes/worktrees/running-change",
         "branch": "gv/running-change",
         "usage": {
@@ -578,7 +576,6 @@
         "started": "2026-11-02T09:00:00Z",
         "updated": "2026-11-02T09:10:00Z",
         "elapsed_seconds": 600,
-        "cost_usd": 0.4,
         "worktree": "/project/.good-vibes/worktrees/stopped-change",
         "branch": "gv/stopped-change",
         "usage": {

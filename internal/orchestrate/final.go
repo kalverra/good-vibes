@@ -56,7 +56,7 @@ func (r *runner) finalGate(ctx context.Context) error {
 		return err
 	}
 
-	var totals taskUsageTotals
+	var totals Usage
 	var lastVerify gate.Result
 	verifySkipped := commands.Empty()
 	for {
@@ -70,7 +70,7 @@ func (r *runner) finalGate(ctx context.Context) error {
 			}
 		case GateStageFix:
 			roundTotals, err := r.finalFixStep(ctx, todo)
-			totals = addTotals(totals, roundTotals)
+			totals = totals.Add(roundTotals)
 			if err != nil {
 				return err
 			}
@@ -128,22 +128,21 @@ func (r *runner) finalVerifyStep(
 
 // finalFixStep runs one final worker turn against the saved failure or
 // blockers, then sends the gate back to verify.
-func (r *runner) finalFixStep(ctx context.Context, todo *change.Todo) (taskUsageTotals, error) {
+func (r *runner) finalFixStep(ctx context.Context, todo *change.Todo) (Usage, error) {
 	gate := r.run.Gate
 	if gate.Round > r.run.Final.MaxRounds {
-		return taskUsageTotals{}, r.lane().stop(fmt.Sprintf(
+		return Usage{}, r.lane().stop(fmt.Sprintf(
 			"max rounds (%d) reached in the final gate",
 			r.run.Final.MaxRounds,
 		))
 	}
 	if err := r.lane().gateBudgetStop("the final gate"); err != nil {
-		return taskUsageTotals{}, err
+		return Usage{}, err
 	}
 	l := r.lane()
 	l.beginTask()
 	workerErr := l.finalWorkerTurn(ctx, todo, gate.Verify, gate.Blockers, gate.Attempt)
-	totals := l.taskTotals()
-	l.clearTask()
+	totals := l.closeWindow()
 	if workerErr != nil {
 		return totals, workerErr
 	}
@@ -162,7 +161,7 @@ func (r *runner) finalReviewStep(
 	todo *change.Todo,
 	lastVerify gate.Result,
 	verifySkipped bool,
-	totals taskUsageTotals,
+	totals Usage,
 ) error {
 	gate := r.run.Gate
 	if len(r.run.Final.Reviewers) == 0 {
@@ -205,7 +204,7 @@ func gateVerdicts(verdicts []Verdict) []GateVerdict {
 
 // approveFinalGate writes the final checkpoint when a fix round ran, then marks
 // the gate approved.
-func (r *runner) approveFinalGate(todo *change.Todo, totals taskUsageTotals) error {
+func (r *runner) approveFinalGate(todo *change.Todo, totals Usage) error {
 	gate := r.run.Gate
 	if (gate.Verify != "" || gate.Attempt > 1) &&
 		!checkpointNamed(r.run.Checkpoints, "final") {
@@ -411,7 +410,7 @@ func (l *lane) allHandoffs(todo *change.Todo) string {
 
 // saveFinalCheckpoint records the final gate fix as its own checkpoint under
 // the last phase. Its task is zero because no task produced it.
-func (r *runner) saveFinalCheckpoint(todo *change.Todo, totals taskUsageTotals) error {
+func (r *runner) saveFinalCheckpoint(todo *change.Todo, totals Usage) error {
 	last, ok := lastPhaseWithTasks(todo)
 	if !ok {
 		return errors.New("final gate: the design has no phase to file the checkpoint under")
@@ -424,21 +423,16 @@ func (r *runner) saveFinalCheckpoint(todo *change.Todo, totals taskUsageTotals) 
 		return fmt.Errorf("checkpoint final: %w", err)
 	}
 	r.run.Checkpoints = append(r.run.Checkpoints, Checkpoint{
-		Name:            name,
-		Ref:             snapshot.Ref,
-		Commit:          snapshot.Commit,
-		Tree:            snapshot.Tree,
-		Phase:           last.Number,
-		PhaseName:       last.Name,
-		Final:           true,
-		Message:         message,
-		DurationMS:      totals.duration.Milliseconds(),
-		CostUSD:         totals.costUSD,
-		HasCost:         totals.hasCost,
-		InputTokens:     totals.inputTokens,
-		OutputTokens:    totals.outputTokens,
-		CacheReadTokens: totals.cacheReadTokens,
-		At:              r.opts.Now().UTC().Format(time.RFC3339),
+		Name:      name,
+		Ref:       snapshot.Ref,
+		Commit:    snapshot.Commit,
+		Tree:      snapshot.Tree,
+		Phase:     last.Number,
+		PhaseName: last.Name,
+		Final:     true,
+		Message:   message,
+		Usage:     totals,
+		At:        r.opts.Now().UTC().Format(time.RFC3339),
 	})
 	if err := r.lane().materialize(); err != nil {
 		return err

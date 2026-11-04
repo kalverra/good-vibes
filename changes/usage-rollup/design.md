@@ -200,26 +200,26 @@ Two loops stay, on purpose:
 
 ### Phase 1: One usage value in the run record
 
-- [ ] Add `orchestrate.Usage` with `Add`, `Record`, `RecordTurn`, and `Empty` in `internal/orchestrate/usage.go`.
+- [x] Add `orchestrate.Usage` with `Add`, `Record`, `RecordTurn`, and `Empty` in `internal/orchestrate/usage.go`.
       Replace `taskUsageTotals`, `UsageTotals`, `RoleUsage`, `mergeRoles`, and `cloneUsageTotals`. Make
       `Checkpoint.Usage` and `Cursor.InFlight *Usage` the only stored shapes. Keep one open window per task or handoff
       in `Cursor.InFlight`, with its duration set from the window's start time on each save and on close. Cover `Add`
       and the window lifecycle with table tests in `internal/orchestrate/usage_test.go`, and update the state and run
       tests for the new JSON shape.
-- [ ] Replace `laneTotals` with `LaneState.Usage()` and `addTotals` with `Usage.Add` in landing, integration, and the
+- [x] Replace `laneTotals` with `LaneState.Usage()` and `addTotals` with `Usage.Add` in landing, integration, and the
       final gate, so a lane with no reported cost lands with `HasCost` false. Update
       `internal/orchestrate/lane_totals_internal_test.go` to pin the unknown-cost case.
-- [ ] Docs: update the checkpoint and `in_flight` paragraphs under "Handoffs and commits" in
+- [x] Docs: update the checkpoint and `in_flight` paragraphs under "Handoffs and commits" in
       `docs/concepts/orchestrated-runs.md` for the nested `usage` block and the wall-clock window duration, and run
       `good-vibes docs lint`.
 
 ### Phase 2: One rollup for run, phase, lane, and task spend
 
-- [ ] Add `Scope`, `RunScope`, `PhaseScope`, `LaneScope`, `TaskScope`, and `Run.Usage` in
+- [x] Add `Scope`, `RunScope`, `PhaseScope`, `LaneScope`, `TaskScope`, and `Run.Usage` in
       `internal/orchestrate/rollup.go`, with `unlandedLanes` as the only `Group.Lanes[Landed:]` slice and
       `taskCheckpointName` as the only task checkpoint name. Move `Run.LaneApproved` onto `unlandedLanes`. Add the table
       tests from Verification in `internal/orchestrate/rollup_test.go`.
-- [ ] Make `writeSummaryTotals` and `summaryPhaseTotals` read `Run.Usage`, so a summary counts unlanded lanes and
+- [x] Make `writeSummaryTotals` and `summaryPhaseTotals` read `Run.Usage`, so a summary counts unlanded lanes and
       in-flight windows the same way as the rollup. Update `internal/orchestrate/summary_test.go` and the "Run summary"
       section of `docs/concepts/orchestrated-runs.md`.
 
@@ -227,19 +227,19 @@ Two loops stay, on purpose:
 
 Parallel: surfaces
 
-- [ ] Replace `scopeUsage`, `runUsage`, `phaseUsage`, `laneUsage`, `runCost`, and `roleUsagePointer` in
+- [x] Replace `scopeUsage`, `runUsage`, `phaseUsage`, `laneUsage`, `runCost`, and `roleUsagePointer` in
       `internal/feed/feed.go` with `Run.Usage` and one `wireUsage` converter. Remove `Run.CostUSD`, set `feed.Version`
       and `FEED_VERSION` in `internal/herdr/mod/feed.js` to 2, and make `runCostValue` in `internal/herdr/mod/panel.js`
       read `run.usage` only. Regenerate `internal/feed/testdata/document.golden.json` and assert in
       `internal/feed/feed_test.go` that run, phase, lane, and role usage equal the rollup for the golden project.
-- [ ] Docs: update the `status --json` section of `docs/reference/commands.md` (drop `cost_usd` on the run, version 2,
+- [x] Docs: update the `status --json` section of `docs/reference/commands.md` (drop `cost_usd` on the run, version 2,
       one live run cost) and the telemetry paragraphs in `docs/guides/herdr.md`, and run `good-vibes docs lint`.
 
 ### Phase 4: Dashboard reads one usage shape
 
 Parallel: surfaces
 
-- [ ] Fill `PlanTask.Usage` from `Run.Usage(TaskScope(n))` in `internal/orchestrate/plan.go`, dropping `Duration`,
+- [x] Fill `PlanTask.Usage` from `Run.Usage(TaskScope(n))` in `internal/orchestrate/plan.go`, dropping `Duration`,
       `CostUSD`, and `HasCost`. Make `taskStat` and `agentCard` in `internal/tui` hold an `orchestrate.Usage` fed by
       `Record`, and add values with `Usage.Add` in `runCost` and `phaseTotals`. Update
       `internal/orchestrate/plan_test.go` to show a landed phase's last task no longer carries the phase total, and

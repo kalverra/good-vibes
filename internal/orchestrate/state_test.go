@@ -71,8 +71,10 @@ func TestRunRoundTrip(t *testing.T) {
 	}}
 	run.Checkpoints = append(run.Checkpoints, orchestrate.Checkpoint{
 		Name: "task-3", Ref: "refs/good-vibes/rate-limit-api/task-3", Task: 3, Phase: 2,
-		DurationMS: 302000, CostUSD: 0.42, HasCost: true,
-		InputTokens: 1200, OutputTokens: 340, CacheReadTokens: 900,
+		Usage: orchestrate.Usage{
+			DurationMS: 302000, CostUSD: 0.42, HasCost: true,
+			InputTokens: 1200, OutputTokens: 340, CacheReadTokens: 900,
+		},
 	})
 	require.NoError(t, store.Save(run))
 
@@ -86,12 +88,12 @@ func TestRunRoundTrip(t *testing.T) {
 	assert.Equal(t, "top", loaded.Roster[0].Reviewers[0].Tier)
 	require.Len(t, loaded.Checkpoints, 1)
 	assert.Equal(t, "task-3", loaded.Checkpoints[0].Name)
-	assert.Equal(t, int64(302000), loaded.Checkpoints[0].DurationMS)
-	assert.InDelta(t, 0.42, loaded.Checkpoints[0].CostUSD, 0.0001)
-	assert.True(t, loaded.Checkpoints[0].HasCost)
-	assert.Equal(t, 1200, loaded.Checkpoints[0].InputTokens)
-	assert.Equal(t, 340, loaded.Checkpoints[0].OutputTokens)
-	assert.Equal(t, 900, loaded.Checkpoints[0].CacheReadTokens)
+	assert.Equal(t, int64(302000), loaded.Checkpoints[0].Usage.DurationMS)
+	assert.InDelta(t, 0.42, loaded.Checkpoints[0].Usage.CostUSD, 0.0001)
+	assert.True(t, loaded.Checkpoints[0].Usage.HasCost)
+	assert.Equal(t, 1200, loaded.Checkpoints[0].Usage.InputTokens)
+	assert.Equal(t, 340, loaded.Checkpoints[0].Usage.OutputTokens)
+	assert.Equal(t, 900, loaded.Checkpoints[0].Usage.CacheReadTokens)
 	assert.Equal(t, "2026-10-28T12:00:00Z", loaded.Updated)
 }
 
@@ -243,7 +245,9 @@ func TestCheckpointTokensRoundTrip(t *testing.T) {
 	require.NoError(t, err)
 	run.Checkpoints = []orchestrate.Checkpoint{{
 		Name: "task-1", Task: 1, Phase: 1,
-		InputTokens: 1200, OutputTokens: 340, CacheReadTokens: 900,
+		Usage: orchestrate.Usage{
+			InputTokens: 1200, OutputTokens: 340, CacheReadTokens: 900,
+		},
 	}}
 	require.NoError(t, store.Save(run))
 
@@ -251,10 +255,10 @@ func TestCheckpointTokensRoundTrip(t *testing.T) {
 	require.NoError(t, err)
 	require.Len(t, loaded.Checkpoints, 1)
 	checkpoint := loaded.Checkpoints[0]
-	assert.False(t, checkpoint.HasCost, "a harness that reports no USD cost still keeps its tokens")
-	assert.Equal(t, 1200, checkpoint.InputTokens)
-	assert.Equal(t, 340, checkpoint.OutputTokens)
-	assert.Equal(t, 900, checkpoint.CacheReadTokens)
+	assert.False(t, checkpoint.Usage.HasCost, "a harness that reports no USD cost still keeps its tokens")
+	assert.Equal(t, 1200, checkpoint.Usage.InputTokens)
+	assert.Equal(t, 340, checkpoint.Usage.OutputTokens)
+	assert.Equal(t, 900, checkpoint.Usage.CacheReadTokens)
 }
 
 func TestCheckpointTokensUseSchemaNamesAndOmitEmpty(t *testing.T) {
@@ -267,7 +271,9 @@ func TestCheckpointTokensUseSchemaNamesAndOmitEmpty(t *testing.T) {
 		{Name: "task-1", Task: 1, Phase: 1},
 		{
 			Name: "task-2", Task: 2, Phase: 1,
-			InputTokens: 1200, OutputTokens: 340, CacheReadTokens: 900,
+			Usage: orchestrate.Usage{
+				InputTokens: 1200, OutputTokens: 340, CacheReadTokens: 900,
+			},
 		},
 	}
 	require.NoError(t, store.Save(run))
@@ -275,17 +281,19 @@ func TestCheckpointTokensUseSchemaNamesAndOmitEmpty(t *testing.T) {
 	content, err := os.ReadFile(store.Path(run.ID))
 	require.NoError(t, err)
 	var state struct {
-		Checkpoints []map[string]any `json:"checkpoints"`
+		Checkpoints []struct {
+			Usage map[string]any `json:"usage"`
+		} `json:"checkpoints"`
 	}
 	require.NoError(t, json.Unmarshal(content, &state))
 	require.Len(t, state.Checkpoints, 2)
 
-	withTokens := state.Checkpoints[1]
+	withTokens := state.Checkpoints[1].Usage
 	assert.InDelta(t, 1200, withTokens["input_tokens"], 0)
 	assert.InDelta(t, 340, withTokens["output_tokens"], 0)
 	assert.InDelta(t, 900, withTokens["cache_read_tokens"], 0)
 
-	withoutTokens := state.Checkpoints[0]
+	withoutTokens := state.Checkpoints[0].Usage
 	for _, key := range []string{"input_tokens", "output_tokens", "cache_read_tokens"} {
 		_, ok := withoutTokens[key]
 		assert.False(t, ok, "%s is left out when the harness reported no tokens", key)

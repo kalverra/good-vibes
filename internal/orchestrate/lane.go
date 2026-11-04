@@ -59,11 +59,8 @@ type lane struct {
 
 	// taskMu guards the active task's and handoff turn's usage, which reviewer
 	// turns update in parallel.
-	taskMu       sync.Mutex
-	taskStarted  time.Time
-	taskUsage    taskUsageTotals
-	handingOff   bool
-	handoffUsage taskUsageTotals
+	taskMu        sync.Mutex
+	windowStarted time.Time
 }
 
 // lane returns the run's single lane. A run without a parallel group works one
@@ -187,13 +184,84 @@ func (l *lane) reviewerAdapters() []harness.Adapter {
 	return l.r.reviewers
 }
 
+// snapshotInFlight updates the open window's duration to the wall-clock time
+// since start.
+func (l *lane) snapshotInFlight() {
+	l.taskMu.Lock()
+	defer l.taskMu.Unlock()
+	if l.cur() != nil && l.cur().InFlight != nil && !l.windowStarted.IsZero() {
+		l.cur().InFlight.DurationMS = max(l.r.opts.Now().Sub(l.windowStarted), 0).Milliseconds()
+	}
+}
+
 // save persists this lane's state. A sequential lane saves the run record; a
 // group lane copies its state into the group's lane list first.
 func (l *lane) save() error {
+	l.snapshotInFlight()
 	if !l.groupLane() {
 		return l.r.save()
 	}
 	return l.r.saveLane(l)
+}
+
+// beginTask starts an in-flight usage window for one task.
+func (l *lane) beginTask() {
+	l.taskMu.Lock()
+	defer l.taskMu.Unlock()
+	l.windowStarted = l.r.opts.Now()
+	l.cur().InFlight = &Usage{}
+}
+
+// beginHandoff starts an in-flight usage window for the end-of-phase handoff turn.
+func (l *lane) beginHandoff() {
+	l.taskMu.Lock()
+	defer l.taskMu.Unlock()
+	l.windowStarted = l.r.opts.Now()
+	l.cur().InFlight = &Usage{}
+}
+
+// closeWindow closes the active task or handoff window, sets its duration from
+// the start time, clears InFlight, and returns the closed usage.
+func (l *lane) closeWindow() Usage {
+	l.taskMu.Lock()
+	defer l.taskMu.Unlock()
+	inFlight := l.cur().InFlight
+	if inFlight == nil {
+		return Usage{}
+	}
+	if !l.windowStarted.IsZero() {
+		inFlight.DurationMS = max(l.r.opts.Now().Sub(l.windowStarted), 0).Milliseconds()
+	}
+	closed := *inFlight
+	l.cur().InFlight = nil
+	l.windowStarted = time.Time{}
+	return closed
+}
+
+// clearTask clears any active in-flight window without saving it.
+func (l *lane) clearTask() {
+	l.taskMu.Lock()
+	defer l.taskMu.Unlock()
+	l.windowStarted = time.Time{}
+	l.cur().InFlight = nil
+}
+
+// addRoleUsage folds one harness usage delta into the active window.
+func (l *lane) addRoleUsage(role string, usage harness.Usage) {
+	l.taskMu.Lock()
+	defer l.taskMu.Unlock()
+	if inFlight := l.cur().InFlight; inFlight != nil {
+		inFlight.Record(role, usage)
+	}
+}
+
+// addRoleDuration records one turn's wall-clock time against its role.
+func (l *lane) addRoleDuration(role string, duration time.Duration) {
+	l.taskMu.Lock()
+	defer l.taskMu.Unlock()
+	if inFlight := l.cur().InFlight; inFlight != nil {
+		inFlight.RecordTurn(role, duration)
+	}
 }
 
 // agentRole names a role's Herdr agent. A group lane adds its phase so two
@@ -578,29 +646,24 @@ func (l *lane) approve(
 		return err
 	}
 
-	ref := l.checkpointRef(fmt.Sprintf("task-%d", global))
+	name := taskCheckpointName(global)
+	ref := l.checkpointRef(name)
 	snapshot, err := l.worktree.Snapshot(ref, task.Text)
 	if err != nil {
 		return fmt.Errorf("checkpoint task %d: %w", global, err)
 	}
-	totals := l.taskTotals()
+	usage := l.closeWindow()
 	l.cur().Checkpoints = append(l.cur().Checkpoints, Checkpoint{
-		Name:            fmt.Sprintf("task-%d", global),
-		Ref:             snapshot.Ref,
-		Commit:          snapshot.Commit,
-		Tree:            snapshot.Tree,
-		Phase:           phase.Number,
-		PhaseName:       phase.Name,
-		Task:            global,
-		Message:         task.Text,
-		DurationMS:      totals.duration.Milliseconds(),
-		CostUSD:         totals.costUSD,
-		HasCost:         totals.hasCost,
-		InputTokens:     totals.inputTokens,
-		OutputTokens:    totals.outputTokens,
-		CacheReadTokens: totals.cacheReadTokens,
-		Roles:           l.inFlightRoles(),
-		At:              l.r.opts.Now().UTC().Format(time.RFC3339),
+		Name:      name,
+		Ref:       snapshot.Ref,
+		Commit:    snapshot.Commit,
+		Tree:      snapshot.Tree,
+		Phase:     phase.Number,
+		PhaseName: phase.Name,
+		Task:      global,
+		Message:   task.Text,
+		Usage:     usage,
+		At:        l.r.opts.Now().UTC().Format(time.RFC3339),
 	})
 	for _, verdict := range verdicts {
 		for _, nit := range verdict.Nits {
@@ -622,7 +685,6 @@ func (l *lane) approve(
 	// Refresh after the save so a group lane's new checkpoint is in the run
 	// record the plan reads.
 	l.refreshPlan(body)
-	l.clearTask()
 	l.r.report("approved task %d: %s (%s)", global, task.Text, snapshot.Ref)
 	l.observe(EventApproved, func(event *Event) {
 		event.Detail = snapshot.Ref
@@ -807,23 +869,17 @@ func (l *lane) checkpointPhaseFix(phase change.Phase) error {
 	if err != nil {
 		return fmt.Errorf("checkpoint %s: %w", name, err)
 	}
-	totals := l.taskTotals()
+	usage := l.closeWindow()
 	l.cur().Checkpoints = append(l.cur().Checkpoints, Checkpoint{
-		Name:            name,
-		Ref:             snapshot.Ref,
-		Commit:          snapshot.Commit,
-		Tree:            snapshot.Tree,
-		Phase:           phase.Number,
-		PhaseName:       phase.Name,
-		Message:         message,
-		DurationMS:      totals.duration.Milliseconds(),
-		CostUSD:         totals.costUSD,
-		HasCost:         totals.hasCost,
-		InputTokens:     totals.inputTokens,
-		OutputTokens:    totals.outputTokens,
-		CacheReadTokens: totals.cacheReadTokens,
-		Roles:           l.inFlightRoles(),
-		At:              l.r.opts.Now().UTC().Format(time.RFC3339),
+		Name:      name,
+		Ref:       snapshot.Ref,
+		Commit:    snapshot.Commit,
+		Tree:      snapshot.Tree,
+		Phase:     phase.Number,
+		PhaseName: phase.Name,
+		Message:   message,
+		Usage:     usage,
+		At:        l.r.opts.Now().UTC().Format(time.RFC3339),
 	})
 	return l.materialize()
 }
@@ -890,9 +946,7 @@ func (l *lane) endPhase(ctx context.Context, phase change.Phase) error {
 	// and lands on the phase's final checkpoint below.
 	l.beginHandoff()
 	workerErr := l.runWorker(ctx, prompt, fmt.Sprintf("handoff-p%d.log", phase.Number))
-	handoffUsage := l.handoffTotals()
-	handoffRoles := l.inFlightRoles()
-	l.clearHandoff()
+	handoffUsage := l.closeWindow()
 	if workerErr != nil {
 		return workerErr
 	}
@@ -939,7 +993,7 @@ func (l *lane) endPhase(ctx context.Context, phase change.Phase) error {
 			}
 		}
 	}
-	if err := l.checkpointHandoff(phase, handoffUsage, handoffRoles); err != nil {
+	if err := l.checkpointHandoff(phase, handoffUsage); err != nil {
 		return err
 	}
 	if err := l.save(); err != nil {
@@ -987,8 +1041,7 @@ func (l *lane) phaseFiles(phase change.Phase) ([]string, error) {
 // phase's handoff stays only in the worktree.
 func (l *lane) checkpointHandoff(
 	phase change.Phase,
-	handoff taskUsageTotals,
-	roles map[string]RoleUsage,
+	handoff Usage,
 ) error {
 	checkpoints := l.cur().Checkpoints
 	if len(checkpoints) == 0 {
@@ -1000,12 +1053,7 @@ func (l *lane) checkpointHandoff(
 	}
 	// The checkpoint covers every task in the phase plus the handoff turn, so
 	// its cost and token counts stay a real slice of run spend.
-	last.CostUSD += handoff.costUSD
-	last.HasCost = last.HasCost || handoff.hasCost
-	last.InputTokens += handoff.inputTokens
-	last.OutputTokens += handoff.outputTokens
-	last.CacheReadTokens += handoff.cacheReadTokens
-	last.Roles = mergeRoles(last.Roles, roles)
+	last.Usage = last.Usage.Add(handoff)
 	snapshot, err := l.worktree.Snapshot(last.Ref, last.Message)
 	if err != nil {
 		return fmt.Errorf("checkpoint phase %d handoff: %w", phase.Number, err)
