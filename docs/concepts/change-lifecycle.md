@@ -52,6 +52,12 @@ Entries keep their order, and a change can edit the list by hand at any point. `
 error for an invalid slug, a duplicate, a change that depends on itself, a missing or rejected change, and a cycle such
 as `a -> b -> a`. An open dependency that resolves is waiting, not a finding.
 
+`good-vibes implement` refuses a change with an unmet dependency before the start screen, a resume picker, a session,
+or an orchestrated run begins. The error names each dependency and its state, such as `a (designed)`, and points at
+`depends_on` as the override. A dependency is met when it reaches `done` or `good-vibes done` writes its ADR. The gate
+reads the main checkout, not a run worktree, so closing a dependency on main unblocks a resume even though the worktree
+still holds the old copy. `--print` never stops: it adds a `waits on: a (designed)` line to the plan and writes nothing.
+
 ## Steps
 
 1. **Propose.** `good-vibes propose <slug>` writes the template. Fill in Context, Goals and non-goals, and Decision.

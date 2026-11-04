@@ -115,7 +115,10 @@ good-vibes implement rate-limit-api --style orchestrated --print`,
 				if flags.resume || loaded.Config.Implement.Style == config.StyleOrchestrated {
 					return c.printRunPlan(loaded.Config, dir, slug, flags)
 				}
-				return c.printPrompt(store, loaded.Config, slug, flags)
+				return c.printPrompt(store, loaded.Config, dir, slug, flags)
+			}
+			if err := implement.CheckDependencies(dir, loaded.Config, slug); err != nil {
+				return err
 			}
 			if flags.resume {
 				c.maybeOfferHerdrSetup(&loaded.Config)
@@ -669,7 +672,7 @@ func startChoices(
 func (c *command) printPrompt(
 	store *change.Store,
 	cfg config.Config,
-	slug string,
+	dir, slug string,
 	flags implementFlags,
 ) error {
 	plan, err := implement.Prepare(store, cfg, slug, flags.harness)
@@ -679,7 +682,24 @@ func (c *command) printPrompt(
 	if _, err := c.app.Harnesses(plan.Harness, harnessOptions(cfg, plan.Harness)); err != nil {
 		return err
 	}
+	if err := c.writeDependencyWait(cfg, dir, slug); err != nil {
+		return err
+	}
 	writef(c.app.Stdout, "%s\n", plan.Prompt)
+	return nil
+}
+
+// writeDependencyWait prints one waits-on line per unfinished dependency. A
+// print changes nothing, so it adds a note instead of stopping like a run
+// does.
+func (c *command) writeDependencyWait(cfg config.Config, dir, slug string) error {
+	unmet, err := implement.UnmetDependencies(dir, cfg, slug)
+	if err != nil {
+		return err
+	}
+	for _, dep := range unmet {
+		writef(c.app.Stdout, "waits on: %s (%s)\n", dep.Slug, implement.DependencyState(dep))
+	}
 	return nil
 }
 
@@ -952,6 +972,9 @@ func (c *command) printRunPlan(
 		if run.Status == orchestrate.Done {
 			return fmt.Errorf("run %s for %q is done", run.ID, slug)
 		}
+		if err := c.writeDependencyWait(cfg, dir, slug); err != nil {
+			return err
+		}
 		writef(c.app.Stdout, "resume %s: %s on %s, phase %d task %d round %d\n",
 			run.ID, run.Profile, run.Branch, run.Phase, run.Task, run.Round)
 		if run.Roles != nil {
@@ -979,6 +1002,9 @@ func (c *command) printRunPlan(
 	}
 	_, _, _, todo, err := implement.Validate(change.NewStore(cfg.ChangesDir(dir)), cfg, slug)
 	if err != nil {
+		return err
+	}
+	if err := c.writeDependencyWait(cfg, dir, slug); err != nil {
 		return err
 	}
 	if cfg.Implement.Profile != "" {

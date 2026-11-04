@@ -180,7 +180,7 @@ the diff.
 
 ### Phase 2: Stop implement on unmet dependencies
 
-- [ ] Add `implement.CheckDependencies` and call it from `good-vibes implement` before the start screen, resume picker,
+- [x] Add `implement.CheckDependencies` and call it from `good-vibes implement` before the start screen, resume picker,
       session path, or run, and from `orchestrate.Start` before the new-run and resume branches. Make `--print` print a
       `waits on:` line instead of stopping. Add the new-run, session, after-close, resume, `--print`, and direct `Start`
       tests from Verification. Describe the gate in `docs/concepts/change-lifecycle.md` and the `implement` entry in

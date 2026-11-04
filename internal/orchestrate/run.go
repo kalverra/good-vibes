@@ -97,6 +97,11 @@ func Start(ctx context.Context, opts Options) (*Run, error) {
 	if _, err := repo.Head(); err != nil {
 		return nil, fmt.Errorf("%w: create a commit before an orchestrated run", gitx.ErrNoCommits)
 	}
+	// Read dependencies from the main tree before either branch starts, so a
+	// library caller and a resume hit the same gate as the CLI.
+	if err := implement.CheckDependencies(opts.ProjectDir, opts.Config, opts.Slug); err != nil {
+		return nil, err
+	}
 
 	runs := NewStore(opts.ProjectDir)
 	runs.Now = opts.Now
