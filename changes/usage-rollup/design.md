@@ -227,7 +227,7 @@ Two loops stay, on purpose:
 
 Parallel: surfaces
 
-- [ ] Replace `scopeUsage`, `runUsage`, `phaseUsage`, `laneUsage`, `runCost`, and `roleUsagePointer` in
+- [x] Replace `scopeUsage`, `runUsage`, `phaseUsage`, `laneUsage`, `runCost`, and `roleUsagePointer` in
       `internal/feed/feed.go` with `Run.Usage` and one `wireUsage` converter. Remove `Run.CostUSD`, set `feed.Version`
       and `FEED_VERSION` in `internal/herdr/mod/feed.js` to 2, and make `runCostValue` in `internal/herdr/mod/panel.js`
       read `run.usage` only. Regenerate `internal/feed/testdata/document.golden.json` and assert in

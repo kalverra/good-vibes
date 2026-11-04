@@ -1180,13 +1180,11 @@ function rounded(value) {
   return String(Math.round(value * 10) / 10);
 }
 
-// runCostValue prefers live usage spend and falls back to the checkpoint-only
-// cost an older feed carries.
+// runCostValue reads the run's spend from its usage block.
 function runCostValue(run) {
   const usage = run?.usage ?? {};
   const live = Number(usage.cost_usd) || 0;
   if (usage.has_cost || live > 0) return live;
-  if (run?.cost_usd != null) return Number(run.cost_usd) || 0;
   return null;
 }
 

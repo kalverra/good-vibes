@@ -20,7 +20,7 @@ import (
 
 // Version is the feed schema version. It bumps on any breaking change, and the
 // panel refuses a version it does not know.
-const Version = 1
+const Version = 2
 
 // Document is one reading of a project.
 type Document struct {
@@ -102,10 +102,8 @@ type Run struct {
 	Started        string  `json:"started"`
 	Updated        string  `json:"updated"`
 	ElapsedSeconds int64   `json:"elapsed_seconds"`
-	// CostUSD is null when no harness reported spend.
-	CostUSD  *float64 `json:"cost_usd"`
-	Worktree string   `json:"worktree"`
-	Branch   string   `json:"branch"`
+	Worktree       string  `json:"worktree"`
+	Branch         string  `json:"branch"`
 	// Usage is the run's active time, spend, and tokens across landed
 	// checkpoints, unlanded lane checkpoints, and open in-flight windows.
 	Usage Usage `json:"usage"`
@@ -455,12 +453,16 @@ func buildRun(
 	if err != nil {
 		return nil, phases, err
 	}
-	total := runUsage(run)
+	runUsage := run.Usage(orchestrate.RunScope())
 	for i := range phases {
 		phase := &phases[i]
-		rollup := phaseUsage(run, phase.Number)
-		phase.Usage = rollup.pointer()
-		phase.Roles = withRoleUsage(phaseRoleEntries(cfg, run, phase.Number), rollup.roles)
+		phaseUsage := run.Usage(orchestrate.PhaseScope(phase.Number))
+		phase.Usage = wireUsage(phaseUsage)
+		phase.Roles = withRoleUsage(phaseRoleEntries(cfg, run, phase.Number), phaseUsage.Roles)
+	}
+	var runWire Usage
+	if wire := wireUsage(runUsage); wire != nil {
+		runWire = *wire
 	}
 	entry := &Run{
 		ID:             run.ID,
@@ -480,12 +482,11 @@ func buildRun(
 		Started:        run.Started,
 		Updated:        run.Updated,
 		ElapsedSeconds: elapsedSeconds(run),
-		CostUSD:        runCost(run),
 		Worktree:       run.Worktree,
 		Branch:         run.Branch,
-		Usage:          total.value(),
+		Usage:          runWire,
 		Resume:         fmt.Sprintf("good-vibes implement %s --run %s", slug, run.ID),
-		Roles:          withRoleUsage(roles(cfg, run), total.roles),
+		Roles:          withRoleUsage(roles(cfg, run), runUsage.Roles),
 		Lanes:          buildLanes(cfg, run, snapshot, phases),
 	}
 	if run.Terminal != "" {
@@ -518,7 +519,7 @@ func buildLanes(
 		progress[phase.Number] = phase
 	}
 	for i, saved := range run.Group.Lanes {
-		rollup := laneUsage(saved)
+		laneUsage := run.Usage(orchestrate.LaneScope(i))
 		lane := Lane{
 			Number:         i + 1,
 			Team:           fmt.Sprintf("p%d", saved.Phase),
@@ -533,8 +534,8 @@ func buildLanes(
 			Verify:         saved.Verify,
 			Pending:        saved.Pending,
 			Landed:         i < run.Group.Landed,
-			Usage:          rollup.pointer(),
-			Roles:          withRoleUsage(phaseRoleEntries(cfg, run, saved.Phase), rollup.roles),
+			Usage:          wireUsage(laneUsage),
+			Roles:          withRoleUsage(phaseRoleEntries(cfg, run, saved.Phase), laneUsage.Roles),
 		}
 		if seen, ok := watched[saved.Phase]; ok {
 			lane.PhaseName = seen.PhaseName
@@ -560,165 +561,20 @@ func buildLanes(
 	return lanes
 }
 
-// scopeUsage sums checkpoints and in-flight windows for one scope. It keeps
-// milliseconds until the end so many short turns do not lose time to per-item
-// truncation.
-type scopeUsage struct {
-	durationMS int64
-	usage      Usage
-	roles      map[string]orchestrate.Usage
-}
-
-// addCheckpoint adds one completed task or phase checkpoint.
-func (s *scopeUsage) addCheckpoint(checkpoint orchestrate.Checkpoint) {
-	s.addWindow(
-		checkpoint.Usage.DurationMS,
-		checkpoint.Usage.CostUSD,
-		checkpoint.Usage.HasCost,
-		checkpoint.Usage.InputTokens,
-		checkpoint.Usage.OutputTokens,
-		checkpoint.Usage.CacheReadTokens,
-	)
-	for name, role := range checkpoint.Usage.Roles {
-		s.addRole(name, role)
-	}
-}
-
-// addInFlight adds one open task or handoff window.
-func (s *scopeUsage) addInFlight(totals *orchestrate.Usage) {
-	if totals == nil {
-		return
-	}
-	s.addWindow(
-		totals.DurationMS,
-		totals.CostUSD,
-		totals.HasCost,
-		totals.InputTokens,
-		totals.OutputTokens,
-		totals.CacheReadTokens,
-	)
-	for name, role := range totals.Roles {
-		s.addRole(name, role)
-	}
-}
-
-// addWindow adds one usage window's totals.
-func (s *scopeUsage) addWindow(ms int64, cost float64, hasCost bool, in, out, cache int) {
-	s.durationMS += ms
-	if hasCost {
-		s.usage.CostUSD += cost
-		s.usage.HasCost = true
-	}
-	s.usage.InputTokens += in
-	s.usage.OutputTokens += out
-	s.usage.CacheReadTokens += cache
-}
-
-// addRole adds one role's share of a window.
-func (s *scopeUsage) addRole(name string, role orchestrate.Usage) {
-	if name == "" {
-		return
-	}
-	if s.roles == nil {
-		s.roles = make(map[string]orchestrate.Usage)
-	}
-	current := s.roles[name]
-	current.DurationMS += role.DurationMS
-	current.CostUSD += role.CostUSD
-	current.HasCost = current.HasCost || role.HasCost
-	current.InputTokens += role.InputTokens
-	current.OutputTokens += role.OutputTokens
-	current.CacheReadTokens += role.CacheReadTokens
-	s.roles[name] = current
-}
-
-// value returns the accumulated usage with milliseconds converted to seconds.
-func (s *scopeUsage) value() Usage {
-	usage := s.usage
-	usage.DurationSeconds = s.durationMS / 1000
-	return usage
-}
-
-// pointer returns the accumulated usage, or nil when every field is zero.
-func (s *scopeUsage) pointer() *Usage {
-	usage := s.value()
-	if usage.empty() {
+// wireUsage converts an orchestrate.Usage to a feed wire block. It returns nil
+// when the usage is empty.
+func wireUsage(u orchestrate.Usage) *Usage {
+	if u.Empty() {
 		return nil
 	}
-	return &usage
-}
-
-// empty reports whether a usage block has nothing to show.
-func (u Usage) empty() bool {
-	return u.DurationSeconds == 0 &&
-		u.CostUSD == 0 &&
-		!u.HasCost &&
-		u.InputTokens == 0 &&
-		u.OutputTokens == 0 &&
-		u.CacheReadTokens == 0
-}
-
-// runUsage sums landed checkpoints, unlanded lane checkpoints, and every open
-// in-flight window. A landed lane is already folded into run.Checkpoints, so
-// its source checkpoints are skipped to avoid counting them twice.
-func runUsage(run *orchestrate.Run) scopeUsage {
-	var total scopeUsage
-	for _, checkpoint := range run.Checkpoints {
-		total.addCheckpoint(checkpoint)
+	return &Usage{
+		DurationSeconds: u.DurationMS / 1000,
+		CostUSD:         u.CostUSD,
+		HasCost:         u.HasCost,
+		InputTokens:     u.InputTokens,
+		OutputTokens:    u.OutputTokens,
+		CacheReadTokens: u.CacheReadTokens,
 	}
-	if run.Group == nil {
-		total.addInFlight(run.InFlight)
-		return total
-	}
-	for i := run.Group.Landed; i < len(run.Group.Lanes); i++ {
-		lane := run.Group.Lanes[i]
-		for _, checkpoint := range lane.Checkpoints {
-			total.addCheckpoint(checkpoint)
-		}
-	}
-	for _, lane := range run.Group.Lanes {
-		total.addInFlight(lane.InFlight)
-	}
-	return total
-}
-
-// phaseUsage sums the checkpoints and in-flight window that belong to one
-// phase.
-func phaseUsage(run *orchestrate.Run, phase int) scopeUsage {
-	var total scopeUsage
-	for _, checkpoint := range run.Checkpoints {
-		if checkpoint.Phase == phase {
-			total.addCheckpoint(checkpoint)
-		}
-	}
-	if run.Group == nil {
-		if run.Phase == phase {
-			total.addInFlight(run.InFlight)
-		}
-		return total
-	}
-	for i := run.Group.Landed; i < len(run.Group.Lanes); i++ {
-		lane := run.Group.Lanes[i]
-		for _, checkpoint := range lane.Checkpoints {
-			if checkpoint.Phase == phase {
-				total.addCheckpoint(checkpoint)
-			}
-		}
-		if lane.Phase == phase {
-			total.addInFlight(lane.InFlight)
-		}
-	}
-	return total
-}
-
-// laneUsage sums one lane's own checkpoints and its open window.
-func laneUsage(saved orchestrate.LaneState) scopeUsage {
-	var total scopeUsage
-	for _, checkpoint := range saved.Checkpoints {
-		total.addCheckpoint(checkpoint)
-	}
-	total.addInFlight(saved.InFlight)
-	return total
 }
 
 // withRoleUsage attaches the matching usage block to each lineup entry.
@@ -726,7 +582,7 @@ func withRoleUsage(entries []Role, usage map[string]orchestrate.Usage) []Role {
 	out := make([]Role, 0, len(entries))
 	for _, entry := range entries {
 		if role, ok := usage[entry.Role]; ok {
-			entry.Usage = roleUsagePointer(role)
+			entry.Usage = wireUsage(role)
 		}
 		out = append(out, entry)
 	}
@@ -757,22 +613,6 @@ func laneTeam(run *orchestrate.Run, phase int) string {
 		}
 	}
 	return ""
-}
-
-// roleUsagePointer converts a saved role total to a feed usage block.
-func roleUsagePointer(role orchestrate.Usage) *Usage {
-	usage := Usage{
-		DurationSeconds: role.DurationMS / 1000,
-		CostUSD:         role.CostUSD,
-		HasCost:         role.HasCost,
-		InputTokens:     role.InputTokens,
-		OutputTokens:    role.OutputTokens,
-		CacheReadTokens: role.CacheReadTokens,
-	}
-	if usage.empty() {
-		return nil
-	}
-	return &usage
 }
 
 // reviewFromWatch converts a watched verdict to a feed verdict.
@@ -864,33 +704,6 @@ func roleEntries(cfg config.Config, lineup orchestrate.Roles, team string) []Rol
 // modelName resolves a role's exact model or its harness tier.
 func modelName(cfg config.Config, role orchestrate.Role) string {
 	return role.ModelFor(cfg.Harness[role.Harness].Tiers)
-}
-
-// runCost adds every approved task's spend. A landed lane's cost is already in
-// the run's checkpoints, so only unlanded lanes are added.
-func runCost(run *orchestrate.Run) *float64 {
-	var total float64
-	reported := false
-	for _, checkpoint := range run.Checkpoints {
-		if checkpoint.Usage.HasCost {
-			total += checkpoint.Usage.CostUSD
-			reported = true
-		}
-	}
-	if run.Group != nil {
-		for i := run.Group.Landed; i < len(run.Group.Lanes); i++ {
-			for _, checkpoint := range run.Group.Lanes[i].Checkpoints {
-				if checkpoint.Usage.HasCost {
-					total += checkpoint.Usage.CostUSD
-					reported = true
-				}
-			}
-		}
-	}
-	if !reported {
-		return nil
-	}
-	return &total
 }
 
 // elapsedSeconds is the run time between its first and last save.

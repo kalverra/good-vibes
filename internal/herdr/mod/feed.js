@@ -4,7 +4,7 @@
 import { exec, focused, panes, spaces, watchFolder } from "herdr";
 
 // FEED_VERSION is the `status --json` schema this panel knows.
-const FEED_VERSION = 1;
+const FEED_VERSION = 2;
 
 // WORKTREES marks a linked worktree good-vibes owns. Its git top is the
 // worktree, not the project, so a space there maps back to its project.

@@ -331,3 +331,91 @@ func phaseByNumber(phases []feed.Phase, number int) *feed.Phase {
 	}
 	return nil
 }
+
+func TestGoldenUsageMatchesRollup(t *testing.T) {
+	t.Parallel()
+	root, cfg := fixture(t)
+
+	document, err := feed.Build(cfg, root, "")
+	require.NoError(t, err)
+
+	store := orchestrate.NewStore(root)
+	runsChecked := 0
+	for _, ch := range document.Changes {
+		if ch.Run == nil {
+			continue
+		}
+		rawRun, err := store.Latest(ch.Slug)
+		require.NoError(t, err)
+		require.NotNil(t, rawRun)
+		runsChecked++
+
+		// Run usage equals RunScope rollup.
+		expectedRunUsage := testWireUsage(rawRun.Usage(orchestrate.RunScope()))
+		if expectedRunUsage == nil {
+			assert.Equal(t, feed.Usage{}, ch.Run.Usage)
+		} else {
+			assert.Equal(t, *expectedRunUsage, ch.Run.Usage)
+		}
+
+		// Run roles equal RunScope role rollups.
+		runRolesRollup := rawRun.Usage(orchestrate.RunScope()).Roles
+		for _, role := range ch.Run.Roles {
+			expectedRoleUsage := testWireUsage(runRolesRollup[role.Role])
+			assert.Equal(t, expectedRoleUsage, role.Usage, "change %s run role %s", ch.Slug, role.Role)
+		}
+
+		// Phase and phase role usage equal PhaseScope rollup.
+		for _, phase := range ch.Phases {
+			phaseRollup := rawRun.Usage(orchestrate.PhaseScope(phase.Number))
+			expectedPhaseUsage := testWireUsage(phaseRollup)
+			assert.Equal(t, expectedPhaseUsage, phase.Usage, "change %s phase %d", ch.Slug, phase.Number)
+			for _, role := range phase.Roles {
+				expectedRoleUsage := testWireUsage(phaseRollup.Roles[role.Role])
+				assert.Equal(
+					t,
+					expectedRoleUsage,
+					role.Usage,
+					"change %s phase %d role %s",
+					ch.Slug,
+					phase.Number,
+					role.Role,
+				)
+			}
+		}
+
+		// Lane and lane role usage equal LaneScope rollup.
+		for i, lane := range ch.Run.Lanes {
+			laneRollup := rawRun.Usage(orchestrate.LaneScope(i))
+			expectedLaneUsage := testWireUsage(laneRollup)
+			assert.Equal(t, expectedLaneUsage, lane.Usage, "change %s lane %d", ch.Slug, lane.Number)
+			for _, role := range lane.Roles {
+				expectedRoleUsage := testWireUsage(laneRollup.Roles[role.Role])
+				assert.Equal(
+					t,
+					expectedRoleUsage,
+					role.Usage,
+					"change %s lane %d role %s",
+					ch.Slug,
+					lane.Number,
+					role.Role,
+				)
+			}
+		}
+	}
+	assert.Positive(t, runsChecked)
+}
+
+func testWireUsage(u orchestrate.Usage) *feed.Usage {
+	if u.Empty() {
+		return nil
+	}
+	return &feed.Usage{
+		DurationSeconds: u.DurationMS / 1000,
+		CostUSD:         u.CostUSD,
+		HasCost:         u.HasCost,
+		InputTokens:     u.InputTokens,
+		OutputTokens:    u.OutputTokens,
+		CacheReadTokens: u.CacheReadTokens,
+	}
+}
