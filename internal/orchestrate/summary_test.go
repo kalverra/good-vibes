@@ -285,7 +285,7 @@ func TestBuildSummaryCountsUnlandedLanesAndInFlight(t *testing.T) {
 	run := &orchestrate.Run{
 		ID:      "20261104-120000-usage-rollup",
 		Slug:    "usage-rollup",
-		Status:  orchestrate.Done,
+		Status:  orchestrate.Stopped,
 		Branch:  "usage-rollup",
 		Started: "2026-11-04T12:00:00Z",
 		Updated: "2026-11-04T12:30:00Z",

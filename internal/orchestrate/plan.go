@@ -4,9 +4,10 @@ import (
 	"github.com/kalverra/good-vibes/internal/change"
 )
 
-// planFor builds the display plan from a parsed TODO and the totals saved on
-// completed task checkpoints. Lane checkpoints mark tasks a parallel group has
-// approved but not yet landed in the run design.
+// planFor builds the display plan from a parsed TODO. Each task carries its
+// own task checkpoint's usage, and each phase carries the run's phase rollup,
+// so a landed phase keeps its total. Lane checkpoints mark tasks a parallel
+// group has approved but not yet landed in the run design.
 func planFor(todo *change.Todo, run *Run) []PlanPhase {
 	if todo == nil {
 		return nil

@@ -12,27 +12,35 @@ const (
 )
 
 // Scope specifies the slice of an orchestrated run to aggregate usage for.
+// Run, phase, and task scopes skip landed lanes because their spend is already
+// folded into the run's phase checkpoints. Lane scope includes a landed lane's
+// own totals. Task scope counts task checkpoints only and ignores in-flight
+// windows.
 type Scope struct {
 	kind scopeKind
 	num  int
 }
 
-// RunScope sums the spend for the entire run.
+// RunScope sums the spend for the entire run: saved checkpoints plus every
+// unlanded lane and the run cursor's open window.
 func RunScope() Scope {
 	return Scope{kind: scopeRun}
 }
 
-// PhaseScope sums the spend for one design phase.
+// PhaseScope sums the spend for one design phase. It includes in-flight
+// windows whose cursor belongs to that phase.
 func PhaseScope(phase int) Scope {
 	return Scope{kind: scopePhase, num: phase}
 }
 
-// LaneScope returns the spend for one parallel group lane by its 0-based index.
+// LaneScope returns the spend for one parallel group lane by its 0-based index,
+// including a lane that has already landed.
 func LaneScope(index int) Scope {
 	return Scope{kind: scopeLane, num: index}
 }
 
 // TaskScope returns the spend for one task by its 1-based global task number.
+// It counts task checkpoints only, never in-flight windows.
 func TaskScope(global int) Scope {
 	return Scope{kind: scopeTask, num: global}
 }

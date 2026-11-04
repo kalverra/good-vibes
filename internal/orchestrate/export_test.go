@@ -66,11 +66,6 @@ func (h *WindowTestHelper) AddRoleDuration(role string, d time.Duration) {
 	h.l.addRoleDuration(role, d)
 }
 
-// SnapshotInFlight updates the window duration from the clock.
-func (h *WindowTestHelper) SnapshotInFlight() {
-	h.l.snapshotInFlight()
-}
-
 // Save persists the lane and run record.
 func (h *WindowTestHelper) Save() error {
 	return h.l.save()
