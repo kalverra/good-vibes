@@ -232,7 +232,7 @@ Parallel: surfaces
       and `FEED_VERSION` in `internal/herdr/mod/feed.js` to 2, and make `runCostValue` in `internal/herdr/mod/panel.js`
       read `run.usage` only. Regenerate `internal/feed/testdata/document.golden.json` and assert in
       `internal/feed/feed_test.go` that run, phase, lane, and role usage equal the rollup for the golden project.
-- [ ] Docs: update the `status --json` section of `docs/reference/commands.md` (drop `cost_usd` on the run, version 2,
+- [x] Docs: update the `status --json` section of `docs/reference/commands.md` (drop `cost_usd` on the run, version 2,
       one live run cost) and the telemetry paragraphs in `docs/guides/herdr.md`, and run `good-vibes docs lint`.
 
 ### Phase 4: Dashboard reads one usage shape

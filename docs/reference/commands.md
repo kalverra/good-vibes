@@ -94,7 +94,7 @@ joins paths. `version` changes on any breaking change and a reader must refuse a
 
 ```json
 {
-  "version": 1,
+  "version": 2,
   "project": "/abs/project",
   "changes": [{
     "slug": "herdr-panel", "title": "A good-vibes panel", "status": "implementing",
@@ -120,7 +120,7 @@ joins paths. `version` changes on any breaking change and a reader must refuse a
       "review": {"reviewer": "claude:top", "verdict": "approve", "blockers": 0,
                  "nits": 1, "file": "/abs/review.md"},
       "started": "2026-11-02T15:04:05Z", "updated": "2026-11-02T15:20:00Z",
-      "elapsed_seconds": 955, "cost_usd": 0.42,
+      "elapsed_seconds": 955,
       "usage": {"duration_seconds": 955, "cost_usd": 0.42, "has_cost": true,
                 "input_tokens": 400000, "output_tokens": 30000, "cache_read_tokens": 150000},
       "worktree": "/abs/worktree", "branch": "gv/herdr-panel", "terminal": "t16",
@@ -150,15 +150,14 @@ joins paths. `version` changes on any breaking change and a reader must refuse a
 }
 ```
 
-A run's `review` is null until a reviewer writes a verdict, `cost_usd` is null when no harness reported spend, and
-`terminal` is null outside the Herdr desktop app. `cost_usd` remains the checkpoint-only spend for backward
-compatibility; `usage.cost_usd` is the live total and can include a task that has not checkpointed yet.
+A run's `review` is null until a reviewer writes a verdict, and `terminal` is null outside the Herdr desktop app. Run
+spend lives in `usage.cost_usd` as one live total, covering checkpointed work and open in-flight turns.
 
 `usage` is always present on the run. On a phase, lane, or role it is omitted when every field is zero. It carries
 `duration_seconds` of active time, `cost_usd`, `has_cost`, and `input_tokens`, `output_tokens`, and `cache_read_tokens`.
-Input includes cache-read tokens; cache-read is a subset, not an extra total. Run usage sums checkpointed work plus any
-open in-flight window. Phase and lane usage stay scoped to that phase, and a landed lane's source checkpoints are
-already folded into the run.
+Input includes cache-read tokens; cache-read is a subset, not an extra total. Run usage sums checkpointed work,
+unlanded lane checkpoints, and any open in-flight window. Phase and lane usage stay scoped to that phase, and a landed
+lane's source checkpoints are already folded into the run.
 
 In a parallel group `roles` holds one entry per agent slot per lane: `role` is always the base role (`worker`,
 `reviewer-1`) and `team` is the lane's phase marker (`p3`). Run-wide role usage repeats a role name across lanes, so
