@@ -651,6 +651,10 @@ func laneTotals(saved LaneState) taskUsageTotals {
 func cloneLaneState(state LaneState) LaneState {
 	state.Sessions = maps.Clone(state.Sessions)
 	state.Checkpoints = slices.Clone(state.Checkpoints)
+	for i := range state.Checkpoints {
+		state.Checkpoints[i].Roles = maps.Clone(state.Checkpoints[i].Roles)
+	}
+	state.InFlight = cloneUsageTotals(state.InFlight)
 	state.Nits = slices.Clone(state.Nits)
 	return state
 }

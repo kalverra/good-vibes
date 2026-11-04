@@ -186,7 +186,7 @@ Key design rules in `panel.js`:
 ### Phase 1: Per-role and in-flight usage tracking in orchestrate
 
 - [x] Add `UsageTotals` and `RoleUsage` to `internal/orchestrate/state.go`, add `Roles map[string]RoleUsage` to `Checkpoint`, and add `InFlight *UsageTotals` to `Cursor`.
-- [ ] Update `internal/orchestrate/task_totals.go` and `internal/orchestrate/lane.go` so `callHarness` always attaches `logWriter` for usage collection (even when `Observer == nil`), measures wall-clock turn duration per role, updates `Cursor.InFlight` on each turn, and writes `Roles` onto task and handoff checkpoints before clearing `InFlight`.
+- [x] Update `internal/orchestrate/task_totals.go` and `internal/orchestrate/lane.go` so `callHarness` always attaches `logWriter` for usage collection (even when `Observer == nil`), measures wall-clock turn duration per role, updates `Cursor.InFlight` on each turn, and writes `Roles` onto task and handoff checkpoints before clearing `InFlight`.
 - [ ] Update `laneTotals` in `internal/orchestrate/group.go` to merge per-role usage when folding a parallel lane's checkpoints into the parent `Run`, and add unit tests in `internal/orchestrate/` covering plain-mode usage capture, in-flight persistence, and parallel lane role folding.
 
 ### Phase 2: Feed telemetry rollups and per-lane review verdicts

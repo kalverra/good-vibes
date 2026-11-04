@@ -203,7 +203,9 @@ func (w *logWriter) Flush() {
 	}
 }
 
-// emit sends one non-empty line to the observer as a compact note.
+// emit sends one non-empty line to the observer as a compact note. Usage is
+// collected even when no observer is attached, so plain mode and Herdr panes
+// keep accurate totals.
 func (w *logWriter) emit(line string) {
 	line = strings.TrimRight(line, "\r")
 	if strings.TrimSpace(line) == "" {
@@ -211,7 +213,12 @@ func (w *logWriter) emit(line string) {
 	}
 	if session := harness.SessionID([]byte(line)); session != "" && session != w.session {
 		w.session = session
-		w.activeLane().observeSession(w.agent, w.spec, session)
+		w.notify(EventSession, func(event *Event) {
+			event.Agent = w.agent
+			event.AgentRole = w.spec
+			event.Session = session
+			event.Dir = w.activeLane().worktree.Dir
+		})
 	}
 
 	notes := []harness.Note{{Kind: harness.NotePlain, Text: truncateRunes(line, 240)}}
@@ -223,8 +230,8 @@ func (w *logWriter) emit(line string) {
 	for _, note := range notes {
 		if note.Usage != nil {
 			usage := *note.Usage
-			w.activeLane().addTaskUsage(usage)
-			w.activeLane().observe(EventUsage, func(event *Event) {
+			w.activeLane().addRoleUsage(w.role, usage)
+			w.notify(EventUsage, func(event *Event) {
 				event.Detail = w.role
 				event.Agent = w.agent
 				event.AgentRole = w.spec
@@ -234,7 +241,7 @@ func (w *logWriter) emit(line string) {
 		if note.Text == "" {
 			continue
 		}
-		w.activeLane().observe(EventLog, func(event *Event) {
+		w.notify(EventLog, func(event *Event) {
 			event.Detail = w.role
 			event.Agent = w.agent
 			event.AgentRole = w.spec
@@ -242,6 +249,16 @@ func (w *logWriter) emit(line string) {
 			event.Log = note.Text
 		})
 	}
+}
+
+// notify sends one activity event when a display is attached. Usage and
+// session tracking stay independent of the observer, so plain runs still
+// collect the same totals.
+func (w *logWriter) notify(kind EventKind, mutate func(*Event)) {
+	if w.runner.opts.Observer == nil {
+		return
+	}
+	w.activeLane().observe(kind, mutate)
 }
 
 // truncateRunes cuts text to a rune limit.

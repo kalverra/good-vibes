@@ -527,6 +527,7 @@ func (l *lane) approve(
 		InputTokens:     totals.inputTokens,
 		OutputTokens:    totals.outputTokens,
 		CacheReadTokens: totals.cacheReadTokens,
+		Roles:           l.inFlightRoles(),
 		At:              l.r.opts.Now().UTC().Format(time.RFC3339),
 	})
 	for _, verdict := range verdicts {
@@ -738,6 +739,7 @@ func (l *lane) checkpointPhaseFix(phase change.Phase) error {
 		InputTokens:     totals.inputTokens,
 		OutputTokens:    totals.outputTokens,
 		CacheReadTokens: totals.cacheReadTokens,
+		Roles:           l.inFlightRoles(),
 		At:              l.r.opts.Now().UTC().Format(time.RFC3339),
 	})
 	return l.materialize()
@@ -794,6 +796,7 @@ func (l *lane) endPhase(ctx context.Context, phase change.Phase) error {
 	l.beginHandoff()
 	workerErr := l.runWorker(ctx, prompt, fmt.Sprintf("handoff-p%d.log", phase.Number))
 	handoffUsage := l.handoffTotals()
+	handoffRoles := l.inFlightRoles()
 	l.clearHandoff()
 	if workerErr != nil {
 		return workerErr
@@ -838,7 +841,7 @@ func (l *lane) endPhase(ctx context.Context, phase change.Phase) error {
 			}
 		}
 	}
-	if err := l.checkpointHandoff(phase, handoffUsage); err != nil {
+	if err := l.checkpointHandoff(phase, handoffUsage, handoffRoles); err != nil {
 		return err
 	}
 	if err := l.save(); err != nil {
@@ -851,7 +854,11 @@ func (l *lane) endPhase(ctx context.Context, phase change.Phase) error {
 // checkpointHandoff folds the handoff and its usage into the phase's last
 // checkpoint, so a replay carries them onto the branch. Without it the final
 // phase's handoff stays only in the worktree.
-func (l *lane) checkpointHandoff(phase change.Phase, handoff taskUsageTotals) error {
+func (l *lane) checkpointHandoff(
+	phase change.Phase,
+	handoff taskUsageTotals,
+	roles map[string]RoleUsage,
+) error {
 	checkpoints := l.cur().Checkpoints
 	if len(checkpoints) == 0 {
 		return nil
@@ -867,6 +874,7 @@ func (l *lane) checkpointHandoff(phase change.Phase, handoff taskUsageTotals) er
 	last.InputTokens += handoff.inputTokens
 	last.OutputTokens += handoff.outputTokens
 	last.CacheReadTokens += handoff.cacheReadTokens
+	last.Roles = mergeRoles(last.Roles, roles)
 	snapshot, err := l.worktree.Snapshot(last.Ref, last.Message)
 	if err != nil {
 		return fmt.Errorf("checkpoint phase %d handoff: %w", phase.Number, err)
@@ -1552,22 +1560,38 @@ func (l *lane) callHarness(ctx context.Context, t turn) (harness.Result, error) 
 	defer func() { _ = logFile.Close() }()
 
 	req := t.req
-	switch {
-	case l.r.opts.Observer != nil:
-		live := &logWriter{
+	narrate := narratorFor(t.adapter, req.Dir)
+	// A narrator is useful even without a display: it decodes streamed usage, so
+	// plain mode and Herdr panes still get per-role token and cost totals.
+	var live *logWriter
+	if l.r.opts.Observer != nil || narrate != nil {
+		live = &logWriter{
 			runner:  l.r,
 			lane:    l,
 			role:    t.role,
 			agent:   t.agent,
 			spec:    t.spec,
-			narrate: narratorFor(t.adapter, req.Dir),
+			narrate: narrate,
 		}
+		defer live.Flush()
+	}
+	switch {
+	case l.r.opts.Observer != nil:
+		// The observer renders the stream, so it replaces the terminal copy.
 		req.Stdout = io.MultiWriter(logFile, live)
 		req.Stderr = req.Stdout
-		defer live.Flush()
 	case t.stream:
-		req.Stdout = io.MultiWriter(logFile, l.r.opts.Stdout)
-		req.Stderr = io.MultiWriter(logFile, l.r.opts.Stderr)
+		stdout := []io.Writer{logFile, l.r.opts.Stdout}
+		stderr := []io.Writer{logFile, l.r.opts.Stderr}
+		if live != nil {
+			stdout = append(stdout, live)
+			stderr = append(stderr, live)
+		}
+		req.Stdout = io.MultiWriter(stdout...)
+		req.Stderr = io.MultiWriter(stderr...)
+	case live != nil:
+		req.Stdout = io.MultiWriter(logFile, live)
+		req.Stderr = req.Stdout
 	default:
 		req.Stdout = logFile
 		req.Stderr = logFile
@@ -1579,7 +1603,11 @@ func (l *lane) callHarness(ctx context.Context, t turn) (harness.Result, error) 
 		callCtx, cancel = context.WithTimeout(ctx, l.r.callTimeout)
 		defer cancel()
 	}
+	turnStarted := l.r.opts.Now()
 	result, runErr := t.adapter.Run(callCtx, req)
+	// The wall clock covers every turn, including harnesses that report no
+	// token usage, so phase and agent timing stays accurate.
+	l.addRoleDuration(t.role, l.r.opts.Now().Sub(turnStarted))
 	if runErr != nil {
 		if callCtx.Err() != nil && ctx.Err() == nil {
 			return result, fmt.Errorf(
