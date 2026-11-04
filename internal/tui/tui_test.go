@@ -139,9 +139,9 @@ func TestRoleFormShowsPlanAndChangesStyle(t *testing.T) {
 	})
 
 	view := form.View(100)
-	assert.Contains(t, view, "Plan")
+	assert.Contains(t, view, "Phase Tasks")
 	assert.Contains(t, view, "Phase 2: API")
-	assert.Contains(t, view, "1/3 tasks")
+	assert.Contains(t, view, "(0/2)")
 	assert.Contains(t, view, "Add the limit middleware")
 	assert.Contains(t, plain(view), "next [ ] Add the limit middleware")
 	assert.NotContains(t, plain(view), "▸ [ ]", "the plan is read-only and has no cursor")
@@ -150,7 +150,10 @@ func TestRoleFormShowsPlanAndChangesStyle(t *testing.T) {
 	assert.Contains(t, view, "Mode")
 	assert.Contains(t, view, "careful")
 
-	// Left moves to the single session style and drops reviewers.
+	// Tab reaches the header; left moves to the single session style and drops
+	// reviewers.
+	form.Update(tea.KeyPressMsg{Code: tea.KeyTab})
+	assert.Equal(t, focusHeader, form.focus)
 	form.Update(tea.KeyPressMsg{Code: tea.KeyLeft})
 	assert.Equal(t, StyleSingle, form.styleName())
 	assert.True(t, form.single())
@@ -255,7 +258,8 @@ func TestRoleFormHeaderStyleSwitching(t *testing.T) {
 	assert.Contains(t, plainHeader, "Mode: ◂ orchestrated ▸")
 	assert.Contains(t, plainHeader, "Max Rounds: 3")
 
-	// Switch to single session.
+	// Switch to single session from the header pane.
+	form.Update(tea.KeyPressMsg{Code: tea.KeyTab})
 	form.Update(tea.KeyPressMsg{Code: tea.KeyRight})
 	plainHeader = plain(form.renderHeader(100))
 	assert.Contains(t, plainHeader, "Mode: ◂ single session ▸")
@@ -430,6 +434,311 @@ func TestRoleFormSingleSessionSpansFullWidth(t *testing.T) {
 	}
 }
 
+func TestRoleFormTabCyclesPanes(t *testing.T) {
+	t.Parallel()
+	form := newRoleForm(formOptions{
+		catalog: testCatalog(),
+		initial: testRoles(),
+		change:  "rate-limit-api",
+		mode:    "careful",
+		style:   StyleOrchestrated,
+		styles:  planStyles(),
+		brief:   rosterBrief(),
+	})
+	require.True(t, form.planning)
+	require.Equal(t, focusPhases, form.focus, "a phase plan starts on the master pane")
+
+	form.Update(tea.KeyPressMsg{Code: tea.KeyTab})
+	assert.Equal(t, focusAgents, form.focus)
+	form.Update(tea.KeyPressMsg{Code: tea.KeyTab})
+	assert.Equal(t, focusHeader, form.focus)
+	form.Update(tea.KeyPressMsg{Code: tea.KeyTab})
+	assert.Equal(t, focusPhases, form.focus, "tab wraps back to the master pane")
+	form.Update(tea.KeyPressMsg{Code: tea.KeyTab, Mod: tea.ModShift})
+	assert.Equal(t, focusHeader, form.focus, "shift-tab walks the panes backwards")
+}
+
+func TestRoleFormTabSkipsMissingMasterPane(t *testing.T) {
+	t.Parallel()
+	styles := []StyleChoice{
+		{
+			Name:  StyleSingle,
+			Label: "single session",
+			Roles: orchestrate.Roles{Worker: orchestrate.Role{Harness: "claude"}},
+		},
+	}
+	form := newRoleForm(formOptions{
+		catalog: testCatalog(),
+		initial: testRoles(),
+		change:  "rate-limit-api",
+		style:   StyleSingle,
+		styles:  styles,
+		brief:   rosterBrief(),
+	})
+	require.False(t, form.planning)
+	require.Equal(t, focusAgents, form.focus, "without a phase plan the agents pane starts focused")
+
+	form.Update(tea.KeyPressMsg{Code: tea.KeyTab})
+	assert.Equal(t, focusHeader, form.focus)
+	form.Update(tea.KeyPressMsg{Code: tea.KeyTab})
+	assert.Equal(t, focusAgents, form.focus, "the missing master pane is skipped")
+}
+
+func TestRoleFormEnterAndEscMovePaneFocus(t *testing.T) {
+	t.Parallel()
+	form := newRoleForm(formOptions{
+		catalog: testCatalog(),
+		initial: testRoles(),
+		change:  "rate-limit-api",
+		mode:    "careful",
+		style:   StyleOrchestrated,
+		styles:  planStyles(),
+		brief:   rosterBrief(),
+	})
+	require.Equal(t, focusPhases, form.focus)
+
+	form.Update(tea.KeyPressMsg{Code: tea.KeyEnter})
+	assert.Equal(t, focusAgents, form.focus, "enter configures the selected phase")
+
+	form.Update(tea.KeyPressMsg{Code: tea.KeyEscape})
+	assert.Equal(t, focusPhases, form.focus, "esc returns to the phase list")
+	assert.False(t, form.finished, "esc inside the agents pane only moves focus")
+
+	form.Update(tea.KeyPressMsg{Code: tea.KeyEscape})
+	assert.True(t, form.finished, "esc in the master pane cancels the screen")
+}
+
+func TestRoleFormCursorDifferentiation(t *testing.T) {
+	t.Parallel()
+	form := newRoleForm(formOptions{
+		catalog: testCatalog(),
+		initial: testRoles(),
+		change:  "rate-limit-api",
+		mode:    "careful",
+		style:   StyleOrchestrated,
+		styles:  planStyles(),
+		brief:   rosterBrief(),
+	})
+	require.Equal(t, focusPhases, form.focus)
+
+	view := plain(form.View(120))
+	phaseLine := dashboardLine(view, "Phase 1: Storage")
+	require.NotEmpty(t, phaseLine)
+	assert.Contains(t, phaseLine, "▸", "the focused master pane shows the active cursor")
+
+	form.Update(tea.KeyPressMsg{Code: tea.KeyTab})
+	view = plain(form.View(120))
+	phaseLine = dashboardLine(view, "Phase 1: Storage")
+	assert.Contains(t, phaseLine, "│", "the unfocused master pane keeps a static indicator")
+	assert.NotContains(t, phaseLine, "▸", "the phase row does not compete with the agent cursor")
+	agentLine := dashboardLine(view, "claude · [mid] sonnet")
+	require.NotEmpty(t, agentLine)
+	assert.Contains(t, agentLine, "▸", "the focused agents pane owns the active cursor")
+}
+
+func TestRoleFormFocusedPaneHasAccentBorder(t *testing.T) {
+	t.Parallel()
+	form := newRoleForm(formOptions{
+		catalog: testCatalog(),
+		initial: testRoles(),
+		change:  "rate-limit-api",
+		mode:    "careful",
+		style:   StyleOrchestrated,
+		styles:  planStyles(),
+		brief:   rosterBrief(),
+	})
+	cyan := "\x1b[38;2;0;215;255m"
+	muted := "\x1b[38;2;58;58;58m"
+
+	leftTop, _, _ := strings.Cut(form.renderLeftPane(40), "\n")
+	assert.Contains(t, leftTop, cyan, "the focused master pane has a cyan border")
+	rightTop, _, _ := strings.Cut(form.renderRightPane(60), "\n")
+	assert.Contains(t, rightTop, muted, "the unfocused detail pane has a muted border")
+
+	form.Update(tea.KeyPressMsg{Code: tea.KeyTab})
+	leftTop, _, _ = strings.Cut(form.renderLeftPane(40), "\n")
+	assert.Contains(t, leftTop, muted)
+	rightTop, _, _ = strings.Cut(form.renderRightPane(60), "\n")
+	assert.Contains(t, rightTop, cyan, "the accent follows the focused pane")
+}
+
+func TestRoleFormScopesInputToFocusedPane(t *testing.T) {
+	t.Parallel()
+	form := newRoleForm(formOptions{
+		catalog: testCatalog(),
+		initial: testRoles(),
+		change:  "rate-limit-api",
+		style:   StyleOrchestrated,
+		styles:  groupedStyles(),
+		brief:   groupedBrief(),
+		teams:   1,
+	})
+	require.Equal(t, focusPhases, form.focus)
+	reviewers := len(form.roles.Reviewers)
+
+	form.Update(press('a', "a"))
+	assert.Len(t, form.roles.Reviewers, reviewers, "the master pane does not add reviewers")
+	form.Update(press('+', "+"))
+	assert.Equal(t, 1, form.teams, "the master pane does not change the team count")
+
+	form.Update(tea.KeyPressMsg{Code: tea.KeyTab})
+	require.Equal(t, focusAgents, form.focus)
+	form.Update(press('a', "a"))
+	assert.Len(t, form.roles.Reviewers, reviewers+1, "the agents pane adds reviewers")
+	form.Update(press('+', "+"))
+	assert.Equal(t, 1, form.teams, "the agents pane does not change the team count")
+
+	form.Update(tea.KeyPressMsg{Code: tea.KeyTab})
+	require.Equal(t, focusHeader, form.focus)
+	form.Update(press('+', "+"))
+	assert.Equal(t, 2, form.teams, "the header owns the team count")
+	phases := form.phase
+	form.Update(tea.KeyPressMsg{Code: tea.KeyDown})
+	assert.Equal(t, phases, form.phase, "the header does not move the phase selection")
+}
+
+func TestRoleFormPhaseBlocksFormatMetadataOnTheirOwnLine(t *testing.T) {
+	t.Parallel()
+	final := &orchestrate.FinalLineup{
+		Worker:    orchestrate.Role{Harness: "claude", Tier: "top"},
+		Reviewers: []orchestrate.Role{{Harness: "opencode", Tier: "mid"}},
+	}
+	styles := planStyles()
+	styles[1].Final = final
+	form := newRoleForm(formOptions{
+		catalog: testCatalog(),
+		initial: styles[1].Roles,
+		change:  "rate-limit-api",
+		mode:    "careful",
+		style:   StyleOrchestrated,
+		styles:  styles,
+		brief:   rosterBrief(),
+	})
+	view := plain(form.View(120))
+	lines := strings.Split(view, "\n")
+
+	phaseLine := dashboardLine(view, "Phase 1: Storage")
+	require.NotEmpty(t, phaseLine)
+	assert.NotContains(t, phaseLine, "0/2 tasks", "the task badge moves to the metadata line")
+	phaseIndex := -1
+	for i, line := range lines {
+		if strings.Contains(line, "Phase 1: Storage") {
+			phaseIndex = i
+			break
+		}
+	}
+	require.NotEqual(t, -1, phaseIndex)
+	require.Less(t, phaseIndex+1, len(lines))
+	assert.Contains(t, lines[phaseIndex+1], "0/2 tasks")
+	assert.Contains(t, lines[phaseIndex+1], "[mid] + [top]", "tier pills summarize the lineup")
+
+	finalIndex := -1
+	for i, line := range lines {
+		if strings.Contains(line, "Final gate") {
+			finalIndex = i
+			break
+		}
+	}
+	require.NotEqual(t, -1, finalIndex)
+	require.Positive(t, finalIndex)
+	assert.Contains(t, lines[finalIndex-1], "─", "a divider separates the phases from the final gate")
+}
+
+func TestRoleFormAgentCardsSplitIdentityAndTelemetry(t *testing.T) {
+	t.Parallel()
+	cfg := testConfig()
+	cfg.Harness["opencode"] = config.HarnessConfig{Tiers: map[string]string{
+		"top": "fireworks-ai/accounts/fireworks/models/glm-5p3",
+	}}
+	catalog := NewCatalog(cfg, nil).
+		WithPrices(pricing.New(map[string]map[string]pricing.Price{
+			"fireworks-ai": {
+				"accounts/fireworks/models/glm-5p3": {Input: 0.15, Output: 0.5},
+			},
+		})).
+		WithQuality(quality.New([]quality.Score{{
+			Name:                  "GLM-5.3 (Max)",
+			Slug:                  "glm-5-3",
+			Creator:               "z-ai",
+			Evaluations:           map[string]float64{"artificial_analysis_intelligence_index": 31.7},
+			OutputTokensPerSecond: new(80.0),
+		}}))
+	form := newRoleForm(formOptions{
+		catalog: catalog,
+		initial: orchestrate.Roles{
+			Worker:    orchestrate.Role{Harness: "opencode", Tier: "top"},
+			Reviewers: []orchestrate.Role{{Harness: "claude", Tier: "mid"}},
+			MaxRounds: 3,
+		},
+		change:    "rate-limit-api",
+		mode:      "careful",
+		maxRounds: 3,
+	})
+	form.Update(tea.KeyPressMsg{Code: tea.KeyTab})
+
+	view := plain(form.View(120))
+	lines := strings.Split(view, "\n")
+	identityIndex := -1
+	for i, line := range lines {
+		if strings.Contains(line, "opencode · [top]") {
+			identityIndex = i
+			break
+		}
+	}
+	require.NotEqual(t, -1, identityIndex)
+	assert.NotContains(t, lines[identityIndex], "$0.15", "the price moves off the identity line")
+	require.Less(t, identityIndex+1, len(lines))
+	telemetry := lines[identityIndex+1]
+	assert.Contains(t, telemetry, "$0.15/$0.50")
+	assert.Contains(t, telemetry, "IQ 31.7")
+	assert.Contains(t, telemetry, "80 t/s")
+	assert.Contains(t, telemetry, "fireworks-ai")
+
+	assert.NotContains(t, view, "reviewer 1", "redundant role notes are gone")
+	assert.NotContains(t, view, "  worker", "the WORKER header already names the role")
+}
+
+func TestRoleFormContextualFooter(t *testing.T) {
+	t.Parallel()
+	form := newRoleForm(formOptions{
+		catalog: testCatalog(),
+		initial: testRoles(),
+		change:  "rate-limit-api",
+		style:   StyleOrchestrated,
+		styles:  groupedStyles(),
+		brief:   groupedBrief(),
+		teams:   1,
+	})
+	require.Equal(t, focusPhases, form.focus)
+
+	footer := plain(form.startHints())
+	assert.Contains(t, footer, "↑/↓ select phase")
+	assert.Contains(t, footer, "enter configure phase")
+	assert.Contains(t, footer, "tab next pane")
+	assert.Contains(t, footer, "A apply to all")
+	assert.Contains(t, footer, "s start")
+	assert.Contains(t, footer, "esc cancel")
+	assert.NotContains(t, footer, "add reviewer")
+	assert.NotContains(t, footer, "change mode")
+
+	form.Update(tea.KeyPressMsg{Code: tea.KeyTab})
+	footer = plain(form.startHints())
+	assert.Contains(t, footer, "↑/↓ select agent")
+	assert.Contains(t, footer, "enter edit model")
+	assert.Contains(t, footer, "a add reviewer")
+	assert.Contains(t, footer, "d delete reviewer")
+	assert.Contains(t, footer, "esc back")
+	assert.NotContains(t, footer, "apply to all")
+
+	form.Update(tea.KeyPressMsg{Code: tea.KeyTab})
+	footer = plain(form.startHints())
+	assert.Contains(t, footer, "←/→ change mode")
+	assert.Contains(t, footer, "+/- teams")
+	assert.Contains(t, footer, "tab next pane")
+	assert.Contains(t, footer, "esc cancel")
+	assert.NotContains(t, footer, "add reviewer")
+}
+
 // rosterPhases is a two-phase TODO for roster tests.
 func rosterPhases() []change.Phase {
 	return []change.Phase{
@@ -551,7 +860,7 @@ func TestRoleFormPlansEveryPhase(t *testing.T) {
 	assert.Contains(t, view, "Store the row")
 	assert.NotContains(t, view, "Serve the row")
 
-	form.Update(tea.KeyPressMsg{Code: tea.KeyTab})
+	form.Update(tea.KeyPressMsg{Code: tea.KeyDown})
 	assert.Equal(t, 1, form.phase)
 	view = plain(form.View(100))
 	assert.Contains(t, view, "Serve the row")
@@ -596,13 +905,13 @@ func TestRoleFormEditsFinalGateRow(t *testing.T) {
 
 	view := plain(form.View(120))
 	assert.Contains(t, view, "Final gate")
-	assert.Contains(t, view, "claude:top + opencode:mid")
+	assert.Contains(t, view, "[top] + [mid]", "the final gate lineup renders as tier pills")
 	assert.Equal(t, final.Worker, form.finalRoles.Worker)
 	assert.NotEqual(t, final.Worker, form.roles.Worker, "the final gate has its own lineup")
 
-	// Two phases, then the final gate row.
-	form.Update(tea.KeyPressMsg{Code: tea.KeyTab})
-	form.Update(tea.KeyPressMsg{Code: tea.KeyTab})
+	// Two phases, then the final gate row in the master pane.
+	form.Update(tea.KeyPressMsg{Code: tea.KeyDown})
+	form.Update(tea.KeyPressMsg{Code: tea.KeyDown})
 	require.True(t, form.finalEditing)
 
 	form.setRole(0, orchestrate.Role{Harness: "claude", Model: "final-opus"})
@@ -617,6 +926,7 @@ func TestRoleFormEditsFinalGateRow(t *testing.T) {
 	assert.Equal(t, "claude", first.Worker.Harness)
 	assert.Empty(t, first.Worker.Model)
 
+	form.Update(tea.KeyPressMsg{Code: tea.KeyEnter})
 	form.Update(press('a', "a"))
 	require.Len(t, form.finalRoles.Reviewers, 2)
 
@@ -661,6 +971,8 @@ func TestRoleFormStyleChangeSwapsFinalGate(t *testing.T) {
 	require.NotNil(t, form.final)
 	assert.Equal(t, first.Worker, form.finalRoles.Worker)
 
+	form.Update(tea.KeyPressMsg{Code: tea.KeyTab})
+	form.Update(tea.KeyPressMsg{Code: tea.KeyTab})
 	form.Update(tea.KeyPressMsg{Code: tea.KeyRight})
 	require.NotNil(t, form.final)
 	assert.Equal(t, second.Worker, form.final.Worker)
@@ -696,14 +1008,18 @@ func TestRoleFormSinglePhaseCanEditFinalGate(t *testing.T) {
 	require.NotNil(t, form.final)
 	assert.Contains(t, plain(form.View(120)), "Final gate")
 
-	form.Update(tea.KeyPressMsg{Code: tea.KeyTab})
-	require.True(t, form.finalEditing, "tab reaches the final row without a phase plan")
+	form.Update(tea.KeyPressMsg{Code: tea.KeyDown})
+	require.True(t, form.finalEditing, "down reaches the final row without a phase plan")
 
+	form.Update(tea.KeyPressMsg{Code: tea.KeyEnter})
+	require.Equal(t, focusAgents, form.focus, "enter configures the selected row")
 	form.setRole(0, orchestrate.Role{Harness: "claude", Model: "single-final"})
-	form.Update(tea.KeyPressMsg{Code: tea.KeyTab})
-	require.False(t, form.finalEditing, "tab returns to the current lineup")
+	form.Update(tea.KeyPressMsg{Code: tea.KeyEscape})
+	require.Equal(t, focusPhases, form.focus, "esc returns to the phase list")
+	form.Update(tea.KeyPressMsg{Code: tea.KeyUp})
+	require.False(t, form.finalEditing, "up returns to the current lineup")
 
-	form.Update(tea.KeyPressMsg{Code: tea.KeyTab})
+	form.Update(tea.KeyPressMsg{Code: tea.KeyDown})
 	require.True(t, form.finalEditing)
 	form.Update(press('s', "s"))
 	require.True(t, form.finished)
@@ -796,9 +1112,9 @@ func TestRoleFormResumeKeepsSavedRoster(t *testing.T) {
 	require.Len(t, form.roster, 2)
 	assert.Equal(t, "saved-one", form.roles.Worker.Model)
 
-	form.Update(tea.KeyPressMsg{Code: tea.KeyTab})
+	form.Update(tea.KeyPressMsg{Code: tea.KeyDown})
 	assert.Equal(t, "saved-two", form.roles.Worker.Model)
-	form.Update(tea.KeyPressMsg{Code: tea.KeyTab, Mod: tea.ModShift})
+	form.Update(tea.KeyPressMsg{Code: tea.KeyUp})
 	assert.Equal(t, "saved-one", form.roles.Worker.Model)
 
 	form.Update(press('s', "s"))
@@ -839,6 +1155,7 @@ func TestRoleFormStyleChangeBuildsAndClearsRoster(t *testing.T) {
 	})
 	require.False(t, form.planning)
 
+	form.Update(tea.KeyPressMsg{Code: tea.KeyTab})
 	form.Update(tea.KeyPressMsg{Code: tea.KeyRight})
 	require.True(t, form.planning)
 	require.Len(t, form.roster, 2)
@@ -934,6 +1251,7 @@ func TestRoleFormShowsTeamsGuidanceForSingleSession(t *testing.T) {
 	assert.Contains(t, view, "Teams: 1/3")
 	assert.NotContains(t, view, "+/-", "a single session cannot change the count")
 
+	form.Update(tea.KeyPressMsg{Code: tea.KeyTab})
 	form.Update(press('+', "+"))
 	assert.Contains(t, plain(form.View(120)), "teams need an orchestrated run")
 	assert.Equal(t, 1, form.teams, "the count does not move for a single session")
@@ -954,6 +1272,9 @@ func TestRoleFormChangesTeamsWithinWidestGroup(t *testing.T) {
 	assert.Equal(t, 3, form.teamLimit(), "the panel group is the widest")
 	assert.Equal(t, 1, form.teams)
 
+	form.Update(tea.KeyPressMsg{Code: tea.KeyTab})
+	form.Update(tea.KeyPressMsg{Code: tea.KeyTab})
+	require.Equal(t, focusHeader, form.focus)
 	view := plain(form.View(120))
 	assert.Contains(t, view, "Teams: 1/3")
 	assert.Contains(t, view, "+/- teams")
@@ -1004,6 +1325,8 @@ func TestRoleFormStyleChangeLoadsTeamCount(t *testing.T) {
 	})
 	require.Equal(t, 1, form.teams)
 
+	form.Update(tea.KeyPressMsg{Code: tea.KeyTab})
+	form.Update(tea.KeyPressMsg{Code: tea.KeyTab})
 	form.Update(tea.KeyPressMsg{Code: tea.KeyRight})
 	assert.Equal(t, "careful", form.styleProfile())
 	assert.Equal(t, 3, form.teams, "the selected profile's count replaces the old one")
@@ -1031,6 +1354,7 @@ func TestRoleFormResumeStartsFromSavedTeams(t *testing.T) {
 	assert.Contains(t, plain(form.View(120)), "Teams: 2/3")
 
 	model := &pickerModel{form: form, width: 120}
+	model.Update(tea.KeyPressMsg{Code: tea.KeyTab})
 	model.Update(press('+', "+"))
 	model.Update(press('s', "s"))
 	require.NotNil(t, model.result)
@@ -1092,7 +1416,7 @@ func TestRoleFormShowsResumeInfo(t *testing.T) {
 		},
 	})
 
-	view := form.View(100)
+	view := plain(form.View(100))
 	assert.Contains(t, view, "Resume")
 	assert.Contains(t, view, "run 20261102-120000-abcd")
 	assert.Contains(t, view, "phase 2 task 1")
@@ -1100,8 +1424,8 @@ func TestRoleFormShowsResumeInfo(t *testing.T) {
 	assert.Contains(t, view, "Stopped")
 	assert.Contains(t, view, "max rounds (3) reached")
 	assert.Contains(t, view, " resume")
-	assert.Contains(t, view, " cancel")
-	assert.NotContains(t, view, "←/→ style", "a resume fixes the run's lineup")
+	assert.Contains(t, view, "esc back")
+	assert.NotContains(t, view, "←/→ change mode", "a resume fixes the run's lineup")
 }
 
 func TestPlanWindowKeepsNextTaskVisible(t *testing.T) {
@@ -3449,7 +3773,8 @@ func TestRoleFormShowsTierPrice(t *testing.T) {
 	})
 
 	view := plain(form.View(100))
-	assert.Contains(t, view, "opencode · [top] [fireworks-ai] ember-1 · $0.15/$0.50")
+	assert.Contains(t, view, "opencode · [top] [fireworks-ai] ember-1")
+	assert.Contains(t, view, "$0.15/$0.50", "the price moves to the telemetry line")
 }
 
 func TestRoleEditorShowsModelPrice(t *testing.T) {
@@ -3645,7 +3970,8 @@ func TestRoleFormShowsQuality(t *testing.T) {
 
 	view := plain(form.View(100))
 	assert.Contains(t, view, "IQ 31.7 · 80 t/s")
-	assert.Contains(t, view, quality.Attribution)
+	assert.NotContains(t, view, quality.Attribution,
+		"attribution lives in the role editor, not the start screen")
 }
 
 func TestRoleEditorRebuildsAfterDiscovery(t *testing.T) {

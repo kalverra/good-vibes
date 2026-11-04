@@ -2,6 +2,7 @@ package tui
 
 import (
 	"fmt"
+	"slices"
 	"strconv"
 	"strings"
 
@@ -44,6 +45,15 @@ type catalogMsg struct {
 	err     error
 }
 
+// formFocus is the pane that owns the keyboard.
+type formFocus int
+
+const (
+	focusPhases formFocus = iota
+	focusAgents
+	focusHeader
+)
+
 // roleForm is the agent picker. It edits a worker and a list of reviewers.
 type roleForm struct {
 	opts   formOptions
@@ -52,6 +62,7 @@ type roleForm struct {
 	editor *roleEditor
 	style  int
 	teams  int
+	focus  formFocus
 
 	// planning is true when the form edits a lineup per phase.
 	planning     bool
@@ -104,7 +115,50 @@ func newRoleForm(opts formOptions) *roleForm {
 	form.normalizeTeams()
 	form.initRoster()
 	form.initFinal()
+	form.normalizeFocus()
 	return form
+}
+
+// focusOrder lists the panes this form can show, in Tab order.
+func (f *roleForm) focusOrder() []formFocus {
+	order := make([]formFocus, 0, 3)
+	if f.hasMasterPane() {
+		order = append(order, focusPhases)
+	}
+	order = append(order, focusAgents)
+	if len(f.opts.styles) > 0 {
+		order = append(order, focusHeader)
+	}
+	return order
+}
+
+// normalizeFocus moves focus to the first available pane when the current one
+// disappears, such as when a style switch drops the phase plan.
+func (f *roleForm) normalizeFocus() {
+	order := f.focusOrder()
+	if slices.Contains(order, f.focus) {
+		return
+	}
+	if len(order) > 0 {
+		f.focus = order[0]
+	}
+}
+
+// cycleFocus moves the pane focus in Tab order.
+func (f *roleForm) cycleFocus(delta int) {
+	order := f.focusOrder()
+	if len(order) < 2 {
+		return
+	}
+	index := 0
+	for i, focus := range order {
+		if focus == f.focus {
+			index = i
+			break
+		}
+	}
+	f.focus = order[(index+delta+len(order))%len(order)]
+	f.errMsg = ""
 }
 
 // initFinal adopts the saved final lineup on a resume or the selected style's
@@ -511,6 +565,7 @@ func (f *roleForm) changeStyle(delta int) {
 	}
 	f.cursor = 0
 	f.errMsg = ""
+	f.normalizeFocus()
 }
 
 // itemCount is the worker, its reviewers, and the add row.
@@ -581,70 +636,139 @@ func (f *roleForm) applyCatalog(msg catalogMsg) {
 	f.savePhase()
 }
 
-// roleLabel renders a role, resolves a tier to its model and price, and marks a
-// harness discovery could not find.
-func (f *roleForm) roleLabel(role orchestrate.Role) string {
+// roleLines renders a role as a primary identity line and a muted telemetry
+// line. The identity resolves a tier to its model; the telemetry carries the
+// provider, price, and quality score.
+func (f *roleForm) roleLines(role orchestrate.Role) (identity, detail string) {
 	model := f.opts.catalog.ModelFor(role)
-	label := styledRoleLabel(role, model, f.opts.catalog.NameFor(role.Harness, model))
+	identity = styledRoleLabel(role, model, f.opts.catalog.NameFor(role.Harness, model))
+	if choice, ok := f.opts.catalog.Harness(role.Harness); ok && choice.Missing() {
+		identity += " (not installed)"
+	}
+	var parts []string
+	if provider := modelProvider(model); provider != "" {
+		parts = append(parts, providerTag(provider))
+	}
 	if price, ok := f.opts.catalog.PriceFor(role); ok {
-		label += subtleStyle.Render(" · " + price.Compact())
+		parts = append(parts, subtleStyle.Render(price.Compact()))
 	}
 	if score, ok := f.opts.catalog.QualityFor(role); ok {
 		if compact := score.Compact(); compact != "" {
-			label += subtleStyle.Render(" · " + compact)
+			parts = append(parts, subtleStyle.Render(compact))
 		}
 	}
-	if choice, ok := f.opts.catalog.Harness(role.Harness); ok && choice.Missing() {
-		label += " (not installed)"
+	return identity, strings.Join(parts, subtleStyle.Render(" · "))
+}
+
+// modelProvider is the provider prefix in a model id, such as "openai" in
+// "openai/gpt-5". It is empty when the id has no provider path.
+func modelProvider(model string) string {
+	if i := strings.IndexByte(model, '/'); i > 0 {
+		return model[:i]
 	}
-	return label
+	return ""
 }
 
 // handleKey moves the cursor, edits a role, or finishes the form.
 func (f *roleForm) handleKey(key tea.KeyPressMsg) tea.Cmd {
 	switch key.String() {
-	case "left", "h":
-		f.changeStyle(-1)
-	case "right", "l":
-		f.changeStyle(1)
-	case "up", "k":
-		f.cursor = (f.cursor - 1 + f.itemCount()) % f.itemCount()
-		f.errMsg = ""
-	case "down", "j":
-		f.cursor = (f.cursor + 1) % f.itemCount()
-		f.errMsg = ""
 	case "tab":
-		f.changePhase(1)
+		f.cycleFocus(1)
 	case "shift+tab":
-		f.changePhase(-1)
-	case "+", "=", "shift+=", "equal", "plus":
-		f.changeTeams(1)
-	case "-", "shift+-", "minus":
-		f.changeTeams(-1)
-	case "enter":
-		if f.cursor == f.addIndex() {
-			f.addReviewer()
-			return nil
+		f.cycleFocus(-1)
+	case "up", "k":
+		f.moveCursor(-1)
+	case "down", "j":
+		f.moveCursor(1)
+	case "left", "h":
+		if f.focus == focusHeader {
+			f.changeStyle(-1)
 		}
-		f.editRole(f.cursor)
+	case "right", "l":
+		if f.focus == focusHeader {
+			f.changeStyle(1)
+		}
+	case "+", "=", "shift+=", "equal", "plus":
+		if f.focus == focusHeader {
+			f.changeTeams(1)
+		}
+	case "-", "shift+-", "minus":
+		if f.focus == focusHeader {
+			f.changeTeams(-1)
+		}
+	case "enter":
+		f.enter()
 	case "a":
-		if !f.single() {
+		if f.focus == focusAgents && !f.single() {
 			f.addReviewer()
 		}
 	case "A":
-		f.applyToAll()
+		if f.focus == focusPhases {
+			f.applyToAll()
+		}
 	case "d":
-		if !f.single() {
+		if f.focus == focusAgents && !f.single() {
 			f.removeReviewer(f.cursor)
 		}
 	case "s", "ctrl+s":
 		f.submit()
-	case "q", "esc", "ctrl+c":
-		f.canceled = true
-		f.finished = true
-		f.result = nil
+	case "q", "ctrl+c":
+		f.cancel()
+	case "esc":
+		f.escape()
 	}
 	return nil
+}
+
+// moveCursor moves the selection inside the focused pane.
+func (f *roleForm) moveCursor(delta int) {
+	switch f.focus {
+	case focusPhases:
+		f.changePhase(delta)
+	case focusAgents:
+		f.cursor = (f.cursor + delta + f.itemCount()) % f.itemCount()
+		f.errMsg = ""
+	}
+}
+
+// enter acts on the focused pane's selection.
+func (f *roleForm) enter() {
+	switch f.focus {
+	case focusPhases:
+		f.focus = focusAgents
+		f.errMsg = ""
+	case focusAgents:
+		if f.cursor == f.addIndex() {
+			f.addReviewer()
+			return
+		}
+		f.editRole(f.cursor)
+	}
+}
+
+// escape backs out of the agents pane, or cancels the form when there is no
+// pane to return to.
+func (f *roleForm) escape() {
+	if f.focus == focusAgents {
+		switch {
+		case f.hasMasterPane():
+			f.focus = focusPhases
+			f.errMsg = ""
+			return
+		case len(f.opts.styles) > 0:
+			f.focus = focusHeader
+			f.errMsg = ""
+			return
+		}
+	}
+	f.cancel()
+}
+
+// cancel dismisses the form without a selection.
+func (f *roleForm) cancel() {
+	f.canceled = true
+	f.finished = true
+	f.result = nil
 }
 
 // addReviewer appends a reviewer and selects it.
@@ -792,7 +916,6 @@ func (f *roleForm) View(width int) string {
 	if len(f.opts.styles) > 0 {
 		b.WriteString(f.startHints())
 		b.WriteByte('\n')
-		f.renderAttribution(&b, width)
 		return b.String()
 	}
 	b.WriteString(hint("↑/↓", "move"))
@@ -813,11 +936,10 @@ func (f *roleForm) View(width int) string {
 		b.WriteString(hint("esc", "cancel"))
 	}
 	b.WriteByte('\n')
-	f.renderAttribution(&b, width)
 	return b.String()
 }
 
-// renderAgentConfig draws the worker/harness and reviewer rows.
+// renderAgentConfig draws the worker/harness and reviewer cards.
 func (f *roleForm) renderAgentConfig(b *strings.Builder, width int) {
 	roles := f.editingRoles()
 	workerLabel := "Worker"
@@ -826,25 +948,45 @@ func (f *roleForm) renderAgentConfig(b *strings.Builder, width int) {
 	}
 	b.WriteString(labelStyle.Render(workerLabel))
 	b.WriteByte('\n')
-	workerNote := "worker"
-	if f.single() {
-		workerNote = ""
-	}
-	f.renderRow(b, width, 0, f.roleLabel(roles.Worker), workerNote)
+	f.renderAgentCard(b, width, 0, roles.Worker)
 
 	if !f.single() {
 		b.WriteString("\n")
-		b.WriteString(labelStyle.Render("Reviewers"))
+		b.WriteString(labelStyle.Render(fmt.Sprintf("Reviewers (%d)", len(roles.Reviewers))))
 		b.WriteByte('\n')
 		if len(roles.Reviewers) == 0 {
 			b.WriteString(subtleStyle.Render("  none · verify still runs"))
 			b.WriteByte('\n')
 		}
 		for i, reviewer := range roles.Reviewers {
-			f.renderRow(b, width, i+1, f.roleLabel(reviewer), fmt.Sprintf("reviewer %d", i+1))
+			f.renderAgentCard(b, width, i+1, reviewer)
 		}
-		f.renderRow(b, width, f.addIndex(), "+ add reviewer", "")
+		f.renderAgentRow(b, width, f.addIndex(), "+ Add reviewer")
 	}
+}
+
+// renderAgentCard draws one role as a primary identity line and a muted
+// telemetry line.
+func (f *roleForm) renderAgentCard(b *strings.Builder, width, index int, role orchestrate.Role) {
+	identity, detail := f.roleLines(role)
+	f.renderAgentRow(b, width, index, identity)
+	if detail != "" {
+		b.WriteString(subtleStyle.Render(fit("    "+detail, width)))
+		b.WriteByte('\n')
+	}
+}
+
+// renderAgentRow draws one selectable agent line. Only the focused agents pane
+// shows a cursor, so a phase row and an agent row never compete for attention.
+func (f *roleForm) renderAgentRow(b *strings.Builder, width, index int, label string) {
+	selected := f.cursor == index
+	focused := f.focus == focusAgents
+	marker := "  "
+	if selected && focused {
+		marker = "▸ "
+	}
+	b.WriteString(selectionStyle(selected, focused).Render(marker + fit(label, max(width-2, 8))))
+	b.WriteByte('\n')
 }
 
 // renderBorderedPanel wraps content in a rounded border style with an embedded title.
@@ -914,13 +1056,21 @@ func (f *roleForm) rightPaneTitle() string {
 	return "Assignment"
 }
 
+// paneStyle gives the focused pane an accent border and the others a muted one.
+func paneStyle(focused bool) lipgloss.Style {
+	if focused {
+		return focusStyle
+	}
+	return idleStyle
+}
+
 // renderLeftPane draws the master phases and final gate panel.
 func (f *roleForm) renderLeftPane(width int) string {
 	var b strings.Builder
 	innerWidth := max(width-4, 10)
 	f.renderRoster(&b, innerWidth)
 	title := f.leftPaneTitle()
-	return renderBorderedPanel(idleStyle, title, strings.TrimRight(b.String(), "\n"), width)
+	return renderBorderedPanel(paneStyle(f.focus == focusPhases), title, strings.TrimRight(b.String(), "\n"), width)
 }
 
 // renderRightPane draws the agent config and phase task preview panel.
@@ -935,7 +1085,7 @@ func (f *roleForm) renderRightPane(width int) string {
 		f.renderPlan(&b, innerWidth)
 	}
 	title := f.rightPaneTitle()
-	return renderBorderedPanel(idleStyle, title, strings.TrimRight(b.String(), "\n"), width)
+	return renderBorderedPanel(paneStyle(f.focus == focusAgents), title, strings.TrimRight(b.String(), "\n"), width)
 }
 
 // renderTwoColumn renders the master-detail workspace: side-by-side bordered
@@ -956,42 +1106,39 @@ func (f *roleForm) renderTwoColumn(width int) string {
 	return lipgloss.JoinHorizontal(lipgloss.Top, left, " ", right)
 }
 
-// renderAttribution credits Artificial Analysis whenever the screen can show
-// one of its scores.
-func (f *roleForm) renderAttribution(b *strings.Builder, width int) {
-	if !f.opts.catalog.HasQuality() {
-		return
-	}
-	b.WriteString(subtleStyle.Render("  " + fit(quality.Attribution, width-2)))
-	b.WriteByte('\n')
-}
-
-// startHints renders the start screen's keys on one compact line.
+// startHints renders only the keys the focused pane understands.
 func (f *roleForm) startHints() string {
 	var parts []string
-	if len(f.opts.styles) > 1 {
-		parts = append(parts, hint("←/→", "style"))
-	}
-	parts = append(parts, hint("↑/↓", "move"), hint("enter", "edit"))
-	if !f.single() {
-		parts = append(parts, hint("a", "add"), hint("d", "del"))
-	}
-	if f.showTeams() {
-		parts = append(parts, hint("+/-", "teams"))
-	}
-	if f.final != nil {
-		parts = append(parts, hint("tab", "row"))
-	} else if f.planning && len(f.phases) > 1 {
-		parts = append(parts, hint("tab", "phase"))
-	}
-	if f.planning && !f.finalEditing {
-		parts = append(parts, hint("A", "all phases"))
+	switch f.focus {
+	case focusHeader:
+		if len(f.opts.styles) > 1 {
+			parts = append(parts, hint("←/→", "change mode"))
+		}
+		if f.showTeams() {
+			parts = append(parts, hint("+/-", "teams"))
+		}
+		parts = append(parts, hint("tab", "next pane"))
+	case focusPhases:
+		parts = append(parts, hint("↑/↓", "select phase"), hint("enter", "configure phase"))
+		if !f.finalEditing {
+			parts = append(parts, hint("A", "apply to all"))
+		}
+		parts = append(parts, hint("tab", "next pane"))
+	case focusAgents:
+		parts = append(parts, hint("↑/↓", "select agent"), hint("enter", "edit model"))
+		if !f.single() {
+			parts = append(parts, hint("a", "add reviewer"), hint("d", "delete reviewer"))
+		}
+		parts = append(parts, hint("tab", "next pane"), hint("esc", "back"))
 	}
 	startLabel := "start"
 	if f.opts.resume != nil {
 		startLabel = "resume"
 	}
-	parts = append(parts, hint("s", startLabel), hint("esc", "cancel"))
+	parts = append(parts, hint("s", startLabel))
+	if f.focus != focusAgents {
+		parts = append(parts, hint("esc", "cancel"))
+	}
 	return strings.Join(parts, hintStyle.Render(" · "))
 }
 
@@ -1051,7 +1198,11 @@ func (f *roleForm) renderHeader(width int) string {
 		}
 	}
 
-	return idleStyle.Width(width).Render(strings.Join(lines, "\n"))
+	style := idleStyle
+	if f.focus == focusHeader {
+		style = focusStyle
+	}
+	return style.Width(width).Render(strings.Join(lines, "\n"))
 }
 
 // renderResume draws the run being continued and why it stopped.
@@ -1073,16 +1224,17 @@ func (f *roleForm) renderResume(b *strings.Builder, width int) {
 	}
 }
 
-// renderPlan draws the selected phase, its tasks, and the latest handoff.
+// renderPlan draws the selected phase's tasks and the latest handoff.
 func (f *roleForm) renderPlan(b *strings.Builder, width int) {
 	brief := f.opts.brief
 	phase := f.currentPhase()
-	b.WriteString(labelStyle.Render("Plan"))
+	done, total := phaseCounts(phase)
+	b.WriteString(labelStyle.Render("Phase Tasks"))
 	b.WriteString(subtleStyle.Render(fmt.Sprintf(
-		"  %s · %d/%d tasks",
+		"  (%d/%d) · %s",
+		done,
+		total,
 		PhaseLabel(phase.Number, phase.Name),
-		brief.Done,
-		brief.Total,
 	)))
 	b.WriteByte('\n')
 	nextLine := f.nextTaskLine(phase)
@@ -1154,31 +1306,65 @@ func (f *roleForm) nextTaskLine(phase change.Phase) int {
 	return 0
 }
 
+// selectionMarker is the cursor in the focused pane and a static bar in an
+// unfocused one. It is blank when the row is not selected.
+func selectionMarker(selected, focused bool) string {
+	switch {
+	case !selected:
+		return "  "
+	case focused:
+		return "▸ "
+	default:
+		return "│ "
+	}
+}
+
+// selectionStyle styles a selected row by pane focus.
+func selectionStyle(selected, focused bool) lipgloss.Style {
+	switch {
+	case selected && focused:
+		return selectedStyle
+	case selected:
+		return subtleStyle
+	default:
+		return valueStyle
+	}
+}
+
 // renderRoster lists the phase rows and the final gate row.
 func (f *roleForm) renderRoster(b *strings.Builder, width int) {
-	if f.planning {
+	switch {
+	case f.planning:
 		f.renderPhases(b, width)
+	case f.opts.brief != nil:
+		// A single phase still gets a row so the selection matches the detail
+		// pane when the final gate is also on.
+		phase := f.opts.brief.Phase
+		done, total := phaseCounts(phase)
+		f.renderRowBlock(
+			b,
+			width,
+			PhaseLabel(phase.Number, phase.Name),
+			fmt.Sprintf("%d/%d tasks", done, total),
+			!f.finalEditing,
+			orchestrate.PhaseLineup{Worker: f.roles.Worker, Reviewers: f.roles.Reviewers},
+		)
 	}
 	if f.final == nil {
 		return
 	}
-	label := fit("Final gate  "+lineupLabel(orchestrate.PhaseLineup{
+	b.WriteString(subtleStyle.Render(strings.Repeat("─", width)))
+	b.WriteByte('\n')
+	f.renderRowBlock(b, width, "Final gate", "", f.finalEditing, orchestrate.PhaseLineup{
 		Worker:    f.finalRoles.Worker,
 		Reviewers: f.finalRoles.Reviewers,
-	}), width-4)
-	if f.finalEditing {
-		b.WriteString(selectedStyle.Render("▸ " + label))
-	} else {
-		b.WriteString(valueStyle.Render("  " + label))
-	}
-	b.WriteByte('\n')
+	})
 }
 
-// renderPhases lists every phase the run will cover and its lineup.
+// renderPhases lists every phase the run will cover in scannable two-line
+// blocks: the title on the first line and a task badge plus tier pills on the
+// second.
 func (f *roleForm) renderPhases(b *strings.Builder, width int) {
-	b.WriteString(labelStyle.Render("Phases"))
-	b.WriteString(subtleStyle.Render(fmt.Sprintf("  %d/%d", f.phase+1, len(f.phases))))
-	b.WriteByte('\n')
 	const maxPhases = 6
 	start, end := windowRange(len(f.phases), f.phase, maxPhases)
 	if start > 0 {
@@ -1189,25 +1375,46 @@ func (f *roleForm) renderPhases(b *strings.Builder, width int) {
 		phase := f.phases[i]
 		done, total := phaseCounts(phase)
 		lineup, _ := orchestrate.FindLineup(f.roster, phase.Number)
-		label := fit(fmt.Sprintf(
-			"%s%s  %d/%d tasks  %s",
-			PhaseLabel(phase.Number, phase.Name),
-			groupSuffix(phase.Group),
-			done,
-			total,
-			lineupLabel(lineup),
-		), width-4)
-		if i == f.phase && !f.finalEditing {
-			b.WriteString(selectedStyle.Render("▸ " + label))
-		} else {
-			b.WriteString(valueStyle.Render("  " + label))
-		}
-		b.WriteByte('\n')
+		f.renderRowBlock(
+			b,
+			width,
+			PhaseLabel(phase.Number, phase.Name)+groupSuffix(phase.Group),
+			fmt.Sprintf("%d/%d tasks", done, total),
+			i == f.phase && !f.finalEditing,
+			lineup,
+		)
 	}
 	if end < len(f.phases) {
 		b.WriteString(subtleStyle.Render(fmt.Sprintf("  ↓ %d more", len(f.phases)-end)))
 		b.WriteByte('\n')
 	}
+}
+
+// renderRowBlock draws one phase or final gate row as a title line and a muted
+// metadata line.
+func (f *roleForm) renderRowBlock(
+	b *strings.Builder,
+	width int,
+	title, badge string,
+	selected bool,
+	lineup orchestrate.PhaseLineup,
+) {
+	focused := f.focus == focusPhases
+	marker := selectionMarker(selected, focused)
+	b.WriteString(selectionStyle(selected, focused).Render(marker + fit(title, max(width-2, 8))))
+	b.WriteByte('\n')
+
+	meta := badge
+	if pills := lineupTiers(lineup); pills != "" {
+		if meta != "" {
+			meta += subtleStyle.Render("  ·  ")
+		}
+		meta += pills
+	}
+	if meta != "" {
+		b.WriteString(subtleStyle.Render(fit("    "+meta, width)))
+	}
+	b.WriteByte('\n')
 }
 
 // groupSuffix marks a phase that shares a parallel group.
@@ -1218,16 +1425,25 @@ func groupSuffix(group string) string {
 	return "  ∥ " + group
 }
 
-// lineupLabel renders a phase's agents compactly for the phase list.
-func lineupLabel(lineup orchestrate.PhaseLineup) string {
+// lineupTiers summarizes a lineup as compact tier pills, such as
+// "[mid] + [top]".
+func lineupTiers(lineup orchestrate.PhaseLineup) string {
 	if lineup.Worker.Harness == "" {
 		return ""
 	}
-	parts := []string{lineup.Worker.String()}
-	for _, reviewer := range lineup.Reviewers {
-		parts = append(parts, reviewer.String())
+	roles := append([]orchestrate.Role{lineup.Worker}, lineup.Reviewers...)
+	parts := make([]string, 0, len(roles))
+	for _, role := range roles {
+		switch {
+		case role.Tier != "":
+			parts = append(parts, tierTag(role.Tier))
+		case role.Model != "":
+			parts = append(parts, kindTag("model"))
+		default:
+			parts = append(parts, subtleStyle.Render("[default]"))
+		}
 	}
-	return strings.Join(parts, " + ")
+	return strings.Join(parts, subtleStyle.Render(" + "))
 }
 
 // phaseCounts returns a phase's task progress.
@@ -1272,24 +1488,6 @@ func nonEmptyLines(body string) []string {
 		}
 	}
 	return lines
-}
-
-// renderRow draws one selectable line.
-func (f *roleForm) renderRow(b *strings.Builder, width, index int, label, note string) {
-	marker := "  "
-	if f.cursor == index {
-		marker = "▸ "
-	}
-	label = fit(label, width-4)
-	if f.cursor == index {
-		b.WriteString(selectedStyle.Render(marker + label))
-	} else {
-		b.WriteString(valueStyle.Render(marker + label))
-	}
-	if note != "" {
-		b.WriteString(subtleStyle.Render("  " + note))
-	}
-	b.WriteByte('\n')
 }
 
 // hint renders one key and its action.

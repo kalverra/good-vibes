@@ -148,23 +148,23 @@ freeing a line in the primary start screen.
 
 ### Phase 2: Focus state machine and cursor differentiation
 
-- [ ] Add the `formFocus` state machine (`focusHeader`, `focusPhases`, `focusAgents`) with Tab and Shift-Tab navigation,
+- [x] Add the `formFocus` state machine (`focusHeader`, `focusPhases`, `focusAgents`) with Tab and Shift-Tab navigation,
       accent border styling on the active pane (`focusStyle` vs `idleStyle`), and input routing.
-- [ ] Differentiate the active cursor (`▸`) in the focused pane from the inactive selection indicator (`│`) in the
+- [x] Differentiate the active cursor (`▸`) in the focused pane from the inactive selection indicator (`│`) in the
       master list, wiring Enter in phases to focus agents and Esc in agents to return focus to phases. Add focus state
       transition tests.
 
 ### Phase 3: Master-detail component restyling
 
-- [ ] Restyle the phase list and final gate in the left master pane into two-line blocks with truncated titles, task
+- [x] Restyle the phase list and final gate in the left master pane into two-line blocks with truncated titles, task
       count badges, and compact tier pills separated by a subtle divider. Update phase rendering tests.
-- [ ] Restyle agent cards in the right detail pane into primary identity lines and muted telemetry sub-lines, remove
+- [x] Restyle agent cards in the right detail pane into primary identity lines and muted telemetry sub-lines, remove
       trailing redundant role notes, and relocate the phase tasks checklist under a dedicated divider. Update agent card
       and task preview tests.
 
 ### Phase 4: Contextual keybind footer and documentation
 
-- [ ] Implement the dynamic contextual footer bar showing shortcuts for the active focus pane, and relocate Artificial
+- [x] Implement the dynamic contextual footer bar showing shortcuts for the active focus pane, and relocate Artificial
       Analysis attribution to the role editor modal. Update footer shortcut tests.
-- [ ] Docs: update the start screen description in `docs/concepts/implement-sessions.md` to document the two-column
+- [x] Docs: update the start screen description in `docs/concepts/implement-sessions.md` to document the two-column
       layout, pane focus navigation with Tab, and contextual hotkeys, and run `good-vibes docs lint`.

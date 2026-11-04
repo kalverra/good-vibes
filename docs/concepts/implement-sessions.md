@@ -6,7 +6,7 @@ summary: implement picks the next phase, builds a prompt, and starts one harness
 tags: [implement, harness]
 related: [change-lifecycle]
 sources: ["internal/implement/*.go", "internal/harness/*.go", "internal/discover/*.go", "internal/pricing/*.go", "internal/quality/*.go", "internal/cli/implement.go", "internal/tui/*.go"]
-last_verified: 2026-11-03
+last_verified: 2026-11-04
 ---
 
 # Implement sessions
@@ -16,11 +16,28 @@ the setup; the harness does the work.
 
 ## Before it starts
 
-On a terminal, `implement` opens a start screen first. It shows the next phase, every task with the next unfinished one
-marked `next`, the task count, and the first lines of the latest handoff. It also shows how the change will run: one
-interactive session, or an orchestrated run with the current config or a saved profile. Left and right change the
-choice; enter edits the selected harness, tier, or exact model. Each role shows the actual model behind its tier.
-Confirming starts the session; canceling changes nothing.
+On a terminal, `implement` opens a start screen first. A bordered header names the change and holds the run settings:
+the run style (`Mode: ◂ Orchestrated ▸`), the round limit, the total task progress, and the parallel team count. A
+resume also shows the run id, position, round, and stop reason in the same header.
+
+Below the header, a two-column workspace keeps context beside the controls it belongs to. The left pane lists every
+phase in order, plus the final gate when the change enables one. Each phase takes two lines: its name, then a task
+badge and compact tier pills such as `[mid] + [top]`. A divider separates the phases from the final gate. The right pane
+shows the selected phase's lineup. It lists the worker (or `Harness` for a single session) and reviewers as an identity
+line plus a muted telemetry line with provider, price, and quality score. Under another divider, `Phase Tasks` shows the
+selected phase's checklist with the next unfinished task marked `next`, followed by the first lines of the latest
+handoff.
+
+Focus decides what the keys act on. Press `tab` or `shift+tab` to cycle the header, phases, and agents panes; the
+focused pane gets a cyan border. In the phases pane, `↑/↓` select a phase or the final gate and `enter` moves to its
+lineup. In the agents pane, `↑/↓` select a role, `enter` edits its harness, tier, or exact model, and `a` and `d` add
+and remove reviewers. `esc` returns to the phase list, or cancels when there is no pane to return to. Only the focused
+pane shows the pink `▸` cursor; the selected phase keeps a dimmed `│` bar while the agents pane is active. The header
+owns the run controls: `←/→` change the style and `+/-` change the team count. The footer lists only the keys the
+focused pane understands. `s` confirms and starts; canceling changes nothing.
+
+Terminals narrower than 80 columns stack the two panes into one column. The role editor still shows Artificial
+Analysis attribution where models and scores are chosen, so the start screen does not repeat it.
 
 `--no-pick` skips the screen and uses the flags and config. `--print` writes the prompt or run plan and exits. A start
 without a terminal also skips the screen, so scripts behave as before.
