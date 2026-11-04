@@ -156,5 +156,5 @@ In `internal/herdr/mod/panel.js`, `internal/herdr/mod/actions.js`, and `internal
       buttons on the selected change, the top stopped/blocked alert banner with inline Peek and Resume actions, the
       compact HUD and clickable review pill, and the parallel phase lane cards with shortened model names, inline lane
       worktree buttons, and collapsed queued phases.
-- [ ] Docs: update `docs/guides/herdr.md` and `docs/reference/commands.md` to describe the `lanes` feed array and the
+- [x] Docs: update `docs/guides/herdr.md` and `docs/reference/commands.md` to describe the `lanes` feed array and the
   redesigned panel layout, then run `good-vibes docs lint`.

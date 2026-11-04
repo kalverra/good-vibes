@@ -77,9 +77,9 @@ lane's phase, task, and round.
 `status --json` prints the machine-readable feed the Herdr panel reads, and `status <slug> --json` prints the same
 document with one change. The document has a schema `version`, the absolute `project` path, and a `changes` list. Each
 change carries its title, lifecycle status, whether it is accepted, task progress overall and per phase, absolute paths
-for the proposal, design, and latest handoff, and its newest run. A change that cannot be read carries an `error` string
-and does not fail the command. Paths are absolute so a reader never joins paths. `version` changes on any breaking
-change and a reader must refuse a version it does not know.
+for the proposal, design, and latest handoff, and its newest run, including the per-lane state of a parallel group. A
+change that cannot be read carries an `error` string and does not fail the command. Paths are absolute so a reader never
+joins paths. `version` changes on any breaking change and a reader must refuse a version it does not know.
 
 ```json
 {
@@ -91,8 +91,9 @@ change and a reader must refuse a version it does not know.
     "phases": [{"number": 1, "name": "Phase 1: Feed", "tasks_done": 2, "tasks_total": 2}],
     "files": {"proposal": "/abs/proposal.md", "design": "/abs/design.md", "handoff": null},
     "run": {
-      "id": "20261102-150405-herdr-panel", "status": "running", "stop_reason": "",
-      "pending": "", "phase": 1, "phase_name": "Phase 1: Feed", "task": 1,
+      "id": "20261102-150405-herdr-panel", "status": "stopped",
+      "stop_reason": "worker: waiting for permission", "pending": "worker-p1",
+      "phase": 1, "phase_name": "Phase 1: Feed", "task": 1,
       "task_text": "Add the feed", "round": 1, "max_rounds": 2, "verify": "passed",
       "review": {"reviewer": "claude:top", "verdict": "approve", "blockers": 0,
                  "nits": 1, "file": "/abs/review.md"},
@@ -100,7 +101,13 @@ change and a reader must refuse a version it does not know.
       "elapsed_seconds": 955, "cost_usd": 0.42,
       "worktree": "/abs/worktree", "branch": "gv/herdr-panel", "terminal": "t16",
       "resume": "good-vibes implement herdr-panel --run 20261102-150405-herdr-panel",
-      "roles": [{"role": "worker", "harness": "claude", "model": "sonnet", "team": "p1"}]
+      "roles": [{"role": "worker", "harness": "claude", "model": "sonnet", "team": "p1"}],
+      "lanes": [{
+        "number": 1, "team": "p1", "phase": 1, "phase_name": "Phase 1: Feed",
+        "task": 1, "tasks_done": 1, "tasks_total": 2, "task_text": "Add the feed",
+        "round": 1, "max_rounds": 2, "status": "stopped", "verify": "passed",
+        "pending": "worker", "worktree": "/abs/worktree-p1", "landed": false
+      }]
     }
   }]
 }
@@ -108,8 +115,13 @@ change and a reader must refuse a version it does not know.
 
 A run's `review` is null until a reviewer writes a verdict, `cost_usd` is null when no harness reported spend, and
 `terminal` is null outside the Herdr desktop app. In a parallel group `roles` holds one entry per agent slot per lane:
-`role` is always the base role (`worker`, `reviewer-1`) and `team` is the lane's phase marker (`p3`). `resume` is the
-exact command that continues the run.
+`role` is always the base role (`worker`, `reviewer-1`) and `team` is the lane's phase marker (`p3`). `lanes` holds one
+entry per phase in design order and is `[]` outside a group. Each lane carries its phase number, name, and `team`
+marker, the next `task` and its text, the phase's done and total tasks, the round and limit, a status (`pending`,
+`running`, `done`, or `stopped`), its own `verify` and `pending` role, its worktree, and whether it has `landed`. A
+landed lane's worktree is already removed, so its `worktree` is empty. When a lane waits on an agent, `run.pending` adds
+the lane suffix (`reviewer-1-p3`) to the base role so a reader can tell two lanes apart. `resume` is the exact command
+that continues the run.
 
 `implement` runs the next phase with an unfinished task. On a terminal it opens a start screen first: the phase, its
 tasks, the latest handoff, and the run style. You can run one interactive session, use the current orchestrated config,

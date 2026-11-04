@@ -2,7 +2,7 @@
 id: herdr
 title: Run inside Herdr
 type: guide
-summary: Set up the good-vibes panel in the Herdr desktop app, watch a run there or in the multiplexer, and optionally run the worker and reviewers as agents.
+summary: Set up the good-vibes panel in the Herdr desktop app, follow phase and lane progress, watch a run there or in the multiplexer, and optionally run the worker and reviewers as agents.
 tags: [herdr, orchestrated-runs, runner, panel, worktree, display]
 related: [orchestrated-runs, commands, config]
 sources: ["internal/herdr/*.go", "internal/herdr/mod/*.js", "internal/feed/*.go", "internal/runner/*.go", "internal/orchestrate/run.go", "internal/cli/herdr.go", "internal/tui/*.go"]
@@ -86,29 +86,51 @@ The panel follows the space you are in. It reads the project at the focused term
 terminal, and switches when you change spaces. A run worktree space maps back to the project that owns it. The title
 names the project; if the space has no git project, the panel says so instead of showing other projects.
 
-**Changes list.** Every active change with its slug, title, status, and a progress bar from the design's checked tasks.
-A proposed change reads `waiting for accept`; a designed one can be started with its **Run** button. A change with a
-broken design shows the error in place instead of failing the panel.
+**Changes list.** Every active change with its slug, title, and a lifecycle pill (`waiting for accept`, `designed`,
+`implementing`, `done`, or `rejected`). A run status dot and word sit beside the slug. The progress bar is split into one
+segment per design phase, each sized by that phase's task count: completed phases are green, partially done or active
+phases use the accent color, and untouched phases stay neutral. A change with no phases, or a broken design, falls back
+to the plain bar and shows the error in place instead of failing the panel.
 
-**Run card.** For the selected change: phase and task names, round out of max rounds, the last verify result, the latest
-review verdict with blocker and nit counts, elapsed time, spend, the branch, and the stop reason when stopped. The card
-is built from the run's saved state, so `blocked`, `failed`, or `done` stays visible after the terminal's badge clears.
+**Plan card.** Selecting a change opens its plan. The header carries the title, slug, lifecycle pill, and the change's
+actions: **Design** and **Handoff** open those files, and a designed change that has never run gets the primary **Run**
+button. Below it, the phase checklist keeps the current phase and any partially done phase visible. Consecutive
+completed phases fold into one `✓ Phases 1–3 · 29/29 tasks` row, and the untouched tail folds into one
+`○ Phases 10–11 · 0/24 tasks` row. Click either summary to expand or fold that range.
 
-**Team rows.** One row per agent slot: its role (`Worker`, `Reviewer 1`), its harness and model, and its live status
-color. With parallel phases the rows group by phase. Click a row to peek at that agent, or press `pin` to pin it. A role
-with no live terminal reads `not running`, which is normal before a resume and after a run ends.
+**Run card.** For the selected change: elapsed time, spend, and branch across the top with the run's **Worktree** button
+on the right, then status pills for the round (sequential runs), the last verify result, and the latest review verdict
+with blocker and nit counts. Click the review pill to open the verdict in a markdown pane. The card is built from the
+run's saved state, so `blocked`, `failed`, or `done` stays visible after the terminal's badge clears.
 
-**Blocked flow.** When the run is waiting on an agent, or a joined agent reports `blocked`, that row is highlighted with
-`needs you`. Peek at it, answer it, then press **Resume**. The panel sends the run's resume command to the run terminal
-when that terminal is still live and sitting at a shell; otherwise it opens a new tab with the same command. The command
-is the exact one the stop reason prints.
+**Stopped runs.** A stopped or failed run, or a live agent that reports `blocked`, puts an alert banner at the top of the
+run card. It names the agent that needs you, shows the core stop reason with nested role prefixes and transcript paths
+removed, and places **Peek** and **Resume** in the banner. The resume command is the exact one the stop reason prints.
 
-**Actions.** A designed change that has never run gets a **Run** button, which opens a `gv <slug>` tab and starts
-`good-vibes implement <slug>` there. A stopped or failed run gets **Resume**. **Design**, **Handoff**, and **Review**
-open that file in a markdown pane beside the panel; the review button appears once a reviewer writes a verdict.
+**Phase lanes.** A parallel run draws one card per phase, ordered with blocked lanes first, then active lanes, then
+completed lanes. Each card shows a status dot, `Phase N: Name`, `done/total` tasks, the round out of its limit, and the
+lane's own **Worktree** button while that worktree still exists. Blocked and active lanes also show their current task
+text. The agents for the phase appear as compact pills (`Worker`, `Reviewer 1`) with a live status dot and word; click a
+pill to peek at that agent, or press its inline `pin` button. A blocked pill reads `needs you`. Phases that have not
+started collapse into one `+ N queued phases (Phases 10–11) — not started` row that expands on click. The shared worker
+and reviewer lineup appears once above the lanes with provider prefixes stripped from model names; a pill repeats a
+model only when that lane overrides the first lane's lineup.
 
-**Worktree.** The run's worktree gets its own button, and each lane of a parallel group gets `Worktree p<n>`. The next
-section covers what those open.
+**Sequential runs.** The run card shows the current phase and task text above one compact row per agent, with shortened
+model names. Click a row to peek at that agent, or press `pin` to pin it. A role with no live terminal reads
+`not running`, which is normal before a resume and after a run ends.
+
+**Blocked flow.** The alert banner and the matching agent pill or row are highlighted. Peek at the agent, answer it, then
+press **Resume** in the banner. The panel sends the run's resume command to the run terminal when that terminal is still
+live and sitting at a shell; otherwise it opens a new tab with the same command.
+
+**Actions.** A designed change that has never run gets a **Run** button in its plan card, which opens a `gv <slug>` tab
+and starts `good-vibes implement <slug>` there. A stopped or failed run gets **Resume** in its alert banner. **Design**
+and **Handoff** sit on the change header, and the review verdict pill on the telemetry strip opens the newest review.
+
+**Worktree.** The run's worktree gets its own button in the telemetry strip. Each lane of a parallel group gets a
+**Worktree** button on its phase row, and the button disappears once the lane has landed and its worktree is removed.
+The next section covers what those open.
 
 The panel refreshes when a project's `changes/` or `.good-vibes/` folder changes, with a 15-second fallback. If the feed
 comes from a good-vibes that the panel does not know, the panel says so and names `good-vibes herdr setup`.
@@ -184,9 +206,9 @@ never share a pane.
 
 ### Find the agents
 
-In the desktop app, the run's agents are in its tab's agents list, and the panel's team rows name each one by role.
-`hc ls` also lists them with their status, and `hc get gv-r1-3f2a1c --json` shows the terminal, its labels, and its
-status. Use the app to peek at or pin one.
+In the desktop app, the run's agents are in its tab's agents list, and the panel names each one by role in its agent
+pills or rows. `hc ls` also lists them with their status, and `hc get gv-r1-3f2a1c --json` shows the terminal, its
+labels, and its status. Use the app to peek at or pin one.
 
 In the multiplexer, ask Herdr for the agents in the session, then jump to one:
 
@@ -206,8 +228,9 @@ An interactive agent may ask for permission or wait for an answer. This includes
 folder-trust prompt. The binary sees `blocked`, stops the run, and names the agent in the stop reason. The run reports
 `blocked`, and Herdr raises its own note or toast so you know to look.
 
-1. Open the agent and answer it. In the desktop app, use the panel's highlighted team row or pick it from the run's
-   agents list. In the multiplexer, open its pane. A running turn finishes; a startup dialog just gets out of the way.
+1. Open the agent and answer it. In the desktop app, use the panel's highlighted agent pill or row, or pick it from the
+   run's agents list. In the multiplexer, open its pane. A running turn finishes; a startup dialog just gets out of the
+   way.
 2. Resume the run. In the desktop app, press **Resume** on the panel; otherwise run the
    `good-vibes implement <slug> --run <id>` command from the stop reason. `--resume` also works when the blocked run is
    the newest one.
@@ -228,7 +251,7 @@ Force the full dashboard with `--ui dashboard`.
 
 In the multiplexer, panes split in the configured direction. A profile with a worker and three reviewers makes small
 panes; rearrange them as you like, or use `herdr_split = "down"` to stack them instead. In the desktop app there are no
-panes to arrange; open or pin an agent when you want to watch it, or read the panel's team rows.
+panes to arrange; open or pin an agent when you want to watch it, or read the panel's agent pills.
 
 Multiplexer panes stay open when the run ends so you can read the last turn. Desktop-app agents end with the run's
 terminal. Each turn's recent output is copied to its transcript in `.good-vibes/runs/<id>/`. That is a tail, not a
@@ -242,8 +265,9 @@ uncommitted changes. Its Files and Changes panels show the run's diff live, whic
 code without leaving the app.
 
 The panel opens one space per run and remembers it, so closing the space keeps it closed for that run. A lane worktree
-from a parallel group does not open on its own; use its `Worktree p<n>` button. When good-vibes removes a worktree, such
-as on `commit` or `done`, the panel closes the space it opened. It never closes a space it did not open.
+from a parallel group does not open on its own; use the **Worktree** button on that phase's lane card. When good-vibes
+removes a worktree, such as on `commit` or `done`, the panel closes the space it opened. It never closes a space it did
+not open.
 
 **Do not use Herdr's own Remove worktree on a live run's space.** That command deletes the worktree the run is using,
 and the run then stops because its worktree is gone. End a run with good-vibes: answer the blocked agent and resume, or
