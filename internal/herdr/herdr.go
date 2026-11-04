@@ -8,7 +8,6 @@ import (
 	"context"
 	"fmt"
 	"io"
-	"os"
 	"os/exec"
 	"strconv"
 	"strings"
@@ -49,7 +48,7 @@ type Display interface {
 // Options configures a Reporter.
 type Options struct {
 	// Environ supplies HERDR_ENV and HERDR_PANE_ID, and the HC_TERMINAL_ID
-	// that makes the desktop app win. Nil reads os.Environ.
+	// that makes the desktop app win. Nil means no Herdr.
 	Environ []string
 	// Command runs herdr with one argument list. Nil execs the binary.
 	Command func(args ...string) error
@@ -70,11 +69,7 @@ type Reporter struct {
 // multiplexer (HERDR_ENV is 1, HERDR_PANE_ID is set, and HC_TERMINAL_ID is
 // absent), so callers can construct it unconditionally.
 func New(opts Options) *Reporter {
-	env := os.Environ()
-	if opts.Environ != nil {
-		env = opts.Environ
-	}
-	values := environMap(env)
+	values := environMap(opts.Environ)
 	reporter := &Reporter{command: opts.Command, stderr: opts.Stderr}
 	if detect(values).Kind != TargetLegacy {
 		return reporter

@@ -1,7 +1,5 @@
 package herdr
 
-import "os"
-
 // TargetKind is which Herdr a run sits in.
 type TargetKind int
 
@@ -22,13 +20,11 @@ type Target struct {
 	Terminal string
 }
 
-// Detect picks the target from KEY=VALUE entries. Nil reads os.Environ. The
-// desktop app wins when both are set, because its terminals may also carry
-// the multiplexer's variables.
+// Detect picks the target from KEY=VALUE entries. Nil means no Herdr: only
+// the binary's entry point reads the process environment, so a test that runs
+// inside a Herdr terminal never reports to it. The desktop app wins when both
+// are set, because its terminals may also carry the multiplexer's variables.
 func Detect(environ []string) Target {
-	if environ == nil {
-		environ = os.Environ()
-	}
 	return detect(environMap(environ))
 }
 

@@ -42,6 +42,9 @@ type agentInfo struct {
 	Status string `json:"agent_status"`
 	Cwd    string `json:"cwd"`
 	Pane   string `json:"pane_id"`
+	// PID and Turn come from the desktop app only. Zero means unknown.
+	PID  int `json:"-"`
+	Turn int `json:"-"`
 }
 
 // errAgentBlocked reports that an agent refused a prompt because its terminal
@@ -88,7 +91,7 @@ type Options struct {
 	// Split is "right" or "down" for new agent panes.
 	Split string
 	// Environ supplies the Herdr variables that pick the target and the pane
-	// to split. Nil reads os.Environ.
+	// to split. Nil means no Herdr.
 	Environ []string
 	// Command runs one herdr invocation and returns its stdout. Nil execs the
 	// herdr binary. Tests inject a fake.
@@ -97,6 +100,9 @@ type Options struct {
 	// can report an error as JSON on stderr with a non-zero exit. Nil execs the
 	// hc binary. Tests inject a fake.
 	CoreCommand func(ctx context.Context, args ...string) (stdout, stderr []byte, err error)
+	// Settle tunes how the desktop-app host waits out background work an
+	// agent leaves running when its turn ends. Zero values use the defaults.
+	Settle SettleOptions
 	// Stderr receives warnings that do not fail a turn. Nil is silent.
 	Stderr io.Writer
 }

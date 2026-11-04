@@ -72,3 +72,12 @@ func TestDetectTarget(t *testing.T) {
 		})
 	}
 }
+
+// A nil environment must not read the process environment. Tests run inside a
+// Herdr terminal would otherwise write status records and labels to it.
+func TestDetectNilIgnoresProcessEnvironment(t *testing.T) {
+	t.Setenv("HC_TERMINAL_ID", "t16")
+	t.Setenv("HERDR_ENV", "1")
+	t.Setenv("HERDR_PANE_ID", "w1:p1")
+	assert.Equal(t, herdr.TargetNone, herdr.Detect(nil).Kind)
+}

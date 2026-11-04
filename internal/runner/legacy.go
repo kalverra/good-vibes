@@ -6,7 +6,6 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
-	"os"
 	"os/exec"
 	"strconv"
 	"strings"
@@ -378,9 +377,6 @@ func truncateOutput(data []byte) string {
 
 // environMap turns KEY=VALUE entries into a map. Later entries win.
 func environMap(environ []string) map[string]string {
-	if environ == nil {
-		environ = os.Environ()
-	}
 	values := make(map[string]string, len(environ))
 	for _, entry := range environ {
 		key, value, ok := strings.Cut(entry, "=")

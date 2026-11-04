@@ -88,9 +88,11 @@ names the project; if the space has no git project, the panel says so instead of
 
 **Unified change card.** The panel shows one card for the selected change, so a project with one change has no separate
 picker row above it. A project with more than one active change gets a compact switcher strip above the card, one slug
-and run status per change, or `waiting` for a change that waits on unfinished changes; click a slug to switch. The card
-header carries the title, slug, lifecycle pill, run status, and the change's actions: **Proposal**, **Design**, and
-**Handoff** open those files, and a designed change that has never run gets the primary **Run** button, unless it is
+and run status per change, or `waiting` for a change that waits on unfinished changes; click a slug to switch. Changes
+linked by `depends_on` share one bordered group, stacked top to bottom in dependency order with a `↓` between rows, so a
+chain such as `usage-rollup`, `run-view`, `tui-run-view` reads as one column. Unlinked changes follow as plain chips.
+The card header carries the title, slug, lifecycle pill, run status, and the change's actions: **Proposal**, **Design**,
+and **Handoff** open those files, and a designed change that has never run gets the primary **Run** button, unless it is
 waiting. A waiting change shows a `waits on` row with one pill per unfinished dependency and its state, read from the
 feed's `depends_on`; click a pill to switch to that change. A stopped or failed run gets **Resume**. A segmented bar
 under the header splits the design into phases sized by task count, with `done/total` tasks beside it.
@@ -227,6 +229,21 @@ Each app agent also carries labels, which are what the panel joins on: `gv.run`,
 role (`worker`, `reviewer-1`), and `gv.team=p<n>` when it works a lane. The name also carries the change, role, and
 phase so a person can find an agent without cross-referencing labels. In the multiplexer, a lane's role keeps the phase
 suffix (`worker-p3`) so two lanes never share a pane.
+
+### Background work after a turn
+
+An agent can end its turn while work it started is still running, such as a test run in the background or a timer that
+wakes it later. In the desktop app, the runner does not count the turn as finished until that work is done, so checks
+never run while the agent keeps editing:
+
+- **New processes.** Before each prompt, the runner records the agent's child processes. When the turn ends, it waits
+  for any child process that started during the turn to exit. Helpers the agent already had, such as MCP servers, are
+  ignored. A turn settled after a resume has no record and skips this check. After 10 minutes the runner warns and moves
+  on without the leftover processes.
+- **Quiet window.** The agent must then stay settled for 15 seconds. If it starts working again, or Herdr's turn counter
+  moves, the runner waits for that turn and checks again.
+
+This adds about 15 seconds to every agent turn in the desktop app. The multiplexer does not run these checks.
 
 ### Find the agents
 

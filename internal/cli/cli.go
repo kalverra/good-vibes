@@ -87,9 +87,6 @@ func New(app App) *cobra.Command {
 	if app.Stderr == nil {
 		app.Stderr = io.Discard
 	}
-	if app.Environ == nil {
-		app.Environ = os.Environ()
-	}
 	if app.Getwd == nil {
 		app.Getwd = os.Getwd
 	}

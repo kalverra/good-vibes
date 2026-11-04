@@ -60,7 +60,7 @@ type Options struct {
 	Now func() time.Time
 	// Environ tells the display which Herdr this run sits in: HC_TERMINAL_ID
 	// for the desktop app, HERDR_ENV and HERDR_PANE_ID for the multiplexer.
-	// Nil reads os.Environ.
+	// Nil means no Herdr, so tests never report to the terminal they run in.
 	Environ []string
 	// Display overrides the Herdr reporter. Nil builds one from Environ.
 	Display herdr.Display

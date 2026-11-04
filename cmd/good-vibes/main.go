@@ -20,6 +20,9 @@ var version = "dev"
 func main() {
 	root := cli.New(cli.App{
 		Version: version,
+		// Only the binary reads the real environment. Library and test
+		// callers that leave it nil never report to a Herdr terminal.
+		Environ: os.Environ(),
 		Stdout:  os.Stdout,
 		Stderr:  os.Stderr,
 	})

@@ -52,6 +52,8 @@ type terminalInfo struct {
 	State   string            `json:"state"`
 	Labels  map[string]string `json:"labels"`
 	Status  *terminalStatus   `json:"status"`
+	PID     int               `json:"pid"`
+	Turn    int               `json:"turn"`
 }
 
 // terminalStatus is the program's own OSC 7501 word.
@@ -71,6 +73,7 @@ type waitResult struct {
 	Reason   string `json:"reason"`
 	Status   string `json:"status"`
 	Terminal string `json:"terminal"`
+	Turn     int    `json:"turn"`
 }
 
 const (
@@ -88,6 +91,7 @@ type coreHost struct {
 	worktree string
 	runID    string
 	change   string
+	guard    *settleGuard
 }
 
 // newCoreHost builds the desktop-app host for one run.
@@ -105,6 +109,7 @@ func newCoreHost(opts Options, target herdr.Target) (*coreHost, error) {
 		worktree: opts.Worktree,
 		runID:    opts.RunID,
 		change:   opts.Change,
+		guard:    newSettleGuard(opts.Settle, opts.Stderr),
 	}, nil
 }
 
@@ -201,8 +206,25 @@ func (h *coreHost) start(
 	return info, nil
 }
 
-// prompt submits a turn and waits for the agent to settle or block.
+// prompt submits a turn and waits for the agent to settle or block,
+// including any background work the turn leaves running.
 func (h *coreHost) prompt(ctx context.Context, name, text string) (agentInfo, error) {
+	info, err := h.sendTurn(ctx, name, text)
+	if err != nil {
+		return agentInfo{}, err
+	}
+	return h.guard.settle(ctx, h, name, info)
+}
+
+// sendTurn submits a turn and waits until Herdr reports it settled or
+// blocked. It records the agent's processes first, so the settle guard can
+// spot background work the turn starts.
+func (h *coreHost) sendTurn(ctx context.Context, name, text string) (agentInfo, error) {
+	if h.guard.enabled() {
+		if live, ok, err := h.get(ctx, name); err == nil && ok {
+			h.guard.remember(ctx, name, live.PID)
+		}
+	}
 	args := []string{"send", "--wait", "--json"}
 	if timeout := hcTimeout(ctx); timeout != "" {
 		args = append(args, "--timeout", timeout)
@@ -228,8 +250,18 @@ func (h *coreHost) prompt(ctx context.Context, name, text string) (agentInfo, er
 	return h.waitLoop(ctx, name, *sent.Wait)
 }
 
-// wait waits for a working agent to settle or block.
+// wait waits for a working agent to settle or block, including any
+// background work it leaves running.
 func (h *coreHost) wait(ctx context.Context, name string) (agentInfo, error) {
+	info, err := h.waitTurn(ctx, name)
+	if err != nil {
+		return agentInfo{}, err
+	}
+	return h.guard.settle(ctx, h, name, info)
+}
+
+// waitTurn waits until Herdr reports the current turn settled or blocked.
+func (h *coreHost) waitTurn(ctx context.Context, name string) (agentInfo, error) {
 	result, err := h.waitOnce(ctx, name)
 	if err != nil {
 		return agentInfo{}, err
@@ -246,6 +278,15 @@ func (h *coreHost) waitLoop(
 ) (agentInfo, error) {
 	for {
 		info, done, err := h.finishWait(ctx, name, wait)
+		if done && err == nil && info.Status == statusWorking {
+			// hc can end a wait on news about an earlier turn while the agent
+			// works on. That is not the end of this turn, so wait again after
+			// a short pause instead of reporting the agent stuck.
+			done = false
+			if err := sleepCtx(ctx, h.guard.poll); err != nil {
+				return agentInfo{}, err
+			}
+		}
 		if done {
 			return info, err
 		}
@@ -309,7 +350,7 @@ func (h *coreHost) finishWait(
 			name,
 		)
 	}
-	return agentInfo{Name: name, Status: status, Pane: wait.Terminal}, true, nil
+	return agentInfo{Name: name, Status: status, Pane: wait.Terminal, Turn: wait.Turn}, true, nil
 }
 
 // notStarted reads the current status after a prompt that never started. A
@@ -418,6 +459,8 @@ func (h *coreHost) info(name string, terminal terminalInfo) agentInfo {
 		Name: name,
 		Cwd:  terminal.Cwd,
 		Pane: terminal.Address,
+		PID:  terminal.PID,
+		Turn: terminal.Turn,
 	}
 	if info.Name == "" {
 		info.Name = terminal.Name

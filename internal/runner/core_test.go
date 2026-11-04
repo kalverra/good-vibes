@@ -31,6 +31,10 @@ type fakeHC struct {
 	readErr     error
 	killDelay   int
 	killPolls   map[string]int
+	// getScript sets an agent's status on each `hc get` after its prompt, one
+	// entry per call, so a test can make an agent wake up after its turn ends.
+	getScript map[string][]fakeHCTerminal
+	sent      map[string]bool
 }
 
 // fakeHCTerminal is one child terminal's state.
@@ -39,6 +43,8 @@ type fakeHCTerminal struct {
 	status string
 	cwd    string
 	state  string
+	pid    int
+	turn   int
 }
 
 func newFakeHC() *fakeHC {
@@ -46,6 +52,8 @@ func newFakeHC() *fakeHC {
 		terminal:  "t16",
 		terminals: map[string]fakeHCTerminal{},
 		killPolls: map[string]int{},
+		getScript: map[string][]fakeHCTerminal{},
+		sent:      map[string]bool{},
 	}
 }
 
@@ -85,6 +93,15 @@ func (f *fakeHC) command(_ context.Context, args ...string) ([]byte, []byte, err
 	switch args[0] {
 	case "get":
 		name := args[1]
+		if script := f.getScript[name]; len(script) > 0 && f.sent[name] {
+			next := f.terminals[name]
+			next.status = script[0].status
+			if script[0].turn > 0 {
+				next.turn = script[0].turn
+			}
+			f.terminals[name] = next
+			f.getScript[name] = script[1:]
+		}
 		terminal, ok := f.terminals[name]
 		if polls, killed := f.killPolls[name]; ok && killed {
 			// A killed program takes killDelay polls to exit.
@@ -121,6 +138,8 @@ func (f *fakeHC) command(_ context.Context, args ...string) ([]byte, []byte, err
 			status: status,
 			cwd:    flagValue(args, "--cwd"),
 			state:  "live",
+			pid:    100,
+			turn:   1,
 		}
 		f.terminals[name] = terminal
 		return f.terminalJSON(name, terminal), nil, nil
@@ -134,6 +153,7 @@ func (f *fakeHC) command(_ context.Context, args ...string) ([]byte, []byte, err
 			}), errors.New("exit status 9")
 		}
 		name := args[len(args)-2]
+		f.sent[name] = true
 		terminal := f.terminals[name]
 		if f.sendStatus != "" {
 			terminal.status = f.sendStatus
@@ -208,6 +228,11 @@ func (f *fakeHC) nextWait(name string) waitResult {
 	if wait.Terminal == "" {
 		wait.Terminal = name
 	}
+	// A turn that ended leaves the terminal in that state, as in hc.
+	if terminal, ok := f.terminals[name]; ok && wait.Ended && wait.Status != "" {
+		terminal.status = wait.Status
+		f.terminals[name] = terminal
+	}
 	return wait
 }
 
@@ -230,6 +255,12 @@ func (f *fakeHC) terminalJSON(name string, terminal fakeHCTerminal) []byte {
 	}
 	if terminal.status != "" {
 		body["status"] = map[string]any{"state": terminal.status}
+	}
+	if terminal.pid > 0 {
+		body["pid"] = terminal.pid
+	}
+	if terminal.turn > 0 {
+		body["turn"] = terminal.turn
 	}
 	return jsonBytes(body)
 }
@@ -262,8 +293,21 @@ func labelValue(args []string, key string) string {
 	return ""
 }
 
-// newCoreRunner builds a runner that talks to the fake hc.
+// newCoreRunner builds a runner that talks to the fake hc. The settle guard
+// runs with short windows and no processes.
 func newCoreRunner(t *testing.T, fake *fakeHC) *Runner {
+	t.Helper()
+	return newCoreRunnerWith(t, fake, SettleOptions{
+		Quiet: 5 * time.Millisecond,
+		Poll:  time.Millisecond,
+		Processes: func(context.Context) (map[int]int, error) {
+			return map[int]int{}, nil
+		},
+	})
+}
+
+// newCoreRunnerWith is newCoreRunner with explicit settle options.
+func newCoreRunnerWith(t *testing.T, fake *fakeHC, settle SettleOptions) *Runner {
 	t.Helper()
 	worktree := t.TempDir()
 	fake.mu.Lock()
@@ -281,6 +325,7 @@ func newCoreRunner(t *testing.T, fake *fakeHC) *Runner {
 		Reviewers:   2,
 		Environ:     []string{"HC_TERMINAL_ID=" + fake.terminal},
 		CoreCommand: fake.command,
+		Settle:      settle,
 		Stderr:      &strings.Builder{},
 	})
 	require.NoError(t, err)

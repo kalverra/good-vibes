@@ -101,15 +101,42 @@ export default class Panel extends View {
       .child(div().text_size(11).text_color(t.dim).child(summary));
   }
 
-  /** A compact selector bar, shown only when more than one change exists. */
+  /**
+   * A compact selector bar, shown only when more than one change exists.
+   * Changes linked by depends_on sit in one bordered group, stacked top to
+   * bottom in dependency order with arrows between rows. Unlinked changes
+   * follow as plain chips.
+   */
   switcher(t, rows) {
+    const { groups, singles } = dependencyGroups(rows);
+    let index = 0;
+    const chip = (row) => this.switcherChip(t, row, index++);
+    const groupBoxes = groups.map((levels, groupIndex) =>
+      v_flex()
+        .id(`good-vibes-switch-group-${groupIndex}`)
+        .flex_none()
+        .p(3)
+        .gap(2)
+        .items_center()
+        .rounded(6)
+        .border_1()
+        .border_color(t.border)
+        .children(
+          levels.flatMap((level, levelIndex) => {
+            const row = h_flex().gap(4).items_center().justify_center().flex_wrap().children(level.map(chip));
+            if (levelIndex === 0) return [row];
+            return [div().text_size(10).text_color(t.dim).child("↓"), row];
+          }),
+        ),
+    );
     return h_flex()
       .id("good-vibes-switcher")
       .flex_none()
-      .gap(4)
-      .items_center()
+      .gap(6)
+      .items_start()
       .flex_wrap()
-      .children(rows.map((row, index) => this.switcherChip(t, row, index)));
+      .children(groupBoxes)
+      .children(singles.map(chip));
   }
 
   switcherChip(t, { key, change }, index) {
@@ -654,6 +681,65 @@ function footer(t, text, color) {
 
 // panelFocused reports whether this copy of the panel has the app's focus. The
 // shipped agents list owns agent.next whenever the panel is not the focus.
+/**
+ * Splits switcher rows into dependency groups and unlinked singles. A group is
+ * every active change in one project joined by depends_on, in any direction.
+ * Each group is a list of rows: a change sits one row below its deepest
+ * active dependency. Closed dependencies are met and draw nothing.
+ */
+function dependencyGroups(rows) {
+  const byKey = new Map(rows.map((row) => [row.key, row]));
+  const parents = new Map();
+  for (const row of rows) {
+    const deps = (row.change.depends_on ?? [])
+      .map((dep) => `${row.project}\u0000${dep.slug}`)
+      .filter((key) => byKey.has(key) && key !== row.key);
+    parents.set(row.key, deps);
+  }
+
+  const root = new Map(rows.map((row) => [row.key, row.key]));
+  const find = (key) => {
+    while (root.get(key) !== key) key = root.get(key);
+    return key;
+  };
+  for (const [key, deps] of parents) {
+    for (const dep of deps) root.set(find(key), find(dep));
+  }
+
+  const level = new Map();
+  const depth = (key, seen = new Set()) => {
+    if (level.has(key)) return level.get(key);
+    if (seen.has(key)) return 0; // a cycle; check reports it
+    seen.add(key);
+    const deps = parents.get(key);
+    const value = deps.length ? 1 + Math.max(...deps.map((dep) => depth(dep, seen))) : 0;
+    level.set(key, value);
+    return value;
+  };
+
+  const members = new Map();
+  for (const row of rows) {
+    const group = find(row.key);
+    if (!members.has(group)) members.set(group, []);
+    members.get(group).push(row);
+  }
+  const groups = [];
+  const singles = [];
+  for (const list of members.values()) {
+    if (list.length === 1) {
+      singles.push(list[0]);
+      continue;
+    }
+    const columns = [];
+    for (const row of list) {
+      const column = depth(row.key);
+      (columns[column] ??= []).push(row);
+    }
+    groups.push(columns.filter(Boolean));
+  }
+  return { groups, singles };
+}
+
 function panelFocused(pane) {
   const current = focused();
   if (!current?.pane) return false;
@@ -860,7 +946,12 @@ function isRoleBlocked(run, lane, role, terminal) {
   if (lane?.pending && lane.pending === role.role) return true;
   if (run.pending === role.role) return true;
   if (role.team && run.pending === `${role.role}-${role.team}`) return true;
-  if (terminalStatus(terminal) === "blocked") return true;
+  const live = terminalStatus(terminal);
+  if (live === "blocked") return true;
+  // A live pane that reports its own state outranks the stop reason. A run
+  // that stops because "worker is still working" does not need a person to
+  // answer the worker.
+  if (live && live !== "error") return false;
   const reason = String(run.stop_reason ?? "").toLowerCase();
   if (!reason) return false;
   return [role.role, roleLabel(role.role), terminal?.name].some(
