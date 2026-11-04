@@ -139,10 +139,10 @@ freeing a line in the primary start screen.
 
 ### Phase 1: Header consolidation and two-column layout shell
 
-- [ ] Consolidate run metadata, the interactive mode selector (`◂ Orchestrated ▸`), max rounds, total tasks, and teams
+- [x] Consolidate run metadata, the interactive mode selector (`◂ Orchestrated ▸`), max rounds, total tasks, and teams
       into a single bordered top header box, removing duplicate mode lines. Add unit tests for header rendering and
       style switching.
-- [ ] Build the two-column master-detail container using `lipgloss.JoinHorizontal` (phases on left, agent config and
+- [x] Build the two-column master-detail container using `lipgloss.JoinHorizontal` (phases on left, agent config and
       task preview on right) with rounded borders, including a single-column fallback for widths under 80 columns.
       Update start screen view tests.
 

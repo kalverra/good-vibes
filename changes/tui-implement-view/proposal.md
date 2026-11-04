@@ -1,6 +1,6 @@
 ---
 slug: tui-implement-view
-status: designed
+status: implementing
 created: "2026-11-04"
 ---
 
