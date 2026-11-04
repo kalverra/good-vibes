@@ -470,23 +470,25 @@ phase and check the handoff too. The reviewers' findings are appended under `## 
 recorded as phase handoff nits. A handoff that skips the review keeps the run log and the phase checkpoint, just without
 a reviewer section.
 
-Each checkpoint records its task's phase and number, hidden ref, and write time. It also records how long the task took
-while the run was active and what the harnesses reported: `duration_ms`, `cost_usd`, `has_cost`, `input_tokens`,
-`output_tokens`, and `cache_read_tokens`. `has_cost` is false when no harness reported a USD amount, but token counts
+Each checkpoint records its task's phase and number, hidden ref, and write time. It also records active time, spend,
+and tokens in a nested `usage` block: `duration_ms`, `cost_usd`, `has_cost`, `input_tokens`, `output_tokens`,
+`cache_read_tokens`, and a `roles` map. `has_cost` is false when no harness reported a USD amount, but token counts
 are still saved, so a harness that reports only tokens still contributes. Cache reads are the part of `input_tokens`
 served from the prompt cache, not a separate total.
 
-A checkpoint's `roles` map splits the same time, spend, and tokens by role: `worker`, `reviewer-1`, and so on. The
+The `roles` map inside `usage` splits the same time, spend, and tokens by role: `worker`, `reviewer-1`, and so on. The
 binary collects stream usage even in plain mode, where no live dashboard is attached, by decoding each harness's output
 the same way. It also records each turn's wall-clock time against its role, so a harness that reports no tokens still
 contributes accurate active timing. A task's roles are merged into the checkpoint when the task is approved; a handoff's
 worker role is added to the phase's last checkpoint. When a parallel lane lands, its checkpoints' roles merge into the
 single phase checkpoint, so the parent run keeps the per-role breakdown.
 
-While a task or handoff is still running, the cursor carries an `in_flight` window with the same duration, spend, token,
-and role fields. The run's own cursor holds it for a sequential run, and each lane cursor holds it for a parallel one.
-The window is cleared when the work checkpoints, so a live number never counts a turn twice. A run that stops mid-task
-keeps the window, so a person can see what the unfinished task already spent before resuming.
+While a task or handoff is still running, the cursor carries an `in_flight` window with the same nested `usage` block.
+Its top-level `duration_ms` tracks the window's wall-clock duration since the task or handoff started, updated on each
+save and on close, so the in-flight duration and the checkpoint duration mean the same thing. Role entries keep turn
+time. The run's own cursor holds the window for a sequential run, and each lane cursor holds it for a parallel one. The
+window is cleared when the work checkpoints, so a live number never counts a turn twice. A run that stops mid-task keeps
+the window, so a person can see what the unfinished task already spent before resuming.
 
 The final checkpoint of a phase also carries the worker handoff turn's cost and tokens, because the handoff folds into
 that snapshot. The dashboard plan reads the duration and spend totals, so a resumed run shows the same numbers for

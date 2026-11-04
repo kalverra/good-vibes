@@ -209,7 +209,7 @@ Two loops stay, on purpose:
 - [x] Replace `laneTotals` with `LaneState.Usage()` and `addTotals` with `Usage.Add` in landing, integration, and the
       final gate, so a lane with no reported cost lands with `HasCost` false. Update
       `internal/orchestrate/lane_totals_internal_test.go` to pin the unknown-cost case.
-- [ ] Docs: update the checkpoint and `in_flight` paragraphs under "Handoffs and commits" in
+- [x] Docs: update the checkpoint and `in_flight` paragraphs under "Handoffs and commits" in
       `docs/concepts/orchestrated-runs.md` for the nested `usage` block and the wall-clock window duration, and run
       `good-vibes docs lint`.
 
