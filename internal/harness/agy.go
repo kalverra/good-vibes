@@ -2,8 +2,10 @@ package harness
 
 import (
 	"context"
+	"encoding/json"
 	"fmt"
 	"os/exec"
+	"path/filepath"
 	"strings"
 )
 
@@ -62,13 +64,16 @@ func parseAgyModels(output string) []string {
 // agyArgs builds the argv for a session. An empty interactive prompt starts
 // the UI without submitting a turn.
 func agyArgs(req Request, prompt string) []string {
-	args := make([]string, 0, 10)
+	args := make([]string, 0, 12)
 	if req.Mode == Batch {
 		// --print takes the next argument as its prompt, so the output format
 		// must come first and the prompt must be attached with "=".
 		args = append(args, "--output-format", "stream-json")
 	} else if prompt != "" {
 		args = append(args, "--prompt-interactive")
+	}
+	if settings := agySettings(req.Dir); settings != "" {
+		args = append(args, "--settings", settings)
 	}
 	if req.Model != "" {
 		args = append(args, "--model", req.Model)
@@ -85,6 +90,30 @@ func agyArgs(req Request, prompt string) []string {
 		}
 	}
 	return args
+}
+
+// agySettings builds a JSON payload for Antigravity's --settings flag.
+// Pre-trusting the requested working directory avoids interactive startup
+// dialogs in new or temporary git worktrees.
+func agySettings(dir string) string {
+	if dir == "" {
+		return ""
+	}
+	abs, err := filepath.Abs(dir)
+	if err != nil {
+		abs = dir
+	}
+	workspaces := []string{abs}
+	if realDir, err := filepath.EvalSymlinks(abs); err == nil && realDir != abs && realDir != "" {
+		workspaces = append(workspaces, realDir)
+	}
+	payload, err := json.Marshal(map[string]any{
+		"trustedWorkspaces": workspaces,
+	})
+	if err != nil {
+		return ""
+	}
+	return string(payload)
 }
 
 // agyPermissionArgs maps permissions onto Antigravity's flags.

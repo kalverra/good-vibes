@@ -2,6 +2,7 @@ package harness_test
 
 import (
 	"context"
+	"encoding/json"
 	"os"
 	"path/filepath"
 	"runtime"
@@ -239,6 +240,21 @@ func TestOpencodeReadOnlyNeedsAgent(t *testing.T) { //nolint:paralleltest // use
 	}, readArgs(t, binDir))
 }
 
+func agyExpectedSettings(dir string) string {
+	abs, err := filepath.Abs(dir)
+	if err != nil {
+		abs = dir
+	}
+	workspaces := []string{abs}
+	if realDir, err := filepath.EvalSymlinks(abs); err == nil && realDir != abs && realDir != "" {
+		workspaces = append(workspaces, realDir)
+	}
+	payload, _ := json.Marshal(map[string]any{
+		"trustedWorkspaces": workspaces,
+	})
+	return string(payload)
+}
+
 func TestAgy(t *testing.T) { //nolint:paralleltest // uses PATH
 	requireUnix(t)
 	binDir := t.TempDir()
@@ -247,8 +263,9 @@ func TestAgy(t *testing.T) { //nolint:paralleltest // uses PATH
 
 	adapter, err := harness.Lookup("agy", harness.Options{})
 	require.NoError(t, err)
+	dir := t.TempDir()
 	result, err := adapter.Run(context.Background(), harness.Request{
-		Dir:         t.TempDir(),
+		Dir:         dir,
 		Prompt:      "fix it",
 		Mode:        harness.Batch,
 		Model:       "agy-model",
@@ -259,6 +276,7 @@ func TestAgy(t *testing.T) { //nolint:paralleltest // uses PATH
 	assert.Equal(t, "agy-1", result.Session)
 	assert.Equal(t, []string{
 		"--output-format", "stream-json",
+		"--settings", agyExpectedSettings(dir),
 		"--model", "agy-model",
 		"--conversation", "agy-0",
 		"--mode", "plan",
@@ -274,8 +292,9 @@ func TestAgyBatchEdit(t *testing.T) { //nolint:paralleltest // uses PATH
 
 	adapter, err := harness.Lookup("agy", harness.Options{})
 	require.NoError(t, err)
+	dir := t.TempDir()
 	result, err := adapter.Run(context.Background(), harness.Request{
-		Dir:         t.TempDir(),
+		Dir:         dir,
 		Prompt:      "fix it",
 		Mode:        harness.Batch,
 		Permissions: harness.Edit,
@@ -284,6 +303,7 @@ func TestAgyBatchEdit(t *testing.T) { //nolint:paralleltest // uses PATH
 	assert.Equal(t, "agy-2", result.Session)
 	assert.Equal(t, []string{
 		"--output-format", "stream-json",
+		"--settings", agyExpectedSettings(dir),
 		"--mode", "accept-edits",
 		"-p=fix it",
 	}, readArgs(t, binDir))
@@ -297,15 +317,19 @@ func TestAgyInteractiveYolo(t *testing.T) { //nolint:paralleltest // uses PATH
 
 	adapter, err := harness.Lookup("agy", harness.Options{})
 	require.NoError(t, err)
+	dir := t.TempDir()
 	_, err = adapter.Run(context.Background(), harness.Request{
-		Dir:         t.TempDir(),
+		Dir:         dir,
 		Prompt:      "go",
 		Mode:        harness.Interactive,
 		Permissions: harness.Yolo,
 	})
 	require.NoError(t, err)
 	assert.Equal(t, []string{
-		"--prompt-interactive", "--dangerously-skip-permissions", "go",
+		"--prompt-interactive",
+		"--settings", agyExpectedSettings(dir),
+		"--dangerously-skip-permissions",
+		"go",
 	}, readArgs(t, binDir))
 }
 
@@ -369,6 +393,15 @@ func TestStartCommands(t *testing.T) {
 			want: harness.Command{
 				Bin:  "agy",
 				Args: []string{"--mode", "accept-edits"},
+			},
+		},
+		{
+			name:   "agy edit with dir trusts workspace",
+			lookup: "agy",
+			req:    harness.Request{Dir: "/work/tree", Permissions: harness.Edit},
+			want: harness.Command{
+				Bin:  "agy",
+				Args: []string{"--settings", `{"trustedWorkspaces":["/work/tree"]}`, "--mode", "accept-edits"},
 			},
 		},
 		{

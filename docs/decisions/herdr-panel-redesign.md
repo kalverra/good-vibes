@@ -1,7 +1,9 @@
 ---
-slug: herdr-panel-redesign
-status: implementing
-created: "2026-11-03"
+id: adr-herdr-panel-redesign
+title: Redesign the Herdr panel for phase progress and parallel runs
+type: decision
+summary: Redesign the Herdr panel around phases and lanes, and extend the status feed to include the per-lane state that the binary already computes for `watch`.
+last_verified: "2026-11-03"
 ---
 
 # Redesign the Herdr panel for phase progress and parallel runs
@@ -76,3 +78,55 @@ shown once with provider prefixes stripped and unstarted phases collapse into a 
 This beats keeping the flat role list with minor styling tweaks, because a parallel run is organized by phase lanes, not
 by a flat roster of 16 agents. Extending the feed with per-lane state keeps all run logic in the binary while giving the
 panel everything it needs to render both single-phase and parallel runs cleanly.
+
+## Consequences
+
+- **What got easier:**
+  - Tracking phase progress is direct. Change rows show a segmented bar colored by completion, and the selected change
+    shows a plan checklist that folds completed and queued phases.
+  - Following parallel runs is clean. Compact phase lane cards show phase names, task progress, rounds, task text, and
+    inline worktree buttons instead of sixteen stacked agent rows.
+  - Model lineup is shown once with provider prefixes stripped, avoiding screen-filling model paths.
+  - Diagnosing and resuming stopped runs is fast. The top alert banner cleans error chains, links directly to the
+    blocked agent via Peek, and houses the Resume button.
+  - Document and worktree actions sit in context: Design and Handoff in the change header, Review on the review pill,
+    and lane worktree buttons on active phase rows.
+- **What got harder:**
+  - The Herdr mod depends on `run.lanes` from the status feed and the `role-p<phase>` naming scheme. Changes to
+    orchestrator lane modeling must keep the feed and mod in sync.
+- **What we would revisit:**
+  - Displaying per-lane verify status on each lane card rather than relying solely on the run HUD pill.
+  - The queued-lane folding heuristic (no live terminal, zero tasks done, round at most 1). Check if stalled zero-task
+    lanes need an explicit paused state instead of folding.
+
+## Alternatives considered
+
+- **Keep the flat agent list with minor styling tweaks:**
+  - Rejected because parallel runs are organized around phase lanes. Repeating model paths across sixteen agent rows
+    pushed run actions off screen.
+- **Parse design markdown or run state directly in the Herdr mod:**
+  - Rejected to preserve the boundary where the Go binary owns run and phase logic. The JSON status feed remains the
+    single source of truth.
+- **Keep all run and document buttons clustered at the bottom:**
+  - Rejected because buttons were detached from the elements they acted on. Placing them in the header, review pill,
+    alert banner, and lane rows makes them contextual.
+- **Mutate the shared test fixtures to cover lane verification:**
+  - Rejected to avoid modifying shared fixture data used by unrelated tests. Dynamic cursor overrides in unit tests
+    covered the edge cases instead.
+
+## Implementation notes
+
+- Automated validation through `herdr-app check` only verifies mod syntax and exports. Visual layout, wrapping on narrow
+  widths, and live terminal interaction still require manual checks in the Herdr desktop app.
+- A live blocked run shows the alert banner and Peek action right away, but the Resume button only appears once the
+  orchestrator saves the stopped state.
+- In parallel runs, `run.pending` uses the qualified `role-p<phase>` format (e.g., `reviewer-1-p5`), whereas
+  `lane.pending` holds the base role name.
+- When a change has no phases in its design, the plan card displays "No phases in the design yet." instead of hiding the
+  card.
+- Landed lane worktrees clear to `""` in the feed once landed, which removes their worktree buttons from the UI.
+
+## Follow-ups
+
+- Add per-lane verify indicators to lane cards if parallel phases have different verification outcomes.
+- Add headless layout or snapshot tests for Herdr mods if Herdr exposes rendering test hooks.
