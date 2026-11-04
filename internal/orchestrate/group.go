@@ -612,6 +612,7 @@ func (r *runner) saveCheckpoint(
 		InputTokens:     totals.inputTokens,
 		OutputTokens:    totals.outputTokens,
 		CacheReadTokens: totals.cacheReadTokens,
+		Roles:           totals.roles,
 		At:              r.opts.Now().UTC().Format(time.RFC3339),
 	})
 	return nil
@@ -632,7 +633,9 @@ func refToken(name string) string {
 }
 
 // laneTotals sums the spend of every checkpoint a lane wrote, including the
-// handoff that folds into its last checkpoint.
+// handoff that folds into its last checkpoint, and keeps the per-role split.
+// Turns that ran after the last checkpoint and are still in flight count too,
+// so a landing never loses work a person can already see.
 func laneTotals(saved LaneState) taskUsageTotals {
 	var totals taskUsageTotals
 	for _, checkpoint := range saved.Checkpoints {
@@ -642,6 +645,16 @@ func laneTotals(saved LaneState) taskUsageTotals {
 		totals.inputTokens += checkpoint.InputTokens
 		totals.outputTokens += checkpoint.OutputTokens
 		totals.cacheReadTokens += checkpoint.CacheReadTokens
+		totals.roles = mergeRoles(totals.roles, checkpoint.Roles)
+	}
+	if inFlight := saved.InFlight; inFlight != nil {
+		totals.duration += time.Duration(inFlight.DurationMS) * time.Millisecond
+		totals.costUSD += inFlight.CostUSD
+		totals.hasCost = totals.hasCost || inFlight.HasCost
+		totals.inputTokens += inFlight.InputTokens
+		totals.outputTokens += inFlight.OutputTokens
+		totals.cacheReadTokens += inFlight.CacheReadTokens
+		totals.roles = mergeRoles(totals.roles, inFlight.Roles)
 	}
 	return totals
 }

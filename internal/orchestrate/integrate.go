@@ -103,6 +103,7 @@ func addTotals(a, b taskUsageTotals) taskUsageTotals {
 		inputTokens:     a.inputTokens + b.inputTokens,
 		outputTokens:    a.outputTokens + b.outputTokens,
 		cacheReadTokens: a.cacheReadTokens + b.cacheReadTokens,
+		roles:           mergeRoles(a.roles, b.roles),
 	}
 }
 

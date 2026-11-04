@@ -17,6 +17,9 @@ type taskUsageTotals struct {
 	inputTokens     int
 	outputTokens    int
 	cacheReadTokens int
+	// roles is the per-role breakdown when the totals fold a finished lane or
+	// an integration round. A single turn window leaves it nil.
+	roles map[string]RoleUsage
 }
 
 // beginTask starts the clock for one task and clears its usage. A retry round

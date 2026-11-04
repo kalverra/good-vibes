@@ -71,6 +71,7 @@ type fakeHarness struct {
 	workerOutput      string
 	skipWorkWrite     bool
 	usage             *harness.Usage
+	reviewerUsage     *harness.Usage
 	onWorker          func(f *fakeHarness, req harness.Request) error
 	onReviewer        func(f *fakeHarness, path string) error
 }
@@ -79,14 +80,23 @@ func (f *fakeHarness) Name() string { return "fake" }
 
 // Narrator turns the fake's "usage" line into one spend delta.
 func (f *fakeHarness) Narrator(string) harness.LineNarrator {
-	if f.usage == nil {
+	if f.usage == nil && f.reviewerUsage == nil {
 		return nil
 	}
 	return func(line []byte) ([]harness.Note, bool) {
-		if string(line) != "usage" {
-			return nil, false
+		switch string(line) {
+		case "usage":
+			if f.usage == nil {
+				return nil, false
+			}
+			return []harness.Note{{Usage: f.usage}}, true
+		case "reviewer-usage":
+			if f.reviewerUsage == nil {
+				return nil, false
+			}
+			return []harness.Note{{Usage: f.reviewerUsage}}, true
 		}
-		return []harness.Note{{Usage: f.usage}}, true
+		return nil, false
 	}
 }
 
@@ -120,6 +130,9 @@ func (f *fakeHarness) Run(_ context.Context, req harness.Request) (harness.Resul
 		path := verdictPath(req.Prompt)
 		if path == "" {
 			return harness.Result{}, errors.New("prompt has no verdict path")
+		}
+		if f.reviewerUsage != nil && req.Stdout != nil {
+			_, _ = fmt.Fprintln(req.Stdout, "reviewer-usage")
 		}
 		if f.onReviewer != nil {
 			if err := f.onReviewer(f, path); err != nil {
@@ -168,6 +181,25 @@ func (f *fakeHarness) Run(_ context.Context, req harness.Request) (harness.Resul
 		}
 	}
 	return harness.Result{Session: "worker-session"}, nil
+}
+
+// syncBuffer is a goroutine-safe output buffer for runs whose lanes write at
+// the same time.
+type syncBuffer struct {
+	mu  sync.Mutex
+	buf strings.Builder
+}
+
+func (b *syncBuffer) Write(p []byte) (int, error) {
+	b.mu.Lock()
+	defer b.mu.Unlock()
+	return b.buf.Write(p)
+}
+
+func (b *syncBuffer) String() string {
+	b.mu.Lock()
+	defer b.mu.Unlock()
+	return b.buf.String()
 }
 
 // fakeDisplay records display events.
@@ -315,7 +347,7 @@ func startRunProfile(
 	if len(displays) > 0 {
 		display = displays[0]
 	}
-	var out strings.Builder
+	out := &syncBuffer{}
 	run, err := orchestrate.Start(context.Background(), orchestrate.Options{
 		ProjectDir: dir,
 		Config:     cfg,
@@ -327,8 +359,8 @@ func startRunProfile(
 		},
 		Now:     func() time.Time { return fixedNow },
 		Display: display,
-		Stdout:  &out,
-		Stderr:  &out,
+		Stdout:  out,
+		Stderr:  out,
 	})
 	return run, out.String(), err
 }
