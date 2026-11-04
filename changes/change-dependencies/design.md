@@ -187,5 +187,5 @@ the diff.
       `docs/reference/commands.md`.
 - [x] Show waiting changes in `good-vibes status`: the `(waiting)` suffix in the table and `depends on:` lines for one
       change, with CLI tests. Update the `status` entry in `docs/reference/commands.md`.
-- [ ] Docs: add `depends_on` to the propose and design guidance in `AGENTS.md` and `.agents/skills/propose`, so agents
+- [x] Docs: add `depends_on` to the propose and design guidance in `AGENTS.md` and `.agents/skills/propose`, so agents
       record the order between changes in front matter instead of prose. Run `good-vibes docs lint`.

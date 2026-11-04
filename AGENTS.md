@@ -10,11 +10,13 @@ three steps: Propose, Design, Implement + Document.
 
 1. **Propose.** A change starts in `changes/<slug>/proposal.md`. It explains *why* the change is worth making, sets
    goals and non-goals, and describes the high-level direction and rationale over alternatives. Detailed file paths,
-   schemas, and signatures belong in the design.
+   schemas, and signatures belong in the design. When another change must finish first, record it in the `depends_on`
+   front matter with `good-vibes propose <slug> --depends-on a,b` or by editing the list, not in prose. `check` reports
+   bad entries, `status` shows the wait, and `implement` refuses to start until they are done.
 2. **Accept.** A person accepts the proposal with `good-vibes accept <slug> --by <names> [--in <review-url>]`. Agents do
    not accept their own proposals.
 3. **Design.** `changes/<slug>/design.md` says *how* the change works, and its `## TODO` section lists the phases and
-   tasks in order.
+   tasks in order. Keep the order between changes in `depends_on`; do not restate it as a phase or a prose note.
 4. **Implement.** Work through the TODO phases. Update `docs/` in the same change, then write the phase handoff in
    `changes/<slug>/handoffs/`.
 5. **Close.** Write `changes/<slug>/closeout.md` with the close skill. After a person reviews it,
