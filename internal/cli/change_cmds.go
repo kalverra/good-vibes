@@ -16,6 +16,7 @@ import (
 	"github.com/kalverra/good-vibes/internal/config"
 	"github.com/kalverra/good-vibes/internal/feed"
 	"github.com/kalverra/good-vibes/internal/fsx"
+	"github.com/kalverra/good-vibes/internal/implement"
 	"github.com/kalverra/good-vibes/internal/markdown"
 	"github.com/kalverra/good-vibes/internal/orchestrate"
 	"github.com/kalverra/good-vibes/internal/templates"
@@ -298,22 +299,40 @@ func (c *command) printStatusTable(cfg config.Config, dir string, changes []*cha
 	}
 	w := tabwriter.NewWriter(c.app.Stdout, 0, 0, 2, ' ', 0)
 	writef(w, "SLUG\tSTATUS\tTASKS\tTITLE\n")
+	dependencies := dependenciesIn(cfg, dir)
 	for _, ch := range changes {
 		display, run := c.changeForRun(cfg, dir, ch)
 		status, title := "invalid", ""
+		waiting := false
 		proposal, err := display.LoadProposal()
 		if err != nil {
 			title = err.Error()
 		} else {
 			status = string(proposal.Meta.Status)
 			title = markdown.Title(proposal.Body)
+			unmet, err := dependencies.Unmet(proposal.Meta)
+			if err != nil {
+				return err
+			}
+			waiting = len(unmet) > 0
 		}
 		if run != nil {
 			status += " (run)"
 		}
+		if waiting {
+			status += " (waiting)"
+		}
 		writef(w, "%s\t%s\t%s\t%s\n", ch.Slug, status, taskProgress(display, run), title)
 	}
 	return w.Flush()
+}
+
+// dependenciesIn returns the resolver status uses. It always reads the main
+// tree, so a dependency closed on main counts even while a run worktree still
+// shows the change open.
+func dependenciesIn(cfg config.Config, dir string) change.Dependencies {
+	decisionsDir, _ := cfg.DecisionsDir(dir)
+	return change.NewDependencies(change.NewStore(cfg.ChangesDir(dir)), decisionsDir)
 }
 
 // taskProgress returns "done/total" for a parsed design, else "-". A parallel
@@ -377,6 +396,9 @@ func (c *command) printStatus(cfg config.Config, ch *change.Change, dir string) 
 	}
 	out := c.app.Stdout
 	writef(out, "%s: %s\n", ch.Slug, proposal.Meta.Status)
+	if err := writeDependsOn(out, dependenciesIn(cfg, dir), proposal.Meta); err != nil {
+		return err
+	}
 	if run != nil {
 		writef(out, "run: %s %s phase %d task %d round %d\n",
 			run.ID, run.Profile, run.Phase, run.Task, run.Round)
@@ -443,6 +465,20 @@ func (c *command) printStatus(cfg config.Config, ch *change.Change, dir string) 
 	}
 	if phase, task, ok := todo.Next(); ok {
 		writef(out, "next: %s - %s\n", phase.Name, task.Text)
+	}
+	return nil
+}
+
+// writeDependsOn prints one line per declared dependency, in list order. A
+// dependency closed with `done` reads done, and one with no folder or ADR
+// reads not found.
+func writeDependsOn(out io.Writer, dependencies change.Dependencies, meta change.Meta) error {
+	resolved, err := dependencies.Resolve(meta)
+	if err != nil {
+		return err
+	}
+	for _, dep := range resolved {
+		writef(out, "depends on: %s (%s)\n", dep.Slug, implement.DependencyState(dep))
 	}
 	return nil
 }

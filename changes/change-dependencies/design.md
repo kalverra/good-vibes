@@ -185,7 +185,7 @@ the diff.
       `waits on:` line instead of stopping. Add the new-run, session, after-close, resume, `--print`, and direct `Start`
       tests from Verification. Describe the gate in `docs/concepts/change-lifecycle.md` and the `implement` entry in
       `docs/reference/commands.md`.
-- [ ] Show waiting changes in `good-vibes status`: the `(waiting)` suffix in the table and `depends on:` lines for one
+- [x] Show waiting changes in `good-vibes status`: the `(waiting)` suffix in the table and `depends on:` lines for one
       change, with CLI tests. Update the `status` entry in `docs/reference/commands.md`.
 - [ ] Docs: add `depends_on` to the propose and design guidance in `AGENTS.md` and `.agents/skills/propose`, so agents
       record the order between changes in front matter instead of prose. Run `good-vibes docs lint`.

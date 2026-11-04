@@ -461,6 +461,29 @@ func TestStatus(t *testing.T) {
 	assert.Contains(t, out, "next: Phase 1")
 }
 
+func TestStatusShowsWaitingChanges(t *testing.T) {
+	t.Parallel()
+	h := newHarness(t)
+	h.mustRun("init")
+	h.designedChangeNamed("a")
+	h.designedChangeNamed("b", "--depends-on", "a")
+
+	table := h.mustRun("status")
+	assert.Contains(t, table, "designed (waiting)")
+
+	out := h.mustRun("status", "b")
+	assert.Contains(t, out, "b: designed")
+	assert.Contains(t, out, "depends on: a (designed)")
+
+	h.mustRun("done", "a", "--force")
+
+	table = h.mustRun("status")
+	assert.NotContains(t, table, "(waiting)")
+
+	out = h.mustRun("status", "b")
+	assert.Contains(t, out, "depends on: a (done)")
+}
+
 func TestStatusJSON(t *testing.T) {
 	t.Parallel()
 	h := newHarness(t)
