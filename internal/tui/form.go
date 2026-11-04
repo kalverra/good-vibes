@@ -2,10 +2,12 @@ package tui
 
 import (
 	"fmt"
+	"strconv"
 	"strings"
 
 	"charm.land/bubbles/v2/textinput"
 	tea "charm.land/bubbletea/v2"
+	"charm.land/lipgloss/v2"
 
 	"github.com/kalverra/good-vibes/internal/change"
 	"github.com/kalverra/good-vibes/internal/implement"
@@ -743,25 +745,16 @@ func (f *roleForm) View(width int) string {
 	}
 
 	var b strings.Builder
-	if f.opts.resume != nil {
-		f.renderResume(&b, width)
-		b.WriteByte('\n')
-	}
-	if f.opts.brief != nil {
-		f.renderPlan(&b, width)
-		b.WriteByte('\n')
-	}
 	if len(f.opts.styles) > 0 {
-		f.renderStyle(&b, width)
-		b.WriteByte('\n')
-		b.WriteString(subtleStyle.Render(fmt.Sprintf(
-			"%s · %s", f.opts.change, f.styleLabel(),
-		)))
-		if !f.single() {
-			b.WriteString(subtleStyle.Render(fmt.Sprintf(" · max %d rounds", f.roles.MaxRounds)))
-		}
+		b.WriteString(f.renderHeader(width))
 		b.WriteString("\n\n")
+		b.WriteString(f.renderTwoColumn(width))
+		b.WriteString("\n")
 	} else {
+		if f.opts.resume != nil {
+			f.renderResume(&b, width)
+			b.WriteByte('\n')
+		}
 		b.WriteString(titleStyle.Render("Agents"))
 		if f.opts.phaseLabel != "" {
 			b.WriteString(subtleStyle.Render("  " + f.opts.phaseLabel))
@@ -774,42 +767,15 @@ func (f *roleForm) View(width int) string {
 			f.opts.maxRounds,
 		)))
 		b.WriteString("\n\n")
-	}
-
-	if f.hasTeams() && len(f.opts.styles) > 0 {
-		f.renderTeams(&b, width)
-		b.WriteByte('\n')
-	}
-	if f.planning || f.final != nil {
-		f.renderRoster(&b, width)
-		b.WriteByte('\n')
-	}
-
-	roles := f.editingRoles()
-	workerLabel := "Worker"
-	if f.single() {
-		workerLabel = "Harness"
-	}
-	b.WriteString(labelStyle.Render(workerLabel))
-	b.WriteByte('\n')
-	workerNote := "worker"
-	if f.single() {
-		workerNote = ""
-	}
-	f.renderRow(&b, width, 0, f.roleLabel(roles.Worker), workerNote)
-
-	if !f.single() {
-		b.WriteString("\n")
-		b.WriteString(labelStyle.Render("Reviewers"))
-		b.WriteByte('\n')
-		if len(roles.Reviewers) == 0 {
-			b.WriteString(subtleStyle.Render("  none · verify still runs"))
+		if f.opts.brief != nil {
+			f.renderPlan(&b, width)
 			b.WriteByte('\n')
 		}
-		for i, reviewer := range roles.Reviewers {
-			f.renderRow(&b, width, i+1, f.roleLabel(reviewer), fmt.Sprintf("reviewer %d", i+1))
+		if f.planning || f.final != nil {
+			f.renderRoster(&b, width)
+			b.WriteByte('\n')
 		}
-		f.renderRow(&b, width, f.addIndex(), "+ add reviewer", "")
+		f.renderAgentConfig(&b, width)
 	}
 
 	if f.errMsg != "" {
@@ -851,6 +817,145 @@ func (f *roleForm) View(width int) string {
 	return b.String()
 }
 
+// renderAgentConfig draws the worker/harness and reviewer rows.
+func (f *roleForm) renderAgentConfig(b *strings.Builder, width int) {
+	roles := f.editingRoles()
+	workerLabel := "Worker"
+	if f.single() {
+		workerLabel = "Harness"
+	}
+	b.WriteString(labelStyle.Render(workerLabel))
+	b.WriteByte('\n')
+	workerNote := "worker"
+	if f.single() {
+		workerNote = ""
+	}
+	f.renderRow(b, width, 0, f.roleLabel(roles.Worker), workerNote)
+
+	if !f.single() {
+		b.WriteString("\n")
+		b.WriteString(labelStyle.Render("Reviewers"))
+		b.WriteByte('\n')
+		if len(roles.Reviewers) == 0 {
+			b.WriteString(subtleStyle.Render("  none · verify still runs"))
+			b.WriteByte('\n')
+		}
+		for i, reviewer := range roles.Reviewers {
+			f.renderRow(b, width, i+1, f.roleLabel(reviewer), fmt.Sprintf("reviewer %d", i+1))
+		}
+		f.renderRow(b, width, f.addIndex(), "+ add reviewer", "")
+	}
+}
+
+// renderBorderedPanel wraps content in a rounded border style with an embedded title.
+func renderBorderedPanel(style lipgloss.Style, title, content string, width int) string {
+	rendered := style.Width(width).Render(content)
+	if title == "" {
+		return rendered
+	}
+	lines := strings.Split(rendered, "\n")
+	if len(lines) == 0 {
+		return rendered
+	}
+	borderColor := style.GetBorderTopForeground()
+	if borderColor == (lipgloss.NoColor{}) {
+		borderColor = colorLine
+	}
+	top := cardTop(title, width)
+	lines[0] = lipgloss.NewStyle().Foreground(borderColor).Render(top)
+	return strings.Join(lines, "\n")
+}
+
+// hasMasterPane reports whether the form displays the left master pane.
+func (f *roleForm) hasMasterPane() bool {
+	return f.planning || f.final != nil
+}
+
+// masterPhasesCount returns current and total phase numbers for master pane titling.
+func (f *roleForm) masterPhasesCount() (current, total int) {
+	if len(f.phases) > 0 {
+		return f.phase + 1, len(f.phases)
+	}
+	if f.opts.brief != nil {
+		return 1, 1
+	}
+	return 0, 0
+}
+
+// leftPaneTitle returns the border title for the master pane.
+func (f *roleForm) leftPaneTitle() string {
+	current, total := f.masterPhasesCount()
+	if total > 0 {
+		return fmt.Sprintf("1. Phases (%d/%d)", current, total)
+	}
+	return "1. Phases"
+}
+
+// rightPaneTitle returns the border title for the detail pane.
+func (f *roleForm) rightPaneTitle() string {
+	if f.hasMasterPane() {
+		if f.finalEditing {
+			return "2. Final Gate Assignment"
+		}
+		if phase := f.currentPhase(); phase.Number > 0 {
+			return fmt.Sprintf("2. Phase %d Assignment", phase.Number)
+		}
+		return "2. Assignment"
+	}
+	if f.finalEditing {
+		return "Final Gate Assignment"
+	}
+	if phase := f.currentPhase(); phase.Number > 0 {
+		return fmt.Sprintf("Phase %d Assignment", phase.Number)
+	}
+	if f.opts.phaseLabel != "" {
+		return f.opts.phaseLabel + " Assignment"
+	}
+	return "Assignment"
+}
+
+// renderLeftPane draws the master phases and final gate panel.
+func (f *roleForm) renderLeftPane(width int) string {
+	var b strings.Builder
+	innerWidth := max(width-4, 10)
+	f.renderRoster(&b, innerWidth)
+	title := f.leftPaneTitle()
+	return renderBorderedPanel(idleStyle, title, strings.TrimRight(b.String(), "\n"), width)
+}
+
+// renderRightPane draws the agent config and phase task preview panel.
+func (f *roleForm) renderRightPane(width int) string {
+	var b strings.Builder
+	innerWidth := max(width-4, 10)
+	f.renderAgentConfig(&b, innerWidth)
+	if f.opts.brief != nil {
+		b.WriteString("\n")
+		b.WriteString(subtleStyle.Render(strings.Repeat("─", innerWidth)))
+		b.WriteString("\n\n")
+		f.renderPlan(&b, innerWidth)
+	}
+	title := f.rightPaneTitle()
+	return renderBorderedPanel(idleStyle, title, strings.TrimRight(b.String(), "\n"), width)
+}
+
+// renderTwoColumn renders the master-detail workspace: side-by-side bordered
+// panels when width >= 80, or a single-column stack on narrower viewports.
+func (f *roleForm) renderTwoColumn(width int) string {
+	if !f.hasMasterPane() {
+		return f.renderRightPane(width)
+	}
+	if width < 80 {
+		left := f.renderLeftPane(width)
+		right := f.renderRightPane(width)
+		return left + "\n" + right
+	}
+	leftWidth := width * 38 / 100
+	rightWidth := width - leftWidth - 1
+	left := f.renderLeftPane(leftWidth)
+	right := f.renderRightPane(rightWidth)
+	return lipgloss.JoinHorizontal(lipgloss.Top, left, " ", right)
+}
+
 // renderAttribution credits Artificial Analysis whenever the screen can show
 // one of its scores.
 func (f *roleForm) renderAttribution(b *strings.Builder, width int) {
@@ -888,6 +993,65 @@ func (f *roleForm) startHints() string {
 	}
 	parts = append(parts, hint("s", startLabel), hint("esc", "cancel"))
 	return strings.Join(parts, hintStyle.Render(" · "))
+}
+
+// renderHeader draws the top bordered container with run metadata, mode,
+// max rounds, task progress, teams, and any resume info.
+func (f *roleForm) renderHeader(width int) string {
+	if width < 40 {
+		width = 40
+	}
+	var items []string
+	if f.opts.change != "" {
+		items = append(items, labelStyle.Render("Change: ")+valueStyle.Render(f.opts.change))
+	}
+	if len(f.opts.styles) > 0 {
+		modeVal := f.styleLabel()
+		if len(f.opts.styles) > 1 && f.opts.resume == nil {
+			modeText := subtleStyle.Render("◂ ") +
+				selectedStyle.Render(modeVal) +
+				subtleStyle.Render(" ▸")
+			items = append(items, labelStyle.Render("Mode: ")+modeText)
+		} else {
+			items = append(items, labelStyle.Render("Mode: ")+selectedStyle.Render(modeVal))
+		}
+	} else if f.opts.mode != "" {
+		items = append(items, labelStyle.Render("Mode: ")+valueStyle.Render(f.opts.mode))
+	}
+
+	if !f.single() && f.roles.MaxRounds > 0 {
+		roundsText := labelStyle.Render("Max Rounds: ") +
+			valueStyle.Render(strconv.Itoa(f.roles.MaxRounds))
+		items = append(items, roundsText)
+	}
+
+	if f.opts.brief != nil {
+		progress := fmt.Sprintf("%d/%d", f.opts.brief.Done, f.opts.brief.Total)
+		tasksText := labelStyle.Render("Total Tasks: ") + valueStyle.Render(progress)
+		items = append(items, tasksText)
+	}
+
+	if f.hasTeams() {
+		teamsCount := fmt.Sprintf("%d/%d", f.teams, f.teamLimit())
+		teamsText := labelStyle.Render("Teams: ") + valueStyle.Render(teamsCount)
+		items = append(items, teamsText)
+	}
+
+	metaLine := strings.Join(items, subtleStyle.Render("  ·  "))
+	lines := []string{metaLine}
+
+	if f.opts.resume != nil {
+		resume := f.opts.resume
+		lines = append(lines, labelStyle.Render("Resume: ")+subtleStyle.Render(fmt.Sprintf(
+			"run %s · phase %d task %d · round %d",
+			resume.ID, resume.Phase, resume.Task, resume.Round,
+		)))
+		if resume.StopReason != "" {
+			lines = append(lines, labelStyle.Render("Stopped: ")+subtleStyle.Render(resume.StopReason))
+		}
+	}
+
+	return idleStyle.Width(width).Render(strings.Join(lines, "\n"))
 }
 
 // renderResume draws the run being continued and why it stopped.
@@ -988,28 +1152,6 @@ func (f *roleForm) nextTaskLine(phase change.Phase) int {
 		}
 	}
 	return 0
-}
-
-// renderTeams draws the parallel phase count. The control is read-only until
-// the selected style is an orchestrated run.
-func (f *roleForm) renderTeams(b *strings.Builder, width int) {
-	b.WriteString(labelStyle.Render("Teams"))
-	b.WriteByte('\n')
-	if !f.showTeams() {
-		b.WriteString(subtleStyle.Render(fit(
-			"  choose an orchestrated run to set parallel phases · ←/→",
-			width-2,
-		)))
-		b.WriteByte('\n')
-		return
-	}
-	label := fmt.Sprintf("  %d of %d", f.teams, f.teamLimit())
-	b.WriteString(selectedStyle.Render(label))
-	b.WriteString(subtleStyle.Render(fit(
-		"  ·  phases of a parallel group run at once  ·  +/- changes",
-		width-len(label),
-	)))
-	b.WriteByte('\n')
 }
 
 // renderRoster lists the phase rows and the final gate row.
@@ -1118,20 +1260,6 @@ func planWindow(tasks []change.Task, nextLine int) (start, end int) {
 		start = len(tasks) - maxTasks
 	}
 	return start, start + maxTasks
-}
-
-// renderStyle draws the run-style row.
-func (f *roleForm) renderStyle(b *strings.Builder, width int) {
-	label := f.opts.styles[f.style].Label
-	b.WriteString(labelStyle.Render("Run"))
-	b.WriteString("  ")
-	if len(f.opts.styles) <= 1 {
-		b.WriteString(selectedStyle.Render(label))
-		return
-	}
-	b.WriteString(subtleStyle.Render("◂ "))
-	b.WriteString(selectedStyle.Render(fit(label, width-10)))
-	b.WriteString(subtleStyle.Render(" ▸  ←/→ change"))
 }
 
 // nonEmptyLines drops blank lines so a handoff preview stays compact.

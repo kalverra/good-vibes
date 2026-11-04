@@ -147,7 +147,7 @@ func TestRoleFormShowsPlanAndChangesStyle(t *testing.T) {
 	assert.NotContains(t, plain(view), "▸ [ ]", "the plan is read-only and has no cursor")
 	assert.Contains(t, view, "Handoff: phase-1.md")
 	assert.Contains(t, view, "Storage landed.")
-	assert.Contains(t, view, "Run")
+	assert.Contains(t, view, "Mode")
 	assert.Contains(t, view, "careful")
 
 	// Left moves to the single session style and drops reviewers.
@@ -171,6 +171,263 @@ func TestRoleFormShowsPlanAndChangesStyle(t *testing.T) {
 	require.NotNil(t, form.result)
 	assert.Equal(t, testRoles().Worker, form.result.Worker)
 	assert.Len(t, form.result.Reviewers, 1)
+}
+
+func TestRoleFormHeaderRendering(t *testing.T) {
+	t.Parallel()
+	styles := []StyleChoice{
+		{
+			Name:    StyleOrchestrated,
+			Label:   "orchestrated",
+			Profile: "careful",
+			Roles:   testRoles(),
+			Teams:   2,
+		},
+		{
+			Name:  StyleSingle,
+			Label: "single session",
+			Roles: orchestrate.Roles{Worker: orchestrate.Role{Harness: "claude"}},
+		},
+	}
+	form := newRoleForm(formOptions{
+		catalog: testCatalog(),
+		initial: testRoles(),
+		change:  "rate-limit-api",
+		mode:    "orchestrated",
+		style:   StyleOrchestrated,
+		styles:  styles,
+		teams:   2,
+	})
+	form.opts.brief = groupedBrief()
+	form.opts.brief.Done = 2
+	form.opts.brief.Total = 6
+	form.teams = 2
+
+	header := form.renderHeader(120)
+	plainHeader := plain(header)
+
+	// Single bordered container with rounded border corners.
+	assert.Contains(t, plainHeader, "╭")
+	assert.Contains(t, plainHeader, "╮")
+	assert.Contains(t, plainHeader, "╰")
+	assert.Contains(t, plainHeader, "╯")
+
+	// Consolidated metadata:
+	assert.Contains(t, plainHeader, "Change: rate-limit-api")
+	assert.Contains(t, plainHeader, "Mode: ◂ orchestrated ▸")
+	assert.Contains(t, plainHeader, "Max Rounds: 3")
+	assert.Contains(t, plainHeader, "Total Tasks: 2/6")
+	assert.Contains(t, plainHeader, "Teams: 2/3")
+
+	// Verify the full view uses this header and has no duplicate mode lines.
+	view := plain(form.View(120))
+	assert.Contains(t, view, "Mode: ◂ orchestrated ▸")
+	assert.NotContains(t, view, "Run  ◂", "duplicate Run line is removed")
+	assert.NotContains(t, view, "rate-limit-api · orchestrated", "duplicate metadata line is removed")
+}
+
+func TestRoleFormHeaderStyleSwitching(t *testing.T) {
+	t.Parallel()
+	styles := []StyleChoice{
+		{
+			Name:    StyleOrchestrated,
+			Label:   "orchestrated",
+			Profile: "orchestrated",
+			Roles:   testRoles(),
+		},
+		{
+			Name:  StyleSingle,
+			Label: "single session",
+			Roles: orchestrate.Roles{Worker: orchestrate.Role{Harness: "claude"}},
+		},
+	}
+	form := newRoleForm(formOptions{
+		catalog: testCatalog(),
+		initial: testRoles(),
+		change:  "rate-limit-api",
+		mode:    "orchestrated",
+		style:   StyleOrchestrated,
+		styles:  styles,
+	})
+
+	// Initial orchestrated mode has arrows and max rounds.
+	plainHeader := plain(form.renderHeader(100))
+	assert.Contains(t, plainHeader, "Mode: ◂ orchestrated ▸")
+	assert.Contains(t, plainHeader, "Max Rounds: 3")
+
+	// Switch to single session.
+	form.Update(tea.KeyPressMsg{Code: tea.KeyRight})
+	plainHeader = plain(form.renderHeader(100))
+	assert.Contains(t, plainHeader, "Mode: ◂ single session ▸")
+	assert.NotContains(t, plainHeader, "Max Rounds:", "single session hides max rounds")
+
+	// Switch back to orchestrated.
+	form.Update(tea.KeyPressMsg{Code: tea.KeyLeft})
+	plainHeader = plain(form.renderHeader(100))
+	assert.Contains(t, plainHeader, "Mode: ◂ orchestrated ▸")
+	assert.Contains(t, plainHeader, "Max Rounds: 3")
+}
+
+func TestRoleFormHeaderResumeAndOmissions(t *testing.T) {
+	t.Parallel()
+	styles := []StyleChoice{
+		{
+			Name:  StyleOrchestrated,
+			Label: "careful",
+			Roles: testRoles(),
+		},
+	}
+	form := newRoleForm(formOptions{
+		catalog: testCatalog(),
+		initial: testRoles(),
+		change:  "rate-limit-api",
+		mode:    "careful",
+		style:   StyleOrchestrated,
+		styles:  styles,
+		resume: &ResumeInfo{
+			ID:         "20261102-120000-abcd",
+			Phase:      2,
+			Task:       1,
+			Round:      1,
+			StopReason: "max rounds (3) reached",
+		},
+	})
+
+	plainHeader := plain(form.renderHeader(100))
+	assert.Contains(t, plainHeader, "Resume: run 20261102-120000-abcd · phase 2 task 1 · round 1")
+	assert.Contains(t, plainHeader, "Stopped: max rounds (3) reached")
+	// On resume or single style, mode selector has no arrows.
+	assert.Contains(t, plainHeader, "Mode: careful")
+	assert.NotContains(t, plainHeader, "◂")
+	// No parallel groups in brief, so Teams is omitted.
+	assert.NotContains(t, plainHeader, "Teams:")
+}
+
+func TestRoleFormTwoColumnLayout(t *testing.T) {
+	t.Parallel()
+	form := newRoleForm(formOptions{
+		catalog: testCatalog(),
+		initial: testRoles(),
+		change:  "rate-limit-api",
+		mode:    "careful",
+		style:   StyleOrchestrated,
+		styles:  planStyles(),
+		brief:   rosterBrief(),
+	})
+	require.True(t, form.planning)
+
+	view := plain(form.View(100))
+
+	// Validate rounded border containers and titles.
+	assert.Contains(t, view, "1. Phases (1/2)")
+	assert.Contains(t, view, "2. Phase 1 Assignment")
+
+	// In the two-column split, both pane top borders share the same line.
+	var sharedTopLine string
+	for line := range strings.SplitSeq(view, "\n") {
+		if strings.Contains(line, "1. Phases") && strings.Contains(line, "2. Phase") {
+			sharedTopLine = line
+			break
+		}
+	}
+	require.NotEmpty(t, sharedTopLine, "master and detail top borders must be joined side-by-side")
+	assert.Equal(t, 100, ansi.StringWidth(sharedTopLine), "the joined row must match the terminal width")
+
+	// Verify pane width proportions: left ~38%, gap 1, right ~61%.
+	parts := strings.Split(sharedTopLine, "╮ ╭─")
+	require.Len(t, parts, 2, "must find the border boundary between panes")
+	leftBorder := parts[0] + "╮"
+	rightBorder := "╭─" + parts[1]
+	assert.Equal(t, 38, ansi.StringWidth(leftBorder), "left master pane width is 38%%")
+	assert.Equal(t, 61, ansi.StringWidth(rightBorder), "right detail pane width is 61%%")
+
+	// Content in each pane:
+	assert.Contains(t, view, "Phase 1: Storage")
+	assert.Contains(t, view, "Phase 2: API")
+	assert.Contains(t, view, "Worker")
+	assert.Contains(t, view, "Reviewers")
+	assert.Contains(t, view, "Store the row")
+
+	// No line exceeds width.
+	for line := range strings.SplitSeq(view, "\n") {
+		assert.LessOrEqual(t, ansi.StringWidth(line), 100, "no line may overflow terminal width")
+	}
+}
+
+func TestRoleFormNarrowFallback(t *testing.T) {
+	t.Parallel()
+	form := newRoleForm(formOptions{
+		catalog: testCatalog(),
+		initial: testRoles(),
+		change:  "rate-limit-api",
+		mode:    "careful",
+		style:   StyleOrchestrated,
+		styles:  planStyles(),
+		brief:   rosterBrief(),
+	})
+	require.True(t, form.planning)
+
+	view := plain(form.View(70))
+
+	// Below 80 columns, the view degrades to a single-column stack.
+	assert.Contains(t, view, "1. Phases (1/2)")
+	assert.Contains(t, view, "2. Phase 1 Assignment")
+
+	var phasesLine, assignmentLine int
+	phasesLine = -1
+	assignmentLine = -1
+	lines := strings.Split(view, "\n")
+	for i, line := range lines {
+		if strings.Contains(line, "1. Phases") {
+			phasesLine = i
+		}
+		if strings.Contains(line, "2. Phase 1 Assignment") {
+			assignmentLine = i
+		}
+	}
+	require.NotEqual(t, -1, phasesLine)
+	require.NotEqual(t, -1, assignmentLine)
+	assert.Less(t, phasesLine, assignmentLine, "narrow fallback stacks master above detail pane")
+	assert.NotEqual(t, phasesLine, assignmentLine, "panes must not be joined side-by-side on narrow widths")
+
+	// No line in the master-detail workspace exceeds the narrow width.
+	workspace := plain(form.renderTwoColumn(70))
+	for line := range strings.SplitSeq(workspace, "\n") {
+		assert.LessOrEqual(t, ansi.StringWidth(line), 70, "no line in workspace may overflow 70-column terminal")
+	}
+}
+
+func TestRoleFormSingleSessionSpansFullWidth(t *testing.T) {
+	t.Parallel()
+	styles := []StyleChoice{
+		{
+			Name:  StyleSingle,
+			Label: "single session",
+			Roles: orchestrate.Roles{Worker: orchestrate.Role{Harness: "claude"}},
+		},
+	}
+	form := newRoleForm(formOptions{
+		catalog: testCatalog(),
+		initial: testRoles(),
+		change:  "rate-limit-api",
+		mode:    "careful",
+		style:   StyleSingle,
+		styles:  styles,
+		brief:   rosterBrief(),
+	})
+	require.False(t, form.planning, "single session disables multi-phase planning")
+
+	view := plain(form.View(100))
+
+	// Master phases pane is hidden when planning is disabled.
+	assert.NotContains(t, view, "1. Phases")
+	assert.Contains(t, view, "Phase 1 Assignment")
+	assert.Contains(t, view, "Harness")
+	assert.NotContains(t, view, "Reviewers")
+
+	for line := range strings.SplitSeq(view, "\n") {
+		assert.LessOrEqual(t, ansi.StringWidth(line), 100)
+	}
 }
 
 // rosterPhases is a two-phase TODO for roster tests.
@@ -285,11 +542,12 @@ func TestRoleFormPlansEveryPhase(t *testing.T) {
 	require.Len(t, form.roster, 2)
 
 	view := plain(form.View(100))
-	assert.Contains(t, view, "Phases")
-	assert.Contains(t, view, "1/2")
+	assert.Contains(t, view, "1. Phases (1/2)")
+	assert.Contains(t, view, "2. Phase 1 Assignment")
 	assert.Contains(t, view, "Phase 1: Storage")
 	assert.Contains(t, view, "Phase 2: API")
-	assert.Contains(t, view, "claude:mid + claude:top")
+	assert.Contains(t, view, "claude · [mid] sonnet")
+	assert.Contains(t, view, "claude · [top] opus")
 	assert.Contains(t, view, "Store the row")
 	assert.NotContains(t, view, "Serve the row")
 
@@ -673,9 +931,8 @@ func TestRoleFormShowsTeamsGuidanceForSingleSession(t *testing.T) {
 
 	require.False(t, form.showTeams())
 	view := plain(form.View(120))
-	assert.Contains(t, view, "Teams")
-	assert.Contains(t, view, "choose an orchestrated run to set parallel phases")
-	assert.NotContains(t, view, "+/- changes", "a single session cannot change the count")
+	assert.Contains(t, view, "Teams: 1/3")
+	assert.NotContains(t, view, "+/-", "a single session cannot change the count")
 
 	form.Update(press('+', "+"))
 	assert.Contains(t, plain(form.View(120)), "teams need an orchestrated run")
@@ -698,20 +955,20 @@ func TestRoleFormChangesTeamsWithinWidestGroup(t *testing.T) {
 	assert.Equal(t, 1, form.teams)
 
 	view := plain(form.View(120))
-	assert.Contains(t, view, "1 of 3")
-	assert.Contains(t, view, "+/- changes")
+	assert.Contains(t, view, "Teams: 1/3")
+	assert.Contains(t, view, "+/- teams")
 
 	for range 5 {
 		form.Update(press('+', "+"))
 	}
 	assert.Equal(t, 3, form.teams, "the count stops at the widest group")
-	assert.Contains(t, plain(form.View(120)), "3 of 3")
+	assert.Contains(t, plain(form.View(120)), "Teams: 3/3")
 
 	for range 5 {
 		form.Update(press('-', "-"))
 	}
 	assert.Equal(t, 1, form.teams, "the count stops at one")
-	assert.Contains(t, plain(form.View(120)), "1 of 3")
+	assert.Contains(t, plain(form.View(120)), "Teams: 1/3")
 
 	form.Update(press('=', "="))
 	assert.Equal(t, 2, form.teams, "= raises the count like +")
@@ -771,7 +1028,7 @@ func TestRoleFormResumeStartsFromSavedTeams(t *testing.T) {
 		resume:  &ResumeInfo{ID: "run-1"},
 	})
 	require.Equal(t, 2, form.teams, "the saved count seeds the preview")
-	assert.Contains(t, plain(form.View(120)), "2 of 3")
+	assert.Contains(t, plain(form.View(120)), "Teams: 2/3")
 
 	model := &pickerModel{form: form, width: 120}
 	model.Update(press('+', "+"))
