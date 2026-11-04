@@ -39,11 +39,11 @@ good-vibes done rate-limit-api --force`,
 					args[0],
 				)
 			}
-			decision, ok := loaded.Config.Docs.Types["decision"]
+			decisionsDir, ok := loaded.Config.DecisionsDir(dir)
 			if !ok {
 				return errors.New(`no "decision" doc type is configured; add [docs.types.decision] to good-vibes.toml`)
 			}
-			adrPath := filepath.Join(loaded.Config.DocsDir(dir), decision.Dir, args[0]+".md")
+			adrPath := filepath.Join(decisionsDir, args[0]+".md")
 			tree := docs.NewTree(dir, loaded.Config.Docs)
 			scan, err := tree.Scan()
 			if err != nil {

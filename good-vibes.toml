@@ -14,16 +14,36 @@ dir = "changes"
 # Require accepted_by and accepted_at before design or implement. accepted_in is optional; when set, it must be a URL.
 require_accept = false
 
-[implement]
-# The binary runs these after each worker turn in an orchestrated run.
-verify = [
-    "golangci-lint run ./... --fix",
-    "go test ./...",
-    "good-vibes docs lint",
-]
+[implement.verify]
+fix = ["golangci-lint fmt"]
+max_fails = 5
+parallel = true
 
-[implement.final]
-verify = ["go test -race ./..."]
+[[implement.verify.checks]]
+name = "lint"
+run = "golangci-lint run ./..."
+quick = "golangci-lint run ./path/to/pkg/..."
+paths = ["**/*.go", "go.mod", ".golangci.yaml"]
+
+[[implement.verify.checks]]
+name = "test"
+run = "go test ./..."
+quick = "go test ./path/to/pkg/"
+paths = ["**/*.go", "go.mod", "go.sum", "**/testdata/**"]
+
+[[implement.verify.checks]]
+name = "docs"
+run = "good-vibes docs lint"
+paths = ["docs/**/*.md", "changes/**/*.md", "good-vibes.toml"]
+
+[implement.final.verify]
+max_fails = 0
+parallel = true
+
+[[implement.final.verify.checks]]
+name = "race"
+run = "go test -race ./..."
+paths = ["**/*.go", "go.mod", "go.sum"]
 
 [docs]
 root = "docs"

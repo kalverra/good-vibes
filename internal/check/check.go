@@ -59,7 +59,9 @@ type Options struct {
 
 // All validates every active change and the docs tree.
 func All(store *change.Store, opts Options) ([]Finding, error) {
-	findings, err := Changes(store, opts.Config)
+	decisionsDir, _ := opts.Config.DecisionsDir(opts.ProjectDir)
+	deps := change.NewDependencies(store, decisionsDir)
+	findings, err := Changes(store, opts.Config, deps)
 	if err != nil {
 		return nil, err
 	}
@@ -71,14 +73,14 @@ func All(store *change.Store, opts Options) ([]Finding, error) {
 }
 
 // Changes validates every active change in the store.
-func Changes(store *change.Store, cfg config.Config) ([]Finding, error) {
+func Changes(store *change.Store, cfg config.Config, deps change.Dependencies) ([]Finding, error) {
 	changes, err := store.List()
 	if err != nil {
 		return nil, err
 	}
 	var findings []Finding
 	for _, c := range changes {
-		findings = append(findings, Change(c, cfg)...)
+		findings = append(findings, Change(c, cfg, deps)...)
 	}
 	return findings, nil
 }
@@ -124,7 +126,7 @@ func docFinding(finding docs.Finding) Finding {
 
 // Change validates one change and returns every finding, most severe first by
 // file order. It does not stop at the first problem.
-func Change(c *change.Change, cfg config.Config) []Finding {
+func Change(c *change.Change, cfg config.Config, deps change.Dependencies) []Finding {
 	proposal, err := c.LoadProposal()
 	if err != nil {
 		return []Finding{{
@@ -136,6 +138,31 @@ func Change(c *change.Change, cfg config.Config) []Finding {
 	}
 	findings := proposalFindings(c, proposal, cfg)
 	findings = append(findings, designFindings(c, proposal.Meta.Status)...)
+	findings = append(findings, dependencyFindings(c, proposal.Meta, deps)...)
+	return findings
+}
+
+// dependencyFindings turns broken depends_on entries into findings. Waiting on
+// an open dependency is not a finding.
+func dependencyFindings(c *change.Change, meta change.Meta, deps change.Dependencies) []Finding {
+	problems, err := deps.Problems(c.Slug, meta)
+	if err != nil {
+		return []Finding{{
+			Path:     c.ProposalPath(),
+			Rule:     "depends",
+			Severity: Error,
+			Message:  err.Error(),
+		}}
+	}
+	findings := make([]Finding, 0, len(problems))
+	for _, problem := range problems {
+		findings = append(findings, Finding{
+			Path:     c.ProposalPath(),
+			Rule:     "depends",
+			Severity: Error,
+			Message:  problem,
+		})
+	}
 	return findings
 }
 

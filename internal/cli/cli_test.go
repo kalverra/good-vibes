@@ -612,6 +612,52 @@ func TestCheckAcceptGate(t *testing.T) {
 	assert.Contains(t, h.out.String(), "accepted_by is empty")
 }
 
+func setDepends(t *testing.T, h *harness, slug string, depends ...string) {
+	t.Helper()
+	proposal, err := change.LoadProposal(h.path("changes", slug, change.ProposalFile))
+	require.NoError(t, err)
+	proposal.Meta.DependsOn = depends
+	require.NoError(t, proposal.Save())
+}
+
+func TestCheckReportsMissingDependency(t *testing.T) {
+	t.Parallel()
+	h := newHarness(t)
+	h.mustRun("init")
+	h.mustRun("propose", "rate-limit-api")
+	setDepends(t, h, "rate-limit-api", "ghost")
+
+	err := h.run("check", "rate-limit-api")
+	require.ErrorIs(t, err, cli.ErrFindings)
+	out := h.out.String()
+	assert.Contains(t, out, "depends:")
+	assert.Contains(t, out, `missing change "ghost"`)
+}
+
+func TestCheckReportsDependencyCycle(t *testing.T) {
+	t.Parallel()
+	h := newHarness(t)
+	h.mustRun("init")
+	h.mustRun("propose", "a")
+	h.mustRun("propose", "b")
+	h.mustRun("propose", "c")
+	setDepends(t, h, "a", "b")
+	setDepends(t, h, "b", "a")
+	setDepends(t, h, "c", "ghost")
+
+	err := h.run("check")
+	require.ErrorIs(t, err, cli.ErrFindings)
+	out := h.out.String()
+	assert.Contains(t, out, "depends:")
+	assert.Contains(t, out, "a -> b -> a")
+
+	err = h.run("check", "b")
+	require.ErrorIs(t, err, cli.ErrFindings)
+	out = h.out.String()
+	assert.Contains(t, out, "b -> a -> b")
+	assert.NotContains(t, out, `"ghost"`, "check b reports only b's problems")
+}
+
 func TestConfigShow(t *testing.T) {
 	t.Parallel()
 	h := newHarness(t)

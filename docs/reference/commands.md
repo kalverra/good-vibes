@@ -69,6 +69,10 @@ After closing, `done` removes any leftover run worktree and any leftover lane wo
 deletes the `refs/good-vibes/<slug>/*` checkpoint refs, and deletes the local change branch when it is already merged
 into `HEAD`.
 
+`check` reports a `depends` error when `depends_on` names an invalid slug, repeats an entry, names the change itself, or
+points at a missing or rejected change. It also reports a cycle across active changes, such as `a -> b -> a`. An open
+dependency that resolves is waiting, not a finding.
+
 `status` lists active changes in a table of slug, status, task progress, and title. `status <slug>` shows the run id,
 profile, worker and reviewers, saved roster, stop reason, resume or landing command, worktree, and the design's next
 task. In a parallel group it adds the tasks the unlanded lanes have approved to the design's done count and lists each

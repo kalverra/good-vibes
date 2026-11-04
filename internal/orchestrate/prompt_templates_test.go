@@ -294,7 +294,7 @@ func TestDefaultIntegrationTemplate(t *testing.T) {
 	assert.Contains(t, prompt, "- The binary runs the full verify (go test ./...) right after your turn and sends you "+
 		"any failure.\n- The design lives at /tmp/design.md.\n")
 	assert.NotContains(t, prompt, "Combined verify failed", "a conflict alone has no verify section")
-	assert.Contains(t, prompt, "Do not run `go test ./...`, linters,\n  or `good-vibes check`.")
+	assert.Contains(t, prompt, "Do not run `go test ./...`, linters, or\n  `good-vibes check`.")
 	assert.NotContains(t, prompt, "Run the tests yourself")
 }
 
@@ -309,7 +309,7 @@ func TestDefaultFinalWorkerTemplateVerifyRules(t *testing.T) {
 		VerifyCommands: []string{"make check"},
 	})
 	require.NoError(t, err)
-	assert.Contains(t, prompt, "Do not run `go test ./...`, linters,\n  or `good-vibes check`.")
+	assert.Contains(t, prompt, "Do not run `go test ./...`, linters, or\n  `good-vibes check`.")
 	assert.Contains(t, prompt, "- The binary runs the final verify (make check) right after your turn")
 	assert.NotContains(t, prompt, "Run the tests yourself")
 

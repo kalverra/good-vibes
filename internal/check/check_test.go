@@ -40,6 +40,12 @@ func newChange(t *testing.T, proposalText, designText string) *change.Change {
 	return c
 }
 
+// noDependencies resolves against the change's own store with no decisions
+// folder, which is enough for changes without depends_on.
+func noDependencies(c *change.Change) change.Dependencies {
+	return change.NewDependencies(change.NewStore(filepath.Dir(c.Dir)), "")
+}
+
 func messages(findings []check.Finding) []string {
 	out := make([]string, 0, len(findings))
 	for _, finding := range findings {
@@ -52,7 +58,7 @@ func TestChangeValidProposal(t *testing.T) {
 	t.Parallel()
 	c := newChange(t, proposal("proposed", ""), "")
 
-	assert.Empty(t, check.Change(c, config.Config{}))
+	assert.Empty(t, check.Change(c, config.Config{}, noDependencies(c)))
 }
 
 func TestChangeSlugMismatch(t *testing.T) {
@@ -60,7 +66,7 @@ func TestChangeSlugMismatch(t *testing.T) {
 	text := "---\nslug: other\nstatus: proposed\ncreated: 2026-10-28\n---\n# Demo\n\n## Context\n\n## Goals and non-goals\n\n## Decision\n"
 	c := newChange(t, text, "")
 
-	findings := check.Change(c, config.Config{})
+	findings := check.Change(c, config.Config{}, noDependencies(c))
 	require.Len(t, findings, 1)
 	assert.Contains(t, findings[0].Message, "does not match")
 }
@@ -70,7 +76,7 @@ func TestChangeMissingSections(t *testing.T) {
 	text := "---\nslug: demo\nstatus: proposed\ncreated: 2026-10-28\n---\n# Demo\n\n## Context\n\nA.\n"
 	c := newChange(t, text, "")
 
-	got := messages(check.Change(c, config.Config{}))
+	got := messages(check.Change(c, config.Config{}, noDependencies(c)))
 	assert.Contains(t, got, `proposal: missing "## Goals and non-goals" section`)
 	assert.Contains(t, got, `proposal: missing "## Decision" section`)
 }
@@ -80,7 +86,7 @@ func TestChangeInvalidStatusAndDate(t *testing.T) {
 	text := "---\nslug: demo\nstatus: thinking\ncreated: someday\n---\n# Demo\n\n## Context\n\n## Goals and non-goals\n\n## Decision\n"
 	c := newChange(t, text, "")
 
-	got := messages(check.Change(c, config.Config{}))
+	got := messages(check.Change(c, config.Config{}, noDependencies(c)))
 	require.Len(t, got, 2)
 	assert.Contains(t, got[0], "status")
 	assert.Contains(t, got[1], "created")
@@ -90,7 +96,7 @@ func TestChangeRequiresDesignWhenDesigned(t *testing.T) {
 	t.Parallel()
 	c := newChange(t, proposal("designed", ""), "")
 
-	findings := check.Change(c, config.Config{})
+	findings := check.Change(c, config.Config{}, noDependencies(c))
 	require.Len(t, findings, 1)
 	assert.Contains(t, findings[0].Message, "is missing")
 }
@@ -99,7 +105,7 @@ func TestChangeValidDesign(t *testing.T) {
 	t.Parallel()
 	c := newChange(t, proposal("designed", ""), validDesign)
 
-	assert.Empty(t, check.Change(c, config.Config{}))
+	assert.Empty(t, check.Change(c, config.Config{}, noDependencies(c)))
 }
 
 func TestChangeAcceptsRunSummary(t *testing.T) {
@@ -109,7 +115,7 @@ func TestChangeAcceptsRunSummary(t *testing.T) {
 		"# Run summary: demo\n\n## Outcome\n\nDone.\n"
 	require.NoError(t, fsx.WriteFile(c.SummaryPath(), []byte(summary)))
 
-	assert.Empty(t, check.Change(c, config.Config{}),
+	assert.Empty(t, check.Change(c, config.Config{}, noDependencies(c)),
 		"the run summary lives in the change folder and is not a design or proposal")
 }
 
@@ -118,7 +124,7 @@ func TestChangeDesignMissingSection(t *testing.T) {
 	design := "## TODO\n\n### Phase 1: One\n- [ ] task\n- [ ] Docs: none (n/a)\n"
 	c := newChange(t, proposal("proposed", ""), design)
 
-	got := messages(check.Change(c, config.Config{}))
+	got := messages(check.Change(c, config.Config{}, noDependencies(c)))
 	assert.Contains(t, got, `design: missing "## Context" section`)
 	assert.Contains(t, got, `design: missing "## Approach" section`)
 	assert.Contains(t, got, `design: missing "## Verification" section`)
@@ -130,7 +136,7 @@ func TestChangeDesignTodoProblems(t *testing.T) {
 	design := "# Design\n\n## Context\n\n## Approach\n\n## Verification\n\n## Risks\n\n## TODO\n\n### Phase 1: Empty\n"
 	c := newChange(t, proposal("proposed", ""), design)
 
-	got := messages(check.Change(c, config.Config{}))
+	got := messages(check.Change(c, config.Config{}, noDependencies(c)))
 	require.Len(t, got, 1)
 	assert.Contains(t, got[0], "todo: phase")
 	assert.Contains(t, got[0], "no tasks")
@@ -161,7 +167,7 @@ func TestChangeAcceptanceGate(t *testing.T) {
 			c := newChange(t, proposal(status, tt.meta), "")
 			cfg := config.Config{Flow: config.FlowConfig{RequireAccept: tt.gated}}
 
-			findings := check.Change(c, cfg)
+			findings := check.Change(c, cfg, noDependencies(c))
 			assert.Len(t, findings, tt.wantCount)
 			for _, finding := range findings {
 				assert.Equal(t, "acceptance", finding.Rule)

@@ -5,7 +5,7 @@ type: concept
 summary: A change moves from a proposal through a design and a close-out to an ADR, the only record it leaves.
 tags: [flow, changes]
 sources: ["internal/change/*.go", "internal/check/*.go", "internal/cli/commit.go", "internal/cli/done.go", "internal/cli/summary.go", "internal/orchestrate/summary.go", "internal/gitx/*.go", "internal/templates/files/skills/close/SKILL.md"]
-last_verified: 2026-11-03
+last_verified: 2026-11-04
 ---
 
 # Change lifecycle
@@ -36,6 +36,21 @@ the run summary.
 
 When an orchestrated run ends, the binary writes `changes/<slug>/summary.md` with the outcome, totals, phase notes, gate
 result, and open nits. The summary lands with the branch and gives the close-out its facts.
+
+## Proposal front matter
+
+Every proposal starts with strict YAML front matter. `propose` writes `slug`, `status`, and `created`. `accept` records
+`accepted_by`, `accepted_at`, and, when a review link is given, `accepted_in`.
+
+Add `depends_on` to list the changes that must finish before this one starts:
+
+```yaml
+depends_on: [usage-rollup, rate-limit-api]
+```
+
+Entries keep their order, and a change can edit the list by hand at any point. `good-vibes check` reports a `depends`
+error for an invalid slug, a duplicate, a change that depends on itself, a missing or rejected change, and a cycle such
+as `a -> b -> a`. An open dependency that resolves is waiting, not a finding.
 
 ## Steps
 
