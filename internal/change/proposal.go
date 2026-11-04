@@ -37,6 +37,7 @@ type Meta struct {
 	AcceptedBy []string `yaml:"accepted_by,omitempty"`
 	AcceptedAt string   `yaml:"accepted_at,omitempty"`
 	AcceptedIn string   `yaml:"accepted_in,omitempty"`
+	DependsOn  []string `yaml:"depends_on,omitempty"`
 }
 
 // LoadProposal reads the proposal for this change.

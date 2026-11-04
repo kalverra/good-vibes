@@ -2,7 +2,10 @@ package cli_test
 
 import (
 	"context"
+	"errors"
+	"os"
 	"path/filepath"
+	"strings"
 	"testing"
 	"time"
 
@@ -89,10 +92,17 @@ func (f *fakeAdapter) Run(_ context.Context, req agent.Request) (agent.Result, e
 // designedChange creates a change whose design is confirmed.
 func (h *harness) designedChange() {
 	h.t.Helper()
-	h.mustRun("propose", "rate-limit-api")
-	h.mustRun("design", "rate-limit-api")
-	require.NoError(h.t, fsx.WriteFile(h.path("changes/rate-limit-api/design.md"), []byte(implementDesign)))
-	h.mustRun("design", "rate-limit-api")
+	h.designedChangeNamed("rate-limit-api")
+}
+
+// designedChangeNamed creates a named change whose design is confirmed.
+func (h *harness) designedChangeNamed(slug string, proposeArgs ...string) {
+	h.t.Helper()
+	args := append([]string{"propose", slug}, proposeArgs...)
+	h.mustRun(args...)
+	h.mustRun("design", slug)
+	require.NoError(h.t, fsx.WriteFile(h.path("changes", slug, "design.md"), []byte(implementDesign)))
+	h.mustRun("design", slug)
 }
 
 func TestImplementPrint(t *testing.T) {
@@ -111,6 +121,105 @@ func TestImplementPrint(t *testing.T) {
 	proposal, err := change.LoadProposal(h.path("changes/rate-limit-api/proposal.md"))
 	require.NoError(t, err)
 	assert.Equal(t, change.StatusDesigned, proposal.Meta.Status, "--print must not change the status")
+}
+
+// setDependsOn adds relies on to a proposal's front matter.
+func setDependsOn(t *testing.T, h *harness, slug string, deps ...string) {
+	t.Helper()
+	path := h.path("changes", slug, "proposal.md")
+	data, err := os.ReadFile(path) //nolint:gosec // test temp dir
+	require.NoError(t, err)
+	text := string(data)
+	end := strings.Index(text, "\n---\n")
+	require.GreaterOrEqual(t, end, 0, "proposal has front matter")
+	line := "\ndepends_on: [" + strings.Join(deps, ", ") + "]"
+	require.NoError(t, fsx.WriteFile(path, []byte(text[:end]+line+text[end:])))
+}
+
+func TestImplementStopsOnUnmetDependency(t *testing.T) {
+	t.Parallel()
+	for _, style := range []string{"session", "orchestrated"} {
+		t.Run(style, func(t *testing.T) {
+			t.Parallel()
+			h := newHarness(t)
+			h.mustRun("init")
+			h.designedChangeNamed("a")
+			h.designedChangeNamed("b", "--depends-on", "a")
+			fake := &fakeAdapter{}
+			h.adapter = fake
+
+			err := h.run("implement", "b", "--style", style, "--no-pick")
+
+			require.Error(t, err)
+			assert.Contains(t, err.Error(), `change "b" depends on unfinished changes:`)
+			assert.Contains(t, err.Error(), "a (designed)")
+			assert.Empty(t, fake.req.Prompt, "the gate stops before a harness starts")
+		})
+	}
+}
+
+func TestImplementStopsBeforeStartScreen(t *testing.T) {
+	t.Parallel()
+	h := newHarness(t)
+	h.mustRun("init")
+	h.designedChangeNamed("a")
+	h.designedChangeNamed("b", "--depends-on", "a")
+	h.preview = func(context.Context, tui.PickOptions) (*tui.Selection, error) {
+		t.Fatal("the gate must stop before the start screen")
+		return nil, nil
+	}
+
+	err := h.run("implement", "b", "--style", "orchestrated")
+
+	require.Error(t, err)
+	assert.Contains(t, err.Error(), "a (designed)")
+}
+
+func TestImplementStartsWhenDependencyClosed(t *testing.T) {
+	t.Parallel()
+	h := newHarness(t)
+	h.mustRun("init")
+	h.designedChangeNamed("a")
+	h.designedChangeNamed("b", "--depends-on", "a")
+	h.git("init", "-q")
+	h.git("add", "-A")
+	h.git("commit", "-q", "-m", "base")
+	h.mustRun("done", "a", "--force")
+	fake := &fakeAdapter{}
+	h.adapter = fake
+
+	// The run may stop later without ticking a task; the gate must let it
+	// reach the harness.
+	_ = h.run("implement", "b", "--style", "orchestrated", "--no-pick")
+
+	assert.NotEmpty(t, fake.req.Prompt, "the closed dependency does not block the run")
+}
+
+func TestImplementPrintShowsWaitsOn(t *testing.T) {
+	t.Parallel()
+	for _, style := range []string{"session", "orchestrated"} {
+		t.Run(style, func(t *testing.T) {
+			t.Parallel()
+			h := newHarness(t)
+			h.mustRun("init")
+			h.designedChangeNamed("a")
+			h.designedChangeNamed("b", "--depends-on", "a")
+
+			out := h.mustRun("implement", "b", "--style", style, "--print")
+
+			assert.Contains(t, out, "waits on: a (designed)")
+			if style == "session" {
+				assert.Contains(t, out, "Implement phase 1 of the change")
+			} else {
+				assert.Contains(t, out, "style orchestrated")
+			}
+			assert.NoDirExists(t, h.path(".good-vibes", "runs"))
+
+			proposal, err := change.LoadProposal(h.path("changes/b/proposal.md"))
+			require.NoError(t, err)
+			assert.Equal(t, change.StatusDesigned, proposal.Meta.Status)
+		})
+	}
 }
 
 func TestImplementLaunchesHarness(t *testing.T) {
@@ -322,6 +431,45 @@ func TestImplementResumeNeedsARun(t *testing.T) {
 
 	require.Error(t, err)
 	assert.Contains(t, err.Error(), "has no run to resume")
+}
+
+func TestImplementResumeChecksMainTreeDependencies(t *testing.T) {
+	t.Parallel()
+	h := newHarness(t)
+	h.mustRun("init")
+	h.designedChangeNamed("a")
+	h.designedChangeNamed("b")
+	h.git("init", "-q")
+	h.git("add", "-A")
+	h.git("commit", "-q", "-m", "base")
+	fake := &fakeAdapter{err: errors.New("stop the first run")}
+	h.adapter = fake
+
+	// Start b with no dependencies so the run worktree holds a's folder. The
+	// adapter's error stops the run before it can finish the change.
+	_ = h.run("implement", "b", "--style", "orchestrated", "--no-pick")
+	run, err := orchestrate.NewStore(h.dir).Latest("b")
+	require.NoError(t, err)
+	require.NotEmpty(t, run.Worktree)
+	require.DirExists(t, filepath.Join(run.Worktree, "changes", "a"))
+
+	setDependsOn(t, h, "b", "a")
+	fake.req = agent.Request{}
+	err = h.run("implement", "b", "--resume", "--no-pick")
+	require.Error(t, err)
+	assert.Contains(t, err.Error(), `change "b" depends on unfinished changes:`)
+	assert.Contains(t, err.Error(), "a (designed)")
+	assert.Empty(t, fake.req.Prompt, "the resume gate stops before the harness")
+
+	// Close a on main only. The run worktree still shows a's folder, so a gate
+	// that reads the worktree would keep blocking.
+	h.mustRun("done", "a", "--force")
+	require.DirExists(t, filepath.Join(run.Worktree, "changes", "a"))
+
+	resumed := &fakeAdapter{}
+	h.adapter = resumed
+	_ = h.run("implement", "b", "--resume", "--no-pick")
+	assert.NotEmpty(t, resumed.req.Prompt, "the main tree's closed dependency lets the resume proceed")
 }
 
 func TestImplementNoPickSkipsPreview(t *testing.T) {

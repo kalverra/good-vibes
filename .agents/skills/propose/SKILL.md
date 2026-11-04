@@ -11,7 +11,8 @@ way, saving detailed mechanics for the design.
 ## Steps
 
 1. Choose a slug: lowercase, hyphenated, no number prefix. Run `good-vibes propose <slug> --title "<Title>"`. This
-   writes `changes/<slug>/proposal.md`.
+   writes `changes/<slug>/proposal.md`. When another change must finish first, pass `--depends-on a,b` or edit the
+   `depends_on` front matter by hand. Record the order there, not in prose; `check`, `status`, and `implement` read it.
 2. Fill the three sections in plain language:
    - **Context** — what happens today and why it hurts. Use numbers or links when you have them.
    - **Goals and non-goals** — why solve it now, what success looks like, and explicit non-goals to bound scope.
@@ -24,5 +25,7 @@ way, saving detailed mechanics for the design.
 
 - Save detailed mechanics for the design: no file paths, schemas, or API signatures. The proposal gives the high-level
   shape and rationale; `design.md` specifies how it works.
+- Record the order between changes in `depends_on`, not prose. `good-vibes check` validates the list and
+  `good-vibes implement` waits on every unfinished entry.
 - Do not accept your own proposal. `good-vibes accept` needs a person's name; a review URL is optional.
 - One change, one problem. If you need two Decisions, write two proposals.

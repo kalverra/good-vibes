@@ -3,6 +3,7 @@ package cli
 import (
 	"github.com/spf13/cobra"
 
+	"github.com/kalverra/good-vibes/internal/change"
 	"github.com/kalverra/good-vibes/internal/check"
 )
 
@@ -40,7 +41,9 @@ good-vibes check --fast`,
 				if err != nil {
 					return err
 				}
-				findings = check.Change(ch, loaded.Config)
+				decisionsDir, _ := loaded.Config.DecisionsDir(dir)
+				deps := change.NewDependencies(c.store(loaded, dir), decisionsDir)
+				findings = check.Change(ch, loaded.Config, deps)
 				docFindings, err := check.Docs(opts)
 				if err != nil {
 					return err

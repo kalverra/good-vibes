@@ -450,6 +450,45 @@ func readDesign(t *testing.T, path string) string {
 	return string(content)
 }
 
+func TestRunStartStopsOnUnmetDependency(t *testing.T) {
+	t.Parallel()
+	dir, cfg := newRunProject(t)
+	require.NoError(t, fsx.WriteFile(filepath.Join(dir, "changes", "dep", "proposal.md"), []byte(`---
+slug: dep
+status: designed
+created: "2026-10-28"
+---
+# Dep
+
+## Context
+
+Waiting on this change.
+`)))
+	path := filepath.Join(dir, "changes", runSlug, "proposal.md")
+	data, err := os.ReadFile(path) //nolint:gosec // test temp dir
+	require.NoError(t, err)
+	text := strings.Replace(
+		string(data),
+		"created: \"2026-10-28\"",
+		"created: \"2026-10-28\"\ndepends_on: [dep]",
+		1,
+	)
+	require.NotEqual(t, string(data), text, "proposal has a created line")
+	require.NoError(t, fsx.WriteFile(path, []byte(text)))
+	gitRun(t, dir, "add", "-A")
+	gitRun(t, dir, "commit", "-q", "-m", "add dependency")
+	before := gitOutput(t, dir, "worktree", "list")
+	fake := &fakeHarness{}
+
+	_, _, err = startRun(t, dir, cfg, fake, false)
+
+	require.Error(t, err)
+	assert.Contains(t, err.Error(), `change "rate-limit-api" depends on unfinished changes:`)
+	assert.Contains(t, err.Error(), "dep (designed)")
+	assert.Equal(t, before, gitOutput(t, dir, "worktree", "list"), "the gate creates no worktree")
+	assert.Equal(t, 0, fake.workerCount())
+}
+
 func TestRunApprovesEveryTask(t *testing.T) {
 	t.Parallel()
 	dir, cfg := newRunProject(t)

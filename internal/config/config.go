@@ -1235,6 +1235,16 @@ func (c Config) DocsDir(projectDir string) string {
 	return filepath.Join(projectDir, c.Docs.Root)
 }
 
+// DecisionsDir returns the folder where `done` writes ADRs. It reports false
+// when no "decision" doc type is configured.
+func (c Config) DecisionsDir(projectDir string) (string, bool) {
+	decision, ok := c.Docs.Types["decision"]
+	if !ok {
+		return "", false
+	}
+	return filepath.Join(c.DocsDir(projectDir), decision.Dir), true
+}
+
 // DocTypeNames returns configured doc type names in sorted order.
 func (c Config) DocTypeNames() []string {
 	names := make([]string, 0, len(c.Docs.Types))

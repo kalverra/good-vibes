@@ -170,22 +170,22 @@ the diff.
 
 ### Phase 1: Resolve and check dependencies
 
-- [ ] Add `Meta.DependsOn`, `Config.DecisionsDir` (and switch `done.go` to it), and `internal/change/depends.go` with
+- [x] Add `Meta.DependsOn`, `Config.DecisionsDir` (and switch `done.go` to it), and `internal/change/depends.go` with
       `Dependencies`, `Resolve`, `Unmet`, and `Problems`, with table tests for every case in Verification. Wire
       `Problems` into `check.Change`, `check.All`, and `good-vibes check <slug>` as `depends` findings, with CLI tests
       for a missing slug and a cycle. Document `depends_on` in the proposal front matter list in
       `docs/concepts/change-lifecycle.md` and the `depends` rule in `docs/reference/commands.md`.
-- [ ] Add `--depends-on` to `good-vibes propose`, writing the list into the scaffolded front matter, with a CLI test.
+- [x] Add `--depends-on` to `good-vibes propose`, writing the list into the scaffolded front matter, with a CLI test.
       Update the `propose` entry in `docs/reference/commands.md`.
 
 ### Phase 2: Stop implement on unmet dependencies
 
-- [ ] Add `implement.CheckDependencies` and call it from `good-vibes implement` before the start screen, resume picker,
+- [x] Add `implement.CheckDependencies` and call it from `good-vibes implement` before the start screen, resume picker,
       session path, or run, and from `orchestrate.Start` before the new-run and resume branches. Make `--print` print a
       `waits on:` line instead of stopping. Add the new-run, session, after-close, resume, `--print`, and direct `Start`
       tests from Verification. Describe the gate in `docs/concepts/change-lifecycle.md` and the `implement` entry in
       `docs/reference/commands.md`.
-- [ ] Show waiting changes in `good-vibes status`: the `(waiting)` suffix in the table and `depends on:` lines for one
+- [x] Show waiting changes in `good-vibes status`: the `(waiting)` suffix in the table and `depends on:` lines for one
       change, with CLI tests. Update the `status` entry in `docs/reference/commands.md`.
-- [ ] Docs: add `depends_on` to the propose and design guidance in `AGENTS.md` and `.agents/skills/propose`, so agents
+- [x] Docs: add `depends_on` to the propose and design guidance in `AGENTS.md` and `.agents/skills/propose`, so agents
       record the order between changes in front matter instead of prose. Run `good-vibes docs lint`.

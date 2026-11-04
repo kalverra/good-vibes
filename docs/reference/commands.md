@@ -51,7 +51,7 @@ lives in the user config. See [configuration](config.md#herdr-app).
 
 | Command | What it does |
 |---|---|
-| `good-vibes propose <slug> [--title <title>]` | Scaffolds `changes/<slug>/proposal.md` |
+| `good-vibes propose <slug> [--title <title>] [--depends-on <slugs>]` | Scaffolds `changes/<slug>/proposal.md`; `--depends-on` writes `depends_on` into the front matter |
 | `good-vibes accept <slug> --by <names> [--in <url>]` | Records `accepted_by` and `accepted_at`, plus `accepted_in` when given |
 | `good-vibes design <slug>` | Scaffolds a missing design, or validates the TODO grammar and marks it designed |
 | `good-vibes implement <slug> [--style session\|orchestrated] [--profile <name>] [--harness <name>] [--worker <agent>] [--reviewer <agent>] [--no-reviewers] [--max-rounds <n>] [--teams <n>] [--ui auto\|dashboard\|plain] [--no-pick] [--pick-phases] [--resume] [--run <id>] [--print]` | Starts one session or an orchestrated run |
@@ -62,6 +62,9 @@ lives in the user config. See [configuration](config.md#herdr-app).
 | `good-vibes check [slug] [--fast]` | Validates changes and docs; exits non-zero on errors |
 | `good-vibes done <slug> [--force]` | Writes the ADR from the proposal and close-out, then deletes the change folder |
 
+`propose --depends-on a,b` writes `depends_on: [a, b]` into the scaffolded front matter. Edit the list by hand at any
+time. A dependency does not need to exist yet; `check` reports one that is missing.
+
 `done` refuses to run while tasks are unchecked or `changes/<slug>/closeout.md` is missing. Write the close-out with the
 `close` skill. `--force` closes the change anyway, without a close-out, and replaces an existing ADR. An incomplete
 close-out is refused even with `--force`. The ADR lands at `docs/decisions/<slug>.md` with the doc id `adr-<slug>`.
@@ -69,10 +72,17 @@ After closing, `done` removes any leftover run worktree and any leftover lane wo
 deletes the `refs/good-vibes/<slug>/*` checkpoint refs, and deletes the local change branch when it is already merged
 into `HEAD`.
 
-`status` lists active changes in a table of slug, status, task progress, and title. `status <slug>` shows the run id,
-profile, worker and reviewers, saved roster, stop reason, resume or landing command, worktree, and the design's next
-task. In a parallel group it adds the tasks the unlanded lanes have approved to the design's done count and lists each
-lane's phase, task, and round.
+`check` reports a `depends` error when `depends_on` names an invalid slug, repeats an entry, names the change itself, or
+points at a missing or rejected change. It also reports a cycle across active changes, such as `a -> b -> a`. An open
+dependency that resolves is waiting, not a finding.
+
+`status` lists active changes in a table of slug, status, task progress, and title. A change with an unfinished
+dependency shows `(waiting)` after its status, next to `(run)` when a run is active. `status <slug>` shows one
+`depends on: <slug> (<state>)` line per dependency, where a dependency closed with `done` reads `done` and one with no
+folder or ADR reads `not found`, then the run id, profile, worker and reviewers, saved roster, stop reason, resume or
+landing command, worktree, and the design's next task. Dependencies are read from the main tree, never a run worktree,
+so a dependency closed on main stops blocking a run branch that still shows it open. In a parallel group it adds the
+tasks the unlanded lanes have approved to the design's done count and lists each lane's phase, task, and round.
 
 `status --json` prints the machine-readable feed the Herdr panel reads, and `status <slug> --json` prints the same
 document with one change. The document has a schema `version`, the absolute `project` path, and a `changes` list. Each
@@ -159,11 +169,15 @@ lane waits on an agent, `run.pending` adds the lane suffix (`reviewer-1-p3`) to 
 lanes apart. `resume` is the exact command that continues the run. Older runs without `roles` or in-flight windows still
 report checkpoint totals; a missing role split is simply absent.
 
-`implement` runs the next phase with an unfinished task. On a terminal it opens a start screen first: the phase, its
-tasks, the latest handoff, and the run style. You can run one interactive session, use the current orchestrated config,
-or choose a profile, then edit the worker, reviewers, harnesses, tiers, and models. Confirming marks the change
-`implementing`; canceling changes nothing. `--print` writes the prompt and leaves the status alone. `--no-pick` skips
-the screen. A start without a terminal also skips it. See
+`implement` runs the next phase with an unfinished task. It first reads `depends_on` from the main checkout and refuses
+the change while any dependency is unfinished, naming each one with its status. The gate runs before the start screen, a
+resume picker, a session, or a run, so the refusal comes before any agent is picked or started. A dependency closed by
+`good-vibes done` is met, even when a run worktree still holds its old folder. `--print` does not stop; it adds a
+`waits on: <slug> (<status>)` line to the plan and changes nothing. On a terminal `implement` opens a start screen
+first: the phase, its tasks, the latest handoff, and the run style. You can run one interactive session, use the current
+orchestrated config, or choose a profile, then edit the worker, reviewers, harnesses, tiers, and models. Confirming
+marks the change `implementing`; canceling changes nothing. `--print` writes the prompt and leaves the status alone.
+`--no-pick` skips the screen. A start without a terminal also skips it. See
 [implement sessions](../concepts/implement-sessions.md).
 
 With `--style orchestrated`, or with a profile, the start screen opens an orchestrated run: a worktree, a worker,
