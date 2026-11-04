@@ -215,7 +215,7 @@ Two loops stay, on purpose:
 
 ### Phase 2: One rollup for run, phase, lane, and task spend
 
-- [ ] Add `Scope`, `RunScope`, `PhaseScope`, `LaneScope`, `TaskScope`, and `Run.Usage` in
+- [x] Add `Scope`, `RunScope`, `PhaseScope`, `LaneScope`, `TaskScope`, and `Run.Usage` in
       `internal/orchestrate/rollup.go`, with `unlandedLanes` as the only `Group.Lanes[Landed:]` slice and
       `taskCheckpointName` as the only task checkpoint name. Move `Run.LaneApproved` onto `unlandedLanes`. Add the table
       tests from Verification in `internal/orchestrate/rollup_test.go`.

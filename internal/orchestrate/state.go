@@ -391,13 +391,7 @@ type LaneState struct {
 // empty outside a group.
 func (run *Run) LaneApproved() map[int]Checkpoint {
 	approved := map[int]Checkpoint{}
-	if run.Group == nil {
-		return approved
-	}
-	for index, lane := range run.Group.Lanes {
-		if index < run.Group.Landed {
-			continue
-		}
+	for _, lane := range run.unlandedLanes() {
 		for _, checkpoint := range lane.Checkpoints {
 			if checkpoint.Task > 0 {
 				approved[checkpoint.Task] = checkpoint

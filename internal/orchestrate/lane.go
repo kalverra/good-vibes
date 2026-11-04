@@ -646,14 +646,15 @@ func (l *lane) approve(
 		return err
 	}
 
-	ref := l.checkpointRef(fmt.Sprintf("task-%d", global))
+	name := taskCheckpointName(global)
+	ref := l.checkpointRef(name)
 	snapshot, err := l.worktree.Snapshot(ref, task.Text)
 	if err != nil {
 		return fmt.Errorf("checkpoint task %d: %w", global, err)
 	}
 	usage := l.closeWindow()
 	l.cur().Checkpoints = append(l.cur().Checkpoints, Checkpoint{
-		Name:      fmt.Sprintf("task-%d", global),
+		Name:      name,
 		Ref:       snapshot.Ref,
 		Commit:    snapshot.Commit,
 		Tree:      snapshot.Tree,

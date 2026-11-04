@@ -628,21 +628,6 @@ func refToken(name string) string {
 	return strings.Trim(b.String(), "-.")
 }
 
-// Usage sums the spend of every checkpoint a lane wrote, including the
-// handoff that folds into its last checkpoint, and keeps the per-role split.
-// Turns that ran after the last checkpoint and are still in flight count too,
-// so a landing never loses work a person can already see.
-func (lane LaneState) Usage() Usage {
-	var totals Usage
-	for _, checkpoint := range lane.Checkpoints {
-		totals = totals.Add(checkpoint.Usage)
-	}
-	if inFlight := lane.InFlight; inFlight != nil {
-		totals = totals.Add(*inFlight)
-	}
-	return totals
-}
-
 // cloneLaneState copies a lane's slices and map so the saved snapshot never
 // shares memory with a running lane.
 func cloneLaneState(state LaneState) LaneState {
