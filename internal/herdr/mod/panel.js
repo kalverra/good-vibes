@@ -573,6 +573,8 @@ export default class Panel extends View {
     const tone = blocked ? t.blocked : statusTone(t, observed);
     const override = laneOverridesModel(run, role);
     const meta = override ? shortModel(role.model) || role.harness : "";
+    const telemetry = agentTelemetry(role.usage);
+    const isPinned = Boolean(terminal) && pinned.has(terminal.address);
     return h_flex()
       .id(`good-vibes-role-${role.team || "team"}-${role.role}`)
       .flex_none()
@@ -582,8 +584,8 @@ export default class Panel extends View {
       .items_center()
       .rounded(4)
       .border_1()
-      .border_color(blocked ? t.blocked : t.border)
-      .bg(blocked ? t.blocked + "18" : t.background)
+      .border_color(isPinned ? t.accent : blocked ? t.blocked : t.border)
+      .bg(blocked ? t.blocked + "18" : isPinned ? t.selected : t.background)
       .when(Boolean(terminal), (el) =>
         el.cursor_pointer().hover((s) => s.bg(t.hover)).on_click((_e, cx) => {
           cx.stop_propagation();
@@ -596,7 +598,10 @@ export default class Panel extends View {
         el.child(div().text_size(9).text_color(t.dim).child(meta)),
       )
       .child(div().text_size(9).text_color(tone).child(status))
-      .when(Boolean(terminal), (el) => el.child(pinButton(t, terminal, pinned)));
+      .when(Boolean(telemetry), (el) =>
+        el.child(div().text_size(9).text_color(t.dim).child(`· ${telemetry}`)),
+      )
+      .when(Boolean(terminal), (el) => el.child(pinGlyph(t, terminal, isPinned)));
   }
 
 }
@@ -667,6 +672,7 @@ function phaseEntries(change) {
       tasksDone: Number(phase.tasks_done) || 0,
       tasksTotal: Number(phase.tasks_total) || 0,
       usage: phase.usage ?? lane?.usage ?? null,
+      roles: (phase.roles ?? []).length ? phase.roles : (lane?.roles ?? []),
       lane,
     });
   }
@@ -678,6 +684,7 @@ function phaseEntries(change) {
       tasksDone: Number(lane.tasks_done) || 0,
       tasksTotal: Number(lane.tasks_total) || 0,
       usage: lane.usage ?? null,
+      roles: lane.roles ?? [],
       lane,
     });
   }
@@ -742,12 +749,20 @@ function phaseTitle(phase) {
 }
 
 function phaseTelemetry(usage) {
+  return usageTelemetry(usage, elapsed);
+}
+
+function agentTelemetry(usage) {
+  return usageTelemetry(usage, agentDuration);
+}
+
+function usageTelemetry(usage, formatDuration) {
   if (!usage) return "";
   const parts = [];
   const duration = Number(usage.duration_seconds) || 0;
   const input = Number(usage.input_tokens) || 0;
   const output = Number(usage.output_tokens) || 0;
-  if (duration > 0) parts.push(elapsed(duration));
+  if (duration > 0) parts.push(formatDuration(duration));
   if (input > 0 || output > 0) parts.push(`${formatTokens(input + output)} tok`);
   if (usage.has_cost || Number(usage.cost_usd) > 0) {
     parts.push(`$${(Number(usage.cost_usd) || 0).toFixed(2)}`);
@@ -761,13 +776,15 @@ function roundLabel(entry) {
 }
 
 // phaseAgents lists the lineup slots for one phase's lane, or the whole run
-// lineup for a sequential phase.
+// lineup for a sequential phase. Phase roles carry phase-scoped usage, which is
+// the right number for one agent slot; run-wide role usage repeats across lanes.
 function phaseAgents(run, phase, live) {
   if (!run) return [];
   const team = phase.lane?.team ?? "";
-  return (run.roles ?? [])
-    .filter((role) => (role.team || "") === team)
-    .map((role) => ({ role, terminal: matchTerminal(live, run.id, role) }));
+  const roles = (phase.roles ?? []).length
+    ? phase.roles
+    : (run.roles ?? []).filter((role) => (role.team || "") === team);
+  return roles.map((role) => ({ role, terminal: matchTerminal(live, run.id, role) }));
 }
 
 function verifyPill(t, verify) {
@@ -904,25 +921,22 @@ function smallButton(t, id, label, onClick) {
     .child(label);
 }
 
-function pinButton(t, terminal, pinned) {
-  return h_flex()
+// pinGlyph is the compact pin toggle on an agent pill. The pill body focuses
+// the agent; only the glyph toggles the pin.
+function pinGlyph(t, terminal, pinned) {
+  return div()
     .id(`good-vibes-pin-${terminal.address}`)
-    .h(18)
-    .px(4)
     .flex_none()
-    .items_center()
-    .rounded(3)
-    .border_1()
-    .border_color(t.border)
-    .text_size(8.5)
-    .text_color(pinned ? t.accent : t.muted)
+    .text_size(10)
+    .text_color(pinned ? t.accent : t.dim)
     .cursor_pointer()
-    .hover((s) => s.bg(t.hover).text_color(t.foreground))
+    .when(!pinned, (el) => el.opacity(0.55))
+    .hover((s) => s.text_color(t.foreground).opacity(1))
     .on_click((_e, cx) => {
       cx.stop_propagation();
       runCommand("terminal.pin", { terminal: terminal.address, pinned: !pinned });
     })
-    .child(pinned ? "pinned" : "pin");
+    .child(pinned ? "★" : "☆");
 }
 
 // activePhaseNumbers is the set of phases the progress bar marks active:
@@ -1131,4 +1145,17 @@ function elapsed(seconds) {
   if (minutes < 60) return `${minutes}m`;
   const hours = Math.floor(minutes / 60);
   return `${hours}h ${minutes % 60}m`;
+}
+
+// agentDuration keeps seconds for shorter agent turns, so 4m 12s stays
+// distinct from 4m 48s.
+function agentDuration(seconds) {
+  const total = Math.max(0, Math.round(Number(seconds) || 0));
+  if (total < 60) return `${total}s`;
+  const minutes = Math.floor(total / 60);
+  const rest = total % 60;
+  if (minutes < 60) return rest ? `${minutes}m ${rest}s` : `${minutes}m`;
+  const hours = Math.floor(minutes / 60);
+  const remainder = minutes % 60;
+  return remainder ? `${hours}h ${remainder}m` : `${hours}h`;
 }
