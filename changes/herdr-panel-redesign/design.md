@@ -151,7 +151,7 @@ In `internal/herdr/mod/panel.js`, `internal/herdr/mod/actions.js`, and `internal
 
 ### Phase 2: Redesign the Herdr panel UI
 
-- [ ] Update `internal/herdr/mod/panel.js`, `internal/herdr/mod/actions.js`, and `internal/herdr/mod/spaces.js` to
+- [x] Update `internal/herdr/mod/panel.js`, `internal/herdr/mod/actions.js`, and `internal/herdr/mod/spaces.js` to
       render the segmented phase progress bar on change rows, the collapsible phase checklist with header document
       buttons on the selected change, the top stopped/blocked alert banner with inline Peek and Resume actions, the
       compact HUD and clickable review pill, and the parallel phase lane cards with shortened model names, inline lane

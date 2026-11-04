@@ -2,7 +2,8 @@
 // under the repo, so Herdr shows the run's branch, diff, and files. The panel
 // opens one space per run id, records what it opened in shared state, and
 // closes only those spaces once good-vibes removes the worktree. Lane
-// worktrees open only from the Worktree button, not automatically.
+// worktrees open from the Worktree button on their phase row, not
+// automatically.
 import { div } from "gpui-kit";
 import { h_flex } from "gpui-base";
 import { exec, panes, run, setShared, shared, spaces, theme } from "herdr";
@@ -191,44 +192,29 @@ function openWorktree(folder, key, name) {
   run("space.new", { name, folder });
 }
 
-// laneFolders lists a run's lane worktrees by team. The run's worktree is the
-// base: a lane p<n> lives at `<worktree>-p<n>`.
-function laneFolders(entry) {
-  if (!entry?.worktree) return [];
-  const teams = new Set();
-  for (const role of entry.roles ?? []) {
-    if (/^p\d+$/.test(role.team ?? "")) teams.add(role.team);
-  }
-  return [...teams].sort((a, b) => teamNumber(a) - teamNumber(b));
-}
-
-function teamNumber(team) {
-  const match = /^p(\d+)$/.exec(team ?? "");
-  return match ? Number(match[1]) : Number.MAX_SAFE_INTEGER;
-}
-
-// worktreeButton returns the Worktree controls for a run and its lanes. Lanes
-// appear while the run has teams, and a group that ends leaves none.
+// worktreeButton returns the run's main worktree control. Lane worktrees live
+// on their own phase rows through laneWorktreeButton.
 export function worktreeButton(entry) {
   if (!entry?.worktree) return null;
   const t = theme();
   const slug = slugs.get(entry.id) ?? entry.id;
-  const buttons = [
-    button(t, "Worktree", () => openWorktree(entry.worktree, entry.id, `gv ${slug}`)),
-  ];
-  for (const team of laneFolders(entry)) {
-    buttons.push(
-      button(t, `Worktree ${team}`, () =>
-        openWorktree(`${entry.worktree}-${team}`, `${entry.id}/${team}`, `gv ${slug} ${team}`),
-      ),
-    );
-  }
   return h_flex()
-    .id("good-vibes-worktrees")
+    .id("good-vibes-worktree")
     .flex_none()
-    .gap(4)
     .items_center()
-    .children(buttons);
+    .child(button(t, "Worktree", () => openWorktree(entry.worktree, entry.id, `gv ${slug}`)));
+}
+
+// laneWorktreeButton returns one lane's worktree control. A landed lane has no
+// worktree, because landing removed it.
+export function laneWorktreeButton(entry, lane) {
+  if (!entry?.id || lane?.landed || !lane?.worktree) return null;
+  const t = theme();
+  const slug = slugs.get(entry.id) ?? entry.id;
+  const team = lane.team || `p${lane.phase}`;
+  return button(t, "Worktree", () =>
+    openWorktree(lane.worktree, `${entry.id}/${team}`, `gv ${slug} ${team}`),
+  );
 }
 
 function button(t, label, onClick) {

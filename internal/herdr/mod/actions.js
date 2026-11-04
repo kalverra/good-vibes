@@ -1,31 +1,44 @@
 // The panel's action buttons. Run starts a designed change in its own tab;
 // Resume continues a stopped run where its agents are, or in a new tab when
-// the run terminal is gone or busy.
+// the run terminal is gone or busy. Design and Handoff open in the document
+// viewer, and the run's review pill opens its newest verdict the same way.
 import { h_flex } from "gpui-base";
 import { hc, notify, run as runCommand, terminals, theme } from "herdr";
 
-/** The buttons a change and its newest run offer, in one row. */
-export function runButtons(change, run) {
-  if (!change) return [];
+/** The primary Run button for a designed change that has never run. */
+export function runButton(t, change, run) {
+  if (!canRun(change, run)) return null;
+  return button(t, `good-vibes-run-${change.slug}`, "Run", true, () => {
+    openTab(change, runArgv(change.slug));
+  });
+}
+
+/** The Resume button for a stopped run, or null when there is nothing to resume. */
+export function resumeButton(change, run) {
+  if (!canResume(run)) return null;
   const t = theme();
+  return button(t, `good-vibes-resume-${change.slug}`, "Resume", false, (_e, cx) =>
+    resume(change, run, cx),
+  );
+}
+
+/** Design and Handoff belong on the change header, not the run card. */
+export function changeDocumentButtons(t, change) {
   const buttons = [];
-  if (canRun(change, run)) {
-    buttons.push(
-      button(t, `good-vibes-run-${change.slug}`, "Run", true, () => {
-        openTab(change, runArgv(change.slug));
-      }),
-    );
+  const files = change.files ?? {};
+  if (files.design && DESIGNED.has(change.status)) {
+    buttons.push(documentButton(t, change, "design", "Design", files.design));
   }
-  if (canResume(run)) {
-    buttons.push(
-      button(t, `good-vibes-resume-${change.slug}`, "Resume", false, (_e, cx) =>
-        resume(change, run, cx),
-      ),
-    );
+  if (files.handoff) {
+    buttons.push(documentButton(t, change, "handoff", "Handoff", files.handoff));
   }
-  buttons.push(...documentButtons(t, change, run));
-  if (!buttons.length) return [];
-  return [h_flex().id("good-vibes-actions").gap(6).mt(2).items_center().children(buttons)];
+  return buttons;
+}
+
+/** The click handler that opens a run's newest review, or null. */
+export function reviewDocument(change, run) {
+  if (!run?.review?.file) return null;
+  return () => openDocument(run.review.file);
 }
 
 // canRun reports whether the change is designed and has never run.
@@ -93,30 +106,17 @@ function openTab(change, argv) {
 // DESIGNED lists the statuses that have a design.md on disk.
 const DESIGNED = new Set(["designed", "implementing", "done"]);
 
-// documentButtons opens a change's files in the Document view. Design appears
-// once the change has one; Handoff and Review only once the run wrote them.
-function documentButtons(t, change, run) {
-  const buttons = [];
-  const files = change.files ?? {};
-  if (files.design && DESIGNED.has(change.status)) {
-    buttons.push(documentButton(t, change, "design", "Design", files.design));
-  }
-  if (files.handoff) {
-    buttons.push(documentButton(t, change, "handoff", "Handoff", files.handoff));
-  }
-  if (run?.review?.file) {
-    buttons.push(documentButton(t, change, "review", "Review", run.review.file));
-  }
-  return buttons;
-}
-
 function documentButton(t, change, kind, label, file) {
   return button(t, `good-vibes-${kind}-${change.slug}`, label, false, () => {
-    runCommand("pane.split", {
-      direction: "right",
-      mod: "good-vibes",
-      props: { file },
-    });
+    openDocument(file);
+  });
+}
+
+function openDocument(file) {
+  runCommand("pane.split", {
+    direction: "right",
+    mod: "good-vibes",
+    props: { file },
   });
 }
 
