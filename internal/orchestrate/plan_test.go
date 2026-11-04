@@ -29,7 +29,7 @@ func TestPlanForKeepsEveryPhaseAndTask(t *testing.T) {
 		},
 	}}
 
-	plan := planFor(todo, nil, nil)
+	plan := planFor(todo, nil)
 
 	require.Len(t, plan, 2)
 	assert.Equal(t, 1, plan[0].Number)
@@ -65,7 +65,7 @@ func TestPlanForCopiesSavedTotals(t *testing.T) {
 		},
 	}
 
-	plan := planFor(todo, run, nil)
+	plan := planFor(todo, run)
 
 	assert.Equal(t, int64(62000), plan[0].Tasks[0].Usage.DurationMS)
 	assert.InDelta(t, 0.25, plan[0].Tasks[0].Usage.CostUSD, 0.0001)
@@ -93,16 +93,19 @@ func TestPlanForLandedPhaseTaskDoesNotCarryPhaseTotal(t *testing.T) {
 		},
 	}
 
-	plan := planFor(todo, run, nil)
+	plan := planFor(todo, run)
 
 	require.Len(t, plan, 1)
 	require.Len(t, plan[0].Tasks, 2)
+	assert.Equal(t, int64(62000), plan[0].Usage.DurationMS)
+	assert.InDelta(t, 0.25, plan[0].Usage.CostUSD, 0.0001)
+	assert.True(t, plan[0].Usage.HasCost)
 	assert.True(t, plan[0].Tasks[1].Usage.Empty(), "a landed phase's last task no longer carries the phase total")
 }
 
 func TestPlanForReturnsNilWithoutATodo(t *testing.T) {
 	t.Parallel()
-	assert.Nil(t, planFor(nil, nil, nil))
+	assert.Nil(t, planFor(nil, nil))
 }
 
 func TestPlanForMarksUnlandedLaneTasksDone(t *testing.T) {
@@ -116,7 +119,7 @@ func TestPlanForMarksUnlandedLaneTasksDone(t *testing.T) {
 		{Phase: 2},
 	}}}
 
-	plan := planFor(todo, run, run.LaneApproved())
+	plan := planFor(todo, run)
 
 	assert.True(t, plan[0].Tasks[0].Done, "a lane's approved task shows done before it lands")
 	assert.Equal(t, int64(3000), plan[0].Tasks[0].Usage.DurationMS)

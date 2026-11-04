@@ -544,15 +544,21 @@ func (m *dashModel) planProgress() (done, total int) {
 }
 
 // runCost adds every task's spend, preferring live stats over saved totals.
+// When a phase's tasks carry no spend, it falls back to the phase rollup.
 func (m *dashModel) runCost() (float64, bool) {
 	if len(m.plan) > 0 {
 		var total orchestrate.Usage
 		for _, phase := range m.plan {
+			var phaseCost orchestrate.Usage
 			for i, task := range phase.Tasks {
 				current := phase.Number == m.phase && i+1 == m.task
 				_, cost, _, hasCost := m.taskTotals(phase, i+1, task, current)
-				total = total.Add(orchestrate.Usage{CostUSD: cost, HasCost: hasCost})
+				phaseCost = phaseCost.Add(orchestrate.Usage{CostUSD: cost, HasCost: hasCost})
 			}
+			if !phaseCost.HasCost && phase.Usage.HasCost {
+				phaseCost = phaseCost.Add(phase.Usage)
+			}
+			total = total.Add(phaseCost)
 		}
 		if total.HasCost {
 			return total.CostUSD, true
@@ -676,7 +682,8 @@ func (m *dashModel) phaseCluster(phase orchestrate.PlanPhase, current bool) stri
 }
 
 // phaseTotals adds the task totals in a phase. A local stat wins over the
-// checkpoint totals in the plan.
+// checkpoint totals in the plan. When the tasks carry none, it falls back to
+// the phase rollup.
 func (m *dashModel) phaseTotals(phase orchestrate.PlanPhase, current bool) (time.Duration, float64, bool, bool) {
 	var duration time.Duration
 	var total orchestrate.Usage
@@ -701,6 +708,13 @@ func (m *dashModel) phaseTotals(phase orchestrate.PlanPhase, current bool) (time
 			hasTime = true
 		}
 		total = total.Add(task.Usage)
+	}
+	if !hasTime && phase.Usage.DurationMS > 0 {
+		duration = time.Duration(phase.Usage.DurationMS) * time.Millisecond
+		hasTime = true
+	}
+	if !total.HasCost && phase.Usage.HasCost {
+		total = total.Add(phase.Usage)
 	}
 	return duration, total.CostUSD, hasTime, total.HasCost
 }

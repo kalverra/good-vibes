@@ -491,8 +491,8 @@ window is cleared when the work checkpoints, so a live number never counts a tur
 the window, so a person can see what the unfinished task already spent before resuming.
 
 The final checkpoint of a phase also carries the worker handoff turn's active time, cost, and tokens, because the
-handoff folds into that snapshot. The dashboard plan reads task usage from task checkpoints, so finished tasks show
-their own saved numbers without carrying handoff or landed phase totals.
+handoff folds into that snapshot. The dashboard plan reads task rows from their own task checkpoints, and a sequential
+phase's last task also includes its handoff.
 
 The `final` checkpoint is not a task: `--per task` and `--per phase` write it as its own commit,
 `Final gate fixes for <slug>`, and `--per squash` folds it into the single commit. A run that stopped inside the gate

@@ -52,6 +52,7 @@ type PlanPhase struct {
 	Number int
 	Name   string
 	Tasks  []PlanTask
+	Usage  Usage
 }
 
 // PlanTask is one task in a plan. An approved task may carry the usage its

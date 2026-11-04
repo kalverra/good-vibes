@@ -7,11 +7,12 @@ import (
 // planFor builds the display plan from a parsed TODO and the totals saved on
 // completed task checkpoints. Lane checkpoints mark tasks a parallel group has
 // approved but not yet landed in the run design.
-func planFor(todo *change.Todo, run *Run, lanes map[int]Checkpoint) []PlanPhase {
+func planFor(todo *change.Todo, run *Run) []PlanPhase {
 	if todo == nil {
 		return nil
 	}
-	if lanes == nil && run != nil {
+	var lanes map[int]Checkpoint
+	if run != nil {
 		lanes = run.LaneApproved()
 	}
 	plan := make([]PlanPhase, 0, len(todo.Phases))
@@ -21,6 +22,7 @@ func planFor(todo *change.Todo, run *Run, lanes map[int]Checkpoint) []PlanPhase 
 			Number: phase.Number,
 			Name:   phase.Name,
 			Tasks:  make([]PlanTask, 0, len(phase.Tasks)),
+			Usage:  run.Usage(PhaseScope(phase.Number)),
 		}
 		for _, task := range phase.Tasks {
 			global++
@@ -54,8 +56,7 @@ func planPhaseName(plan []PlanPhase, number int) string {
 // setPlan refreshes the plan attached to events.
 func (r *runner) setPlan(todo *change.Todo) {
 	r.mu.Lock()
-	lanes := r.run.LaneApproved()
-	plan := planFor(todo, r.run, lanes)
+	plan := planFor(todo, r.run)
 	r.mu.Unlock()
 	r.eventMu.Lock()
 	r.plan = plan
