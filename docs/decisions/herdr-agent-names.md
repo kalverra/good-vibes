@@ -96,7 +96,9 @@ has no end-to-end orchestrator test.
 
 Limits a maintainer will hit: concurrent runs of one change share agent names; a finished Herdr terminal with the same
 name may need manual cleanup before a fresh agent can run; and integration rounds after a parallel group inherit the
-sequential phase name.
+sequential phase name. Herdr caps names at 32 characters, so `agentName` shortens an over-long change slug and tags it
+with a four-character hash of the full slug, keeping the role and phase suffix whole
+(`tui-implement-view-reviewer-phase1` becomes `tui-impleme-4697-reviewer-phase1`).
 
 ## Follow-ups
 

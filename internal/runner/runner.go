@@ -5,6 +5,7 @@ package runner
 import (
 	"context"
 	"crypto/rand"
+	"crypto/sha256"
 	"errors"
 	"fmt"
 	"io"
@@ -484,20 +485,32 @@ func (r *Runner) warnOnce(format string, args ...any) {
 	_, _ = fmt.Fprintf(r.opts.Stderr, "warning: "+format+"\n", args...)
 }
 
+// agentNameLimit is Herdr's cap on agent names.
+const agentNameLimit = 32
+
 // agentName is a readable, Herdr-legal name for one role in one change:
 // <change>-<role>[-phase<n>]. The change slug falls back to "gv" for ad-hoc
 // runs. A single reviewer is named "reviewer"; multiple reviewers keep their
-// lane number.
+// lane number. A name over Herdr's 32-character cap shortens the slug and adds
+// a short hash of it, so two long slugs sharing a prefix still name distinct
+// agents and the role and phase suffix stays intact.
 func agentName(change, role string, reviewers int) string {
 	if change == "" {
 		change = "gv"
 	}
 	base, team := roleBaseTeam(role)
-	name := change + "-" + agentRole(base, reviewers)
+	suffix := agentRole(base, reviewers)
 	if team != "" {
-		name += "-phase" + strings.TrimPrefix(team, "p")
+		suffix += "-phase" + strings.TrimPrefix(team, "p")
 	}
-	return name
+	name := change + "-" + suffix
+	if len(name) <= agentNameLimit {
+		return name
+	}
+	tag := fmt.Sprintf("%x", sha256.Sum256([]byte(change)))[:4]
+	keep := max(agentNameLimit-len(suffix)-len(tag)-2, 1)
+	slug := strings.TrimRight(change[:keep], "-")
+	return slug + "-" + tag + "-" + suffix
 }
 
 // agentRole renders a base lane role for a person. One reviewer drops the lane

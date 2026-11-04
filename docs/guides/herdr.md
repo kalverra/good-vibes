@@ -213,6 +213,10 @@ final gate drops the phase suffix: `rate-limit-api-final-worker` and `rate-limit
 change slug falls back to `gv-worker-phase1`. A phase that swaps a role's harness or model keeps the same agent name;
 the runner stops the old agent and starts the new one under that name, so the old conversation does not carry over.
 
+Herdr caps agent names at 32 characters. When the full name would exceed the cap, the runner shortens the change slug
+and adds a four-character hash of it, keeping the role and phase suffix whole: `tui-implement-view-reviewer-phase1`
+becomes `tui-impleme-4697-reviewer-phase1`. Two long slugs that share a prefix still get distinct names.
+
 The runner gives each live agent a session token and hands it back with every turn. A turn that passes the token back,
 such as a fix round within one task, reuses the agent and its conversation. A turn that starts a new session, such as
 the next task, the handoff, or a new task's reviewers, stops the agent and starts a fresh one under the same name. In
@@ -260,8 +264,9 @@ herdr agent focus rate-limit-api-reviewer-1-phase2
 A good-vibes agent name has three parts: the change slug, the role, and the phase. `rate-limit-api-worker-phase2` is the
 worker in phase 2, `rate-limit-api-reviewer-1-phase2` is the first of several reviewers, and
 `rate-limit-api-final-reviewer` is a final gate reviewer. A phase with one reviewer drops the number:
-`rate-limit-api-reviewer-phase2`. The stop reason names an agent the same way, so you can find or focus it by that name.
-Run `herdr agent` or `hc --help` for the full list of commands; Herdr owns them.
+`rate-limit-api-reviewer-phase2`. Names stay within Herdr's 32-character cap; an over-long slug is shortened and tagged
+with a hash of the full slug (`tui-impleme-4697-reviewer-phase1`). The stop reason names an agent the same way, so you
+can find or focus it by that name. Run `herdr agent` or `hc --help` for the full list of commands; Herdr owns them.
 
 ### When an agent blocks
 

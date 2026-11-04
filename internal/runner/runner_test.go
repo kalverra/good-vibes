@@ -681,12 +681,41 @@ func TestAgentNames(t *testing.T) {
 			change: "change", role: "final-reviewer-2", reviewers: 2, want: "change-final-reviewer-2",
 		},
 		"empty change": {change: "", role: "worker-p1", reviewers: 0, want: "gv-worker-phase1"},
+		"long change truncates with hash": {
+			change: "tui-implement-view", role: "reviewer-1-p1", reviewers: 1,
+			want: "tui-impleme-4697-reviewer-phase1",
+		},
+		"change at the limit stays whole": {
+			change: "tui-implement-view", role: "worker-p1", reviewers: 1,
+			want: "tui-implement-view-worker-phase1",
+		},
 	}
 	for name, tc := range cases {
 		t.Run(name, func(t *testing.T) {
 			t.Parallel()
 			assert.Equal(t, tc.want, agentName(tc.change, tc.role, tc.reviewers))
 		})
+	}
+}
+
+func TestAgentNameStaysWithinHerdrLimit(t *testing.T) {
+	t.Parallel()
+	slugs := []string{
+		"tui-implement-view",
+		"tui-implement-viewer", // shares the truncated prefix
+		"a-very-long-change-slug-for-truncation",
+	}
+	seen := map[string]string{}
+	for _, slug := range slugs {
+		for _, role := range []string{"worker-p1", "reviewer-1-p12", "final-reviewer-2"} {
+			name := agentName(slug, role, 2)
+			assert.LessOrEqual(t, len(name), agentNameLimit, name)
+			assert.NotContains(t, name, "--")
+			if other, ok := seen[name]; ok {
+				t.Fatalf("name %q shared by %q and %q", name, other, slug+","+role)
+			}
+			seen[name] = slug + "," + role
+		}
 	}
 }
 
