@@ -100,9 +100,9 @@ under the header splits the design into phases sized by task count, with `done/t
 **Telemetry strip.** Under the progress bar the card shows the run's active time, input and output tokens, spend,
 branch, and the run's **Worktree** button. Active time and spend come from the run's `usage` rollup, covering
 checkpointed work, unlanded lanes, and any open in-flight turn. Wall-clock time appears in parentheses when the run sat
-paused long enough that the two differ. Spend is the single live number from `run.usage`, so it includes a task that
-has not checkpointed yet. A sequential run keeps its round, verify, and review pills in this strip. A parallel run
-moves those pills to each phase card, because one run-wide verdict would misrepresent several lanes.
+paused long enough that the two differ. Spend is the single live number from `run.usage`, so it includes a task that has
+not checkpointed yet. A sequential run keeps its round, verify, and review pills in this strip. A parallel run moves
+those pills to each phase card, because one run-wide verdict would misrepresent several lanes.
 
 **Alert banner.** A stopped or failed run, or a live agent that reports `blocked`, puts an alert banner between the
 progress bar and the telemetry strip. It names the agent that needs you, shows the core stop reason with nested role
@@ -164,9 +164,8 @@ This part needs no config. When the environment selects the multiplexer (`HERDR_
   `good-vibes: <slug> stopped` with the reason and the needs-attention sound.
 - A finished run marks the pane `done=complete`. Completion does not raise a toast.
 
-The sidebar is a second view of the same run. With the Herdr runner, `implement.ui = auto` keeps the run terminal in
-plain output so the agents and the run's output stay readable; force the dashboard with `--ui dashboard` if you want it
-anyway.
+The sidebar is a second view of the same run. `implement.ui = auto` uses the interactive terminal dashboard on a
+terminal; set `--ui plain` or `implement.ui = "plain"` if you want plain text log output.
 
 For one screen with the details instead of the sidebar, run `good-vibes watch <slug>` in any terminal. It shows the
 phase, last verify, latest review, and log tail, and works with or without Herdr. See

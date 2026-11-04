@@ -356,14 +356,12 @@ and `final-worker` or `final-reviewer` at the final gate.
 
 `implement.ui` chooses what the terminal shows around those turns:
 
-- `auto` (default) shows the live dashboard on a terminal and plain output elsewhere, and always uses plain output with
-  the Herdr runner.
+- `auto` (default) shows the live dashboard on a terminal and plain output elsewhere.
 - `dashboard` forces the live dashboard on a terminal.
 - `plain` streams runner lines and the worker's harness output.
 
 With the panel set up, a plain run in the desktop app is a short log of phase, task, verify, and review lines plus the
-line `Run details are in the good-vibes panel.` Two live views of one run compete for space, so the full dashboard is
-there when you ask for it with `--ui dashboard`.
+line `Run details are in the good-vibes panel.` When running on a terminal, `auto` shows the full live dashboard.
 
 `--ui` overrides the setting for one run. The dashboard has two layouts. Overview Mode is the default. Its top line is a
 HUD: the change and, when one is selected, the profile on the left, then the run's task count, total spend, and elapsed
@@ -470,11 +468,11 @@ phase and check the handoff too. The reviewers' findings are appended under `## 
 recorded as phase handoff nits. A handoff that skips the review keeps the run log and the phase checkpoint, just without
 a reviewer section.
 
-Each checkpoint records its task's phase and number, hidden ref, and write time. It also records active time, spend,
-and tokens in a nested `usage` block: `duration_ms`, `cost_usd`, `has_cost`, `input_tokens`, `output_tokens`,
-`cache_read_tokens`, and a `roles` map. `has_cost` is false when no harness reported a USD amount, but token counts
-are still saved, so a harness that reports only tokens still contributes. Cache reads are the part of `input_tokens`
-served from the prompt cache, not a separate total.
+Each checkpoint records its task's phase and number, hidden ref, and write time. It also records active time, spend, and
+tokens in a nested `usage` block: `duration_ms`, `cost_usd`, `has_cost`, `input_tokens`, `output_tokens`,
+`cache_read_tokens`, and a `roles` map. `has_cost` is false when no harness reported a USD amount, but token counts are
+still saved, so a harness that reports only tokens still contributes. Cache reads are the part of `input_tokens` served
+from the prompt cache, not a separate total.
 
 The `roles` map inside `usage` splits the same time, spend, and tokens by role: `worker`, `reviewer-1`, and so on. The
 binary collects stream usage even in plain mode, where no live dashboard is attached, by decoding each harness's output

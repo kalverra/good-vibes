@@ -457,3 +457,63 @@ func TestShowsPanelPointer(t *testing.T) {
 		})
 	}
 }
+
+func TestResolveUI(t *testing.T) {
+	t.Parallel()
+	tests := []struct {
+		name    string
+		cfgUI   string
+		runner  string
+		flag    string
+		want    string
+		wantErr bool
+	}{
+		{
+			name:   "non-terminal defaults to plain even in auto",
+			cfgUI:  config.UIAuto,
+			runner: config.RunnerHeadless,
+			want:   config.UIPlain,
+		},
+		{
+			name:   "non-terminal with herdr runner defaults to plain",
+			cfgUI:  config.UIAuto,
+			runner: config.RunnerHerdr,
+			want:   config.UIPlain,
+		},
+		{
+			name:   "explicit plain flag returns plain",
+			flag:   config.UIPlain,
+			runner: config.RunnerHeadless,
+			want:   config.UIPlain,
+		},
+		{
+			name:   "explicit plain config returns plain",
+			cfgUI:  config.UIPlain,
+			runner: config.RunnerHeadless,
+			want:   config.UIPlain,
+		},
+		{
+			name:    "invalid flag reports error",
+			flag:    "matrix",
+			wantErr: true,
+		},
+	}
+	for _, test := range tests {
+		t.Run(test.name, func(t *testing.T) {
+			t.Parallel()
+			cfg := config.Config{
+				Implement: config.ImplementConfig{
+					UI:     test.cfgUI,
+					Runner: test.runner,
+				},
+			}
+			got, err := resolveUI(cfg, test.flag, &bytes.Buffer{}, &bytes.Buffer{})
+			if test.wantErr {
+				require.Error(t, err)
+				return
+			}
+			require.NoError(t, err)
+			assert.Equal(t, test.want, got)
+		})
+	}
+}

@@ -930,13 +930,7 @@ func resolveUI(cfg config.Config, flag string, stdin io.Reader, stdout io.Writer
 		ui = config.UIAuto
 	}
 	switch ui {
-	case config.UIAuto:
-		if cfg.Implement.Runner == config.RunnerHerdr ||
-			!isTerminalReader(stdin) || !isTerminal(stdout) {
-			return config.UIPlain, nil
-		}
-		return config.UIDashboard, nil
-	case config.UIDashboard:
+	case config.UIAuto, config.UIDashboard:
 		if !isTerminalReader(stdin) || !isTerminal(stdout) {
 			return config.UIPlain, nil
 		}
