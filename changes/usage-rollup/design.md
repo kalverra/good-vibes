@@ -239,7 +239,7 @@ Parallel: surfaces
 
 Parallel: surfaces
 
-- [ ] Fill `PlanTask.Usage` from `Run.Usage(TaskScope(n))` in `internal/orchestrate/plan.go`, dropping `Duration`,
+- [x] Fill `PlanTask.Usage` from `Run.Usage(TaskScope(n))` in `internal/orchestrate/plan.go`, dropping `Duration`,
       `CostUSD`, and `HasCost`. Make `taskStat` and `agentCard` in `internal/tui` hold an `orchestrate.Usage` fed by
       `Record`, and add values with `Usage.Add` in `runCost` and `phaseTotals`. Update
       `internal/orchestrate/plan_test.go` to show a landed phase's last task no longer carries the phase total, and

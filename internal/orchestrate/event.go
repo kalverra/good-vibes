@@ -54,14 +54,12 @@ type PlanPhase struct {
 	Tasks  []PlanTask
 }
 
-// PlanTask is one task in a plan. An approved task may carry the duration and
-// spend its checkpoint saved; a task from an older run carries neither.
+// PlanTask is one task in a plan. An approved task may carry the usage its
+// checkpoint saved; a task from an older run carries zero usage.
 type PlanTask struct {
-	Text     string
-	Done     bool
-	Duration time.Duration
-	CostUSD  float64
-	HasCost  bool
+	Text  string
+	Done  bool
+	Usage Usage
 }
 
 // Event is one observation of a run. The runner fills the common position

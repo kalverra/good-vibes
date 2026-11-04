@@ -1112,13 +1112,15 @@ func TestDashboardRendersPhasePlanWithTotals(t *testing.T) {
 			Number: 1,
 			Name:   "Phase 1: Storage",
 			Tasks: []orchestrate.PlanTask{
-				{Text: "Add the table", Done: true, Duration: 5 * time.Minute, CostUSD: 0.12, HasCost: true},
 				{
-					Text:     "Docs: schema",
-					Done:     true,
-					Duration: 5*time.Minute + 2*time.Second,
-					CostUSD:  0.12,
-					HasCost:  true,
+					Text:  "Add the table",
+					Done:  true,
+					Usage: orchestrate.Usage{DurationMS: 5 * 60 * 1000, CostUSD: 0.12, HasCost: true},
+				},
+				{
+					Text:  "Docs: schema",
+					Done:  true,
+					Usage: orchestrate.Usage{DurationMS: (5*60 + 2) * 1000, CostUSD: 0.12, HasCost: true},
 				},
 			},
 		},
@@ -1126,7 +1128,11 @@ func TestDashboardRendersPhasePlanWithTotals(t *testing.T) {
 			Number: 2,
 			Name:   "Phase 2: API",
 			Tasks: []orchestrate.PlanTask{
-				{Text: "Serve the row", Done: true, Duration: 5 * time.Minute, CostUSD: 0.12, HasCost: true},
+				{
+					Text:  "Serve the row",
+					Done:  true,
+					Usage: orchestrate.Usage{DurationMS: 5 * 60 * 1000, CostUSD: 0.12, HasCost: true},
+				},
 				{Text: "Read the reader"},
 				{Text: "Add the tests"},
 			},
@@ -1202,7 +1208,11 @@ func TestDashboardPlanShowsSavedTotalsAfterResume(t *testing.T) {
 			Number: 2,
 			Name:   "Phase 2: API",
 			Tasks: []orchestrate.PlanTask{
-				{Text: "Serve the row", Done: true, Duration: 5 * time.Minute, CostUSD: 0.12, HasCost: true},
+				{
+					Text:  "Serve the row",
+					Done:  true,
+					Usage: orchestrate.Usage{DurationMS: 5 * 60 * 1000, CostUSD: 0.12, HasCost: true},
+				},
 				{Text: "Add the tests"},
 			},
 		},
@@ -2347,11 +2357,12 @@ func TestDashboardCardsShareHeightAndShowHotkeys(t *testing.T) {
 		Now:       time.Now,
 	})
 	model.agents[0].state = orchestrate.AgentWorking
-	model.agents[0].hasUsage = true
-	model.agents[0].tokensIn = 1000
-	model.agents[0].tokensOut = 200
-	model.agents[0].hasCost = true
-	model.agents[0].cost = 0.02
+	model.agents[0].usage = orchestrate.Usage{
+		InputTokens:  1000,
+		OutputTokens: 200,
+		CostUSD:      0.02,
+		HasCost:      true,
+	}
 
 	worker := model.renderCard(model.agents[0], 40)
 	reviewer := model.renderCard(model.agents[1], 40)

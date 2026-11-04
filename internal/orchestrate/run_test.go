@@ -3240,9 +3240,9 @@ func TestRunSavesTaskTimeAndSpend(t *testing.T) {
 		}
 	}
 	require.NotEmpty(t, lastPlan)
-	assert.GreaterOrEqual(t, lastPlan[0].Tasks[0].Duration, 5*time.Second)
-	assert.True(t, lastPlan[0].Tasks[0].HasCost)
-	assert.InDelta(t, 0.25, lastPlan[0].Tasks[0].CostUSD, 0.0001)
+	assert.GreaterOrEqual(t, lastPlan[0].Tasks[0].Usage.DurationMS, int64(5000))
+	assert.True(t, lastPlan[0].Tasks[0].Usage.HasCost)
+	assert.InDelta(t, 0.25, lastPlan[0].Tasks[0].Usage.CostUSD, 0.0001)
 }
 
 func TestRunChangesRolesAtPhaseBoundary(t *testing.T) {

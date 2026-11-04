@@ -185,14 +185,10 @@ type agentCard struct {
 	finished time.Time
 	// active is time in completed turns. Add the current turn while working
 	// to get the average token speed's denominator.
-	active    time.Duration
-	tokensIn  int
-	tokensOut int
-	cost      float64
-	hasCost   bool
-	hasUsage  bool
-	blockers  int
-	nits      int
+	active   time.Duration
+	usage    orchestrate.Usage
+	blockers int
+	nits     int
 	// reviews and approvals are cumulative for a reviewer. lastVerdict is
 	// their most recent decision on the current task.
 	reviews     int
@@ -226,8 +222,7 @@ type taskKey struct {
 type taskStat struct {
 	started  time.Time
 	duration time.Duration
-	cost     float64
-	hasCost  bool
+	usage    orchestrate.Usage
 	done     bool
 }
 
@@ -748,11 +743,7 @@ func (m *dashModel) setRoles(roles orchestrate.Roles, reset bool) {
 			// Spend belongs to the role, so a phase boundary keeps it when the
 			// lineup stays the same. Inspector output follows the role too.
 			card.active = old.active
-			card.tokensIn = old.tokensIn
-			card.tokensOut = old.tokensOut
-			card.cost = old.cost
-			card.hasCost = old.hasCost
-			card.hasUsage = old.hasUsage
+			card.usage = old.usage
 			card.lastEvent = old.lastEvent
 			card.throughput = old.throughput
 			if buffer, ok := m.inspectors[index]; ok {

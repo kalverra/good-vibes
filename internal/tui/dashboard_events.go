@@ -370,20 +370,12 @@ func (m *dashModel) applyUsage(event orchestrate.Event) {
 		if m.agents[i].index != event.Agent {
 			continue
 		}
-		m.agents[i].tokensIn += usage.InputTokens
-		m.agents[i].tokensOut += usage.OutputTokens
+		m.agents[i].usage.Record("", usage)
 		at := event.At
 		if at.IsZero() {
 			at = m.now()
 		}
-		m.agents[i].throughput.add(at, m.agents[i].tokensOut)
-		if usage.HasCost {
-			m.agents[i].cost += usage.CostUSD
-			m.agents[i].hasCost = true
-		}
-		if usage.InputTokens > 0 || usage.OutputTokens > 0 || usage.HasCost {
-			m.agents[i].hasUsage = true
-		}
+		m.agents[i].throughput.add(at, m.agents[i].usage.OutputTokens)
 		return
 	}
 }
@@ -425,7 +417,7 @@ func (m *dashModel) setAgent(index int, state orchestrate.AgentState, detail str
 			m.agents[i].doing = ""
 			// A fresh turn seeds the throughput window so the first usage
 			// report already has a baseline.
-			m.agents[i].throughput.add(m.now(), m.agents[i].tokensOut)
+			m.agents[i].throughput.add(m.now(), m.agents[i].usage.OutputTokens)
 		case orchestrate.AgentPassed, orchestrate.AgentFailed, orchestrate.AgentBlocked:
 			m.agents[i].finished = m.now()
 			if !m.agents[i].started.IsZero() {
@@ -484,15 +476,11 @@ func (m *dashModel) ensureTaskStat() *taskStat {
 
 // addTaskUsage adds a spend delta to the current task.
 func (m *dashModel) addTaskUsage(usage harness.Usage) {
-	if !usage.HasCost {
-		return
-	}
 	stat := m.ensureTaskStat()
 	if stat == nil || stat.done {
 		return
 	}
-	stat.cost += usage.CostUSD
-	stat.hasCost = true
+	stat.usage.Record("", usage)
 }
 
 // finishTaskStat stops the clock and marks the current task final.

@@ -546,31 +546,23 @@ func (m *dashModel) planProgress() (done, total int) {
 // runCost adds every task's spend, preferring live stats over saved totals.
 func (m *dashModel) runCost() (float64, bool) {
 	if len(m.plan) > 0 {
-		var cost float64
-		hasCost := false
+		var total orchestrate.Usage
 		for _, phase := range m.plan {
 			for i, task := range phase.Tasks {
 				current := phase.Number == m.phase && i+1 == m.task
-				_, taskCost, _, taskHas := m.taskTotals(phase, i+1, task, current)
-				if taskHas {
-					cost += taskCost
-					hasCost = true
-				}
+				_, cost, _, hasCost := m.taskTotals(phase, i+1, task, current)
+				total = total.Add(orchestrate.Usage{CostUSD: cost, HasCost: hasCost})
 			}
 		}
-		if hasCost {
-			return cost, true
+		if total.HasCost {
+			return total.CostUSD, true
 		}
 	}
-	var cost float64
-	hasCost := false
+	var total orchestrate.Usage
 	for _, agent := range m.agents {
-		if agent.hasCost {
-			cost += agent.cost
-			hasCost = true
-		}
+		total = total.Add(agent.usage)
 	}
-	return cost, hasCost
+	return total.CostUSD, total.HasCost
 }
 
 // renderPlan draws the phases around the run's position. Finished phases fold
@@ -687,8 +679,8 @@ func (m *dashModel) phaseCluster(phase orchestrate.PlanPhase, current bool) stri
 // checkpoint totals in the plan.
 func (m *dashModel) phaseTotals(phase orchestrate.PlanPhase, current bool) (time.Duration, float64, bool, bool) {
 	var duration time.Duration
-	var cost float64
-	var hasTime, hasCost bool
+	var total orchestrate.Usage
+	var hasTime bool
 	for i, task := range phase.Tasks {
 		index := i + 1
 		live := current && index == m.task
@@ -701,22 +693,16 @@ func (m *dashModel) phaseTotals(phase orchestrate.PlanPhase, current bool) (time
 				duration += value
 				hasTime = true
 			}
-			if stat.hasCost {
-				cost += stat.cost
-				hasCost = true
-			}
+			total = total.Add(stat.usage)
 			continue
 		}
-		if task.Duration > 0 {
-			duration += task.Duration
+		if task.Usage.DurationMS > 0 {
+			duration += time.Duration(task.Usage.DurationMS) * time.Millisecond
 			hasTime = true
 		}
-		if task.HasCost {
-			cost += task.CostUSD
-			hasCost = true
-		}
+		total = total.Add(task.Usage)
 	}
-	return duration, cost, hasTime, hasCost
+	return duration, total.CostUSD, hasTime, total.HasCost
 }
 
 // renderPhaseTasks draws the current phase's tasks with a window around the
@@ -835,10 +821,12 @@ func (m *dashModel) taskTotals(
 ) (time.Duration, float64, bool, bool) {
 	stat := m.taskStats[taskKey{phase.Number, index}]
 	if stat == nil {
-		return task.Duration, task.CostUSD, task.Duration > 0, task.HasCost
+		return time.Duration(
+			task.Usage.DurationMS,
+		) * time.Millisecond, task.Usage.CostUSD, task.Usage.DurationMS > 0, task.Usage.HasCost
 	}
 	duration, hasTime := m.statDuration(stat, current && index == m.task && !stat.done)
-	return duration, stat.cost, hasTime, stat.hasCost
+	return duration, stat.usage.CostUSD, hasTime, stat.usage.HasCost
 }
 
 // statDuration returns a task's elapsed time, adding the live segment when it
@@ -1318,7 +1306,7 @@ func (m *dashModel) cardBody(agent agentCard, width int) string {
 func (m *dashModel) cardStatusLine(agent agentCard, width int) string {
 	status := m.agentStatus(agent)
 	spark := ""
-	if agent.hasUsage || len(agent.throughput.samples) > 0 {
+	if !agent.usage.Empty() || len(agent.throughput.samples) > 0 {
 		spark = barStyle.Render(agent.throughput.render())
 	}
 	if spark == "" {
@@ -1388,13 +1376,13 @@ func cardTop(title string, width int) string {
 
 // usageLine formats an agent's token, cost, and speed totals.
 func (m *dashModel) usageLine(agent agentCard) string {
-	if !agent.hasUsage {
+	if agent.usage.Empty() {
 		return ""
 	}
-	tokens := formatTokens(agent.tokensIn+agent.tokensOut) + " tok"
+	tokens := formatTokens(agent.usage.InputTokens+agent.usage.OutputTokens) + " tok"
 	cost := "$—"
-	if agent.hasCost {
-		cost = formatCost(agent.cost)
+	if agent.usage.HasCost {
+		cost = formatCost(agent.usage.CostUSD)
 	}
 	return tokens + " · " + cost + " · " + formatSpeed(m.agentSpeed(agent))
 }
@@ -1409,7 +1397,7 @@ func (m *dashModel) agentSpeed(agent agentCard) float64 {
 	if seconds <= 0 {
 		return 0
 	}
-	return float64(agent.tokensOut) / seconds
+	return float64(agent.usage.OutputTokens) / seconds
 }
 
 // formatTokens shortens a token count for a card.
