@@ -187,7 +187,7 @@ type Cursor struct {
 	// InFlight is the usage a task or handoff has gathered since it started.
 	// It is cleared when the work checkpoints, so state.json shows live turns
 	// before approval and role totals after.
-	InFlight *UsageTotals `json:"in_flight,omitempty"`
+	InFlight *Usage `json:"in_flight,omitempty"`
 	// Nits are reviewer notes that did not block approval.
 	Nits []string `json:"nits,omitempty"`
 }
@@ -206,30 +206,6 @@ func (c *Cursor) clearWorkerReviewerSessions() {
 func (c *Cursor) nextReviewRound() {
 	c.Round++
 	c.Budgets.nextReviewRound()
-}
-
-// UsageTotals is active time, spend, and token use for some slice of a run. The
-// same shape carries a task, a handoff, a phase, or a whole run so callers can
-// add and copy totals without juggling parallel structs.
-type UsageTotals struct {
-	DurationMS      int64                `json:"duration_ms,omitempty"`
-	CostUSD         float64              `json:"cost_usd,omitempty"`
-	HasCost         bool                 `json:"has_cost,omitempty"`
-	InputTokens     int                  `json:"input_tokens,omitempty"`
-	OutputTokens    int                  `json:"output_tokens,omitempty"`
-	CacheReadTokens int                  `json:"cache_read_tokens,omitempty"`
-	Roles           map[string]RoleUsage `json:"roles,omitempty"`
-}
-
-// RoleUsage is one role's share of a usage window. It mirrors UsageTotals
-// without the nested role map, which stops a role breakdown from recursing.
-type RoleUsage struct {
-	DurationMS      int64   `json:"duration_ms,omitempty"`
-	CostUSD         float64 `json:"cost_usd,omitempty"`
-	HasCost         bool    `json:"has_cost,omitempty"`
-	InputTokens     int     `json:"input_tokens,omitempty"`
-	OutputTokens    int     `json:"output_tokens,omitempty"`
-	CacheReadTokens int     `json:"cache_read_tokens,omitempty"`
 }
 
 // RunSettings are the config values a resume must preserve. Roles carries the
@@ -463,23 +439,8 @@ type Checkpoint struct {
 	Final bool `json:"final,omitempty"`
 	// Message is the task text at approval time.
 	Message string `json:"message"`
-	// DurationMS is how long the task took while the run was active.
-	DurationMS int64 `json:"duration_ms,omitempty"`
-	// CostUSD is the spend harnesses reported for that task.
-	CostUSD float64 `json:"cost_usd,omitempty"`
-	// HasCost reports whether any harness reported cost for the task.
-	HasCost bool `json:"has_cost,omitempty"`
-	// InputTokens is the prompt tokens harnesses reported for the task,
-	// including tokens served from the prompt cache.
-	InputTokens int `json:"input_tokens,omitempty"`
-	// OutputTokens is the completion tokens harnesses reported for the task.
-	OutputTokens int `json:"output_tokens,omitempty"`
-	// CacheReadTokens is the part of InputTokens that came from the prompt
-	// cache. It is a subset of InputTokens, not a separate total.
-	CacheReadTokens int `json:"cache_read_tokens,omitempty"`
-	// Roles splits the task's usage by role. A checkpoint saved before this
-	// field existed has none, so readers must fall back to the totals above.
-	Roles map[string]RoleUsage `json:"roles,omitempty"`
+	// Usage is active time, spend, and tokens for the checkpoint.
+	Usage Usage `json:"usage"`
 	// At is when the checkpoint was written, in RFC 3339.
 	At string `json:"at"`
 }

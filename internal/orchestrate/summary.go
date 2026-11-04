@@ -105,14 +105,14 @@ func writeSummaryTotals(b *strings.Builder, run *Run, todo *change.Todo) {
 	hasCost := false
 	var input, output, cache int
 	for _, checkpoint := range run.Checkpoints {
-		ms += checkpoint.DurationMS
-		if checkpoint.HasCost {
-			cost += checkpoint.CostUSD
+		ms += checkpoint.Usage.DurationMS
+		if checkpoint.Usage.HasCost {
+			cost += checkpoint.Usage.CostUSD
 			hasCost = true
 		}
-		input += checkpoint.InputTokens
-		output += checkpoint.OutputTokens
-		cache += checkpoint.CacheReadTokens
+		input += checkpoint.Usage.InputTokens
+		output += checkpoint.Usage.OutputTokens
+		cache += checkpoint.Usage.CacheReadTokens
 	}
 	fmt.Fprintf(b, "- Tasks: %d of %d\n", done, total)
 	fmt.Fprintf(b, "- Phases: %d\n", phases)
@@ -202,14 +202,14 @@ func summaryPhaseTotals(checkpoints []Checkpoint) string {
 	hasCost := false
 	var input, output, cache int
 	for _, checkpoint := range checkpoints {
-		ms += checkpoint.DurationMS
-		if checkpoint.HasCost {
-			cost += checkpoint.CostUSD
+		ms += checkpoint.Usage.DurationMS
+		if checkpoint.Usage.HasCost {
+			cost += checkpoint.Usage.CostUSD
 			hasCost = true
 		}
-		input += checkpoint.InputTokens
-		output += checkpoint.OutputTokens
-		cache += checkpoint.CacheReadTokens
+		input += checkpoint.Usage.InputTokens
+		output += checkpoint.Usage.OutputTokens
+		cache += checkpoint.Usage.CacheReadTokens
 	}
 	return fmt.Sprintf("%d checkpoints, %s, %s, %d input / %d output / %d cache tokens",
 		len(checkpoints),

@@ -200,7 +200,7 @@ Two loops stay, on purpose:
 
 ### Phase 1: One usage value in the run record
 
-- [ ] Add `orchestrate.Usage` with `Add`, `Record`, `RecordTurn`, and `Empty` in `internal/orchestrate/usage.go`.
+- [x] Add `orchestrate.Usage` with `Add`, `Record`, `RecordTurn`, and `Empty` in `internal/orchestrate/usage.go`.
       Replace `taskUsageTotals`, `UsageTotals`, `RoleUsage`, `mergeRoles`, and `cloneUsageTotals`. Make
       `Checkpoint.Usage` and `Cursor.InFlight *Usage` the only stored shapes. Keep one open window per task or handoff
       in `Cursor.InFlight`, with its duration set from the window's start time on each save and on close. Cover `Add`

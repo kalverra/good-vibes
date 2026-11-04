@@ -59,9 +59,9 @@ func TestPlanForCopiesSavedTotals(t *testing.T) {
 		},
 	}}
 	checkpoints := []Checkpoint{
-		{Phase: 1, Task: 1, DurationMS: 62000, CostUSD: 0.25, HasCost: true},
-		{Phase: 1, Task: 2, DurationMS: 1000},
-		{Phase: 9, Task: 3, DurationMS: 9999, CostUSD: 9, HasCost: true},
+		{Phase: 1, Task: 1, Usage: Usage{DurationMS: 62000, CostUSD: 0.25, HasCost: true}},
+		{Phase: 1, Task: 2, Usage: Usage{DurationMS: 1000}},
+		{Phase: 9, Task: 3, Usage: Usage{DurationMS: 9999, CostUSD: 9, HasCost: true}},
 	}
 
 	plan := planFor(todo, checkpoints, nil)
@@ -86,7 +86,7 @@ func TestPlanForMarksUnlandedLaneTasksDone(t *testing.T) {
 		{Number: 2, Name: "API", Group: "surfaces", Tasks: []change.Task{{Text: "Serve the row"}}},
 	}}
 	run := &Run{Group: &GroupState{Lanes: []LaneState{
-		{Phase: 1, Checkpoints: []Checkpoint{{Phase: 1, Task: 1, DurationMS: 3000}}},
+		{Phase: 1, Checkpoints: []Checkpoint{{Phase: 1, Task: 1, Usage: Usage{DurationMS: 3000}}}},
 		{Phase: 2},
 	}}}
 

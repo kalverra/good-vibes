@@ -566,26 +566,26 @@ func buildLanes(
 type scopeUsage struct {
 	durationMS int64
 	usage      Usage
-	roles      map[string]orchestrate.RoleUsage
+	roles      map[string]orchestrate.Usage
 }
 
 // addCheckpoint adds one completed task or phase checkpoint.
 func (s *scopeUsage) addCheckpoint(checkpoint orchestrate.Checkpoint) {
 	s.addWindow(
-		checkpoint.DurationMS,
-		checkpoint.CostUSD,
-		checkpoint.HasCost,
-		checkpoint.InputTokens,
-		checkpoint.OutputTokens,
-		checkpoint.CacheReadTokens,
+		checkpoint.Usage.DurationMS,
+		checkpoint.Usage.CostUSD,
+		checkpoint.Usage.HasCost,
+		checkpoint.Usage.InputTokens,
+		checkpoint.Usage.OutputTokens,
+		checkpoint.Usage.CacheReadTokens,
 	)
-	for name, role := range checkpoint.Roles {
+	for name, role := range checkpoint.Usage.Roles {
 		s.addRole(name, role)
 	}
 }
 
 // addInFlight adds one open task or handoff window.
-func (s *scopeUsage) addInFlight(totals *orchestrate.UsageTotals) {
+func (s *scopeUsage) addInFlight(totals *orchestrate.Usage) {
 	if totals == nil {
 		return
 	}
@@ -615,12 +615,12 @@ func (s *scopeUsage) addWindow(ms int64, cost float64, hasCost bool, in, out, ca
 }
 
 // addRole adds one role's share of a window.
-func (s *scopeUsage) addRole(name string, role orchestrate.RoleUsage) {
+func (s *scopeUsage) addRole(name string, role orchestrate.Usage) {
 	if name == "" {
 		return
 	}
 	if s.roles == nil {
-		s.roles = make(map[string]orchestrate.RoleUsage)
+		s.roles = make(map[string]orchestrate.Usage)
 	}
 	current := s.roles[name]
 	current.DurationMS += role.DurationMS
@@ -722,7 +722,7 @@ func laneUsage(saved orchestrate.LaneState) scopeUsage {
 }
 
 // withRoleUsage attaches the matching usage block to each lineup entry.
-func withRoleUsage(entries []Role, usage map[string]orchestrate.RoleUsage) []Role {
+func withRoleUsage(entries []Role, usage map[string]orchestrate.Usage) []Role {
 	out := make([]Role, 0, len(entries))
 	for _, entry := range entries {
 		if role, ok := usage[entry.Role]; ok {
@@ -760,7 +760,7 @@ func laneTeam(run *orchestrate.Run, phase int) string {
 }
 
 // roleUsagePointer converts a saved role total to a feed usage block.
-func roleUsagePointer(role orchestrate.RoleUsage) *Usage {
+func roleUsagePointer(role orchestrate.Usage) *Usage {
 	usage := Usage{
 		DurationSeconds: role.DurationMS / 1000,
 		CostUSD:         role.CostUSD,
@@ -872,16 +872,16 @@ func runCost(run *orchestrate.Run) *float64 {
 	var total float64
 	reported := false
 	for _, checkpoint := range run.Checkpoints {
-		if checkpoint.HasCost {
-			total += checkpoint.CostUSD
+		if checkpoint.Usage.HasCost {
+			total += checkpoint.Usage.CostUSD
 			reported = true
 		}
 	}
 	if run.Group != nil {
 		for i := run.Group.Landed; i < len(run.Group.Lanes); i++ {
 			for _, checkpoint := range run.Group.Lanes[i].Checkpoints {
-				if checkpoint.HasCost {
-					total += checkpoint.CostUSD
+				if checkpoint.Usage.HasCost {
+					total += checkpoint.Usage.CostUSD
 					reported = true
 				}
 			}

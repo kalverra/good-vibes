@@ -32,9 +32,9 @@ func planFor(todo *change.Todo, checkpoints []Checkpoint, lanes map[int]Checkpoi
 			_, laneDone := lanes[global]
 			item := PlanTask{Text: task.Text, Done: task.Done || laneDone}
 			if checkpoint, ok := saved[global]; ok && checkpoint.Phase == phase.Number {
-				item.Duration = time.Duration(checkpoint.DurationMS) * time.Millisecond
-				item.CostUSD = checkpoint.CostUSD
-				item.HasCost = checkpoint.HasCost
+				item.Duration = time.Duration(checkpoint.Usage.DurationMS) * time.Millisecond
+				item.CostUSD = checkpoint.Usage.CostUSD
+				item.HasCost = checkpoint.Usage.HasCost
 			}
 			planned.Tasks = append(planned.Tasks, item)
 		}

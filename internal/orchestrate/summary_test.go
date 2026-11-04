@@ -56,33 +56,45 @@ func summaryDoneRun() *orchestrate.Run {
 		Checkpoints: []orchestrate.Checkpoint{
 			{
 				Name: "task-1", Phase: 1, Task: 1,
-				DurationMS: 60000, CostUSD: 0.10, HasCost: true,
-				InputTokens: 1000, OutputTokens: 200, CacheReadTokens: 300,
+				Usage: orchestrate.Usage{
+					DurationMS: 60000, CostUSD: 0.10, HasCost: true,
+					InputTokens: 1000, OutputTokens: 200, CacheReadTokens: 300,
+				},
 			},
 			{
 				Name: "task-2", Phase: 1, Task: 2,
-				DurationMS: 90000, CostUSD: 0.20, HasCost: true,
-				InputTokens: 1500, OutputTokens: 300, CacheReadTokens: 400,
+				Usage: orchestrate.Usage{
+					DurationMS: 90000, CostUSD: 0.20, HasCost: true,
+					InputTokens: 1500, OutputTokens: 300, CacheReadTokens: 400,
+				},
 			},
 			{
 				Name: "phase-1-review-1", Phase: 1,
-				DurationMS: 30000, CostUSD: 0.05, HasCost: true,
-				InputTokens: 500, OutputTokens: 100, CacheReadTokens: 100,
+				Usage: orchestrate.Usage{
+					DurationMS: 30000, CostUSD: 0.05, HasCost: true,
+					InputTokens: 500, OutputTokens: 100, CacheReadTokens: 100,
+				},
 			},
 			{
 				Name: "integrate-surfaces", Phase: 1,
-				DurationMS: 20000, CostUSD: 0.02, HasCost: true,
-				InputTokens: 200, OutputTokens: 50, CacheReadTokens: 20,
+				Usage: orchestrate.Usage{
+					DurationMS: 20000, CostUSD: 0.02, HasCost: true,
+					InputTokens: 200, OutputTokens: 50, CacheReadTokens: 20,
+				},
 			},
 			{
 				Name: "task-3", Phase: 2, Task: 3,
-				DurationMS: 120000, CostUSD: 0.30, HasCost: true,
-				InputTokens: 2000, OutputTokens: 400, CacheReadTokens: 600,
+				Usage: orchestrate.Usage{
+					DurationMS: 120000, CostUSD: 0.30, HasCost: true,
+					InputTokens: 2000, OutputTokens: 400, CacheReadTokens: 600,
+				},
 			},
 			{
 				Name: "final", Phase: 2, Final: true,
-				DurationMS: 40000, CostUSD: 0.08, HasCost: true,
-				InputTokens: 800, OutputTokens: 150, CacheReadTokens: 200,
+				Usage: orchestrate.Usage{
+					DurationMS: 40000, CostUSD: 0.08, HasCost: true,
+					InputTokens: 800, OutputTokens: 150, CacheReadTokens: 200,
+				},
 			},
 		},
 		Nits: []string{
@@ -117,18 +129,24 @@ func summaryStoppedRun() *orchestrate.Run {
 		Checkpoints: []orchestrate.Checkpoint{
 			{
 				Name: "phase-1", Phase: 1, Task: 2,
-				DurationMS: 180000, CostUSD: 0.50, HasCost: false,
-				InputTokens: 2000, OutputTokens: 400, CacheReadTokens: 100,
+				Usage: orchestrate.Usage{
+					DurationMS: 180000, CostUSD: 0.50, HasCost: false,
+					InputTokens: 2000, OutputTokens: 400, CacheReadTokens: 100,
+				},
 			},
 			{
 				Name: "phase-2-review-1", Phase: 2,
-				DurationMS: 60000, CostUSD: 0.25, HasCost: false,
-				InputTokens: 800, OutputTokens: 200, CacheReadTokens: 50,
+				Usage: orchestrate.Usage{
+					DurationMS: 60000, CostUSD: 0.25, HasCost: false,
+					InputTokens: 800, OutputTokens: 200, CacheReadTokens: 50,
+				},
 			},
 			{
 				Name: "integrate-surfaces", Phase: 2,
-				DurationMS: 30000, CostUSD: 0.10, HasCost: false,
-				InputTokens: 300, OutputTokens: 100, CacheReadTokens: 20,
+				Usage: orchestrate.Usage{
+					DurationMS: 30000, CostUSD: 0.10, HasCost: false,
+					InputTokens: 300, OutputTokens: 100, CacheReadTokens: 20,
+				},
 			},
 		},
 		Nits: []string{

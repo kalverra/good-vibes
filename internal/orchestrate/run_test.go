@@ -3229,9 +3229,9 @@ func TestRunSavesTaskTimeAndSpend(t *testing.T) {
 	require.NoError(t, err)
 	require.NotEmpty(t, run.Checkpoints)
 	first := run.Checkpoints[0]
-	assert.GreaterOrEqual(t, first.DurationMS, int64(5000), "the task clock covers the worker turn")
-	assert.True(t, first.HasCost)
-	assert.InDelta(t, 0.25, first.CostUSD, 0.0001)
+	assert.GreaterOrEqual(t, first.Usage.DurationMS, int64(5000), "the task clock covers the worker turn")
+	assert.True(t, first.Usage.HasCost)
+	assert.InDelta(t, 0.25, first.Usage.CostUSD, 0.0001)
 
 	var lastPlan []orchestrate.PlanPhase
 	for _, event := range observer.snapshot() {
