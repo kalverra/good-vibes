@@ -2,6 +2,9 @@
 slug: {{.Slug}}
 status: proposed
 created: {{.Date}}
+{{- if .DependsOn}}
+depends_on: [{{join .DependsOn ", "}}]
+{{- end}}
 ---
 
 # {{.Title}}

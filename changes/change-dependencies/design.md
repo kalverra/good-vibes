@@ -175,7 +175,7 @@ the diff.
       `Problems` into `check.Change`, `check.All`, and `good-vibes check <slug>` as `depends` findings, with CLI tests
       for a missing slug and a cycle. Document `depends_on` in the proposal front matter list in
       `docs/concepts/change-lifecycle.md` and the `depends` rule in `docs/reference/commands.md`.
-- [ ] Add `--depends-on` to `good-vibes propose`, writing the list into the scaffolded front matter, with a CLI test.
+- [x] Add `--depends-on` to `good-vibes propose`, writing the list into the scaffolded front matter, with a CLI test.
       Update the `propose` entry in `docs/reference/commands.md`.
 
 ### Phase 2: Stop implement on unmet dependencies

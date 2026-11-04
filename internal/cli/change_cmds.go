@@ -23,13 +23,15 @@ import (
 
 func (c *command) proposeCmd() *cobra.Command {
 	var title string
+	var dependsOn []string
 	cmd := &cobra.Command{
 		Use:   "propose <slug>",
 		Short: "Scaffold a proposal",
 		Long: "Writes changes/<slug>/proposal.md. Fill in Why, Problem, and Decision\n" +
 			"before asking for acceptance.",
 		Example: `good-vibes propose rate-limit-api
-good-vibes propose rate-limit-api --title "Rate limit the API"`,
+good-vibes propose rate-limit-api --title "Rate limit the API"
+good-vibes propose usage-rollup --depends-on rate-limit-api`,
 		Args: cobra.ExactArgs(1),
 		RunE: func(_ *cobra.Command, args []string) error {
 			loaded, dir, err := c.load()
@@ -43,10 +45,15 @@ good-vibes propose rate-limit-api --title "Rate limit the API"`,
 			if title == "" {
 				title = titleFromSlug(slug)
 			}
+			dependencies, err := normalizeDependsOn(dependsOn)
+			if err != nil {
+				return err
+			}
 			content, err := templates.Render(templates.TemplateProposal, templates.Data{
-				Slug:  slug,
-				Title: title,
-				Date:  c.app.Now().Format(change.DateLayout),
+				Slug:      slug,
+				Title:     title,
+				Date:      c.app.Now().Format(change.DateLayout),
+				DependsOn: dependencies,
 			})
 			if err != nil {
 				return err
@@ -60,7 +67,27 @@ good-vibes propose rate-limit-api --title "Rate limit the API"`,
 		},
 	}
 	cmd.Flags().StringVar(&title, "title", "", "human title (default: derived from the slug)")
+	cmd.Flags().StringSliceVar(&dependsOn, "depends-on", nil,
+		"change slugs this change waits on (comma-separated)")
 	return cmd
+}
+
+// normalizeDependsOn trims the flag value and validates each slug. Existence is
+// not required: a change may depend on one proposed later. `check` reports a
+// missing dependency.
+func normalizeDependsOn(values []string) ([]string, error) {
+	var slugs []string
+	for _, value := range values {
+		slug := strings.TrimSpace(value)
+		if slug == "" {
+			continue
+		}
+		if err := change.ValidateSlug(slug); err != nil {
+			return nil, fmt.Errorf("--depends-on: %w", err)
+		}
+		slugs = append(slugs, slug)
+	}
+	return slugs, nil
 }
 
 func (c *command) designCmd() *cobra.Command {

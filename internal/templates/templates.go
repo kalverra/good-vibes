@@ -27,6 +27,9 @@ type Data struct {
 	Type string
 	// Date is the creation date in change.DateLayout form.
 	Date string
+	// DependsOn is the change slugs a proposal waits on. An empty list omits
+	// the depends_on key from the front matter.
+	DependsOn []string
 }
 
 // Names of the embedded templates.
@@ -51,6 +54,7 @@ var funcs = template.FuncMap{
 		}
 		return strings.TrimSuffix(string(encoded), "\n"), nil
 	},
+	"join": strings.Join,
 }
 
 // Render returns the named template with data applied. Names are paths under

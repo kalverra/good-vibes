@@ -291,6 +291,41 @@ func TestProposeTitleAndDuplicate(t *testing.T) {
 	assert.Contains(t, err.Error(), "already exists")
 }
 
+func TestProposeDependsOn(t *testing.T) {
+	t.Parallel()
+	h := newHarness(t)
+	h.mustRun("init")
+	h.mustRun("propose", "a")
+	h.mustRun("propose", "b")
+
+	h.mustRun("propose", "c", "--depends-on", "a,b")
+
+	proposal, err := change.LoadProposal(h.path("changes/c/proposal.md"))
+	require.NoError(t, err)
+	assert.Equal(t, []string{"a", "b"}, proposal.Meta.DependsOn)
+
+	content, err := os.ReadFile(h.path("changes/c/proposal.md"))
+	require.NoError(t, err)
+	assert.Contains(t, string(content), "depends_on: [a, b]")
+
+	assert.Contains(t, h.mustRun("check", "c"), "ok")
+
+	err = h.run("propose", "d", "--depends-on", "Bad_Slug")
+	require.Error(t, err)
+	assert.Contains(t, err.Error(), "--depends-on")
+}
+
+func TestProposeWithoutDependsOnOmitsKey(t *testing.T) {
+	t.Parallel()
+	h := newHarness(t)
+	h.mustRun("init")
+	h.mustRun("propose", "rate-limit-api")
+
+	content, err := os.ReadFile(h.path("changes/rate-limit-api/proposal.md"))
+	require.NoError(t, err)
+	assert.NotContains(t, string(content), "depends_on")
+}
+
 func TestProposeRejectsBadSlug(t *testing.T) {
 	t.Parallel()
 	h := newHarness(t)

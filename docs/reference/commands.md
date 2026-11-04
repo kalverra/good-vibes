@@ -51,7 +51,7 @@ lives in the user config. See [configuration](config.md#herdr-app).
 
 | Command | What it does |
 |---|---|
-| `good-vibes propose <slug> [--title <title>]` | Scaffolds `changes/<slug>/proposal.md` |
+| `good-vibes propose <slug> [--title <title>] [--depends-on <slugs>]` | Scaffolds `changes/<slug>/proposal.md`; `--depends-on` writes `depends_on` into the front matter |
 | `good-vibes accept <slug> --by <names> [--in <url>]` | Records `accepted_by` and `accepted_at`, plus `accepted_in` when given |
 | `good-vibes design <slug>` | Scaffolds a missing design, or validates the TODO grammar and marks it designed |
 | `good-vibes implement <slug> [--style session\|orchestrated] [--profile <name>] [--harness <name>] [--worker <agent>] [--reviewer <agent>] [--no-reviewers] [--max-rounds <n>] [--teams <n>] [--ui auto\|dashboard\|plain] [--no-pick] [--pick-phases] [--resume] [--run <id>] [--print]` | Starts one session or an orchestrated run |
@@ -61,6 +61,9 @@ lives in the user config. See [configuration](config.md#herdr-app).
 | `good-vibes watch [slug] [--run <id>] [--once]` | Shows a live, read-only dashboard for one run |
 | `good-vibes check [slug] [--fast]` | Validates changes and docs; exits non-zero on errors |
 | `good-vibes done <slug> [--force]` | Writes the ADR from the proposal and close-out, then deletes the change folder |
+
+`propose --depends-on a,b` writes `depends_on: [a, b]` into the scaffolded front matter. Edit the list by hand at any
+time. A dependency does not need to exist yet; `check` reports one that is missing.
 
 `done` refuses to run while tasks are unchecked or `changes/<slug>/closeout.md` is missing. Write the close-out with the
 `close` skill. `--force` closes the change anyway, without a close-out, and replaces an existing ADR. An incomplete
