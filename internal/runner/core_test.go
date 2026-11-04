@@ -29,6 +29,8 @@ type fakeHC struct {
 	runErr      error
 	sendErr     *coreError
 	readErr     error
+	killDelay   int
+	killPolls   map[string]int
 }
 
 // fakeHCTerminal is one child terminal's state.
@@ -43,7 +45,15 @@ func newFakeHC() *fakeHC {
 	return &fakeHC{
 		terminal:  "t16",
 		terminals: map[string]fakeHCTerminal{},
+		killPolls: map[string]int{},
 	}
+}
+
+// notFoundHC is hc's error body for a missing terminal.
+func notFoundHC(name string) []byte {
+	return jsonBytes(map[string]any{
+		"error": map[string]any{"kind": "not_found", "message": "no terminal \"" + name + "\""},
+	})
 }
 
 func (f *fakeHC) addAgent(name, kind, status, cwd string) {
@@ -76,6 +86,16 @@ func (f *fakeHC) command(_ context.Context, args ...string) ([]byte, []byte, err
 	case "get":
 		name := args[1]
 		terminal, ok := f.terminals[name]
+		if polls, killed := f.killPolls[name]; ok && killed {
+			// A killed program takes killDelay polls to exit.
+			if polls <= 0 {
+				terminal.state = "finished"
+				f.terminals[name] = terminal
+				delete(f.killPolls, name)
+			} else {
+				f.killPolls[name] = polls - 1
+			}
+		}
 		if !ok {
 			return nil, jsonBytes(map[string]any{
 				"error": map[string]any{
@@ -138,6 +158,29 @@ func (f *fakeHC) command(_ context.Context, args ...string) ([]byte, []byte, err
 		name := args[1]
 		wait := f.nextWait(name)
 		return jsonBytes(wait), nil, nil
+	case "kill":
+		name := args[1]
+		terminal, ok := f.terminals[name]
+		if !ok {
+			return nil, notFoundHC(name), errors.New("exit status 3")
+		}
+		f.killPolls[name] = f.killDelay
+		terminal.status = ""
+		f.terminals[name] = terminal
+		return jsonBytes(map[string]any{"ok": true}), nil, nil
+	case "rm":
+		name := args[1]
+		terminal, ok := f.terminals[name]
+		if !ok {
+			return nil, notFoundHC(name), errors.New("exit status 3")
+		}
+		if terminal.state == "live" {
+			return nil, jsonBytes(map[string]any{
+				"error": map[string]any{"kind": "invalid", "message": name + " is still running"},
+			}), errors.New("exit status 2")
+		}
+		delete(f.terminals, name)
+		return jsonBytes(map[string]any{"ok": true}), nil, nil
 	case "read":
 		if f.readErr != nil {
 			return nil, jsonBytes(map[string]any{
@@ -360,6 +403,64 @@ func TestCoreResumeSettlesLiveAgent(t *testing.T) {
 	assert.Contains(t, log.String(), "finished output")
 }
 
+func TestCoreNewSessionStopsAndRestarts(t *testing.T) {
+	t.Parallel()
+	fake := newFakeHC()
+	fake.killDelay = 2
+	runner := newCoreRunner(t, fake)
+	adapter, err := runner.Wrap(fakeAdapter{name: "claude"}, "worker")
+	require.NoError(t, err)
+
+	first, err := adapter.Run(context.Background(), harness.Request{Dir: runner.worktree, Prompt: "one"})
+	require.NoError(t, err)
+	require.NotEmpty(t, first.Session)
+
+	again, err := adapter.Run(context.Background(), harness.Request{
+		Dir: runner.worktree, Prompt: "two", Session: first.Session,
+	})
+	require.NoError(t, err)
+	assert.Equal(t, first.Session, again.Session)
+	assert.Empty(t, fake.callsMatching("kill"), "the matching token reuses the agent")
+
+	fresh, err := adapter.Run(context.Background(), harness.Request{Dir: runner.worktree, Prompt: "three"})
+	require.NoError(t, err)
+	assert.NotEqual(t, first.Session, fresh.Session)
+
+	name := agentName("worker", "run-1")
+	assert.Equal(t, [][]string{{"kill", name, "--json"}}, fake.callsMatching("kill"))
+	// The fake refuses rm on a live terminal, so one rm call proves stop
+	// waited for the kill to land.
+	assert.Equal(t, [][]string{{"rm", name, "--json"}}, fake.callsMatching("rm"))
+	assert.Len(t, fake.callsMatching("run"), 2)
+	assert.Len(t, fake.callsMatching("send"), 3)
+}
+
+func TestCoreResumePendingWithoutSessionKeepsAgent(t *testing.T) {
+	t.Parallel()
+	fake := newFakeHC()
+	runner := newCoreRunner(t, fake)
+	name := agentName("worker", "run-1")
+	fake.addAgent(name, "claude", statusIdle, runner.worktree)
+	adapter, err := runner.Wrap(fakeAdapter{name: "claude"}, "worker")
+	require.NoError(t, err)
+
+	result, err := adapter.Run(context.Background(), harness.Request{
+		Dir: runner.worktree, Prompt: "go", ResumePending: true,
+	})
+	require.NoError(t, err)
+	assert.NotEmpty(t, result.Session)
+	assert.Empty(t, fake.callsMatching("kill"), "a pending turn settles in its live terminal")
+	assert.Empty(t, fake.callsMatching("run"))
+}
+
+func TestCoreStopMissingAgentIsNotAnError(t *testing.T) {
+	t.Parallel()
+	fake := newFakeHC()
+	runner := newCoreRunner(t, fake)
+	require.NoError(t, runner.host.stop(context.Background(), "gv-w-missing"))
+	assert.Empty(t, fake.callsMatching("rm"))
+}
+
 func TestCoreRejectsWrongHarness(t *testing.T) {
 	t.Parallel()
 	fake := newFakeHC()
@@ -415,7 +516,7 @@ func TestCoreBlockedDuringSettle(t *testing.T) {
 	require.NoError(t, err)
 
 	_, err = adapter.Run(context.Background(), harness.Request{
-		Dir: runner.worktree, Prompt: "go",
+		Dir: runner.worktree, Prompt: "go", Session: "worker-tok",
 	})
 	require.Error(t, err)
 	assert.Contains(t, err.Error(), "still blocked")
@@ -507,7 +608,7 @@ func TestCoreBlockedAgentBeforePrompt(t *testing.T) {
 	require.NoError(t, err)
 
 	result, err := adapter.Run(context.Background(), harness.Request{
-		Dir: runner.worktree, Prompt: "go",
+		Dir: runner.worktree, Prompt: "go", Session: "worker-tok",
 	})
 	require.NoError(t, err)
 	assert.True(t, result.Blocked)
@@ -524,7 +625,7 @@ func TestCoreBlockedAgentBeforePrompt(t *testing.T) {
 	fake.mu.Unlock()
 
 	result, err = adapter.Run(context.Background(), harness.Request{
-		Dir: runner.worktree, Prompt: "go",
+		Dir: runner.worktree, Prompt: "go", Session: "worker-tok",
 	})
 	require.NoError(t, err)
 	assert.False(t, result.Blocked)

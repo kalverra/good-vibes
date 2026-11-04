@@ -163,6 +163,21 @@ func (h *legacyHost) read(ctx context.Context, name string, lines int) (string, 
 	return h.client.readAgent(ctx, name, lines)
 }
 
+// stop closes the agent's pane, which ends the agent with it.
+func (h *legacyHost) stop(ctx context.Context, name string) error {
+	info, ok, err := h.client.getAgent(ctx, name)
+	if err != nil || !ok {
+		return err
+	}
+	if info.Pane == "" {
+		return fmt.Errorf("agent %s has no pane to close", name)
+	}
+	if _, err := h.client.call(ctx, "pane", "close", info.Pane); err != nil {
+		return fmt.Errorf("close pane %s for agent %s: %w", info.Pane, name, err)
+	}
+	return nil
+}
+
 // call runs one herdr command and returns its decoded result. A herdr API error
 // can arrive on either stream, with or without a non-zero exit.
 func (c *client) call(ctx context.Context, args ...string) (result, error) {

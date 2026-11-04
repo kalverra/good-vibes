@@ -38,6 +38,7 @@
 - [Lint Markdown with rumdl](decisions/markdown-lint.md): Adopt rumdl as the Markdown linter.
 - [Optimize the orchestrated implement loop](decisions/optimize-implement.md): Fix the loop in four small adjustments to the orchestrator and config defaults: 1.
 - [Optimize the review loop and run efficiency](decisions/optimize-review-loop.md): Optimize the review loop and run accounting in five focused adjustments: First, send the review context only on the first turn of a conversation, matching the existing first-turn-only rule for proposals and designs.
+- [Optimize worker sessions and prompt context](decisions/optimize-worker-context.md): First, make the Herdr runner session-aware.
 - [Make the acceptance link optional](decisions/optional-accept-link.md): Make `--in` optional.
 - [Orchestrated implementation runs](decisions/orchestrator.md): Add `good-vibes implement <slug> --mode <name>` with the presets `simple`, `balanced`, `intense`, and `extreme`, model tiers mapped per harness, and custom modes that extend a preset.
 - [Run independent phases in parallel](decisions/parallel-phases.md): The design marks parallel groups, and the run gives each team its own worktree.

@@ -291,6 +291,29 @@ func TestDefaultIntegrationTemplate(t *testing.T) {
 	assert.Contains(t, prompt, "- Phase 2: Storage\n- Phase 3: API\n")
 	assert.Contains(t, prompt, "- shared.txt\n- docs/llms.txt\n")
 	assert.Contains(t, prompt, "Work landed.")
-	assert.Contains(t, prompt, "- The binary will also run: go test ./...\n- The design lives at /tmp/design.md.\n")
+	assert.Contains(t, prompt, "- The binary runs the full verify (go test ./...) right after your turn and sends you "+
+		"any failure.\n- The design lives at /tmp/design.md.\n")
 	assert.NotContains(t, prompt, "Combined verify failed", "a conflict alone has no verify section")
+	assert.Contains(t, prompt, "Do not run `go test ./...`, linters,\n  or `good-vibes check`.")
+	assert.NotContains(t, prompt, "Run the tests yourself")
+}
+
+func TestDefaultFinalWorkerTemplateVerifyRules(t *testing.T) {
+	t.Parallel()
+	tmpl, _, err := loadPromptTemplate(finalWorkerTemplate, "", t.TempDir())
+	require.NoError(t, err)
+	prompt, err := renderPrompt(tmpl, finalWorkerPrompt{
+		Slug:           "rate-limit-api",
+		Blockers:       []string{"the seam is bypassed"},
+		DesignPath:     "/tmp/design.md",
+		VerifyCommands: []string{"make check"},
+	})
+	require.NoError(t, err)
+	assert.Contains(t, prompt, "Do not run `go test ./...`, linters,\n  or `good-vibes check`.")
+	assert.Contains(t, prompt, "- The binary runs the final verify (make check) right after your turn")
+	assert.NotContains(t, prompt, "Run the tests yourself")
+
+	none, err := renderPrompt(tmpl, finalWorkerPrompt{Slug: "rate-limit-api", DesignPath: "/tmp/design.md"})
+	require.NoError(t, err)
+	assert.Contains(t, none, "- The binary has no final verify commands for this project.")
 }

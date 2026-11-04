@@ -73,6 +73,13 @@ type waitResult struct {
 	Terminal string `json:"terminal"`
 }
 
+const (
+	// stopTimeout bounds the wait for a killed agent's terminal to finish.
+	stopTimeout = 10 * time.Second
+	// stopPoll is how often stop checks a killed terminal.
+	stopPoll = 100 * time.Millisecond
+)
+
 // coreHost hosts each role's agent as a child terminal of the run terminal in
 // the Herdr desktop app. Children appear as sub-agents in the run's tab.
 type coreHost struct {
@@ -112,8 +119,7 @@ func (h *coreHost) get(ctx context.Context, name string) (agentInfo, bool, error
 	args := []string{"get", name, "--json"}
 	data, err := h.client.call(ctx, args...)
 	if err != nil {
-		var apiErr *coreError
-		if errors.As(err, &apiErr) && apiErr.Kind == "not_found" {
+		if isNotFound(err) {
 			return agentInfo{}, false, nil
 		}
 		return agentInfo{}, false, fmt.Errorf("look up agent %s: %w", name, err)
@@ -358,6 +364,53 @@ func (h *coreHost) read(ctx context.Context, name string, lines int) (string, er
 	return string(stdout), nil
 }
 
+// stop ends the agent's program and removes its terminal so a new agent can
+// take the name. hc only removes a finished terminal, so stop waits for the
+// kill to land, bounded by stopTimeout.
+func (h *coreHost) stop(ctx context.Context, name string) error {
+	if err := h.client.run(ctx, "kill", name, "--json"); err != nil {
+		if isNotFound(err) {
+			return nil
+		}
+		return fmt.Errorf("kill agent %s: %w", name, err)
+	}
+	if err := h.waitFinished(ctx, name); err != nil {
+		return err
+	}
+	if err := h.client.run(ctx, "rm", name, "--json"); err != nil && !isNotFound(err) {
+		return fmt.Errorf("remove agent %s: %w", name, err)
+	}
+	return nil
+}
+
+// waitFinished polls until the terminal is no longer live or is gone.
+func (h *coreHost) waitFinished(ctx context.Context, name string) error {
+	ctx, cancel := context.WithTimeout(ctx, stopTimeout)
+	defer cancel()
+	args := []string{"get", name, "--json"}
+	for {
+		data, err := h.client.call(ctx, args...)
+		if isNotFound(err) {
+			return nil
+		}
+		if err != nil {
+			return fmt.Errorf("wait for agent %s to stop: %w", name, err)
+		}
+		var terminal terminalInfo
+		if err := decodeHC(args, data, &terminal); err != nil {
+			return err
+		}
+		if terminal.State != "live" {
+			return nil
+		}
+		select {
+		case <-ctx.Done():
+			return fmt.Errorf("agent %s is still running after kill; close it and resume", name)
+		case <-time.After(stopPoll):
+		}
+	}
+}
+
 // info maps a terminal onto the runner's shared agent view. Kind comes from the
 // label the agent started with, so a wrong harness is still rejected.
 func (h *coreHost) info(name string, terminal terminalInfo) agentInfo {
@@ -413,6 +466,31 @@ func (c *coreClient) call(ctx context.Context, args ...string) ([]byte, error) {
 		commandLabel(args),
 		truncateOutput(stdout),
 	)
+}
+
+// run runs one hc command whose reply body is not needed. An error envelope
+// on either stream, or a failed exit, is an error.
+func (c *coreClient) run(ctx context.Context, args ...string) error {
+	stdout, stderr, runErr := c.command(ctx, args...)
+	for _, data := range [][]byte{stdout, stderr} {
+		if apiErr := coreErrorEnvelope(data); apiErr != nil {
+			return apiErr
+		}
+	}
+	if runErr != nil {
+		message := strings.TrimSpace(string(stderr))
+		if message == "" {
+			return fmt.Errorf("hc %s: %w", commandLabel(args), runErr)
+		}
+		return fmt.Errorf("hc %s: %w: %s", commandLabel(args), runErr, message)
+	}
+	return nil
+}
+
+// isNotFound reports an hc error for a terminal that does not exist.
+func isNotFound(err error) bool {
+	var apiErr *coreError
+	return errors.As(err, &apiErr) && apiErr.Kind == "not_found"
 }
 
 // decodeHC decodes one reply and names the command when a field changes.

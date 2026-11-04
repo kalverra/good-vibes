@@ -126,6 +126,16 @@ type Cursor struct {
 	Nits []string `json:"nits,omitempty"`
 }
 
+// clearWorkerReviewerSessions drops every worker and reviewer conversation,
+// so each role's next turn starts a fresh session with full documents.
+func (c *Cursor) clearWorkerReviewerSessions() {
+	for key := range c.Sessions {
+		if strings.HasPrefix(key, "worker") || strings.HasPrefix(key, "reviewer") {
+			delete(c.Sessions, key)
+		}
+	}
+}
+
 // UsageTotals is active time, spend, and token use for some slice of a run. The
 // same shape carries a task, a handoff, a phase, or a whole run so callers can
 // add and copy totals without juggling parallel structs.

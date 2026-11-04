@@ -4,6 +4,7 @@ import (
 	"testing"
 
 	"github.com/stretchr/testify/assert"
+	"github.com/stretchr/testify/require"
 
 	"github.com/kalverra/good-vibes/internal/markdown"
 )
@@ -79,4 +80,29 @@ func TestSectionRunsToEnd(t *testing.T) {
 	got, ok := markdown.SectionBody("# T\n\n## Last\n\nOne.\nTwo.\n", "Last")
 	assert.True(t, ok)
 	assert.Equal(t, "One.\nTwo.", got)
+}
+
+func TestDropSection(t *testing.T) {
+	t.Parallel()
+	got, ok := markdown.DropSection(body, "Why")
+	require.True(t, ok)
+	assert.Equal(t, "# Title\n\nIntro.\n\n## Problem\n\n```\n## Fake\n```\n\n## Decision\n\nDone.\n", got,
+		"the section and its subsection go; the next sibling stays")
+
+	got, ok = markdown.DropSection(body, "Detail")
+	require.True(t, ok)
+	assert.Contains(t, got, "## Why\n\nBecause.\n\n## Problem", "only the subsection goes")
+
+	got, ok = markdown.DropSection(body, "Decision")
+	require.True(t, ok)
+	assert.Equal(
+		t,
+		"# Title\n\nIntro.\n\n## Why\n\nBecause.\n\n### Detail\n\nMore.\n\n## Problem\n\n```\n## Fake\n```\n",
+		got,
+		"a last section leaves one trailing newline",
+	)
+
+	got, ok = markdown.DropSection(body, "Fake")
+	assert.False(t, ok, "a heading inside a fence is not a section")
+	assert.Equal(t, body, got)
 }

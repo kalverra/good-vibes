@@ -168,11 +168,13 @@ See [orchestrated runs](../concepts/orchestrated-runs.md#parallel-groups).
 
 `reviewer_session = "task"` gives each task its own reviewer conversation under task cadence, shared across that task's
 rounds and cleared when the task is approved; `phase` reuses one conversation across every task in a phase. Phase
-cadence always uses one conversation per phase, whatever `reviewer_session` says. The first turn of a worker or reviewer
-conversation inlines the proposal, design, and latest handoff. Later turns omit them and point at `design.md` on disk,
-so a resumed conversation carries only the new task, feedback, diff, and verify output. A `Docs: none (reason)` task
-needs no edits, so the binary approves it directly without a worker, verify, or review turn; it still ticks the box and
-writes the task checkpoint.
+cadence always uses one conversation per phase, whatever `reviewer_session` says. Worker conversations always last one
+task; there is no setting for them. The first turn of a worker or reviewer conversation inlines the design without its
+TODO and the forward-looking sections of the latest handoff. Later turns omit them and point at `design.md` on disk, so
+a continuing conversation carries only the new task, feedback, diff, and verify output. See
+[worker sessions and prompt context](../concepts/orchestrated-runs.md#worker-sessions-and-prompt-context). A
+`Docs: none (reason)` task needs no edits, so the binary approves it directly without a worker, verify, or review turn;
+it still ticks the box and writes the task checkpoint.
 
 `permissions = "yolo"` skips the worker's and reviewers' harness permission checks and prints a warning; reviewers are
 still reset if they change the worktree. `call_timeout` bounds one turn and stops the run on expiry; `max_run_duration`

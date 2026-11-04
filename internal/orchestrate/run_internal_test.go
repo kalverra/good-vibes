@@ -7,6 +7,7 @@ import (
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
+	"github.com/kalverra/good-vibes/internal/config"
 	"github.com/kalverra/good-vibes/internal/gitx"
 	"github.com/kalverra/good-vibes/internal/harness"
 )
@@ -205,4 +206,34 @@ func TestApplyRunRolesNewRunUsesPickedLineup(t *testing.T) {
 	assert.Equal(t, picked, r.roles)
 	require.NotNil(t, r.run.Roles)
 	assert.Equal(t, picked, *r.run.Roles)
+}
+
+func TestClearHerdrSessionsOnResume(t *testing.T) {
+	t.Parallel()
+	sessions := func() map[string]string {
+		return map[string]string{
+			"worker":        "w",
+			"reviewer-1-p2": "r",
+			"integrator":    "keep",
+		}
+	}
+	newRunner := func(runnerKind string) *runner {
+		r := &runner{run: &Run{
+			Sessions: sessions(),
+			Group:    &GroupState{Lanes: []LaneState{{Sessions: sessions()}}},
+		}}
+		r.opts.Config.Implement.Runner = runnerKind
+		return r
+	}
+
+	herdr := newRunner(config.RunnerHerdr)
+	herdr.clearHerdrSessions()
+	want := map[string]string{"integrator": "keep"}
+	assert.Equal(t, want, herdr.run.Sessions, "worker and reviewer tokens are dropped")
+	assert.Equal(t, want, herdr.run.Group.Lanes[0].Sessions, "group lanes drop them too")
+
+	headless := newRunner(config.RunnerHeadless)
+	headless.clearHerdrSessions()
+	assert.Equal(t, sessions(), headless.run.Sessions, "headless keeps real harness sessions")
+	assert.Equal(t, sessions(), headless.run.Group.Lanes[0].Sessions)
 }

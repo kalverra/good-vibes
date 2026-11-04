@@ -524,6 +524,7 @@ func (r *runner) setup(repo *gitx.Repo, resume bool) error {
 			// saved stage and feedback.
 			r.run.Gate.Round = 0
 		}
+		r.clearHerdrSessions()
 	}
 
 	if err := r.applyRunRoles(resume); err != nil {
@@ -550,6 +551,24 @@ func (r *runner) setup(repo *gitx.Repo, resume bool) error {
 		r.observePhase(EventPhaseStarted, phase)
 	}
 	return nil
+}
+
+// clearHerdrSessions drops a Herdr run's saved conversations on a resume.
+// Herdr session tokens live in the old process's memory, so no saved token can
+// match a live agent. Clearing them makes each role's next turn start a fresh
+// agent with full documents. A pending turn still settles in its live
+// terminal. Headless runs keep their real harness session IDs.
+func (r *runner) clearHerdrSessions() {
+	if r.opts.Config.Implement.Runner != config.RunnerHerdr {
+		return
+	}
+	r.run.clearWorkerReviewerSessions()
+	if r.run.Group == nil {
+		return
+	}
+	for i := range r.run.Group.Lanes {
+		r.run.Group.Lanes[i].clearWorkerReviewerSessions()
+	}
 }
 
 // resolveFinalLineup saves the final gate's worker and round budget. A new run
@@ -1046,11 +1065,7 @@ func (r *runner) beginPhase(phase change.Phase) {
 	r.run.TaskText = ""
 	r.run.Pending = ""
 	r.run.PhaseReview = false
-	for key := range r.run.Sessions {
-		if strings.HasPrefix(key, "worker") || strings.HasPrefix(key, "reviewer") {
-			delete(r.run.Sessions, key)
-		}
-	}
+	r.run.clearWorkerReviewerSessions()
 	r.observePhase(EventPhaseStarted, phase)
 }
 

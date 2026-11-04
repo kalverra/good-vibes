@@ -220,11 +220,7 @@ func (r *runner) integrateGroup(
 		if err != nil {
 			return taskUsageTotals{}, err
 		}
-		// A resumed worker conversation already holds these documents.
-		proposal, designText, handoffs := l.readProposal(), design.Body, r.groupHandoffs(group)
-		if l.cur().Sessions["worker"] != "" {
-			proposal, designText, handoffs = "", "", ""
-		}
+		docs := l.promptDocs("worker", design.Body, func() string { return r.groupHandoffs(group) })
 		feedback := ""
 		if round > 1 {
 			feedback = l.feedback()
@@ -236,9 +232,9 @@ func (r *runner) integrateGroup(
 			Conflicts:      r.run.Group.Problem.Conflicts,
 			Verify:         r.run.Group.Problem.Verify,
 			Feedback:       feedback,
-			Handoffs:       handoffs,
-			Proposal:       proposal,
-			Design:         designText,
+			Handoffs:       docs.Handoff,
+			Proposal:       docs.Proposal,
+			Design:         docs.Design,
 			DesignPath:     design.Path,
 			VerifyCommands: r.opts.Config.Implement.Verify,
 		})
@@ -331,12 +327,13 @@ func groupPhaseNames(group change.Group) string {
 	return strings.Join(names, ", ")
 }
 
-// groupHandoffs joins the handoffs the group's phases produced. Landed phases
-// keep theirs in the run worktree; an unlanded lane keeps its own.
+// groupHandoffs joins the forward-looking sections of the handoffs the group's
+// phases produced. Landed phases keep theirs in the run worktree; an unlanded
+// lane keeps its own.
 func (r *runner) groupHandoffs(group change.Group) string {
 	var parts []string
 	for index, phase := range group.Phases {
-		body := r.phaseHandoff(index, phase)
+		body := change.ForwardHandoff(r.phaseHandoff(index, phase))
 		if body == "" {
 			continue
 		}

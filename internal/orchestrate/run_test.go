@@ -21,6 +21,7 @@ import (
 	"github.com/kalverra/good-vibes/internal/gitx"
 	"github.com/kalverra/good-vibes/internal/harness"
 	"github.com/kalverra/good-vibes/internal/herdr"
+	"github.com/kalverra/good-vibes/internal/markdown"
 	"github.com/kalverra/good-vibes/internal/orchestrate"
 )
 
@@ -156,7 +157,10 @@ func (f *fakeHarness) Run(_ context.Context, req harness.Request) (harness.Resul
 		path := handoffPath(req.Prompt)
 		if path != "" {
 			if _, err := os.Stat(path); errors.Is(err, os.ErrNotExist) {
-				if err := fsx.WriteFile(path, []byte("# Phase handoff\n\n## Done\n\nWork landed.\n")); err != nil {
+				if err := fsx.WriteFile(
+					path,
+					[]byte("# Phase handoff\n\n## Done\n\nWork landed.\n\n## Next-phase notes\n\nBuild on the work.\n"),
+				); err != nil {
 					return harness.Result{}, err
 				}
 			}
@@ -569,8 +573,9 @@ func TestRunFinalGateFixRoundWritesFinalCheckpoint(t *testing.T) {
 	finalPrompt := fake.workerRequests[len(fake.workerRequests)-1].Prompt
 	assert.Contains(t, finalPrompt, "## Phase handoffs")
 	assert.Contains(t, finalPrompt, "Phase 1: Storage")
-	assert.Contains(t, finalPrompt, "## Proposal")
+	assert.NotContains(t, finalPrompt, "## Proposal", "the design is the contract")
 	assert.Contains(t, finalPrompt, "## Design")
+	assert.NotContains(t, finalPrompt, "## TODO")
 	assert.Contains(t, finalPrompt, "test -f final-fixed")
 }
 
@@ -726,7 +731,7 @@ func TestRunFinalReviewApprovesWholeChange(t *testing.T) {
 	assert.Contains(t, finalPrompts[0], "## Diff since the run base")
 	assert.Contains(t, finalPrompts[0], "## Phase handoffs")
 	assert.Contains(t, finalPrompts[0], "Phase 1: Storage")
-	assert.Contains(t, finalPrompts[0], "## Proposal")
+	assert.Contains(t, finalPrompts[0], "## Proposal", "final reviewers judge the proposal's goals")
 	assert.Contains(t, finalPrompts[0], "## Design")
 	assert.Contains(t, finalPrompts[0], "No final verify commands are configured")
 }
@@ -1380,7 +1385,10 @@ func TestRunSkipsPhaseReviewForTestsAndDocs(t *testing.T) {
 	}
 }
 
-func TestRunSendsStaticDocsOnFirstSessionTurn(t *testing.T) {
+// TestRunWorkerSessionsAreTaskScoped checks that a worker session lives only
+// across one task's fix rounds: the retry reuses it and omits static docs,
+// while the handoff and the next task start fresh with full docs.
+func TestRunWorkerSessionsAreTaskScoped(t *testing.T) {
 	t.Parallel()
 	dir, cfg := newRunProject(t)
 	fake := &fakeHarness{}
@@ -1397,39 +1405,81 @@ func TestRunSendsStaticDocsOnFirstSessionTurn(t *testing.T) {
 	require.NoError(t, err, output)
 	require.Equal(t, orchestrate.Done, run.Status)
 
-	var firstTask, handoff, secondTask *harness.Request
+	var task1 []*harness.Request
+	var handoff, task3 *harness.Request
 	for i := range fake.workerRequests {
 		request := &fake.workerRequests[i]
 		switch {
 		case strings.HasPrefix(request.Prompt, "# Task 1: First task"):
-			if firstTask == nil {
-				firstTask = request
-			}
+			task1 = append(task1, request)
 		case strings.HasPrefix(request.Prompt, "# Finish phase 1"):
 			if handoff == nil {
 				handoff = request
 			}
 		case strings.HasPrefix(request.Prompt, "# Task 3: Second task"):
-			secondTask = request
+			task3 = request
 		}
 	}
-	require.NotNil(t, firstTask, "the first task ran a worker turn")
+	require.Len(t, task1, 2, "task 1 ran a fix round")
 	require.NotNil(t, handoff, "phase 1 ran a handoff turn")
-	require.NotNil(t, secondTask, "phase 2 ran a worker turn")
+	require.NotNil(t, task3, "phase 2 ran a worker turn")
 
-	assert.Empty(t, firstTask.Session, "the first worker turn starts the conversation")
-	assert.Contains(t, firstTask.Prompt, "## Proposal")
-	assert.Contains(t, firstTask.Prompt, "## Design")
+	assert.Empty(t, task1[0].Session, "the first worker turn starts the conversation")
+	assert.Contains(t, task1[0].Prompt, "## Design")
 
-	assert.NotEmpty(t, handoff.Session, "the handoff reuses the worker conversation")
-	assert.NotContains(t, handoff.Prompt, "## Proposal")
-	assert.NotContains(t, handoff.Prompt, "## Design")
-	assert.NotContains(t, handoff.Prompt, "## Latest handoff before this phase")
+	assert.NotEmpty(t, task1[1].Session, "a fix round reuses the task's conversation")
+	assert.NotContains(t, task1[1].Prompt, "## Proposal")
+	assert.NotContains(t, task1[1].Prompt, "## Design")
 
-	assert.Empty(t, secondTask.Session, "a new phase starts a fresh worker conversation")
-	assert.Contains(t, secondTask.Prompt, "## Proposal")
-	assert.Contains(t, secondTask.Prompt, "## Design")
-	assert.Contains(t, secondTask.Prompt, "## Latest handoff")
+	for name, request := range map[string]*harness.Request{"handoff": handoff, "task 3": task3} {
+		assert.Empty(t, request.Session, "%s starts a fresh worker conversation", name)
+		assert.Contains(t, request.Prompt, "## Design", name)
+		assert.NotContains(t, request.Prompt, "## Proposal", name)
+		assert.NotContains(t, request.Prompt, "## TODO", name)
+	}
+	// The inlined handoff keeps its own level-two headings, so read to the end.
+	_, latest, ok := strings.Cut(task3.Prompt, "\n## Latest handoff\n")
+	require.True(t, ok, "the next phase gets the previous handoff")
+	assert.Contains(t, latest, "Build on the work.")
+	assert.NotContains(t, latest, "Work landed.", "the Done audit trail stays out")
+	assert.NotContains(t, latest, "Run log")
+}
+
+// TestRunHandoffGetsPhaseContext checks that a fresh handoff worker gets the
+// phase's approved tasks and touched files, and that the binary writes Files
+// touched before the run log. Checkpoint commits leave HEAD in place, so the
+// lists come from run state and the phase base, not git log.
+func TestRunHandoffGetsPhaseContext(t *testing.T) {
+	t.Parallel()
+	dir, cfg := newRunProject(t)
+	fake := &fakeHarness{}
+
+	run, output, err := startRun(t, dir, cfg, fake, false)
+	require.NoError(t, err, output)
+	require.Equal(t, orchestrate.Done, run.Status)
+
+	var handoff string
+	for _, request := range fake.workerRequests {
+		if strings.HasPrefix(request.Prompt, "# Finish phase 1") {
+			handoff = request.Prompt
+			break
+		}
+	}
+	require.NotEmpty(t, handoff)
+	thisPhase, ok := markdown.Section(handoff, "This phase")
+	require.True(t, ok, handoff)
+	assert.Contains(t, thisPhase, "- First task")
+	assert.Contains(t, thisPhase, "- Docs: none (test)")
+	assert.NotContains(t, thisPhase, "Second task", "later phases stay out")
+	assert.Contains(t, thisPhase, "- `work.txt`")
+	assert.NotContains(t, thisPhase, "changes/", "the change folder is bookkeeping")
+	assert.NotContains(t, handoff, "   - Files touched", "the worker does not list files")
+
+	written := readDesign(t, filepath.Join(runWorktree(t, dir), "changes", runSlug, "handoffs", "phase-1.md"))
+	files, ok := markdown.SectionBody(written, "Files touched")
+	require.True(t, ok, written)
+	assert.Equal(t, "- `work.txt`", files)
+	assert.Less(t, strings.Index(written, "## Files touched"), strings.Index(written, "## Run log"))
 }
 
 func TestRunReviewerSessionsAreTaskScoped(t *testing.T) {
@@ -1468,15 +1518,16 @@ func TestRunReviewerSessionsAreTaskScoped(t *testing.T) {
 	require.NotNil(t, secondTask, "the second task ran a review")
 
 	assert.Empty(t, firstRound.Session, "the first review starts the task's conversation")
-	assert.Contains(t, firstRound.Prompt, "## Proposal")
+	assert.NotContains(t, firstRound.Prompt, "## Proposal", "the design is the contract")
 	assert.Contains(t, firstRound.Prompt, "## Design")
+	assert.NotContains(t, firstRound.Prompt, "## TODO")
 
 	assert.NotEmpty(t, secondRound.Session, "the next round reuses the task's conversation")
 	assert.NotContains(t, secondRound.Prompt, "## Proposal")
 	assert.NotContains(t, secondRound.Prompt, "## Design")
 
 	assert.Empty(t, secondTask.Session, "a new task starts a fresh reviewer conversation")
-	assert.Contains(t, secondTask.Prompt, "## Proposal")
+	assert.NotContains(t, secondTask.Prompt, "## Proposal")
 	assert.Contains(t, secondTask.Prompt, "## Design")
 }
 
@@ -1590,6 +1641,9 @@ func TestRunVerifyFailureSendsFeedback(t *testing.T) {
 	require.NoError(t, err, output)
 	assert.Equal(t, orchestrate.Done, run.Status)
 	assert.GreaterOrEqual(t, fake.workerCount(), 5)
+	require.True(t, strings.HasPrefix(fake.workerRequests[1].Prompt, "# Task 1:"), "task 1 got a verify fix round")
+	assert.Empty(t, fake.workerRequests[0].Session)
+	assert.Equal(t, "worker-session", fake.workerRequests[1].Session, "a verify fix round keeps the task's session")
 
 	feedback := readDesign(
 		t,
@@ -1670,6 +1724,41 @@ func TestRunStopsAndResumes(t *testing.T) {
 	run, output, err = startRun(t, dir, cfg, resuming, true)
 	require.NoError(t, err, output)
 	assert.Equal(t, orchestrate.Done, run.Status)
+}
+
+// TestRunHeadlessResumeKeepsSessions checks that a headless resume continues
+// the saved worker conversation; only Herdr resumes start sessions fresh.
+func TestRunHeadlessResumeKeepsSessions(t *testing.T) {
+	t.Parallel()
+	dir, cfg := newRunProject(t)
+	firstReview := true
+	stopping := &fakeHarness{
+		onReviewer: func(_ *fakeHarness, path string) error {
+			if !firstReview {
+				return nil
+			}
+			firstReview = false
+			return writeVerdict(path, "changes", "- blocker: the first attempt is wrong")
+		},
+		onWorker: func(f *fakeHarness, _ harness.Request) error {
+			if f.workerCalls == 2 {
+				return errors.New("boom")
+			}
+			return nil
+		},
+	}
+	run, output, err := startRun(t, dir, cfg, stopping, false)
+	require.ErrorIs(t, err, orchestrate.ErrStopped, output)
+	assert.Equal(t, "worker-session", run.Sessions["worker"])
+
+	resuming := &fakeHarness{}
+	run, output, err = startRun(t, dir, cfg, resuming, true)
+	require.NoError(t, err, output)
+	assert.Equal(t, orchestrate.Done, run.Status)
+	require.NotEmpty(t, resuming.workerRequests)
+	first := resuming.workerRequests[0]
+	assert.Equal(t, "worker-session", first.Session, "the fix round continues the saved conversation")
+	assert.NotContains(t, first.Prompt, "## Design")
 }
 
 func TestRunTaskTextChangeStops(t *testing.T) {
@@ -1986,7 +2075,20 @@ func TestRunParallelGroupStartsAtLastCheckpoint(t *testing.T) {
 	dir, cfg := newRunProjectWithDesign(t, runSequentialThenParallelDesign)
 	cfg.Implement.Teams = 2
 	fake := &fakeHarness{skipWorkWrite: true}
-	fake.onWorker = func(_ *fakeHarness, req harness.Request) error { return laneWork(req) }
+	var laneMu sync.Mutex
+	laneDesigns := map[int]string{}
+	fake.onWorker = func(_ *fakeHarness, req harness.Request) error {
+		if phase := workerPhase(req.Prompt); phase == 2 || phase == 3 {
+			design, err := os.ReadFile(filepath.Join(req.Dir, "changes", runSlug, "design.md"))
+			if err != nil {
+				return err
+			}
+			laneMu.Lock()
+			laneDesigns[phase] = string(design)
+			laneMu.Unlock()
+		}
+		return laneWork(req)
+	}
 
 	run, output, err := startRun(t, dir, cfg, fake, false)
 	require.NoError(t, err, output)
@@ -1997,19 +2099,10 @@ func TestRunParallelGroupStartsAtLastCheckpoint(t *testing.T) {
 	assert.Equal(t, "phase-2", run.Checkpoints[1].Name)
 	assert.Equal(t, "phase-3", run.Checkpoints[2].Name)
 
-	var lanePrompts []string
-	fake.mu.Lock()
-	for _, request := range fake.workerRequests {
-		switch workerPhase(request.Prompt) {
-		case 2, 3:
-			lanePrompts = append(lanePrompts, request.Prompt)
-		}
-	}
-	fake.mu.Unlock()
-	require.Len(t, lanePrompts, 2)
-	for _, prompt := range lanePrompts {
-		assert.Contains(t, prompt, "- [x] Shared task",
-			"the lane starts from the checkpoint, not the run's base commit")
+	require.Len(t, laneDesigns, 2)
+	for phase, design := range laneDesigns {
+		assert.Contains(t, design, "- [x] Shared task",
+			"lane %d starts from the checkpoint, not the run's base commit", phase)
 	}
 	for _, phase := range []int{2, 3} {
 		assert.NoDirExists(
@@ -2316,8 +2409,9 @@ func TestRunParallelGroupIntegratesConflict(t *testing.T) {
 	assert.Contains(t, integrationPrompt, "shared.txt")
 	assert.Contains(t, integrationPrompt, "Phase 1: One")
 	assert.Contains(t, integrationPrompt, "Phase 3: Three")
-	assert.Contains(t, integrationPrompt, "Work landed.",
+	assert.Contains(t, integrationPrompt, "Build on the work.",
 		"the prompt carries the group's phase handoffs")
+	assert.NotContains(t, integrationPrompt, "Work landed.", "handoffs keep only forward sections")
 }
 
 func TestRunParallelGroupIntegratesCombinedVerifyFailure(t *testing.T) {

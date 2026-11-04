@@ -204,10 +204,19 @@ runs before the run and before a resume. It can set every phase's agents up fron
 boundaries without a prompt. Use `--pick-phases` for the interactive boundary picker, or `--no-pick` and
 `--worker`/`--reviewer` to skip the screen.
 
-Each agent is named for its role and run, for example `gv-w-3f2a1c` or `gv-r1-3f2a1c`. A resumed run finds the same
-agents, so the conversation continues. A phase that swaps a role's harness or model gets a new hash and a new agent, so
-the old conversation does not carry into the new one. If an agent is gone, the runner starts a fresh one; the prompt and
-handoff carry the context the new session needs.
+Each agent is named for its role and run, for example `gv-w-3f2a1c` or `gv-r1-3f2a1c`. A phase that swaps a role's
+harness or model gets a new hash and a new agent, so the old conversation does not carry into the new one.
+
+The runner gives each live agent a session token and hands it back with every turn. A turn that passes the token back,
+such as a fix round within one task, reuses the agent and its conversation. A turn that starts a new session, such as
+the next task, the handoff, or a new task's reviewers, stops the agent and starts a fresh one under the same name. In
+the desktop app that is `hc kill`, a wait for the terminal to finish, then `hc rm`; in the multiplexer it closes the
+pane. Expect a few seconds of agent startup per task. A startup dialog in the new agent blocks the turn like any other
+dialog.
+
+The token is not a harness session ID and lives only in the run's process. A resumed run drops the saved tokens, so each
+role's next turn starts a fresh agent with the design and handoff in its prompt. A turn that was already running when
+the run stopped is the exception: the resume settles it in its live agent.
 
 Each app agent also carries labels, which are what the panel joins on: `gv.run`, `gv.change`, `gv.role` with the base
 role (`worker`, `reviewer-1`), and `gv.team=p<n>` when it works a lane. The name is not the join key, because its hash

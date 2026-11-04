@@ -96,6 +96,27 @@ func SectionBody(body, name string) (string, bool) {
 	return strings.TrimSpace(strings.Join(content, "\n")), true
 }
 
+// DropSection removes the first section with this heading, including its
+// subsections, up to the next heading of the same or a higher level. It
+// reports false and returns the body unchanged when the heading is missing.
+func DropSection(body, name string) (string, bool) {
+	lines := strings.Split(body, "\n")
+	start, level := findSection(lines, name)
+	if start < 0 {
+		return body, false
+	}
+	before := strings.TrimRight(strings.Join(lines[:start], "\n"), "\n")
+	after := strings.Join(lines[sectionEnd(lines, start, level):], "\n")
+	switch {
+	case before == "":
+		return after, true
+	case after == "":
+		return before + "\n", true
+	default:
+		return before + "\n\n" + after, true
+	}
+}
+
 // findSection returns the line index and level of the first heading with this
 // text, skipping fenced code.
 func findSection(lines []string, name string) (start, level int) {

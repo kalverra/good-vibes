@@ -125,19 +125,20 @@ with `--style session` is an error. `--max-rounds` overrides the setting for one
 A run works one task at a time:
 
 1. It re-reads `design.md` and matches the current task by text. If the text changed, the run stops.
-2. The worker implements the task. The first turn of its conversation carries the proposal, design, task context, and
-   latest handoff; later turns omit those documents and point at `design.md` on disk. The prompt marks later open tasks
-   as off-limits so the worker does not implement them early.
+2. The worker implements the task. The first turn of its conversation carries the task context, the design without its
+   `## TODO`, and the forward-looking sections of the latest handoff; fix rounds omit those documents and point at
+   `design.md` on disk. The prompt marks later open tasks as off-limits so the worker does not implement them early. See
+   [worker sessions and prompt context](#worker-sessions-and-prompt-context).
 3. The binary un-ticks boxes the worker ticked and moves back a branch the worker committed to.
 4. It runs the `implement.verify` commands. A failure goes back to the worker as feedback and counts as a round.
 5. Review runs according to `implement.review_cadence`. With `task`, reviewers evaluate the task now, against the diff
    since the last checkpoint. With `phase` (the default), the binary approves the task after verify and reviewers check
-   the whole phase once, after the last task and before the handoff. Reviewers see the proposal, design, verification
-   output, and any configured review context, then write a verdict file in the worktree. They see the proposal, design,
-   and review context on the first turn of their session only. The prompt states that the diff and verify output are
-   authoritative, forbids re-running test suites, linters, or check commands, and tells the reviewer to stop once the
-   verdict file is written. The binary copies the verdict to `.good-vibes/runs/<id>/` in the project. Only `blocker`
-   findings send work back; `nit` findings are saved for the handoff.
+   the whole phase once, after the last task and before the handoff. Reviewers see the design, verification output, and
+   any configured review context, then write a verdict file in the worktree. They see the design and review context on
+   the first turn of their session only. The prompt states that the diff and verify output are authoritative, forbids
+   re-running test suites, linters, or check commands, and tells the reviewer to stop once the verdict file is written.
+   The binary copies the verdict to `.good-vibes/runs/<id>/` in the project. Only `blocker` findings send work back;
+   `nit` findings are saved for the handoff.
 6. When the task is approved, the binary ticks the box and writes a checkpoint.
 
 A `Docs: none (reason)` task needs no edits, so the binary approves it directly. It ticks the box and writes the task
@@ -166,6 +167,29 @@ conversation across every task in a phase, so a reviewer carries its earlier too
 cadence always keeps one conversation per phase, whatever `reviewer_session` says, because there is one review per
 phase.
 
+### Worker sessions and prompt context
+
+A worker conversation lives for one task. Verify and review fix rounds for that task continue it, so the worker keeps
+its earlier reads and edits. When the task is approved the session ends, and the next task, the first phase fix turn,
+and the handoff each start a fresh conversation. Earlier tasks' tool output does not pile up in a later task's context.
+This holds for every runner and harness.
+
+The first turn of a session carries the static documents once:
+
+- The design, without its `## TODO` section. The prompt already lists the current phase's tasks.
+- The proposal only when there is no design. The design is the technical contract. Final reviewers are the exception:
+  they judge the change against the proposal's goals, so they always get it.
+- Only the `Deviations`, `Open issues`, and `Next-phase notes` sections of inlined handoffs. `Done`, `Files touched`,
+  and the run log are an audit trail the code already shows. A handoff with none of these sections is left out.
+
+The worker rules ask for targeted package tests only, for example `go test ./internal/tui/`. Workers do not run
+`go test ./...`, linters, or `good-vibes check`, because the binary runs the full verify right after the turn and sends
+back any failure.
+
+A headless resume continues the saved worker and reviewer sessions. A Herdr resume clears them, because the runner's
+session tokens live in the old process. Each role's next turn starts a fresh agent with full documents. A turn that was
+already running when the run stopped still settles in its live agent.
+
 A task or phase review that reaches `max_rounds` stops the run with a reason. The state lives in
 `.good-vibes/runs/<id>/state.json`, so a resume continues from the saved position with the feedback from the last
 attempt. A stopped phase review resumes at its fix turn with the saved findings, not at an approved task. `--resume`
@@ -174,11 +198,11 @@ run id and the command that continues it.
 
 ### Reviewer prompts
 
-Reviewers get the proposal, design, diff, and verification output. `implement.review_context` adds your own standards to
-task, phase, handoff, and final reviews; set it in the user config to use the same file everywhere. The files are read
-once at start, front matter is dropped, and a missing file stops the run. A reviewer sees that context on the first turn
-of its conversation only, like the proposal and design. Resumed turns carry the new task, diff, and verify output
-without repeating the documents or the standards.
+Reviewers get the design, diff, and verification output. `implement.review_context` adds your own standards to task,
+phase, handoff, and final reviews; set it in the user config to use the same file everywhere. The files are read once at
+start, front matter is dropped, and a missing file stops the run. A reviewer sees that context on the first turn of its
+conversation only, like the design. Resumed turns carry the new task, diff, and verify output without repeating the
+documents or the standards.
 
 The default templates tell reviewers not to re-run test suites, linters, or check commands, and to stop immediately
 after writing the verdict instead of reading the file back. Reviewers still read the worktree and may cite files.
@@ -247,10 +271,10 @@ passes.
 
 A merge conflict or a failed verify on the combined tree does not stop the run immediately. The binary writes the
 conflicted tree into the run worktree and starts an integration round. The group's last phase lineup owns the turn: its
-worker gets a prompt with the conflicted files or the failed verify output, the group's phase names, and their handoffs.
-The worker fixes the combination, verify runs on the run worktree, and the reviewers check the diff since the last
-landed checkpoint, like a task. A blocker or a failed verify writes feedback and starts another round, so the next
-worker turn sees what still fails.
+worker gets a prompt with the conflicted files or the failed verify output, the group's phase names, and the
+forward-looking sections of their handoffs. The worker fixes the combination, verify runs on the run worktree, and the
+reviewers check the diff since the last landed checkpoint, like a task. A blocker or a failed verify writes feedback and
+starts another round, so the next worker turn sees what still fails.
 
 An approved round writes an `integrate-<group>` checkpoint and carries the round's duration, cost, and tokens. It is
 filed under the group's last phase; a conflict on an earlier phase files it under that phase so checkpoint replay stays
@@ -290,7 +314,8 @@ inside the worktree's run folder so a harness sandbox allows it; the binary copi
 - `headless` spawns a child process per turn.
 - `herdr` runs the worker and each reviewer as an interactive agent in the run worktree: a sub-agent of the run's
   terminal in the desktop app, or its own pane in the multiplexer. The loop, verify, verdicts, handoffs, and checkpoints
-  are unchanged.
+  are unchanged. A turn that starts a new session stops the role's live agent and starts a fresh one, so each session
+  begins with an empty conversation.
 
 The progress display is separate from the runner and works in both Herdr shapes: the desktop app, which reports through
 herdr-core, and the multiplexer, which reports through pane metadata.
@@ -402,11 +427,14 @@ the main tree.
 
 ## Handoffs and commits
 
-At a phase end the worker writes `handoffs/phase-<n>.md`. The binary appends a run log with the profile label,
-checkpoints, verify result, rounds, and nits. The worker may correct the design where reality diverged. The binary then
-re-snapshots the phase's last checkpoint, so the handoff, run log, and design corrections reach the branch when the run
-is replayed. With `implement.commit = "unsigned"` or `"sign"`, the last phase's handoff also reaches the real commits
-the run writes.
+At a phase end a fresh worker session writes `handoffs/phase-<n>.md`. It does not have the phase's conversation, so its
+prompt lists the phase's approved tasks from the run's checkpoints and the files changed since the phase began. The
+change folder is left out of that list. The worker writes `Done`, `Deviations`, `Open issues`, and `Next-phase notes`.
+The binary then appends `## Files touched` from the same file list, unless the worker wrote that section, and a run log
+with the profile label, checkpoints, verify result, rounds, and nits. The worker may correct the design where reality
+diverged. The binary then re-snapshots the phase's last checkpoint, so the handoff, run log, and design corrections
+reach the branch when the run is replayed. With `implement.commit = "unsigned"` or `"sign"`, the last phase's handoff
+also reaches the real commits the run writes.
 
 Handoff reviews are conditional. A phase review, when cadence is `phase`, runs before the handoff and checks the code.
 The handoff review then checks the written notes. With `implement.reviewer_session = "task"`, no handoff reviewer turn
@@ -501,18 +529,18 @@ max_rounds = 2
 in the run worktree. With empty `final.verify`, the run skips straight to the final review. A `final.worker` without
 final verify commands or final reviewers does nothing, because there is no failure to send it.
 
-A failed final verify goes to the final worker with the failed output and every phase handoff. The first turn of its
-conversation also carries the proposal and design. The final worker follows the same rules as any worker: it fixes the
-change, ticks no boxes, and writes no commits. Verify runs again after each fix. An empty `final.worker` inherits the
-last phase's worker. `final.max_rounds` bounds fix turns, and `0` inherits `implement.max_rounds`; when the budget runs
-out the run stops with `max rounds (N) reached in the final gate`.
+A failed final verify goes to the final worker with the failed output and the forward-looking sections of every phase
+handoff. The first turn of its conversation also carries the design without its TODO. The final worker follows the same
+rules as any worker: it fixes the change, ticks no boxes, and writes no commits. Verify runs again after each fix. An
+empty `final.worker` inherits the last phase's worker. `final.max_rounds` bounds fix turns, and `0` inherits
+`implement.max_rounds`; when the budget runs out the run stops with `max rounds (N) reached in the final gate`.
 
 When verify passes, each `final.reviewers` agent reviews the entire change: the diff since the run base, every phase
-handoff, the proposal, the design, the final verify output, and any review context. The final review is not skipped for
-a diff that only touches tests and docs, because the whole change is what these reviewers judge. Their prompt asks
-whether the change meets the proposal's goals and calls out problems that cross phases, such as duplicated helpers, a
-seam added in one phase and bypassed later, or docs that contradict each other. An empty `final.reviewers` skips the
-review and approves after verify.
+handoff's forward-looking sections, the proposal, the design without its TODO, the final verify output, and any review
+context. The final review is not skipped for a diff that only touches tests and docs, because the whole change is what
+these reviewers judge. Their prompt asks whether the change meets the proposal's goals and calls out problems that cross
+phases, such as duplicated helpers, a seam added in one phase and bypassed later, or docs that contradict each other. An
+empty `final.reviewers` skips the review and approves after verify.
 
 A blocker sends the change to the final worker like a failed verify. The worker gets the blockers and every handoff,
 verify runs again, and the final reviewers check the new whole-change diff. Nits are recorded in the run's open nits

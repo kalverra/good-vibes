@@ -17,6 +17,7 @@ import (
 	"github.com/kalverra/good-vibes/internal/gitx"
 	"github.com/kalverra/good-vibes/internal/harness"
 	"github.com/kalverra/good-vibes/internal/herdr"
+	"github.com/kalverra/good-vibes/internal/markdown"
 	herdrrunner "github.com/kalverra/good-vibes/internal/runner"
 )
 
@@ -386,7 +387,6 @@ func (l *lane) task(
 		}
 		if err := l.workerTurn(
 			ctx,
-			l.readProposal(),
 			current.Body,
 			phase,
 			task,
@@ -536,6 +536,9 @@ func (l *lane) approve(
 		}
 	}
 	l.clearTaskReviewerSessions()
+	// Worker sessions are task-scoped: fix rounds share one, and the next task
+	// starts fresh so earlier tool output does not pile up in its context.
+	delete(l.cur().Sessions, "worker")
 
 	if err := l.materialize(); err != nil {
 		return err
@@ -663,17 +666,13 @@ func (l *lane) phaseFixTurn(ctx context.Context, phase change.Phase) (bool, erro
 	if err != nil {
 		return false, err
 	}
-	// A resumed worker conversation already holds these documents.
-	proposal, designText, handoff := l.readProposal(), design.Body, l.latestHandoff()
-	if l.cur().Sessions["worker"] != "" {
-		proposal, designText, handoff = "", "", ""
-	}
+	docs := l.promptDocs("worker", design.Body, l.latestHandoff)
 	prompt := renderPhaseFix(phaseFixPrompt{
 		Slug:       l.r.opts.Slug,
 		Phase:      phase,
-		Proposal:   proposal,
-		Design:     designText,
-		Handoff:    handoff,
+		Proposal:   docs.Proposal,
+		Design:     docs.Design,
+		Handoff:    docs.Handoff,
 		Feedback:   l.feedback(),
 		Verify:     l.r.opts.Config.Implement.Verify,
 		DesignPath: filepath.Join(l.changes.Dir(l.r.opts.Slug), change.DesignFile),
@@ -777,19 +776,26 @@ func (l *lane) endPhase(ctx context.Context, phase change.Phase) error {
 	l.observePhase(EventHandoffStart, phase)
 	handoffPath := filepath.Join(l.changes.Dir(l.r.opts.Slug), change.HandoffsDir,
 		fmt.Sprintf("phase-%d.md", phase.Number))
-	// A resumed worker conversation already holds these documents.
-	proposalText, designText, handoffText := l.readProposal(), design.Body, l.latestHandoff()
-	if l.cur().Sessions["worker"] != "" {
-		proposalText, designText, handoffText = "", "", ""
+	// The handoff starts fresh after phase review fixes too, unless its own
+	// turn is still pending from before a resume.
+	if !l.resumePending("worker") {
+		delete(l.cur().Sessions, "worker")
+	}
+	docs := l.promptDocs("worker", design.Body, l.latestHandoff)
+	files, err := l.phaseFiles(phase)
+	if err != nil {
+		return err
 	}
 	prompt := renderHandoff(handoffPrompt{
 		Slug:        l.r.opts.Slug,
 		Phase:       phase,
-		Proposal:    proposalText,
-		Design:      designText,
-		Handoff:     handoffText,
+		Proposal:    docs.Proposal,
+		Design:      docs.Design,
+		Handoff:     docs.Handoff,
 		HandoffPath: handoffPath,
 		DesignPath:  design.Path,
+		Tasks:       l.phaseTasks(phase),
+		Files:       files,
 	})
 	// The handoff turn runs outside task tracking, so it collects its own usage
 	// and lands on the phase's final checkpoint below.
@@ -818,6 +824,9 @@ func (l *lane) endPhase(ctx context.Context, phase change.Phase) error {
 		if err := fsx.WriteFile(handoffPath, handoff); err != nil {
 			return err
 		}
+	}
+	if !markdown.HasSection(string(handoff), "Files touched") {
+		handoff = append(handoff, []byte(renderFilesTouched(files))...)
 	}
 	handoff = append(handoff, []byte(l.runLog(phase))...)
 	if err := fsx.WriteFile(handoffPath, handoff); err != nil {
@@ -849,6 +858,39 @@ func (l *lane) endPhase(ctx context.Context, phase change.Phase) error {
 	}
 	l.observePhase(EventHandoffDone, phase)
 	return nil
+}
+
+// phaseTasks returns the texts of the phase's approved tasks, in order.
+// Phase review fix checkpoints carry no task, so they are left out.
+func (l *lane) phaseTasks(phase change.Phase) []string {
+	var tasks []string
+	for _, checkpoint := range l.cur().Checkpoints {
+		if checkpoint.Phase == phase.Number && checkpoint.Task > 0 {
+			tasks = append(tasks, checkpoint.Message)
+		}
+	}
+	return tasks
+}
+
+// phaseFiles returns the paths changed since the phase began, leaving out the
+// change folder, which holds the binary's own bookkeeping.
+func (l *lane) phaseFiles(phase change.Phase) ([]string, error) {
+	changed, err := l.worktree.ChangedSince(l.phaseStartBase(phase.Number))
+	if err != nil {
+		return nil, fmt.Errorf("list phase %d files: %w", phase.Number, err)
+	}
+	root, err := filepath.Rel(l.worktree.Dir, l.changes.Dir(l.r.opts.Slug))
+	if err != nil {
+		return nil, fmt.Errorf("locate the change folder: %w", err)
+	}
+	prefix := filepath.ToSlash(root) + "/"
+	files := changed[:0]
+	for _, file := range changed {
+		if !strings.HasPrefix(file, prefix) {
+			files = append(files, file)
+		}
+	}
+	return files, nil
 }
 
 // checkpointHandoff folds the handoff and its usage into the phase's last
@@ -912,6 +954,35 @@ func (l *lane) runLog(phase change.Phase) string {
 	return b.String()
 }
 
+// promptDocs are the static documents the first turn of a session carries.
+type promptDocs struct {
+	// Fresh is true when the turn starts a session. A continuing session
+	// already holds these documents, so every field is empty.
+	Fresh    bool
+	Proposal string
+	Design   string
+	Handoff  string
+}
+
+// promptDocs returns the static documents for a turn in the role's session.
+// The design is the technical contract, so the proposal is sent only when
+// there is no design. The design's TODO is cut, since the prompt carries the
+// current task. handoff loads the inlined handoffs, already cut to their
+// forward-looking sections; nil sends none.
+func (l *lane) promptDocs(sessionKey, design string, handoff func() string) promptDocs {
+	if l.cur().Sessions[sessionKey] != "" {
+		return promptDocs{}
+	}
+	docs := promptDocs{Fresh: true, Design: change.TrimDesign(design)}
+	if strings.TrimSpace(design) == "" {
+		docs.Proposal = l.readProposal()
+	}
+	if handoff != nil {
+		docs.Handoff = handoff()
+	}
+	return docs
+}
+
 // readProposal loads the worktree proposal body, or "".
 func (l *lane) readProposal() string {
 	ch, err := l.changes.Get(l.r.opts.Slug)
@@ -948,7 +1019,8 @@ func (l *lane) loadTodo() (*change.Todo, *change.Design, error) {
 	return todo, design, err
 }
 
-// latestHandoff returns the newest handoff body, or "".
+// latestHandoff returns the forward-looking sections of the newest handoff,
+// or "".
 func (l *lane) latestHandoff() string {
 	ch, err := l.changes.Get(l.r.opts.Slug)
 	if err != nil {
@@ -958,34 +1030,28 @@ func (l *lane) latestHandoff() string {
 	if err != nil || handoff == nil {
 		return ""
 	}
-	return handoff.Body
+	return change.ForwardHandoff(handoff.Body)
 }
 
 // workerTurn runs one worker attempt for a task and undoes forbidden edits.
 func (l *lane) workerTurn(
 	ctx context.Context,
-	proposalBody string,
 	designBody string,
 	phase change.Phase,
 	task change.Task,
 	global int,
 	siblings []change.Phase,
 ) error {
-	// A resumed worker conversation already holds these documents. Send them
-	// only when this turn starts the conversation.
-	proposal, design, handoff := proposalBody, designBody, l.latestHandoff()
-	if l.cur().Sessions["worker"] != "" {
-		proposal, design, handoff = "", "", ""
-	}
+	docs := l.promptDocs("worker", designBody, l.latestHandoff)
 	prompt := renderWorker(workerPrompt{
 		Slug:       l.r.opts.Slug,
 		Phase:      phase,
 		Task:       task,
 		TaskIndex:  l.cur().Task,
 		Global:     global,
-		Proposal:   proposal,
-		Design:     design,
-		Handoff:    handoff,
+		Proposal:   docs.Proposal,
+		Design:     docs.Design,
+		Handoff:    docs.Handoff,
 		Feedback:   l.feedback(),
 		Verify:     l.r.opts.Config.Implement.Verify,
 		DesignPath: filepath.Join(l.changes.Dir(l.r.opts.Slug), change.DesignFile),
@@ -1269,9 +1335,6 @@ func (l *lane) review(
 	if err != nil {
 		return nil, err
 	}
-	proposalBody := l.readProposal()
-	designBody := design.Body
-
 	turns := make([]reviewerTurn, 0, len(l.reviewerAdapters()))
 	stem := fmt.Sprintf("review-t%d-r%d", global, l.cur().Round)
 	logStem := fmt.Sprintf("review-p%d-t%d-r%d", l.cur().Phase, global, l.cur().Round)
@@ -1285,11 +1348,10 @@ func (l *lane) review(
 		path := filepath.Join(l.worktree.Dir, ".good-vibes", "runs", l.runID(), name)
 		_ = os.Remove(path)
 		sessionKey := l.reviewerSessionKey(i)
-		// A resumed reviewer conversation already holds the proposal, design,
-		// and review context. Send them only when this turn starts it.
-		proposal, designText, reviewContext := "", "", ""
-		if l.cur().Sessions[sessionKey] == "" {
-			proposal, designText, reviewContext = proposalBody, designBody, l.r.prompts.context
+		docs := l.promptDocs(sessionKey, design.Body, nil)
+		reviewContext := ""
+		if docs.Fresh {
+			reviewContext = l.r.prompts.context
 		}
 		prompt, err := renderPrompt(l.r.prompts.reviewer, reviewerPrompt{
 			Slug:        l.r.opts.Slug,
@@ -1299,8 +1361,8 @@ func (l *lane) review(
 			Diff:        diff,
 			Verify:      verification.Output,
 			Scope:       scope,
-			Proposal:    proposal,
-			Design:      designText,
+			Proposal:    docs.Proposal,
+			Design:      docs.Design,
 			DesignPath:  design.Path,
 			VerdictPath: path,
 			Context:     reviewContext,
@@ -1348,9 +1410,6 @@ func (l *lane) reviewHandoff(
 	if err != nil {
 		return nil, err
 	}
-	proposalBody := l.readProposal()
-	designBody := design.Body
-
 	turns := make([]reviewerTurn, 0, len(l.reviewerAdapters()))
 	for i, adapter := range l.reviewerAdapters() {
 		role := l.lineup().Reviewers[i]
@@ -1358,19 +1417,18 @@ func (l *lane) reviewHandoff(
 		path := filepath.Join(l.worktree.Dir, ".good-vibes", "runs", l.runID(), name)
 		_ = os.Remove(path)
 		sessionKey := l.reviewerSessionKey(i)
-		// A resumed reviewer conversation already holds the proposal, design,
-		// and review context. Send them only when this turn starts it.
-		proposal, designText, reviewContext := "", "", ""
-		if l.cur().Sessions[sessionKey] == "" {
-			proposal, designText, reviewContext = proposalBody, designBody, l.r.prompts.context
+		docs := l.promptDocs(sessionKey, design.Body, nil)
+		reviewContext := ""
+		if docs.Fresh {
+			reviewContext = l.r.prompts.context
 		}
 		prompt, err := renderPrompt(l.r.prompts.handoff, handoffReviewPrompt{
 			Slug:        l.r.opts.Slug,
 			Reviewer:    role.String(),
 			Number:      i + 1,
 			Phase:       phase,
-			Proposal:    proposal,
-			Design:      designText,
+			Proposal:    docs.Proposal,
+			Design:      docs.Design,
 			DesignPath:  design.Path,
 			Handoff:     handoff,
 			VerdictPath: path,

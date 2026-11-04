@@ -134,6 +134,11 @@ func (f *fakeHerdr) command(args ...string) ([]byte, error) {
 		return []byte(f.readText), nil
 	case "pane close":
 		delete(f.panes, args[2])
+		for name, agent := range f.agents {
+			if agent.Pane == args[2] {
+				delete(f.agents, name)
+			}
+		}
 		return jsonResult(map[string]any{"type": "pane_closed"}), nil
 	default:
 		return nil, fmt.Errorf("unexpected herdr call: %v", args)
@@ -192,6 +197,8 @@ type fakeAdapter struct {
 	args     []string
 	warning  string
 	startErr error
+	// sessions, when set, records the Session of every Start request.
+	sessions *[]string
 }
 
 func (f fakeAdapter) Name() string { return f.name }
@@ -200,7 +207,10 @@ func (fakeAdapter) Run(context.Context, harness.Request) (harness.Result, error)
 	return harness.Result{}, errors.New("the headless adapter must not run")
 }
 
-func (f fakeAdapter) Start(harness.Request) (harness.Command, error) {
+func (f fakeAdapter) Start(req harness.Request) (harness.Command, error) {
+	if f.sessions != nil {
+		*f.sessions = append(*f.sessions, req.Session)
+	}
 	return harness.Command{Bin: f.name, Args: f.args, Warning: f.warning}, f.startErr
 }
 
@@ -364,12 +374,89 @@ func TestTurnReusesLiveAgent(t *testing.T) {
 	require.NoError(t, err)
 
 	_, err = adapter.Run(context.Background(), harness.Request{
-		Dir: runner.worktree, Prompt: "again",
+		Dir: runner.worktree, Prompt: "again", Session: "worker-tok",
 	})
 	require.NoError(t, err)
 	assert.Empty(t, fake.callsMatching("pane", "split"))
 	assert.Empty(t, fake.callsMatching("agent", "start"))
 	require.Len(t, fake.callsMatching("agent", "prompt"), 1)
+}
+
+func TestSessionTokenReusesAgent(t *testing.T) {
+	t.Parallel()
+	fake := newFakeHerdr()
+	runner := newTestRunner(t, fake, nil)
+	adapter, err := runner.Wrap(fakeAdapter{name: "claude"}, "worker")
+	require.NoError(t, err)
+
+	first, err := adapter.Run(context.Background(), harness.Request{Dir: runner.worktree, Prompt: "one"})
+	require.NoError(t, err)
+	require.NotEmpty(t, first.Session)
+
+	second, err := adapter.Run(context.Background(), harness.Request{
+		Dir: runner.worktree, Prompt: "two", Session: first.Session,
+	})
+	require.NoError(t, err)
+	assert.Equal(t, first.Session, second.Session)
+	assert.Len(t, fake.callsMatching("agent", "start"), 1, "the conversation is reused")
+	assert.Empty(t, fake.callsMatching("pane", "close"))
+	assert.Len(t, fake.callsMatching("agent", "prompt"), 2)
+}
+
+func TestNewSessionRotatesAgent(t *testing.T) {
+	t.Parallel()
+	for name, session := range map[string]string{"empty": "", "foreign": "gv-w-other"} {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+			fake := newFakeHerdr()
+			runner := newTestRunner(t, fake, nil)
+			adapter, err := runner.Wrap(fakeAdapter{name: "claude"}, "worker")
+			require.NoError(t, err)
+
+			first, err := adapter.Run(context.Background(), harness.Request{Dir: runner.worktree, Prompt: "one"})
+			require.NoError(t, err)
+
+			second, err := adapter.Run(context.Background(), harness.Request{
+				Dir: runner.worktree, Prompt: "two", Session: session,
+			})
+			require.NoError(t, err)
+			assert.NotEmpty(t, second.Session)
+			assert.NotEqual(t, first.Session, second.Session, "a fresh agent gets a fresh token")
+			closed := fake.callsMatching("pane", "close")
+			require.Len(t, closed, 1)
+			assert.Equal(t, "w1:p11", closed[0][2])
+			assert.Len(t, fake.callsMatching("agent", "start"), 2)
+		})
+	}
+}
+
+func TestStarterNeverGetsSession(t *testing.T) {
+	t.Parallel()
+	fake := newFakeHerdr()
+	runner := newTestRunner(t, fake, nil)
+	var sessions []string
+	adapter, err := runner.Wrap(fakeAdapter{name: "claude", sessions: &sessions}, "worker")
+	require.NoError(t, err)
+
+	_, err = adapter.Run(context.Background(), harness.Request{
+		Dir: runner.worktree, Prompt: "go", Session: "stale-harness-id",
+	})
+	require.NoError(t, err)
+	result, err := adapter.Run(context.Background(), harness.Request{Dir: runner.worktree, Prompt: "go"})
+	require.NoError(t, err)
+	_, err = adapter.Run(context.Background(), harness.Request{
+		Dir: runner.worktree, Prompt: "go", Session: result.Session,
+	})
+	require.NoError(t, err)
+	assert.Equal(t, []string{"", ""}, sessions, "a token is never a harness session ID")
+}
+
+func TestStopMissingAgentIsNotAnError(t *testing.T) {
+	t.Parallel()
+	fake := newFakeHerdr()
+	runner := newTestRunner(t, fake, nil)
+	require.NoError(t, runner.host.stop(context.Background(), "gv-w-missing"))
+	assert.Empty(t, fake.callsMatching("pane", "close"))
 }
 
 func TestTurnBlocked(t *testing.T) {
@@ -387,6 +474,7 @@ func TestTurnBlocked(t *testing.T) {
 	assert.True(t, result.Blocked)
 	assert.True(t, result.Prompted)
 	assert.Equal(t, agentName("reviewer-1", "run-1"), result.Agent)
+	assert.NotEmpty(t, result.Session, "a blocked turn carries the session a resume settles it in")
 }
 
 func TestBlockedAgentBeforePromptIsUnpromptedBlock(t *testing.T) {
@@ -399,7 +487,7 @@ func TestBlockedAgentBeforePromptIsUnpromptedBlock(t *testing.T) {
 	require.NoError(t, err)
 
 	result, err := adapter.Run(context.Background(), harness.Request{
-		Dir: runner.worktree, Prompt: "go",
+		Dir: runner.worktree, Prompt: "go", Session: "worker-tok",
 	})
 	require.NoError(t, err)
 	assert.True(t, result.Blocked)
@@ -416,7 +504,7 @@ func TestBlockedAgentBeforePromptIsUnpromptedBlock(t *testing.T) {
 	fake.mu.Unlock()
 
 	result, err = adapter.Run(context.Background(), harness.Request{
-		Dir: runner.worktree, Prompt: "go",
+		Dir: runner.worktree, Prompt: "go", Session: "worker-tok",
 	})
 	require.NoError(t, err)
 	assert.False(t, result.Blocked)
@@ -451,6 +539,8 @@ func TestResumePendingWaitsAndSkipsPrompt(t *testing.T) {
 	}, wait[0][:8])
 	assert.NotEmpty(t, wait[0][8])
 	assert.Contains(t, log.String(), "finished output")
+	assert.Empty(t, fake.callsMatching("pane", "close"), "a pending turn is never killed")
+	assert.NotEmpty(t, result.Session, "the settled turn records a session")
 }
 
 func TestResumePendingStillBlocked(t *testing.T) {

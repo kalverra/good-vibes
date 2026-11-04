@@ -229,18 +229,14 @@ func (l *lane) finalWorkerTurn(
 	if err != nil {
 		return err
 	}
-	// A resumed final worker conversation already holds these documents.
-	proposal, designText, handoffs := l.readProposal(), design.Body, l.allHandoffs(todo)
-	if l.cur().Sessions["worker"] != "" {
-		proposal, designText, handoffs = "", "", ""
-	}
+	docs := l.promptDocs("worker", design.Body, func() string { return l.allHandoffs(todo) })
 	prompt, err := renderPrompt(l.r.prompts.finalWorker, finalWorkerPrompt{
 		Slug:           l.r.opts.Slug,
 		Verify:         failure,
 		Blockers:       blockers,
-		Handoffs:       handoffs,
-		Proposal:       proposal,
-		Design:         designText,
+		Handoffs:       docs.Handoff,
+		Proposal:       docs.Proposal,
+		Design:         docs.Design,
 		DesignPath:     design.Path,
 		VerifyCommands: l.r.opts.Config.Implement.Final.Verify,
 	})
@@ -291,7 +287,6 @@ func (l *lane) finalReview(
 		return nil, err
 	}
 	proposalBody := l.readProposal()
-	designBody := design.Body
 	handoffs := l.allHandoffs(todo)
 
 	turns := make([]reviewerTurn, 0, len(l.reviewerAdapters()))
@@ -301,12 +296,15 @@ func (l *lane) finalReview(
 		path := filepath.Join(l.worktree.Dir, ".good-vibes", "runs", l.runID(), name)
 		_ = os.Remove(path)
 		sessionKey := fmt.Sprintf("reviewer-%d-final", i+1)
-		// A resumed reviewer conversation already holds the proposal, design,
-		// handoffs, and review context. The diff and verify output are new.
-		proposal, designText, handoffText, reviewContext := "", "", "", ""
-		if l.cur().Sessions[sessionKey] == "" {
-			proposal, designText = proposalBody, designBody
-			handoffText, reviewContext = handoffs, l.r.prompts.context
+		// A resumed reviewer conversation already holds the documents and
+		// review context. The diff and verify output are new.
+		docs := l.promptDocs(sessionKey, design.Body, func() string { return handoffs })
+		reviewContext := ""
+		if docs.Fresh {
+			// Final reviewers judge the change against the proposal's goals,
+			// so they get it even though the design is present.
+			docs.Proposal = proposalBody
+			reviewContext = l.r.prompts.context
 		}
 		diffText := diff
 		diffStat := ""
@@ -317,10 +315,10 @@ func (l *lane) finalReview(
 			Slug:          l.r.opts.Slug,
 			Reviewer:      role.String(),
 			Number:        i + 1,
-			Proposal:      proposal,
-			Design:        designText,
+			Proposal:      docs.Proposal,
+			Design:        docs.Design,
 			DesignPath:    design.Path,
-			Handoffs:      handoffText,
+			Handoffs:      docs.Handoff,
 			Context:       reviewContext,
 			Verify:        verification.Output,
 			VerifySkipped: verifySkipped,
@@ -370,18 +368,19 @@ func (l *lane) recordFinalNits(verdicts []Verdict) {
 	}
 }
 
-// allHandoffs joins every phase handoff the run wrote.
+// allHandoffs joins the forward-looking sections of every phase handoff the
+// run wrote.
 func (l *lane) allHandoffs(todo *change.Todo) string {
 	var parts []string
 	for _, phase := range todo.Phases {
 		if len(phase.Tasks) == 0 {
 			continue
 		}
-		body := readHandoffFile(filepath.Join(
+		body := change.ForwardHandoff(readHandoffFile(filepath.Join(
 			l.changes.Dir(l.r.opts.Slug),
 			change.HandoffsDir,
 			fmt.Sprintf("phase-%d.md", phase.Number),
-		))
+		)))
 		if body == "" {
 			continue
 		}

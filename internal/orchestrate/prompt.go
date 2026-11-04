@@ -63,14 +63,8 @@ func renderWorker(p workerPrompt) string {
 	b.WriteString("- Do not commit, tag, or push. The binary records checkpoints and real commits.\n")
 	b.WriteString("- Do not run `good-vibes done`, `commit`, or `sign`.\n")
 	b.WriteString("- Do not reword a task. If the design is wrong, stop and say so.\n")
-	b.WriteString("- Keep the worktree green. Run the tests yourself before you finish.\n")
-	b.WriteString("- Run only the package tests you touch while iterating, for example `go test ./internal/tui/`. ")
-	b.WriteString("Do not run `go test ./...` or pass `-count=1`; the binary runs full verify after you finish.\n")
-	if len(p.Verify) > 0 {
-		fmt.Fprintf(&b, "- The binary will also run: %s\n", strings.Join(p.Verify, "; "))
-	} else {
-		b.WriteString("- The binary has no verify commands for this project.\n")
-	}
+	fmt.Fprintf(&b, "- %s\n", targetedTestsRule)
+	fmt.Fprintf(&b, "- %s\n", verifyRule("full verify", p.Verify))
 	fmt.Fprintf(&b, "- Write docs the task names under docs/.\n")
 	fmt.Fprintf(&b, "- Do not write the phase handoff; the phase end asks for it.\n")
 	fmt.Fprintf(&b, "- The design lives at %s.\n", p.DesignPath)
@@ -85,6 +79,24 @@ func renderWorker(p workerPrompt) string {
 	writeSection(&b, "Design", p.Design)
 	writeSection(&b, "Latest handoff", p.Handoff)
 	return b.String()
+}
+
+// targetedTestsRule keeps a worker from running the suite the binary runs
+// right after the turn.
+const targetedTestsRule = "Run only the package tests you touch, for example `go test ./internal/tui/`. " +
+	"Do not run `go test ./...`, linters, or `good-vibes check`."
+
+// verifyRule tells a worker which commands the binary runs after its turn.
+// name is the verify's name in the sentence, for example "full verify".
+func verifyRule(name string, commands []string) string {
+	if len(commands) == 0 {
+		return fmt.Sprintf("The binary has no %s commands for this project.", name)
+	}
+	return fmt.Sprintf(
+		"The binary runs the %s (%s) right after your turn and sends you any failure.",
+		name,
+		strings.Join(commands, "; "),
+	)
 }
 
 // parallelPhaseNames names sibling phases in a worker rule.
@@ -144,14 +156,8 @@ func renderPhaseFix(p phaseFixPrompt) string {
 	b.WriteString("- Do not tick checkboxes in the design. The binary owns them and resets any you touch.\n")
 	b.WriteString("- Do not commit, tag, or push. The binary records checkpoints and real commits.\n")
 	b.WriteString("- Do not run `good-vibes done`, `commit`, or `sign`.\n")
-	b.WriteString("- Keep the worktree green. Run the tests yourself before you finish.\n")
-	b.WriteString("- Run only the package tests you touch while iterating, for example `go test ./internal/tui/`. ")
-	b.WriteString("Do not run `go test ./...` or pass `-count=1`; the binary runs full verify after you finish.\n")
-	if len(p.Verify) > 0 {
-		fmt.Fprintf(&b, "- The binary will also run: %s\n", strings.Join(p.Verify, "; "))
-	} else {
-		b.WriteString("- The binary has no verify commands for this project.\n")
-	}
+	fmt.Fprintf(&b, "- %s\n", targetedTestsRule)
+	fmt.Fprintf(&b, "- %s\n", verifyRule("full verify", p.Verify))
 	fmt.Fprintf(&b, "- Write docs the task names under docs/.\n")
 	fmt.Fprintf(&b, "- Do not write the phase handoff; the phase end asks for it.\n")
 	fmt.Fprintf(&b, "- The design lives at %s.\n", p.DesignPath)
@@ -238,10 +244,7 @@ func (p integrationPrompt) ConflictList() string {
 
 // VerifyRule names the verify commands the binary runs after the turn.
 func (p integrationPrompt) VerifyRule() string {
-	if len(p.VerifyCommands) == 0 {
-		return "The binary has no verify commands for this project."
-	}
-	return "The binary will also run: " + strings.Join(p.VerifyCommands, "; ")
+	return verifyRule("full verify", p.VerifyCommands)
 }
 
 // finalWorkerPrompt is the context for one final gate fix turn.
@@ -258,10 +261,7 @@ type finalWorkerPrompt struct {
 
 // VerifyRule names the final verify commands the binary runs after the turn.
 func (p finalWorkerPrompt) VerifyRule() string {
-	if len(p.VerifyCommands) == 0 {
-		return "The binary has no final verify commands for this project."
-	}
-	return "The binary will also run the final verify commands: " + strings.Join(p.VerifyCommands, "; ")
+	return verifyRule("final verify", p.VerifyCommands)
 }
 
 // BlockerList is one bullet per final review blocker.
@@ -301,6 +301,12 @@ type handoffPrompt struct {
 	Handoff     string
 	HandoffPath string
 	DesignPath  string
+	// Tasks are the phase's approved task texts, from the run's checkpoints.
+	// The handoff turn starts a fresh session, so these are its ground truth.
+	Tasks []string
+	// Files are the paths changed since the phase began. The binary also
+	// writes them into the handoff, so the worker does not list them.
+	Files []string
 }
 
 // renderHandoff asks the worker to write the phase handoff and correct the
@@ -316,8 +322,8 @@ func renderHandoff(p handoffPrompt) string {
 	b.WriteString("   - Done: what landed\n")
 	b.WriteString("   - Deviations: where the design was wrong and what you did instead\n")
 	b.WriteString("   - Open issues: anything the next phase must know\n")
-	b.WriteString("   - Files touched\n")
 	b.WriteString("   - Next-phase notes\n")
+	b.WriteString("   The binary adds Files touched and the run log; leave them out.\n")
 	fmt.Fprintf(
 		&b,
 		"2. If the approach or risks in %s are now wrong, update those sections. "+
@@ -327,9 +333,48 @@ func renderHandoff(p handoffPrompt) string {
 	b.WriteString("3. Do not commit, tag, push, or run `good-vibes done`.\n")
 	b.WriteString("4. Leave the worktree green.\n")
 
+	writeThisPhase(&b, p.Tasks, p.Files)
 	writeSection(&b, "Proposal", p.Proposal)
 	writeSection(&b, "Design", p.Design)
 	writeSection(&b, "Latest handoff before this phase", p.Handoff)
+	return b.String()
+}
+
+// writeThisPhase lists what the phase approved and changed. Read the code for
+// details; these lists say where to look.
+func writeThisPhase(b *strings.Builder, tasks, files []string) {
+	if len(tasks) == 0 && len(files) == 0 {
+		return
+	}
+	b.WriteString("\n## This phase\n")
+	writeList(b, "Approved tasks", tasks, false)
+	writeList(b, "Files touched", files, true)
+}
+
+// writeList appends a level-three bullet list, or nothing when it is empty.
+func writeList(b *strings.Builder, title string, items []string, code bool) {
+	if len(items) == 0 {
+		return
+	}
+	fmt.Fprintf(b, "\n### %s\n\n", title)
+	for _, item := range items {
+		if code {
+			item = "`" + item + "`"
+		}
+		fmt.Fprintf(b, "- %s\n", item)
+	}
+}
+
+// renderFilesTouched is the binary's Files touched section for a handoff.
+func renderFilesTouched(files []string) string {
+	var b strings.Builder
+	b.WriteString("\n## Files touched\n\n")
+	if len(files) == 0 {
+		b.WriteString("None.\n")
+	}
+	for _, file := range files {
+		fmt.Fprintf(&b, "- `%s`\n", file)
+	}
 	return b.String()
 }
 

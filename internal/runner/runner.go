@@ -4,6 +4,7 @@ package runner
 
 import (
 	"context"
+	"crypto/rand"
 	"crypto/sha256"
 	"encoding/hex"
 	"errors"
@@ -66,6 +67,9 @@ type host interface {
 	wait(ctx context.Context, name string) (agentInfo, error)
 	// read returns recent output from the agent's terminal.
 	read(ctx context.Context, name string, lines int) (string, error)
+	// stop ends the named agent and removes its terminal or pane. A missing
+	// agent is not an error.
+	stop(ctx context.Context, name string) error
 }
 
 // Options configures a Herdr runner for one run.
@@ -176,12 +180,17 @@ func (r *Runner) WrapWith(inner harness.Adapter, role, signature string) (harnes
 }
 
 // roleAdapter is one role's harness adapter, backed by one Herdr agent.
+//
+// session is the runner's token for the live agent's conversation. It is not a
+// harness session ID: a turn that passes it back reuses the conversation, and
+// any other turn starts a fresh agent. The token lives only in this process.
 type roleAdapter struct {
 	runner  *Runner
 	inner   harness.Adapter
 	starter harness.Starter
 	role    string
 	name    string
+	session string
 }
 
 // Name renders the role for logs.
@@ -238,7 +247,9 @@ func (a *roleAdapter) settleBeforePrompt(ctx context.Context) error {
 }
 
 // ensure finds the role's agent or starts one. It reports whether the agent
-// was started by this call.
+// was started by this call. A live agent is kept only when the turn continues
+// its conversation: a pending turn from before a resume, or a turn that passes
+// back the runner's session token. Any other turn stops it and starts fresh.
 func (a *roleAdapter) ensure(ctx context.Context, req harness.Request) (agentInfo, bool, error) {
 	info, ok, err := a.runner.host.get(ctx, a.name)
 	if err != nil {
@@ -248,13 +259,19 @@ func (a *roleAdapter) ensure(ctx context.Context, req harness.Request) (agentInf
 		if err := a.checkAgent(info); err != nil {
 			return agentInfo{}, false, err
 		}
-		return info, false, nil
+		if a.keep(req) {
+			return info, false, nil
+		}
+		if err := a.runner.host.stop(ctx, a.name); err != nil {
+			return agentInfo{}, false, fmt.Errorf("stop %s for a new session: %w", a.name, err)
+		}
 	}
 
+	// The token is never a harness session ID, so the agent always starts with
+	// an empty conversation.
 	start, err := a.starter.Start(harness.Request{
 		Dir:         req.Dir,
 		Model:       req.Model,
-		Session:     req.Session,
 		Permissions: req.Permissions,
 		Role:        a.role,
 	})
@@ -264,14 +281,42 @@ func (a *roleAdapter) ensure(ctx context.Context, req harness.Request) (agentInf
 	if start.Warning != "" {
 		a.runner.warnOnce("%s: %s", a.role, start.Warning)
 	}
+	a.session = ""
 	info, err = a.runner.host.start(ctx, a.name, a.role, start, a.inner.Name())
 	if err != nil {
 		return agentInfo{}, false, err
 	}
+	a.session = newSessionToken(a.name)
 	if err := a.checkAgent(info); err != nil {
 		return agentInfo{}, false, err
 	}
 	return info, true, nil
+}
+
+// keep reports whether a live agent continues this turn's conversation, and
+// adopts the turn's token when this process has none yet.
+func (a *roleAdapter) keep(req harness.Request) bool {
+	switch {
+	case req.ResumePending:
+		// A submitted turn settles in its live terminal, never in a new one.
+		if a.session == "" {
+			a.session = req.Session
+		}
+		if a.session == "" {
+			a.session = newSessionToken(a.name)
+		}
+		return true
+	case req.Session != "" && (req.Session == a.session || a.session == ""):
+		a.session = req.Session
+		return true
+	default:
+		return false
+	}
+}
+
+// newSessionToken returns a token no other process or session can match.
+func newSessionToken(name string) string {
+	return name + "-" + rand.Text()
 }
 
 // checkAgent rejects a live agent that belongs to something else.
@@ -306,7 +351,7 @@ func (a *roleAdapter) resume(
 	}
 	if info.Status == statusIdle || info.Status == statusDone {
 		a.transcript(ctx, req)
-		return harness.Result{Agent: a.name}, nil
+		return a.settled(), nil
 	}
 	info, err := a.settle(ctx)
 	if err != nil {
@@ -316,7 +361,7 @@ func (a *roleAdapter) resume(
 		return a.blocked(true), nil
 	}
 	a.transcript(ctx, req)
-	return harness.Result{Agent: a.name}, nil
+	return a.settled(), nil
 }
 
 // settle waits for a working agent to reach a state that needs no input.
@@ -384,12 +429,18 @@ func (a *roleAdapter) finish(ctx context.Context, req harness.Request) (harness.
 			a.name,
 		)
 	}
-	return harness.Result{Agent: a.name}, nil
+	return a.settled(), nil
 }
 
-// blocked reports a turn that is waiting for a person.
+// settled reports a finished turn and the session that holds it.
+func (a *roleAdapter) settled() harness.Result {
+	return harness.Result{Agent: a.name, Session: a.session}
+}
+
+// blocked reports a turn that is waiting for a person, with the session a
+// resume settles it in.
 func (a *roleAdapter) blocked(prompted bool) harness.Result {
-	return harness.Result{Blocked: true, Prompted: prompted, Agent: a.name}
+	return harness.Result{Blocked: true, Prompted: prompted, Agent: a.name, Session: a.session}
 }
 
 // transcript appends the pane's recent output to the turn's stream.

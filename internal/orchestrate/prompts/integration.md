@@ -34,9 +34,8 @@ Fix the combined result.
 - Fix only the combination. Do not start, reword, or tick a task.
 - Do not commit, tag, or push. The binary records the integration checkpoint.
 - Do not run `good-vibes done`, `commit`, or `sign`.
-- Keep the worktree green. Run the tests yourself before you finish.
-- Run only the package tests you touch while iterating, for example `go test ./internal/tui/`. Do not run
-  `go test ./...` or pass `-count=1`; the binary runs full verify after you finish.
+- Run only the package tests you touch, for example `go test ./internal/tui/`. Do not run `go test ./...`, linters, or
+  `good-vibes check`.
 - {{.VerifyRule}}
 - The design lives at {{.DesignPath}}.
 

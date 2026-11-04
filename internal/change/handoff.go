@@ -8,6 +8,7 @@ import (
 	"path/filepath"
 	"regexp"
 	"strconv"
+	"strings"
 
 	"github.com/kalverra/good-vibes/internal/markdown"
 )
@@ -32,6 +33,22 @@ var handoffFile = regexp.MustCompile(`^phase-(\d+)\.md$`)
 // missing heading reports false, and an empty section reports an empty body.
 func HandoffSection(body, heading string) (string, bool) {
 	return markdown.SectionBody(body, heading)
+}
+
+// forwardSections are the handoff sections a later turn acts on. Done, Files
+// touched, and the run log are an audit trail the code already shows.
+var forwardSections = []string{"Deviations", "Open issues", "Next-phase notes"}
+
+// ForwardHandoff keeps only a handoff's forward-looking sections, in order,
+// for an agent prompt. It returns "" when the handoff has none of them.
+func ForwardHandoff(body string) string {
+	var parts []string
+	for _, name := range forwardSections {
+		if section, ok := markdown.Section(body, name); ok {
+			parts = append(parts, section)
+		}
+	}
+	return strings.Join(parts, "\n\n")
 }
 
 // LatestHandoff returns the handoff with the highest phase number, or nil when

@@ -3,6 +3,8 @@ package change
 import (
 	"fmt"
 	"os"
+
+	"github.com/kalverra/good-vibes/internal/markdown"
 )
 
 // Design is a parsed design.md.
@@ -28,4 +30,12 @@ func LoadDesign(path string) (*Design, error) {
 // Todo parses the task list section of a design.
 func (d *Design) Todo() (*Todo, error) {
 	return ParseTodo(d.Body)
+}
+
+// TrimDesign drops the TODO section from a design body for an agent prompt.
+// The prompt carries the current task and its phase, so the full plan would
+// only show later tasks the agent must not start.
+func TrimDesign(body string) string {
+	trimmed, _ := markdown.DropSection(body, "TODO")
+	return trimmed
 }

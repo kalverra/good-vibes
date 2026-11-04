@@ -296,9 +296,10 @@ func TestRenderWorkerAndReviewer(t *testing.T) {
 	assert.Contains(t, worker, "changes/rate-limit-api/design.md")
 	assert.Contains(t, worker, "Traffic spikes.")
 	assert.Contains(t, worker, "phase notes")
-	assert.Contains(t, worker, "Run only the package tests you touch while iterating")
+	assert.Contains(t, worker, "Run only the package tests you touch")
 	assert.Contains(t, worker, "`go test ./internal/tui/`")
-	assert.Contains(t, worker, "Do not run `go test ./...` or pass `-count=1`")
+	assert.Contains(t, worker, "Do not run `go test ./...`, linters, or `good-vibes check`")
+	assert.NotContains(t, worker, "Run the tests yourself")
 
 	tmpl, _, err := loadPromptTemplate(reviewerTemplate, "", t.TempDir())
 	require.NoError(t, err)
@@ -487,8 +488,9 @@ func TestRenderPhaseFixRules(t *testing.T) {
 		Feedback:   "handle the empty key",
 		DesignPath: "changes/rate-limit-api/design.md",
 	})
-	assert.Contains(t, prompt, "Run only the package tests you touch while iterating")
-	assert.Contains(t, prompt, "Do not run `go test ./...` or pass `-count=1`")
+	assert.Contains(t, prompt, "Run only the package tests you touch")
+	assert.Contains(t, prompt, "Do not run `go test ./...`, linters, or `good-vibes check`")
+	assert.NotContains(t, prompt, "Run the tests yourself")
 	assert.Contains(t, prompt, "handle the empty key")
 }
 

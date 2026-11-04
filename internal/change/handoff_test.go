@@ -60,6 +60,30 @@ func TestHandoffSectionReturnsDone(t *testing.T) {
 	assert.Empty(t, empty)
 }
 
+func TestForwardHandoffKeepsForwardSections(t *testing.T) {
+	t.Parallel()
+	body := "# Handoff: Phase 1\n\n## Done\n\nAdded storage.\n\n## Deviations\n\nUsed a map.\n\n" +
+		"### Why\n\nSimpler.\n\n## Open issues\n\nNone.\n\n## Files touched\n\n- `store.go`\n\n" +
+		"## Next-phase notes\n\nWire the API.\n\n## Run log\n\n- Verify: passed\n"
+
+	got := change.ForwardHandoff(body)
+	assert.Equal(t, "## Deviations\n\nUsed a map.\n\n### Why\n\nSimpler.\n\n## Open issues\n\nNone.\n\n"+
+		"## Next-phase notes\n\nWire the API.", got)
+	for _, dropped := range []string{"Added storage", "store.go", "Run log"} {
+		assert.NotContains(t, got, dropped)
+	}
+
+	assert.Empty(t, change.ForwardHandoff("# Phase 1\n\n## Done\n\nThe worker did not write a handoff.\n"))
+}
+
+func TestTrimDesignDropsTodo(t *testing.T) {
+	t.Parallel()
+	body := "# Design\n\n## Approach\n\nCount.\n\n## TODO\n\n### Phase 1: Store\n\n- [ ] Task\n\n" +
+		"### Phase 2: API\n\n- [ ] Later\n"
+	assert.Equal(t, "# Design\n\n## Approach\n\nCount.\n", change.TrimDesign(body))
+	assert.Equal(t, "# Design\n", change.TrimDesign("# Design\n"))
+}
+
 // writeHandoff writes one file into the change's handoff folder.
 func writeHandoff(t *testing.T, c *change.Change, name, body string) {
 	t.Helper()
