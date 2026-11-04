@@ -75,6 +75,8 @@ type Lane struct {
 	MaxRounds int
 	// Status is pending, running, done, or stopped.
 	Status string
+	// Review is the newest reviewer verdict for this lane's phase, if any.
+	Review *Review
 }
 
 // Review is the newest reviewer verdict found in the run folder.
@@ -146,6 +148,9 @@ func Load(
 	runDir := runs.Dir(run.ID)
 	snapshot.LogName, snapshot.Log = loadLog(runDir, lines)
 	snapshot.Review = loadReview(runDir)
+	for i := range snapshot.Lanes {
+		snapshot.Lanes[i].Review = loadLaneReview(runDir, snapshot.Lanes[i].Phase)
+	}
 	return snapshot, nil
 }
 
@@ -253,6 +258,30 @@ func loadReview(runDir string) *Review {
 		return (strings.HasPrefix(name, "review-") || strings.HasPrefix(name, "handoff-")) &&
 			strings.HasSuffix(name, ".md")
 	})
+	return parseReview(name, path)
+}
+
+// loadLaneReview parses the newest review or handoff verdict for one phase.
+// Review files are named review-p<phase>-t<task>-r<round>-<reviewer>.md or
+// review-p<phase>-r<round>-<reviewer>.md, and handoff reviews are named
+// handoff-p<phase>-r<round>-<reviewer>.md, so the phase prefix picks a lane's
+// own verdict out of a shared run folder.
+func loadLaneReview(runDir string, phase int) *Review {
+	if phase <= 0 {
+		return nil
+	}
+	reviewPrefix := fmt.Sprintf("review-p%d-", phase)
+	handoffPrefix := fmt.Sprintf("handoff-p%d-", phase)
+	name, path := newest(runDir, func(name string) bool {
+		return (strings.HasPrefix(name, reviewPrefix) || strings.HasPrefix(name, handoffPrefix)) &&
+			strings.HasSuffix(name, ".md")
+	})
+	return parseReview(name, path)
+}
+
+// parseReview reads one verdict file. A missing file has no review, and an
+// unreadable verdict marks the review broken instead of failing the load.
+func parseReview(name, path string) *Review {
 	if path == "" {
 		return nil
 	}

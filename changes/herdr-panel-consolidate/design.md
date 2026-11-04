@@ -191,7 +191,7 @@ Key design rules in `panel.js`:
 
 ### Phase 2: Feed telemetry rollups and per-lane review verdicts
 
-- [ ] Extend `watch.Load` in `internal/watch/watch.go` (and tests in `internal/watch/watch_test.go`) to resolve the newest `review-p<phase>-*.md` or `handoff-p<phase>-*.md` per parallel lane onto `watch.Lane.Review`.
+- [x] Extend `watch.Load` in `internal/watch/watch.go` (and tests in `internal/watch/watch_test.go`) to resolve the newest `review-p<phase>-*.md` or `handoff-p<phase>-*.md` per parallel lane onto `watch.Lane.Review`.
 - [ ] Add `feed.Usage` to `internal/feed/feed.go` and populate `Run.Usage`, `Phase.Usage`, `Lane.Usage`, `Lane.Review`, and `Role.Usage` (run-wide on `Run.Roles` and phase-scoped on `Phase.Roles` and `Lane.Roles`) from landed checkpoints, unlanded lane checkpoints, and `InFlight` cursors.
 - [ ] Update `internal/feed/feed_test.go` and `internal/feed/testdata/` fixtures (`state.json` and `document.golden.json`) to verify run, phase, lane, and role telemetry rollups and per-lane review verdicts.
 
