@@ -70,7 +70,7 @@ func (r *runner) finalGate(ctx context.Context) error {
 			}
 		case GateStageFix:
 			roundTotals, err := r.finalFixStep(ctx, todo)
-			totals = addTotals(totals, roundTotals)
+			totals = totals.Add(roundTotals)
 			if err != nil {
 				return err
 			}

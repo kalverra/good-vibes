@@ -42,7 +42,7 @@ func (r *runner) finishConflictIntegration(
 		group,
 		phase,
 		todo,
-		addTotals(totals, laneTotals(saved)),
+		totals.Add(saved.Usage()),
 	); err != nil {
 		return err
 	}
@@ -93,11 +93,6 @@ func checkpointNamed(checkpoints []Checkpoint, name string) bool {
 		}
 	}
 	return false
-}
-
-// addTotals sums two usage windows.
-func addTotals(a, b Usage) Usage {
-	return a.Add(b)
 }
 
 // setConflictProblem saves a merge conflict for the next integration turn and

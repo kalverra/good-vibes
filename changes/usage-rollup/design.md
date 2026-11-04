@@ -206,7 +206,7 @@ Two loops stay, on purpose:
       in `Cursor.InFlight`, with its duration set from the window's start time on each save and on close. Cover `Add`
       and the window lifecycle with table tests in `internal/orchestrate/usage_test.go`, and update the state and run
       tests for the new JSON shape.
-- [ ] Replace `laneTotals` with `LaneState.Usage()` and `addTotals` with `Usage.Add` in landing, integration, and the
+- [x] Replace `laneTotals` with `LaneState.Usage()` and `addTotals` with `Usage.Add` in landing, integration, and the
       final gate, so a lane with no reported cost lands with `HasCost` false. Update
       `internal/orchestrate/lane_totals_internal_test.go` to pin the unknown-cost case.
 - [ ] Docs: update the checkpoint and `in_flight` paragraphs under "Handoffs and commits" in

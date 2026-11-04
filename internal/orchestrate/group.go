@@ -549,7 +549,7 @@ func (r *runner) landLane(
 		message,
 		phase,
 		todo,
-		laneTotals(saved),
+		saved.Usage(),
 	); err != nil {
 		return nil, nil, err
 	}
@@ -628,16 +628,16 @@ func refToken(name string) string {
 	return strings.Trim(b.String(), "-.")
 }
 
-// laneTotals sums the spend of every checkpoint a lane wrote, including the
+// Usage sums the spend of every checkpoint a lane wrote, including the
 // handoff that folds into its last checkpoint, and keeps the per-role split.
 // Turns that ran after the last checkpoint and are still in flight count too,
 // so a landing never loses work a person can already see.
-func laneTotals(saved LaneState) Usage {
+func (lane LaneState) Usage() Usage {
 	var totals Usage
-	for _, checkpoint := range saved.Checkpoints {
+	for _, checkpoint := range lane.Checkpoints {
 		totals = totals.Add(checkpoint.Usage)
 	}
-	if inFlight := saved.InFlight; inFlight != nil {
+	if inFlight := lane.InFlight; inFlight != nil {
 		totals = totals.Add(*inFlight)
 	}
 	return totals
