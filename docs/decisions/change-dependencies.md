@@ -1,10 +1,9 @@
 ---
-slug: change-dependencies
-status: implementing
-created: "2026-11-04"
-accepted_by:
-    - Adam
-accepted_at: "2026-11-04T15:05:51Z"
+id: adr-change-dependencies
+title: Let a change depend on other changes
+type: decision
+summary: Add an optional `depends_on` list of change slugs to proposal front matter.
+last_verified: "2026-11-04"
 ---
 
 # Let a change depend on other changes
@@ -58,3 +57,42 @@ visible without opening each proposal.
 This beats keeping the order in prose because the binary, not the reader, enforces it. It also beats a separate
 dependency file or a list in the design, because proposal front matter already holds the status and acceptance facts
 that gate implementation, and a person sets the order when they accept the change.
+
+## Consequences
+
+- Dependent changes cannot accidentally run out of order. `good-vibes implement` halts before harness calls or worktree
+  setup if any dependency is unfinished.
+- Dependency chains are visible across commands. `good-vibes status` marks waiting changes with `(waiting)` and lists
+  dependencies in order. `good-vibes check` reports broken references and cycles.
+- Multi-change plans can be drafted together. `good-vibes propose --depends-on` documents prerequisites up front without
+  blocking proposal, acceptance, or design phases.
+- Changes cannot be implemented out of order without explicitly editing proposal front matter.
+- Resumes must evaluate dependencies against the main tree. If a dependency closes on main while an orchestrated
+  worktree is active, reading the worktree would falsely treat the dependency as open.
+- We would revisit the lack of dependency and waiting state in the Herdr panel and status JSON feed.
+
+## Alternatives considered
+
+- **Recording dependencies in design markdown or separate config files:** Rejected because proposal front matter already
+  holds lifecycle facts such as status and acceptance that gate implementation.
+- **A CLI bypass flag like `--skip-dependencies`:** Rejected because editing front matter creates an explicit, tracked
+  record of why a prerequisite was bypassed.
+- **Blocking proposal or design phases for dependent changes:** Rejected because designing multiple related changes at
+  the same time is helpful; only out-of-order execution wastes harness turns and money.
+- **Automatic scheduling of dependent changes:** Rejected to keep the orchestrator focused on running one change at a
+  time rather than building a multi-change job scheduler.
+
+## Implementation notes
+
+- `CheckDependencies` and `UnmetDependencies` must always receive the main project directory. A run worktree can lag
+  behind main and show closed changes as still open.
+- An active change marked `status: done` counts as met even before `good-vibes done` deletes the directory and writes
+  the ADR.
+- Missing ADR directory configuration causes closed dependencies to read as missing, matching `good-vibes done` refusing
+  to run without a `decision` doc type.
+- Cycle error messages report paths starting at the change being checked (such as `a -> b -> a`).
+
+## Follow-ups
+
+- Surface dependencies and waiting indicators in the Herdr panel and `status --json` feed.
+- Add dependency graph visualization to the terminal TUI dashboard.
