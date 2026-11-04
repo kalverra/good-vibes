@@ -2,11 +2,11 @@
 id: herdr
 title: Run inside Herdr
 type: guide
-summary: Set up the good-vibes panel in the Herdr desktop app, follow phase and lane progress, watch a run there or in the multiplexer, and optionally run the worker and reviewers as agents.
-tags: [herdr, orchestrated-runs, runner, panel, worktree, display]
+summary: Set up the good-vibes panel in the Herdr desktop app, follow one unified change-and-run card with run, phase, and agent telemetry, watch a run there or in the multiplexer, and optionally run the worker and reviewers as agents.
+tags: [herdr, orchestrated-runs, runner, panel, worktree, display, telemetry]
 related: [orchestrated-runs, commands, config]
 sources: ["internal/herdr/*.go", "internal/herdr/mod/*.js", "internal/feed/*.go", "internal/runner/*.go", "internal/orchestrate/run.go", "internal/cli/herdr.go", "internal/tui/*.go"]
-last_verified: 2026-11-03
+last_verified: 2026-11-04
 ---
 
 # Run inside Herdr
@@ -86,51 +86,61 @@ The panel follows the space you are in. It reads the project at the focused term
 terminal, and switches when you change spaces. A run worktree space maps back to the project that owns it. The title
 names the project; if the space has no git project, the panel says so instead of showing other projects.
 
-**Changes list.** Every active change with its slug, title, and a lifecycle pill (`waiting for accept`, `designed`,
-`implementing`, `done`, or `rejected`). A run status dot and word sit beside the slug. The progress bar is split into one
-segment per design phase, each sized by that phase's task count: completed phases are green, partially done or active
-phases use the accent color, and untouched phases stay neutral. A change with no phases, or a broken design, falls back
-to the plain bar and shows the error in place instead of failing the panel.
+**Unified change card.** The panel shows one card for the selected change, so a project with one change has no separate
+picker row above it. A project with more than one active change gets a compact switcher strip above the card, one slug
+and run status per change; click a slug to switch. The card header carries the title, slug, lifecycle pill, run status,
+and the change's actions: **Proposal**, **Design**, and **Handoff** open those files, and a designed change that has
+never run gets the primary **Run** button. A stopped or failed run gets **Resume**. A segmented bar under the header
+splits the design into phases sized by task count, with `done/total` tasks beside it.
 
-**Plan card.** Selecting a change opens its plan. The header carries the title, slug, lifecycle pill, and the change's
-actions: **Design** and **Handoff** open those files, and a designed change that has never run gets the primary **Run**
-button. Below it, the phase checklist keeps the current phase and any partially done phase visible. Consecutive
-completed phases fold into one `✓ Phases 1–3 · 29/29 tasks` row, and the untouched tail folds into one
-`○ Phases 10–11 · 0/24 tasks` row. Click either summary to expand or fold that range.
+**Telemetry strip.** Under the progress bar the card shows the run's active time, input and output tokens, spend,
+branch, and the run's **Worktree** button. Active time comes from checkpointed work and any open in-flight turn;
+wall-clock time appears in parentheses when the run sat paused long enough that the two differ. Spend is the live
+number, so it includes a task that has not checkpointed yet. A sequential run keeps its round, verify, and review pills
+in this strip. A parallel run moves those pills to each phase card, because one run-wide verdict would misrepresent
+several lanes.
 
-**Run card.** For the selected change: elapsed time, spend, and branch across the top with the run's **Worktree** button
-on the right, then status pills for the round (sequential runs), the last verify result, and the latest review verdict
-with blocker and nit counts. Click the review pill to open the verdict in a markdown pane. The card is built from the
-run's saved state, so `blocked`, `failed`, or `done` stays visible after the terminal's badge clears.
+**Alert banner.** A stopped or failed run, or a live agent that reports `blocked`, puts an alert banner between the
+progress bar and the telemetry strip. It names the agent that needs you, shows the core stop reason with nested role
+prefixes and transcript paths removed, and places **Peek** and **Resume** in the banner.
 
-**Stopped runs.** A stopped or failed run, or a live agent that reports `blocked`, puts an alert banner at the top of the
-run card. It names the agent that needs you, shows the core stop reason with nested role prefixes and transcript paths
-removed, and places **Peek** and **Resume** in the banner. The resume command is the exact one the stop reason prints.
+**Phase stream.** Below the header, the design's phases and the run's lanes merge into one ascending list:
 
-**Phase lanes.** A parallel run draws one card per phase, ordered with blocked lanes first, then active lanes, then
-completed lanes. Each card shows a status dot, `Phase N: Name`, `done/total` tasks, the round out of its limit, and the
-lane's own **Worktree** button while that worktree still exists. Blocked and active lanes also show their current task
-text. The agents for the phase appear as compact pills (`Worker`, `Reviewer 1`) with a live status dot and word; click a
-pill to peek at that agent, or press its inline `pin` button. A blocked pill reads `needs you`. Phases that have not
-started collapse into one `+ N queued phases (Phases 10–11) — not started` row that expands on click. The shared worker
-and reviewer lineup appears once above the lanes with provider prefixes stripped from model names; a pill repeats a
-model only when that lane overrides the first lane's lineup.
+- A contiguous run of completed phases folds into one summary row, for example
+  `✓ Phases 1–13 · 53/53 tasks · 31m · 980k tok · $0.68`. A completed parallel lane that has not landed yet adds
+  `· 2 unlanded`. Click the row to expand its phases.
+- A contiguous run of untouched phases folds into one queued row, for example `○ Phases 18–35 · 0/42 tasks`. Click it to
+  expand.
+- Every active or blocked phase stays inline at its numbered position as its own card, including a lane that finished
+  its tasks and is only waiting to land in design order.
 
-**Sequential runs.** The run card shows the current phase and task text above one compact row per agent, with shortened
-model names. Click a row to peek at that agent, or press `pin` to pin it. A role with no live terminal reads
-`not running`, which is normal before a resume and after a run ends.
+A phase card header shows a status dot, `Phase N: Title` with a duplicated `Phase N:` prefix stripped, `done/total`
+tasks, the round, the phase's duration, tokens, and spend, per-lane verify and review pills, and a **Worktree** button
+while a lane worktree exists. A parallel lane also shows its current task text. Click a review pill to open that lane's
+newest verdict. The shared worker and reviewer lineup appears once above the stream with provider prefixes stripped from
+model names; an agent pill repeats a model only when that lane overrides the first lane's lineup.
 
-**Blocked flow.** The alert banner and the matching agent pill or row are highlighted. Peek at the agent, answer it, then
-press **Resume** in the banner. The panel sends the run's resume command to the run terminal when that terminal is still
-live and sitting at a shell; otherwise it opens a new tab with the same command.
+**Agent pills.** Each active phase lists its agents as compact pills: a status dot, role (`Worker`, `Reviewer 1`), a
+model override when one applies, the live status word, and that agent's active time, tokens, and spend. Click the pill
+to peek at the agent. A `★` at the right pins the agent and gives the pill an accent border; `☆` means it is unpinned.
+Click the glyph itself to toggle the pin, not the pill body. A blocked pill reads `needs you`.
 
-**Actions.** A designed change that has never run gets a **Run** button in its plan card, which opens a `gv <slug>` tab
-and starts `good-vibes implement <slug>` there. A stopped or failed run gets **Resume** in its alert banner. **Design**
-and **Handoff** sit on the change header, and the review verdict pill on the telemetry strip opens the newest review.
+**Sequential runs.** The same stream applies. The run's current phase opens as a card with its agent pills, and the
+completed and untouched phases around it fold into summary rows. A role with no live terminal reads `not running`, which
+is normal before a resume and after a run ends.
 
-**Worktree.** The run's worktree gets its own button in the telemetry strip. Each lane of a parallel group gets a
-**Worktree** button on its phase row, and the button disappears once the lane has landed and its worktree is removed.
-The next section covers what those open.
+**Blocked flow.** The alert banner, the matching phase card, and the matching agent pill are highlighted. Peek at the
+agent, answer it, then press **Resume** in the banner. The panel sends the run's resume command to the run terminal when
+that terminal is still live and sitting at a shell; otherwise it opens a new tab with the same command.
+
+**Actions.** A designed change that has never run gets a **Run** button in its header, which opens a `gv <slug>` tab and
+starts `good-vibes implement <slug>` there. A stopped or failed run gets **Resume** in its alert banner. **Proposal**,
+**Design**, and **Handoff** sit on the change header, and a review pill on a phase card or the sequential telemetry strip
+opens that verdict.
+
+**Worktree.** The run's worktree gets its own button in the telemetry strip. Each active parallel phase gets a quiet
+**Worktree** button for its lane, and the button disappears once the lane has landed and its worktree is removed. The
+next section covers what those open.
 
 The panel refreshes when a project's `changes/` or `.good-vibes/` folder changes, with a 15-second fallback. If the feed
 comes from a good-vibes that the panel does not know, the panel says so and names `good-vibes herdr setup`.
@@ -265,7 +275,7 @@ uncommitted changes. Its Files and Changes panels show the run's diff live, whic
 code without leaving the app.
 
 The panel opens one space per run and remembers it, so closing the space keeps it closed for that run. A lane worktree
-from a parallel group does not open on its own; use the **Worktree** button on that phase's lane card. When good-vibes
+from a parallel group does not open on its own; use the **Worktree** button on that phase's active card. When good-vibes
 removes a worktree, such as on `commit` or `done`, the panel closes the space it opened. It never closes a space it did
 not open.
 

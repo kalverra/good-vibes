@@ -7,7 +7,7 @@
 - [Change lifecycle](concepts/change-lifecycle.md): A change moves from a proposal through a design and a close-out to an ADR, the only record it leaves.
 - [Implement sessions](concepts/implement-sessions.md): implement picks the next phase, builds a prompt, and starts one harness session.
 - [Living docs](concepts/living-docs.md): docs/ describes the system as it is now and is updated by every change.
-- [Orchestrated runs](concepts/orchestrated-runs.md): A style and optional profile run a worker and reviewers through a change in a worktree, while the binary owns verification, checkpoints, resume, landing parallel lanes, and the final gate.
+- [Orchestrated runs](concepts/orchestrated-runs.md): A style and optional profile run a worker and reviewers through a change in a worktree, while the binary owns verification, checkpoints, usage accounting, resume, landing parallel lanes, and the final gate.
 
 ## Decision
 
@@ -58,7 +58,7 @@
 - [Publish the docs site](guides/docs-site.md): Write a MkDocs or Starlight starter with init and publish docs/ with GitHub Pages.
 - [Getting started](guides/getting-started.md): Set up good-vibes in a repo and take a change from proposal to ADR.
 - [Git hooks](guides/git-hooks.md): Print a lefthook, pre-commit, or husky snippet that checks changes on commit and push, and run the full check in GitHub Actions.
-- [Run inside Herdr](guides/herdr.md): Set up the good-vibes panel in the Herdr desktop app, follow phase and lane progress, watch a run there or in the multiplexer, and optionally run the worker and reviewers as agents.
+- [Run inside Herdr](guides/herdr.md): Set up the good-vibes panel in the Herdr desktop app, follow one unified change-and-run card with run, phase, and agent telemetry, watch a run there or in the multiplexer, and optionally run the worker and reviewers as agents.
 - [Install](guides/install.md): Install good-vibes with Homebrew, go install, or a pinned project tool.
 - [Markdown](guides/markdown.md): The repo's Markdown standard, how to run rumdl, and where linting runs.
 

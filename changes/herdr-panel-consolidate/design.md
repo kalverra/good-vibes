@@ -134,8 +134,8 @@ Key design rules in `panel.js`:
 3. **Single ordered phase stream with contiguous folding:**
    - Merge `change.phases` and `change.run.lanes` by phase number into one ascending list (`1..N`).
    - Classify each phase into one of three display states:
-     - **Completed:** `phase.status === "done"` OR its lane has `tasks_total > 0 && tasks_done >= tasks_total` and is not blocked. (If a lane finished all its tasks and is merely waiting in `lanes` to land in design order, it is treated as completed with an `unlanded` badge, not as an active lane card.)
-     - **Active / Blocked:** The phase has an in-progress or blocked lane (`tasks_done < tasks_total` or `lane.blocked`), or—in a sequential run—matches `run.phase` while the run is active/stopped.
+     - **Completed:** its lane is `done`, its lane has finished all its tasks and is not blocked, or every design task is done. Phase entries carry task counts, not their own status, so completion comes from the lane and task counts.
+     - **Active / Blocked:** The phase has an in-progress or blocked lane (`tasks_done < tasks_total` or `lane.blocked`), or—in a sequential run—matches `run.phase` while the run is active/stopped. A stopped lane or pending role is treated as blocked.
      - **Queued / Pending:** Any remaining phase with `0` tasks done and not active.
    - Walk phases in ascending order (`1..N`) and group any contiguous run of **Completed** phases into a single collapsible summary row (`✓ Phases 1–13 · 53/53 tasks · 31m · 980k tok · $0.68`, plus `· N unlanded` if any completed lane in the group has not landed yet). Clicking the summary toggles expansion (`ui.expandedDoneGroups` keyed by `${slug}:${firstPhase}-${lastPhase}`).
    - Render each **Active / Blocked** phase inline at its natural position as a rich phase card (incorporating its lane data if parallel, or the active sequential cursor data if sequential).
@@ -182,6 +182,7 @@ Key design rules in `panel.js`:
 - **Run-wide role usage repeats across parallel lanes:** `Role.Usage` on `Run.Roles` is the run-wide total for a role name, so two lanes with a `worker` slot carry the same total. The panel must use `Lane.Roles` or `Phase.Roles` for per-agent telemetry.
 - **Live spend differs from checkpoint spend:** `Run.Usage.CostUSD` includes open in-flight windows, while the backward-compatible `Run.CostUSD` still sums checkpoints only. The two can disagree mid-task; `Run.Usage` is the live number.
 - **Herdr mod file count and bundle check:** `internal/herdr/install_test.go` checks the embedded file count (`8`) and runs `herdr-app check` when installed. Keeping all panel changes inside the existing `internal/herdr/mod/*.js` files preserves the manifest and test invariants.
+- **No automated panel layout tests:** the mod has no JavaScript unit tests, and `herdr-app check` does not evaluate layout, paint, wrapping, or asynchronous states. Folding and telemetry layout need a manual look against a real parallel run.
 
 ## TODO
 
@@ -202,4 +203,4 @@ Key design rules in `panel.js`:
 - [x] Refactor `internal/herdr/mod/panel.js` to render a single unified card when one change is visible (and a compact switcher when multiple changes exist), combining the change header, action buttons, segmented bar, alert banner, and run telemetry strip (`active` + `wall` time, tokens, cost, branch, and worktree link).
 - [x] Replace the separate `phasePlan` and `laneRows` sections in `internal/herdr/mod/panel.js` with a single ascending-order phase stream that folds any contiguous completed phases (including completed unlanded lanes with an `unlanded` note) and contiguous queued phases into expandable summary rows while rendering active/blocked phases inline as phase cards with deduplicated `Phase N:` titles, phase telemetry, and per-lane verify/review pills.
 - [x] Redesign `agentPill` in `internal/herdr/mod/panel.js` to display per-agent duration, token, and cost telemetry and replace the nested `pin`/`pinned` button box with a compact `★`/`☆` pin toggle and pinned border treatment.
-- [ ] Docs: update `docs/guides/herdr.md` and `docs/concepts/orchestrated-runs.md` for the unified Herdr panel layout and run/phase/agent telemetry, and run `good-vibes docs lint`.
+- [x] Docs: update `docs/guides/herdr.md` and `docs/concepts/orchestrated-runs.md` for the unified Herdr panel layout and run/phase/agent telemetry, and run `good-vibes docs lint`.
