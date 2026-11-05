@@ -38,6 +38,7 @@ type Meta struct {
 	AcceptedAt string   `yaml:"accepted_at,omitempty"`
 	AcceptedIn string   `yaml:"accepted_in,omitempty"`
 	DependsOn  []string `yaml:"depends_on,omitempty"`
+	Effort     Effort   `yaml:"effort,omitempty"`
 }
 
 // LoadProposal reads the proposal for this change.
@@ -62,6 +63,7 @@ func LoadProposal(path string) (*Proposal, error) {
 	if err := decoder.Decode(&meta); err != nil {
 		return nil, fmt.Errorf("%s: parse front matter: %w", path, err)
 	}
+	meta.Effort, _ = ParseEffort(string(meta.Effort))
 	return &Proposal{Path: path, Meta: meta, Body: string(body)}, nil
 }
 

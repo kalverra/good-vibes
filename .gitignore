@@ -1,6 +1,9 @@
 # good-vibes runtime state
 .good-vibes/
 
+# The runview fixture is checked in so tests work in a fresh worktree.
+!internal/runview/testdata/project/.good-vibes/
+
 # rumdl cache
 .rumdl_cache/
 

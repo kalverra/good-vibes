@@ -223,6 +223,90 @@ func TestParseTodoParallelWithoutNameIsProse(t *testing.T) {
 	assert.Empty(t, todo.Phases[0].Group)
 }
 
+func TestParseTodoEffort(t *testing.T) {
+	t.Parallel()
+	body := "# Design\n\n## TODO\n\nEffort: Hard (rewrites the run loop)\n\n" +
+		"### Phase 1: Easy work\nEffort: easy\n- [ ] task\n- [ ] Docs: none (n/a)\n\n" +
+		"### Phase 2: Parallel first\nParallel: surfaces\nEffort: MEDIUM (the API changes)\n" +
+		"- [ ] task\n- [ ] Docs: none (n/a)\n\n" +
+		"### Phase 3: Effort first\nEffort: hard (parser tax)\nParallel: surfaces\n" +
+		"- [ ] task\n- [ ] Docs: none (n/a)\n\n" +
+		"### Phase 4: Inherits\n- [ ] task\n- [ ] Docs: none (n/a)\n"
+
+	todo, err := change.ParseTodo(body)
+	require.NoError(t, err)
+	require.Len(t, todo.Phases, 4)
+
+	assert.Equal(t, change.EffortHard, todo.Effort)
+	assert.Equal(t, "(rewrites the run loop)", todo.EffortReason)
+	assert.Equal(t, 5, todo.EffortLine)
+
+	first := todo.Phases[0]
+	assert.Equal(t, change.EffortEasy, first.Effort)
+	assert.Empty(t, first.EffortReason)
+	assert.Equal(t, 8, first.EffortLine)
+
+	second := todo.Phases[1]
+	assert.Equal(t, "surfaces", second.Group)
+	assert.Equal(t, change.EffortMedium, second.Effort)
+	assert.Equal(t, "(the API changes)", second.EffortReason)
+
+	third := todo.Phases[2]
+	assert.Equal(t, "surfaces", third.Group)
+	assert.Equal(t, change.EffortHard, third.Effort)
+	assert.Equal(t, "(parser tax)", third.EffortReason)
+
+	assert.Equal(t, change.EffortEasy, todo.PhaseEffort(first))
+	assert.Equal(t, change.EffortHard, todo.PhaseEffort(todo.Phases[3]))
+
+	assert.Empty(t, todo.Validate())
+}
+
+func TestParseTodoEffortAfterTasksIsProse(t *testing.T) {
+	t.Parallel()
+	body := "## TODO\n\n### Phase 1: One\n- [ ] task\nEffort: hard (too late)\n- [ ] Docs: none (n/a)\n"
+
+	todo, err := change.ParseTodo(body)
+	require.NoError(t, err)
+	require.Len(t, todo.Phases, 1)
+	assert.Empty(t, todo.Phases[0].Effort)
+	assert.Empty(t, todo.Phases[0].EffortReason)
+}
+
+func TestParseTodoEffortWithoutLevelIsProse(t *testing.T) {
+	t.Parallel()
+	body := "## TODO\n\nEffort:\n\n### Phase 1: One\nEffort:\n- [ ] task\n- [ ] Docs: none (n/a)\n"
+
+	todo, err := change.ParseTodo(body)
+	require.NoError(t, err)
+	require.Len(t, todo.Phases, 1)
+	assert.Empty(t, todo.Effort)
+	assert.Empty(t, todo.Phases[0].Effort)
+}
+
+func TestParseTodoKeepsBadEffortRaw(t *testing.T) {
+	t.Parallel()
+	body := "## TODO\n\nEffort: extreme (too much)\n\n" +
+		"### Phase 1: One\nEffort: EPIC (also too much)\n- [ ] task\n- [ ] Docs: none (n/a)\n"
+
+	todo, err := change.ParseTodo(body)
+	require.NoError(t, err)
+	assert.Equal(t, change.Effort("extreme"), todo.Effort)
+	assert.Equal(t, "(too much)", todo.EffortReason)
+	assert.Equal(t, change.Effort("EPIC"), todo.Phases[0].Effort)
+	assert.Equal(t, "(also too much)", todo.Phases[0].EffortReason)
+}
+
+func TestEffectiveEffort(t *testing.T) {
+	t.Parallel()
+	meta := change.Meta{Effort: change.EffortEasy}
+
+	assert.Equal(t, change.EffortEasy, change.EffectiveEffort(nil, meta), "a missing design falls back")
+	assert.Equal(t, change.EffortEasy, change.EffectiveEffort(&change.Todo{}, meta), "an unrated design falls back")
+	assert.Equal(t, change.EffortHard,
+		change.EffectiveEffort(&change.Todo{Effort: change.EffortHard}, meta), "the design replaces the proposal")
+}
+
 func TestTodoGroups(t *testing.T) {
 	t.Parallel()
 	body := "## TODO\n\n" +

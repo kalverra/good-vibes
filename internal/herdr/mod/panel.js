@@ -161,6 +161,9 @@ export default class Panel extends View {
         cx.notify();
       })
       .child(div().text_size(10.5).font_medium().truncate().child(change.slug))
+      .when(Boolean(change.effort), (el) =>
+        el.child(effortChip(t, change.effort, false, "")),
+      )
       .when(Boolean(run), (el) => el.child(runStatus(t, run)))
       .when(!run && Boolean(change.waiting), (el) =>
         el.child(div().text_size(10).text_color(t.dim).child("waiting")),
@@ -241,6 +244,9 @@ export default class Panel extends View {
               .font_semibold()
               .truncate()
               .child(change.title || change.slug),
+          )
+          .when(Boolean(change.effort), (el) =>
+            el.child(effortChip(t, change.effort, false, "")),
           )
           .child(lifecyclePill(t, change)),
       )
@@ -525,6 +531,11 @@ export default class Panel extends View {
           .text_size(10.5)
           .text_color(completed ? t.done : t.dim)
           .child(parts.join(" · ")),
+      )
+      .when(Boolean(segment.effort), (el) =>
+        el.child(
+          effortChip(t, segment.effort, segment.effort_inherited, segment.effort_reason),
+        ),
       );
   }
 
@@ -555,6 +566,9 @@ export default class Panel extends View {
           .truncate()
           .text_color(complete ? t.muted : t.dim)
           .child(title || "—"),
+      )
+      .when(Boolean(phase.effort), (el) =>
+        el.child(effortChip(t, phase.effort, phase.effortInherited, phase.effortReason)),
       )
       .when(Boolean(telemetry), (el) =>
         el.child(div().flex_none().text_size(9.5).text_color(t.dim).child(telemetry)),
@@ -616,6 +630,11 @@ export default class Panel extends View {
               .font_medium()
               .truncate()
               .child(phaseTitle(phase)),
+          )
+          .when(Boolean(phase.effort), (el) =>
+            el.child(
+              effortChip(t, phase.effort, phase.effortInherited, phase.effortReason),
+            ),
           )
           .child(
             div()
@@ -856,6 +875,9 @@ function phaseEntries(change) {
         tasksTotal: Number(phase.tasks_total) || 0,
         state: phase.state,
         cadence: phase.cadence || "",
+        effort: phase.effort || "",
+        effortInherited: Boolean(phase.effort_inherited && phase.effort),
+        effortReason: phase.effort_reason || "",
         reviewLabel: phase.review_label || "",
         review: phase.review ?? lane?.review ?? null,
         usage: phase.usage ?? lane?.usage ?? null,
@@ -1053,6 +1075,38 @@ function lifecyclePill(t, change) {
     .text_size(10)
     .text_color(changeTone(t, change.status))
     .child(changeLabel(change));
+}
+
+// effortChip is the short rating badge. Hard uses the warning tone, an
+// inherited rating is dim, and the rest are muted. The reason is the hover text.
+function effortChip(t, effort, inherited, reason) {
+  const label = effortLabel(effort);
+  if (!label) return null;
+  const tone = inherited ? t.dim : effort === "hard" ? t.ansi3 : t.muted;
+  return h_flex()
+    .flex_none()
+    .h(16)
+    .px(4)
+    .items_center()
+    .rounded(3)
+    .bg(t.background)
+    .text_size(9)
+    .text_color(tone)
+    .when(Boolean(reason), (el) => el.tooltip(reason))
+    .child(label);
+}
+
+function effortLabel(effort) {
+  switch (String(effort ?? "").toLowerCase()) {
+    case "easy":
+      return "easy";
+    case "medium":
+      return "med";
+    case "hard":
+      return "hard";
+    default:
+      return String(effort ?? "");
+  }
 }
 
 function pill(t, label, tone, onClick) {

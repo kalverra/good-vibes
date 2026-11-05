@@ -53,8 +53,10 @@ The first word is the level, and the rest is the reason. `ParseTodo` stores the 
 
 ```go
 func (t *Todo) PhaseEffort(p Phase) Effort // the phase's own rating, else the design's
-func ChangeEffort(design *Todo, meta Meta) Effort // the design's rating, else the proposal's
+func EffectiveEffort(design *Todo, meta Meta) Effort // the design's rating, else the proposal's
 ```
+
+`Todo` and `Phase` also keep the 1-based line of each rating line, so `check` can name it.
 
 A design written after the proposal replaces the proposal's guess. Neither file is rewritten to match the other.
 
@@ -75,8 +77,8 @@ Unmapped levels and unrated changes fall through to the next source.
 The **run's profile** comes from, in order: `--profile`, the change's rating mapped through `implement.effort`,
 `implement.profile`, then plain settings. This differs from the proposal, which ranked `implement.profile` above the
 rating. If it stayed above, setting any default profile would silently switch ratings off, and the rating is the more
-specific signal for this change. The CLI reads the change's rating before it loads the profile overlay, then loads
-config with the chosen name. `Run.Profile` saves it, so a resume never re-reads ratings.
+specific signal for this change. The CLI reads the change's rating from the change store, then reloads config with the
+chosen profile name. `Run.Profile` saves it, so a resume never re-reads ratings.
 
 The **phase roster** comes from a new style choice. `effortChoice(cfg, profiles, brief)` in the CLI builds a
 `tui.StyleChoice` labeled `by effort`. Its `Roles` and `Final` come from the run's profile. It also carries a prefilled
@@ -84,7 +86,8 @@ The **phase roster** comes from a new style choice. `effortChoice(cfg, profiles,
 when the phase's rating is unmapped. `StyleChoice` gains `Roster []orchestrate.PhaseLineup`. `rebuildRoster` uses it
 when set and falls back to the uniform fill. This choice is the initial selection whenever `implement.effort` maps at
 least one rating used by the change and `--profile` is not set. `defaultSelection` returns the same choice, so
-`--no-pick` and `--print` match the screen. `--worker` and `--reviewer` still prefill every phase and override it.
+`--no-pick` and `--print` match the screen. `--worker`, `--reviewer`, and `--no-reviewers` still fill every phase and
+override it.
 
 `PhaseLineup` gains `Profile string` (`json:"profile,omitempty"`), the profile that prefilled the row. An edit on the
 start screen clears it. It is display data only. The run never reloads a profile from it.
@@ -97,7 +100,8 @@ still gets the final gate.
 The binary computes the effective ratings once in `runview`, and every view reads them from there:
 
 - `runview.View` gains `Effort change.Effort`. `runview.Phase` gains `Effort` (effective), `EffortInherited bool`, and
-  `EffortReason`. `runview.Segment` gains `Effort`, set only when every phase in it shares one rating.
+  `EffortReason`. `runview.Segment` gains `Effort`, `EffortInherited`, and `EffortReason`, set only when every phase
+  in it shares one rating.
 - The feed adds `effort` to each change, and `effort`, `effort_inherited`, and `effort_reason` to each phase and
   segment. The fields are additive, so `feed.Version` stays at 3.
 - `status` gains an `EFFORT` column after `STATUS`, using the badge. `status <slug>` and `--print` add
@@ -106,7 +110,7 @@ The binary computes the effective ratings once in `runview`, and every view read
   and the metadata line shows `from <profile>` or `edited`.
 - Herdr panel: a badge chip in the change switcher and next to the lifecycle pill on the card header, a badge on each
   phase card and expanded phase row, and a badge on a folded segment row when `segment.effort` is set. The reason shows
-  as the chip's hover text. `hard` uses the theme's warning tone, and the other levels are muted.
+  as the chip's hover text. `hard` uses the warning tone (`ansi3`), and the other levels are muted.
 - `watch` and the TUI dashboard: the badge in the plan header and on each phase row.
 
 ### Templates and skills
@@ -153,8 +157,8 @@ The binary computes the effective ratings once in `runview`, and every view read
   screen header and `--print` name the chosen profile and its source, so the switch is visible.
 - **Strict front matter.** A typo such as `efort:` fails the proposal load. This is the existing strict-key behavior,
   and `check` names the key.
-- **Panel space.** Another chip on narrow cards can push titles to truncate. The badge is short text, and it is dropped
-  first when a row runs out of width.
+- **Panel space.** Another chip on narrow cards can push titles to truncate. The badge is short text and stays a fixed
+  chip, so the title truncates before the badge and can lose more text than before.
 
 ## TODO
 
@@ -162,27 +166,27 @@ Effort: medium (new parsing and config are small; the roster prefill touches the
 
 ### Phase 1: Write and check ratings
 
-- [ ] Add `change.Effort`, `ParseEffort`, and `Badge`, the proposal `effort` key, the `Effort:` lines in `ParseTodo`
+- [x] Add `change.Effort`, `ParseEffort`, and `Badge`, the proposal `effort` key, the `Effort:` lines in `ParseTodo`
       with `EffortReason`, `Todo.PhaseEffort`, and `ChangeEffort`, plus `check` errors for bad levels. Cover them with
       parser, proposal, and check tests.
-- [ ] Update the proposal and design templates, the propose and design skills in `.agents/skills/` and
+- [x] Update the proposal and design templates, the propose and design skills in `.agents/skills/` and
       `internal/templates/files/skills/`, and `docs/concepts/change-lifecycle.md` for the rating lines.
 
 ### Phase 2: Pick run settings from ratings
 
 Effort: hard (profile precedence and the prefilled roster cross config, CLI, and the start screen)
 
-- [ ] Add `implement.effort` with validation, choose the run's profile from `--profile`, the change rating,
+- [x] Add `implement.effort` with validation, choose the run's profile from `--profile`, the change rating,
       `implement.profile`, then plain settings, and show the chosen profile and its source in `--print`. Add the
       precedence table test and a resume test that ignores later rating changes.
-- [ ] Add the `by effort` style choice with its per-phase `Roster`, `StyleChoice.Roster` in `rebuildRoster`,
+- [x] Add the `by effort` style choice with its per-phase `Roster`, `StyleChoice.Roster` in `rebuildRoster`,
       `PhaseLineup.Profile`, the same roster from `defaultSelection`, and badges with `from <profile>` on the start
       screen header and rows. Cover the screen, `--no-pick`, and `--print` with tests.
-- [ ] Docs: update `docs/reference/config.md` and `docs/concepts/orchestrated-runs.md` (profiles and picking agents).
+- [x] Docs: update `docs/reference/config.md` and `docs/concepts/orchestrated-runs.md` (profiles and picking agents).
 
 ### Phase 3: Show ratings in every view
 
-- [ ] Add the effort fields to `runview` (view, phase, segment) and the feed, the `EFFORT` column and rating lines in
+- [x] Add the effort fields to `runview` (view, phase, segment) and the feed, the `EFFORT` column and rating lines in
       `status`, and the badges in the panel, `watch`, and the TUI dashboard. Update the feed golden file and the status,
       panel, watch, and dashboard tests.
-- [ ] Docs: update `docs/reference/commands.md` (status column, feed fields) and `docs/guides/herdr.md` (badges).
+- [x] Docs: update `docs/reference/commands.md` (status column, feed fields) and `docs/guides/herdr.md` (badges).

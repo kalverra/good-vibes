@@ -17,6 +17,9 @@ type PhaseLineup struct {
 	// Cadence is when this phase's reviewers run. An empty value uses the
 	// run's default cadence.
 	Cadence string `json:"cadence,omitempty"`
+	// Profile is the profile that prefilled this phase's lineup. It is display
+	// data only; a run never reloads a profile from it.
+	Profile string `json:"profile,omitempty"`
 }
 
 // Roles converts a lineup to a Roles with the run's round budget.

@@ -14,6 +14,12 @@ const docsPrefix = "docs:"
 // Todo is the parsed task list from a design's task section.
 type Todo struct {
 	Phases []Phase
+	// Effort is the design's raw rating from an `Effort:` line under `## TODO`.
+	Effort Effort
+	// EffortReason is the text after the design's level.
+	EffortReason string
+	// EffortLine is where the design's rating line sits in the body.
+	EffortLine int
 }
 
 // Phase is one ordered group of tasks.
@@ -22,6 +28,13 @@ type Phase struct {
 	// Group is the parallel group named by a `Parallel: <name>` line under the
 	// heading. It is empty when the phase runs on its own.
 	Group string
+	// Effort is the phase's raw rating. It is empty when the phase inherits
+	// the design's rating.
+	Effort Effort
+	// EffortReason is the text after the phase's level.
+	EffortReason string
+	// EffortLine is where the phase's rating line sits in the body.
+	EffortLine int
 	// Number is the phase's 1-based position in the TODO, not the number
 	// written in its heading. Handoffs use it for their file name.
 	Number int
@@ -82,13 +95,30 @@ func ParseTodo(body string) (*Todo, error) {
 			current = nil
 			continue
 		}
-		if len(todo.Phases) > 0 && !isIndented(line) {
-			phase := &todo.Phases[len(todo.Phases)-1]
-			if len(phase.Tasks) == 0 {
-				if name, ok := parseParallel(trimmed); ok {
-					phase.Group = name
+		if !isIndented(line) {
+			if len(todo.Phases) == 0 {
+				if level, reason, ok := parseEffortLine(trimmed); ok {
+					todo.Effort = level
+					todo.EffortReason = reason
+					todo.EffortLine = i + 1
 					current = nil
 					continue
+				}
+			} else {
+				phase := &todo.Phases[len(todo.Phases)-1]
+				if len(phase.Tasks) == 0 {
+					if name, ok := parseParallel(trimmed); ok {
+						phase.Group = name
+						current = nil
+						continue
+					}
+					if level, reason, ok := parseEffortLine(trimmed); ok {
+						phase.Effort = level
+						phase.EffortReason = reason
+						phase.EffortLine = i + 1
+						current = nil
+						continue
+					}
 				}
 			}
 		}
@@ -157,6 +187,24 @@ func parseTask(line string) (text string, done, ok bool) {
 		return "", false, false
 	}
 	return text, done, true
+}
+
+// PhaseEffort is the phase's own rating, else the design's. It returns the raw
+// level, so `check` can report an unknown one.
+func (t *Todo) PhaseEffort(p Phase) Effort {
+	if p.Effort != "" {
+		return p.Effort
+	}
+	return t.Effort
+}
+
+// EffectiveEffort is the design's rating, else the proposal's. A design
+// written after the proposal replaces the proposal's guess.
+func EffectiveEffort(design *Todo, meta Meta) Effort {
+	if design != nil && design.Effort != "" {
+		return design.Effort
+	}
+	return meta.Effort
 }
 
 // Groups returns the parallel groups in the order their names first appear.

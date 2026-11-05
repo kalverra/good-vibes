@@ -1,6 +1,7 @@
 package check_test
 
 import (
+	"fmt"
 	"path/filepath"
 	"strings"
 	"testing"
@@ -54,6 +55,15 @@ func messages(findings []check.Finding) []string {
 	return out
 }
 
+// lineOf returns the 1-based line where needle first appears.
+func lineOf(text, needle string) int {
+	before, _, ok := strings.Cut(text, needle)
+	if !ok {
+		return 0
+	}
+	return strings.Count(before, "\n") + 1
+}
+
 func TestChangeValidProposal(t *testing.T) {
 	t.Parallel()
 	c := newChange(t, proposal("proposed", ""), "")
@@ -102,6 +112,56 @@ func TestChangeRequiresDesignWhenDesigned(t *testing.T) {
 }
 
 func TestChangeValidDesign(t *testing.T) {
+	t.Parallel()
+	c := newChange(t, proposal("designed", ""), validDesign)
+
+	assert.Empty(t, check.Change(c, config.Config{}, noDependencies(c)))
+}
+
+func TestChangeBadProposalEffort(t *testing.T) {
+	t.Parallel()
+	text := proposal("proposed", "effort: extreme\n")
+	c := newChange(t, text, "")
+
+	findings := check.Change(c, config.Config{}, noDependencies(c))
+	require.Len(t, findings, 1)
+	assert.Equal(t, "effort", findings[0].Rule)
+	assert.Equal(t, c.ProposalPath(), findings[0].Path)
+	assert.Equal(t, fmt.Sprintf("line %d: effort %q is not easy, medium, or hard",
+		lineOf(text, "effort:"), "extreme"), findings[0].Message)
+}
+
+func TestChangeBadDesignEffort(t *testing.T) {
+	t.Parallel()
+	design := "# Design: Demo\n\n## Context\n\nA.\n\n## Approach\n\nB.\n\n## Verification\n\nV.\n\n" +
+		"## Risks\n\nC.\n\n## TODO\n\nEffort: extreme (too much)\n\n" +
+		"### Phase 1: One\n- [ ] task\n- [ ] Docs: none (n/a)\n"
+	c := newChange(t, proposal("proposed", ""), design)
+
+	findings := check.Change(c, config.Config{}, noDependencies(c))
+	require.Len(t, findings, 1)
+	assert.Equal(t, "effort", findings[0].Rule)
+	assert.Equal(t, c.DesignPath(), findings[0].Path)
+	assert.Equal(t, fmt.Sprintf("line %d: effort %q is not easy, medium, or hard",
+		lineOf(design, "Effort:"), "extreme"), findings[0].Message)
+}
+
+func TestChangeBadPhaseEffort(t *testing.T) {
+	t.Parallel()
+	design := "# Design: Demo\n\n## Context\n\nA.\n\n## Approach\n\nB.\n\n## Verification\n\nV.\n\n" +
+		"## Risks\n\nC.\n\n## TODO\n\n### Phase 1: One\nEffort: EPIC (too much)\n" +
+		"- [ ] task\n- [ ] Docs: none (n/a)\n"
+	c := newChange(t, proposal("proposed", ""), design)
+
+	findings := check.Change(c, config.Config{}, noDependencies(c))
+	require.Len(t, findings, 1)
+	assert.Equal(t, "effort", findings[0].Rule)
+	assert.Equal(t, c.DesignPath(), findings[0].Path)
+	assert.Equal(t, fmt.Sprintf("line %d: effort %q is not easy, medium, or hard",
+		lineOf(design, "Effort:"), "EPIC"), findings[0].Message)
+}
+
+func TestChangeUnratedEffortPasses(t *testing.T) {
 	t.Parallel()
 	c := newChange(t, proposal("designed", ""), validDesign)
 

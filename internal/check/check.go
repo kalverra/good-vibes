@@ -6,12 +6,14 @@ import (
 	"errors"
 	"fmt"
 	"io/fs"
+	"os"
 	"path/filepath"
 	"strings"
 
 	"github.com/kalverra/good-vibes/internal/change"
 	"github.com/kalverra/good-vibes/internal/config"
 	"github.com/kalverra/good-vibes/internal/docs"
+	"github.com/kalverra/good-vibes/internal/frontmatter"
 	"github.com/kalverra/good-vibes/internal/gitx"
 	"github.com/kalverra/good-vibes/internal/markdown"
 )
@@ -187,6 +189,9 @@ func proposalFindings(c *change.Change, proposal *change.Proposal, cfg config.Co
 	if !change.ValidDate(proposal.Meta.Created) {
 		add("proposal", fmt.Sprintf("created %q is not a %s date", proposal.Meta.Created, change.DateLayout))
 	}
+	if finding, ok := effortFinding(path, proposal.Meta.Effort, proposalEffortLine(path)); ok {
+		findings = append(findings, finding)
+	}
 	for _, section := range change.ProposalSections {
 		if section == "Goals and non-goals" {
 			if !markdown.HasSection(proposal.Body, "Goals and non-goals") &&
@@ -241,10 +246,50 @@ func designFindings(c *change.Change, status change.Status) []Finding {
 		add("todo", err.Error())
 		return findings
 	}
+	if finding, ok := effortFinding(path, todo.Effort, todo.EffortLine); ok {
+		findings = append(findings, finding)
+	}
+	for _, phase := range todo.Phases {
+		if finding, ok := effortFinding(path, phase.Effort, phase.EffortLine); ok {
+			findings = append(findings, finding)
+		}
+	}
 	for _, problem := range todo.Validate() {
 		add("todo", problem)
 	}
 	return findings
+}
+
+// effortFinding reports an unknown rating. The line points at the rating line
+// when the parser recorded one.
+func effortFinding(path string, level change.Effort, line int) (Finding, bool) {
+	if _, ok := change.ParseEffort(string(level)); ok {
+		return Finding{}, false
+	}
+	message := fmt.Sprintf("effort %q is not easy, medium, or hard", level)
+	if line > 0 {
+		message = fmt.Sprintf("line %d: %s", line, message)
+	}
+	return Finding{Path: path, Rule: "effort", Severity: Error, Message: message}, true
+}
+
+// proposalEffortLine finds the front matter line of the effort key for an
+// error message.
+func proposalEffortLine(path string) int {
+	content, err := os.ReadFile(path) //nolint:gosec // path is the change's proposal file
+	if err != nil {
+		return 0
+	}
+	header, _, ok := frontmatter.Split(content)
+	if !ok {
+		return 0
+	}
+	for i, line := range strings.Split(string(header), "\n") {
+		if strings.HasPrefix(strings.TrimSpace(line), "effort:") {
+			return i + 2 // header line zero follows the opening delimiter line
+		}
+	}
+	return 0
 }
 
 // statusList lists the valid statuses for error messages.

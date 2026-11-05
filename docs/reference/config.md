@@ -5,7 +5,7 @@ type: reference
 summary: The config layers, keys, defaults, and override rules.
 tags: [config]
 sources: ["internal/config/*.go", "internal/config/defaults.toml"]
-last_verified: 2026-11-04
+last_verified: 2026-11-05
 ---
 
 # Configuration
@@ -44,6 +44,7 @@ already uses the XDG path, and Windows uses `%AppData%\good-vibes\config.toml`.
 | `change.branch_prefix` | `""` | Branch prefix for orchestrated runs; empty names the branch after the slug |
 | `implement.style` | `session` | `session` opens one interactive harness; `orchestrated` starts the worker and reviewer loop |
 | `implement.profile` | `""` | Profile from `implement.profiles`; empty uses the plain run settings |
+| `implement.effort.<level>` | `{}` | Profile for a rating: the key is `easy`, `medium`, or `hard`, and the value names a profile. An unmapped level falls through to `implement.profile` |
 | `implement.worker` | `mid` | Worker role |
 | `implement.reviewers` | `["top"]` | Reviewer roles; an empty list means verify only |
 | `implement.max_rounds` | `2` | Reviewer rejections at one task or phase review before the run stops |
@@ -146,7 +147,25 @@ run = "go test -race ./..."
 
 A profile can set `worker`, `reviewers`, `max_rounds`, `reviewer_session`, `review_cadence`, `teams`, `review_context`,
 `prompts.*`, and `final.*`. Its values use the same rules as the plain keys. It may live in the user config and be tuned
-key by key in a project file.
+key by key in a project file. A profile cannot set `effort`.
+
+Map a change or phase rating to a profile with `implement.effort`:
+
+```toml
+[implement.effort]
+easy = "quick"
+medium = "steady"
+hard = "careful"
+```
+
+The keys are `easy`, `medium`, and `hard`, and every value must name a profile. An unknown level key, an empty value,
+and a profile name that does not exist all fail to load with the key path. A level with no entry falls through.
+
+A new orchestrated run picks its profile from `--profile`, then the change's rating mapped through `implement.effort`,
+then `implement.profile`, then the plain settings. This ranks the rating above `implement.profile`, so setting a
+default profile does not switch ratings off. The change's rating is its design's `Effort:` line, else the proposal's
+`effort` key. `--print` names the profile and its source, such as `profile careful (from effort hard)`, and the start
+screen header shows the same. A resume keeps the profile the run saved, even after the rating or the mapping changes.
 
 A role is `harness`, `harness:tier`, or `harness@model`. A bare value that names a known harness is that harness with
 its default model; any other bare value is abstract as a tier on the worker's harness. `harness@model` bypasses the tier
@@ -162,6 +181,14 @@ and the per-phase pickers. The roster and final gate lineup are saved in the run
 without a prompt. `--pick-phases` asks at each boundary instead. A resume opens the screen with the saved roster and
 final lineup; changing either starts fresh conversations for the changed roles. A resume without a saved roster keeps
 the old boundary picker. `--print` shows the roster, final gate lineup, final verify commands, and landing choice.
+
+When `implement.effort` maps a rating the change uses and `--profile` is not set, the screen adds a `by effort` style
+and starts on it. The style prefills each phase from its own rating: the phase's own line, else the design's. A
+prefilled row says `from <profile>`, and editing it changes that to `edited`. An unmapped rating keeps
+the run profile's lineup. `--worker`, `--reviewer`, and `--no-reviewers` still fill every phase and override the
+per-phase picks; the run profile keeps its rounds, final gate, and other run-wide settings. `--no-pick` and `--print`
+resolve the same roster the screen shows. See
+[orchestrated runs](../concepts/orchestrated-runs.md#picking-agents).
 
 `review_cadence = "change"` (the default) runs verify after every task but sends reviewers the whole change diff once,
 after the last phase. `phase` sends the whole phase diff once, after the last task and before the handoff. `task`

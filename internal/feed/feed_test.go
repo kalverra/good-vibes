@@ -93,6 +93,39 @@ func TestBuildGolden(t *testing.T) {
 	assert.Equal(t, string(want), got)
 }
 
+func TestBuildEffort(t *testing.T) {
+	t.Parallel()
+	root, cfg := fixture(t)
+
+	document, err := feed.Build(cfg, root, "designed-change")
+	require.NoError(t, err)
+	require.Len(t, document.Changes, 1)
+	entry := document.Changes[0]
+
+	assert.Equal(t, "medium", entry.Effort, "the design rating replaces the proposal rating")
+	require.Len(t, entry.Phases, 2)
+	assert.Equal(t, "medium", entry.Phases[0].Effort)
+	assert.True(t, entry.Phases[0].EffortInherited)
+	assert.Equal(t, "(the store and the handler share one model)", entry.Phases[0].EffortReason)
+	assert.Equal(t, "hard", entry.Phases[1].Effort)
+	assert.False(t, entry.Phases[1].EffortInherited)
+	assert.Equal(t, "(the handler rewrite touches every route)", entry.Phases[1].EffortReason)
+
+	require.Len(t, entry.Segments, 2)
+	assert.Equal(t, "medium", entry.Segments[0].Effort)
+	assert.True(t, entry.Segments[0].EffortInherited)
+	assert.Equal(t, "hard", entry.Segments[1].Effort)
+	assert.False(t, entry.Segments[1].EffortInherited)
+
+	running, err := feed.Build(cfg, root, "running-change")
+	require.NoError(t, err)
+	require.Len(t, running.Changes, 1)
+	assert.Equal(t, "hard", running.Changes[0].Effort)
+	for _, segment := range running.Changes[0].Segments {
+		assert.Equal(t, "hard", segment.Effort)
+	}
+}
+
 func TestBuildFinalGate(t *testing.T) {
 	t.Parallel()
 	root, cfg := fixture(t)
@@ -374,11 +407,14 @@ func TestBuildSegmentsAndPhaseState(t *testing.T) {
 
 	require.Len(t, change.Segments, 3)
 	assert.Equal(t, feed.Segment{
-		State:      "done",
-		First:      1,
-		Last:       1,
-		TasksDone:  2,
-		TasksTotal: 2,
+		State:           "done",
+		First:           1,
+		Last:            1,
+		TasksDone:       2,
+		TasksTotal:      2,
+		Effort:          "hard",
+		EffortInherited: true,
+		EffortReason:    "(the lanes touch the same file)",
 	}, *withoutUsage(change.Segments[0]))
 	assert.Equal(t, "active", change.Segments[1].State)
 	assert.Equal(t, 2, change.Segments[1].First)

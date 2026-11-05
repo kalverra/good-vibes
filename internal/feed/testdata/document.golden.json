@@ -28,6 +28,7 @@
       "accepted": true,
       "tasks_done": 1,
       "tasks_total": 3,
+      "effort": "medium",
       "phases": [
         {
           "number": 1,
@@ -36,6 +37,9 @@
           "tasks_total": 2,
           "state": "active",
           "cadence": "change",
+          "effort": "medium",
+          "effort_inherited": true,
+          "effort_reason": "(the store and the handler share one model)",
           "review_label": "review at end",
           "roles": []
         },
@@ -46,6 +50,8 @@
           "tasks_total": 1,
           "state": "queued",
           "cadence": "change",
+          "effort": "hard",
+          "effort_reason": "(the handler rewrite touches every route)",
           "review_label": "review at end",
           "roles": []
         }
@@ -57,7 +63,10 @@
           "last": 1,
           "tasks_done": 1,
           "tasks_total": 2,
-          "unlanded": 0
+          "unlanded": 0,
+          "effort": "medium",
+          "effort_inherited": true,
+          "effort_reason": "(the store and the handler share one model)"
         },
         {
           "state": "queued",
@@ -65,7 +74,9 @@
           "last": 2,
           "tasks_done": 0,
           "tasks_total": 1,
-          "unlanded": 0
+          "unlanded": 0,
+          "effort": "hard",
+          "effort_reason": "(the handler rewrite touches every route)"
         }
       ],
       "files": {
@@ -259,6 +270,7 @@
       "accepted": true,
       "tasks_done": 3,
       "tasks_total": 5,
+      "effort": "hard",
       "phases": [
         {
           "number": 1,
@@ -267,6 +279,9 @@
           "tasks_total": 2,
           "state": "done",
           "cadence": "change",
+          "effort": "hard",
+          "effort_inherited": true,
+          "effort_reason": "(the lanes touch the same file)",
           "review_label": "review none",
           "roles": [
             {
@@ -298,6 +313,9 @@
             "cache_read_tokens": 550
           },
           "cadence": "change",
+          "effort": "hard",
+          "effort_inherited": true,
+          "effort_reason": "(the lanes touch the same file)",
           "review_label": "review none",
           "review": {
             "reviewer": "opencode",
@@ -344,6 +362,9 @@
           "tasks_total": 1,
           "state": "queued",
           "cadence": "change",
+          "effort": "hard",
+          "effort_inherited": true,
+          "effort_reason": "(the lanes touch the same file)",
           "review_label": "review none",
           "review": {
             "reviewer": "opencode",
@@ -375,7 +396,10 @@
           "last": 1,
           "tasks_done": 2,
           "tasks_total": 2,
-          "unlanded": 0
+          "unlanded": 0,
+          "effort": "hard",
+          "effort_inherited": true,
+          "effort_reason": "(the lanes touch the same file)"
         },
         {
           "state": "active",
@@ -384,6 +408,9 @@
           "tasks_done": 1,
           "tasks_total": 2,
           "unlanded": 1,
+          "effort": "hard",
+          "effort_inherited": true,
+          "effort_reason": "(the lanes touch the same file)",
           "usage": {
             "duration_seconds": 420,
             "cost_usd": 0.35,
@@ -399,7 +426,10 @@
           "last": 3,
           "tasks_done": 0,
           "tasks_total": 1,
-          "unlanded": 1
+          "unlanded": 1,
+          "effort": "hard",
+          "effort_inherited": true,
+          "effort_reason": "(the lanes touch the same file)"
         }
       ],
       "files": {

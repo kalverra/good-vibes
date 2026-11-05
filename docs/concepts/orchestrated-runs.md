@@ -6,7 +6,7 @@ summary: A style and optional profile run a worker and reviewers through a chang
 tags: [implement, profiles, reviewers, checkpoints, worktree, dashboard, parallel, final-gate, herdr, telemetry]
 related: [implement-sessions, change-lifecycle]
 sources: ["internal/orchestrate/*.go", "internal/runview/*.go", "internal/feed/*.go", "internal/cli/implement.go", "internal/cli/summary.go", "internal/cli/commit.go", "internal/cli/change_cmds.go", "internal/cli/done.go", "internal/gitx/*.go", "internal/runner/*.go", "internal/herdr/mod/*.js", "internal/tui/*.go", "internal/watch/*.go"]
-last_verified: 2026-11-04
+last_verified: 2026-11-05
 ---
 
 # Orchestrated runs
@@ -36,6 +36,16 @@ The screen lists the models already mapped in config as quick choices and has a 
 replaces the whole reviewer list and `--no-reviewers` runs verify only. `--no-pick` skips the start screen and the
 per-phase pickers and keeps the configured roles. `--print` shows the resolved plan, roster, final gate lineup, final
 verify commands, and landing choice without starting a run.
+
+When `implement.style = "orchestrated"` and `implement.effort` maps a rating the change uses, the screen adds a
+`by effort` style and starts on it unless `--profile` names one. Its roster prefills each phase from that phase's
+rating: the phase's `Effort:` line, else the design's. A phase whose rating maps to a profile
+takes that profile's worker, reviewers, and review cadence. An unmapped rating keeps the run profile's lineup. A
+prefilled row says `from <profile>` beside its task count, and editing the row changes that to `edited`. The change's
+rating also picks the run profile and the final gate lineup, and the header names both the rating and
+`Profile: <name> (from effort <level>)`. `--worker` and `--reviewer` still fill every phase and replace the per-phase
+picks, while the run profile keeps its rounds, final gate, and other run-wide settings. `--no-pick` and `--print`
+resolve the same roster the screen shows.
 
 The roster is saved with the run. Phase boundaries follow it silently, so a run can be left alone from the first task to
 the last. `--pick-phases` keeps the older flow: the boundary picker opens, prefilled with that phase's roster entry, and
@@ -106,10 +116,32 @@ name = "race"
 run = "go test -race ./..."
 ```
 
-A profile may set `worker`, `reviewers`, `max_rounds`, `reviewer_session`, `review_cadence`, `review_context`,
+A profile may set `worker`, `reviewers`, `max_rounds`, `reviewer_session`, `review_cadence`, `teams`, `review_context`,
 `prompts.*`, and `final.*`. Keys it omits keep their plain value. A profile in the user config is available in every
 project, and a project file can tune one key without repeating the rest. `--profile <name>` selects one for a run;
-`implement.profile` sets the default.
+`implement.profile` sets the default. A profile cannot set `effort`.
+
+A change or phase can be rated `easy`, `medium`, or `hard`, and `implement.effort` maps a rating to a profile. A new run
+chooses its profile in this order:
+
+1. `--profile`
+2. the change's rating, mapped through `implement.effort`
+3. `implement.profile`
+4. the plain settings
+
+The rating ranks above `implement.profile` on purpose: a default profile would otherwise turn ratings off. An unmapped
+rating falls through. The change's rating is its design's `Effort:` line, else the proposal's `effort` key; see the
+[effort ratings](change-lifecycle.md#effort-ratings) grammar.
+
+```toml
+[implement.effort]
+easy = "quick"
+hard = "careful"
+```
+
+The run's profile supplies its run-wide settings and final gate, and the `by effort` roster uses each phase's own
+rating for its worker, reviewers, and cadence. The run saves the profile and roster it used, so a resume keeps them
+after the rating or the mapping changes.
 
 Tiers are abstract names. Map them to real models per harness:
 

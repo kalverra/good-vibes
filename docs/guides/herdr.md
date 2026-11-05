@@ -6,7 +6,7 @@ summary: Set up the good-vibes panel in the Herdr desktop app, follow one unifie
 tags: [herdr, orchestrated-runs, runner, panel, worktree, display, telemetry]
 related: [orchestrated-runs, commands, config]
 sources: ["internal/herdr/*.go", "internal/herdr/mod/*.js", "internal/feed/*.go", "internal/runner/*.go", "internal/orchestrate/run.go", "internal/cli/herdr.go", "internal/tui/*.go"]
-last_verified: 2026-11-04
+last_verified: 2026-11-05
 ---
 
 # Run inside Herdr
@@ -88,14 +88,16 @@ names the project; if the space has no git project, the panel says so instead of
 
 **Unified change card.** The panel shows one card for the selected change, so a project with one change has no separate
 picker row above it. A project with more than one active change gets a compact switcher strip above the card, one slug
-and run status per change, or `waiting` for a change that waits on unfinished changes; click a slug to switch. Changes
-linked by `depends_on` share one bordered group, stacked top to bottom in dependency order with a `↓` between rows, so a
-chain such as `usage-rollup`, `run-view`, `tui-run-view` reads as one column. Unlinked changes follow as plain chips.
-The card header carries the title, slug, lifecycle pill, run status, and the change's actions: **Proposal**, **Design**,
-and **Handoff** open those files, and a designed change that has never run gets the primary **Run** button, unless it is
-waiting. A waiting change shows a `waits on` row with one pill per unfinished dependency and its state, read from the
-feed's `depends_on`; click a pill to switch to that change. A stopped or failed run gets **Resume**. A segmented bar
-under the header splits the design into phases sized by task count, with `done/total` tasks beside it.
+and run status per change, or `waiting` for a change that waits on unfinished changes; click a slug to switch. A rated
+change shows its effort badge on its chip. Changes linked by `depends_on` share one bordered group, stacked top to
+bottom in dependency order with a `↓` between rows, so a chain such as `usage-rollup`, `run-view`,
+`tui-run-view` reads as one column. Unlinked changes follow as plain chips.
+The card header carries the title, slug, lifecycle pill, effort badge, run status, and the change's actions:
+**Proposal**, **Design**, and **Handoff** open those files, and a designed change that has never run gets the primary
+**Run** button, unless it is waiting. A waiting change shows a `waits on` row with one pill per unfinished dependency
+and its state, read from the feed's `depends_on`; click a pill to switch to that change. A stopped or failed run gets
+**Resume**. A segmented bar under the header splits the design into phases sized by task count, with `done/total` tasks
+beside it.
 
 **Telemetry strip.** Under the progress bar the card shows the run's active time, input and output tokens, spend,
 branch, and the run's **Worktree** button. Active time and spend come from the run's `usage` rollup, covering
@@ -124,13 +126,17 @@ only a lane names, so the panel draws it without merging lanes itself:
 The binary decides each phase's state and the folded segments, and the panel draws them. The panel does not work out
 phase state or group totals; `status --json`, `watch`, and the panel therefore agree by construction.
 
-A phase card header shows a status dot, `Phase N: Title` with a duplicated `Phase N:` prefix stripped, `done/total`
-tasks, the round, the phase's duration, tokens, and spend, per-lane verify and review pills, and a **Worktree** button
-while a lane worktree exists. A phase under change cadence shows a muted `review at end` chip instead of a review pill,
-or `review none` when no reviewer will run for the change, so an approved phase is not mistaken for a reviewed one. A
-parallel lane also shows its current task text. Click a review pill to open that lane's newest verdict. The shared
-worker and reviewer lineup appears once above the stream with provider prefixes stripped from model names; an agent pill
-repeats a model only when that lane overrides the first lane's lineup.
+An effort badge labels a rated part: on a folded done or queued row when every phase in that segment shares one rating,
+on each phase card, and on each expanded phase row. `hard` uses the warning tone, the other levels are muted, and an
+inherited rating is dim. Hover a phase or segment badge to read the reason that followed the level.
+
+A phase card header shows a status dot, `Phase N: Title` with a duplicated `Phase N:` prefix stripped, its effort badge,
+`done/total` tasks, the round, the phase's duration, tokens, and spend, per-lane verify and review pills, and a
+**Worktree** button while a lane worktree exists. A phase under change cadence shows a muted `review at end` chip
+instead of a review pill, or `review none` when no reviewer will run for the change, so an approved phase is not
+mistaken for a reviewed one. A parallel lane also shows its current task text. Click a review pill to open that lane's
+newest verdict. The shared worker and reviewer lineup appears once above the stream with provider prefixes stripped from
+model names; an agent pill repeats a model only when that lane overrides the first lane's lineup.
 
 After the last phase, a **Final gate** card joins the stream when the run saved a final lineup. It shows the gate stage
 as a status dot, the reviewer pills, `from run` when those reviewers came from the run's lineup, and a review pill that

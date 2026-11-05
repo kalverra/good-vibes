@@ -30,6 +30,9 @@ type StyleChoice struct {
 	// it when a phase's cadence or lineup changes, so the gate follows the
 	// agents the person picked. Nil leaves the gate to Final.
 	FinalPlan func([]orchestrate.PhaseLineup) (*orchestrate.FinalLineup, error)
+	// Roster is a prefilled lineup for every phase. The start screen uses it
+	// instead of filling every phase from Roles. Empty falls back to Roles.
+	Roster []orchestrate.PhaseLineup
 	// Teams is how many phases of a parallel group this style runs at once.
 	Teams int
 }

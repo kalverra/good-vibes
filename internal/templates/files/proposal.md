@@ -2,6 +2,7 @@
 slug: {{.Slug}}
 status: proposed
 created: {{.Date}}
+# effort: easy | medium | hard
 {{- if .DependsOn}}
 depends_on: [{{join .DependsOn ", "}}]
 {{- end}}

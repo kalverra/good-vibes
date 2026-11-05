@@ -13,6 +13,7 @@ import (
 	"github.com/kalverra/good-vibes/internal/config"
 	"github.com/kalverra/good-vibes/internal/fsx"
 	"github.com/kalverra/good-vibes/internal/herdr"
+	"github.com/kalverra/good-vibes/internal/implement"
 	"github.com/kalverra/good-vibes/internal/orchestrate"
 	"github.com/kalverra/good-vibes/internal/tui"
 )
@@ -60,7 +61,7 @@ func TestStartChoicesIncludesSingleAndOrchestrated(t *testing.T) {
 		},
 	}
 
-	styles, initial, err := startChoices(cfg, nil)
+	styles, initial, err := startChoices(cfg, nil, nil, false)
 	require.NoError(t, err)
 
 	assert.Equal(t, tui.StyleSingle, initial.Style)
@@ -107,6 +108,107 @@ func TestImplementFlagsImplyOrchestrated(t *testing.T) {
 	assert.False(t, teams.impliesNewRun(), "a resume accepts a new team count")
 }
 
+func TestRunProfilePrecedence(t *testing.T) {
+	t.Parallel()
+	tests := []struct {
+		name       string
+		flag       string
+		effort     change.Effort
+		mapping    map[string]string
+		configured string
+		wantName   string
+		wantSource string
+	}{
+		{
+			name: "plain settings",
+		},
+		{
+			name:       "implement.profile",
+			configured: "steady",
+			wantName:   "steady",
+			wantSource: "implement.profile",
+		},
+		{
+			name:       "--profile",
+			flag:       "quick",
+			configured: "steady",
+			wantName:   "quick",
+			wantSource: "--profile",
+		},
+		{
+			name:       "--profile beats a mapped rating",
+			flag:       "quick",
+			effort:     change.EffortHard,
+			mapping:    map[string]string{"hard": "careful"},
+			configured: "steady",
+			wantName:   "quick",
+			wantSource: "--profile",
+		},
+		{
+			name:       "a mapped rating beats implement.profile",
+			effort:     change.EffortHard,
+			mapping:    map[string]string{"hard": "careful"},
+			configured: "steady",
+			wantName:   "careful",
+			wantSource: "effort hard",
+		},
+		{
+			name:       "a mapped rating wins when implement.profile matches",
+			effort:     change.EffortHard,
+			mapping:    map[string]string{"hard": "steady"},
+			configured: "steady",
+			wantName:   "steady",
+			wantSource: "effort hard",
+		},
+		{
+			name:       "an unmapped rating falls back to implement.profile",
+			effort:     change.EffortMedium,
+			mapping:    map[string]string{"hard": "careful"},
+			configured: "steady",
+			wantName:   "steady",
+			wantSource: "implement.profile",
+		},
+		{
+			name:       "an unrated change falls back to implement.profile",
+			mapping:    map[string]string{"hard": "careful"},
+			configured: "steady",
+			wantName:   "steady",
+			wantSource: "implement.profile",
+		},
+		{
+			name:       "an unmapped rating with no configured profile uses the plain settings",
+			effort:     change.EffortMedium,
+			mapping:    map[string]string{"hard": "careful"},
+			wantName:   "",
+			wantSource: "",
+		},
+		{
+			name:       "an unknown rating is unmapped",
+			effort:     change.Effort("EPIC"),
+			mapping:    map[string]string{"hard": "careful"},
+			configured: "steady",
+			wantName:   "steady",
+			wantSource: "implement.profile",
+		},
+	}
+	for _, test := range tests {
+		t.Run(test.name, func(t *testing.T) {
+			t.Parallel()
+			cfg := config.Config{
+				Implement: config.ImplementConfig{
+					Profile: test.configured,
+					Effort:  test.mapping,
+				},
+			}
+
+			name, source := runProfile(test.flag, cfg, test.effort)
+
+			assert.Equal(t, test.wantName, name)
+			assert.Equal(t, test.wantSource, source)
+		})
+	}
+}
+
 func TestStartChoicesUsesConfigRoles(t *testing.T) {
 	t.Parallel()
 	cfg := config.Config{
@@ -119,7 +221,7 @@ func TestStartChoicesUsesConfigRoles(t *testing.T) {
 		},
 	}
 
-	styles, initial, err := startChoices(cfg, nil)
+	styles, initial, err := startChoices(cfg, nil, nil, false)
 	require.NoError(t, err)
 
 	assert.Equal(t, tui.StyleOrchestrated, initial.Style)
@@ -156,7 +258,7 @@ func TestStartChoicesIncludesProfiles(t *testing.T) {
 		},
 	}
 
-	styles, initial, err := startChoices(cfg, profiles)
+	styles, initial, err := startChoices(cfg, profiles, nil, false)
 	require.NoError(t, err)
 
 	assert.Equal(t, tui.StyleOrchestrated, initial.Style)
@@ -198,7 +300,7 @@ func TestStartChoicesSelectsConfiguredProfile(t *testing.T) {
 		},
 	}
 
-	_, initial, err := startChoices(cfg, profiles)
+	_, initial, err := startChoices(cfg, profiles, nil, false)
 	require.NoError(t, err)
 
 	assert.Equal(t, tui.StyleOrchestrated, initial.Style)
@@ -219,7 +321,7 @@ func TestDefaultSelectionOrchestrated(t *testing.T) {
 		},
 	}
 
-	selection, err := defaultSelection(cfg)
+	selection, err := defaultSelection(cfg, nil, nil, false)
 	require.NoError(t, err)
 
 	assert.Equal(t, tui.StyleOrchestrated, selection.Style)
@@ -231,7 +333,7 @@ func TestDefaultSelectionOrchestrated(t *testing.T) {
 func TestStartChoicesNeedsHarness(t *testing.T) {
 	t.Parallel()
 
-	_, _, err := startChoices(config.Config{}, nil)
+	_, _, err := startChoices(config.Config{}, nil, nil, false)
 	require.Error(t, err)
 	assert.Contains(t, err.Error(), "no harness selected")
 }
@@ -516,4 +618,149 @@ func TestResolveUI(t *testing.T) {
 			assert.Equal(t, test.want, got)
 		})
 	}
+}
+
+// effortProfiles is the profile map the `by effort` tests share.
+func effortProfiles() map[string]config.Config {
+	return map[string]config.Config{
+		"quick": {
+			DefaultHarness: "claude",
+			Implement: config.ImplementConfig{
+				Style:         config.StyleOrchestrated,
+				Profile:       "quick",
+				Worker:        "claude@quick-worker",
+				Reviewers:     []string{"claude@quick-reviewer"},
+				MaxRounds:     2,
+				ReviewCadence: config.CadenceChange,
+			},
+		},
+		"careful": {
+			DefaultHarness: "claude",
+			Implement: config.ImplementConfig{
+				Style:         config.StyleOrchestrated,
+				Profile:       "careful",
+				Worker:        "claude@careful-worker",
+				Reviewers:     []string{"claude@careful-reviewer"},
+				MaxRounds:     5,
+				ReviewCadence: config.CadencePhase,
+			},
+		},
+	}
+}
+
+// effortConfig is the run config the `by effort` tests share.
+func effortConfig() config.Config {
+	return config.Config{
+		DefaultHarness: "claude",
+		Implement: config.ImplementConfig{
+			Style:         config.StyleOrchestrated,
+			Profile:       "quick",
+			Worker:        "claude@run-worker",
+			Reviewers:     []string{"claude@run-reviewer"},
+			MaxRounds:     3,
+			ReviewCadence: config.CadenceChange,
+			Effort: map[string]string{
+				"easy": "quick",
+				"hard": "careful",
+			},
+			Profiles: map[string]config.ProfileConfig{
+				"quick":   {},
+				"careful": {},
+			},
+		},
+	}
+}
+
+// effortBrief is a three-phase change: easy by inheritance, hard by its own
+// rating, and a valid but unmapped medium phase.
+func effortBrief() *implement.Brief {
+	return &implement.Brief{
+		Effort:       change.EffortEasy,
+		DesignEffort: change.EffortEasy,
+		Phases: []change.Phase{
+			{Name: "Phase 1: Storage", Number: 1},
+			{Name: "Phase 2: API", Number: 2, Effort: change.EffortHard},
+			{Name: "Phase 3: Docs", Number: 3, Effort: change.EffortMedium},
+		},
+	}
+}
+
+func TestEffortRosterMapsEachPhase(t *testing.T) {
+	t.Parallel()
+	roster, used, err := effortRoster(effortConfig(), effortProfiles(), effortBrief())
+	require.NoError(t, err)
+	require.True(t, used)
+	require.Len(t, roster, 3)
+
+	first, ok := orchestrate.FindLineup(roster, 1)
+	require.True(t, ok)
+	assert.Equal(t, "quick", first.Profile)
+	assert.Equal(t, "quick-worker", first.Worker.Model, "an unrated phase inherits the design rating")
+	assert.Equal(t, "quick-reviewer", first.Reviewers[0].Model)
+	assert.Equal(t, config.CadenceChange, first.Cadence)
+
+	second, ok := orchestrate.FindLineup(roster, 2)
+	require.True(t, ok)
+	assert.Equal(t, "careful", second.Profile, "a hard phase takes the hard profile")
+	assert.Equal(t, "careful-worker", second.Worker.Model)
+	assert.Equal(t, "careful-reviewer", second.Reviewers[0].Model)
+	assert.Equal(t, config.CadencePhase, second.Cadence)
+
+	third, ok := orchestrate.FindLineup(roster, 3)
+	require.True(t, ok)
+	assert.Empty(t, third.Profile, "an unmapped rating uses the run lineup")
+	assert.Equal(t, "run-worker", third.Worker.Model)
+	assert.Equal(t, "run-reviewer", third.Reviewers[0].Model)
+}
+
+func TestEffortChoiceSkipsWhenNoRatingMaps(t *testing.T) {
+	t.Parallel()
+	cfg := effortConfig()
+	cfg.Implement.Effort = map[string]string{"medium": "careful"}
+	brief := effortBrief()
+	brief.Effort = change.EffortHard
+	brief.DesignEffort = change.EffortHard
+	brief.Phases = brief.Phases[:1]
+
+	_, used, err := effortChoice(cfg, effortProfiles(), brief)
+	require.NoError(t, err)
+	assert.False(t, used)
+}
+
+func TestDefaultSelectionMatchesEffortChoice(t *testing.T) {
+	t.Parallel()
+	cfg := effortConfig()
+	profiles := effortProfiles()
+	brief := effortBrief()
+
+	styles, initial, err := startChoices(cfg, profiles, brief, false)
+	require.NoError(t, err)
+	var byEffort tui.StyleChoice
+	found := false
+	for _, style := range styles {
+		if style.Label == "by effort" {
+			byEffort = style
+			found = true
+			break
+		}
+	}
+	require.True(t, found, "the start screen offers the by effort choice")
+	assert.Equal(t, byEffort.Roster, initial.Roster, "by effort is the initial selection")
+	assert.Equal(t, "run-worker", initial.Roles.Worker.Model, "its lineup comes from the run profile")
+
+	selection, err := defaultSelection(cfg, profiles, brief, false)
+	require.NoError(t, err)
+	assert.Equal(t, byEffort.Roster, selection.Roster, "--no-pick and --print use the same roster")
+	assert.Equal(t, initial.Roles, selection.Roles)
+	assert.Equal(t, initial.Final, selection.Final)
+}
+
+func TestDefaultSelectionHonorsExplicitProfile(t *testing.T) {
+	t.Parallel()
+	cfg := effortConfig()
+
+	selection, err := defaultSelection(cfg, effortProfiles(), effortBrief(), true)
+	require.NoError(t, err)
+	assert.Equal(t, "quick", selection.Profile)
+	assert.Empty(t, selection.Roster, "--profile keeps every phase on the run lineup")
 }

@@ -39,6 +39,13 @@ style = "session"
 # Profile names a saved set of run settings from [implement.profiles]. Empty
 # uses the plain defaults below.
 profile = ""
+# Maps an effort rating to a profile. A change or phase rating is the most
+# specific signal, so it sits above implement.profile. Unmapped levels and
+# unrated changes fall through to implement.profile and then the plain defaults.
+# [implement.effort]
+# easy = "quick"
+# medium = "steady"
+# hard = "careful"
 # Worker role: harness, harness:tier, harness@model, or a bare tier on
 # default_harness.
 worker = "mid"

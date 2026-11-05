@@ -1197,6 +1197,147 @@ func TestRoleFormPlansEveryPhase(t *testing.T) {
 	}
 }
 
+// effortRosterStyles offers a by effort choice with a per-phase roster.
+func effortRosterStyles() []StyleChoice {
+	quick := testRoles()
+	quick.Worker = orchestrate.Role{Harness: "claude", Model: "quick-worker"}
+	quick.Reviewers = []orchestrate.Role{{Harness: "claude", Model: "quick-reviewer"}}
+	quick.Cadence = config.CadenceChange
+
+	careful := testRoles()
+	careful.Worker = orchestrate.Role{Harness: "claude", Model: "careful-worker"}
+	careful.Reviewers = []orchestrate.Role{{Harness: "claude", Model: "careful-reviewer"}}
+	careful.Cadence = config.CadencePhase
+
+	return []StyleChoice{
+		{
+			Name:  StyleSingle,
+			Label: "single session",
+			Roles: orchestrate.Roles{Worker: orchestrate.Role{Harness: "claude"}, MaxRounds: 1},
+		},
+		{
+			Name:      StyleOrchestrated,
+			Label:     "by effort",
+			Roles:     testRoles(),
+			FinalPlan: testFinalPlan(testRoles()),
+			Roster: []orchestrate.PhaseLineup{
+				{
+					Phase:     1,
+					PhaseName: "Phase 1: Storage",
+					Worker:    quick.Worker,
+					Reviewers: quick.Reviewers,
+					Cadence:   quick.Cadence,
+					Profile:   "quick",
+				},
+				{
+					Phase:     2,
+					PhaseName: "Phase 2: API",
+					Worker:    careful.Worker,
+					Reviewers: careful.Reviewers,
+					Cadence:   careful.Cadence,
+					Profile:   "careful",
+				},
+			},
+		},
+		{Name: StyleOrchestrated, Label: "orchestrated", Roles: testRoles()},
+	}
+}
+
+func TestRoleFormEffortRosterAndBadges(t *testing.T) {
+	t.Parallel()
+	brief := rosterBrief()
+	brief.Effort = change.EffortEasy
+	brief.DesignEffort = change.EffortEasy
+	brief.Phases[1].Effort = change.EffortHard
+
+	form := newRoleForm(formOptions{
+		catalog:       testCatalog(),
+		initial:       testRoles(),
+		change:        "rate-limit-api",
+		style:         StyleOrchestrated,
+		styles:        effortRosterStyles(),
+		brief:         brief,
+		profileName:   "quick",
+		profileSource: "effort easy",
+	})
+
+	require.True(t, form.planning)
+	first, ok := orchestrate.FindLineup(form.roster, 1)
+	require.True(t, ok)
+	assert.Equal(t, "quick", first.Profile)
+	assert.Equal(t, "quick-worker", first.Worker.Model)
+	second, ok := orchestrate.FindLineup(form.roster, 2)
+	require.True(t, ok)
+	assert.Equal(t, "careful", second.Profile)
+	assert.Equal(t, "careful-worker", second.Worker.Model)
+
+	header := plain(form.renderHeader(160))
+	assert.Contains(t, header, "Effort: easy")
+	assert.Contains(t, header, "Profile: quick (from effort easy)")
+	rows := plain(renderPhasesText(form, 120))
+	assert.Contains(t, rows, "Phase 1: Storage  easy", "an inherited rating is shown muted")
+	assert.Contains(t, rows, "Phase 2: API  hard")
+	assert.Contains(t, rows, "from quick")
+	assert.Contains(t, rows, "from careful")
+
+	// Navigating away keeps the prefill; editing the phase clears it.
+	form.Update(tea.KeyPressMsg{Code: tea.KeyDown})
+	first, _ = orchestrate.FindLineup(form.roster, 1)
+	assert.Equal(t, "quick", first.Profile)
+	form.setRole(0, orchestrate.Role{Harness: "claude", Model: "edited"})
+	second, _ = orchestrate.FindLineup(form.roster, 2)
+	assert.Empty(t, second.Profile, "an edit clears the profile that prefilled the row")
+	rows = plain(renderPhasesText(form, 120))
+	assert.Contains(t, rows, "edited")
+	assert.NotContains(t, rows, "from careful")
+
+	// Applying the edited lineup to every phase is an edit too, so no row
+	// keeps a profile that prefilled it.
+	form.applyToAll()
+	for _, phase := range form.phases {
+		lineup, ok := orchestrate.FindLineup(form.roster, phase.Number)
+		require.True(t, ok)
+		assert.Empty(t, lineup.Profile)
+	}
+	rows = plain(renderPhasesText(form, 120))
+	assert.NotContains(t, rows, "from quick")
+	assert.NotContains(t, rows, "from careful")
+}
+
+// renderPhasesText renders the phase rows without the narrow two-column pane.
+func renderPhasesText(form *roleForm, width int) string {
+	var b strings.Builder
+	form.renderPhases(&b, width)
+	return b.String()
+}
+
+func TestRoleFormStyleChangeUsesEffortRoster(t *testing.T) {
+	t.Parallel()
+	styles := planStyles()
+	styles = append(styles, effortRosterStyles()[1])
+	form := newRoleForm(formOptions{
+		catalog: testCatalog(),
+		initial: testRoles(),
+		change:  "rate-limit-api",
+		style:   StyleOrchestrated,
+		profile: "careful",
+		styles:  styles,
+		brief:   rosterBrief(),
+	})
+	first, _ := orchestrate.FindLineup(form.roster, 1)
+	assert.Empty(t, first.Profile, "the careful profile fills every phase")
+
+	form.Update(tea.KeyPressMsg{Code: tea.KeyTab})
+	form.Update(tea.KeyPressMsg{Code: tea.KeyTab})
+	form.Update(tea.KeyPressMsg{Code: tea.KeyRight})
+	assert.Equal(t, "by effort", form.styleLabel())
+	first, _ = orchestrate.FindLineup(form.roster, 1)
+	assert.Equal(t, "quick", first.Profile)
+	second, _ := orchestrate.FindLineup(form.roster, 2)
+	assert.Equal(t, "careful", second.Profile)
+	assert.Equal(t, config.CadencePhase, second.Cadence, "the phase keeps its profile's cadence")
+}
+
 func TestRoleFormEditsFinalGateRow(t *testing.T) {
 	t.Parallel()
 	final := &orchestrate.FinalLineup{
@@ -1952,6 +2093,37 @@ func TestDashboardRendersRunningAgents(t *testing.T) {
 	assert.Contains(t, view, "working")
 	assert.Contains(t, view, "Global Activity")
 	assert.Contains(t, view, "opened docs/reference")
+}
+
+func TestDashboardShowsEffortBadges(t *testing.T) {
+	t.Parallel()
+	now := time.Date(2026, 11, 1, 12, 0, 0, 0, time.UTC)
+	model := newDashModel(DashboardOptions{
+		Catalog:   testCatalog(),
+		Change:    "rate-limit-api",
+		Roles:     testRoles(),
+		MaxRounds: 3,
+		Now:       func() time.Time { return now },
+	})
+	model.width = 100
+	model.height = 30
+	model.phase = 1
+	model.task = 1
+
+	hard := viewPhase(1, "Phase 1: Storage", runview.PhaseActive, orchestrate.Usage{}, openTask("Add it"))
+	hard.Effort = change.EffortHard
+	medium := viewPhase(2, "Phase 2: API", runview.PhaseQueued, orchestrate.Usage{}, openTask("Route it"))
+	medium.Effort = change.EffortMedium
+	medium.EffortInherited = true
+	view := viewOf(hard, medium)
+	view.Effort = change.EffortMedium
+	feedDashboardView(model, view)
+
+	rendered := plain(model.render())
+	assert.Contains(t, rendered, "good-vibes implement · rate-limit-api  med",
+		"the run header shows the change badge")
+	assert.Contains(t, rendered, "Phase 1: Storage  hard")
+	assert.Contains(t, rendered, "Phase 2: API  med")
 }
 
 func TestDashboardShowsOneRowPerRunningLane(t *testing.T) {

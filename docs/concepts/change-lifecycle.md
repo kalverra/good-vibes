@@ -58,6 +58,15 @@ an orchestrated run begins. The error names each dependency and its state, such 
 reads the main checkout, not a run worktree, so closing a dependency on main unblocks a resume even though the worktree
 still holds the old copy. `--print` never stops: it adds a `waits on: a (designed)` line to the plan and writes nothing.
 
+Add `effort` to rate how hard the whole change is:
+
+```yaml
+effort: medium
+```
+
+The level is `easy`, `medium`, or `hard`. The design replaces this first guess once the work is planned, and the propose
+skill asks for a one-sentence reason in Decision. Leave the key out to leave the change unrated.
+
 ## Steps
 
 1. **Propose.** `good-vibes propose <slug>` writes the template. Fill in Context, Goals and non-goals, and Decision.
@@ -129,6 +138,28 @@ rules:
   give each group its own name.
 
 A TODO without `Parallel:` lines reads as it always did: every phase runs in order.
+
+### Effort ratings
+
+Rate the design with an `Effort: <level> (<reason>)` line under `## TODO`, before the first phase. A phase can carry its
+own line under its heading, before its tasks. The first word is the level, `easy`, `medium`, or `hard`, and the rest is
+the reason:
+
+```markdown
+## TODO
+
+Effort: hard (rewrites the run loop)
+
+### Phase 1: Add the rating parser
+
+Effort: easy (small pure functions)
+
+- [ ] ...
+```
+
+A phase without a line inherits the design's rating, and the design replaces the proposal's rating. The `Effort:` line
+can sit next to `Parallel:` in either order. An `Effort:` line after the first task is prose, not a rating.
+`good-vibes check` reports a level that is not on the scale.
 
 ## Decisions
 

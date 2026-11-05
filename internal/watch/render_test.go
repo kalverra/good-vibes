@@ -6,6 +6,7 @@ import (
 
 	"github.com/stretchr/testify/assert"
 
+	"github.com/kalverra/good-vibes/internal/change"
 	"github.com/kalverra/good-vibes/internal/orchestrate"
 	"github.com/kalverra/good-vibes/internal/runview"
 )
@@ -158,6 +159,23 @@ func TestRenderChangeCadenceAndFinalGate(t *testing.T) {
 	assert.Contains(t, frame, "reviewers opencode:top (from run)")
 	assert.Contains(t, frame, "final verdict final-review-1.md")
 	assert.Contains(t, frame, "approved  by opencode:top")
+}
+
+func TestRenderEffortBadges(t *testing.T) {
+	t.Parallel()
+	view := testView()
+	view.Effort = change.EffortMedium
+	view.Phases[0].Effort = change.EffortHard
+	view.Phases[1].Effort = change.EffortMedium
+	view.Lanes = []runview.Lane{{
+		Number: 1, Phase: 1, PhaseName: "Phase 1: Storage", Task: 1,
+		Status: orchestrate.LaneRunning,
+	}}
+
+	frame := Render(view, testTail(), 100, false)
+	assert.Contains(t, frame, "good-vibes watch  rate-limit-api  med")
+	assert.Contains(t, frame, "phase     1/2  Phase 1: Storage  hard")
+	assert.Contains(t, frame, "Phase 1: Storage  hard")
 }
 
 func TestRenderBrokenReview(t *testing.T) {
