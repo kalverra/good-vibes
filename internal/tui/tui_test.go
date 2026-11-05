@@ -3,6 +3,9 @@ package tui
 import (
 	"errors"
 	"fmt"
+	"io/fs"
+	"os"
+	"path/filepath"
 	"strings"
 	"testing"
 	"time"
@@ -20,6 +23,7 @@ import (
 	"github.com/kalverra/good-vibes/internal/orchestrate"
 	"github.com/kalverra/good-vibes/internal/pricing"
 	"github.com/kalverra/good-vibes/internal/quality"
+	"github.com/kalverra/good-vibes/internal/runview"
 )
 
 // testConfig is a small config with two harnesses and tiers.
@@ -49,6 +53,117 @@ func testRoles() orchestrate.Roles {
 		Reviewers: []orchestrate.Role{{Harness: "claude", Tier: "top"}},
 		MaxRounds: 3,
 	}
+}
+
+// dashboardView builds the run view fields the HUD reads.
+func dashboardView(done, total int, cost float64, hasCost bool) *runview.View {
+	return &runview.View{
+		TasksDone:  done,
+		TasksTotal: total,
+		Usage:      orchestrate.Usage{CostUSD: cost, HasCost: hasCost},
+	}
+}
+
+// viewUsage builds saved run usage for a phase or task.
+func viewUsage(d time.Duration, cost float64) orchestrate.Usage {
+	return orchestrate.Usage{
+		DurationMS: d.Milliseconds(),
+		CostUSD:    cost,
+		HasCost:    true,
+	}
+}
+
+// viewPhase builds one run-view phase and counts its tasks.
+func viewPhase(
+	number int,
+	name string,
+	state runview.PhaseState,
+	usage orchestrate.Usage,
+	tasks ...runview.Task,
+) runview.Phase {
+	phase := runview.Phase{Number: number, Name: name, State: state, Usage: usage, Tasks: tasks}
+	for _, task := range tasks {
+		phase.TasksTotal++
+		if task.Done {
+			phase.TasksDone++
+		}
+	}
+	return phase
+}
+
+// doneTask builds a finished task with the usage its checkpoint saved.
+func doneTask(text string, duration time.Duration, cost float64, hasCost bool) runview.Task {
+	return runview.Task{
+		Text: text,
+		Done: true,
+		Usage: orchestrate.Usage{
+			DurationMS: duration.Milliseconds(),
+			CostUSD:    cost,
+			HasCost:    hasCost,
+		},
+	}
+}
+
+// openTask builds an unfinished task.
+func openTask(text string) runview.Task {
+	return runview.Task{Text: text}
+}
+
+// viewOf builds a run view from phases and fills its run totals.
+func viewOf(phases ...runview.Phase) *runview.View {
+	view := &runview.View{Phases: phases}
+	for _, phase := range phases {
+		view.TasksDone += phase.TasksDone
+		view.TasksTotal += phase.TasksTotal
+	}
+	return view
+}
+
+// feedDashboardView sets the loaded view without going through a save event.
+func feedDashboardView(model *dashModel, view *runview.View) {
+	model.runView = view
+}
+
+// fixtureView loads the shared parallel-group fixture through runview.Load, the
+// same path `status --json` uses.
+func fixtureView(t *testing.T) *runview.View {
+	t.Helper()
+	root := t.TempDir()
+	source := filepath.Join("..", "runview", "testdata", "project")
+	require.NoError(t, os.CopyFS(root, os.DirFS(source)))
+
+	runs := filepath.Join(root, ".good-vibes", "runs")
+	require.NoError(t, filepath.WalkDir(runs, func(path string, entry fs.DirEntry, err error) error {
+		if err != nil || entry.IsDir() {
+			return err
+		}
+		content, err := os.ReadFile(path) //nolint:gosec // path is inside the temp fixture
+		if err != nil {
+			return err
+		}
+		content = []byte(strings.ReplaceAll(string(content), "{{project}}", filepath.ToSlash(root)))
+		return os.WriteFile(path, content, 0o600) //nolint:gosec // test temp fixture
+	}))
+
+	loaded, err := config.Load(config.Options{
+		Dir:            root,
+		UserConfigPath: filepath.Join(root, "absent.toml"),
+		Environ:        []string{},
+	})
+	require.NoError(t, err)
+	view, err := runview.Load(loaded.Config, root, "parallel-change", "")
+	require.NoError(t, err)
+	return view
+}
+
+// loadDashboardView sends one state event and applies the view load it starts.
+func loadDashboardView(t *testing.T, model *dashModel, view *runview.View) {
+	t.Helper()
+	model.opts.LoadView = func(string) (*runview.View, error) { return view, nil }
+	_, cmd := model.Update(eventMsg{event: orchestrate.Event{Kind: orchestrate.EventState, RunID: "run-1"}})
+	require.NotNil(t, cmd)
+	_, cmd = model.Update(cmd())
+	require.Nil(t, cmd)
 }
 
 // press builds one key event.
@@ -1572,47 +1687,36 @@ func TestDashboardShowsOneRowPerRunningLane(t *testing.T) {
 	model.width = 100
 	model.height = 30
 
-	model.apply(orchestrate.Event{
-		Kind:      orchestrate.EventTaskStarted,
-		Lane:      1,
-		Phase:     3,
-		PhaseName: "Phase 3: Add the export command",
-		Task:      2,
-		TaskText:  "Wire the export",
-		Round:     1,
-		MaxRounds: 3,
-	})
-	model.apply(orchestrate.Event{
-		Kind:      orchestrate.EventTaskStarted,
-		Lane:      2,
-		Phase:     4,
-		PhaseName: "Phase 4: Add the dashboard panel",
-		Task:      1,
-		TaskText:  "Draw the panel",
-		Round:     2,
-		MaxRounds: 3,
-	})
+	lanes := []runview.Lane{
+		{
+			Number: 1, Phase: 3, PhaseName: "Phase 3: Add the export command",
+			Task: 2, TaskText: "Wire the export", Round: 1, MaxRounds: 3,
+			TasksTotal: 3, Status: orchestrate.LaneRunning,
+		},
+		{
+			Number: 2, Phase: 4, PhaseName: "Phase 4: Add the dashboard panel",
+			Task: 1, TaskText: "Draw the panel", Round: 2, MaxRounds: 3,
+			TasksTotal: 2, Status: orchestrate.LaneRunning,
+		},
+	}
+	feedDashboardView(model, &runview.View{Lanes: lanes})
 
-	view := plain(model.render())
-	assert.Contains(t, view, "Lanes")
-	assert.Contains(t, view, "2 running")
-	assert.Contains(t, view, "lane 1")
-	assert.Contains(t, view, "Phase 3: Add the export command")
-	assert.Contains(t, view, "Wire the export")
-	assert.Contains(t, view, "lane 2")
-	assert.Contains(t, view, "Phase 4: Add the dashboard panel")
-	assert.Contains(t, view, "task 1  round 2/3")
+	rendered := plain(model.render())
+	assert.Contains(t, rendered, "Lanes")
+	assert.Contains(t, rendered, "2 running")
+	assert.Contains(t, rendered, "lane 1")
+	assert.Contains(t, rendered, "Phase 3: Add the export command")
+	assert.Contains(t, rendered, "Wire the export")
+	assert.Contains(t, rendered, "lane 2")
+	assert.Contains(t, rendered, "Phase 4: Add the dashboard panel")
+	assert.Contains(t, rendered, "task 1/2  round 2/3")
 
-	model.apply(orchestrate.Event{
-		Kind:      orchestrate.EventHandoffDone,
-		Lane:      1,
-		Phase:     3,
-		PhaseName: "Phase 3: Add the export command",
-	})
-	view = plain(model.render())
-	assert.NotContains(t, view, "lane 1", "a lane retires when its handoff is done")
-	assert.Contains(t, view, "lane 2")
-	assert.Contains(t, view, "1 running")
+	// A lane that lands or finishes drops out of the next view's running set.
+	feedDashboardView(model, &runview.View{Lanes: lanes[1:]})
+	rendered = plain(model.render())
+	assert.NotContains(t, rendered, "lane 1")
+	assert.Contains(t, rendered, "lane 2")
+	assert.Contains(t, rendered, "1 running")
 }
 
 func TestDashboardPipelineApprovesTask(t *testing.T) {
@@ -1663,12 +1767,11 @@ func TestDashboardShowsSkippedReview(t *testing.T) {
 		Kind:  orchestrate.EventTaskStarted,
 		Phase: 1,
 		Task:  1,
-		Plan: []orchestrate.PlanPhase{{
-			Number: 1,
-			Name:   "Phase 1: Storage",
-			Tasks:  []orchestrate.PlanTask{{Text: "Add tests"}},
-		}},
 	})
+	feedDashboardView(model, viewOf(viewPhase(
+		1, "Phase 1: Storage", runview.PhaseActive, orchestrate.Usage{},
+		openTask("Add tests"),
+	)))
 	model.apply(orchestrate.Event{Kind: orchestrate.EventVerifyDone, Verify: "passed"})
 	model.apply(orchestrate.Event{
 		Kind:   orchestrate.EventReviewSkipped,
@@ -1688,42 +1791,21 @@ func TestDashboardRendersPhasePlanWithTotals(t *testing.T) {
 	start := time.Date(2026, 11, 1, 12, 0, 0, 0, time.UTC)
 	clock := start
 	roles := testRoles()
-	plan := []orchestrate.PlanPhase{
-		{
-			Number: 1,
-			Name:   "Phase 1: Storage",
-			Tasks: []orchestrate.PlanTask{
-				{
-					Text:  "Add the table",
-					Done:  true,
-					Usage: orchestrate.Usage{DurationMS: 5 * 60 * 1000, CostUSD: 0.12, HasCost: true},
-				},
-				{
-					Text:  "Docs: schema",
-					Done:  true,
-					Usage: orchestrate.Usage{DurationMS: (5*60 + 2) * 1000, CostUSD: 0.12, HasCost: true},
-				},
-			},
-		},
-		{
-			Number: 2,
-			Name:   "Phase 2: API",
-			Tasks: []orchestrate.PlanTask{
-				{
-					Text:  "Serve the row",
-					Done:  true,
-					Usage: orchestrate.Usage{DurationMS: 5 * 60 * 1000, CostUSD: 0.12, HasCost: true},
-				},
-				{Text: "Read the reader"},
-				{Text: "Add the tests"},
-			},
-		},
-		{
-			Number: 3,
-			Name:   "Phase 3: CLI",
-			Tasks:  []orchestrate.PlanTask{{Text: "Wire the command"}},
-		},
-	}
+	view := viewOf(
+		viewPhase(1, "Phase 1: Storage", runview.PhaseDone, viewUsage(10*time.Minute+2*time.Second, 0.24),
+			doneTask("Add the table", 5*time.Minute, 0.12, true),
+			doneTask("Docs: schema", 5*time.Minute+2*time.Second, 0.12, true),
+		),
+		viewPhase(2, "Phase 2: API", runview.PhaseActive, viewUsage(7*time.Minute, 0.20),
+			doneTask("Serve the row", 5*time.Minute, 0.12, true),
+			openTask("Read the reader"),
+			openTask("Add the tests"),
+		),
+		viewPhase(3, "Phase 3: CLI", runview.PhaseQueued, orchestrate.Usage{},
+			openTask("Wire the command"),
+		),
+	)
+	view.InFlight = viewUsage(2*time.Minute, 0.08)
 	model := newDashModel(DashboardOptions{
 		Catalog:   testCatalog(),
 		Change:    "rate-limit-api",
@@ -1737,7 +1819,6 @@ func TestDashboardRendersPhasePlanWithTotals(t *testing.T) {
 	model.apply(orchestrate.Event{
 		Kind:  orchestrate.EventRunStarted,
 		Phase: 1,
-		Plan:  plan,
 		Roles: roles,
 	})
 	model.apply(orchestrate.Event{
@@ -1748,9 +1829,9 @@ func TestDashboardRendersPhasePlanWithTotals(t *testing.T) {
 		TaskText:  "Read the reader",
 		Round:     1,
 		MaxRounds: 3,
-		Plan:      plan,
 		Roles:     roles,
 	})
+	feedDashboardView(model, view)
 	clock = start.Add(2 * time.Minute)
 	model.apply(orchestrate.Event{
 		Kind:  orchestrate.EventUsage,
@@ -1758,46 +1839,36 @@ func TestDashboardRendersPhasePlanWithTotals(t *testing.T) {
 		Usage: harness.Usage{CostUSD: 0.08, HasCost: true},
 	})
 
-	view := plain(model.render())
-	assert.Contains(t, view, "Phase 1: Storage")
-	assert.Contains(t, view, "(2 tasks complete)")
-	assert.Contains(t, view, "$0.24")
-	assert.Contains(t, view, "10m2s")
-	assert.Contains(t, view, "Phase 2: API")
-	assert.Contains(t, view, "(1/3 tasks)")
-	assert.Contains(t, view, "Read the reader")
-	assert.Contains(t, view, "working")
-	assert.Contains(t, view, "Pipeline (Round 1/3)")
-	assert.Contains(t, view, "$0.08")
-	assert.Contains(t, view, "2m0s")
-	assert.Contains(t, view, "$0.20", "the current phase total adds its finished and running tasks")
-	assert.Contains(t, view, "7m0s")
-	assert.Contains(t, view, "Phase 3: CLI")
-	assert.Contains(t, view, "(1 task)")
+	rendered := plain(model.render())
+	assert.Contains(t, rendered, "Phase 1: Storage")
+	assert.Contains(t, rendered, "(2 tasks complete)")
+	assert.Contains(t, rendered, "$0.24")
+	assert.Contains(t, rendered, "10m2s")
+	assert.Contains(t, rendered, "Phase 2: API")
+	assert.Contains(t, rendered, "(1/3 tasks)")
+	assert.Contains(t, rendered, "Read the reader")
+	assert.Contains(t, rendered, "working")
+	assert.Contains(t, rendered, "Pipeline (Round 1/3)")
+	assert.Contains(t, rendered, "$0.08")
+	assert.Contains(t, rendered, "2m0s")
+	assert.Contains(t, rendered, "$0.20", "the phase total comes from the view")
+	assert.Contains(t, rendered, "7m0s")
+	assert.Contains(t, rendered, "Phase 3: CLI")
+	assert.Contains(t, rendered, "(1 task)")
 }
 
 func TestDashboardPlanShowsSavedTotalsAfterResume(t *testing.T) {
 	t.Parallel()
 	roles := testRoles()
-	plan := []orchestrate.PlanPhase{
-		{
-			Number: 1,
-			Name:   "Phase 1: Storage",
-			Tasks:  []orchestrate.PlanTask{{Text: "Add the table", Done: true}},
-		},
-		{
-			Number: 2,
-			Name:   "Phase 2: API",
-			Tasks: []orchestrate.PlanTask{
-				{
-					Text:  "Serve the row",
-					Done:  true,
-					Usage: orchestrate.Usage{DurationMS: 5 * 60 * 1000, CostUSD: 0.12, HasCost: true},
-				},
-				{Text: "Add the tests"},
-			},
-		},
-	}
+	view := viewOf(
+		viewPhase(1, "Phase 1: Storage", runview.PhaseDone, orchestrate.Usage{},
+			doneTask("Add the table", 0, 0, false),
+		),
+		viewPhase(2, "Phase 2: API", runview.PhaseActive, viewUsage(5*time.Minute, 0.12),
+			doneTask("Serve the row", 5*time.Minute, 0.12, true),
+			openTask("Add the tests"),
+		),
+	)
 	model := newDashModel(DashboardOptions{
 		Catalog:   testCatalog(),
 		Change:    "rate-limit-api",
@@ -1811,43 +1882,30 @@ func TestDashboardPlanShowsSavedTotalsAfterResume(t *testing.T) {
 		Kind:  orchestrate.EventTaskStarted,
 		Phase: 2,
 		Task:  2,
-		Plan:  plan,
 		Roles: roles,
 	})
+	feedDashboardView(model, view)
 
-	view := plain(model.render())
-	assert.Contains(t, view, "Serve the row")
-	assert.Contains(t, view, "✓ complete")
-	assert.Contains(t, view, "$0.12")
-	assert.Contains(t, view, "5m0s", "a resume reads the saved task totals from the plan")
+	rendered := plain(model.render())
+	assert.Contains(t, rendered, "Serve the row")
+	assert.Contains(t, rendered, "✓ complete")
+	assert.Contains(t, rendered, "$0.12")
+	assert.Contains(t, rendered, "5m0s", "a resume reads the saved task totals from the view")
 }
 
 func TestDashboardPlanShowsLandedPhaseTotalsAfterResume(t *testing.T) {
 	t.Parallel()
 	roles := testRoles()
-	plan := []orchestrate.PlanPhase{
-		{
-			Number: 1,
-			Name:   "Phase 1: Storage",
-			Usage:  orchestrate.Usage{DurationMS: 6 * 60 * 1000, CostUSD: 0.35, HasCost: true},
-			Tasks: []orchestrate.PlanTask{
-				{Text: "Add the table", Done: true},
-				{Text: "Docs: schema", Done: true},
-			},
-		},
-		{
-			Number: 2,
-			Name:   "Phase 2: API",
-			Tasks: []orchestrate.PlanTask{
-				{
-					Text:  "Serve the row",
-					Done:  true,
-					Usage: orchestrate.Usage{DurationMS: 4 * 60 * 1000, CostUSD: 0.15, HasCost: true},
-				},
-				{Text: "Add the tests"},
-			},
-		},
-	}
+	view := viewOf(
+		viewPhase(1, "Phase 1: Storage", runview.PhaseDone, viewUsage(6*time.Minute, 0.35),
+			doneTask("Add the table", 0, 0, false),
+			doneTask("Docs: schema", 0, 0, false),
+		),
+		viewPhase(2, "Phase 2: API", runview.PhaseActive, viewUsage(4*time.Minute, 0.15),
+			doneTask("Serve the row", 4*time.Minute, 0.15, true),
+			openTask("Add the tests"),
+		),
+	)
 	model := newDashModel(DashboardOptions{
 		Catalog:   testCatalog(),
 		Change:    "rate-limit-api",
@@ -1861,15 +1919,16 @@ func TestDashboardPlanShowsLandedPhaseTotalsAfterResume(t *testing.T) {
 		Kind:  orchestrate.EventTaskStarted,
 		Phase: 2,
 		Task:  2,
-		Plan:  plan,
 		Roles: roles,
 	})
+	feedDashboardView(model, view)
 
-	view := plain(model.render())
-	assert.Contains(t, view, "Phase 1: Storage")
-	assert.Contains(t, view, "$0.35")
-	assert.Contains(t, view, "6m0s", "a resume shows the landed phase total on the phase line")
+	rendered := plain(model.render())
+	assert.Contains(t, rendered, "Phase 1: Storage")
+	assert.Contains(t, rendered, "$0.35")
+	assert.Contains(t, rendered, "6m0s", "a resume shows the landed phase total on the phase line")
 
+	loadDashboardView(t, model, dashboardView(1, 2, 0.50, true))
 	header := plain(model.renderHeader(120))
 	assert.Contains(t, header, "Cost: $0.50", "run cost includes the landed phase spend")
 }
@@ -1877,19 +1936,17 @@ func TestDashboardPlanShowsLandedPhaseTotalsAfterResume(t *testing.T) {
 func TestDashboardPlanWindowsLongRuns(t *testing.T) {
 	t.Parallel()
 	roles := testRoles()
-	plan := make([]orchestrate.PlanPhase, 0, 10)
+	phases := make([]runview.Phase, 0, 10)
 	for phase := 1; phase <= 10; phase++ {
-		tasks := make([]orchestrate.PlanTask, 0, 12)
+		tasks := make([]runview.Task, 0, 12)
 		for task := 1; task <= 12; task++ {
-			tasks = append(tasks, orchestrate.PlanTask{
-				Text: fmt.Sprintf("Task %d.%d", phase, task),
-			})
+			tasks = append(tasks, openTask(fmt.Sprintf("Task %d.%d", phase, task)))
 		}
-		plan = append(plan, orchestrate.PlanPhase{
-			Number: phase,
-			Name:   fmt.Sprintf("Phase %d", phase),
-			Tasks:  tasks,
-		})
+		state := runview.PhaseQueued
+		if phase == 5 {
+			state = runview.PhaseActive
+		}
+		phases = append(phases, viewPhase(phase, fmt.Sprintf("Phase %d", phase), state, orchestrate.Usage{}, tasks...))
 	}
 	model := newDashModel(DashboardOptions{
 		Catalog:   testCatalog(),
@@ -1904,30 +1961,27 @@ func TestDashboardPlanWindowsLongRuns(t *testing.T) {
 		Kind:  orchestrate.EventTaskStarted,
 		Phase: 5,
 		Task:  10,
-		Plan:  plan,
 		Roles: roles,
 	})
+	feedDashboardView(model, viewOf(phases...))
 
-	view := plain(model.render())
-	assert.Contains(t, view, "↑ 1 earlier phases")
-	assert.Contains(t, view, "↓ 3 later phases")
-	assert.Contains(t, view, "… 4 earlier tasks")
-	assert.NotContains(t, view, "Task 1.1", "phases before the window are hidden")
-	assert.Contains(t, view, "Task 5.12", "the window reaches the end of the current phase")
+	rendered := plain(model.render())
+	assert.Contains(t, rendered, "↑ 1 earlier phases")
+	assert.Contains(t, rendered, "↓ 3 later phases")
+	assert.Contains(t, rendered, "… 4 earlier tasks")
+	assert.NotContains(t, rendered, "Task 1.1", "phases before the window are hidden")
+	assert.Contains(t, rendered, "Task 5.12", "the window reaches the end of the current phase")
 }
 
 func TestDashboardPlanFitsANarrowTerminal(t *testing.T) {
 	t.Parallel()
 	roles := testRoles()
-	plan := []orchestrate.PlanPhase{{
-		Number: 1,
-		Name:   "Phase 1: A phase with a long name",
-		Tasks: []orchestrate.PlanTask{
-			{Text: "A task with a very long description that should be cut before the status"},
-			{Text: "Serve the row"},
-			{Text: "Add the tests"},
-		},
-	}}
+	view := viewOf(viewPhase(
+		1, "Phase 1: A phase with a long name", runview.PhaseActive, orchestrate.Usage{},
+		doneTask("A task with a very long description that should be cut before the status", 0, 0, false),
+		openTask("Serve the row"),
+		openTask("Add the tests"),
+	))
 	model := newDashModel(DashboardOptions{
 		Catalog:   testCatalog(),
 		Change:    "rate-limit-api",
@@ -1941,15 +1995,15 @@ func TestDashboardPlanFitsANarrowTerminal(t *testing.T) {
 		Kind:  orchestrate.EventTaskStarted,
 		Phase: 1,
 		Task:  2,
-		Plan:  plan,
 		Round: 1,
 		Roles: roles,
 	})
+	feedDashboardView(model, view)
 
-	view := plain(model.render())
-	assert.Contains(t, view, "✓ complete")
-	assert.Contains(t, view, "working")
-	for line := range strings.SplitSeq(view, "\n") {
+	rendered := plain(model.render())
+	assert.Contains(t, rendered, "✓ complete")
+	assert.Contains(t, rendered, "working")
+	for line := range strings.SplitSeq(rendered, "\n") {
 		assert.LessOrEqual(t, ansi.StringWidth(line), 100)
 	}
 	for line := range strings.SplitSeq(plain(model.renderPlan(40)), "\n") {
@@ -1962,11 +2016,6 @@ func TestDashboardPlanMarksStoppedTask(t *testing.T) {
 	start := time.Date(2026, 11, 1, 12, 0, 0, 0, time.UTC)
 	clock := start
 	roles := testRoles()
-	plan := []orchestrate.PlanPhase{{
-		Number: 1,
-		Name:   "Phase 1: Storage",
-		Tasks:  []orchestrate.PlanTask{{Text: "Add the table"}},
-	}}
 	model := newDashModel(DashboardOptions{
 		Catalog:   testCatalog(),
 		Change:    "rate-limit-api",
@@ -1980,15 +2029,18 @@ func TestDashboardPlanMarksStoppedTask(t *testing.T) {
 		Kind:  orchestrate.EventTaskStarted,
 		Phase: 1,
 		Task:  1,
-		Plan:  plan,
 		Roles: roles,
 	})
+	feedDashboardView(model, viewOf(viewPhase(
+		1, "Phase 1: Storage", runview.PhaseActive, orchestrate.Usage{},
+		openTask("Add the table"),
+	)))
 	clock = start.Add(90 * time.Second)
 	model.apply(orchestrate.Event{Kind: orchestrate.EventStopped, Detail: "blocked"})
 
-	view := plain(model.render())
-	assert.Contains(t, view, "! stopped")
-	assert.Contains(t, view, "1m30s")
+	rendered := plain(model.render())
+	assert.Contains(t, rendered, "! stopped")
+	assert.Contains(t, rendered, "1m30s")
 }
 
 func TestDashboardActivityShowsKindsAndCollapsesRepeats(t *testing.T) {
@@ -2060,14 +2112,12 @@ func TestWrapInlineStylesCodeAndWraps(t *testing.T) {
 func TestDashboardHeaderCarriesRunTotals(t *testing.T) {
 	t.Parallel()
 	roles := testRoles()
-	plan := []orchestrate.PlanPhase{{
-		Number: 1,
-		Name:   "Phase 1: Storage",
-		Tasks: []orchestrate.PlanTask{
-			{Text: "Add the table", Done: true},
-			{Text: "Serve the row"},
-		},
-	}}
+	view := viewOf(viewPhase(
+		1, "Phase 1: Storage", runview.PhaseActive, orchestrate.Usage{},
+		doneTask("Add the table", 0, 0, false),
+		openTask("Serve the row"),
+	))
+	view.Usage = viewUsage(4*time.Minute, 0.42)
 	model := newDashModel(DashboardOptions{
 		Catalog:   testCatalog(),
 		Change:    "rate-limit-api",
@@ -2081,14 +2131,9 @@ func TestDashboardHeaderCarriesRunTotals(t *testing.T) {
 		Kind:  orchestrate.EventTaskStarted,
 		Phase: 1,
 		Task:  2,
-		Plan:  plan,
 		Roles: roles,
 	})
-	model.apply(orchestrate.Event{
-		Kind:  orchestrate.EventUsage,
-		Agent: 0,
-		Usage: harness.Usage{CostUSD: 0.42, HasCost: true},
-	})
+	loadDashboardView(t, model, view)
 
 	lines := strings.Split(plain(model.renderHeader(120)), "\n")
 	require.Len(t, lines, 2, "a planned run keeps the HUD on one line plus the divider")
@@ -2098,18 +2143,107 @@ func TestDashboardHeaderCarriesRunTotals(t *testing.T) {
 	assert.Contains(t, lines[0], "⏱")
 }
 
+func TestDashboardCoalescesViewLoads(t *testing.T) {
+	t.Parallel()
+	model := newDashModel(DashboardOptions{
+		Catalog:   testCatalog(),
+		Change:    "rate-limit-api",
+		Profile:   "careful",
+		Roles:     testRoles(),
+		MaxRounds: 3,
+		Now:       time.Now,
+	})
+	model.width = 120
+
+	release := make(chan struct{})
+	loads := 0
+	views := []*runview.View{
+		dashboardView(1, 3, 0.10, true),
+		dashboardView(2, 3, 0.20, true),
+	}
+	model.opts.LoadView = func(string) (*runview.View, error) {
+		loads++
+		if loads == 1 {
+			<-release
+		}
+		return views[loads-1], nil
+	}
+
+	state := eventMsg{event: orchestrate.Event{Kind: orchestrate.EventState, RunID: "run-1"}}
+	_, first := model.Update(state)
+	require.NotNil(t, first, "the first save starts a load")
+	_, cmd := model.Update(state)
+	require.Nil(t, cmd, "a trigger during a load is only remembered")
+	_, cmd = model.Update(state)
+	require.Nil(t, cmd)
+
+	close(release)
+	_, cmd = model.Update(first())
+	require.NotNil(t, cmd, "a stale trigger starts exactly one follow-up load")
+	_, cmd = model.Update(cmd())
+	require.Nil(t, cmd)
+
+	assert.Equal(t, 2, loads, "a burst of saves costs one load in flight and one queued")
+	require.NotNil(t, model.runView)
+	assert.Equal(t, 2, model.runView.TasksDone, "the last view wins")
+}
+
+func TestDashboardViewLoadFailureKeepsPreviousView(t *testing.T) {
+	t.Parallel()
+	model := newDashModel(DashboardOptions{
+		Catalog:   testCatalog(),
+		Change:    "rate-limit-api",
+		Profile:   "careful",
+		Roles:     testRoles(),
+		MaxRounds: 3,
+		Now:       time.Now,
+	})
+	model.width = 120
+	loadDashboardView(t, model, dashboardView(1, 2, 0.42, true))
+	before := len(model.logs)
+
+	model.opts.LoadView = func(string) (*runview.View, error) {
+		return nil, errors.New("state is unreadable")
+	}
+	_, cmd := model.Update(eventMsg{event: orchestrate.Event{Kind: orchestrate.EventState, RunID: "run-1"}})
+	require.NotNil(t, cmd)
+	_, cmd = model.Update(cmd())
+	require.Nil(t, cmd)
+
+	header := plain(model.renderHeader(120))
+	assert.Contains(t, header, "Tasks: 1/2", "a failed load keeps the previous counts")
+	assert.Contains(t, header, "Cost: $0.42", "a failed load keeps the previous spend")
+	require.Len(t, model.logs, before+1, "a failed load adds one activity line")
+	assert.Contains(t, model.logs[len(model.logs)-1].text, "run view: state is unreadable")
+}
+
+func TestDashboardHeaderShowsUnknownViewCost(t *testing.T) {
+	t.Parallel()
+	model := newDashModel(DashboardOptions{
+		Catalog:   testCatalog(),
+		Change:    "rate-limit-api",
+		Profile:   "careful",
+		Roles:     testRoles(),
+		MaxRounds: 3,
+		Now:       time.Now,
+	})
+	model.width = 120
+	loadDashboardView(t, model, dashboardView(0, 3, 0, false))
+
+	header := plain(model.renderHeader(120))
+	assert.Contains(t, header, "Tasks: 0/3")
+	assert.Contains(t, header, "Cost: $—")
+}
+
 func TestDashboardPlanAlignsStatusColumn(t *testing.T) {
 	t.Parallel()
 	roles := testRoles()
-	plan := []orchestrate.PlanPhase{{
-		Number: 1,
-		Name:   "Phase 1: Storage",
-		Tasks: []orchestrate.PlanTask{
-			{Text: "Add the rate_limits table", Done: true},
-			{Text: "Serve the row"},
-			{Text: "Add the tests"},
-		},
-	}}
+	view := viewOf(viewPhase(
+		1, "Phase 1: Storage", runview.PhaseActive, orchestrate.Usage{},
+		doneTask("Add the rate_limits table", 0, 0, false),
+		openTask("Serve the row"),
+		openTask("Add the tests"),
+	))
 	model := newDashModel(DashboardOptions{
 		Catalog:   testCatalog(),
 		Change:    "rate-limit-api",
@@ -2122,9 +2256,9 @@ func TestDashboardPlanAlignsStatusColumn(t *testing.T) {
 		Kind:  orchestrate.EventTaskStarted,
 		Phase: 1,
 		Task:  2,
-		Plan:  plan,
 		Roles: roles,
 	})
+	feedDashboardView(model, view)
 
 	lines := strings.Split(plain(model.renderPlan(100)), "\n")
 	complete := statusColumn(t, lines, "✓ complete")
@@ -2146,14 +2280,86 @@ func statusColumn(t *testing.T, lines []string, status string) int {
 	return 0
 }
 
+func TestDashboardPlanMarksPhasesFromViewState(t *testing.T) {
+	t.Parallel()
+	roles := testRoles()
+	view := viewOf(
+		viewPhase(1, "Phase 1: Storage", runview.PhaseDone, orchestrate.Usage{},
+			doneTask("Add the table", 0, 0, false),
+		),
+		viewPhase(2, "Phase 2: Store", runview.PhaseActive, orchestrate.Usage{},
+			openTask("Add the store"),
+		),
+		viewPhase(3, "Phase 3: Export", runview.PhaseDone, orchestrate.Usage{},
+			doneTask("Add the export", 0, 0, false),
+		),
+	)
+	model := newDashModel(DashboardOptions{
+		Catalog:   testCatalog(),
+		Change:    "rate-limit-api",
+		Profile:   "careful",
+		Roles:     roles,
+		MaxRounds: 3,
+		Now:       time.Now,
+	})
+	// The latest event names phase 2, but phase 3 finished first in the group.
+	model.apply(orchestrate.Event{Kind: orchestrate.EventTaskStarted, Phase: 2, Task: 1})
+	feedDashboardView(model, view)
+
+	lines := strings.Split(plain(model.renderPlan(100)), "\n")
+	rendered := strings.Join(lines, "\n")
+	assert.Contains(t, dashboardLine(rendered, "Phase 3: Export"), "✓",
+		"a done phase wins even when a later event names an earlier phase")
+	assert.Contains(t, dashboardLine(rendered, "Phase 2: Store"), "▸")
+	assert.NotContains(t, dashboardLine(rendered, "Phase 2: Store"), "✓",
+		"an active phase stays open in the view's state")
+	assert.Contains(t, dashboardLine(rendered, "Phase 1: Storage"), "✓")
+}
+
+func TestDashboardAgreesWithRunView(t *testing.T) {
+	t.Parallel()
+	view := fixtureView(t)
+	require.Equal(t, 3, view.TasksDone)
+	require.Equal(t, 6, view.TasksTotal)
+	require.True(t, view.Usage.HasCost)
+
+	model := newDashModel(DashboardOptions{
+		Catalog:   testCatalog(),
+		Change:    "parallel-change",
+		Profile:   "careful",
+		Roles:     testRoles(),
+		MaxRounds: 3,
+		Now:       time.Now,
+	})
+	model.width = 120
+	model.height = 40
+	model.apply(orchestrate.Event{
+		Kind:  orchestrate.EventTaskStarted,
+		Phase: view.Position.Phase,
+		Task:  view.Position.Task,
+	})
+	feedDashboardView(model, view)
+
+	rendered := plain(model.render())
+	header := plain(model.renderHeader(120))
+	assert.Contains(t, header, fmt.Sprintf("Tasks: %d/%d", view.TasksDone, view.TasksTotal))
+	assert.Contains(t, header, "Cost: "+formatPlanCost(view.Usage.CostUSD))
+
+	phase2 := dashboardLine(rendered, "Phase 2: Store")
+	assert.Contains(t, phase2, formatPlanCost(view.Phases[1].Usage.CostUSD))
+	assert.Contains(t, phase2, formatPlanDuration(
+		time.Duration(view.Phases[1].Usage.DurationMS)*time.Millisecond,
+	))
+	assert.Contains(t, dashboardLine(rendered, "Phase 1: Setup"), "✓")
+	assert.Contains(t, dashboardLine(rendered, "Phase 2: Store"), "▸")
+	phase3 := dashboardLine(rendered, "Phase 3: API")
+	assert.Contains(t, phase3, "(1 task)")
+	assert.NotContains(t, phase3, "✓", "a queued phase stays untouched")
+}
+
 func TestDashboardPipelineShowsReviewerLoopback(t *testing.T) {
 	t.Parallel()
 	roles := testRoles()
-	plan := []orchestrate.PlanPhase{{
-		Number: 1,
-		Name:   "Phase 1: Storage",
-		Tasks:  []orchestrate.PlanTask{{Text: "Add the table"}},
-	}}
 	model := newDashModel(DashboardOptions{
 		Catalog:   testCatalog(),
 		Change:    "rate-limit-api",
@@ -2167,9 +2373,12 @@ func TestDashboardPipelineShowsReviewerLoopback(t *testing.T) {
 		Kind:  orchestrate.EventTaskStarted,
 		Phase: 1,
 		Task:  1,
-		Plan:  plan,
 		Round: 1,
 	})
+	feedDashboardView(model, viewOf(viewPhase(
+		1, "Phase 1: Storage", runview.PhaseActive, orchestrate.Usage{},
+		openTask("Add the table"),
+	)))
 	model.apply(orchestrate.Event{Kind: orchestrate.EventWorkerStarted, Agent: 0})
 	model.apply(orchestrate.Event{Kind: orchestrate.EventWorkerDone, Agent: 0})
 	model.apply(orchestrate.Event{Kind: orchestrate.EventVerifyStarted})
@@ -2267,16 +2476,6 @@ func TestDashboardFocusModeRendersSummaryMinimapAndInspector(t *testing.T) {
 	t.Parallel()
 	start := time.Date(2026, 11, 1, 12, 0, 0, 0, time.UTC)
 	roles := testRoles()
-	plan := []orchestrate.PlanPhase{
-		{
-			Number: 1,
-			Name:   "Phase 1: Storage",
-			Tasks: []orchestrate.PlanTask{
-				{Text: "Add the rate_limits table"},
-				{Text: "Serve the row"},
-			},
-		},
-	}
 	model := newDashModel(DashboardOptions{
 		Catalog:   testCatalog(),
 		Change:    "rate-limit-api",
@@ -2290,7 +2489,6 @@ func TestDashboardFocusModeRendersSummaryMinimapAndInspector(t *testing.T) {
 	model.apply(orchestrate.Event{
 		Kind:  orchestrate.EventRunStarted,
 		Phase: 1,
-		Plan:  plan,
 	})
 	model.apply(orchestrate.Event{
 		Kind:      orchestrate.EventTaskStarted,
@@ -2300,6 +2498,11 @@ func TestDashboardFocusModeRendersSummaryMinimapAndInspector(t *testing.T) {
 		TaskText:  "Add the rate_limits table",
 		Round:     1,
 	})
+	feedDashboardView(model, viewOf(viewPhase(
+		1, "Phase 1: Storage", runview.PhaseActive, orchestrate.Usage{},
+		openTask("Add the rate_limits table"),
+		openTask("Serve the row"),
+	)))
 	model.apply(orchestrate.Event{
 		Kind:      orchestrate.EventWorkerStarted,
 		At:        start,
@@ -2405,15 +2608,12 @@ func compactTestModel(width, height int) *dashModel {
 	model.apply(orchestrate.Event{
 		Kind:  orchestrate.EventRunStarted,
 		Phase: 1,
-		Plan: []orchestrate.PlanPhase{{
-			Number: 1,
-			Name:   "Phase 1: Storage",
-			Tasks: []orchestrate.PlanTask{
-				{Text: "Add the rate_limits table"},
-				{Text: "Serve the row"},
-			},
-		}},
 	})
+	feedDashboardView(model, viewOf(viewPhase(
+		1, "Phase 1: Storage", runview.PhaseActive, orchestrate.Usage{},
+		openTask("Add the rate_limits table"),
+		openTask("Serve the row"),
+	)))
 	model.apply(orchestrate.Event{
 		Kind:      orchestrate.EventTaskStarted,
 		Phase:     1,

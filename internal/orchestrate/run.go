@@ -320,8 +320,9 @@ type runner struct {
 	display     herdr.Display
 	prompts     promptSet
 
-	// plan is the TODO as the runner last saw it, attached to every event.
-	plan []PlanPhase
+	// phaseNames maps each design phase to its display name for Herdr events.
+	// The run view owns the progress and spend a dashboard renders.
+	phaseNames map[int]string
 
 	// seq is the sequential run's lane. A parallel run creates one lane per
 	// phase at the point where the design marks a group.
@@ -493,7 +494,7 @@ func (r *runner) setup(repo *gitx.Repo, resume bool) error {
 		return err
 	}
 	_ = ch
-	r.setPlan(todo)
+	r.setPhaseNames(todo)
 	if !resume {
 		phase, index, ok := firstOpen(todo)
 		if !ok {
@@ -905,7 +906,7 @@ func (r *runner) loop(ctx context.Context) error {
 		if err != nil {
 			return err
 		}
-		r.setPlan(todo)
+		r.setPhaseNames(todo)
 		phase, ok := phaseByNumber(todo, r.run.Phase)
 		if !ok {
 			return r.complete(ctx)
@@ -1197,26 +1198,37 @@ func (r *runner) stopContext(ctx context.Context) error {
 	return r.stop("canceled")
 }
 
-// save persists the run.
+// save persists the run. A display reloads the run view after a successful
+// save, so the trigger is sent once r.mu is released.
 func (r *runner) save() error {
 	r.mu.Lock()
-	defer r.mu.Unlock()
 	if r.seq != nil {
 		r.seq.snapshotInFlight()
 	}
-	return r.runs.Save(r.run)
+	err := r.runs.Save(r.run)
+	r.mu.Unlock()
+	if err == nil {
+		r.observe(EventState, nil)
+	}
+	return err
 }
 
-// saveLane copies a group lane's state into the run record and saves it.
+// saveLane copies a group lane's state into the run record and saves it. It
+// sends the state trigger after releasing r.mu, like save.
 func (r *runner) saveLane(l *lane) error {
 	l.snapshotInFlight()
 	r.mu.Lock()
-	defer r.mu.Unlock()
 	if r.run.Group == nil || l.groupIndex < 0 || l.groupIndex >= len(r.run.Group.Lanes) {
+		r.mu.Unlock()
 		return errors.New("save lane: run has no group lane to save")
 	}
 	r.run.Group.Lanes[l.groupIndex] = cloneLaneState(*l.state)
-	return r.runs.Save(r.run)
+	err := r.runs.Save(r.run)
+	r.mu.Unlock()
+	if err == nil {
+		r.observe(EventState, nil)
+	}
+	return err
 }
 
 // halted reports whether any lane asked the run to stop.
@@ -1269,7 +1281,6 @@ func (r *runner) observe(kind EventKind, mutate func(*Event)) {
 		TaskText:  r.run.TaskText,
 		Round:     r.run.Round,
 		MaxRounds: r.roles.MaxRounds,
-		Plan:      r.plan,
 	}
 	if mutate != nil {
 		mutate(&event)
@@ -1293,7 +1304,7 @@ func (r *runner) event() herdr.Event {
 		Run:       r.run.ID,
 		Mode:      r.run.Profile,
 		Phase:     r.run.Phase,
-		PhaseName: planPhaseName(r.plan, r.run.Phase),
+		PhaseName: r.phaseName(r.run.Phase),
 		Task:      r.run.Task,
 		TaskText:  r.run.TaskText,
 		Round:     r.run.Round,

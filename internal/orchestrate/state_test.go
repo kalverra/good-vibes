@@ -470,3 +470,15 @@ func TestMissingRunsFolderIsEmpty(t *testing.T) {
 	require.ErrorIs(t, err, orchestrate.ErrNoRun)
 	assert.Nil(t, runs)
 }
+
+func TestLaneApprovedSkipsLandedLanes(t *testing.T) {
+	t.Parallel()
+	run := &orchestrate.Run{Group: &orchestrate.GroupState{Landed: 1, Lanes: []orchestrate.LaneState{
+		{Checkpoints: []orchestrate.Checkpoint{{Task: 1}}},
+		{Checkpoints: []orchestrate.Checkpoint{{Task: 2}}},
+	}}}
+	approved := run.LaneApproved()
+	assert.NotContains(t, approved, 1, "a landed lane already ticked the run design")
+	assert.Contains(t, approved, 2)
+	assert.Empty(t, (&orchestrate.Run{}).LaneApproved())
+}

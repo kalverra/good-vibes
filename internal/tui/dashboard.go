@@ -15,6 +15,7 @@ import (
 
 	"github.com/kalverra/good-vibes/internal/harness"
 	"github.com/kalverra/good-vibes/internal/orchestrate"
+	"github.com/kalverra/good-vibes/internal/runview"
 )
 
 // stage is one step of the task pipeline.
@@ -60,6 +61,8 @@ type DashboardOptions struct {
 	// OpenSession builds the command that opens a harness UI on an agent's
 	// conversation. Nil disables the attach key.
 	OpenSession func(harnessName string, req harness.Request) (harness.Command, error)
+	// LoadView reloads the run view after a save. Nil disables the view.
+	LoadView func(runID string) (*runview.View, error)
 }
 
 // Dashboard is the live Bubble Tea run view. It also answers phase role
@@ -154,6 +157,13 @@ type eventMsg struct {
 	event orchestrate.Event
 }
 
+// viewMsg carries one run view load back from the command goroutine.
+type viewMsg struct {
+	runID string
+	view  *runview.View
+	err   error
+}
+
 // phasePickMsg asks the model to show the role form.
 type phasePickMsg struct {
 	request  orchestrate.RoleRequest
@@ -210,34 +220,6 @@ type activityLine struct {
 	kind  harness.NoteKind
 	text  string
 	count int
-}
-
-// taskKey identifies one task in the plan.
-type taskKey struct {
-	phase int
-	task  int
-}
-
-// taskStat is the live or finished clock and spend for one task.
-type taskStat struct {
-	started  time.Time
-	duration time.Duration
-	usage    orchestrate.Usage
-	done     bool
-}
-
-// laneRow is one running lane's live position in a parallel group. Events from
-// a group lane carry the lane number and its own phase and task.
-type laneRow struct {
-	phase     int
-	phaseName string
-	task      int
-	taskText  string
-	round     int
-	maxRounds int
-	// verifyFails counts gate failures in a row; maxVerifyFails is their limit.
-	verifyFails    int
-	maxVerifyFails int
 }
 
 // inspectorLogLimit bounds each inspector buffer. Oldest entries are dropped
@@ -351,15 +333,21 @@ type dashModel struct {
 	// inside it before rendering.
 	worktree string
 
-	// plan is the change's TODO, and taskStats holds live or saved totals for
-	// the tasks the frame has seen.
-	plan      []orchestrate.PlanPhase
-	taskStats map[taskKey]*taskStat
+	// runView is the newest run view, loaded after a save. viewLoading keeps
+	// one load in flight; viewStale remembers a trigger that arrived during
+	// that load so one follow-up load catches it.
+	runView     *runview.View
+	viewLoading bool
+	viewStale   bool
+
+	// taskClock is the current task's turn timer. It starts on task-started,
+	// freezes on approval or stop, and shows only on the current task row. It
+	// is not saved; finished task time comes from the run view.
+	taskClock        time.Time
+	taskClockStopped time.Time
 
 	roles  orchestrate.Roles
 	agents []agentCard
-	// lanes holds one row per running parallel lane, keyed by lane number.
-	lanes map[int]*laneRow
 
 	// view is the layout mode, focusedAgent is the inspected agent's slot, and
 	// autoFollow points the inspector at whichever agent is working.
@@ -400,9 +388,7 @@ func newDashModel(opts DashboardOptions) *dashModel {
 		change:     opts.Change,
 		profile:    profile,
 		maxRounds:  opts.MaxRounds,
-		taskStats:  make(map[taskKey]*taskStat),
 		inspectors: make(map[int]*agentInspector),
-		lanes:      make(map[int]*laneRow),
 		autoFollow: true,
 		passing:    -1,
 		started:    opts.Now(),
@@ -451,7 +437,12 @@ func (m *dashModel) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 			m.cancelForm()
 		}
 		m.apply(typed.event)
+		if typed.event.Kind == orchestrate.EventState {
+			return m, m.requestView(typed.event.RunID)
+		}
 		return m, nil
+	case viewMsg:
+		return m, m.applyView(typed)
 	case holdMsg:
 		if m.finished || m.stopped {
 			m.holding = true
@@ -492,6 +483,49 @@ func (m *dashModel) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		m.openPick(msg)
 	}
 	return m, nil
+}
+
+// requestView starts a run view load unless one is already in flight. A
+// trigger during a load marks the view stale so one follow-up load catches it.
+func (m *dashModel) requestView(runID string) tea.Cmd {
+	if m.opts.LoadView == nil {
+		return nil
+	}
+	if m.viewLoading {
+		m.viewStale = true
+		return nil
+	}
+	return m.loadView(runID)
+}
+
+// loadView runs one view load in Bubble Tea's command goroutine.
+func (m *dashModel) loadView(runID string) tea.Cmd {
+	m.viewLoading = true
+	m.viewStale = false
+	load := m.opts.LoadView
+	return func() tea.Msg {
+		view, err := load(runID)
+		return viewMsg{runID: runID, view: view, err: err}
+	}
+}
+
+// applyView stores a loaded view and starts the follow-up load a stale trigger
+// asked for. A failed load keeps the previous view and leaves the next trigger
+// to retry.
+func (m *dashModel) applyView(msg viewMsg) tea.Cmd {
+	m.viewLoading = false
+	if msg.err != nil {
+		m.viewStale = false
+		m.pushNote("gv", harness.NotePlain, "run view: "+msg.err.Error())
+		return nil
+	}
+	if msg.view != nil {
+		m.runView = msg.view
+	}
+	if m.viewStale {
+		return m.loadView(msg.runID)
+	}
+	return nil
 }
 
 // handleKey applies one dashboard key. It returns a command when the key hands

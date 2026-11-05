@@ -12,7 +12,6 @@ import (
 // apply folds one event into the model.
 func (m *dashModel) apply(event orchestrate.Event) {
 	m.applyPosition(event)
-	m.applyLane(event)
 	m.touchAgentEvent(event)
 	switch event.Kind {
 	case orchestrate.EventRunStarted, orchestrate.EventRoles, orchestrate.EventPhaseStarted:
@@ -38,46 +37,6 @@ func (m *dashModel) apply(event orchestrate.Event) {
 			m.setDoing(event.Agent, event.Log)
 			m.recordInspectorLog(event)
 		}
-	}
-}
-
-// applyLane keeps one row per running parallel lane. A lane's handoff done
-// event retires its row; a stopped run clears every row.
-func (m *dashModel) applyLane(event orchestrate.Event) {
-	if event.Lane == 0 {
-		return
-	}
-	if event.Kind == orchestrate.EventHandoffDone {
-		delete(m.lanes, event.Lane)
-		return
-	}
-	row := m.lanes[event.Lane]
-	if row == nil {
-		row = &laneRow{}
-		m.lanes[event.Lane] = row
-	}
-	if event.Phase != 0 {
-		row.phase = event.Phase
-	}
-	if event.PhaseName != "" {
-		row.phaseName = event.PhaseName
-	}
-	if event.Task != 0 {
-		row.task = event.Task
-	}
-	if event.TaskText != "" {
-		row.taskText = event.TaskText
-	}
-	if event.Round != 0 {
-		row.round = event.Round
-	}
-	if event.MaxRounds != 0 {
-		row.maxRounds = event.MaxRounds
-	}
-	// A passing gate sends zero, which clears the count.
-	row.verifyFails = event.VerifyFails
-	if event.MaxVerifyFails != 0 {
-		row.maxVerifyFails = event.MaxVerifyFails
 	}
 }
 
@@ -154,9 +113,6 @@ func (m *dashModel) applyPosition(event orchestrate.Event) {
 	if event.MaxVerifyFails != 0 {
 		m.maxVerifyFails = event.MaxVerifyFails
 	}
-	if event.Plan != nil {
-		m.plan = event.Plan
-	}
 	if event.Kind == orchestrate.EventRunStarted && event.Detail != "" {
 		m.worktree = event.Detail
 	}
@@ -184,14 +140,13 @@ func (m *dashModel) applyLineup(event orchestrate.Event) {
 func (m *dashModel) applyTask(event orchestrate.Event) {
 	switch event.Kind {
 	case orchestrate.EventTaskStarted:
-		m.beginTaskStat()
+		m.startTaskClock()
 		m.resetAgents()
 		m.stage = stageWorker
 		m.verify = ""
 		m.changesRequested = false
 		m.passing = -1
 	case orchestrate.EventWorkerStarted:
-		m.ensureTaskStat()
 		m.setAgent(event.Agent, orchestrate.AgentWorking, event.Detail)
 		m.stage = stageWorker
 		m.passing = -1
@@ -199,21 +154,19 @@ func (m *dashModel) applyTask(event orchestrate.Event) {
 		m.setAgent(event.Agent, orchestrate.AgentPassed, event.Detail)
 		m.startPassing(0)
 	case orchestrate.EventVerifyStarted:
-		m.ensureTaskStat()
 		m.stage = stageVerify
 		m.verify = "running"
 		m.startPassing(0)
 	case orchestrate.EventVerifyDone:
 		m.applyVerify(event)
 	case orchestrate.EventReviewStarted:
-		m.ensureTaskStat()
 		m.setAgent(event.Agent, orchestrate.AgentWorking, event.Detail)
 		m.stage = stageReview
 		m.startPassing(1)
 	case orchestrate.EventReviewDone:
 		m.applyReview(event)
 	case orchestrate.EventApproved:
-		m.finishTaskStat()
+		m.stopTaskClock()
 		m.stage = stageApproved
 		m.changesRequested = false
 		m.resetAgentsToPassed()
@@ -269,7 +222,6 @@ func (m *dashModel) applyReview(event orchestrate.Event) {
 // held only tests and docs. It still moves the pipeline past review, so the
 // skip is visible instead of looking like a stall.
 func (m *dashModel) applyReviewSkip(event orchestrate.Event) {
-	m.ensureTaskStat()
 	m.skippedReviews++
 	m.stage = stageApproved
 	m.startPassing(2)
@@ -362,10 +314,10 @@ func (m *dashModel) applySession(event orchestrate.Event) {
 	}
 }
 
-// applyUsage adds one token and cost delta to an agent's totals.
+// applyUsage adds one token and cost delta to an agent's totals. Task spend
+// and time come from the run view, so a usage delta only moves the live card.
 func (m *dashModel) applyUsage(event orchestrate.Event) {
 	usage := event.Usage
-	m.addTaskUsage(usage)
 	for i := range m.agents {
 		if m.agents[i].index != event.Agent {
 			continue
@@ -387,16 +339,14 @@ func (m *dashModel) applyFinish(event orchestrate.Event) {
 		m.stopped = true
 		m.finished = true
 		m.stopReason = event.Detail
-		m.pauseTaskStat()
+		m.stopTaskClock()
 		m.stage = stageFailed
 		m.passing = -1
-		clear(m.lanes)
 		m.pushLog("gv", "stopped · "+event.Detail)
 	case orchestrate.EventDone:
 		m.finished = true
 		m.stage = stageApproved
 		m.passing = -1
-		clear(m.lanes)
 		m.pushLog("gv", "run complete")
 	}
 }
@@ -451,68 +401,32 @@ func (m *dashModel) setFindings(index, blockers, nits int, detail string) {
 	}
 }
 
-// beginTaskStat starts the clock for a new task.
-func (m *dashModel) beginTaskStat() {
-	if m.phase == 0 || m.task == 0 {
-		return
-	}
-	m.taskStats[taskKey{m.phase, m.task}] = &taskStat{started: m.now()}
+// startTaskClock starts the current task's turn timer.
+func (m *dashModel) startTaskClock() {
+	m.taskClock = m.now()
+	m.taskClockStopped = time.Time{}
 }
 
-// ensureTaskStat returns the current task's stat, creating it when an older
-// caller skipped EventTaskStarted.
-func (m *dashModel) ensureTaskStat() *taskStat {
-	if m.phase == 0 || m.task == 0 {
-		return nil
+// stopTaskClock freezes the current task's turn timer. It leaves an already
+// frozen clock alone, so the first stop wins.
+func (m *dashModel) stopTaskClock() {
+	if m.taskClock.IsZero() || !m.taskClockStopped.IsZero() {
+		return
 	}
-	key := taskKey{m.phase, m.task}
-	stat, ok := m.taskStats[key]
-	if !ok {
-		stat = &taskStat{started: m.now()}
-		m.taskStats[key] = stat
-	}
-	return stat
+	m.taskClockStopped = m.now()
 }
 
-// addTaskUsage adds a spend delta to the current task.
-func (m *dashModel) addTaskUsage(usage harness.Usage) {
-	stat := m.ensureTaskStat()
-	if stat == nil || stat.done {
-		return
+// taskElapsed returns the current task's turn time, using the frozen end of a
+// stopped or approved task.
+func (m *dashModel) taskElapsed() (time.Duration, bool) {
+	if m.taskClock.IsZero() {
+		return 0, false
 	}
-	stat.usage.Record("", usage)
-}
-
-// finishTaskStat stops the clock and marks the current task final.
-func (m *dashModel) finishTaskStat() {
-	if m.phase == 0 || m.task == 0 {
-		return
+	end := m.now()
+	if !m.taskClockStopped.IsZero() {
+		end = m.taskClockStopped
 	}
-	key := taskKey{m.phase, m.task}
-	stat, ok := m.taskStats[key]
-	if !ok {
-		stat = &taskStat{}
-		m.taskStats[key] = stat
-	}
-	if !stat.started.IsZero() {
-		stat.duration += max(m.now().Sub(stat.started), 0)
-	}
-	stat.started = time.Time{}
-	stat.done = true
-}
-
-// pauseTaskStat stops the clock without marking the current task done. A
-// stopped run keeps the time it spent on the task.
-func (m *dashModel) pauseTaskStat() {
-	if m.phase == 0 || m.task == 0 {
-		return
-	}
-	stat, ok := m.taskStats[taskKey{m.phase, m.task}]
-	if !ok || stat.done || stat.started.IsZero() {
-		return
-	}
-	stat.duration += max(m.now().Sub(stat.started), 0)
-	stat.started = time.Time{}
+	return max(end.Sub(m.taskClock), 0), true
 }
 
 // resetAgents returns every card to idle.

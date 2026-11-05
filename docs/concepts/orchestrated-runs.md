@@ -365,14 +365,18 @@ line `Run details are in the good-vibes panel.` When running on a terminal, `aut
 
 `--ui` overrides the setting for one run. The dashboard has two layouts. Overview Mode is the default. Its top line is a
 HUD: the change and, when one is selected, the profile on the left, then the run's task count, total spend, and elapsed
-time on the right. Below it is the run plan. Finished phases fold to one line with their task count, spend, and time.
-The current phase opens into its tasks, and later phases stay one line each. Task statuses sit in one right-aligned
-column, and a long task wraps under its text. Backticked paths and types in task text render as code spans. A completed
-task keeps the time and spend saved with its checkpoint, so a resumed run shows the same totals. A phase line totals the
-tasks under it. Cost shows `$—` when no harness reported it. A long phase or a long run shows a window around the
-current position instead of pushing the rest of the frame away. In a parallel group, one row per running lane sits under
-the plan, with that lane's phase, task, and round. When the gate has failed in a row, the row also shows `verify N/M`,
-where `M` is the configured failure budget. Watch renders the same count beside its round line.
+time on the right. Below it is the run plan. The dashboard renders the HUD, phase state, task done state, and spend from
+the same run view as `status` and `watch`, reloaded after each save, so its counts and totals agree with
+`status --json`. Before the first save arrives it falls back to the latest event's position.
+
+Finished phases fold to one line with their task count, spend, and time. The current phase opens into its tasks, and
+later phases stay one line each. Task statuses sit in one right-aligned column, and a long task wraps under its text.
+Backticked paths and types in task text render as code spans. A completed task keeps the time and spend saved with its
+checkpoint, so a resumed run shows the same totals. A phase line shows the view's phase total. Cost shows `$—` when no
+harness reported it. A long phase or a long run shows a window around the current position instead of pushing the rest
+of the frame away. In a parallel group, one row per running lane sits under the plan, with that lane's phase, task, and
+round. When the gate has failed in a row, the row also shows `verify N/M`, where `M` is the configured failure budget.
+Watch renders the same count beside its round line.
 
 The worker → verify → reviewers → gate → approved pipeline sits under the active task, with its round in the label. When
 a reviewer asks for changes, the connectors flip to `◀──`, the worker card names the fix round, and the gate shows
@@ -490,8 +494,8 @@ window is cleared when the work checkpoints, so a live number never counts a tur
 the window, so a person can see what the unfinished task already spent before resuming.
 
 The final checkpoint of a phase also carries the worker handoff turn's active time, cost, and tokens, because the
-handoff folds into that snapshot. The dashboard plan reads task rows from their own task checkpoints, and a sequential
-phase's last task also includes its handoff.
+handoff folds into that snapshot. The dashboard reads task rows and phase totals from the same run view as `status` and
+`watch`, so a sequential phase's last task also includes its handoff.
 
 The `final` checkpoint is not a task: `--per task` and `--per phase` write it as its own commit,
 `Final gate fixes for <slug>`, and `--per squash` folds it into the single commit. A run that stopped inside the gate

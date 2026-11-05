@@ -308,7 +308,6 @@ func (r *runner) integrateGroup(
 
 		totals := l.closeWindow()
 		_ = os.Remove(filepath.Join(l.r.runs.Dir(l.runID()), l.feedbackName()))
-		l.r.refreshPlan(design.Body)
 		if err := r.save(); err != nil {
 			return Usage{}, err
 		}

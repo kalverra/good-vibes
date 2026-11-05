@@ -3159,20 +3159,16 @@ func TestRunEmitsObserverEvents(t *testing.T) {
 			sessions = append(sessions, event)
 		case orchestrate.EventApproved:
 			approvals = append(approvals, event)
-		case orchestrate.EventRunStarted:
-			require.Len(t, event.Plan, 2, "the run starts with the whole plan")
-			assert.Equal(t, "Phase 1: Storage", event.Plan[0].Name)
 		}
 	}
 	require.NotEmpty(t, approvals)
-	require.Len(t, approvals[0].Plan, 2)
-	assert.True(t, approvals[0].Plan[0].Tasks[0].Done, "an approval carries the ticked task")
 	require.NotEmpty(t, sessions, "a finished turn publishes its session")
 	assert.Equal(t, "worker-session", sessions[0].Session)
 	assert.Equal(t, 0, sessions[0].Agent)
 	require.NotEmpty(t, sessions[0].Dir)
 	for _, kind := range []orchestrate.EventKind{
 		orchestrate.EventRunStarted,
+		orchestrate.EventState,
 		orchestrate.EventPhaseStarted,
 		orchestrate.EventTaskStarted,
 		orchestrate.EventWorkerStarted,
@@ -3189,6 +3185,52 @@ func TestRunEmitsObserverEvents(t *testing.T) {
 	} {
 		assert.True(t, seen[kind], "missing event %s", kind)
 	}
+}
+
+func TestRunEmitsStateForSequentialAndLaneSaves(t *testing.T) {
+	t.Parallel()
+	dir, cfg := newRunProjectWithDesign(t, runSequentialThenParallelDesign)
+	cfg.Implement.Teams = 2
+	fake := &fakeHarness{skipWorkWrite: true, onWorker: func(_ *fakeHarness, req harness.Request) error {
+		return laneWork(req)
+	}}
+	observer := &recordingObserver{}
+	out := &syncBuffer{}
+
+	run, err := orchestrate.Start(context.Background(), orchestrate.Options{
+		ProjectDir: dir,
+		Config:     cfg,
+		Slug:       runSlug,
+		Mode:       "careful",
+		Observer:   observer,
+		Harness: func(string, harness.Options) (harness.Adapter, error) {
+			return fake, nil
+		},
+		Now:    func() time.Time { return fixedNow },
+		Stdout: out,
+		Stderr: out,
+	})
+	require.NoError(t, err, out.String())
+	require.Equal(t, orchestrate.Done, run.Status)
+
+	var states int
+	var afterLane int
+	seenLane := false
+	for _, event := range observer.snapshot() {
+		if event.Lane != 0 {
+			seenLane = true
+		}
+		if event.Kind != orchestrate.EventState {
+			continue
+		}
+		states++
+		assert.Equal(t, run.ID, event.RunID)
+		if seenLane {
+			afterLane++
+		}
+	}
+	assert.Positive(t, states, "a save sends a state trigger")
+	assert.Positive(t, afterLane, "a lane save sends a state trigger")
 }
 
 func TestRunSavesTaskTimeAndSpend(t *testing.T) {
@@ -3232,17 +3274,6 @@ func TestRunSavesTaskTimeAndSpend(t *testing.T) {
 	assert.GreaterOrEqual(t, first.Usage.DurationMS, int64(5000), "the task clock covers the worker turn")
 	assert.True(t, first.Usage.HasCost)
 	assert.InDelta(t, 0.25, first.Usage.CostUSD, 0.0001)
-
-	var lastPlan []orchestrate.PlanPhase
-	for _, event := range observer.snapshot() {
-		if len(event.Plan) > 0 {
-			lastPlan = event.Plan
-		}
-	}
-	require.NotEmpty(t, lastPlan)
-	assert.GreaterOrEqual(t, lastPlan[0].Tasks[0].Usage.DurationMS, int64(5000))
-	assert.True(t, lastPlan[0].Tasks[0].Usage.HasCost)
-	assert.InDelta(t, 0.25, lastPlan[0].Tasks[0].Usage.CostUSD, 0.0001)
 }
 
 func TestRunChangesRolesAtPhaseBoundary(t *testing.T) {

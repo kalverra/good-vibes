@@ -264,6 +264,57 @@ func TestApplyRunRolesNewRunUsesPickedLineup(t *testing.T) {
 	assert.Equal(t, picked, *r.run.Roles)
 }
 
+// lockObserver locks the run's save mutex while it receives an event. If a
+// state trigger were sent under that lock, the run would deadlock.
+type lockObserver struct {
+	runner *runner
+	runID  string
+	kinds  []EventKind
+}
+
+// Observe proves the runner is not holding r.mu when it sends the event.
+func (o *lockObserver) Observe(event Event) {
+	o.runner.mu.Lock()
+	o.runID = o.runner.run.ID
+	o.runner.mu.Unlock()
+	o.kinds = append(o.kinds, event.Kind)
+}
+
+func TestSaveEmitsStateOutsideRunLock(t *testing.T) {
+	t.Parallel()
+	runs := NewStore(t.TempDir())
+	run, err := runs.New("rate-limit-api", "careful", time.Now())
+	require.NoError(t, err)
+	observer := &lockObserver{}
+	r := &runner{
+		opts: Options{Observer: observer, Now: time.Now},
+		run:  run,
+		runs: runs,
+	}
+	observer.runner = r
+
+	save := func(name string, fn func() error) {
+		t.Helper()
+		done := make(chan error, 1)
+		go func() { done <- fn() }()
+		select {
+		case err := <-done:
+			require.NoError(t, err)
+		case <-time.After(5 * time.Second):
+			t.Fatalf("%s sent EventState while r.mu was held", name)
+		}
+	}
+
+	save("save", r.save)
+
+	r.run.Group = &GroupState{Lanes: []LaneState{{}}}
+	l := &lane{r: r, state: &LaneState{}, groupIndex: 0}
+	save("saveLane", func() error { return r.saveLane(l) })
+
+	assert.Equal(t, []EventKind{EventState, EventState}, observer.kinds)
+	assert.Equal(t, run.ID, observer.runID)
+}
+
 func TestClearHerdrSessionsOnResume(t *testing.T) {
 	t.Parallel()
 	sessions := func() map[string]string {

@@ -4,88 +4,24 @@ import (
 	"github.com/kalverra/good-vibes/internal/change"
 )
 
-// planFor builds the display plan from a parsed TODO. Each task carries its
-// own task checkpoint's usage, and each phase carries the run's phase rollup,
-// so a landed phase keeps its total. Lane checkpoints mark tasks a parallel
-// group has approved but not yet landed in the run design.
-func planFor(todo *change.Todo, run *Run) []PlanPhase {
-	if todo == nil {
-		return nil
-	}
-	var lanes map[int]Checkpoint
-	if run != nil {
-		lanes = run.LaneApproved()
-	}
-	plan := make([]PlanPhase, 0, len(todo.Phases))
-	global := 0
+// setPhaseNames records the design's phase names for display events. The run
+// view owns progress and spend; a Herdr event still needs the phase name.
+func (r *runner) setPhaseNames(todo *change.Todo) {
+	names := make(map[int]string, len(todo.Phases))
 	for _, phase := range todo.Phases {
-		planned := PlanPhase{
-			Number: phase.Number,
-			Name:   phase.Name,
-			Tasks:  make([]PlanTask, 0, len(phase.Tasks)),
-			Usage:  run.Usage(PhaseScope(phase.Number)),
-		}
-		for _, task := range phase.Tasks {
-			global++
-			_, laneDone := lanes[global]
-			item := PlanTask{
-				Text:  task.Text,
-				Done:  task.Done || laneDone,
-				Usage: run.Usage(TaskScope(global)),
-			}
-			planned.Tasks = append(planned.Tasks, item)
-		}
-		plan = append(plan, planned)
+		names[phase.Number] = phase.Name
 	}
-	return plan
-}
-
-// planPhaseName returns a phase's display name from the plan, or "" when the
-// plan does not hold the phase yet.
-func planPhaseName(plan []PlanPhase, number int) string {
-	if number == 0 {
-		return ""
-	}
-	for _, phase := range plan {
-		if phase.Number == number {
-			return displayPhaseName(change.Phase{Number: phase.Number, Name: phase.Name})
-		}
-	}
-	return ""
-}
-
-// setPlan refreshes the plan attached to events.
-func (r *runner) setPlan(todo *change.Todo) {
-	r.mu.Lock()
-	plan := planFor(todo, r.run)
-	r.mu.Unlock()
 	r.eventMu.Lock()
-	r.plan = plan
+	r.phaseNames = names
 	r.eventMu.Unlock()
 }
 
-// refreshPlan re-reads the design and updates the plan. A design that no
-// longer parses leaves the previous plan in place; the loop reports the parse
-// error on its own.
-func (r *runner) refreshPlan(body string) {
-	todo, err := change.ParseTodo(body)
-	if err != nil {
-		return
+// phaseName returns a phase's display name, or "" when the design has not named
+// the phase. Callers hold eventMu.
+func (r *runner) phaseName(number int) string {
+	name, ok := r.phaseNames[number]
+	if !ok {
+		return ""
 	}
-	r.setPlan(todo)
-}
-
-// refreshPlan updates the display plan after the lane changed its design. A
-// group lane's design holds only its own ticks, so the plan comes from the run
-// design plus every unlanded lane's approved tasks.
-func (l *lane) refreshPlan(body string) {
-	if !l.groupLane() {
-		l.r.refreshPlan(body)
-		return
-	}
-	design, _, err := l.r.lane().readDesign()
-	if err != nil {
-		return
-	}
-	l.r.refreshPlan(design.Body)
+	return displayPhaseName(change.Phase{Number: number, Name: name})
 }

@@ -57,6 +57,7 @@
 - [Site starters and a Pages workflow](decisions/site-starters.md): Add `--site mkdocs|starlight` to `good-vibes init`.
 - [Hybrid DAG and Live Inspector TUI Views](decisions/tui-hybrid-views.md): Adopt a two-mode hybrid TUI layout that balances pipeline visualization with deep agent inspection.
 - [Two-column master-detail layout for the implement start screen](decisions/tui-implement-view.md): Restructure the start screen into three distinct visual regions: a full-width run header, a two-column master-detail split, and a contextual footer.
+- [Render the TUI dashboard from the run view](decisions/tui-run-view.md): The orchestrator sends a small event each time it saves run state.
 - [Use one usage value and one rollup for run spend](decisions/usage-rollup.md): Add one usage value type to the orchestrator with a single way to add two values together, including the per-role split.
 - [Redesign the verify gate as a pre-review check](decisions/verify-gate.md): Treat the gate as a pre-commit check the binary owns and the worker can rehearse.
 - [Worktree Lifecycle and Post-Run Landing](decisions/worktree-lifecycle.md): Treat the linked worktree as ephemeral execution state that exists only while a run has uncommitted work.

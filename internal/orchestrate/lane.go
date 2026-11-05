@@ -295,7 +295,6 @@ func (l *lane) observe(kind EventKind, mutate func(*Event)) {
 		VerifyFails:    l.budgets().VerifyFails,
 		MaxVerifyFails: l.maxVerifyFails(),
 		Lane:           l.laneNumber(),
-		Plan:           l.r.plan,
 	}
 	if mutate != nil {
 		mutate(&event)
@@ -337,7 +336,7 @@ func (l *lane) event() herdr.Event {
 		Run:       l.runID(),
 		Mode:      l.profile(),
 		Phase:     l.cur().Phase,
-		PhaseName: planPhaseName(l.r.plan, l.cur().Phase),
+		PhaseName: l.r.phaseName(l.cur().Phase),
 		Task:      l.cur().Task,
 		TaskText:  l.cur().TaskText,
 		Round:     l.cur().Round,
@@ -682,9 +681,6 @@ func (l *lane) approve(
 	if err := l.save(); err != nil {
 		return err
 	}
-	// Refresh after the save so a group lane's new checkpoint is in the run
-	// record the plan reads.
-	l.refreshPlan(body)
 	l.r.report("approved task %d: %s (%s)", global, task.Text, snapshot.Ref)
 	l.observe(EventApproved, func(event *Event) {
 		event.Detail = snapshot.Ref
@@ -851,11 +847,6 @@ func (l *lane) phaseFixTurn(ctx context.Context, phase change.Phase) (bool, erro
 		return false, err
 	}
 	_ = os.Remove(filepath.Join(l.r.runs.Dir(l.runID()), l.feedbackName()))
-	after, _, err := l.readDesign()
-	if err != nil {
-		return false, err
-	}
-	l.refreshPlan(after.Body)
 	return true, nil
 }
 

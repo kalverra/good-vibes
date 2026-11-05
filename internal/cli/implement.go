@@ -802,6 +802,9 @@ func (c *command) runOrchestrated(
 			Cancel:     cancel,
 			Now:        c.app.Now,
 			Hold:       interactive,
+			LoadView: func(runID string) (*runview.View, error) {
+				return runview.Load(cfg, dir, slug, runID)
+			},
 			OpenSession: func(name string, req harness.Request) (harness.Command, error) {
 				if cfg.Implement.Runner == config.RunnerHerdr {
 					return harness.Command{}, errors.New(

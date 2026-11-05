@@ -3,7 +3,6 @@ package tui
 import (
 	"fmt"
 	"image/color"
-	"sort"
 	"strconv"
 	"strings"
 	"time"
@@ -12,6 +11,7 @@ import (
 	"github.com/charmbracelet/x/ansi"
 
 	"github.com/kalverra/good-vibes/internal/orchestrate"
+	"github.com/kalverra/good-vibes/internal/runview"
 )
 
 // Terminal sizes below these thresholds cannot hold the split layouts without
@@ -166,20 +166,16 @@ func (m *dashModel) compactFocusInspectorHeight() int {
 // renderCompactPlan folds the whole plan into one line naming the current phase
 // and task.
 func (m *dashModel) renderCompactPlan(width int) string {
-	if len(m.plan) == 0 {
-		return ""
-	}
-	index := m.currentPhaseIndex()
-	if index < 0 {
+	phase := m.runViewPhase(m.phase)
+	if phase == nil {
 		position := m.positionLine()
 		if position == "" {
 			return ""
 		}
 		return subtleStyle.Render(fit(position, width))
 	}
-	phase := m.plan[index]
-	done, total := m.phaseCount(phase)
-	left := "▸ " + PhaseLabel(phase.Number, phase.Name) + fmt.Sprintf("  (%d/%d tasks)", done, total)
+	left := "▸ " + PhaseLabel(phase.Number, phase.Name) +
+		fmt.Sprintf("  (%d/%d tasks)", phase.TasksDone, phase.TasksTotal)
 	right := ""
 	if m.task > 0 {
 		right = fmt.Sprintf("task %d", m.task)
@@ -436,30 +432,25 @@ func padFocusPane(block string, width, height int) string {
 // renderLanes draws one row per running parallel lane. A sequential run has no
 // rows, so the section disappears.
 func (m *dashModel) renderLanes(width int) string {
-	if len(m.lanes) == 0 {
+	running := m.runningLanes()
+	if len(running) == 0 {
 		return ""
 	}
-	numbers := make([]int, 0, len(m.lanes))
-	for number := range m.lanes {
-		numbers = append(numbers, number)
-	}
-	sort.Ints(numbers)
 	width = min(width, 100)
 	var b strings.Builder
-	b.WriteString(activityDivider("Lanes", fmt.Sprintf("%d running", len(numbers)), width))
-	for _, number := range numbers {
-		row := m.lanes[number]
-		left := fmt.Sprintf("  lane %d  %s", number, PhaseLabel(row.phase, row.phaseName))
-		task := fmt.Sprintf("task %d", row.task)
-		if total := m.phaseTasks(row.phase); total > 0 {
-			task = fmt.Sprintf("task %d/%d", row.task, total)
+	b.WriteString(activityDivider("Lanes", fmt.Sprintf("%d running", len(running)), width))
+	for _, lane := range running {
+		left := fmt.Sprintf("  lane %d  %s", lane.Number, PhaseLabel(lane.Phase, lane.PhaseName))
+		task := fmt.Sprintf("task %d", lane.Task)
+		if lane.TasksTotal > 0 {
+			task = fmt.Sprintf("task %d/%d", lane.Task, lane.TasksTotal)
 		}
-		right := fmt.Sprintf("%s  round %d/%d", task, row.round, row.maxRounds)
-		if row.verifyFails > 0 {
-			right += fmt.Sprintf("  verify %d/%d", row.verifyFails, row.maxVerifyFails)
+		right := fmt.Sprintf("%s  round %d/%d", task, lane.Round, lane.MaxRounds)
+		if lane.VerifyFails > 0 {
+			right += fmt.Sprintf("  verify %d/%d", lane.VerifyFails, lane.MaxVerifyFails)
 		}
-		if row.taskText != "" {
-			left += "  " + row.taskText
+		if lane.TaskText != "" {
+			left += "  " + lane.TaskText
 		}
 		b.WriteByte('\n')
 		b.WriteString(planLine(left, subtleStyle.Render(right), width))
@@ -467,15 +458,18 @@ func (m *dashModel) renderLanes(width int) string {
 	return b.String()
 }
 
-// phaseTasks returns a phase's task count from the plan, or 0 when the plan
-// does not carry it.
-func (m *dashModel) phaseTasks(number int) int {
-	for _, phase := range m.plan {
-		if phase.Number == number {
-			return len(phase.Tasks)
+// runningLanes returns the current group's running lanes in view order.
+func (m *dashModel) runningLanes() []runview.Lane {
+	if m.runView == nil {
+		return nil
+	}
+	running := make([]runview.Lane, 0, len(m.runView.Lanes))
+	for _, lane := range m.runView.Lanes {
+		if lane.Status == orchestrate.LaneRunning {
+			running = append(running, lane)
 		}
 	}
-	return 0
+	return running
 }
 
 // renderHeader draws one HUD line with the run's totals on the right.
@@ -486,7 +480,7 @@ func (m *dashModel) renderHeader(width int) string {
 	}
 	right := subtleStyle.Render(m.runStats())
 	line := planLine(left, right, width)
-	if len(m.plan) == 0 {
+	if m.runView == nil {
 		if position := m.positionLine(); position != "" {
 			line += "\n" + subtleStyle.Render(fit(position, width))
 		}
@@ -494,7 +488,7 @@ func (m *dashModel) renderHeader(width int) string {
 	return line + "\n" + subtleStyle.Render(strings.Repeat("─", width))
 }
 
-// positionLine names the phase, task, and round when a run has no plan yet.
+// positionLine names the phase, task, and round when the view has not arrived.
 func (m *dashModel) positionLine() string {
 	parts := make([]string, 0, 2)
 	if m.phase > 0 {
@@ -516,12 +510,15 @@ func (m *dashModel) positionLine() string {
 // runStats is the global tasks, spend, and time cluster.
 func (m *dashModel) runStats() string {
 	parts := make([]string, 0, 3)
-	done, total := m.planProgress()
-	if total > 0 {
-		parts = append(parts, fmt.Sprintf("Tasks: %d/%d", done, total))
-	}
-	if cost, ok := m.runCost(); ok {
-		parts = append(parts, "Cost: "+formatPlanCost(cost))
+	if m.runView != nil {
+		if m.runView.TasksTotal > 0 {
+			parts = append(parts, fmt.Sprintf("Tasks: %d/%d", m.runView.TasksDone, m.runView.TasksTotal))
+		}
+		if m.runView.Usage.HasCost {
+			parts = append(parts, "Cost: "+formatPlanCost(m.runView.Usage.CostUSD))
+		} else {
+			parts = append(parts, "Cost: $—")
+		}
 	}
 	elapsed := m.now().Sub(m.started).Round(time.Second)
 	if !m.finished {
@@ -530,82 +527,59 @@ func (m *dashModel) runStats() string {
 	return strings.Join(parts, "  │  ")
 }
 
-// planProgress counts finished tasks across the whole plan.
-func (m *dashModel) planProgress() (done, total int) {
-	for _, phase := range m.plan {
-		total += len(phase.Tasks)
-		for i, task := range phase.Tasks {
-			if m.taskDone(phase, i+1, task) {
-				done++
-			}
-		}
-	}
-	return done, total
-}
-
-// runCost adds every task's spend, preferring live stats over saved totals.
-// When a phase's tasks carry no spend, it falls back to the phase rollup.
-func (m *dashModel) runCost() (float64, bool) {
-	if len(m.plan) > 0 {
-		var total orchestrate.Usage
-		for _, phase := range m.plan {
-			var phaseCost orchestrate.Usage
-			for i, task := range phase.Tasks {
-				current := phase.Number == m.phase && i+1 == m.task
-				_, cost, _, hasCost := m.taskTotals(phase, i+1, task, current)
-				phaseCost = phaseCost.Add(orchestrate.Usage{CostUSD: cost, HasCost: hasCost})
-			}
-			if !phaseCost.HasCost && phase.Usage.HasCost {
-				phaseCost = phaseCost.Add(phase.Usage)
-			}
-			total = total.Add(phaseCost)
-		}
-		if total.HasCost {
-			return total.CostUSD, true
-		}
-	}
-	var total orchestrate.Usage
-	for _, agent := range m.agents {
-		total = total.Add(agent.usage)
-	}
-	return total.CostUSD, total.HasCost
-}
-
 // renderPlan draws the phases around the run's position. Finished phases fold
 // to one line, the current phase opens into its tasks, and future phases stay
 // one line each.
 func (m *dashModel) renderPlan(width int) string {
-	if len(m.plan) == 0 {
+	if m.runView == nil || len(m.runView.Phases) == 0 {
 		return ""
 	}
 	// Keep task rows readable on an ultrawide terminal. The status column
 	// stays near the text instead of drifting to the far right.
 	width = min(width, 100)
+	phases := m.runView.Phases
 	current := m.currentPhaseIndex()
-	start, end := windowRange(len(m.plan), current, m.planPhaseLimit())
+	start, end := windowRange(len(phases), current, m.planPhaseLimit())
 	var b strings.Builder
 	if start > 0 {
 		b.WriteString(subtleStyle.Render(fmt.Sprintf("  ↑ %d earlier phases", start)))
 		b.WriteByte('\n')
 	}
 	for i := start; i < end; i++ {
-		b.WriteString(m.renderPhaseLine(m.plan[i], i == current, width))
+		b.WriteString(m.renderPhaseLine(phases[i], i == current, width))
 		b.WriteByte('\n')
 		if i == current {
-			b.WriteString(m.renderPhaseTasks(m.plan[i], width))
+			b.WriteString(m.renderPhaseTasks(phases[i], width))
 		}
 	}
-	if end < len(m.plan) {
-		b.WriteString(subtleStyle.Render(fmt.Sprintf("  ↓ %d later phases", len(m.plan)-end)))
+	if end < len(phases) {
+		b.WriteString(subtleStyle.Render(fmt.Sprintf("  ↓ %d later phases", len(phases)-end)))
 		b.WriteByte('\n')
 	}
 	return strings.TrimRight(b.String(), "\n")
 }
 
-// currentPhaseIndex finds the run's phase in the plan, or -1 when the plan is
+// runViewPhase returns the view phase with the given number, or nil when the
+// view does not have it.
+func (m *dashModel) runViewPhase(number int) *runview.Phase {
+	if m.runView == nil {
+		return nil
+	}
+	for i := range m.runView.Phases {
+		if m.runView.Phases[i].Number == number {
+			return &m.runView.Phases[i]
+		}
+	}
+	return nil
+}
+
+// currentPhaseIndex finds the run's phase in the view, or -1 when the view is
 // stale enough to no longer name it.
 func (m *dashModel) currentPhaseIndex() int {
-	for i, phase := range m.plan {
+	if m.runView == nil {
+		return -1
+	}
+	for i, phase := range m.runView.Phases {
 		if phase.Number == m.phase {
 			return i
 		}
@@ -630,50 +604,49 @@ func (m *dashModel) planTaskLimit() int {
 }
 
 // renderPhaseLine draws one phase and its totals.
-func (m *dashModel) renderPhaseLine(phase orchestrate.PlanPhase, current bool, width int) string {
-	done, total := m.phaseCount(phase)
+func (m *dashModel) renderPhaseLine(phase runview.Phase, current bool, width int) string {
 	marker := "  "
 	style := subtleStyle
 	switch {
 	case current:
 		marker = "▸ "
 		style = selectedStyle
-	case phase.Number < m.phase:
+	case phase.State == runview.PhaseDone:
 		marker = "✓ "
 		style = okStyle
 	}
-	count := "(" + taskCount(total) + ")"
+	count := "(" + taskCount(phase.TasksTotal) + ")"
 	switch {
 	case current:
-		count = fmt.Sprintf("(%d/%d tasks)", done, total)
-	case phase.Number < m.phase && done == total:
-		count = "(" + taskCount(total) + " complete)"
-	case phase.Number < m.phase:
-		count = fmt.Sprintf("(%d/%d tasks)", done, total)
+		count = fmt.Sprintf("(%d/%d tasks)", phase.TasksDone, phase.TasksTotal)
+	case phase.State == runview.PhaseDone:
+		count = "(" + taskCount(phase.TasksTotal) + " complete)"
+	case phase.TasksDone > 0:
+		count = fmt.Sprintf("(%d/%d tasks)", phase.TasksDone, phase.TasksTotal)
 	}
 	left := marker + PhaseLabel(phase.Number, phase.Name) + "  " + count
 	right := m.phaseCluster(phase, current)
 	return style.Render(planLine(left, right, width))
 }
 
-// phaseCluster renders a phase's saved or live spend and time.
-func (m *dashModel) phaseCluster(phase orchestrate.PlanPhase, current bool) string {
-	if !current && phase.Number > m.phase {
+// phaseCluster renders a phase's saved spend and time.
+func (m *dashModel) phaseCluster(phase runview.Phase, current bool) string {
+	if !current && phase.State == runview.PhaseQueued {
 		return ""
 	}
-	duration, cost, hasTime, hasCost := m.phaseTotals(phase, current)
-	if !current && !hasTime && !hasCost {
+	if !current && phase.Usage.Empty() {
 		return ""
 	}
 	parts := make([]string, 0, 2)
 	switch {
-	case hasCost:
-		parts = append(parts, formatPlanCost(cost))
+	case phase.Usage.HasCost:
+		parts = append(parts, formatPlanCost(phase.Usage.CostUSD))
 	case current:
 		parts = append(parts, "$—")
 	}
+	duration := time.Duration(phase.Usage.DurationMS) * time.Millisecond
 	switch {
-	case hasTime:
+	case phase.Usage.DurationMS > 0:
 		parts = append(parts, formatPlanDuration(duration))
 	case current:
 		parts = append(parts, "0s")
@@ -681,47 +654,9 @@ func (m *dashModel) phaseCluster(phase orchestrate.PlanPhase, current bool) stri
 	return strings.Join(parts, " | ")
 }
 
-// phaseTotals adds the task totals in a phase. A local stat wins over the
-// checkpoint totals in the plan. When the tasks carry none, it falls back to
-// the phase rollup.
-func (m *dashModel) phaseTotals(phase orchestrate.PlanPhase, current bool) (time.Duration, float64, bool, bool) {
-	var duration time.Duration
-	var total orchestrate.Usage
-	var hasTime bool
-	for i, task := range phase.Tasks {
-		index := i + 1
-		live := current && index == m.task
-		stat := m.taskStats[taskKey{phase.Number, index}]
-		if stat != nil {
-			if !stat.done && !live {
-				continue
-			}
-			if value, ok := m.statDuration(stat, live && !stat.done); ok {
-				duration += value
-				hasTime = true
-			}
-			total = total.Add(stat.usage)
-			continue
-		}
-		if task.Usage.DurationMS > 0 {
-			duration += time.Duration(task.Usage.DurationMS) * time.Millisecond
-			hasTime = true
-		}
-		total = total.Add(task.Usage)
-	}
-	if !hasTime && phase.Usage.DurationMS > 0 {
-		duration = time.Duration(phase.Usage.DurationMS) * time.Millisecond
-		hasTime = true
-	}
-	if !total.HasCost && phase.Usage.HasCost {
-		total = total.Add(phase.Usage)
-	}
-	return duration, total.CostUSD, hasTime, total.HasCost
-}
-
 // renderPhaseTasks draws the current phase's tasks with a window around the
 // running task.
-func (m *dashModel) renderPhaseTasks(phase orchestrate.PlanPhase, width int) string {
+func (m *dashModel) renderPhaseTasks(phase runview.Phase, width int) string {
 	cursor := -1
 	if phase.Number == m.phase {
 		cursor = m.task - 1
@@ -751,19 +686,19 @@ const taskStatusWidth = 13
 // renderTaskLine draws one task, its status, and its totals. A long task wraps
 // under its own text instead of running past the status column.
 func (m *dashModel) renderTaskLine(
-	phase orchestrate.PlanPhase,
+	phase runview.Phase,
 	index int,
-	task orchestrate.PlanTask,
+	task runview.Task,
 	width int,
 ) string {
 	current := phase.Number == m.phase && index == m.task
-	done := m.taskDone(phase, index, task)
+	done := task.Done
 	status, statusStyle := m.taskStatus(done, current)
 	statusCell := taskStatusCell(statusStyle.Render(status), taskStatusWidth)
 
 	right := ""
 	if done || current {
-		duration, cost, hasTime, hasCost := m.taskTotals(phase, index, task, current)
+		duration, cost, hasTime, hasCost := m.taskTotals(task, current)
 		parts := make([]string, 0, 2)
 		switch {
 		case hasCost:
@@ -808,55 +743,31 @@ func taskStatusCell(status string, width int) string {
 	return strings.Repeat(" ", pad) + status
 }
 
-// taskDone reports whether a task is finished.
-func (m *dashModel) taskDone(phase orchestrate.PlanPhase, index int, task orchestrate.PlanTask) bool {
-	if stat := m.taskStats[taskKey{phase.Number, index}]; stat != nil && stat.done {
-		return true
+// taskTotals returns a task's time and spend. A finished task uses the usage
+// saved with its checkpoint; the current task uses the cursor's open window and
+// its turn clock.
+func (m *dashModel) taskTotals(task runview.Task, current bool) (time.Duration, float64, bool, bool) {
+	if current && !task.Done {
+		usage := m.inFlight()
+		elapsed, hasTime := m.taskElapsed()
+		return elapsed, usage.CostUSD, hasTime, usage.HasCost
 	}
-	if task.Done {
-		return true
-	}
-	if phase.Number < m.phase {
-		return true
-	}
-	if phase.Number == m.phase && index < m.task {
-		return true
-	}
-	return m.finished && !m.stopped && phase.Number == m.phase && index <= m.task
+	return time.Duration(task.Usage.DurationMS) * time.Millisecond, task.Usage.CostUSD,
+		task.Usage.DurationMS > 0, task.Usage.HasCost
 }
 
-// taskTotals returns a task's time and spend, preferring a live stat over the
-// totals saved in the plan.
-func (m *dashModel) taskTotals(
-	phase orchestrate.PlanPhase,
-	index int,
-	task orchestrate.PlanTask,
-	current bool,
-) (time.Duration, float64, bool, bool) {
-	stat := m.taskStats[taskKey{phase.Number, index}]
-	if stat == nil {
-		return time.Duration(
-			task.Usage.DurationMS,
-		) * time.Millisecond, task.Usage.CostUSD, task.Usage.DurationMS > 0, task.Usage.HasCost
+// inFlight returns the cursor's open usage window for the current task. A
+// parallel group keeps it on the lane cursor instead of the run cursor.
+func (m *dashModel) inFlight() orchestrate.Usage {
+	if m.runView == nil {
+		return orchestrate.Usage{}
 	}
-	duration, hasTime := m.statDuration(stat, current && index == m.task && !stat.done)
-	return duration, stat.usage.CostUSD, hasTime, stat.usage.HasCost
-}
-
-// statDuration returns a task's elapsed time, adding the live segment when it
-// is still running.
-func (m *dashModel) statDuration(stat *taskStat, live bool) (time.Duration, bool) {
-	if stat == nil {
-		return 0, false
+	for _, lane := range m.runView.Lanes {
+		if lane.Phase == m.phase && lane.Task == m.task {
+			return lane.InFlight
+		}
 	}
-	if live && !stat.started.IsZero() {
-		elapsed := max(m.now().Sub(stat.started), 0)
-		return stat.duration + elapsed, true
-	}
-	if stat.done || stat.duration > 0 {
-		return stat.duration, true
-	}
-	return 0, false
+	return m.runView.InFlight
 }
 
 // taskStatus labels a task and styles it.
@@ -879,17 +790,6 @@ func taskCount(count int) string {
 		return "1 task"
 	}
 	return fmt.Sprintf("%d tasks", count)
-}
-
-// phaseCount returns a phase's task progress.
-func (m *dashModel) phaseCount(phase orchestrate.PlanPhase) (done, total int) {
-	total = len(phase.Tasks)
-	for i, task := range phase.Tasks {
-		if m.taskDone(phase, i+1, task) {
-			done++
-		}
-	}
-	return done, total
 }
 
 // planLine right-aligns a totals cluster and fits the line to the frame.

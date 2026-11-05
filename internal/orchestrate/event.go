@@ -14,6 +14,7 @@ type EventKind string
 const (
 	EventRunStarted    EventKind = "run-started"
 	EventRoles         EventKind = "roles"
+	EventState         EventKind = "state"
 	EventPhaseStarted  EventKind = "phase-started"
 	EventTaskStarted   EventKind = "task-started"
 	EventProgress      EventKind = "progress"
@@ -47,22 +48,6 @@ const (
 	AgentFailed  AgentState = "failed"
 )
 
-// PlanPhase is one phase of a change's TODO as a live display sees it.
-type PlanPhase struct {
-	Number int
-	Name   string
-	Tasks  []PlanTask
-	Usage  Usage
-}
-
-// PlanTask is one task in a plan. An approved task may carry the usage its
-// checkpoint saved; a task from an older run carries zero usage.
-type PlanTask struct {
-	Text  string
-	Done  bool
-	Usage Usage
-}
-
 // Event is one observation of a run. The runner fills the common position
 // fields on every event; each kind adds its own.
 type Event struct {
@@ -88,10 +73,6 @@ type Event struct {
 	// sequential run and integration turns. A display uses it to keep one row
 	// per running lane.
 	Lane int
-
-	// Plan is the change's TODO as the runner last saw it. It is attached to
-	// every event so a display can show the whole run, not only its position.
-	Plan []PlanPhase
 
 	// Roles is the lineup in force when the event was sent.
 	Roles Roles
