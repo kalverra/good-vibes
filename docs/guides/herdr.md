@@ -236,6 +236,12 @@ the desktop app that is `hc kill`, a wait for the terminal to finish, then `hc r
 pane. Expect a few seconds of agent startup per task. A startup dialog in the new agent blocks the turn like any other
 dialog.
 
+Herdr reports a new agent idle before its program can take input, so the desktop-app runner does not trust that status.
+It reads the agent's screen until it holds still for 3 seconds (30 seconds at most), then sends the first prompt. After
+each send it waits at most 30 seconds before checking that the turn began. If the agent is idle and Herdr's turn counter
+has not moved, the prompt was lost: the runner sends it once more, and a second loss fails the turn with an error
+instead of waiting out the call timeout.
+
 The token is not a harness session ID and lives only in the run's process. A resumed run drops the saved tokens, so each
 role's next turn starts a fresh agent with the design and handoff in its prompt. A turn that was already running when
 the run stopped is the exception: the resume settles it in its live agent.

@@ -104,6 +104,9 @@ type Options struct {
 	// Settle tunes how the desktop-app host waits out background work an
 	// agent leaves running when its turn ends. Zero values use the defaults.
 	Settle SettleOptions
+	// Ready tunes how the desktop-app host decides a new agent can take its
+	// first prompt. Zero values use the defaults.
+	Ready ReadyOptions
 	// Stderr receives warnings that do not fail a turn. Nil is silent.
 	Stderr io.Writer
 }

@@ -92,6 +92,7 @@ type coreHost struct {
 	runID    string
 	change   string
 	guard    *settleGuard
+	ready    readyConfig
 }
 
 // newCoreHost builds the desktop-app host for one run.
@@ -110,6 +111,7 @@ func newCoreHost(opts Options, target herdr.Target) (*coreHost, error) {
 		runID:    opts.RunID,
 		change:   opts.Change,
 		guard:    newSettleGuard(opts.Settle, opts.Stderr),
+		ready:    newReadyConfig(opts.Ready),
 	}, nil
 }
 
@@ -191,8 +193,12 @@ func (h *coreHost) start(
 		info.Cwd = h.worktree
 	}
 
-	// The run reply says the terminal exists; a second read carries the status
-	// a startup dialog reports.
+	// The run reply says the terminal exists. Herdr can report it idle while
+	// the program is still drawing its start screen, so wait for the screen to
+	// settle before trusting the status. A startup dialog reports blocked.
+	if err := h.awaitReady(ctx, name); err != nil {
+		return agentInfo{}, err
+	}
 	live, ok, err := h.get(ctx, name)
 	if err != nil {
 		return agentInfo{}, err
@@ -219,14 +225,52 @@ func (h *coreHost) prompt(ctx context.Context, name, text string) (agentInfo, er
 // sendTurn submits a turn and waits until Herdr reports it settled or
 // blocked. It records the agent's processes first, so the settle guard can
 // spot background work the turn starts.
+//
+// A prompt sent while the agent is still starting can be lost, and then hc
+// waits on a turn that never begins. The first wait is short. If it checks in
+// with the agent idle and the turn counter unmoved, the prompt is sent once
+// more; a second loss is an error.
 func (h *coreHost) sendTurn(ctx context.Context, name, text string) (agentInfo, error) {
-	if h.guard.enabled() {
-		if live, ok, err := h.get(ctx, name); err == nil && ok {
+	baseline := 0
+	if live, ok, err := h.get(ctx, name); err == nil && ok {
+		baseline = live.Turn
+		if h.guard.enabled() {
 			h.guard.remember(ctx, name, live.PID)
 		}
 	}
+	for resent := false; ; resent = true {
+		sent, err := h.send(ctx, name, text)
+		if err != nil {
+			return agentInfo{}, err
+		}
+		if sent.Wait == nil {
+			return h.currentStatus(ctx, name)
+		}
+		wait := *sent.Wait
+		if wait.Ended || wait.Reason == "not_started" || wait.Status == statusWorking {
+			return h.waitLoop(ctx, name, wait)
+		}
+		lost, err := h.promptLost(ctx, name, baseline)
+		if err != nil {
+			return agentInfo{}, err
+		}
+		if !lost {
+			return h.waitLoop(ctx, name, wait)
+		}
+		if resent {
+			return agentInfo{}, fmt.Errorf(
+				"agent %s never started the turn after two sends; inspect it and resume",
+				name,
+			)
+		}
+	}
+}
+
+// send runs one `hc send --wait`. Its check-in is capped by the delivery
+// check, so a lost prompt shows up early instead of at the call timeout.
+func (h *coreHost) send(ctx context.Context, name, text string) (sendResult, error) {
 	args := []string{"send", "--wait", "--json"}
-	if timeout := hcTimeout(ctx); timeout != "" {
+	if timeout := checkinTimeout(ctx, h.ready.deliveryCheck); timeout != "" {
 		args = append(args, "--timeout", timeout)
 	}
 	args = append(args, name, text)
@@ -236,18 +280,28 @@ func (h *coreHost) sendTurn(ctx context.Context, name, text string) (agentInfo, 
 		if errors.As(err, &apiErr) && apiErr.Kind == statusBlocked {
 			// The send was refused, so the prompt never reached the agent.
 			// Report an unprompted block to resume once a person answers.
-			return agentInfo{}, errAgentBlocked
+			return sendResult{}, errAgentBlocked
 		}
-		return agentInfo{}, err
+		return sendResult{}, err
 	}
 	var sent sendResult
 	if err := decodeHC([]string{"send"}, data, &sent); err != nil {
-		return agentInfo{}, err
+		return sendResult{}, err
 	}
-	if sent.Wait == nil {
-		return h.currentStatus(ctx, name)
+	return sent, nil
+}
+
+// promptLost reports whether the agent is idle with no new turn since the
+// baseline, which means a sent prompt never reached it.
+func (h *coreHost) promptLost(ctx context.Context, name string, baseline int) (bool, error) {
+	info, ok, err := h.get(ctx, name)
+	if err != nil {
+		return false, err
 	}
-	return h.waitLoop(ctx, name, *sent.Wait)
+	if !ok {
+		return false, fmt.Errorf("agent %s disappeared after the prompt", name)
+	}
+	return info.Status == statusIdle && info.Turn <= baseline, nil
 }
 
 // wait waits for a working agent to settle or block, including any
@@ -553,6 +607,20 @@ func coreErrorEnvelope(data []byte) *coreError {
 	var env coreEnvelope
 	_ = json.Unmarshal(data, &env)
 	return env.Error
+}
+
+// checkinTimeout is hcTimeout capped at limit. A limit of zero or less keeps
+// the deadline alone.
+func checkinTimeout(ctx context.Context, limit time.Duration) string {
+	full := hcTimeout(ctx)
+	if limit <= 0 {
+		return full
+	}
+	capSeconds := max(int((limit+time.Second-1)/time.Second), 1)
+	if seconds, err := strconv.Atoi(full); err == nil && seconds < capSeconds {
+		return full
+	}
+	return strconv.Itoa(capSeconds)
 }
 
 // hcTimeout turns a context deadline into hc's seconds check-in. No deadline

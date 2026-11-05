@@ -326,6 +326,7 @@ func newCoreRunnerWith(t *testing.T, fake *fakeHC, settle SettleOptions) *Runner
 		Environ:     []string{"HC_TERMINAL_ID=" + fake.terminal},
 		CoreCommand: fake.command,
 		Settle:      settle,
+		Ready:       ReadyOptions{StartQuiet: -1, DeliveryCheck: -1},
 		Stderr:      &strings.Builder{},
 	})
 	require.NoError(t, err)
@@ -766,4 +767,34 @@ func TestCoreReadTranscript(t *testing.T) {
 	assert.Equal(t, [][]string{
 		{"read", "gv-w-abc123", "--lines", "25"},
 	}, fake.callsMatching("read"))
+}
+
+// A prompt lost at startup leaves the agent idle with the turn counter
+// unmoved. The runner sends it again instead of waiting out the call.
+func TestCoreResendsLostPrompt(t *testing.T) {
+	t.Parallel()
+	fake := newFakeHC()
+	fake.sendWait = &waitResult{Ended: false, Reason: "timeout", Status: statusIdle}
+	runner := newCoreRunner(t, fake)
+	adapter, err := runner.Wrap(fakeAdapter{name: "claude"}, "worker")
+	require.NoError(t, err)
+
+	ctx, cancel := context.WithTimeout(context.Background(), time.Minute)
+	defer cancel()
+	_, err = adapter.Run(ctx, harness.Request{Dir: runner.worktree, Prompt: "go"})
+	require.Error(t, err)
+	assert.Contains(t, err.Error(), "never started the turn after two sends")
+	assert.Len(t, fake.callsMatching("send"), 2, "one resend, then give up")
+}
+
+func TestCheckinTimeoutCapsDeadline(t *testing.T) {
+	t.Parallel()
+	ctx, cancel := context.WithTimeout(context.Background(), time.Hour)
+	defer cancel()
+	assert.Equal(t, "30", checkinTimeout(ctx, 30*time.Second))
+	assert.Equal(t, "30", checkinTimeout(context.Background(), 30*time.Second))
+	assert.Empty(t, checkinTimeout(context.Background(), -1))
+	short, cancelShort := context.WithTimeout(context.Background(), 5*time.Second)
+	defer cancelShort()
+	assert.Equal(t, "5", checkinTimeout(short, 30*time.Second))
 }
