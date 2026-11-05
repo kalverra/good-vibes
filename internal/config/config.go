@@ -107,6 +107,9 @@ type ImplementConfig struct {
 	Prompts PromptConfig `toml:"prompts"`
 	// Profiles are named sets of run settings that overlay the plain defaults.
 	Profiles map[string]ProfileConfig `toml:"profiles"`
+	// Effort maps an effort rating to a profile name. An unmapped level falls
+	// through to implement.profile and then the plain settings.
+	Effort map[string]string `toml:"effort"`
 }
 
 // ProfileConfig is one named set of run settings. Its keys mirror the run
@@ -1166,6 +1169,40 @@ func (c Config) validateProfiles() error {
 				name,
 				profile.ReviewCadence,
 			)
+		}
+	}
+	if err := c.validateEffort(); err != nil {
+		return err
+	}
+	return nil
+}
+
+// validateEffort checks the rating-to-profile map. Keys are the three effort
+// levels, and values must name a profile defined under implement.profiles.
+func (c Config) validateEffort() error {
+	levels := make([]string, 0, len(c.Implement.Effort))
+	for level := range c.Implement.Effort {
+		levels = append(levels, level)
+	}
+	sort.Strings(levels)
+	for _, level := range levels {
+		// The levels mirror change.Effort, which config cannot import because
+		// change loads docs and docs loads config.
+		switch level {
+		case "easy", "medium", "hard":
+		default:
+			return fmt.Errorf(
+				"implement.effort.%s must be easy, medium, or hard, got %q",
+				level,
+				level,
+			)
+		}
+		name := strings.TrimSpace(c.Implement.Effort[level])
+		if name == "" {
+			return fmt.Errorf("implement.effort.%s must name a profile", level)
+		}
+		if _, ok := c.Implement.Profiles[name]; !ok {
+			return fmt.Errorf("implement.effort.%s names no profile %q", level, name)
 		}
 	}
 	return nil

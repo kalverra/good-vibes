@@ -42,6 +42,8 @@ type implementFlags struct {
 	print        bool
 	resume       bool
 	runID        string
+	// profileSource names where the chosen profile came from, for --print.
+	profileSource string
 }
 
 func (c *command) implementCmd() *cobra.Command {
@@ -112,6 +114,10 @@ good-vibes implement rate-limit-api --style orchestrated --print`,
 				return errors.New("--ui and --pick-phases need an orchestrated run")
 			}
 			slug := args[0]
+			loaded, dir, err = c.withRunProfile(loaded, dir, slug, &flags)
+			if err != nil {
+				return err
+			}
 			store := c.store(loaded, dir)
 			if flags.print {
 				if flags.resume || loaded.Config.Implement.Style == config.StyleOrchestrated {
@@ -456,6 +462,76 @@ func finalPlanner(
 		}
 		return orchestrate.PlanFinal(cfg, roster, last)
 	}
+}
+
+// withRunProfile reloads config with the profile an orchestrated new run
+// picked. The flag wins, then the change rating mapped through
+// implement.effort, then implement.profile. A resume keeps the profile the
+// saved run started with.
+func (c *command) withRunProfile(
+	loaded config.Loaded,
+	dir, slug string,
+	flags *implementFlags,
+) (config.Loaded, string, error) {
+	if flags.resume || loaded.Config.Implement.Style != config.StyleOrchestrated {
+		return loaded, dir, nil
+	}
+	store := c.store(loaded, dir)
+	profile, source := runProfile(flags.profile, loaded.Config, changeEffort(store, slug))
+	flags.profileSource = source
+	if profile == "" || profile == loaded.Config.Implement.Profile {
+		return loaded, dir, nil
+	}
+	loaded, dir, err := c.loadWith(profile, flags.configFlags())
+	if err != nil {
+		return config.Loaded{}, "", err
+	}
+	// A --set implement.profile would otherwise win the scalar back after the
+	// overlay loaded the chosen profile's settings.
+	loaded.Config.Implement.Profile = profile
+	return loaded, dir, nil
+}
+
+// changeEffort reads a change's effective rating. A missing or unreadable file
+// leaves the change unrated; the command's normal validation reports the
+// problem.
+func changeEffort(store *change.Store, slug string) change.Effort {
+	ch, err := store.Get(slug)
+	if err != nil {
+		return ""
+	}
+	proposal, err := ch.LoadProposal()
+	if err != nil {
+		return ""
+	}
+	design, err := ch.LoadDesign()
+	if err != nil {
+		return proposal.Meta.Effort
+	}
+	todo, err := design.Todo()
+	if err != nil {
+		return proposal.Meta.Effort
+	}
+	return change.EffectiveEffort(todo, proposal.Meta)
+}
+
+// runProfile chooses a new run's profile. The flag wins, then the change's
+// rating mapped through implement.effort, then implement.profile. An empty name
+// means the plain settings. The source labels where the name came from for
+// --print.
+func runProfile(explicit string, cfg config.Config, effort change.Effort) (string, string) {
+	if name := strings.TrimSpace(explicit); name != "" {
+		return name, "--profile"
+	}
+	if level, ok := change.ParseEffort(string(effort)); ok && level != "" {
+		if name := strings.TrimSpace(cfg.Implement.Effort[string(level)]); name != "" {
+			return name, "effort " + string(level)
+		}
+	}
+	if name := strings.TrimSpace(cfg.Implement.Profile); name != "" {
+		return name, "implement.profile"
+	}
+	return "", ""
 }
 
 // defaultSelection is the path the config implies when the start screen is
@@ -925,7 +1001,11 @@ func (c *command) printRunPlan(
 		return err
 	}
 	if cfg.Implement.Profile != "" {
-		writef(c.app.Stdout, "profile %s\n", cfg.Implement.Profile)
+		if flags.profileSource != "" {
+			writef(c.app.Stdout, "profile %s (from %s)\n", cfg.Implement.Profile, flags.profileSource)
+		} else {
+			writef(c.app.Stdout, "profile %s\n", cfg.Implement.Profile)
+		}
 	} else {
 		writef(c.app.Stdout, "style %s\n", config.StyleOrchestrated)
 	}

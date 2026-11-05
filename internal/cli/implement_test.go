@@ -42,6 +42,30 @@ Limits can be too tight.
 - [ ] Docs: none (internal only)
 `
 
+const implementHardDesign = `# Design: rate limit the API
+
+## Context
+
+Traffic is uneven.
+
+## Approach
+
+Count per key.
+
+## Risks
+
+Limits can be too tight.
+
+## TODO
+
+Effort: hard (the API rewrite touches every handler)
+
+### Phase 1: Storage
+
+- [ ] Add the rate_limits table
+- [ ] Docs: none (internal only)
+`
+
 const implementGroupDesign = `# Design: rate limit the API
 
 ## Context
@@ -133,6 +157,19 @@ func setDependsOn(t *testing.T, h *harness, slug string, deps ...string) {
 	end := strings.Index(text, "\n---\n")
 	require.GreaterOrEqual(t, end, 0, "proposal has front matter")
 	line := "\ndepends_on: [" + strings.Join(deps, ", ") + "]"
+	require.NoError(t, fsx.WriteFile(path, []byte(text[:end]+line+text[end:])))
+}
+
+// setProposalEffort adds an effort rating to a proposal's front matter.
+func setProposalEffort(t *testing.T, h *harness, slug, effort string) {
+	t.Helper()
+	path := h.path("changes", slug, "proposal.md")
+	data, err := os.ReadFile(path) //nolint:gosec // test temp dir
+	require.NoError(t, err)
+	text := string(data)
+	end := strings.Index(text, "\n---\n")
+	require.GreaterOrEqual(t, end, 0, "proposal has front matter")
+	line := "\neffort: " + effort
 	require.NoError(t, fsx.WriteFile(path, []byte(text[:end]+line+text[end:])))
 }
 
@@ -851,11 +888,177 @@ max_rounds = 5
 
 	out := h.mustRun("implement", "rate-limit-api", "--profile", "careful", "--print")
 
-	assert.Contains(t, out, "profile careful")
+	assert.Contains(t, out, "profile careful (from --profile)")
 	assert.Contains(t, out, "worker claude:top")
 	assert.Contains(t, out, "reviewer 1 claude:mid")
 	assert.Contains(t, out, "reviewer 2 opencode:fast")
 	assert.Contains(t, out, "max rounds 5")
+}
+
+func TestImplementPrintProfileFromEffort(t *testing.T) {
+	t.Parallel()
+	h := newHarness(t)
+	h.mustRun("init")
+	h.designedChange()
+	require.NoError(t, fsx.WriteFile(h.path("changes/rate-limit-api/design.md"), []byte(implementHardDesign)))
+	require.NoError(t, fsx.WriteFile(h.path("good-vibes.toml"), []byte(`
+[implement.effort]
+hard = "careful"
+
+[implement.profiles.careful]
+worker = "claude@rating-worker"
+reviewers = ["claude@rating-reviewer"]
+max_rounds = 5
+`)))
+
+	out := h.mustRun("implement", "rate-limit-api", "--style", "orchestrated", "--print")
+
+	assert.Contains(t, out, "profile careful (from effort hard)")
+	assert.Contains(t, out, "worker claude@rating-worker")
+	assert.Contains(t, out, "reviewer 1 claude@rating-reviewer")
+	assert.Contains(t, out, "max rounds 5")
+}
+
+func TestImplementPrintProfileFromProposalEffort(t *testing.T) {
+	t.Parallel()
+	h := newHarness(t)
+	h.mustRun("init")
+	h.designedChange()
+	setProposalEffort(t, h, "rate-limit-api", "hard")
+	require.NoError(t, fsx.WriteFile(h.path("good-vibes.toml"), []byte(`
+[implement.effort]
+hard = "careful"
+
+[implement.profiles.careful]
+worker = "claude@proposal-worker"
+`)))
+
+	out := h.mustRun("implement", "rate-limit-api", "--style", "orchestrated", "--print")
+
+	assert.Contains(t, out, "profile careful (from effort hard)")
+	assert.Contains(t, out, "worker claude@proposal-worker")
+}
+
+func TestImplementPrintProfileFromEffortBeatsConfiguredProfile(t *testing.T) {
+	t.Parallel()
+	h := newHarness(t)
+	h.mustRun("init")
+	h.designedChange()
+	require.NoError(t, fsx.WriteFile(h.path("changes/rate-limit-api/design.md"), []byte(implementHardDesign)))
+	require.NoError(t, fsx.WriteFile(h.path("good-vibes.toml"), []byte(`
+[implement]
+profile = "steady"
+
+[implement.effort]
+hard = "careful"
+
+[implement.profiles.steady]
+worker = "claude@steady-worker"
+
+[implement.profiles.careful]
+worker = "claude@careful-worker"
+`)))
+
+	out := h.mustRun("implement", "rate-limit-api", "--style", "orchestrated", "--print")
+
+	assert.Contains(t, out, "profile careful (from effort hard)")
+	assert.Contains(t, out, "worker claude@careful-worker")
+	assert.NotContains(t, out, "steady-worker")
+}
+
+func TestImplementPrintProfileFlagBeatsEffort(t *testing.T) {
+	t.Parallel()
+	h := newHarness(t)
+	h.mustRun("init")
+	h.designedChange()
+	require.NoError(t, fsx.WriteFile(h.path("changes/rate-limit-api/design.md"), []byte(implementHardDesign)))
+	require.NoError(t, fsx.WriteFile(h.path("good-vibes.toml"), []byte(`
+[implement.effort]
+hard = "careful"
+
+[implement.profiles.careful]
+worker = "claude@careful-worker"
+
+[implement.profiles.steady]
+worker = "claude@steady-worker"
+`)))
+
+	out := h.mustRun(
+		"implement", "rate-limit-api",
+		"--style", "orchestrated",
+		"--profile", "steady",
+		"--print",
+	)
+
+	assert.Contains(t, out, "profile steady (from --profile)")
+	assert.Contains(t, out, "worker claude@steady-worker")
+}
+
+func TestImplementResumeKeepsRatingProfileAndRoster(t *testing.T) {
+	t.Parallel()
+	h := newHarness(t)
+	h.mustRun("init")
+	h.designedChange()
+	require.NoError(t, fsx.WriteFile(h.path("changes/rate-limit-api/design.md"), []byte(implementHardDesign)))
+	require.NoError(t, fsx.WriteFile(h.path("good-vibes.toml"), []byte(`
+[implement.effort]
+hard = "careful"
+
+[implement.profiles.careful]
+worker = "claude@rating-worker"
+reviewers = ["claude@rating-reviewer"]
+max_rounds = 4
+`)))
+	h.git("init", "-q")
+	h.git("add", "-A")
+	h.git("commit", "-q", "-m", "base")
+	h.adapter = &fakeAdapter{err: errors.New("stop")}
+
+	err := h.run("implement", "rate-limit-api", "--style", "orchestrated", "--no-pick")
+	require.Error(t, err)
+	store := orchestrate.NewStore(h.dir)
+	run, err := store.Latest("rate-limit-api")
+	require.NoError(t, err)
+	require.Equal(t, "careful", run.Profile, "the change rating chose the saved profile")
+
+	run.Roles = &orchestrate.Roles{
+		Worker:    orchestrate.Role{Harness: "claude", Model: "saved-worker"},
+		MaxRounds: 4,
+	}
+	run.Roster = []orchestrate.PhaseLineup{{
+		Phase:     1,
+		PhaseName: "Phase 1: Storage",
+		Worker:    orchestrate.Role{Harness: "claude", Model: "saved-roster-worker"},
+		Reviewers: []orchestrate.Role{{Harness: "claude", Model: "saved-roster-reviewer"}},
+		Cadence:   config.CadencePhase,
+	}}
+	require.NoError(t, store.Save(run))
+
+	// Later edits change the rating and the mapping. A resume keeps the
+	// profile and roster the run saved.
+	require.NoError(t, fsx.WriteFile(h.path("changes/rate-limit-api/design.md"), []byte(implementDesign)))
+	require.NoError(t, fsx.WriteFile(h.path("good-vibes.toml"), []byte(`
+[implement.effort]
+easy = "quick"
+
+[implement.profiles.quick]
+worker = "claude@quick-worker"
+max_rounds = 1
+
+[implement.profiles.careful]
+worker = "claude@changed-worker"
+max_rounds = 5
+`)))
+
+	out := h.mustRun("implement", "rate-limit-api", "--run", run.ID, "--print")
+
+	assert.Contains(t, out, "resume "+run.ID+": careful")
+	assert.Contains(t, out, "worker claude@saved-roster-worker")
+	wantRoster := "Phase 1: Storage · worker claude@saved-roster-worker; " +
+		"reviewers claude@saved-roster-reviewer; review per phase"
+	assert.Contains(t, out, wantRoster)
+	assert.NotContains(t, out, "quick-worker")
+	assert.NotContains(t, out, "changed-worker")
 }
 
 func TestImplementMaxRoundsFlag(t *testing.T) {

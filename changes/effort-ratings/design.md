@@ -174,7 +174,7 @@ Effort: medium (new parsing and config are small; the roster prefill touches the
 
 Effort: hard (profile precedence and the prefilled roster cross config, CLI, and the start screen)
 
-- [ ] Add `implement.effort` with validation, choose the run's profile from `--profile`, the change rating,
+- [x] Add `implement.effort` with validation, choose the run's profile from `--profile`, the change rating,
       `implement.profile`, then plain settings, and show the chosen profile and its source in `--print`. Add the
       precedence table test and a resume test that ignores later rating changes.
 - [ ] Add the `by effort` style choice with its per-phase `Roster`, `StyleChoice.Roster` in `rebuildRoster`,

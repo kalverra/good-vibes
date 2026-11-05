@@ -107,6 +107,107 @@ func TestImplementFlagsImplyOrchestrated(t *testing.T) {
 	assert.False(t, teams.impliesNewRun(), "a resume accepts a new team count")
 }
 
+func TestRunProfilePrecedence(t *testing.T) {
+	t.Parallel()
+	tests := []struct {
+		name       string
+		flag       string
+		effort     change.Effort
+		mapping    map[string]string
+		configured string
+		wantName   string
+		wantSource string
+	}{
+		{
+			name: "plain settings",
+		},
+		{
+			name:       "implement.profile",
+			configured: "steady",
+			wantName:   "steady",
+			wantSource: "implement.profile",
+		},
+		{
+			name:       "--profile",
+			flag:       "quick",
+			configured: "steady",
+			wantName:   "quick",
+			wantSource: "--profile",
+		},
+		{
+			name:       "--profile beats a mapped rating",
+			flag:       "quick",
+			effort:     change.EffortHard,
+			mapping:    map[string]string{"hard": "careful"},
+			configured: "steady",
+			wantName:   "quick",
+			wantSource: "--profile",
+		},
+		{
+			name:       "a mapped rating beats implement.profile",
+			effort:     change.EffortHard,
+			mapping:    map[string]string{"hard": "careful"},
+			configured: "steady",
+			wantName:   "careful",
+			wantSource: "effort hard",
+		},
+		{
+			name:       "a mapped rating wins when implement.profile matches",
+			effort:     change.EffortHard,
+			mapping:    map[string]string{"hard": "steady"},
+			configured: "steady",
+			wantName:   "steady",
+			wantSource: "effort hard",
+		},
+		{
+			name:       "an unmapped rating falls back to implement.profile",
+			effort:     change.EffortMedium,
+			mapping:    map[string]string{"hard": "careful"},
+			configured: "steady",
+			wantName:   "steady",
+			wantSource: "implement.profile",
+		},
+		{
+			name:       "an unrated change falls back to implement.profile",
+			mapping:    map[string]string{"hard": "careful"},
+			configured: "steady",
+			wantName:   "steady",
+			wantSource: "implement.profile",
+		},
+		{
+			name:       "an unmapped rating with no configured profile uses the plain settings",
+			effort:     change.EffortMedium,
+			mapping:    map[string]string{"hard": "careful"},
+			wantName:   "",
+			wantSource: "",
+		},
+		{
+			name:       "an unknown rating is unmapped",
+			effort:     change.Effort("EPIC"),
+			mapping:    map[string]string{"hard": "careful"},
+			configured: "steady",
+			wantName:   "steady",
+			wantSource: "implement.profile",
+		},
+	}
+	for _, test := range tests {
+		t.Run(test.name, func(t *testing.T) {
+			t.Parallel()
+			cfg := config.Config{
+				Implement: config.ImplementConfig{
+					Profile: test.configured,
+					Effort:  test.mapping,
+				},
+			}
+
+			name, source := runProfile(test.flag, cfg, test.effort)
+
+			assert.Equal(t, test.wantName, name)
+			assert.Equal(t, test.wantSource, source)
+		})
+	}
+}
+
 func TestStartChoicesUsesConfigRoles(t *testing.T) {
 	t.Parallel()
 	cfg := config.Config{
