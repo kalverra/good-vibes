@@ -19,7 +19,8 @@ one line. -->
 
 ## TODO
 
-<!-- One phase per step that leaves the repo green. Add a Docs task when docs span the phase. -->
+<!-- One phase per step that leaves the repo green. Add a Docs task when docs span the phase. Rate the design with an
+`Effort: <level> (<reason>)` line here, and give a phase its own line under its heading when it differs. -->
 
 ### Phase 1: Name the first phase
 

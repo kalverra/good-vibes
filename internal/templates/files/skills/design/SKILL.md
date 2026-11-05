@@ -25,6 +25,8 @@ The design says how the change works. The TODO section says what to do, in order
      wiring, and tests.
    - Put doc updates in the task that changes the behavior. When docs span the whole phase, add one `Docs:` task at the
      end. Do not add `Docs: none` placeholders.
+   - Rate the design with an `Effort: <easy|medium|hard> (<reason>)` line under `## TODO`, before the first phase. Give
+     a phase its own `Effort:` line under its heading when it differs from the design, with a reason.
 4. Run `good-vibes design <slug>` again. It validates the TODO grammar and moves the status to `designed`.
 5. Run `good-vibes check <slug>`.
 

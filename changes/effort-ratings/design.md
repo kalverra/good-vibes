@@ -53,8 +53,10 @@ The first word is the level, and the rest is the reason. `ParseTodo` stores the 
 
 ```go
 func (t *Todo) PhaseEffort(p Phase) Effort // the phase's own rating, else the design's
-func ChangeEffort(design *Todo, meta Meta) Effort // the design's rating, else the proposal's
+func EffectiveEffort(design *Todo, meta Meta) Effort // the design's rating, else the proposal's
 ```
+
+`Todo` and `Phase` also keep the 1-based line of each rating line, so `check` can name it.
 
 A design written after the proposal replaces the proposal's guess. Neither file is rewritten to match the other.
 
@@ -165,7 +167,7 @@ Effort: medium (new parsing and config are small; the roster prefill touches the
 - [x] Add `change.Effort`, `ParseEffort`, and `Badge`, the proposal `effort` key, the `Effort:` lines in `ParseTodo`
       with `EffortReason`, `Todo.PhaseEffort`, and `ChangeEffort`, plus `check` errors for bad levels. Cover them with
       parser, proposal, and check tests.
-- [ ] Update the proposal and design templates, the propose and design skills in `.agents/skills/` and
+- [x] Update the proposal and design templates, the propose and design skills in `.agents/skills/` and
       `internal/templates/files/skills/`, and `docs/concepts/change-lifecycle.md` for the rating lines.
 
 ### Phase 2: Pick run settings from ratings

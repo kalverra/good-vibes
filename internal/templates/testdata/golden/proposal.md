@@ -2,6 +2,7 @@
 slug: rate-limit-api
 status: proposed
 created: 2026-10-28
+# effort: easy | medium | hard
 ---
 
 # Rate limit the API
