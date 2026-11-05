@@ -35,6 +35,7 @@
 - [Preview the plan and agents before implement starts](decisions/implement-preview.md): Always show a preview and selection screen before an implementation session starts, on a terminal.
 - [Replace implement modes with profiles](decisions/implement-profiles.md): Replace modes with profiles.
 - [Choose the team count per implement run](decisions/implement-teams-per-run.md): Treat the team count as a run setting, like agents and max rounds.
+- [Let every lane own its tree, roles, and adapters](decisions/lane-ownership.md): The run builds every lane with its own worktree, roles, and adapters.
 - [Living docs and the change archive](decisions/living-docs.md): Add an `internal/docs` package that owns doc types, front matter, lint, list/get, the generated `llms.txt` map, and stale detection.
 - [Use ~/.config for user config on macOS](decisions/macos-config-path.md): Add a small macOS-aware config-directory helper and keep the rest of the config layers unchanged.
 - [Lint Markdown with rumdl](decisions/markdown-lint.md): Adopt rumdl as the Markdown linter.

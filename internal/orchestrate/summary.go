@@ -359,7 +359,8 @@ func (r *runner) writeRunSummary() error {
 // gate. It writes only to the run folder: the change folder and its checkpoint
 // belong to a run that reached the end.
 func (r *runner) writeStoppedSummary() {
-	if r.run.Gate == nil || r.changes == nil {
+	// A stop can happen before setup built the run lane and its change store.
+	if r.run.Gate == nil || r.seq == nil || r.seq.changes == nil {
 		return
 	}
 	todo, _, err := r.lane().loadTodo()
@@ -390,7 +391,7 @@ func (r *runner) foldSummary() error {
 	last.Commit = snapshot.Commit
 	last.Tree = snapshot.Tree
 	l.cur().Checkpoints = checkpoints
-	return l.materialize()
+	return r.materialize()
 }
 
 // handoffBodies reads every phase handoff the run wrote, keyed by phase

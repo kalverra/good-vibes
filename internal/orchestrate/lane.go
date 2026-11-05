@@ -28,23 +28,24 @@ type lane struct {
 	// r holds the state and services every lane shares: options, roles,
 	// adapters, prompts, the run store, the display, and events.
 	r *runner
-	// state is a group lane's saved state. A sequential lane leaves it nil and
-	// uses the cursor on the run record.
-	state *LaneState
-	// groupIndex is the lane's position in Run.Group.Lanes, or -1 for the
-	// sequential lane.
-	groupIndex int
+	// store is where this lane keeps its position and checkpoints.
+	store laneProgress
+	// scope names this lane among the others in its run.
+	scope laneScope
 	// worktree is the tree this lane edits and verifies.
 	worktree *gitx.Worktree
 	// changes reads and writes the change folder inside the lane's worktree.
 	changes *change.Store
 
-	// roles, worker, reviewers, and turns are a group lane's own lineup and
-	// adapters. A sequential lane leaves them zero and uses the runner's.
+	// roles, worker, reviewers, and turns are the lane's own lineup and
+	// adapters. Every lane sets them when it is built or its lineup changes.
 	roles     Roles
 	worker    harness.Adapter
 	reviewers []harness.Adapter
 	turns     *herdrrunner.Runner
+	// adapterKey names the phase or final-gate naming the current adapters were
+	// built for, so a phase move rebuilds them even with the same lineup.
+	adapterKey string
 
 	lastVerify gate.Result
 	// verifyName overrides the verify log name for an integration round, which
@@ -63,45 +64,35 @@ type lane struct {
 	windowStarted time.Time
 }
 
-// lane returns the run's single lane. A run without a parallel group works one
-// lane on the run worktree. Tests may build a runner directly, so the lane is
-// created on first use.
-func (r *runner) lane() *lane {
-	if r.seq == nil {
-		r.seq = &lane{r: r, groupIndex: -1, worktree: r.worktree, changes: r.changes}
-	}
-	return r.seq
+// newRunLane builds the run's single lane on the run worktree.
+func newRunLane(r *runner, worktree *gitx.Worktree, changes *change.Store) *lane {
+	return &lane{r: r, store: &runProgress{r: r}, worktree: worktree, changes: changes}
 }
 
-// groupLane reports whether the lane owns a LaneState instead of the run record.
-func (l *lane) groupLane() bool {
-	return l.state != nil
+// lane returns the run's single lane, which setup builds. Runner code calls it
+// after setup; observers that can run on a failed start use the nil-safe
+// wrappers such as maxRounds instead.
+func (r *runner) lane() *lane {
+	return r.seq
 }
 
 // laneNumber is the lane's 1-based row in a parallel group, or 0 for the
 // sequential lane. Events carry it so a display can group lane updates.
 func (l *lane) laneNumber() int {
-	if !l.groupLane() {
-		return 0
-	}
-	return l.groupIndex + 1
+	return l.scope.number
 }
 
-// cur is the lane's position, sessions, checkpoints, and nits: its own
-// cursor for a group lane, the run record's for the sequential lane. It is
-// read through the run each time so a replaced run record is never stale.
+// cur is the lane's position, sessions, checkpoints, and nits. The progress
+// store reads the run record each time, so a replaced record is never stale.
 func (l *lane) cur() *Cursor {
-	if l.groupLane() {
-		return &l.state.Cursor
-	}
-	return &l.r.run.Cursor
+	return l.store.cursor()
 }
 
 // siblings are the phases running beside this lane in its group. Only a
-// group lane has any: with one team, a group's phases run one after another
+// parallel lane has any: with one team, a group's phases run one after another
 // and earlier phases are already in the tree.
 func (l *lane) siblings(todo *change.Todo, phase change.Phase) []change.Phase {
-	if !l.groupLane() {
+	if !l.scope.parallel {
 		return nil
 	}
 	return siblingPhases(todo, phase)
@@ -109,18 +100,12 @@ func (l *lane) siblings(todo *change.Todo, phase change.Phase) []change.Phase {
 
 // taskBase is the commit the lane branched from.
 func (l *lane) taskBase() string {
-	if l.groupLane() && l.r.run.Group != nil {
-		return l.r.run.Group.Base
-	}
-	return l.r.run.Base
+	return l.store.base()
 }
 
 // branchName is the lane's branch.
 func (l *lane) branchName() string {
-	if l.groupLane() {
-		return l.state.Branch
-	}
-	return l.r.run.Branch
+	return l.store.branch()
 }
 
 // runID is the run record's id, shared by every lane.
@@ -135,15 +120,12 @@ func (l *lane) profile() string {
 
 // lineup is the agent lineup this lane runs.
 func (l *lane) lineup() Roles {
-	if l.groupLane() {
-		return l.roles
-	}
-	return l.r.roles
+	return l.roles
 }
 
-// maxRounds is the run's round budget, shared by every lane.
+// maxRounds is the lane's round budget. Every lineup carries the run's budget.
 func (l *lane) maxRounds() int {
-	return l.r.roles.MaxRounds
+	return l.roles.MaxRounds
 }
 
 // budgets are the attempt and failure counters for the loop the lane is in.
@@ -170,18 +152,12 @@ const repeatsLimit = 3
 
 // workerAdapter is the lane's worker harness.
 func (l *lane) workerAdapter() harness.Adapter {
-	if l.groupLane() {
-		return l.worker
-	}
-	return l.r.worker
+	return l.worker
 }
 
 // reviewerAdapters are the lane's reviewer harnesses.
 func (l *lane) reviewerAdapters() []harness.Adapter {
-	if l.groupLane() {
-		return l.reviewers
-	}
-	return l.r.reviewers
+	return l.reviewers
 }
 
 // snapshotInFlight updates the open window's duration to the wall-clock time
@@ -194,14 +170,10 @@ func (l *lane) snapshotInFlight() {
 	}
 }
 
-// save persists this lane's state. A sequential lane saves the run record; a
-// group lane copies its state into the group's lane list first.
+// save persists this lane's progress through its store.
 func (l *lane) save() error {
 	l.snapshotInFlight()
-	if !l.groupLane() {
-		return l.r.save()
-	}
-	return l.r.saveLane(l)
+	return l.store.save()
 }
 
 // beginTask starts an in-flight usage window for one task.
@@ -238,6 +210,15 @@ func (l *lane) closeWindow() Usage {
 	return closed
 }
 
+// clearRoleSessions drops the conversations a changed lineup cannot reuse.
+func (l *lane) clearRoleSessions() {
+	for key := range l.cur().Sessions {
+		if strings.HasPrefix(key, "worker") || strings.HasPrefix(key, "reviewer") {
+			delete(l.cur().Sessions, key)
+		}
+	}
+}
+
 // clearTask clears any active in-flight window without saving it.
 func (l *lane) clearTask() {
 	l.taskMu.Lock()
@@ -264,13 +245,10 @@ func (l *lane) addRoleDuration(role string, duration time.Duration) {
 	}
 }
 
-// agentRole names a role's Herdr agent. A group lane adds its phase so two
-// teams with the same lineup do not share a pane.
+// agentRole names a role's Herdr agent. Every lane adds its phase so a new
+// phase gets its own agents.
 func (l *lane) agentRole(role string) string {
-	if l.groupLane() {
-		return fmt.Sprintf("%s-p%d", role, l.cur().Phase)
-	}
-	return role
+	return fmt.Sprintf("%s-p%d", role, l.cur().Phase)
 }
 
 // observe sends one event with this lane's position filled in.
@@ -384,13 +362,13 @@ func (l *lane) stopBlocked(role, agent string, prompted bool) error {
 
 // stop marks the lane and run stopped and returns a resumable error.
 func (l *lane) stop(reason string) error {
-	if l.groupLane() {
-		l.state.Status = LaneStopped
-		if err := l.save(); err != nil {
-			return fmt.Errorf("%s (and save failed: %w)", reason, err)
-		}
+	l.store.setStatus(LaneStopped)
+	saveErr := l.save()
+	err := l.r.stop(reason)
+	if saveErr != nil {
+		return fmt.Errorf("%w (and lane save failed: %w)", err, saveErr)
 	}
-	return l.r.stop(reason)
+	return err
 }
 
 // stopContext reports why the run context ended.
@@ -595,13 +573,13 @@ func (l *lane) failedChecks() string {
 	return strings.Join(names, ", ")
 }
 
-// feedbackName is the feedback file for this lane. Group lanes add the phase so
-// two teams never write the same file.
+// feedbackName is the feedback file for this lane. A group lane adds its phase
+// tag so two teams never write the same file.
 func (l *lane) feedbackName() string {
-	if l.groupLane() {
-		return fmt.Sprintf("feedback-p%d.md", l.cur().Phase)
+	if l.scope.tag == "" {
+		return "feedback.md"
 	}
-	return "feedback.md"
+	return fmt.Sprintf("feedback-%s.md", l.scope.tag)
 }
 
 // failAttempt writes the feedback the next worker turn reads. label names the
@@ -674,7 +652,7 @@ func (l *lane) approve(
 	// starts fresh so earlier tool output does not pile up in its context.
 	delete(l.cur().Sessions, "worker")
 
-	if err := l.materialize(); err != nil {
+	if err := l.store.commit(); err != nil {
 		return err
 	}
 	_ = os.Remove(filepath.Join(l.r.runs.Dir(l.runID()), l.feedbackName()))
@@ -692,37 +670,13 @@ func (l *lane) approve(
 	return nil
 }
 
-// checkpointRef names a lane checkpoint. Group lanes put their refs under a
-// phase folder so teams never share a ref.
+// checkpointRef names a lane checkpoint. A group lane puts its refs under its
+// phase tag so teams never share a ref.
 func (l *lane) checkpointRef(name string) string {
-	if l.groupLane() {
-		return fmt.Sprintf("refs/good-vibes/%s/p%d/%s", l.r.opts.Slug, l.cur().Phase, name)
+	if l.scope.tag == "" {
+		return fmt.Sprintf("refs/good-vibes/%s/%s", l.r.opts.Slug, name)
 	}
-	return fmt.Sprintf("refs/good-vibes/%s/%s", l.r.opts.Slug, name)
-}
-
-// materialize writes real commits when implement.commit asks for them.
-// A group lane leaves commits to landing, which writes one per phase.
-func (l *lane) materialize() error {
-	if l.groupLane() {
-		return nil
-	}
-	mode := l.r.opts.Config.Implement.Commit
-	if mode != config.CommitUnsigned && mode != config.CommitSign {
-		return nil
-	}
-	plans, err := CommitPlans(l.r.run, PerTask)
-	if err != nil {
-		return err
-	}
-	sign := mode == config.CommitSign
-	head, err := gitx.New(l.worktree.Dir).Replay(l.branchName(), l.taskBase(), plans, sign)
-	if err != nil {
-		return fmt.Errorf("write commit: %w", err)
-	}
-	l.r.run.BranchHead = head
-	l.r.run.CommitPer = PerTask
-	return nil
+	return fmt.Sprintf("refs/good-vibes/%s/%s/%s", l.r.opts.Slug, l.scope.tag, name)
 }
 
 // reviewPhase reviews the whole phase under phase cadence and runs fix rounds
@@ -822,6 +776,7 @@ func (l *lane) phaseFixTurn(ctx context.Context, phase change.Phase) (bool, erro
 		fmt.Sprintf("worker-p%d-review-a%d.log", phase.Number, l.cur().Attempt),
 		fmt.Sprintf("phase %d review fix, attempt %d", phase.Number, l.cur().Attempt),
 		design.Body,
+		harness.Step{Kind: StepPhaseFix, Phase: phase.Number},
 	); err != nil {
 		return false, err
 	}
@@ -872,7 +827,7 @@ func (l *lane) checkpointPhaseFix(phase change.Phase) error {
 		Usage:     usage,
 		At:        l.r.opts.Now().UTC().Format(time.RFC3339),
 	})
-	return l.materialize()
+	return l.store.commit()
 }
 
 // recordPhaseNits keeps the final phase review's non-blocking notes.
@@ -936,7 +891,11 @@ func (l *lane) endPhase(ctx context.Context, phase change.Phase) error {
 	// The handoff turn runs outside task tracking, so it collects its own usage
 	// and lands on the phase's final checkpoint below.
 	l.beginHandoff()
-	workerErr := l.runWorker(ctx, prompt, fmt.Sprintf("handoff-p%d.log", phase.Number))
+	workerErr := l.runWorker(ctx, prompt, fmt.Sprintf("handoff-p%d.log", phase.Number), harness.Step{
+		Kind:   StepHandoff,
+		Phase:  phase.Number,
+		Output: handoffPath,
+	})
 	handoffUsage := l.closeWindow()
 	if workerErr != nil {
 		return workerErr
@@ -1052,7 +1011,7 @@ func (l *lane) checkpointHandoff(
 	last.Commit = snapshot.Commit
 	last.Tree = snapshot.Tree
 	l.cur().Checkpoints = checkpoints
-	return l.materialize()
+	return l.store.commit()
 }
 
 // runLog is the binary's record appended to every phase handoff.
@@ -1206,20 +1165,25 @@ func (l *lane) workerTurn(
 		fmt.Sprintf("worker-p%d-t%d-a%d.log", phase.Number, global, l.cur().Attempt),
 		fmt.Sprintf("attempt %d", l.cur().Attempt),
 		designBody,
+		harness.Step{Kind: StepTask, Phase: phase.Number, Task: global},
 	)
 }
 
 // workerAttempt runs one worker turn with its events, then resets anything the
 // worker did that only the binary may do. Tasks, phase review fixes, and
 // integration rounds all start an attempt this way.
-func (l *lane) workerAttempt(ctx context.Context, prompt, logName, detail, designBefore string) error {
+func (l *lane) workerAttempt(
+	ctx context.Context,
+	prompt, logName, detail, designBefore string,
+	step harness.Step,
+) error {
 	l.observe(EventWorkerStarted, func(event *Event) {
 		event.Agent = 0
 		event.AgentRole = l.lineup().Worker
 		event.State = AgentWorking
 		event.Detail = detail
 	})
-	if err := l.runWorker(ctx, prompt, logName); err != nil {
+	if err := l.runWorker(ctx, prompt, logName, step); err != nil {
 		return err
 	}
 	l.observe(EventWorkerDone, func(event *Event) {
@@ -1247,16 +1211,44 @@ func (l *lane) verifyAttempt(
 	return verification
 }
 
-// resolveAdapters looks up a group lane's worker and reviewer adapters and
-// starts its Herdr runner when the run uses panes.
-func (l *lane) resolveAdapters(cfg config.Config) error {
+// useRoles sets the lane's lineup, starts its Herdr runner when the run uses
+// panes, and rebuilds the worker and reviewer adapters under the lane's phase
+// names. Repeating the same lineup in the same phase keeps the working
+// adapters, which keeps their panes and the conversations that go with them.
+func (l *lane) useRoles(roles Roles) error {
+	return l.resolveRoles(roles, l.agentRole, fmt.Sprintf("phase-%d", l.cur().Phase), l.reportLabel)
+}
+
+// useFinalRoles is useRoles with the final gate's names, which carry no phase
+// suffix so the gate keeps its own agents.
+func (l *lane) useFinalRoles(roles Roles) error {
+	label := func(role string) string { return "final " + role }
+	return l.resolveRoles(roles, finalAgentRole, "final", label)
+}
+
+// resolveRoles builds the lane's adapters under the names the namer returns.
+func (l *lane) resolveRoles(
+	roles Roles,
+	namer func(string) string,
+	key string,
+	label func(string) string,
+) error {
+	if l.adapterKey == key && sameAgents(roles, l.roles) {
+		l.roles.MaxRounds = roles.MaxRounds
+		return nil
+	}
+	if !sameAgents(roles, l.roles) {
+		// Sessions belong to the agents that made them.
+		l.clearRoleSessions()
+	}
+	cfg := l.r.opts.Config
 	if cfg.Implement.Runner == config.RunnerHerdr {
 		if l.turns == nil {
 			turns, err := herdrrunner.New(herdrrunner.Options{
 				Worktree:  l.worktree.Dir,
 				RunID:     l.runID(),
 				Change:    l.r.opts.Slug,
-				Reviewers: len(l.roles.Reviewers),
+				Reviewers: len(roles.Reviewers),
 				Split:     cfg.Implement.HerdrSplit,
 				Environ:   l.r.opts.Environ,
 				Stderr:    l.r.opts.Stderr,
@@ -1265,47 +1257,57 @@ func (l *lane) resolveAdapters(cfg config.Config) error {
 				return err
 			}
 			l.turns = turns
-			l.r.report(
-				"phase %d %s",
-				l.cur().Phase,
-				runnerReport(l.r.opts.Environ, cfg.Implement.HerdrSplit),
-			)
+			l.r.report("%s", l.reportLabel(runnerReport(l.r.opts.Environ, cfg.Implement.HerdrSplit)))
 		}
-		l.turns.SetReviewers(len(l.roles.Reviewers))
+		l.turns.SetReviewers(len(roles.Reviewers))
 	}
+	l.roles = roles
 
-	worker, err := l.r.opts.Harness(
-		l.roles.Worker.Harness,
-		harnessOptions(cfg, l.roles.Worker.Harness),
-	)
+	worker, err := l.r.opts.Harness(roles.Worker.Harness, harnessOptions(cfg, roles.Worker.Harness))
 	if err != nil {
 		return err
 	}
-	worker, err = l.wrapAdapter(worker, l.agentRole("worker"), roleSignature(cfg, l.roles.Worker))
+	worker, err = l.wrapAdapter(worker, namer("worker"), roleSignature(cfg, roles.Worker))
 	if err != nil {
 		return err
 	}
 	l.worker = worker
-	l.r.reportRole(fmt.Sprintf("phase %d worker", l.cur().Phase), l.roles.Worker)
-	reviewers := make([]harness.Adapter, 0, len(l.roles.Reviewers))
-	for i, role := range l.roles.Reviewers {
+	l.r.reportRole(label("worker"), roles.Worker)
+	reviewers := make([]harness.Adapter, 0, len(roles.Reviewers))
+	for i, role := range roles.Reviewers {
 		adapter, err := l.r.opts.Harness(role.Harness, harnessOptions(cfg, role.Harness))
 		if err != nil {
 			return err
 		}
-		agent := l.agentRole(fmt.Sprintf("reviewer-%d", i+1))
-		adapter, err = l.wrapAdapter(adapter, agent, roleSignature(cfg, role))
+		adapter, err = l.wrapAdapter(
+			adapter,
+			namer(fmt.Sprintf("reviewer-%d", i+1)),
+			roleSignature(cfg, role),
+		)
 		if err != nil {
 			return err
 		}
-		l.r.reportRole(fmt.Sprintf("phase %d reviewer", l.cur().Phase), role)
+		l.r.reportRole(label("reviewer"), role)
 		reviewers = append(reviewers, adapter)
 	}
 	l.reviewers = reviewers
+	l.adapterKey = key
+	if cfg.Implement.Permissions == "yolo" {
+		l.r.report("warning: permissions = yolo; the worker and reviewers skip harness permission checks")
+	}
 	return nil
 }
 
-// wrapAdapter sends a group lane's turns to its own Herdr pane.
+// reportLabel prefixes a report name with the lane's phase. A group lane adds
+// its phase so two teams' reports stay apart; the run lane leaves it plain.
+func (l *lane) reportLabel(name string) string {
+	if l.scope.tag == "" {
+		return name
+	}
+	return fmt.Sprintf("phase %s %s", strings.TrimPrefix(l.scope.tag, "p"), name)
+}
+
+// wrapAdapter sends a lane's turns to its own Herdr pane.
 func (l *lane) wrapAdapter(adapter harness.Adapter, role, signature string) (harness.Adapter, error) {
 	if l.turns == nil {
 		return adapter, nil
@@ -1314,7 +1316,7 @@ func (l *lane) wrapAdapter(adapter harness.Adapter, role, signature string) (har
 }
 
 // runWorker runs the worker adapter and keeps its session for the phase.
-func (l *lane) runWorker(ctx context.Context, prompt, logName string) error {
+func (l *lane) runWorker(ctx context.Context, prompt, logName string, step harness.Step) error {
 	role := l.lineup().Worker
 	req := harness.Request{
 		Dir:           l.worktree.Dir,
@@ -1324,6 +1326,7 @@ func (l *lane) runWorker(ctx context.Context, prompt, logName string) error {
 		Session:       l.cur().Sessions["worker"],
 		Permissions:   l.workerPermissions(),
 		Role:          "worker",
+		Step:          step,
 		ResumePending: l.resumePending("worker"),
 	}
 	l.observeSession(0, role, l.cur().Sessions["worker"])
@@ -1394,13 +1397,7 @@ func (l *lane) revertAgentTicks(designBefore, designPath string) error {
 // restoreBranch rewinds a branch the worker moved. The working tree keeps its
 // changes, so no work is lost.
 func (l *lane) restoreBranch() error {
-	expected := ""
-	if !l.groupLane() {
-		expected = l.r.run.BranchHead
-	}
-	if expected == "" {
-		expected = l.taskBase()
-	}
+	expected := l.store.head()
 	head, err := l.worktree.Head()
 	if err != nil {
 		return err
@@ -1532,10 +1529,13 @@ func (l *lane) review(
 	turns := make([]reviewerTurn, 0, len(l.reviewerAdapters()))
 	stem := fmt.Sprintf("review-t%d-a%d", global, l.cur().Attempt)
 	logStem := fmt.Sprintf("review-p%d-t%d-a%d", l.cur().Phase, global, l.cur().Attempt)
+	kind := StepTaskReview
 	if scope == reviewScopePhase {
 		stem = fmt.Sprintf("review-p%d-a%d", l.cur().Phase, l.cur().Attempt)
 		logStem = stem
+		kind = StepPhaseReview
 	}
+	step := harness.Step{Kind: kind, Phase: l.cur().Phase, Task: global}
 	for i, adapter := range l.reviewerAdapters() {
 		role := l.lineup().Reviewers[i]
 		name := fmt.Sprintf("%s-%d.md", stem, i+1)
@@ -1564,6 +1564,8 @@ func (l *lane) review(
 		if err != nil {
 			return nil, l.stop(err.Error())
 		}
+		turnStep := step
+		turnStep.Output = path
 		turns = append(turns, reviewerTurn{
 			adapter:     adapter,
 			reviewer:    role.String(),
@@ -1575,6 +1577,7 @@ func (l *lane) review(
 			logName:     fmt.Sprintf("%s-%d.log", logStem, i+1),
 			prompt:      prompt,
 			model:       modelFor(l.r.opts.Config, role),
+			step:        turnStep,
 		})
 	}
 	verdicts, err := l.runReviewers(ctx, turns)
@@ -1642,6 +1645,11 @@ func (l *lane) reviewHandoff(
 			logName:     fmt.Sprintf("handoff-review-p%d-%d.log", phase.Number, i+1),
 			prompt:      prompt,
 			model:       modelFor(l.r.opts.Config, role),
+			step: harness.Step{
+				Kind:   StepHandoffReview,
+				Phase:  phase.Number,
+				Output: path,
+			},
 		})
 	}
 	verdicts, err := l.runReviewers(ctx, turns)
@@ -1681,6 +1689,7 @@ func (l *lane) runReviewers(ctx context.Context, turns []reviewerTurn) ([]Verdic
 				Session:       l.cur().Sessions[reviewer.sessionKey],
 				Permissions:   l.workerPermissions(),
 				Role:          reviewer.roleKey,
+				Step:          reviewer.step,
 				ResumePending: l.resumePending(reviewer.roleKey),
 			}
 			result, err := l.callHarness(ctx, turn{

@@ -33,7 +33,8 @@ func NewWindowTestHelper(projectDir string, now func() time.Time) *WindowTestHel
 		opts:    opts,
 		display: newDisplay(opts),
 	}
-	return &WindowTestHelper{r: r, l: r.lane()}
+	r.seq = newRunLane(r, nil, nil)
+	return &WindowTestHelper{r: r, l: r.seq}
 }
 
 // BeginTask starts a task window.

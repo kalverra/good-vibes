@@ -158,7 +158,7 @@ func (r *runner) pickGroupLineups(ctx context.Context, group change.Group) error
 	for _, phase := range group.Phases {
 		current := r.currentRoles()
 		if planned, ok := FindLineup(r.run.Roster, phase.Number); ok {
-			current = planned.Roles(r.roles.MaxRounds)
+			current = planned.Roles(r.lane().maxRounds())
 		}
 		if r.opts.SelectRoles != nil {
 			picked, err := r.opts.SelectRoles(ctx, RoleRequest{
@@ -166,7 +166,7 @@ func (r *runner) pickGroupLineups(ctx context.Context, group change.Group) error
 				Mode:      r.run.Profile,
 				Phase:     phase.Number,
 				PhaseName: phase.Name,
-				MaxRounds: r.roles.MaxRounds,
+				MaxRounds: r.lane().maxRounds(),
 				Current:   current,
 			})
 			if err != nil {
@@ -178,7 +178,7 @@ func (r *runner) pickGroupLineups(ctx context.Context, group change.Group) error
 			}
 		}
 		// The run settings own the round budget, not a picker.
-		current.MaxRounds = r.roles.MaxRounds
+		current.MaxRounds = r.lane().maxRounds()
 		if err := current.Validate(); err != nil {
 			return fmt.Errorf("phase %d roles: %w", phase.Number, err)
 		}
@@ -220,29 +220,22 @@ func (r *runner) prepareLanes(group change.Group) ([]*lane, error) {
 		if err := fsx.MkdirAll(filepath.Join(worktree.Dir, ".good-vibes", "runs", r.run.ID)); err != nil {
 			return nil, fmt.Errorf("create lane run folder: %w", err)
 		}
-		roles := r.roles
+		roles := r.lane().lineup()
 		if planned, ok := FindLineup(r.run.Roster, phase.Number); ok {
-			roles = planned.Roles(r.roles.MaxRounds)
+			roles = planned.Roles(r.lane().maxRounds())
 		}
-		l := &lane{
-			r:          r,
-			state:      &saved,
-			groupIndex: index,
-			worktree:   worktree,
-			changes:    change.NewStore(filepath.Join(worktree.Dir, r.opts.Config.Change.Dir)),
-			roles:      roles,
-		}
-		if err := l.resolveAdapters(r.opts.Config); err != nil {
+		l, err := newGroupLane(r, index, &saved, worktree, roles)
+		if err != nil {
 			return nil, err
 		}
-		if l.state.TaskText == "" {
+		if l.cur().TaskText == "" {
 			if laneTodo, _, err := l.loadTodo(); err == nil {
 				if task, ok := locate(laneTodo, phase.Number, saved.Task); ok {
 					l.cur().TaskText = change.NormalizeTaskText(task.Text)
 				}
 			}
 		}
-		if err := r.saveLane(l); err != nil {
+		if err := l.save(); err != nil {
 			return nil, err
 		}
 		lanes = append(lanes, l)
@@ -300,13 +293,13 @@ func (r *runner) runLanes(ctx context.Context, lanes []*lane) error {
 
 // runPhase runs one lane's phase: its tasks, then the handoff.
 func (l *lane) runPhase(ctx context.Context) error {
-	saved := l.state.Phase
+	saved := l.cur().Phase
 	for {
 		if err := ctx.Err(); err != nil {
 			return l.stopContext(ctx)
 		}
 		if l.r.isHalted() {
-			l.state.Status = LaneStopped
+			l.store.setStatus(LaneStopped)
 			_ = l.save()
 			return errLaneHalted
 		}
@@ -327,7 +320,7 @@ func (l *lane) runPhase(ctx context.Context) error {
 			if err := l.endPhase(ctx, phase); err != nil {
 				return err
 			}
-			l.state.Status = LaneDone
+			l.store.setStatus(LaneDone)
 			return l.save()
 		}
 		task := phase.Tasks[l.cur().Task-1]
@@ -403,7 +396,7 @@ func (r *runner) landGroup(
 	if err := r.integrateCombinedTree(ctx, todo, group, last); err != nil {
 		return false, err
 	}
-	if err := r.lane().materialize(); err != nil {
+	if err := r.materialize(); err != nil {
 		return false, err
 	}
 	r.run.Round = 1
@@ -417,13 +410,13 @@ func (r *runner) landGroup(
 		return true, r.complete(ctx)
 	}
 	// The lineup in force after a group is the last lane's, the way a
-	// sequential boundary keeps the previous phase's agents.
+	// sequential boundary keeps the previous phase's agents. Save it now but
+	// wait to build the adapters until the phase moves below, so their names
+	// and report lines carry the new phase.
 	if last, ok := FindLineup(r.run.Roster, group.Phases[len(group.Phases)-1].Number); ok {
-		roles := last.Roles(r.roles.MaxRounds)
-		if !roles.Equal(r.roles) {
-			r.roles = roles
-			r.run.Roles = &roles
-		}
+		roles := last.Roles(r.lane().maxRounds())
+		r.lane().roles = roles
+		r.run.Roles = &roles
 	}
 	// Record the new phase and clear the group in one save. A crash in this
 	// window resumes at the landed group, which advances again, rather than
@@ -438,9 +431,9 @@ func (r *runner) landGroup(
 		r.progress()
 		return false, nil
 	}
-	// The phase moved, so resolve the sequential adapters again to pick up the
-	// new phase's agent names even when the lineup did not change.
-	if err := r.resolveAdapters(r.opts.Config); err != nil {
+	// The phase moved, so rebuild the sequential adapters to pick up the new
+	// phase's agent names even when the lineup did not change.
+	if err := r.lane().useRoles(r.lane().lineup()); err != nil {
 		return false, err
 	}
 	if err := r.selectRoles(ctx, next); err != nil {

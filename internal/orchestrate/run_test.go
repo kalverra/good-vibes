@@ -102,8 +102,7 @@ func (f *fakeHarness) Narrator(string) harness.LineNarrator {
 }
 
 func (f *fakeHarness) Run(_ context.Context, req harness.Request) (harness.Result, error) {
-	review := strings.HasPrefix(req.Prompt, "# Review") ||
-		strings.HasPrefix(req.Prompt, "# Final review")
+	review := req.Role != "worker"
 	f.mu.Lock()
 	var count int
 	blocked := false
@@ -120,21 +119,17 @@ func (f *fakeHarness) Run(_ context.Context, req harness.Request) (harness.Resul
 	}
 	f.mu.Unlock()
 	if blocked {
-		agent := "rate-limit-api-worker-phase1"
-		if review {
-			agent = "rate-limit-api-reviewer-1-phase1"
-		}
 		return harness.Result{
 			Blocked:  true,
 			Prompted: !f.blockBeforePrompt,
-			Agent:    agent,
+			Agent:    fmt.Sprintf("%s-%s-phase%d", runSlug, req.Role, req.Step.Phase),
 		}, nil
 	}
 
 	if review {
-		path := verdictPath(req.Prompt)
+		path := req.Step.Output
 		if path == "" {
-			return harness.Result{}, errors.New("prompt has no verdict path")
+			return harness.Result{}, errors.New("review step has no verdict path")
 		}
 		if f.reviewerUsage != nil && req.Stdout != nil {
 			_, _ = fmt.Fprintln(req.Stdout, "reviewer-usage")
@@ -157,8 +152,8 @@ func (f *fakeHarness) Run(_ context.Context, req harness.Request) (harness.Resul
 			return harness.Result{}, err
 		}
 	}
-	if strings.Contains(req.Prompt, "# Finish phase") {
-		path := handoffPath(req.Prompt)
+	if req.Step.Kind == orchestrate.StepHandoff {
+		path := req.Step.Output
 		if path != "" {
 			if _, err := os.Stat(path); errors.Is(err, os.ErrNotExist) {
 				if err := fsx.WriteFile(
@@ -252,30 +247,6 @@ func approveReview(path string) error {
 func writeVerdict(path, verdict, findings string) error {
 	body := fmt.Sprintf("---\nverdict: %s\nreviewer: fake\n---\n# Review\n\n%s\n", verdict, findings)
 	return fsx.WriteFile(path, []byte(body))
-}
-
-// verdictPath extracts the path a reviewer prompt asks for.
-func verdictPath(prompt string) string {
-	for _, marker := range []string{
-		"Write exactly this file and nothing else: ",
-		"Write exactly this file: ",
-	} {
-		if _, after, ok := strings.Cut(prompt, marker); ok {
-			line, _, _ := strings.Cut(after, "\n")
-			return strings.TrimSpace(line)
-		}
-	}
-	return ""
-}
-
-// handoffPath extracts the path a handoff prompt asks for.
-func handoffPath(prompt string) string {
-	if _, after, ok := strings.Cut(prompt, "1. Write "); ok {
-		if before, _, ok := strings.Cut(after, " with these sections:"); ok {
-			return strings.TrimSpace(before)
-		}
-	}
-	return ""
 }
 
 // newRunProject creates a git project with a designed change.
@@ -637,7 +608,7 @@ func TestRunFinalGateFixRoundWritesFinalCheckpoint(t *testing.T) {
 	cfg.Implement.Final.MaxRounds = 2
 	fake := &fakeHarness{}
 	fake.onWorker = func(_ *fakeHarness, req harness.Request) error {
-		if !strings.Contains(req.Prompt, "# Fix the final gate") {
+		if req.Step.Kind != orchestrate.StepFinalFix {
 			return nil
 		}
 		return fsx.WriteFile(filepath.Join(req.Dir, "final-fixed"), []byte("fixed\n"))
@@ -715,7 +686,7 @@ func TestRunFinalGateResumesAtSavedFixWithFreshBudget(t *testing.T) {
 	cfg.Implement.Final.Verify.MaxFails = 1
 	fixed := false
 	worker := func(_ *fakeHarness, req harness.Request) error {
-		if !strings.Contains(req.Prompt, "# Fix the final gate") || !fixed {
+		if req.Step.Kind != orchestrate.StepFinalFix || !fixed {
 			return nil
 		}
 		return fsx.WriteFile(filepath.Join(req.Dir, "final-fixed"), []byte("fixed\n"))
@@ -752,7 +723,7 @@ func TestRunParallelGroupFinalGateResumesAtSavedStage(t *testing.T) {
 	cfg.Implement.Final.Verify.MaxFails = 1
 	fixed := false
 	worker := func(_ *fakeHarness, req harness.Request) error {
-		if strings.Contains(req.Prompt, "# Fix the final gate") {
+		if req.Step.Kind == orchestrate.StepFinalFix {
 			if !fixed {
 				return nil
 			}
@@ -827,7 +798,7 @@ func TestRunFinalReviewApprovesWholeChange(t *testing.T) {
 	defer fake.mu.Unlock()
 	var finalPrompts []string
 	for _, request := range fake.reviewerRequests {
-		if strings.HasPrefix(request.Prompt, "# Final review") {
+		if request.Step.Kind == orchestrate.StepFinalReview {
 			finalPrompts = append(finalPrompts, request.Prompt)
 		}
 	}
@@ -884,7 +855,7 @@ func TestRunFinalReviewBlockerFixRound(t *testing.T) {
 	defer fake.mu.Unlock()
 	var fix string
 	for _, request := range fake.workerRequests {
-		if strings.HasPrefix(request.Prompt, "# Fix the final gate") {
+		if request.Step.Kind == orchestrate.StepFinalFix {
 			fix = request.Prompt
 		}
 	}
@@ -925,7 +896,7 @@ func TestRunFinalReviewLargeDiffPointsAtFile(t *testing.T) {
 	cfg.Implement.Final.Reviewers = []string{"fake"}
 	fake := &fakeHarness{}
 	fake.onWorker = func(_ *fakeHarness, req harness.Request) error {
-		if !strings.Contains(req.Prompt, "# Task 1:") {
+		if req.Step.Kind != orchestrate.StepTask || req.Step.Task != 1 {
 			return nil
 		}
 		big := strings.Repeat("BIG-MARKER filler line for the large final diff\n", 6000)
@@ -940,7 +911,7 @@ func TestRunFinalReviewLargeDiffPointsAtFile(t *testing.T) {
 	defer fake.mu.Unlock()
 	var final string
 	for _, request := range fake.reviewerRequests {
-		if strings.HasPrefix(request.Prompt, "# Final review") {
+		if request.Step.Kind == orchestrate.StepFinalReview {
 			final = request.Prompt
 		}
 	}
@@ -1049,8 +1020,7 @@ func TestRunTaskCadenceReviewsEachTask(t *testing.T) {
 	defer fake.mu.Unlock()
 	require.Len(t, fake.reviewerRequests, 2)
 	for _, request := range fake.reviewerRequests {
-		assert.True(t, strings.HasPrefix(request.Prompt, "# Review task:"), request.Prompt)
-		assert.NotContains(t, request.Prompt, "# Review phase:")
+		assert.Equal(t, orchestrate.StepTaskReview, request.Step.Kind)
 	}
 }
 
@@ -1069,7 +1039,7 @@ func TestRunPhaseCadenceReviewsWholePhase(t *testing.T) {
 	defer fake.mu.Unlock()
 	require.Len(t, fake.reviewerRequests, 2)
 	for _, request := range fake.reviewerRequests {
-		assert.True(t, strings.HasPrefix(request.Prompt, "# Review phase:"), request.Prompt)
+		assert.Equal(t, orchestrate.StepPhaseReview, request.Step.Kind)
 	}
 	assert.Contains(t, fake.reviewerRequests[0].Prompt, "Phase 1: Storage")
 	assert.Contains(t, fake.reviewerRequests[0].Prompt, "- First task")
@@ -1104,7 +1074,7 @@ func TestRunPhaseCadenceBlockerFixRound(t *testing.T) {
 	defer fake.mu.Unlock()
 	var fixes []harness.Request
 	for _, request := range fake.workerRequests {
-		if strings.HasPrefix(request.Prompt, "# Fix phase 1:") {
+		if request.Step.Kind == orchestrate.StepPhaseFix && request.Step.Phase == 1 {
 			fixes = append(fixes, request)
 		}
 	}
@@ -1144,15 +1114,14 @@ func TestRunPhaseReviewStopsAtMaxRoundsAndResumesAtFix(t *testing.T) {
 	resumed, resumedFake := resumeWithRoles(t, dir, cfg, stopped.ID, nil)
 	assert.Equal(t, orchestrate.Done, resumed.Status)
 	require.NotEmpty(t, resumedFake.workerRequests)
-	assert.True(t,
-		strings.HasPrefix(resumedFake.workerRequests[0].Prompt, "# Fix phase 1:"),
-		"the resume starts at the phase fix turn: %s",
-		resumedFake.workerRequests[0].Prompt,
+	assert.Equal(t,
+		orchestrate.StepPhaseFix, resumedFake.workerRequests[0].Step.Kind,
+		"the resume starts at the phase fix turn",
 	)
 	assert.Contains(t, resumedFake.workerRequests[0].Prompt, "the phase leaves a gap",
 		"the fix turn reads the saved findings")
 	for _, request := range resumedFake.workerRequests {
-		assert.NotContains(t, request.Prompt, "# Task 1: First task",
+		assert.False(t, request.Step.Kind == orchestrate.StepTask && request.Step.Task == 1,
 			"the resume does not repeat an approved task")
 	}
 }
@@ -1178,7 +1147,7 @@ func TestRunIncludesReviewContext(t *testing.T) {
 	handoffReviews := 0
 	for _, req := range fake.reviewerRequests {
 		assert.Contains(t, req.Prompt, "Name the rule in every finding.")
-		if strings.HasPrefix(req.Prompt, "# Review the phase") {
+		if req.Step.Kind == orchestrate.StepHandoffReview {
 			handoffReviews++
 		} else {
 			taskReviews++
@@ -1194,7 +1163,7 @@ func handoffReviewCount(fake *fakeHarness) int {
 	defer fake.mu.Unlock()
 	count := 0
 	for _, request := range fake.reviewerRequests {
-		if strings.HasPrefix(request.Prompt, "# Review the phase") {
+		if request.Step.Kind == orchestrate.StepHandoffReview {
 			count++
 		}
 	}
@@ -1275,11 +1244,10 @@ func TestRunSkipsDocsNoneTasks(t *testing.T) {
 	assert.Equal(t, "task-4", run.Checkpoints[3].Name)
 
 	for _, request := range fake.workerRequests {
-		assert.NotContains(t, request.Prompt, "# Task 2: Docs: none")
-		assert.NotContains(t, request.Prompt, "# Task 4: Docs: none")
+		assert.NotContains(t, []int{2, 4}, request.Step.Task)
 	}
 	for _, request := range fake.reviewerRequests {
-		assert.NotContains(t, request.Prompt, "# Review task: Docs: none")
+		assert.NotContains(t, []int{2, 4}, request.Step.Task)
 	}
 
 	workDesign := readDesign(t, filepath.Join(runWorktree(t, dir), "changes", runSlug, "design.md"))
@@ -1357,22 +1325,15 @@ func useMainDesign(t *testing.T, dir, design string) {
 	gitRun(t, dir, "commit", "-q", "-m", "design for review skip")
 }
 
-// workerTaskLine returns the heading of a worker prompt, which names the task
-// the turn is for. The design body later in the prompt mentions every task.
-func workerTaskLine(prompt string) string {
-	line, _, _ := strings.Cut(prompt, "\n")
-	return line
-}
-
 // writeSkipWorker writes one code file for every task that is not "Add tests"
 // and the given change for the test task.
 func writeSkipWorker(t *testing.T, path, content string) func(*fakeHarness, harness.Request) error {
 	t.Helper()
 	return func(_ *fakeHarness, req harness.Request) error {
-		if strings.Contains(req.Prompt, "# Finish phase") {
+		if req.Step.Kind == orchestrate.StepHandoff {
 			return nil
 		}
-		if strings.Contains(workerTaskLine(req.Prompt), "Add tests") {
+		if req.Step.Task == 2 {
 			return fsx.WriteFile(filepath.Join(req.Dir, path), []byte(content))
 		}
 		return fsx.WriteFile(
@@ -1413,7 +1374,7 @@ func TestRunSkipsTaskReviewForTestsAndDocs(t *testing.T) {
 			fake.mu.Lock()
 			defer fake.mu.Unlock()
 			for _, request := range fake.reviewerRequests {
-				assert.NotContains(t, request.Prompt, "# Review task: Add tests")
+				assert.NotEqual(t, 2, request.Step.Task)
 			}
 		})
 	}
@@ -1427,10 +1388,10 @@ func TestRunReviewsMixedDiff(t *testing.T) {
 	useMainDesign(t, dir, skipTaskDesign)
 	fake := &fakeHarness{skipWorkWrite: true}
 	fake.onWorker = func(_ *fakeHarness, req harness.Request) error {
-		if strings.Contains(req.Prompt, "# Finish phase") {
+		if req.Step.Kind == orchestrate.StepHandoff {
 			return nil
 		}
-		if strings.Contains(workerTaskLine(req.Prompt), "Add tests") {
+		if req.Step.Task == 2 {
 			if err := fsx.WriteFile(
 				filepath.Join(req.Dir, "internal/store/store_test.go"),
 				[]byte("package store\n"),
@@ -1485,7 +1446,7 @@ func TestRunSkipsPhaseReviewForTestsAndDocs(t *testing.T) {
 			fake.mu.Lock()
 			defer fake.mu.Unlock()
 			for _, request := range fake.reviewerRequests {
-				assert.NotContains(t, request.Prompt, "# Review phase: Phase 2")
+				assert.NotEqual(t, 2, request.Step.Phase)
 			}
 		})
 	}
@@ -1516,13 +1477,13 @@ func TestRunWorkerSessionsAreTaskScoped(t *testing.T) {
 	for i := range fake.workerRequests {
 		request := &fake.workerRequests[i]
 		switch {
-		case strings.HasPrefix(request.Prompt, "# Task 1: First task"):
+		case request.Step.Kind == orchestrate.StepTask && request.Step.Task == 1:
 			task1 = append(task1, request)
-		case strings.HasPrefix(request.Prompt, "# Finish phase 1"):
+		case request.Step.Kind == orchestrate.StepHandoff && request.Step.Phase == 1:
 			if handoff == nil {
 				handoff = request
 			}
-		case strings.HasPrefix(request.Prompt, "# Task 3: Second task"):
+		case request.Step.Kind == orchestrate.StepTask && request.Step.Task == 3:
 			task3 = request
 		}
 	}
@@ -1566,7 +1527,7 @@ func TestRunHandoffGetsPhaseContext(t *testing.T) {
 
 	var handoff string
 	for _, request := range fake.workerRequests {
-		if strings.HasPrefix(request.Prompt, "# Finish phase 1") {
+		if request.Step.Kind == orchestrate.StepHandoff && request.Step.Phase == 1 {
 			handoff = request.Prompt
 			break
 		}
@@ -1609,13 +1570,13 @@ func TestRunReviewerSessionsAreTaskScoped(t *testing.T) {
 	for i := range fake.reviewerRequests {
 		request := &fake.reviewerRequests[i]
 		switch {
-		case strings.HasPrefix(request.Prompt, "# Review task: First task"):
+		case request.Step.Kind == orchestrate.StepTaskReview && request.Step.Task == 1:
 			if firstRound == nil {
 				firstRound = request
 			} else {
 				secondRound = request
 			}
-		case strings.HasPrefix(request.Prompt, "# Review task: Second task"):
+		case request.Step.Kind == orchestrate.StepTaskReview && request.Step.Task == 3:
 			secondTask = request
 		}
 	}
@@ -1737,7 +1698,7 @@ func TestRunVerifyFailureSendsFeedback(t *testing.T) {
 	cfg.Implement.Verify = gateConfig("test -f pass.txt")
 	fake := &fakeHarness{}
 	fake.onWorker = func(f *fakeHarness, req harness.Request) error {
-		if strings.Contains(req.Prompt, "# Finish phase") || f.workerCount() < 2 {
+		if req.Step.Kind == orchestrate.StepHandoff || f.workerCount() < 2 {
 			return nil
 		}
 		return fsx.WriteFile(filepath.Join(req.Dir, "pass.txt"), []byte("ok\n"))
@@ -1747,8 +1708,8 @@ func TestRunVerifyFailureSendsFeedback(t *testing.T) {
 	require.NoError(t, err, output)
 	assert.Equal(t, orchestrate.Done, run.Status)
 	assert.GreaterOrEqual(t, fake.workerCount(), 5)
-	require.True(t, strings.HasPrefix(fake.workerRequests[1].Prompt, "# Fix task 1:"),
-		"the live session got the short gate-fix prompt")
+	assert.Equal(t, orchestrate.StepTask, fake.workerRequests[1].Step.Kind,
+		"the live session got a task-gate fix prompt")
 	assert.Contains(t, fake.workerRequests[1].Prompt, "Before you end your turn, re-run each failing check")
 	assert.NotContains(t, fake.workerRequests[1].Prompt, "## Phase 1:", "the short prompt skips the phase list")
 	assert.Empty(t, fake.workerRequests[0].Session)
@@ -1829,7 +1790,7 @@ func TestRunGateFailuresDoNotSpendRounds(t *testing.T) {
 	turns := 0
 	fake := &fakeHarness{}
 	fake.onWorker = func(_ *fakeHarness, req harness.Request) error {
-		if strings.Contains(req.Prompt, "# Finish phase") {
+		if req.Step.Kind == orchestrate.StepHandoff {
 			return nil
 		}
 		turns++
@@ -1869,7 +1830,7 @@ func TestRunReviewBlockerResetsVerifyFailures(t *testing.T) {
 	blockedRound, blockedFails := 0, 0
 	fake := &fakeHarness{}
 	fake.onWorker = func(_ *fakeHarness, req harness.Request) error {
-		if strings.Contains(req.Prompt, "# Finish phase") {
+		if req.Step.Kind == orchestrate.StepHandoff {
 			return nil
 		}
 		turns++
@@ -1957,10 +1918,10 @@ func TestRunPhaseFixStopsOnRepeatedVerifyFailure(t *testing.T) {
 	cfg.Implement.Verify = gateConfig("test -f phase-ok")
 	fake := &fakeHarness{}
 	fake.onWorker = func(_ *fakeHarness, req harness.Request) error {
-		if strings.Contains(req.Prompt, "# Finish phase") {
+		if req.Step.Kind == orchestrate.StepHandoff {
 			return nil
 		}
-		if strings.HasPrefix(req.Prompt, "# Fix phase 1:") {
+		if req.Step.Kind == orchestrate.StepPhaseFix && req.Step.Phase == 1 {
 			_ = os.Remove(filepath.Join(req.Dir, "phase-ok"))
 			return nil
 		}
@@ -1986,7 +1947,7 @@ func TestRunResetsTicksAndCommits(t *testing.T) {
 	base := gitOutput(t, dir, "rev-parse", "HEAD")
 	fake := &fakeHarness{}
 	fake.onWorker = func(_ *fakeHarness, req harness.Request) error {
-		if strings.Contains(req.Prompt, "# Finish phase") {
+		if req.Step.Kind == orchestrate.StepHandoff {
 			return nil
 		}
 		designPath := filepath.Join(req.Dir, "changes", runSlug, "design.md")
@@ -2069,7 +2030,7 @@ func TestRunTaskTextChangeStops(t *testing.T) {
 	dir, cfg := newRunProject(t)
 	fake := &fakeHarness{}
 	fake.onWorker = func(_ *fakeHarness, req harness.Request) error {
-		if strings.Contains(req.Prompt, "# Finish phase") {
+		if req.Step.Kind == orchestrate.StepHandoff {
 			return nil
 		}
 		designPath := filepath.Join(req.Dir, "changes", runSlug, "design.md")
@@ -2245,18 +2206,12 @@ Parallel: surfaces
 - [ ] Second task
 `
 
-// workerPhase reads the phase a task prompt names, or 0 for a non-task turn.
-func workerPhase(prompt string) int {
-	if strings.HasPrefix(prompt, "# Finish phase") {
+// workerPhase reads the phase a task turn serves, or 0 for a non-task turn.
+func workerPhase(req harness.Request) int {
+	if req.Step.Kind != orchestrate.StepTask {
 		return 0
 	}
-	_, after, ok := strings.Cut(prompt, "\n## Phase ")
-	if !ok {
-		return 0
-	}
-	var number int
-	_, _ = fmt.Sscanf(after, "%d:", &number)
-	return number
+	return req.Step.Phase
 }
 
 const runSequentialThenParallelDesign = `# Design: Rate limit the API
@@ -2359,7 +2314,7 @@ Parallel: surfaces
 // laneWork writes a file named for the worker's phase. Disjoint paths keep two
 // lanes' trees mergeable; the fake's default work.txt would conflict.
 func laneWork(req harness.Request) error {
-	phase := workerPhase(req.Prompt)
+	phase := workerPhase(req)
 	if phase == 0 {
 		return nil
 	}
@@ -2367,11 +2322,6 @@ func laneWork(req harness.Request) error {
 		filepath.Join(req.Dir, fmt.Sprintf("lane-p%d.txt", phase)),
 		[]byte(fmt.Sprintf("phase %d\n", phase)),
 	)
-}
-
-// isIntegrationPrompt reports whether a worker prompt is an integration turn.
-func isIntegrationPrompt(prompt string) bool {
-	return strings.HasPrefix(prompt, "# Integrate the parallel group")
 }
 
 func TestRunParallelGroupStartsAtLastCheckpoint(t *testing.T) {
@@ -2382,7 +2332,7 @@ func TestRunParallelGroupStartsAtLastCheckpoint(t *testing.T) {
 	var laneMu sync.Mutex
 	laneDesigns := map[int]string{}
 	fake.onWorker = func(_ *fakeHarness, req harness.Request) error {
-		if phase := workerPhase(req.Prompt); phase == 2 || phase == 3 {
+		if phase := workerPhase(req); phase == 2 || phase == 3 {
 			design, err := os.ReadFile(filepath.Join(req.Dir, "changes", runSlug, "design.md"))
 			if err != nil {
 				return err
@@ -2430,7 +2380,7 @@ func TestRunParallelGroupRunsLanesAtOnce(t *testing.T) {
 	t.Cleanup(unblock)
 	var seen sync.Map
 	fake.onWorker = func(_ *fakeHarness, req harness.Request) error {
-		phase := workerPhase(req.Prompt)
+		phase := workerPhase(req)
 		if phase == 0 {
 			return nil
 		}
@@ -2475,7 +2425,7 @@ func TestRunParallelGroupRunsLanesAtOnce(t *testing.T) {
 	var phaseOne, phaseTwo string
 	fake.mu.Lock()
 	for _, request := range fake.workerRequests {
-		switch workerPhase(request.Prompt) {
+		switch workerPhase(request) {
 		case 1:
 			phaseOne = request.Prompt
 		case 2:
@@ -2555,7 +2505,7 @@ func TestRunParallelGroupPicksRolesUpFront(t *testing.T) {
 	picked := make([]int, 0, 2)
 	pickedBeforeWork := true
 	fake.onWorker = func(_ *fakeHarness, req harness.Request) error {
-		if workerPhase(req.Prompt) == 0 {
+		if workerPhase(req) == 0 {
 			return nil
 		}
 		mu.Lock()
@@ -2598,7 +2548,7 @@ func TestRunParallelGroupPicksRolesUpFront(t *testing.T) {
 	models := map[int]string{}
 	fake.mu.Lock()
 	for _, request := range fake.workerRequests {
-		phase := workerPhase(request.Prompt)
+		phase := workerPhase(request)
 		if phase != 0 {
 			models[phase] = request.Model
 		}
@@ -2667,11 +2617,11 @@ func TestRunParallelGroupIntegratesConflict(t *testing.T) {
 	fake := &fakeHarness{skipWorkWrite: true}
 	var integrationPrompt string
 	fake.onWorker = func(_ *fakeHarness, req harness.Request) error {
-		if isIntegrationPrompt(req.Prompt) {
+		if req.Step.Kind == orchestrate.StepIntegrate {
 			integrationPrompt = req.Prompt
 			return fsx.WriteFile(filepath.Join(req.Dir, "shared.txt"), []byte("resolved\n"))
 		}
-		phase := workerPhase(req.Prompt)
+		phase := workerPhase(req)
 		if phase == 0 {
 			return nil
 		}
@@ -2726,7 +2676,7 @@ func TestRunParallelGroupIntegratesCombinedVerifyFailure(t *testing.T) {
 	fake := &fakeHarness{skipWorkWrite: true}
 	var integrationPrompt string
 	fake.onWorker = func(_ *fakeHarness, req harness.Request) error {
-		if isIntegrationPrompt(req.Prompt) {
+		if req.Step.Kind == orchestrate.StepIntegrate {
 			integrationPrompt = req.Prompt
 			return os.Remove(filepath.Join(req.Dir, "lane-p1.txt"))
 		}
@@ -2759,7 +2709,7 @@ func TestRunParallelGroupResumesIntegrationAfterVerifyFails(t *testing.T) {
 	cfg.Implement.Verify.MaxFails = 1
 	stuck := &fakeHarness{skipWorkWrite: true}
 	stuck.onWorker = func(_ *fakeHarness, req harness.Request) error {
-		if isIntegrationPrompt(req.Prompt) {
+		if req.Step.Kind == orchestrate.StepIntegrate {
 			return nil
 		}
 		return conflictingLaneWork(req)
@@ -2774,7 +2724,7 @@ func TestRunParallelGroupResumesIntegrationAfterVerifyFails(t *testing.T) {
 
 	fixing := &fakeHarness{skipWorkWrite: true}
 	fixing.onWorker = func(_ *fakeHarness, req harness.Request) error {
-		if isIntegrationPrompt(req.Prompt) {
+		if req.Step.Kind == orchestrate.StepIntegrate {
 			return fsx.WriteFile(filepath.Join(req.Dir, "shared.txt"), []byte("resolved\n"))
 		}
 		return conflictingLaneWork(req)
@@ -2794,10 +2744,10 @@ func TestRunParallelGroupResumesIntegrationAfterVerifyFails(t *testing.T) {
 // conflictingLaneWork writes a lane file and makes phases 2 and 3 fight over
 // shared.txt, leaving phase 3 to a landing conflict.
 func conflictingLaneWork(req harness.Request) error {
-	if isIntegrationPrompt(req.Prompt) {
+	if req.Step.Kind == orchestrate.StepIntegrate {
 		return nil
 	}
-	phase := workerPhase(req.Prompt)
+	phase := workerPhase(req)
 	if phase == 0 {
 		return nil
 	}
@@ -3280,7 +3230,7 @@ func TestRunSavesTaskTimeAndSpend(t *testing.T) {
 		return clock
 	}
 	fake.onWorker = func(_ *fakeHarness, req harness.Request) error {
-		if strings.Contains(req.Prompt, "# Finish phase") {
+		if req.Step.Kind == orchestrate.StepHandoff {
 			return nil
 		}
 		clockMu.Lock()
@@ -3346,9 +3296,8 @@ func TestRunChangesRolesAtPhaseBoundary(t *testing.T) {
 
 	var phaseTwo *harness.Request
 	for i := range fake.workerRequests {
-		prompt := fake.workerRequests[i].Prompt
-		if strings.Contains(prompt, "\n## Phase 2:") &&
-			!strings.Contains(prompt, "# Finish phase") {
+		if fake.workerRequests[i].Step.Kind == orchestrate.StepTask &&
+			fake.workerRequests[i].Step.Phase == 2 {
 			phaseTwo = &fake.workerRequests[i]
 			break
 		}
@@ -3398,14 +3347,14 @@ func TestRunFollowsPhaseRosterWithoutPicking(t *testing.T) {
 
 	var phaseOne, phaseTwo *harness.Request
 	for i := range fake.workerRequests {
-		prompt := fake.workerRequests[i].Prompt
-		if strings.Contains(prompt, "# Finish phase") {
+		step := fake.workerRequests[i].Step
+		if step.Kind != orchestrate.StepTask {
 			continue
 		}
-		switch {
-		case strings.Contains(prompt, "\n## Phase 1:"):
+		switch step.Phase {
+		case 1:
 			phaseOne = &fake.workerRequests[i]
-		case strings.Contains(prompt, "\n## Phase 2:"):
+		case 2:
 			phaseTwo = &fake.workerRequests[i]
 		}
 	}
@@ -3473,11 +3422,8 @@ func TestRunPickerUpdatesRosterAtBoundary(t *testing.T) {
 
 	var phaseTwo *harness.Request
 	for i := range fake.workerRequests {
-		prompt := fake.workerRequests[i].Prompt
-		if strings.Contains(prompt, "# Finish phase") {
-			continue
-		}
-		if strings.Contains(prompt, "\n## Phase 2:") {
+		step := fake.workerRequests[i].Step
+		if step.Kind == orchestrate.StepTask && step.Phase == 2 {
 			phaseTwo = &fake.workerRequests[i]
 		}
 	}
@@ -3605,7 +3551,7 @@ func TestRunResumePlanFinalWorkerMatchesRun(t *testing.T) {
 		"the plan inherits the last phase's roster worker")
 
 	resumed := &fakeHarness{onWorker: func(_ *fakeHarness, req harness.Request) error {
-		if strings.Contains(req.Prompt, "# Fix the final gate") {
+		if req.Step.Kind == orchestrate.StepFinalFix {
 			return fsx.WriteFile(filepath.Join(req.Dir, "final-fixed"), []byte("fixed\n"))
 		}
 		return nil
@@ -3629,7 +3575,7 @@ func TestRunResumePlanFinalWorkerMatchesRun(t *testing.T) {
 
 	var final *harness.Request
 	for i := range resumed.workerRequests {
-		if strings.Contains(resumed.workerRequests[i].Prompt, "# Fix the final gate") {
+		if resumed.workerRequests[i].Step.Kind == orchestrate.StepFinalFix {
 			final = &resumed.workerRequests[i]
 		}
 	}
@@ -3741,7 +3687,7 @@ func TestRunResumeUsesSavedSettings(t *testing.T) {
 	require.NotEmpty(t, resumed.reviewerRequests)
 	taskReviews := 0
 	for _, request := range resumed.reviewerRequests {
-		if strings.HasPrefix(request.Prompt, "# Review the phase") {
+		if request.Step.Kind == orchestrate.StepHandoffReview {
 			continue
 		}
 		taskReviews++
@@ -3784,7 +3730,7 @@ func TestRunResumeWithoutSettingsUsesConfig(t *testing.T) {
 	require.NotEmpty(t, resumed.reviewerRequests)
 	taskReviews := 0
 	for _, request := range resumed.reviewerRequests {
-		if strings.HasPrefix(request.Prompt, "# Review the phase") {
+		if request.Step.Kind == orchestrate.StepHandoffReview {
 			continue
 		}
 		taskReviews++
@@ -3815,7 +3761,7 @@ func TestRunSavesTeamsOption(t *testing.T) {
 		close(release)
 	}
 	fake.onWorker = func(_ *fakeHarness, req harness.Request) error {
-		if workerPhase(req.Prompt) == 0 {
+		if workerPhase(req) == 0 {
 			return nil
 		}
 		mu.Lock()
@@ -4015,11 +3961,8 @@ func TestRunResumeFollowsSavedRoster(t *testing.T) {
 
 	var phaseTwo *harness.Request
 	for i := range resumed.workerRequests {
-		prompt := resumed.workerRequests[i].Prompt
-		if strings.Contains(prompt, "# Finish phase") {
-			continue
-		}
-		if strings.Contains(prompt, "\n## Phase 2:") {
+		step := resumed.workerRequests[i].Step
+		if step.Kind == orchestrate.StepTask && step.Phase == 2 {
 			phaseTwo = &resumed.workerRequests[i]
 		}
 	}
@@ -4156,14 +4099,14 @@ func TestRunParallelGroupEarlyConflictThenCombinedVerifyFailure(t *testing.T) {
 	var conflictTurns, verifyTurns int
 	fake.onWorker = func(_ *fakeHarness, req harness.Request) error {
 		switch {
-		case isIntegrationPrompt(req.Prompt) && strings.Contains(req.Prompt, "The merge conflicted"):
+		case req.Step.Kind == orchestrate.StepIntegrate && strings.Contains(req.Prompt, "The merge conflicted"):
 			conflictTurns++
 			return fsx.WriteFile(filepath.Join(req.Dir, "shared.txt"), []byte("resolved\n"))
-		case isIntegrationPrompt(req.Prompt):
+		case req.Step.Kind == orchestrate.StepIntegrate:
 			verifyTurns++
 			return os.Remove(filepath.Join(req.Dir, "lane-p1.txt"))
 		}
-		phase := workerPhase(req.Prompt)
+		phase := workerPhase(req)
 		if phase == 0 {
 			return nil
 		}
@@ -4262,11 +4205,11 @@ func TestRunParallelGroupResumesLanePhaseReviewAtFix(t *testing.T) {
 	approving.mu.Lock()
 	defer approving.mu.Unlock()
 	require.NotEmpty(t, approving.workerRequests)
-	assert.True(t,
-		strings.HasPrefix(approving.workerRequests[0].Prompt, "# Fix phase 1:"),
-		"the resume starts at the lane's phase fix turn: %s",
-		approving.workerRequests[0].Prompt,
+	assert.Equal(t,
+		orchestrate.StepPhaseFix, approving.workerRequests[0].Step.Kind,
+		"the resume starts at the lane's phase fix turn",
 	)
+	assert.Equal(t, 1, approving.workerRequests[0].Step.Phase)
 }
 
 func TestRunParallelGroupReplaysLandingAfterCrash(t *testing.T) {
@@ -4294,7 +4237,7 @@ func TestRunParallelGroupReplaysLandingAfterCrash(t *testing.T) {
 	fixing := &fakeHarness{skipWorkWrite: true}
 	var markers int
 	fixing.onWorker = func(_ *fakeHarness, req harness.Request) error {
-		if isIntegrationPrompt(req.Prompt) {
+		if req.Step.Kind == orchestrate.StepIntegrate {
 			markers = strings.Count(readDesign(t, filepath.Join(req.Dir, "shared.txt")), "<<<<<<<")
 			return fsx.WriteFile(filepath.Join(req.Dir, "shared.txt"), []byte("resolved\n"))
 		}
@@ -4304,6 +4247,140 @@ func TestRunParallelGroupReplaysLandingAfterCrash(t *testing.T) {
 	require.NoError(t, err, output)
 	assert.Equal(t, orchestrate.Done, resumed.Status)
 	assert.Equal(t, 1, markers, "the landing replays from the last landed tree, not on top of the markers")
+}
+
+func TestRunNamesEveryHarnessStep(t *testing.T) {
+	t.Parallel()
+	t.Run("task cadence", func(t *testing.T) {
+		t.Parallel()
+		dir, cfg := newRunProject(t)
+		cfg.Implement.ReviewCadence = "task"
+		cfg.Implement.ReviewerSession = "phase"
+		cfg.Implement.Final.Verify = gateConfig("test -f final-fixed")
+		cfg.Implement.Final.MaxRounds = 2
+		cfg.Implement.Final.Reviewers = []string{"fake"}
+		blocked := false
+		fake := &fakeHarness{}
+		fake.onReviewer = func(_ *fakeHarness, path string) error {
+			if !blocked && strings.Contains(path, "review-t1-") {
+				blocked = true
+				return writeVerdict(path, "changes", "- blocker: try again")
+			}
+			return nil
+		}
+		finalFix := func(_ *fakeHarness, req harness.Request) error {
+			if req.Step.Kind == orchestrate.StepFinalFix {
+				return fsx.WriteFile(filepath.Join(req.Dir, "final-fixed"), []byte("fixed\n"))
+			}
+			return nil
+		}
+		fake.onWorker = finalFix
+
+		run, output, err := startRun(t, dir, cfg, fake, false)
+		require.NoError(t, err, output)
+		require.Equal(t, orchestrate.Done, run.Status)
+
+		steps := collectedSteps(fake)
+		requireStep(t, steps, orchestrate.StepTask, 1, 1, false)
+		requireStep(t, steps, orchestrate.StepTaskReview, 1, 1, true)
+		requireStep(t, steps, orchestrate.StepHandoff, 1, 0, true)
+		requireStep(t, steps, orchestrate.StepHandoffReview, 1, 0, true)
+		requireStep(t, steps, orchestrate.StepFinalFix, 0, 0, false)
+		requireStep(t, steps, orchestrate.StepFinalReview, 0, 0, true)
+		require.False(t, hasStep(steps, orchestrate.StepPhaseFix), "task cadence runs no phase fix")
+		require.False(t, hasStep(steps, orchestrate.StepPhaseReview), "task cadence runs no phase review")
+	})
+
+	t.Run("phase cadence", func(t *testing.T) {
+		t.Parallel()
+		dir, cfg := newRunProject(t)
+		cfg.Implement.ReviewCadence = "phase"
+		cfg.Implement.ReviewerSession = "phase"
+		blocked := false
+		fake := &fakeHarness{}
+		fake.onReviewer = func(_ *fakeHarness, path string) error {
+			if !blocked && strings.Contains(path, "review-p1-") {
+				blocked = true
+				return writeVerdict(path, "changes", "- blocker: the phase leaves a gap")
+			}
+			return nil
+		}
+
+		run, output, err := startRun(t, dir, cfg, fake, false)
+		require.NoError(t, err, output)
+		require.Equal(t, orchestrate.Done, run.Status)
+
+		steps := collectedSteps(fake)
+		requireStep(t, steps, orchestrate.StepTask, 1, 1, false)
+		requireStep(t, steps, orchestrate.StepPhaseFix, 1, 0, false)
+		requireStep(t, steps, orchestrate.StepPhaseReview, 1, 0, true)
+		requireStep(t, steps, orchestrate.StepHandoff, 2, 0, true)
+		requireStep(t, steps, orchestrate.StepHandoffReview, 2, 0, true)
+		require.False(t, hasStep(steps, orchestrate.StepTaskReview), "phase cadence runs no task review")
+	})
+
+	t.Run("integration", func(t *testing.T) {
+		t.Parallel()
+		dir, cfg := newRunProjectWithDesign(t, runParallelDesign)
+		cfg.Implement.Teams = 2
+		cfg.Implement.Verify = gateConfig(
+			`test "$(ls lane-p*.txt 2>/dev/null | wc -l | tr -d ' ')" -le 1`,
+		)
+		fake := &fakeHarness{skipWorkWrite: true}
+		fake.onWorker = func(_ *fakeHarness, req harness.Request) error {
+			if req.Step.Kind == orchestrate.StepIntegrate {
+				return os.Remove(filepath.Join(req.Dir, "lane-p1.txt"))
+			}
+			return laneWork(req)
+		}
+
+		run, output, err := startRun(t, dir, cfg, fake, false)
+		require.NoError(t, err, output)
+		require.Equal(t, orchestrate.Done, run.Status)
+
+		requireStep(t, collectedSteps(fake), orchestrate.StepIntegrate, 2, 0, false)
+	})
+}
+
+// collectedSteps returns every step the fake served, keyed by kind.
+func collectedSteps(fake *fakeHarness) map[string][]harness.Step {
+	fake.mu.Lock()
+	defer fake.mu.Unlock()
+	steps := make(map[string][]harness.Step)
+	for _, request := range append(append([]harness.Request{}, fake.workerRequests...), fake.reviewerRequests...) {
+		steps[request.Step.Kind] = append(steps[request.Step.Kind], request.Step)
+	}
+	return steps
+}
+
+// hasStep reports whether a step kind was served.
+func hasStep(steps map[string][]harness.Step, kind string) bool {
+	return len(steps[kind]) > 0
+}
+
+// requireStep asserts one step kind ran with the expected phase and task, and
+// that a step with an output wrote the file it names.
+func requireStep(
+	t *testing.T,
+	steps map[string][]harness.Step,
+	kind string,
+	phase, task int,
+	output bool,
+) {
+	t.Helper()
+	for _, step := range steps[kind] {
+		if step.Phase != phase || step.Task != task {
+			continue
+		}
+		if output {
+			require.NotEmpty(t, step.Output, "%s step names its output", kind)
+			assert.FileExists(t, step.Output, "%s wrote its output", kind)
+		} else {
+			assert.Empty(t, step.Output, "%s writes no required file", kind)
+		}
+		return
+	}
+	t.Fatalf("no %s step for phase %d task %d: %+v", kind, phase, task, steps)
 }
 
 func TestRunRecordsCoreTerminal(t *testing.T) {

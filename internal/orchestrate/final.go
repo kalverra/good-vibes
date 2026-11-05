@@ -14,6 +14,7 @@ import (
 	"github.com/kalverra/good-vibes/internal/config"
 	"github.com/kalverra/good-vibes/internal/fsx"
 	"github.com/kalverra/good-vibes/internal/gate"
+	"github.com/kalverra/good-vibes/internal/harness"
 )
 
 // finalDiffInlineLimit is how much of the full diff a final reviewer prompt
@@ -222,11 +223,7 @@ func (r *runner) useFinalLineup(roles Roles) error {
 	if err := roles.Validate(); err != nil {
 		return fmt.Errorf("final gate roles: %w", err)
 	}
-	if !sameAgents(roles, r.roles) {
-		r.clearRoleSessions()
-	}
-	r.roles = roles
-	return r.resolveFinalAdapters(r.opts.Config)
+	return r.lane().useFinalRoles(roles)
 }
 
 // finalWorkerTurn runs one final gate fix turn with every phase handoff and the
@@ -263,6 +260,7 @@ func (l *lane) finalWorkerTurn(
 		fmt.Sprintf("worker-final-a%d.log", attempt),
 		fmt.Sprintf("final gate fix, attempt %d", attempt),
 		design.Body,
+		harness.Step{Kind: StepFinalFix},
 	)
 }
 
@@ -356,6 +354,7 @@ func (l *lane) finalReview(
 			logName:     fmt.Sprintf("final-review-%d.log", i+1),
 			prompt:      prompt,
 			model:       modelFor(l.r.opts.Config, role),
+			step:        harness.Step{Kind: StepFinalReview, Output: path},
 		})
 	}
 	verdicts, err := l.runReviewers(ctx, turns)
@@ -434,7 +433,7 @@ func (r *runner) saveFinalCheckpoint(todo *change.Todo, totals Usage) error {
 		Usage:     totals,
 		At:        r.opts.Now().UTC().Format(time.RFC3339),
 	})
-	if err := r.lane().materialize(); err != nil {
+	if err := r.materialize(); err != nil {
 		return err
 	}
 	r.report("final gate approved (%s)", name)

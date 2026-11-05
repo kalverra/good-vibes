@@ -119,6 +119,7 @@ type reviewerTurn struct {
 	logName     string
 	prompt      string
 	model       string
+	step        harness.Step
 }
 
 // reviewerOutcome is one reviewer's result.

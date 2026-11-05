@@ -275,6 +275,10 @@ logs, and feedback files use per-phase names, and Herdr agents carry the phase i
 so two lanes never share a pane or a file. A lane's checkpoints are private to that lane and live under
 `refs/good-vibes/<slug>/p<n>/`.
 
+Every lane owns its worktree, lineup, adapters, and saved position. The run lane is the same kind of lane: it runs on
+the run worktree, uses the run's lineup, and writes its progress to the run record. A group lane writes to its own
+record in `Run.Group.Lanes`, the one place the two kinds differ.
+
 If a lane stops, the other lanes finish their current task, save, and halt. The run stops with the first lane's reason.
 A resume restarts every lane that is not done from its saved position in its own worktree.
 

@@ -19,7 +19,6 @@ import (
 	"github.com/kalverra/good-vibes/internal/harness"
 	"github.com/kalverra/good-vibes/internal/herdr"
 	"github.com/kalverra/good-vibes/internal/implement"
-	herdrrunner "github.com/kalverra/good-vibes/internal/runner"
 )
 
 // ErrStopped reports a run that stopped and can resume.
@@ -139,9 +138,9 @@ func Start(ctx context.Context, opts Options) (*Run, error) {
 		run.Settings.Teams = opts.Plan.Teams
 	}
 
-	r := &runner{opts: opts, roles: roles, run: run, runs: runs, display: newDisplay(opts)}
+	r := &runner{opts: opts, run: run, runs: runs, display: newDisplay(opts)}
 	stopReason := ""
-	if err := r.setup(repo, opts.Plan != nil); err != nil {
+	if err := r.setup(repo, opts.Plan != nil, roles); err != nil {
 		stopReason = err.Error()
 	} else {
 		r.report("run %s: %s on %s (%d reviewers, max %d rounds)",
@@ -260,8 +259,7 @@ func newRun(runs *Store, opts Options) (*Run, Roles, error) {
 
 // runner holds one run's live state.
 type runner struct {
-	opts  Options
-	roles Roles
+	opts Options
 	// run is the run record the sequential lane points at for its position,
 	// sessions, and checkpoints.
 	run  *Run
@@ -277,14 +275,9 @@ type runner struct {
 	// parallel and share one observer and display.
 	eventMu sync.Mutex
 
-	// changes and worktree are the sequential lane's change folder and tree.
-	// A lane keeps its own pointers so a parallel run can give each team a
-	// different tree.
-	changes   *change.Store
-	worktree  *gitx.Worktree
-	worker    harness.Adapter
-	reviewers []harness.Adapter
-	turns     *herdrrunner.Runner
+	// worktree is the run's tree. The run lane holds the same pointer, and a
+	// parallel run gives each team its own.
+	worktree *gitx.Worktree
 
 	callTimeout time.Duration
 	maxDuration time.Duration
@@ -397,8 +390,9 @@ func StaleBinaryWarning(repo *gitx.Repo, revision string, modified bool) string 
 	)
 }
 
-// setup creates or reattaches the worktree and resolves the adapters.
-func (r *runner) setup(repo *gitx.Repo, resume bool) error {
+// setup creates or reattaches the worktree, seeds the run lane's lineup, and
+// resolves the adapters.
+func (r *runner) setup(repo *gitx.Repo, resume bool, initial Roles) error {
 	cfg := r.opts.Config
 	r.warnStaleBinary(repo)
 	r.callTimeout = parseDuration(cfg.Implement.CallTimeout)
@@ -430,8 +424,16 @@ func (r *runner) setup(repo *gitx.Repo, resume bool) error {
 	}
 	r.repo = repo
 	r.worktree = worktree
-	r.changes = change.NewStore(filepath.Join(worktree.Dir, cfg.Change.Dir))
-	r.seq = &lane{r: r, groupIndex: -1, worktree: worktree, changes: r.changes}
+	changes := change.NewStore(filepath.Join(worktree.Dir, cfg.Change.Dir))
+	r.seq = newRunLane(r, worktree, changes)
+	// The run lane owns the lineup from here on. Role selection reads and
+	// rewrites it, and the adapters are built from it. A resume seeds the
+	// saved lineup, which is who the saved sessions belong to, so useRoles can
+	// tell when a new lineup needs fresh conversations.
+	r.seq.roles = initial
+	if resume {
+		r.seq.roles = r.savedRoles()
+	}
 	if err := fsx.MkdirAll(filepath.Join(worktree.Dir, ".good-vibes", "runs", r.run.ID)); err != nil {
 		return fmt.Errorf("create worktree run folder: %w", err)
 	}
@@ -460,7 +462,7 @@ func (r *runner) setup(repo *gitx.Repo, resume bool) error {
 		r.run.ChangeCopy = copied
 	}
 
-	ch, proposal, _, todo, err := implement.Validate(r.changes, cfg, r.opts.Slug)
+	ch, proposal, _, todo, err := implement.Validate(r.lane().changes, cfg, r.opts.Slug)
 	if err != nil {
 		return err
 	}
@@ -508,9 +510,6 @@ func (r *runner) setup(repo *gitx.Repo, resume bool) error {
 	}
 
 	if err := r.applyRunRoles(); err != nil {
-		return err
-	}
-	if err := r.resolveAdapters(cfg); err != nil {
 		return err
 	}
 	if err := r.resolveFinalLineup(todo, resume); err != nil {
@@ -562,10 +561,10 @@ func (r *runner) resolveFinalLineup(todo *change.Todo, resume bool) error {
 	if r.run.Final != nil && r.run.Final.Worker.Harness != "" {
 		return nil
 	}
-	last := r.roles
+	last := r.lane().lineup()
 	if phase, ok := lastPhaseWithTasks(todo); ok {
 		if planned, ok := FindLineup(r.run.Roster, phase.Number); ok {
-			last = planned.Roles(r.roles.MaxRounds)
+			last = planned.Roles(r.lane().maxRounds())
 		}
 	}
 	final, err := ResolveFinalRoles(r.opts.Config, last)
@@ -606,6 +605,7 @@ func lastPhaseWithTasks(todo *change.Todo) (change.Phase, bool) {
 // uses the starting phase's roster entry, the picked roles, or the config's
 // defaults.
 func (r *runner) applyRunRoles() error {
+	l := r.lane()
 	if r.opts.Plan != nil {
 		planRoles := r.opts.Plan.Roles
 		saved := r.savedRoles()
@@ -617,48 +617,48 @@ func (r *runner) applyRunRoles() error {
 			if err := saved.Validate(); err != nil {
 				return fmt.Errorf("saved run roles: %w", err)
 			}
-			r.roles = saved
-			return nil
+			return l.useRoles(saved)
 		}
 		roles := planRoles
 		roles.Reviewers = append([]Role(nil), planRoles.Reviewers...)
 		if err := roles.Validate(); err != nil {
 			return fmt.Errorf("resume roles: %w", err)
 		}
-		r.clearRoleSessions()
-		r.roles = roles
 		r.run.Roles = &roles
+		if err := l.useRoles(roles); err != nil {
+			return err
+		}
 		r.storeLineup(r.run.Phase, roles)
 		return nil
 	}
-	roles := r.roles
+	roles := l.lineup()
 	if r.opts.Roles != nil {
 		roles = *r.opts.Roles
 	}
 	if planned, ok := FindLineup(r.run.Roster, r.run.Phase); ok {
-		roles = planned.Roles(r.roles.MaxRounds)
+		roles = planned.Roles(l.maxRounds())
 	}
 	// The run settings own the round budget. A picker changes agents, not the
 	// limit.
-	roles.MaxRounds = r.roles.MaxRounds
+	roles.MaxRounds = l.maxRounds()
 	if err := roles.Validate(); err != nil {
 		return err
 	}
-	r.roles = roles
 	r.run.Roles = &roles
-	return nil
+	return l.useRoles(roles)
 }
 
 // savedRoles returns the lineup a resume starts from.
 func (r *runner) savedRoles() Roles {
-	roles := r.roles
+	l := r.lane()
+	roles := l.lineup()
 	if r.run.Roles == nil {
 		return roles
 	}
 	roles = *r.run.Roles
 	roles.Reviewers = append([]Role(nil), r.run.Roles.Reviewers...)
 	if roles.MaxRounds < 1 {
-		roles.MaxRounds = r.roles.MaxRounds
+		roles.MaxRounds = l.maxRounds()
 	}
 	return roles
 }
@@ -676,19 +676,10 @@ func sameAgents(a, b Roles) bool {
 	return true
 }
 
-// clearRoleSessions drops the conversations a changed lineup cannot reuse.
-func (r *runner) clearRoleSessions() {
-	for key := range r.run.Sessions {
-		if strings.HasPrefix(key, "worker") || strings.HasPrefix(key, "reviewer") {
-			delete(r.run.Sessions, key)
-		}
-	}
-}
-
 // currentRoles returns a copy of the lineup in force.
 func (r *runner) currentRoles() Roles {
-	roles := r.roles
-	roles.Reviewers = append([]Role(nil), r.roles.Reviewers...)
+	roles := r.lane().lineup()
+	roles.Reviewers = append([]Role(nil), roles.Reviewers...)
 	return roles
 }
 
@@ -697,21 +688,20 @@ func (r *runner) currentRoles() Roles {
 // conversations. The chosen lineup is written back to the roster when one is
 // saved.
 func (r *runner) applyRoles(phase int, roles Roles) error {
-	roles.MaxRounds = r.roles.MaxRounds
+	l := r.lane()
+	roles.MaxRounds = l.maxRounds()
 	if err := roles.Validate(); err != nil {
 		return err
 	}
 	changed := r.storeLineup(phase, roles)
-	if roles.Equal(r.roles) {
+	if roles.Equal(l.lineup()) {
 		if changed {
 			return r.save()
 		}
 		return nil
 	}
-	r.clearRoleSessions()
-	r.roles = roles
 	r.run.Roles = &roles
-	if err := r.resolveAdapters(r.opts.Config); err != nil {
+	if err := l.useRoles(roles); err != nil {
 		return err
 	}
 	if err := r.save(); err != nil {
@@ -741,7 +731,7 @@ func (r *runner) storeLineup(phase int, roles Roles) bool {
 		return false
 	}
 	if current, ok := FindLineup(r.run.Roster, phase); ok {
-		if sameAgents(current.Roles(r.roles.MaxRounds), roles) {
+		if sameAgents(current.Roles(r.lane().maxRounds()), roles) {
 			return false
 		}
 	}
@@ -749,98 +739,9 @@ func (r *runner) storeLineup(phase int, roles Roles) bool {
 	return true
 }
 
-// resolveAdapters looks up the worker and reviewer adapters for the current
-// phase.
-func (r *runner) resolveAdapters(cfg config.Config) error {
-	return r.resolveAdaptersWith(cfg, r.agentRole)
-}
-
-// resolveFinalAdapters looks up the final gate's adapters. Final roles carry no
-// phase suffix and read as "final-worker" and "final-reviewer".
-func (r *runner) resolveFinalAdapters(cfg config.Config) error {
-	return r.resolveAdaptersWith(cfg, finalAgentRole)
-}
-
-// resolveAdaptersWith looks up the worker and reviewer adapters and wraps each
-// under the name the role namer returns.
-func (r *runner) resolveAdaptersWith(cfg config.Config, namer func(string) string) error {
-	if cfg.Implement.Runner == config.RunnerHerdr {
-		if r.turns == nil {
-			turns, err := herdrrunner.New(herdrrunner.Options{
-				Worktree:  r.worktree.Dir,
-				RunID:     r.run.ID,
-				Change:    r.opts.Slug,
-				Reviewers: len(r.roles.Reviewers),
-				Split:     cfg.Implement.HerdrSplit,
-				Environ:   r.opts.Environ,
-				Stderr:    r.opts.Stderr,
-			})
-			if err != nil {
-				return err
-			}
-			r.turns = turns
-			r.report("%s", runnerReport(r.opts.Environ, cfg.Implement.HerdrSplit))
-		}
-		r.turns.SetReviewers(len(r.roles.Reviewers))
-	}
-
-	worker, err := r.opts.Harness(r.roles.Worker.Harness, harnessOptions(cfg, r.roles.Worker.Harness))
-	if err != nil {
-		return err
-	}
-	worker, err = r.wrapAdapter(worker, namer("worker"), roleSignature(cfg, r.roles.Worker))
-	if err != nil {
-		return err
-	}
-	r.worker = worker
-	r.reportRole("worker", r.roles.Worker)
-	reviewers := make([]harness.Adapter, 0, len(r.roles.Reviewers))
-	for i, role := range r.roles.Reviewers {
-		adapter, err := r.opts.Harness(role.Harness, harnessOptions(cfg, role.Harness))
-		if err != nil {
-			return err
-		}
-		adapter, err = r.wrapAdapter(
-			adapter,
-			namer(fmt.Sprintf("reviewer-%d", i+1)),
-			roleSignature(cfg, role),
-		)
-		if err != nil {
-			return err
-		}
-		r.reportRole("reviewer", role)
-		reviewers = append(reviewers, adapter)
-	}
-	r.reviewers = reviewers
-	if cfg.Implement.Permissions == "yolo" {
-		r.report("warning: permissions = yolo; the worker and reviewers skip harness permission checks")
-	}
-	return nil
-}
-
-// agentRole qualifies a sequential role with the run's phase so each phase's
-// agents get their own Herdr name.
-func (r *runner) agentRole(role string) string {
-	return phaseAgentRole(r.run.Phase, role)
-}
-
-// phaseAgentRole qualifies a role with a phase number.
-func phaseAgentRole(phase int, role string) string {
-	return fmt.Sprintf("%s-p%d", role, phase)
-}
-
 // finalAgentRole names a final gate role without a phase suffix.
 func finalAgentRole(role string) string {
 	return "final-" + role
-}
-
-// wrapAdapter sends an adapter's turns to a Herdr pane when the run uses the
-// Herdr runner.
-func (r *runner) wrapAdapter(adapter harness.Adapter, role, signature string) (harness.Adapter, error) {
-	if r.turns == nil {
-		return adapter, nil
-	}
-	return r.turns.WrapWith(adapter, role, signature)
 }
 
 // roleSignature names the harness and model an agent runs, so a phase that
@@ -1059,9 +960,9 @@ func (r *runner) startPhase(ctx context.Context, phase change.Phase) error {
 		return err
 	}
 	r.beginPhase(phase)
-	// Resolve again after the phase moves so the adapters carry the new phase's
-	// agent names even when the lineup itself did not change.
-	return r.resolveAdapters(r.opts.Config)
+	// Rebuild after the phase moves so the adapters carry the new phase's agent
+	// names even when the lineup itself did not change.
+	return r.lane().useRoles(r.lane().lineup())
 }
 
 // beginPhase moves the run to a phase without asking for a lineup.
@@ -1087,7 +988,7 @@ func (r *runner) selectRoles(ctx context.Context, phase change.Phase) error {
 	current := r.currentRoles()
 	planned, hasPlan := FindLineup(r.run.Roster, phase.Number)
 	if hasPlan {
-		current = planned.Roles(r.roles.MaxRounds)
+		current = planned.Roles(r.lane().maxRounds())
 	}
 	if r.opts.SelectRoles == nil {
 		if hasPlan {
@@ -1100,7 +1001,7 @@ func (r *runner) selectRoles(ctx context.Context, phase change.Phase) error {
 		Mode:      r.run.Profile,
 		Phase:     phase.Number,
 		PhaseName: phase.Name,
-		MaxRounds: r.roles.MaxRounds,
+		MaxRounds: r.lane().maxRounds(),
 		Current:   current,
 	})
 	if err != nil {
@@ -1113,6 +1014,15 @@ func (r *runner) selectRoles(ctx context.Context, phase change.Phase) error {
 		return nil
 	}
 	return r.applyRoles(phase.Number, *roles)
+}
+
+// maxRounds is the run lane's round budget, or 0 before setup built the lane.
+// Observers can run on a failed start, before the lane exists.
+func (r *runner) maxRounds() int {
+	if r.seq == nil {
+		return 0
+	}
+	return r.seq.maxRounds()
 }
 
 // stop marks the run stopped and returns a resumable error. The first lane to
@@ -1174,14 +1084,13 @@ func (r *runner) save() error {
 
 // saveLane copies a group lane's state into the run record and saves it. It
 // sends the state trigger after releasing r.mu, like save.
-func (r *runner) saveLane(l *lane) error {
-	l.snapshotInFlight()
+func (r *runner) saveLane(index int, state LaneState) error {
 	r.mu.Lock()
-	if r.run.Group == nil || l.groupIndex < 0 || l.groupIndex >= len(r.run.Group.Lanes) {
+	if r.run.Group == nil || index < 0 || index >= len(r.run.Group.Lanes) {
 		r.mu.Unlock()
 		return errors.New("save lane: run has no group lane to save")
 	}
-	r.run.Group.Lanes[l.groupIndex] = cloneLaneState(*l.state)
+	r.run.Group.Lanes[index] = cloneLaneState(state)
 	err := r.runs.Save(r.run)
 	r.mu.Unlock()
 	if err == nil {
@@ -1239,7 +1148,7 @@ func (r *runner) observe(kind EventKind, mutate func(*Event)) {
 		Task:      r.run.Task,
 		TaskText:  r.run.TaskText,
 		Round:     r.run.Round,
-		MaxRounds: r.roles.MaxRounds,
+		MaxRounds: r.maxRounds(),
 	}
 	if mutate != nil {
 		mutate(&event)
@@ -1267,7 +1176,7 @@ func (r *runner) event() herdr.Event {
 		Task:      r.run.Task,
 		TaskText:  r.run.TaskText,
 		Round:     r.run.Round,
-		MaxRounds: r.roles.MaxRounds,
+		MaxRounds: r.maxRounds(),
 	}
 }
 

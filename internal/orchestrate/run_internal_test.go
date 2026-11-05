@@ -25,16 +25,13 @@ func rolesForTest() Roles {
 
 // runnerForRoles builds the smallest runner applyRunRoles needs. A nil plan
 // role keeps the saved lineup.
-func runnerForRoles(saved, planRoles *Roles) *runner {
+func runnerForRoles(t *testing.T, saved, planRoles *Roles) *runner {
+	t.Helper()
 	plan := &ResumePlan{Roles: *saved}
 	if planRoles != nil {
 		plan.Roles = *planRoles
 	}
-	return &runner{
-		roles: Roles{
-			Worker:    Role{Harness: "claude", Tier: "mid"},
-			MaxRounds: 3,
-		},
+	r := &runner{
 		run: &Run{
 			Profile: "careful",
 			Roles:   saved,
@@ -43,18 +40,28 @@ func runnerForRoles(saved, planRoles *Roles) *runner {
 				"reviewer-1": "review-session",
 			},
 		},
-		opts: Options{Plan: plan},
+		opts: Options{
+			Plan:   plan,
+			Stdout: io.Discard,
+			Harness: func(string, harness.Options) (harness.Adapter, error) {
+				return nameOnlyAdapter{}, nil
+			},
+		},
 	}
+	r.seq = newRunLane(r, &gitx.Worktree{Dir: t.TempDir()}, nil)
+	// setup seeds the saved lineup, which owns the saved sessions.
+	r.seq.roles = *saved
+	return r
 }
 
 func TestApplyRunRolesResumeKeepsSavedLineup(t *testing.T) {
 	t.Parallel()
 	saved := rolesForTest()
-	r := runnerForRoles(&saved, nil)
+	r := runnerForRoles(t, &saved, nil)
 
 	require.NoError(t, r.applyRunRoles())
 
-	assert.Equal(t, saved, r.roles)
+	assert.Equal(t, saved, r.lane().lineup())
 	assert.Len(t, r.run.Sessions, 2, "an unchanged lineup keeps the pending conversations")
 }
 
@@ -62,11 +69,11 @@ func TestApplyRunRolesResumeEqualPickedKeepsSessions(t *testing.T) {
 	t.Parallel()
 	saved := rolesForTest()
 	picked := rolesForTest()
-	r := runnerForRoles(&saved, &picked)
+	r := runnerForRoles(t, &saved, &picked)
 
 	require.NoError(t, r.applyRunRoles())
 
-	assert.Equal(t, saved, r.roles)
+	assert.Equal(t, saved, r.lane().lineup())
 	assert.Len(t, r.run.Sessions, 2)
 }
 
@@ -75,11 +82,11 @@ func TestApplyRunRolesResumeSameAgentsKeepsSavedBudget(t *testing.T) {
 	saved := rolesForTest()
 	picked := rolesForTest()
 	picked.MaxRounds = 5
-	r := runnerForRoles(&saved, &picked)
+	r := runnerForRoles(t, &saved, &picked)
 
 	require.NoError(t, r.applyRunRoles())
 
-	assert.Equal(t, 3, r.roles.MaxRounds, "the saved run keeps its own budget")
+	assert.Equal(t, 3, r.lane().maxRounds(), "the saved run keeps its own budget")
 	assert.Len(t, r.run.Sessions, 2)
 }
 
@@ -91,11 +98,11 @@ func TestApplyRunRolesResumeChangedLineupStartsFresh(t *testing.T) {
 		Reviewers: []Role{{Harness: "claude", Tier: "top"}},
 		MaxRounds: 5,
 	}
-	r := runnerForRoles(&saved, &picked)
+	r := runnerForRoles(t, &saved, &picked)
 
 	require.NoError(t, r.applyRunRoles())
 
-	assert.Equal(t, picked, r.roles, "the plan's lineup runs as given")
+	assert.Equal(t, picked, r.lane().lineup(), "the plan's lineup runs as given")
 	require.NotNil(t, r.run.Roles)
 	assert.Equal(t, picked, *r.run.Roles)
 	assert.Empty(t, r.run.Sessions, "a changed lineup cannot reuse the old conversations")
@@ -120,13 +127,13 @@ func TestLaneEventsCarryLaneNumber(t *testing.T) {
 	}
 
 	group := &lane{
-		r:          r,
-		state:      &LaneState{Phase: 2, Task: 1, Round: 1},
-		groupIndex: 1,
+		r:     r,
+		store: &groupProgress{r: r, state: &LaneState{Phase: 2, Task: 1, Round: 1}},
+		scope: laneScope{number: 2, tag: "p2", parallel: true},
 	}
 	group.observe(EventProgress, nil)
 
-	sequential := &lane{r: r, groupIndex: -1}
+	sequential := newRunLane(r, nil, nil)
 	sequential.observe(EventProgress, nil)
 
 	require.Len(t, observer.events, 2)
@@ -143,6 +150,7 @@ func TestLogWriterNarratesAndPublishesSession(t *testing.T) {
 		run:      &Run{ID: "run-1"},
 		worktree: &gitx.Worktree{Dir: "/work/tree"},
 	}
+	r.seq = newRunLane(r, r.worktree, nil)
 	adapter, err := harness.Lookup("opencode", harness.Options{})
 	require.NoError(t, err)
 	narrator, ok := adapter.(harness.Narrator)
@@ -204,14 +212,15 @@ func TestLogWriterNarratesAndPublishesSession(t *testing.T) {
 func TestAgentRoleAdvancesWithPhase(t *testing.T) {
 	t.Parallel()
 	r := &runner{run: &Run{Phase: 1}}
+	l := newRunLane(r, nil, nil)
 
-	assert.Equal(t, "worker-p1", r.agentRole("worker"))
-	assert.Equal(t, "reviewer-1-p1", r.agentRole("reviewer-1"))
+	assert.Equal(t, "worker-p1", l.agentRole("worker"))
+	assert.Equal(t, "reviewer-1-p1", l.agentRole("reviewer-1"))
 
 	r.run.Phase = 2
 
-	assert.Equal(t, "worker-p2", r.agentRole("worker"), "a new phase gets a new agent name")
-	assert.Equal(t, "reviewer-2-p2", r.agentRole("reviewer-2"))
+	assert.Equal(t, "worker-p2", l.agentRole("worker"), "a new phase gets a new agent name")
+	assert.Equal(t, "reviewer-2-p2", l.agentRole("reviewer-2"))
 }
 
 func TestFinalAgentRoleDropsPhase(t *testing.T) {
@@ -230,12 +239,10 @@ func (nameOnlyAdapter) Run(context.Context, harness.Request) (harness.Result, er
 	return harness.Result{}, nil
 }
 
-func TestResolveAdaptersNamesRolesByPhase(t *testing.T) {
+func TestUseRolesBuildsLaneAdapters(t *testing.T) {
 	t.Parallel()
-	var named []string
 	r := &runner{
-		roles: rolesForTest(),
-		run:   &Run{ID: "run-1", Phase: 2},
+		run: &Run{ID: "run-1", Phase: 2},
 		opts: Options{
 			Stdout: io.Discard,
 			Harness: func(string, harness.Options) (harness.Adapter, error) {
@@ -243,16 +250,67 @@ func TestResolveAdaptersNamesRolesByPhase(t *testing.T) {
 			},
 		},
 	}
+	l := newRunLane(r, &gitx.Worktree{Dir: t.TempDir()}, nil)
 
-	err := r.resolveAdaptersWith(r.opts.Config, func(role string) string {
-		name := r.agentRole(role)
-		named = append(named, name)
-		return name
-	})
-	require.NoError(t, err)
+	require.NoError(t, l.useRoles(rolesForTest()))
 
-	assert.Equal(t, []string{"worker-p2", "reviewer-1-p2"}, named)
-	assert.Len(t, r.reviewers, 1)
+	assert.Equal(t, rolesForTest(), l.lineup())
+	assert.Equal(t, 3, l.maxRounds())
+	require.NotNil(t, l.workerAdapter())
+	assert.Len(t, l.reviewerAdapters(), 1)
+}
+
+func TestUseRolesKeepsAdaptersForAnUnchangedLineup(t *testing.T) {
+	t.Parallel()
+	builds := 0
+	r := &runner{
+		run: &Run{ID: "run-1", Phase: 2},
+		opts: Options{
+			Stdout: io.Discard,
+			Harness: func(string, harness.Options) (harness.Adapter, error) {
+				builds++
+				return nameOnlyAdapter{}, nil
+			},
+		},
+	}
+	l := newRunLane(r, &gitx.Worktree{Dir: t.TempDir()}, nil)
+
+	require.NoError(t, l.useRoles(rolesForTest()))
+	first := builds
+	require.NoError(t, l.useRoles(rolesForTest()))
+	assert.Equal(t, first, builds, "an unchanged lineup reuses its adapters")
+
+	r.run.Phase = 3
+	require.NoError(t, l.useRoles(rolesForTest()))
+	assert.Greater(t, builds, first, "a new phase rebuilds the adapters under its names")
+}
+
+func TestUseRolesKeepsSessionsForAnUnchangedLineup(t *testing.T) {
+	t.Parallel()
+	r := &runner{
+		run: &Run{ID: "run-1", Phase: 2, Sessions: map[string]string{
+			"worker":     "worker-session",
+			"reviewer-1": "review-session",
+		}},
+		opts: Options{
+			Stdout: io.Discard,
+			Harness: func(string, harness.Options) (harness.Adapter, error) {
+				return nameOnlyAdapter{}, nil
+			},
+		},
+	}
+	l := newRunLane(r, &gitx.Worktree{Dir: t.TempDir()}, nil)
+	// setup seeds the lineup that owns the saved sessions.
+	l.roles = rolesForTest()
+	require.NoError(t, l.useRoles(rolesForTest()))
+
+	require.NoError(t, l.useRoles(rolesForTest()))
+	assert.Len(t, l.cur().Sessions, 2, "an unchanged lineup keeps its conversations")
+
+	changed := rolesForTest()
+	changed.Worker = Role{Harness: "opencode", Tier: "mid"}
+	require.NoError(t, l.useRoles(changed))
+	assert.Empty(t, l.cur().Sessions, "a changed lineup cannot reuse the old conversations")
 }
 
 func TestApplyRunRolesNewRunUsesPickedLineup(t *testing.T) {
@@ -260,14 +318,21 @@ func TestApplyRunRolesNewRunUsesPickedLineup(t *testing.T) {
 	picked := rolesForTest()
 	picked.Worker = Role{Harness: "opencode", Tier: "mid"}
 	r := &runner{
-		roles: rolesForTest(),
-		run:   &Run{Profile: "careful", Sessions: map[string]string{}},
-		opts:  Options{Roles: &picked},
+		run: &Run{Profile: "careful", Sessions: map[string]string{}},
+		opts: Options{
+			Roles:  &picked,
+			Stdout: io.Discard,
+			Harness: func(string, harness.Options) (harness.Adapter, error) {
+				return nameOnlyAdapter{}, nil
+			},
+		},
 	}
+	r.seq = newRunLane(r, &gitx.Worktree{Dir: t.TempDir()}, nil)
+	r.seq.roles = rolesForTest()
 
 	require.NoError(t, r.applyRunRoles())
 
-	assert.Equal(t, picked, r.roles)
+	assert.Equal(t, picked, r.lane().lineup())
 	require.NotNil(t, r.run.Roles)
 	assert.Equal(t, picked, *r.run.Roles)
 }
@@ -316,8 +381,7 @@ func TestSaveEmitsStateOutsideRunLock(t *testing.T) {
 	save("save", r.save)
 
 	r.run.Group = &GroupState{Lanes: []LaneState{{}}}
-	l := &lane{r: r, state: &LaneState{}, groupIndex: 0}
-	save("saveLane", func() error { return r.saveLane(l) })
+	save("saveLane", func() error { return r.saveLane(0, LaneState{}) })
 
 	assert.Equal(t, []EventKind{EventState, EventState}, observer.kinds)
 	assert.Equal(t, run.ID, observer.runID)

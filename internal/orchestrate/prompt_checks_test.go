@@ -108,7 +108,9 @@ func TestGateFixPromptEligibleOnlyForLiveSessionAfterGateFailure(t *testing.T) {
 				Sessions: map[string]string{"worker": tt.session},
 				Verify:   tt.verify,
 			}
-			l.r = &runner{run: run}
+			r := &runner{run: run}
+			l.r = r
+			l.store = &runProgress{r: r}
 			assert.Equal(t, tt.want, l.gateFixEligible())
 		})
 	}

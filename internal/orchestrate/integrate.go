@@ -9,6 +9,7 @@ import (
 
 	"github.com/kalverra/good-vibes/internal/change"
 	"github.com/kalverra/good-vibes/internal/gate"
+	"github.com/kalverra/good-vibes/internal/harness"
 )
 
 // finishConflictIntegration resolves a lane's merge conflict, ticks the lane's
@@ -101,7 +102,7 @@ func (r *runner) setConflictProblem(conflicts []string) error {
 	r.run.Group.nextReviewRound()
 	r.run.Group.Integrating = true
 	r.run.Group.Problem = &IntegrationProblem{Conflicts: conflicts}
-	r.clearRoleSessions()
+	r.lane().clearRoleSessions()
 	return r.save()
 }
 
@@ -111,7 +112,7 @@ func (r *runner) setVerifyProblem(verification gate.Result) error {
 	r.run.Group.nextGateAttempt(verification)
 	r.run.Group.Integrating = true
 	r.run.Group.Problem = &IntegrationProblem{Verify: verification.Feedback(0)}
-	r.clearRoleSessions()
+	r.lane().clearRoleSessions()
 	return r.save()
 }
 
@@ -134,14 +135,12 @@ func (r *runner) useLastGroupLineup(group change.Group) error {
 	if !ok {
 		return nil
 	}
-	roles := planned.Roles(r.roles.MaxRounds)
-	if roles.Equal(r.roles) {
+	roles := planned.Roles(r.lane().maxRounds())
+	if roles.Equal(r.lane().lineup()) {
 		return nil
 	}
-	r.clearRoleSessions()
-	r.roles = roles
 	r.run.Roles = &roles
-	if err := r.resolveAdapters(r.opts.Config); err != nil {
+	if err := r.lane().useRoles(roles); err != nil {
 		return err
 	}
 	return r.save()
@@ -257,6 +256,7 @@ func (r *runner) integrateGroup(
 			fmt.Sprintf("integration-%s-a%d.log", refToken(group.Name), attempt),
 			fmt.Sprintf("integration attempt %d", attempt),
 			design.Body,
+			harness.Step{Kind: StepIntegrate, Phase: last.Number},
 		); err != nil {
 			l.clearTask()
 			return Usage{}, err
@@ -366,7 +366,7 @@ func (r *runner) groupHandoffs(group change.Group) string {
 func (r *runner) phaseHandoff(index int, phase change.Phase) string {
 	name := fmt.Sprintf("phase-%d.md", phase.Number)
 	path := filepath.Join(
-		r.changes.Dir(r.opts.Slug),
+		r.lane().changes.Dir(r.opts.Slug),
 		change.HandoffsDir,
 		name,
 	)

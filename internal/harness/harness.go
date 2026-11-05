@@ -53,6 +53,22 @@ func (p Permissions) String() string {
 	}
 }
 
+// Step says which orchestrated step a request serves. Adapters and runners
+// ignore it; it lets a caller's fake tell turns apart without reading Prompt.
+type Step struct {
+	// Kind names the step, for example "task" or "handoff". The orchestrator
+	// owns the vocabulary; the harness package only carries it.
+	Kind string
+	// Phase is the phase the step belongs to, or 0 when the step is not
+	// phase-scoped, such as a final gate turn.
+	Phase int
+	// Task is the task number the prompt shows, or 0 for phase-level steps.
+	Task int
+	// Output is the file the turn must write, a verdict or handoff, or "" when
+	// the turn writes no required file.
+	Output string
+}
+
 // Request is one session request. Dir and Prompt are required. A nil stream
 // leaves the harness attached to the terminal.
 type Request struct {
@@ -69,6 +85,8 @@ type Request struct {
 	// Role identifies the orchestrated role, for example worker or reviewer-1.
 	// Runners that host sessions in a terminal use it to keep one agent per role.
 	Role string
+	// Step names the orchestrated step this request serves. Runners ignore it.
+	Step Step
 	// ResumePending reports that Role's last turn was still running when the run
 	// stopped. A hosting runner waits for that turn instead of sending Prompt again.
 	ResumePending bool

@@ -1,0 +1,26 @@
+package orchestrate
+
+// Step kinds name the orchestrated turn a harness request serves. The harness
+// package carries a Step without interpreting it, so a fake harness can tell
+// turns apart without reading the prompt.
+const (
+	// StepTask is a worker turn for one task, including a gate-fix retry.
+	StepTask = "task"
+	// StepPhaseFix is a worker turn that fixes a phase review's blockers.
+	StepPhaseFix = "phase-fix"
+	// StepIntegrate is a worker turn that resolves a group's merge or verify
+	// problem.
+	StepIntegrate = "integrate"
+	// StepHandoff is the worker turn that writes a phase handoff.
+	StepHandoff = "handoff"
+	// StepFinalFix is a worker turn that fixes the final gate.
+	StepFinalFix = "final-fix"
+	// StepTaskReview is a reviewer turn on one task.
+	StepTaskReview = "task-review"
+	// StepPhaseReview is a reviewer turn on a whole phase.
+	StepPhaseReview = "phase-review"
+	// StepHandoffReview is a reviewer turn on a phase handoff.
+	StepHandoffReview = "handoff-review"
+	// StepFinalReview is a reviewer turn on the whole change.
+	StepFinalReview = "final-review"
+)
