@@ -177,7 +177,7 @@ Effort: hard (profile precedence and the prefilled roster cross config, CLI, and
 - [x] Add `implement.effort` with validation, choose the run's profile from `--profile`, the change rating,
       `implement.profile`, then plain settings, and show the chosen profile and its source in `--print`. Add the
       precedence table test and a resume test that ignores later rating changes.
-- [ ] Add the `by effort` style choice with its per-phase `Roster`, `StyleChoice.Roster` in `rebuildRoster`,
+- [x] Add the `by effort` style choice with its per-phase `Roster`, `StyleChoice.Roster` in `rebuildRoster`,
       `PhaseLineup.Profile`, the same roster from `defaultSelection`, and badges with `from <profile>` on the start
       screen header and rows. Cover the screen, `--no-pick`, and `--print` with tests.
 - [ ] Docs: update `docs/reference/config.md` and `docs/concepts/orchestrated-runs.md` (profiles and picking agents).

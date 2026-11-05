@@ -36,7 +36,12 @@ type formOptions struct {
 	style  string
 	// profile is the selected profile for a start screen with profile entries.
 	profile string
-	resume  *ResumeInfo
+	// profileName is the run's chosen profile, even when the selected style
+	// labels itself by effort instead of by profile.
+	profileName string
+	// profileSource names where the selected profile came from, for the header.
+	profileSource string
+	resume        *ResumeInfo
 	// plan is the resume plan the form edits. Nil for a new run.
 	plan *orchestrate.ResumePlan
 }
@@ -290,7 +295,7 @@ func (f *roleForm) cycleCadence() {
 	default:
 		f.roles.Cadence = config.CadenceChange
 	}
-	f.savePhase()
+	f.savePhaseEdit()
 	f.recomputeFinal()
 	f.errMsg = ""
 }
@@ -460,8 +465,17 @@ func (f *roleForm) canPlan() bool {
 		!f.single()
 }
 
+// selectedStyle returns the style the form is editing.
+func (f *roleForm) selectedStyle() (StyleChoice, bool) {
+	if f.style < 0 || f.style >= len(f.opts.styles) {
+		return StyleChoice{}, false
+	}
+	return f.opts.styles[f.style], true
+}
+
 // initRoster builds or adopts the per-phase lineups. A resume keeps its saved
-// roster; a new run starts every phase from the chosen style.
+// roster; a new run starts from the selected style's prefilled roster, then
+// fills any remaining phase from its lineup.
 func (f *roleForm) initRoster() {
 	if f.opts.brief == nil || len(f.opts.brief.Phases) == 0 {
 		return
@@ -473,6 +487,8 @@ func (f *roleForm) initRoster() {
 	f.phases = append([]change.Phase(nil), f.opts.brief.Phases...)
 	if len(f.opts.roster) > 0 {
 		f.roster = orchestrate.CloneLineups(f.opts.roster)
+	} else if style, ok := f.selectedStyle(); ok {
+		f.roster = orchestrate.CloneLineups(style.Roster)
 	}
 	inherited := f.roles
 	if inherited.Cadence == "" {
@@ -496,7 +512,8 @@ func (f *roleForm) initRoster() {
 	f.savePhase()
 }
 
-// rebuildRoster resets every phase to the selected style's lineup.
+// rebuildRoster resets every phase to the selected style's prefilled roster,
+// or to its uniform lineup when the style has none.
 func (f *roleForm) rebuildRoster() {
 	if f.opts.brief == nil {
 		return
@@ -506,8 +523,17 @@ func (f *roleForm) rebuildRoster() {
 		number = f.currentPhase().Number
 	}
 	f.phases = append([]change.Phase(nil), f.opts.brief.Phases...)
+	var prefilled []orchestrate.PhaseLineup
+	if style, ok := f.selectedStyle(); ok {
+		prefilled = style.Roster
+	}
 	f.roster = nil
 	for _, phase := range f.phases {
+		if entry, ok := orchestrate.FindLineup(prefilled, phase.Number); ok {
+			entry.PhaseName = phase.Name
+			f.roster = append(f.roster, entry)
+			continue
+		}
 		f.roster = append(f.roster, f.roles.ForPhase(phase.Number, phase.Name))
 	}
 	f.phase = f.phaseIndex(number)
@@ -535,13 +561,30 @@ func (f *roleForm) currentPhase() change.Phase {
 	return change.Phase{}
 }
 
-// savePhase writes the edited lineup back to the selected phase.
+// savePhase writes the edited lineup back to the selected phase. A new run
+// keeps a prefilled row's profile until a person edits that row.
 func (f *roleForm) savePhase() {
+	f.storePhase(false)
+}
+
+// savePhaseEdit writes the selected phase and clears the profile that
+// prefilled it.
+func (f *roleForm) savePhaseEdit() {
+	f.storePhase(true)
+}
+
+func (f *roleForm) storePhase(edited bool) {
 	if !f.planning || f.phase < 0 || f.phase >= len(f.phases) {
 		return
 	}
 	phase := f.phases[f.phase]
-	f.roster = orchestrate.SetLineup(f.roster, f.roles.ForPhase(phase.Number, phase.Name))
+	lineup := f.roles.ForPhase(phase.Number, phase.Name)
+	if !edited {
+		if existing, ok := orchestrate.FindLineup(f.roster, phase.Number); ok {
+			lineup.Profile = existing.Profile
+		}
+	}
+	f.roster = orchestrate.SetLineup(f.roster, lineup)
 }
 
 // loadPhase loads the selected phase's lineup into the editor.
@@ -574,6 +617,17 @@ func (f *roleForm) saveCurrent() {
 		return
 	}
 	f.savePhase()
+	f.recomputeFinal()
+}
+
+// saveCurrentEdit is saveCurrent for a person's change. It clears the profile
+// that prefilled the row.
+func (f *roleForm) saveCurrentEdit() {
+	if f.finalEditing {
+		f.saveFinal()
+		return
+	}
+	f.savePhaseEdit()
 	f.recomputeFinal()
 }
 
@@ -910,7 +964,7 @@ func (f *roleForm) addReviewer() {
 	f.cursor = len(roles.Reviewers)
 	f.markFinalReviewersEdited()
 	f.errMsg = ""
-	f.saveCurrent()
+	f.saveCurrentEdit()
 }
 
 // removeReviewer deletes a reviewer when the cursor is on one.
@@ -925,7 +979,7 @@ func (f *roleForm) removeReviewer(index int) {
 	}
 	f.markFinalReviewersEdited()
 	f.errMsg = ""
-	f.saveCurrent()
+	f.saveCurrentEdit()
 }
 
 // editRole opens the harness and model editor for one slot.
@@ -952,7 +1006,7 @@ func (f *roleForm) setRole(index int, role orchestrate.Role) {
 		f.markFinalReviewersEdited()
 	}
 	f.errMsg = ""
-	f.saveCurrent()
+	f.saveCurrentEdit()
 }
 
 // submit validates and closes the form.
@@ -1302,6 +1356,11 @@ func (f *roleForm) renderHeader(width int) string {
 	if f.opts.change != "" {
 		items = append(items, labelStyle.Render("Change: ")+valueStyle.Render(f.opts.change))
 	}
+	if f.opts.brief != nil {
+		if badge := f.opts.brief.Effort.Badge(); badge != "" {
+			items = append(items, labelStyle.Render("Effort: ")+effortBadge(f.opts.brief.Effort, false))
+		}
+	}
 	if len(f.opts.styles) > 0 {
 		modeVal := f.styleLabel()
 		if len(f.opts.styles) > 1 && f.opts.resume == nil {
@@ -1314,6 +1373,17 @@ func (f *roleForm) renderHeader(width int) string {
 		}
 	} else if f.opts.mode != "" {
 		items = append(items, labelStyle.Render("Mode: ")+valueStyle.Render(f.opts.mode))
+	}
+	if f.opts.profileSource != "" {
+		profile := f.opts.profileName
+		if profile == "" {
+			profile = f.styleProfile()
+		}
+		if profile != "" {
+			items = append(items, labelStyle.Render("Profile: ")+valueStyle.Render(
+				profile+" (from "+f.opts.profileSource+")",
+			))
+		}
 	}
 
 	if !f.single() && f.roles.MaxRounds > 0 {
@@ -1506,6 +1576,9 @@ func (f *roleForm) renderRoster(b *strings.Builder, width int) {
 				Reviewers: f.roles.Reviewers,
 				Cadence:   f.roles.Cadence,
 			},
+			f.opts.brief.PhaseEffort(phase),
+			phase.Effort == "",
+			"",
 		)
 	}
 	if f.final == nil {
@@ -1520,7 +1593,7 @@ func (f *roleForm) renderRoster(b *strings.Builder, width int) {
 	f.renderRowBlock(b, width, "Final gate", badge, f.finalEditing, orchestrate.PhaseLineup{
 		Worker:    f.finalRoles.Worker,
 		Reviewers: f.finalRoles.Reviewers,
-	})
+	}, "", false, "")
 }
 
 // renderPhases lists every phase the run will cover in scannable two-line
@@ -1541,6 +1614,18 @@ func (f *roleForm) renderPhases(b *strings.Builder, width int) {
 		if label := f.reviewLabel(lineup.Cadence); label != "" {
 			badge += " · " + label
 		}
+		effort := change.Effort("")
+		inherited := false
+		prefilled := ""
+		if f.opts.brief != nil {
+			effort = f.opts.brief.PhaseEffort(phase)
+			inherited = phase.Effort == "" && effort != ""
+		}
+		if style, ok := f.selectedStyle(); ok {
+			if entry, ok := orchestrate.FindLineup(style.Roster, phase.Number); ok {
+				prefilled = entry.Profile
+			}
+		}
 		f.renderRowBlock(
 			b,
 			width,
@@ -1548,12 +1633,31 @@ func (f *roleForm) renderPhases(b *strings.Builder, width int) {
 			badge,
 			i == f.phase && !f.finalEditing,
 			lineup,
+			effort,
+			inherited,
+			prefilled,
 		)
 	}
 	if end < len(f.phases) {
 		b.WriteString(subtleStyle.Render(fmt.Sprintf("  ↓ %d more", len(f.phases)-end)))
 		b.WriteByte('\n')
 	}
+}
+
+// effortBadge renders a rating as a short badge. An inherited rating is muted,
+// and hard uses the warning tone.
+func effortBadge(effort change.Effort, inherited bool) string {
+	badge := effort.Badge()
+	if badge == "" {
+		return ""
+	}
+	if inherited {
+		return subtleStyle.Render(badge)
+	}
+	if effort == change.EffortHard {
+		return warnStyle.Render(badge)
+	}
+	return selectedStyle.Render(badge)
 }
 
 // renderRowBlock draws one phase or final gate row as a title line and a muted
@@ -1564,23 +1668,49 @@ func (f *roleForm) renderRowBlock(
 	title, badge string,
 	selected bool,
 	lineup orchestrate.PhaseLineup,
+	effort change.Effort,
+	inherited bool,
+	prefilled string,
 ) {
 	focused := f.focus == focusPhases
 	marker := selectionMarker(selected, focused)
-	b.WriteString(selectionStyle(selected, focused).Render(marker + fit(title, max(width-2, 8))))
+	room := max(width-2, 8)
+	badgeText := ""
+	if text := effort.Badge(); text != "" {
+		badgeText = "  " + text
+		room = max(room-len(badgeText), 8)
+	}
+	titleLine := marker + fit(title, room)
+	if rendered := effortBadge(effort, inherited); rendered != "" {
+		titleLine += "  " + rendered
+	}
+	b.WriteString(selectionStyle(selected, focused).Render(titleLine))
 	b.WriteByte('\n')
 
 	meta := badge
+	if lineup.Profile != "" {
+		meta = withMeta(meta, "from "+lineup.Profile)
+	} else if prefilled != "" {
+		meta = withMeta(meta, "edited")
+	}
 	if pills := lineupTiers(lineup); pills != "" {
-		if meta != "" {
-			meta += subtleStyle.Render("  ·  ")
-		}
-		meta += pills
+		meta = withMeta(meta, pills)
 	}
 	if meta != "" {
 		b.WriteString(fit(subtleStyle.Render("    "+meta), width))
 	}
 	b.WriteByte('\n')
+}
+
+// withMeta adds one metadata part with the shared separator.
+func withMeta(meta, part string) string {
+	if part == "" {
+		return meta
+	}
+	if meta == "" {
+		return part
+	}
+	return meta + subtleStyle.Render("  ·  ") + part
 }
 
 // groupSuffix marks a phase that shares a parallel group.

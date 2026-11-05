@@ -66,6 +66,41 @@ Effort: hard (the API rewrite touches every handler)
 - [ ] Docs: none (internal only)
 `
 
+const implementEffortDesign = `# Design: rate limit the API
+
+## Context
+
+Traffic is uneven.
+
+## Approach
+
+Count per key.
+
+## Risks
+
+Limits can be too tight.
+
+## TODO
+
+Effort: easy (a small storage change)
+
+### Phase 1: Storage
+
+- [ ] Add the rate_limits table
+
+### Phase 2: API
+
+Effort: hard (the API rewrite touches every handler)
+
+- [ ] Add the limit middleware
+
+### Phase 3: Docs
+
+Effort: medium (unmapped in this config)
+
+- [ ] Document the limit
+`
+
 const implementGroupDesign = `# Design: rate limit the API
 
 ## Context
@@ -117,6 +152,38 @@ func (f *fakeAdapter) Run(_ context.Context, req agent.Request) (agent.Result, e
 func (h *harness) designedChange() {
 	h.t.Helper()
 	h.designedChangeNamed("rate-limit-api")
+}
+
+// effortChange creates a designed change with an easy design, a hard phase,
+// and an unmapped medium phase, plus profiles that map easy and hard.
+func (h *harness) effortChange() {
+	h.t.Helper()
+	h.designedChange()
+	require.NoError(h.t, fsx.WriteFile(
+		h.path("changes/rate-limit-api/design.md"),
+		[]byte(implementEffortDesign),
+	))
+	h.mustRun("design", "rate-limit-api")
+	require.NoError(h.t, fsx.WriteFile(h.path("good-vibes.toml"), []byte(`
+[implement]
+style = "orchestrated"
+
+[implement.effort]
+easy = "quick"
+hard = "careful"
+
+[implement.profiles.quick]
+worker = "claude@quick-worker"
+reviewers = ["claude@quick-reviewer"]
+review_cadence = "change"
+max_rounds = 2
+
+[implement.profiles.careful]
+worker = "claude@careful-worker"
+reviewers = ["claude@careful-reviewer"]
+review_cadence = "phase"
+max_rounds = 5
+`)))
 }
 
 // designedChangeNamed creates a named change whose design is confirmed.
@@ -992,6 +1059,116 @@ worker = "claude@steady-worker"
 
 	assert.Contains(t, out, "profile steady (from --profile)")
 	assert.Contains(t, out, "worker claude@steady-worker")
+}
+
+func TestImplementPrintEffortRoster(t *testing.T) {
+	t.Parallel()
+	h := newHarness(t)
+	h.mustRun("init")
+	h.effortChange()
+
+	out := h.mustRun("implement", "rate-limit-api", "--print")
+
+	assert.Contains(t, out, "profile quick (from effort easy)")
+	assert.Contains(t, out, "worker claude@quick-worker", "the easy change picks the quick profile")
+	assert.Contains(t, out, "reviewer 1 claude@quick-reviewer")
+	assert.Contains(t, out, "Phase 1: Storage · worker claude@quick-worker; "+
+		"review at end; from quick",
+		"an unrated phase inherits the design rating")
+	assert.Contains(t, out, "Phase 2: API · worker claude@careful-worker; "+
+		"reviewers claude@careful-reviewer; review per phase; from careful",
+		"a hard phase takes the hard profile")
+	assert.Contains(t, out, "Phase 3: Docs · worker claude@quick-worker; review at end\n",
+		"an unmapped rating uses the run lineup")
+	assert.NotContains(t, out, "Phase 3: Docs · worker claude@quick-worker; review at end; from",
+		"an unmapped phase has no profile badge")
+}
+
+func TestImplementNoPickUsesEffortRoster(t *testing.T) {
+	t.Parallel()
+	h := newHarness(t)
+	h.mustRun("init")
+	h.effortChange()
+	h.git("init", "-q")
+	h.git("add", "-A")
+	h.git("commit", "-q", "-m", "base")
+	h.adapter = &fakeAdapter{err: errors.New("stop")}
+
+	err := h.run("implement", "rate-limit-api", "--no-pick")
+	require.Error(t, err)
+	run, err := orchestrate.NewStore(h.dir).Latest("rate-limit-api")
+	require.NoError(t, err)
+	require.Equal(t, "quick", run.Profile, "the rating chose the saved profile")
+	require.Len(t, run.Roster, 3)
+
+	first, ok := orchestrate.FindLineup(run.Roster, 1)
+	require.True(t, ok)
+	assert.Equal(t, "quick", first.Profile)
+	assert.Equal(t, "quick-worker", first.Worker.Model)
+	assert.Equal(t, config.CadenceChange, first.Cadence)
+
+	second, ok := orchestrate.FindLineup(run.Roster, 2)
+	require.True(t, ok)
+	assert.Equal(t, "careful", second.Profile)
+	assert.Equal(t, "careful-worker", second.Worker.Model)
+	assert.Equal(t, config.CadencePhase, second.Cadence)
+
+	third, ok := orchestrate.FindLineup(run.Roster, 3)
+	require.True(t, ok)
+	assert.Empty(t, third.Profile)
+	assert.Equal(t, "quick-worker", third.Worker.Model)
+}
+
+func TestImplementStartPreviewOffersEffortRoster(t *testing.T) {
+	t.Parallel()
+	h := newHarness(t)
+	h.mustRun("init")
+	h.effortChange()
+	var seen tui.PickOptions
+	h.preview = func(_ context.Context, opts tui.PickOptions) (*tui.Selection, error) {
+		seen = opts
+		return nil, tui.ErrCanceled
+	}
+
+	h.mustRun("implement", "rate-limit-api")
+
+	assert.Equal(t, "quick-worker", seen.Initial.Worker.Model)
+	assert.Equal(t, "quick", seen.ProfileName)
+	assert.Equal(t, "effort easy", seen.ProfileSource)
+	assert.Empty(t, seen.Profile, "the by effort style is not a named profile entry")
+	require.Len(t, seen.Roster, 3)
+	first, ok := orchestrate.FindLineup(seen.Roster, 1)
+	require.True(t, ok)
+	assert.Equal(t, "quick", first.Profile)
+	second, ok := orchestrate.FindLineup(seen.Roster, 2)
+	require.True(t, ok)
+	assert.Equal(t, "careful", second.Profile)
+
+	found := false
+	for _, style := range seen.Styles {
+		if style.Label != "by effort" {
+			continue
+		}
+		found = true
+		assert.Equal(t, seen.Roster, style.Roster)
+		assert.Equal(t, seen.Initial, style.Roles)
+	}
+	assert.True(t, found, "the start screen offers the by effort choice")
+}
+
+func TestImplementWorkerFlagOverridesEffortRoster(t *testing.T) {
+	t.Parallel()
+	h := newHarness(t)
+	h.mustRun("init")
+	h.effortChange()
+
+	out := h.mustRun("implement", "rate-limit-api", "--worker", "claude@override", "--print")
+
+	assert.Contains(t, out, "worker claude@override")
+	assert.Contains(t, out, "Phase 2: API · worker claude@override; review at end\n",
+		"--worker fills every phase")
+	assert.NotContains(t, out, "from quick")
+	assert.NotContains(t, out, "from careful")
 }
 
 func TestImplementResumeKeepsRatingProfileAndRoster(t *testing.T) {

@@ -291,6 +291,12 @@ func (f implementFlags) needsOrchestrated() bool {
 	return f.impliesOrchestrated() || f.ui != "" || f.pickPhases
 }
 
+// overridesRoles reports whether the flags set the worker or reviewers for
+// every phase.
+func (f implementFlags) overridesRoles() bool {
+	return f.worker != "" || len(f.reviewers) > 0 || f.noReviewers
+}
+
 // wantsPhasePicker reports whether the run should ask for agents at each phase
 // boundary. A saved roster is followed silently unless --pick-phases asks for
 // the picker. An explicit lineup or --no-pick turns it off.
@@ -311,39 +317,68 @@ func (c *command) chooseStart(
 	flags implementFlags,
 ) (*tui.Selection, error) {
 	interactive := isTerminalReader(c.app.Stdin) && isTerminal(c.app.Stdout)
+	effortBrief := brief
+	if flags.overridesRoles() {
+		// An explicit worker or reviewer applies to every phase, so the
+		// per-phase ratings must not prefill over it.
+		effortBrief = nil
+	}
+	profiles, err := c.effortProfiles(cfg, flags, effortBrief)
+	if err != nil {
+		return nil, err
+	}
 	if flags.noPick || (!interactive && c.app.Preview == nil) {
-		selection, err := defaultSelection(cfg)
+		selection, err := defaultSelection(cfg, profiles, effortBrief, flags.profile != "")
 		if err != nil {
 			return nil, err
 		}
 		return &selection, nil
 	}
-	profiles, err := c.profileConfigs(cfg, flags)
-	if err != nil {
-		return nil, err
+	if len(profiles) == 0 && (effortBrief == nil || len(cfg.Implement.Effort) == 0) {
+		var err error
+		profiles, err = c.profileConfigs(cfg, flags)
+		if err != nil {
+			return nil, err
+		}
 	}
-	styles, initial, err := startChoices(cfg, profiles)
+	styles, initial, err := startChoices(cfg, profiles, effortBrief, flags.profile != "")
 	if err != nil {
 		return nil, err
 	}
 	catalog, refresh := c.catalogFor(cfg)
 	opts := tui.PickOptions{
-		Catalog:   catalog,
-		Refresh:   refresh,
-		Initial:   initial.Roles,
-		Final:     initial.Final,
-		Change:    slug,
-		Mode:      initial.Profile,
-		Style:     initial.Style,
-		Profile:   initial.Profile,
-		MaxRounds: initial.Roles.MaxRounds,
-		Teams:     initial.Teams,
-		Brief:     brief,
-		Styles:    styles,
-		Stdin:     c.app.Stdin,
-		Stdout:    c.app.Stdout,
+		Catalog:       catalog,
+		Refresh:       refresh,
+		Initial:       initial.Roles,
+		Roster:        initial.Roster,
+		Final:         initial.Final,
+		Change:        slug,
+		Mode:          initial.Profile,
+		Style:         initial.Style,
+		Profile:       initial.Profile,
+		ProfileName:   cfg.Implement.Profile,
+		ProfileSource: flags.profileSource,
+		MaxRounds:     initial.Roles.MaxRounds,
+		Teams:         initial.Teams,
+		Brief:         brief,
+		Styles:        styles,
+		Stdin:         c.app.Stdin,
+		Stdout:        c.app.Stdout,
 	}
 	return c.openPreview(ctx, opts)
+}
+
+// effortProfiles loads every named profile when a rating may select one. The
+// start screen skips this step when no mapping exists.
+func (c *command) effortProfiles(
+	cfg config.Config,
+	flags implementFlags,
+	brief *implement.Brief,
+) (map[string]config.Config, error) {
+	if brief == nil || len(cfg.Implement.Effort) == 0 {
+		return nil, nil
+	}
+	return c.profileConfigs(cfg, flags)
 }
 
 // profileConfigs reloads the merged config once per named profile, so the
@@ -536,7 +571,12 @@ func runProfile(explicit string, cfg config.Config, effort change.Effort) (strin
 
 // defaultSelection is the path the config implies when the start screen is
 // skipped.
-func defaultSelection(cfg config.Config) (tui.Selection, error) {
+func defaultSelection(
+	cfg config.Config,
+	profiles map[string]config.Config,
+	brief *implement.Brief,
+	explicitProfile bool,
+) (tui.Selection, error) {
 	if cfg.Implement.Style != config.StyleOrchestrated {
 		if cfg.DefaultHarness == "" {
 			return tui.Selection{}, errors.New(
@@ -560,13 +600,113 @@ func defaultSelection(cfg config.Config) (tui.Selection, error) {
 	if err != nil {
 		return tui.Selection{}, err
 	}
-	return tui.Selection{
+	selection := tui.Selection{
 		Style:   tui.StyleOrchestrated,
 		Profile: cfg.Implement.Profile,
 		Roles:   roles,
 		Final:   final,
 		Teams:   cfg.Implement.Teams,
-	}, nil
+	}
+	effort, used, err := effortChoice(cfg, profiles, brief)
+	if err != nil {
+		return tui.Selection{}, err
+	}
+	if used && !explicitProfile {
+		selection.Roles = effort.Roles
+		selection.Final = effort.Final
+		selection.Roster = effort.Roster
+		selection.Profile = effort.Profile
+	}
+	return selection, nil
+}
+
+// mappedProfile returns the profile a rating maps to, or an empty name when
+// the level is unrated, unmapped, or names no loaded profile.
+func mappedProfile(
+	cfg config.Config,
+	profiles map[string]config.Config,
+	effort change.Effort,
+) string {
+	level, ok := change.ParseEffort(string(effort))
+	if !ok || level == "" {
+		return ""
+	}
+	name := strings.TrimSpace(cfg.Implement.Effort[string(level)])
+	if name == "" || profiles == nil {
+		return ""
+	}
+	if _, ok := profiles[name]; !ok {
+		return ""
+	}
+	return name
+}
+
+// effortRoster builds the per-phase lineup the `by effort` style uses. Each
+// phase takes the worker, reviewers, and cadence of its own rating's profile;
+// an unmapped rating falls back to the run's lineup. used reports whether the
+// mapping covers any rating this change uses.
+func effortRoster(
+	cfg config.Config,
+	profiles map[string]config.Config,
+	brief *implement.Brief,
+) ([]orchestrate.PhaseLineup, bool, error) {
+	if brief == nil {
+		return nil, false, nil
+	}
+	roles, err := orchestrate.ResolveRoles(cfg)
+	if err != nil {
+		return nil, false, err
+	}
+	roster := make([]orchestrate.PhaseLineup, 0, len(brief.Phases))
+	used := mappedProfile(cfg, profiles, brief.Effort) != ""
+	for _, phase := range brief.Phases {
+		name := mappedProfile(cfg, profiles, brief.PhaseEffort(phase))
+		if name == "" {
+			roster = append(roster, roles.ForPhase(phase.Number, phase.Name))
+			continue
+		}
+		profileRoles, err := orchestrate.ResolveRoles(profiles[name])
+		if err != nil {
+			return nil, false, fmt.Errorf("profile %q: %w", name, err)
+		}
+		lineup := profileRoles.ForPhase(phase.Number, phase.Name)
+		lineup.Profile = name
+		roster = append(roster, lineup)
+		used = true
+	}
+	return roster, used, nil
+}
+
+// effortChoice builds the `by effort` start choice. Its own lineup and final
+// gate come from the run's profile; its roster prefills each phase from that
+// phase's rating.
+func effortChoice(
+	cfg config.Config,
+	profiles map[string]config.Config,
+	brief *implement.Brief,
+) (tui.StyleChoice, bool, error) {
+	roles, err := orchestrate.ResolveRoles(cfg)
+	if err != nil {
+		return tui.StyleChoice{}, false, err
+	}
+	roster, used, err := effortRoster(cfg, profiles, brief)
+	if err != nil {
+		return tui.StyleChoice{}, false, err
+	}
+	plan := finalPlanner(cfg, roles)
+	final, err := plan(roster)
+	if err != nil {
+		return tui.StyleChoice{}, false, err
+	}
+	return tui.StyleChoice{
+		Name:      tui.StyleOrchestrated,
+		Label:     "by effort",
+		Roles:     roles,
+		Final:     final,
+		FinalPlan: plan,
+		Roster:    roster,
+		Teams:     cfg.Implement.Teams,
+	}, used, nil
 }
 
 // startChoices builds every way to start: one session, the current config, and
@@ -574,13 +714,15 @@ func defaultSelection(cfg config.Config) (tui.Selection, error) {
 func startChoices(
 	cfg config.Config,
 	profiles map[string]config.Config,
+	brief *implement.Brief,
+	explicitProfile bool,
 ) ([]tui.StyleChoice, tui.Selection, error) {
 	if cfg.Implement.Style != config.StyleOrchestrated && cfg.DefaultHarness == "" {
 		return nil, tui.Selection{}, errors.New(
 			"no harness selected; set default_harness or pass --harness",
 		)
 	}
-	styles := make([]tui.StyleChoice, 0, 2+len(profiles))
+	styles := make([]tui.StyleChoice, 0, 3+len(profiles))
 	if cfg.DefaultHarness != "" {
 		styles = append(styles, tui.StyleChoice{
 			Name:  tui.StyleSingle,
@@ -591,6 +733,13 @@ func startChoices(
 			},
 			Teams: cfg.Implement.Teams,
 		})
+	}
+	effort, effortUsed, err := effortChoice(cfg, profiles, brief)
+	if err != nil {
+		return nil, tui.Selection{}, err
+	}
+	if effortUsed {
+		styles = append(styles, effort)
 	}
 	roles, err := orchestrate.ResolveRoles(cfg)
 	if err != nil {
@@ -641,12 +790,16 @@ func startChoices(
 		initialStyle = tui.StyleOrchestrated
 		initialProfile = cfg.Implement.Profile
 	}
+	if effortUsed && !explicitProfile && cfg.Implement.Style == config.StyleOrchestrated {
+		initialProfile = ""
+	}
 	for _, style := range styles {
 		if style.Name == initialStyle && style.Profile == initialProfile {
 			return styles, tui.Selection{
 				Style:   style.Name,
 				Profile: style.Profile,
 				Roles:   style.Roles,
+				Roster:  style.Roster,
 				Final:   style.Final,
 				Teams:   style.Teams,
 			}, nil
@@ -661,6 +814,7 @@ func startChoices(
 		Style:   styles[0].Name,
 		Profile: styles[0].Profile,
 		Roles:   styles[0].Roles,
+		Roster:  styles[0].Roster,
 		Final:   styles[0].Final,
 		Teams:   styles[0].Teams,
 	}, nil
@@ -984,18 +1138,24 @@ func (c *command) printRunPlan(
 		writef(c.app.Stdout, "teams %d\n", plan.Teams)
 		return nil
 	}
-	roles, err := orchestrate.ResolveRoles(cfg)
-	if err != nil {
-		return err
-	}
 	cfg = withResolvedRunner(cfg, c.app.Environ)
 	ui, err := resolveUI(cfg, flags.ui, c.app.Stdin, c.app.Stdout)
 	if err != nil {
 		return err
 	}
-	_, _, _, todo, err := implement.Validate(change.NewStore(cfg.ChangesDir(dir)), cfg, slug)
+	ch, proposal, _, todo, err := implement.Validate(change.NewStore(cfg.ChangesDir(dir)), cfg, slug)
 	if err != nil {
 		return err
+	}
+	from := 1
+	if phase, _, ok := todo.Next(); ok {
+		from = phase.Number
+	}
+	brief := &implement.Brief{
+		Change:       ch,
+		Phases:       implement.PhasesFrom(todo, from),
+		Effort:       change.EffectiveEffort(todo, proposal.Meta),
+		DesignEffort: todo.Effort,
 	}
 	if err := c.writeDependencyWait(cfg, dir, slug); err != nil {
 		return err
@@ -1009,21 +1169,29 @@ func (c *command) printRunPlan(
 	} else {
 		writef(c.app.Stdout, "style %s\n", config.StyleOrchestrated)
 	}
-	from := 1
-	if phase, _, ok := todo.Next(); ok {
-		from = phase.Number
+	effortBrief := brief
+	if flags.overridesRoles() {
+		effortBrief = nil
 	}
-	phases := implement.PhasesFrom(todo, from)
-	roster := make([]orchestrate.PhaseLineup, 0, len(phases))
-	for _, phase := range phases {
-		roster = append(roster, roles.ForPhase(phase.Number, phase.Name))
-	}
-	final, err := orchestrate.PlanFinal(cfg, roster, roles)
+	profiles, err := c.effortProfiles(cfg, flags, effortBrief)
 	if err != nil {
 		return err
 	}
+	selection, err := defaultSelection(cfg, profiles, effortBrief, flags.profile != "")
+	if err != nil {
+		return err
+	}
+	roles := selection.Roles
+	roster := selection.Roster
+	if len(roster) == 0 {
+		roster = make([]orchestrate.PhaseLineup, 0, len(brief.Phases))
+		for _, phase := range brief.Phases {
+			roster = append(roster, roles.ForPhase(phase.Number, phase.Name))
+		}
+	}
+	final := selection.Final
 	writeRolePlan(c.app.Stdout, roles, final)
-	writeNewRoster(c.app.Stdout, phases, roles, hasFinalReviewers(final))
+	writeSavedRoster(c.app.Stdout, roster, hasFinalReviewers(final))
 	writeFinalPlan(c.app.Stdout, final, cfg.Implement.Final.Verify)
 	writeLandPlan(c.app.Stdout, landMode(cfg, nil))
 	writef(c.app.Stdout, "ui %s\n", ui)
@@ -1055,18 +1223,6 @@ func writeRolePlan(w io.Writer, roles orchestrate.Roles, final *orchestrate.Fina
 	}
 }
 
-// writeNewRoster prints the default lineup for every upcoming phase.
-func writeNewRoster(w io.Writer, phases []change.Phase, roles orchestrate.Roles, final bool) {
-	if len(phases) == 0 {
-		return
-	}
-	writef(w, "roster %d\n", len(phases))
-	for _, phase := range phases {
-		lineup := roles.ForPhase(phase.Number, phase.Name)
-		writef(w, "%s · %s\n", phase.Name, orchestrate.LineupSummary(lineup, final))
-	}
-}
-
 // writeSavedRoster prints a run's saved phase roster.
 func writeSavedRoster(w io.Writer, roster []orchestrate.PhaseLineup, final bool) {
 	if len(roster) == 0 {
@@ -1078,7 +1234,11 @@ func writeSavedRoster(w io.Writer, roster []orchestrate.PhaseLineup, final bool)
 		if name == "" {
 			name = fmt.Sprintf("Phase %d", lineup.Phase)
 		}
-		writef(w, "%s · %s\n", name, orchestrate.LineupSummary(lineup, final))
+		summary := orchestrate.LineupSummary(lineup, final)
+		if lineup.Profile != "" {
+			summary += "; from " + lineup.Profile
+		}
+		writef(w, "%s · %s\n", name, summary)
 	}
 }
 

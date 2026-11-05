@@ -26,8 +26,13 @@ type PickOptions struct {
 	MaxRounds  int
 	Teams      int
 	Profile    string
-	Stdin      io.Reader
-	Stdout     io.Writer
+	// ProfileName is the run's chosen profile even when the style labels
+	// itself by effort.
+	ProfileName string
+	// ProfileSource names where the chosen profile came from, for the header.
+	ProfileSource string
+	Stdin         io.Reader
+	Stdout        io.Writer
 	// AllowKeep lets esc mean "keep the current lineup" instead of cancel.
 	AllowKeep bool
 	// Brief and Styles turn the picker into the start screen. Both are empty
@@ -93,22 +98,24 @@ func (m *pickerModel) View() tea.View {
 // ErrCanceled when a person dismisses it.
 func Pick(ctx context.Context, opts PickOptions) (*Selection, error) {
 	form := newRoleForm(formOptions{
-		catalog:    opts.Catalog,
-		initial:    opts.Initial,
-		roster:     opts.Roster,
-		final:      opts.Final,
-		change:     opts.Change,
-		mode:       opts.Mode,
-		phaseLabel: opts.PhaseLabel,
-		maxRounds:  opts.MaxRounds,
-		teams:      opts.Teams,
-		allowKeep:  opts.AllowKeep,
-		brief:      opts.Brief,
-		styles:     opts.Styles,
-		style:      opts.Style,
-		profile:    opts.Profile,
-		resume:     opts.Resume,
-		plan:       opts.Plan,
+		catalog:       opts.Catalog,
+		initial:       opts.Initial,
+		roster:        opts.Roster,
+		final:         opts.Final,
+		change:        opts.Change,
+		mode:          opts.Mode,
+		phaseLabel:    opts.PhaseLabel,
+		maxRounds:     opts.MaxRounds,
+		teams:         opts.Teams,
+		allowKeep:     opts.AllowKeep,
+		brief:         opts.Brief,
+		styles:        opts.Styles,
+		style:         opts.Style,
+		profile:       opts.Profile,
+		profileName:   opts.ProfileName,
+		profileSource: opts.ProfileSource,
+		resume:        opts.Resume,
+		plan:          opts.Plan,
 	})
 	model := &pickerModel{form: form, width: 80}
 	if opts.Refresh != nil {
