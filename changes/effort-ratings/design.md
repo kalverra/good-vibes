@@ -162,7 +162,7 @@ Effort: medium (new parsing and config are small; the roster prefill touches the
 
 ### Phase 1: Write and check ratings
 
-- [ ] Add `change.Effort`, `ParseEffort`, and `Badge`, the proposal `effort` key, the `Effort:` lines in `ParseTodo`
+- [x] Add `change.Effort`, `ParseEffort`, and `Badge`, the proposal `effort` key, the `Effort:` lines in `ParseTodo`
       with `EffortReason`, `Todo.PhaseEffort`, and `ChangeEffort`, plus `check` errors for bad levels. Cover them with
       parser, proposal, and check tests.
 - [ ] Update the proposal and design templates, the propose and design skills in `.agents/skills/` and

@@ -1,0 +1,159 @@
+{
+  "id": "20261104-120000-parallel-change",
+  "slug": "parallel-change",
+  "profile": "careful",
+  "settings": {
+    "reviewer_session": "phase",
+    "prompts": {}
+  },
+  "roles": {
+    "worker": {
+      "harness": "claude",
+      "model": "claude-sonnet-4-5"
+    },
+    "reviewers": [
+      {
+        "harness": "opencode"
+      }
+    ],
+    "max_rounds": 2
+  },
+  "roster": [
+    {
+      "phase": 2,
+      "phase_name": "Phase 2: Store",
+      "worker": {
+        "harness": "claude",
+        "model": "claude-sonnet-4-5"
+      },
+      "reviewers": [
+        {
+          "harness": "opencode"
+        }
+      ]
+    },
+    {
+      "phase": 3,
+      "phase_name": "Phase 3: API",
+      "worker": {
+        "harness": "agy",
+        "tier": "top"
+      },
+      "reviewers": [
+        {
+          "harness": "claude",
+          "model": "claude-haiku-4-5"
+        }
+      ]
+    }
+  ],
+  "status": "running",
+  "branch": "gv/parallel-change",
+  "worktree": "{{project}}/.good-vibes/worktrees/parallel-change",
+  "base": "aaaa1111",
+  "started": "2026-11-04T12:00:00Z",
+  "updated": "2026-11-04T12:30:00Z",
+  "phase": 2,
+  "task": 1,
+  "task_text": "Add the store",
+  "round": 2,
+  "attempt": 3,
+  "verify_fails": 1,
+  "verify": "passed",
+  "sessions": {},
+  "terminal": "t16",
+  "group": {
+    "name": "surfaces",
+    "base": "aaaa1111",
+    "lanes": [
+      {
+        "phase": 2,
+        "task": 1,
+        "round": 2,
+        "attempt": 3,
+        "verify_fails": 1,
+        "task_text": "Add the store",
+        "status": "running",
+        "branch": "gv/parallel-change-p2",
+        "worktree": "{{project}}/.good-vibes/worktrees/parallel-change-p2",
+        "sessions": {},
+        "checkpoints": [
+          {
+            "name": "task-3",
+            "phase": 2,
+            "phase_name": "Phase 2: Store",
+            "task": 3,
+            "message": "Add the store",
+            "usage": {
+              "duration_ms": 300000,
+              "cost_usd": 0.25,
+              "has_cost": true,
+              "input_tokens": 1000,
+              "output_tokens": 200,
+              "cache_read_tokens": 400,
+              "roles": {
+                "worker": {
+                  "duration_ms": 200000,
+                  "cost_usd": 0.18,
+                  "has_cost": true,
+                  "input_tokens": 700,
+                  "output_tokens": 140,
+                  "cache_read_tokens": 300
+                },
+                "reviewer-1": {
+                  "duration_ms": 100000,
+                  "cost_usd": 0.07,
+                  "has_cost": true,
+                  "input_tokens": 300,
+                  "output_tokens": 60,
+                  "cache_read_tokens": 100
+                }
+              }
+            },
+            "at": "2026-11-04T12:20:00Z"
+          }
+        ],
+        "in_flight": {
+          "duration_ms": 120000,
+          "cost_usd": 0.1,
+          "has_cost": true,
+          "input_tokens": 500,
+          "output_tokens": 80,
+          "cache_read_tokens": 150,
+          "roles": {
+            "worker": {
+              "duration_ms": 70000,
+              "cost_usd": 0.06,
+              "has_cost": true,
+              "input_tokens": 300,
+              "output_tokens": 50,
+              "cache_read_tokens": 90
+            },
+            "reviewer-1": {
+              "duration_ms": 50000,
+              "cost_usd": 0.04,
+              "has_cost": true,
+              "input_tokens": 200,
+              "output_tokens": 30,
+              "cache_read_tokens": 60
+            }
+          }
+        }
+      },
+      {
+        "phase": 3,
+        "task": 1,
+        "round": 1,
+        "attempt": 1,
+        "task_text": "Add the route",
+        "status": "pending",
+        "branch": "gv/parallel-change-p3",
+        "worktree": "{{project}}/.good-vibes/worktrees/parallel-change-p3",
+        "sessions": {},
+        "pending": "reviewer-1"
+      }
+    ],
+    "landed": 0,
+    "round": 0
+  }
+}
