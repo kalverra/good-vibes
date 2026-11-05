@@ -10,6 +10,7 @@ import (
 	"charm.land/lipgloss/v2"
 	"github.com/charmbracelet/x/ansi"
 
+	"github.com/kalverra/good-vibes/internal/change"
 	"github.com/kalverra/good-vibes/internal/orchestrate"
 	"github.com/kalverra/good-vibes/internal/runview"
 )
@@ -174,8 +175,11 @@ func (m *dashModel) renderCompactPlan(width int) string {
 		}
 		return subtleStyle.Render(fit(position, width))
 	}
-	left := "▸ " + PhaseLabel(phase.Number, phase.Name) +
-		fmt.Sprintf("  (%d/%d tasks)", phase.TasksDone, phase.TasksTotal)
+	left := "▸ " + PhaseLabel(phase.Number, phase.Name)
+	if badge := phase.Effort.Badge(); badge != "" {
+		left += "  " + badge
+	}
+	left += fmt.Sprintf("  (%d/%d tasks)", phase.TasksDone, phase.TasksTotal)
 	right := ""
 	if m.task > 0 {
 		right = fmt.Sprintf("task %d", m.task)
@@ -268,6 +272,9 @@ func lineCount(block string) int {
 // renderFocusSummary collapses the plan into one run line above the split.
 func (m *dashModel) renderFocusSummary(width int) string {
 	left := titleStyle.Render("good-vibes implement") + " · " + valueStyle.Render(m.change)
+	if badge := m.changeEffort().Badge(); badge != "" {
+		left += "  " + effortBadge(m.changeEffort(), false)
+	}
 	if position := m.positionLine(); position != "" {
 		left += subtleStyle.Render(" · ") + position
 	}
@@ -475,6 +482,9 @@ func (m *dashModel) runningLanes() []runview.Lane {
 // renderHeader draws one HUD line with the run's totals on the right.
 func (m *dashModel) renderHeader(width int) string {
 	left := titleStyle.Render("good-vibes implement") + " · " + valueStyle.Render(m.change)
+	if badge := m.changeEffort().Badge(); badge != "" {
+		left += "  " + effortBadge(m.changeEffort(), false)
+	}
 	if m.profile != "" {
 		left += subtleStyle.Render(" · " + m.profile)
 	}
@@ -583,6 +593,14 @@ func (m *dashModel) renderFinalGate(width int) string {
 	return subtleStyle.Render(planLine(left, strings.Join(parts, " · "), width))
 }
 
+// changeEffort returns the change's effective rating from the view.
+func (m *dashModel) changeEffort() change.Effort {
+	if m.runView == nil {
+		return ""
+	}
+	return m.runView.Effort
+}
+
 // runViewPhase returns the view phase with the given number, or nil when the
 // view does not have it.
 func (m *dashModel) runViewPhase(number int) *runview.Phase {
@@ -648,7 +666,11 @@ func (m *dashModel) renderPhaseLine(phase runview.Phase, current bool, width int
 	case phase.TasksDone > 0:
 		count = fmt.Sprintf("(%d/%d tasks)", phase.TasksDone, phase.TasksTotal)
 	}
-	left := marker + PhaseLabel(phase.Number, phase.Name) + "  " + count
+	left := marker + PhaseLabel(phase.Number, phase.Name)
+	if badge := phase.Effort.Badge(); badge != "" {
+		left += "  " + badge
+	}
+	left += "  " + count
 	right := m.phaseCluster(phase, current)
 	return style.Render(planLine(left, right, width))
 }

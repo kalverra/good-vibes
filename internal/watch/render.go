@@ -6,6 +6,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/kalverra/good-vibes/internal/change"
 	"github.com/kalverra/good-vibes/internal/orchestrate"
 	"github.com/kalverra/good-vibes/internal/runview"
 )
@@ -34,6 +35,9 @@ func Render(view *runview.View, tail Tail, width int, color bool) string {
 	var b strings.Builder
 
 	header := "good-vibes watch  " + view.Slug
+	if badge := view.Effort.Badge(); badge != "" {
+		header += "  " + badge
+	}
 	b.WriteString(paint(color, styleBold, fit(header, width)))
 	b.WriteByte('\n')
 	b.WriteByte('\n')
@@ -53,7 +57,11 @@ func Render(view *runview.View, tail Tail, width int, color bool) string {
 	if len(view.Phases) == 0 {
 		position = strconv.Itoa(view.Position.Phase)
 	}
-	line(&b, width, "phase", position+"  "+view.Position.PhaseName)
+	phaseLine := position + "  " + view.Position.PhaseName
+	if badge := phaseEffort(view, view.Position.Phase).Badge(); badge != "" {
+		phaseLine += "  " + badge
+	}
+	line(&b, width, "phase", phaseLine)
 	task := fmt.Sprintf("%d/%d", view.TasksDone, view.TasksTotal)
 	if view.TasksTotal == 0 {
 		task = strconv.Itoa(view.TasksDone)
@@ -78,7 +86,7 @@ func Render(view *runview.View, tail Tail, width int, color bool) string {
 	line(&b, width, "checks", fmt.Sprintf("%d checkpoint(s)", len(run.Checkpoints)))
 
 	if lanes := runningLanes(view.Lanes); len(lanes) > 0 {
-		renderLanes(&b, lanes, width, color)
+		renderLanes(&b, view, lanes, width, color)
 	}
 
 	if run.StopReason != "" {
@@ -113,6 +121,19 @@ func currentPhase(view *runview.View) *runview.Phase {
 	return nil
 }
 
+// phaseEffort returns one phase's effective rating from the view.
+func phaseEffort(view *runview.View, number int) change.Effort {
+	if view == nil {
+		return ""
+	}
+	for _, phase := range view.Phases {
+		if phase.Number == number {
+			return phase.Effort
+		}
+	}
+	return ""
+}
+
 // renderFinalGate draws the whole-change gate and its newest verdict.
 func renderFinalGate(b *strings.Builder, gate *runview.FinalGate, width int, color bool) {
 	if gate == nil {
@@ -142,7 +163,7 @@ func renderFinalGate(b *strings.Builder, gate *runview.FinalGate, width int, col
 }
 
 // renderLanes draws one row per lane still working.
-func renderLanes(b *strings.Builder, lanes []runview.Lane, width int, color bool) {
+func renderLanes(b *strings.Builder, view *runview.View, lanes []runview.Lane, width int, color bool) {
 	b.WriteByte('\n')
 	b.WriteString(paint(color, styleDim, "lanes"))
 	b.WriteByte('\n')
@@ -150,6 +171,9 @@ func renderLanes(b *strings.Builder, lanes []runview.Lane, width int, color bool
 		position := fmt.Sprintf("phase %d", lane.Phase)
 		if lane.PhaseName != "" {
 			position = lane.PhaseName
+		}
+		if badge := phaseEffort(view, lane.Phase).Badge(); badge != "" {
+			position += "  " + badge
 		}
 		task := fmt.Sprintf("task %d", lane.Task)
 		if lane.TasksTotal > 0 {

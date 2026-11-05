@@ -298,7 +298,7 @@ func (c *command) printStatusTable(cfg config.Config, dir string, changes []*cha
 		return nil
 	}
 	w := tabwriter.NewWriter(c.app.Stdout, 0, 0, 2, ' ', 0)
-	writef(w, "SLUG\tSTATUS\tTASKS\tTITLE\n")
+	writef(w, "SLUG\tSTATUS\tEFFORT\tTASKS\tTITLE\n")
 	dependencies := dependenciesIn(cfg, dir)
 	for _, ch := range changes {
 		view := loadView(cfg, dir, ch.Slug)
@@ -326,7 +326,8 @@ func (c *command) printStatusTable(cfg config.Config, dir string, changes []*cha
 		if waiting {
 			status += " (waiting)"
 		}
-		writef(w, "%s\t%s\t%s\t%s\n", ch.Slug, status, taskProgress(view, display), title)
+		writef(w, "%s\t%s\t%s\t%s\t%s\n",
+			ch.Slug, status, view.Effort.Badge(), taskProgress(view, display), title)
 	}
 	return w.Flush()
 }
@@ -390,6 +391,13 @@ func (c *command) printStatus(cfg config.Config, ch *change.Change, dir string) 
 	}
 	out := c.app.Stdout
 	writef(out, "%s: %s\n", ch.Slug, proposal.Meta.Status)
+	if view.Effort != "" {
+		if run != nil && run.Profile != "" {
+			writef(out, "effort %s → profile %s\n", view.Effort, run.Profile)
+		} else {
+			writef(out, "effort %s\n", view.Effort)
+		}
+	}
 	if err := writeDependsOn(out, dependenciesIn(cfg, dir), proposal.Meta); err != nil {
 		return err
 	}
@@ -409,7 +417,7 @@ func (c *command) printStatus(cfg config.Config, ch *change.Change, dir string) 
 		if plan, err := orchestrate.PlanResume(orchestrate.ResumeInput{Run: run, Config: cfg}); err == nil {
 			final, verify = plan.Final, plan.FinalVerify
 		}
-		writeSavedRoster(out, run.Roster, hasFinalReviewers(final))
+		writeSavedRoster(out, run.Roster, hasFinalReviewers(final), viewEfforts(view))
 		writeFinalPlan(out, final, verify)
 		if run.Gate != nil {
 			writef(out, "gate: %s\n", run.Gate.Stage)
@@ -479,6 +487,27 @@ func writeDependsOn(out io.Writer, dependencies change.Dependencies, meta change
 		writef(out, "depends on: %s (%s)\n", dep.Slug, dep.State())
 	}
 	return nil
+}
+
+// viewEfforts maps every phase number to the effective rating the view computed.
+func viewEfforts(view *runview.View) map[int]change.Effort {
+	efforts := make(map[int]change.Effort, len(view.Phases))
+	for _, phase := range view.Phases {
+		efforts[phase.Number] = phase.Effort
+	}
+	return efforts
+}
+
+// todoEfforts maps every design phase number to its effective rating.
+func todoEfforts(todo *change.Todo) map[int]change.Effort {
+	if todo == nil {
+		return nil
+	}
+	efforts := make(map[int]change.Effort, len(todo.Phases))
+	for _, phase := range todo.Phases {
+		efforts[phase.Number] = todo.PhaseEffort(phase)
+	}
+	return efforts
 }
 
 // writeGroupLanes lists a parallel group's lanes and each lane's position.

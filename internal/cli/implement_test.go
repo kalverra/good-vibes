@@ -1069,18 +1069,19 @@ func TestImplementPrintEffortRoster(t *testing.T) {
 
 	out := h.mustRun("implement", "rate-limit-api", "--print")
 
+	assert.Contains(t, out, "effort easy → profile quick")
 	assert.Contains(t, out, "profile quick (from effort easy)")
 	assert.Contains(t, out, "worker claude@quick-worker", "the easy change picks the quick profile")
 	assert.Contains(t, out, "reviewer 1 claude@quick-reviewer")
-	assert.Contains(t, out, "Phase 1: Storage · worker claude@quick-worker; "+
+	assert.Contains(t, out, "Phase 1: Storage · easy · worker claude@quick-worker; "+
 		"review at end; from quick",
 		"an unrated phase inherits the design rating")
-	assert.Contains(t, out, "Phase 2: API · worker claude@careful-worker; "+
+	assert.Contains(t, out, "Phase 2: API · hard · worker claude@careful-worker; "+
 		"reviewers claude@careful-reviewer; review per phase; from careful",
 		"a hard phase takes the hard profile")
-	assert.Contains(t, out, "Phase 3: Docs · worker claude@quick-worker; review at end\n",
+	assert.Contains(t, out, "Phase 3: Docs · med · worker claude@quick-worker; review at end\n",
 		"an unmapped rating uses the run lineup")
-	assert.NotContains(t, out, "Phase 3: Docs · worker claude@quick-worker; review at end; from",
+	assert.NotContains(t, out, "Phase 3: Docs · med · worker claude@quick-worker; review at end; from",
 		"an unmapped phase has no profile badge")
 }
 
@@ -1117,6 +1118,33 @@ func TestImplementNoPickUsesEffortRoster(t *testing.T) {
 	require.True(t, ok)
 	assert.Empty(t, third.Profile)
 	assert.Equal(t, "quick-worker", third.Worker.Model)
+}
+
+func TestStatusShowsEffort(t *testing.T) {
+	t.Parallel()
+	h := newHarness(t)
+	h.mustRun("init")
+	h.effortChange()
+	h.git("init", "-q")
+	h.git("add", "-A")
+	h.git("commit", "-q", "-m", "base")
+	h.adapter = &fakeAdapter{err: errors.New("stop")}
+	require.Error(t, h.run("implement", "rate-limit-api", "--no-pick"))
+
+	table := h.mustRun("status")
+	assert.Contains(t, table, "SLUG")
+	assert.Contains(t, table, "EFFORT")
+	assert.Contains(t, table, "rate-limit-api")
+	assert.Contains(t, table, "easy", "the EFFORT column uses the change badge")
+
+	out := h.mustRun("status", "rate-limit-api")
+	assert.Contains(t, out, "effort easy → profile quick")
+	assert.Contains(t, out,
+		"Phase 1: Storage · easy · worker claude@quick-worker; review at end; from quick")
+	assert.Contains(t, out,
+		"Phase 2: API · hard · worker claude@careful-worker; "+
+			"reviewers claude@careful-reviewer; review per phase; from careful")
+	assert.Contains(t, out, "Phase 3: Docs · med · worker claude@quick-worker; review at end\n")
 }
 
 func TestImplementStartPreviewOffersEffortRoster(t *testing.T) {
@@ -1165,7 +1193,7 @@ func TestImplementWorkerFlagOverridesEffortRoster(t *testing.T) {
 	out := h.mustRun("implement", "rate-limit-api", "--worker", "claude@override", "--print")
 
 	assert.Contains(t, out, "worker claude@override")
-	assert.Contains(t, out, "Phase 2: API · worker claude@override; review at end\n",
+	assert.Contains(t, out, "Phase 2: API · hard · worker claude@override; review at end\n",
 		"--worker fills every phase")
 	assert.NotContains(t, out, "from quick")
 	assert.NotContains(t, out, "from careful")
@@ -1231,7 +1259,8 @@ max_rounds = 5
 
 	assert.Contains(t, out, "resume "+run.ID+": careful")
 	assert.Contains(t, out, "worker claude@saved-roster-worker")
-	wantRoster := "Phase 1: Storage · worker claude@saved-roster-worker; " +
+	assert.Contains(t, out, "effort hard → profile careful")
+	wantRoster := "Phase 1: Storage · hard · worker claude@saved-roster-worker; " +
 		"reviewers claude@saved-roster-reviewer; review per phase"
 	assert.Contains(t, out, wantRoster)
 	assert.NotContains(t, out, "quick-worker")

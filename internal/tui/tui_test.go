@@ -2095,6 +2095,37 @@ func TestDashboardRendersRunningAgents(t *testing.T) {
 	assert.Contains(t, view, "opened docs/reference")
 }
 
+func TestDashboardShowsEffortBadges(t *testing.T) {
+	t.Parallel()
+	now := time.Date(2026, 11, 1, 12, 0, 0, 0, time.UTC)
+	model := newDashModel(DashboardOptions{
+		Catalog:   testCatalog(),
+		Change:    "rate-limit-api",
+		Roles:     testRoles(),
+		MaxRounds: 3,
+		Now:       func() time.Time { return now },
+	})
+	model.width = 100
+	model.height = 30
+	model.phase = 1
+	model.task = 1
+
+	hard := viewPhase(1, "Phase 1: Storage", runview.PhaseActive, orchestrate.Usage{}, openTask("Add it"))
+	hard.Effort = change.EffortHard
+	medium := viewPhase(2, "Phase 2: API", runview.PhaseQueued, orchestrate.Usage{}, openTask("Route it"))
+	medium.Effort = change.EffortMedium
+	medium.EffortInherited = true
+	view := viewOf(hard, medium)
+	view.Effort = change.EffortMedium
+	feedDashboardView(model, view)
+
+	rendered := plain(model.render())
+	assert.Contains(t, rendered, "good-vibes implement · rate-limit-api  med",
+		"the run header shows the change badge")
+	assert.Contains(t, rendered, "Phase 1: Storage  hard")
+	assert.Contains(t, rendered, "Phase 2: API  med")
+}
+
 func TestDashboardShowsOneRowPerRunningLane(t *testing.T) {
 	t.Parallel()
 	now := time.Date(2026, 11, 1, 12, 0, 0, 0, time.UTC)

@@ -28,16 +28,19 @@ type Document struct {
 
 // Change is one active change, its files, and its newest run.
 type Change struct {
-	Slug       string    `json:"slug"`
-	Title      string    `json:"title"`
-	Status     string    `json:"status"`
-	Accepted   bool      `json:"accepted"`
-	TasksDone  int       `json:"tasks_done"`
-	TasksTotal int       `json:"tasks_total"`
-	Phases     []Phase   `json:"phases"`
-	Segments   []Segment `json:"segments"`
-	Files      Files     `json:"files"`
-	Run        *Run      `json:"run"`
+	Slug       string `json:"slug"`
+	Title      string `json:"title"`
+	Status     string `json:"status"`
+	Accepted   bool   `json:"accepted"`
+	TasksDone  int    `json:"tasks_done"`
+	TasksTotal int    `json:"tasks_total"`
+	// Effort is the change's effective rating: the design's, else the
+	// proposal's. It is empty when the change is unrated.
+	Effort   string    `json:"effort,omitempty"`
+	Phases   []Phase   `json:"phases"`
+	Segments []Segment `json:"segments"`
+	Files    Files     `json:"files"`
+	Run      *Run      `json:"run"`
 	// DependsOn lists the proposal's depends_on entries in order, read from the
 	// main tree. It is empty, never null, when the change has none.
 	DependsOn []Dependency `json:"depends_on"`
@@ -70,6 +73,11 @@ type Phase struct {
 	Usage *Usage `json:"usage,omitempty"`
 	// Cadence is when this phase's reviewers run: change, phase, or task.
 	Cadence string `json:"cadence,omitempty"`
+	// Effort is the phase's effective rating. EffortInherited says the
+	// rating came from the design instead of the phase.
+	Effort          string `json:"effort,omitempty"`
+	EffortInherited bool   `json:"effort_inherited,omitempty"`
+	EffortReason    string `json:"effort_reason,omitempty"`
 	// ReviewLabel words the review timing for display, such as "review at
 	// end" or "review per phase". A change phase with no final reviewer reads
 	// "review none".
@@ -89,6 +97,10 @@ type Segment struct {
 	TasksDone  int    `json:"tasks_done"`
 	TasksTotal int    `json:"tasks_total"`
 	Unlanded   int    `json:"unlanded"`
+	// Effort is set only when every phase in the segment shares one rating.
+	Effort          string `json:"effort,omitempty"`
+	EffortInherited bool   `json:"effort_inherited,omitempty"`
+	EffortReason    string `json:"effort_reason,omitempty"`
 	// Usage is the segment's summed active time, spend, and tokens. It is null
 	// when every phase in the segment is empty.
 	Usage *Usage `json:"usage,omitempty"`
@@ -298,6 +310,7 @@ func buildChange(cfg config.Config, project string, dependencies change.Dependen
 	}
 	entry.TasksDone = view.TasksDone
 	entry.TasksTotal = view.TasksTotal
+	entry.Effort = string(view.Effort)
 	entry.Phases = phases(cfg, view)
 	entry.Segments = segments(view)
 
@@ -348,16 +361,19 @@ func phases(cfg config.Config, view *runview.View) []Phase {
 			hasReviewers = hasReviewers || len(cfg.Implement.Reviewers) > 0
 		}
 		entry := Phase{
-			Number:      phase.Number,
-			Name:        phase.Name,
-			TasksDone:   phase.TasksDone,
-			TasksTotal:  phase.TasksTotal,
-			State:       string(phase.State),
-			Cadence:     phase.Cadence,
-			ReviewLabel: orchestrate.ReviewLabel(phase.Cadence, hasReviewers),
-			Review:      reviewFromView(phase.Review),
-			Usage:       wireUsage(phase.Usage),
-			Roles:       roles,
+			Number:          phase.Number,
+			Name:            phase.Name,
+			TasksDone:       phase.TasksDone,
+			TasksTotal:      phase.TasksTotal,
+			State:           string(phase.State),
+			Cadence:         phase.Cadence,
+			Effort:          string(phase.Effort),
+			EffortInherited: phase.EffortInherited,
+			EffortReason:    phase.EffortReason,
+			ReviewLabel:     orchestrate.ReviewLabel(phase.Cadence, hasReviewers),
+			Review:          reviewFromView(phase.Review),
+			Usage:           wireUsage(phase.Usage),
+			Roles:           roles,
 		}
 		out = append(out, entry)
 	}
@@ -369,13 +385,16 @@ func segments(view *runview.View) []Segment {
 	out := make([]Segment, 0, len(view.Phases))
 	for _, segment := range view.Segments() {
 		out = append(out, Segment{
-			State:      string(segment.State),
-			First:      segment.First,
-			Last:       segment.Last,
-			TasksDone:  segment.TasksDone,
-			TasksTotal: segment.TasksTotal,
-			Unlanded:   segment.Unlanded,
-			Usage:      wireUsage(segment.Usage),
+			State:           string(segment.State),
+			First:           segment.First,
+			Last:            segment.Last,
+			TasksDone:       segment.TasksDone,
+			TasksTotal:      segment.TasksTotal,
+			Unlanded:        segment.Unlanded,
+			Effort:          string(segment.Effort),
+			EffortInherited: segment.EffortInherited,
+			EffortReason:    segment.EffortReason,
+			Usage:           wireUsage(segment.Usage),
 		})
 	}
 	return out

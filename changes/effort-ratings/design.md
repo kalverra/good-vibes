@@ -185,7 +185,7 @@ Effort: hard (profile precedence and the prefilled roster cross config, CLI, and
 
 ### Phase 3: Show ratings in every view
 
-- [ ] Add the effort fields to `runview` (view, phase, segment) and the feed, the `EFFORT` column and rating lines in
+- [x] Add the effort fields to `runview` (view, phase, segment) and the feed, the `EFFORT` column and rating lines in
       `status`, and the badges in the panel, `watch`, and the TUI dashboard. Update the feed golden file and the status,
       panel, watch, and dashboard tests.
 - [ ] Docs: update `docs/reference/commands.md` (status column, feed fields) and `docs/guides/herdr.md` (badges).

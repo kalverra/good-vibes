@@ -18,6 +18,8 @@ The lanes may touch the same file.
 
 ## TODO
 
+Effort: hard (the lanes touch the same file)
+
 ### Phase 1: Setup
 
 - [x] Create the branch

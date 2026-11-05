@@ -1131,8 +1131,17 @@ func (c *command) printRunPlan(
 		}
 		writef(c.app.Stdout, "resume %s: %s on %s, phase %d task %d round %d\n",
 			run.ID, run.Profile, run.Branch, run.Phase, run.Task, run.Round)
+		view := loadView(cfg, dir, slug)
+		if view.Effort != "" {
+			if run.Profile != "" {
+				writef(c.app.Stdout, "effort %s → profile %s\n", view.Effort, run.Profile)
+			} else {
+				writef(c.app.Stdout, "effort %s\n", view.Effort)
+			}
+		}
 		writeRolePlan(c.app.Stdout, plan.Roles, plan.Final)
-		writeSavedRoster(c.app.Stdout, plan.Roster, hasFinalReviewers(plan.Final))
+		writeSavedRoster(c.app.Stdout, plan.Roster, hasFinalReviewers(plan.Final),
+			viewEfforts(view))
 		writeFinalPlan(c.app.Stdout, plan.Final, plan.FinalVerify)
 		writeLandPlan(c.app.Stdout, landMode(cfg, run))
 		writef(c.app.Stdout, "teams %d\n", plan.Teams)
@@ -1159,6 +1168,13 @@ func (c *command) printRunPlan(
 	}
 	if err := c.writeDependencyWait(cfg, dir, slug); err != nil {
 		return err
+	}
+	if brief.Effort != "" {
+		if cfg.Implement.Profile != "" {
+			writef(c.app.Stdout, "effort %s → profile %s\n", brief.Effort, cfg.Implement.Profile)
+		} else {
+			writef(c.app.Stdout, "effort %s\n", brief.Effort)
+		}
 	}
 	if cfg.Implement.Profile != "" {
 		if flags.profileSource != "" {
@@ -1191,7 +1207,7 @@ func (c *command) printRunPlan(
 	}
 	final := selection.Final
 	writeRolePlan(c.app.Stdout, roles, final)
-	writeSavedRoster(c.app.Stdout, roster, hasFinalReviewers(final))
+	writeSavedRoster(c.app.Stdout, roster, hasFinalReviewers(final), todoEfforts(todo))
 	writeFinalPlan(c.app.Stdout, final, cfg.Implement.Final.Verify)
 	writeLandPlan(c.app.Stdout, landMode(cfg, nil))
 	writef(c.app.Stdout, "ui %s\n", ui)
@@ -1223,8 +1239,14 @@ func writeRolePlan(w io.Writer, roles orchestrate.Roles, final *orchestrate.Fina
 	}
 }
 
-// writeSavedRoster prints a run's saved phase roster.
-func writeSavedRoster(w io.Writer, roster []orchestrate.PhaseLineup, final bool) {
+// writeSavedRoster prints a run's saved phase roster. Efforts maps a phase
+// number to its effective rating, so each line can carry the short badge.
+func writeSavedRoster(
+	w io.Writer,
+	roster []orchestrate.PhaseLineup,
+	final bool,
+	efforts map[int]change.Effort,
+) {
 	if len(roster) == 0 {
 		return
 	}
@@ -1233,6 +1255,9 @@ func writeSavedRoster(w io.Writer, roster []orchestrate.PhaseLineup, final bool)
 		name := lineup.PhaseName
 		if name == "" {
 			name = fmt.Sprintf("Phase %d", lineup.Phase)
+		}
+		if badge := efforts[lineup.Phase].Badge(); badge != "" {
+			name += " · " + badge
 		}
 		summary := orchestrate.LineupSummary(lineup, final)
 		if lineup.Profile != "" {

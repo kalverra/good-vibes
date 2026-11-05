@@ -1,6 +1,7 @@
 ---
 slug: parallel-change
 status: implementing
+effort: easy
 created: "2026-11-04"
 accepted_by:
     - Adam
