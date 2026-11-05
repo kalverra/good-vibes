@@ -556,7 +556,31 @@ func (m *dashModel) renderPlan(width int) string {
 		b.WriteString(subtleStyle.Render(fmt.Sprintf("  ↓ %d later phases", len(phases)-end)))
 		b.WriteByte('\n')
 	}
+	if m.runView.Final != nil {
+		b.WriteString(m.renderFinalGate(width))
+	}
 	return strings.TrimRight(b.String(), "\n")
+}
+
+// renderFinalGate draws the whole-change gate and its newest verdict.
+func (m *dashModel) renderFinalGate(width int) string {
+	gate := m.runView.Final
+	stage := gate.Stage
+	if stage == "" {
+		stage = "waiting"
+	}
+	left := "▸ Final gate  (" + stage + ")"
+	parts := make([]string, 0, len(gate.Reviewers)+2)
+	for _, reviewer := range gate.Reviewers {
+		parts = append(parts, reviewer.String())
+	}
+	if gate.ReviewersFrom == orchestrate.FinalReviewersFromRun && len(parts) > 0 {
+		parts = append(parts, "from run")
+	}
+	if gate.Review != nil {
+		parts = append(parts, "review "+gate.Review.Verdict)
+	}
+	return subtleStyle.Render(planLine(left, strings.Join(parts, " · "), width))
 }
 
 // runViewPhase returns the view phase with the given number, or nil when the
@@ -637,7 +661,7 @@ func (m *dashModel) phaseCluster(phase runview.Phase, current bool) string {
 	if !current && phase.Usage.Empty() {
 		return ""
 	}
-	parts := make([]string, 0, 2)
+	parts := make([]string, 0, 3)
 	switch {
 	case phase.Usage.HasCost:
 		parts = append(parts, formatPlanCost(phase.Usage.CostUSD))
@@ -650,6 +674,10 @@ func (m *dashModel) phaseCluster(phase runview.Phase, current bool) string {
 		parts = append(parts, formatPlanDuration(duration))
 	case current:
 		parts = append(parts, "0s")
+	}
+	if current && phase.Cadence != "" {
+		hasReviewers := m.runView.Final != nil && len(m.runView.Final.Reviewers) > 0
+		parts = append(parts, orchestrate.ReviewLabel(phase.Cadence, hasReviewers))
 	}
 	return strings.Join(parts, " | ")
 }

@@ -68,6 +68,14 @@ type Phase struct {
 	// Usage is the phase's active time, spend, and tokens. It is null when the
 	// phase has no checkpointed or in-flight work.
 	Usage *Usage `json:"usage,omitempty"`
+	// Cadence is when this phase's reviewers run: change, phase, or task.
+	Cadence string `json:"cadence,omitempty"`
+	// ReviewLabel words the review timing for display, such as "review at
+	// end" or "review per phase". A change phase with no final reviewer reads
+	// "review none".
+	ReviewLabel string `json:"review_label,omitempty"`
+	// Review is the newest phase, task, or handoff verdict for this phase.
+	Review *Review `json:"review,omitempty"`
 	// Roles is the phase's lineup with that phase's usage attached.
 	Roles []Role `json:"roles"`
 }
@@ -132,6 +140,19 @@ type Run struct {
 	// Lanes is one entry per phase in a parallel group, in design order. It is
 	// empty when the run is not in a group.
 	Lanes []Lane `json:"lanes"`
+	// Final is the whole-change gate, or null when the run saved no final
+	// lineup.
+	Final *FinalGate `json:"final"`
+}
+
+// FinalGate is the whole-change review after the last phase.
+type FinalGate struct {
+	// Stage is empty until the gate starts, then verify, fix, review, or
+	// approved.
+	Stage         string  `json:"stage"`
+	Reviewers     []Role  `json:"reviewers"`
+	ReviewersFrom string  `json:"reviewers_from,omitempty"`
+	Review        *Review `json:"review"`
 }
 
 // Lane is one phase's saved position in a parallel group. Worktree is empty
@@ -315,18 +336,28 @@ func addDependencies(entry *Change, dependencies change.Dependencies, ch *change
 // too, so the panel does not have to merge lanes into phases.
 func phases(cfg config.Config, view *runview.View) []Phase {
 	out := make([]Phase, 0, len(view.Phases))
+	hasFinalReviewers := view.Final != nil && len(view.Final.Reviewers) > 0
 	for _, phase := range view.Phases {
-		entry := Phase{
-			Number:     phase.Number,
-			Name:       phase.Name,
-			TasksDone:  phase.TasksDone,
-			TasksTotal: phase.TasksTotal,
-			State:      string(phase.State),
-			Usage:      wireUsage(phase.Usage),
-			Roles:      []Role{},
-		}
+		roles := []Role{}
+		hasReviewers := hasFinalReviewers
 		if view.Run != nil {
-			entry.Roles = withRoleUsage(phaseRoleEntries(cfg, view.Run, phase.Number), phase.Usage.Roles)
+			roles = withRoleUsage(phaseRoleEntries(cfg, view.Run, phase.Number), phase.Usage.Roles)
+		} else if phase.Cadence == "" || phase.Cadence == config.CadenceChange {
+			// A change that has not run still shows what its config would do:
+			// the run's reviewers become the final gate's fallback.
+			hasReviewers = hasReviewers || len(cfg.Implement.Reviewers) > 0
+		}
+		entry := Phase{
+			Number:      phase.Number,
+			Name:        phase.Name,
+			TasksDone:   phase.TasksDone,
+			TasksTotal:  phase.TasksTotal,
+			State:       string(phase.State),
+			Cadence:     phase.Cadence,
+			ReviewLabel: orchestrate.ReviewLabel(phase.Cadence, hasReviewers),
+			Review:      reviewFromView(phase.Review),
+			Usage:       wireUsage(phase.Usage),
+			Roles:       roles,
 		}
 		out = append(out, entry)
 	}
@@ -388,7 +419,22 @@ func buildRun(cfg config.Config, slug string, view *runview.View) *Run {
 		entry.Terminal = &terminal
 	}
 	entry.Review = reviewFromView(view.Review)
+	entry.Final = finalGateFromView(cfg, view.Final)
 	return entry
+}
+
+// finalGateFromView converts a run view's final gate to the wire. The
+// reviewers use the same slot shape as the run's other agents.
+func finalGateFromView(cfg config.Config, gate *runview.FinalGate) *FinalGate {
+	if gate == nil {
+		return nil
+	}
+	return &FinalGate{
+		Stage:         gate.Stage,
+		Reviewers:     reviewerEntries(cfg, gate.Reviewers, ""),
+		ReviewersFrom: gate.ReviewersFrom,
+		Review:        reviewFromView(gate.Review),
+	}
 }
 
 // buildLanes joins the view's lanes with each phase's lineup. It returns an
@@ -529,7 +575,13 @@ func roleEntries(cfg config.Config, lineup orchestrate.Roles, team string) []Rol
 			Team:    team,
 		})
 	}
-	for i, reviewer := range lineup.Reviewers {
+	return append(entries, reviewerEntries(cfg, lineup.Reviewers, team)...)
+}
+
+// reviewerEntries renders reviewers as slots without a worker.
+func reviewerEntries(cfg config.Config, reviewers []orchestrate.Role, team string) []Role {
+	entries := make([]Role, 0, len(reviewers))
+	for i, reviewer := range reviewers {
 		if reviewer.Harness == "" {
 			continue
 		}

@@ -69,7 +69,7 @@ func TestLoadDefaults(t *testing.T) {
 	assert.Equal(t, 2, got.Config.Implement.MaxRounds)
 	assert.Equal(t, config.CommitCheckpoint, got.Config.Implement.Commit)
 	assert.Equal(t, "task", got.Config.Implement.ReviewerSession)
-	assert.Equal(t, "phase", got.Config.Implement.ReviewCadence)
+	assert.Equal(t, config.CadenceChange, got.Config.Implement.ReviewCadence)
 	assert.Equal(t, 1, got.Config.Implement.Teams)
 	assert.Equal(t, config.RunnerAuto, got.Config.Implement.Runner)
 	assert.Equal(t, config.HerdrSplitRight, got.Config.Implement.HerdrSplit)
@@ -629,7 +629,7 @@ func TestLoadRejectsBadReviewCadence(t *testing.T) {
 
 	_, err := config.Load(config.Options{Dir: dir, UserConfigPath: filepath.Join(dir, "absent.toml")})
 	require.Error(t, err)
-	assert.Contains(t, err.Error(), "implement.review_cadence must be phase or task")
+	assert.Contains(t, err.Error(), "implement.review_cadence must be change, phase, or task")
 }
 
 func TestLoadRejectsTooFewTeams(t *testing.T) {
@@ -726,7 +726,7 @@ func TestLoadRejectsBadProfileValues(t *testing.T) {
 		{
 			name:   "bad review cadence",
 			config: "[implement.profiles.careful]\nreview_cadence = \"sometimes\"\n",
-			want:   "implement.profiles.careful.review_cadence must be phase or task",
+			want:   "implement.profiles.careful.review_cadence must be change, phase, or task",
 		},
 	}
 	for _, tt := range tests {

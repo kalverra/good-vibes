@@ -102,7 +102,8 @@ branch, and the run's **Worktree** button. Active time and spend come from the r
 checkpointed work, unlanded lanes, and any open in-flight turn. Wall-clock time appears in parentheses when the run sat
 paused long enough that the two differ. Spend is the single live number from `run.usage`, so it includes a task that has
 not checkpointed yet. A sequential run keeps its round, verify, and review pills in this strip. A parallel run moves
-those pills to each phase card, because one run-wide verdict would misrepresent several lanes.
+those pills to each phase card, because one run-wide verdict would misrepresent several lanes. While the current phase
+uses change cadence, the strip drops the review pill, because no phase review runs until the gate.
 
 **Alert banner.** A stopped or failed run, or a live agent that reports `blocked`, puts an alert banner between the
 progress bar and the telemetry strip. It names the agent that needs you, shows the core stop reason with nested role
@@ -113,7 +114,8 @@ only a lane names, so the panel draws it without merging lanes itself:
 
 - A contiguous run of completed phases folds into one summary row, for example
   `✓ Phases 1–13 · 53/53 tasks · 31m · 980k tok · $0.68`. A completed parallel lane that has not landed yet adds
-  `· 2 unlanded`. Click the row to expand its phases.
+  `· 2 unlanded`. A `· N reviewed` count names only phases whose review ran, including sequential phases under `phase`
+  or `task` cadence, so change-cadence phases do not pretend to have one. Click the row to expand its phases.
 - A contiguous run of untouched phases folds into one queued row, for example `○ Phases 18–35 · 0/42 tasks`. Click it to
   expand.
 - Every active or blocked phase stays inline at its numbered position as its own card, including a lane that finished
@@ -124,9 +126,15 @@ phase state or group totals; `status --json`, `watch`, and the panel therefore a
 
 A phase card header shows a status dot, `Phase N: Title` with a duplicated `Phase N:` prefix stripped, `done/total`
 tasks, the round, the phase's duration, tokens, and spend, per-lane verify and review pills, and a **Worktree** button
-while a lane worktree exists. A parallel lane also shows its current task text. Click a review pill to open that lane's
-newest verdict. The shared worker and reviewer lineup appears once above the stream with provider prefixes stripped from
-model names; an agent pill repeats a model only when that lane overrides the first lane's lineup.
+while a lane worktree exists. A phase under change cadence shows a muted `review at end` chip instead of a review pill,
+or `review none` when no reviewer will run for the change, so an approved phase is not mistaken for a reviewed one. A
+parallel lane also shows its current task text. Click a review pill to open that lane's newest verdict. The shared
+worker and reviewer lineup appears once above the stream with provider prefixes stripped from model names; an agent pill
+repeats a model only when that lane overrides the first lane's lineup.
+
+After the last phase, a **Final gate** card joins the stream when the run saved a final lineup. It shows the gate stage
+as a status dot, the reviewer pills, `from run` when those reviewers came from the run's lineup, and a review pill that
+opens the newest final verdict.
 
 **Agent pills.** Each active phase lists its agents as compact pills: a status dot, role (`Worker`, `Reviewer 1`), a
 model override when one applies, the live status word, and that agent's active time, tokens, and spend. Click the pill
@@ -143,8 +151,8 @@ that terminal is still live and sitting at a shell; otherwise it opens a new tab
 
 **Actions.** A designed change that has never run gets a **Run** button in its header, which opens a `gv <slug>` tab and
 starts `good-vibes implement <slug>` there. A stopped or failed run gets **Resume** in its alert banner. **Proposal**,
-**Design**, and **Handoff** sit on the change header, and a review pill on a phase card or the sequential telemetry
-strip opens that verdict.
+**Design**, and **Handoff** sit on the change header, and a review pill on a phase card, the Final gate card, or the
+sequential telemetry strip opens that verdict.
 
 **Worktree.** The run's worktree gets its own button in the telemetry strip. Each active parallel phase gets a quiet
 **Worktree** button for its lane, and the button disappears once the lane has landed and its worktree is removed. The

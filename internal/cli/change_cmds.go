@@ -402,7 +402,6 @@ func (c *command) printStatus(cfg config.Config, ch *change.Change, dir string) 
 				writef(out, "reviewer %d: %s\n", i+1, reviewer)
 			}
 		}
-		writeSavedRoster(out, run.Roster)
 		final, verify := run.Final, run.Settings.FinalVerify
 		if verify.Empty() {
 			verify = cfg.Implement.Final.Verify
@@ -410,6 +409,7 @@ func (c *command) printStatus(cfg config.Config, ch *change.Change, dir string) 
 		if plan, err := orchestrate.PlanResume(orchestrate.ResumeInput{Run: run, Config: cfg}); err == nil {
 			final, verify = plan.Final, plan.FinalVerify
 		}
+		writeSavedRoster(out, run.Roster, hasFinalReviewers(final))
 		writeFinalPlan(out, final, verify)
 		if run.Gate != nil {
 			writef(out, "gate: %s\n", run.Gate.Stage)

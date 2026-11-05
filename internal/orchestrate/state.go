@@ -232,6 +232,10 @@ type FinalLineup struct {
 	Worker    Role   `json:"worker"`
 	Reviewers []Role `json:"reviewers,omitempty"`
 	MaxRounds int    `json:"max_rounds"`
+	// ReviewersFrom is FinalReviewersFromFinal when
+	// implement.final.reviewers set the reviewers, or FinalReviewersFromRun
+	// when they fell back to the run's reviewers.
+	ReviewersFrom string `json:"reviewers_from,omitempty"`
 }
 
 // Roles converts the final lineup to a Roles for the lane.
@@ -246,9 +250,10 @@ func (f FinalLineup) Roles() Roles {
 // Clone copies a final lineup, including its reviewer slice.
 func (f FinalLineup) Clone() FinalLineup {
 	return FinalLineup{
-		Worker:    f.Worker,
-		Reviewers: append([]Role(nil), f.Reviewers...),
-		MaxRounds: f.MaxRounds,
+		Worker:        f.Worker,
+		Reviewers:     append([]Role(nil), f.Reviewers...),
+		MaxRounds:     f.MaxRounds,
+		ReviewersFrom: f.ReviewersFrom,
 	}
 }
 

@@ -75,8 +75,9 @@ type ImplementConfig struct {
 	Permissions string `toml:"permissions"`
 	// ReviewerSession is "phase" or "task".
 	ReviewerSession string `toml:"reviewer_session"`
-	// ReviewCadence is "phase" or "task". Phase reviews once per phase against
-	// the full phase diff; task reviews after every task.
+	// ReviewCadence is "change", "phase", or "task". It is the default for
+	// each phase. Change reviews once after the last phase against the whole
+	// diff; phase reviews once per phase; task reviews after every task.
 	ReviewCadence string `toml:"review_cadence"`
 	// Teams bounds how many phases of a parallel group run at once. One runs
 	// a group's phases in order in the run worktree.
@@ -243,6 +244,15 @@ type PromptConfig struct {
 const (
 	StyleSession      = "session"
 	StyleOrchestrated = "orchestrated"
+)
+
+// Review cadences decide when a phase's reviewers run. Change reviews once
+// after the last phase against the whole diff; phase reviews at each phase
+// boundary; task reviews after every task.
+const (
+	CadenceChange = "change"
+	CadencePhase  = "phase"
+	CadenceTask   = "task"
 )
 
 // Commit modes for a run. Checkpoint writes hidden refs only; unsigned and sign
@@ -901,10 +911,10 @@ func (c Config) Validate() error {
 		)
 	}
 	switch c.Implement.ReviewCadence {
-	case "phase", "task":
+	case CadenceChange, CadencePhase, CadenceTask:
 	default:
 		return fmt.Errorf(
-			"implement.review_cadence must be phase or task, got %q",
+			"implement.review_cadence must be change, phase, or task, got %q",
 			c.Implement.ReviewCadence,
 		)
 	}
@@ -1149,10 +1159,10 @@ func (c Config) validateProfiles() error {
 			)
 		}
 		switch profile.ReviewCadence {
-		case "", "phase", "task":
+		case "", CadenceChange, CadencePhase, CadenceTask:
 		default:
 			return fmt.Errorf(
-				"implement.profiles.%s.review_cadence must be phase or task, got %q",
+				"implement.profiles.%s.review_cadence must be change, phase, or task, got %q",
 				name,
 				profile.ReviewCadence,
 			)

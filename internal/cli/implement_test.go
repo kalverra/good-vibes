@@ -647,7 +647,8 @@ func TestImplementPrintOrchestrated(t *testing.T) {
 	assert.Contains(t, out, "worker claude:mid")
 	assert.Contains(t, out, "reviewer 1 claude:top")
 	assert.Contains(t, out, "roster 1")
-	assert.Contains(t, out, "Phase 1: Storage · worker claude:mid; reviewers claude:top")
+	assert.Contains(t, out, "Phase 1: Storage · worker claude:mid; review at end")
+	assert.Contains(t, out, "final gate · worker claude:mid; reviewers claude:top (from run)")
 	assert.Contains(t, out, "max rounds 2")
 	assert.Contains(t, out, "tasks 0/2")
 	assert.Contains(t, out, "next Phase 1: Storage: Add the rate_limits table")
@@ -656,6 +657,74 @@ func TestImplementPrintOrchestrated(t *testing.T) {
 	proposal, err := change.LoadProposal(h.path("changes/rate-limit-api/proposal.md"))
 	require.NoError(t, err)
 	assert.Equal(t, change.StatusDesigned, proposal.Meta.Status, "--print must not change anything")
+}
+
+func TestImplementPrintCadence(t *testing.T) {
+	t.Parallel()
+	h := newHarness(t)
+	h.mustRun("init")
+	h.designedChange()
+	require.NoError(t, fsx.WriteFile(h.path("good-vibes.toml"), []byte(`
+[implement]
+review_cadence = "phase"
+`)))
+
+	out := h.mustRun("implement", "rate-limit-api", "--style", "orchestrated", "--print")
+
+	assert.Contains(t, out,
+		"Phase 1: Storage · worker claude:mid; reviewers claude:top; review per phase")
+	assert.NotContains(t, out, "final gate", "phase cadence with no final config needs no gate")
+}
+
+func TestImplementPrintNoReviewersSaysNone(t *testing.T) {
+	t.Parallel()
+	h := newHarness(t)
+	h.mustRun("init")
+	h.designedChange()
+
+	out := h.mustRun("implement", "rate-limit-api", "--no-reviewers", "--print")
+
+	assert.Contains(t, out, "review none")
+	assert.NotContains(t, out, "review at end")
+	assert.NotContains(t, out, "final gate")
+}
+
+func TestImplementPrintEmptyReviewersSaysNone(t *testing.T) {
+	t.Parallel()
+	h := newHarness(t)
+	h.mustRun("init")
+	h.designedChange()
+	require.NoError(t, fsx.WriteFile(h.path("good-vibes.toml"), []byte(`
+[implement]
+reviewers = []
+`)))
+
+	out := h.mustRun("implement", "rate-limit-api", "--style", "orchestrated", "--print")
+
+	assert.Contains(t, out, "Phase 1: Storage · worker claude:mid; review none")
+	assert.NotContains(t, out, "review at end")
+	assert.NotContains(t, out, "final gate")
+}
+
+func TestImplementPrintEmptyReviewersUsesFinalGate(t *testing.T) {
+	t.Parallel()
+	h := newHarness(t)
+	h.mustRun("init")
+	h.designedChange()
+	require.NoError(t, fsx.WriteFile(h.path("good-vibes.toml"), []byte(`
+[implement]
+reviewers = []
+
+[implement.final]
+reviewers = ["claude:top"]
+`)))
+
+	out := h.mustRun("implement", "rate-limit-api", "--style", "orchestrated", "--print")
+
+	assert.Contains(t, out, "Phase 1: Storage · worker claude:mid; review at end")
+	assert.NotContains(t, out, "review none",
+		"the final gate still reviews, so the run has a reviewer")
+	assert.Contains(t, out, "final gate · worker claude:mid; reviewers claude:top")
 }
 
 func TestImplementPrintFinalGate(t *testing.T) {
@@ -741,6 +810,31 @@ func TestStatusPrintsFinalGate(t *testing.T) {
 	assert.Contains(t, out, "final verify go test ./...")
 	assert.Contains(t, out, "gate: fix")
 	assert.Contains(t, out, "summary: "+filepath.Join(".good-vibes", "runs", run.ID, change.SummaryFile))
+}
+
+func TestStatusPrintsCadence(t *testing.T) {
+	t.Parallel()
+	h := newHarness(t)
+	h.mustRun("init")
+	h.designedChange()
+	run := stoppedRun(t, h, orchestrate.Roles{
+		Worker:    orchestrate.Role{Harness: "claude", Tier: "mid"},
+		Reviewers: []orchestrate.Role{{Harness: "claude", Tier: "top"}},
+		MaxRounds: 3,
+	})
+	run.Roster = []orchestrate.PhaseLineup{{
+		Phase:     1,
+		PhaseName: "Phase 1: Storage",
+		Worker:    orchestrate.Role{Harness: "claude", Tier: "mid"},
+		Reviewers: []orchestrate.Role{{Harness: "claude", Tier: "top"}},
+		Cadence:   config.CadenceChange,
+	}}
+	require.NoError(t, orchestrate.NewStore(h.dir).Save(run))
+
+	out := h.mustRun("status", "rate-limit-api")
+
+	assert.Contains(t, out, "Phase 1: Storage · worker claude:mid; review at end")
+	assert.Contains(t, out, "final gate · worker claude:mid; reviewers claude:top (from run)")
 }
 
 func TestImplementPrintProfile(t *testing.T) {

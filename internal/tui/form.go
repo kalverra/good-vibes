@@ -11,6 +11,7 @@ import (
 	"charm.land/lipgloss/v2"
 
 	"github.com/kalverra/good-vibes/internal/change"
+	"github.com/kalverra/good-vibes/internal/config"
 	"github.com/kalverra/good-vibes/internal/implement"
 	"github.com/kalverra/good-vibes/internal/orchestrate"
 	"github.com/kalverra/good-vibes/internal/quality"
@@ -75,10 +76,11 @@ type roleForm struct {
 
 	// final is the final gate row when the gate is on. finalRoles is its
 	// editable lineup; roles stays the current phase's lineup.
-	final        *orchestrate.FinalLineup
-	finalRoles   orchestrate.Roles
-	finalEditing bool
-	resultFinal  *orchestrate.FinalLineup
+	final             *orchestrate.FinalLineup
+	finalRoles        orchestrate.Roles
+	finalEditing      bool
+	finalWorkerEdited bool
+	resultFinal       *orchestrate.FinalLineup
 
 	width, height int
 	finished      bool
@@ -173,28 +175,124 @@ func (f *roleForm) cycleFocus(delta int) {
 	f.errMsg = ""
 }
 
-// initFinal adopts the saved final lineup on a resume or the selected style's
-// lineup on a new run. A single session has no final gate.
+// initFinal adopts the saved final lineup on a resume, and plans one from the
+// selected style and roster on a new run. A single session has no final gate.
 func (f *roleForm) initFinal() {
 	f.finalEditing = false
+	f.finalWorkerEdited = false
 	f.final = nil
+	f.finalRoles = orchestrate.Roles{}
 	if len(f.opts.styles) == 0 || f.single() {
-		f.finalRoles = orchestrate.Roles{}
 		return
 	}
-	switch {
-	case f.opts.resume == nil:
-		if f.style >= 0 && f.style < len(f.opts.styles) {
-			if styleFinal := f.opts.styles[f.style].Final; styleFinal != nil {
-				final := styleFinal.Clone()
-				f.final = &final
-			}
-		}
-	case f.opts.final != nil:
+	if f.opts.resume != nil && f.opts.final != nil {
 		final := f.opts.final.Clone()
 		f.final = &final
 	}
+	f.recomputeFinal()
+}
+
+// defaultCadence is the selected style's default review cadence.
+func (f *roleForm) defaultCadence() string {
+	if f.style >= 0 && f.style < len(f.opts.styles) {
+		if c := f.opts.styles[f.style].Roles.Cadence; c != "" {
+			return c
+		}
+	}
+	return config.CadenceChange
+}
+
+// cadence is the selected phase's effective review cadence.
+func (f *roleForm) cadence() string {
+	if c := f.roles.Cadence; c != "" {
+		return c
+	}
+	return f.defaultCadence()
+}
+
+// hasFinalReviewers reports whether the final gate will run a reviewer.
+func (f *roleForm) hasFinalReviewers() bool {
+	return f.final != nil && len(f.final.Reviewers) > 0
+}
+
+// activeRoster is the roster the final plan sees: the edited phase lineups, or
+// the current lineup when the form has no phase plan.
+func (f *roleForm) activeRoster() []orchestrate.PhaseLineup {
+	if f.planning {
+		return f.roster
+	}
+	return []orchestrate.PhaseLineup{f.roles.ForPhase(1, "")}
+}
+
+// planFinal resolves the final gate for the current roster. A style without a
+// planner keeps its fixed Final lineup. It is nil when the gate has nothing to
+// run.
+func (f *roleForm) planFinal() (*orchestrate.FinalLineup, error) {
+	if f.style < 0 || f.style >= len(f.opts.styles) {
+		return nil, nil
+	}
+	style := f.opts.styles[f.style]
+	if style.FinalPlan != nil {
+		return style.FinalPlan(f.activeRoster())
+	}
+	if style.Final != nil {
+		final := style.Final.Clone()
+		return &final, nil
+	}
+	return nil, nil
+}
+
+// recomputeFinal keeps the final gate row in step with the roster. It plans the
+// row from the current phase lineups, so a change phase's reviewers also review
+// the whole change. A person's edits win: a chosen worker stays, and reviewers
+// they set stay even when the plan changes.
+func (f *roleForm) recomputeFinal() {
+	if f.opts.resume != nil || f.single() {
+		f.syncFinalRoles()
+		return
+	}
+	planned, err := f.planFinal()
+	if err != nil {
+		f.errMsg = err.Error()
+		return
+	}
+	if planned == nil {
+		f.final = nil
+		f.finalRoles = orchestrate.Roles{}
+		f.finalWorkerEdited = false
+		return
+	}
+	final := planned.Clone()
+	if f.final != nil {
+		if f.final.ReviewersFrom != orchestrate.FinalReviewersFromRun {
+			final.Reviewers = append([]orchestrate.Role(nil), f.final.Reviewers...)
+			final.ReviewersFrom = f.final.ReviewersFrom
+		}
+		if f.finalWorkerEdited {
+			final.Worker = f.final.Worker
+			final.MaxRounds = f.final.MaxRounds
+		}
+	}
+	f.final = &final
 	f.syncFinalRoles()
+}
+
+// cycleCadence moves the selected phase through change, phase, and task.
+func (f *roleForm) cycleCadence() {
+	if !f.planning || f.finalEditing {
+		return
+	}
+	switch f.cadence() {
+	case config.CadenceChange:
+		f.roles.Cadence = config.CadencePhase
+	case config.CadencePhase:
+		f.roles.Cadence = config.CadenceTask
+	default:
+		f.roles.Cadence = config.CadenceChange
+	}
+	f.savePhase()
+	f.recomputeFinal()
+	f.errMsg = ""
 }
 
 // syncFinalRoles copies the final lineup into the editor's roles.
@@ -377,9 +475,15 @@ func (f *roleForm) initRoster() {
 		f.roster = orchestrate.CloneLineups(f.opts.roster)
 	}
 	inherited := f.roles
+	if inherited.Cadence == "" {
+		inherited.Cadence = f.defaultCadence()
+	}
 	for _, phase := range f.phases {
 		if entry, ok := orchestrate.FindLineup(f.roster, phase.Number); ok {
 			inherited = entry.Roles(f.roles.MaxRounds)
+			if inherited.Cadence == "" {
+				inherited.Cadence = f.defaultCadence()
+			}
 			continue
 		}
 		f.roster = append(f.roster, inherited.ForPhase(phase.Number, phase.Name))
@@ -457,15 +561,20 @@ func (f *roleForm) loadPhase() {
 		return
 	}
 	f.roles = lineup.Roles(maxRounds)
+	if f.roles.Cadence == "" {
+		f.roles.Cadence = f.defaultCadence()
+	}
 }
 
-// saveCurrent persists whichever lineup the editor is changing.
+// saveCurrent persists whichever lineup the editor is changing, then replans
+// the final gate so its fallback reviewers follow the phase lineups.
 func (f *roleForm) saveCurrent() {
 	if f.finalEditing {
 		f.saveFinal()
 		return
 	}
 	f.savePhase()
+	f.recomputeFinal()
 }
 
 // saveFinal writes the edited final lineup back to its row.
@@ -475,6 +584,14 @@ func (f *roleForm) saveFinal() {
 	}
 	f.final.Worker = f.finalRoles.Worker
 	f.final.Reviewers = append([]orchestrate.Role(nil), f.finalRoles.Reviewers...)
+}
+
+// markFinalReviewersEdited records that a person set the final reviewers, so
+// they no longer count as the run's fallback.
+func (f *roleForm) markFinalReviewersEdited() {
+	if f.finalEditing && f.final != nil {
+		f.final.ReviewersFrom = orchestrate.FinalReviewersFromFinal
+	}
 }
 
 // rowCount is the phase rows plus the final gate row. Without a phase plan,
@@ -531,6 +648,7 @@ func (f *roleForm) applyToAll() {
 	for _, phase := range f.phases {
 		f.roster = orchestrate.SetLineup(f.roster, f.roles.ForPhase(phase.Number, phase.Name))
 	}
+	f.recomputeFinal()
 	f.errMsg = ""
 }
 
@@ -547,26 +665,18 @@ func (f *roleForm) changeStyle(delta int) {
 	if f.roles.MaxRounds < 1 {
 		f.roles.MaxRounds = 3
 	}
+	if f.roles.Cadence == "" {
+		f.roles.Cadence = f.defaultCadence()
+	}
 	f.teams = f.opts.styles[f.style].Teams
 	f.normalizeTeams()
 	f.finalEditing = false
-	switch {
-	case f.single():
-		f.final = nil
-	case f.opts.resume == nil:
-		if styleFinal := f.opts.styles[f.style].Final; styleFinal != nil {
-			final := styleFinal.Clone()
-			f.final = &final
-		} else {
-			f.final = nil
-		}
-	case f.opts.final != nil:
+	f.finalWorkerEdited = false
+	f.final = nil
+	if f.opts.resume != nil && f.opts.final != nil {
 		final := f.opts.final.Clone()
 		f.final = &final
-	default:
-		f.final = nil
 	}
-	f.syncFinalRoles()
 	if f.opts.resume == nil {
 		f.planning = f.canPlan()
 		if f.planning {
@@ -577,6 +687,7 @@ func (f *roleForm) changeStyle(delta int) {
 			f.resultRoster = nil
 		}
 	}
+	f.recomputeFinal()
 	f.cursor = 0
 	f.errMsg = ""
 	f.normalizeFocus()
@@ -722,6 +833,10 @@ func (f *roleForm) handleKey(key tea.KeyPressMsg) tea.Cmd {
 		if f.focus == focusPhases {
 			f.applyToAll()
 		}
+	case "c":
+		if f.focus == focusPhases {
+			f.cycleCadence()
+		}
 	case "d":
 		if f.focus == focusAgents && !f.single() {
 			f.removeReviewer(f.cursor)
@@ -793,6 +908,7 @@ func (f *roleForm) addReviewer() {
 	reviewer := f.opts.catalog.DefaultReviewer(roles.Worker)
 	roles.Reviewers = append(roles.Reviewers, reviewer)
 	f.cursor = len(roles.Reviewers)
+	f.markFinalReviewersEdited()
 	f.errMsg = ""
 	f.saveCurrent()
 }
@@ -807,6 +923,7 @@ func (f *roleForm) removeReviewer(index int) {
 	if f.cursor > len(roles.Reviewers) {
 		f.cursor = len(roles.Reviewers)
 	}
+	f.markFinalReviewersEdited()
 	f.errMsg = ""
 	f.saveCurrent()
 }
@@ -826,8 +943,13 @@ func (f *roleForm) setRole(index int, role orchestrate.Role) {
 	roles := f.editingRoles()
 	if index == 0 {
 		roles.Worker = role
+		if f.finalEditing {
+			// A person's final worker choice outranks the last phase's worker.
+			f.finalWorkerEdited = true
+		}
 	} else if index-1 < len(roles.Reviewers) {
 		roles.Reviewers[index-1] = role
+		f.markFinalReviewersEdited()
 	}
 	f.errMsg = ""
 	f.saveCurrent()
@@ -1149,7 +1271,7 @@ func (f *roleForm) startHints() string {
 	case focusPhases:
 		parts = append(parts, hint("↑/↓", "select phase"), hint("enter", "configure phase"))
 		if !f.finalEditing {
-			parts = append(parts, hint("A", "apply to all"))
+			parts = append(parts, hint("c", "cadence"), hint("A", "all"))
 		}
 		parts = append(parts, hint("tab", "next pane"))
 	case focusAgents:
@@ -1369,13 +1491,21 @@ func (f *roleForm) renderRoster(b *strings.Builder, width int) {
 		// pane when the final gate is also on.
 		phase := f.opts.brief.Phase
 		done, total := phaseCounts(phase)
+		badge := fmt.Sprintf("%d/%d tasks", done, total)
+		if label := f.reviewLabel(f.cadence()); label != "" {
+			badge += " · " + label
+		}
 		f.renderRowBlock(
 			b,
 			width,
 			PhaseLabel(phase.Number, phase.Name),
-			fmt.Sprintf("%d/%d tasks", done, total),
+			badge,
 			!f.finalEditing,
-			orchestrate.PhaseLineup{Worker: f.roles.Worker, Reviewers: f.roles.Reviewers},
+			orchestrate.PhaseLineup{
+				Worker:    f.roles.Worker,
+				Reviewers: f.roles.Reviewers,
+				Cadence:   f.roles.Cadence,
+			},
 		)
 	}
 	if f.final == nil {
@@ -1383,7 +1513,11 @@ func (f *roleForm) renderRoster(b *strings.Builder, width int) {
 	}
 	b.WriteString(subtleStyle.Render(strings.Repeat("─", width)))
 	b.WriteByte('\n')
-	f.renderRowBlock(b, width, "Final gate", "", f.finalEditing, orchestrate.PhaseLineup{
+	badge := ""
+	if f.final.ReviewersFrom == orchestrate.FinalReviewersFromRun {
+		badge = "reviewers from run"
+	}
+	f.renderRowBlock(b, width, "Final gate", badge, f.finalEditing, orchestrate.PhaseLineup{
 		Worker:    f.finalRoles.Worker,
 		Reviewers: f.finalRoles.Reviewers,
 	})
@@ -1403,11 +1537,15 @@ func (f *roleForm) renderPhases(b *strings.Builder, width int) {
 		phase := f.phases[i]
 		done, total := phaseCounts(phase)
 		lineup, _ := orchestrate.FindLineup(f.roster, phase.Number)
+		badge := fmt.Sprintf("%d/%d tasks", done, total)
+		if label := f.reviewLabel(lineup.Cadence); label != "" {
+			badge += " · " + label
+		}
 		f.renderRowBlock(
 			b,
 			width,
 			PhaseLabel(phase.Number, phase.Name)+groupSuffix(phase.Group),
-			fmt.Sprintf("%d/%d tasks", done, total),
+			badge,
 			i == f.phase && !f.finalEditing,
 			lineup,
 		)
@@ -1440,7 +1578,7 @@ func (f *roleForm) renderRowBlock(
 		meta += pills
 	}
 	if meta != "" {
-		b.WriteString(subtleStyle.Render(fit("    "+meta, width)))
+		b.WriteString(fit(subtleStyle.Render("    "+meta), width))
 	}
 	b.WriteByte('\n')
 }
@@ -1453,13 +1591,23 @@ func groupSuffix(group string) string {
 	return "  ∥ " + group
 }
 
+// reviewLabel names when a phase is reviewed. A change phase is reviewed only
+// when the final gate runs a reviewer; its own reviewers never run.
+func (f *roleForm) reviewLabel(cadence string) string {
+	return orchestrate.ReviewLabel(cadence, f.hasFinalReviewers())
+}
+
 // lineupTiers summarizes a lineup as compact tier pills, such as
-// "[mid] + [top]".
+// "[mid] + [top]". A change-cadence row shows only its worker, because its
+// reviewers are hidden until the final review.
 func lineupTiers(lineup orchestrate.PhaseLineup) string {
 	if lineup.Worker.Harness == "" {
 		return ""
 	}
-	roles := append([]orchestrate.Role{lineup.Worker}, lineup.Reviewers...)
+	roles := []orchestrate.Role{lineup.Worker}
+	if lineup.Cadence != config.CadenceChange {
+		roles = append(roles, lineup.Reviewers...)
+	}
 	parts := make([]string, 0, len(roles))
 	for _, role := range roles {
 		switch {

@@ -16,6 +16,7 @@
 - [Fix Antigravity reviewer permission blocks and Herdr blocked sends](decisions/agy-reviewer-permissions.md): Map `edit` permissions in the Antigravity harness adapter to `--mode accept-edits`, matching Claude Code's `acceptEdits` behavior while keeping `read-only` on `--mode plan` and `yolo` on `--dangerously-skip-permissions`.
 - [Show Artificial Analysis data in the model picker](decisions/artificial-analysis.md): Add Artificial Analysis as an optional quality data source.
 - [Let a change depend on other changes](decisions/change-dependencies.md): Add an optional `depends_on` list of change slugs to proposal front matter.
+- [Review once per change by default](decisions/change-review-cadence.md): Add a third value to `review_cadence`, `change`, and make it the default.
 - [Show the CI check in the hooks guide](decisions/ci-check-snippet.md): Add a short GitHub Actions example to the git hooks guide.
 - [Default implement and the Claude Code adapter](decisions/default-implement.md): Add `good-vibes implement <slug>`.
 - [Auto-discover models and harnesses](decisions/discover-models.md): Discover harnesses and models automatically and feed them to the preview screen.

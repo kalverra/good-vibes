@@ -72,7 +72,7 @@ for the gate. Run settings own `max_rounds`; the roster and final row change age
 ## Styles, profiles, and tiers
 
 `implement.style` is `session` or `orchestrated`. The plain `[implement]` settings are enough for an orchestrated run: a
-`mid` worker, one `top` reviewer, two rounds, and one review per phase.
+`mid` worker, one `top` reviewer, two rounds, and one review after the last phase.
 
 ```toml
 [implement]
@@ -80,7 +80,7 @@ style = "orchestrated"
 worker = "mid"
 reviewers = ["top"]
 max_rounds = 2
-review_cadence = "phase"
+review_cadence = "change"
 ```
 
 A profile is a named set of run settings. It overlays the plain values and changes no step in the loop. good-vibes ships
@@ -142,11 +142,12 @@ A run works one task at a time:
    file applies to. The gate reports every failing check, not just the first. A failure goes back to the worker as
    feedback with the command and the tail of each failing check, and counts against `implement.verify.max_fails`, not
    against `max_rounds`.
-5. Review runs according to `implement.review_cadence`. With `task`, reviewers evaluate the task now, against the diff
-   since the last checkpoint. With `phase` (the default), the binary approves the task after verify and reviewers check
-   the whole phase once, after the last task and before the handoff. Reviewers see the design and a one-line verify
-   summary, plus any configured review context, then write a verdict file in the worktree. They see the design and
-   review context on the first turn of their session only. The prompt states that the diff and verify summary are
+5. Review runs according to the phase's review cadence. With `task`, reviewers evaluate the task now, against the diff
+   since the last checkpoint. With `phase`, the binary approves the task after verify and reviewers check the whole
+   phase once, after the last task and before the handoff. With `change` (the default), the task is approved with no
+   reviewer turn and the whole change is reviewed once after the last phase. Reviewers see the design and a one-line
+   verify summary, plus any configured review context, then write a verdict file in the worktree. They see the design
+   and review context on the first turn of their session only. The prompt states that the diff and verify summary are
    authoritative, forbids re-running test suites, linters, or check commands, and tells the reviewer to stop once the
    verdict file is written. The binary copies the verdict to `.good-vibes/runs/<id>/` in the project. Only `blocker`
    findings send work back; `nit` findings are saved for the handoff.
@@ -158,10 +159,15 @@ checkpoint without a worker, verify, or review turn. After the last phase's hand
 
 ### Review cadence
 
-`implement.review_cadence` picks when reviewers run. `phase` (the default) reviews the integrated phase diff once, after
-every task in the phase is approved and before the handoff. `task` reviews after every task.
+`implement.review_cadence` is the default cadence for each phase, and the roster can override it for any phase. `change`
+(the default) reviews once after the last phase, against the whole change. `phase` reviews the integrated phase diff
+once, after every task in the phase is approved and before the handoff. `task` reviews after every task. A phase set to
+`phase` or `task` is reviewed on that schedule and then again inside the whole-change review. The final review always
+runs when any phase uses `change`; if `implement.final.reviewers` is empty it falls back to the reviewers of the last
+`change` phase, so the gate reviews with the agents the person picked for the roster. When no change phase and no final
+config has a reviewer, the phase and the final gate report `review none` instead of a review that will not happen.
 
-Both cadences run the gate after every worker turn. The gate runs its `fix` commands first, then every check whose
+Every cadence runs the gate after every worker turn. The gate runs its `fix` commands first, then every check whose
 `paths` match a file changed since the review base. Independent checks run at the same time by default, and a failing
 check does not stop the others, so one run lists every problem. A check with no `paths` always runs; a skipped check is
 named in the reviewer summary. Under `task`, a blocker sends the task back for another round. Under `phase`, a blocker
@@ -171,8 +177,9 @@ count against `max_rounds` in both cadences. Gate failures have their own budget
 failures in a row, and three failures with the same fingerprint stop earlier because the worker is stuck rather than
 slow. A passing gate resets both the failure count and the repeat count.
 
-Both cadences skip the reviewer turn when verify passes and the reviewed diff holds only tests and docs. A test file is
-one ending in `_test.go` or living under `test/`; a doc lives under `docs.root` or the change folder. The binary logs
+Phase and task cadences skip the reviewer turn when verify passes and the reviewed diff holds only tests and docs.
+Change cadence never skips the final review, because the whole change is what its reviewers judge. A test file is one
+ending in `_test.go` or living under `test/`; a doc lives under `docs.root` or the change folder. The binary logs
 `review skipped: tests and docs only` and approves without reviewers, so a phase still reaches its handoff. The live
 dashboard shows the skip as a review event and keeps a running count in the review chip. One code file in the diff keeps
 the review.
@@ -379,14 +386,16 @@ time on the right. Below it is the run plan. The dashboard renders the HUD, phas
 the same run view as `status` and `watch`, reloaded after each save, so its counts and totals agree with
 `status --json`. Before the first save arrives it falls back to the latest event's position.
 
-Finished phases fold to one line with their task count, spend, and time. The current phase opens into its tasks, and
-later phases stay one line each. Task statuses sit in one right-aligned column, and a long task wraps under its text.
-Backticked paths and types in task text render as code spans. A completed task keeps the time and spend saved with its
-checkpoint, so a resumed run shows the same totals. A phase line shows the view's phase total. Cost shows `$—` when no
-harness reported it. A long phase or a long run shows a window around the current position instead of pushing the rest
-of the frame away. In a parallel group, one row per running lane sits under the plan, with that lane's phase, task, and
-round. When the gate has failed in a row, the row also shows `verify N/M`, where `M` is the configured failure budget.
-Watch renders the same count beside its round line.
+Finished phases fold to one line with their task count, spend, and time. The current phase opens into its tasks and
+names its review cadence, and later phases stay one line each. A run with a saved final lineup ends the plan with a
+Final gate row showing the stage, final reviewers, `from run` when they came from the run, and the newest final verdict.
+Task statuses sit in one right-aligned column, and a long task wraps under its text. Backticked paths and types in task
+text render as code spans. A completed task keeps the time and spend saved with its checkpoint, so a resumed run shows
+the same totals. A phase line shows the view's phase total. Cost shows `$—` when no harness reported it. A long phase or
+a long run shows a window around the current position instead of pushing the rest of the frame away. In a parallel
+group, one row per running lane sits under the plan, with that lane's phase, task, and round. When the gate has failed
+in a row, the row also shows `verify N/M`, where `M` is the configured failure budget. Watch renders the same count
+beside its round line.
 
 The worker → verify → reviewers → gate → approved pipeline sits under the active task, with its round in the label. When
 a reviewer asks for changes, the connectors flip to `◀──`, the worker card names the fix round, and the gate shows
@@ -555,8 +564,10 @@ change branch when it is already merged into `HEAD`.
 
 ## Final gate
 
-After the last phase's handoff, a run can check the finished change once. The gate lives in `[implement.final]` and is
-on when `final.verify` or `final.reviewers` is non-empty:
+After the last phase's handoff, a run checks the finished change once. The gate lives in `[implement.final]` and is on
+when `final.verify` or `final.reviewers` is non-empty, or when any phase uses `change` cadence. With no
+`final.reviewers`, a `change` run uses the last `change` phase's reviewers, and the start screen and `--print` say they
+came from the run:
 
 ```toml
 [implement.final]
@@ -592,12 +603,13 @@ instead, and three identical failures stop early. When a budget runs out the run
 `max rounds (N) reached in the final gate` or `verify failed N times in a row for the final gate`.
 `final.verify.max_fails = 0` inherits `implement.verify.max_fails`.
 
-When verify passes, each `final.reviewers` agent reviews the entire change: the diff since the run base, every phase
-handoff's forward-looking sections, the proposal, the design without its TODO, the verify summary, and any review
-context. The final review is not skipped for a diff that only touches tests and docs, because the whole change is what
-these reviewers judge. Their prompt asks whether the change meets the proposal's goals and calls out problems that cross
-phases, such as duplicated helpers, a seam added in one phase and bypassed later, or docs that contradict each other. An
-empty `final.reviewers` skips the review and approves after verify.
+When verify passes, each final reviewer reviews the entire change: the diff since the run base, every phase handoff's
+forward-looking sections, the proposal, the design without its TODO, the verify summary, and any review context. The
+final review is not skipped for a diff that only touches tests and docs, because the whole change is what these
+reviewers judge. Their prompt asks whether the change meets the proposal's goals and calls out problems that cross
+phases, such as duplicated helpers, a seam added in one phase and bypassed later, or docs that contradict each other.
+When `final.reviewers` is empty and every phase reviews early, the run approves after verify. `--no-reviewers` clears
+both the run's reviewers and the final reviewers, so a run can turn every reviewer off.
 
 A blocker sends the change to the final worker like a failed verify. The worker gets the blockers and every handoff,
 verify runs again, and the final reviewers check the new whole-change diff. Nits are recorded in the run's open nits
@@ -612,8 +624,9 @@ worktree. The reviewer prompt inlines up to 200 KB; above that it carries `git d
 The run saves the final worker, the final reviewers, the final gate config, and the gate's stage. A resume keeps them
 even when config changed, continues at the saved stage with the failed output or blockers, and gets a fresh fix budget.
 It does not repeat the last handoff or any phase. When the run has no saved final lineup, the resume plan inherits the
-last task phase's worker and the current config's final reviewers and verify commands. This works when the last phase is
-a parallel group too: the gate starts after the group lands and its combined verify passes.
+last task phase's worker and the current config's final reviewers and verify commands, falling back to the run's
+reviewers when any phase uses `change`. This works when the last phase is a parallel group too: the gate starts after
+the group lands and its combined verify passes.
 
 A final gate run writes `verify-final-r<round>.log`, its worker turn writes `worker-final-r<round>.log`, and its
 reviewers write `final-review-<n>.log`, all under `.good-vibes/runs/<id>/`.
@@ -669,11 +682,11 @@ fails with the pid, host, and start time of the process that holds it. The claim
 Ctrl-C, so a crash never leaves it stale.
 
 `good-vibes watch <slug>` draws a separate, read-only dashboard from that state and those files: phase, task, round,
-last verify, checkpoints, latest review, nits, stop reason, and the tail of the newest transcript. It loads the same run
-view as `status` and the panel, so it follows the shared copy rule, counts lane ticks, and reports the same phase
-states. In a parallel group it adds one row per running lane with that lane's phase, task, and round. With no slug it
-follows the only unfinished run. Ctrl-C quits; `--once` prints one frame for a script or a quick look. The dashboard
-exits when the run is done and never starts, stops, or resumes anything.
+review cadence, last verify, checkpoints, latest review, the final gate and its verdict, nits, stop reason, and the tail
+of the newest transcript. It loads the same run view as `status` and the panel, so it follows the shared copy rule,
+counts lane ticks, and reports the same phase states. In a parallel group it adds one row per running lane with that
+lane's phase, task, and round. With no slug it follows the only unfinished run. Ctrl-C quits; `--once` prints one frame
+for a script or a quick look. The dashboard exits when the run is done and never starts, stops, or resumes anything.
 
 Inside Herdr the run also reports its position. In the desktop app (`HC_TERMINAL_ID`), the terminal shows `working` with
 `gv <slug>` and a message naming the phase and task, `p<phase> <name> · t<task> <text> · r<round>/<max>`. It carries
@@ -687,10 +700,12 @@ prints a warning and never changes the run. See [run inside Herdr](../guides/her
 
 `good-vibes status --json` carries the same telemetry for the panel. The run has a `usage` block with active seconds,
 cost, and input, output, and cache-read tokens, summed over checkpointed work plus any open `in_flight` window. Each
-phase, lane, and lineup role also carries its own scoped `usage`, and each parallel lane carries its newest `review`.
-Run-wide role usage repeats across lanes by role name, so the panel reads phase or lane roles when it needs one agent's
-numbers. A run saved before roles and in-flight windows still reports its checkpoint totals; a missing role split is
-simply absent.
+phase, lane, and lineup role also carries its own scoped `usage`, each phase carries its newest `review`, and each
+parallel lane carries its newest `review`. Every phase carries its `cadence` and a `review_label` worded for display
+(`review at end`, `review per phase`, `review per task`, or `review none`), and a run with a saved final lineup carries
+`final` with the stage, reviewers, `reviewers_from`, and newest final review. Run-wide role usage repeats across lanes
+by role name, so the panel reads phase or lane roles when it needs one agent's numbers. A run saved before roles and
+in-flight windows still reports its checkpoint totals; a missing role split is simply absent.
 
 `good-vibes implement <slug> --style orchestrated --print` resolves the roles and settings and prints them, the UI,
 rounds, and next task without creating a run.

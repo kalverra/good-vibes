@@ -248,6 +248,7 @@ func (f implementFlags) configFlags() map[string]string {
 	switch {
 	case f.noReviewers:
 		flags["implement.reviewers"] = "[]"
+		flags["implement.final.reviewers"] = "[]"
 	case len(f.reviewers) > 0:
 		quoted := make([]string, len(f.reviewers))
 		for i, reviewer := range f.reviewers {
@@ -441,21 +442,20 @@ func (c *command) openPreview(ctx context.Context, opts tui.PickOptions) (*tui.S
 	return tui.Pick(ctx, opts)
 }
 
-// finalLineupFor resolves the final gate lineup for a style's roles. It
-// returns nil when neither final verify nor final reviewers are configured.
-func finalLineupFor(cfg config.Config, roles orchestrate.Roles) (*orchestrate.FinalLineup, error) {
-	if cfg.Implement.Final.Verify.Empty() && len(cfg.Implement.Final.Reviewers) == 0 {
-		return nil, nil
+// finalPlanner returns the function the start screen uses to plan the final
+// gate from its current roster. The last phase supplies the worker and the
+// change phases supply the fallback reviewers.
+func finalPlanner(
+	cfg config.Config,
+	roles orchestrate.Roles,
+) func([]orchestrate.PhaseLineup) (*orchestrate.FinalLineup, error) {
+	return func(roster []orchestrate.PhaseLineup) (*orchestrate.FinalLineup, error) {
+		last := roles
+		if lineup, ok := orchestrate.LastLineup(roster); ok {
+			last = lineup.Roles(roles.MaxRounds)
+		}
+		return orchestrate.PlanFinal(cfg, roster, last)
 	}
-	final, err := orchestrate.ResolveFinalRoles(cfg, roles)
-	if err != nil {
-		return nil, err
-	}
-	return &orchestrate.FinalLineup{
-		Worker:    final.Worker,
-		Reviewers: final.Reviewers,
-		MaxRounds: final.MaxRounds,
-	}, nil
 }
 
 // defaultSelection is the path the config implies when the start screen is
@@ -479,7 +479,8 @@ func defaultSelection(cfg config.Config) (tui.Selection, error) {
 	if err != nil {
 		return tui.Selection{}, err
 	}
-	final, err := finalLineupFor(cfg, roles)
+	plan := finalPlanner(cfg, roles)
+	final, err := plan(nil)
 	if err != nil {
 		return tui.Selection{}, err
 	}
@@ -519,16 +520,18 @@ func startChoices(
 	if err != nil {
 		return nil, tui.Selection{}, err
 	}
-	final, err := finalLineupFor(cfg, roles)
+	plan := finalPlanner(cfg, roles)
+	final, err := plan(nil)
 	if err != nil {
 		return nil, tui.Selection{}, err
 	}
 	styles = append(styles, tui.StyleChoice{
-		Name:  tui.StyleOrchestrated,
-		Label: "orchestrated",
-		Roles: roles,
-		Final: final,
-		Teams: cfg.Implement.Teams,
+		Name:      tui.StyleOrchestrated,
+		Label:     "orchestrated",
+		Roles:     roles,
+		Final:     final,
+		FinalPlan: plan,
+		Teams:     cfg.Implement.Teams,
 	})
 	names := make([]string, 0, len(profiles))
 	for name := range profiles {
@@ -540,17 +543,19 @@ func startChoices(
 		if err != nil {
 			return nil, tui.Selection{}, fmt.Errorf("profile %q: %w", name, err)
 		}
-		profileFinal, err := finalLineupFor(profiles[name], profile)
+		profilePlan := finalPlanner(profiles[name], profile)
+		profileFinal, err := profilePlan(nil)
 		if err != nil {
 			return nil, tui.Selection{}, fmt.Errorf("profile %q: %w", name, err)
 		}
 		styles = append(styles, tui.StyleChoice{
-			Name:    tui.StyleOrchestrated,
-			Label:   name,
-			Profile: name,
-			Roles:   profile,
-			Final:   profileFinal,
-			Teams:   profiles[name].Implement.Teams,
+			Name:      tui.StyleOrchestrated,
+			Label:     name,
+			Profile:   name,
+			Roles:     profile,
+			Final:     profileFinal,
+			FinalPlan: profilePlan,
+			Teams:     profiles[name].Implement.Teams,
 		})
 	}
 
@@ -896,8 +901,8 @@ func (c *command) printRunPlan(
 		}
 		writef(c.app.Stdout, "resume %s: %s on %s, phase %d task %d round %d\n",
 			run.ID, run.Profile, run.Branch, run.Phase, run.Task, run.Round)
-		writeRolePlan(c.app.Stdout, plan.Roles)
-		writeSavedRoster(c.app.Stdout, plan.Roster)
+		writeRolePlan(c.app.Stdout, plan.Roles, plan.Final)
+		writeSavedRoster(c.app.Stdout, plan.Roster, hasFinalReviewers(plan.Final))
 		writeFinalPlan(c.app.Stdout, plan.Final, plan.FinalVerify)
 		writeLandPlan(c.app.Stdout, landMode(cfg, run))
 		writef(c.app.Stdout, "teams %d\n", plan.Teams)
@@ -924,16 +929,21 @@ func (c *command) printRunPlan(
 	} else {
 		writef(c.app.Stdout, "style %s\n", config.StyleOrchestrated)
 	}
-	writeRolePlan(c.app.Stdout, roles)
 	from := 1
 	if phase, _, ok := todo.Next(); ok {
 		from = phase.Number
 	}
-	writeNewRoster(c.app.Stdout, implement.PhasesFrom(todo, from), roles)
-	final, err := finalLineupFor(cfg, roles)
+	phases := implement.PhasesFrom(todo, from)
+	roster := make([]orchestrate.PhaseLineup, 0, len(phases))
+	for _, phase := range phases {
+		roster = append(roster, roles.ForPhase(phase.Number, phase.Name))
+	}
+	final, err := orchestrate.PlanFinal(cfg, roster, roles)
 	if err != nil {
 		return err
 	}
+	writeRolePlan(c.app.Stdout, roles, final)
+	writeNewRoster(c.app.Stdout, phases, roles, hasFinalReviewers(final))
 	writeFinalPlan(c.app.Stdout, final, cfg.Implement.Final.Verify)
 	writeLandPlan(c.app.Stdout, landMode(cfg, nil))
 	writef(c.app.Stdout, "ui %s\n", ui)
@@ -953,28 +963,32 @@ func (c *command) printRunPlan(
 	return nil
 }
 
-// writeRolePlan prints the worker and reviewers in the plan format.
-func writeRolePlan(w io.Writer, roles orchestrate.Roles) {
+// writeRolePlan prints the worker and reviewers in the plan format. It says
+// review none only when no reviewer runs anywhere, including the final gate.
+func writeRolePlan(w io.Writer, roles orchestrate.Roles, final *orchestrate.FinalLineup) {
 	writef(w, "worker %s\n", roles.Worker)
 	for i, reviewer := range roles.Reviewers {
 		writef(w, "reviewer %d %s\n", i+1, reviewer)
 	}
+	if len(roles.Reviewers) == 0 && !hasFinalReviewers(final) {
+		writef(w, "review none\n")
+	}
 }
 
 // writeNewRoster prints the default lineup for every upcoming phase.
-func writeNewRoster(w io.Writer, phases []change.Phase, roles orchestrate.Roles) {
+func writeNewRoster(w io.Writer, phases []change.Phase, roles orchestrate.Roles, final bool) {
 	if len(phases) == 0 {
 		return
 	}
 	writef(w, "roster %d\n", len(phases))
 	for _, phase := range phases {
 		lineup := roles.ForPhase(phase.Number, phase.Name)
-		writef(w, "%s · %s\n", phase.Name, orchestrate.LineupSummary(lineup))
+		writef(w, "%s · %s\n", phase.Name, orchestrate.LineupSummary(lineup, final))
 	}
 }
 
 // writeSavedRoster prints a run's saved phase roster.
-func writeSavedRoster(w io.Writer, roster []orchestrate.PhaseLineup) {
+func writeSavedRoster(w io.Writer, roster []orchestrate.PhaseLineup, final bool) {
 	if len(roster) == 0 {
 		return
 	}
@@ -984,8 +998,13 @@ func writeSavedRoster(w io.Writer, roster []orchestrate.PhaseLineup) {
 		if name == "" {
 			name = fmt.Sprintf("Phase %d", lineup.Phase)
 		}
-		writef(w, "%s · %s\n", name, orchestrate.LineupSummary(lineup))
+		writef(w, "%s · %s\n", name, orchestrate.LineupSummary(lineup, final))
 	}
+}
+
+// hasFinalReviewers reports whether a final gate will run a reviewer.
+func hasFinalReviewers(final *orchestrate.FinalLineup) bool {
+	return final != nil && len(final.Reviewers) > 0
 }
 
 // writeFinalPlan prints the final gate lineup and the commands it runs. A nil
@@ -998,7 +1017,11 @@ func writeFinalPlan(w io.Writer, final *orchestrate.FinalLineup, verify config.V
 		Worker:    final.Worker,
 		Reviewers: final.Reviewers,
 	}
-	writef(w, "final gate · %s\n", orchestrate.LineupSummary(lineup))
+	summary := orchestrate.LineupSummary(lineup, true)
+	if final.ReviewersFrom == orchestrate.FinalReviewersFromRun {
+		summary += " (from run)"
+	}
+	writef(w, "final gate · %s\n", summary)
 	if verify.Empty() {
 		writef(w, "final verify none\n")
 		return

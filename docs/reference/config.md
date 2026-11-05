@@ -49,7 +49,7 @@ already uses the XDG path, and Windows uses `%AppData%\good-vibes\config.toml`.
 | `implement.max_rounds` | `2` | Reviewer rejections at one task or phase review before the run stops |
 | `implement.permissions` | `edit` | `edit` or `yolo` for the worker and reviewers |
 | `implement.reviewer_session` | `task` | `task` keeps a reviewer session for one task; `phase` keeps it for a whole phase |
-| `implement.review_cadence` | `phase` | `phase` reviews once per phase; `task` reviews after every task |
+| `implement.review_cadence` | `change` | Default cadence per phase: `change` reviews once after the last phase; `phase` reviews once per phase; `task` reviews after every task |
 | `implement.teams` | `1` | Phases in a parallel group that may run at once; `1` runs them in order. `--teams` overrides it for one run. A resume defaults to the saved count, lets the person change it, and always saves it |
 | `implement.commit` | `checkpoint` | How a run records approved tasks: `checkpoint`, `unsigned`, `sign`, or `none` |
 | `implement.runner` | `auto` | `auto` picks `herdr` inside the desktop app when `herdr.app = "on"`, else `headless`; `headless` spawns a child process per turn; `herdr` runs each agent in Herdr |
@@ -62,9 +62,9 @@ already uses the XDG path, and Windows uses `%AppData%\good-vibes\config.toml`.
 | `implement.verify.max_fails` | `5` | Gate failures in a row before the run stops; a third identical failure stops earlier |
 | `implement.verify.parallel` | `true` | Run independent checks at the same time |
 | `implement.verify.checks` | `[]` | Named checks, each with `name`, `run`, and optional `quick` and `paths` |
-| `implement.final.verify` | table | The gate that runs once on the whole change after the last handoff, with the same shape as `implement.verify`; empty and no final reviewers means no gate |
+| `implement.final.verify` | table | The gate that runs once on the whole change after the last handoff, with the same shape as `implement.verify` |
 | `implement.final.worker` | `""` | Final gate fix worker role; empty inherits the last phase's worker |
-| `implement.final.reviewers` | `[]` | Whole-change final reviewer roles; empty means no final review. Each inherits the final worker's harness |
+| `implement.final.reviewers` | `[]` | Whole-change final reviewer roles; empty falls back to the last `change` phase's reviewers when any phase uses `change`. Each inherits the final worker's harness |
 | `implement.final.max_rounds` | `0` | Reviewer rejections in the final gate; `0` inherits `implement.max_rounds` |
 | `implement.final.land` | `ask` | What an approved run does when it ends: `ask`, `merge`, `checkout`, or `none` |
 | `implement.ignore_harnesses` | `[]` | Harnesses hidden from the picker and `models` |
@@ -108,7 +108,7 @@ prices still come from models.dev.
 `implement.style` picks how `implement` starts. `session` opens one interactive harness. `orchestrated` starts the
 worker and reviewer loop in a worktree. No profile is needed: the plain settings work on their own.
 
-The plain defaults use a `mid` worker, one `top` reviewer, two rounds, and one review per phase:
+The plain defaults use a `mid` worker, one `top` reviewer, two rounds, and one review after the last phase:
 
 ```toml
 [implement]
@@ -116,7 +116,7 @@ style = "orchestrated"
 worker = "mid"
 reviewers = ["top"]
 max_rounds = 2
-review_cadence = "phase"
+review_cadence = "change"
 ```
 
 A profile is a named set of those run settings. It overlays the plain values, and keys it omits keep their plain value.
@@ -163,11 +163,17 @@ without a prompt. `--pick-phases` asks at each boundary instead. A resume opens 
 final lineup; changing either starts fresh conversations for the changed roles. A resume without a saved roster keeps
 the old boundary picker. `--print` shows the roster, final gate lineup, final verify commands, and landing choice.
 
-`review_cadence = "phase"` (the default) runs verify after every task but sends reviewers the whole phase diff once,
-after the last task and before the handoff. `task` reviews after every task. A phase blocker starts a fix round with the
-findings and the phase task list; the fix is checked again against the whole phase diff and writes another checkpoint.
-Reviewer rejections count against `max_rounds`; gate failures count against `implement.verify.max_fails`, and a stopped
-phase review resumes at its fix turn.
+`review_cadence = "change"` (the default) runs verify after every task but sends reviewers the whole change diff once,
+after the last phase. `phase` sends the whole phase diff once, after the last task and before the handoff. `task`
+reviews after every task. A phase or task cadence can be set per phase in the roster, and a phase set that way is
+reviewed again by the final review. A phase blocker starts a fix round with the findings and the phase task list; the
+fix is checked again against the whole phase diff and writes another checkpoint. Reviewer rejections count against
+`max_rounds`; gate failures count against `implement.verify.max_fails`, and a stopped phase review resumes at its fix
+turn.
+
+When any phase uses `change`, the final review always runs. `final.reviewers` names its agents; when empty they fall
+back to `implement.reviewers`, and the start screen and `--print` say the reviewers came from the run. `--no-reviewers`
+clears both lists for one run.
 
 `teams` controls parallel groups. With `teams = 1` (the default) every phase runs in order in the run worktree, even
 when the design marks a group. With a higher value, phases that share a `Parallel:` name run at the same time, up to

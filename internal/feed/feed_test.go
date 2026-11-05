@@ -93,6 +93,48 @@ func TestBuildGolden(t *testing.T) {
 	assert.Equal(t, string(want), got)
 }
 
+func TestBuildFinalGate(t *testing.T) {
+	t.Parallel()
+	root, cfg := fixture(t)
+	store := orchestrate.NewStore(root)
+	run, err := store.Load("20261102-100000-running-change")
+	require.NoError(t, err)
+	run.Roster[0].Cadence = config.CadencePhase
+	run.Final = &orchestrate.FinalLineup{
+		Worker:        orchestrate.Role{Harness: "claude"},
+		Reviewers:     []orchestrate.Role{{Harness: "opencode", Tier: "top"}},
+		MaxRounds:     2,
+		ReviewersFrom: "run",
+	}
+	run.Gate = &orchestrate.GateState{Stage: orchestrate.GateStageReview}
+	require.NoError(t, store.Save(run))
+	require.NoError(t, fsx.WriteFile(
+		filepath.Join(store.Dir(run.ID), "final-review-1.md"),
+		[]byte("---\nverdict: approve\nreviewer: opencode\n---\n\n# Final review\n"),
+	))
+
+	document, err := feed.Build(cfg, root, "running-change")
+	require.NoError(t, err)
+	require.Len(t, document.Changes, 1)
+	entry := document.Changes[0]
+
+	require.Len(t, entry.Phases, 3)
+	assert.Equal(t, config.CadencePhase, entry.Phases[1].Cadence)
+	assert.Equal(t, config.CadenceChange, entry.Phases[2].Cadence)
+	assert.Equal(t, "review per phase", entry.Phases[1].ReviewLabel)
+	assert.Equal(t, "review at end", entry.Phases[2].ReviewLabel)
+
+	require.NotNil(t, entry.Run)
+	require.NotNil(t, entry.Run.Final)
+	assert.Equal(t, orchestrate.GateStageReview, entry.Run.Final.Stage)
+	assert.Equal(t, "run", entry.Run.Final.ReviewersFrom)
+	require.Len(t, entry.Run.Final.Reviewers, 1)
+	assert.Equal(t, "reviewer-1", entry.Run.Final.Reviewers[0].Role)
+	assert.Equal(t, "opencode", entry.Run.Final.Reviewers[0].Harness)
+	require.NotNil(t, entry.Run.Final.Review)
+	assert.Equal(t, "approve", entry.Run.Final.Review.Verdict)
+}
+
 func TestBuildOneChangeAndBadSlug(t *testing.T) {
 	t.Parallel()
 	root, cfg := fixture(t)
@@ -105,6 +147,10 @@ func TestBuildOneChangeAndBadSlug(t *testing.T) {
 	require.NotNil(t, document.Changes[0].Run)
 	run := document.Changes[0].Run
 	assert.Equal(t, 2, run.VerifyFails)
+	require.Len(t, document.Changes[0].Phases, 3)
+	require.NotNil(t, document.Changes[0].Phases[1].Review,
+		"a phase review is counted even outside a parallel group")
+	assert.Equal(t, "review-p2-t3-r1.md", filepath.Base(document.Changes[0].Phases[1].Review.File))
 	assert.Equal(t, 3, run.Attempt)
 	assert.Equal(t, 5, run.MaxVerifyFails)
 	require.Len(t, run.Roles, 4)

@@ -69,12 +69,13 @@ func PlanResume(in ResumeInput) (ResumePlan, error) {
 		return ResumePlan{}, err
 	}
 	plan.FinalVerify = cfg.Implement.Final.Verify
-	if plan.FinalVerify.Empty() && len(final.Reviewers) == 0 {
+	if final == nil ||
+		(plan.FinalVerify.Empty() && len(final.Reviewers) == 0) {
 		// No final verify and no final reviewers means the gate is off.
 		plan.Final = nil
 		return plan, nil
 	}
-	plan.Final = &final
+	plan.Final = final
 	return plan, nil
 }
 
@@ -107,17 +108,18 @@ func resumeRoles(cfg config.Config, run *Run) (Roles, error) {
 	return roles, nil
 }
 
-// resumeFinal keeps a saved final lineup with a worker, or resolves one from
-// the last phase with tasks. The final worker inherits that phase's worker.
+// resumeFinal keeps a saved final lineup with a worker, or plans one from the
+// last phase with tasks. The final worker inherits that phase's worker.
 func resumeFinal(
 	cfg config.Config,
 	run *Run,
 	roles Roles,
 	roster []PhaseLineup,
 	todo *change.Todo,
-) (FinalLineup, error) {
+) (*FinalLineup, error) {
 	if run.Final != nil && run.Final.Worker.Harness != "" {
-		return run.Final.Clone(), nil
+		final := run.Final.Clone()
+		return &final, nil
 	}
 	last := roles
 	if todo != nil {
@@ -127,11 +129,7 @@ func resumeFinal(
 			}
 		}
 	}
-	final, err := ResolveFinalRoles(cfg, last)
-	if err != nil {
-		return FinalLineup{}, err
-	}
-	return FinalLineup(final), nil
+	return PlanFinal(cfg, roster, last)
 }
 
 // Resumable returns the run a resume will continue. A named run id wins; an

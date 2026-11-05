@@ -35,6 +35,8 @@
           "tasks_done": 1,
           "tasks_total": 2,
           "state": "active",
+          "cadence": "change",
+          "review_label": "review at end",
           "roles": []
         },
         {
@@ -43,6 +45,8 @@
           "tasks_done": 0,
           "tasks_total": 1,
           "state": "queued",
+          "cadence": "change",
+          "review_label": "review at end",
           "roles": []
         }
       ],
@@ -106,6 +110,8 @@
             "output_tokens": 900,
             "cache_read_tokens": 1200
           },
+          "cadence": "change",
+          "review_label": "review none",
           "roles": [
             {
               "role": "worker",
@@ -222,7 +228,8 @@
             }
           }
         ],
-        "lanes": []
+        "lanes": [],
+        "final": null
       },
       "depends_on": [],
       "waiting": false
@@ -259,6 +266,8 @@
           "tasks_done": 2,
           "tasks_total": 2,
           "state": "done",
+          "cadence": "change",
+          "review_label": "review none",
           "roles": [
             {
               "role": "worker",
@@ -287,6 +296,15 @@
             "input_tokens": 1500,
             "output_tokens": 280,
             "cache_read_tokens": 550
+          },
+          "cadence": "change",
+          "review_label": "review none",
+          "review": {
+            "reviewer": "opencode",
+            "verdict": "approve",
+            "blockers": 0,
+            "nits": 1,
+            "file": "/project/.good-vibes/runs/20261102-100000-running-change/review-p2-t3-r1.md"
           },
           "roles": [
             {
@@ -325,6 +343,15 @@
           "tasks_done": 0,
           "tasks_total": 1,
           "state": "queued",
+          "cadence": "change",
+          "review_label": "review none",
+          "review": {
+            "reviewer": "opencode",
+            "verdict": "changes",
+            "blockers": 1,
+            "nits": 1,
+            "file": "/project/.good-vibes/runs/20261102-100000-running-change/handoff-p3-r1-1.md"
+          },
           "roles": [
             {
               "role": "worker",
@@ -582,7 +609,8 @@
               }
             ]
           }
-        ]
+        ],
+        "final": null
       },
       "depends_on": [],
       "waiting": false
@@ -608,6 +636,15 @@
             "input_tokens": 0,
             "output_tokens": 0,
             "cache_read_tokens": 0
+          },
+          "cadence": "change",
+          "review_label": "review none",
+          "review": {
+            "reviewer": "claude:opus",
+            "verdict": "changes",
+            "blockers": 1,
+            "nits": 1,
+            "file": "/project/.good-vibes/runs/20261102-090000-stopped-change/review-t1-r2.md"
           },
           "roles": [
             {
@@ -699,7 +736,8 @@
             "team": ""
           }
         ],
-        "lanes": []
+        "lanes": [],
+        "final": null
       },
       "depends_on": [],
       "waiting": false

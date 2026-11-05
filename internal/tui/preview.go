@@ -26,6 +26,10 @@ type StyleChoice struct {
 	// Final is the final gate lineup when this style runs one. Nil leaves the
 	// gate off.
 	Final *orchestrate.FinalLineup
+	// FinalPlan resolves the final gate for a roster. The start screen calls
+	// it when a phase's cadence or lineup changes, so the gate follows the
+	// agents the person picked. Nil leaves the gate to Final.
+	FinalPlan func([]orchestrate.PhaseLineup) (*orchestrate.FinalLineup, error)
 	// Teams is how many phases of a parallel group this style runs at once.
 	Teams int
 }

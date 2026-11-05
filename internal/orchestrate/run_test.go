@@ -571,8 +571,7 @@ func TestRunWithoutFinalSettingsSkipsFinalGate(t *testing.T) {
 	require.NoError(t, err, output)
 	assert.Equal(t, orchestrate.Done, run.Status)
 	assert.True(t, cfg.Implement.Final.Verify.Empty())
-	require.NotNil(t, run.Final, "the final worker is still resolved and saved")
-	assert.Equal(t, "fake", run.Final.Worker.Harness)
+	assert.Nil(t, run.Final, "no final verify and no reviewers means no gate lineup")
 	assert.NotContains(t, runLogNames(t, dir, run), "verify-final-a1.log")
 	for _, checkpoint := range run.Checkpoints {
 		assert.False(t, checkpoint.Final, "no final checkpoint without final settings")
@@ -789,6 +788,8 @@ func TestRunFinalReviewApprovesWholeChange(t *testing.T) {
 	require.Len(t, run.Gate.Verdicts, 1)
 	assert.True(t, run.Gate.Verdicts[0].Approved)
 	assert.Empty(t, run.Gate.Blockers)
+	require.NotNil(t, run.Final)
+	assert.Equal(t, "final", run.Final.ReviewersFrom)
 	assert.Equal(t, 4, fake.workerCount(), "two tasks and two handoffs; no final worker turn")
 	for _, checkpoint := range run.Checkpoints {
 		assert.False(t, checkpoint.Final, "an approving review writes no final checkpoint")
@@ -1051,6 +1052,102 @@ func TestRunPhaseCadenceReviewsWholePhase(t *testing.T) {
 	for key := range run.Sessions {
 		assert.NotContains(t, key, "-t", "phase cadence never stores a task-scoped reviewer session")
 	}
+}
+
+func TestRunChangeCadenceReviewsOnceAtTheEnd(t *testing.T) {
+	t.Parallel()
+	dir, cfg := newRunProject(t)
+	cfg.Implement.ReviewCadence = config.CadenceChange
+	cfg.Implement.Final.Reviewers = nil
+	fake := &fakeHarness{}
+
+	run, output, err := startRun(t, dir, cfg, fake, false)
+	require.NoError(t, err, output)
+	assert.Equal(t, orchestrate.Done, run.Status)
+	assert.Equal(t, 1, fake.reviewerCount(), "only the final review runs")
+	assert.Equal(t, 4, fake.workerCount(), "two tasks and two handoffs; no reviewer-driven turn")
+
+	fake.mu.Lock()
+	defer fake.mu.Unlock()
+	require.Len(t, fake.reviewerRequests, 1)
+	assert.Equal(t, orchestrate.StepFinalReview, fake.reviewerRequests[0].Step.Kind)
+	assert.Contains(t, fake.reviewerRequests[0].Prompt, "First task")
+	assert.Contains(t, fake.reviewerRequests[0].Prompt, "Second task")
+
+	for phase := 1; phase <= 2; phase++ {
+		handoff := readDesign(t, filepath.Join(
+			runWorktree(t, dir), "changes", runSlug, change.HandoffsDir,
+			fmt.Sprintf("phase-%d.md", phase),
+		))
+		assert.NotContains(t, handoff, "## Reviewer check",
+			"under change cadence no reviewer saw the phase")
+	}
+
+	require.NotNil(t, run.Final)
+	assert.Equal(t, "run", run.Final.ReviewersFrom,
+		"the final gate falls back to the run's reviewers")
+}
+
+func TestRunPerPhaseCadenceReviewsOnlyThatPhase(t *testing.T) {
+	t.Parallel()
+	dir, cfg := newRunProject(t)
+	cfg.Implement.ReviewCadence = config.CadenceChange
+	fake := &fakeHarness{}
+	roster := []orchestrate.PhaseLineup{
+		{
+			Phase:     1,
+			PhaseName: "Storage",
+			Worker:    orchestrate.Role{Harness: "fake"},
+			Reviewers: []orchestrate.Role{{Harness: "fake"}},
+			Cadence:   config.CadenceChange,
+		},
+		{
+			Phase:     2,
+			PhaseName: "API",
+			Worker:    orchestrate.Role{Harness: "fake"},
+			Reviewers: []orchestrate.Role{{Harness: "fake"}},
+			Cadence:   config.CadencePhase,
+		},
+	}
+	var out strings.Builder
+	run, err := orchestrate.Start(context.Background(), orchestrate.Options{
+		ProjectDir: dir,
+		Config:     cfg,
+		Slug:       runSlug,
+		Mode:       "careful",
+		Roster:     roster,
+		Harness: func(string, harness.Options) (harness.Adapter, error) {
+			return fake, nil
+		},
+		Now:    func() time.Time { return fixedNow },
+		Stdout: &out,
+		Stderr: &out,
+	})
+	require.NoError(t, err, out.String())
+	assert.Equal(t, orchestrate.Done, run.Status)
+	assert.Equal(t, 2, fake.reviewerCount(), "phase 2's phase review and the final review")
+
+	fake.mu.Lock()
+	defer fake.mu.Unlock()
+	require.Len(t, fake.reviewerRequests, 2)
+	assert.Equal(t, orchestrate.StepPhaseReview, fake.reviewerRequests[0].Step.Kind)
+	assert.Equal(t, orchestrate.StepFinalReview, fake.reviewerRequests[1].Step.Kind)
+}
+
+func TestRunChangeCadenceWithoutReviewersSkipsReview(t *testing.T) {
+	t.Parallel()
+	dir, cfg := newRunProject(t)
+	cfg.Implement.ReviewCadence = config.CadenceChange
+	cfg.Implement.Reviewers = nil
+	cfg.Implement.Final.Reviewers = nil
+	fake := &fakeHarness{}
+
+	run, output, err := startRun(t, dir, cfg, fake, false)
+	require.NoError(t, err, output)
+	assert.Equal(t, orchestrate.Done, run.Status)
+	assert.Zero(t, fake.reviewerCount(), "no phase, task, or final reviewer turns")
+	assert.Nil(t, run.Gate)
+	assert.Nil(t, run.Final, "no reviewer anywhere means no gate lineup")
 }
 
 func TestRunPhaseCadenceBlockerFixRound(t *testing.T) {
@@ -2668,6 +2765,48 @@ func TestRunParallelGroupIntegratesConflict(t *testing.T) {
 	assert.NotContains(t, integrationPrompt, "Work landed.", "handoffs keep only forward sections")
 }
 
+func TestRunParallelGroupChangeCadenceSkipsLaneAndIntegrationReview(t *testing.T) {
+	t.Parallel()
+	dir, cfg := newRunProjectWithDesign(t, runConflictDesign)
+	cfg.Implement.Teams = 3
+	cfg.Implement.ReviewCadence = config.CadenceChange
+	fake := &fakeHarness{skipWorkWrite: true}
+	fake.onWorker = func(_ *fakeHarness, req harness.Request) error {
+		if req.Step.Kind == orchestrate.StepIntegrate {
+			return fsx.WriteFile(filepath.Join(req.Dir, "shared.txt"), []byte("resolved\n"))
+		}
+		phase := workerPhase(req)
+		if phase == 0 {
+			return nil
+		}
+		if err := laneWork(req); err != nil {
+			return err
+		}
+		if phase < 2 {
+			return nil
+		}
+		return fsx.WriteFile(
+			filepath.Join(req.Dir, "shared.txt"),
+			[]byte(fmt.Sprintf("phase %d\n", phase)),
+		)
+	}
+
+	run, output, err := startRun(t, dir, cfg, fake, false)
+	require.NoError(t, err, output)
+	assert.Equal(t, orchestrate.Done, run.Status)
+	assert.Nil(t, run.Group)
+	assert.Equal(t, 1, fake.reviewerCount(),
+		"lanes and the integration round skip review; only the final review runs")
+
+	fake.mu.Lock()
+	defer fake.mu.Unlock()
+	require.Len(t, fake.reviewerRequests, 1)
+	assert.Equal(t, orchestrate.StepFinalReview, fake.reviewerRequests[0].Step.Kind)
+	assert.Contains(t, fake.reviewerRequests[0].Prompt, "lane-p1.txt",
+		"the final review covers every lane's work")
+	assert.Contains(t, fake.reviewerRequests[0].Prompt, "lane-p3.txt")
+}
+
 func TestRunParallelGroupIntegratesCombinedVerifyFailure(t *testing.T) {
 	t.Parallel()
 	dir, cfg := newRunProjectWithDesign(t, runParallelDesign)
@@ -3695,6 +3834,61 @@ func TestRunResumeUsesSavedSettings(t *testing.T) {
 		assert.NotContains(t, request.Prompt, "NEW CONTEXT")
 	}
 	assert.Positive(t, taskReviews)
+}
+
+func TestRunResumeOldRunWithoutLineupCadenceUsesSavedSetting(t *testing.T) {
+	t.Parallel()
+	dir, cfg := newRunProject(t)
+	cfg.Implement.ReviewCadence = config.CadencePhase
+	stopped := startBlockedRun(t, dir, cfg, orchestrate.Roles{
+		Worker:    orchestrate.Role{Harness: "fake"},
+		Reviewers: []orchestrate.Role{{Harness: "fake"}},
+		MaxRounds: 3,
+	})
+
+	stored, err := orchestrate.NewStore(dir).Load(stopped.ID)
+	require.NoError(t, err)
+	require.NotNil(t, stored.Roles)
+	assert.Empty(t, stored.Roles.Cadence, "a run saved before per-phase cadence has none")
+
+	changed := cfg
+	changed.Implement.ReviewCadence = config.CadenceChange
+	run, resumed := resumeWithRoles(t, dir, changed, stopped.ID, nil)
+
+	assert.Equal(t, orchestrate.Done, run.Status)
+	resumed.mu.Lock()
+	defer resumed.mu.Unlock()
+	require.Len(t, resumed.reviewerRequests, 2, "the saved phase cadence still reviews each phase")
+	for _, request := range resumed.reviewerRequests {
+		assert.Equal(t, orchestrate.StepPhaseReview, request.Step.Kind)
+	}
+}
+
+func TestRunResumeKeepsSavedFinalLineupAfterConfigChanges(t *testing.T) {
+	t.Parallel()
+	dir, cfg := newRunProject(t)
+	cfg.Implement.ReviewCadence = config.CadenceChange
+	cfg.Implement.Final.Reviewers = []string{"fake"}
+	stopped := startBlockedRun(t, dir, cfg, orchestrate.Roles{
+		Worker:    orchestrate.Role{Harness: "fake"},
+		Reviewers: []orchestrate.Role{{Harness: "fake"}},
+		MaxRounds: 3,
+	})
+
+	stored, err := orchestrate.NewStore(dir).Load(stopped.ID)
+	require.NoError(t, err)
+	require.NotNil(t, stored.Final)
+
+	changed := cfg
+	changed.Implement.ReviewCadence = config.CadencePhase
+	changed.Implement.Final.Reviewers = []string{"opencode:top"}
+	run, _ := resumeWithRoles(t, dir, changed, stopped.ID, nil)
+
+	assert.Equal(t, orchestrate.Done, run.Status)
+	require.NotNil(t, run.Final)
+	assert.Equal(t, stored.Final.Reviewers, run.Final.Reviewers,
+		"a config edit cannot drop the saved final reviewers")
+	assert.Equal(t, "final", run.Final.ReviewersFrom)
 }
 
 func TestRunResumeWithoutSettingsUsesConfig(t *testing.T) {

@@ -102,6 +102,8 @@ func TestLoadParallelFixture(t *testing.T) {
 	)
 	require.NotNil(t, view.Lanes[0].Review)
 	assert.Equal(t, "review-p2-t3-r1.md", view.Lanes[0].Review.File)
+	require.NotNil(t, view.Phases[1].Review, "a phase carries its newest verdict")
+	assert.Equal(t, "review-p2-t3-r1.md", view.Phases[1].Review.File)
 
 	second := view.Lanes[1]
 	assert.Equal(t, 2, second.Number)
@@ -138,6 +140,48 @@ func TestLoadParallelFixture(t *testing.T) {
 
 	require.Len(t, view.Phases[1].Tasks, 2)
 	assert.Equal(t, "Add the store", view.Phases[1].Tasks[0].Text)
+
+	// The saved roster has no cadence, so the run uses the config default.
+	for _, phase := range view.Phases {
+		assert.Equal(t, config.CadenceChange, phase.Cadence)
+	}
+	assert.Nil(t, view.Final, "the fixture saved no final lineup")
+}
+
+func TestLoadFinalGateAndPerPhaseCadence(t *testing.T) {
+	t.Parallel()
+	root, cfg := fixture(t)
+	store := orchestrate.NewStore(root)
+	run, err := store.Load("20261104-120000-parallel-change")
+	require.NoError(t, err)
+	run.Roster[0].Cadence = config.CadencePhase
+	run.Final = &orchestrate.FinalLineup{
+		Worker:        orchestrate.Role{Harness: "claude"},
+		Reviewers:     []orchestrate.Role{{Harness: "opencode", Tier: "top"}},
+		MaxRounds:     2,
+		ReviewersFrom: "run",
+	}
+	run.Gate = &orchestrate.GateState{Stage: orchestrate.GateStageReview}
+	require.NoError(t, store.Save(run))
+	require.NoError(t, fsx.WriteFile(
+		filepath.Join(store.Dir(run.ID), "final-review-1.md"),
+		[]byte("---\nverdict: approve\nreviewer: opencode\n---\n\n# Final review\n"),
+	))
+
+	view, err := Load(cfg, root, fixtureSlug, run.ID)
+	require.NoError(t, err)
+	assert.Equal(t, config.CadencePhase, view.Phases[1].Cadence,
+		"the roster entry overrides the run default")
+	assert.Equal(t, config.CadenceChange, view.Phases[2].Cadence,
+		"a phase with no roster cadence uses the run setting")
+
+	require.NotNil(t, view.Final)
+	assert.Equal(t, orchestrate.GateStageReview, view.Final.Stage)
+	assert.Equal(t, "run", view.Final.ReviewersFrom)
+	assert.Equal(t, []orchestrate.Role{{Harness: "opencode", Tier: "top"}}, view.Final.Reviewers)
+	require.NotNil(t, view.Final.Review)
+	assert.Equal(t, "final-review-1.md", view.Final.Review.File)
+	assert.True(t, view.Final.Review.Approved)
 }
 
 func TestLaneApprovedTaskCountsOnce(t *testing.T) {

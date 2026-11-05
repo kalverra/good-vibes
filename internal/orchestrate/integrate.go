@@ -8,6 +8,7 @@ import (
 	"strings"
 
 	"github.com/kalverra/good-vibes/internal/change"
+	"github.com/kalverra/good-vibes/internal/config"
 	"github.com/kalverra/good-vibes/internal/gate"
 	"github.com/kalverra/good-vibes/internal/harness"
 )
@@ -137,7 +138,7 @@ func (r *runner) useLastGroupLineup(group change.Group) error {
 	}
 	roles := planned.Roles(r.lane().maxRounds())
 	if roles.Equal(r.lane().lineup()) {
-		return nil
+		return r.adoptLineup(r.lane(), roles, false)
 	}
 	r.run.Roles = &roles
 	if err := r.lane().useRoles(roles); err != nil {
@@ -283,17 +284,22 @@ func (r *runner) integrateGroup(
 		}
 		r.run.Group.clearGateFailures()
 
-		verdicts, err := l.review(
-			ctx,
-			integrationTask(group),
-			0,
-			verification,
-			l.lastCheckpointBase(),
-			reviewScopeTask,
-		)
-		if err != nil {
-			l.clearTask()
-			return Usage{}, err
+		var verdicts []Verdict
+		// Under change cadence the final review covers the merged work, so the
+		// integration round skips its own reviewer turn.
+		if l.cadence() != config.CadenceChange {
+			verdicts, err = l.review(
+				ctx,
+				integrationTask(group),
+				0,
+				verification,
+				l.lastCheckpointBase(),
+				reviewScopeTask,
+			)
+			if err != nil {
+				l.clearTask()
+				return Usage{}, err
+			}
 		}
 		if len(blockers(verdicts)) > 0 {
 			l.r.report("%d integration blocker(s); sending it back", len(blockers(verdicts)))

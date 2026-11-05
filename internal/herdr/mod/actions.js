@@ -45,6 +45,12 @@ export function reviewDocument(change, run) {
   return () => openDocument(run.review.file);
 }
 
+/** The click handler that opens the newest whole-change final verdict, or null. */
+export function finalReviewDocument(change) {
+  const file = change?.run?.final?.review?.file;
+  return file ? () => openDocument(file) : null;
+}
+
 // canRun reports whether the change is designed, has never run, and waits on
 // no unfinished change. implement would refuse a waiting change anyway.
 function canRun(change, run) {

@@ -15,6 +15,7 @@ import {
 import { Feed } from "./feed.js";
 import {
   changeDocumentButtons,
+  finalReviewDocument,
   resumeButton,
   reviewDocument,
   runButton,
@@ -378,7 +379,7 @@ export default class Panel extends View {
         ),
       );
     }
-    if (run.review) {
+    if (run.review && currentCadence(change) !== "change") {
       const label =
         `review ${run.review.verdict || "unreadable"}` +
         ` · ${plural(run.review.blockers, "blocker", "blockers")}` +
@@ -427,8 +428,50 @@ export default class Panel extends View {
       }
       nodes.push(this.segmentSummary(t, change, segment, key));
     }
+    if (run?.final) nodes.push(this.finalGateCard(t, change, run.final));
     if (order.length && panelFocused(this.pane)) setAgentOrder(order);
     return nodes;
+  }
+
+  /** The whole-change gate after the last phase. */
+  finalGateCard(t, change, gate) {
+    const stage = gate.stage || "waiting";
+    const reviewers = (gate.reviewers ?? []).map((role) => {
+      const model = role.model ? `:${role.model}` : "";
+      return pill(t, `${roleLabel(role.role)} · ${role.harness}${model}`, t.muted);
+    });
+    if (gate.reviewers_from === "run" && reviewers.length) {
+      reviewers.push(pill(t, "from run", t.dim));
+    }
+    const review = gate.review
+      ? pill(
+          t,
+          `review ${gate.review.verdict || "unreadable"}` +
+            ` · ${plural(gate.review.blockers, "blocker", "blockers")}` +
+            ` · ${plural(gate.review.nits, "nit", "nits")}`,
+          reviewTone(t, gate.review.verdict),
+          finalReviewDocument(change),
+        )
+      : null;
+    return v_flex()
+      .id("good-vibes-final-gate")
+      .flex_none()
+      .p(7)
+      .gap(4)
+      .rounded(6)
+      .bg(t.background)
+      .child(
+        h_flex()
+          .gap(6)
+          .items_center()
+          .child(div().size(6).rounded(3).bg(gateTone(t, gate.stage)))
+          .child(div().flex_1().text_size(11.5).font_medium().child("Final gate"))
+          .child(div().flex_none().text_size(10).text_color(t.muted).child(stage))
+          .when(Boolean(review), (el) => el.child(review)),
+      )
+      .when(reviewers.length > 0, (el) =>
+        el.child(h_flex().gap(4).items_center().flex_wrap().children(reviewers)),
+      );
   }
 
   /** One folded run of phases in the same state. */
@@ -441,6 +484,15 @@ export default class Panel extends View {
     const mark = completed ? "✓" : "○";
     const parts = [`${mark} ${range}`, `${segment.tasks_done}/${segment.tasks_total} tasks`];
     if (completed) {
+      // Count verdicts that actually ran. A phase keeps its own newest verdict
+      // whether it ran alone or in a parallel group.
+      const reviewed = phaseEntries(change).filter(
+        (phase) =>
+          phase.number >= segment.first &&
+          phase.number <= segment.last &&
+          Boolean(phase.review),
+      ).length;
+      if (reviewed > 0) parts.push(`${reviewed} reviewed`);
       const usage = segment.usage ?? {};
       const duration = Number(usage.duration_seconds) || 0;
       const tokens = (Number(usage.input_tokens) || 0) + (Number(usage.output_tokens) || 0);
@@ -536,6 +588,13 @@ export default class Panel extends View {
     const review = lane?.review
       ? reviewPill(t, change, lane.review)
       : null;
+    // A change-cadence phase has no review of its own; the final gate covers
+    // it. The label comes from the feed, and reads "review none" when no
+    // reviewer will run at all.
+    const reviewAtEnd =
+      phase.cadence === "change" && phase.reviewLabel
+        ? pill(t, phase.reviewLabel, t.dim)
+        : null;
     return v_flex()
       .id(`good-vibes-phase-${phase.number}`)
       .flex_none()
@@ -572,6 +631,7 @@ export default class Panel extends View {
             el.child(div().flex_none().text_size(9.5).text_color(t.dim).child(telemetry)),
           )
           .when(Boolean(verify), (el) => el.child(verify))
+          .when(Boolean(reviewAtEnd), (el) => el.child(reviewAtEnd))
           .when(Boolean(review), (el) => el.child(review))
           .when(Boolean(tree), (el) => el.child(tree)),
       )
@@ -795,6 +855,9 @@ function phaseEntries(change) {
         tasksDone: Number(phase.tasks_done) || 0,
         tasksTotal: Number(phase.tasks_total) || 0,
         state: phase.state,
+        cadence: phase.cadence || "",
+        reviewLabel: phase.review_label || "",
+        review: phase.review ?? lane?.review ?? null,
         usage: phase.usage ?? lane?.usage ?? null,
         roles: (phase.roles ?? []).length ? phase.roles : (lane?.roles ?? []),
         lane,
@@ -941,6 +1004,29 @@ function roleLabel(role) {
   const reviewer = /^reviewer-(\d+)$/.exec(role ?? "");
   if (reviewer) return `Reviewer ${reviewer[1]}`;
   return role || "Agent";
+}
+
+// currentCadence is the running phase's review cadence, or empty outside a run.
+function currentCadence(change) {
+  const run = change?.run;
+  if (!run) return "";
+  const phase = (change.phases ?? []).find((entry) => entry.number === run.phase);
+  return phase?.cadence ?? "";
+}
+
+// gateTone colors the final gate's stage dot.
+function gateTone(t, stage) {
+  switch (stage) {
+    case "approved":
+      return t.done;
+    case "fix":
+      return t.blocked;
+    case "verify":
+    case "review":
+      return t.working;
+    default:
+      return t.dim;
+  }
 }
 
 function projectName(path) {

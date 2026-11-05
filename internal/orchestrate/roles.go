@@ -48,6 +48,9 @@ type Roles struct {
 	Worker    Role   `json:"worker"`
 	Reviewers []Role `json:"reviewers,omitempty"`
 	MaxRounds int    `json:"max_rounds"`
+	// Cadence is when this phase's reviewers run: "change", "phase", or
+	// "task". An empty value uses the run's default cadence.
+	Cadence string `json:"cadence,omitempty"`
 }
 
 // Equal reports whether two lineups have the same agents and round limit.
@@ -88,21 +91,45 @@ func (r Roles) Validate() error {
 		}
 		seen[reviewer.String()] = true
 	}
+	switch r.Cadence {
+	case "", config.CadenceChange, config.CadencePhase, config.CadenceTask:
+	default:
+		return fmt.Errorf(
+			"cadence must be %s, %s, or %s, got %q",
+			config.CadenceChange,
+			config.CadencePhase,
+			config.CadenceTask,
+			r.Cadence,
+		)
+	}
 	return nil
 }
+
+// Where the final gate's reviewers came from.
+const (
+	// FinalReviewersFromFinal means implement.final.reviewers set them.
+	FinalReviewersFromFinal = "final"
+	// FinalReviewersFromRun means they fell back to the run's reviewers.
+	FinalReviewersFromRun = "run"
+)
 
 // FinalRoles is the lineup and round budget for the final gate.
 type FinalRoles struct {
 	Worker    Role
 	Reviewers []Role
 	MaxRounds int
+	// ReviewersFrom is FinalReviewersFromFinal when
+	// implement.final.reviewers set the reviewers, or FinalReviewersFromRun
+	// when they fell back to the run's reviewers.
+	ReviewersFrom string
 }
 
 // ResolveFinalRoles reads the final worker, reviewers, and round budget from
 // config. An empty final worker inherits the last phase's worker, reviewers
 // inherit the final worker's harness, and a zero round budget inherits the
-// run's budget.
-func ResolveFinalRoles(cfg config.Config, last Roles) (FinalRoles, error) {
+// run's budget. When implement.final.reviewers is empty and fallback is not,
+// the gate uses the fallback reviewers and marks them as the run's.
+func ResolveFinalRoles(cfg config.Config, last Roles, fallback []Role) (FinalRoles, error) {
 	final := FinalRoles{
 		Worker:    last.Worker,
 		MaxRounds: last.MaxRounds,
@@ -138,6 +165,12 @@ func ResolveFinalRoles(cfg config.Config, last Roles) (FinalRoles, error) {
 			return FinalRoles{}, fmt.Errorf("implement.final.reviewers[%d]: %w", i, err)
 		}
 		final.Reviewers = append(final.Reviewers, reviewer)
+	}
+	if len(final.Reviewers) > 0 {
+		final.ReviewersFrom = FinalReviewersFromFinal
+	} else if len(fallback) > 0 {
+		final.Reviewers = append([]Role(nil), fallback...)
+		final.ReviewersFrom = FinalReviewersFromRun
 	}
 	seen := make(map[string]bool, len(final.Reviewers))
 	for _, reviewer := range final.Reviewers {
@@ -190,6 +223,7 @@ func ResolveRoles(cfg config.Config) (Roles, error) {
 		Worker:    worker,
 		Reviewers: reviewers,
 		MaxRounds: cfg.Implement.MaxRounds,
+		Cadence:   cfg.Implement.ReviewCadence,
 	}
 	if err := roles.Validate(); err != nil {
 		return Roles{}, err

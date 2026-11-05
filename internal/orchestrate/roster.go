@@ -3,6 +3,8 @@ package orchestrate
 import (
 	"fmt"
 	"strings"
+
+	"github.com/kalverra/good-vibes/internal/config"
 )
 
 // PhaseLineup is the worker and reviewers planned for one phase. It has no
@@ -12,6 +14,9 @@ type PhaseLineup struct {
 	PhaseName string `json:"phase_name,omitempty"`
 	Worker    Role   `json:"worker"`
 	Reviewers []Role `json:"reviewers,omitempty"`
+	// Cadence is when this phase's reviewers run. An empty value uses the
+	// run's default cadence.
+	Cadence string `json:"cadence,omitempty"`
 }
 
 // Roles converts a lineup to a Roles with the run's round budget.
@@ -20,6 +25,7 @@ func (p PhaseLineup) Roles(maxRounds int) Roles {
 		Worker:    p.Worker,
 		Reviewers: append([]Role(nil), p.Reviewers...),
 		MaxRounds: maxRounds,
+		Cadence:   p.Cadence,
 	}
 }
 
@@ -30,6 +36,7 @@ func (r Roles) ForPhase(phase int, name string) PhaseLineup {
 		PhaseName: name,
 		Worker:    r.Worker,
 		Reviewers: append([]Role(nil), r.Reviewers...),
+		Cadence:   r.Cadence,
 	}
 }
 
@@ -98,15 +105,140 @@ func ValidateLineups(maxRounds int, lineups []PhaseLineup) error {
 	return nil
 }
 
-// LineupSummary renders a lineup on one line for print and status output.
-func LineupSummary(lineup PhaseLineup) string {
+// NeedsFinalReview reports whether any phase defers its review to the end. An
+// empty roster uses the default cadence for every phase.
+func NeedsFinalReview(defaultCadence string, roster []PhaseLineup) bool {
+	if len(roster) == 0 {
+		return defaultCadence == config.CadenceChange
+	}
+	for _, lineup := range roster {
+		cadence := lineup.Cadence
+		if cadence == "" {
+			cadence = defaultCadence
+		}
+		if cadence == config.CadenceChange {
+			return true
+		}
+	}
+	return false
+}
+
+// LastLineup returns the highest-numbered phase's lineup.
+func LastLineup(lineups []PhaseLineup) (PhaseLineup, bool) {
+	var last PhaseLineup
+	found := false
+	for _, lineup := range lineups {
+		if !found || lineup.Phase > last.Phase {
+			last = lineup
+			found = true
+		}
+	}
+	return last, found
+}
+
+// FinalFallback returns the reviewers of the last phase that defers its review
+// to the end. The final gate uses them when implement.final.reviewers is unset,
+// so the agents a person picked for a change phase also review the whole
+// change. An empty roster falls back to the config's reviewers. It returns nil
+// when no phase defers its review.
+func FinalFallback(cfg config.Config, roster []PhaseLineup) ([]Role, error) {
+	if !NeedsFinalReview(cfg.Implement.ReviewCadence, roster) {
+		return nil, nil
+	}
+	if len(roster) == 0 {
+		roles, err := ResolveRoles(cfg)
+		if err != nil {
+			return nil, err
+		}
+		return roles.Reviewers, nil
+	}
+	last := 0
+	var fallback []Role
+	for _, lineup := range roster {
+		cadence := lineup.Cadence
+		if cadence == "" {
+			cadence = cfg.Implement.ReviewCadence
+		}
+		if cadence != config.CadenceChange || len(lineup.Reviewers) == 0 || lineup.Phase < last {
+			continue
+		}
+		last = lineup.Phase
+		fallback = lineup.Reviewers
+	}
+	return append([]Role(nil), fallback...), nil
+}
+
+// PlanFinal resolves the final gate from config, the roster, and the last
+// phase's lineup. The roster supplies fallback reviewers from the phases that
+// defer their review, so the gate reviews with the agents the person picked.
+// It returns nil when the gate has nothing to run: no verify, no final
+// reviewers, and no fallback.
+func PlanFinal(cfg config.Config, roster []PhaseLineup, last Roles) (*FinalLineup, error) {
+	fallback, err := FinalFallback(cfg, roster)
+	if err != nil {
+		return nil, err
+	}
+	if cfg.Implement.Final.Verify.Empty() &&
+		len(cfg.Implement.Final.Reviewers) == 0 &&
+		len(fallback) == 0 {
+		return nil, nil
+	}
+	final, err := ResolveFinalRoles(cfg, last, fallback)
+	if err != nil {
+		return nil, err
+	}
+	return &FinalLineup{
+		Worker:        final.Worker,
+		Reviewers:     append([]Role(nil), final.Reviewers...),
+		MaxRounds:     final.MaxRounds,
+		ReviewersFrom: final.ReviewersFrom,
+	}, nil
+}
+
+// CadenceLabel names when a phase's reviewers run. An empty or unknown value
+// uses the run's default, change.
+func CadenceLabel(cadence string) string {
+	switch cadence {
+	case config.CadencePhase:
+		return "review per phase"
+	case config.CadenceTask:
+		return "review per task"
+	default:
+		return "review at end"
+	}
+}
+
+// ReviewLabel names when a phase is reviewed. A change-cadence phase with no
+// reviewers and no final gate to fall back on gets no review at all.
+func ReviewLabel(cadence string, hasReviewers bool) string {
+	if (cadence == "" || cadence == config.CadenceChange) && !hasReviewers {
+		return "review none"
+	}
+	return CadenceLabel(cadence)
+}
+
+// LineupSummary renders a lineup on one line for print and status output. A
+// change-cadence phase is reviewed at the end only when the final gate has a
+// reviewer; its own reviewers do not run.
+func LineupSummary(lineup PhaseLineup, hasFinalReviewers bool) string {
 	worker := lineup.Worker.String()
+	parts := []string{"worker " + worker}
+	if lineup.Cadence == config.CadenceChange {
+		parts = append(parts, ReviewLabel(lineup.Cadence, hasFinalReviewers))
+		return strings.Join(parts, "; ")
+	}
 	if len(lineup.Reviewers) == 0 {
-		return "worker " + worker + "; reviewers none"
+		parts = append(parts, "reviewers none")
+	} else {
+		reviewers := make([]string, len(lineup.Reviewers))
+		for i, reviewer := range lineup.Reviewers {
+			reviewers[i] = reviewer.String()
+		}
+		parts = append(parts, "reviewers "+strings.Join(reviewers, ", "))
 	}
-	reviewers := make([]string, len(lineup.Reviewers))
-	for i, reviewer := range lineup.Reviewers {
-		reviewers[i] = reviewer.String()
+	switch lineup.Cadence {
+	case config.CadencePhase, config.CadenceTask:
+		parts = append(parts, CadenceLabel(lineup.Cadence))
 	}
-	return "worker " + worker + "; reviewers " + strings.Join(reviewers, ", ")
+	return strings.Join(parts, "; ")
 }

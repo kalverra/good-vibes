@@ -243,6 +243,7 @@ func TestPlanResumeGateOffWithoutVerifyOrReviewers(t *testing.T) {
 	t.Parallel()
 	run := resumeRunFixtures()
 	cfg := baseConfig(t)
+	cfg.Implement.ReviewCadence = config.CadencePhase
 	cfg.Implement.Final.Verify = config.VerifyConfig{}
 	cfg.Implement.Final.Reviewers = nil
 
@@ -250,6 +251,22 @@ func TestPlanResumeGateOffWithoutVerifyOrReviewers(t *testing.T) {
 	require.NoError(t, err)
 
 	assert.Nil(t, plan.Final)
+}
+
+func TestPlanResumeChangeCadenceFallsBackToRunReviewers(t *testing.T) {
+	t.Parallel()
+	run := resumeRunFixtures()
+	cfg := baseConfig(t)
+	cfg.Implement.ReviewCadence = config.CadenceChange
+	cfg.Implement.Final.Verify = config.VerifyConfig{}
+	cfg.Implement.Final.Reviewers = nil
+
+	plan, err := orchestrate.PlanResume(orchestrate.ResumeInput{Run: run, Config: cfg})
+	require.NoError(t, err)
+
+	require.NotNil(t, plan.Final)
+	assert.Equal(t, "run", plan.Final.ReviewersFrom)
+	assert.Equal(t, []orchestrate.Role{{Harness: "claude", Tier: "top"}}, plan.Final.Reviewers)
 }
 
 func TestPlanResumeConfigFinalWorkerOverridesInheritance(t *testing.T) {

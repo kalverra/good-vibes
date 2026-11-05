@@ -24,29 +24,121 @@ type Review struct {
 	Broken bool
 }
 
-// loadReview parses the newest reviewer verdict in the run folder.
-func loadReview(runDir string) *Review {
-	name, path := newest(runDir, func(name string) bool {
+// reviewIndex is one read of a run folder, newest first. A view asks it for
+// every phase's verdict instead of scanning the folder again per phase.
+type reviewIndex struct {
+	files []reviewFile
+}
+
+// reviewFile is one verdict-shaped file in the run folder.
+type reviewFile struct {
+	name    string
+	path    string
+	modTime time.Time
+}
+
+// newReviewIndex reads a run folder once. A missing folder is an empty index.
+func newReviewIndex(dir string) *reviewIndex {
+	entries, err := os.ReadDir(dir)
+	if err != nil {
+		return &reviewIndex{}
+	}
+	index := &reviewIndex{files: make([]reviewFile, 0, len(entries))}
+	for _, entry := range entries {
+		if entry.IsDir() || !strings.HasSuffix(entry.Name(), ".md") {
+			continue
+		}
+		info, err := entry.Info()
+		if err != nil {
+			continue
+		}
+		index.files = append(index.files, reviewFile{
+			name:    entry.Name(),
+			path:    filepath.Join(dir, entry.Name()),
+			modTime: info.ModTime(),
+		})
+	}
+	sort.Slice(index.files, func(i, j int) bool {
+		if index.files[i].modTime.Equal(index.files[j].modTime) {
+			return index.files[i].name > index.files[j].name
+		}
+		return index.files[i].modTime.After(index.files[j].modTime)
+	})
+	return index
+}
+
+// newest returns the name and path of the newest file that matches.
+func (i *reviewIndex) newest(match func(string) bool) (string, string) {
+	if i == nil {
+		return "", ""
+	}
+	for _, file := range i.files {
+		if match(file.name) {
+			return file.name, file.path
+		}
+	}
+	return "", ""
+}
+
+// review parses the newest reviewer verdict in the run folder.
+func (i *reviewIndex) review() *Review {
+	name, path := i.newest(func(name string) bool {
 		return (strings.HasPrefix(name, "review-") || strings.HasPrefix(name, "handoff-")) &&
 			strings.HasSuffix(name, ".md")
 	})
 	return parseReview(name, path)
 }
 
-// loadLaneReview parses the newest review or handoff verdict for one phase.
+// finalReview parses the newest whole-change final verdict in the run folder.
+func (i *reviewIndex) finalReview() *Review {
+	name, path := i.newest(func(name string) bool {
+		return strings.HasPrefix(name, "final-review-") && strings.HasSuffix(name, ".md")
+	})
+	return parseReview(name, path)
+}
+
+// laneReview parses the newest review or handoff verdict for one phase.
 // Review files are named review-p<phase>-t<task>-r<round>-<reviewer>.md or
 // review-p<phase>-r<round>-<reviewer>.md, and handoff reviews are named
 // handoff-p<phase>-r<round>-<reviewer>.md, so the phase prefix picks a lane's
 // own verdict out of a shared run folder.
-func loadLaneReview(runDir string, phase int) *Review {
+func (i *reviewIndex) laneReview(phase int) *Review {
 	if phase <= 0 {
 		return nil
 	}
 	reviewPrefix := fmt.Sprintf("review-p%d-", phase)
 	handoffPrefix := fmt.Sprintf("handoff-p%d-", phase)
-	name, path := newest(runDir, func(name string) bool {
+	name, path := i.newest(func(name string) bool {
 		return (strings.HasPrefix(name, reviewPrefix) || strings.HasPrefix(name, handoffPrefix)) &&
 			strings.HasSuffix(name, ".md")
+	})
+	return parseReview(name, path)
+}
+
+// phaseReview parses the newest verdict for one phase. It matches phase
+// reviews, handoff reviews, and task reviews whose global task number belongs
+// to the phase, so a sequential run can count its reviews per phase.
+func (i *reviewIndex) phaseReview(phase int, tasks []int) *Review {
+	if phase <= 0 {
+		return nil
+	}
+	prefixes := []string{
+		fmt.Sprintf("review-p%d-", phase),
+		fmt.Sprintf("handoff-p%d-", phase),
+	}
+	for _, task := range tasks {
+		prefixes = append(prefixes, fmt.Sprintf("review-t%d-", task))
+	}
+	name, path := i.newest(func(name string) bool {
+		if !strings.HasSuffix(name, ".md") {
+			return false
+		}
+		for _, prefix := range prefixes {
+			if strings.HasPrefix(name, prefix) {
+				return true
+			}
+		}
+		return false
 	})
 	return parseReview(name, path)
 }
@@ -77,43 +169,4 @@ func verdictWord(verdict orchestrate.Verdict) string {
 		return "approve"
 	}
 	return "changes"
-}
-
-// newest returns the name and path of the newest file in dir that matches. It
-// walks only the top level; a missing folder has no files.
-func newest(dir string, match func(string) bool) (string, string) {
-	entries, err := os.ReadDir(dir)
-	if err != nil {
-		return "", ""
-	}
-	type candidate struct {
-		name    string
-		path    string
-		modTime time.Time
-	}
-	var found []candidate
-	for _, entry := range entries {
-		if entry.IsDir() || !match(entry.Name()) {
-			continue
-		}
-		info, err := entry.Info()
-		if err != nil {
-			continue
-		}
-		found = append(found, candidate{
-			name:    entry.Name(),
-			path:    filepath.Join(dir, entry.Name()),
-			modTime: info.ModTime(),
-		})
-	}
-	if len(found) == 0 {
-		return "", ""
-	}
-	sort.Slice(found, func(i, j int) bool {
-		if found[i].modTime.Equal(found[j].modTime) {
-			return found[i].name > found[j].name
-		}
-		return found[i].modTime.After(found[j].modTime)
-	})
-	return found[0].name, found[0].path
 }

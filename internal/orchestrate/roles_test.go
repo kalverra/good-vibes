@@ -35,6 +35,7 @@ func TestResolveRolesDefaults(t *testing.T) {
 	assert.Equal(t, orchestrate.Role{Harness: "claude", Tier: "mid"}, roles.Worker)
 	assert.Equal(t, []orchestrate.Role{{Harness: "claude", Tier: "top"}}, roles.Reviewers)
 	assert.Equal(t, 2, roles.MaxRounds)
+	assert.Equal(t, config.CadenceChange, roles.Cadence, "the run setting is the default cadence")
 }
 
 func TestResolveRolesFromConfig(t *testing.T) {
@@ -130,7 +131,7 @@ func TestResolveFinalRolesInheritsLastPhase(t *testing.T) {
 		MaxRounds: 4,
 	}
 
-	final, err := orchestrate.ResolveFinalRoles(cfg, last)
+	final, err := orchestrate.ResolveFinalRoles(cfg, last, nil)
 	require.NoError(t, err)
 	assert.Equal(t, last.Worker, final.Worker)
 	assert.Equal(t, 4, final.MaxRounds)
@@ -147,7 +148,7 @@ func TestResolveFinalRolesFromConfig(t *testing.T) {
 		MaxRounds: 4,
 	}
 
-	final, err := orchestrate.ResolveFinalRoles(cfg, last)
+	final, err := orchestrate.ResolveFinalRoles(cfg, last, nil)
 	require.NoError(t, err)
 	assert.Equal(t, orchestrate.Role{Harness: "claude", Model: "claude-opus-4-1"}, final.Worker)
 	assert.Equal(t, []orchestrate.Role{
@@ -155,6 +156,39 @@ func TestResolveFinalRolesFromConfig(t *testing.T) {
 		{Harness: "agy"},
 	}, final.Reviewers)
 	assert.Equal(t, 3, final.MaxRounds)
+}
+
+func TestResolveFinalRolesFallsBackToRunReviewers(t *testing.T) {
+	t.Parallel()
+	cfg := baseConfig(t)
+	cfg.Implement.Final.Reviewers = nil
+	last := orchestrate.Roles{
+		Worker:    orchestrate.Role{Harness: "claude"},
+		MaxRounds: 2,
+	}
+	fallback := []orchestrate.Role{{Harness: "opencode", Tier: "top"}}
+
+	final, err := orchestrate.ResolveFinalRoles(cfg, last, fallback)
+	require.NoError(t, err)
+	assert.Equal(t, fallback, final.Reviewers)
+	assert.Equal(t, "run", final.ReviewersFrom)
+}
+
+func TestResolveFinalRolesConfigReviewersWinOverFallback(t *testing.T) {
+	t.Parallel()
+	cfg := baseConfig(t)
+	cfg.Implement.Final.Reviewers = []string{"opencode:mid"}
+	last := orchestrate.Roles{
+		Worker:    orchestrate.Role{Harness: "claude"},
+		MaxRounds: 2,
+	}
+
+	final, err := orchestrate.ResolveFinalRoles(
+		cfg, last, []orchestrate.Role{{Harness: "opencode", Tier: "top"}},
+	)
+	require.NoError(t, err)
+	assert.Equal(t, []orchestrate.Role{{Harness: "opencode", Tier: "mid"}}, final.Reviewers)
+	assert.Equal(t, "final", final.ReviewersFrom)
 }
 
 func TestResolveFinalRolesReviewersInheritWorkerHarness(t *testing.T) {
@@ -165,7 +199,7 @@ func TestResolveFinalRolesReviewersInheritWorkerHarness(t *testing.T) {
 	final, err := orchestrate.ResolveFinalRoles(cfg, orchestrate.Roles{
 		Worker:    orchestrate.Role{Harness: "opencode", Tier: "top"},
 		MaxRounds: 2,
-	})
+	}, nil)
 	require.NoError(t, err)
 	assert.Equal(t, []orchestrate.Role{
 		{Harness: "opencode", Tier: "top"},
@@ -181,7 +215,7 @@ func TestResolveFinalRolesErrors(t *testing.T) {
 		cfg.DefaultHarness = ""
 		cfg.Implement.Final.Worker = "top"
 
-		_, err := orchestrate.ResolveFinalRoles(cfg, orchestrate.Roles{})
+		_, err := orchestrate.ResolveFinalRoles(cfg, orchestrate.Roles{}, nil)
 		require.Error(t, err)
 		assert.Contains(t, err.Error(), "implement.final.worker")
 		assert.Contains(t, err.Error(), "no harness")
@@ -194,7 +228,7 @@ func TestResolveFinalRolesErrors(t *testing.T) {
 
 		_, err := orchestrate.ResolveFinalRoles(cfg, orchestrate.Roles{
 			Worker: orchestrate.Role{Harness: "claude"},
-		})
+		}, nil)
 		require.Error(t, err)
 		assert.Contains(t, err.Error(), "implement.final.max_rounds")
 	})
@@ -207,7 +241,7 @@ func TestResolveFinalRolesErrors(t *testing.T) {
 		_, err := orchestrate.ResolveFinalRoles(cfg, orchestrate.Roles{
 			Worker:    orchestrate.Role{Harness: "claude"},
 			MaxRounds: 2,
-		})
+		}, nil)
 		require.Error(t, err)
 		assert.Contains(t, err.Error(), "implement.final.reviewers has two reviewers")
 	})

@@ -64,6 +64,10 @@ func Render(view *runview.View, tail Tail, width int, color bool) string {
 		round += fmt.Sprintf("  verify %d/%d", run.VerifyFails, view.Position.MaxVerifyFails)
 	}
 	line(&b, width, "round", round)
+	if phase := currentPhase(view); phase != nil && phase.Cadence != "" {
+		hasReviewers := view.Final != nil && len(view.Final.Reviewers) > 0
+		line(&b, width, "cadence", orchestrate.ReviewLabel(phase.Cadence, hasReviewers))
+	}
 	if run.Verify != "" {
 		verifyStyle := styleGreen
 		if strings.HasPrefix(run.Verify, "failed") {
@@ -86,9 +90,55 @@ func Render(view *runview.View, tail Tail, width int, color bool) string {
 		linePaint(&b, width, "blocked", view.Pending+" needs you; answer it, then resume", styleYellow, color)
 	}
 	renderReview(&b, view.Review, width, color)
+	renderFinalGate(&b, view.Final, width, color)
 	renderNits(&b, run.Nits, width, color)
 	renderTail(&b, tail, width, color)
 	return b.String()
+}
+
+// currentPhase returns the phase the run is working, or nil.
+func currentPhase(view *runview.View) *runview.Phase {
+	if view == nil || view.Run == nil {
+		return nil
+	}
+	number := view.Position.Phase
+	if number == 0 {
+		number = view.Run.Phase
+	}
+	for i := range view.Phases {
+		if view.Phases[i].Number == number {
+			return &view.Phases[i]
+		}
+	}
+	return nil
+}
+
+// renderFinalGate draws the whole-change gate and its newest verdict.
+func renderFinalGate(b *strings.Builder, gate *runview.FinalGate, width int, color bool) {
+	if gate == nil {
+		return
+	}
+	b.WriteByte('\n')
+	b.WriteString(paint(color, styleDim, "final gate"))
+	b.WriteByte('\n')
+	stage := gate.Stage
+	if stage == "" {
+		stage = "not started"
+	}
+	line(b, width, "stage", stage)
+	reviewers := make([]string, len(gate.Reviewers))
+	for i, reviewer := range gate.Reviewers {
+		reviewers[i] = reviewer.String()
+	}
+	value := strings.Join(reviewers, ", ")
+	if value == "" {
+		value = "none"
+	}
+	if gate.ReviewersFrom == orchestrate.FinalReviewersFromRun {
+		value += " (from run)"
+	}
+	line(b, width, "reviewers", value)
+	renderVerdict(b, "final verdict", gate.Review, width, color)
 }
 
 // renderLanes draws one row per lane still working.
@@ -121,13 +171,26 @@ func renderLanes(b *strings.Builder, lanes []runview.Lane, width int, color bool
 	}
 }
 
-// renderReview draws the newest verdict.
+// renderReview draws the newest phase or task verdict.
 func renderReview(b *strings.Builder, review *runview.Review, width int, color bool) {
 	if review == nil {
 		return
 	}
 	b.WriteByte('\n')
-	line(b, width, "review", review.File)
+	renderVerdictBody(b, "review", review, width, color)
+}
+
+// renderVerdict draws a labeled verdict without a leading blank line.
+func renderVerdict(b *strings.Builder, label string, review *runview.Review, width int, color bool) {
+	if review == nil {
+		return
+	}
+	renderVerdictBody(b, label, review, width, color)
+}
+
+// renderVerdictBody writes one review file, verdict, and findings.
+func renderVerdictBody(b *strings.Builder, label string, review *runview.Review, width int, color bool) {
+	line(b, width, label, review.File)
 	if review.Broken {
 		linePaint(b, width, "verdict", "unreadable", styleYellow, color)
 		return

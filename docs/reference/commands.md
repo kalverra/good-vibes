@@ -195,17 +195,21 @@ marks the change `implementing`; canceling changes nothing. `--print` writes the
 
 With `--style orchestrated`, or with a profile, the start screen opens an orchestrated run: a worktree, a worker,
 verify, and reviewers under the configured review cadence. It lists every phase the run will cover and the lineup each
-will use. `tab` moves between phases, `A` copies the selected lineup to every phase, and `enter` edits the selected
-phase. Confirming saves the roster with the run, so phase boundaries use it without stopping for a person.
-`--pick-phases` asks at each boundary instead. `--profile` selects a saved set of run settings, and `--max-rounds`
-overrides the round limit for one run. `--teams` sets how many phases of a parallel group run at once for one run. The
-start screen shows a Teams section whenever the design has a parallel group; for an orchestrated run, `+` (or `=`) and
-`-` change the count there, and a single session explains that parallel phases need one. `--worker` and `--reviewer`
-take `harness`, `harness:tier`, or `harness@model` and prefill every phase; either flag also removes the single-session
-option, and `--no-reviewers` runs verify only. Agent flags, `--profile`, `--max-rounds`, and `--teams` imply an
-orchestrated run, so combining them with `--style session` is an error. `--no-pick` skips the start screen and the
-per-phase pickers. `--print` resolves the run settings and prints the roles, roster, UI, rounds, team count when the
-design has a parallel group, and next task without creating one. `--resume` continues the newest stopped run;
+will use. `tab` moves between phases, `c` cycles the selected phase's review cadence, `A` copies the selected worker,
+reviewers, and cadence to every phase, and `enter` edits the selected phase. A change-cadence phase shows only its
+worker and reads `review at end`; its reviewers stay saved and come back when the phase returns to `phase` or `task`.
+With no reviewer anywhere and no final gate, the row reads `review none`. Confirming saves the roster with the run, so
+phase boundaries use it without stopping for a person. `--pick-phases` asks at each boundary instead. `--profile`
+selects a saved set of run settings, and `--max-rounds` overrides the round limit for one run. `--teams` sets how many
+phases of a parallel group run at once for one run. The start screen shows a Teams section whenever the design has a
+parallel group; for an orchestrated run, `+` (or `=`) and `-` change the count there, and a single session explains that
+parallel phases need one. `--worker` and `--reviewer` take `harness`, `harness:tier`, or `harness@model` and prefill
+every phase; either flag also removes the single-session option, and `--no-reviewers` runs verify only and clears the
+final reviewers too. Agent flags, `--profile`, `--max-rounds`, and `--teams` imply an orchestrated run, so combining
+them with `--style session` is an error. `--no-pick` skips the start screen and the per-phase pickers. `--print`
+resolves the run settings and prints the roles, roster with each phase's cadence, the final gate and where its reviewers
+came from, UI, rounds, team count when the design has a parallel group, and next task without creating one. When neither
+the run nor the final gate has a reviewer it prints `review none`. `--resume` continues the newest stopped run;
 `--run <id>` continues the run with that id. A resume opens the same start screen with the run's plan, position, stop
 reason, and saved roster. The binary computes that plan once, so the screen and the run use the same worker, reviewers,
 team count, and final lineup. It keeps the saved agents and settings; a saved worker with no harness falls back to

@@ -51,9 +51,9 @@ max_rounds = 2
 permissions = "edit"
 # task keeps reviewer sessions for one task; phase keeps them for a whole phase.
 reviewer_session = "task"
-# phase reviews once at the end of each phase against the full phase diff;
-# task reviews after every task.
-review_cadence = "phase"
+# change reviews once after the last phase against the whole change diff;
+# phase reviews at each phase boundary; task reviews after every task.
+review_cadence = "change"
 # How many phases of a parallel group run at once. One runs them in order in the
 # run worktree.
 teams = 1

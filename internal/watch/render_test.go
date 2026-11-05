@@ -136,6 +136,30 @@ func TestRenderDone(t *testing.T) {
 	assert.NotContains(t, frame, "blocked")
 }
 
+func TestRenderChangeCadenceAndFinalGate(t *testing.T) {
+	t.Parallel()
+	view := testView()
+	view.Phases[0].Cadence = "change"
+	view.Final = &runview.FinalGate{
+		Stage:         "review",
+		Reviewers:     []orchestrate.Role{{Harness: "opencode", Tier: "top"}},
+		ReviewersFrom: "run",
+		Review: &runview.Review{
+			File:     "final-review-1.md",
+			Reviewer: "opencode:top",
+			Approved: true,
+		},
+	}
+
+	frame := Render(view, testTail(), 100, false)
+	assert.Contains(t, frame, "cadence   review at end")
+	assert.Contains(t, frame, "final gate")
+	assert.Contains(t, frame, "stage     review")
+	assert.Contains(t, frame, "reviewers opencode:top (from run)")
+	assert.Contains(t, frame, "final verdict final-review-1.md")
+	assert.Contains(t, frame, "approved  by opencode:top")
+}
+
 func TestRenderBrokenReview(t *testing.T) {
 	t.Parallel()
 	view := testView()

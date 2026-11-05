@@ -402,14 +402,23 @@ func (l *lane) phaseStartBase(phase int) string {
 	return base
 }
 
+// cadence is the current phase's review cadence. A lineup saved before
+// per-phase cadence has none and uses the run setting.
+func (l *lane) cadence() string {
+	if c := l.lineup().Cadence; c != "" {
+		return c
+	}
+	return l.r.opts.Config.Implement.ReviewCadence
+}
+
 // reviewsPerTask reports whether every task gets its own reviewer turn.
 func (l *lane) reviewsPerTask() bool {
-	return l.r.opts.Config.Implement.ReviewCadence != reviewScopePhase
+	return l.cadence() == config.CadenceTask
 }
 
 // reviewsPhase reports whether reviewers check the whole phase once.
 func (l *lane) reviewsPhase() bool {
-	return l.r.opts.Config.Implement.ReviewCadence == reviewScopePhase
+	return l.cadence() == config.CadencePhase
 }
 
 // task runs one task through worker, verify, review, and approval.
@@ -846,6 +855,11 @@ func (l *lane) shouldReviewHandoff() bool {
 	if len(l.reviewerAdapters()) == 0 {
 		return false
 	}
+	// Under change cadence no reviewer saw the phase, so there is nothing for
+	// a reviewer session to carry into the handoff.
+	if l.cadence() == config.CadenceChange {
+		return false
+	}
 	return l.r.opts.Config.Implement.ReviewerSession != "task"
 }
 
@@ -1235,6 +1249,7 @@ func (l *lane) resolveRoles(
 ) error {
 	if l.adapterKey == key && sameAgents(roles, l.roles) {
 		l.roles.MaxRounds = roles.MaxRounds
+		l.roles.Cadence = roles.Cadence
 		return nil
 	}
 	if !sameAgents(roles, l.roles) {
@@ -1770,7 +1785,7 @@ func (l *lane) runReviewers(ctx context.Context, turns []reviewerTurn) ([]Verdic
 // review cadence has one review per phase, so it always keeps one conversation
 // per phase.
 func (l *lane) reviewerSessionKey(index int) string {
-	if l.r.opts.Config.Implement.ReviewCadence == reviewScopePhase {
+	if l.cadence() == config.CadencePhase {
 		return fmt.Sprintf("reviewer-%d-p%d", index+1, l.cur().Phase)
 	}
 	if l.r.opts.Config.Implement.ReviewerSession == "task" {
@@ -1782,7 +1797,7 @@ func (l *lane) reviewerSessionKey(index int) string {
 // clearTaskReviewerSessions drops task-scoped reviewer conversations once the
 // task is approved, so state.json holds only active sessions.
 func (l *lane) clearTaskReviewerSessions() {
-	if l.r.opts.Config.Implement.ReviewCadence == reviewScopePhase {
+	if l.cadence() == config.CadencePhase {
 		return
 	}
 	if l.r.opts.Config.Implement.ReviewerSession != "task" {

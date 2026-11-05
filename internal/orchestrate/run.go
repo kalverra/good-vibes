@@ -551,9 +551,8 @@ func (r *runner) clearHerdrSessions() {
 }
 
 // resolveFinalLineup saves the final gate's worker and round budget. A new run
-// resolves them from config and the last phase's lineup; a resume keeps what
-// the plan already put on the run. An empty final worker inherits the last
-// phase's worker.
+// plans them from config and the roster; a resume keeps what the plan already
+// put on the run. An empty final worker inherits the last phase's worker.
 func (r *runner) resolveFinalLineup(todo *change.Todo, resume bool) error {
 	if resume {
 		return nil
@@ -567,15 +566,11 @@ func (r *runner) resolveFinalLineup(todo *change.Todo, resume bool) error {
 			last = planned.Roles(r.lane().maxRounds())
 		}
 	}
-	final, err := ResolveFinalRoles(r.opts.Config, last)
+	final, err := PlanFinal(r.opts.Config, r.run.Roster, last)
 	if err != nil {
 		return err
 	}
-	r.run.Final = &FinalLineup{
-		Worker:    final.Worker,
-		Reviewers: final.Reviewers,
-		MaxRounds: final.MaxRounds,
-	}
+	r.run.Final = final
 	return nil
 }
 
@@ -613,6 +608,11 @@ func (r *runner) applyRunRoles() error {
 			// An unchanged lineup keeps the saved budget and conversations.
 			if saved.MaxRounds < 1 {
 				saved.MaxRounds = planRoles.MaxRounds
+			}
+			// The roster owns each phase's cadence, so a resume uses it even
+			// when the agents are unchanged.
+			if planRoles.Cadence != "" {
+				saved.Cadence = planRoles.Cadence
 			}
 			if err := saved.Validate(); err != nil {
 				return fmt.Errorf("saved run roles: %w", err)
@@ -695,10 +695,7 @@ func (r *runner) applyRoles(phase int, roles Roles) error {
 	}
 	changed := r.storeLineup(phase, roles)
 	if roles.Equal(l.lineup()) {
-		if changed {
-			return r.save()
-		}
-		return nil
+		return r.adoptLineup(l, roles, changed)
 	}
 	r.run.Roles = &roles
 	if err := l.useRoles(roles); err != nil {
@@ -712,6 +709,20 @@ func (r *runner) applyRoles(phase int, roles Roles) error {
 		event.Detail = "agents changed"
 	})
 	return nil
+}
+
+// adoptLineup applies a lineup whose agents are unchanged. It keeps the running
+// adapters and saves only when the cadence or the roster changed.
+func (r *runner) adoptLineup(l *lane, roles Roles, rosterChanged bool) error {
+	cadenceChanged := roles.Cadence != l.lineup().Cadence
+	if err := l.useRoles(roles); err != nil {
+		return err
+	}
+	if !cadenceChanged && !rosterChanged {
+		return nil
+	}
+	r.run.Roles = &roles
+	return r.save()
 }
 
 // runnerReport describes where the Herdr runner puts the worker and reviewers.

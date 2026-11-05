@@ -1,13 +1,9 @@
 ---
-slug: change-review-cadence
-status: designed
-created: "2026-11-04"
-accepted_by:
-    - Adam
-accepted_at: "2026-11-04T22:02:08Z"
-depends_on:
-    - lane-ownership
-    - tui-run-view
+id: adr-change-review-cadence
+title: Review once per change by default
+type: decision
+summary: Add a third value to `review_cadence`, `change`, and make it the default.
+last_verified: "2026-11-04"
 ---
 
 # Review once per change by default
@@ -90,3 +86,53 @@ reviewers run.
 The cost is later feedback. A blocker found in the final review can mean rework across several phases, and a
 whole-change diff is harder to review than one phase. Per-phase cadence is the escape hatch for a phase where that risk
 is too high.
+
+## Consequences
+
+The default run now keeps the fast loop: worker, verify, approve, handoff, and one final review of the whole change. A
+run no longer pays for a phase reviewer pass that mostly repeats the final one. A phase that needs early feedback can
+still opt into `phase` or `task` cadence in the roster, and only that phase pays for the extra reviews.
+
+The cost is later feedback. A blocker in the final review can mean rework across several phases, and the reviewer reads
+a whole-change diff instead of one phase. Large changes above the inline limit fall back to the diff stat and file, so
+the review can be shallower. The final gate's own fix budget is the stop point when that rework runs long.
+
+The final review is now the safe default. When any phase uses change cadence, the gate runs even with no
+`implement.final.reviewers`, using the reviewers of the last `change` phase and saying so in the start screen,
+`--print`, and `status`. `--no-reviewers` remains the single switch that turns every reviewer off.
+
+## Alternatives considered
+
+**Keep `phase` as the default and make the final gate optional.** Rejected because the common case still pays for two
+passes, and a warning on an unattended run is easy to miss. The fallback reviewers make the safe outcome automatic.
+
+**Drop phase and task review entirely.** Rejected because early review is useful for a risky phase. Catching a design
+problem before later phases build on it saves more than the review costs.
+
+**Make `change` a run-wide setting only.** Rejected because it forces one choice on every phase. The roster already sets
+each phase's agents, so cadence follows the same per-phase path. A phase set to `phase` or `task` is reviewed on that
+schedule and again in the final review.
+
+**Review handoffs under change cadence.** Rejected because no reviewer saw the phase. The handoff check would become a
+cold read of every phase's diff, which is the final review's job.
+
+## Implementation notes
+
+- `Roles.Equal` still compares only agents and rounds, as designed. A cadence-only roster change therefore goes through
+  one `adoptLineup` helper, used by `applyRoles` and `useLastGroupLineup`, so an unchanged lineup keeps its reviewer
+  conversations and the same save path handles every cadence update. Resume handling does the same through
+  `applyRunRoles`.
+- `FinalRoles` needed `ReviewersFrom` in addition to `FinalLineup`, so the existing conversion between them keeps the
+  source marker. The start screen needed a per-style `FinalPlan`, because a gate that is off by config must still appear
+  when a phase moves to change cadence, and its reviewers must follow the roster.
+- A run saved before per-phase cadence has no lineup cadence. It resumes with its saved `RunSettings.ReviewCadence`; a
+  run from before that setting existed resumes under the new `change` default. That is visible in the resume preview.
+- The Herdr panel is JavaScript and has no test harness in this repository. Its changes were checked with
+  `node --check`; the Go feed tests cover the fields it reads.
+
+## Follow-ups
+
+- Add a JavaScript test harness for the Herdr panel so the change-cadence chip, the dropped telemetry pill, and the
+  Final gate card have direct coverage.
+- Decide whether a whole-change diff above the inline limit should split the final review by phase or by file group when
+  final verdicts come back shallow.

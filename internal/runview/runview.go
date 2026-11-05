@@ -49,8 +49,10 @@ type View struct {
 	// Pending is the role whose turn is blocked, qualified with -p<n> for a
 	// lane.
 	Pending string
-	// Review is the newest verdict in the run folder.
+	// Review is the newest phase or task verdict in the run folder.
 	Review *Review
+	// Final is the final gate when the run saved a final lineup.
+	Final *FinalGate
 	// Usage is the run's active time, spend, and tokens.
 	Usage orchestrate.Usage
 	// InFlight is the run cursor's open usage window.
@@ -82,6 +84,21 @@ type Phase struct {
 	Usage orchestrate.Usage
 	// Lane is set when the phase runs as a lane in the current group.
 	Lane *Lane
+	// Cadence is when this phase's reviewers run: change, phase, or task.
+	Cadence string
+	// Review is the newest phase, task, or handoff verdict for this phase.
+	Review *Review
+}
+
+// FinalGate is the whole-change review after the last phase.
+type FinalGate struct {
+	// Stage is empty until the gate starts, then verify, fix, review, or
+	// approved.
+	Stage         string
+	Reviewers     []orchestrate.Role
+	ReviewersFrom string
+	// Review is the newest final-review-<n>.md verdict.
+	Review *Review
 }
 
 // Task is one task in a phase.
@@ -187,16 +204,19 @@ func Load(cfg config.Config, project, slug, runID string) (*View, error) {
 	if main != nil && shown != nil {
 		view.InRun = shown.Dir != main.Dir
 	}
+	var reviews *reviewIndex
 	if run != nil {
+		reviews = newReviewIndex(runs.Dir(run.ID))
 		view.Usage = run.Usage(orchestrate.RunScope())
 		if run.InFlight != nil {
 			view.InFlight = *run.InFlight
 		}
 		view.Pending = pendingRole(run)
-		view.Review = loadReview(runs.Dir(run.ID))
+		view.Review = reviews.review()
+		view.Final = finalGateOf(cfg, run, reviews)
 	}
 	view.Position = positionOf(cfg, run, shown)
-	view.fill(cfg, runs, shown)
+	view.fill(cfg, shown, reviews)
 	return view, nil
 }
 
@@ -223,7 +243,7 @@ func ChangeCopy(cfg config.Config, main *change.Change, run *orchestrate.Run) *c
 }
 
 // fill reads the design copy and the run's lanes into the view.
-func (v *View) fill(cfg config.Config, runs *orchestrate.Store, shown *change.Change) {
+func (v *View) fill(cfg config.Config, shown *change.Change, reviews *reviewIndex) {
 	todo, err := loadTodo(shown)
 	if err != nil {
 		v.Problem = err.Error()
@@ -243,8 +263,10 @@ func (v *View) fill(cfg config.Config, runs *orchestrate.Store, shown *change.Ch
 			Name:   phase.Name,
 			Tasks:  make([]Task, 0, len(phase.Tasks)),
 		}
+		taskNumbers := make([]int, 0, len(phase.Tasks))
 		for _, task := range phase.Tasks {
 			global++
+			taskNumbers = append(taskNumbers, global)
 			_, laneDone := approved[global]
 			done := task.Done || laneDone
 			entry.Tasks = append(entry.Tasks, Task{
@@ -259,24 +281,33 @@ func (v *View) fill(cfg config.Config, runs *orchestrate.Store, shown *change.Ch
 		}
 		entry.TasksTotal = len(phase.Tasks)
 		entry.Usage = v.usage(orchestrate.PhaseScope(phase.Number))
+		entry.Cadence = cadenceFor(cfg, v.Run, phase.Number)
+		if v.Run != nil {
+			entry.Review = reviews.phaseReview(phase.Number, taskNumbers)
+		}
 		v.Phases = append(v.Phases, entry)
 		v.TasksDone += entry.TasksDone
 		v.TasksTotal += entry.TasksTotal
 	}
 
-	v.Lanes = v.buildLanes(cfg, runs, todo)
+	v.Lanes = v.buildLanes(cfg, todo, reviews)
 	// Add a phase that only a lane names, so a design edited mid-run still
 	// shows the lane's saved position.
 	for _, lane := range v.Lanes {
 		if hasPhase(v.Phases, lane.Phase) {
 			continue
 		}
-		v.Phases = append(v.Phases, Phase{
-			Number: lane.Phase,
-			Name:   lane.PhaseName,
-			Tasks:  []Task{},
-			Usage:  v.usage(orchestrate.PhaseScope(lane.Phase)),
-		})
+		entry := Phase{
+			Number:  lane.Phase,
+			Name:    lane.PhaseName,
+			Tasks:   []Task{},
+			Usage:   v.usage(orchestrate.PhaseScope(lane.Phase)),
+			Cadence: cadenceFor(cfg, v.Run, lane.Phase),
+		}
+		if v.Run != nil {
+			entry.Review = reviews.phaseReview(lane.Phase, nil)
+		}
+		v.Phases = append(v.Phases, entry)
 	}
 	sort.SliceStable(v.Phases, func(i, j int) bool { return v.Phases[i].Number < v.Phases[j].Number })
 
@@ -294,7 +325,7 @@ func (v *View) fill(cfg config.Config, runs *orchestrate.Store, shown *change.Ch
 
 // buildLanes joins a group's saved lanes with the design copy and the run's
 // usage. It returns an empty slice outside a group.
-func (v *View) buildLanes(cfg config.Config, runs *orchestrate.Store, todo *change.Todo) []Lane {
+func (v *View) buildLanes(cfg config.Config, todo *change.Todo, reviews *reviewIndex) []Lane {
 	lanes := make([]Lane, 0)
 	if v.Run == nil || v.Run.Group == nil {
 		return lanes
@@ -338,7 +369,7 @@ func (v *View) buildLanes(cfg config.Config, runs *orchestrate.Store, todo *chan
 			lane.Worktree = saved.Worktree
 		}
 		if v.Run != nil {
-			lane.Review = loadLaneReview(runs.Dir(v.Run.ID), saved.Phase)
+			lane.Review = reviews.laneReview(saved.Phase)
 		}
 		lanes = append(lanes, lane)
 	}
@@ -473,6 +504,41 @@ func positionOf(cfg config.Config, run *orchestrate.Run, shown *change.Change) P
 		break
 	}
 	return position
+}
+
+// cadenceFor returns a phase's review cadence. A saved roster entry wins, then
+// the run's saved setting, then current config.
+func cadenceFor(cfg config.Config, run *orchestrate.Run, phase int) string {
+	if run != nil {
+		if lineup, ok := orchestrate.FindLineup(run.Roster, phase); ok && lineup.Cadence != "" {
+			return lineup.Cadence
+		}
+		if run.Settings.ReviewCadence != "" {
+			return run.Settings.ReviewCadence
+		}
+	}
+	return cfg.Implement.ReviewCadence
+}
+
+// finalGateOf builds the final gate view. A run with no saved final lineup, or
+// one whose gate has no verify and no reviewers, has no gate.
+func finalGateOf(cfg config.Config, run *orchestrate.Run, reviews *reviewIndex) *FinalGate {
+	if run == nil || run.Final == nil {
+		return nil
+	}
+	if len(run.Final.Reviewers) == 0 && run.Settings.FinalVerify.Empty() &&
+		cfg.Implement.Final.Verify.Empty() && run.Gate == nil {
+		return nil
+	}
+	gate := &FinalGate{
+		Reviewers:     append([]orchestrate.Role(nil), run.Final.Reviewers...),
+		ReviewersFrom: run.Final.ReviewersFrom,
+		Review:        reviews.finalReview(),
+	}
+	if run.Gate != nil {
+		gate.Stage = run.Gate.Stage
+	}
+	return gate
 }
 
 // maxRoundsFor returns the round budget the run started with.
