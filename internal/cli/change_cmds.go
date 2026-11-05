@@ -301,7 +301,7 @@ func (c *command) printStatusTable(cfg config.Config, dir string, changes []*cha
 	writef(w, "SLUG\tSTATUS\tEFFORT\tTASKS\tTITLE\n")
 	dependencies := dependenciesIn(cfg, dir)
 	for _, ch := range changes {
-		view := loadView(cfg, dir, ch.Slug)
+		view := loadView(cfg, dir, ch.Slug, "")
 		display := view.Change
 		if display == nil {
 			display = ch
@@ -344,10 +344,11 @@ func currentRun(view *runview.View) *orchestrate.Run {
 	return view.Run
 }
 
-// loadView reads a change's run view. A change whose run cannot be read keeps
-// its main copy and no run, so one bad run does not hide the rest of the table.
-func loadView(cfg config.Config, dir, slug string) *runview.View {
-	view, err := runview.Load(cfg, dir, slug, "")
+// loadView reads a change's run view. An empty runID uses the newest run. A
+// change whose run cannot be read keeps its main copy and no run, so one bad
+// run does not hide the rest of the table.
+func loadView(cfg config.Config, dir, slug, runID string) *runview.View {
+	view, err := runview.Load(cfg, dir, slug, runID)
 	if err != nil {
 		return &runview.View{Slug: slug}
 	}
@@ -379,7 +380,7 @@ func taskProgress(view *runview.View, ch *change.Change) string {
 
 // printStatus prints the detail of one change.
 func (c *command) printStatus(cfg config.Config, ch *change.Change, dir string) error {
-	view := loadView(cfg, dir, ch.Slug)
+	view := loadView(cfg, dir, ch.Slug, "")
 	display := view.Change
 	if display == nil {
 		display = ch

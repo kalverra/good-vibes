@@ -1131,7 +1131,7 @@ func (c *command) printRunPlan(
 		}
 		writef(c.app.Stdout, "resume %s: %s on %s, phase %d task %d round %d\n",
 			run.ID, run.Profile, run.Branch, run.Phase, run.Task, run.Round)
-		view := loadView(cfg, dir, slug)
+		view := loadView(cfg, dir, slug, run.ID)
 		if view.Effort != "" {
 			if run.Profile != "" {
 				writef(c.app.Stdout, "effort %s → profile %s\n", view.Effort, run.Profile)

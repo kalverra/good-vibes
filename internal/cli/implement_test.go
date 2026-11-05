@@ -1707,6 +1707,76 @@ func TestImplementPrintNamedRun(t *testing.T) {
 	assert.Contains(t, err.Error(), older.ID)
 }
 
+func TestImplementPrintNamedRunUsesThatRunsEffort(t *testing.T) {
+	t.Parallel()
+	h := newHarness(t)
+	h.mustRun("init")
+	h.designedChange()
+
+	store := orchestrate.NewStore(h.dir)
+	older, err := store.New("rate-limit-api", "quick", fixedNow)
+	require.NoError(t, err)
+	older.Status = orchestrate.Stopped
+	older.Worktree = h.path(".good-vibes", "worktrees", "rate-limit-easy")
+	older.Phase, older.Task, older.Round = 1, 1, 1
+	older.Roles = &orchestrate.Roles{
+		Worker:    orchestrate.Role{Harness: "claude", Model: "easy-worker"},
+		MaxRounds: 2,
+	}
+	older.Roster = []orchestrate.PhaseLineup{{
+		Phase:     1,
+		PhaseName: "Phase 1: Storage",
+		Worker:    orchestrate.Role{Harness: "claude", Model: "easy-worker"},
+		Cadence:   config.CadenceChange,
+	}}
+	writeRunChangeCopy(t, h, older.Worktree, designRated("easy (a small storage change)"))
+	require.NoError(t, store.Save(older))
+
+	newer, err := store.New("rate-limit-api", "careful", fixedNow.Add(time.Minute))
+	require.NoError(t, err)
+	newer.Status = orchestrate.Stopped
+	newer.Worktree = h.path(".good-vibes", "worktrees", "rate-limit-hard")
+	newer.Phase, newer.Task, newer.Round = 1, 1, 1
+	newer.Roles = &orchestrate.Roles{
+		Worker:    orchestrate.Role{Harness: "claude", Model: "hard-worker"},
+		MaxRounds: 5,
+	}
+	newer.Roster = []orchestrate.PhaseLineup{{
+		Phase:     1,
+		PhaseName: "Phase 1: Storage",
+		Worker:    orchestrate.Role{Harness: "claude", Model: "hard-worker"},
+		Cadence:   config.CadencePhase,
+	}}
+	writeRunChangeCopy(t, h, newer.Worktree, designRated("hard (every handler changes)"))
+	require.NoError(t, store.Save(newer))
+
+	out := h.mustRun("implement", "rate-limit-api", "--run", older.ID, "--print")
+
+	assert.Contains(t, out, "resume "+older.ID+": quick")
+	assert.Contains(t, out, "effort easy → profile quick",
+		"the named run's effort, not the newest run's")
+	assert.Contains(t, out, "Phase 1: Storage · easy · worker claude@easy-worker",
+		"the roster badge comes from the named run")
+	assert.NotContains(t, out, "effort hard")
+	assert.NotContains(t, out, "· hard ·")
+}
+
+// designRated inserts a design-level effort line under the TODO heading.
+func designRated(effort string) string {
+	return strings.Replace(implementDesign, "## TODO\n", "## TODO\n\nEffort: "+effort+"\n", 1)
+}
+
+// writeRunChangeCopy writes the fixture change into a run's worktree with a
+// given design.
+func writeRunChangeCopy(t *testing.T, h *harness, worktree, design string) {
+	t.Helper()
+	proposal, err := os.ReadFile(h.path("changes", "rate-limit-api", "proposal.md"))
+	require.NoError(t, err)
+	dir := filepath.Join(worktree, "changes", "rate-limit-api")
+	require.NoError(t, fsx.WriteFile(filepath.Join(dir, "proposal.md"), proposal))
+	require.NoError(t, fsx.WriteFile(filepath.Join(dir, "design.md"), []byte(design)))
+}
+
 func TestImplementPrintResumeRoster(t *testing.T) {
 	t.Parallel()
 	h := newHarness(t)
