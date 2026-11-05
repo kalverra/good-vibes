@@ -347,7 +347,7 @@ func (l *lane) event() herdr.Event {
 // resumePending reports whether a role's last turn was still in flight when
 // the lane stopped.
 func (l *lane) resumePending(role string) bool {
-	return l.r.opts.Resume && l.cur().Pending == role
+	return l.r.opts.Plan != nil && l.cur().Pending == role
 }
 
 // clearPending drops a pending turn marker and saves it, so a later crash

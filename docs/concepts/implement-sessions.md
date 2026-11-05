@@ -21,10 +21,10 @@ the run style (`Mode: ◂ Orchestrated ▸`), the round limit, the total task pr
 resume also shows the run id, position, round, and stop reason in the same header.
 
 Below the header, a two-column workspace keeps context beside the controls it belongs to. The left pane lists every
-phase in order, plus the final gate when the change enables one. Each phase takes two lines: its name, then a task
-badge and compact tier pills such as `[mid] + [top]`. A divider separates the phases from the final gate. The right pane
-shows the selected phase's lineup. It lists the worker (or `Harness` for a single session) and reviewers as an identity
-line plus a muted telemetry line with provider, price, and quality score. Under another divider, `Phase Tasks` shows the
+phase in order, plus the final gate when the change enables one. Each phase takes two lines: its name, then a task badge
+and compact tier pills such as `[mid] + [top]`. A divider separates the phases from the final gate. The right pane shows
+the selected phase's lineup. It lists the worker (or `Harness` for a single session) and reviewers as an identity line
+plus a muted telemetry line with provider, price, and quality score. Under another divider, `Phase Tasks` shows the
 selected phase's checklist with the next unfinished task marked `next`, followed by the first lines of the latest
 handoff.
 
@@ -36,8 +36,8 @@ pane shows the pink `▸` cursor; the selected phase keeps a dimmed `│` bar wh
 owns the run controls: `←/→` change the style and `+/-` change the team count. The footer lists only the keys the
 focused pane understands. `s` confirms and starts; canceling changes nothing.
 
-Terminals narrower than 80 columns stack the two panes into one column. The role editor still shows Artificial
-Analysis attribution where models and scores are chosen, so the start screen does not repeat it.
+Terminals narrower than 80 columns stack the two panes into one column. The role editor still shows Artificial Analysis
+attribution where models and scores are chosen, so the start screen does not repeat it.
 
 `--no-pick` skips the screen and uses the flags and config. `--print` writes the prompt or run plan and exits. A start
 without a terminal also skips the screen, so scripts behave as before.
@@ -48,9 +48,11 @@ closing. A failed discovery keeps the configured tiers and shows a quiet "discov
 configured but not installed is marked `(not installed)` instead of disappearing. See
 [harnesses and models](#harnesses-and-models).
 
-A resume opens the same screen with the run's plan, position, and stop reason. Its saved lineup and settings are fixed
-and prefilled. Changing an agent starts fresh conversations for that role; keeping the lineup resumes the pending turn.
-`--no-pick`, `--print`, and resumes without a terminal skip the screen and keep the saved lineup.
+A resume opens the same screen with the run's plan, position, and stop reason. The binary computes the plan once, so the
+screen and the run use the same worker, reviewers, team count, and final lineup. A saved worker with no harness falls
+back to config, a roster entry for the current phase wins, and an older run with no saved final worker inherits the last
+task phase's worker. Changing an agent starts fresh conversations for that role; keeping the lineup resumes the pending
+turn. `--no-pick`, `--print`, and resumes without a terminal skip the screen and run the same plan.
 
 ## Picking the phase
 

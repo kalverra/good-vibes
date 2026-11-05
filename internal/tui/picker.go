@@ -38,6 +38,8 @@ type PickOptions struct {
 	Style string
 	// Resume describes the run a resume preview is continuing.
 	Resume *ResumeInfo
+	// Plan is the resume plan the form edits. Nil for a new run.
+	Plan *orchestrate.ResumePlan
 	// Refresh replaces the catalog when background discovery finishes. Nil
 	// skips discovery.
 	Refresh func(context.Context) (Catalog, error)
@@ -69,6 +71,7 @@ func (m *pickerModel) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 				Roster:  m.form.resultRoster,
 				Final:   m.form.resultFinal,
 				Teams:   m.form.selectionTeams(),
+				Plan:    m.form.resultPlan,
 			}
 		}
 		return m, tea.Quit
@@ -105,6 +108,7 @@ func Pick(ctx context.Context, opts PickOptions) (*Selection, error) {
 		style:      opts.Style,
 		profile:    opts.Profile,
 		resume:     opts.Resume,
+		plan:       opts.Plan,
 	})
 	model := &pickerModel{form: form, width: 80}
 	if opts.Refresh != nil {

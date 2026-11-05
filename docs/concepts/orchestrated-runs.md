@@ -42,8 +42,10 @@ the last. `--pick-phases` keeps the older flow: the boundary picker opens, prefi
 a change is written back to the roster. `--worker` and `--reviewer` turn that picker off.
 
 The final gate row is saved on the run with the phase roster. A resume shows the saved final worker and reviewers even
-when config changed, and edits to the row replace them. `--print` and `status` print the final lineup and the final
-verify commands beside the phase roster. `--print` also prints `final.land`.
+when config changed, and edits to the row replace them. A run from before the gate saved a lineup inherits the last task
+phase's worker, not the phase it stopped in. The preview and the run use the same plan, so the final worker the screen
+shows is the one the gate runs. `--print` and `status` print the final lineup and the final verify commands beside the
+phase roster. `--print` also prints `final.land`.
 
 When the design has a parallel group, the start screen shows a Teams section. For an orchestrated run it reads, for
 example, `3 of 3 · phases of a parallel group run at once · +/- changes`. `+` (or `=`) raises the count and `-` lowers
@@ -54,12 +56,15 @@ without a group has no Teams section. Changing the run style loads that style's 
 lineup.
 
 A resume opens the screen with the run's plan, position, stop reason, saved roster, final gate lineup, and saved team
-count. Its saved lineup and settings are fixed, but `+` and `-` can change the team count; the resume saves the new
-count for the next resume. Changing an agent starts fresh conversations for the changed roles; keeping the lineup
-resumes the pending turn. A run from before rosters has no saved roster and keeps the old boundary picker. A phase the
-design adds mid-run has no entry and keeps the current lineup. `--no-pick`, `--print`, and resumes without a terminal
-skip the screen and keep the saved roster, final lineup, and team count. `--print` and `status` both show the roster and
-final gate lineup.
+count. The binary computes that plan once, so the screen and the run use the same worker, reviewers, team count, and
+final lineup. It keeps the saved lineup and settings, with three rules: a saved worker with no harness falls back to
+config, a roster entry for the current phase wins over the saved roles, and an older run with no saved final worker
+inherits the last task phase's worker. `+` and `-` can change the team count; the resume always saves the count it runs.
+Changing an agent starts fresh conversations for the changed roles; keeping the lineup resumes the pending turn. A run
+from before rosters has no saved roster and keeps the old boundary picker. A phase the design adds mid-run has no entry
+and keeps the current lineup. `--no-pick`, `--print`, and resumes without a terminal skip the screen and run the same
+plan. `--print --resume` prints that plan, including the team count and the `--teams` value when set. `--print` and
+`status` both show the roster and final gate lineup.
 
 Changing a role starts fresh conversations for that phase, and changing one in the final gate starts fresh conversations
 for the gate. Run settings own `max_rounds`; the roster and final row change agents only.
@@ -249,9 +254,10 @@ teams = 2
 
 The default is `1`, which runs every phase in order in the run worktree and ignores the `Parallel:` lines. `--teams <n>`
 overrides `implement.teams` for one run. The count is saved with the run, so a resume keeps it even when config changes;
-pass `--teams` on the resume or change the count in the resume preview to pick a different one. On a terminal, the start
-screen and resume preview show the count and let `+`/`-` change it within the widest group ahead. The group grammar and
-its validation rules live in the
+pass `--teams` on the resume or change the count in the resume preview to pick a different one. A resume always saves
+the count it runs, so an older run with no saved count stops reading config after its first resume. On a terminal, the
+start screen and resume preview show the count and let `+`/`-` change it within the widest group ahead. The group
+grammar and its validation rules live in the
 [change lifecycle](change-lifecycle.md#parallel-groups).
 
 ### Lanes
@@ -601,8 +607,9 @@ worktree. The reviewer prompt inlines up to 200 KB; above that it carries `git d
 
 The run saves the final worker, the final reviewers, the final gate config, and the gate's stage. A resume keeps them
 even when config changed, continues at the saved stage with the failed output or blockers, and gets a fresh fix budget.
-It does not repeat the last handoff or any phase. This works when the last phase is a parallel group too: the gate
-starts after the group lands and its combined verify passes.
+It does not repeat the last handoff or any phase. When the run has no saved final lineup, the resume plan inherits the
+last task phase's worker and the current config's final reviewers and verify commands. This works when the last phase is
+a parallel group too: the gate starts after the group lands and its combined verify passes.
 
 A final gate run writes `verify-final-r<round>.log`, its worker turn writes `worker-final-r<round>.log`, and its
 reviewers write `final-review-<n>.log`, all under `.good-vibes/runs/<id>/`.

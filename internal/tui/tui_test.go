@@ -1151,31 +1151,40 @@ func TestRoleFormResumeKeepsSavedFinalGate(t *testing.T) {
 		Reviewers: []orchestrate.Role{{Harness: "opencode", Model: "saved-final-review"}},
 		MaxRounds: 4,
 	}
-	styles := planStyles()
-	styles[1].Final = &orchestrate.FinalLineup{
-		Worker:    orchestrate.Role{Harness: "claude", Model: "config-final"},
-		MaxRounds: 2,
+	plan := &orchestrate.ResumePlan{
+		RunID: "run-1",
+		Roles: testRoles(),
+		Final: saved,
+		Teams: 1,
 	}
 	form := newRoleForm(formOptions{
 		catalog: testCatalog(),
-		initial: testRoles(),
-		final:   saved,
 		change:  "rate-limit-api",
 		mode:    "careful",
 		style:   StyleOrchestrated,
-		styles:  styles,
+		styles:  planStyles(),
 		brief:   rosterBrief(),
 		resume:  &ResumeInfo{ID: "run-1"},
+		plan:    plan,
 	})
 	require.NotNil(t, form.final)
 	assert.Equal(t, "saved-final", form.final.Worker.Model)
 
+	// Move to the final gate row, change its worker, and submit.
+	form.Update(tea.KeyPressMsg{Code: tea.KeyDown})
+	require.True(t, form.finalEditing)
+	form.Update(tea.KeyPressMsg{Code: tea.KeyEnter})
+	require.Equal(t, focusAgents, form.focus)
+	form.setRole(0, orchestrate.Role{Harness: "claude", Model: "edited-final"})
+	form.Update(tea.KeyPressMsg{Code: tea.KeyEscape})
 	form.Update(press('s', "s"))
 	require.True(t, form.finished)
-	require.NotNil(t, form.resultFinal)
-	assert.Equal(t, "saved-final", form.resultFinal.Worker.Model)
-	assert.Equal(t, "saved-final-review", form.resultFinal.Reviewers[0].Model)
-	assert.Equal(t, 4, form.resultFinal.MaxRounds)
+	require.NotNil(t, form.resultPlan)
+	require.NotNil(t, form.resultPlan.Final)
+	assert.Equal(t, "edited-final", form.resultPlan.Final.Worker.Model)
+	assert.Equal(t, "saved-final-review", form.resultPlan.Final.Reviewers[0].Model)
+	assert.Equal(t, 4, form.resultPlan.Final.MaxRounds)
+	assert.Equal(t, "run-1", form.resultPlan.RunID, "the plan keeps its run id")
 }
 
 func TestRoleFormSingleSessionHasNoRoster(t *testing.T) {
@@ -1212,16 +1221,21 @@ func TestRoleFormResumeKeepsSavedRoster(t *testing.T) {
 			Worker:    orchestrate.Role{Harness: "claude", Model: "saved-two"},
 		},
 	}
+	plan := &orchestrate.ResumePlan{
+		RunID:  "run-1",
+		Roles:  saved[0].Roles(3),
+		Roster: saved,
+		Teams:  1,
+	}
 	form := newRoleForm(formOptions{
 		catalog: testCatalog(),
-		initial: testRoles(),
-		roster:  saved,
 		change:  "rate-limit-api",
 		mode:    "careful",
 		style:   StyleOrchestrated,
 		styles:  []StyleChoice{{Name: StyleOrchestrated, Label: "careful", Profile: "careful", Roles: testRoles()}},
 		brief:   rosterBrief(),
 		resume:  &ResumeInfo{ID: "run-1"},
+		plan:    plan,
 	})
 	require.True(t, form.planning)
 	require.Len(t, form.roster, 2)
@@ -1234,27 +1248,87 @@ func TestRoleFormResumeKeepsSavedRoster(t *testing.T) {
 
 	form.Update(press('s', "s"))
 	require.True(t, form.finished)
-	require.Len(t, form.resultRoster, 2)
-	assert.Equal(t, "saved-two", form.resultRoster[1].Worker.Model)
+	require.NotNil(t, form.resultPlan)
+	require.Len(t, form.resultPlan.Roster, 2)
+	assert.Equal(t, "saved-two", form.resultPlan.Roster[1].Worker.Model)
 }
 
 func TestRoleFormResumeWithoutRosterKeepsBoundaryPicker(t *testing.T) {
 	t.Parallel()
+	plan := &orchestrate.ResumePlan{RunID: "run-1", Roles: testRoles(), Teams: 1}
 	form := newRoleForm(formOptions{
 		catalog: testCatalog(),
-		initial: testRoles(),
 		change:  "rate-limit-api",
 		mode:    "careful",
 		style:   StyleOrchestrated,
 		styles:  []StyleChoice{{Name: StyleOrchestrated, Label: "careful", Profile: "careful", Roles: testRoles()}},
 		brief:   rosterBrief(),
 		resume:  &ResumeInfo{ID: "run-1"},
+		plan:    plan,
 	})
 	require.False(t, form.planning, "an old run keeps the per-phase picker")
 
 	form.Update(press('s', "s"))
 	require.True(t, form.finished)
-	assert.Empty(t, form.resultRoster)
+	require.NotNil(t, form.resultPlan)
+	assert.Empty(t, form.resultPlan.Roster)
+}
+
+func TestRoleFormResumeKeepsSavedAgentOutsideCatalog(t *testing.T) {
+	t.Parallel()
+	legacy := orchestrate.Roles{
+		Worker:    orchestrate.Role{Harness: "legacy", Model: "old-model"},
+		Reviewers: []orchestrate.Role{{Harness: "legacy", Tier: "top"}},
+		MaxRounds: 3,
+	}
+	plan := &orchestrate.ResumePlan{RunID: "run-1", Roles: legacy, Teams: 1}
+	form := newRoleForm(formOptions{
+		catalog: testCatalog(),
+		change:  "rate-limit-api",
+		mode:    "careful",
+		style:   StyleOrchestrated,
+		styles:  []StyleChoice{{Name: StyleOrchestrated, Label: "careful", Roles: legacy}},
+		brief:   rosterBrief(),
+		resume:  &ResumeInfo{ID: "run-1"},
+		plan:    plan,
+	})
+
+	assert.Equal(t, legacy.Worker, form.roles.Worker,
+		"a saved agent the catalog does not list stays the default")
+
+	form.Update(tea.KeyPressMsg{Code: tea.KeyEnter})
+	require.NotNil(t, form.editor)
+	require.NotEmpty(t, form.editor.harnesses)
+	assert.Equal(t, "legacy", form.editor.harnesses[form.editor.harness].Name,
+		"the editor offers the saved harness instead of swapping it")
+
+	form.Update(tea.KeyPressMsg{Code: tea.KeyEscape})
+	form.Update(tea.KeyPressMsg{Code: tea.KeyEscape})
+	form.Update(press('s', "s"))
+	require.True(t, form.finished)
+	require.NotNil(t, form.resultPlan)
+	assert.Equal(t, legacy.Worker, form.resultPlan.Roles.Worker)
+}
+
+func TestRoleFormResumeCancelReturnsNoPlan(t *testing.T) {
+	t.Parallel()
+	plan := &orchestrate.ResumePlan{RunID: "run-1", Roles: testRoles(), Teams: 1}
+	form := newRoleForm(formOptions{
+		catalog: testCatalog(),
+		change:  "rate-limit-api",
+		mode:    "careful",
+		style:   StyleOrchestrated,
+		styles:  []StyleChoice{{Name: StyleOrchestrated, Label: "careful", Roles: testRoles()}},
+		brief:   rosterBrief(),
+		resume:  &ResumeInfo{ID: "run-1"},
+		plan:    plan,
+	})
+
+	form.Update(press('q', "q"))
+
+	require.True(t, form.finished)
+	assert.Nil(t, form.result)
+	assert.Nil(t, form.resultPlan)
 }
 
 func TestRoleFormStyleChangeBuildsAndClearsRoster(t *testing.T) {
@@ -1453,17 +1527,21 @@ func TestRoleFormStyleChangeLoadsTeamCount(t *testing.T) {
 func TestRoleFormResumeStartsFromSavedTeams(t *testing.T) {
 	t.Parallel()
 	styles := groupedStyles()[2:]
+	plan := &orchestrate.ResumePlan{
+		RunID: "run-1",
+		Roles: testRoles(),
+		Teams: 2,
+	}
 	form := newRoleForm(formOptions{
 		catalog: testCatalog(),
-		initial: testRoles(),
 		change:  "rate-limit-api",
 		mode:    "careful",
 		style:   StyleOrchestrated,
 		profile: "careful",
 		styles:  styles,
 		brief:   groupedBrief(),
-		teams:   2,
 		resume:  &ResumeInfo{ID: "run-1"},
+		plan:    plan,
 	})
 	require.Equal(t, 2, form.teams, "the saved count seeds the preview")
 	assert.Contains(t, plain(form.View(120)), "Teams: 2/3")
@@ -1473,7 +1551,8 @@ func TestRoleFormResumeStartsFromSavedTeams(t *testing.T) {
 	model.Update(press('+', "+"))
 	model.Update(press('s', "s"))
 	require.NotNil(t, model.result)
-	assert.Equal(t, 3, model.result.Teams, "a changed count returns in the selection")
+	require.NotNil(t, model.result.Plan)
+	assert.Equal(t, 3, model.result.Plan.Teams, "a changed count returns in the plan")
 }
 
 func TestRoleFormPreviewWithoutHandoff(t *testing.T) {

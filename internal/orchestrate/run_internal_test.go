@@ -23,8 +23,13 @@ func rolesForTest() Roles {
 	}
 }
 
-// runnerForRoles builds the smallest runner applyRunRoles needs.
-func runnerForRoles(saved, picked *Roles) *runner {
+// runnerForRoles builds the smallest runner applyRunRoles needs. A nil plan
+// role keeps the saved lineup.
+func runnerForRoles(saved, planRoles *Roles) *runner {
+	plan := &ResumePlan{Roles: *saved}
+	if planRoles != nil {
+		plan.Roles = *planRoles
+	}
 	return &runner{
 		roles: Roles{
 			Worker:    Role{Harness: "claude", Tier: "mid"},
@@ -38,7 +43,7 @@ func runnerForRoles(saved, picked *Roles) *runner {
 				"reviewer-1": "review-session",
 			},
 		},
-		opts: Options{Roles: picked},
+		opts: Options{Plan: plan},
 	}
 }
 
@@ -47,7 +52,7 @@ func TestApplyRunRolesResumeKeepsSavedLineup(t *testing.T) {
 	saved := rolesForTest()
 	r := runnerForRoles(&saved, nil)
 
-	require.NoError(t, r.applyRunRoles(true))
+	require.NoError(t, r.applyRunRoles())
 
 	assert.Equal(t, saved, r.roles)
 	assert.Len(t, r.run.Sessions, 2, "an unchanged lineup keeps the pending conversations")
@@ -59,7 +64,7 @@ func TestApplyRunRolesResumeEqualPickedKeepsSessions(t *testing.T) {
 	picked := rolesForTest()
 	r := runnerForRoles(&saved, &picked)
 
-	require.NoError(t, r.applyRunRoles(true))
+	require.NoError(t, r.applyRunRoles())
 
 	assert.Equal(t, saved, r.roles)
 	assert.Len(t, r.run.Sessions, 2)
@@ -72,7 +77,7 @@ func TestApplyRunRolesResumeSameAgentsKeepsSavedBudget(t *testing.T) {
 	picked.MaxRounds = 5
 	r := runnerForRoles(&saved, &picked)
 
-	require.NoError(t, r.applyRunRoles(true))
+	require.NoError(t, r.applyRunRoles())
 
 	assert.Equal(t, 3, r.roles.MaxRounds, "the saved run keeps its own budget")
 	assert.Len(t, r.run.Sessions, 2)
@@ -88,10 +93,9 @@ func TestApplyRunRolesResumeChangedLineupStartsFresh(t *testing.T) {
 	}
 	r := runnerForRoles(&saved, &picked)
 
-	require.NoError(t, r.applyRunRoles(true))
+	require.NoError(t, r.applyRunRoles())
 
-	picked.MaxRounds = 3
-	assert.Equal(t, picked, r.roles, "a changed lineup adopts the run's budget")
+	assert.Equal(t, picked, r.roles, "the plan's lineup runs as given")
 	require.NotNil(t, r.run.Roles)
 	assert.Equal(t, picked, *r.run.Roles)
 	assert.Empty(t, r.run.Sessions, "a changed lineup cannot reuse the old conversations")
@@ -255,9 +259,13 @@ func TestApplyRunRolesNewRunUsesPickedLineup(t *testing.T) {
 	t.Parallel()
 	picked := rolesForTest()
 	picked.Worker = Role{Harness: "opencode", Tier: "mid"}
-	r := runnerForRoles(nil, &picked)
+	r := &runner{
+		roles: rolesForTest(),
+		run:   &Run{Profile: "careful", Sessions: map[string]string{}},
+		opts:  Options{Roles: &picked},
+	}
 
-	require.NoError(t, r.applyRunRoles(false))
+	require.NoError(t, r.applyRunRoles())
 
 	assert.Equal(t, picked, r.roles)
 	require.NotNil(t, r.run.Roles)

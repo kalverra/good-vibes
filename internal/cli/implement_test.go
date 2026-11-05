@@ -356,7 +356,7 @@ func TestImplementResumePreview(t *testing.T) {
 	var seen tui.PickOptions
 	h.preview = func(_ context.Context, opts tui.PickOptions) (*tui.Selection, error) {
 		seen = opts
-		return &tui.Selection{Style: tui.StyleOrchestrated, Roles: roles}, nil
+		return &tui.Selection{Style: tui.StyleOrchestrated, Roles: roles, Plan: opts.Plan}, nil
 	}
 
 	err := h.run("implement", "rate-limit-api", "--resume")
@@ -377,7 +377,95 @@ func TestImplementResumePreview(t *testing.T) {
 	assert.Equal(t, "careful", seen.Styles[0].Profile)
 	require.NotNil(t, seen.Brief)
 	assert.Equal(t, "Phase 1: Storage", seen.Brief.Phase.Name)
-	assert.Equal(t, roles, seen.Initial)
+	require.NotNil(t, seen.Plan)
+	assert.Equal(t, roles, seen.Plan.Roles)
+	assert.Equal(t, run.ID, seen.Plan.RunID)
+	assert.Equal(t, 1, seen.Plan.Teams)
+}
+
+func TestImplementResumePreviewFallsBackFromWorkerWithoutHarness(t *testing.T) {
+	t.Parallel()
+	h := newHarness(t)
+	h.mustRun("init")
+	h.designedChange()
+	stoppedRun(t, h, orchestrate.Roles{
+		Reviewers: []orchestrate.Role{{Harness: "claude", Tier: "top"}},
+		MaxRounds: 3,
+	})
+	var seen tui.PickOptions
+	h.preview = func(_ context.Context, opts tui.PickOptions) (*tui.Selection, error) {
+		seen = opts
+		return &tui.Selection{Style: tui.StyleOrchestrated, Plan: opts.Plan}, nil
+	}
+
+	err := h.run("implement", "rate-limit-api", "--resume")
+
+	require.Error(t, err)
+	assert.Contains(t, err.Error(), "not a git repository")
+	require.NotNil(t, seen.Plan)
+	assert.Equal(t, "claude", seen.Plan.Roles.Worker.Harness,
+		"a saved worker with no harness falls back to config")
+	assert.Equal(t, 2, seen.Plan.Roles.MaxRounds, "the config budget replaces the unusable saved lineup")
+}
+
+func TestImplementResumePreviewInheritsLastPhaseWorker(t *testing.T) {
+	t.Parallel()
+	h := newHarness(t)
+	h.mustRun("init")
+	h.mustRun("propose", "rate-limit-api")
+	h.mustRun("design", "rate-limit-api")
+	require.NoError(t, fsx.WriteFile(h.path("changes/rate-limit-api/design.md"), []byte(`# Design: rate limit the API
+
+## Context
+
+Traffic is uneven.
+
+## Approach
+
+Count per key.
+
+## Risks
+
+Limits can be too tight.
+
+## TODO
+
+### Phase 1: Storage
+
+- [ ] Add the rate_limits table
+
+### Phase 2: API
+
+- [ ] Add the rate limit middleware
+`)))
+	h.mustRun("design", "rate-limit-api")
+	require.NoError(t, fsx.WriteFile(h.path("good-vibes.toml"), []byte(`
+[implement.final]
+reviewers = ["claude:top"]
+`)))
+	run := stoppedRun(t, h, orchestrate.Roles{
+		Worker:    orchestrate.Role{Harness: "claude", Model: "stopped-worker"},
+		MaxRounds: 3,
+	})
+	run.Roster = []orchestrate.PhaseLineup{
+		{Phase: 1, PhaseName: "Storage", Worker: orchestrate.Role{Harness: "claude", Model: "phase-one"}},
+		{Phase: 2, PhaseName: "API", Worker: orchestrate.Role{Harness: "opencode", Model: "phase-two"}},
+	}
+	require.NoError(t, orchestrate.NewStore(h.dir).Save(run))
+	var seen tui.PickOptions
+	h.preview = func(_ context.Context, opts tui.PickOptions) (*tui.Selection, error) {
+		seen = opts
+		return &tui.Selection{Style: tui.StyleOrchestrated, Plan: opts.Plan}, nil
+	}
+
+	err := h.run("implement", "rate-limit-api", "--resume")
+
+	require.Error(t, err)
+	assert.Contains(t, err.Error(), "not a git repository")
+	require.NotNil(t, seen.Plan)
+	require.NotNil(t, seen.Plan.Final)
+	assert.Equal(t, "phase-two", seen.Plan.Final.Worker.Model,
+		"an older run inherits the last phase's roster worker")
 }
 
 func TestImplementResumePreviewCancel(t *testing.T) {
@@ -611,6 +699,7 @@ func TestImplementPrintResumeFinalGate(t *testing.T) {
 		MaxRounds: 2,
 	}
 	run.Settings.FinalVerify = config.VerifyConfig{Checks: []config.CheckConfig{{Name: "test", Run: "go test ./..."}}}
+	run.Settings.ReviewerSession = "task"
 	run.Settings.Land = config.LandCheckout
 	require.NoError(t, orchestrate.NewStore(h.dir).Save(run))
 
@@ -636,6 +725,7 @@ func TestStatusPrintsFinalGate(t *testing.T) {
 		MaxRounds: 2,
 	}
 	run.Settings.FinalVerify = config.VerifyConfig{Checks: []config.CheckConfig{{Name: "test", Run: "go test ./..."}}}
+	run.Settings.ReviewerSession = "task"
 	run.Gate = &orchestrate.GateState{Stage: orchestrate.GateStageFix, Round: 2}
 	store := orchestrate.NewStore(h.dir)
 	require.NoError(t, store.Save(run))
@@ -754,6 +844,24 @@ func TestImplementPrintResumeTeams(t *testing.T) {
 	assert.Contains(t, out, "teams 3", "a resume plan prints the saved count")
 }
 
+func TestImplementPrintResumeTeamsFlagWins(t *testing.T) {
+	t.Parallel()
+	h := newHarness(t)
+	h.mustRun("init")
+	h.designedChange()
+	run := stoppedRun(t, h, orchestrate.Roles{
+		Worker:    orchestrate.Role{Harness: "claude", Tier: "mid"},
+		MaxRounds: 3,
+	})
+	run.Settings.Teams = 3
+	require.NoError(t, orchestrate.NewStore(h.dir).Save(run))
+
+	out := h.mustRun("implement", "rate-limit-api", "--run", run.ID, "--print", "--teams", "2")
+
+	assert.Contains(t, out, "teams 2", "--print honors the flag over the saved count")
+	assert.NotContains(t, out, "teams 3")
+}
+
 func TestImplementResumeTeamsReachesOptions(t *testing.T) {
 	t.Parallel()
 	h := newHarness(t)
@@ -780,6 +888,114 @@ func TestImplementResumeTeamsReachesOptions(t *testing.T) {
 	loaded, err := store.Find("rate-limit-api", run.ID)
 	require.NoError(t, err)
 	assert.Equal(t, 3, loaded.Settings.Teams, "--teams reaches Options.Teams on a resume")
+}
+
+func TestImplementResumePreviewFinalWorkerMatchesRun(t *testing.T) {
+	t.Parallel()
+	h := newHarness(t)
+	h.mustRun("init")
+	h.designedChange()
+	h.git("init", "-q")
+	h.git("add", "-A")
+	h.git("commit", "-q", "-m", "base")
+	h.adapter = &fakeAdapter{err: errors.New("stop")}
+	_ = h.run("implement", "rate-limit-api", "--style", "orchestrated", "--no-pick")
+
+	store := orchestrate.NewStore(h.dir)
+	run, err := store.Latest("rate-limit-api")
+	require.NoError(t, err)
+	require.NotEmpty(t, run.Worktree)
+	require.DirExists(t, run.Worktree)
+	run.Roles = &orchestrate.Roles{
+		Worker:    orchestrate.Role{Harness: "claude", Model: "saved-worker"},
+		MaxRounds: 3,
+	}
+	run.Roster = []orchestrate.PhaseLineup{{
+		Phase:     run.Phase,
+		PhaseName: "Storage",
+		Worker:    orchestrate.Role{Harness: "claude", Model: "roster-worker"},
+	}}
+	run.Final = nil
+	// Zero settings make the plan read the current config, as an older run does.
+	run.Settings = orchestrate.RunSettings{}
+	require.NoError(t, store.Save(run))
+	require.NoError(t, fsx.WriteFile(h.path("good-vibes.toml"), []byte(`
+[implement.final.verify]
+max_fails = 1
+
+[[implement.final.verify.checks]]
+name = "fail"
+run = "false"
+`)))
+
+	var seen tui.PickOptions
+	h.preview = func(_ context.Context, opts tui.PickOptions) (*tui.Selection, error) {
+		seen = opts
+		return &tui.Selection{Style: tui.StyleOrchestrated, Plan: opts.Plan}, nil
+	}
+	fake := &fakeAdapter{}
+	h.adapter = fake
+	_ = h.run("implement", "rate-limit-api", "--resume")
+
+	require.NotNil(t, seen.Plan)
+	require.NotNil(t, seen.Plan.Final)
+	assert.Equal(t, "roster-worker", seen.Plan.Final.Worker.Model,
+		"the preview inherits the roster's last phase worker")
+	assert.Equal(t, seen.Plan.Final.Worker.Model, fake.req.Model,
+		"the run's final worker is the one the preview showed")
+}
+
+func TestImplementResumeNoPickUsesPreviewPlan(t *testing.T) {
+	t.Parallel()
+	h := newHarness(t)
+	h.mustRun("init")
+	h.designedChange()
+	h.git("init", "-q")
+	h.git("add", "-A")
+	h.git("commit", "-q", "-m", "base")
+	run := stoppedRun(t, h, orchestrate.Roles{
+		Worker:    orchestrate.Role{Harness: "claude", Model: "saved-worker"},
+		MaxRounds: 3,
+	})
+	run.Roster = []orchestrate.PhaseLineup{{
+		Phase:     1,
+		PhaseName: "Storage",
+		Worker:    orchestrate.Role{Harness: "claude", Model: "roster-worker"},
+	}}
+	run.Final = &orchestrate.FinalLineup{
+		Worker:    orchestrate.Role{Harness: "claude", Model: "saved-final"},
+		Reviewers: []orchestrate.Role{{Harness: "opencode", Tier: "top"}},
+		MaxRounds: 2,
+	}
+	run.Settings.Teams = 2
+	store := orchestrate.NewStore(h.dir)
+	require.NoError(t, store.Save(run))
+
+	var seen tui.PickOptions
+	h.preview = func(_ context.Context, opts tui.PickOptions) (*tui.Selection, error) {
+		seen = opts
+		return &tui.Selection{Style: tui.StyleOrchestrated, Plan: opts.Plan}, nil
+	}
+	err := h.run("implement", "rate-limit-api", "--resume")
+	require.Error(t, err)
+	assert.Contains(t, err.Error(), "cannot resume")
+	require.NotNil(t, seen.Plan)
+
+	h.preview = func(context.Context, tui.PickOptions) (*tui.Selection, error) {
+		t.Fatal("--no-pick must skip the preview")
+		return nil, nil
+	}
+	err = h.run("implement", "rate-limit-api", "--resume", "--no-pick")
+	require.Error(t, err)
+	assert.Contains(t, err.Error(), "cannot resume")
+
+	loaded, err := store.Find("rate-limit-api", run.ID)
+	require.NoError(t, err)
+	assert.Equal(t, seen.Plan.Teams, loaded.Settings.Teams, "--no-pick saves the preview's team count")
+	assert.Equal(t, seen.Plan.Roster, loaded.Roster, "--no-pick copies the preview's roster")
+	require.NotNil(t, loaded.Final)
+	require.NotNil(t, seen.Plan.Final)
+	assert.Equal(t, *seen.Plan.Final, *loaded.Final, "--no-pick copies the preview's final lineup")
 }
 
 func TestImplementStartPreviewSeedsTeams(t *testing.T) {
@@ -829,11 +1045,14 @@ func TestImplementResumePreviewTeamsReachesOptions(t *testing.T) {
 	var seen tui.PickOptions
 	h.preview = func(_ context.Context, opts tui.PickOptions) (*tui.Selection, error) {
 		seen = opts
+		plan := *opts.Plan
+		plan.Teams = 2
 		return &tui.Selection{
 			Style:  tui.StyleOrchestrated,
 			Roles:  roles,
 			Roster: orchestrate.CloneLineups(opts.Roster),
 			Teams:  2,
+			Plan:   &plan,
 		}, nil
 	}
 
@@ -842,13 +1061,14 @@ func TestImplementResumePreviewTeamsReachesOptions(t *testing.T) {
 	err := h.run("implement", "rate-limit-api", "--resume")
 	require.Error(t, err)
 	assert.Contains(t, err.Error(), "cannot resume")
-	assert.Equal(t, 1, seen.Teams, "the saved count seeds the resume preview")
+	require.NotNil(t, seen.Plan)
+	assert.Equal(t, 1, seen.Plan.Teams, "the saved count seeds the resume preview")
 	require.NotEmpty(t, seen.Styles)
 	assert.Equal(t, 1, seen.Styles[0].Teams)
 
 	loaded, err := store.Find("rate-limit-api", run.ID)
 	require.NoError(t, err)
-	assert.Equal(t, 2, loaded.Settings.Teams, "the preview's count reaches Options.Teams")
+	assert.Equal(t, 2, loaded.Settings.Teams, "the preview's count reaches the plan Start runs")
 }
 
 func TestImplementStartPreviewSeedsFinalGate(t *testing.T) {
@@ -910,6 +1130,7 @@ func TestImplementResumePreviewSeedsSavedFinalGate(t *testing.T) {
 				Worker:    orchestrate.Role{Harness: "claude", Tier: "mid"},
 				MaxRounds: 3,
 			},
+			Plan: opts.Plan,
 		}, nil
 	}
 
@@ -917,9 +1138,10 @@ func TestImplementResumePreviewSeedsSavedFinalGate(t *testing.T) {
 
 	require.Error(t, err)
 	assert.Contains(t, err.Error(), "not a git repository")
-	require.NotNil(t, seen.Final)
-	assert.Equal(t, "saved-final", seen.Final.Worker.Model)
-	assert.Equal(t, 2, seen.Final.MaxRounds)
+	require.NotNil(t, seen.Plan)
+	require.NotNil(t, seen.Plan.Final)
+	assert.Equal(t, "saved-final", seen.Plan.Final.Worker.Model)
+	assert.Equal(t, 2, seen.Plan.Final.MaxRounds)
 }
 
 func TestImplementStyleSessionRejectsRunFlags(t *testing.T) {
@@ -969,6 +1191,7 @@ func TestImplementPrintNamedRun(t *testing.T) {
 	newer, err := store.New("rate-limit-api", "careful", fixedNow.Add(time.Minute))
 	require.NoError(t, err)
 	older.Status = orchestrate.Stopped
+	older.Worktree = h.path(".good-vibes", "worktrees", "rate-limit-api")
 	require.NoError(t, store.Save(older))
 
 	out := h.mustRun("implement", "rate-limit-api", "--run", older.ID, "--print")

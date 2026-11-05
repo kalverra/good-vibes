@@ -47,6 +47,7 @@
 - [Show phase and task progress in the live run view](decisions/phase-progress-view.md): Give the dashboard the design's phase and task plan up front, then keep it current from the run events it already receives.
 - [Set every phase's agents before a run starts](decisions/phase-roster.md): Turn the start screen's single lineup into a phase roster.
 - [Release pipeline and Homebrew tap](decisions/release-pipeline.md): Add a goreleaser config and a tag-triggered GitHub Actions workflow.
+- [Compute one resume plan for the preview and the run](decisions/resume-plan.md): The orchestrator exports one resume plan built from the saved run, the config, and the person's overrides.
 - [Phase-level review cadence and vertical task scoping](decisions/review-cadence.md): Make review cadence a plain setting that defaults to phase.
 - [Make reviewer prompts templated and add review context](decisions/reviewer-prompt-templates.md): Move the two reviewer prompts out of Go strings and into embedded `text/template` files, following the pattern in `internal/templates`.
 - [Run state, worktrees, and checkpoints](decisions/run-checkpoints.md): Add a run state file under `.good-vibes/runs/<id>/state.json` that records the change, mode, branch, worktree, position, sessions, and checkpoints.

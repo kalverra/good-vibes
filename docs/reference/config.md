@@ -5,7 +5,7 @@ type: reference
 summary: The config layers, keys, defaults, and override rules.
 tags: [config]
 sources: ["internal/config/*.go", "internal/config/defaults.toml"]
-last_verified: 2026-11-03
+last_verified: 2026-11-04
 ---
 
 # Configuration
@@ -50,7 +50,7 @@ already uses the XDG path, and Windows uses `%AppData%\good-vibes\config.toml`.
 | `implement.permissions` | `edit` | `edit` or `yolo` for the worker and reviewers |
 | `implement.reviewer_session` | `task` | `task` keeps a reviewer session for one task; `phase` keeps it for a whole phase |
 | `implement.review_cadence` | `phase` | `phase` reviews once per phase; `task` reviews after every task |
-| `implement.teams` | `1` | Phases in a parallel group that may run at once; `1` runs them in order. `--teams` overrides it for one run and a resume uses the saved count |
+| `implement.teams` | `1` | Phases in a parallel group that may run at once; `1` runs them in order. `--teams` overrides it for one run. A resume defaults to the saved count, lets the person change it, and always saves it |
 | `implement.commit` | `checkpoint` | How a run records approved tasks: `checkpoint`, `unsigned`, `sign`, or `none` |
 | `implement.runner` | `auto` | `auto` picks `herdr` inside the desktop app when `herdr.app = "on"`, else `headless`; `headless` spawns a child process per turn; `herdr` runs each agent in Herdr |
 | `implement.ui` | `auto` | Run display: `auto`, `dashboard`, or `plain` |

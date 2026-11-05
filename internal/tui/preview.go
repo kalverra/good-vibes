@@ -45,6 +45,8 @@ type Selection struct {
 	Final *orchestrate.FinalLineup
 	// Teams is how many phases of a parallel group the run may start at once.
 	Teams int
+	// Plan is the edited resume plan. Nil for a new run.
+	Plan *orchestrate.ResumePlan
 }
 
 // ResumeInfo describes the run a start screen is continuing.

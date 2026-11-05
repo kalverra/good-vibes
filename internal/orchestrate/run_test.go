@@ -369,12 +369,16 @@ func startRunProfile(
 		display = displays[0]
 	}
 	out := &syncBuffer{}
+	var plan *orchestrate.ResumePlan
+	if resume {
+		plan = loadResumePlan(t, dir, cfg, "")
+	}
 	run, err := orchestrate.Start(context.Background(), orchestrate.Options{
 		ProjectDir: dir,
 		Config:     cfg,
 		Slug:       runSlug,
 		Mode:       profile,
-		Resume:     resume,
+		Plan:       plan,
 		Harness: func(string, harness.Options) (harness.Adapter, error) {
 			return fake, nil
 		},
@@ -384,6 +388,19 @@ func startRunProfile(
 		Stderr:  out,
 	})
 	return run, out.String(), err
+}
+
+// loadResumePlan computes the plan for the newest run, or a named one.
+func loadResumePlan(
+	t *testing.T,
+	dir string,
+	cfg config.Config,
+	runID string,
+) *orchestrate.ResumePlan {
+	t.Helper()
+	_, plan, err := orchestrate.LoadResumePlan(dir, cfg, runSlug, runID, 0)
+	require.NoError(t, err)
+	return &plan
 }
 
 // resumeRun resumes one named run against a fake harness.
@@ -401,7 +418,7 @@ func resumeRun(
 		Config:     cfg,
 		Slug:       runSlug,
 		Mode:       "careful",
-		RunID:      runID,
+		Plan:       loadResumePlan(t, dir, cfg, runID),
 		Harness: func(string, harness.Options) (harness.Adapter, error) {
 			return fake, nil
 		},
@@ -423,13 +440,21 @@ func startRunWithFinal(
 ) (*orchestrate.Run, string, error) {
 	t.Helper()
 	var out strings.Builder
+	var plan *orchestrate.ResumePlan
+	if resume {
+		plan = loadResumePlan(t, dir, cfg, "")
+		if final != nil {
+			edited := final.Clone()
+			plan.Final = &edited
+		}
+	}
 	run, err := orchestrate.Start(context.Background(), orchestrate.Options{
 		ProjectDir: dir,
 		Config:     cfg,
 		Slug:       runSlug,
 		Mode:       "careful",
-		Resume:     resume,
-		Final:      final,
+		Plan:       plan,
+		Final:      finalIfNew(resume, final),
 		Harness: func(string, harness.Options) (harness.Adapter, error) {
 			return fake, nil
 		},
@@ -438,6 +463,14 @@ func startRunWithFinal(
 		Stderr: &out,
 	})
 	return run, out.String(), err
+}
+
+// finalIfNew passes a final lineup only for a new run.
+func finalIfNew(resume bool, final *orchestrate.FinalLineup) *orchestrate.FinalLineup {
+	if resume {
+		return nil
+	}
+	return final
 }
 
 // runWorktree is the worktree path for the default slug.
@@ -2123,6 +2156,7 @@ func TestRunRefusesSecondLiveRun(t *testing.T) {
 	}
 	done := make(chan finished, 1)
 	go func() {
+		//nolint:testifylint // startRun is the shared fixture helper; its assertions report through the channel
 		run, out, err := startRun(t, dir, cfg, blocking, false)
 		done <- finished{run: run, out: out, err: err}
 	}()
@@ -3481,6 +3515,129 @@ func TestRunRejectsInvalidRosterBeforeWorktree(t *testing.T) {
 	assert.NoDirExists(t, filepath.Join(dir, ".good-vibes", "worktrees"))
 }
 
+func TestStartRejectsPlanWithNewRunOptions(t *testing.T) {
+	t.Parallel()
+	_, err := orchestrate.Start(context.Background(), orchestrate.Options{
+		ProjectDir: t.TempDir(),
+		Slug:       runSlug,
+		Plan:       &orchestrate.ResumePlan{RunID: "run-1"},
+		Roles:      &orchestrate.Roles{},
+	})
+	require.Error(t, err)
+	assert.Contains(t, err.Error(), "cannot be combined")
+
+	_, err = orchestrate.Start(context.Background(), orchestrate.Options{
+		ProjectDir: t.TempDir(),
+		Slug:       runSlug,
+		Plan:       &orchestrate.ResumePlan{RunID: "run-1"},
+		Final:      &orchestrate.FinalLineup{},
+	})
+	require.Error(t, err)
+	assert.Contains(t, err.Error(), "cannot be combined")
+}
+
+func TestStartPlanForRunThatFinishedReturnsDone(t *testing.T) {
+	t.Parallel()
+	dir, cfg := newRunProject(t)
+	runs := orchestrate.NewStore(dir)
+	run, err := runs.New(runSlug, "careful", fixedNow)
+	require.NoError(t, err)
+	run.Status = orchestrate.Done
+	run.Worktree = runWorktree(t, dir)
+	run.Branch = runSlug
+	run.Base = "abc"
+	require.NoError(t, runs.Save(run))
+
+	_, err = orchestrate.Start(context.Background(), orchestrate.Options{
+		ProjectDir: dir,
+		Config:     cfg,
+		Slug:       runSlug,
+		Plan:       &orchestrate.ResumePlan{RunID: run.ID},
+		Harness: func(string, harness.Options) (harness.Adapter, error) {
+			return &fakeHarness{}, nil
+		},
+	})
+	require.Error(t, err)
+	assert.Contains(t, err.Error(), "is done")
+}
+
+func TestRunResumePlanFinalWorkerMatchesRun(t *testing.T) {
+	t.Parallel()
+	dir, cfg := newRunProject(t)
+	cfg.Implement.Final.Verify = gateConfig("test -f final-fixed")
+	roles := orchestrate.Roles{
+		Worker:    orchestrate.Role{Harness: "claude", Model: "saved-worker"},
+		MaxRounds: 3,
+	}
+	roster := []orchestrate.PhaseLineup{{
+		Phase:     1,
+		PhaseName: "Storage",
+		Worker:    orchestrate.Role{Harness: "claude", Model: "roster-worker"},
+	}}
+	blocking := &fakeHarness{blockWorkerCall: 1}
+	var out strings.Builder
+	stopped, err := orchestrate.Start(context.Background(), orchestrate.Options{
+		ProjectDir: dir,
+		Config:     cfg,
+		Slug:       runSlug,
+		Mode:       "careful",
+		Roles:      &roles,
+		Roster:     roster,
+		Harness: func(string, harness.Options) (harness.Adapter, error) {
+			return blocking, nil
+		},
+		Now:    func() time.Time { return fixedNow },
+		Stdout: &out,
+		Stderr: &out,
+	})
+	require.ErrorIs(t, err, orchestrate.ErrStopped, out.String())
+
+	runs := orchestrate.NewStore(dir)
+	stored, err := runs.Load(stopped.ID)
+	require.NoError(t, err)
+	stored.Roles = &roles
+	stored.Final = nil
+	require.NoError(t, runs.Save(stored))
+
+	plan := loadResumePlan(t, dir, cfg, stopped.ID)
+	require.NotNil(t, plan.Final)
+	assert.Equal(t, "roster-worker", plan.Final.Worker.Model,
+		"the plan inherits the last phase's roster worker")
+
+	resumed := &fakeHarness{onWorker: func(_ *fakeHarness, req harness.Request) error {
+		if strings.Contains(req.Prompt, "# Fix the final gate") {
+			return fsx.WriteFile(filepath.Join(req.Dir, "final-fixed"), []byte("fixed\n"))
+		}
+		return nil
+	}}
+	out.Reset()
+	run, err := orchestrate.Start(context.Background(), orchestrate.Options{
+		ProjectDir: dir,
+		Config:     cfg,
+		Slug:       runSlug,
+		Mode:       "careful",
+		Plan:       plan,
+		Harness: func(string, harness.Options) (harness.Adapter, error) {
+			return resumed, nil
+		},
+		Now:    func() time.Time { return fixedNow },
+		Stdout: &out,
+		Stderr: &out,
+	})
+	require.NoError(t, err, out.String())
+	assert.Equal(t, orchestrate.Done, run.Status)
+
+	var final *harness.Request
+	for i := range resumed.workerRequests {
+		if strings.Contains(resumed.workerRequests[i].Prompt, "# Fix the final gate") {
+			final = &resumed.workerRequests[i]
+		}
+	}
+	require.NotNil(t, final, "the final gate runs a worker")
+	assert.Equal(t, plan.Final.Worker.Model, final.Model,
+		"the run uses the plan's final worker")
+}
+
 func TestRunResumeAppliesPickedRoles(t *testing.T) {
 	t.Parallel()
 	dir, cfg := newRunProject(t)
@@ -3795,13 +3952,16 @@ func resumeWithTeams(
 	resumed := &fakeHarness{skipWorkWrite: true}
 	resumed.onWorker = func(_ *fakeHarness, req harness.Request) error { return laneWork(req) }
 	out := &strings.Builder{}
+	plan := loadResumePlan(t, dir, cfg, id)
+	if teams > 0 {
+		plan.Teams = teams
+	}
 	run, err := orchestrate.Start(context.Background(), orchestrate.Options{
 		ProjectDir: dir,
 		Config:     cfg,
 		Slug:       runSlug,
 		Mode:       "careful",
-		RunID:      id,
-		Teams:      teams,
+		Plan:       plan,
 		Harness: func(string, harness.Options) (harness.Adapter, error) {
 			return resumed, nil
 		},
@@ -3906,13 +4066,16 @@ func resumeWithRoles(
 	t.Helper()
 	resumed := &fakeHarness{}
 	out := &strings.Builder{}
+	plan := loadResumePlan(t, dir, cfg, id)
+	if roles != nil {
+		plan.Roles = *roles
+	}
 	run, err := orchestrate.Start(context.Background(), orchestrate.Options{
 		ProjectDir: dir,
 		Config:     cfg,
 		Slug:       runSlug,
 		Mode:       "careful",
-		RunID:      id,
-		Roles:      roles,
+		Plan:       plan,
 		Harness: func(string, harness.Options) (harness.Adapter, error) {
 			return resumed, nil
 		},

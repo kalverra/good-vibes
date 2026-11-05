@@ -403,7 +403,13 @@ func (c *command) printStatus(cfg config.Config, ch *change.Change, dir string) 
 			}
 		}
 		writeSavedRoster(out, run.Roster)
-		final, verify := savedFinalLineup(cfg, run)
+		final, verify := run.Final, run.Settings.FinalVerify
+		if verify.Empty() {
+			verify = cfg.Implement.Final.Verify
+		}
+		if plan, err := orchestrate.PlanResume(orchestrate.ResumeInput{Run: run, Config: cfg}); err == nil {
+			final, verify = plan.Final, plan.FinalVerify
+		}
 		writeFinalPlan(out, final, verify)
 		if run.Gate != nil {
 			writef(out, "gate: %s\n", run.Gate.Stage)

@@ -1,0 +1,209 @@
+package orchestrate
+
+import (
+	"errors"
+	"fmt"
+	"path/filepath"
+
+	"github.com/kalverra/good-vibes/internal/change"
+	"github.com/kalverra/good-vibes/internal/config"
+)
+
+// ResumePlan is what a resume runs. The preview shows it, the form edits it,
+// and Start runs it as given.
+type ResumePlan struct {
+	RunID       string
+	Roles       Roles
+	Roster      []PhaseLineup
+	Final       *FinalLineup
+	FinalVerify config.VerifyConfig
+	Teams       int
+}
+
+// ResumeInput is the saved run, the shell's config, the run's TODO, and the
+// person's team override.
+type ResumeInput struct {
+	Run    *Run
+	Config config.Config
+	// Todo is the run's TODO, or nil when it cannot be read.
+	Todo *change.Todo
+	// Teams is the --teams value; zero when it was not set.
+	Teams int
+}
+
+// PlanResume works out what a resume runs. It is pure: no disk and no clock.
+func PlanResume(in ResumeInput) (ResumePlan, error) {
+	if in.Run == nil {
+		return ResumePlan{}, errors.New("resume plan needs a run")
+	}
+	cfg := in.Config
+	applyRunSettings(&cfg, in.Run.Settings)
+
+	plan := ResumePlan{
+		RunID:  in.Run.ID,
+		Roster: CloneLineups(in.Run.Roster),
+	}
+	roles, err := resumeRoles(cfg, in.Run)
+	if err != nil {
+		return ResumePlan{}, err
+	}
+	if err := roles.Validate(); err != nil {
+		return ResumePlan{}, fmt.Errorf("resume roles: %w", err)
+	}
+	plan.Roles = roles
+
+	teams := in.Teams
+	if teams < 1 {
+		teams = in.Run.Settings.Teams
+	}
+	if teams < 1 {
+		teams = cfg.Implement.Teams
+	}
+	if teams < 1 {
+		teams = 1
+	}
+	plan.Teams = teams
+
+	final, err := resumeFinal(cfg, in.Run, roles, plan.Roster, in.Todo)
+	if err != nil {
+		return ResumePlan{}, err
+	}
+	plan.FinalVerify = cfg.Implement.Final.Verify
+	if plan.FinalVerify.Empty() && len(final.Reviewers) == 0 {
+		// No final verify and no final reviewers means the gate is off.
+		plan.Final = nil
+		return plan, nil
+	}
+	plan.Final = &final
+	return plan, nil
+}
+
+// resumeRoles picks the current phase's lineup. A saved worker with a harness
+// keeps its agents; a roster entry for the current phase replaces them.
+func resumeRoles(cfg config.Config, run *Run) (Roles, error) {
+	var roles Roles
+	saved := run.Roles != nil && run.Roles.Worker.Harness != ""
+	if saved {
+		roles = *run.Roles
+		roles.Reviewers = append([]Role(nil), run.Roles.Reviewers...)
+	}
+	if !saved || roles.MaxRounds < 1 {
+		resolved, err := ResolveRoles(cfg)
+		if err != nil {
+			return Roles{}, err
+		}
+		if !saved {
+			roles = resolved
+		} else {
+			roles.MaxRounds = resolved.MaxRounds
+		}
+	}
+	if roles.MaxRounds < 1 {
+		roles.MaxRounds = cfg.Implement.MaxRounds
+	}
+	if planned, ok := FindLineup(run.Roster, run.Phase); ok {
+		roles = planned.Roles(roles.MaxRounds)
+	}
+	return roles, nil
+}
+
+// resumeFinal keeps a saved final lineup with a worker, or resolves one from
+// the last phase with tasks. The final worker inherits that phase's worker.
+func resumeFinal(
+	cfg config.Config,
+	run *Run,
+	roles Roles,
+	roster []PhaseLineup,
+	todo *change.Todo,
+) (FinalLineup, error) {
+	if run.Final != nil && run.Final.Worker.Harness != "" {
+		return run.Final.Clone(), nil
+	}
+	last := roles
+	if todo != nil {
+		if phase, ok := lastPhaseWithTasks(todo); ok {
+			if planned, ok := FindLineup(roster, phase.Number); ok {
+				last = planned.Roles(roles.MaxRounds)
+			}
+		}
+	}
+	final, err := ResolveFinalRoles(cfg, last)
+	if err != nil {
+		return FinalLineup{}, err
+	}
+	return FinalLineup(final), nil
+}
+
+// Resumable returns the run a resume will continue. A named run id wins; an
+// empty id takes the newest run.
+func (s *Store) Resumable(slug, runID string) (*Run, error) {
+	var run *Run
+	var err error
+	if runID != "" {
+		run, err = s.Find(slug, runID)
+	} else {
+		run, err = s.Latest(slug)
+	}
+	if err != nil {
+		if errors.Is(err, ErrNoRun) {
+			return nil, fmt.Errorf("change %q has no run to resume", slug)
+		}
+		return nil, err
+	}
+	if run.Status == Done {
+		return nil, fmt.Errorf("run %s for %q is done", run.ID, slug)
+	}
+	if run.Worktree == "" {
+		return nil, fmt.Errorf("run %s has no worktree; it cannot resume", run.ID)
+	}
+	return run, nil
+}
+
+// LoadResumePlan loads the run a resume will continue and computes its plan.
+// Callers use this one function so the preview and the run agree.
+func LoadResumePlan(
+	projectDir string,
+	cfg config.Config,
+	slug, runID string,
+	teams int,
+) (*Run, ResumePlan, error) {
+	runs := NewStore(projectDir)
+	run, err := runs.Resumable(slug, runID)
+	if err != nil {
+		return nil, ResumePlan{}, err
+	}
+	todo := loadRunTodo(cfg, projectDir, run)
+	plan, err := PlanResume(ResumeInput{Run: run, Config: cfg, Todo: todo, Teams: teams})
+	if err != nil {
+		return nil, ResumePlan{}, err
+	}
+	return run, plan, nil
+}
+
+// loadRunTodo reads the run's design from its worktree, falling back to the
+// main tree. A missing or unreadable TODO returns nil.
+func loadRunTodo(cfg config.Config, projectDir string, run *Run) *change.Todo {
+	dirs := make([]string, 0, 2)
+	if run.Worktree != "" {
+		dirs = append(dirs, run.Worktree)
+	}
+	if projectDir != "" && filepath.Clean(projectDir) != filepath.Clean(run.Worktree) {
+		dirs = append(dirs, projectDir)
+	}
+	for _, dir := range dirs {
+		ch, err := change.NewStore(cfg.ChangesDir(dir)).Get(run.Slug)
+		if err != nil {
+			continue
+		}
+		design, err := ch.LoadDesign()
+		if err != nil {
+			continue
+		}
+		todo, err := design.Todo()
+		if err != nil || todo == nil {
+			continue
+		}
+		return todo
+	}
+	return nil
+}

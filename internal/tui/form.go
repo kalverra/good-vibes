@@ -36,6 +36,8 @@ type formOptions struct {
 	// profile is the selected profile for a start screen with profile entries.
 	profile string
 	resume  *ResumeInfo
+	// plan is the resume plan the form edits. Nil for a new run.
+	plan *orchestrate.ResumePlan
 }
 
 // catalogMsg carries the result of background discovery. A failed refresh
@@ -82,12 +84,20 @@ type roleForm struct {
 	finished      bool
 	canceled      bool
 	result        *orchestrate.Roles
+	resultPlan    *orchestrate.ResumePlan
 	errMsg        string
 	discoveryNote string
 }
 
 // newRoleForm builds a picker from the current lineup.
 func newRoleForm(opts formOptions) *roleForm {
+	if opts.plan != nil {
+		opts.initial = opts.plan.Roles
+		opts.roster = orchestrate.CloneLineups(opts.plan.Roster)
+		opts.final = opts.plan.Final
+		opts.teams = opts.plan.Teams
+		opts.maxRounds = opts.plan.Roles.MaxRounds
+	}
 	style := 0
 	if len(opts.styles) > 0 {
 		style = styleIndex(opts.styles, opts.style, opts.profile)
@@ -106,7 +116,9 @@ func newRoleForm(opts formOptions) *roleForm {
 		roles.MaxRounds = 3
 	}
 	roles.Reviewers = append([]orchestrate.Role(nil), opts.initial.Reviewers...)
-	roles = normalizeRoles(roles, opts.catalog)
+	if opts.plan == nil {
+		roles = normalizeRoles(roles, opts.catalog)
+	}
 	teams := opts.teams
 	if len(opts.styles) > 0 && teams < 1 {
 		teams = opts.styles[style].Teams
@@ -374,7 +386,9 @@ func (f *roleForm) initRoster() {
 	}
 	f.phase = f.phaseIndex(f.opts.brief.Phase.Number)
 	f.loadPhase()
-	f.roles = normalizeRoles(f.roles, f.opts.catalog)
+	if f.opts.plan == nil {
+		f.roles = normalizeRoles(f.roles, f.opts.catalog)
+	}
 	f.savePhase()
 }
 
@@ -628,10 +642,12 @@ func (f *roleForm) applyCatalog(msg catalogMsg) {
 	if f.editor != nil {
 		f.editor.replaceCatalog(msg.catalog)
 	}
-	f.roles = normalizeRoles(f.roles, f.opts.catalog)
-	if f.final != nil {
-		f.finalRoles = normalizeRoles(f.finalRoles, f.opts.catalog)
-		f.saveFinal()
+	if f.opts.plan == nil {
+		f.roles = normalizeRoles(f.roles, f.opts.catalog)
+		if f.final != nil {
+			f.finalRoles = normalizeRoles(f.finalRoles, f.opts.catalog)
+			f.saveFinal()
+		}
 	}
 	f.savePhase()
 }
@@ -855,6 +871,18 @@ func (f *roleForm) submit() {
 		f.resultFinal = &final
 	} else {
 		f.resultFinal = nil
+	}
+	if f.opts.plan != nil {
+		plan := *f.opts.plan
+		plan.Roles = result
+		plan.Final = f.resultFinal
+		plan.Teams = f.teams
+		if f.planning {
+			plan.Roster = orchestrate.CloneLineups(f.roster)
+		} else {
+			plan.Roster = orchestrate.CloneLineups(f.opts.plan.Roster)
+		}
+		f.resultPlan = &plan
 	}
 	f.finished = true
 }
@@ -1519,10 +1547,24 @@ func newRoleEditor(catalog Catalog, role orchestrate.Role, target, width int) *r
 		catalog:   catalog,
 		target:    target,
 		role:      role,
-		harnesses: catalog.Harnesses,
+		harnesses: append([]HarnessChoice(nil), catalog.Harnesses...),
 	}
 	if len(editor.harnesses) == 0 {
 		editor.harnesses = []HarnessChoice{{Name: "claude"}}
+	}
+	if role.Harness != "" {
+		found := false
+		for _, choice := range editor.harnesses {
+			if choice.Name == role.Harness {
+				found = true
+				break
+			}
+		}
+		if !found {
+			// A saved agent the catalog does not list stays selectable and
+			// stays the row's default instead of being swapped out.
+			editor.harnesses = append([]HarnessChoice{{Name: role.Harness}}, editor.harnesses...)
+		}
 	}
 	for i, choice := range editor.harnesses {
 		if choice.Name == role.Harness {
@@ -1650,9 +1692,21 @@ func (e *roleEditor) replaceCatalog(catalog Catalog) {
 	wasCustom := e.custom
 
 	e.catalog = catalog
-	e.harnesses = catalog.Harnesses
+	e.harnesses = append([]HarnessChoice(nil), catalog.Harnesses...)
 	if len(e.harnesses) == 0 {
 		e.harnesses = []HarnessChoice{{Name: "claude"}}
+	}
+	if name != "" {
+		found := false
+		for _, choice := range e.harnesses {
+			if choice.Name == name {
+				found = true
+				break
+			}
+		}
+		if !found {
+			e.harnesses = append([]HarnessChoice{{Name: name}}, e.harnesses...)
+		}
 	}
 	e.harness = 0
 	for i, choice := range e.harnesses {

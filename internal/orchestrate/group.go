@@ -204,7 +204,7 @@ func (r *runner) prepareLanes(group change.Group) ([]*lane, error) {
 		if saved.Status == LaneDone {
 			continue
 		}
-		if r.opts.Resume {
+		if r.opts.Plan != nil {
 			// A resume gets a fresh round budget, like the sequential loop.
 			saved.Round = 1
 			saved.resetGateFailures()

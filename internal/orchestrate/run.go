@@ -34,26 +34,23 @@ type Options struct {
 	Mode string
 	// Roles overrides the config's worker and reviewers for a new run.
 	Roles *Roles
-	// Roster is the per-phase lineup for a new run, or an edited roster on a
-	// resume. Nil keeps the saved roster on a resume and the config's lineup on
-	// a new run.
+	// Roster is the per-phase lineup for a new run. Nil uses the config's
+	// lineup.
 	Roster []PhaseLineup
-	// Final is the edited final gate lineup from the start screen. Nil keeps
-	// the config's lineup on a new run and the saved lineup on a resume.
+	// Final is the edited final gate lineup from the start screen for a new
+	// run. Nil resolves the config's lineup.
 	Final *FinalLineup
 	// SelectRoles asks for a new lineup at a phase boundary. Nil keeps the
 	// current roles.
 	SelectRoles RolePicker
 	// Observer receives live events. Nil discards them.
 	Observer Observer
-	// Teams caps how many phases of a parallel group run at once. Zero uses
-	// config for a new run and the saved setting for a resume. Above zero it
-	// wins over both.
+	// Teams caps how many phases of a parallel group run at once for a new
+	// run. Zero uses config. Above zero it wins over config.
 	Teams int
-	// Resume continues the newest run for the slug instead of starting one.
-	Resume bool
-	// RunID resumes a named run instead of the newest one. It implies Resume.
-	RunID string
+	// Plan continues a saved run. A non-nil plan means resume; new-run
+	// options are rejected alongside it.
+	Plan *ResumePlan
 	// Harness resolves adapters. Nil uses harness.Lookup.
 	Harness func(string, harness.Options) (harness.Adapter, error)
 	// Now is the clock. Nil uses time.Now.
@@ -87,8 +84,10 @@ func Start(ctx context.Context, opts Options) (*Run, error) {
 	if opts.Slug == "" {
 		return nil, errors.New("orchestrated run needs a change slug")
 	}
-	if opts.RunID != "" {
-		opts.Resume = true
+	if opts.Plan != nil && (opts.Roles != nil || opts.Roster != nil || opts.Final != nil || opts.Teams != 0) {
+		return nil, errors.New(
+			"a resume plan cannot be combined with new-run roles, roster, final lineup, or teams",
+		)
 	}
 	repo := gitx.New(opts.ProjectDir)
 	if !repo.IsRepo() {
@@ -117,7 +116,7 @@ func Start(ctx context.Context, opts Options) (*Run, error) {
 
 	// A new run records the picked team count through settingsFromConfig, so
 	// set it before the claim creates the run.
-	if !opts.Resume && opts.Teams > 0 {
+	if opts.Plan == nil && opts.Teams > 0 {
 		opts.Config.Implement.Teams = opts.Teams
 	}
 	run, roles, err := claimRun(runs, opts)
@@ -132,19 +131,17 @@ func Start(ctx context.Context, opts Options) (*Run, error) {
 			return nil, err
 		}
 	}
-	if opts.Resume {
+	if opts.Plan != nil {
 		applyRunSettings(&opts.Config, run.Settings)
-		// A resume may pick a new count. It wins over the saved setting and is
-		// saved for the next resume.
-		if opts.Teams > 0 {
-			opts.Config.Implement.Teams = opts.Teams
-			run.Settings.Teams = opts.Teams
-		}
+		// The plan is the final word on the team count, and a resume always
+		// saves it for the next resume.
+		opts.Config.Implement.Teams = opts.Plan.Teams
+		run.Settings.Teams = opts.Plan.Teams
 	}
 
 	r := &runner{opts: opts, roles: roles, run: run, runs: runs, display: newDisplay(opts)}
 	stopReason := ""
-	if err := r.setup(repo, opts.Resume); err != nil {
+	if err := r.setup(repo, opts.Plan != nil); err != nil {
 		stopReason = err.Error()
 	} else {
 		r.report("run %s: %s on %s (%d reviewers, max %d rounds)",
@@ -174,62 +171,36 @@ func Start(ctx context.Context, opts Options) (*Run, error) {
 
 // claimRun loads the run a start or resume will drive, along with its roles.
 func claimRun(runs *Store, opts Options) (*Run, Roles, error) {
-	if opts.Resume {
+	if opts.Plan != nil {
 		return resumeRun(runs, opts)
 	}
 	return newRun(runs, opts)
 }
 
-// resumeRun loads a saved run and the roles it was started with.
+// resumeRun reloads a saved run under the claim and puts the plan's roster and
+// final lineup on it.
 func resumeRun(runs *Store, opts Options) (*Run, Roles, error) {
-	var loaded *Run
-	var err error
-	if opts.RunID != "" {
-		loaded, err = runs.Find(opts.Slug, opts.RunID)
-	} else {
-		loaded, err = runs.Latest(opts.Slug)
-	}
+	plan := opts.Plan
+	loaded, err := runs.Resumable(opts.Slug, plan.RunID)
 	if err != nil {
-		if errors.Is(err, ErrNoRun) {
-			return nil, Roles{}, fmt.Errorf("change %q has no run to resume", opts.Slug)
-		}
 		return nil, Roles{}, err
 	}
-	if loaded.Status == Done {
-		return nil, Roles{}, fmt.Errorf("run %s for %q is done", loaded.ID, opts.Slug)
+	if err := plan.Roles.Validate(); err != nil {
+		return nil, Roles{}, fmt.Errorf("resume roles: %w", err)
 	}
-	if opts.Final != nil {
-		final := opts.Final.Clone()
+	if err := ValidateLineups(plan.Roles.MaxRounds, plan.Roster); err != nil {
+		return nil, Roles{}, fmt.Errorf("roster: %w", err)
+	}
+	loaded.Roster = CloneLineups(plan.Roster)
+	loaded.Final = nil
+	if plan.Final != nil {
+		final := plan.Final.Clone()
 		if err := validateFinalLineup(final); err != nil {
 			return nil, Roles{}, err
 		}
 		loaded.Final = &final
 	}
-	var roles Roles
-	if loaded.Roles != nil && loaded.Roles.Worker.Harness != "" {
-		roles = *loaded.Roles
-		roles.Reviewers = append([]Role(nil), loaded.Roles.Reviewers...)
-	}
-	if roles.MaxRounds < 1 {
-		resolved, err := ResolveRoles(opts.Config)
-		if err != nil {
-			return nil, Roles{}, err
-		}
-		if loaded.Roles == nil || loaded.Roles.Worker.Harness == "" {
-			roles = resolved
-		} else {
-			roles.MaxRounds = resolved.MaxRounds
-		}
-	}
-	if opts.Roster != nil {
-		if err := ValidateLineups(roles.MaxRounds, opts.Roster); err != nil {
-			return nil, Roles{}, fmt.Errorf("roster: %w", err)
-		}
-		loaded.Roster = CloneLineups(opts.Roster)
-	} else if err := ValidateLineups(roles.MaxRounds, loaded.Roster); err != nil {
-		return nil, Roles{}, fmt.Errorf("saved roster: %w", err)
-	}
-	return loaded, roles, nil
+	return loaded, plan.Roles, nil
 }
 
 // newRun validates the change and creates a fresh run record.
@@ -536,13 +507,13 @@ func (r *runner) setup(repo *gitx.Repo, resume bool) error {
 		r.clearHerdrSessions()
 	}
 
-	if err := r.applyRunRoles(resume); err != nil {
+	if err := r.applyRunRoles(); err != nil {
 		return err
 	}
 	if err := r.resolveAdapters(cfg); err != nil {
 		return err
 	}
-	if err := r.resolveFinalLineup(todo); err != nil {
+	if err := r.resolveFinalLineup(todo, resume); err != nil {
 		return err
 	}
 
@@ -582,8 +553,12 @@ func (r *runner) clearHerdrSessions() {
 
 // resolveFinalLineup saves the final gate's worker and round budget. A new run
 // resolves them from config and the last phase's lineup; a resume keeps what
-// it saved. An empty final worker inherits the last phase's worker.
-func (r *runner) resolveFinalLineup(todo *change.Todo) error {
+// the plan already put on the run. An empty final worker inherits the last
+// phase's worker.
+func (r *runner) resolveFinalLineup(todo *change.Todo, resume bool) error {
+	if resume {
+		return nil
+	}
 	if r.run.Final != nil && r.run.Final.Worker.Harness != "" {
 		return nil
 	}
@@ -626,50 +601,34 @@ func lastPhaseWithTasks(todo *change.Todo) (change.Phase, bool) {
 	return last, found
 }
 
-// applyRunRoles chooses the lineup for the run. A resumed run keeps its saved
-// roles unless the caller supplies an edited lineup or the roster plans a
-// different one; a new run uses the starting phase's roster entry, the picked
-// roles, or the config's defaults.
-func (r *runner) applyRunRoles(resume bool) error {
-	if resume {
+// applyRunRoles chooses the lineup for the run. A resumed run adopts the
+// plan's roles unless they name the same agents as the saved lineup; a new run
+// uses the starting phase's roster entry, the picked roles, or the config's
+// defaults.
+func (r *runner) applyRunRoles() error {
+	if r.opts.Plan != nil {
+		planRoles := r.opts.Plan.Roles
 		saved := r.savedRoles()
-		if r.opts.Roles != nil {
-			roles := *r.opts.Roles
-			roles.Reviewers = append([]Role(nil), r.opts.Roles.Reviewers...)
-			if sameAgents(roles, saved) {
-				// An unchanged lineup keeps the saved budget and conversations.
-				if err := saved.Validate(); err != nil {
-					return fmt.Errorf("saved run roles: %w", err)
-				}
-				r.roles = saved
-				return nil
+		if sameAgents(planRoles, saved) {
+			// An unchanged lineup keeps the saved budget and conversations.
+			if saved.MaxRounds < 1 {
+				saved.MaxRounds = planRoles.MaxRounds
 			}
-			roles.MaxRounds = r.roles.MaxRounds
-			if err := roles.Validate(); err != nil {
-				return fmt.Errorf("resume roles: %w", err)
+			if err := saved.Validate(); err != nil {
+				return fmt.Errorf("saved run roles: %w", err)
 			}
-			r.clearRoleSessions()
-			r.roles = roles
-			r.run.Roles = &roles
-			r.storeLineup(r.run.Phase, roles)
+			r.roles = saved
 			return nil
 		}
-		if planned, ok := FindLineup(r.run.Roster, r.run.Phase); ok {
-			roles := planned.Roles(r.roles.MaxRounds)
-			if !sameAgents(roles, saved) {
-				if err := roles.Validate(); err != nil {
-					return fmt.Errorf("resume roster: %w", err)
-				}
-				r.clearRoleSessions()
-				r.roles = roles
-				r.run.Roles = &roles
-				return nil
-			}
+		roles := planRoles
+		roles.Reviewers = append([]Role(nil), planRoles.Reviewers...)
+		if err := roles.Validate(); err != nil {
+			return fmt.Errorf("resume roles: %w", err)
 		}
-		if err := saved.Validate(); err != nil {
-			return fmt.Errorf("saved run roles: %w", err)
-		}
-		r.roles = saved
+		r.clearRoleSessions()
+		r.roles = roles
+		r.run.Roles = &roles
+		r.storeLineup(r.run.Phase, roles)
 		return nil
 	}
 	roles := r.roles

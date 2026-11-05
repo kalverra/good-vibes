@@ -367,58 +367,19 @@ func (c *command) chooseResume(
 	mainStore *change.Store,
 	flags implementFlags,
 ) (*tui.Selection, error) {
-	runs := orchestrate.NewStore(dir)
-	var run *orchestrate.Run
-	var err error
-	if flags.runID != "" {
-		run, err = runs.Find(slug, flags.runID)
-	} else {
-		run, err = runs.Latest(slug)
-	}
+	run, plan, err := orchestrate.LoadResumePlan(dir, cfg, slug, flags.runID, flags.teams)
 	if err != nil {
-		if errors.Is(err, orchestrate.ErrNoRun) {
-			return nil, fmt.Errorf("change %q has no run to resume", slug)
-		}
 		return nil, err
-	}
-	if run.Status == orchestrate.Done {
-		return nil, fmt.Errorf("run %s for %q is done", run.ID, slug)
-	}
-	if run.Worktree == "" {
-		return nil, fmt.Errorf("run %s has no worktree; it cannot resume", run.ID)
-	}
-	base, err := orchestrate.ResolveRoles(cfg)
-	if err != nil && (run.Roles == nil || run.Roles.MaxRounds < 1) {
-		return nil, err
-	}
-	roles := base
-	if run.Roles != nil {
-		roles = *run.Roles
-		roles.Reviewers = append([]orchestrate.Role(nil), run.Roles.Reviewers...)
-		if roles.MaxRounds < 1 {
-			roles.MaxRounds = base.MaxRounds
-		}
 	}
 	profile := run.Profile
 	label := profile
 	if label == "" {
 		label = "orchestrated"
 	}
-	teams := cfg.Implement.Teams
-	if run.Settings.Teams > 0 {
-		teams = run.Settings.Teams
-	}
-	if flags.teamsSet {
-		teams = flags.teams
-	}
-	final, _ := savedFinalLineup(cfg, run)
 	selection := tui.Selection{
 		Style:   tui.StyleOrchestrated,
 		Profile: profile,
-		Roles:   roles,
-		Roster:  orchestrate.CloneLineups(run.Roster),
-		Final:   final,
-		Teams:   teams,
+		Plan:    &plan,
 	}
 	interactive := isTerminalReader(c.app.Stdin) && isTerminal(c.app.Stdout)
 	if flags.noPick || (!interactive && c.app.Preview == nil) {
@@ -438,24 +399,20 @@ func (c *command) chooseResume(
 	brief.Focus(run.Phase, run.Task)
 	catalog, refresh := c.catalogFor(cfg)
 	return c.openPreview(ctx, tui.PickOptions{
-		Catalog:   catalog,
-		Refresh:   refresh,
-		Initial:   roles,
-		Roster:    orchestrate.CloneLineups(run.Roster),
-		Final:     final,
-		Change:    slug,
-		Mode:      label,
-		Style:     tui.StyleOrchestrated,
-		Profile:   profile,
-		MaxRounds: roles.MaxRounds,
-		Teams:     teams,
-		Brief:     brief,
+		Catalog: catalog,
+		Refresh: refresh,
+		Change:  slug,
+		Mode:    label,
+		Style:   tui.StyleOrchestrated,
+		Profile: profile,
+		Brief:   brief,
+		Plan:    &plan,
 		Styles: []tui.StyleChoice{{
 			Name:    tui.StyleOrchestrated,
 			Label:   label,
 			Profile: profile,
-			Roles:   roles,
-			Teams:   teams,
+			Roles:   plan.Roles,
+			Teams:   plan.Teams,
 		}},
 		Resume: &tui.ResumeInfo{
 			ID:         run.ID,
@@ -499,50 +456,6 @@ func finalLineupFor(cfg config.Config, roles orchestrate.Roles) (*orchestrate.Fi
 		Reviewers: final.Reviewers,
 		MaxRounds: final.MaxRounds,
 	}, nil
-}
-
-// savedFinalLineup returns a run's final gate lineup and verify commands when
-// the gate is on. An old run keeps its saved settings; a run from before
-// settings existed falls back to the current config's verify commands.
-func savedFinalLineup(
-	cfg config.Config,
-	run *orchestrate.Run,
-) (*orchestrate.FinalLineup, config.VerifyConfig) {
-	if run == nil {
-		return nil, config.VerifyConfig{}
-	}
-	if run.Final == nil {
-		// A run saved before the gate existed resolves it from current config,
-		// the same way its resume will.
-		if cfg.Implement.Final.Verify.Empty() && len(cfg.Implement.Final.Reviewers) == 0 {
-			return nil, config.VerifyConfig{}
-		}
-		last, err := orchestrate.ResolveRoles(cfg)
-		if err != nil {
-			return nil, config.VerifyConfig{}
-		}
-		if run.Roles != nil {
-			last = *run.Roles
-		}
-		final, err := orchestrate.ResolveFinalRoles(cfg, last)
-		if err != nil {
-			return nil, config.VerifyConfig{}
-		}
-		return &orchestrate.FinalLineup{
-			Worker:    final.Worker,
-			Reviewers: final.Reviewers,
-			MaxRounds: final.MaxRounds,
-		}, cfg.Implement.Final.Verify
-	}
-	verify := run.Settings.FinalVerify
-	if verify.Empty() {
-		verify = cfg.Implement.Final.Verify
-	}
-	if verify.Empty() && len(run.Final.Reviewers) == 0 {
-		return nil, verify
-	}
-	final := run.Final.Clone()
-	return &final, verify
 }
 
 // defaultSelection is the path the config implies when the start screen is
@@ -755,11 +668,21 @@ func (c *command) runOrchestrated(
 	flags implementFlags,
 ) error {
 	cfg = withResolvedRunner(cfg, c.app.Environ)
+	var plan *orchestrate.ResumePlan
+	if selection != nil {
+		plan = selection.Plan
+	}
+	if flags.resume && plan == nil {
+		return errors.New("a resume needs a plan")
+	}
 	var roles orchestrate.Roles
 	var err error
-	if selection != nil && selection.Roles.Worker.Harness != "" {
+	switch {
+	case plan != nil:
+		roles = plan.Roles
+	case selection != nil && selection.Roles.Worker.Harness != "":
 		roles = selection.Roles
-	} else {
+	default:
 		roles, err = orchestrate.ResolveRoles(cfg)
 		if err != nil {
 			return err
@@ -776,7 +699,9 @@ func (c *command) runOrchestrated(
 	c.writePanelPointer(ui)
 	interactive := isTerminalReader(c.app.Stdin) && isTerminal(c.app.Stdout)
 	var roster []orchestrate.PhaseLineup
-	if selection != nil {
+	if plan != nil {
+		roster = orchestrate.CloneLineups(plan.Roster)
+	} else if selection != nil {
 		roster = orchestrate.CloneLineups(selection.Roster)
 	}
 	wantsPicker := wantsPhasePicker(flags, roster, interactive)
@@ -846,10 +771,17 @@ func (c *command) runOrchestrated(
 
 	var roleArg *orchestrate.Roles
 	var finalArg *orchestrate.FinalLineup
+	var rosterArg []orchestrate.PhaseLineup
 	teams := flags.teams
-	if selection != nil {
+	if plan != nil {
+		roleArg = nil
+		finalArg = nil
+		rosterArg = nil
+		teams = 0
+	} else if selection != nil {
 		roleArg = &roles
 		finalArg = selection.Final
+		rosterArg = roster
 		if selection.Teams > 0 {
 			teams = selection.Teams
 		}
@@ -860,13 +792,12 @@ func (c *command) runOrchestrated(
 		Slug:        slug,
 		Mode:        label,
 		Roles:       roleArg,
-		Roster:      roster,
+		Roster:      rosterArg,
 		Final:       finalArg,
 		SelectRoles: selectRoles,
 		Observer:    observer,
 		Teams:       teams,
-		Resume:      flags.resume,
-		RunID:       flags.runID,
+		Plan:        plan,
 		Harness:     c.app.Harnesses,
 		Now:         c.app.Now,
 		Environ:     c.app.Environ,
@@ -955,41 +886,21 @@ func (c *command) printRunPlan(
 	dir, slug string,
 	flags implementFlags,
 ) error {
-	runs := orchestrate.NewStore(dir)
 	if flags.resume {
-		var run *orchestrate.Run
-		var err error
-		if flags.runID != "" {
-			run, err = runs.Find(slug, flags.runID)
-		} else {
-			run, err = runs.Latest(slug)
-		}
+		run, plan, err := orchestrate.LoadResumePlan(dir, cfg, slug, flags.runID, flags.teams)
 		if err != nil {
-			if errors.Is(err, orchestrate.ErrNoRun) {
-				return fmt.Errorf("change %q has no run to resume", slug)
-			}
 			return err
-		}
-		if run.Status == orchestrate.Done {
-			return fmt.Errorf("run %s for %q is done", run.ID, slug)
 		}
 		if err := c.writeDependencyWait(cfg, dir, slug); err != nil {
 			return err
 		}
 		writef(c.app.Stdout, "resume %s: %s on %s, phase %d task %d round %d\n",
 			run.ID, run.Profile, run.Branch, run.Phase, run.Task, run.Round)
-		if run.Roles != nil {
-			writeRolePlan(c.app.Stdout, *run.Roles)
-		}
-		writeSavedRoster(c.app.Stdout, run.Roster)
-		final, verify := savedFinalLineup(cfg, run)
-		writeFinalPlan(c.app.Stdout, final, verify)
+		writeRolePlan(c.app.Stdout, plan.Roles)
+		writeSavedRoster(c.app.Stdout, plan.Roster)
+		writeFinalPlan(c.app.Stdout, plan.Final, plan.FinalVerify)
 		writeLandPlan(c.app.Stdout, landMode(cfg, run))
-		if run.Settings.Teams > 0 {
-			writef(c.app.Stdout, "teams %d\n", run.Settings.Teams)
-		} else if cfg.Implement.Teams > 0 {
-			writef(c.app.Stdout, "teams %d\n", cfg.Implement.Teams)
-		}
+		writef(c.app.Stdout, "teams %d\n", plan.Teams)
 		return nil
 	}
 	roles, err := orchestrate.ResolveRoles(cfg)
