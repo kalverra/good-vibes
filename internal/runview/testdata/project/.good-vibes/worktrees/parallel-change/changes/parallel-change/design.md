@@ -22,6 +22,7 @@ Effort: easy (one branch and one tool)
 ### Phase 2: Store
 
 Effort: hard (the store rewrite touches every query)
+
 Parallel: surfaces
 
 - [ ] Add the store

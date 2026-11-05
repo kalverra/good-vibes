@@ -162,10 +162,10 @@ The keys are `easy`, `medium`, and `hard`, and every value must name a profile. 
 and a profile name that does not exist all fail to load with the key path. A level with no entry falls through.
 
 A new orchestrated run picks its profile from `--profile`, then the change's rating mapped through `implement.effort`,
-then `implement.profile`, then the plain settings. This ranks the rating above `implement.profile`, so setting a
-default profile does not switch ratings off. The change's rating is its design's `Effort:` line, else the proposal's
-`effort` key. `--print` names the profile and its source, such as `profile careful (from effort hard)`, and the start
-screen header shows the same. A resume keeps the profile the run saved, even after the rating or the mapping changes.
+then `implement.profile`, then the plain settings. This ranks the rating above `implement.profile`, so setting a default
+profile does not switch ratings off. The change's rating is its design's `Effort:` line, else the proposal's `effort`
+key. `--print` names the profile and its source, such as `profile careful (from effort hard)`, and the start screen
+header shows the same. A resume keeps the profile the run saved, even after the rating or the mapping changes.
 
 A role is `harness`, `harness:tier`, or `harness@model`. A bare value that names a known harness is that harness with
 its default model; any other bare value is abstract as a tier on the worker's harness. `harness@model` bypasses the tier
@@ -184,10 +184,10 @@ the old boundary picker. `--print` shows the roster, final gate lineup, final ve
 
 When `implement.effort` maps a rating the change uses and `--profile` is not set, the screen adds a `by effort` style
 and starts on it. The style prefills each phase from its own rating: the phase's own line, else the design's. A
-prefilled row says `from <profile>`, and editing it changes that to `edited`. An unmapped rating keeps
-the run profile's lineup. `--worker`, `--reviewer`, and `--no-reviewers` still fill every phase and override the
-per-phase picks; the run profile keeps its rounds, final gate, and other run-wide settings. `--no-pick` and `--print`
-resolve the same roster the screen shows. See
+prefilled row says `from <profile>`, and editing it changes that to `edited`. An unmapped rating keeps the run profile's
+lineup. `--worker`, `--reviewer`, and `--no-reviewers` still fill every phase and override the per-phase picks; the run
+profile keeps its rounds, final gate, and other run-wide settings. `--no-pick` and `--print` resolve the same roster the
+screen shows. See
 [orchestrated runs](../concepts/orchestrated-runs.md#picking-agents).
 
 `review_cadence = "change"` (the default) runs verify after every task but sends reviewers the whole change diff once,

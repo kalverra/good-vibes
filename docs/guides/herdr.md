@@ -90,14 +90,13 @@ names the project; if the space has no git project, the panel says so instead of
 picker row above it. A project with more than one active change gets a compact switcher strip above the card, one slug
 and run status per change, or `waiting` for a change that waits on unfinished changes; click a slug to switch. A rated
 change shows its effort badge on its chip. Changes linked by `depends_on` share one bordered group, stacked top to
-bottom in dependency order with a `↓` between rows, so a chain such as `usage-rollup`, `run-view`,
-`tui-run-view` reads as one column. Unlinked changes follow as plain chips.
-The card header carries the title, slug, lifecycle pill, effort badge, run status, and the change's actions:
-**Proposal**, **Design**, and **Handoff** open those files, and a designed change that has never run gets the primary
-**Run** button, unless it is waiting. A waiting change shows a `waits on` row with one pill per unfinished dependency
-and its state, read from the feed's `depends_on`; click a pill to switch to that change. A stopped or failed run gets
-**Resume**. A segmented bar under the header splits the design into phases sized by task count, with `done/total` tasks
-beside it.
+bottom in dependency order with a `↓` between rows, so a chain such as `usage-rollup`, `run-view`, `tui-run-view` reads
+as one column. Unlinked changes follow as plain chips. The card header carries the title, slug, lifecycle pill, effort
+badge, run status, and the change's actions: **Proposal**, **Design**, and **Handoff** open those files, and a designed
+change that has never run gets the primary **Run** button, unless it is waiting. A waiting change shows a `waits on` row
+with one pill per unfinished dependency and its state, read from the feed's `depends_on`; click a pill to switch to that
+change. A stopped or failed run gets **Resume**. A segmented bar under the header splits the design into phases sized by
+task count, with `done/total` tasks beside it.
 
 **Telemetry strip.** Under the progress bar the card shows the run's active time, input and output tokens, spend,
 branch, and the run's **Worktree** button. Active time and spend come from the run's `usage` rollup, covering

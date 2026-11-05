@@ -6,7 +6,7 @@ summary: Install good-vibes with Homebrew, go install, or a pinned project tool.
 tags: [setup, install]
 related: [getting-started]
 sources: [".goreleaser.yaml", "cmd/good-vibes/main.go"]
-last_verified: 2026-11-02
+last_verified: 2026-11-05
 ---
 
 # Install

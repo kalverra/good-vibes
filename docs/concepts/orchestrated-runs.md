@@ -39,13 +39,12 @@ verify commands, and landing choice without starting a run.
 
 When `implement.style = "orchestrated"` and `implement.effort` maps a rating the change uses, the screen adds a
 `by effort` style and starts on it unless `--profile` names one. Its roster prefills each phase from that phase's
-rating: the phase's `Effort:` line, else the design's. A phase whose rating maps to a profile
-takes that profile's worker, reviewers, and review cadence. An unmapped rating keeps the run profile's lineup. A
-prefilled row says `from <profile>` beside its task count, and editing the row changes that to `edited`. The change's
-rating also picks the run profile and the final gate lineup, and the header names both the rating and
-`Profile: <name> (from effort <level>)`. `--worker` and `--reviewer` still fill every phase and replace the per-phase
-picks, while the run profile keeps its rounds, final gate, and other run-wide settings. `--no-pick` and `--print`
-resolve the same roster the screen shows.
+rating: the phase's `Effort:` line, else the design's. A phase whose rating maps to a profile takes that profile's
+worker, reviewers, and review cadence. An unmapped rating keeps the run profile's lineup. A prefilled row says
+`from <profile>` beside its task count, and editing the row changes that to `edited`. The change's rating also picks the
+run profile and the final gate lineup, and the header names both the rating and `Profile: <name> (from effort <level>)`.
+`--worker` and `--reviewer` still fill every phase and replace the per-phase picks, while the run profile keeps its
+rounds, final gate, and other run-wide settings. `--no-pick` and `--print` resolve the same roster the screen shows.
 
 The roster is saved with the run. Phase boundaries follow it silently, so a run can be left alone from the first task to
 the last. `--pick-phases` keeps the older flow: the boundary picker opens, prefilled with that phase's roster entry, and
@@ -139,9 +138,9 @@ easy = "quick"
 hard = "careful"
 ```
 
-The run's profile supplies its run-wide settings and final gate, and the `by effort` roster uses each phase's own
-rating for its worker, reviewers, and cadence. The run saves the profile and roster it used, so a resume keeps them
-after the rating or the mapping changes.
+The run's profile supplies its run-wide settings and final gate, and the `by effort` roster uses each phase's own rating
+for its worker, reviewers, and cadence. The run saves the profile and roster it used, so a resume keeps them after the
+rating or the mapping changes.
 
 Tiers are abstract names. Map them to real models per harness:
 

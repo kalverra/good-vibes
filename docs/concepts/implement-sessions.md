@@ -6,7 +6,7 @@ summary: implement picks the next phase, builds a prompt, and starts one harness
 tags: [implement, harness]
 related: [change-lifecycle]
 sources: ["internal/implement/*.go", "internal/harness/*.go", "internal/discover/*.go", "internal/pricing/*.go", "internal/quality/*.go", "internal/cli/implement.go", "internal/tui/*.go"]
-last_verified: 2026-11-04
+last_verified: 2026-11-05
 ---
 
 # Implement sessions
@@ -17,7 +17,8 @@ the setup; the harness does the work.
 ## Before it starts
 
 On a terminal, `implement` opens a start screen first. A bordered header names the change and holds the run settings:
-the run style (`Mode: ◂ Orchestrated ▸`), the round limit, the total task progress, and the parallel team count. A
+the run style (`Mode: ◂ Orchestrated ▸`), the round limit, the total task progress, and the parallel team count. A rated
+change also shows its effort badge and the run profile with its source, such as `Profile: careful (from effort hard)`. A
 resume also shows the run id, position, round, and stop reason in the same header.
 
 Below the header, a two-column workspace keeps context beside the controls it belongs to. The left pane lists every
@@ -146,9 +147,11 @@ coding-specific benchmark is not in the free API.
 `good-vibes implement <slug> --style orchestrated` replaces the single session with a worker and reviewer loop in a
 worktree. `--profile <name>` starts with a saved set of run settings instead of the plain defaults. The binary then owns
 verification, checkbox ticking, checkpoints, and resume. On a terminal, the start screen shows the plan and lets you
-choose a single session, the current config, or a profile; choosing a run lists every phase and lets you set each
-phase's worker and reviewers before the run. The roster is saved with the run, so phase boundaries follow it without a
-prompt. `--pick-phases` asks at each boundary instead. See [orchestrated runs](orchestrated-runs.md).
+choose a single session, the current config, a profile, or `by effort`, which prefills each phase from its rating;
+choosing a run lists every phase and lets you set each phase's worker and reviewers before the run. A change rating can
+also pick the profile, so the header names the profile and where it came from. The roster is saved with the run, so
+phase boundaries follow it without a prompt. `--pick-phases` asks at each boundary instead. See
+[orchestrated runs](orchestrated-runs.md).
 
 ## What the binary owns
 

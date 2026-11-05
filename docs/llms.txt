@@ -21,6 +21,7 @@
 - [Default implement and the Claude Code adapter](decisions/default-implement.md): Add `good-vibes implement <slug>`.
 - [Auto-discover models and harnesses](decisions/discover-models.md): Discover harnesses and models automatically and feed them to the preview screen.
 - [Name llms.txt after the main project](decisions/docs-index-worktree.md): Derive the project name from the main git worktree, not from the current directory.
+- [Rate changes and phases by effort](decisions/effort-ratings.md): Add an optional effort rating to the proposal, the design, and each phase in the design's TODO.
 - [Add a final gate to orchestrated runs](decisions/final-gate.md): Add a final stage to the orchestrated loop that runs after the last phase's handoff and before the run is marked done.
 - [Include the phase handoff in the commit](decisions/handoff-checkpoint.md): Re-snapshot the phase's last checkpoint after the handoff and reviewer notes are written, so the checkpoint tree contains them.
 - [Harness adapters for batch runs](decisions/harness-adapters.md): Extend `harness.Request` instead of adding a second interface.

@@ -220,22 +220,21 @@ every phase; either flag also removes the single-session option, and `--no-revie
 final reviewers too. Agent flags, `--profile`, `--max-rounds`, and `--teams` imply an orchestrated run, so combining
 them with `--style session` is an error. `--no-pick` skips the start screen and the per-phase pickers. `--print`
 resolves the run settings and prints the roles, roster with each phase's badge, cadence, and prefilling profile, the
-final gate and where its reviewers came from, UI, rounds, team count when the design has a parallel group, and next
-task without creating one. When neither the run nor the final gate has a reviewer it prints `review none`. `--resume`
+final gate and where its reviewers came from, UI, rounds, team count when the design has a parallel group, and next task
+without creating one. When neither the run nor the final gate has a reviewer it prints `review none`. `--resume`
 continues the newest stopped run; `--run <id>` continues the run with that id. A resume opens the same start screen with
 the run's plan, position, stop reason, and saved roster. The binary computes that plan once, so the screen and the run
 use the same worker, reviewers, team count, and final lineup. It keeps the saved agents and settings; a saved worker
 with no harness falls back to config, a roster entry for the current phase wins, and an older run with no saved final
 worker inherits the last task phase's worker. An edited lineup starts fresh conversations for the changed roles, and an
 unchanged one keeps the pending turn. A resume accepts `--teams`, which changes the saved count; the other run-setting
-flags still apply to new runs only. `--print --resume` prints the same plan, including `--teams` when it is set.
-A resume without a saved roster keeps the old boundary picker; a saved roster is followed silently unless
-`--pick-phases` is set. `--no-pick` and `--print` skip the screen. The stop reason and `status` print the exact command,
-and `status` lists the saved roster.
-`implement.runner` chooses where turns run: headless child processes, or interactive agents in Herdr panes.
-`implement.ui` and `--ui` choose between the dashboard, plain output, and the terminal-aware default. A blocked Herdr
-agent stops the run with its pane named; `--run` settles that turn and continues. Only one process drives a change at a
-time: a second start or resume fails and names the process that holds it. See
+flags still apply to new runs only. `--print --resume` prints the same plan, including `--teams` when it is set. A
+resume without a saved roster keeps the old boundary picker; a saved roster is followed silently unless `--pick-phases`
+is set. `--no-pick` and `--print` skip the screen. The stop reason and `status` print the exact command, and `status`
+lists the saved roster. `implement.runner` chooses where turns run: headless child processes, or interactive agents in
+Herdr panes. `implement.ui` and `--ui` choose between the dashboard, plain output, and the terminal-aware default. A
+blocked Herdr agent stops the run with its pane named; `--run` settles that turn and continues. Only one process drives
+a change at a time: a second start or resume fails and names the process that holds it. See
 [orchestrated runs](../concepts/orchestrated-runs.md).
 
 ### Dashboard keys

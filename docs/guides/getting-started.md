@@ -5,7 +5,7 @@ type: guide
 summary: Set up good-vibes in a repo and take a change from proposal to ADR.
 tags: [flow, setup]
 sources: ["internal/cli/init.go", "internal/templates/*.go"]
-last_verified: 2026-11-02
+last_verified: 2026-11-05
 ---
 
 # Getting started
@@ -38,7 +38,8 @@ the sense that it never changes how the repo builds.
    good-vibes propose rate-limit-api
    ```
 
-   Fill in Why, Problem, and Decision in `changes/rate-limit-api/proposal.md`.
+   Fill in Context, Goals and non-goals, and Decision in `changes/rate-limit-api/proposal.md`. Rate the change with
+   `effort: easy`, `medium`, or `hard` if you want run settings to follow its difficulty.
 
 3. Record acceptance when your team requires it. Add `--in <url>` when there is a review to link:
 
@@ -52,8 +53,8 @@ the sense that it never changes how the repo builds.
    good-vibes design rate-limit-api
    ```
 
-   Fill in Context, Approach, Risks, and the TODO phases in `changes/rate-limit-api/design.md`. Run the command again to
-   move the status to `designed`.
+   Fill in Context, Approach, Risks, and the TODO phases in `changes/rate-limit-api/design.md`. Rate the design under
+   `## TODO` with an `Effort:` line, and any phase that differs. Run the command again to move the status to `designed`.
 
 5. Implement the phases:
 

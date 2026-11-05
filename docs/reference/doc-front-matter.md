@@ -5,7 +5,7 @@ type: reference
 summary: The fields, doc types, and lint rules for files under docs/.
 tags: [docs]
 sources: ["internal/docs/*.go", "internal/config/defaults.toml"]
-last_verified: 2026-11-03
+last_verified: 2026-11-05
 ---
 
 # Doc front matter
@@ -49,7 +49,7 @@ Types live in `good-vibes.toml`. The defaults follow Diátaxis:
 | `guide` | `guides/` | none |
 | `runbook` | `runbooks/` | Purpose, Preconditions, Steps, Rollback, Verify |
 | `reference` | `reference/` | none |
-| `decision` | `decisions/` | Why, Problem, Decision |
+| `decision` | `decisions/` | Context, Goals and non-goals, Decision |
 
 A type also names an embedded `template`, which `good-vibes docs template <type>` prints.
 
