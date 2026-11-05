@@ -698,7 +698,7 @@ func (f *roleForm) applyToAll() {
 	if !f.planning || f.finalEditing {
 		return
 	}
-	f.savePhase()
+	f.savePhaseEdit()
 	for _, phase := range f.phases {
 		f.roster = orchestrate.SetLineup(f.roster, f.roles.ForPhase(phase.Number, phase.Name))
 	}

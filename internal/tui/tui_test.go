@@ -1290,6 +1290,18 @@ func TestRoleFormEffortRosterAndBadges(t *testing.T) {
 	rows = plain(renderPhasesText(form, 120))
 	assert.Contains(t, rows, "edited")
 	assert.NotContains(t, rows, "from careful")
+
+	// Applying the edited lineup to every phase is an edit too, so no row
+	// keeps a profile that prefilled it.
+	form.applyToAll()
+	for _, phase := range form.phases {
+		lineup, ok := orchestrate.FindLineup(form.roster, phase.Number)
+		require.True(t, ok)
+		assert.Empty(t, lineup.Profile)
+	}
+	rows = plain(renderPhasesText(form, 120))
+	assert.NotContains(t, rows, "from quick")
+	assert.NotContains(t, rows, "from careful")
 }
 
 // renderPhasesText renders the phase rows without the narrow two-column pane.

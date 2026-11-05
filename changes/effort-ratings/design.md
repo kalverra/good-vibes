@@ -77,8 +77,8 @@ Unmapped levels and unrated changes fall through to the next source.
 The **run's profile** comes from, in order: `--profile`, the change's rating mapped through `implement.effort`,
 `implement.profile`, then plain settings. This differs from the proposal, which ranked `implement.profile` above the
 rating. If it stayed above, setting any default profile would silently switch ratings off, and the rating is the more
-specific signal for this change. The CLI reads the change's rating before it loads the profile overlay, then loads
-config with the chosen name. `Run.Profile` saves it, so a resume never re-reads ratings.
+specific signal for this change. The CLI reads the change's rating from the change store, then reloads config with the
+chosen profile name. `Run.Profile` saves it, so a resume never re-reads ratings.
 
 The **phase roster** comes from a new style choice. `effortChoice(cfg, profiles, brief)` in the CLI builds a
 `tui.StyleChoice` labeled `by effort`. Its `Roles` and `Final` come from the run's profile. It also carries a prefilled
@@ -86,7 +86,8 @@ The **phase roster** comes from a new style choice. `effortChoice(cfg, profiles,
 when the phase's rating is unmapped. `StyleChoice` gains `Roster []orchestrate.PhaseLineup`. `rebuildRoster` uses it
 when set and falls back to the uniform fill. This choice is the initial selection whenever `implement.effort` maps at
 least one rating used by the change and `--profile` is not set. `defaultSelection` returns the same choice, so
-`--no-pick` and `--print` match the screen. `--worker` and `--reviewer` still prefill every phase and override it.
+`--no-pick` and `--print` match the screen. `--worker`, `--reviewer`, and `--no-reviewers` still fill every phase and
+override it.
 
 `PhaseLineup` gains `Profile string` (`json:"profile,omitempty"`), the profile that prefilled the row. An edit on the
 start screen clears it. It is display data only. The run never reloads a profile from it.
@@ -180,7 +181,7 @@ Effort: hard (profile precedence and the prefilled roster cross config, CLI, and
 - [x] Add the `by effort` style choice with its per-phase `Roster`, `StyleChoice.Roster` in `rebuildRoster`,
       `PhaseLineup.Profile`, the same roster from `defaultSelection`, and badges with `from <profile>` on the start
       screen header and rows. Cover the screen, `--no-pick`, and `--print` with tests.
-- [ ] Docs: update `docs/reference/config.md` and `docs/concepts/orchestrated-runs.md` (profiles and picking agents).
+- [x] Docs: update `docs/reference/config.md` and `docs/concepts/orchestrated-runs.md` (profiles and picking agents).
 
 ### Phase 3: Show ratings in every view
 
