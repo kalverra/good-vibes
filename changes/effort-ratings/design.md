@@ -100,7 +100,8 @@ still gets the final gate.
 The binary computes the effective ratings once in `runview`, and every view reads them from there:
 
 - `runview.View` gains `Effort change.Effort`. `runview.Phase` gains `Effort` (effective), `EffortInherited bool`, and
-  `EffortReason`. `runview.Segment` gains `Effort`, set only when every phase in it shares one rating.
+  `EffortReason`. `runview.Segment` gains `Effort`, `EffortInherited`, and `EffortReason`, set only when every phase
+  in it shares one rating.
 - The feed adds `effort` to each change, and `effort`, `effort_inherited`, and `effort_reason` to each phase and
   segment. The fields are additive, so `feed.Version` stays at 3.
 - `status` gains an `EFFORT` column after `STATUS`, using the badge. `status <slug>` and `--print` add
@@ -109,7 +110,7 @@ The binary computes the effective ratings once in `runview`, and every view read
   and the metadata line shows `from <profile>` or `edited`.
 - Herdr panel: a badge chip in the change switcher and next to the lifecycle pill on the card header, a badge on each
   phase card and expanded phase row, and a badge on a folded segment row when `segment.effort` is set. The reason shows
-  as the chip's hover text. `hard` uses the theme's warning tone, and the other levels are muted.
+  as the chip's hover text. `hard` uses the warning tone (`ansi3`), and the other levels are muted.
 - `watch` and the TUI dashboard: the badge in the plan header and on each phase row.
 
 ### Templates and skills
@@ -156,8 +157,8 @@ The binary computes the effective ratings once in `runview`, and every view read
   screen header and `--print` name the chosen profile and its source, so the switch is visible.
 - **Strict front matter.** A typo such as `efort:` fails the proposal load. This is the existing strict-key behavior,
   and `check` names the key.
-- **Panel space.** Another chip on narrow cards can push titles to truncate. The badge is short text, and it is dropped
-  first when a row runs out of width.
+- **Panel space.** Another chip on narrow cards can push titles to truncate. The badge is short text and stays a fixed
+  chip, so the title truncates before the badge and can lose more text than before.
 
 ## TODO
 
@@ -188,4 +189,4 @@ Effort: hard (profile precedence and the prefilled roster cross config, CLI, and
 - [x] Add the effort fields to `runview` (view, phase, segment) and the feed, the `EFFORT` column and rating lines in
       `status`, and the badges in the panel, `watch`, and the TUI dashboard. Update the feed golden file and the status,
       panel, watch, and dashboard tests.
-- [ ] Docs: update `docs/reference/commands.md` (status column, feed fields) and `docs/guides/herdr.md` (badges).
+- [x] Docs: update `docs/reference/commands.md` (status column, feed fields) and `docs/guides/herdr.md` (badges).

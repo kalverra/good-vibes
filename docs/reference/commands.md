@@ -5,7 +5,7 @@ type: reference
 summary: Every good-vibes command, its flags, and what it writes.
 tags: [cli]
 sources: ["internal/cli/*.go", "cmd/good-vibes/main.go"]
-last_verified: 2026-11-04
+last_verified: 2026-11-05
 ---
 
 # Commands
@@ -76,21 +76,28 @@ into `HEAD`.
 points at a missing or rejected change. It also reports a cycle across active changes, such as `a -> b -> a`. An open
 dependency that resolves is waiting, not a finding.
 
-`status` lists active changes in a table of slug, status, task progress, and title. A change with an unfinished
-dependency shows `(waiting)` after its status, next to `(run)` when a run is active. `status <slug>` shows one
+`status` lists active changes in a table of slug, status, effort, task progress, and title. The `EFFORT` column holds
+the change's rating (`easy`, `med`, `hard`), or is blank when it is unrated. A change with an unfinished dependency
+shows `(waiting)` after its status, next to `(run)` when a run is active. `status <slug>` shows one
 `depends on: <slug> (<state>)` line per dependency, where a dependency closed with `done` reads `done` and one with no
-folder or ADR reads `not found`, then the run id, profile, worker and reviewers, saved roster, stop reason, resume or
-landing command, worktree, and the design's next task. Dependencies are read from the main tree, never a run worktree,
-so a dependency closed on main stops blocking a run branch that still shows it open. In a parallel group it adds the
-tasks the unlanded lanes have approved to the design's done count and lists each lane's phase, task, and round.
+folder or ADR reads `not found`, then `effort <level> → profile <name>` when an active run has a profile, or
+`effort <level>` alone, then the run id, profile, worker and reviewers, saved roster, stop reason, resume or landing
+command, worktree, and the design's next task. Each saved roster line carries its phase's badge and `from <profile>`
+when a profile prefilled that row. Dependencies are read from the main tree, never a run worktree, so a dependency
+closed on main stops blocking a run branch that still shows it open. In a parallel group it adds the tasks the unlanded
+lanes have approved to the design's done count and lists each lane's phase, task, and round.
 
 `status --json` prints the machine-readable feed the Herdr panel reads, and `status <slug> --json` prints the same
 document with one change. The document has a schema `version`, the absolute `project` path, and a `changes` list. Each
 change carries its title, lifecycle status, whether it is accepted, task progress overall and per phase, absolute paths
 for the proposal, design, and latest handoff, its `depends_on` entries (each with `slug`, `state`, and `met`, read from
 the main tree), `waiting` when any is unmet, and its newest run, including the per-lane state of a parallel group. A
-change that cannot be read carries an `error` string and does not fail the command. Paths are absolute so a reader never
-joins paths. `version` changes on any breaking change and a reader must refuse a version it does not know.
+change also carries `effort`, the effective rating from the design, else the proposal, and is absent when unrated. Each
+phase carries `effort`, `effort_inherited` when the rating came from the design instead of the phase, and
+`effort_reason`, the text after the level. A segment carries the same three fields only when every phase in it shares
+one rating. `effort_reason` is display text; the level is one of `easy`, `medium`, or `hard`. A change that cannot be
+read carries an `error` string and does not fail the command. Paths are absolute so a reader never joins paths.
+`version` changes on any breaking change and a reader must refuse a version it does not know.
 
 ```json
 {
@@ -99,10 +106,13 @@ joins paths. `version` changes on any breaking change and a reader must refuse a
   "changes": [{
     "slug": "herdr-panel", "title": "A good-vibes panel", "status": "implementing",
     "accepted": true, "tasks_done": 5, "tasks_total": 12,
+    "effort": "medium",
     "depends_on": [{ "slug": "status-feed", "state": "done", "met": true }], "waiting": false,
     "phases": [{
       "number": 1, "name": "Phase 1: Feed", "tasks_done": 2, "tasks_total": 2,
       "state": "done",
+      "effort": "medium", "effort_inherited": true,
+      "effort_reason": "(the store and the handler share one model)",
       "usage": {"duration_seconds": 600, "cost_usd": 0.18, "has_cost": true,
                 "input_tokens": 240000, "output_tokens": 18000, "cache_read_tokens": 90000},
       "roles": [{
@@ -114,6 +124,8 @@ joins paths. `version` changes on any breaking change and a reader must refuse a
     "segments": [{
       "state": "done", "first": 1, "last": 1, "tasks_done": 2, "tasks_total": 2,
       "unlanded": 0,
+      "effort": "medium", "effort_inherited": true,
+      "effort_reason": "(the store and the handler share one model)",
       "usage": {"duration_seconds": 600, "cost_usd": 0.18, "has_cost": true,
                 "input_tokens": 240000, "output_tokens": 18000, "cache_read_tokens": 90000}
     }],
@@ -207,18 +219,19 @@ parallel phases need one. `--worker` and `--reviewer` take `harness`, `harness:t
 every phase; either flag also removes the single-session option, and `--no-reviewers` runs verify only and clears the
 final reviewers too. Agent flags, `--profile`, `--max-rounds`, and `--teams` imply an orchestrated run, so combining
 them with `--style session` is an error. `--no-pick` skips the start screen and the per-phase pickers. `--print`
-resolves the run settings and prints the roles, roster with each phase's cadence, the final gate and where its reviewers
-came from, UI, rounds, team count when the design has a parallel group, and next task without creating one. When neither
-the run nor the final gate has a reviewer it prints `review none`. `--resume` continues the newest stopped run;
-`--run <id>` continues the run with that id. A resume opens the same start screen with the run's plan, position, stop
-reason, and saved roster. The binary computes that plan once, so the screen and the run use the same worker, reviewers,
-team count, and final lineup. It keeps the saved agents and settings; a saved worker with no harness falls back to
-config, a roster entry for the current phase wins, and an older run with no saved final worker inherits the last task
-phase's worker. An edited lineup starts fresh conversations for the changed roles, and an unchanged one keeps the
-pending turn. A resume accepts `--teams`, which changes the saved count; the other run-setting flags still apply to new
-runs only. `--print --resume` prints the same plan, including `--teams` when it is set. A resume without a saved roster
-keeps the old boundary picker; a saved roster is followed silently unless `--pick-phases` is set. `--no-pick` and
-`--print` skip the screen. The stop reason and `status` print the exact command, and `status` lists the saved roster.
+resolves the run settings and prints the roles, roster with each phase's badge, cadence, and prefilling profile, the
+final gate and where its reviewers came from, UI, rounds, team count when the design has a parallel group, and next
+task without creating one. When neither the run nor the final gate has a reviewer it prints `review none`. `--resume`
+continues the newest stopped run; `--run <id>` continues the run with that id. A resume opens the same start screen with
+the run's plan, position, stop reason, and saved roster. The binary computes that plan once, so the screen and the run
+use the same worker, reviewers, team count, and final lineup. It keeps the saved agents and settings; a saved worker
+with no harness falls back to config, a roster entry for the current phase wins, and an older run with no saved final
+worker inherits the last task phase's worker. An edited lineup starts fresh conversations for the changed roles, and an
+unchanged one keeps the pending turn. A resume accepts `--teams`, which changes the saved count; the other run-setting
+flags still apply to new runs only. `--print --resume` prints the same plan, including `--teams` when it is set.
+A resume without a saved roster keeps the old boundary picker; a saved roster is followed silently unless
+`--pick-phases` is set. `--no-pick` and `--print` skip the screen. The stop reason and `status` print the exact command,
+and `status` lists the saved roster.
 `implement.runner` chooses where turns run: headless child processes, or interactive agents in Herdr panes.
 `implement.ui` and `--ui` choose between the dashboard, plain output, and the terminal-aware default. A blocked Herdr
 agent stops the run with its pane named; `--run` settles that turn and continues. Only one process drives a change at a
