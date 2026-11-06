@@ -206,13 +206,20 @@ func (r *Runner) WrapWith(inner harness.Adapter, role, _ string) (harness.Adapte
 // session is the runner's token for the live agent's conversation. It is not a
 // harness session ID: a turn that passes it back reuses the conversation, and
 // any other turn starts a fresh agent. The token lives only in this process.
+// pin, model, ledgerID, and counted carry the harness's own session id, the
+// model it launched with, and the ledger totals already billed, so each turn
+// can return only its own spend.
 type roleAdapter struct {
-	runner  *Runner
-	inner   harness.Adapter
-	starter harness.Starter
-	role    string
-	name    string
-	session string
+	runner   *Runner
+	inner    harness.Adapter
+	starter  harness.Starter
+	role     string
+	name     string
+	session  string
+	pin      string
+	model    string
+	ledgerID string
+	counted  map[string]harness.Usage
 }
 
 // Name renders the role for logs.
@@ -290,10 +297,16 @@ func (a *roleAdapter) ensure(ctx context.Context, req harness.Request) (agentInf
 	}
 
 	// The token is never a harness session ID, so the agent always starts with
-	// an empty conversation.
+	// an empty conversation. A harness that keeps a usage ledger gets a pin so
+	// this process can find the session it started.
+	pin := ""
+	if _, ok := a.inner.(harness.Ledger); ok {
+		pin = newSessionPin()
+	}
 	start, err := a.starter.Start(harness.Request{
 		Dir:         req.Dir,
 		Model:       req.Model,
+		SessionPin:  pin,
 		Permissions: req.Permissions,
 		Role:        a.role,
 	})
@@ -309,6 +322,10 @@ func (a *roleAdapter) ensure(ctx context.Context, req harness.Request) (agentInf
 		return agentInfo{}, false, err
 	}
 	a.session = newSessionToken(a.name)
+	a.pin = pin
+	a.model = req.Model
+	a.ledgerID = ""
+	a.counted = nil
 	if err := a.checkAgent(info); err != nil {
 		return agentInfo{}, false, err
 	}
@@ -339,6 +356,110 @@ func (a *roleAdapter) keep(req harness.Request) bool {
 // newSessionToken returns a token no other process or session can match.
 func newSessionToken(name string) string {
 	return name + "-" + rand.Text()
+}
+
+// newSessionPin returns a random UUID for a harness session. Claude Code needs
+// the canonical form; a failure to read randomness falls back to the runner's
+// random session token.
+func newSessionPin() string {
+	var id [16]byte
+	if _, err := rand.Read(id[:]); err != nil {
+		return newSessionToken("session")
+	}
+	id[6] = (id[6] & 0x0f) | 0x40 // version 4
+	id[8] = (id[8] & 0x3f) | 0x80 // variant 10
+	return fmt.Sprintf(
+		"%x-%x-%x-%x-%x",
+		id[0:4],
+		id[4:6],
+		id[6:8],
+		id[8:10],
+		id[10:16],
+	)
+}
+
+// usage reads the harness's own ledger for this agent and returns the spend
+// since the last prompted turn. A ledger that records a cost is used as given;
+// only a missing cost is priced from the catalog, with the launched model
+// standing in for an empty model key. A changed ledger id starts a fresh
+// baseline. A read error warns once and leaves the turn without usage.
+func (a *roleAdapter) usage() *harness.Usage {
+	ledger, ok := a.inner.(harness.Ledger)
+	if !ok || a.pin == "" {
+		return nil
+	}
+	totals, id, err := ledger.SessionUsage(a.runner.worktree, a.pin)
+	if err != nil {
+		a.runner.warnOnce("read %s usage for %s: %v", a.inner.Name(), a.name, err)
+		return nil
+	}
+	if id != a.ledgerID {
+		a.counted = nil
+	}
+	a.ledgerID = id
+
+	delta := make(map[string]harness.Usage, len(totals))
+	next := make(map[string]harness.Usage, len(totals))
+	for model, total := range totals {
+		previous := a.counted[model]
+		spent := harness.Usage{
+			InputTokens:      total.InputTokens - previous.InputTokens,
+			OutputTokens:     total.OutputTokens - previous.OutputTokens,
+			CacheReadTokens:  total.CacheReadTokens - previous.CacheReadTokens,
+			CacheWriteTokens: total.CacheWriteTokens - previous.CacheWriteTokens,
+		}
+		if total.HasCost {
+			spent.CostUSD = total.CostUSD - previous.CostUSD
+			spent.HasCost = true
+		}
+		next[model] = total
+		if usageSpent(spent) {
+			delta[model] = spent
+		}
+	}
+	a.counted = next
+
+	var sum harness.Usage
+	allCost := true
+	for model, spent := range delta {
+		if !spent.HasCost {
+			priceModel := model
+			if priceModel == "" {
+				priceModel = a.model
+			}
+			price, ok := a.runner.opts.Prices.Price(a.inner.Name(), priceModel)
+			if ok {
+				spent.CostUSD = price.Estimate(
+					spent.InputTokens,
+					spent.CacheReadTokens,
+					spent.CacheWriteTokens,
+					spent.OutputTokens,
+				)
+				spent.HasCost = true
+			} else {
+				allCost = false
+			}
+		}
+		sum.InputTokens += spent.InputTokens
+		sum.OutputTokens += spent.OutputTokens
+		sum.CacheReadTokens += spent.CacheReadTokens
+		sum.CacheWriteTokens += spent.CacheWriteTokens
+		sum.CostUSD += spent.CostUSD
+	}
+	if !usageSpent(sum) {
+		return nil
+	}
+	sum.HasCost = allCost
+	return &sum
+}
+
+// usageSpent reports whether a usage delta carries any spend.
+func usageSpent(usage harness.Usage) bool {
+	return usage.InputTokens != 0 ||
+		usage.OutputTokens != 0 ||
+		usage.CacheReadTokens != 0 ||
+		usage.CacheWriteTokens != 0 ||
+		usage.CostUSD != 0
 }
 
 // checkAgent rejects a live agent that belongs to something else.
@@ -441,7 +562,9 @@ func (a *roleAdapter) finish(ctx context.Context, req harness.Request) (harness.
 	}
 	a.transcript(ctx, req)
 	if info.Status == statusBlocked {
-		return a.blocked(true), nil
+		result := a.blocked(true)
+		result.Usage = a.usage()
+		return result, nil
 	}
 	if info.Status != statusIdle && info.Status != statusDone {
 		return harness.Result{}, fmt.Errorf(
@@ -451,7 +574,9 @@ func (a *roleAdapter) finish(ctx context.Context, req harness.Request) (harness.
 			a.name,
 		)
 	}
-	return a.settled(), nil
+	result := a.settled()
+	result.Usage = a.usage()
+	return result, nil
 }
 
 // settled reports a finished turn and the session that holds it.

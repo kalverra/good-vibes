@@ -199,6 +199,8 @@ type fakeAdapter struct {
 	startErr error
 	// sessions, when set, records the Session of every Start request.
 	sessions *[]string
+	// pins, when set, records the SessionPin of every Start request.
+	pins *[]string
 }
 
 func (f fakeAdapter) Name() string { return f.name }
@@ -210,6 +212,9 @@ func (fakeAdapter) Run(context.Context, harness.Request) (harness.Result, error)
 func (f fakeAdapter) Start(req harness.Request) (harness.Command, error) {
 	if f.sessions != nil {
 		*f.sessions = append(*f.sessions, req.Session)
+	}
+	if f.pins != nil {
+		*f.pins = append(*f.pins, req.SessionPin)
 	}
 	return harness.Command{Bin: f.name, Args: f.args, Warning: f.warning}, f.startErr
 }

@@ -1,0 +1,310 @@
+package runner
+
+import (
+	"context"
+	"errors"
+	"maps"
+	"strings"
+	"testing"
+
+	"github.com/stretchr/testify/assert"
+	"github.com/stretchr/testify/require"
+
+	"github.com/kalverra/good-vibes/internal/harness"
+	"github.com/kalverra/good-vibes/internal/pricing"
+)
+
+// fakeLedger answers SessionUsage from one accumulating map, so a test can
+// advance a session's totals between turns.
+type fakeLedger struct {
+	totals map[string]harness.Usage
+	id     string
+	err    error
+	calls  int
+	dirs   []string
+	pins   []string
+}
+
+func (f *fakeLedger) SessionUsage(dir, session string) (map[string]harness.Usage, string, error) {
+	f.calls++
+	f.dirs = append(f.dirs, dir)
+	f.pins = append(f.pins, session)
+	if f.err != nil {
+		return nil, "", f.err
+	}
+	totals := make(map[string]harness.Usage, len(f.totals))
+	maps.Copy(totals, f.totals)
+	return totals, f.id, nil
+}
+
+// ledgerAdapter is a starter that also reads its own ledger.
+type ledgerAdapter struct {
+	fakeAdapter
+	ledger harness.Ledger
+}
+
+func (a ledgerAdapter) SessionUsage(dir, session string) (map[string]harness.Usage, string, error) {
+	return a.ledger.SessionUsage(dir, session)
+}
+
+// testPrices prices two Claude models so a test can tell a recorded cost from
+// an estimate.
+func testPrices() *pricing.Catalog {
+	return pricing.New(map[string]map[string]pricing.Price{
+		"anthropic": {
+			"claude-sonnet": {Input: 3, Output: 15, CacheRead: 0.3, CacheWrite: 3.75},
+			"claude-opus":   {Input: 15, Output: 75},
+		},
+	})
+}
+
+func wrapLedger(
+	t *testing.T,
+	fake *fakeHerdr,
+	ledger harness.Ledger,
+	mutate func(*Options),
+) (harness.Adapter, *Runner) {
+	t.Helper()
+	if mutate == nil {
+		mutate = func(opts *Options) { opts.Prices = testPrices() }
+	}
+	runner := newTestRunner(t, fake, mutate)
+	adapter, err := runner.Wrap(ledgerAdapter{
+		fakeAdapter{name: "claude"},
+		ledger,
+	}, "worker")
+	require.NoError(t, err)
+	return adapter, runner
+}
+
+func runUsageTurn(
+	t *testing.T,
+	adapter harness.Adapter,
+	dir, prompt, session, model string,
+) harness.Result {
+	t.Helper()
+	result, err := adapter.Run(context.Background(), harness.Request{
+		Dir:     dir,
+		Prompt:  prompt,
+		Session: session,
+		Model:   model,
+	})
+	require.NoError(t, err)
+	return result
+}
+
+func TestUsageReturnsOnlyEachTurnDelta(t *testing.T) {
+	t.Parallel()
+	fake := newFakeHerdr()
+	ledger := &fakeLedger{
+		id: "session-1",
+		totals: map[string]harness.Usage{
+			"claude-sonnet": {InputTokens: 100, OutputTokens: 10, CostUSD: 0.10, HasCost: true},
+		},
+	}
+	adapter, runner := wrapLedger(t, fake, ledger, nil)
+
+	first := runUsageTurn(t, adapter, runner.worktree, "one", "", "claude-sonnet")
+	require.NotNil(t, first.Usage)
+	assert.Equal(t, 100, first.Usage.InputTokens)
+	assert.Equal(t, 10, first.Usage.OutputTokens)
+	assert.InDelta(t, 0.10, first.Usage.CostUSD, 1e-9)
+	assert.True(t, first.Usage.HasCost)
+
+	ledger.totals["claude-sonnet"] = harness.Usage{
+		InputTokens: 250, OutputTokens: 25, CostUSD: 0.25, HasCost: true,
+	}
+	second := runUsageTurn(t, adapter, runner.worktree, "two", first.Session, "claude-sonnet")
+	require.NotNil(t, second.Usage)
+	assert.Equal(t, 150, second.Usage.InputTokens)
+	assert.Equal(t, 15, second.Usage.OutputTokens)
+	assert.InDelta(t, 0.15, second.Usage.CostUSD, 1e-9)
+	assert.True(t, second.Usage.HasCost)
+	assert.Len(t, fake.callsMatching("agent", "start"), 1, "the session is reused")
+}
+
+func TestUsagePinsOneUUIDPerNewAgent(t *testing.T) {
+	t.Parallel()
+	fake := newFakeHerdr()
+	ledger := &fakeLedger{id: "session-1", totals: map[string]harness.Usage{
+		"claude-sonnet": {InputTokens: 100, HasCost: true, CostUSD: 0.10},
+	}}
+	var pins []string
+	runner := newTestRunner(t, fake, func(opts *Options) { opts.Prices = testPrices() })
+	adapter, err := runner.Wrap(ledgerAdapter{
+		fakeAdapter{name: "claude", pins: &pins},
+		ledger,
+	}, "worker")
+	require.NoError(t, err)
+
+	first := runUsageTurn(t, adapter, runner.worktree, "one", "", "claude-sonnet")
+	require.Len(t, pins, 1)
+	assert.Regexp(t,
+		`^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$`,
+		pins[0], "a pin is a UUID")
+	assert.Equal(t, pins[0], ledger.pins[0], "the ledger is read by the pinned id")
+
+	// A fresh agent gets a different pin and a full baseline.
+	ledger.totals["claude-sonnet"] = harness.Usage{InputTokens: 500, HasCost: true, CostUSD: 0.50}
+	second := runUsageTurn(t, adapter, runner.worktree, "two", "", "claude-sonnet")
+	require.Len(t, pins, 2)
+	assert.NotEqual(t, pins[0], pins[1])
+	require.NotNil(t, second.Usage)
+	assert.Equal(t, 500, second.Usage.InputTokens)
+	assert.NotEqual(t, first.Session, second.Session)
+}
+
+func TestUsageResetsWhenLedgerIDChanges(t *testing.T) {
+	t.Parallel()
+	fake := newFakeHerdr()
+	ledger := &fakeLedger{id: "session-1", totals: map[string]harness.Usage{
+		"claude-sonnet": {InputTokens: 100, HasCost: true, CostUSD: 0.10},
+	}}
+	adapter, runner := wrapLedger(t, fake, ledger, nil)
+
+	first := runUsageTurn(t, adapter, runner.worktree, "one", "", "claude-sonnet")
+	require.NotNil(t, first.Usage)
+
+	// A /clear in the pane starts a smaller ledger under a new id. The runner
+	// treats it as a fresh baseline instead of a negative delta.
+	ledger.id = "session-2"
+	ledger.totals["claude-sonnet"] = harness.Usage{InputTokens: 40, HasCost: true, CostUSD: 0.04}
+	second := runUsageTurn(t, adapter, runner.worktree, "two", first.Session, "claude-sonnet")
+	require.NotNil(t, second.Usage)
+	assert.Equal(t, 40, second.Usage.InputTokens)
+	assert.InDelta(t, 0.04, second.Usage.CostUSD, 1e-9)
+	assert.True(t, second.Usage.HasCost)
+}
+
+func TestUsageUsesRecordedCostOverCatalog(t *testing.T) {
+	t.Parallel()
+	fake := newFakeHerdr()
+	ledger := &fakeLedger{id: "session-1", totals: map[string]harness.Usage{
+		"claude-sonnet": {InputTokens: 1_000_000, OutputTokens: 1_000_000, CostUSD: 0.01, HasCost: true},
+	}}
+	adapter, runner := wrapLedger(t, fake, ledger, nil)
+
+	result := runUsageTurn(t, adapter, runner.worktree, "go", "", "claude-sonnet")
+	require.NotNil(t, result.Usage)
+	assert.InDelta(t, 0.01, result.Usage.CostUSD, 1e-9, "the ledger's cost wins")
+	assert.True(t, result.Usage.HasCost)
+}
+
+func TestUsagePricesOnlyModelsWithoutRecordedCost(t *testing.T) {
+	t.Parallel()
+	fake := newFakeHerdr()
+	ledger := &fakeLedger{id: "session-1", totals: map[string]harness.Usage{
+		"claude-sonnet": {
+			InputTokens: 1_000_000, OutputTokens: 1_000_000, CostUSD: 0.20, HasCost: true,
+		},
+		"claude-opus": {
+			InputTokens: 1_000_000, OutputTokens: 1_000_000, HasCost: false,
+		},
+	}}
+	adapter, runner := wrapLedger(t, fake, ledger, nil)
+
+	result := runUsageTurn(t, adapter, runner.worktree, "go", "", "claude-sonnet")
+	require.NotNil(t, result.Usage)
+	assert.True(t, result.Usage.HasCost)
+	// 0.20 recorded plus opus at $15 input + $75 output.
+	assert.InDelta(t, 90.20, result.Usage.CostUSD, 1e-6)
+	assert.Equal(t, 2_000_000, result.Usage.InputTokens)
+	assert.Equal(t, 2_000_000, result.Usage.OutputTokens)
+}
+
+func TestUsagePricesEmptyModelKeyAtLaunchedModel(t *testing.T) {
+	t.Parallel()
+	fake := newFakeHerdr()
+	ledger := &fakeLedger{id: "conversation-1", totals: map[string]harness.Usage{
+		"": {InputTokens: 1_000_000, OutputTokens: 1_000_000, HasCost: false},
+	}}
+	adapter, runner := wrapLedger(t, fake, ledger, nil)
+
+	result := runUsageTurn(t, adapter, runner.worktree, "go", "", "claude-sonnet")
+	require.NotNil(t, result.Usage)
+	assert.True(t, result.Usage.HasCost)
+	assert.InDelta(t, 18.0, result.Usage.CostUSD, 1e-6, "$3 input plus $15 output")
+}
+
+func TestUsageUnknownPriceLeavesCostUnknown(t *testing.T) {
+	t.Parallel()
+	fake := newFakeHerdr()
+	ledger := &fakeLedger{id: "session-1", totals: map[string]harness.Usage{
+		"mystery-model": {InputTokens: 100, OutputTokens: 10, HasCost: false},
+	}}
+	adapter, runner := wrapLedger(t, fake, ledger, nil)
+
+	result := runUsageTurn(t, adapter, runner.worktree, "go", "", "mystery-model")
+	require.NotNil(t, result.Usage)
+	assert.Equal(t, 100, result.Usage.InputTokens)
+	assert.Equal(t, 10, result.Usage.OutputTokens)
+	assert.False(t, result.Usage.HasCost)
+	assert.Zero(t, result.Usage.CostUSD)
+}
+
+func TestUsageReadErrorWarnsOnceAndReturnsNil(t *testing.T) {
+	t.Parallel()
+	fake := newFakeHerdr()
+	ledger := &fakeLedger{id: "session-1", err: errors.New("ledger unavailable")}
+	var stderr strings.Builder
+	adapter, runner := wrapLedger(t, fake, ledger, func(opts *Options) {
+		opts.Prices = testPrices()
+		opts.Stderr = &stderr
+	})
+
+	first := runUsageTurn(t, adapter, runner.worktree, "one", "", "claude-sonnet")
+	assert.Nil(t, first.Usage)
+	second := runUsageTurn(t, adapter, runner.worktree, "two", first.Session, "claude-sonnet")
+	assert.Nil(t, second.Usage)
+	assert.Equal(t, 1, strings.Count(stderr.String(), "warning:"), "the warning repeats once per runner")
+	assert.Contains(t, stderr.String(), "ledger unavailable")
+	assert.Equal(t, 2, ledger.calls)
+}
+
+func TestUsageNonLedgerAdapterReturnsNil(t *testing.T) {
+	t.Parallel()
+	fake := newFakeHerdr()
+	var pins []string
+	runner := newTestRunner(t, fake, func(opts *Options) { opts.Prices = testPrices() })
+	adapter, err := runner.Wrap(fakeAdapter{name: "claude", pins: &pins}, "worker")
+	require.NoError(t, err)
+
+	result := runUsageTurn(t, adapter, runner.worktree, "go", "", "claude-sonnet")
+	assert.Nil(t, result.Usage)
+	assert.Equal(t, []string{""}, pins, "a harness without a ledger gets no pin")
+}
+
+func TestUsageResumeReturnsNil(t *testing.T) {
+	t.Parallel()
+	fake := newFakeHerdr()
+	fake.waitStatuses = []string{statusIdle}
+	ledger := &fakeLedger{id: "session-1", totals: map[string]harness.Usage{
+		"claude-sonnet": {InputTokens: 100, HasCost: true, CostUSD: 0.10},
+	}}
+	adapter, runner := wrapLedger(t, fake, ledger, nil)
+	name := agentName("", "worker", 0)
+	fake.agents[name] = fakeAgent{Kind: "claude", Status: statusWorking, Cwd: runner.worktree, Pane: "w1:p9"}
+
+	result, err := adapter.Run(context.Background(), harness.Request{
+		Dir: runner.worktree, Prompt: "go", ResumePending: true,
+	})
+	require.NoError(t, err)
+	assert.Nil(t, result.Usage)
+	assert.Zero(t, ledger.calls, "a resumed turn in a new process has no pin to read")
+}
+
+func TestUsageBlockedTurnAfterPromptCounts(t *testing.T) {
+	t.Parallel()
+	fake := newFakeHerdr()
+	fake.promptStatus = statusBlocked
+	ledger := &fakeLedger{id: "session-1", totals: map[string]harness.Usage{
+		"claude-sonnet": {InputTokens: 100, OutputTokens: 10, HasCost: true, CostUSD: 0.10},
+	}}
+	adapter, runner := wrapLedger(t, fake, ledger, nil)
+
+	result := runUsageTurn(t, adapter, runner.worktree, "go", "", "claude-sonnet")
+	require.True(t, result.Blocked)
+	require.True(t, result.Prompted)
+	require.NotNil(t, result.Usage)
+	assert.Equal(t, 100, result.Usage.InputTokens)
+}

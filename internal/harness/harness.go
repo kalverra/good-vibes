@@ -170,7 +170,8 @@ type Discoverer interface {
 }
 
 // Ledger reads a hosted session's own record of spend, keyed by model. An
-// empty session asks for the newest session in dir; the returned id says which
+// empty session asks a harness that can discover one for the newest session in
+// dir; a harness that needs the pin returns nothing. The returned id says which
 // session was read, so a caller can spot a switch. A total sets HasCost only
 // when the harness itself recorded the cost.
 type Ledger interface {
