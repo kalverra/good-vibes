@@ -15,16 +15,21 @@ way, saving detailed mechanics for the design.
 2. Set `effort` in the front matter to `easy`, `medium`, or `hard`. Rate how hard the change is, not how long it takes.
    Leave the key out to skip the rating.
 3. Fill the three sections in plain language:
-   - **Context** — what happens today and why it hurts. Use numbers or links when you have them.
+   - **Context** — what happens today and why it hurts. Use numbers or links when you have them. Show today's shape with
+     a Mermaid diagram when a picture is clearer than prose.
    - **Goals and non-goals** — why solve it now, what success looks like, and explicit non-goals to bound scope.
-   - **Decision** — 1–3 paragraphs on the chosen direction, high-level shape, and why it beats obvious alternatives. Say
-     why the `effort` rating fits in one sentence.
+   - **Decision** — a few sentences of text, and let diagrams carry the shape. Lead with a Mermaid **Before** and
+     **After** pair that shows what the change moves, adds, or removes. Say why it beats obvious alternatives, and why
+     the `effort` rating fits, in one sentence each.
 4. Delete the HTML comments once a section is done.
 5. Leave `status: proposed`. A person accepts the change, not an agent.
 6. Run `good-vibes check <slug>` and fix what it reports.
 
 ## Rules
 
+- Prefer Mermaid diagrams to prose for structure, flow, and ownership. Keep each one high-level: boxes for parts, arrows
+  for who calls or owns what. Mark what changed (a new node, a removed edge) so the reader sees it at a glance. Do not
+  draw file-level detail; that belongs in the design.
 - Save detailed mechanics for the design: no file paths, schemas, or API signatures. The proposal gives the high-level
   shape and rationale; `design.md` specifies how it works.
 - Do not accept your own proposal. `good-vibes accept` needs a person's name; a review URL is optional.

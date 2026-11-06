@@ -1,59 +1,51 @@
 # Agents
 
-**This repo is in PoC status and can have frequent breaking changes! Breaking changes are good and encouraged if they
-increase overall quality. No need to worry about backwards compatibility!**
+`good-vibes` structures AI-assisted software development to raise the quality of what ships. It is in PoC status: break
+compatibility freely whenever that improves quality.
 
-This is the **good-vibes** project, and we use itself for development dogfooding. Every significant change moves through
-three steps: Propose, Design, Implement + Document.
+## Core Philosophy
+
+- **Mechanism over policy.** Keep the core lean. Put workflow logic, views, and orchestration in inspectable, hackable
+  extensions.
+- **Every participant has its role.** Give each tool the work it does best:
+  - **Code** is cheap. It runs every deterministic process. If it can be codified, codify it.
+  - **LLMs** reason well but cost more. Use them where the situation is too ambiguous for code, and to help humans craft
+    plans and systems.
+  - **Humans** reason best and cost most. They decide WHAT to build.
+
+## Integrations
+
+- **Agent and harness agnostic.** Support any agent and harness combination (Claude Code, Codex, Opencode, Pi,
+  Antigravity, and others).
+- **herdr-app.** Integrate with herdr-core (`hc --skill`) and herdr-app (`~/.config/herdr-app/AGENTS.md`). Read both
+  before changing integration code.
+- **Terminal.** Keep a light TUI that works in a plain terminal, without herdr-app.
 
 ## The flow
 
-1. **Propose.** A change starts in `changes/<slug>/proposal.md`. It explains *why* the change is worth making, sets
-   goals and non-goals, and describes the high-level direction and rationale over alternatives. Detailed file paths,
+This project builds itself with itself. Every significant change moves through five steps, each with a skill in
+`.agents/skills/`:
+
+1. **Propose** (`propose`). A change starts in `changes/<slug>/proposal.md`. It explains *why* the change is worth
+   making, sets goals and non-goals, and gives the high-level direction and why it beat the alternatives. File paths,
    schemas, and signatures belong in the design. When another change must finish first, record it in the `depends_on`
    front matter with `good-vibes propose <slug> --depends-on a,b` or by editing the list, not in prose. `check` reports
    bad entries, `status` shows the wait, and `implement` refuses to start until they are done.
-2. **Accept.** A person accepts the proposal with `good-vibes accept <slug> --by <names> [--in <review-url>]`. Agents do
-   not accept their own proposals.
-3. **Design.** `changes/<slug>/design.md` says *how* the change works, and its `## TODO` section lists the phases and
-   tasks in order. Keep the order between changes in `depends_on`; do not restate it as a phase or a prose note.
-4. **Implement.** Work through the TODO phases. Update `docs/` in the same change, then write the phase handoff in
-   `changes/<slug>/handoffs/`.
-5. **Close.** Write `changes/<slug>/closeout.md` with the close skill. After a person reviews it,
-   `good-vibes done <slug>` folds it into an ADR in `docs/decisions/` and deletes the change folder.
-
-## Skills
-
-- `.agents/skills/propose` — write a proposal
-- `.agents/skills/design` — write a design and its TODO phases
-- `.agents/skills/implement` — implement a phase
-- `.agents/skills/docs` — update living docs
-- `.agents/skills/close` — write the close-out before a change closes
+2. **Accept.** A person runs `good-vibes accept <slug> --by <names> [--in <review-url>]`. Agents leave their own
+   proposals for a person to accept.
+3. **Design** (`design`). `changes/<slug>/design.md` says *how* the change works. Its `## TODO` section lists the phases
+   and tasks in order. Keep order between changes in `depends_on`, not in phases or prose.
+4. **Implement** (`implement`, `docs`). Work through the TODO phases. Update `docs/` in the same change, then write the
+   phase handoff in `changes/<slug>/handoffs/`.
+5. **Close** (`close`). Write `changes/<slug>/closeout.md`. After a person reviews it, `good-vibes done <slug>` folds it
+   into an ADR in `docs/decisions/` and deletes the change folder.
 
 ## Rules
 
 - Read the change folder before writing code. The design is the contract.
-- Never tick checkboxes in `design.md` unless you are implementing that change. The implement flow and the binary own
-  the checkboxes.
-- `docs/` describes the system as it is now. A change updates the docs it invalidates; it does not append history.
-- Every doc has YAML front matter. Run `good-vibes docs lint` after writing and `good-vibes docs index` after adding or
+- Only the implement flow and the binary tick checkboxes in `design.md`.
+- Leave `design.md` alone while a `good-vibes implement` run is active. The worktree's copy is the truth.
+- `docs/` describes the system as it is now. A change rewrites the docs it invalidates and leaves history to the ADR.
+- Every doc has YAML front matter. Run `good-vibes docs lint` after writing, and `good-vibes docs index` after adding or
   renaming a doc.
-- Do not edit `design.md` while a `good-vibes implement` run is active. The worktree's copy is the truth.
-- Keep commands thin: prefer `good-vibes` commands over hand-editing status or ADR files.
-
-## Commands
-
-```sh
-good-vibes status                 # list active changes
-good-vibes check                  # validate changes and docs
-good-vibes propose <slug>         # scaffold a proposal
-good-vibes accept <slug> --by a,b [--in <url>]
-good-vibes design <slug>          # scaffold or confirm a design
-good-vibes done <slug>            # write the ADR and delete the change folder
-good-vibes docs list              # docs by id, path, and summary
-good-vibes docs get <id>#<head>   # one doc or one section
-good-vibes docs lint              # check docs
-good-vibes docs index             # regenerate docs/llms.txt
-good-vibes docs stale             # docs whose sources moved on
-good-vibes config show --origin   # where each setting came from
-```
+- Use `good-vibes` commands for status and ADR files. Run `good-vibes --help` for the command list.

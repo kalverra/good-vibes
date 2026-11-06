@@ -11,7 +11,7 @@ last_verified: {{.Date}}
 
 ## Overview
 
-<!-- What this part of the system is, in a few short paragraphs. -->
+<!-- What this part of the system is, in a few short paragraphs, plus a high-level Mermaid diagram of its parts. -->
 
 ## How it works
 

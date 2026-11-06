@@ -12,7 +12,7 @@ depends_on: [{{join .DependsOn ", "}}]
 
 ## Context
 
-<!-- What happens today, and why does it hurt? Numbers and links help. -->
+<!-- What happens today, and why does it hurt? Numbers and links help. A Mermaid diagram of today's shape helps too. -->
 
 ## Goals and non-goals
 
@@ -20,5 +20,5 @@ depends_on: [{{join .DependsOn ", "}}]
 
 ## Decision
 
-<!-- Brief HOW + WHY this way: 1–3 paragraphs on the chosen direction, high-level shape, and why it beats obvious
-alternatives. Detailed file paths, schemas, and signatures belong in design.md. -->
+<!-- Brief HOW + WHY this way. Minimal text; lead with Mermaid Before and After diagrams of what changes, then say why
+it beats obvious alternatives. Detailed file paths, schemas, and signatures belong in design.md. -->

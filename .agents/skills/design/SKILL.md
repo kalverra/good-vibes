@@ -12,8 +12,9 @@ The design says how the change works. The TODO section says what to do, in order
 1. Run `good-vibes design <slug>` to scaffold `changes/<slug>/design.md`.
 2. Fill the sections:
    - **Context** — technical codebase context: packages, seams, invariants, and constraints. Do not repeat the
-     proposal's pitch.
-   - **Approach** — module seams, interfaces/types, data flow, and technical trade-offs or rejected options.
+     proposal's pitch. Diagram the current package or data layout when it helps.
+   - **Approach** — module seams, interfaces/types, data flow, and technical trade-offs or rejected options. Map how the
+     change works with detailed Mermaid diagrams, more detailed than the proposal's.
    - **Verification** — complete end-to-end checks, integration scenarios, edge cases, and behavioral verification.
      Collapse standard test/lint commands into one line.
    - **Risks** — what could break, failure modes, and how we would notice.
@@ -32,6 +33,10 @@ The design says how the change works. The TODO section says what to do, in order
 
 ## Rules
 
+- Use the Mermaid type that fits: `flowchart` for data flow and module seams, `sequenceDiagram` for calls between parts,
+  `stateDiagram-v2` for lifecycles, `classDiagram` or `erDiagram` for types and schemas. Draw every new seam, state, and
+  failure path. Add one diagram per idea, not one giant diagram.
+- A diagram is a sketch like any code in the design: keep it small enough to stay true.
 - Phases run in sequence unless they share a parallel group.
 - To mark a group, put a `Parallel: <name>` line directly under each phase's heading, before its tasks, using the same
   name for each phase:

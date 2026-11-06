@@ -2,11 +2,13 @@
 
 ## Context
 
-<!-- Technical codebase context: packages, seams, invariants, and constraints. Do not repeat the proposal. -->
+<!-- Technical codebase context: packages, seams, invariants, and constraints. Do not repeat the proposal. Diagram the
+current layout when it helps. -->
 
 ## Approach
 
-<!-- How the change works: module seams, interfaces/types, data flow, and trade-offs or rejected options. -->
+<!-- How the change works: module seams, interfaces/types, data flow, and trade-offs or rejected options. Use detailed
+Mermaid diagrams (flowchart, sequenceDiagram, stateDiagram-v2) to map it. -->
 
 ## Verification
 
