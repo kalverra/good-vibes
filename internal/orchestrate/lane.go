@@ -1280,6 +1280,7 @@ func (l *lane) resolveRoles(
 				Split:     cfg.Implement.HerdrSplit,
 				Environ:   l.r.opts.Environ,
 				Stderr:    l.r.opts.Stderr,
+				Prices:    l.r.opts.Prices,
 			})
 			if err != nil {
 				return err

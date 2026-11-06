@@ -17,6 +17,7 @@ import (
 
 	"github.com/kalverra/good-vibes/internal/harness"
 	"github.com/kalverra/good-vibes/internal/herdr"
+	"github.com/kalverra/good-vibes/internal/pricing"
 )
 
 const (
@@ -107,6 +108,9 @@ type Options struct {
 	// Ready tunes how the desktop-app host decides a new agent can take its
 	// first prompt. Zero values use the defaults.
 	Ready ReadyOptions
+	// Prices prices token counts when the ledger records none. Nil means
+	// tokens only.
+	Prices *pricing.Catalog
 	// Stderr receives warnings that do not fail a turn. Nil is silent.
 	Stderr io.Writer
 }

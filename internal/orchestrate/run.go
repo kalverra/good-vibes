@@ -19,6 +19,7 @@ import (
 	"github.com/kalverra/good-vibes/internal/harness"
 	"github.com/kalverra/good-vibes/internal/herdr"
 	"github.com/kalverra/good-vibes/internal/implement"
+	"github.com/kalverra/good-vibes/internal/pricing"
 )
 
 // ErrStopped reports a run that stopped and can resume.
@@ -60,6 +61,9 @@ type Options struct {
 	Environ []string
 	// Display overrides the Herdr reporter. Nil builds one from Environ.
 	Display herdr.Display
+	// Prices prices token counts when a harness records no cost of its own.
+	// Nil means tokens only. The run path reads a cache, never the network.
+	Prices *pricing.Catalog
 	// Stdout and Stderr receive streamed harness output. Nil discards it.
 	Stdout io.Writer
 	Stderr io.Writer

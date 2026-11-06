@@ -205,6 +205,31 @@ func TestPriceFormatting(t *testing.T) {
 	assert.Equal(t, "$0.00245/$0.00", subCent.Compact())
 }
 
+func TestPriceEstimate(t *testing.T) {
+	t.Parallel()
+
+	t.Run("all four rates", func(t *testing.T) {
+		t.Parallel()
+		price := pricing.Price{Input: 3, Output: 15, CacheRead: 0.3, CacheWrite: 3.75}
+		got := price.Estimate(1_000_000, 200_000, 100_000, 50_000)
+		assert.InDelta(t, 3.285, got, 1e-9)
+	})
+
+	t.Run("zero cache rates fall back to input", func(t *testing.T) {
+		t.Parallel()
+		price := pricing.Price{Input: 2, Output: 8}
+		got := price.Estimate(1_000_000, 400_000, 0, 100_000)
+		assert.InDelta(t, 2.8, got, 1e-9)
+	})
+
+	t.Run("cache reads larger than input clamp fresh input to zero", func(t *testing.T) {
+		t.Parallel()
+		price := pricing.Price{Input: 3, Output: 15, CacheRead: 0.3}
+		got := price.Estimate(100_000, 300_000, 0, 0)
+		assert.InDelta(t, 0.09, got, 1e-9)
+	})
+}
+
 func TestCacheRoundTrip(t *testing.T) {
 	t.Parallel()
 	now := time.Date(2026, 11, 2, 12, 0, 0, 0, time.UTC)

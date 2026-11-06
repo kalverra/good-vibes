@@ -181,7 +181,7 @@ format belongs to another tool)
 - [x] Add `harness.Result.Usage` and `harness.Usage.CacheWriteTokens`. Fold a result's usage into the active window
   through a new `lane.recordUsage` that `logWriter.emit` also uses, with tests that a returned usage reaches
   `InFlight`, the role totals, and one `EventUsage`, and that headless turns are not counted twice.
-- [ ] Add `pricing.Price.Estimate` and thread `Prices *pricing.Catalog` from `implement` through `orchestrate.Options`
+- [x] Add `pricing.Price.Estimate` and thread `Prices *pricing.Catalog` from `implement` through `orchestrate.Options`
   to `herdrrunner.Options`, using the start screen's catalog or the cache, never the network.
 
 ### Phase 2: Read harness session stores under the Herdr runner
