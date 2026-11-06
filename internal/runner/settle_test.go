@@ -62,7 +62,16 @@ func TestSettleWaitsForAgentThatWakesItself(t *testing.T) {
 		t.Run(name, func(t *testing.T) {
 			t.Parallel()
 			fake := newFakeHC()
-			runner := newCoreRunner(t, fake)
+			// The quiet window has to outlast the polls that consume the
+			// scripted wake, or a busy machine settles the turn before the
+			// agent wakes.
+			runner := newCoreRunnerWith(t, fake, SettleOptions{
+				Quiet: 100 * time.Millisecond,
+				Poll:  time.Millisecond,
+				Processes: func(context.Context) (map[int]int, error) {
+					return map[int]int{}, nil
+				},
+			})
 			adapter, agent := newWorker(t, runner)
 			fake.sendStatus = statusDone
 			fake.mu.Lock()

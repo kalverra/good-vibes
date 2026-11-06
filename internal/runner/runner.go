@@ -288,7 +288,11 @@ func (a *roleAdapter) ensure(ctx context.Context, req harness.Request) (agentInf
 		if err := a.checkAgent(info); err != nil {
 			return agentInfo{}, false, err
 		}
-		if a.keep(req) {
+		// A resume may adopt an agent the previous process started, which has
+		// no pin here. Only that resumed turn may keep it: reusing it would
+		// silently stop recording its usage. The next turn starts a fresh,
+		// pinned agent instead.
+		if a.keep(req) && (req.ResumePending || !a.needsPin()) {
 			return info, false, nil
 		}
 		if err := a.runner.host.stop(ctx, a.name); err != nil {
@@ -351,6 +355,17 @@ func (a *roleAdapter) keep(req harness.Request) bool {
 	default:
 		return false
 	}
+}
+
+// needsPin reports whether the live agent has no session pin in this process.
+// A resume can adopt an agent the previous process started; without a pin its
+// ledger reads nothing. Only a resumed turn may use such an agent, and the next
+// turn starts a fresh one with a pin.
+func (a *roleAdapter) needsPin() bool {
+	if _, ok := a.inner.(harness.Ledger); !ok {
+		return false
+	}
+	return a.pin == ""
 }
 
 // newSessionToken returns a token no other process or session can match.
@@ -490,21 +505,32 @@ func (a *roleAdapter) resume(
 	info agentInfo,
 ) (harness.Result, error) {
 	if info.Status == statusBlocked {
-		return a.blocked(true), nil
+		return a.handOff(a.blocked(true)), nil
 	}
 	if info.Status == statusIdle || info.Status == statusDone {
 		a.transcript(ctx, req)
-		return a.settled(), nil
+		return a.handOff(a.settled()), nil
 	}
 	info, err := a.settle(ctx)
 	if err != nil {
 		return harness.Result{}, err
 	}
 	if info.Status == statusBlocked {
-		return a.blocked(true), nil
+		return a.handOff(a.blocked(true)), nil
 	}
 	a.transcript(ctx, req)
-	return a.settled(), nil
+	return a.handOff(a.settled()), nil
+}
+
+// handOff prepares a resumed turn's result. A live agent this process did not
+// start has no pin, so its ledger cannot be read. Reporting no session starts a
+// fresh, pinned agent on the next turn with the full prompt, instead of reusing
+// this one and dropping its tokens and spend for the rest of the run.
+func (a *roleAdapter) handOff(result harness.Result) harness.Result {
+	if a.needsPin() {
+		result.Session = ""
+	}
+	return result
 }
 
 // settle waits for a working agent to reach a state that needs no input.

@@ -293,6 +293,48 @@ func TestUsageResumeReturnsNil(t *testing.T) {
 	assert.Zero(t, ledger.calls, "a resumed turn in a new process has no pin to read")
 }
 
+func TestUsageResumeAdoptsThenStartsPinnedAgent(t *testing.T) {
+	t.Parallel()
+	fake := newFakeHerdr()
+	fake.waitStatuses = []string{statusIdle}
+	ledger := &fakeLedger{id: "session-1", totals: map[string]harness.Usage{
+		"claude-sonnet": {InputTokens: 100, OutputTokens: 10, HasCost: true, CostUSD: 0.10},
+	}}
+	var pins []string
+	runner := newTestRunner(t, fake, func(opts *Options) { opts.Prices = testPrices() })
+	adapter, err := runner.Wrap(ledgerAdapter{
+		fakeAdapter{name: "claude", pins: &pins},
+		ledger,
+	}, "worker")
+	require.NoError(t, err)
+	name := agentName("", "worker", 0)
+	fake.agents[name] = fakeAgent{Kind: "claude", Status: statusWorking, Cwd: runner.worktree, Pane: "w1:p9"}
+
+	// A resume in a new process settles the pending turn in the live agent,
+	// which this process did not start and so cannot pin.
+	resumed, err := adapter.Run(context.Background(), harness.Request{
+		Dir: runner.worktree, Prompt: "go", ResumePending: true,
+	})
+	require.NoError(t, err)
+	assert.Nil(t, resumed.Usage, "an adopted turn records no usage")
+	assert.Empty(t, resumed.Session, "the next turn starts a fresh agent")
+	assert.Empty(t, pins, "the resumed turn starts no agent")
+	assert.Zero(t, ledger.calls)
+
+	// Even a turn that comes back with the adopted token starts a fresh agent,
+	// so its ledger is readable again instead of reading empty forever.
+	adopted := adapter.(*roleAdapter).session
+	second := runUsageTurn(t, adapter, runner.worktree, "fix the gate", adopted, "claude-sonnet")
+	require.NotNil(t, second.Usage)
+	assert.Equal(t, 100, second.Usage.InputTokens)
+	assert.Equal(t, 10, second.Usage.OutputTokens)
+	assert.True(t, second.Usage.HasCost)
+	require.Len(t, pins, 1)
+	assert.NotEmpty(t, pins[0], "a fresh agent is pinned")
+	assert.Equal(t, pins[0], ledger.pins[0], "the ledger is read by the new pin")
+	assert.Len(t, fake.callsMatching("agent", "start"), 1, "the adopted agent is replaced")
+}
+
 func TestUsageBlockedTurnAfterPromptCounts(t *testing.T) {
 	t.Parallel()
 	fake := newFakeHerdr()
