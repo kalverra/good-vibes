@@ -190,7 +190,7 @@ format belongs to another tool)
   implement `claudeAdapter.SessionUsage` over the session log and its sub-agent files, with fixture tests.
 - [x] Implement `opencodeAdapter.SessionUsage` over `opencode session list` and `opencode session export`, summing
   assistant messages per model with their recorded costs, with a fake-CLI fixture test.
-- [ ] Implement `agyAdapter.SessionUsage` over `history.jsonl` and the conversation transcript, summing planner steps
+- [x] Implement `agyAdapter.SessionUsage` over `history.jsonl` and the conversation transcript, summing planner steps
   under an empty model key, with fixture tests.
 - [ ] Make `roleAdapter` pin a UUID on each new ledger-backed agent, read and price the per-turn delta after each
       prompted turn, and return it as `Result.Usage`. A cost the ledger recorded is used as given; only a missing cost
