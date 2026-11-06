@@ -190,7 +190,7 @@ Effort: medium (new state and view fields with clear rules and fixture tests)
   orchestrate tests for sequential, group, blocked, and resumed runs.
 - [x] Add `TaskState`, the new `Task` fields, `Phase.Activity`, and the final gate state to `runview`, following the
   rules above, with fixture tests for each case in Verification.
-- [ ] Bump the feed to version 4 with `tasks`, `activity`, final `state`, and the run's `project`, and bump
+- [x] Bump the feed to version 4 with `tasks`, `activity`, final `state`, and the run's `project`, and bump
   `FEED_VERSION` in `feed.js`. Docs: update the `status --json` section of `docs/reference/commands.md`.
 
 ### Phase 2: The pipeline board view

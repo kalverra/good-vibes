@@ -1,5 +1,5 @@
 {
-  "version": 3,
+  "version": 4,
   "project": "/project",
   "changes": [
     {
@@ -41,6 +41,19 @@
           "effort_inherited": true,
           "effort_reason": "(the store and the handler share one model)",
           "review_label": "review at end",
+          "tasks": [
+            {
+              "number": 1,
+              "text": "Add the table",
+              "state": "done"
+            },
+            {
+              "number": 2,
+              "text": "Add the store",
+              "state": "queued"
+            }
+          ],
+          "activity": null,
           "roles": []
         },
         {
@@ -53,6 +66,14 @@
           "effort": "hard",
           "effort_reason": "(the handler rewrite touches every route)",
           "review_label": "review at end",
+          "tasks": [
+            {
+              "number": 3,
+              "text": "Add the handler",
+              "state": "queued"
+            }
+          ],
+          "activity": null,
           "roles": []
         }
       ],
@@ -123,6 +144,19 @@
           },
           "cadence": "change",
           "review_label": "review none",
+          "tasks": [
+            {
+              "number": 1,
+              "text": "Add the query",
+              "state": "done"
+            },
+            {
+              "number": 2,
+              "text": "Add the sender",
+              "state": "done"
+            }
+          ],
+          "activity": null,
           "roles": [
             {
               "role": "worker",
@@ -180,6 +214,7 @@
       },
       "run": {
         "id": "20261102-110000-done-change",
+        "project": "/project",
         "status": "done",
         "stop_reason": "",
         "pending": "",
@@ -283,6 +318,19 @@
           "effort_inherited": true,
           "effort_reason": "(the lanes touch the same file)",
           "review_label": "review none",
+          "tasks": [
+            {
+              "number": 1,
+              "text": "Create the branch",
+              "state": "done"
+            },
+            {
+              "number": 2,
+              "text": "Add the tool",
+              "state": "done"
+            }
+          ],
+          "activity": null,
           "roles": [
             {
               "role": "worker",
@@ -324,6 +372,27 @@
             "nits": 1,
             "file": "/project/.good-vibes/runs/20261102-100000-running-change/review-p2-t3-r1.md"
           },
+          "tasks": [
+            {
+              "number": 3,
+              "text": "Add the store",
+              "state": "done",
+              "usage": {
+                "duration_seconds": 300,
+                "cost_usd": 0.25,
+                "has_cost": true,
+                "input_tokens": 1000,
+                "output_tokens": 200,
+                "cache_read_tokens": 400
+              }
+            },
+            {
+              "number": 4,
+              "text": "Docs: none (fixture)",
+              "state": "queued"
+            }
+          ],
+          "activity": null,
           "roles": [
             {
               "role": "worker",
@@ -373,6 +442,14 @@
             "nits": 1,
             "file": "/project/.good-vibes/runs/20261102-100000-running-change/handoff-p3-r1-1.md"
           },
+          "tasks": [
+            {
+              "number": 5,
+              "text": "Add the route",
+              "state": "queued"
+            }
+          ],
+          "activity": null,
           "roles": [
             {
               "role": "worker",
@@ -439,6 +516,7 @@
       },
       "run": {
         "id": "20261102-100000-running-change",
+        "project": "/project",
         "status": "running",
         "stop_reason": "",
         "pending": "",
@@ -676,6 +754,29 @@
             "nits": 1,
             "file": "/project/.good-vibes/runs/20261102-090000-stopped-change/review-t1-r2.md"
           },
+          "tasks": [
+            {
+              "number": 1,
+              "text": "Add the table",
+              "state": "done",
+              "usage": {
+                "duration_seconds": 60,
+                "cost_usd": 0.4,
+                "has_cost": true,
+                "input_tokens": 0,
+                "output_tokens": 0,
+                "cache_read_tokens": 0
+              }
+            },
+            {
+              "number": 2,
+              "text": "Add the worker",
+              "state": "working",
+              "round": 2,
+              "blocked": true
+            }
+          ],
+          "activity": null,
           "roles": [
             {
               "role": "worker",
@@ -717,6 +818,7 @@
       },
       "run": {
         "id": "20261102-090000-stopped-change",
+        "project": "/project",
         "status": "stopped",
         "stop_reason": "worker is blocked",
         "pending": "worker",

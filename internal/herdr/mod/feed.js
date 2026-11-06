@@ -4,7 +4,7 @@
 import { exec, focused, panes, spaces, watchFolder } from "herdr";
 
 // FEED_VERSION is the `status --json` schema this panel knows.
-const FEED_VERSION = 3;
+const FEED_VERSION = 4;
 
 // BINARY is the good-vibes program. `good-vibes herdr setup` replaces it with
 // the installing binary's absolute path, because the app's environment often

@@ -17,7 +17,7 @@ import (
 
 // Version is the feed schema version. It bumps on any breaking change, and the
 // panel refuses a version it does not know.
-const Version = 3
+const Version = 4
 
 // Document is one reading of a project.
 type Document struct {
@@ -84,8 +84,45 @@ type Phase struct {
 	ReviewLabel string `json:"review_label,omitempty"`
 	// Review is the newest phase, task, or handoff verdict for this phase.
 	Review *Review `json:"review,omitempty"`
+	// Tasks are the phase's tasks in design order, with the state the binary
+	// decided for each.
+	Tasks []Task `json:"tasks"`
+	// Activity is phase-level work no single task owns, such as a phase review
+	// or handoff. It is null when the phase has no such work.
+	Activity *Activity `json:"activity"`
 	// Roles is the phase's lineup with that phase's usage attached.
 	Roles []Role `json:"roles"`
+}
+
+// Task is one task in a phase, with the state the binary decided.
+type Task struct {
+	// Number is the task's 1-based position across the whole change.
+	Number int    `json:"number"`
+	Text   string `json:"text"`
+	// State is done, working, review, or queued.
+	State string `json:"state"`
+	// Lane is the task's lane number in a parallel group, or 0 outside one.
+	Lane int `json:"lane,omitempty"`
+	// Round is set on the task a cursor points at.
+	Round int `json:"round,omitempty"`
+	// Blocked is true when the cursor's pending role waits on a person.
+	Blocked bool `json:"blocked,omitempty"`
+	// Usage is the task's active time, spend, and tokens. It is omitted when
+	// the task has no recorded usage.
+	Usage *Usage `json:"usage,omitempty"`
+}
+
+// Activity is phase-level work no single task owns.
+type Activity struct {
+	// Kind is the saved step: phase-review, phase-fix, handoff,
+	// handoff-review, or integrate.
+	Kind string `json:"kind"`
+	// State is working or review.
+	State string `json:"state"`
+	// Round is the cursor's review round.
+	Round int `json:"round,omitempty"`
+	// Blocked is true when the cursor's pending role waits on a person.
+	Blocked bool `json:"blocked,omitempty"`
 }
 
 // Segment is a run of adjacent phases in one state. An active phase is always
@@ -117,7 +154,11 @@ type Files struct {
 // Run is the newest run for a change. Its position and files come from the run
 // the change should show: the run worktree while a run is unfinished.
 type Run struct {
-	ID         string `json:"id"`
+	ID string `json:"id"`
+	// Project is the absolute project folder that owns the run. A board pins
+	// itself to this project so it reads the same feed whatever space is
+	// active.
+	Project    string `json:"project"`
 	Status     string `json:"status"`
 	StopReason string `json:"stop_reason"`
 	// Pending is the role whose turn was blocked, if any.
@@ -161,7 +202,10 @@ type Run struct {
 type FinalGate struct {
 	// Stage is empty until the gate starts, then verify, fix, review, or
 	// approved.
-	Stage         string  `json:"stage"`
+	Stage string `json:"stage"`
+	// State is queued before the gate starts, working or review while it runs,
+	// and done once it passes.
+	State         string  `json:"state"`
 	Reviewers     []Role  `json:"reviewers"`
 	ReviewersFrom string  `json:"reviewers_from,omitempty"`
 	Review        *Review `json:"review"`
@@ -322,7 +366,7 @@ func buildChange(cfg config.Config, project string, dependencies change.Dependen
 	}
 
 	if view.Run != nil {
-		entry.Run = buildRun(cfg, ch.Slug, view)
+		entry.Run = buildRun(cfg, project, ch.Slug, view)
 	}
 	return entry
 }
@@ -373,11 +417,45 @@ func phases(cfg config.Config, view *runview.View) []Phase {
 			ReviewLabel:     orchestrate.ReviewLabel(phase.Cadence, hasReviewers),
 			Review:          reviewFromView(phase.Review),
 			Usage:           wireUsage(phase.Usage),
+			Tasks:           tasksFromView(phase.Tasks),
+			Activity:        activityFromView(phase.Activity),
 			Roles:           roles,
 		}
 		out = append(out, entry)
 	}
 	return out
+}
+
+// tasksFromView maps a phase's tasks onto the wire, with the state the binary
+// decided for each.
+func tasksFromView(tasks []runview.Task) []Task {
+	out := make([]Task, 0, len(tasks))
+	for _, task := range tasks {
+		out = append(out, Task{
+			Number:  task.Number,
+			Text:    task.Text,
+			State:   string(task.State),
+			Lane:    task.Lane,
+			Round:   task.Round,
+			Blocked: task.Blocked,
+			Usage:   wireUsage(task.Usage),
+		})
+	}
+	return out
+}
+
+// activityFromView maps a phase's phase-level work onto the wire. It returns
+// nil when the phase has none.
+func activityFromView(activity *runview.Activity) *Activity {
+	if activity == nil {
+		return nil
+	}
+	return &Activity{
+		Kind:    activity.Kind,
+		State:   string(activity.State),
+		Round:   activity.Round,
+		Blocked: activity.Blocked,
+	}
 }
 
 // segments maps a run view's segments onto the wire.
@@ -401,7 +479,7 @@ func segments(view *runview.View) []Segment {
 }
 
 // buildRun fills the fields the run record owns and joins it with the view.
-func buildRun(cfg config.Config, slug string, view *runview.View) *Run {
+func buildRun(cfg config.Config, project, slug string, view *runview.View) *Run {
 	run := view.Run
 	position := view.Position
 	var runWire Usage
@@ -410,6 +488,7 @@ func buildRun(cfg config.Config, slug string, view *runview.View) *Run {
 	}
 	entry := &Run{
 		ID:             run.ID,
+		Project:        project,
 		Status:         string(run.Status),
 		StopReason:     run.StopReason,
 		Pending:        view.Pending,
@@ -450,6 +529,7 @@ func finalGateFromView(cfg config.Config, gate *runview.FinalGate) *FinalGate {
 	}
 	return &FinalGate{
 		Stage:         gate.Stage,
+		State:         string(gate.State),
 		Reviewers:     reviewerEntries(cfg, gate.Reviewers, ""),
 		ReviewersFrom: gate.ReviewersFrom,
 		Review:        reviewFromView(gate.Review),

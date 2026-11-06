@@ -126,6 +126,83 @@ func TestBuildEffort(t *testing.T) {
 	}
 }
 
+func TestBuildPhaseActivity(t *testing.T) {
+	t.Parallel()
+	root, cfg := fixture(t)
+	store := orchestrate.NewStore(root)
+	run, err := store.Load("20261102-100000-running-change")
+	require.NoError(t, err)
+	run.Group = nil
+	run.Phase = 2
+	run.Task = 2
+	run.Step = orchestrate.StepPhaseReview
+	run.Round = 2
+	require.NoError(t, store.Save(run))
+
+	document, err := feed.Build(cfg, root, "running-change")
+	require.NoError(t, err)
+	phase := phaseByNumber(document.Changes[0].Phases, 2)
+	require.NotNil(t, phase)
+	require.NotNil(t, phase.Activity)
+	assert.Equal(t, feed.Activity{
+		Kind:  orchestrate.StepPhaseReview,
+		State: "review",
+		Round: 2,
+	}, *phase.Activity)
+	for _, task := range phase.Tasks {
+		assert.Equal(t, "queued", task.State, "a phase-level step marks no task")
+	}
+}
+
+func TestBuildParallelTasksAgreeWithLanes(t *testing.T) {
+	t.Parallel()
+	root, cfg := fixture(t)
+	store := orchestrate.NewStore(root)
+	run, err := store.Load("20261102-100000-running-change")
+	require.NoError(t, err)
+	require.NotNil(t, run.Group)
+	run.Group.Lanes[0].Task = 2
+	run.Group.Lanes[0].TaskText = "Docs: none (fixture)"
+	run.Group.Lanes[0].Step = orchestrate.StepTask
+	run.Group.Lanes[0].Round = 2
+	run.Group.Lanes[1].Task = 1
+	run.Group.Lanes[1].Status = orchestrate.LaneRunning
+	run.Group.Lanes[1].Step = orchestrate.StepTaskReview
+	run.Group.Lanes[1].Round = 1
+	require.NoError(t, store.Save(run))
+
+	document, err := feed.Build(cfg, root, "running-change")
+	require.NoError(t, err)
+	entry := document.Changes[0]
+	require.NotNil(t, entry.Run)
+
+	first := taskByNumber(entry.Phases, 4)
+	require.NotNil(t, first)
+	assert.Equal(t, "Docs: none (fixture)", first.Text)
+	assert.Equal(t, "working", first.State)
+	assert.Equal(t, 1, first.Lane)
+	assert.Equal(t, 2, first.Round)
+
+	second := taskByNumber(entry.Phases, 5)
+	require.NotNil(t, second)
+	assert.Equal(t, "review", second.State)
+	assert.Equal(t, 2, second.Lane)
+	assert.Equal(t, 1, second.Round)
+
+	// Each lane's saved position names the same task and lane the phase view
+	// marks, so a board can draw lanes and checklists from one story.
+	for _, lane := range entry.Run.Lanes {
+		phase := phaseByNumber(entry.Phases, lane.Phase)
+		require.NotNil(t, phase)
+		require.GreaterOrEqual(t, len(phase.Tasks), lane.Task)
+		task := phase.Tasks[lane.Task-1]
+		assert.Equal(t, lane.TaskText, task.Text, "lane %d text", lane.Number)
+		assert.Equal(t, lane.Number, task.Lane, "lane %d number", lane.Number)
+		assert.Equal(t, lane.Round, task.Round, "lane %d round", lane.Number)
+		assert.Contains(t, []string{"working", "review"}, task.State, "lane %d state", lane.Number)
+	}
+}
+
 func TestBuildFinalGate(t *testing.T) {
 	t.Parallel()
 	root, cfg := fixture(t)
@@ -160,6 +237,7 @@ func TestBuildFinalGate(t *testing.T) {
 	require.NotNil(t, entry.Run)
 	require.NotNil(t, entry.Run.Final)
 	assert.Equal(t, orchestrate.GateStageReview, entry.Run.Final.Stage)
+	assert.Equal(t, "review", entry.Run.Final.State)
 	assert.Equal(t, "run", entry.Run.Final.ReviewersFrom)
 	require.Len(t, entry.Run.Final.Reviewers, 1)
 	assert.Equal(t, "reviewer-1", entry.Run.Final.Reviewers[0].Role)
@@ -179,6 +257,7 @@ func TestBuildOneChangeAndBadSlug(t *testing.T) {
 	assert.Equal(t, "running-change", document.Changes[0].Slug)
 	require.NotNil(t, document.Changes[0].Run)
 	run := document.Changes[0].Run
+	assert.Equal(t, root, run.Project, "the run names the project that owns it")
 	assert.Equal(t, 2, run.VerifyFails)
 	require.Len(t, document.Changes[0].Phases, 3)
 	require.NotNil(t, document.Changes[0].Phases[1].Review,
@@ -443,6 +522,18 @@ func phaseByNumber(phases []feed.Phase, number int) *feed.Phase {
 	for i := range phases {
 		if phases[i].Number == number {
 			return &phases[i]
+		}
+	}
+	return nil
+}
+
+// taskByNumber returns one task across a phase list by its global number.
+func taskByNumber(phases []feed.Phase, number int) *feed.Task {
+	for _, phase := range phases {
+		for i := range phase.Tasks {
+			if phase.Tasks[i].Number == number {
+				return &phase.Tasks[i]
+			}
 		}
 	}
 	return nil

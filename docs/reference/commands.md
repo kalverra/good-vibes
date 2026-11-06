@@ -106,7 +106,7 @@ read carries an `error` string and does not fail the command. Paths are absolute
 
 ```json
 {
-  "version": 3,
+  "version": 4,
   "project": "/abs/project",
   "changes": [{
     "slug": "herdr-panel", "title": "A good-vibes panel", "status": "implementing",
@@ -120,6 +120,14 @@ read carries an `error` string and does not fail the command. Paths are absolute
       "effort_reason": "(the store and the handler share one model)",
       "usage": {"duration_seconds": 600, "cost_usd": 0.18, "has_cost": true,
                 "input_tokens": 240000, "output_tokens": 18000, "cache_read_tokens": 90000},
+      "tasks": [
+        {"number": 1, "text": "Add the feed", "state": "done",
+         "usage": {"duration_seconds": 300, "cost_usd": 0.09, "has_cost": true,
+                   "input_tokens": 120000, "output_tokens": 9000, "cache_read_tokens": 45000}},
+        {"number": 2, "text": "Docs: update the status JSON", "state": "working",
+         "lane": 1, "round": 2, "blocked": false}
+      ],
+      "activity": null,
       "roles": [{
         "role": "worker", "harness": "claude", "model": "sonnet", "team": "p1",
         "usage": {"duration_seconds": 360, "cost_usd": 0.12, "has_cost": true,
@@ -136,7 +144,8 @@ read carries an `error` string and does not fail the command. Paths are absolute
     }],
     "files": {"proposal": "/abs/proposal.md", "design": "/abs/design.md", "handoff": null},
     "run": {
-      "id": "20261102-150405-herdr-panel", "status": "stopped",
+      "id": "20261102-150405-herdr-panel", "project": "/abs/project",
+      "status": "stopped",
       "stop_reason": "worker: waiting for permission", "pending": "worker-p1",
       "phase": 1, "phase_name": "Phase 1: Feed", "task": 1,
       "task_text": "Add the feed", "round": 1, "max_rounds": 2, "attempt": 1,
@@ -181,6 +190,15 @@ Each phase carries `state`: `done`, `active`, or `queued`. The binary decides th
 reader shows the same phase marks. `segments` groups adjacent phases in one state: `done` and `queued` runs become one
 segment each, and every `active` phase is its own. A segment holds its `state`, `first` and `last` phase numbers, summed
 `tasks_done` and `tasks_total`, the count of `unlanded` lanes, and the summed `usage`.
+
+Each phase also carries `tasks` in design order and `activity`, the phase-level work no single task owns. A task has a
+`number`, `text`, and `state`: `done`, `working`, `review`, or `queued`. The task a run or lane cursor points at also
+carries its `lane`, `round`, and `blocked` when its pending role waits on a person, and any `usage` it recorded.
+`activity` is null unless the run is doing phase-level work; then it carries the `kind` (the saved step: `phase-review`,
+`phase-fix`, `handoff`, `handoff-review`, or `integrate`), its `state` (`working` or `review`), `round`, and `blocked`.
+The binary decides both from the run's saved step, so a finished run marks no task. The final gate carries its `state`
+too: `queued`, `working`, `review`, or `done`. A run also carries `project`, the absolute project folder that owns it, so
+a board can read that project whatever space is active.
 
 `usage` is always present on the run. On a phase, lane, or role it is omitted when every field is zero. It carries
 `duration_seconds` of active time, `cost_usd`, `has_cost`, and `input_tokens`, `output_tokens`, and `cache_read_tokens`.

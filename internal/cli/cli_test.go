@@ -17,6 +17,7 @@ import (
 	"github.com/kalverra/good-vibes/internal/change"
 	"github.com/kalverra/good-vibes/internal/cli"
 	"github.com/kalverra/good-vibes/internal/discover"
+	"github.com/kalverra/good-vibes/internal/feed"
 	"github.com/kalverra/good-vibes/internal/fsx"
 	"github.com/kalverra/good-vibes/internal/gitx"
 	agent "github.com/kalverra/good-vibes/internal/harness"
@@ -577,7 +578,7 @@ func TestStatusJSON(t *testing.T) {
 
 	var all document
 	require.NoError(t, json.Unmarshal([]byte(h.mustRun("status", "--json")), &all))
-	assert.Equal(t, 3, all.Version)
+	assert.Equal(t, feed.Version, all.Version)
 	assert.Equal(t, h.dir, all.Project)
 	require.Len(t, all.Changes, 1)
 	assert.Equal(t, "rate-limit-api", all.Changes[0].Slug)
