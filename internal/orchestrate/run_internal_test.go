@@ -151,6 +151,7 @@ func TestLogWriterNarratesAndPublishesSession(t *testing.T) {
 		worktree: &gitx.Worktree{Dir: "/work/tree"},
 	}
 	r.seq = newRunLane(r, r.worktree, nil)
+	r.seq.beginTask()
 	adapter, err := harness.Lookup("opencode", harness.Options{})
 	require.NoError(t, err)
 	narrator, ok := adapter.(harness.Narrator)
@@ -207,6 +208,13 @@ func TestLogWriterNarratesAndPublishesSession(t *testing.T) {
 		CostUSD:      0.002,
 		HasCost:      true,
 	}, events[4].Usage)
+
+	inFlight := r.seq.cur().InFlight
+	require.NotNil(t, inFlight, "the writer folds a streamed delta into the active window")
+	assert.Equal(t, 100, inFlight.InputTokens)
+	assert.Equal(t, 20, inFlight.OutputTokens)
+	require.Contains(t, inFlight.Roles, "worker")
+	assert.Equal(t, 100, inFlight.Roles["worker"].InputTokens, "the delta lands on the role totals")
 }
 
 func TestAgentRoleAdvancesWithPhase(t *testing.T) {
