@@ -20,6 +20,15 @@ import (
 // claudeHarness links skills into .claude/skills.
 const claudeHarness = "claude"
 
+// init owns only the block between these markers in AGENTS.md. Hand-written
+// instructions outside it survive every run, including --force.
+const (
+	agentsFile       = "AGENTS.md"
+	agentsBlockBegin = "<!-- good-vibes:begin -->"
+	agentsBlockEnd   = "<!-- good-vibes:end -->"
+	agentsNotice     = "<!-- Managed by `good-vibes init`. Edits inside this block are overwritten. -->"
+)
+
 // initWriter writes files while reporting what it created or skipped.
 type initWriter struct {
 	out   io.Writer
@@ -35,7 +44,8 @@ func (c *command) initCmd() *cobra.Command {
 		Use:   "init",
 		Short: "Set up good-vibes in a repository",
 		Long: "Writes good-vibes.toml, AGENTS.md, the agent skills, and the changes and docs\n" +
-			"folders. Existing files are skipped unless --force is set.",
+			"folders. Existing files are skipped unless --force is set. AGENTS.md is never\n" +
+			"overwritten: init only refreshes its managed block.",
 		Example: `good-vibes init
 good-vibes init --harness claude --site mkdocs
 good-vibes init --force`,
@@ -48,7 +58,8 @@ good-vibes init --force`,
 		"also link skills for this harness; supported: "+claudeHarness)
 	cmd.Flags().StringVar(&site, "site", "",
 		"also write a docs site starter; supported: "+strings.Join(templates.SiteNames(), ", "))
-	cmd.Flags().BoolVar(&force, "force", false, "overwrite files that already exist")
+	cmd.Flags().
+		BoolVar(&force, "force", false, "overwrite files that already exist; AGENTS.md keeps text outside its managed block")
 	return cmd
 }
 
@@ -77,7 +88,7 @@ func (c *command) runInit(harnesses []string, site string, force bool) error {
 	if err := w.writeFile(filepath.Join(dir, "rumdl.toml"), templates.TemplateRumdl); err != nil {
 		return err
 	}
-	if err := w.writeFile(filepath.Join(dir, "AGENTS.md"), templates.TemplateAgents); err != nil {
+	if err := w.ensureAgents(); err != nil {
 		return err
 	}
 	if err := w.ensureGitignore(starter.Ignore); err != nil {
@@ -186,6 +197,166 @@ func (w *initWriter) ensureGitignore(extra []string) error {
 		writef(w.out, "updated  .gitignore\n")
 	}
 	return nil
+}
+
+// ensureAgents writes or refreshes the managed block in AGENTS.md. Text
+// outside the block is never overwritten, even when force is set. A file with
+// no block gets one appended; a file written by an older init has its copy of
+// the template wrapped in place instead of duplicated.
+func (w *initWriter) ensureAgents() error {
+	path := filepath.Join(w.dir, agentsFile)
+	body, err := templates.Render(templates.TemplateAgents, templates.Data{})
+	if err != nil {
+		return err
+	}
+	content, err := os.ReadFile(path) //nolint:gosec // project file
+	if errors.Is(err, fs.ErrNotExist) {
+		return w.writeFileBytes(path, []byte(agentsBlock(string(body), false)))
+	}
+	if err != nil {
+		return fmt.Errorf("read %s: %w", agentsFile, err)
+	}
+	next, changed, err := mergeAgentsBlock(string(content), string(body))
+	if err != nil {
+		return err
+	}
+	if !changed {
+		writef(w.out, "unchanged %s\n", agentsFile)
+		return nil
+	}
+	if err := fsx.WriteFile(path, []byte(next)); err != nil {
+		return fmt.Errorf("write %s: %w", agentsFile, err)
+	}
+	writef(w.out, "updated  %s\n", agentsFile)
+	return nil
+}
+
+// agentsBlock wraps the rendered instructions in the markers init owns. When
+// demote is set, its headings move down one level so an existing title stays
+// the file's only level-one heading.
+func agentsBlock(body string, demote bool) string {
+	if demote {
+		body = demoteHeadings(body)
+	}
+	return agentsBlockBegin + "\n" +
+		agentsNotice + "\n\n" +
+		strings.TrimSpace(body) + "\n" +
+		agentsBlockEnd + "\n"
+}
+
+// mergeAgentsBlock replaces the managed block in content or appends one. It
+// reports whether the result differs from what was there.
+func mergeAgentsBlock(content, body string) (string, bool, error) {
+	body = strings.TrimSpace(body)
+	begin := strings.Index(content, agentsBlockBegin)
+	end := strings.Index(content, agentsBlockEnd)
+	switch {
+	case begin >= 0 && end > begin:
+		end += len(agentsBlockEnd)
+		outside := content[:begin] + content[end:]
+		block := agentsBlock(body, hasTopHeading(outside))
+		merged := content[:begin] + strings.TrimRight(block, "\n") + content[end:]
+		return merged, merged != content, nil
+	case begin >= 0 || end >= 0:
+		return "", false, fmt.Errorf(
+			"%s has an incomplete good-vibes block: keep both %q and %q, or remove both",
+			agentsFile, agentsBlockBegin, agentsBlockEnd,
+		)
+	}
+	if body != "" && strings.Contains(content, body) {
+		outside := strings.Replace(content, body, "", 1)
+		block := agentsBlock(body, hasTopHeading(outside))
+		wrapped := strings.Replace(content, body, strings.TrimRight(block, "\n"), 1)
+		return ensureTrailingNewline(wrapped), true, nil
+	}
+	return appendAgentsBlock(content, agentsBlock(body, hasTopHeading(content))), true, nil
+}
+
+// demoteHeadings moves each ATX heading down one level, skipping fenced code.
+func demoteHeadings(body string) string {
+	lines := strings.Split(body, "\n")
+	fenced := false
+	for i, line := range lines {
+		if toggleFence(line) {
+			fenced = !fenced
+			continue
+		}
+		if fenced {
+			continue
+		}
+		if level := headingLevel(line); level > 0 && level < 6 {
+			lines[i] = "#" + line
+		}
+	}
+	return strings.Join(lines, "\n")
+}
+
+// hasTopHeading reports whether text has a level-one heading outside fenced
+// code. Appending a block is safe only when the file has no title of its own.
+func hasTopHeading(text string) bool {
+	lines := strings.Split(text, "\n")
+	fenced := false
+	for i, line := range lines {
+		if toggleFence(line) {
+			fenced = !fenced
+			continue
+		}
+		if fenced {
+			continue
+		}
+		if headingLevel(line) == 1 || (setextH1(line) && i > 0 && strings.TrimSpace(lines[i-1]) != "") {
+			return true
+		}
+	}
+	return false
+}
+
+// toggleFence reports whether a line opens or closes a fenced code block.
+func toggleFence(line string) bool {
+	trimmed := strings.TrimSpace(line)
+	return strings.HasPrefix(trimmed, "```") || strings.HasPrefix(trimmed, "~~~")
+}
+
+// headingLevel returns the ATX heading level of a line, or zero.
+func headingLevel(line string) int {
+	level := 0
+	for level < len(line) && line[level] == '#' {
+		level++
+	}
+	if level == 0 || level >= len(line) || line[level] != ' ' {
+		return 0
+	}
+	return level
+}
+
+// setextH1 reports whether a line underlines a level-one heading.
+func setextH1(line string) bool {
+	trimmed := strings.TrimSpace(line)
+	return trimmed != "" && strings.Trim(trimmed, "=") == ""
+}
+
+// appendAgentsBlock adds the block after the existing text with one blank line
+// between them, preserving every byte that was already in the file.
+func appendAgentsBlock(content, block string) string {
+	if content == "" {
+		return block
+	}
+	switch {
+	case strings.HasSuffix(content, "\n\n"):
+		return content + block
+	case strings.HasSuffix(content, "\n"):
+		return content + "\n" + block
+	default:
+		return content + "\n\n" + block
+	}
+}
+
+// ensureTrailingNewline keeps the merged file shaped like a text file.
+func ensureTrailingNewline(content string) string {
+	if strings.HasSuffix(content, "\n") {
+		return content
+	}
+	return content + "\n"
 }
 
 // validateHarnesses rejects harness names init cannot link skills for.

@@ -19,7 +19,7 @@ full text. `good-vibes --version` prints the build version, which the release st
 
 | Command | What it does |
 |---|---|
-| `good-vibes init [--harness claude] [--site mkdocs\|starlight] [--force]` | Writes `good-vibes.toml`, `AGENTS.md`, the skills, the `changes/` and `docs/` folders, and an optional docs site starter |
+| `good-vibes init [--harness claude] [--site mkdocs\|starlight] [--force]` | Writes `good-vibes.toml`, `AGENTS.md`, the skills, the `changes/` and `docs/` folders, and an optional docs site starter; only the managed `AGENTS.md` block is refreshed |
 | `good-vibes config show [--origin]` | Prints the merged config, or where each value came from |
 | `good-vibes models [--refresh]` | Lists installed harnesses and their models, with models.dev prices and optional Artificial Analysis scores; `--refresh` ignores the caches |
 | `good-vibes herdr setup [--force]` | Installs the good-vibes mod for the Herdr desktop app, checks it, and sets `herdr.app = "on"` |
@@ -28,6 +28,11 @@ full text. `good-vibes --version` prints the build version, which the release st
 `--site` writes generator config that reads the existing `docs/` folder, a GitHub Pages workflow, and the ignore entries
 for the generated site. Existing files are skipped unless `--force` is set. It does not write a landing page or change
 doc types. See [publish the docs site](../guides/docs-site.md).
+
+`init` never overwrites `AGENTS.md`, with or without `--force`. It writes the agent instructions between
+`<!-- good-vibes:begin -->` and `<!-- good-vibes:end -->` and replaces only that block on later runs. A file without the
+markers gets the block appended, so hand-written instructions survive. A file created by an older `init` is wrapped in
+place instead of gaining a duplicate copy.
 
 `good-vibes models` probes `PATH`, asks each installed harness for its models, and merges them with the configured
 tiers. Results are cached for 24 hours under the user cache directory; `--refresh` probes again. A configured harness

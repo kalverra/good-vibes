@@ -24,6 +24,7 @@ import (
 	"github.com/kalverra/good-vibes/internal/orchestrate"
 	"github.com/kalverra/good-vibes/internal/pricing"
 	"github.com/kalverra/good-vibes/internal/quality"
+	"github.com/kalverra/good-vibes/internal/templates"
 	"github.com/kalverra/good-vibes/internal/tui"
 )
 
@@ -148,7 +149,7 @@ func TestInitSecondRunSkips(t *testing.T) {
 
 	out := h.mustRun("init")
 	assert.Contains(t, out, "skipped  good-vibes.toml (exists)")
-	assert.Contains(t, out, "skipped  AGENTS.md (exists)")
+	assert.Contains(t, out, "unchanged AGENTS.md")
 }
 
 func TestInitKeepsGitignore(t *testing.T) {
@@ -171,18 +172,80 @@ func TestInitKeepsGitignore(t *testing.T) {
 	assert.Equal(t, 1, strings.Count(string(content), ".good-vibes/"))
 }
 
-func TestInitForceOverwrites(t *testing.T) {
+func TestInitAppendsToExistingAgentsFile(t *testing.T) {
 	t.Parallel()
 	h := newHarness(t)
-	h.mustRun("init")
 	require.NoError(t, fsx.WriteFile(h.path("AGENTS.md"), []byte("hand edited\n")))
+
+	out := h.mustRun("init")
+
+	assert.Contains(t, out, "updated  AGENTS.md")
+	content, err := os.ReadFile(h.path("AGENTS.md"))
+	require.NoError(t, err)
+	assert.True(t, strings.HasPrefix(string(content), "hand edited\n"))
+	assert.Equal(t, 1, strings.Count(string(content), "<!-- good-vibes:begin -->"))
+	assert.Contains(t, string(content), "## The flow")
+}
+
+func TestInitForceKeepsAgentsTextOutsideBlock(t *testing.T) {
+	t.Parallel()
+	h := newHarness(t)
+	require.NoError(t, fsx.WriteFile(h.path("AGENTS.md"), []byte(
+		"# Hand edited\n\n<!-- good-vibes:begin -->\nOUTDATED BLOCK\n<!-- good-vibes:end -->\n",
+	)))
 
 	out := h.mustRun("init", "--force")
 
-	assert.Contains(t, out, "created  AGENTS.md")
+	assert.Contains(t, out, "updated  AGENTS.md")
 	content, err := os.ReadFile(h.path("AGENTS.md"))
 	require.NoError(t, err)
-	assert.NotEqual(t, "hand edited\n", string(content))
+	assert.True(t, strings.HasPrefix(string(content), "# Hand edited\n\n"))
+	assert.NotContains(t, string(content), "OUTDATED BLOCK")
+	assert.Equal(t, 1, strings.Count(string(content), "<!-- good-vibes:begin -->"))
+	assert.Contains(t, string(content), "## Agent instructions")
+	assert.Contains(t, string(content), "### The flow")
+	assert.NotContains(t, string(content), "\n# Agent instructions")
+}
+
+func TestInitKeepsOneAgentsBlock(t *testing.T) {
+	t.Parallel()
+	h := newHarness(t)
+	h.mustRun("init")
+
+	h.mustRun("init")
+
+	content, err := os.ReadFile(h.path("AGENTS.md"))
+	require.NoError(t, err)
+	assert.Equal(t, 1, strings.Count(string(content), "<!-- good-vibes:begin -->"))
+	assert.Equal(t, 1, strings.Count(string(content), "<!-- good-vibes:end -->"))
+	assert.Equal(t, 1, strings.Count(string(content), "## The flow"))
+}
+
+func TestInitWrapsLegacyAgentsFile(t *testing.T) {
+	t.Parallel()
+	h := newHarness(t)
+	legacy, err := templates.Render(templates.TemplateAgents, templates.Data{})
+	require.NoError(t, err)
+	require.NoError(t, fsx.WriteFile(h.path("AGENTS.md"), legacy))
+
+	out := h.mustRun("init")
+
+	assert.Contains(t, out, "updated  AGENTS.md")
+	content, err := os.ReadFile(h.path("AGENTS.md"))
+	require.NoError(t, err)
+	assert.Equal(t, 1, strings.Count(string(content), "<!-- good-vibes:begin -->"))
+	assert.Equal(t, 1, strings.Count(string(content), "## The flow"))
+}
+
+func TestInitRejectsBrokenAgentsBlock(t *testing.T) {
+	t.Parallel()
+	h := newHarness(t)
+	require.NoError(t, fsx.WriteFile(h.path("AGENTS.md"), []byte("<!-- good-vibes:begin -->\ntext\n")))
+
+	err := h.run("init")
+
+	require.Error(t, err)
+	assert.Contains(t, err.Error(), "incomplete good-vibes block")
 }
 
 func TestInitRejectsUnknownHarness(t *testing.T) {

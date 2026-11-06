@@ -61,7 +61,7 @@ good-vibes init --harness claude
 That writes:
 
 - `good-vibes.toml` — project config
-- `AGENTS.md` — flow instructions for agents
+- `AGENTS.md` — flow instructions for agents, kept in a managed block that is appended to any existing file
 - `.agents/skills/` — `propose`, `design`, `implement`, `docs`, and `close` skills
 - `.claude/skills/` — symlinks to the skills above (with `--harness claude`)
 - `changes/` and `docs/` with the default doc type folders
