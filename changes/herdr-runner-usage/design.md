@@ -186,7 +186,7 @@ format belongs to another tool)
 
 ### Phase 2: Read harness session stores under the Herdr runner
 
-- [ ] Add `Request.SessionPin` and the `harness.Ledger` interface. Make `claudeAdapter.Start` pass `--session-id` and
+- [x] Add `Request.SessionPin` and the `harness.Ledger` interface. Make `claudeAdapter.Start` pass `--session-id` and
   implement `claudeAdapter.SessionUsage` over the session log and its sub-agent files, with fixture tests.
 - [ ] Implement `opencodeAdapter.SessionUsage` over `opencode session list` and `opencode session export`, summing
   assistant messages per model with their recorded costs, with a fake-CLI fixture test.
