@@ -536,6 +536,16 @@ contributes accurate active timing. A task's roles are merged into the checkpoin
 worker role is added to the phase's last checkpoint. When a parallel lane lands, its checkpoints' roles merge into the
 single phase checkpoint, so the parent run keeps the per-role breakdown.
 
+Under the Herdr runner a turn's usage comes from the harness's own session record instead of its stream. The runner pins
+a new Claude Code session with a UUID and finds the newest OpenCode session or Antigravity conversation for the
+worktree. After each prompted turn it reads that record, subtracts the session's earlier totals per model, and folds
+only the delta into the same `usage` block. A cost the harness recorded is used as given. A total without a recorded
+cost is priced from the models.dev catalog, with the launched model standing in for an empty model key. `has_cost` is
+true only when every model in the delta was recorded or priced; otherwise the token counts still count and the cost
+stays unknown. A changed session id, after a fresh agent or a `/clear` in the pane, resets the baseline. A read error
+prints one warning and the turn contributes only its active time. A turn that a resume settles in its live agent carries
+no usage, because the session pin lives only in the process that started it.
+
 While a task or handoff is still running, the cursor carries an `in_flight` window with the same nested `usage` block.
 Its top-level `duration_ms` tracks the window's wall-clock duration since the task or handoff started, updated on each
 save and on close, so the in-flight duration and the checkpoint duration mean the same thing. Role entries keep turn

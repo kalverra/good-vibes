@@ -948,6 +948,10 @@ func (c *command) runOrchestrated(
 	var selectRoles orchestrate.RolePicker
 	var dashboard *tui.Dashboard
 	catalog, refresh := c.catalogFor(cfg)
+	prices := catalog.Prices()
+	if prices == nil {
+		prices = c.cachedPrices()
+	}
 	if ui == config.UIDashboard {
 		dashboard = tui.NewDashboard(tui.DashboardOptions{
 			Catalog:    catalog,
@@ -1034,6 +1038,7 @@ func (c *command) runOrchestrated(
 		Teams:       teams,
 		Plan:        plan,
 		Harness:     c.app.Harnesses,
+		Prices:      prices,
 		Now:         c.app.Now,
 		Environ:     c.app.Environ,
 		Stdout:      c.app.Stdout,

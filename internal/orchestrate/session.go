@@ -230,14 +230,7 @@ func (w *logWriter) emit(line string) {
 	}
 	for _, note := range notes {
 		if note.Usage != nil {
-			usage := *note.Usage
-			w.activeLane().addRoleUsage(w.role, usage)
-			w.notify(EventUsage, func(event *Event) {
-				event.Detail = w.role
-				event.Agent = w.agent
-				event.AgentRole = w.spec
-				event.Usage = usage
-			})
+			w.activeLane().recordUsage(w.role, w.agent, w.spec, *note.Usage)
 		}
 		if note.Text == "" {
 			continue

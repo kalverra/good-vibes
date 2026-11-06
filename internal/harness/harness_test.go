@@ -369,6 +369,15 @@ func TestStartCommands(t *testing.T) {
 			want:   harness.Command{Bin: "claude", Args: []string{}},
 		},
 		{
+			name:   "claude session pin",
+			lookup: "claude",
+			req:    harness.Request{Permissions: harness.Edit, SessionPin: "session-pin"},
+			want: harness.Command{
+				Bin:  "claude",
+				Args: []string{"--session-id", "session-pin"},
+			},
+		},
+		{
 			name:   "opencode skips the model flag",
 			lookup: "opencode",
 			req:    harness.Request{Model: "small"},

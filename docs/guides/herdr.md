@@ -106,6 +106,14 @@ not checkpointed yet. A sequential run keeps its round, verify, and review pills
 those pills to each phase card, because one run-wide verdict would misrepresent several lanes. While the current phase
 uses change cadence, the strip drops the review pill, because no phase review runs until the gate.
 
+With the Herdr runner, tokens and spend come from each harness's own session store rather than a screen capture. After
+every prompted turn the runner reads that store and reports only the delta since the prior turn. A cost the harness
+recorded is used as given; a harness that records tokens but no cost, such as Claude Code or Antigravity, is priced from
+the models.dev catalog. An empty model key, as Antigravity's transcript returns today, is priced at the model the agent
+launched with. A changed session id, after a fresh agent or a `/clear` in the pane, starts a new baseline. A store that
+cannot be read prints one warning and leaves the turn with its active time but no tokens or spend. A pending turn that a
+resume settles in its live agent records no usage, because the session pin lives only in the run's original process.
+
 **Alert banner.** A stopped or failed run, or a live agent that reports `blocked`, puts an alert banner between the
 progress bar and the telemetry strip. It names the agent that needs you, shows the core stop reason with nested role
 prefixes and transcript paths removed, and places **Peek** and **Resume** in the banner.
@@ -358,5 +366,10 @@ land the work with `good-vibes commit <slug>`. Treat a run's space as a view of 
   full-screen command has no model or agent flag, so an interactive OpenCode agent runs on OpenCode's configured default
   model and prints one warning; a read-only OpenCode reviewer stops with an error. Use the headless runner for those
   roles, or use Claude or Antigravity.
+- The Herdr runner reads usage from the harness's own store. Claude Code is pinned to the session the runner started.
+  OpenCode and Antigravity have no usable pin, so the runner reads the newest session for the worktree; another person
+  running the same harness in that worktree at the same time would mix their spend into the run. An Antigravity `/model`
+  switch is priced at the model the agent launched with, because its transcript records no model. A pending turn settled
+  by a resume has no usage, and a store the runner cannot read costs one warning and the turn's tokens.
 
 See [orchestrated runs](../concepts/orchestrated-runs.md) for the loop and its limits.

@@ -35,10 +35,15 @@ func (claudeAdapter) Run(ctx context.Context, req Request) (Result, error) {
 }
 
 // Start builds the command for an interactive Claude Code session without a
-// prompt.
+// prompt. A session pin asks Claude Code to open the conversation with that id,
+// so the runner can find its log.
 func (claudeAdapter) Start(req Request) (Command, error) {
 	req.Mode = Interactive
-	return Command{Bin: "claude", Args: claudeArgs(req, "")}, nil
+	args := claudeArgs(req, "")
+	if req.SessionPin != "" {
+		args = append(args, "--session-id", req.SessionPin)
+	}
+	return Command{Bin: "claude", Args: args}, nil
 }
 
 // Models returns the built-in Claude model list. It needs no CLI or network

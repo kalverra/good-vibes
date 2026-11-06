@@ -43,6 +43,24 @@ func (p Price) Detail() string {
 	return text
 }
 
+// Estimate prices token counts at this rate. Fresh input is input minus both
+// cache parts. A zero cache rate falls back to the input rate.
+func (p Price) Estimate(input, cacheRead, cacheWrite, output int) float64 {
+	fresh := max(input-cacheRead-cacheWrite, 0)
+	readRate := p.CacheRead
+	if readRate == 0 {
+		readRate = p.Input
+	}
+	writeRate := p.CacheWrite
+	if writeRate == 0 {
+		writeRate = p.Input
+	}
+	return (float64(fresh)*p.Input +
+		float64(cacheRead)*readRate +
+		float64(cacheWrite)*writeRate +
+		float64(output)*p.Output) / 1_000_000
+}
+
 // formatUSD keeps at least two decimals and trims floating-point noise for
 // sub-cent prices such as a $0.125 cache read.
 func formatUSD(value float64) string {

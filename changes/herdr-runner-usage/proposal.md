@@ -1,6 +1,6 @@
 ---
 slug: herdr-runner-usage
-status: designed
+status: implementing
 created: "2026-11-05"
 effort: medium
 ---

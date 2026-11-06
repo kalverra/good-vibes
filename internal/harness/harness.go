@@ -80,6 +80,9 @@ type Request struct {
 	Model string
 	// Session resumes an earlier conversation when non-empty.
 	Session string
+	// SessionPin asks Start to open a session with this id, so a host can
+	// find the session's log later. Empty means the harness picks.
+	SessionPin string
 	// Permissions selects how much the session may do.
 	Permissions Permissions
 	// Role identifies the orchestrated role, for example worker or reviewer-1.
@@ -100,6 +103,10 @@ type Request struct {
 type Result struct {
 	ExitCode int
 	Session  string
+	// Usage is the spend the harness recorded for this turn. A headless adapter
+	// streams usage through its narrator instead and leaves it nil, so the turn
+	// is never counted twice.
+	Usage *Usage
 	// Blocked reports that the agent is waiting for a person. The run stops so
 	// someone can answer it; ResumePending continues the same turn.
 	Blocked bool
@@ -160,6 +167,15 @@ type Starter interface {
 // their models do not implement it, and callers fall back to the config tiers.
 type Discoverer interface {
 	Models(ctx context.Context) ([]string, error)
+}
+
+// Ledger reads a hosted session's own record of spend, keyed by model. An
+// empty session asks a harness that can discover one for the newest session in
+// dir; a harness that needs the pin returns nothing. The returned id says which
+// session was read, so a caller can spot a switch. A total sets HasCost only
+// when the harness itself recorded the cost.
+type Ledger interface {
+	SessionUsage(dir, session string) (totals map[string]Usage, id string, err error)
 }
 
 // ErrUnsupported reports a harness name this release does not know.

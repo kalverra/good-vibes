@@ -283,6 +283,12 @@ func (c Catalog) HasPrices() bool {
 	return c.prices != nil && c.prices.Len() > 0
 }
 
+// Prices returns the price catalog attached to the menu. Nil means no prices
+// were loaded.
+func (c Catalog) Prices() *pricing.Catalog {
+	return c.prices
+}
+
 // WithQuality attaches Artificial Analysis scores to the menu. Every choice
 // keeps its score, and the whole catalog stays available for roles whose model
 // an ignore list hides.

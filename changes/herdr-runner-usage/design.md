@@ -59,7 +59,8 @@ next to `CacheReadTokens`. It is part of `InputTokens` and only feeds pricing. `
 SessionPin string
 
 // Ledger reads a hosted session's own record of spend, keyed by model. An
-// empty session asks for the newest session in dir; the returned id says which
+// empty session asks a harness that can discover one for the newest session in
+// dir; a harness that needs the pin returns nothing. The returned id says which
 // session was read, so a caller can spot a switch. A total sets HasCost only
 // when the harness itself recorded the cost.
 type Ledger interface {
@@ -78,7 +79,7 @@ Each adapter implements `Ledger` against its own store:
   `<config>/projects/*/<session>.jsonl` by glob, not by encoding `dir`, because the id is unique and the encoding
   belongs to Claude Code. It reads that file and any `<session>/subagents/*.jsonl`. It keeps the last usage seen per
   `message.id` and skips `<synthetic>` models. It returns totals per model. A file that does not exist yet returns an
-  empty map and no error.
+  empty map and no error. An empty pin returns an empty map, because the id is the only way to pick the right log.
 - `opencodeAdapter.SessionUsage` ignores the pin (OpenCode's `--session` predates id creation on some installs, and a
   pinned id goes stale after `/clear`). It runs `opencode session list --format json` in `dir`, takes the newest
   session, and runs `opencode session export <id>`. It sums the export's assistant messages per `providerID/id`, tokens
@@ -178,21 +179,21 @@ format belongs to another tool)
 
 ### Phase 1: Turn results carry usage
 
-- [ ] Add `harness.Result.Usage` and `harness.Usage.CacheWriteTokens`. Fold a result's usage into the active window
+- [x] Add `harness.Result.Usage` and `harness.Usage.CacheWriteTokens`. Fold a result's usage into the active window
   through a new `lane.recordUsage` that `logWriter.emit` also uses, with tests that a returned usage reaches
   `InFlight`, the role totals, and one `EventUsage`, and that headless turns are not counted twice.
-- [ ] Add `pricing.Price.Estimate` and thread `Prices *pricing.Catalog` from `implement` through `orchestrate.Options`
+- [x] Add `pricing.Price.Estimate` and thread `Prices *pricing.Catalog` from `implement` through `orchestrate.Options`
   to `herdrrunner.Options`, using the start screen's catalog or the cache, never the network.
 
 ### Phase 2: Read harness session stores under the Herdr runner
 
-- [ ] Add `Request.SessionPin` and the `harness.Ledger` interface. Make `claudeAdapter.Start` pass `--session-id` and
+- [x] Add `Request.SessionPin` and the `harness.Ledger` interface. Make `claudeAdapter.Start` pass `--session-id` and
   implement `claudeAdapter.SessionUsage` over the session log and its sub-agent files, with fixture tests.
-- [ ] Implement `opencodeAdapter.SessionUsage` over `opencode session list` and `opencode session export`, summing
+- [x] Implement `opencodeAdapter.SessionUsage` over `opencode session list` and `opencode session export`, summing
   assistant messages per model with their recorded costs, with a fake-CLI fixture test.
-- [ ] Implement `agyAdapter.SessionUsage` over `history.jsonl` and the conversation transcript, summing planner steps
+- [x] Implement `agyAdapter.SessionUsage` over `history.jsonl` and the conversation transcript, summing planner steps
   under an empty model key, with fixture tests.
-- [ ] Make `roleAdapter` pin a UUID on each new ledger-backed agent, read and price the per-turn delta after each
+- [x] Make `roleAdapter` pin a UUID on each new ledger-backed agent, read and price the per-turn delta after each
       prompted turn, and return it as `Result.Usage`. A cost the ledger recorded is used as given; only a missing cost
       is priced from the catalog, with the launched model standing in for an empty key. A changed ledger id resets the
       baseline. Cover deltas, resets, recorded versus priced cost, unknown prices, read errors, non-ledger adapters, and

@@ -236,6 +236,19 @@ func (l *lane) addRoleUsage(role string, usage harness.Usage) {
 	}
 }
 
+// recordUsage folds one usage delta into the active window and tells the
+// display. Streamed notes and a runner's returned result both go through here,
+// so headless and hosted turns record usage the same way.
+func (l *lane) recordUsage(role string, agent int, spec Role, usage harness.Usage) {
+	l.addRoleUsage(role, usage)
+	l.observe(EventUsage, func(event *Event) {
+		event.Detail = role
+		event.Agent = agent
+		event.AgentRole = spec
+		event.Usage = usage
+	})
+}
+
 // addRoleDuration records one turn's wall-clock time against its role.
 func (l *lane) addRoleDuration(role string, duration time.Duration) {
 	l.taskMu.Lock()
@@ -1267,6 +1280,7 @@ func (l *lane) resolveRoles(
 				Split:     cfg.Implement.HerdrSplit,
 				Environ:   l.r.opts.Environ,
 				Stderr:    l.r.opts.Stderr,
+				Prices:    l.r.opts.Prices,
 			})
 			if err != nil {
 				return err
@@ -1884,6 +1898,12 @@ func (l *lane) callHarness(ctx context.Context, t turn) (harness.Result, error) 
 	// The wall clock covers every turn, including harnesses that report no
 	// token usage, so phase and agent timing stays accurate.
 	l.addRoleDuration(t.role, l.r.opts.Now().Sub(turnStarted))
+	// A hosted runner reads its harness's own ledger and returns the turn's
+	// delta. A headless adapter streams its usage through the narrator and
+	// leaves Result.Usage nil, so this fold never counts it twice.
+	if result.Usage != nil {
+		l.recordUsage(t.role, t.agent, t.spec, *result.Usage)
+	}
 	if runErr != nil {
 		if callCtx.Err() != nil && ctx.Err() == nil {
 			return result, fmt.Errorf(
