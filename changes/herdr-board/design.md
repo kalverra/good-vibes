@@ -206,7 +206,7 @@ Effort: medium (new state and view fields with clear rules and fixture tests)
 
 ### Phase 3: Open the board when a run starts
 
-- [ ] Add `boards.js` with `syncBoards`: split the run terminal's pane, zoom the new board once, fall back to a tab,
+- [x] Add `boards.js` with `syncBoards`: split the run terminal's pane, zoom the new board once, fall back to a tab,
   remember each run so a closed board stays closed, and prune runs that left the feed. Change `implement`'s plain
   output line. Add `boards.js` to the install list.
 - [ ] Docs: add a board section to `docs/guides/herdr.md` covering auto-open, the phase pipeline, the Now Running stage,

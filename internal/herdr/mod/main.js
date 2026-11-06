@@ -8,6 +8,7 @@ import Panel from "./panel.js";
 import Document from "./document.js";
 import Board from "./board.js";
 import { syncSpaces } from "./spaces.js";
+import { syncBoards } from "./boards.js";
 
 // claimPanel adds the mod to the tab bar's panel list once, so the bar can
 // offer a toggle beside Files and GitHub. The layout still decides where the
@@ -31,7 +32,10 @@ export default class GoodVibes extends View {
   }
 
   render(cx) {
-    if (this.panel) syncSpaces(this.view.feed);
+    if (this.panel) {
+      syncSpaces(this.view.feed);
+      syncBoards(this.view.feed);
+    }
     return this.view.render(cx);
   }
 
