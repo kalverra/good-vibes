@@ -34,3 +34,19 @@ func TestInstallWritesMainLast(t *testing.T) {
 	assert.Equal(t, "0.1.0", record.Version)
 	assert.Len(t, record.Files, 8)
 }
+
+func TestPinBinaryUsesAbsolutePath(t *testing.T) {
+	t.Parallel()
+	feed := []byte("a\n" + binaryLine + "\nb\n")
+	pinned := string(pinBinary(feed, "/opt/bin/good-vibes"))
+	assert.Contains(t, pinned, `const BINARY = "/opt/bin/good-vibes";`)
+	assert.NotContains(t, pinned, binaryLine)
+	assert.Equal(t, string(feed), string(pinBinary(feed, "")))
+}
+
+func TestEmbeddedFeedHasPinLine(t *testing.T) {
+	t.Parallel()
+	data, err := modContent.ReadFile("mod/feed.js")
+	require.NoError(t, err)
+	assert.Contains(t, string(data), binaryLine)
+}

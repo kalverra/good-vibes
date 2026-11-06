@@ -211,7 +211,7 @@ func (w *initWriter) ensureAgents() error {
 	}
 	content, err := os.ReadFile(path) //nolint:gosec // project file
 	if errors.Is(err, fs.ErrNotExist) {
-		return w.writeFileBytes(path, []byte(agentsBlock(string(body), false)))
+		return w.writeFileBytes(path, []byte("# Agents\n\n"+agentsBlock(string(body))))
 	}
 	if err != nil {
 		return fmt.Errorf("read %s: %w", agentsFile, err)
@@ -231,13 +231,8 @@ func (w *initWriter) ensureAgents() error {
 	return nil
 }
 
-// agentsBlock wraps the rendered instructions in the markers init owns. When
-// demote is set, its headings move down one level so an existing title stays
-// the file's only level-one heading.
-func agentsBlock(body string, demote bool) string {
-	if demote {
-		body = demoteHeadings(body)
-	}
+// agentsBlock wraps the rendered instructions in the markers init owns.
+func agentsBlock(body string) string {
 	return agentsBlockBegin + "\n" +
 		agentsNotice + "\n\n" +
 		strings.TrimSpace(body) + "\n" +
@@ -253,8 +248,7 @@ func mergeAgentsBlock(content, body string) (string, bool, error) {
 	switch {
 	case begin >= 0 && end > begin:
 		end += len(agentsBlockEnd)
-		outside := content[:begin] + content[end:]
-		block := agentsBlock(body, hasTopHeading(outside))
+		block := agentsBlock(body)
 		merged := content[:begin] + strings.TrimRight(block, "\n") + content[end:]
 		return merged, merged != content, nil
 	case begin >= 0 || end >= 0:
@@ -264,75 +258,11 @@ func mergeAgentsBlock(content, body string) (string, bool, error) {
 		)
 	}
 	if body != "" && strings.Contains(content, body) {
-		outside := strings.Replace(content, body, "", 1)
-		block := agentsBlock(body, hasTopHeading(outside))
+		block := agentsBlock(body)
 		wrapped := strings.Replace(content, body, strings.TrimRight(block, "\n"), 1)
 		return ensureTrailingNewline(wrapped), true, nil
 	}
-	return appendAgentsBlock(content, agentsBlock(body, hasTopHeading(content))), true, nil
-}
-
-// demoteHeadings moves each ATX heading down one level, skipping fenced code.
-func demoteHeadings(body string) string {
-	lines := strings.Split(body, "\n")
-	fenced := false
-	for i, line := range lines {
-		if toggleFence(line) {
-			fenced = !fenced
-			continue
-		}
-		if fenced {
-			continue
-		}
-		if level := headingLevel(line); level > 0 && level < 6 {
-			lines[i] = "#" + line
-		}
-	}
-	return strings.Join(lines, "\n")
-}
-
-// hasTopHeading reports whether text has a level-one heading outside fenced
-// code. Appending a block is safe only when the file has no title of its own.
-func hasTopHeading(text string) bool {
-	lines := strings.Split(text, "\n")
-	fenced := false
-	for i, line := range lines {
-		if toggleFence(line) {
-			fenced = !fenced
-			continue
-		}
-		if fenced {
-			continue
-		}
-		if headingLevel(line) == 1 || (setextH1(line) && i > 0 && strings.TrimSpace(lines[i-1]) != "") {
-			return true
-		}
-	}
-	return false
-}
-
-// toggleFence reports whether a line opens or closes a fenced code block.
-func toggleFence(line string) bool {
-	trimmed := strings.TrimSpace(line)
-	return strings.HasPrefix(trimmed, "```") || strings.HasPrefix(trimmed, "~~~")
-}
-
-// headingLevel returns the ATX heading level of a line, or zero.
-func headingLevel(line string) int {
-	level := 0
-	for level < len(line) && line[level] == '#' {
-		level++
-	}
-	if level == 0 || level >= len(line) || line[level] != ' ' {
-		return 0
-	}
-	return level
-}
-
-// setextH1 reports whether a line underlines a level-one heading.
-func setextH1(line string) bool {
-	trimmed := strings.TrimSpace(line)
-	return trimmed != "" && strings.Trim(trimmed, "=") == ""
+	return appendAgentsBlock(content, agentsBlock(body)), true, nil
 }
 
 // appendAgentsBlock adds the block after the existing text with one blank line

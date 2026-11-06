@@ -60,6 +60,26 @@ func TestEmbeddedRumdlConfigMatchesRoot(t *testing.T) {
 	assert.Equal(t, string(want), string(got))
 }
 
+// TestRootAgentsBlockMatchesTemplate keeps the good-vibes block in the repo's
+// own AGENTS.md in step with the template shipped to other projects.
+func TestRootAgentsBlockMatchesTemplate(t *testing.T) {
+	t.Parallel()
+	root := moduleRoot(t)
+	content, err := os.ReadFile(filepath.Join(root, "AGENTS.md")) //nolint:gosec // fixed repo path
+	require.NoError(t, err)
+
+	got, err := templates.Render(templates.TemplateAgents, templates.Data{})
+	require.NoError(t, err)
+
+	const (
+		begin  = "<!-- good-vibes:begin -->"
+		end    = "<!-- good-vibes:end -->"
+		notice = "<!-- Managed by `good-vibes init`. Edits inside this block are overwritten. -->"
+	)
+	wantBlock := begin + "\n" + notice + "\n\n" + strings.TrimSpace(string(got)) + "\n" + end
+	assert.Contains(t, string(content), wantBlock)
+}
+
 // moduleRoot walks up from the test's working directory to the module root.
 func moduleRoot(t *testing.T) string {
 	t.Helper()

@@ -6,6 +6,11 @@ import { exec, focused, panes, spaces, watchFolder } from "herdr";
 // FEED_VERSION is the `status --json` schema this panel knows.
 const FEED_VERSION = 3;
 
+// BINARY is the good-vibes program. `good-vibes herdr setup` replaces it with
+// the installing binary's absolute path, because the app's environment often
+// lacks the shell's PATH.
+const BINARY = "good-vibes"; // @good-vibes-binary
+
 // WORKTREES marks a linked worktree good-vibes owns. Its git top is the
 // worktree, not the project, so a space there maps back to its project.
 const WORKTREES = "/.good-vibes/worktrees/";
@@ -50,27 +55,33 @@ async function gitTop(folder) {
   }
 }
 
-/** Runs `good-vibes status --json` in a project. A folder that is not a
- *  good-vibes project is skipped; a feed from a newer binary is an error. */
+/** The first useful line of a failed command's output. */
+function firstLine(text) {
+  return String(text ?? "").trim().split("\n")[0] || "";
+}
+
+/** Runs `good-vibes status --json` in a project. `status --json` succeeds in any
+ *  git folder, so a failure is always real: it comes back as a document that
+ *  carries `error` and `failed`, so the panel can say why and keep what it had. */
 async function readProject(project) {
+  const failed = (error) => ({ project, changes: [], error, failed: true });
   try {
-    const result = await exec("good-vibes", ["status", "--json"], { cwd: project });
-    if (result.code !== 0) return null;
+    const result = await exec(BINARY, ["status", "--json"], { cwd: project });
+    if (result.code !== 0) {
+      const why = firstLine(result.stderr) || firstLine(result.stdout) || `exit ${result.code}`;
+      return failed(`good-vibes status failed: ${why}`);
+    }
     const document = JSON.parse(result.stdout);
     if (document?.version !== FEED_VERSION) {
-      return {
-        project,
-        changes: [],
-        error: `feed version ${document?.version ?? "?"}; run good-vibes herdr setup`,
-      };
+      return failed(`feed version ${document?.version ?? "?"}; run good-vibes herdr setup`);
     }
     return {
       project: document.project || project,
       changes: Array.isArray(document.changes) ? document.changes : [],
       error: null,
     };
-  } catch {
-    return null;
+  } catch (e) {
+    return failed(`good-vibes status failed: ${String(e?.message ?? e)}`);
   }
 }
 
@@ -114,7 +125,14 @@ export class Feed {
         const documents = [];
         if (project) {
           const document = await readProject(project);
-          if (document) documents.push(document);
+          if (document.failed) {
+            // Keep the last good read of this project, so one bad read does not
+            // blank the panel; the error still shows in the footer.
+            const last = this.documents.find((prior) => prior.project === project && !prior.failed);
+            documents.push(last ? { ...last, error: document.error } : document);
+          } else {
+            documents.push(document);
+          }
           this.watchProject(project, cx);
         }
         this.documents = documents;

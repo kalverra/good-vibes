@@ -21,10 +21,15 @@ compatibility freely whenever that improves quality.
   before changing integration code.
 - **Terminal.** Keep a light TUI that works in a plain terminal, without herdr-app.
 
-## The flow
+<!-- good-vibes:begin -->
+<!-- Managed by `good-vibes init`. Edits inside this block are overwritten. -->
 
-This project builds itself with itself. Every significant change moves through five steps, each with a skill in
-`.agents/skills/`:
+## good-vibes
+
+This repo uses `good-vibes` for change management. Every significant change moves through five steps, each with a skill
+in `.agents/skills/`:
+
+### The Flow
 
 1. **Propose** (`propose`). A change starts in `changes/<slug>/proposal.md`. It explains *why* the change is worth
    making, sets goals and non-goals, and gives the high-level direction and why it beat the alternatives. File paths,
@@ -40,7 +45,7 @@ This project builds itself with itself. Every significant change moves through f
 5. **Close** (`close`). Write `changes/<slug>/closeout.md`. After a person reviews it, `good-vibes done <slug>` folds it
    into an ADR in `docs/decisions/` and deletes the change folder.
 
-## Rules
+### Rules
 
 - Read the change folder before writing code. The design is the contract.
 - Only the implement flow and the binary tick checkboxes in `design.md`.
@@ -49,3 +54,4 @@ This project builds itself with itself. Every significant change moves through f
 - Every doc has YAML front matter. Run `good-vibes docs lint` after writing, and `good-vibes docs index` after adding or
   renaming a doc.
 - Use `good-vibes` commands for status and ADR files. Run `good-vibes --help` for the command list.
+<!-- good-vibes:end -->

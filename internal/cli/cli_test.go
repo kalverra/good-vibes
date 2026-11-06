@@ -127,6 +127,11 @@ func TestInitCreatesProject(t *testing.T) {
 	assert.FileExists(t, h.path("good-vibes.toml"))
 	assert.FileExists(t, h.path("rumdl.toml"))
 	assert.FileExists(t, h.path("AGENTS.md"))
+	agents, err := os.ReadFile(h.path("AGENTS.md"))
+	require.NoError(t, err)
+	assert.Contains(t, string(agents), "# Agents\n\n<!-- good-vibes:begin -->")
+	assert.Contains(t, string(agents), "## good-vibes")
+	assert.Contains(t, string(agents), "### The Flow")
 	assert.FileExists(t, h.path(".agents/skills/docs/SKILL.md"))
 	assert.NoDirExists(t, h.path("changes/archive"))
 	assert.FileExists(t, h.path("docs/runbooks/.gitkeep"))
@@ -184,7 +189,8 @@ func TestInitAppendsToExistingAgentsFile(t *testing.T) {
 	require.NoError(t, err)
 	assert.True(t, strings.HasPrefix(string(content), "hand edited\n"))
 	assert.Equal(t, 1, strings.Count(string(content), "<!-- good-vibes:begin -->"))
-	assert.Contains(t, string(content), "## The flow")
+	assert.Contains(t, string(content), "## good-vibes")
+	assert.Contains(t, string(content), "### The Flow")
 }
 
 func TestInitForceKeepsAgentsTextOutsideBlock(t *testing.T) {
@@ -202,9 +208,9 @@ func TestInitForceKeepsAgentsTextOutsideBlock(t *testing.T) {
 	assert.True(t, strings.HasPrefix(string(content), "# Hand edited\n\n"))
 	assert.NotContains(t, string(content), "OUTDATED BLOCK")
 	assert.Equal(t, 1, strings.Count(string(content), "<!-- good-vibes:begin -->"))
-	assert.Contains(t, string(content), "## Agent instructions")
-	assert.Contains(t, string(content), "### The flow")
-	assert.NotContains(t, string(content), "\n# Agent instructions")
+	assert.Contains(t, string(content), "## good-vibes")
+	assert.Contains(t, string(content), "### The Flow")
+	assert.NotContains(t, string(content), "Agent instructions")
 }
 
 func TestInitKeepsOneAgentsBlock(t *testing.T) {
@@ -218,7 +224,8 @@ func TestInitKeepsOneAgentsBlock(t *testing.T) {
 	require.NoError(t, err)
 	assert.Equal(t, 1, strings.Count(string(content), "<!-- good-vibes:begin -->"))
 	assert.Equal(t, 1, strings.Count(string(content), "<!-- good-vibes:end -->"))
-	assert.Equal(t, 1, strings.Count(string(content), "## The flow"))
+	assert.Contains(t, string(content), "## good-vibes")
+	assert.Contains(t, string(content), "### The Flow")
 }
 
 func TestInitWrapsLegacyAgentsFile(t *testing.T) {
@@ -234,7 +241,8 @@ func TestInitWrapsLegacyAgentsFile(t *testing.T) {
 	content, err := os.ReadFile(h.path("AGENTS.md"))
 	require.NoError(t, err)
 	assert.Equal(t, 1, strings.Count(string(content), "<!-- good-vibes:begin -->"))
-	assert.Equal(t, 1, strings.Count(string(content), "## The flow"))
+	assert.Contains(t, string(content), "## good-vibes")
+	assert.Contains(t, string(content), "### The Flow")
 }
 
 func TestInitRejectsBrokenAgentsBlock(t *testing.T) {

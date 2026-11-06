@@ -190,7 +190,38 @@ func embeddedFiles() (map[string][]byte, error) {
 	if err != nil {
 		return nil, fmt.Errorf("read embedded mod: %w", err)
 	}
+	files["feed.js"] = pinBinary(files["feed.js"], executablePath())
 	return files, nil
+}
+
+// binaryLine is the line in feed.js that names the good-vibes program.
+const binaryLine = `const BINARY = "good-vibes"; // @good-vibes-binary`
+
+// pinBinary points the mod at an absolute good-vibes path. The app does not
+// inherit the shell's PATH, so the bare name often fails to start. An empty
+// path leaves the bare name.
+func pinBinary(feed []byte, binary string) []byte {
+	if binary == "" {
+		return feed
+	}
+	quoted, err := json.Marshal(binary)
+	if err != nil {
+		return feed
+	}
+	pinned := "const BINARY = " + string(quoted) + "; // @good-vibes-binary"
+	return bytes.Replace(feed, []byte(binaryLine), []byte(pinned), 1)
+}
+
+// executablePath is this binary's real path, or "" when it cannot be found.
+func executablePath() string {
+	exe, err := os.Executable()
+	if err != nil {
+		return ""
+	}
+	if realPath, err := filepath.EvalSymlinks(exe); err == nil {
+		return realPath
+	}
+	return exe
 }
 
 // State reports how the installed mod compares with this binary's copy.

@@ -7,7 +7,7 @@ depends_on:
 effort: hard
 ---
 
-# Kanban board for the running change
+# Live pipeline board for the running change
 
 ## Context
 
@@ -18,8 +18,9 @@ program running inside a native app, not as part of the app.
 
 The data for a better view already exists. The binary knows every task in the design, which are done, which one each
 lane is on, the round, the pending role, and each task's usage. The side panel shows that as counts and a progress bar,
-and only one change at a time, because it is narrow. Nothing shows the run as work moving across a board, which is how
-people already read progress in their ticket tools.
+and only one change at a time, because it is narrow. Nothing gives the running change a full-screen stage that shows
+where the run stands in the phase pipeline, what the active agents are doing right now, and how the active phase's tasks
+are progressing.
 
 ## Goals and non-goals
 
@@ -30,37 +31,53 @@ pane is the last piece of the app experience that still feels bolted on.
 
 - When a run starts in the Herdr app, a board for that run opens on its own and fills the run's tab. The run terminal
   stays alive one click away.
-- The board has four columns: **To do**, **Working**, **Review**, and **Done**. Each task is a card with its text,
-  phase, round, and usage. A card that waits on a person is marked so it stands out.
-- Parallel lanes show as several cards moving at once. Phase reviews, handoffs, and the final gate show as their own
-  cards when they run.
-- Long designs stay readable: finished phases fold into one card each, and later phases wait as one card each until
-  their turn.
-- The board updates live and agrees with the panel, `watch`, and `status --json`, because the binary decides each card's
-  column.
+- The board has three regions stacked top to bottom:
+  1. **Phase pipeline** across the top: shows the run's phases in order, folding completed and queued runs of phases so
+     long designs fit, and ending with the final gate.
+  2. **Now Running stage** in the middle: full-width spotlight cards for active work—the current task, parallel lanes,
+     phase reviews, handoffs, or the final gate—with round, verify/review state, spend, and buttons to peek or focus the
+     live agent terminal. A card waiting on a person stands out clearly.
+  3. **Phase task checklist** at the bottom: every task in the selected (or active) phase in design order, with its
+     state (**To do**, **Working**, **Review**, **Done**), round, and usage.
+- The board updates live and agrees with the panel, `watch`, and `status --json`, because the binary decides each task's
+  and phase's state.
 - Closing the board keeps it closed for that run. The panel can reopen it.
 
 **Non-goals:**
 
 - A board across several changes or projects. The board shows the one run it was opened for.
-- Dragging cards. The run owns task order and state; the board only shows them.
+- Editing or reordering tasks from the board. The run owns task order and state; the board only shows them.
 - Replacing the side panel or the terminal dashboard used outside the app.
 - Changing the multiplexer shape of Herdr, which has no mod panes.
 
 ## Decision
 
-Add a board view to the good-vibes Herdr mod, beside the panel and the document viewer it already has. The panel opens
-it next to the run terminal when a run starts, then zooms it so it takes the tab. That is the same pattern the panel
-uses today to open a run's worktree space once and remember it. The app gives the binary no way to arrange panes, so the
-mod has to own this step.
+```mermaid
+flowchart LR
+  subgraph Before["Before: plain log in run tab"]
+    TermOld["Run tab: implement terminal log"]
+    PanelOld["Side panel: phase counts & agents"]
+  end
+  subgraph After["After: live pipeline board in run tab"]
+    PanelNew["Side panel"] -->|splits & zooms once| Board["Run tab: Pipeline + Live Stage board"]
+    Board -->|Log button toggles| TermNew["Run terminal (in same tab)"]
+    Board -->|Peek / Focus| AgentTerm["Live worker / reviewer terminals"]
+  end
+```
 
-The board reads the same status feed as the panel, extended with each phase's tasks and each task's state. The binary
-decides the state. To tell **Working** from **Review**, the run saves which kind of turn is in flight, worker or
-reviewer, with its other position data. The board draws columns and folds; it does not work out progress itself. This
-keeps one source of truth, which is the rule the panel already follows.
+Add a pipeline board view to the good-vibes Herdr mod, beside the panel and the document viewer it already has. The
+panel opens it next to the run terminal when a run starts, then zooms it so it takes the tab. That is the same pattern
+the panel uses today to open a run's worktree space once and remember it. The app gives the binary no way to arrange
+panes, so the mod has to own this step.
 
-Task-state columns beat phase columns. A phase is a group of cards, not a stage of work, and four fixed columns read the
-same on a two-phase change and a twenty-phase one. Phase stays visible as a label on each card and as the unit that
-folds. A separate window or web page was rejected because it would leave the app. Drawing the board in the terminal was
-rejected because a native view is the point. Effort is hard: it adds a new mod view with layout, live refresh, and pane
+The board reads the same status feed as the panel, extended with each phase's tasks, each task's state, and phase-level
+activity. The binary decides the state. To tell **Working** from **Review**, the run saves which kind of turn is in
+flight, worker or reviewer, with its other position data. The board draws the pipeline, active stage, and task list; it
+does not work out progress itself. This keeps one source of truth, which is the rule the panel already follows.
+
+A pipeline + live stage layout beats a four-column Kanban board because a run executes one phase (or a small parallel
+group) at a time: four equal-width columns leave **Working** and **Review** mostly empty, squeeze active cards into a
+quarter of the screen, and scatter tasks out of design order. Giving active work a full-width stage and keeping the
+phase's tasks in an ordered checklist below matches how `implement` actually runs. A separate window or web page was
+rejected because it would leave the app. Effort is hard: it adds a new mod view with layout, live refresh, and pane
 handling against an app API that moves between versions, plus new run state and feed fields.
