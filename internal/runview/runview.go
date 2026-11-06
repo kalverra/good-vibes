@@ -25,6 +25,19 @@ const (
 	PhaseQueued PhaseState = "queued"
 )
 
+// TaskState is where a task or phase-level activity stands.
+type TaskState string
+
+// Task and activity states. A done task is finished, a working task is the one
+// a cursor is on, a review task is the one a reviewer or verify owns, and a
+// queued task has not started.
+const (
+	TaskDone    TaskState = "done"
+	TaskWorking TaskState = "working"
+	TaskReview  TaskState = "review"
+	TaskQueued  TaskState = "queued"
+)
+
 // View is one reading of a change and its run.
 type View struct {
 	Slug string
@@ -82,6 +95,9 @@ type Phase struct {
 	TasksTotal int
 	State      PhaseState
 	Tasks      []Task
+	// Activity is phase-level work no single task owns, such as a phase
+	// review or handoff. It is nil when the phase has no such work.
+	Activity *Activity
 	// Usage is the phase's active time, spend, and tokens.
 	Usage orchestrate.Usage
 	// Lane is set when the phase runs as a lane in the current group.
@@ -103,7 +119,10 @@ type Phase struct {
 type FinalGate struct {
 	// Stage is empty until the gate starts, then verify, fix, review, or
 	// approved.
-	Stage         string
+	Stage string
+	// State is queued before the gate starts, working or review while it runs,
+	// and done once it passes.
+	State         TaskState
 	Reviewers     []orchestrate.Role
 	ReviewersFrom string
 	// Review is the newest final-review-<n>.md verdict.
@@ -117,8 +136,30 @@ type Task struct {
 	Text   string
 	// Done is true when the copy ticks the task, or when an unlanded lane
 	// approved it.
-	Done  bool
-	Usage orchestrate.Usage
+	Done bool
+	// State is done, working, review, or queued. The binary decides it from
+	// the run's saved step.
+	State TaskState
+	// Lane is the task's lane number in a parallel group, or 0 otherwise.
+	Lane int
+	// Round is set on the task a cursor points at.
+	Round int
+	// Blocked is true when the cursor's pending role waits on a person.
+	Blocked bool
+	Usage   orchestrate.Usage
+}
+
+// Activity is phase-level work no single task owns.
+type Activity struct {
+	// Kind is the saved step: phase-review, phase-fix, handoff,
+	// handoff-review, or integrate.
+	Kind string
+	// State is working or review.
+	State TaskState
+	// Round is the cursor's review round.
+	Round int
+	// Blocked is true when the cursor's pending role waits on a person.
+	Blocked bool
 }
 
 // Lane is one phase's position in a parallel group.
@@ -291,10 +332,15 @@ func (v *View) fill(cfg config.Config, shown *change.Change, reviews *reviewInde
 			taskNumbers = append(taskNumbers, global)
 			_, laneDone := approved[global]
 			done := task.Done || laneDone
+			state := TaskQueued
+			if done {
+				state = TaskDone
+			}
 			entry.Tasks = append(entry.Tasks, Task{
 				Number: global,
 				Text:   task.Text,
 				Done:   done,
+				State:  state,
 				Usage:  v.usage(orchestrate.TaskScope(global)),
 			})
 			if done {
@@ -352,6 +398,107 @@ func (v *View) fill(cfg config.Config, shown *change.Change, reviews *reviewInde
 		}
 		v.Phases[i].State = v.phaseState(v.Phases[i])
 	}
+	v.markWork()
+}
+
+// markWork marks the task or phase-level activity each cursor points at. Only a
+// running or stopped run marks work; a finished run leaves every task done or
+// queued.
+func (v *View) markWork() {
+	if v.Run == nil || v.Run.Status == orchestrate.Done {
+		return
+	}
+	// The final gate owns its own state and runs no task.
+	if v.Run.Gate != nil && v.Run.Gate.Stage != "" {
+		return
+	}
+	if v.Run.Group == nil {
+		v.markCursor(v.Run.Cursor, 0)
+		return
+	}
+	// Inside a group the run cursor belongs to an integration turn, not a
+	// task. Lane cursors carry the live task work.
+	if activityKind(v.Run.Step) != "" {
+		v.markCursor(v.Run.Cursor, 0)
+	}
+	for i, saved := range v.Run.Group.Lanes {
+		if saved.Status != orchestrate.LaneRunning && saved.Status != orchestrate.LaneStopped {
+			continue
+		}
+		v.markCursor(saved.Cursor, i+1)
+	}
+}
+
+// markCursor applies one cursor to the phase or task it points at. Lane is 0
+// for the sequential lane.
+func (v *View) markCursor(cursor orchestrate.Cursor, lane int) {
+	// Final gate turns have their own state; they never mark a task.
+	switch cursor.Step {
+	case orchestrate.StepFinalFix, orchestrate.StepFinalReview:
+		return
+	}
+	if kind := activityKind(cursor.Step); kind != "" {
+		phase := v.phaseAt(cursor.Phase)
+		if phase == nil {
+			return
+		}
+		phase.Activity = &Activity{
+			Kind:    kind,
+			State:   stateForStep(cursor.Step),
+			Round:   cursor.Round,
+			Blocked: cursor.Pending != "",
+		}
+		return
+	}
+	phase := v.phaseAt(cursor.Phase)
+	if phase == nil || cursor.Task < 1 || cursor.Task > len(phase.Tasks) {
+		return
+	}
+	task := &phase.Tasks[cursor.Task-1]
+	if task.Done {
+		return
+	}
+	task.State = stateForStep(cursor.Step)
+	task.Lane = lane
+	task.Round = cursor.Round
+	task.Blocked = cursor.Pending != ""
+}
+
+// phaseAt returns a phase by number.
+func (v *View) phaseAt(number int) *Phase {
+	for i := range v.Phases {
+		if v.Phases[i].Number == number {
+			return &v.Phases[i]
+		}
+	}
+	return nil
+}
+
+// activityKind returns the step when it is phase-level work no single task
+// owns.
+func activityKind(step string) string {
+	switch step {
+	case orchestrate.StepPhaseReview,
+		orchestrate.StepPhaseFix,
+		orchestrate.StepHandoff,
+		orchestrate.StepHandoffReview,
+		orchestrate.StepIntegrate:
+		return step
+	}
+	return ""
+}
+
+// stateForStep maps a saved step to a task or activity state. Review steps and
+// verify are review; every other step, including no step yet, is working.
+func stateForStep(step string) TaskState {
+	switch step {
+	case orchestrate.StepTaskReview,
+		orchestrate.StepPhaseReview,
+		orchestrate.StepHandoffReview,
+		orchestrate.StepVerify:
+		return TaskReview
+	}
+	return TaskWorking
 }
 
 // buildLanes joins a group's saved lanes with the design copy and the run's
@@ -581,12 +728,35 @@ func finalGateOf(cfg config.Config, run *orchestrate.Run, reviews *reviewIndex) 
 	gate := &FinalGate{
 		Reviewers:     append([]orchestrate.Role(nil), run.Final.Reviewers...),
 		ReviewersFrom: run.Final.ReviewersFrom,
+		State:         finalState(run),
 		Review:        reviews.finalReview(),
 	}
 	if run.Gate != nil {
 		gate.Stage = run.Gate.Stage
 	}
 	return gate
+}
+
+// finalState maps the final gate's saved position to a task state. A finished
+// run is done, an empty or unknown stage has not started, verify and review are
+// review, and fix is working.
+func finalState(run *orchestrate.Run) TaskState {
+	if run.Status == orchestrate.Done {
+		return TaskDone
+	}
+	if run.Gate == nil {
+		return TaskQueued
+	}
+	switch run.Gate.Stage {
+	case orchestrate.GateStageApproved:
+		return TaskDone
+	case orchestrate.GateStageVerify, orchestrate.GateStageReview:
+		return TaskReview
+	case orchestrate.GateStageFix:
+		return TaskWorking
+	default:
+		return TaskQueued
+	}
 }
 
 // maxRoundsFor returns the round budget the run started with.

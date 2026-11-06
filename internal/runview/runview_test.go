@@ -250,6 +250,8 @@ func TestLoadNeverRan(t *testing.T) {
 	assert.Equal(t, 1, view.TasksTotal)
 	require.Len(t, view.Phases, 1)
 	assert.Equal(t, PhaseQueued, view.Phases[0].State)
+	require.Len(t, view.Phases[0].Tasks, 1)
+	assert.Equal(t, TaskQueued, view.Phases[0].Tasks[0].State)
 	assert.Empty(t, view.Lanes)
 	assert.True(t, view.Usage.Empty())
 }
@@ -531,4 +533,218 @@ func findViewPhase(phases []Phase, number int) *Phase {
 		}
 	}
 	return nil
+}
+
+const fixtureRunID = "20261104-120000-parallel-change"
+
+// fixtureWithRun applies a change to the fixture run and saves it, so a test
+// can cover a state the committed fixture does not hold.
+func fixtureWithRun(t *testing.T, mutate func(*orchestrate.Run)) (string, config.Config) {
+	t.Helper()
+	root, cfg := fixture(t)
+	store := orchestrate.NewStore(root)
+	run, err := store.Load(fixtureRunID)
+	require.NoError(t, err)
+	mutate(run)
+	require.NoError(t, store.Save(run))
+	return root, cfg
+}
+
+// taskAt returns one task in a phase by its 1-based position in that phase.
+func taskAt(t *testing.T, view *View, phase, position int) Task {
+	t.Helper()
+	entry := findViewPhase(view.Phases, phase)
+	require.NotNil(t, entry)
+	require.GreaterOrEqual(t, len(entry.Tasks), position)
+	return entry.Tasks[position-1]
+}
+
+func TestSequentialTaskStates(t *testing.T) {
+	t.Parallel()
+	tests := []struct {
+		name    string
+		step    string
+		round   int
+		pending string
+		want    TaskState
+	}{
+		{name: "worker on a task", step: orchestrate.StepTask, round: 1, want: TaskWorking},
+		{name: "no step yet maps to working", want: TaskWorking},
+		{name: "task review", step: orchestrate.StepTaskReview, round: 2, want: TaskReview},
+		{name: "verify", step: orchestrate.StepVerify, round: 2, want: TaskReview},
+		{
+			name: "blocked reviewer", step: orchestrate.StepTaskReview, round: 2,
+			pending: "reviewer-1", want: TaskReview,
+		},
+	}
+	for _, test := range tests {
+		t.Run(test.name, func(t *testing.T) {
+			t.Parallel()
+			root, cfg := fixtureWithRun(t, func(run *orchestrate.Run) {
+				run.Group = nil
+				run.Phase = 2
+				run.Task = 2
+				run.TaskText = "Docs: none (fixture)"
+				run.Step = test.step
+				run.Round = test.round
+				run.Pending = test.pending
+			})
+
+			view, err := Load(cfg, root, fixtureSlug, "")
+			require.NoError(t, err)
+			task := taskAt(t, view, 2, 2)
+			assert.Equal(t, 4, task.Number)
+			assert.Equal(t, test.want, task.State)
+			assert.Zero(t, task.Lane)
+			assert.Equal(t, test.round, task.Round)
+			assert.Equal(t, test.pending != "", task.Blocked)
+			assert.Nil(t, findViewPhase(view.Phases, 2).Activity)
+			assert.Equal(t, TaskQueued, taskAt(t, view, 2, 1).State,
+				"no other task is marked")
+		})
+	}
+}
+
+func TestPhaseActivityStates(t *testing.T) {
+	t.Parallel()
+	tests := []struct {
+		step string
+		want TaskState
+	}{
+		{step: orchestrate.StepPhaseReview, want: TaskReview},
+		{step: orchestrate.StepHandoffReview, want: TaskReview},
+		{step: orchestrate.StepPhaseFix, want: TaskWorking},
+		{step: orchestrate.StepHandoff, want: TaskWorking},
+		{step: orchestrate.StepIntegrate, want: TaskWorking},
+	}
+	for _, test := range tests {
+		t.Run(test.step, func(t *testing.T) {
+			t.Parallel()
+			root, cfg := fixtureWithRun(t, func(run *orchestrate.Run) {
+				run.Group = nil
+				run.Phase = 2
+				run.Task = 2
+				run.Step = test.step
+				run.Round = 2
+			})
+
+			view, err := Load(cfg, root, fixtureSlug, "")
+			require.NoError(t, err)
+			phase := findViewPhase(view.Phases, 2)
+			require.NotNil(t, phase.Activity, "phase-level work sets activity")
+			assert.Equal(t, test.step, phase.Activity.Kind)
+			assert.Equal(t, test.want, phase.Activity.State)
+			assert.Equal(t, 2, phase.Activity.Round)
+			assert.False(t, phase.Activity.Blocked)
+			assert.Equal(t, TaskQueued, taskAt(t, view, 2, 2).State,
+				"a phase-level step does not mark a task")
+		})
+	}
+}
+
+func TestParallelGroupTaskStates(t *testing.T) {
+	t.Parallel()
+	root, cfg := fixtureWithRun(t, func(run *orchestrate.Run) {
+		run.Phase = 4
+		run.Task = 1
+		run.Step = orchestrate.StepTask
+		run.Group.Lanes[0].Task = 2
+		run.Group.Lanes[0].Step = orchestrate.StepTask
+		run.Group.Lanes[0].Round = 2
+		run.Group.Lanes[1].Status = orchestrate.LaneRunning
+		run.Group.Lanes[1].Step = orchestrate.StepTaskReview
+		run.Group.Lanes[1].Round = 1
+	})
+
+	view, err := Load(cfg, root, fixtureSlug, "")
+	require.NoError(t, err)
+
+	first := taskAt(t, view, 2, 2)
+	assert.Equal(t, 4, first.Number)
+	assert.Equal(t, TaskWorking, first.State)
+	assert.Equal(t, 1, first.Lane, "lane one holds phase 2's second task")
+	assert.Equal(t, 2, first.Round)
+
+	second := taskAt(t, view, 3, 1)
+	assert.Equal(t, 5, second.Number)
+	assert.Equal(t, TaskReview, second.State)
+	assert.Equal(t, 2, second.Lane, "lane two holds phase 3's first task")
+	assert.Equal(t, 1, second.Round)
+
+	assert.Equal(t, TaskDone, taskAt(t, view, 2, 1).State,
+		"a lane-approved task stays done")
+	assert.Equal(t, TaskQueued, taskAt(t, view, 4, 1).State,
+		"a pending lane marks no task")
+}
+
+func TestFinalGateStates(t *testing.T) {
+	t.Parallel()
+	tests := []struct {
+		name  string
+		stage string
+		want  TaskState
+	}{
+		{name: "not started", stage: "", want: TaskQueued},
+		{name: "verify", stage: orchestrate.GateStageVerify, want: TaskReview},
+		{name: "fix", stage: orchestrate.GateStageFix, want: TaskWorking},
+		{name: "review", stage: orchestrate.GateStageReview, want: TaskReview},
+		{name: "approved", stage: orchestrate.GateStageApproved, want: TaskDone},
+	}
+	for _, test := range tests {
+		t.Run(test.name, func(t *testing.T) {
+			t.Parallel()
+			root, cfg := fixtureWithRun(t, func(run *orchestrate.Run) {
+				run.Group = nil
+				run.Phase = 2
+				run.Task = 2
+				run.Step = orchestrate.StepFinalFix
+				run.Final = &orchestrate.FinalLineup{
+					Worker:    orchestrate.Role{Harness: "claude"},
+					Reviewers: []orchestrate.Role{{Harness: "opencode"}},
+					MaxRounds: 2,
+				}
+				run.Gate = &orchestrate.GateState{Stage: test.stage}
+			})
+
+			view, err := Load(cfg, root, fixtureSlug, "")
+			require.NoError(t, err)
+			require.NotNil(t, view.Final)
+			assert.Equal(t, test.stage, view.Final.Stage)
+			assert.Equal(t, test.want, view.Final.State)
+			assert.Equal(t, TaskQueued, taskAt(t, view, 2, 2).State,
+				"the final gate does not mark a task")
+			assert.Nil(t, findViewPhase(view.Phases, 2).Activity)
+		})
+	}
+}
+
+func TestFinishedRunMarksNoWork(t *testing.T) {
+	t.Parallel()
+	root, cfg := fixtureWithRun(t, func(run *orchestrate.Run) {
+		run.Status = orchestrate.Done
+		run.Group = nil
+		run.Phase = 2
+		run.Task = 2
+		run.Step = orchestrate.StepTaskReview
+		run.Pending = "reviewer-1"
+		run.Final = &orchestrate.FinalLineup{
+			Worker:    orchestrate.Role{Harness: "claude"},
+			Reviewers: []orchestrate.Role{{Harness: "opencode"}},
+			MaxRounds: 2,
+		}
+		run.Gate = &orchestrate.GateState{Stage: orchestrate.GateStageApproved}
+	})
+
+	view, err := Load(cfg, root, fixtureSlug, "")
+	require.NoError(t, err)
+	assert.Equal(t, TaskQueued, taskAt(t, view, 2, 2).State,
+		"a finished run marks no task")
+	assert.Nil(t, findViewPhase(view.Phases, 2).Activity)
+	assert.Equal(t, TaskDone, view.Final.State, "an approved final gate is done")
+	for _, phase := range view.Phases {
+		for _, task := range phase.Tasks {
+			assert.Contains(t, []TaskState{TaskDone, TaskQueued}, task.State,
+				"task %d has no live state", task.Number)
+		}
+	}
 }
