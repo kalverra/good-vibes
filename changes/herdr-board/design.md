@@ -195,7 +195,7 @@ Effort: medium (new state and view fields with clear rules and fixture tests)
 
 ### Phase 2: The pipeline board view
 
-- [ ] Let `Feed` pin a project, route `props.board` in `main.js` to a new `board.js`, and draw the header, phase
+- [x] Let `Feed` pin a project, route `props.board` in `main.js` to a new `board.js`, and draw the header, phase
       pipeline strip (with folded segments and phase selection), Now Running stage (for active tasks, parallel lanes,
       phase activity, and final gate), and selected phase task checklist. Add a **Board** button to the panel's change
       card that opens it to the right. Add `board.js` to the install list and its test.

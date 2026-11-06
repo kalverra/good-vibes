@@ -1,6 +1,6 @@
-// Finds the good-vibes project for the active space and reads its
-// machine-readable status feed. The panel draws what this returns; the run
-// files stay the binary's business.
+// Finds the good-vibes project for the active space, or a pinned one, and
+// reads its machine-readable status feed. The panel draws what this returns;
+// the run files stay the binary's business.
 import { exec, focused, panes, spaces, watchFolder } from "herdr";
 
 // FEED_VERSION is the `status --json` schema this panel knows.
@@ -86,7 +86,10 @@ async function readProject(project) {
 }
 
 export class Feed {
-  constructor() {
+  /** project pins the feed to one project, or null to follow the active space. */
+  constructor(project = null) {
+    // A board pins its project, so it reads the same feed in any space.
+    this.pinned = project ? String(project) : null;
     this.documents = [];
     this.project = null;
     this.error = null;
@@ -97,25 +100,30 @@ export class Feed {
     this.scheduled = false;
   }
 
-  /** Reads the active project once and starts watching its folders. */
+  /** Reads the feed's project once and starts watching its folders. */
   start(cx) {
     this.scope = null;
     this.refresh(cx);
   }
 
-  /** Refreshes when the active space moves to another project. */
+  /** Refreshes when the feed's project moves. */
   checkProjects(cx) {
-    if (projectFolder() === this.scope) return;
+    if (this.folder() === this.scope) return;
     this.refresh(cx);
   }
 
-  /** Reads the active project. Calls made while one is running queue one more. */
+  /** The project this feed follows: the pinned one, else the active space's. */
+  folder() {
+    return this.pinned ?? projectFolder();
+  }
+
+  /** Reads the feed's project. Calls made while one is running queue one more. */
   refresh(cx) {
     if (this.loading) {
       this.again = true;
       return;
     }
-    const scope = projectFolder();
+    const scope = this.folder();
     this.scope = scope;
     this.loading = true;
     cx.spawn(async (cx) => {

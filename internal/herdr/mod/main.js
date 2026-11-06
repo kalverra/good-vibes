@@ -1,10 +1,12 @@
-// One mod, two views: the panel when no file is given, the document viewer
-// when the app opens the mod with { file }. Later phases fill in the modules
-// this wires together.
+// One mod, three views: the panel when no file or board is given, the document
+// viewer when the app opens the mod with { file }, and the run board when it
+// opens the mod with { board }. Later phases fill in the modules this wires
+// together.
 import { View } from "gpui-kit";
 import { props, shared, setShared } from "herdr";
 import Panel from "./panel.js";
 import Document from "./document.js";
+import Board from "./board.js";
 import { syncSpaces } from "./spaces.js";
 
 // claimPanel adds the mod to the tab bar's panel list once, so the bar can
@@ -21,9 +23,10 @@ function claimPanel() {
 export default class GoodVibes extends View {
   init(p, cx) {
     const pr = props() ?? p ?? {};
-    this.panel = !pr.file;
+    this.board = !pr.file && Boolean(pr.board);
+    this.panel = !pr.file && !this.board;
     if (this.panel) claimPanel();
-    this.view = this.panel ? new Panel() : new Document();
+    this.view = this.panel ? new Panel() : this.board ? new Board() : new Document();
     this.view.init?.(pr, cx);
   }
 
