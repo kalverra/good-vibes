@@ -2,11 +2,11 @@
 id: herdr
 title: Run inside Herdr
 type: guide
-summary: Set up the good-vibes panel in the Herdr desktop app, follow one unified change-and-run card with run, phase, and agent telemetry, watch a run there or in the multiplexer, and optionally run the worker and reviewers as agents.
-tags: [herdr, orchestrated-runs, runner, panel, worktree, display, telemetry]
+summary: Set up the good-vibes panel in the Herdr desktop app, follow one unified change-and-run card with run, phase, and agent telemetry, open a live board for the running change, watch a run there or in the multiplexer, and optionally run the worker and reviewers as agents.
+tags: [herdr, orchestrated-runs, runner, panel, board, worktree, display, telemetry]
 related: [orchestrated-runs, commands, config]
 sources: ["internal/herdr/*.go", "internal/herdr/mod/*.js", "internal/feed/*.go", "internal/runner/*.go", "internal/orchestrate/run.go", "internal/cli/herdr.go", "internal/tui/*.go"]
-last_verified: 2026-11-05
+last_verified: 2026-11-06
 ---
 
 # Run inside Herdr
@@ -165,9 +165,9 @@ agent, answer it, then press **Resume** in the banner. The panel sends the run's
 that terminal is still live and sitting at a shell; otherwise it opens a new tab with the same command.
 
 **Actions.** A designed change that has never run gets a **Run** button in its header, which opens a `gv <slug>` tab and
-starts `good-vibes implement <slug>` there. A stopped or failed run gets **Resume** in its alert banner. **Proposal**,
-**Design**, and **Handoff** sit on the change header, and a review pill on a phase card, the Final gate card, or the
-sequential telemetry strip opens that verdict.
+starts `good-vibes implement <slug>` there. A change with a run also gets **Board**, which opens the run's board. A
+stopped or failed run gets **Resume** in its alert banner. **Proposal**, **Design**, and **Handoff** sit on the change
+header, and a review pill on a phase card, the Final gate card, or the sequential telemetry strip opens that verdict.
 
 **Worktree.** The run's worktree gets its own button in the telemetry strip. Each active parallel phase gets a quiet
 **Worktree** button for its lane, and the button disappears once the lane has landed and its worktree is removed. The
@@ -178,6 +178,49 @@ comes from a good-vibes that the panel does not know, the panel says so and name
 
 Herdr owns the mod API and changes it between app versions. A mod error shows in `herdr-app status` and leaves the panel
 empty; the run is not affected. Running `good-vibes herdr setup` after an app or binary upgrade fixes a stale panel.
+
+## The run board
+
+While a run is `running`, the panel opens its board in the run's tab. It splits the run terminal's pane to the right and
+then zooms the new pane once, so the board fills the tab with the terminal one click away. The panel opens one board per
+run id and remembers it, so a board you close stays closed for that run. The **Board** button on the panel's change card
+opens it again on demand. A run whose terminal has no pane, such as one a layout block shows, gets a `gv <slug> board`
+tab instead.
+
+The board reads its run's project from the feed and picks the run by id, so it keeps showing that run while you switch
+spaces. If a newer run starts for the same change, the old board says so and offers **Open board** for the new run.
+
+Auto-open runs from the panel's render, the same way worktree spaces do, and the panel reads one project at a time. If
+the panel never loads in a session, or is showing a different project, no board opens; show the run's project in the
+panel and use its **Board** button. A mod error shows in `herdr-app status` and leaves the board empty without touching
+the run.
+
+**Phase pipeline.** A horizontal strip across the top follows design order. Adjacent done or queued phases fold into one
+pill, for example `✓ Phases 1–3 · 8/8` or `○ Phases 5–8 · 0/11`, while every active phase keeps its own pill, for
+example `● Phase 4: Name · 1/3 · $0.42`. A final gate adds a pill at the end. Click a phase or a folded pill to inspect
+it in the checklist. With no click, the board follows the first active phase, or the last phase of a finished run.
+
+**Now Running.** Full-width cards spotlight the work in flight. A sequential phase gets one card for its `working` or
+`review` task, or one for phase-level work such as `Phase 3 review` or `Phase 3 handoff`. A parallel group gets one card
+per active lane, side by side and wrapping on a narrow board. During the final gate, the card is the gate itself. Each
+card names the stage (`Working` or `Review`), the round when above one, the verify result, and the lane or phase, then
+the task text, active time, and spend. When a live agent matches, the card offers **Peek**; a blocked agent adds a
+warning border and **needs you**, which focuses that agent. With no work in flight, the stage becomes one compact status
+bar.
+
+**Phase checklist.** Under the stage, the selected phase shows its number, name, effort chip, review verdict, and phase
+usage. Its tasks follow in design order, each with a marker (`✓` done, `●` working, `◎` review, `○` queued), the task
+number and text, its lane and round, `needs you` when it is blocked, and the task's active time and spend. Clicking a
+folded pill cycles through its phases one at a time.
+
+**Controls.** The header carries the run status, phase position, and the run's time, tokens, and spend. **Log** zooms
+the run's terminal pane, or focuses the terminal when a layout block shows it without a pane; press it again to return
+to the board. **Resume** appears on a stopped run and behaves like the panel's resume. **Worktree** opens the run's
+worktree space. **Peek** and **needs you** on a stage card work the same way as the panel's agent pills.
+
+The binary decides every state the board draws, from the same feed the panel, `watch`, and `status --json` read, so the
+views agree by construction. The board holds no state of its own beyond the phase you select; each refresh redraws it
+from the feed.
 
 ## Progress in the multiplexer sidebar
 
@@ -324,9 +367,9 @@ when you accept the risk.
 ### Layout and logs
 
 In the desktop app with the panel set up, `implement` uses plain output: a short log of phase, task, verify, and review
-lines, and the line `Run details are in the good-vibes panel.` Two live views of one run compete for space, and the
-panel shows it better. The start screen still runs, because choosing agents is a decision made before the run starts.
-Force the full dashboard with `--ui dashboard`.
+lines, and the line `Run board and details are in the good-vibes panel.` Two live views of one run compete for space,
+and the panel and its board show the run better. The start screen still runs, because choosing agents is a decision made
+before the run starts. Force the full dashboard with `--ui dashboard`.
 
 In the multiplexer, panes split in the configured direction. A profile with a worker and three reviewers makes small
 panes; rearrange them as you like, or use `herdr_split = "down"` to stack them instead. In the desktop app there are no

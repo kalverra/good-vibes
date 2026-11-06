@@ -6,7 +6,7 @@ summary: A style and optional profile run a worker and reviewers through a chang
 tags: [implement, profiles, reviewers, checkpoints, worktree, dashboard, parallel, final-gate, herdr, telemetry]
 related: [implement-sessions, change-lifecycle]
 sources: ["internal/orchestrate/*.go", "internal/runview/*.go", "internal/feed/*.go", "internal/cli/implement.go", "internal/cli/summary.go", "internal/cli/commit.go", "internal/cli/change_cmds.go", "internal/cli/done.go", "internal/gitx/*.go", "internal/runner/*.go", "internal/herdr/mod/*.js", "internal/tui/*.go", "internal/watch/*.go"]
-last_verified: 2026-11-05
+last_verified: 2026-11-06
 ---
 
 # Orchestrated runs
@@ -409,7 +409,8 @@ and `final-worker` or `final-reviewer` at the final gate.
 - `plain` streams runner lines and the worker's harness output.
 
 With the panel set up, a plain run in the desktop app is a short log of phase, task, verify, and review lines plus the
-line `Run details are in the good-vibes panel.` When running on a terminal, `auto` shows the full live dashboard.
+line `Run board and details are in the good-vibes panel.` When running on a terminal, `auto` shows the full live
+dashboard.
 
 `--ui` overrides the setting for one run. The dashboard has two layouts. Overview Mode is the default. Its top line is a
 HUD: the change and, when one is selected, the profile on the left, then the run's task count, total spend, and elapsed

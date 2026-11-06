@@ -171,8 +171,12 @@ tab status. Splitting and then zooming keeps the board and terminal in one tab, 
   still works. The mod error shows in `herdr-app status`.
 - **Finding the new pane is a guess.** It is the good-vibes mod pane that appeared in the run's tab after the split. A
   person opening a document in the same tab at that moment could get zoomed instead. That is rare and harmless.
-- **The panel is not loaded.** Like worktree spaces, auto-open runs from the panel's render. With the panel never shown
-  in a session, no board opens. The guide says so.
+- **The panel is not loaded, or is showing another project.** Like worktree spaces, auto-open runs from the panel's
+  render, and the panel reads one project at a time. With the panel never shown in a session, or following a different
+  project than the run's, no board opens. The guide says so.
+- **The zoom waits for a later render.** The split happens on one panel render and the zoom on the next. A panel that
+  stops rendering after the split leaves the board as a split rather than filling the tab. **Log** still switches
+  between the board and the terminal, and the run is unaffected.
 - **Save churn.** Saving state before every turn adds one small write per turn. That is a few hundred writes on a long
   run, next to turns that take minutes.
 - **Feed size.** Tasks make the feed larger, and the panel and board read it on every change. A 60-task design adds
@@ -209,5 +213,5 @@ Effort: medium (new state and view fields with clear rules and fixture tests)
 - [x] Add `boards.js` with `syncBoards`: split the run terminal's pane, zoom the new board once, fall back to a tab,
   remember each run so a closed board stays closed, and prune runs that left the feed. Change `implement`'s plain
   output line. Add `boards.js` to the install list.
-- [ ] Docs: add a board section to `docs/guides/herdr.md` covering auto-open, the phase pipeline, the Now Running stage,
+- [x] Docs: add a board section to `docs/guides/herdr.md` covering auto-open, the phase pipeline, the Now Running stage,
   the phase task checklist, the controls, and the panel-must-load limit, and update its plain output section.
