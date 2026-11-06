@@ -176,6 +176,23 @@ func (l *lane) save() error {
 	return l.store.save()
 }
 
+// setStep records the kind of turn in flight. Reviewer turns run in parallel on
+// one lane, and a group lane's save marshals every lane, so the write holds the
+// run lock that save holds while it encodes the record.
+func (l *lane) setStep(step string) {
+	l.r.mu.Lock()
+	if cur := l.cur(); cur != nil {
+		cur.Step = step
+	}
+	l.r.mu.Unlock()
+}
+
+// saveStep records the step and saves the lane before its turn runs.
+func (l *lane) saveStep(step string) error {
+	l.setStep(step)
+	return l.save()
+}
+
 // beginTask starts an in-flight usage window for one task.
 func (l *lane) beginTask() {
 	l.taskMu.Lock()
@@ -652,7 +669,7 @@ func (l *lane) approve(
 		return fmt.Errorf("checkpoint task %d: %w", global, err)
 	}
 	usage := l.closeWindow()
-	l.cur().Step = ""
+	l.setStep("")
 	l.cur().Checkpoints = append(l.cur().Checkpoints, Checkpoint{
 		Name:      name,
 		Ref:       snapshot.Ref,
@@ -839,7 +856,7 @@ func (l *lane) checkpointPhaseFix(phase change.Phase) error {
 		return fmt.Errorf("checkpoint %s: %w", name, err)
 	}
 	usage := l.closeWindow()
-	l.cur().Step = ""
+	l.setStep("")
 	l.cur().Checkpoints = append(l.cur().Checkpoints, Checkpoint{
 		Name:      name,
 		Ref:       snapshot.Ref,
@@ -1030,7 +1047,7 @@ func (l *lane) checkpointHandoff(
 	if last.Phase != phase.Number {
 		return nil
 	}
-	l.cur().Step = ""
+	l.setStep("")
 	// The checkpoint covers every task in the phase plus the handoff turn, so
 	// its cost and token counts stay a real slice of run spend.
 	last.Usage = last.Usage.Add(handoff)
@@ -1501,8 +1518,7 @@ func (l *lane) verifyCommands(
 	logName string,
 	changed []string,
 ) gate.Result {
-	l.cur().Step = StepVerify
-	if err := l.save(); err != nil {
+	if err := l.saveStep(StepVerify); err != nil {
 		l.r.report("warning: save verify step: %v", err)
 	}
 	verification := gate.Run(ctx, gate.Options{
@@ -1713,6 +1729,16 @@ func (l *lane) runReviewers(ctx context.Context, turns []reviewerTurn) ([]Verdic
 		})
 		l.observeSession(index+1, reviewer.role, l.cur().Sessions[reviewer.sessionKey])
 	}
+	if len(turns) > 0 {
+		if step := turns[0].step.Kind; step != "" {
+			// Every reviewer in a batch runs the same kind of step, so save it
+			// once here. Saving from each goroutine would race with the other
+			// reviewers' usage writes.
+			if err := l.saveStep(step); err != nil {
+				return nil, err
+			}
+		}
+	}
 	var wg sync.WaitGroup
 	for i := range turns {
 		wg.Go(func() {
@@ -1729,12 +1755,13 @@ func (l *lane) runReviewers(ctx context.Context, turns []reviewerTurn) ([]Verdic
 				ResumePending: l.resumePending(reviewer.roleKey),
 			}
 			result, err := l.callHarness(ctx, turn{
-				adapter: reviewer.adapter,
-				req:     req,
-				role:    reviewer.roleKey,
-				spec:    reviewer.role,
-				agent:   i + 1,
-				logName: reviewer.logName,
+				adapter:  reviewer.adapter,
+				req:      req,
+				role:     reviewer.roleKey,
+				spec:     reviewer.role,
+				agent:    i + 1,
+				logName:  reviewer.logName,
+				reviewer: true,
 			})
 			if err != nil {
 				outcomes[i] = reviewerOutcome{err: err}
@@ -1894,11 +1921,11 @@ func (l *lane) callHarness(ctx context.Context, t turn) (harness.Result, error) 
 		req.Stderr = logFile
 	}
 
-	if step := t.req.Step.Kind; step != "" {
+	if step := t.req.Step.Kind; step != "" && !t.reviewer {
 		// Save the step before the turn so a board can show live work from the
-		// state file alone. An empty step is a synthetic turn in a test.
-		l.cur().Step = step
-		if err := l.save(); err != nil {
+		// state file alone. An empty step is a synthetic turn in a test, and a
+		// reviewer batch already saved its shared step before it started.
+		if err := l.saveStep(step); err != nil {
 			return harness.Result{}, err
 		}
 	}

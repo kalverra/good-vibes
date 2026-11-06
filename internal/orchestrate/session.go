@@ -147,6 +147,10 @@ type turn struct {
 	// stream copies the worker's output to the terminal when no observer is
 	// present. Reviewer streams go to transcripts only.
 	stream bool
+	// reviewer marks a turn that runs in a parallel reviewer batch. The batch
+	// saves the shared step once, before its goroutines start, because saving
+	// from several reviewers at once races with their usage writes.
+	reviewer bool
 }
 
 // narratorFor asks an adapter for a per-turn stream decoder.

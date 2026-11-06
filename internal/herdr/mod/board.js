@@ -5,8 +5,10 @@
 // only draws them.
 import { View, div } from "gpui-kit";
 import { h_flex, v_flex } from "gpui-base";
-import { props, run as runCommand, theme } from "herdr";
+import { panes, props, run as runCommand, terminals, theme } from "herdr";
 import { Feed } from "./feed.js";
+import { resumeButton } from "./actions.js";
+import { worktreeButton } from "./spaces.js";
 
 // REFRESH_MS is the fallback read interval; the feed also watches the folders.
 const REFRESH_MS = 15000;
@@ -47,7 +49,10 @@ export default class Board extends View {
           .gap(10)
           .overflow_y_scrollbar()
           .when(!change, (el) => el.child(this.notice(t, this.missingChange())))
-          .when(Boolean(change) && !run, (el) =>
+          .when(Boolean(change) && !run && Boolean(this.runID) && Boolean(change.run), (el) =>
+            el.child(this.newerRun(t, change)),
+          )
+          .when(Boolean(change) && !run && (!this.runID || !change.run), (el) =>
             el.child(this.notice(t, this.missingRun(change))),
           )
           .when(Boolean(change) && Boolean(run), (el) =>
@@ -84,7 +89,34 @@ export default class Board extends View {
   missingRun(change) {
     const title = change?.title || change?.slug || this.slug;
     if (!this.runID) return `This board was opened without a run for ${title}.`;
-    return `${title} has a newer run. Open its board from the panel.`;
+    return `This board's run is no longer the newest run for ${title}.`;
+  }
+
+  /** A notice with a button that opens the board for the change's newer run. */
+  newerRun(t, change) {
+    return h_flex()
+      .id(`good-vibes-board-newer-${change.slug}`)
+      .p(8)
+      .gap(8)
+      .items_center()
+      .flex_wrap()
+      .rounded(6)
+      .bg(t.selected)
+      .border_1()
+      .border_color(t.accent)
+      .child(
+        div()
+          .flex_1()
+          .min_w(0)
+          .text_size(11.5)
+          .text_color(t.foreground)
+          .child(`${change.title || change.slug} has a newer run.`),
+      )
+      .child(
+        actionButton(t, `good-vibes-board-newer-open-${change.slug}`, "Open board", t.accent, () =>
+          openBoard(change),
+        ),
+      );
   }
 
   plainHeader(t) {
@@ -119,6 +151,15 @@ export default class Board extends View {
       if (cost != null) facts.push(`$${cost.toFixed(2)}`);
     }
     const position = run ? positionLabel(run) : "";
+    const actions = [];
+    if (run) {
+      const log = logButton(t, run);
+      if (log) actions.push(log);
+      const resume = resumeButton(change, run);
+      if (resume) actions.push(resume);
+      const worktree = worktreeButton(run);
+      if (worktree) actions.push(worktree);
+    }
     return v_flex()
       .id("good-vibes-board-header")
       .flex_none()
@@ -164,7 +205,8 @@ export default class Board extends View {
           )
           .when(facts.length > 0, (el) =>
             el.child(div().text_size(10.5).text_color(t.dim).child(facts.join(" · "))),
-          ),
+          )
+          .children(actions),
       );
   }
 
@@ -270,7 +312,7 @@ export default class Board extends View {
         if (task.state !== "working" && task.state !== "review") continue;
         cards.push(this.taskStage(t, run, phase, task, lanes.get(task.lane)));
       }
-      if (phase.activity) cards.push(this.activityStage(t, phase, phase.activity));
+      if (phase.activity) cards.push(this.activityStage(t, phase, phase.activity, run));
     }
     if (run.final && (run.final.state === "working" || run.final.state === "review")) {
       cards.push(this.finalStage(t, run, run.final));
@@ -287,7 +329,8 @@ export default class Board extends View {
           ? h_flex()
               .gap(8)
               .items_start()
-              .children(cards.map((card) => card.flex_1().min_w(0)))
+              .flex_wrap()
+              .children(cards.map((card) => card.flex_1().min_w(220)))
           : this.idleStage(t, run),
       );
   }
@@ -302,6 +345,7 @@ export default class Board extends View {
       : `Phase ${phase.number}${name ? `: ${name}` : ""}`;
     const verify = task.lane ? lane?.verify : run.verify;
     const usage = usageText(task.usage ?? lane?.usage);
+    const agent = stageAgent(run, phase, review, lane);
     return v_flex()
       .id(`good-vibes-board-stage-task-${task.number}`)
       .p(10)
@@ -310,18 +354,22 @@ export default class Board extends View {
       .bg(blocked ? t.blocked + "10" : t.raised)
       .border_1()
       .border_color(blocked ? t.blocked : t.border)
-      .child(this.stageBadges(t, review, task.round, verify, blocked, label))
+      .child(this.stageBadges(t, review, task.round, verify, label))
       .child(div().text_size(12.5).font_medium().child(task.text))
       .when(Boolean(usage), (el) =>
         el.child(div().text_size(10).text_color(t.dim).child(usage)),
+      )
+      .when(Boolean(agent) || blocked, (el) =>
+        el.child(stageActions(t, agent, blocked)),
       );
   }
 
   /** Phase-level work such as a review, fix, handoff, or lane integration. */
-  activityStage(t, phase, activity) {
+  activityStage(t, phase, activity, run) {
     const review = activity.state === "review";
     const blocked = Boolean(activity.blocked);
     const usage = usageText(phase.usage, true);
+    const agent = stageAgent(run, phase, review);
     return v_flex()
       .id(`good-vibes-board-stage-activity-${phase.number}`)
       .p(10)
@@ -336,7 +384,6 @@ export default class Board extends View {
           review,
           activity.round,
           "",
-          blocked,
           activity.kind === "integrate" ? "Parallel group" : `Phase ${phase.number}`,
         ),
       )
@@ -345,6 +392,9 @@ export default class Board extends View {
       )
       .when(Boolean(usage), (el) =>
         el.child(div().text_size(10).text_color(t.dim).child(usage)),
+      )
+      .when(Boolean(agent) || blocked, (el) =>
+        el.child(stageActions(t, agent, blocked)),
       );
   }
 
@@ -356,6 +406,7 @@ export default class Board extends View {
     const verdict = gate.review ? reviewPill(t, gate.review) : null;
     if (verdict) pills.push(verdict);
     const usage = usageText(run.usage, true);
+    const agent = stageAgent(run, null, review);
     return v_flex()
       .id("good-vibes-board-stage-final")
       .p(10)
@@ -364,18 +415,19 @@ export default class Board extends View {
       .bg(t.raised)
       .border_1()
       .border_color(t.border)
-      .child(this.stageBadges(t, review, 0, run.verify, false, "Final gate"))
+      .child(this.stageBadges(t, review, 0, run.verify, "Final gate"))
       .child(div().text_size(12.5).font_medium().child(finalText(gate.stage)))
       .when(pills.length > 0, (el) =>
         el.child(h_flex().gap(4).items_center().flex_wrap().children(pills)),
       )
       .when(Boolean(usage), (el) =>
         el.child(div().text_size(10).text_color(t.dim).child(`Run · ${usage}`)),
-      );
+      )
+      .when(Boolean(agent), (el) => el.child(stageActions(t, agent, false)));
   }
 
-  /** The badge, label, round, verify, and blocked line above a stage card's text. */
-  stageBadges(t, review, round, verify, blocked, label) {
+  /** The badge, label, round, and verify line above a stage card's text. */
+  stageBadges(t, review, round, verify, label) {
     return h_flex()
       .gap(5)
       .items_center()
@@ -383,8 +435,7 @@ export default class Board extends View {
       .child(stageBadge(t, review ? "Review" : "Working", review))
       .child(div().flex_1().min_w(0).text_size(9.5).text_color(t.dim).truncate().child(label))
       .when(round > 1, (el) => el.child(pill(t, `round ${round}`, t.muted)))
-      .when(Boolean(verify), (el) => el.child(verifyPill(t, verify)))
-      .when(blocked, (el) => el.child(pill(t, "needs you", t.blocked)));
+      .when(Boolean(verify), (el) => el.child(verifyPill(t, verify)));
   }
 
   /** A single compact bar when nothing is in flight. */
@@ -458,6 +509,7 @@ export default class Board extends View {
       .p(4)
       .gap(6)
       .items_start()
+      .flex_wrap()
       .rounded(4)
       .bg(blocked ? t.blocked + "10" : t.raised)
       .when(blocked, (el) => el.border_1().border_color(t.blocked))
@@ -536,6 +588,100 @@ export function boardButton(t, change) {
     .hover((style) => style.opacity(0.86))
     .on_click(() => openBoard(change))
     .child("Board");
+}
+
+/** The Log control: zoom the run's terminal pane, or focus the terminal when
+ *  the app shows it without a pane. */
+function logButton(t, run) {
+  if (!run?.terminal) return null;
+  return actionButton(t, "good-vibes-board-log", "Log", t.muted, () => {
+    const pane = (panes() ?? []).find((candidate) => candidate.terminal === run.terminal);
+    if (pane) {
+      runCommand("pane.zoom", { pane: pane.pane });
+      return;
+    }
+    runCommand("pane.focus", { terminal: run.terminal });
+  });
+}
+
+/** Peek at the stage's live agent, and focus it when it waits on a person. */
+function stageActions(t, agent, blocked) {
+  return h_flex()
+    .gap(4)
+    .items_center()
+    .flex_wrap()
+    .when(Boolean(agent), (el) =>
+      el.child(
+        actionButton(t, `good-vibes-board-peek-${agent.address}`, "Peek", t.muted, () =>
+          runCommand("terminal.peek", { terminal: agent.address }),
+        ),
+      ),
+    )
+    .when(blocked && Boolean(agent), (el) =>
+      el.child(
+        actionButton(t, `good-vibes-board-focus-${agent.address}`, "needs you", t.blocked, () =>
+          runCommand("agent.focus", { terminal: agent.address }),
+        ),
+      ),
+    )
+    .when(blocked && !agent, (el) => el.child(pill(t, "needs you", t.blocked)));
+}
+
+/** The live sub-agent a stage card belongs to: the blocked one when there is
+ *  one, else the worker for working work and a reviewer for review work. */
+function stageAgent(run, phase, review, lane = null) {
+  if (!run?.id) return null;
+  const team = lane?.team ?? laneTeam(run, phase?.number);
+  const live = (terminals() ?? []).filter((terminal) => terminal?.state !== "finished");
+  const candidates = live.filter((terminal) => {
+    const labels = terminal?.labels ?? {};
+    if (labels["gv.run"] !== run.id) return false;
+    return team ? labels["gv.team"] === team : !labels["gv.team"];
+  });
+  if (!candidates.length) return null;
+  const blocked = candidates.find((terminal) => terminalStatus(terminal) === "blocked");
+  if (blocked) return blocked;
+  const roleMatch = candidates.find((terminal) => {
+    const role = String(terminal?.labels?.["gv.role"] ?? "");
+    const reviewer = role.includes("review");
+    return review ? reviewer : !reviewer;
+  });
+  return roleMatch ?? candidates[0] ?? null;
+}
+
+/** The team marker for one phase's lane, or empty outside a parallel group. */
+function laneTeam(run, number) {
+  if (!number) return "";
+  const lane = (run?.lanes ?? []).find((candidate) => candidate.phase === number);
+  return lane?.team ?? "";
+}
+
+function terminalStatus(terminal) {
+  if (!terminal) return null;
+  const status = terminal.status ?? terminal.report?.state ?? terminal.report?.status;
+  return typeof status === "string" ? status : (status?.state ?? null);
+}
+
+function actionButton(t, id, label, tone, onClick) {
+  return h_flex()
+    .id(id)
+    .h(22)
+    .flex_none()
+    .px(8)
+    .items_center()
+    .rounded(5)
+    .border_1()
+    .border_color(t.border)
+    .bg(t.background)
+    .text_size(10)
+    .text_color(tone)
+    .cursor_pointer()
+    .hover((style) => style.bg(t.hover).text_color(t.foreground))
+    .on_click((_e, cx) => {
+      cx.stop_propagation();
+      onClick();
+    })
+    .child(div().child(label));
 }
 
 function pipelinePill(t, { id, mark, tone, label, selected, onClick }) {

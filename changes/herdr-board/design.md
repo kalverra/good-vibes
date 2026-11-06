@@ -42,8 +42,10 @@ flowchart TD
 ```
 
 **1. The run saves its step.** Add `Step string` (`json:"step,omitempty"`) to `Cursor`. `callHarness` sets it to the
-turn's step and saves the lane before `Run`. The gate sets `verify` before it runs checks. Checkpointing a task or a
-phase clears it. A stopped run keeps the step it stopped on, so the board shows where it stopped.
+turn's step and saves the lane before `Run`. A parallel reviewer batch saves its shared step once before its reviewers
+start, because each reviewer writing and saving at once races with the others' usage writes. The gate sets `verify`
+before it runs checks. Checkpointing a task or a phase clears it. A stopped run keeps the step it stopped on, so the
+board shows where it stopped.
 
 **2. The binary decides each task and activity state.** In `runview`, add:
 
@@ -199,7 +201,7 @@ Effort: medium (new state and view fields with clear rules and fixture tests)
       pipeline strip (with folded segments and phase selection), Now Running stage (for active tasks, parallel lanes,
       phase activity, and final gate), and selected phase task checklist. Add a **Board** button to the panel's change
       card that opens it to the right. Add `board.js` to the install list and its test.
-- [ ] Add the header's **Log**, **Resume**, and **Worktree** controls, the stage card's **Peek** and blocked `needs you`
+- [x] Add the header's **Log**, **Resume**, and **Worktree** controls, the stage card's **Peek** and blocked `needs you`
   agent actions, the newer-run banner, and responsive wrapping for narrow widths.
 
 ### Phase 3: Open the board when a run starts
