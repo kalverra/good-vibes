@@ -542,7 +542,8 @@ worktree. After each prompted turn it reads that record, subtracts the session's
 only the delta into the same `usage` block. A cost the harness recorded is used as given. A total without a recorded
 cost is priced from the models.dev catalog, with the launched model standing in for an empty model key. `has_cost` is
 true only when every model in the delta was recorded or priced; otherwise the token counts still count and the cost
-stays unknown. A changed session id, after a fresh agent or a `/clear` in the pane, resets the baseline. A read error
+stays unknown. A fresh agent resets the baseline, and so does a store whose newest session changes, as after a `/clear`
+in an OpenCode pane; Claude's pinned log keeps its id, so a `/clear` there stops the run's usage growing. A read error
 prints one warning and the turn contributes only its active time. A turn that a resume settles in its live agent carries
 no usage, because the session pin lives only in the process that started it.
 

@@ -110,9 +110,11 @@ With the Herdr runner, tokens and spend come from each harness's own session sto
 every prompted turn the runner reads that store and reports only the delta since the prior turn. A cost the harness
 recorded is used as given; a harness that records tokens but no cost, such as Claude Code or Antigravity, is priced from
 the models.dev catalog. An empty model key, as Antigravity's transcript returns today, is priced at the model the agent
-launched with. A changed session id, after a fresh agent or a `/clear` in the pane, starts a new baseline. A store that
-cannot be read prints one warning and leaves the turn with its active time but no tokens or spend. A pending turn that a
-resume settles in its live agent records no usage, because the session pin lives only in the run's original process.
+launched with. A fresh agent starts a new baseline, and so does a store whose newest session changes, as after a
+`/clear` in an OpenCode pane. Claude's session is pinned, so a `/clear` there leaves the run's log behind and later
+turns report their active time only. A store that cannot be read prints one warning and leaves the turn with its active
+time but no tokens or spend. A pending turn that a resume settles in its live agent records no usage, because the
+session pin lives only in the run's original process.
 
 **Alert banner.** A stopped or failed run, or a live agent that reports `blocked`, puts an alert banner between the
 progress bar and the telemetry strip. It names the agent that needs you, shows the core stop reason with nested role
