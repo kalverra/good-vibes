@@ -941,6 +941,7 @@ func (r *runner) beginFinalGate() error {
 func (r *runner) finish() error {
 	r.run.Status = Done
 	r.run.StopReason = ""
+	r.run.Step = ""
 	if err := r.save(); err != nil {
 		return err
 	}
@@ -991,6 +992,7 @@ func (r *runner) beginPhase(phase change.Phase) {
 	r.run.TaskText = ""
 	r.run.Pending = ""
 	r.run.PhaseReview = false
+	r.run.Step = ""
 	r.run.clearWorkerReviewerSessions()
 	r.observePhase(EventPhaseStarted, phase)
 }

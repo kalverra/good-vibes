@@ -1,6 +1,6 @@
 ---
 slug: herdr-board
-status: designed
+status: implementing
 created: "2026-11-05"
 depends_on:
     - herdr-runner-usage

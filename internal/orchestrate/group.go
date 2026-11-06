@@ -592,6 +592,7 @@ func (r *runner) saveCheckpoint(
 	if err != nil {
 		return fmt.Errorf("checkpoint %s: %w", name, err)
 	}
+	r.run.Step = ""
 	r.run.Checkpoints = append(r.run.Checkpoints, Checkpoint{
 		Name:      name,
 		Ref:       snapshot.Ref,

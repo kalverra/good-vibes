@@ -176,6 +176,10 @@ type Cursor struct {
 	PhaseReview bool `json:"phase_review,omitempty"`
 	// Verify is the last recorded verify result: "passed" or "failed: <reason>".
 	Verify string `json:"verify,omitempty"`
+	// Step is the kind of turn this lane is running now, or the stop point when
+	// the run stopped mid-turn. Checkpointing the task or phase clears it. It
+	// lets a board show live work without reading the harness prompt.
+	Step string `json:"step,omitempty"`
 	// Sessions holds the worker and reviewer session ids by role.
 	Sessions map[string]string `json:"sessions,omitempty"`
 	// Pending is the role whose turn was blocked when the lane stopped. A

@@ -652,6 +652,7 @@ func (l *lane) approve(
 		return fmt.Errorf("checkpoint task %d: %w", global, err)
 	}
 	usage := l.closeWindow()
+	l.cur().Step = ""
 	l.cur().Checkpoints = append(l.cur().Checkpoints, Checkpoint{
 		Name:      name,
 		Ref:       snapshot.Ref,
@@ -838,6 +839,7 @@ func (l *lane) checkpointPhaseFix(phase change.Phase) error {
 		return fmt.Errorf("checkpoint %s: %w", name, err)
 	}
 	usage := l.closeWindow()
+	l.cur().Step = ""
 	l.cur().Checkpoints = append(l.cur().Checkpoints, Checkpoint{
 		Name:      name,
 		Ref:       snapshot.Ref,
@@ -1028,6 +1030,7 @@ func (l *lane) checkpointHandoff(
 	if last.Phase != phase.Number {
 		return nil
 	}
+	l.cur().Step = ""
 	// The checkpoint covers every task in the phase plus the handoff turn, so
 	// its cost and token counts stay a real slice of run spend.
 	last.Usage = last.Usage.Add(handoff)
@@ -1498,6 +1501,10 @@ func (l *lane) verifyCommands(
 	logName string,
 	changed []string,
 ) gate.Result {
+	l.cur().Step = StepVerify
+	if err := l.save(); err != nil {
+		l.r.report("warning: save verify step: %v", err)
+	}
 	verification := gate.Run(ctx, gate.Options{
 		Dir:     l.worktree.Dir,
 		Config:  cfg,
@@ -1885,6 +1892,15 @@ func (l *lane) callHarness(ctx context.Context, t turn) (harness.Result, error) 
 	default:
 		req.Stdout = logFile
 		req.Stderr = logFile
+	}
+
+	if step := t.req.Step.Kind; step != "" {
+		// Save the step before the turn so a board can show live work from the
+		// state file alone. An empty step is a synthetic turn in a test.
+		l.cur().Step = step
+		if err := l.save(); err != nil {
+			return harness.Result{}, err
+		}
 	}
 
 	callCtx := ctx

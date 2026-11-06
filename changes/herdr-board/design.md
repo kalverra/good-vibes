@@ -186,7 +186,7 @@ and feed fields)
 
 Effort: medium (new state and view fields with clear rules and fixture tests)
 
-- [ ] Save `Cursor.Step` before each harness turn and `verify` during the gate, and clear it at checkpoint, with
+- [x] Save `Cursor.Step` before each harness turn and `verify` during the gate, and clear it at checkpoint, with
   orchestrate tests for sequential, group, blocked, and resumed runs.
 - [ ] Add `TaskState`, the new `Task` fields, `Phase.Activity`, and the final gate state to `runview`, following the
   rules above, with fixture tests for each case in Verification.

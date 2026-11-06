@@ -23,4 +23,7 @@ const (
 	StepHandoffReview = "handoff-review"
 	// StepFinalReview is a reviewer turn on the whole change.
 	StepFinalReview = "final-review"
+	// StepVerify is the gate running its checks. No harness turn serves it, but
+	// a board can still show the wait.
+	StepVerify = "verify"
 )

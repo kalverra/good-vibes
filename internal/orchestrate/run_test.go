@@ -75,6 +75,7 @@ type fakeHarness struct {
 	reviewerUsage     *harness.Usage
 	onWorker          func(f *fakeHarness, req harness.Request) error
 	onReviewer        func(f *fakeHarness, path string) error
+	onRequest         func(req harness.Request) error
 }
 
 func (f *fakeHarness) Name() string { return "fake" }
@@ -118,6 +119,11 @@ func (f *fakeHarness) Run(_ context.Context, req harness.Request) (harness.Resul
 		blocked = f.blockWorkerCall == count
 	}
 	f.mu.Unlock()
+	if f.onRequest != nil {
+		if err := f.onRequest(req); err != nil {
+			return harness.Result{}, err
+		}
+	}
 	if blocked {
 		return harness.Result{
 			Blocked:  true,

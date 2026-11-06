@@ -421,6 +421,7 @@ func (r *runner) saveFinalCheckpoint(todo *change.Todo, totals Usage) error {
 	if err != nil {
 		return fmt.Errorf("checkpoint final: %w", err)
 	}
+	r.run.Step = ""
 	r.run.Checkpoints = append(r.run.Checkpoints, Checkpoint{
 		Name:      name,
 		Ref:       snapshot.Ref,
