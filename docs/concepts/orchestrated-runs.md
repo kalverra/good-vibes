@@ -183,8 +183,9 @@ A run works one task at a time:
    verify summary, plus any configured review context, then write a verdict file in the worktree. They see the design
    and review context on the first turn of their session only. The prompt states that the diff and verify summary are
    authoritative, forbids re-running test suites, linters, or check commands, and tells the reviewer to stop once the
-   verdict file is written. The binary copies the verdict to `.good-vibes/runs/<id>/` in the project. Only `blocker`
-   findings send work back; `nit` findings are saved for the handoff.
+   verdict file is written. The binary copies the verdict to `.good-vibes/runs/<id>/` in the project. Every finding
+   under `## Bad` is mandatory and sends the work back; an approved review has no `## Bad` section. See
+   [review verdicts](#review-verdicts).
 6. When the task is approved, the binary ticks the box and writes a checkpoint.
 
 A `Docs: none (reason)` task needs no edits, so the binary approves it directly. It ticks the box and writes the task
@@ -204,12 +205,12 @@ config has a reviewer, the phase and the final gate report `review none` instead
 Every cadence runs the gate after every worker turn. The gate runs its `fix` commands first, then every check whose
 `paths` match a file changed since the review base. Independent checks run at the same time by default, and a failing
 check does not stop the others, so one run lists every problem. A check with no `paths` always runs; a skipped check is
-named in the reviewer summary. Under `task`, a blocker sends the task back for another round. Under `phase`, a blocker
-starts a phase fix round: the worker gets the findings and the phase task list, the gate runs, and reviewers check the
-whole phase diff again. An approved fix writes one more checkpoint on top of the phase's last task. Reviewer rejections
-count against `max_rounds` in both cadences. Gate failures have their own budget: `implement.verify.max_fails` counts
-failures in a row, and three failures with the same fingerprint stop earlier because the worker is stuck rather than
-slow. A passing gate resets both the failure count and the repeat count.
+named in the reviewer summary. Under `task`, any `## Bad` finding sends the task back for another round. Under `phase`,
+an issue starts a phase fix round: the worker gets the findings and the phase task list, the gate runs, and reviewers
+check the whole phase diff again. An approved fix writes one more checkpoint on top of the phase's last task.
+Reviewer rejections count against `max_rounds` in both cadences. Gate failures have their own budget:
+`implement.verify.max_fails` counts failures in a row, and three failures with the same fingerprint stop earlier because
+the worker is stuck rather than slow. A passing gate resets both the failure count and the repeat count.
 
 Phase and task cadences skip the reviewer turn when verify passes and the reviewed diff holds only tests and docs.
 Change cadence never skips the final review, because the whole change is what its reviewers judge. A test file is one
@@ -283,6 +284,40 @@ set. Templates no longer receive `.Mode`: a custom template that still uses it f
 the verdict instructions makes reviewers write no usable verdict, which sends the work back. See
 [configuration](../reference/config.md#reviewer-standards-and-prompts).
 
+### Review verdicts
+
+Every reviewer prompt asks for the same compact file: YAML front matter with `verdict: approve` or `verdict: changes`
+and `reviewer:`, then short Markdown sections.
+
+```markdown
+---
+verdict: changes
+reviewer: claude:top
+---
+
+## Intent
+
+One or two sentences on what the change does and whether execution matches the design.
+
+## Good
+
+- Patterns or decisions worth keeping.
+
+## Bad
+
+- [Correctness] internal/runview/review.go:42 — The view drops a finding. Fix: copy every issue.
+```
+
+`## Intent` and `## Good` appear on every verdict. `## Bad` appears only when something must change; the reviewer ranks
+findings by Correctness, Architecture/Design, Tests, Performance, then Naming/Comments. There is no optional or `nit`
+tier. Every bullet under `## Bad` is an issue the worker must fix, and a verdict is approved only when it says
+`verdict: approve` and lists no issues. A `verdict: changes` file with no issues gets one placeholder issue so the work
+still goes back. The worker sees the reviewer's `Intent` and `Good` bullets as context and every issue under
+`### Issues to fix`.
+
+Older verdict files and custom prompts that still write `- blocker:` or `- nit:` bullets are read as issues, so both
+labels send work back. The run summary and every view report one issue count, not separate blocker and nit totals.
+
 ## Parallel groups
 
 A design marks adjacent phases with `Parallel: <name>` when they depend only on the work before the group, not on each
@@ -346,8 +381,8 @@ A merge conflict or a failed verify on the combined tree does not stop the run i
 conflicted tree into the run worktree and starts an integration round. The group's last phase lineup owns the turn: its
 worker gets a prompt with the conflicted files or the failing checks' feedback, the group's phase names, the checks
 section, and the forward-looking sections of their handoffs. The worker fixes the combination, verify runs on the run
-worktree, and the reviewers check the diff since the last landed checkpoint, like a task. A blocker or a failed verify
-writes feedback and starts another round, so the next worker turn sees what still fails.
+worktree, and the reviewers check the diff since the last landed checkpoint, like a task. A reviewer issue or a failed
+verify writes feedback and starts another round, so the next worker turn sees what still fails.
 
 An approved round writes an `integrate-<group>` checkpoint and carries the round's duration, cost, and tokens. It is
 filed under the group's last phase; a conflict on an earlier phase files it under that phase so checkpoint replay stays
@@ -436,7 +471,7 @@ The worker → verify → reviewers → gate → approved pipeline sits under th
 a reviewer asks for changes, the connectors flip to `◀──`, the worker card names the fix round, and the gate shows
 `↺ changes requested` until the next approval. Each agent card keeps a fixed height, puts its hotkey in the top border,
 and shows its state, running token totals, a five-bar throughput sparkline, and its recent task verdicts. The terminal
-Gate Consensus card summarizes reviewer convergence with approval, blocker, and nit counts. Below the cards, the bottom
+Gate Consensus card summarizes reviewer convergence with approval and issue counts. Below the cards, the bottom
 drawer splits in half: Global Activity on the left and the Live Inspector on the right. The feed decodes each harness's
 batch stream into what the agent read, changed, searched, or ran, plus a brief line of what it said. Tool verbs get a
 fixed-width, colored badge and assistant prose is softer and italic. Paths inside the run worktree lose their absolute
@@ -449,8 +484,9 @@ The Live Inspector follows the newest working agent, falls back to a blocked age
 focused agent with `★` in its card and in the inspector header. Press `1` through `9` to pin an agent by position; the
 header switches to `[PINNED]` and the dashboard opens Focus Mode. In Focus Mode the active phase collapses to one
 summary line, a vertical Pipeline Minimap takes the left 30% of the frame, and the Live Inspector fills the right 70%
-with the agent's verdict breakdown, wrapped tool history, and streaming thought prose. Agent cards no longer clip prose;
-full tool calls and thoughts stay in the inspector. Press `f` to resume auto-follow and jump back to the live tail,
+with the agent's verdict breakdown, wrapped tool history, and streaming thought prose. The breakdown shows the
+reviewer's `Intent`, `Good` bullets, and `Bad` items. Agent cards no longer clip prose; full tool calls and thoughts
+stay in the inspector. Press `f` to resume auto-follow and jump back to the live tail,
 `j`/`k` or the arrow keys to scroll the inspector, `v` to toggle layouts, and `esc` to return to Overview Mode and
 auto-follow. Ctrl-C stops the run. When the run finishes or stops, the frame stays until a key is pressed.
 
@@ -514,7 +550,7 @@ At a phase end a fresh worker session writes `handoffs/phase-<n>.md`. It does no
 prompt lists the phase's approved tasks from the run's checkpoints and the files changed since the phase began. The
 change folder is left out of that list. The worker writes `Done`, `Deviations`, `Open issues`, and `Next-phase notes`.
 The binary then appends `## Files touched` from the same file list, unless the worker wrote that section, and a run log
-with the profile label, checkpoints, verify result, rounds, verify failures, and nits. The worker may correct the design
+with the profile label, checkpoints, verify result, rounds, and verify failures. The worker may correct the design
 where reality diverged. The binary then re-snapshots the phase's last checkpoint, so the handoff, run log, and design
 corrections reach the branch when the run is replayed. With `implement.commit = "unsigned"` or `"sign"`, the last
 phase's handoff also reaches the real commits the run writes.
@@ -523,9 +559,9 @@ Handoff reviews are conditional. A phase review, when cadence is `phase`, runs b
 The handoff review then checks the written notes. With `implement.reviewer_session = "task"`, no handoff reviewer turn
 runs at a phase boundary: the task reviews or the phase review already covered the work, so the handoff only needs the
 worker's notes and the run log. With `implement.reviewer_session = "phase"`, reviewers keep one conversation across the
-phase and check the handoff too. The reviewers' findings are appended under `## Reviewer check`, and their nits are
-recorded as phase handoff nits. A handoff that skips the review keeps the run log and the phase checkpoint, just without
-a reviewer section.
+phase and check the handoff too. Each reviewer's `Intent`, `Good` bullets, and issues are appended under
+`## Reviewer check`. A handoff that skips the review keeps the run log and the phase checkpoint, just without a reviewer
+section.
 
 Each checkpoint records its task's phase and number, hidden ref, and write time. It also records active time, spend, and
 tokens in a nested `usage` block: `duration_ms`, `cost_usd`, `has_cost`, `input_tokens`, `output_tokens`,
@@ -657,9 +693,9 @@ phases, such as duplicated helpers, a seam added in one phase and bypassed later
 When `final.reviewers` is empty and every phase reviews early, the run approves after verify. `--no-reviewers` clears
 both the run's reviewers and the final reviewers, so a run can turn every reviewer off.
 
-A blocker sends the change to the final worker like a failed verify. The worker gets the blockers and every handoff,
-verify runs again, and the final reviewers check the new whole-change diff. Nits are recorded in the run's open nits
-with a `final review:` prefix. A reviewer that edits the worktree has its changes reset and the run stops, the same as
+Any `## Bad` issue sends the change to the final worker like a failed verify. The worker gets the reviewers' `Intent`,
+`Good` bullets, and every issue, plus every handoff; verify runs again, and the final reviewers check the new
+whole-change diff. A reviewer that edits the worktree has its changes reset and the run stops, the same as
 any other review. A gate that runs any fix round and then passes writes a `final` checkpoint under the last phase, with
 task `0`; a clean first-pass gate writes no checkpoint, so its checkpoints match a run without a gate. Real-commit runs
 include the final checkpoint in the branch.
@@ -668,7 +704,7 @@ A whole-change diff can be large. The full diff is written to `.good-vibes/runs/
 worktree. The reviewer prompt inlines up to 200 KB; above that it carries `git diff --stat` and points at the file.
 
 The run saves the final worker, the final reviewers, the final gate config, and the gate's stage. A resume keeps them
-even when config changed, continues at the saved stage with the failed output or blockers, and gets a fresh fix budget.
+even when config changed, continues at the saved stage with the failed output or issues, and gets a fresh fix budget.
 It does not repeat the last handoff or any phase. When the run has no saved final lineup, the resume plan inherits the
 last task phase's worker and the current config's final reviewers and verify commands, falling back to the run's
 reviewers when any phase uses `change`. This works when the last phase is a parallel group too: the gate starts after
@@ -685,19 +721,18 @@ records the slug, run id, outcome (`done` or `stopped`), and generation time.
 
 The summary covers:
 
-- **Outcome**: done or stopped, the branch, each final reviewer's verdict, and any open blockers.
+- **Outcome**: done or stopped, the branch, each final reviewer's verdict and issue count, and any open issues.
 - **Totals**: tasks, phases, checkpoints, duration, cost (`$—` when no harness reported any), and input, output, and
   cache-read tokens. Duration, cost, and tokens come from the run's usage rollup, counting unlanded lanes and in-flight
   windows alongside checkpoints. Checkpoint counts reflect recorded checkpoints.
 - **Phases**: each phase's task list, totals, checkpoint names, and review-fix and integration counts, plus the `Done`
   section of its handoff copied as written. A missing handoff or section says so. Phase totals use the phase's usage
   rollup.
-- **Final gate**: review rounds and verify failures used, the final verify result, and the blockers still open.
-- **Open nits**: the run's remaining reviewer notes, grouped by prefix.
+- **Final gate**: review rounds and verify failures used, the final verify result, and the issues still open.
 
 The summary is folded into the last checkpoint, so it lands with the branch when the run is replayed. A copy stays in
 `.good-vibes/runs/<id>/summary.md`. A run that stops inside the gate also writes a summary, to the run folder only, with
-outcome `stopped` and the open blockers.
+outcome `stopped` and the open issues.
 
 `implement` prints the summary when the run ends, after the dashboard closes or the plain stream finishes.
 `status <slug>` prints the gate stage and the summary path, and the close skill reads the summary before writing the
@@ -728,8 +763,8 @@ fails with the pid, host, and start time of the process that holds it. The claim
 Ctrl-C, so a crash never leaves it stale.
 
 `good-vibes watch <slug>` draws a separate, read-only dashboard from that state and those files: phase, task, round,
-review cadence, last verify, checkpoints, latest review, the final gate and its verdict, nits, stop reason, and the tail
-of the newest transcript. It loads the same run view as `status` and the panel, so it follows the shared copy rule,
+review cadence, last verify, checkpoints, latest review, the final gate and its verdict, issues, stop reason, and the
+tail of the newest transcript. It loads the same run view as `status` and the panel, so it follows the shared copy rule,
 counts lane ticks, and reports the same phase states. In a parallel group it adds one row per running lane with that
 lane's phase, task, and round. With no slug it follows the only unfinished run. Ctrl-C quits; `--once` prints one frame
 for a script or a quick look. The dashboard exits when the run is done and never starts, stops, or resumes anything.

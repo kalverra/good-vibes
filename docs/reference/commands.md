@@ -106,7 +106,7 @@ read carries an `error` string and does not fail the command. Paths are absolute
 
 ```json
 {
-  "version": 4,
+  "version": 5,
   "project": "/abs/project",
   "changes": [{
     "slug": "herdr-panel", "title": "A good-vibes panel", "status": "implementing",
@@ -150,8 +150,10 @@ read carries an `error` string and does not fail the command. Paths are absolute
       "phase": 1, "phase_name": "Phase 1: Feed", "task": 1,
       "task_text": "Add the feed", "round": 1, "max_rounds": 2, "attempt": 1,
       "verify_fails": 0, "max_verify_fails": 5, "verify": "passed",
-      "review": {"reviewer": "claude:top", "verdict": "approve", "blockers": 0,
-                 "nits": 1, "file": "/abs/review.md"},
+      "review": {"reviewer": "claude:top", "verdict": "approve",
+                 "intent": "Adds the feed and keeps the display seam clean.",
+                 "good": ["One loader feeds every view."], "issues": 0,
+                 "file": "/abs/review.md"},
       "started": "2026-11-02T15:04:05Z", "updated": "2026-11-02T15:20:00Z",
       "elapsed_seconds": 955,
       "usage": {"duration_seconds": 955, "cost_usd": 0.42, "has_cost": true,
@@ -171,8 +173,10 @@ read carries an `error` string and does not fail the command. Paths are absolute
         "pending": "worker", "worktree": "/abs/worktree-p1", "landed": false,
         "usage": {"duration_seconds": 600, "cost_usd": 0.18, "has_cost": true,
                   "input_tokens": 240000, "output_tokens": 18000, "cache_read_tokens": 90000},
-        "review": {"reviewer": "claude:top", "verdict": "approve", "blockers": 0,
-                   "nits": 1, "file": "/abs/review-p1.md"},
+        "review": {"reviewer": "claude:top", "verdict": "approve",
+                   "intent": "Adds the feed and keeps the display seam clean.",
+                   "good": ["One loader feeds every view."], "issues": 0,
+                   "file": "/abs/review-p1.md"},
         "roles": [{"role": "worker", "harness": "claude", "model": "sonnet", "team": "p1",
                    "usage": {"duration_seconds": 360, "cost_usd": 0.12, "has_cost": true,
                              "input_tokens": 160000, "output_tokens": 12000,
@@ -281,7 +285,7 @@ Below 80 columns or 20 lines the dashboard drops the side-by-side splits and the
 agent list, Global Activity, and Live Inspector in a single column so nothing clips.
 
 `watch` draws a live dashboard from the same run view as `status` and the panel, plus the newest transcript: phase,
-task, round, verify, checkpoints, latest review, nits, and stop reason. It follows the shared copy rule and counts lane
+task, round, verify, checkpoints, latest review, issues, and stop reason. It follows the shared copy rule and counts lane
 ticks, so its `done/total` matches `status`. With no slug it follows the only unfinished run, and it asks for a slug or
 `--run <id>` when several are active. A terminal redraws every `--interval` (default 1s) until the run is done or
 Ctrl-C; `--once` prints one plain frame. It never starts, stops, or resumes a run.

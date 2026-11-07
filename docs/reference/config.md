@@ -193,7 +193,7 @@ screen shows. See
 `review_cadence = "change"` (the default) runs verify after every task but sends reviewers the whole change diff once,
 after the last phase. `phase` sends the whole phase diff once, after the last task and before the handoff. `task`
 reviews after every task. A phase or task cadence can be set per phase in the roster, and a phase set that way is
-reviewed again by the final review. A phase blocker starts a fix round with the findings and the phase task list; the
+reviewed again by the final review. A `## Bad` issue starts a fix round with the findings and the phase task list; the
 fix is checked again against the whole phase diff and writes another checkpoint. Reviewer rejections count against
 `max_rounds`; gate failures count against `implement.verify.max_fails`, and a stopped phase review resumes at its fix
 turn.
@@ -306,16 +306,16 @@ and then passes writes a `final` checkpoint under the last phase, with task `0`.
 
 After verify passes, each final reviewer gets the diff since the run base, every phase handoff, the proposal, the
 design, the final verify summary, and the review context. The final review is not skipped for a diff that only touches
-tests and docs. A blocker starts a fix round: the final worker gets the blockers and every handoff, verify runs again,
-and the reviewers check the new whole-change diff. Nits are recorded in the run's open nits with a `final review:`
-prefix. A reviewer that edits the worktree is reset and stops the run. The full diff is written to
+tests and docs. Any `## Bad` issue starts a fix round: the final worker gets the reviewers' intent, good notes, and
+issues plus every handoff, verify runs again, and the reviewers check the new whole-change diff. An approved review
+carries no `## Bad` section. A reviewer that edits the worktree is reset and stops the run. The full diff is written to
 `.good-vibes/runs/<id>/final.diff` inside the worktree; prompts inline up to 200 KB and above that use `git diff --stat`
 plus the file path.
 
 A profile can set `final.verify`, `final.worker`, `final.reviewers`, `final.max_rounds`, and `final.land`; keys it omits
 keep their plain value. The run saves the final worker, the final reviewers, the final gate config, the landing choice,
 and the gate stage. A resume keeps them even when config changed, continues at the saved stage with the failed output or
-blockers, and gets a fresh fix budget without repeating the last handoff or a phase. See
+issues, and gets a fresh fix budget without repeating the last handoff or a phase. See
 [orchestrated runs](../concepts/orchestrated-runs.md#final-gate).
 
 `final.land` applies after an approved run ends. `ask` prompts on a terminal with `[m]erge`, `[c]heckout`, or `[l]ater`;
@@ -340,6 +340,11 @@ contributes its body only.
 
 A project-level `review_context` replaces the user-level list rather than adding to it, because every config list works
 that way. Repeat the universal file in the project list if you need both.
+
+Every reviewer writes the same verdict format: YAML front matter with `verdict: approve` or `verdict: changes` and
+`reviewer:`, then `## Intent`, `## Good`, and, when something must change, `## Bad`. Each `## Bad` bullet is a mandatory
+issue; there is no optional tier, and an approving review omits the section. Every issue rejects the verdict and sends
+the work back. See [review verdicts](../concepts/orchestrated-runs.md#review-verdicts).
 
 To replace the prompt text, point `implement.prompts.reviewer`, `implement.prompts.handoff_reviewer`, or
 `implement.prompts.final_reviewer` at a template. `implement.prompts.final_worker` replaces the final fix prompt.

@@ -35,7 +35,7 @@ worktree until its tasks are landed in the main checkout, so a completed run doe
 the run summary.
 
 When an orchestrated run ends, the binary writes `changes/<slug>/summary.md` with the outcome, totals, phase notes, gate
-result, and open nits. The summary lands with the branch and gives the close-out its facts.
+result, and open issues. The summary lands with the branch and gives the close-out its facts.
 
 ## Proposal front matter
 

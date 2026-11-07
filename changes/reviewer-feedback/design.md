@@ -77,11 +77,6 @@ type Verdict struct {
 	Good     []string
 	Issues   []string
 	Path     string
-
-	// Deprecated: filled only from legacy blocker:/nit: labels. They stay
-	// until phase 2 moves the views to Issues.
-	Blockers []string
-	Nits     []string
 }
 ```
 
@@ -97,8 +92,8 @@ type Verdict struct {
 - `Approved` is `verdict == "approve" && len(Issues) == 0`. Any item in `Issues` rejects approval and triggers a worker
   fix round.
 
-Legacy `blocker:` and `nit:` labels also fill the deprecated `Blockers` and `Nits` slices, so phase-2 views keep
-compiling and older displays still show a count until they move to `Issues`.
+The deprecated `Blockers` and `Nits` slices were removed once every view moved to `Issues`, so the model has one
+finding list.
 
 ```mermaid
 flowchart TD
@@ -126,8 +121,8 @@ flowchart TD
   - `Cursor.Nits` is no longer written; the field stays only so older `state.json` files load their saved notes. Rename
     `GateState.Blockers` and `GateVerdict.Blockers` to `Issues`, reading legacy `"blockers"` JSON keys on unmarshal so
     old `state.json` files still load, and remove `GateVerdict.Nits`.
-  - `Event` gains `Issues int`. `Event.Blockers` and `Event.Nits` stay as deprecated zero fields until phase 2 moves
-    the views to `Issues`.
+  - `Event` gains `Issues int`, `Intent`, `Good`, and `IssueItems`; the deprecated `Event.Blockers` and `Event.Nits`
+    fields are gone because every view and the TUI read the unified fields.
 - **Handoffs and run summary (`internal/orchestrate/lane.go`, `run.go`, `summary.go`):**
   - Remove `nits:` from the handoff run log and remove `## Open nits` from `BuildSummary`.
   - In `writeSummaryOutcome` and `writeSummaryGate`, report `issues: %d` and `Open issues:` instead of `blockers` and
@@ -205,5 +200,5 @@ UI renderers, and documentation)
 - [x] Update `internal/runview`, `internal/feed` (bumping `Version` to `5` and updating `document.golden.json`),
       `internal/watch`, `internal/tui`, and `internal/herdr/mod/{panel,board}.js` to replace `Blockers`/`Nits` with
       unified `Issues` and display `Intent` and `Good` where verdicts are inspected.
-- [ ] Docs: update `docs/concepts/orchestrated-runs.md` and `docs/reference/config.md` to describe the `Intent` / `Good`
+- [x] Docs: update `docs/concepts/orchestrated-runs.md` and `docs/reference/config.md` to describe the `Intent` / `Good`
       / `Bad` verdict format and unified issue handling.
