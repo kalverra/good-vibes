@@ -6,7 +6,7 @@ summary: A style and optional profile run a worker and reviewers through a chang
 tags: [implement, profiles, reviewers, checkpoints, worktree, dashboard, parallel, final-gate, herdr, telemetry]
 related: [implement-sessions, change-lifecycle]
 sources: ["internal/orchestrate/*.go", "internal/runview/*.go", "internal/feed/*.go", "internal/cli/implement.go", "internal/cli/summary.go", "internal/cli/commit.go", "internal/cli/change_cmds.go", "internal/cli/done.go", "internal/gitx/*.go", "internal/runner/*.go", "internal/herdr/mod/*.js", "internal/tui/*.go", "internal/watch/*.go"]
-last_verified: 2026-11-06
+last_verified: 2026-11-07
 ---
 
 # Orchestrated runs
@@ -120,8 +120,10 @@ A profile may set `worker`, `reviewers`, `max_rounds`, `reviewer_session`, `revi
 project, and a project file can tune one key without repeating the rest. `--profile <name>` selects one for a run;
 `implement.profile` sets the default. A profile cannot set `effort`.
 
-A change or phase can be rated `easy`, `medium`, or `hard`, and `implement.effort` maps a rating to a profile. A new run
-chooses its profile in this order:
+A change or phase can be rated `easy`, `medium`, or `hard`, and `implement.effort` maps a rating to a profile. The
+rating measures the model reasoning depth and context breadth the work needs, not human hours or diff size, so an `easy`
+phase can run on a fast model and a `hard` phase on a frontier reasoning model with early review. A new run chooses its
+profile in this order:
 
 1. `--profile`
 2. the change's rating, mapped through `implement.effort`
@@ -129,8 +131,9 @@ chooses its profile in this order:
 4. the plain settings
 
 The rating ranks above `implement.profile` on purpose: a default profile would otherwise turn ratings off. An unmapped
-rating falls through. The change's rating is its design's `Effort:` line, else the proposal's `effort` key; see the
-[effort ratings](change-lifecycle.md#effort-ratings) grammar.
+rating falls through. The change's rating is its design's `Effort:` line, else the proposal's `effort` key. Each reason
+names the reasoning depth and context breadth behind the rating, so a reader can see why a phase got its agents; the
+[effort ratings](change-lifecycle.md#effort-ratings) grammar defines the three levels.
 
 ```toml
 [implement.effort]

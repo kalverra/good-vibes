@@ -95,10 +95,10 @@ Effort: easy (updates skill text, template comments, goldens, and docs within ex
 
 ### Phase 1: Add the reasoning and context rubric to skills, templates, and docs
 
-- [ ] Update `internal/templates/files/skills/propose/SKILL.md`, `internal/templates/files/skills/design/SKILL.md`,
+- [x] Update `internal/templates/files/skills/propose/SKILL.md`, `internal/templates/files/skills/design/SKILL.md`,
       `internal/templates/files/proposal.md`, `internal/templates/files/design.md`, their golden copies under
       `internal/templates/testdata/golden/`, and `.agents/skills/{propose,design}/SKILL.md` to define `easy`, `medium`,
       and `hard` by agent reasoning depth and context breadth rather than time or code volume, and verify with
       `go test ./internal/templates/...`.
-- [ ] Docs: update `docs/concepts/change-lifecycle.md` and `docs/concepts/orchestrated-runs.md` to document the effort
+- [x] Docs: update `docs/concepts/change-lifecycle.md` and `docs/concepts/orchestrated-runs.md` to document the effort
       rubric and replace volume-based rating examples with reasoning-and-context examples.

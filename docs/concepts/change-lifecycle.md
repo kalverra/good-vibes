@@ -5,7 +5,7 @@ type: concept
 summary: A change moves from a proposal through a design and a close-out to an ADR, the only record it leaves.
 tags: [flow, changes]
 sources: ["internal/change/*.go", "internal/check/*.go", "internal/cli/commit.go", "internal/cli/done.go", "internal/cli/summary.go", "internal/orchestrate/summary.go", "internal/gitx/*.go", "internal/templates/files/skills/close/SKILL.md"]
-last_verified: 2026-11-05
+last_verified: 2026-11-07
 ---
 
 # Change lifecycle
@@ -64,8 +64,10 @@ Add `effort` to rate how hard the whole change is:
 effort: medium
 ```
 
-The level is `easy`, `medium`, or `hard`. The design replaces this first guess once the work is planned, and the propose
-skill asks for a one-sentence reason in Decision. Leave the key out to leave the change unrated.
+The level is `easy`, `medium`, or `hard`. It rates the model reasoning depth and context breadth the work needs, not
+human hours or diff size, because `[implement.effort]` uses it to pick worker and reviewer models. The design replaces
+this first guess once the work is planned, and the propose skill asks for a one-sentence reason in Decision. Leave the
+key out to leave the change unrated.
 
 ## Steps
 
@@ -148,18 +150,33 @@ the reason:
 ```markdown
 ## TODO
 
-Effort: hard (rewrites the run loop)
+Effort: hard (subtle state-machine invariants across resume and lanes)
 
 ### Phase 1: Add the rating parser
 
-Effort: easy (small pure functions)
+Effort: easy (follows the existing front-matter parser in one package)
 
 - [ ] ...
 ```
 
-A phase without a line inherits the design's rating, and the design replaces the proposal's rating. The `Effort:` line
-can sit next to `Parallel:` in either order. An `Effort:` line after the first task is prose, not a rating.
-`good-vibes check` reports a level that is not on the scale.
+The level rates the reasoning depth and context breadth an agent needs to implement and review the work, so
+`implement.effort` can route it to models that can hold it. It is not human hours, file count, or lines of code:
+
+- `easy` — narrow, pattern-following context. A local, well-specified change that follows an existing pattern in one or
+  a few files, with simple verification and no subtle state or cross-package invariants. A fast or mid-tier model
+  implements and reviews it reliably.
+- `medium` — multi-seam context and moderate design judgment. Coordinates across several packages or interfaces, adds a
+  seam or state transition, or weighs trade-offs while holding multiple modules in context. A capable model tracks
+  contracts across boundaries.
+- `hard` — deep reasoning and broad or subtle context. Ambiguous requirements, concurrency or state machines, security
+  or git/worktree invariants, or architectural redesign where a surface fix hides regressions. A frontier reasoning
+  model implements and reviews it.
+
+Give a phase its own line whenever its cognitive load or context scope differs from the design, such as an `easy`
+mechanical wiring phase inside a `medium` design or a `hard` concurrency phase inside a `medium` design. A phase without
+a line inherits the design's rating, and the design replaces the proposal's rating. The `Effort:` line can sit next to
+`Parallel:` in either order. An `Effort:` line after the first task is prose, not a rating. `good-vibes check` reports a
+level that is not on the scale.
 
 ## Decisions
 
