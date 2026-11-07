@@ -28,6 +28,7 @@
 - [Show how to find a run's agents](decisions/herdr-agent-list.md): Add a short section to the Herdr guide that shows `herdr agent list`, explains the role prefix in an agent name, and points out that the stop reason uses the same name.
 - [Human agent names for Herdr runs](decisions/herdr-agent-names.md): Replace the `gv-<role>-<hash>` naming scheme with readable names shaped as `<change>-<role>-phase<phase>`.
 - [Integrate with the Herdr desktop app](decisions/herdr-app.md): Make good-vibes work natively in the Herdr desktop app, in two parts that match today's two parts: 1.
+- [Live pipeline board for the running change](decisions/herdr-board.md): Add a live pipeline board to the Herdr mod that shows the running change's phases, active work, and task checklist.
 - [Herdr progress and notifications](decisions/herdr-display.md): When `HERDR_ENV=1`, report run progress to the current pane through `herdr pane report-metadata`: change, run, phase, task, and state.
 - [Consolidate the Herdr panel and add run, phase, and agent telemetry](decisions/herdr-panel-consolidate.md): Unify the Herdr panel into one change-and-run view, and extend run state and the status feed with rolled-up timing, token, and cost telemetry at the run, phase, and agent levels.
 - [Redesign the Herdr panel for phase progress and parallel runs](decisions/herdr-panel-redesign.md): Redesign the Herdr panel around phases and lanes, and extend the status feed to include the per-lane state that the binary already computes for `watch`.
@@ -73,7 +74,7 @@
 - [Publish the docs site](guides/docs-site.md): Write a MkDocs or Starlight starter with init and publish docs/ with GitHub Pages.
 - [Getting started](guides/getting-started.md): Set up good-vibes in a repo and take a change from proposal to ADR.
 - [Git hooks](guides/git-hooks.md): Print a lefthook, pre-commit, or husky snippet that checks changes on commit and push, and run the full check in GitHub Actions.
-- [Run inside Herdr](guides/herdr.md): Set up the good-vibes panel in the Herdr desktop app, follow one unified change-and-run card with run, phase, and agent telemetry, watch a run there or in the multiplexer, and optionally run the worker and reviewers as agents.
+- [Run inside Herdr](guides/herdr.md): Set up the good-vibes panel in the Herdr desktop app, follow one unified change-and-run card with run, phase, and agent telemetry, open a live board for the running change, watch a run there or in the multiplexer, and optionally run the worker and reviewers as agents.
 - [Install](guides/install.md): Install good-vibes with Homebrew, go install, or a pinned project tool.
 - [Markdown](guides/markdown.md): The repo's Markdown standard, how to run rumdl, and where linting runs.
 

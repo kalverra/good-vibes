@@ -5,7 +5,7 @@ type: reference
 summary: Every good-vibes command, its flags, and what it writes.
 tags: [cli]
 sources: ["internal/cli/*.go", "cmd/good-vibes/main.go"]
-last_verified: 2026-11-05
+last_verified: 2026-11-07
 ---
 
 # Commands
@@ -197,8 +197,8 @@ carries its `lane`, `round`, and `blocked` when its pending role waits on a pers
 `activity` is null unless the run is doing phase-level work; then it carries the `kind` (the saved step: `phase-review`,
 `phase-fix`, `handoff`, `handoff-review`, or `integrate`), its `state` (`working` or `review`), `round`, and `blocked`.
 The binary decides both from the run's saved step, so a finished run marks no task. The final gate carries its `state`
-too: `queued`, `working`, `review`, or `done`. A run also carries `project`, the absolute project folder that owns it, so
-a board can read that project whatever space is active.
+too: `queued`, `working`, `review`, or `done`. A run also carries `project`, the absolute project folder that owns it,
+so a board can read that project whatever space is active.
 
 `usage` is always present on the run. On a phase, lane, or role it is omitted when every field is zero. It carries
 `duration_seconds` of active time, `cost_usd`, `has_cost`, and `input_tokens`, `output_tokens`, and `cache_read_tokens`.
