@@ -619,10 +619,10 @@ command.
 
 ### Landing when a run ends
 
-`implement.final.land` decides what happens after an approved run ends. `ask`, the default, prompts on a terminal with
-`Land <branch>? [m]erge / [c]heckout / [l]ater`; `l`, an empty answer, or EOF leaves the work for later. Without a
-terminal it never prompts. `merge` and `checkout` land the branch the same way `commit --merge` and `commit --checkout`
-do. `none`, and choosing `later`, print the `commit` command instead:
+`implement.final.land` decides what happens after an approved run ends. `ask`, the default, opens the landing screen on
+a terminal. Without a terminal it never prompts: it leaves the work on its branch and prints the `commit` command.
+`merge` and `checkout` land the branch the same way `commit --merge` and `commit --checkout` do, and land without the
+screen when nothing blocks them. `none`, and choosing to keep the branch, print the `commit` command instead:
 
 ```toml
 [implement.final]
@@ -634,11 +634,71 @@ person. A run under `implement.commit = "unsigned"` or `"sign"` already has real
 the replay and only merges or checks out. A checkpoint run replays its checkpoints first, after the summary is folded
 into the last one.
 
-Landing also protects the main checkout. When the main tree has an untracked change folder the branch adds, or a
-modified tracked file the branch changes, landing compares each file's hash with the run's start copy and the branch's
-blob. A match is moved to `.good-vibes/runs/<id>/main-backup/` before the merge. Any other file stops the landing and
-names the files, so a person's edits are never lost. A merge that conflicts aborts and leaves the main tree clean; the
-error names the conflicted files and suggests `commit --checkout`.
+#### Replay before the choice
+
+For a checkpoint run, the replay runs before the landing screen opens. The run worktree is removed and `run.Branch`
+holds real commits even
+when the person keeps the branch for later or cancels the screen, so no linked worktree keeps the branch locked. The
+replay prints `committed <branch> at <hash> (N task commit(s), unsigned)`.
+
+#### The landing screen
+
+The screen names the change, the run id, the branch, and the current checkout, then the branch's commit count and
+active grouping. A preflight line says what the landing will do before it touches anything:
+
+- `✓ Ready to fast-forward into <current>`, or `✓ Ready to merge into <current>` when the branch has diverged.
+- `ℹ N matching change file(s) will be backed up to .good-vibes/runs/<id>/main-backup/`.
+- `⚠ N file(s) in <current> have local edits that overlap with <branch>`, with the paths listed.
+- `ℹ N unrelated dirty file(s) will be left alone`.
+
+`↑`/`↓` move and `enter` chooses, and each option has a hotkey:
+
+| Key | Action |
+|---|---|
+| `m` | Merge `<branch>` into `<current>` and stay on `<current>` |
+| `c` | Switch to `<branch>`, making it the main checkout |
+| `b` / `esc` | Keep the work on `<branch>` without switching and print the `commit` command |
+| `p` | Cycle commit grouping `task` → `phase` → `squash` and replay the branch |
+
+`p` re-runs the replay with the new grouping, saves it on the run, and updates the commit count in the header. It is
+off for a real-commit run, because a replay would rewrite the commits the run already signed or wrote. A finished
+landing prints what happened (`merged <branch> into <current>` or `checked out <branch>`) and the next command,
+`good-vibes close <slug>`.
+
+#### Recovery view
+
+If a merge or a switch would overwrite a person's edits, or a three-way merge conflicts, the screen shows each blocking
+file and why it blocks instead of exiting. Each recovery action retries the landing; a second blocker reopens the view.
+A person can also fix the tree in another shell and press `r`.
+
+| Key | Action |
+|---|---|
+| `o` | Back up stale files in `changes/<slug>/` to `main-backup` and retry |
+| `s` | Stash the conflicting local files, land the branch, and pop the stash |
+| `c` | Switch to `<branch>` instead, after a merge conflict |
+| `r` | Re-check the working tree and clear the pending choices, when a stale or conflicting file blocks |
+| `b` / `esc` | Keep the branch and leave the main tree untouched |
+
+A failed stash pop does not undo the landing: the warning says the stash entry stays in `git stash list` for a later
+manual `git stash pop`. Declining the stale-change overwrite stops the landing instead of falling back to a stash, so
+those edits stay in place.
+
+#### What landing protects
+
+Landing also protects the main checkout, for both `merge` and `checkout`. When the main tree has an untracked change
+folder the branch adds, or a modified tracked file the branch changes, landing compares each file's hash with the run's
+start copy and the branch's blob:
+
+- A file that matches either one is the run's own copy. Landing moves it to `.good-vibes/runs/<id>/main-backup/` and
+  restores a tracked path to HEAD before merging or checking out.
+- A changed file inside `changes/<slug>/` that matches neither is a stale change file. Landing backs it up and
+  overwrites it only after the overwrite choice.
+- A conflicting edit outside the change folder is never touched without the stash choice.
+- Dirty files the branch does not touch are counted and left alone.
+
+A merge that conflicts aborts and leaves the main tree clean; the recovery view offers the switch to `<branch>`
+instead. A landing without a terminal stops, names the blocking files, and suggests landing on a terminal to back up
+or stash them. A non-interactive merge conflict names the files and suggests `commit --checkout`.
 
 `good-vibes done` finishes the cleanup when the change closes: it removes any leftover run worktree and lane worktrees,
 deletes their `<slug>-p<n>` branches, deletes the `refs/good-vibes/<slug>/*` checkpoint refs, and deletes the local

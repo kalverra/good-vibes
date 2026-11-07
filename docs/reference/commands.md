@@ -4,7 +4,7 @@ title: Commands
 type: reference
 summary: Every good-vibes command, its flags, and what it writes.
 tags: [cli]
-sources: ["internal/cli/*.go", "cmd/good-vibes/main.go"]
+sources: ["internal/cli/*.go", "internal/tui/*.go", "cmd/good-vibes/main.go"]
 last_verified: 2026-11-07
 ---
 
@@ -302,7 +302,43 @@ that has not passed. The refusal prints the `good-vibes implement <slug> --run <
 Committing also removes the finished run's worktree first, so the branch is no longer locked to that folder. The command
 refuses when the worktree holds edits the last checkpoint does not, so manual work is never discarded. `--merge` then
 merges the branch into the current checkout, fast-forwarding when it can, and `--checkout` switches the checkout to the
-branch instead. The two flags are mutually exclusive.
+branch instead. The two flags are mutually exclusive. On a terminal a clean tree lands directly; a local edit or merge
+conflict opens the recovery view described below.
+
+### Landing screen
+
+On a terminal, `implement` opens this screen after an approved run when `implement.final.land = "ask"`.
+`commit --merge|--checkout` and a configured `merge` or `checkout` use it only when something blocks the landing, so a
+clean tree lands without a stop. The screen shows the branch, the current checkout, the commit count and grouping, and a preflight line for what
+the landing will do: fast-forward or merge, which matching change files it will back up to
+`.good-vibes/runs/<id>/main-backup/`, which local edits overlap with the branch, and how many unrelated dirty files it
+leaves alone.
+
+| Key | What it does |
+|---|---|
+| `m` | Merges the branch into the current checkout and stays on it |
+| `c` | Switches the main checkout to the branch |
+| `b` / `esc` | Keeps the work on the branch and prints the `commit` command |
+| `p` | Cycles `task` → `phase` → `squash` and replays the branch |
+| `↑` / `↓`, `enter` | Moves and chooses |
+
+`p` is off for a run that already wrote real commits, because a replay would rewrite them. Keeping the branch leaves
+the main checkout untouched; the replay already happened, so the branch holds the commits.
+
+When a file blocks the landing, the same screen lists each file and why it blocks, with recovery keys:
+
+| Key | What it does |
+|---|---|
+| `o` | Backs up stale files in `changes/<slug>/` to `main-backup` and retries |
+| `s` | Stashes the conflicting local files, lands the branch, and pops the stash |
+| `c` | Switches to the branch instead, after a merge conflict |
+| `r` | Re-checks the working tree after a manual fix |
+| `b` / `esc` | Keeps the branch and leaves the tree alone |
+
+Both merge and checkout back up the run's own start copy of the change folder first, so an untracked
+`changes/<slug>/` copy does not block the landing. A stash pop that conflicts leaves the stash entry in
+`git stash list` and reports it; the landing is not undone. Without a terminal, `commit` never opens the screen: a
+clean tree lands, and blocking files stop the landing and are named.
 
 ## Docs
 

@@ -225,5 +225,5 @@ Effort: medium (models the landing and in-place recovery state machine in Bubble
 - [x] Add `tui.Land` in `internal/tui/land.go` (and `App.Land` hook for tests) with preflight status, live commit
       grouping toggle (`task` / `phase` / `squash`), `Merge` / `Switch to branch` / `Keep on branch` actions, and the
       in-place recovery view for dirty trees and merge conflicts, with TUI and CLI tests.
-- [ ] Docs: update `docs/concepts/orchestrated-runs.md` and `docs/reference/commands.md` to document the interactive
+- [x] Docs: update `docs/concepts/orchestrated-runs.md` and `docs/reference/commands.md` to document the interactive
       landing screen, branch/merge options, commit-grouping toggle, and dirty-tree recovery flow.

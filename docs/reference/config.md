@@ -318,10 +318,13 @@ and the gate stage. A resume keeps them even when config changed, continues at t
 issues, and gets a fresh fix budget without repeating the last handoff or a phase. See
 [orchestrated runs](../concepts/orchestrated-runs.md#final-gate).
 
-`final.land` applies after an approved run ends. `ask` prompts on a terminal with `[m]erge`, `[c]heckout`, or `[l]ater`;
-without a terminal, or on `later`, it prints the `commit` command. `merge` and `checkout` land the branch directly, and
-`none` prints the command. A stopped run never lands automatically. A run under `implement.commit = "unsigned"` or
-`"sign"` already has real commits on its branch, so landing skips the replay; a checkpoint run replays first.
+`final.land` applies after an approved run ends. `ask` opens the landing screen on a terminal, where a person can merge,
+switch to the branch, keep it for later, or cycle the commit grouping. Without a terminal, or when the branch is kept,
+it prints the `commit` command. On a terminal, `merge` and `checkout` land the branch directly on a clean tree and open
+the recovery view when a local edit or merge conflict blocks them; `none` prints the command. A stopped run never lands
+automatically. A run under `implement.commit = "unsigned"` or `"sign"` already has real commits on its branch, so
+landing skips the replay; a checkpoint run replays first. See
+[landing when a run ends](../concepts/orchestrated-runs.md#landing-when-a-run-ends).
 
 ### Reviewer standards and prompts
 
