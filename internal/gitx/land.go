@@ -9,6 +9,21 @@ import (
 	"strings"
 )
 
+// BlockerKind classifies why a dirty main-tree file blocks landing.
+type BlockerKind string
+
+const (
+	// BlockerSafe matches the run's start copy or the branch blob and can be
+	// moved to main-backup automatically.
+	BlockerSafe BlockerKind = "safe"
+	// BlockerStaleChange is a dirty file inside changes/<slug>/ whose hash
+	// differs from both the start copy and the branch.
+	BlockerStaleChange BlockerKind = "stale-change"
+	// BlockerDirtyFile is any other modified or untracked file in the main
+	// tree that the branch also touches.
+	BlockerDirtyFile BlockerKind = "dirty-file"
+)
+
 // LandBlocker is one main-tree file the merge would overwrite.
 type LandBlocker struct {
 	// Path is repo-relative, in slash form.
@@ -17,6 +32,137 @@ type LandBlocker struct {
 	Hash string
 	// Untracked reports a file git does not track yet.
 	Untracked bool
+	// Kind is why the file blocks landing. InspectLanding sets it; LandBlockers
+	// leaves it empty because it does not compare against a start copy.
+	Kind BlockerKind
+}
+
+// LandPreflight summarizes how branch will land into the main checkout.
+type LandPreflight struct {
+	CurrentBranch  string
+	Branch         string
+	FastForward    bool
+	SafeBackups    []LandBlocker
+	StaleChange    []LandBlocker
+	DirtyConflicts []LandBlocker
+	UnrelatedDirty int
+}
+
+// InspectLanding reports how branch would land without touching the working
+// tree. Files the branch touches are classified by whether moving them aside is
+// safe, whether they are a person's edit in the change folder, or whether they
+// are a conflicting edit to code. Dirty files the branch does not touch are
+// counted but never moved, because git leaves them alone.
+func (r *Repo) InspectLanding(
+	branch, changePrefix string,
+	startCopy map[string]string,
+) (LandPreflight, error) {
+	if strings.TrimSpace(branch) == "" {
+		return LandPreflight{}, errors.New("inspect landing needs a branch")
+	}
+	if !r.IsRepo() {
+		return LandPreflight{}, fmt.Errorf("not a git repository: %s", r.Dir)
+	}
+	current, err := r.CurrentBranch()
+	if err != nil {
+		return LandPreflight{}, err
+	}
+	fastForward, err := r.IsAncestor("HEAD", branch)
+	if err != nil {
+		return LandPreflight{}, err
+	}
+	blockers, err := r.LandBlockers(branch)
+	if err != nil {
+		return LandPreflight{}, err
+	}
+	changed, err := r.pathsBetween("HEAD..." + branch)
+	if err != nil {
+		return LandPreflight{}, err
+	}
+	dirty, err := r.dirtyPaths()
+	if err != nil {
+		return LandPreflight{}, err
+	}
+	changedSet := make(map[string]bool, len(changed))
+	for _, path := range changed {
+		changedSet[path] = true
+	}
+
+	preflight := LandPreflight{
+		CurrentBranch: current,
+		Branch:        branch,
+		FastForward:   fastForward,
+	}
+	for _, blocker := range blockers {
+		switch {
+		case matchesStartCopy(r, branch, startCopy, blocker):
+			blocker.Kind = BlockerSafe
+			preflight.SafeBackups = append(preflight.SafeBackups, blocker)
+		case underPrefix(blocker.Path, changePrefix):
+			blocker.Kind = BlockerStaleChange
+			preflight.StaleChange = append(preflight.StaleChange, blocker)
+		default:
+			blocker.Kind = BlockerDirtyFile
+			preflight.DirtyConflicts = append(preflight.DirtyConflicts, blocker)
+		}
+	}
+	for path := range dirty {
+		if !changedSet[path] {
+			preflight.UnrelatedDirty++
+		}
+	}
+	return preflight, nil
+}
+
+// matchesStartCopy reports whether a blocker is the run's own copy: its hash
+// equals the start-copy hash or the blob the branch brings.
+func matchesStartCopy(
+	repo *Repo,
+	branch string,
+	startCopy map[string]string,
+	blocker LandBlocker,
+) bool {
+	if copied, ok := startCopy[blocker.Path]; ok && copied == blocker.Hash {
+		return true
+	}
+	hash, ok, err := repo.BlobAt(branch, blocker.Path)
+	return err == nil && ok && hash == blocker.Hash
+}
+
+// underPrefix reports whether path sits inside prefix, which may or may not
+// carry a trailing slash. An empty prefix matches nothing, so a caller without
+// a change folder treats every blocker as a code conflict.
+func underPrefix(path, prefix string) bool {
+	prefix = strings.TrimSuffix(prefix, "/")
+	if prefix == "" {
+		return false
+	}
+	return path == prefix || strings.HasPrefix(path, prefix+"/")
+}
+
+// StashPaths stashes the given repo-relative paths, including untracked files,
+// under message. It leaves paths outside the list alone. Landing uses it to set
+// aside a person's edits that conflict with the branch and restore them after.
+func (r *Repo) StashPaths(message string, paths []string) error {
+	if len(paths) == 0 {
+		return nil
+	}
+	args := []string{"stash", "push", "--include-untracked", "-m", message, "--"}
+	args = append(args, paths...)
+	if _, err := r.run(args...); err != nil {
+		return fmt.Errorf("stash %d file(s): %w", len(paths), err)
+	}
+	return nil
+}
+
+// StashPop restores the most recent stash entry. A conflict leaves the entry in
+// the stash list and returns an error, so the caller can report that the work is
+// safe rather than lost.
+func (r *Repo) StashPop() error {
+	if _, err := r.run("stash", "pop"); err != nil {
+		return fmt.Errorf("stash pop: %w", err)
+	}
+	return nil
 }
 
 // LandBlockers lists main-tree files that would stop merging branch: untracked

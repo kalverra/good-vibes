@@ -22,10 +22,10 @@ const (
 	landCheckout = config.LandCheckout
 )
 
-// land brings a run's branch into the main checkout. A merge first moves the
-// run's own start copy of the change folder out of the way, then merges. It
-// refuses before the merge when a main-tree file does not match the start copy
-// or the branch, so a person's edits are never lost.
+// land brings a run's branch into the main checkout. A merge or checkout first
+// moves the run's own start copy of the change folder out of the way, then
+// lands. It refuses before touching the branch when a main-tree file does not
+// match the start copy or the branch, so a person's edits are never lost.
 func (c *command) land(dir string, run *orchestrate.Run, mode string) error {
 	if run == nil {
 		return errors.New("land: no run")
@@ -38,10 +38,15 @@ func (c *command) land(dir string, run *orchestrate.Run, mode string) error {
 		return fmt.Errorf("not a git repository: %s", dir)
 	}
 	switch mode {
+	case landMerge, landCheckout:
+	default:
+		return fmt.Errorf("unknown landing mode %q", mode)
+	}
+	if err := c.backupMainTreeCopy(dir, repo, run); err != nil {
+		return err
+	}
+	switch mode {
 	case landMerge:
-		if err := c.backupMainTreeCopy(dir, repo, run); err != nil {
-			return err
-		}
 		conflicts, err := repo.MergeBranch(run.Branch)
 		if len(conflicts) > 0 {
 			return fmt.Errorf(
@@ -65,8 +70,6 @@ func (c *command) land(dir string, run *orchestrate.Run, mode string) error {
 			return err
 		}
 		writef(c.app.Stdout, "checked out %s\n", run.Branch)
-	default:
-		return fmt.Errorf("unknown landing mode %q", mode)
 	}
 	return nil
 }
@@ -144,11 +147,16 @@ func (c *command) applyLand(dir string, cfg config.Config, run *orchestrate.Run,
 	if run == nil || run.Status != orchestrate.Done {
 		return nil
 	}
+	// Replay before asking, so the branch holds real commits and no linked
+	// worktree keeps it locked even when the person keeps it for later.
+	if err := c.replayForLanding(dir, cfg, run); err != nil {
+		return err
+	}
 	switch mode := landMode(cfg, run); mode {
 	case config.LandMerge:
-		return c.landDoneRun(dir, cfg, run, landMerge)
+		return c.land(dir, run, landMerge)
 	case config.LandCheckout:
-		return c.landDoneRun(dir, cfg, run, landCheckout)
+		return c.land(dir, run, landCheckout)
 	case config.LandAsk:
 		if !interactive {
 			c.printLandCommand(run.Slug)
@@ -160,9 +168,9 @@ func (c *command) applyLand(dir string, cfg config.Config, run *orchestrate.Run,
 		}
 		switch choice {
 		case "m":
-			return c.landDoneRun(dir, cfg, run, landMerge)
+			return c.land(dir, run, landMerge)
 		case "c":
-			return c.landDoneRun(dir, cfg, run, landCheckout)
+			return c.land(dir, run, landCheckout)
 		default:
 			c.printLandCommand(run.Slug)
 			return nil
@@ -180,20 +188,6 @@ func (c *command) applyLand(dir string, cfg config.Config, run *orchestrate.Run,
 			mode,
 		)
 	}
-}
-
-// landDoneRun writes the branch if the run kept checkpoints instead of real
-// commits, then merges or checks it out.
-func (c *command) landDoneRun(
-	dir string,
-	cfg config.Config,
-	run *orchestrate.Run,
-	mode string,
-) error {
-	if err := c.replayForLanding(dir, cfg, run); err != nil {
-		return err
-	}
-	return c.land(dir, run, mode)
 }
 
 // replayForLanding writes the run branch from its checkpoints. A run that

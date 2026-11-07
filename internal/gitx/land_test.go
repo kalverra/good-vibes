@@ -114,6 +114,86 @@ func TestLandBlockersCleanTree(t *testing.T) {
 	assert.Empty(t, blockers)
 }
 
+func TestInspectLandingClassifiesDirtyFiles(t *testing.T) {
+	t.Parallel()
+	root, dir := newWorktreeRepo(t)
+	repo := gitx.New(root)
+	_, err := repo.EnsureWorktree(dir, "feature", "")
+	require.NoError(t, err)
+
+	write(t, filepath.Join(dir, "changes", "x", "proposal.md"), "proposal\n")
+	write(t, filepath.Join(dir, "changes", "x", "design.md"), "design\n")
+	write(t, filepath.Join(dir, "base.txt"), "branch\n")
+	write(t, filepath.Join(dir, "code.txt"), "branch\n")
+	git(t, dir, "add", "-A")
+	git(t, dir, "commit", "-q", "-m", "feature")
+	require.NoError(t, repo.RemoveWorktree(dir))
+
+	// The main tree keeps the run's start copy of proposal.md, edits design.md,
+	// matches the branch on base.txt, and has its own code.txt and extra file.
+	write(t, filepath.Join(root, "changes", "x", "proposal.md"), "proposal\n")
+	write(t, filepath.Join(root, "changes", "x", "design.md"), "edited\n")
+	write(t, filepath.Join(root, "base.txt"), "branch\n")
+	write(t, filepath.Join(root, "code.txt"), "local\n")
+	write(t, filepath.Join(root, "unrelated.txt"), "local\n")
+
+	startCopy := map[string]string{
+		"changes/x/proposal.md": gitOutput(t, root, "hash-object", "changes/x/proposal.md"),
+	}
+	pre, err := repo.InspectLanding("feature", "changes/x", startCopy)
+	require.NoError(t, err)
+
+	current, err := repo.CurrentBranch()
+	require.NoError(t, err)
+	assert.Equal(t, current, pre.CurrentBranch)
+	assert.Equal(t, "feature", pre.Branch)
+	assert.True(t, pre.FastForward)
+	assert.Equal(t, []string{"base.txt", "changes/x/proposal.md"}, blockerPaths(pre.SafeBackups))
+	assert.Equal(t, []string{"changes/x/design.md"}, blockerPaths(pre.StaleChange))
+	assert.Equal(t, []string{"code.txt"}, blockerPaths(pre.DirtyConflicts))
+	assert.Equal(t, 1, pre.UnrelatedDirty)
+	assert.Equal(t, gitx.BlockerSafe, pre.SafeBackups[0].Kind)
+	assert.Equal(t, gitx.BlockerStaleChange, pre.StaleChange[0].Kind)
+	assert.Equal(t, gitx.BlockerDirtyFile, pre.DirtyConflicts[0].Kind)
+
+	_, err = repo.InspectLanding("", "changes/x", nil)
+	require.Error(t, err)
+}
+
+func TestStashPathsAndPop(t *testing.T) {
+	t.Parallel()
+	dir := newRepo(t)
+	write(t, filepath.Join(dir, "tracked.txt"), "base\n")
+	commitAll(t, dir, "2026-10-01T12:00:00Z", "base")
+	write(t, filepath.Join(dir, "tracked.txt"), "local\n")
+	write(t, filepath.Join(dir, "new.txt"), "untracked\n")
+	write(t, filepath.Join(dir, "keep.txt"), "keep local\n")
+	repo := gitx.New(dir)
+
+	require.NoError(t, repo.StashPaths("land test", []string{"tracked.txt", "new.txt"}))
+
+	assert.Equal(t, "base\n", readFile(t, filepath.Join(dir, "tracked.txt")))
+	assert.NoFileExists(t, filepath.Join(dir, "new.txt"))
+	assert.Equal(t, "keep local\n", readFile(t, filepath.Join(dir, "keep.txt")),
+		"paths outside the list stay in the working tree")
+
+	require.NoError(t, repo.StashPop())
+
+	assert.Equal(t, "local\n", readFile(t, filepath.Join(dir, "tracked.txt")))
+	assert.Equal(t, "untracked\n", readFile(t, filepath.Join(dir, "new.txt")))
+
+	require.NoError(t, repo.StashPaths("no paths", nil))
+}
+
+// blockerPaths lists the paths in blockers, in order.
+func blockerPaths(blockers []gitx.LandBlocker) []string {
+	paths := make([]string, 0, len(blockers))
+	for _, blocker := range blockers {
+		paths = append(paths, blocker.Path)
+	}
+	return paths
+}
+
 func TestMergeBranchConflictAborts(t *testing.T) {
 	t.Parallel()
 	root, dir := newWorktreeRepo(t)

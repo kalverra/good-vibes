@@ -71,10 +71,35 @@ func TestApplyLandAskWithoutTerminalPrintsCommand(t *testing.T) {
 	)
 	require.NoError(t, err)
 
+	assert.Contains(t, out.String(), "committed gv/rate-limit-api")
 	assert.Contains(t, out.String(), "land: good-vibes commit rate-limit-api --merge")
 	assert.NotContains(t, out.String(), "merged")
 	assert.NoFileExists(t, h.path("one.txt"))
-	assert.DirExists(t, run.Worktree)
+	assert.NoDirExists(t, run.Worktree, "replay removes the worktree before the choice")
+}
+
+func TestApplyLandKeepReplaysAndUnlocksBranch(t *testing.T) {
+	t.Parallel()
+	h := newHarness(t)
+	base, run := checkpointedRun(t, h)
+	run.Status = orchestrate.Done
+	require.NoError(t, orchestrate.NewStore(h.dir).Save(run))
+	var out bytes.Buffer
+
+	err := cli.LandForTest(
+		h.dir, landTestConfig(config.LandAsk), run, true, strings.NewReader("l\n"), &out, &out,
+	)
+	require.NoError(t, err)
+
+	assert.Contains(t, out.String(), "committed gv/rate-limit-api")
+	assert.Contains(t, out.String(), "land: good-vibes commit rate-limit-api --merge")
+	assert.NoDirExists(t, run.Worktree, "the run worktree no longer locks the branch")
+	assert.Equal(
+		t,
+		"Add two\nAdd one",
+		gitIn(t, h.dir, "log", "--format=%s", base+"..gv/rate-limit-api"),
+		"keeping the branch still leaves its commits",
+	)
 }
 
 func TestApplyLandSkipsReplayForRealCommitRun(t *testing.T) {

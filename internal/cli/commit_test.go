@@ -318,6 +318,30 @@ func TestCommitMergeAbortsConflictingMainBranch(t *testing.T) {
 	assert.NoDirExists(t, run.Worktree)
 }
 
+func TestCommitCheckoutMovesMatchingUntrackedChangeFolder(t *testing.T) {
+	t.Parallel()
+	h := newHarness(t)
+	run := untrackedChangeRun(t, h)
+
+	out := h.mustRun("commit", "rate-limit-api", "--checkout")
+
+	assert.Contains(t, out, "moved 2 main-tree file(s) to")
+	assert.Contains(t, out, "main-backup")
+	assert.Contains(t, out, "checked out rate-limit-api")
+	assert.Equal(t, run.Branch, gitIn(t, h.dir, "rev-parse", "--abbrev-ref", "HEAD"))
+	backup := filepath.Join(
+		h.dir, ".good-vibes", "runs", run.ID, "main-backup", "changes", "rate-limit-api",
+	)
+	assert.Equal(t, landingProposal, readTestFile(t, filepath.Join(backup, "proposal.md")))
+	assert.Equal(t, landingDesign, readTestFile(t, filepath.Join(backup, "design.md")))
+	assert.Contains(
+		t,
+		readTestFile(t, h.path("changes", "rate-limit-api", "design.md")),
+		"- [x] First task",
+		"the branch copy lands in the main tree",
+	)
+}
+
 func TestCommitCheckoutLandsBranch(t *testing.T) {
 	t.Parallel()
 	h := newHarness(t)

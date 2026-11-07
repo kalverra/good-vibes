@@ -209,7 +209,7 @@ across `gitx`, `tui`, and `cli`)
 Effort: medium (git index, worktree removal, backup, and stash semantics must preserve user edits across every failure
 mode)
 
-- [ ] Add `InspectLanding`, `BlockerKind`, and stash helpers in `internal/gitx/land.go`, run `replayForLanding` before
+- [x] Add `InspectLanding`, `BlockerKind`, and stash helpers in `internal/gitx/land.go`, run `replayForLanding` before
       the landing prompt in `internal/cli/land.go` so `run.Branch` is always committed and unlocked, and run
       `backupMainTreeCopy` on both `merge` and `checkout` (including in `good-vibes commit`).
 - [ ] Add recovery actions in `internal/cli/land.go` for overwriting stale `changes/<slug>/` files (with backup to
