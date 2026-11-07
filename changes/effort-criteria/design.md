@@ -100,5 +100,5 @@ Effort: easy (updates skill text, template comments, goldens, and docs within ex
       `internal/templates/testdata/golden/`, and `.agents/skills/{propose,design}/SKILL.md` to define `easy`, `medium`,
       and `hard` by agent reasoning depth and context breadth rather than time or code volume, and verify with
       `go test ./internal/templates/...`.
-- [ ] Docs: update `docs/concepts/change-lifecycle.md` and `docs/concepts/orchestrated-runs.md` to document the effort
+- [x] Docs: update `docs/concepts/change-lifecycle.md` and `docs/concepts/orchestrated-runs.md` to document the effort
       rubric and replace volume-based rating examples with reasoning-and-context examples.
