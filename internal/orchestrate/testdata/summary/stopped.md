@@ -13,7 +13,7 @@ generated: 2026-10-28T13:00:00Z
 - Branch: rate-limit-api
 - Stop reason: max rounds (2) reached in the final gate
 - Final verdict: no final review
-- Open blockers:
+- Open issues:
   - phase 2 bypasses the seam
   - docs contradict each other
 
@@ -64,16 +64,6 @@ _No handoff was written for this phase._
 
 - Rounds used: 2; verify failures: 0
 - Final verify: failed
-- Open blockers:
+- Open issues:
   - phase 2 bypasses the seam
   - docs contradict each other
-
-## Open nits
-
-### phase 2 review
-
-- tighten the seam
-
-### phase 2, task 3
-
-- drop the stale comment

@@ -48,7 +48,6 @@ func (r *runner) finishConflictIntegration(
 	); err != nil {
 		return err
 	}
-	r.run.Nits = append(r.run.Nits, saved.Nits...)
 	r.run.Group.Landed = index + 1
 	if err := r.clearIntegrationProblem(); err != nil {
 		return err
@@ -301,8 +300,8 @@ func (r *runner) integrateGroup(
 				return Usage{}, err
 			}
 		}
-		if len(blockers(verdicts)) > 0 {
-			l.r.report("%d integration blocker(s); sending it back", len(blockers(verdicts)))
+		if len(issues(verdicts)) > 0 {
+			l.r.report("%d integration issue(s); sending it back", len(issues(verdicts)))
 			l.clearTask()
 			l.failAttempt(label, verification, verdicts, false)
 			r.run.Group.nextReviewRound()
@@ -319,7 +318,7 @@ func (r *runner) integrateGroup(
 		}
 		l.observe(EventApproved, func(event *Event) {
 			event.Detail = fmt.Sprintf("integration round %d", round)
-			event.Blockers = 0
+			event.Issues = 0
 		})
 		return totals, nil
 	}

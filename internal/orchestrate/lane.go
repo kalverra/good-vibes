@@ -82,8 +82,8 @@ func (l *lane) laneNumber() int {
 	return l.scope.number
 }
 
-// cur is the lane's position, sessions, checkpoints, and nits. The progress
-// store reads the run record each time, so a replaced record is never stale.
+// cur is the lane's position, sessions, and checkpoints. The progress store
+// reads the run record each time, so a replaced record is never stale.
 func (l *lane) cur() *Cursor {
 	return l.store.cursor()
 }
@@ -477,7 +477,7 @@ func (l *lane) task(
 	// writes the checkpoint.
 	if task.IsDocsNone() {
 		l.r.report("task %d: %s (skipped: no docs needed)", global, task.Text)
-		if err := l.approve(task, phase, global, nil); err != nil {
+		if err := l.approve(task, phase, global); err != nil {
 			return err
 		}
 		return nil
@@ -546,8 +546,8 @@ func (l *lane) task(
 				return err
 			}
 		}
-		if len(blockers(verdicts)) > 0 {
-			l.r.report("%d blocker(s); sending the task back", len(blockers(verdicts)))
+		if len(issues(verdicts)) > 0 {
+			l.r.report("%d issue(s); sending the task back", len(issues(verdicts)))
 			l.failAttempt(fmt.Sprintf("task %d", global), verification, verdicts, false)
 			l.cur().nextReviewRound()
 			if err := l.save(); err != nil {
@@ -556,7 +556,7 @@ func (l *lane) task(
 			continue
 		}
 
-		if err := l.approve(task, phase, global, verdicts); err != nil {
+		if err := l.approve(task, phase, global); err != nil {
 			return err
 		}
 		return nil
@@ -633,19 +633,15 @@ func (l *lane) failAttempt(label string, verification gate.Result, verdicts []Ve
 	l.observe(EventFeedback, func(event *Event) {
 		event.Detail = label
 		event.Verify = l.cur().Verify
-		event.Blockers = len(blockers(verdicts))
-		for _, verdict := range verdicts {
-			event.Nits += len(verdict.Nits)
-		}
+		event.Issues = len(issues(verdicts))
 	})
 }
 
-// approve ticks the task, saves a checkpoint, and records nits.
+// approve ticks the task, saves a checkpoint, and records the review.
 func (l *lane) approve(
 	task change.Task,
 	phase change.Phase,
 	global int,
-	verdicts []Verdict,
 ) error {
 	design, _, err := l.readDesign()
 	if err != nil {
@@ -682,11 +678,6 @@ func (l *lane) approve(
 		Usage:     usage,
 		At:        l.r.opts.Now().UTC().Format(time.RFC3339),
 	})
-	for _, verdict := range verdicts {
-		for _, nit := range verdict.Nits {
-			l.cur().Nits = append(l.cur().Nits, fmt.Sprintf("phase %d, task %d: %s", phase.Number, global, nit))
-		}
-	}
 	l.clearTaskReviewerSessions()
 	// Worker sessions are task-scoped: fix rounds share one, and the next task
 	// starts fresh so earlier tool output does not pile up in its context.
@@ -702,10 +693,7 @@ func (l *lane) approve(
 	l.r.report("approved task %d: %s (%s)", global, task.Text, snapshot.Ref)
 	l.observe(EventApproved, func(event *Event) {
 		event.Detail = snapshot.Ref
-		event.Blockers = 0
-		for _, verdict := range verdicts {
-			event.Nits += len(verdict.Nits)
-		}
+		event.Issues = 0
 	})
 	return nil
 }
@@ -741,7 +729,7 @@ func (l *lane) reviewPhase(ctx context.Context, phase change.Phase) error {
 			return err
 		}
 		// A saved PhaseReview means the last phase review blocked and its fix
-		// turn is the next step. A fresh phase review sets it only on blockers.
+		// turn is the next step. A fresh phase review sets it only on issues.
 		if l.cur().PhaseReview {
 			l.r.report("phase %d fix, round %d: %s", phase.Number, l.cur().Round, phase.Name)
 			l.progress()
@@ -772,12 +760,11 @@ func (l *lane) reviewPhase(ctx context.Context, phase change.Phase) error {
 		if err != nil {
 			return err
 		}
-		if len(blockers(verdicts)) == 0 {
-			l.recordPhaseNits(phase, verdicts)
+		if len(issues(verdicts)) == 0 {
 			l.r.report("phase %d review approved", phase.Number)
 			return nil
 		}
-		l.r.report("%d phase blocker(s); starting a fix round", len(blockers(verdicts)))
+		l.r.report("%d phase issue(s); starting a fix round", len(issues(verdicts)))
 		l.failAttempt(phaseReviewLabel(phase), l.lastVerify, verdicts, false)
 		l.cur().PhaseReview = true
 		l.cur().nextReviewRound()
@@ -869,15 +856,6 @@ func (l *lane) checkpointPhaseFix(phase change.Phase) error {
 		At:        l.r.opts.Now().UTC().Format(time.RFC3339),
 	})
 	return l.store.commit()
-}
-
-// recordPhaseNits keeps the final phase review's non-blocking notes.
-func (l *lane) recordPhaseNits(phase change.Phase, verdicts []Verdict) {
-	for _, verdict := range verdicts {
-		for _, nit := range verdict.Nits {
-			l.cur().Nits = append(l.cur().Nits, fmt.Sprintf("phase %d review: %s", phase.Number, nit))
-		}
-	}
 }
 
 // shouldReviewHandoff reports whether a phase boundary spends reviewer turns.
@@ -983,11 +961,6 @@ func (l *lane) endPhase(ctx context.Context, phase change.Phase) error {
 				return err
 			}
 		}
-		for _, verdict := range verdicts {
-			for _, nit := range verdict.Nits {
-				l.cur().Nits = append(l.cur().Nits, fmt.Sprintf("phase %d handoff: %s", phase.Number, nit))
-			}
-		}
 	}
 	if err := l.checkpointHandoff(phase, handoffUsage); err != nil {
 		return err
@@ -1077,12 +1050,6 @@ func (l *lane) runLog(phase change.Phase) string {
 	fmt.Fprintf(&b, "- Verify: %s\n", verifyLine)
 	fmt.Fprintf(&b, "- Rounds used: %d of %d; verify failures: %d\n",
 		l.cur().Round, l.lineup().MaxRounds, l.cur().VerifyTotal)
-	if len(l.cur().Nits) > 0 {
-		b.WriteString("- Nits:\n")
-		for _, nit := range l.cur().Nits {
-			fmt.Fprintf(&b, "  - %s\n", nit)
-		}
-	}
 	return b.String()
 }
 
@@ -1483,7 +1450,7 @@ func (l *lane) changedSince(base string) []string {
 }
 
 // lastGateFailed reports whether the last recorded gate run failed. A review
-// blocker leaves the cursor as "passed", so only gate failures add the re-run
+// issue leaves the cursor as "passed", so only gate failures add the re-run
 // rule.
 func (l *lane) lastGateFailed() bool {
 	return strings.HasPrefix(l.cur().Verify, "failed")
@@ -1811,8 +1778,7 @@ func (l *lane) runReviewers(ctx context.Context, turns []reviewerTurn) ([]Verdic
 			event.Agent = i + 1
 			event.AgentRole = role
 			event.State = state
-			event.Blockers = len(verdict.Blockers)
-			event.Nits = len(verdict.Nits)
+			event.Issues = len(verdict.Issues)
 		})
 		if outcome.session != "" {
 			l.cur().Sessions[turns[i].sessionKey] = outcome.session

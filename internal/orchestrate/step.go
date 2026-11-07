@@ -6,7 +6,7 @@ package orchestrate
 const (
 	// StepTask is a worker turn for one task, including a gate-fix retry.
 	StepTask = "task"
-	// StepPhaseFix is a worker turn that fixes a phase review's blockers.
+	// StepPhaseFix is a worker turn that fixes a phase review's issues.
 	StepPhaseFix = "phase-fix"
 	// StepIntegrate is a worker turn that resolves a group's merge or verify
 	// problem.

@@ -5,4 +5,10 @@ reviewer: opencode
 
 # Review
 
-- nit: name the store after its table
+## Intent
+
+The store is ready.
+
+## Good
+
+- Names the store after its table.

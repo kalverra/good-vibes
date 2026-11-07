@@ -34,7 +34,6 @@ func BuildSummary(run *Run, todo *change.Todo, handoffs map[int]string) string {
 	writeSummaryTotals(&b, run, todo)
 	writeSummaryPhases(&b, run, todo, handoffs)
 	writeSummaryGate(&b, run)
-	writeSummaryNits(&b, run)
 	return strings.TrimRight(b.String(), "\n") + "\n"
 }
 
@@ -63,20 +62,19 @@ func writeSummaryOutcome(b *strings.Builder, run *Run) {
 	if run.Gate != nil && len(run.Gate.Verdicts) > 0 {
 		for _, verdict := range run.Gate.Verdicts {
 			b.WriteString("- Final verdict: ")
-			fmt.Fprintf(b, "%s %s (blockers: %d, nits: %d)\n",
+			fmt.Fprintf(b, "%s %s (issues: %d)\n",
 				verdict.Reviewer,
 				verdictStatus(verdict.Approved),
-				verdict.Blockers,
-				verdict.Nits,
+				verdict.Issues,
 			)
 		}
 	} else {
 		b.WriteString("- Final verdict: no final review\n")
 	}
-	if run.Gate != nil && len(run.Gate.Blockers) > 0 {
-		b.WriteString("- Open blockers:\n")
-		for _, blocker := range run.Gate.Blockers {
-			fmt.Fprintf(b, "  - %s\n", blocker)
+	if run.Gate != nil && len(run.Gate.Issues) > 0 {
+		b.WriteString("- Open issues:\n")
+		for _, issue := range run.Gate.Issues {
+			fmt.Fprintf(b, "  - %s\n", issue)
 		}
 	}
 	b.WriteString("\n")
@@ -223,7 +221,7 @@ func countCheckpointPrefix(checkpoints []Checkpoint, prefix string) int {
 }
 
 // writeSummaryGate renders the gate's rounds, verify failures, verify result,
-// and blockers.
+// and issues.
 func writeSummaryGate(b *strings.Builder, run *Run) {
 	b.WriteString("## Final gate\n\n")
 	if run.Gate == nil {
@@ -232,12 +230,12 @@ func writeSummaryGate(b *strings.Builder, run *Run) {
 	}
 	fmt.Fprintf(b, "- Rounds used: %d; verify failures: %d\n", run.Gate.Round, run.Gate.VerifyTotal)
 	fmt.Fprintf(b, "- Final verify: %s\n", summaryVerify(run))
-	if len(run.Gate.Blockers) == 0 {
-		b.WriteString("- Open blockers: none\n")
+	if len(run.Gate.Issues) == 0 {
+		b.WriteString("- Open issues: none\n")
 	} else {
-		b.WriteString("- Open blockers:\n")
-		for _, blocker := range run.Gate.Blockers {
-			fmt.Fprintf(b, "  - %s\n", blocker)
+		b.WriteString("- Open issues:\n")
+		for _, issue := range run.Gate.Issues {
+			fmt.Fprintf(b, "  - %s\n", issue)
 		}
 	}
 	b.WriteString("\n")
@@ -256,51 +254,6 @@ func summaryVerify(run *Run) string {
 	default:
 		return "not run yet"
 	}
-}
-
-// writeSummaryNits groups the run's remaining notes by their prefix.
-func writeSummaryNits(b *strings.Builder, run *Run) {
-	b.WriteString("## Open nits\n\n")
-	if len(run.Nits) == 0 {
-		b.WriteString("None.\n")
-		return
-	}
-	groups := groupNits(run.Nits)
-	for _, group := range groups {
-		fmt.Fprintf(b, "### %s\n\n", group.label)
-		for _, nit := range group.nits {
-			fmt.Fprintf(b, "- %s\n", nit)
-		}
-		b.WriteString("\n")
-	}
-}
-
-// nitGroup is one prefix and its notes.
-type nitGroup struct {
-	label string
-	nits  []string
-}
-
-// groupNits groups notes by the prefix before ": ", keeping the order each
-// prefix first appeared.
-func groupNits(nits []string) []nitGroup {
-	index := make(map[string]int)
-	var groups []nitGroup
-	for _, nit := range nits {
-		label, text, ok := strings.Cut(nit, ": ")
-		if !ok || label == "" {
-			label = "other"
-			text = nit
-		}
-		i, seen := index[label]
-		if !seen {
-			i = len(groups)
-			index[label] = i
-			groups = append(groups, nitGroup{label: label})
-		}
-		groups[i].nits = append(groups[i].nits, text)
-	}
-	return groups
 }
 
 // summaryDuration renders a run or phase duration in the same shape the

@@ -96,7 +96,10 @@ type Event struct {
 	Usage harness.Usage
 	// Verify is "passed" or "failed: <reason>".
 	Verify string
-	// Blockers and Nits count a reviewer's findings.
+	// Issues counts a reviewer's findings that must be fixed.
+	Issues int
+	// Blockers and Nits are deprecated two-tier counts kept for displays that
+	// have not moved to Issues. New events set Issues and leave these zero.
 	Blockers int
 	Nits     int
 }

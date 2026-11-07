@@ -369,7 +369,7 @@
             "reviewer": "opencode",
             "verdict": "approve",
             "blockers": 0,
-            "nits": 1,
+            "nits": 0,
             "file": "/project/.good-vibes/runs/20261102-100000-running-change/review-p2-t3-r1.md"
           },
           "tasks": [
@@ -534,7 +534,7 @@
           "reviewer": "opencode",
           "verdict": "approve",
           "blockers": 0,
-          "nits": 1,
+          "nits": 0,
           "file": "/project/.good-vibes/runs/20261102-100000-running-change/review-p2-t3-r1.md"
         },
         "started": "2026-11-02T10:00:00Z",
@@ -642,7 +642,7 @@
               "reviewer": "opencode",
               "verdict": "approve",
               "blockers": 0,
-              "nits": 1,
+              "nits": 0,
               "file": "/project/.good-vibes/runs/20261102-100000-running-change/review-p2-t3-r1.md"
             },
             "roles": [

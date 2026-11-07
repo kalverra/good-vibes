@@ -49,6 +49,33 @@ func TestStoreLoadsLegacyFinalVerifyList(t *testing.T) {
 	assert.True(t, run.Settings.FinalVerify.Parallel)
 }
 
+func TestStoreLoadsLegacyGateBlockersAsIssues(t *testing.T) {
+	t.Parallel()
+	store, _ := newStore(t)
+	id := "20261028-120000-legacy-issues"
+	require.NoError(t, os.MkdirAll(store.Dir(id), 0o750))
+	body := `{
+  "id": "20261028-120000-legacy-issues",
+  "slug": "legacy-issues",
+  "status": "stopped",
+  "started": "2026-10-28T12:00:00Z",
+  "updated": "2026-10-28T12:10:00Z",
+  "gate": {
+    "stage": "fix",
+    "blockers": ["the seam is bypassed"],
+    "verdicts": [{"reviewer": "top", "approved": false, "blockers": 1, "nits": 2}]
+  }
+}`
+	require.NoError(t, os.WriteFile(store.Path(id), []byte(body), 0o600))
+
+	run, err := store.Load(id)
+	require.NoError(t, err)
+	require.NotNil(t, run.Gate)
+	assert.Equal(t, []string{"the seam is bypassed"}, run.Gate.Issues)
+	require.Len(t, run.Gate.Verdicts, 1)
+	assert.Equal(t, 1, run.Gate.Verdicts[0].Issues)
+}
+
 func TestRunRoundTrip(t *testing.T) {
 	t.Parallel()
 	store, _ := newStore(t)
@@ -111,12 +138,12 @@ func TestFinalGateStateRoundTrip(t *testing.T) {
 	run.Settings.FinalVerify = gateConfig("go test -race ./...")
 	run.Settings.Land = "merge"
 	run.Gate = &orchestrate.GateState{
-		Stage:    orchestrate.GateStageFix,
-		Round:    2,
-		Verify:   "$ go test\nFAIL",
-		Blockers: []string{"the seam is bypassed"},
+		Stage:  orchestrate.GateStageFix,
+		Round:  2,
+		Verify: "$ go test\nFAIL",
+		Issues: []string{"the seam is bypassed"},
 		Verdicts: []orchestrate.GateVerdict{
-			{Reviewer: "opencode:top", Approved: false, Blockers: 1, Nits: 2},
+			{Reviewer: "opencode:top", Approved: false, Issues: 1},
 		},
 	}
 	require.NoError(t, store.Save(run))
@@ -133,9 +160,9 @@ func TestFinalGateStateRoundTrip(t *testing.T) {
 	assert.Equal(t, orchestrate.GateStageFix, loaded.Gate.Stage)
 	assert.Equal(t, 2, loaded.Gate.Round)
 	assert.Contains(t, loaded.Gate.Verify, "FAIL")
-	assert.Equal(t, []string{"the seam is bypassed"}, loaded.Gate.Blockers)
+	assert.Equal(t, []string{"the seam is bypassed"}, loaded.Gate.Issues)
 	assert.Equal(t, []orchestrate.GateVerdict{
-		{Reviewer: "opencode:top", Approved: false, Blockers: 1, Nits: 2},
+		{Reviewer: "opencode:top", Approved: false, Issues: 1},
 	}, loaded.Gate.Verdicts)
 }
 
@@ -164,7 +191,6 @@ func TestGroupStateRoundTrip(t *testing.T) {
 				Branch:   "gv/rate-limit-api-p3",
 				Worktree: "/tmp/rate-limit-api-p3",
 				Sessions: map[string]string{"worker": "worker-1", "reviewer": "reviewer-1"},
-				Nits:     []string{"phase 3: name the export flag"},
 				Checkpoints: []orchestrate.Checkpoint{{
 					Name: "p3/task-1", Ref: "refs/good-vibes/rate-limit-api/p3/task-1",
 					Phase: 3, Task: 1, Message: "add the export command",
@@ -207,7 +233,6 @@ func TestGroupStateRoundTrip(t *testing.T) {
 	assert.Equal(t, "gv/rate-limit-api-p3", first.Branch)
 	assert.Equal(t, "/tmp/rate-limit-api-p3", first.Worktree)
 	assert.Equal(t, map[string]string{"worker": "worker-1", "reviewer": "reviewer-1"}, first.Sessions)
-	assert.Equal(t, []string{"phase 3: name the export flag"}, first.Nits)
 	require.Len(t, first.Checkpoints, 1)
 	assert.Equal(t, "p3/task-1", first.Checkpoints[0].Name)
 	assert.Equal(t, "refs/good-vibes/rate-limit-api/p3/task-1", first.Checkpoints[0].Ref)

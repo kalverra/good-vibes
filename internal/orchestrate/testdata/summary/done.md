@@ -11,7 +11,7 @@ generated: 2026-10-28T12:34:56Z
 
 - Status: done
 - Branch: rate-limit-api
-- Final verdict: top approved (blockers: 0, nits: 1)
+- Final verdict: top approved (issues: 0)
 
 ## Totals
 
@@ -60,18 +60,4 @@ Added the middleware.
 
 - Rounds used: 1; verify failures: 0
 - Final verify: passed
-- Open blockers: none
-
-## Open nits
-
-### phase 1 review
-
-- move the helper
-
-### final review
-
-- rename the seam
-
-### phase 2, task 3
-
-- drop the stale comment
+- Open issues: none

@@ -97,16 +97,11 @@ func summaryDoneRun() *orchestrate.Run {
 				},
 			},
 		},
-		Nits: []string{
-			"phase 1 review: move the helper",
-			"final review: rename the seam",
-			"phase 2, task 3: drop the stale comment",
-		},
 		Gate: &orchestrate.GateState{
 			Stage: orchestrate.GateStageApproved,
 			Round: 1,
 			Verdicts: []orchestrate.GateVerdict{
-				{Reviewer: "top", Approved: true, Nits: 1},
+				{Reviewer: "top", Approved: true},
 			},
 		},
 	}
@@ -149,10 +144,6 @@ func summaryStoppedRun() *orchestrate.Run {
 				},
 			},
 		},
-		Nits: []string{
-			"phase 2 review: tighten the seam",
-			"phase 2, task 3: drop the stale comment",
-		},
 		Group: &orchestrate.GroupState{
 			Name: "surfaces",
 			Lanes: []orchestrate.LaneState{
@@ -166,7 +157,7 @@ func summaryStoppedRun() *orchestrate.Run {
 			Stage:  orchestrate.GateStageFix,
 			Round:  2,
 			Verify: "FAIL: TestRateLimit",
-			Blockers: []string{
+			Issues: []string{
 				"phase 2 bypasses the seam",
 				"docs contradict each other",
 			},

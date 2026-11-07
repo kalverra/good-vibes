@@ -12,7 +12,7 @@ import (
 // laneProgress is where a lane keeps its position and checkpoints. The run lane
 // writes the run record; a group lane writes its own lane record.
 type laneProgress interface {
-	// cursor is the lane's position, sessions, checkpoints, and nits.
+	// cursor is the lane's position, sessions, and checkpoints.
 	cursor() *Cursor
 	// branch is the lane's branch.
 	branch() string

@@ -6,7 +6,6 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
-	"slices"
 	"strings"
 	"time"
 
@@ -22,7 +21,7 @@ import (
 const finalDiffInlineLimit = 200 * 1024
 
 // finalGate runs the final verify commands and the final review after the last
-// phase. A failure or blocker goes to the final worker and the gate starts
+// phase. A failure or issue goes to the final worker and the gate starts
 // again, until it passes or the fix-round budget runs out. The gate saves its
 // stage, so a stopped run resumes where it left off with a fresh budget.
 func (r *runner) finalGate(ctx context.Context) error {
@@ -128,7 +127,7 @@ func (r *runner) finalVerifyStep(
 }
 
 // finalFixStep runs one final worker turn against the saved failure or
-// blockers, then sends the gate back to verify.
+// issues, then sends the gate back to verify.
 func (r *runner) finalFixStep(ctx context.Context, todo *change.Todo) (Usage, error) {
 	gate := r.run.Gate
 	if gate.Round > r.run.Final.MaxRounds {
@@ -142,21 +141,36 @@ func (r *runner) finalFixStep(ctx context.Context, todo *change.Todo) (Usage, er
 	}
 	l := r.lane()
 	l.beginTask()
-	workerErr := l.finalWorkerTurn(ctx, todo, gate.Verify, gate.Blockers, gate.Attempt)
+	intent, good := finalReviewContext(gate.Verdicts)
+	workerErr := l.finalWorkerTurn(ctx, todo, gate.Verify, intent, good, gate.Issues, gate.Attempt)
 	totals := l.closeWindow()
 	if workerErr != nil {
 		return totals, workerErr
 	}
-	// The fix turn consumed the failure and the blockers. A later verify
+	// The fix turn consumed the failure and the issues. A later verify
 	// failure records its own output.
 	gate.Verify = ""
-	gate.Blockers = nil
+	gate.Issues = nil
 	gate.Stage = GateStageVerify
 	return totals, r.save()
 }
 
+// finalReviewContext joins the final reviewers' intent and good notes for the
+// worker prompt.
+func finalReviewContext(verdicts []GateVerdict) (string, []string) {
+	intents := make([]string, 0, len(verdicts))
+	var good []string
+	for _, verdict := range verdicts {
+		if intent := strings.TrimSpace(verdict.Intent); intent != "" {
+			intents = append(intents, intent)
+		}
+		good = append(good, verdict.Good...)
+	}
+	return strings.Join(intents, " "), good
+}
+
 // finalReviewStep runs the final reviewers and either approves the gate or
-// sends their blockers to a fix turn.
+// sends their issues to a fix turn.
 func (r *runner) finalReviewStep(
 	ctx context.Context,
 	todo *change.Todo,
@@ -177,13 +191,12 @@ func (r *runner) finalReviewStep(
 		return err
 	}
 	gate.Verdicts = gateVerdicts(verdicts)
-	l.recordFinalNits(verdicts)
-	found := blockers(verdicts)
+	found := issues(verdicts)
 	if len(found) == 0 {
 		return r.approveFinalGate(todo, totals)
 	}
-	r.report("%d final blocker(s); starting a fix round", len(found))
-	gate.Blockers = found
+	r.report("%d final issue(s); starting a fix round", len(found))
+	gate.Issues = found
 	gate.nextReviewRound()
 	gate.Stage = GateStageFix
 	return r.save()
@@ -196,8 +209,9 @@ func gateVerdicts(verdicts []Verdict) []GateVerdict {
 		saved = append(saved, GateVerdict{
 			Reviewer: verdict.Reviewer,
 			Approved: verdict.Approved,
-			Blockers: len(verdict.Blockers),
-			Nits:     len(verdict.Nits),
+			Intent:   verdict.Intent,
+			Good:     verdict.Good,
+			Issues:   len(verdict.Issues),
 		})
 	}
 	return saved
@@ -227,12 +241,12 @@ func (r *runner) useFinalLineup(roles Roles) error {
 }
 
 // finalWorkerTurn runs one final gate fix turn with every phase handoff and the
-// failed verify output or the review blockers.
+// failed verify output or the review issues.
 func (l *lane) finalWorkerTurn(
 	ctx context.Context,
 	todo *change.Todo,
-	failure string,
-	blockers []string,
+	failure, intent string,
+	good, issues []string,
 	attempt int,
 ) error {
 	design, _, err := l.readDesign()
@@ -244,7 +258,9 @@ func (l *lane) finalWorkerTurn(
 	prompt, err := renderPrompt(l.r.prompts.finalWorker, finalWorkerPrompt{
 		Slug:       l.r.opts.Slug,
 		Verify:     failure,
-		Issues:     blockers,
+		Intent:     intent,
+		Good:       good,
+		Issues:     issues,
 		Handoffs:   docs.Handoff,
 		Proposal:   docs.Proposal,
 		Design:     docs.Design,
@@ -365,20 +381,6 @@ func (l *lane) finalReview(
 		return nil, err
 	}
 	return verdicts, nil
-}
-
-// recordFinalNits keeps the final review's non-blocking notes. A resumed or
-// repeated review may report the same nit again, so each note is added once.
-func (l *lane) recordFinalNits(verdicts []Verdict) {
-	for _, verdict := range verdicts {
-		for _, nit := range verdict.Nits {
-			entry := "final review: " + nit
-			if slices.Contains(l.cur().Nits, entry) {
-				continue
-			}
-			l.cur().Nits = append(l.cur().Nits, entry)
-		}
-	}
 }
 
 // allHandoffs joins the forward-looking sections of every phase handoff the

@@ -898,11 +898,14 @@ func renderReviewerCheck(verdicts []Verdict) string {
 			status = "requested changes"
 		}
 		fmt.Fprintf(&b, "- Reviewer %d (%s): %s\n", i+1, verdict.Reviewer, status)
-		for _, blocker := range verdict.Blockers {
-			fmt.Fprintf(&b, "  - blocker: %s\n", blocker)
+		if intent := strings.TrimSpace(verdict.Intent); intent != "" {
+			fmt.Fprintf(&b, "  - Intent: %s\n", intent)
 		}
-		for _, nit := range verdict.Nits {
-			fmt.Fprintf(&b, "  - nit: %s\n", nit)
+		for _, good := range verdict.Good {
+			fmt.Fprintf(&b, "  - Good: %s\n", good)
+		}
+		for _, issue := range verdict.Issues {
+			fmt.Fprintf(&b, "  - Issue: %s\n", issue)
 		}
 	}
 	return b.String()

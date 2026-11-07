@@ -32,97 +32,117 @@ reviewer: claude:top
 ---
 # Review
 
-## Findings
+## Intent
 
-- nit: rename the helper
+The change adds a limiter.
+It matches the design.
+
+## Good
+
+- Keeps the seam.
+- Names the errors.
 `)
 	verdict, err := ParseVerdict(approve, "fallback")
 	require.NoError(t, err)
 	assert.True(t, verdict.Approved)
 	assert.Equal(t, "claude:top", verdict.Reviewer)
-	assert.Equal(t, []string{"rename the helper"}, verdict.Nits)
-	assert.Empty(t, verdict.Blockers)
+	assert.Equal(t, "The change adds a limiter. It matches the design.", verdict.Intent)
+	assert.Equal(t, []string{"Keeps the seam.", "Names the errors."}, verdict.Good)
+	assert.Empty(t, verdict.Issues)
 
 	changes := writeTestFile(t, filepath.Join(dir, "changes.md"), `---
 verdict: changes
 ---
 # Review
 
-- blocker: tests fail
-- BLOCKER: docs missing
-- Nit: naming
+## Intent
+
+The seam is bypassed.
+
+## Good
+
+- Keeps the seam.
+
+## BAD
+
+- [Correctness] internal/x.go:42 — drops the key. Fix: keep it.
+  The second line continues.
+- [Tests] no test for the empty key
 `)
 	verdict, err = ParseVerdict(changes, "fallback")
 	require.NoError(t, err)
 	assert.False(t, verdict.Approved)
 	assert.Equal(t, "fallback", verdict.Reviewer)
-	assert.Equal(t, []string{"tests fail", "docs missing"}, verdict.Blockers)
-	assert.Equal(t, []string{"naming"}, verdict.Nits)
-
-	wrapped := writeTestFile(t, filepath.Join(dir, "wrapped.md"), `---
-verdict: changes
----
-# Review
-
-- blocker: tests fail because the fixture
-  is missing from testdata
-  and the helper panics
-- nit: rename the helper to be
-  clearer
-`)
-	verdict, err = ParseVerdict(wrapped, "fallback")
-	require.NoError(t, err)
+	assert.Equal(t, "The seam is bypassed.", verdict.Intent)
+	assert.Equal(t, []string{"Keeps the seam."}, verdict.Good)
 	assert.Equal(t, []string{
-		"tests fail because the fixture is missing from testdata and the helper panics",
-	}, verdict.Blockers)
-	assert.Equal(t, []string{"rename the helper to be clearer"}, verdict.Nits)
-
-	stopped := writeTestFile(t, filepath.Join(dir, "stopped.md"), `---
-verdict: changes
----
-- blocker: stops at a blank line
-  kept
-
-  dropped after blank
-- nit: stops at a heading
-  kept
-# Heading
-  dropped after heading
-- nit: stops at the next bullet
-  first
-- blocker: second finding
-  continues
-- nit: stops at a fence
-  kept
-~~~text
-  dropped inside fence
-~~~
-- nit: stops at a plus bullet
-  kept
-+ plain bullet
-  dropped after plus
-`)
-	verdict, err = ParseVerdict(stopped, "fallback")
-	require.NoError(t, err)
-	assert.Equal(t, []string{
-		"stops at a blank line kept",
-		"second finding continues",
-	}, verdict.Blockers)
-	assert.Equal(t, []string{
-		"stops at a heading kept",
-		"stops at the next bullet first",
-		"stops at a fence kept",
-		"stops at a plus bullet kept",
-	}, verdict.Nits)
+		"[Correctness] internal/x.go:42 — drops the key. Fix: keep it. The second line continues.",
+		"[Tests] no test for the empty key",
+	}, verdict.Issues)
 
 	blockedApproval := writeTestFile(t, filepath.Join(dir, "blocked.md"), `---
 verdict: approve
 ---
-- blocker: still wrong
+## Bad
+
+- still wrong
 `)
 	verdict, err = ParseVerdict(blockedApproval, "fallback")
 	require.NoError(t, err)
-	assert.False(t, verdict.Approved, "a blocker overrides an approve")
+	assert.False(t, verdict.Approved, "an issue overrides an approve")
+	assert.Equal(t, []string{"still wrong"}, verdict.Issues)
+
+	fenced := writeTestFile(t, filepath.Join(dir, "fenced.md"), `---
+verdict: changes
+---
+## Bad
+
+- first finding
+  `+"```go"+`
+  // code is not a heading
+  `+"```"+`
+  still first finding
+- second finding
+`)
+	verdict, err = ParseVerdict(fenced, "fallback")
+	require.NoError(t, err)
+	assert.Equal(t, []string{
+		"first finding still first finding",
+		"second finding",
+	}, verdict.Issues)
+
+	legacy := writeTestFile(t, filepath.Join(dir, "legacy.md"), `---
+verdict: changes
+---
+# Review
+
+## Findings
+
+- blocker: tests fail
+- BLOCKER: docs missing
+- Nit: naming
+`)
+	verdict, err = ParseVerdict(legacy, "fallback")
+	require.NoError(t, err)
+	assert.False(t, verdict.Approved)
+	assert.Equal(t, []string{"tests fail", "docs missing", "naming"}, verdict.Issues)
+
+	placeholders := writeTestFile(t, filepath.Join(dir, "placeholders.md"), `---
+verdict: approve
+---
+## Good
+
+- None.
+
+## Bad
+
+- n/a
+`)
+	verdict, err = ParseVerdict(placeholders, "fallback")
+	require.NoError(t, err)
+	assert.True(t, verdict.Approved)
+	assert.Empty(t, verdict.Good)
+	assert.Empty(t, verdict.Issues)
 
 	unlabeled := writeTestFile(t, filepath.Join(dir, "unlabeled.md"), `---
 verdict: changes
@@ -131,7 +151,7 @@ Please fix it.
 `)
 	verdict, err = ParseVerdict(unlabeled, "fallback")
 	require.NoError(t, err)
-	assert.Len(t, verdict.Blockers, 1, "changes must have at least one blocker")
+	assert.Len(t, verdict.Issues, 1, "changes must have at least one issue")
 
 	invalid := writeTestFile(t, filepath.Join(dir, "invalid.md"), "---\nverdict: maybe\n---\n")
 	_, err = ParseVerdict(invalid, "fallback")
@@ -142,11 +162,11 @@ Please fix it.
 	require.Error(t, err)
 }
 
-func TestRequireVerdictMissingIsBlocker(t *testing.T) {
+func TestRequireVerdictMissingIsIssue(t *testing.T) {
 	t.Parallel()
 	verdict := requireVerdict(filepath.Join(t.TempDir(), "none.md"), "claude:top")
 	assert.False(t, verdict.Approved)
-	assert.Len(t, verdict.Blockers, 1)
+	assert.Len(t, verdict.Issues, 1)
 }
 
 func TestMergeFeedback(t *testing.T) {
@@ -168,9 +188,12 @@ func TestMergeFeedback(t *testing.T) {
 				},
 			},
 		},
-		[]Verdict{
-			{Reviewer: "claude:top", Blockers: []string{"missing test"}, Nits: []string{"naming"}},
-		},
+		[]Verdict{{
+			Reviewer: "claude:top",
+			Intent:   "Adds the table.",
+			Good:     []string{"Keeps the seam."},
+			Issues:   []string{"missing test", "naming"},
+		}},
 		false,
 	)
 	assert.Contains(t, text, "# Feedback for task 1")
@@ -182,8 +205,12 @@ func TestMergeFeedback(t *testing.T) {
 	assert.Contains(t, text, "Fix changed: internal/x.go")
 	assert.NotContains(t, text, "This is the same failure")
 	assert.Contains(t, text, "Reviewer 1: claude:top")
-	assert.Contains(t, text, "- blocker: missing test")
-	assert.Contains(t, text, "- nit: naming")
+	assert.Contains(t, text, "**Intent:** Adds the table.")
+	assert.Contains(t, text, "- Keeps the seam.")
+	assert.Contains(t, text, "### Issues to fix")
+	assert.Contains(t, text, "- missing test")
+	assert.Contains(t, text, "- naming")
+	assert.Contains(t, text, "Fix every issue above across the change.")
 }
 
 func TestMergeFeedbackRepeatNote(t *testing.T) {

@@ -249,10 +249,18 @@ func approveReview(path string) error {
 	return writeVerdict(path, "approve", "")
 }
 
-// writeVerdict writes a verdict file with optional findings.
+// writeVerdict writes a verdict file with optional issue bullets.
 func writeVerdict(path, verdict, findings string) error {
-	body := fmt.Sprintf("---\nverdict: %s\nreviewer: fake\n---\n# Review\n\n%s\n", verdict, findings)
-	return fsx.WriteFile(path, []byte(body))
+	var b strings.Builder
+	fmt.Fprintf(&b, "---\nverdict: %s\nreviewer: fake\n---\n# Review\n\n", verdict)
+	b.WriteString("## Intent\n\nReviewing the change.\n\n")
+	b.WriteString("## Good\n\n- Keeps the seam.\n")
+	if strings.TrimSpace(findings) != "" {
+		b.WriteString("\n## Bad\n\n")
+		b.WriteString(strings.TrimSpace(findings))
+		b.WriteString("\n")
+	}
+	return fsx.WriteFile(path, []byte(b.String()))
 }
 
 // newRunProject creates a git project with a designed change.
@@ -793,7 +801,7 @@ func TestRunFinalReviewApprovesWholeChange(t *testing.T) {
 	assert.Equal(t, orchestrate.GateStageApproved, run.Gate.Stage)
 	require.Len(t, run.Gate.Verdicts, 1)
 	assert.True(t, run.Gate.Verdicts[0].Approved)
-	assert.Empty(t, run.Gate.Blockers)
+	assert.Empty(t, run.Gate.Issues)
 	require.NotNil(t, run.Final)
 	assert.Equal(t, "final", run.Final.ReviewersFrom)
 	assert.Equal(t, 4, fake.workerCount(), "two tasks and two handoffs; no final worker turn")
@@ -818,7 +826,7 @@ func TestRunFinalReviewApprovesWholeChange(t *testing.T) {
 	assert.Contains(t, finalPrompts[0], "No final verify commands are configured")
 }
 
-func TestRunFinalReviewBlockerFixRound(t *testing.T) {
+func TestRunFinalReviewIssueFixRound(t *testing.T) {
 	t.Parallel()
 	dir, cfg := newRunProject(t)
 	cfg.Implement.Final.Verify = gateConfig("true")
@@ -832,7 +840,7 @@ func TestRunFinalReviewBlockerFixRound(t *testing.T) {
 		finalReviews++
 		if finalReviews == 1 {
 			return writeVerdict(path, "changes",
-				"- blocker: the seam is bypassed in the last phase\n- nit: rename the helper")
+				"- the seam is bypassed in the last phase\n- rename the helper")
 		}
 		return nil
 	}
@@ -842,12 +850,11 @@ func TestRunFinalReviewBlockerFixRound(t *testing.T) {
 	assert.Equal(t, orchestrate.Done, run.Status)
 	require.NotNil(t, run.Gate)
 	assert.Equal(t, orchestrate.GateStageApproved, run.Gate.Stage)
-	assert.Empty(t, run.Gate.Blockers)
+	assert.Empty(t, run.Gate.Issues)
 	require.Len(t, run.Gate.Verdicts, 1)
 	assert.True(t, run.Gate.Verdicts[0].Approved)
-	assert.Contains(t, run.Nits, "final review: rename the helper")
-	assert.Equal(t, 2, finalReviews, "the blocker round and the approving round")
-	assert.Equal(t, 1, run.Gate.Round, "the blocker spent one review round")
+	assert.Equal(t, 2, finalReviews, "the issue round and the approving round")
+	assert.Equal(t, 1, run.Gate.Round, "the issues spent one review round")
 	assert.Zero(t, run.Gate.VerifyFails, "a passing verify leaves no failure count")
 
 	names := runLogNames(t, dir, run)
@@ -867,6 +874,9 @@ func TestRunFinalReviewBlockerFixRound(t *testing.T) {
 		}
 	}
 	require.NotEmpty(t, fix)
+	assert.Contains(t, fix, "Reviewing the change.", "the final worker sees the reviewers' intent")
+	assert.Contains(t, fix, "Keeps the seam.", "the final worker keeps the good patterns")
+	assert.Contains(t, fix, "### Issues to fix")
 	assert.Contains(t, fix, "the seam is bypassed in the last phase")
 	assert.Contains(t, fix, "## Phase handoffs")
 }
@@ -1156,14 +1166,14 @@ func TestRunChangeCadenceWithoutReviewersSkipsReview(t *testing.T) {
 	assert.Nil(t, run.Final, "no reviewer anywhere means no gate lineup")
 }
 
-func TestRunPhaseCadenceBlockerFixRound(t *testing.T) {
+func TestRunPhaseCadenceIssueFixRound(t *testing.T) {
 	t.Parallel()
 	dir, cfg := newRunProject(t)
 	cfg.Implement.ReviewCadence = "phase"
 	fake := &fakeHarness{}
 	fake.onReviewer = func(f *fakeHarness, path string) error {
 		if f.reviewerCount() == 1 {
-			return writeVerdict(path, "changes", "- blocker: the phase leaves a gap")
+			return writeVerdict(path, "changes", "- the phase leaves a gap")
 		}
 		return nil
 	}
@@ -1202,7 +1212,7 @@ func TestRunPhaseReviewStopsAtMaxRoundsAndResumesAtFix(t *testing.T) {
 	cfg.Implement.MaxRounds = 1
 	fake := &fakeHarness{}
 	fake.onReviewer = func(_ *fakeHarness, path string) error {
-		return writeVerdict(path, "changes", "- blocker: the phase leaves a gap")
+		return writeVerdict(path, "changes", "- the phase leaves a gap")
 	}
 
 	stopped, output, err := startRun(t, dir, cfg, fake, false)
@@ -1568,7 +1578,7 @@ func TestRunWorkerSessionsAreTaskScoped(t *testing.T) {
 			return nil
 		}
 		firstReview = false
-		return writeVerdict(path, "changes", "- blocker: the first attempt is wrong")
+		return writeVerdict(path, "changes", "- the first attempt is wrong")
 	}
 
 	run, output, err := startRun(t, dir, cfg, fake, false)
@@ -1662,7 +1672,7 @@ func TestRunReviewerSessionsAreTaskScoped(t *testing.T) {
 			return nil
 		}
 		firstReview = false
-		return writeVerdict(path, "changes", "- blocker: the first attempt is wrong")
+		return writeVerdict(path, "changes", "- the first attempt is wrong")
 	}
 
 	run, output, err := startRun(t, dir, cfg, fake, false)
@@ -1701,7 +1711,7 @@ func TestRunReviewerSessionsAreTaskScoped(t *testing.T) {
 	assert.Contains(t, secondTask.Prompt, "## Design")
 }
 
-func TestRunBlockerThenApprove(t *testing.T) {
+func TestRunIssueThenApprove(t *testing.T) {
 	t.Parallel()
 	dir, cfg := newRunProject(t)
 	fake := &fakeHarness{}
@@ -1711,7 +1721,7 @@ func TestRunBlockerThenApprove(t *testing.T) {
 			return nil
 		}
 		first = false
-		return writeVerdict(path, "changes", "- blocker: the first attempt is wrong")
+		return writeVerdict(path, "changes", "- the first attempt is wrong")
 	}
 
 	run, output, err := startRun(t, dir, cfg, fake, false)
@@ -1720,20 +1730,23 @@ func TestRunBlockerThenApprove(t *testing.T) {
 	assert.GreaterOrEqual(t, fake.workerCount(), 5, "the first task runs twice, plus the other tasks and handoffs")
 }
 
-func TestRunNitOnlyApproves(t *testing.T) {
+func TestRunApproveWithIssueBlocksApproval(t *testing.T) {
 	t.Parallel()
 	dir, cfg := newRunProject(t)
+	reviews := 0
 	fake := &fakeHarness{}
 	fake.onReviewer = func(_ *fakeHarness, path string) error {
-		return writeVerdict(path, "approve", "- nit: rename the helper")
+		reviews++
+		if reviews == 1 {
+			return writeVerdict(path, "approve", "- rename the helper")
+		}
+		return nil
 	}
 
 	run, output, err := startRun(t, dir, cfg, fake, false)
 	require.NoError(t, err, output)
 	assert.Equal(t, orchestrate.Done, run.Status)
-	assert.NotEmpty(t, run.Nits)
-	assert.Contains(t, strings.Join(run.Nits, "\n"), "rename the helper")
-	assert.Equal(t, 4, fake.workerCount(), "nits do not add rounds and Docs: none tasks are skipped")
+	assert.Equal(t, 5, fake.workerCount(), "an issue adds a fix round even with verdict approve")
 }
 
 func TestRunReportsProgressAndDone(t *testing.T) {
@@ -1763,7 +1776,7 @@ func TestRunStopsAtMaxRounds(t *testing.T) {
 	cfg.Implement.MaxRounds = 2
 	fake := &fakeHarness{}
 	fake.onReviewer = func(_ *fakeHarness, path string) error {
-		return writeVerdict(path, "changes", "- blocker: never good enough")
+		return writeVerdict(path, "changes", "- never good enough")
 	}
 	display := &fakeDisplay{}
 	var out strings.Builder
@@ -1923,7 +1936,7 @@ func TestRunGateFailuresDoNotSpendRounds(t *testing.T) {
 		"the handoff keeps the phase's cumulative gate failures")
 }
 
-func TestRunReviewBlockerResetsVerifyFailures(t *testing.T) {
+func TestRunReviewIssueResetsVerifyFailures(t *testing.T) {
 	t.Parallel()
 	dir, cfg := newRunProject(t)
 	cfg.Implement.MaxRounds = 3
@@ -1938,7 +1951,7 @@ func TestRunReviewBlockerResetsVerifyFailures(t *testing.T) {
 		}
 		turns++
 		if turns == 4 {
-			// The blocker's save has landed; the gate budget must be fresh
+			// The issue's save has landed; the gate budget must be fresh
 			// before the next worker turn starts.
 			stored, err := orchestrate.NewStore(dir).Latest(runSlug)
 			if err != nil {
@@ -1957,7 +1970,7 @@ func TestRunReviewBlockerResetsVerifyFailures(t *testing.T) {
 		}
 		reviews++
 		if reviews == 1 {
-			return writeVerdict(path, "changes", "- blocker: try again")
+			return writeVerdict(path, "changes", "- try again")
 		}
 		return nil
 	}
@@ -1965,8 +1978,8 @@ func TestRunReviewBlockerResetsVerifyFailures(t *testing.T) {
 	run, output, err := startRun(t, dir, cfg, fake, false)
 	require.NoError(t, err, output)
 	assert.Equal(t, orchestrate.Done, run.Status)
-	assert.Equal(t, 2, reviews, "the blocker and the approving review")
-	assert.Equal(t, 2, blockedRound, "the blocker spent one review round")
+	assert.Equal(t, 2, reviews, "the issue and the approving review")
+	assert.Equal(t, 2, blockedRound, "the issue spent one review round")
 	assert.Equal(t, 0, blockedFails, "a review round gives the gate a fresh budget")
 
 	names := runLogNames(t, dir, run)
@@ -2032,7 +2045,7 @@ func TestRunPhaseFixStopsOnRepeatedVerifyFailure(t *testing.T) {
 	}
 	fake.onReviewer = func(_ *fakeHarness, path string) error {
 		if strings.Contains(path, "review-p1-") {
-			return writeVerdict(path, "changes", "- blocker: the phase leaves a gap")
+			return writeVerdict(path, "changes", "- the phase leaves a gap")
 		}
 		return nil
 	}
@@ -2040,7 +2053,7 @@ func TestRunPhaseFixStopsOnRepeatedVerifyFailure(t *testing.T) {
 	run, output, err := startRun(t, dir, cfg, fake, false)
 	require.ErrorIs(t, err, orchestrate.ErrStopped, output)
 	assert.Contains(t, run.StopReason, "the same verify failure came back 3 times for phase 1")
-	assert.Equal(t, 2, run.Round, "the phase blocker spent one round")
+	assert.Equal(t, 2, run.Round, "the phase issue spent one round")
 	assert.Equal(t, 3, run.VerifyFails)
 }
 
@@ -2105,7 +2118,7 @@ func TestRunHeadlessResumeKeepsSessions(t *testing.T) {
 				return nil
 			}
 			firstReview = false
-			return writeVerdict(path, "changes", "- blocker: the first attempt is wrong")
+			return writeVerdict(path, "changes", "- the first attempt is wrong")
 		},
 		onWorker: func(f *fakeHarness, _ harness.Request) error {
 			if f.workerCalls == 2 {
@@ -2551,7 +2564,7 @@ func TestRunParallelGroupStopsLanesAndResumes(t *testing.T) {
 	rejecting.onWorker = func(_ *fakeHarness, req harness.Request) error { return laneWork(req) }
 	rejecting.onReviewer = func(_ *fakeHarness, path string) error {
 		if strings.Contains(path, "review-t1-") {
-			return writeVerdict(path, "changes", "- blocker: not yet")
+			return writeVerdict(path, "changes", "- not yet")
 		}
 		return approveReview(path)
 	}
@@ -4387,7 +4400,7 @@ func TestRunParallelGroupResumesLanePhaseReviewAtFix(t *testing.T) {
 	blocking.onWorker = func(_ *fakeHarness, req harness.Request) error { return laneWork(req) }
 	blocking.onReviewer = func(_ *fakeHarness, path string) error {
 		if strings.Contains(filepath.Base(path), "review-p1-") {
-			return writeVerdict(path, "changes", "- blocker: the phase leaves a gap")
+			return writeVerdict(path, "changes", "- the phase leaves a gap")
 		}
 		return approveReview(path)
 	}
@@ -4464,7 +4477,7 @@ func TestRunNamesEveryHarnessStep(t *testing.T) {
 		fake.onReviewer = func(_ *fakeHarness, path string) error {
 			if !blocked && strings.Contains(path, "review-t1-") {
 				blocked = true
-				return writeVerdict(path, "changes", "- blocker: try again")
+				return writeVerdict(path, "changes", "- try again")
 			}
 			return nil
 		}
@@ -4501,7 +4514,7 @@ func TestRunNamesEveryHarnessStep(t *testing.T) {
 		fake.onReviewer = func(_ *fakeHarness, path string) error {
 			if !blocked && strings.Contains(path, "review-p1-") {
 				blocked = true
-				return writeVerdict(path, "changes", "- blocker: the phase leaves a gap")
+				return writeVerdict(path, "changes", "- the phase leaves a gap")
 			}
 			return nil
 		}

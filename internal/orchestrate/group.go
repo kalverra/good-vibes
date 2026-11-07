@@ -546,7 +546,6 @@ func (r *runner) landLane(
 	); err != nil {
 		return nil, nil, err
 	}
-	r.run.Nits = append(r.run.Nits, saved.Nits...)
 	r.report("landed phase %d (%s)", phase.Number, displayPhaseName(phase))
 	return worktree, nil, nil
 }
@@ -635,7 +634,6 @@ func cloneLaneState(state LaneState) LaneState {
 		inFlight.Roles = maps.Clone(state.InFlight.Roles)
 		state.InFlight = &inFlight
 	}
-	state.Nits = slices.Clone(state.Nits)
 	return state
 }
 

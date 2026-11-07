@@ -77,6 +77,11 @@ type Verdict struct {
 	Good     []string
 	Issues   []string
 	Path     string
+
+	// Deprecated: filled only from legacy blocker:/nit: labels. They stay
+	// until phase 2 moves the views to Issues.
+	Blockers []string
+	Nits     []string
 }
 ```
 
@@ -91,6 +96,9 @@ type Verdict struct {
 - If `verdict: changes` has `len(Issues) == 0`, `ParseVerdict` appends `"reviewer requested changes; see " + path`.
 - `Approved` is `verdict == "approve" && len(Issues) == 0`. Any item in `Issues` rejects approval and triggers a worker
   fix round.
+
+Legacy `blocker:` and `nit:` labels also fill the deprecated `Blockers` and `Nits` slices, so phase-2 views keep
+compiling and older displays still show a count until they move to `Issues`.
 
 ```mermaid
 flowchart TD
@@ -115,11 +123,11 @@ flowchart TD
 ### State, handoffs, summary, and views
 
 - **Run state (`internal/orchestrate/state.go`):**
-  - Drop `Cursor.Nits` from new writes (keep nothing in `Nits`), rename or alias `GateState.Blockers` and
-    `GateVerdict.Blockers` to `Issues` (reading legacy `"blockers"` JSON keys on unmarshal if needed so old `state.json`
-    files still load), and remove `GateVerdict.Nits`.
-  - `Event` replaces `Blockers` and `Nits` with `Issues int` (plus `Good []string` or loaded from `runview` where
-    needed).
+  - `Cursor.Nits` is no longer written; the field stays only so older `state.json` files load their saved notes. Rename
+    `GateState.Blockers` and `GateVerdict.Blockers` to `Issues`, reading legacy `"blockers"` JSON keys on unmarshal so
+    old `state.json` files still load, and remove `GateVerdict.Nits`.
+  - `Event` gains `Issues int`. `Event.Blockers` and `Event.Nits` stay as deprecated zero fields until phase 2 moves
+    the views to `Issues`.
 - **Handoffs and run summary (`internal/orchestrate/lane.go`, `run.go`, `summary.go`):**
   - Remove `nits:` from the handoff run log and remove `## Open nits` from `BuildSummary`.
   - In `writeSummaryOutcome` and `writeSummaryGate`, report `issues: %d` and `Open issues:` instead of `blockers` and
@@ -184,7 +192,7 @@ summary output)
 - [x] Update `internal/orchestrate/prompts/{reviewer,handoff-reviewer,final-reviewer,final-worker}.md` and
       `internal/orchestrate/prompt.go` to use the compact `Intent` / `Good` / `Bad` review format and require workers to
       fix all findings.
-- [ ] Update `Verdict`, `ParseVerdict`, and `mergeFeedback` in `internal/orchestrate/review.go` to parse `Intent`,
+- [x] Update `Verdict`, `ParseVerdict`, and `mergeFeedback` in `internal/orchestrate/review.go` to parse `Intent`,
       `Good`, and `Issues` (with fallback for legacy `blocker:`/`nit:` bullets), drop `Nits` from `internal/orchestrate`
       (`state.go`, `lane.go`, `final.go`, `integrate.go`, `run.go`, `summary.go`), and update orchestrator tests and
       summary goldens.

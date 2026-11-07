@@ -424,7 +424,7 @@ func TestBuildTelemetryRollups(t *testing.T) {
 	assert.Equal(t, "opencode", lane.Review.Reviewer)
 	assert.Equal(t, "approve", lane.Review.Verdict)
 	assert.Equal(t, 0, lane.Review.Blockers)
-	assert.Equal(t, 1, lane.Review.Nits)
+	assert.Equal(t, 0, lane.Review.Nits)
 	laneWorker := roleByName(lane.Roles, "worker", "p2")
 	require.NotNil(t, laneWorker)
 	require.NotNil(t, laneWorker.Usage)

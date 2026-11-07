@@ -171,7 +171,7 @@ type Cursor struct {
 	Round int `json:"round"`
 	// Budgets counts worker attempts and gate failures.
 	Budgets
-	// PhaseReview is true while a phase review blocker waits for its fix turn.
+	// PhaseReview is true while a phase review issue waits for its fix turn.
 	// A resume starts at that fix turn instead of repeating a task.
 	PhaseReview bool `json:"phase_review,omitempty"`
 	// Verify is the last recorded verify result: "passed" or "failed: <reason>".
@@ -192,7 +192,8 @@ type Cursor struct {
 	// It is cleared when the work checkpoints, so state.json shows live turns
 	// before approval and role totals after.
 	InFlight *Usage `json:"in_flight,omitempty"`
-	// Nits are reviewer notes that did not block approval.
+	// Nits is kept so an older state file still loads its saved notes. New runs
+	// write nothing here; reviewer findings live in Issue lists or summaries.
 	Nits []string `json:"nits,omitempty"`
 }
 
@@ -354,8 +355,8 @@ type GateState struct {
 	Budgets
 	// Verify is the last failed final verify output.
 	Verify string `json:"verify,omitempty"`
-	// Blockers are the last final review's blockers.
-	Blockers []string `json:"blockers,omitempty"`
+	// Issues are the last final review's findings.
+	Issues []string `json:"issues,omitempty"`
 	// Verdicts are the last final review's results.
 	Verdicts []GateVerdict `json:"verdicts,omitempty"`
 }
@@ -366,12 +367,48 @@ func (g *GateState) nextReviewRound() {
 	g.Budgets.nextReviewRound()
 }
 
+// UnmarshalJSON reads Issues from new state files and from the legacy blockers
+// key, so a run saved before the rename still resumes.
+func (g *GateState) UnmarshalJSON(data []byte) error {
+	type gateAlias GateState
+	aux := struct {
+		*gateAlias
+		LegacyBlockers []string `json:"blockers"`
+	}{gateAlias: (*gateAlias)(g)}
+	if err := json.Unmarshal(data, &aux); err != nil {
+		return err
+	}
+	if len(g.Issues) == 0 {
+		g.Issues = aux.LegacyBlockers
+	}
+	return nil
+}
+
 // GateVerdict is one final reviewer's saved result.
 type GateVerdict struct {
 	Reviewer string `json:"reviewer"`
 	Approved bool   `json:"approved"`
-	Blockers int    `json:"blockers,omitempty"`
-	Nits     int    `json:"nits,omitempty"`
+	// Intent summarizes what the reviewer saw; Good names patterns to keep.
+	Intent string   `json:"intent,omitempty"`
+	Good   []string `json:"good,omitempty"`
+	Issues int      `json:"issues,omitempty"`
+}
+
+// UnmarshalJSON reads Issues from new state files and from the legacy blockers
+// count, so a summary of an older run still renders.
+func (g *GateVerdict) UnmarshalJSON(data []byte) error {
+	type verdictAlias GateVerdict
+	aux := struct {
+		*verdictAlias
+		LegacyBlockers int `json:"blockers"`
+	}{verdictAlias: (*verdictAlias)(g)}
+	if err := json.Unmarshal(data, &aux); err != nil {
+		return err
+	}
+	if g.Issues == 0 {
+		g.Issues = aux.LegacyBlockers
+	}
+	return nil
 }
 
 // IntegrationProblem is the input to an integration round: the files a merge
@@ -385,7 +422,7 @@ type IntegrationProblem struct {
 // are private: they drive its own diffs and resume and are never replayed as
 // the run history.
 type LaneState struct {
-	// Cursor is the lane's position, sessions, checkpoints, and nits.
+	// Cursor is the lane's position, sessions, and checkpoints.
 	Cursor
 	// Status is pending, running, done, or stopped.
 	Status string `json:"status"`
