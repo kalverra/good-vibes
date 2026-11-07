@@ -1,10 +1,12 @@
 package cli
 
 import (
+	"context"
 	"io"
 
 	"github.com/kalverra/good-vibes/internal/config"
 	"github.com/kalverra/good-vibes/internal/orchestrate"
+	"github.com/kalverra/good-vibes/internal/tui"
 )
 
 // LandForTest exposes applyLand to the external test package.
@@ -17,6 +19,20 @@ func LandForTest(
 	stdout, stderr io.Writer,
 ) error {
 	c := &command{app: App{Stdin: stdin, Stdout: stdout, Stderr: stderr}}
+	return c.applyLand(dir, cfg, run, interactive)
+}
+
+// LandScreenForTest exposes applyLand with an injected landing screen.
+func LandScreenForTest(
+	dir string,
+	cfg config.Config,
+	run *orchestrate.Run,
+	interactive bool,
+	stdin io.Reader,
+	stdout, stderr io.Writer,
+	land func(context.Context, tui.LandOptions) (*tui.LandResult, error),
+) error {
+	c := &command{app: App{Stdin: stdin, Stdout: stdout, Stderr: stderr, Land: land}}
 	return c.applyLand(dir, cfg, run, interactive)
 }
 

@@ -156,7 +156,12 @@ func (c *command) replayRun(slug, per string, sign, merge, checkout bool) error 
 		if checkout {
 			mode = landCheckout
 		}
-		if err := c.land(dir, run, mode); err != nil {
+		interactive := isTerminalReader(c.app.Stdin) && isTerminal(c.app.Stdout)
+		if c.canLandScreen(interactive) {
+			if err := c.applyLandInteractive(dir, loaded.Config, run, mode); err != nil {
+				return err
+			}
+		} else if err := c.land(dir, run, mode); err != nil {
 			return err
 		}
 	}

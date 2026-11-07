@@ -55,6 +55,9 @@ type App struct {
 	// Preview shows the start screen. Nil opens the Bubble Tea picker when the
 	// streams are terminals.
 	Preview func(context.Context, tui.PickOptions) (*tui.Selection, error)
+	// Land shows the landing screen. Nil opens Bubble Tea when the streams are
+	// terminals. Tests inject a fake screen.
+	Land func(context.Context, tui.LandOptions) (*tui.LandResult, error)
 	// Ask asks a yes/no question and reports the answer. Nil prompts on the
 	// terminal when the streams are terminals. Tests inject an answer.
 	Ask func(question string) (bool, error)

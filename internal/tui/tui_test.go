@@ -4715,3 +4715,251 @@ func TestPickerModelAppliesRefreshedCatalog(t *testing.T) {
 		{Label: "haiku", Model: "haiku"},
 	}, claude.Models)
 }
+
+// landView builds a ready-to-fast-forward preflight for the landing screen.
+func landView() LandPreflight {
+	return LandPreflight{
+		CurrentBranch: "main",
+		Branch:        "gv/rate-limit-api",
+		FastForward:   true,
+		SafeBackups:   []string{"changes/rate-limit-api/proposal.md"},
+		BackupDir:     ".good-vibes/runs/run-1/main-backup",
+	}
+}
+
+// landOptions builds a ready landing screen that records applied actions.
+func landOptions(applied *[]LandAction) LandOptions {
+	return LandOptions{
+		Change:    "rate-limit-api",
+		RunID:     "run-1",
+		Branch:    "gv/rate-limit-api",
+		Current:   "main",
+		Grouping:  "task",
+		Commits:   3,
+		Preflight: landView(),
+		Apply: func(action LandAction) (*LandProblem, error) {
+			if applied != nil {
+				*applied = append(*applied, action)
+			}
+			return nil, nil
+		},
+	}
+}
+
+func TestLandScreenShowsPreflightAndActions(t *testing.T) {
+	t.Parallel()
+	var applied []LandAction
+	model := newLandModel(landOptions(&applied))
+
+	view := plain(model.View().Content)
+	assert.Contains(t, view, "Land rate-limit-api")
+	assert.Contains(t, view, "run run-1")
+	assert.Contains(t, view, "gv/rate-limit-api")
+	assert.Contains(t, view, "3 commit(s)")
+	assert.Contains(t, view, "per task")
+	assert.Contains(t, view, "✓ Ready to fast-forward into main")
+	assert.Contains(t, view, "1 matching change file(s) will be backed up")
+	assert.Contains(t, view, "Merge into main")
+	assert.Contains(t, view, "Switch to branch gv/rate-limit-api")
+	assert.Contains(t, view, "Keep on branch gv/rate-limit-api without switching")
+
+	model.Update(press('m', "m"))
+	assert.Equal(t, []LandAction{LandMerge}, applied)
+	require.True(t, model.finished)
+	require.NotNil(t, model.result)
+	assert.Equal(t, LandMerge, model.result.Action)
+}
+
+func TestLandScreenCyclesCommitGrouping(t *testing.T) {
+	t.Parallel()
+	counts := map[string]int{"task": 3, "phase": 2, "squash": 1}
+	var replayed []string
+	opts := landOptions(nil)
+	opts.Cycle = func(grouping string) (int, error) {
+		replayed = append(replayed, grouping)
+		return counts[grouping], nil
+	}
+	model := newLandModel(opts)
+
+	model.Update(press('p', "p"))
+	assert.Equal(t, "phase", model.grouping)
+	assert.Equal(t, 2, model.commits)
+	view := plain(model.View().Content)
+	assert.Contains(t, view, "2 commit(s)")
+	assert.Contains(t, view, "per phase")
+
+	model.Update(press('p', "p"))
+	assert.Equal(t, "squash", model.grouping)
+	assert.Equal(t, 1, model.commits)
+
+	model.Update(press('p', "p"))
+	assert.Equal(t, "task", model.grouping)
+	assert.Equal(t, 3, model.commits)
+	assert.Equal(t, []string{"phase", "squash", "task"}, replayed)
+}
+
+func TestLandScreenRecoveryOverwritesStaleFiles(t *testing.T) {
+	t.Parallel()
+	problem := &LandProblem{
+		Action:       LandMerge,
+		Summary:      "These files would be overwritten.",
+		Files:        []LandFile{{Path: "changes/rate-limit-api/design.md", Reason: "edited in the main checkout"}},
+		CanOverwrite: true,
+	}
+	var applied []LandAction
+	opts := landOptions(&applied)
+	opts.Preflight = LandPreflight{
+		CurrentBranch: "main",
+		Branch:        "gv/rate-limit-api",
+		StaleChange:   []string{"changes/rate-limit-api/design.md"},
+	}
+	opts.Apply = func(action LandAction) (*LandProblem, error) {
+		applied = append(applied, action)
+		if action == LandOverwrite {
+			return nil, nil
+		}
+		return problem, nil
+	}
+	model := newLandModel(opts)
+
+	model.Update(press('m', "m"))
+	require.Nil(t, model.result)
+	view := plain(model.View().Content)
+	assert.Contains(t, view, "These files would be overwritten.")
+	assert.Contains(t, view, "changes/rate-limit-api/design.md")
+	assert.Contains(t, view, "Overwrite 1 stale file(s)")
+	assert.Contains(t, view, "Re-check working tree")
+	assert.Contains(t, view, "Keep on branch gv/rate-limit-api and exit")
+
+	model.Update(press('o', "o"))
+	assert.Equal(t, []LandAction{LandMerge, LandOverwrite}, applied)
+	require.True(t, model.finished)
+	require.NotNil(t, model.result)
+	assert.Equal(t, LandOverwrite, model.result.Action)
+}
+
+func TestLandScreenRecoveryStashesConflicts(t *testing.T) {
+	t.Parallel()
+	problem := &LandProblem{
+		Action:   LandSwitch,
+		Files:    []LandFile{{Path: "code.txt", Reason: "local edits overlap with the branch"}},
+		CanStash: true,
+	}
+	var applied []LandAction
+	opts := landOptions(&applied)
+	opts.Preflight = LandPreflight{
+		CurrentBranch:  "main",
+		Branch:         "gv/rate-limit-api",
+		DirtyConflicts: []string{"code.txt"},
+	}
+	opts.Apply = func(action LandAction) (*LandProblem, error) {
+		applied = append(applied, action)
+		if action == LandStash {
+			return nil, nil
+		}
+		return problem, nil
+	}
+	model := newLandModel(opts)
+
+	model.Update(press('c', "c"))
+	view := plain(model.View().Content)
+	assert.Contains(t, view, "code.txt")
+	assert.Contains(t, view, "Stash 1 conflicting local file(s)")
+	assert.Contains(t, view, "Re-check working tree")
+
+	model.Update(press('s', "s"))
+	assert.Equal(t, []LandAction{LandSwitch, LandStash}, applied)
+	require.True(t, model.finished)
+	assert.Equal(t, LandStash, model.result.Action)
+}
+
+func TestLandScreenConflictOffersSwitch(t *testing.T) {
+	t.Parallel()
+	problem := &LandProblem{
+		Action:    LandMerge,
+		Summary:   "Merging had conflicts; the merge was aborted.",
+		Files:     []LandFile{{Path: "code.txt", Reason: "conflicts with the current branch"}},
+		CanSwitch: true,
+	}
+	var applied []LandAction
+	opts := landOptions(&applied)
+	opts.Apply = func(action LandAction) (*LandProblem, error) {
+		applied = append(applied, action)
+		if action == LandSwitch {
+			return nil, nil
+		}
+		return problem, nil
+	}
+	model := newLandModel(opts)
+
+	model.Update(press('m', "m"))
+	view := plain(model.View().Content)
+	assert.Contains(t, view, "Merging had conflicts")
+	assert.Contains(t, view, "Switch to branch gv/rate-limit-api instead")
+	assert.NotContains(t, view, "Re-check working tree")
+
+	model.Update(press('c', "c"))
+	assert.Equal(t, []LandAction{LandMerge, LandSwitch}, applied)
+	require.True(t, model.finished)
+	assert.Equal(t, LandSwitch, model.result.Action)
+}
+
+func TestLandScreenRecheckReturnsToReady(t *testing.T) {
+	t.Parallel()
+	problem := &LandProblem{
+		Action:       LandMerge,
+		Files:        []LandFile{{Path: "changes/rate-limit-api/design.md", Reason: "edited"}},
+		CanOverwrite: true,
+	}
+	rechecked := 0
+	var merged bool
+	opts := landOptions(nil)
+	opts.Problem = problem
+	opts.Preflight = LandPreflight{
+		CurrentBranch: "main",
+		Branch:        "gv/rate-limit-api",
+		StaleChange:   []string{"changes/rate-limit-api/design.md"},
+	}
+	opts.Recheck = func() (LandPreflight, error) {
+		rechecked++
+		return landView(), nil
+	}
+	opts.Apply = func(action LandAction) (*LandProblem, error) {
+		if action == LandMerge {
+			merged = true
+		}
+		return nil, nil
+	}
+	model := newLandModel(opts)
+
+	model.Update(press('r', "r"))
+	assert.Equal(t, 1, rechecked)
+	require.Nil(t, model.problem)
+	view := plain(model.View().Content)
+	assert.Contains(t, view, "✓ Ready to fast-forward into main")
+
+	model.Update(press('m', "m"))
+	assert.True(t, merged)
+	require.True(t, model.finished)
+}
+
+func TestLandScreenKeepLeavesTheBranch(t *testing.T) {
+	t.Parallel()
+	model := newLandModel(landOptions(nil))
+
+	model.Update(tea.KeyPressMsg{Code: tea.KeyEscape})
+	require.True(t, model.finished)
+	require.NotNil(t, model.result)
+	assert.Equal(t, LandKeep, model.result.Action)
+}
+
+func TestLandScreenEnterChoosesHighlightedOption(t *testing.T) {
+	t.Parallel()
+	var applied []LandAction
+	model := newLandModel(landOptions(&applied))
+
+	model.Update(press('j', "j"))
+	model.Update(enter())
+	assert.Equal(t, []LandAction{LandSwitch}, applied)
+	require.True(t, model.finished)
+}

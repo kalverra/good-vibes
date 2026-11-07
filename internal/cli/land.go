@@ -2,6 +2,7 @@ package cli
 
 import (
 	"bufio"
+	"context"
 	"errors"
 	"fmt"
 	"io"
@@ -13,6 +14,7 @@ import (
 	"github.com/kalverra/good-vibes/internal/fsx"
 	"github.com/kalverra/good-vibes/internal/gitx"
 	"github.com/kalverra/good-vibes/internal/orchestrate"
+	"github.com/kalverra/good-vibes/internal/tui"
 )
 
 // Landing modes. A run lands by merging its branch into the current checkout
@@ -350,12 +352,17 @@ func (c *command) applyLand(dir string, cfg config.Config, run *orchestrate.Run,
 	if err := c.replayForLanding(dir, cfg, run); err != nil {
 		return err
 	}
-	switch mode := landMode(cfg, run); mode {
-	case config.LandMerge:
-		return c.land(dir, run, landMerge)
-	case config.LandCheckout:
-		return c.land(dir, run, landCheckout)
+	mode := landMode(cfg, run)
+	switch mode {
+	case config.LandMerge, config.LandCheckout:
+		if c.canLandScreen(interactive) {
+			return c.applyLandInteractive(dir, cfg, run, mode)
+		}
+		return c.land(dir, run, mode)
 	case config.LandAsk:
+		if c.canLandScreen(interactive) {
+			return c.applyLandInteractive(dir, cfg, run, "")
+		}
 		if !interactive {
 			c.printLandCommand(run.Slug)
 			return nil
@@ -386,6 +393,338 @@ func (c *command) applyLand(dir string, cfg config.Config, run *orchestrate.Run,
 			mode,
 		)
 	}
+}
+
+// canLandScreen reports whether the interactive landing screen has somewhere
+// to go. Tests inject Land; otherwise both streams must be terminals.
+func (c *command) canLandScreen(interactive bool) bool {
+	if c.app.Land != nil {
+		return true
+	}
+	return interactive && isTerminalReader(c.app.Stdin) && isTerminal(c.app.Stdout)
+}
+
+// openLand shows the landing screen through the injected hook or Bubble Tea.
+func (c *command) openLand(ctx context.Context, opts tui.LandOptions) (*tui.LandResult, error) {
+	if c.app.Land != nil {
+		return c.app.Land(ctx, opts)
+	}
+	return tui.Land(ctx, opts)
+}
+
+// applyLandInteractive opens the landing screen. A configured mode with no
+// blockers lands directly; otherwise the screen opens with the problem it
+// found, or on the ready view for the ask mode.
+func (c *command) applyLandInteractive(
+	dir string,
+	cfg config.Config,
+	run *orchestrate.Run,
+	mode string,
+) error {
+	session := &landSession{
+		c:    c,
+		dir:  dir,
+		cfg:  cfg,
+		run:  run,
+		repo: gitx.New(dir),
+		mode: mode,
+	}
+	return session.open()
+}
+
+// landSession drives one landing through the screen. It owns the decisions a
+// person makes in the recovery view so the screen never touches git directly.
+type landSession struct {
+	c    *command
+	dir  string
+	cfg  config.Config
+	run  *orchestrate.Run
+	repo *gitx.Repo
+	mode string
+
+	pending        string
+	overwriteStale bool
+	stashConflicts bool
+	stashed        bool
+	landed         bool
+}
+
+// open lands a configured mode directly when nothing blocks it, then falls
+// back to the screen for the ready view or the recovery view.
+func (s *landSession) open() error {
+	preflight, err := s.preflight()
+	if err != nil {
+		return err
+	}
+	var problem *tui.LandProblem
+	if s.mode != "" {
+		s.pending = s.mode
+		problem, err = s.landPending()
+		if err != nil {
+			return err
+		}
+		if problem == nil {
+			s.printDone()
+			return nil
+		}
+	}
+	result, err := s.c.openLand(context.Background(), s.options(preflight, problem))
+	if err != nil {
+		return err
+	}
+	if result == nil || result.Action == tui.LandKeep {
+		s.c.printLandCommand(s.run.Slug)
+		return nil
+	}
+	s.printDone()
+	return nil
+}
+
+// options builds the screen from the current session and preflight.
+func (s *landSession) options(preflight gitx.LandPreflight, problem *tui.LandProblem) tui.LandOptions {
+	opts := tui.LandOptions{
+		Change:    s.run.Slug,
+		RunID:     s.run.ID,
+		Branch:    s.run.Branch,
+		Current:   preflight.CurrentBranch,
+		Grouping:  s.grouping(),
+		Commits:   s.commits(),
+		Preflight: s.preflightView(preflight),
+		Problem:   problem,
+		Apply:     s.apply,
+		Recheck:   s.recheck,
+		Stdin:     s.c.app.Stdin,
+		Stdout:    s.c.app.Stdout,
+	}
+	if s.canCycle() {
+		opts.Cycle = s.cycle
+	}
+	return opts
+}
+
+// apply records a decision from the recovery view and retries the landing.
+func (s *landSession) apply(action tui.LandAction) (*tui.LandProblem, error) {
+	switch action {
+	case tui.LandMerge:
+		s.pending = landMerge
+	case tui.LandSwitch:
+		s.pending = landCheckout
+	case tui.LandOverwrite:
+		s.overwriteStale = true
+	case tui.LandStash:
+		s.stashConflicts = true
+	default:
+		return nil, fmt.Errorf("unknown landing action %q", action)
+	}
+	return s.landPending()
+}
+
+// landPending runs the pending action with the decisions made so far. A dirty
+// tree or a 3-way conflict comes back as a problem the screen can recover from.
+func (s *landSession) landPending() (*tui.LandProblem, error) {
+	if s.pending == "" {
+		return nil, errors.New("land: no landing action")
+	}
+	preflight, err := s.preflight()
+	if err != nil {
+		return nil, err
+	}
+	if problem := s.blocked(preflight); problem != nil {
+		return problem, nil
+	}
+	if s.stashConflicts {
+		if err := s.repo.StashPaths(
+			"good-vibes land "+s.run.Branch,
+			blockerPaths(preflight.DirtyConflicts),
+		); err != nil {
+			return nil, err
+		}
+		s.stashConflicts = false
+		s.stashed = true
+	}
+	if err := s.c.backupMainTreeCopy(s.dir, s.repo, s.run, s.overwriteStale); err != nil {
+		s.restoreStash(false)
+		return nil, err
+	}
+	s.overwriteStale = false
+
+	landErr := s.c.applyLandMode(s.repo, s.run, s.pending)
+	if conflict, ok := errors.AsType[*mergeConflictError](landErr); ok {
+		s.restoreStash(false)
+		return &tui.LandProblem{
+			Action: actionForMode(s.pending),
+			Summary: fmt.Sprintf(
+				"Merging %s into %s had conflicts; the merge was aborted.",
+				s.run.Branch,
+				conflict.current,
+			),
+			Files:     conflictFiles(conflict.paths),
+			CanSwitch: true,
+		}, nil
+	}
+	if s.stashed {
+		s.c.popLandingStash(s.repo, s.run, landErr == nil)
+		s.stashed = false
+	}
+	if landErr != nil {
+		return nil, landErr
+	}
+	s.landed = true
+	return nil, nil
+}
+
+// restoreStash puts stashed local edits back after a failed landing attempt.
+func (s *landSession) restoreStash(landed bool) {
+	if !s.stashed {
+		return
+	}
+	s.c.popLandingStash(s.repo, s.run, landed)
+	s.stashed = false
+}
+
+// blocked reports the recovery actions a dirty tree needs.
+func (s *landSession) blocked(preflight gitx.LandPreflight) *tui.LandProblem {
+	needOverwrite := len(preflight.StaleChange) > 0 && !s.overwriteStale
+	needStash := len(preflight.DirtyConflicts) > 0 && !s.stashConflicts
+	if !needOverwrite && !needStash {
+		return nil
+	}
+	problem := &tui.LandProblem{
+		Action:       actionForMode(s.pending),
+		Summary:      "These files in the main checkout would be overwritten by the landing.",
+		CanOverwrite: needOverwrite,
+		CanStash:     needStash,
+	}
+	if needOverwrite {
+		for _, blocker := range preflight.StaleChange {
+			problem.Files = append(problem.Files, tui.LandFile{
+				Path:   blocker.Path,
+				Reason: "edited in the main checkout after the run started",
+			})
+		}
+	}
+	if needStash {
+		for _, blocker := range preflight.DirtyConflicts {
+			problem.Files = append(problem.Files, tui.LandFile{
+				Path:   blocker.Path,
+				Reason: "local edits overlap with the branch",
+			})
+		}
+	}
+	return problem
+}
+
+// recheck refreshes the preflight after a person fixes files elsewhere. It
+// clears pending decisions so the screen reports the tree as it is now.
+func (s *landSession) recheck() (tui.LandPreflight, error) {
+	s.overwriteStale = false
+	s.stashConflicts = false
+	preflight, err := s.preflight()
+	if err != nil {
+		return tui.LandPreflight{}, err
+	}
+	return s.preflightView(preflight), nil
+}
+
+// preflight inspects the main tree without touching it.
+func (s *landSession) preflight() (gitx.LandPreflight, error) {
+	return s.repo.InspectLanding(s.run.Branch, changePrefix(s.run.Slug), s.run.ChangeCopy)
+}
+
+// preflightView copies a git preflight into the screen's view model.
+func (s *landSession) preflightView(preflight gitx.LandPreflight) tui.LandPreflight {
+	return tui.LandPreflight{
+		CurrentBranch:  preflight.CurrentBranch,
+		Branch:         preflight.Branch,
+		FastForward:    preflight.FastForward,
+		SafeBackups:    blockerPaths(preflight.SafeBackups),
+		StaleChange:    blockerPaths(preflight.StaleChange),
+		DirtyConflicts: blockerPaths(preflight.DirtyConflicts),
+		UnrelatedDirty: preflight.UnrelatedDirty,
+		BackupDir: filepath.ToSlash(filepath.Join(
+			".good-vibes", "runs", s.run.ID, "main-backup",
+		)),
+	}
+}
+
+// grouping is the commit grouping the branch currently holds.
+func (s *landSession) grouping() string {
+	if s.run.CommitPer != "" {
+		return s.run.CommitPer
+	}
+	return orchestrate.PerTask
+}
+
+// commits counts the commits the branch will hold at the current grouping.
+func (s *landSession) commits() int {
+	plans, err := orchestrate.CommitPlans(s.run, s.grouping())
+	if err != nil {
+		return 0
+	}
+	return len(plans)
+}
+
+// canCycle reports whether the screen may replay the branch with a new
+// grouping. Real-commit runs keep their signatures and are not replayed.
+func (s *landSession) canCycle() bool {
+	if s.cfg.Implement.Commit == config.CommitUnsigned ||
+		s.cfg.Implement.Commit == config.CommitSign {
+		return false
+	}
+	return len(s.run.Checkpoints) > 0
+}
+
+// cycle replays the branch with a new grouping and reports its commit count.
+func (s *landSession) cycle(grouping string) (int, error) {
+	plans, err := orchestrate.CommitPlans(s.run, grouping)
+	if err != nil {
+		return 0, err
+	}
+	if err := s.c.removeWorktreeForReplay(s.repo, s.run); err != nil {
+		return 0, err
+	}
+	head, err := s.repo.Replay(s.run.Branch, s.run.Base, plans, false)
+	if err != nil {
+		return 0, err
+	}
+	s.run.CommitPer = grouping
+	if err := orchestrate.NewStore(s.dir).Save(s.run); err != nil {
+		return 0, err
+	}
+	writef(
+		s.c.app.Stdout,
+		"replayed %s at %s (%d %s commit(s))\n",
+		s.run.Branch,
+		shortHash(head),
+		len(plans),
+		grouping,
+	)
+	return len(plans), nil
+}
+
+// printDone names the next command after a landing.
+func (s *landSession) printDone() {
+	if !s.landed {
+		return
+	}
+	writef(s.c.app.Stdout, "next: good-vibes close %s\n", s.run.Slug)
+}
+
+// actionForMode maps a landing mode to its screen action.
+func actionForMode(mode string) tui.LandAction {
+	if mode == landCheckout {
+		return tui.LandSwitch
+	}
+	return tui.LandMerge
+}
+
+// conflictFiles describes the paths a merge could not combine.
+func conflictFiles(paths []string) []tui.LandFile {
+	files := make([]tui.LandFile, 0, len(paths))
+	for _, path := range paths {
+		files = append(files, tui.LandFile{Path: path, Reason: "conflicts with the current branch"})
+	}
+	return files
 }
 
 // replayForLanding writes the run branch from its checkpoints. A run that

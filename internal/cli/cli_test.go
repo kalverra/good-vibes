@@ -43,6 +43,8 @@ type harness struct {
 	opts agent.Options
 	// preview, when set, replaces the start screen and runs even without a TTY.
 	preview func(context.Context, tui.PickOptions) (*tui.Selection, error)
+	// land, when set, replaces the landing screen and runs even without a TTY.
+	land func(context.Context, tui.LandOptions) (*tui.LandResult, error)
 	// ask, when set, answers implement's yes/no questions.
 	ask func(string) (bool, error)
 	// env is the environment commands detect a host from.
@@ -90,6 +92,7 @@ func (h *harness) run(args ...string) error {
 		}
 	}
 	app.Preview = h.preview
+	app.Land = h.land
 	app.Ask = h.ask
 	root := cli.New(app)
 	root.SetArgs(args)

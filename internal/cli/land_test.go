@@ -2,6 +2,7 @@ package cli_test
 
 import (
 	"bytes"
+	"context"
 	"path/filepath"
 	"strings"
 	"testing"
@@ -15,6 +16,7 @@ import (
 	"github.com/kalverra/good-vibes/internal/fsx"
 	"github.com/kalverra/good-vibes/internal/gitx"
 	"github.com/kalverra/good-vibes/internal/orchestrate"
+	"github.com/kalverra/good-vibes/internal/tui"
 )
 
 // codeChangeRun creates a done run whose branch changes the first line of
@@ -365,4 +367,205 @@ func TestAskLandReadsChoice(t *testing.T) {
 		require.NoError(t, err)
 		assert.Equal(t, tt.want, got, tt.input)
 	}
+}
+
+func TestApplyLandScreenChoosesMerge(t *testing.T) {
+	t.Parallel()
+	h := newHarness(t)
+	_, run := checkpointedRun(t, h)
+	run.Status = orchestrate.Done
+	require.NoError(t, orchestrate.NewStore(h.dir).Save(run))
+	var out bytes.Buffer
+	var opts tui.LandOptions
+
+	err := cli.LandScreenForTest(
+		h.dir,
+		landTestConfig(config.LandAsk),
+		run,
+		false,
+		strings.NewReader(""),
+		&out,
+		&out,
+		func(_ context.Context, got tui.LandOptions) (*tui.LandResult, error) {
+			opts = got
+			problem, applyErr := got.Apply(tui.LandMerge)
+			require.NoError(t, applyErr)
+			require.Nil(t, problem)
+			return &tui.LandResult{Action: tui.LandMerge}, nil
+		},
+	)
+	require.NoError(t, err)
+
+	assert.Equal(t, "rate-limit-api", opts.Change)
+	assert.Equal(t, run.ID, opts.RunID)
+	assert.Equal(t, "gv/rate-limit-api", opts.Branch)
+	assert.Equal(t, "main", opts.Current)
+	assert.True(t, opts.Preflight.FastForward)
+	assert.Equal(t, "task", opts.Grouping)
+	assert.Equal(t, 2, opts.Commits)
+	require.NotNil(t, opts.Apply)
+	require.NotNil(t, opts.Recheck)
+	require.NotNil(t, opts.Cycle, "checkpointed runs can change grouping")
+	assert.Nil(t, opts.Problem, "a clean tree opens the ready view")
+
+	assert.Contains(t, out.String(), "merged gv/rate-limit-api into")
+	assert.Contains(t, out.String(), "next: good-vibes close rate-limit-api")
+	assert.FileExists(t, h.path("one.txt"))
+	assert.FileExists(t, h.path("two.txt"))
+}
+
+func TestApplyLandScreenConfiguredModeLandsWithoutScreen(t *testing.T) {
+	t.Parallel()
+	h := newHarness(t)
+	_, run := checkpointedRun(t, h)
+	run.Status = orchestrate.Done
+	require.NoError(t, orchestrate.NewStore(h.dir).Save(run))
+	var out bytes.Buffer
+	called := false
+
+	err := cli.LandScreenForTest(
+		h.dir,
+		landTestConfig(config.LandMerge),
+		run,
+		false,
+		strings.NewReader(""),
+		&out,
+		&out,
+		func(context.Context, tui.LandOptions) (*tui.LandResult, error) {
+			called = true
+			return nil, nil
+		},
+	)
+	require.NoError(t, err)
+
+	assert.False(t, called, "a configured mode with a clean tree skips the screen")
+	assert.Contains(t, out.String(), "merged gv/rate-limit-api into")
+	assert.FileExists(t, h.path("one.txt"))
+}
+
+func TestApplyLandScreenRecoversFromStaleChangeFiles(t *testing.T) {
+	t.Parallel()
+	h := newHarness(t)
+	run := untrackedChangeRun(t, h)
+	edited := landingDesign + "\nA person's edit.\n"
+	require.NoError(t, fsx.WriteFile(
+		h.path("changes", "rate-limit-api", "design.md"),
+		[]byte(edited),
+	))
+	var out bytes.Buffer
+
+	err := cli.LandScreenForTest(
+		h.dir,
+		landTestConfig(config.LandAsk),
+		run,
+		false,
+		strings.NewReader(""),
+		&out,
+		&out,
+		func(_ context.Context, opts tui.LandOptions) (*tui.LandResult, error) {
+			problem, applyErr := opts.Apply(tui.LandMerge)
+			require.NoError(t, applyErr)
+			require.NotNil(t, problem)
+			assert.True(t, problem.CanOverwrite)
+			require.Len(t, problem.Files, 1)
+			assert.Equal(t, "changes/rate-limit-api/design.md", problem.Files[0].Path)
+
+			problem, applyErr = opts.Apply(tui.LandOverwrite)
+			require.NoError(t, applyErr)
+			assert.Nil(t, problem)
+			return &tui.LandResult{Action: tui.LandOverwrite}, nil
+		},
+	)
+	require.NoError(t, err)
+
+	assert.Contains(t, out.String(), "moved 2 main-tree file(s) to")
+	assert.Contains(t, out.String(), "merged rate-limit-api into")
+	backup := filepath.Join(
+		h.dir, ".good-vibes", "runs", run.ID, "main-backup", "changes", "rate-limit-api",
+	)
+	assert.Equal(t, edited, readTestFile(t, filepath.Join(backup, "design.md")))
+	assert.Contains(
+		t,
+		readTestFile(t, h.path("changes", "rate-limit-api", "design.md")),
+		"- [x] First task",
+		"the branch copy lands in the main tree",
+	)
+}
+
+func TestApplyLandScreenRecoversFromMergeConflict(t *testing.T) {
+	t.Parallel()
+	h := newHarness(t)
+	run := codeChangeRun(t, h)
+	require.NoError(t, fsx.WriteFile(h.path("code.txt"), []byte("main-one\ntwo\nthree\nfour\nfive\n")))
+	h.git("add", "-A")
+	h.git("commit", "-q", "-m", "main moves on")
+	var out bytes.Buffer
+
+	err := cli.LandScreenForTest(
+		h.dir,
+		landTestConfig(config.LandAsk),
+		run,
+		false,
+		strings.NewReader(""),
+		&out,
+		&out,
+		func(_ context.Context, opts tui.LandOptions) (*tui.LandResult, error) {
+			problem, applyErr := opts.Apply(tui.LandMerge)
+			require.NoError(t, applyErr)
+			require.NotNil(t, problem)
+			assert.True(t, problem.CanSwitch)
+			require.Len(t, problem.Files, 1)
+			assert.Equal(t, "code.txt", problem.Files[0].Path)
+
+			problem, applyErr = opts.Apply(tui.LandSwitch)
+			require.NoError(t, applyErr)
+			assert.Nil(t, problem)
+			return &tui.LandResult{Action: tui.LandSwitch}, nil
+		},
+	)
+	require.NoError(t, err)
+
+	assert.Contains(t, out.String(), "checked out rate-limit-api")
+	assert.Equal(t, run.Branch, gitIn(t, h.dir, "rev-parse", "--abbrev-ref", "HEAD"))
+	assert.Equal(t, "branch-one\ntwo\nthree\nfour\nfive\n", readTestFile(t, h.path("code.txt")))
+}
+
+func TestApplyLandScreenCyclesCommitGrouping(t *testing.T) {
+	t.Parallel()
+	h := newHarness(t)
+	base, run := checkpointedRun(t, h)
+	run.Status = orchestrate.Done
+	require.NoError(t, orchestrate.NewStore(h.dir).Save(run))
+	var out bytes.Buffer
+
+	err := cli.LandScreenForTest(
+		h.dir,
+		landTestConfig(config.LandAsk),
+		run,
+		false,
+		strings.NewReader(""),
+		&out,
+		&out,
+		func(_ context.Context, opts tui.LandOptions) (*tui.LandResult, error) {
+			require.NotNil(t, opts.Cycle)
+			commits, cycleErr := opts.Cycle(orchestrate.PerSquash)
+			require.NoError(t, cycleErr)
+			assert.Equal(t, 1, commits)
+			return &tui.LandResult{Action: tui.LandKeep}, nil
+		},
+	)
+	require.NoError(t, err)
+
+	assert.Contains(t, out.String(), "replayed gv/rate-limit-api")
+	assert.Contains(t, out.String(), "1 squash commit(s)")
+	assert.Contains(t, out.String(), "land: good-vibes commit rate-limit-api --merge")
+	assert.Equal(
+		t,
+		"1",
+		gitIn(t, h.dir, "rev-list", "--count", base+"..gv/rate-limit-api"),
+		"the branch holds the squashed commit",
+	)
+	stored, err := orchestrate.NewStore(h.dir).Latest("rate-limit-api")
+	require.NoError(t, err)
+	assert.Equal(t, orchestrate.PerSquash, stored.CommitPer)
 }
