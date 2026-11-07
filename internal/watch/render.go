@@ -99,7 +99,6 @@ func Render(view *runview.View, tail Tail, width int, color bool) string {
 	}
 	renderReview(&b, view.Review, width, color)
 	renderFinalGate(&b, view.Final, width, color)
-	renderNits(&b, run.Nits, width, color)
 	renderTail(&b, tail, width, color)
 	return b.String()
 }
@@ -229,27 +228,18 @@ func renderVerdictBody(b *strings.Builder, label string, review *runview.Review,
 		verdict += "  by " + review.Reviewer
 	}
 	linePaint(b, width, "verdict", verdict, style, color)
-	if review.Blockers > 0 || review.Nits > 0 {
-		line(b, width, "findings",
-			fmt.Sprintf("%d blocker(s), %d nit(s)", review.Blockers, review.Nits))
+	if review.Intent != "" {
+		line(b, width, "intent", review.Intent)
 	}
-}
-
-// renderNits draws the reviewer notes saved for the handoff, up to five.
-func renderNits(b *strings.Builder, nits []string, width int, color bool) {
-	if len(nits) == 0 {
-		return
-	}
-	b.WriteByte('\n')
-	b.WriteString(paint(color, styleDim, "nits"))
-	b.WriteByte('\n')
-	for i, nit := range nits {
-		if i == 5 {
-			fmt.Fprintf(b, "  ... %d more\n", len(nits)-5)
-			break
+	for i, good := range review.Good {
+		label := "good"
+		if i > 0 {
+			label = ""
 		}
-		b.WriteString(fit("  - "+nit, width))
-		b.WriteByte('\n')
+		line(b, width, label, "- "+good)
+	}
+	if review.Issues > 0 {
+		line(b, width, "issues", fmt.Sprintf("%d issue(s)", review.Issues))
 	}
 }
 

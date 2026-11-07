@@ -5,4 +5,10 @@ reviewer: opencode
 
 # Review
 
-- nit: rename the store helper
+## Intent
+
+The store is ready.
+
+## Good
+
+- Names the store after its table.

@@ -26,7 +26,6 @@ func testView() *runview.View {
 			Updated:     "2026-10-28T12:00:00Z",
 			Verify:      "passed",
 			Checkpoints: []orchestrate.Checkpoint{{Name: "task-1"}},
-			Nits:        []string{"rename the helper"},
 		},
 		Position: runview.Position{
 			Phase:          1,
@@ -41,8 +40,9 @@ func testView() *runview.View {
 			File:     "review-t1-r2-1.md",
 			Reviewer: "claude:top",
 			Approved: false,
-			Blockers: 1,
-			Nits:     1,
+			Intent:   "Adds a rate limiter that matches the design.",
+			Good:     []string{"Keeps the seam.", "Names the errors."},
+			Issues:   2,
 		},
 	}
 }
@@ -70,9 +70,10 @@ func TestRenderRunning(t *testing.T) {
 	assert.Contains(t, frame, "1 checkpoint(s)")
 	assert.Contains(t, frame, "review-t1-r2-1.md")
 	assert.Contains(t, frame, "changes  by claude:top")
-	assert.Contains(t, frame, "1 blocker(s), 1 nit(s)")
-	assert.Contains(t, frame, "nits")
-	assert.Contains(t, frame, "rename the helper")
+	assert.Contains(t, frame, "Adds a rate limiter that matches the design.")
+	assert.Contains(t, frame, "- Keeps the seam.")
+	assert.Contains(t, frame, "- Names the errors.")
+	assert.Contains(t, frame, "2 issue(s)")
 	assert.Contains(t, frame, "log  worker-p1-t1-r2.log")
 	assert.Contains(t, frame, "  working on it")
 	assert.NotContains(t, frame, "\x1b[")
@@ -194,7 +195,6 @@ func TestRenderEmptyParts(t *testing.T) {
 	view.TasksTotal = 0
 	view.Phases = nil
 	view.Review = nil
-	view.Run.Nits = nil
 	view.Run.Verify = ""
 
 	frame := Render(view, Tail{}, 100, false)
@@ -203,7 +203,7 @@ func TestRenderEmptyParts(t *testing.T) {
 	assert.Contains(t, frame, "phase     1  Phase 1: Storage")
 	assert.NotContains(t, frame, "verify")
 	assert.NotContains(t, frame, "review")
-	assert.NotContains(t, frame, "nits")
+	assert.NotContains(t, frame, "issues")
 }
 
 func TestRenderTruncatesToWidth(t *testing.T) {

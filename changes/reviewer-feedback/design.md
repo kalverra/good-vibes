@@ -202,7 +202,7 @@ summary output)
 Effort: easy (mechanical propagation of the unified `Issues` count and `Intent`/`Good` fields through read-only views,
 UI renderers, and documentation)
 
-- [ ] Update `internal/runview`, `internal/feed` (bumping `Version` to `5` and updating `document.golden.json`),
+- [x] Update `internal/runview`, `internal/feed` (bumping `Version` to `5` and updating `document.golden.json`),
       `internal/watch`, `internal/tui`, and `internal/herdr/mod/{panel,board}.js` to replace `Blockers`/`Nits` with
       unified `Issues` and display `Intent` and `Good` where verdicts are inspected.
 - [ ] Docs: update `docs/concepts/orchestrated-runs.md` and `docs/reference/config.md` to describe the `Intent` / `Good`

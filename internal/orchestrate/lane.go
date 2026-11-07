@@ -1779,6 +1779,9 @@ func (l *lane) runReviewers(ctx context.Context, turns []reviewerTurn) ([]Verdic
 			event.AgentRole = role
 			event.State = state
 			event.Issues = len(verdict.Issues)
+			event.Intent = verdict.Intent
+			event.Good = verdict.Good
+			event.IssueItems = verdict.Issues
 		})
 		if outcome.session != "" {
 			l.cur().Sessions[turns[i].sessionKey] = outcome.session

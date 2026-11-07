@@ -195,10 +195,9 @@ type agentCard struct {
 	finished time.Time
 	// active is time in completed turns. Add the current turn while working
 	// to get the average token speed's denominator.
-	active   time.Duration
-	usage    orchestrate.Usage
-	blockers int
-	nits     int
+	active time.Duration
+	usage  orchestrate.Usage
+	issues int
 	// reviews and approvals are cumulative for a reviewer. lastVerdict is
 	// their most recent decision on the current task.
 	reviews     int
@@ -244,8 +243,10 @@ type taskVerdict struct {
 	task     int
 	round    int
 	approved bool
-	blockers int
-	nits     int
+	issues   int
+	intent   string
+	good     []string
+	items    []string
 }
 
 // agentInspector buffers one agent's live output for the inspector. Tools and

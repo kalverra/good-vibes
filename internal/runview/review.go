@@ -18,8 +18,12 @@ type Review struct {
 	Reviewer string
 	Verdict  string
 	Approved bool
-	Blockers int
-	Nits     int
+	// Intent summarizes what the change does and whether it matches the design.
+	Intent string
+	// Good names patterns or decisions worth keeping.
+	Good []string
+	// Issues counts the findings the worker must fix.
+	Issues int
 	// Broken is set when the file has no readable verdict.
 	Broken bool
 }
@@ -158,8 +162,9 @@ func parseReview(name, path string) *Review {
 	review.Reviewer = verdict.Reviewer
 	review.Verdict = verdictWord(verdict)
 	review.Approved = verdict.Approved
-	review.Blockers = len(verdict.Blockers)
-	review.Nits = len(verdict.Nits)
+	review.Intent = verdict.Intent
+	review.Good = verdict.Good
+	review.Issues = len(verdict.Issues)
 	return review
 }
 

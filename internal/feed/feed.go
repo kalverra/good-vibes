@@ -17,7 +17,7 @@ import (
 
 // Version is the feed schema version. It bumps on any breaking change, and the
 // panel refuses a version it does not know.
-const Version = 4
+const Version = 5
 
 // Document is one reading of a project.
 type Document struct {
@@ -256,9 +256,13 @@ type Usage struct {
 type Review struct {
 	Reviewer string `json:"reviewer"`
 	Verdict  string `json:"verdict"`
-	Blockers int    `json:"blockers"`
-	Nits     int    `json:"nits"`
-	File     string `json:"file"`
+	// Intent summarizes what the change does and whether it matches the design.
+	Intent string `json:"intent"`
+	// Good names patterns or decisions worth keeping.
+	Good []string `json:"good"`
+	// Issues counts the findings the worker must fix.
+	Issues int    `json:"issues"`
+	File   string `json:"file"`
 }
 
 // Role is one agent slot in the run's lineup.
@@ -630,11 +634,16 @@ func reviewFromView(review *runview.Review) *Review {
 	if review == nil {
 		return nil
 	}
+	good := review.Good
+	if good == nil {
+		good = []string{}
+	}
 	return &Review{
 		Reviewer: review.Reviewer,
 		Verdict:  review.Verdict,
-		Blockers: review.Blockers,
-		Nits:     review.Nits,
+		Intent:   review.Intent,
+		Good:     good,
+		Issues:   review.Issues,
 		File:     review.Path,
 	}
 }

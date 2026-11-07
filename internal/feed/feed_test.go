@@ -423,8 +423,9 @@ func TestBuildTelemetryRollups(t *testing.T) {
 	assert.Equal(t, "review-p2-t3-r1.md", filepath.Base(lane.Review.File))
 	assert.Equal(t, "opencode", lane.Review.Reviewer)
 	assert.Equal(t, "approve", lane.Review.Verdict)
-	assert.Equal(t, 0, lane.Review.Blockers)
-	assert.Equal(t, 0, lane.Review.Nits)
+	assert.Equal(t, "The store is ready.", lane.Review.Intent)
+	assert.Equal(t, []string{"Names the store after its table."}, lane.Review.Good)
+	assert.Zero(t, lane.Review.Issues)
 	laneWorker := roleByName(lane.Roles, "worker", "p2")
 	require.NotNil(t, laneWorker)
 	require.NotNil(t, laneWorker.Usage)
@@ -436,8 +437,7 @@ func TestBuildTelemetryRollups(t *testing.T) {
 	require.NotNil(t, second.Review)
 	assert.Equal(t, "handoff-p3-r1-1.md", filepath.Base(second.Review.File))
 	assert.Equal(t, "changes", second.Review.Verdict)
-	assert.Equal(t, 1, second.Review.Blockers)
-	assert.Equal(t, 1, second.Review.Nits)
+	assert.Equal(t, 2, second.Review.Issues, "legacy blocker and nit labels both count as issues")
 
 	// A landed checkpoint contributes aggregate and per-role usage without
 	// reporting cost.

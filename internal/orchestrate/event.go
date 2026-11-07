@@ -98,10 +98,11 @@ type Event struct {
 	Verify string
 	// Issues counts a reviewer's findings that must be fixed.
 	Issues int
-	// Blockers and Nits are deprecated two-tier counts kept for displays that
-	// have not moved to Issues. New events set Issues and leave these zero.
-	Blockers int
-	Nits     int
+	// Intent, Good, and IssueItems carry the reviewer's verdict body for
+	// displays that show the detail. Issues counts IssueItems.
+	Intent     string
+	Good       []string
+	IssueItems []string
 }
 
 // Observer receives run events. Observe must not block for long; a display

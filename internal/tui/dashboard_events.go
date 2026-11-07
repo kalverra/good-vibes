@@ -197,15 +197,15 @@ func (m *dashModel) applyVerify(event orchestrate.Event) {
 // applyReview records one reviewer's verdict.
 func (m *dashModel) applyReview(event orchestrate.Event) {
 	m.setAgent(event.Agent, event.State, "")
-	m.setFindings(event.Agent, event.Blockers, event.Nits, event.Detail)
-	m.recordReview(event.Agent, event.State, event.Blockers, event.Nits)
+	m.setIssues(event.Agent, event.Issues, event.Detail)
+	m.recordReview(event.Agent, event.State, event.Issues)
 	m.recordVerdict(event)
 	switch event.State {
 	case orchestrate.AgentPassed:
 		m.pushLog(fmt.Sprintf("reviewer-%d", event.Agent), "approved")
 	case orchestrate.AgentFailed:
 		m.pushLog(fmt.Sprintf("reviewer-%d", event.Agent),
-			fmt.Sprintf("%d blocker(s)", event.Blockers))
+			fmt.Sprintf("%d issue(s)", event.Issues))
 	}
 	if event.State == orchestrate.AgentPassed && m.allReviewersPassed() {
 		m.stage = stageApproved
@@ -233,7 +233,7 @@ func (m *dashModel) applyReviewSkip(event orchestrate.Event) {
 }
 
 // recordReview keeps a reviewer's cumulative count and last verdict.
-func (m *dashModel) recordReview(index int, state orchestrate.AgentState, blockers, nits int) {
+func (m *dashModel) recordReview(index int, state orchestrate.AgentState, issues int) {
 	for i := range m.agents {
 		agent := &m.agents[i]
 		if agent.index != index || index == 0 {
@@ -245,7 +245,7 @@ func (m *dashModel) recordReview(index int, state orchestrate.AgentState, blocke
 			agent.lastVerdict = "Last: ✓ approved " + m.taskLabel()
 			return
 		}
-		agent.lastVerdict = fmt.Sprintf("Last: ✗ requested changes (%s)", noteCount(blockers+nits))
+		agent.lastVerdict = fmt.Sprintf("Last: ✗ requested changes (%s)", issueCount(issues))
 		return
 	}
 }
@@ -265,8 +265,10 @@ func (m *dashModel) recordVerdict(event orchestrate.Event) {
 		task:     m.task,
 		round:    m.round,
 		approved: event.State == orchestrate.AgentPassed,
-		blockers: event.Blockers,
-		nits:     event.Nits,
+		issues:   event.Issues,
+		intent:   event.Intent,
+		good:     event.Good,
+		items:    event.IssueItems,
 	})
 }
 
@@ -278,12 +280,12 @@ func (m *dashModel) taskLabel() string {
 	return fmt.Sprintf("task %d", m.task)
 }
 
-// noteCount renders a finding count with the right singular or plural noun.
-func noteCount(count int) string {
+// issueCount renders a finding count with the right singular or plural noun.
+func issueCount(count int) string {
 	if count == 1 {
-		return "1 note"
+		return "1 issue"
 	}
-	return fmt.Sprintf("%d notes", count)
+	return fmt.Sprintf("%d issues", count)
 }
 
 // applyHandoff handles the phase-end handoff.
@@ -388,12 +390,11 @@ func (m *dashModel) setDoing(index int, text string) {
 	}
 }
 
-// setFindings records a reviewer's counts.
-func (m *dashModel) setFindings(index, blockers, nits int, detail string) {
+// setIssues records a reviewer's issue count.
+func (m *dashModel) setIssues(index, issues int, detail string) {
 	for i := range m.agents {
 		if m.agents[i].index == index {
-			m.agents[i].blockers = blockers
-			m.agents[i].nits = nits
+			m.agents[i].issues = issues
 			if detail != "" {
 				m.agents[i].detail = detail
 			}
@@ -437,8 +438,7 @@ func (m *dashModel) resetAgents() {
 		m.agents[i].doing = ""
 		m.agents[i].started = time.Time{}
 		m.agents[i].finished = time.Time{}
-		m.agents[i].blockers = 0
-		m.agents[i].nits = 0
+		m.agents[i].issues = 0
 	}
 }
 

@@ -124,6 +124,9 @@ func TestLoadParallelFixture(t *testing.T) {
 	)
 	require.NotNil(t, view.Lanes[0].Review)
 	assert.Equal(t, "review-p2-t3-r1.md", view.Lanes[0].Review.File)
+	assert.Equal(t, "The store is ready.", view.Lanes[0].Review.Intent)
+	assert.Equal(t, []string{"Names the store after its table."}, view.Lanes[0].Review.Good)
+	assert.Zero(t, view.Lanes[0].Review.Issues)
 	require.NotNil(t, view.Phases[1].Review, "a phase carries its newest verdict")
 	assert.Equal(t, "review-p2-t3-r1.md", view.Phases[1].Review.File)
 
@@ -135,6 +138,9 @@ func TestLoadParallelFixture(t *testing.T) {
 	assert.Equal(t, 1, second.TasksTotal)
 	require.NotNil(t, second.Review)
 	assert.Equal(t, "handoff-p3-r1-1.md", second.Review.File)
+	assert.Equal(t, "The API needs a test before the handoff.", second.Review.Intent)
+	assert.Equal(t, []string{"Keeps the handler small."}, second.Review.Good)
+	assert.Equal(t, 1, second.Review.Issues)
 
 	assert.Equal(t, 2, view.Position.Phase)
 	assert.Equal(t, "Phase 2: Store", view.Position.PhaseName)

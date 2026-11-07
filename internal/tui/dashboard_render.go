@@ -1143,8 +1143,7 @@ type gateSummary struct {
 	approved  int
 	failed    int
 	working   int
-	blockers  int
-	nits      int
+	issues    int
 }
 
 // gateSummary folds every reviewer card into one convergence breakdown.
@@ -1152,8 +1151,7 @@ func (m *dashModel) gateSummary() gateSummary {
 	var summary gateSummary
 	for _, agent := range m.agents[1:] {
 		summary.reviewers++
-		summary.blockers += agent.blockers
-		summary.nits += agent.nits
+		summary.issues += agent.issues
 		switch agent.state {
 		case orchestrate.AgentPassed:
 			summary.approved++
@@ -1220,8 +1218,8 @@ func (m *dashModel) renderGateCard(width int) string {
 	lines := make([]string, 0, cardBodyHeight)
 	lines = append(lines, statusStyle.Render(fit(status, room)))
 	lines = append(lines, subtleStyle.Render(fit(fmt.Sprintf(
-		"approved %d · blockers %d · nits %d",
-		summary.approved, summary.blockers, summary.nits,
+		"approved %d · issues %d",
+		summary.approved, summary.issues,
 	), room)))
 	detail := "gate opens after verify"
 	if m.maxRounds > 1 && m.round > 0 {
@@ -1311,12 +1309,12 @@ func (m *dashModel) verdictPills(agent agentCard) string {
 	return b.String()
 }
 
-// verdictLine pairs the verdict pills with the task's blocker and nit counts.
+// verdictLine pairs the verdict pills with the task's issue count.
 func (m *dashModel) verdictLine(agent agentCard) string {
 	if agent.index <= 0 {
 		return ""
 	}
-	findings := subtleStyle.Render(fmt.Sprintf("%d Block · %d Nit", agent.blockers, agent.nits))
+	findings := subtleStyle.Render(fmt.Sprintf("%d Issues", agent.issues))
 	pills := m.verdictPills(agent)
 	if pills == "" {
 		return findings
@@ -1552,8 +1550,8 @@ func (m *dashModel) inspectorHeaderLines(index, width int, focus bool) []string 
 		return append(lines, fit(m.verdictLine(agent), width))
 	}
 	lines = append(lines, subtleStyle.Render(fit(fmt.Sprintf(
-		"findings %d block · %d nit · reviewed %d · %d approved",
-		agent.blockers, agent.nits, agent.reviews, agent.approvals,
+		"issues %d · reviewed %d · %d approved",
+		agent.issues, agent.reviews, agent.approvals,
 	), width)))
 	return append(lines, m.verdictBreakdown(index, width)...)
 }
@@ -1583,9 +1581,26 @@ func (m *dashModel) verdictBreakdown(index, width int) []string {
 		if verdict.task > 0 {
 			task = fmt.Sprintf("task %d", verdict.task)
 		}
-		text := fmt.Sprintf("%s · round %d · %d block · %d nit",
-			task, verdict.round, verdict.blockers, verdict.nits)
+		text := fmt.Sprintf("%s · round %d · %s",
+			task, verdict.round, issueCount(verdict.issues))
 		lines = append(lines, "  "+glyph+" "+subtleStyle.Render(fit(text, max(width-5, 1))))
+		lines = append(lines, verdictDetailLines(verdict, width)...)
+	}
+	return lines
+}
+
+// verdictDetailLines renders the reviewer's intent, good notes, and issues
+// under one verdict history entry.
+func verdictDetailLines(verdict taskVerdict, width int) []string {
+	lines := make([]string, 0, len(verdict.good)+len(verdict.items)+1)
+	if intent := strings.TrimSpace(verdict.intent); intent != "" {
+		lines = append(lines, subtleStyle.Render(fit("    intent "+intent, width)))
+	}
+	for _, good := range verdict.good {
+		lines = append(lines, subtleStyle.Render(fit("    good - "+good, width)))
+	}
+	for _, item := range verdict.items {
+		lines = append(lines, subtleStyle.Render(fit("    bad - "+item, width)))
 	}
 	return lines
 }

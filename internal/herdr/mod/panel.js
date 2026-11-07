@@ -391,8 +391,7 @@ export default class Panel extends View {
     if (run.review && currentCadence(change) !== "change") {
       const label =
         `review ${run.review.verdict || "unreadable"}` +
-        ` · ${plural(run.review.blockers, "blocker", "blockers")}` +
-        ` · ${plural(run.review.nits, "nit", "nits")}`;
+        ` · ${plural(run.review.issues, "issue", "issues")}`;
       pills.push(pill(t, label, reviewTone(t, run.review.verdict), reviewDocument(change, run)));
     }
     if (!pills.length) return [];
@@ -456,8 +455,7 @@ export default class Panel extends View {
       ? pill(
           t,
           `review ${gate.review.verdict || "unreadable"}` +
-            ` · ${plural(gate.review.blockers, "blocker", "blockers")}` +
-            ` · ${plural(gate.review.nits, "nit", "nits")}`,
+            ` · ${plural(gate.review.issues, "issue", "issues")}`,
           reviewTone(t, gate.review.verdict),
           finalReviewDocument(change),
         )
@@ -967,8 +965,7 @@ function reviewPill(t, change, review) {
   if (!review) return null;
   const label =
     `review ${review.verdict || "unreadable"}` +
-    ` · ${plural(review.blockers, "blocker", "blockers")}` +
-    ` · ${plural(review.nits, "nit", "nits")}`;
+    ` · ${plural(review.issues, "issue", "issues")}`;
   return pill(t, label, reviewTone(t, review.verdict), reviewDocument(change, { review }));
 }
 

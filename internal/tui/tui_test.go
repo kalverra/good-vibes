@@ -2875,11 +2875,10 @@ func TestDashboardPipelineShowsReviewerLoopback(t *testing.T) {
 	model.apply(orchestrate.Event{Kind: orchestrate.EventVerifyDone, Verify: "passed"})
 	model.apply(orchestrate.Event{Kind: orchestrate.EventReviewStarted, Agent: 1})
 	model.apply(orchestrate.Event{
-		Kind:     orchestrate.EventReviewDone,
-		Agent:    1,
-		State:    orchestrate.AgentFailed,
-		Blockers: 2,
-		Nits:     1,
+		Kind:   orchestrate.EventReviewDone,
+		Agent:  1,
+		State:  orchestrate.AgentFailed,
+		Issues: 3,
 	})
 	model.apply(orchestrate.Event{
 		Kind:   orchestrate.EventFeedback,
@@ -2891,7 +2890,7 @@ func TestDashboardPipelineShowsReviewerLoopback(t *testing.T) {
 	view := plain(model.render())
 	assert.Contains(t, view, "Round 2/3")
 	assert.Contains(t, view, "↺ changes requested")
-	assert.Contains(t, view, "[✗] 2 Block · 1 Nit")
+	assert.Contains(t, view, "[✗] 3 Issues")
 	assert.Contains(t, view, "◀──", "rework rounds reverse the pipeline connectors")
 	assert.Contains(t, view, "(Round 2: Fixing)", "the worker card names the fix round")
 }
@@ -3419,22 +3418,28 @@ func TestDashboardFocusInspectorShowsVerdictBreakdown(t *testing.T) {
 		State:     orchestrate.AgentWorking,
 	})
 	model.apply(orchestrate.Event{
-		Kind:      orchestrate.EventReviewDone,
-		At:        start,
-		Agent:     1,
-		AgentRole: roles.Reviewers[0],
-		State:     orchestrate.AgentFailed,
-		Blockers:  2,
-		Nits:      1,
+		Kind:       orchestrate.EventReviewDone,
+		At:         start,
+		Agent:      1,
+		AgentRole:  roles.Reviewers[0],
+		State:      orchestrate.AgentFailed,
+		Issues:     2,
+		Intent:     "Adds the store.",
+		Good:       []string{"Keeps the seam."},
+		IssueItems: []string{"the seam is bypassed", "missing test"},
 	})
 
 	model.Update(press('2', "2"))
 
 	view := plain(model.render())
 	assert.Contains(t, view, "[PINNED]")
-	assert.Contains(t, view, "findings 2 block · 1 nit")
+	assert.Contains(t, view, "issues 2 · reviewed 1 · 0 approved")
 	assert.Contains(t, view, "verdicts")
-	assert.Contains(t, view, "task 1 · round 1 · 2 block · 1 nit")
+	assert.Contains(t, view, "task 1 · round 1 · 2 issues")
+	assert.Contains(t, view, "intent Adds the store.")
+	assert.Contains(t, view, "good - Keeps the seam.")
+	assert.Contains(t, view, "bad - the seam is bypassed")
+	assert.Contains(t, view, "bad - missing test")
 }
 
 func TestDashboardInspectorScrollsWithKeys(t *testing.T) {
@@ -3526,7 +3531,7 @@ func TestDashboardGateConsensusStates(t *testing.T) {
 		{
 			name:    "waiting",
 			prepare: func(model *dashModel) { model.stage = stageWorker },
-			want:    []string{"○ waiting", "approved 0 · blockers 0 · nits 0"},
+			want:    []string{"○ waiting", "approved 0 · issues 0"},
 		},
 		{
 			name: "reviewing",
@@ -3552,11 +3557,10 @@ func TestDashboardGateConsensusStates(t *testing.T) {
 				model.stage = stageReview
 				model.changesRequested = true
 				model.agents[1].state = orchestrate.AgentFailed
-				model.agents[1].blockers = 2
-				model.agents[1].nits = 1
+				model.agents[1].issues = 2
 				model.agents[2].state = orchestrate.AgentPassed
 			},
-			want: []string{"↺ changes requested", "blockers 2", "nits 1"},
+			want: []string{"↺ changes requested", "issues 2"},
 		},
 	}
 
@@ -3625,8 +3629,7 @@ func TestDashboardCardsRenderSparklineAndVerdictPills(t *testing.T) {
 		Agent:     2,
 		AgentRole: roles.Reviewers[1],
 		State:     orchestrate.AgentFailed,
-		Blockers:  2,
-		Nits:      1,
+		Issues:    3,
 	})
 
 	worker := plain(model.renderCard(model.agents[0], 40))
@@ -3635,9 +3638,9 @@ func TestDashboardCardsRenderSparklineAndVerdictPills(t *testing.T) {
 
 	assert.Contains(t, worker, "▁▁▁▁█", "the card renders the throughput window")
 	assert.Contains(t, approved, "[✔]", "an approving reviewer gets a check pill")
-	assert.Contains(t, approved, "0 Block · 0 Nit")
+	assert.Contains(t, approved, "0 Issues")
 	assert.Contains(t, failed, "[✗]", "a rejecting reviewer gets a cross pill")
-	assert.Contains(t, failed, "2 Block · 1 Nit")
+	assert.Contains(t, failed, "3 Issues")
 }
 
 func TestDashboardActivityStripsWorktreeAndLabelsTools(t *testing.T) {
@@ -3880,8 +3883,9 @@ func TestDashboardInspectorRecordsToolsThoughtsAndVerdicts(t *testing.T) {
 		Agent:     1,
 		AgentRole: roles.Reviewers[0],
 		State:     orchestrate.AgentFailed,
-		Blockers:  2,
-		Nits:      1,
+		Issues:    2,
+		Intent:    "Adds the store.",
+		Good:      []string{"Keeps the seam."},
 	})
 
 	worker := model.inspector(0)
@@ -3902,8 +3906,9 @@ func TestDashboardInspectorRecordsToolsThoughtsAndVerdicts(t *testing.T) {
 	assert.Equal(t, 2, reviewer.verdicts[0].task)
 	assert.Equal(t, 1, reviewer.verdicts[0].round)
 	assert.False(t, reviewer.verdicts[0].approved)
-	assert.Equal(t, 2, reviewer.verdicts[0].blockers)
-	assert.Equal(t, 1, reviewer.verdicts[0].nits)
+	assert.Equal(t, 2, reviewer.verdicts[0].issues)
+	assert.Equal(t, "Adds the store.", reviewer.verdicts[0].intent)
+	assert.Equal(t, []string{"Keeps the seam."}, reviewer.verdicts[0].good)
 }
 
 func TestDashboardInspectorBoundsToolHistory(t *testing.T) {
@@ -3944,8 +3949,7 @@ func TestAgentInspectorBoundsVerdictHistory(t *testing.T) {
 			task:     i,
 			round:    1,
 			approved: i%2 == 0,
-			blockers: i % 3,
-			nits:     i % 2,
+			issues:   i % 3,
 		})
 	}
 

@@ -885,8 +885,7 @@ function reviewPill(t, review) {
   if (!review) return null;
   const label =
     `review ${review.verdict || "unreadable"}` +
-    ` · ${plural(review.blockers, "blocker", "blockers")}` +
-    ` · ${plural(review.nits, "nit", "nits")}`;
+    ` · ${plural(review.issues, "issue", "issues")}`;
   return pill(t, label, reviewTone(t, review.verdict), () => {
     if (review.file) {
       runCommand("pane.split", {

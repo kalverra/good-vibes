@@ -1,5 +1,5 @@
 {
-  "version": 4,
+  "version": 5,
   "project": "/project",
   "changes": [
     {
@@ -368,8 +368,11 @@
           "review": {
             "reviewer": "opencode",
             "verdict": "approve",
-            "blockers": 0,
-            "nits": 0,
+            "intent": "The store is ready.",
+            "good": [
+              "Names the store after its table."
+            ],
+            "issues": 0,
             "file": "/project/.good-vibes/runs/20261102-100000-running-change/review-p2-t3-r1.md"
           },
           "tasks": [
@@ -438,8 +441,9 @@
           "review": {
             "reviewer": "opencode",
             "verdict": "changes",
-            "blockers": 1,
-            "nits": 1,
+            "intent": "",
+            "good": [],
+            "issues": 2,
             "file": "/project/.good-vibes/runs/20261102-100000-running-change/handoff-p3-r1-1.md"
           },
           "tasks": [
@@ -533,8 +537,11 @@
         "review": {
           "reviewer": "opencode",
           "verdict": "approve",
-          "blockers": 0,
-          "nits": 0,
+          "intent": "The store is ready.",
+          "good": [
+            "Names the store after its table."
+          ],
+          "issues": 0,
           "file": "/project/.good-vibes/runs/20261102-100000-running-change/review-p2-t3-r1.md"
         },
         "started": "2026-11-02T10:00:00Z",
@@ -641,8 +648,11 @@
             "review": {
               "reviewer": "opencode",
               "verdict": "approve",
-              "blockers": 0,
-              "nits": 0,
+              "intent": "The store is ready.",
+              "good": [
+                "Names the store after its table."
+              ],
+              "issues": 0,
               "file": "/project/.good-vibes/runs/20261102-100000-running-change/review-p2-t3-r1.md"
             },
             "roles": [
@@ -698,8 +708,9 @@
             "review": {
               "reviewer": "opencode",
               "verdict": "changes",
-              "blockers": 1,
-              "nits": 1,
+              "intent": "",
+              "good": [],
+              "issues": 2,
               "file": "/project/.good-vibes/runs/20261102-100000-running-change/handoff-p3-r1-1.md"
             },
             "roles": [
@@ -750,8 +761,9 @@
           "review": {
             "reviewer": "claude:opus",
             "verdict": "changes",
-            "blockers": 1,
-            "nits": 1,
+            "intent": "",
+            "good": [],
+            "issues": 2,
             "file": "/project/.good-vibes/runs/20261102-090000-stopped-change/review-t1-r2.md"
           },
           "tasks": [
@@ -835,8 +847,9 @@
         "review": {
           "reviewer": "claude:opus",
           "verdict": "changes",
-          "blockers": 1,
-          "nits": 1,
+          "intent": "",
+          "good": [],
+          "issues": 2,
           "file": "/project/.good-vibes/runs/20261102-090000-stopped-change/review-t1-r2.md"
         },
         "started": "2026-11-02T09:00:00Z",

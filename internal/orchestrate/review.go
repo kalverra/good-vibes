@@ -27,12 +27,6 @@ type Verdict struct {
 	Issues []string
 	// Path is the verdict file.
 	Path string
-
-	// Blockers and Nits keep the old two-tier findings for readers that have
-	// not moved to Issues yet. New verdicts fill only Issues; legacy labeled
-	// bullets also fill these so an older display still shows a count.
-	Blockers []string
-	Nits     []string
 }
 
 // Verdict section names. Every other section, including a legacy Findings
@@ -70,7 +64,7 @@ func ParseVerdict(path, fallbackReviewer string) (Verdict, error) {
 		reviewer = fallbackReviewer
 	}
 	result := Verdict{Reviewer: reviewer, Path: path}
-	result.Intent, result.Good, result.Issues, result.Blockers, result.Nits = parseVerdictBody(string(body))
+	result.Intent, result.Good, result.Issues = parseVerdictBody(string(body))
 	if verdict == "changes" && len(result.Issues) == 0 {
 		result.Issues = append(result.Issues, "reviewer requested changes; see "+path)
 	}
@@ -82,8 +76,8 @@ func ParseVerdict(path, fallbackReviewer string) (Verdict, error) {
 // into one sentence, Good holds bullets to keep, and Bad (or a legacy
 // Findings) holds the issues. A legacy blocker or nit label under any section
 // other than Good becomes an issue too.
-func parseVerdictBody(body string) (string, []string, []string, []string, []string) {
-	var intentLines, good, issues, blockers, nits []string
+func parseVerdictBody(body string) (string, []string, []string) {
+	var intentLines, good, issues []string
 	section := ""
 	inFence := false
 	// current points at the list item an indented line continues: 0 none,
@@ -134,11 +128,9 @@ func parseVerdictBody(body string) (string, []string, []string, []string, []stri
 			case hasLabel(text, "blocker"):
 				text = trimLabel(text, "blocker")
 				issues = append(issues, text)
-				blockers = append(blockers, text)
 			case hasLabel(text, "nit"):
 				text = trimLabel(text, "nit")
 				issues = append(issues, text)
-				nits = append(nits, text)
 			default:
 				if isPlaceholder(text) {
 					continue
@@ -163,7 +155,7 @@ func parseVerdictBody(body string) (string, []string, []string, []string, []stri
 			}
 		}
 	}
-	return strings.Join(intentLines, " "), good, issues, blockers, nits
+	return strings.Join(intentLines, " "), good, issues
 }
 
 // levelTwoHeading returns a normalized level-two heading name.
