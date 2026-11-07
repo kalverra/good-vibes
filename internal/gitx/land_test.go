@@ -33,7 +33,7 @@ func TestLandBlockersListsDirtyFilesTheBranchTouches(t *testing.T) {
 	// A dirty file the branch does not touch must not block the merge.
 	write(t, filepath.Join(root, "unrelated.txt"), "local\n")
 
-	blockers, err := repo.LandBlockers("feature")
+	blockers, err := repo.LandBlockers("feature", gitx.LandMerge)
 	require.NoError(t, err)
 	require.Len(t, blockers, 3)
 
@@ -55,7 +55,7 @@ func TestLandBlockersListsDirtyFilesTheBranchTouches(t *testing.T) {
 		byPath["base.txt"].Hash,
 	)
 
-	_, err = repo.LandBlockers("")
+	_, err = repo.LandBlockers("", gitx.LandMerge)
 	require.Error(t, err)
 }
 
@@ -76,7 +76,7 @@ func TestLandBlockersIgnoresFilesOnlyMainChanged(t *testing.T) {
 	git(t, root, "commit", "-q", "-m", "main")
 	write(t, filepath.Join(root, "base.txt"), "local\n")
 
-	blockers, err := repo.LandBlockers("feature")
+	blockers, err := repo.LandBlockers("feature", gitx.LandMerge)
 	require.NoError(t, err)
 	assert.Empty(t, blockers, "a file only main changed is not a merge blocker")
 }
@@ -109,7 +109,7 @@ func TestLandBlockersCleanTree(t *testing.T) {
 	git(t, dir, "commit", "-q", "-m", "feature")
 	require.NoError(t, repo.RemoveWorktree(dir))
 
-	blockers, err := repo.LandBlockers("feature")
+	blockers, err := repo.LandBlockers("feature", gitx.LandMerge)
 	require.NoError(t, err)
 	assert.Empty(t, blockers)
 }
@@ -140,7 +140,7 @@ func TestInspectLandingClassifiesDirtyFiles(t *testing.T) {
 	startCopy := map[string]string{
 		"changes/x/proposal.md": gitOutput(t, root, "hash-object", "changes/x/proposal.md"),
 	}
-	pre, err := repo.InspectLanding("feature", "changes/x", startCopy)
+	pre, err := repo.InspectLanding("feature", "changes/x", startCopy, gitx.LandMerge)
 	require.NoError(t, err)
 
 	current, err := repo.CurrentBranch()
@@ -156,8 +156,37 @@ func TestInspectLandingClassifiesDirtyFiles(t *testing.T) {
 	assert.Equal(t, gitx.BlockerStaleChange, pre.StaleChange[0].Kind)
 	assert.Equal(t, gitx.BlockerDirtyFile, pre.DirtyConflicts[0].Kind)
 
-	_, err = repo.InspectLanding("", "changes/x", nil)
+	_, err = repo.InspectLanding("", "changes/x", nil, gitx.LandMerge)
 	require.Error(t, err)
+}
+
+func TestInspectLandingCheckoutCountsFilesMainChangedAfterBranchPoint(t *testing.T) {
+	t.Parallel()
+	root, dir := newWorktreeRepo(t)
+	repo := gitx.New(root)
+	_, err := repo.EnsureWorktree(dir, "feature", "")
+	require.NoError(t, err)
+	write(t, filepath.Join(dir, "feature.txt"), "feature\n")
+	git(t, dir, "add", "-A")
+	git(t, dir, "commit", "-q", "-m", "feature")
+	require.NoError(t, repo.RemoveWorktree(dir))
+
+	// Main moves on after the branch point, then the working tree dirties the
+	// same file. A merge leaves it alone, but a checkout would replace it.
+	write(t, filepath.Join(root, "base.txt"), "main\n")
+	git(t, root, "add", "-A")
+	git(t, root, "commit", "-q", "-m", "main")
+	write(t, filepath.Join(root, "base.txt"), "local\n")
+
+	merge, err := repo.InspectLanding("feature", "changes/x", nil, gitx.LandMerge)
+	require.NoError(t, err)
+	assert.Empty(t, merge.DirtyConflicts, "a merge does not touch a file only main changed")
+	assert.Equal(t, 1, merge.UnrelatedDirty)
+
+	checkout, err := repo.InspectLanding("feature", "changes/x", nil, gitx.LandCheckout)
+	require.NoError(t, err)
+	assert.Equal(t, []string{"base.txt"}, blockerPaths(checkout.DirtyConflicts))
+	assert.Zero(t, checkout.UnrelatedDirty)
 }
 
 func TestStashPathsAndPop(t *testing.T) {

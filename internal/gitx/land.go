@@ -24,7 +24,28 @@ const (
 	BlockerDirtyFile BlockerKind = "dirty-file"
 )
 
-// LandBlocker is one main-tree file the merge would overwrite.
+// LandMode is how a branch lands. It decides which revision range the preflight
+// compares: a merge only touches what the branch changed since the merge base,
+// while a checkout also replaces files that only the main checkout changed after
+// the branch point, because the branch tree is older there.
+type LandMode string
+
+const (
+	// LandMerge merges the branch into the current checkout.
+	LandMerge LandMode = "merge"
+	// LandCheckout switches the current checkout to the branch.
+	LandCheckout LandMode = "checkout"
+)
+
+// rangeAgainst returns the revision range the mode compares with branch.
+func (m LandMode) rangeAgainst(branch string) string {
+	if m == LandCheckout {
+		return "HEAD.." + branch
+	}
+	return "HEAD..." + branch
+}
+
+// LandBlocker is one main-tree file the landing would overwrite.
 type LandBlocker struct {
 	// Path is repo-relative, in slash form.
 	Path string
@@ -48,14 +69,15 @@ type LandPreflight struct {
 	UnrelatedDirty int
 }
 
-// InspectLanding reports how branch would land without touching the working
-// tree. Files the branch touches are classified by whether moving them aside is
-// safe, whether they are a person's edit in the change folder, or whether they
-// are a conflicting edit to code. Dirty files the branch does not touch are
-// counted but never moved, because git leaves them alone.
+// InspectLanding reports how branch would land with mode without touching the
+// working tree. Files the landing touches are classified by whether moving them
+// aside is safe, whether they are a person's edit in the change folder, or
+// whether they are a conflicting edit to code. Dirty files the landing does not
+// touch are counted but never moved, because git leaves them alone.
 func (r *Repo) InspectLanding(
 	branch, changePrefix string,
 	startCopy map[string]string,
+	mode LandMode,
 ) (LandPreflight, error) {
 	if strings.TrimSpace(branch) == "" {
 		return LandPreflight{}, errors.New("inspect landing needs a branch")
@@ -71,11 +93,11 @@ func (r *Repo) InspectLanding(
 	if err != nil {
 		return LandPreflight{}, err
 	}
-	blockers, err := r.LandBlockers(branch)
+	blockers, err := r.LandBlockers(branch, mode)
 	if err != nil {
 		return LandPreflight{}, err
 	}
-	changed, err := r.pathsBetween("HEAD..." + branch)
+	changed, err := r.pathsBetween(mode.rangeAgainst(branch))
 	if err != nil {
 		return LandPreflight{}, err
 	}
@@ -165,18 +187,18 @@ func (r *Repo) StashPop() error {
 	return nil
 }
 
-// LandBlockers lists main-tree files that would stop merging branch: untracked
-// files the branch adds, and modified tracked files the branch changes. It
+// LandBlockers lists main-tree files that would stop landing branch with mode:
+// untracked files the landing adds, and modified tracked files it changes. It
 // hashes each one so the caller can compare it with the run's start copy or
 // the branch's blob before deciding to move it aside.
-func (r *Repo) LandBlockers(branch string) ([]LandBlocker, error) {
+func (r *Repo) LandBlockers(branch string, mode LandMode) ([]LandBlocker, error) {
 	if strings.TrimSpace(branch) == "" {
 		return nil, errors.New("land blockers needs a branch")
 	}
 	if !r.IsRepo() {
 		return nil, fmt.Errorf("not a git repository: %s", r.Dir)
 	}
-	changed, err := r.pathsBetween("HEAD..." + branch)
+	changed, err := r.pathsBetween(mode.rangeAgainst(branch))
 	if err != nil {
 		return nil, err
 	}
@@ -261,8 +283,9 @@ func (r *Repo) RestorePath(path string) error {
 }
 
 // pathsBetween returns the repo-relative paths in a revision range, in slash
-// form. Three dots compare the branch against the merge base, so a file only
-// main changed is not mistaken for one the branch would overwrite.
+// form. Three dots compare the branch against the merge base, so a merge does
+// not mistake a file only main changed for one it would overwrite. Two dots
+// compare the two trees directly, which is what a checkout replaces.
 func (r *Repo) pathsBetween(revisionRange string) ([]string, error) {
 	out, err := r.run("diff", "--name-only", "-z", revisionRange, "--")
 	if err != nil {

@@ -180,16 +180,17 @@ func TestCommitMergeOverwritesStaleChangeFiles(t *testing.T) {
 		h.path("changes", "rate-limit-api", "design.md"),
 		[]byte(edited),
 	))
-	var questions []string
-	h.ask = func(question string) (bool, error) {
-		questions = append(questions, question)
-		return true, nil
+	h.land = func(_ context.Context, opts tui.LandOptions) (*tui.LandResult, error) {
+		require.NotNil(t, opts.Problem)
+		assert.True(t, opts.Problem.CanOverwrite)
+		problem, err := opts.Apply(tui.LandOverwrite)
+		require.NoError(t, err)
+		require.Nil(t, problem)
+		return &tui.LandResult{Action: tui.LandOverwrite}, nil
 	}
 
 	out := h.mustRun("commit", "rate-limit-api", "--merge")
 
-	require.Len(t, questions, 1)
-	assert.Contains(t, questions[0], "Overwrite 1 stale file(s)")
 	assert.Contains(t, out, "moved 2 main-tree file(s) to")
 	assert.Contains(t, out, "merged rate-limit-api into")
 	backup := filepath.Join(
@@ -213,7 +214,14 @@ func TestCommitCheckoutOverwritesStaleChangeFiles(t *testing.T) {
 		h.path("changes", "rate-limit-api", "design.md"),
 		[]byte(edited),
 	))
-	h.ask = func(string) (bool, error) { return true, nil }
+	h.land = func(_ context.Context, opts tui.LandOptions) (*tui.LandResult, error) {
+		require.NotNil(t, opts.Problem)
+		assert.True(t, opts.Problem.CanOverwrite)
+		problem, err := opts.Apply(tui.LandOverwrite)
+		require.NoError(t, err)
+		require.Nil(t, problem)
+		return &tui.LandResult{Action: tui.LandOverwrite}, nil
+	}
 
 	out := h.mustRun("commit", "rate-limit-api", "--checkout")
 
@@ -234,12 +242,15 @@ func TestCommitMergeDeclinedStaleOverwriteKeepsFiles(t *testing.T) {
 		h.path("changes", "rate-limit-api", "design.md"),
 		[]byte(edited),
 	))
-	h.ask = func(string) (bool, error) { return false, nil }
+	h.land = func(_ context.Context, opts tui.LandOptions) (*tui.LandResult, error) {
+		require.NotNil(t, opts.Problem)
+		assert.True(t, opts.Problem.CanOverwrite)
+		return &tui.LandResult{Action: tui.LandKeep}, nil
+	}
 
-	err := h.run("commit", "rate-limit-api", "--merge")
-	require.Error(t, err)
-	assert.Contains(t, err.Error(), "your edits would be lost")
+	out := h.mustRun("commit", "rate-limit-api", "--merge")
 
+	assert.Contains(t, out, "land: good-vibes commit rate-limit-api --merge")
 	assert.Equal(t, edited, readTestFile(t, h.path("changes", "rate-limit-api", "design.md")))
 	assert.NoDirExists(t, filepath.Join(h.dir, ".good-vibes", "runs", run.ID, "main-backup"))
 }
@@ -263,21 +274,43 @@ func TestCommitMergeWithoutTerminalRefusesDirtyTree(t *testing.T) {
 	assert.NoDirExists(t, run.Worktree)
 }
 
+func TestCommitCheckoutWithoutTerminalRefusesFileMainChanged(t *testing.T) {
+	t.Parallel()
+	h := newHarness(t)
+	run := untrackedChangeRun(t, h)
+	require.NoError(t, fsx.WriteFile(h.path("base.txt"), []byte("main\n")))
+	h.git("add", "base.txt")
+	h.git("commit", "-q", "-m", "main moves on")
+	require.NoError(t, fsx.WriteFile(h.path("base.txt"), []byte("local\n")))
+	mainHead := gitIn(t, h.dir, "rev-parse", "HEAD")
+
+	err := h.run("commit", "rate-limit-api", "--checkout")
+	require.Error(t, err)
+	assert.Contains(t, err.Error(), "base.txt")
+	assert.Contains(t, err.Error(), "your edits would be lost")
+
+	assert.Equal(t, "local\n", readTestFile(t, h.path("base.txt")), "the edit stays")
+	assert.Equal(t, mainHead, gitIn(t, h.dir, "rev-parse", "HEAD"), "nothing landed")
+	assert.Empty(t, gitIn(t, h.dir, "stash", "list"), "nothing was stashed")
+	assert.NoDirExists(t, run.Worktree)
+}
+
 func TestCommitMergeStashesOverlappingCodeEdits(t *testing.T) {
 	t.Parallel()
 	h := newHarness(t)
 	run := codeChangeRun(t, h)
 	require.NoError(t, fsx.WriteFile(h.path("code.txt"), []byte("one\ntwo\nthree\nfour\nlocal-five\n")))
-	var questions []string
-	h.ask = func(question string) (bool, error) {
-		questions = append(questions, question)
-		return true, nil
+	h.land = func(_ context.Context, opts tui.LandOptions) (*tui.LandResult, error) {
+		require.NotNil(t, opts.Problem)
+		assert.True(t, opts.Problem.CanStash)
+		problem, err := opts.Apply(tui.LandStash)
+		require.NoError(t, err)
+		require.Nil(t, problem)
+		return &tui.LandResult{Action: tui.LandStash}, nil
 	}
 
 	out := h.mustRun("commit", "rate-limit-api", "--merge")
 
-	require.Len(t, questions, 1)
-	assert.Contains(t, questions[0], "Stash 1 conflicting local file(s)")
 	assert.Contains(t, out, "merged rate-limit-api into")
 	assert.Equal(
 		t,
@@ -295,7 +328,14 @@ func TestCommitMergeKeepsStashWhenPopConflicts(t *testing.T) {
 	h := newHarness(t)
 	run := codeChangeRun(t, h)
 	require.NoError(t, fsx.WriteFile(h.path("code.txt"), []byte("local-one\ntwo\nthree\nfour\nfive\n")))
-	h.ask = func(string) (bool, error) { return true, nil }
+	h.land = func(_ context.Context, opts tui.LandOptions) (*tui.LandResult, error) {
+		require.NotNil(t, opts.Problem)
+		assert.True(t, opts.Problem.CanStash)
+		problem, err := opts.Apply(tui.LandStash)
+		require.NoError(t, err)
+		require.Nil(t, problem)
+		return &tui.LandResult{Action: tui.LandStash}, nil
+	}
 
 	out := h.mustRun("commit", "rate-limit-api", "--merge")
 
@@ -318,7 +358,14 @@ func TestCommitMergeConflictSwitchesToBranchWhenAsked(t *testing.T) {
 	require.NoError(t, fsx.WriteFile(h.path("code.txt"), []byte("main-one\ntwo\nthree\nfour\nfive\n")))
 	h.git("add", "-A")
 	h.git("commit", "-q", "-m", "main moves on")
-	h.ask = func(string) (bool, error) { return true, nil }
+	h.land = func(_ context.Context, opts tui.LandOptions) (*tui.LandResult, error) {
+		require.NotNil(t, opts.Problem)
+		assert.True(t, opts.Problem.CanSwitch)
+		problem, err := opts.Apply(tui.LandSwitch)
+		require.NoError(t, err)
+		require.Nil(t, problem)
+		return &tui.LandResult{Action: tui.LandSwitch}, nil
+	}
 
 	out := h.mustRun("commit", "rate-limit-api", "--merge")
 
@@ -335,13 +382,15 @@ func TestCommitMergeConflictStaysWhenDeclined(t *testing.T) {
 	h.git("add", "-A")
 	h.git("commit", "-q", "-m", "main moves on")
 	mainHead := gitIn(t, h.dir, "rev-parse", "HEAD")
-	h.ask = func(string) (bool, error) { return false, nil }
+	h.land = func(_ context.Context, opts tui.LandOptions) (*tui.LandResult, error) {
+		require.NotNil(t, opts.Problem)
+		assert.True(t, opts.Problem.CanSwitch)
+		return &tui.LandResult{Action: tui.LandKeep}, nil
+	}
 
-	err := h.run("commit", "rate-limit-api", "--merge")
-	require.Error(t, err)
-	assert.Contains(t, err.Error(), "conflicts in code.txt")
-	assert.Contains(t, err.Error(), "--checkout")
+	out := h.mustRun("commit", "rate-limit-api", "--merge")
 
+	assert.Contains(t, out, "land: good-vibes commit rate-limit-api --merge")
 	assert.Equal(t, mainHead, gitIn(t, h.dir, "rev-parse", "HEAD"), "the merge did not land")
 	assert.Equal(t, "main-one\ntwo\nthree\nfour\nfive\n", readTestFile(t, h.path("code.txt")))
 	assert.NoDirExists(t, run.Worktree)
@@ -490,6 +539,43 @@ func TestApplyLandScreenRecoversFromStaleChangeFiles(t *testing.T) {
 		"- [x] First task",
 		"the branch copy lands in the main tree",
 	)
+}
+
+func TestApplyLandScreenSwitchWarnsAboutFileOnlyMainChanged(t *testing.T) {
+	t.Parallel()
+	h := newHarness(t)
+	run := untrackedChangeRun(t, h)
+	require.NoError(t, fsx.WriteFile(h.path("base.txt"), []byte("main\n")))
+	h.git("add", "base.txt")
+	h.git("commit", "-q", "-m", "main moves on")
+	require.NoError(t, fsx.WriteFile(h.path("base.txt"), []byte("local\n")))
+	var out bytes.Buffer
+
+	err := cli.LandScreenForTest(
+		h.dir,
+		landTestConfig(config.LandAsk),
+		run,
+		false,
+		strings.NewReader(""),
+		&out,
+		&out,
+		func(_ context.Context, opts tui.LandOptions) (*tui.LandResult, error) {
+			assert.Empty(t, opts.Preflight.DirtyConflicts, "a merge leaves the file alone")
+			assert.Equal(t, []string{"base.txt"}, opts.Preflight.SwitchBlockers)
+
+			problem, applyErr := opts.Apply(tui.LandSwitch)
+			require.NoError(t, applyErr)
+			require.NotNil(t, problem)
+			assert.True(t, problem.CanStash)
+			require.NotNil(t, problem.Preflight)
+			assert.Equal(t, []string{"base.txt"}, problem.Preflight.DirtyConflicts)
+			return &tui.LandResult{Action: tui.LandKeep}, nil
+		},
+	)
+	require.NoError(t, err)
+
+	assert.Contains(t, out.String(), "land: good-vibes commit rate-limit-api --merge")
+	assert.Equal(t, "local\n", readTestFile(t, h.path("base.txt")), "keeping leaves the edit")
 }
 
 func TestApplyLandScreenRecoversFromMergeConflict(t *testing.T) {

@@ -4873,6 +4873,53 @@ func TestLandScreenRecoveryStashesConflicts(t *testing.T) {
 	assert.Equal(t, LandStash, model.result.Action)
 }
 
+func TestLandScreenRecoveryUsesFreshPreflightCounts(t *testing.T) {
+	t.Parallel()
+	problem := &LandProblem{
+		Action:   LandSwitch,
+		Files:    []LandFile{{Path: "base.txt", Reason: "local edits overlap with the branch"}},
+		CanStash: true,
+		Preflight: &LandPreflight{
+			CurrentBranch:  "main",
+			Branch:         "gv/rate-limit-api",
+			DirtyConflicts: []string{"base.txt"},
+		},
+	}
+	var applied []LandAction
+	opts := landOptions(&applied)
+	opts.Preflight = LandPreflight{
+		CurrentBranch:  "main",
+		Branch:         "gv/rate-limit-api",
+		SwitchBlockers: []string{"base.txt"},
+		UnrelatedDirty: 1,
+	}
+	opts.Apply = func(action LandAction) (*LandProblem, error) {
+		applied = append(applied, action)
+		if action == LandStash {
+			return nil, nil
+		}
+		return problem, nil
+	}
+	model := newLandModel(opts)
+
+	ready := plain(model.View().Content)
+	assert.NotContains(t, ready, "1 unrelated dirty file(s) will be left alone",
+		"the ready view does not promise a switch leaves the file alone")
+	assert.Contains(
+		t,
+		ready,
+		"Switching to gv/rate-limit-api would need recovery for 1 file(s)",
+	)
+
+	model.Update(press('c', "c"))
+	view := plain(model.View().Content)
+	assert.Contains(t, view, "Stash 1 conflicting local file(s)")
+	assert.NotContains(t, view, "Stash 0 conflicting local file(s)")
+
+	model.Update(press('s', "s"))
+	assert.Equal(t, []LandAction{LandSwitch, LandStash}, applied)
+}
+
 func TestLandScreenConflictOffersSwitch(t *testing.T) {
 	t.Parallel()
 	problem := &LandProblem{

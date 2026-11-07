@@ -24,11 +24,11 @@ const (
 	landCheckout = config.LandCheckout
 )
 
-// land brings a run's branch into the main checkout. A merge or checkout first
-// moves the run's own start copy of the change folder out of the way, then
-// lands. When a person's edits block the landing, a terminal offers to back up
-// stale change files or stash conflicting code files, so the edits are never
-// lost.
+// land brings a run's branch into the main checkout without a screen. It moves
+// the run's own start copy of the change folder out of the way, then lands.
+// A person's edits block the landing with an error naming them, so a
+// non-interactive caller never moves or stashes work it cannot ask about. The
+// screen owns the recovery choices in landSession.
 func (c *command) land(dir string, run *orchestrate.Run, mode string) error {
 	if run == nil {
 		return errors.New("land: no run")
@@ -46,46 +46,10 @@ func (c *command) land(dir string, run *orchestrate.Run, mode string) error {
 		return fmt.Errorf("unknown landing mode %q", mode)
 	}
 
-	preflight, err := repo.InspectLanding(run.Branch, changePrefix(run.Slug), run.ChangeCopy)
-	if err != nil {
+	if err := c.backupMainTreeCopy(dir, repo, run, false, gitx.LandMode(mode)); err != nil {
 		return err
 	}
-	overwriteStale, err := c.confirmOverwriteStale(dir, run, preflight)
-	if err != nil {
-		return err
-	}
-	stashed, err := c.stashConflicts(repo, run, preflight)
-	if err != nil {
-		return err
-	}
-	if err := c.backupMainTreeCopy(dir, repo, run, overwriteStale); err != nil {
-		if stashed {
-			c.popLandingStash(repo, run, false)
-		}
-		return err
-	}
-
-	landErr := c.applyLandMode(repo, run, mode)
-	var conflict *mergeConflictError
-	if errors.As(landErr, &conflict) && c.canAsk() {
-		ok, askErr := c.ask(fmt.Sprintf(
-			"Merging %s into %s had conflicts in %s. Switch to %s instead?",
-			run.Branch,
-			conflict.current,
-			strings.Join(conflict.paths, ", "),
-			run.Branch,
-		))
-		switch {
-		case askErr != nil:
-			landErr = askErr
-		case ok:
-			landErr = c.checkoutRunBranch(repo, run)
-		}
-	}
-	if stashed {
-		c.popLandingStash(repo, run, true)
-	}
-	return landErr
+	return c.applyLandMode(repo, run, mode)
 }
 
 // popLandingStash restores stashed local edits after a landing attempt. A
@@ -170,66 +134,6 @@ func (e *mergeConflictError) Error() string {
 	)
 }
 
-// confirmOverwriteStale asks whether to back up and overwrite stale change
-// files. Without a terminal the caller cannot answer, so landing refuses and
-// names the files.
-func (c *command) confirmOverwriteStale(
-	dir string,
-	run *orchestrate.Run,
-	preflight gitx.LandPreflight,
-) (bool, error) {
-	if len(preflight.StaleChange) == 0 {
-		return false, nil
-	}
-	if !c.canAsk() {
-		return false, dirtyTreeError(run.Branch, preflight)
-	}
-	ok, err := c.ask(fmt.Sprintf(
-		"Overwrite %d stale file(s) in %s/ (backed up to %s) and retry?",
-		len(preflight.StaleChange),
-		changePrefix(run.Slug),
-		mainBackupDir(dir, run),
-	))
-	if err != nil {
-		return false, err
-	}
-	if !ok {
-		return false, dirtyTreeError(run.Branch, preflight)
-	}
-	return true, nil
-}
-
-// stashConflicts sets aside local edits to code files the branch touches. The
-// caller lands the branch, then pops the stash. Without a terminal it refuses
-// instead of touching a person's work.
-func (c *command) stashConflicts(
-	repo *gitx.Repo,
-	run *orchestrate.Run,
-	preflight gitx.LandPreflight,
-) (bool, error) {
-	if len(preflight.DirtyConflicts) == 0 {
-		return false, nil
-	}
-	if !c.canAsk() {
-		return false, dirtyTreeError(run.Branch, preflight)
-	}
-	ok, err := c.ask(fmt.Sprintf(
-		"Stash %d conflicting local file(s), land %s, and pop the stash?",
-		len(preflight.DirtyConflicts),
-		run.Branch,
-	))
-	if err != nil {
-		return false, err
-	}
-	if !ok {
-		return false, dirtyTreeError(run.Branch, preflight)
-	}
-	if err := repo.StashPaths("good-vibes land "+run.Branch, blockerPaths(preflight.DirtyConflicts)); err != nil {
-		return false, err
-	}
-	return true, nil
-}
-
 // dirtyTreeError names the files that block landing and says why the landing
 // stopped before touching them.
 func dirtyTreeError(branch string, preflight gitx.LandPreflight) error {
@@ -256,8 +160,9 @@ func (c *command) backupMainTreeCopy(
 	repo *gitx.Repo,
 	run *orchestrate.Run,
 	overwriteStale bool,
+	mode gitx.LandMode,
 ) error {
-	preflight, err := repo.InspectLanding(run.Branch, changePrefix(run.Slug), run.ChangeCopy)
+	preflight, err := repo.InspectLanding(run.Branch, changePrefix(run.Slug), run.ChangeCopy, mode)
 	if err != nil {
 		return err
 	}
@@ -482,6 +387,10 @@ func (s *landSession) open() error {
 
 // options builds the screen from the current session and preflight.
 func (s *landSession) options(preflight gitx.LandPreflight, problem *tui.LandProblem) tui.LandOptions {
+	view := s.preflightView(preflight)
+	if problem == nil && s.pending == "" && s.mode == "" {
+		view.SwitchBlockers = s.switchBlockers(preflight)
+	}
 	opts := tui.LandOptions{
 		Change:    s.run.Slug,
 		RunID:     s.run.ID,
@@ -489,7 +398,7 @@ func (s *landSession) options(preflight gitx.LandPreflight, problem *tui.LandPro
 		Current:   preflight.CurrentBranch,
 		Grouping:  s.grouping(),
 		Commits:   s.commits(),
-		Preflight: s.preflightView(preflight),
+		Preflight: view,
 		Problem:   problem,
 		Apply:     s.apply,
 		Recheck:   s.recheck,
@@ -542,7 +451,7 @@ func (s *landSession) landPending() (*tui.LandProblem, error) {
 		s.stashConflicts = false
 		s.stashed = true
 	}
-	if err := s.c.backupMainTreeCopy(s.dir, s.repo, s.run, s.overwriteStale); err != nil {
+	if err := s.c.backupMainTreeCopy(s.dir, s.repo, s.run, s.overwriteStale, s.landingMode()); err != nil {
 		s.restoreStash(false)
 		return nil, err
 	}
@@ -551,6 +460,7 @@ func (s *landSession) landPending() (*tui.LandProblem, error) {
 	landErr := s.c.applyLandMode(s.repo, s.run, s.pending)
 	if conflict, ok := errors.AsType[*mergeConflictError](landErr); ok {
 		s.restoreStash(false)
+		view := s.preflightView(preflight)
 		return &tui.LandProblem{
 			Action: actionForMode(s.pending),
 			Summary: fmt.Sprintf(
@@ -560,6 +470,7 @@ func (s *landSession) landPending() (*tui.LandProblem, error) {
 			),
 			Files:     conflictFiles(conflict.paths),
 			CanSwitch: true,
+			Preflight: &view,
 		}, nil
 	}
 	if s.stashed {
@@ -589,11 +500,13 @@ func (s *landSession) blocked(preflight gitx.LandPreflight) *tui.LandProblem {
 	if !needOverwrite && !needStash {
 		return nil
 	}
+	view := s.preflightView(preflight)
 	problem := &tui.LandProblem{
 		Action:       actionForMode(s.pending),
 		Summary:      "These files in the main checkout would be overwritten by the landing.",
 		CanOverwrite: needOverwrite,
 		CanStash:     needStash,
+		Preflight:    &view,
 	}
 	if needOverwrite {
 		for _, blocker := range preflight.StaleChange {
@@ -626,9 +539,58 @@ func (s *landSession) recheck() (tui.LandPreflight, error) {
 	return s.preflightView(preflight), nil
 }
 
+// landingMode is the action the session is trying now, or the configured mode
+// before a choice is made. It picks the revision range the preflight compares.
+func (s *landSession) landingMode() gitx.LandMode {
+	mode := s.pending
+	if mode == "" {
+		mode = s.mode
+	}
+	return gitx.LandMode(mode)
+}
+
 // preflight inspects the main tree without touching it.
 func (s *landSession) preflight() (gitx.LandPreflight, error) {
-	return s.repo.InspectLanding(s.run.Branch, changePrefix(s.run.Slug), s.run.ChangeCopy)
+	return s.preflightFor(s.landingMode())
+}
+
+// preflightFor inspects the main tree for one explicit landing mode.
+func (s *landSession) preflightFor(mode gitx.LandMode) (gitx.LandPreflight, error) {
+	return s.repo.InspectLanding(
+		s.run.Branch,
+		changePrefix(s.run.Slug),
+		s.run.ChangeCopy,
+		mode,
+	)
+}
+
+// switchBlockers names the files a switch would overwrite but a merge would
+// leave alone, so the ready view does not promise a switch is safe. It compares
+// the checkout preflight with the merge one.
+func (s *landSession) switchBlockers(merge gitx.LandPreflight) []string {
+	checkout, err := s.preflightFor(gitx.LandCheckout)
+	if err != nil {
+		return nil
+	}
+	merged := map[string]bool{}
+	for _, blocker := range merge.StaleChange {
+		merged[blocker.Path] = true
+	}
+	for _, blocker := range merge.DirtyConflicts {
+		merged[blocker.Path] = true
+	}
+	var paths []string
+	for _, blocker := range checkout.StaleChange {
+		if !merged[blocker.Path] {
+			paths = append(paths, blocker.Path)
+		}
+	}
+	for _, blocker := range checkout.DirtyConflicts {
+		if !merged[blocker.Path] {
+			paths = append(paths, blocker.Path)
+		}
+	}
+	return paths
 }
 
 // preflightView copies a git preflight into the screen's view model.

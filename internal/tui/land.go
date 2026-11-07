@@ -50,6 +50,9 @@ type LandProblem struct {
 	CanStash bool
 	// CanSwitch offers to switch to the run branch after a merge conflict.
 	CanSwitch bool
+	// Preflight is the fresh view of the tree this problem was built from, so
+	// the recovery options count the files they actually act on.
+	Preflight *LandPreflight
 }
 
 // LandPreflight is the landing status the screen shows. It mirrors the git
@@ -61,6 +64,10 @@ type LandPreflight struct {
 	SafeBackups    []string
 	StaleChange    []string
 	DirtyConflicts []string
+	// SwitchBlockers lists dirty files a switch would overwrite even though a
+	// merge leaves them alone, because the main checkout changed them after the
+	// branch point.
+	SwitchBlockers []string
 	UnrelatedDirty int
 	BackupDir      string
 }
@@ -156,9 +163,13 @@ func newLandModel(opts LandOptions) *landModel {
 	if grouping == "" {
 		grouping = "task"
 	}
+	preflight := opts.Preflight
+	if opts.Problem != nil && opts.Problem.Preflight != nil {
+		preflight = *opts.Problem.Preflight
+	}
 	return &landModel{
 		opts:      opts,
-		preflight: opts.Preflight,
+		preflight: preflight,
 		problem:   opts.Problem,
 		grouping:  grouping,
 		commits:   opts.Commits,
@@ -265,10 +276,21 @@ func (m *landModel) statusView() string {
 				b.WriteString("  " + valueStyle.Render(path) + "\n")
 			}
 		}
-		if m.preflight.UnrelatedDirty > 0 {
+		switchBlockers := len(m.preflight.SwitchBlockers)
+		leftAlone := max(0, m.preflight.UnrelatedDirty-switchBlockers)
+		if leftAlone > 0 {
 			b.WriteString(subtleStyle.Render(fmt.Sprintf(
 				"ℹ %d unrelated dirty file(s) will be left alone",
-				m.preflight.UnrelatedDirty,
+				leftAlone,
+			)))
+			b.WriteString("\n")
+		}
+		if switchBlockers > 0 {
+			b.WriteString(warnStyle.Render(fmt.Sprintf(
+				"⚠ Switching to %s would need recovery for %d file(s) that %s changed after the branch point",
+				m.opts.Branch,
+				switchBlockers,
+				current,
 			)))
 			b.WriteString("\n")
 		}
@@ -418,6 +440,9 @@ func (m *landModel) choose(action LandAction) tea.Cmd {
 	}
 	if problem != nil {
 		m.problem = problem
+		if problem.Preflight != nil {
+			m.preflight = *problem.Preflight
+		}
 		m.cursor = 0
 		return nil
 	}
@@ -488,6 +513,7 @@ func problemFromPreflight(action LandAction, preflight LandPreflight) *LandProbl
 		Summary:      "These files in the main checkout would be overwritten by the landing.",
 		CanOverwrite: len(preflight.StaleChange) > 0,
 		CanStash:     len(preflight.DirtyConflicts) > 0,
+		Preflight:    &preflight,
 	}
 	for _, path := range preflight.StaleChange {
 		problem.Files = append(problem.Files, LandFile{
