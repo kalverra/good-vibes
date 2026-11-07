@@ -26,8 +26,17 @@ The design says how the change works. The TODO section says what to do, in order
      wiring, and tests.
    - Put doc updates in the task that changes the behavior. When docs span the whole phase, add one `Docs:` task at the
      end. Do not add `Docs: none` placeholders.
-   - Rate the design with an `Effort: <easy|medium|hard> (<reason>)` line under `## TODO`, before the first phase. Give
-     a phase its own `Effort:` line under its heading when it differs from the design, with a reason.
+   - Rate the design with an `Effort: <easy|medium|hard> (<reason>)` line under `## TODO`, before the first phase. Rate
+     the model reasoning depth and context breadth the work needs, not human hours or diff size:
+     - `easy` — narrow, pattern-following context. A local, well-specified change that follows an existing pattern in
+       one or a few files, with simple verification and no subtle state or cross-package invariants.
+     - `medium` — multi-seam context and moderate design judgment. Coordinates across several packages or interfaces,
+       adds a seam or state transition, or weighs trade-offs while holding multiple modules in context.
+     - `hard` — deep reasoning and broad or subtle context. Ambiguous requirements, concurrency or state machines,
+       security or git/worktree invariants, or architectural redesign where a surface fix hides regressions.
+   - Give a phase its own `Effort:` line under its heading whenever its cognitive load or context scope differs from the
+     design, such as an `easy` mechanical wiring phase inside a `medium` design or a `hard` concurrency phase inside a
+     `medium` design. Phrase every `<reason>` in terms of reasoning and context demands.
 4. Run `good-vibes design <slug>` again. It validates the TODO grammar and moves the status to `designed`.
 5. Run `good-vibes check <slug>`.
 

@@ -22,7 +22,8 @@ one line. -->
 ## TODO
 
 <!-- One phase per step that leaves the repo green. Add a Docs task when docs span the phase. Rate the design with an
-`Effort: <level> (<reason>)` line here, and give a phase its own line under its heading when it differs. -->
+`Effort: <level> (<reason>)` line here, and give a phase its own line under its heading when it differs. Rate agent
+reasoning depth and context breadth for model routing, not human hours or diff size. -->
 
 ### Phase 1: Name the first phase
 
