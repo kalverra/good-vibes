@@ -75,17 +75,34 @@ reviewer: {{.Reviewer}}
 ---
 ```
 
-Use `verdict: changes` when the change as a whole is not ready. Then add one line per finding:
+Use `verdict: approve` only when the change is ready. Then add two short sections:
 
 ```markdown
-## Findings
+## Intent
 
-- blocker: what is wrong and where
-- nit: optional improvement
+One or two sentences: what the change does and whether it meets the proposal's goals.
+
+## Good
+
+- One to three one-line bullets on patterns or decisions worth keeping.
 ```
 
-Each finding may wrap across indented continuation lines. Only blockers send the change back to the final worker. A nit
-is recorded in the run's open nits. If there is nothing to change, use `verdict: approve` with no findings.
+Use `verdict: changes` when the change as a whole is not ready. Keep `## Intent` and `## Good`, and add:
+
+```markdown
+## Bad
+
+- [Category] path/to/file.go:42 — Violated rule or defect. Fix: concrete change to make.
+```
+
+Rank findings in this order: Correctness, Architecture/Design, Tests, Performance, Naming/Comments.
+
+Every finding is mandatory. There is no optional or nit tier. If an issue is worth writing down, it goes under
+`## Bad` and the final worker must fix it; otherwise omit it. Each finding may wrap across indented continuation lines.
+Omit `## Bad` when you approve.
+
+Do not narrate the diff, restate these rules, or paste code blocks unless a single inline expression is the shortest
+way to name the fix.
 
 Once you write the verdict file, stop your turn immediately. Do not call read_file or run commands to inspect the file
 you just wrote.

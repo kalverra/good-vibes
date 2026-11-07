@@ -181,7 +181,7 @@ JS views across multiple packages, while keeping the linear review-fix loop inta
 Effort: medium (coordinates prompt contracts, Markdown section parsing with legacy fallback, and orchestrator state and
 summary output)
 
-- [ ] Update `internal/orchestrate/prompts/{reviewer,handoff-reviewer,final-reviewer,final-worker}.md` and
+- [x] Update `internal/orchestrate/prompts/{reviewer,handoff-reviewer,final-reviewer,final-worker}.md` and
       `internal/orchestrate/prompt.go` to use the compact `Intent` / `Good` / `Bad` review format and require workers to
       fix all findings.
 - [ ] Update `Verdict`, `ParseVerdict`, and `mergeFeedback` in `internal/orchestrate/review.go` to parse `Intent`,

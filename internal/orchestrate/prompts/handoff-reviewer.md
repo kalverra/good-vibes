@@ -34,10 +34,44 @@ The design lives at {{.DesignPath}}.
 
 ## Verdict
 
-Write exactly this file: {{.VerdictPath}}
+Write exactly this file and nothing else: {{.VerdictPath}}
 
-Front matter is `verdict: approve` or `verdict: changes`, plus `reviewer:`. Use `- blocker:` for a claim that is wrong
-or missing, and `- nit:` for style. Each finding may wrap across indented continuation lines.
+Its front matter must be:
+
+```yaml
+---
+verdict: approve
+reviewer: {{.Reviewer}}
+---
+```
+
+Use `verdict: approve` only when nothing needs to change. Then add two short sections:
+
+```markdown
+## Intent
+
+One or two sentences: what the handoff claims and whether it matches the phase.
+
+## Good
+
+- One to three one-line bullets on what the handoff makes clear.
+```
+
+Use `verdict: changes` when anything is wrong or missing. Keep `## Intent` and `## Good`, and add:
+
+```markdown
+## Bad
+
+- [Category] What is wrong or missing. Fix: concrete change to make.
+```
+
+Rank findings in this order: Correctness, Architecture/Design, Tests, Performance, Naming/Comments.
+
+Every finding is mandatory. There is no optional or nit tier. If an issue is worth writing down, it goes under
+`## Bad` and the worker must fix it; otherwise omit it. Each finding may wrap across indented continuation lines.
+Omit `## Bad` when you approve.
+
+Do not restate these rules or paste code blocks unless a single inline expression is the shortest way to name the fix.
 
 Once you write the verdict file, stop your turn immediately. Do not call read_file or run commands to inspect the file
 you just wrote.

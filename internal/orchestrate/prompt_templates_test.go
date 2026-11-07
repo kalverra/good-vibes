@@ -308,7 +308,7 @@ func TestDefaultFinalWorkerTemplateVerifyRules(t *testing.T) {
 	require.NoError(t, err)
 	prompt, err := renderPrompt(tmpl, finalWorkerPrompt{
 		Slug:       "rate-limit-api",
-		Blockers:   []string{"the seam is bypassed"},
+		Issues:     []string{"the seam is bypassed"},
 		DesignPath: "/tmp/design.md",
 		Checks: checksSection(nil, []config.CheckConfig{
 			{Name: "race", Run: "go test -race ./..."},

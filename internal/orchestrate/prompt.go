@@ -216,12 +216,12 @@ type phaseFixPrompt struct {
 	Siblings   []change.Phase
 }
 
-// renderPhaseFix asks the worker to fix the blockers a phase review found.
+// renderPhaseFix asks the worker to fix the issues a phase review found.
 func renderPhaseFix(p phaseFixPrompt) string {
 	var b strings.Builder
 	fmt.Fprintf(&b, "# Fix phase %d: %s\n\n", p.Phase.Number, p.Phase.Name)
 	fmt.Fprintf(&b, "You are the worker for the change %q in the run worktree.\n", p.Slug)
-	b.WriteString("Reviewers found blockers in the full phase diff. Fix them and close the phase, ")
+	b.WriteString("Reviewers found issues in the full phase diff. Fix every one and close the phase, ")
 	b.WriteString("do not start the next one.\n\n")
 
 	b.WriteString("## Phase tasks\n\n")
@@ -234,7 +234,7 @@ func renderPhaseFix(p phaseFixPrompt) string {
 	}
 
 	b.WriteString("\n## Rules\n\n")
-	b.WriteString("- Fix the phase review findings. Do not start or reword a task.\n")
+	b.WriteString("- Fix every phase review issue. Do not start or reword a task.\n")
 	if len(p.Siblings) > 0 {
 		fmt.Fprintf(&b, "- Phases %s are running in parallel elsewhere; their tasks are off-limits.\n",
 			parallelPhaseNames(p.Siblings))
@@ -249,7 +249,7 @@ func renderPhaseFix(p phaseFixPrompt) string {
 	writeChecks(&b, p.Checks)
 
 	if strings.TrimSpace(p.Feedback) != "" {
-		b.WriteString("\n## Findings from the phase review\n\n")
+		b.WriteString("\n## Reviewer feedback\n\n")
 		b.WriteString(strings.TrimSpace(p.Feedback))
 		b.WriteString("\n")
 	}
@@ -332,7 +332,9 @@ func (p integrationPrompt) ConflictList() string {
 type finalWorkerPrompt struct {
 	Slug       string
 	Verify     string
-	Blockers   []string
+	Intent     string
+	Good       []string
+	Issues     []string
 	Handoffs   string
 	Proposal   string
 	Design     string
@@ -341,11 +343,21 @@ type finalWorkerPrompt struct {
 	Checks string
 }
 
-// BlockerList is one bullet per final review blocker.
-func (p finalWorkerPrompt) BlockerList() string {
-	lines := make([]string, 0, len(p.Blockers))
-	for _, blocker := range p.Blockers {
-		lines = append(lines, "- "+blocker)
+// GoodList is one bullet per pattern the final reviewers asked the worker to
+// keep.
+func (p finalWorkerPrompt) GoodList() string {
+	lines := make([]string, 0, len(p.Good))
+	for _, good := range p.Good {
+		lines = append(lines, "- "+good)
+	}
+	return strings.Join(lines, "\n")
+}
+
+// IssueList is one bullet per final review issue.
+func (p finalWorkerPrompt) IssueList() string {
+	lines := make([]string, 0, len(p.Issues))
+	for _, issue := range p.Issues {
+		lines = append(lines, "- "+issue)
 	}
 	return strings.Join(lines, "\n")
 }

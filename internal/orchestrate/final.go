@@ -244,7 +244,7 @@ func (l *lane) finalWorkerTurn(
 	prompt, err := renderPrompt(l.r.prompts.finalWorker, finalWorkerPrompt{
 		Slug:       l.r.opts.Slug,
 		Verify:     failure,
-		Blockers:   blockers,
+		Issues:     blockers,
 		Handoffs:   docs.Handoff,
 		Proposal:   docs.Proposal,
 		Design:     docs.Design,

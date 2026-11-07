@@ -13,11 +13,19 @@ ran the final verify commands on the whole change, or the final reviewers asked 
 
 Fix the whole change. Do not stop at the file the first failure names.
 {{end}}
-{{if .Blockers}}The final review found blockers:
+{{if .Intent}}### Reviewer intent
 
-{{.BlockerList}}
+{{.Intent}}
+{{end}}
+{{if .Good}}### Keep these good patterns
 
-Fix every blocker across the whole change.
+{{.GoodList}}
+
+{{end}}{{if .Issues}}### Issues to fix
+
+{{.IssueList}}
+
+Fix every issue above across the whole change. Keep the good patterns the reviewers named.
 {{end}}
 
 ## Rules
