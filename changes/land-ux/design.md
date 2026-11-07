@@ -98,8 +98,9 @@ classify every dirty file:
   without a backup) and restores tracked paths before landing.
 - **Stash and restore conflicting edits:** Add `Repo.StashPaths(message string, paths []string) error`
   (`git stash push --include-untracked -m <msg> -- <paths...>`) and `Repo.StashPop() error`. When the user chooses to
-  stash conflicting edits, the CLI stashes `DirtyConflicts` (and `StaleChange` if not backed up), lands the branch, and
-  attempts `git stash pop` (reporting clearly if the pop needs manual resolution while leaving the landing intact).
+  stash conflicting edits, the CLI stashes `DirtyConflicts`, lands the branch, and attempts `git stash pop` (reporting
+  clearly if the pop needs manual resolution while leaving the landing intact). Declining the stale-change overwrite
+  stops the landing instead of falling back to a stash, so the change-folder edits stay in place untouched.
 
 ```mermaid
 stateDiagram-v2
@@ -212,7 +213,7 @@ mode)
 - [x] Add `InspectLanding`, `BlockerKind`, and stash helpers in `internal/gitx/land.go`, run `replayForLanding` before
       the landing prompt in `internal/cli/land.go` so `run.Branch` is always committed and unlocked, and run
       `backupMainTreeCopy` on both `merge` and `checkout` (including in `good-vibes commit`).
-- [ ] Add recovery actions in `internal/cli/land.go` for overwriting stale `changes/<slug>/` files (with backup to
+- [x] Add recovery actions in `internal/cli/land.go` for overwriting stale `changes/<slug>/` files (with backup to
       `main-backup`) and stashing/popping conflicting dirty files, with unit and CLI integration tests covering dirty
       change folders, overlapping code edits, and 3-way conflicts.
 

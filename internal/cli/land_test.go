@@ -2,17 +2,59 @@ package cli_test
 
 import (
 	"bytes"
+	"path/filepath"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
 	"github.com/kalverra/good-vibes/internal/cli"
 	"github.com/kalverra/good-vibes/internal/config"
+	"github.com/kalverra/good-vibes/internal/fsx"
 	"github.com/kalverra/good-vibes/internal/gitx"
 	"github.com/kalverra/good-vibes/internal/orchestrate"
 )
+
+// codeChangeRun creates a done run whose branch changes the first line of
+// code.txt. The main tree stays at the base commit so a test can add local
+// edits to the same file.
+func codeChangeRun(t *testing.T, h *harness) *orchestrate.Run {
+	t.Helper()
+	h.mustRun("init")
+	require.NoError(t, fsx.WriteFile(h.path("code.txt"), []byte("one\ntwo\nthree\nfour\nfive\n")))
+	h.git("init", "-q")
+	h.git("add", "-A")
+	h.git("commit", "-q", "-m", "base")
+	base := gitIn(t, h.dir, "rev-parse", "HEAD")
+
+	store := orchestrate.NewStore(h.dir)
+	store.Now = func() time.Time { return fixedNow }
+	run, err := store.New("rate-limit-api", "careful", fixedNow)
+	require.NoError(t, err)
+	run.Branch = "rate-limit-api"
+	run.Base = base
+	run.Status = orchestrate.Done
+	worktreeDir := h.path(".good-vibes", "worktrees", "rate-limit-api")
+	worktree, err := gitx.New(h.dir).EnsureWorktree(worktreeDir, run.Branch, base)
+	require.NoError(t, err)
+	run.Worktree = worktreeDir
+
+	require.NoError(t, fsx.WriteFile(
+		filepath.Join(worktreeDir, "code.txt"),
+		[]byte("branch-one\ntwo\nthree\nfour\nfive\n"),
+	))
+	snapshot, err := worktree.Snapshot("refs/good-vibes/rate-limit-api/task-1", "Change code")
+	require.NoError(t, err)
+	run.Checkpoints = []orchestrate.Checkpoint{{
+		Name: "task-1", Ref: snapshot.Ref, Commit: snapshot.Commit, Tree: snapshot.Tree,
+		Phase: 1, PhaseName: "Storage", Task: 1, Message: "Change code",
+		At: fixedNow.Format(time.RFC3339),
+	}}
+	require.NoError(t, store.Save(run))
+	return run
+}
 
 // landTestConfig is the config a done checkpoint run lands with.
 func landTestConfig(mode string) config.Config {
@@ -125,6 +167,182 @@ func TestApplyLandSkipsReplayForRealCommitRun(t *testing.T) {
 		"real commits are not replayed")
 	assert.Contains(t, out.String(), "merged gv/rate-limit-api into")
 	assert.FileExists(t, h.path("one.txt"))
+}
+
+func TestCommitMergeOverwritesStaleChangeFiles(t *testing.T) {
+	t.Parallel()
+	h := newHarness(t)
+	run := untrackedChangeRun(t, h)
+	edited := landingDesign + "\nA person's edit.\n"
+	require.NoError(t, fsx.WriteFile(
+		h.path("changes", "rate-limit-api", "design.md"),
+		[]byte(edited),
+	))
+	var questions []string
+	h.ask = func(question string) (bool, error) {
+		questions = append(questions, question)
+		return true, nil
+	}
+
+	out := h.mustRun("commit", "rate-limit-api", "--merge")
+
+	require.Len(t, questions, 1)
+	assert.Contains(t, questions[0], "Overwrite 1 stale file(s)")
+	assert.Contains(t, out, "moved 2 main-tree file(s) to")
+	assert.Contains(t, out, "merged rate-limit-api into")
+	backup := filepath.Join(
+		h.dir, ".good-vibes", "runs", run.ID, "main-backup", "changes", "rate-limit-api",
+	)
+	assert.Equal(t, edited, readTestFile(t, filepath.Join(backup, "design.md")))
+	assert.Contains(
+		t,
+		readTestFile(t, h.path("changes", "rate-limit-api", "design.md")),
+		"- [x] First task",
+		"the branch copy lands in the main tree",
+	)
+}
+
+func TestCommitCheckoutOverwritesStaleChangeFiles(t *testing.T) {
+	t.Parallel()
+	h := newHarness(t)
+	run := untrackedChangeRun(t, h)
+	edited := landingDesign + "\nA person's edit.\n"
+	require.NoError(t, fsx.WriteFile(
+		h.path("changes", "rate-limit-api", "design.md"),
+		[]byte(edited),
+	))
+	h.ask = func(string) (bool, error) { return true, nil }
+
+	out := h.mustRun("commit", "rate-limit-api", "--checkout")
+
+	assert.Contains(t, out, "checked out rate-limit-api")
+	assert.Equal(t, run.Branch, gitIn(t, h.dir, "rev-parse", "--abbrev-ref", "HEAD"))
+	backup := filepath.Join(
+		h.dir, ".good-vibes", "runs", run.ID, "main-backup", "changes", "rate-limit-api",
+	)
+	assert.Equal(t, edited, readTestFile(t, filepath.Join(backup, "design.md")))
+}
+
+func TestCommitMergeDeclinedStaleOverwriteKeepsFiles(t *testing.T) {
+	t.Parallel()
+	h := newHarness(t)
+	run := untrackedChangeRun(t, h)
+	edited := landingDesign + "\nA person's edit.\n"
+	require.NoError(t, fsx.WriteFile(
+		h.path("changes", "rate-limit-api", "design.md"),
+		[]byte(edited),
+	))
+	h.ask = func(string) (bool, error) { return false, nil }
+
+	err := h.run("commit", "rate-limit-api", "--merge")
+	require.Error(t, err)
+	assert.Contains(t, err.Error(), "your edits would be lost")
+
+	assert.Equal(t, edited, readTestFile(t, h.path("changes", "rate-limit-api", "design.md")))
+	assert.NoDirExists(t, filepath.Join(h.dir, ".good-vibes", "runs", run.ID, "main-backup"))
+}
+
+func TestCommitMergeWithoutTerminalRefusesDirtyTree(t *testing.T) {
+	t.Parallel()
+	h := newHarness(t)
+	run := codeChangeRun(t, h)
+	local := "local-one\ntwo\nthree\nfour\nfive\n"
+	require.NoError(t, fsx.WriteFile(h.path("code.txt"), []byte(local)))
+	base := gitIn(t, h.dir, "rev-parse", "HEAD")
+
+	err := h.run("commit", "rate-limit-api", "--merge")
+	require.Error(t, err)
+	assert.Contains(t, err.Error(), "code.txt")
+	assert.Contains(t, err.Error(), "your edits would be lost")
+
+	assert.Equal(t, local, readTestFile(t, h.path("code.txt")), "the edit stays")
+	assert.Equal(t, base, gitIn(t, h.dir, "rev-parse", "HEAD"), "nothing landed")
+	assert.Empty(t, gitIn(t, h.dir, "stash", "list"), "nothing was stashed")
+	assert.NoDirExists(t, run.Worktree)
+}
+
+func TestCommitMergeStashesOverlappingCodeEdits(t *testing.T) {
+	t.Parallel()
+	h := newHarness(t)
+	run := codeChangeRun(t, h)
+	require.NoError(t, fsx.WriteFile(h.path("code.txt"), []byte("one\ntwo\nthree\nfour\nlocal-five\n")))
+	var questions []string
+	h.ask = func(question string) (bool, error) {
+		questions = append(questions, question)
+		return true, nil
+	}
+
+	out := h.mustRun("commit", "rate-limit-api", "--merge")
+
+	require.Len(t, questions, 1)
+	assert.Contains(t, questions[0], "Stash 1 conflicting local file(s)")
+	assert.Contains(t, out, "merged rate-limit-api into")
+	assert.Equal(
+		t,
+		"branch-one\ntwo\nthree\nfour\nlocal-five\n",
+		readTestFile(t, h.path("code.txt")),
+		"the branch edit and the stashed local edit both survive",
+	)
+	assert.Empty(t, gitIn(t, h.dir, "stash", "list"))
+	assert.Equal(t, "Change code", gitIn(t, h.dir, "log", "--format=%s", "-1"))
+	assert.NoDirExists(t, run.Worktree)
+}
+
+func TestCommitMergeKeepsStashWhenPopConflicts(t *testing.T) {
+	t.Parallel()
+	h := newHarness(t)
+	run := codeChangeRun(t, h)
+	require.NoError(t, fsx.WriteFile(h.path("code.txt"), []byte("local-one\ntwo\nthree\nfour\nfive\n")))
+	h.ask = func(string) (bool, error) { return true, nil }
+
+	out := h.mustRun("commit", "rate-limit-api", "--merge")
+
+	assert.Contains(t, out, "merged rate-limit-api into")
+	assert.Contains(t, out, "stashed local edits did not apply cleanly")
+	assert.NotEmpty(t, gitIn(t, h.dir, "stash", "list"), "a failed pop keeps the stash")
+	assert.Equal(
+		t,
+		"Change code",
+		gitIn(t, h.dir, "log", "--format=%s", "-1"),
+		"the landing stays in place",
+	)
+	assert.NoDirExists(t, run.Worktree)
+}
+
+func TestCommitMergeConflictSwitchesToBranchWhenAsked(t *testing.T) {
+	t.Parallel()
+	h := newHarness(t)
+	run := codeChangeRun(t, h)
+	require.NoError(t, fsx.WriteFile(h.path("code.txt"), []byte("main-one\ntwo\nthree\nfour\nfive\n")))
+	h.git("add", "-A")
+	h.git("commit", "-q", "-m", "main moves on")
+	h.ask = func(string) (bool, error) { return true, nil }
+
+	out := h.mustRun("commit", "rate-limit-api", "--merge")
+
+	assert.Contains(t, out, "checked out rate-limit-api")
+	assert.Equal(t, run.Branch, gitIn(t, h.dir, "rev-parse", "--abbrev-ref", "HEAD"))
+	assert.Equal(t, "branch-one\ntwo\nthree\nfour\nfive\n", readTestFile(t, h.path("code.txt")))
+}
+
+func TestCommitMergeConflictStaysWhenDeclined(t *testing.T) {
+	t.Parallel()
+	h := newHarness(t)
+	run := codeChangeRun(t, h)
+	require.NoError(t, fsx.WriteFile(h.path("code.txt"), []byte("main-one\ntwo\nthree\nfour\nfive\n")))
+	h.git("add", "-A")
+	h.git("commit", "-q", "-m", "main moves on")
+	mainHead := gitIn(t, h.dir, "rev-parse", "HEAD")
+	h.ask = func(string) (bool, error) { return false, nil }
+
+	err := h.run("commit", "rate-limit-api", "--merge")
+	require.Error(t, err)
+	assert.Contains(t, err.Error(), "conflicts in code.txt")
+	assert.Contains(t, err.Error(), "--checkout")
+
+	assert.Equal(t, mainHead, gitIn(t, h.dir, "rev-parse", "HEAD"), "the merge did not land")
+	assert.Equal(t, "main-one\ntwo\nthree\nfour\nfive\n", readTestFile(t, h.path("code.txt")))
+	assert.NoDirExists(t, run.Worktree)
 }
 
 func TestAskLandReadsChoice(t *testing.T) {
