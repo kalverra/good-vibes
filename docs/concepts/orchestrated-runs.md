@@ -546,14 +546,17 @@ the main tree.
 
 ## Handoffs and commits
 
-At a phase end a fresh worker session writes `handoffs/phase-<n>.md`. It does not have the phase's conversation, so its
-prompt lists the phase's approved tasks from the run's checkpoints and the files changed since the phase began. The
-change folder is left out of that list. The worker writes `Done`, `Deviations`, `Open issues`, and `Next-phase notes`.
-The binary then appends `## Files touched` from the same file list, unless the worker wrote that section, and a run log
-with the profile label, checkpoints, verify result, rounds, and verify failures. The worker may correct the design where
-reality diverged. The binary then re-snapshots the phase's last checkpoint, so the handoff, run log, and design
-corrections reach the branch when the run is replayed. With `implement.commit = "unsigned"` or `"sign"`, the last
-phase's handoff also reaches the real commits the run writes.
+At a phase end a fresh worker session writes `handoffs/phase-<n>.md`. That Markdown note is the handoff: later prompts,
+checkpoints, and close-out read it. The same turn's complete terminal output is saved as
+`.good-vibes/runs/<id>/worker-handoff-p<n>.log`. That file is the turn's transcript, for diagnosing the turn, not for
+reading handoff content. It does not have the phase's conversation, so its prompt lists the phase's approved tasks from
+the run's checkpoints and the files changed since the phase began. The change folder is left out of that list. The
+worker writes `Done`, `Deviations`, `Open issues`, and `Next-phase notes`. The binary then appends `## Files touched`
+from the same file list, unless the worker wrote that section, and a run log with the profile label, checkpoints, verify
+result, rounds, and verify failures. The worker may correct the design where reality diverged. The binary then
+re-snapshots the phase's last checkpoint, so the handoff, run log, and design corrections reach the branch when the run
+is replayed. With `implement.commit = "unsigned"` or `"sign"`, the last phase's handoff also reaches the real commits
+the run writes.
 
 Handoff reviews are conditional. A phase review, when cadence is `phase`, runs before the handoff and checks the code.
 The handoff review then checks the written notes. With `implement.reviewer_session = "task"`, no handoff reviewer turn
@@ -808,7 +811,8 @@ close-out.
 A run stops on `max_rounds`, `implement.verify.max_fails`, three identical verify failures in a row, a harness error, a
 per-call timeout (`implement.call_timeout`), or a whole-run limit (`implement.max_run_duration`). `--resume` continues
 the newest run, and `--run <id>` continues a named one. Every worker and reviewer turn leaves a transcript under
-`.good-vibes/runs/<id>/`.
+`.good-vibes/runs/<id>/`. A handoff turn's transcript is `worker-handoff-p<n>.log`; the handoff content itself is the
+Markdown note in `changes/<slug>/handoffs/phase-<n>.md`.
 
 In a parallel group, a stop in one lane halts its siblings after their current task, and the run stops with the first
 lane's reason. A resume restarts every lane that is not done from its saved position in its own worktree.

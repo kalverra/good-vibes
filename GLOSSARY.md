@@ -8,7 +8,8 @@ The words good-vibes uses for its own domain. Code, docs, and change folders sho
   designed, implementing, and done.
 - **Proposal** — `proposal.md`. Says why a change is worth making, its goals and non-goals, and the chosen direction.
 - **Design** — `design.md`. Says how the change works. Its `## TODO` section is the plan a run follows.
-- **Handoff** — a note written at the end of a phase for whoever picks up the next one.
+- **Handoff** — `changes/<slug>/handoffs/phase-<n>.md`, the Markdown note written at the end of a phase for whoever
+  picks up the next one. Later prompts, checkpoints, and close-out read this note.
 - **Close-out** — `closeout.md`. Written when every phase is done. `good-vibes done` folds it into an ADR.
 - **ADR** — a decision record in `docs/decisions/`. The lasting record of a closed change.
 - **Living docs** — `docs/`. They describe the system as it is now, not its history.
@@ -26,6 +27,8 @@ The words good-vibes uses for its own domain. Code, docs, and change folders sho
 - **Integration** — the round that fixes conflicts or a failed verify after lanes land.
 - **Final gate** — the optional last step after every phase: verify commands plus final reviewers.
 - **Checkpoint** — a saved record of one finished task or handoff, with its commit and usage.
+- **Transcript** — the complete terminal output of one harness turn, saved under `.good-vibes/runs/<id>/`, for
+  diagnosing that turn. A handoff turn writes `worker-handoff-p<n>.log`; its handoff content is the Markdown note.
 - **In-flight** — usage from turns that have run but are not yet in a checkpoint.
 - **Worktree** — the git worktree a run or lane works in. The main tree holds the main copy of the change.
 

@@ -69,6 +69,7 @@ type fakeHarness struct {
 	blockReviewerCall int
 	blockBeforePrompt bool
 	workerExit        int
+	handoffExit       int
 	workerOutput      string
 	skipWorkWrite     bool
 	usage             *harness.Usage
@@ -169,6 +170,12 @@ func (f *fakeHarness) Run(_ context.Context, req harness.Request) (harness.Resul
 					return harness.Result{}, err
 				}
 			}
+		}
+		if f.handoffExit != 0 {
+			if req.Stdout != nil {
+				_, _ = fmt.Fprintln(req.Stdout, f.workerOutput)
+			}
+			return harness.Result{ExitCode: f.handoffExit}, nil
 		}
 	} else {
 		if f.usage != nil && req.Stdout != nil {
@@ -3109,6 +3116,12 @@ func TestRunCheckpointCarriesPhaseHandoffs(t *testing.T) {
 	files := gitOutput(t, dir, "ls-tree", "-r", "--name-only", last.Commit)
 	assert.Contains(t, files, "changes/rate-limit-api/handoffs/phase-1.md")
 	assert.Contains(t, files, "changes/rate-limit-api/handoffs/phase-2.md")
+
+	runDir := filepath.Join(dir, ".good-vibes", "runs", run.ID)
+	for _, phase := range []int{1, 2} {
+		assert.FileExists(t, filepath.Join(runDir, fmt.Sprintf("worker-handoff-p%d.log", phase)))
+		assert.NoFileExists(t, filepath.Join(runDir, fmt.Sprintf("handoff-p%d.log", phase)))
+	}
 }
 
 func TestRunRemovesWorktreeWhenCommitsAreReal(t *testing.T) {
@@ -3143,6 +3156,29 @@ func TestRunReportsTranscriptWhenHarnessExits(t *testing.T) {
 		filepath.Join(".good-vibes", "runs", run.ID, "worker-p1-t1-a1.log"),
 		"a failed turn names its transcript",
 	)
+}
+
+func TestRunHandoffFailureNamesWorkerTranscript(t *testing.T) {
+	t.Parallel()
+	dir, cfg := newRunProject(t)
+	fake := &fakeHarness{handoffExit: 2, workerOutput: "Error: the handoff harness failed"}
+
+	run, output, err := startRun(t, dir, cfg, fake, false)
+	require.ErrorIs(t, err, orchestrate.ErrStopped, output)
+	assert.Contains(t, run.StopReason, "exited with code 2")
+	assert.Contains(t, run.StopReason, "the handoff harness failed")
+
+	runDir := filepath.Join(dir, ".good-vibes", "runs", run.ID)
+	assert.Contains(
+		t,
+		run.StopReason,
+		filepath.Join(".good-vibes", "runs", run.ID, "worker-handoff-p1.log"),
+		"the failure hint names the handoff worker transcript",
+	)
+	transcript := filepath.Join(runDir, "worker-handoff-p1.log")
+	assert.FileExists(t, transcript)
+	assert.Contains(t, readDesign(t, transcript), "the handoff harness failed")
+	assert.NoFileExists(t, filepath.Join(runDir, "handoff-p1.log"))
 }
 
 func TestRunStopsWhenWorkerBlocks(t *testing.T) {

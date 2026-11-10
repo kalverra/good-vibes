@@ -915,7 +915,7 @@ func (l *lane) endPhase(ctx context.Context, phase change.Phase) error {
 	// The handoff turn runs outside task tracking, so it collects its own usage
 	// and lands on the phase's final checkpoint below.
 	l.beginHandoff()
-	workerErr := l.runWorker(ctx, prompt, fmt.Sprintf("handoff-p%d.log", phase.Number), harness.Step{
+	workerErr := l.runWorker(ctx, prompt, fmt.Sprintf("worker-handoff-p%d.log", phase.Number), harness.Step{
 		Kind:   StepHandoff,
 		Phase:  phase.Number,
 		Output: handoffPath,
