@@ -3,6 +3,7 @@ package cli
 import (
 	"errors"
 	"fmt"
+	"io"
 	"io/fs"
 	"os"
 	"path/filepath"
@@ -60,12 +61,18 @@ func (c *command) runGuide(step string) error {
 			if err != nil {
 				return err
 			}
-			if text := strings.TrimSpace(string(note)); text != "" {
-				writef(c.app.Stdout, "\n%s\n", text)
-			}
+			appendBareNote(c.app.Stdout, string(note))
 		}
 	}
 	return nil
+}
+
+// appendBareNote adds the bare-repo note below the guide. An empty note adds
+// nothing, so a bare repo that needs no warning reads like an initialized one.
+func appendBareNote(w io.Writer, note string) {
+	if text := strings.TrimSpace(note); text != "" {
+		writef(w, "\n%s\n", text)
+	}
 }
 
 // hasRepoSkill reports whether the project has its own skill for a step. A repo

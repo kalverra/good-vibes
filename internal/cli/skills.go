@@ -138,7 +138,7 @@ func (c *command) skillRoots(harnesses []string, dir string) ([]string, string, 
 		return []string{root}, "", nil
 	}
 
-	home, err := c.homeDir()
+	home, err := c.app.Home()
 	if err != nil {
 		return nil, "", err
 	}
@@ -191,7 +191,7 @@ func (c *command) skillRoots(harnesses []string, dir string) ([]string, string, 
 // relative to the working directory, not the project.
 func (c *command) absSkillsDir(dir string) (string, error) {
 	if dir == "~" || strings.HasPrefix(dir, "~/") {
-		home, err := c.homeDir()
+		home, err := c.app.Home()
 		if err != nil {
 			return "", err
 		}
@@ -205,14 +205,6 @@ func (c *command) absSkillsDir(dir string) (string, error) {
 		return "", fmt.Errorf("find working directory: %w", err)
 	}
 	return filepath.Join(wd, dir), nil
-}
-
-// homeDir returns the injected home, or the real one when no test set one.
-func (c *command) homeDir() (string, error) {
-	if c.app.Home != nil {
-		return c.app.Home()
-	}
-	return os.UserHomeDir()
 }
 
 // displaySkillPath shows a path under home with a leading "~", so output
