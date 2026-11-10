@@ -36,6 +36,12 @@ type Data struct {
 	Guide bool
 }
 
+// skillMeta is the front matter good-vibes reads from a skill.
+type skillMeta struct {
+	Name        string `yaml:"name"`
+	Description string `yaml:"description"`
+}
+
 // Names of the embedded templates.
 const (
 	TemplateProposal = "proposal.md"
@@ -45,6 +51,10 @@ const (
 	TemplateRumdl    = "rumdl.toml"
 	TemplateBare     = "guide/bare.md"
 )
+
+// StubMarker identifies a stub file good-vibes owns. Install and remove touch
+// only files that carry it.
+const StubMarker = "<!-- Managed by `good-vibes skills install`. Do not edit. -->"
 
 //go:embed all:files
 var files embed.FS
@@ -130,6 +140,53 @@ func SkillBody(skill string) ([]byte, error) {
 		return nil, fmt.Errorf("skill %s has no front matter", skill)
 	}
 	return body, nil
+}
+
+// SkillDescription is the trigger description from the skill's front matter.
+func SkillDescription(skill string) (string, error) {
+	content, err := Render(SkillFile(skill), Data{})
+	if err != nil {
+		return "", err
+	}
+	header, _, ok := frontmatter.Split(content)
+	if !ok {
+		return "", fmt.Errorf("skill %s has no front matter", skill)
+	}
+	var meta skillMeta
+	if err := yaml.Unmarshal(header, &meta); err != nil {
+		return "", fmt.Errorf("read skill %s front matter: %w", skill, err)
+	}
+	description := strings.TrimSpace(meta.Description)
+	if description == "" {
+		return "", fmt.Errorf("skill %s has no description", skill)
+	}
+	return description, nil
+}
+
+// StubName is the folder and skill name of a stub: "good-vibes-" + step.
+func StubName(skill string) string {
+	return "good-vibes-" + skill
+}
+
+// StubSkill renders the user-level stub for one step. It carries a managed
+// marker so install and remove touch only files they wrote.
+func StubSkill(skill string) ([]byte, error) {
+	description, err := SkillDescription(skill)
+	if err != nil {
+		return nil, err
+	}
+	header, err := yaml.Marshal(skillMeta{Name: StubName(skill), Description: description})
+	if err != nil {
+		return nil, fmt.Errorf("render stub for %s: %w", skill, err)
+	}
+	body := fmt.Sprintf(
+		"%s\n\nRun `good-vibes guide %s` and follow its output. If this repo has "+
+			"`.agents/skills/%s/SKILL.md`, read that\ninstead: the repo's own rules win.\n",
+		StubMarker,
+		skill,
+		skill,
+	)
+	return frontmatter.Join(header, []byte(body)), nil
 }
 
 // DocFile is the embedded path of a doc type template, for example "runbook.md".

@@ -266,7 +266,7 @@ and `docs` behave)
 
 - [x] Add the next-step hints to `propose` and `design`, silenced when the repo has its own skill. Test both cases with
   the `hasRepoSkill` helper.
-- [ ] Add `good-vibes skills install` and `remove`. Add `StubSkill`, `StubName`, `SkillDescription`, `App.Home`, the
+- [x] Add `good-vibes skills install` and `remove`. Add `StubSkill`, `StubName`, `SkillDescription`, `App.Home`, the
       `userSkillDirs` table confirmed against each harness's docs, `--harness`, `--dir`, and `--force`. Test the file
       state machine, the managed marker, the description match, and that nothing lands in the project dir.
 - [ ] Docs: update `docs/reference/commands.md` and `docs/guides/getting-started.md`, and add

@@ -9,9 +9,11 @@ import (
 
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
+	"gopkg.in/yaml.v3"
 
 	"github.com/kalverra/good-vibes/internal/change"
 	"github.com/kalverra/good-vibes/internal/docs"
+	"github.com/kalverra/good-vibes/internal/frontmatter"
 	"github.com/kalverra/good-vibes/internal/fsx"
 	"github.com/kalverra/good-vibes/internal/markdown"
 	"github.com/kalverra/good-vibes/internal/templates"
@@ -108,6 +110,48 @@ func TestSkillBodyDropsFrontMatter(t *testing.T) {
 			assert.False(t, strings.HasPrefix(string(body), "---"))
 			assert.NotContains(t, string(body), "name: "+skill)
 			assert.True(t, strings.HasPrefix(string(body), "# "))
+		})
+	}
+}
+
+func TestSkillDescription(t *testing.T) {
+	t.Parallel()
+	for _, skill := range templates.SkillNames() {
+		t.Run(skill, func(t *testing.T) {
+			t.Parallel()
+			description, err := templates.SkillDescription(skill)
+			require.NoError(t, err)
+			assert.NotEmpty(t, description)
+			assert.NotContains(t, description, "\n")
+		})
+	}
+}
+
+func TestStubSkill(t *testing.T) {
+	t.Parallel()
+	for _, skill := range templates.SkillNames() {
+		t.Run(skill, func(t *testing.T) {
+			t.Parallel()
+			content, err := templates.StubSkill(skill)
+			require.NoError(t, err)
+			text := string(content)
+
+			assert.Equal(t, "good-vibes-"+skill, templates.StubName(skill))
+			assert.Contains(t, text, templates.StubMarker)
+			assert.Contains(t, text, "good-vibes guide "+skill)
+			assert.Contains(t, text, ".agents/skills/"+skill+"/SKILL.md")
+
+			header, _, ok := frontmatter.Split(content)
+			require.True(t, ok, "a stub needs front matter")
+			var meta struct {
+				Name        string `yaml:"name"`
+				Description string `yaml:"description"`
+			}
+			require.NoError(t, yaml.Unmarshal(header, &meta))
+			description, err := templates.SkillDescription(skill)
+			require.NoError(t, err)
+			assert.Equal(t, templates.StubName(skill), meta.Name)
+			assert.Equal(t, description, meta.Description)
 		})
 	}
 }

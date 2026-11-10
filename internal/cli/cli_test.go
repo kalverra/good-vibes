@@ -35,6 +35,7 @@ var fixedNow = time.Date(2026, 10, 28, 12, 0, 0, 0, time.UTC)
 type harness struct {
 	t       *testing.T
 	dir     string
+	home    string
 	out     *bytes.Buffer
 	version string
 	// adapter, when set, replaces the built-in harness registry.
@@ -61,7 +62,7 @@ func newHarness(t *testing.T) *harness {
 	t.Helper()
 	dir := t.TempDir()
 	return &harness{
-		t: t, dir: dir, out: &bytes.Buffer{}, version: "0.1.0", env: []string{},
+		t: t, dir: dir, home: t.TempDir(), out: &bytes.Buffer{}, version: "0.1.0", env: []string{},
 		prices: func(context.Context, pricing.Options) (*pricing.Catalog, error) {
 			return pricing.New(nil), nil
 		},
@@ -80,6 +81,7 @@ func (h *harness) run(args ...string) error {
 		UserConfig: filepath.Join(dir, "no-user-config.toml"),
 		CachePath:  filepath.Join(dir, "cache", "models.json"),
 		Getwd:      func() (string, error) { return dir, nil },
+		Home:       func() (string, error) { return h.home, nil },
 		Now:        func() time.Time { return fixedNow },
 		Discover:   h.discover,
 		Prices:     h.prices,
@@ -107,6 +109,11 @@ func (h *harness) mustRun(args ...string) string {
 
 func (h *harness) path(parts ...string) string {
 	return filepath.Join(append([]string{h.dir}, parts...)...)
+}
+
+// homePath resolves a path under the injected home directory.
+func (h *harness) homePath(parts ...string) string {
+	return filepath.Join(append([]string{h.home}, parts...)...)
 }
 
 func TestVersionFlag(t *testing.T) {

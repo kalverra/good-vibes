@@ -48,7 +48,10 @@ type App struct {
 	Environ    []string
 	UserConfig string
 	Getwd      func() (string, error)
-	Now        func() time.Time
+	// Home returns the user's home directory for the user-level skill install.
+	// Nil uses os.UserHomeDir. Tests inject a temp home.
+	Home func() (string, error)
+	Now  func() time.Time
 	// Harnesses looks up a harness by configured name with per-harness
 	// options. Nil uses the built-in registry.
 	Harnesses func(string, harness.Options) (harness.Adapter, error)
@@ -92,6 +95,9 @@ func New(app App) *cobra.Command {
 	}
 	if app.Getwd == nil {
 		app.Getwd = os.Getwd
+	}
+	if app.Home == nil {
+		app.Home = os.UserHomeDir
 	}
 	if app.Now == nil {
 		app.Now = time.Now
@@ -154,6 +160,7 @@ good-vibes commit rate-limit-api --per task`,
 		cmd.configCmd(),
 		cmd.modelsCmd(),
 		cmd.herdrCmd(),
+		cmd.skillsCmd(),
 	)
 	for _, sub := range root.Commands() {
 		if group, ok := commandGroups[sub.Name()]; ok {
@@ -170,6 +177,7 @@ var commandGroups = map[string]string{
 	"hooks":     groupSetup,
 	"models":    groupSetup,
 	"herdr":     groupSetup,
+	"skills":    groupSetup,
 	"guide":     groupFlow,
 	"propose":   groupFlow,
 	"accept":    groupFlow,
