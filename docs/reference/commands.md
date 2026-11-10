@@ -285,10 +285,10 @@ Below 80 columns or 20 lines the dashboard drops the side-by-side splits and the
 agent list, Global Activity, and Live Inspector in a single column so nothing clips.
 
 `watch` draws a live dashboard from the same run view as `status` and the panel, plus the newest transcript: phase,
-task, round, verify, checkpoints, latest review, issues, and stop reason. It follows the shared copy rule and counts lane
-ticks, so its `done/total` matches `status`. With no slug it follows the only unfinished run, and it asks for a slug or
-`--run <id>` when several are active. A terminal redraws every `--interval` (default 1s) until the run is done or
-Ctrl-C; `--once` prints one plain frame. It never starts, stops, or resumes a run.
+task, round, verify, checkpoints, latest review, issues, and stop reason. It follows the shared copy rule and counts
+lane ticks, so its `done/total` matches `status`. With no slug it follows the only unfinished run, and it asks for a
+slug or `--run <id>` when several are active. A terminal redraws every `--interval` (default 1s) until the run is done
+or Ctrl-C; `--once` prints one plain frame. It never starts, stops, or resumes a run.
 
 `commit` turns the checkpoints an orchestrated run wrote into real commits. `--per task` writes one commit per approved
 task, `--per phase` one per phase, and `--per squash` one for the whole run. Replaying is idempotent: the branch is
@@ -309,10 +309,11 @@ conflict opens the recovery view described below.
 
 On a terminal, `implement` opens this screen after an approved run when `implement.final.land = "ask"`.
 `commit --merge|--checkout` and a configured `merge` or `checkout` use it only when something blocks the landing, so a
-clean tree lands without a stop. The screen shows the branch, the current checkout, the commit count and grouping, and a preflight line for what
-the landing will do: fast-forward or merge, which matching change files it will back up to
+clean tree lands without a stop. The screen shows the branch, the current checkout, the commit count and grouping, and a
+preflight line for what the landing will do: fast-forward or merge, which matching change files it will back up to
 `.good-vibes/runs/<id>/main-backup/`, which local edits overlap with the branch, and how many unrelated dirty files it
-leaves alone.
+leaves alone. A switch also warns about files the current checkout changed after the branch point, because checking out
+the branch replaces the whole tree, while a merge applies only the branch's changes.
 
 | Key | What it does |
 |---|---|
@@ -322,8 +323,8 @@ leaves alone.
 | `p` | Cycles `task` → `phase` → `squash` and replays the branch |
 | `↑` / `↓`, `enter` | Moves and chooses |
 
-`p` is off for a run that already wrote real commits, because a replay would rewrite them. Keeping the branch leaves
-the main checkout untouched; the replay already happened, so the branch holds the commits.
+`p` is off for a run that already wrote real commits, because a replay would rewrite them. Keeping the branch leaves the
+main checkout untouched; the replay already happened, so the branch holds the commits.
 
 When a file blocks the landing, the same screen lists each file and why it blocks, with recovery keys:
 
@@ -335,10 +336,10 @@ When a file blocks the landing, the same screen lists each file and why it block
 | `r` | Re-checks the working tree after a manual fix |
 | `b` / `esc` | Keeps the branch and leaves the tree alone |
 
-Both merge and checkout back up the run's own start copy of the change folder first, so an untracked
-`changes/<slug>/` copy does not block the landing. A stash pop that conflicts leaves the stash entry in
-`git stash list` and reports it; the landing is not undone. Without a terminal, `commit` never opens the screen: a
-clean tree lands, and blocking files stop the landing and are named.
+Both merge and checkout back up the run's own start copy of the change folder first, so an untracked `changes/<slug>/`
+copy does not block the landing. A stash pop that conflicts leaves the stash entry in `git stash list` and reports it;
+the landing is not undone. Without a terminal, `commit` never opens the screen: a clean tree lands, and blocking files
+stop the landing and are named.
 
 ## Docs
 

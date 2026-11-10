@@ -207,8 +207,8 @@ Every cadence runs the gate after every worker turn. The gate runs its `fix` com
 check does not stop the others, so one run lists every problem. A check with no `paths` always runs; a skipped check is
 named in the reviewer summary. Under `task`, any `## Bad` finding sends the task back for another round. Under `phase`,
 an issue starts a phase fix round: the worker gets the findings and the phase task list, the gate runs, and reviewers
-check the whole phase diff again. An approved fix writes one more checkpoint on top of the phase's last task.
-Reviewer rejections count against `max_rounds` in both cadences. Gate failures have their own budget:
+check the whole phase diff again. An approved fix writes one more checkpoint on top of the phase's last task. Reviewer
+rejections count against `max_rounds` in both cadences. Gate failures have their own budget:
 `implement.verify.max_fails` counts failures in a row, and three failures with the same fingerprint stop earlier because
 the worker is stuck rather than slow. A passing gate resets both the failure count and the repeat count.
 
@@ -471,9 +471,9 @@ The worker → verify → reviewers → gate → approved pipeline sits under th
 a reviewer asks for changes, the connectors flip to `◀──`, the worker card names the fix round, and the gate shows
 `↺ changes requested` until the next approval. Each agent card keeps a fixed height, puts its hotkey in the top border,
 and shows its state, running token totals, a five-bar throughput sparkline, and its recent task verdicts. The terminal
-Gate Consensus card summarizes reviewer convergence with approval and issue counts. Below the cards, the bottom
-drawer splits in half: Global Activity on the left and the Live Inspector on the right. The feed decodes each harness's
-batch stream into what the agent read, changed, searched, or ran, plus a brief line of what it said. Tool verbs get a
+Gate Consensus card summarizes reviewer convergence with approval and issue counts. Below the cards, the bottom drawer
+splits in half: Global Activity on the left and the Live Inspector on the right. The feed decodes each harness's batch
+stream into what the agent read, changed, searched, or ran, plus a brief line of what it said. Tool verbs get a
 fixed-width, colored badge and assistant prose is softer and italic. Paths inside the run worktree lose their absolute
 prefix. The card keeps running totals for input plus output tokens, reported cost, and average output speed (output
 tokens over time spent working). Input counts cached prompt tokens. Cost shows `$—` when a harness reports none, as
@@ -486,9 +486,9 @@ header switches to `[PINNED]` and the dashboard opens Focus Mode. In Focus Mode 
 summary line, a vertical Pipeline Minimap takes the left 30% of the frame, and the Live Inspector fills the right 70%
 with the agent's verdict breakdown, wrapped tool history, and streaming thought prose. The breakdown shows the
 reviewer's `Intent`, `Good` bullets, and `Bad` items. Agent cards no longer clip prose; full tool calls and thoughts
-stay in the inspector. Press `f` to resume auto-follow and jump back to the live tail,
-`j`/`k` or the arrow keys to scroll the inspector, `v` to toggle layouts, and `esc` to return to Overview Mode and
-auto-follow. Ctrl-C stops the run. When the run finishes or stops, the frame stays until a key is pressed.
+stay in the inspector. Press `f` to resume auto-follow and jump back to the live tail, `j`/`k` or the arrow keys to
+scroll the inspector, `v` to toggle layouts, and `esc` to return to Overview Mode and auto-follow. Ctrl-C stops the run.
+When the run finishes or stops, the frame stays until a key is pressed.
 
 Press `a` to open the agent that needs attention first (blocked, then working, then the worker). `1` through `9` now pin
 the Live Inspector instead of attaching. The dashboard hands the terminal to that harness's own UI on the same
@@ -550,8 +550,8 @@ At a phase end a fresh worker session writes `handoffs/phase-<n>.md`. It does no
 prompt lists the phase's approved tasks from the run's checkpoints and the files changed since the phase began. The
 change folder is left out of that list. The worker writes `Done`, `Deviations`, `Open issues`, and `Next-phase notes`.
 The binary then appends `## Files touched` from the same file list, unless the worker wrote that section, and a run log
-with the profile label, checkpoints, verify result, rounds, and verify failures. The worker may correct the design
-where reality diverged. The binary then re-snapshots the phase's last checkpoint, so the handoff, run log, and design
+with the profile label, checkpoints, verify result, rounds, and verify failures. The worker may correct the design where
+reality diverged. The binary then re-snapshots the phase's last checkpoint, so the handoff, run log, and design
 corrections reach the branch when the run is replayed. With `implement.commit = "unsigned"` or `"sign"`, the last
 phase's handoff also reaches the real commits the run writes.
 
@@ -637,19 +637,22 @@ into the last one.
 #### Replay before the choice
 
 For a checkpoint run, the replay runs before the landing screen opens. The run worktree is removed and `run.Branch`
-holds real commits even
-when the person keeps the branch for later or cancels the screen, so no linked worktree keeps the branch locked. The
-replay prints `committed <branch> at <hash> (N task commit(s), unsigned)`.
+holds real commits even when the person keeps the branch for later or cancels the screen, so no linked worktree keeps
+the branch locked. The replay prints `committed <branch> at <hash> (N task commit(s), unsigned)`.
 
 #### The landing screen
 
-The screen names the change, the run id, the branch, and the current checkout, then the branch's commit count and
-active grouping. A preflight line says what the landing will do before it touches anything:
+The screen names the change, the run id, the branch, and the current checkout, then the branch's commit count and active
+grouping. A preflight line says what the landing will do before it touches anything:
 
 - `✓ Ready to fast-forward into <current>`, or `✓ Ready to merge into <current>` when the branch has diverged.
 - `ℹ N matching change file(s) will be backed up to .good-vibes/runs/<id>/main-backup/`.
-- `⚠ N file(s) in <current> have local edits that overlap with <branch>`, with the paths listed.
+- `⚠ N file(s) in <current> have local edits that overlap with <branch>`, with the paths listed, when the tree blocks
+  the landing mode.
 - `ℹ N unrelated dirty file(s) will be left alone`.
+- `⚠ Switching to <branch> would need recovery for N file(s) that <current> changed after the branch point`. A switch
+  replaces the whole tree, so it also blocks on files that only the current checkout changed since the branch point,
+  even though a merge would leave them alone.
 
 `↑`/`↓` move and `enter` chooses, and each option has a hotkey:
 
@@ -660,9 +663,9 @@ active grouping. A preflight line says what the landing will do before it touche
 | `b` / `esc` | Keep the work on `<branch>` without switching and print the `commit` command |
 | `p` | Cycle commit grouping `task` → `phase` → `squash` and replay the branch |
 
-`p` re-runs the replay with the new grouping, saves it on the run, and updates the commit count in the header. It is
-off for a real-commit run, because a replay would rewrite the commits the run already signed or wrote. A finished
-landing prints what happened (`merged <branch> into <current>` or `checked out <branch>`) and the next command,
+`p` re-runs the replay with the new grouping, saves it on the run, and updates the commit count in the header. It is off
+for a real-commit run, because a replay would rewrite the commits the run already signed or wrote. A finished landing
+prints what happened (`merged <branch> into <current>` or `checked out <branch>`) and the next command,
 `good-vibes close <slug>`.
 
 #### Recovery view
@@ -694,11 +697,13 @@ start copy and the branch's blob:
 - A changed file inside `changes/<slug>/` that matches neither is a stale change file. Landing backs it up and
   overwrites it only after the overwrite choice.
 - A conflicting edit outside the change folder is never touched without the stash choice.
-- Dirty files the branch does not touch are counted and left alone.
+- Dirty files outside the landing's range are counted and left alone. A merge compares `HEAD...<branch>`, so it leaves
+  files only the main checkout changed. A checkout compares `HEAD..<branch>`, so a file the main checkout changed after
+  the branch point blocks it too, and the ready view names it under `Switching to ...`.
 
-A merge that conflicts aborts and leaves the main tree clean; the recovery view offers the switch to `<branch>`
-instead. A landing without a terminal stops, names the blocking files, and suggests landing on a terminal to back up
-or stash them. A non-interactive merge conflict names the files and suggests `commit --checkout`.
+A merge that conflicts aborts and leaves the main tree clean; the recovery view offers the switch to `<branch>` instead.
+A landing without a terminal stops, names the blocking files, and suggests landing on a terminal to back up or stash
+them. A non-interactive merge conflict names the files and suggests `commit --checkout`.
 
 `good-vibes done` finishes the cleanup when the change closes: it removes any leftover run worktree and lane worktrees,
 deletes their `<slug>-p<n>` branches, deletes the `refs/good-vibes/<slug>/*` checkpoint refs, and deletes the local
@@ -755,20 +760,20 @@ both the run's reviewers and the final reviewers, so a run can turn every review
 
 Any `## Bad` issue sends the change to the final worker like a failed verify. The worker gets the reviewers' `Intent`,
 `Good` bullets, and every issue, plus every handoff; verify runs again, and the final reviewers check the new
-whole-change diff. A reviewer that edits the worktree has its changes reset and the run stops, the same as
-any other review. A gate that runs any fix round and then passes writes a `final` checkpoint under the last phase, with
-task `0`; a clean first-pass gate writes no checkpoint, so its checkpoints match a run without a gate. Real-commit runs
-include the final checkpoint in the branch.
+whole-change diff. A reviewer that edits the worktree has its changes reset and the run stops, the same as any other
+review. A gate that runs any fix round and then passes writes a `final` checkpoint under the last phase, with task `0`;
+a clean first-pass gate writes no checkpoint, so its checkpoints match a run without a gate. Real-commit runs include
+the final checkpoint in the branch.
 
 A whole-change diff can be large. The full diff is written to `.good-vibes/runs/<id>/final.diff` inside the run
 worktree. The reviewer prompt inlines up to 200 KB; above that it carries `git diff --stat` and points at the file.
 
 The run saves the final worker, the final reviewers, the final gate config, and the gate's stage. A resume keeps them
-even when config changed, continues at the saved stage with the failed output or issues, and gets a fresh fix budget.
-It does not repeat the last handoff or any phase. When the run has no saved final lineup, the resume plan inherits the
-last task phase's worker and the current config's final reviewers and verify commands, falling back to the run's
-reviewers when any phase uses `change`. This works when the last phase is a parallel group too: the gate starts after
-the group lands and its combined verify passes.
+even when config changed, continues at the saved stage with the failed output or issues, and gets a fresh fix budget. It
+does not repeat the last handoff or any phase. When the run has no saved final lineup, the resume plan inherits the last
+task phase's worker and the current config's final reviewers and verify commands, falling back to the run's reviewers
+when any phase uses `change`. This works when the last phase is a parallel group too: the gate starts after the group
+lands and its combined verify passes.
 
 A final gate run writes `verify-final-r<round>.log`, its worker turn writes `worker-final-r<round>.log`, and its
 reviewers write `final-review-<n>.log`, all under `.good-vibes/runs/<id>/`.
