@@ -146,21 +146,24 @@ good-vibes skills install [--harness claude,codex] [--dir <path>] [--force]
 good-vibes skills remove  [--harness claude,codex] [--dir <path>]
 ```
 
-`--harness` defaults to every harness whose user folder already exists. `--dir` writes into an explicit skills folder,
-for harnesses the table does not cover; it is the escape hatch that keeps the command harness-agnostic.
+`--harness` defaults to every harness whose user folder already exists, and fails with guidance when none does. `--dir`
+writes into an explicit skills folder, for harnesses the table does not cover; it is the escape hatch that keeps the
+command harness-agnostic. `--harness` and `--dir` are mutually exclusive, so neither silently wins.
 
 The table of user folders lives in one Go map next to the command:
 
 ```go
 // userSkillDirs maps a harness to its user-level skills folder, relative to home.
 var userSkillDirs = map[string]string{
-	"claude": ".claude/skills",
-	"codex":  "...", // confirm against Codex docs in Phase 2
+	"claude":   ".claude/skills",
+	"codex":    ".agents/skills",
+	"opencode": ".config/opencode/skills",
+	"agy":      ".gemini/config/skills",
 }
 ```
 
-Phase 2 confirms each path against the harness's own documentation and records the source in a comment. A path the docs
-do not support stays out of the table.
+Each path is confirmed against the harness's own documentation, and the table comment records the source URL. A path the
+docs do not support stays out of the table.
 
 `App` gains `Home func() (string, error)`. A nil value uses `os.UserHomeDir`. Tests inject a temp dir.
 
@@ -269,5 +272,5 @@ and `docs` behave)
 - [x] Add `good-vibes skills install` and `remove`. Add `StubSkill`, `StubName`, `SkillDescription`, `App.Home`, the
       `userSkillDirs` table confirmed against each harness's docs, `--harness`, `--dir`, and `--force`. Test the file
       state machine, the managed marker, the description match, and that nothing lands in the project dir.
-- [ ] Docs: update `docs/reference/commands.md` and `docs/guides/getting-started.md`, and add
+- [x] Docs: update `docs/reference/commands.md` and `docs/guides/getting-started.md`, and add
       `docs/guides/agent-access.md` covering the guide, the install, how a repo's own skills win, and removal.

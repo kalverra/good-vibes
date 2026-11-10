@@ -34,6 +34,15 @@ good-vibes guide
 prints the embedded rules below, so the repo's rules win. The steps below work the same either way; skip step 1 if you
 do not want the repo files.
 
+To let an agent find the flow without being told about good-vibes first, install the user-level stubs once:
+
+```sh
+good-vibes skills install
+```
+
+They live in your harness folders, work in every repo, and contain no flow text, so a binary upgrade never makes them
+stale. See [agent access](agent-access.md) for the harness folders, the repo-skill override, and removal.
+
 ## Steps
 
 1. Optional: set up the repo:

@@ -20,6 +20,8 @@ full text. `good-vibes --version` prints the build version, which the release st
 | Command | What it does |
 |---|---|
 | `good-vibes init [--harness claude] [--site mkdocs\|starlight] [--force]` | Writes `good-vibes.toml`, `AGENTS.md`, the skills, the `changes/` and `docs/` folders, and an optional docs site starter; only the managed `AGENTS.md` block is refreshed |
+| `good-vibes skills install [--harness <names>] [--dir <path>] [--force]` | Writes a user-level stub skill for every step into the selected harness folders |
+| `good-vibes skills remove [--harness <names>] [--dir <path>]` | Deletes the stubs `install` wrote and leaves foreign files alone |
 | `good-vibes config show [--origin]` | Prints the merged config, or where each value came from |
 | `good-vibes models [--refresh]` | Lists installed harnesses and their models, with models.dev prices and optional Artificial Analysis scores; `--refresh` ignores the caches |
 | `good-vibes herdr setup [--force]` | Installs the good-vibes mod for the Herdr desktop app, checks it, and sets `herdr.app = "on"` |
@@ -33,6 +35,17 @@ doc types. See [publish the docs site](../guides/docs-site.md).
 `<!-- good-vibes:begin -->` and `<!-- good-vibes:end -->` and replaces only that block on later runs. A file without the
 markers gets the block appended, so hand-written instructions survive. A file created by an older `init` is wrapped in
 place instead of gaining a duplicate copy.
+
+`skills install` writes a `good-vibes-<step>/SKILL.md` stub for every step into a harness's user-level skills folder, so
+agents can find the flow in repos that never ran `init`. With no `--harness`, it installs for every harness whose user
+folder already exists. The table holds `claude` (`~/.claude/skills`), `codex` (`~/.agents/skills`), `opencode`
+(`~/.config/opencode/skills`), and `agy` (`~/.gemini/config/skills`), each confirmed against that harness's docs.
+`--dir` writes into an explicit skills folder instead, for harnesses the table does not cover, and accepts `~` and
+relative paths. Each stub carries the embedded skill's own description and a managed marker, and points the agent at
+`good-vibes guide <step>`. A file without the marker is skipped and reported; `--force` replaces it. Rerunning `install`
+refreshes the descriptions and reports unchanged files. `skills remove` deletes only managed stubs, prunes their empty
+folders, and leaves foreign files. Neither command writes under the project unless `--dir` points there. See
+[agent access](../guides/agent-access.md).
 
 `good-vibes models` probes `PATH`, asks each installed harness for its models, and merges them with the configured
 tiers. Results are cached for 24 hours under the user cache directory; `--refresh` probes again. A configured harness
@@ -69,10 +82,11 @@ lives in the user config. See [configuration](config.md#herdr-app).
 | `good-vibes done <slug> [--force]` | Writes the ADR from the proposal and close-out, then deletes the change folder |
 
 `guide` with no argument prints the flow overview. `guide <step>` prints the embedded skill for one step (`propose`,
-`design`, `implement`, `docs`, or `close`) without its front matter. An unknown step fails and lists the valid ones. When
-the repo has its own `.agents/skills/<step>/SKILL.md`, the guide names it and says it takes precedence, then prints the
-embedded text below. The overview is the same text `init` writes into `AGENTS.md`, pointed at `guide` instead of repo
-skills, so the two cannot drift. It needs no project setup and works outside a repo, where it skips the repo notes.
+`design`, `implement`, `docs`, or `close`) without its front matter. An unknown step fails and lists the valid ones.
+When the repo has its own `.agents/skills/<step>/SKILL.md`, the guide names it and says it takes precedence, then prints
+the embedded text below. The overview is the same text `init` writes into `AGENTS.md`, pointed at `guide` instead of
+repo skills, so the two cannot drift. It needs no project setup and works outside a repo, where it skips the repo notes.
+`propose` and `design` print a one-line `Next:` hint that points at `guide`; a repo skill for that step silences it.
 
 `init` is optional. The flow commands work in a repo without `good-vibes.toml`, reading the embedded config defaults,
 and they create `changes/` and `docs/` on demand. Nothing else appears: no `AGENTS.md`, no `.agents/`, no config file.
