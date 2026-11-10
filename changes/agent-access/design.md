@@ -264,7 +264,7 @@ and `docs` behave)
 
 ### Phase 2: Hints and the user-level install
 
-- [ ] Add the next-step hints to `propose` and `design`, silenced when the repo has its own skill. Test both cases with
+- [x] Add the next-step hints to `propose` and `design`, silenced when the repo has its own skill. Test both cases with
   the `hasRepoSkill` helper.
 - [ ] Add `good-vibes skills install` and `remove`. Add `StubSkill`, `StubName`, `SkillDescription`, `App.Home`, the
       `userSkillDirs` table confirmed against each harness's docs, `--harness`, `--dir`, and `--force`. Test the file

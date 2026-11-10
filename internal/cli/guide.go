@@ -46,12 +46,10 @@ func (c *command) runGuide(step string) error {
 
 	dir, dirErr := c.projectDir()
 	inRepo := dirErr == nil && gitx.New(dir).IsRepo()
-	if inRepo && step != "" {
+	if inRepo && step != "" && hasRepoSkill(dir, step) {
 		skill := filepath.Join(dir, ".agents", "skills", step, "SKILL.md")
-		if _, err := os.Stat(skill); err == nil {
-			writef(c.app.Stdout, "This repo has its own skill at %s. It takes precedence over the text below.\n\n",
-				relative(dir, skill))
-		}
+		writef(c.app.Stdout, "This repo has its own skill at %s. It takes precedence over the text below.\n\n",
+			relative(dir, skill))
 	}
 
 	writef(c.app.Stdout, "%s", body)
@@ -68,6 +66,13 @@ func (c *command) runGuide(step string) error {
 		}
 	}
 	return nil
+}
+
+// hasRepoSkill reports whether the project has its own skill for a step. A repo
+// skill takes precedence over the embedded one, so the hints stay quiet there.
+func hasRepoSkill(dir, step string) bool {
+	_, err := os.Stat(filepath.Join(dir, ".agents", "skills", step, "SKILL.md"))
+	return err == nil
 }
 
 // guideBody renders the overview or one step's skill without front matter.

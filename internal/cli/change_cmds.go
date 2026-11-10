@@ -64,6 +64,9 @@ good-vibes propose usage-rollup --depends-on rate-limit-api`,
 				return err
 			}
 			writef(c.app.Stdout, "created %s\n", relative(dir, created.ProposalPath()))
+			if !hasRepoSkill(dir, "propose") {
+				writef(c.app.Stdout, "Next: fill it in (good-vibes guide propose), then good-vibes check <slug>\n")
+			}
 			return nil
 		},
 	}
@@ -166,6 +169,9 @@ func (c *command) writeOrConfirmDesign(ch *change.Change, proposal *change.Propo
 			return fmt.Errorf("write %s: %w", path, err)
 		}
 		writef(c.app.Stdout, "created %s\n", relative(dir, path))
+		if !hasRepoSkill(dir, "design") {
+			writef(c.app.Stdout, "Next: fill it in (good-vibes guide design), then run design again\n")
+		}
 		return nil
 	case err != nil:
 		return fmt.Errorf("check %s: %w", path, err)
@@ -199,6 +205,9 @@ func (c *command) writeOrConfirmDesign(ch *change.Change, proposal *change.Propo
 		return fmt.Errorf("change %q is rejected and cannot be designed", ch.Slug)
 	default:
 		writef(c.app.Stdout, "%s is already %s\n", ch.Slug, proposal.Meta.Status)
+	}
+	if !hasRepoSkill(dir, "design") {
+		writef(c.app.Stdout, "Next: after review, good-vibes guide implement\n")
 	}
 	return nil
 }
