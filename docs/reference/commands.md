@@ -4,8 +4,8 @@ title: Commands
 type: reference
 summary: Every good-vibes command, its flags, and what it writes.
 tags: [cli]
-sources: ["internal/cli/*.go", "internal/tui/*.go", "cmd/good-vibes/main.go"]
-last_verified: 2026-11-07
+sources: ["internal/cli/*.go", "internal/tui/*.go", "cmd/good-vibes/main.go", "internal/templates/files/agents.md"]
+last_verified: 2026-11-10
 ---
 
 # Commands
@@ -56,6 +56,7 @@ lives in the user config. See [configuration](config.md#herdr-app).
 
 | Command | What it does |
 |---|---|
+| `good-vibes guide [step]` | Prints the flow overview, or one step's embedded rules |
 | `good-vibes propose <slug> [--title <title>] [--depends-on <slugs>]` | Scaffolds `changes/<slug>/proposal.md`; `--depends-on` writes `depends_on` into the front matter |
 | `good-vibes accept <slug> --by <names> [--in <url>]` | Records `accepted_by` and `accepted_at`, plus `accepted_in` when given |
 | `good-vibes design <slug>` | Scaffolds a missing design, or validates the TODO grammar and marks it designed |
@@ -66,6 +67,17 @@ lives in the user config. See [configuration](config.md#herdr-app).
 | `good-vibes watch [slug] [--run <id>] [--once]` | Shows a live, read-only dashboard for one run |
 | `good-vibes check [slug] [--fast]` | Validates changes and docs; exits non-zero on errors |
 | `good-vibes done <slug> [--force]` | Writes the ADR from the proposal and close-out, then deletes the change folder |
+
+`guide` with no argument prints the flow overview. `guide <step>` prints the embedded skill for one step (`propose`,
+`design`, `implement`, `docs`, or `close`) without its front matter. An unknown step fails and lists the valid ones. When
+the repo has its own `.agents/skills/<step>/SKILL.md`, the guide names it and says it takes precedence, then prints the
+embedded text below. The overview is the same text `init` writes into `AGENTS.md`, pointed at `guide` instead of repo
+skills, so the two cannot drift. It needs no project setup and works outside a repo, where it skips the repo notes.
+
+`init` is optional. The flow commands work in a repo without `good-vibes.toml`, reading the embedded config defaults,
+and they create `changes/` and `docs/` on demand. Nothing else appears: no `AGENTS.md`, no `.agents/`, no config file.
+`implement --print` points a session at `good-vibes guide implement` when the repo has no skill file. Run
+`good-vibes guide` for the flow and `good-vibes guide <step>` for one step's rules.
 
 `propose --depends-on a,b` writes `depends_on: [a, b]` into the scaffolded front matter. Edit the list by hand at any
 time. A dependency does not need to exist yet; `check` reports one that is missing.

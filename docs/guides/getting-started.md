@@ -4,8 +4,8 @@ title: Getting started
 type: guide
 summary: Set up good-vibes in a repo and take a change from proposal to ADR.
 tags: [flow, setup]
-sources: ["internal/cli/init.go", "internal/templates/*.go"]
-last_verified: 2026-11-05
+sources: ["internal/cli/init.go", "internal/cli/guide.go", "internal/templates/*.go"]
+last_verified: 2026-11-10
 ---
 
 # Getting started
@@ -19,9 +19,24 @@ This guide takes a repo from no setup to a closed change. It assumes `good-vibes
 You need a git repo, a terminal, and an agent harness if you want agents to do the writing. good-vibes is optional in
 the sense that it never changes how the repo builds.
 
+## Without init
+
+`init` is optional. The flow works in a repo with no `good-vibes.toml`, `changes/`, or `docs/`: it reads embedded
+defaults and creates the folders it needs. Nothing else appears, so the repo gains no `AGENTS.md`, no `.agents/`, and no
+config file.
+
+```sh
+good-vibes guide
+```
+
+`guide` prints the flow overview. `good-vibes guide propose` prints the rules for one step, and so on for `design`,
+`implement`, `docs`, and `close`. When the repo has its own `.agents/skills/<step>/SKILL.md`, the guide names it and
+prints the embedded rules below, so the repo's rules win. The steps below work the same either way; skip step 1 if you
+do not want the repo files.
+
 ## Steps
 
-1. Set up the repo:
+1. Optional: set up the repo:
 
    ```sh
    good-vibes init --harness claude
@@ -64,8 +79,9 @@ the sense that it never changes how the repo builds.
    good-vibes implement rate-limit-api
    ```
 
-   The session gets the design, the latest handoff, and the next phase. Pass `--print` to read the prompt without
-   starting a harness. Update docs as the phase's tasks say.
+   The session gets the design, the latest handoff, and the next phase. Without a repo skill file, the prompt points at
+   `good-vibes guide implement`. Pass `--print` to read the prompt without starting a harness. Update docs as the
+   phase's tasks say.
 
 6. Check the change:
 
@@ -73,8 +89,9 @@ the sense that it never changes how the repo builds.
    good-vibes check
    ```
 
-7. Close it. Ask your agent to use the `close` skill. It writes `changes/rate-limit-api/closeout.md` with the
-   consequences, alternatives, implementation notes, and follow-ups. Review it, then run:
+7. Close it. Ask your agent to use the `close` skill, or run `good-vibes guide close` when the repo has no skill files.
+   It writes `changes/rate-limit-api/closeout.md` with the consequences, alternatives, implementation notes, and
+   follow-ups. Review it, then run:
 
    ```sh
    good-vibes done rate-limit-api

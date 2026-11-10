@@ -230,9 +230,10 @@ now points to `guide`.
 
 ## Risks
 
-- **Bare `implement` or `docs` may fail.** They may need config or folders that `init` creates. Phase 1 finds out. A gap
-  gets a code fix when it is small, or a line in `bare.md` when it is not. The goal allows either, so the guide never
-  claims more than the test proves.
+- **Bare `implement` or `docs` may fail.** They may need config or folders that `init` creates. Phase 1 ran both from
+  embedded defaults and found no gap; the only fix was pointing the implement prompt at `good-vibes guide implement`.
+  `bare.md` therefore stays empty. The no-init loop test proves the commands work, so the guide never claims more than
+  that test shows.
 - **Guessed harness paths.** A wrong user folder installs stubs nobody reads. The table only holds paths confirmed from
   harness docs, and `--dir` covers the rest. A silent failure shows up in the by-hand harness check.
 - **Stub triggers fire in repos that do not want the flow.** The description says "Use when the user wants to propose a
@@ -259,7 +260,7 @@ and `docs` behave)
       override line, and the bare note from `guide/bare.md` (empty if Phase 1 finds no gap). Add the root help line and
       put `guide` in the flow group. Test the overview, each step, the unknown step, the override line, and that the
       `init` `AGENTS.md` block is unchanged.
-- [ ] Docs: update `docs/reference/commands.md` and `docs/guides/getting-started.md` with `guide` and the no-init path.
+- [x] Docs: update `docs/reference/commands.md` and `docs/guides/getting-started.md` with `guide` and the no-init path.
 
 ### Phase 2: Hints and the user-level install
 
