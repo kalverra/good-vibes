@@ -4,6 +4,7 @@ import (
 	"flag"
 	"os"
 	"path/filepath"
+	"strings"
 	"testing"
 
 	"github.com/stretchr/testify/assert"
@@ -95,6 +96,33 @@ func TestDesignTemplatePassesTodoGrammar(t *testing.T) {
 func TestSkillNames(t *testing.T) {
 	t.Parallel()
 	assert.Equal(t, []string{"close", "design", "docs", "implement", "propose"}, templates.SkillNames())
+}
+
+func TestSkillBodyDropsFrontMatter(t *testing.T) {
+	t.Parallel()
+	for _, skill := range templates.SkillNames() {
+		t.Run(skill, func(t *testing.T) {
+			t.Parallel()
+			body, err := templates.SkillBody(skill)
+			require.NoError(t, err)
+			assert.False(t, strings.HasPrefix(string(body), "---"))
+			assert.NotContains(t, string(body), "name: "+skill)
+			assert.True(t, strings.HasPrefix(string(body), "# "))
+		})
+	}
+}
+
+func TestAgentsGuideParagraph(t *testing.T) {
+	t.Parallel()
+	repo, err := templates.Render(templates.TemplateAgents, templates.Data{})
+	require.NoError(t, err)
+	assert.Contains(t, string(repo), "each with a skill\nin `.agents/skills/`:")
+	assert.NotContains(t, string(repo), "good-vibes guide")
+
+	guide, err := templates.Render(templates.TemplateAgents, templates.Data{Guide: true})
+	require.NoError(t, err)
+	assert.Contains(t, string(guide), "Run\n`good-vibes guide <step>` for the rules of each step.")
+	assert.NotContains(t, string(guide), ".agents/skills/")
 }
 
 func TestDocTemplatesLoad(t *testing.T) {

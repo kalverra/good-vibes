@@ -108,7 +108,8 @@ func New(app App) *cobra.Command {
 		Use:   "good-vibes",
 		Short: "A light change flow: propose, design, implement, document",
 		Long: "good-vibes keeps changes light: a proposal says why, a design says how,\n" +
-			"and docs describe the system as it is now.",
+			"and docs describe the system as it is now.\n\n" +
+			"Agents: run `good-vibes guide` first.",
 		Example: `# Start and close a change
 good-vibes init
 good-vibes propose rate-limit-api
@@ -137,6 +138,7 @@ good-vibes commit rate-limit-api --per task`,
 	root.PersistentFlags().StringArrayVar(&cmd.sets, "set", nil, "override a config setting as key=value (repeatable)")
 	root.AddCommand(
 		cmd.initCmd(),
+		cmd.guideCmd(),
 		cmd.proposeCmd(),
 		cmd.designCmd(),
 		cmd.acceptCmd(),
@@ -168,6 +170,7 @@ var commandGroups = map[string]string{
 	"hooks":     groupSetup,
 	"models":    groupSetup,
 	"herdr":     groupSetup,
+	"guide":     groupFlow,
 	"propose":   groupFlow,
 	"accept":    groupFlow,
 	"design":    groupFlow,

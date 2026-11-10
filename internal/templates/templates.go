@@ -13,6 +13,8 @@ import (
 	"text/template"
 
 	"gopkg.in/yaml.v3"
+
+	"github.com/kalverra/good-vibes/internal/frontmatter"
 )
 
 // Data fills the placeholders in a template. Static templates ignore it.
@@ -30,6 +32,8 @@ type Data struct {
 	// DependsOn is the change slugs a proposal waits on. An empty list omits
 	// the depends_on key from the front matter.
 	DependsOn []string
+	// Guide points the flow at `good-vibes guide` instead of repo skills.
+	Guide bool
 }
 
 // Names of the embedded templates.
@@ -39,6 +43,7 @@ const (
 	TemplateAgents   = "agents.md"
 	TemplateConfig   = "config.toml"
 	TemplateRumdl    = "rumdl.toml"
+	TemplateBare     = "guide/bare.md"
 )
 
 //go:embed all:files
@@ -112,6 +117,19 @@ func SkillNames() []string {
 // SkillFile is the embedded path of one skill file.
 func SkillFile(skill string) string {
 	return "skills/" + skill + "/SKILL.md"
+}
+
+// SkillBody is the skill text without its front matter.
+func SkillBody(skill string) ([]byte, error) {
+	content, err := Render(SkillFile(skill), Data{})
+	if err != nil {
+		return nil, err
+	}
+	_, body, ok := frontmatter.Split(content)
+	if !ok {
+		return nil, fmt.Errorf("skill %s has no front matter", skill)
+	}
+	return body, nil
 }
 
 // DocFile is the embedded path of a doc type template, for example "runbook.md".

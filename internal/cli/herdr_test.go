@@ -20,6 +20,7 @@ func TestHerdrSetupInstallsModAndTurnsItOn(t *testing.T) {
 	h := newHarness(t)
 	home := t.TempDir()
 	t.Setenv("HERDR_APP_HOME", home)
+	t.Setenv("PATH", t.TempDir())
 	modDir := filepath.Join(home, "mods", "good-vibes")
 
 	out := h.mustRun("herdr", "setup")
@@ -40,6 +41,7 @@ func TestHerdrSetupRefusesEditedMod(t *testing.T) {
 	h := newHarness(t)
 	home := t.TempDir()
 	t.Setenv("HERDR_APP_HOME", home)
+	t.Setenv("PATH", t.TempDir())
 	modDir := filepath.Join(home, "mods", "good-vibes")
 	h.mustRun("herdr", "setup")
 	mainPath := filepath.Join(modDir, "main.js")
@@ -57,6 +59,7 @@ func TestHerdrRemoveDeletesModAndTurnsItOff(t *testing.T) {
 	h := newHarness(t)
 	home := t.TempDir()
 	t.Setenv("HERDR_APP_HOME", home)
+	t.Setenv("PATH", t.TempDir())
 	modDir := filepath.Join(home, "mods", "good-vibes")
 	h.mustRun("herdr", "setup")
 
@@ -86,6 +89,7 @@ func TestHerdrRemoveRefusesEditedMod(t *testing.T) {
 	h := newHarness(t)
 	home := t.TempDir()
 	t.Setenv("HERDR_APP_HOME", home)
+	t.Setenv("PATH", t.TempDir())
 	modDir := filepath.Join(home, "mods", "good-vibes")
 	h.mustRun("herdr", "setup")
 	mainPath := filepath.Join(modDir, "main.js")

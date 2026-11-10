@@ -255,7 +255,7 @@ and `docs` behave)
 - [x] Add the no-init loop test and fix what it finds. Run propose through done in a git repo with no config,
       `changes/`, or `docs/`, and `implement --print` for the phase prompt. Fix small gaps in code; collect larger ones
       for the bare note. Assert nothing is written outside the expected folders.
-- [ ] Add `good-vibes guide [step]`. Add `Data.Guide` and the conditional `agents.md` paragraph, `SkillBody`, the repo
+- [x] Add `good-vibes guide [step]`. Add `Data.Guide` and the conditional `agents.md` paragraph, `SkillBody`, the repo
       override line, and the bare note from `guide/bare.md` (empty if Phase 1 finds no gap). Add the root help line and
       put `guide` in the flow group. Test the overview, each step, the unknown step, the override line, and that the
       `init` `AGENTS.md` block is unchanged.

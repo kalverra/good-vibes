@@ -1,0 +1,83 @@
+package cli
+
+import (
+	"errors"
+	"fmt"
+	"io/fs"
+	"os"
+	"path/filepath"
+	"slices"
+	"strings"
+
+	"github.com/spf13/cobra"
+
+	"github.com/kalverra/good-vibes/internal/config"
+	"github.com/kalverra/good-vibes/internal/gitx"
+	"github.com/kalverra/good-vibes/internal/templates"
+)
+
+func (c *command) guideCmd() *cobra.Command {
+	return &cobra.Command{
+		Use:   "guide [step]",
+		Short: "Print the flow, or the rules for one step",
+		Long: "Prints the change flow, or the embedded skill for one step. No project setup\n" +
+			"is required. When the repo has its own .agents/skills/<step>/SKILL.md, the\n" +
+			"guide names it and prints the embedded rules below it.",
+		Example: `good-vibes guide
+good-vibes guide propose`,
+		Args: cobra.MaximumNArgs(1),
+		RunE: func(_ *cobra.Command, args []string) error {
+			step := ""
+			if len(args) > 0 {
+				step = args[0]
+			}
+			return c.runGuide(step)
+		},
+	}
+}
+
+// runGuide prints the flow overview or one step's embedded skill. Outside a
+// git repo it skips the repo override and bare notes, so it still works.
+func (c *command) runGuide(step string) error {
+	body, err := guideBody(step)
+	if err != nil {
+		return err
+	}
+
+	dir, dirErr := c.projectDir()
+	inRepo := dirErr == nil && gitx.New(dir).IsRepo()
+	if inRepo && step != "" {
+		skill := filepath.Join(dir, ".agents", "skills", step, "SKILL.md")
+		if _, err := os.Stat(skill); err == nil {
+			writef(c.app.Stdout, "This repo has its own skill at %s. It takes precedence over the text below.\n\n",
+				relative(dir, skill))
+		}
+	}
+
+	writef(c.app.Stdout, "%s", body)
+
+	if inRepo {
+		if _, err := os.Stat(filepath.Join(dir, config.ProjectFile)); errors.Is(err, fs.ErrNotExist) {
+			note, err := templates.Render(templates.TemplateBare, templates.Data{})
+			if err != nil {
+				return err
+			}
+			if text := strings.TrimSpace(string(note)); text != "" {
+				writef(c.app.Stdout, "\n%s\n", text)
+			}
+		}
+	}
+	return nil
+}
+
+// guideBody renders the overview or one step's skill without front matter.
+func guideBody(step string) ([]byte, error) {
+	if step == "" {
+		return templates.Render(templates.TemplateAgents, templates.Data{Guide: true})
+	}
+	steps := templates.SkillNames()
+	if !slices.Contains(steps, step) {
+		return nil, fmt.Errorf("unknown step %q; valid steps: %s", step, strings.Join(steps, ", "))
+	}
+	return templates.SkillBody(step)
+}
