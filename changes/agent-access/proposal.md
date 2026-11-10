@@ -1,6 +1,6 @@
 ---
 slug: agent-access
-status: designed
+status: implementing
 created: "2026-11-06"
 effort: medium
 ---

@@ -13,7 +13,8 @@ func buildPrompt(slug, proposalBody, designBody string, phase change.Phase, hand
 	var b strings.Builder
 	fmt.Fprintf(&b, "# Implement phase %d of the change %q\n\n", phase.Number, slug)
 	b.WriteString("You are the implementation session for this good-vibes change. Follow the\n")
-	b.WriteString("`implement` skill at .agents/skills/implement/SKILL.md.\n\n")
+	b.WriteString("`implement` skill at .agents/skills/implement/SKILL.md, or run\n")
+	b.WriteString("`good-vibes guide implement` when this repo has no such file.\n\n")
 
 	fmt.Fprintf(&b, "## %s\n\n", phase.Name)
 	for _, task := range phase.Tasks {

@@ -252,7 +252,7 @@ and `docs` behave)
 
 ### Phase 1: Prove the bare repo and add the guide
 
-- [ ] Add the no-init loop test and fix what it finds. Run propose through done in a git repo with no config,
+- [x] Add the no-init loop test and fix what it finds. Run propose through done in a git repo with no config,
       `changes/`, or `docs/`, and `implement --print` for the phase prompt. Fix small gaps in code; collect larger ones
       for the bare note. Assert nothing is written outside the expected folders.
 - [ ] Add `good-vibes guide [step]`. Add `Data.Guide` and the conditional `agents.md` paragraph, `SkillBody`, the repo
