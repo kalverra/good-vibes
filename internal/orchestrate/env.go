@@ -15,9 +15,6 @@ import (
 // folder never reaches a checkpoint.
 const RunTempDir = ".good-vibes/tmp"
 
-// runTempDir is the folder inside a lane's worktree.
-const runTempDir = RunTempDir
-
 // tempEnvNames are the variables that move tool cache keys. Pinning them to one
 // folder lets a worker's command and the gate share a cache entry.
 var tempEnvNames = []string{"TMPDIR", "TMP", "TEMP", "GOTMPDIR"}
@@ -33,19 +30,11 @@ const gitCeilingEnv = "GIT_CEILING_DIRECTORIES"
 // that stops discovery there, then the gate's configured pins. Every other
 // variable is inherited from the process that runs the command.
 func BuildEnvProfile(worktree string, pinned map[string]string) []string {
-	return buildEnvProfile(worktree, pinned)
-}
-
-// buildEnvProfile builds the part of a lane's environment the run pins: the
-// binary's PATH, the temp variables pointed inside the lane worktree, the git
-// ceiling that stops discovery there, then the gate's configured pins. Every
-// other variable is inherited from the process that runs the command.
-func buildEnvProfile(worktree string, pinned map[string]string) []string {
 	profile := make([]string, 0, len(tempEnvNames)+2)
 	if path, ok := os.LookupEnv("PATH"); ok {
 		profile = append(profile, "PATH="+path)
 	}
-	temp := filepath.Join(worktree, runTempDir)
+	temp := filepath.Join(worktree, RunTempDir)
 	for _, name := range tempEnvNames {
 		profile = append(profile, name+"="+temp)
 	}
@@ -113,21 +102,38 @@ func applyEnv(base, overrides []string) []string {
 	return env
 }
 
+// EnsureEnvProfile returns the saved profile, building one from pinned when the
+// run has none, and creates the run temp folder inside worktree. The lane and
+// the CLI both use it, so the folder and the profile never disagree. A saved
+// profile wins so a resume and an agent-run command use the same values even
+// when the process that starts them differs.
+func EnsureEnvProfile(worktree string, saved []string, pinned map[string]string) ([]string, error) {
+	profile := saved
+	if len(profile) == 0 {
+		profile = BuildEnvProfile(worktree, pinned)
+	}
+	if err := fsx.MkdirAll(filepath.Join(worktree, RunTempDir)); err != nil {
+		return nil, err
+	}
+	return profile, nil
+}
+
 // ensureEnv builds and saves this lane's env profile when it has none, and
-// creates the temp folder inside its worktree. A saved profile wins so a resume
-// and an agent-run command use the same values even when the process that
-// starts them differs.
+// creates the temp folder inside its worktree.
 func (l *lane) ensureEnv() error {
 	if l.worktree == nil || l.store == nil {
 		return nil
 	}
-	profile := l.store.envProfile()
-	if len(profile) == 0 {
-		profile = buildEnvProfile(l.worktree.Dir, l.r.opts.Config.Implement.Verify.Env)
+	saved := l.store.envProfile()
+	profile, err := EnsureEnvProfile(l.worktree.Dir, saved, l.r.opts.Config.Implement.Verify.Env)
+	if err != nil {
+		return err
+	}
+	if len(saved) == 0 {
 		l.store.setEnvProfile(profile)
 	}
 	l.envProfile = append([]string(nil), profile...)
-	return fsx.MkdirAll(filepath.Join(l.worktree.Dir, runTempDir))
+	return nil
 }
 
 // CommandEnv is the full environment for a run's commands: the calling
@@ -141,17 +147,4 @@ func CommandEnv(profile []string, pinned map[string]string) []string {
 // different inherited variable, such as HOME, keeps the pass.
 func KeyEnv(profile []string, pinned map[string]string) []string {
 	return applyEnv(append([]string(nil), profile...), mapEnv(pinned))
-}
-
-// commandEnv is the full environment for this lane's commands: the calling
-// process's environment with the saved profile and any per-gate pins applied.
-func (l *lane) commandEnv(pinned map[string]string) []string {
-	return CommandEnv(l.envProfile, pinned)
-}
-
-// keyEnv is the pinned part of commandEnv: the saved profile plus this gate's
-// pins. The gate hashes it into a result key, so a changed pin misses while a
-// different inherited variable, such as HOME, keeps the pass.
-func (l *lane) keyEnv(pinned map[string]string) []string {
-	return KeyEnv(l.envProfile, pinned)
 }

@@ -30,11 +30,11 @@ func TestBuildEnvProfileIsPerWorktree(t *testing.T) {
 	second := t.TempDir()
 	pins := map[string]string{"GOFLAGS": "-mod=mod"}
 
-	firstProfile := buildEnvProfile(first, pins)
-	secondProfile := buildEnvProfile(second, pins)
+	firstProfile := BuildEnvProfile(first, pins)
+	secondProfile := BuildEnvProfile(second, pins)
 
-	firstTemp := filepath.Join(first, runTempDir)
-	secondTemp := filepath.Join(second, runTempDir)
+	firstTemp := filepath.Join(first, RunTempDir)
+	secondTemp := filepath.Join(second, RunTempDir)
 	for _, name := range tempEnvNames {
 		value, ok := lookupEnv(firstProfile, name)
 		require.True(t, ok, name)
@@ -63,21 +63,38 @@ func TestBuildEnvProfileKeepsAnInheritedGitCeiling(t *testing.T) {
 	existing := t.TempDir()
 	t.Setenv(gitCeilingEnv, existing+string(filepath.ListSeparator)+existing)
 
-	profile := buildEnvProfile(worktree, nil)
+	profile := BuildEnvProfile(worktree, nil)
 
 	ceiling, ok := lookupEnv(profile, gitCeilingEnv)
 	require.True(t, ok)
 	assert.Equal(t,
-		existing+string(filepath.ListSeparator)+filepath.Join(worktree, runTempDir),
+		existing+string(filepath.ListSeparator)+filepath.Join(worktree, RunTempDir),
 		ceiling,
 		"the harness ceiling survives and duplicates are dropped")
+}
+
+func TestEnsureEnvProfileKeepsSavedAndCreatesTemp(t *testing.T) {
+	t.Parallel()
+	worktree := t.TempDir()
+	saved := []string{"GV_SAVED=yes"}
+
+	profile, err := EnsureEnvProfile(worktree, saved, map[string]string{"GV_PINNED": "yes"})
+	require.NoError(t, err)
+	assert.Equal(t, saved, profile, "a saved profile wins over a rebuild")
+	assert.DirExists(t, filepath.Join(worktree, RunTempDir), "the helper creates the temp folder")
+
+	built, err := EnsureEnvProfile(worktree, nil, map[string]string{"GV_PINNED": "yes"})
+	require.NoError(t, err)
+	value, ok := lookupEnv(built, "GV_PINNED")
+	require.True(t, ok)
+	assert.Equal(t, "yes", value, "a missing profile is built from the config pins")
 }
 
 func TestCommandEnvInheritsAndPins(t *testing.T) {
 	t.Setenv("GV_INHERITED", "yes")
 	l := &lane{envProfile: []string{"TMPDIR=/saved", "GV_PINNED=profile"}}
 
-	env := l.commandEnv(map[string]string{"GV_PINNED": "gate"})
+	env := CommandEnv(l.envProfile, map[string]string{"GV_PINNED": "gate"})
 
 	inherited, ok := lookupEnv(env, "GV_INHERITED")
 	require.True(t, ok, "every other variable comes from the process")

@@ -1538,8 +1538,8 @@ func (l *lane) verifyCommands(
 		Config:   cfg,
 		Changed:  changed,
 		Progress: l.checkProgress(into, logName),
-		Env:      l.commandEnv(pins),
-		KeyEnv:   l.keyEnv(pins),
+		Env:      CommandEnv(l.envProfile, pins),
+		KeyEnv:   KeyEnv(l.envProfile, pins),
 		Store:    store,
 	})
 	l.settleChecks(into)

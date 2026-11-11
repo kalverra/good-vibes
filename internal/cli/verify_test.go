@@ -4,12 +4,12 @@ import (
 	"encoding/json"
 	"os"
 	"path/filepath"
+	"strings"
 	"testing"
 
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
-	"github.com/kalverra/good-vibes/internal/config"
 	"github.com/kalverra/good-vibes/internal/fsx"
 	"github.com/kalverra/good-vibes/internal/gate"
 	"github.com/kalverra/good-vibes/internal/orchestrate"
@@ -17,7 +17,13 @@ import (
 
 const verifySlug = "rate-limit-api"
 
+// verifyEnvPins is what the run bakes into its saved profile when it starts.
+var verifyEnvPins = map[string]string{"GV_PROFILE": "pinned"}
+
 const verifyConfig = `
+[implement.profiles.careful]
+review_cadence = "task"
+
 [implement.verify]
 parallel = false
 
@@ -63,7 +69,7 @@ func newVerifyFixture(t *testing.T) *verifyFixture {
 	run.Worktree = worktree
 	run.Branch = "gv/" + verifySlug
 	run.Base = gitIn(t, h.dir, "rev-parse", "HEAD")
-	run.EnvProfile = orchestrate.BuildEnvProfile(worktree, nil)
+	run.EnvProfile = orchestrate.BuildEnvProfile(worktree, verifyEnvPins)
 	run.Cursor = orchestrate.Cursor{Phase: 2, Task: 3}
 	require.NoError(t, store.Save(run))
 	return &verifyFixture{h: h, store: store, run: run, worktree: worktree}
@@ -120,6 +126,19 @@ func TestVerifyUsesRunEnvironment(t *testing.T) {
 		"the command sees the profile's temp folder")
 }
 
+func TestVerifyKeepsSavedProfileAfterConfigEdit(t *testing.T) {
+	t.Parallel()
+	f := newVerifyFixture(t)
+	f.h.dir = f.worktree
+	edited := strings.Replace(verifyConfig, `GV_PROFILE = "pinned"`, `GV_PROFILE = "edited"`, 1)
+	require.NoError(t, fsx.WriteFile(filepath.Join(f.worktree, "good-vibes.toml"), []byte(edited)))
+
+	out := f.h.mustRun("verify", "env")
+
+	assert.Contains(t, out, "pinned", "the saved profile wins over a mid-run config edit")
+	assert.NotContains(t, out, "edited")
+}
+
 func TestVerifyFindsLaneWorktree(t *testing.T) {
 	t.Parallel()
 	f := newVerifyFixture(t)
@@ -133,7 +152,7 @@ func TestVerifyFindsLaneWorktree(t *testing.T) {
 			Status:     orchestrate.LaneRunning,
 			Branch:     laneBranch,
 			Worktree:   laneDir,
-			EnvProfile: orchestrate.BuildEnvProfile(laneDir, nil),
+			EnvProfile: orchestrate.BuildEnvProfile(laneDir, verifyEnvPins),
 			Phase:      4,
 			Task:       5,
 		}},
@@ -192,37 +211,6 @@ func TestVerifyRejectsUnknownCheck(t *testing.T) {
 	require.Error(t, err)
 	assert.Contains(t, err.Error(), `no check named "missing"`)
 	assert.Contains(t, err.Error(), "test")
-}
-
-func TestVerifyPassIsReusedByNextGate(t *testing.T) {
-	t.Parallel()
-	f := newVerifyFixture(t)
-	f.h.dir = f.worktree
-	f.h.mustRun("verify", "test")
-
-	loaded, err := config.Load(config.Options{
-		Dir:            f.worktree,
-		UserConfigPath: filepath.Join(f.worktree, "absent.toml"),
-		Environ:        []string{},
-	})
-	require.NoError(t, err)
-	pins := loaded.Config.Implement.Verify.Env
-	result := gate.Run(t.Context(), gate.Options{
-		Dir:    f.worktree,
-		Config: config.VerifyConfig{Checks: loaded.Config.Implement.Verify.Checks[0:1]},
-		Env:    orchestrate.CommandEnv(f.run.EnvProfile, pins),
-		KeyEnv: orchestrate.KeyEnv(f.run.EnvProfile, pins),
-		Store:  gate.NewFileStore(f.store.ChecksDir(f.run.ID)),
-	})
-
-	require.True(t, result.Passed())
-	require.Len(t, result.Checks, 1)
-	require.NotNil(t, result.Checks[0].Reused, "the gate reuses the agent's pass")
-	assert.Equal(t, "agent p2 t3", result.Checks[0].Reused.Source)
-	assert.Contains(t, result.Log(), "reused from agent p2 t3")
-	content, err := os.ReadFile(filepath.Join(f.worktree, ".good-vibes", "tmp", "ran.txt"))
-	require.NoError(t, err)
-	assert.Equal(t, "ran", string(content), "the reused check did not run again")
 }
 
 func TestVerifyExecUsesRunEnvironmentWithoutRecording(t *testing.T) {

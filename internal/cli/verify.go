@@ -11,7 +11,6 @@ import (
 	"github.com/spf13/cobra"
 
 	"github.com/kalverra/good-vibes/internal/config"
-	"github.com/kalverra/good-vibes/internal/fsx"
 	"github.com/kalverra/good-vibes/internal/gate"
 	"github.com/kalverra/good-vibes/internal/gitx"
 	"github.com/kalverra/good-vibes/internal/orchestrate"
@@ -38,12 +37,17 @@ good-vibes verify --exec -- go test ./internal/gate/`,
 				return err
 			}
 			root, project := verifyRoots(dir)
-			loaded, err := c.loadFrom(root, "", nil)
+			target, err := c.verifyTarget(root, project)
 			if err != nil {
 				return err
 			}
-			target, err := c.verifyTarget(root, project, loaded.Config)
+			// Load with the profile the run started with, so the worker runs
+			// the command and environment the gate will use.
+			loaded, err := c.loadFrom(root, target.configProfile, nil)
 			if err != nil {
+				return err
+			}
+			if err := target.prepare(loaded.Config); err != nil {
 				return err
 			}
 			if useExec {
@@ -59,16 +63,21 @@ good-vibes verify --exec -- go test ./internal/gate/`,
 // verifyTarget is the worktree and run state a verify command uses. env and
 // keyEnv are nil outside a run, where the binary's own environment is enough.
 type verifyTarget struct {
-	root   string
-	env    []string
-	keyEnv []string
-	source string
-	store  gate.Store
+	root string
+	// configProfile is the profile the run started with, so config loads the
+	// same settings the gate sees instead of the plain defaults.
+	configProfile string
+	// envProfile is the environment saved for the run or lane worktree.
+	envProfile []string
+	env        []string
+	keyEnv     []string
+	source     string
+	store      gate.Store
 }
 
 // verifyTarget finds the run that owns root's worktree. A worktree outside a
 // run keeps the working environment and no store.
-func (c *command) verifyTarget(root, project string, cfg config.Config) (*verifyTarget, error) {
+func (c *command) verifyTarget(root, project string) (*verifyTarget, error) {
 	target := &verifyTarget{root: root}
 	runs := orchestrate.NewStore(project)
 	run, lane, ok, err := runs.FindWorktree(root)
@@ -78,25 +87,35 @@ func (c *command) verifyTarget(root, project string, cfg config.Config) (*verify
 	if !ok {
 		return target, nil
 	}
-	profile := run.EnvProfile
+	target.configProfile = run.Profile
+	target.envProfile = run.EnvProfile
 	cursor := run.Cursor
 	if lane != nil {
-		profile = lane.EnvProfile
+		target.envProfile = lane.EnvProfile
 		cursor = lane.Cursor
 	}
-	// A state file from before the profile existed has none. Build one from
-	// the worktree so an agent and the next gate still share an environment.
-	if len(profile) == 0 {
-		profile = orchestrate.BuildEnvProfile(root, cfg.Implement.Verify.Env)
-	}
-	target.env = orchestrate.CommandEnv(profile, cfg.Implement.Verify.Env)
-	target.keyEnv = orchestrate.KeyEnv(profile, cfg.Implement.Verify.Env)
 	target.source = agentSource(cursor)
 	target.store = gate.NewFileStore(runs.ChecksDir(run.ID))
-	if err := fsx.MkdirAll(filepath.Join(root, orchestrate.RunTempDir)); err != nil {
-		return nil, fmt.Errorf("prepare the run temp folder: %w", err)
-	}
 	return target, nil
+}
+
+// prepare builds the command environment from the run's saved profile and
+// creates the run temp folder. Outside a run it leaves env nil, which inherits
+// the binary's environment. Pins are nil because the profile already holds the
+// [implement.verify] env a run started with, the same way a task gate builds
+// its environment.
+func (t *verifyTarget) prepare(cfg config.Config) error {
+	if t.store == nil {
+		return nil
+	}
+	profile, err := orchestrate.EnsureEnvProfile(t.root, t.envProfile, cfg.Implement.Verify.Env)
+	if err != nil {
+		return fmt.Errorf("prepare the run temp folder: %w", err)
+	}
+	t.envProfile = profile
+	t.env = orchestrate.CommandEnv(profile, nil)
+	t.keyEnv = orchestrate.KeyEnv(profile, nil)
+	return nil
 }
 
 // verifyRoots resolves the git worktree root and the project that owns it. The

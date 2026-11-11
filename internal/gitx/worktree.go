@@ -97,18 +97,18 @@ func (r *Repo) reuseWorktree(worktree *Worktree) (*Worktree, error) {
 	if err != nil {
 		return nil, err
 	}
-	if !samePath(toplevel, worktree.Dir) {
+	if !SamePath(toplevel, worktree.Dir) {
 		return nil, fmt.Errorf("%s exists and is not the worktree root", worktree.Dir)
 	}
-	wantDir, err := r.gitCommonDir()
+	wantDir, err := r.CommonDir()
 	if err != nil {
 		return nil, err
 	}
-	haveDir, err := existing.gitCommonDir()
+	haveDir, err := existing.CommonDir()
 	if err != nil {
 		return nil, err
 	}
-	if !samePath(wantDir, haveDir) {
+	if !SamePath(wantDir, haveDir) {
 		return nil, fmt.Errorf("%s belongs to another repository", worktree.Dir)
 	}
 	current, err := existing.CurrentBranch()
@@ -566,18 +566,6 @@ func (r *Repo) refExists(ref string) (bool, error) {
 // CommonDir returns the absolute shared git folder, which identifies the
 // repository across linked worktrees.
 func (r *Repo) CommonDir() (string, error) {
-	return r.gitCommonDir()
-}
-
-// SamePath reports whether two paths name the same location after resolving
-// symlinks, which macOS temp folders need.
-func SamePath(a, b string) bool {
-	return samePath(a, b)
-}
-
-// gitCommonDir returns the absolute shared git folder, which identifies the
-// repository across linked worktrees.
-func (r *Repo) gitCommonDir() (string, error) {
 	return r.commonDir.get(func() (string, error) {
 		value, err := r.trimmed("rev-parse", "--git-common-dir")
 		if err != nil {
@@ -604,9 +592,10 @@ func (r *Repo) trimmedEnv(extra []string, args ...string) (string, error) {
 	return strings.TrimSpace(string(out)), nil
 }
 
-// samePath compares two paths after resolving symlinks, because macOS temp
-// folders live behind /var, which git reports as /private/var.
-func samePath(a, b string) bool {
+// SamePath reports whether two paths name the same location after resolving
+// symlinks, because macOS temp folders live behind /var, which git reports as
+// /private/var.
+func SamePath(a, b string) bool {
 	if resolved, err := filepath.EvalSymlinks(a); err == nil {
 		a = resolved
 	}

@@ -74,7 +74,10 @@ func worktreeInputs(ctx context.Context, dir string) (map[string]string, error) 
 		}
 		state := entry[:2]
 		path := entry[3:]
-		files[path] = state + ":" + fileDigest(filepath.Join(dir, filepath.FromSlash(path)))
+		// Identity is the content alone, so staging a file does not move its
+		// key. An agent runs checks before the gate stages the worktree, and
+		// the same bytes must keep the pass across that difference.
+		files[path] = fileDigest(filepath.Join(dir, filepath.FromSlash(path)))
 		// A rename or copy is followed by the original path, which is gone.
 		if strings.ContainsAny(state, "RC") {
 			i++
