@@ -1,7 +1,9 @@
 ---
-slug: final-gate-picker
-status: implementing
-created: "2026-11-04"
+id: adr-final-gate-picker
+title: Make the final gate pickable, and make review plans readable
+type: decision
+summary: '**The final gate is one more lineup boundary.** When the gate begins and a role picker is set, the run asks for the gate''s lineup through the same picker the phases use, prefilled with the saved final lineup.'
+last_verified: "2026-11-11"
 ---
 
 # Make the final gate pickable, and make review plans readable
@@ -25,8 +27,8 @@ their own, and the reviewers run once, in the final gate, over the whole change.
 - Selecting a phase opens a `Reviewers (1)` list on the right, full of agents that will never review that phase. They
   are saved only so they can come back if the person switches the phase to `phase` or `task` cadence.
 - The final gate row reads `reviewers from run` and `[mid] + [top]`. It does not name the final reviewers, and it does
-  not say which pill is the fixer and which is the reviewer. The one review that matters is the least clear thing on
-  the screen.
+  not say which pill is the fixer and which is the reviewer. The one review that matters is the least clear thing on the
+  screen.
 - A run with no final reviewers and change cadence has no review at all. The row says `review none`, in the same muted
   tone as everything else.
 
@@ -75,9 +77,9 @@ with whatever lineup it holds, unchanged.
 **The screen shows what runs, and when.** The start screen and the pickers draw from one rule: show a role only where it
 does work.
 
-- *A run-level review line.* Above the phase rows, one line states the review plan in words: `Review: once, at the final
-  gate — [top]`, or `Review: after every phase`, or `Review: none`. The default case becomes the first thing a person
-  reads.
+- *A run-level review line.* Above the phase rows, one line states the review plan in words:
+  `Review: once, at the final gate — [top]`, or `Review: after every phase`, or `Review: none`. The default case becomes
+  the first thing a person reads.
 - *Phase rows by cadence.* A change-cadence phase shows its worker and `final review`. A phase or task cadence phase
   shows its worker, its reviewers, and `review per phase` or `review per task`. No row ever shows reviewers that will
   not run.
@@ -106,3 +108,72 @@ screen that misleads; it does not fix it. The rows are what people scan, so the 
 
 The final gate picker and the start screen use the same labels. The gate picker opens with a short line saying the gate
 reviews the whole change, so the choice reads the same at the boundary as it did at the start.
+
+## Consequences
+
+The final gate is now a picker boundary like every phase. With the picker on, an orchestrated run asks for the gate's
+worker and reviewers once, after the gate saves its position. A confirmed answer becomes the gate's own lineup, a
+dismissed or unchanged answer keeps what the run resolved, and a crash or resume reopens the same form without losing
+the gate's stage. `--no-pick`, non-terminal runs, and explicit `--worker`/`--reviewer` flags keep the silent path.
+
+Every surface now names review the same way. `final review` and `no review` replace `review at end` and `review none` at
+their source, so the start screen, both pickers, `--print`, `status`, the watch view, the feed JSON, and the herdr board
+agree. A change-cadence phase row no longer lists reviewers that will not run; the detail pane points at the final gate
+and at `c` instead, and the saved reviewers return when the cadence changes.
+
+The start screen states the review plan in one header line and shows a role only where it does work. The final gate row
+names its fixer and reviewers with labeled pills, says `reviewers from run` when it inherits them, and warns when
+nothing reviews. Effort carries a label per phase plus `(from change)` when the rating is inherited.
+
+Harder: a phase row is three lines, so six phases plus the final row cost 21 lines. The phase window is sized from the
+form height with a fixed allowance for the header, footer, and scroll notes, which is fine at 120 columns and at 80x24
+but can clip if a very narrow terminal wraps the header past the estimate. Hiding change-cadence reviewers is deliberate
+but surprising: a person who set reviewers on a phase no longer sees them until pressing `c`.
+
+The feed's `review_label` value changed. The repo's own readers print it and never match on it, and PoC status allows
+the break, but an outside script that compared the string would see a different value.
+
+## Alternatives considered
+
+- **A final row inside the phase-boundary form.** Rejected. The start screen plans every boundary up front, but a
+  boundary picker answers one boundary at a time, and the gate is simply the last one. Reusing one picker keeps one
+  form, one code path, and one mental model.
+- **A separate `FinalRolePicker`.** Rejected. Two callbacks mean two wirings in the CLI, the dashboard, and the plain
+  picker, which would drift. A `Final` flag on the existing request keeps one path.
+- **Ask for the gate lineup before `beginFinalGate`.** Rejected. The crash case would lose the gate position; asking
+  after the save makes a dismissed or crashed form resume into the gate and ask again.
+- **Keep a help line above the old labels.** Rejected. A help line explains a screen that misleads; the rows are what
+  people scan, so the rows should be right.
+- **Keep the old labels on `status`, the feed, and the chip.** Rejected. One concept with two names is the confusion the
+  change removes, and a second string table would have to be kept in step.
+- **Drop change-cadence reviewers from the roster to hide them.** Rejected. They would not come back when the cadence
+  changes.
+
+## Implementation notes
+
+- The gate ask validates the picked lineup before saving, which the design did not ask for. It keeps a bad answer from
+  reaching the gate; the round budget is restored first so the run's setting is what gets checked. `sameReviewers` was
+  split out of `sameAgents` so both checks compare reviewers the same way.
+- `PlanReview` skips a phase with no reviewers, so a phase-cadence phase whose reviewers were cleared reads `no review`
+  instead of being counted as reviewed. This came out of the final fixes, not the design.
+- The design named one `lineupPills(lineup, labels)` helper. It takes the worker label and review text explicitly
+  instead, because the final row labels its worker `fix` and a change row prints the final-review label with no reviewer
+  pills. `effortTag`/`effortTagText` render the row tag while the existing `effortBadge` stays on the header.
+- `phaseWindow` subtracts the resume header's lines (one, or two with a stop reason). Without it a resume at some
+  heights spends the extra line on the pane and pushes the final gate off-screen.
+- Cadence is inert in gate mode, and a boundary picker now allows `c` from the agents pane because it has no phase pane.
+  Those are different forms and the gate form must not grow phase rows.
+- A resumed run warns about an empty gate from its saved final verify commands, not today's config.
+- Beyond the design, phase 1 raised `herdr checkTimeout` from 30s to 90s because `herdr-app check` opens a hidden window
+  and can take over a minute on a loaded machine. The final fixes reverted it to 30s, and the full suite under parallel
+  load still fails `TestCheckEmbeddedMod` there. The bound is a test-stability choice, not a picker behavior, and it is
+  the one open thread from this change.
+
+## Follow-ups
+
+- Settle the `herdr checkTimeout` bound. The full suite under load exceeds 30s; either raise the bound again or make the
+  check test tolerate a slow machine, and say which in `internal/herdr/install.go`.
+- If very narrow terminals matter, compute the phase window's header and footer allowance from the rendered lines
+  instead of a fixed count. Today only 120 columns and 80x24 are promised and tested.
+- Picking agents between gate fix rounds was a non-goal. Propose it if people want to swap the final reviewer after
+  seeing the first round's issues.
