@@ -262,6 +262,13 @@ func renderTail(b *strings.Builder, tail Tail, width int, color bool) {
 	}
 }
 
+// RenderError draws a failed load as one line. A watcher keeps the line on
+// screen and tries again on its next tick, so a brief write race never closes
+// the pane.
+func RenderError(err error, width int) string {
+	return fit("good-vibes watch  error: "+err.Error(), max(width, 20))
+}
+
 // runningLanes returns the lanes still working, in design order.
 func runningLanes(lanes []runview.Lane) []runview.Lane {
 	var running []runview.Lane

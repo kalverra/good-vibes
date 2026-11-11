@@ -84,13 +84,15 @@ const (
 )
 
 // coreHost hosts each role's agent as a child terminal of the run terminal in
-// the Herdr desktop app. Children appear as sub-agents in the run's tab.
+// the Herdr desktop app. A child appears as a sub-agent in the run's tab unless
+// the run has a wall, where it joins as a pane.
 type coreHost struct {
 	client   *coreClient
 	terminal string
 	worktree string
 	runID    string
 	change   string
+	wall     *Wall
 	guard    *settleGuard
 	ready    readyConfig
 }
@@ -110,6 +112,7 @@ func newCoreHost(opts Options, target herdr.Target) (*coreHost, error) {
 		worktree: opts.Worktree,
 		runID:    opts.RunID,
 		change:   opts.Change,
+		wall:     opts.Wall,
 		guard:    newSettleGuard(opts.Settle, opts.Stderr),
 		ready:    newReadyConfig(opts.Ready),
 	}, nil
@@ -168,6 +171,14 @@ func (h *coreHost) start(
 		"--label", "gv.run=" + h.runID,
 		"--label", "gv.harness=" + harnessName,
 		"--label", "gv.role=" + base,
+	}
+	if h.wall != nil {
+		if h.wall.Space != "" {
+			args = append(args, "--label", "herdr.space="+h.wall.Space)
+		}
+		if h.wall.Tab != "" {
+			args = append(args, "--label", "herdr.tab="+h.wall.Tab)
+		}
 	}
 	if h.change != "" {
 		args = append(args, "--label", "gv.change="+h.change)

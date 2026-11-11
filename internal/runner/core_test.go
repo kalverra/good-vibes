@@ -297,17 +297,41 @@ func labelValue(args []string, key string) string {
 // runs with short windows and no processes.
 func newCoreRunner(t *testing.T, fake *fakeHC) *Runner {
 	t.Helper()
-	return newCoreRunnerWith(t, fake, SettleOptions{
+	return newCoreRunnerBuilder(t, fake, SettleOptions{
 		Quiet: 5 * time.Millisecond,
 		Poll:  time.Millisecond,
 		Processes: func(context.Context) (map[int]int, error) {
 			return map[int]int{}, nil
 		},
-	})
+	}, ReadyOptions{StartQuiet: -1, DeliveryCheck: -1}, nil)
 }
 
 // newCoreRunnerWith is newCoreRunner with explicit settle options.
 func newCoreRunnerWith(t *testing.T, fake *fakeHC, settle SettleOptions) *Runner {
+	t.Helper()
+	return newCoreRunnerBuilder(t, fake, settle, ReadyOptions{StartQuiet: -1, DeliveryCheck: -1}, nil)
+}
+
+// newCoreRunnerInWall is newCoreRunner with a run wall every agent joins.
+func newCoreRunnerInWall(t *testing.T, fake *fakeHC, wall *Wall) *Runner {
+	t.Helper()
+	return newCoreRunnerBuilder(t, fake, SettleOptions{
+		Quiet: 5 * time.Millisecond,
+		Poll:  time.Millisecond,
+		Processes: func(context.Context) (map[int]int, error) {
+			return map[int]int{}, nil
+		},
+	}, ReadyOptions{StartQuiet: -1, DeliveryCheck: -1}, wall)
+}
+
+// newCoreRunnerBuilder builds the runner every core test uses.
+func newCoreRunnerBuilder(
+	t *testing.T,
+	fake *fakeHC,
+	settle SettleOptions,
+	ready ReadyOptions,
+	wall *Wall,
+) *Runner {
 	t.Helper()
 	worktree := t.TempDir()
 	fake.mu.Lock()
@@ -322,11 +346,12 @@ func newCoreRunnerWith(t *testing.T, fake *fakeHC, settle SettleOptions) *Runner
 		Worktree:    worktree,
 		RunID:       "run-1",
 		Change:      "rate-limit-api",
+		Wall:        wall,
 		Reviewers:   2,
 		Environ:     []string{"HC_TERMINAL_ID=" + fake.terminal},
 		CoreCommand: fake.command,
 		Settle:      settle,
-		Ready:       ReadyOptions{StartQuiet: -1, DeliveryCheck: -1},
+		Ready:       ready,
 		Stderr:      &strings.Builder{},
 	})
 	require.NoError(t, err)
@@ -417,6 +442,70 @@ func TestCoreLaneReviewerLabelsBaseRole(t *testing.T) {
 	assert.Equal(t, "rate-limit-api-reviewer-1-phase4", flagValue(run[0], "--name"))
 	assert.Equal(t, "reviewer-1", labelValue(run[0], "gv.role"))
 	assert.Equal(t, "p4", labelValue(run[0], "gv.team"))
+}
+
+// TestCoreLaneAgentsJoinWall checks every lane's agent starts in the run's
+// space and tab, so a worker and its reviewers land in the one wall.
+func TestCoreLaneAgentsJoinWall(t *testing.T) {
+	t.Parallel()
+	wall := &Wall{Space: "sp-1", Tab: "tb-1", Terminal: "t9"}
+	cases := []struct {
+		role string
+		name string
+	}{
+		{role: "worker-p3", name: "rate-limit-api-worker-phase3"},
+		{role: "reviewer-1-p4", name: "rate-limit-api-reviewer-1-phase4"},
+		{role: "final-reviewer-1", name: "rate-limit-api-final-reviewer-1"},
+	}
+	for _, tc := range cases {
+		fake := newFakeHC()
+		runner := newCoreRunnerInWall(t, fake, wall)
+		adapter, err := runner.Wrap(fakeAdapter{name: "claude"}, tc.role)
+		require.NoError(t, err)
+
+		_, err = adapter.Run(context.Background(), harness.Request{
+			Dir: runner.worktree, Prompt: "go", Stdout: &strings.Builder{},
+		})
+		require.NoError(t, err)
+
+		run := fake.callsMatching("run")
+		require.Len(t, run, 1)
+		assert.Equal(t, tc.name, flagValue(run[0], "--name"))
+		assert.Equal(t, "sp-1", labelValue(run[0], "herdr.space"))
+		assert.Equal(t, "tb-1", labelValue(run[0], "herdr.tab"))
+	}
+}
+
+// TestCoreReplacementRejoinsWall checks the agent that replaces a stopped one
+// starts with the same wall labels, so the pane goes back where the old one was.
+func TestCoreReplacementRejoinsWall(t *testing.T) {
+	t.Parallel()
+	fake := newFakeHC()
+	fake.killDelay = 2
+	wall := &Wall{Space: "sp-1", Tab: "tb-1", Terminal: "t9"}
+	runner := newCoreRunnerInWall(t, fake, wall)
+	adapter, err := runner.Wrap(fakeAdapter{name: "claude"}, "worker")
+	require.NoError(t, err)
+
+	first, err := adapter.Run(context.Background(), harness.Request{
+		Dir: runner.worktree, Prompt: "one",
+	})
+	require.NoError(t, err)
+	require.NotEmpty(t, first.Session)
+	_, err = adapter.Run(context.Background(), harness.Request{
+		Dir: runner.worktree, Prompt: "two",
+	})
+	require.NoError(t, err)
+
+	run := fake.callsMatching("run")
+	require.Len(t, run, 2, "a new session replaces the agent")
+	for i, call := range run {
+		assert.Equal(t, "sp-1", labelValue(call, "herdr.space"), "start %d", i)
+		assert.Equal(t, "tb-1", labelValue(call, "herdr.tab"), "start %d", i)
+	}
+	assert.Equal(t, [][]string{{
+		"kill", agentName("rate-limit-api", "worker", 2), "--json",
+	}}, fake.callsMatching("kill"))
 }
 
 func TestCoreResumeSettlesLiveAgent(t *testing.T) {

@@ -88,6 +88,10 @@ type Options struct {
 	// Reviewers is how many reviewers the lineup has. One reviewer is named
 	// "reviewer"; more than one are numbered ("reviewer-1", "reviewer-2").
 	Reviewers int
+	// Wall is the run's space and tab. When set, every agent starts in it as a
+	// pane, so a replaced agent lands back in the same wall. Nil keeps the
+	// agents as sub-agents of the run terminal.
+	Wall *Wall
 	// ParentPane is the pane to split. Empty reads HERDR_PANE_ID.
 	ParentPane string
 	// Split is "right" or "down" for new agent panes.

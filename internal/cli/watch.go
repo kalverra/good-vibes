@@ -1,6 +1,7 @@
 package cli
 
 import (
+	"context"
 	"errors"
 	"fmt"
 	"io"
@@ -9,6 +10,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/charmbracelet/x/term"
 	"github.com/spf13/cobra"
 
 	"github.com/kalverra/good-vibes/internal/orchestrate"
@@ -16,9 +18,31 @@ import (
 	"github.com/kalverra/good-vibes/internal/watch"
 )
 
+// defaultWatchWidth is the frame width when a terminal does not report one.
+const defaultWatchWidth = 100
+
+// watchFrame is one tick of the watch loop: the run view and its log tail.
+type watchFrame struct {
+	view *runview.View
+	tail watch.Tail
+}
+
+// watchSettings configures one watcher's loop.
+type watchSettings struct {
+	// animate redraws in place and retries a failed load. A still watcher
+	// prints one frame and returns.
+	animate bool
+	// hold keeps drawing after the run is done instead of exiting.
+	hold     bool
+	interval time.Duration
+	width    int
+	color    bool
+}
+
 // watchCmd renders a live, read-only view of one run.
 func (c *command) watchCmd() *cobra.Command {
 	var once bool
+	var hold bool
 	var interval time.Duration
 	var lines int
 	var width int
@@ -30,6 +54,7 @@ func (c *command) watchCmd() *cobra.Command {
 			"follows the only unfinished run. It never changes a run.",
 		Example: `good-vibes watch rate-limit-api
 good-vibes watch --once
+good-vibes watch --hold
 good-vibes watch --run 20261102-150405-rate-limit-api`,
 		Args: cobra.MaximumNArgs(1),
 		RunE: func(cmd *cobra.Command, args []string) error {
@@ -43,7 +68,7 @@ good-vibes watch --run 20261102-150405-rate-limit-api`,
 			if lines < 1 {
 				return errors.New("--lines must be at least 1")
 			}
-			if width < 20 {
+			if width != 0 && width < 20 {
 				return errors.New("--width must be at least 20")
 			}
 
@@ -54,6 +79,9 @@ good-vibes watch --run 20261102-150405-rate-limit-api`,
 			}
 
 			tty := isTerminal(c.app.Stdout)
+			if width == 0 {
+				width = watchWidth(c.app.Stdout, tty)
+			}
 			animate := !once && tty
 			ctx, stop := signal.NotifyContext(cmd.Context(), os.Interrupt)
 			defer stop()
@@ -62,36 +90,88 @@ good-vibes watch --run 20261102-150405-rate-limit-api`,
 				defer func() { _, _ = fmt.Fprint(c.app.Stdout, "\x1b[?25h") }()
 			}
 
-			runDir := orchestrate.NewStore(dir).Dir(run.ID)
-			for {
+			runDir := runs.Dir(run.ID)
+			load := func() (watchFrame, error) {
 				view, err := runview.Load(loaded.Config, dir, run.Slug, run.ID)
 				if err != nil {
-					return err
+					return watchFrame{}, err
 				}
-				tail := watch.LoadTail(runDir, lines)
-				frame := watch.Render(view, tail, width, tty)
-				if !animate {
-					_, _ = fmt.Fprint(c.app.Stdout, frame)
-					return nil
-				}
-				_, _ = fmt.Fprint(c.app.Stdout, "\x1b[H\x1b[2J", frame, "\nCtrl-C to quit\n")
-				if view.Run.Status == orchestrate.Done {
-					return nil
-				}
-				select {
-				case <-ctx.Done():
-					return nil
-				case <-time.After(interval):
-				}
+				return watchFrame{view: view, tail: watch.LoadTail(runDir, lines)}, nil
 			}
+			return watchLoop(ctx, c.app.Stdout, load, watchSettings{
+				animate:  animate,
+				hold:     hold,
+				interval: interval,
+				width:    width,
+				color:    tty,
+			})
 		},
 	}
 	cmd.Flags().BoolVar(&once, "once", false, "print one frame and exit")
+	cmd.Flags().BoolVar(&hold, "hold", false, "keep the last frame after the run is done")
 	cmd.Flags().DurationVar(&interval, "interval", time.Second, "refresh interval")
 	cmd.Flags().IntVar(&lines, "lines", 12, "log lines to show")
-	cmd.Flags().IntVar(&width, "width", 100, "frame width in columns")
+	cmd.Flags().IntVar(&width, "width", 0, "frame width in columns (default: the terminal's)")
 	cmd.Flags().StringVar(&runID, "run", "", "watch this run id instead of the newest")
 	return cmd
+}
+
+// watchLoop draws frames until the run finishes, or until ctx ends. With hold,
+// a finished run keeps its frame and the loop waits for Ctrl-C or a kill. An
+// animated watcher renders a failed load as one line and retries on the next
+// tick, so a brief write race never closes the pane.
+func watchLoop(
+	ctx context.Context,
+	out io.Writer,
+	load func() (watchFrame, error),
+	settings watchSettings,
+) error {
+	for {
+		frame, err := load()
+		if err != nil {
+			if !settings.animate {
+				return err
+			}
+			_, _ = fmt.Fprint(
+				out,
+				"\x1b[H\x1b[2J",
+				watch.RenderError(err, settings.width),
+				"\nCtrl-C to quit\n",
+			)
+		} else {
+			text := watch.Render(frame.view, frame.tail, settings.width, settings.color)
+			if !settings.animate {
+				_, _ = fmt.Fprint(out, text)
+				return nil
+			}
+			_, _ = fmt.Fprint(out, "\x1b[H\x1b[2J", text, "\nCtrl-C to quit\n")
+			if frame.view.Run.Status == orchestrate.Done && !settings.hold {
+				return nil
+			}
+		}
+		select {
+		case <-ctx.Done():
+			return nil
+		case <-time.After(settings.interval):
+		}
+	}
+}
+
+// watchWidth uses the terminal's width when it reports one, so a watch pane in
+// a wall fits the pane it was given.
+func watchWidth(out io.Writer, tty bool) int {
+	if !tty {
+		return defaultWatchWidth
+	}
+	file, ok := out.(*os.File)
+	if !ok {
+		return defaultWatchWidth
+	}
+	width, _, err := term.GetSize(file.Fd())
+	if err != nil || width < 20 {
+		return defaultWatchWidth
+	}
+	return width
 }
 
 // resolveWatchRun picks the run a watch follows. A run id selects that run. A

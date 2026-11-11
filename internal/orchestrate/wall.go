@@ -8,6 +8,14 @@ import (
 	herdrrunner "github.com/kalverra/good-vibes/internal/runner"
 )
 
+// wall returns the run's wall, if one was opened. The lock keeps a parallel
+// lane's first resolve from racing the save that published it.
+func (r *runner) wall() *herdrrunner.Wall {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	return r.run.Wall
+}
+
 // ensureWall opens the run's wall once in the Herdr desktop app and saves it on
 // the run record. Every agent of every lane then starts in that wall. A failure
 // warns once and leaves the wall empty, so agents start as today's sub-agents;

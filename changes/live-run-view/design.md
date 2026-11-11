@@ -343,7 +343,7 @@ must agree from one record)
   for a kept terminal. Pick the worktree-space or run-tab branch from the findings. Add `runner.Wall`, `WallOptions`,
   and `OpenWall` with read-back and reuse, `Run.Wall`, `orchestrate.Options.WatchCommand` set by `implement`, and
   `ensureWall` that warns and falls back to sub-agents. Test with a fake hc.
-- [ ] Add `herdrrunner.Options.Wall` and the `herdr.*` labels in `coreHost.start`, passed by every lane, so replaced
+- [x] Add `herdrrunner.Options.Wall` and the `herdr.*` labels in `coreHost.start`, passed by every lane, so replaced
   agents land back in the wall. Add `watch --hold` (keep the last frame, retry a failed load, use the terminal width).
   Test agent args per lane, replacement, and hold.
 - [ ] Docs: update `docs/guides/herdr.md` (Run agents, Find the agents, Layout and logs, Worktree spaces) and the

@@ -1482,6 +1482,9 @@ func TestWatchDoneRunAndFlags(t *testing.T) {
 	out := h.mustRun("watch", "rate-limit-api", "--once")
 	assert.Contains(t, out, "done")
 
+	out = h.mustRun("watch", "rate-limit-api", "--hold")
+	assert.Contains(t, out, "done", "a still watcher prints one frame and returns even with hold")
+
 	err := h.run("watch", "rate-limit-api", "--once", "--interval", "0s")
 	require.Error(t, err)
 	assert.Contains(t, err.Error(), "--interval")

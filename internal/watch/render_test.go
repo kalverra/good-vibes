@@ -1,6 +1,7 @@
 package watch
 
 import (
+	"errors"
 	"strings"
 	"testing"
 
@@ -222,4 +223,14 @@ func TestRenderNil(t *testing.T) {
 	t.Parallel()
 	assert.Empty(t, Render(nil, Tail{}, 80, false))
 	assert.Empty(t, Render(&runview.View{}, Tail{}, 80, false))
+}
+
+func TestRenderErrorFitsOneLine(t *testing.T) {
+	t.Parallel()
+	line := RenderError(errors.New("state.json: unexpected end of JSON input"), 40)
+
+	assert.Contains(t, line, "good-vibes watch  error:")
+	assert.Contains(t, line, "state.json")
+	assert.NotContains(t, line, "\n")
+	assert.LessOrEqual(t, len([]rune(line)), 40)
 }
