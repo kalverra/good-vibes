@@ -280,10 +280,11 @@ others. A check that writes files still passes, but the binary warns and lists t
 belongs in `fix`.
 
 `env` pins extra variables for every fix and check command, on top of the run's env profile. The profile keeps the
-binary's `PATH` and points `TMPDIR`, `TMP`, `TEMP`, and `GOTMPDIR` at `.good-vibes/tmp/` inside the worktree, then this
-table overrides any of them. Use it for a tool setting the gate needs, such as `GOFLAGS = "-mod=mod"`; the rest of the
-environment is inherited from the process that runs the command. A key cannot be empty or contain `=`. The run saves
-the profile in `state.json`, and a resume keeps it. `final.verify.env` works the same way for the final gate. See
+binary's `PATH`, points `TMPDIR`, `TMP`, `TEMP`, and `GOTMPDIR` at `.good-vibes/tmp/` inside the worktree, and sets
+`GIT_CEILING_DIRECTORIES` to that folder so git discovery stops there, then this table overrides any of them. Use it for a
+tool setting the gate needs, such as `GOFLAGS = "-mod=mod"`; the rest of the environment is inherited from the process
+that runs the command. A key cannot be empty or contain `=`. The run saves the profile in `state.json`, and a resume
+keeps it. `final.verify.env` works the same way for the final gate. See
 [the run environment](../concepts/orchestrated-runs.md#the-run-environment).
 
 The gate writes one log per run, `verify-<step>.log` in `.good-vibes/runs/<id>/`, with the fix output, every check's

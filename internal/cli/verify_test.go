@@ -244,3 +244,23 @@ func TestVerifyExecReportsFailure(t *testing.T) {
 
 	require.Error(t, f.h.run("verify", "--exec", "--", "false"))
 }
+
+func TestVerifyExecKeepsArgumentBoundaries(t *testing.T) {
+	t.Parallel()
+	f := newVerifyFixture(t)
+	f.h.dir = f.worktree
+
+	out := f.h.mustRun("verify", "--exec", "--", "printf", "%s\n", "two words")
+
+	assert.Contains(t, out, "two words")
+}
+
+func TestVerifyExecRunsOneShellCommand(t *testing.T) {
+	t.Parallel()
+	f := newVerifyFixture(t)
+	f.h.dir = f.worktree
+
+	out := f.h.mustRun("verify", "--exec", "--", "printf ran; printf done")
+
+	assert.Contains(t, out, "randone", "a single argument still runs through the shell")
+}

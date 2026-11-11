@@ -30,6 +30,12 @@ func TestChecksSectionListsConfiguredChecks(t *testing.T) {
 	assert.Contains(t, section, "- test: `go test ./...` (quick: `go test ./internal/tui/`)")
 	assert.Contains(t, section, "- docs: `good-vibes docs lint`\n")
 	assert.Contains(t, section, "It runs `golangci-lint fmt` first; you do not need to run it yourself.")
+	assert.Contains(t, section,
+		"Run a check through the binary: `good-vibes verify lint`. "+
+			"A pass is recorded, and the gate reuses it if nothing changes.")
+	assert.Contains(t, section,
+		"Run a narrower command the same way: "+
+			"`good-vibes verify --exec -- golangci-lint run ./internal/tui/...`.")
 	assert.NotContains(t, section, "Before you end your turn")
 }
 
@@ -44,8 +50,59 @@ func TestChecksSectionDoesNotNameCommandsOutsideConfig(t *testing.T) {
 	t.Parallel()
 	section := checksSection(nil, []config.CheckConfig{{Name: "test", Run: "npm test"}}, false)
 	assert.Contains(t, section, "- test: `npm test`")
+	assert.Contains(t, section, "Run a check through the binary: `good-vibes verify test`.")
+	assert.NotContains(t, section, "good-vibes verify --exec", "no quick form to show")
 	assert.NotContains(t, section, "go test")
 	assert.NotContains(t, section, "golangci")
+}
+
+func TestChecksSectionPointsAtQuickFormThroughExec(t *testing.T) {
+	t.Parallel()
+	section := checksSection(nil, []config.CheckConfig{
+		{Name: "lint", Run: "golangci-lint run ./..."},
+		{Name: "test", Run: "go test ./...", Quick: "go test ./internal/gate/"},
+	}, false)
+	assert.Contains(t, section, "Run a check through the binary: `good-vibes verify test`.")
+	assert.Contains(t, section,
+		"Run a narrower command the same way: `good-vibes verify --exec -- go test ./internal/gate/`.")
+}
+
+func TestChecksSectionOmitsExecWithoutQuickForm(t *testing.T) {
+	t.Parallel()
+	section := checksSection(nil, []config.CheckConfig{{Name: "docs", Run: "good-vibes docs lint"}}, false)
+	assert.Contains(t, section, "Run a check through the binary: `good-vibes verify docs`.")
+	assert.NotContains(t, section, "good-vibes verify --exec")
+}
+
+func TestFinalChecksSectionPointsAtExec(t *testing.T) {
+	t.Parallel()
+	section := finalChecksSection(
+		[]string{"gofmt -w ."},
+		[]config.CheckConfig{{
+			Name:  "race",
+			Run:   "go test -race ./...",
+			Quick: "go test -race ./internal/gate/",
+		}},
+		true,
+	)
+	assert.Contains(t, section, "- race: `go test -race ./...` (quick: `go test -race ./internal/gate/`)")
+	assert.Contains(t, section, "It runs `gofmt -w .` first; you do not need to run it yourself.")
+	assert.Contains(t, section,
+		"Run a check through the binary: "+
+			"`good-vibes verify --exec -- go test -race ./internal/gate/`.")
+	assert.Contains(t, section,
+		"The final gate always runs fresh, so this shares the environment without recording a pass.")
+	assert.NotContains(t, section, "good-vibes verify race")
+	assert.Contains(t, section,
+		"Before you end your turn, re-run each failing check "+
+			"with `good-vibes verify --exec -- <command>` until it passes.")
+}
+
+func TestFinalChecksSectionUsesRunWithoutQuickForm(t *testing.T) {
+	t.Parallel()
+	section := finalChecksSection(nil, []config.CheckConfig{{Name: "race", Run: "go test -race ./..."}}, false)
+	assert.Contains(t, section,
+		"Run a check through the binary: `good-vibes verify --exec -- go test -race ./...`.")
 }
 
 func TestChecksSectionReRunRuleOnlyAfterGateFailure(t *testing.T) {
@@ -55,7 +112,7 @@ func TestChecksSectionReRunRuleOnlyAfterGateFailure(t *testing.T) {
 	failed := checksSection(nil, checks, true)
 	assert.NotContains(t, passed, "Before you end your turn")
 	assert.Contains(t, failed, "Before you end your turn, re-run each failing check")
-	assert.Contains(t, failed, "(quick form if it covers your change) until it passes.")
+	assert.Contains(t, failed, "with `good-vibes verify <name>` until it passes.")
 }
 
 func TestChecksSectionListsEveryFixCommand(t *testing.T) {
@@ -77,7 +134,9 @@ func TestRenderGateFixIsShort(t *testing.T) {
 	})
 	assert.Contains(t, prompt, "# Fix task 3: First task")
 	assert.Contains(t, prompt, "- test: `go test ./...` (quick: `go test ./internal/tui/`)")
+	assert.Contains(t, prompt, "Run a check through the binary: `good-vibes verify test`.")
 	assert.Contains(t, prompt, "Before you end your turn, re-run each failing check")
+	assert.Contains(t, prompt, "with `good-vibes verify <name>` until it passes.")
 	assert.Contains(t, prompt, "## Feedback from the last attempt")
 	assert.Contains(t, prompt, "changes/rate-limit-api/design.md")
 	assert.NotContains(t, prompt, "## Phase")
@@ -199,6 +258,9 @@ func TestChecksSectionIsUsedByEveryWorkerPrompt(t *testing.T) {
 		"handoff":   handoff,
 	} {
 		assert.Contains(t, prompt, "- npm: `npm test` (quick: `npm test -- --watch=false`)", name)
+		assert.Contains(t, prompt, "Run a check through the binary: `good-vibes verify npm`.", name)
+		assert.Contains(t, prompt,
+			"Run a narrower command the same way: `good-vibes verify --exec -- npm test -- --watch=false`.", name)
 		assert.NotContains(t, prompt, "go test", name)
 	}
 }

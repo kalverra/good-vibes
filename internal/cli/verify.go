@@ -189,12 +189,19 @@ func selectChecks(configured []config.CheckConfig, names []string) ([]config.Che
 
 // verifyExec runs one ad-hoc command in the run's environment. It is not
 // recorded, because its command is not a configured check. Its output streams
-// straight through and its failure is its own exit status.
+// straight through and its failure is its own exit status. One argument runs
+// through the shell, so a quoted pipeline works; several arguments keep their
+// boundaries and run as a plain command.
 func (c *command) verifyExec(ctx context.Context, target *verifyTarget, args []string) error {
 	if len(args) == 0 {
 		return errors.New("verify --exec needs a command after --")
 	}
-	cmd := exec.CommandContext(ctx, "sh", "-c", strings.Join(args, " ")) //nolint:gosec // the caller's own command
+	var cmd *exec.Cmd
+	if len(args) == 1 {
+		cmd = exec.CommandContext(ctx, "sh", "-c", args[0]) //nolint:gosec // the caller's own command
+	} else {
+		cmd = exec.CommandContext(ctx, args[0], args[1:]...) //nolint:gosec // the caller's own command
+	}
 	cmd.Dir = target.root
 	cmd.Env = target.env
 	cmd.Stdin = c.app.Stdin

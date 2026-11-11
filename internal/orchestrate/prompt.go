@@ -94,9 +94,20 @@ func writeChecks(b *strings.Builder, checks string) {
 	b.WriteString("\n")
 }
 
-// checksSection tells a worker which commands the binary runs after its turn.
-// failed adds the re-run rule for a turn that follows a gate failure.
+// checksSection tells a task worker which commands the binary runs after its
+// turn. failed adds the re-run rule for a turn that follows a gate failure.
 func checksSection(fix []string, checks []config.CheckConfig, failed bool) string {
+	return renderChecks(fix, checks, failed, false)
+}
+
+// finalChecksSection is checksSection for the final worker. The final gate
+// never reuses a pass, and its checks may not appear in implement.verify, so it
+// points at verify --exec, which runs any command in the run's environment.
+func finalChecksSection(fix []string, checks []config.CheckConfig, failed bool) string {
+	return renderChecks(fix, checks, failed, true)
+}
+
+func renderChecks(fix []string, checks []config.CheckConfig, failed, final bool) string {
 	var b strings.Builder
 	b.WriteString("## Checks\n\n")
 	if len(checks) == 0 {
@@ -117,14 +128,53 @@ func checksSection(fix []string, checks []config.CheckConfig, failed bool) strin
 			commandList(fix), pronoun(len(fix)))
 	}
 	if len(checks) > 0 {
-		b.WriteString("Run the quick form of any check on what you touched, as often as you like. ")
-		b.WriteString("You do not need to run the full list yourself; the binary runs it once for everyone.\n")
+		b.WriteString(verifyHints(checks, final))
 	}
 	if failed {
 		b.WriteString("\nBefore you end your turn, re-run each failing check ")
-		b.WriteString("(quick form if it covers your change) until it passes.\n")
+		if final {
+			b.WriteString("with `good-vibes verify --exec -- <command>` until it passes.\n")
+		} else {
+			b.WriteString("with `good-vibes verify <name>` until it passes.\n")
+		}
 	}
 	return b.String()
+}
+
+// verifyHints points a worker at the binary's verify command, using this
+// project's own check names and quick forms so it never names a command the
+// config omits. A check with a quick form is the better example: its name and
+// its narrower command belong together.
+func verifyHints(checks []config.CheckConfig, final bool) string {
+	example := hintCheck(checks)
+	var b strings.Builder
+	if final {
+		command := strings.TrimSpace(example.Quick)
+		if command == "" {
+			command = example.Run
+		}
+		fmt.Fprintf(&b, "Run a check through the binary: `good-vibes verify --exec -- %s`. ", command)
+		b.WriteString("The final gate always runs fresh, so this shares the environment without recording a pass.\n")
+		b.WriteString("You do not need to run the full list yourself; the binary runs it once for everyone.\n")
+		return b.String()
+	}
+	fmt.Fprintf(&b, "Run a check through the binary: `good-vibes verify %s`. ", example.Name)
+	b.WriteString("A pass is recorded, and the gate reuses it if nothing changes.\n")
+	if quick := strings.TrimSpace(example.Quick); quick != "" {
+		fmt.Fprintf(&b, "Run a narrower command the same way: `good-vibes verify --exec -- %s`.\n", quick)
+	}
+	b.WriteString("You do not need to run the full list yourself; the binary runs it once for everyone.\n")
+	return b.String()
+}
+
+// hintCheck returns the first check with a quick form, or the first check.
+func hintCheck(checks []config.CheckConfig) config.CheckConfig {
+	for _, check := range checks {
+		if strings.TrimSpace(check.Quick) != "" {
+			return check
+		}
+	}
+	return checks[0]
 }
 
 // commandList quotes commands for a sentence.

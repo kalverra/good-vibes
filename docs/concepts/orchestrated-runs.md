@@ -262,10 +262,12 @@ phase.
 
 Every fix and check command runs with one environment per lane. At run start the binary builds that profile in this
 order: the binary's `PATH`, then `TMPDIR`, `TMP`, `TEMP`, and `GOTMPDIR` pointed at `.good-vibes/tmp/` inside the lane's
-worktree, then any `[implement.verify] env` pins. The temp folder sits inside the worktree and is gitignored, so a
-sandbox that lets an agent edit code also lets a check write temp files. Every other variable is inherited from the
-process that runs the command, so `HOME`, credentials, `GOCACHE`, and `GOFLAGS` keep working. `[implement.final.verify]
-env` pins extra values for the final gate.
+worktree, then `GIT_CEILING_DIRECTORIES` set to that folder, then any `[implement.verify] env` pins. The temp folder sits
+inside the worktree and is gitignored, so a sandbox that lets an agent edit code also lets a check write temp files. The
+git ceiling stops repository discovery from climbing out of it: a test that treats its temp dir as a clean workspace
+does not find the worktree's repository above it. An inherited ceiling is kept and the temp folder is appended. Every
+other variable is inherited from the process that runs the command, so `HOME`, credentials, `GOCACHE`, and `GOFLAGS`
+keep working. `[implement.final.verify] env` pins extra values for the final gate.
 
 A sequential run has one profile on the run worktree. Each parallel lane builds its own for its own worktree, so two
 lanes never share a temp folder. The run saves each profile in `state.json`, and a resumed run keeps those saved values
@@ -288,9 +290,13 @@ The first turn of a session carries the static documents once:
   and the run log are an audit trail the code already shows. A handoff with none of these sections is left out.
 
 The worker prompt carries a checks section built from `implement.verify`. It lists every configured check with its
-`quick` form and every `fix` command, and it never names a command the config omits. It tells the worker to run the
-quick form on what it touched and that the binary runs the full list once for everyone. A turn after a gate failure adds
-one rule: re-run each failing check until it passes.
+`quick` form and every `fix` command, and it never names a command the config omits. It points the worker at
+`good-vibes verify <name>`, which runs a check in the run's environment and records a pass for the next gate, and at
+`good-vibes verify --exec -- <command>` for a narrower command that shares that environment without recording. The
+binary still runs the full list once for everyone. A turn after a gate failure adds one rule: re-run each failing check
+with `good-vibes verify <name>` until it passes. The final worker gets the same list pointed at
+`good-vibes verify --exec -- <command>` alone, because the final gate never reuses a pass and its checks need not appear
+in `implement.verify`.
 
 When the task's worker session is still live and the last attempt failed only the gate, the next turn is a short gate
 fix prompt. It names the task, repeats the checks section and the feedback, and stops there; the phase list and the

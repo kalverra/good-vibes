@@ -43,6 +43,10 @@ func TestBuildEnvProfileIsPerWorktree(t *testing.T) {
 		require.True(t, ok, name)
 		assert.Equal(t, secondTemp, value)
 	}
+	ceiling, ok := lookupEnv(firstProfile, gitCeilingEnv)
+	require.True(t, ok)
+	paths := filepath.SplitList(ceiling)
+	assert.Equal(t, firstTemp, paths[len(paths)-1], "git discovery stops at the temp folder")
 	assert.NotEqual(t, firstTemp, secondTemp, "each lane points temp at its own tree")
 	for _, profile := range [][]string{firstProfile, secondProfile} {
 		path, ok := lookupEnv(profile, "PATH")
@@ -52,6 +56,21 @@ func TestBuildEnvProfileIsPerWorktree(t *testing.T) {
 		require.True(t, ok)
 		assert.Equal(t, "-mod=mod", flags)
 	}
+}
+
+func TestBuildEnvProfileKeepsAnInheritedGitCeiling(t *testing.T) {
+	worktree := t.TempDir()
+	existing := t.TempDir()
+	t.Setenv(gitCeilingEnv, existing+string(filepath.ListSeparator)+existing)
+
+	profile := buildEnvProfile(worktree, nil)
+
+	ceiling, ok := lookupEnv(profile, gitCeilingEnv)
+	require.True(t, ok)
+	assert.Equal(t,
+		existing+string(filepath.ListSeparator)+filepath.Join(worktree, runTempDir),
+		ceiling,
+		"the harness ceiling survives and duplicates are dropped")
 }
 
 func TestCommandEnvInheritsAndPins(t *testing.T) {

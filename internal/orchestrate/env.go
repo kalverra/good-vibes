@@ -22,20 +22,26 @@ const runTempDir = RunTempDir
 // folder lets a worker's command and the gate share a cache entry.
 var tempEnvNames = []string{"TMPDIR", "TMP", "TEMP", "GOTMPDIR"}
 
+// gitCeilingEnv stops git repository discovery from climbing out of the run
+// temp folder. The folder sits inside the worktree, so without a ceiling a tool
+// that treats its temp dir as a clean workspace would find the worktree's
+// repository above it.
+const gitCeilingEnv = "GIT_CEILING_DIRECTORIES"
+
 // BuildEnvProfile builds the part of a worktree's environment the run pins: the
-// binary's PATH, the temp variables pointed inside the worktree, then the gate's
-// configured pins. Every other variable is inherited from the process that runs
-// the command.
+// binary's PATH, the temp variables pointed inside the worktree, the git ceiling
+// that stops discovery there, then the gate's configured pins. Every other
+// variable is inherited from the process that runs the command.
 func BuildEnvProfile(worktree string, pinned map[string]string) []string {
 	return buildEnvProfile(worktree, pinned)
 }
 
 // buildEnvProfile builds the part of a lane's environment the run pins: the
-// binary's PATH, the temp variables pointed inside the lane worktree, then the
-// gate's configured pins. Every other variable is inherited from the process
-// that runs the command.
+// binary's PATH, the temp variables pointed inside the lane worktree, the git
+// ceiling that stops discovery there, then the gate's configured pins. Every
+// other variable is inherited from the process that runs the command.
 func buildEnvProfile(worktree string, pinned map[string]string) []string {
-	profile := make([]string, 0, len(tempEnvNames)+1)
+	profile := make([]string, 0, len(tempEnvNames)+2)
 	if path, ok := os.LookupEnv("PATH"); ok {
 		profile = append(profile, "PATH="+path)
 	}
@@ -43,7 +49,27 @@ func buildEnvProfile(worktree string, pinned map[string]string) []string {
 	for _, name := range tempEnvNames {
 		profile = append(profile, name+"="+temp)
 	}
+	profile = append(profile, gitCeilingEnv+"="+gitCeilings(temp))
 	return applyEnv(profile, mapEnv(pinned))
+}
+
+// gitCeilings keeps any ceiling the binary already has and adds the run temp
+// folder, so a harness-set ceiling survives and a rebuild of the same profile
+// is stable.
+func gitCeilings(temp string) string {
+	paths := filepath.SplitList(os.Getenv(gitCeilingEnv))
+	seen := make(map[string]bool, len(paths)+1)
+	ceilings := make([]string, 0, len(paths)+1)
+	for _, path := range paths {
+		if path != "" && !seen[path] {
+			seen[path] = true
+			ceilings = append(ceilings, path)
+		}
+	}
+	if !seen[temp] {
+		ceilings = append(ceilings, temp)
+	}
+	return strings.Join(ceilings, string(filepath.ListSeparator))
 }
 
 // mapEnv renders a map of overrides as sorted KEY=value entries, so a rebuild

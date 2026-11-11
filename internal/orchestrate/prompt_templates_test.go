@@ -310,19 +310,21 @@ func TestDefaultFinalWorkerTemplateVerifyRules(t *testing.T) {
 		Slug:       "rate-limit-api",
 		Issues:     []string{"the seam is bypassed"},
 		DesignPath: "/tmp/design.md",
-		Checks: checksSection(nil, []config.CheckConfig{
+		Checks: finalChecksSection(nil, []config.CheckConfig{
 			{Name: "race", Run: "go test -race ./..."},
 		}, false),
 	})
 	require.NoError(t, err)
 	assert.NotContains(t, prompt, "Run only the package tests you touch")
 	assert.Contains(t, prompt, "- race: `go test -race ./...`\n")
+	assert.Contains(t, prompt,
+		"Run a check through the binary: `good-vibes verify --exec -- go test -race ./...`.")
 	assert.NotContains(t, prompt, "Before you end your turn")
 
 	none, err := renderPrompt(tmpl, finalWorkerPrompt{
 		Slug:       "rate-limit-api",
 		DesignPath: "/tmp/design.md",
-		Checks:     checksSection(nil, nil, false),
+		Checks:     finalChecksSection(nil, nil, false),
 	})
 	require.NoError(t, err)
 	assert.Contains(t, none, "This project configures no checks.")

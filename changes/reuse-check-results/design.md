@@ -87,17 +87,20 @@ reader treats a reused pass as a pass.
 ```mermaid
 flowchart TB
   Start[run start] --> Cap[capture binary env]
-  Cap --> Ovr[override TMPDIR, TMP, TEMP, GOTMPDIR<br/>= worktree/.good-vibes/tmp]
+  Cap --> Ovr[override TMPDIR, TMP, TEMP, GOTMPDIR<br/>= worktree/.good-vibes/tmp, add it to<br/>GIT_CEILING_DIRECTORIES]
   Ovr --> Save[save env profile in run state]
   Save --> Gate[gate commands]
   Save --> Cmd[good-vibes verify in agent shell]
 ```
 
-At run start the orchestrator builds an env profile: the binary's `PATH`, plus the temp variables pointed at
-`<worktree>/.good-vibes/tmp/`. That folder is gitignored, inside the worktree, and so writable under any harness
-sandbox that lets the agent edit code. Each lane gets its own profile for its own worktree. The profile is saved in the
-run state, so an agent-run command and a resumed run use the same values. Every other variable is inherited from the
-calling process, so tool settings like `GOCACHE` and `GOFLAGS` keep working.
+At run start the orchestrator builds an env profile: the binary's `PATH`, the temp variables pointed at
+`<worktree>/.good-vibes/tmp/`, and `GIT_CEILING_DIRECTORIES` extended with that folder. That folder is gitignored,
+inside the worktree, and so writable under any harness sandbox that lets the agent edit code. The ceiling matters
+because the folder sits in the repository: without it, a tool that treats its temp dir as a clean workspace finds the
+worktree's repository above it, and this repo's own tests fail. An inherited ceiling is kept. Each lane gets its own
+profile for its own worktree. The profile is saved in the run state, so an agent-run command and a resumed run use the
+same values. Every other variable is inherited from the calling process, so tool settings like `GOCACHE` and `GOFLAGS`
+keep working.
 
 `[implement.verify] env` lets a project pin more variables (for example `GOFLAGS = "-mod=mod"`). Those pins become part
 of the profile when it is built, so they are saved with it; a per-gate table such as `[implement.final.verify] env` is
@@ -234,7 +237,8 @@ The worker prompt's checks section changes to point at the command:
 - Final gate: with a matching record present, the final gate still runs every check.
 - Fix step: a second gate on an unchanged tree skips the fix commands and logs why; any changed file runs them.
 - Env profile: a gate check and `good-vibes verify --exec -- env` print the same `TMPDIR`, `TMP`, `TEMP`, `GOTMPDIR`,
-  and `PATH`; the temp folder sits inside the worktree and is ignored by `git status`.
+  `GIT_CEILING_DIRECTORIES`, and `PATH`; the temp folder sits inside the worktree and is ignored by `git status`, and
+  git run from inside it does not discover the worktree's repository.
 - Agent command: run from the run worktree, a lane worktree, and a subdirectory of each finds the right run; outside a
   run it runs plain checks; with two unfinished runs it picks the one owning the worktree.
 - End to end on this repo: a worker runs `good-vibes verify test`, ends its turn without edits, and the gate shows
@@ -256,6 +260,10 @@ The worker prompt's checks section changes to point at the command:
 - **Sandbox refuses the temp folder.** A harness whose sandbox blocks writes under `.good-vibes/` inside the worktree
   would fail every agent-run check. We would see the `verify` command fail with a permission error; the fallback is to
   let `[implement.verify] env` override the temp path.
+- **The git ceiling hides a repository a check wants.** A check that runs git from inside the run temp folder no longer
+  discovers the worktree's repository, which is the point: a tool that treats its temp dir as a clean workspace must
+  not find one. A check that copies a repo under temp still finds that copy; one that needs the worktree's repo must
+  run from the worktree.
 - **Pinned `PATH` hides a tool.** The agent's shell may find a tool that the binary's `PATH` does not, or the other way
   round. The gate already runs with the binary's `PATH`, so the agent now sees the gate's view, which is the one that
   decides approval.
@@ -300,6 +308,6 @@ Effort: hard (the reuse key and race guard decide whether a stale pass can appro
       run ad-hoc commands in the env without recording, and fall back to plain checks outside a run. Test run lookup
       from the run worktree, a lane worktree, a subdirectory, and no run, plus a recorded agent pass that the next gate
       reuses. Docs: the command in `docs/reference/commands.md`.
-- [ ] Rewrite `checksSection` and the gate-fix rule to point workers at `good-vibes verify` and `--exec`, and update the
+- [x] Rewrite `checksSection` and the gate-fix rule to point workers at `good-vibes verify` and `--exec`, and update the
       final worker prompt the same way. Test the rendered section for configured checks, quick forms, fix commands, and
       no checks. Docs: the worker checks paragraph in `docs/concepts/orchestrated-runs.md`.
