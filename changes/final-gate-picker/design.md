@@ -290,7 +290,7 @@ Effort: medium (one new runner step, one flag through two picker implementations
   `Final reviewers` section, the whole-change line, no cadence key, and the no-reviewer warning. Wire
   `Dashboard.openPick`, `tui.PickForPhase`, and the `implement.go` closure to set it from `request.Final`. Test the
   form in gate mode and the dashboard path.
-- [ ] Docs: update `docs/concepts/orchestrated-runs.md` (Picking agents, Final gate), `docs/reference/config.md`,
+- [x] Docs: update `docs/concepts/orchestrated-runs.md` (Picking agents, Final gate), `docs/reference/config.md`,
   `docs/reference/commands.md`, and `docs/guides/herdr.md` so the final gate is one more boundary the picker covers.
 
 ### Phase 2: Name review the same everywhere

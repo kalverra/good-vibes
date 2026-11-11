@@ -6,7 +6,7 @@ summary: Set up the good-vibes panel in the Herdr desktop app, follow one unifie
 tags: [herdr, orchestrated-runs, runner, panel, board, worktree, display, telemetry]
 related: [orchestrated-runs, commands, config]
 sources: ["internal/herdr/*.go", "internal/herdr/mod/*.js", "internal/feed/*.go", "internal/runner/*.go", "internal/orchestrate/run.go", "internal/cli/herdr.go", "internal/tui/*.go"]
-last_verified: 2026-11-06
+last_verified: 2026-11-11
 ---
 
 # Run inside Herdr
@@ -275,13 +275,18 @@ never take focus, so your cursor stays where it was; `herdr_split` picks the dir
 In both shapes the run's terminal output still streams, and the run reports its phase, task, and round. The start screen
 runs before the run and before a resume. It can set every phase's agents up front; the saved roster then runs the
 boundaries without a prompt. Use `--pick-phases` for the interactive boundary picker, or `--no-pick` and
-`--worker`/`--reviewer` to skip the screen.
+`--worker`/`--reviewer` to skip the screen. The picker covers the final gate too: it opens once, titled
+`Final Gate Assignment`, with the saved final worker and reviewers. A crash into the gate resumes there and asks again;
+a dismissal keeps the saved lineup and runs the gate. A changed lineup starts fresh final agents; an unchanged one keeps
+the conversation it had.
 
 Each agent is named for its change, role, and phase, for example `rate-limit-api-worker-phase1`,
 `rate-limit-api-reviewer-phase2`, or `rate-limit-api-reviewer-1-phase2` when the phase has more than one reviewer. The
 final gate drops the phase suffix: `rate-limit-api-final-worker` and `rate-limit-api-final-reviewer`. A run with no
 change slug falls back to `gv-worker-phase1`. A phase that swaps a role's harness or model keeps the same agent name;
-the runner stops the old agent and starts the new one under that name, so the old conversation does not carry over.
+the runner stops the old agent and starts the new one under that name, so the old conversation does not carry over. The
+same holds for a final lineup changed in the start screen or the boundary picker: changed roles restart under the
+`final-worker` and `final-reviewer` names, and unchanged roles keep their conversations.
 
 Herdr caps agent names at 32 characters. When the full name would exceed the cap, the runner shortens the change slug
 and adds a four-character hash of it, keeping the role and phase suffix whole: `tui-implement-view-reviewer-phase1`

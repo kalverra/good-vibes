@@ -6,7 +6,7 @@ summary: A style and optional profile run a worker and reviewers through a chang
 tags: [implement, profiles, reviewers, checkpoints, worktree, dashboard, parallel, final-gate, herdr, telemetry]
 related: [implement-sessions, change-lifecycle]
 sources: ["internal/orchestrate/*.go", "internal/runview/*.go", "internal/feed/*.go", "internal/cli/implement.go", "internal/cli/summary.go", "internal/cli/commit.go", "internal/cli/change_cmds.go", "internal/cli/done.go", "internal/gitx/*.go", "internal/runner/*.go", "internal/herdr/mod/*.js", "internal/tui/*.go", "internal/watch/*.go"]
-last_verified: 2026-11-07
+last_verified: 2026-11-11
 ---
 
 # Orchestrated runs
@@ -34,8 +34,8 @@ configured tier, or an exact model id:
 The screen lists the models already mapped in config as quick choices and has a custom field for any other model id. Use
 `--worker` and `--reviewer` to prefill every phase; either flag also removes the single-session option. `--reviewer`
 replaces the whole reviewer list and `--no-reviewers` runs verify only. `--no-pick` skips the start screen and the
-per-phase pickers and keeps the configured roles. `--print` shows the resolved plan, roster, final gate lineup, final
-verify commands, and landing choice without starting a run.
+boundary pickers, including the final gate's, and keeps the configured roles. `--print` shows the resolved plan, roster,
+final gate lineup, final verify commands, and landing choice without starting a run.
 
 When `implement.style = "orchestrated"` and `implement.effort` maps a rating the change uses, the screen adds a
 `by effort` style and starts on it unless `--profile` names one. Its roster prefills each phase from that phase's
@@ -50,11 +50,18 @@ The roster is saved with the run. Phase boundaries follow it silently, so a run 
 the last. `--pick-phases` keeps the older flow: the boundary picker opens, prefilled with that phase's roster entry, and
 a change is written back to the roster. `--worker` and `--reviewer` turn that picker off.
 
+The final gate is one more boundary the picker covers. With the picker on, it opens once before the gate, titled
+`Final Gate Assignment`, showing the saved final worker and reviewers. Confirming replaces them, and a changed reviewer
+list becomes the gate's own choice instead of following the run. `esc` keeps the saved lineup and runs the gate with it.
+Because the picker asks after the gate saves its position, a crash resumes into the gate and asks again. A resume that
+stopped inside the gate asks once too, keeping the saved stage and feedback. It does not ask between fix rounds. The
+round budget and the final verify commands stay run settings, because the picker changes agents only.
+
 The final gate row is saved on the run with the phase roster. A resume shows the saved final worker and reviewers even
-when config changed, and edits to the row replace them. A run from before the gate saved a lineup inherits the last task
-phase's worker, not the phase it stopped in. The preview and the run use the same plan, so the final worker the screen
-shows is the one the gate runs. `--print` and `status` print the final lineup and the final verify commands beside the
-phase roster. `--print` also prints `final.land`.
+when config changed, and edits to the row replace them. A picker answer writes back to the same saved lineup. A run from
+before the gate saved a lineup inherits the last task phase's worker, not the phase it stopped in. The preview and the
+run use the same plan, so the final worker the screen shows is the one the gate runs. `--print` and `status` print the
+final lineup and the final verify commands beside the phase roster. `--print` also prints `final.land`.
 
 When the design has a parallel group, the start screen shows a Teams section. For an orchestrated run it reads, for
 example, `3 of 3 · phases of a parallel group run at once · +/- changes`. `+` (or `=`) raises the count and `-` lowers
@@ -739,6 +746,15 @@ run = "golangci-lint run ./..."
 paths = ["**/*.go", "go.mod", ".golangci.yaml"]
 ```
 
+With the boundary picker on, the gate asks for its lineup before it runs. The form is titled `Final Gate Assignment`,
+says `Reviews the whole change after the last phase.`, and edits the worker and the `Final reviewers` list; it has no
+cadence key. A confirmed answer replaces the saved worker and reviewers, and a changed reviewer list is recorded as the
+gate's own choice instead of coming from the run. A dismissed or unchanged answer writes nothing, so the gate runs with
+the saved lineup. The request comes after the gate saves its position, so a crash resumes into the gate and asks again. A
+resume that stopped inside the gate asks once too, keeps the saved stage and feedback, and starts fresh conversations
+only for changed agents. `--no-pick`, a non-terminal run, and `--worker`, `--reviewer`, or `--no-reviewers` keep the
+saved lineup.
+
 `implement.verify` runs after every worker turn, so it has to stay fast. `final.verify` runs once, on the whole change,
 in the run worktree and with the same shape as `implement.verify`: optional `fix` commands, named `checks`, `max_fails`,
 and `parallel`. With empty `final.verify`, the run skips straight to the final review. A `final.worker` without final
@@ -759,7 +775,9 @@ final review is not skipped for a diff that only touches tests and docs, because
 reviewers judge. Their prompt asks whether the change meets the proposal's goals and calls out problems that cross
 phases, such as duplicated helpers, a seam added in one phase and bypassed later, or docs that contradict each other.
 When `final.reviewers` is empty and every phase reviews early, the run approves after verify. `--no-reviewers` clears
-both the run's reviewers and the final reviewers, so a run can turn every reviewer off.
+both the run's reviewers and the final reviewers, so a run can turn every reviewer off. If the picker clears every final
+reviewer and there are no final verify commands, the gate has nothing to run: the form warns `none · the gate has nothing
+to run` and the run finishes after the last phase.
 
 Any `## Bad` issue sends the change to the final worker like a failed verify. The worker gets the reviewers' `Intent`,
 `Good` bullets, and every issue, plus every handoff; verify runs again, and the final reviewers check the new
@@ -773,10 +791,10 @@ worktree. The reviewer prompt inlines up to 200 KB; above that it carries `git d
 
 The run saves the final worker, the final reviewers, the final gate config, and the gate's stage. A resume keeps them
 even when config changed, continues at the saved stage with the failed output or issues, and gets a fresh fix budget. It
-does not repeat the last handoff or any phase. When the run has no saved final lineup, the resume plan inherits the last
-task phase's worker and the current config's final reviewers and verify commands, falling back to the run's reviewers
-when any phase uses `change`. This works when the last phase is a parallel group too: the gate starts after the group
-lands and its combined verify passes.
+does not repeat the last handoff or any phase. With the picker on, a resume into the gate asks for the lineup once, as
+above. When the run has no saved final lineup, the resume plan inherits the last task phase's worker and the current
+config's final reviewers and verify commands, falling back to the run's reviewers when any phase uses `change`. This
+works when the last phase is a parallel group too: the gate starts after the group lands and its combined verify passes.
 
 A final gate run writes `verify-final-r<round>.log`, its worker turn writes `worker-final-r<round>.log`, and its
 reviewers write `final-review-<n>.log`, all under `.good-vibes/runs/<id>/`.

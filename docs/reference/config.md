@@ -5,7 +5,7 @@ type: reference
 summary: The config layers, keys, defaults, and override rules.
 tags: [config]
 sources: ["internal/config/*.go", "internal/config/defaults.toml"]
-last_verified: 2026-11-05
+last_verified: 2026-11-11
 ---
 
 # Configuration
@@ -177,10 +177,15 @@ the selected phase lineup to every phase, and the agent editor changes the selec
 `Final gate` row follows the phases with the final worker and reviewers. `A` never copies into it. The screen also lists
 the start styles and profiles, and each lineup lists the configured tiers and a custom model field. `--worker`,
 `--reviewer`, and `--no-reviewers` prefill every phase and rule out a single session; `--no-pick` skips the start screen
-and the per-phase pickers. The roster and final gate lineup are saved in the run state, so boundaries follow them
-without a prompt. `--pick-phases` asks at each boundary instead. A resume opens the screen with the saved roster and
-final lineup; changing either starts fresh conversations for the changed roles. A resume without a saved roster keeps
-the old boundary picker. `--print` shows the roster, final gate lineup, final verify commands, and landing choice.
+and the boundary pickers, including the final gate's. The roster and final gate lineup are saved in the run state, so
+boundaries follow them without a prompt. `--pick-phases` asks at each boundary instead, including once before the final
+gate. The gate picker is titled `Final Gate Assignment` and edits the final worker and reviewers; a confirmed answer
+replaces the saved lineup, and a changed reviewer list is recorded as the gate's own choice instead of falling back to
+the run's. `esc` keeps the saved lineup. The picker asks after the gate saves its position, so a crash resumes into the
+gate and asks again, while a dismissal runs the gate with the saved lineup. A resume that stopped inside the gate asks
+once without losing its stage or feedback. A resume opens the screen with the saved roster and final lineup; changing
+either starts fresh conversations for the changed roles. A resume without a saved roster keeps the old boundary picker.
+`--print` shows the roster, final gate lineup, final verify commands, and landing choice.
 
 When `implement.effort` maps a rating the change uses and `--profile` is not set, the screen adds a `by effort` style
 and starts on it. The style prefills each phase from its own rating: the phase's own line, else the design's. A
@@ -276,6 +281,8 @@ gives the task a fresh budget.
 `final.verify` runs once after the last phase's handoff, on the whole change and in the run worktree. It is separate
 from `implement.verify`, which runs after every worker turn and has to stay fast. `final.reviewers` then reviews the
 whole change. The gate is on when `final.verify` or `final.reviewers` is non-empty; `final.worker` alone does nothing.
+When the boundary picker is on, it asks for the final worker and reviewers before the gate runs, and a confirmed answer
+replaces these saved values. `final.max_rounds` and the final verify commands are not part of the picker.
 
 ```toml
 [implement.final]
