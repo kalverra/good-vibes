@@ -1032,23 +1032,24 @@ func (c *command) runOrchestrated(
 		}
 	}
 	run, err := orchestrate.Start(runCtx, orchestrate.Options{
-		ProjectDir:  dir,
-		Config:      cfg,
-		Slug:        slug,
-		Mode:        label,
-		Roles:       roleArg,
-		Roster:      rosterArg,
-		Final:       finalArg,
-		SelectRoles: selectRoles,
-		Observer:    observer,
-		Teams:       teams,
-		Plan:        plan,
-		Harness:     c.app.Harnesses,
-		Prices:      prices,
-		Now:         c.app.Now,
-		Environ:     c.app.Environ,
-		Stdout:      c.app.Stdout,
-		Stderr:      c.app.Stderr,
+		ProjectDir:   dir,
+		Config:       cfg,
+		Slug:         slug,
+		Mode:         label,
+		Roles:        roleArg,
+		Roster:       rosterArg,
+		Final:        finalArg,
+		SelectRoles:  selectRoles,
+		Observer:     observer,
+		WatchCommand: watchCommand(),
+		Teams:        teams,
+		Plan:         plan,
+		Harness:      c.app.Harnesses,
+		Prices:       prices,
+		Now:          c.app.Now,
+		Environ:      c.app.Environ,
+		Stdout:       c.app.Stdout,
+		Stderr:       c.app.Stderr,
 	})
 	// Release the terminal before the summary, and print it only after the
 	// dashboard's final frame or the plain stream has ended.
@@ -1060,6 +1061,17 @@ func (c *command) runOrchestrated(
 		return err
 	}
 	return c.applyLand(dir, cfg, run, interactive)
+}
+
+// watchCommand is the binary that opens the run wall's watch pane. A process
+// that cannot name its own binary leaves the wall off, and the run keeps
+// today's sub-agent placement.
+func watchCommand() []string {
+	exe, err := os.Executable()
+	if err != nil || exe == "" {
+		return nil
+	}
+	return []string{exe}
 }
 
 // resolveRunner turns auto into the concrete runner this process uses. Auto

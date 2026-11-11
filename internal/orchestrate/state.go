@@ -17,6 +17,7 @@ import (
 	"github.com/kalverra/good-vibes/internal/config"
 	"github.com/kalverra/good-vibes/internal/fsx"
 	"github.com/kalverra/good-vibes/internal/gate"
+	herdrrunner "github.com/kalverra/good-vibes/internal/runner"
 )
 
 // Run folder names and the state file inside one.
@@ -69,6 +70,9 @@ type Run struct {
 	// Terminal is the Herdr desktop app terminal the run last reported from.
 	// It is empty outside the app. A resume from another terminal overwrites it.
 	Terminal string `json:"terminal,omitempty"`
+	// Wall is the Herdr space and tab that holds the run's agents. It is empty
+	// outside the app and when the wall could not be opened.
+	Wall *herdrrunner.Wall `json:"wall,omitempty"`
 	// Base is the commit the run started from.
 	Base string `json:"base"`
 	// ChangeCopy holds the blob hash of each change-folder file copied from

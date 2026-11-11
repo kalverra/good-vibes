@@ -61,6 +61,10 @@ type Options struct {
 	Environ []string
 	// Display overrides the Herdr reporter. Nil builds one from Environ.
 	Display herdr.Display
+	// WatchCommand is the argv that opens the run wall's watch pane in the
+	// Herdr desktop app. The run id and --hold are appended. Empty means no
+	// wall, so tests and headless runs start agents as sub-agents.
+	WatchCommand []string
 	// Prices prices token counts when a harness records no cost of its own.
 	// Nil means tokens only. The run path reads a cache, never the network.
 	Prices *pricing.Catalog
@@ -144,7 +148,7 @@ func Start(ctx context.Context, opts Options) (*Run, error) {
 
 	r := &runner{opts: opts, run: run, runs: runs, display: newDisplay(opts)}
 	stopReason := ""
-	if err := r.setup(repo, opts.Plan != nil, roles); err != nil {
+	if err := r.setup(ctx, repo, opts.Plan != nil, roles); err != nil {
 		stopReason = err.Error()
 	} else {
 		r.report("run %s: %s on %s (%d reviewers, max %d rounds)",
@@ -275,6 +279,9 @@ type runner struct {
 	// mu guards saving the run record and the first stop reason.
 	mu     sync.Mutex
 	halted bool
+	// wallTried records that this process already tried to open the run wall,
+	// so a phase boundary never opens a second one.
+	wallTried bool
 	// eventMu serializes events, reporting, and display calls. Lanes run in
 	// parallel and share one observer and display.
 	eventMu sync.Mutex
@@ -396,7 +403,7 @@ func StaleBinaryWarning(repo *gitx.Repo, revision string, modified bool) string 
 
 // setup creates or reattaches the worktree, seeds the run lane's lineup, and
 // resolves the adapters.
-func (r *runner) setup(repo *gitx.Repo, resume bool, initial Roles) error {
+func (r *runner) setup(ctx context.Context, repo *gitx.Repo, resume bool, initial Roles) error {
 	cfg := r.opts.Config
 	r.warnStaleBinary(repo)
 	r.callTimeout = parseDuration(cfg.Implement.CallTimeout)
@@ -512,6 +519,10 @@ func (r *runner) setup(repo *gitx.Repo, resume bool, initial Roles) error {
 		r.run.resetGateFailures()
 		r.clearHerdrSessions()
 	}
+
+	// The wall is opened before any adapter resolves, so the first agent of the
+	// run joins it. A run outside the desktop app leaves it empty.
+	r.ensureWall(ctx)
 
 	if err := r.applyRunRoles(); err != nil {
 		return err
