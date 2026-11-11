@@ -499,6 +499,12 @@ func TestRunReusesPassingCheck(t *testing.T) {
 	assert.Equal(t, first.Checks[0].Duration.Milliseconds(), second.Checks[0].Reused.DurationMS)
 	assert.Equal(t, "ok", second.Checks[0].Output, "the stored tail fills the result")
 	assert.Equal(t, 1, calls, "a reused check does not run")
+
+	// Every surface that words a result names the reuse.
+	assert.Contains(t, second.Log(), "### test (passed, reused from gate at ")
+	assert.Contains(t, second.Log(), ", ran ")
+	assert.Contains(t, second.Log(), "ok", "the log prints the stored tail")
+	assert.Contains(t, second.Summary(), "test reused")
 }
 
 func TestRunReuseMissesWhenMatchedFileChanges(t *testing.T) {

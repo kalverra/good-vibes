@@ -239,6 +239,10 @@ type Check struct {
 	DurationSeconds int64  `json:"duration_seconds"`
 	Tail            string `json:"tail,omitempty"`
 	Log             string `json:"log,omitempty"`
+	// Reused is true when the gate took the pass from the run's check store.
+	Reused bool `json:"reused,omitempty"`
+	// ReusedFrom names the source of a reused pass, such as "gate".
+	ReusedFrom string `json:"reused_from,omitempty"`
 }
 
 // Lane is one phase's saved position in a parallel group. Worktree is empty
@@ -626,6 +630,8 @@ func checksFromView(rows []orchestrate.CheckState) []Check {
 			DurationSeconds: row.DurationMS / 1000,
 			Tail:            row.Tail,
 			Log:             row.Log,
+			Reused:          row.Reused,
+			ReusedFrom:      row.ReusedFrom,
 		})
 	}
 	return out

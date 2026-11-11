@@ -1165,14 +1165,17 @@ function phaseAgents(run, phase, live) {
 }
 
 // checkPills draws one pill per verify check: glyph, name, and the time it
-// took. A failed pill opens its log as plain text. The rows come from the feed
-// and stay after a verify ends, so the last result shows until the next one.
+// took. A reused pass adds ↺ beside the glyph, because the gate took a stored
+// pass instead of running the command. A failed pill opens its log as plain
+// text. The rows come from the feed and stay after a verify ends, so the last
+// result shows until the next one.
 function checkPills(t, checks) {
   return (checks ?? []).map((check) => {
     const state = check.state || "queued";
     const timed = state === "running" || state === "passed" || state === "failed";
     const duration = timed ? checkDuration(check.duration_seconds) : "";
-    const label = [checkGlyph(state), check.name, duration].filter(Boolean).join(" ");
+    const reused = check.reused ? "↺" : "";
+    const label = [checkGlyph(state), reused, check.name, duration].filter(Boolean).join(" ");
     return pill(t, label, checkTone(t, state), checkLogDocument(check));
   });
 }

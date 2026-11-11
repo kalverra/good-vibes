@@ -251,11 +251,18 @@ type CheckState struct {
 	Tail string `json:"tail,omitempty"`
 	// Log is the verify log's name in the run folder.
 	Log string `json:"log,omitempty"`
+	// Reused is true when the gate took the pass from the run's check store
+	// instead of running the command. The state stays passed.
+	Reused bool `json:"reused,omitempty"`
+	// ReusedFrom names where the reused pass came from, such as "gate" or
+	// "agent p2 t3".
+	ReusedFrom string `json:"reused_from,omitempty"`
 }
 
 // CheckLine renders check rows in one compact line, such as
-// "lint ✓ 2s · test ● 12s · build ○". It is the one formatter every Go view
-// uses. A running row shows the time since it started, read from now.
+// "lint ✓ 2s · test ✓ reused · build ○". It is the one formatter every Go view
+// uses. A running row shows the time since it started, read from now. A reused
+// pass takes "reused" in place of its time.
 func CheckLine(checks []CheckState, now time.Time) string {
 	if len(checks) == 0 {
 		return ""
@@ -269,6 +276,10 @@ func CheckLine(checks []CheckState, now time.Time) string {
 				part += " " + shortCheckDuration(elapsed)
 			}
 		case CheckPassed, CheckFailed:
+			if check.Reused {
+				part += " reused"
+				break
+			}
 			part += " " + shortCheckDuration(time.Duration(check.DurationMS)*time.Millisecond)
 		}
 		parts = append(parts, part)

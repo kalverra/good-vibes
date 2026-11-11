@@ -1016,6 +1016,8 @@ func (m *dashModel) chip(label string, state chipState, icon string) string {
 		return selectedStyle.Render("[" + icon + " " + label + "]")
 	case chipDone:
 		return okStyle.Render("[✓ " + label + "]")
+	case chipReused:
+		return okStyle.Render("[↺ " + label + "]")
 	case chipFailed:
 		return failStyle.Render("[✗ " + label + "]")
 	case chipChanges:
@@ -1034,6 +1036,7 @@ const (
 	chipPending chipState = iota
 	chipActive
 	chipDone
+	chipReused
 	chipFailed
 	chipWaiting
 	chipChanges
@@ -1066,12 +1069,26 @@ func (m *dashModel) verifyState() chipState {
 		return chipWaiting
 	}
 	if m.verify == "passed" || m.stage > stageVerify {
+		if m.verifyReused() {
+			return chipReused
+		}
 		return chipDone
 	}
 	if m.stage == stageVerify {
 		return chipActive
 	}
 	return chipPending
+}
+
+// verifyReused reports whether the current check rows include a pass the gate
+// reused, so the pipeline marks the verify with ↺.
+func (m *dashModel) verifyReused() bool {
+	for _, check := range m.checks {
+		if check.Reused {
+			return true
+		}
+	}
+	return false
 }
 
 // reviewLabel names the reviewer stage and keeps the skipped count in view.

@@ -258,7 +258,7 @@ func TestRenderChecksGolden(t *testing.T) {
 		Round: 1, MaxRounds: 3, VerifyFails: 1, MaxVerifyFails: 5,
 		Status: orchestrate.LaneRunning,
 		Checks: []orchestrate.CheckState{
-			{Name: "lint", State: orchestrate.CheckPassed, DurationMS: 2000},
+			{Name: "lint", State: orchestrate.CheckPassed, DurationMS: 2000, Reused: true, ReusedFrom: "gate"},
 			{
 				Name:       "test",
 				State:      orchestrate.CheckFailed,

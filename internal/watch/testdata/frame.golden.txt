@@ -14,7 +14,7 @@ checks    1 checkpoint(s)
 
 lanes
 lane 1    Phase 1: Storage  task 2/2  round 1/3  verify 1/5
-verify    lint ✓ 2s · test ✗ 12s
+verify    lint ✓ reused · test ✗ 12s
   test failed · /runs/one/verify-lane.log
     --- FAIL: TestStore
         store_test.go:42: want 3 rows, got 2

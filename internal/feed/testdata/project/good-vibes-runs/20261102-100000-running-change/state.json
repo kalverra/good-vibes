@@ -73,7 +73,9 @@
       "state": "passed",
       "started_at": "2026-11-02T10:29:32Z",
       "duration_ms": 12000,
-      "log": "verify-p2-t1-a3.log"
+      "log": "verify-p2-t1-a3.log",
+      "reused": true,
+      "reused_from": "agent p2 t1"
     },
     {
       "name": "build",

@@ -66,6 +66,7 @@ type Options struct {
     Changed  []string
     Progress func(int, CheckResult)
     Env      []string // full environment for every command; nil inherits
+    KeyEnv   []string // pinned part of Env that moves a result key
     Store    Store    // nil turns reuse off (final gate)
     Exec     ExecFunc // nil uses runShell; shared-check-slots wraps this
 }
@@ -128,7 +129,8 @@ check that raced an edit, or that wrote files itself, is never stored.
 
 Records live in the project's run folder, `.good-vibes/runs/<id>/checks/<key>.json`, one file per key, written with
 `fsx.WriteFileAtomic` so parallel checks and an agent command never corrupt each other. A record holds the check name,
-command, duration, source (`gate`, `agent`, plus the step label such as `p2 t3`), finish time, and the output tail.
+command, duration, source (`gate` for a gate run, or `agent` plus the step label such as `p2 t3`), finish time, and the
+output tail.
 Only passes are recorded. A failure is never stored, so a flaky failure always runs again and a flaky pass is no more
 trusted than one live run would be.
 
@@ -145,7 +147,7 @@ sequenceDiagram
   L->>G: Options{Env, Store, Exec}
   G->>G: fix step (skipped if tree digest matches last fix)
   loop each check that applies
-    G->>G: key = hash(name, cmd, env, inputs)
+    G->>G: key = hash(name, cmd, pinned env, inputs)
     G->>S: Lookup(key)
     alt hit
       S-->>G: Record
@@ -211,7 +213,7 @@ The worker prompt's checks section changes to point at the command:
 | verify log | `### test (passed, reused from agent p2 t3 at 19:18:03, ran 1m50s)` plus the stored tail |
 | reviewer summary | `test reused` in the list of checks |
 | feed / `status --json` | `reused` and `reused_from` on each check |
-| panel and TUI | `↺` beside the check glyph |
+| panel and TUI | `↺` beside the check glyph in the panel; `↺` on the verify chip in the TUI |
 
 ### Rejected options
 
@@ -247,6 +249,10 @@ The worker prompt's checks section changes to point at the command:
   or a tool version. Mitigation: `paths` already define what a check depends on, a no-paths check keys on the whole
   tree, the final gate never reuses, and the log names every reuse. A project with loose `paths` should notice reused
   checks that should have failed in the final gate.
+- **A skipped fix hides a transient fix failure.** A fix command that exits non-zero still leaves a tree digest, so a
+  later gate on that unchanged tree skips the fix instead of retrying it. Fix status is logged rather than gated, so
+  the cost is a missed retry; the checks still run. Deleting the run's `.good-vibes/runs/<id>/checks/` folder forces
+  the next gate to run its fixes again.
 - **Sandbox refuses the temp folder.** A harness whose sandbox blocks writes under `.good-vibes/` inside the worktree
   would fail every agent-run check. We would see the `verify` command fail with a permission error; the fallback is to
   let `[implement.verify] env` override the temp path.
@@ -281,7 +287,7 @@ Effort: hard (the reuse key and race guard decide whether a stale pass can appro
       key after each check, never record failures, and skip the fix step on an unchanged tree. Pass the store from task,
       phase, and integration gates and none from the final gate. Test hits, misses on path, command, and env changes,
       the race guard, the no-paths rule, failures, the fix skip, and the final gate running fresh.
-- [ ] Show reuse everywhere a check appears: `reused` and `reused_from` on `CheckState` and the feed check, `✓ reused`
+- [x] Show reuse everywhere a check appears: `reused` and `reused_from` on `CheckState` and the feed check, `✓ reused`
       in `CheckLine`, the reuse line in the verify log, `reused` in the reviewer summary, and the `↺` mark in the TUI and
       panel. Refresh goldens and validate the panel with `herdr-app check`. Docs: the check line and verify log in
       `docs/concepts/orchestrated-runs.md`, the `status --json` fields in `docs/reference/commands.md`, and the panel

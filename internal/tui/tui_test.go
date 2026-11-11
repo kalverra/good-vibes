@@ -2712,6 +2712,22 @@ func TestDashboardShowsCheckRows(t *testing.T) {
 	require.NotEmpty(t, model.logs)
 	assert.Equal(t, "verify: lint ✓ 2s · test ✗ 3s", model.logs[len(model.logs)-1].text,
 		"the plain log prints the check line with the verify result")
+
+	// A pass the gate reused keeps the word in the line and marks the verify
+	// chip with ↺.
+	model.apply(orchestrate.Event{
+		Kind: orchestrate.EventCheck,
+		Lane: 0,
+		Checks: []orchestrate.CheckState{
+			{Name: "lint", State: orchestrate.CheckPassed, DurationMS: 2000},
+			{Name: "test", State: orchestrate.CheckPassed, DurationMS: 3000, Reused: true, ReusedFrom: "agent p1 t1"},
+		},
+	})
+	model.apply(orchestrate.Event{Kind: orchestrate.EventVerifyDone, Verify: "passed"})
+	rendered = plain(model.render())
+	assert.Contains(t, rendered, "test ✓ reused", "the check line names the reused pass")
+	assert.Contains(t, rendered, "[↺ verify lint ✓ 2s · test ✓ reused]",
+		"the pipeline marks a reused verify with ↺")
 }
 
 func TestDashboardRecoversFromOutOfOrderCheckEvents(t *testing.T) {

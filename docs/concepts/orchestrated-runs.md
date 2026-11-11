@@ -214,6 +214,13 @@ every view shows the last result until the next verify starts: `lint ✓ 2s · t
 keeps its own rows, and the final gate keeps its own, so a line never mixes one lane's checks with another's or with the
 last phase's.
 
+The gate stores each pass it earns in the run's check folder, keyed on the check's command, pinned environment, and the
+files its `paths` match. A later gate on the same inputs reuses that pass instead of running the command. The row stays
+`passed`, with the original `duration_ms` and `reused: true`, and `reused_from` names where it came from, such as
+`gate` or `agent p2 t3`. The check line prints `test ✓ reused` in place of the time, and the reviewer summary says
+`test reused`. A failure is never stored, so a flaky failure always runs again; the final gate passes no store, so it
+always runs fresh.
+
 A `Docs: none (reason)` task needs no edits, so the binary approves it directly. It ticks the box and writes the task
 checkpoint without a worker, verify, or review turn. After the last phase's handoff, the optional
 [final gate](#final-gate) runs its verify and whole-change review once.
@@ -892,7 +899,9 @@ the phase started. For example, the first task of phase 2 (global task 3) on its
 `verify-p2-t3-a1.log`, and a phase 1 fix turn after one task attempt writes `verify-p1-review-a2.log`. An integration
 attempt writes `verify-integrate-<group>-a<attempt>.log`, and the final gate writes `verify-final-a<attempt>.log`. The
 log holds the fix commands' output, every check with its status, output, and duration, and any files a check changed.
-Lanes use their own phase number, so two teams never write the same verify file. No step overwrites another step's log.
+A reused pass names its source, finish time, and original duration in the heading, such as
+`### test (passed, reused from gate at 19:18:03, ran 1m50s)`, then prints the stored tail of its output. Lanes use their
+own phase number, so two teams never write the same verify file. No step overwrites another step's log.
 
 Only one process drives a change at a time. A run holds a claim beside the run records, and a second start or resume
 fails with the pid, host, and start time of the process that holds it. The claim ends when that process exits, including
@@ -901,8 +910,9 @@ Ctrl-C, so a crash never leaves it stale.
 `good-vibes watch <slug>` draws a separate, read-only dashboard from that state and those files: phase, task, round,
 review cadence, the check line, checkpoints, latest review, the final gate and its verdict, issues, stop reason, and the
 tail of the newest transcript. The check line shows each configured check's glyph and time, with `○` queued, `●`
-running, `✓` passed, `✗` failed, and `–` skipped. A running check counts up from its saved start, and a failed check
-also prints its name, log path, and up to eight lines of its output. A running lane and the final gate block get their
+running, `✓` passed, `✗` failed, and `–` skipped. A reused pass keeps `✓` and prints `reused` in place of its time. A
+running check counts up from its saved start, and a failed check also prints its name, log path, and up to eight lines
+of its output. A running lane and the final gate block get their
 own check line. Rows stay after a verify, so the last result is still there until the next one starts. A `●` row on a
 run that is not running can never finish, so `status --json` and the panel read it as `canceled` and the watch line
 draws it as `○` instead of counting up. It loads the same run view as `status` and the panel, so it follows the shared
@@ -930,9 +940,9 @@ its newest `review`, and each parallel lane carries its newest `review`. A role 
 (`final review`, `review per phase`, `review per task`, or `no review`), and a run with a saved final lineup carries
 `final` with the stage, reviewers, `reviewers_from`, and newest final review. The run cursor, each lane, and the final
 gate carry `checks`: one row per configured check with its name, state, duration, the last lines of a failed check's
-output, and the absolute verify log. Run-wide role usage repeats across lanes by role name, so the panel reads phase or
-lane roles when it needs one agent's numbers. A run saved before roles and in-flight windows still reports its
-checkpoint totals; a missing role split is simply absent.
+output, the absolute verify log, and `reused` with `reused_from` when the gate took a stored pass. Run-wide role usage
+repeats across lanes by role name, so the panel reads phase or lane roles when it needs one agent's numbers. A run
+saved before roles and in-flight windows still reports its checkpoint totals; a missing role split is simply absent.
 
 `good-vibes implement <slug> --style orchestrated --print` resolves the roles and settings and prints them, the UI,
 rounds, and next task without creating a run.

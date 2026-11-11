@@ -296,8 +296,9 @@ windows still report checkpoint totals; a missing role split is simply absent.
 `checks` holds one row per configured verify check on the run cursor, each lane, and the final gate. A row carries its
 `name`, `state` (`queued`, `running`, `passed`, `failed`, `skipped`, or `canceled`), `duration_seconds`, the last lines
 of a failed check's output in `tail`, and the absolute path of the verify log in `log`. A running row's seconds are the
-time it has spent so far. `canceled` is a running row read while the run is not running, so a crash mid-check does not
-show a check running forever; it is never saved.
+time it has spent so far. A reused pass adds `reused: true` and `reused_from`, the source that recorded it, such as
+`gate` or `agent p2 t3`, and keeps the original `duration_seconds`. `canceled` is a running row read while the run is
+not running, so a crash mid-check does not show a check running forever; it is never saved.
 
 `implement` runs the next phase with an unfinished task. It first reads `depends_on` from the main checkout and refuses
 the change while any dependency is unfinished, naming each one with its status. The gate runs before the start screen, a

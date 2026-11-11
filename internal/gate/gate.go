@@ -458,7 +458,11 @@ func (r Result) Log() string {
 	for _, check := range r.Checks {
 		fmt.Fprintf(&b, "\n### %s (%s", check.Name, check.Status)
 		if check.Status != Skipped {
-			fmt.Fprintf(&b, ", %s", formatDuration(check.Duration))
+			if check.Reused != nil {
+				b.WriteString(", " + reuseNote(check.Reused))
+			} else {
+				fmt.Fprintf(&b, ", %s", formatDuration(check.Duration))
+			}
 		}
 		b.WriteString(")\n")
 		if check.Status == Skipped {
@@ -495,6 +499,10 @@ func (r Result) Summary() string {
 		parts := make([]string, 0, len(r.Checks))
 		for _, check := range r.Checks {
 			if check.Status == Skipped {
+				continue
+			}
+			if check.Reused != nil {
+				parts = append(parts, check.Name+" reused")
 				continue
 			}
 			parts = append(parts, fmt.Sprintf("%s %s", check.Name, formatDuration(check.Duration)))
@@ -554,6 +562,20 @@ func (r Result) Feedback(maxLines int) string {
 	}
 	b.WriteString("\nThe full output is in the verify log.\n")
 	return b.String()
+}
+
+// reuseNote words a reused pass for the verify log, such as
+// "reused from gate at 19:18:03, ran 1m50s".
+func reuseNote(record *Record) string {
+	note := "reused"
+	if record.Source != "" {
+		note += " from " + record.Source
+	}
+	if finished, err := time.Parse(time.RFC3339, record.FinishedAt); err == nil {
+		note += " at " + finished.Format("15:04:05")
+	}
+	note += ", ran " + formatDuration(time.Duration(record.DurationMS)*time.Millisecond)
+	return note
 }
 
 // formatDuration keeps a timing short in summaries. A check faster than a

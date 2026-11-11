@@ -712,7 +712,9 @@
             "name": "test",
             "state": "passed",
             "duration_seconds": 12,
-            "log": "/project/.good-vibes/runs/20261102-100000-running-change/verify-p2-t1-a3.log"
+            "log": "/project/.good-vibes/runs/20261102-100000-running-change/verify-p2-t1-a3.log",
+            "reused": true,
+            "reused_from": "agent p2 t1"
           },
           {
             "name": "build",

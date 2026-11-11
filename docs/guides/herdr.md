@@ -115,7 +115,8 @@ knows both spend and finished tasks. A model or role whose spend is unknown read
 role's share reads `—`. A phase card keeps its short `time · tokens · $` header; click the header to open the same
 breakdown for that phase. A sequential run keeps its round pill, its `verify n/m` failure count, one pill per verify
 check, and its review pill in this strip. A check pill carries a glyph, the check's name, and its time, so a running
-verify reads `lint ✓ 2s · test ● 12s · build ○` and the time moves as the check runs. A failed check's pill opens its
+verify reads `lint ✓ 2s · test ● 12s · build ○` and the time moves as the check runs. A reused pass adds `↺` beside the
+glyph, so `✓ ↺ test 2s` means the gate took a stored pass and did not run the command. A failed check's pill opens its
 log in the Document view as plain text. A parallel run moves those pills to each phase card, because one run-wide
 verdict would misrepresent several lanes. While the current phase uses change cadence, the strip drops the review pill,
 because no phase review runs until the gate.

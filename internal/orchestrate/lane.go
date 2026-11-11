@@ -1596,6 +1596,11 @@ func (l *lane) checkProgress(into *[]CheckState, logName string) func(int, gate.
 			row.State = string(check.Status)
 			row.Log = logName
 			row.DurationMS = check.Duration.Milliseconds()
+			row.Reused = check.Reused != nil
+			row.ReusedFrom = ""
+			if check.Reused != nil {
+				row.ReusedFrom = check.Reused.Source
+			}
 			switch check.Status {
 			case gate.Running:
 				row.StartedAt = now.UTC().Format(time.RFC3339)

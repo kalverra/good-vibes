@@ -29,7 +29,15 @@ func TestCheckRowsRoundTrip(t *testing.T) {
 			Log:        "verify-p1-t1-a1.log",
 		},
 		{
-			Name:  "test",
+			Name:       "test",
+			State:      orchestrate.CheckPassed,
+			DurationMS: 12000,
+			Log:        "verify-p1-t1-a1.log",
+			Reused:     true,
+			ReusedFrom: "agent p1 t1",
+		},
+		{
+			Name:  "build",
 			State: orchestrate.CheckFailed,
 			Tail:  "--- FAIL: TestThing\nmain_test.go:5: boom",
 			Log:   "verify-p1-t1-a1.log",
@@ -61,6 +69,13 @@ func TestCheckLine(t *testing.T) {
 		{Name: "build", State: orchestrate.CheckQueued},
 	}
 	assert.Equal(t, "lint ✓ 2s · test ● 12s · build ○", orchestrate.CheckLine(checks, now))
+
+	reused := []orchestrate.CheckState{
+		{Name: "lint", State: orchestrate.CheckPassed, DurationMS: 2000},
+		{Name: "test", State: orchestrate.CheckPassed, DurationMS: 12000, Reused: true, ReusedFrom: "gate"},
+	}
+	assert.Equal(t, "lint ✓ 2s · test ✓ reused", orchestrate.CheckLine(reused, now),
+		"a reused pass takes the word in place of its time")
 
 	ended := []orchestrate.CheckState{
 		{Name: "lint", State: orchestrate.CheckFailed, DurationMS: 3200},
@@ -215,6 +230,70 @@ func TestRunSettlesChecksBeforeVerifyDone(t *testing.T) {
 		assert.Equal(t, orchestrate.CheckPassed, check.State,
 			"the last check event holds the settled rows, not a running one")
 	}
+}
+
+func TestRunRecordsReusedTaskChecks(t *testing.T) {
+	t.Parallel()
+	// Two real tasks in one phase. The worker writes work.txt on the first
+	// turn and leaves it alone, so the second task's gate sees the same check
+	// inputs and reuses the pass the first task earned.
+	design := `# Design: Rate limit the API
+
+## Context
+
+Traffic is uneven.
+
+## Approach
+
+Count per key.
+
+## Verification
+
+Integration test with Redis.
+
+## Risks
+
+Limits can be too tight.
+
+## TODO
+
+### Phase 1: Storage
+
+- [ ] First task
+- [ ] Second task
+- [ ] Docs: none (test)
+`
+	dir, cfg := newRunProjectWithDesign(t, design)
+	cfg.Implement.Verify = config.VerifyConfig{MaxFails: 5, Checks: []config.CheckConfig{{
+		Name:  "stable",
+		Run:   `sleep 0.02; printf x >> .good-vibes/tmp/reuse-count.txt`,
+		Paths: []string{"work.txt"},
+	}}}
+	fake := &fakeHarness{
+		skipWorkWrite: true,
+		onWorker: func(_ *fakeHarness, req harness.Request) error {
+			if req.Step.Kind == orchestrate.StepHandoff || req.Step.Task != 1 {
+				return nil
+			}
+			return os.WriteFile(filepath.Join(req.Dir, "work.txt"), []byte("stable\n"), 0o600)
+		},
+	}
+
+	run, output, err := startRun(t, dir, cfg, fake, false)
+	require.NoError(t, err, output)
+	require.Equal(t, orchestrate.Done, run.Status)
+
+	require.Len(t, run.Checks, 1)
+	assert.Equal(t, orchestrate.CheckPassed, run.Checks[0].State)
+	assert.True(t, run.Checks[0].Reused, "the second task gate reuses the first task's pass")
+	assert.Equal(t, "gate", run.Checks[0].ReusedFrom)
+	assert.Positive(t, run.Checks[0].DurationMS, "a reused row keeps the original time")
+
+	worktree := filepath.Join(dir, ".good-vibes", "worktrees", runSlug)
+	runsPath := filepath.Join(worktree, ".good-vibes", "tmp", "reuse-count.txt")
+	content, err := os.ReadFile(runsPath) //nolint:gosec // test fixture path
+	require.NoError(t, err)
+	assert.Equal(t, 1, strings.Count(string(content), "x"), "the reused check did not run again")
 }
 
 func TestRunRecordsFinalGateCheckRows(t *testing.T) {
