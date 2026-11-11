@@ -747,15 +747,20 @@ func (m *dashModel) View() tea.View {
 
 // openPick opens the role form over the dashboard.
 func (m *dashModel) openPick(msg phasePickMsg) {
-	label := PhaseLabel(msg.request.Phase, msg.request.PhaseName)
+	label := ""
+	if !msg.request.Final {
+		label = PhaseLabel(msg.request.Phase, msg.request.PhaseName)
+	}
 	form := newRoleForm(formOptions{
-		catalog:    m.opts.Catalog,
-		initial:    msg.request.Current,
-		change:     msg.request.Change,
-		mode:       msg.request.Mode,
-		phaseLabel: label,
-		maxRounds:  msg.request.MaxRounds,
-		allowKeep:  true,
+		catalog:     m.opts.Catalog,
+		initial:     msg.request.Current,
+		change:      msg.request.Change,
+		mode:        msg.request.Mode,
+		phaseLabel:  label,
+		maxRounds:   msg.request.MaxRounds,
+		allowKeep:   true,
+		gate:        msg.request.Final,
+		finalVerify: msg.request.FinalVerify,
 	})
 	form.width = m.width
 	form.height = m.height

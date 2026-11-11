@@ -35,6 +35,11 @@ type PickOptions struct {
 	Stdout        io.Writer
 	// AllowKeep lets esc mean "keep the current lineup" instead of cancel.
 	AllowKeep bool
+	// Gate edits the final gate's lineup instead of a phase's.
+	Gate bool
+	// FinalVerify reports whether the gate has verify commands, so the gate form
+	// can warn when no reviewer is left and nothing else will run.
+	FinalVerify bool
 	// Brief and Styles turn the picker into the start screen. Both are empty
 	// for the per-phase picker.
 	Brief  *implement.Brief
@@ -108,6 +113,8 @@ func Pick(ctx context.Context, opts PickOptions) (*Selection, error) {
 		maxRounds:     opts.MaxRounds,
 		teams:         opts.Teams,
 		allowKeep:     opts.AllowKeep,
+		gate:          opts.Gate,
+		finalVerify:   opts.FinalVerify,
 		brief:         opts.Brief,
 		styles:        opts.Styles,
 		style:         opts.Style,
@@ -148,15 +155,17 @@ func Pick(ctx context.Context, opts PickOptions) (*Selection, error) {
 // chooses to keep the current lineup.
 func PickForPhase(ctx context.Context, opts PickOptions) (*orchestrate.Roles, error) {
 	selection, err := Pick(ctx, PickOptions{
-		Catalog:    opts.Catalog,
-		Initial:    opts.Initial,
-		Change:     opts.Change,
-		Mode:       opts.Mode,
-		PhaseLabel: opts.PhaseLabel,
-		MaxRounds:  opts.MaxRounds,
-		Profile:    opts.Profile,
-		AllowKeep:  true,
-		Refresh:    opts.Refresh,
+		Catalog:     opts.Catalog,
+		Initial:     opts.Initial,
+		Change:      opts.Change,
+		Mode:        opts.Mode,
+		PhaseLabel:  opts.PhaseLabel,
+		MaxRounds:   opts.MaxRounds,
+		Profile:     opts.Profile,
+		AllowKeep:   true,
+		Gate:        opts.Gate,
+		FinalVerify: opts.FinalVerify,
+		Refresh:     opts.Refresh,
 	})
 	if errors.Is(err, ErrCanceled) {
 		return nil, nil

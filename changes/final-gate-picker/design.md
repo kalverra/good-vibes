@@ -286,7 +286,7 @@ Effort: medium (one new runner step, one flag through two picker implementations
   An answer replaces the final worker and reviewers and sets `ReviewersFrom`; nil, unchanged, no picker, no `Final`,
   and an approved gate write nothing. Test confirm, edit, dismiss, resume mid-stage, crash after `beginFinalGate`,
   and no-reviewer answers with a fake picker.
-- [ ] Add `formOptions.gate` and `PickOptions.gate`. The form gets the `Final Gate Assignment` title, the
+- [x] Add `formOptions.gate` and `PickOptions.gate`. The form gets the `Final Gate Assignment` title, the
   `Final reviewers` section, the whole-change line, no cadence key, and the no-reviewer warning. Wire
   `Dashboard.openPick`, `tui.PickForPhase`, and the `implement.go` closure to set it from `request.Final`. Test the
   form in gate mode and the dashboard path.

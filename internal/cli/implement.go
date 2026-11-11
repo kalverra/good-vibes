@@ -994,16 +994,22 @@ func (c *command) runOrchestrated(
 		}
 	} else if interactive && wantsPicker {
 		selectRoles = func(ctx context.Context, req orchestrate.RoleRequest) (*orchestrate.Roles, error) {
+			label := ""
+			if !req.Final {
+				label = tui.PhaseLabel(req.Phase, req.PhaseName)
+			}
 			return tui.PickForPhase(ctx, tui.PickOptions{
-				Catalog:    catalog,
-				Refresh:    refresh,
-				Initial:    req.Current,
-				Change:     req.Change,
-				Mode:       req.Mode,
-				PhaseLabel: tui.PhaseLabel(req.Phase, req.PhaseName),
-				MaxRounds:  req.MaxRounds,
-				Stdin:      c.app.Stdin,
-				Stdout:     c.app.Stdout,
+				Catalog:     catalog,
+				Refresh:     refresh,
+				Initial:     req.Current,
+				Change:      req.Change,
+				Mode:        req.Mode,
+				PhaseLabel:  label,
+				MaxRounds:   req.MaxRounds,
+				Gate:        req.Final,
+				FinalVerify: req.FinalVerify,
+				Stdin:       c.app.Stdin,
+				Stdout:      c.app.Stdout,
 			})
 		}
 	}

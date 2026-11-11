@@ -2027,6 +2027,57 @@ func TestRoleEditorSwitchesHarnessAndModel(t *testing.T) {
 	assert.Equal(t, orchestrate.Role{Harness: "opencode", Model: "gpt-5"}, editor.role)
 }
 
+func TestRoleFormGateMode(t *testing.T) {
+	t.Parallel()
+	form := newRoleForm(formOptions{
+		catalog:     testCatalog(),
+		initial:     testRoles(),
+		change:      "rate-limit-api",
+		mode:        "careful",
+		maxRounds:   3,
+		gate:        true,
+		finalVerify: false,
+	})
+
+	view := plain(form.View(100))
+	assert.Contains(t, view, "Final Gate Assignment")
+	assert.Contains(t, view, "Reviews the whole change after the last phase.")
+	assert.Contains(t, view, "Final reviewers (1)")
+	assert.NotContains(t, view, "Agents")
+
+	// The gate has no cadence, so the key changes nothing.
+	form.cycleCadence()
+	assert.Empty(t, form.roles.Cadence)
+
+	// Clearing the last reviewer with no verify commands warns that the gate
+	// has nothing to run.
+	form.cursor = 1
+	form.Update(press('d', "d"))
+	require.Empty(t, form.roles.Reviewers)
+	view = form.View(100)
+	assert.Contains(t, plain(view), "none · the gate has nothing to run")
+	assert.Contains(t, view, warnStyle.Render("  none · the gate has nothing to run"))
+	assert.NotContains(t, plain(view), "verify still runs")
+}
+
+func TestRoleFormGateModeKeepsVerifyTone(t *testing.T) {
+	t.Parallel()
+	form := newRoleForm(formOptions{
+		catalog:     testCatalog(),
+		initial:     orchestrate.Roles{Worker: testRoles().Worker, MaxRounds: 3},
+		change:      "rate-limit-api",
+		mode:        "careful",
+		maxRounds:   3,
+		gate:        true,
+		finalVerify: true,
+	})
+
+	view := plain(form.View(100))
+	assert.Contains(t, view, "Final reviewers (0)")
+	assert.Contains(t, view, "verify still runs")
+	assert.NotContains(t, view, "the gate has nothing to run")
+}
+
 func TestRoleFormShowsHintsAndRoles(t *testing.T) {
 	t.Parallel()
 	form := newRoleForm(formOptions{
@@ -4127,6 +4178,86 @@ func TestDashboardPhasePickerReturnsRoles(t *testing.T) {
 		assert.Equal(t, roles.Worker, picked.Worker)
 	case <-time.After(time.Second):
 		t.Fatal("the dashboard never returned the picked roles")
+	}
+	assert.Nil(t, model.form)
+}
+
+func TestDashboardGatePickerReturnsRoles(t *testing.T) {
+	t.Parallel()
+	roles := testRoles()
+	model := newDashModel(DashboardOptions{
+		Catalog:   testCatalog(),
+		Change:    "rate-limit-api",
+		Profile:   "careful",
+		Roles:     roles,
+		MaxRounds: 3,
+		Now:       time.Now,
+	})
+	response := make(chan *orchestrate.Roles, 1)
+	model.openPick(phasePickMsg{
+		request: orchestrate.RoleRequest{
+			Change:    "rate-limit-api",
+			Mode:      "careful",
+			MaxRounds: 3,
+			Current:   roles,
+			Final:     true,
+		},
+		response: response,
+	})
+	require.NotNil(t, model.form)
+	assert.True(t, model.form.opts.gate)
+	assert.Empty(t, model.form.opts.phaseLabel)
+
+	view := plain(model.form.View(100))
+	assert.Contains(t, view, "Final Gate Assignment")
+	assert.Contains(t, view, "Reviews the whole change after the last phase.")
+	assert.Contains(t, view, "Final reviewers (1)")
+
+	model.form.cursor = 1
+	model.form.Update(press('d', "d"))
+	require.Empty(t, model.form.editingRoles().Reviewers)
+	model.form.submit()
+	model.Update(struct{}{})
+	select {
+	case picked := <-response:
+		require.NotNil(t, picked)
+		assert.Equal(t, roles.Worker, picked.Worker)
+		assert.Empty(t, picked.Reviewers)
+	case <-time.After(time.Second):
+		t.Fatal("the dashboard never returned the gate lineup")
+	}
+	assert.Nil(t, model.form)
+}
+
+func TestDashboardGatePickerEscapeKeepsLineup(t *testing.T) {
+	t.Parallel()
+	roles := testRoles()
+	model := newDashModel(DashboardOptions{
+		Catalog:   testCatalog(),
+		Change:    "rate-limit-api",
+		Profile:   "careful",
+		Roles:     roles,
+		MaxRounds: 3,
+		Now:       time.Now,
+	})
+	response := make(chan *orchestrate.Roles, 1)
+	model.openPick(phasePickMsg{
+		request: orchestrate.RoleRequest{
+			Change:    "rate-limit-api",
+			Mode:      "careful",
+			MaxRounds: 3,
+			Current:   roles,
+			Final:     true,
+		},
+		response: response,
+	})
+	model.form.Update(tea.KeyPressMsg{Code: tea.KeyEscape})
+	model.Update(struct{}{})
+	select {
+	case picked := <-response:
+		assert.Nil(t, picked, "esc keeps the saved gate lineup")
+	case <-time.After(time.Second):
+		t.Fatal("the dashboard never closed the gate form")
 	}
 	assert.Nil(t, model.form)
 }

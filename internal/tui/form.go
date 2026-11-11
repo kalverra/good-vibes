@@ -29,6 +29,11 @@ type formOptions struct {
 	maxRounds  int
 	teams      int
 	allowKeep  bool
+	// gate makes the form edit the final gate's lineup instead of a phase's.
+	gate bool
+	// finalVerify reports whether the gate has verify commands, so an empty
+	// reviewer list can warn that nothing will run.
+	finalVerify bool
 	// brief and styles turn the picker into the start screen. Both are empty
 	// for the per-phase picker.
 	brief  *implement.Brief
@@ -282,9 +287,10 @@ func (f *roleForm) recomputeFinal() {
 	f.syncFinalRoles()
 }
 
-// cycleCadence moves the selected phase through change, phase, and task.
+// cycleCadence moves the selected phase through change, phase, and task. The
+// final gate has no cadence, so its form ignores the key.
 func (f *roleForm) cycleCadence() {
-	if !f.planning || f.finalEditing {
+	if !f.planning || f.finalEditing || f.opts.gate {
 		return
 	}
 	switch f.cadence() {
@@ -1083,11 +1089,15 @@ func (f *roleForm) View(width int) string {
 			f.renderResume(&b, width)
 			b.WriteByte('\n')
 		}
-		b.WriteString(titleStyle.Render("Agents"))
+		b.WriteString(titleStyle.Render(f.paneTitle()))
 		if f.opts.phaseLabel != "" {
 			b.WriteString(subtleStyle.Render("  " + f.opts.phaseLabel))
 		}
 		b.WriteByte('\n')
+		if f.opts.gate {
+			b.WriteString(subtleStyle.Render("Reviews the whole change after the last phase."))
+			b.WriteByte('\n')
+		}
 		b.WriteString(subtleStyle.Render(fmt.Sprintf(
 			"%s · mode %s · max %d rounds",
 			f.opts.change,
@@ -1156,10 +1166,18 @@ func (f *roleForm) renderAgentConfig(b *strings.Builder, width int) {
 
 	if !f.single() {
 		b.WriteString("\n")
-		b.WriteString(labelStyle.Render(fmt.Sprintf("Reviewers (%d)", len(roles.Reviewers))))
+		label := "Reviewers"
+		if f.opts.gate {
+			label = "Final reviewers"
+		}
+		b.WriteString(labelStyle.Render(fmt.Sprintf("%s (%d)", label, len(roles.Reviewers))))
 		b.WriteByte('\n')
 		if len(roles.Reviewers) == 0 {
-			b.WriteString(subtleStyle.Render("  none · verify still runs"))
+			none, style := "  none · verify still runs", subtleStyle
+			if f.opts.gate && !f.opts.finalVerify {
+				none, style = "  none · the gate has nothing to run", warnStyle
+			}
+			b.WriteString(style.Render(none))
 			b.WriteByte('\n')
 		}
 		for i, reviewer := range roles.Reviewers {
@@ -1237,8 +1255,19 @@ func (f *roleForm) leftPaneTitle() string {
 	return "1. Phases"
 }
 
+// paneTitle is the heading for a single-lineup picker.
+func (f *roleForm) paneTitle() string {
+	if f.opts.gate {
+		return "Final Gate Assignment"
+	}
+	return "Agents"
+}
+
 // rightPaneTitle returns the border title for the detail pane.
 func (f *roleForm) rightPaneTitle() string {
+	if f.opts.gate {
+		return "Final Gate Assignment"
+	}
 	if f.hasMasterPane() {
 		if f.finalEditing {
 			return "2. Final Gate Assignment"
