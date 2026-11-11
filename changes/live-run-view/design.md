@@ -320,7 +320,8 @@ final gate; dashboard check row; `watch --hold`; the `programs.json` merge and r
   looking.
 - **Keep replaces a crashed agent with a shell.** Adoption turns on core keep, so a lost agent comes back as a shell with
   the same address and no status. The runner already stops with "did not report a status"; the stop reason names the
-  agent. Check the spike's notes in case kill-then-rm behaves differently for kept terminals.
+  agent. The Phase 1 spike found kill-then-rm closes a kept terminal's pane at once and removes it, and that keep only
+  replaces a terminal lost to a core crash, so a replaced agent never leaves a stale pane behind.
 - **Crowded wall.** Three lanes of a worker and three reviewers make thirteen panes. Herdr owns tiling and we cannot set
   positions; a person zooms the pane they care about. A replaced agent may land in a different tile.
 - **Save churn and races.** Each check saves twice. Parallel checks and parallel lanes save concurrently; every write
@@ -346,7 +347,7 @@ must agree from one record)
 - [x] Add `herdrrunner.Options.Wall` and the `herdr.*` labels in `coreHost.start`, passed by every lane, so replaced
   agents land back in the wall. Add `watch --hold` (keep the last frame, retry a failed load, use the terminal width).
   Test agent args per lane, replacement, and hold.
-- [ ] Docs: update `docs/guides/herdr.md` (Run agents, Find the agents, Layout and logs, Worktree spaces) and the
+- [x] Docs: update `docs/guides/herdr.md` (Run agents, Find the agents, Layout and logs, Worktree spaces) and the
   `watch` entry in `docs/reference/commands.md`.
 
 ### Phase 2: Record and show each check

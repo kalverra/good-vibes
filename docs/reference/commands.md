@@ -323,7 +323,8 @@ lane ticks, so its `done/total` matches `status`. With no slug it follows the on
 slug or `--run <id>` when several are active. A terminal redraws every `--interval` (default 1s) until the run is done
 or Ctrl-C; `--once` prints one plain frame. `--hold` keeps the last frame after the run is done and waits for Ctrl-C,
 and a failed load shows one error line and retries on the next tick instead of closing. Without `--width`, a terminal
-uses its own width. It never starts, stops, or resumes a run.
+uses its own width. It never starts, stops, or resumes a run. In the desktop app, the run wall's watch pane runs this
+command with `--hold`, so a finished run's frame stays in the space until you close the tab.
 
 `commit` turns the checkpoints an orchestrated run wrote into real commits. `--per task` writes one commit per approved
 task, `--per phase` one per phase, and `--per squash` one for the whole run. Replaying is idempotent: the branch is
