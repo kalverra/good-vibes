@@ -265,7 +265,8 @@ Start screen and pickers, with render tests at 120 columns and at 80x24:
   detail line points at `c`, and the saved reviewers return on the first press. A test covers the round trip.
 - **A consumer outside this repo matches the old string.** The feed's `review_label` is JSON a script could read. The
   repo's own readers (`panel.js`, the watch view) print it and never compare it, and the PoC rules allow the break.
-  `rg` over the repo for `review at end` and `review none` must return only `docs/decisions/`.
+  `rg` over the repo for `review at end` and `review none` must return only `docs/decisions/` and the change folder
+  (`changes/`), where the design and proposal quote the old strings as history.
 - **Cadence key in the boundary picker.** It is new behavior for a form that had no phase pane. If `cycleCadence` is
   called with a nil roster it must not touch `savePhaseEdit`. A test covers the boundary-picker path.
 - **A resume now prompts at the gate.** A person who relied on a silent resume into the gate sees a form. The rule
@@ -300,7 +301,7 @@ Effort: easy (one string table, then the fixtures, tests, and docs that quote it
 - [x] Change `CadenceLabel` and `ReviewLabel` to `final review` and `no review`. Update the feed golden JSON, the
   expectations in the CLI, TUI, feed, and watch tests, and the comments in `feed.go` and `panel.js`. Check that `rg`
   finds no old label outside `docs/decisions/`.
-- [ ] Docs: replace the old labels in `docs/concepts/orchestrated-runs.md`, `docs/reference/commands.md`, and
+- [x] Docs: replace the old labels in `docs/concepts/orchestrated-runs.md`, `docs/reference/commands.md`, and
   `docs/guides/herdr.md`.
 
 ### Phase 3: Show the review plan
