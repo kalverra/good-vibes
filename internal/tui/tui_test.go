@@ -1254,6 +1254,18 @@ func TestRoleFormPhaseWindowFollowsHeight(t *testing.T) {
 		"the selected phase keeps its pill line, clipped only at the pane edge")
 }
 
+func TestPhaseWindowReservesResumeHeaderLines(t *testing.T) {
+	t.Parallel()
+	form := gatePlanForm(t)
+	// At this height a new run fits three phase rows. A resume adds a header
+	// line, so the window drops one row to keep the final gate visible.
+	form.height = 25
+	running := form.phaseWindow()
+	form.opts.resume = &ResumeInfo{ID: "run-1"}
+	assert.Less(t, form.phaseWindow(), running,
+		"a resume header takes a line, so one fewer phase row fits")
+}
+
 func TestPhaseRanges(t *testing.T) {
 	t.Parallel()
 	tests := []struct {

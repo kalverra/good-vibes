@@ -21,15 +21,27 @@ still choose a single interactive session instead.
 ## Picking agents
 
 On a terminal, `implement` opens a start screen first. It shows the plan and the run style: one interactive session, the
-orchestrated run with the current config, or a saved profile. Choosing a run shows every phase it will cover, in order,
-with the worker and reviewers each will use. Every phase begins with that lineup. When the final gate is on, the screen
-adds a `Final gate` row after the last phase. `tab` moves between rows, `enter` edits the selected row's agents, and `A`
-copies the selected phase lineup to every phase; it never copies into the final gate. Each role can name a harness, a
-configured tier, or an exact model id:
+orchestrated run with the current config, or a saved profile. Choosing a run shows a `Review:` line in the header that
+says where review happens: `Review: once, at the final gate · [top]` for the default, `Review: after every phase ·
+[top]` when every phase reviews on its own, `Review: phases 2–3 per phase · final gate reviews all` when the roster
+mixes cadences, and `Review: none · verify only` in the warning tone when nothing reviews. Every phase the run will
+cover follows, in order, as a three-line block: the phase and its rating, the task count, and labeled pills naming who
+builds it and when it reviews. A change-cadence phase reads `build [mid] · final review`, a phase cadence reads
+`build [mid] · review [top] per phase`, a task cadence reads `build [mid] · review [top] per task`, and a change-cadence
+phase with no final reviewer reads `build [mid] · no review` in the warning tone. When the final gate is on, a
+`Final gate` row follows the phases and reads `fix [mid] · review [top]`, with `reviewers from run` beneath it when the
+gate inherits its reviewers. Every phase begins with that lineup. `tab` moves between rows, `enter` edits the selected
+row's agents, `c` cycles the selected phase's cadence, and `A` copies the selected phase lineup to every phase; it
+never copies into the final gate. Each role can name a harness, a configured tier, or an exact model id:
 
 - `claude` uses the harness's default model.
 - `claude:top` uses the `top` model mapped in `[harness.claude.tiers]`.
 - `claude@claude-opus-5-5` uses that exact model id.
+
+A change-cadence phase hides its own reviewers, because they never run there. Selecting the phase shows no reviewer
+cards and does not offer `+ Add reviewer`; the detail pane says `The final gate reviews this phase ([top]). Press c to
+review it on its own.` The saved reviewers stay in the roster, so the first `c` brings them back. In a boundary picker,
+which has no phase pane, `c` works from the agents pane.
 
 The screen lists the models already mapped in config as quick choices and has a custom field for any other model id. Use
 `--worker` and `--reviewer` to prefill every phase; either flag also removes the single-session option. `--reviewer`
@@ -41,8 +53,11 @@ When `implement.style = "orchestrated"` and `implement.effort` maps a rating the
 `by effort` style and starts on it unless `--profile` names one. Its roster prefills each phase from that phase's
 rating: the phase's `Effort:` line, else the design's. A phase whose rating maps to a profile takes that profile's
 worker, reviewers, and review cadence. An unmapped rating keeps the run profile's lineup. A prefilled row says
-`from <profile>` beside its task count, and editing the row changes that to `edited`. The change's rating also picks the
-run profile and the final gate lineup, and the header names both the rating and `Profile: <name> (from effort <level>)`.
+`from <profile>` beside its task count, and editing the row changes that to `edited`. Each row's title ends with its
+rating as `effort med`; a phase that inherits the design's rating says `effort med (from change)` and renders muted,
+while a hard rating on the phase itself uses the warning tone. A change with no rating shows no `Effort:` item and no
+tags. The change's rating also picks the run profile and the final gate lineup, and the header names both the rating and
+`Profile: <name> (from effort <level>)`.
 `--worker` and `--reviewer` still fill every phase and replace the per-phase picks, while the run profile keeps its
 rounds, final gate, and other run-wide settings. `--no-pick` and `--print` resolve the same roster the screen shows.
 

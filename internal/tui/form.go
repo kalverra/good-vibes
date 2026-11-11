@@ -1773,9 +1773,17 @@ func (f *roleForm) phaseWindow() int {
 	}
 	// Header (4 lines), a blank line, the footer and its blank line (2), the
 	// pane border (2), the divider plus the final row (5), and the scroll
-	// notes (2).
+	// notes (2). A resume adds a line to the header, and a stop reason adds
+	// another.
 	const reserved = 4 + 1 + 2 + 2 + 5 + 2
-	return min(max((f.height-reserved)/rowLines, 1), defaultRows)
+	extra := 0
+	if f.opts.resume != nil {
+		extra = 1
+		if f.opts.resume.StopReason != "" {
+			extra = 2
+		}
+	}
+	return min(max((f.height-reserved-extra)/rowLines, 1), defaultRows)
 }
 
 // effortBadge renders a rating as a short badge for the headers. An inherited

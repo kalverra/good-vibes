@@ -171,28 +171,37 @@ A role is `harness`, `harness:tier`, or `harness@model`. A bare value that names
 its default model; any other bare value is abstract as a tier on the worker's harness. `harness@model` bypasses the tier
 map and uses an exact model id.
 
-On a terminal, `implement` opens a start screen before an orchestrated run. It lists every phase the run will cover and
-the worker and reviewers each will use. Every phase starts with the chosen lineup; `tab` moves between rows, `A` copies
-the selected phase lineup to every phase, and the agent editor changes the selected row. When the final gate is on, a
-`Final gate` row follows the phases with the final worker and reviewers. `A` never copies into it. The screen also lists
-the start styles and profiles, and each lineup lists the configured tiers and a custom model field. `--worker`,
-`--reviewer`, and `--no-reviewers` prefill every phase and rule out a single session; `--no-pick` skips the start screen
-and the boundary pickers, including the final gate's. The roster and final gate lineup are saved in the run state, so
-boundaries follow them without a prompt. `--pick-phases` asks at each boundary instead, including once before the final
-gate. The gate picker is titled `Final Gate Assignment` and edits the final worker and reviewers; a confirmed answer
-replaces the saved lineup, and a changed reviewer list is recorded as the gate's own choice instead of falling back to
-the run's. `esc` keeps the saved lineup. The picker asks after the gate saves its position, so a crash resumes into the
-gate and asks again, while a dismissal runs the gate with the saved lineup. A resume that stopped inside the gate asks
-once without losing its stage or feedback. A resume opens the screen with the saved roster and final lineup; changing
-either starts fresh conversations for the changed roles. A resume without a saved roster keeps the old boundary picker.
-`--print` shows the roster, final gate lineup, final verify commands, and landing choice.
+On a terminal, `implement` opens a start screen before an orchestrated run. Its header carries the run metadata and a
+`Review:` line that says where review happens: `Review: once, at the final gate · [top]`, `Review: after every phase ·
+[top]`, `Review: phases 2–3 per phase · final gate reviews all` for a mixed roster, or `Review: none · verify only` in
+the warning tone. Every phase the run will cover follows as a three-line block: the phase with its `effort` tag, the
+task count, and labeled pills such as `build [mid] · final review`, `build [mid] · review [top] per phase`, or
+`build [mid] · no review`. A change-cadence phase hides its saved reviewers, because the final gate reviews it; the
+detail pane names the gate and `c` brings them back. When the final gate is on, a `Final gate` row follows the phases
+with `fix [mid] · review [top]` and `reviewers from run` when its reviewers come from the run. Every phase starts with
+the chosen lineup; `tab` moves between rows, `c` cycles the selected phase's cadence, `A` copies the selected phase
+lineup to every phase, and the agent editor changes the selected row. `A` never copies into the final gate. The screen
+also lists the start styles and profiles, and each lineup lists the configured tiers and a custom model field.
+`--worker`, `--reviewer`, and `--no-reviewers` prefill every phase and rule out a single session; `--no-pick` skips the
+start screen and the boundary pickers, including the final gate's. The roster and final gate lineup are saved in the run
+state, so boundaries follow them without a prompt. `--pick-phases` asks at each boundary instead, including once before
+the final gate. The gate picker is titled `Final Gate Assignment` and edits the final worker and reviewers; a confirmed
+answer replaces the saved lineup, and a changed reviewer list is recorded as the gate's own choice instead of falling
+back to the run's. `esc` keeps the saved lineup. A boundary picker has no phase pane, so `c` works from its agents pane.
+The picker asks after the gate saves its position, so a crash resumes into the gate and asks again, while a dismissal
+runs the gate with the saved lineup. A resume that stopped inside the gate asks once without losing its stage or
+feedback. A resume opens the screen with the saved roster and final lineup; changing either starts fresh conversations
+for the changed roles. A resume without a saved roster keeps the old boundary picker. `--print` shows the roster, final
+gate lineup, final verify commands, and landing choice.
 
 When `implement.effort` maps a rating the change uses and `--profile` is not set, the screen adds a `by effort` style
 and starts on it. The style prefills each phase from its own rating: the phase's own line, else the design's. A
-prefilled row says `from <profile>`, and editing it changes that to `edited`. An unmapped rating keeps the run profile's
-lineup. `--worker`, `--reviewer`, and `--no-reviewers` still fill every phase and override the per-phase picks; the run
-profile keeps its rounds, final gate, and other run-wide settings. `--no-pick` and `--print` resolve the same roster the
-screen shows. See
+prefilled row says `from <profile>`, and editing it changes that to `edited`. Each row's title ends with its rating as
+`effort med`; a phase that inherits the design's rating says `effort med (from change)` and renders muted, while a hard
+rating on the phase itself uses the warning tone. A change with no rating shows no `Effort:` item and no tags. An
+unmapped rating keeps the run profile's lineup. `--worker`, `--reviewer`, and `--no-reviewers` still fill every phase
+and override the per-phase picks; the run profile keeps its rounds, final gate, and other run-wide settings. `--no-pick`
+and `--print` resolve the same roster the screen shows. See
 [orchestrated runs](../concepts/orchestrated-runs.md#picking-agents).
 
 `review_cadence = "change"` (the default) runs verify after every task but sends reviewers the whole change diff once,

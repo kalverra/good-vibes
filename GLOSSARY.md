@@ -39,6 +39,11 @@ The words good-vibes uses for its own domain. Code, docs, and change folders sho
 - **Reviewer** — a role that reviews a task or phase and writes a verdict.
 - **Lineup** — the worker, reviewers, and round budget for one phase.
 - **Roster** — the saved lineup for every phase of a run. Phase boundaries follow it.
+- **Review cadence** — when a phase's reviewers run: `change` defers the phase to the final gate, `phase` reviews after
+  the phase, and `task` reviews after every task.
+- **Review plan** — where a run reviews, from the roster and the final gate: which phases review per phase or per task,
+  and whether the final gate reviews. The start screen's `Review:` line says it in the same words as `status` and the
+  feed: `final review`, `review per phase`, `review per task`, or `no review`.
 - **Profile** — a saved set of run settings that `--profile` starts from.
 - **Harness** — an agent CLI good-vibes drives, such as Claude, OpenCode, or agy, through a harness adapter.
 - **Step** — what a harness turn is for: a task, a fix, a handoff, an integration, or a final turn. It travels on the

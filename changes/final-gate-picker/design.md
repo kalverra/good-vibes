@@ -317,5 +317,5 @@ Effort: medium (a pure planning helper plus a render change that reaches the hea
 - [x] Hide a change-cadence phase's reviewers in the detail pane and in `itemCount`, `addIndex`, and the `a`/`d` keys. Show
   the one-line pointer to the final gate, and allow `c` from the agents pane in a boundary picker. Test the cadence
   round trip and the saved reviewers.
-- [ ] Docs: update the start screen paragraphs in `docs/concepts/orchestrated-runs.md` and `docs/reference/config.md`, the
+- [x] Docs: update the start screen paragraphs in `docs/concepts/orchestrated-runs.md` and `docs/reference/config.md`, the
   start screen paragraph in `docs/reference/commands.md`, and `GLOSSARY.md` if the labels need an entry.
