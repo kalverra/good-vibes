@@ -1,6 +1,9 @@
 package orchestrate_test
 
 import (
+	"os"
+	"path/filepath"
+	"strings"
 	"testing"
 	"time"
 
@@ -71,6 +74,63 @@ func TestCheckLine(t *testing.T) {
 		[]orchestrate.CheckState{{Name: "test", State: orchestrate.CheckRunning}},
 		time.Time{},
 	))
+}
+
+func TestRunCommandsSeeEnvProfile(t *testing.T) {
+	t.Parallel()
+	dir, cfg := newRunProject(t)
+	command := `printf '%s\n' "$TMPDIR" "$TMP" "$TEMP" "$GOTMPDIR" "$PATH" "$GV_PINNED"`
+	cfg.Implement.Verify = config.VerifyConfig{
+		MaxFails: 5,
+		Env:      map[string]string{"GV_PINNED": "pinned"},
+		Fix:      []string{command + " > .good-vibes/tmp/fix-env.txt"},
+		Checks: []config.CheckConfig{{
+			Name: "env",
+			Run:  command + " > .good-vibes/tmp/check-env.txt",
+		}},
+	}
+	cfg.Implement.Final.Verify = config.VerifyConfig{
+		MaxFails: 5,
+		Env:      map[string]string{"GV_FINAL": "final"},
+		Checks: []config.CheckConfig{{
+			Name: "final-env",
+			Run:  `printf '%s' "$GV_FINAL" > .good-vibes/tmp/final-env.txt`,
+		}},
+	}
+	fake := &fakeHarness{}
+
+	run, output, err := startRun(t, dir, cfg, fake, false)
+	require.NoError(t, err, output)
+	worktree := filepath.Join(dir, ".good-vibes", "worktrees", runSlug)
+	temp := filepath.Join(worktree, ".good-vibes", "tmp")
+
+	for _, name := range []string{"fix-env.txt", "check-env.txt"} {
+		content, err := os.ReadFile(filepath.Join(temp, name)) //nolint:gosec // test fixture path
+		require.NoError(t, err, "%s: the %s command writes its environment", name, name)
+		lines := strings.Split(strings.TrimRight(string(content), "\n"), "\n")
+		require.Len(t, lines, 6, name)
+		assert.Equal(t, []string{temp, temp, temp, temp}, lines[:4],
+			"%s: every temp variable points inside the worktree", name)
+		assert.Equal(t, os.Getenv("PATH"), lines[4], "%s: PATH comes from the binary", name)
+		assert.Equal(t, "pinned", lines[5], "%s: [implement.verify] env wins", name)
+	}
+
+	finalContent, err := os.ReadFile(filepath.Join(temp, "final-env.txt")) //nolint:gosec // test fixture path
+	require.NoError(t, err, "the final gate runs in the same profile")
+	assert.Equal(t, "final", strings.TrimSpace(string(finalContent)),
+		"final.verify env applies after the profile")
+
+	assert.Contains(t, run.EnvProfile, "TMPDIR="+temp)
+	assert.Contains(t, run.EnvProfile, "TMP="+temp)
+	assert.Contains(t, run.EnvProfile, "TEMP="+temp)
+	assert.Contains(t, run.EnvProfile, "GOTMPDIR="+temp)
+	assert.Contains(t, run.EnvProfile, "PATH="+os.Getenv("PATH"))
+	assert.Contains(t, run.EnvProfile, "GV_PINNED=pinned")
+	saved, err := orchestrate.NewStore(dir).Load(run.ID)
+	require.NoError(t, err)
+	assert.Equal(t, run.EnvProfile, saved.EnvProfile, "the profile is saved in run state")
+	assert.NotContains(t, gitOutput(t, worktree, "status", "--porcelain"), ".good-vibes/tmp",
+		"the temp folder is ignored, so it never reaches a checkpoint")
 }
 
 func TestRunRecordsTaskCheckRows(t *testing.T) {

@@ -62,6 +62,7 @@ already uses the XDG path, and Windows uses `%AppData%\good-vibes\config.toml`.
 | `implement.verify.fix` | `[]` | Commands that change files before the checks run; their exit status is logged, not gated |
 | `implement.verify.max_fails` | `5` | Gate failures in a row before the run stops; a third identical failure stops earlier |
 | `implement.verify.parallel` | `true` | Run independent checks at the same time |
+| `implement.verify.env` | `{}` | Extra environment variables for every fix and check command, applied after the run's env profile |
 | `implement.verify.checks` | `[]` | Named checks, each with `name`, `run`, and optional `quick` and `paths` |
 | `implement.final.verify` | table | The gate that runs once on the whole change after the last handoff, with the same shape as `implement.verify` |
 | `implement.final.worker` | `""` | Final gate fix worker role; empty inherits the last phase's worker |
@@ -247,6 +248,9 @@ fix = ["golangci-lint fmt"]
 max_fails = 5
 parallel = true
 
+[implement.verify.env]
+GOFLAGS = "-mod=mod"
+
 [[implement.verify.checks]]
 name = "lint"
 run = "golangci-lint run ./..."
@@ -274,6 +278,13 @@ cannot express.
 the slowest check. Set it to `false` when two checks fight over a shared resource. A failed check does not cancel the
 others. A check that writes files still passes, but the binary warns and lists the paths; a command that changes files
 belongs in `fix`.
+
+`env` pins extra variables for every fix and check command, on top of the run's env profile. The profile keeps the
+binary's `PATH` and points `TMPDIR`, `TMP`, `TEMP`, and `GOTMPDIR` at `.good-vibes/tmp/` inside the worktree, then this
+table overrides any of them. Use it for a tool setting the gate needs, such as `GOFLAGS = "-mod=mod"`; the rest of the
+environment is inherited from the process that runs the command. A key cannot be empty or contain `=`. The run saves
+the profile in `state.json`, and a resume keeps it. `final.verify.env` works the same way for the final gate. See
+[the run environment](../concepts/orchestrated-runs.md#the-run-environment).
 
 The gate writes one log per run, `verify-<step>.log` in `.good-vibes/runs/<id>/`, with the fix output, every check's
 status and output, and any files a check changed. On failure the worker feedback keeps the tail of each failing check
@@ -306,9 +317,9 @@ run = "go test -race ./..."
 paths = ["**/*.go", "go.mod"]
 ```
 
-`final.verify` has the same shape as `implement.verify`, including `fix`, `checks`, `max_fails`, and `parallel`. Its
-`max_fails = 0` inherits `implement.verify.max_fails`. A check with `paths` runs when a file changed since the run base
-matches it; an empty table with no checks and no final reviewers turns the gate off.
+`final.verify` has the same shape as `implement.verify`, including `fix`, `checks`, `max_fails`, `parallel`, and `env`.
+Its `max_fails = 0` inherits `implement.verify.max_fails`. A check with `paths` runs when a file changed since the run
+base matches it; an empty table with no checks and no final reviewers turns the gate off.
 
 A failed final verify goes to the final worker with the failing checks' feedback, every phase handoff, and, on the first
 turn, the proposal and design. Empty `final.worker` inherits the last phase's worker. `final.max_rounds` bounds review

@@ -445,8 +445,8 @@ func (r *runner) setup(ctx context.Context, repo *gitx.Repo, resume bool, initia
 	if resume {
 		r.seq.roles = r.savedRoles()
 	}
-	if err := fsx.MkdirAll(filepath.Join(worktree.Dir, ".good-vibes", "runs", r.run.ID)); err != nil {
-		return fmt.Errorf("create worktree run folder: %w", err)
+	if err := r.prepareWorktree(worktree); err != nil {
+		return err
 	}
 
 	if !resume {
@@ -543,6 +543,19 @@ func (r *runner) setup(ctx context.Context, repo *gitx.Repo, resume bool, initia
 	})
 	if phase, ok := phaseByNumber(todo, r.run.Phase); ok {
 		r.observePhase(EventPhaseStarted, phase)
+	}
+	return nil
+}
+
+// prepareWorktree makes the folders the run lane needs before its first
+// command: the run folder for its logs and rows, and the lane's temp folder and
+// saved env profile.
+func (r *runner) prepareWorktree(worktree *gitx.Worktree) error {
+	if err := fsx.MkdirAll(filepath.Join(worktree.Dir, ".good-vibes", "runs", r.run.ID)); err != nil {
+		return fmt.Errorf("create worktree run folder: %w", err)
+	}
+	if err := r.seq.ensureEnv(); err != nil {
+		return fmt.Errorf("prepare run environment: %w", err)
 	}
 	return nil
 }

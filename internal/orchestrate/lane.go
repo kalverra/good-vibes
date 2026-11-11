@@ -36,6 +36,9 @@ type lane struct {
 	worktree *gitx.Worktree
 	// changes reads and writes the change folder inside the lane's worktree.
 	changes *change.Store
+	// envProfile is the saved environment every fix and check command uses.
+	// ensureEnv builds it for the lane's worktree when the run starts.
+	envProfile []string
 
 	// roles, worker, reviewers, and turns are the lane's own lineup and
 	// adapters. Every lane sets them when it is built or its lineup changes.
@@ -1493,21 +1496,27 @@ func (l *lane) runVerify(
 	if l.verifyName != "" {
 		name = l.verifyName
 	}
-	return l.verifyCommands(ctx, l.r.opts.Config.Implement.Verify, name, changed, &l.cur().Checks)
+	return l.verifyCommands(ctx, l.r.opts.Config.Implement.Verify, name, changed, &l.cur().Checks, nil)
 }
 
 // verifyCommands runs one gate in the worktree, keeps the result for reviewers,
 // and writes its log. The final gate passes its own gate config. The rows named
 // by into show each check's progress while the gate runs; nil skips the rows.
+// pins are extra variables for this gate, applied after the lane's saved
+// profile.
 func (l *lane) verifyCommands(
 	ctx context.Context,
 	cfg config.VerifyConfig,
 	logName string,
 	changed []string,
 	into *[]CheckState,
+	pins map[string]string,
 ) gate.Result {
 	if err := l.saveStep(StepVerify); err != nil {
 		l.r.report("warning: save verify step: %v", err)
+	}
+	if err := l.ensureEnv(); err != nil {
+		l.r.report("warning: prepare verify environment: %v", err)
 	}
 	l.seedChecks(cfg, logName, into)
 	verification := gate.Run(ctx, gate.Options{
@@ -1515,6 +1524,7 @@ func (l *lane) verifyCommands(
 		Config:   cfg,
 		Changed:  changed,
 		Progress: l.checkProgress(into, logName),
+		Env:      l.commandEnv(pins),
 	})
 	l.settleChecks(into)
 	if verification.Passed() {

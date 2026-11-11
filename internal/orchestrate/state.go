@@ -67,6 +67,11 @@ type Run struct {
 	Branch string `json:"branch"`
 	// Worktree is the absolute path of the run worktree.
 	Worktree string `json:"worktree"`
+	// EnvProfile is the saved environment every gate command in the run
+	// worktree uses: PATH, the temp variables inside the worktree, and any
+	// [implement.verify] env pins. An empty profile is rebuilt on the next
+	// start, so a state file from before this field still loads.
+	EnvProfile []string `json:"env_profile,omitempty"`
 	// Terminal is the Herdr desktop app terminal the run last reported from.
 	// It is empty outside the app. A resume from another terminal overwrites it.
 	Terminal string `json:"terminal,omitempty"`
@@ -525,6 +530,9 @@ type LaneState struct {
 	// Branch is the lane branch and Worktree is its absolute path.
 	Branch   string `json:"branch"`
 	Worktree string `json:"worktree"`
+	// EnvProfile is the saved environment for the lane's commands, built for
+	// its own worktree. An empty profile is rebuilt on the next start.
+	EnvProfile []string `json:"env_profile,omitempty"`
 }
 
 // LaneApproved returns the tasks approved in a parallel group's unlanded

@@ -49,6 +49,33 @@ func TestStoreLoadsLegacyFinalVerifyList(t *testing.T) {
 	assert.True(t, run.Settings.FinalVerify.Parallel)
 }
 
+func TestStoreLoadsStateWithoutEnvProfile(t *testing.T) {
+	t.Parallel()
+	store, _ := newStore(t)
+	id := "20261028-120000-no-env"
+	require.NoError(t, os.MkdirAll(store.Dir(id), 0o750))
+	body := `{
+  "id": "20261028-120000-no-env",
+  "slug": "no-env",
+  "status": "stopped",
+  "started": "2026-10-28T12:00:00Z",
+  "updated": "2026-10-28T12:10:00Z",
+  "group": {
+    "name": "group",
+    "base": "abc",
+    "lanes": [{"status": "stopped", "branch": "run-p1", "worktree": "/tmp/run-p1"}]
+  }
+}`
+	require.NoError(t, os.WriteFile(store.Path(id), []byte(body), 0o600))
+
+	run, err := store.Load(id)
+	require.NoError(t, err)
+	assert.Empty(t, run.EnvProfile, "a run from before the profile loads unchanged")
+	require.NotNil(t, run.Group)
+	require.Len(t, run.Group.Lanes, 1)
+	assert.Empty(t, run.Group.Lanes[0].EnvProfile)
+}
+
 func TestStoreLoadsLegacyGateBlockersAsIssues(t *testing.T) {
 	t.Parallel()
 	store, _ := newStore(t)

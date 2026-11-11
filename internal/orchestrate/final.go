@@ -110,6 +110,7 @@ func (r *runner) finalVerifyStep(
 		fmt.Sprintf("verify-final-a%d.log", attempt),
 		l.changedSince(r.run.Base),
 		&gate.Checks,
+		commands.Env,
 	)
 	l.observe(EventVerifyDone, func(event *Event) {
 		event.Verify = l.cur().Verify

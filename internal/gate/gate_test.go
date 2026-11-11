@@ -65,6 +65,69 @@ func TestRunFixesBeforeChecks(t *testing.T) {
 	assert.Contains(t, result.Log(), "## Fix")
 }
 
+func TestRunGivesFixesAndChecksTheCallerEnv(t *testing.T) {
+	t.Parallel()
+	dir := newRepo(t)
+	temp := t.TempDir()
+	env := []string{"GV_TOKEN=pinned", "TMPDIR=" + temp}
+
+	result := gate.Run(context.Background(), gate.Options{
+		Dir: dir,
+		Config: config.VerifyConfig{
+			Fix: []string{`printf '%s' "$GV_TOKEN" > fix.env`},
+			Checks: []config.CheckConfig{
+				check("reads env", fmt.Sprintf(
+					`test "$(cat fix.env)" = pinned && test "$TMPDIR" = %q`, temp,
+				)),
+			},
+		},
+		Env: env,
+	})
+
+	assert.True(t, result.Passed(), result.Log())
+	assert.Contains(t, result.FixLog, "fix.env")
+}
+
+func TestRunRoutesFixesAndChecksThroughExec(t *testing.T) {
+	t.Parallel()
+	dir := newRepo(t)
+	type call struct {
+		dir     string
+		env     []string
+		command string
+	}
+	var calls []call
+	env := []string{"GV_TOKEN=pinned"}
+
+	result := gate.Run(context.Background(), gate.Options{
+		Dir: dir,
+		Config: config.VerifyConfig{
+			Fix: []string{"fix-one"},
+			Checks: []config.CheckConfig{
+				check("first", "check-one"),
+				check("second", "check-two"),
+			},
+		},
+		Env: env,
+		Exec: func(_ context.Context, dir string, env []string, command string) (string, error) {
+			calls = append(calls, call{dir: dir, env: env, command: command})
+			return "", nil
+		},
+	})
+
+	assert.True(t, result.Passed())
+	require.Len(t, calls, 3, "the fix step and both checks use the one seam")
+	assert.Equal(t, []string{"fix-one", "check-one", "check-two"}, []string{
+		calls[0].command,
+		calls[1].command,
+		calls[2].command,
+	})
+	for _, got := range calls {
+		assert.Equal(t, dir, got.dir)
+		assert.Equal(t, env, got.env)
+	}
+}
+
 func TestRunFailingFixDoesNotFailGate(t *testing.T) {
 	t.Parallel()
 	dir := newRepo(t)

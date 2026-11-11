@@ -52,7 +52,17 @@ type Options struct {
 	// it starts is reported with its final result. It is safe for concurrent
 	// calls, so a parallel gate may report several checks at once.
 	Progress func(index int, check CheckResult)
+	// Env is the full environment every fix and check command runs with. A
+	// nil environment inherits the binary's.
+	Env []string
+	// Exec runs one shell command. Nil runs sh -c, so a caller that wraps
+	// every execution keeps one seam.
+	Exec ExecFunc
 }
+
+// ExecFunc runs one shell command in a directory with a full environment and
+// returns its combined output.
+type ExecFunc func(ctx context.Context, dir string, env []string, command string) (string, error)
 
 // Result is the outcome of one gate run, in config order.
 type Result struct {
@@ -81,8 +91,9 @@ type CheckResult struct {
 // command does not fail the gate; a failing check does not stop the others.
 func Run(ctx context.Context, opts Options) Result {
 	result := Result{}
+	commands := commandRunner{ctx: ctx, dir: opts.Dir, env: opts.Env, exec: opts.Exec}
 	before, beforeErr := worktreeSnapshot(ctx, opts.Dir)
-	result.FixLog = runFixes(ctx, opts.Dir, opts.Config.Fix)
+	result.FixLog = runFixes(commands, opts.Config.Fix)
 	afterFix := before
 	afterFixErr := beforeErr
 	if afterFixErr == nil {
@@ -114,7 +125,7 @@ func Run(ctx context.Context, opts Options) Result {
 		var wg sync.WaitGroup
 		for _, index := range run {
 			wg.Go(func() {
-				runCheck(ctx, opts.Dir, opts.Config, index, result.Checks, opts.Progress)
+				runCheck(commands, opts.Config, index, result.Checks, opts.Progress)
 			})
 		}
 		wg.Wait()
@@ -126,7 +137,7 @@ func Run(ctx context.Context, opts Options) Result {
 				reportProgress(opts.Progress, index, result.Checks[index])
 				continue
 			}
-			runCheck(ctx, opts.Dir, opts.Config, index, result.Checks, opts.Progress)
+			runCheck(commands, opts.Config, index, result.Checks, opts.Progress)
 		}
 	}
 
@@ -141,8 +152,7 @@ func Run(ctx context.Context, opts Options) Result {
 // runCheck runs one configured check into results[index], reporting it as
 // running first and with its final result last.
 func runCheck(
-	ctx context.Context,
-	dir string,
+	commands commandRunner,
 	cfg config.VerifyConfig,
 	index int,
 	results []CheckResult,
@@ -156,7 +166,7 @@ func runCheck(
 		Quick:   check.Quick,
 		Status:  Running,
 	})
-	output, err := runShell(ctx, dir, check.Run)
+	output, err := commands.run(check.Run)
 	result := CheckResult{
 		Name:     check.Name,
 		Command:  check.Run,
@@ -169,7 +179,7 @@ func runCheck(
 			output = strings.TrimRight(output, "\n") + "\n"
 		}
 		output += err.Error()
-		if ctx.Err() != nil {
+		if commands.ctx.Err() != nil {
 			output = "canceled"
 		}
 	} else {
@@ -206,15 +216,15 @@ func skipCheck(check config.CheckConfig, changed []string) bool {
 // runFixes runs the fix commands in order and records their output. The exit
 // status is logged, not gated: a --fix mode can exit non-zero when unfixable
 // findings remain, and the checks report those.
-func runFixes(ctx context.Context, dir string, commands []string) string {
+func runFixes(commands commandRunner, fixes []string) string {
 	var b strings.Builder
-	for _, command := range commands {
-		if ctx.Err() != nil {
+	for _, command := range fixes {
+		if commands.ctx.Err() != nil {
 			fmt.Fprintf(&b, "$ %s\n(canceled)\n", command)
 			continue
 		}
 		fmt.Fprintf(&b, "$ %s\n", command)
-		output, err := runShell(ctx, dir, command)
+		output, err := commands.run(command)
 		if output != "" {
 			b.WriteString(strings.TrimRight(output, "\n"))
 			b.WriteString("\n")
@@ -226,11 +236,29 @@ func runFixes(ctx context.Context, dir string, commands []string) string {
 	return b.String()
 }
 
-// runShell runs one shell command in a directory and returns its combined
-// output.
-func runShell(ctx context.Context, dir, command string) (string, error) {
+// commandRunner runs one gate's commands with its directory and environment.
+// A nil exec falls back to sh -c.
+type commandRunner struct {
+	ctx  context.Context
+	dir  string
+	env  []string
+	exec ExecFunc
+}
+
+// run executes one command through the caller's exec or the shell.
+func (r commandRunner) run(command string) (string, error) {
+	if r.exec != nil {
+		return r.exec(r.ctx, r.dir, r.env, command)
+	}
+	return runShell(r.ctx, r.dir, r.env, command)
+}
+
+// runShell runs one shell command in a directory with a full environment and
+// returns its combined output. A nil environment inherits the binary's.
+func runShell(ctx context.Context, dir string, env []string, command string) (string, error) {
 	cmd := exec.CommandContext(ctx, "sh", "-c", command) //nolint:gosec // the project's own check command
 	cmd.Dir = dir
+	cmd.Env = env
 	output, err := cmd.CombinedOutput()
 	return string(output), err
 }

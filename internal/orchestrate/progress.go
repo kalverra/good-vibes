@@ -30,6 +30,10 @@ type laneProgress interface {
 	saveLocked() error
 	// commit turns approved checkpoints into commits, or leaves them to landing.
 	commit() error
+	// envProfile is the saved environment for the lane's commands.
+	envProfile() []string
+	// setEnvProfile saves the environment for the lane's commands.
+	setEnvProfile([]string)
 }
 
 // runProgress is the run record's progress. It reads r.run on every call, so a
@@ -60,6 +64,14 @@ func (p *runProgress) saveLocked() error { return p.r.runs.Save(p.r.run) }
 // commit writes real commits when implement.commit asks for them.
 func (p *runProgress) commit() error { return p.r.materialize() }
 
+// envProfile is the run's saved command environment.
+func (p *runProgress) envProfile() []string { return p.r.run.EnvProfile }
+
+// setEnvProfile saves the run's command environment.
+func (p *runProgress) setEnvProfile(profile []string) {
+	p.r.run.EnvProfile = append([]string(nil), profile...)
+}
+
 // groupProgress is one lane record's progress inside Run.Group.Lanes. A group
 // lane only lives while Run.Group is set: landing clears the group after the
 // last lane lands, so base and head can read it directly.
@@ -89,6 +101,14 @@ func (p *groupProgress) saveLocked() error {
 
 // commit leaves commits to landing, which writes one per phase.
 func (p *groupProgress) commit() error { return nil }
+
+// envProfile is the lane's saved command environment.
+func (p *groupProgress) envProfile() []string { return p.state.EnvProfile }
+
+// setEnvProfile saves the lane's command environment.
+func (p *groupProgress) setEnvProfile(profile []string) {
+	p.state.EnvProfile = append([]string(nil), profile...)
+}
 
 // laneScope names a lane among the others in its run.
 type laneScope struct {

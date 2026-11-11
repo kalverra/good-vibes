@@ -228,6 +228,9 @@ func (r *runner) prepareLanes(group change.Group) ([]*lane, error) {
 		if err != nil {
 			return nil, err
 		}
+		if err := l.ensureEnv(); err != nil {
+			return nil, fmt.Errorf("prepare lane %d environment: %w", saved.Phase, err)
+		}
 		if l.cur().TaskText == "" {
 			if laneTodo, _, err := l.loadTodo(); err == nil {
 				if task, ok := locate(laneTodo, phase.Number, saved.Task); ok {

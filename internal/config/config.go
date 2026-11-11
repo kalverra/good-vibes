@@ -10,6 +10,7 @@ import (
 	"errors"
 	"fmt"
 	"io/fs"
+	"maps"
 	"os"
 	"path/filepath"
 	"reflect"
@@ -138,6 +139,9 @@ type VerifyConfig struct {
 	MaxFails int `json:"max_fails" toml:"max_fails"`
 	// Parallel runs independent checks at the same time.
 	Parallel bool `json:"parallel" toml:"parallel"`
+	// Env pins environment variables for every fix and check command in this
+	// gate. They are applied after the run's env profile, so a value here wins.
+	Env map[string]string `json:"env,omitempty" toml:"env"`
 }
 
 // CheckConfig is one named command in a gate.
@@ -199,6 +203,10 @@ func (v VerifyConfig) Clone() VerifyConfig {
 		Fix:      append([]string(nil), v.Fix...),
 		MaxFails: v.MaxFails,
 		Parallel: v.Parallel,
+	}
+	if len(v.Env) > 0 {
+		clone.Env = make(map[string]string, len(v.Env))
+		maps.Copy(clone.Env, v.Env)
 	}
 	for _, check := range v.Checks {
 		clone.Checks = append(clone.Checks, CheckConfig{
@@ -1085,6 +1093,16 @@ func (v VerifyConfig) validate(key string, inherit bool) error {
 	}
 	if inherit && v.MaxFails < 0 {
 		return fmt.Errorf("%s.max_fails must not be negative", key)
+	}
+	envNames := make([]string, 0, len(v.Env))
+	for name := range v.Env {
+		envNames = append(envNames, name)
+	}
+	sort.Strings(envNames)
+	for _, name := range envNames {
+		if name == "" || strings.ContainsAny(name, "=\x00") {
+			return fmt.Errorf("%s.env has invalid variable name %q", key, name)
+		}
 	}
 	seen := make(map[string]bool, len(v.Checks))
 	for _, check := range v.Checks {

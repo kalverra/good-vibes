@@ -399,6 +399,9 @@ fix = ["golangci-lint fmt"]
 max_fails = 4
 parallel = false
 
+[implement.verify.env]
+GOFLAGS = "-mod=mod"
+
 [[implement.verify.checks]]
 name = "lint"
 run = "golangci-lint run ./..."
@@ -407,6 +410,9 @@ paths = ["**/*.go", "go.mod"]
 
 [implement.profiles.careful.final.verify]
 max_fails = 2
+
+[implement.profiles.careful.final.verify.env]
+CGO_ENABLED = "0"
 
 [[implement.profiles.careful.final.verify.checks]]
 name = "test"
@@ -419,6 +425,7 @@ run = "go test ./..."
 	assert.Equal(t, []string{"golangci-lint fmt"}, plain.Config.Implement.Verify.Fix)
 	assert.Equal(t, 4, plain.Config.Implement.Verify.MaxFails)
 	assert.False(t, plain.Config.Implement.Verify.Parallel)
+	assert.Equal(t, map[string]string{"GOFLAGS": "-mod=mod"}, plain.Config.Implement.Verify.Env)
 	require.Len(t, plain.Config.Implement.Verify.Checks, 1)
 	assert.Equal(t, config.CheckConfig{
 		Name:  "lint",
@@ -435,6 +442,7 @@ run = "go test ./..."
 	require.NoError(t, err)
 	assert.Equal(t, 4, profile.Config.Implement.Verify.MaxFails, "a profile keeps the plain task gate")
 	assert.Equal(t, 2, profile.Config.Implement.Final.Verify.MaxFails)
+	assert.Equal(t, map[string]string{"CGO_ENABLED": "0"}, profile.Config.Implement.Final.Verify.Env)
 	require.Len(t, profile.Config.Implement.Final.Verify.Checks, 1)
 	assert.Equal(t, "test", profile.Config.Implement.Final.Verify.Checks[0].Name)
 	assert.Equal(t,
