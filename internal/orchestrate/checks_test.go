@@ -117,6 +117,45 @@ func TestRunRecordsTaskCheckRows(t *testing.T) {
 	assert.True(t, sawDone, "EventCheck reports the finished rows")
 }
 
+func TestRunSettlesChecksBeforeVerifyDone(t *testing.T) {
+	t.Parallel()
+	dir, cfg := newRunProject(t)
+	cfg.Implement.Verify = config.VerifyConfig{MaxFails: 5, Parallel: true, Checks: []config.CheckConfig{
+		{Name: "lint", Run: "true"},
+		{Name: "test", Run: "echo done"},
+	}}
+	fake := &fakeHarness{}
+	observer := &recordingObserver{}
+
+	run, output, err := startRunWithObserver(t, dir, cfg, fake, observer)
+	require.NoError(t, err, output)
+	require.Equal(t, orchestrate.Done, run.Status)
+
+	// Parallel checks report progress from their own goroutines, so an older
+	// copy can arrive last. The settle event before verify-done restates the
+	// rows the gate ended on, whatever order the reports arrived in.
+	events := observer.snapshot()
+	lastCheck, lastVerify := -1, -1
+	for i, event := range events {
+		switch event.Kind {
+		case orchestrate.EventCheck:
+			if event.Lane == 0 {
+				lastCheck = i
+			}
+		case orchestrate.EventVerifyDone:
+			lastVerify = i
+		}
+	}
+	require.NotEqual(t, -1, lastCheck, "the run reports check rows")
+	require.NotEqual(t, -1, lastVerify, "the run reports verify-done")
+	assert.Less(t, lastCheck, lastVerify, "the settled rows arrive before verify-done")
+	require.Len(t, events[lastCheck].Checks, 2)
+	for _, check := range events[lastCheck].Checks {
+		assert.Equal(t, orchestrate.CheckPassed, check.State,
+			"the last check event holds the settled rows, not a running one")
+	}
+}
+
 func TestRunRecordsFinalGateCheckRows(t *testing.T) {
 	t.Parallel()
 	dir, cfg := newRunProject(t)

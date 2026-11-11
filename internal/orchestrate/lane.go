@@ -1498,6 +1498,7 @@ func (l *lane) verifyCommands(
 		Changed:  changed,
 		Progress: l.checkProgress(into, logName),
 	})
+	l.settleChecks(into)
 	if verification.Passed() {
 		l.cur().Verify = "passed"
 	} else {
@@ -1562,6 +1563,23 @@ func (l *lane) checkProgress(into *[]CheckState, logName string) func(int, gate.
 			return rows
 		})
 	}
+}
+
+// settleChecks sends one last EventCheck with the rows the gate settled on.
+// Parallel checks report progress from their own goroutines, so a view can
+// receive an older copy after a newer one; this event, sent after the gate has
+// joined every check and before EventVerifyDone, leaves every view on the full
+// result.
+func (l *lane) settleChecks(into *[]CheckState) {
+	if into == nil {
+		return
+	}
+	l.r.mu.Lock()
+	rows := append([]CheckState(nil), (*into)...)
+	l.r.mu.Unlock()
+	l.observe(EventCheck, func(event *Event) {
+		event.Checks = rows
+	})
 }
 
 // updateChecks applies mutate to this lane's check rows and saves the record.

@@ -2685,6 +2685,47 @@ func TestDashboardShowsCheckRows(t *testing.T) {
 		"the plain log prints the check line with the verify result")
 }
 
+func TestDashboardRecoversFromOutOfOrderCheckEvents(t *testing.T) {
+	t.Parallel()
+	now := time.Date(2026, 11, 1, 12, 0, 0, 0, time.UTC)
+	model := newDashModel(DashboardOptions{
+		Catalog:   testCatalog(),
+		Change:    "rate-limit-api",
+		Profile:   "careful",
+		Roles:     testRoles(),
+		MaxRounds: 3,
+		Now:       func() time.Time { return now },
+	})
+	model.width = 120
+	model.height = 30
+
+	model.apply(orchestrate.Event{Kind: orchestrate.EventTaskStarted, Phase: 1, Task: 1})
+	model.apply(orchestrate.Event{Kind: orchestrate.EventVerifyStarted})
+
+	settled := []orchestrate.CheckState{
+		{Name: "lint", State: orchestrate.CheckPassed, DurationMS: 2000},
+		{Name: "test", State: orchestrate.CheckPassed, DurationMS: 3000},
+	}
+	// Two parallel checks finish together: the newest rows arrive first, then
+	// an older copy from the check that saved before its sibling.
+	model.apply(orchestrate.Event{Kind: orchestrate.EventCheck, Checks: settled})
+	model.apply(orchestrate.Event{
+		Kind: orchestrate.EventCheck,
+		Checks: []orchestrate.CheckState{
+			{Name: "lint", State: orchestrate.CheckPassed, DurationMS: 2000},
+			{Name: "test", State: orchestrate.CheckRunning, StartedAt: now.Add(-12 * time.Second).Format(time.RFC3339)},
+		},
+	})
+	assert.Contains(t, model.checkLine(), "test ●", "the older copy wins until the gate settles")
+
+	model.apply(orchestrate.Event{Kind: orchestrate.EventCheck, Checks: settled})
+	model.apply(orchestrate.Event{Kind: orchestrate.EventVerifyDone, Verify: "passed"})
+
+	require.NotEmpty(t, model.logs)
+	assert.Equal(t, "verify: lint ✓ 2s · test ✓ 3s", model.logs[len(model.logs)-1].text,
+		"the settle event leaves the plain line on the full result")
+}
+
 func TestDashboardPipelineApprovesTask(t *testing.T) {
 	t.Parallel()
 	now := time.Date(2026, 11, 1, 12, 0, 0, 0, time.UTC)
