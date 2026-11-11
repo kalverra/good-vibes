@@ -295,7 +295,7 @@ Effort: hard (the reuse key and race guard decide whether a stale pass can appro
 
 ### Phase 3: Let agents run checks through the binary
 
-- [ ] Add `good-vibes verify [check...]` and `good-vibes verify --exec -- <command>`: find the run that owns the
+- [x] Add `good-vibes verify [check...]` and `good-vibes verify --exec -- <command>`: find the run that owns the
       worktree, run named checks through `gate.Run` with the run's env and store (source `agent` plus the step label),
       run ad-hoc commands in the env without recording, and fall back to plain checks outside a run. Test run lookup
       from the run worktree, a lane worktree, a subdirectory, and no run, plus a recorded agent pass that the next gate

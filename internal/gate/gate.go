@@ -63,6 +63,9 @@ type Options struct {
 	// runs every check and never skips fixes, which is what the final gate
 	// wants.
 	Store Store
+	// Source names who ran the checks in a stored record, such as "gate" or
+	// "agent p2 t3". Empty records as "gate".
+	Source string
 	// Exec runs one shell command. Nil runs sh -c, so a caller that wraps
 	// every execution keeps one seam.
 	Exec ExecFunc
@@ -246,11 +249,15 @@ func recordPass(
 	if resultKey(check.Name, check.Run, opts.KeyEnv, after) != key {
 		return
 	}
+	source := opts.Source
+	if source == "" {
+		source = "gate"
+	}
 	record := Record{
 		Check:      check.Name,
 		Command:    check.Run,
 		DurationMS: result.Duration.Milliseconds(),
-		Source:     "gate",
+		Source:     source,
 		FinishedAt: time.Now().UTC().Format(time.RFC3339),
 		Output:     recordTail(result.Output),
 	}

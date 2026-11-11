@@ -81,6 +81,7 @@ user config. See [configuration](config.md#herdr-app).
 | `good-vibes status [slug] [--json]` | Lists active changes, or shows one change's detail; `--json` prints the panel feed with runs and roles |
 | `good-vibes watch [slug] [--run <id>] [--once] [--hold]` | Shows a live, read-only dashboard for one run |
 | `good-vibes check [slug] [--fast]` | Validates changes and docs; exits non-zero on errors |
+| `good-vibes verify [check...] [--exec -- <command>]` | Runs configured checks, or one ad-hoc command, in the environment of the run that owns the worktree |
 | `good-vibes done <slug> [--force]` | Writes the ADR from the proposal and close-out, then deletes the change folder |
 
 `guide` with no argument prints the flow overview. `guide <step>` prints the embedded skill for one step (`propose`,
@@ -108,6 +109,15 @@ into `HEAD`.
 `check` reports a `depends` error when `depends_on` names an invalid slug, repeats an entry, names the change itself, or
 points at a missing or rejected change. It also reports a cycle across active changes, such as `a -> b -> a`. An open
 dependency that resolves is waiting, not a finding.
+
+`verify` runs the configured checks the way the gate does. Inside a run it finds the run that owns the current worktree,
+from the run worktree or any lane worktree and from a subdirectory of either, and runs the named checks, or every
+configured check when none are named, in that run's saved environment. A passing check is recorded against the run with
+`agent` and the lane's current phase and task as its source, so the next gate reuses it when nothing changed and shows
+`reused from agent p2 t3`. The output is the same set of check sections the verify log holds, and the command exits
+non-zero on a failure. An unknown check name fails and lists the configured names. `--exec -- <command>` runs one
+ad-hoc command, such as a check's quick form, in the same environment without recording a pass; its output streams
+through and its exit status is the command's. Outside a run both forms use the current environment and record nothing.
 
 `status` lists active changes in a table of slug, status, effort, task progress, and title. The `EFFORT` column holds
 the change's rating (`easy`, `med`, `hard`), or is blank when it is unrated. A change with an unfinished dependency

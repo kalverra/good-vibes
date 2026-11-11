@@ -563,6 +563,18 @@ func (r *Repo) refExists(ref string) (bool, error) {
 	return ok, err
 }
 
+// CommonDir returns the absolute shared git folder, which identifies the
+// repository across linked worktrees.
+func (r *Repo) CommonDir() (string, error) {
+	return r.gitCommonDir()
+}
+
+// SamePath reports whether two paths name the same location after resolving
+// symlinks, which macOS temp folders need.
+func SamePath(a, b string) bool {
+	return samePath(a, b)
+}
+
 // gitCommonDir returns the absolute shared git folder, which identifies the
 // repository across linked worktrees.
 func (r *Repo) gitCommonDir() (string, error) {

@@ -10,6 +10,7 @@ import (
 	"io/fs"
 	"os"
 	"path/filepath"
+	"slices"
 	"sort"
 	"strings"
 	"time"
@@ -17,6 +18,7 @@ import (
 	"github.com/kalverra/good-vibes/internal/config"
 	"github.com/kalverra/good-vibes/internal/fsx"
 	"github.com/kalverra/good-vibes/internal/gate"
+	"github.com/kalverra/good-vibes/internal/gitx"
 	herdrrunner "github.com/kalverra/good-vibes/internal/runner"
 )
 
@@ -818,6 +820,34 @@ func (s *Store) Unfinished(slug string) (*Run, bool, error) {
 		return nil, false, nil
 	}
 	return run, true, nil
+}
+
+// FindWorktree returns the unfinished run that owns worktree, and the lane
+// whose worktree it is. lane is nil when worktree is the run's own. The newest
+// run wins when more than one claims the path.
+func (s *Store) FindWorktree(worktree string) (*Run, *LaneState, bool, error) {
+	runs, err := s.list()
+	if err != nil {
+		return nil, nil, false, err
+	}
+	for _, run := range slices.Backward(runs) {
+		if run.Status == Done {
+			continue
+		}
+		if run.Worktree != "" && gitx.SamePath(run.Worktree, worktree) {
+			return run, nil, true, nil
+		}
+		if run.Group == nil {
+			continue
+		}
+		for j := range run.Group.Lanes {
+			lane := &run.Group.Lanes[j]
+			if lane.Worktree != "" && gitx.SamePath(lane.Worktree, worktree) {
+				return run, lane, true, nil
+			}
+		}
+	}
+	return nil, nil, false, nil
 }
 
 // List returns every run in the store, oldest first.

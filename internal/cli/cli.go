@@ -151,6 +151,7 @@ good-vibes commit rate-limit-api --per task`,
 		cmd.statusCmd(),
 		cmd.watchCmd(),
 		cmd.checkCmd(),
+		cmd.verifyCmd(),
 		cmd.docsCmd(),
 		cmd.doneCmd(),
 		cmd.implementCmd(),
@@ -185,6 +186,7 @@ var commandGroups = map[string]string{
 	"implement": groupFlow,
 	"status":    groupFlow,
 	"check":     groupFlow,
+	"verify":    groupFlow,
 	"done":      groupFlow,
 	"watch":     groupRuns,
 	"commit":    groupRuns,
@@ -226,12 +228,24 @@ func (c *command) loadWith(profile string, extra map[string]string) (config.Load
 	if err != nil {
 		return config.Loaded{}, "", err
 	}
+	loaded, err := c.loadFrom(dir, profile, extra)
+	if err != nil {
+		return config.Loaded{}, "", err
+	}
+	return loaded, dir, nil
+}
+
+// loadFrom merges config rooted at dir, with the current flag values and an
+// optional profile overlay, then enforces min_version. Commands that find their
+// project root from the working directory, such as verify, load from that root
+// so a subdirectory reads the same config as its worktree.
+func (c *command) loadFrom(dir, profile string, extra map[string]string) (config.Loaded, error) {
 	flags := make(map[string]string, len(c.sets)+len(extra))
 	for _, entry := range c.sets {
 		key, value, ok := strings.Cut(entry, "=")
 		key = strings.TrimSpace(key)
 		if !ok || key == "" {
-			return config.Loaded{}, "", fmt.Errorf("invalid --set %q: want key=value", entry)
+			return config.Loaded{}, fmt.Errorf("invalid --set %q: want key=value", entry)
 		}
 		flags[key] = strings.TrimSpace(value)
 	}
@@ -244,12 +258,12 @@ func (c *command) loadWith(profile string, extra map[string]string) (config.Load
 		Profile:        profile,
 	})
 	if err != nil {
-		return config.Loaded{}, "", err
+		return config.Loaded{}, err
 	}
 	if err := loaded.Config.RequireVersion(c.app.Version); err != nil {
-		return config.Loaded{}, "", err
+		return config.Loaded{}, err
 	}
-	return loaded, dir, nil
+	return loaded, nil
 }
 
 // store returns the change store for a loaded config.
