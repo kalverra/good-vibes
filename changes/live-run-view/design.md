@@ -377,6 +377,6 @@ must agree from one record)
 
 Effort: easy (one SVG, a JSON merge that follows the mod install pattern, and one header element)
 
-- [ ] Replace `mod/icon.svg` with a one-color shaka. Merge the `programs.json` entry in `herdr setup` and delete it in
+- [x] Replace `mod/icon.svg` with a one-color shaka. Merge the `programs.json` entry in `herdr setup` and delete it in
   `herdr remove`, keeping other entries and skipping invalid JSON with a warning. Draw the tinted icon in the panel
   header. Test create, merge, invalid, and remove, and update the setup section of `docs/guides/herdr.md`.

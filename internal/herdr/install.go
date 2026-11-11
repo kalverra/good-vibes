@@ -70,14 +70,11 @@ type installRecord struct {
 
 // ModDir returns the folder Herdr reads the good-vibes mod from.
 func ModDir() (string, error) {
-	if root := os.Getenv("HERDR_APP_HOME"); root != "" {
-		return filepath.Join(root, "mods", ModName), nil
-	}
-	home, err := os.UserHomeDir()
+	home, err := AppHome()
 	if err != nil {
-		return "", fmt.Errorf("find home directory: %w", err)
+		return "", err
 	}
-	return filepath.Join(home, ".config", "herdr-app", "mods", ModName), nil
+	return filepath.Join(home, "mods", ModName), nil
 }
 
 // Install writes the embedded mod into ModDir and records version and a hash

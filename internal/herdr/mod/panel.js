@@ -1,7 +1,7 @@
 // The good-vibes panel: the project's active changes, and the selected
 // change's plan and latest run. It draws only what `status --json` and Herdr
 // report.
-import { View, div } from "gpui-kit";
+import { View, div, svg } from "gpui-kit";
 import { h_flex, v_flex } from "gpui-base";
 import {
   agents,
@@ -49,7 +49,7 @@ export default class Panel extends View {
       .bg(t.background)
       .text_color(t.foreground)
       .text_size(13)
-      .child(this.header(t, rows.length))
+      .child(this.header(t, rows.length, selected))
       .child(
         v_flex()
           .id("good-vibes-scroll")
@@ -82,9 +82,11 @@ export default class Panel extends View {
     }));
   }
 
-  header(t, count) {
+  header(t, count, selected) {
     const project = this.feed.project;
     const name = project ? projectName(project) : null;
+    const run = selected?.change.run ?? null;
+    const tone = run ? runTone(t, run.status) : t.muted;
     const summary = this.feed.loading
       ? "refreshing…"
       : name
@@ -99,6 +101,7 @@ export default class Panel extends View {
       .items_center()
       .border_b(1)
       .border_color(t.border)
+      .child(svg("mods/good-vibes/icon.svg").size(18).flex_none().text_color(tone))
       .child(div().font_semibold().child(name ?? "good-vibes"))
       .child(div().text_size(11).text_color(t.dim).child(summary));
   }

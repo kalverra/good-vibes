@@ -61,9 +61,11 @@ beside the other two, and `--refresh` replaces all three.
 `herdr setup` writes the bundled mod to `$HERDR_APP_HOME/mods/good-vibes`, or `~/.config/herdr-app/mods/good-vibes` when
 that variable is unset. It later compares the files with a recorded hash of each one, so a mod edited by hand is kept
 unless `--force` is set. `main.js` is written last so the app never reloads a partial mod. When `herdr-app` is on
-`PATH`, the command validates the result with `herdr-app check`; otherwise it prints a note and skips the check.
-`herdr remove` deletes the folder under the same edited-mod rule. Both commands record the choice in `herdr.app`, which
-lives in the user config. See [configuration](config.md#herdr-app).
+`PATH`, the command validates the result with `herdr-app check`; otherwise it prints a note and skips the check. Setup
+also adds the `good-vibes` entry, with the mod's shaka icon and `tint`, to `programs.json` in the app home, keeping
+every other entry; a file that is not valid JSON is left alone with a warning. `herdr remove` deletes the folder under
+the same edited-mod rule and deletes only that entry. Both commands record the choice in `herdr.app`, which lives in
+the user config. See [configuration](config.md#herdr-app).
 
 ## Changes
 

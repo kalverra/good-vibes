@@ -43,6 +43,11 @@ bundled mod to the app's mods folder, `$HERDR_APP_HOME/mods/good-vibes` or `~/.c
 that variable is unset, so the panel always matches the binary that feeds it. A mod you edited by hand is kept with a
 warning; `--force` replaces it. When `herdr-app` is on `PATH`, setup validates the result with `herdr-app check`.
 
+Setup also adds a `good-vibes` entry to `programs.json` in the app home, keeping every other entry. The entry points at
+the mod's shaka icon with `tint`, so the run terminal and the wall's watch pane carry the good-vibes glyph. A
+`programs.json` that is not valid JSON is left alone with a warning, and the rest of the setup still runs.
+`good-vibes herdr remove` deletes only that entry.
+
 With `herdr.app = "on"`, `implement` refreshes a missing or outdated mod without asking. An edited mod is left alone
 with a warning. A mod problem never fails a run.
 

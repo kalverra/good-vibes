@@ -7,6 +7,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"strings"
 	"testing"
 
 	"github.com/stretchr/testify/assert"
@@ -235,6 +236,12 @@ func TestCheckEmbeddedMod(t *testing.T) {
 
 	note, err := herdr.Check()
 
+	// The check opens a hidden window through the app's GUI checker. A
+	// headless or busy session can fail to start that checker, which says
+	// nothing about the mod, so skip instead of reporting a mod error.
+	if err != nil && strings.Contains(err.Error(), "isolated checker failed") {
+		t.Skipf("herdr-app checker is unavailable: %v", err)
+	}
 	require.NoError(t, err)
 	assert.Contains(t, note, "checked")
 }

@@ -16,10 +16,19 @@ import (
 	"github.com/kalverra/good-vibes/internal/herdr"
 )
 
+// withoutHerdrApp hides herdr-app so setup skips its optional mod check. The
+// check opens a hidden window through the app's GUI checker, which test runs
+// do not have.
+func withoutHerdrApp(t *testing.T) {
+	t.Helper()
+	t.Setenv("PATH", t.TempDir())
+}
+
 func TestHerdrSetupInstallsModAndTurnsItOn(t *testing.T) {
 	h := newHarness(t)
 	home := t.TempDir()
 	t.Setenv("HERDR_APP_HOME", home)
+	withoutHerdrApp(t)
 	modDir := filepath.Join(home, "mods", "good-vibes")
 
 	out := h.mustRun("herdr", "setup")
@@ -31,15 +40,42 @@ func TestHerdrSetupInstallsModAndTurnsItOn(t *testing.T) {
 	require.NoError(t, err)
 	assert.Equal(t, herdr.StateCurrent, state)
 
+	programs, err := os.ReadFile(filepath.Join(home, "programs.json")) //nolint:gosec // temp folder
+	require.NoError(t, err)
+	assert.Contains(t, string(programs), `"good-vibes"`)
+	assert.Contains(t, string(programs), `"icon": "mods/good-vibes/icon.svg"`)
+
 	userConfig, err := os.ReadFile(h.path("no-user-config.toml"))
 	require.NoError(t, err)
 	assert.Contains(t, string(userConfig), `app = "on"`)
+}
+
+func TestHerdrSetupWarnsAboutInvalidProgramsFile(t *testing.T) {
+	h := newHarness(t)
+	home := t.TempDir()
+	t.Setenv("HERDR_APP_HOME", home)
+	withoutHerdrApp(t)
+	programsPath := filepath.Join(home, "programs.json")
+	original := []byte("{ not json")
+	require.NoError(t, os.WriteFile(programsPath, original, 0o600))
+
+	out := h.mustRun("herdr", "setup")
+
+	assert.Contains(t, out, "programs.json")
+	assert.Contains(t, out, "not valid JSON")
+	state, err := herdr.State()
+	require.NoError(t, err)
+	assert.Equal(t, herdr.StateCurrent, state)
+	data, err := os.ReadFile(programsPath) //nolint:gosec // temp folder
+	require.NoError(t, err)
+	assert.Equal(t, original, data)
 }
 
 func TestHerdrSetupRefusesEditedMod(t *testing.T) {
 	h := newHarness(t)
 	home := t.TempDir()
 	t.Setenv("HERDR_APP_HOME", home)
+	withoutHerdrApp(t)
 	modDir := filepath.Join(home, "mods", "good-vibes")
 	h.mustRun("herdr", "setup")
 	mainPath := filepath.Join(modDir, "main.js")
@@ -57,6 +93,7 @@ func TestHerdrRemoveDeletesModAndTurnsItOff(t *testing.T) {
 	h := newHarness(t)
 	home := t.TempDir()
 	t.Setenv("HERDR_APP_HOME", home)
+	withoutHerdrApp(t)
 	modDir := filepath.Join(home, "mods", "good-vibes")
 	h.mustRun("herdr", "setup")
 
@@ -64,6 +101,9 @@ func TestHerdrRemoveDeletesModAndTurnsItOff(t *testing.T) {
 
 	assert.Contains(t, out, "removed  "+modDir)
 	assert.NoDirExists(t, modDir)
+	programs, err := os.ReadFile(filepath.Join(home, "programs.json")) //nolint:gosec // temp folder
+	require.NoError(t, err)
+	assert.NotContains(t, string(programs), `"good-vibes"`)
 	userConfig, err := os.ReadFile(h.path("no-user-config.toml"))
 	require.NoError(t, err)
 	assert.Contains(t, string(userConfig), `app = "off"`)
@@ -86,6 +126,7 @@ func TestHerdrRemoveRefusesEditedMod(t *testing.T) {
 	h := newHarness(t)
 	home := t.TempDir()
 	t.Setenv("HERDR_APP_HOME", home)
+	withoutHerdrApp(t)
 	modDir := filepath.Join(home, "mods", "good-vibes")
 	h.mustRun("herdr", "setup")
 	mainPath := filepath.Join(modDir, "main.js")

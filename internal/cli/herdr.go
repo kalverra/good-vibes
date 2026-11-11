@@ -73,6 +73,11 @@ func (c *command) herdrRemoveCmd() *cobra.Command {
 				}
 				writef(c.app.Stdout, "removed  %s\n", dir)
 			}
+			if warning, err := herdr.RemovePrograms(); err != nil {
+				return err
+			} else if warning != "" {
+				c.warnHerdr("%s", warning)
+			}
 			return c.setHerdrApp(config.HerdrAppOff)
 		},
 	}
@@ -92,6 +97,11 @@ func (c *command) applyHerdrSetup(force, tolerateCheckFailure bool) error {
 		return err
 	}
 	writef(c.app.Stdout, "installed  %s\n", dir)
+	if warning, err := herdr.MergePrograms(); err != nil {
+		return err
+	} else if warning != "" {
+		c.warnHerdr("%s", warning)
+	}
 	note, err := herdr.Check()
 	if err != nil {
 		if !tolerateCheckFailure {
