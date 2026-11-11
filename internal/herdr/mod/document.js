@@ -1,6 +1,8 @@
 // The Document view: one project file rendered as markdown in a pane beside
 // the panel. The panel's Design, Handoff, and Review buttons open it with a
-// { file } prop; it reloads when the file's folder changes.
+// { file } prop. A check pill opens its failed log with { file, plain }, which
+// draws the log in a code block instead of reading it as markdown. The view
+// reloads when the file's folder changes.
 import { View, div } from "gpui-kit";
 import { h_flex, v_flex, TextView } from "gpui-base";
 import { props, readTextFile, theme, watchFolder } from "herdr";
@@ -16,6 +18,7 @@ const stripFrontmatter = (text) =>
 export default class Document extends View {
   init(pr, cx) {
     this.file = pr?.file ?? props()?.file ?? "";
+    this.plain = Boolean(pr?.plain ?? props()?.plain ?? false);
     this.text = null;
     this.error = this.file ? null : "No file to show";
     this.loading = Boolean(this.file);
@@ -39,7 +42,7 @@ export default class Document extends View {
           this.error = "Binary file · no text preview";
         } else {
           const shown = text.length > MAX ? `${text.slice(0, MAX)}\n… (file truncated)` : text;
-          this.text = stripFrontmatter(shown);
+          this.text = this.plain ? shown : stripFrontmatter(shown);
           this.error = null;
         }
       } catch (e) {
@@ -116,7 +119,10 @@ export default class Document extends View {
           .py(12)
           .when(this.text != null, (el) =>
             el.child(
-              TextView.markdown(`good-vibes-document-${this.file}`, this.text)
+              TextView.markdown(
+                `good-vibes-document-${this.file}`,
+                this.plain ? codeBlock(this.text) : this.text,
+              )
                 .w_full()
                 .selectable(true)
                 .scrollable(true)
@@ -133,6 +139,15 @@ export default class Document extends View {
           ),
       );
   }
+}
+
+// codeBlock wraps a plain log in a markdown fence long enough that the log
+// cannot close it early. A failing check's output often holds backticks.
+function codeBlock(text) {
+  const runs = String(text ?? "").match(/`+/g) ?? [];
+  const longest = runs.reduce((most, run) => Math.max(most, run.length), 0);
+  const fence = "`".repeat(Math.max(3, longest + 1));
+  return `${fence}\n${text}\n${fence}`;
 }
 
 /** The path's last component and the folder above it. */

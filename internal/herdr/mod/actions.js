@@ -2,7 +2,7 @@
 // Resume continues a stopped run where its agents are, or in a new tab when
 // the run terminal is gone or busy. Proposal, Design, and Handoff open in the
 // document viewer, and the run's review pill opens its newest verdict the same
-// way.
+// way. A failed check's pill opens its log as plain text.
 import { h_flex } from "gpui-base";
 import { hc, notify, run as runCommand, terminals, theme } from "herdr";
 
@@ -49,6 +49,12 @@ export function reviewDocument(change, run) {
 export function finalReviewDocument(change) {
   const file = change?.run?.final?.review?.file;
   return file ? () => openDocument(file) : null;
+}
+
+/** The click handler that opens a failed check's log as plain text, or null. */
+export function checkLogDocument(check) {
+  if (check?.state !== "failed" || !check.log) return null;
+  return () => openDocument(check.log, { plain: true });
 }
 
 // canRun reports whether the change is designed, has never run, and waits on
@@ -123,11 +129,11 @@ function documentButton(t, change, kind, label, file) {
   });
 }
 
-function openDocument(file) {
+function openDocument(file, extra = {}) {
   runCommand("pane.split", {
     direction: "right",
     mod: "good-vibes",
-    props: { file },
+    props: { file, ...extra },
   });
 }
 

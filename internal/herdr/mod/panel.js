@@ -15,6 +15,7 @@ import {
 import { Feed } from "./feed.js";
 import {
   changeDocumentButtons,
+  checkLogDocument,
   finalReviewDocument,
   resumeButton,
   reviewDocument,
@@ -376,15 +377,9 @@ export default class Panel extends View {
         ),
       );
     }
-    if (run.verify) {
-      pills.push(
-        pill(
-          t,
-          `verify ${run.verify}`,
-          /^failed/i.test(run.verify) ? t.blocked : t.done,
-        ),
-      );
-    }
+    const checks = checkPills(t, run.checks);
+    if (checks.length) pills.push(...checks);
+    else if (run.verify) pills.push(verifyPill(t, run.verify));
     if (run.review && currentCadence(change) !== "change") {
       const label =
         `review ${run.review.verdict || "unreadable"}` +
@@ -441,6 +436,7 @@ export default class Panel extends View {
   /** The whole-change gate after the last phase. */
   finalGateCard(t, change, gate) {
     const stage = gate.stage || "waiting";
+    const checks = checkPills(t, gate.checks);
     const reviewers = (gate.reviewers ?? []).map((role) => {
       const model = role.model ? `:${role.model}` : "";
       return pill(t, `${roleLabel(role.role)} · ${role.harness}${model}`, t.muted);
@@ -472,6 +468,9 @@ export default class Panel extends View {
           .child(div().flex_1().text_size(11.5).font_medium().child("Final gate"))
           .child(div().flex_none().text_size(10).text_color(t.muted).child(stage))
           .when(Boolean(review), (el) => el.child(review)),
+      )
+      .when(checks.length > 0, (el) =>
+        el.child(h_flex().gap(4).items_center().flex_wrap().children(checks)),
       )
       .when(reviewers.length > 0, (el) =>
         el.child(h_flex().gap(4).items_center().flex_wrap().children(reviewers)),
@@ -596,7 +595,9 @@ export default class Panel extends View {
         : "";
     const task = lane ? lane.task_text : (run?.task_text ?? "");
     const tree = lane ? laneWorktreeButton(run, lane) : null;
-    const verify = lane ? verifyPill(t, lane.verify) : null;
+    const checks = lane ? checkPills(t, lane.checks) : [];
+    // Older state has no check rows; fall back to its one-word verify pill.
+    const verify = lane && !checks.length ? verifyPill(t, lane.verify) : null;
     const review = lane?.review
       ? reviewPill(t, change, lane.review)
       : null;
@@ -651,6 +652,9 @@ export default class Panel extends View {
           .when(Boolean(reviewAtEnd), (el) => el.child(reviewAtEnd))
           .when(Boolean(review), (el) => el.child(review))
           .when(Boolean(tree), (el) => el.child(tree)),
+      )
+      .when(checks.length > 0, (el) =>
+        el.child(h_flex().gap(4).items_center().flex_wrap().children(checks)),
       )
       .when(Boolean(task), (el) =>
         el.child(div().text_size(10.5).text_color(t.muted).truncate().child(task)),
@@ -951,6 +955,53 @@ function phaseAgents(run, phase, live) {
     ? phase.roles
     : (run.roles ?? []).filter((role) => (role.team || "") === team);
   return roles.map((role) => ({ role, terminal: matchTerminal(live, run.id, role) }));
+}
+
+// checkPills draws one pill per verify check: glyph, name, and the time it
+// took. A failed pill opens its log as plain text. The rows come from the feed
+// and stay after a verify ends, so the last result shows until the next one.
+function checkPills(t, checks) {
+  return (checks ?? []).map((check) => {
+    const state = check.state || "queued";
+    const timed = state === "running" || state === "passed" || state === "failed";
+    const duration = timed ? checkDuration(check.duration_seconds) : "";
+    const label = [checkGlyph(state), check.name, duration].filter(Boolean).join(" ");
+    return pill(t, label, checkTone(t, state), checkLogDocument(check));
+  });
+}
+
+// checkGlyph matches orchestrate.checkGlyph so every view draws one alphabet.
+function checkGlyph(state) {
+  switch (state) {
+    case "running":
+      return "●";
+    case "passed":
+      return "✓";
+    case "failed":
+      return "✗";
+    case "skipped":
+      return "–";
+    default:
+      return "○";
+  }
+}
+
+function checkTone(t, state) {
+  switch (state) {
+    case "running":
+      return t.working;
+    case "passed":
+      return t.done;
+    case "failed":
+      return t.blocked;
+    default:
+      return t.muted;
+  }
+}
+
+// checkDuration keeps whole seconds, so a running check visibly moves.
+function checkDuration(seconds) {
+  return agentDuration(seconds);
 }
 
 function verifyPill(t, verify) {

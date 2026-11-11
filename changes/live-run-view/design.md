@@ -367,7 +367,7 @@ must agree from one record)
   pane as a notice with Close. Add `run.wall` to the feed. Make `syncSpaces` claim and rename the wall space instead of
   opening one, and the Worktree button select it. Change the plain-run pointer line. Test the feed field and pass
   `herdr-app check`.
-- [ ] Draw check pills on the sequential strip, lane cards, and the Final gate card, and open a failed check's log in
+- [x] Draw check pills on the sequential strip, lane cards, and the Final gate card, and open a failed check's log in
   the Document view with the new `plain` prop. Pass `herdr-app check`.
 - [ ] Docs: in `docs/guides/herdr.md`, delete The run board, and rewrite the telemetry strip, phase card, Final gate
   card, Actions, and Worktree spaces parts for the wall and the check pills.
