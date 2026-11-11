@@ -76,17 +76,21 @@ func Render(view *runview.View, tail Tail, width int, color bool) string {
 		hasReviewers := view.Final != nil && len(view.Final.Reviewers) > 0
 		line(&b, width, "cadence", orchestrate.ReviewLabel(phase.Cadence, hasReviewers))
 	}
-	if run.Verify != "" {
-		verifyStyle := styleGreen
-		if strings.HasPrefix(run.Verify, "failed") {
-			verifyStyle = styleRed
+	if run.Verify != "" || len(view.Checks) > 0 {
+		value := run.Verify
+		style := checkStyle(view.Checks)
+		if len(view.Checks) > 0 {
+			value = orchestrate.CheckLine(view.Checks, view.Now)
+		} else if strings.HasPrefix(run.Verify, "failed") {
+			style = styleRed
 		}
-		linePaint(&b, width, "verify", run.Verify, verifyStyle, color)
+		linePaint(&b, width, "verify", value, style, color)
+		renderCheckFailures(&b, view.Checks, width, color)
 	}
 	line(&b, width, "checks", fmt.Sprintf("%d checkpoint(s)", len(run.Checkpoints)))
 
 	if lanes := runningLanes(view.Lanes); len(lanes) > 0 {
-		renderLanes(&b, view, lanes, width, color)
+		renderLanes(&b, view, lanes, view.Now, width, color)
 	}
 
 	if run.StopReason != "" {
@@ -98,7 +102,7 @@ func Render(view *runview.View, tail Tail, width int, color bool) string {
 		linePaint(&b, width, "blocked", view.Pending+" needs you; answer it, then resume", styleYellow, color)
 	}
 	renderReview(&b, view.Review, width, color)
-	renderFinalGate(&b, view.Final, width, color)
+	renderFinalGate(&b, view.Final, view.Now, width, color)
 	renderTail(&b, tail, width, color)
 	return b.String()
 }
@@ -134,7 +138,13 @@ func phaseEffort(view *runview.View, number int) change.Effort {
 }
 
 // renderFinalGate draws the whole-change gate and its newest verdict.
-func renderFinalGate(b *strings.Builder, gate *runview.FinalGate, width int, color bool) {
+func renderFinalGate(
+	b *strings.Builder,
+	gate *runview.FinalGate,
+	now time.Time,
+	width int,
+	color bool,
+) {
 	if gate == nil {
 		return
 	}
@@ -146,6 +156,10 @@ func renderFinalGate(b *strings.Builder, gate *runview.FinalGate, width int, col
 		stage = "not started"
 	}
 	line(b, width, "stage", stage)
+	if len(gate.Checks) > 0 {
+		linePaint(b, width, "verify", orchestrate.CheckLine(gate.Checks, now), checkStyle(gate.Checks), color)
+		renderCheckFailures(b, gate.Checks, width, color)
+	}
 	reviewers := make([]string, len(gate.Reviewers))
 	for i, reviewer := range gate.Reviewers {
 		reviewers[i] = reviewer.String()
@@ -162,7 +176,14 @@ func renderFinalGate(b *strings.Builder, gate *runview.FinalGate, width int, col
 }
 
 // renderLanes draws one row per lane still working.
-func renderLanes(b *strings.Builder, view *runview.View, lanes []runview.Lane, width int, color bool) {
+func renderLanes(
+	b *strings.Builder,
+	view *runview.View,
+	lanes []runview.Lane,
+	now time.Time,
+	width int,
+	color bool,
+) {
 	b.WriteByte('\n')
 	b.WriteString(paint(color, styleDim, "lanes"))
 	b.WriteByte('\n')
@@ -191,6 +212,57 @@ func renderLanes(b *strings.Builder, view *runview.View, lanes []runview.Lane, w
 		}
 		linePaint(b, width, fmt.Sprintf("lane %d", lane.Number),
 			position+"  "+task+round+text, styleYellow, color)
+		if len(lane.Checks) > 0 {
+			linePaint(b, width, "verify", orchestrate.CheckLine(lane.Checks, now),
+				checkStyle(lane.Checks), color)
+			renderCheckFailures(b, lane.Checks, width, color)
+		}
+	}
+}
+
+// checkTailLines is how many lines of a failed check the frame shows.
+const checkTailLines = 8
+
+// checkStyle picks a color for a check line. A failure makes the line red, a
+// running check makes it yellow, and anything else is green.
+func checkStyle(checks []orchestrate.CheckState) string {
+	style := styleGreen
+	for _, check := range checks {
+		switch check.State {
+		case orchestrate.CheckFailed:
+			return styleRed
+		case orchestrate.CheckRunning:
+			style = styleYellow
+		}
+	}
+	return style
+}
+
+// renderCheckFailures draws each failed check's name, log path, and the last
+// lines of its output, so a person sees what broke without opening the log.
+func renderCheckFailures(b *strings.Builder, checks []orchestrate.CheckState, width int, color bool) {
+	for _, check := range checks {
+		if check.State != orchestrate.CheckFailed {
+			continue
+		}
+		header := check.Name + " failed"
+		if check.Log != "" {
+			header += " · " + check.Log
+		}
+		b.WriteString(paint(color, styleRed, fit("  "+header, width)))
+		b.WriteByte('\n')
+		tail := strings.TrimRight(check.Tail, "\n")
+		if strings.TrimSpace(tail) == "" {
+			continue
+		}
+		lines := strings.Split(tail, "\n")
+		if len(lines) > checkTailLines {
+			lines = lines[len(lines)-checkTailLines:]
+		}
+		for _, entry := range lines {
+			b.WriteString(fit("    "+entry, width))
+			b.WriteByte('\n')
+		}
 	}
 }
 

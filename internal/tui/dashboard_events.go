@@ -7,6 +7,7 @@ import (
 
 	"github.com/kalverra/good-vibes/internal/harness"
 	"github.com/kalverra/good-vibes/internal/orchestrate"
+	"github.com/kalverra/good-vibes/internal/runview"
 )
 
 // apply folds one event into the model.
@@ -27,6 +28,8 @@ func (m *dashModel) apply(event orchestrate.Event) {
 		m.applyReviewSkip(event)
 	case orchestrate.EventSession:
 		m.applySession(event)
+	case orchestrate.EventCheck:
+		m.applyCheck(event)
 	case orchestrate.EventUsage:
 		m.applyUsage(event)
 	case orchestrate.EventStopped, orchestrate.EventDone:
@@ -184,14 +187,55 @@ func (m *dashModel) applyTask(event orchestrate.Event) {
 // applyVerify records a verify result and moves the pipeline.
 func (m *dashModel) applyVerify(event orchestrate.Event) {
 	m.verify = event.Verify
+	if line := m.checkLine(); line != "" {
+		m.pushLog("gv", "verify: "+line)
+	} else if strings.HasPrefix(event.Verify, "failed") {
+		m.pushLog("gv", "verify failed")
+	} else {
+		m.pushLog("gv", "verify passed")
+	}
 	if strings.HasPrefix(event.Verify, "failed") {
 		m.stage = stageVerify
-		m.pushLog("gv", "verify failed")
 		return
 	}
 	m.stage = stageReview
-	m.pushLog("gv", "verify passed")
 	m.startPassing(1)
+}
+
+// applyCheck records one verify's rows as each check starts and ends. Rows for
+// a lane stay separate from the sequential cursor's.
+func (m *dashModel) applyCheck(event orchestrate.Event) {
+	if event.Lane > 0 {
+		if m.laneChecks == nil {
+			m.laneChecks = make(map[int][]orchestrate.CheckState)
+		}
+		m.laneChecks[event.Lane] = event.Checks
+		return
+	}
+	m.checks = event.Checks
+}
+
+// checkLine renders the sequential cursor's check rows at the current clock.
+func (m *dashModel) checkLine() string {
+	return orchestrate.CheckLine(m.checks, m.now())
+}
+
+// laneCheckLine renders one lane's check rows, preferring live events over the
+// rows the last loaded view carries.
+func (m *dashModel) laneCheckLine(lane runview.Lane) string {
+	rows := lane.Checks
+	if live, ok := m.laneChecks[lane.Number]; ok {
+		rows = live
+	}
+	return orchestrate.CheckLine(rows, m.now())
+}
+
+// verifyLabel words the verify chip, with the live check line when one exists.
+func (m *dashModel) verifyLabel() string {
+	if line := m.checkLine(); line != "" {
+		return "verify " + line
+	}
+	return "verify"
 }
 
 // applyReview records one reviewer's verdict.

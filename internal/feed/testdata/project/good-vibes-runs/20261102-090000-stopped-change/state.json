@@ -31,6 +31,26 @@
   "task_text": "Add the worker",
   "round": 2,
   "verify": "failed: worker is blocked",
+  "checks": [
+    {
+      "name": "lint",
+      "state": "passed",
+      "started_at": "2026-11-02T09:09:00Z",
+      "duration_ms": 2000,
+      "log": "verify-p1-t2-a2.log"
+    },
+    {
+      "name": "test",
+      "state": "running",
+      "started_at": "2026-11-02T09:09:02Z",
+      "log": "verify-p1-t2-a2.log"
+    },
+    {
+      "name": "build",
+      "state": "queued",
+      "log": "verify-p1-t2-a2.log"
+    }
+  ],
   "sessions": {},
   "pending": "worker",
   "terminal": "t20",

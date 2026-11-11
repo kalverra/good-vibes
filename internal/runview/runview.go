@@ -7,12 +7,19 @@ import (
 	"errors"
 	"fmt"
 	"io/fs"
+	"path/filepath"
 	"sort"
+	"time"
 
 	"github.com/kalverra/good-vibes/internal/change"
 	"github.com/kalverra/good-vibes/internal/config"
 	"github.com/kalverra/good-vibes/internal/orchestrate"
 )
+
+// CheckCanceled is a running check read while the run is not running. A gate
+// cannot finish once its process is gone, so a reader calls the row canceled
+// instead of showing it as running forever. It is never saved.
+const CheckCanceled = "canceled"
 
 // PhaseState is where one phase stands in a run.
 type PhaseState string
@@ -72,6 +79,12 @@ type View struct {
 	Usage orchestrate.Usage
 	// InFlight is the run cursor's open usage window.
 	InFlight orchestrate.Usage
+	// Checks are the sequential cursor's last verify rows, with a running row
+	// canceled when the run is not running and its elapsed time filled in.
+	Checks []orchestrate.CheckState
+	// Now is when the view read the run. Running check rows use it for the
+	// time they have spent.
+	Now time.Time
 	// Problem is the first non-fatal read problem.
 	Problem string
 }
@@ -125,6 +138,8 @@ type FinalGate struct {
 	State         TaskState
 	Reviewers     []orchestrate.Role
 	ReviewersFrom string
+	// Checks are the final verify's rows, one per configured check.
+	Checks []orchestrate.CheckState
 	// Review is the newest final-review-<n>.md verdict.
 	Review *Review
 }
@@ -184,6 +199,8 @@ type Lane struct {
 	Usage          orchestrate.Usage
 	InFlight       orchestrate.Usage
 	MaxVerifyFails int
+	// Checks are the lane cursor's last verify rows.
+	Checks []orchestrate.CheckState
 }
 
 // Segment is a run of adjacent phases in the same state. An active phase is
@@ -208,6 +225,12 @@ type Segment struct {
 // A change that never ran returns a view with Run nil. It fails only when the
 // run cannot be read or neither the change nor the run exists.
 func Load(cfg config.Config, project, slug, runID string) (*View, error) {
+	return LoadAt(cfg, project, slug, runID, time.Now())
+}
+
+// LoadAt is Load with an explicit clock. A caller that needs a fixed reading
+// uses it to pin the elapsed time of a running check.
+func LoadAt(cfg config.Config, project, slug, runID string, now time.Time) (*View, error) {
 	runs := orchestrate.NewStore(project)
 	var run *orchestrate.Run
 	if runID == "" {
@@ -256,23 +279,27 @@ func Load(cfg config.Config, project, slug, runID string) (*View, error) {
 		Change: shown,
 		Lanes:  []Lane{},
 		Phases: []Phase{},
+		Now:    now,
 	}
+	var runDir string
 	if main != nil && shown != nil {
 		view.InRun = shown.Dir != main.Dir
 	}
 	var reviews *reviewIndex
 	if run != nil {
-		reviews = newReviewIndex(runs.Dir(run.ID))
+		runDir = runs.Dir(run.ID)
+		reviews = newReviewIndex(runDir)
 		view.Usage = run.Usage(orchestrate.RunScope())
 		if run.InFlight != nil {
 			view.InFlight = *run.InFlight
 		}
 		view.Pending = pendingRole(run)
 		view.Review = reviews.review()
-		view.Final = finalGateOf(cfg, run, reviews)
+		view.Checks = checkRows(run.Checks, run.Status, runDir, now)
+		view.Final = finalGateOf(cfg, run, reviews, runDir, now)
 	}
 	view.Position = positionOf(cfg, run, shown)
-	view.fill(cfg, shown, reviews)
+	view.fill(cfg, shown, reviews, runDir, now)
 	return view, nil
 }
 
@@ -299,7 +326,7 @@ func ChangeCopy(cfg config.Config, main *change.Change, run *orchestrate.Run) *c
 }
 
 // fill reads the design copy and the run's lanes into the view.
-func (v *View) fill(cfg config.Config, shown *change.Change, reviews *reviewIndex) {
+func (v *View) fill(cfg config.Config, shown *change.Change, reviews *reviewIndex, runDir string, now time.Time) {
 	todo, err := loadTodo(shown)
 	if err != nil {
 		v.Problem = err.Error()
@@ -364,7 +391,7 @@ func (v *View) fill(cfg config.Config, shown *change.Change, reviews *reviewInde
 		v.TasksTotal += entry.TasksTotal
 	}
 
-	v.Lanes = v.buildLanes(cfg, todo, reviews)
+	v.Lanes = v.buildLanes(cfg, todo, reviews, runDir, now)
 	// Add a phase that only a lane names, so a design edited mid-run still
 	// shows the lane's saved position.
 	for _, lane := range v.Lanes {
@@ -503,7 +530,13 @@ func stateForStep(step string) TaskState {
 
 // buildLanes joins a group's saved lanes with the design copy and the run's
 // usage. It returns an empty slice outside a group.
-func (v *View) buildLanes(cfg config.Config, todo *change.Todo, reviews *reviewIndex) []Lane {
+func (v *View) buildLanes(
+	cfg config.Config,
+	todo *change.Todo,
+	reviews *reviewIndex,
+	runDir string,
+	now time.Time,
+) []Lane {
 	lanes := make([]Lane, 0)
 	if v.Run == nil || v.Run.Group == nil {
 		return lanes
@@ -524,6 +557,7 @@ func (v *View) buildLanes(cfg config.Config, todo *change.Todo, reviews *reviewI
 			Pending:        saved.Pending,
 			Landed:         v.Run.Group.Landed > i,
 			Usage:          v.usage(orchestrate.LaneScope(i)),
+			Checks:         checkRows(saved.Checks, v.Run.Status, runDir, now),
 		}
 		lane.TaskText = saved.TaskText
 		if saved.InFlight != nil {
@@ -717,7 +751,13 @@ func cadenceFor(cfg config.Config, run *orchestrate.Run, phase int) string {
 
 // finalGateOf builds the final gate view. A run with no saved final lineup, or
 // one whose gate has no verify and no reviewers, has no gate.
-func finalGateOf(cfg config.Config, run *orchestrate.Run, reviews *reviewIndex) *FinalGate {
+func finalGateOf(
+	cfg config.Config,
+	run *orchestrate.Run,
+	reviews *reviewIndex,
+	runDir string,
+	now time.Time,
+) *FinalGate {
 	if run == nil || run.Final == nil {
 		return nil
 	}
@@ -733,8 +773,40 @@ func finalGateOf(cfg config.Config, run *orchestrate.Run, reviews *reviewIndex) 
 	}
 	if run.Gate != nil {
 		gate.Stage = run.Gate.Stage
+		gate.Checks = checkRows(run.Gate.Checks, run.Status, runDir, now)
 	}
 	return gate
+}
+
+// checkRows copies saved check rows for a reader. A running row is canceled
+// when the run is not running, because no gate can finish it, and a running
+// row keeps the time it has spent. Each row's log becomes an absolute path
+// inside the run folder, so a view can name a file a person can open.
+func checkRows(
+	rows []orchestrate.CheckState,
+	status orchestrate.Status,
+	runDir string,
+	now time.Time,
+) []orchestrate.CheckState {
+	if len(rows) == 0 {
+		return nil
+	}
+	out := make([]orchestrate.CheckState, 0, len(rows))
+	for _, row := range rows {
+		if row.Log != "" && runDir != "" {
+			row.Log = filepath.Join(runDir, row.Log)
+		}
+		if row.State == orchestrate.CheckRunning {
+			if status != orchestrate.Running {
+				row.State = CheckCanceled
+			} else if started, err := time.Parse(time.RFC3339, row.StartedAt); err == nil &&
+				!now.IsZero() {
+				row.DurationMS = int64(max(now.Sub(started), 0) / time.Millisecond)
+			}
+		}
+		out = append(out, row)
+	}
+	return out
 }
 
 // finalState maps the final gate's saved position to a task state. A finished

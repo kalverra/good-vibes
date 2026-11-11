@@ -353,7 +353,7 @@ func (m *dashModel) renderMinimap(width, height int) string {
 	summary := m.gateSummary()
 	nodes := []string{
 		m.chip("worker", m.stageState(stageWorker), "◉"),
-		m.chip("verify", m.verifyState(), "✓"),
+		m.chip(m.verifyLabel(), m.verifyState(), "✓"),
 		m.chip(m.reviewLabel(), m.reviewState(), "◉"),
 		m.chip("gate", m.gateChipState(summary), "Σ"),
 		m.chip("approved", m.approvedState(), "★"),
@@ -461,6 +461,10 @@ func (m *dashModel) renderLanes(width int) string {
 		}
 		b.WriteByte('\n')
 		b.WriteString(planLine(left, subtleStyle.Render(right), width))
+		if checks := m.laneCheckLine(lane); checks != "" {
+			b.WriteByte('\n')
+			b.WriteString(subtleStyle.Render(fit("    verify "+checks, width)))
+		}
 	}
 	return b.String()
 }
@@ -885,7 +889,7 @@ func (m *dashModel) pipelineLine(indent string, width int) string {
 
 	chips := []string{
 		m.chip("worker", m.stageState(stageWorker), "◉"),
-		m.chip("verify", m.verifyState(), "✓"),
+		m.chip(m.verifyLabel(), m.verifyState(), "✓"),
 		m.chip(m.reviewLabel(), m.reviewState(), "◉"),
 		m.chip("approved", m.approvedState(), "★"),
 	}

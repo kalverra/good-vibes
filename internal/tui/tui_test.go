@@ -2625,6 +2625,66 @@ func TestDashboardShowsOneRowPerRunningLane(t *testing.T) {
 	assert.Contains(t, rendered, "1 running")
 }
 
+func TestDashboardShowsCheckRows(t *testing.T) {
+	t.Parallel()
+	now := time.Date(2026, 11, 1, 12, 0, 0, 0, time.UTC)
+	model := newDashModel(DashboardOptions{
+		Catalog:   testCatalog(),
+		Change:    "rate-limit-api",
+		Profile:   "careful",
+		Roles:     testRoles(),
+		MaxRounds: 3,
+		Now:       func() time.Time { return now },
+	})
+	model.width = 120
+	model.height = 30
+
+	model.apply(orchestrate.Event{Kind: orchestrate.EventTaskStarted, Phase: 1, Task: 1})
+	model.apply(orchestrate.Event{Kind: orchestrate.EventVerifyStarted})
+	model.apply(orchestrate.Event{
+		Kind: orchestrate.EventCheck,
+		Lane: 0,
+		Checks: []orchestrate.CheckState{
+			{Name: "lint", State: orchestrate.CheckPassed, DurationMS: 2000},
+			{Name: "test", State: orchestrate.CheckRunning, StartedAt: now.Add(-12 * time.Second).Format(time.RFC3339)},
+		},
+	})
+	model.apply(orchestrate.Event{
+		Kind: orchestrate.EventCheck,
+		Lane: 1,
+		Checks: []orchestrate.CheckState{
+			{Name: "lint", State: orchestrate.CheckPassed, DurationMS: 2000},
+			{Name: "test", State: orchestrate.CheckFailed, DurationMS: 3000},
+		},
+	})
+	feedDashboardView(model, &runview.View{
+		Phases: []runview.Phase{viewPhase(
+			1, "Phase 1: Storage", runview.PhaseActive, orchestrate.Usage{}, openTask("Add the store"),
+		)},
+		Lanes: []runview.Lane{{
+			Number: 1, Phase: 1, PhaseName: "Phase 1: Storage", Task: 1, TaskText: "Add the store",
+			Round: 1, MaxRounds: 3, TasksTotal: 2, Status: orchestrate.LaneRunning,
+		}},
+	})
+
+	rendered := plain(model.render())
+	assert.Contains(t, rendered, "lint ✓ 2s · test ● 12s", "the verify chip shows the check line")
+	assert.Contains(t, rendered, "verify lint ✓ 2s · test ✗ 3s", "a lane row shows its own check line")
+
+	model.apply(orchestrate.Event{
+		Kind: orchestrate.EventCheck,
+		Lane: 0,
+		Checks: []orchestrate.CheckState{
+			{Name: "lint", State: orchestrate.CheckPassed, DurationMS: 2000},
+			{Name: "test", State: orchestrate.CheckFailed, DurationMS: 3000},
+		},
+	})
+	model.apply(orchestrate.Event{Kind: orchestrate.EventVerifyDone, Verify: "failed: test"})
+	require.NotEmpty(t, model.logs)
+	assert.Equal(t, "verify: lint ✓ 2s · test ✗ 3s", model.logs[len(model.logs)-1].text,
+		"the plain log prints the check line with the verify result")
+}
+
 func TestDashboardPipelineApprovesTask(t *testing.T) {
 	t.Parallel()
 	now := time.Date(2026, 11, 1, 12, 0, 0, 0, time.UTC)

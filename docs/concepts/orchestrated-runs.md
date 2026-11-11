@@ -859,11 +859,13 @@ fails with the pid, host, and start time of the process that holds it. The claim
 Ctrl-C, so a crash never leaves it stale.
 
 `good-vibes watch <slug>` draws a separate, read-only dashboard from that state and those files: phase, task, round,
-review cadence, last verify, checkpoints, latest review, the final gate and its verdict, issues, stop reason, and the
-tail of the newest transcript. It loads the same run view as `status` and the panel, so it follows the shared copy rule,
-counts lane ticks, and reports the same phase states. In a parallel group it adds one row per running lane with that
-lane's phase, task, and round. With no slug it follows the only unfinished run. Ctrl-C quits; `--once` prints one frame
-for a script or a quick look. The dashboard exits when the run is done and never starts, stops, or resumes anything.
+review cadence, the check line, checkpoints, latest review, the final gate and its verdict, issues, stop reason, and the
+tail of the newest transcript. The check line shows each configured check's glyph and time; a failed check also prints
+its name, log path, and last lines. A running lane and the final gate block get their own check line. It loads the same
+run view as `status` and the panel, so it follows the shared copy rule, counts lane ticks, and reports the same phase
+states. In a parallel group it adds one row per running lane with that lane's phase, task, and round. With no slug it
+follows the only unfinished run. Ctrl-C quits; `--once` prints one frame for a script or a quick look. The dashboard
+exits when the run is done and never starts, stops, or resumes anything.
 
 Inside Herdr the run also reports its position. In the desktop app (`HC_TERMINAL_ID`), the terminal shows `working` with
 `gv <slug>` and a message naming the phase and task, `p<phase> <name> · t<task> <text> · r<round>/<max>`. It carries
@@ -880,7 +882,9 @@ cost, and input, output, and cache-read tokens, summed over checkpointed work pl
 phase, lane, and lineup role also carries its own scoped `usage`, each phase carries its newest `review`, and each
 parallel lane carries its newest `review`. Every phase carries its `cadence` and a `review_label` worded for display
 (`final review`, `review per phase`, `review per task`, or `no review`), and a run with a saved final lineup carries
-`final` with the stage, reviewers, `reviewers_from`, and newest final review. Run-wide role usage repeats across lanes
+`final` with the stage, reviewers, `reviewers_from`, and newest final review. The run cursor, each lane, and the final
+gate carry `checks`: one row per configured check with its name, state, duration, the last lines of a failed check's
+output, and the absolute verify log. Run-wide role usage repeats across lanes
 by role name, so the panel reads phase or lane roles when it needs one agent's numbers. A run saved before roles and
 in-flight windows still reports its checkpoint totals; a missing role split is simply absent.
 

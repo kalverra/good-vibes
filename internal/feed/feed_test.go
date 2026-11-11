@@ -271,7 +271,7 @@ func TestBuildOneChangeAndBadSlug(t *testing.T) {
 	require.Len(t, lane.Roles, 2)
 	assert.Equal(t, "worker", lane.Roles[0].Role)
 	assert.Equal(t, "p2", lane.Roles[0].Team)
-	lane.Usage, lane.Review, lane.Roles = nil, nil, nil
+	lane.Usage, lane.Review, lane.Roles, lane.Checks = nil, nil, nil, nil
 	assert.Equal(t, feed.Lane{
 		Number:         1,
 		Team:           "p2",
@@ -287,6 +287,7 @@ func TestBuildOneChangeAndBadSlug(t *testing.T) {
 		VerifyFails:    2,
 		MaxVerifyFails: 5,
 		Status:         "running",
+		Verify:         "failed: test",
 		Worktree:       filepath.Join(root, ".good-vibes", "worktrees", "running-change-p2"),
 	}, lane)
 	second := run.Lanes[1]
@@ -294,7 +295,7 @@ func TestBuildOneChangeAndBadSlug(t *testing.T) {
 	require.Len(t, second.Roles, 2)
 	assert.Equal(t, "agy", second.Roles[0].Harness)
 	assert.Equal(t, "p3", second.Roles[0].Team)
-	second.Usage, second.Review, second.Roles = nil, nil, nil
+	second.Usage, second.Review, second.Roles, second.Checks = nil, nil, nil, nil
 	assert.Equal(t, feed.Lane{
 		Number:         2,
 		Team:           "p3",

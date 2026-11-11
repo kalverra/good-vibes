@@ -17,7 +17,7 @@ import (
 
 // Version is the feed schema version. It bumps on any breaking change, and the
 // panel refuses a version it does not know.
-const Version = 5
+const Version = 6
 
 // Document is one reading of a project.
 type Document struct {
@@ -174,6 +174,8 @@ type Run struct {
 	MaxVerifyFails int     `json:"max_verify_fails"`
 	Verify         string  `json:"verify"`
 	Review         *Review `json:"review"`
+	// Checks are the sequential cursor's last verify rows.
+	Checks         []Check `json:"checks"`
 	Started        string  `json:"started"`
 	Updated        string  `json:"updated"`
 	ElapsedSeconds int64   `json:"elapsed_seconds"`
@@ -209,6 +211,18 @@ type FinalGate struct {
 	Reviewers     []Role  `json:"reviewers"`
 	ReviewersFrom string  `json:"reviewers_from,omitempty"`
 	Review        *Review `json:"review"`
+	// Checks are the final verify's rows.
+	Checks []Check `json:"checks"`
+}
+
+// Check is one verify check's row. Log is the absolute path of the verify log
+// that holds its output.
+type Check struct {
+	Name            string `json:"name"`
+	State           string `json:"state"`
+	DurationSeconds int64  `json:"duration_seconds"`
+	Tail            string `json:"tail,omitempty"`
+	Log             string `json:"log,omitempty"`
 }
 
 // Lane is one phase's saved position in a parallel group. Worktree is empty
@@ -232,6 +246,8 @@ type Lane struct {
 	Pending        string `json:"pending"`
 	Worktree       string `json:"worktree"`
 	Landed         bool   `json:"landed"`
+	// Checks are the lane cursor's last verify rows.
+	Checks []Check `json:"checks"`
 	// Usage is the lane's active time, spend, and tokens. It is null when the
 	// lane has no checkpointed or in-flight work.
 	Usage *Usage `json:"usage,omitempty"`
@@ -506,6 +522,7 @@ func buildRun(cfg config.Config, project, slug string, view *runview.View) *Run 
 		VerifyFails:    run.VerifyFails,
 		MaxVerifyFails: max(1, cfg.Implement.Verify.MaxFails),
 		Verify:         run.Verify,
+		Checks:         checksFromView(view.Checks),
 		Started:        run.Started,
 		Updated:        run.Updated,
 		ElapsedSeconds: elapsedSeconds(run),
@@ -537,7 +554,24 @@ func finalGateFromView(cfg config.Config, gate *runview.FinalGate) *FinalGate {
 		Reviewers:     reviewerEntries(cfg, gate.Reviewers, ""),
 		ReviewersFrom: gate.ReviewersFrom,
 		Review:        reviewFromView(gate.Review),
+		Checks:        checksFromView(gate.Checks),
 	}
+}
+
+// checksFromView maps check rows onto the wire. A running row's elapsed time
+// arrives from the view in milliseconds and leaves in whole seconds.
+func checksFromView(rows []orchestrate.CheckState) []Check {
+	out := make([]Check, 0, len(rows))
+	for _, row := range rows {
+		out = append(out, Check{
+			Name:            row.Name,
+			State:           row.State,
+			DurationSeconds: row.DurationMS / 1000,
+			Tail:            row.Tail,
+			Log:             row.Log,
+		})
+	}
+	return out
 }
 
 // buildLanes joins the view's lanes with each phase's lineup. It returns an
@@ -564,6 +598,7 @@ func buildLanes(cfg config.Config, run *orchestrate.Run, view *runview.View) []L
 			Pending:        seen.Pending,
 			Worktree:       seen.Worktree,
 			Landed:         seen.Landed,
+			Checks:         checksFromView(seen.Checks),
 			Usage:          wireUsage(seen.Usage),
 			Review:         reviewFromView(seen.Review),
 			Roles: withRoleUsage(

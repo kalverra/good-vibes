@@ -355,7 +355,7 @@ must agree from one record)
 - [x] Add `gate.Running` and `Options.Progress`, `CheckState`, `Cursor.Checks`, `GateState.Checks`, the `into` target
   on `verifyCommands`, `EventCheck`, and `CheckLine`. Test progress order in serial and parallel gates, skipped checks,
   cancel, cursor and final gate targets, the JSON round trip, and concurrent saves under `-race`.
-- [ ] Map checks through `runview` (canceled, elapsed) and the feed (`Check` on run, lanes, and final gate; version 6;
+- [x] Map checks through `runview` (canceled, elapsed) and the feed (`Check` on run, lanes, and final gate; version 6;
   golden). Render the check line, failed tails, and log paths in `watch`, and the check row in the dashboard and the
   plain log. Test with render goldens.
 - [ ] Docs: update `docs/concepts/orchestrated-runs.md` (verify and observing a run) and the watch pane notes in

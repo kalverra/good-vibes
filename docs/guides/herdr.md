@@ -238,7 +238,8 @@ The sidebar is a second view of the same run. `implement.ui = auto` uses the int
 terminal; set `--ui plain` or `implement.ui = "plain"` if you want plain text log output.
 
 For one screen with the details instead of the sidebar, run `good-vibes watch <slug>` in any terminal. It shows the
-phase, last verify, latest review, and log tail, and works with or without Herdr. See
+phase, the check line (`lint ✓ 2s · test ● 12s · build ○`), a failed check's log path and tail, the latest review, and
+the log tail, and works with or without Herdr. See
 [orchestrated runs](../concepts/orchestrated-runs.md#stopping-and-observing).
 
 ## Run agents

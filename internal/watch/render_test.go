@@ -2,15 +2,24 @@ package watch
 
 import (
 	"errors"
+	"flag"
+	"os"
+	"path/filepath"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/stretchr/testify/assert"
+	"github.com/stretchr/testify/require"
 
 	"github.com/kalverra/good-vibes/internal/change"
+	"github.com/kalverra/good-vibes/internal/fsx"
 	"github.com/kalverra/good-vibes/internal/orchestrate"
 	"github.com/kalverra/good-vibes/internal/runview"
 )
+
+// update rewrites the render golden instead of comparing it.
+var update = flag.Bool("update", false, "update golden files")
 
 func testView() *runview.View {
 	return &runview.View{
@@ -233,4 +242,51 @@ func TestRenderErrorFitsOneLine(t *testing.T) {
 	assert.Contains(t, line, "state.json")
 	assert.NotContains(t, line, "\n")
 	assert.LessOrEqual(t, len([]rune(line)), 40)
+}
+
+func TestRenderChecksGolden(t *testing.T) {
+	t.Parallel()
+	view := testView()
+	view.Now = time.Date(2026, 10, 28, 12, 0, 12, 0, time.UTC)
+	view.Checks = []orchestrate.CheckState{
+		{Name: "lint", State: orchestrate.CheckPassed, DurationMS: 2000},
+		{Name: "test", State: orchestrate.CheckRunning, StartedAt: "2026-10-28T12:00:00Z"},
+		{Name: "build", State: orchestrate.CheckQueued},
+	}
+	view.Lanes = []runview.Lane{{
+		Number: 1, Phase: 1, PhaseName: "Phase 1: Storage", Task: 2, TasksTotal: 2,
+		Round: 1, MaxRounds: 3, VerifyFails: 1, MaxVerifyFails: 5,
+		Status: orchestrate.LaneRunning,
+		Checks: []orchestrate.CheckState{
+			{Name: "lint", State: orchestrate.CheckPassed, DurationMS: 2000},
+			{
+				Name:       "test",
+				State:      orchestrate.CheckFailed,
+				DurationMS: 12000,
+				Log:        "/runs/one/verify-lane.log",
+				Tail:       "--- FAIL: TestStore\n    store_test.go:42: want 3 rows, got 2\nexit status 1",
+			},
+		},
+	}}
+	view.Final = &runview.FinalGate{
+		Stage:     "verify",
+		Reviewers: []orchestrate.Role{{Harness: "opencode", Tier: "top"}},
+		Checks: []orchestrate.CheckState{{
+			Name:       "build",
+			State:      orchestrate.CheckFailed,
+			DurationMS: 5000,
+			Log:        "/runs/one/verify-final.log",
+			Tail:       "make: *** [build] Error 1",
+		}},
+	}
+
+	got := Render(view, testTail(), 100, false)
+	path := filepath.Join("testdata", "frame.golden.txt")
+	if *update {
+		require.NoError(t, fsx.WriteFile(path, []byte(got)))
+		return
+	}
+	want, err := os.ReadFile(path) //nolint:gosec // fixed golden path
+	require.NoError(t, err)
+	assert.Equal(t, string(want), got)
 }

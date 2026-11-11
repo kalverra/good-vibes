@@ -132,7 +132,7 @@ read carries an `error` string and does not fail the command. Paths are absolute
 
 ```json
 {
-  "version": 5,
+  "version": 6,
   "project": "/abs/project",
   "changes": [{
     "slug": "herdr-panel", "title": "A good-vibes panel", "status": "implementing",
@@ -176,6 +176,15 @@ read carries an `error` string and does not fail the command. Paths are absolute
       "phase": 1, "phase_name": "Phase 1: Feed", "task": 1,
       "task_text": "Add the feed", "round": 1, "max_rounds": 2, "attempt": 1,
       "verify_fails": 0, "max_verify_fails": 5, "verify": "passed",
+      "checks": [
+        {"name": "lint", "state": "passed", "duration_seconds": 2,
+         "log": "/abs/runs/20261102-150405-herdr-panel/verify-p1-t1-a1.log"},
+        {"name": "test", "state": "failed", "duration_seconds": 12,
+         "tail": "--- FAIL: TestFeed\n    feed_test.go:42: want 3 rows, got 2",
+         "log": "/abs/runs/20261102-150405-herdr-panel/verify-p1-t1-a1.log"},
+        {"name": "build", "state": "queued", "duration_seconds": 0,
+         "log": "/abs/runs/20261102-150405-herdr-panel/verify-p1-t1-a1.log"}
+      ],
       "review": {"reviewer": "claude:top", "verdict": "approve",
                  "intent": "Adds the feed and keeps the display seam clean.",
                  "good": ["One loader feeds every view."], "issues": 0,
@@ -196,6 +205,10 @@ read carries an `error` string and does not fail the command. Paths are absolute
         "round": 1, "max_rounds": 2, "attempt": 1,
         "verify_fails": 0, "max_verify_fails": 5,
         "status": "stopped", "verify": "passed",
+        "checks": [
+          {"name": "lint", "state": "passed", "duration_seconds": 2,
+           "log": "/abs/runs/20261102-150405-herdr-panel/verify-p1-t1-a1.log"}
+        ],
         "pending": "worker", "worktree": "/abs/worktree-p1", "landed": false,
         "usage": {"duration_seconds": 600, "cost_usd": 0.18, "has_cost": true,
                   "input_tokens": 240000, "output_tokens": 18000, "cache_read_tokens": 90000},
@@ -246,6 +259,12 @@ phase's `roles` with per-role usage. A landed lane's worktree is already removed
 lane waits on an agent, `run.pending` adds the lane suffix (`reviewer-1-p3`) to the base role so a reader can tell two
 lanes apart. `resume` is the exact command that continues the run. Older runs without `roles` or in-flight windows still
 report checkpoint totals; a missing role split is simply absent.
+
+`checks` holds one row per configured verify check on the run cursor, each lane, and the final gate. A row carries its
+`name`, `state` (`queued`, `running`, `passed`, `failed`, `skipped`, or `canceled`), `duration_seconds`, the last lines of
+a failed check's output in `tail`, and the absolute path of the verify log in `log`. A running row's seconds are the time
+it has spent so far. `canceled` is a running row read while the run is not running, so a crash mid-check does not show a
+check running forever; it is never saved.
 
 `implement` runs the next phase with an unfinished task. It first reads `depends_on` from the main checkout and refuses
 the change while any dependency is unfinished, naming each one with its status. The gate runs before the start screen, a

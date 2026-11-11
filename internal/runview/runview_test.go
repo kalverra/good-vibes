@@ -754,3 +754,58 @@ func TestFinishedRunMarksNoWork(t *testing.T) {
 		}
 	}
 }
+
+func TestLoadAtMapsCheckRows(t *testing.T) {
+	t.Parallel()
+	root, cfg := fixture(t)
+	store := orchestrate.NewStore(root)
+	run, err := store.Load("20261104-120000-parallel-change")
+	require.NoError(t, err)
+	now := time.Date(2026, 11, 4, 12, 30, 0, 0, time.UTC)
+	run.Checks = []orchestrate.CheckState{{
+		Name:      "lint",
+		State:     orchestrate.CheckRunning,
+		StartedAt: "2026-11-04T12:29:48Z",
+		Log:       "verify-p1-t1-a1.log",
+	}}
+	require.NotNil(t, run.Group)
+	run.Group.Lanes[0].Checks = []orchestrate.CheckState{
+		{Name: "test", State: orchestrate.CheckPassed, DurationMS: 4000, Log: "verify-lane.log"},
+	}
+	run.Final = &orchestrate.FinalLineup{
+		Worker:    orchestrate.Role{Harness: "claude"},
+		Reviewers: []orchestrate.Role{{Harness: "opencode"}},
+		MaxRounds: 2,
+	}
+	run.Gate = &orchestrate.GateState{
+		Stage: orchestrate.GateStageApproved,
+		Checks: []orchestrate.CheckState{
+			{Name: "build", State: orchestrate.CheckPassed, DurationMS: 5000, Log: "verify-final.log"},
+		},
+	}
+	require.NoError(t, store.Save(run))
+
+	view, err := LoadAt(cfg, root, fixtureSlug, run.ID, now)
+	require.NoError(t, err)
+	require.Equal(t, now, view.Now)
+
+	require.Len(t, view.Checks, 1)
+	assert.Equal(t, int64(12000), view.Checks[0].DurationMS, "a running row keeps the time it has spent")
+	assert.Equal(t, filepath.Join(store.Dir(run.ID), "verify-p1-t1-a1.log"), view.Checks[0].Log,
+		"a row's log is an absolute path in the run folder")
+	require.Len(t, view.Lanes, 2)
+	require.Len(t, view.Lanes[0].Checks, 1)
+	assert.Equal(t, "test", view.Lanes[0].Checks[0].Name)
+	require.NotNil(t, view.Final)
+	require.Len(t, view.Final.Checks, 1)
+	assert.Equal(t, "build", view.Final.Checks[0].Name)
+
+	// A running row read while the run stopped is canceled instead of running
+	// forever.
+	run.Status = orchestrate.Stopped
+	require.NoError(t, store.Save(run))
+	stopped, err := LoadAt(cfg, root, fixtureSlug, run.ID, now)
+	require.NoError(t, err)
+	require.Len(t, stopped.Checks, 1)
+	assert.Equal(t, CheckCanceled, stopped.Checks[0].State)
+}

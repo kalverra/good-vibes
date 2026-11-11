@@ -28,6 +28,22 @@
   "task": 2,
   "round": 1,
   "verify": "passed",
+  "checks": [
+    {
+      "name": "lint",
+      "state": "passed",
+      "started_at": "2026-11-02T11:18:00Z",
+      "duration_ms": 2000,
+      "log": "verify-p1-t2-a2.log"
+    },
+    {
+      "name": "test",
+      "state": "passed",
+      "started_at": "2026-11-02T11:18:02Z",
+      "duration_ms": 8000,
+      "log": "verify-p1-t2-a2.log"
+    }
+  ],
   "sessions": {},
   "checkpoints": [
     {
@@ -58,5 +74,35 @@
       },
       "at": "2026-11-02T11:20:00Z"
     }
-  ]
+  ],
+  "final": {
+    "worker": {
+      "harness": "claude"
+    },
+    "reviewers": [
+      {
+        "harness": "opencode"
+      }
+    ],
+    "max_rounds": 2,
+    "reviewers_from": "run"
+  },
+  "gate": {
+    "stage": "approved",
+    "round": 0,
+    "checks": [
+      {
+        "name": "build",
+        "state": "passed",
+        "started_at": "2026-11-02T11:19:00Z",
+        "duration_ms": 5000,
+        "log": "verify-final-a1.log"
+      },
+      {
+        "name": "docs",
+        "state": "skipped",
+        "log": "verify-final-a1.log"
+      }
+    ]
+  }
 }

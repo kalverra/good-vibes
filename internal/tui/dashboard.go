@@ -320,6 +320,10 @@ type dashModel struct {
 	round     int
 	maxRounds int
 	verify    string
+	// checks are the sequential lane's check rows from EventCheck.
+	checks []orchestrate.CheckState
+	// laneChecks maps a 1-based lane number to its check rows from EventCheck.
+	laneChecks map[int][]orchestrate.CheckState
 	// verifyFails counts gate failures in a row; maxVerifyFails is their limit.
 	verifyFails    int
 	maxVerifyFails int

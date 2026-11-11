@@ -60,6 +60,27 @@
   "attempt": 3,
   "verify_fails": 2,
   "verify": "passed",
+  "checks": [
+    {
+      "name": "lint",
+      "state": "passed",
+      "started_at": "2026-11-02T10:29:30Z",
+      "duration_ms": 2000,
+      "log": "verify-p2-t1-a3.log"
+    },
+    {
+      "name": "test",
+      "state": "passed",
+      "started_at": "2026-11-02T10:29:32Z",
+      "duration_ms": 12000,
+      "log": "verify-p2-t1-a3.log"
+    },
+    {
+      "name": "build",
+      "state": "skipped",
+      "log": "verify-p2-t1-a3.log"
+    }
+  ],
   "sessions": {},
   "terminal": "t16",
   "group": {
@@ -137,7 +158,30 @@
               "cache_read_tokens": 60
             }
           }
-        }
+        },
+        "verify": "failed: test",
+        "checks": [
+          {
+            "name": "lint",
+            "state": "passed",
+            "started_at": "2026-11-02T10:28:00Z",
+            "duration_ms": 2000,
+            "log": "verify-p2-t1-a3.log"
+          },
+          {
+            "name": "test",
+            "state": "failed",
+            "started_at": "2026-11-02T10:28:02Z",
+            "duration_ms": 12000,
+            "tail": "--- FAIL: TestStore\n    store_test.go:42: want 3 rows, got 2\nexit status 1",
+            "log": "verify-p2-t1-a3.log"
+          },
+          {
+            "name": "build",
+            "state": "queued",
+            "log": "verify-p2-t1-a3.log"
+          }
+        ]
       },
       {
         "phase": 3,
