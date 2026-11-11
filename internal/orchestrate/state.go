@@ -656,6 +656,11 @@ func (s *Store) Path(id string) string {
 	return filepath.Join(s.Dir(id), stateFile)
 }
 
+// ChecksDir is where one run keeps its reusable check passes.
+func (s *Store) ChecksDir(id string) string {
+	return filepath.Join(s.Dir(id), "checks")
+}
+
 // Save writes the run state atomically and refreshes Updated.
 func (s *Store) Save(run *Run) error {
 	if run == nil {

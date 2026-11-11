@@ -11,6 +11,7 @@ import (
 	"github.com/stretchr/testify/require"
 
 	"github.com/kalverra/good-vibes/internal/config"
+	"github.com/kalverra/good-vibes/internal/harness"
 	"github.com/kalverra/good-vibes/internal/orchestrate"
 )
 
@@ -234,4 +235,43 @@ func TestRunRecordsFinalGateCheckRows(t *testing.T) {
 	assert.Contains(t, run.Gate.Checks[1].Tail, "exit status")
 	assert.Equal(t, run.Gate.Checks[0].Log, run.Gate.Checks[1].Log)
 	assert.Contains(t, run.Gate.Checks[0].Log, "verify-final-a")
+}
+
+func TestFinalGateRunsFreshDespiteRecordedPass(t *testing.T) {
+	t.Parallel()
+	dir, cfg := newRunProject(t)
+	// The check keys on work.txt, which the fake worker writes once and never
+	// changes again. The first task gate records a pass; the final gate sees
+	// the same inputs, so only its missing store keeps it from reusing one.
+	command := `printf x >> .good-vibes/tmp/final-runs.txt`
+	verify := config.VerifyConfig{MaxFails: 5, Checks: []config.CheckConfig{{
+		Name:  "stable",
+		Run:   command,
+		Paths: []string{"work.txt"},
+	}}}
+	cfg.Implement.Verify = verify
+	cfg.Implement.Final.Verify = verify
+	fake := &fakeHarness{
+		skipWorkWrite: true,
+		onWorker: func(_ *fakeHarness, req harness.Request) error {
+			if req.Step.Kind == orchestrate.StepHandoff {
+				return nil
+			}
+			return os.WriteFile(filepath.Join(req.Dir, "work.txt"), []byte("stable\n"), 0o600)
+		},
+	}
+
+	run, output, err := startRun(t, dir, cfg, fake, false)
+	require.NoError(t, err, output)
+	require.Equal(t, orchestrate.Done, run.Status)
+
+	worktree := filepath.Join(dir, ".good-vibes", "worktrees", runSlug)
+	runsPath := filepath.Join(worktree, ".good-vibes", "tmp", "final-runs.txt")
+	content, err := os.ReadFile(runsPath) //nolint:gosec // test fixture path
+	require.NoError(t, err)
+	assert.Equal(t, 2, strings.Count(string(content), "x"),
+		"the task gate recorded a pass, and the final gate still ran its check")
+
+	require.Len(t, run.Gate.Checks, 1, "the final gate keeps its own rows")
+	assert.Equal(t, orchestrate.CheckPassed, run.Gate.Checks[0].State)
 }

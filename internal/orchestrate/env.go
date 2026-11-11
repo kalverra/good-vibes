@@ -99,3 +99,10 @@ func (l *lane) commandEnv(pinned map[string]string) []string {
 	env := applyEnv(os.Environ(), l.envProfile)
 	return applyEnv(env, mapEnv(pinned))
 }
+
+// keyEnv is the pinned part of commandEnv: the saved profile plus this gate's
+// pins. The gate hashes it into a result key, so a changed pin misses while a
+// different inherited variable, such as HOME, keeps the pass.
+func (l *lane) keyEnv(pinned map[string]string) []string {
+	return applyEnv(append([]string(nil), l.envProfile...), mapEnv(pinned))
+}

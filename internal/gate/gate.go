@@ -55,6 +55,14 @@ type Options struct {
 	// Env is the full environment every fix and check command runs with. A
 	// nil environment inherits the binary's.
 	Env []string
+	// KeyEnv is the pinned part of Env that moves a check's result. The gate
+	// hashes it into every result key, so a changed pin is a miss. Inherited
+	// variables stay out, so a different process does not invalidate a pass.
+	KeyEnv []string
+	// Store keeps passing results for reuse on an unchanged tree. A nil store
+	// runs every check and never skips fixes, which is what the final gate
+	// wants.
+	Store Store
 	// Exec runs one shell command. Nil runs sh -c, so a caller that wraps
 	// every execution keeps one seam.
 	Exec ExecFunc
@@ -85,6 +93,9 @@ type CheckResult struct {
 	Status   Status
 	Output   string
 	Duration time.Duration
+	// Reused holds the stored pass when the result came from the store instead
+	// of a live run. The status stays Passed.
+	Reused *Record
 }
 
 // Run executes the fix commands, then every check that applies. A failing fix
@@ -93,7 +104,7 @@ func Run(ctx context.Context, opts Options) Result {
 	result := Result{}
 	commands := commandRunner{ctx: ctx, dir: opts.Dir, env: opts.Env, exec: opts.Exec}
 	before, beforeErr := worktreeSnapshot(ctx, opts.Dir)
-	result.FixLog = runFixes(commands, opts.Config.Fix)
+	result.FixLog = runFixStep(commands, opts)
 	afterFix := before
 	afterFixErr := beforeErr
 	if afterFixErr == nil {
@@ -125,7 +136,7 @@ func Run(ctx context.Context, opts Options) Result {
 		var wg sync.WaitGroup
 		for _, index := range run {
 			wg.Go(func() {
-				runCheck(commands, opts.Config, index, result.Checks, opts.Progress)
+				runCheck(commands, opts, index, result.Checks, opts.Progress)
 			})
 		}
 		wg.Wait()
@@ -137,7 +148,7 @@ func Run(ctx context.Context, opts Options) Result {
 				reportProgress(opts.Progress, index, result.Checks[index])
 				continue
 			}
-			runCheck(commands, opts.Config, index, result.Checks, opts.Progress)
+			runCheck(commands, opts, index, result.Checks, opts.Progress)
 		}
 	}
 
@@ -149,16 +160,40 @@ func Run(ctx context.Context, opts Options) Result {
 	return result
 }
 
-// runCheck runs one configured check into results[index], reporting it as
-// running first and with its final result last.
+// runCheck runs one configured check into results[index]. A pass in the store
+// on the same inputs is reused; otherwise the check runs, and its pass is
+// recorded only when the inputs did not move while it ran. The check is
+// reported as running first and with its final result last.
 func runCheck(
 	commands commandRunner,
-	cfg config.VerifyConfig,
+	opts Options,
 	index int,
 	results []CheckResult,
 	progress func(index int, check CheckResult),
 ) {
-	check := cfg.Checks[index]
+	check := opts.Config.Checks[index]
+	inputs, key := "", ""
+	if opts.Store != nil {
+		if digest, err := inputDigest(commands.ctx, commands.dir, check.Paths); err == nil {
+			inputs = digest
+			key = resultKey(check.Name, check.Run, opts.KeyEnv, inputs)
+			if record, ok := opts.Store.Lookup(key); ok {
+				result := CheckResult{
+					Name:     check.Name,
+					Command:  check.Run,
+					Quick:    check.Quick,
+					Status:   Passed,
+					Output:   record.Output,
+					Duration: time.Duration(record.DurationMS) * time.Millisecond,
+					Reused:   &record,
+				}
+				results[index] = result
+				reportProgress(progress, index, result)
+				return
+			}
+		}
+	}
+
 	started := time.Now()
 	reportProgress(progress, index, CheckResult{
 		Name:    check.Name,
@@ -187,7 +222,52 @@ func runCheck(
 	}
 	result.Output = output
 	results[index] = result
+	recordPass(commands, opts, key, check, result)
 	reportProgress(progress, index, result)
+}
+
+// recordPass stores one passing check when the key stayed put for the whole
+// run. A check that raced an edit, or wrote files itself, changes the digest
+// and is never stored. A failure is never stored either.
+func recordPass(
+	commands commandRunner,
+	opts Options,
+	key string,
+	check config.CheckConfig,
+	result CheckResult,
+) {
+	if opts.Store == nil || key == "" || result.Status != Passed || commands.ctx.Err() != nil {
+		return
+	}
+	after, err := inputDigest(commands.ctx, commands.dir, check.Paths)
+	if err != nil {
+		return
+	}
+	if resultKey(check.Name, check.Run, opts.KeyEnv, after) != key {
+		return
+	}
+	record := Record{
+		Check:      check.Name,
+		Command:    check.Run,
+		DurationMS: result.Duration.Milliseconds(),
+		Source:     "gate",
+		FinishedAt: time.Now().UTC().Format(time.RFC3339),
+		Output:     recordTail(result.Output),
+	}
+	_ = opts.Store.Record(key, record)
+}
+
+// recordTailLines is how much of a passing check's output a record keeps.
+const recordTailLines = 60
+
+// recordTail keeps the last lines of a passing check's output for the log a
+// reused result shows.
+func recordTail(output string) string {
+	lines := splitLines(output)
+	if len(lines) > recordTailLines {
+		lines = lines[len(lines)-recordTailLines:]
+	}
+	return strings.Join(lines, "\n")
 }
 
 // reportProgress sends one check to the progress callback when one is set.
@@ -211,6 +291,42 @@ func skipCheck(check config.CheckConfig, changed []string) bool {
 		}
 	}
 	return true
+}
+
+// runFixStep runs the fix commands, or skips them when the store holds a fix
+// record for this exact tree, command set, and environment. It records the
+// tree after the fixes ran, so the next gate on that tree starts clean.
+func runFixStep(commands commandRunner, opts Options) string {
+	if len(opts.Config.Fix) == 0 {
+		return ""
+	}
+	tree := ""
+	key := ""
+	if opts.Store != nil {
+		if digest, err := inputDigest(commands.ctx, commands.dir, nil); err == nil {
+			tree = digest
+			key = fixResultKey(opts.Config.Fix, opts.KeyEnv, tree)
+			if _, ok := opts.Store.Lookup(key); ok {
+				return "fix skipped: no files changed since the last fix\n"
+			}
+		}
+	}
+	log := runFixes(commands, opts.Config.Fix)
+	if opts.Store == nil || commands.ctx.Err() != nil {
+		return log
+	}
+	after, err := inputDigest(commands.ctx, commands.dir, nil)
+	if err != nil {
+		return log
+	}
+	record := Record{
+		Check:      "fix",
+		Command:    strings.Join(opts.Config.Fix, "\n"),
+		Source:     "gate",
+		FinishedAt: time.Now().UTC().Format(time.RFC3339),
+	}
+	_ = opts.Store.Record(fixResultKey(opts.Config.Fix, opts.KeyEnv, after), record)
+	return log
 }
 
 // runFixes runs the fix commands in order and records their output. The exit

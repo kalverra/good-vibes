@@ -1496,14 +1496,27 @@ func (l *lane) runVerify(
 	if l.verifyName != "" {
 		name = l.verifyName
 	}
-	return l.verifyCommands(ctx, l.r.opts.Config.Implement.Verify, name, changed, &l.cur().Checks, nil)
+	return l.verifyCommands(
+		ctx,
+		l.r.opts.Config.Implement.Verify,
+		name,
+		changed,
+		&l.cur().Checks,
+		nil,
+		l.checkStore(),
+	)
+}
+
+// checkStore is where this run keeps reusable check passes.
+func (l *lane) checkStore() gate.Store {
+	return gate.NewFileStore(l.r.runs.ChecksDir(l.runID()))
 }
 
 // verifyCommands runs one gate in the worktree, keeps the result for reviewers,
-// and writes its log. The final gate passes its own gate config. The rows named
-// by into show each check's progress while the gate runs; nil skips the rows.
-// pins are extra variables for this gate, applied after the lane's saved
-// profile.
+// and writes its log. The final gate passes its own gate config and no store, so
+// it always runs fresh. The rows named by into show each check's progress while
+// the gate runs; nil skips the rows. pins are extra variables for this gate,
+// applied after the lane's saved profile.
 func (l *lane) verifyCommands(
 	ctx context.Context,
 	cfg config.VerifyConfig,
@@ -1511,6 +1524,7 @@ func (l *lane) verifyCommands(
 	changed []string,
 	into *[]CheckState,
 	pins map[string]string,
+	store gate.Store,
 ) gate.Result {
 	if err := l.saveStep(StepVerify); err != nil {
 		l.r.report("warning: save verify step: %v", err)
@@ -1525,6 +1539,8 @@ func (l *lane) verifyCommands(
 		Changed:  changed,
 		Progress: l.checkProgress(into, logName),
 		Env:      l.commandEnv(pins),
+		KeyEnv:   l.keyEnv(pins),
+		Store:    store,
 	})
 	l.settleChecks(into)
 	if verification.Passed() {

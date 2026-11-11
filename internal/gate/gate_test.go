@@ -2,6 +2,7 @@ package gate_test
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"os"
 	"os/exec"
@@ -443,4 +444,291 @@ func TestRunReportsCanceledChecks(t *testing.T) {
 		"a check that never starts still reports its final canceled result")
 	assert.Equal(t, "canceled", result.Checks[0].Output)
 	assert.Equal(t, "canceled", result.Checks[1].Output)
+}
+
+// newCheckStore returns a file store in a fresh folder and that folder.
+func newCheckStore(t *testing.T) (gate.Store, string) {
+	t.Helper()
+	dir := t.TempDir()
+	return gate.NewFileStore(dir), dir
+}
+
+// storedRecords names the record files a store holds.
+func storedRecords(t *testing.T, dir string) []string {
+	t.Helper()
+	entries, err := os.ReadDir(dir)
+	if errors.Is(err, os.ErrNotExist) {
+		return nil
+	}
+	require.NoError(t, err)
+	names := make([]string, 0, len(entries))
+	for _, entry := range entries {
+		names = append(names, entry.Name())
+	}
+	return names
+}
+
+func TestRunReusesPassingCheck(t *testing.T) {
+	t.Parallel()
+	dir := newRepo(t)
+	store, storeDir := newCheckStore(t)
+	check := check("test", "printf 'ok\\n'")
+	calls := 0
+	opts := gate.Options{
+		Dir:    dir,
+		Config: config.VerifyConfig{Checks: []config.CheckConfig{check}},
+		Store:  store,
+		Exec: func(context.Context, string, []string, string) (string, error) {
+			calls++
+			return "ok\n", nil
+		},
+	}
+
+	first := gate.Run(context.Background(), opts)
+	require.True(t, first.Passed())
+	assert.Nil(t, first.Checks[0].Reused, "the first pass ran live")
+	assert.Equal(t, 1, calls)
+
+	// A later gate builds a fresh store over the same run folder.
+	opts.Store = gate.NewFileStore(storeDir)
+	second := gate.Run(context.Background(), opts)
+	require.True(t, second.Passed())
+	require.NotNil(t, second.Checks[0].Reused, "the unchanged tree reuses the pass")
+	assert.Equal(t, gate.Passed, second.Checks[0].Status)
+	assert.Equal(t, "gate", second.Checks[0].Reused.Source)
+	assert.Equal(t, first.Checks[0].Duration.Milliseconds(), second.Checks[0].Reused.DurationMS)
+	assert.Equal(t, "ok", second.Checks[0].Output, "the stored tail fills the result")
+	assert.Equal(t, 1, calls, "a reused check does not run")
+}
+
+func TestRunReuseMissesWhenMatchedFileChanges(t *testing.T) {
+	t.Parallel()
+	dir := newRepo(t)
+	store, _ := newCheckStore(t)
+	docs := filepath.Join(dir, "docs")
+	require.NoError(t, os.MkdirAll(docs, 0o750))
+	require.NoError(t, os.WriteFile(filepath.Join(docs, "a.md"), []byte("one\n"), 0o600))
+	calls := 0
+	opts := gate.Options{
+		Dir: dir,
+		Config: config.VerifyConfig{Checks: []config.CheckConfig{{
+			Name:  "docs",
+			Run:   "true",
+			Paths: []string{"docs/**"},
+		}}},
+		Store: store,
+		Exec: func(context.Context, string, []string, string) (string, error) {
+			calls++
+			return "", nil
+		},
+	}
+
+	gate.Run(context.Background(), opts)
+	require.Equal(t, 1, calls)
+
+	require.NoError(t, os.WriteFile(filepath.Join(docs, "a.md"), []byte("two\n"), 0o600))
+	changed := gate.Run(context.Background(), opts)
+	assert.Nil(t, changed.Checks[0].Reused, "a file inside the paths is an input")
+	assert.Equal(t, 2, calls)
+
+	require.NoError(t, os.WriteFile(filepath.Join(dir, "notes.txt"), []byte("outside\n"), 0o600))
+	outside := gate.Run(context.Background(), opts)
+	assert.NotNil(t, outside.Checks[0].Reused, "a file outside the paths does not move the key")
+	assert.Equal(t, 2, calls)
+}
+
+func TestRunReuseMissesWhenCommandChanges(t *testing.T) {
+	t.Parallel()
+	dir := newRepo(t)
+	store, _ := newCheckStore(t)
+	calls := 0
+	opts := gate.Options{
+		Dir:    dir,
+		Config: config.VerifyConfig{Checks: []config.CheckConfig{check("test", "one")}},
+		Store:  store,
+		Exec: func(context.Context, string, []string, string) (string, error) {
+			calls++
+			return "", nil
+		},
+	}
+
+	gate.Run(context.Background(), opts)
+	opts.Config.Checks[0].Run = "two"
+	changed := gate.Run(context.Background(), opts)
+
+	assert.Nil(t, changed.Checks[0].Reused, "a different command cannot reuse the pass")
+	assert.Equal(t, 2, calls)
+}
+
+func TestRunReuseMissesWhenKeyEnvChanges(t *testing.T) {
+	t.Parallel()
+	dir := newRepo(t)
+	store, _ := newCheckStore(t)
+	calls := 0
+	opts := gate.Options{
+		Dir:    dir,
+		Config: config.VerifyConfig{Checks: []config.CheckConfig{check("test", "true")}},
+		Store:  store,
+		KeyEnv: []string{"GOFLAGS=-mod=mod"},
+		Exec: func(context.Context, string, []string, string) (string, error) {
+			calls++
+			return "", nil
+		},
+	}
+
+	gate.Run(context.Background(), opts)
+	opts.KeyEnv = []string{"GOFLAGS=-mod=vendor"}
+	changed := gate.Run(context.Background(), opts)
+	assert.Nil(t, changed.Checks[0].Reused, "a pinned variable moves the cache key")
+	assert.Equal(t, 2, calls)
+
+	opts.KeyEnv = []string{"GOFLAGS=-mod=mod"}
+	again := gate.Run(context.Background(), opts)
+	assert.NotNil(t, again.Checks[0].Reused, "the original environment still has its record")
+	assert.Equal(t, 2, calls)
+}
+
+func TestRunDoesNotRecordCheckThatMovesInputs(t *testing.T) {
+	t.Parallel()
+	dir := newRepo(t)
+	store, storeDir := newCheckStore(t)
+	calls := 0
+	opts := gate.Options{
+		Dir:    dir,
+		Config: config.VerifyConfig{Checks: []config.CheckConfig{check("writes", "true")}},
+		Store:  store,
+		Exec: func(_ context.Context, dir string, _ []string, _ string) (string, error) {
+			calls++
+			content := fmt.Sprintf("run %d\n", calls)
+			return "", os.WriteFile(filepath.Join(dir, "data.txt"), []byte(content), 0o600)
+		},
+	}
+
+	gate.Run(context.Background(), opts)
+	assert.Empty(t, storedRecords(t, storeDir),
+		"a check that writes a matched file raced its own key")
+
+	gate.Run(context.Background(), opts)
+	assert.Empty(t, storedRecords(t, storeDir), "a changing input is never stored")
+	assert.Equal(t, 2, calls)
+}
+
+func TestRunReuseWithNoPathsCoversTheWholeTree(t *testing.T) {
+	t.Parallel()
+	dir := newRepo(t)
+	require.NoError(t, os.WriteFile(filepath.Join(dir, ".gitignore"), []byte("ignored/\n"), 0o600))
+	git(t, dir, "add", ".gitignore")
+	git(t, dir, "commit", "-q", "-m", "ignore")
+	store, _ := newCheckStore(t)
+	calls := 0
+	opts := gate.Options{
+		Dir:    dir,
+		Config: config.VerifyConfig{Checks: []config.CheckConfig{check("all", "true")}},
+		Store:  store,
+		Exec: func(context.Context, string, []string, string) (string, error) {
+			calls++
+			return "", nil
+		},
+	}
+
+	gate.Run(context.Background(), opts)
+	require.Equal(t, 1, calls)
+
+	require.NoError(t, os.MkdirAll(filepath.Join(dir, "ignored"), 0o750))
+	require.NoError(t, os.WriteFile(filepath.Join(dir, "ignored", "blob"), []byte("x"), 0o600))
+	ignored := gate.Run(context.Background(), opts)
+	assert.NotNil(t, ignored.Checks[0].Reused, "an ignored file is not an input")
+	assert.Equal(t, 1, calls)
+
+	require.NoError(t, os.WriteFile(filepath.Join(dir, "README.md"), []byte("changed\n"), 0o600))
+	changed := gate.Run(context.Background(), opts)
+	assert.Nil(t, changed.Checks[0].Reused, "a check without paths keys on every file")
+	assert.Equal(t, 2, calls)
+}
+
+func TestRunNeverRecordsFailure(t *testing.T) {
+	t.Parallel()
+	dir := newRepo(t)
+	store, storeDir := newCheckStore(t)
+	calls := 0
+	opts := gate.Options{
+		Dir:    dir,
+		Config: config.VerifyConfig{Checks: []config.CheckConfig{check("test", "true")}},
+		Store:  store,
+		Exec: func(context.Context, string, []string, string) (string, error) {
+			calls++
+			if calls == 1 {
+				return "boom", errors.New("exit status 1")
+			}
+			return "ok", nil
+		},
+	}
+
+	failed := gate.Run(context.Background(), opts)
+	assert.Equal(t, gate.Failed, failed.Checks[0].Status)
+	assert.Empty(t, storedRecords(t, storeDir), "a failure is never stored")
+
+	passed := gate.Run(context.Background(), opts)
+	assert.Nil(t, passed.Checks[0].Reused, "the failure did not leave a pass behind")
+	assert.Equal(t, 2, calls)
+
+	reused := gate.Run(context.Background(), opts)
+	assert.NotNil(t, reused.Checks[0].Reused, "the live pass is reused")
+	assert.Equal(t, 2, calls)
+}
+
+func TestRunSkipsFixOnUnchangedTree(t *testing.T) {
+	t.Parallel()
+	dir := newRepo(t)
+	store, _ := newCheckStore(t)
+	calls := map[string]int{}
+	opts := gate.Options{
+		Dir: dir,
+		Config: config.VerifyConfig{
+			Fix:    []string{"fix-one"},
+			Checks: []config.CheckConfig{check("test", "check-one")},
+		},
+		Store: store,
+		Exec: func(_ context.Context, _ string, _ []string, command string) (string, error) {
+			calls[command]++
+			return "", nil
+		},
+	}
+
+	first := gate.Run(context.Background(), opts)
+	require.True(t, first.Passed())
+	assert.Equal(t, 1, calls["fix-one"])
+
+	second := gate.Run(context.Background(), opts)
+	assert.Contains(t, second.FixLog, "fix skipped: no files changed since the last fix")
+	assert.Equal(t, 1, calls["fix-one"], "the unchanged tree skips the fix commands")
+	assert.NotNil(t, second.Checks[0].Reused)
+
+	require.NoError(t, os.WriteFile(filepath.Join(dir, "notes.txt"), []byte("new\n"), 0o600))
+	third := gate.Run(context.Background(), opts)
+	assert.Equal(t, 2, calls["fix-one"], "any changed file runs the fix commands")
+	assert.NotContains(t, third.FixLog, "fix skipped")
+}
+
+func TestRunFixSkipRecordsThePostFixTree(t *testing.T) {
+	t.Parallel()
+	dir := newRepo(t)
+	store, _ := newCheckStore(t)
+	opts := gate.Options{
+		Dir: dir,
+		Config: config.VerifyConfig{
+			Fix:    []string{"printf 'fixed\\n' > fixed.txt"},
+			Checks: []config.CheckConfig{check("test", "true")},
+		},
+		Store: store,
+	}
+
+	first := gate.Run(context.Background(), opts)
+	require.Equal(t, []string{"fixed.txt"}, first.Fixed)
+	assert.NotContains(t, first.FixLog, "fix skipped")
+
+	second := gate.Run(context.Background(), opts)
+	assert.Empty(t, second.Fixed)
+	assert.Contains(t, second.FixLog, "fix skipped: no files changed since the last fix",
+		"the fix records the tree its own commands produced")
 }

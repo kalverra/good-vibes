@@ -111,6 +111,7 @@ func (r *runner) finalVerifyStep(
 		l.changedSince(r.run.Base),
 		&gate.Checks,
 		commands.Env,
+		nil,
 	)
 	l.observe(EventVerifyDone, func(event *Event) {
 		event.Verify = l.cur().Verify

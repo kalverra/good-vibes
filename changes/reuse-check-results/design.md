@@ -277,7 +277,7 @@ must cover every input a reused pass depends on)
 
 Effort: hard (the reuse key and race guard decide whether a stale pass can approve broken code)
 
-- [ ] Add the input digest, the key, and the run check store; have `gate.Run` look up and record passes, recompute the
+- [x] Add the input digest, the key, and the run check store; have `gate.Run` look up and record passes, recompute the
       key after each check, never record failures, and skip the fix step on an unchanged tree. Pass the store from task,
       phase, and integration gates and none from the final gate. Test hits, misses on path, command, and env changes,
       the race guard, the no-paths rule, failures, the fix skip, and the final gate running fresh.
