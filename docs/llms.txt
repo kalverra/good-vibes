@@ -45,6 +45,7 @@
 - [Choose the team count per implement run](decisions/implement-teams-per-run.md): Treat the team count as a run setting, like agents and max rounds.
 - [Guided landing screen and recovery at the end of a run](decisions/land-ux.md): Replace the one-line landing prompt with a preflight check, an interactive landing screen, and in-place recovery for dirty trees and merge conflicts.
 - [Let every lane own its tree, roles, and adapters](decisions/lane-ownership.md): The run builds every lane with its own worktree, roles, and adapters.
+- [Show live agents and validation in the run view](decisions/live-run-view.md): Make the run's agents the main view, put them where the work is, and make validation a first-class step.
 - [Living docs and the change archive](decisions/living-docs.md): Add an `internal/docs` package that owns doc types, front matter, lint, list/get, the generated `llms.txt` map, and stale detection.
 - [Use ~/.config for user config on macOS](decisions/macos-config-path.md): Add a small macOS-aware config-directory helper and keep the rest of the config layers unchanged.
 - [Lint Markdown with rumdl](decisions/markdown-lint.md): Adopt rumdl as the Markdown linter.
