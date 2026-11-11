@@ -43,6 +43,19 @@ func (r Role) ModelFor(tiers map[string]string) string {
 	return tiers[r.Tier]
 }
 
+// sameReviewers compares reviewer lists without the run-owned round budget.
+func sameReviewers(a, b []Role) bool {
+	if len(a) != len(b) {
+		return false
+	}
+	for i := range a {
+		if a[i] != b[i] {
+			return false
+		}
+	}
+	return true
+}
+
 // Roles is the worker and reviewer lineup for a run or one phase.
 type Roles struct {
 	Worker    Role   `json:"worker"`

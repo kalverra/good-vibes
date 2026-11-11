@@ -111,7 +111,8 @@ type Observer interface {
 	Observe(Event)
 }
 
-// RoleRequest asks a person for the agents a phase should use.
+// RoleRequest asks a person for the agents a phase or the final gate should
+// use. A final request carries no phase; Current is the gate's saved lineup.
 type RoleRequest struct {
 	Change    string
 	Mode      string
@@ -119,6 +120,11 @@ type RoleRequest struct {
 	PhaseName string
 	MaxRounds int
 	Current   Roles
+	// Final asks for the final gate's lineup instead of a phase's.
+	Final bool
+	// FinalVerify reports whether the gate has final verify commands, so a
+	// picker can warn when no reviewer is left and nothing else will run.
+	FinalVerify bool
 }
 
 // RolePicker chooses a lineup. A nil result keeps the current lineup.

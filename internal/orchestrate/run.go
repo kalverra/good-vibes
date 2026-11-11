@@ -669,15 +669,7 @@ func (r *runner) savedRoles() Roles {
 
 // sameAgents compares the roles without the run-owned round budget.
 func sameAgents(a, b Roles) bool {
-	if a.Worker != b.Worker || len(a.Reviewers) != len(b.Reviewers) {
-		return false
-	}
-	for i := range a.Reviewers {
-		if a.Reviewers[i] != b.Reviewers[i] {
-			return false
-		}
-	}
-	return true
+	return a.Worker == b.Worker && sameReviewers(a.Reviewers, b.Reviewers)
 }
 
 // currentRoles returns a copy of the lineup in force.
@@ -916,6 +908,9 @@ func (r *runner) complete(ctx context.Context) error {
 	if err := r.beginFinalGate(); err != nil {
 		return err
 	}
+	if err := r.selectFinalRoles(ctx); err != nil {
+		return err
+	}
 	if err := r.finalGate(ctx); err != nil {
 		return err
 	}
@@ -937,6 +932,44 @@ func (r *runner) beginFinalGate() error {
 		return nil
 	}
 	r.run.Gate = &GateState{Stage: GateStageVerify, Budgets: newBudgets(1)}
+	return r.save()
+}
+
+// selectFinalRoles asks for the final gate's lineup after the gate is saved, so
+// a dismissed or crashed picker resumes into the gate and asks again. A nil or
+// unchanged answer writes nothing. A changed worker or reviewer replaces the
+// saved lineup, and a changed reviewer list becomes explicit, so it no longer
+// follows the run. The run settings keep the round budget and verify commands.
+func (r *runner) selectFinalRoles(ctx context.Context) error {
+	if r.opts.SelectRoles == nil || r.run.Gate == nil ||
+		r.run.Gate.Stage == GateStageApproved || r.run.Final == nil {
+		return nil
+	}
+	current := r.run.Final.Roles()
+	picked, err := r.opts.SelectRoles(ctx, RoleRequest{
+		Change:      r.opts.Slug,
+		Mode:        r.run.Profile,
+		MaxRounds:   current.MaxRounds,
+		Current:     current,
+		Final:       true,
+		FinalVerify: !r.opts.Config.Implement.Final.Verify.Empty(),
+	})
+	if err != nil {
+		return err
+	}
+	if picked == nil || sameAgents(current, *picked) {
+		return nil
+	}
+	// The gate owns the round budget; a picker only changes the agents.
+	picked.MaxRounds = current.MaxRounds
+	if err := picked.Validate(); err != nil {
+		return fmt.Errorf("final gate roles: %w", err)
+	}
+	r.run.Final.Worker = picked.Worker
+	if !sameReviewers(current.Reviewers, picked.Reviewers) {
+		r.run.Final.ReviewersFrom = FinalReviewersFromFinal
+	}
+	r.run.Final.Reviewers = append([]Role(nil), picked.Reviewers...)
 	return r.save()
 }
 

@@ -247,6 +247,80 @@ func (nameOnlyAdapter) Run(context.Context, harness.Request) (harness.Result, er
 	return harness.Result{}, nil
 }
 
+func TestSelectFinalRolesSkipsWhenThereIsNothingToAsk(t *testing.T) {
+	t.Parallel()
+	tests := []struct {
+		name   string
+		mutate func(*runner)
+	}{
+		{name: "no picker", mutate: func(r *runner) { r.opts.SelectRoles = nil }},
+		{name: "no gate", mutate: func(r *runner) { r.run.Gate = nil }},
+		{name: "approved gate", mutate: func(r *runner) { r.run.Gate.Stage = GateStageApproved }},
+		{name: "no final lineup", mutate: func(r *runner) { r.run.Final = nil }},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+			called := false
+			r := runnerWithFinalGate(func(context.Context, RoleRequest) (*Roles, error) {
+				called = true
+				return nil, nil
+			})
+			tt.mutate(r)
+
+			require.NoError(t, r.selectFinalRoles(context.Background()))
+			assert.False(t, called, "no request is made")
+		})
+	}
+}
+
+func TestSelectFinalRolesWritesNothingForNilOrUnchangedAnswer(t *testing.T) {
+	t.Parallel()
+	tests := []struct {
+		name   string
+		answer func(Roles) *Roles
+	}{
+		{name: "dismissed", answer: func(Roles) *Roles { return nil }},
+		{name: "unchanged", answer: func(roles Roles) *Roles {
+			// The round budget belongs to the run, so this is the same lineup.
+			roles.MaxRounds = 99
+			return &roles
+		}},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+			r := runnerWithFinalGate(func(_ context.Context, req RoleRequest) (*Roles, error) {
+				return tt.answer(req.Current), nil
+			})
+			before := r.run.Final.Clone()
+
+			require.NoError(t, r.selectFinalRoles(context.Background()))
+
+			// A nil runner store makes any save panic, so the call proves an
+			// unanswered or unchanged lineup writes nothing.
+			assert.Equal(t, before, *r.run.Final)
+		})
+	}
+}
+
+// runnerWithFinalGate builds the smallest runner selectFinalRoles needs. Its
+// store is nil, so a save would panic.
+func runnerWithFinalGate(pick RolePicker) *runner {
+	return &runner{
+		run: &Run{
+			Profile: "careful",
+			Gate:    &GateState{Stage: GateStageVerify},
+			Final: &FinalLineup{
+				Worker:    Role{Harness: "fake"},
+				Reviewers: []Role{{Harness: "fake"}},
+				MaxRounds: 2,
+			},
+		},
+		opts: Options{Slug: "rate-limit-api", SelectRoles: pick},
+	}
+}
+
 func TestUseRolesBuildsLaneAdapters(t *testing.T) {
 	t.Parallel()
 	r := &runner{

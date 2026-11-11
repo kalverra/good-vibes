@@ -251,6 +251,19 @@ func (f *fakeHarness) reviewerCount() int {
 	return f.reviewerCalls
 }
 
+// countFinalReviews returns the number of final review turns so far.
+func countFinalReviews(f *fakeHarness) int {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	final := 0
+	for _, req := range f.reviewerRequests {
+		if req.Step.Kind == orchestrate.StepFinalReview {
+			final++
+		}
+	}
+	return final
+}
+
 // approveReview writes an approving verdict.
 func approveReview(path string) error {
 	return writeVerdict(path, "approve", "")
@@ -463,6 +476,38 @@ func finalIfNew(resume bool, final *orchestrate.FinalLineup) *orchestrate.FinalL
 		return nil
 	}
 	return final
+}
+
+// startRunPicking starts or resumes a run with a fake role picker.
+func startRunPicking(
+	t *testing.T,
+	dir string,
+	cfg config.Config,
+	fake *fakeHarness,
+	pick orchestrate.RolePicker,
+	resume bool,
+) (*orchestrate.Run, string, error) {
+	t.Helper()
+	var out strings.Builder
+	var plan *orchestrate.ResumePlan
+	if resume {
+		plan = loadResumePlan(t, dir, cfg, "")
+	}
+	run, err := orchestrate.Start(context.Background(), orchestrate.Options{
+		ProjectDir:  dir,
+		Config:      cfg,
+		Slug:        runSlug,
+		Mode:        "careful",
+		Plan:        plan,
+		SelectRoles: pick,
+		Harness: func(string, harness.Options) (harness.Adapter, error) {
+			return fake, nil
+		},
+		Now:    func() time.Time { return fixedNow },
+		Stdout: &out,
+		Stderr: &out,
+	})
+	return run, out.String(), err
 }
 
 // runWorktree is the worktree path for the default slug.
@@ -992,6 +1037,294 @@ func TestRunResumeSavesEditedFinalLineup(t *testing.T) {
 	require.NotNil(t, run.Final)
 	assert.Equal(t, *edited, *run.Final,
 		"a resume saves the final lineup edited on the start screen")
+}
+
+func TestRunFinalGatePickerReplacesLineup(t *testing.T) {
+	t.Parallel()
+	dir, cfg := newRunProject(t)
+	cfg.Implement.Final.Verify = gateConfig("test -f final-fixed")
+	cfg.Implement.Final.Worker = "fake"
+	cfg.Implement.Final.Reviewers = []string{"fake"}
+	var request orchestrate.RoleRequest
+	var gateSaved bool
+	fake := &fakeHarness{}
+	fake.onWorker = func(_ *fakeHarness, req harness.Request) error {
+		if req.Step.Kind != orchestrate.StepFinalFix {
+			return nil
+		}
+		return fsx.WriteFile(filepath.Join(req.Dir, "final-fixed"), []byte("fixed\n"))
+	}
+	pick := func(_ context.Context, req orchestrate.RoleRequest) (*orchestrate.Roles, error) {
+		if !req.Final {
+			return nil, nil
+		}
+		request = req
+		pending, ok, err := orchestrate.NewStore(dir).Unfinished(runSlug)
+		if err != nil {
+			return nil, err
+		}
+		gateSaved = ok && pending.Gate != nil
+		if ok && pending.Final != nil {
+			assert.Equal(t, pending.Final.Roles(), req.Current,
+				"the request starts from the saved gate lineup")
+		}
+		roles := req.Current
+		roles.Worker = orchestrate.Role{Harness: "fake", Model: "picked-final-worker"}
+		roles.Reviewers = []orchestrate.Role{{Harness: "fake", Model: "picked-final-reviewer"}}
+		return &roles, nil
+	}
+
+	run, output, err := startRunPicking(t, dir, cfg, fake, pick, false)
+	require.NoError(t, err, output)
+	assert.Equal(t, orchestrate.Done, run.Status)
+	assert.True(t, request.Final)
+	assert.True(t, request.FinalVerify, "the form knows the gate has verify commands")
+	assert.Zero(t, request.Phase, "a final request names no phase")
+	assert.Empty(t, request.PhaseName)
+	assert.True(t, gateSaved, "the gate is saved before the picker asks")
+
+	require.NotNil(t, run.Final)
+	assert.Equal(t, "picked-final-worker", run.Final.Worker.Model)
+	require.Len(t, run.Final.Reviewers, 1)
+	assert.Equal(t, "picked-final-reviewer", run.Final.Reviewers[0].Model)
+	assert.Equal(t, orchestrate.FinalReviewersFromFinal, run.Final.ReviewersFrom,
+		"picked reviewers no longer follow the run")
+	assert.Equal(t, request.Current.MaxRounds, run.Final.MaxRounds,
+		"the run keeps its round budget")
+
+	stored, err := orchestrate.NewStore(dir).Load(run.ID)
+	require.NoError(t, err)
+	require.NotNil(t, stored.Final)
+	assert.Equal(t, *run.Final, *stored.Final, "the answer is saved")
+
+	fake.mu.Lock()
+	defer fake.mu.Unlock()
+	var fixModel, reviewModel string
+	for _, req := range fake.workerRequests {
+		if req.Step.Kind == orchestrate.StepFinalFix {
+			fixModel = req.Model
+		}
+	}
+	for _, req := range fake.reviewerRequests {
+		if req.Step.Kind == orchestrate.StepFinalReview {
+			reviewModel = req.Model
+		}
+	}
+	assert.Equal(t, "picked-final-worker", fixModel, "the gate's worker is the picked one")
+	assert.Equal(t, "picked-final-reviewer", reviewModel, "the gate reviews with the picked agent")
+}
+
+func TestRunFinalGatePickerKeepsUnchangedLineup(t *testing.T) {
+	t.Parallel()
+	dir, cfg := newRunProject(t)
+	cfg.Implement.ReviewCadence = config.CadenceChange
+	cfg.Implement.Reviewers = []string{"fake"}
+	cfg.Implement.Final.Verify = gateConfig("true")
+	cfg.Implement.Final.Worker = "fake"
+	var request orchestrate.RoleRequest
+	pick := func(_ context.Context, req orchestrate.RoleRequest) (*orchestrate.Roles, error) {
+		if !req.Final {
+			return nil, nil
+		}
+		request = req
+		roles := req.Current
+		roles.MaxRounds = 99
+		return &roles, nil
+	}
+
+	run, output, err := startRunPicking(t, dir, cfg, &fakeHarness{}, pick, false)
+	require.NoError(t, err, output)
+	assert.Equal(t, orchestrate.Done, run.Status)
+	assert.True(t, request.Final)
+	require.NotNil(t, run.Final)
+	assert.Equal(t, request.Current.Worker, run.Final.Worker)
+	assert.Equal(t, request.Current.Reviewers, run.Final.Reviewers)
+	assert.NotEqual(t, 99, run.Final.MaxRounds, "a picker cannot change the round budget")
+	assert.Equal(t, orchestrate.FinalReviewersFromRun, run.Final.ReviewersFrom,
+		"an unchanged answer writes nothing, so the reviewers still follow the run")
+}
+
+func TestRunFinalGatePickerDismissKeepsLineup(t *testing.T) {
+	t.Parallel()
+	dir, cfg := newRunProject(t)
+	cfg.Implement.Final.Verify = gateConfig("true")
+	cfg.Implement.Final.Worker = "fake"
+	cfg.Implement.Final.Reviewers = []string{"fake:top"}
+	asked := false
+	pick := func(_ context.Context, req orchestrate.RoleRequest) (*orchestrate.Roles, error) {
+		if req.Final {
+			asked = true
+		}
+		return nil, nil
+	}
+	fake := &fakeHarness{}
+
+	run, output, err := startRunPicking(t, dir, cfg, fake, pick, false)
+	require.NoError(t, err, output)
+	assert.Equal(t, orchestrate.Done, run.Status)
+	assert.True(t, asked, "the gate asks once")
+	require.NotNil(t, run.Final)
+	assert.Equal(t, []orchestrate.Role{{Harness: "fake", Tier: "top"}}, run.Final.Reviewers,
+		"a dismissed picker keeps the saved lineup")
+	assert.Equal(t, orchestrate.FinalReviewersFromFinal, run.Final.ReviewersFrom)
+	assert.Equal(t, 1, countFinalReviews(fake), "the saved reviewer still runs")
+}
+
+func TestRunFinalGatePickerResumeMidStage(t *testing.T) {
+	t.Parallel()
+	tests := []struct {
+		name       string
+		pick       func(orchestrate.Roles) *orchestrate.Roles
+		wantFresh  bool
+		wantWorker string
+	}{
+		{
+			name: "unchanged worker keeps its session",
+			pick: func(roles orchestrate.Roles) *orchestrate.Roles { return &roles },
+		},
+		{
+			name: "changed worker starts fresh",
+			pick: func(roles orchestrate.Roles) *orchestrate.Roles {
+				roles.Worker = orchestrate.Role{Harness: "fake", Model: "fresh-final-worker"}
+				return &roles
+			},
+			wantFresh:  true,
+			wantWorker: "fresh-final-worker",
+		},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+			dir, cfg := newRunProject(t)
+			cfg.Implement.Final.Verify = gateConfig("test -f final-fixed")
+			cfg.Implement.Final.Verify.MaxFails = 1
+			// The final gate inherits the phase worker and has no reviewers, so
+			// its agents match the lane's and the sessions can carry over.
+			cfg.Implement.Reviewers = nil
+
+			// The first run spends its verify budget after one fix turn, so it
+			// stops in the gate's fix stage with a final worker session saved.
+			stopped, output, err := startRun(t, dir, cfg, &fakeHarness{}, false)
+			require.ErrorIs(t, err, orchestrate.ErrStopped, output)
+			require.NotNil(t, stopped.Gate)
+			require.Equal(t, orchestrate.GateStageFix, stopped.Gate.Stage)
+			require.NotEmpty(t, stopped.Gate.Verify, "the saved stage carries the failure")
+			session := stopped.Sessions["worker"]
+			require.NotEmpty(t, session)
+
+			var request orchestrate.RoleRequest
+			pick := func(_ context.Context, req orchestrate.RoleRequest) (*orchestrate.Roles, error) {
+				if !req.Final {
+					return nil, nil
+				}
+				request = req
+				saved, err := orchestrate.NewStore(dir).Load(stopped.ID)
+				if err != nil {
+					return nil, err
+				}
+				require.NotNil(t, saved.Gate)
+				require.Equal(t, orchestrate.GateStageFix, saved.Gate.Stage,
+					"the picker runs after the stage is saved")
+				require.NotEmpty(t, saved.Gate.Verify, "the feedback survives the picker")
+				return tt.pick(req.Current), nil
+			}
+			fake := &fakeHarness{}
+			fake.onWorker = func(_ *fakeHarness, req harness.Request) error {
+				if req.Step.Kind != orchestrate.StepFinalFix {
+					return nil
+				}
+				return fsx.WriteFile(filepath.Join(req.Dir, "final-fixed"), []byte("fixed\n"))
+			}
+
+			run, output, err := startRunPicking(t, dir, cfg, fake, pick, true)
+			require.NoError(t, err, output)
+			assert.Equal(t, orchestrate.Done, run.Status)
+			assert.True(t, request.Final, "a resume into the gate asks again")
+
+			fake.mu.Lock()
+			defer fake.mu.Unlock()
+			var fix *harness.Request
+			for i := range fake.workerRequests {
+				if fake.workerRequests[i].Step.Kind == orchestrate.StepFinalFix {
+					fix = &fake.workerRequests[i]
+				}
+			}
+			require.NotNil(t, fix, "the resume runs the saved fix turn")
+			if tt.wantFresh {
+				assert.Empty(t, fix.Session, "a changed worker starts a fresh conversation")
+				assert.Equal(t, tt.wantWorker, fix.Model)
+			} else {
+				assert.Equal(t, session, fix.Session, "an unchanged worker keeps its conversation")
+			}
+		})
+	}
+}
+
+func TestRunFinalGatePickerCrashResumesAtGate(t *testing.T) {
+	t.Parallel()
+	dir, cfg := newRunProject(t)
+	cfg.Implement.Final.Verify = gateConfig("true")
+	cfg.Implement.Final.Worker = "fake"
+	crash := func(_ context.Context, req orchestrate.RoleRequest) (*orchestrate.Roles, error) {
+		if !req.Final {
+			return nil, nil
+		}
+		return nil, errors.New("picker crashed")
+	}
+
+	stopped, output, err := startRunPicking(t, dir, cfg, &fakeHarness{}, crash, false)
+	require.ErrorIs(t, err, orchestrate.ErrStopped, output)
+	saved, err := orchestrate.NewStore(dir).Load(stopped.ID)
+	require.NoError(t, err)
+	require.NotNil(t, saved.Gate, "the gate is saved before the answer")
+
+	asked := false
+	pick := func(_ context.Context, req orchestrate.RoleRequest) (*orchestrate.Roles, error) {
+		if !req.Final {
+			return nil, nil
+		}
+		asked = true
+		roles := req.Current
+		roles.Reviewers = []orchestrate.Role{{Harness: "fake", Model: "resumed-reviewer"}}
+		return &roles, nil
+	}
+
+	run, output, err := startRunPicking(t, dir, cfg, &fakeHarness{}, pick, true)
+	require.NoError(t, err, output)
+	assert.Equal(t, orchestrate.Done, run.Status)
+	assert.True(t, asked, "a resume asks again after the crash")
+	require.NotNil(t, run.Final)
+	require.Len(t, run.Final.Reviewers, 1)
+	assert.Equal(t, "resumed-reviewer", run.Final.Reviewers[0].Model)
+}
+
+func TestRunFinalGatePickerClearsReviewers(t *testing.T) {
+	t.Parallel()
+	dir, cfg := newRunProject(t)
+	cfg.Implement.Final.Worker = "fake"
+	cfg.Implement.Final.Reviewers = []string{"fake"}
+	require.True(t, cfg.Implement.Final.Verify.Empty())
+	var request orchestrate.RoleRequest
+	pick := func(_ context.Context, req orchestrate.RoleRequest) (*orchestrate.Roles, error) {
+		if !req.Final {
+			return nil, nil
+		}
+		request = req
+		roles := req.Current
+		roles.Reviewers = nil
+		return &roles, nil
+	}
+	fake := &fakeHarness{}
+
+	run, output, err := startRunPicking(t, dir, cfg, fake, pick, false)
+	require.NoError(t, err, output)
+	assert.Equal(t, orchestrate.Done, run.Status)
+	assert.True(t, request.Final)
+	assert.False(t, request.FinalVerify, "the form warns when nothing else will run")
+	require.NotNil(t, run.Final)
+	assert.Empty(t, run.Final.Reviewers)
+	assert.Equal(t, orchestrate.FinalReviewersFromFinal, run.Final.ReviewersFrom)
+	assert.Zero(t, countFinalReviews(fake), "the gate has nothing to run")
 }
 
 func TestRunReviewerPermissionsFollowImplementPermissions(t *testing.T) {
