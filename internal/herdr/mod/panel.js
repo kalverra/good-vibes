@@ -604,7 +604,7 @@ export default class Panel extends View {
       ? reviewPill(t, change, lane.review)
       : null;
     // A change-cadence phase has no review of its own; the final gate covers
-    // it. The label comes from the feed, and reads "review none" when no
+    // it. The label comes from the feed, and reads "no review" when no
     // reviewer will run at all.
     const reviewAtEnd =
       phase.cadence === "change" && phase.reviewLabel

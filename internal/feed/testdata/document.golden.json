@@ -40,7 +40,7 @@
           "effort": "medium",
           "effort_inherited": true,
           "effort_reason": "(the store and the handler share one model)",
-          "review_label": "review at end",
+          "review_label": "final review",
           "tasks": [
             {
               "number": 1,
@@ -65,7 +65,7 @@
           "cadence": "change",
           "effort": "hard",
           "effort_reason": "(the handler rewrite touches every route)",
-          "review_label": "review at end",
+          "review_label": "final review",
           "tasks": [
             {
               "number": 3,
@@ -143,7 +143,7 @@
             "cache_read_tokens": 1200
           },
           "cadence": "change",
-          "review_label": "review none",
+          "review_label": "no review",
           "tasks": [
             {
               "number": 1,
@@ -317,7 +317,7 @@
           "effort": "hard",
           "effort_inherited": true,
           "effort_reason": "(the lanes touch the same file)",
-          "review_label": "review none",
+          "review_label": "no review",
           "tasks": [
             {
               "number": 1,
@@ -364,7 +364,7 @@
           "effort": "hard",
           "effort_inherited": true,
           "effort_reason": "(the lanes touch the same file)",
-          "review_label": "review none",
+          "review_label": "no review",
           "review": {
             "reviewer": "opencode",
             "verdict": "approve",
@@ -437,7 +437,7 @@
           "effort": "hard",
           "effort_inherited": true,
           "effort_reason": "(the lanes touch the same file)",
-          "review_label": "review none",
+          "review_label": "no review",
           "review": {
             "reviewer": "opencode",
             "verdict": "changes",
@@ -757,7 +757,7 @@
             "cache_read_tokens": 0
           },
           "cadence": "change",
-          "review_label": "review none",
+          "review_label": "no review",
           "review": {
             "reviewer": "claude:opus",
             "verdict": "changes",

@@ -207,7 +207,7 @@ once, after every task in the phase is approved and before the handoff. `task` r
 `phase` or `task` is reviewed on that schedule and then again inside the whole-change review. The final review always
 runs when any phase uses `change`; if `implement.final.reviewers` is empty it falls back to the reviewers of the last
 `change` phase, so the gate reviews with the agents the person picked for the roster. When no change phase and no final
-config has a reviewer, the phase and the final gate report `review none` instead of a review that will not happen.
+config has a reviewer, the phase and the final gate report `no review` instead of a review that will not happen.
 
 Every cadence runs the gate after every worker turn. The gate runs its `fix` commands first, then every check whose
 `paths` match a file changed since the review base. Independent checks run at the same time by default, and a failing
@@ -870,7 +870,7 @@ prints a warning and never changes the run. See [run inside Herdr](../guides/her
 cost, and input, output, and cache-read tokens, summed over checkpointed work plus any open `in_flight` window. Each
 phase, lane, and lineup role also carries its own scoped `usage`, each phase carries its newest `review`, and each
 parallel lane carries its newest `review`. Every phase carries its `cadence` and a `review_label` worded for display
-(`review at end`, `review per phase`, `review per task`, or `review none`), and a run with a saved final lineup carries
+(`final review`, `review per phase`, `review per task`, or `no review`), and a run with a saved final lineup carries
 `final` with the stage, reviewers, `reviewers_from`, and newest final review. Run-wide role usage repeats across lanes
 by role name, so the panel reads phase or lane roles when it needs one agent's numbers. A run saved before roles and
 in-flight windows still reports its checkpoint totals; a missing role split is simply absent.

@@ -232,7 +232,7 @@ func TestBuildFinalGate(t *testing.T) {
 	assert.Equal(t, config.CadencePhase, entry.Phases[1].Cadence)
 	assert.Equal(t, config.CadenceChange, entry.Phases[2].Cadence)
 	assert.Equal(t, "review per phase", entry.Phases[1].ReviewLabel)
-	assert.Equal(t, "review at end", entry.Phases[2].ReviewLabel)
+	assert.Equal(t, "final review", entry.Phases[2].ReviewLabel)
 
 	require.NotNil(t, entry.Run)
 	require.NotNil(t, entry.Run.Final)

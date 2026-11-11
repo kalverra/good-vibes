@@ -141,8 +141,8 @@ inherited rating is dim. Hover a phase or segment badge to read the reason that 
 
 A phase card header shows a status dot, `Phase N: Title` with a duplicated `Phase N:` prefix stripped, its effort badge,
 `done/total` tasks, the round, the phase's duration, tokens, and spend, per-lane verify and review pills, and a
-**Worktree** button while a lane worktree exists. A phase under change cadence shows a muted `review at end` chip
-instead of a review pill, or `review none` when no reviewer will run for the change, so an approved phase is not
+**Worktree** button while a lane worktree exists. A phase under change cadence shows a muted `final review` chip
+instead of a review pill, or `no review` when no reviewer will run for the change, so an approved phase is not
 mistaken for a reviewed one. A parallel lane also shows its current task text. Click a review pill to open that lane's
 newest verdict. The shared worker and reviewer lineup appears once above the stream with provider prefixes stripped from
 model names; an agent pill repeats a model only when that lane overrides the first lane's lineup.

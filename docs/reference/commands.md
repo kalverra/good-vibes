@@ -262,8 +262,8 @@ With `--style orchestrated`, or with a profile, the start screen opens an orches
 verify, and reviewers under the configured review cadence. It lists every phase the run will cover and the lineup each
 will use. `tab` moves between phases, `c` cycles the selected phase's review cadence, `A` copies the selected worker,
 reviewers, and cadence to every phase, and `enter` edits the selected phase. A change-cadence phase shows only its
-worker and reads `review at end`; its reviewers stay saved and come back when the phase returns to `phase` or `task`.
-With no reviewer anywhere and no final gate, the row reads `review none`. Confirming saves the roster with the run, so
+worker and reads `final review`; its reviewers stay saved and come back when the phase returns to `phase` or `task`.
+With no reviewer anywhere and no final gate, the row reads `no review`. Confirming saves the roster with the run, so
 phase boundaries use it without stopping for a person. `--pick-phases` asks at each boundary instead. The final gate is
 one of those boundaries: the picker opens once before it, titled `Final Gate Assignment`, with the saved final worker
 and reviewers. Confirming replaces them, and a changed reviewer list is recorded as the gate's own choice instead of
@@ -279,7 +279,7 @@ final reviewers too. Agent flags, `--profile`, `--max-rounds`, and `--teams` imp
 them with `--style session` is an error. `--no-pick` skips the start screen and the phase and final gate pickers.
 `--print` resolves the run settings and prints the roles, roster with each phase's badge, cadence, and prefilling
 profile, the final gate and where its reviewers came from, UI, rounds, team count when the design has a parallel group,
-and next task without creating one. When neither the run nor the final gate has a reviewer it prints `review none`.
+and next task without creating one. When neither the run nor the final gate has a reviewer it prints `no review`.
 `--resume` continues the newest stopped run; `--run <id>` continues the run with that id. A resume opens the same start screen with
 the run's plan, position, stop reason, and saved roster. The binary computes that plan once, so the screen and the run
 use the same worker, reviewers, team count, and final lineup. It keeps the saved agents and settings; a saved worker

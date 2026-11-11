@@ -78,9 +78,9 @@ type Phase struct {
 	Effort          string `json:"effort,omitempty"`
 	EffortInherited bool   `json:"effort_inherited,omitempty"`
 	EffortReason    string `json:"effort_reason,omitempty"`
-	// ReviewLabel words the review timing for display, such as "review at
-	// end" or "review per phase". A change phase with no final reviewer reads
-	// "review none".
+	// ReviewLabel words the review timing for display, such as "final review"
+	// or "review per phase". A change phase with no final reviewer reads
+	// "no review".
 	ReviewLabel string `json:"review_label,omitempty"`
 	// Review is the newest phase, task, or handoff verdict for this phase.
 	Review *Review `json:"review,omitempty"`

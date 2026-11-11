@@ -46,24 +46,24 @@ func TestLineupSummaryChangeCadence(t *testing.T) {
 	lineup := rosterRoles().ForPhase(1, "Storage")
 	lineup.Cadence = "change"
 
-	assert.Equal(t, "worker claude:mid; review at end", orchestrate.LineupSummary(lineup, true),
+	assert.Equal(t, "worker claude:mid; final review", orchestrate.LineupSummary(lineup, true),
 		"a final gate with reviewers covers the phase")
-	assert.Equal(t, "worker claude:mid; review none", orchestrate.LineupSummary(lineup, false),
+	assert.Equal(t, "worker claude:mid; no review", orchestrate.LineupSummary(lineup, false),
 		"the phase's own reviewers do not run without a final gate")
 	lineup.Reviewers = nil
-	assert.Equal(t, "worker claude:mid; review none", orchestrate.LineupSummary(lineup, false),
+	assert.Equal(t, "worker claude:mid; no review", orchestrate.LineupSummary(lineup, false),
 		"with no reviewers and no final gate, nothing reviews the phase")
 }
 
 func TestCadenceLabels(t *testing.T) {
 	t.Parallel()
-	assert.Equal(t, "review at end", orchestrate.CadenceLabel(""))
-	assert.Equal(t, "review at end", orchestrate.CadenceLabel("change"))
+	assert.Equal(t, "final review", orchestrate.CadenceLabel(""))
+	assert.Equal(t, "final review", orchestrate.CadenceLabel("change"))
 	assert.Equal(t, "review per phase", orchestrate.CadenceLabel("phase"))
 	assert.Equal(t, "review per task", orchestrate.CadenceLabel("task"))
 
-	assert.Equal(t, "review none", orchestrate.ReviewLabel("change", false))
-	assert.Equal(t, "review at end", orchestrate.ReviewLabel("change", true))
+	assert.Equal(t, "no review", orchestrate.ReviewLabel("change", false))
+	assert.Equal(t, "final review", orchestrate.ReviewLabel("change", true))
 	assert.Equal(t, "review per phase", orchestrate.ReviewLabel("phase", false))
 }
 

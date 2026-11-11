@@ -1239,14 +1239,14 @@ func (c *command) printRunPlan(
 }
 
 // writeRolePlan prints the worker and reviewers in the plan format. It says
-// review none only when no reviewer runs anywhere, including the final gate.
+// no review only when no reviewer runs anywhere, including the final gate.
 func writeRolePlan(w io.Writer, roles orchestrate.Roles, final *orchestrate.FinalLineup) {
 	writef(w, "worker %s\n", roles.Worker)
 	for i, reviewer := range roles.Reviewers {
 		writef(w, "reviewer %d %s\n", i+1, reviewer)
 	}
 	if len(roles.Reviewers) == 0 && !hasFinalReviewers(final) {
-		writef(w, "review none\n")
+		writef(w, "no review\n")
 	}
 }
 

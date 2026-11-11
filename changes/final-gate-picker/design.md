@@ -297,7 +297,7 @@ Effort: medium (one new runner step, one flag through two picker implementations
 
 Effort: easy (one string table, then the fixtures, tests, and docs that quote it)
 
-- [ ] Change `CadenceLabel` and `ReviewLabel` to `final review` and `no review`. Update the feed golden JSON, the
+- [x] Change `CadenceLabel` and `ReviewLabel` to `final review` and `no review`. Update the feed golden JSON, the
   expectations in the CLI, TUI, feed, and watch tests, and the comments in `feed.go` and `panel.js`. Check that `rg`
   finds no old label outside `docs/decisions/`.
 - [ ] Docs: replace the old labels in `docs/concepts/orchestrated-runs.md`, `docs/reference/commands.md`, and

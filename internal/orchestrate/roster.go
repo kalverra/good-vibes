@@ -207,7 +207,7 @@ func CadenceLabel(cadence string) string {
 	case config.CadenceTask:
 		return "review per task"
 	default:
-		return "review at end"
+		return "final review"
 	}
 }
 
@@ -215,7 +215,7 @@ func CadenceLabel(cadence string) string {
 // reviewers and no final gate to fall back on gets no review at all.
 func ReviewLabel(cadence string, hasReviewers bool) string {
 	if (cadence == "" || cadence == config.CadenceChange) && !hasReviewers {
-		return "review none"
+		return "no review"
 	}
 	return CadenceLabel(cadence)
 }

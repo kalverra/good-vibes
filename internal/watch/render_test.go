@@ -154,7 +154,7 @@ func TestRenderChangeCadenceAndFinalGate(t *testing.T) {
 	}
 
 	frame := Render(view, testTail(), 100, false)
-	assert.Contains(t, frame, "cadence   review at end")
+	assert.Contains(t, frame, "cadence   final review")
 	assert.Contains(t, frame, "final gate")
 	assert.Contains(t, frame, "stage     review")
 	assert.Contains(t, frame, "reviewers opencode:top (from run)")

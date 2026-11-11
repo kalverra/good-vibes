@@ -757,7 +757,7 @@ func TestRoleFormPhaseBlocksFormatMetadataOnTheirOwnLine(t *testing.T) {
 	require.NotEqual(t, -1, phaseIndex)
 	require.Less(t, phaseIndex+1, len(lines))
 	assert.Contains(t, lines[phaseIndex+1], "0/2 tasks")
-	assert.Contains(t, lines[phaseIndex+1], "review at end")
+	assert.Contains(t, lines[phaseIndex+1], "final review")
 	assert.Contains(t, lines[phaseIndex+1], "[mid]")
 	assert.NotContains(t, lines[phaseIndex+1], "[top]",
 		"a change-cadence phase hides its reviewer pills")
@@ -794,7 +794,7 @@ func TestRoleFormCadenceControlsFinalGate(t *testing.T) {
 	assert.Equal(t, "run", form.final.ReviewersFrom)
 
 	view := plain(form.View(120))
-	assert.Contains(t, view, "review at end")
+	assert.Contains(t, view, "final review")
 	lines := strings.Split(view, "\n")
 	assert.NotContains(t, phaseMetaLine(t, lines, "Phase 1: Storage"), "[top]",
 		"change rows hide reviewer pills")
@@ -880,7 +880,7 @@ func TestRoleFormFinalGateUsesPhaseReviewers(t *testing.T) {
 	require.NotNil(t, form.final, "the phase reviewers carry the final review")
 	assert.Equal(t, orchestrate.FinalReviewersFromRun, form.final.ReviewersFrom)
 	assert.Equal(t, roles.Reviewers, form.final.Reviewers)
-	assert.Contains(t, plain(form.View(120)), "review at end")
+	assert.Contains(t, plain(form.View(120)), "final review")
 
 	// A lineup copied to every phase becomes the final gate's reviewers too.
 	chosen := orchestrate.Role{Harness: "opencode", Tier: "mid"}
@@ -918,7 +918,7 @@ func TestRoleFormClearedFinalReviewersSayNone(t *testing.T) {
 	assert.Equal(t, orchestrate.FinalReviewersFromFinal, form.final.ReviewersFrom)
 	assert.Empty(t, form.final.Reviewers)
 	view := plain(form.View(120))
-	assert.Contains(t, view, "review none")
+	assert.Contains(t, view, "no review")
 	assert.NotContains(t, view, "reviewers from run",
 		"an emptied gate does not fall back to the run again")
 
@@ -945,8 +945,8 @@ func TestRoleFormNoReviewersSaysNone(t *testing.T) {
 	require.Nil(t, form.final, "no reviewers and no final config means no gate")
 
 	view := plain(form.View(160))
-	assert.Contains(t, view, "review none")
-	assert.NotContains(t, view, "review at end")
+	assert.Contains(t, view, "no review")
+	assert.NotContains(t, view, "final review")
 }
 
 func TestRoleFormAgentCardsSplitIdentityAndTelemetry(t *testing.T) {
@@ -2849,7 +2849,7 @@ func TestDashboardPlanShowsCadenceAndFinalGate(t *testing.T) {
 	feedDashboardView(model, view)
 
 	rendered := plain(model.renderPlan(100))
-	assert.Contains(t, rendered, "review at end")
+	assert.Contains(t, rendered, "final review")
 	assert.Contains(t, rendered, "Final gate")
 	assert.Contains(t, rendered, "(review)")
 	assert.Contains(t, rendered, "opencode:top")

@@ -751,7 +751,7 @@ func TestImplementPrintOrchestrated(t *testing.T) {
 	assert.Contains(t, out, "worker claude:mid")
 	assert.Contains(t, out, "reviewer 1 claude:top")
 	assert.Contains(t, out, "roster 1")
-	assert.Contains(t, out, "Phase 1: Storage · worker claude:mid; review at end")
+	assert.Contains(t, out, "Phase 1: Storage · worker claude:mid; final review")
 	assert.Contains(t, out, "final gate · worker claude:mid; reviewers claude:top (from run)")
 	assert.Contains(t, out, "max rounds 2")
 	assert.Contains(t, out, "tasks 0/2")
@@ -788,8 +788,8 @@ func TestImplementPrintNoReviewersSaysNone(t *testing.T) {
 
 	out := h.mustRun("implement", "rate-limit-api", "--no-reviewers", "--print")
 
-	assert.Contains(t, out, "review none")
-	assert.NotContains(t, out, "review at end")
+	assert.Contains(t, out, "no review")
+	assert.NotContains(t, out, "final review")
 	assert.NotContains(t, out, "final gate")
 }
 
@@ -805,8 +805,8 @@ reviewers = []
 
 	out := h.mustRun("implement", "rate-limit-api", "--style", "orchestrated", "--print")
 
-	assert.Contains(t, out, "Phase 1: Storage · worker claude:mid; review none")
-	assert.NotContains(t, out, "review at end")
+	assert.Contains(t, out, "Phase 1: Storage · worker claude:mid; no review")
+	assert.NotContains(t, out, "final review")
 	assert.NotContains(t, out, "final gate")
 }
 
@@ -825,8 +825,8 @@ reviewers = ["claude:top"]
 
 	out := h.mustRun("implement", "rate-limit-api", "--style", "orchestrated", "--print")
 
-	assert.Contains(t, out, "Phase 1: Storage · worker claude:mid; review at end")
-	assert.NotContains(t, out, "review none",
+	assert.Contains(t, out, "Phase 1: Storage · worker claude:mid; final review")
+	assert.NotContains(t, out, "no review",
 		"the final gate still reviews, so the run has a reviewer")
 	assert.Contains(t, out, "final gate · worker claude:mid; reviewers claude:top")
 }
@@ -937,7 +937,7 @@ func TestStatusPrintsCadence(t *testing.T) {
 
 	out := h.mustRun("status", "rate-limit-api")
 
-	assert.Contains(t, out, "Phase 1: Storage · worker claude:mid; review at end")
+	assert.Contains(t, out, "Phase 1: Storage · worker claude:mid; final review")
 	assert.Contains(t, out, "final gate · worker claude:mid; reviewers claude:top (from run)")
 }
 
@@ -1074,14 +1074,14 @@ func TestImplementPrintEffortRoster(t *testing.T) {
 	assert.Contains(t, out, "worker claude@quick-worker", "the easy change picks the quick profile")
 	assert.Contains(t, out, "reviewer 1 claude@quick-reviewer")
 	assert.Contains(t, out, "Phase 1: Storage · easy · worker claude@quick-worker; "+
-		"review at end; from quick",
+		"final review; from quick",
 		"an unrated phase inherits the design rating")
 	assert.Contains(t, out, "Phase 2: API · hard · worker claude@careful-worker; "+
 		"reviewers claude@careful-reviewer; review per phase; from careful",
 		"a hard phase takes the hard profile")
-	assert.Contains(t, out, "Phase 3: Docs · med · worker claude@quick-worker; review at end\n",
+	assert.Contains(t, out, "Phase 3: Docs · med · worker claude@quick-worker; final review\n",
 		"an unmapped rating uses the run lineup")
-	assert.NotContains(t, out, "Phase 3: Docs · med · worker claude@quick-worker; review at end; from",
+	assert.NotContains(t, out, "Phase 3: Docs · med · worker claude@quick-worker; final review; from",
 		"an unmapped phase has no profile badge")
 }
 
@@ -1140,11 +1140,11 @@ func TestStatusShowsEffort(t *testing.T) {
 	out := h.mustRun("status", "rate-limit-api")
 	assert.Contains(t, out, "effort easy → profile quick")
 	assert.Contains(t, out,
-		"Phase 1: Storage · easy · worker claude@quick-worker; review at end; from quick")
+		"Phase 1: Storage · easy · worker claude@quick-worker; final review; from quick")
 	assert.Contains(t, out,
 		"Phase 2: API · hard · worker claude@careful-worker; "+
 			"reviewers claude@careful-reviewer; review per phase; from careful")
-	assert.Contains(t, out, "Phase 3: Docs · med · worker claude@quick-worker; review at end\n")
+	assert.Contains(t, out, "Phase 3: Docs · med · worker claude@quick-worker; final review\n")
 }
 
 func TestImplementStartPreviewOffersEffortRoster(t *testing.T) {
@@ -1193,7 +1193,7 @@ func TestImplementWorkerFlagOverridesEffortRoster(t *testing.T) {
 	out := h.mustRun("implement", "rate-limit-api", "--worker", "claude@override", "--print")
 
 	assert.Contains(t, out, "worker claude@override")
-	assert.Contains(t, out, "Phase 2: API · hard · worker claude@override; review at end\n",
+	assert.Contains(t, out, "Phase 2: API · hard · worker claude@override; final review\n",
 		"--worker fills every phase")
 	assert.NotContains(t, out, "from quick")
 	assert.NotContains(t, out, "from careful")
