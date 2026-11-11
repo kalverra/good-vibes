@@ -38,12 +38,12 @@ func TestReplayBuildsCommitsFromTrees(t *testing.T) {
 	files := gitOutput(t, dir, "ls-tree", "-r", "--name-only", "HEAD")
 	assert.ElementsMatch(t, []string{".gitignore", "base.txt", "one.txt", "two.txt"}, strings.Split(files, "\n"))
 
-	again, err := gitx.New(root).Replay("gv/x", base, []gitx.CommitPlan{
+	again, err := worktree.Replay("gv/x", base, []gitx.CommitPlan{
 		{Tree: first.Tree, Message: "Add one", Date: "2026-10-28T12:00:00Z"},
 		{Tree: second.Tree, Message: "Add two", Date: "2026-10-28T12:00:00Z"},
 	}, false)
 	require.NoError(t, err)
-	assert.Equal(t, head, again, "replay is idempotent for the same plans and signing")
+	assert.Equal(t, head, again, "worktree.Replay is idempotent for the same plans and signing")
 }
 
 func TestReplayGroupsTrees(t *testing.T) {
@@ -223,11 +223,9 @@ func TestDeleteMergedBranch(t *testing.T) {
 	assert.False(t, deleted)
 }
 
-// configureRepo pins the identity and signing settings our own git calls use,
-// so merges that create commits work the same on every machine.
+// configureRepo pins signing off, so merges that create commits work the same
+// on every machine. TestMain supplies the fixed identity.
 func configureRepo(t *testing.T, dir string) {
 	t.Helper()
-	git(t, dir, "config", "user.name", "Test")
-	git(t, dir, "config", "user.email", "test@example.com")
 	git(t, dir, "config", "commit.gpgsign", "false")
 }

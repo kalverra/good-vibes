@@ -9,6 +9,7 @@ import (
 	"slices"
 	"strconv"
 	"strings"
+	"sync"
 )
 
 // Worktree is one linked worktree and its branch.
@@ -17,6 +18,19 @@ type Worktree struct {
 	Branch string
 
 	repo *Repo
+	// local is one Repo rooted at Dir, reused so the facts a stage learns, such
+	// as whether the run folder can enter the index, survive to the next call.
+	local     *Repo
+	localOnce sync.Once
+}
+
+// localRepo returns the repo rooted at the worktree, creating it on first use.
+// Staging through one Repo keeps a git call's findings from being relearned.
+func (w *Worktree) localRepo() *Repo {
+	w.localOnce.Do(func() {
+		w.local = New(w.Dir)
+	})
+	return w.local
 }
 
 // EnsureWorktree returns a worktree at dir on branch, creating it or reusing
@@ -79,7 +93,7 @@ func (r *Repo) reuseWorktree(worktree *Worktree) (*Worktree, error) {
 	if !existing.IsRepo() {
 		return nil, fmt.Errorf("%s exists and is not a git worktree", worktree.Dir)
 	}
-	toplevel, err := existing.trimmed("rev-parse", "--show-toplevel")
+	toplevel, err := existing.Root()
 	if err != nil {
 		return nil, err
 	}
@@ -109,6 +123,11 @@ func (r *Repo) reuseWorktree(worktree *Worktree) (*Worktree, error) {
 			worktree.Branch,
 		)
 	}
+	// Keep the Repo the checks already used, so the facts it learned survive
+	// to the resumed worktree instead of being asked again.
+	worktree.localOnce.Do(func() {
+		worktree.local = existing
+	})
 	return worktree, nil
 }
 
@@ -288,7 +307,7 @@ func (w *Worktree) Snapshot(ref, message string) (Snapshot, error) {
 	if !strings.HasPrefix(ref, "refs/good-vibes/") {
 		return Snapshot{}, fmt.Errorf("snapshot ref %q must start with refs/good-vibes/", ref)
 	}
-	repo := New(w.Dir)
+	repo := w.localRepo()
 	if err := repo.StageAll(); err != nil {
 		return Snapshot{}, err
 	}
@@ -296,13 +315,9 @@ func (w *Worktree) Snapshot(ref, message string) (Snapshot, error) {
 	if err != nil {
 		return Snapshot{}, err
 	}
-	parent, err := repo.trimmed("rev-parse", "--verify", "HEAD")
-	if err != nil {
-		return Snapshot{}, fmt.Errorf("find snapshot parent: %w", err)
-	}
-	commit, err := repo.trimmed(
-		"commit-tree", tree, "-p", parent, "-m", message,
-	)
+	// commit-tree resolves the parent itself, so a snapshot needs no separate
+	// HEAD lookup.
+	commit, err := repo.trimmed("commit-tree", tree, "-p", "HEAD", "-m", message)
 	if err != nil {
 		return Snapshot{}, err
 	}
@@ -319,22 +334,74 @@ type Snapshot struct {
 	Tree   string
 }
 
+// runDir is the folder good-vibes keeps its own state in.
+const runDir = ".good-vibes"
+
 // StageAll stages every change, including untracked files, but never the run
 // folder. Staging is the only mutation snapshots and diffs make.
 func (r *Repo) StageAll() error {
-	if _, err := r.run("add", "-A", "--", "."); err != nil {
+	// Ask before staging: an ignored run folder that no commit tracks can only
+	// reach the index through git add -f, so a plain add never picks it up and
+	// the reset is not needed.
+	probe := r.runDirProbe()
+	args := []string{"add", "-A", "--", "."}
+	// The exclude keeps run state out of the add itself, so a failed reset
+	// cannot stage it. Git rejects an exclude pathspec that names an ignored
+	// path, and an ignored or tracked folder already holds run state, so only
+	// a folder neither rule nor HEAD knows can carry it.
+	if !probe.tracked && !probe.ignored {
+		args = append(args, ":(exclude)"+runDir)
+	}
+	if _, err := r.run(args...); err != nil {
 		return err
 	}
-	// Ignore rules usually keep .good-vibes out. Reset it anyway so a project
-	// that forgot its .gitignore never checkpoints run state.
-	_, _ = r.run("reset", "-q", "--", ".good-vibes")
+	if !probe.needsReset() {
+		return nil
+	}
+	// An unignored run folder, or one a commit tracks, can reach the index.
+	// Reset it so a project that forgot its .gitignore never checkpoints run
+	// state.
+	_, _ = r.run("reset", "-q", "--", runDir)
 	return nil
+}
+
+// runDirProbe is what Git says about the run folder: whether an ignore rule
+// matches it and whether HEAD tracks a file under it.
+type runDirProbe struct {
+	ignored bool
+	tracked bool
+}
+
+// needsReset reports whether the index could already hold run state, which is
+// when Git can reach the folder without a force-add.
+func (p runDirProbe) needsReset() bool {
+	return !p.ignored || p.tracked
+}
+
+// runDirProbe asks Git about the run folder once per Repo and remembers the
+// answer: the ignore rule and the tracked files stay put while the worktree is
+// alive. A probe that fails keeps the reset, which is the safe choice.
+func (r *Repo) runDirProbe() runDirProbe {
+	r.probeStage.Do(func() {
+		// A tracked folder can reach the index even when an ignore rule hides
+		// it, so its files decide first.
+		out, err := r.run("ls-tree", "-r", "--name-only", "HEAD", "--", runDir)
+		r.stageProbe.tracked = err != nil || strings.TrimSpace(string(out)) != ""
+		if r.stageProbe.tracked {
+			return
+		}
+		// The trailing slash makes check-ignore match a directory rule even
+		// before the folder exists.
+		_, ignored, err := r.runOptional("check-ignore", "-q", "--", runDir+"/")
+		r.stageProbe.ignored = err == nil && ignored
+	})
+	return r.stageProbe
 }
 
 // DiffSince returns the staged diff from base. An empty base compares against
 // HEAD, which shows only the worktree's uncommitted changes.
 func (w *Worktree) DiffSince(base string) (string, error) {
-	repo := New(w.Dir)
+	repo := w.localRepo()
 	if err := repo.StageAll(); err != nil {
 		return "", err
 	}
@@ -351,7 +418,7 @@ func (w *Worktree) DiffSince(base string) (string, error) {
 // DiffStatSince returns the staged diff stat from base. An empty base compares
 // against HEAD. A large final diff inlines this instead of the full diff.
 func (w *Worktree) DiffStatSince(base string) (string, error) {
-	repo := New(w.Dir)
+	repo := w.localRepo()
 	if err := repo.StageAll(); err != nil {
 		return "", err
 	}
@@ -367,7 +434,7 @@ func (w *Worktree) DiffStatSince(base string) (string, error) {
 
 // ChangedSince returns project-relative paths staged from base.
 func (w *Worktree) ChangedSince(base string) ([]string, error) {
-	repo := New(w.Dir)
+	repo := w.localRepo()
 	if err := repo.StageAll(); err != nil {
 		return nil, err
 	}
@@ -400,7 +467,7 @@ func (r *Repo) Head() (string, error) {
 
 // Head returns the commit the worktree branch points at.
 func (w *Worktree) Head() (string, error) {
-	return New(w.Dir).Head()
+	return w.localRepo().Head()
 }
 
 // FileAt returns one tracked file's contents at a revision. Landing uses it to
@@ -411,7 +478,7 @@ func (r *Repo) FileAt(rev, path string) ([]byte, error) {
 
 // Tree stages the worktree and returns its tree hash.
 func (w *Worktree) Tree() (string, error) {
-	repo := New(w.Dir)
+	repo := w.localRepo()
 	if err := repo.StageAll(); err != nil {
 		return "", err
 	}
@@ -421,15 +488,20 @@ func (w *Worktree) Tree() (string, error) {
 // ResetToTree restores the index and working tree to a tree without moving the
 // branch. It is how the loop undoes a reviewer's edits.
 func (w *Worktree) ResetToTree(tree string) error {
-	_, err := New(w.Dir).run("read-tree", "--reset", "-u", tree)
+	_, err := w.localRepo().run("read-tree", "--reset", "-u", tree)
 	return err
 }
 
 // ResetMixed moves the branch to a commit and keeps the working tree. It is how
 // the loop undoes a commit an agent made on its own.
 func (w *Worktree) ResetMixed(commit string) error {
-	_, err := New(w.Dir).run("reset", "--mixed", commit)
+	_, err := w.localRepo().run("reset", "--mixed", commit)
 	return err
+}
+
+// Replay replays plans on branch starting from base using the worktree's repo.
+func (w *Worktree) Replay(branch, base string, plans []CommitPlan, sign bool) (string, error) {
+	return w.localRepo().Replay(branch, base, plans, sign)
 }
 
 // CurrentBranch returns the checked-out branch name, or "" when detached.
@@ -494,14 +566,16 @@ func (r *Repo) refExists(ref string) (bool, error) {
 // gitCommonDir returns the absolute shared git folder, which identifies the
 // repository across linked worktrees.
 func (r *Repo) gitCommonDir() (string, error) {
-	value, err := r.trimmed("rev-parse", "--git-common-dir")
-	if err != nil {
-		return "", err
-	}
-	if !filepath.IsAbs(value) {
-		value = filepath.Join(r.Dir, value)
-	}
-	return filepath.Clean(value), nil
+	return r.commonDir.get(func() (string, error) {
+		value, err := r.trimmed("rev-parse", "--git-common-dir")
+		if err != nil {
+			return "", err
+		}
+		if !filepath.IsAbs(value) {
+			value = filepath.Join(r.Dir, value)
+		}
+		return filepath.Clean(value), nil
+	})
 }
 
 // trimmed runs git and returns its output without surrounding whitespace.

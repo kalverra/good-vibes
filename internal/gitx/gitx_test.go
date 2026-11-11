@@ -18,9 +18,8 @@ import (
 // git runs one command in dir, failing the test on error.
 func git(t *testing.T, dir string, args ...string) {
 	t.Helper()
-	base := []string{"-c", "user.name=Test", "-c", "user.email=test@example.com", "-c", "commit.gpgsign=false"}
 	//nolint:gosec // test helper with fixed arguments
-	cmd := exec.CommandContext(t.Context(), "git", append(base, args...)...)
+	cmd := exec.CommandContext(t.Context(), "git", args...)
 	cmd.Dir = dir
 	out, err := cmd.CombinedOutput()
 	require.NoError(t, err, "git %s: %s", strings.Join(args, " "), out)
@@ -41,12 +40,8 @@ func newRepo(t *testing.T) string {
 func commitAll(t *testing.T, dir, date, message string) {
 	t.Helper()
 	git(t, dir, "add", "-A")
-	base := []string{"-c", "user.name=Test", "-c", "user.email=test@example.com", "-c", "commit.gpgsign=false"}
 	//nolint:gosec // test helper with fixed arguments
-	cmd := exec.CommandContext(
-		t.Context(),
-		"git",
-		append(base, "commit", "-q", "-m", message)...)
+	cmd := exec.CommandContext(t.Context(), "git", "commit", "-q", "-m", message)
 	cmd.Dir = dir
 	cmd.Env = append(os.Environ(), "GIT_AUTHOR_DATE="+date, "GIT_COMMITTER_DATE="+date)
 	out, err := cmd.CombinedOutput()
@@ -62,6 +57,18 @@ func TestIsRepo(t *testing.T) {
 	t.Parallel()
 	assert.False(t, gitx.New(t.TempDir()).IsRepo())
 	assert.True(t, gitx.New(newRepo(t)).IsRepo())
+}
+
+// TestIsRepoRetriesUntilSuccess pins the memo rule: a failed lookup is not
+// remembered, so a Repo built before git init still notices the repo.
+func TestIsRepoRetriesUntilSuccess(t *testing.T) {
+	t.Parallel()
+	dir := t.TempDir()
+	repo := gitx.New(dir)
+	require.False(t, repo.IsRepo())
+
+	git(t, dir, "init", "-q")
+	assert.True(t, repo.IsRepo())
 }
 
 func TestFileAt(t *testing.T) {

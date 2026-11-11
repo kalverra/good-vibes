@@ -227,6 +227,9 @@ func TestRemoveMissingModIsNoop(t *testing.T) {
 }
 
 func TestCheckEmbeddedMod(t *testing.T) {
+	if os.Getenv("GOOD_VIBES_HERDR_CHECK") != "1" {
+		t.Skip("skipping the herdr-app mod check; the `mod` verify check runs it when the mod changes")
+	}
 	if _, err := exec.LookPath("herdr-app"); err != nil {
 		t.Skip("herdr-app is not on PATH")
 	}

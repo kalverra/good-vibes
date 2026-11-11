@@ -285,7 +285,7 @@ func TestImplementStartsWhenDependencyClosed(t *testing.T) {
 	h.mustRun("init")
 	h.designedChangeNamed("a")
 	h.designedChangeNamed("b", "--depends-on", "a")
-	h.git("init", "-q")
+	h.git("init", "-q", "-b", "main")
 	h.git("add", "-A")
 	h.git("commit", "-q", "-m", "base")
 	h.mustRun("done", "a", "--force")
@@ -631,7 +631,7 @@ func TestImplementResumeChecksMainTreeDependencies(t *testing.T) {
 	h.mustRun("init")
 	h.designedChangeNamed("a")
 	h.designedChangeNamed("b")
-	h.git("init", "-q")
+	h.git("init", "-q", "-b", "main")
 	h.git("add", "-A")
 	h.git("commit", "-q", "-m", "base")
 	fake := &fakeAdapter{err: errors.New("stop the first run")}
@@ -1090,7 +1090,7 @@ func TestImplementNoPickUsesEffortRoster(t *testing.T) {
 	h := newHarness(t)
 	h.mustRun("init")
 	h.effortChange()
-	h.git("init", "-q")
+	h.git("init", "-q", "-b", "main")
 	h.git("add", "-A")
 	h.git("commit", "-q", "-m", "base")
 	h.adapter = &fakeAdapter{err: errors.New("stop")}
@@ -1125,7 +1125,7 @@ func TestStatusShowsEffort(t *testing.T) {
 	h := newHarness(t)
 	h.mustRun("init")
 	h.effortChange()
-	h.git("init", "-q")
+	h.git("init", "-q", "-b", "main")
 	h.git("add", "-A")
 	h.git("commit", "-q", "-m", "base")
 	h.adapter = &fakeAdapter{err: errors.New("stop")}
@@ -1214,7 +1214,7 @@ worker = "claude@rating-worker"
 reviewers = ["claude@rating-reviewer"]
 max_rounds = 4
 `)))
-	h.git("init", "-q")
+	h.git("init", "-q", "-b", "main")
 	h.git("add", "-A")
 	h.git("commit", "-q", "-m", "base")
 	h.adapter = &fakeAdapter{err: errors.New("stop")}
@@ -1370,7 +1370,7 @@ func TestImplementResumeTeamsReachesOptions(t *testing.T) {
 	h := newHarness(t)
 	h.mustRun("init")
 	h.designedChange()
-	h.git("init", "-q")
+	h.git("init", "-q", "-b", "main")
 	h.git("add", "-A")
 	h.git("commit", "-q", "-m", "base")
 	run := stoppedRun(t, h, orchestrate.Roles{
@@ -1398,7 +1398,7 @@ func TestImplementResumePreviewFinalWorkerMatchesRun(t *testing.T) {
 	h := newHarness(t)
 	h.mustRun("init")
 	h.designedChange()
-	h.git("init", "-q")
+	h.git("init", "-q", "-b", "main")
 	h.git("add", "-A")
 	h.git("commit", "-q", "-m", "base")
 	h.adapter = &fakeAdapter{err: errors.New("stop")}
@@ -1453,7 +1453,7 @@ func TestImplementResumeNoPickUsesPreviewPlan(t *testing.T) {
 	h := newHarness(t)
 	h.mustRun("init")
 	h.designedChange()
-	h.git("init", "-q")
+	h.git("init", "-q", "-b", "main")
 	h.git("add", "-A")
 	h.git("commit", "-q", "-m", "base")
 	run := stoppedRun(t, h, orchestrate.Roles{
@@ -1534,7 +1534,7 @@ func TestImplementResumePreviewTeamsReachesOptions(t *testing.T) {
 	h := newHarness(t)
 	h.mustRun("init")
 	h.designedChange()
-	h.git("init", "-q")
+	h.git("init", "-q", "-b", "main")
 	h.git("add", "-A")
 	h.git("commit", "-q", "-m", "base")
 	roles := orchestrate.Roles{

@@ -56,7 +56,7 @@ func TestGuideUnknownStep(t *testing.T) {
 func TestGuideRepoOverride(t *testing.T) {
 	t.Parallel()
 	h := newHarness(t)
-	h.git("init", "-q")
+	h.git("init", "-q", "-b", "main")
 	require.NoError(t, fsx.WriteFile(h.path(".agents/skills/propose/SKILL.md"), []byte("# Our propose\n")))
 
 	out := h.mustRun("guide", "propose")
@@ -71,7 +71,7 @@ func TestGuideRepoOverride(t *testing.T) {
 func TestGuideBareRepoHasNoNote(t *testing.T) {
 	t.Parallel()
 	h := newHarness(t)
-	h.git("init", "-q")
+	h.git("init", "-q", "-b", "main")
 
 	out := h.mustRun("guide", "propose")
 

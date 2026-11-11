@@ -141,7 +141,7 @@ func (r *runner) materialize() error {
 		return err
 	}
 	sign := mode == config.CommitSign
-	head, err := gitx.New(r.worktree.Dir).Replay(r.run.Branch, r.run.Base, plans, sign)
+	head, err := r.worktree.Replay(r.run.Branch, r.run.Base, plans, sign)
 	if err != nil {
 		return fmt.Errorf("write commit: %w", err)
 	}

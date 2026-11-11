@@ -26,7 +26,7 @@ func codeChangeRun(t *testing.T, h *harness) *orchestrate.Run {
 	t.Helper()
 	h.mustRun("init")
 	require.NoError(t, fsx.WriteFile(h.path("code.txt"), []byte("one\ntwo\nthree\nfour\nfive\n")))
-	h.git("init", "-q")
+	h.git("init", "-q", "-b", "main")
 	h.git("add", "-A")
 	h.git("commit", "-q", "-m", "base")
 	base := gitIn(t, h.dir, "rev-parse", "HEAD")

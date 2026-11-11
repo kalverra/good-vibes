@@ -1113,7 +1113,7 @@ func TestCheckFailsOnChangedDoc(t *testing.T) {
 	h := newHarness(t)
 	h.mustRun("init")
 	require.NoError(t, fsx.WriteFile(h.path("docs/concepts/bad.md"), []byte(cliDoc)))
-	h.git("init", "-q")
+	h.git("init", "-q", "-b", "main")
 	h.git("add", "-A")
 	h.git("commit", "-q", "-m", "base")
 
@@ -1134,9 +1134,8 @@ type: concept
 // git runs a git command in the harness project.
 func (h *harness) git(args ...string) {
 	h.t.Helper()
-	base := []string{"-c", "user.name=Test", "-c", "user.email=test@example.com", "-c", "commit.gpgsign=false"}
 	//nolint:gosec // test helper with fixed arguments
-	cmd := exec.CommandContext(h.t.Context(), "git", append(base, args...)...)
+	cmd := exec.CommandContext(h.t.Context(), "git", args...)
 	cmd.Dir = h.dir
 	out, err := cmd.CombinedOutput()
 	require.NoError(h.t, err, "git %s: %s", strings.Join(args, " "), out)
@@ -1349,7 +1348,7 @@ func TestDocsIndexInWorktreeUsesMainName(t *testing.T) {
 	h := newHarness(t)
 	h.mustRun("init")
 	require.NoError(t, fsx.WriteFile(h.path("docs/concepts/flow.md"), []byte(cliDoc)))
-	h.git("init", "-q")
+	h.git("init", "-q", "-b", "main")
 	h.git("add", "-A")
 	h.git("commit", "-q", "-m", "base")
 

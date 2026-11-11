@@ -250,7 +250,9 @@ func (r *Repo) HashObject(path string) (string, error) {
 
 // Root returns the repository's working tree root.
 func (r *Repo) Root() (string, error) {
-	return r.trimmed("rev-parse", "--show-toplevel")
+	return r.root.get(func() (string, error) {
+		return r.trimmed("rev-parse", "--show-toplevel")
+	})
 }
 
 // BlobAt returns the blob hash of path at rev. ok is false when the revision

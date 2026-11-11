@@ -46,7 +46,7 @@ Limits can be too tight.
 func TestNoInitLoop(t *testing.T) {
 	t.Parallel()
 	h := newHarness(t)
-	h.git("init", "-q")
+	h.git("init", "-q", "-b", "main")
 
 	out := h.mustRun("propose", "rate-limit-api")
 	assert.Contains(t, out, "created changes/rate-limit-api/proposal.md")

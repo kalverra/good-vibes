@@ -32,6 +32,11 @@ quick = "go test ./path/to/pkg/"
 paths = ["**/*.go", "go.mod", "go.sum", "**/testdata/**"]
 
 [[implement.verify.checks]]
+name = "mod"
+run = "GOOD_VIBES_HERDR_CHECK=1 go test -count=1 -run '^TestCheckEmbeddedMod$' ./internal/herdr/"
+paths = ["internal/herdr/mod/**", "internal/herdr/install.go"]
+
+[[implement.verify.checks]]
 name = "docs"
 run = "good-vibes docs lint"
 paths = ["docs/**/*.md", "changes/**/*.md", "good-vibes.toml"]

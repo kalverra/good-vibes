@@ -9,15 +9,57 @@ import (
 	"os"
 	"os/exec"
 	"strings"
+	"sync"
+	"sync/atomic"
 	"time"
 )
 
 // timeout bounds one git call so a stuck git cannot hang a command.
 const timeout = 30 * time.Second
 
+// memo caches one successful lookup. A failed lookup is not remembered, so a
+// Repo created before its directory joins a work tree can still notice.
+type memo[T any] struct {
+	mu    sync.Mutex
+	value T
+	ok    bool
+}
+
+// get returns the cached value, or runs lookup and remembers a success.
+func (m *memo[T]) get(lookup func() (T, error)) (T, error) {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	if m.ok {
+		return m.value, nil
+	}
+	value, err := lookup()
+	if err != nil {
+		return value, err
+	}
+	m.value, m.ok = value, true
+	return value, nil
+}
+
 // Repo is a project directory inside a git work tree.
 type Repo struct {
 	Dir string
+
+	// calls counts the git processes this Repo has started. Tests read it to
+	// pin a budget per operation.
+	calls atomic.Int64
+
+	// probeStage and stageProbe remember what StageAll learned about the run
+	// folder. Git answers once per Repo, because the answer holds as long as
+	// the worktree does.
+	probeStage sync.Once
+	stageProbe runDirProbe
+
+	// The shape of the work tree is fixed while the worktree lives, so each
+	// lookup runs once and its success is remembered.
+	isRepo    memo[bool]
+	root      memo[string]
+	commonDir memo[string]
+	prefix    memo[string]
 }
 
 // New returns a repo rooted at dir.
@@ -27,8 +69,11 @@ func New(dir string) *Repo {
 
 // IsRepo reports whether dir is inside a git work tree.
 func (r *Repo) IsRepo() bool {
-	_, err := r.run("rev-parse", "--is-inside-work-tree")
-	return err == nil
+	ok, _ := r.isRepo.get(func() (bool, error) {
+		_, err := r.run("rev-parse", "--is-inside-work-tree")
+		return err == nil, err
+	})
+	return ok
 }
 
 // ChangedFiles returns project-relative slash paths with staged, unstaged, or
@@ -113,11 +158,13 @@ func (r *Repo) IsAncestor(commit, other string) (bool, error) {
 // projectPrefix returns the project path relative to the work tree root, in
 // slash form, or "" when they are the same directory.
 func (r *Repo) projectPrefix() (string, error) {
-	out, err := r.run("rev-parse", "--show-prefix")
-	if err != nil {
-		return "", err
-	}
-	return strings.TrimSuffix(strings.TrimSpace(string(out)), "/"), nil
+	return r.prefix.get(func() (string, error) {
+		out, err := r.run("rev-parse", "--show-prefix")
+		if err != nil {
+			return "", err
+		}
+		return strings.TrimSuffix(strings.TrimSpace(string(out)), "/"), nil
+	})
 }
 
 // trimPrefix drops the project prefix from a repo-relative path, reporting
@@ -138,6 +185,7 @@ func (r *Repo) run(args ...string) ([]byte, error) {
 // runEnv executes git with extra environment entries, which is how replay
 // pins commit dates.
 func (r *Repo) runEnv(extra []string, args ...string) ([]byte, error) {
+	r.calls.Add(1)
 	ctx, cancel := context.WithTimeout(context.Background(), timeout)
 	defer cancel()
 	cmd := exec.CommandContext(ctx, "git", args...) //nolint:gosec // arguments are fixed subcommands, not shell input
@@ -163,6 +211,7 @@ func (r *Repo) runEnv(extra []string, args ...string) ([]byte, error) {
 // runOptional runs git and reports a non-zero exit as "not found" rather than
 // an error. It is for queries such as `rev-parse --verify --quiet`.
 func (r *Repo) runOptional(args ...string) ([]byte, bool, error) {
+	r.calls.Add(1)
 	ctx, cancel := context.WithTimeout(context.Background(), timeout)
 	defer cancel()
 	cmd := exec.CommandContext(ctx, "git", args...) //nolint:gosec // arguments are fixed subcommands, not shell input

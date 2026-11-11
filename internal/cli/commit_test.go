@@ -21,7 +21,7 @@ func checkpointedRun(t *testing.T, h *harness) (base string, run *orchestrate.Ru
 	t.Helper()
 	h.mustRun("init")
 	require.NoError(t, fsx.WriteFile(h.path("base.txt"), []byte("base\n")))
-	h.git("init", "-q")
+	h.git("init", "-q", "-b", "main")
 	h.git("add", "-A")
 	h.git("commit", "-q", "-m", "base")
 	base = gitIn(t, h.dir, "rev-parse", "HEAD")
@@ -118,7 +118,7 @@ func finishedWorktreeRun(t *testing.T, h *harness) (base string, run *orchestrat
 		h.path("changes", "rate-limit-api", "design.md"),
 		[]byte(landingDesign),
 	))
-	h.git("init", "-q")
+	h.git("init", "-q", "-b", "main")
 	h.git("add", "-A")
 	h.git("commit", "-q", "-m", "base")
 	base = gitIn(t, h.dir, "rev-parse", "HEAD")
@@ -167,7 +167,7 @@ func untrackedChangeRun(t *testing.T, h *harness) *orchestrate.Run {
 	t.Helper()
 	h.mustRun("init")
 	require.NoError(t, fsx.WriteFile(h.path("base.txt"), []byte("base\n")))
-	h.git("init", "-q")
+	h.git("init", "-q", "-b", "main")
 	h.git("add", "-A")
 	h.git("commit", "-q", "-m", "base")
 	base := gitIn(t, h.dir, "rev-parse", "HEAD")
@@ -514,7 +514,7 @@ func TestCommitNeedsCheckpoints(t *testing.T) {
 	assert.Contains(t, err.Error(), "has no run")
 
 	require.NoError(t, fsx.WriteFile(h.path("base.txt"), []byte("base\n")))
-	h.git("init", "-q")
+	h.git("init", "-q", "-b", "main")
 	h.git("add", "-A")
 	h.git("commit", "-q", "-m", "base")
 	store := orchestrate.NewStore(h.dir)
@@ -543,9 +543,8 @@ func TestCommitWithoutWorktree(t *testing.T) {
 // gitIn runs git in dir and returns trimmed stdout.
 func gitIn(t *testing.T, dir string, args ...string) string {
 	t.Helper()
-	base := []string{"-c", "user.name=Test", "-c", "user.email=test@example.com", "-c", "commit.gpgsign=false"}
 	//nolint:gosec // test helper with fixed arguments
-	cmd := exec.CommandContext(t.Context(), "git", append(base, args...)...)
+	cmd := exec.CommandContext(t.Context(), "git", args...)
 	cmd.Dir = dir
 	out, err := cmd.Output()
 	require.NoError(t, err, "git %s", strings.Join(args, " "))

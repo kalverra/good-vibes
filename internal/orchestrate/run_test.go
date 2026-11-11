@@ -326,6 +326,7 @@ Add per-key limits and ensure fair sharing.
 Add per-key limits.
 `)))
 	require.NoError(t, fsx.WriteFile(filepath.Join(dir, "changes", runSlug, "design.md"), []byte(design)))
+	require.NoError(t, fsx.WriteFile(filepath.Join(dir, ".gitignore"), []byte(".good-vibes/\n")))
 	gitRun(t, dir, "init", "-q")
 	gitRun(t, dir, "add", "-A")
 	gitRun(t, dir, "commit", "-q", "-m", "base")
@@ -3314,23 +3315,22 @@ func TestRunParallelGroupIntegrationStopsOnRepeatedVerifyFailure(t *testing.T) {
 	assert.Equal(t, 3, run.Group.Repeats)
 }
 
-// gitRun runs git in dir with fixed identity.
+// gitRun runs git in dir. TestMain supplies the fixed identity.
 func gitRun(t *testing.T, dir string, args ...string) {
 	t.Helper()
-	base := []string{"-c", "user.name=Test", "-c", "user.email=test@example.com", "-c", "commit.gpgsign=false"}
 	//nolint:gosec // test helper with fixed arguments
-	cmd := exec.CommandContext(t.Context(), "git", append(base, args...)...)
+	cmd := exec.CommandContext(t.Context(), "git", args...)
 	cmd.Dir = dir
 	out, err := cmd.CombinedOutput()
 	require.NoError(t, err, "git %s: %s", strings.Join(args, " "), out)
 }
 
-// gitOutput runs git and returns trimmed output.
+// gitOutput runs git and returns trimmed output. TestMain supplies the fixed
+// identity.
 func gitOutput(t *testing.T, dir string, args ...string) string {
 	t.Helper()
-	base := []string{"-c", "user.name=Test", "-c", "user.email=test@example.com", "-c", "commit.gpgsign=false"}
 	//nolint:gosec // test helper with fixed arguments
-	cmd := exec.CommandContext(t.Context(), "git", append(base, args...)...)
+	cmd := exec.CommandContext(t.Context(), "git", args...)
 	cmd.Dir = dir
 	out, err := cmd.Output()
 	require.NoError(t, err, "git %s", strings.Join(args, " "))

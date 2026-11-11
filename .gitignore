@@ -23,4 +23,5 @@ good-vibes.local.toml
 
 # Herdr app type files written by `herdr-app check`
 /internal/herdr/mod/gpui-kit.d.ts
+/internal/herdr/mod/herdr.d.ts
 /internal/herdr/mod/jsconfig.json
