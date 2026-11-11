@@ -363,7 +363,7 @@ must agree from one record)
 
 ### Phase 3: Drop the board and follow the wall in the panel
 
-- [ ] Remove `board.js`, `boards.js`, the Board view and button, and clear `good-vibes.boards`; render a leftover board
+- [x] Remove `board.js`, `boards.js`, the Board view and button, and clear `good-vibes.boards`; render a leftover board
   pane as a notice with Close. Add `run.wall` to the feed. Make `syncSpaces` claim and rename the wall space instead of
   opening one, and the Worktree button select it. Change the plain-run pointer line. Test the feed field and pass
   `herdr-app check`.

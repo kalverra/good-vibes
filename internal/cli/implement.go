@@ -1112,7 +1112,7 @@ func (c *command) writePanelPointer(ui string) {
 		return
 	}
 	if showsPanelPointer(ui, target, state) {
-		writef(c.app.Stdout, "Run board and details are in the good-vibes panel.\n")
+		writef(c.app.Stdout, "Agents and checks are in the run's worktree space.\n")
 	}
 }
 

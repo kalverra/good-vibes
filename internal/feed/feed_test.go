@@ -126,6 +126,29 @@ func TestBuildEffort(t *testing.T) {
 	}
 }
 
+func TestBuildRunWall(t *testing.T) {
+	t.Parallel()
+	root, cfg := fixture(t)
+
+	document, err := feed.Build(cfg, root, "running-change")
+	require.NoError(t, err)
+	require.Len(t, document.Changes, 1)
+	run := document.Changes[0].Run
+	require.NotNil(t, run)
+	require.NotNil(t, run.Wall)
+	assert.Equal(t, feed.Wall{
+		Space:    "gv-aaaa11112222",
+		Tab:      "gv-aaaa11112222-w",
+		Terminal: "t17",
+	}, *run.Wall)
+
+	done, err := feed.Build(cfg, root, "done-change")
+	require.NoError(t, err)
+	require.Len(t, done.Changes, 1)
+	require.NotNil(t, done.Changes[0].Run)
+	assert.Nil(t, done.Changes[0].Run.Wall, "a run outside the app has no wall")
+}
+
 func TestBuildPhaseActivity(t *testing.T) {
 	t.Parallel()
 	root, cfg := fixture(t)

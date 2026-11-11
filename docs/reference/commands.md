@@ -194,6 +194,7 @@ read carries an `error` string and does not fail the command. Paths are absolute
       "usage": {"duration_seconds": 955, "cost_usd": 0.42, "has_cost": true,
                 "input_tokens": 400000, "output_tokens": 30000, "cache_read_tokens": 150000},
       "worktree": "/abs/worktree", "branch": "gv/herdr-panel", "terminal": "t16",
+      "wall": {"space": "gv-1a2b3c4d5e6f", "tab": "gv-1a2b3c4d5e6f-w", "terminal": "t17"},
       "resume": "good-vibes implement herdr-panel --run 20261102-150405-herdr-panel",
       "roles": [{"role": "worker", "harness": "claude", "model": "sonnet", "team": "p1",
                  "usage": {"duration_seconds": 720, "cost_usd": 0.3, "has_cost": true,
@@ -226,8 +227,10 @@ read carries an `error` string and does not fail the command. Paths are absolute
 }
 ```
 
-A run's `review` is null until a reviewer writes a verdict, and `terminal` is null outside the Herdr desktop app. Run
-spend lives in `usage.cost_usd` as one live total, covering checkpointed work and open in-flight turns.
+A run's `review` is null until a reviewer writes a verdict, and `terminal` is null outside the Herdr desktop app.
+`wall` holds the Herdr space, tab, and watch terminal that show the run's agents, or is null outside the app and when
+the wall could not be opened. Run spend lives in `usage.cost_usd` as one live total, covering checkpointed work and open
+in-flight turns.
 
 Each phase carries `state`: `done`, `active`, or `queued`. The binary decides that state and the folding, so every
 reader shows the same phase marks. `segments` groups adjacent phases in one state: `done` and `queued` runs become one
@@ -241,7 +244,7 @@ carries its `lane`, `round`, and `blocked` when its pending role waits on a pers
 `phase-fix`, `handoff`, `handoff-review`, or `integrate`), its `state` (`working` or `review`), `round`, and `blocked`.
 The binary decides both from the run's saved step, so a finished run marks no task. The final gate carries its `state`
 too: `queued`, `working`, `review`, or `done`. A run also carries `project`, the absolute project folder that owns it,
-so a board can read that project whatever space is active.
+so a panel can read that project whatever space is active.
 
 `usage` is always present on the run. On a phase, lane, or role it is omitted when every field is zero. It carries
 `duration_seconds` of active time, `cost_usd`, `has_cost`, and `input_tokens`, `output_tokens`, and `cache_read_tokens`.

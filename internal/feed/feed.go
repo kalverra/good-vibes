@@ -187,6 +187,9 @@ type Run struct {
 	// Terminal is the Herdr desktop app terminal the run last reported from,
 	// or null outside the app.
 	Terminal *string `json:"terminal"`
+	// Wall is the Herdr space and tab that holds the run's agents, or null
+	// outside the app and when the wall could not be opened.
+	Wall *Wall `json:"wall"`
 	// Resume is the exact command that continues the run.
 	Resume string `json:"resume"`
 	// Roles is one entry per agent slot. Role is always the base role; Team is
@@ -213,6 +216,13 @@ type FinalGate struct {
 	Review        *Review `json:"review"`
 	// Checks are the final verify's rows.
 	Checks []Check `json:"checks"`
+}
+
+// Wall is the Herdr space, tab, and watch terminal that make up a run's wall.
+type Wall struct {
+	Space    string `json:"space"`
+	Tab      string `json:"tab"`
+	Terminal string `json:"terminal"`
 }
 
 // Check is one verify check's row. Log is the absolute path of the verify log
@@ -536,6 +546,13 @@ func buildRun(cfg config.Config, project, slug string, view *runview.View) *Run 
 	if run.Terminal != "" {
 		terminal := run.Terminal
 		entry.Terminal = &terminal
+	}
+	if run.Wall != nil {
+		entry.Wall = &Wall{
+			Space:    run.Wall.Space,
+			Tab:      run.Wall.Tab,
+			Terminal: run.Wall.Terminal,
+		}
 	}
 	entry.Review = reviewFromView(view.Review)
 	entry.Final = finalGateFromView(cfg, view.Final)

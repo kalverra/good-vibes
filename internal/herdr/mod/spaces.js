@@ -1,21 +1,20 @@
-// Worktree spaces: a running run's worktree opens as its own space, nested
-// under the repo, so Herdr shows the run's branch, diff, and files. The panel
-// opens one space per run id, records what it opened in shared state, and
-// closes only those spaces once good-vibes removes the worktree. Lane
-// worktrees open from the Worktree button on their phase row, not
-// automatically.
+// Worktree spaces: a running run's wall is its worktree space, nested under
+// the repo, so Herdr shows the run's branch, diff, and files. The binary opens
+// the wall; the panel claims it in shared state and closes it once good-vibes
+// removes the worktree. Lane worktrees open from the Worktree button on their
+// phase row, not automatically.
 import { div } from "gpui-kit";
 import { h_flex } from "gpui-base";
 import { exec, panes, run, setShared, shared, spaces, theme } from "herdr";
 
-// WORKTREE_SPACES is the shared record of the spaces this mod opened. Keys are
-// a run id for its worktree, or `<run id>/<team>` for a lane. Each value holds
+// WORKTREE_SPACES is the shared record of the spaces this mod follows. Keys
+// are a run id for its wall, or `<run id>/<team>` for a lane. Each value holds
 // the folder and, once Herdr reports it, the space id. Recording before
-// `space.new` keeps two copies of the mod from opening the same space, and
-// keeping the record after a person closes the space keeps it closed.
+// `space.new` keeps two copies of the mod from opening the same lane space,
+// and keeping the record after a person closes the space keeps it closed.
 const WORKTREE_SPACES = "good-vibes.worktree-spaces";
 
-// CHECK_MS is how often a folder behind a live mod-opened space is checked. A
+// CHECK_MS is how often a folder behind a live followed space is checked. A
 // space outlives the worktree when good-vibes removes it, so the mod looks for
 // that and closes the space.
 const CHECK_MS = 5000;
@@ -122,9 +121,9 @@ async function folderGone(folder) {
   }
 }
 
-// checkGone closes the spaces this mod opened whose worktree has gone. A space
-// the person already closed has nothing to do; its record stays so the run's
-// space does not open again.
+// checkGone closes the spaces this mod follows whose worktree has gone. A
+// space the person already closed has nothing to do; its record stays so a
+// lane space does not open again.
 function checkGone(all) {
   const now = Date.now();
   for (const [key, entry] of Object.entries(records())) {
@@ -140,8 +139,8 @@ function checkGone(all) {
         const opened = current[key];
         if (!opened) return;
         if (opened.space) run("space.close", { id: opened.space, confirmed: true });
-        // Keep the record so the run's space does not open again, but forget
-        // the closed space.
+        // Keep the record so the space does not open again, but forget the
+        // closed space.
         current[key] = { folder: opened.folder, space: null, closed: true };
         save(current);
         checkedAt.delete(entry.folder);
@@ -153,8 +152,16 @@ function checkGone(all) {
   }
 }
 
-// syncSpaces opens a running run's worktree once and closes mod-opened spaces
-// whose worktree is gone. It runs on every panel render.
+// wallSpace returns the run's live wall space, or null when the wall is gone.
+function wallSpace(entry, all = spaces() ?? []) {
+  const id = entry?.wall?.space;
+  if (!id) return null;
+  return all.find((space) => space.id === id) ?? null;
+}
+
+// syncSpaces claims a running run's wall space and closes claimed spaces whose
+// worktree is gone. It runs on every panel render. The binary opens the wall;
+// the panel never opens a space for a run.
 export function syncSpaces(feed) {
   if (!feed) return;
   const all = spaces() ?? [];
@@ -166,14 +173,21 @@ export function syncSpaces(feed) {
     if (!entry) continue;
     if (change.slug) slugs.set(entry.id, change.slug);
     if (entry.status !== "running" || !entry.worktree) continue;
-    if (next[entry.id]) continue;
-    if (spaceAt(entry.worktree)) continue;
-    next[entry.id] = { folder: entry.worktree, space: null };
-    // Record before asking Herdr, so a second copy of the panel sees the run
-    // as taken and does not open its own space.
-    save(next);
-    changed = false;
-    run("space.new", { name: `gv ${change.slug ?? entry.id}`, folder: entry.worktree });
+    const wall = wallSpace(entry, all);
+    if (!wall) continue;
+    const recorded = next[entry.id];
+    if (!recorded || recorded.space !== wall.id || !recorded.claimed || recorded.closed) {
+      next[entry.id] = {
+        folder: entry.worktree,
+        space: wall.id,
+        claimed: true,
+        closed: false,
+      };
+      changed = true;
+    }
+    if (!wall.named) {
+      run("space.rename", { id: wall.id, name: `gv ${change.slug ?? entry.id}` });
+    }
   }
 
   if (changed) save(next);
@@ -192,8 +206,10 @@ function openWorktree(folder, key, name) {
   run("space.new", { name, folder });
 }
 
-// worktreeButton returns the run's main worktree control. Lane worktrees live
-// on their own phase rows through laneWorktreeButton.
+// worktreeButton returns the run's main worktree control. It selects the live
+// wall when there is one, so the person lands among the run's agents; a run
+// with no wall keeps today's behavior. Lane worktrees live on their own phase
+// rows through laneWorktreeButton.
 export function worktreeButton(entry) {
   if (!entry?.worktree) return null;
   const t = theme();
@@ -202,7 +218,16 @@ export function worktreeButton(entry) {
     .id("good-vibes-worktree")
     .flex_none()
     .items_center()
-    .child(button(t, "Worktree", () => openWorktree(entry.worktree, entry.id, `gv ${slug}`)));
+    .child(
+      button(t, "Worktree", () => {
+        const wall = wallSpace(entry);
+        if (wall) {
+          run("space.select", { id: wall.id });
+          return;
+        }
+        openWorktree(entry.worktree, entry.id, `gv ${slug}`);
+      }),
+    );
 }
 
 // laneWorktreeButton returns one lane's worktree control. A landed lane has no

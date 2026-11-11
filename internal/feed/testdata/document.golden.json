@@ -257,6 +257,7 @@
           "cache_read_tokens": 1200
         },
         "terminal": null,
+        "wall": null,
         "resume": "good-vibes implement done-change --run 20261102-110000-done-change",
         "roles": [
           {
@@ -619,6 +620,11 @@
           "cache_read_tokens": 550
         },
         "terminal": "t16",
+        "wall": {
+          "space": "gv-aaaa11112222",
+          "tab": "gv-aaaa11112222-w",
+          "terminal": "t17"
+        },
         "resume": "good-vibes implement running-change --run 20261102-100000-running-change",
         "roles": [
           {
@@ -969,6 +975,7 @@
           "cache_read_tokens": 0
         },
         "terminal": "t20",
+        "wall": null,
         "resume": "good-vibes implement stopped-change --run 20261102-090000-stopped-change",
         "roles": [
           {

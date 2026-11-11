@@ -356,7 +356,7 @@ func TestImplementPlainRunInsideAppPointsAtPanel(t *testing.T) {
 	err := h.run("implement", "rate-limit-api", "--style", "orchestrated", "--no-pick", "--ui", "plain")
 
 	require.Error(t, err, "the temp project is not a git repository")
-	assert.Contains(t, h.out.String(), "Run board and details are in the good-vibes panel.")
+	assert.Contains(t, h.out.String(), "Agents and checks are in the run's worktree space.")
 }
 
 func TestImplementPlainRunOutsideAppOmitsPanelPointer(t *testing.T) {
@@ -369,5 +369,5 @@ func TestImplementPlainRunOutsideAppOmitsPanelPointer(t *testing.T) {
 	err := h.run("implement", "rate-limit-api", "--style", "orchestrated", "--no-pick", "--ui", "plain")
 
 	require.Error(t, err, "the temp project is not a git repository")
-	assert.NotContains(t, h.out.String(), "Run board and details are in the good-vibes panel.")
+	assert.NotContains(t, h.out.String(), "Agents and checks are in the run's worktree space.")
 }

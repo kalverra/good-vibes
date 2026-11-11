@@ -386,9 +386,9 @@ when you accept the risk.
 ### Layout and logs
 
 In the desktop app with the panel set up, `implement` uses plain output: a short log of phase, task, verify, and review
-lines, and the line `Run board and details are in the good-vibes panel.` Two live views of one run compete for space,
-and the panel and its board show the run better. The start screen still runs, because choosing agents is a decision made
-before the run starts. Force the full dashboard with `--ui dashboard`.
+lines, and the line `Agents and checks are in the run's worktree space.` The wall's watch pane already draws the run,
+so the terminal keeps the short log. The start screen still runs, because choosing agents is a decision made before the
+run starts. Force the full dashboard with `--ui dashboard`.
 
 In the multiplexer, panes split in the configured direction. A profile with a worker and three reviewers makes small
 panes; rearrange them as you like, or use `herdr_split = "down"` to stack them instead.

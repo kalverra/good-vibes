@@ -21,7 +21,6 @@ import {
   runButton,
 } from "./actions.js";
 import { laneWorktreeButton, worktreeButton } from "./spaces.js";
-import { boardButton } from "./board.js";
 
 const REFRESH_MS = 15000;
 
@@ -225,8 +224,6 @@ export default class Panel extends View {
   /** The change title, identity, actions, and segmented phase progress. */
   changeHeader(t, change, run, done, total) {
     const actions = changeDocumentButtons(t, change);
-    const board = boardButton(t, change);
-    if (board) actions.push(board);
     const start = runButton(t, change, run);
     if (start) actions.push(start);
     const resume = resumeButton(change, run);

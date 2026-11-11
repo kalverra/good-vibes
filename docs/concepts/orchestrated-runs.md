@@ -471,7 +471,7 @@ and `final-worker` or `final-reviewer` at the final gate.
 - `plain` streams runner lines and the worker's harness output.
 
 With the panel set up, a plain run in the desktop app is a short log of phase, task, verify, and review lines plus the
-line `Run board and details are in the good-vibes panel.` When running on a terminal, `auto` shows the full live
+line `Agents and checks are in the run's worktree space.` When running on a terminal, `auto` shows the full live
 dashboard.
 
 `--ui` overrides the setting for one run. The dashboard has two layouts. Overview Mode is the default. Its top line is a

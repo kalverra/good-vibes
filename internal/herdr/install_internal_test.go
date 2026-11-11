@@ -23,7 +23,7 @@ func TestInstallWritesMainLast(t *testing.T) {
 	assert.Equal(
 		t,
 		[]string{
-			"actions.js", "board.js", "boards.js", "document.js", "feed.js", "icon.svg",
+			"actions.js", "document.js", "feed.js", "icon.svg",
 			"mod.json", "panel.js", "spaces.js", mainFile, recordFile,
 		},
 		wrote,
@@ -32,7 +32,7 @@ func TestInstallWritesMainLast(t *testing.T) {
 	require.NoError(t, err)
 	require.True(t, ok)
 	assert.Equal(t, "0.1.0", record.Version)
-	assert.Len(t, record.Files, 10)
+	assert.Len(t, record.Files, 8)
 }
 
 func TestPinBinaryUsesAbsolutePath(t *testing.T) {

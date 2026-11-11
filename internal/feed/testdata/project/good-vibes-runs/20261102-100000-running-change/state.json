@@ -83,6 +83,11 @@
   ],
   "sessions": {},
   "terminal": "t16",
+  "wall": {
+    "space": "gv-aaaa11112222",
+    "tab": "gv-aaaa11112222-w",
+    "terminal": "t17"
+  },
   "group": {
     "name": "surfaces",
     "base": "aaaa1111",

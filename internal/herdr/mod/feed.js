@@ -1,6 +1,6 @@
-// Finds the good-vibes project for the active space, or a pinned one, and
-// reads its machine-readable status feed. The panel draws what this returns;
-// the run files stay the binary's business.
+// Finds the good-vibes project for the active space and reads its
+// machine-readable status feed. The panel draws what this returns; the run
+// files stay the binary's business.
 import { exec, focused, panes, spaces, watchFolder } from "herdr";
 
 // FEED_VERSION is the `status --json` schema this panel knows.
@@ -86,10 +86,7 @@ async function readProject(project) {
 }
 
 export class Feed {
-  /** project pins the feed to one project, or null to follow the active space. */
-  constructor(project = null) {
-    // A board pins its project, so it reads the same feed in any space.
-    this.pinned = project ? String(project) : null;
+  constructor() {
     this.documents = [];
     this.project = null;
     this.error = null;
@@ -112,9 +109,9 @@ export class Feed {
     this.refresh(cx);
   }
 
-  /** The project this feed follows: the pinned one, else the active space's. */
+  /** The project this feed follows: the active space's. */
   folder() {
-    return this.pinned ?? projectFolder();
+    return projectFolder();
   }
 
   /** Reads the feed's project. Calls made while one is running queue one more. */
