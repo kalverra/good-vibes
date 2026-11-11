@@ -242,8 +242,9 @@ Readers:
   The plain log prints `verify: <check line>` with each verify result.
 - **Panel.** One pill per check, with glyph, name, and duration, toned done, working, blocked, or muted. Pills replace
   the sequential strip's `verify` pill (the `verify n/m` failure count stays), each lane card's verify pill, and sit on
-  the Final gate card. A failed pill opens its log in the Document view, which gains a `plain` prop that draws the text
-  in a code block instead of as markdown.
+  the Final gate card. A lane with no saved rows keeps the one-word pill until its next verify seeds them. A failed pill
+  opens its log in the Document view, which gains a `plain` prop that draws the text in a code block instead of as
+  markdown.
 
 `CheckLine` is the one formatter for every Go view; the panel draws the same states from the feed.
 
@@ -369,7 +370,7 @@ must agree from one record)
   `herdr-app check`.
 - [x] Draw check pills on the sequential strip, lane cards, and the Final gate card, and open a failed check's log in
   the Document view with the new `plain` prop. Pass `herdr-app check`.
-- [ ] Docs: in `docs/guides/herdr.md`, delete The run board, and rewrite the telemetry strip, phase card, Final gate
+- [x] Docs: in `docs/guides/herdr.md`, delete The run board, and rewrite the telemetry strip, phase card, Final gate
   card, Actions, and Worktree spaces parts for the wall and the check pills.
 
 ### Phase 4: Give good-vibes its shaka

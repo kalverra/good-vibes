@@ -2,8 +2,8 @@
 id: herdr
 title: Run inside Herdr
 type: guide
-summary: Set up the good-vibes panel in the Herdr desktop app, follow one unified change-and-run card with run, phase, and agent telemetry, watch the run and its agents in the run wall, open a live board for the running change, and optionally run the worker and reviewers as agents.
-tags: [herdr, orchestrated-runs, runner, panel, board, wall, worktree, display, telemetry]
+summary: Set up the good-vibes panel in the Herdr desktop app, follow one unified change-and-run card with run, phase, agent, and check telemetry, watch the run and its agents in the run wall, and optionally run the worker and reviewers as agents.
+tags: [herdr, orchestrated-runs, runner, panel, wall, worktree, display, telemetry, checks]
 related: [orchestrated-runs, commands, config]
 sources: ["internal/herdr/*.go", "internal/herdr/mod/*.js", "internal/feed/*.go", "internal/runner/*.go", "internal/orchestrate/run.go", "internal/orchestrate/wall.go", "internal/cli/herdr.go", "internal/tui/*.go"]
 last_verified: 2026-11-11
@@ -102,9 +102,12 @@ task count, with `done/total` tasks beside it.
 branch, and the run's **Worktree** button. Active time and spend come from the run's `usage` rollup, covering
 checkpointed work, unlanded lanes, and any open in-flight turn. Wall-clock time appears in parentheses when the run sat
 paused long enough that the two differ. Spend is the single live number from `run.usage`, so it includes a task that has
-not checkpointed yet. A sequential run keeps its round, verify, and review pills in this strip. A parallel run moves
-those pills to each phase card, because one run-wide verdict would misrepresent several lanes. While the current phase
-uses change cadence, the strip drops the review pill, because no phase review runs until the gate.
+not checkpointed yet. A sequential run keeps its round pill, its `verify n/m` failure count, one pill per verify check,
+and its review pill in this strip. A check pill carries a glyph, the check's name, and its time, so a running verify
+reads `lint ✓ 2s · test ● 12s · build ○` and the time moves as the check runs. A failed check's pill opens its log in
+the Document view as plain text. A parallel run moves those pills to each phase card, because one run-wide verdict would
+misrepresent several lanes. While the current phase uses change cadence, the strip drops the review pill, because no
+phase review runs until the gate.
 
 With the Herdr runner, tokens and spend come from each harness's own session store rather than a screen capture. After
 every prompted turn the runner reads that store and reports only the delta since the prior turn. A cost the harness
@@ -140,16 +143,18 @@ on each phase card, and on each expanded phase row. `hard` uses the warning tone
 inherited rating is dim. Hover a phase or segment badge to read the reason that followed the level.
 
 A phase card header shows a status dot, `Phase N: Title` with a duplicated `Phase N:` prefix stripped, its effort badge,
-`done/total` tasks, the round, the phase's duration, tokens, and spend, per-lane verify and review pills, and a
-**Worktree** button while a lane worktree exists. A phase under change cadence shows a muted `final review` chip
-instead of a review pill, or `no review` when no reviewer will run for the change, so an approved phase is not
+`done/total` tasks, the round, the phase's duration, tokens, and spend, a **Worktree** button while a lane worktree
+exists, and any lane review pill. A row under the header carries one check pill per lane verify check; a failed pill
+opens that check's log in the Document view as plain text. A phase under change cadence shows a muted `final review`
+chip instead of a review pill, or `no review` when no reviewer will run for the change, so an approved phase is not
 mistaken for a reviewed one. A parallel lane also shows its current task text. Click a review pill to open that lane's
 newest verdict. The shared worker and reviewer lineup appears once above the stream with provider prefixes stripped from
 model names; an agent pill repeats a model only when that lane overrides the first lane's lineup.
 
 After the last phase, a **Final gate** card joins the stream when the run saved a final lineup. It shows the gate stage
-as a status dot, the reviewer pills, `from run` when those reviewers came from the run's lineup, and a review pill that
-opens the newest final verdict.
+as a status dot, a row of check pills for the gate's own verify, the reviewer pills, `from run` when those reviewers came
+from the run's lineup, and a review pill that opens the newest final verdict. A failed gate check pill opens its log as
+plain text.
 
 **Agent pills.** Each active phase lists its agents as compact pills: a status dot, role (`Worker`, `Reviewer 1`), a
 model override when one applies, the live status word, and that agent's active time, tokens, and spend. Click the pill
@@ -165,62 +170,21 @@ agent, answer it, then press **Resume** in the banner. The panel sends the run's
 that terminal is still live and sitting at a shell; otherwise it opens a new tab with the same command.
 
 **Actions.** A designed change that has never run gets a **Run** button in its header, which opens a `gv <slug>` tab and
-starts `good-vibes implement <slug>` there. A change with a run also gets **Board**, which opens the run's board. A
-stopped or failed run gets **Resume** in its alert banner. **Proposal**, **Design**, and **Handoff** sit on the change
-header, and a review pill on a phase card, the Final gate card, or the sequential telemetry strip opens that verdict.
+starts `good-vibes implement <slug>` there. A stopped or failed run gets **Resume** in its alert banner. **Proposal**,
+**Design**, and **Handoff** sit on the change header. A review pill on a phase card, the Final gate card, or the
+sequential telemetry strip opens that verdict, and a failed check pill on any of them opens its log in the Document view
+as plain text.
 
-**Worktree.** The run's worktree gets its own button in the telemetry strip. Each active parallel phase gets a quiet
-**Worktree** button for its lane, and the button disappears once the lane has landed and its worktree is removed. The
-next section covers what those open.
+**Worktree.** The run's worktree gets its own button in the telemetry strip. It selects the run's wall when one is live,
+so you land among the run's agents, and otherwise opens a space at the worktree folder. Each active parallel phase gets a
+quiet **Worktree** button for its lane, and the button disappears once the lane has landed and its worktree is removed.
+The next section covers what those open.
 
 The panel refreshes when a project's `changes/` or `.good-vibes/` folder changes, with a 15-second fallback. If the feed
 comes from a good-vibes that the panel does not know, the panel says so and names `good-vibes herdr setup`.
 
 Herdr owns the mod API and changes it between app versions. A mod error shows in `herdr-app status` and leaves the panel
 empty; the run is not affected. Running `good-vibes herdr setup` after an app or binary upgrade fixes a stale panel.
-
-## The run board
-
-While a run is `running`, the panel opens its board in the run's tab. It splits the run terminal's pane to the right and
-then zooms the new pane once, so the board fills the tab with the terminal one click away. The panel opens one board per
-run id and remembers it, so a board you close stays closed for that run. The **Board** button on the panel's change card
-opens it again on demand. A run whose terminal has no pane, such as one a layout block shows, gets a `gv <slug> board`
-tab instead.
-
-The board reads its run's project from the feed and picks the run by id, so it keeps showing that run while you switch
-spaces. If a newer run starts for the same change, the old board says so and offers **Open board** for the new run.
-
-Auto-open runs from the panel's render, the same way worktree spaces do, and the panel reads one project at a time. If
-the panel never loads in a session, or is showing a different project, no board opens; show the run's project in the
-panel and use its **Board** button. A mod error shows in `herdr-app status` and leaves the board empty without touching
-the run.
-
-**Phase pipeline.** A horizontal strip across the top follows design order. Adjacent done or queued phases fold into one
-pill, for example `✓ Phases 1–3 · 8/8` or `○ Phases 5–8 · 0/11`, while every active phase keeps its own pill, for
-example `● Phase 4: Name · 1/3 · $0.42`. A final gate adds a pill at the end. Click a phase or a folded pill to inspect
-it in the checklist. With no click, the board follows the first active phase, or the last phase of a finished run.
-
-**Now Running.** Full-width cards spotlight the work in flight. A sequential phase gets one card for its `working` or
-`review` task, or one for phase-level work such as `Phase 3 review` or `Phase 3 handoff`. A parallel group gets one card
-per active lane, side by side and wrapping on a narrow board. During the final gate, the card is the gate itself. Each
-card names the stage (`Working` or `Review`), the round when above one, the verify result, and the lane or phase, then
-the task text, active time, and spend. When a live agent matches, the card offers **Peek**; a blocked agent adds a
-warning border and **needs you**, which focuses that agent. With no work in flight, the stage becomes one compact status
-bar.
-
-**Phase checklist.** Under the stage, the selected phase shows its number, name, effort chip, review verdict, and phase
-usage. Its tasks follow in design order, each with a marker (`✓` done, `●` working, `◎` review, `○` queued), the task
-number and text, its lane and round, `needs you` when it is blocked, and the task's active time and spend. Clicking a
-folded pill cycles through its phases one at a time.
-
-**Controls.** The header carries the run status, phase position, and the run's time, tokens, and spend. **Log** zooms
-the run's terminal pane, or focuses the terminal when a layout block shows it without a pane; press it again to return
-to the board. **Resume** appears on a stopped run and behaves like the panel's resume. **Worktree** opens the run's
-worktree space. **Peek** and **needs you** on a stage card work the same way as the panel's agent pills.
-
-The binary decides every state the board draws, from the same feed the panel, `watch`, and `status --json` read, so the
-views agree by construction. The board holds no state of its own beyond the phase you select; each refresh redraws it
-from the feed.
 
 ## Progress in the multiplexer sidebar
 
@@ -408,15 +372,19 @@ transcript in `.good-vibes/runs/<id>/`. That is a tail, not a byte-for-byte log;
 ### Worktree spaces
 
 While a run is `running` in the desktop app, its wall is the space at the run worktree, nested under the repo in the
-spaces sidebar. Herdr names an unnamed space after its first terminal's folder, so the space carries the worktree's
-folder name. Herdr already nests a linked worktree, so the space shows the run's branch, ahead and behind counts, and
-uncommitted changes. Its panes are the watch pane and the run's agents, and its Files and Changes panels show the run's
-diff live, which is the cheapest way to read the run's code without leaving the app.
+spaces sidebar. Herdr names an unnamed space after its first terminal's folder, so until the panel renames it the space
+carries the worktree's folder name. Herdr already nests a linked worktree, so the space shows the run's branch, ahead and
+behind counts, and uncommitted changes. Its panes are the watch pane and the run's agents, and its Files and Changes
+panels show the run's diff live, which is the cheapest way to read the run's code without leaving the app.
 
-The panel opens its own space named `gv <slug>` for a running run, beside the wall at the same worktree; the wall is
-where the panes are. A lane worktree from a parallel group does not open on its own; use the **Worktree** button on
-that phase's active card. Closing the run's tab ends the watch pane and the agents; the last pane closing closes the tab,
-and the last tab closes the space.
+The panel follows the wall instead of opening a space of its own. It records the wall's space as the run's worktree space
+and renames it `gv <slug>` once when Herdr has not already named it, so two copies of the mod never fight over the same
+space. The **Worktree** button in the telemetry strip selects that space, which lands you among the run's agents; a run
+with no live wall keeps the old behavior and opens a space at the worktree folder. Once good-vibes removes the worktree,
+as `good-vibes commit <slug>` does, the panel closes the space it claimed and leaves a record so it does not open again.
+A lane worktree from a parallel group does not open on its own; use the **Worktree** button on that phase's active card.
+Closing the run's tab ends the watch pane and the agents; the last pane closing closes the tab, and the last tab closes
+the space.
 
 **Do not use Herdr's own Remove worktree on a live run's space.** That command deletes the worktree the run is using,
 and the run then stops because its worktree is gone. End a run with good-vibes: answer the blocked agent and resume, or
