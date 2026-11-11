@@ -3,6 +3,7 @@ package tui
 import (
 	"fmt"
 	"image/color"
+	"sort"
 	"strconv"
 	"strings"
 	"time"
@@ -310,8 +311,87 @@ func (m *dashModel) renderDrawer(width, planLines int) string {
 	rightWidth := width - 3 - leftWidth
 	height := m.drawerLineLimit(planLines) + 1
 	left := m.renderActivity(leftWidth, planLines)
+	if m.usagePane {
+		left = m.renderUsage(leftWidth)
+	}
 	right := m.renderInspector(rightWidth, planLines)
 	return joinPanes(left, right, leftWidth, rightWidth, height)
+}
+
+// renderUsage replaces Global Activity with the run's token, model, and role
+// breakdown. Models and roles come from the loaded run view, so the pane always
+// agrees with status and the panel.
+func (m *dashModel) renderUsage(width int) string {
+	var b strings.Builder
+	b.WriteString(activityDivider("Usage", "u activity", width))
+	b.WriteByte('\n')
+	if m.runView == nil {
+		b.WriteString(subtleStyle.Render(fit("  no usage yet", width)))
+		b.WriteByte('\n')
+		return b.String()
+	}
+	usage := m.runView.Usage
+	if usage.Empty() {
+		b.WriteString(subtleStyle.Render(fit("  no usage yet", width)))
+		b.WriteByte('\n')
+		return b.String()
+	}
+	for _, line := range usageKindLines(usage, width) {
+		b.WriteString(line)
+		b.WriteByte('\n')
+	}
+	if models := usage.ModelsByCost(); len(models) > 0 {
+		b.WriteString(subtleStyle.Render(fit("Models", width)))
+		b.WriteByte('\n')
+		for _, model := range models {
+			cost := "$—"
+			if model.Usage.HasCost {
+				cost = formatPlanCost(model.Usage.CostUSD)
+			}
+			tokens := formatTokens(model.Usage.TotalTokens())
+			right := subtleStyle.Render(tokens + "  " + cost)
+			b.WriteString(planLine("  "+model.Model, right, width))
+			b.WriteByte('\n')
+		}
+	}
+	shares := usage.RoleShares()
+	if len(shares) > 0 {
+		b.WriteString(subtleStyle.Render(fit("Roles", width)))
+		b.WriteByte('\n')
+		names := make([]string, 0, len(shares))
+		for name := range shares {
+			names = append(names, name)
+		}
+		sort.Strings(names)
+		for _, name := range names {
+			role := usage.Roles[name]
+			duration := time.Duration(role.DurationMS) * time.Millisecond
+			cost := "$—"
+			share := "—"
+			if role.HasCost {
+				cost = formatPlanCost(role.CostUSD)
+				share = fmt.Sprintf("%.0f%%", shares[name].Cost*100)
+			}
+			right := subtleStyle.Render(formatPlanDuration(duration) + "  " + cost + "  " + share)
+			b.WriteString(planLine("  "+name, right, width))
+			b.WriteByte('\n')
+		}
+	}
+	return strings.TrimRight(b.String(), "\n")
+}
+
+// usageKindLines names the four token kinds and the cache hit rate. The second
+// line keeps the row readable in the half-width drawer.
+func usageKindLines(usage orchestrate.Usage, width int) []string {
+	hit := ""
+	if rate, ok := usage.CacheHitRate(); ok {
+		hit = fmt.Sprintf(" (%.0f%%)", rate*100)
+	}
+	first := fmt.Sprintf("new %s · cached %s%s",
+		formatTokens(usage.FreshInput()), formatTokens(usage.CacheReadTokens), hit)
+	second := fmt.Sprintf("cache write %s · out %s",
+		formatTokens(usage.CacheWriteTokens), formatTokens(usage.OutputTokens))
+	return []string{fit(first, width), fit(second, width)}
 }
 
 // joinPanes pads two blocks to the same height and joins them with a rule.
@@ -1795,6 +1875,14 @@ func (m *dashModel) renderFooter(width int) string {
 			b.WriteString(hint("f", "follow"))
 		} else {
 			b.WriteString(hint("v", "focus view"))
+			if !m.compactViewport() {
+				b.WriteString(hintStyle.Render("  ·  "))
+				if m.usagePane {
+					b.WriteString(hint("u", "activity"))
+				} else {
+					b.WriteString(hint("u", "usage"))
+				}
+			}
 		}
 		switch {
 		case m.opts.PickPhases:

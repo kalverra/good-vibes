@@ -1,8 +1,9 @@
 ---
-slug: usage-breakdown
-status: designed
-created: "2026-11-11"
-effort: easy
+id: adr-usage-breakdown
+title: Break down run usage by token kind, model, and role
+type: decision
+summary: Carry the detail the runner already has, add the cache-write count and a per-model split to the usage record, and draw the breakdown in the panel and the TUI.
+last_verified: "2026-11-11"
 ---
 
 # Break down run usage by token kind, model, and role
@@ -110,3 +111,48 @@ title would work, but it churns a field that tab names and the agents list also 
 **Why `easy`:** every piece follows an existing pattern. The usage record, feed wire type, and panel strip already carry
 role usage, so this adds fields and a few derived values in the same shape. Each is checked with a unit test on the
 feed. No state machine, no new capture path, and no cross-package invariant beyond keeping the feed and views in step.
+
+## Consequences
+
+Spend and token drivers are immediately visible. Runs break down tokens into fresh input, cache read, cache write, and
+output across status, summary, panel, and TUI. Model costs are disentangled: runs mixing models show each model's share
+of total tokens and spend. Per-phase and run-wide role shares show the fraction of active time and cost spent on review
+versus work. Prompt cache hit rates point directly to cache-busting prompts, and cost per finished task spots runaway
+phases. Views stay strictly in sync because all derivations live on `orchestrate.Usage` and feed onto the wire.
+
+Usage record shape carries additional breakdowns (`Models` map and `CacheWriteTokens`), slightly increasing serialized
+checkpoint size in `state.json`. Multiple models in a single turn emit multiple `EventUsage` events rather than a single
+event, though total card counters remain identical.
+
+We would revisit TUI drawer height clipping: runs with many models and roles can exceed drawer height limits (3 to 10
+rows). A shared scroll mechanism for drawer panes would help both Activity and Usage.
+
+## Alternatives considered
+
+- **A model field on every `harness.Usage` stream note:** Rejected because headless Claude Code streams cost in a
+  separate note without tokens. Tagging notes individually would split cost and tokens into different buckets. Headless
+  turns instead group by the role's configured model.
+- **Changing `Result.Usage` to a slice:** Rejected to preserve backward compatibility across all runner and orchestrate
+  tests. Added `Result.ByModel []Usage` beside the sum.
+- **Separate usage helper package:** Rejected because derivations operate on `orchestrate.Usage` and are closely coupled
+  to its semantics. Placing methods directly on the type keeps the module deep and interface clean.
+- **Displaying usage in Herdr's left sidebar:** Rejected because Herdr's sidebar mods (`agents` and `spaces`) only read
+  agent status and title without mod extension seams. Duplicating or hacking title text creates unnecessary upkeep.
+- **Tool-kind execution timing:** Rejected as a non-goal because only Claude logs have per-tool timestamps. Partial or
+  half-working splits across harnesses add cognitive load.
+
+## Implementation notes
+
+- **Partial pricing lower bound:** When a turn includes both priced and unpriced models, the sum retains the priced
+  models' cost and sets `HasCost: true` so the total is a dependable lower bound rather than dropping to $0.
+- **Cache write reporting limitation:** Only Claude Code reports prompt cache writes; other harnesses report zero. For
+  non-Claude harnesses, writes stay counted within fresh input, which may depress reported cache hit rate.
+- **Headless model attribution:** Headless runs group by the role's configured model from the turn spec. Internal model
+  switches or subagent calls in a headless session bucket under the configured model.
+- **Model row token count:** Model rows in the summary, panel, and TUI show total tokens (`InputTokens + OutputTokens`,
+  via `TotalTokens()`), matching the familiar `tok` convention while token kinds are detailed above.
+
+## Follow-ups
+
+- **Shared drawer scrolling in TUI:** Add scrolling or paging to drawer panes so tall runs with extensive models and
+  roles do not clip the bottom of the table.

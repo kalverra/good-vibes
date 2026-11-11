@@ -64,8 +64,8 @@ unless `--force` is set. `main.js` is written last so the app never reloads a pa
 `PATH`, the command validates the result with `herdr-app check`; otherwise it prints a note and skips the check. Setup
 also adds the `good-vibes` entry, with the mod's shaka icon and `tint`, to `programs.json` in the app home, keeping
 every other entry; a file that is not valid JSON is left alone with a warning. `herdr remove` deletes the folder under
-the same edited-mod rule and deletes only that entry. Both commands record the choice in `herdr.app`, which lives in
-the user config. See [configuration](config.md#herdr-app).
+the same edited-mod rule and deletes only that entry. Both commands record the choice in `herdr.app`, which lives in the
+user config. See [configuration](config.md#herdr-app).
 
 ## Changes
 
@@ -147,11 +147,14 @@ read carries an `error` string and does not fail the command. Paths are absolute
       "effort": "medium", "effort_inherited": true,
       "effort_reason": "(the store and the handler share one model)",
       "usage": {"duration_seconds": 600, "cost_usd": 0.18, "has_cost": true,
-                "input_tokens": 240000, "output_tokens": 18000, "cache_read_tokens": 90000},
+                "input_tokens": 240000, "fresh_input_tokens": 150000, "output_tokens": 18000,
+                "cache_read_tokens": 90000, "cache_write_tokens": 0, "cache_hit_rate": 0.375},
+      "cost_per_task": 0.09,
       "tasks": [
         {"number": 1, "text": "Add the feed", "state": "done",
          "usage": {"duration_seconds": 300, "cost_usd": 0.09, "has_cost": true,
-                   "input_tokens": 120000, "output_tokens": 9000, "cache_read_tokens": 45000}},
+                   "input_tokens": 120000, "fresh_input_tokens": 75000, "output_tokens": 9000,
+                   "cache_read_tokens": 45000, "cache_write_tokens": 0, "cache_hit_rate": 0.375}},
         {"number": 2, "text": "Docs: update the status JSON", "state": "working",
          "lane": 1, "round": 2, "blocked": false}
       ],
@@ -159,7 +162,9 @@ read carries an `error` string and does not fail the command. Paths are absolute
       "roles": [{
         "role": "worker", "harness": "claude", "model": "sonnet", "team": "p1",
         "usage": {"duration_seconds": 360, "cost_usd": 0.12, "has_cost": true,
-                  "input_tokens": 160000, "output_tokens": 12000, "cache_read_tokens": 60000}
+                  "input_tokens": 160000, "fresh_input_tokens": 100000, "output_tokens": 12000,
+                  "cache_read_tokens": 60000, "cache_write_tokens": 0, "cache_hit_rate": 0.375},
+        "cost_share": 1.0, "time_share": 1.0
       }]
     }],
     "segments": [{
@@ -168,7 +173,8 @@ read carries an `error` string and does not fail the command. Paths are absolute
       "effort": "medium", "effort_inherited": true,
       "effort_reason": "(the store and the handler share one model)",
       "usage": {"duration_seconds": 600, "cost_usd": 0.18, "has_cost": true,
-                "input_tokens": 240000, "output_tokens": 18000, "cache_read_tokens": 90000}
+                "input_tokens": 240000, "fresh_input_tokens": 150000, "output_tokens": 18000,
+                "cache_read_tokens": 90000, "cache_write_tokens": 0, "cache_hit_rate": 0.375}
     }],
     "files": {"proposal": "/abs/proposal.md", "design": "/abs/design.md", "handoff": null},
     "run": {
@@ -194,14 +200,26 @@ read carries an `error` string and does not fail the command. Paths are absolute
       "started": "2026-11-02T15:04:05Z", "updated": "2026-11-02T15:20:00Z",
       "elapsed_seconds": 955,
       "usage": {"duration_seconds": 955, "cost_usd": 0.42, "has_cost": true,
-                "input_tokens": 400000, "output_tokens": 30000, "cache_read_tokens": 150000},
+                "input_tokens": 400000, "fresh_input_tokens": 250000, "output_tokens": 30000,
+                "cache_read_tokens": 150000, "cache_write_tokens": 0, "cache_hit_rate": 0.375,
+                "models": [{"model": "claude-sonnet-4-5", "input_tokens": 300000,
+                            "fresh_input_tokens": 190000, "cache_read_tokens": 110000,
+                            "cache_write_tokens": 0, "output_tokens": 24000,
+                            "cost_usd": 0.3, "has_cost": true},
+                           {"model": "gpt-5", "input_tokens": 100000,
+                            "fresh_input_tokens": 60000, "cache_read_tokens": 40000,
+                            "cache_write_tokens": 0, "output_tokens": 6000,
+                            "cost_usd": 0.12, "has_cost": true}]},
+      "cost_per_task": 0.084,
       "worktree": "/abs/worktree", "branch": "gv/herdr-panel", "terminal": "t16",
       "wall": {"space": "gv-1a2b3c4d5e6f", "tab": "gv-1a2b3c4d5e6f-w", "terminal": "t17"},
       "resume": "good-vibes implement herdr-panel --run 20261102-150405-herdr-panel",
       "roles": [{"role": "worker", "harness": "claude", "model": "sonnet", "team": "p1",
                  "usage": {"duration_seconds": 720, "cost_usd": 0.3, "has_cost": true,
-                           "input_tokens": 300000, "output_tokens": 24000,
-                           "cache_read_tokens": 120000}}],
+                           "input_tokens": 300000, "fresh_input_tokens": 180000,
+                           "output_tokens": 24000, "cache_read_tokens": 120000,
+                           "cache_write_tokens": 0, "cache_hit_rate": 0.4},
+                 "cost_share": 1.0, "time_share": 1.0}],
       "lanes": [{
         "number": 1, "team": "p1", "phase": 1, "phase_name": "Phase 1: Feed",
         "task": 1, "tasks_done": 1, "tasks_total": 2, "task_text": "Add the feed",
@@ -214,24 +232,27 @@ read carries an `error` string and does not fail the command. Paths are absolute
         ],
         "pending": "worker", "worktree": "/abs/worktree-p1", "landed": false,
         "usage": {"duration_seconds": 600, "cost_usd": 0.18, "has_cost": true,
-                  "input_tokens": 240000, "output_tokens": 18000, "cache_read_tokens": 90000},
+                  "input_tokens": 240000, "fresh_input_tokens": 150000, "output_tokens": 18000,
+                  "cache_read_tokens": 90000, "cache_write_tokens": 0, "cache_hit_rate": 0.375},
         "review": {"reviewer": "claude:top", "verdict": "approve",
                    "intent": "Adds the feed and keeps the display seam clean.",
                    "good": ["One loader feeds every view."], "issues": 0,
                    "file": "/abs/review-p1.md"},
         "roles": [{"role": "worker", "harness": "claude", "model": "sonnet", "team": "p1",
                    "usage": {"duration_seconds": 360, "cost_usd": 0.12, "has_cost": true,
-                             "input_tokens": 160000, "output_tokens": 12000,
-                             "cache_read_tokens": 60000}}]
+                             "input_tokens": 160000, "fresh_input_tokens": 100000,
+                             "output_tokens": 12000, "cache_read_tokens": 60000,
+                             "cache_write_tokens": 0, "cache_hit_rate": 0.375},
+                   "cost_share": 1.0, "time_share": 1.0}]
       }]
     }
   }]
 }
 ```
 
-A run's `review` is null until a reviewer writes a verdict, and `terminal` is null outside the Herdr desktop app.
-`wall` holds the Herdr space, tab, and watch terminal that show the run's agents, or is null outside the app and when
-the wall could not be opened. Run spend lives in `usage.cost_usd` as one live total, covering checkpointed work and open
+A run's `review` is null until a reviewer writes a verdict, and `terminal` is null outside the Herdr desktop app. `wall`
+holds the Herdr space, tab, and watch terminal that show the run's agents, or is null outside the app and when the wall
+could not be opened. Run spend lives in `usage.cost_usd` as one live total, covering checkpointed work and open
 in-flight turns.
 
 Each phase carries `state`: `done`, `active`, or `queued`. The binary decides that state and the folding, so every
@@ -249,27 +270,34 @@ too: `queued`, `working`, `review`, or `done`. A run also carries `project`, the
 so a panel can read that project whatever space is active.
 
 `usage` is always present on the run. On a phase, lane, or role it is omitted when every field is zero. It carries
-`duration_seconds` of active time, `cost_usd`, `has_cost`, and `input_tokens`, `output_tokens`, and `cache_read_tokens`.
-Input includes cache-read tokens; cache-read is a subset, not an extra total. Run usage sums checkpointed work, unlanded
-lane checkpoints, and any open in-flight window. Phase and lane usage stay scoped to that phase, and a landed lane's
-source checkpoints are already folded into the run.
+`duration_seconds` of active time, `cost_usd`, `has_cost`, `input_tokens`, `output_tokens`, `cache_read_tokens`, and
+`cache_write_tokens`. `fresh_input_tokens` is `input_tokens` minus both cache kinds, floored at zero, and
+`cache_hit_rate` is the cache-read fraction of input, or null when input is zero. Input includes cache-read and
+cache-write tokens; both are subsets, not extra totals. Only Claude Code reports cache writes; every other harness
+reports zero and its writes stay inside fresh input. `models` lists one row per model with that model's tokens,
+`cost_usd`, and `has_cost`, in spend order, and is omitted when the usage records no model. A scope with an unpriced
+model keeps the priced models' spend, so its cost is a lower bound. Run usage sums checkpointed work, unlanded lane
+checkpoints, and any open in-flight window. Phase and lane usage stay scoped to that phase, and a landed lane's source
+checkpoints are already folded into the run. `cost_per_task` on the run and each phase is spend per finished task, or
+null when spend or finished tasks are unknown.
 
 In a parallel group `roles` holds one entry per agent slot per lane: `role` is always the base role (`worker`,
-`reviewer-1`) and `team` is the lane's phase marker (`p3`). Run-wide role usage repeats a role name across lanes, so
-read a lane's or phase's `roles` when you need one agent's numbers. `lanes` holds one entry per phase in design order
-and is `[]` outside a group. Each lane carries its phase number, name, and `team` marker, the next `task` and its text,
-the phase's done and total tasks, the round and limit, a status (`pending`, `running`, `done`, or `stopped`), its own
-`verify` and `pending` role, its worktree, whether it has `landed`, a `usage` block, its newest `review`, and the
-phase's `roles` with per-role usage. A landed lane's worktree is already removed, so its `worktree` is empty. When a
-lane waits on an agent, `run.pending` adds the lane suffix (`reviewer-1-p3`) to the base role so a reader can tell two
-lanes apart. `resume` is the exact command that continues the run. Older runs without `roles` or in-flight windows still
-report checkpoint totals; a missing role split is simply absent.
+`reviewer-1`) and `team` is the lane's phase marker (`p3`). Each role also carries `cost_share` and `time_share`, that
+role's fraction of the summed role spend and time, or zero when its cost or time is unknown. Run-wide role usage repeats
+a role name across lanes, so read a lane's or phase's `roles` when you need one agent's numbers. `lanes` holds one entry
+per phase in design order and is `[]` outside a group. Each lane carries its phase number, name, and `team` marker, the
+next `task` and its text, the phase's done and total tasks, the round and limit, a status (`pending`, `running`, `done`,
+or `stopped`), its own `verify` and `pending` role, its worktree, whether it has `landed`, a `usage` block, its newest
+`review`, and the phase's `roles` with per-role usage. A landed lane's worktree is already removed, so its `worktree` is
+empty. When a lane waits on an agent, `run.pending` adds the lane suffix (`reviewer-1-p3`) to the base role so a reader
+can tell two lanes apart. `resume` is the exact command that continues the run. Older runs without `roles` or in-flight
+windows still report checkpoint totals; a missing role split is simply absent.
 
 `checks` holds one row per configured verify check on the run cursor, each lane, and the final gate. A row carries its
-`name`, `state` (`queued`, `running`, `passed`, `failed`, `skipped`, or `canceled`), `duration_seconds`, the last lines of
-a failed check's output in `tail`, and the absolute path of the verify log in `log`. A running row's seconds are the time
-it has spent so far. `canceled` is a running row read while the run is not running, so a crash mid-check does not show a
-check running forever; it is never saved.
+`name`, `state` (`queued`, `running`, `passed`, `failed`, `skipped`, or `canceled`), `duration_seconds`, the last lines
+of a failed check's output in `tail`, and the absolute path of the verify log in `log`. A running row's seconds are the
+time it has spent so far. `canceled` is a running row read while the run is not running, so a crash mid-check does not
+show a check running forever; it is never saved.
 
 `implement` runs the next phase with an unfinished task. It first reads `depends_on` from the main checkout and refuses
 the change while any dependency is unfinished, naming each one with its status. The gate runs before the start screen, a
@@ -295,14 +323,13 @@ gate, the row reads `no review` in the warning tone. The `Final gate` row reads 
 pane. Confirming saves the roster with the run, so phase boundaries use it without stopping for a person.
 `--pick-phases` asks at each boundary instead. The final gate is one of those boundaries; see
 [Final gate](../concepts/orchestrated-runs.md#final-gate) for its picker, resume, and dismissal behavior. `--profile`
-selects a saved set of run settings, and `--max-rounds` overrides the round limit
-for one run. `--teams` sets how many phases of a parallel group run at once for one run. The
-start screen shows a Teams section whenever the design has a parallel group; for an orchestrated run, `+` (or `=`) and
-`-` change the count there, and a single session explains that parallel phases need one. `--worker` and `--reviewer`
-take `harness`, `harness:tier`, or `harness@model` and prefill every phase; either flag also removes the single-session
-option, and `--no-reviewers` runs verify only and clears the final reviewers too. Agent flags, `--profile`,
-`--max-rounds`, and `--teams` imply an orchestrated run, so combining them with `--style session` is an error.
-`--no-pick` skips the start screen and the phase and final gate pickers.
+selects a saved set of run settings, and `--max-rounds` overrides the round limit for one run. `--teams` sets how many
+phases of a parallel group run at once for one run. The start screen shows a Teams section whenever the design has a
+parallel group; for an orchestrated run, `+` (or `=`) and `-` change the count there, and a single session explains that
+parallel phases need one. `--worker` and `--reviewer` take `harness`, `harness:tier`, or `harness@model` and prefill
+every phase; either flag also removes the single-session option, and `--no-reviewers` runs verify only and clears the
+final reviewers too. Agent flags, `--profile`, `--max-rounds`, and `--teams` imply an orchestrated run, so combining
+them with `--style session` is an error. `--no-pick` skips the start screen and the phase and final gate pickers.
 `--print` resolves the run settings and prints the roles, roster with each phase's badge, cadence, and prefilling
 profile, the final gate and where its reviewers came from, UI, rounds, team count when the design has a parallel group,
 and next task without creating one. When neither the run nor the final gate has a reviewer it prints `no review`.
@@ -311,9 +338,9 @@ screen with the run's plan, position, stop reason, and saved roster. The binary 
 and the run use the same worker, reviewers, team count, and final lineup. It keeps the saved agents and settings; a
 saved worker with no harness falls back to config, a roster entry for the current phase wins, and an older run with no
 saved final worker inherits the last task phase's worker. An edited lineup starts fresh conversations for the changed
-roles, and an unchanged one keeps the pending turn. A resume accepts `--teams`, which changes the saved count; the
-other run-setting flags still apply to new runs only. `--print --resume` prints the same plan, including `--teams` when
-it is set. A resume without a saved roster keeps the old boundary picker; a saved roster is followed silently unless
+roles, and an unchanged one keeps the pending turn. A resume accepts `--teams`, which changes the saved count; the other
+run-setting flags still apply to new runs only. `--print --resume` prints the same plan, including `--teams` when it is
+set. A resume without a saved roster keeps the old boundary picker; a saved roster is followed silently unless
 `--pick-phases` is set, which also asks once before the final gate. `--no-pick` and `--print` skip the screen. The stop
 reason and `status` print the exact command, and `status` lists the saved roster. `implement.runner` chooses where turns
 run: headless child processes, or interactive agents in Herdr panes. `implement.ui` and `--ui` choose between the
@@ -330,6 +357,7 @@ the working agent until you pin one.
 | Key | What it does |
 |---|---|
 | `v` | Toggles Overview and Focus Mode |
+| `u` | In Overview Mode, swaps Global Activity for the usage breakdown and back; ignored in compact layouts and Focus Mode |
 | `1`-`9` | Pins that agent to the Live Inspector, marks it `[PINNED]`, and opens Focus Mode |
 | `f` | Resumes auto-follow (`★ following`) and returns the pane to the newest line |
 | `esc` | Returns to Overview Mode and resumes auto-follow |
@@ -339,7 +367,8 @@ the working agent until you pin one.
 | `q` / `ctrl+c` | Stops the run and quits |
 
 Below 80 columns or 20 lines the dashboard drops the side-by-side splits and the card row, stacking the plan, one-line
-agent list, Global Activity, and Live Inspector in a single column so nothing clips.
+agent list, Global Activity, and Live Inspector in a single column so nothing clips. The `u` key and its footer hint are
+hidden there, and Focus Mode has no usage pane either.
 
 `watch` draws a live dashboard from the same run view as `status` and the panel, plus the newest transcript: phase,
 task, round, verify, checkpoints, latest review, issues, and stop reason. It follows the shared copy rule and counts

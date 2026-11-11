@@ -139,8 +139,11 @@
             "cost_usd": 0,
             "has_cost": false,
             "input_tokens": 5000,
+            "fresh_input_tokens": 3800,
             "output_tokens": 900,
-            "cache_read_tokens": 1200
+            "cache_read_tokens": 1200,
+            "cache_write_tokens": 0,
+            "cache_hit_rate": 0.24
           },
           "cadence": "change",
           "review_label": "final review",
@@ -168,9 +171,14 @@
                 "cost_usd": 0,
                 "has_cost": false,
                 "input_tokens": 3500,
+                "fresh_input_tokens": 2700,
                 "output_tokens": 700,
-                "cache_read_tokens": 800
-              }
+                "cache_read_tokens": 800,
+                "cache_write_tokens": 0,
+                "cache_hit_rate": 0.22857142857142856
+              },
+              "cost_share": 0,
+              "time_share": 0.75
             },
             {
               "role": "reviewer-1",
@@ -182,9 +190,14 @@
                 "cost_usd": 0,
                 "has_cost": false,
                 "input_tokens": 1500,
+                "fresh_input_tokens": 1100,
                 "output_tokens": 200,
-                "cache_read_tokens": 400
-              }
+                "cache_read_tokens": 400,
+                "cache_write_tokens": 0,
+                "cache_hit_rate": 0.26666666666666666
+              },
+              "cost_share": 0,
+              "time_share": 0.25
             }
           ]
         }
@@ -202,8 +215,11 @@
             "cost_usd": 0,
             "has_cost": false,
             "input_tokens": 5000,
+            "fresh_input_tokens": 3800,
             "output_tokens": 900,
-            "cache_read_tokens": 1200
+            "cache_read_tokens": 1200,
+            "cache_write_tokens": 0,
+            "cache_hit_rate": 0.24
           }
         }
       ],
@@ -253,8 +269,11 @@
           "cost_usd": 0,
           "has_cost": false,
           "input_tokens": 5000,
+          "fresh_input_tokens": 3800,
           "output_tokens": 900,
-          "cache_read_tokens": 1200
+          "cache_read_tokens": 1200,
+          "cache_write_tokens": 0,
+          "cache_hit_rate": 0.24
         },
         "terminal": null,
         "wall": null,
@@ -270,9 +289,14 @@
               "cost_usd": 0,
               "has_cost": false,
               "input_tokens": 3500,
+              "fresh_input_tokens": 2700,
               "output_tokens": 700,
-              "cache_read_tokens": 800
-            }
+              "cache_read_tokens": 800,
+              "cache_write_tokens": 0,
+              "cache_hit_rate": 0.22857142857142856
+            },
+            "cost_share": 0,
+            "time_share": 0.75
           },
           {
             "role": "reviewer-1",
@@ -284,9 +308,14 @@
               "cost_usd": 0,
               "has_cost": false,
               "input_tokens": 1500,
+              "fresh_input_tokens": 1100,
               "output_tokens": 200,
-              "cache_read_tokens": 400
-            }
+              "cache_read_tokens": 400,
+              "cache_write_tokens": 0,
+              "cache_hit_rate": 0.26666666666666666
+            },
+            "cost_share": 0,
+            "time_share": 0.25
           }
         ],
         "lanes": [],
@@ -399,9 +428,35 @@
             "cost_usd": 0.35,
             "has_cost": true,
             "input_tokens": 1500,
+            "fresh_input_tokens": 950,
             "output_tokens": 280,
-            "cache_read_tokens": 550
+            "cache_read_tokens": 550,
+            "cache_write_tokens": 0,
+            "cache_hit_rate": 0.36666666666666664,
+            "models": [
+              {
+                "model": "claude-sonnet-4-5",
+                "input_tokens": 1000,
+                "fresh_input_tokens": 610,
+                "cache_read_tokens": 390,
+                "cache_write_tokens": 0,
+                "output_tokens": 190,
+                "cost_usd": 0.24,
+                "has_cost": true
+              },
+              {
+                "model": "gpt-5",
+                "input_tokens": 500,
+                "fresh_input_tokens": 340,
+                "cache_read_tokens": 160,
+                "cache_write_tokens": 0,
+                "output_tokens": 90,
+                "cost_usd": 0.11000000000000001,
+                "has_cost": true
+              }
+            ]
           },
+          "cost_per_task": 0.35,
           "cadence": "change",
           "effort": "hard",
           "effort_inherited": true,
@@ -427,8 +482,33 @@
                 "cost_usd": 0.25,
                 "has_cost": true,
                 "input_tokens": 1000,
+                "fresh_input_tokens": 600,
                 "output_tokens": 200,
-                "cache_read_tokens": 400
+                "cache_read_tokens": 400,
+                "cache_write_tokens": 0,
+                "cache_hit_rate": 0.4,
+                "models": [
+                  {
+                    "model": "claude-sonnet-4-5",
+                    "input_tokens": 700,
+                    "fresh_input_tokens": 400,
+                    "cache_read_tokens": 300,
+                    "cache_write_tokens": 0,
+                    "output_tokens": 140,
+                    "cost_usd": 0.18,
+                    "has_cost": true
+                  },
+                  {
+                    "model": "gpt-5",
+                    "input_tokens": 300,
+                    "fresh_input_tokens": 200,
+                    "cache_read_tokens": 100,
+                    "cache_write_tokens": 0,
+                    "output_tokens": 60,
+                    "cost_usd": 0.07,
+                    "has_cost": true
+                  }
+                ]
               }
             },
             {
@@ -449,9 +529,14 @@
                 "cost_usd": 0.24,
                 "has_cost": true,
                 "input_tokens": 1000,
+                "fresh_input_tokens": 610,
                 "output_tokens": 190,
-                "cache_read_tokens": 390
-              }
+                "cache_read_tokens": 390,
+                "cache_write_tokens": 0,
+                "cache_hit_rate": 0.39
+              },
+              "cost_share": 0.6857142857142857,
+              "time_share": 0.6428571428571429
             },
             {
               "role": "reviewer-1",
@@ -463,9 +548,14 @@
                 "cost_usd": 0.11000000000000001,
                 "has_cost": true,
                 "input_tokens": 500,
+                "fresh_input_tokens": 340,
                 "output_tokens": 90,
-                "cache_read_tokens": 160
-              }
+                "cache_read_tokens": 160,
+                "cache_write_tokens": 0,
+                "cache_hit_rate": 0.32
+              },
+              "cost_share": 0.31428571428571433,
+              "time_share": 0.35714285714285715
             }
           ]
         },
@@ -539,8 +629,33 @@
             "cost_usd": 0.35,
             "has_cost": true,
             "input_tokens": 1500,
+            "fresh_input_tokens": 950,
             "output_tokens": 280,
-            "cache_read_tokens": 550
+            "cache_read_tokens": 550,
+            "cache_write_tokens": 0,
+            "cache_hit_rate": 0.36666666666666664,
+            "models": [
+              {
+                "model": "claude-sonnet-4-5",
+                "input_tokens": 1000,
+                "fresh_input_tokens": 610,
+                "cache_read_tokens": 390,
+                "cache_write_tokens": 0,
+                "output_tokens": 190,
+                "cost_usd": 0.24,
+                "has_cost": true
+              },
+              {
+                "model": "gpt-5",
+                "input_tokens": 500,
+                "fresh_input_tokens": 340,
+                "cache_read_tokens": 160,
+                "cache_write_tokens": 0,
+                "output_tokens": 90,
+                "cost_usd": 0.11000000000000001,
+                "has_cost": true
+              }
+            ]
           }
         },
         {
@@ -616,9 +731,35 @@
           "cost_usd": 0.35,
           "has_cost": true,
           "input_tokens": 1500,
+          "fresh_input_tokens": 950,
           "output_tokens": 280,
-          "cache_read_tokens": 550
+          "cache_read_tokens": 550,
+          "cache_write_tokens": 0,
+          "cache_hit_rate": 0.36666666666666664,
+          "models": [
+            {
+              "model": "claude-sonnet-4-5",
+              "input_tokens": 1000,
+              "fresh_input_tokens": 610,
+              "cache_read_tokens": 390,
+              "cache_write_tokens": 0,
+              "output_tokens": 190,
+              "cost_usd": 0.24,
+              "has_cost": true
+            },
+            {
+              "model": "gpt-5",
+              "input_tokens": 500,
+              "fresh_input_tokens": 340,
+              "cache_read_tokens": 160,
+              "cache_write_tokens": 0,
+              "output_tokens": 90,
+              "cost_usd": 0.11000000000000001,
+              "has_cost": true
+            }
+          ]
         },
+        "cost_per_task": 0.11666666666666665,
         "terminal": "t16",
         "wall": {
           "space": "gv-aaaa11112222",
@@ -637,9 +778,14 @@
               "cost_usd": 0.24,
               "has_cost": true,
               "input_tokens": 1000,
+              "fresh_input_tokens": 610,
               "output_tokens": 190,
-              "cache_read_tokens": 390
-            }
+              "cache_read_tokens": 390,
+              "cache_write_tokens": 0,
+              "cache_hit_rate": 0.39
+            },
+            "cost_share": 0.6857142857142857,
+            "time_share": 0.6428571428571429
           },
           {
             "role": "reviewer-1",
@@ -651,9 +797,14 @@
               "cost_usd": 0.11000000000000001,
               "has_cost": true,
               "input_tokens": 500,
+              "fresh_input_tokens": 340,
               "output_tokens": 90,
-              "cache_read_tokens": 160
-            }
+              "cache_read_tokens": 160,
+              "cache_write_tokens": 0,
+              "cache_hit_rate": 0.32
+            },
+            "cost_share": 0.31428571428571433,
+            "time_share": 0.35714285714285715
           },
           {
             "role": "worker",
@@ -665,9 +816,14 @@
               "cost_usd": 0.24,
               "has_cost": true,
               "input_tokens": 1000,
+              "fresh_input_tokens": 610,
               "output_tokens": 190,
-              "cache_read_tokens": 390
-            }
+              "cache_read_tokens": 390,
+              "cache_write_tokens": 0,
+              "cache_hit_rate": 0.39
+            },
+            "cost_share": 0.6857142857142857,
+            "time_share": 0.6428571428571429
           },
           {
             "role": "reviewer-1",
@@ -679,9 +835,14 @@
               "cost_usd": 0.11000000000000001,
               "has_cost": true,
               "input_tokens": 500,
+              "fresh_input_tokens": 340,
               "output_tokens": 90,
-              "cache_read_tokens": 160
-            }
+              "cache_read_tokens": 160,
+              "cache_write_tokens": 0,
+              "cache_hit_rate": 0.32
+            },
+            "cost_share": 0.31428571428571433,
+            "time_share": 0.35714285714285715
           }
         ],
         "lanes": [
@@ -730,8 +891,33 @@
               "cost_usd": 0.35,
               "has_cost": true,
               "input_tokens": 1500,
+              "fresh_input_tokens": 950,
               "output_tokens": 280,
-              "cache_read_tokens": 550
+              "cache_read_tokens": 550,
+              "cache_write_tokens": 0,
+              "cache_hit_rate": 0.36666666666666664,
+              "models": [
+                {
+                  "model": "claude-sonnet-4-5",
+                  "input_tokens": 1000,
+                  "fresh_input_tokens": 610,
+                  "cache_read_tokens": 390,
+                  "cache_write_tokens": 0,
+                  "output_tokens": 190,
+                  "cost_usd": 0.24,
+                  "has_cost": true
+                },
+                {
+                  "model": "gpt-5",
+                  "input_tokens": 500,
+                  "fresh_input_tokens": 340,
+                  "cache_read_tokens": 160,
+                  "cache_write_tokens": 0,
+                  "output_tokens": 90,
+                  "cost_usd": 0.11000000000000001,
+                  "has_cost": true
+                }
+              ]
             },
             "review": {
               "reviewer": "opencode",
@@ -754,9 +940,14 @@
                   "cost_usd": 0.24,
                   "has_cost": true,
                   "input_tokens": 1000,
+                  "fresh_input_tokens": 610,
                   "output_tokens": 190,
-                  "cache_read_tokens": 390
-                }
+                  "cache_read_tokens": 390,
+                  "cache_write_tokens": 0,
+                  "cache_hit_rate": 0.39
+                },
+                "cost_share": 0.6857142857142857,
+                "time_share": 0.6428571428571429
               },
               {
                 "role": "reviewer-1",
@@ -768,9 +959,14 @@
                   "cost_usd": 0.11000000000000001,
                   "has_cost": true,
                   "input_tokens": 500,
+                  "fresh_input_tokens": 340,
                   "output_tokens": 90,
-                  "cache_read_tokens": 160
-                }
+                  "cache_read_tokens": 160,
+                  "cache_write_tokens": 0,
+                  "cache_hit_rate": 0.32
+                },
+                "cost_share": 0.31428571428571433,
+                "time_share": 0.35714285714285715
               }
             ]
           },
@@ -842,9 +1038,13 @@
             "cost_usd": 0.4,
             "has_cost": true,
             "input_tokens": 0,
+            "fresh_input_tokens": 0,
             "output_tokens": 0,
-            "cache_read_tokens": 0
+            "cache_read_tokens": 0,
+            "cache_write_tokens": 0,
+            "cache_hit_rate": null
           },
+          "cost_per_task": 0.4,
           "cadence": "change",
           "review_label": "no review",
           "review": {
@@ -865,8 +1065,11 @@
                 "cost_usd": 0.4,
                 "has_cost": true,
                 "input_tokens": 0,
+                "fresh_input_tokens": 0,
                 "output_tokens": 0,
-                "cache_read_tokens": 0
+                "cache_read_tokens": 0,
+                "cache_write_tokens": 0,
+                "cache_hit_rate": null
               }
             },
             {
@@ -907,8 +1110,11 @@
             "cost_usd": 0.4,
             "has_cost": true,
             "input_tokens": 0,
+            "fresh_input_tokens": 0,
             "output_tokens": 0,
-            "cache_read_tokens": 0
+            "cache_read_tokens": 0,
+            "cache_write_tokens": 0,
+            "cache_hit_rate": null
           }
         }
       ],
@@ -971,9 +1177,13 @@
           "cost_usd": 0.4,
           "has_cost": true,
           "input_tokens": 0,
+          "fresh_input_tokens": 0,
           "output_tokens": 0,
-          "cache_read_tokens": 0
+          "cache_read_tokens": 0,
+          "cache_write_tokens": 0,
+          "cache_hit_rate": null
         },
+        "cost_per_task": 0.4,
         "terminal": "t20",
         "wall": null,
         "resume": "good-vibes implement stopped-change --run 20261102-090000-stopped-change",

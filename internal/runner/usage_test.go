@@ -123,6 +123,46 @@ func TestUsageReturnsOnlyEachTurnDelta(t *testing.T) {
 	assert.Len(t, fake.callsMatching("agent", "start"), 1, "the session is reused")
 }
 
+func TestUsageReturnsPricedByModelBesideSum(t *testing.T) {
+	t.Parallel()
+	fake := newFakeHerdr()
+	ledger := &fakeLedger{id: "session-1", totals: map[string]harness.Usage{
+		"claude-sonnet": {
+			InputTokens: 1_000_000, OutputTokens: 1_000_000, CostUSD: 0.20, HasCost: true,
+		},
+		"claude-opus": {
+			InputTokens: 1_000_000, OutputTokens: 1_000_000, HasCost: false,
+		},
+	}}
+	adapter, runner := wrapLedger(t, fake, ledger, nil)
+
+	result := runUsageTurn(t, adapter, runner.worktree, "go", "", "claude-sonnet")
+	require.NotNil(t, result.Usage)
+	require.Len(t, result.ByModel, 2, "one entry per model")
+
+	// Sorted by model name, each entry labeled and priced on its own.
+	assert.Equal(t, "claude-opus", result.ByModel[0].Model)
+	assert.Equal(t, "claude-sonnet", result.ByModel[1].Model)
+	assert.True(t, result.ByModel[0].HasCost, "opus is priced from the catalog")
+	assert.InDelta(t, 90.0, result.ByModel[0].CostUSD, 1e-6)
+	assert.True(t, result.ByModel[1].HasCost, "sonnet keeps its recorded cost")
+	assert.InDelta(t, 0.20, result.ByModel[1].CostUSD, 1e-9)
+
+	var sum harness.Usage
+	for _, entry := range result.ByModel {
+		sum.InputTokens += entry.InputTokens
+		sum.OutputTokens += entry.OutputTokens
+		sum.CacheReadTokens += entry.CacheReadTokens
+		sum.CacheWriteTokens += entry.CacheWriteTokens
+		sum.CostUSD += entry.CostUSD
+	}
+	assert.Equal(t, result.Usage.InputTokens, sum.InputTokens, "the entries sum to Result.Usage")
+	assert.Equal(t, result.Usage.OutputTokens, sum.OutputTokens)
+	assert.Equal(t, result.Usage.CacheReadTokens, sum.CacheReadTokens)
+	assert.Equal(t, result.Usage.CacheWriteTokens, sum.CacheWriteTokens)
+	assert.InDelta(t, result.Usage.CostUSD, sum.CostUSD, 1e-9)
+}
+
 func TestUsagePinsOneUUIDPerNewAgent(t *testing.T) {
 	t.Parallel()
 	fake := newFakeHerdr()
@@ -224,6 +264,9 @@ func TestUsagePricesEmptyModelKeyAtLaunchedModel(t *testing.T) {
 	require.NotNil(t, result.Usage)
 	assert.True(t, result.Usage.HasCost)
 	assert.InDelta(t, 18.0, result.Usage.CostUSD, 1e-6, "$3 input plus $15 output")
+	require.Len(t, result.ByModel, 1)
+	assert.Equal(t, "claude-sonnet", result.ByModel[0].Model, "the empty ledger key takes the launched model")
+	assert.True(t, result.ByModel[0].HasCost)
 }
 
 func TestUsageUnknownPriceLeavesCostUnknown(t *testing.T) {
@@ -240,6 +283,37 @@ func TestUsageUnknownPriceLeavesCostUnknown(t *testing.T) {
 	assert.Equal(t, 10, result.Usage.OutputTokens)
 	assert.False(t, result.Usage.HasCost)
 	assert.Zero(t, result.Usage.CostUSD)
+	require.Len(t, result.ByModel, 1, "an unpriced model still gets an entry")
+	assert.Equal(t, "mystery-model", result.ByModel[0].Model)
+	assert.False(t, result.ByModel[0].HasCost)
+	assert.Equal(t, 100, result.ByModel[0].InputTokens)
+}
+
+func TestUsageUnpricedModelDoesNotZeroTheSum(t *testing.T) {
+	t.Parallel()
+	fake := newFakeHerdr()
+	ledger := &fakeLedger{id: "session-1", totals: map[string]harness.Usage{
+		"claude-sonnet": {InputTokens: 100, OutputTokens: 10, CostUSD: 0.10, HasCost: true},
+		"mystery-model": {InputTokens: 40, OutputTokens: 4, HasCost: false},
+	}}
+	adapter, runner := wrapLedger(t, fake, ledger, nil)
+
+	result := runUsageTurn(t, adapter, runner.worktree, "go", "", "claude-sonnet")
+	require.NotNil(t, result.Usage)
+	assert.Equal(t, 140, result.Usage.InputTokens, "an unpriced model still adds its tokens")
+	assert.Equal(t, 14, result.Usage.OutputTokens)
+	assert.True(t, result.Usage.HasCost, "the priced model keeps the turn's cost known")
+	assert.InDelta(t, 0.10, result.Usage.CostUSD, 1e-9, "the unpriced model does not zero the priced cost")
+
+	require.Len(t, result.ByModel, 2)
+	priced := result.ByModel[0]
+	require.Equal(t, "claude-sonnet", priced.Model)
+	assert.True(t, priced.HasCost, "a priced model keeps its cost beside an unpriced one")
+	assert.InDelta(t, 0.10, priced.CostUSD, 1e-9)
+	unknown := result.ByModel[1]
+	require.Equal(t, "mystery-model", unknown.Model)
+	assert.False(t, unknown.HasCost)
+	assert.Equal(t, 40, unknown.InputTokens)
 }
 
 func TestUsageReadErrorWarnsOnceAndReturnsNil(t *testing.T) {

@@ -244,12 +244,13 @@ func (l *lane) clearTask() {
 	l.cur().InFlight = nil
 }
 
-// addRoleUsage folds one harness usage delta into the active window.
-func (l *lane) addRoleUsage(role string, usage harness.Usage) {
+// addRoleUsage folds one harness usage delta into the active window under a
+// model bucket.
+func (l *lane) addRoleUsage(role, model string, usage harness.Usage) {
 	l.taskMu.Lock()
 	defer l.taskMu.Unlock()
 	if inFlight := l.cur().InFlight; inFlight != nil {
-		inFlight.Record(role, usage)
+		inFlight.Record(role, model, usage)
 	}
 }
 
@@ -257,13 +258,30 @@ func (l *lane) addRoleUsage(role string, usage harness.Usage) {
 // display. Streamed notes and a runner's returned result both go through here,
 // so headless and hosted turns record usage the same way.
 func (l *lane) recordUsage(role string, agent int, spec Role, usage harness.Usage) {
-	l.addRoleUsage(role, usage)
+	l.addRoleUsage(role, l.usageModel(spec, usage), usage)
 	l.observe(EventUsage, func(event *Event) {
 		event.Detail = role
 		event.Agent = agent
 		event.AgentRole = spec
 		event.Usage = usage
 	})
+}
+
+// unknownModel buckets usage whose role names no model, so no token goes
+// unaccounted for.
+const unknownModel = "unknown"
+
+// usageModel names the model a turn's spend belongs to. A harness that reports
+// its own model wins. Otherwise the role's configured model names the bucket,
+// and an unset model still gets one.
+func (l *lane) usageModel(spec Role, usage harness.Usage) string {
+	if usage.Model != "" {
+		return usage.Model
+	}
+	if model := modelFor(l.r.opts.Config, spec); model != "" {
+		return model
+	}
+	return unknownModel
 }
 
 // addRoleDuration records one turn's wall-clock time against its role.
@@ -2016,9 +2034,14 @@ func (l *lane) callHarness(ctx context.Context, t turn) (harness.Result, error) 
 	// token usage, so phase and agent timing stays accurate.
 	l.addRoleDuration(t.role, l.r.opts.Now().Sub(turnStarted))
 	// A hosted runner reads its harness's own ledger and returns the turn's
-	// delta. A headless adapter streams its usage through the narrator and
-	// leaves Result.Usage nil, so this fold never counts it twice.
-	if result.Usage != nil {
+	// delta, split by model plus the same spend as one sum. A headless adapter
+	// streams its usage through the narrator and leaves both empty, so this fold
+	// never counts a turn twice.
+	if len(result.ByModel) > 0 {
+		for _, entry := range result.ByModel {
+			l.recordUsage(t.role, t.agent, t.spec, entry)
+		}
+	} else if result.Usage != nil {
 		l.recordUsage(t.role, t.agent, t.spec, *result.Usage)
 	}
 	if runErr != nil {

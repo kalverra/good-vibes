@@ -359,7 +359,10 @@ type dashModel struct {
 	view         viewMode
 	focusedAgent int
 	autoFollow   bool
-	inspectors   map[int]*agentInspector
+	// usagePane swaps the overview drawer's left pane from activity to the
+	// usage breakdown. Leaving the overview resets it.
+	usagePane  bool
+	inspectors map[int]*agentInspector
 
 	stage     stage
 	passing   int
@@ -546,6 +549,8 @@ func (m *dashModel) handleKey(key string) (tea.Model, tea.Cmd) {
 		return m, m.attach(m.followAgent())
 	case key == "v":
 		m.toggleView()
+	case key == "u":
+		m.toggleUsage()
 	case key == "f":
 		m.resumeFollow()
 	case key == "esc":
@@ -665,7 +670,17 @@ func (m *dashModel) toggleView() {
 		m.view = viewOverview
 		return
 	}
+	m.usagePane = false
 	m.view = viewFocus
+}
+
+// toggleUsage swaps the overview drawer's left pane between Global Activity and
+// the usage breakdown. Compact layouts and Focus Mode have no room for it.
+func (m *dashModel) toggleUsage() {
+	if m.view != viewOverview || m.compactViewport() {
+		return
+	}
+	m.usagePane = !m.usagePane
 }
 
 // resumeFollow points the inspector back at the active agent and returns its
@@ -686,6 +701,7 @@ func (m *dashModel) pinAgent(index int) {
 	m.focusedAgent = index
 	m.autoFollow = false
 	m.inspector(index).scrollOffset = 0
+	m.usagePane = false
 	m.view = viewFocus
 }
 

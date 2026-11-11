@@ -1,6 +1,7 @@
 package orchestrate_test
 
 import (
+	"encoding/json"
 	"maps"
 	"testing"
 	"time"
@@ -244,7 +245,242 @@ func TestUsageEmpty(t *testing.T) {
 	assert.False(t, orchestrate.Usage{InputTokens: 1}.Empty())
 	assert.False(t, orchestrate.Usage{OutputTokens: 1}.Empty())
 	assert.False(t, orchestrate.Usage{CacheReadTokens: 1}.Empty())
+	assert.False(t, orchestrate.Usage{CacheWriteTokens: 1}.Empty(), "a cache-write-only value is not empty")
 	assert.False(t, orchestrate.Usage{Roles: map[string]orchestrate.Usage{"worker": {}}}.Empty())
+	assert.False(t, orchestrate.Usage{Models: map[string]orchestrate.Usage{"opus": {}}}.Empty())
+}
+
+func TestUsageRecordFillsTotalRoleAndModelOnce(t *testing.T) {
+	t.Parallel()
+
+	var usage orchestrate.Usage
+	usage.Record("worker", "claude-opus", harness.Usage{
+		InputTokens:      100,
+		OutputTokens:     10,
+		CacheReadTokens:  20,
+		CacheWriteTokens: 5,
+		CostUSD:          0.10,
+		HasCost:          true,
+	})
+
+	assert.Equal(t, 100, usage.InputTokens)
+	assert.Equal(t, 10, usage.OutputTokens)
+	assert.Equal(t, 20, usage.CacheReadTokens)
+	assert.Equal(t, 5, usage.CacheWriteTokens)
+	assert.InDelta(t, 0.10, usage.CostUSD, 1e-9)
+	assert.True(t, usage.HasCost)
+
+	want := orchestrate.Usage{
+		InputTokens: 100, OutputTokens: 10, CacheReadTokens: 20, CacheWriteTokens: 5,
+		CostUSD: 0.10, HasCost: true,
+	}
+	require.Equal(t, want, usage.Roles["worker"])
+	require.Equal(t, want, usage.Models["claude-opus"], "the model entry has no time or nested breakdown")
+	assert.Zero(t, usage.Models["claude-opus"].DurationMS)
+}
+
+func TestUsageRecordSplitsTwoModelsInOneTurn(t *testing.T) {
+	t.Parallel()
+
+	var usage orchestrate.Usage
+	usage.Record("worker", "claude-opus", harness.Usage{
+		InputTokens: 60, OutputTokens: 6, CostUSD: 0.06, HasCost: true,
+	})
+	usage.Record("worker", "claude-sonnet", harness.Usage{
+		InputTokens: 40, OutputTokens: 4, CostUSD: 0.01, HasCost: true,
+	})
+
+	assert.Equal(t, 100, usage.InputTokens)
+	assert.Equal(t, 10, usage.OutputTokens)
+	assert.InDelta(t, 0.07, usage.CostUSD, 1e-9)
+	require.Len(t, usage.Models, 2, "one entry per model")
+	assert.Equal(t, 60, usage.Models["claude-opus"].InputTokens)
+	assert.Equal(t, 40, usage.Models["claude-sonnet"].InputTokens)
+	require.Contains(t, usage.Roles, "worker")
+	assert.Equal(t, 100, usage.Roles["worker"].InputTokens, "the role entry stays one total")
+}
+
+func TestUsageRecordWithoutModelSkipsModelEntry(t *testing.T) {
+	t.Parallel()
+
+	var usage orchestrate.Usage
+	usage.Record("worker", "", harness.Usage{InputTokens: 10})
+	usage.Record("", "claude-opus", harness.Usage{InputTokens: 5})
+
+	assert.Equal(t, 15, usage.InputTokens)
+	require.Contains(t, usage.Roles, "worker")
+	assert.NotContains(t, usage.Roles, "")
+	assert.Len(t, usage.Models, 1)
+}
+
+func TestUsageAddMergesModelsAndCacheWrites(t *testing.T) {
+	t.Parallel()
+
+	a := orchestrate.Usage{
+		CacheWriteTokens: 3,
+		Models: map[string]orchestrate.Usage{
+			"claude-opus": {InputTokens: 10, CostUSD: 0.10, HasCost: true},
+		},
+	}
+	b := orchestrate.Usage{
+		CacheWriteTokens: 4,
+		Models: map[string]orchestrate.Usage{
+			"claude-opus":   {InputTokens: 5, CostUSD: 0.05, HasCost: true},
+			"claude-sonnet": {InputTokens: 7, HasCost: false},
+		},
+	}
+
+	result := a.Add(b)
+
+	assert.Equal(t, 7, result.CacheWriteTokens)
+	require.Len(t, result.Models, 2)
+	opus := result.Models["claude-opus"]
+	assert.Equal(t, 15, opus.InputTokens)
+	assert.InDelta(t, 0.15, opus.CostUSD, 1e-9)
+	assert.True(t, opus.HasCost)
+	assert.Equal(t, orchestrate.Usage{InputTokens: 7}, result.Models["claude-sonnet"])
+	assert.Equal(t, 10, a.Models["claude-opus"].InputTokens, "Add does not mutate its inputs")
+	assert.Len(t, b.Models, 2)
+}
+
+func TestUsageOldStateRoundTripsUnchanged(t *testing.T) {
+	t.Parallel()
+
+	// A state.json written before cache writes and models existed has neither
+	// key. It decodes to zero values and marshals back to the same JSON.
+	const old = `{"duration_ms":1000,"cost_usd":0.05,"has_cost":true,"input_tokens":100,` +
+		`"output_tokens":20,"cache_read_tokens":5,"roles":{"worker":{"duration_ms":500,` +
+		`"cost_usd":0.02,"has_cost":true,"input_tokens":40,"output_tokens":8}}}`
+	var usage orchestrate.Usage
+	require.NoError(t, json.Unmarshal([]byte(old), &usage))
+	assert.Zero(t, usage.CacheWriteTokens)
+	assert.Empty(t, usage.Models)
+
+	out, err := json.Marshal(usage)
+	require.NoError(t, err)
+	assert.JSONEq(t, old, string(out))
+	assert.NotContains(t, string(out), "cache_write_tokens")
+	assert.NotContains(t, string(out), `"models"`)
+}
+
+func TestUsageFreshInput(t *testing.T) {
+	t.Parallel()
+
+	tests := []struct {
+		name     string
+		usage    orchestrate.Usage
+		expected int
+	}{
+		{
+			name:     "subtracts both cache kinds",
+			usage:    orchestrate.Usage{InputTokens: 100, CacheReadTokens: 30, CacheWriteTokens: 20},
+			expected: 50,
+		},
+		{
+			name:     "floors at zero when cache exceeds input",
+			usage:    orchestrate.Usage{InputTokens: 10, CacheReadTokens: 20, CacheWriteTokens: 5},
+			expected: 0,
+		},
+		{
+			name:     "no input is no fresh input",
+			usage:    orchestrate.Usage{},
+			expected: 0,
+		},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+			assert.Equal(t, tt.expected, tt.usage.FreshInput())
+		})
+	}
+}
+
+func TestUsageCacheHitRate(t *testing.T) {
+	t.Parallel()
+
+	rate, ok := orchestrate.Usage{InputTokens: 100, CacheReadTokens: 25}.CacheHitRate()
+	require.True(t, ok)
+	assert.InDelta(t, 0.25, rate, 1e-9)
+
+	rate, ok = orchestrate.Usage{InputTokens: 100}.CacheHitRate()
+	require.True(t, ok, "a zero rate with input is still a known rate")
+	assert.Zero(t, rate)
+
+	_, ok = orchestrate.Usage{}.CacheHitRate()
+	assert.False(t, ok, "the rate is undefined without input")
+}
+
+func TestUsageModelsByCost(t *testing.T) {
+	t.Parallel()
+
+	usage := orchestrate.Usage{Models: map[string]orchestrate.Usage{
+		"sonnet": {InputTokens: 100, HasCost: true, CostUSD: 0.05},
+		"opus":   {InputTokens: 50, HasCost: true, CostUSD: 0.20},
+		"haiku":  {InputTokens: 200, HasCost: true, CostUSD: 0.05},
+		"zeta":   {InputTokens: 200, HasCost: true, CostUSD: 0.05},
+		"old":    {InputTokens: 10, HasCost: false, CostUSD: 9.99},
+	}}
+
+	models := usage.ModelsByCost()
+	require.Len(t, models, 5)
+	assert.Equal(t, []string{"opus", "haiku", "zeta", "sonnet", "old"}, modelNames(models),
+		"spend first, then tokens, then name; unknown spend sorts last")
+	assert.Nil(t, orchestrate.Usage{}.ModelsByCost())
+}
+
+// modelNames lists model names for an ordering assertion.
+func modelNames(models []orchestrate.ModelUsage) []string {
+	names := make([]string, 0, len(models))
+	for _, model := range models {
+		names = append(names, model.Model)
+	}
+	return names
+}
+
+func TestUsageRoleShares(t *testing.T) {
+	t.Parallel()
+
+	usage := orchestrate.Usage{Roles: map[string]orchestrate.Usage{
+		"worker":     {DurationMS: 300, HasCost: true, CostUSD: 0.30},
+		"reviewer-1": {DurationMS: 100, HasCost: true, CostUSD: 0.10},
+		"helper":     {DurationMS: 100, HasCost: false, CostUSD: 9.99},
+	}}
+
+	shares := usage.RoleShares()
+	require.Len(t, shares, 3)
+	assert.InDelta(t, 0.75, shares["worker"].Cost, 1e-9)
+	assert.InDelta(t, 0.25, shares["reviewer-1"].Cost, 1e-9)
+	assert.Zero(t, shares["helper"].Cost, "a role with no known cost takes no share")
+	assert.InDelta(t, 0.6, shares["worker"].Time, 1e-9)
+	assert.InDelta(t, 0.2, shares["reviewer-1"].Time, 1e-9)
+	assert.InDelta(t, 0.2, shares["helper"].Time, 1e-9)
+	assert.InDelta(t, 1, shares["worker"].Cost+shares["reviewer-1"].Cost, 1e-9)
+	assert.InDelta(
+		t,
+		1,
+		shares["worker"].Time+shares["reviewer-1"].Time+shares["helper"].Time,
+		1e-9,
+	)
+
+	assert.Nil(t, orchestrate.Usage{}.RoleShares())
+
+	zero := orchestrate.Usage{Roles: map[string]orchestrate.Usage{"worker": {}}}.RoleShares()
+	assert.Zero(t, zero["worker"].Cost, "a zero denominator yields zero, not a NaN")
+	assert.Zero(t, zero["worker"].Time)
+}
+
+func TestCostPerTask(t *testing.T) {
+	t.Parallel()
+
+	perTask, ok := orchestrate.CostPerTask(orchestrate.Usage{HasCost: true, CostUSD: 1.00}, 4)
+	require.True(t, ok)
+	assert.InDelta(t, 0.25, perTask, 1e-9)
+
+	_, ok = orchestrate.CostPerTask(orchestrate.Usage{HasCost: false, CostUSD: 1.00}, 4)
+	assert.False(t, ok, "unknown spend has no per-task cost")
+
+	_, ok = orchestrate.CostPerTask(orchestrate.Usage{HasCost: true, CostUSD: 1.00}, 0)
+	assert.False(t, ok, "no finished task has no per-task cost")
 }
 
 func TestWindowLifecycleTable(t *testing.T) {

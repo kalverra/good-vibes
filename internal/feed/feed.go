@@ -71,6 +71,9 @@ type Phase struct {
 	// Usage is the phase's active time, spend, and tokens. It is null when the
 	// phase has no checkpointed or in-flight work.
 	Usage *Usage `json:"usage,omitempty"`
+	// CostPerTask is the phase's spend per finished task, or null when its
+	// spend or finished tasks are unknown.
+	CostPerTask *float64 `json:"cost_per_task,omitempty"`
 	// Cadence is when this phase's reviewers run: change, phase, or task.
 	Cadence string `json:"cadence,omitempty"`
 	// Effort is the phase's effective rating. EffortInherited says the
@@ -184,6 +187,9 @@ type Run struct {
 	// Usage is the run's active time, spend, and tokens across landed
 	// checkpoints, unlanded lane checkpoints, and open in-flight windows.
 	Usage Usage `json:"usage"`
+	// CostPerTask is the run's spend per finished task, or null when its spend
+	// or finished tasks are unknown.
+	CostPerTask *float64 `json:"cost_per_task,omitempty"`
 	// Terminal is the Herdr desktop app terminal the run last reported from,
 	// or null outside the app.
 	Terminal *string `json:"terminal"`
@@ -274,8 +280,32 @@ type Usage struct {
 	CostUSD         float64 `json:"cost_usd"`
 	HasCost         bool    `json:"has_cost"`
 	InputTokens     int     `json:"input_tokens"`
-	OutputTokens    int     `json:"output_tokens"`
-	CacheReadTokens int     `json:"cache_read_tokens"`
+	// FreshInputTokens is the input the harness did not read from or write to
+	// its cache.
+	FreshInputTokens int `json:"fresh_input_tokens"`
+	OutputTokens     int `json:"output_tokens"`
+	CacheReadTokens  int `json:"cache_read_tokens"`
+	CacheWriteTokens int `json:"cache_write_tokens"`
+	// CacheHitRate is the cache-read fraction of input tokens, or null when the
+	// usage has no input.
+	CacheHitRate *float64 `json:"cache_hit_rate"`
+	// Models lists per-model usage in spend order. It is omitted when the usage
+	// records no model.
+	Models []ModelUsage `json:"models,omitempty"`
+}
+
+// ModelUsage is one model's tokens and spend inside a usage block. HasCost is
+// false when the model's spend is unknown, so a view shows a missing price
+// instead of zero.
+type ModelUsage struct {
+	Model            string  `json:"model"`
+	InputTokens      int     `json:"input_tokens"`
+	FreshInputTokens int     `json:"fresh_input_tokens"`
+	CacheReadTokens  int     `json:"cache_read_tokens"`
+	CacheWriteTokens int     `json:"cache_write_tokens"`
+	OutputTokens     int     `json:"output_tokens"`
+	CostUSD          float64 `json:"cost_usd"`
+	HasCost          bool    `json:"has_cost"`
 }
 
 // Review is the newest reviewer verdict in the run folder.
@@ -301,6 +331,10 @@ type Role struct {
 	// phase-scoped on Phase.Roles and Lane.Roles. It is null when the role has
 	// no recorded usage.
 	Usage *Usage `json:"usage,omitempty"`
+	// CostShare and TimeShare are this role's fraction of the summed role spend
+	// and time. They are null when the role has no recorded usage.
+	CostShare *float64 `json:"cost_share,omitempty"`
+	TimeShare *float64 `json:"time_share,omitempty"`
 }
 
 // Build reads every active change, or just one when slug is set. A change that
@@ -451,6 +485,9 @@ func phases(cfg config.Config, view *runview.View) []Phase {
 			Activity:        activityFromView(phase.Activity),
 			Roles:           roles,
 		}
+		if perTask, ok := orchestrate.CostPerTask(phase.Usage, phase.TasksDone); ok {
+			entry.CostPerTask = &perTask
+		}
 		out = append(out, entry)
 	}
 	return out
@@ -556,6 +593,9 @@ func buildRun(cfg config.Config, project, slug string, view *runview.View) *Run 
 	}
 	entry.Review = reviewFromView(view.Review)
 	entry.Final = finalGateFromView(cfg, view.Final)
+	if perTask, ok := orchestrate.CostPerTask(view.Usage, view.TasksDone); ok {
+		entry.CostPerTask = &perTask
+	}
 	return entry
 }
 
@@ -633,22 +673,50 @@ func wireUsage(u orchestrate.Usage) *Usage {
 	if u.Empty() {
 		return nil
 	}
-	return &Usage{
-		DurationSeconds: u.DurationMS / 1000,
-		CostUSD:         u.CostUSD,
-		HasCost:         u.HasCost,
-		InputTokens:     u.InputTokens,
-		OutputTokens:    u.OutputTokens,
-		CacheReadTokens: u.CacheReadTokens,
+	out := &Usage{
+		DurationSeconds:  u.DurationMS / 1000,
+		CostUSD:          u.CostUSD,
+		HasCost:          u.HasCost,
+		InputTokens:      u.InputTokens,
+		FreshInputTokens: u.FreshInput(),
+		OutputTokens:     u.OutputTokens,
+		CacheReadTokens:  u.CacheReadTokens,
+		CacheWriteTokens: u.CacheWriteTokens,
 	}
+	if rate, ok := u.CacheHitRate(); ok {
+		out.CacheHitRate = &rate
+	}
+	if models := u.ModelsByCost(); len(models) > 0 {
+		out.Models = make([]ModelUsage, 0, len(models))
+		for _, model := range models {
+			out.Models = append(out.Models, ModelUsage{
+				Model:            model.Model,
+				InputTokens:      model.Usage.InputTokens,
+				FreshInputTokens: model.Usage.FreshInput(),
+				CacheReadTokens:  model.Usage.CacheReadTokens,
+				CacheWriteTokens: model.Usage.CacheWriteTokens,
+				OutputTokens:     model.Usage.OutputTokens,
+				CostUSD:          model.Usage.CostUSD,
+				HasCost:          model.Usage.HasCost,
+			})
+		}
+	}
+	return out
 }
 
-// withRoleUsage attaches the matching usage block to each lineup entry.
+// withRoleUsage attaches the matching usage block and its share of the role
+// spend and time to each lineup entry.
 func withRoleUsage(entries []Role, usage map[string]orchestrate.Usage) []Role {
+	shares := orchestrate.Usage{Roles: usage}.RoleShares()
 	out := make([]Role, 0, len(entries))
 	for _, entry := range entries {
 		if role, ok := usage[entry.Role]; ok {
 			entry.Usage = wireUsage(role)
+			if share, ok := shares[entry.Role]; ok {
+				cost, shareTime := share.Cost, share.Time
+				entry.CostShare = &cost
+				entry.TimeShare = &shareTime
+			}
 		}
 		out = append(out, entry)
 	}

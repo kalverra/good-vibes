@@ -52,6 +52,20 @@ func (a resultUsageAdapter) Run(context.Context, harness.Request) (harness.Resul
 	return harness.Result{Usage: &usage}, nil
 }
 
+// byModelUsageAdapter returns its spend split by model plus the same spend as
+// one sum, the way the Herdr runner does after reading the harness's ledger.
+type byModelUsageAdapter struct {
+	usage   harness.Usage
+	byModel []harness.Usage
+}
+
+func (byModelUsageAdapter) Name() string { return "fake" }
+
+func (a byModelUsageAdapter) Run(context.Context, harness.Request) (harness.Result, error) {
+	usage := a.usage
+	return harness.Result{Usage: &usage, ByModel: a.byModel}, nil
+}
+
 // streamUsageAdapter narrates its spend and leaves Result.Usage nil, the way a
 // headless adapter does.
 type streamUsageAdapter struct {
@@ -102,7 +116,7 @@ func TestCallHarnessFoldsResultUsage(t *testing.T) {
 		adapter: resultUsageAdapter{usage: want},
 		req:     harness.Request{Dir: l.worktree.Dir},
 		role:    "worker",
-		spec:    Role{Harness: "fake"},
+		spec:    Role{Harness: "fake", Model: "fake-model"},
 		logName: "result-usage.log",
 	})
 	require.NoError(t, err)
@@ -120,6 +134,8 @@ func TestCallHarnessFoldsResultUsage(t *testing.T) {
 	assert.Equal(t, 100, inFlight.Roles["worker"].InputTokens)
 	assert.Equal(t, 20, inFlight.Roles["worker"].OutputTokens)
 	assert.True(t, inFlight.Roles["worker"].HasCost)
+	require.Contains(t, inFlight.Models, "fake-model", "a turn without ByModel groups under the role's model")
+	assert.Equal(t, 100, inFlight.Models["fake-model"].InputTokens)
 
 	events := usageEvents(observer.events)
 	require.Len(t, events, 1, "a returned usage sends one EventUsage")
@@ -140,7 +156,7 @@ func TestCallHarnessCountsStreamedUsageOnce(t *testing.T) {
 		adapter: streamUsageAdapter{usage: want},
 		req:     harness.Request{Dir: l.worktree.Dir},
 		role:    "worker",
-		spec:    Role{Harness: "fake"},
+		spec:    Role{Harness: "fake", Model: "fake-model"},
 		logName: "stream-usage.log",
 	})
 	require.NoError(t, err)
@@ -153,8 +169,52 @@ func TestCallHarnessCountsStreamedUsageOnce(t *testing.T) {
 	assert.Equal(t, 2, inFlight.CacheReadTokens)
 	require.Contains(t, inFlight.Roles, "worker")
 	assert.Equal(t, 40, inFlight.Roles["worker"].InputTokens)
+	require.Contains(t, inFlight.Models, "fake-model", "a headless turn groups under the role's model")
+	assert.Equal(t, 40, inFlight.Models["fake-model"].InputTokens)
 
 	events := usageEvents(observer.events)
 	require.Len(t, events, 1, "a headless turn sends one EventUsage")
 	assert.Equal(t, want, events[0].Usage)
+}
+
+func TestCallHarnessRecordsByModelOnce(t *testing.T) {
+	t.Parallel()
+	observer := &eventCollector{}
+	l := usageLane(t, observer)
+	l.beginTask()
+	opus := harness.Usage{
+		Model: "claude-opus", InputTokens: 60, OutputTokens: 6, CostUSD: 0.06, HasCost: true,
+	}
+	sonnet := harness.Usage{
+		Model: "claude-sonnet", InputTokens: 40, OutputTokens: 4, CostUSD: 0.01, HasCost: true,
+	}
+	sum := harness.Usage{
+		InputTokens: 100, OutputTokens: 10, CostUSD: 0.07, HasCost: true,
+	}
+
+	result, err := l.callHarness(context.Background(), turn{
+		adapter: byModelUsageAdapter{usage: sum, byModel: []harness.Usage{opus, sonnet}},
+		req:     harness.Request{Dir: l.worktree.Dir},
+		role:    "worker",
+		spec:    Role{Harness: "fake", Model: "claude-sonnet"},
+		logName: "by-model-usage.log",
+	})
+	require.NoError(t, err)
+	require.NotNil(t, result.Usage)
+
+	inFlight := l.cur().InFlight
+	require.NotNil(t, inFlight)
+	assert.Equal(t, 100, inFlight.InputTokens, "ByModel entries are recorded instead of Result.Usage")
+	assert.Equal(t, 10, inFlight.OutputTokens)
+	assert.InDelta(t, 0.07, inFlight.CostUSD, 1e-9)
+	require.Len(t, inFlight.Models, 2)
+	assert.Equal(t, 60, inFlight.Models["claude-opus"].InputTokens)
+	assert.Equal(t, 40, inFlight.Models["claude-sonnet"].InputTokens)
+	require.Contains(t, inFlight.Roles, "worker")
+	assert.Equal(t, 100, inFlight.Roles["worker"].InputTokens, "the role keeps one total for the turn")
+
+	events := usageEvents(observer.events)
+	require.Len(t, events, 2, "the lane emits one EventUsage per model entry")
+	assert.Equal(t, "claude-opus", events[0].Usage.Model)
+	assert.Equal(t, "claude-sonnet", events[1].Usage.Model)
 }

@@ -58,21 +58,43 @@ func summaryDoneRun() *orchestrate.Run {
 				Name: "task-1", Phase: 1, Task: 1,
 				Usage: orchestrate.Usage{
 					DurationMS: 60000, CostUSD: 0.10, HasCost: true,
-					InputTokens: 1000, OutputTokens: 200, CacheReadTokens: 300,
+					InputTokens: 1000, OutputTokens: 200, CacheReadTokens: 300, CacheWriteTokens: 100,
+					Models: map[string]orchestrate.Usage{
+						"claude-sonnet-4-5": {
+							CostUSD: 0.10, HasCost: true,
+							InputTokens: 1000, OutputTokens: 200, CacheReadTokens: 300, CacheWriteTokens: 100,
+						},
+					},
 				},
 			},
 			{
 				Name: "task-2", Phase: 1, Task: 2,
 				Usage: orchestrate.Usage{
 					DurationMS: 90000, CostUSD: 0.20, HasCost: true,
-					InputTokens: 1500, OutputTokens: 300, CacheReadTokens: 400,
+					InputTokens: 1500, OutputTokens: 300, CacheReadTokens: 400, CacheWriteTokens: 150,
+					Models: map[string]orchestrate.Usage{
+						"claude-sonnet-4-5": {
+							CostUSD: 0.10, HasCost: true,
+							InputTokens: 1000, OutputTokens: 200, CacheReadTokens: 300, CacheWriteTokens: 100,
+						},
+						"gpt-5": {
+							CostUSD: 0.10, HasCost: true,
+							InputTokens: 500, OutputTokens: 100, CacheReadTokens: 100, CacheWriteTokens: 50,
+						},
+					},
 				},
 			},
 			{
 				Name: "phase-1-review-1", Phase: 1,
 				Usage: orchestrate.Usage{
 					DurationMS: 30000, CostUSD: 0.05, HasCost: true,
-					InputTokens: 500, OutputTokens: 100, CacheReadTokens: 100,
+					InputTokens: 500, OutputTokens: 100, CacheReadTokens: 100, CacheWriteTokens: 50,
+					Models: map[string]orchestrate.Usage{
+						"gpt-5": {
+							CostUSD: 0.05, HasCost: true,
+							InputTokens: 500, OutputTokens: 100, CacheReadTokens: 100, CacheWriteTokens: 50,
+						},
+					},
 				},
 			},
 			{
@@ -80,20 +102,42 @@ func summaryDoneRun() *orchestrate.Run {
 				Usage: orchestrate.Usage{
 					DurationMS: 20000, CostUSD: 0.02, HasCost: true,
 					InputTokens: 200, OutputTokens: 50, CacheReadTokens: 20,
+					Models: map[string]orchestrate.Usage{
+						"gpt-5": {
+							CostUSD: 0.02, HasCost: true,
+							InputTokens: 200, OutputTokens: 50, CacheReadTokens: 20,
+						},
+					},
 				},
 			},
 			{
 				Name: "task-3", Phase: 2, Task: 3,
 				Usage: orchestrate.Usage{
 					DurationMS: 120000, CostUSD: 0.30, HasCost: true,
-					InputTokens: 2000, OutputTokens: 400, CacheReadTokens: 600,
+					InputTokens: 2000, OutputTokens: 400, CacheReadTokens: 600, CacheWriteTokens: 200,
+					Models: map[string]orchestrate.Usage{
+						"claude-sonnet-4-5": {
+							CostUSD: 0.20, HasCost: true,
+							InputTokens: 1000, OutputTokens: 200, CacheReadTokens: 300, CacheWriteTokens: 100,
+						},
+						"gpt-5": {
+							CostUSD: 0.10, HasCost: true,
+							InputTokens: 1000, OutputTokens: 200, CacheReadTokens: 300, CacheWriteTokens: 100,
+						},
+					},
 				},
 			},
 			{
 				Name: "final", Phase: 2, Final: true,
 				Usage: orchestrate.Usage{
 					DurationMS: 40000, CostUSD: 0.08, HasCost: true,
-					InputTokens: 800, OutputTokens: 150, CacheReadTokens: 200,
+					InputTokens: 800, OutputTokens: 150, CacheReadTokens: 200, CacheWriteTokens: 80,
+					Models: map[string]orchestrate.Usage{
+						"gpt-5": {
+							CostUSD: 0.08, HasCost: true,
+							InputTokens: 800, OutputTokens: 150, CacheReadTokens: 200, CacheWriteTokens: 80,
+						},
+					},
 				},
 			},
 		},
@@ -370,13 +414,16 @@ func TestBuildSummaryCountsUnlandedLanesAndInFlight(t *testing.T) {
 	assert.Contains(t, summary, "- Checkpoints: 1\n", "checkpoints count reflects recorded run checkpoints")
 	assert.Contains(t, summary, "- Duration: 1m55s\n")
 	assert.Contains(t, summary, "- Cost: $0.50\n")
-	assert.Contains(t, summary, "- Input tokens: 2000\n")
-	assert.Contains(t, summary, "- Output tokens: 410\n")
+	assert.Contains(t, summary, "- Fresh input tokens: 1800\n")
 	assert.Contains(t, summary, "- Cache read tokens: 200\n")
+	assert.Contains(t, summary, "- Cache write tokens: 0\n")
+	assert.Contains(t, summary, "- Output tokens: 410\n")
 
 	// Phase 1 totals should only count phase 1's landed checkpoint.
-	assert.Contains(t, summary, "Phase totals: 1 checkpoints, 1m0s, $0.10, 500 input / 100 output / 50 cache tokens")
+	assert.Contains(t, summary,
+		"Phase totals: 1 checkpoints, 1m0s, $0.10, 500 input / 100 output / 50 cache read / 0 cache write tokens")
 
 	// Phase 2 totals should count unlanded lane 1 checkpoints + lane 1 in-flight + run in-flight.
-	assert.Contains(t, summary, "Phase totals: 0 checkpoints, 55s, $0.40, 1500 input / 310 output / 150 cache tokens")
+	assert.Contains(t, summary,
+		"Phase totals: 0 checkpoints, 55s, $0.40, 1500 input / 310 output / 150 cache read / 0 cache write tokens")
 }

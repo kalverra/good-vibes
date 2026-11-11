@@ -22,26 +22,27 @@ still choose a single interactive session instead.
 
 On a terminal, `implement` opens a start screen first. It shows the plan and the run style: one interactive session, the
 orchestrated run with the current config, or a saved profile. Choosing a run shows a `Review:` line in the header that
-says where review happens: `Review: once, at the final gate · [top]` for the default, `Review: after every phase ·
-[top]` when every phase reviews on its own, `Review: phases 2–3 per phase · final gate reviews all` when the roster
-mixes cadences, and `Review: none · verify only` in the warning tone when nothing reviews. Every phase the run will
-cover follows, in order, as a three-line block: the phase and its rating, the task count, and labeled pills naming who
-builds it and when it reviews. A change-cadence phase reads `build [mid] · final review`, a phase cadence reads
-`build [mid] · review [top] per phase`, a task cadence reads `build [mid] · review [top] per task`, and a change-cadence
-phase with no final reviewer reads `build [mid] · no review` in the warning tone. When the final gate is on, a
-`Final gate` row follows the phases and reads `fix [mid] · review [top]`, with `reviewers from run` beneath it when the
-gate inherits its reviewers. Every phase begins with that lineup. `tab` moves between rows, `enter` edits the selected
-row's agents, `c` cycles the selected phase's cadence, and `A` copies the selected phase lineup to every phase; it
-never copies into the final gate. Each role can name a harness, a configured tier, or an exact model id:
+says where review happens: `Review: once, at the final gate · [top]` for the default,
+`Review: after every phase · [top]` when every phase reviews on its own,
+`Review: phases 2–3 per phase · final gate reviews all` when the roster mixes cadences, and `Review: none · verify only`
+in the warning tone when nothing reviews. Every phase the run will cover follows, in order, as a three-line block: the
+phase and its rating, the task count, and labeled pills naming who builds it and when it reviews. A change-cadence phase
+reads `build [mid] · final review`, a phase cadence reads `build [mid] · review [top] per phase`, a task cadence reads
+`build [mid] · review [top] per task`, and a change-cadence phase with no final reviewer reads `build [mid] · no review`
+in the warning tone. When the final gate is on, a `Final gate` row follows the phases and reads
+`fix [mid] · review [top]`, with `reviewers from run` beneath it when the gate inherits its reviewers. Every phase
+begins with that lineup. `tab` moves between rows, `enter` edits the selected row's agents, `c` cycles the selected
+phase's cadence, and `A` copies the selected phase lineup to every phase; it never copies into the final gate. Each role
+can name a harness, a configured tier, or an exact model id:
 
 - `claude` uses the harness's default model.
 - `claude:top` uses the `top` model mapped in `[harness.claude.tiers]`.
 - `claude@claude-opus-5-5` uses that exact model id.
 
 A change-cadence phase hides its own reviewers, because they never run there. Selecting the phase shows no reviewer
-cards and does not offer `+ Add reviewer`; the detail pane says `The final gate reviews this phase ([top]). Press c to
-review it on its own.` The saved reviewers stay in the roster, so the first `c` brings them back. In a boundary picker,
-which has no phase pane, `c` works from the agents pane.
+cards and does not offer `+ Add reviewer`; the detail pane says
+`The final gate reviews this phase ([top]). Press c to review it on its own.` The saved reviewers stay in the roster, so
+the first `c` brings them back. In a boundary picker, which has no phase pane, `c` works from the agents pane.
 
 The screen lists the models already mapped in config as quick choices and has a custom field for any other model id. Use
 `--worker` and `--reviewer` to prefill every phase; either flag also removes the single-session option. `--reviewer`
@@ -57,9 +58,9 @@ worker, reviewers, and review cadence. An unmapped rating keeps the run profile'
 rating as `effort med`; a phase that inherits the design's rating says `effort med (from change)` and renders muted,
 while a hard rating on the phase itself uses the warning tone. A change with no rating shows no `Effort:` item and no
 tags. The change's rating also picks the run profile and the final gate lineup, and the header names both the rating and
-`Profile: <name> (from effort <level>)`.
-`--worker` and `--reviewer` still fill every phase and replace the per-phase picks, while the run profile keeps its
-rounds, final gate, and other run-wide settings. `--no-pick` and `--print` resolve the same roster the screen shows.
+`Profile: <name> (from effort <level>)`. `--worker` and `--reviewer` still fill every phase and replace the per-phase
+picks, while the run profile keeps its rounds, final gate, and other run-wide settings. `--no-pick` and `--print`
+resolve the same roster the screen shows.
 
 The roster is saved with the run. Phase boundaries follow it silently, so a run can be left alone from the first task to
 the last. `--pick-phases` keeps the older flow: the boundary picker opens, prefilled with that phase's roster entry, and
@@ -70,7 +71,8 @@ dismissal behavior. The final gate row is saved on the run with the phase roster
 and reviewers even when config changed, and edits to the row replace them. A picker answer writes back to the same saved
 lineup. A run from before the gate saved a lineup inherits the last task phase's worker, not the phase it stopped in.
 The preview and the run use the same plan, so the final worker the screen shows is the one the gate runs. `--print` and
-`status` print the final lineup and the final verify commands beside the phase roster. `--print` also prints `final.land`.
+`status` print the final lineup and the final verify commands beside the phase roster. `--print` also prints
+`final.land`.
 
 When the design has a parallel group, the start screen shows a Teams section. For an orchestrated run it reads, for
 example, `3 of 3 · phases of a parallel group run at once · +/- changes`. `+` (or `=`) raises the count and `-` lowers
@@ -505,6 +507,11 @@ tokens over time spent working). Input counts cached prompt tokens. Cost shows `
 Antigravity does. A phase boundary keeps the totals when the lineup stays the same; changing an agent starts its totals
 fresh. The full JSON stream stays in the turn transcript under `.good-vibes/runs/<id>/`.
 
+In Overview Mode, `u` swaps Global Activity for a usage table and back. It shows fresh, cache read, cache write, and
+output tokens with the cache hit rate, then model rows sorted by spend, then roles with their time, spend, and cost
+share. A run with no model entries omits the model table and keeps the token and role lines. The key and its footer hint
+are hidden in the compact layout and Focus Mode, and leaving the overview returns the pane to activity.
+
 The Live Inspector follows the newest working agent, falls back to a blocked agent and then the worker, and marks the
 focused agent with `★` in its card and in the inspector header. Press `1` through `9` to pin an agent by position; the
 header switches to `[PINNED]` and the dashboard opens Focus Mode. In Focus Mode the active phase collapses to one
@@ -593,27 +600,35 @@ section.
 
 Each checkpoint records its task's phase and number, hidden ref, and write time. It also records active time, spend, and
 tokens in a nested `usage` block: `duration_ms`, `cost_usd`, `has_cost`, `input_tokens`, `output_tokens`,
-`cache_read_tokens`, and a `roles` map. `has_cost` is false when no harness reported a USD amount, but token counts are
-still saved, so a harness that reports only tokens still contributes. Cache reads are the part of `input_tokens` served
-from the prompt cache, not a separate total.
+`cache_read_tokens`, `cache_write_tokens`, a `models` map, and a `roles` map. `has_cost` is false when no harness
+reported a USD amount, but token counts are still saved, so a harness that reports only tokens still contributes. Cache
+reads and cache writes are parts of `input_tokens` served by or written to the prompt cache, not separate totals, so
+fresh input is the rest. Only Claude Code reports cache writes; every other harness reports zero, so its writes stay
+inside fresh input and a low cache hit rate there can be that, not a bust. `models` splits the same tokens and spend by
+the model that spent them, and the summary and views read fresh input, the cache hit rate, and the model order from
+these entries. A model with no recorded or catalog price stays unpriced while the priced models still sum, so the block
+keeps their spend and its cost is a lower bound.
 
 The `roles` map inside `usage` splits the same time, spend, and tokens by role: `worker`, `reviewer-1`, and so on. The
-binary collects stream usage even in plain mode, where no live dashboard is attached, by decoding each harness's output
-the same way. It also records each turn's wall-clock time against its role, so a harness that reports no tokens still
-contributes accurate active timing. A task's roles are merged into the checkpoint when the task is approved; a handoff's
-worker role is added to the phase's last checkpoint. When a parallel lane lands, its checkpoints' roles merge into the
-single phase checkpoint, so the parent run keeps the per-role breakdown.
+summary and views derive each role's share of the summed role spend and time from those entries. The binary collects
+stream usage even in plain mode, where no live dashboard is attached, by decoding each harness's output the same way. It
+also records each turn's wall-clock time against its role, so a harness that reports no tokens still contributes
+accurate active timing. A task's roles are merged into the checkpoint when the task is approved; a handoff's worker role
+is added to the phase's last checkpoint. When a parallel lane lands, its checkpoints' roles merge into the single phase
+checkpoint, so the parent run keeps the per-role breakdown.
 
 Under the Herdr runner a turn's usage comes from the harness's own session record instead of its stream. The runner pins
 a new Claude Code session with a UUID and finds the newest OpenCode session or Antigravity conversation for the
 worktree. After each prompted turn it reads that record, subtracts the session's earlier totals per model, and folds
-only the delta into the same `usage` block. A cost the harness recorded is used as given. A total without a recorded
-cost is priced from the models.dev catalog, with the launched model standing in for an empty model key. `has_cost` is
-true only when every model in the delta was recorded or priced; otherwise the token counts still count and the cost
-stays unknown. A fresh agent resets the baseline, and so does a store whose newest session changes, as after a `/clear`
-in an OpenCode pane; Claude's pinned log keeps its id, so a `/clear` there stops the run's usage growing. A read error
-prints one warning and the turn contributes only its active time. A turn that a resume settles in its live agent carries
-no usage, because the session pin lives only in the process that started it.
+only the delta into the same `usage` block, one entry per model in `models`. A cost the harness recorded is used as
+given. A total without a recorded cost is priced from the models.dev catalog, with the launched model standing in for an
+empty model key. `has_cost` is false only when no model in the delta was recorded or priced; if some were, their spend
+sums and the turn's cost is a lower bound, while the token counts always count. A headless turn streams no model with
+its notes, so it groups by the role's configured model, and a model switch inside a session lands in the configured row.
+A fresh agent resets the baseline, and so does a store whose newest session changes, as after a `/clear` in an OpenCode
+pane; Claude's pinned log keeps its id, so a `/clear` there stops the run's usage growing. A read error prints one
+warning and the turn contributes only its active time. A turn that a resume settles in its live agent carries no usage,
+because the session pin lives only in the process that started it.
 
 While a task or handoff is still running, the cursor carries an `in_flight` window with the same nested `usage` block.
 Its top-level `duration_ms` tracks the window's wall-clock duration since the task or handoff started, updated on each
@@ -768,12 +783,12 @@ With the boundary picker on, the gate asks for its lineup before it runs. The fo
 says `Reviews the whole change after the last phase.`, and edits the worker and the `Final reviewers` list; it has no
 cadence key. A confirmed answer replaces the saved worker and reviewers, and a changed reviewer list is recorded as the
 gate's own choice instead of coming from the run. A dismissed or unchanged answer writes nothing, so the gate runs with
-the saved lineup. The request comes after the gate saves its position, so a crash resumes into the gate and asks again. A
-resume that stopped inside the gate asks once too, keeps the saved stage and feedback, and starts fresh conversations
+the saved lineup. The request comes after the gate saves its position, so a crash resumes into the gate and asks again.
+A resume that stopped inside the gate asks once too, keeps the saved stage and feedback, and starts fresh conversations
 only for changed agents. It does not ask between fix rounds. The round budget and the final verify commands stay run
 settings, because the picker changes agents only. `--no-pick`, a non-terminal run, and `--worker`, `--reviewer`, or
-`--no-reviewers` keep the saved lineup. If the picker clears every final reviewer and there are no final verify commands,
-the form warns `none · the gate has nothing to run` and the run finishes after the last phase.
+`--no-reviewers` keep the saved lineup. If the picker clears every final reviewer and there are no final verify
+commands, the form warns `none · the gate has nothing to run` and the run finishes after the last phase.
 
 `implement.verify` runs after every worker turn, so it has to stay fast. `final.verify` runs once, on the whole change,
 in the run worktree and with the same shape as `implement.verify`: optional `fix` commands, named `checks`, `max_fails`,
@@ -815,8 +830,8 @@ config's final reviewers and verify commands, falling back to the run's reviewer
 works when the last phase is a parallel group too: the gate starts after the group lands and its combined verify passes.
 
 A final gate run writes `verify-final-r<round>.log`, its worker turn writes `worker-final-r<round>.log`, and its
-reviewers write `final-review-<n>.log`, all under `.good-vibes/runs/<id>/`. Its check rows stay on the run's final
-gate, so every view shows the gate's checks rather than the last phase's.
+reviewers write `final-review-<n>.log`, all under `.good-vibes/runs/<id>/`. Its check rows stay on the run's final gate,
+so every view shows the gate's checks rather than the last phase's.
 
 ## Run summary
 
@@ -827,12 +842,13 @@ records the slug, run id, outcome (`done` or `stopped`), and generation time.
 The summary covers:
 
 - **Outcome**: done or stopped, the branch, each final reviewer's verdict and issue count, and any open issues.
-- **Totals**: tasks, phases, checkpoints, duration, cost (`$—` when no harness reported any), and input, output, and
-  cache-read tokens. Duration, cost, and tokens come from the run's usage rollup, counting unlanded lanes and in-flight
-  windows alongside checkpoints. Checkpoint counts reflect recorded checkpoints.
+- **Totals**: tasks, phases, checkpoints, duration, cost (`$—` when no harness reported any), fresh input, cache-read,
+  cache-write, and output tokens, and a table of tokens and spend per model when the run recorded any. Duration, cost,
+  and tokens come from the run's usage rollup, counting unlanded lanes and in-flight windows alongside checkpoints.
+  Checkpoint counts reflect recorded checkpoints.
 - **Phases**: each phase's task list, totals, checkpoint names, and review-fix and integration counts, plus the `Done`
   section of its handoff copied as written. A missing handoff or section says so. Phase totals use the phase's usage
-  rollup.
+  rollup and list its input, output, cache-read, and cache-write tokens.
 - **Final gate**: review rounds and verify failures used, the final verify result, and the issues still open.
 
 The summary is folded into the last checkpoint, so it lands with the branch when the run is replayed. A copy stays in
@@ -870,16 +886,16 @@ Ctrl-C, so a crash never leaves it stale.
 
 `good-vibes watch <slug>` draws a separate, read-only dashboard from that state and those files: phase, task, round,
 review cadence, the check line, checkpoints, latest review, the final gate and its verdict, issues, stop reason, and the
-tail of the newest transcript. The check line shows each configured check's glyph and time, with `○` queued, `●` running,
-`✓` passed, `✗` failed, and `–` skipped. A running check counts up from its saved start, and a failed check also prints
-its name, log path, and up to eight lines of its output. A running lane and the final gate block get their own check
-line. Rows stay after a verify, so the last result is still there until the next one starts. A `●` row on a run that is
-not running can never finish, so `status --json` and the panel read it as `canceled` and the watch line draws it as `○`
-instead of counting up. It loads the same run view as `status` and the panel, so it
-follows the shared copy rule, counts lane ticks, and reports the same phase states. In a parallel group it adds one row
-per running lane with that lane's phase, task, and round. With no slug it follows the only unfinished run. Ctrl-C quits;
-`--once` prints one frame for a script or a quick look. The dashboard exits when the run is done and never starts, stops,
-or resumes anything.
+tail of the newest transcript. The check line shows each configured check's glyph and time, with `○` queued, `●`
+running, `✓` passed, `✗` failed, and `–` skipped. A running check counts up from its saved start, and a failed check
+also prints its name, log path, and up to eight lines of its output. A running lane and the final gate block get their
+own check line. Rows stay after a verify, so the last result is still there until the next one starts. A `●` row on a
+run that is not running can never finish, so `status --json` and the panel read it as `canceled` and the watch line
+draws it as `○` instead of counting up. It loads the same run view as `status` and the panel, so it follows the shared
+copy rule, counts lane ticks, and reports the same phase states. In a parallel group it adds one row per running lane
+with that lane's phase, task, and round. With no slug it follows the only unfinished run. Ctrl-C quits; `--once` prints
+one frame for a script or a quick look. The dashboard exits when the run is done and never starts, stops, or resumes
+anything.
 
 Inside Herdr the run also reports its position. In the desktop app (`HC_TERMINAL_ID`), the terminal shows `working` with
 `gv <slug>` and a message naming the phase and task, `p<phase> <name> · t<task> <text> · r<round>/<max>`. It carries
@@ -892,15 +908,17 @@ marks the pane blocked and sends a `herdr notification show` toast, and a finish
 prints a warning and never changes the run. See [run inside Herdr](../guides/herdr.md).
 
 `good-vibes status --json` carries the same telemetry for the panel. The run has a `usage` block with active seconds,
-cost, and input, output, and cache-read tokens, summed over checkpointed work plus any open `in_flight` window. Each
-phase, lane, and lineup role also carries its own scoped `usage`, each phase carries its newest `review`, and each
-parallel lane carries its newest `review`. Every phase carries its `cadence` and a `review_label` worded for display
+cost, input, output, cache-read, and cache-write tokens, fresh input, the cache hit rate, and one row per model, summed
+over checkpointed work plus any open `in_flight` window. The run and each phase also carry `cost_per_task` when spend
+and finished tasks are known. Each phase, lane, and lineup role also carries its own scoped `usage`, each phase carries
+its newest `review`, and each parallel lane carries its newest `review`. A role carries its `cost_share` and
+`time_share` of the summed role totals. Every phase carries its `cadence` and a `review_label` worded for display
 (`final review`, `review per phase`, `review per task`, or `no review`), and a run with a saved final lineup carries
 `final` with the stage, reviewers, `reviewers_from`, and newest final review. The run cursor, each lane, and the final
 gate carry `checks`: one row per configured check with its name, state, duration, the last lines of a failed check's
-output, and the absolute verify log. Run-wide role usage repeats across lanes
-by role name, so the panel reads phase or lane roles when it needs one agent's numbers. A run saved before roles and
-in-flight windows still reports its checkpoint totals; a missing role split is simply absent.
+output, and the absolute verify log. Run-wide role usage repeats across lanes by role name, so the panel reads phase or
+lane roles when it needs one agent's numbers. A run saved before roles and in-flight windows still reports its
+checkpoint totals; a missing role split is simply absent.
 
 `good-vibes implement <slug> --style orchestrated --print` resolves the roles and settings and prints them, the UI,
 rounds, and next task without creating a run.

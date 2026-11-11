@@ -10,6 +10,7 @@ import (
 	"fmt"
 	"io"
 	"path/filepath"
+	"sort"
 	"strconv"
 	"strings"
 	"sync"
@@ -398,19 +399,21 @@ func newSessionPin() string {
 }
 
 // usage reads the harness's own ledger for this agent and returns the spend
-// since the last prompted turn. A ledger that records a cost is used as given;
-// only a missing cost is priced from the catalog, with the launched model
-// standing in for an empty model key. A changed ledger id starts a fresh
+// since the last prompted turn, both summed and split by model. A ledger that
+// records a cost is used as given; only a missing cost is priced from the
+// catalog, with the launched model standing in for an empty model key. One
+// model without a price leaves the rest of the turn's cost intact, so the sum
+// is a lower bound rather than zero. A changed ledger id starts a fresh
 // baseline. A read error warns once and leaves the turn without usage.
-func (a *roleAdapter) usage() *harness.Usage {
+func (a *roleAdapter) usage() (*harness.Usage, []harness.Usage) {
 	ledger, ok := a.inner.(harness.Ledger)
 	if !ok || a.pin == "" {
-		return nil
+		return nil, nil
 	}
 	totals, id, err := ledger.SessionUsage(a.runner.worktree, a.pin)
 	if err != nil {
 		a.runner.warnOnce("read %s usage for %s: %v", a.inner.Name(), a.name, err)
-		return nil
+		return nil, nil
 	}
 	if id != a.ledgerID {
 		a.counted = nil
@@ -438,14 +441,15 @@ func (a *roleAdapter) usage() *harness.Usage {
 	}
 	a.counted = next
 
+	byModel := make([]harness.Usage, 0, len(delta))
 	var sum harness.Usage
-	allCost := true
+	anyCost := false
 	for model, spent := range delta {
+		priceModel := model
+		if priceModel == "" {
+			priceModel = a.model
+		}
 		if !spent.HasCost {
-			priceModel := model
-			if priceModel == "" {
-				priceModel = a.model
-			}
 			price, ok := a.runner.opts.Prices.Price(a.inner.Name(), priceModel)
 			if ok {
 				spent.CostUSD = price.Estimate(
@@ -455,21 +459,27 @@ func (a *roleAdapter) usage() *harness.Usage {
 					spent.OutputTokens,
 				)
 				spent.HasCost = true
-			} else {
-				allCost = false
 			}
 		}
+		// An empty ledger key, as Antigravity reports, belongs to the model the
+		// agent launched with.
+		spent.Model = priceModel
+		byModel = append(byModel, spent)
 		sum.InputTokens += spent.InputTokens
 		sum.OutputTokens += spent.OutputTokens
 		sum.CacheReadTokens += spent.CacheReadTokens
 		sum.CacheWriteTokens += spent.CacheWriteTokens
 		sum.CostUSD += spent.CostUSD
+		anyCost = anyCost || spent.HasCost
 	}
 	if !usageSpent(sum) {
-		return nil
+		return nil, nil
 	}
-	sum.HasCost = allCost
-	return &sum
+	sort.Slice(byModel, func(i, j int) bool { return byModel[i].Model < byModel[j].Model })
+	// A model priced while another stays unknown still contributes its cost, so
+	// the sum is a lower bound rather than zero.
+	sum.HasCost = anyCost
+	return &sum, byModel
 }
 
 // usageSpent reports whether a usage delta carries any spend.
@@ -593,7 +603,7 @@ func (a *roleAdapter) finish(ctx context.Context, req harness.Request) (harness.
 	a.transcript(ctx, req)
 	if info.Status == statusBlocked {
 		result := a.blocked(true)
-		result.Usage = a.usage()
+		result.Usage, result.ByModel = a.usage()
 		return result, nil
 	}
 	if info.Status != statusIdle && info.Status != statusDone {
@@ -605,7 +615,7 @@ func (a *roleAdapter) finish(ctx context.Context, req harness.Request) (harness.
 		)
 	}
 	result := a.settled()
-	result.Usage = a.usage()
+	result.Usage, result.ByModel = a.usage()
 	return result, nil
 }
 

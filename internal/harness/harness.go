@@ -103,10 +103,14 @@ type Request struct {
 type Result struct {
 	ExitCode int
 	Session  string
-	// Usage is the spend the harness recorded for this turn. A headless adapter
-	// streams usage through its narrator instead and leaves it nil, so the turn
-	// is never counted twice.
+	// Usage is the spend the harness recorded for this turn, summed across
+	// models. A headless adapter streams usage through its narrator instead and
+	// leaves it nil, so the turn is never counted twice.
 	Usage *Usage
+	// ByModel is the turn's spend split by model, each entry priced and labeled
+	// with its Model. When set, its entries sum to Usage, and a caller records
+	// them instead of Usage so the turn is never counted twice.
+	ByModel []Usage
 	// Blocked reports that the agent is waiting for a person. The run stops so
 	// someone can answer it; ResumePending continues the same turn.
 	Blocked bool

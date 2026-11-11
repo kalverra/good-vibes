@@ -368,7 +368,7 @@ func (m *dashModel) applyUsage(event orchestrate.Event) {
 		if m.agents[i].index != event.Agent {
 			continue
 		}
-		m.agents[i].usage.Record("", usage)
+		m.agents[i].usage.Record("", "", usage)
 		at := event.At
 		if at.IsZero() {
 			at = m.now()

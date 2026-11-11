@@ -399,13 +399,37 @@ func TestBuildTelemetryRollups(t *testing.T) {
 
 	// The run total is the unlanded lane's checkpoint plus its open window.
 	assert.Equal(t, feed.Usage{
-		DurationSeconds: 420,
-		CostUSD:         0.35,
-		HasCost:         true,
-		InputTokens:     1500,
-		OutputTokens:    280,
-		CacheReadTokens: 550,
+		DurationSeconds:  420,
+		CostUSD:          0.35,
+		HasCost:          true,
+		InputTokens:      1500,
+		FreshInputTokens: 950,
+		OutputTokens:     280,
+		CacheReadTokens:  550,
+		CacheHitRate:     new(550.0 / 1500.0),
+		Models: []feed.ModelUsage{
+			{
+				Model:            "claude-sonnet-4-5",
+				InputTokens:      1000,
+				FreshInputTokens: 610,
+				CacheReadTokens:  390,
+				OutputTokens:     190,
+				CostUSD:          0.18 + 0.06,
+				HasCost:          true,
+			},
+			{
+				Model:            "gpt-5",
+				InputTokens:      500,
+				FreshInputTokens: 340,
+				CacheReadTokens:  160,
+				OutputTokens:     90,
+				CostUSD:          0.11000000000000001,
+				HasCost:          true,
+			},
+		},
 	}, run.Usage)
+	require.NotNil(t, run.CostPerTask)
+	assert.InDelta(t, 0.35/3.0, *run.CostPerTask, 1e-9, "three tasks finished")
 
 	// Run roles carry the run-wide total for each role name.
 	worker := roleByName(run.Roles, "worker", "p2")
@@ -468,10 +492,12 @@ func TestBuildTelemetryRollups(t *testing.T) {
 	done := changes["done-change"]
 	require.NotNil(t, done.Run)
 	assert.Equal(t, feed.Usage{
-		DurationSeconds: 1200,
-		InputTokens:     5000,
-		OutputTokens:    900,
-		CacheReadTokens: 1200,
+		DurationSeconds:  1200,
+		InputTokens:      5000,
+		FreshInputTokens: 3800,
+		OutputTokens:     900,
+		CacheReadTokens:  1200,
+		CacheHitRate:     new(0.24),
 	}, done.Run.Usage)
 	donePhase := phaseByNumber(done.Phases, 1)
 	require.NotNil(t, donePhase)
@@ -492,6 +518,73 @@ func TestBuildTelemetryRollups(t *testing.T) {
 	assert.InDelta(t, 0.4, stopped.Run.Usage.CostUSD, 1e-9)
 	require.Len(t, stopped.Run.Roles, 2)
 	assert.Nil(t, stopped.Run.Roles[0].Usage)
+}
+
+func TestBuildUsageBreakdown(t *testing.T) {
+	t.Parallel()
+	root, cfg := fixture(t)
+
+	document, err := feed.Build(cfg, root, "running-change")
+	require.NoError(t, err)
+	require.Len(t, document.Changes, 1)
+	run := document.Changes[0].Run
+	require.NotNil(t, run)
+
+	// Two models in the fixture, ordered by spend.
+	require.Len(t, run.Usage.Models, 2)
+	assert.Equal(t, "claude-sonnet-4-5", run.Usage.Models[0].Model)
+	assert.Equal(t, "gpt-5", run.Usage.Models[1].Model)
+	assert.Equal(t, 610, run.Usage.Models[0].FreshInputTokens)
+	assert.Equal(t, 340, run.Usage.Models[1].FreshInputTokens)
+	assert.True(t, run.Usage.Models[0].HasCost)
+	assert.True(t, run.Usage.Models[1].HasCost)
+
+	require.NotNil(t, run.Usage.CacheHitRate)
+	assert.InDelta(t, 550.0/1500.0, *run.Usage.CacheHitRate, 1e-9)
+	assert.Equal(t, 950, run.Usage.FreshInputTokens)
+
+	require.NotNil(t, run.CostPerTask, "the spend is known")
+	assert.InDelta(t, 0.35/3.0, *run.CostPerTask, 1e-9, "three tasks finished across the run")
+	phaseTwo := phaseByNumber(document.Changes[0].Phases, 2)
+	require.NotNil(t, phaseTwo)
+	require.NotNil(t, phaseTwo.CostPerTask)
+	assert.InDelta(t, 0.35, *phaseTwo.CostPerTask, 1e-9)
+	assert.Nil(t, phaseByNumber(document.Changes[0].Phases, 1).CostPerTask, "no usage has no per-task cost")
+
+	// Two roles split the run's spend and time. The shares use the role
+	// entries as their denominator.
+	worker := roleByName(run.Roles, "worker", "p2")
+	require.NotNil(t, worker)
+	require.NotNil(t, worker.CostShare)
+	require.NotNil(t, worker.TimeShare)
+	assert.InDelta(t, 0.24/0.35, *worker.CostShare, 1e-9)
+	assert.InDelta(t, 270.0/420.0, *worker.TimeShare, 1e-9)
+	reviewer := roleByName(run.Roles, "reviewer-1", "p2")
+	require.NotNil(t, reviewer)
+	require.NotNil(t, reviewer.CostShare)
+	require.NotNil(t, reviewer.TimeShare)
+	assert.InDelta(t, 0.11/0.35, *reviewer.CostShare, 1e-9)
+	assert.InDelta(t, 150.0/420.0, *reviewer.TimeShare, 1e-9)
+	assert.InDelta(t, 1, *worker.CostShare+*reviewer.CostShare, 1e-9)
+	assert.InDelta(t, 1, *worker.TimeShare+*reviewer.TimeShare, 1e-9)
+
+	// A role with no recorded usage carries no shares.
+	stopped, err := feed.Build(cfg, root, "stopped-change")
+	require.NoError(t, err)
+	for _, role := range stopped.Changes[0].Run.Roles {
+		assert.Nil(t, role.Usage)
+		assert.Nil(t, role.CostShare)
+		assert.Nil(t, role.TimeShare)
+	}
+
+	// An old-state fixture records no models, so its wire block has no models
+	// key at all.
+	done, err := feed.Build(cfg, root, "done-change")
+	require.NoError(t, err)
+	assert.Empty(t, done.Changes[0].Run.Usage.Models)
+	encoded, err := json.Marshal(done.Changes[0].Run.Usage)
+	require.NoError(t, err)
+	assert.NotContains(t, string(encoded), `"models"`)
 }
 
 func TestBuildSegmentsAndPhaseState(t *testing.T) {
@@ -641,12 +734,30 @@ func testWireUsage(u orchestrate.Usage) *feed.Usage {
 	if u.Empty() {
 		return nil
 	}
-	return &feed.Usage{
-		DurationSeconds: u.DurationMS / 1000,
-		CostUSD:         u.CostUSD,
-		HasCost:         u.HasCost,
-		InputTokens:     u.InputTokens,
-		OutputTokens:    u.OutputTokens,
-		CacheReadTokens: u.CacheReadTokens,
+	out := &feed.Usage{
+		DurationSeconds:  u.DurationMS / 1000,
+		CostUSD:          u.CostUSD,
+		HasCost:          u.HasCost,
+		InputTokens:      u.InputTokens,
+		FreshInputTokens: u.FreshInput(),
+		OutputTokens:     u.OutputTokens,
+		CacheReadTokens:  u.CacheReadTokens,
+		CacheWriteTokens: u.CacheWriteTokens,
 	}
+	if rate, ok := u.CacheHitRate(); ok {
+		out.CacheHitRate = &rate
+	}
+	for _, model := range u.ModelsByCost() {
+		out.Models = append(out.Models, feed.ModelUsage{
+			Model:            model.Model,
+			InputTokens:      model.Usage.InputTokens,
+			FreshInputTokens: model.Usage.FreshInput(),
+			CacheReadTokens:  model.Usage.CacheReadTokens,
+			CacheWriteTokens: model.Usage.CacheWriteTokens,
+			OutputTokens:     model.Usage.OutputTokens,
+			CostUSD:          model.Usage.CostUSD,
+			HasCost:          model.Usage.HasCost,
+		})
+	}
+	return out
 }

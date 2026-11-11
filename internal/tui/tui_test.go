@@ -73,6 +73,35 @@ func viewUsage(d time.Duration, cost float64) orchestrate.Usage {
 	}
 }
 
+// usageBreakdown builds run usage with all four token kinds, two priced models,
+// and two priced roles.
+func usageBreakdown() orchestrate.Usage {
+	return orchestrate.Usage{
+		InputTokens:      1_000_000,
+		OutputTokens:     12_000,
+		CacheReadTokens:  940_000,
+		CacheWriteTokens: 5_000,
+		CostUSD:          0.42,
+		HasCost:          true,
+		Models: map[string]orchestrate.Usage{
+			"claude-opus-4": {
+				InputTokens: 900_000, OutputTokens: 10_000, CostUSD: 0.30, HasCost: true,
+			},
+			"claude-sonnet-4-5": {
+				InputTokens: 100_000, OutputTokens: 2_000, CostUSD: 0.12, HasCost: true,
+			},
+		},
+		Roles: map[string]orchestrate.Usage{
+			"worker": {
+				DurationMS: 7 * 60 * 1000, CostUSD: 0.30, HasCost: true,
+			},
+			"reviewer-1": {
+				DurationMS: 2 * 60 * 1000, CostUSD: 0.12, HasCost: true,
+			},
+		},
+	}
+}
+
 // viewPhase builds one run-view phase and counts its tasks.
 func viewPhase(
 	number int,
@@ -4305,6 +4334,171 @@ func TestDashboardAccumulatesUsagePerAgent(t *testing.T) {
 	})
 	view = plain(model.render())
 	assert.Contains(t, view, "$—", "a harness that reports no cost keeps the slot")
+}
+
+func TestDashboardUsagePaneSwapsActivityAt120Columns(t *testing.T) {
+	t.Parallel()
+	model := newDashModel(DashboardOptions{
+		Catalog:   testCatalog(),
+		Change:    "rate-limit-api",
+		Profile:   "careful",
+		Roles:     testRoles(),
+		MaxRounds: 3,
+		Now:       time.Now,
+	})
+	model.width = 120
+	model.height = 30
+	model.runView = &runview.View{Usage: usageBreakdown()}
+	require.False(t, model.usagePane)
+
+	view := plain(model.render())
+	assert.Contains(t, view, "Global Activity", "the overview opens on activity")
+	assert.Contains(t, view, "u usage", "the footer lists the usage key")
+
+	model.Update(press('u', "u"))
+	require.True(t, model.usagePane)
+	view = plain(model.render())
+	assert.Contains(t, view, "── Usage", "u swaps the left pane to usage")
+	assert.NotContains(t, view, "Global Activity")
+	assert.Contains(t, view, "new 55k · cached 940k (94%)")
+	assert.Contains(t, view, "cache write 5.0k · out 12k")
+	assert.Contains(t, view, "Models")
+	assert.Contains(t, view, "Roles")
+	assert.Contains(t, view, "claude-opus-4")
+	assert.Contains(t, view, "910k")
+	assert.Contains(t, view, "$0.30")
+	assert.Contains(t, view, "reviewer-1")
+	assert.Contains(t, view, "2m0s")
+	assert.Contains(t, view, "29%")
+	assert.Contains(t, view, "worker")
+	assert.Contains(t, view, "7m0s")
+	assert.Contains(t, view, "71%")
+	assert.Less(t, strings.Index(view, "claude-opus-4"), strings.Index(view, "claude-sonnet-4-5"),
+		"models stay in spend order")
+	assert.Contains(t, view, "u activity", "the footer offers the way back")
+
+	model.Update(press('u', "u"))
+	require.False(t, model.usagePane)
+	view = plain(model.render())
+	assert.Contains(t, view, "Global Activity")
+	assert.NotContains(t, view, "── Usage")
+	assert.Contains(t, view, "u usage")
+}
+
+func TestDashboardUsagePaneFitsAt80x24(t *testing.T) {
+	t.Parallel()
+	usage := usageBreakdown()
+	usage.Models = nil
+	model := newDashModel(DashboardOptions{
+		Catalog:   testCatalog(),
+		Change:    "rate-limit-api",
+		Profile:   "careful",
+		Roles:     testRoles(),
+		MaxRounds: 3,
+		Now:       time.Now,
+	})
+	model.width = 80
+	model.height = 24
+	require.False(t, model.compactViewport(), "80x24 keeps the overview split")
+	model.runView = &runview.View{Usage: usage}
+
+	model.Update(press('u', "u"))
+	require.True(t, model.usagePane)
+	view := plain(model.render())
+	assert.Contains(t, view, "── Usage")
+	assert.Contains(t, view, "new 55k · cached 940k (94%)")
+	assert.Contains(t, view, "cache write 5.0k · out 12k")
+	assert.Contains(t, view, "Roles")
+	assert.Contains(t, view, "reviewer-1")
+	assert.Contains(t, view, "worker")
+	assert.NotContains(t, view, "Models", "a run with no model entries omits the model table")
+	for line := range strings.SplitSeq(view, "\n") {
+		assert.LessOrEqual(t, ansi.StringWidth(line), 80, "no line may run past the terminal")
+	}
+}
+
+func TestDashboardUsagePaneHidesInCompactAndFocus(t *testing.T) {
+	t.Parallel()
+	compact := compactTestModel(70, 30)
+	compact.Update(press('u', "u"))
+	assert.False(t, compact.usagePane, "the compact layout has no usage pane")
+	assert.NotContains(t, plain(compact.render()), "u usage", "the compact footer hides the key")
+	assert.NotContains(t, plain(compact.render()), "── Usage")
+
+	model := newDashModel(DashboardOptions{
+		Catalog:   testCatalog(),
+		Change:    "rate-limit-api",
+		Profile:   "careful",
+		Roles:     testRoles(),
+		MaxRounds: 3,
+		Now:       time.Now,
+	})
+	model.width = 120
+	model.height = 30
+	model.Update(press('v', "v"))
+	require.Equal(t, viewFocus, model.view)
+	model.Update(press('u', "u"))
+	assert.False(t, model.usagePane, "Focus Mode ignores the usage key")
+	assert.NotContains(t, plain(model.renderFooter(120)), "u usage")
+
+	model.Update(tea.KeyPressMsg{Code: tea.KeyEscape})
+	require.Equal(t, viewOverview, model.view)
+	model.Update(press('u', "u"))
+	require.True(t, model.usagePane)
+	model.Update(press('v', "v"))
+	require.Equal(t, viewFocus, model.view)
+	assert.False(t, model.usagePane, "leaving the overview resets the pane to activity")
+	model.Update(tea.KeyPressMsg{Code: tea.KeyEscape})
+	require.Equal(t, viewOverview, model.view)
+	assert.False(t, model.usagePane)
+
+	model.Update(press('u', "u"))
+	require.True(t, model.usagePane)
+	model.Update(press('2', "2"))
+	require.Equal(t, viewFocus, model.view)
+	assert.False(t, model.usagePane, "pinning an agent also leaves the usage pane behind")
+}
+
+func TestDashboardUsagePaneRendersUnpricedModelAndRole(t *testing.T) {
+	t.Parallel()
+	usage := orchestrate.Usage{
+		InputTokens:      100_000,
+		OutputTokens:     10_000,
+		CacheReadTokens:  50_000,
+		CacheWriteTokens: 0,
+		CostUSD:          0.10,
+		HasCost:          true,
+		Models: map[string]orchestrate.Usage{
+			"mystery-model": {
+				InputTokens: 50_000, OutputTokens: 5_000, HasCost: false,
+			},
+		},
+		Roles: map[string]orchestrate.Usage{
+			"helper": {
+				DurationMS: 60 * 1000, HasCost: false,
+			},
+		},
+	}
+	model := newDashModel(DashboardOptions{
+		Catalog:   testCatalog(),
+		Change:    "rate-limit-api",
+		Profile:   "careful",
+		Roles:     testRoles(),
+		MaxRounds: 3,
+		Now:       time.Now,
+	})
+	model.width = 120
+	model.height = 30
+	model.runView = &runview.View{Usage: usage}
+
+	model.Update(press('u', "u"))
+	require.True(t, model.usagePane)
+	view := plain(model.render())
+	assert.Contains(t, view, "mystery-model")
+	assert.Contains(t, view, "$—", "an unpriced model prints a dash for spend")
+	assert.Contains(t, view, "helper")
+	assert.Contains(t, view, "1m0s")
+	assert.Contains(t, view, "—", "an unpriced role prints a dash for share")
 }
 
 func TestDashboardAttachesToAgentSession(t *testing.T) {

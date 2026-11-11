@@ -104,10 +104,30 @@ func writeSummaryTotals(b *strings.Builder, run *Run, todo *change.Todo) {
 	fmt.Fprintf(b, "- Checkpoints: %d\n", len(run.Checkpoints))
 	fmt.Fprintf(b, "- Duration: %s\n", summaryDuration(time.Duration(usage.DurationMS)*time.Millisecond))
 	fmt.Fprintf(b, "- Cost: %s\n", summaryCost(usage.CostUSD, usage.HasCost))
-	fmt.Fprintf(b, "- Input tokens: %d\n", usage.InputTokens)
-	fmt.Fprintf(b, "- Output tokens: %d\n", usage.OutputTokens)
+	fmt.Fprintf(b, "- Fresh input tokens: %d\n", usage.FreshInput())
 	fmt.Fprintf(b, "- Cache read tokens: %d\n", usage.CacheReadTokens)
+	fmt.Fprintf(b, "- Cache write tokens: %d\n", usage.CacheWriteTokens)
+	fmt.Fprintf(b, "- Output tokens: %d\n", usage.OutputTokens)
+	writeSummaryModels(b, usage)
 	b.WriteString("\n")
+}
+
+// writeSummaryModels renders the run's spend per model. It writes nothing when
+// the run records no model, so an old run keeps a totals list only.
+func writeSummaryModels(b *strings.Builder, usage Usage) {
+	models := usage.ModelsByCost()
+	if len(models) == 0 {
+		return
+	}
+	b.WriteString("\n| Model | Tokens | Cost |\n")
+	b.WriteString("| --- | ---: | ---: |\n")
+	for _, model := range models {
+		fmt.Fprintf(b, "| %s | %d | %s |\n",
+			model.Model,
+			model.Usage.TotalTokens(),
+			summaryCost(model.Usage.CostUSD, model.Usage.HasCost),
+		)
+	}
 }
 
 // writeSummaryPhases renders each phase's tasks, totals, checkpoints, and the
@@ -184,13 +204,14 @@ func checkpointsForPhase(checkpoints []Checkpoint, phase int) []Checkpoint {
 // the run's usage rollup.
 func summaryPhaseTotals(run *Run, phase int, checkpoints []Checkpoint) string {
 	usage := run.Usage(PhaseScope(phase))
-	return fmt.Sprintf("%d checkpoints, %s, %s, %d input / %d output / %d cache tokens",
+	return fmt.Sprintf("%d checkpoints, %s, %s, %d input / %d output / %d cache read / %d cache write tokens",
 		len(checkpoints),
 		summaryDuration(time.Duration(usage.DurationMS)*time.Millisecond),
 		summaryCost(usage.CostUSD, usage.HasCost),
 		usage.InputTokens,
 		usage.OutputTokens,
 		usage.CacheReadTokens,
+		usage.CacheWriteTokens,
 	)
 }
 

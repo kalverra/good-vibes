@@ -24,8 +24,10 @@ const (
 // InputTokens, so neither exceeds InputTokens or is added to it. Cache write
 // tokens only feed pricing. OutputTokens includes reasoning or thinking tokens
 // when the harness reports them separately. CostUSD is valid only when HasCost
-// is true.
+// is true. Model names the model this spend belongs to; a narrator leaves it
+// empty because a streamed delta carries no model.
 type Usage struct {
+	Model            string
 	InputTokens      int
 	OutputTokens     int
 	CacheReadTokens  int

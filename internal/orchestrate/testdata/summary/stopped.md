@@ -24,9 +24,10 @@ generated: 2026-10-28T13:00:00Z
 - Checkpoints: 3
 - Duration: 4m30s
 - Cost: $—
-- Input tokens: 3100
-- Output tokens: 700
+- Fresh input tokens: 2930
 - Cache read tokens: 170
+- Cache write tokens: 0
+- Output tokens: 700
 
 ## Phases
 
@@ -37,7 +38,7 @@ Tasks:
 - [x] Add the table
 - [x] Docs: none (test)
 
-Phase totals: 1 checkpoints, 3m0s, $—, 2000 input / 400 output / 100 cache tokens
+Phase totals: 1 checkpoints, 3m0s, $—, 2000 input / 400 output / 100 cache read / 0 cache write tokens
 
 Checkpoints: phase-1 Review fixes: 0 Integration checks: 0
 
@@ -52,7 +53,7 @@ Tasks:
 - [x] Add the middleware
 - [x] Docs: none (test)
 
-Phase totals: 2 checkpoints, 1m30s, $—, 1100 input / 300 output / 70 cache tokens
+Phase totals: 2 checkpoints, 1m30s, $—, 1100 input / 300 output / 70 cache read / 0 cache write tokens
 
 Checkpoints: phase-2-review-1, integrate-surfaces Review fixes: 1 Integration checks: 1
 

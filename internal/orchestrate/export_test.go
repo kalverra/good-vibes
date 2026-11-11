@@ -59,7 +59,7 @@ func (h *WindowTestHelper) ClearTask() {
 
 // AddRoleUsage records a turn delta against the window.
 func (h *WindowTestHelper) AddRoleUsage(role string, u harness.Usage) {
-	h.l.addRoleUsage(role, u)
+	h.l.addRoleUsage(role, u.Model, u)
 }
 
 // AddRoleDuration records a role turn duration against the window.

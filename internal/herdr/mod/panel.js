@@ -34,6 +34,8 @@ export default class Panel extends View {
     this.selected = null;
     this.expandedDoneGroups = new Set();
     this.expandedQueuedGroups = new Set();
+    this.expandedUsage = new Set();
+    this.expandedPhaseUsage = new Set();
   }
 
   render(cx) {
@@ -317,46 +319,186 @@ export default class Panel extends View {
       .children(pills);
   }
 
-  /** Run-wide active time, tokens, spend, branch, and the worktree control. */
+  /** Run-wide active time, token kinds, spend, branch, and the worktree control. */
   telemetryStrip(t, change, run) {
     const usage = run.usage ?? {};
     const active = Number(usage.duration_seconds) || 0;
     const wall = Number(run.elapsed_seconds) || 0;
-    const parts = [];
     const time = activeTime(active, wall);
-    if (time) parts.push(time);
-    const input = Number(usage.input_tokens) || 0;
-    const output = Number(usage.output_tokens) || 0;
-    if (input > 0 || output > 0) {
-      parts.push(`${formatTokens(input)} in / ${formatTokens(output)} out`);
-    }
+    const tokens = tokenStrip(usage);
     const cost = runCostValue(run);
-    if (cost != null) parts.push(`$${cost.toFixed(2)}`);
-    if (run.branch) parts.push(run.branch);
+    const trailing = [];
+    if (cost != null) trailing.push(`$${cost.toFixed(2)}`);
+    if (run.branch) trailing.push(run.branch);
     const tree = worktreeButton(run);
+    const key = change.slug;
+    const expanded = Boolean(run.usage) && this.expandedUsage.has(key);
     return v_flex()
       .id("good-vibes-telemetry")
       .flex_none()
       .gap(4)
-      .when(parts.length > 0 || Boolean(tree), (el) =>
+      .when(Boolean(time) || Boolean(tokens) || trailing.length > 0 || Boolean(tree), (el) =>
         el.child(
           h_flex()
             .gap(8)
             .items_center()
             .justify_between()
-            .child(
-              div()
-                .flex_1()
-                .min_w(0)
-                .text_size(10.5)
-                .text_color(t.dim)
-                .truncate()
-                .child(parts.join(" · ")),
-            )
+            .child(this.telemetryText(t, time, tokens, trailing, key))
             .when(Boolean(tree), (child) => child.child(tree)),
         ),
       )
+      .when(expanded, (el) =>
+        el.child(
+          this.usageDetail(
+            t,
+            `good-vibes-usage-${change.slug}`,
+            run.usage,
+            run.roles,
+            run.cost_per_task,
+          ),
+        ),
+      )
       .when((run.lanes ?? []).length === 0, (el) => el.children(this.statusPills(t, change, run)));
+  }
+
+  /** One telemetry line; the token kinds open the breakdown. */
+  telemetryText(t, time, tokens, trailing, key) {
+    const separator = () => div().flex_none().text_size(10.5).text_color(t.dim).child(" · ");
+    const part = (text) => div().flex_none().text_size(10.5).text_color(t.dim).child(text);
+    const children = [];
+    if (time) children.push(part(time));
+    if (tokens) {
+      if (children.length) children.push(separator());
+      children.push(
+        div()
+          .id(`good-vibes-tokens-${key}`)
+          .flex_1()
+          .min_w(0)
+          .truncate()
+          .text_size(10.5)
+          .text_color(t.dim)
+          .cursor_pointer()
+          .hover((style) => style.text_color(t.foreground))
+          .on_click((_e, cx) => {
+            if (this.expandedUsage.has(key)) this.expandedUsage.delete(key);
+            else this.expandedUsage.add(key);
+            cx.notify();
+          })
+          .child(tokens),
+      );
+    }
+    for (const text of trailing) {
+      if (children.length) children.push(separator());
+      children.push(part(text));
+    }
+    return h_flex().flex_1().min_w(0).items_center().children(children);
+  }
+
+  /** The four token kinds, hit rate, models, roles, and spend per task. */
+  usageDetail(t, id, usage, roles, costPerTask) {
+    if (!usage) return null;
+    const models = usage.models ?? [];
+    const sharing = (roles ?? []).filter((role) => Boolean(role.usage));
+    return v_flex()
+      .id(id)
+      .flex_none()
+      .p(6)
+      .gap(3)
+      .rounded(5)
+      .bg(t.background)
+      .border_1()
+      .border_color(t.border)
+      .child(
+        div()
+          .flex_none()
+          .text_size(9.5)
+          .text_color(t.muted)
+          .child(usageKinds(usage)),
+      )
+      .when(models.length > 0, (el) =>
+        el.children(
+          models.map((model) =>
+            h_flex()
+              .gap(6)
+              .items_center()
+              .child(
+                div()
+                  .flex_1()
+                  .min_w(0)
+                  .text_size(9.5)
+                  .text_color(t.foreground)
+                  .truncate()
+                  .child(shortModel(model.model) || "unknown"),
+              )
+              .child(
+                div()
+                  .flex_none()
+                  .text_size(9)
+                  .text_color(t.dim)
+                  .child(
+                    `${formatTokens(
+                      (Number(model.input_tokens) || 0) + (Number(model.output_tokens) || 0),
+                    )} tok`,
+                  ),
+              )
+              .child(
+                div()
+                  .flex_none()
+                  .text_size(9)
+                  .text_color(t.dim)
+                  .child(money(model.cost_usd, model.has_cost)),
+              ),
+          ),
+        ),
+      )
+      .when(sharing.length > 0, (el) =>
+        el.children(
+          sharing.map((role) =>
+            h_flex()
+              .gap(6)
+              .items_center()
+              .child(
+                div()
+                  .flex_1()
+                  .min_w(0)
+                  .text_size(9.5)
+                  .text_color(t.foreground)
+                  .truncate()
+                  .child(roleShareLabel(role)),
+              )
+              .child(
+                div()
+                  .flex_none()
+                  .text_size(9)
+                  .text_color(t.dim)
+                  .child(agentDuration(Number(role.usage.duration_seconds) || 0)),
+              )
+              .child(
+                div()
+                  .flex_none()
+                  .text_size(9)
+                  .text_color(t.dim)
+                  .child(money(role.usage.cost_usd, role.usage.has_cost)),
+              )
+              .child(
+                div()
+                  .flex_none()
+                  .text_size(9)
+                  .text_color(t.dim)
+                  .child(roleCostShare(role)),
+              ),
+          ),
+        ),
+      )
+      .when(costPerTask != null, (el) =>
+        el.child(
+          div()
+            .flex_none()
+            .text_size(9)
+            .text_color(t.muted)
+            .child(`$${(Number(costPerTask) || 0).toFixed(2)} / task`),
+        ),
+      );
   }
 
   /** Sequential runs keep their round, verify, and review pills in the strip. */
@@ -591,6 +733,8 @@ export default class Panel extends View {
       agents.some((entry) => isRoleBlocked(run, lane, entry.role, entry.terminal));
     const tone = lane ? laneTone(t, lane, blocked) : runTone(t, run?.status);
     const telemetry = phaseTelemetry(phase.usage);
+    const detailKey = `phase:${change.slug}:${phase.number}`;
+    const expanded = Boolean(phase.usage) && this.expandedPhaseUsage.has(detailKey);
     const round = lane
       ? roundLabel(lane)
       : phase.number === run?.phase
@@ -621,8 +765,16 @@ export default class Panel extends View {
       .when(blocked, (el) => el.bg(t.blocked + "10").border_1().border_color(t.blocked))
       .child(
         h_flex()
+          .id(`good-vibes-phase-header-${change.slug}-${phase.number}`)
           .gap(6)
           .items_center()
+          .when(Boolean(phase.usage), (el) =>
+            el.cursor_pointer().on_click((_e, cx) => {
+              if (this.expandedPhaseUsage.has(detailKey)) this.expandedPhaseUsage.delete(detailKey);
+              else this.expandedPhaseUsage.add(detailKey);
+              cx.notify();
+            }),
+          )
           .child(div().size(6).rounded(3).bg(tone))
           .child(
             div()
@@ -655,6 +807,17 @@ export default class Panel extends View {
           .when(Boolean(reviewAtEnd), (el) => el.child(reviewAtEnd))
           .when(Boolean(review), (el) => el.child(review))
           .when(Boolean(tree), (el) => el.child(tree)),
+      )
+      .when(expanded, (el) =>
+        el.child(
+          this.usageDetail(
+            t,
+            `good-vibes-phase-usage-${change.slug}-${phase.number}`,
+            phase.usage,
+            phase.roles,
+            phase.costPerTask,
+          ),
+        ),
       )
       .when(checks.length > 0, (el) =>
         el.child(h_flex().gap(4).items_center().flex_wrap().children(checks)),
@@ -886,6 +1049,7 @@ function phaseEntries(change) {
         reviewLabel: phase.review_label || "",
         review: phase.review ?? lane?.review ?? null,
         usage: phase.usage ?? lane?.usage ?? null,
+        costPerTask: phase.cost_per_task ?? null,
         roles: (phase.roles ?? []).length ? phase.roles : (lane?.roles ?? []),
         lane,
       };
@@ -931,6 +1095,46 @@ function usageTelemetry(usage, formatDuration) {
     parts.push(`$${(Number(usage.cost_usd) || 0).toFixed(2)}`);
   }
   return parts.join(" · ");
+}
+
+// tokenStrip is the one-line split: fresh input, cache reads, and output. The
+// cache write and hit rate live in the detail block so the strip stays short.
+function tokenStrip(usage) {
+  const fresh = Number(usage?.fresh_input_tokens) || 0;
+  const cached = Number(usage?.cache_read_tokens) || 0;
+  const write = Number(usage?.cache_write_tokens) || 0;
+  const output = Number(usage?.output_tokens) || 0;
+  if (fresh === 0 && cached === 0 && write === 0 && output === 0) return "";
+  return `${formatTokens(fresh)} new · ${formatTokens(cached)} cached · ${formatTokens(output)} out`;
+}
+
+// usageKinds names all four token kinds and the cache-read share of input.
+function usageKinds(usage) {
+  const fresh = Number(usage?.fresh_input_tokens) || 0;
+  const cached = Number(usage?.cache_read_tokens) || 0;
+  const write = Number(usage?.cache_write_tokens) || 0;
+  const output = Number(usage?.output_tokens) || 0;
+  const rate = usage?.cache_hit_rate;
+  const hit = rate == null ? "" : ` (${Math.round(Number(rate) * 100)}%)`;
+  return `new ${formatTokens(fresh)} · cached ${formatTokens(cached)}${hit} · cache write ${formatTokens(write)} · out ${formatTokens(output)}`;
+}
+
+// money prints a known spend, and a dash when the harness recorded none.
+function money(amount, hasCost) {
+  if (!hasCost) return "$—";
+  return `$${(Number(amount) || 0).toFixed(2)}`;
+}
+
+function roleShareLabel(role) {
+  const label = roleLabel(role.role);
+  return role.team ? `${label} ${role.team}` : label;
+}
+
+// roleCostShare prints the role's fraction of known role spend. An unpriced
+// role shows a dash, because zero there means "no known spend".
+function roleCostShare(role) {
+  if (!role.usage?.has_cost || role.cost_share == null) return "—";
+  return `${Math.round(Number(role.cost_share) * 100)}%`;
 }
 
 function roundLabel(entry) {
