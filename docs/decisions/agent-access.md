@@ -1,8 +1,9 @@
 ---
-slug: agent-access
-status: implementing
-created: "2026-11-06"
-effort: medium
+id: adr-agent-access
+title: Use good-vibes in repos without init
+type: decision
+summary: Make the binary the source of the instructions, and offer two ways to reach them.
+last_verified: "2026-11-10"
 ---
 
 # Use good-vibes in repos without init
@@ -112,3 +113,60 @@ This beats the alternatives:
 
 The effort is medium: two commands (the guide and the install), a small stub renderer, tests for the no-init loop, and
 fixes for whatever the bare-repo check turns up. The flow and its artifacts do not change.
+
+## Consequences
+
+- An agent in any git repo can learn the flow from the binary. `good-vibes guide` prints the overview, and
+  `good-vibes guide <step>` prints the same rules `init` writes. No repo setup is needed, and the person can name
+  good-vibes once.
+- The embedded skills stay the only copy. The guide, the `Next:` hints, and the user-level stubs all render or point at
+  those files, so upgrading the binary updates what agents read and nothing goes stale.
+- Discovery is a one-time, per-user choice. `skills install` writes thin stubs outside the project. A repo gains no
+  config, `AGENTS.md` block, or skills unless its owner runs the install, and `skills remove` is the escape.
+- Repos that ran `init` see the output they saw before. The `AGENTS.md` block is the same render, a repo's own skill
+  still wins in `guide`, and its presence silences that step's hint.
+- Bare repos now get one extra `Next:` line after `propose` and `design`. Scripts that match whole output must expect
+  it. `init`'d repos and orchestrated runs do not see it.
+- The harness table is small and needs maintenance. Each path was confirmed against the harness's own docs, and `--dir`
+  covers the rest, but a path that later changes installs stubs nobody reads.
+
+## Alternatives considered
+
+- **Tell the agent the process each time.** It works today, but costs a paragraph per session and does not scale to new
+  repos or new people. The guide replaces it.
+- **Require `init` everywhere.** It forces config, `AGENTS.md`, lint config, the docs tree, and skills into a repo that
+  may want only the proposal and design loop.
+- **A global instructions file holding the whole flow.** It spends context in every session, needs a different file per
+  harness, and duplicates text that would drift from the binary.
+- **Full user-level copies of the skills.** They give discovery but go stale on every upgrade and need an update
+  command. Thin stubs that call `guide` avoid the refresh problem.
+- **Copying skill files into a repo by hand.** It works, but the copies drift and the person pays the step each time.
+- **An MCP server.** It adds a protocol surface and per-harness config for what is already a command-line flow.
+- **Self-contained generated templates that embed the rules.** They duplicate the rules in the artifacts and still do
+  not solve discovery.
+
+## Implementation notes
+
+- The bare-repo test found no gap in `implement --print` or `docs`, so `guide/bare.md` stays empty. The guide appends it
+  only when non-empty, and nothing exercises a non-empty note yet.
+- The design named `claude` and `codex`; `opencode` and `agy` joined the table because their docs name a user-level
+  folder. `--harness` and `--dir` are mutually exclusive, and a bare `install` selects only folders that already exist
+  and fails with guidance when none do. The design left these choices open.
+- `install` reports `unchanged` without rewriting bytes when the stub already matches. The design's state diagram
+  implied a rewrite; the outcome is the same.
+- The by-hand success test passed under Claude Code only, and it needed a freshly built binary because the `good-vibes`
+  on `PATH` predated `guide` and `skills`. Every installed stub breaks the same way on a machine with a stale runtime
+  binary, so the feature only works after that binary is upgraded.
+- `guide` and the hints check `.agents/skills/<step>/SKILL.md` without first checking for a git repo. That matches the
+  in-repo rule and is harmless outside one, but the outside-a-repo path has no test.
+- `internal/cli/herdr_test.go` now clears `PATH` in each test so a machine with `herdr-app` installed cannot fail the
+  suite. No product code changed.
+
+## Follow-ups
+
+- Run the by-hand success test under Codex, OpenCode, and Antigravity. Only Claude Code loaded a stub end to end; the
+  other three folders come from their docs.
+- Add a test for a non-empty `guide/bare.md` so the append path is covered if a future gap needs a bare note.
+- Add a test for `guide` and the hints outside a git repo, which currently skip both notes without coverage.
+- Decide whether `skills install` should warn when the `good-vibes` on `PATH` lacks `guide`, since a stale binary makes
+  every installed stub fail.

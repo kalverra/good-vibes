@@ -13,6 +13,7 @@
 
 - [Show what agents are doing, and let a person step in](decisions/activity-view.md): Add a small narration seam in the harness layer.
 - [Close changes into a richer ADR](decisions/adr-close-out.md): Make the ADR the only record a finished change leaves.
+- [Use good-vibes in repos without init](decisions/agent-access.md): Make the binary the source of the instructions, and offer two ways to reach them.
 - [Fix Antigravity reviewer permission blocks and Herdr blocked sends](decisions/agy-reviewer-permissions.md): Map `edit` permissions in the Antigravity harness adapter to `--mode accept-edits`, matching Claude Code's `acceptEdits` behavior while keeping `read-only` on `--mode plan` and `yolo` on `--dangerously-skip-permissions`.
 - [Show Artificial Analysis data in the model picker](decisions/artificial-analysis.md): Add Artificial Analysis as an optional quality data source.
 - [Let a change depend on other changes](decisions/change-dependencies.md): Add an optional `depends_on` list of change slugs to proposal front matter.
