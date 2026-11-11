@@ -191,12 +191,12 @@ func dashboardLine(view, needle string) string {
 	return ""
 }
 
-// phaseMetaLine returns the metadata line under a phase row.
-func phaseMetaLine(t *testing.T, lines []string, title string) string {
+// phasePillLine returns the labeled-pill line under a phase row.
+func phasePillLine(t *testing.T, lines []string, title string) string {
 	t.Helper()
 	for i, line := range lines {
-		if strings.Contains(line, title) && i+1 < len(lines) {
-			return lines[i+1]
+		if strings.Contains(line, title) && i+2 < len(lines) {
+			return lines[i+2]
 		}
 	}
 	t.Fatalf("no phase row %q", title)
@@ -755,11 +755,10 @@ func TestRoleFormPhaseBlocksFormatMetadataOnTheirOwnLine(t *testing.T) {
 		}
 	}
 	require.NotEqual(t, -1, phaseIndex)
-	require.Less(t, phaseIndex+1, len(lines))
+	require.Less(t, phaseIndex+2, len(lines))
 	assert.Contains(t, lines[phaseIndex+1], "0/2 tasks")
-	assert.Contains(t, lines[phaseIndex+1], "final review")
-	assert.Contains(t, lines[phaseIndex+1], "[mid]")
-	assert.NotContains(t, lines[phaseIndex+1], "[top]",
+	assert.Contains(t, lines[phaseIndex+2], "build [mid] · final review")
+	assert.NotContains(t, lines[phaseIndex+2], "[top]",
 		"a change-cadence phase hides its reviewer pills")
 
 	finalIndex := -1
@@ -772,6 +771,9 @@ func TestRoleFormPhaseBlocksFormatMetadataOnTheirOwnLine(t *testing.T) {
 	require.NotEqual(t, -1, finalIndex)
 	require.Positive(t, finalIndex)
 	assert.Contains(t, lines[finalIndex-1], "─", "a divider separates the phases from the final gate")
+	require.Less(t, finalIndex+1, len(lines))
+	assert.Contains(t, lines[finalIndex+1], "fix [top] · review [mid]",
+		"the final row names its worker and its reviewers")
 }
 
 func TestRoleFormCadenceControlsFinalGate(t *testing.T) {
@@ -796,7 +798,7 @@ func TestRoleFormCadenceControlsFinalGate(t *testing.T) {
 	view := plain(form.View(120))
 	assert.Contains(t, view, "final review")
 	lines := strings.Split(view, "\n")
-	assert.NotContains(t, phaseMetaLine(t, lines, "Phase 1: Storage"), "[top]",
+	assert.NotContains(t, phasePillLine(t, lines, "Phase 1: Storage"), "[top]",
 		"change rows hide reviewer pills")
 
 	// Cycle phase 1 to phase: it reviews early, while phase 2 still defers.
@@ -804,9 +806,9 @@ func TestRoleFormCadenceControlsFinalGate(t *testing.T) {
 	require.Equal(t, "phase", form.cadence())
 	require.NotNil(t, form.final)
 	view = plain(form.View(200))
-	assert.Contains(t, view, "review per phase")
+	assert.Contains(t, view, "review [top] per phase")
 	lines = strings.Split(view, "\n")
-	assert.Contains(t, phaseMetaLine(t, lines, "Phase 1: Storage"), "[mid] + [top]",
+	assert.Contains(t, phasePillLine(t, lines, "Phase 1: Storage"), "build [mid] · review [top]",
 		"early-review rows show reviewer pills")
 
 	// Copy phase cadence to every phase: no configured gate, so the row goes.
@@ -919,6 +921,8 @@ func TestRoleFormClearedFinalReviewersSayNone(t *testing.T) {
 	assert.Empty(t, form.final.Reviewers)
 	view := plain(form.View(120))
 	assert.Contains(t, view, "no review")
+	assert.Contains(t, form.View(120), warnStyle.Render("no review"),
+		"an unreviewed phase and gate warn")
 	assert.NotContains(t, view, "reviewers from run",
 		"an emptied gate does not fall back to the run again")
 
@@ -1008,6 +1012,150 @@ func TestRoleFormHeaderShowsReviewPlan(t *testing.T) {
 			}
 		})
 	}
+}
+
+// gatePlanForm is a start screen whose final gate falls back to the run's
+// reviewers, so its final row says "reviewers from run".
+func gatePlanForm(t *testing.T) *roleForm {
+	t.Helper()
+	styles := planStyles()
+	styles[1].Final = nil
+	styles[1].FinalPlan = testFinalPlan(testRoles())
+	return newRoleForm(formOptions{
+		catalog: testCatalog(),
+		initial: testRoles(),
+		change:  "rate-limit-api",
+		mode:    "careful",
+		style:   StyleOrchestrated,
+		styles:  styles,
+		brief:   rosterBrief(),
+	})
+}
+
+func TestRoleFormRowsShowLabeledPillsAt120Columns(t *testing.T) {
+	t.Parallel()
+	form := gatePlanForm(t)
+	form.height = 40
+	view := plain(form.View(120))
+	lines := strings.Split(view, "\n")
+
+	assert.Contains(t, view, "Review: once, at the final gate · [top]")
+	for _, title := range []string{"Phase 1: Storage", "Phase 2: API"} {
+		pills := phasePillLine(t, lines, title)
+		assert.Contains(t, pills, "build [mid] · final review", "a change phase names the final review")
+		assert.NotContains(t, pills, "[top]", "a change phase hides its own reviewers")
+	}
+	assert.Contains(t, view, "fix [mid] · review [top]")
+	assert.Contains(t, view, "reviewers from run")
+}
+
+func TestRoleFormRowsFitAt80x24(t *testing.T) {
+	t.Parallel()
+	form := gatePlanForm(t)
+	form.height = 24
+	view := plain(form.View(80))
+	lines := strings.Split(view, "\n")
+
+	phaseIndex, finalIndex := -1, -1
+	for i, line := range lines {
+		if strings.Contains(line, "Phase 1: Storage") {
+			phaseIndex = i
+		}
+		if strings.Contains(line, "Final gate") {
+			finalIndex = i
+		}
+	}
+	require.NotEqual(t, -1, phaseIndex, "the selected phase row stays visible")
+	require.NotEqual(t, -1, finalIndex, "the final gate row stays visible")
+	assert.Less(t, finalIndex, 24, "the final row fits the terminal height")
+	assert.Contains(t, lines[finalIndex+1], "fix [mid] · review [top]")
+	assert.Contains(t, lines[finalIndex+2], "reviewers from run")
+}
+
+func TestRoleFormEffortTagTone(t *testing.T) {
+	t.Parallel()
+	brief := rosterBrief()
+	brief.Effort = change.EffortMedium
+	brief.DesignEffort = change.EffortMedium
+	brief.Phases[0].Effort = change.EffortHard
+	brief.Phases[1].Effort = ""
+	form := newRoleForm(formOptions{
+		catalog: testCatalog(),
+		initial: testRoles(),
+		change:  "rate-limit-api",
+		style:   StyleOrchestrated,
+		styles:  planStyles(),
+		brief:   brief,
+	})
+	form.height = 40
+	rows := renderPhasesText(form)
+	assert.Contains(t, rows, warnStyle.Render("effort hard"), "a phase's own hard rating warns")
+	assert.Contains(t, rows, subtleStyle.Render("effort med (from change)"),
+		"an inherited rating is muted and says where it came from")
+
+	brief.Effort = ""
+	brief.DesignEffort = ""
+	brief.Phases[0].Effort = ""
+	form = newRoleForm(formOptions{
+		catalog: testCatalog(),
+		initial: testRoles(),
+		change:  "rate-limit-api",
+		style:   StyleOrchestrated,
+		styles:  planStyles(),
+		brief:   brief,
+	})
+	form.height = 40
+	assert.NotContains(t, renderPhasesText(form), "effort", "an unrated change shows no effort tag")
+}
+
+func TestRoleFormPhaseWindowFollowsHeight(t *testing.T) {
+	t.Parallel()
+	phases := make([]change.Phase, 6)
+	for i := range phases {
+		phases[i] = change.Phase{
+			Name:   fmt.Sprintf("Phase %d: Work", i+1),
+			Number: i + 1,
+			Tasks:  []change.Task{{Text: "Do it", Line: 10 + i}},
+		}
+	}
+	brief := &implement.Brief{
+		Phase:  phases[4],
+		Next:   phases[4].Tasks[0],
+		Phases: phases,
+		Total:  6,
+	}
+	styles := planStyles()
+	styles[1].Final = nil
+	styles[1].FinalPlan = testFinalPlan(testRoles())
+	form := newRoleForm(formOptions{
+		catalog: testCatalog(),
+		initial: testRoles(),
+		change:  "rate-limit-api",
+		style:   StyleOrchestrated,
+		styles:  styles,
+		brief:   brief,
+	})
+	form.height = 24
+	view := plain(form.View(80))
+	lines := strings.Split(view, "\n")
+
+	selectedIndex := -1
+	finalIndex := -1
+	for i, line := range lines {
+		if strings.Contains(line, "▸ Phase 5: Work") {
+			selectedIndex = i
+		}
+		if strings.Contains(line, "Final gate") {
+			finalIndex = i
+		}
+	}
+	require.NotEqual(t, -1, selectedIndex, "the window keeps the selected phase in view")
+	require.NotEqual(t, -1, finalIndex, "the final gate row stays in view")
+	assert.Less(t, finalIndex, 24, "the final row fits the terminal height")
+	assert.Contains(t, view, "↑ 3 more")
+	assert.Contains(t, view, "↓ 1 more")
+	assert.Contains(t, lines[selectedIndex+2], "build [mid] · final rev",
+		"the selected phase keeps its pill line, clipped only at the pane edge")
 }
 
 func TestPhaseRanges(t *testing.T) {
@@ -1374,9 +1522,9 @@ func TestRoleFormEffortRosterAndBadges(t *testing.T) {
 	header := plain(form.renderHeader(160))
 	assert.Contains(t, header, "Effort: easy")
 	assert.Contains(t, header, "Profile: quick (from effort easy)")
-	rows := plain(renderPhasesText(form, 120))
-	assert.Contains(t, rows, "Phase 1: Storage  easy", "an inherited rating is shown muted")
-	assert.Contains(t, rows, "Phase 2: API  hard")
+	rows := plain(renderPhasesText(form))
+	assert.Contains(t, rows, "Phase 1: Storage  effort easy (from change)", "an inherited rating is shown muted")
+	assert.Contains(t, rows, "Phase 2: API  effort hard")
 	assert.Contains(t, rows, "from quick")
 	assert.Contains(t, rows, "from careful")
 
@@ -1387,7 +1535,7 @@ func TestRoleFormEffortRosterAndBadges(t *testing.T) {
 	form.setRole(0, orchestrate.Role{Harness: "claude", Model: "edited"})
 	second, _ = orchestrate.FindLineup(form.roster, 2)
 	assert.Empty(t, second.Profile, "an edit clears the profile that prefilled the row")
-	rows = plain(renderPhasesText(form, 120))
+	rows = plain(renderPhasesText(form))
 	assert.Contains(t, rows, "edited")
 	assert.NotContains(t, rows, "from careful")
 
@@ -1399,15 +1547,15 @@ func TestRoleFormEffortRosterAndBadges(t *testing.T) {
 		require.True(t, ok)
 		assert.Empty(t, lineup.Profile)
 	}
-	rows = plain(renderPhasesText(form, 120))
+	rows = plain(renderPhasesText(form))
 	assert.NotContains(t, rows, "from quick")
 	assert.NotContains(t, rows, "from careful")
 }
 
 // renderPhasesText renders the phase rows without the narrow two-column pane.
-func renderPhasesText(form *roleForm, width int) string {
+func renderPhasesText(form *roleForm) string {
 	var b strings.Builder
-	form.renderPhases(&b, width)
+	form.renderPhases(&b, 120)
 	return b.String()
 }
 
@@ -1459,7 +1607,7 @@ func TestRoleFormEditsFinalGateRow(t *testing.T) {
 
 	view := plain(form.View(120))
 	assert.Contains(t, view, "Final gate")
-	assert.Contains(t, view, "[top] + [mid]", "the final gate lineup renders as tier pills")
+	assert.Contains(t, view, "fix [top] · review [mid]", "the final gate lineup renders as labeled pills")
 	assert.Equal(t, final.Worker, form.finalRoles.Worker)
 	assert.NotEqual(t, final.Worker, form.roles.Worker, "the final gate has its own lineup")
 

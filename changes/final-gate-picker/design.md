@@ -310,7 +310,7 @@ Effort: medium (a pure planning helper plus a render change that reaches the hea
 
 - [x] Add `orchestrate.PlanReview` and `ReviewPlan`, and draw the header's `Review:` line from it. Cover default,
   phase, task, mixed, and no-review rosters with table tests, and the header render in each.
-- [ ] Redraw the phase rows as three lines (`build [mid] · final review`, `review [top] per phase`, `no review`), the final
+- [x] Redraw the phase rows as three lines (`build [mid] · final review`, `review [top] per phase`, `no review`), the final
   row as `fix [..] · review [..]` with `reviewers from run`, and the effort tag as `effort med` with `(from change)`
   when inherited. Replace `lineupTiers` with labeled pills, size the phase window from the form height, and test at
   120 columns and 80x24.

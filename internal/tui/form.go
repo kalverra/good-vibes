@@ -1593,23 +1593,22 @@ func (f *roleForm) renderRoster(b *strings.Builder, width int) {
 		// pane when the final gate is also on.
 		phase := f.opts.brief.Phase
 		done, total := phaseCounts(phase)
-		badge := fmt.Sprintf("%d/%d tasks", done, total)
-		if label := f.reviewLabel(f.cadence()); label != "" {
-			badge += " · " + label
+		lineup := orchestrate.PhaseLineup{
+			Worker:    f.roles.Worker,
+			Reviewers: f.roles.Reviewers,
+			Cadence:   f.roles.Cadence,
 		}
 		f.renderRowBlock(
 			b,
 			width,
 			PhaseLabel(phase.Number, phase.Name),
-			badge,
+			fmt.Sprintf("%d/%d tasks", done, total),
 			!f.finalEditing,
-			orchestrate.PhaseLineup{
-				Worker:    f.roles.Worker,
-				Reviewers: f.roles.Reviewers,
-				Cadence:   f.roles.Cadence,
-			},
+			lineup,
 			f.opts.brief.PhaseEffort(phase),
 			phase.Effort == "",
+			"",
+			f.phasePills(lineup),
 			"",
 		)
 	}
@@ -1618,22 +1617,22 @@ func (f *roleForm) renderRoster(b *strings.Builder, width int) {
 	}
 	b.WriteString(subtleStyle.Render(strings.Repeat("─", width)))
 	b.WriteByte('\n')
-	badge := ""
+	note := ""
 	if f.final.ReviewersFrom == orchestrate.FinalReviewersFromRun {
-		badge = "reviewers from run"
+		note = "reviewers from run"
 	}
-	f.renderRowBlock(b, width, "Final gate", badge, f.finalEditing, orchestrate.PhaseLineup{
+	f.renderRowBlock(b, width, "Final gate", "", f.finalEditing, orchestrate.PhaseLineup{
 		Worker:    f.finalRoles.Worker,
 		Reviewers: f.finalRoles.Reviewers,
-	}, "", false, "")
+	}, "", false, "", f.finalPills(), note)
 }
 
-// renderPhases lists every phase the run will cover in scannable two-line
-// blocks: the title on the first line and a task badge plus tier pills on the
-// second.
+// renderPhases lists every phase the run will cover in scannable three-line
+// blocks: the title with its effort tag, the task badge, and the labeled pills
+// that say who builds and who reviews.
 func (f *roleForm) renderPhases(b *strings.Builder, width int) {
-	const maxPhases = 6
-	start, end := windowRange(len(f.phases), f.phase, maxPhases)
+	limit := f.phaseWindow()
+	start, end := windowRange(len(f.phases), f.phase, limit)
 	if start > 0 {
 		b.WriteString(subtleStyle.Render(fmt.Sprintf("  ↑ %d more", start)))
 		b.WriteByte('\n')
@@ -1642,10 +1641,6 @@ func (f *roleForm) renderPhases(b *strings.Builder, width int) {
 		phase := f.phases[i]
 		done, total := phaseCounts(phase)
 		lineup, _ := orchestrate.FindLineup(f.roster, phase.Number)
-		badge := fmt.Sprintf("%d/%d tasks", done, total)
-		if label := f.reviewLabel(lineup.Cadence); label != "" {
-			badge += " · " + label
-		}
 		effort := change.Effort("")
 		inherited := false
 		prefilled := ""
@@ -1662,12 +1657,14 @@ func (f *roleForm) renderPhases(b *strings.Builder, width int) {
 			b,
 			width,
 			PhaseLabel(phase.Number, phase.Name)+groupSuffix(phase.Group),
-			badge,
+			fmt.Sprintf("%d/%d tasks", done, total),
 			i == f.phase && !f.finalEditing,
 			lineup,
 			effort,
 			inherited,
 			prefilled,
+			f.phasePills(lineup),
+			"",
 		)
 	}
 	if end < len(f.phases) {
@@ -1676,8 +1673,27 @@ func (f *roleForm) renderPhases(b *strings.Builder, width int) {
 	}
 }
 
-// effortBadge renders a rating as a short badge. An inherited rating is muted,
-// and hard uses the warning tone.
+// phaseWindow is how many phase rows fit in the form's height. It reserves
+// room for the header, the footer, the pane borders, and the final gate row,
+// which always shows. A zero height means the form has not seen a window size
+// yet, so it uses a conservative default.
+func (f *roleForm) phaseWindow() int {
+	const (
+		defaultRows = 6
+		rowLines    = 3
+	)
+	if f.height <= 0 {
+		return defaultRows
+	}
+	// Header (4 lines), a blank line, the footer and its blank line (2), the
+	// pane border (2), the divider plus the final row (5), and the scroll
+	// notes (2).
+	const reserved = 4 + 1 + 2 + 2 + 5 + 2
+	return min(max((f.height-reserved)/rowLines, 1), defaultRows)
+}
+
+// effortBadge renders a rating as a short badge for the headers. An inherited
+// rating is muted, and hard uses the warning tone.
 func effortBadge(effort change.Effort, inherited bool) string {
 	badge := effort.Badge()
 	if badge == "" {
@@ -1692,8 +1708,101 @@ func effortBadge(effort change.Effort, inherited bool) string {
 	return selectedStyle.Render(badge)
 }
 
-// renderRowBlock draws one phase or final gate row as a title line and a muted
-// metadata line.
+// effortTag names a rating on a phase row: "effort med", or "effort med
+// (from change)" when the phase inherits the design's rating. An inherited
+// rating is muted, and hard uses the warning tone.
+func effortTag(effort change.Effort, inherited bool) string {
+	text := effortTagText(effort, inherited)
+	if text == "" {
+		return ""
+	}
+	if inherited {
+		return subtleStyle.Render(text)
+	}
+	if effort == change.EffortHard {
+		return warnStyle.Render(text)
+	}
+	return selectedStyle.Render(text)
+}
+
+// effortTagText is the plain text behind effortTag, so a caller can measure it
+// without counting escape codes.
+func effortTagText(effort change.Effort, inherited bool) string {
+	badge := effort.Badge()
+	if badge == "" {
+		return ""
+	}
+	text := "effort " + badge
+	if inherited {
+		text += " (from change)"
+	}
+	return text
+}
+
+// phasePills names who builds a phase and when it is reviewed:
+// "build [mid] · final review" or "build [mid] · review [top] per phase". A
+// change-cadence phase hides its own reviewers because they never run; the
+// review label names the final gate instead.
+func (f *roleForm) phasePills(lineup orchestrate.PhaseLineup) string {
+	if lineup.Worker.Harness == "" {
+		return ""
+	}
+	changeCadence := lineup.Cadence == "" || lineup.Cadence == config.CadenceChange
+	label := orchestrate.ReviewLabel(lineup.Cadence, f.hasFinalReviewers())
+	review := label
+	style := subtleStyle
+	if changeCadence {
+		if !f.hasFinalReviewers() {
+			style = warnStyle
+		}
+	} else {
+		review = labeledReview(label, rolePills(lineup.Reviewers))
+	}
+	return lineupPills(lineup, "build", review, style)
+}
+
+// finalPills names the final gate's worker and reviewers:
+// "fix [mid] · review [top]". An empty reviewer list warns instead.
+func (f *roleForm) finalPills() string {
+	if f.finalRoles.Worker.Harness == "" {
+		return ""
+	}
+	if len(f.finalRoles.Reviewers) == 0 {
+		return lineupPills(orchestrate.PhaseLineup{Worker: f.finalRoles.Worker}, "fix", "no review", warnStyle)
+	}
+	return lineupPills(orchestrate.PhaseLineup{Worker: f.finalRoles.Worker}, "fix",
+		"review "+rolePills(f.finalRoles.Reviewers), subtleStyle)
+}
+
+// lineupPills renders a lineup's worker and its review segment as labeled
+// pills: "build [mid] · review [top] per phase". The caller supplies the review
+// text, so a change-cadence row can name the final review instead of showing
+// reviewers that never run.
+func lineupPills(lineup orchestrate.PhaseLineup, workerLabel, review string, reviewStyle lipgloss.Style) string {
+	worker := labelStyle.Render(workerLabel) + " " + rolePills([]orchestrate.Role{lineup.Worker})
+	if review == "" {
+		return worker
+	}
+	return worker + subtleStyle.Render(" · ") + reviewStyle.Render(review)
+}
+
+// labeledReview puts a lineup's reviewer pills inside its review label:
+// "review per phase" becomes "review [top] per phase". It keeps the words from
+// ReviewLabel so the start screen never grows a second string table.
+func labeledReview(label, pills string) string {
+	if pills == "" {
+		return label
+	}
+	head, tail, ok := strings.Cut(label, " ")
+	if !ok {
+		return label + " " + pills
+	}
+	return head + " " + pills + " " + tail
+}
+
+// renderRowBlock draws one phase or final gate row as a title line with its
+// effort tag, a metadata line, and a line of labeled pills. The final gate row
+// has no metadata line, so its pills take that place.
 func (f *roleForm) renderRowBlock(
 	b *strings.Builder,
 	width int,
@@ -1702,18 +1811,17 @@ func (f *roleForm) renderRowBlock(
 	lineup orchestrate.PhaseLineup,
 	effort change.Effort,
 	inherited bool,
-	prefilled string,
+	prefilled, pills, note string,
 ) {
 	focused := f.focus == focusPhases
 	marker := selectionMarker(selected, focused)
 	room := max(width-2, 8)
-	badgeText := ""
-	if text := effort.Badge(); text != "" {
-		badgeText = "  " + text
-		room = max(room-len(badgeText), 8)
+	tagText := effortTagText(effort, inherited)
+	if tagText != "" {
+		room = max(room-len(tagText)-2, 8)
 	}
 	titleLine := marker + fit(title, room)
-	if rendered := effortBadge(effort, inherited); rendered != "" {
+	if rendered := effortTag(effort, inherited); rendered != "" {
 		titleLine += "  " + rendered
 	}
 	b.WriteString(selectionStyle(selected, focused).Render(titleLine))
@@ -1725,13 +1833,18 @@ func (f *roleForm) renderRowBlock(
 	} else if prefilled != "" {
 		meta = withMeta(meta, "edited")
 	}
-	if pills := lineupTiers(lineup); pills != "" {
-		meta = withMeta(meta, pills)
-	}
 	if meta != "" {
-		b.WriteString(fit(subtleStyle.Render("    "+meta), width))
+		b.WriteString(fit(subtleStyle.Render("  "+meta), width))
+		b.WriteByte('\n')
 	}
-	b.WriteByte('\n')
+	if pills != "" {
+		b.WriteString(fit("  "+pills, width))
+		b.WriteByte('\n')
+	}
+	if note != "" {
+		b.WriteString(fit(subtleStyle.Render("  "+note), width))
+		b.WriteByte('\n')
+	}
 }
 
 // withMeta adds one metadata part with the shared separator.
@@ -1751,12 +1864,6 @@ func groupSuffix(group string) string {
 		return ""
 	}
 	return "  ∥ " + group
-}
-
-// reviewLabel names when a phase is reviewed. A change phase is reviewed only
-// when the final gate runs a reviewer; its own reviewers never run.
-func (f *roleForm) reviewLabel(cadence string) string {
-	return orchestrate.ReviewLabel(cadence, f.hasFinalReviewers())
 }
 
 // reviewLine is the header's review plan: where the run reviews, and with
@@ -1846,20 +1953,6 @@ func rolePills(roles []orchestrate.Role) string {
 		}
 	}
 	return strings.Join(parts, subtleStyle.Render(" + "))
-}
-
-// lineupTiers summarizes a lineup as compact tier pills, such as
-// "[mid] + [top]". A change-cadence row shows only its worker, because its
-// reviewers are hidden until the final review.
-func lineupTiers(lineup orchestrate.PhaseLineup) string {
-	if lineup.Worker.Harness == "" {
-		return ""
-	}
-	roles := []orchestrate.Role{lineup.Worker}
-	if lineup.Cadence != config.CadenceChange {
-		roles = append(roles, lineup.Reviewers...)
-	}
-	return rolePills(roles)
 }
 
 // phaseCounts returns a phase's task progress.
