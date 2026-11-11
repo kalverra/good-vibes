@@ -927,6 +927,106 @@ func TestRoleFormClearedFinalReviewersSayNone(t *testing.T) {
 	assert.Empty(t, form.resultFinal.Reviewers)
 }
 
+// reviewForm builds a start screen whose roster uses the given cadences.
+func reviewForm(cadences []string, final *orchestrate.FinalLineup) *roleForm {
+	roles := testRoles()
+	styles := planStyles()
+	styles[1].Roles = roles
+	styles[1].Final = final
+	phases := rosterPhases()
+	roster := make([]orchestrate.PhaseLineup, 0, len(cadences))
+	for i, cadence := range cadences {
+		lineup := roles.ForPhase(i+1, phases[i].Name)
+		lineup.Cadence = cadence
+		roster = append(roster, lineup)
+	}
+	return newRoleForm(formOptions{
+		catalog: testCatalog(),
+		initial: roles,
+		change:  "rate-limit-api",
+		mode:    "careful",
+		style:   StyleOrchestrated,
+		styles:  styles,
+		brief:   rosterBrief(),
+		roster:  roster,
+	})
+}
+
+func TestRoleFormHeaderShowsReviewPlan(t *testing.T) {
+	t.Parallel()
+	final := &orchestrate.FinalLineup{
+		Worker:    orchestrate.Role{Harness: "claude", Tier: "mid"},
+		Reviewers: []orchestrate.Role{{Harness: "claude", Tier: "top"}},
+		MaxRounds: 3,
+	}
+	tests := []struct {
+		name     string
+		cadences []string
+		final    *orchestrate.FinalLineup
+		want     string
+		notWant  string
+	}{
+		{
+			name:     "default run",
+			cadences: []string{config.CadenceChange, config.CadenceChange},
+			final:    final,
+			want:     "Review: once, at the final gate · [top]",
+		},
+		{
+			name:     "phase cadence",
+			cadences: []string{config.CadencePhase, config.CadencePhase},
+			want:     "Review: after every phase · [top]",
+		},
+		{
+			name:     "task cadence",
+			cadences: []string{config.CadenceTask, config.CadenceTask},
+			want:     "Review: after every task · [top]",
+		},
+		{
+			name:     "mixed",
+			cadences: []string{config.CadenceChange, config.CadencePhase},
+			final:    final,
+			want:     "Review: phase 2 per phase · final gate reviews all",
+			notWant:  "[top]",
+		},
+		{
+			name:     "no review",
+			cadences: []string{config.CadenceChange, config.CadenceChange},
+			want:     "Review: none · verify only",
+		},
+	}
+	for _, test := range tests {
+		t.Run(test.name, func(t *testing.T) {
+			t.Parallel()
+			form := reviewForm(test.cadences, test.final)
+			for _, width := range []int{120, 80} {
+				line := dashboardLine(plain(form.View(width)), "Review:")
+				assert.Contains(t, line, test.want, "at %d columns", width)
+				if test.notWant != "" {
+					assert.NotContains(t, line, test.notWant, "at %d columns", width)
+				}
+			}
+		})
+	}
+}
+
+func TestPhaseRanges(t *testing.T) {
+	t.Parallel()
+	tests := []struct {
+		phases []int
+		want   string
+	}{
+		{phases: nil, want: ""},
+		{phases: []int{2}, want: "2"},
+		{phases: []int{2, 3}, want: "2–3"},
+		{phases: []int{2, 3, 5}, want: "2–3, 5"},
+		{phases: []int{1, 3, 4}, want: "1, 3–4"},
+	}
+	for _, test := range tests {
+		assert.Equal(t, test.want, phaseRanges(test.phases))
+	}
+}
+
 func TestRoleFormNoReviewersSaysNone(t *testing.T) {
 	t.Parallel()
 	roles := testRoles()

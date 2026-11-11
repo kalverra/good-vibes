@@ -67,6 +67,120 @@ func TestCadenceLabels(t *testing.T) {
 	assert.Equal(t, "review per phase", orchestrate.ReviewLabel("phase", false))
 }
 
+func TestPlanReview(t *testing.T) {
+	t.Parallel()
+	final := &orchestrate.FinalLineup{
+		Worker:    orchestrate.Role{Harness: "claude", Tier: "mid"},
+		Reviewers: []orchestrate.Role{{Harness: "claude", Tier: "top"}},
+	}
+	emptyFinal := &orchestrate.FinalLineup{
+		Worker: orchestrate.Role{Harness: "claude", Tier: "mid"},
+	}
+	tests := []struct {
+		name    string
+		cadence string
+		roster  []orchestrate.PhaseLineup
+		final   *orchestrate.FinalLineup
+		want    orchestrate.ReviewPlan
+	}{
+		{
+			name:    "default run defers to the final gate",
+			cadence: config.CadenceChange,
+			roster: []orchestrate.PhaseLineup{
+				{Phase: 1},
+				{Phase: 2},
+			},
+			final: final,
+			want:  orchestrate.ReviewPlan{Total: 2, Final: true},
+		},
+		{
+			name:    "default run with no final reviewer reviews nothing",
+			cadence: config.CadenceChange,
+			roster: []orchestrate.PhaseLineup{
+				{Phase: 1},
+				{Phase: 2},
+			},
+			want: orchestrate.ReviewPlan{Total: 2},
+		},
+		{
+			name:    "phase cadence reviews every phase",
+			cadence: config.CadencePhase,
+			roster: []orchestrate.PhaseLineup{
+				{Phase: 1},
+				{Phase: 2},
+			},
+			want: orchestrate.ReviewPlan{Phases: []int{1, 2}, Total: 2},
+		},
+		{
+			name:    "task cadence reviews every task",
+			cadence: config.CadenceTask,
+			roster: []orchestrate.PhaseLineup{
+				{Phase: 1},
+				{Phase: 2},
+			},
+			want: orchestrate.ReviewPlan{Tasks: []int{1, 2}, Total: 2},
+		},
+		{
+			name:    "mixed roster splits phases, tasks, and the gate",
+			cadence: config.CadenceChange,
+			roster: []orchestrate.PhaseLineup{
+				{Phase: 1},
+				{Phase: 2, Cadence: config.CadencePhase},
+				{Phase: 3, Cadence: config.CadenceTask},
+			},
+			final: final,
+			want: orchestrate.ReviewPlan{
+				Phases: []int{2},
+				Tasks:  []int{3},
+				Total:  3,
+				Final:  true,
+			},
+		},
+		{
+			name:    "explicit cadence outranks the default",
+			cadence: config.CadencePhase,
+			roster: []orchestrate.PhaseLineup{
+				{Phase: 1, Cadence: config.CadenceTask},
+				{Phase: 2},
+			},
+			want: orchestrate.ReviewPlan{
+				Phases: []int{2},
+				Tasks:  []int{1},
+				Total:  2,
+			},
+		},
+		{
+			name:    "empty final reviewers leave a change run unreviewed",
+			cadence: config.CadenceChange,
+			roster:  []orchestrate.PhaseLineup{{Phase: 1}},
+			final:   emptyFinal,
+			want:    orchestrate.ReviewPlan{Total: 1},
+		},
+		{
+			name:    "no roster still shows a final reviewer",
+			cadence: config.CadenceChange,
+			final:   final,
+			want:    orchestrate.ReviewPlan{Final: true},
+		},
+	}
+	for _, test := range tests {
+		t.Run(test.name, func(t *testing.T) {
+			t.Parallel()
+			got := orchestrate.PlanReview(test.cadence, test.roster, test.final)
+			assert.Equal(t, test.want, got)
+			assert.Equal(t, test.want.None(), got.None())
+		})
+	}
+}
+
+func TestReviewPlanNone(t *testing.T) {
+	t.Parallel()
+	assert.True(t, orchestrate.ReviewPlan{}.None())
+	assert.False(t, orchestrate.ReviewPlan{Phases: []int{1}}.None())
+	assert.False(t, orchestrate.ReviewPlan{Tasks: []int{1}}.None())
+	assert.False(t, orchestrate.ReviewPlan{Final: true}.None())
+}
+
 func TestLineupCarriesCadence(t *testing.T) {
 	t.Parallel()
 	roles := rosterRoles()

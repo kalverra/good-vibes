@@ -2,6 +2,7 @@ package orchestrate
 
 import (
 	"fmt"
+	"slices"
 	"strings"
 
 	"github.com/kalverra/good-vibes/internal/config"
@@ -218,6 +219,48 @@ func ReviewLabel(cadence string, hasReviewers bool) string {
 		return "no review"
 	}
 	return CadenceLabel(cadence)
+}
+
+// ReviewPlan says where review happens in a run.
+type ReviewPlan struct {
+	// Phases are the phases whose own reviewers run after the phase.
+	Phases []int
+	// Tasks are the phases whose own reviewers run after every task.
+	Tasks []int
+	// Total is the number of phases in the run.
+	Total int
+	// Final reports whether the final gate runs a reviewer.
+	Final bool
+}
+
+// PlanReview computes where a run reviews. It follows ReviewLabel's rule: a
+// change-cadence phase is reviewed only when the final gate has a reviewer. An
+// empty roster has no phases to review, though the final gate may still run.
+func PlanReview(defaultCadence string, roster []PhaseLineup, final *FinalLineup) ReviewPlan {
+	plan := ReviewPlan{
+		Total: len(roster),
+		Final: final != nil && len(final.Reviewers) > 0,
+	}
+	for _, lineup := range roster {
+		cadence := lineup.Cadence
+		if cadence == "" {
+			cadence = defaultCadence
+		}
+		switch cadence {
+		case config.CadencePhase:
+			plan.Phases = append(plan.Phases, lineup.Phase)
+		case config.CadenceTask:
+			plan.Tasks = append(plan.Tasks, lineup.Phase)
+		}
+	}
+	slices.Sort(plan.Phases)
+	slices.Sort(plan.Tasks)
+	return plan
+}
+
+// None reports whether nothing reviews the run.
+func (p ReviewPlan) None() bool {
+	return len(p.Phases) == 0 && len(p.Tasks) == 0 && !p.Final
 }
 
 // LineupSummary renders a lineup on one line for print and status output. A

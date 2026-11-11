@@ -1435,6 +1435,9 @@ func (f *roleForm) renderHeader(width int) string {
 
 	metaLine := strings.Join(items, subtleStyle.Render("  ·  "))
 	lines := []string{metaLine}
+	if !f.single() {
+		lines = append(lines, f.reviewLine())
+	}
 
 	if f.opts.resume != nil {
 		resume := f.opts.resume
@@ -1756,17 +1759,81 @@ func (f *roleForm) reviewLabel(cadence string) string {
 	return orchestrate.ReviewLabel(cadence, f.hasFinalReviewers())
 }
 
-// lineupTiers summarizes a lineup as compact tier pills, such as
-// "[mid] + [top]". A change-cadence row shows only its worker, because its
-// reviewers are hidden until the final review.
-func lineupTiers(lineup orchestrate.PhaseLineup) string {
-	if lineup.Worker.Harness == "" {
-		return ""
+// reviewLine is the header's review plan: where the run reviews, and with
+// which agent when one lineup covers every phase.
+func (f *roleForm) reviewLine() string {
+	roster := f.activeRoster()
+	plan := orchestrate.PlanReview(f.defaultCadence(), roster, f.final)
+	if plan.None() {
+		return warnStyle.Render("Review: none · verify only")
 	}
-	roles := []orchestrate.Role{lineup.Worker}
-	if lineup.Cadence != config.CadenceChange {
-		roles = append(roles, lineup.Reviewers...)
+	segments := make([]string, 0, 3)
+	if len(plan.Phases) > 0 {
+		segments = append(segments, reviewSegment(plan.Phases, plan.Total, "phase"))
 	}
+	if len(plan.Tasks) > 0 {
+		segments = append(segments, reviewSegment(plan.Tasks, plan.Total, "task"))
+	}
+	pill := ""
+	switch {
+	case plan.Final && len(segments) == 0:
+		segments = append(segments, "once, at the final gate")
+		pill = rolePills(f.final.Reviewers)
+	case plan.Final:
+		segments = append(segments, "final gate reviews all")
+	case len(plan.Tasks) == 0:
+		pill = rolePills(reviewersForPhase(roster, plan.Phases[0]))
+	case len(plan.Phases) == 0:
+		pill = rolePills(reviewersForPhase(roster, plan.Tasks[0]))
+	}
+	line := labelStyle.Render("Review: ") + valueStyle.Render(strings.Join(segments, " · "))
+	if pill != "" {
+		line += subtleStyle.Render(" · ") + pill
+	}
+	return line
+}
+
+// reviewSegment names a set of phases and when they review.
+func reviewSegment(phases []int, total int, unit string) string {
+	if total > 0 && len(phases) == total {
+		return "after every " + unit
+	}
+	noun := "phases"
+	if len(phases) == 1 {
+		noun = "phase"
+	}
+	return noun + " " + phaseRanges(phases) + " per " + unit
+}
+
+// phaseRanges joins phase numbers, folding runs into ranges: "2–3, 5".
+func phaseRanges(phases []int) string {
+	parts := make([]string, 0, len(phases))
+	for i := 0; i < len(phases); {
+		j := i
+		for j+1 < len(phases) && phases[j+1] == phases[j]+1 {
+			j++
+		}
+		if j > i {
+			parts = append(parts, fmt.Sprintf("%d–%d", phases[i], phases[j]))
+		} else {
+			parts = append(parts, strconv.Itoa(phases[i]))
+		}
+		i = j + 1
+	}
+	return strings.Join(parts, ", ")
+}
+
+// reviewersForPhase returns a phase's planned reviewers.
+func reviewersForPhase(roster []orchestrate.PhaseLineup, phase int) []orchestrate.Role {
+	lineup, ok := orchestrate.FindLineup(roster, phase)
+	if !ok {
+		return nil
+	}
+	return lineup.Reviewers
+}
+
+// rolePills summarizes roles as compact tier pills, such as "[mid] + [top]".
+func rolePills(roles []orchestrate.Role) string {
 	parts := make([]string, 0, len(roles))
 	for _, role := range roles {
 		switch {
@@ -1779,6 +1846,20 @@ func lineupTiers(lineup orchestrate.PhaseLineup) string {
 		}
 	}
 	return strings.Join(parts, subtleStyle.Render(" + "))
+}
+
+// lineupTiers summarizes a lineup as compact tier pills, such as
+// "[mid] + [top]". A change-cadence row shows only its worker, because its
+// reviewers are hidden until the final review.
+func lineupTiers(lineup orchestrate.PhaseLineup) string {
+	if lineup.Worker.Harness == "" {
+		return ""
+	}
+	roles := []orchestrate.Role{lineup.Worker}
+	if lineup.Cadence != config.CadenceChange {
+		roles = append(roles, lineup.Reviewers...)
+	}
+	return rolePills(roles)
 }
 
 // phaseCounts returns a phase's task progress.
