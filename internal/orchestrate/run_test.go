@@ -4357,11 +4357,9 @@ func TestRunSavesTeamsOption(t *testing.T) {
 		<-release
 		return laneWork(req)
 	}
-	// A run that cannot start three lanes would otherwise wait forever. The
-	// guard is generous: the whole package runs in parallel, and a slow lane
-	// start must not look like a scheduling bug.
+	// A run that cannot start three lanes would otherwise wait forever.
 	go func() {
-		time.Sleep(2 * time.Minute)
+		time.Sleep(10 * time.Second)
 		unblock()
 	}()
 

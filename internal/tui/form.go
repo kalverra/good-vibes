@@ -1684,19 +1684,15 @@ func (f *roleForm) renderRoster(b *strings.Builder, width int) {
 			Reviewers: f.roles.Reviewers,
 			Cadence:   f.roles.Cadence,
 		}
-		f.renderRowBlock(
-			b,
-			width,
-			PhaseLabel(phase.Number, phase.Name),
-			fmt.Sprintf("%d/%d tasks", done, total),
-			!f.finalEditing,
-			lineup,
-			f.opts.brief.PhaseEffort(phase),
-			phase.Effort == "",
-			"",
-			f.phasePills(lineup),
-			"",
-		)
+		f.renderRowBlock(b, width, rowBlock{
+			title:     PhaseLabel(phase.Number, phase.Name),
+			meta:      fmt.Sprintf("%d/%d tasks", done, total),
+			pills:     f.phasePills(lineup),
+			profile:   lineup.Profile,
+			effort:    f.opts.brief.PhaseEffort(phase),
+			inherited: phase.Effort == "",
+			selected:  !f.finalEditing,
+		})
 	}
 	if f.final == nil {
 		return
@@ -1707,10 +1703,12 @@ func (f *roleForm) renderRoster(b *strings.Builder, width int) {
 	if f.final.ReviewersFrom == orchestrate.FinalReviewersFromRun {
 		note = "reviewers from run"
 	}
-	f.renderRowBlock(b, width, "Final gate", "", f.finalEditing, orchestrate.PhaseLineup{
-		Worker:    f.finalRoles.Worker,
-		Reviewers: f.finalRoles.Reviewers,
-	}, "", false, "", f.finalPills(), note)
+	f.renderRowBlock(b, width, rowBlock{
+		title:    "Final gate",
+		pills:    f.finalPills(),
+		note:     note,
+		selected: f.finalEditing,
+	})
 }
 
 // renderPhases lists every phase the run will cover in scannable three-line
@@ -1739,19 +1737,16 @@ func (f *roleForm) renderPhases(b *strings.Builder, width int) {
 				prefilled = entry.Profile
 			}
 		}
-		f.renderRowBlock(
-			b,
-			width,
-			PhaseLabel(phase.Number, phase.Name)+groupSuffix(phase.Group),
-			fmt.Sprintf("%d/%d tasks", done, total),
-			i == f.phase && !f.finalEditing,
-			lineup,
-			effort,
-			inherited,
-			prefilled,
-			f.phasePills(lineup),
-			"",
-		)
+		f.renderRowBlock(b, width, rowBlock{
+			title:     PhaseLabel(phase.Number, phase.Name) + groupSuffix(phase.Group),
+			meta:      fmt.Sprintf("%d/%d tasks", done, total),
+			pills:     f.phasePills(lineup),
+			profile:   lineup.Profile,
+			prefilled: prefilled,
+			effort:    effort,
+			inherited: inherited,
+			selected:  i == f.phase && !f.finalEditing,
+		})
 	}
 	if end < len(f.phases) {
 		b.WriteString(subtleStyle.Render(fmt.Sprintf("  ↓ %d more", len(f.phases)-end)))
@@ -1836,7 +1831,8 @@ func effortTagText(effort change.Effort, inherited bool) string {
 // phasePills names who builds a phase and when it is reviewed:
 // "build [mid] · final review" or "build [mid] · review [top] per phase". A
 // change-cadence phase hides its own reviewers because they never run; the
-// review label names the final gate instead.
+// review label names the final gate instead. A phase or task cadence with no
+// reviewers reviews nothing, so it warns instead of naming a review.
 func (f *roleForm) phasePills(lineup orchestrate.PhaseLineup) string {
 	if lineup.Worker.Harness == "" {
 		return ""
@@ -1845,11 +1841,15 @@ func (f *roleForm) phasePills(lineup orchestrate.PhaseLineup) string {
 	label := orchestrate.ReviewLabel(lineup.Cadence, f.hasFinalReviewers())
 	review := label
 	style := subtleStyle
-	if changeCadence {
+	switch {
+	case changeCadence:
 		if !f.hasFinalReviewers() {
 			style = warnStyle
 		}
-	} else {
+	case len(lineup.Reviewers) == 0:
+		review = "no review"
+		style = warnStyle
+	default:
 		review = labeledReview(label, rolePills(lineup.Reviewers))
 	}
 	return lineupPills(lineup, "build", review, style)
@@ -1895,50 +1895,56 @@ func labeledReview(label, pills string) string {
 }
 
 // renderRowBlock draws one phase or final gate row as a title line with its
-// effort tag, a metadata line, and a line of labeled pills. The final gate row
-// has no metadata line, so its pills take that place.
-func (f *roleForm) renderRowBlock(
-	b *strings.Builder,
-	width int,
-	title, badge string,
-	selected bool,
-	lineup orchestrate.PhaseLineup,
-	effort change.Effort,
-	inherited bool,
-	prefilled, pills, note string,
-) {
+// effort tag, a metadata line, a line of labeled pills, and an optional note.
+// The final gate row has no metadata line, so its pills take that place. The
+// struct keeps the many strings named so a caller cannot swap two silently.
+func (f *roleForm) renderRowBlock(b *strings.Builder, width int, row rowBlock) {
 	focused := f.focus == focusPhases
-	marker := selectionMarker(selected, focused)
+	marker := selectionMarker(row.selected, focused)
 	room := max(width-2, 8)
-	tagText := effortTagText(effort, inherited)
+	tagText := effortTagText(row.effort, row.inherited)
 	if tagText != "" {
 		room = max(room-len(tagText)-2, 8)
 	}
-	titleLine := marker + fit(title, room)
-	if rendered := effortTag(effort, inherited); rendered != "" {
+	titleLine := marker + fit(row.title, room)
+	if rendered := effortTag(row.effort, row.inherited); rendered != "" {
 		titleLine += "  " + rendered
 	}
-	b.WriteString(selectionStyle(selected, focused).Render(titleLine))
+	b.WriteString(selectionStyle(row.selected, focused).Render(titleLine))
 	b.WriteByte('\n')
 
-	meta := badge
-	if lineup.Profile != "" {
-		meta = withMeta(meta, "from "+lineup.Profile)
-	} else if prefilled != "" {
+	meta := row.meta
+	if row.profile != "" {
+		meta = withMeta(meta, "from "+row.profile)
+	} else if row.prefilled != "" {
 		meta = withMeta(meta, "edited")
 	}
 	if meta != "" {
 		b.WriteString(fit(subtleStyle.Render("  "+meta), width))
 		b.WriteByte('\n')
 	}
-	if pills != "" {
-		b.WriteString(fit("  "+pills, width))
+	if row.pills != "" {
+		b.WriteString(fit("  "+row.pills, width))
 		b.WriteByte('\n')
 	}
-	if note != "" {
-		b.WriteString(fit(subtleStyle.Render("  "+note), width))
+	if row.note != "" {
+		b.WriteString(fit(subtleStyle.Render("  "+row.note), width))
 		b.WriteByte('\n')
 	}
+}
+
+// rowBlock is one phase or final gate row. Each call names its fields so a
+// swapped argument cannot compile silently.
+type rowBlock struct {
+	title     string
+	meta      string
+	pills     string
+	note      string
+	profile   string
+	prefilled string
+	effort    change.Effort
+	inherited bool
+	selected  bool
 }
 
 // withMeta adds one metadata part with the shared separator.

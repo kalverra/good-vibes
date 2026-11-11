@@ -234,14 +234,18 @@ type ReviewPlan struct {
 }
 
 // PlanReview computes where a run reviews. It follows ReviewLabel's rule: a
-// change-cadence phase is reviewed only when the final gate has a reviewer. An
-// empty roster has no phases to review, though the final gate may still run.
+// phase is reviewed only when it has a reviewer. A change-cadence phase relies
+// on the final gate's reviewers instead. An empty roster has no phases to
+// review, though the final gate may still run.
 func PlanReview(defaultCadence string, roster []PhaseLineup, final *FinalLineup) ReviewPlan {
 	plan := ReviewPlan{
 		Total: len(roster),
 		Final: final != nil && len(final.Reviewers) > 0,
 	}
 	for _, lineup := range roster {
+		if len(lineup.Reviewers) == 0 {
+			continue
+		}
 		cadence := lineup.Cadence
 		if cadence == "" {
 			cadence = defaultCadence

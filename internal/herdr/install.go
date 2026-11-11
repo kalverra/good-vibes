@@ -30,10 +30,8 @@ const mainFile = "main.js"
 // leading dot keeps the app from reloading when the record changes.
 const recordFile = ".gv-install.json"
 
-// checkTimeout bounds herdr-app check, which opens a hidden window. A loaded
-// machine (a full test suite, a busy app) can take well over a minute to
-// materialize it, so the bound only catches a check that never returns.
-const checkTimeout = 90 * time.Second
+// checkTimeout bounds herdr-app check, which opens a hidden window.
+const checkTimeout = 30 * time.Second
 
 // isGenerated reports whether the Herdr app or the OS writes a file, so the
 // install state should ignore it.

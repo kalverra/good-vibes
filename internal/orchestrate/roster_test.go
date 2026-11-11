@@ -76,6 +76,7 @@ func TestPlanReview(t *testing.T) {
 	emptyFinal := &orchestrate.FinalLineup{
 		Worker: orchestrate.Role{Harness: "claude", Tier: "mid"},
 	}
+	reviewers := []orchestrate.Role{{Harness: "claude", Tier: "top"}}
 	tests := []struct {
 		name    string
 		cadence string
@@ -106,8 +107,8 @@ func TestPlanReview(t *testing.T) {
 			name:    "phase cadence reviews every phase",
 			cadence: config.CadencePhase,
 			roster: []orchestrate.PhaseLineup{
-				{Phase: 1},
-				{Phase: 2},
+				{Phase: 1, Reviewers: reviewers},
+				{Phase: 2, Reviewers: reviewers},
 			},
 			want: orchestrate.ReviewPlan{Phases: []int{1, 2}, Total: 2},
 		},
@@ -115,18 +116,36 @@ func TestPlanReview(t *testing.T) {
 			name:    "task cadence reviews every task",
 			cadence: config.CadenceTask,
 			roster: []orchestrate.PhaseLineup{
+				{Phase: 1, Reviewers: reviewers},
+				{Phase: 2, Reviewers: reviewers},
+			},
+			want: orchestrate.ReviewPlan{Tasks: []int{1, 2}, Total: 2},
+		},
+		{
+			name:    "phase cadence with no reviewers reviews nothing",
+			cadence: config.CadencePhase,
+			roster: []orchestrate.PhaseLineup{
 				{Phase: 1},
 				{Phase: 2},
 			},
-			want: orchestrate.ReviewPlan{Tasks: []int{1, 2}, Total: 2},
+			want: orchestrate.ReviewPlan{Total: 2},
+		},
+		{
+			name:    "task cadence with no reviewers reviews nothing",
+			cadence: config.CadenceTask,
+			roster: []orchestrate.PhaseLineup{
+				{Phase: 1},
+				{Phase: 2},
+			},
+			want: orchestrate.ReviewPlan{Total: 2},
 		},
 		{
 			name:    "mixed roster splits phases, tasks, and the gate",
 			cadence: config.CadenceChange,
 			roster: []orchestrate.PhaseLineup{
 				{Phase: 1},
-				{Phase: 2, Cadence: config.CadencePhase},
-				{Phase: 3, Cadence: config.CadenceTask},
+				{Phase: 2, Cadence: config.CadencePhase, Reviewers: reviewers},
+				{Phase: 3, Cadence: config.CadenceTask, Reviewers: reviewers},
 			},
 			final: final,
 			want: orchestrate.ReviewPlan{
@@ -140,8 +159,8 @@ func TestPlanReview(t *testing.T) {
 			name:    "explicit cadence outranks the default",
 			cadence: config.CadencePhase,
 			roster: []orchestrate.PhaseLineup{
-				{Phase: 1, Cadence: config.CadenceTask},
-				{Phase: 2},
+				{Phase: 1, Cadence: config.CadenceTask, Reviewers: reviewers},
+				{Phase: 2, Reviewers: reviewers},
 			},
 			want: orchestrate.ReviewPlan{
 				Phases: []int{2},

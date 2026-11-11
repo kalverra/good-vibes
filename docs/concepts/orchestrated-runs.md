@@ -65,18 +65,12 @@ The roster is saved with the run. Phase boundaries follow it silently, so a run 
 the last. `--pick-phases` keeps the older flow: the boundary picker opens, prefilled with that phase's roster entry, and
 a change is written back to the roster. `--worker` and `--reviewer` turn that picker off.
 
-The final gate is one more boundary the picker covers. With the picker on, it opens once before the gate, titled
-`Final Gate Assignment`, showing the saved final worker and reviewers. Confirming replaces them, and a changed reviewer
-list becomes the gate's own choice instead of following the run. `esc` keeps the saved lineup and runs the gate with it.
-Because the picker asks after the gate saves its position, a crash resumes into the gate and asks again. A resume that
-stopped inside the gate asks once too, keeping the saved stage and feedback. It does not ask between fix rounds. The
-round budget and the final verify commands stay run settings, because the picker changes agents only.
-
-The final gate row is saved on the run with the phase roster. A resume shows the saved final worker and reviewers even
-when config changed, and edits to the row replace them. A picker answer writes back to the same saved lineup. A run from
-before the gate saved a lineup inherits the last task phase's worker, not the phase it stopped in. The preview and the
-run use the same plan, so the final worker the screen shows is the one the gate runs. `--print` and `status` print the
-final lineup and the final verify commands beside the phase roster. `--print` also prints `final.land`.
+The final gate is one more boundary the picker covers; see [Final gate](#final-gate) for its title, resume, and
+dismissal behavior. The final gate row is saved on the run with the phase roster. A resume shows the saved final worker
+and reviewers even when config changed, and edits to the row replace them. A picker answer writes back to the same saved
+lineup. A run from before the gate saved a lineup inherits the last task phase's worker, not the phase it stopped in.
+The preview and the run use the same plan, so the final worker the screen shows is the one the gate runs. `--print` and
+`status` print the final lineup and the final verify commands beside the phase roster. `--print` also prints `final.land`.
 
 When the design has a parallel group, the start screen shows a Teams section. For an orchestrated run it reads, for
 example, `3 of 3 · phases of a parallel group run at once · +/- changes`. `+` (or `=`) raises the count and `-` lowers
@@ -767,8 +761,10 @@ cadence key. A confirmed answer replaces the saved worker and reviewers, and a c
 gate's own choice instead of coming from the run. A dismissed or unchanged answer writes nothing, so the gate runs with
 the saved lineup. The request comes after the gate saves its position, so a crash resumes into the gate and asks again. A
 resume that stopped inside the gate asks once too, keeps the saved stage and feedback, and starts fresh conversations
-only for changed agents. `--no-pick`, a non-terminal run, and `--worker`, `--reviewer`, or `--no-reviewers` keep the
-saved lineup.
+only for changed agents. It does not ask between fix rounds. The round budget and the final verify commands stay run
+settings, because the picker changes agents only. `--no-pick`, a non-terminal run, and `--worker`, `--reviewer`, or
+`--no-reviewers` keep the saved lineup. If the picker clears every final reviewer and there are no final verify commands,
+the form warns `none · the gate has nothing to run` and the run finishes after the last phase.
 
 `implement.verify` runs after every worker turn, so it has to stay fast. `final.verify` runs once, on the whole change,
 in the run worktree and with the same shape as `implement.verify`: optional `fix` commands, named `checks`, `max_fails`,
@@ -790,9 +786,7 @@ final review is not skipped for a diff that only touches tests and docs, because
 reviewers judge. Their prompt asks whether the change meets the proposal's goals and calls out problems that cross
 phases, such as duplicated helpers, a seam added in one phase and bypassed later, or docs that contradict each other.
 When `final.reviewers` is empty and every phase reviews early, the run approves after verify. `--no-reviewers` clears
-both the run's reviewers and the final reviewers, so a run can turn every reviewer off. If the picker clears every final
-reviewer and there are no final verify commands, the gate has nothing to run: the form warns `none · the gate has nothing
-to run` and the run finishes after the last phase.
+both the run's reviewers and the final reviewers, so a run can turn every reviewer off.
 
 Any `## Bad` issue sends the change to the final worker like a failed verify. The worker gets the reviewers' `Intent`,
 `Good` bullets, and every issue, plus every handoff; verify runs again, and the final reviewers check the new

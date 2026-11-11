@@ -275,10 +275,9 @@ never take focus, so your cursor stays where it was; `herdr_split` picks the dir
 In both shapes the run's terminal output still streams, and the run reports its phase, task, and round. The start screen
 runs before the run and before a resume. It can set every phase's agents up front; the saved roster then runs the
 boundaries without a prompt. Use `--pick-phases` for the interactive boundary picker, or `--no-pick` and
-`--worker`/`--reviewer` to skip the screen. The picker covers the final gate too: it opens once, titled
-`Final Gate Assignment`, with the saved final worker and reviewers. A crash into the gate resumes there and asks again;
-a dismissal keeps the saved lineup and runs the gate. A changed lineup starts fresh final agents; an unchanged one keeps
-the conversation it had.
+`--worker`/`--reviewer` to skip the screen. The picker covers the final gate too; see
+[Final gate](../concepts/orchestrated-runs.md#final-gate) for its title, resume, and dismissal behavior. A changed
+lineup starts fresh final agents; an unchanged one keeps the conversation it had.
 
 Each agent is named for its change, role, and phase, for example `rate-limit-api-worker-phase1`,
 `rate-limit-api-reviewer-phase2`, or `rate-limit-api-reviewer-1-phase2` when the phase has more than one reviewer. The

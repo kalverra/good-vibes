@@ -269,13 +269,9 @@ from the detail pane, and come back when the phase returns to `phase` or `task`.
 gate, the row reads `no review` in the warning tone. The `Final gate` row reads `fix [mid] · review [top]` and says
 `reviewers from run` when the gate inherits them. A boundary picker has no phase pane, so `c` works from its agents
 pane. Confirming saves the roster with the run, so phase boundaries use it without stopping for a person.
-`--pick-phases` asks at each boundary instead. The final gate is one of those boundaries: the picker opens once before
-it, titled `Final Gate Assignment`, with the saved final worker and reviewers. It says `Reviews the whole change after
-the last phase.`, and with no reviewers and no final verify commands it warns that the gate has nothing to run.
-Confirming replaces them, and a changed reviewer list is recorded as the gate's own choice instead of coming from the
-run; `esc` keeps the saved lineup. It asks after the gate saves its position, so a crash resumes into the gate and asks
-again, and a dismissal runs the gate with the saved lineup. A resume that stopped inside the gate keeps its stage and
-feedback and asks once. `--profile` selects a saved set of run settings, and `--max-rounds` overrides the round limit
+`--pick-phases` asks at each boundary instead. The final gate is one of those boundaries; see
+[Final gate](../concepts/orchestrated-runs.md#final-gate) for its picker, resume, and dismissal behavior. `--profile`
+selects a saved set of run settings, and `--max-rounds` overrides the round limit
 for one run. `--teams` sets how many phases of a parallel group run at once for one run. The
 start screen shows a Teams section whenever the design has a parallel group; for an orchestrated run, `+` (or `=`) and
 `-` change the count there, and a single session explains that parallel phases need one. `--worker` and `--reviewer`

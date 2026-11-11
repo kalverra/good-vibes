@@ -1036,6 +1036,48 @@ func gatePlanForm(t *testing.T) *roleForm {
 	})
 }
 
+// TestRoleFormUnreviewedEarlyCadenceWarns covers a phase or task cadence with
+// no reviewers: nothing reviews the phase, so the header and row say so.
+func TestRoleFormUnreviewedEarlyCadenceWarns(t *testing.T) {
+	t.Parallel()
+	for _, cadence := range []string{config.CadencePhase, config.CadenceTask} {
+		t.Run(cadence, func(t *testing.T) {
+			t.Parallel()
+			roles := testRoles()
+			roles.Cadence = cadence
+			roles.Reviewers = nil
+			styles := planStyles()
+			styles[1].Roles = roles
+			styles[1].Final = nil
+			styles[1].FinalPlan = nil
+			phases := rosterPhases()
+			roster := make([]orchestrate.PhaseLineup, 0, len(phases))
+			for _, phase := range phases {
+				lineup := roles.ForPhase(phase.Number, phase.Name)
+				lineup.Cadence = cadence
+				roster = append(roster, lineup)
+			}
+			form := newRoleForm(formOptions{
+				catalog: testCatalog(),
+				initial: roles,
+				change:  "rate-limit-api",
+				mode:    "careful",
+				style:   StyleOrchestrated,
+				styles:  styles,
+				brief:   rosterBrief(),
+				roster:  roster,
+			})
+			require.Nil(t, form.final, "no reviewers anywhere means no gate")
+
+			view := form.View(120)
+			assert.Contains(t, plain(view), "Review: none · verify only")
+			assert.Contains(t, view, warnStyle.Render("no review"),
+				"the row and header warn that nothing reviews")
+			assert.Contains(t, plain(renderPhasesText(form)), "build [mid] · no review")
+		})
+	}
+}
+
 func TestRoleFormRowsShowLabeledPillsAt120Columns(t *testing.T) {
 	t.Parallel()
 	form := gatePlanForm(t)
