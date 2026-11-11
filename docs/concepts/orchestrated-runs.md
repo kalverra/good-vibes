@@ -204,6 +204,14 @@ A run works one task at a time:
    [review verdicts](#review-verdicts).
 6. When the task is approved, the binary ticks the box and writes a checkpoint.
 
+The binary records every configured check as a row on the run while the gate runs. A serial gate fills them in one at a
+time; a parallel gate shows several running at once. A check that runs moves from `queued` to `running` with its start
+time, then to `passed` or `failed`; a check whose paths match no changed file moves straight to `skipped`. Every row
+names the verify log, and a failed row also keeps up to 20 lines of its output. The rows stay after the verify ends, so
+every view shows the last result until the next verify starts: `lint ✓ 2s · test ● 12s · build ○`. Each running lane
+keeps its own rows, and the final gate keeps its own, so a line never mixes one lane's checks with another's or with the
+last phase's.
+
 A `Docs: none (reason)` task needs no edits, so the binary approves it directly. It ticks the box and writes the task
 checkpoint without a worker, verify, or review turn. After the last phase's handoff, the optional
 [final gate](#final-gate) runs its verify and whole-change review once.
@@ -220,13 +228,13 @@ config has a reviewer, the phase and the final gate report `no review` instead o
 
 Every cadence runs the gate after every worker turn. The gate runs its `fix` commands first, then every check whose
 `paths` match a file changed since the review base. Independent checks run at the same time by default, and a failing
-check does not stop the others, so one run lists every problem. A check with no `paths` always runs; a skipped check is
-named in the reviewer summary. Under `task`, any `## Bad` finding sends the task back for another round. Under `phase`,
-an issue starts a phase fix round: the worker gets the findings and the phase task list, the gate runs, and reviewers
-check the whole phase diff again. An approved fix writes one more checkpoint on top of the phase's last task. Reviewer
-rejections count against `max_rounds` in both cadences. Gate failures have their own budget:
-`implement.verify.max_fails` counts failures in a row, and three failures with the same fingerprint stop earlier because
-the worker is stuck rather than slow. A passing gate resets both the failure count and the repeat count.
+check does not stop the others, so one run lists every problem. A check with no `paths` always runs; a skipped check
+shows as `–` in the check line and is named in the reviewer summary. Under `task`, any `## Bad` finding sends the task
+back for another round. Under `phase`, an issue starts a phase fix round: the worker gets the findings and the phase
+task list, the gate runs, and reviewers check the whole phase diff again. An approved fix writes one more checkpoint on
+top of the phase's last task. Reviewer rejections count against `max_rounds` in both cadences. Gate failures have their
+own budget: `implement.verify.max_fails` counts failures in a row, and three failures with the same fingerprint stop
+earlier because the worker is stuck rather than slow. A passing gate resets both the failure count and the repeat count.
 
 Phase and task cadences skip the reviewer turn when verify passes and the reviewed diff holds only tests and docs.
 Change cadence never skips the final review, because the whole change is what its reviewers judge. A test file is one
@@ -481,7 +489,8 @@ the same totals. A phase line shows the view's phase total. Cost shows `$—` wh
 a long run shows a window around the current position instead of pushing the rest of the frame away. In a parallel
 group, one row per running lane sits under the plan, with that lane's phase, task, and round. When the gate has failed
 in a row, the row also shows `verify N/M`, where `M` is the configured failure budget. Watch renders the same count
-beside its round line.
+beside its round line. The verify chip shows the check line for the sequential run, each lane row shows its own, and
+Global Activity prints `verify: <check line>` after each verify.
 
 The worker → verify → reviewers → gate → approved pipeline sits under the active task, with its round in the label. When
 a reviewer asks for changes, the connectors flip to `◀──`, the worker card names the fix round, and the gate shows
@@ -806,7 +815,8 @@ config's final reviewers and verify commands, falling back to the run's reviewer
 works when the last phase is a parallel group too: the gate starts after the group lands and its combined verify passes.
 
 A final gate run writes `verify-final-r<round>.log`, its worker turn writes `worker-final-r<round>.log`, and its
-reviewers write `final-review-<n>.log`, all under `.good-vibes/runs/<id>/`.
+reviewers write `final-review-<n>.log`, all under `.good-vibes/runs/<id>/`. Its check rows stay on the run's final
+gate, so every view shows the gate's checks rather than the last phase's.
 
 ## Run summary
 
@@ -860,12 +870,16 @@ Ctrl-C, so a crash never leaves it stale.
 
 `good-vibes watch <slug>` draws a separate, read-only dashboard from that state and those files: phase, task, round,
 review cadence, the check line, checkpoints, latest review, the final gate and its verdict, issues, stop reason, and the
-tail of the newest transcript. The check line shows each configured check's glyph and time; a failed check also prints
-its name, log path, and last lines. A running lane and the final gate block get their own check line. It loads the same
-run view as `status` and the panel, so it follows the shared copy rule, counts lane ticks, and reports the same phase
-states. In a parallel group it adds one row per running lane with that lane's phase, task, and round. With no slug it
-follows the only unfinished run. Ctrl-C quits; `--once` prints one frame for a script or a quick look. The dashboard
-exits when the run is done and never starts, stops, or resumes anything.
+tail of the newest transcript. The check line shows each configured check's glyph and time, with `○` queued, `●` running,
+`✓` passed, `✗` failed, and `–` skipped. A running check counts up from its saved start, and a failed check also prints
+its name, log path, and up to eight lines of its output. A running lane and the final gate block get their own check
+line. Rows stay after a verify, so the last result is still there until the next one starts. A `●` row on a run that is
+not running can never finish, so `status --json` and the panel read it as `canceled` and the watch line draws it as `○`
+instead of counting up. It loads the same run view as `status` and the panel, so it
+follows the shared copy rule, counts lane ticks, and reports the same phase states. In a parallel group it adds one row
+per running lane with that lane's phase, task, and round. With no slug it follows the only unfinished run. Ctrl-C quits;
+`--once` prints one frame for a script or a quick look. The dashboard exits when the run is done and never starts, stops,
+or resumes anything.
 
 Inside Herdr the run also reports its position. In the desktop app (`HC_TERMINAL_ID`), the terminal shows `working` with
 `gv <slug>` and a message naming the phase and task, `p<phase> <name> · t<task> <text> · r<round>/<max>`. It carries
@@ -898,4 +912,4 @@ rounds, and next task without creating a run.
 - Pushing and opening a pull request are not automated.
 - A long diff is passed to reviewers whole; split a change that outgrows a review.
 - The Herdr runner keeps each turn's pane output as a tail in the transcript, not as a byte-for-byte log.
-- `watch` shows the last recorded verify, which can lag the in-memory result by one state save. It cannot control a run.
+- `watch` shows the last saved check rows, so a line can lag the running gate by one save. It cannot control a run.

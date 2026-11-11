@@ -267,10 +267,11 @@ good-vibes implement rate-limit-api --profile careful
 ```
 
 In the desktop app, the binary first opens the run's **wall**: a Herdr space and tab at the run worktree whose first
-pane runs `good-vibes watch` for the run. It then starts the worker and each reviewer with the wall's labels, so each
-one joins that tab as its own pane. All lanes of a parallel run share one wall; the agent names carry `-phase<n>`,
-which is how you tell lanes apart. Herdr appends a pane on the right at equal width and does not take focus, so your
-cursor stays where it was. `herdr_split` does not apply.
+pane runs `good-vibes watch` for the run. The watch pane is the run's live view: phase, task, the check line and any
+failed check's tail, the final gate, and the newest review. It then starts the worker and each reviewer with the wall's
+labels, so each one joins that tab as its own pane. All lanes of a parallel run share one wall; the agent names carry
+`-phase<n>`, which is how you tell lanes apart. Herdr appends a pane on the right at equal width and does not take
+focus, so your cursor stays where it was. `herdr_split` does not apply.
 
 The watch pane holds the tab open while agents are replaced. A turn that starts a new session stops the old agent,
 which closes its pane, and starts the next one in the same tab. The wall is saved in the run record
@@ -395,6 +396,9 @@ panes; rearrange them as you like, or use `herdr_split = "down"` to stack them i
 In the desktop app, the wall tiles its panes: the watch pane first, then the agents to its right at equal width. Herdr
 owns the layout, so a replaced agent may land in a different tile; zoom the pane you care about, or use the panel's
 agent pills. The watch pane runs `good-vibes watch` and draws the same run view the panel and `status --json` do.
+During a verify the check line names every configured check, `lint ✓ 2s · test ● 12s · build ○`, and a failed check
+prints its log path and up to eight lines of output. Each running lane and the final gate block get their own check
+line, so the wall shows what broke without leaving the app.
 
 Multiplexer panes stay open when the run ends so you can read the last turn. Desktop-app agents stay in the wall until
 the run's tab closes; the watch pane uses `watch --hold`, so it keeps the run's last frame after a stop or finish.

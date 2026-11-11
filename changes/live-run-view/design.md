@@ -203,9 +203,9 @@ func CheckLine(checks []CheckState, now time.Time) string // "lint ✓ 2s · tes
 `gate.Run` calls `Progress` once for each skipped check before any check runs, once with `Running` when a check starts,
 and once with the final result when it ends. `lane.verifyCommands` gains an `into *[]CheckState` argument: the cursor's
 rows for task, phase, and integration verifies (`runVerify`), and `Run.Gate.Checks` for the final gate. It seeds every
-configured check as `queued`, then on each `Progress` call it takes `r.mu`, updates the row, releases the lock, saves,
-and sends `EventCheck` with a copy of the rows. The rows stay after the verify ends, so the last result shows until the
-next verify starts. `Cursor.Verify` and its pills stay as the one-word summary.
+configured check as `queued`, then on each `Progress` call it takes `r.mu`, updates the row, saves while the lock is
+held, releases it, and sends `EventCheck` with a copy of the rows. The rows stay after the verify ends, so the last
+result shows until the next verify starts. `Cursor.Verify` and its pills stay as the one-word summary.
 
 ```mermaid
 stateDiagram-v2
@@ -358,7 +358,7 @@ must agree from one record)
 - [x] Map checks through `runview` (canceled, elapsed) and the feed (`Check` on run, lanes, and final gate; version 6;
   golden). Render the check line, failed tails, and log paths in `watch`, and the check row in the dashboard and the
   plain log. Test with render goldens.
-- [ ] Docs: update `docs/concepts/orchestrated-runs.md` (verify and observing a run) and the watch pane notes in
+- [x] Docs: update `docs/concepts/orchestrated-runs.md` (verify and observing a run) and the watch pane notes in
   `docs/guides/herdr.md`.
 
 ### Phase 3: Drop the board and follow the wall in the panel
