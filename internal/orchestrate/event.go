@@ -22,6 +22,7 @@ const (
 	EventWorkerDone    EventKind = "worker-done"
 	EventVerifyStarted EventKind = "verify-started"
 	EventVerifyDone    EventKind = "verify-done"
+	EventCheck         EventKind = "check"
 	EventReviewStarted EventKind = "review-started"
 	EventReviewDone    EventKind = "review-done"
 	EventReviewSkipped EventKind = "review-skipped"
@@ -96,6 +97,9 @@ type Event struct {
 	Usage harness.Usage
 	// Verify is "passed" or "failed: <reason>".
 	Verify string
+	// Checks are a verify's rows as each check starts and ends. It is set on
+	// EventCheck.
+	Checks []CheckState
 	// Issues counts a reviewer's findings that must be fixed.
 	Issues int
 	// Intent, Good, and IssueItems carry the reviewer's verdict body for

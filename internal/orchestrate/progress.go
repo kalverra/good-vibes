@@ -24,6 +24,10 @@ type laneProgress interface {
 	setStatus(string)
 	// save persists the lane's progress.
 	save() error
+	// saveLocked encodes the lane's progress. The caller holds the runner's
+	// lock, so a concurrent check update cannot land between the write and the
+	// encode.
+	saveLocked() error
 	// commit turns approved checkpoints into commits, or leaves them to landing.
 	commit() error
 }
@@ -50,6 +54,9 @@ func (p *runProgress) setStatus(string) {}
 // save persists the run record.
 func (p *runProgress) save() error { return p.r.save() }
 
+// saveLocked persists the run record while the caller holds the run lock.
+func (p *runProgress) saveLocked() error { return p.r.runs.Save(p.r.run) }
+
 // commit writes real commits when implement.commit asks for them.
 func (p *runProgress) commit() error { return p.r.materialize() }
 
@@ -72,6 +79,13 @@ func (p *groupProgress) setStatus(status string) { p.state.Status = status }
 
 // save copies the lane state into the run record.
 func (p *groupProgress) save() error { return p.r.saveLane(p.index, *p.state) }
+
+// saveLocked copies the lane state into the run record and encodes it while the
+// caller holds the run lock.
+func (p *groupProgress) saveLocked() error {
+	p.r.run.Group.Lanes[p.index] = cloneLaneState(*p.state)
+	return p.r.runs.Save(p.r.run)
+}
 
 // commit leaves commits to landing, which writes one per phase.
 func (p *groupProgress) commit() error { return nil }

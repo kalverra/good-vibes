@@ -352,7 +352,7 @@ must agree from one record)
 
 ### Phase 2: Record and show each check
 
-- [ ] Add `gate.Running` and `Options.Progress`, `CheckState`, `Cursor.Checks`, `GateState.Checks`, the `into` target
+- [x] Add `gate.Running` and `Options.Progress`, `CheckState`, `Cursor.Checks`, `GateState.Checks`, the `into` target
   on `verifyCommands`, `EventCheck`, and `CheckLine`. Test progress order in serial and parallel gates, skipped checks,
   cancel, cursor and final gate targets, the JSON round trip, and concurrent saves under `-race`.
 - [ ] Map checks through `runview` (canceled, elapsed) and the feed (`Check` on run, lanes, and final gate; version 6;

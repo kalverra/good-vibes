@@ -7,6 +7,7 @@ import (
 	"os/exec"
 	"path/filepath"
 	"strings"
+	"sync"
 	"testing"
 	"time"
 
@@ -252,4 +253,131 @@ func TestSummaryListsChecksAndSkipped(t *testing.T) {
 
 	assert.Equal(t, "verify passed: lint 4.2s; skipped: docs (no matching files); fix changed: internal/x/y.go",
 		result.Summary())
+}
+
+// progressCall is one Progress report from a gate run.
+type progressCall struct {
+	index  int
+	name   string
+	status gate.Status
+}
+
+// progressRecorder collects Progress calls from every goroutine a gate uses.
+type progressRecorder struct {
+	mu    sync.Mutex
+	calls []progressCall
+}
+
+func (r *progressRecorder) record(index int, check gate.CheckResult) {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	r.calls = append(r.calls, progressCall{index: index, name: check.Name, status: check.Status})
+}
+
+func (r *progressRecorder) snapshot() []progressCall {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	return append([]progressCall(nil), r.calls...)
+}
+
+// statusesFor returns one index's statuses in the order they were reported.
+func statusesFor(calls []progressCall, index int) []gate.Status {
+	statuses := make([]gate.Status, 0, len(calls))
+	for _, call := range calls {
+		if call.index == index {
+			statuses = append(statuses, call.status)
+		}
+	}
+	return statuses
+}
+
+func TestRunReportsCheckProgressInOrder(t *testing.T) {
+	t.Parallel()
+	dir := newRepo(t)
+	recorder := &progressRecorder{}
+
+	gate.Run(context.Background(), gate.Options{
+		Dir: dir,
+		Config: config.VerifyConfig{
+			Checks: []config.CheckConfig{
+				{Name: "docs", Run: "true", Paths: []string{"docs/**"}},
+				check("lint", "true"),
+				check("test", "echo failing; false"),
+			},
+		},
+		Changed:  []string{"internal/app/main.go"},
+		Progress: recorder.record,
+	})
+
+	calls := recorder.snapshot()
+	require.NotEmpty(t, calls)
+	assert.Equal(t, progressCall{index: 0, name: "docs", status: gate.Skipped}, calls[0],
+		"a skipped check is reported before any check runs")
+	assert.Equal(t, []gate.Status{gate.Running, gate.Passed}, statusesFor(calls, 1))
+	assert.Equal(t, []gate.Status{gate.Running, gate.Failed}, statusesFor(calls, 2))
+	assert.Equal(t, []gate.Status{gate.Skipped}, statusesFor(calls, 0))
+}
+
+func TestRunReportsParallelCheckProgress(t *testing.T) {
+	t.Parallel()
+	dir := newRepo(t)
+	recorder := &progressRecorder{}
+
+	gate.Run(context.Background(), gate.Options{
+		Dir: dir,
+		Config: config.VerifyConfig{
+			Parallel: true,
+			Checks: []config.CheckConfig{
+				{Name: "docs", Run: "true", Paths: []string{"docs/**"}},
+				check("lint", "sleep 0.1"),
+				check("test", "sleep 0.1; false"),
+			},
+		},
+		Changed:  []string{"internal/app/main.go"},
+		Progress: recorder.record,
+	})
+
+	calls := recorder.snapshot()
+	require.NotEmpty(t, calls)
+	assert.Equal(t, progressCall{index: 0, name: "docs", status: gate.Skipped}, calls[0],
+		"a skipped check is reported before any check runs")
+	assert.Equal(t, []gate.Status{gate.Running, gate.Passed}, statusesFor(calls, 1))
+	assert.Equal(t, []gate.Status{gate.Running, gate.Failed}, statusesFor(calls, 2))
+}
+
+func TestRunReportsCanceledChecks(t *testing.T) {
+	t.Parallel()
+	dir := newRepo(t)
+	recorder := &progressRecorder{}
+	ctx, cancel := context.WithCancel(context.Background())
+	defer cancel()
+	started := filepath.Join(dir, "slow-started")
+	go func() {
+		for {
+			if _, err := os.Stat(started); err == nil {
+				cancel()
+				return
+			}
+			time.Sleep(5 * time.Millisecond)
+		}
+	}()
+
+	result := gate.Run(ctx, gate.Options{
+		Dir: dir,
+		Config: config.VerifyConfig{
+			Checks: []config.CheckConfig{
+				check("slow", fmt.Sprintf("touch %q; sleep 5", started)),
+				check("after", "true"),
+			},
+		},
+		Progress: recorder.record,
+	})
+
+	calls := recorder.snapshot()
+	assert.Equal(t, []gate.Status{gate.Running, gate.Failed}, statusesFor(calls, 0),
+		"a running check reports its canceled end")
+	assert.Equal(t, []gate.Status{gate.Failed}, statusesFor(calls, 1),
+		"a check that never starts still reports its final canceled result")
+	assert.Equal(t, "canceled", result.Checks[0].Output)
+	assert.Equal(t, "canceled", result.Checks[1].Output)
 }

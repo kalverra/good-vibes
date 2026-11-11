@@ -25,8 +25,10 @@ import (
 // Status is one check's outcome.
 type Status string
 
-// Check statuses.
+// Check statuses. Running is only reported through Options.Progress; a
+// finished Result never holds it.
 const (
+	Running Status = "running"
 	Passed  Status = "passed"
 	Failed  Status = "failed"
 	Skipped Status = "skipped"
@@ -45,6 +47,11 @@ type Options struct {
 	// Changed holds repo-relative paths changed since the loop's review base.
 	// Nil means no filtering, so every check runs.
 	Changed []string
+	// Progress observes each check as it starts and ends. A skipped check is
+	// reported once before any check runs, and a check the gate cancels before
+	// it starts is reported with its final result. It is safe for concurrent
+	// calls, so a parallel gate may report several checks at once.
+	Progress func(index int, check CheckResult)
 }
 
 // Result is the outcome of one gate run, in config order.
@@ -97,6 +104,7 @@ func Run(ctx context.Context, opts Options) Result {
 		}
 		if skipCheck(check, opts.Changed) {
 			result.Checks[i].Status = Skipped
+			reportProgress(opts.Progress, i, result.Checks[i])
 			continue
 		}
 		run = append(run, i)
@@ -106,7 +114,7 @@ func Run(ctx context.Context, opts Options) Result {
 		var wg sync.WaitGroup
 		for _, index := range run {
 			wg.Go(func() {
-				runCheck(ctx, opts.Dir, opts.Config, index, result.Checks)
+				runCheck(ctx, opts.Dir, opts.Config, index, result.Checks, opts.Progress)
 			})
 		}
 		wg.Wait()
@@ -115,9 +123,10 @@ func Run(ctx context.Context, opts Options) Result {
 			if ctx.Err() != nil {
 				result.Checks[index].Status = Failed
 				result.Checks[index].Output = "canceled"
+				reportProgress(opts.Progress, index, result.Checks[index])
 				continue
 			}
-			runCheck(ctx, opts.Dir, opts.Config, index, result.Checks)
+			runCheck(ctx, opts.Dir, opts.Config, index, result.Checks, opts.Progress)
 		}
 	}
 
@@ -129,10 +138,24 @@ func Run(ctx context.Context, opts Options) Result {
 	return result
 }
 
-// runCheck runs one configured check into results[index].
-func runCheck(ctx context.Context, dir string, cfg config.VerifyConfig, index int, results []CheckResult) {
+// runCheck runs one configured check into results[index], reporting it as
+// running first and with its final result last.
+func runCheck(
+	ctx context.Context,
+	dir string,
+	cfg config.VerifyConfig,
+	index int,
+	results []CheckResult,
+	progress func(index int, check CheckResult),
+) {
 	check := cfg.Checks[index]
 	started := time.Now()
+	reportProgress(progress, index, CheckResult{
+		Name:    check.Name,
+		Command: check.Run,
+		Quick:   check.Quick,
+		Status:  Running,
+	})
 	output, err := runShell(ctx, dir, check.Run)
 	result := CheckResult{
 		Name:     check.Name,
@@ -154,6 +177,14 @@ func runCheck(ctx context.Context, dir string, cfg config.VerifyConfig, index in
 	}
 	result.Output = output
 	results[index] = result
+	reportProgress(progress, index, result)
+}
+
+// reportProgress sends one check to the progress callback when one is set.
+func reportProgress(progress func(index int, check CheckResult), index int, check CheckResult) {
+	if progress != nil {
+		progress(index, check)
+	}
 }
 
 // skipCheck reports whether the check's paths match none of the changed files.

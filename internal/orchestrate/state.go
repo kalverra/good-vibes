@@ -180,6 +180,9 @@ type Cursor struct {
 	PhaseReview bool `json:"phase_review,omitempty"`
 	// Verify is the last recorded verify result: "passed" or "failed: <reason>".
 	Verify string `json:"verify,omitempty"`
+	// Checks are the last verify's rows, one per configured check. They stay
+	// after the verify ends, so the last result shows until the next one starts.
+	Checks []CheckState `json:"checks,omitempty"`
 	// Step is the kind of turn this lane is running now, or the stop point when
 	// the run stopped mid-turn. Checkpointing the task or phase clears it. It
 	// lets a board show live work without reading the harness prompt.
@@ -215,6 +218,93 @@ func (c *Cursor) clearWorkerReviewerSessions() {
 func (c *Cursor) nextReviewRound() {
 	c.Round++
 	c.Budgets.nextReviewRound()
+}
+
+// Check states recorded in a CheckState row. A queued row has not run yet;
+// every other state is the gate's own status.
+const (
+	CheckQueued  = "queued"
+	CheckRunning = string(gate.Running)
+	CheckPassed  = string(gate.Passed)
+	CheckFailed  = string(gate.Failed)
+	CheckSkipped = string(gate.Skipped)
+)
+
+// CheckState is one configured verify check's row in the run record. A verify
+// seeds every row queued, then updates it as the gate reports the check, so a
+// reader never has to guess what a running gate is doing.
+type CheckState struct {
+	Name string `json:"name"`
+	// State is queued, running, passed, failed, or skipped.
+	State string `json:"state"`
+	// StartedAt is when the check started, in RFC 3339. A reader uses it for
+	// the elapsed time of a running check.
+	StartedAt string `json:"started_at,omitempty"`
+	// DurationMS is how long an ended check took.
+	DurationMS int64 `json:"duration_ms,omitempty"`
+	// Tail is the last lines of a failed check's output.
+	Tail string `json:"tail,omitempty"`
+	// Log is the verify log's name in the run folder.
+	Log string `json:"log,omitempty"`
+}
+
+// CheckLine renders check rows in one compact line, such as
+// "lint ✓ 2s · test ● 12s · build ○". It is the one formatter every Go view
+// uses. A running row shows the time since it started, read from now.
+func CheckLine(checks []CheckState, now time.Time) string {
+	if len(checks) == 0 {
+		return ""
+	}
+	parts := make([]string, 0, len(checks))
+	for _, check := range checks {
+		part := check.Name + " " + checkGlyph(check.State)
+		switch check.State {
+		case CheckRunning:
+			if elapsed, ok := checkElapsed(check.StartedAt, now); ok {
+				part += " " + shortCheckDuration(elapsed)
+			}
+		case CheckPassed, CheckFailed:
+			part += " " + shortCheckDuration(time.Duration(check.DurationMS)*time.Millisecond)
+		}
+		parts = append(parts, part)
+	}
+	return strings.Join(parts, " · ")
+}
+
+// checkGlyph is a check state's one-character mark.
+func checkGlyph(state string) string {
+	switch state {
+	case CheckRunning:
+		return "●"
+	case CheckPassed:
+		return "✓"
+	case CheckFailed:
+		return "✗"
+	case CheckSkipped:
+		return "–"
+	default:
+		return "○"
+	}
+}
+
+// checkElapsed is the time a running check has spent, from its saved start. An
+// unreadable start or a zero clock reports nothing rather than a wrong time.
+func checkElapsed(startedAt string, now time.Time) (time.Duration, bool) {
+	started, err := time.Parse(time.RFC3339, startedAt)
+	if err != nil || now.IsZero() {
+		return 0, false
+	}
+	elapsed := now.Sub(started)
+	return max(elapsed, 0), true
+}
+
+// shortCheckDuration keeps a check's time to a word a person can scan, with a
+// whole-second floor so a fast check still has a number.
+func shortCheckDuration(d time.Duration) string {
+	if d < time.Second {
+		return "0s"
+	}
+	return d.Round(time.Second).String()
 }
 
 // RunSettings are the config values a resume must preserve. Roles carries the
@@ -359,6 +449,8 @@ type GateState struct {
 	Budgets
 	// Verify is the last failed final verify output.
 	Verify string `json:"verify,omitempty"`
+	// Checks are the last final verify's rows, one per configured check.
+	Checks []CheckState `json:"checks,omitempty"`
 	// Issues are the last final review's findings.
 	Issues []string `json:"issues,omitempty"`
 	// Verdicts are the last final review's results.

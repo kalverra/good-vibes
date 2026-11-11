@@ -1475,24 +1475,28 @@ func (l *lane) runVerify(
 	if l.verifyName != "" {
 		name = l.verifyName
 	}
-	return l.verifyCommands(ctx, l.r.opts.Config.Implement.Verify, name, changed)
+	return l.verifyCommands(ctx, l.r.opts.Config.Implement.Verify, name, changed, &l.cur().Checks)
 }
 
 // verifyCommands runs one gate in the worktree, keeps the result for reviewers,
-// and writes its log. The final gate passes its own gate config.
+// and writes its log. The final gate passes its own gate config. The rows named
+// by into show each check's progress while the gate runs; nil skips the rows.
 func (l *lane) verifyCommands(
 	ctx context.Context,
 	cfg config.VerifyConfig,
 	logName string,
 	changed []string,
+	into *[]CheckState,
 ) gate.Result {
 	if err := l.saveStep(StepVerify); err != nil {
 		l.r.report("warning: save verify step: %v", err)
 	}
+	l.seedChecks(cfg, logName, into)
 	verification := gate.Run(ctx, gate.Options{
-		Dir:     l.worktree.Dir,
-		Config:  cfg,
-		Changed: changed,
+		Dir:      l.worktree.Dir,
+		Config:   cfg,
+		Changed:  changed,
+		Progress: l.checkProgress(into, logName),
 	})
 	if verification.Passed() {
 		l.cur().Verify = "passed"
@@ -1511,6 +1515,88 @@ func (l *lane) verifyCommands(
 	}
 	l.lastVerify = verification
 	return verification
+}
+
+// checkTailLines is how many lines of a failed check a row keeps.
+const checkTailLines = 20
+
+// seedChecks writes one queued row per configured check before the gate runs,
+// so a reader sees every check the verify will run.
+func (l *lane) seedChecks(cfg config.VerifyConfig, logName string, into *[]CheckState) {
+	if into == nil {
+		return
+	}
+	rows := make([]CheckState, len(cfg.Checks))
+	for i, check := range cfg.Checks {
+		rows[i] = CheckState{Name: check.Name, State: CheckQueued, Log: logName}
+	}
+	_ = l.updateChecks(into, func([]CheckState) []CheckState { return rows })
+}
+
+// checkProgress reports each gate check into this lane's rows. The gate may
+// call it from several goroutines at once, so the row update and the save share
+// the run lock.
+func (l *lane) checkProgress(into *[]CheckState, logName string) func(int, gate.CheckResult) {
+	if into == nil {
+		return nil
+	}
+	return func(index int, check gate.CheckResult) {
+		now := l.r.opts.Now()
+		_ = l.updateChecks(into, func(rows []CheckState) []CheckState {
+			if index < 0 || index >= len(rows) {
+				return rows
+			}
+			row := &rows[index]
+			row.Name = check.Name
+			row.State = string(check.Status)
+			row.Log = logName
+			row.DurationMS = check.Duration.Milliseconds()
+			switch check.Status {
+			case gate.Running:
+				row.StartedAt = now.UTC().Format(time.RFC3339)
+				row.DurationMS = 0
+				row.Tail = ""
+			case gate.Failed:
+				row.Tail = checkTail(check.Output, checkTailLines)
+			}
+			return rows
+		})
+	}
+}
+
+// updateChecks applies mutate to this lane's check rows and saves the record.
+// It holds the run lock across the write and the encode, so parallel checks and
+// parallel lanes cannot lose a row update.
+func (l *lane) updateChecks(
+	into *[]CheckState,
+	mutate func([]CheckState) []CheckState,
+) error {
+	l.r.mu.Lock()
+	*into = mutate(*into)
+	rows := append([]CheckState(nil), (*into)...)
+	err := l.store.saveLocked()
+	l.r.mu.Unlock()
+	if err != nil {
+		l.r.report("warning: save verify checks: %v", err)
+		return err
+	}
+	l.observe(EventCheck, func(event *Event) {
+		event.Checks = rows
+	})
+	return nil
+}
+
+// checkTail keeps the last lines of a failed check's output.
+func checkTail(output string, maxLines int) string {
+	trimmed := strings.TrimRight(output, "\n")
+	if strings.TrimSpace(trimmed) == "" {
+		return ""
+	}
+	lines := strings.Split(trimmed, "\n")
+	if maxLines > 0 && len(lines) > maxLines {
+		lines = lines[len(lines)-maxLines:]
+	}
+	return strings.Join(lines, "\n")
 }
 
 // review runs every reviewer against the diff since base and returns their
