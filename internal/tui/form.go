@@ -288,9 +288,10 @@ func (f *roleForm) recomputeFinal() {
 }
 
 // cycleCadence moves the selected phase through change, phase, and task. The
-// final gate has no cadence, so its form ignores the key.
+// final gate has no cadence, so its form ignores the key. A boundary picker has
+// no phase pane to press it in, so its agents pane owns the key instead.
 func (f *roleForm) cycleCadence() {
-	if !f.planning || f.finalEditing || f.opts.gate {
+	if f.finalEditing || f.opts.gate {
 		return
 	}
 	switch f.cadence() {
@@ -301,9 +302,33 @@ func (f *roleForm) cycleCadence() {
 	default:
 		f.roles.Cadence = config.CadenceChange
 	}
-	f.savePhaseEdit()
+	if f.planning {
+		f.savePhaseEdit()
+	}
+	if f.reviewersHidden() && f.cursor > 0 {
+		// The saved reviewers leave the cursor's path until the cadence
+		// brings them back.
+		f.cursor = 0
+	}
 	f.recomputeFinal()
 	f.errMsg = ""
+}
+
+// boundary reports whether the form edits one lineup at a phase boundary. It
+// has no run plan and no styles, so it also has no master pane.
+func (f *roleForm) boundary() bool {
+	return len(f.opts.styles) == 0
+}
+
+// reviewersHidden reports whether the edited phase's reviewers never run where
+// the phase does. A change-cadence phase defers its review to the final gate,
+// so the detail pane and the agent keys skip its saved reviewers. The final
+// gate's own form always shows them.
+func (f *roleForm) reviewersHidden() bool {
+	if f.opts.gate || f.finalEditing || f.single() {
+		return false
+	}
+	return f.cadence() == config.CadenceChange
 }
 
 // syncFinalRoles copies the final lineup into the editor's roles.
@@ -753,17 +778,19 @@ func (f *roleForm) changeStyle(delta int) {
 	f.normalizeFocus()
 }
 
-// itemCount is the worker, its reviewers, and the add row.
+// itemCount is the worker, its reviewers, and the add row. A change-cadence
+// phase hides its reviewers, so only the worker is reachable.
 func (f *roleForm) itemCount() int {
-	if f.single() {
+	if f.single() || f.reviewersHidden() {
 		return 1
 	}
 	return len(f.editingRoles().Reviewers) + 2
 }
 
-// addIndex is the position of the add-reviewer row, or -1 for a single session.
+// addIndex is the position of the add-reviewer row, or -1 when the form has no
+// reviewer list to add to.
 func (f *roleForm) addIndex() int {
-	if f.single() {
+	if f.single() || f.reviewersHidden() {
 		return -1
 	}
 	return len(f.editingRoles().Reviewers) + 1
@@ -886,7 +913,7 @@ func (f *roleForm) handleKey(key tea.KeyPressMsg) tea.Cmd {
 	case "enter":
 		f.enter()
 	case "a":
-		if f.focus == focusAgents && !f.single() {
+		if f.canEditReviewers() {
 			f.addReviewer()
 		}
 	case "A":
@@ -894,11 +921,11 @@ func (f *roleForm) handleKey(key tea.KeyPressMsg) tea.Cmd {
 			f.applyToAll()
 		}
 	case "c":
-		if f.focus == focusPhases {
+		if f.canCycleCadence() {
 			f.cycleCadence()
 		}
 	case "d":
-		if f.focus == focusAgents && !f.single() {
+		if f.canEditReviewers() {
 			f.removeReviewer(f.cursor)
 		}
 	case "s", "ctrl+s":
@@ -909,6 +936,22 @@ func (f *roleForm) handleKey(key tea.KeyPressMsg) tea.Cmd {
 		f.escape()
 	}
 	return nil
+}
+
+// canEditReviewers reports whether the focused agents pane can add, remove, or
+// select reviewers. A change-cadence phase hides them.
+func (f *roleForm) canEditReviewers() bool {
+	return f.focus == focusAgents && !f.single() && !f.reviewersHidden()
+}
+
+// canCycleCadence reports whether the cadence key applies to the focused pane.
+// The phase pane owns it on a start screen; a boundary picker has no phase pane
+// and uses its agents pane instead.
+func (f *roleForm) canCycleCadence() bool {
+	if f.focus == focusPhases {
+		return true
+	}
+	return f.focus == focusAgents && f.boundary() && !f.opts.gate
 }
 
 // moveCursor moves the selection inside the focused pane.
@@ -929,11 +972,16 @@ func (f *roleForm) enter() {
 		f.focus = focusAgents
 		f.errMsg = ""
 	case focusAgents:
-		if f.cursor == f.addIndex() {
+		index := f.cursor
+		if f.reviewersHidden() || index > len(f.editingRoles().Reviewers) {
+			// A hidden reviewer is not on the cursor's path.
+			index = 0
+		}
+		if index == f.addIndex() {
 			f.addReviewer()
 			return
 		}
-		f.editRole(f.cursor)
+		f.editRole(index)
 	}
 }
 
@@ -1135,10 +1183,16 @@ func (f *roleForm) View(width int) string {
 	b.WriteString(hint("↑/↓", "move"))
 	b.WriteString(hintStyle.Render("  ·  "))
 	b.WriteString(hint("enter", "edit"))
-	b.WriteString(hintStyle.Render("  ·  "))
-	b.WriteString(hint("a", "add"))
-	b.WriteString(hintStyle.Render("  ·  "))
-	b.WriteString(hint("d", "remove"))
+	if !f.single() && !f.reviewersHidden() {
+		b.WriteString(hintStyle.Render("  ·  "))
+		b.WriteString(hint("a", "add"))
+		b.WriteString(hintStyle.Render("  ·  "))
+		b.WriteString(hint("d", "remove"))
+	}
+	if f.boundary() && !f.opts.gate {
+		b.WriteString(hintStyle.Render("  ·  "))
+		b.WriteString(hint("c", "cadence"))
+	}
 	b.WriteString(hintStyle.Render("  ·  "))
 	if f.opts.allowKeep {
 		b.WriteString(hint("s", "keep these"))
@@ -1166,6 +1220,12 @@ func (f *roleForm) renderAgentConfig(b *strings.Builder, width int) {
 
 	if !f.single() {
 		b.WriteString("\n")
+		if f.reviewersHidden() {
+			b.WriteString(labelStyle.Render("Reviewers"))
+			b.WriteByte('\n')
+			f.renderHiddenReviewers(b, width)
+			return
+		}
 		label := "Reviewers"
 		if f.opts.gate {
 			label = "Final reviewers"
@@ -1184,6 +1244,32 @@ func (f *roleForm) renderAgentConfig(b *strings.Builder, width int) {
 			f.renderAgentCard(b, width, i+1, reviewer)
 		}
 		f.renderAgentRow(b, width, f.addIndex(), "+ Add reviewer")
+	}
+}
+
+// renderHiddenReviewers draws the one line that explains where a change-cadence
+// phase's review happens, and the key that gives the phase its own reviewers
+// again. The saved reviewers stay in the lineup.
+func (f *roleForm) renderHiddenReviewers(b *strings.Builder, width int) {
+	line := f.hiddenReviewerLine()
+	b.WriteString(subtleStyle.Render(fit("  "+line, width)))
+	b.WriteByte('\n')
+}
+
+// hiddenReviewerLine names the final gate when the form can see it. A boundary
+// picker edits one phase and carries no run plan, so it cannot name the gate's
+// agents, only point at the gate.
+func (f *roleForm) hiddenReviewerLine() string {
+	switch {
+	case f.final != nil && len(f.final.Reviewers) > 0:
+		return fmt.Sprintf(
+			"The final gate reviews this phase (%s). Press c to review it on its own.",
+			rolePills(f.final.Reviewers),
+		)
+	case f.final == nil && f.boundary():
+		return "The final gate reviews this phase. Press c to review it on its own."
+	default:
+		return "none · verify still runs"
 	}
 }
 
@@ -1359,7 +1445,7 @@ func (f *roleForm) startHints() string {
 		parts = append(parts, hint("tab", "next pane"))
 	case focusAgents:
 		parts = append(parts, hint("↑/↓", "select agent"), hint("enter", "edit model"))
-		if !f.single() {
+		if !f.single() && !f.reviewersHidden() {
 			parts = append(parts, hint("a", "add reviewer"), hint("d", "delete reviewer"))
 		}
 		parts = append(parts, hint("tab", "next pane"), hint("esc", "back"))

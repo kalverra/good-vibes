@@ -205,9 +205,11 @@ func phasePillLine(t *testing.T, lines []string, title string) string {
 
 func TestRoleFormAddsAndRemovesReviewers(t *testing.T) {
 	t.Parallel()
+	roles := testRoles()
+	roles.Cadence = config.CadencePhase
 	form := newRoleForm(formOptions{
 		catalog:    testCatalog(),
-		initial:    testRoles(),
+		initial:    roles,
 		change:     "rate-limit-api",
 		mode:       "careful",
 		phaseLabel: "choose the starting lineup",
@@ -691,9 +693,11 @@ func TestRoleFormFocusedPaneHasAccentBorder(t *testing.T) {
 
 func TestRoleFormScopesInputToFocusedPane(t *testing.T) {
 	t.Parallel()
+	roles := testRoles()
+	roles.Cadence = config.CadencePhase
 	form := newRoleForm(formOptions{
 		catalog: testCatalog(),
-		initial: testRoles(),
+		initial: roles,
 		change:  "rate-limit-api",
 		style:   StyleOrchestrated,
 		styles:  groupedStyles(),
@@ -1072,6 +1076,98 @@ func TestRoleFormRowsFitAt80x24(t *testing.T) {
 	assert.Contains(t, lines[finalIndex+2], "reviewers from run")
 }
 
+func TestRoleFormChangeCadenceHidesSavedReviewers(t *testing.T) {
+	t.Parallel()
+	form := gatePlanForm(t)
+	form.height = 40
+	require.Equal(t, config.CadenceChange, form.cadence())
+	require.NotEmpty(t, form.roles.Reviewers)
+
+	view := plain(form.View(200))
+	assert.Contains(t, view, "The final gate reviews this phase ([top]). Press c to review it on its own.")
+	assert.NotContains(t, view, "Reviewers (1)", "the hidden reviewer list shows no count")
+	assert.NotContains(t, view, "+ Add reviewer")
+	assert.Equal(t, 1, form.itemCount())
+	assert.Equal(t, -1, form.addIndex())
+
+	// The agents pane reaches the worker only.
+	form.focus = focusAgents
+	before := len(form.roles.Reviewers)
+	form.Update(press('a', "a"))
+	assert.Len(t, form.roles.Reviewers, before, "a change-cadence phase does not add reviewers")
+	form.Update(press('d', "d"))
+	assert.Len(t, form.roles.Reviewers, before, "a change-cadence phase does not remove reviewers")
+	form.cursor = 9
+	form.moveCursor(1)
+	assert.Equal(t, 0, form.cursor, "the cursor skips hidden reviewers")
+
+	// c brings the saved reviewers back with their agents.
+	form.focus = focusPhases
+	form.Update(press('c', "c"))
+	require.Equal(t, config.CadencePhase, form.cadence())
+	view = plain(form.View(120))
+	assert.Contains(t, view, "Reviewers (1)")
+	assert.Contains(t, view, "claude · [top]")
+	assert.Contains(t, view, "build [mid] · review [top] per phase")
+	assert.Equal(t, 3, form.itemCount())
+
+	// And c hides them again without dropping them.
+	form.Update(press('c', "c")) // phase -> task
+	form.Update(press('c', "c")) // task -> change
+	require.Equal(t, config.CadenceChange, form.cadence())
+	assert.Len(t, form.roles.Reviewers, before, "the saved reviewers stay in the lineup")
+	assert.Contains(t, plain(form.View(200)), "The final gate reviews this phase ([top]).")
+
+	form.submit()
+	require.NotNil(t, form.resultRoster)
+	lineup, ok := orchestrate.FindLineup(form.resultRoster, 1)
+	require.True(t, ok)
+	assert.Equal(t, config.CadenceChange, lineup.Cadence)
+	assert.Len(t, lineup.Reviewers, before, "the change phase carries its saved reviewers")
+}
+
+func TestBoundaryPickerCyclesCadenceFromAgentsPane(t *testing.T) {
+	t.Parallel()
+	form := newRoleForm(formOptions{
+		catalog:   testCatalog(),
+		initial:   testRoles(),
+		change:    "rate-limit-api",
+		mode:      "careful",
+		maxRounds: 3,
+		allowKeep: true,
+	})
+	require.False(t, form.hasMasterPane())
+	require.Equal(t, focusAgents, form.focus)
+	require.Equal(t, config.CadenceChange, form.cadence())
+
+	view := plain(form.View(100))
+	assert.Contains(t, view, "The final gate reviews this phase. Press c to review it on its own.")
+	assert.Contains(t, view, "c cadence", "the boundary footer names the cadence key")
+	assert.NotContains(t, view, "claude · [top]", "the saved reviewer card is hidden")
+
+	before := len(form.roles.Reviewers)
+	form.Update(press('a', "a"))
+	form.Update(press('d', "d"))
+	assert.Len(t, form.roles.Reviewers, before, "hidden reviewers are not editable")
+
+	form.Update(press('c', "c"))
+	require.Equal(t, config.CadencePhase, form.cadence())
+	view = plain(form.View(100))
+	assert.Contains(t, view, "Reviewers (1)")
+	assert.Contains(t, view, "claude · [top]", "the saved reviewer returns")
+	assert.NotContains(t, view, "Press c to review it on its own.")
+	assert.Equal(t, 3, form.itemCount())
+
+	form.setRole(1, orchestrate.Role{Harness: "opencode", Tier: "mid"})
+	assert.Len(t, form.roles.Reviewers, before, "the visible reviewer is editable")
+
+	form.submit()
+	require.NotNil(t, form.result)
+	assert.Equal(t, config.CadencePhase, form.result.Cadence, "the boundary returns the new cadence")
+	require.Len(t, form.result.Reviewers, before)
+	assert.Equal(t, "opencode", form.result.Reviewers[0].Harness)
+}
+
 func TestRoleFormEffortTagTone(t *testing.T) {
 	t.Parallel()
 	brief := rosterBrief()
@@ -1253,9 +1349,11 @@ func TestRoleFormAgentCardsSplitIdentityAndTelemetry(t *testing.T) {
 
 func TestRoleFormContextualFooter(t *testing.T) {
 	t.Parallel()
+	roles := testRoles()
+	roles.Cadence = config.CadencePhase
 	form := newRoleForm(formOptions{
 		catalog: testCatalog(),
-		initial: testRoles(),
+		initial: roles,
 		change:  "rate-limit-api",
 		style:   StyleOrchestrated,
 		styles:  groupedStyles(),
@@ -1399,9 +1497,11 @@ func TestDashboardHUDShowsProfile(t *testing.T) {
 
 func TestRoleFormPlansEveryPhase(t *testing.T) {
 	t.Parallel()
+	roles := testRoles()
+	roles.Cadence = config.CadencePhase
 	form := newRoleForm(formOptions{
 		catalog: testCatalog(),
-		initial: testRoles(),
+		initial: roles,
 		change:  "rate-limit-api",
 		mode:    "careful",
 		style:   StyleOrchestrated,
@@ -4785,16 +4885,18 @@ func TestRoleFormShowsModelBehindTier(t *testing.T) {
 		"mid":  "fireworks-ai/accounts/fireworks/routers/glm-5p3-fast",
 		"fast": "openai/gpt-5-nano",
 	}}
-	form := newRoleForm(formOptions{
-		catalog: NewCatalog(cfg, nil),
-		initial: orchestrate.Roles{
-			Worker: orchestrate.Role{Harness: "opencode", Tier: "top"},
-			Reviewers: []orchestrate.Role{
-				{Harness: "opencode", Tier: "mid"},
-				{Harness: "opencode", Tier: "fast"},
-			},
-			MaxRounds: 3,
+	roles := orchestrate.Roles{
+		Worker: orchestrate.Role{Harness: "opencode", Tier: "top"},
+		Reviewers: []orchestrate.Role{
+			{Harness: "opencode", Tier: "mid"},
+			{Harness: "opencode", Tier: "fast"},
 		},
+		MaxRounds: 3,
+		Cadence:   config.CadencePhase,
+	}
+	form := newRoleForm(formOptions{
+		catalog:   NewCatalog(cfg, nil),
+		initial:   roles,
 		change:    "rate-limit-api",
 		mode:      "careful",
 		maxRounds: 3,

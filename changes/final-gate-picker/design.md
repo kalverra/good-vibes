@@ -314,7 +314,7 @@ Effort: medium (a pure planning helper plus a render change that reaches the hea
   row as `fix [..] · review [..]` with `reviewers from run`, and the effort tag as `effort med` with `(from change)`
   when inherited. Replace `lineupTiers` with labeled pills, size the phase window from the form height, and test at
   120 columns and 80x24.
-- [ ] Hide a change-cadence phase's reviewers in the detail pane and in `itemCount`, `addIndex`, and the `a`/`d` keys. Show
+- [x] Hide a change-cadence phase's reviewers in the detail pane and in `itemCount`, `addIndex`, and the `a`/`d` keys. Show
   the one-line pointer to the final gate, and allow `c` from the agents pane in a boundary picker. Test the cadence
   round trip and the saved reviewers.
 - [ ] Docs: update the start screen paragraphs in `docs/concepts/orchestrated-runs.md` and `docs/reference/config.md`, the
