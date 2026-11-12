@@ -1,6 +1,7 @@
 package change_test
 
 import (
+	"fmt"
 	"path/filepath"
 	"strings"
 	"testing"
@@ -212,6 +213,98 @@ func TestNoteNames(t *testing.T) {
 	t.Parallel()
 	assert.Equal(t, "task-12.md", change.TaskNoteName(12))
 	assert.Equal(t, "phase-3-fix.md", change.PhaseFixNoteName(3))
+}
+
+func TestIsPlaceholderNote(t *testing.T) {
+	t.Parallel()
+	placeholder := "# Task 1: First\n\n## Done\n\n" + change.PlaceholderNoteDone +
+		"\n\n## Deviations\n\nNone.\n"
+	assert.True(t, change.IsPlaceholderNote(placeholder))
+
+	realNote := "# Task 1: First\n\n## Done\n\n- Added the store.\n"
+	assert.False(t, change.IsPlaceholderNote(realNote))
+	assert.False(t, change.IsPlaceholderNote(""))
+}
+
+func TestEarlierTasksBriefSkipsDocsNoneAndPlaceholders(t *testing.T) {
+	t.Parallel()
+	notes := []change.TaskNote{
+		{
+			Global: 1,
+			Text:   "First task",
+			Note: "# Task 1\n\n## Done\n\n- Added the store.\n\n## Deviations\n\nUsed a map.\n\n" +
+				"## Open issues\n\nNone.\n\n## Next-phase notes\n\nWire the API.\n",
+		},
+		{Global: 2, Text: "Docs: none (test)"},
+		{
+			Global: 3,
+			Text:   "Skipped note",
+			Note:   "# Task 3\n\n## Done\n\n" + change.PlaceholderNoteDone + "\n",
+		},
+	}
+
+	got := change.EarlierTasksBrief(notes)
+
+	assert.Contains(t, got, "## Earlier tasks in this phase")
+	assert.Contains(t, got, "### Task 1: First task")
+	assert.Contains(t, got, "- Added the store.")
+	assert.Contains(t, got, "#### Deviations")
+	assert.Contains(t, got, "Used a map.")
+	assert.Contains(t, got, "#### Next-phase notes")
+	assert.Contains(t, got, "Wire the API.")
+	assert.NotContains(t, got, "Docs: none", "Docs: none tasks have no worker turn to brief")
+	assert.NotContains(t, got, "Skipped note", "placeholder notes carry no decisions")
+	assert.NotContains(t, got, change.PlaceholderNoteDone)
+}
+
+func TestEarlierTasksBriefDropsOldestDoneFirst(t *testing.T) {
+	t.Parallel()
+	done := func(letter string) string { return strings.Repeat(letter, 2500) }
+	notes := []change.TaskNote{
+		briefNote(1, "First task", done("a"), "next-1"),
+		briefNote(2, "Second task", done("b"), "next-2"),
+		briefNote(3, "Third task", done("c"), "next-3"),
+	}
+
+	got := change.EarlierTasksBrief(notes)
+
+	require.LessOrEqual(t, len(got), change.EarlierTasksBriefLimit)
+	assert.Contains(t, got, "### Task 1: First task", "the oldest task stays with its forward notes")
+	assert.NotContains(t, got, done("a"), "the oldest Done goes first")
+	assert.Contains(t, got, "next-1", "the oldest task's forward notes stay")
+	assert.Contains(t, got, done("b"))
+	assert.Contains(t, got, done("c"))
+}
+
+func TestEarlierTasksBriefDropsOldestTasksAfterTheirDone(t *testing.T) {
+	t.Parallel()
+	next := func(letter string) string { return strings.Repeat(letter, 3000) }
+	notes := []change.TaskNote{
+		briefNote(1, "First task", "done-1", next("a")),
+		briefNote(2, "Second task", "done-2", next("b")),
+		briefNote(3, "Third task", "done-3", next("c")),
+	}
+
+	got := change.EarlierTasksBrief(notes)
+
+	require.LessOrEqual(t, len(got), change.EarlierTasksBriefLimit)
+	assert.NotContains(t, got, "### Task 1", "the oldest task goes after every Done is gone")
+	assert.Contains(t, got, "### Task 3: Third task")
+	assert.NotContains(t, got, "done-1")
+	assert.NotContains(t, got, "done-2", "every Done is dropped before a whole task is")
+	assert.NotContains(t, got, "done-3")
+	assert.Contains(t, got, next("c"))
+}
+
+// briefNote builds one earlier task note with the given Done and next-phase
+// body.
+func briefNote(global int, text, done, next string) change.TaskNote {
+	return change.TaskNote{
+		Global: global,
+		Text:   text,
+		Note: fmt.Sprintf("# Task %d\n\n## Done\n\n%s\n\n## Next-phase notes\n\n%s\n",
+			global, done, next),
+	}
 }
 
 // writeHandoff writes one file into the change's handoff folder.

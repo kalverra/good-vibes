@@ -38,6 +38,10 @@ func PhaseFixNoteName(phase int) string {
 	return fmt.Sprintf("phase-%d-fix.md", phase)
 }
 
+// PlaceholderNoteDone is the Done body the binary writes when a worker never
+// wrote a task note. IsPlaceholderNote keeps these out of later prompts.
+const PlaceholderNoteDone = "The worker wrote no notes."
+
 // CheckTaskNote reports whether a task note has the one section the phase
 // handoff needs. An empty body means the worker never wrote the file. The
 // section names match ForwardHandoff, so the note can be cut the same way.
@@ -53,6 +57,14 @@ func CheckTaskNote(body string) error {
 		return errors.New("the note has an empty Done section")
 	}
 	return nil
+}
+
+// IsPlaceholderNote reports whether a note is the binary's placeholder for a
+// worker that never wrote one. CheckTaskNote accepts a placeholder, so the
+// fresh-task brief needs this separate check.
+func IsPlaceholderNote(body string) bool {
+	done, ok := markdown.SectionBody(body, "Done")
+	return ok && strings.EqualFold(strings.TrimSpace(done), PlaceholderNoteDone)
 }
 
 // HandoffSection returns the body of one level-two section from a handoff,
@@ -119,6 +131,75 @@ func AssembleHandoff(phase Phase, notes []TaskNote, files []string, runLog strin
 		b.WriteString("\n")
 	}
 	return b.String()
+}
+
+// EarlierTasksBriefLimit is the byte cap on the earlier-task section of a
+// fresh task worker's prompt.
+const EarlierTasksBriefLimit = 6 * 1024
+
+// briefEntry is one earlier task's prompt entry and its Done body, which the
+// cap may drop before it drops the task.
+type briefEntry struct {
+	note TaskNote
+	done string
+}
+
+// EarlierTasksBrief renders the notes of earlier tasks in one phase for a
+// fresh task worker. It skips Docs: none tasks, placeholder notes, and notes
+// without a Done. When the section passes EarlierTasksBriefLimit, it drops the
+// oldest tasks' Done bodies first, then the oldest tasks whole.
+func EarlierTasksBrief(notes []TaskNote) string {
+	entries := make([]briefEntry, 0, len(notes))
+	for _, note := range notes {
+		if note.Fix || noteIsDocsNone(note) || IsPlaceholderNote(note.Note) || CheckTaskNote(note.Note) != nil {
+			continue
+		}
+		entries = append(entries, briefEntry{note: note, done: noteSection(note.Note, "Done")})
+	}
+	for len(entries) > 0 {
+		brief := renderEarlierTasksBrief(entries)
+		if len(brief) <= EarlierTasksBriefLimit {
+			return brief
+		}
+		if !dropOldestDone(entries) {
+			entries = entries[1:]
+		}
+	}
+	return ""
+}
+
+// renderEarlierTasksBrief writes one entry per earlier task. The task line
+// keeps its Docs: none wording out because those tasks never reach here.
+func renderEarlierTasksBrief(entries []briefEntry) string {
+	var b strings.Builder
+	b.WriteString("## Earlier tasks in this phase\n\n")
+	for _, entry := range entries {
+		fmt.Fprintf(&b, "### %s\n\n", noteDoneTitle(entry.note))
+		if entry.done != "" {
+			b.WriteString(entry.done)
+			b.WriteString("\n\n")
+		}
+		for _, heading := range forwardSections {
+			body := noteSection(entry.note.Note, heading)
+			if body == "" {
+				continue
+			}
+			fmt.Fprintf(&b, "#### %s\n\n%s\n\n", heading, body)
+		}
+	}
+	return strings.TrimRight(b.String(), "\n") + "\n"
+}
+
+// dropOldestDone clears the oldest Done body the brief still carries and
+// reports whether it dropped one.
+func dropOldestDone(entries []briefEntry) bool {
+	for i := range entries {
+		if entries[i].done != "" {
+			entries[i].done = ""
+			return true
+		}
+	}
+	return false
 }
 
 // HandoffFilesSection is the binary's Files touched section. It always comes

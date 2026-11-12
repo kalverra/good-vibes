@@ -23,6 +23,9 @@ type workerPrompt struct {
 	DesignPath string
 	// NotePath is where the worker writes this task's note.
 	NotePath string
+	// Earlier is the capped brief of earlier tasks' notes in this phase. It
+	// stays empty when the session continues, which already holds it.
+	Earlier string
 	// Siblings are the other phases in this phase's parallel group. Their
 	// tasks run elsewhere and are off-limits.
 	Siblings []change.Phase
@@ -71,6 +74,7 @@ func renderWorker(p workerPrompt) string {
 
 	writeTaskNotes(&b, p.NotePath, p.DesignPath)
 	writeChecks(&b, p.Checks)
+	writeEarlierTasks(&b, p.Earlier)
 
 	if strings.TrimSpace(p.Feedback) != "" {
 		b.WriteString("\n## Feedback from the last attempt\n\n")
@@ -111,12 +115,24 @@ func writePhaseFixNote(b *strings.Builder, phase int, notePath string) {
 	fmt.Fprintf(b, "Describe the final state of phase %d.\n", phase)
 }
 
+// writeEarlierTasks appends the brief of earlier tasks in the phase, or
+// nothing when the session is not fresh or the phase has no earlier notes.
+func writeEarlierTasks(b *strings.Builder, brief string) {
+	brief = strings.TrimSpace(brief)
+	if brief == "" {
+		return
+	}
+	b.WriteString("\n")
+	b.WriteString(brief)
+	b.WriteString("\n")
+}
+
 // renderPlaceholderNote is the note the binary writes when a worker never
 // writes one. It keeps the handoff shape and names the missing notes.
 func renderPlaceholderNote(global int, task change.Task) string {
 	var b strings.Builder
 	fmt.Fprintf(&b, "# Task %d: %s\n\n", global, task.Text)
-	b.WriteString("## Done\n\nThe worker wrote no notes.\n\n")
+	fmt.Fprintf(&b, "## Done\n\n%s\n\n", change.PlaceholderNoteDone)
 	b.WriteString("## Deviations\n\nNone.\n\n")
 	b.WriteString("## Open issues\n\nNone.\n\n")
 	b.WriteString("## Next-phase notes\n\nNone.\n")

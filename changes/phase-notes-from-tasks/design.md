@@ -271,7 +271,7 @@ follows an existing pattern and the new logic is two pure functions)
 
 Effort: easy (one prompt section built from files the binary already reads, following the existing handoff inlining)
 
-- [ ] Add `## Earlier tasks in this phase` to a fresh task session's first prompt from earlier approved tasks' notes in
+- [x] Add `## Earlier tasks in this phase` to a fresh task session's first prompt from earlier approved tasks' notes in
       the same phase, skipping placeholders and `Docs: none` tasks and capping at 6 KB. Test a fresh second task, a
       fix round without the brief, and the cap. Docs: the first-turn document list in
       `docs/concepts/orchestrated-runs.md`.

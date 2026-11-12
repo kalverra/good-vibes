@@ -1023,6 +1023,24 @@ func (l *lane) endPhase(ctx context.Context, phase change.Phase) error {
 	return nil
 }
 
+// earlierTaskNotes returns the notes of tasks approved before the current one
+// in the same phase, in checkpoint order. A Docs: none task stays in the list
+// with an empty note, and EarlierTasksBrief leaves it out.
+func (l *lane) earlierTaskNotes(phase change.Phase, global int) []change.TaskNote {
+	var notes []change.TaskNote
+	for _, checkpoint := range l.cur().Checkpoints {
+		if checkpoint.Phase != phase.Number || checkpoint.Task <= 0 || checkpoint.Task >= global {
+			continue
+		}
+		notes = append(notes, change.TaskNote{
+			Global: checkpoint.Task,
+			Text:   checkpoint.Message,
+			Note:   l.readNote(l.taskNotePath(checkpoint.Task)),
+		})
+	}
+	return notes
+}
+
 // phaseNotes returns the phase's task notes in checkpoint order, with the
 // phase review fix note once. A missing note body stays empty.
 func (l *lane) phaseNotes(phase change.Phase) []change.TaskNote {
@@ -1257,6 +1275,10 @@ func (l *lane) workerTurn(
 		})
 	} else {
 		docs := l.promptDocs("worker", designBody, l.latestHandoff)
+		earlier := ""
+		if docs.Fresh {
+			earlier = change.EarlierTasksBrief(l.earlierTaskNotes(phase, global))
+		}
 		prompt = renderWorker(workerPrompt{
 			Slug:       l.r.opts.Slug,
 			Phase:      phase,
@@ -1270,6 +1292,7 @@ func (l *lane) workerTurn(
 			Checks:     checks,
 			DesignPath: designPath,
 			NotePath:   notePath,
+			Earlier:    earlier,
 			Siblings:   siblings,
 		})
 	}

@@ -84,6 +84,33 @@ Limits can be too tight.
 - [ ] First task
 `
 
+const runTwoTaskPhaseDesign = `# Design: Rate limit the API
+
+## Context
+
+Traffic is uneven.
+
+## Approach
+
+Count per key.
+
+## Verification
+
+Integration test with Redis.
+
+## Risks
+
+Limits can be too tight.
+
+## TODO
+
+### Phase 1: Storage
+
+- [ ] First task
+- [ ] Docs: none (test)
+- [ ] Second task
+`
+
 // fakeHarness answers worker and reviewer turns without a model.
 type fakeHarness struct {
 	mu                sync.Mutex
@@ -775,6 +802,64 @@ func TestRunSkipsNotesForDocsNoneTasks(t *testing.T) {
 		assert.NoFileExists(t, filepath.Join(notes, change.TaskNoteName(global)),
 			"Docs: none task %d gets no worker turn and no note", global)
 	}
+}
+
+func TestRunBriefsFreshTaskWithEarlierNotes(t *testing.T) {
+	t.Parallel()
+	dir, cfg := newRunProjectWithDesign(t, runTwoTaskPhaseDesign)
+	cfg.Implement.Verify = gateConfig("grep -q done work.txt")
+	fake := &fakeHarness{skipWorkWrite: true}
+	taskTurns := map[int]int{}
+	fake.onWorker = func(_ *fakeHarness, req harness.Request) error {
+		if req.Step.Kind != orchestrate.StepTask {
+			return nil
+		}
+		taskTurns[req.Step.Task]++
+		return fsx.WriteFile(filepath.Join(req.Dir, "work.txt"),
+			[]byte(fmt.Sprintf("done task %d turn %d\n", req.Step.Task, taskTurns[req.Step.Task])))
+	}
+	task3Reviews := 0
+	fake.onReviewer = func(_ *fakeHarness, path string) error {
+		if !strings.Contains(path, "review-t3-") {
+			return nil
+		}
+		task3Reviews++
+		if task3Reviews == 1 {
+			return writeVerdict(path, "changes", "- carry the earlier decisions")
+		}
+		return nil
+	}
+
+	run, output, err := startRun(t, dir, cfg, fake, false)
+	require.NoError(t, err, output)
+	require.Equal(t, orchestrate.Done, run.Status)
+
+	fake.mu.Lock()
+	defer fake.mu.Unlock()
+	byTask := map[int][]harness.Request{}
+	for _, request := range fake.workerRequests {
+		if request.Step.Kind == orchestrate.StepTask {
+			byTask[request.Step.Task] = append(byTask[request.Step.Task], request)
+		}
+	}
+	require.NotEmpty(t, byTask[1])
+	assert.NotContains(t, byTask[1][0].Prompt, "## Earlier tasks in this phase",
+		"the first task in the phase has no earlier task")
+
+	require.Len(t, byTask[3], 2, "the second task ran a fresh turn and a review fix round")
+	assert.Empty(t, byTask[3][0].Session, "the second task starts a fresh session")
+	assert.Equal(t, "worker-session", byTask[3][1].Session, "the fix round keeps the session")
+	assert.NotContains(t, byTask[3][1].Prompt, "## Earlier tasks in this phase",
+		"a fix round leaves the brief out; its session already holds it")
+
+	fresh := byTask[3][0].Prompt
+	assert.Contains(t, fresh, "## Earlier tasks in this phase")
+	earlier, ok := markdown.Section(fresh, "Earlier tasks in this phase")
+	require.True(t, ok, fresh)
+	assert.Contains(t, earlier, "### Task 1: First task")
+	assert.Contains(t, earlier, "Work landed for Task 1.")
+	assert.Contains(t, earlier, "Build on the work.")
+	assert.NotContains(t, earlier, "Docs: none", "the Docs: none task has no note to brief")
 }
 
 // runLogNames lists the files in a run's folder.

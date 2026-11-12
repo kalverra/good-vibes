@@ -296,6 +296,10 @@ The first turn of a session carries the static documents once:
   they judge the change against the proposal's goals, so they always get it.
 - Only the `Deviations`, `Open issues`, and `Next-phase notes` sections of inlined handoffs. `Done`, `Files touched`,
   and the run log are an audit trail the code already shows. A handoff with none of these sections is left out.
+- The notes of earlier approved tasks in the current phase, under `## Earlier tasks in this phase`: each task's `Done`
+  and forward sections. `Docs: none` tasks and placeholder notes are left out. The section is capped at 6 KB, dropping
+  the oldest tasks' `Done` first and then the oldest tasks. A fix round that continues the live session leaves it out,
+  because the conversation already holds it.
 
 The worker prompt carries a checks section built from `implement.verify`. It lists every configured check with its
 `quick` form and every `fix` command, and it never names a command the config omits. It points the worker at
