@@ -185,6 +185,10 @@ type Cursor struct {
 	// PhaseReview is true while a phase review issue waits for its fix turn.
 	// A resume starts at that fix turn instead of repeating a task.
 	PhaseReview bool `json:"phase_review,omitempty"`
+	// NoteAsked is true once the binary has spent this task's one note-fix
+	// turn. It is cleared on approval and does not count against the round or
+	// gate budgets.
+	NoteAsked bool `json:"note_asked,omitempty"`
 	// Verify is the last recorded verify result: "passed" or "failed: <reason>".
 	Verify string `json:"verify,omitempty"`
 	// Checks are the last verify's rows, one per configured check. They stay

@@ -481,6 +481,7 @@ func (l *lane) task(
 ) error {
 	if l.cur().TaskText == "" {
 		l.cur().TaskText = change.NormalizeTaskText(task.Text)
+		l.cur().NoteAsked = false
 	}
 	if change.NormalizeTaskText(task.Text) != l.cur().TaskText {
 		return l.stop(fmt.Sprintf(
@@ -542,6 +543,9 @@ func (l *lane) task(
 		if err := l.checkTaskText(afterTurn, phase); err != nil {
 			return err
 		}
+		if err := l.ensureTaskNote(ctx, phase, task, global); err != nil {
+			return err
+		}
 
 		verification := l.verifyAttempt(
 			ctx,
@@ -582,6 +586,60 @@ func (l *lane) task(
 		}
 		return nil
 	}
+}
+
+// ensureTaskNote checks the task's note after a worker turn. A missing or
+// incomplete note gets one short fix turn in the live session, outside the
+// round and gate budgets. A note still missing after that gets a placeholder
+// and a warning, so a forgotten note never stops the run.
+func (l *lane) ensureTaskNote(ctx context.Context, phase change.Phase, task change.Task, global int) error {
+	path := l.taskNotePath(global)
+	if l.taskNoteOK(path) {
+		return nil
+	}
+	if !l.cur().NoteAsked {
+		l.cur().NoteAsked = true
+		if err := l.save(); err != nil {
+			return err
+		}
+		l.r.report("task %d wrote no notes; asking once", global)
+		design, _, err := l.readDesign()
+		if err != nil {
+			return err
+		}
+		prompt := renderNoteFix(noteFixPrompt{Global: global, Task: task, NotePath: path})
+		if err := l.workerAttempt(
+			ctx,
+			prompt,
+			fmt.Sprintf("worker-note-p%d-t%d.log", phase.Number, global),
+			fmt.Sprintf("task %d note", global),
+			design.Body,
+			harness.Step{Kind: StepTask, Phase: phase.Number, Task: global},
+		); err != nil {
+			return err
+		}
+		_, todo, err := l.readDesign()
+		if err != nil {
+			return err
+		}
+		if err := l.checkTaskText(todo, phase); err != nil {
+			return err
+		}
+		if l.taskNoteOK(path) {
+			return nil
+		}
+	}
+	l.r.report("warning: task %d wrote no notes after one ask; writing a placeholder", global)
+	if err := fsx.WriteFile(path, []byte(renderPlaceholderNote(global, task))); err != nil {
+		l.r.report("warning: write task note: %v", err)
+	}
+	return nil
+}
+
+// taskNoteOK reports whether the task note at path passes CheckTaskNote.
+func (l *lane) taskNoteOK(path string) bool {
+	body, err := os.ReadFile(path) //nolint:gosec // run folder path
+	return err == nil && change.CheckTaskNote(string(body)) == nil
 }
 
 // checkTaskText stops when the worker reworded the current task.
@@ -631,6 +689,21 @@ func (l *lane) failedChecks() string {
 		return "the gate failed"
 	}
 	return strings.Join(names, ", ")
+}
+
+// notesDir is the worktree's task and phase-fix note folder.
+func (l *lane) notesDir() string {
+	return filepath.Join(l.changes.Dir(l.r.opts.Slug), change.HandoffsDir, change.NotesDir)
+}
+
+// taskNotePath is where a task worker writes its note.
+func (l *lane) taskNotePath(global int) string {
+	return filepath.Join(l.notesDir(), change.TaskNoteName(global))
+}
+
+// phaseFixNotePath is where a phase review fix turn writes its note.
+func (l *lane) phaseFixNotePath(phase int) string {
+	return filepath.Join(l.notesDir(), change.PhaseFixNoteName(phase))
 }
 
 // feedbackName is the feedback file for this lane. A group lane adds its phase
@@ -703,6 +776,7 @@ func (l *lane) approve(
 	// Worker sessions are task-scoped: fix rounds share one, and the next task
 	// starts fresh so earlier tool output does not pile up in its context.
 	delete(l.cur().Sessions, "worker")
+	l.cur().NoteAsked = false
 
 	if err := l.store.commit(); err != nil {
 		return err
@@ -813,6 +887,7 @@ func (l *lane) phaseFixTurn(ctx context.Context, phase change.Phase) (bool, erro
 		Feedback:   l.feedback(),
 		Checks:     checksSection(verify.Fix, verify.Checks, l.lastGateFailed()),
 		DesignPath: filepath.Join(l.changes.Dir(l.r.opts.Slug), change.DesignFile),
+		NotePath:   l.phaseFixNotePath(phase.Number),
 		Siblings:   l.siblings(todo, phase),
 	})
 
@@ -1163,6 +1238,7 @@ func (l *lane) workerTurn(
 	siblings []change.Phase,
 ) error {
 	designPath := filepath.Join(l.changes.Dir(l.r.opts.Slug), change.DesignFile)
+	notePath := l.taskNotePath(global)
 	verify := l.r.opts.Config.Implement.Verify
 	checks := checksSection(verify.Fix, verify.Checks, l.lastGateFailed())
 	prompt := ""
@@ -1175,6 +1251,7 @@ func (l *lane) workerTurn(
 			Feedback:   l.feedback(),
 			Checks:     checks,
 			DesignPath: designPath,
+			NotePath:   notePath,
 			Siblings:   siblings,
 		})
 	} else {
@@ -1191,6 +1268,7 @@ func (l *lane) workerTurn(
 			Feedback:   l.feedback(),
 			Checks:     checks,
 			DesignPath: designPath,
+			NotePath:   notePath,
 			Siblings:   siblings,
 		})
 	}

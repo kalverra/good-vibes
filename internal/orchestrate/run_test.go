@@ -2,6 +2,7 @@ package orchestrate_test
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
 	"fmt"
 	"os"
@@ -72,6 +73,9 @@ type fakeHarness struct {
 	handoffExit       int
 	workerOutput      string
 	skipWorkWrite     bool
+	skipNoteWrite     bool
+	skipFirstNote     bool
+	noteSkipped       map[int]bool
 	usage             *harness.Usage
 	reviewerUsage     *harness.Usage
 	onWorker          func(f *fakeHarness, req harness.Request) error
@@ -195,8 +199,61 @@ func (f *fakeHarness) Run(_ context.Context, req harness.Request) (harness.Resul
 			}
 			return harness.Result{ExitCode: f.workerExit}, nil
 		}
+		if err := f.writeNote(req); err != nil {
+			return harness.Result{}, err
+		}
 	}
 	return harness.Result{Session: "worker-session"}, nil
+}
+
+// writeNote writes the note a task or phase-fix turn owes the binary, unless a
+// test asks for a missing one.
+func (f *fakeHarness) writeNote(req harness.Request) error {
+	var rel string
+	switch req.Step.Kind {
+	case orchestrate.StepTask:
+		if req.Step.Task == 0 {
+			return nil
+		}
+		rel = filepath.Join("changes", runSlug, change.HandoffsDir, change.NotesDir,
+			change.TaskNoteName(req.Step.Task))
+	case orchestrate.StepPhaseFix:
+		if req.Step.Phase == 0 {
+			return nil
+		}
+		rel = filepath.Join("changes", runSlug, change.HandoffsDir, change.NotesDir,
+			change.PhaseFixNoteName(req.Step.Phase))
+	default:
+		return nil
+	}
+
+	f.mu.Lock()
+	skip := f.skipNoteWrite
+	if !skip && f.skipFirstNote && req.Step.Kind == orchestrate.StepTask {
+		if f.noteSkipped == nil {
+			f.noteSkipped = make(map[int]bool)
+		}
+		if !f.noteSkipped[req.Step.Task] {
+			f.noteSkipped[req.Step.Task] = true
+			skip = true
+		}
+	}
+	f.mu.Unlock()
+	if skip {
+		return nil
+	}
+
+	label := fmt.Sprintf("Task %d", req.Step.Task)
+	if req.Step.Kind == orchestrate.StepPhaseFix {
+		label = fmt.Sprintf("Phase %d fix", req.Step.Phase)
+	}
+	body := fmt.Sprintf(
+		"# %s\n\n## Done\n\n- Work landed for %s.\n\n## Deviations\n\nNone.\n\n"+
+			"## Open issues\n\nNone.\n\n## Next-phase notes\n\nNone.\n",
+		label,
+		label,
+	)
+	return fsx.WriteFile(filepath.Join(req.Dir, rel), []byte(body))
 }
 
 // syncBuffer is a goroutine-safe output buffer for runs whose lanes write at
@@ -601,6 +658,119 @@ func TestRunApprovesEveryTask(t *testing.T) {
 	assert.Contains(t, names, "state.json")
 	assert.Contains(t, strings.Join(names, ","), "worker-p1-t1-a1.log")
 	assert.Contains(t, strings.Join(names, ","), "review-t1-a1-1.md")
+}
+
+// noteBudgetState is the part of a saved run a note-fix turn must not spend.
+type noteBudgetState struct {
+	Round       int  `json:"round"`
+	Attempt     int  `json:"attempt"`
+	VerifyFails int  `json:"verify_fails"`
+	Repeats     *int `json:"repeats"`
+	NoteAsked   bool `json:"note_asked"`
+}
+
+func TestRunAsksOnceForAMissingTaskNote(t *testing.T) {
+	t.Parallel()
+	dir, cfg := newRunProject(t)
+	fake := &fakeHarness{skipFirstNote: true}
+	var noteBudgets []noteBudgetState
+	fake.onRequest = func(req harness.Request) error {
+		if !strings.Contains(req.Prompt, "# Write the task note for task") {
+			return nil
+		}
+		paths, err := filepath.Glob(filepath.Join(dir, ".good-vibes", "runs", "*", "state.json"))
+		require.NoError(t, err)
+		require.Len(t, paths, 1)
+		content, err := os.ReadFile(paths[0])
+		require.NoError(t, err)
+		var state noteBudgetState
+		require.NoError(t, json.Unmarshal(content, &state))
+		noteBudgets = append(noteBudgets, state)
+		return nil
+	}
+
+	run, output, err := startRun(t, dir, cfg, fake, false)
+	require.NoError(t, err, output)
+	assert.Equal(t, orchestrate.Done, run.Status)
+
+	require.Len(t, noteBudgets, 2, "each real task gets one note-fix turn")
+	for _, state := range noteBudgets {
+		assert.Equal(t, 1, state.Round, "a note fix spends no round")
+		assert.Equal(t, 1, state.Attempt, "a note fix spends no attempt")
+		assert.Zero(t, state.VerifyFails, "a note fix spends no gate failure")
+		assert.Nil(t, state.Repeats, "a note fix leaves the repeat count alone")
+		assert.True(t, state.NoteAsked, "the cursor remembers the one ask")
+	}
+
+	fake.mu.Lock()
+	defer fake.mu.Unlock()
+	byTask := map[int][]harness.Request{}
+	for _, request := range fake.workerRequests {
+		if request.Step.Kind == orchestrate.StepTask {
+			byTask[request.Step.Task] = append(byTask[request.Step.Task], request)
+		}
+	}
+	require.Len(t, byTask[1], 2, "the first task ran one note-fix turn")
+	require.Len(t, byTask[3], 2, "the second real task ran one note-fix turn")
+	assert.Empty(t, byTask[2], "Docs: none tasks get no turn")
+	assert.Empty(t, byTask[4], "Docs: none tasks get no turn")
+
+	noteFix := byTask[1][1]
+	assert.Contains(t, noteFix.Prompt, "# Write the task note for task 1")
+	assert.Contains(t, noteFix.Prompt, "task-1.md")
+	assert.NotContains(t, noteFix.Prompt, "## Design", "the short prompt leaves documents out")
+	assert.Equal(t, "worker-session", noteFix.Session, "the note fix continues the task's session")
+
+	for _, global := range []int{1, 3} {
+		body := readDesign(t, filepath.Join(
+			runWorktree(t, dir), "changes", runSlug, change.HandoffsDir, change.NotesDir,
+			change.TaskNoteName(global),
+		))
+		assert.Contains(t, body, "## Done", "the note fix wrote task %d", global)
+	}
+}
+
+func TestRunWritesPlaceholderWhenTheNoteNeverArrives(t *testing.T) {
+	t.Parallel()
+	dir, cfg := newRunProject(t)
+	fake := &fakeHarness{skipNoteWrite: true}
+
+	run, output, err := startRun(t, dir, cfg, fake, false)
+	require.NoError(t, err, output)
+	assert.Equal(t, orchestrate.Done, run.Status, "a missing note never stops the run")
+	assert.Contains(t, output, "warning: task 1 wrote no notes after one ask; writing a placeholder")
+	assert.Contains(t, output, "warning: task 3 wrote no notes after one ask; writing a placeholder")
+	assert.Equal(t, 1, run.Round)
+	assert.Zero(t, run.VerifyFails)
+	assert.Zero(t, run.Repeats)
+
+	for _, global := range []int{1, 3} {
+		body := readDesign(t, filepath.Join(
+			runWorktree(t, dir), "changes", runSlug, change.HandoffsDir, change.NotesDir,
+			change.TaskNoteName(global),
+		))
+		assert.Contains(t, body, "The worker wrote no notes.")
+		assert.Contains(t, body, "## Deviations")
+	}
+}
+
+func TestRunSkipsNotesForDocsNoneTasks(t *testing.T) {
+	t.Parallel()
+	dir, cfg := newRunProject(t)
+	fake := &fakeHarness{}
+
+	run, output, err := startRun(t, dir, cfg, fake, false)
+	require.NoError(t, err, output)
+	assert.Equal(t, orchestrate.Done, run.Status)
+
+	notes := filepath.Join(runWorktree(t, dir), "changes", runSlug, change.HandoffsDir, change.NotesDir)
+	for _, global := range []int{1, 3} {
+		assert.FileExists(t, filepath.Join(notes, change.TaskNoteName(global)))
+	}
+	for _, global := range []int{2, 4} {
+		assert.NoFileExists(t, filepath.Join(notes, change.TaskNoteName(global)),
+			"Docs: none task %d gets no worker turn and no note", global)
+	}
 }
 
 // runLogNames lists the files in a run's folder.
@@ -1535,6 +1705,13 @@ func TestRunPhaseCadenceIssueFixRound(t *testing.T) {
 	require.Len(t, fixes, 1, "one phase fix turn")
 	assert.Contains(t, fixes[0].Prompt, "the phase leaves a gap")
 	assert.Contains(t, fixes[0].Prompt, "First task", "the fix prompt carries the phase task list")
+	assert.Contains(t, fixes[0].Prompt, "phase-1-fix.md", "the fix turn writes its own note")
+
+	fixNote := readDesign(t, filepath.Join(
+		runWorktree(t, dir), "changes", runSlug, change.HandoffsDir, change.NotesDir,
+		change.PhaseFixNoteName(1),
+	))
+	assert.Contains(t, fixNote, "## Done")
 
 	require.Len(t, run.Checkpoints, 5, "four task checkpoints plus the phase fix")
 	fix := run.Checkpoints[2]

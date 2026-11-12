@@ -223,6 +223,50 @@ func TestFinalReviewerPromptCarriesVerifySummary(t *testing.T) {
 	assert.Contains(t, skipped, "No final verify commands are configured for this project.")
 }
 
+func TestRenderNotePrompts(t *testing.T) {
+	t.Parallel()
+	note := renderNoteFix(noteFixPrompt{
+		Global:   3,
+		Task:     taskOne(),
+		NotePath: "changes/rate-limit-api/handoffs/notes/task-3.md",
+	})
+	assert.Contains(t, note, "# Write the task note for task 3: First task")
+	assert.Contains(t, note, "changes/rate-limit-api/handoffs/notes/task-3.md")
+	assert.Contains(t, note, "- Done: what landed")
+	assert.Contains(t, note, "- Next-phase notes")
+	assert.Contains(t, note, "Do not change the code")
+
+	worker := renderWorker(workerPrompt{
+		Slug:       "rate-limit-api",
+		Phase:      phaseOne(),
+		Task:       taskOne(),
+		TaskIndex:  1,
+		Global:     1,
+		NotePath:   "changes/rate-limit-api/handoffs/notes/task-1.md",
+		DesignPath: "changes/rate-limit-api/design.md",
+	})
+	assert.NotContains(t, worker, "Do not write the phase handoff")
+	assert.Contains(t, worker, "## Task notes")
+
+	phaseFix := renderPhaseFix(phaseFixPrompt{
+		Slug:       "rate-limit-api",
+		Phase:      phaseOne(),
+		NotePath:   "changes/rate-limit-api/handoffs/notes/phase-1-fix.md",
+		DesignPath: "changes/rate-limit-api/design.md",
+	})
+	assert.Contains(t, phaseFix, "## Phase fix note")
+	assert.Contains(t, phaseFix, "phase-1-fix.md")
+	assert.Contains(t, phaseFix, "Describe the final state of phase 1")
+
+	handoff := renderHandoff(handoffPrompt{
+		Slug:        "rate-limit-api",
+		Phase:       phaseOne(),
+		HandoffPath: "changes/rate-limit-api/handoffs/phase-1.md",
+		DesignPath:  "changes/rate-limit-api/design.md",
+	})
+	assert.NotContains(t, handoff, "approach or risks")
+}
+
 func TestChecksSectionIsUsedByEveryWorkerPrompt(t *testing.T) {
 	t.Parallel()
 	checks := checksSection(nil, []config.CheckConfig{

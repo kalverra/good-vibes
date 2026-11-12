@@ -187,14 +187,21 @@ A run works one task at a time:
 1. It re-reads `design.md` and matches the current task by text. If the text changed, the run stops.
 2. The worker implements the task. The first turn of its conversation carries the task context, the design without its
    `## TODO`, and the forward-looking sections of the latest handoff; fix rounds omit those documents and point at
-   `design.md` on disk. The prompt marks later open tasks as off-limits so the worker does not implement them early. See
+   `design.md` on disk. The prompt marks later open tasks as off-limits so the worker does not implement them early. It
+   also asks for the task note at `changes/<slug>/handoffs/notes/task-<n>.md`, with `Done`, `Deviations`, `Open
+   issues`, and `Next-phase notes`, written last and rewritten on a fix round. The task turn may correct the design's
+   approach or risks in place; no turn may reword a task. See
    [worker sessions and prompt context](#worker-sessions-and-prompt-context).
-3. The binary un-ticks boxes the worker ticked and moves back a branch the worker committed to.
-4. It runs the `implement.verify` gate: deterministic `fix` commands first, then every configured check that a changed
+3. It checks the task note after every worker turn for that task. A missing note or an empty `Done` gets one short
+   note-fix turn in the live session, saved as `NoteAsked` on the run. That turn sits outside `max_rounds` and
+   `implement.verify.max_fails`: a forgotten note is not a broken tree. If the note is still missing, the binary writes
+   a placeholder with the task text, reports a warning, and continues. The run never stops for a note.
+4. The binary un-ticks boxes the worker ticked and moves back a branch the worker committed to.
+5. It runs the `implement.verify` gate: deterministic `fix` commands first, then every configured check that a changed
    file applies to. The gate reports every failing check, not just the first. A failure goes back to the worker as
    feedback with the command and the tail of each failing check, and counts against `implement.verify.max_fails`, not
    against `max_rounds`.
-5. Review runs according to the phase's review cadence. With `task`, reviewers evaluate the task now, against the diff
+6. Review runs according to the phase's review cadence. With `task`, reviewers evaluate the task now, against the diff
    since the last checkpoint. With `phase`, the binary approves the task after verify and reviewers check the whole
    phase once, after the last task and before the handoff. With `change` (the default), the task is approved with no
    reviewer turn and the whole change is reviewed once after the last phase. Reviewers see the design and a one-line
@@ -204,7 +211,7 @@ A run works one task at a time:
    verdict file is written. The binary copies the verdict to `.good-vibes/runs/<id>/` in the project. Every finding
    under `## Bad` is mandatory and sends the work back; an approved review has no `## Bad` section. See
    [review verdicts](#review-verdicts).
-6. When the task is approved, the binary ticks the box and writes a checkpoint.
+7. When the task is approved, the binary ticks the box and writes a checkpoint.
 
 The binary records every configured check as a row on the run while the gate runs. A serial gate fills them in one at a
 time; a parallel gate shows several running at once. A check that runs moves from `queued` to `running` with its start
@@ -240,8 +247,9 @@ Every cadence runs the gate after every worker turn. The gate runs its `fix` com
 check does not stop the others, so one run lists every problem. A check with no `paths` always runs; a skipped check
 shows as `–` in the check line and is named in the reviewer summary. Under `task`, any `## Bad` finding sends the task
 back for another round. Under `phase`, an issue starts a phase fix round: the worker gets the findings and the phase
-task list, the gate runs, and reviewers check the whole phase diff again. An approved fix writes one more checkpoint on
-top of the phase's last task. Reviewer rejections count against `max_rounds` in both cadences. Gate failures have their
+task list, the gate runs, and reviewers check the whole phase diff again. The fix turn writes
+`handoffs/notes/phase-<n>-fix.md` beside the task notes. An approved fix writes one more checkpoint on top of the
+phase's last task. Reviewer rejections count against `max_rounds` in both cadences. Gate failures have their
 own budget: `implement.verify.max_fails` counts failures in a row, and three failures with the same fingerprint stop
 earlier because the worker is stuck rather than slow. A passing gate resets both the failure count and the repeat count.
 
@@ -301,8 +309,9 @@ in `implement.verify`.
 When the task's worker session is still live and the last attempt failed only the gate, the next turn is a short gate
 fix prompt. It names the task, repeats the checks section and the feedback, and stops there; the phase list and the
 documents stay out because the live conversation already holds them. A fresh session, for example after a Herdr resume,
-gets the full task prompt with the same feedback section. A failed phase review keeps the full phase fix prompt, because
-its findings and phase tasks are new work.
+gets the full task prompt with the same feedback section. A missing task note also gets a short turn in the live
+session: it names the task and the note file and asks for the four sections. A failed phase review keeps the full phase
+fix prompt, because its findings and phase tasks are new work.
 
 A headless resume continues the saved worker and reviewer sessions. A Herdr resume clears them, because the runner's
 session tokens live in the old process. Each role's next turn starts a fresh agent with full documents. A turn that was
@@ -612,10 +621,11 @@ reading handoff content. It does not have the phase's conversation, so its promp
 the run's checkpoints and the files changed since the phase began. The change folder is left out of that list. The
 worker writes `Done`, `Deviations`, `Open issues`, and `Next-phase notes`. The binary then appends `## Files touched`
 from the same file list, unless the worker wrote that section, and a run log with the profile label, checkpoints, verify
-result, rounds, and verify failures. The worker may correct the design where reality diverged. The binary then
-re-snapshots the phase's last checkpoint, so the handoff, run log, and design corrections reach the branch when the run
-is replayed. With `implement.commit = "unsigned"` or `"sign"`, the last phase's handoff also reaches the real commits
-the run writes.
+result, rounds, and verify failures. The design's approach and risks are corrected during the task turns, which also
+write the notes under `handoffs/notes/`; the phase-end turn no longer rewrites the design. The binary then
+re-snapshots the phase's last checkpoint, so the handoff, run log, notes, and design corrections reach the branch when
+the run is replayed. With `implement.commit = "unsigned"` or `"sign"`, the last phase's handoff also reaches the real
+commits the run writes.
 
 Handoff reviews are conditional. A phase review, when cadence is `phase`, runs before the handoff and checks the code.
 The handoff review then checks the written notes. With `implement.reviewer_session = "task"`, no handoff reviewer turn

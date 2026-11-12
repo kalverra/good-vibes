@@ -232,11 +232,11 @@ func TestRunSettlesChecksBeforeVerifyDone(t *testing.T) {
 	}
 }
 
-func TestRunRecordsReusedTaskChecks(t *testing.T) {
+func TestRunReusesTaskChecksOnFixRound(t *testing.T) {
 	t.Parallel()
-	// Two real tasks in one phase. The worker writes work.txt on the first
-	// turn and leaves it alone, so the second task's gate sees the same check
-	// inputs and reuses the pass the first task earned.
+	// One real task. The worker writes work.txt once, and its fix round rewrites
+	// the same note, so the second gate sees the same check inputs and reuses the
+	// pass the first gate earned.
 	design := `# Design: Rate limit the API
 
 ## Context
@@ -260,7 +260,6 @@ Limits can be too tight.
 ### Phase 1: Storage
 
 - [ ] First task
-- [ ] Second task
 - [ ] Docs: none (test)
 `
 	dir, cfg := newRunProjectWithDesign(t, design)
@@ -272,11 +271,21 @@ Limits can be too tight.
 	fake := &fakeHarness{
 		skipWorkWrite: true,
 		onWorker: func(_ *fakeHarness, req harness.Request) error {
-			if req.Step.Kind == orchestrate.StepHandoff || req.Step.Task != 1 {
+			if req.Step.Kind != orchestrate.StepTask || req.Step.Task != 1 {
 				return nil
 			}
-			return os.WriteFile(filepath.Join(req.Dir, "work.txt"), []byte("stable\n"), 0o600)
+			path := filepath.Join(req.Dir, "work.txt")
+			if _, err := os.Stat(path); err == nil {
+				return nil
+			}
+			return os.WriteFile(path, []byte("stable\n"), 0o600)
 		},
+	}
+	fake.onReviewer = func(f *fakeHarness, path string) error {
+		if f.reviewerCount() == 1 {
+			return writeVerdict(path, "changes", "- the task needs another look")
+		}
+		return nil
 	}
 
 	run, output, err := startRun(t, dir, cfg, fake, false)
@@ -285,7 +294,7 @@ Limits can be too tight.
 
 	require.Len(t, run.Checks, 1)
 	assert.Equal(t, orchestrate.CheckPassed, run.Checks[0].State)
-	assert.True(t, run.Checks[0].Reused, "the second task gate reuses the first task's pass")
+	assert.True(t, run.Checks[0].Reused, "the fix round reuses the first gate's pass")
 	assert.Equal(t, "gate", run.Checks[0].ReusedFrom)
 	assert.Positive(t, run.Checks[0].DurationMS, "a reused row keeps the original time")
 

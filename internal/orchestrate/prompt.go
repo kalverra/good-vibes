@@ -21,6 +21,8 @@ type workerPrompt struct {
 	Feedback   string
 	Checks     string
 	DesignPath string
+	// NotePath is where the worker writes this task's note.
+	NotePath string
 	// Siblings are the other phases in this phase's parallel group. Their
 	// tasks run elsewhere and are off-limits.
 	Siblings []change.Phase
@@ -65,9 +67,9 @@ func renderWorker(p workerPrompt) string {
 	b.WriteString("- Do not run `good-vibes done`, `commit`, or `sign`.\n")
 	b.WriteString("- Do not reword a task. If the design is wrong, stop and say so.\n")
 	fmt.Fprintf(&b, "- Write docs the task names under docs/.\n")
-	fmt.Fprintf(&b, "- Do not write the phase handoff; the phase end asks for it.\n")
 	fmt.Fprintf(&b, "- The design lives at %s.\n", p.DesignPath)
 
+	writeTaskNotes(&b, p.NotePath, p.DesignPath)
 	writeChecks(&b, p.Checks)
 
 	if strings.TrimSpace(p.Feedback) != "" {
@@ -79,6 +81,45 @@ func renderWorker(p workerPrompt) string {
 	writeSection(&b, "Proposal", p.Proposal)
 	writeSection(&b, "Design", p.Design)
 	writeSection(&b, "Latest handoff", p.Handoff)
+	return b.String()
+}
+
+// writeTaskNotes tells a task worker how to write the note the phase handoff
+// reads. The design-correction rule lives here, while the task is live, instead
+// of at the phase end.
+func writeTaskNotes(b *strings.Builder, notePath, designPath string) {
+	b.WriteString("\n## Task notes\n\n")
+	fmt.Fprintf(b, "Write `%s` last, after the code, with these sections:\n\n", notePath)
+	b.WriteString("- Done: what landed, in one to five bullets.\n")
+	b.WriteString("- Deviations: where the design was wrong and what you did instead. \"None.\" when nothing.\n")
+	b.WriteString("- Open issues: anything the next phase must know.\n")
+	b.WriteString("- Next-phase notes\n\n")
+	b.WriteString("Rewrite the note on a fix round so it describes the final state. ")
+	fmt.Fprintf(b, "If the approach or risks in `%s` are now wrong, correct those sections in place; ", designPath)
+	b.WriteString("never reword a task.\n")
+}
+
+// writePhaseFixNote tells a phase fix worker where its note goes. The phase
+// handoff reads it beside the task notes.
+func writePhaseFixNote(b *strings.Builder, phase int, notePath string) {
+	b.WriteString("\n## Phase fix note\n\n")
+	fmt.Fprintf(b, "Write `%s` last, after the fix, with these sections:\n\n", notePath)
+	b.WriteString("- Done: what the fix changed, in one to five bullets.\n")
+	b.WriteString("- Deviations: where the design was wrong and what you did instead. \"None.\" when nothing.\n")
+	b.WriteString("- Open issues: anything the next phase must know.\n")
+	b.WriteString("- Next-phase notes\n\n")
+	fmt.Fprintf(b, "Describe the final state of phase %d.\n", phase)
+}
+
+// renderPlaceholderNote is the note the binary writes when a worker never
+// writes one. It keeps the handoff shape and names the missing notes.
+func renderPlaceholderNote(global int, task change.Task) string {
+	var b strings.Builder
+	fmt.Fprintf(&b, "# Task %d: %s\n\n", global, task.Text)
+	b.WriteString("## Done\n\nThe worker wrote no notes.\n\n")
+	b.WriteString("## Deviations\n\nNone.\n\n")
+	b.WriteString("## Open issues\n\nNone.\n\n")
+	b.WriteString("## Next-phase notes\n\nNone.\n")
 	return b.String()
 }
 
@@ -202,6 +243,7 @@ type gateFixPrompt struct {
 	Feedback   string
 	Checks     string
 	DesignPath string
+	NotePath   string
 	Siblings   []change.Phase
 }
 
@@ -223,6 +265,7 @@ func renderGateFix(p gateFixPrompt) string {
 	b.WriteString("- Do not commit, tag, or push. The binary records checkpoints and real commits.\n")
 	b.WriteString("- Do not run `good-vibes done`, `commit`, or `sign`.\n")
 	b.WriteString("- Write docs the task names under docs/.\n")
+	fmt.Fprintf(&b, "- Update `%s` if the fix changed what landed.\n", p.NotePath)
 	fmt.Fprintf(&b, "- The design lives at %s.\n", p.DesignPath)
 
 	writeChecks(&b, p.Checks)
@@ -232,6 +275,29 @@ func renderGateFix(p gateFixPrompt) string {
 		b.WriteString(strings.TrimSpace(p.Feedback))
 		b.WriteString("\n")
 	}
+	return b.String()
+}
+
+// noteFixPrompt is the short prompt for a worker whose task note is missing.
+// It runs in the live task session, so it names only the task and the file.
+type noteFixPrompt struct {
+	Global   int
+	Task     change.Task
+	NotePath string
+}
+
+// renderNoteFix asks a live worker to write the note its task turn skipped.
+func renderNoteFix(p noteFixPrompt) string {
+	var b strings.Builder
+	fmt.Fprintf(&b, "# Write the task note for task %d: %s\n\n", p.Global, p.Task.Text)
+	b.WriteString("The code turn ended, but the binary found no task note at:\n\n")
+	fmt.Fprintf(&b, "`%s`\n\n", p.NotePath)
+	b.WriteString("Write it now, describing the final state of the work. Use exactly these sections:\n\n")
+	b.WriteString("- Done: what landed, in one to five bullets. This section is required.\n")
+	b.WriteString("- Deviations: where the design was wrong and what you did instead. \"None.\" when nothing.\n")
+	b.WriteString("- Open issues: anything the next phase must know.\n")
+	b.WriteString("- Next-phase notes\n\n")
+	b.WriteString("Do not change the code or the design in this turn.\n")
 	return b.String()
 }
 
@@ -263,6 +329,7 @@ type phaseFixPrompt struct {
 	Feedback   string
 	Checks     string
 	DesignPath string
+	NotePath   string
 	Siblings   []change.Phase
 }
 
@@ -296,6 +363,7 @@ func renderPhaseFix(p phaseFixPrompt) string {
 	fmt.Fprintf(&b, "- Do not write the phase handoff; the phase end asks for it.\n")
 	fmt.Fprintf(&b, "- The design lives at %s.\n", p.DesignPath)
 
+	writePhaseFixNote(&b, p.Phase.Number, p.NotePath)
 	writeChecks(&b, p.Checks)
 
 	if strings.TrimSpace(p.Feedback) != "" {
@@ -465,14 +533,8 @@ func renderHandoff(p handoffPrompt) string {
 	b.WriteString("   - Open issues: anything the next phase must know\n")
 	b.WriteString("   - Next-phase notes\n")
 	b.WriteString("   The binary adds Files touched and the run log; leave them out.\n")
-	fmt.Fprintf(
-		&b,
-		"2. If the approach or risks in %s are now wrong, update those sections. "+
-			"Do not reword tasks or tick boxes.\n",
-		p.DesignPath,
-	)
-	b.WriteString("3. Do not commit, tag, push, or run `good-vibes done`.\n")
-	b.WriteString("4. Leave the worktree green.\n")
+	b.WriteString("2. Do not commit, tag, push, or run `good-vibes done`.\n")
+	b.WriteString("3. Leave the worktree green.\n")
 
 	writeChecks(&b, p.Checks)
 	writeThisPhase(&b, p.Tasks, p.Files)

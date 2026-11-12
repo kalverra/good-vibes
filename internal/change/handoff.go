@@ -28,6 +28,33 @@ type Handoff struct {
 // handoffFile matches the names the implement flow writes.
 var handoffFile = regexp.MustCompile(`^phase-(\d+)\.md$`)
 
+// TaskNoteName is the note file name for a run-wide task number.
+func TaskNoteName(global int) string {
+	return fmt.Sprintf("task-%d.md", global)
+}
+
+// PhaseFixNoteName is the note file name for a phase review fix round.
+func PhaseFixNoteName(phase int) string {
+	return fmt.Sprintf("phase-%d-fix.md", phase)
+}
+
+// CheckTaskNote reports whether a task note has the one section the phase
+// handoff needs. An empty body means the worker never wrote the file. The
+// section names match ForwardHandoff, so the note can be cut the same way.
+func CheckTaskNote(body string) error {
+	if strings.TrimSpace(body) == "" {
+		return errors.New("the note is missing")
+	}
+	done, ok := markdown.SectionBody(body, "Done")
+	if !ok {
+		return errors.New("the note has no Done section")
+	}
+	if strings.TrimSpace(done) == "" {
+		return errors.New("the note has an empty Done section")
+	}
+	return nil
+}
+
 // HandoffSection returns the body of one level-two section from a handoff,
 // found by heading. The run summary copies the Done section through it. A
 // missing heading reports false, and an empty section reports an empty body.

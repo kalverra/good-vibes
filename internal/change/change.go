@@ -19,6 +19,9 @@ const (
 	ProposalFile = "proposal.md"
 	DesignFile   = "design.md"
 	HandoffsDir  = "handoffs"
+	// NotesDir is the folder inside HandoffsDir where task and phase-fix notes
+	// live. LatestHandoff ignores it.
+	NotesDir = "notes"
 	// SummaryFile is the run summary the binary writes into a change folder
 	// when an orchestrated run ends.
 	SummaryFile = "summary.md"
@@ -143,6 +146,11 @@ func (c *Change) DesignPath() string {
 // HandoffsDir is where phase handoffs are written.
 func (c *Change) HandoffsDir() string {
 	return filepath.Join(c.Dir, HandoffsDir)
+}
+
+// NotesDir is where task and phase-fix notes are written.
+func (c *Change) NotesDir() string {
+	return filepath.Join(c.HandoffsDir(), NotesDir)
 }
 
 // SummaryPath is the run summary file for this change. A change that has not

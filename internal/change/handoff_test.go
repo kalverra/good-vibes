@@ -84,6 +84,59 @@ func TestTrimDesignDropsTodo(t *testing.T) {
 	assert.Equal(t, "# Design\n", change.TrimDesign("# Design\n"))
 }
 
+func TestLatestHandoffIgnoresNotesFolder(t *testing.T) {
+	t.Parallel()
+	store := change.NewStore(t.TempDir())
+	c, err := store.Create("rate-limit-api", []byte(proposalText))
+	require.NoError(t, err)
+	assert.Equal(t, filepath.Join(c.HandoffsDir(), "notes"), c.NotesDir())
+
+	writeHandoff(t, c, filepath.Join(change.NotesDir, "task-1.md"), "# Task 1\n\n## Done\n\nNotes.\n")
+	handoff, err := c.LatestHandoff()
+	require.NoError(t, err)
+	assert.Nil(t, handoff, "a task note is not a phase handoff")
+
+	writeHandoff(t, c, "phase-1.md", "first")
+	handoff, err = c.LatestHandoff()
+	require.NoError(t, err)
+	require.NotNil(t, handoff)
+	assert.Equal(t, "first", handoff.Body)
+}
+
+func TestCheckTaskNoteRequiresDone(t *testing.T) {
+	t.Parallel()
+	tests := []struct {
+		name string
+		body string
+		want string
+	}{
+		{name: "missing file", body: "", want: "missing"},
+		{name: "blank file", body: "  \n", want: "missing"},
+		{name: "no done", body: "# Task 1\n\n## Deviations\n\nNone.\n", want: "no Done section"},
+		{name: "empty done", body: "# Task 1\n\n## Done\n\n## Deviations\n\nNone.\n", want: "empty Done"},
+		{name: "none counts", body: "# Task 1\n\n## Done\n\nNone.\n", want: ""},
+		{name: "content", body: "# Task 1\n\n## Done\n\n- Added the store.\n", want: ""},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+			err := change.CheckTaskNote(tt.body)
+			if tt.want == "" {
+				assert.NoError(t, err)
+				return
+			}
+			require.Error(t, err)
+			assert.Contains(t, err.Error(), tt.want)
+		})
+	}
+}
+
+func TestNoteNames(t *testing.T) {
+	t.Parallel()
+	assert.Equal(t, "task-12.md", change.TaskNoteName(12))
+	assert.Equal(t, "phase-3-fix.md", change.PhaseFixNoteName(3))
+}
+
 // writeHandoff writes one file into the change's handoff folder.
 func writeHandoff(t *testing.T, c *change.Change, name, body string) {
 	t.Helper()

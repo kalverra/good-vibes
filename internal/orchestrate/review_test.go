@@ -339,6 +339,7 @@ func TestRenderWorkerAndReviewer(t *testing.T) {
 			false,
 		),
 		DesignPath: "changes/rate-limit-api/design.md",
+		NotePath:   "changes/rate-limit-api/handoffs/notes/task-1.md",
 	})
 	assert.Contains(t, worker, "# Task 1: First task")
 	assert.Contains(t, worker, "Do not tick checkboxes")
@@ -346,6 +347,10 @@ func TestRenderWorkerAndReviewer(t *testing.T) {
 	assert.Contains(t, worker, "- test: `go test ./...` (quick: `go test ./internal/tui/`)")
 	assert.Contains(t, worker, "It runs `golangci-lint fmt` first")
 	assert.Contains(t, worker, "changes/rate-limit-api/design.md")
+	assert.Contains(t, worker, "## Task notes")
+	assert.Contains(t, worker, "changes/rate-limit-api/handoffs/notes/task-1.md")
+	assert.Contains(t, worker, "Rewrite the note on a fix round")
+	assert.Contains(t, worker, "never reword a task")
 	assert.Contains(t, worker, "Traffic spikes.")
 	assert.Contains(t, worker, "phase notes")
 	assert.NotContains(t, worker, "Run only the package tests you touch")
