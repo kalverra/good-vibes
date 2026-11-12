@@ -94,9 +94,13 @@ type Request struct {
 	// ResumePending reports that Role's last turn was still running when the run
 	// stopped. A hosting runner waits for that turn instead of sending Prompt again.
 	ResumePending bool
-	Stdin         io.Reader
-	Stdout        io.Writer
-	Stderr        io.Writer
+	// Hosted reports that an orchestrated runner hosts the session and waits on
+	// its turn end. A person opening a session is not hosted, so Start keeps the
+	// tools they may want to schedule or monitor with.
+	Hosted bool
+	Stdin  io.Reader
+	Stdout io.Writer
+	Stderr io.Writer
 }
 
 // Result is how a session ended. ExitCode is zero for a clean exit. Session is

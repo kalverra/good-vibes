@@ -348,6 +348,7 @@ func TestStartCommands(t *testing.T) {
 			lookup: "claude",
 			req: harness.Request{
 				Mode: harness.Batch, Model: "top", Session: "old", Permissions: harness.ReadOnly,
+				Hosted: true,
 			},
 			want: harness.Command{
 				Bin: "claude",
@@ -360,7 +361,7 @@ func TestStartCommands(t *testing.T) {
 		{
 			name:   "claude yolo",
 			lookup: "claude",
-			req:    harness.Request{Permissions: harness.Yolo},
+			req:    harness.Request{Permissions: harness.Yolo, Hosted: true},
 			want: harness.Command{
 				Bin:  "claude",
 				Args: []string{"--dangerously-skip-permissions", "--disallowedTools", claudeDisallowed},
@@ -369,17 +370,23 @@ func TestStartCommands(t *testing.T) {
 		{
 			name:   "claude edit has no permission flag",
 			lookup: "claude",
-			req:    harness.Request{Permissions: harness.Edit},
+			req:    harness.Request{Permissions: harness.Edit, Hosted: true},
 			want:   harness.Command{Bin: "claude", Args: []string{"--disallowedTools", claudeDisallowed}},
 		},
 		{
 			name:   "claude session pin",
 			lookup: "claude",
-			req:    harness.Request{Permissions: harness.Edit, SessionPin: "session-pin"},
+			req:    harness.Request{Permissions: harness.Edit, SessionPin: "session-pin", Hosted: true},
 			want: harness.Command{
 				Bin:  "claude",
 				Args: []string{"--session-id", "session-pin", "--disallowedTools", claudeDisallowed},
 			},
+		},
+		{
+			name:   "claude human session keeps self-wake tools",
+			lookup: "claude",
+			req:    harness.Request{Permissions: harness.Edit},
+			want:   harness.Command{Bin: "claude", Args: []string{}},
 		},
 		{
 			name:   "opencode skips the model flag",

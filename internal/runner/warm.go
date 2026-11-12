@@ -75,6 +75,7 @@ func specFor(
 		SessionPin:  pin,
 		Permissions: req.Permissions,
 		Role:        req.Role,
+		Hosted:      true,
 	})
 	if err != nil {
 		return spareSpec{}, harness.Command{}, err

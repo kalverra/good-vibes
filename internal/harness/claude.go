@@ -49,15 +49,18 @@ var claudeSelfWakeTools = []string{
 
 // Start builds the command for an interactive Claude Code session without a
 // prompt. A session pin asks Claude Code to open the conversation with that id,
-// so the runner can find its log. Orchestrated roles also lose the tools that
-// could wake the agent after it records the end of its turn.
+// so the runner can find its log. An orchestrated role also loses the tools
+// that could wake the agent after it records the end of its turn; a person
+// opening a session keeps them.
 func (claudeAdapter) Start(req Request) (Command, error) {
 	req.Mode = Interactive
 	args := claudeArgs(req, "")
 	if req.SessionPin != "" {
 		args = append(args, "--session-id", req.SessionPin)
 	}
-	args = append(args, "--disallowedTools", strings.Join(claudeSelfWakeTools, ","))
+	if req.Hosted {
+		args = append(args, "--disallowedTools", strings.Join(claudeSelfWakeTools, ","))
+	}
 	return Command{Bin: "claude", Args: args}, nil
 }
 

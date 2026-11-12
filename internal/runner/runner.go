@@ -389,6 +389,7 @@ func (a *roleAdapter) ensure(ctx context.Context, req harness.Request) (agentInf
 		SessionPin:  pin,
 		Permissions: req.Permissions,
 		Role:        a.role,
+		Hosted:      true,
 	})
 	if err != nil {
 		return agentInfo{}, false, err
