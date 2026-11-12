@@ -112,8 +112,8 @@ func AssembleHandoff(phase Phase, notes []TaskNote, files []string, runLog strin
 			if noteIsDocsNone(note) {
 				continue
 			}
-			body := noteSection(note.Note, heading)
-			if body == "" || strings.EqualFold(body, "None.") {
+			body := noteForwardSection(note.Note, heading)
+			if body == "" {
 				continue
 			}
 			fmt.Fprintf(&b, "### %s\n\n%s\n\n", noteTitle(note), body)
@@ -180,7 +180,7 @@ func renderEarlierTasksBrief(entries []briefEntry) string {
 			b.WriteString("\n\n")
 		}
 		for _, heading := range forwardSections {
-			body := noteSection(entry.note.Note, heading)
+			body := noteForwardSection(entry.note.Note, heading)
 			if body == "" {
 				continue
 			}
@@ -225,6 +225,17 @@ func noteSection(body, heading string) string {
 		return ""
 	}
 	return strings.TrimSpace(section)
+}
+
+// noteForwardSection returns a forward section's body when it carries content.
+// An empty section and the worker's "None." marker both add nothing, so the
+// handoff and the fresh-task brief skip the same entries.
+func noteForwardSection(body, heading string) string {
+	section := noteSection(body, heading)
+	if strings.EqualFold(section, "None.") {
+		return ""
+	}
+	return section
 }
 
 // noteDoneTitle is a task's heading under Done. A Docs: none task keeps its

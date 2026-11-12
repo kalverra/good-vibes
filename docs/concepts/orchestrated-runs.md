@@ -190,7 +190,8 @@ A run works one task at a time:
    `design.md` on disk. The prompt marks later open tasks as off-limits so the worker does not implement them early. It
    also asks for the task note at `changes/<slug>/handoffs/notes/task-<n>.md`, with `Done`, `Deviations`, `Open
    issues`, and `Next-phase notes`, written last and rewritten on a fix round. The task turn may correct the design's
-   approach or risks in place; no turn may reword a task. See
+   approach or risks in place; no turn may reword a task. It stops only when a task is wrong or the design cannot work,
+   and stale design prose is corrected in place. See
    [worker sessions and prompt context](#worker-sessions-and-prompt-context).
 3. It checks the task note after every worker turn for that task. A missing note or an empty `Done` gets one short
    note-fix turn in the live session, saved as `NoteAsked` on the run. That turn sits outside `max_rounds` and
@@ -225,8 +226,9 @@ The gate stores each pass it earns in the run's check folder, keyed on the check
 files its `paths` match. A later gate on the same inputs reuses that pass instead of running the command. The row stays
 `passed`, with the original `duration_ms` and `reused: true`, and `reused_from` names where it came from, such as
 `gate` or `agent p2 t3`. The check line prints `test ✓ reused` in place of the time, and the reviewer summary says
-`test reused`. A failure is never stored, so a flaky failure always runs again; the final gate passes no store, so it
-always runs fresh.
+`test reused`. The binary's task notes under `handoffs/notes/` are left out of the inputs and the changed-file filter,
+because no check reads them and every task adds one. A failure is never stored, so a flaky failure always runs again;
+the final gate passes no store, so it always runs fresh.
 
 A `Docs: none (reason)` task needs no edits, so the binary approves it directly. It ticks the box and writes the task
 checkpoint without a worker, verify, or review turn. After the last phase's handoff, the optional
@@ -248,7 +250,8 @@ check does not stop the others, so one run lists every problem. A check with no 
 shows as `–` in the check line and is named in the reviewer summary. Under `task`, any `## Bad` finding sends the task
 back for another round. Under `phase`, an issue starts a phase fix round: the worker gets the findings and the phase
 task list, the gate runs, and reviewers check the whole phase diff again. The fix turn writes
-`handoffs/notes/phase-<n>-fix.md` beside the task notes. An approved fix writes one more checkpoint on top of the
+`handoffs/notes/phase-<n>-fix.md` beside the task notes. A fix turn that writes none gets a placeholder note and a
+warning, so the handoff never shows an empty fix entry. An approved fix writes one more checkpoint on top of the
 phase's last task. Reviewer rejections count against `max_rounds` in both cadences. Gate failures have their
 own budget: `implement.verify.max_fails` counts failures in a row, and three failures with the same fingerprint stop
 earlier because the worker is stuck rather than slow. A passing gate resets both the failure count and the repeat count.
@@ -627,8 +630,9 @@ other than "None."; a section with no such note reads "None.". The binary writes
 changed since the phase began, leaving the change folder out, and a run log with the profile label, checkpoints, verify
 result, rounds, and verify failures. The design's approach and risks are corrected during the task turns, so no
 phase-end turn rewrites them. Assembly is deterministic: a resume that stopped anywhere in the phase end builds the
-same file again. A resumed run from before notes existed keeps a handoff its old worker already wrote when the phase has
-no notes, adding only the sections it lacks. The binary then re-snapshots the phase's last checkpoint, so the handoff,
+same file again. A resumed run from before notes existed keeps a worker-written handoff when the phase has no notes,
+adding only the sections it lacks. The binary's own assembled file is always rebuilt, so a resume never stacks a second
+run log or reviewer check on it. The binary then re-snapshots the phase's last checkpoint, so the handoff,
 run log, notes, and design corrections reach the branch when the run is replayed. With
 `implement.commit = "unsigned"` or `"sign"`, the last phase's handoff also reaches the real commits the run writes.
 

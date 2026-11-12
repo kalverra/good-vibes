@@ -11,6 +11,8 @@ import (
 	"strings"
 
 	"github.com/bmatcuk/doublestar/v4"
+
+	"github.com/kalverra/good-vibes/internal/change"
 )
 
 // inputDigest hashes every tracked and untracked, non-ignored file whose path
@@ -59,6 +61,9 @@ func worktreeInputs(ctx context.Context, dir string) (map[string]string, error) 
 		if len(fields) < 2 {
 			continue
 		}
+		if isChangeNote(path) {
+			continue
+		}
 		files[path] = "index:" + fields[1]
 	}
 
@@ -77,13 +82,22 @@ func worktreeInputs(ctx context.Context, dir string) (map[string]string, error) 
 		// Identity is the content alone, so staging a file does not move its
 		// key. An agent runs checks before the gate stages the worktree, and
 		// the same bytes must keep the pass across that difference.
-		files[path] = fileDigest(filepath.Join(dir, filepath.FromSlash(path)))
+		if !isChangeNote(path) {
+			files[path] = fileDigest(filepath.Join(dir, filepath.FromSlash(path)))
+		}
 		// A rename or copy is followed by the original path, which is gone.
 		if strings.ContainsAny(state, "RC") {
 			i++
 		}
 	}
 	return files, nil
+}
+
+// isChangeNote reports whether path is a task or phase-fix note the binary
+// writes under a change folder. No check reads them, and every task adds one,
+// so hashing them would turn off check reuse for a check without paths.
+func isChangeNote(path string) bool {
+	return strings.Contains("/"+path, "/"+change.HandoffsDir+"/"+change.NotesDir+"/")
 }
 
 // gitOutput runs one read-only git command in the worktree and returns stdout.

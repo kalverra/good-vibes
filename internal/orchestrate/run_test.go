@@ -126,6 +126,7 @@ type fakeHarness struct {
 	skipWorkWrite     bool
 	skipNoteWrite     bool
 	skipFirstNote     bool
+	skipPhaseFixNote  bool
 	noteSkipped       map[int]bool
 	usage             *harness.Usage
 	reviewerUsage     *harness.Usage
@@ -259,7 +260,8 @@ func (f *fakeHarness) writeNote(req harness.Request) error {
 	}
 
 	f.mu.Lock()
-	skip := f.skipNoteWrite
+	skip := f.skipNoteWrite ||
+		(f.skipPhaseFixNote && req.Step.Kind == orchestrate.StepPhaseFix)
 	if !skip && f.skipFirstNote && req.Step.Kind == orchestrate.StepTask {
 		if f.noteSkipped == nil {
 			f.noteSkipped = make(map[int]bool)
@@ -1817,6 +1819,37 @@ func TestRunPhaseCadenceIssueFixRound(t *testing.T) {
 		"the phase fix verify keeps its own log")
 }
 
+func TestRunWritesPlaceholderForMissingPhaseFixNote(t *testing.T) {
+	t.Parallel()
+	dir, cfg := newRunProject(t)
+	cfg.Implement.ReviewCadence = "phase"
+	fake := &fakeHarness{skipPhaseFixNote: true}
+	fake.onReviewer = func(f *fakeHarness, path string) error {
+		if f.reviewerCount() == 1 {
+			return writeVerdict(path, "changes", "- the phase leaves a gap")
+		}
+		return nil
+	}
+
+	run, output, err := startRun(t, dir, cfg, fake, false)
+	require.NoError(t, err, output)
+	assert.Equal(t, orchestrate.Done, run.Status)
+	assert.Contains(t, output,
+		"warning: phase 1 review fix wrote no notes; writing a placeholder")
+
+	fixNote := readDesign(t, filepath.Join(
+		runWorktree(t, dir), "changes", runSlug, change.HandoffsDir, change.NotesDir,
+		change.PhaseFixNoteName(1),
+	))
+	assert.Contains(t, fixNote, change.PlaceholderNoteDone)
+
+	handoff := readDesign(t, filepath.Join(
+		runWorktree(t, dir), "changes", runSlug, change.HandoffsDir, "phase-1.md",
+	))
+	assert.Contains(t, handoff, "### Phase review fix")
+	assert.Contains(t, handoff, change.PlaceholderNoteDone, "the placeholder fills the fix entry")
+}
+
 func TestRunPhaseReviewStopsAtMaxRoundsAndResumesAtFix(t *testing.T) {
 	t.Parallel()
 	dir, cfg := newRunProject(t)
@@ -2330,6 +2363,63 @@ func TestRunResumeKeepsOldHandoff(t *testing.T) {
 	assert.Contains(t, handoff, "Build on the work.")
 	assert.Contains(t, handoff, "## Files touched", "the binary adds the section the old handoff lacks")
 	assert.Contains(t, handoff, "## Run log")
+}
+
+// TestRunResumeRebuildsAllDocsNoneHandoff checks that a phase with only
+// Docs: none tasks rebuilds the binary's assembled handoff on resume instead of
+// keeping it, so the run log and reviewer check are not appended twice.
+func TestRunResumeRebuildsAllDocsNoneHandoff(t *testing.T) {
+	t.Parallel()
+	design := `# Design: Rate limit the API
+
+## Context
+
+Traffic is uneven.
+
+## Approach
+
+Count per key.
+
+## Verification
+
+Integration test with Redis.
+
+## Risks
+
+Limits can be too tight.
+
+## TODO
+
+### Phase 1: Docs only
+
+- [ ] Docs: none (test)
+- [ ] Docs: none (other)
+`
+	dir, cfg := newRunProjectWithDesign(t, design)
+	cfg.Implement.ReviewerSession = "phase"
+	fake := &fakeHarness{}
+	run, output, err := startRun(t, dir, cfg, fake, false)
+	require.NoError(t, err, output)
+	require.Equal(t, orchestrate.Done, run.Status)
+
+	handoffPath := filepath.Join(runWorktree(t, dir), "changes", runSlug, change.HandoffsDir, "phase-1.md")
+	handoff := readDesign(t, handoffPath)
+	require.Equal(t, 1, strings.Count(handoff, "## Run log"), handoff)
+	require.Equal(t, 1, strings.Count(handoff, "## Reviewer check"), handoff)
+
+	rewindToPhaseEnd(t, dir, run.ID, 1, 3, "")
+
+	resumedFake := &fakeHarness{}
+	resumed, resumedOutput, err := resumeRun(t, dir, cfg, resumedFake, run.ID)
+	require.NoError(t, err, resumedOutput)
+	assert.Equal(t, orchestrate.Done, resumed.Status)
+	assert.Zero(t, resumedFake.workerCount(), "the handoff runs no worker turn")
+
+	rebuilt := readDesign(t, handoffPath)
+	assert.Contains(t, rebuilt, "### Task 1: Docs: none (test)", "the assembled file is rebuilt")
+	assert.Contains(t, rebuilt, "No worker turn.")
+	assert.Equal(t, 1, strings.Count(rebuilt, "## Run log"), "the run log is not stacked")
+	assert.Equal(t, 1, strings.Count(rebuilt, "## Reviewer check"), "the reviewer check is not stacked")
 }
 
 // rewindToPhaseEnd saves a finished run as stopped just past its last task, so

@@ -247,6 +247,8 @@ func TestRenderNotePrompts(t *testing.T) {
 	})
 	assert.NotContains(t, worker, "Do not write the phase handoff")
 	assert.Contains(t, worker, "## Task notes")
+	assert.Contains(t, worker, "Stop and say so only when a task is wrong or the design cannot work")
+	assert.Contains(t, worker, "correct it as the Task notes section says")
 
 	phaseFix := renderPhaseFix(phaseFixPrompt{
 		Slug:       "rate-limit-api",
@@ -254,6 +256,7 @@ func TestRenderNotePrompts(t *testing.T) {
 		NotePath:   "changes/rate-limit-api/handoffs/notes/phase-1-fix.md",
 		DesignPath: "changes/rate-limit-api/design.md",
 	})
+	assert.NotContains(t, phaseFix, "Do not write the phase handoff")
 	assert.Contains(t, phaseFix, "## Phase fix note")
 	assert.Contains(t, phaseFix, "phase-1-fix.md")
 	assert.Contains(t, phaseFix, "Describe the final state of phase 1")

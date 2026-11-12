@@ -68,7 +68,8 @@ func renderWorker(p workerPrompt) string {
 	b.WriteString("- Do not tick checkboxes in the design. The binary owns them and resets any you touch.\n")
 	b.WriteString("- Do not commit, tag, or push. The binary records checkpoints and real commits.\n")
 	b.WriteString("- Do not run `good-vibes done`, `commit`, or `sign`.\n")
-	b.WriteString("- Do not reword a task. If the design is wrong, stop and say so.\n")
+	b.WriteString("- Do not reword a task. Stop and say so only when a task is wrong or the design cannot work. ")
+	b.WriteString("For design prose that is out of date, correct it as the Task notes section says.\n")
 	fmt.Fprintf(&b, "- Write docs the task names under docs/.\n")
 	fmt.Fprintf(&b, "- The design lives at %s.\n", p.DesignPath)
 
@@ -130,8 +131,19 @@ func writeEarlierTasks(b *strings.Builder, brief string) {
 // renderPlaceholderNote is the note the binary writes when a worker never
 // writes one. It keeps the handoff shape and names the missing notes.
 func renderPlaceholderNote(global int, task change.Task) string {
+	return renderPlaceholder(fmt.Sprintf("Task %d: %s", global, task.Text))
+}
+
+// renderPhaseFixPlaceholder is the placeholder for a phase review fix whose
+// worker wrote no note.
+func renderPhaseFixPlaceholder(phase int) string {
+	return renderPlaceholder(fmt.Sprintf("Phase %d review fix", phase))
+}
+
+// renderPlaceholder writes an empty note with the handoff's sections.
+func renderPlaceholder(title string) string {
 	var b strings.Builder
-	fmt.Fprintf(&b, "# Task %d: %s\n\n", global, task.Text)
+	fmt.Fprintf(&b, "# %s\n\n", title)
 	fmt.Fprintf(&b, "## Done\n\n%s\n\n", change.PlaceholderNoteDone)
 	b.WriteString("## Deviations\n\nNone.\n\n")
 	b.WriteString("## Open issues\n\nNone.\n\n")
@@ -376,7 +388,6 @@ func renderPhaseFix(p phaseFixPrompt) string {
 	b.WriteString("- Do not commit, tag, or push. The binary records checkpoints and real commits.\n")
 	b.WriteString("- Do not run `good-vibes done`, `commit`, or `sign`.\n")
 	fmt.Fprintf(&b, "- Write docs the task names under docs/.\n")
-	fmt.Fprintf(&b, "- Do not write the phase handoff; the phase end asks for it.\n")
 	fmt.Fprintf(&b, "- The design lives at %s.\n", p.DesignPath)
 
 	writePhaseFixNote(&b, p.Phase.Number, p.NotePath)

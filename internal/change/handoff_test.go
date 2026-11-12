@@ -252,6 +252,8 @@ func TestEarlierTasksBriefSkipsDocsNoneAndPlaceholders(t *testing.T) {
 	assert.Contains(t, got, "Used a map.")
 	assert.Contains(t, got, "#### Next-phase notes")
 	assert.Contains(t, got, "Wire the API.")
+	assert.NotContains(t, got, "#### Open issues", "a None. section adds no entry to the brief")
+	assert.NotContains(t, got, "None.", "the brief agrees with the handoff about empty sections")
 	assert.NotContains(t, got, "Docs: none", "Docs: none tasks have no worker turn to brief")
 	assert.NotContains(t, got, "Skipped note", "placeholder notes carry no decisions")
 	assert.NotContains(t, got, change.PlaceholderNoteDone)

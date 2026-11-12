@@ -232,6 +232,70 @@ func TestRunSettlesChecksBeforeVerifyDone(t *testing.T) {
 	}
 }
 
+func TestRunRecordsReusedTaskChecks(t *testing.T) {
+	t.Parallel()
+	// Two real tasks in one phase. The worker writes work.txt on the first
+	// turn and leaves it alone, so the second task's gate sees the same check
+	// inputs and reuses the pass the first task earned.
+	design := `# Design: Rate limit the API
+
+## Context
+
+Traffic is uneven.
+
+## Approach
+
+Count per key.
+
+## Verification
+
+Integration test with Redis.
+
+## Risks
+
+Limits can be too tight.
+
+## TODO
+
+### Phase 1: Storage
+
+- [ ] First task
+- [ ] Second task
+- [ ] Docs: none (test)
+`
+	dir, cfg := newRunProjectWithDesign(t, design)
+	cfg.Implement.Verify = config.VerifyConfig{MaxFails: 5, Checks: []config.CheckConfig{{
+		Name:  "stable",
+		Run:   `sleep 0.02; printf x >> .good-vibes/tmp/reuse-count.txt`,
+		Paths: []string{"work.txt"},
+	}}}
+	fake := &fakeHarness{
+		skipWorkWrite: true,
+		onWorker: func(_ *fakeHarness, req harness.Request) error {
+			if req.Step.Kind != orchestrate.StepTask || req.Step.Task != 1 {
+				return nil
+			}
+			return os.WriteFile(filepath.Join(req.Dir, "work.txt"), []byte("stable\n"), 0o600)
+		},
+	}
+
+	run, output, err := startRun(t, dir, cfg, fake, false)
+	require.NoError(t, err, output)
+	require.Equal(t, orchestrate.Done, run.Status)
+
+	require.Len(t, run.Checks, 1)
+	assert.Equal(t, orchestrate.CheckPassed, run.Checks[0].State)
+	assert.True(t, run.Checks[0].Reused, "the second task gate reuses the first task's pass")
+	assert.Equal(t, "gate", run.Checks[0].ReusedFrom)
+	assert.Positive(t, run.Checks[0].DurationMS, "a reused row keeps the original time")
+
+	worktree := filepath.Join(dir, ".good-vibes", "worktrees", runSlug)
+	runsPath := filepath.Join(worktree, ".good-vibes", "tmp", "reuse-count.txt")
+	content, err := os.ReadFile(runsPath) //nolint:gosec // test fixture path
+	require.NoError(t, err)
+	assert.Equal(t, 1, strings.Count(string(content), "x"), "the reused check did not run again")
+}
+
 func TestRunReusesTaskChecksOnFixRound(t *testing.T) {
 	t.Parallel()
 	// One real task. The worker writes work.txt once, and its fix round rewrites

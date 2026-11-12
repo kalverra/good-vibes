@@ -578,9 +578,7 @@ const (
 )
 
 // Checkpoint is one saved tree under a hidden ref. It records the phase and
-// task that produced it, so commit grouping needs no second design read. The
-// final checkpoint of a phase also carries that phase's handoff turn spend and
-// tokens, since the handoff folds into the same snapshot.
+// task that produced it, so commit grouping needs no second design read.
 type Checkpoint struct {
 	// Name is the ref suffix, for example task-3 or phase-2.
 	Name string `json:"name"`

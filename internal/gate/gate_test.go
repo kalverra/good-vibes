@@ -224,6 +224,24 @@ func TestRunNilChangedRunsEveryCheck(t *testing.T) {
 	assert.Empty(t, result.Skipped())
 }
 
+func TestRunRunsNarrowCheckWhenOnlyATaskNoteChanged(t *testing.T) {
+	t.Parallel()
+	dir := newRepo(t)
+
+	result := gate.Run(context.Background(), gate.Options{
+		Dir: dir,
+		Config: config.VerifyConfig{
+			Checks: []config.CheckConfig{
+				{Name: "docs", Run: "true", Paths: []string{"docs/**"}},
+			},
+		},
+		Changed: []string{"changes/rate-limit-api/handoffs/notes/task-1.md"},
+	})
+
+	assert.Equal(t, gate.Passed, result.Checks[0].Status,
+		"a binary-owned note is not a reason to skip a narrow check")
+}
+
 func TestRunRecordsFilesChangedByChecks(t *testing.T) {
 	t.Parallel()
 	dir := newRepo(t)
@@ -644,6 +662,13 @@ func TestRunReuseWithNoPathsCoversTheWholeTree(t *testing.T) {
 	require.NoError(t, os.WriteFile(filepath.Join(dir, "ignored", "blob"), []byte("x"), 0o600))
 	ignored := gate.Run(context.Background(), opts)
 	assert.NotNil(t, ignored.Checks[0].Reused, "an ignored file is not an input")
+	assert.Equal(t, 1, calls)
+
+	notes := filepath.Join(dir, "changes", "rate-limit-api", "handoffs", "notes")
+	require.NoError(t, os.MkdirAll(notes, 0o750))
+	require.NoError(t, os.WriteFile(filepath.Join(notes, "task-1.md"), []byte("notes\n"), 0o600))
+	noted := gate.Run(context.Background(), opts)
+	assert.NotNil(t, noted.Checks[0].Reused, "the binary's task notes are not check inputs")
 	assert.Equal(t, 1, calls)
 
 	require.NoError(t, os.WriteFile(filepath.Join(dir, "README.md"), []byte("changed\n"), 0o600))

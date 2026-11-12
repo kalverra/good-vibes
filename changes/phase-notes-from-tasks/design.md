@@ -232,12 +232,12 @@ sequenceDiagram
   the prompt asks for decisions, not a diary.
 - **Notes drift from code on fix rounds.** A worker may fix code and forget the note. The gate-fix prompt asks to
   update it, and the reviewer of a task cadence sees the note in the diff.
-- **Task notes defeat check reuse across tasks.** A note is a new untracked file in `changes/`, and a check with no
-  `paths` keys on the whole worktree, so its input digest moves after every task. That check runs again for each task
-  instead of reusing the previous pass; a check with narrow `paths` is unaffected. A fix round on the same task still
-  reuses its pass once the note stops changing.
+- **Task notes stay out of check inputs.** A note is a new untracked file in `changes/`, but the binary owns it and no
+  check reads it. The gate leaves `handoffs/notes/` out of both the input digest and the changed-file filter, so a
+  note-only change neither moves a check's key nor makes a narrow check apply. A check whose `paths` ignore the change
+  folder keeps its pass across tasks; a check whose own command reads the notes folder can still see them.
 - **Notes are not docs.** `good-vibes docs lint` walks only the configured docs root, so a badly formatted note does not
-  fail that check. A project check whose `paths` cover `**/*.md` still sees the note and may spend a round on it.
+  fail that check. A project check whose command scans `**/*.md` can still read a note when it runs for another reason.
 - **Old runs.** A resumed run from before this change gets a thinner handoff for that phase. The keep-existing rule
   covers the case where the old worker already wrote it.
 - **Views that expect a handoff agent.** The panel and dashboard no longer see a worker during the handoff. The step

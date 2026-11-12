@@ -628,6 +628,20 @@ func (l *lane) ensureTaskNote(ctx context.Context, phase change.Phase, task chan
 	return nil
 }
 
+// ensurePhaseFixNote checks the note a phase fix turn owes. A fix round gets no
+// second ask, so a missing note becomes a placeholder and a warning instead of
+// an empty Phase review fix entry in the handoff.
+func (l *lane) ensurePhaseFixNote(phase change.Phase) {
+	path := l.phaseFixNotePath(phase.Number)
+	if l.taskNoteOK(path) {
+		return
+	}
+	l.r.report("warning: phase %d review fix wrote no notes; writing a placeholder", phase.Number)
+	if err := fsx.WriteFile(path, []byte(renderPhaseFixPlaceholder(phase.Number))); err != nil {
+		l.r.report("warning: write phase %d review fix note: %v", phase.Number, err)
+	}
+}
+
 // taskNoteOK reports whether the task note at path passes CheckTaskNote.
 func (l *lane) taskNoteOK(path string) bool {
 	body, err := os.ReadFile(path) //nolint:gosec // run folder path
@@ -913,6 +927,7 @@ func (l *lane) phaseFixTurn(ctx context.Context, phase change.Phase) (bool, erro
 	}
 	l.cur().clearGateFailures()
 
+	l.ensurePhaseFixNote(phase)
 	if err := l.checkpointPhaseFix(phase); err != nil {
 		return false, err
 	}
@@ -991,11 +1006,11 @@ func (l *lane) endPhase(ctx context.Context, phase change.Phase) error {
 	notes := l.phaseNotes(phase)
 	handoff := change.AssembleHandoff(phase, notes, files, l.runLog(phase))
 	// An old run may have paid a worker for a handoff before notes existed. Keep
-	// that file and add only the sections the binary now owns.
-	if !hasNoteBody(notes) {
-		if old := readHandoffFile(handoffPath); old != "" {
-			handoff = keepExistingHandoff(old, files, l.runLog(phase))
-		}
+	// that file and add only the sections the binary now owns. The binary's own
+	// assembled file is always rebuilt, so a resume never stacks a second run
+	// log or reviewer check on it.
+	if old := readHandoffFile(handoffPath); old != "" && shouldKeepHandoff(old, notes) {
+		handoff = keepExistingHandoff(old, files, l.runLog(phase))
 	}
 	if err := fsx.WriteFile(handoffPath, []byte(handoff)); err != nil {
 		return err
@@ -1080,10 +1095,30 @@ func (l *lane) readNote(path string) string {
 	return string(body)
 }
 
-// hasNoteBody reports whether any note exists for the phase.
-func hasNoteBody(notes []change.TaskNote) bool {
+// shouldKeepHandoff reports whether an existing phase-<n>.md is an old
+// worker-written handoff rather than the binary's assembled one. A worker's
+// handoff is prose under Done; assembly gives every task its own ### Task
+// heading. A phase whose notes are missing on an old run keeps the worker's
+// file, while an all-Docs: none phase has no worker file to keep.
+func shouldKeepHandoff(body string, notes []change.TaskNote) bool {
 	for _, note := range notes {
 		if strings.TrimSpace(note.Note) != "" {
+			return false
+		}
+	}
+	done, ok := markdown.SectionBody(body, "Done")
+	if !ok {
+		return false
+	}
+	return !hasTaskHeading(done)
+}
+
+// hasTaskHeading reports whether a section body has a level-three Task
+// heading, which only the assembled handoff writes under Done.
+func hasTaskHeading(body string) bool {
+	for line := range strings.SplitSeq(body, "\n") {
+		level, text, ok := markdown.ParseHeading(line)
+		if ok && level == 3 && strings.HasPrefix(text, "Task ") {
 			return true
 		}
 	}

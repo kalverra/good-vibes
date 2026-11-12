@@ -290,14 +290,22 @@ func skipCheck(check config.CheckConfig, changed []string) bool {
 	if changed == nil || len(check.Paths) == 0 {
 		return false
 	}
+	relevant := false
 	for _, path := range changed {
+		// The binary's task notes are bookkeeping no check reads, so they do
+		// not make a narrow check apply. A task that changed nothing else runs
+		// the check, which then reuses its pass.
+		if isChangeNote(path) {
+			continue
+		}
+		relevant = true
 		for _, pattern := range check.Paths {
 			if ok, err := doublestar.Match(pattern, path); err == nil && ok {
 				return false
 			}
 		}
 	}
-	return true
+	return relevant
 }
 
 // runFixStep runs the fix commands, or skips them when the store holds a fix
