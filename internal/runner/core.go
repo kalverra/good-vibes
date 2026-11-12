@@ -246,6 +246,11 @@ func (h *coreHost) startWith(
 		if info.Kind == "" {
 			info.Kind = harnessName
 		}
+		// A program can report blocked while it logs in. Give that status a
+		// moment to clear before the run stops on it.
+		if info, err = h.confirmBlocked(ctx, name, info); err != nil {
+			return agentInfo{}, err
+		}
 	}
 	return info, nil
 }

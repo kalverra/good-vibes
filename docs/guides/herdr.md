@@ -293,8 +293,8 @@ pane. Expect a few seconds of agent startup per task. A startup dialog in the ne
 dialog.
 
 Before the next fresh turn, the runner warms a spare under the role's alternate name: the same name with `-b` at the
-end, shortened together so both fit the cap, as in `rate-limit-api-worker-phase2-b`. The spare takes its own pane in
-the wall for the length of the verify, review, and checkpoint that follow, so a wall can show two agents for one role
+end, shortened together so both fit the cap, as in `rate-limit-api-worker-phase2-b`. The spare takes its own pane in the
+wall for the length of the verify, review, and checkpoint that follow, so a wall can show two agents for one role
 meantime. It carries `gv.warm=1`, and the panel joins a role only to the live agent without that label, so the spare
 never appears in an agent pill or the alert banner. The turn that adopts it clears the label and stops the old agent; a
 mismatch stops the spare and starts fresh as before. `hc ls` shows the spare with its label until either happens.
@@ -359,7 +359,9 @@ can find or focus it by that name. Run `herdr agent` or `hc --help` for the full
 
 An interactive agent may ask for permission or wait for an answer. This includes a startup dialog, such as a
 folder-trust prompt. The binary sees `blocked`, stops the run, and names the agent in the stop reason. The run reports
-`blocked`, and Herdr raises its own note or toast so you know to look.
+`blocked`, and Herdr raises its own note or toast so you know to look. A new agent that reports `blocked` gets up to 10
+seconds to clear it first, because some programs, such as Antigravity, report `blocked` while they log in. Only a status
+that holds counts as a dialog.
 
 1. Open the agent and answer it. In the desktop app, use the panel's highlighted agent pill or row, or pick it from the
    run's agents list. In the multiplexer, open its pane. A running turn finishes; a startup dialog just gets out of the

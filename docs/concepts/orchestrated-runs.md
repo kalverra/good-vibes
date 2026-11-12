@@ -188,11 +188,10 @@ A run works one task at a time:
 2. The worker implements the task. The first turn of its conversation carries the task context, the design without its
    `## TODO`, and the forward-looking sections of the latest handoff; fix rounds omit those documents and point at
    `design.md` on disk. The prompt marks later open tasks as off-limits so the worker does not implement them early. It
-   also asks for the task note at `changes/<slug>/handoffs/notes/task-<n>.md`, with `Done`, `Deviations`, `Open
-   issues`, and `Next-phase notes`, written last and rewritten on a fix round. The task turn may correct the design's
-   approach or risks in place; no turn may reword a task. It stops only when a task is wrong or the design cannot work,
-   and stale design prose is corrected in place. See
-   [worker sessions and prompt context](#worker-sessions-and-prompt-context).
+   also asks for the task note at `changes/<slug>/handoffs/notes/task-<n>.md`, with `Done`, `Deviations`, `Open issues`,
+   and `Next-phase notes`, written last and rewritten on a fix round. The task turn may correct the design's approach or
+   risks in place; no turn may reword a task. It stops only when a task is wrong or the design cannot work, and stale
+   design prose is corrected in place. See [worker sessions and prompt context](#worker-sessions-and-prompt-context).
 3. It checks the task note after every worker turn for that task. A missing note or an empty `Done` gets one short
    note-fix turn in the live session, saved as `NoteAsked` on the run. That turn sits outside `max_rounds` and
    `implement.verify.max_fails`: a forgotten note is not a broken tree. If the note is still missing, the binary writes
@@ -224,8 +223,8 @@ last phase's.
 
 The gate stores each pass it earns in the run's check folder, keyed on the check's command, pinned environment, and the
 files its `paths` match. A later gate on the same inputs reuses that pass instead of running the command. The row stays
-`passed`, with the original `duration_ms` and `reused: true`, and `reused_from` names where it came from, such as
-`gate` or `agent p2 t3`. The check line prints `test ✓ reused` in place of the time, and the reviewer summary says
+`passed`, with the original `duration_ms` and `reused: true`, and `reused_from` names where it came from, such as `gate`
+or `agent p2 t3`. The check line prints `test ✓ reused` in place of the time, and the reviewer summary says
 `test reused`. The binary's task notes under `handoffs/notes/` are left out of the inputs and the changed-file filter,
 because no check reads them and every task adds one. A failure is never stored, so a flaky failure always runs again;
 the final gate passes no store, so it always runs fresh.
@@ -251,10 +250,10 @@ shows as `–` in the check line and is named in the reviewer summary. Under `ta
 back for another round. Under `phase`, an issue starts a phase fix round: the worker gets the findings and the phase
 task list, the gate runs, and reviewers check the whole phase diff again. The fix turn writes
 `handoffs/notes/phase-<n>-fix.md` beside the task notes. A fix turn that writes none gets a placeholder note and a
-warning, so the handoff never shows an empty fix entry. An approved fix writes one more checkpoint on top of the
-phase's last task. Reviewer rejections count against `max_rounds` in both cadences. Gate failures have their
-own budget: `implement.verify.max_fails` counts failures in a row, and three failures with the same fingerprint stop
-earlier because the worker is stuck rather than slow. A passing gate resets both the failure count and the repeat count.
+warning, so the handoff never shows an empty fix entry. An approved fix writes one more checkpoint on top of the phase's
+last task. Reviewer rejections count against `max_rounds` in both cadences. Gate failures have their own budget:
+`implement.verify.max_fails` counts failures in a row, and three failures with the same fingerprint stop earlier because
+the worker is stuck rather than slow. A passing gate resets both the failure count and the repeat count.
 
 Phase and task cadences skip the reviewer turn when verify passes and the reviewed diff holds only tests and docs.
 Change cadence never skips the final review, because the whole change is what its reviewers judge. A test file is one
@@ -273,12 +272,12 @@ phase.
 
 Every fix and check command runs with one environment per lane. At run start the binary builds that profile in this
 order: the binary's `PATH`, then `TMPDIR`, `TMP`, `TEMP`, and `GOTMPDIR` pointed at `.good-vibes/tmp/` inside the lane's
-worktree, then `GIT_CEILING_DIRECTORIES` set to that folder, then any `[implement.verify] env` pins. The temp folder sits
-inside the worktree and is gitignored, so a sandbox that lets an agent edit code also lets a check write temp files. The
-git ceiling stops repository discovery from climbing out of it: a test that treats its temp dir as a clean workspace
-does not find the worktree's repository above it. An inherited ceiling is kept and the temp folder is appended. Every
-other variable is inherited from the process that runs the command, so `HOME`, credentials, `GOCACHE`, and `GOFLAGS`
-keep working. `[implement.final.verify] env` pins extra values for the final gate.
+worktree, then `GIT_CEILING_DIRECTORIES` set to that folder, then any `[implement.verify] env` pins. The temp folder
+sits inside the worktree and is gitignored, so a sandbox that lets an agent edit code also lets a check write temp
+files. The git ceiling stops repository discovery from climbing out of it: a test that treats its temp dir as a clean
+workspace does not find the worktree's repository above it. An inherited ceiling is kept and the temp folder is
+appended. Every other variable is inherited from the process that runs the command, so `HOME`, credentials, `GOCACHE`,
+and `GOFLAGS` keep working. `[implement.final.verify] env` pins extra values for the final gate.
 
 A sequential run has one profile on the run worktree. Each parallel lane builds its own for its own worktree, so two
 lanes never share a temp folder. The run saves each profile in `state.json`, and a resumed run keeps those saved values
@@ -530,11 +529,12 @@ nothing for the final gate, the last phase, or the start of a parallel group; a 
 Under task cadence it warms reviewers the same way whenever the next review begins a new reviewer conversation, and a
 fix round that reuses a live conversation warms nothing.
 
-A spare starts under the role's alternate name labeled `gv.warm=1`, which marks it as a spare rather than the role's live
-agent. The next turn that begins a new session takes the spare when its harness, model, permissions, and start command
-match, and stops the old agent in the background. A mismatch discards the spare and starts fresh as before. A spare that
-hit a startup dialog is still adopted, so the turn reports an unprompted block and the run stops as it would for a fresh
-start. Every way a run ends stops its spares, and the next start sweeps any `gv.warm=1` agent a crash left behind.
+A spare starts under the role's alternate name labeled `gv.warm=1`, which marks it as a spare rather than the role's
+live agent. The next turn that begins a new session takes the spare when its harness, model, permissions, and start
+command match, and stops the old agent in the background. A mismatch discards the spare and starts fresh as before. A
+spare that still reports `blocked` after the startup grace is still adopted, so the turn reports an unprompted block and
+the run stops as it would for a fresh start. Every way a run ends stops its spares, and the next start sweeps any
+`gv.warm=1` agent a crash left behind.
 
 `implement.ui` chooses what the terminal shows around those turns:
 
@@ -656,12 +656,12 @@ task with no note keeps its task line with an empty Done. A forward section list
 other than "None."; a section with no such note reads "None.". The binary writes `## Files touched` from the files
 changed since the phase began, leaving the change folder out, and a run log with the profile label, checkpoints, verify
 result, rounds, and verify failures. The design's approach and risks are corrected during the task turns, so no
-phase-end turn rewrites them. Assembly is deterministic: a resume that stopped anywhere in the phase end builds the
-same file again. A resumed run from before notes existed keeps a worker-written handoff when the phase has no notes,
-adding only the sections it lacks. The binary's own assembled file is always rebuilt, so a resume never stacks a second
-run log or reviewer check on it. The binary then re-snapshots the phase's last checkpoint, so the handoff,
-run log, notes, and design corrections reach the branch when the run is replayed. With
-`implement.commit = "unsigned"` or `"sign"`, the last phase's handoff also reaches the real commits the run writes.
+phase-end turn rewrites them. Assembly is deterministic: a resume that stopped anywhere in the phase end builds the same
+file again. A resumed run from before notes existed keeps a worker-written handoff when the phase has no notes, adding
+only the sections it lacks. The binary's own assembled file is always rebuilt, so a resume never stacks a second run log
+or reviewer check on it. The binary then re-snapshots the phase's last checkpoint, so the handoff, run log, notes, and
+design corrections reach the branch when the run is replayed. With `implement.commit = "unsigned"` or `"sign"`, the last
+phase's handoff also reaches the real commits the run writes.
 
 Handoff reviews are conditional. A phase review, when cadence is `phase`, runs before the handoff and checks the code.
 The handoff review then checks the assembled notes. With `implement.reviewer_session = "task"`, no handoff reviewer turn
@@ -705,8 +705,8 @@ because the session pin lives only in the process that started it.
 
 While a task is still running, the cursor carries an `in_flight` window with the same nested `usage` block. Its
 top-level `duration_ms` tracks the window's wall-clock duration since the task started, updated on each save and on
-close, so the in-flight duration and the checkpoint duration mean the same thing. Role entries keep turn time. The
-run's own cursor holds the window for a sequential run, and each lane cursor holds it for a parallel one. The window is
+close, so the in-flight duration and the checkpoint duration mean the same thing. Role entries keep turn time. The run's
+own cursor holds the window for a sequential run, and each lane cursor holds it for a parallel one. The window is
 cleared when the work checkpoints, so a live number never counts a turn twice. A run that stops mid-task keeps the
 window, so a person can see what the unfinished task already spent before resuming.
 
@@ -952,8 +952,8 @@ turn and `verify-p<phase>-review-a<attempt>.log` for a phase review fix round. A
 the phase started. For example, the first task of phase 2 (global task 3) on its first attempt writes
 `verify-p2-t3-a1.log`, and a phase 1 fix turn after one task attempt writes `verify-p1-review-a2.log`. An integration
 attempt writes `verify-integrate-<group>-a<attempt>.log`, and the final gate writes `verify-final-a<attempt>.log`. The
-log holds the fix commands' output, every check with its status, output, and duration, and any files a check changed.
-A reused pass names its source, finish time, and original duration in the heading, such as
+log holds the fix commands' output, every check with its status, output, and duration, and any files a check changed. A
+reused pass names its source, finish time, and original duration in the heading, such as
 `### test (passed, reused from gate at 19:18:03, ran 1m50s)`, then prints the stored tail of its output. Lanes use their
 own phase number, so two teams never write the same verify file. No step overwrites another step's log.
 
@@ -966,14 +966,13 @@ review cadence, the check line, checkpoints, latest review, the final gate and i
 tail of the newest transcript. The check line shows each configured check's glyph and time, with `○` queued, `●`
 running, `✓` passed, `✗` failed, and `–` skipped. A reused pass keeps `✓` and prints `reused` in place of its time. A
 running check counts up from its saved start, and a failed check also prints its name, log path, and up to eight lines
-of its output. A running lane and the final gate block get their
-own check line. Rows stay after a verify, so the last result is still there until the next one starts. A `●` row on a
-run that is not running can never finish, so `status --json` and the panel read it as `canceled` and the watch line
-draws it as `○` instead of counting up. It loads the same run view as `status` and the panel, so it follows the shared
-copy rule, counts lane ticks, and reports the same phase states. In a parallel group it adds one row per running lane
-with that lane's phase, task, and round. With no slug it follows the only unfinished run. Ctrl-C quits; `--once` prints
-one frame for a script or a quick look. The dashboard exits when the run is done and never starts, stops, or resumes
-anything.
+of its output. A running lane and the final gate block get their own check line. Rows stay after a verify, so the last
+result is still there until the next one starts. A `●` row on a run that is not running can never finish, so
+`status --json` and the panel read it as `canceled` and the watch line draws it as `○` instead of counting up. It loads
+the same run view as `status` and the panel, so it follows the shared copy rule, counts lane ticks, and reports the same
+phase states. In a parallel group it adds one row per running lane with that lane's phase, task, and round. With no slug
+it follows the only unfinished run. Ctrl-C quits; `--once` prints one frame for a script or a quick look. The dashboard
+exits when the run is done and never starts, stops, or resumes anything.
 
 Inside Herdr the run also reports its position. In the desktop app (`HC_TERMINAL_ID`), the terminal shows `working` with
 `gv <slug>` and a message naming the phase and task, `p<phase> <name> · t<task> <text> · r<round>/<max>`. It carries
@@ -995,8 +994,8 @@ its newest `review`, and each parallel lane carries its newest `review`. A role 
 `final` with the stage, reviewers, `reviewers_from`, and newest final review. The run cursor, each lane, and the final
 gate carry `checks`: one row per configured check with its name, state, duration, the last lines of a failed check's
 output, the absolute verify log, and `reused` with `reused_from` when the gate took a stored pass. Run-wide role usage
-repeats across lanes by role name, so the panel reads phase or lane roles when it needs one agent's numbers. A run
-saved before roles and in-flight windows still reports its checkpoint totals; a missing role split is simply absent.
+repeats across lanes by role name, so the panel reads phase or lane roles when it needs one agent's numbers. A run saved
+before roles and in-flight windows still reports its checkpoint totals; a missing role split is simply absent.
 
 `good-vibes implement <slug> --style orchestrated --print` resolves the roles and settings and prints them, the UI,
 rounds, and next task without creating a run.

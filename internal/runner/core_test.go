@@ -23,6 +23,10 @@ type fakeHC struct {
 	terminal    string
 	terminals   map[string]fakeHCTerminal
 	startStatus string
+	// blockedGets makes a blocked start clear itself: the first N `hc get`
+	// calls on it report blocked, then it goes idle, like a program that is
+	// still logging in.
+	blockedGets int
 	sendStatus  string
 	sendWait    *waitResult
 	waitResults []waitResult
@@ -239,6 +243,14 @@ func (f *fakeHC) getTerminal(args []string) ([]byte, []byte, error) {
 		f.getScript[name] = script[1:]
 	}
 	terminal, ok := f.terminals[name]
+	if f.blockedGets > 0 && ok && terminal.status == statusBlocked && !f.sent[name] {
+		f.blockedGets--
+		if f.blockedGets == 0 {
+			cleared := terminal
+			cleared.status = statusIdle
+			f.terminals[name] = cleared
+		}
+	}
 	if polls, killed := f.killPolls[name]; ok && killed {
 		// A killed program takes killDelay polls to exit.
 		if polls <= 0 {
@@ -743,6 +755,58 @@ func TestCoreStartupDialogBlocks(t *testing.T) {
 	require.NoError(t, err)
 	assert.True(t, result.Blocked)
 	assert.False(t, result.Prompted, "the prompt never reached the agent")
+	assert.Empty(t, fake.callsMatching("send"))
+}
+
+func TestCoreStartupBlockThatClearsIsPrompted(t *testing.T) {
+	t.Parallel()
+	fake := newFakeHC()
+	fake.startStatus = statusBlocked
+	fake.blockedGets = 3
+	fake.readText = "agy ready"
+	runner := newCoreRunnerBuilder(t, fake, SettleOptions{
+		Quiet: 5 * time.Millisecond,
+		Poll:  time.Millisecond,
+		Processes: func(context.Context) (map[int]int, error) {
+			return map[int]int{}, nil
+		},
+	}, ReadyOptions{
+		StartQuiet:    time.Millisecond,
+		Poll:          time.Millisecond,
+		BlockedGrace:  5 * time.Second,
+		DeliveryCheck: -1,
+	}, nil)
+	adapter, err := runner.Wrap(fakeAdapter{name: "agy"}, "worker")
+	require.NoError(t, err)
+
+	result, err := adapter.Run(context.Background(), harness.Request{
+		Dir: runner.worktree, Prompt: "go",
+	})
+	require.NoError(t, err)
+	assert.False(t, result.Blocked, "a status that clears on its own is not a dialog")
+	assert.NotEmpty(t, fake.callsMatching("send"))
+}
+
+func TestCoreStartupBlockThatHoldsStillBlocks(t *testing.T) {
+	t.Parallel()
+	fake := newFakeHC()
+	fake.startStatus = statusBlocked
+	fake.readText = "trust this folder?"
+	runner := newCoreRunnerBuilder(t, fake, SettleOptions{}, ReadyOptions{
+		StartQuiet:    time.Millisecond,
+		Poll:          time.Millisecond,
+		BlockedGrace:  30 * time.Millisecond,
+		DeliveryCheck: -1,
+	}, nil)
+	adapter, err := runner.Wrap(fakeAdapter{name: "claude"}, "worker")
+	require.NoError(t, err)
+
+	result, err := adapter.Run(context.Background(), harness.Request{
+		Dir: runner.worktree, Prompt: "go",
+	})
+	require.NoError(t, err)
+	assert.True(t, result.Blocked)
+	assert.False(t, result.Prompted)
 	assert.Empty(t, fake.callsMatching("send"))
 }
 

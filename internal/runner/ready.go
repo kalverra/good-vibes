@@ -17,6 +17,10 @@ const (
 	// defaultDeliveryCheck is how long the first wait after a send runs before
 	// the runner checks that the prompt reached the agent.
 	defaultDeliveryCheck = 30 * time.Second
+	// defaultBlockedGrace is how long a new agent may report blocked before the
+	// runner believes it. A real startup dialog stays up; a program that is
+	// still logging in or loading clears on its own.
+	defaultBlockedGrace = 10 * time.Second
 	// readyLines is how much of the screen is compared between reads.
 	readyLines = 40
 )
@@ -35,6 +39,10 @@ type ReadyOptions struct {
 	// DeliveryCheck is how long the first wait after a send runs before the
 	// runner checks that the turn began.
 	DeliveryCheck time.Duration
+	// BlockedGrace is how long a new agent's blocked status must hold before
+	// it counts as a startup dialog. Turning off the start wait with a
+	// negative StartQuiet turns this off too.
+	BlockedGrace time.Duration
 }
 
 // readyConfig holds ReadyOptions with defaults applied.
@@ -43,6 +51,7 @@ type readyConfig struct {
 	startLimit    time.Duration
 	poll          time.Duration
 	deliveryCheck time.Duration
+	blockedGrace  time.Duration
 }
 
 func newReadyConfig(opts ReadyOptions) readyConfig {
@@ -51,6 +60,7 @@ func newReadyConfig(opts ReadyOptions) readyConfig {
 		startLimit:    opts.StartLimit,
 		poll:          opts.Poll,
 		deliveryCheck: opts.DeliveryCheck,
+		blockedGrace:  opts.BlockedGrace,
 	}
 	if config.startQuiet == 0 {
 		config.startQuiet = defaultStartQuiet
@@ -63,6 +73,9 @@ func newReadyConfig(opts ReadyOptions) readyConfig {
 	}
 	if config.deliveryCheck == 0 {
 		config.deliveryCheck = defaultDeliveryCheck
+	}
+	if config.blockedGrace == 0 {
+		config.blockedGrace = defaultBlockedGrace
 	}
 	return config
 }
@@ -99,4 +112,30 @@ func (h *coreHost) awaitReady(ctx context.Context, name string) error {
 			return err
 		}
 	}
+}
+
+// confirmBlocked re-reads a new agent that reports blocked. Some programs, such
+// as Antigravity, report blocked until their login finishes, and a slow token
+// refresh can hold that for seconds. The status is returned as soon as it
+// clears; one that outlasts the grace is a real dialog. A read error returns the
+// status it was given, so a failing hc still surfaces as the block.
+func (h *coreHost) confirmBlocked(ctx context.Context, name string, info agentInfo) (agentInfo, error) {
+	if info.Status != statusBlocked || h.ready.startQuiet <= 0 || h.ready.blockedGrace <= 0 {
+		return info, nil
+	}
+	deadline := time.Now().Add(h.ready.blockedGrace)
+	for time.Now().Before(deadline) {
+		if err := sleepCtx(ctx, h.ready.poll); err != nil {
+			return agentInfo{}, err
+		}
+		live, ok, err := h.get(ctx, name)
+		if err != nil || !ok {
+			return info, nil //nolint:nilerr // the caller's next call reports the real problem
+		}
+		if live.Status != statusBlocked {
+			return live, nil
+		}
+		info = live
+	}
+	return info, nil
 }
