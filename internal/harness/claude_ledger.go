@@ -9,6 +9,7 @@ import (
 	"os"
 	"path/filepath"
 	"strings"
+	"time"
 )
 
 // claudeSyntheticModel marks a message Claude Code generated without a model
@@ -56,6 +57,94 @@ func (claudeAdapter) SessionUsage(_, session string) (map[string]Usage, string, 
 		}
 	}
 	return claudeTotals(messages), session, nil
+}
+
+// TurnEnded confirms a turn from the pinned Claude Code session log. Claude Code
+// ends a turn with an assistant entry whose stop_reason is end_turn. The newest
+// conversational entry after since decides: a later tool_use or user entry means
+// the turn is still going. ok is false when the log has nothing after since.
+func (claudeAdapter) TurnEnded(_, session string, since time.Time) (bool, bool, error) {
+	if session == "" {
+		return false, false, nil
+	}
+	config := claudeConfigDir()
+	if config == "" {
+		return false, false, nil
+	}
+	paths, err := filepath.Glob(filepath.Join(config, "projects", "*", session+".jsonl"))
+	if err != nil {
+		return false, false, fmt.Errorf("find claude session log: %w", err)
+	}
+	var latest claudeTurnRecord
+	for _, path := range paths {
+		record, err := readClaudeTurnRecord(path, since)
+		if err != nil {
+			return false, false, err
+		}
+		// A session id is unique, so there is normally one log. If a copy
+		// exists, the newest entry across both logs decides.
+		if record.found && (!latest.found || !record.when.Before(latest.when)) {
+			latest = record
+		}
+	}
+	return latest.ended, latest.found, nil
+}
+
+// claudeTurnRecord is the newest conversational entry after a prompt time.
+type claudeTurnRecord struct {
+	when  time.Time
+	ended bool
+	found bool
+}
+
+// readClaudeTurnRecord reads one session log's newest conversational entry
+// after since. Sidechain entries belong to a sub-agent's conversation, and
+// bookkeeping entries such as turn_duration say nothing about the turn.
+func readClaudeTurnRecord(path string, since time.Time) (claudeTurnRecord, error) {
+	file, err := os.Open(path) //nolint:gosec // the path comes from Claude Code's store
+	if err != nil {
+		if errors.Is(err, fs.ErrNotExist) {
+			return claudeTurnRecord{}, nil
+		}
+		return claudeTurnRecord{}, fmt.Errorf("read claude session log %s: %w", path, err)
+	}
+	defer func() { _ = file.Close() }()
+
+	var latest claudeTurnRecord
+	scanner := bufio.NewScanner(file)
+	scanner.Buffer(make([]byte, 64*1024), 8*1024*1024)
+	for scanner.Scan() {
+		var entry struct {
+			Type        string `json:"type"`
+			IsSidechain bool   `json:"isSidechain"`
+			Timestamp   string `json:"timestamp"`
+			Message     struct {
+				StopReason string `json:"stop_reason"`
+			} `json:"message"`
+		}
+		if err := json.Unmarshal(scanner.Bytes(), &entry); err != nil {
+			continue
+		}
+		if entry.IsSidechain || (entry.Type != "assistant" && entry.Type != "user") {
+			continue
+		}
+		when, err := time.Parse(time.RFC3339Nano, entry.Timestamp)
+		if err != nil || !when.After(since) {
+			continue
+		}
+		if latest.found && when.Before(latest.when) {
+			continue
+		}
+		latest = claudeTurnRecord{
+			when:  when,
+			ended: entry.Type == "assistant" && entry.Message.StopReason == "end_turn",
+			found: true,
+		}
+	}
+	if err := scanner.Err(); err != nil {
+		return claudeTurnRecord{}, fmt.Errorf("read claude session log %s: %w", path, err)
+	}
+	return latest, nil
 }
 
 // claudeConfigDir is where Claude Code keeps its projects. The runner inherits

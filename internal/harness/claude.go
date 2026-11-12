@@ -3,6 +3,7 @@ package harness
 import (
 	"context"
 	"slices"
+	"strings"
 )
 
 // claudeModels is the built-in model list. Claude Code has no list command, so
@@ -34,15 +35,29 @@ func (claudeAdapter) Run(ctx context.Context, req Request) (Result, error) {
 	}, req)
 }
 
+// claudeSelfWakeTools can start a turn without a new process: a scheduled
+// wakeup, a cron job, or a monitor watching an event. An orchestrated agent
+// does not get them, so an end_turn record is final and the settle guard can
+// trust it.
+var claudeSelfWakeTools = []string{
+	"CronCreate",
+	"CronDelete",
+	"CronList",
+	"Monitor",
+	"ScheduleWakeup",
+}
+
 // Start builds the command for an interactive Claude Code session without a
 // prompt. A session pin asks Claude Code to open the conversation with that id,
-// so the runner can find its log.
+// so the runner can find its log. Orchestrated roles also lose the tools that
+// could wake the agent after it records the end of its turn.
 func (claudeAdapter) Start(req Request) (Command, error) {
 	req.Mode = Interactive
 	args := claudeArgs(req, "")
 	if req.SessionPin != "" {
 		args = append(args, "--session-id", req.SessionPin)
 	}
+	args = append(args, "--disallowedTools", strings.Join(claudeSelfWakeTools, ","))
 	return Command{Bin: "claude", Args: args}, nil
 }
 

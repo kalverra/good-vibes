@@ -511,10 +511,17 @@ and `final-worker` or `final-reviewer` at the final gate.
 
 Before the next turn, the desktop-app runner settles the turn it just took. Herdr reports the agent idle when the
 harness ends a turn, but the runner also waits out any child process the turn started and a quiet window. The window is
-2 seconds when the harness's own record confirms the turn ended and 15 seconds when it cannot. OpenCode confirms a turn
-from its newest session for the run's worktree: an `idle` message after the prompt time with `outcome: succeeded`,
-after an assistant message that finished with `stop`. A turn that wakes again, by a working status or a moved turn
-counter, is waited out and the window starts over. The multiplexer does not run this check.
+2 seconds when the harness's own record confirms the turn ended and 15 seconds when it cannot. The confirmer reads the
+record the runner already trusts for spend:
+
+| Harness | Turn-end record | Confirmation |
+|---|---|---|
+| `opencode` | the newest session for the run's worktree has an `idle` message after the prompt time with `outcome: succeeded`, after an assistant message that finished with `stop` | yes |
+| `claude` | the pinned session log's newest conversational entry after the prompt time is an assistant message with `stop_reason: end_turn`; a later `tool_use` or `user` entry means the turn is still going | yes; orchestrated starts disable the tools that can wake the agent without a new process: `CronCreate`, `CronDelete`, `CronList`, `Monitor`, and `ScheduleWakeup` |
+| `agy`, `generic` | none known | no; the 15-second window applies |
+
+A turn that wakes again, by a working status or a moved turn counter, is waited out and the window starts over. The
+multiplexer does not run this check.
 
 `implement.ui` chooses what the terminal shows around those turns:
 

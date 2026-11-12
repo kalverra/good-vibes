@@ -335,6 +335,7 @@ func TestAgyInteractiveYolo(t *testing.T) { //nolint:paralleltest // uses PATH
 
 func TestStartCommands(t *testing.T) {
 	t.Parallel()
+	const claudeDisallowed = "CronCreate,CronDelete,CronList,Monitor,ScheduleWakeup"
 	tests := []struct {
 		name   string
 		lookup string
@@ -349,8 +350,11 @@ func TestStartCommands(t *testing.T) {
 				Mode: harness.Batch, Model: "top", Session: "old", Permissions: harness.ReadOnly,
 			},
 			want: harness.Command{
-				Bin:  "claude",
-				Args: []string{"--model", "top", "--resume", "old", "--permission-mode", "plan"},
+				Bin: "claude",
+				Args: []string{
+					"--model", "top", "--resume", "old", "--permission-mode", "plan",
+					"--disallowedTools", claudeDisallowed,
+				},
 			},
 		},
 		{
@@ -359,14 +363,14 @@ func TestStartCommands(t *testing.T) {
 			req:    harness.Request{Permissions: harness.Yolo},
 			want: harness.Command{
 				Bin:  "claude",
-				Args: []string{"--dangerously-skip-permissions"},
+				Args: []string{"--dangerously-skip-permissions", "--disallowedTools", claudeDisallowed},
 			},
 		},
 		{
 			name:   "claude edit has no permission flag",
 			lookup: "claude",
 			req:    harness.Request{Permissions: harness.Edit},
-			want:   harness.Command{Bin: "claude", Args: []string{}},
+			want:   harness.Command{Bin: "claude", Args: []string{"--disallowedTools", claudeDisallowed}},
 		},
 		{
 			name:   "claude session pin",
@@ -374,7 +378,7 @@ func TestStartCommands(t *testing.T) {
 			req:    harness.Request{Permissions: harness.Edit, SessionPin: "session-pin"},
 			want: harness.Command{
 				Bin:  "claude",
-				Args: []string{"--session-id", "session-pin"},
+				Args: []string{"--session-id", "session-pin", "--disallowedTools", claudeDisallowed},
 			},
 		},
 		{

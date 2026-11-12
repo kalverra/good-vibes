@@ -98,8 +98,12 @@ Per harness:
 | Harness | Turn end record | Confirmation |
 |---|---|---|
 | opencode | newest session for the dir has an `idle` message after `since`, with `outcome: succeeded`, and its last assistant message has `finish: stop` | yes |
-| claude | the pinned session log's last entry after `since` is an assistant entry with `stop_reason: end_turn` | yes, only with self-wake tools off (see below) |
+| claude | the pinned session log's newest conversational entry after `since` is an assistant entry with `stop_reason: end_turn` | yes, only with self-wake tools off (see below) |
 | agy, generic | none known | no; 15s window |
+
+A real Claude Code log writes a `system` `turn_duration` entry and a `cost-state` entry after the assistant's
+`end_turn`. The confirmer reads only assistant and user entries, so those bookkeeping lines do not reopen the turn.
+A sidechain entry belongs to a sub-agent's conversation and is skipped too.
 
 Claude Code can wake itself without a child process (scheduled wakeups, monitors). Its start command for orchestrated
 roles adds those tools to the disallowed list, so an `end_turn` record is final. If the person prefers to keep those
@@ -255,7 +259,7 @@ agent)
       the 15s window as fallback, and register the confirmer from `roleAdapter` before each prompt. Test the guard's
       windows, wakes, processes, and blocked states with fakes, and the OpenCode confirmer against fixture exports.
       Docs: the settle paragraph in `docs/concepts/orchestrated-runs.md`.
-- [ ] Add the Claude Code confirmer from the pinned session log's `end_turn` entry, and add Claude's self-wake tools to
+- [x] Add the Claude Code confirmer from the pinned session log's `end_turn` entry, and add Claude's self-wake tools to
   the disallowed list in the orchestrated start command. Test against a fixture log captured from a real session.
   Docs: the per-harness table in `docs/concepts/orchestrated-runs.md`.
 
