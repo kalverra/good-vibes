@@ -46,6 +46,9 @@ type lane struct {
 	worker    harness.Adapter
 	reviewers []harness.Adapter
 	turns     *herdrrunner.Runner
+	// warmer starts the next fresh agent while verify and review run. It is
+	// nil for a run without Herdr agents, unless a test injects a fake.
+	warmer warmer
 	// adapterKey names the phase or final-gate naming the current adapters were
 	// built for, so a phase move rebuilds them even with the same lineup.
 	adapterKey string
@@ -69,7 +72,13 @@ type lane struct {
 
 // newRunLane builds the run's single lane on the run worktree.
 func newRunLane(r *runner, worktree *gitx.Worktree, changes *change.Store) *lane {
-	return &lane{r: r, store: &runProgress{r: r}, worktree: worktree, changes: changes}
+	return &lane{
+		r:        r,
+		store:    &runProgress{r: r},
+		worktree: worktree,
+		changes:  changes,
+		warmer:   r.opts.warmer,
+	}
 }
 
 // lane returns the run's single lane, which setup builds. Runner code calls it
@@ -528,6 +537,9 @@ func (l *lane) task(
 		); err != nil {
 			return err
 		}
+		// The turn settled, so the next fresh worker can start while verify,
+		// review, and the checkpoint run.
+		l.warmAhead(ctx, todo, phase)
 		_, afterTurn, err := l.readDesign()
 		if err != nil {
 			return err
@@ -1432,6 +1444,12 @@ func (l *lane) resolveRoles(
 				return err
 			}
 			l.turns = turns
+			// Warm-ahead runs through the same hosted runner. A test may have
+			// injected a fake, which owns the calls then.
+			if l.warmer == nil {
+				l.warmer = turns
+				l.r.registerWarmer(turns)
+			}
 			l.r.report("%s", l.reportLabel(runnerReport(l.r.opts.Environ, cfg.Implement.HerdrSplit)))
 		}
 		l.turns.SetReviewers(len(roles.Reviewers))

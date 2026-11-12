@@ -269,7 +269,7 @@ agent)
       `ensure` when harness, model, permissions, and start command match, background stop of the old agent, mismatch
       discard, a blocked spare reported as an unprompted block, and a startup sweep of leftover spares in `New`. Test
       each path with a fake `hc`.
-- [ ] Have the lane warm the next fresh worker after a settled worker turn, using the current lineup within a phase and
+- [x] Have the lane warm the next fresh worker after a settled worker turn, using the current lineup within a phase and
       the next phase's roster lineup at a phase's last task, and warm task-cadence reviewers the same way. Call `Close`
       on every way a run ends. Test with a fake warmer: warm points, fix rounds, the final gate, and stop paths. Docs:
       the runners section of `docs/concepts/orchestrated-runs.md`.

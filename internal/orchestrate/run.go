@@ -71,6 +71,9 @@ type Options struct {
 	// Stdout and Stderr receive streamed harness output. Nil discards it.
 	Stdout io.Writer
 	Stderr io.Writer
+	// warmer overrides the Herdr runner's warm-ahead calls. Nil uses the runner
+	// each lane creates. Tests inject a fake to observe warm points.
+	warmer warmer
 }
 
 // Start runs a change through the worker and reviewer loop. It returns the run
@@ -147,6 +150,10 @@ func Start(ctx context.Context, opts Options) (*Run, error) {
 	}
 
 	r := &runner{opts: opts, run: run, runs: runs, display: newDisplay(opts)}
+	r.registerWarmer(opts.warmer)
+	// A run can end at the gate, on a stop, or on a canceled context. Every
+	// path stops the spare agents it started.
+	defer r.closeWarmers()
 	stopReason := ""
 	if err := r.setup(ctx, repo, opts.Plan != nil, roles); err != nil {
 		stopReason = err.Error()
@@ -302,6 +309,10 @@ type runner struct {
 	// seq is the sequential run's lane. A parallel run creates one lane per
 	// phase at the point where the design marks a group.
 	seq *lane
+
+	// warmMu guards the warmers a finished run closes.
+	warmMu  sync.Mutex
+	warmers []warmer
 }
 
 // newDisplay returns the display for the Herdr this run sits in, or the

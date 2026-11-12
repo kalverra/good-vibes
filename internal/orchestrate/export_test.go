@@ -14,6 +14,14 @@ type WindowTestHelper struct {
 	l *lane
 }
 
+// SetWarmer injects a fake warm-ahead implementation into a run's options.
+// Production runs leave it nil so each lane's Herdr runner owns the calls.
+func SetWarmer(opts *Options, w any) {
+	if fake, ok := w.(warmer); ok {
+		opts.warmer = fake
+	}
+}
+
 // NewWindowTestHelper constructs a test helper backed by a lane with the provided clock.
 func NewWindowTestHelper(projectDir string, now func() time.Time) *WindowTestHelper {
 	if projectDir == "" {

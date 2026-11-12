@@ -141,7 +141,8 @@ func newGroupLane(
 		changes:  change.NewStore(filepath.Join(worktree.Dir, r.opts.Config.Change.Dir)),
 		// Seed the lineup the saved sessions belong to, so useRoles only
 		// clears them when the phase's planned lineup really changed.
-		roles: roles,
+		roles:  roles,
+		warmer: r.opts.warmer,
 	}
 	if err := l.useRoles(roles); err != nil {
 		return nil, err

@@ -523,6 +523,19 @@ record the runner already trusts for spend:
 A turn that wakes again, by a working status or a moved turn counter, is waited out and the window starts over. The
 multiplexer does not run this check.
 
+After a worker turn settles and was not blocked, the desktop-app runner starts the agent the next fresh session will
+use, so its start and ready overlap verify, review, and the checkpoint. Within a phase it uses the current lineup. At a
+phase's last task it uses the next sequential phase's roster lineup and that phase's agent name. The worker warm covers
+nothing for the final gate, the last phase, or the start of a parallel group; a group lane warms inside its own phase.
+Under task cadence it warms reviewers the same way whenever the next review begins a new reviewer conversation, and a
+fix round that reuses a live conversation warms nothing.
+
+A spare starts under the role's alternate name labeled `gv.warm=1`, which marks it as a spare rather than the role's live
+agent. The next turn that begins a new session takes the spare when its harness, model, permissions, and start command
+match, and stops the old agent in the background. A mismatch discards the spare and starts fresh as before. A spare that
+hit a startup dialog is still adopted, so the turn reports an unprompted block and the run stops as it would for a fresh
+start. Every way a run ends stops its spares, and the next start sweeps any `gv.warm=1` agent a crash left behind.
+
 `implement.ui` chooses what the terminal shows around those turns:
 
 - `auto` (default) shows the live dashboard on a terminal and plain output elsewhere.
