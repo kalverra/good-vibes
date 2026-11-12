@@ -488,14 +488,12 @@ func TestWindowLifecycleTable(t *testing.T) {
 
 	tests := []struct {
 		name          string
-		isHandoff     bool
 		turnDeltas    []harness.Usage
 		turnDurations []time.Duration
 		stepSeconds   []int
 	}{
 		{
-			name:      "task window grows with wall clock and checkpoints",
-			isHandoff: false,
+			name: "task window grows with wall clock and checkpoints",
 			turnDeltas: []harness.Usage{
 				{InputTokens: 50, OutputTokens: 10, CostUSD: 0.02, HasCost: true},
 				{InputTokens: 20, OutputTokens: 5, CostUSD: 0.01, HasCost: true},
@@ -505,17 +503,6 @@ func TestWindowLifecycleTable(t *testing.T) {
 				600 * time.Millisecond,
 			},
 			stepSeconds: []int{2, 5, 7},
-		},
-		{
-			name:      "handoff window grows with wall clock and checkpoints",
-			isHandoff: true,
-			turnDeltas: []harness.Usage{
-				{InputTokens: 80, OutputTokens: 15, CostUSD: 0.04, HasCost: true},
-			},
-			turnDurations: []time.Duration{
-				1200 * time.Millisecond,
-			},
-			stepSeconds: []int{3, 6},
 		},
 	}
 
@@ -529,11 +516,7 @@ func TestWindowLifecycleTable(t *testing.T) {
 			helper := orchestrate.NewWindowTestHelper(t.TempDir(), nowFunc)
 
 			// Start the window.
-			if tt.isHandoff {
-				helper.BeginHandoff()
-			} else {
-				helper.BeginTask()
-			}
+			helper.BeginTask()
 
 			// InFlight is non-nil and empty initially.
 			require.NotNil(t, helper.InFlight())

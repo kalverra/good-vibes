@@ -2,12 +2,14 @@ package change_test
 
 import (
 	"path/filepath"
+	"strings"
 	"testing"
 
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
 	"github.com/kalverra/good-vibes/internal/change"
+	"github.com/kalverra/good-vibes/internal/markdown"
 )
 
 func TestLatestHandoffMissing(t *testing.T) {
@@ -129,6 +131,81 @@ func TestCheckTaskNoteRequiresDone(t *testing.T) {
 			assert.Contains(t, err.Error(), tt.want)
 		})
 	}
+}
+
+func TestAssembleHandoffBuildsEverySection(t *testing.T) {
+	t.Parallel()
+	phase := change.Phase{Number: 2, Name: "API"}
+	notes := []change.TaskNote{
+		{
+			Global: 3,
+			Text:   "Add the store",
+			Note: "# Task 3\n\n## Done\n\n- Added the store.\n\n## Deviations\n\nUsed a map.\n\n" +
+				"## Open issues\n\nNone.\n\n## Next-phase notes\n\nWire the API.\n",
+		},
+		{Global: 4, Text: "Docs: none (test)"},
+		{
+			Text: "Phase review fix",
+			Fix:  true,
+			Note: "# Phase 2 fix\n\n## Done\n\n- Closed the gap.\n\n## Deviations\n\nNone.\n\n" +
+				"## Open issues\n\nWatch the limit.\n\n## Next-phase notes\n\nNone.\n",
+		},
+	}
+	runLog := "\n## Run log\n\n- Mode: careful\n"
+
+	got := change.AssembleHandoff(phase, notes, []string{"internal/store.go"}, runLog)
+
+	assert.Contains(t, got, "# Phase 2: API")
+	done, ok := markdown.Section(got, "Done")
+	require.True(t, ok, got)
+	assert.Contains(t, done, "### Task 3: Add the store")
+	assert.Contains(t, done, "- Added the store.")
+	assert.Contains(t, done, "### Task 4: Docs: none (test)")
+	assert.Contains(t, done, "No worker turn.")
+	assert.Contains(t, done, "### Phase review fix")
+	assert.Contains(t, done, "- Closed the gap.")
+	assert.Less(t, strings.Index(done, "Task 3"), strings.Index(done, "Task 4"),
+		"done keeps the phase's task order")
+
+	deviations, ok := markdown.SectionBody(got, "Deviations")
+	require.True(t, ok, got)
+	assert.Contains(t, deviations, "### Task 3")
+	assert.Contains(t, deviations, "Used a map.")
+	assert.NotContains(t, deviations, "None.", "a None. deviation adds no entry")
+
+	issues, ok := markdown.SectionBody(got, "Open issues")
+	require.True(t, ok, got)
+	assert.Contains(t, issues, "### Phase review fix")
+	assert.Contains(t, issues, "Watch the limit.")
+
+	next, ok := markdown.SectionBody(got, "Next-phase notes")
+	require.True(t, ok, got)
+	assert.Contains(t, next, "Wire the API.")
+
+	files, ok := markdown.SectionBody(got, "Files touched")
+	require.True(t, ok, got)
+	assert.Equal(t, "- `internal/store.go`", files)
+	assert.Contains(t, got, "## Run log")
+	assert.Contains(t, got, "- Mode: careful")
+}
+
+func TestAssembleHandoffEmptySections(t *testing.T) {
+	t.Parallel()
+	phase := change.Phase{Number: 1, Name: "Storage"}
+	notes := []change.TaskNote{{Global: 1, Text: "Old task"}}
+
+	got := change.AssembleHandoff(phase, notes, nil, "")
+
+	assert.Contains(t, got, "### Task 1: Old task")
+	for _, heading := range []string{"Deviations", "Open issues", "Next-phase notes"} {
+		body, ok := change.HandoffSection(got, heading)
+		require.True(t, ok, got)
+		assert.Equal(t, "None.", body, heading)
+	}
+	files, ok := change.HandoffSection(got, "Files touched")
+	require.True(t, ok, got)
+	assert.Equal(t, "None.", files)
+	assert.NotContains(t, got, "## Run log")
 }
 
 func TestNoteNames(t *testing.T) {

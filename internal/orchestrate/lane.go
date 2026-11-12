@@ -61,8 +61,8 @@ type lane struct {
 	// gate, which may set its own max_fails.
 	failsLimit int
 
-	// taskMu guards the active task's and handoff turn's usage, which reviewer
-	// turns update in parallel.
+	// taskMu guards the active task's usage, which reviewer turns update in
+	// parallel.
 	taskMu        sync.Mutex
 	windowStarted time.Time
 }
@@ -204,15 +204,7 @@ func (l *lane) beginTask() {
 	l.cur().InFlight = &Usage{}
 }
 
-// beginHandoff starts an in-flight usage window for the end-of-phase handoff turn.
-func (l *lane) beginHandoff() {
-	l.taskMu.Lock()
-	defer l.taskMu.Unlock()
-	l.windowStarted = l.r.opts.Now()
-	l.cur().InFlight = &Usage{}
-}
-
-// closeWindow closes the active task or handoff window, sets its duration from
+// closeWindow closes the active task window, sets its duration from
 // the start time, clears InFlight, and returns the closed usage.
 func (l *lane) closeWindow() Usage {
 	l.taskMu.Lock()
@@ -969,96 +961,59 @@ func (l *lane) shouldReviewHandoff() bool {
 	return l.r.opts.Config.Implement.ReviewerSession != "task"
 }
 
-// endPhase asks the worker for the handoff and has reviewers check it.
+// endPhase assembles the phase handoff from the phase's notes and has
+// reviewers check it. No worker turn runs at the phase end.
 func (l *lane) endPhase(ctx context.Context, phase change.Phase) error {
 	l.r.report("phase %d done: %s", phase.Number, phase.Name)
 	if err := l.reviewPhase(ctx, phase); err != nil {
 		return err
 	}
-	design, _, err := l.readDesign()
-	if err != nil {
+	l.observePhase(EventHandoffStart, phase)
+	// A run saved by an older binary may have stopped during its handoff worker
+	// turn. That turn no longer exists, so drop the marker and its open window.
+	if l.cur().Pending == "worker" {
+		l.cur().Pending = ""
+		l.clearTask()
+		if err := l.save(); err != nil {
+			return err
+		}
+	}
+	if err := l.saveStep(StepHandoff); err != nil {
 		return err
 	}
-	l.observePhase(EventHandoffStart, phase)
+
 	handoffPath := filepath.Join(l.changes.Dir(l.r.opts.Slug), change.HandoffsDir,
 		fmt.Sprintf("phase-%d.md", phase.Number))
-	// The handoff starts fresh after phase review fixes too, unless its own
-	// turn is still pending from before a resume.
-	if !l.resumePending("worker") {
-		delete(l.cur().Sessions, "worker")
-	}
-	docs := l.promptDocs("worker", design.Body, l.latestHandoff)
 	files, err := l.phaseFiles(phase)
 	if err != nil {
 		return err
 	}
-	prompt := renderHandoff(handoffPrompt{
-		Slug:        l.r.opts.Slug,
-		Phase:       phase,
-		Proposal:    docs.Proposal,
-		Design:      docs.Design,
-		Handoff:     docs.Handoff,
-		HandoffPath: handoffPath,
-		DesignPath:  design.Path,
-		Tasks:       l.phaseTasks(phase),
-		Files:       files,
-		Checks: checksSection(
-			l.r.opts.Config.Implement.Verify.Fix,
-			l.r.opts.Config.Implement.Verify.Checks,
-			false,
-		),
-	})
-	// The handoff turn runs outside task tracking, so it collects its own usage
-	// and lands on the phase's final checkpoint below.
-	l.beginHandoff()
-	workerErr := l.runWorker(ctx, prompt, fmt.Sprintf("worker-handoff-p%d.log", phase.Number), harness.Step{
-		Kind:   StepHandoff,
-		Phase:  phase.Number,
-		Output: handoffPath,
-	})
-	handoffUsage := l.closeWindow()
-	if workerErr != nil {
-		return workerErr
-	}
-	if err := l.revertAgentTicks(design.Body, design.Path); err != nil {
-		return err
-	}
-	if err := l.restoreBranch(); err != nil {
-		return err
-	}
-
-	handoff, err := os.ReadFile(handoffPath) //nolint:gosec // run folder path
-	if err != nil {
-		handoff = []byte(fmt.Sprintf(
-			"# Phase %d: %s\n\n## Done\n\nThe worker did not write a handoff.\n",
-			phase.Number,
-			phase.Name,
-		))
-		if err := fsx.WriteFile(handoffPath, handoff); err != nil {
-			return err
+	notes := l.phaseNotes(phase)
+	handoff := change.AssembleHandoff(phase, notes, files, l.runLog(phase))
+	// An old run may have paid a worker for a handoff before notes existed. Keep
+	// that file and add only the sections the binary now owns.
+	if !hasNoteBody(notes) {
+		if old := readHandoffFile(handoffPath); old != "" {
+			handoff = keepExistingHandoff(old, files, l.runLog(phase))
 		}
 	}
-	if !markdown.HasSection(string(handoff), "Files touched") {
-		handoff = append(handoff, []byte(renderFilesTouched(files))...)
-	}
-	handoff = append(handoff, []byte(l.runLog(phase))...)
-	if err := fsx.WriteFile(handoffPath, handoff); err != nil {
+	if err := fsx.WriteFile(handoffPath, []byte(handoff)); err != nil {
 		return err
 	}
 
 	if l.shouldReviewHandoff() {
-		verdicts, err := l.reviewHandoff(ctx, phase, string(handoff))
+		verdicts, err := l.reviewHandoff(ctx, phase, handoff)
 		if err != nil {
 			return err
 		}
 		if len(verdicts) > 0 {
-			handoff = append(handoff, []byte(renderReviewerCheck(verdicts))...)
-			if err := fsx.WriteFile(handoffPath, handoff); err != nil {
+			handoff += renderReviewerCheck(verdicts)
+			if err := fsx.WriteFile(handoffPath, []byte(handoff)); err != nil {
 				return err
 			}
 		}
 	}
-	if err := l.checkpointHandoff(phase, handoffUsage); err != nil {
+	if err := l.checkpointHandoff(phase); err != nil {
 		return err
 	}
 	if err := l.save(); err != nil {
@@ -1068,16 +1023,68 @@ func (l *lane) endPhase(ctx context.Context, phase change.Phase) error {
 	return nil
 }
 
-// phaseTasks returns the texts of the phase's approved tasks, in order.
-// Phase review fix checkpoints carry no task, so they are left out.
-func (l *lane) phaseTasks(phase change.Phase) []string {
-	var tasks []string
+// phaseNotes returns the phase's task notes in checkpoint order, with the
+// phase review fix note once. A missing note body stays empty.
+func (l *lane) phaseNotes(phase change.Phase) []change.TaskNote {
+	var notes []change.TaskNote
+	fixAdded := false
 	for _, checkpoint := range l.cur().Checkpoints {
-		if checkpoint.Phase == phase.Number && checkpoint.Task > 0 {
-			tasks = append(tasks, checkpoint.Message)
+		if checkpoint.Phase != phase.Number {
+			continue
+		}
+		if checkpoint.Task > 0 {
+			notes = append(notes, change.TaskNote{
+				Global: checkpoint.Task,
+				Text:   checkpoint.Message,
+				Note:   l.readNote(l.taskNotePath(checkpoint.Task)),
+			})
+			continue
+		}
+		if fixAdded || !strings.HasPrefix(checkpoint.Name, fmt.Sprintf("phase-%d-review-", phase.Number)) {
+			continue
+		}
+		notes = append(notes, change.TaskNote{
+			Text: "Phase review fix",
+			Note: l.readNote(l.phaseFixNotePath(phase.Number)),
+			Fix:  true,
+		})
+		fixAdded = true
+	}
+	return notes
+}
+
+// readNote reads a note file, or "" when it is missing.
+func (l *lane) readNote(path string) string {
+	body, err := os.ReadFile(path) //nolint:gosec // run folder path
+	if err != nil {
+		return ""
+	}
+	return string(body)
+}
+
+// hasNoteBody reports whether any note exists for the phase.
+func hasNoteBody(notes []change.TaskNote) bool {
+	for _, note := range notes {
+		if strings.TrimSpace(note.Note) != "" {
+			return true
 		}
 	}
-	return tasks
+	return false
+}
+
+// keepExistingHandoff keeps an old worker-written handoff and adds the sections
+// the binary owns when they are missing.
+func keepExistingHandoff(body string, files []string, runLog string) string {
+	body = strings.TrimRight(body, "\n") + "\n"
+	if !markdown.HasSection(body, "Files touched") {
+		body += "\n" + change.HandoffFilesSection(files)
+	}
+	if !markdown.HasSection(body, "Run log") {
+		if log := strings.TrimSpace(runLog); log != "" {
+			body += "\n" + log + "\n"
+		}
+	}
+	return body
 }
 
 // phaseFiles returns the paths changed since the phase began, leaving out the
@@ -1101,13 +1108,10 @@ func (l *lane) phaseFiles(phase change.Phase) ([]string, error) {
 	return files, nil
 }
 
-// checkpointHandoff folds the handoff and its usage into the phase's last
-// checkpoint, so a replay carries them onto the branch. Without it the final
-// phase's handoff stays only in the worktree.
-func (l *lane) checkpointHandoff(
-	phase change.Phase,
-	handoff Usage,
-) error {
+// checkpointHandoff folds the handoff into the phase's last checkpoint, so a
+// replay carries it onto the branch. Without it the final phase's handoff stays
+// only in the worktree.
+func (l *lane) checkpointHandoff(phase change.Phase) error {
 	checkpoints := l.cur().Checkpoints
 	if len(checkpoints) == 0 {
 		return nil
@@ -1117,9 +1121,6 @@ func (l *lane) checkpointHandoff(
 		return nil
 	}
 	l.setStep("")
-	// The checkpoint covers every task in the phase plus the handoff turn, so
-	// its cost and token counts stay a real slice of run spend.
-	last.Usage = last.Usage.Add(handoff)
 	snapshot, err := l.worktree.Snapshot(last.Ref, last.Message)
 	if err != nil {
 		return fmt.Errorf("checkpoint phase %d handoff: %w", phase.Number, err)

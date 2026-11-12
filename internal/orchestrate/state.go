@@ -206,9 +206,9 @@ type Cursor struct {
 	// Checkpoints are the lane's hidden refs. For a group lane they are
 	// private and carry p<n> in each ref path.
 	Checkpoints []Checkpoint `json:"checkpoints,omitempty"`
-	// InFlight is the usage a task or handoff has gathered since it started.
-	// It is cleared when the work checkpoints, so state.json shows live turns
-	// before approval and role totals after.
+	// InFlight is the usage a task has gathered since it started. It is cleared
+	// when the work checkpoints, so state.json shows live turns before approval
+	// and role totals after.
 	InFlight *Usage `json:"in_flight,omitempty"`
 	// Nits is kept so an older state file still loads its saved notes. New runs
 	// write nothing here; reviewer findings live in Issue lists or summaries.

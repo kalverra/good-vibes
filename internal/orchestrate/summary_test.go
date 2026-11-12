@@ -269,7 +269,7 @@ func TestRunWritesSummaryForDoneRun(t *testing.T) {
 	summary := readDesign(t, summaryPath)
 	assert.Contains(t, summary, "outcome: done")
 	assert.Contains(t, summary, "### Phase 1: Storage")
-	assert.Contains(t, summary, "Work landed.", "the summary copies each handoff's Done section")
+	assert.Contains(t, summary, "Work landed for Task 1.", "the summary copies each handoff's Done section")
 	assert.Contains(t, summary, "## Final gate")
 
 	runSummary := readDesign(t, filepath.Join(dir, ".good-vibes", "runs", run.ID, change.SummaryFile))

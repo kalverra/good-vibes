@@ -285,9 +285,9 @@ before the profile existed loads unchanged and builds one on its next start.
 ### Worker sessions and prompt context
 
 A worker conversation lives for one task. Verify and review fix rounds for that task continue it, so the worker keeps
-its earlier reads and edits. When the task is approved the session ends, and the next task, the first phase fix turn,
-and the handoff each start a fresh conversation. Earlier tasks' tool output does not pile up in a later task's context.
-This holds for every runner and harness.
+its earlier reads and edits. When the task is approved the session ends, and the next task and the first phase fix turn
+each start a fresh conversation. The phase handoff runs no worker turn. Earlier tasks' tool output does not pile up in a
+later task's context. This holds for every runner and harness.
 
 The first turn of a session carries the static documents once:
 
@@ -614,21 +614,22 @@ the main tree.
 
 ## Handoffs and commits
 
-At a phase end a fresh worker session writes `handoffs/phase-<n>.md`. That Markdown note is the handoff: later prompts,
-checkpoints, and close-out read it. The same turn's complete terminal output is saved as
-`.good-vibes/runs/<id>/worker-handoff-p<n>.log`. That file is the turn's transcript, for diagnosing the turn, not for
-reading handoff content. It does not have the phase's conversation, so its prompt lists the phase's approved tasks from
-the run's checkpoints and the files changed since the phase began. The change folder is left out of that list. The
-worker writes `Done`, `Deviations`, `Open issues`, and `Next-phase notes`. The binary then appends `## Files touched`
-from the same file list, unless the worker wrote that section, and a run log with the profile label, checkpoints, verify
-result, rounds, and verify failures. The design's approach and risks are corrected during the task turns, which also
-write the notes under `handoffs/notes/`; the phase-end turn no longer rewrites the design. The binary then
-re-snapshots the phase's last checkpoint, so the handoff, run log, notes, and design corrections reach the branch when
-the run is replayed. With `implement.commit = "unsigned"` or `"sign"`, the last phase's handoff also reaches the real
-commits the run writes.
+At a phase end the binary assembles `handoffs/phase-<n>.md`. That Markdown note is the handoff: later prompts,
+checkpoints, and close-out read it. No worker turn runs. The task notes under `handoffs/notes/` supply it: each task's
+`Done`, `Deviations`, `Open issues`, and `Next-phase notes` go under a heading with the task's number and text, and a
+phase review fix note joins as `Phase review fix`. A `Docs: none` task appears under Done as "No worker turn.", and a
+task with no note keeps its task line with an empty Done. A forward section lists only notes that have it with content
+other than "None."; a section with no such note reads "None.". The binary writes `## Files touched` from the files
+changed since the phase began, leaving the change folder out, and a run log with the profile label, checkpoints, verify
+result, rounds, and verify failures. The design's approach and risks are corrected during the task turns, so no
+phase-end turn rewrites them. Assembly is deterministic: a resume that stopped anywhere in the phase end builds the
+same file again. A resumed run from before notes existed keeps a handoff its old worker already wrote when the phase has
+no notes, adding only the sections it lacks. The binary then re-snapshots the phase's last checkpoint, so the handoff,
+run log, notes, and design corrections reach the branch when the run is replayed. With
+`implement.commit = "unsigned"` or `"sign"`, the last phase's handoff also reaches the real commits the run writes.
 
 Handoff reviews are conditional. A phase review, when cadence is `phase`, runs before the handoff and checks the code.
-The handoff review then checks the written notes. With `implement.reviewer_session = "task"`, no handoff reviewer turn
+The handoff review then checks the assembled notes. With `implement.reviewer_session = "task"`, no handoff reviewer turn
 runs at a phase boundary: the task reviews or the phase review already covered the work, so the handoff only needs the
 worker's notes and the run log. With `implement.reviewer_session = "phase"`, reviewers keep one conversation across the
 phase and check the handoff too. Each reviewer's `Intent`, `Good` bullets, and issues are appended under
@@ -650,9 +651,9 @@ The `roles` map inside `usage` splits the same time, spend, and tokens by role: 
 summary and views derive each role's share of the summed role spend and time from those entries. The binary collects
 stream usage even in plain mode, where no live dashboard is attached, by decoding each harness's output the same way. It
 also records each turn's wall-clock time against its role, so a harness that reports no tokens still contributes
-accurate active timing. A task's roles are merged into the checkpoint when the task is approved; a handoff's worker role
-is added to the phase's last checkpoint. When a parallel lane lands, its checkpoints' roles merge into the single phase
-checkpoint, so the parent run keeps the per-role breakdown.
+accurate active timing. A task's roles are merged into the checkpoint when the task is approved. The phase handoff has
+no worker turn, so assembly adds no time, spend, or tokens. When a parallel lane lands, its checkpoints' roles merge
+into the single phase checkpoint, so the parent run keeps the per-role breakdown.
 
 Under the Herdr runner a turn's usage comes from the harness's own session record instead of its stream. The runner pins
 a new Claude Code session with a UUID and finds the newest OpenCode session or Antigravity conversation for the
@@ -667,16 +668,16 @@ pane; Claude's pinned log keeps its id, so a `/clear` there stops the run's usag
 warning and the turn contributes only its active time. A turn that a resume settles in its live agent carries no usage,
 because the session pin lives only in the process that started it.
 
-While a task or handoff is still running, the cursor carries an `in_flight` window with the same nested `usage` block.
-Its top-level `duration_ms` tracks the window's wall-clock duration since the task or handoff started, updated on each
-save and on close, so the in-flight duration and the checkpoint duration mean the same thing. Role entries keep turn
-time. The run's own cursor holds the window for a sequential run, and each lane cursor holds it for a parallel one. The
-window is cleared when the work checkpoints, so a live number never counts a turn twice. A run that stops mid-task keeps
-the window, so a person can see what the unfinished task already spent before resuming.
+While a task is still running, the cursor carries an `in_flight` window with the same nested `usage` block. Its
+top-level `duration_ms` tracks the window's wall-clock duration since the task started, updated on each save and on
+close, so the in-flight duration and the checkpoint duration mean the same thing. Role entries keep turn time. The
+run's own cursor holds the window for a sequential run, and each lane cursor holds it for a parallel one. The window is
+cleared when the work checkpoints, so a live number never counts a turn twice. A run that stops mid-task keeps the
+window, so a person can see what the unfinished task already spent before resuming.
 
-The final checkpoint of a phase also carries the worker handoff turn's active time, cost, and tokens, because the
-handoff folds into that snapshot. The dashboard reads task rows and phase totals from the same run view as `status` and
-`watch`, so a sequential phase's last task also includes its handoff.
+The phase handoff folds into the phase's last checkpoint as notes, files, and a run log, not as a worker turn, so it
+adds no time, cost, or tokens. The dashboard reads task rows and phase totals from the same run view as `status` and
+`watch`.
 
 The `final` checkpoint is not a task: `--per task` and `--per phase` write it as its own commit,
 `Final gate fixes for <slug>`, and `--per squash` folds it into the single commit. A run that stopped inside the gate
@@ -901,8 +902,10 @@ close-out.
 A run stops on `max_rounds`, `implement.verify.max_fails`, three identical verify failures in a row, a harness error, a
 per-call timeout (`implement.call_timeout`), or a whole-run limit (`implement.max_run_duration`). `--resume` continues
 the newest run, and `--run <id>` continues a named one. Every worker and reviewer turn leaves a transcript under
-`.good-vibes/runs/<id>/`. A handoff turn's transcript is `worker-handoff-p<n>.log`; the handoff content itself is the
-Markdown note in `changes/<slug>/handoffs/phase-<n>.md`.
+`.good-vibes/runs/<id>/`: `worker-p<n>-t<n>-a<n>.log` for a task, `worker-note-p<n>-t<n>.log` for a note-fix turn,
+`worker-p<n>-review-a<n>.log` for a phase review fix, `review-p<n>-t<n>-a<n>-<i>.log` for a task reviewer, and
+`handoff-review-p<n>-<i>.log` for a handoff reviewer. No transcript exists for the phase handoff, because the binary
+assembles it from the notes into `changes/<slug>/handoffs/phase-<n>.md`.
 
 In a parallel group, a stop in one lane halts its siblings after their current task, and the run stops with the first
 lane's reason. A resume restarts every lane that is not done from its saved position in its own worktree.

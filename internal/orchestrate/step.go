@@ -11,7 +11,8 @@ const (
 	// StepIntegrate is a worker turn that resolves a group's merge or verify
 	// problem.
 	StepIntegrate = "integrate"
-	// StepHandoff is the worker turn that writes a phase handoff.
+	// StepHandoff is the binary assembling a phase handoff and having it
+	// checked. No harness turn serves it, but a board still shows the step.
 	StepHandoff = "handoff"
 	// StepFinalFix is a worker turn that fixes the final gate.
 	StepFinalFix = "final-fix"

@@ -257,14 +257,6 @@ func TestRenderNotePrompts(t *testing.T) {
 	assert.Contains(t, phaseFix, "## Phase fix note")
 	assert.Contains(t, phaseFix, "phase-1-fix.md")
 	assert.Contains(t, phaseFix, "Describe the final state of phase 1")
-
-	handoff := renderHandoff(handoffPrompt{
-		Slug:        "rate-limit-api",
-		Phase:       phaseOne(),
-		HandoffPath: "changes/rate-limit-api/handoffs/phase-1.md",
-		DesignPath:  "changes/rate-limit-api/design.md",
-	})
-	assert.NotContains(t, handoff, "approach or risks")
 }
 
 func TestChecksSectionIsUsedByEveryWorkerPrompt(t *testing.T) {
@@ -288,18 +280,9 @@ func TestChecksSectionIsUsedByEveryWorkerPrompt(t *testing.T) {
 		Checks:     checks,
 		DesignPath: "changes/rate-limit-api/design.md",
 	})
-	handoff := renderHandoff(handoffPrompt{
-		Slug:        "rate-limit-api",
-		Phase:       phaseOne(),
-		HandoffPath: "changes/rate-limit-api/handoffs/phase-1.md",
-		DesignPath:  "changes/rate-limit-api/design.md",
-		Checks:      checks,
-	})
-
 	for name, prompt := range map[string]string{
 		"worker":    worker,
 		"phase fix": phaseFix,
-		"handoff":   handoff,
 	} {
 		assert.Contains(t, prompt, "- npm: `npm test` (quick: `npm test -- --watch=false`)", name)
 		assert.Contains(t, prompt, "Run a check through the binary: `good-vibes verify npm`.", name)

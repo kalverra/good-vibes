@@ -28,7 +28,8 @@ The words good-vibes uses for its own domain. Code, docs, and change folders sho
 - **Final gate** — the optional last step after every phase: verify commands plus final reviewers.
 - **Checkpoint** — a saved record of one finished task or handoff, with its commit and usage.
 - **Transcript** — the complete terminal output of one harness turn, saved under `.good-vibes/runs/<id>/`, for
-  diagnosing that turn. A handoff turn writes `worker-handoff-p<n>.log`; its handoff content is the Markdown note.
+  diagnosing that turn. The phase handoff has no transcript: the binary assembles it into the Markdown note from the
+  task notes.
 - **In-flight** — usage from turns that have run but are not yet in a checkpoint.
 - **Worktree** — the git worktree a run or lane works in. The main tree holds the main copy of the change.
 

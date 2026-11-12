@@ -42,11 +42,6 @@ func (h *WindowTestHelper) BeginTask() {
 	h.l.beginTask()
 }
 
-// BeginHandoff starts a handoff window.
-func (h *WindowTestHelper) BeginHandoff() {
-	h.l.beginHandoff()
-}
-
 // CloseWindow closes the active window and returns its usage.
 func (h *WindowTestHelper) CloseWindow() Usage {
 	return h.l.closeWindow()

@@ -59,6 +59,31 @@ Limits can be too tight.
 - [ ] Docs: none (test)
 `
 
+const runOnePhaseDesign = `# Design: Rate limit the API
+
+## Context
+
+Traffic is uneven.
+
+## Approach
+
+Count per key.
+
+## Verification
+
+Integration test with Redis.
+
+## Risks
+
+Limits can be too tight.
+
+## TODO
+
+### Phase 1: Storage
+
+- [ ] First task
+`
+
 // fakeHarness answers worker and reviewer turns without a model.
 type fakeHarness struct {
 	mu                sync.Mutex
@@ -70,7 +95,6 @@ type fakeHarness struct {
 	blockReviewerCall int
 	blockBeforePrompt bool
 	workerExit        int
-	handoffExit       int
 	workerOutput      string
 	skipWorkWrite     bool
 	skipNoteWrite     bool
@@ -163,45 +187,25 @@ func (f *fakeHarness) Run(_ context.Context, req harness.Request) (harness.Resul
 			return harness.Result{}, err
 		}
 	}
-	if req.Step.Kind == orchestrate.StepHandoff {
-		path := req.Step.Output
-		if path != "" {
-			if _, err := os.Stat(path); errors.Is(err, os.ErrNotExist) {
-				if err := fsx.WriteFile(
-					path,
-					[]byte("# Phase handoff\n\n## Done\n\nWork landed.\n\n## Next-phase notes\n\nBuild on the work.\n"),
-				); err != nil {
-					return harness.Result{}, err
-				}
-			}
-		}
-		if f.handoffExit != 0 {
-			if req.Stdout != nil {
-				_, _ = fmt.Fprintln(req.Stdout, f.workerOutput)
-			}
-			return harness.Result{ExitCode: f.handoffExit}, nil
-		}
-	} else {
-		if f.usage != nil && req.Stdout != nil {
-			_, _ = fmt.Fprintln(req.Stdout, "usage")
-		}
-		if !f.skipWorkWrite {
-			if err := fsx.WriteFile(
-				filepath.Join(req.Dir, "work.txt"),
-				[]byte(fmt.Sprintf("worker round %d\n", count)),
-			); err != nil {
-				return harness.Result{}, err
-			}
-		}
-		if f.workerExit != 0 {
-			if req.Stdout != nil {
-				_, _ = fmt.Fprintln(req.Stdout, f.workerOutput)
-			}
-			return harness.Result{ExitCode: f.workerExit}, nil
-		}
-		if err := f.writeNote(req); err != nil {
+	if f.usage != nil && req.Stdout != nil {
+		_, _ = fmt.Fprintln(req.Stdout, "usage")
+	}
+	if !f.skipWorkWrite {
+		if err := fsx.WriteFile(
+			filepath.Join(req.Dir, "work.txt"),
+			[]byte(fmt.Sprintf("worker round %d\n", count)),
+		); err != nil {
 			return harness.Result{}, err
 		}
+	}
+	if f.workerExit != 0 {
+		if req.Stdout != nil {
+			_, _ = fmt.Fprintln(req.Stdout, f.workerOutput)
+		}
+		return harness.Result{ExitCode: f.workerExit}, nil
+	}
+	if err := f.writeNote(req); err != nil {
+		return harness.Result{}, err
 	}
 	return harness.Result{Session: "worker-session"}, nil
 }
@@ -249,7 +253,7 @@ func (f *fakeHarness) writeNote(req harness.Request) error {
 	}
 	body := fmt.Sprintf(
 		"# %s\n\n## Done\n\n- Work landed for %s.\n\n## Deviations\n\nNone.\n\n"+
-			"## Open issues\n\nNone.\n\n## Next-phase notes\n\nNone.\n",
+			"## Open issues\n\nNone.\n\n## Next-phase notes\n\nBuild on the work.\n",
 		label,
 		label,
 	)
@@ -830,7 +834,7 @@ func TestRunFinalGateApprovesWhenVerifyPasses(t *testing.T) {
 	require.NoError(t, err, output)
 	assert.Equal(t, orchestrate.Done, run.Status)
 	assert.Equal(t, []string{"true"}, run.Settings.FinalVerify.Commands())
-	assert.Equal(t, 4, fake.workerCount(), "two tasks and two handoffs; no final worker turn")
+	assert.Equal(t, 2, fake.workerCount(), "two tasks; no final worker turn")
 	for _, checkpoint := range run.Checkpoints {
 		assert.False(t, checkpoint.Final, "a passing final verify writes no final checkpoint")
 	}
@@ -853,7 +857,7 @@ func TestRunFinalGateFixRoundWritesFinalCheckpoint(t *testing.T) {
 	run, output, err := startRun(t, dir, cfg, fake, false)
 	require.NoError(t, err, output)
 	assert.Equal(t, orchestrate.Done, run.Status)
-	assert.Equal(t, 5, fake.workerCount(), "two tasks, two handoffs, and one final fix turn")
+	assert.Equal(t, 3, fake.workerCount(), "two tasks and one final fix turn")
 
 	last := run.Checkpoints[len(run.Checkpoints)-1]
 	assert.Equal(t, "final", last.Name)
@@ -891,7 +895,7 @@ func TestRunFinalGateStopsWhenVerifyFailsRunOut(t *testing.T) {
 	assert.Equal(t, orchestrate.GateStageFix, run.Gate.Stage)
 	assert.Equal(t, 3, run.Gate.VerifyFails)
 	assert.NotEmpty(t, run.Gate.Verify)
-	assert.Equal(t, 6, fake.workerCount(), "two tasks, two handoffs, and two final fix turns")
+	assert.Equal(t, 4, fake.workerCount(), "two tasks and two final fix turns")
 	for _, checkpoint := range run.Checkpoints {
 		assert.False(t, checkpoint.Final)
 	}
@@ -912,7 +916,7 @@ func TestRunFinalGateStopsOnRepeatedVerifyFailure(t *testing.T) {
 	require.NotNil(t, run.Gate)
 	assert.Equal(t, 3, run.Gate.VerifyFails)
 	assert.Equal(t, 3, run.Gate.Repeats)
-	assert.Equal(t, 6, fake.workerCount(), "two tasks, two handoffs, and two final fix turns")
+	assert.Equal(t, 4, fake.workerCount(), "two tasks and two final fix turns")
 }
 
 func TestRunFinalGateResumesAtSavedFixWithFreshBudget(t *testing.T) {
@@ -1027,7 +1031,7 @@ func TestRunFinalReviewApprovesWholeChange(t *testing.T) {
 	assert.Empty(t, run.Gate.Issues)
 	require.NotNil(t, run.Final)
 	assert.Equal(t, "final", run.Final.ReviewersFrom)
-	assert.Equal(t, 4, fake.workerCount(), "two tasks and two handoffs; no final worker turn")
+	assert.Equal(t, 2, fake.workerCount(), "two tasks; no final worker turn")
 	for _, checkpoint := range run.Checkpoints {
 		assert.False(t, checkpoint.Final, "an approving review writes no final checkpoint")
 	}
@@ -1592,7 +1596,7 @@ func TestRunChangeCadenceReviewsOnceAtTheEnd(t *testing.T) {
 	require.NoError(t, err, output)
 	assert.Equal(t, orchestrate.Done, run.Status)
 	assert.Equal(t, 1, fake.reviewerCount(), "only the final review runs")
-	assert.Equal(t, 4, fake.workerCount(), "two tasks and two handoffs; no reviewer-driven turn")
+	assert.Equal(t, 2, fake.workerCount(), "two tasks; no reviewer-driven turn")
 
 	fake.mu.Lock()
 	defer fake.mu.Unlock()
@@ -1712,6 +1716,11 @@ func TestRunPhaseCadenceIssueFixRound(t *testing.T) {
 		change.PhaseFixNoteName(1),
 	))
 	assert.Contains(t, fixNote, "## Done")
+
+	handoff := readDesign(t, filepath.Join(
+		runWorktree(t, dir), "changes", runSlug, change.HandoffsDir, "phase-1.md",
+	))
+	assert.Contains(t, handoff, "### Phase review fix", "the fix note joins the assembled handoff")
 
 	require.Len(t, run.Checkpoints, 5, "four task checkpoints plus the phase fix")
 	fix := run.Checkpoints[2]
@@ -2085,7 +2094,7 @@ func TestRunSkipsPhaseReviewForTestsAndDocs(t *testing.T) {
 
 // TestRunWorkerSessionsAreTaskScoped checks that a worker session lives only
 // across one task's fix rounds: the retry reuses it and omits static docs,
-// while the handoff and the next task start fresh with full docs.
+// while the next task starts fresh with full docs.
 func TestRunWorkerSessionsAreTaskScoped(t *testing.T) {
 	t.Parallel()
 	dir, cfg := newRunProject(t)
@@ -2104,22 +2113,17 @@ func TestRunWorkerSessionsAreTaskScoped(t *testing.T) {
 	require.Equal(t, orchestrate.Done, run.Status)
 
 	var task1 []*harness.Request
-	var handoff, task3 *harness.Request
+	var task3 *harness.Request
 	for i := range fake.workerRequests {
 		request := &fake.workerRequests[i]
 		switch {
 		case request.Step.Kind == orchestrate.StepTask && request.Step.Task == 1:
 			task1 = append(task1, request)
-		case request.Step.Kind == orchestrate.StepHandoff && request.Step.Phase == 1:
-			if handoff == nil {
-				handoff = request
-			}
 		case request.Step.Kind == orchestrate.StepTask && request.Step.Task == 3:
 			task3 = request
 		}
 	}
 	require.Len(t, task1, 2, "task 1 ran a fix round")
-	require.NotNil(t, handoff, "phase 1 ran a handoff turn")
 	require.NotNil(t, task3, "phase 2 ran a worker turn")
 
 	assert.Empty(t, task1[0].Session, "the first worker turn starts the conversation")
@@ -2129,12 +2133,11 @@ func TestRunWorkerSessionsAreTaskScoped(t *testing.T) {
 	assert.NotContains(t, task1[1].Prompt, "## Proposal")
 	assert.NotContains(t, task1[1].Prompt, "## Design")
 
-	for name, request := range map[string]*harness.Request{"handoff": handoff, "task 3": task3} {
-		assert.Empty(t, request.Session, "%s starts a fresh worker conversation", name)
-		assert.Contains(t, request.Prompt, "## Design", name)
-		assert.NotContains(t, request.Prompt, "## Proposal", name)
-		assert.NotContains(t, request.Prompt, "## TODO", name)
-	}
+	assert.Empty(t, task3.Session, "the next task starts a fresh worker conversation")
+	assert.Contains(t, task3.Prompt, "## Design")
+	assert.NotContains(t, task3.Prompt, "## Proposal")
+	assert.NotContains(t, task3.Prompt, "## TODO")
+
 	// The inlined handoff keeps its own level-two headings, so read to the end.
 	_, latest, ok := strings.Cut(task3.Prompt, "\n## Latest handoff\n")
 	require.True(t, ok, "the next phase gets the previous handoff")
@@ -2143,11 +2146,10 @@ func TestRunWorkerSessionsAreTaskScoped(t *testing.T) {
 	assert.NotContains(t, latest, "Run log")
 }
 
-// TestRunHandoffGetsPhaseContext checks that a fresh handoff worker gets the
-// phase's approved tasks and touched files, and that the binary writes Files
-// touched before the run log. Checkpoint commits leave HEAD in place, so the
-// lists come from run state and the phase base, not git log.
-func TestRunHandoffGetsPhaseContext(t *testing.T) {
+// TestRunAssemblesPhaseHandoff checks that the binary writes the phase handoff
+// from the task notes, the phase files, and the run log, with no worker turn at
+// the phase end.
+func TestRunAssemblesPhaseHandoff(t *testing.T) {
 	t.Parallel()
 	dir, cfg := newRunProject(t)
 	fake := &fakeHarness{}
@@ -2155,29 +2157,111 @@ func TestRunHandoffGetsPhaseContext(t *testing.T) {
 	run, output, err := startRun(t, dir, cfg, fake, false)
 	require.NoError(t, err, output)
 	require.Equal(t, orchestrate.Done, run.Status)
-
-	var handoff string
-	for _, request := range fake.workerRequests {
-		if request.Step.Kind == orchestrate.StepHandoff && request.Step.Phase == 1 {
-			handoff = request.Prompt
-			break
-		}
-	}
-	require.NotEmpty(t, handoff)
-	thisPhase, ok := markdown.Section(handoff, "This phase")
-	require.True(t, ok, handoff)
-	assert.Contains(t, thisPhase, "- First task")
-	assert.Contains(t, thisPhase, "- Docs: none (test)")
-	assert.NotContains(t, thisPhase, "Second task", "later phases stay out")
-	assert.Contains(t, thisPhase, "- `work.txt`")
-	assert.NotContains(t, thisPhase, "changes/", "the change folder is bookkeeping")
-	assert.NotContains(t, handoff, "   - Files touched", "the worker does not list files")
+	assert.Equal(t, 2, fake.workerCount(), "two tasks; the handoff has no worker turn")
 
 	written := readDesign(t, filepath.Join(runWorktree(t, dir), "changes", runSlug, "handoffs", "phase-1.md"))
+	done, ok := markdown.Section(written, "Done")
+	require.True(t, ok, written)
+	assert.Contains(t, done, "### Task 1: First task")
+	assert.Contains(t, done, "Work landed for Task 1.")
+	assert.Contains(t, done, "### Task 2: Docs: none (test)")
+	assert.Contains(t, done, "No worker turn.")
+	assert.NotContains(t, done, "Second task", "later phases stay out")
+
+	next, ok := markdown.SectionBody(written, "Next-phase notes")
+	require.True(t, ok, written)
+	assert.Contains(t, next, "### Task 1")
+	assert.Contains(t, next, "Build on the work.")
+	assert.NotContains(t, next, "### Task 2", "a Docs: none task has no note")
+
 	files, ok := markdown.SectionBody(written, "Files touched")
 	require.True(t, ok, written)
 	assert.Equal(t, "- `work.txt`", files)
+	assert.NotContains(t, files, "changes/", "the change folder is bookkeeping")
 	assert.Less(t, strings.Index(written, "## Files touched"), strings.Index(written, "## Run log"))
+
+	runDir := filepath.Join(dir, ".good-vibes", "runs", run.ID)
+	assert.NoFileExists(t, filepath.Join(runDir, "worker-handoff-p1.log"),
+		"no worker writes the phase handoff")
+
+	summary := readDesign(t, filepath.Join(
+		runWorktree(t, dir), "changes", runSlug, change.SummaryFile,
+	))
+	assert.Contains(t, summary, "Work landed for Task 1.", "the summary copies the assembled Done")
+	assert.Contains(t, summary, "No worker turn.", "a Docs: none marker reaches the summary")
+}
+
+// TestRunResumeAtHandoffClearsPending checks that a run saved mid-handoff by an
+// older binary assembles the handoff without a worker turn.
+func TestRunResumeAtHandoffClearsPending(t *testing.T) {
+	t.Parallel()
+	dir, cfg := newRunProjectWithDesign(t, runOnePhaseDesign)
+	fake := &fakeHarness{}
+	run, output, err := startRun(t, dir, cfg, fake, false)
+	require.NoError(t, err, output)
+	require.Equal(t, orchestrate.Done, run.Status)
+
+	handoffPath := filepath.Join(runWorktree(t, dir), "changes", runSlug, change.HandoffsDir, "phase-1.md")
+	require.NoError(t, os.Remove(handoffPath))
+	rewindToPhaseEnd(t, dir, run.ID, 1, 2, "worker")
+
+	resumedFake := &fakeHarness{}
+	resumed, resumedOutput, err := resumeRun(t, dir, cfg, resumedFake, run.ID)
+	require.NoError(t, err, resumedOutput)
+	assert.Equal(t, orchestrate.Done, resumed.Status)
+	assert.Zero(t, resumedFake.workerCount(), "the handoff runs no worker turn")
+	assert.Empty(t, resumed.Pending, "the stale handoff turn marker is gone")
+
+	handoff := readDesign(t, handoffPath)
+	assert.Contains(t, handoff, "Work landed for Task 1.", "the handoff is assembled from the task note")
+	assert.Contains(t, handoff, "## Files touched")
+	assert.Contains(t, handoff, "## Run log")
+}
+
+// TestRunResumeKeepsOldHandoff checks that an old worker-written handoff
+// survives when the phase has no notes, gaining only the missing sections.
+func TestRunResumeKeepsOldHandoff(t *testing.T) {
+	t.Parallel()
+	dir, cfg := newRunProjectWithDesign(t, runOnePhaseDesign)
+	fake := &fakeHarness{}
+	run, output, err := startRun(t, dir, cfg, fake, false)
+	require.NoError(t, err, output)
+	require.Equal(t, orchestrate.Done, run.Status)
+
+	changeDir := filepath.Join(runWorktree(t, dir), "changes", runSlug, change.HandoffsDir)
+	require.NoError(t, os.RemoveAll(filepath.Join(changeDir, change.NotesDir)))
+	old := "# Phase 1: Storage\n\n## Done\n\nWork landed.\n\n## Next-phase notes\n\nBuild on the work.\n"
+	require.NoError(t, fsx.WriteFile(filepath.Join(changeDir, "phase-1.md"), []byte(old)))
+	rewindToPhaseEnd(t, dir, run.ID, 1, 2, "")
+
+	resumedFake := &fakeHarness{}
+	resumed, resumedOutput, err := resumeRun(t, dir, cfg, resumedFake, run.ID)
+	require.NoError(t, err, resumedOutput)
+	assert.Equal(t, orchestrate.Done, resumed.Status)
+	assert.Zero(t, resumedFake.workerCount(), "the kept handoff runs no worker turn")
+
+	handoff := readDesign(t, filepath.Join(changeDir, "phase-1.md"))
+	assert.Contains(t, handoff, "Work landed.", "the old handoff survives")
+	assert.Contains(t, handoff, "Build on the work.")
+	assert.Contains(t, handoff, "## Files touched", "the binary adds the section the old handoff lacks")
+	assert.Contains(t, handoff, "## Run log")
+}
+
+// rewindToPhaseEnd saves a finished run as stopped just past its last task, so
+// a resume starts at the phase end.
+func rewindToPhaseEnd(t *testing.T, dir, id string, phase, task int, pending string) {
+	t.Helper()
+	store := orchestrate.NewStore(dir)
+	run, err := store.Load(id)
+	require.NoError(t, err)
+	run.Status = orchestrate.Stopped
+	run.StopReason = "stopped before the handoff"
+	run.Phase = phase
+	run.Task = task
+	run.Pending = pending
+	run.Round = 1
+	run.Step = orchestrate.StepHandoff
+	require.NoError(t, store.Save(run))
 }
 
 func TestRunReviewerSessionsAreTaskScoped(t *testing.T) {
@@ -2245,7 +2329,7 @@ func TestRunIssueThenApprove(t *testing.T) {
 	run, output, err := startRun(t, dir, cfg, fake, false)
 	require.NoError(t, err, output)
 	assert.Equal(t, orchestrate.Done, run.Status)
-	assert.GreaterOrEqual(t, fake.workerCount(), 5, "the first task runs twice, plus the other tasks and handoffs")
+	assert.GreaterOrEqual(t, fake.workerCount(), 3, "the first task runs twice, plus the other task")
 }
 
 func TestRunApproveWithIssueBlocksApproval(t *testing.T) {
@@ -2264,7 +2348,7 @@ func TestRunApproveWithIssueBlocksApproval(t *testing.T) {
 	run, output, err := startRun(t, dir, cfg, fake, false)
 	require.NoError(t, err, output)
 	assert.Equal(t, orchestrate.Done, run.Status)
-	assert.Equal(t, 5, fake.workerCount(), "an issue adds a fix round even with verdict approve")
+	assert.Equal(t, 3, fake.workerCount(), "an issue adds a fix round even with verdict approve")
 }
 
 func TestRunReportsProgressAndDone(t *testing.T) {
@@ -2341,7 +2425,7 @@ func TestRunVerifyFailureSendsFeedback(t *testing.T) {
 	run, output, err := startRun(t, dir, cfg, fake, false)
 	require.NoError(t, err, output)
 	assert.Equal(t, orchestrate.Done, run.Status)
-	assert.GreaterOrEqual(t, fake.workerCount(), 5)
+	assert.GreaterOrEqual(t, fake.workerCount(), 3)
 	assert.Equal(t, orchestrate.StepTask, fake.workerRequests[1].Step.Kind,
 		"the live session got a task-gate fix prompt")
 	assert.Contains(t, fake.workerRequests[1].Prompt, "Before you end your turn, re-run each failing check")
@@ -3052,6 +3136,18 @@ func TestRunParallelGroupRunsLanesAtOnce(t *testing.T) {
 		)
 	}
 
+	for phase := 1; phase <= 2; phase++ {
+		handoff := readDesign(t, filepath.Join(
+			runWorktree(t, dir), "changes", runSlug, change.HandoffsDir,
+			fmt.Sprintf("phase-%d.md", phase),
+		))
+		assert.Contains(t, handoff, fmt.Sprintf("### Task %d", phase),
+			"each lane's handoff is assembled from its own note")
+		assert.Contains(t, handoff, fmt.Sprintf("Work landed for Task %d.", phase))
+		assert.Contains(t, handoff, fmt.Sprintf("`lane-p%d.txt`", phase),
+			"each lane's handoff lists its own files")
+	}
+
 	runDir := filepath.Join(dir, ".good-vibes", "runs", run.ID)
 	assert.FileExists(t, filepath.Join(runDir, "worker-p1-t1-a1.log"))
 	assert.FileExists(t, filepath.Join(runDir, "worker-p2-t2-a1.log"))
@@ -3104,7 +3200,7 @@ func TestRunParallelGroupStopsLanesAndResumes(t *testing.T) {
 	assert.Equal(t, orchestrate.Done, run.Status)
 	assert.Nil(t, run.Group)
 	require.Len(t, run.Checkpoints, 2, "landing writes one checkpoint per group phase")
-	assert.Equal(t, 2, approving.workerCount(), "resume reruns only the unfinished lane")
+	assert.Equal(t, 1, approving.workerCount(), "resume reruns only the unfinished lane's task")
 	assert.Equal(t, 1, approving.reviewerCount())
 	for _, phase := range []int{1, 2} {
 		assert.NoDirExists(
@@ -3629,8 +3725,8 @@ func TestRunCheckpointCarriesPhaseHandoffs(t *testing.T) {
 
 	runDir := filepath.Join(dir, ".good-vibes", "runs", run.ID)
 	for _, phase := range []int{1, 2} {
-		assert.FileExists(t, filepath.Join(runDir, fmt.Sprintf("worker-handoff-p%d.log", phase)))
-		assert.NoFileExists(t, filepath.Join(runDir, fmt.Sprintf("handoff-p%d.log", phase)))
+		assert.NoFileExists(t, filepath.Join(runDir, fmt.Sprintf("worker-handoff-p%d.log", phase)),
+			"the binary assembles the handoff without a worker turn")
 	}
 }
 
@@ -3666,29 +3762,6 @@ func TestRunReportsTranscriptWhenHarnessExits(t *testing.T) {
 		filepath.Join(".good-vibes", "runs", run.ID, "worker-p1-t1-a1.log"),
 		"a failed turn names its transcript",
 	)
-}
-
-func TestRunHandoffFailureNamesWorkerTranscript(t *testing.T) {
-	t.Parallel()
-	dir, cfg := newRunProject(t)
-	fake := &fakeHarness{handoffExit: 2, workerOutput: "Error: the handoff harness failed"}
-
-	run, output, err := startRun(t, dir, cfg, fake, false)
-	require.ErrorIs(t, err, orchestrate.ErrStopped, output)
-	assert.Contains(t, run.StopReason, "exited with code 2")
-	assert.Contains(t, run.StopReason, "the handoff harness failed")
-
-	runDir := filepath.Join(dir, ".good-vibes", "runs", run.ID)
-	assert.Contains(
-		t,
-		run.StopReason,
-		filepath.Join(".good-vibes", "runs", run.ID, "worker-handoff-p1.log"),
-		"the failure hint names the handoff worker transcript",
-	)
-	transcript := filepath.Join(runDir, "worker-handoff-p1.log")
-	assert.FileExists(t, transcript)
-	assert.Contains(t, readDesign(t, transcript), "the handoff harness failed")
-	assert.NoFileExists(t, filepath.Join(runDir, "handoff-p1.log"))
 }
 
 func TestRunStopsWhenWorkerBlocks(t *testing.T) {
@@ -5042,7 +5115,8 @@ func TestRunNamesEveryHarnessStep(t *testing.T) {
 		steps := collectedSteps(fake)
 		requireStep(t, steps, orchestrate.StepTask, 1, 1, false)
 		requireStep(t, steps, orchestrate.StepTaskReview, 1, 1, true)
-		requireStep(t, steps, orchestrate.StepHandoff, 1, 0, true)
+		require.False(t, hasStep(steps, orchestrate.StepHandoff),
+			"the binary assembles the handoff without a harness turn")
 		requireStep(t, steps, orchestrate.StepHandoffReview, 1, 0, true)
 		requireStep(t, steps, orchestrate.StepFinalFix, 0, 0, false)
 		requireStep(t, steps, orchestrate.StepFinalReview, 0, 0, true)
@@ -5073,7 +5147,8 @@ func TestRunNamesEveryHarnessStep(t *testing.T) {
 		requireStep(t, steps, orchestrate.StepTask, 1, 1, false)
 		requireStep(t, steps, orchestrate.StepPhaseFix, 1, 0, false)
 		requireStep(t, steps, orchestrate.StepPhaseReview, 1, 0, true)
-		requireStep(t, steps, orchestrate.StepHandoff, 2, 0, true)
+		require.False(t, hasStep(steps, orchestrate.StepHandoff),
+			"the binary assembles the handoff without a harness turn")
 		requireStep(t, steps, orchestrate.StepHandoffReview, 2, 0, true)
 		require.False(t, hasStep(steps, orchestrate.StepTaskReview), "phase cadence runs no task review")
 	})

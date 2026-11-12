@@ -470,16 +470,6 @@ func TestRenderOmitsResumedContext(t *testing.T) {
 	assert.Contains(t, reviewer, "The design lives at changes/rate-limit-api/design.md")
 	assert.Contains(t, reviewer, "## Verdict")
 
-	handoff := renderHandoff(handoffPrompt{
-		Slug:        "rate-limit-api",
-		Phase:       phaseOne(),
-		HandoffPath: "changes/rate-limit-api/handoffs/phase-1.md",
-		DesignPath:  "changes/rate-limit-api/design.md",
-	})
-	assert.NotContains(t, handoff, "## Proposal")
-	assert.NotContains(t, handoff, "## Design")
-	assert.NotContains(t, handoff, "## Latest handoff before this phase")
-
 	handoffTmpl, _, err := loadPromptTemplate(handoffReviewerTemplate, "", t.TempDir())
 	require.NoError(t, err)
 	handoffReview, err := renderPrompt(handoffTmpl, handoffReviewPrompt{

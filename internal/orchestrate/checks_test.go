@@ -342,9 +342,6 @@ func TestFinalGateRunsFreshDespiteRecordedPass(t *testing.T) {
 	fake := &fakeHarness{
 		skipWorkWrite: true,
 		onWorker: func(_ *fakeHarness, req harness.Request) error {
-			if req.Step.Kind == orchestrate.StepHandoff {
-				return nil
-			}
 			return os.WriteFile(filepath.Join(req.Dir, "work.txt"), []byte("stable\n"), 0o600)
 		},
 	}

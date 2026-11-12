@@ -100,8 +100,8 @@ missing, the binary writes a placeholder note with the task text and reports a w
 `endPhase` no longer runs a worker turn. After `reviewPhase`, the binary builds `phase-<n>.md` from the phase's
 approved tasks, their notes, the files, and the run log. `renderHandoff`, `handoffPrompt`, the handoff usage window
 (`beginHandoff`), and the `worker-handoff-p<n>.log` transcript go away. `EventHandoffStart` and `EventHandoffDone`
-stay, so views keep their "writing the phase handoff" lines, and the `handoff` step kind is set while assembly and the
-optional review run.
+stay, so views keep their "writing the phase handoff" lines. The `handoff` step kind is set during assembly, and the
+`handoff-review` step during the optional review, so each still shows a step with no agent behind it.
 
 ```mermaid
 flowchart LR
@@ -259,7 +259,7 @@ follows an existing pattern and the new logic is two pure functions)
 
 ### Phase 2: The binary writes the phase handoff
 
-- [ ] Add `change.AssembleHandoff` and have `endPhase` build `phase-<n>.md` from the phase's approved tasks, their
+- [x] Add `change.AssembleHandoff` and have `endPhase` build `phase-<n>.md` from the phase's approved tasks, their
       notes, the phase fix note, `phaseFiles`, and the run log, then run the existing handoff review and checkpoint.
       Remove `renderHandoff`, the handoff usage window, and the handoff worker turn. On resume, clear a stale pending
       handoff turn and keep an existing worker-written handoff when the phase has no notes. Test assembly, a lane
