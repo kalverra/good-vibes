@@ -223,6 +223,17 @@ func (h *coreHost) start(
 	return info, nil
 }
 
+// registerTurn teaches the settle guard to confirm this agent's prompted turn
+// from its harness record after since.
+func (h *coreHost) registerTurn(
+	name string,
+	ender harness.TurnEnder,
+	session string,
+	since time.Time,
+) {
+	h.guard.registerTurn(name, ender, h.worktree, session, since)
+}
+
 // prompt submits a turn and waits for the agent to settle or block,
 // including any background work the turn leaves running.
 func (h *coreHost) prompt(ctx context.Context, name, text string) (agentInfo, error) {

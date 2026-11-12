@@ -317,10 +317,14 @@ never run while the agent keeps editing:
   for any child process that started during the turn to exit. Helpers the agent already had, such as MCP servers, are
   ignored. A turn settled after a resume has no record and skips this check. After 10 minutes the runner warns and moves
   on without the leftover processes.
-- **Quiet window.** The agent must then stay settled for 15 seconds. If it starts working again, or Herdr's turn counter
-  moves, the runner waits for that turn and checks again.
+- **Quiet window.** The agent must then stay settled for 15 seconds. When the harness records its own turn end, the
+  runner confirms that record and needs only 2 seconds. A false, unknown, or unreadable record keeps the 15-second
+  fallback. OpenCode confirms a turn from its newest session for the run's worktree: an `idle` message after the prompt
+  time with `outcome: succeeded`, after an assistant message that finished with `stop`. If the agent starts working
+  again, or Herdr's turn counter moves, the runner waits for that turn and checks again.
 
-This adds about 15 seconds to every agent turn in the desktop app. The multiplexer does not run these checks.
+This adds 2 seconds to a confirmed turn and up to 15 seconds to an unconfirmed one in the desktop app. The multiplexer
+does not run these checks.
 
 ### Find the agents
 

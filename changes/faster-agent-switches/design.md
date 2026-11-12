@@ -250,7 +250,7 @@ agent)
 
 ### Phase 1: Settle on the harness's own turn-end record
 
-- [ ] Add `harness.TurnEnder` and an OpenCode implementation that confirms a turn from its `idle` record and final
+- [x] Add `harness.TurnEnder` and an OpenCode implementation that confirms a turn from its `idle` record and final
       `finish: stop` after the prompt time. Teach `settleGuard` a per-agent confirmer and the 2s confirmed window, with
       the 15s window as fallback, and register the confirmer from `roleAdapter` before each prompt. Test the guard's
       windows, wakes, processes, and blocked states with fakes, and the OpenCode confirmer against fixture exports.

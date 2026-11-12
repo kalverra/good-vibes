@@ -1,6 +1,6 @@
 ---
 slug: faster-agent-switches
-status: designed
+status: implementing
 created: "2026-11-11"
 effort: hard
 ---

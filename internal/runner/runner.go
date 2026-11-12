@@ -76,6 +76,13 @@ type host interface {
 	stop(ctx context.Context, name string) error
 }
 
+// turnRegistrar is a host whose settle guard can confirm a turn from the
+// harness's own record. The multiplexer host has no guard and does not
+// implement it.
+type turnRegistrar interface {
+	registerTurn(name string, ender harness.TurnEnder, session string, since time.Time)
+}
+
 // Options configures a Herdr runner for one run.
 type Options struct {
 	// Worktree is the run worktree. Agents start in this directory.
@@ -564,8 +571,14 @@ func (a *roleAdapter) settle(ctx context.Context) (agentInfo, error) {
 	return info, nil
 }
 
-// prompt submits the turn and reports whether it settled or blocked.
+// prompt submits the turn and reports whether it settled or blocked. It first
+// registers the harness's turn-end record with the settle guard, so a harness
+// that records its own end can settle on a short window.
 func (a *roleAdapter) prompt(ctx context.Context, req harness.Request) error {
+	if registrar, ok := a.runner.host.(turnRegistrar); ok {
+		ender, _ := a.inner.(harness.TurnEnder)
+		registrar.registerTurn(a.name, ender, a.pin, time.Now())
+	}
 	info, err := a.runner.host.prompt(ctx, a.name, req.Prompt)
 	if err != nil {
 		return fmt.Errorf("prompt %s in %s: %w", a.role, a.name, err)

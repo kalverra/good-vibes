@@ -3,6 +3,7 @@ package harness_test
 import (
 	"path/filepath"
 	"testing"
+	"time"
 
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
@@ -157,4 +158,119 @@ func writeOpencodeLedgerFake(t *testing.T, list, export string) string {
 		"session export") printf '%s' '`+export+`' ;;
 	esac`)
 	return binDir
+}
+
+// TestOpencodeTurnEnded pins the export's turn-end record: an idle marker
+// after the prompt with outcome "succeeded", after an assistant message that
+// stopped cleanly.
+func TestOpencodeTurnEnded(t *testing.T) { //nolint:paralleltest // uses PATH
+	requireUnix(t)
+	list := `[{"id":"ses-1"}]`
+	since := time.UnixMilli(10_000)
+	cases := []struct {
+		name      string
+		export    string
+		since     time.Time
+		wantEnded bool
+		wantOK    bool
+	}{
+		{
+			name: "idle after since with stop",
+			export: `{"messages": [
+				{"info": {"type": "user", "time": {"created": 1000}}},
+				{"info": {"type": "assistant", "finish": "stop", "time": {"created": 5000}}},
+				{"info": {"type": "idle", "outcome": "succeeded", "time": {"created": 11000}}}
+			]}`,
+			since:     since,
+			wantEnded: true,
+			wantOK:    true,
+		},
+		{
+			name: "top-level export shape",
+			export: `{"messages": [
+				{"type": "assistant", "finish": "stop", "time": {"created": 5000}},
+				{"type": "idle", "outcome": "succeeded", "time": {"created": 11000}}
+			]}`,
+			since:     since,
+			wantEnded: true,
+			wantOK:    true,
+		},
+		{
+			name: "idle before since",
+			export: `{"messages": [
+				{"info": {"type": "assistant", "finish": "stop", "time": {"created": 5000}}},
+				{"info": {"type": "idle", "outcome": "succeeded", "time": {"created": 9000}}}
+			]}`,
+			since:     since,
+			wantEnded: false,
+			wantOK:    false,
+		},
+		{
+			name: "last assistant did not stop",
+			export: `{"messages": [
+				{"info": {"type": "assistant", "finish": "stop", "time": {"created": 5000}}},
+				{"info": {"type": "assistant", "finish": "tool-calls", "time": {"created": 8000}}},
+				{"info": {"type": "idle", "outcome": "succeeded", "time": {"created": 11000}}}
+			]}`,
+			since:     since,
+			wantEnded: false,
+			wantOK:    true,
+		},
+		{
+			name: "no idle record",
+			export: `{"messages": [
+				{"info": {"type": "assistant", "finish": "stop", "time": {"created": 11000}}}
+			]}`,
+			since:     since,
+			wantEnded: false,
+			wantOK:    false,
+		},
+		{
+			name: "idle did not succeed",
+			export: `{"messages": [
+				{"info": {"type": "assistant", "finish": "stop", "time": {"created": 5000}}},
+				{"info": {"type": "idle", "outcome": "interrupted", "time": {"created": 11000}}}
+			]}`,
+			since:     since,
+			wantEnded: false,
+			wantOK:    true,
+		},
+	}
+	for _, test := range cases { //nolint:paralleltest // uses PATH
+		t.Run(test.name, func(t *testing.T) {
+			binDir := writeOpencodeLedgerFake(t, list, test.export)
+			setPath(t, binDir)
+
+			ended, ok, err := opencodeTurnEnder(t).TurnEnded(t.TempDir(), "", test.since)
+			require.NoError(t, err)
+			assert.Equal(t, test.wantEnded, ended)
+			assert.Equal(t, test.wantOK, ok)
+			assert.Equal(t, []string{"session", "export", "ses-1"}, readArgs(t, binDir))
+		})
+	}
+}
+
+// TestOpencodeTurnEndedNoSessions says nothing either way when the project
+// has no session yet.
+func TestOpencodeTurnEndedNoSessions(t *testing.T) { //nolint:paralleltest // uses PATH
+	requireUnix(t)
+	binDir := writeOpencodeLedgerFake(t, `[]`, `{"messages": []}`)
+	setPath(t, binDir)
+
+	ended, ok, err := opencodeTurnEnder(t).TurnEnded(t.TempDir(), "", time.Now())
+	require.NoError(t, err)
+	assert.False(t, ended)
+	assert.False(t, ok)
+	assert.Equal(t, []string{"session", "list", "--format", "json"}, readArgs(t, binDir))
+}
+
+// opencodeTurnEnder returns the OpenCode adapter behind the TurnEnder
+// interface.
+func opencodeTurnEnder(t *testing.T) harness.TurnEnder {
+	t.Helper()
+	adapter, err := harness.Lookup("opencode", harness.Options{})
+	require.NoError(t, err)
+	ender, ok := adapter.(harness.TurnEnder)
+	require.True(t, ok, "opencode should read its own turn-end record")
+	return ender
 }

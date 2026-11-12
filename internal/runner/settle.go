@@ -12,6 +12,8 @@ import (
 	"strings"
 	"sync"
 	"time"
+
+	"github.com/kalverra/good-vibes/internal/harness"
 )
 
 // An agent can end its turn while work it started is still running: a
@@ -30,8 +32,12 @@ import (
 //     again, or Herdr's turn counter moves, the guard waits for that turn too.
 const (
 	// defaultQuiet is how long an agent must stay settled, with no new
-	// processes, before its turn counts as finished.
+	// processes, before its turn counts as finished. It is the fallback when
+	// the harness's own record cannot confirm the turn.
 	defaultQuiet = 15 * time.Second
+	// confirmedQuiet is how long an agent must stay settled once its harness
+	// record confirms the turn ended.
+	confirmedQuiet = 2 * time.Second
 	// defaultSettlePoll is how often the guard checks the agent.
 	defaultSettlePoll = time.Second
 	// defaultBackgroundLimit bounds the wait for leftover processes, so a
@@ -44,6 +50,10 @@ type SettleOptions struct {
 	// Quiet is how long an agent must stay settled before its turn counts as
 	// finished. Negative turns the guard off.
 	Quiet time.Duration
+	// Confirmed is how long an agent must stay settled once its harness record
+	// confirms the turn ended. Zero uses the default; negative disables the
+	// shorter window.
+	Confirmed time.Duration
 	// Poll is how often the guard checks the agent.
 	Poll time.Duration
 	// BackgroundLimit bounds the wait for processes the turn left running.
@@ -52,31 +62,53 @@ type SettleOptions struct {
 	Processes func(ctx context.Context) (map[int]int, error)
 }
 
+// turnConfirmer is one agent turn's harness record check.
+type turnConfirmer struct {
+	ender   harness.TurnEnder
+	dir     string
+	session string
+	since   time.Time
+}
+
 // settleGuard holds the guard's settings and each agent's process baseline.
 type settleGuard struct {
 	quiet     time.Duration
+	confirmed time.Duration
 	poll      time.Duration
 	limit     time.Duration
 	processes func(ctx context.Context) (map[int]int, error)
 	stderr    io.Writer
 
-	mu       sync.Mutex
-	baseline map[string]map[int]bool
-	psWarned bool
+	mu         sync.Mutex
+	baseline   map[string]map[int]bool
+	confirmers map[string]*turnConfirmer
+	// confirmFailed remembers an agent whose record could not be read, so a
+	// later prompt does not try it again and warn again.
+	confirmFailed map[string]bool
+	psWarned      bool
 }
 
 // newSettleGuard applies defaults to the options.
 func newSettleGuard(opts SettleOptions, stderr io.Writer) *settleGuard {
 	guard := &settleGuard{
-		quiet:     opts.Quiet,
-		poll:      opts.Poll,
-		limit:     opts.BackgroundLimit,
-		processes: opts.Processes,
-		stderr:    stderr,
-		baseline:  map[string]map[int]bool{},
+		quiet:         opts.Quiet,
+		confirmed:     opts.Confirmed,
+		poll:          opts.Poll,
+		limit:         opts.BackgroundLimit,
+		processes:     opts.Processes,
+		stderr:        stderr,
+		baseline:      map[string]map[int]bool{},
+		confirmers:    map[string]*turnConfirmer{},
+		confirmFailed: map[string]bool{},
 	}
 	if guard.quiet == 0 {
 		guard.quiet = defaultQuiet
+	}
+	switch {
+	case guard.confirmed == 0:
+		guard.confirmed = confirmedQuiet
+	case guard.confirmed < 0:
+		guard.confirmed = 0
 	}
 	if guard.poll <= 0 {
 		guard.poll = defaultSettlePoll
@@ -88,6 +120,54 @@ func newSettleGuard(opts SettleOptions, stderr io.Writer) *settleGuard {
 		guard.processes = psProcesses
 	}
 	return guard
+}
+
+// registerTurn records how to confirm an agent's prompted turn from its own
+// record. A nil ender clears the check. Once a record read fails for an agent,
+// that agent keeps the fallback window for the rest of the run.
+func (g *settleGuard) registerTurn(
+	name string,
+	ender harness.TurnEnder,
+	dir, session string,
+	since time.Time,
+) {
+	if !g.enabled() {
+		return
+	}
+	g.mu.Lock()
+	defer g.mu.Unlock()
+	if ender == nil || g.confirmFailed[name] {
+		delete(g.confirmers, name)
+		return
+	}
+	g.confirmers[name] = &turnConfirmer{
+		ender:   ender,
+		dir:     dir,
+		session: session,
+		since:   since,
+	}
+}
+
+// confirms reports whether the agent's own record shows the prompted turn
+// ended. A read error warns once per agent and leaves it on the fallback
+// window, so a harness whose record cannot be read waits no longer than today.
+func (g *settleGuard) confirms(name string) bool {
+	g.mu.Lock()
+	confirmer := g.confirmers[name]
+	g.mu.Unlock()
+	if confirmer == nil {
+		return false
+	}
+	ended, ok, err := confirmer.ender.TurnEnded(confirmer.dir, confirmer.session, confirmer.since)
+	if err != nil {
+		g.mu.Lock()
+		g.confirmFailed[name] = true
+		delete(g.confirmers, name)
+		g.mu.Unlock()
+		g.warn("cannot confirm %s turn from its harness record: %v", name, err)
+		return false
+	}
+	return ok && ended
 }
 
 // enabled reports whether the guard runs at all.
@@ -252,8 +332,14 @@ func (g *settleGuard) watch(
 			warned = true
 			g.warn("%s left processes %s running past %s; continuing without them",
 				name, pidList(jobs), g.limit)
-		case now.Sub(quietSince) >= g.quiet:
-			return latest, false, nil
+		default:
+			window := g.quiet
+			if len(jobs) == 0 && g.confirmed > 0 && g.confirms(name) {
+				window = g.confirmed
+			}
+			if now.Sub(quietSince) >= window {
+				return latest, false, nil
+			}
 		}
 		select {
 		case <-ctx.Done():

@@ -7,6 +7,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"time"
 )
 
 // Mode says whether the user watches the session or the caller waits for a
@@ -180,6 +181,12 @@ type Discoverer interface {
 // when the harness itself recorded the cost.
 type Ledger interface {
 	SessionUsage(dir, session string) (totals map[string]Usage, id string, err error)
+}
+
+// TurnEnder reads a hosted session's own record to confirm its turn ended
+// after since. ok is false when the record says nothing either way.
+type TurnEnder interface {
+	TurnEnded(dir, session string, since time.Time) (ended, ok bool, err error)
 }
 
 // ErrUnsupported reports a harness name this release does not know.

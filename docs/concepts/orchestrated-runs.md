@@ -509,6 +509,13 @@ panel joins live app terminals to the run's roles through those labels. Agent na
 `<change>-<role>-phase<n>`, with a numbered reviewer when the phase has more than one (`<change>-reviewer-1-phase2`),
 and `final-worker` or `final-reviewer` at the final gate.
 
+Before the next turn, the desktop-app runner settles the turn it just took. Herdr reports the agent idle when the
+harness ends a turn, but the runner also waits out any child process the turn started and a quiet window. The window is
+2 seconds when the harness's own record confirms the turn ended and 15 seconds when it cannot. OpenCode confirms a turn
+from its newest session for the run's worktree: an `idle` message after the prompt time with `outcome: succeeded`,
+after an assistant message that finished with `stop`. A turn that wakes again, by a working status or a moved turn
+counter, is waited out and the window starts over. The multiplexer does not run this check.
+
 `implement.ui` chooses what the terminal shows around those turns:
 
 - `auto` (default) shows the live dashboard on a terminal and plain output elsewhere.
