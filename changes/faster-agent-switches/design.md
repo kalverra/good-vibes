@@ -273,5 +273,5 @@ agent)
       the next phase's roster lineup at a phase's last task, and warm task-cadence reviewers the same way. Call `Close`
       on every way a run ends. Test with a fake warmer: warm points, fix rounds, the final gate, and stop paths. Docs:
       the runners section of `docs/concepts/orchestrated-runs.md`.
-- [ ] Hide `gv.warm=1` agents from the panel's role pills and note the spare pane in `docs/guides/herdr.md`. Validate
+- [x] Hide `gv.warm=1` agents from the panel's role pills and note the spare pane in `docs/guides/herdr.md`. Validate
   with `herdr-app check internal/herdr/mod`.

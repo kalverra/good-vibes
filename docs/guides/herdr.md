@@ -292,6 +292,13 @@ the desktop app that is `hc kill`, a wait for the terminal to finish, then `hc r
 pane. Expect a few seconds of agent startup per task. A startup dialog in the new agent blocks the turn like any other
 dialog.
 
+Before the next fresh turn, the runner warms a spare under the role's alternate name: the same name with `-b` at the
+end, shortened together so both fit the cap, as in `rate-limit-api-worker-phase2-b`. The spare takes its own pane in
+the wall for the length of the verify, review, and checkpoint that follow, so a wall can show two agents for one role
+meantime. It carries `gv.warm=1`, and the panel joins a role only to the live agent without that label, so the spare
+never appears in an agent pill or the alert banner. The turn that adopts it clears the label and stops the old agent; a
+mismatch stops the spare and starts fresh as before. `hc ls` shows the spare with its label until either happens.
+
 Herdr reports a new agent idle before its program can take input, so the desktop-app runner does not trust that status.
 It reads the agent's screen until it holds still for 3 seconds (30 seconds at most), then sends the first prompt. After
 each send it waits at most 30 seconds before checking that the turn began. If the agent is idle and Herdr's turn counter

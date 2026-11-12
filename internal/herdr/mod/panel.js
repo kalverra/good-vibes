@@ -998,12 +998,15 @@ function pinnedAgents() {
 }
 
 // matchTerminal finds the live agent a role started: same run and base role,
-// and the same team when the run has lanes.
+// and the same team when the run has lanes. A warm spare carries the same
+// role labels under gv.warm=1, so it is skipped: it is not the role's agent
+// yet, and adopting it clears the label.
 function matchTerminal(live, runID, role) {
   return (
     live.find((terminal) => {
       const labels = terminal?.labels ?? {};
       if (labels["gv.run"] !== runID || labels["gv.role"] !== role.role) return false;
+      if (labels["gv.warm"] === "1") return false;
       return role.team ? labels["gv.team"] === role.team : !labels["gv.team"];
     }) ?? null
   );
