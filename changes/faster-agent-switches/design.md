@@ -265,7 +265,7 @@ agent)
 
 ### Phase 2: Warm the next agent during verify
 
-- [ ] Add `Runner.Warm` and `Runner.Close`: a spare per role under the alternate name with `gv.warm=1`, adoption in
+- [x] Add `Runner.Warm` and `Runner.Close`: a spare per role under the alternate name with `gv.warm=1`, adoption in
       `ensure` when harness, model, permissions, and start command match, background stop of the old agent, mismatch
       discard, a blocked spare reported as an unprompted block, and a startup sweep of leftover spares in `New`. Test
       each path with a fake `hc`.

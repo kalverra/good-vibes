@@ -160,6 +160,30 @@ func (h *coreHost) start(
 	cmd harness.Command,
 	harnessName string,
 ) (agentInfo, error) {
+	return h.startWith(ctx, name, role, cmd, harnessName, "")
+}
+
+// startWarm starts a spare and labels it so the panel and the startup sweep can
+// tell it from the role's live agent.
+func (h *coreHost) startWarm(
+	ctx context.Context,
+	name string,
+	role string,
+	cmd harness.Command,
+	harnessName string,
+) (agentInfo, error) {
+	return h.startWith(ctx, name, role, cmd, harnessName, "gv.warm=1")
+}
+
+// startWith hosts the harness as a named child and applies one extra label.
+func (h *coreHost) startWith(
+	ctx context.Context,
+	name string,
+	role string,
+	cmd harness.Command,
+	harnessName string,
+	warm string,
+) (agentInfo, error) {
 	if cmd.Bin == "" {
 		return agentInfo{}, fmt.Errorf("start %s as %s: no command", harnessName, name)
 	}
@@ -171,6 +195,9 @@ func (h *coreHost) start(
 		"--label", "gv.run=" + h.runID,
 		"--label", "gv.harness=" + harnessName,
 		"--label", "gv.role=" + base,
+	}
+	if warm != "" {
+		args = append(args, "--label", warm)
 	}
 	if h.wall != nil {
 		if h.wall.Space != "" {
@@ -526,6 +553,66 @@ func (h *coreHost) waitFinished(ctx context.Context, name string) error {
 		case <-time.After(stopPoll):
 		}
 	}
+}
+
+// labelWarm sets an agent's gv.warm marker. Adopting a spare clears it, so the
+// panel shows the agent as the role's own.
+func (h *coreHost) labelWarm(ctx context.Context, name string, warm bool) error {
+	value := "gv.warm=0"
+	if warm {
+		value = "gv.warm=1"
+	}
+	if err := h.client.run(ctx, "label", name, value, "--json"); err != nil {
+		if isNotFound(err) {
+			return nil
+		}
+		return fmt.Errorf("label agent %s: %w", name, err)
+	}
+	return nil
+}
+
+// lsTerminal is the part of `hc ls`'s view a sweep uses.
+type lsTerminal struct {
+	Address string `json:"address"`
+	Name    string `json:"name"`
+	State   string `json:"state"`
+}
+
+// lsResult is the body of `hc ls --json`.
+type lsResult struct {
+	Terminals []lsTerminal `json:"terminals"`
+}
+
+// sweepWarm stops every warm agent this run left behind. A crash can leave one
+// running, and its name would collide with the next spare.
+func (h *coreHost) sweepWarm(ctx context.Context) error {
+	args := []string{
+		"ls", "--json",
+		"--label", "gv.run=" + h.runID,
+		"--label", "gv.warm=1",
+	}
+	data, err := h.client.call(ctx, args...)
+	if err != nil {
+		return fmt.Errorf("list warm agents: %w", err)
+	}
+	var list lsResult
+	if err := decodeHC(args, data, &list); err != nil {
+		return err
+	}
+	var errs []error
+	for _, terminal := range list.Terminals {
+		target := terminal.Name
+		if target == "" {
+			target = terminal.Address
+		}
+		if target == "" {
+			continue
+		}
+		if err := h.stop(ctx, target); err != nil {
+			errs = append(errs, err)
+		}
+	}
+	return errors.Join(errs...)
 }
 
 // info maps a terminal onto the runner's shared agent view. Kind comes from the

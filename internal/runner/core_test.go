@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"maps"
 	"strings"
 	"sync"
 	"testing"
@@ -35,6 +36,9 @@ type fakeHC struct {
 	// entry per call, so a test can make an agent wake up after its turn ends.
 	getScript map[string][]fakeHCTerminal
 	sent      map[string]bool
+	// runGate blocks `hc run` for one name until the channel closes, which
+	// lets a test hold a warm spare in its starting state.
+	runGate map[string]chan struct{}
 }
 
 // fakeHCTerminal is one child terminal's state.
@@ -45,6 +49,7 @@ type fakeHCTerminal struct {
 	state  string
 	pid    int
 	turn   int
+	labels map[string]string
 }
 
 func newFakeHC() *fakeHC {
@@ -54,6 +59,7 @@ func newFakeHC() *fakeHC {
 		killPolls: map[string]int{},
 		getScript: map[string][]fakeHCTerminal{},
 		sent:      map[string]bool{},
+		runGate:   map[string]chan struct{}{},
 	}
 }
 
@@ -65,6 +71,14 @@ func notFoundHC(name string) []byte {
 }
 
 func (f *fakeHC) addAgent(name, kind, status, cwd string) {
+	f.addAgentWithLabels(name, kind, status, cwd, nil)
+}
+
+// addAgentWithLabels adds a live terminal carrying labels.
+func (f *fakeHC) addAgentWithLabels(
+	name, kind, status, cwd string,
+	labels map[string]string,
+) {
 	f.mu.Lock()
 	defer f.mu.Unlock()
 	f.terminals[name] = fakeHCTerminal{
@@ -72,6 +86,7 @@ func (f *fakeHC) addAgent(name, kind, status, cwd string) {
 		status: status,
 		cwd:    cwd,
 		state:  "live",
+		labels: labels,
 	}
 }
 
@@ -85,43 +100,30 @@ func (f *fakeHC) finish(name string) {
 	f.terminals[name] = terminal
 }
 
-func (f *fakeHC) command(_ context.Context, args ...string) ([]byte, []byte, error) {
+func (f *fakeHC) command(ctx context.Context, args ...string) ([]byte, []byte, error) {
 	f.mu.Lock()
-	defer f.mu.Unlock()
 	f.calls = append(f.calls, append([]string(nil), args...))
+	if args[0] == "run" {
+		if gate := f.runGate[flagValue(args, "--name")]; gate != nil {
+			f.mu.Unlock()
+			select {
+			case <-gate:
+			case <-ctx.Done():
+				f.mu.Lock()
+				return nil, nil, ctx.Err()
+			}
+			f.mu.Lock()
+		}
+	}
+	defer f.mu.Unlock()
 
 	switch args[0] {
+	case "ls":
+		return f.listTerminals(args), nil, nil
+	case "label":
+		return f.setLabels(args)
 	case "get":
-		name := args[1]
-		if script := f.getScript[name]; len(script) > 0 && f.sent[name] {
-			next := f.terminals[name]
-			next.status = script[0].status
-			if script[0].turn > 0 {
-				next.turn = script[0].turn
-			}
-			f.terminals[name] = next
-			f.getScript[name] = script[1:]
-		}
-		terminal, ok := f.terminals[name]
-		if polls, killed := f.killPolls[name]; ok && killed {
-			// A killed program takes killDelay polls to exit.
-			if polls <= 0 {
-				terminal.state = "finished"
-				f.terminals[name] = terminal
-				delete(f.killPolls, name)
-			} else {
-				f.killPolls[name] = polls - 1
-			}
-		}
-		if !ok {
-			return nil, jsonBytes(map[string]any{
-				"error": map[string]any{
-					"kind":    "not_found",
-					"message": "no terminal \"" + name + "\"",
-				},
-			}), errors.New("exit status 3")
-		}
-		return f.terminalJSON(name, terminal), nil, nil
+		return f.getTerminal(args)
 	case "run":
 		if f.runErr != nil {
 			return nil, jsonBytes(map[string]any{
@@ -133,6 +135,16 @@ func (f *fakeHC) command(_ context.Context, args ...string) ([]byte, []byte, err
 		if status == "" {
 			status = statusIdle
 		}
+		labels := map[string]string{}
+		for i, arg := range args {
+			if arg != "--label" || i+1 >= len(args) {
+				continue
+			}
+			label, value, ok := strings.Cut(args[i+1], "=")
+			if ok {
+				labels[label] = value
+			}
+		}
 		terminal := fakeHCTerminal{
 			kind:   labelValue(args, "gv.harness"),
 			status: status,
@@ -140,6 +152,7 @@ func (f *fakeHC) command(_ context.Context, args ...string) ([]byte, []byte, err
 			state:  "live",
 			pid:    100,
 			turn:   1,
+			labels: labels,
 		}
 		f.terminals[name] = terminal
 		return f.terminalJSON(name, terminal), nil, nil
@@ -213,6 +226,91 @@ func (f *fakeHC) command(_ context.Context, args ...string) ([]byte, []byte, err
 	}
 }
 
+// getTerminal answers one `hc get`. The caller holds the lock.
+func (f *fakeHC) getTerminal(args []string) ([]byte, []byte, error) {
+	name := args[1]
+	if script := f.getScript[name]; len(script) > 0 && f.sent[name] {
+		next := f.terminals[name]
+		next.status = script[0].status
+		if script[0].turn > 0 {
+			next.turn = script[0].turn
+		}
+		f.terminals[name] = next
+		f.getScript[name] = script[1:]
+	}
+	terminal, ok := f.terminals[name]
+	if polls, killed := f.killPolls[name]; ok && killed {
+		// A killed program takes killDelay polls to exit.
+		if polls <= 0 {
+			terminal.state = "finished"
+			f.terminals[name] = terminal
+			delete(f.killPolls, name)
+		} else {
+			f.killPolls[name] = polls - 1
+		}
+	}
+	if !ok {
+		return nil, notFoundHC(name), errors.New("exit status 3")
+	}
+	return f.terminalJSON(name, terminal), nil, nil
+}
+
+// listTerminals answers `hc ls` with the terminals that carry every requested
+// label. The caller holds the lock.
+func (f *fakeHC) listTerminals(args []string) []byte {
+	want := map[string]string{}
+	for i, arg := range args {
+		if arg != "--label" || i+1 >= len(args) {
+			continue
+		}
+		name, value, ok := strings.Cut(args[i+1], "=")
+		if ok {
+			want[name] = value
+		}
+	}
+	terminals := []any{}
+	for name, terminal := range f.terminals {
+		if terminal.state != "live" || !labelsMatch(terminal.labels, want) {
+			continue
+		}
+		entry := map[string]any{
+			"address": "t-" + name,
+			"name":    name,
+			"state":   terminal.state,
+		}
+		if terminal.status != "" {
+			entry["status"] = terminal.status
+		}
+		terminals = append(terminals, entry)
+	}
+	return jsonBytes(map[string]any{"terminals": terminals})
+}
+
+// setLabels answers `hc label`. The caller holds the lock.
+func (f *fakeHC) setLabels(args []string) ([]byte, []byte, error) {
+	name := args[1]
+	terminal, ok := f.terminals[name]
+	if !ok {
+		return nil, notFoundHC(name), errors.New("exit status 3")
+	}
+	if terminal.labels == nil {
+		terminal.labels = map[string]string{}
+	}
+	for _, pair := range args[2:] {
+		label, value, ok := strings.Cut(pair, "=")
+		if !ok {
+			continue
+		}
+		if value == "" {
+			delete(terminal.labels, label)
+			continue
+		}
+		terminal.labels[label] = value
+	}
+	f.terminals[name] = terminal
+	return jsonBytes(map[string]any{"ok": true}), nil, nil
+}
+
 // nextWait returns the next scripted wait, or a settled terminal's status.
 func (f *fakeHC) nextWait(name string) waitResult {
 	if len(f.waitResults) == 0 {
@@ -243,6 +341,7 @@ func (f *fakeHC) terminalJSON(name string, terminal fakeHCTerminal) []byte {
 		state = "live"
 	}
 	labels := map[string]string{}
+	maps.Copy(labels, terminal.labels)
 	if terminal.kind != "" {
 		labels["gv.harness"] = terminal.kind
 	}
@@ -291,6 +390,16 @@ func labelValue(args []string, key string) string {
 		}
 	}
 	return ""
+}
+
+// labelsMatch reports whether a terminal carries every wanted label.
+func labelsMatch(labels, want map[string]string) bool {
+	for key, value := range want {
+		if labels[key] != value {
+			return false
+		}
+	}
+	return true
 }
 
 // newCoreRunner builds a runner that talks to the fake hc. The settle guard

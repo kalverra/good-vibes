@@ -134,6 +134,20 @@ type Runner struct {
 	worktree  string
 	warned    bool
 	warnMutex sync.Mutex
+
+	// startLimit bounds a warm agent's start, matching the ready wait a fresh
+	// start uses.
+	startLimit time.Duration
+	// warmCtx is canceled on Close so a start in flight gives up.
+	warmCtx    context.Context
+	warmCancel context.CancelFunc
+	warmWG     sync.WaitGroup
+	// warmMu guards the spare bookkeeping below.
+	warmMu     sync.Mutex
+	spares     map[string]*warmSpare
+	nextSpare  map[string]string
+	stopping   map[string]chan struct{}
+	warmClosed bool
 }
 
 // New checks that the process is inside Herdr, that the CLI works, and that the
@@ -155,11 +169,29 @@ func New(opts Options) (*Runner, error) {
 	if err := h.probe(ctx); err != nil {
 		return nil, fmt.Errorf("herdr runner: the %s is not usable: %w", targetCLI(target), err)
 	}
-	return &Runner{
-		opts:     opts,
-		host:     h,
-		worktree: opts.Worktree,
-	}, nil
+	warmCtx, warmCancel := context.WithCancel(context.Background())
+	r := &Runner{
+		opts:       opts,
+		host:       h,
+		worktree:   opts.Worktree,
+		startLimit: newReadyConfig(opts.Ready).startLimit,
+		warmCtx:    warmCtx,
+		warmCancel: warmCancel,
+		spares:     map[string]*warmSpare{},
+		nextSpare:  map[string]string{},
+		stopping:   map[string]chan struct{}{},
+	}
+	// A crashed process can leave a warm agent behind. Clear this run's before
+	// anything else starts using its names.
+	if warmer, ok := h.(warmHost); ok {
+		sweepCtx, cancel := context.WithTimeout(context.Background(), warmSweepTimeout)
+		err := warmer.sweepWarm(sweepCtx)
+		cancel()
+		if err != nil {
+			warnLine(opts.Stderr, "sweep warm agents for run %s: %v", opts.RunID, err)
+		}
+	}
+	return r, nil
 }
 
 // newHost picks the Herdr the run sits in. The desktop app hosts agents through
@@ -204,12 +236,17 @@ func (r *Runner) WrapWith(inner harness.Adapter, role, _ string) (harness.Adapte
 	if role == "" {
 		return nil, errors.New("herdr runner needs a role")
 	}
+	base := agentName(r.opts.Change, role, r.opts.Reviewers)
+	alt := spareName(r.opts.Change, role, r.opts.Reviewers)
+	r.initializeSpare(role, alt)
 	return &roleAdapter{
 		runner:  r,
 		inner:   inner,
 		starter: starter,
 		role:    role,
-		name:    agentName(r.opts.Change, role, r.opts.Reviewers),
+		base:    base,
+		alt:     alt,
+		name:    base,
 	}, nil
 }
 
@@ -222,10 +259,14 @@ func (r *Runner) WrapWith(inner harness.Adapter, role, _ string) (harness.Adapte
 // model it launched with, and the ledger totals already billed, so each turn
 // can return only its own spend.
 type roleAdapter struct {
-	runner   *Runner
-	inner    harness.Adapter
-	starter  harness.Starter
-	role     string
+	runner  *Runner
+	inner   harness.Adapter
+	starter harness.Starter
+	role    string
+	// base and alt are the role's two agent names. A live agent keeps its
+	// name; a warm spare starts under the other one. name is the live agent.
+	base     string
+	alt      string
 	name     string
 	session  string
 	pin      string
@@ -290,9 +331,10 @@ func (a *roleAdapter) settleBeforePrompt(ctx context.Context) error {
 // ensure finds the role's agent or starts one. It reports whether the agent
 // was started by this call. A live agent is kept only when the turn continues
 // its conversation: a pending turn from before a resume, or a turn that passes
-// back the runner's session token. Any other turn stops it and starts fresh.
+// back the runner's session token. Any other turn adopts a matching warm spare,
+// or stops the live agent and starts fresh.
 func (a *roleAdapter) ensure(ctx context.Context, req harness.Request) (agentInfo, bool, error) {
-	info, ok, err := a.runner.host.get(ctx, a.name)
+	info, ok, err := a.findAgent(ctx, req)
 	if err != nil {
 		return agentInfo{}, false, err
 	}
@@ -307,10 +349,32 @@ func (a *roleAdapter) ensure(ctx context.Context, req harness.Request) (agentInf
 		if a.keep(req) && (req.ResumePending || !a.needsPin()) {
 			return info, false, nil
 		}
+		if spare, ok, err := a.takeSpare(ctx, req); err != nil {
+			return agentInfo{}, false, err
+		} else if ok {
+			old := a.name
+			a.adopt(ctx, spare, req)
+			// The spare carries the turn, so the old agent can go in the
+			// background instead of holding up the prompt.
+			a.runner.stopLater(old)
+			return spare.info, true, nil
+		}
 		if err := a.runner.host.stop(ctx, a.name); err != nil {
 			return agentInfo{}, false, fmt.Errorf("stop %s for a new session: %w", a.name, err)
 		}
+	} else if spare, ok, err := a.takeSpare(ctx, req); err != nil {
+		return agentInfo{}, false, err
+	} else if ok {
+		a.adopt(ctx, spare, req)
+		return spare.info, true, nil
 	}
+
+	// A fresh agent always takes the role's base name. If the previous turn
+	// adopted a spare, its old agent may still be stopping in the background.
+	if err := a.runner.awaitStop(ctx, a.base); err != nil {
+		return agentInfo{}, false, err
+	}
+	a.name = a.base
 
 	// The token is never a harness session ID, so the agent always starts with
 	// an empty conversation. A harness that keeps a usage ledger gets a pin so
@@ -342,10 +406,33 @@ func (a *roleAdapter) ensure(ctx context.Context, req harness.Request) (agentInf
 	a.model = req.Model
 	a.ledgerID = ""
 	a.counted = nil
+	a.runner.preferSpare(a.role, a.alt)
 	if err := a.checkAgent(info); err != nil {
 		return agentInfo{}, false, err
 	}
 	return info, true, nil
+}
+
+// findAgent returns the role's live agent. A pending turn may belong to an
+// agent this process started under the alternate name, so a resume checks
+// both.
+func (a *roleAdapter) findAgent(
+	ctx context.Context,
+	req harness.Request,
+) (agentInfo, bool, error) {
+	info, ok, err := a.runner.host.get(ctx, a.name)
+	if err != nil || ok || !req.ResumePending {
+		return info, ok, err
+	}
+	other := a.alt
+	if a.name == a.alt {
+		other = a.base
+	}
+	info, ok, err = a.runner.host.get(ctx, other)
+	if ok {
+		a.name = other
+	}
+	return info, ok, err
 }
 
 // keep reports whether a live agent continues this turn's conversation, and
@@ -670,6 +757,19 @@ func (r *Runner) warnOnce(format string, args ...any) {
 	_, _ = fmt.Fprintf(r.opts.Stderr, "warning: "+format+"\n", args...)
 }
 
+// warnAlways writes a warning that matters each time it happens.
+func (r *Runner) warnAlways(format string, args ...any) {
+	warnLine(r.opts.Stderr, format, args...)
+}
+
+// warnLine writes one warning line when a writer is set.
+func warnLine(w io.Writer, format string, args ...any) {
+	if w == nil {
+		return
+	}
+	_, _ = fmt.Fprintf(w, "warning: "+format+"\n", args...)
+}
+
 // agentNameLimit is Herdr's cap on agent names.
 const agentNameLimit = 32
 
@@ -680,6 +780,21 @@ const agentNameLimit = 32
 // a short hash of it, so two long slugs sharing a prefix still name distinct
 // agents and the role and phase suffix stays intact.
 func agentName(change, role string, reviewers int) string {
+	return agentNameVariant(change, role, reviewers, "")
+}
+
+// spareSuffix marks the alternate agent name a warm spare takes.
+const spareSuffix = "-b"
+
+// spareName is the alternate name for a role's warm spare. It uses the same
+// shortening rule as agentName, so both names fit Herdr's cap.
+func spareName(change, role string, reviewers int) string {
+	return agentNameVariant(change, role, reviewers, spareSuffix)
+}
+
+// agentNameVariant applies the agent name rule with an optional suffix on the
+// role, which lets a role hold two names at once.
+func agentNameVariant(change, role string, reviewers int, variant string) string {
 	if change == "" {
 		change = "gv"
 	}
@@ -688,6 +803,7 @@ func agentName(change, role string, reviewers int) string {
 	if team != "" {
 		suffix += "-phase" + strings.TrimPrefix(team, "p")
 	}
+	suffix += variant
 	name := change + "-" + suffix
 	if len(name) <= agentNameLimit {
 		return name
