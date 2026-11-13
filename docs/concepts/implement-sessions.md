@@ -25,26 +25,26 @@ Below the header, a two-column workspace keeps context beside the controls it be
 **All phases** row for a multi-phase run, every phase in order, and the final gate when the change enables one. Each
 phase takes two lines: its name, then a task badge and a compact agent summary such as
 `claude · Claude Sonnet 4.5 + opencode · GLM 5.3`. A divider separates the phases from the final gate. Run scope opens
-on the All phases row, so the right pane is **Run Assignment**: its worker and reviewers apply to every phase.
-Selecting a phase or the final gate shows that row's lineup instead. The pane lists the worker (or `Harness` for a
-single session) and reviewers as an identity line plus a muted telemetry line with provider, price, and quality score.
-Under another divider, `Phase Tasks` shows the selected phase's checklist with the next unfinished task marked `next`,
-followed by the first lines of the latest handoff.
+on the All phases row, so the right pane is **Run Assignment**: its worker and reviewers apply to every phase. Selecting
+a phase or the final gate shows that row's lineup instead. The pane lists the worker (or `Harness` for a single session)
+and reviewers as an identity line plus a muted telemetry line with provider, price, and quality score. Under another
+divider, `Phase Tasks` shows the selected phase's checklist with the next unfinished task marked `next`, followed by the
+first lines of the latest handoff.
 
 Focus decides what the keys act on. The agents pane opens focused with the worker under the cursor. Press `tab` or
 `shift+tab` to move between the agents, phases, and header panes; the focused pane gets a cyan border. In the phases
 pane, `↑/↓` select the All phases row, a phase, or the final gate and `enter` moves to its lineup. In the agents pane,
 `↑/↓` select a role, `enter` edits its harness or model, and `a` and `d` add and remove reviewers. `esc` returns to the
-phase list, or cancels when there is no pane to return to. Only the focused pane shows the pink `▸` cursor; the
-selected phase keeps a dimmed `│` bar while the agents pane is active. The header owns the run controls: `←/→` change
-the style and `+/-` change the team count. The footer lists only the keys the focused pane understands. `s` confirms and
-starts; canceling changes nothing.
+phase list, or cancels when there is no pane to return to. Only the focused pane shows the pink `▸` cursor; the selected
+phase keeps a dimmed `│` bar while the agents pane is active. The header owns the run controls: `←/→` change the style
+and `+/-` change the team count. The footer lists only the keys the focused pane understands. `s` confirms and starts;
+canceling changes nothing.
 
 A run-wide edit replaces the worker and reviewers on every phase, keeps each phase's cadence, and replans an inherited
 final gate. Selecting a phase or the final gate narrows the edit to that row. A by-effort or resumed roster whose phases
 differ shows `mixed across phases`; run scope leaves it alone until a person confirms an edit. A one-phase run focuses
-the same worker and reviewer controls without an All phases row. See
-[orchestrated runs](orchestrated-runs.md#picking-agents).
+the same worker and reviewer controls without an All phases row.
+[Orchestrated runs](orchestrated-runs.md#picking-agents) covers the full flow.
 
 Terminals narrower than 80 columns stack the two panes into one column. The role editor still shows Artificial Analysis
 attribution where models and scores are chosen, so the start screen does not repeat it.
@@ -136,11 +136,11 @@ OpenCode ids carry their provider first, such as `fireworks-ai/accounts/firework
 colored source tag, a human model name from the provider's pricing entry (falling back to the quality source), and a
 `[router]` tag for router endpoints; the exact id stays visible under the list. Role cards, phase and final rows, and
 the header's review summary use the same concrete model name without the provider tag; a name the sources do not know
-falls back to a readable id. No picker identity prints a tier alias or a generic `model` badge. A harness default
-reads `Harness · default`, and a saved tier that no longer resolves reads `Harness · model unavailable`. Harnesses and
-model families keep their brand colors, such as Anthropic's terracotta for
-Claude and Google blue for Gemini and Antigravity, and providers without a brand color get a stable palette color. Long
-lists scroll with the arrow keys, page keys move a page, and a `N more` note marks hidden rows.
+falls back to a readable id. No picker identity prints a tier alias or a generic `model` badge. A harness default reads
+`Harness · default`, and a saved tier that no longer resolves reads `Harness · model unavailable`. Harnesses and model
+families keep their brand colors, such as Anthropic's terracotta for Claude and Google blue for Gemini and Antigravity,
+and providers without a brand color get a stable palette color. Long lists scroll with the arrow keys, page keys move a
+page, and a `N more` note marks hidden rows.
 
 Prices come from models.dev, the catalog OpenCode uses. The picker matches the provider that serves the model and shows
 the input and output price per million tokens, including that provider's `priority`, `fast`, or `flex` tier when the id
@@ -166,8 +166,7 @@ choose a single session, the current config, a profile, or `by effort`, which pr
 choosing a run lists every phase and opens on the run-wide worker and reviewers, which apply to every phase until you
 edit one. A change rating can also pick the profile, so the header names the profile and where it came from. The roster
 is saved with the run, so phase boundaries follow it without a prompt. `--pick-phases` asks at each boundary instead.
-See
-[orchestrated runs](orchestrated-runs.md).
+See [orchestrated runs](orchestrated-runs.md).
 
 ## What the binary owns
 

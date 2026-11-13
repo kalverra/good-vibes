@@ -177,23 +177,23 @@ On a terminal, `implement` opens a start screen before an orchestrated run. Its 
 `Review: after every phase · opencode · GLM 5.3`, `Review: phases 2–3 per phase · final gate reviews all` for a mixed
 roster, or `Review: none · verify only` in the warning tone. Every phase the run will cover follows as a three-line
 block: the phase with its `effort` tag, the task count, and labeled pills such as
-`build claude · Claude Sonnet 4.5 · final review`, `build opencode · GLM 5.3 · review claude · Claude Opus 4.5 per
-phase`, or `build claude · Claude Sonnet 4.5 · no review`. A change-cadence phase hides its saved reviewers, because the
-final gate reviews it; the detail pane names the gate and `c` brings them back. When the final gate is on, a
-`Final gate` row follows the phases with `fix claude · Claude Opus 4.5 · review opencode · GLM 5.3` and
-`reviewers from run` when its reviewers come from the run. A harness default reads `harness · default`, and a saved tier
-that no longer resolves reads `harness · model unavailable`. A multi-phase run opens on the `All phases` row with the
-agent controls focused. A run-wide edit sets the worker and reviewers for every phase, keeps each phase's cadence,
-clears its effort-profile marker, and replans an inherited final gate; an explicitly configured final lineup stays
-independent. `tab` moves from the agent controls to the phase list, where `↑/↓` select the All phases row, a phase, or
-the final gate. Selecting a phase edits it alone, `c` cycles its cadence, and `A` copies its lineup to every phase; `A`
-never copies into the final gate. A one-phase run focuses the same controls without an All phases row. A mixed by-effort
-or resumed roster reads `mixed across phases` and is not unified until a person confirms an edit. The screen also lists
-the start styles and profiles, and each lineup lists the configured favorites by concrete model name and a custom model
-field.
-`--worker`, `--reviewer`, and `--no-reviewers` prefill every phase and rule out a single session; `--no-pick` skips the
-start screen and the boundary pickers. The roster and final gate lineup are saved in the run state, so boundaries follow
-them without a prompt. `--pick-phases` asks at each boundary instead, including once before the final gate; see
+`build claude · Claude Sonnet 4.5 · final review`,
+`build opencode · GLM 5.3 · review claude · Claude Opus 4.5 per phase`, or
+`build claude · Claude Sonnet 4.5 · no review`. A change-cadence phase hides its saved reviewers, because the final gate
+reviews it; the detail pane names the gate and `c` brings them back. When the final gate is on, a `Final gate` row
+follows the phases with `fix claude · Claude Opus 4.5 · review opencode · GLM 5.3` and `reviewers from run` when its
+reviewers come from the run. A harness default reads `harness · default`, and a saved tier that no longer resolves reads
+`harness · model unavailable`. A multi-phase run opens on the `All phases` row with the agent controls focused. A
+run-wide edit sets the worker and reviewers for every phase, keeps each phase's cadence, clears its effort-profile
+marker, and replans an inherited final gate; an explicitly configured final lineup stays independent. `tab` moves from
+the agent controls to the phase list, where `↑/↓` select the All phases row, a phase, or the final gate. Selecting a
+phase edits it alone, `c` cycles its cadence, and `A` copies its lineup to every phase; `A` never copies into the final
+gate. A one-phase run focuses the same controls without an All phases row. A mixed by-effort or resumed roster reads
+`mixed across phases` and is not unified until a person confirms an edit. The screen also lists the start styles and
+profiles, and each lineup lists the configured favorites by concrete model name and a custom model field. `--worker`,
+`--reviewer`, and `--no-reviewers` prefill every phase and rule out a single session; `--no-pick` skips the start screen
+and the boundary pickers. The roster and final gate lineup are saved in the run state, so boundaries follow them without
+a prompt. `--pick-phases` asks at each boundary instead, including once before the final gate; see
 [Final gate](#final-gate) for the picker. A boundary picker has no phase pane, so `c` works from its agents pane. A
 resume opens the screen with the saved roster and final lineup; changing either starts fresh conversations for the
 changed roles. A resume without a saved roster keeps the old boundary picker. `--print` shows the roster, final gate

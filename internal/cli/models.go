@@ -60,6 +60,9 @@ func printModels(w io.Writer, catalog tui.Catalog) {
 		writef(w, "%s  %s\n", choice.Name, harnessStatus(choice))
 		for _, model := range choice.Models {
 			label := model.Label
+			if model.Tier != "" {
+				label += " (" + model.Tier + ")"
+			}
 			if model.Quality != nil {
 				if compact := model.Quality.Compact(); compact != "" {
 					label += "  " + compact

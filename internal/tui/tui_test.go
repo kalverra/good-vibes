@@ -1251,6 +1251,29 @@ func TestBoundaryPickerCyclesCadenceFromAgentsPane(t *testing.T) {
 	assert.Equal(t, "opencode", form.result.Reviewers[0].Harness)
 }
 
+// TestBoundaryPickerUsesRunRoundBudget keeps the pre-run picker's old rule: a
+// saved lineup's own budget never replaces the budget the run was started with.
+func TestBoundaryPickerUsesRunRoundBudget(t *testing.T) {
+	t.Parallel()
+	initial := testRoles()
+	initial.MaxRounds = 7
+	form := newRoleForm(formOptions{
+		catalog:   testCatalog(),
+		initial:   initial,
+		change:    "rate-limit-api",
+		mode:      "careful",
+		maxRounds: 2,
+		allowKeep: true,
+	})
+	require.False(t, form.hasMasterPane(), "a boundary picker has no phase roster")
+	form.roles.MaxRounds = initial.MaxRounds
+
+	assert.Equal(t, 2, form.currentMaxRounds(), "the run's budget wins over the lineup's")
+	form.submit()
+	require.NotNil(t, form.result)
+	assert.Equal(t, 2, form.result.MaxRounds, "the boundary picker returns the run budget")
+}
+
 func TestRoleFormEffortTagTone(t *testing.T) {
 	t.Parallel()
 	brief := rosterBrief()
@@ -1333,10 +1356,40 @@ func TestRoleFormPhaseWindowFollowsHeight(t *testing.T) {
 	require.NotEqual(t, -1, selectedIndex, "the window keeps the selected phase in view")
 	require.NotEqual(t, -1, finalIndex, "the final gate row stays in view")
 	assert.Less(t, finalIndex, 24, "the final row fits the terminal height")
-	assert.Contains(t, view, "↑ 3 more")
+	assert.Contains(t, view, "↑ 4 more")
 	assert.Contains(t, view, "↓ 1 more")
 	assert.Contains(t, lines[selectedIndex+2], "build claude · sonnet ·",
 		"the selected phase keeps its pill line, clipped only at the pane edge")
+}
+
+// TestRoleFormWrappedPhaseFooterKeepsFinalGateVisible covers the narrow case
+// where the phase-scope hints wrap: the row window must shrink by the real
+// footer height so the final gate still fits at 80x24.
+func TestRoleFormWrappedPhaseFooterKeepsFinalGateVisible(t *testing.T) {
+	t.Parallel()
+	form := gatePlanForm(t)
+	form.height = 24
+	form.changePhase(1)
+	form.focus = focusPhases
+	view := plain(form.View(80))
+	lines := strings.Split(view, "\n")
+
+	finalIndex, footerIndex := -1, -1
+	for i, line := range lines {
+		if strings.Contains(line, "Final gate") {
+			finalIndex = i
+		}
+		if strings.HasPrefix(line, "↑/↓ select row") {
+			footerIndex = i
+		}
+	}
+	require.NotEqual(t, -1, finalIndex, "the final gate row stays in view")
+	require.NotEqual(t, -1, footerIndex, "the phase footer renders")
+	require.Greater(t, len(lines), footerIndex+1)
+	assert.Equal(t, "esc cancel", strings.TrimSpace(lines[footerIndex+1]),
+		"phase hints wrap to a second footer line at 80 columns")
+	assert.Less(t, finalIndex, footerIndex, "the wrapped footer leaves the final gate on screen")
+	assert.Less(t, footerIndex+1, 24, "the whole footer fits the terminal height")
 }
 
 func TestPhaseWindowReservesResumeHeaderLines(t *testing.T) {
@@ -6028,7 +6081,9 @@ func TestRoleFormPhaseEditLeavesOtherPhasesAlone(t *testing.T) {
 	first, _ = orchestrate.FindLineup(form.roster, 1)
 	assert.Equal(t, worker, first.Worker)
 	assert.Empty(t, first.Profile)
-	assert.Empty(t, second.Profile)
+	second, _ = orchestrate.FindLineup(form.roster, 2)
+	assert.Equal(t, worker, second.Worker, "A copies the selected phase worker")
+	assert.Empty(t, second.Profile, "A clears the selected phase profile marker")
 }
 
 func TestRoleFormExplicitFinalSurvivesRunEdit(t *testing.T) {

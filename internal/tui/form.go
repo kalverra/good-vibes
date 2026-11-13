@@ -116,6 +116,8 @@ type roleForm struct {
 	resultFinal        *orchestrate.FinalLineup
 
 	width, height int
+	// footerLines is the wrapped height of startHints for the current view.
+	footerLines   int
 	finished      bool
 	canceled      bool
 	result        *orchestrate.Roles
@@ -300,10 +302,11 @@ func (f *roleForm) normalizeScope() {
 	f.runReviewersMixed = false
 }
 
-// currentMaxRounds is the round budget the current lineup carries.
+// currentMaxRounds is the round budget the current lineup carries. A boundary
+// picker has no styles, so the run's budget wins over any saved lineup budget.
 func (f *roleForm) currentMaxRounds() int {
 	maxRounds := f.roles.MaxRounds
-	if maxRounds < 1 {
+	if len(f.opts.styles) == 0 || maxRounds < 1 {
 		maxRounds = f.opts.maxRounds
 	}
 	if maxRounds < 1 {
@@ -319,11 +322,8 @@ func (f *roleForm) loadRun() {
 	maxRounds := f.currentMaxRounds()
 	roles := f.roles
 	if f.planning {
-		for _, phase := range f.phases {
-			if lineup, ok := orchestrate.FindLineup(f.roster, phase.Number); ok {
-				roles = lineup.Roles(maxRounds)
-				break
-			}
+		if lineup, ok := f.firstRunLineup(); ok {
+			roles = lineup.Roles(maxRounds)
 		}
 	}
 	roles.Reviewers = append([]orchestrate.Role(nil), roles.Reviewers...)
@@ -1361,13 +1361,8 @@ func (f *roleForm) setRole(index int, role orchestrate.Role) {
 // submit validates and closes the form.
 func (f *roleForm) submit() {
 	f.saveCurrent()
-	if len(f.opts.styles) == 0 {
-		f.roles.MaxRounds = f.opts.maxRounds
-	}
-	if f.roles.MaxRounds < 1 {
-		f.roles.MaxRounds = 3
-	}
-	maxRounds := f.roles.MaxRounds
+	maxRounds := f.currentMaxRounds()
+	f.roles.MaxRounds = maxRounds
 	if f.planning {
 		if err := orchestrate.ValidateLineups(maxRounds, f.roster); err != nil {
 			f.errMsg = err.Error()
@@ -1431,6 +1426,10 @@ func (f *roleForm) View(width int) string {
 	}
 	if f.editor != nil {
 		return f.editor.View(width)
+	}
+	f.footerLines = 1
+	if len(f.opts.styles) > 0 {
+		f.footerLines = strings.Count(f.startHints(width), "\n") + 1
 	}
 
 	var b strings.Builder
@@ -2171,11 +2170,15 @@ func (f *roleForm) phaseWindow() int {
 	if f.height <= 0 {
 		return defaultRows
 	}
-	// Header (4 lines), a blank line, the footer and its blank line (2), the
-	// pane border (2), the divider plus the final row (5), and the scroll
+	// Header (4 lines), a blank line, the wrapped footer and its blank line,
+	// the pane border (2), the divider plus the final row (5), and the scroll
 	// notes (2). The All phases row adds two lines when it is shown. A resume
 	// adds a line to the header, and a stop reason adds another.
-	reserved := 4 + 1 + 2 + 2 + 5 + 2
+	footer := f.footerLines
+	if footer < 1 {
+		footer = 1
+	}
+	reserved := 4 + 1 + (1 + footer) + 2 + 5 + 2
 	if f.hasRunRow() {
 		reserved += 2
 	}
