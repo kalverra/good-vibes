@@ -2,10 +2,12 @@
 // the panel. The panel's Design, Handoff, and Review buttons open it with a
 // { file } prop. A check pill opens its failed log with { file, plain }, which
 // draws the log in a code block instead of reading it as markdown. The view
-// reloads when the file's folder changes.
+// reloads when the file's folder changes. A ```mermaid fence draws as a
+// diagram: see mermaid.js.
 import { View, div } from "gpui-kit";
 import { h_flex, v_flex, TextView } from "gpui-base";
 import { props, readTextFile, theme, watchFolder } from "herdr";
+import { Diagrams, splitMermaid } from "./mermaid.js";
 
 // MAX is the largest file this viewer reads. A huge file would stall a frame.
 const MAX = 400000;
@@ -20,6 +22,9 @@ export default class Document extends View {
     this.file = pr?.file ?? props()?.file ?? "";
     this.plain = Boolean(pr?.plain ?? props()?.plain ?? false);
     this.text = null;
+    this.parts = null;
+    this.diagrams = new Diagrams();
+    this.width = 400;
     this.error = this.file ? null : "No file to show";
     this.loading = Boolean(this.file);
     this.load(cx);
@@ -36,18 +41,24 @@ export default class Document extends View {
         if (this.file !== file) return;
         if (text === null) {
           this.text = null;
+          this.parts = null;
           this.error = `${name(file)} is not there yet.`;
         } else if (text.includes("\0")) {
           this.text = null;
+          this.parts = null;
           this.error = "Binary file · no text preview";
         } else {
           const shown = text.length > MAX ? `${text.slice(0, MAX)}\n… (file truncated)` : text;
           this.text = this.plain ? shown : stripFrontmatter(shown);
+          // A plain log is one code block, so only a document has diagrams.
+          this.parts = this.plain ? null : splitMermaid(this.text);
+          this.diagrams.retry();
           this.error = null;
         }
       } catch (e) {
         if (this.file === file) {
           this.text = null;
+          this.parts = null;
           this.error = String(e?.message ?? e);
         }
       } finally {
@@ -78,11 +89,16 @@ export default class Document extends View {
     });
   }
 
-  render() {
+  render(cx) {
     const t = theme();
     const parts = splitPath(this.file);
     return v_flex()
       .id("good-vibes-document")
+      .on_size_change((size, cx) => {
+        if (Math.abs(size.width - this.width) <= 1) return;
+        this.width = size.width;
+        cx.notify();
+      })
       .size_full()
       .min_h(0)
       .bg(t.background)
@@ -118,15 +134,14 @@ export default class Document extends View {
           .px(16)
           .py(12)
           .when(this.text != null, (el) =>
-            el.child(
-              TextView.markdown(
-                `good-vibes-document-${this.file}`,
-                this.plain ? codeBlock(this.text) : this.text,
-              )
-                .w_full()
-                .selectable(true)
-                .scrollable(true)
-                .text_size(13.5),
+            el.children(
+              this.parts
+                ? this.parts.map((part, i) =>
+                    part.kind === "mermaid"
+                      ? this.diagrams.view(part, i, t, cx, this.width - 40)
+                      : markdown(`${this.file}-${i}`, part.text),
+                  )
+                : [markdown(this.file, this.plain ? codeBlock(this.text) : this.text)],
             ),
           )
           .when(this.text == null, (el) =>
@@ -139,6 +154,15 @@ export default class Document extends View {
           ),
       );
   }
+}
+
+// markdown draws one run of markdown text.
+function markdown(id, text) {
+  return TextView.markdown(`good-vibes-document-${id}`, text)
+    .w_full()
+    .selectable(true)
+    .scrollable(true)
+    .text_size(13.5);
 }
 
 // codeBlock wraps a plain log in a markdown fence long enough that the log

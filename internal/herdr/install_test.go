@@ -62,7 +62,7 @@ func TestInstallMakesStateCurrent(t *testing.T) {
 	var record installRecordData
 	require.NoError(t, json.Unmarshal(data, &record))
 	assert.Equal(t, "0.1.0", record.Version)
-	assert.Len(t, record.Files, 8)
+	assert.Len(t, record.Files, 9)
 }
 
 func TestInstallRefreshesOutdatedMod(t *testing.T) {
