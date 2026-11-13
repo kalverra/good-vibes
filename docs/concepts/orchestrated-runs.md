@@ -526,14 +526,17 @@ The progress display is separate from the runner and works in both Herdr shapes:
 herdr-core, and the multiplexer, which reports through pane metadata.
 
 Inside the desktop app, `[herdr] app = "ask"` offers the native setup once before the start screen: it installs the
-good-vibes panel, turns on the Herdr runner, and uses plain output for the run. Answering no is remembered;
-`good-vibes herdr setup` and `herdr remove` change the choice later. `herdr.app = "on"` refreshes an outdated mod
-without asking, and an edited mod is only a warning. See [run inside Herdr](../guides/herdr.md#set-up-the-desktop-app).
+good-vibes panel and turns on the Herdr runner. Answering no is remembered; `good-vibes herdr setup` and `herdr remove`
+change the choice later. `herdr.app = "on"` refreshes an outdated mod without asking, and an edited mod is only a
+warning. See [run inside Herdr](../guides/herdr.md#set-up-the-desktop-app).
 
 Agents started by the Herdr runner carry `gv.run`, `gv.change`, `gv.role`, and, on a lane, `gv.team=p<n>` labels. The
 panel joins live app terminals to the run's roles through those labels. Agent names are readable:
 `<change>-<role>-phase<n>`, with a numbered reviewer when the phase has more than one (`<change>-reviewer-1-phase2`),
-and `final-worker` or `final-reviewer` at the final gate.
+and `final-worker` or `final-reviewer` at the final gate. In the desktop app, the runner opens the run's **wall** as a
+grid of slot panes (up to 6 slots in at most two columns and three rows), each held open by a placeholder terminal, and
+shows each role's live agent in its slot with `herdr-app`. Finished lanes and dropped roles retire their agents and
+release their slots for reuse, while a stopped or finished run leaves the slots as they are.
 
 Before the next turn, the desktop-app runner settles the turn it just took. Herdr reports the agent idle when the
 harness ends a turn, but the runner also waits out any child process the turn started and a quiet window. The window is
@@ -569,9 +572,7 @@ the run stops as it would for a fresh start. Every way a run ends stops its spar
 - `dashboard` forces the live dashboard on a terminal.
 - `plain` streams runner lines and the worker's harness output.
 
-With the panel set up, a plain run in the desktop app is a short log of phase, task, verify, and review lines plus the
-line `Agents and checks are in the run's worktree space.` When running on a terminal, `auto` shows the full live
-dashboard.
+When running on a terminal, including inside the Herdr desktop app, `auto` shows the full live dashboard.
 
 `--ui` overrides the setting for one run. The dashboard has two layouts. Overview Mode is the default. Its top line is a
 HUD: the change and, when one is selected, the profile on the left, then the run's task count, total spend, and elapsed

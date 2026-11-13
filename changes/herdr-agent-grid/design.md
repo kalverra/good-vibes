@@ -327,7 +327,7 @@ and have a documented fallback)
 
 Effort: easy (rewrites docs against code that already exists)
 
-- [ ] Docs: rewrite the wall paragraphs and the "Layout and logs" section of `docs/guides/herdr.md`, and fix its
+- [x] Docs: rewrite the wall paragraphs and the "Layout and logs" section of `docs/guides/herdr.md`, and fix its
       statements that the app uses plain output and that the watch pane draws the run. Update the runners section of
       `docs/concepts/orchestrated-runs.md`, the `wall` shape and the `watch` text in `docs/reference/commands.md`, and
       the plain-output sentence in `docs/reference/config.md`. Refresh `sources` and `last_verified` front matter, then

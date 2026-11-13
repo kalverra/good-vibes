@@ -4,7 +4,7 @@ title: Commands
 type: reference
 summary: Every good-vibes command, its flags, and what it writes.
 tags: [cli]
-sources: ["internal/cli/*.go", "internal/tui/*.go", "cmd/good-vibes/main.go", "internal/templates/files/agents.md"]
+sources: ["internal/cli/*.go", "internal/tui/*.go", "internal/feed/*.go", "cmd/good-vibes/main.go", "internal/templates/files/agents.md"]
 last_verified: 2026-11-13
 ---
 
@@ -144,7 +144,7 @@ read carries an `error` string and does not fail the command. Paths are absolute
 
 ```json
 {
-  "version": 6,
+  "version": 7,
   "project": "/abs/project",
   "changes": [{
     "slug": "herdr-panel", "title": "A good-vibes panel", "status": "implementing",
@@ -222,7 +222,7 @@ read carries an `error` string and does not fail the command. Paths are absolute
                             "cost_usd": 0.12, "has_cost": true}]},
       "cost_per_task": 0.084,
       "worktree": "/abs/worktree", "branch": "gv/herdr-panel", "terminal": "t16",
-      "wall": {"space": "gv-1a2b3c4d5e6f", "tab": "gv-1a2b3c4d5e6f-w", "terminal": "t17"},
+      "wall": {"space": "gv-1a2b3c4d5e6f", "tab": "gv-1a2b3c4d5e6f-w"},
       "resume": "good-vibes implement herdr-panel --run 20261102-150405-herdr-panel",
       "roles": [{"role": "worker", "harness": "claude", "model": "sonnet", "team": "p1",
                  "usage": {"duration_seconds": 720, "cost_usd": 0.3, "has_cost": true,
@@ -261,9 +261,8 @@ read carries an `error` string and does not fail the command. Paths are absolute
 ```
 
 A run's `review` is null until a reviewer writes a verdict, and `terminal` is null outside the Herdr desktop app. `wall`
-holds the Herdr space, tab, and watch terminal that show the run's agents, or is null outside the app and when the wall
-could not be opened. Run spend lives in `usage.cost_usd` as one live total, covering checkpointed work and open
-in-flight turns.
+holds the Herdr space and tab that show the run's agents, or is null outside the app and when the wall could not be
+opened. Run spend lives in `usage.cost_usd` as one live total, covering checkpointed work and open in-flight turns.
 
 Each phase carries `state`: `done`, `active`, or `queued`. The binary decides that state and the folding, so every
 reader shows the same phase marks. `segments` groups adjacent phases in one state: `done` and `queued` runs become one
@@ -398,8 +397,7 @@ lane ticks, so its `done/total` matches `status`. With no slug it follows the on
 slug or `--run <id>` when several are active. A terminal redraws every `--interval` (default 1s) until the run is done
 or Ctrl-C; `--once` prints one plain frame. `--hold` keeps the last frame after the run is done and waits for Ctrl-C,
 and a failed load shows one error line and retries on the next tick instead of closing. Without `--width`, a terminal
-uses its own width. It never starts, stops, or resumes a run. In the desktop app, the run wall's watch pane runs this
-command with `--hold`, so a finished run's frame stays in the space until you close the tab.
+uses its own width. It never starts, stops, or resumes a run.
 
 `commit` turns the checkpoints an orchestrated run wrote into real commits. `--per task` writes one commit per approved
 task, `--per phase` one per phase, and `--per squash` one for the whole run. Replaying is idempotent: the branch is
