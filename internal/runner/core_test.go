@@ -42,18 +42,20 @@ type fakeHC struct {
 	sent      map[string]bool
 	// runGate blocks `hc run` for one name until the channel closes, which
 	// lets a test hold a warm spare in its starting state.
-	runGate map[string]chan struct{}
+	runGate  map[string]chan struct{}
+	runCount map[string]int
 }
 
 // fakeHCTerminal is one child terminal's state.
 type fakeHCTerminal struct {
-	kind   string
-	status string
-	cwd    string
-	state  string
-	pid    int
-	turn   int
-	labels map[string]string
+	address string
+	kind    string
+	status  string
+	cwd     string
+	state   string
+	pid     int
+	turn    int
+	labels  map[string]string
 }
 
 func newFakeHC() *fakeHC {
@@ -64,6 +66,7 @@ func newFakeHC() *fakeHC {
 		getScript: map[string][]fakeHCTerminal{},
 		sent:      map[string]bool{},
 		runGate:   map[string]chan struct{}{},
+		runCount:  map[string]int{},
 	}
 }
 
@@ -149,14 +152,20 @@ func (f *fakeHC) command(ctx context.Context, args ...string) ([]byte, []byte, e
 				labels[label] = value
 			}
 		}
+		f.runCount[name]++
+		addr := "t-" + name
+		if f.runCount[name] > 1 {
+			addr = fmt.Sprintf("t-%s-%d", name, f.runCount[name])
+		}
 		terminal := fakeHCTerminal{
-			kind:   labelValue(args, "gv.harness"),
-			status: status,
-			cwd:    flagValue(args, "--cwd"),
-			state:  "live",
-			pid:    100,
-			turn:   1,
-			labels: labels,
+			address: addr,
+			kind:    labelValue(args, "gv.harness"),
+			status:  status,
+			cwd:     flagValue(args, "--cwd"),
+			state:   "live",
+			pid:     100,
+			turn:    1,
+			labels:  labels,
 		}
 		f.terminals[name] = terminal
 		return f.terminalJSON(name, terminal), nil, nil
@@ -357,8 +366,12 @@ func (f *fakeHC) terminalJSON(name string, terminal fakeHCTerminal) []byte {
 	if terminal.kind != "" {
 		labels["gv.harness"] = terminal.kind
 	}
+	addr := terminal.address
+	if addr == "" {
+		addr = "t-" + name
+	}
 	body := map[string]any{
-		"address": "t-" + name,
+		"address": addr,
 		"name":    name,
 		"cwd":     terminal.cwd,
 		"state":   state,
@@ -433,8 +446,8 @@ func newCoreRunnerWith(t *testing.T, fake *fakeHC, settle SettleOptions) *Runner
 	return newCoreRunnerBuilder(t, fake, settle, ReadyOptions{StartQuiet: -1, DeliveryCheck: -1}, nil)
 }
 
-// newCoreRunnerInWall is newCoreRunner with a run wall every agent joins.
-func newCoreRunnerInWall(t *testing.T, fake *fakeHC, wall *Wall) *Runner {
+// newCoreRunnerInGrid is newCoreRunner with a shared slot grid.
+func newCoreRunnerInGrid(t *testing.T, fake *fakeHC, grid *Grid) *Runner {
 	t.Helper()
 	return newCoreRunnerBuilder(t, fake, SettleOptions{
 		Quiet: 5 * time.Millisecond,
@@ -442,7 +455,7 @@ func newCoreRunnerInWall(t *testing.T, fake *fakeHC, wall *Wall) *Runner {
 		Processes: func(context.Context) (map[int]int, error) {
 			return map[int]int{}, nil
 		},
-	}, ReadyOptions{StartQuiet: -1, DeliveryCheck: -1}, wall)
+	}, ReadyOptions{StartQuiet: -1, DeliveryCheck: -1}, grid)
 }
 
 // newCoreRunnerBuilder builds the runner every core test uses.
@@ -451,7 +464,7 @@ func newCoreRunnerBuilder(
 	fake *fakeHC,
 	settle SettleOptions,
 	ready ReadyOptions,
-	wall *Wall,
+	grid *Grid,
 ) *Runner {
 	t.Helper()
 	worktree := t.TempDir()
@@ -467,7 +480,7 @@ func newCoreRunnerBuilder(
 		Worktree:    worktree,
 		RunID:       "run-1",
 		Change:      "rate-limit-api",
-		Wall:        wall,
+		Grid:        grid,
 		Reviewers:   2,
 		Environ:     []string{"HC_TERMINAL_ID=" + fake.terminal},
 		CoreCommand: fake.command,
@@ -565,22 +578,34 @@ func TestCoreLaneReviewerLabelsBaseRole(t *testing.T) {
 	assert.Equal(t, "p4", labelValue(run[0], "gv.team"))
 }
 
-// TestCoreLaneAgentsJoinWall checks every lane's agent starts in the run's
-// space and tab, so a worker and its reviewers land in the one wall.
-func TestCoreLaneAgentsJoinWall(t *testing.T) {
+// TestCoreLaneAgentsShowInGrid checks every lane's agent starts without
+// herdr.* labels and shows in its own slot in the shared grid.
+func TestCoreLaneAgentsShowInGrid(t *testing.T) {
 	t.Parallel()
-	wall := &Wall{Space: "sp-1", Tab: "tb-1"}
+	fakeApp := &wallFakeApp{}
+	wall := Wall{
+		Space: "sp-1",
+		Tab:   "tb-1",
+		Slots: []Slot{
+			{Pane: "p1", Terminal: "t-s1"},
+			{Pane: "p2", Terminal: "t-s2"},
+			{Pane: "p3", Terminal: "t-s3"},
+			{Pane: "p4", Terminal: "t-s4"},
+		},
+	}
+	grid := NewGrid(wall, WallOptions{RunID: "run-1", AppCommand: fakeApp.command}, nil)
 	cases := []struct {
 		role string
 		name string
+		pane string
 	}{
-		{role: "worker-p3", name: "rate-limit-api-worker-phase3"},
-		{role: "reviewer-1-p4", name: "rate-limit-api-reviewer-1-phase4"},
-		{role: "final-reviewer-1", name: "rate-limit-api-final-reviewer-1"},
+		{role: "worker-p3", name: "rate-limit-api-worker-phase3", pane: "p1"},
+		{role: "reviewer-1-p4", name: "rate-limit-api-reviewer-1-phase4", pane: "p2"},
+		{role: "final-reviewer-1", name: "rate-limit-api-final-reviewer-1", pane: "p3"},
 	}
 	for _, tc := range cases {
 		fake := newFakeHC()
-		runner := newCoreRunnerInWall(t, fake, wall)
+		runner := newCoreRunnerInGrid(t, fake, grid)
 		adapter, err := runner.Wrap(fakeAdapter{name: "claude"}, tc.role)
 		require.NoError(t, err)
 
@@ -592,19 +617,35 @@ func TestCoreLaneAgentsJoinWall(t *testing.T) {
 		run := fake.callsMatching("run")
 		require.Len(t, run, 1)
 		assert.Equal(t, tc.name, flagValue(run[0], "--name"))
-		assert.Equal(t, "sp-1", labelValue(run[0], "herdr.space"))
-		assert.Equal(t, "tb-1", labelValue(run[0], "herdr.tab"))
+		assert.Empty(t, labelValue(run[0], "herdr.space"))
+		assert.Empty(t, labelValue(run[0], "herdr.tab"))
+	}
+
+	shows := fakeApp.showRequests()
+	require.Len(t, shows, 3)
+	for i, tc := range cases {
+		assert.Equal(t, "t-"+tc.name, shows[i].Terminal)
+		assert.Equal(t, tc.pane, shows[i].Pane)
 	}
 }
 
-// TestCoreReplacementRejoinsWall checks the agent that replaces a stopped one
-// starts with the same wall labels, so the pane goes back where the old one was.
-func TestCoreReplacementRejoinsWall(t *testing.T) {
+// TestCoreReplacementShowsInSameSlot checks the agent that replaces a stopped
+// one starts without herdr.* labels and shows in the same slot.
+func TestCoreReplacementShowsInSameSlot(t *testing.T) {
 	t.Parallel()
 	fake := newFakeHC()
 	fake.killDelay = 2
-	wall := &Wall{Space: "sp-1", Tab: "tb-1"}
-	runner := newCoreRunnerInWall(t, fake, wall)
+	fakeApp := &wallFakeApp{}
+	wall := Wall{
+		Space: "sp-1",
+		Tab:   "tb-1",
+		Slots: []Slot{
+			{Pane: "p1", Terminal: "t-s1"},
+			{Pane: "p2", Terminal: "t-s2"},
+		},
+	}
+	grid := NewGrid(wall, WallOptions{RunID: "run-1", AppCommand: fakeApp.command}, nil)
+	runner := newCoreRunnerInGrid(t, fake, grid)
 	adapter, err := runner.Wrap(fakeAdapter{name: "claude"}, "worker")
 	require.NoError(t, err)
 
@@ -621,9 +662,13 @@ func TestCoreReplacementRejoinsWall(t *testing.T) {
 	run := fake.callsMatching("run")
 	require.Len(t, run, 2, "a new session replaces the agent")
 	for i, call := range run {
-		assert.Equal(t, "sp-1", labelValue(call, "herdr.space"), "start %d", i)
-		assert.Equal(t, "tb-1", labelValue(call, "herdr.tab"), "start %d", i)
+		assert.Empty(t, labelValue(call, "herdr.space"), "start %d", i)
+		assert.Empty(t, labelValue(call, "herdr.tab"), "start %d", i)
 	}
+	shows := fakeApp.showRequests()
+	require.Len(t, shows, 2)
+	assert.Equal(t, "p1", shows[0].Pane)
+	assert.Equal(t, "p1", shows[1].Pane)
 	assert.Equal(t, [][]string{{
 		"kill", agentName("rate-limit-api", "worker", 2), "--json",
 	}}, fake.callsMatching("kill"))

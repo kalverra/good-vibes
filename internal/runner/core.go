@@ -84,17 +84,18 @@ const (
 )
 
 // coreHost hosts each role's agent as a child terminal of the run terminal in
-// the Herdr desktop app. A child appears as a sub-agent in the run's tab unless
-// the run has a wall, where it joins as a pane.
+// the Herdr desktop app. A child appears as a sub-agent in the run's tab, and
+// when a grid is set, non-warm agents are shown in their role's slot.
 type coreHost struct {
 	client   *coreClient
 	terminal string
 	worktree string
 	runID    string
 	change   string
-	wall     *Wall
+	grid     *Grid
 	guard    *settleGuard
 	ready    readyConfig
+	warn     func(string, ...any)
 }
 
 // newCoreHost builds the desktop-app host for one run.
@@ -112,10 +113,28 @@ func newCoreHost(opts Options, target herdr.Target) (*coreHost, error) {
 		worktree: opts.Worktree,
 		runID:    opts.RunID,
 		change:   opts.Change,
-		wall:     opts.Wall,
+		grid:     opts.Grid,
 		guard:    newSettleGuard(opts.Settle, opts.Stderr),
 		ready:    newReadyConfig(opts.Ready),
 	}, nil
+}
+
+// place shows a role's live terminal in its grid slot.
+func (h *coreHost) place(ctx context.Context, terminal, role string) error {
+	if h.grid == nil {
+		return nil
+	}
+	return h.grid.Show(ctx, role, terminal)
+}
+
+func (h *coreHost) warnOnce(format string, args ...any) {
+	if h.warn != nil {
+		h.warn(format, args...)
+		return
+	}
+	if h.guard != nil {
+		warnLine(h.guard.stderr, format, args...)
+	}
 }
 
 // probe checks that hc answers for the run's terminal.
@@ -199,14 +218,6 @@ func (h *coreHost) startWith(
 	if warm != "" {
 		args = append(args, "--label", warm)
 	}
-	if h.wall != nil {
-		if h.wall.Space != "" {
-			args = append(args, "--label", "herdr.space="+h.wall.Space)
-		}
-		if h.wall.Tab != "" {
-			args = append(args, "--label", "herdr.tab="+h.wall.Tab)
-		}
-	}
 	if h.change != "" {
 		args = append(args, "--label", "gv.change="+h.change)
 	}
@@ -222,6 +233,11 @@ func (h *coreHost) startWith(
 	var terminal terminalInfo
 	if err := decodeHC([]string{"run"}, data, &terminal); err != nil {
 		return agentInfo{}, err
+	}
+	if warm == "" && terminal.Address != "" {
+		if err := h.place(ctx, terminal.Address, role); err != nil {
+			h.warnOnce("place %s (%s): %v", role, name, err)
+		}
 	}
 	info := h.info(name, terminal)
 	if info.Kind == "" {

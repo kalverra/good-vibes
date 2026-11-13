@@ -20,6 +20,7 @@ import (
 	"github.com/kalverra/good-vibes/internal/herdr"
 	"github.com/kalverra/good-vibes/internal/implement"
 	"github.com/kalverra/good-vibes/internal/pricing"
+	herdrrunner "github.com/kalverra/good-vibes/internal/runner"
 )
 
 // ErrStopped reports a run that stopped and can resume.
@@ -285,6 +286,7 @@ type runner struct {
 	// wallTried records that this process already tried to open the run wall,
 	// so a phase boundary never opens a second one.
 	wallTried bool
+	wallGrid  *herdrrunner.Grid
 	// eventMu serializes events, reporting, and display calls. Lanes run in
 	// parallel and share one observer and display.
 	eventMu sync.Mutex
@@ -528,8 +530,8 @@ func (r *runner) setup(ctx context.Context, repo *gitx.Repo, resume bool, initia
 	}
 
 	// The wall is opened before any adapter resolves, so the first agent of the
-	// run joins it. A run outside the desktop app leaves it empty.
-	r.ensureWall(ctx)
+	// run has a grid ready. A run outside the desktop app leaves it empty.
+	r.ensureWall(ctx, todo)
 
 	if err := r.applyRunRoles(); err != nil {
 		return err

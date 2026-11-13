@@ -184,6 +184,30 @@ func (f *wallFakeApp) splitRequests() []struct {
 	return out
 }
 
+func (f *wallFakeApp) showRequests() []struct {
+	Terminal string `json:"terminal"`
+	Pane     string `json:"pane"`
+} {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	var out []struct {
+		Terminal string `json:"terminal"`
+		Pane     string `json:"pane"`
+	}
+	for _, call := range f.calls {
+		if len(call) >= 3 && call[0] == "do" && call[1] == "terminal.show" {
+			var req struct {
+				Terminal string `json:"terminal"`
+				Pane     string `json:"pane"`
+			}
+			if json.Unmarshal([]byte(call[2]), &req) == nil {
+				out = append(out, req)
+			}
+		}
+	}
+	return out
+}
+
 func wallTestOptions(fakeHC *wallFakeHC, fakeApp *wallFakeApp) WallOptions {
 	return WallOptions{
 		Worktree:    "/tmp/run-worktree",

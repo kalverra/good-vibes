@@ -1433,7 +1433,7 @@ func (l *lane) resolveRoles(
 				Worktree:  l.worktree.Dir,
 				RunID:     l.runID(),
 				Change:    l.r.opts.Slug,
-				Wall:      l.r.wall(),
+				Grid:      l.r.grid(),
 				Reviewers: len(roles.Reviewers),
 				Split:     cfg.Implement.HerdrSplit,
 				Environ:   l.r.opts.Environ,

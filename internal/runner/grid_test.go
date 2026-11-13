@@ -1,0 +1,266 @@
+package runner
+
+import (
+	"context"
+	"errors"
+	"fmt"
+	"strings"
+	"sync"
+	"testing"
+
+	"github.com/stretchr/testify/assert"
+	"github.com/stretchr/testify/require"
+
+	"github.com/kalverra/good-vibes/internal/harness"
+)
+
+func TestGridShowClaimsReusesAndMemos(t *testing.T) {
+	t.Parallel()
+	fakeHC := &wallFakeHC{}
+	fakeApp := &wallFakeApp{}
+	var saved []Wall
+	wall := Wall{
+		Space: "sp-1",
+		Tab:   "tb-1",
+		Slots: []Slot{
+			{Pane: "p1", Terminal: "t1"},
+			{Pane: "p2", Terminal: "t2"},
+		},
+	}
+	grid := NewGrid(wall, WallOptions{
+		RunID:       "run-1",
+		Change:      "rate-limit-api",
+		CoreCommand: fakeHC.command,
+		AppCommand:  fakeApp.command,
+	}, func(w Wall) error {
+		saved = append(saved, w)
+		return nil
+	})
+
+	ctx := context.Background()
+	require.NoError(t, grid.Show(ctx, "worker", "t-w1"))
+	require.NoError(t, grid.Show(ctx, "worker", "t-w1")) // memo hit
+	require.NoError(t, grid.Show(ctx, "worker", "t-w2")) // replacement in same slot
+	require.NoError(t, grid.Show(ctx, "reviewer-1", "t-r1"))
+	require.NoError(t, grid.Show(ctx, "reviewer-2", "t-r2")) // grows grid
+
+	shows := fakeApp.showRequests()
+	require.Len(t, shows, 4)
+	assert.Equal(t, "p1", shows[0].Pane)
+	assert.Equal(t, "t-w1", shows[0].Terminal)
+	assert.Equal(t, "p1", shows[1].Pane)
+	assert.Equal(t, "t-w2", shows[1].Terminal)
+	assert.Equal(t, "p2", shows[2].Pane)
+	assert.Equal(t, "t-r1", shows[2].Terminal)
+	assert.Equal(t, "p2", shows[3].Pane) // fakeApp starts nextIdx=1 -> p2; verify terminal matches
+	assert.Equal(t, "t-r2", shows[3].Terminal)
+
+	splits := fakeApp.splitRequests()
+	require.Len(t, splits, 1)
+	assert.Equal(t, "p2", splits[0].Pane)
+	assert.Equal(t, "down", splits[0].Direction)
+
+	// Saved once per claim/grow (worker, reviewer-1, reviewer-2).
+	require.Len(t, saved, 3)
+	assert.Equal(t, "worker", saved[0].Slots[0].Role)
+	assert.Equal(t, "reviewer-1", saved[1].Slots[1].Role)
+	assert.Len(t, saved[2].Slots, 3)
+	assert.Equal(t, "reviewer-2", saved[2].Slots[2].Role)
+}
+
+func TestGridShowLaneRace(t *testing.T) {
+	t.Parallel()
+	fakeApp := &wallFakeApp{}
+	var saveMu sync.Mutex
+	var lastSaved Wall
+	wall := Wall{
+		Space: "sp-1",
+		Tab:   "tb-1",
+		Slots: []Slot{
+			{Pane: "p1", Terminal: "t1"},
+			{Pane: "p2", Terminal: "t2"},
+			{Pane: "p3", Terminal: "t3"},
+			{Pane: "p4", Terminal: "t4"},
+			{Pane: "p5", Terminal: "t5"},
+			{Pane: "p6", Terminal: "t6"},
+		},
+	}
+	grid := NewGrid(wall, WallOptions{
+		RunID:      "run-1",
+		AppCommand: fakeApp.command,
+	}, func(w Wall) error {
+		saveMu.Lock()
+		lastSaved = w
+		saveMu.Unlock()
+		return nil
+	})
+
+	roles := []string{
+		"worker-p1", "reviewer-1-p1", "reviewer-2-p1",
+		"worker-p2", "reviewer-1-p2", "reviewer-2-p2",
+	}
+	var wg sync.WaitGroup
+	for i, role := range roles {
+		wg.Add(1)
+		go func(idx int, roleName string) {
+			defer wg.Done()
+			ctx := context.Background()
+			assert.NoError(t, grid.Show(ctx, roleName, fmt.Sprintf("t-%d-a", idx)))
+			assert.NoError(t, grid.Show(ctx, roleName, fmt.Sprintf("t-%d-a", idx)))
+			assert.NoError(t, grid.Show(ctx, roleName, fmt.Sprintf("t-%d-b", idx)))
+		}(i, role)
+	}
+	wg.Wait()
+
+	final := grid.Wall()
+	seen := map[string]bool{}
+	for _, slot := range final.Slots {
+		assert.NotEmpty(t, slot.Role)
+		assert.False(t, seen[slot.Role], "duplicate role %s", slot.Role)
+		seen[slot.Role] = true
+	}
+	assert.Len(t, seen, len(roles))
+	saveMu.Lock()
+	assert.Len(t, lastSaved.Slots, len(roles))
+	saveMu.Unlock()
+	assert.Len(t, fakeApp.showRequests(), len(roles)*2)
+}
+
+func TestCoreWarmSpareUnplacedUntilAdopted(t *testing.T) {
+	t.Parallel()
+	fake := newFakeHC()
+	fake.killDelay = 1
+	fakeApp := &wallFakeApp{}
+	wall := Wall{
+		Space: "sp-1",
+		Tab:   "tb-1",
+		Slots: []Slot{
+			{Pane: "p1", Terminal: "t-s1"},
+			{Pane: "p2", Terminal: "t-s2"},
+		},
+	}
+	grid := NewGrid(wall, WallOptions{RunID: "run-1", AppCommand: fakeApp.command}, nil)
+	runner := newCoreRunnerInGrid(t, fake, grid)
+	defer func() { _ = runner.Close(context.Background()) }()
+
+	inner := fakeAdapter{name: "claude", args: []string{"--model", "top"}}
+	adapter, err := runner.Wrap(inner, "worker")
+	require.NoError(t, err)
+
+	// Start a live agent first so slot 0 is claimed for worker.
+	first, err := adapter.Run(context.Background(), harness.Request{
+		Dir: runner.worktree, Prompt: "one", Model: "top",
+	})
+	require.NoError(t, err)
+	require.NotEmpty(t, first.Session)
+	require.Len(t, fakeApp.showRequests(), 1)
+
+	// Warm a spare; it must not call terminal.show while waiting.
+	runner.Warm(context.Background(), "worker", inner, harness.Request{
+		Dir: runner.worktree, Model: "top",
+	})
+	spare := runner.pendingSpare("worker")
+	require.NotNil(t, spare)
+	<-spare.ready
+	require.NoError(t, spare.err)
+	assert.Len(t, fakeApp.showRequests(), 1, "warm spare must stay unplaced until adopted")
+
+	// Adopt the spare in the next turn; it must show in slot 0 (p1).
+	_, err = adapter.Run(context.Background(), harness.Request{
+		Dir: runner.worktree, Prompt: "two", Model: "top",
+	})
+	require.NoError(t, err)
+
+	shows := fakeApp.showRequests()
+	require.Len(t, shows, 2)
+	assert.Equal(t, "p1", shows[1].Pane)
+	assert.Equal(t, spare.info.Pane, shows[1].Terminal)
+}
+
+func TestCoreKeptAgentOnResumePlacedInSlot(t *testing.T) {
+	t.Parallel()
+	fake := newFakeHC()
+	fakeApp := &wallFakeApp{}
+	wall := Wall{
+		Space: "sp-1",
+		Tab:   "tb-1",
+		Slots: []Slot{
+			{Role: "worker", Pane: "p1", Terminal: "t-s1"},
+			{Pane: "p2", Terminal: "t-s2"},
+		},
+	}
+	grid := NewGrid(wall, WallOptions{RunID: "run-1", AppCommand: fakeApp.command}, nil)
+	runner := newCoreRunnerInGrid(t, fake, grid)
+	name := agentName("rate-limit-api", "worker", 2)
+	fake.addAgent(name, "claude", statusIdle, runner.worktree)
+
+	adapter, err := runner.Wrap(fakeAdapter{name: "claude"}, "worker")
+	require.NoError(t, err)
+
+	// First turn after resume keeps the live agent and places it in slot 0.
+	res, err := adapter.Run(context.Background(), harness.Request{
+		Dir:           runner.worktree,
+		Prompt:        "continue",
+		Session:       "prev-session",
+		ResumePending: true,
+	})
+	require.NoError(t, err)
+	shows := fakeApp.showRequests()
+	require.Len(t, shows, 1)
+	assert.Equal(t, "p1", shows[0].Pane)
+	assert.Equal(t, "t-"+name, shows[0].Terminal)
+
+	// Second turn keeping the same agent hits the memo and skips terminal.show.
+	_, err = adapter.Run(context.Background(), harness.Request{
+		Dir:     runner.worktree,
+		Prompt:  "next",
+		Session: res.Session,
+	})
+	require.NoError(t, err)
+	assert.Len(t, fakeApp.showRequests(), 1)
+}
+
+func TestCorePlaceFailureWarnsOnceAndContinues(t *testing.T) {
+	t.Parallel()
+	fake := newFakeHC()
+	fakeApp := &wallFakeApp{showErr: errors.New("app down")}
+	wall := Wall{
+		Space: "sp-1",
+		Tab:   "tb-1",
+		Slots: []Slot{{Pane: "p1", Terminal: "t-s1"}},
+	}
+	grid := NewGrid(wall, WallOptions{RunID: "run-1", AppCommand: fakeApp.command}, nil)
+	var stderr strings.Builder
+	worktree := t.TempDir()
+	fake.mu.Lock()
+	fake.terminals[fake.terminal] = fakeHCTerminal{status: statusIdle, cwd: worktree, state: "live"}
+	fake.mu.Unlock()
+	runner, err := New(Options{
+		Worktree:    worktree,
+		RunID:       "run-1",
+		Change:      "rate-limit-api",
+		Grid:        grid,
+		Reviewers:   1,
+		Environ:     []string{"HC_TERMINAL_ID=" + fake.terminal},
+		CoreCommand: fake.command,
+		Ready:       ReadyOptions{StartQuiet: -1, DeliveryCheck: -1},
+		Stderr:      &stderr,
+	})
+	require.NoError(t, err)
+
+	adapter, err := runner.Wrap(fakeAdapter{name: "claude"}, "worker")
+	require.NoError(t, err)
+
+	_, err = adapter.Run(context.Background(), harness.Request{
+		Dir: runner.worktree, Prompt: "one",
+	})
+	require.NoError(t, err)
+	_, err = adapter.Run(context.Background(), harness.Request{
+		Dir: runner.worktree, Prompt: "two",
+	})
+	require.NoError(t, err)
+
+	lines := strings.Split(strings.TrimSpace(stderr.String()), "\n")
+	require.Len(t, lines, 1)
+	assert.Contains(t, lines[0], "app down")
+}

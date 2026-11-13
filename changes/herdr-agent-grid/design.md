@@ -306,7 +306,7 @@ and have a documented fallback)
       command. Do the hand check from Verification step 1 first and write its results into the file's header comment.
       Change `Wall` to `{Space, Tab, Slots}`, drop `feed.Wall.terminal`, bump the feed version to 7 in Go and in the
       mod, and update the golden file. Remove `Watch`, `wallWatchArgv`, `Options.WatchCommand`, and `watchCommand`.
-- [ ] Show agents in their slots: add `Grid.Show` with the claim and memo, give `coreHost` the `place` hook, and start
+- [x] Show agents in their slots: add `Grid.Show` with the claim and memo, give `coreHost` the `place` hook, and start
       agents without `herdr.*` labels. Place fresh agents, adopted spares, and kept agents on resume. Keep warm spares
       unplaced until adoption. Create one `Grid` in `ensureWall`, size it from the roster, and pass it to every lane
       runner. Tests cover replacement in the same slot, a spare adopted into the role's slot, parallel lanes, and a lane
