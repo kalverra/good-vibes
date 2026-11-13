@@ -1,0 +1,172 @@
+---
+id: architecture
+title: Architecture
+type: architecture
+summary: The system's parts, their boundaries, and the rules that hold across them.
+tags: [architecture]
+last_verified: 2026-11-13
+---
+
+# Architecture
+
+## Overview
+
+A person and an agent move a change from a proposal to an ADR. The binary owns the structure, the checks, and the
+records; agents own the prose in the change folder and the living docs.
+
+```mermaid
+flowchart LR
+  PERSON[person] -->|propose, accept| CHANGE[change folder]
+  AGENT[agent] -->|design| CHANGE
+  CHANGE -->|implement| RUN[session or orchestrated run]
+  RUN -->|verify, review, checkpoint| WT[run worktree]
+  WT -->|merge| MAIN[main checkout]
+  MAIN -->|docs update| DOCS[living docs]
+  MAIN -->|done| ADR[ADR in docs/decisions]
+  ADR -->|delete folder| END[no change folder]
+```
+
+## Code map
+
+The binary is one Go module. Layers point downward: entry points call flow and checks, flow and checks call storage,
+and orchestration calls harness adapters. A package never imports upward.
+
+### Entry and flow
+
+```mermaid
+flowchart TD
+  CMD[cmd/good-vibes] --> CLI[cli: parse flags, call, print]
+  CLI --> FLOW[change: lifecycle and TODO grammar]
+  CLI --> CHECK[check: flow rules and doc guards]
+  CLI --> IMPL[implement: session prompt]
+  CLI --> ORCH[orchestrate: run loop]
+  TPL[templates: embedded files and skills] --> CLI
+  CHECK --> DOCS[docs: tree, lint, index]
+  IMPL --> FLOW
+```
+
+`cli` stays thin: parse arguments, call one package, print the result. `check` and `implement` hold the judgments that
+the commands share.
+
+### Orchestration and adapters
+
+```mermaid
+flowchart TD
+  ORCH[orchestrate: run record, lanes, rounds, final gate] --> GATE[gate: fixes, checks, changed-file guard]
+  ORCH --> HARNESS[harness: one request shape]
+  HARNESS --> CL[Claude]
+  HARNESS --> OC[OpenCode]
+  HARNESS --> AGY[agy]
+  HARNESS --> GEN[generic]
+  ORCH --> RUNNER[runner: host turns in Herdr panes]
+  ORCH --> HERDR[herdr: progress display]
+  TUI[tui: start screen and dashboard] --> ORCH
+```
+
+`runner` changes only where a turn runs, never what runs. `herdr` is a display: a missing app never changes a result.
+
+### Storage and read models
+
+```mermaid
+flowchart LR
+  CFG[config: layered settings] --> CLI2[cli and orchestrate]
+  GITX[gitx: git and worktrees] --> CLI2
+  FRONT[frontmatter and markdown] --> DOCS2[docs and change]
+  FSX[fsx: repo-safe writes] --> TPL2[templates and init]
+  VIEW[runview: one read-only answer] --> FEED[feed: status JSON]
+  VIEW --> WATCH[watch: terminal frame]
+  VIEW --> TUI2[dashboard]
+  TICKET[ticket: external context] --> CLI2
+```
+
+`runview` is the only reader that assembles a run's state. Status, watch, the Herdr feed, and the dashboard render that
+one view instead of reading the stores themselves.
+
+## Invariants
+
+A change has one lifecycle, and each file has one owner. The binary ticks boxes, writes checkpoints, and commits;
+people accept proposals; agents write prose. The run worktree is the truth while a run is active.
+
+```mermaid
+stateDiagram-v2
+  [*] --> proposed: propose scaffolds the why
+  proposed --> accepted: a person records accepted_by
+  accepted --> designed: the TODO grammar passes
+  designed --> implementing: a session or run starts
+  implementing --> implementing: one task per turn
+  implementing --> closed: good-vibes done
+  closed --> ADR: the only lasting record
+  ADR --> [*]
+```
+
+```mermaid
+flowchart TD
+  BINARY[binary] -->|only writer| RECORDS[TODO ticks, checkpoints, commits, run record]
+  PERSON[person] -->|only writer| ACCEPT[acceptance fields]
+  AGENT[agent] -->|only writer| PROSE[proposal, design, handoff, close-out, living docs]
+  RUN[run worktree] -->|truth during a run| AGENT
+  MAIN[main checkout] -->|truth after landing| PERSON
+```
+
+The design is the contract; a handoff carries state between phases. A guarded high-level doc changes only under an
+accepted proposal that lists it in `amends`.
+
+## Cross-cutting concerns
+
+### Config layering
+
+```mermaid
+flowchart LR
+  DEFAULT[embedded defaults] --> USER[user config]
+  USER --> PROJECT[project good-vibes.toml]
+  PROJECT --> LOCAL[good-vibes.local.toml]
+  LOCAL --> ENV[GOOD_VIBES_* env]
+  ENV --> FLAG[command flags]
+```
+
+The highest layer wins. `config show --origin` names the layer that supplied each value.
+
+### Harness adapters
+
+```mermaid
+flowchart LR
+  REQ[harness request: prompt, model, role, step] --> ADAPTER{adapter}
+  ADAPTER --> CLAUDE[Claude]
+  ADAPTER --> OPENCODE[OpenCode]
+  ADAPTER --> AGY[agy]
+  ADAPTER --> GENERIC[generic]
+  CLAUDE --> OUT[transcript, usage, verdict]
+  OPENCODE --> OUT
+  AGY --> OUT
+  GENERIC --> OUT
+```
+
+One request shape; each adapter hides prompt, model, permission, and session flags.
+
+### Git and worktree safety
+
+```mermaid
+flowchart TD
+  MAIN[main checkout] -->|run starts| WT[.good-vibes/worktrees/slug]
+  LANE[group lane worktree] -->|land in design order| WT
+  WT -->|task commits| BRANCH[branch slug]
+  BRANCH -->|commit --merge or --checkout| MAIN
+  DIRTY[uncommitted changes] -.->|refuse or ask| MAIN
+```
+
+The binary stages and commits only what a run owns. A lane lands before the next grouped phase continues.
+
+### Herdr integration
+
+```mermaid
+sequenceDiagram
+  participant ORCH as orchestrate
+  participant APP as Herdr app
+  participant FEED as feed
+  ORCH->>APP: OSC 7501 progress records
+  APP->>FEED: good-vibes status --json
+  FEED-->>APP: run view
+  Note over APP: display only; a missing app never changes a run
+```
+
+The Herdr panel reads the same status feed as every other view. It cannot mutate a run.

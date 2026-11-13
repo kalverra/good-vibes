@@ -310,4 +310,4 @@ Effort: easy (prose edits that follow the design, plus two docs written from rea
 - [x] Update the `propose`, `design`, `implement`, and `docs` skills in `internal/templates/files/skills` and
       `.agents/skills` to read the high-level docs first, set `amends` only when needed, and add glossary terms as they
       are coined
-- [ ] Write this repo's `ARCHITECTURE.md` and `GLOSSARY.md`, run `good-vibes docs index` and `good-vibes docs lint`
+- [x] Write this repo's `ARCHITECTURE.md` and `GLOSSARY.md`, run `good-vibes docs index` and `good-vibes docs lint`
