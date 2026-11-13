@@ -4,13 +4,16 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"io/fs"
 	"os"
+	"path"
 	"path/filepath"
 	"strings"
 	"time"
 
 	"github.com/kalverra/good-vibes/internal/change"
 	"github.com/kalverra/good-vibes/internal/config"
+	"github.com/kalverra/good-vibes/internal/docs"
 	"github.com/kalverra/good-vibes/internal/fsx"
 	"github.com/kalverra/good-vibes/internal/gate"
 	"github.com/kalverra/good-vibes/internal/harness"
@@ -173,7 +176,9 @@ func finalReviewContext(verdicts []GateVerdict) (string, []string) {
 }
 
 // finalReviewStep runs the final reviewers and either approves the gate or
-// sends their issues to a fix turn.
+// sends their issues to a fix turn. Guard issues for high-level docs the run
+// edited without an amending change join the reviewers' issues first, so a run
+// with no final reviewers still enforces them.
 func (r *runner) finalReviewStep(
 	ctx context.Context,
 	todo *change.Todo,
@@ -182,9 +187,13 @@ func (r *runner) finalReviewStep(
 	totals Usage,
 ) error {
 	gate := r.run.Gate
+	found, err := r.highLevelIssues()
+	if err != nil {
+		return err
+	}
 	if len(r.run.Final.Reviewers) == 0 {
 		gate.Verdicts = nil
-		return r.approveFinalGate(todo, totals)
+		return r.finishFinalReview(todo, found, totals)
 	}
 	l := r.lane()
 	r.report("final review, round %d", gate.Round+1)
@@ -194,7 +203,15 @@ func (r *runner) finalReviewStep(
 		return err
 	}
 	gate.Verdicts = gateVerdicts(verdicts)
-	found := issues(verdicts)
+	found = append(found, issues(verdicts)...)
+	return r.finishFinalReview(todo, found, totals)
+}
+
+// finishFinalReview approves the gate when nothing is wrong, or sends the
+// issues to a fix round. The fix round spends the gate's review budget, the
+// same as a reviewer rejection.
+func (r *runner) finishFinalReview(todo *change.Todo, found []string, totals Usage) error {
+	gate := r.run.Gate
 	if len(found) == 0 {
 		return r.approveFinalGate(todo, totals)
 	}
@@ -203,6 +220,89 @@ func (r *runner) finalReviewStep(
 	gate.nextReviewRound()
 	gate.Stage = GateStageFix
 	return r.save()
+}
+
+// highLevelIssues reports edits to guarded high-level docs in the run diff that
+// this change does not amend. It reads the before copy at the run base and the
+// after copy from the run worktree, and it scopes the allowed set to the run's
+// own proposal, so another accepted change cannot unlock this run.
+func (r *runner) highLevelIssues() ([]string, error) {
+	highLevel := r.opts.Config.Docs.HighLevel
+	if len(highLevel) == 0 {
+		return nil, nil
+	}
+	worktree := r.lane().worktree
+	changed, err := worktree.ChangedSince(r.run.Base)
+	if err != nil {
+		return nil, fmt.Errorf("read the run diff: %w", err)
+	}
+	if len(changed) == 0 {
+		return nil, nil
+	}
+	touched := make(map[string]bool, len(changed))
+	for _, rel := range changed {
+		touched[path.Clean(filepath.ToSlash(rel))] = true
+	}
+	allowed, err := r.amendedHighLevelDocs()
+	if err != nil {
+		return nil, err
+	}
+	var found []string
+	for _, name := range r.opts.Config.Docs.HighLevelNames() {
+		cfg := highLevel[name]
+		if cfg.Path == "" {
+			continue
+		}
+		rel := path.Clean(filepath.ToSlash(cfg.Path))
+		if !touched[rel] {
+			continue
+		}
+		base := r.run.Base
+		if base == "" {
+			base = "HEAD"
+		}
+		before, err := r.repo.ShowAt(base, rel)
+		if err != nil {
+			return nil, fmt.Errorf("read %s at %s: %w", rel, base, err)
+		}
+		after, err := os.ReadFile(filepath.Join(worktree.Dir, filepath.FromSlash(rel)))
+		switch {
+		case errors.Is(err, fs.ErrNotExist):
+			after = nil
+		case err != nil:
+			return nil, fmt.Errorf("read %s: %w", rel, err)
+		}
+		violation, blocked := docs.Guard(name, cfg, before, after, allowed[name])
+		if !blocked {
+			continue
+		}
+		found = append(found, "[Docs] "+violation.Message())
+	}
+	return found, nil
+}
+
+// amendedHighLevelDocs returns the high-level doc names the run's own change
+// amends, and only when the change is accepted. A proposed change does not
+// unlock a doc, even when flow.require_accept is off: the guard exists to
+// require a person.
+func (r *runner) amendedHighLevelDocs() (map[string]bool, error) {
+	allowed := map[string]bool{}
+	c, err := r.lane().changes.Get(r.opts.Slug)
+	if err != nil {
+		return nil, fmt.Errorf("read the run's change: %w", err)
+	}
+	proposal, err := c.LoadProposal()
+	if err != nil {
+		return nil, fmt.Errorf("read the run's proposal: %w", err)
+	}
+	meta := proposal.Meta
+	if !meta.Status.NeedsAcceptance() || len(meta.AcceptanceProblems()) > 0 {
+		return allowed, nil
+	}
+	for _, name := range meta.Amends {
+		allowed[name] = true
+	}
+	return allowed, nil
 }
 
 // gateVerdicts saves the final reviewers' results for the summary and status.

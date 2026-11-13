@@ -195,7 +195,8 @@ sequenceDiagram
 ```
 
 `gitx.Worktree.ChangedSince(base)` already stages and returns the changed names, like `DiffSince`, and
-`gitx.Repo.FileAt(base, path)` reads the base copy, so the gate needs no new git method.
+`gitx.Repo.ShowAt(base, path)` reads the base copy, returning nil for a path that is new at base. `ShowAt` is the
+general form of the `ShowHead` that `check` uses.
 
 The guard issues join the reviewer issues before the "no reviewers" shortcut, so a verify-only run still enforces them.
 They use the existing fix loop and round budget, so a worker that cannot revert stops the run the usual way.
@@ -299,7 +300,7 @@ guard must compare the right before and after in both session and orchestrated f
   and add the `high-level` rule to `check` in full and fast modes, reading `HEAD` for the before copy; set
   `amends: [architecture, glossary]` in this change's proposal; update `docs/concepts/change-lifecycle.md` and the
   commands reference
-- [ ] Prepend guard issues in `finalReviewStep` for high-level docs the run diff touches without an accepted amending
+- [x] Prepend guard issues in `finalReviewStep` for high-level docs the run diff touches without an accepted amending
   change, including runs with no final reviewers; update `docs/concepts/orchestrated-runs.md`
 
 ### Phase 3: Teach the skills and write this repo's docs

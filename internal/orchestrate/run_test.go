@@ -28,6 +28,9 @@ import (
 
 const runSlug = "rate-limit-api"
 
+// glossaryRunLine is a glossary definition the guard compares against.
+const glossaryRunLine = "One orchestrated execution of a change's TODO in its own worktree.\n"
+
 const runDesign = `# Design: Rate limit the API
 
 ## Context
@@ -1138,6 +1141,212 @@ func TestRunFinalReviewApprovesWholeChange(t *testing.T) {
 	assert.Contains(t, finalPrompts[0], "## Proposal", "final reviewers judge the proposal's goals")
 	assert.Contains(t, finalPrompts[0], "## Design")
 	assert.Contains(t, finalPrompts[0], "No final verify commands are configured")
+}
+
+// glossaryDoc renders a small entries-guarded doc with one Run term.
+func glossaryDoc(runDefinition string) string {
+	return fmt.Sprintf(`---
+id: glossary
+title: Glossary
+summary: Domain terms.
+type: glossary
+---
+
+# Glossary
+
+## Run
+
+%s
+
+_Avoid:_ job
+`, runDefinition)
+}
+
+// commitGlossary writes the glossary into the project and commits it, so a run
+// sees it at its base and the gate can read the before copy.
+func commitGlossary(t *testing.T, dir string) {
+	t.Helper()
+	require.NoError(
+		t,
+		fsx.WriteFile(filepath.Join(dir, "GLOSSARY.md"), []byte(glossaryDoc(glossaryRunLine))),
+	)
+	gitRun(t, dir, "add", "GLOSSARY.md")
+	gitRun(t, dir, "commit", "-q", "-m", "add glossary")
+}
+
+// acceptProposal rewrites the run's proposal with an acceptance and an amends
+// list, so the final gate reads the change as allowed to edit those docs.
+func acceptProposal(t *testing.T, dir string, amends ...string) {
+	t.Helper()
+	body := fmt.Sprintf(`---
+slug: rate-limit-api
+status: designed
+created: "2026-10-28"
+accepted_by:
+    - Adam Hamrick
+accepted_at: "2026-10-28T00:00:00Z"
+amends: [%s]
+---
+# Rate limit the API
+
+## Context
+
+Clients hammer the API. One client starves the rest.
+
+## Goals and non-goals
+
+Add per-key limits and ensure fair sharing.
+
+## Decision
+
+Add per-key limits.
+`, strings.Join(amends, ", "))
+	require.NoError(
+		t,
+		fsx.WriteFile(filepath.Join(dir, "changes", runSlug, "proposal.md"), []byte(body)),
+	)
+}
+
+// finalFixPrompt returns the last final gate worker's prompt.
+func finalFixPrompt(t *testing.T, fake *fakeHarness) string {
+	t.Helper()
+	fake.mu.Lock()
+	defer fake.mu.Unlock()
+	var prompt string
+	for _, request := range fake.workerRequests {
+		if request.Step.Kind == orchestrate.StepFinalFix {
+			prompt = request.Prompt
+		}
+	}
+	require.NotEmpty(t, prompt)
+	return prompt
+}
+
+func TestRunFinalGateBlocksGuardedDocEdit(t *testing.T) {
+	t.Parallel()
+	dir, cfg := newRunProject(t)
+	// Final verify turns the gate on without final reviewers.
+	cfg.Implement.Final.Verify = gateConfig("true")
+	commitGlossary(t, dir)
+
+	reworded := "One execution of a change's TODO in its own worktree.\n"
+	fake := &fakeHarness{}
+	fake.onWorker = func(_ *fakeHarness, req harness.Request) error {
+		switch req.Step.Kind {
+		case orchestrate.StepTask:
+			return fsx.WriteFile(filepath.Join(req.Dir, "GLOSSARY.md"), []byte(glossaryDoc(reworded)))
+		case orchestrate.StepFinalFix:
+			return fsx.WriteFile(
+				filepath.Join(req.Dir, "GLOSSARY.md"),
+				[]byte(glossaryDoc(glossaryRunLine)),
+			)
+		}
+		return nil
+	}
+
+	run, output, err := startRun(t, dir, cfg, fake, false)
+	require.NoError(t, err, output)
+	assert.Equal(t, orchestrate.Done, run.Status)
+	require.NotNil(t, run.Gate)
+	assert.Equal(t, orchestrate.GateStageApproved, run.Gate.Stage)
+	assert.Equal(t, 1, run.Gate.Round, "the doc edit spent one fix round")
+	assert.Zero(t, countFinalReviews(fake), "no final reviewers were set")
+	assert.Equal(t, 3, fake.workerCount(), "two tasks and one final fix turn")
+
+	fix := finalFixPrompt(t, fake)
+	assert.Contains(t, fix, "### Issues to fix")
+	assert.Contains(t, fix, "GLOSSARY.md terms Run")
+	assert.Contains(t, fix, "must list glossary in amends")
+
+	assert.Equal(
+		t,
+		glossaryDoc(glossaryRunLine),
+		readDesign(t, filepath.Join(runWorktree(t, dir), "GLOSSARY.md")),
+		"the fix turn restored the term",
+	)
+}
+
+func TestRunFinalGateAllowsGlossaryEntryAddition(t *testing.T) {
+	t.Parallel()
+	dir, cfg := newRunProject(t)
+	cfg.Implement.Final.Verify = gateConfig("true")
+	commitGlossary(t, dir)
+
+	fake := &fakeHarness{}
+	fake.onWorker = func(_ *fakeHarness, req harness.Request) error {
+		if req.Step.Kind != orchestrate.StepTask {
+			return nil
+		}
+		added := glossaryDoc(glossaryRunLine) + "\n## Lane\n\nOne team's slice of a run.\n"
+		return fsx.WriteFile(filepath.Join(req.Dir, "GLOSSARY.md"), []byte(added))
+	}
+
+	run, output, err := startRun(t, dir, cfg, fake, false)
+	require.NoError(t, err, output)
+	assert.Equal(t, orchestrate.Done, run.Status)
+	require.NotNil(t, run.Gate)
+	assert.Equal(t, orchestrate.GateStageApproved, run.Gate.Stage)
+	assert.Zero(t, run.Gate.Round, "a new term is an addition, not an amendment")
+	assert.Equal(t, 2, fake.workerCount(), "two tasks; no final fix turn")
+}
+
+func TestRunFinalGateAllowsAmendedGlossaryEdit(t *testing.T) {
+	t.Parallel()
+	dir, cfg := newRunProject(t)
+	cfg.Implement.Final.Verify = gateConfig("true")
+	commitGlossary(t, dir)
+	acceptProposal(t, dir, "glossary")
+
+	reworded := "One execution of a change's TODO in its own worktree.\n"
+	fake := &fakeHarness{}
+	fake.onWorker = func(_ *fakeHarness, req harness.Request) error {
+		if req.Step.Kind != orchestrate.StepTask {
+			return nil
+		}
+		return fsx.WriteFile(filepath.Join(req.Dir, "GLOSSARY.md"), []byte(glossaryDoc(reworded)))
+	}
+
+	run, output, err := startRun(t, dir, cfg, fake, false)
+	require.NoError(t, err, output)
+	assert.Equal(t, orchestrate.Done, run.Status)
+	require.NotNil(t, run.Gate)
+	assert.Equal(t, orchestrate.GateStageApproved, run.Gate.Stage)
+	assert.Zero(t, run.Gate.Round, "an accepted change that amends the doc unlocks it")
+	assert.Equal(t, 2, fake.workerCount(), "two tasks; no final fix turn")
+}
+
+func TestRunFinalGateGuardIssueJoinsReviewerIssues(t *testing.T) {
+	t.Parallel()
+	dir, cfg := newRunProject(t)
+	cfg.Implement.Final.Reviewers = []string{"fake"}
+	commitGlossary(t, dir)
+
+	reworded := "One execution of a change's TODO in its own worktree.\n"
+	fake := &fakeHarness{}
+	fake.onWorker = func(_ *fakeHarness, req harness.Request) error {
+		switch req.Step.Kind {
+		case orchestrate.StepTask:
+			return fsx.WriteFile(filepath.Join(req.Dir, "GLOSSARY.md"), []byte(glossaryDoc(reworded)))
+		case orchestrate.StepFinalFix:
+			return fsx.WriteFile(
+				filepath.Join(req.Dir, "GLOSSARY.md"),
+				[]byte(glossaryDoc(glossaryRunLine)),
+			)
+		}
+		return nil
+	}
+
+	run, output, err := startRun(t, dir, cfg, fake, false)
+	require.NoError(t, err, output)
+	assert.Equal(t, orchestrate.Done, run.Status)
+	require.NotNil(t, run.Gate)
+	assert.Equal(t, orchestrate.GateStageApproved, run.Gate.Stage)
+	assert.Equal(t, 2, countFinalReviews(fake), "the blocked round and the approving round")
+	assert.Equal(t, 1, run.Gate.Round, "the guard issue spent one fix round")
+
+	fix := finalFixPrompt(t, fake)
+	assert.Contains(t, fix, "Reviewing the change.", "the reviewers' intent still reaches the worker")
+	assert.Contains(t, fix, "GLOSSARY.md terms Run")
 }
 
 func TestRunFinalReviewIssueFixRound(t *testing.T) {

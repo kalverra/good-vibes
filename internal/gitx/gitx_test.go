@@ -104,6 +104,26 @@ func TestShowHead(t *testing.T) {
 	assert.Nil(t, content, "a path new at HEAD has no before copy")
 }
 
+func TestShowAt(t *testing.T) {
+	t.Parallel()
+	dir := newRepo(t)
+	write(t, filepath.Join(dir, "ARCHITECTURE.md"), "one\n")
+	commitAll(t, dir, "2026-10-01T12:00:00Z", "first")
+	base, err := gitx.New(dir).Head()
+	require.NoError(t, err)
+	write(t, filepath.Join(dir, "ARCHITECTURE.md"), "two\n")
+	write(t, filepath.Join(dir, "GLOSSARY.md"), "new\n")
+	commitAll(t, dir, "2026-10-02T12:00:00Z", "second")
+
+	content, err := gitx.New(dir).ShowAt(base, "ARCHITECTURE.md")
+	require.NoError(t, err)
+	assert.Equal(t, "one\n", string(content), "reads the requested revision, not HEAD")
+
+	content, err = gitx.New(dir).ShowAt(base, "GLOSSARY.md")
+	require.NoError(t, err)
+	assert.Nil(t, content, "a path new at that revision has no before copy")
+}
+
 func TestChangedFiles(t *testing.T) {
 	t.Parallel()
 	dir := newRepo(t)

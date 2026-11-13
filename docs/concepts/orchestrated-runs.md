@@ -920,6 +920,15 @@ phases, such as duplicated helpers, a seam added in one phase and bypassed later
 When `final.reviewers` is empty and every phase reviews early, the run approves after verify. `--no-reviewers` clears
 both the run's reviewers and the final reviewers, so a run can turn every reviewer off.
 
+Before the reviewers run, and before a run with no final reviewers approves, the gate applies the high-level doc guards
+to the run diff. Each configured `[docs.high_level.<name>]` doc the diff touches is compared with its copy at the run
+base. An edit to a `file`-guarded doc, or a changed or removed term in an `entries`-guarded doc, is an issue unless this
+run's own change lists the doc in `amends` and is accepted. An edit an earlier phase made is caught too, because the
+diff runs from the run base. Adding a glossary term is free. A violation joins the reviewer issues first, worded like
+the `check` finding, as `[Docs] GLOSSARY.md terms Run changed or removed; an accepted change must list glossary in
+amends`, and spends a review round like any other issue. A verify-only run therefore cannot approve a guarded edit, and
+a worker that cannot revert one stops the run when the round budget runs out.
+
 Any `## Bad` issue sends the change to the final worker like a failed verify. The worker gets the reviewers' `Intent`,
 `Good` bullets, and every issue, plus every handoff; verify runs again, and the final reviewers check the new
 whole-change diff. A reviewer that edits the worktree has its changes reset and the run stops, the same as any other

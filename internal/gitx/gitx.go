@@ -117,13 +117,20 @@ func (r *Repo) ChangedFiles() (map[string]bool, error) {
 // new at HEAD returns nil, so the caller can treat the whole file as an
 // addition.
 func (r *Repo) ShowHead(path string) ([]byte, error) {
+	return r.ShowAt("HEAD", path)
+}
+
+// ShowAt returns a project-relative file's contents at a revision, such as a
+// commit hash or HEAD. A path that is not in that revision returns nil, so the
+// caller can treat the whole file as an addition.
+func (r *Repo) ShowAt(rev, path string) ([]byte, error) {
 	prefix, err := r.projectPrefix()
 	if err != nil {
 		return nil, err
 	}
-	ref := "HEAD:" + path
+	ref := rev + ":" + path
 	if prefix != "" {
-		ref = "HEAD:" + prefix + "/" + path
+		ref = rev + ":" + prefix + "/" + path
 	}
 	out, ok, err := r.runOptional("show", ref)
 	if err != nil {
