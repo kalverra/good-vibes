@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"os/exec"
 	"strings"
 	"sync"
 	"testing"
@@ -263,4 +264,215 @@ func TestCorePlaceFailureWarnsOnceAndContinues(t *testing.T) {
 	lines := strings.Split(strings.TrimSpace(stderr.String()), "\n")
 	require.Len(t, lines, 1)
 	assert.Contains(t, lines[0], "app down")
+}
+
+func TestGridShowRebuildsClosedPane(t *testing.T) {
+	t.Parallel()
+	fakeHC := &wallFakeHC{}
+	fakeApp := &wallFakeApp{
+		lsState: appLS{
+			Spaces: []appSpace{
+				{ID: "sp-1", Tabs: []appTab{{ID: "tb-1", Terminals: []appTerminal{{Terminal: "t1", Pane: "p1"}}}}},
+			},
+		},
+		splits:      []paneSplitResult{{Pane: "p3", Terminal: "t11"}},
+		showPaneErr: map[string]error{"p2": errors.New("pane not found")},
+	}
+	var saved []Wall
+	wall := Wall{
+		Space: "sp-1",
+		Tab:   "tb-1",
+		Slots: []Slot{
+			{Role: "worker", Pane: "p1", Terminal: "t1"},
+			{Pane: "p2", Terminal: "t2"},
+		},
+	}
+	grid := NewGrid(wall, WallOptions{
+		RunID:       "run-1",
+		Change:      "rate-limit-api",
+		CoreCommand: fakeHC.command,
+		AppCommand:  fakeApp.command,
+	}, func(w Wall) error {
+		saved = append(saved, w)
+		return nil
+	})
+
+	ctx := context.Background()
+	require.NoError(t, grid.Show(ctx, "reviewer-1", "t-r1"))
+
+	splits := fakeApp.splitRequests()
+	require.Len(t, splits, 1)
+	assert.Equal(t, "p1", splits[0].Pane)
+	assert.Equal(t, "right", splits[0].Direction)
+
+	shows := fakeApp.showRequests()
+	require.Len(t, shows, 2)
+	assert.Equal(t, "p2", shows[0].Pane)
+	assert.Equal(t, "p3", shows[1].Pane)
+	assert.Equal(t, "t-r1", shows[1].Terminal)
+
+	require.Len(t, saved, 1)
+	assert.Equal(t, "reviewer-1", saved[0].Slots[1].Role)
+	assert.Equal(t, "p3", saved[0].Slots[1].Pane)
+	assert.Equal(t, "t11", saved[0].Slots[1].Terminal)
+
+	// Next agent for reviewer-1 shows directly in the rebuilt pane.
+	require.NoError(t, grid.Show(ctx, "reviewer-1", "t-r2"))
+	assert.Len(t, fakeApp.splitRequests(), 1)
+	shows = fakeApp.showRequests()
+	require.Len(t, shows, 3)
+	assert.Equal(t, "p3", shows[2].Pane)
+	assert.Equal(t, "t-r2", shows[2].Terminal)
+}
+
+func TestGridShowRebuildsClosedSlotZeroFromLiveNeighbor(t *testing.T) {
+	t.Parallel()
+	fakeHC := &wallFakeHC{}
+	fakeApp := &wallFakeApp{
+		lsState: appLS{
+			Spaces: []appSpace{
+				{ID: "sp-1", Tabs: []appTab{{ID: "tb-1", Terminals: []appTerminal{{Terminal: "t2", Pane: "p2"}}}}},
+			},
+		},
+		splits:      []paneSplitResult{{Pane: "p3", Terminal: "t11"}},
+		showPaneErr: map[string]error{"p1": errors.New("pane not found")},
+	}
+	wall := Wall{
+		Space: "sp-1",
+		Tab:   "tb-1",
+		Slots: []Slot{
+			{Role: "worker", Pane: "p1", Terminal: "t1"},
+			{Role: "reviewer-1", Pane: "p2", Terminal: "t2"},
+		},
+	}
+	grid := NewGrid(wall, WallOptions{
+		RunID:       "run-1",
+		Change:      "rate-limit-api",
+		CoreCommand: fakeHC.command,
+		AppCommand:  fakeApp.command,
+	}, nil)
+
+	require.NoError(t, grid.Show(context.Background(), "worker", "t-w2"))
+
+	splits := fakeApp.splitRequests()
+	require.Len(t, splits, 1)
+	assert.Equal(t, "p2", splits[0].Pane)
+	assert.Equal(t, "p3", grid.Wall().Slots[0].Pane)
+}
+
+func TestCoreClosedTabWarnsOnceAndFallsBackToSubAgents(t *testing.T) {
+	t.Parallel()
+	fake := newFakeHC()
+	fakeApp := &wallFakeApp{
+		lsState: appLS{}, // no live panes left: entire tab is closed
+		showErr: errors.New("pane not found"),
+	}
+	var saved []Wall
+	wall := Wall{
+		Space: "sp-1",
+		Tab:   "tb-1",
+		Slots: []Slot{
+			{Pane: "p1", Terminal: "t-s1"},
+			{Pane: "p2", Terminal: "t-s2"},
+		},
+	}
+	grid := NewGrid(wall, WallOptions{RunID: "run-1", AppCommand: fakeApp.command}, func(w Wall) error {
+		saved = append(saved, w)
+		return nil
+	})
+	var stderr strings.Builder
+	worktree := t.TempDir()
+	fake.mu.Lock()
+	fake.terminals[fake.terminal] = fakeHCTerminal{status: statusIdle, cwd: worktree, state: "live"}
+	fake.mu.Unlock()
+	runner, err := New(Options{
+		Worktree:    worktree,
+		RunID:       "run-1",
+		Change:      "rate-limit-api",
+		Grid:        grid,
+		Reviewers:   1,
+		Environ:     []string{"HC_TERMINAL_ID=" + fake.terminal},
+		CoreCommand: fake.command,
+		Ready:       ReadyOptions{StartQuiet: -1, DeliveryCheck: -1},
+		Stderr:      &stderr,
+	})
+	require.NoError(t, err)
+
+	worker, err := runner.Wrap(fakeAdapter{name: "claude"}, "worker")
+	require.NoError(t, err)
+	reviewer, err := runner.Wrap(fakeAdapter{name: "claude"}, "reviewer-1")
+	require.NoError(t, err)
+
+	_, err = worker.Run(context.Background(), harness.Request{
+		Dir: runner.worktree, Prompt: "one",
+	})
+	require.NoError(t, err)
+	callsAfterFirst := len(fakeApp.showRequests())
+
+	// Second role runs as a sub-agent without calling herdr-app or warning again.
+	_, err = reviewer.Run(context.Background(), harness.Request{
+		Dir: runner.worktree, Prompt: "review",
+	})
+	require.NoError(t, err)
+	assert.Len(t, fakeApp.showRequests(), callsAfterFirst)
+	assert.Empty(t, grid.Wall().Slots)
+	require.NotEmpty(t, saved)
+	assert.Empty(t, saved[len(saved)-1].Slots)
+
+	lines := strings.Split(strings.TrimSpace(stderr.String()), "\n")
+	require.Len(t, lines, 1)
+	assert.Contains(t, lines[0], "pane not found")
+}
+
+func TestCoreMissingHerdrAppWarnsOnceAndFallsBackToSubAgents(t *testing.T) {
+	t.Parallel()
+	fake := newFakeHC()
+	var appCalls int
+	missingApp := func(context.Context, ...string) ([]byte, []byte, error) {
+		appCalls++
+		return nil, nil, exec.ErrNotFound
+	}
+	wall := Wall{
+		Space: "sp-1",
+		Tab:   "tb-1",
+		Slots: []Slot{{Pane: "p1", Terminal: "t-s1"}},
+	}
+	grid := NewGrid(wall, WallOptions{RunID: "run-1", AppCommand: missingApp}, nil)
+	var stderr strings.Builder
+	worktree := t.TempDir()
+	fake.mu.Lock()
+	fake.terminals[fake.terminal] = fakeHCTerminal{status: statusIdle, cwd: worktree, state: "live"}
+	fake.mu.Unlock()
+	runner, err := New(Options{
+		Worktree:    worktree,
+		RunID:       "run-1",
+		Change:      "rate-limit-api",
+		Grid:        grid,
+		Reviewers:   1,
+		Environ:     []string{"HC_TERMINAL_ID=" + fake.terminal},
+		CoreCommand: fake.command,
+		Ready:       ReadyOptions{StartQuiet: -1, DeliveryCheck: -1},
+		Stderr:      &stderr,
+	})
+	require.NoError(t, err)
+
+	worker, err := runner.Wrap(fakeAdapter{name: "claude"}, "worker")
+	require.NoError(t, err)
+
+	_, err = worker.Run(context.Background(), harness.Request{
+		Dir: runner.worktree, Prompt: "one",
+	})
+	require.NoError(t, err)
+	assert.Equal(t, 1, appCalls)
+
+	_, err = worker.Run(context.Background(), harness.Request{
+		Dir: runner.worktree, Prompt: "two",
+	})
+	require.NoError(t, err)
+	assert.Equal(t, 1, appCalls, "disabled grid must not call herdr-app again")
+	assert.Empty(t, grid.Wall().Slots)
+
+	lines := strings.Split(strings.TrimSpace(stderr.String()), "\n")
+	require.Len(t, lines, 1)
+	assert.Contains(t, lines[0], exec.ErrNotFound.Error())
 }

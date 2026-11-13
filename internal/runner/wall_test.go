@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"os/exec"
 	"sync"
 	"testing"
 	"time"
@@ -100,14 +101,15 @@ func (f *wallFakeHC) callsMatching(prefix ...string) [][]string {
 
 // wallFakeApp answers the herdr-app commands OpenWall uses.
 type wallFakeApp struct {
-	mu       sync.Mutex
-	calls    [][]string
-	lsState  appLS
-	lsErr    error
-	splits   []paneSplitResult
-	splitErr error
-	showErr  error
-	nextIdx  int
+	mu          sync.Mutex
+	calls       [][]string
+	lsState     appLS
+	lsErr       error
+	splits      []paneSplitResult
+	splitErr    error
+	showErr     error
+	showPaneErr map[string]error
+	nextIdx     int
 }
 
 func (f *wallFakeApp) command(_ context.Context, args ...string) ([]byte, []byte, error) {
@@ -147,6 +149,14 @@ func (f *wallFakeApp) command(_ context.Context, args ...string) ([]byte, []byte
 		case "terminal.show":
 			if f.showErr != nil {
 				return jsonBytes(appError{Error: f.showErr.Error()}), nil, errors.New("exit status 1")
+			}
+			var req struct {
+				Pane string `json:"pane"`
+			}
+			if len(f.showPaneErr) > 0 && json.Unmarshal([]byte(args[2]), &req) == nil {
+				if paneErr := f.showPaneErr[req.Pane]; paneErr != nil {
+					return jsonBytes(appError{Error: paneErr.Error()}), nil, errors.New("exit status 1")
+				}
 			}
 			return jsonBytes(map[string]any{"ok": true}), nil, nil
 		default:
@@ -620,4 +630,20 @@ func TestAppClientShowTerminal(t *testing.T) {
 	err := app.showTerminal(context.Background(), "t5", "p1")
 	require.Error(t, err)
 	assert.Contains(t, err.Error(), "no pane")
+}
+
+func TestOpenWallMissingHerdrApp(t *testing.T) {
+	t.Setenv("PATH", t.TempDir())
+	fakeHC := &wallFakeHC{run: terminalInfo{Address: "t10", State: "live"}}
+	opts := WallOptions{
+		Worktree:    "/tmp/work",
+		RunID:       "run-1",
+		Change:      "rate-limit-api",
+		Environ:     []string{"HERDR=1", "HC_TERMINAL_ID=t0"},
+		CoreCommand: fakeHC.command,
+	}
+
+	_, err := OpenWall(context.Background(), opts, nil)
+	require.ErrorIs(t, err, exec.ErrNotFound)
+	assert.Empty(t, fakeHC.calls, "missing herdr-app must fail before starting slot 0")
 }

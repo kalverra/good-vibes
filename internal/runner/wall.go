@@ -232,6 +232,11 @@ func OpenWall(ctx context.Context, opts WallOptions, prev *Wall) (Wall, error) {
 	if herdr.Detect(opts.Environ).Kind != herdr.TargetCore {
 		return Wall{}, nil
 	}
+	if opts.AppCommand == nil {
+		if _, err := exec.LookPath("herdr-app"); err != nil {
+			return Wall{}, fmt.Errorf("open run wall: %w", err)
+		}
+	}
 	if opts.RunID == "" {
 		return Wall{}, errors.New("wall needs a run id")
 	}

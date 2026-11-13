@@ -314,7 +314,7 @@ and have a documented fallback)
 
 ### Phase 2: Recover and clean up
 
-- [ ] Recover from a closed pane or tab: rebuild a lost slot on the next `Show`, warn once and fall back to sub-agents
+- [x] Recover from a closed pane or tab: rebuild a lost slot on the next `Show`, warn once and fall back to sub-agents
       when no slot is live or `herdr-app` is missing, and never stop the run. Tests cover both paths.
 - [ ] Release slots: add `Runner.Retire` and `Grid.Release`. Retire a lane's roles when it finishes and the roles a new
       lineup drops, and never on a stop path. A new role takes the lowest free slot. Tests cover a shrinking lineup, a
