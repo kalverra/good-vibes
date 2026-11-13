@@ -542,5 +542,32 @@ func TestFirstSentence(t *testing.T) {
 	t.Parallel()
 	assert.Equal(t, "One.", docs.FirstSentence("One. Two."))
 	assert.Equal(t, "One thing, with two lines.", docs.FirstSentence("One thing, with\ntwo lines."))
+	assert.Equal(
+		t,
+		"Use TOML.",
+		docs.FirstSentence("```mermaid\nflowchart LR\n  A --> B\n```\n\nUse TOML. It is strict."),
+	)
+	assert.Equal(t, "Use TOML.", docs.FirstSentence("~~~\ndiagram\n~~~\n\nUse TOML. It is strict."))
 	assert.Empty(t, docs.FirstSentence("  "))
+	assert.Empty(t, docs.FirstSentence("```mermaid\nflowchart LR\n  A --> B\n```"))
+}
+
+func TestRenderDecisionSkipsDiagramInSummary(t *testing.T) {
+	t.Parallel()
+	content, err := docs.RenderDecision(docs.Decision{
+		ID:    "use-toml",
+		Title: "Use TOML: config files",
+		Date:  time.Date(2026, 10, 28, 0, 0, 0, 0, time.UTC),
+		Sections: []docs.Section{
+			{Heading: "Decision", Body: "```mermaid\nflowchart LR\n  A --> B\n```\n\nUse TOML. It is strict."},
+		},
+	})
+	require.NoError(t, err)
+
+	path := filepath.Join(t.TempDir(), "use-toml.md")
+	require.NoError(t, fsx.WriteFile(path, content))
+	doc, err := docs.Load(path)
+	require.NoError(t, err)
+
+	assert.Equal(t, "Use TOML.", doc.Meta.Summary, "the summary skips the decision diagram")
 }

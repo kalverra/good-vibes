@@ -2,7 +2,7 @@
 id: adr-effort-criteria
 title: Ground effort ratings in agent reasoning and context needs
 type: decision
-summary: '```mermaid flowchart LR subgraph Before S1[Skills & docs] -->|vague: how hard, not how long| A1[Agent] A1 -->|rates by diff size or file count| R1[Effort rating] end ``` ```mermaid flowchart LR subgraph After S2["Skills, templates & docs (changed)"] -->|rubric: reasoning depth & context breadth| A2[Agent] A2 -->|rates by model intelligence & context needed| R2[Effort rating] R2 --> M2[Right-sized worker & reviewer models] end ``` Define an explicit rubric in the embedded `propose` and `design` skills, the scaffold comments, and the change-lifecycle documentation that ties `easy`, `medium`, and `hard` to the model intelligence and context window required to execute and review the work, explicitly ruling out time estimates and line or file counts.'
+summary: Tie effort ratings to the model intelligence and context window a change needs, with an explicit rubric in the propose and design skills and the change-lifecycle docs.
 last_verified: "2026-11-07"
 ---
 

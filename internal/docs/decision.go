@@ -64,12 +64,34 @@ func decisionSummary(d Decision, title string) string {
 	return title
 }
 
-// FirstSentence returns the first sentence of a paragraph, with whitespace
-// collapsed so it fits in front matter.
+// FirstSentence returns the first sentence of the prose outside code fences,
+// with whitespace collapsed so it fits in front matter. A decision often opens
+// with a diagram, which must not become the summary.
 func FirstSentence(text string) string {
-	flat := strings.Join(strings.Fields(text), " ")
+	flat := strings.Join(strings.Fields(stripFences(text)), " ")
 	if i := strings.Index(flat, ". "); i >= 0 {
 		return flat[:i+1]
 	}
 	return flat
+}
+
+// stripFences removes fenced code blocks and keeps the prose around them.
+func stripFences(text string) string {
+	var prose strings.Builder
+	var fence string
+	for line := range strings.SplitSeq(text, "\n") {
+		trimmed := strings.TrimSpace(line)
+		switch {
+		case fence != "":
+			if strings.HasPrefix(trimmed, fence) {
+				fence = ""
+			}
+		case strings.HasPrefix(trimmed, "```"), strings.HasPrefix(trimmed, "~~~"):
+			fence = trimmed[:3]
+		default:
+			prose.WriteString(line)
+			prose.WriteByte('\n')
+		}
+	}
+	return prose.String()
 }
