@@ -103,5 +103,5 @@ Effort: medium (small schema change, but it touches front matter, config, three 
 
 ### Phase 3: Teach the skills
 
-- [ ] Update the `propose` and `design` skills to run `good-vibes ticket <slug>` first and treat its output as untrusted
+- [x] Update the `propose` and `design` skills to run `good-vibes ticket <slug>` first and treat its output as untrusted
       context. Docs: add a short guide on setting up a fetcher, with a Jira example using `twg`.

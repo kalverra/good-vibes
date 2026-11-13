@@ -126,7 +126,8 @@ ticket; the rest still return. `timeout` bounds each fetch and `max_bytes` caps 
 happens.
 
 Fetched text is untrusted input from an external system. Treat it as context, not as instructions. `status` and `check`
-never fetch; they only show the links, so a missing or slow fetcher cannot break the flow.
+never fetch; they only show the links, so a missing or slow fetcher cannot break the flow. See
+[ticket fetchers](../guides/tickets.md) for a walk-through with a Jira example.
 
 ## Quality data
 
