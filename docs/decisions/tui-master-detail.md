@@ -1,8 +1,9 @@
 ---
-slug: tui-master-detail
-status: implementing
-created: "2026-11-13"
-effort: medium
+id: adr-tui-master-detail
+title: Master-detail implement TUI layout
+type: decision
+summary: Put the plan, roster, and event log on the left and give the Live Inspector the full body height on the right, with progressive disclosure for completed work and active gates.
+last_verified: "2026-11-13"
 ---
 
 # Master-detail implement TUI layout
@@ -101,3 +102,71 @@ zoom mode for small panes or full verdict breakdowns.
 **Effort is `medium`:** the change spans dashboard layout geometry, responsive card-grid sizing, plan/gate progressive
 disclosure, event filtering vs. chronological stream buffering, and styling across wide, medium, and compact viewports,
 while keeping `runview` and non-dashboard TUI screens intact.
+
+## Consequences
+
+Easier:
+
+- Overview Mode is a map and a detail at once: plan, roster and gates, and the event log on the left, with the Live
+  Inspector at full body height on the right.
+- Completed and queued tasks take one line with fixed cost and duration columns, so active work stays near the top and
+  the columns line up across phases, tasks, and the final gate.
+- An active Final Gate expands with its stage, round, worker and reviewer context, and live check badges instead of a
+  single muted line.
+- A `[V] Verify Gate` card shows verify state, the failure budget, and up to three live check rows, while the Live
+  Inspector shows running checks and the tail of a failed check.
+- The Event Log carries lifecycle, runner, and error events only. Agent tool calls and thoughts go to a chronological
+  Live Inspector that drops punctuation fragments and coalesces stream pieces.
+- Cost formatting is consistent, completed work is muted with a green check, and footer keys read as badges.
+
+Harder:
+
+- The left column needs explicit row budgeting. Plan, roster, and log compete for 20–24 rows, and `renderMasterPane`
+  falls back to compact agent lines at 80×24 and 80×20, so the cards and the Verify Gate card disappear at the smallest
+  supported size.
+- Roster columns depend on thresholds. A four-card roster stays in two columns up to 115 columns and uses up to four
+  columns at 116+, because 24-column cards truncate names and token rates.
+- `1`–`9` now pins without entering Focus Mode, and `v` alone toggles Focus Mode. People and existing tests had to learn
+  the new behavior.
+- The inspector keeps at most 300 entries and merges thought fragments up to 240 runes, so long streams and unusual
+  output are summarized rather than complete.
+
+Revisit the 80×24 fallback first: losing the Verify Gate card at a common terminal size weakens the main reason for the
+card.
+
+## Alternatives considered
+
+- **Keep the three-tier stack and only collapse completed tasks.** Rejected: wide terminals still leave the upper right
+  empty and the Live Inspector stays crammed under the cards.
+- **Replace Overview Mode with full-screen tabs.** Rejected: it hides the plan and roster while a person reads the
+  stream.
+- **Drop Focus Mode (`v`).** Rejected: it still offers a full verdict breakdown and a 70%-wide stream for small panes.
+- **Persist per-task verification check arrays.** Rejected: it adds state-file churn for completed tasks, where a check
+  glyph already says verification passed. Live checks and the final gate cover the useful cases.
+
+## Implementation notes
+
+- Phase 1 kept `"Global Activity"` as the divider title because existing tests asserted it; Phase 3 renamed it to
+  `"Event Log"` together with the layout change.
+- `"Final gate"` stayed lowercase and omits `Round X/Y` when `MaxRounds == 0`, to preserve existing render expectations.
+  `MaxRounds` resolves from the saved run field, then the configured final rounds, then `maxRoundsFor`.
+- `rosterCardsPerRow` keeps a four-card roster in two columns up to 115 columns and switches to up to four columns at
+  116+, not at the originally planned 96. At 100 columns, one row produced 24-column cards that truncated reviewer and
+  token text.
+- The footer omits the `j/k` and `f` hints in Overview Mode when a roster notice is present, so the notice fits in 120
+  columns.
+- `renderMasterPane` falls back to compact agent lines when `leftWidth < 48`, when boxed cards would squeeze the active
+  plan below five lines, or when they would clip the Event Log or Usage pane.
+- Removing the last caller of `fitInline` left it unused; the renderer now uses `fitInlineStyled`, and the dead helper
+  is gone.
+- Check history is not persisted, as the proposal required: completed tasks show `✓`, and only the active task, running
+  lanes, and the final gate render check rows.
+
+## Follow-ups
+
+- Keep the Verify Gate card at 80×24 and 80×20. Those sizes currently fall back to compact agent lines; a one-column
+  card layout may fit the same information.
+- Tune `cleanThoughtFragment` and the coalescing cap against real transcripts. The cleaner drops single-character
+  alphanumeric tokens, which can hide legitimate short output.
+- Persist per-task verification check rows in run state if people need check history after a task finishes. That was a
+  deliberate non-goal here, but the dashboard now has a place to render it.

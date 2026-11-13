@@ -31,6 +31,7 @@
 - [Make handoff transcripts unmistakable](decisions/handoff-artifact-names.md): Rename the handoff-worker transcript to worker-handoff-p<n>.log so handoff notes and debugging transcripts have distinct names.
 - [Include the phase handoff in the commit](decisions/handoff-checkpoint.md): Re-snapshot the phase's last checkpoint after the handoff and reviewer notes are written, so the checkpoint tree contains them.
 - [Harness adapters for batch runs](decisions/harness-adapters.md): Extend `harness.Request` instead of adding a second interface.
+- [Show run agents in a steady grid, without the wall](decisions/herdr-agent-grid.md): Show every run agent in a fixed slot in a small grid, keep placeholder terminals in the tab so a swap never closes it, and let the run terminal draw the dashboard.
 - [Show how to find a run's agents](decisions/herdr-agent-list.md): Add a short section to the Herdr guide that shows `herdr agent list`, explains the role prefix in an agent name, and points out that the stop reason uses the same name.
 - [Human agent names for Herdr runs](decisions/herdr-agent-names.md): Replace the `gv-<role>-<hash>` naming scheme with readable names shaped as `<change>-<role>-phase<phase>`.
 - [Integrate with the Herdr desktop app](decisions/herdr-app.md): Make good-vibes work natively in the Herdr desktop app, in two parts that match today's two parts: 1.
@@ -75,6 +76,7 @@
 - [Site starters and a Pages workflow](decisions/site-starters.md): Add `--site mkdocs|starlight` to `good-vibes init`.
 - [Hybrid DAG and Live Inspector TUI Views](decisions/tui-hybrid-views.md): Adopt a two-mode hybrid TUI layout that balances pipeline visualization with deep agent inspection.
 - [Two-column master-detail layout for the implement start screen](decisions/tui-implement-view.md): Restructure the start screen into three distinct visual regions: a full-width run header, a two-column master-detail split, and a contextual footer.
+- [Master-detail implement TUI layout](decisions/tui-master-detail.md): Put the plan, roster, and event log on the left and give the Live Inspector the full body height on the right, with progressive disclosure for completed work and active gates.
 - [Render the TUI dashboard from the run view](decisions/tui-run-view.md): The orchestrator sends a small event each time it saves run state.
 - [Break down run usage by token kind, model, and role](decisions/usage-breakdown.md): Carry the detail the runner already has, add the cache-write count and a per-model split to the usage record, and draw the breakdown in the panel and the TUI.
 - [Use one usage value and one rollup for run spend](decisions/usage-rollup.md): Add one usage value type to the orchestrator with a single way to add two values together, including the per-role split.
