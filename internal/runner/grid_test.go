@@ -476,3 +476,119 @@ func TestCoreMissingHerdrAppWarnsOnceAndFallsBackToSubAgents(t *testing.T) {
 	require.Len(t, lines, 1)
 	assert.Contains(t, lines[0], exec.ErrNotFound.Error())
 }
+
+func TestGridReleaseAndLowestFreeSlotReuse(t *testing.T) {
+	t.Parallel()
+	fakeApp := &wallFakeApp{}
+	var saved []Wall
+	wall := Wall{
+		Space: "sp-1",
+		Tab:   "tb-1",
+		Slots: []Slot{
+			{Pane: "p1", Terminal: "t-s1"},
+			{Pane: "p2", Terminal: "t-s2"},
+			{Pane: "p3", Terminal: "t-s3"},
+		},
+	}
+	grid := NewGrid(wall, WallOptions{RunID: "run-1", AppCommand: fakeApp.command}, func(w Wall) error {
+		saved = append(saved, w)
+		return nil
+	})
+
+	ctx := context.Background()
+	require.NoError(t, grid.Show(ctx, "worker", "t-w"))
+	require.NoError(t, grid.Show(ctx, "reviewer-1", "t-r1"))
+	require.NoError(t, grid.Show(ctx, "reviewer-2", "t-r2"))
+
+	// Release slot 1 and slot 2; a new role must claim the lowest free slot (1).
+	grid.Release("reviewer-1")
+	grid.Release("reviewer-2")
+	require.NoError(t, grid.Show(ctx, "reviewer-3", "t-r3"))
+
+	// Re-showing reviewer-1 with the same terminal must not hit the stale memo
+	// and must claim the remaining free slot (2) without growing the grid.
+	require.NoError(t, grid.Show(ctx, "reviewer-1", "t-r1"))
+
+	got := grid.Wall()
+	require.Len(t, got.Slots, 3)
+	assert.Equal(t, "worker", got.Slots[0].Role)
+	assert.Equal(t, "reviewer-3", got.Slots[1].Role)
+	assert.Equal(t, "reviewer-1", got.Slots[2].Role)
+
+	shows := fakeApp.showRequests()
+	require.Len(t, shows, 5)
+	assert.Equal(t, "p2", shows[3].Pane)
+	assert.Equal(t, "t-r3", shows[3].Terminal)
+	assert.Equal(t, "p3", shows[4].Pane)
+	assert.Equal(t, "t-r1", shows[4].Terminal)
+
+	// Nil and disabled grids handle Release safely.
+	var nilGrid *Grid
+	nilGrid.Release("worker")
+	grid.mu.Lock()
+	grid.disableLocked()
+	grid.mu.Unlock()
+	grid.Release("worker")
+	assert.NotEmpty(t, saved)
+}
+
+func TestRunnerRetireStopsAgentsSpareAndReleasesSlot(t *testing.T) {
+	t.Parallel()
+	fake := newFakeHC()
+	fake.killDelay = 1
+	fakeApp := &wallFakeApp{}
+	wall := Wall{
+		Space: "sp-1",
+		Tab:   "tb-1",
+		Slots: []Slot{
+			{Pane: "p1", Terminal: "t-s1"},
+			{Pane: "p2", Terminal: "t-s2"},
+		},
+	}
+	grid := NewGrid(wall, WallOptions{RunID: "run-1", AppCommand: fakeApp.command}, nil)
+	runner := newCoreRunnerInGrid(t, fake, grid)
+	defer func() { _ = runner.Close(context.Background()) }()
+
+	inner := fakeAdapter{name: "claude", args: []string{"--model", "top"}}
+	worker, err := runner.Wrap(inner, "worker")
+	require.NoError(t, err)
+	rev2, err := runner.Wrap(inner, "reviewer-2")
+	require.NoError(t, err)
+
+	ctx := context.Background()
+	_, err = worker.Run(ctx, harness.Request{Dir: runner.worktree, Prompt: "w1"})
+	require.NoError(t, err)
+	_, err = rev2.Run(ctx, harness.Request{Dir: runner.worktree, Prompt: "r2"})
+	require.NoError(t, err)
+
+	// Start a warm spare for reviewer-2 (under its -b alternate name).
+	runner.Warm(ctx, "reviewer-2", inner, harness.Request{Dir: runner.worktree, Model: "top"})
+	spare := runner.pendingSpare("reviewer-2")
+	require.NotNil(t, spare)
+	<-spare.ready
+
+	// Simulate shrinking the lineup before retiring reviewer-2; hosted names
+	// must still stop the original base and spare names.
+	runner.SetReviewers(1)
+	require.NoError(t, runner.Retire(ctx, "reviewer-2"))
+
+	// Both reviewer-2's live agent and its warm spare must be gone, while
+	// worker stays live.
+	fake.mu.Lock()
+	_, hasWorker := fake.terminals[agentName("rate-limit-api", "worker", 2)]
+	_, hasRev2 := fake.terminals[agentName("rate-limit-api", "reviewer-2", 2)]
+	_, hasRev2Spare := fake.terminals[spareName("rate-limit-api", "reviewer-2", 2)]
+	fake.mu.Unlock()
+	assert.True(t, hasWorker)
+	assert.False(t, hasRev2)
+	assert.False(t, hasRev2Spare)
+
+	slots := grid.Wall().Slots
+	require.Len(t, slots, 2)
+	assert.Equal(t, "worker", slots[0].Role)
+	assert.Empty(t, slots[1].Role)
+
+	// A new role reuses the freed slot 1.
+	require.NoError(t, grid.Show(ctx, "final-worker", "t-fw"))
+	assert.Equal(t, "final-worker", grid.Wall().Slots[1].Role)
+}

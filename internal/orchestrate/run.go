@@ -861,6 +861,7 @@ func (r *runner) loop(ctx context.Context) error {
 				return r.complete(ctx)
 			}
 			if group, ok := groupStartingAt(todo, next.Number); ok && r.teams() > 1 {
+				l.retire()
 				r.beginPhase(next)
 				if err := r.save(); err != nil {
 					return err

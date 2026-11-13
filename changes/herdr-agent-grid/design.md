@@ -316,7 +316,7 @@ and have a documented fallback)
 
 - [x] Recover from a closed pane or tab: rebuild a lost slot on the next `Show`, warn once and fall back to sub-agents
       when no slot is live or `herdr-app` is missing, and never stop the run. Tests cover both paths.
-- [ ] Release slots: add `Runner.Retire` and `Grid.Release`. Retire a lane's roles when it finishes and the roles a new
+- [x] Release slots: add `Runner.Retire` and `Grid.Release`. Retire a lane's roles when it finishes and the roles a new
       lineup drops, and never on a stop path. A new role takes the lowest free slot. Tests cover a shrinking lineup, a
       finished parallel lane, slot reuse, and a stop that keeps every pane.
 - [ ] Remove the panel pointer: delete `writePanelPointer`, `showsPanelPointer`, and their tests, so the dashboard runs

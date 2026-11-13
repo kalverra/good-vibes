@@ -128,6 +128,31 @@ func (g *Grid) Show(ctx context.Context, role, terminal string) error {
 	return nil
 }
 
+// Release frees role's slot and clears its Show memo. The caller has already
+// stopped the agent, so the pane shows its placeholder again. Release is a
+// no-op when the grid is nil or disabled.
+func (g *Grid) Release(role string) {
+	if g == nil || role == "" {
+		return
+	}
+	g.mu.Lock()
+	defer g.mu.Unlock()
+	if g.disabled || len(g.wall.Slots) == 0 {
+		return
+	}
+	delete(g.shown, role)
+	changed := false
+	for i := range g.wall.Slots {
+		if g.wall.Slots[i].Role == role {
+			g.wall.Slots[i].Role = ""
+			changed = true
+		}
+	}
+	if changed && g.save != nil {
+		_ = g.save(cloneWall(g.wall))
+	}
+}
+
 func (g *Grid) findOrClaimSlotLocked(ctx context.Context, role string) (idx int, claimed, grew bool, err error) {
 	for i, s := range g.wall.Slots {
 		if s.Role == role {

@@ -199,6 +199,60 @@ func (r *Runner) Close(ctx context.Context) error {
 	return errors.Join(errs...)
 }
 
+// Retire stops any live or warm agent for role under both its base and
+// alternate names, then releases its slot in the grid.
+func (r *Runner) Retire(ctx context.Context, role string) error {
+	if role == "" {
+		return nil
+	}
+	r.warmMu.Lock()
+	names, ok := r.hosted[role]
+	delete(r.hosted, role)
+	delete(r.nextSpare, role)
+	spare := r.spares[role]
+	if spare != nil {
+		delete(r.spares, role)
+	}
+	r.warmMu.Unlock()
+
+	if !ok {
+		names = [2]string{
+			agentName(r.opts.Change, role, r.opts.Reviewers),
+			spareName(r.opts.Change, role, r.opts.Reviewers),
+		}
+	}
+
+	var errs []error
+	stoppedSpare := ""
+	if spare != nil {
+		select {
+		case <-spare.ready:
+			if err := r.discardSpare(ctx, spare); err != nil {
+				errs = append(errs, err)
+			}
+			stoppedSpare = spare.name
+		case <-ctx.Done():
+			errs = append(errs, ctx.Err())
+		}
+	}
+
+	for i, name := range names {
+		if name == "" || name == stoppedSpare || (i > 0 && name == names[0]) {
+			continue
+		}
+		if err := r.awaitStop(ctx, name); err != nil {
+			errs = append(errs, err)
+			continue
+		}
+		if err := r.host.stop(ctx, name); err != nil {
+			errs = append(errs, err)
+		}
+	}
+
+	r.opts.Grid.Release(role)
+	return errors.Join(errs...)
+}
+
 // initializeSpare gives a role its alternate name. The first spare takes it
 // until a turn adopts one.
 func (r *Runner) initializeSpare(role, name string) {

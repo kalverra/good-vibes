@@ -7,6 +7,7 @@ import (
 	"io"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"sync"
 	"time"
@@ -49,6 +50,9 @@ type lane struct {
 	// warmer starts the next fresh agent while verify and review run. It is
 	// nil for a run without Herdr agents, unless a test injects a fake.
 	warmer warmer
+	// retiree stops dropped or finished lane roles and releases their grid slots.
+	retiree     roleRetirer
+	activeRoles []string
 	// adapterKey names the phase or final-gate naming the current adapters were
 	// built for, so a phase move rebuilds them even with the same lineup.
 	adapterKey string
@@ -1450,45 +1454,99 @@ func (l *lane) resolveRoles(
 				l.warmer = turns
 				l.r.registerWarmer(turns)
 			}
+			if l.retiree == nil {
+				l.retiree = turns
+			}
 			l.r.report("%s", l.reportLabel(runnerReport(l.r.opts.Environ, cfg.Implement.HerdrSplit)))
 		}
 		l.turns.SetReviewers(len(roles.Reviewers))
 	}
 	l.roles = roles
 
+	workerRole := namer("worker")
 	worker, err := l.r.opts.Harness(roles.Worker.Harness, harnessOptions(cfg, roles.Worker.Harness))
 	if err != nil {
 		return err
 	}
-	worker, err = l.wrapAdapter(worker, namer("worker"), roleSignature(cfg, roles.Worker))
+	worker, err = l.wrapAdapter(worker, workerRole, roleSignature(cfg, roles.Worker))
 	if err != nil {
 		return err
 	}
 	l.worker = worker
 	l.r.reportRole(label("worker"), roles.Worker)
+	newRoles := make([]string, 0, 1+len(roles.Reviewers))
+	if l.retiree != nil {
+		newRoles = append(newRoles, workerRole)
+	}
 	reviewers := make([]harness.Adapter, 0, len(roles.Reviewers))
 	for i, role := range roles.Reviewers {
+		revRole := namer(fmt.Sprintf("reviewer-%d", i+1))
 		adapter, err := l.r.opts.Harness(role.Harness, harnessOptions(cfg, role.Harness))
 		if err != nil {
 			return err
 		}
 		adapter, err = l.wrapAdapter(
 			adapter,
-			namer(fmt.Sprintf("reviewer-%d", i+1)),
+			revRole,
 			roleSignature(cfg, role),
 		)
 		if err != nil {
 			return err
+		}
+		if l.retiree != nil {
+			newRoles = append(newRoles, revRole)
 		}
 		l.r.reportRole(label("reviewer"), role)
 		reviewers = append(reviewers, adapter)
 	}
 	l.reviewers = reviewers
 	l.adapterKey = key
+	if l.retiree != nil {
+		l.retireDroppedRoles(newRoles)
+		l.activeRoles = newRoles
+	}
 	if cfg.Implement.Permissions == "yolo" {
 		l.r.report("warning: permissions = yolo; the worker and reviewers skip harness permission checks")
 	}
 	return nil
+}
+
+type roleRetirer interface {
+	Retire(ctx context.Context, role string) error
+}
+
+// retireDroppedRoles stops any previously resolved role not in keep and frees
+// its grid slot.
+func (l *lane) retireDroppedRoles(keep []string) {
+	if l.retiree == nil || len(l.activeRoles) == 0 {
+		return
+	}
+	var dropped []string
+	for _, role := range l.activeRoles {
+		if !slices.Contains(keep, role) {
+			dropped = append(dropped, role)
+		}
+	}
+	if len(dropped) == 0 {
+		return
+	}
+	ctx, cancel := context.WithTimeout(context.Background(), warmCloseTimeout)
+	defer cancel()
+	for _, role := range dropped {
+		if err := l.retiree.Retire(ctx, role); err != nil {
+			l.r.report("warning: retire role %s: %v", role, err)
+		}
+	}
+}
+
+// retire stops every role this lane resolved and releases their grid slots.
+// Called when a lane finishes, never on a stop path.
+func (l *lane) retire() {
+	if len(l.activeRoles) == 0 {
+		return
+	}
+	l.retireDroppedRoles(nil)
+	l.activeRoles = nil
 }
 
 // reportLabel prefixes a report name with the lane's phase. A group lane adds

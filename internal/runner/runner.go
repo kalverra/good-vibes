@@ -147,10 +147,11 @@ type Runner struct {
 	warmCtx    context.Context
 	warmCancel context.CancelFunc
 	warmWG     sync.WaitGroup
-	// warmMu guards the spare bookkeeping below.
+	// warmMu guards the spare and hosted-role bookkeeping below.
 	warmMu     sync.Mutex
 	spares     map[string]*warmSpare
 	nextSpare  map[string]string
+	hosted     map[string][2]string
 	stopping   map[string]chan struct{}
 	warmClosed bool
 }
@@ -184,6 +185,7 @@ func New(opts Options) (*Runner, error) {
 		warmCancel: warmCancel,
 		spares:     map[string]*warmSpare{},
 		nextSpare:  map[string]string{},
+		hosted:     map[string][2]string{},
 		stopping:   map[string]chan struct{}{},
 	}
 	if core, ok := h.(*coreHost); ok {
@@ -247,6 +249,12 @@ func (r *Runner) WrapWith(inner harness.Adapter, role, _ string) (harness.Adapte
 	base := agentName(r.opts.Change, role, r.opts.Reviewers)
 	alt := spareName(r.opts.Change, role, r.opts.Reviewers)
 	r.initializeSpare(role, alt)
+	r.warmMu.Lock()
+	if r.hosted == nil {
+		r.hosted = map[string][2]string{}
+	}
+	r.hosted[role] = [2]string{base, alt}
+	r.warmMu.Unlock()
 	return &roleAdapter{
 		runner:  r,
 		inner:   inner,

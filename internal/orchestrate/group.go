@@ -323,6 +323,7 @@ func (l *lane) runPhase(ctx context.Context) error {
 			if err := l.endPhase(ctx, phase); err != nil {
 				return err
 			}
+			l.retire()
 			l.store.setStatus(LaneDone)
 			return l.save()
 		}
