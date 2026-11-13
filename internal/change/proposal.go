@@ -38,6 +38,7 @@ type Meta struct {
 	AcceptedAt string   `yaml:"accepted_at,omitempty"`
 	AcceptedIn string   `yaml:"accepted_in,omitempty"`
 	DependsOn  []string `yaml:"depends_on,omitempty"`
+	Tickets    []string `yaml:"tickets,omitempty"`
 	Effort     Effort   `yaml:"effort,omitempty"`
 }
 

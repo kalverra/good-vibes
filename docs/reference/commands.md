@@ -72,7 +72,7 @@ user config. See [configuration](config.md#herdr-app).
 | Command | What it does |
 |---|---|
 | `good-vibes guide [step]` | Prints the flow overview, or one step's embedded rules |
-| `good-vibes propose <slug> [--title <title>] [--depends-on <slugs>]` | Scaffolds `changes/<slug>/proposal.md`; `--depends-on` writes `depends_on` into the front matter |
+| `good-vibes propose <slug> [--title <title>] [--depends-on <slugs>] [--ticket <refs>]` | Scaffolds `changes/<slug>/proposal.md`; `--depends-on` writes `depends_on` and `--ticket` writes `tickets` into the front matter |
 | `good-vibes accept <slug> --by <names> [--in <url>]` | Records `accepted_by` and `accepted_at`, plus `accepted_in` when given |
 | `good-vibes design <slug>` | Scaffolds a missing design, or validates the TODO grammar and marks it designed |
 | `good-vibes implement <slug> [--style session\|orchestrated] [--profile <name>] [--harness <name>] [--worker <agent>] [--reviewer <agent>] [--no-reviewers] [--max-rounds <n>] [--teams <n>] [--ui auto\|dashboard\|plain] [--no-pick] [--pick-phases] [--resume] [--run <id>] [--print]` | Starts one session or an orchestrated run |
@@ -99,6 +99,14 @@ and they create `changes/` and `docs/` on demand. Nothing else appears: no `AGEN
 `propose --depends-on a,b` writes `depends_on: [a, b]` into the scaffolded front matter. Edit the list by hand at any
 time. A dependency does not need to exist yet; `check` reports one that is missing.
 
+`propose --ticket jira:PLAT-123` writes `tickets: [jira:PLAT-123]` into the scaffolded front matter. The flag is
+repeatable and takes a comma-separated list, and duplicate references collapse. Each reference is `<system>:<key>`: the
+system is a lowercase config name, and the key starts with a letter or digit and uses letters, digits, and `-_.:/+#`.
+Edit the list by hand at any point.
+
+`check` reports a `tickets` error for a malformed reference, such as a missing system, an uppercase system, or a key
+with whitespace. `status <slug>` prints one `ticket: <ref>` line per link, in list order, and never fetches.
+
 `done` refuses to run while tasks are unchecked or `changes/<slug>/closeout.md` is missing. Write the close-out with the
 `close` skill. `--force` closes the change anyway, without a close-out, and replaces an existing ADR. An incomplete
 close-out is refused even with `--force`. The ADR lands at `docs/decisions/<slug>.md` with the doc id `adr-<slug>`.
@@ -123,12 +131,13 @@ its exit status is the command's. Outside a run both forms use the current envir
 the change's rating (`easy`, `med`, `hard`), or is blank when it is unrated. A change with an unfinished dependency
 shows `(waiting)` after its status, next to `(run)` when a run is active. `status <slug>` shows one
 `depends on: <slug> (<state>)` line per dependency, where a dependency closed with `done` reads `done` and one with no
-folder or ADR reads `not found`, then `effort <level> → profile <name>` when an active run has a profile, or
-`effort <level>` alone, then the run id, profile, worker and reviewers, saved roster, stop reason, resume or landing
-command, worktree, and the design's next task. Each saved roster line carries its phase's badge and `from <profile>`
-when a profile prefilled that row. Dependencies are read from the main tree, never a run worktree, so a dependency
-closed on main stops blocking a run branch that still shows it open. In a parallel group it adds the tasks the unlanded
-lanes have approved to the design's done count and lists each lane's phase, task, and round.
+folder or ADR reads `not found`, then one `ticket: <ref>` line per linked ticket, then `effort <level> → profile <name>`
+when an active run has a profile, or `effort <level>` alone, then the run id, profile, worker and reviewers, saved
+roster, stop reason, resume or landing command, worktree, and the design's next task. Each saved roster line carries its
+phase's badge and `from <profile>` when a profile prefilled that row. Dependencies are read from the main tree, never a
+run worktree, so a dependency closed on main stops blocking a run branch that still shows it open. In a parallel group
+it adds the tasks the unlanded lanes have approved to the design's done count and lists each lane's phase, task, and
+round.
 
 `status --json` prints the machine-readable feed the Herdr panel reads, and `status <slug> --json` prints the same
 document with one change. The document has a schema `version`, the absolute `project` path, and a `changes` list. Each

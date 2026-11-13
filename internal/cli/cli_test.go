@@ -408,6 +408,44 @@ func TestProposeWithoutDependsOnOmitsKey(t *testing.T) {
 	assert.NotContains(t, string(content), "depends_on")
 }
 
+func TestProposeTickets(t *testing.T) {
+	t.Parallel()
+	h := newHarness(t)
+	h.mustRun("init")
+
+	h.mustRun("propose", "billing-export",
+		"--ticket", "jira:PLAT-123,linear:ENG-1", "--ticket", "jira:PLAT-123")
+
+	proposal, err := change.LoadProposal(h.path("changes/billing-export/proposal.md"))
+	require.NoError(t, err)
+	assert.Equal(t, []string{"jira:PLAT-123", "linear:ENG-1"}, proposal.Meta.Tickets)
+
+	content, err := os.ReadFile(h.path("changes/billing-export/proposal.md"))
+	require.NoError(t, err)
+	assert.Contains(t, string(content), "tickets: [jira:PLAT-123, linear:ENG-1]")
+
+	out := h.mustRun("status", "billing-export")
+	assert.Contains(t, out, "ticket: jira:PLAT-123")
+	assert.Contains(t, out, "ticket: linear:ENG-1")
+
+	assert.Contains(t, h.mustRun("check", "billing-export"), "ok")
+
+	err = h.run("propose", "bad-ticket", "--ticket", "nope")
+	require.Error(t, err)
+	assert.Contains(t, err.Error(), "--ticket")
+}
+
+func TestProposeWithoutTicketOmitsKey(t *testing.T) {
+	t.Parallel()
+	h := newHarness(t)
+	h.mustRun("init")
+	h.mustRun("propose", "rate-limit-api")
+
+	content, err := os.ReadFile(h.path("changes/rate-limit-api/proposal.md"))
+	require.NoError(t, err)
+	assert.NotContains(t, string(content), "tickets")
+}
+
 func TestProposeRejectsBadSlug(t *testing.T) {
 	t.Parallel()
 	h := newHarness(t)

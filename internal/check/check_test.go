@@ -202,6 +202,19 @@ func TestChangeDesignTodoProblems(t *testing.T) {
 	assert.Contains(t, got[0], "no tasks")
 }
 
+func TestChangeTickets(t *testing.T) {
+	t.Parallel()
+	c := newChange(t, proposal("proposed", "tickets: [jira:PLAT-123]\n"), "")
+	assert.Empty(t, check.Change(c, config.Config{}, noDependencies(c)))
+
+	bad := newChange(t, proposal("proposed", "tickets: [\"not a ref\"]\n"), "")
+	findings := check.Change(bad, config.Config{}, noDependencies(bad))
+	require.Len(t, findings, 1)
+	assert.Equal(t, "tickets", findings[0].Rule)
+	assert.Equal(t, check.Error, findings[0].Severity)
+	assert.Contains(t, findings[0].Message, "not a ref")
+}
+
 func TestChangeAcceptanceGate(t *testing.T) {
 	t.Parallel()
 	tests := []struct {

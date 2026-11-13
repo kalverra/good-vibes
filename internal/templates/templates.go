@@ -32,6 +32,9 @@ type Data struct {
 	// DependsOn is the change slugs a proposal waits on. An empty list omits
 	// the depends_on key from the front matter.
 	DependsOn []string
+	// Tickets is the ticket references the change links to. An empty list omits
+	// the tickets key from the front matter.
+	Tickets []string
 	// Guide points the flow at `good-vibes guide` instead of repo skills.
 	Guide bool
 }

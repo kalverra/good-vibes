@@ -209,6 +209,9 @@ func proposalFindings(c *change.Change, proposal *change.Proposal, cfg config.Co
 			add("acceptance", problem)
 		}
 	}
+	for _, problem := range proposal.Meta.TicketProblems() {
+		add("tickets", problem)
+	}
 	return findings
 }
 

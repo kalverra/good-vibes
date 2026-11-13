@@ -1,6 +1,6 @@
 ---
 slug: link-tickets
-status: designed
+status: implementing
 created: "2026-11-05"
 accepted_by:
     - Adam

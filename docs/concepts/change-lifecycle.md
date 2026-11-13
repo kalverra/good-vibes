@@ -5,7 +5,7 @@ type: concept
 summary: A change moves from a proposal through a design and a close-out to an ADR, the only record it leaves.
 tags: [flow, changes]
 sources: ["internal/change/*.go", "internal/check/*.go", "internal/cli/commit.go", "internal/cli/done.go", "internal/cli/summary.go", "internal/orchestrate/summary.go", "internal/gitx/*.go", "internal/templates/files/skills/close/SKILL.md"]
-last_verified: 2026-11-07
+last_verified: 2026-11-13
 ---
 
 # Change lifecycle
@@ -58,6 +58,18 @@ an orchestrated run begins. The error names each dependency and its state, such 
 reads the main checkout, not a run worktree, so closing a dependency on main unblocks a resume even though the worktree
 still holds the old copy. `--print` never stops: it adds a `waits on: a (designed)` line to the plan and writes nothing.
 
+Add `tickets` to link the change to its issue in an external tracker:
+
+```yaml
+tickets: [jira:PLAT-123, linear:ENG-1]
+```
+
+Each entry is `<system>:<key>`. The system is a lowercase name such as `jira` or `linear`; the key starts with a letter
+or digit and uses letters, digits, and `-_.:/+#`, so it is safe to pass to a fetcher.
+`good-vibes propose <slug> --ticket jira:PLAT-123` writes the list, and it can be edited by hand at any point.
+`good-vibes check` reports a `tickets` error for a malformed reference, and `good-vibes status <slug>` prints the links.
+The links are for people and later tooling; `propose`, `status`, and `check` never fetch a ticket.
+
 Add `effort` to rate how hard the whole change is:
 
 ```yaml
@@ -72,6 +84,7 @@ key out to leave the change unrated.
 ## Steps
 
 1. **Propose.** `good-vibes propose <slug>` writes the template. Fill in Context, Goals and non-goals, and Decision.
+   `--depends-on` records changes that must finish first and `--ticket` records tracker links.
 2. **Accept.** `good-vibes accept <slug> --by a,b [--in <url>]` records who agreed and when, plus where the review lives
    when there is a link. With `flow.require_accept` on, `design` and `implement` refuse an unaccepted change.
 3. **Design.** `good-vibes design <slug>` writes the template. Run it again once the TODO section is valid to move the

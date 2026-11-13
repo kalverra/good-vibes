@@ -15,8 +15,10 @@
 ## Approach
 
 **Reference.** A ticket reference is `<system>:<key>`, such as `jira:PLAT-123`. A new `change.TicketRef` type parses and
-validates it: the system is a lowercase config name, the key is non-empty with no whitespace or leading `-`.
-`Meta.Tickets []string` stores them as written in `tickets:` front matter.
+validates it: the system is a lowercase config name, and the key starts with a letter or digit and uses letters, digits,
+and `-_.:/+#`. That keeps the front-matter flow list and a URL template safe; it rejects whitespace, quotes, commas,
+brackets, and a leading `-`, and the argv fetcher needs no further guard. `Meta.Tickets []string` stores the canonical
+references as written in `tickets:` front matter.
 
 **Config.** One table per system:
 
@@ -87,7 +89,7 @@ Effort: medium (small schema change, but it touches front matter, config, three 
 
 ### Phase 1: Link a ticket to a change
 
-- [ ] Add `Meta.Tickets`, `TicketRef` parsing, and the `--ticket` flag on `propose`, with the template omitting the key
+- [x] Add `Meta.Tickets`, `TicketRef` parsing, and the `--ticket` flag on `propose`, with the template omitting the key
       when empty. `status` shows the links and `check` flags malformed refs. Docs: update `docs/reference/commands.md`
       and `docs/concepts/change-lifecycle.md`.
 - [ ] Add `good-vibes ticket <slug> --add/--remove` to edit the list, with the same validation and de-duplication.

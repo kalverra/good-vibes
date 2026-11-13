@@ -1,6 +1,7 @@
 package change_test
 
 import (
+	"os"
 	"path/filepath"
 	"testing"
 	"time"
@@ -163,6 +164,37 @@ func TestProposalEffort(t *testing.T) {
 	again, err := change.LoadProposal(path)
 	require.NoError(t, err)
 	assert.Equal(t, change.EffortMedium, again.Meta.Effort)
+}
+
+func TestProposalTicketsRoundTrip(t *testing.T) {
+	t.Parallel()
+	path := filepath.Join(t.TempDir(), change.ProposalFile)
+	writeFile(t, path, "---\nslug: demo\nstatus: proposed\ncreated: 2026-10-28\n"+
+		"tickets: [jira:PLAT-123, linear:ENG-1]\n---\n# Demo\n")
+
+	proposal, err := change.LoadProposal(path)
+	require.NoError(t, err)
+	assert.Equal(t, []string{"jira:PLAT-123", "linear:ENG-1"}, proposal.Meta.Tickets)
+	assert.Empty(t, proposal.Meta.TicketProblems())
+
+	require.NoError(t, proposal.Save())
+	again, err := change.LoadProposal(path)
+	require.NoError(t, err)
+	assert.Equal(t, proposal.Meta, again.Meta)
+}
+
+func TestProposalWithoutTicketsOmitsKey(t *testing.T) {
+	t.Parallel()
+	path := filepath.Join(t.TempDir(), change.ProposalFile)
+	writeFile(t, path, proposalText)
+	proposal, err := change.LoadProposal(path)
+	require.NoError(t, err)
+	assert.Empty(t, proposal.Meta.Tickets)
+
+	require.NoError(t, proposal.Save())
+	content, err := os.ReadFile(path) //nolint:gosec // fixed temp path
+	require.NoError(t, err)
+	assert.NotContains(t, string(content), "tickets")
 }
 
 func TestProposalKeepsBadEffortForCheck(t *testing.T) {

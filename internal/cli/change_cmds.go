@@ -25,6 +25,7 @@ import (
 func (c *command) proposeCmd() *cobra.Command {
 	var title string
 	var dependsOn []string
+	var tickets []string
 	cmd := &cobra.Command{
 		Use:   "propose <slug>",
 		Short: "Scaffold a proposal",
@@ -32,7 +33,8 @@ func (c *command) proposeCmd() *cobra.Command {
 			"before asking for acceptance.",
 		Example: `good-vibes propose rate-limit-api
 good-vibes propose rate-limit-api --title "Rate limit the API"
-good-vibes propose usage-rollup --depends-on rate-limit-api`,
+good-vibes propose usage-rollup --depends-on rate-limit-api
+good-vibes propose billing-export --ticket jira:PLAT-123`,
 		Args: cobra.ExactArgs(1),
 		RunE: func(_ *cobra.Command, args []string) error {
 			loaded, dir, err := c.load()
@@ -50,11 +52,16 @@ good-vibes propose usage-rollup --depends-on rate-limit-api`,
 			if err != nil {
 				return err
 			}
+			refs, err := change.NormalizeTickets(tickets)
+			if err != nil {
+				return fmt.Errorf("--ticket: %w", err)
+			}
 			content, err := templates.Render(templates.TemplateProposal, templates.Data{
 				Slug:      slug,
 				Title:     title,
 				Date:      c.app.Now().Format(change.DateLayout),
 				DependsOn: dependencies,
+				Tickets:   refs,
 			})
 			if err != nil {
 				return err
@@ -73,6 +80,8 @@ good-vibes propose usage-rollup --depends-on rate-limit-api`,
 	cmd.Flags().StringVar(&title, "title", "", "human title (default: derived from the slug)")
 	cmd.Flags().StringSliceVar(&dependsOn, "depends-on", nil,
 		"change slugs this change waits on (comma-separated)")
+	cmd.Flags().StringSliceVar(&tickets, "ticket", nil,
+		"ticket references this change links to, as <system>:<key> (comma-separated)")
 	return cmd
 }
 
@@ -411,6 +420,7 @@ func (c *command) printStatus(cfg config.Config, ch *change.Change, dir string) 
 	if err := writeDependsOn(out, dependenciesIn(cfg, dir), proposal.Meta); err != nil {
 		return err
 	}
+	writeTickets(out, proposal.Meta)
 	if run != nil {
 		writef(out, "run: %s %s phase %d task %d round %d\n",
 			run.ID, run.Profile, run.Phase, run.Task, run.Round)
@@ -497,6 +507,13 @@ func writeDependsOn(out io.Writer, dependencies change.Dependencies, meta change
 		writef(out, "depends on: %s (%s)\n", dep.Slug, dep.State())
 	}
 	return nil
+}
+
+// writeTickets prints one line per linked ticket, in list order.
+func writeTickets(out io.Writer, meta change.Meta) {
+	for _, ref := range meta.Tickets {
+		writef(out, "ticket: %s\n", ref)
+	}
 }
 
 // viewEfforts maps every phase number to the effective rating the view computed.
