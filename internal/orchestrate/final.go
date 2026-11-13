@@ -4,7 +4,6 @@ import (
 	"context"
 	"errors"
 	"fmt"
-	"io/fs"
 	"os"
 	"path"
 	"path/filepath"
@@ -265,14 +264,11 @@ func (r *runner) highLevelIssues() ([]string, error) {
 		if err != nil {
 			return nil, fmt.Errorf("read %s at %s: %w", rel, base, err)
 		}
-		after, err := os.ReadFile(filepath.Join(worktree.Dir, filepath.FromSlash(rel)))
-		switch {
-		case errors.Is(err, fs.ErrNotExist):
-			after = nil
-		case err != nil:
-			return nil, fmt.Errorf("read %s: %w", rel, err)
+		abs := filepath.Join(worktree.Dir, filepath.FromSlash(rel))
+		violation, blocked, err := docs.GuardOnDisk(name, cfg, before, abs, allowed[name])
+		if err != nil {
+			return nil, err
 		}
-		violation, blocked := docs.Guard(name, cfg, before, after, allowed[name])
 		if !blocked {
 			continue
 		}
@@ -282,9 +278,8 @@ func (r *runner) highLevelIssues() ([]string, error) {
 }
 
 // amendedHighLevelDocs returns the high-level doc names the run's own change
-// amends, and only when the change is accepted. A proposed change does not
-// unlock a doc, even when flow.require_accept is off: the guard exists to
-// require a person.
+// amends. The unlock rule lives on change.Meta so this path and check read the
+// same one.
 func (r *runner) amendedHighLevelDocs() (map[string]bool, error) {
 	allowed := map[string]bool{}
 	c, err := r.lane().changes.Get(r.opts.Slug)
@@ -295,11 +290,7 @@ func (r *runner) amendedHighLevelDocs() (map[string]bool, error) {
 	if err != nil {
 		return nil, fmt.Errorf("read the run's proposal: %w", err)
 	}
-	meta := proposal.Meta
-	if !meta.Status.NeedsAcceptance() || len(meta.AcceptanceProblems()) > 0 {
-		return allowed, nil
-	}
-	for _, name := range meta.Amends {
+	for _, name := range proposal.Meta.AmendedDocs() {
 		allowed[name] = true
 	}
 	return allowed, nil

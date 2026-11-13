@@ -156,15 +156,12 @@ func highLevelFindings(store *change.Store, opts Options) []Finding {
 			continue
 		}
 		abs := filepath.Join(opts.ProjectDir, filepath.FromSlash(rel))
-		after, err := os.ReadFile(abs) //nolint:gosec // configured project path
-		if err != nil && !errors.Is(err, fs.ErrNotExist) {
+		violation, blocked, err := docs.GuardOnDisk(name, cfg, before, abs, allowed[name])
+		if err != nil {
 			findings = append(findings, highLevelError(opts.ProjectDir, rel, err))
 			continue
 		}
-		if errors.Is(err, fs.ErrNotExist) {
-			after = nil
-		}
-		if violation, blocked := docs.Guard(name, cfg, before, after, allowed[name]); blocked {
+		if blocked {
 			findings = append(findings, Finding{
 				Path:     abs,
 				Rule:     "high-level",
@@ -177,9 +174,8 @@ func highLevelFindings(store *change.Store, opts Options) []Finding {
 }
 
 // amendedDocs returns the high-level doc names that an active change with
-// acceptable acceptance fields amends. A proposed or rejected change does not
-// unlock a doc, even when flow.require_accept is off: the guard exists to
-// require a person.
+// acceptable acceptance fields amends. The unlock rule lives on change.Meta so
+// check and the final gate read the same one.
 func amendedDocs(store *change.Store) map[string]bool {
 	allowed := map[string]bool{}
 	if store == nil {
@@ -194,11 +190,7 @@ func amendedDocs(store *change.Store) map[string]bool {
 		if err != nil {
 			continue
 		}
-		meta := proposal.Meta
-		if !meta.Status.NeedsAcceptance() || len(meta.AcceptanceProblems()) > 0 {
-			continue
-		}
-		for _, name := range meta.Amends {
+		for _, name := range proposal.Meta.AmendedDocs() {
 			allowed[name] = true
 		}
 	}

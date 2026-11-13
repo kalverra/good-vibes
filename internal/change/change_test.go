@@ -263,6 +263,24 @@ func TestProposalAcceptWithoutLink(t *testing.T) {
 	assert.Empty(t, again.Meta.AcceptanceProblems())
 }
 
+func TestAmendedDocsRequiresAcceptance(t *testing.T) {
+	t.Parallel()
+	meta := change.Meta{
+		Status:     change.StatusAccepted,
+		AcceptedBy: []string{"adam"},
+		AcceptedAt: "2026-10-28T22:04:05Z",
+		Amends:     []string{"architecture", "glossary"},
+	}
+	assert.Equal(t, []string{"architecture", "glossary"}, meta.AmendedDocs())
+
+	meta.Status = change.StatusProposed
+	assert.Nil(t, meta.AmendedDocs(), "a proposed change unlocks no doc")
+
+	meta.Status = change.StatusAccepted
+	meta.AcceptedBy = nil
+	assert.Nil(t, meta.AmendedDocs(), "missing audit fields unlock no doc")
+}
+
 func TestProposalAcceptRejects(t *testing.T) {
 	t.Parallel()
 	at := time.Date(2026, 10, 28, 0, 0, 0, 0, time.UTC)

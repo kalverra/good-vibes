@@ -1,6 +1,7 @@
 package docs_test
 
 import (
+	"encoding/json"
 	"os"
 	"path/filepath"
 	"strings"
@@ -661,6 +662,52 @@ summary: A flow.
 	require.GreaterOrEqual(t, highLevel, 0)
 	require.Greater(t, concept, highLevel, "high-level docs come before type groups")
 	assert.Contains(t, index, "[Architecture](../ARCHITECTURE.md): How the parts fit.")
+}
+
+func TestNavJSONLeavesOutHighLevelDocs(t *testing.T) {
+	t.Parallel()
+	root := newProject(t, map[string]string{
+		"ARCHITECTURE.md": architectureDoc,
+		"GLOSSARY.md": `---
+id: glossary
+title: Glossary
+type: glossary
+summary: Terms as the code uses them.
+---
+
+# Glossary
+
+## Run
+
+One execution.
+`,
+		"docs/concepts/flow.md": `---
+id: flow
+title: The flow
+type: concept
+summary: A flow.
+---
+# The flow
+`,
+	})
+
+	nav, err := scanWith(t, root, highLevelConfig()).NavJSON()
+	require.NoError(t, err)
+
+	var decoded struct {
+		Groups []struct {
+			Type string `json:"type"`
+			Docs []struct {
+				Path string `json:"path"`
+			} `json:"docs"`
+		} `json:"groups"`
+	}
+	require.NoError(t, json.Unmarshal(nav, &decoded))
+	require.Len(t, decoded.Groups, 1, "only the docs-tree group is in the nav")
+	assert.Equal(t, "concept", decoded.Groups[0].Type)
+	require.Len(t, decoded.Groups[0].Docs, 1)
+	assert.Equal(t, "concepts/flow.md", decoded.Groups[0].Docs[0].Path)
+	assert.NotContains(t, string(nav), "../", "nav paths must stay inside the docs root")
 }
 
 func TestLintHighLevelShape(t *testing.T) {

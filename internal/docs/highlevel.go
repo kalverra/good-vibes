@@ -2,7 +2,10 @@ package docs
 
 import (
 	"bytes"
+	"errors"
 	"fmt"
+	"io/fs"
+	"os"
 	"strings"
 
 	"github.com/kalverra/good-vibes/internal/config"
@@ -106,6 +109,28 @@ func Guard(name string, cfg config.HighLevelDoc, before, after []byte, allowed b
 		}
 		return Violation{Doc: name, Path: cfg.Path}, true
 	}
+}
+
+// GuardOnDisk applies a configured guard to a doc whose after copy lives on
+// disk. The caller reads before from the revision it is comparing against. A
+// missing after copy counts as empty content, so a deleted doc compares as all
+// removals. Reading both sides here keeps check and the final gate on one load
+// path as well as one rule.
+func GuardOnDisk(
+	name string,
+	cfg config.HighLevelDoc,
+	before []byte,
+	afterPath string,
+	allowed bool,
+) (Violation, bool, error) {
+	after, err := os.ReadFile(afterPath) //nolint:gosec // path comes from config
+	if errors.Is(err, fs.ErrNotExist) {
+		after = nil
+	} else if err != nil {
+		return Violation{}, false, fmt.Errorf("read %s: %w", cfg.Path, err)
+	}
+	violation, blocked := Guard(name, cfg, before, after, allowed)
+	return violation, blocked, nil
 }
 
 // Message renders a violation for a check finding or a final gate issue.

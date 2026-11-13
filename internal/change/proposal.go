@@ -164,6 +164,17 @@ func (m Meta) AcceptanceProblems() []string {
 	return problems
 }
 
+// AmendedDocs returns the high-level docs this change may edit, or nil when it
+// unlocks none. An edit unlocks a doc only when the change is accepted with
+// clean audit fields: the guard exists to require a person, so a proposed
+// change never unlocks a doc even when flow.require_accept is off.
+func (m Meta) AmendedDocs() []string {
+	if !m.Status.NeedsAcceptance() || len(m.AcceptanceProblems()) > 0 {
+		return nil
+	}
+	return m.Amends
+}
+
 // ValidDate reports whether s is a date in DateLayout form.
 func ValidDate(s string) bool {
 	_, err := time.Parse(DateLayout, s)

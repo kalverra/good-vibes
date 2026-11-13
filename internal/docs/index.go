@@ -21,16 +21,17 @@ type group struct {
 	docs []*Doc
 }
 
-// groups returns docs grouped by type, with groups and docs in stable order.
-// With skipHighLevel set, high-level doc types are left out.
-func (s Scan) groups(skipHighLevel bool) []group {
+// groups returns the docs-tree docs grouped by type, with groups and docs in
+// stable order. High-level docs are left out: they live outside the docs root
+// and have their own place in llms.txt.
+func (s Scan) groups() []group {
 	byType := map[string][]*Doc{}
 	for _, doc := range s.Docs {
 		name := doc.Meta.Type
 		if name == "" {
 			name = "other"
 		}
-		if skipHighLevel && s.isHighLevel(name) {
+		if s.isHighLevel(name) {
 			continue
 		}
 		byType[name] = append(byType[name], doc)
@@ -86,7 +87,7 @@ func (s Scan) LLMSTxt(projectName string) []byte {
 			fmt.Fprintf(&out, "- [%s](%s): %s\n", doc.titleOrFallback(), doc.DocsRel, doc.summaryOrFallback())
 		}
 	}
-	for _, group := range s.groups(true) {
+	for _, group := range s.groups() {
 		fmt.Fprintf(&out, "\n## %s\n\n", titleCase(group.name))
 		for _, doc := range group.docs {
 			fmt.Fprintf(&out, "- [%s](%s): %s\n", doc.titleOrFallback(), doc.DocsRel, doc.summaryOrFallback())
@@ -114,10 +115,12 @@ type navDoc struct {
 	Summary string `json:"summary"`
 }
 
-// NavJSON renders the docs tree as site nav.
+// NavJSON renders the docs tree as site nav. High-level docs are left out:
+// they live outside the docs root, so a site rooted there cannot resolve their
+// paths. LLMSTxt lists them instead.
 func (s Scan) NavJSON() ([]byte, error) {
 	nav := navFile{Groups: make([]navGroup, 0)}
-	for _, group := range s.groups(false) {
+	for _, group := range s.groups() {
 		entry := navGroup{Type: group.name, Title: titleCase(group.name), Docs: make([]navDoc, 0, len(group.docs))}
 		for _, doc := range group.docs {
 			entry.Docs = append(entry.Docs, navDoc{
