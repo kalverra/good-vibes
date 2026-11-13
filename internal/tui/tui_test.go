@@ -6911,3 +6911,137 @@ func TestRoleFormSinglePhaseAndBoundaryHaveNoMixedRunState(t *testing.T) {
 	assert.False(t, boundary.runReviewersMixed)
 	assert.NotContains(t, plain(boundary.View(120)), "mixed across phases")
 }
+
+func TestDashboardActiveChecksSequentialLaneAndFinalGate(t *testing.T) {
+	t.Parallel()
+	now := time.Date(2026, 4, 2, 12, 0, 0, 0, time.UTC)
+	model := newDashModel(DashboardOptions{
+		Change:    "demo",
+		Profile:   "careful",
+		MaxRounds: 3,
+		Roles:     testRoles(),
+		Now:       func() time.Time { return now },
+	})
+
+	// Sequential checks from EventCheck (Lane 0).
+	seqChecks := []orchestrate.CheckState{
+		{Name: "lint", State: orchestrate.CheckPassed, DurationMS: 1200, Log: "verify-p1-t1.log"},
+		{
+			Name:      "test",
+			State:     orchestrate.CheckRunning,
+			StartedAt: now.Add(-5 * time.Second).Format(time.RFC3339),
+			Log:       "verify-p1-t1.log",
+		},
+	}
+	model.apply(orchestrate.Event{Kind: orchestrate.EventCheck, Lane: 0, Checks: seqChecks})
+	assert.Equal(t, seqChecks, model.activeChecks())
+
+	// Parallel lane checks: running lanes override sequential checks, and a
+	// focused agent's worktree selects its matching lane.
+	lane1Checks := []orchestrate.CheckState{
+		{Name: "lint", State: orchestrate.CheckPassed, DurationMS: 800, Log: "verify-lane-1.log"},
+	}
+	lane2Checks := []orchestrate.CheckState{
+		{
+			Name:       "test",
+			State:      orchestrate.CheckFailed,
+			DurationMS: 2400,
+			Tail:       "FAIL: TestLane2",
+			Log:        "verify-lane-2.log",
+		},
+	}
+	model.apply(orchestrate.Event{Kind: orchestrate.EventCheck, Lane: 1, Checks: lane1Checks})
+	model.apply(orchestrate.Event{Kind: orchestrate.EventCheck, Lane: 2, Checks: lane2Checks})
+	model.agents[0].dir = "/tmp/wt-lane-1"
+	model.focusedAgent = 0
+	model.autoFollow = false
+	feedDashboardView(model, &runview.View{
+		Lanes: []runview.Lane{
+			{Number: 1, Status: orchestrate.LaneRunning, Worktree: "/tmp/wt-lane-1"},
+			{Number: 2, Status: orchestrate.LaneRunning, Worktree: "/tmp/wt-lane-2"},
+		},
+	})
+	assert.Equal(t, lane1Checks, model.activeChecks(), "focused agent worktree picks its lane's checks")
+
+	// When no agent worktree matches, activeChecks prefers a running/failed lane.
+	model.agents[0].dir = ""
+	assert.Equal(t, lane2Checks, model.activeChecks(), "falls back to running/failed lane checks")
+
+	// Final Gate takes precedence when its Stage is active.
+	finalChecks := []orchestrate.CheckState{
+		{
+			Name:      "build",
+			State:     orchestrate.CheckRunning,
+			StartedAt: now.Add(-9 * time.Second).Format(time.RFC3339),
+			Log:       "verify-final.log",
+		},
+	}
+	feedDashboardView(model, &runview.View{
+		Final: &runview.FinalGate{
+			Stage:  "verify",
+			Checks: finalChecks,
+		},
+	})
+	assert.Equal(t, finalChecks, model.activeChecks(), "final gate checks take precedence when active")
+}
+
+func TestLiveInspectorVerificationGateBlock(t *testing.T) {
+	t.Parallel()
+	now := time.Date(2026, 4, 2, 12, 0, 0, 0, time.UTC)
+	model := newDashModel(DashboardOptions{
+		Change:    "demo",
+		Profile:   "careful",
+		MaxRounds: 3,
+		Roles:     testRoles(),
+		Now:       func() time.Time { return now },
+	})
+	model.width = 120
+	model.height = 36
+
+	// Idle without verify stage or running/failed checks: no Verification Gate block.
+	idle := plain(strings.Join(model.inspectorLines(0, 80, 20, false), "\n"))
+	assert.NotContains(t, idle, "Verification Gate")
+
+	// Running + failed checks render with status, timing, log name, and Tail output.
+	model.apply(orchestrate.Event{Kind: orchestrate.EventVerifyStarted})
+	model.apply(orchestrate.Event{
+		Kind: orchestrate.EventCheck,
+		Checks: []orchestrate.CheckState{
+			{
+				Name:      "lint",
+				State:     orchestrate.CheckRunning,
+				StartedAt: now.Add(-7 * time.Second).Format(time.RFC3339),
+				Log:       "verify-p1-t1.log",
+			},
+			{
+				Name:       "test",
+				State:      orchestrate.CheckFailed,
+				DurationMS: 4200,
+				Log:        "verify-p1-t1.log",
+				Tail:       "--- FAIL: TestGate\nexpected 200 got 500",
+			},
+		},
+	})
+
+	rendered := plain(strings.Join(model.inspectorLines(0, 80, 20, false), "\n"))
+	assert.Contains(t, rendered, "Verification Gate")
+	assert.Contains(t, rendered, "● lint")
+	assert.Contains(t, rendered, "7s")
+	assert.Contains(t, rendered, "verify-p1-t1.log")
+	assert.Contains(t, rendered, "✗ test")
+	assert.Contains(t, rendered, "4s")
+	assert.Contains(t, rendered, "--- FAIL: TestGate")
+	assert.Contains(t, rendered, "expected 200 got 500")
+
+	// Passing all checks and leaving stageVerify hides the block again.
+	model.apply(orchestrate.Event{
+		Kind: orchestrate.EventCheck,
+		Checks: []orchestrate.CheckState{
+			{Name: "lint", State: orchestrate.CheckPassed, DurationMS: 1000, Log: "verify-p1-t1.log"},
+			{Name: "test", State: orchestrate.CheckPassed, DurationMS: 3000, Log: "verify-p1-t1.log"},
+		},
+	})
+	model.apply(orchestrate.Event{Kind: orchestrate.EventVerifyDone, Verify: "passed"})
+	cleared := plain(strings.Join(model.inspectorLines(0, 80, 20, false), "\n"))
+	assert.NotContains(t, cleared, "Verification Gate")
+}

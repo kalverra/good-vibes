@@ -2,6 +2,7 @@ package tui
 
 import (
 	"fmt"
+	"slices"
 	"strings"
 	"time"
 
@@ -225,14 +226,85 @@ func (m *dashModel) checkLine() string {
 	return orchestrate.CheckLine(m.checks, m.now())
 }
 
+// laneChecksFor returns one lane's check rows, preferring live events over the
+// rows the last loaded view carries.
+func (m *dashModel) laneChecksFor(lane runview.Lane) []orchestrate.CheckState {
+	if live, ok := m.laneChecks[lane.Number]; ok {
+		return live
+	}
+	return lane.Checks
+}
+
 // laneCheckLine renders one lane's check rows, preferring live events over the
 // rows the last loaded view carries.
 func (m *dashModel) laneCheckLine(lane runview.Lane) string {
-	rows := lane.Checks
-	if live, ok := m.laneChecks[lane.Number]; ok {
-		rows = live
+	return orchestrate.CheckLine(m.laneChecksFor(lane), m.now())
+}
+
+// activeChecks returns the check rows for the active verification scope:
+// Final Gate checks when in Final Gate, the focused or active parallel lane's
+// checks, or the sequential cursor's checks.
+func (m *dashModel) activeChecks() []orchestrate.CheckState {
+	if m.runView != nil && m.runView.Final != nil && m.runView.Final.Stage != "" {
+		if len(m.runView.Final.Checks) > 0 {
+			return m.runView.Final.Checks
+		}
+		if len(m.checks) > 0 {
+			return m.checks
+		}
+		return nil
 	}
-	return orchestrate.CheckLine(rows, m.now())
+	if running := m.runningLanes(); len(running) > 0 {
+		if idx := m.focusIndex(); idx >= 0 && idx < len(m.agents) {
+			if dir := m.agents[idx].dir; dir != "" {
+				for _, lane := range running {
+					if lane.Worktree == dir {
+						if rows := m.laneChecksFor(lane); len(rows) > 0 {
+							return rows
+						}
+					}
+				}
+			}
+		}
+		for _, lane := range running {
+			if rows := m.laneChecksFor(lane); hasRunningOrFailedCheck(rows) {
+				return rows
+			}
+		}
+		for _, lane := range running {
+			if rows := m.laneChecksFor(lane); len(rows) > 0 {
+				return rows
+			}
+		}
+	}
+	if len(m.checks) > 0 {
+		return m.checks
+	}
+	if len(m.laneChecks) > 0 {
+		lanes := make([]int, 0, len(m.laneChecks))
+		for n := range m.laneChecks {
+			lanes = append(lanes, n)
+		}
+		slices.Sort(lanes)
+		for _, n := range lanes {
+			if hasRunningOrFailedCheck(m.laneChecks[n]) {
+				return m.laneChecks[n]
+			}
+		}
+		return m.laneChecks[lanes[0]]
+	}
+	return nil
+}
+
+// hasRunningOrFailedCheck reports whether any check row is currently running
+// or failed.
+func hasRunningOrFailedCheck(checks []orchestrate.CheckState) bool {
+	for _, check := range checks {
+		if check.State == orchestrate.CheckRunning || check.State == orchestrate.CheckFailed {
+			return true
+		}
+	}
+	return false
 }
 
 // verifyLabel words the verify chip, with the live check line when one exists.

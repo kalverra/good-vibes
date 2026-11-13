@@ -1644,6 +1644,9 @@ func (m *dashModel) inspectorHeaderLines(index, width int, focus bool) []string 
 	agent := m.agents[index]
 	identity := agentLabel(agent) + " · " + RoleLabel(agent.role) + " · " + m.agentStatus(agent)
 	lines := []string{fit(identity, width)}
+	if gate := m.verifyGateBlock(width); len(gate) > 0 {
+		lines = append(lines, gate...)
+	}
 	if agent.index <= 0 {
 		return lines
 	}
@@ -1655,6 +1658,111 @@ func (m *dashModel) inspectorHeaderLines(index, width int, focus bool) []string 
 		agent.issues, agent.reviews, agent.approvals,
 	), width)))
 	return append(lines, m.verdictBreakdown(index, width)...)
+}
+
+const verifyTailMaxLines = 6
+
+// verifyGateBlock renders the Verification Gate header block at the top of the
+// Live Inspector while verification is running or any active check is running
+// or failed.
+func (m *dashModel) verifyGateBlock(width int) []string {
+	checks := m.activeChecks()
+	if m.stage != stageVerify && !hasRunningOrFailedCheck(checks) {
+		return nil
+	}
+	lines := []string{labelStyle.Render(fit("Verification Gate", width))}
+	if len(checks) == 0 {
+		return append(lines, "  "+warnStyle.Render("●")+" "+subtleStyle.Render("running"))
+	}
+	now := m.now()
+	for _, check := range checks {
+		lines = append(lines, renderVerifyCheckRow(check, now, width))
+		if check.State == orchestrate.CheckFailed {
+			lines = append(lines, renderVerifyTail(check.Tail, width)...)
+		}
+	}
+	return lines
+}
+
+func renderVerifyCheckRow(check orchestrate.CheckState, now time.Time, width int) string {
+	glyph, style := verifyCheckGlyph(check.State)
+	meta := make([]string, 0, 2)
+	if timing := verifyCheckTiming(check, now); timing != "" {
+		meta = append(meta, timing)
+	}
+	if log := strings.TrimSpace(check.Log); log != "" {
+		meta = append(meta, log)
+	}
+	name := check.Name
+	if len(meta) > 0 {
+		name += "  " + subtleStyle.Render(strings.Join(meta, "  "))
+	}
+	return fit("  "+style.Render(glyph)+" "+name, width)
+}
+
+func renderVerifyTail(tail string, width int) []string {
+	tail = strings.TrimSpace(tail)
+	if tail == "" {
+		return nil
+	}
+	raw := strings.Split(tail, "\n")
+	trimmed := make([]string, 0, len(raw))
+	for _, line := range raw {
+		if s := strings.TrimRight(line, "\r"); s != "" {
+			trimmed = append(trimmed, s)
+		}
+	}
+	if len(trimmed) == 0 {
+		return nil
+	}
+	if len(trimmed) > verifyTailMaxLines {
+		trimmed = trimmed[len(trimmed)-verifyTailMaxLines:]
+	}
+	lines := make([]string, 0, len(trimmed))
+	for _, line := range trimmed {
+		lines = append(lines, failStyle.Render(fit("    "+line, width)))
+	}
+	return lines
+}
+
+func verifyCheckGlyph(state string) (string, lipgloss.Style) {
+	switch state {
+	case orchestrate.CheckRunning:
+		return "●", warnStyle
+	case orchestrate.CheckPassed:
+		return "✓", okStyle
+	case orchestrate.CheckFailed:
+		return "✗", failStyle
+	case orchestrate.CheckSkipped:
+		return "–", subtleStyle
+	default:
+		return "○", subtleStyle
+	}
+}
+
+func verifyCheckTiming(check orchestrate.CheckState, now time.Time) string {
+	switch check.State {
+	case orchestrate.CheckRunning:
+		started, err := time.Parse(time.RFC3339, check.StartedAt)
+		if err != nil || now.IsZero() {
+			return ""
+		}
+		return shortVerifyDuration(max(now.Sub(started), 0))
+	case orchestrate.CheckPassed, orchestrate.CheckFailed:
+		if check.Reused {
+			return "reused"
+		}
+		return shortVerifyDuration(time.Duration(check.DurationMS) * time.Millisecond)
+	default:
+		return ""
+	}
+}
+
+func shortVerifyDuration(d time.Duration) string {
+	if d < time.Second {
+		return "0s"
+	}
+	return d.Round(time.Second).String()
 }
 
 // verdictBreakdownLimit keeps the pinned verdict history from crowding the
