@@ -67,6 +67,20 @@ const (
 	focusHeader
 )
 
+// assignmentScope is which part of the run the agents pane edits: every phase,
+// one selected phase, or the final gate. It is one state so the form cannot
+// show a mix such as final editing plus a selected phase.
+type assignmentScope int
+
+const (
+	// scopePhase edits the selected phase's lineup.
+	scopePhase assignmentScope = iota
+	// scopeRun edits a run-wide buffer that applies to every phase.
+	scopeRun
+	// scopeFinal edits the final gate's lineup.
+	scopeFinal
+)
+
 // roleForm is the agent picker. It edits a worker and a list of reviewers.
 type roleForm struct {
 	opts   formOptions
@@ -84,11 +98,15 @@ type roleForm struct {
 	phase        int
 	resultRoster []orchestrate.PhaseLineup
 
+	// scope is the active assignment. runRoles is the run-edit buffer shown in
+	// run scope; it is a projection, never a second saved roster.
+	scope    assignmentScope
+	runRoles orchestrate.Roles
+
 	// final is the final gate row when the gate is on. finalRoles is its
 	// editable lineup; roles stays the current phase's lineup.
 	final             *orchestrate.FinalLineup
 	finalRoles        orchestrate.Roles
-	finalEditing      bool
 	finalWorkerEdited bool
 	resultFinal       *orchestrate.FinalLineup
 
@@ -139,17 +157,19 @@ func newRoleForm(opts formOptions) *roleForm {
 	form.normalizeTeams()
 	form.initRoster()
 	form.initFinal()
+	form.initScope()
 	form.normalizeFocus()
 	return form
 }
 
-// focusOrder lists the panes this form can show, in Tab order.
+// focusOrder lists the panes this form can show, in Tab order. The agent
+// controls come first so Tab from the initial run assignment reaches the phase
+// list, then the header.
 func (f *roleForm) focusOrder() []formFocus {
-	order := make([]formFocus, 0, 3)
+	order := []formFocus{focusAgents}
 	if f.hasMasterPane() {
 		order = append(order, focusPhases)
 	}
-	order = append(order, focusAgents)
 	if len(f.opts.styles) > 0 {
 		order = append(order, focusHeader)
 	}
@@ -188,7 +208,6 @@ func (f *roleForm) cycleFocus(delta int) {
 // initFinal adopts the saved final lineup on a resume, and plans one from the
 // selected style and roster on a new run. A single session has no final gate.
 func (f *roleForm) initFinal() {
-	f.finalEditing = false
 	f.finalWorkerEdited = false
 	f.final = nil
 	f.finalRoles = orchestrate.Roles{}
@@ -200,6 +219,73 @@ func (f *roleForm) initFinal() {
 		f.final = &final
 	}
 	f.recomputeFinal()
+}
+
+// initScope picks the assignment the screen opens on. A multi-phase plan opens
+// on the run with the agent controls focused, so the common case needs no
+// navigation. A one-phase orchestrated run focuses the same controls without a
+// redundant All phases row.
+func (f *roleForm) initScope() {
+	if f.hasRunRow() {
+		f.scope = scopeRun
+		f.loadRun()
+		f.focus = focusAgents
+		return
+	}
+	f.scope = scopePhase
+	if len(f.opts.styles) > 0 && !f.single() {
+		f.focus = focusAgents
+	}
+}
+
+// normalizeScope keeps the active assignment valid after a style or roster
+// change. A vanished run plan falls back to one phase, and a removed final gate
+// returns to the run or phase.
+func (f *roleForm) normalizeScope() {
+	if f.scope == scopeRun && !f.hasRunRow() {
+		f.scope = scopePhase
+	}
+	if f.scope == scopeFinal && f.final == nil {
+		if f.hasRunRow() {
+			f.scope = scopeRun
+		} else {
+			f.scope = scopePhase
+		}
+	}
+	if f.scope == scopeRun {
+		f.loadRun()
+	}
+}
+
+// currentMaxRounds is the round budget the current lineup carries.
+func (f *roleForm) currentMaxRounds() int {
+	maxRounds := f.roles.MaxRounds
+	if maxRounds < 1 {
+		maxRounds = f.opts.maxRounds
+	}
+	if maxRounds < 1 {
+		maxRounds = 3
+	}
+	return maxRounds
+}
+
+// loadRun snapshots a lineup for the run scope. It reads the first available
+// phase so a mixed roster is not silently unified; the snapshot is a display
+// and editing aid, not the saved plan.
+func (f *roleForm) loadRun() {
+	maxRounds := f.currentMaxRounds()
+	roles := f.roles
+	if f.planning && len(f.phases) > 0 {
+		if lineup, ok := orchestrate.FindLineup(f.roster, f.phases[0].Number); ok {
+			roles = lineup.Roles(maxRounds)
+		}
+	}
+	roles.Reviewers = append([]orchestrate.Role(nil), roles.Reviewers...)
+	if roles.Cadence == "" {
+		roles.Cadence = f.defaultCadence()
+	}
+	roles.MaxRounds = maxRounds
+	f.runRoles = roles
 }
 
 // defaultCadence is the selected style's default review cadence.
@@ -291,7 +377,7 @@ func (f *roleForm) recomputeFinal() {
 // final gate has no cadence, so its form ignores the key. A boundary picker has
 // no phase pane to press it in, so its agents pane owns the key instead.
 func (f *roleForm) cycleCadence() {
-	if f.finalEditing || f.opts.gate {
+	if f.scope != scopePhase || f.opts.gate {
 		return
 	}
 	switch f.cadence() {
@@ -320,12 +406,19 @@ func (f *roleForm) boundary() bool {
 	return len(f.opts.styles) == 0
 }
 
+// hasRunRow reports whether the All phases row adds information. A one-phase
+// plan is its own run, so it keeps the phase row and skips the redundant scope
+// row.
+func (f *roleForm) hasRunRow() bool {
+	return f.planning && len(f.phases) > 1
+}
+
 // reviewersHidden reports whether the edited phase's reviewers never run where
 // the phase does. A change-cadence phase defers its review to the final gate,
 // so the detail pane and the agent keys skip its saved reviewers. The final
 // gate's own form always shows them.
 func (f *roleForm) reviewersHidden() bool {
-	if f.opts.gate || f.finalEditing || f.single() {
+	if f.opts.gate || f.scope != scopePhase || f.single() {
 		return false
 	}
 	return f.cadence() == config.CadenceChange
@@ -354,10 +447,14 @@ func (f *roleForm) syncFinalRoles() {
 
 // editingRoles is the lineup the worker and reviewer editor changes.
 func (f *roleForm) editingRoles() *orchestrate.Roles {
-	if f.finalEditing {
+	switch f.scope {
+	case scopeFinal:
 		return &f.finalRoles
+	case scopeRun:
+		return &f.runRoles
+	default:
+		return &f.roles
 	}
-	return &f.roles
 }
 
 // teamLimit is the widest parallel group still ahead. Zero means the brief has
@@ -641,25 +738,53 @@ func (f *roleForm) loadPhase() {
 }
 
 // saveCurrent persists whichever lineup the editor is changing, then replans
-// the final gate so its fallback reviewers follow the phase lineups.
+// the final gate so its fallback reviewers follow the phase lineups. Run scope
+// has no separate saved lineup, so it writes nothing without an edit.
 func (f *roleForm) saveCurrent() {
-	if f.finalEditing {
+	switch f.scope {
+	case scopeFinal:
 		f.saveFinal()
+	case scopeRun:
+		// The run-wide buffer is applied when a person confirms an edit.
 		return
+	default:
+		f.savePhase()
+		f.recomputeFinal()
 	}
-	f.savePhase()
-	f.recomputeFinal()
 }
 
 // saveCurrentEdit is saveCurrent for a person's change. It clears the profile
-// that prefilled the row.
+// that prefilled the row. A run-wide edit replaces every phase's worker and
+// reviewers, keeps each phase's cadence, and replans an inherited final gate.
 func (f *roleForm) saveCurrentEdit() {
-	if f.finalEditing {
+	switch f.scope {
+	case scopeFinal:
 		f.saveFinal()
+	case scopeRun:
+		f.applyRunEdit()
+	default:
+		f.savePhaseEdit()
+		f.recomputeFinal()
+	}
+}
+
+// applyRunEdit copies the run-edit buffer's agents to every phase. It preserves
+// each phase's cadence and round budget, and clears the profile marker because
+// the saved agents no longer match that profile.
+func (f *roleForm) applyRunEdit() {
+	if !f.planning {
 		return
 	}
-	f.savePhaseEdit()
+	for _, phase := range f.phases {
+		lineup := f.runRoles.ForPhase(phase.Number, phase.Name)
+		if existing, ok := orchestrate.FindLineup(f.roster, phase.Number); ok {
+			lineup.Cadence = existing.Cadence
+		}
+		lineup.Profile = ""
+		f.roster = orchestrate.SetLineup(f.roster, lineup)
+	}
 	f.recomputeFinal()
+	f.loadPhase()
 }
 
 // saveFinal writes the edited final lineup back to its row.
@@ -674,17 +799,27 @@ func (f *roleForm) saveFinal() {
 // markFinalReviewersEdited records that a person set the final reviewers, so
 // they no longer count as the run's fallback.
 func (f *roleForm) markFinalReviewersEdited() {
-	if f.finalEditing && f.final != nil {
+	if f.scope == scopeFinal && f.final != nil {
 		f.final.ReviewersFrom = orchestrate.FinalReviewersFromFinal
 	}
 }
 
-// rowCount is the phase rows plus the final gate row. Without a phase plan,
-// the current lineup is still one implicit row that tab can leave.
+// rowOffset is the number of rows before the first phase: the All phases row
+// when it is shown.
+func (f *roleForm) rowOffset() int {
+	if f.hasRunRow() {
+		return 1
+	}
+	return 0
+}
+
+// rowCount is the All phases row, the phase rows, and the final gate row.
+// Without a phase plan, the current lineup is still one implicit row that tab
+// can leave.
 func (f *roleForm) rowCount() int {
 	count := 0
 	if f.planning {
-		count = len(f.phases)
+		count = len(f.phases) + f.rowOffset()
 	}
 	if f.final != nil {
 		if !f.planning {
@@ -697,13 +832,44 @@ func (f *roleForm) rowCount() int {
 
 // rowIndex is the focused roster row.
 func (f *roleForm) rowIndex() int {
-	if f.finalEditing {
+	switch f.scope {
+	case scopeFinal:
 		return f.rowCount() - 1
+	case scopeRun:
+		if f.hasRunRow() {
+			return 0
+		}
 	}
 	if f.planning {
-		return f.phase
+		return f.phase + f.rowOffset()
 	}
 	return 0
+}
+
+// selectRow moves the roster selection to one row and loads its scope.
+func (f *roleForm) selectRow(target int) {
+	count := f.rowCount()
+	if target < 0 || target >= count {
+		return
+	}
+	if f.hasRunRow() && target == 0 {
+		f.scope = scopeRun
+		f.loadRun()
+		return
+	}
+	if f.final != nil && target == count-1 {
+		f.scope = scopeFinal
+		f.syncFinalRoles()
+		return
+	}
+	index := target - f.rowOffset()
+	if index < 0 || index >= len(f.phases) {
+		f.scope = scopePhase
+		return
+	}
+	f.scope = scopePhase
+	f.phase = index
+	f.loadPhase()
 }
 
 // changePhase moves the roster cursor to the next phase or the final gate.
@@ -714,19 +880,16 @@ func (f *roleForm) changePhase(delta int) {
 	}
 	f.saveCurrent()
 	target := (f.rowIndex() + delta + count) % count
-	f.finalEditing = f.final != nil && target == count-1
-	if !f.finalEditing && f.planning {
-		f.phase = target
-		f.loadPhase()
-	}
+	f.selectRow(target)
 	f.cursor = 0
 	f.errMsg = ""
 }
 
-// applyToAll copies the selected phase's lineup to every phase. It never
-// copies into the final gate row.
+// applyToAll copies the selected phase's lineup to every phase. It is a phase
+// shortcut: run scope already applies edits everywhere, and it never copies
+// into the final gate row.
 func (f *roleForm) applyToAll() {
-	if !f.planning || f.finalEditing {
+	if !f.planning || f.scope != scopePhase {
 		return
 	}
 	f.savePhaseEdit()
@@ -755,7 +918,6 @@ func (f *roleForm) changeStyle(delta int) {
 	}
 	f.teams = f.opts.styles[f.style].Teams
 	f.normalizeTeams()
-	f.finalEditing = false
 	f.finalWorkerEdited = false
 	f.final = nil
 	if f.opts.resume != nil && f.opts.final != nil {
@@ -773,6 +935,7 @@ func (f *roleForm) changeStyle(delta int) {
 		}
 	}
 	f.recomputeFinal()
+	f.normalizeScope()
 	f.cursor = 0
 	f.errMsg = ""
 	f.normalizeFocus()
@@ -847,7 +1010,9 @@ func (f *roleForm) applyCatalog(msg catalogMsg) {
 			f.saveFinal()
 		}
 	}
-	f.savePhase()
+	if f.scope == scopePhase {
+		f.savePhase()
+	}
 }
 
 // roleLines renders a role as a primary identity line and a muted telemetry
@@ -945,9 +1110,12 @@ func (f *roleForm) canEditReviewers() bool {
 }
 
 // canCycleCadence reports whether the cadence key applies to the focused pane.
-// The phase pane owns it on a start screen; a boundary picker has no phase pane
-// and uses its agents pane instead.
+// Cadence belongs to one phase, so run and final scope do not offer it. A
+// boundary picker has no phase pane and uses its agents pane instead.
 func (f *roleForm) canCycleCadence() bool {
+	if f.scope != scopePhase {
+		return false
+	}
 	if f.focus == focusPhases {
 		return true
 	}
@@ -1051,7 +1219,7 @@ func (f *roleForm) setRole(index int, role orchestrate.Role) {
 	roles := f.editingRoles()
 	if index == 0 {
 		roles.Worker = role
-		if f.finalEditing {
+		if f.scope == scopeFinal {
 			// A person's final worker choice outranks the last phase's worker.
 			f.finalWorkerEdited = true
 		}
@@ -1072,13 +1240,27 @@ func (f *roleForm) submit() {
 	if f.roles.MaxRounds < 1 {
 		f.roles.MaxRounds = 3
 	}
+	maxRounds := f.roles.MaxRounds
 	if f.planning {
-		if err := orchestrate.ValidateLineups(f.roles.MaxRounds, f.roster); err != nil {
+		if err := orchestrate.ValidateLineups(maxRounds, f.roster); err != nil {
 			f.errMsg = err.Error()
 			return
 		}
 	}
-	if err := f.roles.Validate(); err != nil {
+	// The current lineup always comes from the phase about to run, even when
+	// an unchanged run assignment is on screen over a mixed roster.
+	result := f.roles
+	if f.planning {
+		number := f.currentPhase().Number
+		if f.opts.brief != nil && f.opts.brief.Phase.Number > 0 {
+			number = f.opts.brief.Phase.Number
+		}
+		if lineup, ok := orchestrate.FindLineup(f.roster, number); ok {
+			result = lineup.Roles(maxRounds)
+		}
+	}
+	result.Reviewers = append([]orchestrate.Role(nil), result.Reviewers...)
+	if err := result.Validate(); err != nil {
 		f.errMsg = err.Error()
 		return
 	}
@@ -1088,8 +1270,6 @@ func (f *roleForm) submit() {
 			return
 		}
 	}
-	result := f.roles
-	result.Reviewers = append([]orchestrate.Role(nil), f.roles.Reviewers...)
 	f.result = &result
 	if f.planning {
 		f.resultRoster = orchestrate.CloneLineups(f.roster)
@@ -1176,7 +1356,7 @@ func (f *roleForm) View(width int) string {
 	}
 	b.WriteString("\n")
 	if len(f.opts.styles) > 0 {
-		b.WriteString(f.startHints())
+		b.WriteString(f.startHints(width))
 		b.WriteByte('\n')
 		return b.String()
 	}
@@ -1209,6 +1389,13 @@ func (f *roleForm) View(width int) string {
 
 // renderAgentConfig draws the worker/harness and reviewer cards.
 func (f *roleForm) renderAgentConfig(b *strings.Builder, width int) {
+	if f.scope == scopeRun {
+		b.WriteString(subtleStyle.Render(fit(
+			"Worker and reviewers apply to every phase. Select a phase to edit one alone.",
+			width,
+		)))
+		b.WriteString("\n\n")
+	}
 	roles := f.editingRoles()
 	workerLabel := "Worker"
 	if f.single() {
@@ -1355,15 +1542,18 @@ func (f *roleForm) rightPaneTitle() string {
 		return "Final Gate Assignment"
 	}
 	if f.hasMasterPane() {
-		if f.finalEditing {
+		if f.scope == scopeFinal {
 			return "2. Final Gate Assignment"
+		}
+		if f.scope == scopeRun {
+			return "2. Run Assignment"
 		}
 		if phase := f.currentPhase(); phase.Number > 0 {
 			return fmt.Sprintf("2. Phase %d Assignment", phase.Number)
 		}
 		return "2. Assignment"
 	}
-	if f.finalEditing {
+	if f.scope == scopeFinal {
 		return "Final Gate Assignment"
 	}
 	if phase := f.currentPhase(); phase.Number > 0 {
@@ -1425,8 +1615,9 @@ func (f *roleForm) renderTwoColumn(width int) string {
 	return lipgloss.JoinHorizontal(lipgloss.Top, left, " ", right)
 }
 
-// startHints renders only the keys the focused pane understands.
-func (f *roleForm) startHints() string {
+// startHints renders only the keys the focused pane understands, wrapped to
+// the terminal width so a longer run-scope footer stays readable.
+func (f *roleForm) startHints(width int) string {
 	var parts []string
 	switch f.focus {
 	case focusHeader:
@@ -1438,8 +1629,8 @@ func (f *roleForm) startHints() string {
 		}
 		parts = append(parts, hint("tab", "next pane"))
 	case focusPhases:
-		parts = append(parts, hint("↑/↓", "select phase"), hint("enter", "configure phase"))
-		if !f.finalEditing {
+		parts = append(parts, hint("↑/↓", "select row"), hint("enter", "configure"))
+		if f.scope == scopePhase {
 			parts = append(parts, hint("c", "cadence"), hint("A", "all"))
 		}
 		parts = append(parts, hint("tab", "next pane"))
@@ -1458,7 +1649,31 @@ func (f *roleForm) startHints() string {
 	if f.focus != focusAgents {
 		parts = append(parts, hint("esc", "cancel"))
 	}
-	return strings.Join(parts, hintStyle.Render(" · "))
+	return joinHintParts(parts, width)
+}
+
+// joinHintParts separates hint parts and wraps them at the terminal width.
+func joinHintParts(parts []string, width int) string {
+	separator := hintStyle.Render(" · ")
+	if width <= 0 {
+		return strings.Join(parts, separator)
+	}
+	var lines []string
+	line := ""
+	for _, part := range parts {
+		candidate := part
+		if line != "" {
+			candidate = line + separator + part
+		}
+		if line == "" || lipgloss.Width(candidate) <= width {
+			line = candidate
+			continue
+		}
+		lines = append(lines, line)
+		line = part
+	}
+	lines = append(lines, line)
+	return strings.Join(lines, "\n")
 }
 
 // renderHeader draws the top bordered container with run metadata, mode,
@@ -1669,10 +1884,13 @@ func selectionStyle(selected, focused bool) lipgloss.Style {
 	}
 }
 
-// renderRoster lists the phase rows and the final gate row.
+// renderRoster lists the run row, the phase rows, and the final gate row.
 func (f *roleForm) renderRoster(b *strings.Builder, width int) {
 	switch {
 	case f.planning:
+		if f.hasRunRow() {
+			f.renderRunRow(b, width)
+		}
 		f.renderPhases(b, width)
 	case f.opts.brief != nil:
 		// A single phase still gets a row so the selection matches the detail
@@ -1691,7 +1909,7 @@ func (f *roleForm) renderRoster(b *strings.Builder, width int) {
 			profile:   lineup.Profile,
 			effort:    f.opts.brief.PhaseEffort(phase),
 			inherited: phase.Effort == "",
-			selected:  !f.finalEditing,
+			selected:  f.scope != scopeFinal,
 		})
 	}
 	if f.final == nil {
@@ -1707,8 +1925,32 @@ func (f *roleForm) renderRoster(b *strings.Builder, width int) {
 		title:    "Final gate",
 		pills:    f.finalPills(),
 		note:     note,
-		selected: f.finalEditing,
+		selected: f.scope == scopeFinal,
 	})
+}
+
+// renderRunRow draws the All phases row: the run-wide worker and reviewers
+// that a confirmation copies to every phase.
+func (f *roleForm) renderRunRow(b *strings.Builder, width int) {
+	f.renderRowBlock(b, width, rowBlock{
+		title:    "All phases",
+		pills:    f.runPills(),
+		selected: f.scope == scopeRun,
+	})
+}
+
+// runPills names the run-wide agents without claiming one phase's review
+// timing, because run scope changes agents, not cadence.
+func (f *roleForm) runPills() string {
+	if f.runRoles.Worker.Harness == "" {
+		return ""
+	}
+	worker := f.lineupPills(orchestrate.PhaseLineup{Worker: f.runRoles.Worker}, "build", "", subtleStyle)
+	if len(f.runRoles.Reviewers) == 0 {
+		return worker + subtleStyle.Render(" · ") + subtleStyle.Render("no reviewers")
+	}
+	return worker + subtleStyle.Render(" · ") +
+		subtleStyle.Render("review "+f.rolePills(f.runRoles.Reviewers))
 }
 
 // renderPhases lists every phase the run will cover in scannable three-line
@@ -1745,7 +1987,7 @@ func (f *roleForm) renderPhases(b *strings.Builder, width int) {
 			prefilled: prefilled,
 			effort:    effort,
 			inherited: inherited,
-			selected:  i == f.phase && !f.finalEditing,
+			selected:  i == f.phase && f.scope == scopePhase,
 		})
 	}
 	if end < len(f.phases) {
@@ -1768,9 +2010,12 @@ func (f *roleForm) phaseWindow() int {
 	}
 	// Header (4 lines), a blank line, the footer and its blank line (2), the
 	// pane border (2), the divider plus the final row (5), and the scroll
-	// notes (2). A resume adds a line to the header, and a stop reason adds
-	// another.
-	const reserved = 4 + 1 + 2 + 2 + 5 + 2
+	// notes (2). The All phases row adds two lines when it is shown. A resume
+	// adds a line to the header, and a stop reason adds another.
+	reserved := 4 + 1 + 2 + 2 + 5 + 2
+	if f.hasRunRow() {
+		reserved += 2
+	}
 	extra := 0
 	if f.opts.resume != nil {
 		extra = 1

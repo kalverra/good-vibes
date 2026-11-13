@@ -203,7 +203,7 @@ Effort: medium (the change coordinates catalog-backed display with run, phase, f
 
 ### Phase 2: Make run-wide assignment the default
 
-- [ ] Add the run/phase/final assignment scope, an initially focused All phases worker-and-reviewer editor, and bulk agent
+- [x] Add the run/phase/final assignment scope, an initially focused All phases worker-and-reviewer editor, and bulk agent
   updates that preserve cadence and replan inherited final agents. Test the common setup, optional per-phase edits,
   explicit final overrides, reviewer management, focus, and narrow layouts.
 - [ ] Preserve mixed by-effort and resumed lineups until a person confirms a run-wide edit, keep current-phase result roles
