@@ -1,12 +1,9 @@
 ---
-slug: high-level-docs
-status: implementing
-created: "2026-11-13"
-accepted_by:
-    - Adam Hamrick
-accepted_at: "2026-11-13T18:33:40Z"
-effort: medium
-amends: [architecture, glossary]
+id: adr-high-level-docs
+title: Add guarded architecture and glossary docs
+type: decision
+summary: 'Treat high-level docs as one feature with per-doc settings: a path, required shape, and a guard level.'
+last_verified: "2026-11-13"
 ---
 
 # Add guarded architecture and glossary docs
@@ -96,3 +93,60 @@ doc depends on.
 
 **Why `medium`.** It threads one concept through config, init, the docs scan and index, `check`, the proposal schema,
 and the final gate, and the glossary guard must diff entries correctly in both session and orchestrated flows.
+
+## Consequences
+
+A project now starts with two root pages that an agent reads before it writes a proposal or design: `ARCHITECTURE.md`,
+which shows the system in diagrams, and `GLOSSARY.md`, which fixes what the flow's words mean. Both are configured under
+`docs.high_level`, so a project can rename a path, change the required sections, or add its own page.
+
+The pages that should change least now have a gate that matches each one. Any edit to the architecture page needs an
+accepted change that lists it in `amends`. The glossary stays cheap to grow: a new term needs nothing, while changing or
+removing an existing term needs the same declaration. `check` enforces this in both full and fast modes, and the final
+gate enforces it on the run's own diff even when the run has no final reviewers.
+
+The cost is deliberate. A typo fix in either page now needs a change or a direct human commit, and a project that does
+not want the pages must clear their paths. A proposal that names `amends` no longer parses in a binary older than this
+change, so projects that pin the tool must upgrade before they adopt the new front matter.
+
+We would revisit the ten-line prose cap and the shape rules when a real architecture page outgrows them, and the `file`
+guard's byte-for-byte comparison if whitespace-only edits start costing changes.
+
+## Alternatives considered
+
+- **A doc type under `docs/`.** Rejected: a type implies a folder and many docs, while these are single files at the
+  root, where people and agents look first.
+- **One guard level for both pages.** Rejected: guarding the whole glossary would discourage the habit that makes it
+  useful, adding terms as they appear. Guarding nothing would let one change quietly redefine a word every doc uses.
+- **A boolean per page in the proposal.** Rejected: a list scales to project-defined pages without another schema
+  change.
+- **Code owners.** Rejected: host-specific and tied to people, while the accepted proposal is already the person's
+  decision and works on any host.
+- **Warn instead of fail.** Rejected: a warning is the policy-in-prose this change set out to replace.
+- **Generating the pages from code.** Rejected: their value is judgment, which a generator cannot supply.
+
+## Implementation notes
+
+- TOML tables decode to a map, so the order in the config file is not recoverable. `llms.txt` lists high-level pages in
+  sorted name order, which puts `architecture` before `glossary`.
+- The `check` guard allows an edit when any active change that amends the page is accepted. It cannot tell which change
+  a working-tree edit belongs to. The final gate is stricter: only the run's own change unlocks its diff.
+- A worker can add `amends` to its own accepted proposal mid-run and unlock a page. `check` follows the same rule, so
+  the two paths agree; the proposal review is the place that catches it.
+- The gate builds its guard issues before the reviewers run, so a round blocked by the guard still pays for one reviewer
+  turn.
+- `gitx.Repo.FileAt` errors when the path is missing at the revision, so a new page would fail the gate instead of
+  comparing as all additions. `ShowAt` returns nil for a missing path and leaves `FileAt` strict for other callers.
+- The `file` guard fires on any byte change, including whitespace-only edits. The `entries` guard normalizes whitespace,
+  so a reflow of a definition is not an amendment.
+- The `docs template <type>` command still prints only `docs.types` templates. High-level pages are created by `init`
+  from their configured `template`.
+
+## Follow-ups
+
+- Teach `docs template <type>` to print a configured high-level page's template.
+- Reconcile the `propose` skill drift: `.agents/skills/propose/SKILL.md` carries `depends_on` guidance that the embedded
+  template lacks. Both copies got the new `amends` text, but the older drift remains.
+- If the guards routinely block honest typo fixes, propose a lighter amend path for non-semantic edits.
+- Skip the reviewer turn when the high-level doc guard already blocks the round, instead of paying for both.
+- Consider linting other docs for words the glossary says to avoid, once the glossary has settled.
