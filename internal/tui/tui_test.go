@@ -2609,7 +2609,7 @@ func TestDashboardRendersRunningAgents(t *testing.T) {
 		MaxRounds: 3,
 		Now:       func() time.Time { return now },
 	})
-	model.width = 100
+	model.width = 160
 	model.height = 30
 
 	model.apply(orchestrate.Event{
@@ -2642,7 +2642,7 @@ func TestDashboardRendersRunningAgents(t *testing.T) {
 	assert.Contains(t, view, "worker · claude · mid")
 	assert.Contains(t, view, "reviewer 1 · claude · top")
 	assert.Contains(t, view, "working")
-	assert.Contains(t, view, "Global Activity")
+	assert.Contains(t, view, "Event Log")
 	assert.Contains(t, view, "opened docs/reference")
 }
 
@@ -2656,7 +2656,7 @@ func TestDashboardShowsEffortBadges(t *testing.T) {
 		MaxRounds: 3,
 		Now:       func() time.Time { return now },
 	})
-	model.width = 100
+	model.width = 160
 	model.height = 30
 	model.phase = 1
 	model.task = 1
@@ -2688,7 +2688,7 @@ func TestDashboardShowsOneRowPerRunningLane(t *testing.T) {
 		MaxRounds: 3,
 		Now:       func() time.Time { return now },
 	})
-	model.width = 100
+	model.width = 160
 	model.height = 30
 
 	lanes := []runview.Lane{
@@ -2734,7 +2734,7 @@ func TestDashboardShowsCheckRows(t *testing.T) {
 		MaxRounds: 3,
 		Now:       func() time.Time { return now },
 	})
-	model.width = 120
+	model.width = 160
 	model.height = 30
 
 	model.apply(orchestrate.Event{Kind: orchestrate.EventTaskStarted, Phase: 1, Task: 1})
@@ -2810,7 +2810,7 @@ func TestDashboardRecoversFromOutOfOrderCheckEvents(t *testing.T) {
 		MaxRounds: 3,
 		Now:       func() time.Time { return now },
 	})
-	model.width = 120
+	model.width = 160
 	model.height = 30
 
 	model.apply(orchestrate.Event{Kind: orchestrate.EventTaskStarted, Phase: 1, Task: 1})
@@ -2881,7 +2881,7 @@ func TestDashboardShowsSkippedReview(t *testing.T) {
 		MaxRounds: 3,
 		Now:       func() time.Time { return now },
 	})
-	model.width = 120
+	model.width = 160
 	model.height = 32
 
 	model.apply(orchestrate.Event{
@@ -2935,7 +2935,7 @@ func TestDashboardRendersPhasePlanWithTotals(t *testing.T) {
 		MaxRounds: 3,
 		Now:       func() time.Time { return clock },
 	})
-	model.width = 120
+	model.width = 160
 	model.height = 32
 	model.apply(orchestrate.Event{
 		Kind:  orchestrate.EventRunStarted,
@@ -3077,7 +3077,8 @@ func TestDashboardPlanWindowsLongRuns(t *testing.T) {
 		MaxRounds: 3,
 		Now:       time.Now,
 	})
-	model.width = 100
+	model.width = 140
+	model.height = 40
 	model.apply(orchestrate.Event{
 		Kind:  orchestrate.EventTaskStarted,
 		Phase: 5,
@@ -3145,7 +3146,7 @@ func TestDashboardPlanMarksStoppedTask(t *testing.T) {
 		MaxRounds: 3,
 		Now:       func() time.Time { return clock },
 	})
-	model.width = 120
+	model.width = 160
 	model.apply(orchestrate.Event{
 		Kind:  orchestrate.EventTaskStarted,
 		Phase: 1,
@@ -3526,7 +3527,7 @@ func TestDashboardPipelineShowsReviewerLoopback(t *testing.T) {
 		MaxRounds: 3,
 		Now:       time.Now,
 	})
-	model.width = 120
+	model.width = 160
 	model.apply(orchestrate.Event{
 		Kind:  orchestrate.EventTaskStarted,
 		Phase: 1,
@@ -3610,23 +3611,26 @@ func TestDashboardOverviewSplitsActivityAndInspector(t *testing.T) {
 	})
 
 	view := plain(model.render())
-	assert.Contains(t, view, "Global Activity")
+	assert.Contains(t, view, "Event Log")
 	assert.Contains(t, view, "Live Inspector")
 	assert.Contains(t, view, "★ following")
 	assert.Contains(t, view, "READ", "the inspector renders tool badges")
 	assert.Contains(t, view, "READ  internal/tui/dashboard_render.go", "the inspector shows full tool calls")
 	assert.Contains(t, view, "reviewing the split drawer", "the inspector streams thought prose")
 
-	drawer := ""
+	var eventLogLine, inspectorLine string
 	for line := range strings.SplitSeq(view, "\n") {
-		if strings.Contains(line, "Global Activity") {
-			drawer = line
-			break
+		if strings.Contains(line, "Event Log") {
+			eventLogLine = line
+		}
+		if strings.Contains(line, "Live Inspector") {
+			inspectorLine = line
 		}
 	}
-	require.NotEmpty(t, drawer)
-	assert.Contains(t, drawer, "Live Inspector", "the drawer panes sit side by side")
-	assert.Contains(t, drawer, "│", "a rule separates global activity from the inspector")
+	require.NotEmpty(t, eventLogLine)
+	require.NotEmpty(t, inspectorLine)
+	assert.Contains(t, eventLogLine, "│", "the left pane Event Log sits beside the right-hand inspector")
+	assert.Contains(t, inspectorLine, "│", "a rule separates the master pane from the full-height inspector")
 }
 
 func TestDashboardFocusModeRendersSummaryMinimapAndInspector(t *testing.T) {
@@ -3824,7 +3828,7 @@ func TestDashboardCompactViewportFallsBackToSingleColumn(t *testing.T) {
 	assert.NotContains(t, view, "Add the rate_limits table", "the compact plan drops the task list")
 	assert.NotContains(t, view, "Serve the row", "the compact plan drops the task list")
 
-	activity := dashboardLine(view, "Global Activity")
+	activity := dashboardLine(view, "Event Log")
 	inspector := dashboardLine(view, "Live Inspector")
 	require.NotEmpty(t, activity)
 	require.NotEmpty(t, inspector)
@@ -3838,7 +3842,7 @@ func TestDashboardCompactViewportFitsShortTerminal(t *testing.T) {
 
 	view := plain(model.render())
 	assert.LessOrEqual(t, len(strings.Split(view, "\n")), 14, "the compact frame fits the terminal height")
-	assert.Contains(t, view, "Global Activity")
+	assert.Contains(t, view, "Event Log")
 	assert.Contains(t, view, "Live Inspector")
 	assert.NotContains(t, view, "╭", "the compact layout drops the boxed card row")
 }
@@ -3989,7 +3993,7 @@ func TestDashboardKeyboardSwitchesViewsAndPinsInspector(t *testing.T) {
 	assert.Equal(t, viewOverview, model.view, "v returns to Overview Mode")
 
 	model.Update(press('2', "2"))
-	assert.Equal(t, viewFocus, model.view, "a number opens Focus Mode from Overview")
+	assert.Equal(t, viewOverview, model.view, "a number pins in place without leaving Overview Mode")
 	assert.False(t, model.autoFollow, "a pinned agent stops auto-follow")
 	assert.Equal(t, 1, model.focusedAgent)
 	view := plain(model.render())
@@ -4002,14 +4006,21 @@ func TestDashboardKeyboardSwitchesViewsAndPinsInspector(t *testing.T) {
 	assert.Contains(t, plain(model.render()), "★ following")
 
 	model.Update(press('3', "3"))
+	assert.Equal(t, viewOverview, model.view)
+	assert.False(t, model.autoFollow)
+	model.Update(tea.KeyPressMsg{Code: tea.KeyEscape})
+	assert.Equal(t, viewOverview, model.view)
+	assert.True(t, model.autoFollow, "esc resumes auto-follow in Overview Mode")
+
+	model.Update(press('v', "v"))
+	assert.Equal(t, viewFocus, model.view)
+	model.Update(press('1', "1"))
+	assert.Equal(t, viewFocus, model.view, "pinning inside Focus Mode stays in Focus Mode")
+	assert.Equal(t, 0, model.focusedAgent)
+	assert.False(t, model.autoFollow)
 	model.Update(tea.KeyPressMsg{Code: tea.KeyEscape})
 	assert.Equal(t, viewOverview, model.view, "esc leaves Focus Mode")
 	assert.True(t, model.autoFollow, "esc re-enables auto-follow")
-
-	model.Update(press('1', "1"))
-	assert.Equal(t, viewFocus, model.view)
-	assert.Equal(t, 0, model.focusedAgent)
-	assert.False(t, model.autoFollow)
 }
 
 func TestDashboardFollowAndEscapeReturnInspectorToTail(t *testing.T) {
@@ -4105,6 +4116,7 @@ func TestDashboardFocusInspectorShowsVerdictBreakdown(t *testing.T) {
 	})
 
 	model.Update(press('2', "2"))
+	model.Update(press('v', "v"))
 
 	view := plain(model.render())
 	assert.Contains(t, view, "[PINNED]")
@@ -4386,7 +4398,7 @@ func TestDashboardAccumulatesUsagePerAgent(t *testing.T) {
 		MaxRounds: 3,
 		Now:       func() time.Time { return clock },
 	})
-	model.width = 100
+	model.width = 160
 	model.height = 30
 	model.apply(orchestrate.Event{Kind: orchestrate.EventTaskStarted})
 	model.apply(orchestrate.Event{
@@ -4445,14 +4457,14 @@ func TestDashboardUsagePaneSwapsActivityAt120Columns(t *testing.T) {
 	require.False(t, model.usagePane)
 
 	view := plain(model.render())
-	assert.Contains(t, view, "Global Activity", "the overview opens on activity")
+	assert.Contains(t, view, "Event Log", "the overview opens on activity")
 	assert.Contains(t, view, "u usage", "the footer lists the usage key")
 
 	model.Update(press('u', "u"))
 	require.True(t, model.usagePane)
 	view = plain(model.render())
 	assert.Contains(t, view, "── Usage", "u swaps the left pane to usage")
-	assert.NotContains(t, view, "Global Activity")
+	assert.NotContains(t, view, "Event Log")
 	assert.Contains(t, view, "new 55k · cached 940k (94%)")
 	assert.Contains(t, view, "cache write 5.0k · out 12k")
 	assert.Contains(t, view, "Models")
@@ -4473,7 +4485,7 @@ func TestDashboardUsagePaneSwapsActivityAt120Columns(t *testing.T) {
 	model.Update(press('u', "u"))
 	require.False(t, model.usagePane)
 	view = plain(model.render())
-	assert.Contains(t, view, "Global Activity")
+	assert.Contains(t, view, "Event Log")
 	assert.NotContains(t, view, "── Usage")
 	assert.Contains(t, view, "u usage")
 }
@@ -4548,8 +4560,8 @@ func TestDashboardUsagePaneHidesInCompactAndFocus(t *testing.T) {
 	model.Update(press('u', "u"))
 	require.True(t, model.usagePane)
 	model.Update(press('2', "2"))
-	require.Equal(t, viewFocus, model.view)
-	assert.False(t, model.usagePane, "pinning an agent also leaves the usage pane behind")
+	require.Equal(t, viewOverview, model.view)
+	assert.True(t, model.usagePane, "pinning in place keeps the usage pane visible")
 }
 
 func TestDashboardUsagePaneRendersUnpricedModelAndRole(t *testing.T) {
@@ -7528,4 +7540,183 @@ func TestDashboardRosterGridResponsiveWidths(t *testing.T) {
 		assert.Len(t, strings.Split(out, "\n"), 12)
 		assert.Contains(t, out, "[Σ] Gate Consensus")
 	})
+}
+
+func TestDashboardMasterDetailLayoutAndRowBudgeting(t *testing.T) {
+	t.Parallel()
+	start := time.Date(2026, 11, 1, 12, 0, 0, 0, time.UTC)
+	roles := testRoles()
+	setup := func(width, height int) *dashModel {
+		m := newDashModel(DashboardOptions{
+			Catalog:   testCatalog(),
+			Change:    "rate-limit-api",
+			Profile:   "careful",
+			Roles:     roles,
+			MaxRounds: 3,
+			Now:       func() time.Time { return start },
+		})
+		m.width = width
+		m.height = height
+		m.apply(orchestrate.Event{Kind: orchestrate.EventRunStarted, Phase: 1, Roles: roles})
+		m.apply(orchestrate.Event{
+			Kind:      orchestrate.EventTaskStarted,
+			Phase:     1,
+			PhaseName: "Storage",
+			Task:      2,
+			TaskText:  "Serve the row",
+			Round:     1,
+			MaxRounds: 3,
+			Roles:     roles,
+		})
+		feedDashboardView(m, viewOf(viewPhase(
+			1, "Phase 1: Storage", runview.PhaseActive, orchestrate.Usage{},
+			doneTask("Add the rate_limits table", 2*time.Minute, 0.12, true),
+			openTask("Serve the row"),
+			openTask("Add the tests"),
+		)))
+		m.apply(orchestrate.Event{
+			Kind:      orchestrate.EventWorkerStarted,
+			At:        start,
+			Agent:     0,
+			AgentRole: roles.Worker,
+			State:     orchestrate.AgentWorking,
+			Detail:    "editing render",
+		})
+		m.apply(orchestrate.Event{
+			Kind:      orchestrate.EventLog,
+			At:        start,
+			Agent:     0,
+			AgentRole: roles.Worker,
+			Note:      harness.NoteAction,
+			Log:       "edit internal/tui/dashboard_render.go",
+		})
+		return m
+	}
+
+	for _, tc := range []struct {
+		name      string
+		width     int
+		height    int
+		expectBox bool
+	}{
+		{name: "140x40", width: 140, height: 40, expectBox: true},
+		{name: "100x30", width: 100, height: 30, expectBox: true},
+		{name: "80x24", width: 80, height: 24, expectBox: false},
+		{name: "80x20", width: 80, height: 20, expectBox: false},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+			m := setup(tc.width, tc.height)
+			require.False(t, m.compactViewport())
+
+			view := plain(m.render())
+			lines := strings.Split(strings.TrimRight(view, "\n"), "\n")
+			assert.LessOrEqual(t, len(lines), tc.height, "frame must fit terminal height")
+			for _, line := range lines {
+				assert.LessOrEqual(t, ansi.StringWidth(line), tc.width, "line must fit terminal width")
+			}
+
+			// First body line (after 2-line header) has Plan on left and Live Inspector on right.
+			require.Greater(t, len(lines), 3)
+			assert.Contains(t, lines[2], "│")
+			assert.Contains(t, lines[2], "Live Inspector")
+
+			assert.Contains(t, view, "2. ", "active task must stay visible")
+			assert.Contains(t, view, "Pipeline", "active task pipeline must stay visible")
+			assert.Contains(t, view, "[1] worker", "worker roster entry must stay visible")
+			assert.Contains(t, view, "[Σ] Gate Consensus", "consensus gate must stay visible")
+			assert.Contains(t, view, "── Event Log", "event log must not clip off the bottom")
+			assert.Contains(t, view, "EDIT")
+			assert.Contains(t, view, "internal/tui/")
+			assert.Contains(t, view, ".go")
+			if tc.expectBox {
+				assert.Contains(t, view, "[V] Verify Gate")
+			}
+		})
+	}
+}
+
+func TestDashboardOverviewModeInteractions(t *testing.T) {
+	t.Parallel()
+	start := time.Date(2026, 11, 1, 12, 0, 0, 0, time.UTC)
+	roles := testRoles()
+	m := newDashModel(DashboardOptions{
+		Catalog:   testCatalog(),
+		Change:    "rate-limit-api",
+		Profile:   "careful",
+		Roles:     roles,
+		MaxRounds: 3,
+		Now:       func() time.Time { return start },
+	})
+	m.width = 120
+	m.height = 28
+	m.runView = &runview.View{Usage: usageBreakdown()}
+	m.apply(orchestrate.Event{
+		Kind:      orchestrate.EventWorkerStarted,
+		At:        start,
+		Agent:     0,
+		AgentRole: roles.Worker,
+		State:     orchestrate.AgentWorking,
+	})
+	for i := range 50 {
+		m.inspector(0).addEntry(inspectorEntry{
+			at:   start,
+			kind: entryTool,
+			verb: "read",
+			arg:  fmt.Sprintf("file-%02d.go", i),
+		})
+	}
+
+	// 1-9 pins in place without leaving Overview Mode.
+	m.Update(press('2', "2"))
+	assert.Equal(t, viewOverview, m.view)
+	assert.False(t, m.autoFollow)
+	assert.Equal(t, 1, m.focusedAgent)
+	assert.Contains(t, plain(m.render()), "[PINNED]")
+
+	// f resumes auto-follow in Overview Mode.
+	m.Update(press('f', "f"))
+	assert.Equal(t, viewOverview, m.view)
+	assert.True(t, m.autoFollow)
+	assert.Contains(t, plain(m.render()), "★ following")
+
+	// j/k scroll the right-hand Live Inspector in Overview Mode.
+	for range 3 {
+		m.Update(press('k', "k"))
+	}
+	assert.Equal(t, 3, m.inspector(0).scrollOffset)
+	assert.Contains(t, plain(m.render()), "↑3")
+	m.Update(press('j', "j"))
+	assert.Equal(t, 2, m.inspector(0).scrollOffset)
+
+	// u swaps Event Log and Usage in Overview Mode.
+	m.Update(press('u', "u"))
+	assert.True(t, m.usagePane)
+	assert.Contains(t, plain(m.render()), "── Usage")
+	m.Update(press('u', "u"))
+	assert.False(t, m.usagePane)
+	assert.Contains(t, plain(m.render()), "── Event Log")
+
+	// esc in Overview Mode resumes follow and resets scroll.
+	m.Update(press('2', "2"))
+	m.Update(tea.KeyPressMsg{Code: tea.KeyEscape})
+	assert.Equal(t, viewOverview, m.view)
+	assert.True(t, m.autoFollow)
+	assert.Equal(t, 0, m.inspector(0).scrollOffset)
+
+	// v toggles Focus Mode and back.
+	m.Update(press('v', "v"))
+	assert.Equal(t, viewFocus, m.view)
+	m.Update(press('v', "v"))
+	assert.Equal(t, viewOverview, m.view)
+
+	// <80x20 degrades to compact single-column layout.
+	m.width = 79
+	m.height = 30
+	assert.True(t, m.compactViewport())
+	assert.NotContains(t, plain(m.render()), "╭")
+	m.width = 120
+	m.height = 19
+	assert.True(t, m.compactViewport())
+	assert.NotContains(t, plain(m.render()), "╭")
 }

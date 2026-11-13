@@ -36,26 +36,159 @@ func (m *dashModel) render() string {
 		return m.renderFocus(width)
 	}
 
+	header := m.renderHeader(width)
+	footer := m.renderFooter(width)
+	leftWidth, rightWidth := m.masterDetailWidths()
+	height := m.overviewBodyHeightWith(header, footer)
+	left := m.renderMasterPane(leftWidth, height)
+	right := m.renderDetailPane(rightWidth, height)
+
 	var b strings.Builder
-	b.WriteString(m.renderHeader(width))
+	b.WriteString(header)
 	b.WriteByte('\n')
-	plan := m.renderPlan(width)
-	planLines := 0
-	if plan != "" {
-		planLines = strings.Count(plan, "\n") + 1
-		b.WriteString(plan)
-		b.WriteString("\n\n")
-	}
-	if lanes := m.renderLanes(width); lanes != "" {
-		b.WriteString(lanes)
-		b.WriteString("\n\n")
-	}
-	b.WriteString(m.renderAgents(width))
-	b.WriteString("\n\n")
-	b.WriteString(m.renderDrawer(width, planLines))
-	b.WriteString("\n")
-	b.WriteString(m.renderFooter(width))
+	b.WriteString(joinPanes(left, right, leftWidth, rightWidth, height))
+	b.WriteByte('\n')
+	b.WriteString(footer)
 	return b.String()
+}
+
+// masterDetailWidths splits Overview Mode into ~55% left (Plan, Roster, Event
+// Log/Usage) and ~45% right (full-height Live Inspector), reserving 3 columns
+// for the " │ " divider.
+func (m *dashModel) masterDetailWidths() (int, int) {
+	width := m.frameWidth()
+	left := max(width*11/20, 42)
+	if width-3-left < 34 {
+		left = max(width-3-34, 16)
+	}
+	right := max(width-3-left, 16)
+	return left, right
+}
+
+// overviewBodyHeight is the room left for the Master-Detail split between the
+// header and footer.
+func (m *dashModel) overviewBodyHeight() int {
+	width := m.frameWidth()
+	return m.overviewBodyHeightWith(m.renderHeader(width), m.renderFooter(width))
+}
+
+func (m *dashModel) overviewBodyHeightWith(header, footer string) int {
+	if m.height <= 0 {
+		return 24
+	}
+	used := lineCount(header) + lineCount(footer)
+	return max(m.height-used, 6)
+}
+
+// renderMasterPane draws the left column of Overview Mode: Plan, active Lanes,
+// Roster & Gates grid, and Event Log (or Usage), with explicit row budgets so
+// Roster & Gates and Event Log/Usage never clip off short terminals.
+func (m *dashModel) renderMasterPane(width, height int) string {
+	if height <= 0 {
+		return ""
+	}
+	plan := m.renderPlan(width)
+	lanes := m.renderLanes(width)
+	agents := m.renderAgents(width)
+
+	planLines := lineCount(plan)
+	lanesLines := lineCount(lanes)
+	agentsLines := lineCount(agents)
+
+	minBottom := min(3, height)
+	var usageText string
+	if m.usagePane {
+		usageText = strings.TrimRight(m.renderUsage(width), "\n")
+		usageNeed := lineCount(usageText)
+		minBottom = min(max(minBottom, usageNeed), max(height/2, 4))
+		minBottom = min(minBottom, height)
+	}
+
+	availForAgents := max(height-minBottom-min(planLines, 5)-min(lanesLines, 2), 0)
+	if agentsLines > availForAgents && len(m.agents) > 0 {
+		agents = m.renderCompactAgents(width, max(availForAgents, 1))
+		agentsLines = lineCount(agents)
+	}
+
+	remaining := max(height-agentsLines-minBottom, 0)
+	lanesBudget := min(lanesLines, remaining)
+	remaining -= lanesBudget
+	planBudget := min(planLines, remaining)
+	remaining -= planBudget
+
+	if lanesBudget < lanesLines {
+		lanes = trimBlockLines(lanes, lanesBudget)
+	}
+	if planBudget < planLines {
+		plan = windowPlanLines(plan, planBudget)
+	}
+
+	var sections []string
+	if plan != "" {
+		sections = append(sections, plan)
+	}
+	if lanes != "" {
+		sections = append(sections, lanes)
+	}
+	if agents != "" {
+		sections = append(sections, agents)
+	}
+
+	gaps := len(sections)
+	useBlankLines := gaps > 0 && remaining >= gaps+3
+	if useBlankLines {
+		remaining -= gaps
+	}
+
+	bottomBudget := minBottom + remaining
+	var bottom string
+	if m.usagePane {
+		bottom = trimBlockLines(usageText, bottomBudget)
+	} else {
+		bottom = strings.TrimRight(m.renderActivityLimit(width, max(bottomBudget-1, 0)), "\n")
+	}
+	if bottom != "" {
+		sections = append(sections, bottom)
+	}
+
+	sep := "\n"
+	if useBlankLines {
+		sep = "\n\n"
+	}
+	return strings.Join(sections, sep)
+}
+
+func trimBlockLines(block string, limit int) string {
+	if limit <= 0 || block == "" {
+		return ""
+	}
+	lines := strings.Split(strings.TrimRight(block, "\n"), "\n")
+	if len(lines) <= limit {
+		return strings.Join(lines, "\n")
+	}
+	return strings.Join(lines[:limit], "\n")
+}
+
+func windowPlanLines(plan string, budget int) string {
+	if budget <= 0 || plan == "" {
+		return ""
+	}
+	lines := strings.Split(strings.TrimRight(plan, "\n"), "\n")
+	if len(lines) <= budget {
+		return strings.Join(lines, "\n")
+	}
+	active := 0
+	for i, line := range lines {
+		if strings.Contains(line, "Pipeline") || strings.Contains(line, "working") {
+			active = i
+			break
+		}
+		if strings.Contains(line, "▸") {
+			active = i
+		}
+	}
+	start, end := windowRange(len(lines), active, budget)
+	return strings.Join(lines[start:end], "\n")
 }
 
 // frameWidth returns the width every layout section draws into.
@@ -301,24 +434,7 @@ func (m *dashModel) focusBodyHeight() int {
 	return max(m.height-5, 6)
 }
 
-// renderDrawer splits the bottom of Overview Mode into Global Activity on the
-// left and the Live Inspector on the right.
-func (m *dashModel) renderDrawer(width, planLines int) string {
-	if width < 5 {
-		return m.renderActivity(width, planLines)
-	}
-	leftWidth := (width - 3) / 2
-	rightWidth := width - 3 - leftWidth
-	height := m.drawerLineLimit(planLines) + 1
-	left := m.renderActivity(leftWidth, planLines)
-	if m.usagePane {
-		left = m.renderUsage(leftWidth)
-	}
-	right := m.renderInspector(rightWidth, planLines)
-	return joinPanes(left, right, leftWidth, rightWidth, height)
-}
-
-// renderUsage replaces Global Activity with the run's token, model, and role
+// renderUsage replaces Event Log with the run's token, model, and role
 // breakdown. Models and roles come from the loaded run view, so the pane always
 // agrees with status and the panel.
 func (m *dashModel) renderUsage(width int) string {
@@ -482,11 +598,21 @@ func (m *dashModel) minimapConnector(index int) string {
 	return barStyle.Render(frames[frame])
 }
 
+// renderDetailPane fills the right column of Overview Mode with the Live
+// Inspector at full body height.
+func (m *dashModel) renderDetailPane(width, height int) string {
+	return m.renderInspectorPane(width, height, false)
+}
+
 // renderFocusInspector fills the right pane with the pinned agent's identity,
 // verdict breakdown, and scrollable tool and thought stream. It pads itself to
 // the full pane height so the deep-dive inspector never leaves dead rows for
 // the outer join to fill.
 func (m *dashModel) renderFocusInspector(width, height int) string {
+	return m.renderInspectorPane(width, height, true)
+}
+
+func (m *dashModel) renderInspectorPane(width, height int, focus bool) string {
 	index := m.focusIndex()
 	right := ""
 	if index >= 0 {
@@ -504,7 +630,7 @@ func (m *dashModel) renderFocusInspector(width, height int) string {
 		b.WriteByte('\n')
 		return padFocusPane(b.String(), width, height)
 	}
-	for _, line := range m.inspectorLines(index, width, max(height-1, 0), true) {
+	for _, line := range m.inspectorLines(index, width, max(height-1, 0), focus) {
 		b.WriteString(line)
 		b.WriteByte('\n')
 	}
@@ -1872,21 +1998,6 @@ func (m *dashModel) agentStatus(agent agentCard) string {
 	}
 }
 
-// drawerLineLimit bounds the bottom drawer so the cards and plan stay visible.
-func (m *dashModel) drawerLineLimit(planLines int) int {
-	limit := 6
-	if m.height > 0 {
-		limit = max(m.height-18-planLines, 3)
-		limit = min(limit, 10)
-	}
-	return limit
-}
-
-// renderActivity draws the tail of runner and harness output under a divider.
-func (m *dashModel) renderActivity(width, planLines int) string {
-	return m.renderActivityLimit(width, m.drawerLineLimit(planLines))
-}
-
 // renderActivityLimit draws the newest log lines up to a fixed row budget.
 func (m *dashModel) renderActivityLimit(width, limit int) string {
 	lines := m.logs
@@ -1901,7 +2012,7 @@ func (m *dashModel) renderActivityLimit(width, limit int) string {
 		right = fmt.Sprintf("last %d of %d", limit, len(m.logs))
 	}
 	var b strings.Builder
-	b.WriteString(activityDivider("Global Activity", right, width))
+	b.WriteString(activityDivider("Event Log", right, width))
 	b.WriteByte('\n')
 	if len(lines) == 0 {
 		if limit > 0 {
@@ -1922,12 +2033,6 @@ func (m *dashModel) renderActivityLimit(width, limit int) string {
 		b.WriteByte('\n')
 	}
 	return b.String()
-}
-
-// renderInspector draws the followed agent's recent tools and thoughts in the
-// Overview Mode drawer.
-func (m *dashModel) renderInspector(width, planLines int) string {
-	return m.renderInspectorLimit(width, m.drawerLineLimit(planLines))
 }
 
 // renderInspectorLimit draws the pinned identity and the newest stream lines up
@@ -2213,21 +2318,10 @@ func (m *dashModel) inspectorViewport(index int) (int, int) {
 		visible := max(limit-len(m.inspectorHeaderLines(index, width, true)), 0)
 		return width, visible
 	}
-	width := m.frameWidth()
-	leftWidth := (width - 3) / 2
-	rightWidth := width - 3 - leftWidth
-	limit := m.drawerLineLimit(m.planRenderLines())
+	_, rightWidth := m.masterDetailWidths()
+	limit := max(m.overviewBodyHeight()-1, 0)
 	visible := max(limit-len(m.inspectorHeaderLines(index, rightWidth, false)), 0)
 	return rightWidth, visible
-}
-
-// planRenderLines counts the plan block the current frame draws.
-func (m *dashModel) planRenderLines() int {
-	plan := m.renderPlan(m.frameWidth())
-	if plan == "" {
-		return 0
-	}
-	return strings.Count(plan, "\n") + 1
 }
 
 // compactInspectorViewport reports the single-column inspector's width and
@@ -2361,7 +2455,7 @@ func (m *dashModel) renderFooter(width int) string {
 			b.WriteString(hint("a", "attach"))
 		}
 		b.WriteString(hintStyle.Render("  ·  "))
-		b.WriteString(hint("1-9", "focus"))
+		b.WriteString(hint("1-9", "pin"))
 		b.WriteString(hintStyle.Render("  ·  "))
 		if m.view == viewFocus {
 			b.WriteString(hint("esc", "overview"))
@@ -2370,7 +2464,7 @@ func (m *dashModel) renderFooter(width int) string {
 			b.WriteString(hintStyle.Render("  ·  "))
 			b.WriteString(hint("f", "follow"))
 		} else {
-			b.WriteString(hint("v", "focus view"))
+			b.WriteString(hint("v", "focus"))
 			if !m.compactViewport() {
 				b.WriteString(hintStyle.Render("  ·  "))
 				if m.usagePane {
@@ -2378,6 +2472,12 @@ func (m *dashModel) renderFooter(width int) string {
 				} else {
 					b.WriteString(hint("u", "usage"))
 				}
+			}
+			if !m.opts.PickPhases && len(m.opts.Roster) == 0 {
+				b.WriteString(hintStyle.Render("  ·  "))
+				b.WriteString(hint("j/k", "scroll"))
+				b.WriteString(hintStyle.Render("  ·  "))
+				b.WriteString(hint("f", "follow"))
 			}
 		}
 		switch {

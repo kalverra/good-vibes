@@ -604,10 +604,8 @@ func (m *dashModel) handleKey(key string) (tea.Model, tea.Cmd) {
 	case key == "f":
 		m.resumeFollow()
 	case key == "esc":
-		if m.view == viewFocus {
-			m.view = viewOverview
-			m.resumeFollow()
-		}
+		m.view = viewOverview
+		m.resumeFollow()
 	case key == "j" || key == "down":
 		m.scrollInspector(-1)
 	case key == "k" || key == "up":
@@ -742,8 +740,9 @@ func (m *dashModel) resumeFollow() {
 	}
 }
 
-// pinAgent points the Live Inspector at one agent and opens Focus Mode. The
-// pin clears auto-follow so a busy reviewer cannot move the inspector.
+// pinAgent points the Live Inspector at one agent without leaving the current
+// view mode. The pin clears auto-follow so a busy reviewer cannot move the
+// inspector.
 func (m *dashModel) pinAgent(index int) {
 	if index < 0 || index >= len(m.agents) {
 		return
@@ -751,8 +750,6 @@ func (m *dashModel) pinAgent(index int) {
 	m.focusedAgent = index
 	m.autoFollow = false
 	m.inspector(index).scrollOffset = 0
-	m.usagePane = false
-	m.view = viewFocus
 }
 
 // attach hands the terminal to one agent's harness UI on its conversation.
