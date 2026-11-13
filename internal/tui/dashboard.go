@@ -10,6 +10,8 @@ import (
 	"sync"
 	"sync/atomic"
 	"time"
+	"unicode"
+	"unicode/utf8"
 
 	tea "charm.land/bubbletea/v2"
 
@@ -221,18 +223,33 @@ type activityLine struct {
 	count int
 }
 
-// inspectorLogLimit bounds each inspector buffer. Oldest entries are dropped
-// first so a long run cannot grow the dashboard without limit.
+// inspectorLogLimit bounds each inspector's verdict buffer. Oldest entries are
+// dropped first so a long run cannot grow the dashboard without limit.
 const inspectorLogLimit = 200
 
-// inspectorThoughtLimit bounds the thought prose kept per agent, in bytes.
-const inspectorThoughtLimit = 16 * 1024
+// inspectorEntryLimit bounds each inspector's chronological stream buffer.
+const inspectorEntryLimit = 300
 
-// inspectorToolEntry is one tool call in an agent's inspector stream.
-type inspectorToolEntry struct {
+// inspectorThoughtWrapCap bounds how many runes consecutive NoteText tokens
+// coalesce into one paragraph entry before starting a new entry.
+const inspectorThoughtWrapCap = 240
+
+// inspectorKind identifies one entry in an agent's chronological stream.
+type inspectorKind int
+
+const (
+	entryTool inspectorKind = iota
+	entryThought
+	entryError
+)
+
+// inspectorEntry is one chronological item in an agent's inspector stream.
+type inspectorEntry struct {
 	at     time.Time
+	kind   inspectorKind
 	verb   string
 	arg    string
+	text   string
 	failed bool
 }
 
@@ -249,21 +266,19 @@ type taskVerdict struct {
 	items    []string
 }
 
-// agentInspector buffers one agent's live output for the inspector. Tools and
-// verdicts evict oldest entries first; thoughts keep the newest prose.
+// agentInspector buffers one agent's live output for the inspector. Entries and
+// verdicts evict oldest items first.
 type agentInspector struct {
-	tools        []inspectorToolEntry
-	thoughts     strings.Builder
-	lastThought  time.Time
+	entries      []inspectorEntry
 	verdicts     []taskVerdict
 	scrollOffset int
 }
 
-// addTool records one tool call and evicts the oldest past the limit.
-func (in *agentInspector) addTool(entry inspectorToolEntry) {
-	in.tools = append(in.tools, entry)
-	if len(in.tools) > inspectorLogLimit {
-		in.tools = in.tools[len(in.tools)-inspectorLogLimit:]
+// addEntry appends one chronological entry and evicts the oldest past the limit.
+func (in *agentInspector) addEntry(entry inspectorEntry) {
+	in.entries = append(in.entries, entry)
+	if len(in.entries) > inspectorEntryLimit {
+		in.entries = in.entries[len(in.entries)-inspectorEntryLimit:]
 	}
 }
 
@@ -275,36 +290,71 @@ func (in *agentInspector) addVerdict(verdict taskVerdict) {
 	}
 }
 
-// addThought appends streaming prose, keeping the newest whole lines inside the
-// byte budget.
-func (in *agentInspector) addThought(at time.Time, text string) {
+// cleanThoughtFragment trims whitespace and drops punctuation-only or
+// markdown-bullet-only streaming tokens.
+func cleanThoughtFragment(text string) string {
 	text = strings.TrimSpace(text)
 	if text == "" {
-		return
-	}
-	if in.thoughts.Len() > 0 {
-		in.thoughts.WriteByte('\n')
-	}
-	in.thoughts.WriteString(text)
-	in.lastThought = at
-	if in.thoughts.Len() <= inspectorThoughtLimit {
-		return
-	}
-	keep := in.thoughts.String()
-	keep = keep[len(keep)-inspectorThoughtLimit:]
-	if index := strings.IndexByte(keep, '\n'); index >= 0 && index+1 < len(keep) {
-		keep = keep[index+1:]
-	}
-	in.thoughts.Reset()
-	in.thoughts.WriteString(strings.ToValidUTF8(keep, ""))
-}
-
-// thoughtsText returns the buffered prose.
-func (in *agentInspector) thoughtsText() string {
-	if in == nil {
 		return ""
 	}
-	return in.thoughts.String()
+	for _, r := range text {
+		if unicode.IsLetter(r) || unicode.IsDigit(r) {
+			return text
+		}
+	}
+	return ""
+}
+
+// addThought appends cleaned streaming prose, coalescing consecutive thought
+// fragments into the trailing entry up to inspectorThoughtWrapCap unless the
+// previous fragment ended sentence/line punctuation or another entry intervened.
+func (in *agentInspector) addThought(at time.Time, text string) {
+	cleaned := cleanThoughtFragment(text)
+	if cleaned == "" {
+		return
+	}
+	if n := len(in.entries); n > 0 && in.entries[n-1].kind == entryThought {
+		last := &in.entries[n-1]
+		if !endsSentenceOrLine(last.text) &&
+			utf8.RuneCountInString(last.text)+1+utf8.RuneCountInString(cleaned) <= inspectorThoughtWrapCap {
+			if startsClosingPunctuation(cleaned) {
+				last.text += cleaned
+			} else {
+				last.text += " " + cleaned
+			}
+			last.at = at
+			return
+		}
+	}
+	in.addEntry(inspectorEntry{
+		at:   at,
+		kind: entryThought,
+		text: cleaned,
+	})
+}
+
+func endsSentenceOrLine(text string) bool {
+	if text == "" {
+		return false
+	}
+	r, _ := utf8.DecodeLastRuneInString(text)
+	switch r {
+	case '.', '!', '?', ':', ';', '\n':
+		return true
+	}
+	return false
+}
+
+func startsClosingPunctuation(text string) bool {
+	if text == "" {
+		return false
+	}
+	r, _ := utf8.DecodeRuneInString(text)
+	switch r {
+	case ',', '.', '!', '?', ':', ';', ')', ']', '}':
+		return true
+	}
+	return false
 }
 
 // dashModel is the dashboard state.

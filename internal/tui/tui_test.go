@@ -3185,29 +3185,29 @@ func TestDashboardActivityShowsKindsAndCollapsesRepeats(t *testing.T) {
 		State:     orchestrate.AgentWorking,
 	})
 
-	action := orchestrate.Event{
-		Kind:      orchestrate.EventLog,
-		Detail:    "worker",
-		Agent:     0,
-		AgentRole: roles.Worker,
-		Note:      harness.NoteAction,
-		Log:       "read a.go",
-	}
-	model.apply(action)
-	model.apply(action)
-	model.apply(orchestrate.Event{
+	errorEvent := orchestrate.Event{
 		Kind:      orchestrate.EventLog,
 		Detail:    "worker",
 		Agent:     0,
 		AgentRole: roles.Worker,
 		Note:      harness.NoteError,
 		Log:       "the harness failed",
+	}
+	model.apply(orchestrate.Event{
+		Kind:      orchestrate.EventLog,
+		Detail:    "worker",
+		Agent:     0,
+		AgentRole: roles.Worker,
+		Note:      harness.NoteAction,
+		Log:       "read a.go",
 	})
+	model.apply(errorEvent)
+	model.apply(errorEvent)
 
 	view := plain(model.render())
 	assert.Contains(t, view, "READ")
-	assert.Contains(t, view, "a.go ×2")
-	assert.Contains(t, view, "! the harness failed")
+	assert.Contains(t, view, "a.go")
+	assert.Contains(t, view, "! the harness failed ×2")
 	assert.Contains(t, view, "the harness failed", "the current action shows on the worker card")
 }
 
@@ -3613,8 +3613,8 @@ func TestDashboardOverviewSplitsActivityAndInspector(t *testing.T) {
 	assert.Contains(t, view, "Global Activity")
 	assert.Contains(t, view, "Live Inspector")
 	assert.Contains(t, view, "★ following")
-	assert.Contains(t, view, "READ", "the activity pane keeps global tool notes")
-	assert.Contains(t, view, "read internal/tui/dashboard_render.go", "the inspector shows full tool calls")
+	assert.Contains(t, view, "READ", "the inspector renders tool badges")
+	assert.Contains(t, view, "READ  internal/tui/dashboard_render.go", "the inspector shows full tool calls")
 	assert.Contains(t, view, "reviewing the split drawer", "the inspector streams thought prose")
 
 	drawer := ""
@@ -3695,7 +3695,7 @@ func TestDashboardFocusModeRendersSummaryMinimapAndInspector(t *testing.T) {
 	assert.Contains(t, view, "│", "the minimap stacks its nodes vertically")
 	assert.Contains(t, view, "Live Inspector")
 	assert.Contains(t, view, "★ following")
-	assert.Contains(t, view, "read internal/tui/dashboard_render.go")
+	assert.Contains(t, view, "READ  internal/tui/dashboard_render.go")
 	assert.Contains(t, view, "reviewing the focus split")
 	assert.NotContains(t, view, "Serve the row", "Focus Mode collapses the plan to one summary line")
 
@@ -3855,7 +3855,7 @@ func TestDashboardCompactFocusStacksPipelineAboveInspector(t *testing.T) {
 	}
 	assert.Contains(t, view, "Pipeline")
 	assert.Contains(t, view, "Live Inspector")
-	assert.Contains(t, view, "read internal/tui/dashboard_render.go")
+	assert.Contains(t, view, "READ  internal/tui/dashboard_render.go")
 	assert.NotContains(t, view, "Serve the row", "Focus Mode still collapses the plan")
 
 	pipeline := dashboardLine(view, "Pipeline")
@@ -3922,8 +3922,9 @@ func TestDashboardCompactInspectorScrollsWithinThePane(t *testing.T) {
 	start := time.Date(2026, 11, 1, 12, 0, 0, 0, time.UTC)
 	model := compactTestModel(70, 30)
 	for i := range 40 {
-		model.inspector(0).addTool(inspectorToolEntry{
+		model.inspector(0).addEntry(inspectorEntry{
 			at:   start,
+			kind: entryTool,
 			verb: "read",
 			arg:  fmt.Sprintf("tool-%02d", i),
 		})
@@ -3948,7 +3949,12 @@ func TestDashboardCompactInspectorScrollsWithinThePane(t *testing.T) {
 	maxOffset := model.maxInspectorScroll(0)
 	require.Positive(t, maxOffset)
 	assert.Equal(t, maxOffset, model.inspector(0).scrollOffset, "compact scrolling stops at the oldest line")
-	assert.Contains(t, plain(model.render()), "tool-00", "the oldest tool is visible at the compact limit")
+	assert.Contains(
+		t,
+		plain(model.render()),
+		"reviewing the compact fallback",
+		"the oldest entries are visible at the compact limit",
+	)
 
 	for range 100 {
 		model.Update(press('j', "j"))
@@ -4031,8 +4037,9 @@ func TestDashboardFollowAndEscapeReturnInspectorToTail(t *testing.T) {
 	model.autoFollow = false
 	model.focusedAgent = 0
 	for i := range 40 {
-		model.inspector(0).addTool(inspectorToolEntry{
+		model.inspector(0).addEntry(inspectorEntry{
 			at:   start,
+			kind: entryTool,
 			verb: "read",
 			arg:  fmt.Sprintf("tool-%02d", i),
 		})
@@ -4125,8 +4132,9 @@ func TestDashboardInspectorScrollsWithKeys(t *testing.T) {
 	model.height = 30
 	model.view = viewFocus
 	for i := range 40 {
-		model.inspector(0).addTool(inspectorToolEntry{
+		model.inspector(0).addEntry(inspectorEntry{
 			at:   start,
+			kind: entryTool,
 			verb: "read",
 			arg:  fmt.Sprintf("tool-%02d", i),
 		})
@@ -4722,14 +4730,17 @@ func TestDashboardInspectorRecordsToolsThoughtsAndVerdicts(t *testing.T) {
 	})
 
 	worker := model.inspector(0)
-	require.Len(t, worker.tools, 2)
-	assert.Equal(t, "read", worker.tools[0].verb)
-	assert.Equal(t, "internal/tui/dashboard.go", worker.tools[0].arg)
-	assert.False(t, worker.tools[0].failed)
-	assert.Equal(t, "go", worker.tools[1].verb)
-	assert.True(t, worker.tools[1].failed, "errors keep their place in tool history")
-	assert.Contains(t, worker.thoughtsText(), "I reviewed the plan")
-	assert.Equal(t, clock, worker.lastThought)
+	require.Len(t, worker.entries, 3)
+	assert.Equal(t, entryTool, worker.entries[0].kind)
+	assert.Equal(t, "read", worker.entries[0].verb)
+	assert.Equal(t, "internal/tui/dashboard.go", worker.entries[0].arg)
+	assert.False(t, worker.entries[0].failed)
+	assert.Equal(t, entryThought, worker.entries[1].kind)
+	assert.Contains(t, worker.entries[1].text, "I reviewed the plan")
+	assert.Equal(t, clock, worker.entries[1].at)
+	assert.Equal(t, entryError, worker.entries[2].kind)
+	assert.Equal(t, "go test failed: exit 1", worker.entries[2].text)
+	assert.True(t, worker.entries[2].failed, "errors keep their place in chronological history")
 	worker.scrollOffset = 2
 	assert.Equal(t, 2, model.focusedInspector().scrollOffset, "the inspector follows the working worker")
 
@@ -4755,7 +4766,7 @@ func TestDashboardInspectorBoundsToolHistory(t *testing.T) {
 		MaxRounds: 3,
 		Now:       time.Now,
 	})
-	for i := range inspectorLogLimit + 25 {
+	for i := range inspectorEntryLimit + 25 {
 		model.apply(orchestrate.Event{
 			Kind:      orchestrate.EventLog,
 			Agent:     0,
@@ -4765,10 +4776,10 @@ func TestDashboardInspectorBoundsToolHistory(t *testing.T) {
 		})
 	}
 
-	tools := model.inspector(0).tools
-	require.Len(t, tools, inspectorLogLimit, "oldest entries fall off the front")
-	assert.Equal(t, "file-025.go", tools[0].arg)
-	assert.Equal(t, fmt.Sprintf("file-%03d.go", inspectorLogLimit+24), tools[len(tools)-1].arg)
+	entries := model.inspector(0).entries
+	require.Len(t, entries, inspectorEntryLimit, "oldest entries fall off the front")
+	assert.Equal(t, "file-025.go", entries[0].arg)
+	assert.Equal(t, fmt.Sprintf("file-%03d.go", inspectorEntryLimit+24), entries[len(entries)-1].arg)
 }
 
 func TestAgentInspectorBoundsVerdictHistory(t *testing.T) {
@@ -4796,20 +4807,218 @@ func TestAgentInspectorBoundsThoughtText(t *testing.T) {
 	start := time.Date(2026, 11, 1, 12, 0, 0, 0, time.UTC)
 	var inspector agentInspector
 	inspector.addThought(start, "   ")
-	assert.Empty(t, inspector.thoughtsText(), "blank prose is ignored")
-	assert.True(t, inspector.lastThought.IsZero())
+	assert.Empty(t, inspector.entries, "blank prose is ignored")
 
 	line := strings.Repeat("reviewed the diff ", 8)
-	for i := range 400 {
-		inspector.addThought(start.Add(time.Duration(i)*time.Second), fmt.Sprintf("%03d %s", i, line))
+	for i := range inspectorEntryLimit + 100 {
+		inspector.addThought(start.Add(time.Duration(i)*time.Second), fmt.Sprintf("%03d %s.", i, line))
 	}
 
-	thoughts := inspector.thoughtsText()
-	assert.LessOrEqual(t, len(thoughts), inspectorThoughtLimit, "the prose budget is bounded")
-	assert.Contains(t, thoughts, "399 ", "the newest prose survives eviction")
-	assert.NotContains(t, thoughts, "000 ", "the oldest prose is evicted")
-	assert.False(t, strings.HasPrefix(thoughts, " "), "eviction keeps whole lines")
-	assert.Equal(t, start.Add(399*time.Second), inspector.lastThought)
+	require.Len(t, inspector.entries, inspectorEntryLimit, "oldest entries fall off the front")
+	assert.Contains(
+		t,
+		inspector.entries[len(inspector.entries)-1].text,
+		fmt.Sprintf("%03d ", inspectorEntryLimit+99),
+		"the newest prose survives eviction",
+	)
+	assert.NotContains(t, inspector.entries[0].text, "000 ", "the oldest prose is evicted")
+	assert.Equal(
+		t,
+		start.Add(time.Duration(inspectorEntryLimit+99)*time.Second),
+		inspector.entries[len(inspector.entries)-1].at,
+	)
+}
+
+func TestDashboardLogsFilterAgentNoise(t *testing.T) {
+	t.Parallel()
+	start := time.Date(2026, 11, 1, 12, 0, 0, 0, time.UTC)
+	roles := testRoles()
+	model := newDashModel(DashboardOptions{
+		Catalog:   testCatalog(),
+		Change:    "rate-limit-api",
+		Profile:   "careful",
+		Roles:     roles,
+		MaxRounds: 3,
+		Now:       func() time.Time { return start },
+	})
+
+	model.apply(orchestrate.Event{Kind: orchestrate.EventRunStarted, Roles: roles})
+	model.apply(orchestrate.Event{Kind: orchestrate.EventPhaseStarted, Phase: 1, PhaseName: "Storage"})
+
+	// Agent NoteText and NoteAction must not pollute m.logs.
+	for _, note := range []struct {
+		kind harness.NoteKind
+		text string
+	}{
+		{harness.NoteText, "..."},
+		{harness.NoteText, "*"},
+		{harness.NoteText, "-"},
+		{harness.NoteText, "Reading dashboard.go"},
+		{harness.NoteAction, "read internal/tui/dashboard.go"},
+		{harness.NotePlain, "verbose harness detail"},
+	} {
+		model.apply(orchestrate.Event{
+			Kind:      orchestrate.EventLog,
+			At:        start,
+			Agent:     0,
+			AgentRole: roles.Worker,
+			Detail:    "worker",
+			Note:      note.kind,
+			Log:       note.text,
+		})
+	}
+
+	// Runner notes (zero AgentRole) and agent NoteError must enter m.logs.
+	model.apply(orchestrate.Event{
+		Kind:   orchestrate.EventLog,
+		At:     start,
+		Detail: "gv",
+		Note:   harness.NotePlain,
+		Log:    "checkpoint saved",
+	})
+	model.apply(orchestrate.Event{
+		Kind:      orchestrate.EventLog,
+		At:        start,
+		Agent:     0,
+		AgentRole: roles.Worker,
+		Detail:    "worker",
+		Note:      harness.NoteError,
+		Log:       "command exited 1",
+	})
+	model.apply(orchestrate.Event{Kind: orchestrate.EventApproved})
+
+	texts := make([]string, len(model.logs))
+	for i, line := range model.logs {
+		texts[i] = line.text
+	}
+	require.Equal(t, []string{
+		"run started · worker claude · mid  r1 claude · top",
+		"phase started · Phase 1: Storage",
+		"checkpoint saved",
+		"command exited 1",
+		"task approved",
+	}, texts)
+}
+
+func TestAgentInspectorChronologicalInterleaving(t *testing.T) {
+	t.Parallel()
+	start := time.Date(2026, 11, 1, 12, 0, 0, 0, time.UTC)
+	roles := testRoles()
+	model := newDashModel(DashboardOptions{
+		Catalog:   testCatalog(),
+		Change:    "rate-limit-api",
+		Profile:   "careful",
+		Roles:     roles,
+		MaxRounds: 3,
+		Now:       func() time.Time { return start },
+	})
+
+	events := []orchestrate.Event{
+		{
+			Kind:      orchestrate.EventLog,
+			At:        start,
+			Agent:     0,
+			AgentRole: roles.Worker,
+			Note:      harness.NoteAction,
+			Log:       "read a.go",
+		},
+		{
+			Kind:      orchestrate.EventLog,
+			At:        start.Add(time.Second),
+			Agent:     0,
+			AgentRole: roles.Worker,
+			Note:      harness.NoteText,
+			Log:       "Found the bug.",
+		},
+		{
+			Kind:      orchestrate.EventLog,
+			At:        start.Add(2 * time.Second),
+			Agent:     0,
+			AgentRole: roles.Worker,
+			Note:      harness.NoteError,
+			Log:       "test failed",
+		},
+		{
+			Kind:      orchestrate.EventLog,
+			At:        start.Add(3 * time.Second),
+			Agent:     0,
+			AgentRole: roles.Worker,
+			Note:      harness.NoteText,
+			Log:       "Fixing now.",
+		},
+		{
+			Kind:      orchestrate.EventLog,
+			At:        start.Add(4 * time.Second),
+			Agent:     0,
+			AgentRole: roles.Worker,
+			Note:      harness.NoteAction,
+			Log:       "edit a.go",
+		},
+	}
+	for _, ev := range events {
+		model.apply(ev)
+	}
+
+	entries := model.inspector(0).entries
+	require.Len(t, entries, 5)
+	assert.Equal(t, entryTool, entries[0].kind)
+	assert.Equal(t, entryThought, entries[1].kind)
+	assert.Equal(t, entryError, entries[2].kind)
+	assert.Equal(t, entryThought, entries[3].kind)
+	assert.Equal(t, entryTool, entries[4].kind)
+
+	rendered := plain(strings.Join(model.inspectorStream(0, 80), "\n"))
+	lines := strings.Split(rendered, "\n")
+	require.Len(t, lines, 5)
+	assert.Contains(t, lines[0], "READ  a.go")
+	assert.Contains(t, lines[1], "› Found the bug.")
+	assert.Contains(t, lines[2], "! test failed")
+	assert.Contains(t, lines[3], "› Fixing now.")
+	assert.Contains(t, lines[4], "EDIT  a.go")
+}
+
+func TestAgentInspectorCleansAndCoalescesFragments(t *testing.T) {
+	t.Parallel()
+	start := time.Date(2026, 11, 1, 12, 0, 0, 0, time.UTC)
+
+	for _, noise := range []string{"", "   ", "...", "*", "-", "•", "—", "---", "***"} {
+		assert.Empty(t, cleanThoughtFragment(noise), "noise token %q should be dropped", noise)
+	}
+	for _, keep := range []string{"I", "a", "ok", "42", "  hello  "} {
+		assert.NotEmpty(t, cleanThoughtFragment(keep), "alphanumeric token %q should be kept", keep)
+	}
+
+	var inspector agentInspector
+	tokens := []string{
+		"...",
+		"Checking",
+		"*",
+		"the",
+		"-",
+		"cache",
+		"•",
+		"now.",
+		"Next",
+		"step",
+	}
+	for i, tok := range tokens {
+		inspector.addThought(start.Add(time.Duration(i)*time.Second), tok)
+	}
+
+	require.Len(t, inspector.entries, 2, "sentence punctuation splits coalesced paragraphs")
+	assert.Equal(t, "Checking the cache now.", inspector.entries[0].text)
+	assert.Equal(t, "Next step", inspector.entries[1].text)
+
+	// Intervening tool call stops coalescing.
+	inspector.addEntry(inspectorEntry{at: start, kind: entryTool, verb: "read", arg: "b.go"})
+	inspector.addThought(start, "after tool")
+	require.Len(t, inspector.entries, 4)
+	assert.Equal(t, "after tool", inspector.entries[3].text)
+
+	// Reaching the 240-rune wrap cap starts a new thought entry.
+	longChunk := strings.Repeat("word ", 48) // 240 runes
+	inspector.addThought(start, longChunk)
+	require.Len(t, inspector.entries, 5)
 }
 
 func TestDashboardAutoFollowResolvesMostRecentWorkingAgent(t *testing.T) {

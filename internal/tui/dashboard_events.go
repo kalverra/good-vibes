@@ -35,7 +35,9 @@ func (m *dashModel) apply(event orchestrate.Event) {
 	case orchestrate.EventStopped, orchestrate.EventDone:
 		m.applyFinish(event)
 	case orchestrate.EventLog:
-		m.pushNote(event.Detail, event.Note, event.Log)
+		if event.AgentRole.IsZero() || event.Note == harness.NoteError {
+			m.pushNote(event.Detail, event.Note, event.Log)
+		}
 		if !event.AgentRole.IsZero() {
 			m.setDoing(event.Agent, event.Log)
 			m.recordInspectorLog(event)
@@ -76,12 +78,15 @@ func (m *dashModel) recordInspectorLog(event orchestrate.Event) {
 	switch event.Note {
 	case harness.NoteAction:
 		verb, arg := splitVerb(event.Log)
-		buffer.addTool(inspectorToolEntry{at: at, verb: verb, arg: arg})
+		buffer.addEntry(inspectorEntry{at: at, kind: entryTool, verb: verb, arg: arg})
 	case harness.NoteText:
 		buffer.addThought(at, event.Log)
 	case harness.NoteError:
-		verb, arg := splitVerb(event.Log)
-		buffer.addTool(inspectorToolEntry{at: at, verb: verb, arg: arg, failed: true})
+		text := strings.TrimSpace(event.Log)
+		if text == "" {
+			return
+		}
+		buffer.addEntry(inspectorEntry{at: at, kind: entryError, text: text, failed: true})
 	}
 }
 

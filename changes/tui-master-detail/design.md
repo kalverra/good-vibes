@@ -257,7 +257,7 @@ runview/doc updates across multiple `internal/tui` files and tests.)
 
 ### Phase 1: Clean Event Log and chronological Live Inspector
 
-- [ ] Filter `m.logs` to lifecycle transitions, runner notes, and errors; replace `agentInspector`'s split buffers with
+- [x] Filter `m.logs` to lifecycle transitions, runner notes, and errors; replace `agentInspector`'s split buffers with
       a chronological `entries` ring buffer that cleans and coalesces fragmented `NoteText` tokens; add unit tests in
       `internal/tui` covering noise filtering, chronological interleaving, and fragment cleanup.
 - [ ] Add `activeChecks()` and render a Verification Gate block in the Live Inspector showing running checks and failed

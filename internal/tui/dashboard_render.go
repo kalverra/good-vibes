@@ -1810,33 +1810,56 @@ func (m *dashModel) scrollInspector(delta int) {
 	buffer.scrollOffset = min(max(buffer.scrollOffset+delta, 0), m.maxInspectorScroll(index))
 }
 
-// inspectorStream renders tool calls and thought prose in arrival order.
+// inspectorStream renders tool calls, errors, and thought prose in
+// chronological arrival order.
 func (m *dashModel) inspectorStream(index, width int) []string {
 	buffer, ok := m.inspectors[index]
 	if !ok || buffer == nil {
 		return nil
 	}
-	lines := make([]string, 0, len(buffer.tools))
-	for _, tool := range buffer.tools {
-		text := tool.at.Format("15:04:05") + " " + tool.verb
-		if tool.arg != "" {
-			text += " " + tool.arg
-		}
-		style := subtleStyle
-		if tool.failed {
-			style = failStyle
-		}
-		for _, wrapped := range wrapInline(text, width) {
-			lines = append(lines, style.Render(wrapped))
-		}
-	}
-	thoughts := buffer.thoughtsText()
-	if thoughts == "" {
-		return lines
-	}
-	for paragraph := range strings.SplitSeq(thoughts, "\n") {
-		for _, wrapped := range wrapInline(paragraph, width) {
-			lines = append(lines, italicStyle.Render(wrapped))
+	lines := make([]string, 0, len(buffer.entries))
+	for _, entry := range buffer.entries {
+		ts := entry.at.Format("15:04:05")
+		switch entry.kind {
+		case entryTool:
+			badge := toolBadge(entry.verb)
+			prefix := subtleStyle.Render(ts+" ") + badge
+			arg := stripWorktreeRoot(entry.arg, m.worktree)
+			if arg == "" {
+				lines = append(lines, fit(prefix, width))
+				continue
+			}
+			prefixWidth := lipgloss.Width(ts) + 1 + lipgloss.Width(badge) + 1
+			if width > prefixWidth+4 {
+				wrapped := wrapInline(arg, width-prefixWidth)
+				if len(wrapped) == 0 {
+					lines = append(lines, fit(prefix, width))
+					continue
+				}
+				lines = append(lines, prefix+" "+wrapped[0])
+				indent := strings.Repeat(" ", prefixWidth)
+				for _, cont := range wrapped[1:] {
+					lines = append(lines, indent+cont)
+				}
+			} else {
+				lines = append(lines, fit(ts+" "+entry.verb+" "+arg, width))
+			}
+		case entryError:
+			text := ts + " ! " + stripWorktreeRoot(entry.text, m.worktree)
+			for _, wrapped := range wrapInline(text, width) {
+				lines = append(lines, failStyle.Render(wrapped))
+			}
+		case entryThought:
+			for paragraph := range strings.SplitSeq(entry.text, "\n") {
+				wrapped := wrapInline(paragraph, max(width-2, 1))
+				for i, line := range wrapped {
+					if i == 0 {
+						lines = append(lines, italicStyle.Render("› "+line))
+					} else {
+						lines = append(lines, italicStyle.Render("  "+line))
+					}
+				}
+			}
 		}
 	}
 	return lines
