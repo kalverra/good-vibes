@@ -83,6 +83,18 @@ func TestLoadDefaults(t *testing.T) {
 	assert.Equal(t, "runbook.md", got.Config.Docs.Types["runbook"].Template)
 	assert.Equal(t, []string{"Purpose", "Preconditions", "Steps", "Rollback", "Verify"},
 		got.Config.Docs.Types["runbook"].RequiredSections)
+	assert.Equal(t, []string{"architecture", "glossary"}, got.Config.Docs.HighLevelNames())
+	architecture := got.Config.Docs.HighLevel["architecture"]
+	assert.Equal(t, "ARCHITECTURE.md", architecture.Path)
+	assert.Equal(t, config.GuardFile, architecture.Guard)
+	assert.Equal(t, 10, architecture.MaxProseLines)
+	assert.Equal(t,
+		[]string{"Overview", "Code map", "Invariants", "Cross-cutting concerns"},
+		architecture.DiagramSections)
+	glossary := got.Config.Docs.HighLevel["glossary"]
+	assert.Equal(t, "GLOSSARY.md", glossary.Path)
+	assert.Equal(t, config.GuardEntries, glossary.Guard)
+	assert.Zero(t, glossary.MaxProseLines)
 	assert.Equal(t, config.LayerDefault, got.Origins["change.dir"].Layer)
 }
 
@@ -407,6 +419,76 @@ func TestLoadAllowsNewDocTypes(t *testing.T) {
 	assert.Equal(t, []string{"Context", "Decision"}, got.Config.Docs.Types["adr"].RequiredSections)
 	assert.Equal(t, "decision.md", got.Config.Docs.Types["adr"].Template)
 	assert.Equal(t, config.LayerProject, got.Origins["docs.types.adr.dir"].Layer)
+}
+
+func TestLoadHighLevelDocs(t *testing.T) {
+	t.Parallel()
+	dir := t.TempDir()
+	write(t, filepath.Join(dir, config.ProjectFile), `
+[docs.high_level.architecture]
+path = "DESIGN.md"
+
+[docs.high_level.glossary]
+path = ""
+guard = "off"
+max_prose_lines = 4
+`)
+
+	got := load(t, config.Options{Dir: dir, UserConfigPath: filepath.Join(dir, "absent.toml")})
+
+	assert.Equal(t, "DESIGN.md", got.Config.Docs.HighLevel["architecture"].Path)
+	assert.Equal(t, config.GuardFile, got.Config.Docs.HighLevel["architecture"].Guard,
+		"an omitted guard defaults to file")
+	assert.Empty(t, got.Config.Docs.HighLevel["glossary"].Path, "an empty path turns the doc off")
+	assert.Equal(t, config.GuardOff, got.Config.Docs.HighLevel["glossary"].Guard)
+	assert.Equal(t, 4, got.Config.Docs.HighLevel["glossary"].MaxProseLines)
+	assert.Equal(t, config.LayerProject, got.Origins["docs.high_level.architecture.path"].Layer)
+}
+
+func TestLoadRejectsBadHighLevelDocs(t *testing.T) {
+	t.Parallel()
+	tests := []struct {
+		name    string
+		content string
+		want    string
+	}{
+		{
+			name:    "absolute path",
+			content: "[docs.high_level.architecture]\npath = \"/tmp/ARCHITECTURE.md\"\n",
+			want:    "must be relative to the project root",
+		},
+		{
+			name:    "escaping path",
+			content: "[docs.high_level.architecture]\npath = \"../ARCHITECTURE.md\"\n",
+			want:    "must stay inside the project root",
+		},
+		{
+			name:    "unknown guard",
+			content: "[docs.high_level.architecture]\npath = \"ARCHITECTURE.md\"\nguard = \"strict\"\n",
+			want:    "docs.high_level.architecture.guard must be file, entries, or off",
+		},
+		{
+			name: "duplicate path",
+			content: "[docs.high_level.architecture]\npath = \"NOTES.md\"\n" +
+				"[docs.high_level.glossary]\npath = \"./NOTES.md\"\n",
+			want: "is also used by docs.high_level.architecture",
+		},
+		{
+			name:    "negative prose cap",
+			content: "[docs.high_level.architecture]\npath = \"ARCHITECTURE.md\"\nmax_prose_lines = -1\n",
+			want:    "docs.high_level.architecture.max_prose_lines must not be negative",
+		},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+			dir := t.TempDir()
+			write(t, filepath.Join(dir, config.ProjectFile), tt.content)
+			_, err := config.Load(config.Options{Dir: dir, UserConfigPath: filepath.Join(dir, "absent.toml")})
+			require.Error(t, err)
+			assert.Contains(t, err.Error(), tt.want)
+		})
+	}
 }
 
 func TestLoadRejectsBadStyle(t *testing.T) {

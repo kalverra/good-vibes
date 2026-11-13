@@ -121,24 +121,18 @@ func lintDoc(
 		add("front-matter", fmt.Sprintf("last_verified %q is not a %s date", doc.Meta.LastVerified, DateLayout))
 	}
 
-	docType, ok := cfg.Types[doc.Meta.Type]
-	if !ok {
-		add("type", fmt.Sprintf("type %q is not configured; known types: %s", doc.Meta.Type, typeList(cfg)))
-	} else {
-		if want := typePrefix(cfg.Root, docType.Dir); !strings.HasPrefix(doc.Rel, want) {
+	highLevel, isHighLevel := cfg.HighLevel[doc.Meta.Type]
+	docType, hasType := cfg.Types[doc.Meta.Type]
+	switch {
+	case isHighLevel:
+		lintHighLevelDoc(doc, highLevel, add)
+	case hasType:
+		if want := typePrefix(cfg, docType.Dir); !strings.HasPrefix(doc.Rel, want) {
 			add("type", fmt.Sprintf("type %q belongs under %s, got %s", doc.Meta.Type, want, doc.Rel))
 		}
-		for _, section := range docType.RequiredSections {
-			if section == "Goals and non-goals" {
-				if !markdown.HasSection(doc.Body, "Goals and non-goals") && !markdown.HasSection(doc.Body, "Goals") {
-					add("section", `missing "## Goals and non-goals" section`)
-				}
-				continue
-			}
-			if !markdown.HasSection(doc.Body, section) {
-				add("section", fmt.Sprintf(`missing "## %s" section`, section))
-			}
-		}
+		lintSections(doc.Body, docType.RequiredSections, add)
+	default:
+		add("type", fmt.Sprintf("type %q is not configured; known types: %s", doc.Meta.Type, typeList(cfg)))
 	}
 
 	if len(ids[doc.Meta.ID]) > 1 {
@@ -164,6 +158,120 @@ func lintDoc(
 	}
 }
 
+// lintSections requires every named level-two section.
+func lintSections(body string, sections []string, add func(rule, message string)) {
+	for _, section := range sections {
+		if section == "Goals and non-goals" {
+			if !markdown.HasSection(body, "Goals and non-goals") && !markdown.HasSection(body, "Goals") {
+				add("section", `missing "## Goals and non-goals" section`)
+			}
+			continue
+		}
+		if !markdown.HasSection(body, section) {
+			add("section", fmt.Sprintf(`missing "## %s" section`, section))
+		}
+	}
+}
+
+// lintHighLevelDoc applies the per-doc shape rules from docs.high_level.<name>.
+// There is no folder rule: the file lives at its configured path.
+func lintHighLevelDoc(doc *Doc, cfg config.HighLevelDoc, add func(rule, message string)) {
+	if cfg.Path == "" {
+		add(
+			"type",
+			fmt.Sprintf(
+				"type %q is turned off; set docs.high_level.%s.path or drop the type",
+				doc.Meta.Type,
+				doc.Meta.Type,
+			),
+		)
+		return
+	}
+	want := path.Clean(filepath.ToSlash(cfg.Path))
+	if doc.Rel != want {
+		add("type", fmt.Sprintf("type %q belongs at %s, got %s", doc.Meta.Type, want, doc.Rel))
+		return
+	}
+	lintSections(doc.Body, cfg.RequiredSections, add)
+	for _, section := range cfg.DiagramSections {
+		body, ok := markdown.SectionBody(doc.Body, section)
+		switch {
+		case !ok:
+			if !containsFold(cfg.RequiredSections, section) {
+				add("section", fmt.Sprintf(`missing "## %s" section`, section))
+			}
+		case !markdown.HasFence(body, "mermaid"):
+			add("diagram", fmt.Sprintf(`section "%s" has no mermaid diagram`, section))
+		}
+	}
+	if cfg.MaxProseLines > 0 {
+		for _, section := range markdown.Sections(doc.Body) {
+			body, ok := markdown.SectionBody(doc.Body, section)
+			if !ok {
+				continue
+			}
+			if lines := markdown.ProseLines(body); lines > cfg.MaxProseLines {
+				add("prose", fmt.Sprintf(
+					`section "%s" has %d prose lines, max %d`,
+					section,
+					lines,
+					cfg.MaxProseLines,
+				))
+			}
+		}
+	}
+	if cfg.Guard == config.GuardEntries {
+		lintEntries(doc.Body, add)
+	}
+}
+
+// lintEntries checks the one-heading-per-term format behind an entries guard:
+// terms are unique ignoring case, and each carries a definition.
+func lintEntries(body string, add func(rule, message string)) {
+	type entry struct {
+		term  string
+		lines []string
+	}
+	var entries []entry
+	inFence := false
+	for line := range strings.SplitSeq(body, "\n") {
+		if markdown.IsFence(line) {
+			inFence = !inFence
+		}
+		if !inFence {
+			if level, text, ok := markdown.ParseHeading(line); ok && level == 2 {
+				entries = append(entries, entry{term: text})
+				continue
+			}
+		}
+		if len(entries) > 0 {
+			entries[len(entries)-1].lines = append(entries[len(entries)-1].lines, line)
+		}
+	}
+	seen := make(map[string]string, len(entries))
+	for _, entry := range entries {
+		key := strings.ToLower(entry.term)
+		if other, ok := seen[key]; ok {
+			add("entries", fmt.Sprintf("term %q is defined twice (also %q)", entry.term, other))
+		} else {
+			seen[key] = entry.term
+		}
+		if markdown.ProseLines(strings.Join(entry.lines, "\n")) == 0 {
+			add("entries", fmt.Sprintf("term %q has no definition", entry.term))
+		}
+	}
+}
+
+// containsFold reports whether list holds value, ignoring case.
+func containsFold(list []string, value string) bool {
+	for _, item := range list {
+		if strings.EqualFold(item, value) {
+			return true
+		}
+	}
+	return false
+}
+
 // severityFor picks the lint level for one path.
 func severityFor(rel string, cfg config.LintConfig, changed map[string]bool) Severity {
 	existing, changedLevel := cfg.Existing, cfg.Changed
@@ -187,8 +295,17 @@ func severityFor(rel string, cfg config.LintConfig, changed map[string]bool) Sev
 
 // typeList lists configured doc types for error messages.
 func typeList(cfg config.DocsConfig) string {
-	names := make([]string, 0, len(cfg.Types))
+	seen := make(map[string]bool, len(cfg.Types)+len(cfg.HighLevel))
 	for name := range cfg.Types {
+		seen[name] = true
+	}
+	for name, doc := range cfg.HighLevel {
+		if doc.Path != "" {
+			seen[name] = true
+		}
+	}
+	names := make([]string, 0, len(seen))
+	for name := range seen {
 		names = append(names, name)
 	}
 	sort.Strings(names)
@@ -211,7 +328,8 @@ func others(paths []string, self string) []string {
 
 // typePrefix returns the project-relative folder a doc type expects, with a
 // trailing slash.
-func typePrefix(root, dir string) string {
+func typePrefix(cfg config.DocsConfig, dir string) string {
+	root := cfg.Root
 	if root == "" {
 		root = "docs"
 	}

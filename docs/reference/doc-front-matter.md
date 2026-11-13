@@ -5,7 +5,7 @@ type: reference
 summary: The fields, doc types, and lint rules for files under docs/.
 tags: [docs]
 sources: ["internal/docs/*.go", "internal/config/defaults.toml"]
-last_verified: 2026-11-05
+last_verified: 2026-11-13
 ---
 
 # Doc front matter
@@ -53,6 +53,41 @@ Types live in `good-vibes.toml`. The defaults follow Diátaxis:
 
 A type also names an embedded `template`, which `good-vibes docs template <type>` prints.
 
+## High-level docs
+
+Two docs are single files outside `docs.root`: the architecture doc at `ARCHITECTURE.md` and the glossary at
+`GLOSSARY.md`. A project can rename them, turn one off, or add another with `[docs.high_level.<name>]`. The table name is
+also the doc's type, so the same front matter rules apply:
+
+```yaml
+---
+id: architecture
+title: Architecture
+type: architecture
+summary: The system's parts, their boundaries, and the rules that hold across them.
+last_verified: 2026-11-13
+---
+```
+
+A high-level doc skips the folder rule, because its path is the file itself. Lint checks the shape from its config
+table: every `required_sections` heading exists, every `diagram_sections` section holds at least one fenced `mermaid`
+block, and no section exceeds `max_prose_lines` non-blank lines outside code fences. A missing file is not a finding; a
+`path = ""` turns the doc off.
+
+With `guard = "entries"`, as the glossary uses, the file is one `##` heading per term. The body is the definition, then
+an optional avoid line:
+
+```markdown
+## Run
+
+One orchestrated execution of a change's TODO in its own worktree.
+
+_Avoid:_ job, session
+```
+
+Lint checks that terms are unique ignoring case and that each has a definition. A guard also decides which edits need an
+accepted change that amends the doc. See [configuration](config.md#high-level-docs) for the table keys.
+
 ## Lint rules
 
 `good-vibes docs lint` checks:
@@ -64,6 +99,9 @@ A type also names an embedded `template`, which `good-vibes docs template <type>
 - ids are unique
 - every `related` id resolves
 - every `sources` pattern is relative, stays inside the project, and matches at least one file
+
+For a high-level doc, the folder rule is replaced by its configured path, and the diagram, prose, and entries rules
+above apply too.
 
 Severity comes from the config. Changed files use `docs.lint.changed` and everything else uses `docs.lint.existing`.
 Both accept `off`, `warn`, or `error`.

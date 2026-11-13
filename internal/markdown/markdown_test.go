@@ -106,3 +106,21 @@ func TestDropSection(t *testing.T) {
 	assert.False(t, ok, "a heading inside a fence is not a section")
 	assert.Equal(t, body, got)
 }
+
+func TestHasFence(t *testing.T) {
+	t.Parallel()
+
+	assert.True(t, markdown.HasFence("```mermaid\nflowchart LR\n```", "mermaid"))
+	assert.True(t, markdown.HasFence("~~~mermaid\nflowchart LR\n~~~", "mermaid"))
+	assert.True(t, markdown.HasFence("```Mermaid\ngraph TD\n```", "mermaid"))
+	assert.False(t, markdown.HasFence("```go\nfunc main() {}\n```", "mermaid"))
+	assert.False(t, markdown.HasFence("No code here.", "mermaid"))
+}
+
+func TestProseLines(t *testing.T) {
+	t.Parallel()
+
+	body := "One.\n\n```mermaid\nflowchart LR\n  A --> B\n```\n\nTwo.\n\n   \n"
+	assert.Equal(t, 2, markdown.ProseLines(body))
+	assert.Equal(t, 0, markdown.ProseLines("```\ncode\n```"))
+}

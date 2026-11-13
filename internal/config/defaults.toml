@@ -221,6 +221,28 @@ nav = ""
 existing = "warn"
 changed = "error"
 
+# Single high-level docs outside the docs tree. Each table is also a doc type:
+# lint reads its front matter's type, and `llms.txt` lists it first. Path is
+# relative to the project root; an empty path turns the doc off. Lint requires
+# every required_sections entry, requires a Mermaid fence in each
+# diagram_sections entry, and caps non-blank lines outside code fences at
+# max_prose_lines (0 means no cap). guard is file, entries, or off.
+[docs.high_level.architecture]
+path = "ARCHITECTURE.md"
+template = "architecture.md"
+required_sections = ["Overview", "Code map", "Invariants", "Cross-cutting concerns"]
+diagram_sections = ["Overview", "Code map", "Invariants", "Cross-cutting concerns"]
+max_prose_lines = 10
+guard = "file"
+
+[docs.high_level.glossary]
+path = "GLOSSARY.md"
+template = "glossary.md"
+required_sections = []
+diagram_sections = []
+max_prose_lines = 0
+guard = "entries"
+
 [docs.types.concept]
 dir = "concepts"
 required_sections = []

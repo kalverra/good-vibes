@@ -87,6 +87,12 @@ already uses the XDG path, and Windows uses `%AppData%\good-vibes\config.toml`.
 | `docs.nav` | `""` | Optional generated nav file |
 | `docs.lint.existing` | `warn` | Lint level for untouched docs |
 | `docs.lint.changed` | `error` | Lint level for docs this change touched |
+| `docs.high_level.<name>.path` | per doc | Project-relative file for one high-level doc; empty turns the doc off |
+| `docs.high_level.<name>.template` | per doc | Embedded starter file `init` writes when the path is missing |
+| `docs.high_level.<name>.required_sections` | per doc | Level-two sections lint requires |
+| `docs.high_level.<name>.diagram_sections` | per doc | Sections that must each hold at least one Mermaid fence |
+| `docs.high_level.<name>.max_prose_lines` | per doc | Non-blank lines a section may hold outside code fences; `0` means no cap |
+| `docs.high_level.<name>.guard` | per doc | `file`, `entries`, or `off`; see [high-level docs](#high-level-docs) |
 | `harness.<name>.tiers.<tier>` | `""` | Model for an abstract tier, per harness |
 | `harness.<name>.ignore` | `[]` | Model ids hidden from the picker and `models` |
 | `harness.<name>.readonly_agent` | `""` | OpenCode agent a read-only reviewer uses |
@@ -510,6 +516,46 @@ template = "runbook.md"
 
 Add a type by adding a table. `template` names one of the embedded starter files; `docs template` prints it. Removing a
 type does not delete docs, but lint reports docs whose type is no longer configured.
+
+## High-level docs
+
+A high-level doc is one file that shows the whole system or fixes its words. It sits outside `docs.root`, so the folder
+rule for doc types does not apply. Each table is also the doc type its front matter names:
+
+```toml
+[docs.high_level.architecture]
+path = "ARCHITECTURE.md"
+template = "architecture.md"
+required_sections = ["Overview", "Code map", "Invariants", "Cross-cutting concerns"]
+# Sections that must contain at least one Mermaid diagram.
+diagram_sections = ["Overview", "Code map", "Invariants", "Cross-cutting concerns"]
+# Non-blank lines a section may hold outside code fences. 0 means no cap.
+max_prose_lines = 10
+# file: any edit needs an accepted change that amends it.
+# entries: adding an entry is free; changing or removing one needs it.
+# off: no guard.
+guard = "file"
+
+[docs.high_level.glossary]
+path = "GLOSSARY.md"
+template = "glossary.md"
+required_sections = []
+diagram_sections = []
+max_prose_lines = 0
+guard = "entries"
+```
+
+`architecture` and `glossary` ship with those defaults. Add your own table for another high-level doc. An omitted
+`guard` is `file`. Set `path = ""` to turn a doc off without deleting the table; the file may stay on disk untouched.
+
+Lint treats a high-level doc like a built-in type. It requires the front matter fields, each `required_sections` entry, a
+Mermaid fence inside each `diagram_sections` entry, and no more than `max_prose_lines` non-blank lines per section
+outside code fences. A missing file is not a finding. With `guard = "entries"`, lint also checks the format: one `##`
+heading per term, each term unique ignoring case, and each with a definition. `llms.txt` lists the high-level docs first,
+under `## High-level`.
+
+Two names must not share a path. Paths must be relative and stay inside the project, and `guard` must be one of the
+three values; a bad table fails to load. See [doc front matter](doc-front-matter.md#high-level-docs) for the file shape.
 
 ## Pinning
 

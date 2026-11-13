@@ -96,6 +96,48 @@ func SectionBody(body, name string) (string, bool) {
 	return strings.TrimSpace(strings.Join(content, "\n")), true
 }
 
+// HasFence reports whether body holds a fenced code block with this language.
+// The language is the first word of the fence's info string, compared without
+// case.
+func HasFence(body, language string) bool {
+	inFence := false
+	for line := range strings.SplitSeq(body, "\n") {
+		trimmed := strings.TrimSpace(line)
+		if !inFence {
+			if info, ok := fenceInfo(trimmed); ok {
+				if strings.EqualFold(info, language) {
+					return true
+				}
+				inFence = true
+			}
+			continue
+		}
+		if isFence(trimmed) {
+			inFence = false
+		}
+	}
+	return false
+}
+
+// ProseLines counts non-blank lines outside fenced code blocks. Fence lines
+// and code inside them do not count.
+func ProseLines(body string) int {
+	count := 0
+	inFence := false
+	for line := range strings.SplitSeq(body, "\n") {
+		trimmed := strings.TrimSpace(line)
+		if isFence(trimmed) {
+			inFence = !inFence
+			continue
+		}
+		if inFence || trimmed == "" {
+			continue
+		}
+		count++
+	}
+	return count
+}
+
 // DropSection removes the first section with this heading, including its
 // subsections, up to the next heading of the same or a higher level. It
 // reports false and returns the body unchanged when the heading is missing.
@@ -161,4 +203,25 @@ func sectionEnd(lines []string, start, level int) int {
 // isFence reports whether a trimmed line opens or closes a code fence.
 func isFence(trimmed string) bool {
 	return strings.HasPrefix(trimmed, "```") || strings.HasPrefix(trimmed, "~~~")
+}
+
+// IsFence reports whether a line opens or closes a fenced code block.
+func IsFence(line string) bool {
+	return isFence(strings.TrimSpace(line))
+}
+
+// fenceInfo returns the first word of a fence's info string. The bool is false
+// when the line is not a fence.
+func fenceInfo(trimmed string) (string, bool) {
+	var rest string
+	switch {
+	case strings.HasPrefix(trimmed, "```"):
+		rest = strings.TrimPrefix(trimmed, "```")
+	case strings.HasPrefix(trimmed, "~~~"):
+		rest = strings.TrimPrefix(trimmed, "~~~")
+	default:
+		return "", false
+	}
+	info, _, _ := strings.Cut(strings.TrimSpace(rest), " ")
+	return info, true
 }

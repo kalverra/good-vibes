@@ -3,6 +3,7 @@ package docs_test
 import (
 	"os"
 	"path/filepath"
+	"strings"
 	"testing"
 	"time"
 
@@ -59,6 +60,49 @@ func newProject(t *testing.T, files map[string]string) string {
 	}
 	return root
 }
+
+// highLevelConfig adds an architecture doc at the project root and a glossary.
+func highLevelConfig() config.DocsConfig {
+	cfg := testConfig()
+	cfg.HighLevel = map[string]config.HighLevelDoc{
+		"architecture": {
+			Path:             "ARCHITECTURE.md",
+			RequiredSections: []string{"Overview"},
+			DiagramSections:  []string{"Overview"},
+			MaxProseLines:    2,
+			Guard:            config.GuardFile,
+		},
+		"glossary": {
+			Path:  "GLOSSARY.md",
+			Guard: config.GuardEntries,
+		},
+	}
+	return cfg
+}
+
+// scanWith scans a project with a specific docs config.
+func scanWith(t *testing.T, root string, cfg config.DocsConfig) docs.Scan {
+	t.Helper()
+	got, err := docs.NewTree(root, cfg).Scan()
+	require.NoError(t, err)
+	return got
+}
+
+const architectureDoc = `---
+id: architecture
+title: Architecture
+type: architecture
+summary: How the parts fit.
+---
+
+# Architecture
+
+## Overview
+
+` + "```mermaid\nflowchart LR\n  A --> B\n```" + `
+
+One caption.
+`
 
 func scan(t *testing.T, root string) docs.Scan {
 	t.Helper()
@@ -570,4 +614,263 @@ func TestRenderDecisionSkipsDiagramInSummary(t *testing.T) {
 	require.NoError(t, err)
 
 	assert.Equal(t, "Use TOML.", doc.Meta.Summary, "the summary skips the decision diagram")
+}
+
+func TestScanHighLevelDocs(t *testing.T) {
+	t.Parallel()
+	root := newProject(t, map[string]string{
+		"ARCHITECTURE.md": architectureDoc,
+		"docs/concepts/flow.md": `---
+id: flow
+title: The flow
+type: concept
+summary: A flow.
+---
+# The flow
+`,
+	})
+
+	got := scanWith(t, root, highLevelConfig())
+
+	require.Len(t, got.Docs, 2, "the missing glossary is skipped, not broken")
+	require.Empty(t, got.Broken)
+	require.Equal(t, "ARCHITECTURE.md", got.Docs[0].Rel)
+	assert.Equal(t, "../ARCHITECTURE.md", got.Docs[0].DocsRel)
+	assert.Equal(t, "architecture", got.Docs[0].Meta.Type)
+	assert.Equal(t, "docs/concepts/flow.md", got.Docs[1].Rel)
+}
+
+func TestLLMSTxtListsHighLevelDocsFirst(t *testing.T) {
+	t.Parallel()
+	root := newProject(t, map[string]string{
+		"ARCHITECTURE.md": architectureDoc,
+		"docs/concepts/flow.md": `---
+id: flow
+title: The flow
+type: concept
+summary: A flow.
+---
+# The flow
+`,
+	})
+
+	index := string(scanWith(t, root, highLevelConfig()).LLMSTxt("demo"))
+
+	highLevel := strings.Index(index, "## High-level")
+	concept := strings.Index(index, "## Concept")
+	require.GreaterOrEqual(t, highLevel, 0)
+	require.Greater(t, concept, highLevel, "high-level docs come before type groups")
+	assert.Contains(t, index, "[Architecture](../ARCHITECTURE.md): How the parts fit.")
+}
+
+func TestLintHighLevelShape(t *testing.T) {
+	t.Parallel()
+	tests := []struct {
+		name    string
+		body    string
+		cfg     func(*config.DocsConfig)
+		rule    string
+		message string
+	}{
+		{
+			name: "missing section",
+			body: `---
+id: architecture
+title: Architecture
+type: architecture
+summary: How the parts fit.
+---
+
+# Architecture
+
+## Overview
+
+` + "```mermaid\nflowchart LR\n  A --> B\n```" + `
+`,
+			cfg: func(cfg *config.DocsConfig) {
+				cfg.HighLevel["architecture"] = config.HighLevelDoc{
+					Path:             "ARCHITECTURE.md",
+					RequiredSections: []string{"Overview", "Code map"},
+					DiagramSections:  []string{"Overview"},
+					Guard:            config.GuardFile,
+				}
+			},
+			rule:    "section",
+			message: `missing "## Code map" section`,
+		},
+		{
+			name: "no diagram",
+			body: `---
+id: architecture
+title: Architecture
+type: architecture
+summary: How the parts fit.
+---
+
+# Architecture
+
+## Overview
+
+No picture.
+`,
+			cfg:     func(_ *config.DocsConfig) {},
+			rule:    "diagram",
+			message: `section "Overview" has no mermaid diagram`,
+		},
+		{
+			name: "prose cap",
+			body: `---
+id: architecture
+title: Architecture
+type: architecture
+summary: How the parts fit.
+---
+
+# Architecture
+
+## Overview
+
+` + "```mermaid\nflowchart LR\n  A --> B\n```" + `
+
+One.
+
+Two.
+
+Three.
+`,
+			cfg:     func(_ *config.DocsConfig) {},
+			rule:    "prose",
+			message: `section "Overview" has 3 prose lines, max 2`,
+		},
+		{
+			name: "fence lines do not count",
+			body: `---
+id: architecture
+title: Architecture
+type: architecture
+summary: How the parts fit.
+---
+
+# Architecture
+
+## Overview
+
+` + "```mermaid\nflowchart LR\n  client --> gateway\n  worker --> store\n  cache --> queue\n```" + `
+
+One caption.
+`,
+			cfg: func(_ *config.DocsConfig) {},
+		},
+		{
+			name: "zero cap is off",
+			body: `---
+id: architecture
+title: Architecture
+type: architecture
+summary: How the parts fit.
+---
+
+# Architecture
+
+## Overview
+
+` + "```mermaid\nflowchart LR\n  A --> B\n```" + `
+
+One.
+
+Two.
+
+Three.
+`,
+			cfg: func(cfg *config.DocsConfig) {
+				doc := cfg.HighLevel["architecture"]
+				doc.MaxProseLines = 0
+				cfg.HighLevel["architecture"] = doc
+			},
+		},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+			root := newProject(t, map[string]string{"ARCHITECTURE.md": tt.body})
+			cfg := highLevelConfig()
+			tt.cfg(&cfg)
+			findings := scanWith(t, root, cfg).Lint(cfg, docs.LintOptions{
+				Changed: map[string]bool{"ARCHITECTURE.md": true},
+			})
+			if tt.rule == "" {
+				assert.Empty(t, findings)
+				return
+			}
+			require.NotEmpty(t, findings)
+			assert.Equal(t, tt.rule, findings[0].Rule)
+			assert.Contains(t, findings[0].Message, tt.message)
+		})
+	}
+}
+
+func TestLintHighLevelEntries(t *testing.T) {
+	t.Parallel()
+	root := newProject(t, map[string]string{
+		"GLOSSARY.md": `---
+id: glossary
+title: Glossary
+type: glossary
+summary: The words.
+---
+
+# Glossary
+
+## Run
+
+One execution.
+
+_Avoid:_ job
+
+## run
+
+Another meaning.
+
+## Empty
+`,
+	})
+	cfg := highLevelConfig()
+	findings := scanWith(t, root, cfg).Lint(cfg, docs.LintOptions{
+		Changed: map[string]bool{"GLOSSARY.md": true},
+	})
+
+	require.Len(t, findings, 2)
+	assert.Equal(t, "entries", findings[0].Rule)
+	assert.Contains(t, findings[0].Message, `term "run" is defined twice`)
+	assert.Equal(t, "entries", findings[1].Rule)
+	assert.Contains(t, findings[1].Message, `term "Empty" has no definition`)
+}
+
+func TestLintHighLevelEntriesValid(t *testing.T) {
+	t.Parallel()
+	root := newProject(t, map[string]string{
+		"GLOSSARY.md": `---
+id: glossary
+title: Glossary
+type: glossary
+summary: The words.
+---
+
+# Glossary
+
+## Run
+
+One execution.
+
+_Avoid:_ job
+
+## Lane
+
+One phase's worktree.
+`,
+	})
+	cfg := highLevelConfig()
+	assert.Empty(t, scanWith(t, root, cfg).Lint(cfg, docs.LintOptions{
+		Changed: map[string]bool{"GLOSSARY.md": true},
+	}))
 }

@@ -4,6 +4,8 @@ import (
 	"errors"
 	"fmt"
 	"io/fs"
+	"os"
+	"path"
 	"path/filepath"
 	"sort"
 	"strings"
@@ -15,7 +17,7 @@ import (
 type Tree struct {
 	ProjectDir string
 	Root       string
-	Types      map[string]config.DocType
+	Config     config.DocsConfig
 }
 
 // NewTree returns the docs tree for a project.
@@ -27,7 +29,7 @@ func NewTree(projectDir string, cfg config.DocsConfig) *Tree {
 	return &Tree{
 		ProjectDir: projectDir,
 		Root:       filepath.Join(projectDir, root),
-		Types:      cfg.Types,
+		Config:     cfg,
 	}
 }
 
@@ -44,12 +46,18 @@ type Scan struct {
 	Docs       []*Doc
 	Broken     []Broken
 	ProjectDir string
+	// HighLevel holds the configured high-level docs by type name, so the index
+	// can list them first.
+	HighLevel map[string]config.HighLevelDoc
 }
 
-// Scan reads every Markdown file under the docs root, sorted by path. Hidden
-// files and folders are skipped.
+// Scan reads every Markdown file under the docs root, plus each configured
+// high-level doc that exists, sorted by path. Hidden files and folders are
+// skipped. A high-level doc outside the docs root keeps its project-relative
+// path; a missing one is skipped, not reported.
 func (t *Tree) Scan() (Scan, error) {
-	scan := Scan{ProjectDir: t.ProjectDir}
+	scan := Scan{ProjectDir: t.ProjectDir, HighLevel: t.Config.HighLevel}
+	highLevel := highLevelPaths(t.Config)
 	err := filepath.WalkDir(t.Root, func(path string, entry fs.DirEntry, err error) error {
 		if err != nil {
 			return err
@@ -68,6 +76,10 @@ func (t *Tree) Scan() (Scan, error) {
 		if relErr != nil {
 			return relErr
 		}
+		if highLevel[rel] {
+			// The high-level pass loads this file with its configured type.
+			return nil
+		}
 		docsRel, relErr := relPath(t.Root, path)
 		if relErr != nil {
 			return relErr
@@ -83,13 +95,65 @@ func (t *Tree) Scan() (Scan, error) {
 		return nil
 	})
 	if err != nil {
-		if errors.Is(err, fs.ErrNotExist) {
-			return scan, nil
+		if !errors.Is(err, fs.ErrNotExist) {
+			return Scan{}, fmt.Errorf("read docs: %w", err)
 		}
-		return Scan{}, fmt.Errorf("read docs: %w", err)
+	}
+	if err := t.scanHighLevel(&scan, highLevel); err != nil {
+		return Scan{}, err
 	}
 	sort.Slice(scan.Docs, func(i, j int) bool { return scan.Docs[i].Rel < scan.Docs[j].Rel })
 	return scan, nil
+}
+
+// scanHighLevel loads each configured file that exists. A missing file is not a
+// finding: a project may delete one and clear its path.
+func (t *Tree) scanHighLevel(scan *Scan, configured map[string]bool) error {
+	loaded := make(map[string]bool, len(configured))
+	for _, name := range t.Config.HighLevelNames() {
+		docConfig := t.Config.HighLevel[name]
+		if docConfig.Path == "" {
+			continue
+		}
+		rel := path.Clean(filepath.ToSlash(docConfig.Path))
+		if loaded[rel] {
+			continue
+		}
+		full := filepath.Join(t.ProjectDir, filepath.FromSlash(rel))
+		if _, err := os.Stat(full); err != nil {
+			if errors.Is(err, fs.ErrNotExist) {
+				continue
+			}
+			return fmt.Errorf("read %s: %w", rel, err)
+		}
+		doc, err := Load(full)
+		if err != nil {
+			scan.Broken = append(scan.Broken, Broken{Path: full, Rel: rel, Err: err})
+			continue
+		}
+		docsRel, err := relPath(t.Root, full)
+		if err != nil {
+			return err
+		}
+		doc.Rel = rel
+		doc.DocsRel = docsRel
+		scan.Docs = append(scan.Docs, doc)
+		loaded[rel] = true
+	}
+	return nil
+}
+
+// highLevelPaths returns the configured high-level paths, cleaned for
+// comparison with walk paths.
+func highLevelPaths(cfg config.DocsConfig) map[string]bool {
+	paths := make(map[string]bool, len(cfg.HighLevel))
+	for _, doc := range cfg.HighLevel {
+		if doc.Path == "" {
+			continue
+		}
+		paths[path.Clean(filepath.ToSlash(doc.Path))] = true
+	}
+	return paths
 }
 
 // Find returns the doc with this id. Duplicate ids are an error.

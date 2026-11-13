@@ -13,6 +13,7 @@ import (
 	"maps"
 	"net/url"
 	"os"
+	"path"
 	"path/filepath"
 	"reflect"
 	"regexp"
@@ -400,12 +401,40 @@ type FlowConfig struct {
 }
 
 // DocsConfig controls the docs tree. Types map a doc type name to its folder.
+// HighLevel maps a doc type name to one single file outside the docs tree.
 type DocsConfig struct {
-	Root  string             `toml:"root"`
-	Nav   string             `toml:"nav"`
-	Lint  LintConfig         `toml:"lint"`
-	Types map[string]DocType `toml:"types"`
+	Root      string                  `toml:"root"`
+	Nav       string                  `toml:"nav"`
+	Lint      LintConfig              `toml:"lint"`
+	Types     map[string]DocType      `toml:"types"`
+	HighLevel map[string]HighLevelDoc `toml:"high_level"`
 }
+
+// HighLevelDoc is one single-file doc outside the docs tree, such as an
+// architecture doc or a glossary. Its table name is also its doc type.
+type HighLevelDoc struct {
+	// Path is the project-relative file. Empty turns the doc off.
+	Path string `toml:"path"`
+	// Template names an embedded starter file.
+	Template string `toml:"template"`
+	// RequiredSections must each exist as a level-two heading.
+	RequiredSections []string `toml:"required_sections"`
+	// DiagramSections must each hold at least one Mermaid code fence.
+	DiagramSections []string `toml:"diagram_sections"`
+	// MaxProseLines caps the non-blank lines a section may hold outside code
+	// fences. Zero means no cap.
+	MaxProseLines int `toml:"max_prose_lines"`
+	// Guard is file, entries, or off. It decides what protects the doc.
+	Guard string `toml:"guard"`
+}
+
+// Guard levels for a high-level doc. File guards every edit, entries guards
+// only changed or removed entries, and off guards nothing.
+const (
+	GuardFile    = "file"
+	GuardEntries = "entries"
+	GuardOff     = "off"
+)
 
 // LintConfig sets how strictly docs are checked. Values are off, warn, or
 // error. Changed docs are checked harder than docs this change did not touch.
@@ -621,6 +650,7 @@ func Load(opts Options) (Loaded, error) {
 		cfg.Implement.Final.Verify.MaxFails = cfg.Implement.Verify.MaxFails
 	}
 	cfg.applyTicketDefaults()
+	cfg.applyHighLevelDefaults()
 	if err := cfg.Validate(); err != nil {
 		return Loaded{}, err
 	}
@@ -1080,6 +1110,18 @@ func (c Config) Validate() error {
 			return err
 		}
 	}
+	if err := c.validateDocs(); err != nil {
+		return err
+	}
+	if err := validateProjectPath("change.dir", c.Change.Dir); err != nil {
+		return err
+	}
+	return c.validateTickets()
+}
+
+// validateDocs checks lint levels, the docs root and type folders, high-level
+// doc tables, and the nav path.
+func (c Config) validateDocs() error {
 	for _, level := range []struct {
 		key   string
 		value string
@@ -1093,18 +1135,8 @@ func (c Config) Validate() error {
 			return fmt.Errorf("%s must be off, warn, or error, got %q", level.key, level.value)
 		}
 	}
-
-	dirs := []struct {
-		key   string
-		value string
-	}{
-		{key: "change.dir", value: c.Change.Dir},
-		{key: "docs.root", value: c.Docs.Root},
-	}
-	for _, dir := range dirs {
-		if err := validateProjectPath(dir.key, dir.value); err != nil {
-			return err
-		}
+	if err := validateProjectPath("docs.root", c.Docs.Root); err != nil {
+		return err
 	}
 	for _, name := range c.DocTypeNames() {
 		key := "docs.types." + name + ".dir"
@@ -1112,12 +1144,15 @@ func (c Config) Validate() error {
 			return err
 		}
 	}
+	if err := c.validateHighLevelDocs(); err != nil {
+		return err
+	}
 	if c.Docs.Nav != "" {
 		if err := validateProjectPath("docs.nav", c.Docs.Nav); err != nil {
 			return err
 		}
 	}
-	return c.validateTickets()
+	return nil
 }
 
 // applyTicketDefaults fills the optional fetch settings. A system with an empty
@@ -1131,6 +1166,17 @@ func (c Config) applyTicketDefaults() {
 			system.MaxBytes = DefaultTicketMaxBytes
 		}
 		c.Tickets[name] = system
+	}
+}
+
+// applyHighLevelDefaults fills the optional high-level doc settings. The file
+// guard is the safe default for a doc a project adds itself.
+func (c Config) applyHighLevelDefaults() {
+	for name, doc := range c.Docs.HighLevel {
+		if doc.Guard == "" {
+			doc.Guard = GuardFile
+		}
+		c.Docs.HighLevel[name] = doc
 	}
 }
 
@@ -1446,6 +1492,56 @@ func (c Config) DocTypeNames() []string {
 	}
 	sort.Strings(names)
 	return names
+}
+
+// HighLevelNames returns configured high-level doc names in sorted order.
+// TOML tables are maps, so the order in the file is not kept.
+func (d DocsConfig) HighLevelNames() []string {
+	names := make([]string, 0, len(d.HighLevel))
+	for name := range d.HighLevel {
+		names = append(names, name)
+	}
+	sort.Strings(names)
+	return names
+}
+
+// validateHighLevelDocs checks every [docs.high_level.<name>] table. An empty
+// path turns a doc off; every other path must stay in the project, and two
+// names must not share one file.
+func (c Config) validateHighLevelDocs() error {
+	paths := make(map[string]string, len(c.Docs.HighLevel))
+	for _, name := range c.Docs.HighLevelNames() {
+		doc := c.Docs.HighLevel[name]
+		key := "docs.high_level." + name
+		if strings.TrimSpace(name) == "" {
+			return errors.New("docs.high_level has an empty doc name")
+		}
+		switch doc.Guard {
+		case GuardFile, GuardEntries, GuardOff:
+		default:
+			return fmt.Errorf("%s.guard must be file, entries, or off, got %q", key, doc.Guard)
+		}
+		if doc.MaxProseLines < 0 {
+			return fmt.Errorf("%s.max_prose_lines must not be negative", key)
+		}
+		if doc.Path == "" {
+			continue
+		}
+		if err := validateProjectPath(key+".path", doc.Path); err != nil {
+			return err
+		}
+		cleaned := path.Clean(filepath.ToSlash(doc.Path))
+		if other, ok := paths[cleaned]; ok {
+			return fmt.Errorf(
+				"%s.path %q is also used by docs.high_level.%s",
+				key,
+				doc.Path,
+				other,
+			)
+		}
+		paths[cleaned] = name
+	}
+	return nil
 }
 
 // RequireVersion fails when the binary is older than min_version. Unversioned
