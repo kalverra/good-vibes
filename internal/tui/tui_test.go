@@ -689,7 +689,7 @@ func TestRoleFormCursorDifferentiation(t *testing.T) {
 	phaseLine = dashboardLine(view, "Phase 1: Storage")
 	assert.Contains(t, phaseLine, "│", "the unfocused master pane keeps a static indicator")
 	assert.NotContains(t, phaseLine, "▸", "the phase row does not compete with the agent cursor")
-	agentLine := dashboardLine(view, "claude · [mid] sonnet")
+	agentLine := dashboardLine(view, "claude · sonnet")
 	require.NotEmpty(t, agentLine)
 	assert.Contains(t, agentLine, "▸", "the focused agents pane owns the active cursor")
 }
@@ -790,8 +790,8 @@ func TestRoleFormPhaseBlocksFormatMetadataOnTheirOwnLine(t *testing.T) {
 	require.NotEqual(t, -1, phaseIndex)
 	require.Less(t, phaseIndex+2, len(lines))
 	assert.Contains(t, lines[phaseIndex+1], "0/2 tasks")
-	assert.Contains(t, lines[phaseIndex+2], "build [mid] · final review")
-	assert.NotContains(t, lines[phaseIndex+2], "[top]",
+	assert.Contains(t, lines[phaseIndex+2], "build claude · sonnet · final review")
+	assert.NotContains(t, lines[phaseIndex+2], "review claude · opus",
 		"a change-cadence phase hides its reviewer pills")
 
 	finalIndex := -1
@@ -805,7 +805,7 @@ func TestRoleFormPhaseBlocksFormatMetadataOnTheirOwnLine(t *testing.T) {
 	require.Positive(t, finalIndex)
 	assert.Contains(t, lines[finalIndex-1], "─", "a divider separates the phases from the final gate")
 	require.Less(t, finalIndex+1, len(lines))
-	assert.Contains(t, lines[finalIndex+1], "fix [top] · review [mid]",
+	assert.Contains(t, lines[finalIndex+1], "fix claude · opus · review opencode ·",
 		"the final row names its worker and its reviewers")
 }
 
@@ -831,7 +831,7 @@ func TestRoleFormCadenceControlsFinalGate(t *testing.T) {
 	view := plain(form.View(120))
 	assert.Contains(t, view, "final review")
 	lines := strings.Split(view, "\n")
-	assert.NotContains(t, phasePillLine(t, lines, "Phase 1: Storage"), "[top]",
+	assert.NotContains(t, phasePillLine(t, lines, "Phase 1: Storage"), "review claude · opus",
 		"change rows hide reviewer pills")
 
 	// Cycle phase 1 to phase: it reviews early, while phase 2 still defers.
@@ -839,9 +839,9 @@ func TestRoleFormCadenceControlsFinalGate(t *testing.T) {
 	require.Equal(t, "phase", form.cadence())
 	require.NotNil(t, form.final)
 	view = plain(form.View(200))
-	assert.Contains(t, view, "review [top] per phase")
+	assert.Contains(t, view, "review claude · opus per phase")
 	lines = strings.Split(view, "\n")
-	assert.Contains(t, phasePillLine(t, lines, "Phase 1: Storage"), "build [mid] · review [top]",
+	assert.Contains(t, phasePillLine(t, lines, "Phase 1: Storage"), "build claude · sonnet · review claude · opus",
 		"early-review rows show reviewer pills")
 
 	// Copy phase cadence to every phase: no configured gate, so the row goes.
@@ -1007,24 +1007,24 @@ func TestRoleFormHeaderShowsReviewPlan(t *testing.T) {
 			name:     "default run",
 			cadences: []string{config.CadenceChange, config.CadenceChange},
 			final:    final,
-			want:     "Review: once, at the final gate · [top]",
+			want:     "Review: once, at the final gate · claude · opus",
 		},
 		{
 			name:     "phase cadence",
 			cadences: []string{config.CadencePhase, config.CadencePhase},
-			want:     "Review: after every phase · [top]",
+			want:     "Review: after every phase · claude · opus",
 		},
 		{
 			name:     "task cadence",
 			cadences: []string{config.CadenceTask, config.CadenceTask},
-			want:     "Review: after every task · [top]",
+			want:     "Review: after every task · claude · opus",
 		},
 		{
 			name:     "mixed",
 			cadences: []string{config.CadenceChange, config.CadencePhase},
 			final:    final,
 			want:     "Review: phase 2 per phase · final gate reviews all",
-			notWant:  "[top]",
+			notWant:  "claude · opus",
 		},
 		{
 			name:     "no review",
@@ -1102,7 +1102,7 @@ func TestRoleFormUnreviewedEarlyCadenceWarns(t *testing.T) {
 			assert.Contains(t, plain(view), "Review: none · verify only")
 			assert.Contains(t, view, warnStyle.Render("no review"),
 				"the row and header warn that nothing reviews")
-			assert.Contains(t, plain(renderPhasesText(form)), "build [mid] · no review")
+			assert.Contains(t, plain(renderPhasesText(form)), "build claude · sonnet · no review")
 		})
 	}
 }
@@ -1114,13 +1114,13 @@ func TestRoleFormRowsShowLabeledPillsAt120Columns(t *testing.T) {
 	view := plain(form.View(120))
 	lines := strings.Split(view, "\n")
 
-	assert.Contains(t, view, "Review: once, at the final gate · [top]")
+	assert.Contains(t, view, "Review: once, at the final gate · claude · opus")
 	for _, title := range []string{"Phase 1: Storage", "Phase 2: API"} {
 		pills := phasePillLine(t, lines, title)
-		assert.Contains(t, pills, "build [mid] · final review", "a change phase names the final review")
-		assert.NotContains(t, pills, "[top]", "a change phase hides its own reviewers")
+		assert.Contains(t, pills, "build claude · sonnet · final review", "a change phase names the final review")
+		assert.NotContains(t, pills, "review claude · opus", "a change phase hides its own reviewers")
 	}
-	assert.Contains(t, view, "fix [mid] · review [top]")
+	assert.Contains(t, view, "fix claude · sonnet · review claude ·")
 	assert.Contains(t, view, "reviewers from run")
 }
 
@@ -1143,7 +1143,7 @@ func TestRoleFormRowsFitAt80x24(t *testing.T) {
 	require.NotEqual(t, -1, phaseIndex, "the selected phase row stays visible")
 	require.NotEqual(t, -1, finalIndex, "the final gate row stays visible")
 	assert.Less(t, finalIndex, 24, "the final row fits the terminal height")
-	assert.Contains(t, lines[finalIndex+1], "fix [mid] · review [top]")
+	assert.Contains(t, lines[finalIndex+1], "fix claude · sonnet · ")
 	assert.Contains(t, lines[finalIndex+2], "reviewers from run")
 }
 
@@ -1155,7 +1155,7 @@ func TestRoleFormChangeCadenceHidesSavedReviewers(t *testing.T) {
 	require.NotEmpty(t, form.roles.Reviewers)
 
 	view := plain(form.View(200))
-	assert.Contains(t, view, "The final gate reviews this phase ([top]). Press c to review it on its own.")
+	assert.Contains(t, view, "The final gate reviews this phase (claude · opus). Press c to review it on its own.")
 	assert.NotContains(t, view, "Reviewers (1)", "the hidden reviewer list shows no count")
 	assert.NotContains(t, view, "+ Add reviewer")
 	assert.Equal(t, 1, form.itemCount())
@@ -1178,8 +1178,8 @@ func TestRoleFormChangeCadenceHidesSavedReviewers(t *testing.T) {
 	require.Equal(t, config.CadencePhase, form.cadence())
 	view = plain(form.View(120))
 	assert.Contains(t, view, "Reviewers (1)")
-	assert.Contains(t, view, "claude · [top]")
-	assert.Contains(t, view, "build [mid] · review [top] per phase")
+	assert.Contains(t, view, "claude · opus")
+	assert.Contains(t, view, "build claude · sonnet · review claude")
 	assert.Equal(t, 3, form.itemCount())
 
 	// And c hides them again without dropping them.
@@ -1187,7 +1187,7 @@ func TestRoleFormChangeCadenceHidesSavedReviewers(t *testing.T) {
 	form.Update(press('c', "c")) // task -> change
 	require.Equal(t, config.CadenceChange, form.cadence())
 	assert.Len(t, form.roles.Reviewers, before, "the saved reviewers stay in the lineup")
-	assert.Contains(t, plain(form.View(200)), "The final gate reviews this phase ([top]).")
+	assert.Contains(t, plain(form.View(200)), "The final gate reviews this phase (claude · opus).")
 
 	form.submit()
 	require.NotNil(t, form.resultRoster)
@@ -1214,7 +1214,7 @@ func TestBoundaryPickerCyclesCadenceFromAgentsPane(t *testing.T) {
 	view := plain(form.View(100))
 	assert.Contains(t, view, "The final gate reviews this phase. Press c to review it on its own.")
 	assert.Contains(t, view, "c cadence", "the boundary footer names the cadence key")
-	assert.NotContains(t, view, "claude · [top]", "the saved reviewer card is hidden")
+	assert.NotContains(t, view, "claude · opus", "the saved reviewer card is hidden")
 
 	before := len(form.roles.Reviewers)
 	form.Update(press('a', "a"))
@@ -1225,7 +1225,7 @@ func TestBoundaryPickerCyclesCadenceFromAgentsPane(t *testing.T) {
 	require.Equal(t, config.CadencePhase, form.cadence())
 	view = plain(form.View(100))
 	assert.Contains(t, view, "Reviewers (1)")
-	assert.Contains(t, view, "claude · [top]", "the saved reviewer returns")
+	assert.Contains(t, view, "claude · opus", "the saved reviewer returns")
 	assert.NotContains(t, view, "Press c to review it on its own.")
 	assert.Equal(t, 3, form.itemCount())
 
@@ -1321,7 +1321,7 @@ func TestRoleFormPhaseWindowFollowsHeight(t *testing.T) {
 	assert.Less(t, finalIndex, 24, "the final row fits the terminal height")
 	assert.Contains(t, view, "↑ 3 more")
 	assert.Contains(t, view, "↓ 1 more")
-	assert.Contains(t, lines[selectedIndex+2], "build [mid] · final rev",
+	assert.Contains(t, lines[selectedIndex+2], "build claude · sonnet ·",
 		"the selected phase keeps its pill line, clipped only at the pane edge")
 }
 
@@ -1412,7 +1412,7 @@ func TestRoleFormAgentCardsSplitIdentityAndTelemetry(t *testing.T) {
 	lines := strings.Split(view, "\n")
 	identityIndex := -1
 	for i, line := range lines {
-		if strings.Contains(line, "opencode · [top]") {
+		if strings.Contains(line, "opencode · GLM-5.3 (Max)") {
 			identityIndex = i
 			break
 		}
@@ -1599,8 +1599,8 @@ func TestRoleFormPlansEveryPhase(t *testing.T) {
 	assert.Contains(t, view, "2. Phase 1 Assignment")
 	assert.Contains(t, view, "Phase 1: Storage")
 	assert.Contains(t, view, "Phase 2: API")
-	assert.Contains(t, view, "claude · [mid] sonnet")
-	assert.Contains(t, view, "claude · [top] opus")
+	assert.Contains(t, view, "claude · sonnet")
+	assert.Contains(t, view, "claude · opus")
 	assert.Contains(t, view, "Store the row")
 	assert.NotContains(t, view, "Serve the row")
 
@@ -1790,7 +1790,7 @@ func TestRoleFormEditsFinalGateRow(t *testing.T) {
 
 	view := plain(form.View(120))
 	assert.Contains(t, view, "Final gate")
-	assert.Contains(t, view, "fix [top] · review [mid]", "the final gate lineup renders as labeled pills")
+	assert.Contains(t, view, "fix claude · opus · review opencode ·", "the final gate lineup renders as labeled pills")
 	assert.Equal(t, final.Worker, form.finalRoles.Worker)
 	assert.NotEqual(t, final.Worker, form.roles.Worker, "the final gate has its own lineup")
 
@@ -2523,7 +2523,7 @@ func TestRoleFormShowsHintsAndRoles(t *testing.T) {
 	assert.Contains(t, view, "Agents")
 	assert.Contains(t, view, "rate-limit-api")
 	assert.Contains(t, view, "Worker")
-	assert.Contains(t, plain(view), "claude · [mid] sonnet")
+	assert.Contains(t, plain(view), "claude · sonnet")
 	assert.Contains(t, view, "Reviewers")
 	assert.Contains(t, view, "start run")
 }
@@ -5014,14 +5014,14 @@ func TestCatalogMergesDiscovery(t *testing.T) {
 	assert.True(t, claude.Installed)
 	assert.False(t, claude.Missing())
 	assert.Equal(t, []ModelChoice{
-		{Label: "sonnet (mid)", Tier: "mid", Model: "sonnet"},
-		{Label: "opus (top)", Tier: "top", Model: "opus"},
+		{Label: "sonnet", Tier: "mid", Model: "sonnet"},
+		{Label: "opus", Tier: "top", Model: "opus"},
 	}, claude.Models, "favorites come first and discovered duplicates are skipped")
 
 	opencode, ok := catalog.Harness("opencode")
 	require.True(t, ok)
 	assert.Equal(t, []ModelChoice{
-		{Label: "gpt-5 (mid)", Tier: "mid", Model: "gpt-5"},
+		{Label: "gpt-5", Tier: "mid", Model: "gpt-5"},
 	}, opencode.Models)
 }
 
@@ -5040,8 +5040,8 @@ func TestCatalogMarksConfiguredButMissing(t *testing.T) {
 	assert.True(t, claude.Checked)
 	assert.True(t, claude.Missing())
 	assert.Equal(t, []ModelChoice{
-		{Label: "sonnet (mid)", Tier: "mid", Model: "sonnet"},
-		{Label: "opus (top)", Tier: "top", Model: "opus"},
+		{Label: "sonnet", Tier: "mid", Model: "sonnet"},
+		{Label: "opus", Tier: "top", Model: "opus"},
 	}, claude.Models, "a missing binary keeps its tiers but not stale discovered models")
 
 	_, ok = catalog.Harness("opencode")
@@ -5073,7 +5073,7 @@ func TestCatalogAppliesIgnores(t *testing.T) {
 	claude, ok := catalog.Harness("claude")
 	require.True(t, ok)
 	assert.Equal(t, []ModelChoice{
-		{Label: "opus (top)", Tier: "top", Model: "opus"},
+		{Label: "opus", Tier: "top", Model: "opus"},
 		{Label: "new-model", Model: "new-model"},
 	}, claude.Models)
 }
@@ -5109,8 +5109,8 @@ func TestRoleFormAppliesDiscoveredCatalog(t *testing.T) {
 	claude, ok := form.opts.catalog.Harness("claude")
 	require.True(t, ok)
 	assert.Equal(t, []ModelChoice{
-		{Label: "sonnet (mid)", Tier: "mid", Model: "sonnet"},
-		{Label: "opus (top)", Tier: "top", Model: "opus"},
+		{Label: "sonnet", Tier: "mid", Model: "sonnet"},
+		{Label: "opus", Tier: "top", Model: "opus"},
 		{Label: "haiku", Model: "haiku"},
 	}, claude.Models)
 	assert.NotContains(t, form.View(100), "discovery unavailable")
@@ -5129,7 +5129,7 @@ func TestRoleFormShowsDiscoveryUnavailable(t *testing.T) {
 	form.Update(catalogMsg{err: errors.New("boom")})
 
 	assert.Contains(t, form.View(100), "discovery unavailable")
-	assert.Equal(t, "sonnet (mid)", form.opts.catalog.Harnesses[1].Models[0].Label)
+	assert.Equal(t, "sonnet", form.opts.catalog.Harnesses[1].Models[0].Label)
 }
 
 func TestRoleFormMarksMissingHarness(t *testing.T) {
@@ -5146,10 +5146,10 @@ func TestRoleFormMarksMissingHarness(t *testing.T) {
 	})
 
 	view := plain(form.View(100))
-	assert.Contains(t, view, "claude · [mid] sonnet (not installed)")
+	assert.Contains(t, view, "claude · sonnet (not installed)")
 	opencode, ok := form.opts.catalog.Harness("opencode")
 	require.True(t, ok)
-	assert.Equal(t, []ModelChoice{{Label: "gpt-5 (mid)", Tier: "mid", Model: "gpt-5"}}, opencode.Models)
+	assert.Equal(t, []ModelChoice{{Label: "gpt-5", Tier: "mid", Model: "gpt-5"}}, opencode.Models)
 }
 
 func TestParseModelID(t *testing.T) {
@@ -5204,7 +5204,7 @@ func TestRoleEditorTagsModelSourceAndKind(t *testing.T) {
 		Models: []ModelChoice{
 			{Label: "glm", Model: "fireworks-ai/accounts/fireworks/models/glm-5p3"},
 			{Label: "glm route", Model: "fireworks-ai/accounts/fireworks/routers/glm-5p3-fast"},
-			{Label: "sonnet (mid)", Tier: "mid", Model: "sonnet"},
+			{Label: "sonnet", Tier: "mid", Model: "sonnet"},
 		},
 	}}}
 	editor := newRoleEditor(catalog, orchestrate.Role{Harness: "opencode"}, 0, 100)
@@ -5214,7 +5214,7 @@ func TestRoleEditorTagsModelSourceAndKind(t *testing.T) {
 	view := plain(editor.View(100))
 	assert.Contains(t, view, "[fireworks-ai] glm-5p3")
 	assert.Contains(t, view, "[router]")
-	assert.Contains(t, view, "[mid] sonnet")
+	assert.Contains(t, view, "sonnet")
 	assert.Contains(t, view, "id fireworks-ai/accounts/fireworks/models/glm-5p3")
 }
 
@@ -5268,9 +5268,9 @@ func TestRoleFormShowsModelBehindTier(t *testing.T) {
 	})
 
 	view := plain(form.View(100))
-	assert.Contains(t, view, "opencode · [top] [fireworks-ai] ember-1")
-	assert.Contains(t, view, "opencode · [mid] [fireworks-ai] glm-5p3-fast [router]")
-	assert.Contains(t, view, "opencode · [fast] [openai] gpt-5-nano")
+	assert.Contains(t, view, "opencode · fireworks-ai/ember-1")
+	assert.Contains(t, view, "opencode · fireworks-ai/glm-5p3-fast")
+	assert.Contains(t, view, "opencode · openai/gpt-5-nano")
 }
 
 func TestCatalogModelForKeepsIgnoredTier(t *testing.T) {
@@ -5313,7 +5313,7 @@ func TestRoleFormShowsTierPrice(t *testing.T) {
 	})
 
 	view := plain(form.View(100))
-	assert.Contains(t, view, "opencode · [top] [fireworks-ai] ember-1")
+	assert.Contains(t, view, "opencode · fireworks-ai/ember-1")
 	assert.Contains(t, view, "$0.15/$0.50", "the price moves to the telemetry line")
 }
 
@@ -5530,7 +5530,7 @@ func TestRoleEditorRebuildsAfterDiscovery(t *testing.T) {
 		labels = append(labels, model.Label)
 	}
 	assert.Contains(t, labels, "haiku")
-	assert.Equal(t, "sonnet (mid)", editor.models[editor.model].Label)
+	assert.Equal(t, "sonnet", editor.models[editor.model].Label)
 }
 
 func TestPickerModelAppliesRefreshedCatalog(t *testing.T) {
@@ -5556,8 +5556,8 @@ func TestPickerModelAppliesRefreshedCatalog(t *testing.T) {
 	claude, ok := form.opts.catalog.Harness("claude")
 	require.True(t, ok)
 	assert.Equal(t, []ModelChoice{
-		{Label: "sonnet (mid)", Tier: "mid", Model: "sonnet"},
-		{Label: "opus (top)", Tier: "top", Model: "opus"},
+		{Label: "sonnet", Tier: "mid", Model: "sonnet"},
+		{Label: "opus", Tier: "top", Model: "opus"},
 		{Label: "haiku", Model: "haiku"},
 	}, claude.Models)
 }

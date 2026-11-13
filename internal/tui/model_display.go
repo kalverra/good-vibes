@@ -77,16 +77,18 @@ func styledModelNamed(id, name string) string {
 	return label
 }
 
-// styledModelChoice renders a menu row for one model choice.
-func styledModelChoice(choice ModelChoice) string {
-	if choice.Model == "" || choice.Model == "custom" {
-		return choice.Label
+// styledModelName renders only the model's identity: its human name when one
+// is known, else a readable id. Provider and router tags belong to the model
+// menu, not the role identity.
+func styledModelName(id, name string) string {
+	display := strings.TrimSpace(name)
+	if display == "" {
+		display = parseModelID(id).plain()
 	}
-	label := styledModelNamed(choice.Model, choice.Name)
-	if choice.Tier != "" {
-		label = tierTag(choice.Tier) + " " + label
+	if display == "" {
+		return ""
 	}
-	return label
+	return lipgloss.NewStyle().Foreground(modelColor(id, display)).Render(display)
 }
 
 // model table columns keep IQ, speed, and price in the same place on every
@@ -206,20 +208,21 @@ func rowDetail(price *pricing.Price, score *quality.Score) string {
 	return strings.Join(parts, "  ")
 }
 
-// styledRoleLabel renders a role with the same brand colors as the model list.
-// The model argument is the resolved model for a tier role, and modelName is
-// the human name when a source knows one.
-func styledRoleLabel(role orchestrate.Role, model, modelName string) string {
+// styledRoleLabel renders a role's picker identity: the harness and the
+// concrete model a person will run. A tier resolves through the catalog; an
+// unknown name falls back to a readable id, an unresolved tier says so, and a
+// harness default stays explicit.
+func styledRoleLabel(role orchestrate.Role, catalog Catalog) string {
 	harness := styledHarness(role.Harness)
 	switch {
 	case role.Model != "":
-		return harness + " · " + styledModelNamed(role.Model, modelName)
+		return harness + " · " + styledModelName(role.Model, catalog.NameFor(role.Harness, role.Model))
 	case role.Tier != "":
-		label := harness + " · " + tierTag(role.Tier)
-		if model != "" {
-			label += " " + styledModelNamed(model, modelName)
+		model := catalog.ModelFor(role)
+		if model == "" {
+			return harness + " · " + subtleStyle.Render("model unavailable")
 		}
-		return label
+		return harness + " · " + styledModelName(model, catalog.NameFor(role.Harness, model))
 	default:
 		return harness + " · default"
 	}
@@ -236,11 +239,6 @@ func styledHarness(name string) string {
 // providerTag colors a provider name consistently across screens.
 func providerTag(provider string) string {
 	return tag(provider, providerColor(provider))
-}
-
-// tierTag marks a configured favorite tier.
-func tierTag(tier string) string {
-	return tag(tier, tierColor(tier))
 }
 
 // kindTag marks a non-default model kind such as a router.
@@ -349,18 +347,4 @@ func modelColor(id, name string) color.Color {
 		return providerColor(parts.Provider)
 	}
 	return colorText
-}
-
-// tierColor gives the well-known tiers a fixed color and hashes the rest.
-func tierColor(tier string) color.Color {
-	switch strings.ToLower(tier) {
-	case "top":
-		return colorGreen
-	case "mid":
-		return colorCyan
-	case "fast":
-		return colorYellow
-	default:
-		return providerColor(tier)
-	}
 }

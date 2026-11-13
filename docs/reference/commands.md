@@ -5,7 +5,7 @@ type: reference
 summary: Every good-vibes command, its flags, and what it writes.
 tags: [cli]
 sources: ["internal/cli/*.go", "internal/tui/*.go", "cmd/good-vibes/main.go", "internal/templates/files/agents.md"]
-last_verified: 2026-11-11
+last_verified: 2026-11-13
 ---
 
 # Commands
@@ -316,22 +316,24 @@ resume picker, a session, or a run, so the refusal comes before any agent is pic
 `good-vibes done` is met, even when a run worktree still holds its old folder. `--print` does not stop; it adds a
 `waits on: <slug> (<status>)` line to the plan and changes nothing. On a terminal `implement` opens a start screen
 first: the phase, its tasks, the latest handoff, and the run style. You can run one interactive session, use the current
-orchestrated config, or choose a profile, then edit the worker, reviewers, harnesses, tiers, and models. Confirming
+orchestrated config, or choose a profile, then edit the worker, reviewers, harnesses, and models. Confirming
 marks the change `implementing`; canceling changes nothing. `--print` writes the prompt and leaves the status alone.
 `--no-pick` skips the screen. A start without a terminal also skips it. See
 [implement sessions](../concepts/implement-sessions.md).
 
 With `--style orchestrated`, or with a profile, the start screen opens an orchestrated run: a worktree, a worker,
 verify, and reviewers under the configured review cadence. The header's `Review:` line says where review happens, such
-as `Review: once, at the final gate · [top]`, `Review: after every phase · [top]`, or `Review: none · verify only` in
-the warning tone. It lists every phase the run will cover as a three-line block: the phase with its `effort` tag, the
-task count, and labeled pills such as `build [mid] · final review`. `tab` moves between phases, `c` cycles the selected
-phase's review cadence, `A` copies the selected worker, reviewers, and cadence to every phase, and `enter` edits the
-selected phase. A change-cadence phase shows only its worker and reads `final review`; its reviewers stay saved, hidden
+as `Review: once, at the final gate · claude · Claude Opus 4.5`, `Review: after every phase · opencode · GLM 5.3`, or
+`Review: none · verify only` in the warning tone. It lists every phase the run will cover as a three-line block: the
+phase with its `effort` tag, the task count, and labeled pills such as
+`build claude · Claude Sonnet 4.5 · final review`. `tab` moves between phases, `c` cycles the selected phase's review
+cadence, `A` copies the selected worker, reviewers, and cadence to every phase, and `enter` edits the selected phase. A change-cadence phase shows only its worker and reads `final review`; its reviewers stay saved, hidden
 from the detail pane, and come back when the phase returns to `phase` or `task`. With no reviewer anywhere and no final
-gate, the row reads `no review` in the warning tone. The `Final gate` row reads `fix [mid] · review [top]` and says
-`reviewers from run` when the gate inherits them. A boundary picker has no phase pane, so `c` works from its agents
-pane. Confirming saves the roster with the run, so phase boundaries use it without stopping for a person.
+gate, the row reads `no review` in the warning tone. The `Final gate` row reads
+`fix claude · Claude Opus 4.5 · review opencode · GLM 5.3` and says `reviewers from run` when the gate inherits them. A
+saved tier that no longer resolves reads `harness · model unavailable`, and a harness default reads `harness · default`.
+A boundary picker has no phase pane, so `c` works from its agents pane. Confirming saves the roster with the run, so
+phase boundaries use it without stopping for a person.
 `--pick-phases` asks at each boundary instead. The final gate is one of those boundaries; see
 [Final gate](../concepts/orchestrated-runs.md#final-gate) for its picker, resume, and dismissal behavior. `--profile`
 selects a saved set of run settings, and `--max-rounds` overrides the round limit for one run. `--teams` sets how many

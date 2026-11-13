@@ -855,7 +855,7 @@ func (f *roleForm) applyCatalog(msg catalogMsg) {
 // provider, price, and quality score.
 func (f *roleForm) roleLines(role orchestrate.Role) (identity, detail string) {
 	model := f.opts.catalog.ModelFor(role)
-	identity = styledRoleLabel(role, model, f.opts.catalog.NameFor(role.Harness, model))
+	identity = styledRoleLabel(role, f.opts.catalog)
 	if choice, ok := f.opts.catalog.Harness(role.Harness); ok && choice.Missing() {
 		identity += " (not installed)"
 	}
@@ -1264,7 +1264,7 @@ func (f *roleForm) hiddenReviewerLine() string {
 	case f.final != nil && len(f.final.Reviewers) > 0:
 		return fmt.Sprintf(
 			"The final gate reviews this phase (%s). Press c to review it on its own.",
-			rolePills(f.final.Reviewers),
+			f.rolePills(f.final.Reviewers),
 		)
 	case f.final == nil && f.boundary():
 		return "The final gate reviews this phase. Press c to review it on its own."
@@ -1829,10 +1829,11 @@ func effortTagText(effort change.Effort, inherited bool) string {
 }
 
 // phasePills names who builds a phase and when it is reviewed:
-// "build [mid] · final review" or "build [mid] · review [top] per phase". A
-// change-cadence phase hides its own reviewers because they never run; the
-// review label names the final gate instead. A phase or task cadence with no
-// reviewers reviews nothing, so it warns instead of naming a review.
+// "build claude · Sonnet · final review" or
+// "build claude · Sonnet · review claude · Opus per phase". A change-cadence
+// phase hides its own reviewers because they never run; the review label names
+// the final gate instead. A phase or task cadence with no reviewers reviews
+// nothing, so it warns instead of naming a review.
 func (f *roleForm) phasePills(lineup orchestrate.PhaseLineup) string {
 	if lineup.Worker.Harness == "" {
 		return ""
@@ -1850,30 +1851,35 @@ func (f *roleForm) phasePills(lineup orchestrate.PhaseLineup) string {
 		review = "no review"
 		style = warnStyle
 	default:
-		review = labeledReview(label, rolePills(lineup.Reviewers))
+		review = labeledReview(label, f.rolePills(lineup.Reviewers))
 	}
-	return lineupPills(lineup, "build", review, style)
+	return f.lineupPills(lineup, "build", review, style)
 }
 
 // finalPills names the final gate's worker and reviewers:
-// "fix [mid] · review [top]". An empty reviewer list warns instead.
+// "fix claude · Opus · review opencode · GLM". An empty reviewer list warns
+// instead.
 func (f *roleForm) finalPills() string {
 	if f.finalRoles.Worker.Harness == "" {
 		return ""
 	}
 	if len(f.finalRoles.Reviewers) == 0 {
-		return lineupPills(orchestrate.PhaseLineup{Worker: f.finalRoles.Worker}, "fix", "no review", warnStyle)
+		return f.lineupPills(orchestrate.PhaseLineup{Worker: f.finalRoles.Worker}, "fix", "no review", warnStyle)
 	}
-	return lineupPills(orchestrate.PhaseLineup{Worker: f.finalRoles.Worker}, "fix",
-		"review "+rolePills(f.finalRoles.Reviewers), subtleStyle)
+	return f.lineupPills(orchestrate.PhaseLineup{Worker: f.finalRoles.Worker}, "fix",
+		"review "+f.rolePills(f.finalRoles.Reviewers), subtleStyle)
 }
 
 // lineupPills renders a lineup's worker and its review segment as labeled
-// pills: "build [mid] · review [top] per phase". The caller supplies the review
-// text, so a change-cadence row can name the final review instead of showing
-// reviewers that never run.
-func lineupPills(lineup orchestrate.PhaseLineup, workerLabel, review string, reviewStyle lipgloss.Style) string {
-	worker := labelStyle.Render(workerLabel) + " " + rolePills([]orchestrate.Role{lineup.Worker})
+// pills: "build claude · Sonnet · review claude · Opus per phase". The caller
+// supplies the review text, so a change-cadence row can name the final review
+// instead of showing reviewers that never run.
+func (f *roleForm) lineupPills(
+	lineup orchestrate.PhaseLineup,
+	workerLabel, review string,
+	reviewStyle lipgloss.Style,
+) string {
+	worker := labelStyle.Render(workerLabel) + " " + f.rolePills([]orchestrate.Role{lineup.Worker})
 	if review == "" {
 		return worker
 	}
@@ -1985,13 +1991,13 @@ func (f *roleForm) reviewLine() string {
 	switch {
 	case plan.Final && len(segments) == 0:
 		segments = append(segments, "once, at the final gate")
-		pill = rolePills(f.final.Reviewers)
+		pill = f.rolePills(f.final.Reviewers)
 	case plan.Final:
 		segments = append(segments, "final gate reviews all")
 	case len(plan.Tasks) == 0:
-		pill = rolePills(reviewersForPhase(roster, plan.Phases[0]))
+		pill = f.rolePills(reviewersForPhase(roster, plan.Phases[0]))
 	case len(plan.Phases) == 0:
-		pill = rolePills(reviewersForPhase(roster, plan.Tasks[0]))
+		pill = f.rolePills(reviewersForPhase(roster, plan.Tasks[0]))
 	}
 	line := labelStyle.Render("Review: ") + valueStyle.Render(strings.Join(segments, " · "))
 	if pill != "" {
@@ -2039,18 +2045,14 @@ func reviewersForPhase(roster []orchestrate.PhaseLineup, phase int) []orchestrat
 	return lineup.Reviewers
 }
 
-// rolePills summarizes roles as compact tier pills, such as "[mid] + [top]".
-func rolePills(roles []orchestrate.Role) string {
+// rolePills summarizes roles with the same concrete identity a role card uses.
+func (f *roleForm) rolePills(roles []orchestrate.Role) string {
 	parts := make([]string, 0, len(roles))
 	for _, role := range roles {
-		switch {
-		case role.Tier != "":
-			parts = append(parts, tierTag(role.Tier))
-		case role.Model != "":
-			parts = append(parts, kindTag("model"))
-		default:
-			parts = append(parts, subtleStyle.Render("[default]"))
+		if role.IsZero() {
+			continue
 		}
+		parts = append(parts, styledRoleLabel(role, f.opts.catalog))
 	}
 	return strings.Join(parts, subtleStyle.Render(" + "))
 }
@@ -2185,6 +2187,19 @@ func (e *roleEditor) rebuildModels() {
 		e.input.SetValue(e.role.Model)
 		e.input.Focus()
 	}
+}
+
+// modelChoiceLabel renders one menu row with the concrete model name. The
+// catalog names the model when the attached price or quality source did not.
+func (e *roleEditor) modelChoiceLabel(choice ModelChoice) string {
+	if choice.Model == "" || choice.Model == "custom" {
+		return choice.Label
+	}
+	name := choice.Name
+	if name == "" {
+		name = e.catalog.NameFor(e.harnesses[e.harness].Name, choice.Model)
+	}
+	return styledModelNamed(choice.Model, name)
 }
 
 // hasModel reports whether a model id is in the configured list.
@@ -2474,7 +2489,7 @@ func (e *roleEditor) View(width int) string {
 	}
 	for i := start; i < end; i++ {
 		choice := e.models[i]
-		label := styledModelChoice(choice)
+		label := e.modelChoiceLabel(choice)
 		if choice.Model == "custom" && e.role.Model != "" && !e.hasModel(e.role.Model) {
 			label = "custom model…  " + styledModelNamed(
 				e.role.Model,

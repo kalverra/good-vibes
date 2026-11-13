@@ -3,6 +3,7 @@ package cli_test
 import (
 	"context"
 	"errors"
+	"strings"
 	"testing"
 
 	"github.com/stretchr/testify/assert"
@@ -36,8 +37,9 @@ top = "opus"
 	out := h.mustRun("models")
 	assert.Contains(t, out, "agy  not installed", "a configured harness is marked, not hidden")
 	assert.Contains(t, out, "claude  installed")
-	assert.Contains(t, out, "opus (top)", "configured tiers stay pinned first")
-	assert.Contains(t, out, "sonnet")
+	assert.NotContains(t, out, "opus (top)", "the tier alias is not printed")
+	assert.Less(t, strings.Index(out, "  opus\n"), strings.Index(out, "  sonnet\n"),
+		"configured tiers stay pinned first")
 	assert.Contains(t, out, "opencode  installed")
 	assert.Contains(t, out, "gpt-5")
 	assert.NotContains(t, out, "generic")

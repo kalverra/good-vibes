@@ -6,7 +6,7 @@ summary: A style and optional profile run a worker and reviewers through a chang
 tags: [implement, profiles, reviewers, checkpoints, worktree, dashboard, parallel, final-gate, herdr, telemetry]
 related: [implement-sessions, change-lifecycle]
 sources: ["internal/orchestrate/*.go", "internal/runview/*.go", "internal/feed/*.go", "internal/cli/implement.go", "internal/cli/summary.go", "internal/cli/commit.go", "internal/cli/change_cmds.go", "internal/cli/done.go", "internal/gitx/*.go", "internal/runner/*.go", "internal/herdr/mod/*.js", "internal/tui/*.go", "internal/watch/*.go"]
-last_verified: 2026-11-11
+last_verified: 2026-11-13
 ---
 
 # Orchestrated runs
@@ -22,27 +22,31 @@ still choose a single interactive session instead.
 
 On a terminal, `implement` opens a start screen first. It shows the plan and the run style: one interactive session, the
 orchestrated run with the current config, or a saved profile. Choosing a run shows a `Review:` line in the header that
-says where review happens: `Review: once, at the final gate · [top]` for the default,
-`Review: after every phase · [top]` when every phase reviews on its own,
+says where review happens: `Review: once, at the final gate · claude · Claude Opus 4.5` for the default,
+`Review: after every phase · opencode · GLM 5.3` when every phase reviews on its own,
 `Review: phases 2–3 per phase · final gate reviews all` when the roster mixes cadences, and `Review: none · verify only`
 in the warning tone when nothing reviews. Every phase the run will cover follows, in order, as a three-line block: the
 phase and its rating, the task count, and labeled pills naming who builds it and when it reviews. A change-cadence phase
-reads `build [mid] · final review`, a phase cadence reads `build [mid] · review [top] per phase`, a task cadence reads
-`build [mid] · review [top] per task`, and a change-cadence phase with no final reviewer reads `build [mid] · no review`
-in the warning tone. When the final gate is on, a `Final gate` row follows the phases and reads
-`fix [mid] · review [top]`, with `reviewers from run` beneath it when the gate inherits its reviewers. Every phase
-begins with that lineup. `tab` moves between rows, `enter` edits the selected row's agents, `c` cycles the selected
-phase's cadence, and `A` copies the selected phase lineup to every phase; it never copies into the final gate. Each role
-can name a harness, a configured tier, or an exact model id:
+reads `build claude · Claude Sonnet 4.5 · final review`, a phase cadence reads
+`build claude · Claude Sonnet 4.5 · review claude · Claude Opus 4.5 per phase`, a task cadence reads
+`build claude · Claude Sonnet 4.5 · review claude · Claude Opus 4.5 per task`, and a change-cadence phase with no final
+reviewer reads `build claude · Claude Sonnet 4.5 · no review` in the warning tone. When the final gate is on, a
+`Final gate` row follows the phases and reads
+`fix claude · Claude Opus 4.5 · review opencode · GLM 5.3`, with `reviewers from run` beneath it when the gate inherits
+its reviewers. Every phase begins with that lineup. `tab` moves between rows, `enter` edits the selected row's agents,
+`c` cycles the selected phase's cadence, and `A` copies the selected phase lineup to every phase; it never copies into
+the final gate. Each role can name a harness, a configured tier, or an exact model id:
 
-- `claude` uses the harness's default model.
-- `claude:top` uses the `top` model mapped in `[harness.claude.tiers]`.
+- `claude` uses the harness's default model and reads `claude · default`.
+- `claude:top` uses the `top` model mapped in `[harness.claude.tiers]` and reads the concrete model name.
 - `claude@claude-opus-5-5` uses that exact model id.
 
-A change-cadence phase hides its own reviewers, because they never run there. Selecting the phase shows no reviewer
-cards and does not offer `+ Add reviewer`; the detail pane says
-`The final gate reviews this phase ([top]). Press c to review it on its own.` The saved reviewers stay in the roster, so
-the first `c` brings them back. In a boundary picker, which has no phase pane, `c` works from the agents pane.
+A configured tier whose model cannot resolve reads `harness · model unavailable` instead of showing the alias as a
+model. A change-cadence phase hides its own reviewers, because they never run there. Selecting the phase shows no
+reviewer cards and does not offer `+ Add reviewer`; the detail pane says
+`The final gate reviews this phase (claude · Claude Opus 4.5). Press c to review it on its own.` The saved reviewers stay
+in the roster, so the first `c` brings them back. In a boundary picker, which has no phase pane, `c` works from the
+agents pane.
 
 The screen lists the models already mapped in config as quick choices and has a custom field for any other model id. Use
 `--worker` and `--reviewer` to prefill every phase; either flag also removes the single-session option. `--reviewer`

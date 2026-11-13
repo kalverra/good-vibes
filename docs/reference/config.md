@@ -5,7 +5,7 @@ type: reference
 summary: The config layers, keys, defaults, and override rules.
 tags: [config]
 sources: ["internal/config/*.go", "internal/config/defaults.toml"]
-last_verified: 2026-11-11
+last_verified: 2026-11-13
 ---
 
 # Configuration
@@ -173,16 +173,19 @@ its default model; any other bare value is abstract as a tier on the worker's ha
 map and uses an exact model id.
 
 On a terminal, `implement` opens a start screen before an orchestrated run. Its header carries the run metadata and a
-`Review:` line that says where review happens: `Review: once, at the final gate · [top]`, `Review: after every phase ·
-[top]`, `Review: phases 2–3 per phase · final gate reviews all` for a mixed roster, or `Review: none · verify only` in
-the warning tone. Every phase the run will cover follows as a three-line block: the phase with its `effort` tag, the
-task count, and labeled pills such as `build [mid] · final review`, `build [mid] · review [top] per phase`, or
-`build [mid] · no review`. A change-cadence phase hides its saved reviewers, because the final gate reviews it; the
-detail pane names the gate and `c` brings them back. When the final gate is on, a `Final gate` row follows the phases
-with `fix [mid] · review [top]` and `reviewers from run` when its reviewers come from the run. Every phase starts with
-the chosen lineup; `tab` moves between rows, `c` cycles the selected phase's cadence, `A` copies the selected phase
-lineup to every phase, and the agent editor changes the selected row. `A` never copies into the final gate. The screen
-also lists the start styles and profiles, and each lineup lists the configured tiers and a custom model field.
+`Review:` line that says where review happens: `Review: once, at the final gate · claude · Claude Opus 4.5`,
+`Review: after every phase · opencode · GLM 5.3`, `Review: phases 2–3 per phase · final gate reviews all` for a mixed
+roster, or `Review: none · verify only` in the warning tone. Every phase the run will cover follows as a three-line
+block: the phase with its `effort` tag, the task count, and labeled pills such as
+`build claude · Claude Sonnet 4.5 · final review`, `build opencode · GLM 5.3 · review claude · Claude Opus 4.5 per
+phase`, or `build claude · Claude Sonnet 4.5 · no review`. A change-cadence phase hides its saved reviewers, because the
+final gate reviews it; the detail pane names the gate and `c` brings them back. When the final gate is on, a
+`Final gate` row follows the phases with `fix claude · Claude Opus 4.5 · review opencode · GLM 5.3` and
+`reviewers from run` when its reviewers come from the run. A harness default reads `harness · default`, and a saved tier
+that no longer resolves reads `harness · model unavailable`. Every phase starts with the chosen lineup; `tab` moves
+between rows, `c` cycles the selected phase's cadence, `A` copies the selected phase lineup to every phase, and the
+agent editor changes the selected row. `A` never copies into the final gate. The screen also lists the start styles and
+profiles, and each lineup lists the configured favorites by concrete model name and a custom model field.
 `--worker`, `--reviewer`, and `--no-reviewers` prefill every phase and rule out a single session; `--no-pick` skips the
 start screen and the boundary pickers. The roster and final gate lineup are saved in the run state, so boundaries follow
 them without a prompt. `--pick-phases` asks at each boundary instead, including once before the final gate; see

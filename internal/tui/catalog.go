@@ -19,7 +19,7 @@ import (
 
 // ModelChoice is one exact model a harness can run.
 type ModelChoice struct {
-	// Label is the menu text, for example "opus (top)".
+	// Label is the menu text, for example "opus".
 	Label string
 	// Tier is the configured tier name, empty for a custom model.
 	Tier string
@@ -144,7 +144,7 @@ func harnessModels(
 			continue
 		}
 		models = append(models, ModelChoice{
-			Label: model + " (" + tier + ")",
+			Label: model,
 			Tier:  tier,
 			Model: model,
 		})

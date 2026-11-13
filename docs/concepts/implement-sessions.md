@@ -6,7 +6,7 @@ summary: implement picks the next phase, builds a prompt, and starts one harness
 tags: [implement, harness]
 related: [change-lifecycle]
 sources: ["internal/implement/*.go", "internal/harness/*.go", "internal/discover/*.go", "internal/pricing/*.go", "internal/quality/*.go", "internal/cli/implement.go", "internal/tui/*.go"]
-last_verified: 2026-11-05
+last_verified: 2026-11-13
 ---
 
 # Implement sessions
@@ -23,15 +23,15 @@ resume also shows the run id, position, round, and stop reason in the same heade
 
 Below the header, a two-column workspace keeps context beside the controls it belongs to. The left pane lists every
 phase in order, plus the final gate when the change enables one. Each phase takes two lines: its name, then a task badge
-and compact tier pills such as `[mid] + [top]`. A divider separates the phases from the final gate. The right pane shows
-the selected phase's lineup. It lists the worker (or `Harness` for a single session) and reviewers as an identity line
-plus a muted telemetry line with provider, price, and quality score. Under another divider, `Phase Tasks` shows the
-selected phase's checklist with the next unfinished task marked `next`, followed by the first lines of the latest
-handoff.
+and a compact agent summary such as `claude · Claude Sonnet 4.5 + opencode · GLM 5.3`. A divider separates the phases
+from the final gate. The right pane shows the selected phase's lineup. It lists the worker (or `Harness` for a single
+session) and reviewers as an identity line plus a muted telemetry line with provider, price, and quality score. Under
+another divider, `Phase Tasks` shows the selected phase's checklist with the next unfinished task marked `next`,
+followed by the first lines of the latest handoff.
 
 Focus decides what the keys act on. Press `tab` or `shift+tab` to cycle the header, phases, and agents panes; the
 focused pane gets a cyan border. In the phases pane, `↑/↓` select a phase or the final gate and `enter` moves to its
-lineup. In the agents pane, `↑/↓` select a role, `enter` edits its harness, tier, or exact model, and `a` and `d` add
+lineup. In the agents pane, `↑/↓` select a role, `enter` edits its harness or model, and `a` and `d` add
 and remove reviewers. `esc` returns to the phase list, or cancels when there is no pane to return to. Only the focused
 pane shows the pink `▸` cursor; the selected phase keeps a dimmed `│` bar while the agents pane is active. The header
 owns the run controls: `←/→` change the style and `+/-` change the team count. The footer lists only the keys the
@@ -118,14 +118,17 @@ cache.
 
 The catalog puts `harness.<name>.tiers` first as pinned favorites, then discovered models, with duplicates and ignored
 ids removed. `harness.<name>.ignore` hides model ids and `implement.ignore_harnesses` hides harnesses. Both only hide
-choices, so a profile or flag that names one still resolves. Tiers map to the worker and reviewer roles the same way.
+choices, so a profile or flag that names one still resolves. Tiers map to the worker and reviewer roles the same way. A
+configured tier stays a pinned favorite, but its alias is not printed: the menu shows the concrete model the tier names.
 
 OpenCode ids carry their provider first, such as `fireworks-ai/accounts/fireworks/models/glm-5p3`. The picker shows a
 colored source tag, a human model name from the provider's pricing entry (falling back to the quality source), and a
-`[router]` tag for router endpoints; the exact id stays visible under the list. Harnesses and model families keep their
-brand colors, such as Anthropic's terracotta for Claude and Google blue for Gemini and Antigravity, and providers
-without a brand color get a stable palette color. Long lists scroll with the arrow keys, page keys move a page, and a
-`N more` note marks hidden rows.
+`[router]` tag for router endpoints; the exact id stays visible under the list. Role cards, phase and final rows, and
+the header's review summary use the same concrete model name without the provider tag; a name the sources do not know
+falls back to a readable id. A harness default reads `Harness · default`, and a saved tier that no longer resolves reads
+`Harness · model unavailable`. Harnesses and model families keep their brand colors, such as Anthropic's terracotta for
+Claude and Google blue for Gemini and Antigravity, and providers without a brand color get a stable palette color. Long
+lists scroll with the arrow keys, page keys move a page, and a `N more` note marks hidden rows.
 
 Prices come from models.dev, the catalog OpenCode uses. The picker matches the provider that serves the model and shows
 the input and output price per million tokens, including that provider's `priority`, `fast`, or `flex` tier when the id
