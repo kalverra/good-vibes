@@ -430,8 +430,10 @@ func (r *runner) landGroup(
 	if err := r.save(); err != nil {
 		return false, err
 	}
-	// Another group can follow this one. The loop starts its lineups.
+	// Another group can follow this one. Retire any integration roles on the
+	// run lane before the loop starts the next group's lineups.
 	if _, ok := groupStartingAt(todo, next.Number); ok && r.teams() > 1 {
+		r.lane().retire()
 		r.progress()
 		return false, nil
 	}

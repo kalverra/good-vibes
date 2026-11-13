@@ -253,3 +253,100 @@ func TestStopPathKeepsEveryPane(t *testing.T) {
 		assert.Equal(t, "reviewer-1-p1", grid.Wall().Slots[1].Role)
 	})
 }
+
+func TestRetireConsecutiveGroupsRetiresIntegrationRoles(t *testing.T) {
+	t.Parallel()
+	grid := newTestGrid(t, 4)
+	retiree := &fakeRetirer{grid: grid}
+
+	dir := t.TempDir()
+	gitInitCommit(t, dir)
+
+	slug := "test-change"
+	changes := change.NewStore(filepath.Join(dir, "changes"))
+	designPath := filepath.Join(changes.Dir(slug), "design.md")
+	require.NoError(t, os.MkdirAll(filepath.Dir(designPath), 0o750))
+	design := "# Design\n\n## TODO\n\n" +
+		"### Phase 1: One\nParallel: g1\n\n- [x] Task 1\n\n" +
+		"### Phase 2: Two\nParallel: g1\n\n- [x] Task 2\n\n" +
+		"### Phase 3: Three\nParallel: g2\n\n- [ ] Task 3\n\n" +
+		"### Phase 4: Four\nParallel: g2\n\n- [ ] Task 4\n"
+	require.NoError(t, os.WriteFile(designPath, []byte(design), 0o600))
+
+	todo, err := change.ParseTodo(design)
+	require.NoError(t, err)
+	groups := todo.Groups()
+	require.Len(t, groups, 2)
+
+	runs := NewStore(dir)
+	roles := Roles{
+		Worker:    Role{Harness: "claude", Tier: "mid"},
+		Reviewers: []Role{{Harness: "claude", Tier: "top"}},
+		MaxRounds: 3,
+	}
+	run := &Run{
+		ID:      "run-1",
+		Slug:    slug,
+		Profile: "careful",
+		Status:  Running,
+		Phase:   1,
+		Task:    1,
+		Roles:   &roles,
+		Group: &GroupState{
+			Name:   "g1",
+			Landed: len(groups[0].Phases),
+			Lanes: []LaneState{
+				{Phase: 1, Task: 2, Status: LaneDone},
+				{Phase: 2, Task: 2, Status: LaneDone},
+			},
+		},
+	}
+	require.NoError(t, runs.Save(run))
+
+	var cfg config.Config
+	cfg.Change.Dir = "changes"
+	cfg.Implement.Teams = 2
+	cfg.Implement.ReviewerSession = "task"
+	prompts, err := loadReviewPrompts(cfg, dir)
+	require.NoError(t, err)
+
+	r := &runner{
+		opts: Options{
+			ProjectDir: dir,
+			Slug:       slug,
+			Config:     cfg,
+			Harness: func(string, harness.Options) (harness.Adapter, error) {
+				return nameOnlyAdapter{}, nil
+			},
+		},
+		run:      run,
+		runs:     runs,
+		worktree: &gitx.Worktree{Dir: dir},
+		prompts:  prompts,
+		display:  newDisplay(Options{}),
+		wallGrid: grid,
+	}
+
+	r.seq = newRunLane(r, r.worktree, changes)
+
+	// Simulate integration roles resolved on the run lane during g1 landing.
+	l := r.lane()
+	l.retiree = retiree
+	l.adapterKey = ""
+	require.NoError(t, l.useRoles(roles))
+
+	ctx := context.Background()
+	require.NoError(t, grid.Show(ctx, "worker-p1", "t-int-w"))
+	require.NoError(t, grid.Show(ctx, "reviewer-1-p1", "t-int-r1"))
+
+	done, err := r.landGroup(ctx, todo, groups[0])
+	require.NoError(t, err)
+	assert.False(t, done)
+	assert.Equal(t, 3, r.run.Phase)
+	assert.Nil(t, r.run.Group)
+	assert.Equal(t, []string{"worker-p1", "reviewer-1-p1"}, retiree.roles())
+
+	for _, slot := range grid.Wall().Slots {
+		assert.Empty(t, slot.Role)
+	}
+}
