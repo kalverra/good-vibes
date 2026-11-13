@@ -198,7 +198,7 @@ Effort: medium (the change coordinates catalog-backed display with run, phase, f
 - [x] Route model-menu, role-card, phase-row, final-row, and review-summary labels through catalog-backed concrete model
   names; retain tier-based role selection and secondary model telemetry. Add tests for known and unknown names, defaults,
   unresolved tiers, exact ids, multiple reviewers, and narrow rendering.
-- [ ] Docs: update the implement-session and orchestrated-run descriptions and examples so picker identities contain no
+- [x] Docs: update the implement-session and orchestrated-run descriptions and examples so picker identities contain no
   tier or generic model badges.
 
 ### Phase 2: Make run-wide assignment the default

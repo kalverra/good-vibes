@@ -41,18 +41,20 @@ the final gate. Each role can name a harness, a configured tier, or an exact mod
 - `claude:top` uses the `top` model mapped in `[harness.claude.tiers]` and reads the concrete model name.
 - `claude@claude-opus-5-5` uses that exact model id.
 
-A configured tier whose model cannot resolve reads `harness · model unavailable` instead of showing the alias as a
-model. A change-cadence phase hides its own reviewers, because they never run there. Selecting the phase shows no
-reviewer cards and does not offer `+ Add reviewer`; the detail pane says
+Role cards, phase and final rows, and the header's review summary all show that concrete identity. None prints a tier
+alias or a generic `model` badge. A configured tier whose model cannot resolve reads `harness · model unavailable`
+instead of showing the alias as a model. A change-cadence phase hides its own reviewers, because they never run there.
+Selecting the phase shows no reviewer cards and does not offer `+ Add reviewer`; the detail pane says
 `The final gate reviews this phase (claude · Claude Opus 4.5). Press c to review it on its own.` The saved reviewers stay
 in the roster, so the first `c` brings them back. In a boundary picker, which has no phase pane, `c` works from the
 agents pane.
 
-The screen lists the models already mapped in config as quick choices and has a custom field for any other model id. Use
-`--worker` and `--reviewer` to prefill every phase; either flag also removes the single-session option. `--reviewer`
-replaces the whole reviewer list and `--no-reviewers` runs verify only. `--no-pick` skips the start screen and the
-boundary pickers, including the final gate's, and keeps the configured roles. `--print` shows the resolved plan, roster,
-final gate lineup, final verify commands, and landing choice without starting a run.
+The model editor lists the configured favorites by concrete model name, then the discovered models, plus a
+harness-default row and a custom field for any other model id. Use `--worker` and `--reviewer` to prefill every phase;
+either flag also removes the single-session option. `--reviewer` replaces the whole reviewer list and `--no-reviewers`
+runs verify only. `--no-pick` skips the start screen and the boundary pickers, including the final gate's, and keeps
+the configured roles. `--print` shows the resolved plan, roster, final gate lineup, final verify commands, and landing
+choice without starting a run.
 
 When `implement.style = "orchestrated"` and `implement.effort` maps a rating the change uses, the screen adds a
 `by effort` style and starts on it unless `--profile` names one. Its roster prefills each phase from that phase's

@@ -125,8 +125,9 @@ OpenCode ids carry their provider first, such as `fireworks-ai/accounts/firework
 colored source tag, a human model name from the provider's pricing entry (falling back to the quality source), and a
 `[router]` tag for router endpoints; the exact id stays visible under the list. Role cards, phase and final rows, and
 the header's review summary use the same concrete model name without the provider tag; a name the sources do not know
-falls back to a readable id. A harness default reads `Harness · default`, and a saved tier that no longer resolves reads
-`Harness · model unavailable`. Harnesses and model families keep their brand colors, such as Anthropic's terracotta for
+falls back to a readable id. No picker identity prints a tier alias or a generic `model` badge. A harness default
+reads `Harness · default`, and a saved tier that no longer resolves reads `Harness · model unavailable`. Harnesses and
+model families keep their brand colors, such as Anthropic's terracotta for
 Claude and Google blue for Gemini and Antigravity, and providers without a brand color get a stable palette color. Long
 lists scroll with the arrow keys, page keys move a page, and a `N more` note marks hidden rows.
 
