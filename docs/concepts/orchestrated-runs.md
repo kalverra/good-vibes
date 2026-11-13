@@ -33,9 +33,21 @@ reads `build claude · Claude Sonnet 4.5 · final review`, a phase cadence reads
 reviewer reads `build claude · Claude Sonnet 4.5 · no review` in the warning tone. When the final gate is on, a
 `Final gate` row follows the phases and reads
 `fix claude · Claude Opus 4.5 · review opencode · GLM 5.3`, with `reviewers from run` beneath it when the gate inherits
-its reviewers. Every phase begins with that lineup. `tab` moves between rows, `enter` edits the selected row's agents,
-`c` cycles the selected phase's cadence, and `A` copies the selected phase lineup to every phase; it never copies into
-the final gate. Each role can name a harness, a configured tier, or an exact model id:
+its reviewers.
+
+For a multi-phase run, the screen opens on the **All phases** row with the agents pane focused and the worker under the
+cursor. The right pane is **Run Assignment**: its worker and reviewers apply to every phase. `tab` moves from the agent
+controls to the phase list, then the header, and back. In the phase list, `↑/↓` select the All phases row, a phase, or
+the final gate, and `enter` moves to its lineup. Run scope has no cadence key because it changes agents, not review
+timing. A confirmed run-wide edit copies its worker and reviewer list to every phase, keeps each phase's cadence, clears
+each phase's effort-profile marker, and replans an inherited final gate. A one-phase orchestrated run focuses the same
+worker and reviewer controls without an All phases row. Single sessions and phase-boundary pickers keep their existing
+controls.
+
+Individual phases and the final gate are the exceptions. Selecting a phase edits only that phase; `c` cycles its
+cadence, and `A` copies its worker, reviewers, and cadence to every phase. Selecting the final gate row edits its worker
+and reviewers independently. A run-wide edit leaves an explicitly configured final lineup alone. Each role can name a
+harness, a configured tier, or an exact model id:
 
 - `claude` uses the harness's default model and reads `claude · default`.
 - `claude:top` uses the `top` model mapped in `[harness.claude.tiers]` and reads the concrete model name.
@@ -48,6 +60,14 @@ Selecting the phase shows no reviewer cards and does not offer `+ Add reviewer`;
 `The final gate reviews this phase (claude · Claude Opus 4.5). Press c to review it on its own.` The saved reviewers stay
 in the roster, so the first `c` brings them back. In a boundary picker, which has no phase pane, `c` works from the
 agents pane.
+
+A by-effort or resumed roster may already use different agents by phase. Run scope labels that worker or reviewer list
+**mixed across phases** and snapshots the first available phase for editing. Opening the screen, moving between scopes,
+refreshing model discovery, canceling, and starting unchanged all leave the saved roster, profile markers, and resume
+plan alone. Editing from a mixed card replaces every phase's workers and reviewers after the editor warns that the
+confirmation applies the run lineup to every phase; it starts from the first available phase role. Selecting a phase
+still edits it alone. Changing styles rebuilds a fresh prefilled roster. On submit, the current roles come from the
+roster entry for the phase about to run, not the run snapshot.
 
 The model editor lists the configured favorites by concrete model name, then the discovered models, plus a
 harness-default row and a custom field for any other model id. Use `--worker` and `--reviewer` to prefill every phase;
@@ -93,11 +113,13 @@ count. The binary computes that plan once, so the screen and the run use the sam
 final lineup. It keeps the saved lineup and settings, with three rules: a saved worker with no harness falls back to
 config, a roster entry for the current phase wins over the saved roles, and an older run with no saved final worker
 inherits the last task phase's worker. `+` and `-` can change the team count; the resume always saves the count it runs.
-Changing an agent starts fresh conversations for the changed roles; keeping the lineup resumes the pending turn. A run
-from before rosters has no saved roster and keeps the old boundary picker. A phase the design adds mid-run has no entry
-and keeps the current lineup. `--no-pick`, `--print`, and resumes without a terminal skip the screen and run the same
-plan. `--print --resume` prints that plan, including the team count and the `--teams` value when set. `--print` and
-`status` both show the roster and final gate lineup.
+Changing an agent starts fresh conversations for the changed roles; keeping the lineup resumes the pending turn. A
+resumed roster whose phases use different agents opens in run scope with `mixed across phases` and keeps every saved
+lineup until a person confirms a run-wide edit; the phase about to run keeps its own entry. A run from before rosters
+has no saved roster and keeps the old boundary picker. A phase the design adds mid-run has no entry and keeps the
+current lineup. `--no-pick`, `--print`, and resumes without a terminal skip the screen and run the same plan.
+`--print --resume` prints that plan, including the team count and the `--teams` value when set. `--print` and `status`
+both show the roster and final gate lineup.
 
 Changing a role starts fresh conversations for that phase, and changing one in the final gate starts fresh conversations
 for the gate. Run settings own `max_rounds`; the roster and final row change agents only.

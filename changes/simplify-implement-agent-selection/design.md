@@ -209,5 +209,5 @@ Effort: medium (the change coordinates catalog-backed display with run, phase, f
 - [x] Preserve mixed by-effort and resumed lineups until a person confirms a run-wide edit, keep current-phase result roles
   and resume-plan metadata correct, and leave single-phase and boundary pickers unchanged. Cover style changes, discovery
   refresh, cancellation, unchanged submission, and validation with integration-level picker tests.
-- [ ] Docs: document run-wide agent selection as the default, individual phases and the final gate as exceptions, and the
+- [x] Docs: document run-wide agent selection as the default, individual phases and the final gate as exceptions, and the
   behavior of mixed saved rosters; update the implement reference and key hints that describe the old initial flow.

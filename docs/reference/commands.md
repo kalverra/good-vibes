@@ -316,8 +316,9 @@ resume picker, a session, or a run, so the refusal comes before any agent is pic
 `good-vibes done` is met, even when a run worktree still holds its old folder. `--print` does not stop; it adds a
 `waits on: <slug> (<status>)` line to the plan and changes nothing. On a terminal `implement` opens a start screen
 first: the phase, its tasks, the latest handoff, and the run style. You can run one interactive session, use the current
-orchestrated config, or choose a profile, then edit the worker, reviewers, harnesses, and models. Confirming
-marks the change `implementing`; canceling changes nothing. `--print` writes the prompt and leaves the status alone.
+orchestrated config, or choose a profile, then edit the worker, reviewers, harnesses, and models. A multi-phase
+orchestrated run opens on `All phases`, so the first edit applies to the whole run. Confirming marks the change
+`implementing`; canceling changes nothing. `--print` writes the prompt and leaves the status alone.
 `--no-pick` skips the screen. A start without a terminal also skips it. See
 [implement sessions](../concepts/implement-sessions.md).
 
@@ -326,10 +327,17 @@ verify, and reviewers under the configured review cadence. The header's `Review:
 as `Review: once, at the final gate · claude · Claude Opus 4.5`, `Review: after every phase · opencode · GLM 5.3`, or
 `Review: none · verify only` in the warning tone. It lists every phase the run will cover as a three-line block: the
 phase with its `effort` tag, the task count, and labeled pills such as
-`build claude · Claude Sonnet 4.5 · final review`. `tab` moves between phases, `c` cycles the selected phase's review
-cadence, `A` copies the selected worker, reviewers, and cadence to every phase, and `enter` edits the selected phase. A change-cadence phase shows only its worker and reads `final review`; its reviewers stay saved, hidden
-from the detail pane, and come back when the phase returns to `phase` or `task`. With no reviewer anywhere and no final
-gate, the row reads `no review` in the warning tone. The `Final gate` row reads
+`build claude · Claude Sonnet 4.5 · final review`. For a multi-phase run the screen opens on the `All phases` row with
+the agent controls focused. `tab` moves from those controls to the phase list, where `↑/↓` select the `All phases` row,
+a phase, or the final gate and `enter` edits the selected row. Run scope sets the worker and reviewers for every phase;
+selecting a phase edits it alone, `c` cycles that phase's review cadence, and `A` copies its worker, reviewers, and
+cadence to every phase. A run-wide edit keeps each phase's cadence, clears its effort-profile marker, and replans an
+inherited final gate, while an explicitly configured final lineup stays independent. A one-phase run focuses the same
+controls without the `All phases` row. A mixed by-effort or resumed roster reads `mixed across phases`; navigating,
+refreshing discovery, or starting unchanged leaves it alone, and a confirmed run-wide edit replaces the saved agents. A
+change-cadence phase shows only its worker and reads `final review`; its reviewers stay saved, hidden from the detail
+pane, and come back when the phase returns to `phase` or `task`. With no reviewer anywhere and no final gate, the row
+reads `no review` in the warning tone. The `Final gate` row reads
 `fix claude · Claude Opus 4.5 · review opencode · GLM 5.3` and says `reviewers from run` when the gate inherits them. A
 saved tier that no longer resolves reads `harness · model unavailable`, and a harness default reads `harness · default`.
 A boundary picker has no phase pane, so `c` works from its agents pane. Confirming saves the roster with the run, so
@@ -350,8 +358,9 @@ and next task without creating one. When neither the run nor the final gate has 
 screen with the run's plan, position, stop reason, and saved roster. The binary computes that plan once, so the screen
 and the run use the same worker, reviewers, team count, and final lineup. It keeps the saved agents and settings; a
 saved worker with no harness falls back to config, a roster entry for the current phase wins, and an older run with no
-saved final worker inherits the last task phase's worker. An edited lineup starts fresh conversations for the changed
-roles, and an unchanged one keeps the pending turn. A resume accepts `--teams`, which changes the saved count; the other
+saved final worker inherits the last task phase's worker. A mixed saved roster opens with `mixed across phases` and
+keeps every lineup until a confirmed run-wide edit; the phase about to run keeps its own entry. An edited lineup starts
+fresh conversations for the changed roles, and an unchanged one keeps the pending turn. A resume accepts `--teams`, which changes the saved count; the other
 run-setting flags still apply to new runs only. `--print --resume` prints the same plan, including `--teams` when it is
 set. A resume without a saved roster keeps the old boundary picker; a saved roster is followed silently unless
 `--pick-phases` is set, which also asks once before the final gate. `--no-pick` and `--print` skip the screen. The stop
