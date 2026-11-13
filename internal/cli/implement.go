@@ -931,7 +931,6 @@ func (c *command) runOrchestrated(
 	if err != nil {
 		return err
 	}
-	c.writePanelPointer(ui)
 	interactive := isTerminalReader(c.app.Stdin) && isTerminal(c.app.Stdout)
 	var roster []orchestrate.PhaseLineup
 	if plan != nil {
@@ -1032,24 +1031,23 @@ func (c *command) runOrchestrated(
 		}
 	}
 	run, err := orchestrate.Start(runCtx, orchestrate.Options{
-		ProjectDir:   dir,
-		Config:       cfg,
-		Slug:         slug,
-		Mode:         label,
-		Roles:        roleArg,
-		Roster:       rosterArg,
-		Final:        finalArg,
-		SelectRoles:  selectRoles,
-		Observer:     observer,
-		WatchCommand: watchCommand(),
-		Teams:        teams,
-		Plan:         plan,
-		Harness:      c.app.Harnesses,
-		Prices:       prices,
-		Now:          c.app.Now,
-		Environ:      c.app.Environ,
-		Stdout:       c.app.Stdout,
-		Stderr:       c.app.Stderr,
+		ProjectDir:  dir,
+		Config:      cfg,
+		Slug:        slug,
+		Mode:        label,
+		Roles:       roleArg,
+		Roster:      rosterArg,
+		Final:       finalArg,
+		SelectRoles: selectRoles,
+		Observer:    observer,
+		Teams:       teams,
+		Plan:        plan,
+		Harness:     c.app.Harnesses,
+		Prices:      prices,
+		Now:         c.app.Now,
+		Environ:     c.app.Environ,
+		Stdout:      c.app.Stdout,
+		Stderr:      c.app.Stderr,
 	})
 	// Release the terminal before the summary, and print it only after the
 	// dashboard's final frame or the plain stream has ended.
@@ -1061,17 +1059,6 @@ func (c *command) runOrchestrated(
 		return err
 	}
 	return c.applyLand(dir, cfg, run, interactive)
-}
-
-// watchCommand is the binary that opens the run wall's watch pane. A process
-// that cannot name its own binary leaves the wall off, and the run keeps
-// today's sub-agent placement.
-func watchCommand() []string {
-	exe, err := os.Executable()
-	if err != nil || exe == "" {
-		return nil
-	}
-	return []string{exe}
 }
 
 // resolveRunner turns auto into the concrete runner this process uses. Auto
@@ -1093,27 +1080,6 @@ func resolveRunner(cfg config.Config, environ []string) string {
 func withResolvedRunner(cfg config.Config, environ []string) config.Config {
 	cfg.Implement.Runner = resolveRunner(cfg, environ)
 	return cfg
-}
-
-// showsPanelPointer reports whether a plain run should point at the panel. The
-// dashboard and a missing mod stay quiet.
-func showsPanelPointer(ui string, target herdr.TargetKind, state herdr.ModState) bool {
-	return ui == config.UIPlain && target == herdr.TargetCore && state != herdr.StateMissing
-}
-
-// writePanelPointer points a plain run inside the app at the panel.
-func (c *command) writePanelPointer(ui string) {
-	target := herdr.Detect(c.app.Environ).Kind
-	if target != herdr.TargetCore {
-		return
-	}
-	state, err := herdr.State()
-	if err != nil {
-		return
-	}
-	if showsPanelPointer(ui, target, state) {
-		writef(c.app.Stdout, "Agents and checks are in the run's worktree space.\n")
-	}
 }
 
 // resolveUI applies the flag, config, and terminal check.

@@ -1,6 +1,6 @@
 ---
 slug: herdr-agent-grid
-status: designed
+status: implementing
 created: "2026-11-13"
 effort: medium
 ---

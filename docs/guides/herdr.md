@@ -21,16 +21,16 @@ a run is unchanged.
 
 ## Set up the desktop app
 
-The panel, the Herdr runner, and the lighter run terminal are one setup. Inside the desktop app, `implement` offers it
-once before the start screen:
+The panel and the Herdr runner are one setup. Inside the desktop app, `implement` offers it once before the start
+screen:
 
 ```text
 Set up good-vibes for the Herdr app? It adds a run panel and runs agents as Herdr sub-agents. [Y/n]
 ```
 
-Yes installs the panel, turns on the Herdr runner, and uses plain output for the run. No is remembered, so the question
-does not come back. Without a terminal to ask in, `implement` prints one line naming the command to run later. The
-answer lives in your user config as `herdr.app`:
+Yes installs the panel and turns on the Herdr runner. No is remembered, so the question does not come back. Without a
+terminal to ask in, `implement` prints one line naming the command to run later. The answer lives in your user config as
+`herdr.app`:
 
 | Value | Meaning |
 | --- | --- |
@@ -44,9 +44,9 @@ that variable is unset, so the panel always matches the binary that feeds it. A 
 warning; `--force` replaces it. When `herdr-app` is on `PATH`, setup validates the result with `herdr-app check`.
 
 Setup also adds a `good-vibes` entry to `programs.json` in the app home, keeping every other entry. The entry points at
-the mod's shaka icon with `tint`, so the run terminal and the wall's watch pane carry the good-vibes glyph. A
-`programs.json` that is not valid JSON is left alone with a warning, and the rest of the setup still runs.
-`good-vibes herdr remove` deletes only that entry.
+the mod's shaka icon with `tint`, so the run terminal carries the good-vibes glyph. A `programs.json` that is not valid
+JSON is left alone with a warning, and the rest of the setup still runs. `good-vibes herdr remove` deletes only that
+entry.
 
 With `herdr.app = "on"`, `implement` refreshes a missing or outdated mod without asking. An edited mod is left alone
 with a warning. A mod problem never fails a run.
@@ -255,21 +255,23 @@ Then start the run the same way from either Herdr:
 good-vibes implement rate-limit-api --profile careful
 ```
 
-In the desktop app, the binary first opens the run's **wall**: a Herdr space and tab at the run worktree whose first
-pane runs `good-vibes watch` for the run. The watch pane is the run's live view: phase, task, the check line and any
-failed check's tail, the final gate, and the newest review. It then starts the worker and each reviewer with the wall's
-labels, so each one joins that tab as its own pane. All lanes of a parallel run share one wall; the agent names carry
-`-phase<n>`, which is how you tell lanes apart. Herdr appends a pane on the right at equal width and does not take
-focus, so your cursor stays where it was. `herdr_split` does not apply.
+In the desktop app, the binary first opens the run's **wall**: a Herdr space and tab at the run worktree laid out as a
+steady grid of **slot** panes. The slot count comes from the widest lineup times the widest parallel group, capped at 6
+(and defaulting to 4 when the roster is not known yet), arranged in at most two columns and three rows with slot 0 at
+the top-left. Each slot holds a small placeholder terminal that prints its reserved role and sleeps, keeping the pane
+and tab open across agent replacements. Agents start as plain sub-agents (without `herdr.*` labels) and are shown in
+their role's slot with `herdr-app`. All lanes of a parallel run share one wall; the agent names carry `-phase<n>`, and
+each lane's roles claim free slots. `herdr_split` does not apply.
 
-The watch pane holds the tab open while agents are replaced. A turn that starts a new session stops the old agent, which
-closes its pane, and starts the next one in the same tab. The wall is saved in the run record
-(`.good-vibes/runs/<id>/state.json`), so a resume reuses the live tab instead of opening a second space. When a run
-stops, its agent panes stay in the wall, so you can answer a blocked agent there. Closing the run's tab ends the watch
-pane and the agents and closes the space.
+When a lane finishes or a new lineup drops a role, the runner stops those agents and releases their slots so later roles
+reuse the gaps from the top-left. On a stop (a blocked agent, a failed check, or a cancel) or when the run finishes,
+slots are left as they are so the last frames stay visible. The wall and its slot table are saved in the run record
+(`.good-vibes/runs/<id>/state.json`), so a resume reuses the live tab and re-shows live agents in their slots instead of
+opening a second space. Closing one slot's pane rebuilds it from a live neighbor on the next turn; closing the run's tab
+ends the placeholders and closes the space.
 
-If the wall cannot open, the binary warns once and starts the agents as sub-agents in the run's tab, as before. A
-display failure never stops a run.
+If the wall cannot open, `herdr-app` is missing, or the whole tab is closed, the binary warns once and leaves the agents
+as sub-agents in the run's tab. A display failure never stops a run.
 
 In the multiplexer, the binary creates one pane per role in the run worktree. Agent panes split from the run pane and
 never take focus, so your cursor stays where it was; `herdr_split` picks the direction.
@@ -301,11 +303,11 @@ pane. Expect a few seconds of agent startup per task. A startup dialog in the ne
 dialog.
 
 Before the next fresh turn, the runner warms a spare under the role's alternate name: the same name with `-b` at the
-end, shortened together so both fit the cap, as in `rate-limit-api-worker-phase2-b`. The spare takes its own pane in the
-wall for the length of the verify, review, and checkpoint that follow, so a wall can show two agents for one role
-meantime. It carries `gv.warm=1`, and the panel joins a role only to the live agent without that label, so the spare
-never appears in an agent pill or the alert banner. The turn that adopts it clears the label and stops the old agent; a
-mismatch stops the spare and starts fresh as before. `hc ls` shows the spare with its label until either happens.
+end, shortened together so both fit the cap, as in `rate-limit-api-worker-phase2-b`. The spare runs as a hidden
+sub-agent without taking a wall slot. It carries `gv.warm=1`, and the panel joins a role only to the live agent without
+that label, so the spare never appears in an agent pill or the alert banner. The turn that adopts it clears the label,
+shows the spare in the role's slot, and stops the old agent; a mismatch stops the spare and starts fresh as before.
+`hc ls` shows the spare with its label until either happens.
 
 Herdr reports a new agent idle before its program can take input, so the desktop-app runner does not trust that status.
 It reads the agent's screen until it holds still for 3 seconds (30 seconds at most), then sends the first prompt. After
@@ -343,11 +345,10 @@ does not run these checks.
 
 ### Find the agents
 
-In the desktop app, the run's agents are panes in the run's wall, in the tab the watch pane holds open. They are also in
-that tab's agents list, and the panel names each one by role in its agent pills or rows. `hc ls` lists them with their
-status, and `hc get rate-limit-api-reviewer-1-phase2 --json` shows the terminal, its labels, and its status. The labels
-include the wall's `herdr.space` and `herdr.tab`, so the panes and the tab agree. Use the app to peek at, pin, or zoom
-one.
+In the desktop app, the run's agents are shown in the run's wall slots, where placeholder panes hold the tab open. They
+are also listed as sub-agents of the run terminal, and the panel names each one by role in its agent pills or rows.
+`hc ls` lists them with their status, and `hc get rate-limit-api-reviewer-1-phase2 --json` shows the terminal, its
+labels, and its status. Use the panel's agent pills or the wall panes to peek at, pin, or zoom one.
 
 In the multiplexer, ask Herdr for the agents in the session, then jump to one:
 
@@ -387,33 +388,30 @@ when you accept the risk.
 
 ### Layout and logs
 
-In the desktop app with the panel set up, `implement` uses plain output: a short log of phase, task, verify, and review
-lines, and the line `Agents and checks are in the run's worktree space.` The wall's watch pane already draws the run, so
-the terminal keeps the short log. The start screen still runs, because choosing agents is a decision made before the run
-starts. Force the full dashboard with `--ui dashboard`.
+In the desktop app, `implement` draws the live terminal dashboard by default (`implement.ui = "auto"`), just as it does
+in any other terminal. The start screen still runs first so you can pick agents. Pass `--ui plain` or set
+`implement.ui = "plain"` when you want a short log of phase, task, verify, and review lines instead.
 
 In the multiplexer, panes split in the configured direction. A profile with a worker and three reviewers makes small
 panes; rearrange them as you like, or use `herdr_split = "down"` to stack them instead.
 
-In the desktop app, the wall tiles its panes: the watch pane first, then the agents to its right at equal width. Herdr
-owns the layout, so a replaced agent may land in a different tile; zoom the pane you care about, or use the panel's
-agent pills. The watch pane runs `good-vibes watch` and draws the same run view the panel and `status --json` do. During
-a verify the check line names every configured check, `lint ✓ 2s · test ● 12s · build ○`, and a failed check prints its
-log path and up to eight lines of output. Each running lane and the final gate block get their own check line, so the
-wall shows what broke without leaving the app.
+In the desktop app, the wall lays out its slot panes in a steady grid (up to two columns and three rows), with slot 0
+top-left for the worker. Because each role keeps its slot across replacements and warm-spare adoptions, panes never
+shrink or jump around. Zoom any pane you care about, or use the panel's agent pills.
 
-Multiplexer panes stay open when the run ends so you can read the last turn. Desktop-app agents stay in the wall until
-the run's tab closes; the watch pane uses `watch --hold`, so it keeps the run's last frame after a stop or finish.
-Closing the run's tab ends the panes and, with the last one gone, the space. Each turn's recent output is copied to its
-transcript in `.good-vibes/runs/<id>/`. That is a tail, not a byte-for-byte log; the terminal keeps the full view.
+Multiplexer panes stay open when the run ends so you can read the last turn. Desktop-app slots stay open until the
+run's tab closes, keeping the last frame after a stop or finish and returning to their placeholder once an agent is
+stopped. Closing the run's tab ends the placeholders and, with the last one gone, the space. Each turn's recent output
+is copied to its transcript in `.good-vibes/runs/<id>/`. That is a tail, not a byte-for-byte log; the terminal keeps
+the full view.
 
 ### Worktree spaces
 
 While a run is `running` in the desktop app, its wall is the space at the run worktree, nested under the repo in the
 spaces sidebar. Herdr names an unnamed space after its first terminal's folder, so until the panel renames it the space
 carries the worktree's folder name. Herdr already nests a linked worktree, so the space shows the run's branch, ahead
-and behind counts, and uncommitted changes. Its panes are the watch pane and the run's agents, and its Files and Changes
-panels show the run's diff live, which is the cheapest way to read the run's code without leaving the app.
+and behind counts, and uncommitted changes. Its panes are the run's slot grid, and its Files and Changes panels show the
+run's diff live, which is the cheapest way to read the run's code without leaving the app.
 
 The panel follows the wall instead of opening a space of its own. It records the wall's space as the run's worktree
 space and renames it `gv <slug>` once when Herdr has not already named it, so two copies of the mod never fight over the
@@ -421,8 +419,8 @@ same space. The **Worktree** button in the telemetry strip selects that space, w
 run with no live wall keeps the old behavior and opens a space at the worktree folder. Once good-vibes removes the
 worktree, as `good-vibes commit <slug>` does, the panel closes the space it claimed and leaves a record so it does not
 open again. A lane worktree from a parallel group does not open on its own; use the **Worktree** button on that phase's
-active card. Closing the run's tab ends the watch pane and the agents; the last pane closing closes the tab, and the
-last tab closes the space.
+active card. Closing the run's tab ends the slot panes and the agents; the last pane closing closes the tab, and the last
+tab closes the space.
 
 **Do not use Herdr's own Remove worktree on a live run's space.** That command deletes the worktree the run is using,
 and the run then stops because its worktree is gone. End a run with good-vibes: answer the blocked agent and resume, or

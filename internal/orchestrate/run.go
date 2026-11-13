@@ -20,6 +20,7 @@ import (
 	"github.com/kalverra/good-vibes/internal/herdr"
 	"github.com/kalverra/good-vibes/internal/implement"
 	"github.com/kalverra/good-vibes/internal/pricing"
+	herdrrunner "github.com/kalverra/good-vibes/internal/runner"
 )
 
 // ErrStopped reports a run that stopped and can resume.
@@ -61,10 +62,6 @@ type Options struct {
 	Environ []string
 	// Display overrides the Herdr reporter. Nil builds one from Environ.
 	Display herdr.Display
-	// WatchCommand is the argv that opens the run wall's watch pane in the
-	// Herdr desktop app. The run id and --hold are appended. Empty means no
-	// wall, so tests and headless runs start agents as sub-agents.
-	WatchCommand []string
 	// Prices prices token counts when a harness records no cost of its own.
 	// Nil means tokens only. The run path reads a cache, never the network.
 	Prices *pricing.Catalog
@@ -289,6 +286,7 @@ type runner struct {
 	// wallTried records that this process already tried to open the run wall,
 	// so a phase boundary never opens a second one.
 	wallTried bool
+	wallGrid  *herdrrunner.Grid
 	// eventMu serializes events, reporting, and display calls. Lanes run in
 	// parallel and share one observer and display.
 	eventMu sync.Mutex
@@ -532,8 +530,8 @@ func (r *runner) setup(ctx context.Context, repo *gitx.Repo, resume bool, initia
 	}
 
 	// The wall is opened before any adapter resolves, so the first agent of the
-	// run joins it. A run outside the desktop app leaves it empty.
-	r.ensureWall(ctx)
+	// run has a grid ready. A run outside the desktop app leaves it empty.
+	r.ensureWall(ctx, todo)
 
 	if err := r.applyRunRoles(); err != nil {
 		return err
@@ -863,6 +861,7 @@ func (r *runner) loop(ctx context.Context) error {
 				return r.complete(ctx)
 			}
 			if group, ok := groupStartingAt(todo, next.Number); ok && r.teams() > 1 {
+				l.retire()
 				r.beginPhase(next)
 				if err := r.save(); err != nil {
 					return err

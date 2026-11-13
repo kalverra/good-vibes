@@ -137,9 +137,8 @@ func TestBuildRunWall(t *testing.T) {
 	require.NotNil(t, run)
 	require.NotNil(t, run.Wall)
 	assert.Equal(t, feed.Wall{
-		Space:    "gv-aaaa11112222",
-		Tab:      "gv-aaaa11112222-w",
-		Terminal: "t17",
+		Space: "gv-aaaa11112222",
+		Tab:   "gv-aaaa11112222-w",
 	}, *run.Wall)
 
 	done, err := feed.Build(cfg, root, "done-change")

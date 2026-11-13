@@ -83,6 +83,11 @@ type turnRegistrar interface {
 	registerTurn(name string, ender harness.TurnEnder, session string, since time.Time)
 }
 
+// placeHost is a host that can show a role's live agent in its grid slot.
+type placeHost interface {
+	place(ctx context.Context, terminal, role string) error
+}
+
 // Options configures a Herdr runner for one run.
 type Options struct {
 	// Worktree is the run worktree. Agents start in this directory.
@@ -96,10 +101,10 @@ type Options struct {
 	// Reviewers is how many reviewers the lineup has. One reviewer is named
 	// "reviewer"; more than one are numbered ("reviewer-1", "reviewer-2").
 	Reviewers int
-	// Wall is the run's space and tab. When set, every agent starts in it as a
-	// pane, so a replaced agent lands back in the same wall. Nil keeps the
-	// agents as sub-agents of the run terminal.
-	Wall *Wall
+	// Grid is the run's shared slot table. When set, every non-warm agent is
+	// shown in its role's slot instead of joining the tab with herdr.* labels.
+	// Nil keeps the agents as sub-agents of the run terminal.
+	Grid *Grid
 	// ParentPane is the pane to split. Empty reads HERDR_PANE_ID.
 	ParentPane string
 	// Split is "right" or "down" for new agent panes.
@@ -142,10 +147,11 @@ type Runner struct {
 	warmCtx    context.Context
 	warmCancel context.CancelFunc
 	warmWG     sync.WaitGroup
-	// warmMu guards the spare bookkeeping below.
+	// warmMu guards the spare and hosted-role bookkeeping below.
 	warmMu     sync.Mutex
 	spares     map[string]*warmSpare
 	nextSpare  map[string]string
+	hosted     map[string][2]string
 	stopping   map[string]chan struct{}
 	warmClosed bool
 }
@@ -179,7 +185,11 @@ func New(opts Options) (*Runner, error) {
 		warmCancel: warmCancel,
 		spares:     map[string]*warmSpare{},
 		nextSpare:  map[string]string{},
+		hosted:     map[string][2]string{},
 		stopping:   map[string]chan struct{}{},
+	}
+	if core, ok := h.(*coreHost); ok {
+		core.warn = r.warnOnce
 	}
 	// A crashed process can leave a warm agent behind. Clear this run's before
 	// anything else starts using its names.
@@ -239,6 +249,12 @@ func (r *Runner) WrapWith(inner harness.Adapter, role, _ string) (harness.Adapte
 	base := agentName(r.opts.Change, role, r.opts.Reviewers)
 	alt := spareName(r.opts.Change, role, r.opts.Reviewers)
 	r.initializeSpare(role, alt)
+	r.warmMu.Lock()
+	if r.hosted == nil {
+		r.hosted = map[string][2]string{}
+	}
+	r.hosted[role] = [2]string{base, alt}
+	r.warmMu.Unlock()
 	return &roleAdapter{
 		runner:  r,
 		inner:   inner,
@@ -347,6 +363,7 @@ func (a *roleAdapter) ensure(ctx context.Context, req harness.Request) (agentInf
 		// silently stop recording its usage. The next turn starts a fresh,
 		// pinned agent instead.
 		if a.keep(req) && (req.ResumePending || !a.needsPin()) {
+			a.place(ctx, info.Pane)
 			return info, false, nil
 		}
 		if spare, ok, err := a.takeSpare(ctx, req); err != nil {
@@ -354,6 +371,7 @@ func (a *roleAdapter) ensure(ctx context.Context, req harness.Request) (agentInf
 		} else if ok {
 			old := a.name
 			a.adopt(ctx, spare, req)
+			a.place(ctx, spare.info.Pane)
 			// The spare carries the turn, so the old agent can go in the
 			// background instead of holding up the prompt.
 			a.runner.stopLater(old)
@@ -366,6 +384,7 @@ func (a *roleAdapter) ensure(ctx context.Context, req harness.Request) (agentInf
 		return agentInfo{}, false, err
 	} else if ok {
 		a.adopt(ctx, spare, req)
+		a.place(ctx, spare.info.Pane)
 		return spare.info, true, nil
 	}
 
@@ -412,6 +431,21 @@ func (a *roleAdapter) ensure(ctx context.Context, req harness.Request) (agentInf
 		return agentInfo{}, false, err
 	}
 	return info, true, nil
+}
+
+// place shows a live terminal in the role's grid slot. A failure warns once
+// and leaves the turn to run as a sub-agent.
+func (a *roleAdapter) place(ctx context.Context, terminal string) {
+	if terminal == "" {
+		return
+	}
+	placer, ok := a.runner.host.(placeHost)
+	if !ok {
+		return
+	}
+	if err := placer.place(ctx, terminal, a.role); err != nil {
+		a.runner.warnOnce("place %s (%s): %v", a.role, a.name, err)
+	}
 }
 
 // findAgent returns the role's live agent. A pending turn may belong to an
