@@ -11,9 +11,11 @@ import (
 	"fmt"
 	"io/fs"
 	"maps"
+	"net/url"
 	"os"
 	"path/filepath"
 	"reflect"
+	"regexp"
 	"runtime"
 	"sort"
 	"strconv"
@@ -36,8 +38,64 @@ type Config struct {
 	Quality        QualityConfig            `toml:"quality"`
 	Herdr          HerdrConfig              `toml:"herdr"`
 	Docs           DocsConfig               `toml:"docs"`
+	Tickets        map[string]TicketSystem  `toml:"tickets"`
 	Harness        map[string]HarnessConfig `toml:"harness"`
 	Implement      ImplementConfig          `toml:"implement"`
+}
+
+// TicketSystem configures how good-vibes fetches context for one ticket
+// system. A change links a ticket as "<system>:<key>", and the key is passed
+// to the system's fetch command.
+type TicketSystem struct {
+	// Fetch is an argv template, not a shell string. "{key}" is replaced in
+	// every element with the ticket key. Empty means links work but fetching
+	// fails, which `check` warns about.
+	Fetch []string `toml:"fetch"`
+	// URL is an optional page template for the ticket, shown by `status`.
+	// "{key}" is replaced the same way.
+	URL string `toml:"url"`
+	// Timeout bounds one fetch. Empty means DefaultTicketTimeout.
+	Timeout string `toml:"timeout"`
+	// MaxBytes caps the text stored from one fetch. Zero means
+	// DefaultTicketMaxBytes. The cut is marked in the text.
+	MaxBytes int `toml:"max_bytes"`
+}
+
+// Ticket fetch defaults. The timeout keeps a hung command from stalling a
+// skill, and the byte cap keeps a huge ticket from flooding an agent's context.
+const (
+	DefaultTicketTimeout  = 20 * time.Second
+	DefaultTicketMaxBytes = 20000
+)
+
+// TicketKeyPlaceholder is replaced with the ticket key in a fetch argv and a
+// URL template.
+const TicketKeyPlaceholder = "{key}"
+
+// ticketSystemNamePattern mirrors change.TicketRef's system rule. Config cannot
+// import change, because change loads docs and docs loads config, so the rule
+// is repeated here to catch a table whose name no ticket can ever match.
+var ticketSystemNamePattern = regexp.MustCompile(`^[a-z][a-z0-9_-]*$`)
+
+// TimeoutDuration returns the fetch timeout, falling back to the default for an
+// unset or invalid value. Load validates the value first.
+func (t TicketSystem) TimeoutDuration() time.Duration {
+	if t.Timeout == "" {
+		return DefaultTicketTimeout
+	}
+	parsed, err := time.ParseDuration(t.Timeout)
+	if err != nil || parsed <= 0 {
+		return DefaultTicketTimeout
+	}
+	return parsed
+}
+
+// OutputLimit returns the byte cap for fetched text.
+func (t TicketSystem) OutputLimit() int {
+	if t.MaxBytes <= 0 {
+		return DefaultTicketMaxBytes
+	}
+	return t.MaxBytes
 }
 
 // QualityConfig controls optional model quality data. An empty API key turns
@@ -562,6 +620,7 @@ func Load(opts Options) (Loaded, error) {
 	if cfg.Implement.Final.Verify.MaxFails == 0 {
 		cfg.Implement.Final.Verify.MaxFails = cfg.Implement.Verify.MaxFails
 	}
+	cfg.applyTicketDefaults()
 	if err := cfg.Validate(); err != nil {
 		return Loaded{}, err
 	}
@@ -1056,6 +1115,75 @@ func (c Config) Validate() error {
 	if c.Docs.Nav != "" {
 		if err := validateProjectPath("docs.nav", c.Docs.Nav); err != nil {
 			return err
+		}
+	}
+	return c.validateTickets()
+}
+
+// applyTicketDefaults fills the optional fetch settings. A system with an empty
+// table still loads, so a link can be added before its fetcher exists.
+func (c Config) applyTicketDefaults() {
+	for name, system := range c.Tickets {
+		if system.Timeout == "" {
+			system.Timeout = DefaultTicketTimeout.String()
+		}
+		if system.MaxBytes == 0 {
+			system.MaxBytes = DefaultTicketMaxBytes
+		}
+		c.Tickets[name] = system
+	}
+}
+
+// validateTickets checks every [tickets.<system>] table. A table may be partial:
+// an empty fetch is valid but cannot answer a fetch. The other keys must work
+// as written, because a typo would only surface when a skill runs the command.
+func (c Config) validateTickets() error {
+	names := make([]string, 0, len(c.Tickets))
+	for name := range c.Tickets {
+		names = append(names, name)
+	}
+	sort.Strings(names)
+	for _, name := range names {
+		key := "tickets." + name
+		if !ticketSystemNamePattern.MatchString(name) {
+			return fmt.Errorf(
+				"%s: system name must start with a lowercase letter and use lowercase letters, digits, hyphens, and underscores",
+				key,
+			)
+		}
+		system := c.Tickets[name]
+		hasKey := false
+		for i, arg := range system.Fetch {
+			if strings.TrimSpace(arg) == "" {
+				return fmt.Errorf("%s.fetch[%d] must not be empty", key, i)
+			}
+			if strings.Contains(arg, TicketKeyPlaceholder) {
+				hasKey = true
+			}
+		}
+		if len(system.Fetch) > 0 && !hasKey {
+			return fmt.Errorf("%s.fetch must use %s so the ticket key reaches the command", key, TicketKeyPlaceholder)
+		}
+		if system.URL != "" {
+			if !strings.Contains(system.URL, TicketKeyPlaceholder) {
+				return fmt.Errorf("%s.url must use %s so the link names the ticket", key, TicketKeyPlaceholder)
+			}
+			parsed, err := url.Parse(system.URL)
+			if err != nil || (parsed.Scheme != "http" && parsed.Scheme != "https") {
+				return fmt.Errorf("%s.url %q must be an http or https URL", key, system.URL)
+			}
+		}
+		if system.Timeout != "" {
+			parsed, err := time.ParseDuration(system.Timeout)
+			if err != nil {
+				return fmt.Errorf("%s.timeout %q is not a duration, for example 20s", key, system.Timeout)
+			}
+			if parsed <= 0 {
+				return fmt.Errorf("%s.timeout must be greater than zero", key)
+			}
+		}
+		if system.MaxBytes < 0 {
+			return fmt.Errorf("%s.max_bytes must not be negative", key)
 		}
 	}
 	return nil

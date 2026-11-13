@@ -7,6 +7,7 @@ import (
 	"runtime"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
@@ -185,6 +186,131 @@ command = ["my-agent", "--prompt", "{prompt}"]
 	assert.Equal(t, []string{"my-agent", "--prompt", "{prompt}"}, got.Config.Harness["generic"].Command)
 	assert.Equal(t, config.LayerProject, got.Origins["harness.claude.tiers.top"].Layer)
 	assert.Equal(t, config.LayerProject, got.Origins["harness.generic.command"].Layer)
+}
+
+func TestLoadTicketSystems(t *testing.T) {
+	t.Parallel()
+	dir := t.TempDir()
+	write(t, filepath.Join(dir, config.ProjectFile), `
+[tickets.jira]
+fetch = ["twg", "context", "jira", "workitem", "{key}"]
+url = "https://example.atlassian.net/browse/{key}"
+timeout = "5s"
+max_bytes = 4096
+
+[tickets.linear]
+url = "https://linear.app/example/issue/{key}"
+`)
+
+	got := load(t, config.Options{Dir: dir, UserConfigPath: filepath.Join(dir, "absent.toml")})
+
+	jira := got.Config.Tickets["jira"]
+	assert.Equal(t, []string{"twg", "context", "jira", "workitem", "{key}"}, jira.Fetch)
+	assert.Equal(t, "https://example.atlassian.net/browse/{key}", jira.URL)
+	assert.Equal(t, "5s", jira.Timeout)
+	assert.Equal(t, 4096, jira.MaxBytes)
+	assert.Equal(t, config.LayerProject, got.Origins["tickets.jira.fetch"].Layer)
+
+	linear := got.Config.Tickets["linear"]
+	assert.Empty(t, linear.Fetch, "a link-only system may omit fetch")
+	assert.Equal(t, config.DefaultTicketTimeout.String(), linear.Timeout,
+		"an omitted timeout gets the default")
+	assert.Equal(t, config.DefaultTicketMaxBytes, linear.MaxBytes,
+		"an omitted max_bytes gets the default")
+}
+
+func TestLoadTicketSystemLayers(t *testing.T) {
+	t.Parallel()
+	dir := t.TempDir()
+	user := filepath.Join(dir, "home", "config.toml")
+	write(t, user, `
+[tickets.jira]
+fetch = ["twg", "context", "jira", "workitem", "{key}"]
+timeout = "45s"
+`)
+	write(t, filepath.Join(dir, config.ProjectFile), `
+[tickets.jira]
+max_bytes = 1000
+`)
+
+	got := load(t, config.Options{Dir: dir, UserConfigPath: user})
+
+	jira := got.Config.Tickets["jira"]
+	assert.Equal(t, []string{"twg", "context", "jira", "workitem", "{key}"}, jira.Fetch,
+		"a project table tunes one key without repeating the rest")
+	assert.Equal(t, "45s", jira.Timeout)
+	assert.Equal(t, 1000, jira.MaxBytes)
+	assert.Equal(t, config.LayerUser, got.Origins["tickets.jira.fetch"].Layer)
+	assert.Equal(t, config.LayerProject, got.Origins["tickets.jira.max_bytes"].Layer)
+}
+
+func TestLoadRejectsBadTicketSystems(t *testing.T) {
+	t.Parallel()
+	tests := []struct {
+		name    string
+		content string
+		want    string
+	}{
+		{
+			name:    "empty fetch element",
+			content: "[tickets.jira]\nfetch = [\"twg\", \"\"]\n",
+			want:    "tickets.jira.fetch[1] must not be empty",
+		},
+		{
+			name:    "fetch without key",
+			content: "[tickets.jira]\nfetch = [\"twg\", \"context\"]\n",
+			want:    "tickets.jira.fetch must use {key}",
+		},
+		{
+			name:    "url without key",
+			content: "[tickets.jira]\nurl = \"https://example.atlassian.net/browse\"\n",
+			want:    "tickets.jira.url must use {key}",
+		},
+		{
+			name:    "url scheme",
+			content: "[tickets.jira]\nurl = \"ftp://example.com/{key}\"\n",
+			want:    "must be an http or https URL",
+		},
+		{
+			name:    "bad timeout",
+			content: "[tickets.jira]\ntimeout = \"soon\"\n",
+			want:    "tickets.jira.timeout",
+		},
+		{
+			name:    "zero timeout",
+			content: "[tickets.jira]\ntimeout = \"0s\"\n",
+			want:    "tickets.jira.timeout must be greater than zero",
+		},
+		{
+			name:    "negative max bytes",
+			content: "[tickets.jira]\nmax_bytes = -1\n",
+			want:    "tickets.jira.max_bytes must not be negative",
+		},
+		{
+			name:    "bad system name",
+			content: "[tickets.Jira]\nfetch = [\"twg\", \"{key}\"]\n",
+			want:    "tickets.Jira: system name",
+		},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+			dir := t.TempDir()
+			write(t, filepath.Join(dir, config.ProjectFile), tt.content)
+			_, err := config.Load(config.Options{Dir: dir, UserConfigPath: filepath.Join(dir, "absent.toml")})
+			require.Error(t, err)
+			assert.Contains(t, err.Error(), tt.want)
+		})
+	}
+}
+
+func TestTicketSystemTimeoutFallsBack(t *testing.T) {
+	t.Parallel()
+	assert.Equal(t, config.DefaultTicketTimeout, config.TicketSystem{}.TimeoutDuration())
+	assert.Equal(t, config.DefaultTicketTimeout, config.TicketSystem{Timeout: "not a duration"}.TimeoutDuration())
+	assert.Equal(t, 3*time.Second, config.TicketSystem{Timeout: "3s"}.TimeoutDuration())
+	assert.Equal(t, config.DefaultTicketMaxBytes, config.TicketSystem{}.OutputLimit())
+	assert.Equal(t, 10, config.TicketSystem{MaxBytes: 10}.OutputLimit())
 }
 
 func TestLoadIgnores(t *testing.T) {

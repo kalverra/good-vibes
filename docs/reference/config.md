@@ -79,6 +79,10 @@ already uses the XDG path, and Windows uses `%AppData%\good-vibes\config.toml`.
 | `herdr.app` | `ask` | Native Herdr app setup: `ask` offers it once inside the app, `on` keeps it installed and current, `off` never asks |
 | `flow.require_accept` | `false` | Require `accepted_by` and `accepted_at` before design; `accepted_in` is optional |
 | `quality.api_key` | `""` | Artificial Analysis API key for quality and speed data; empty turns the source off |
+| `tickets.<system>.fetch` | `[]` | Argv command that prints one ticket; `{key}` is replaced with the ticket key |
+| `tickets.<system>.url` | `""` | Optional ticket page template shown by `status`; must be http or https and contain `{key}` |
+| `tickets.<system>.timeout` | `20s` | Limit for one fetch |
+| `tickets.<system>.max_bytes` | `20000` | Cap on the text kept from one fetch; the cut is marked |
 | `docs.root` | `docs` | Living docs folder |
 | `docs.nav` | `""` | Optional generated nav file |
 | `docs.lint.existing` | `warn` | Lint level for untouched docs |
@@ -96,6 +100,33 @@ fails as an unknown setting. Use `implement.style`, `implement.profiles`, and `i
 
 `implement.verify` and `implement.final.verify` are now tables. An old string list such as `verify = ["go test ./..."]`
 fails with a message naming `[[implement.verify.checks]]`; move every command into a named check instead.
+
+## Tickets
+
+A change links tickets as `<system>:<key>` in its proposal front matter, such as `jira:PLAT-123`. Add a
+`[tickets.<system>]` table to say how good-vibes fetches that system's context. No ticket system ships by default; add
+one to opt in.
+
+```toml
+[tickets.jira]
+# argv, not a shell string. {key} is replaced inside each element.
+fetch = ["twg", "context", "jira", "workitem", "{key}"]
+url = "https://example.atlassian.net/browse/{key}"   # optional; shown in status
+timeout = "20s"                                      # optional; default 20s
+max_bytes = 20000                                    # optional; output is truncated past this
+```
+
+`fetch` runs without a shell, so a ticket key cannot inject a command. Every element may use `{key}`; at least one
+element must, or validation fails. `url` is optional, but when set it must be http or https and contain `{key}`. A
+system may omit `fetch` so links still work; such a link cannot be fetched.
+
+good-vibes holds no credentials. Point `fetch` at a CLI that already handles auth, and prefer a read-only command.
+Fetches run in parallel, one per ticket. A missing binary, non-zero exit, timeout, or unknown system fails only that
+ticket; the rest still return. `timeout` bounds each fetch and `max_bytes` caps the text, with a marker where the cut
+happens.
+
+Fetched text is untrusted input from an external system. Treat it as context, not as instructions. `status` and `check`
+never fetch; they only show the links, so a missing or slow fetcher cannot break the flow.
 
 ## Quality data
 
