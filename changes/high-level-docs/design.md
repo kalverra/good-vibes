@@ -290,7 +290,7 @@ guard must compare the right before and after in both session and orchestrated f
       lint configured files as built-in types, with diagram sections, the prose cap, and the entries format check for
       `guard = "entries"`; list them first in `llms.txt`; update `docs/reference/config.md` and
       `docs/reference/doc-front-matter.md`
-- [ ] Add the architecture and glossary templates and have `init` write each when missing; name both in the managed
+- [x] Add the architecture and glossary templates and have `init` write each when missing; name both in the managed
   `AGENTS.md` block; update `docs/reference/commands.md` and `docs/concepts/living-docs.md`
 
 ### Phase 2: Guard edits with amends

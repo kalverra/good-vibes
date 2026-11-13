@@ -13,6 +13,7 @@ import (
 	"github.com/spf13/cobra"
 
 	"github.com/kalverra/good-vibes/internal/config"
+	"github.com/kalverra/good-vibes/internal/docs"
 	"github.com/kalverra/good-vibes/internal/fsx"
 	"github.com/kalverra/good-vibes/internal/templates"
 )
@@ -43,9 +44,9 @@ func (c *command) initCmd() *cobra.Command {
 	cmd := &cobra.Command{
 		Use:   "init",
 		Short: "Set up good-vibes in a repository",
-		Long: "Writes good-vibes.toml, AGENTS.md, the agent skills, and the changes and docs\n" +
-			"folders. Existing files are skipped unless --force is set. AGENTS.md is never\n" +
-			"overwritten: init only refreshes its managed block.",
+		Long: "Writes good-vibes.toml, AGENTS.md, the agent skills, the high-level docs, and\n" +
+			"the changes and docs folders. Existing files are skipped unless --force is set.\n" +
+			"AGENTS.md is never overwritten: init only refreshes its managed block.",
 		Example: `good-vibes init
 good-vibes init --harness claude --site mkdocs
 good-vibes init --force`,
@@ -88,6 +89,9 @@ func (c *command) runInit(harnesses []string, site string, force bool) error {
 	if err := w.writeFile(filepath.Join(dir, "rumdl.toml"), templates.TemplateRumdl); err != nil {
 		return err
 	}
+	if err := w.writeHighLevelDocs(cfg, c.app.Now().Format(docs.DateLayout)); err != nil {
+		return err
+	}
 	if err := w.ensureAgents(); err != nil {
 		return err
 	}
@@ -118,6 +122,38 @@ func (c *command) runInit(harnesses []string, site string, force bool) error {
 	}
 
 	writef(w.out, "\ngood-vibes is set up. Next: good-vibes propose <slug>\n")
+	return nil
+}
+
+// writeHighLevelDocs writes each configured high-level doc that has a path and
+// a template. A missing file is created; an existing one is kept unless force
+// is set, like every other init file.
+func (w *initWriter) writeHighLevelDocs(cfg config.Config, date string) error {
+	for _, name := range cfg.Docs.HighLevelNames() {
+		doc := cfg.Docs.HighLevel[name]
+		if doc.Path == "" || doc.Template == "" {
+			continue
+		}
+		path := filepath.Join(w.dir, filepath.FromSlash(doc.Path))
+		if _, err := os.Lstat(path); err == nil && !w.force {
+			writef(w.out, "skipped  %s (exists)\n", relative(w.dir, path))
+			continue
+		} else if err != nil && !errors.Is(err, fs.ErrNotExist) {
+			return fmt.Errorf("check %s: %w", path, err)
+		}
+		content, err := templates.Render(doc.Template, templates.Data{
+			ID:    name,
+			Title: titleFromSlug(name),
+			Type:  name,
+			Date:  date,
+		})
+		if err != nil {
+			return fmt.Errorf("render docs.high_level.%s template: %w", name, err)
+		}
+		if err := w.writeFileBytes(path, content); err != nil {
+			return err
+		}
+	}
 	return nil
 }
 

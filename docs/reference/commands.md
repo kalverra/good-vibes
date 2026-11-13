@@ -19,7 +19,7 @@ full text. `good-vibes --version` prints the build version, which the release st
 
 | Command | What it does |
 |---|---|
-| `good-vibes init [--harness claude] [--site mkdocs\|starlight] [--force]` | Writes `good-vibes.toml`, `AGENTS.md`, the skills, the `changes/` and `docs/` folders, and an optional docs site starter; only the managed `AGENTS.md` block is refreshed |
+| `good-vibes init [--harness claude] [--site mkdocs\|starlight] [--force]` | Writes `good-vibes.toml`, `AGENTS.md`, the skills, the `changes/` and `docs/` folders, the configured high-level docs, and an optional docs site starter; only the managed `AGENTS.md` block is refreshed |
 | `good-vibes skills install [--harness <names>] [--dir <path>] [--force]` | Writes a user-level stub skill for every step into the selected harness folders |
 | `good-vibes skills remove [--harness <names>] [--dir <path>]` | Deletes the stubs `install` wrote and leaves foreign files alone |
 | `good-vibes config show [--origin]` | Prints the merged config, or where each value came from |
@@ -35,6 +35,11 @@ doc types. See [publish the docs site](../guides/docs-site.md).
 `<!-- good-vibes:begin -->` and `<!-- good-vibes:end -->` and replaces only that block on later runs. A file without the
 markers gets the block appended, so hand-written instructions survive. A file created by an older `init` is wrapped in
 place instead of gaining a duplicate copy.
+
+`init` also writes each configured high-level doc whose file is missing, using its `template`. The defaults are
+`ARCHITECTURE.md` and `GLOSSARY.md`. An existing copy is skipped unless `--force` is set, like any other init file. Set
+`docs.high_level.<name>.path = ""` to turn one off; a missing file is not a lint finding. See
+[configuration](config.md#high-level-docs).
 
 `skills install` writes a `good-vibes-<step>/SKILL.md` stub for every step into a harness's user-level skills folder, so
 agents can find the flow in repos that never ran `init`. With no `--harness`, it installs for every harness whose user

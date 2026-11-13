@@ -26,6 +26,9 @@ in `.agents/skills/`:{{end}}
 - Only the implement flow and the binary tick checkboxes in `design.md`.
 - Leave `design.md` alone while a `good-vibes implement` run is active. The worktree's copy is the truth.
 - `docs/` describes the system as it is now. A change rewrites the docs it invalidates and leaves history to the ADR.
+- `ARCHITECTURE.md` and `GLOSSARY.md` are high-level docs: read them before a change. A change that alters a module's
+  responsibility, an invariant, or a cross-cutting concern amends `architecture`; one that redefines or removes a term
+  amends `glossary`. Add a glossary term when you coin it.
 - Every doc has YAML front matter. Run `good-vibes docs lint` after writing, and `good-vibes docs index` after adding or
   renaming a doc.
 - Use `good-vibes` commands for status and ADR files. Run `good-vibes --help` for the command list.

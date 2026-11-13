@@ -5,7 +5,7 @@ type: concept
 summary: docs/ describes the system as it is now and is updated by every change.
 tags: [docs, flow]
 sources: ["internal/docs/*.go"]
-last_verified: 2026-11-02
+last_verified: 2026-11-13
 ---
 
 # Living docs
@@ -26,6 +26,20 @@ The default split follows [Diátaxis](https://diataxis.fr):
 Doc types are configuration. A project can rename a folder, add a type, and require sections per type. See
 [the config reference](../reference/config.md).
 
+## High-level docs
+
+Two single files sit outside `docs/`: `ARCHITECTURE.md` shows the system as diagrams, and `GLOSSARY.md` fixes the words
+the code and docs use. Both are configured under `[docs.high_level.<name>]`, and `good-vibes init` writes each one from
+its template when the file is missing. A project can rename one, add another, or turn one off without changing lint.
+
+The architecture doc has four sections: Overview, Code map, Invariants, and Cross-cutting concerns. Each one leads with
+a Mermaid diagram, and prose only adds what the diagram cannot carry. Lint requires a diagram in every section and caps
+the prose lines per section, so the doc stays a map instead of an essay.
+
+The glossary holds one `##` heading per term. The body is the definition, then an optional `_Avoid:_` line. Adding a
+term is free; redefining or removing one needs a change that amends the glossary. Lint checks that terms are unique
+ignoring case and that each has a definition.
+
 ## Front matter
 
 Every doc starts with YAML front matter: an id, a title, a type, a one-sentence summary, and the date someone last
@@ -34,9 +48,9 @@ checked it against the code. The full field list is in
 
 ## The map
 
-`good-vibes docs index` writes `docs/llms.txt`, a flat map of titles, paths, and summaries grouped by type. Agents read
-it before searching. `good-vibes check` warns when the file no longer matches the tree, so the map cannot silently
-drift.
+`good-vibes docs index` writes `docs/llms.txt`, a flat map of titles, paths, and summaries grouped by type, with the
+high-level docs first under `## High-level`. Agents read it before searching. `good-vibes check` warns when the file no
+longer matches the tree, so the map cannot silently drift.
 
 ## Staleness
 

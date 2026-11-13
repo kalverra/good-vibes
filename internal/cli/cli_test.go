@@ -143,9 +143,19 @@ func TestInitCreatesProject(t *testing.T) {
 	assert.Contains(t, string(agents), "# Agents\n\n<!-- good-vibes:begin -->")
 	assert.Contains(t, string(agents), "## good-vibes")
 	assert.Contains(t, string(agents), "### The Flow")
+	assert.Contains(t, string(agents), "`ARCHITECTURE.md` and `GLOSSARY.md`")
 	assert.FileExists(t, h.path(".agents/skills/docs/SKILL.md"))
 	assert.NoDirExists(t, h.path("changes/archive"))
 	assert.FileExists(t, h.path("docs/runbooks/.gitkeep"))
+
+	architecture, err := os.ReadFile(h.path("ARCHITECTURE.md"))
+	require.NoError(t, err)
+	assert.Contains(t, string(architecture), "type: architecture")
+	assert.Contains(t, string(architecture), "## Overview")
+	glossary, err := os.ReadFile(h.path("GLOSSARY.md"))
+	require.NoError(t, err)
+	assert.Contains(t, string(glossary), "type: glossary")
+	assert.Contains(t, h.mustRun("docs", "lint", "--all"), "ok")
 
 	ignore, err := os.ReadFile(h.path(".gitignore"))
 	require.NoError(t, err)
@@ -165,7 +175,42 @@ func TestInitSecondRunSkips(t *testing.T) {
 
 	out := h.mustRun("init")
 	assert.Contains(t, out, "skipped  good-vibes.toml (exists)")
+	assert.Contains(t, out, "skipped  ARCHITECTURE.md (exists)")
+	assert.Contains(t, out, "skipped  GLOSSARY.md (exists)")
 	assert.Contains(t, out, "unchanged AGENTS.md")
+}
+
+func TestInitKeepsEditedHighLevelDocs(t *testing.T) {
+	t.Parallel()
+	h := newHarness(t)
+	h.mustRun("init")
+	require.NoError(t, fsx.WriteFile(h.path("GLOSSARY.md"), []byte("hand edited\n")))
+
+	out := h.mustRun("init")
+
+	assert.Contains(t, out, "skipped  GLOSSARY.md (exists)")
+	content, err := os.ReadFile(h.path("GLOSSARY.md"))
+	require.NoError(t, err)
+	assert.Equal(t, "hand edited\n", string(content))
+}
+
+func TestInitWritesConfiguredHighLevelDocs(t *testing.T) {
+	t.Parallel()
+	h := newHarness(t)
+	require.NoError(t, fsx.WriteFile(h.path("good-vibes.toml"), []byte(`
+[docs.high_level.architecture]
+path = "DESIGN.md"
+
+[docs.high_level.glossary]
+path = ""
+`)))
+
+	out := h.mustRun("init")
+
+	assert.Contains(t, out, "created  DESIGN.md")
+	assert.FileExists(t, h.path("DESIGN.md"))
+	assert.NoFileExists(t, h.path("ARCHITECTURE.md"))
+	assert.NoFileExists(t, h.path("GLOSSARY.md"))
 }
 
 func TestInitKeepsGitignore(t *testing.T) {
