@@ -206,7 +206,7 @@ Effort: medium (the change coordinates catalog-backed display with run, phase, f
 - [x] Add the run/phase/final assignment scope, an initially focused All phases worker-and-reviewer editor, and bulk agent
   updates that preserve cadence and replan inherited final agents. Test the common setup, optional per-phase edits,
   explicit final overrides, reviewer management, focus, and narrow layouts.
-- [ ] Preserve mixed by-effort and resumed lineups until a person confirms a run-wide edit, keep current-phase result roles
+- [x] Preserve mixed by-effort and resumed lineups until a person confirms a run-wide edit, keep current-phase result roles
   and resume-plan metadata correct, and leave single-phase and boundary pickers unchanged. Cover style changes, discovery
   refresh, cancellation, unchanged submission, and validation with integration-level picker tests.
 - [ ] Docs: document run-wide agent selection as the default, individual phases and the final gate as exceptions, and the

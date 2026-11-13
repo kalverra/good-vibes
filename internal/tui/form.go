@@ -99,16 +99,21 @@ type roleForm struct {
 	resultRoster []orchestrate.PhaseLineup
 
 	// scope is the active assignment. runRoles is the run-edit buffer shown in
-	// run scope; it is a projection, never a second saved roster.
-	scope    assignmentScope
-	runRoles orchestrate.Roles
+	// run scope; it is a projection, never a second saved roster. The mixed
+	// flags mark a run buffer whose saved phases do not share one value; they
+	// are display state and never unify the roster.
+	scope             assignmentScope
+	runRoles          orchestrate.Roles
+	runWorkerMixed    bool
+	runReviewersMixed bool
 
 	// final is the final gate row when the gate is on. finalRoles is its
 	// editable lineup; roles stays the current phase's lineup.
-	final             *orchestrate.FinalLineup
-	finalRoles        orchestrate.Roles
-	finalWorkerEdited bool
-	resultFinal       *orchestrate.FinalLineup
+	final              *orchestrate.FinalLineup
+	finalRoles         orchestrate.Roles
+	finalWorkerEdited  bool
+	finalWorkerFromRun bool
+	resultFinal        *orchestrate.FinalLineup
 
 	width, height int
 	finished      bool
@@ -209,6 +214,7 @@ func (f *roleForm) cycleFocus(delta int) {
 // selected style and roster on a new run. A single session has no final gate.
 func (f *roleForm) initFinal() {
 	f.finalWorkerEdited = false
+	f.finalWorkerFromRun = false
 	f.final = nil
 	f.finalRoles = orchestrate.Roles{}
 	if len(f.opts.styles) == 0 || f.single() {
@@ -217,8 +223,42 @@ func (f *roleForm) initFinal() {
 	if f.opts.resume != nil && f.opts.final != nil {
 		final := f.opts.final.Clone()
 		f.final = &final
+		f.finalWorkerFromRun = f.finalWorkerMatchesLast(final.Worker)
 	}
 	f.recomputeFinal()
+}
+
+// finalWorkerMatchesLast reports whether a final lineup's worker is the one an
+// inherited gate would carry. A resume has no separate flag for an edited
+// final worker, so a matching worker is the only evidence that it still
+// follows the run.
+func (f *roleForm) finalWorkerMatchesLast(worker orchestrate.Role) bool {
+	if worker.IsZero() {
+		return false
+	}
+	last, ok := f.lastApplicableLineup()
+	return ok && last.Worker == worker
+}
+
+// lastApplicableLineup is the lineup a resume inherits its final worker from:
+// the last phase with tasks, or the last saved phase.
+func (f *roleForm) lastApplicableLineup() (orchestrate.PhaseLineup, bool) {
+	if f.planning {
+		var last change.Phase
+		found := false
+		for _, phase := range f.phases {
+			if len(phase.Tasks) > 0 {
+				last = phase
+				found = true
+			}
+		}
+		if found {
+			if lineup, ok := orchestrate.FindLineup(f.roster, last.Number); ok {
+				return lineup, true
+			}
+		}
+	}
+	return orchestrate.LastLineup(f.activeRoster())
 }
 
 // initScope picks the assignment the screen opens on. A multi-phase plan opens
@@ -254,7 +294,10 @@ func (f *roleForm) normalizeScope() {
 	}
 	if f.scope == scopeRun {
 		f.loadRun()
+		return
 	}
+	f.runWorkerMixed = false
+	f.runReviewersMixed = false
 }
 
 // currentMaxRounds is the round budget the current lineup carries.
@@ -275,9 +318,12 @@ func (f *roleForm) currentMaxRounds() int {
 func (f *roleForm) loadRun() {
 	maxRounds := f.currentMaxRounds()
 	roles := f.roles
-	if f.planning && len(f.phases) > 0 {
-		if lineup, ok := orchestrate.FindLineup(f.roster, f.phases[0].Number); ok {
-			roles = lineup.Roles(maxRounds)
+	if f.planning {
+		for _, phase := range f.phases {
+			if lineup, ok := orchestrate.FindLineup(f.roster, phase.Number); ok {
+				roles = lineup.Roles(maxRounds)
+				break
+			}
 		}
 	}
 	roles.Reviewers = append([]orchestrate.Role(nil), roles.Reviewers...)
@@ -286,6 +332,43 @@ func (f *roleForm) loadRun() {
 	}
 	roles.MaxRounds = maxRounds
 	f.runRoles = roles
+	f.refreshRunMixed()
+}
+
+// refreshRunMixed marks a run buffer whose phases do not share one worker or
+// reviewer list. It reads the saved roster and never writes it.
+func (f *roleForm) refreshRunMixed() {
+	f.runWorkerMixed, f.runReviewersMixed = false, false
+	if !f.planning || len(f.phases) < 2 {
+		return
+	}
+	base, found := f.firstRunLineup()
+	if !found {
+		return
+	}
+	for _, phase := range f.phases {
+		lineup, ok := orchestrate.FindLineup(f.roster, phase.Number)
+		if !ok {
+			continue
+		}
+		if lineup.Worker != base.Worker {
+			f.runWorkerMixed = true
+		}
+		if !slices.Equal(lineup.Reviewers, base.Reviewers) {
+			f.runReviewersMixed = true
+		}
+	}
+}
+
+// firstRunLineup is the first saved phase lineup, the baseline a run-scope
+// editor starts from.
+func (f *roleForm) firstRunLineup() (orchestrate.PhaseLineup, bool) {
+	for _, phase := range f.phases {
+		if lineup, ok := orchestrate.FindLineup(f.roster, phase.Number); ok {
+			return lineup, true
+		}
+	}
+	return orchestrate.PhaseLineup{}, false
 }
 
 // defaultCadence is the selected style's default review cadence.
@@ -343,8 +426,23 @@ func (f *roleForm) planFinal() (*orchestrate.FinalLineup, error) {
 // the whole change. A person's edits win: a chosen worker stays, and reviewers
 // they set stay even when the plan changes.
 func (f *roleForm) recomputeFinal() {
-	if f.opts.resume != nil || f.single() {
+	f.recomputeFinalAfterEdit(false)
+}
+
+// recomputeFinalAfterRunEdit replans the gate after a confirmed run-wide
+// edit. A resumed run has no style planner, so its inherited lineup is updated
+// from the roster instead.
+func (f *roleForm) recomputeFinalAfterRunEdit() {
+	f.recomputeFinalAfterEdit(true)
+}
+
+func (f *roleForm) recomputeFinalAfterEdit(runEdit bool) {
+	if f.single() {
 		f.syncFinalRoles()
+		return
+	}
+	if f.opts.resume != nil {
+		f.recomputeResumeFinal(runEdit)
 		return
 	}
 	planned, err := f.planFinal()
@@ -370,6 +468,27 @@ func (f *roleForm) recomputeFinal() {
 		}
 	}
 	f.final = &final
+	f.syncFinalRoles()
+}
+
+// recomputeResumeFinal keeps a resumed gate exactly as saved until a run-wide
+// edit. Then an inherited reviewer list and worker follow the roster, while an
+// explicitly edited or configured lineup stays independent.
+func (f *roleForm) recomputeResumeFinal(runEdit bool) {
+	if runEdit && f.final != nil {
+		final := f.final.Clone()
+		if last, ok := f.lastApplicableLineup(); ok {
+			lastRoles := last.Roles(f.currentMaxRounds())
+			if final.ReviewersFrom != orchestrate.FinalReviewersFromFinal {
+				final.Reviewers = append([]orchestrate.Role(nil), lastRoles.Reviewers...)
+				final.ReviewersFrom = orchestrate.FinalReviewersFromRun
+			}
+			if f.finalWorkerFromRun && !f.finalWorkerEdited {
+				final.Worker = lastRoles.Worker
+			}
+		}
+		f.final = &final
+	}
 	f.syncFinalRoles()
 }
 
@@ -783,7 +902,8 @@ func (f *roleForm) applyRunEdit() {
 		lineup.Profile = ""
 		f.roster = orchestrate.SetLineup(f.roster, lineup)
 	}
-	f.recomputeFinal()
+	f.recomputeFinalAfterRunEdit()
+	f.refreshRunMixed()
 	f.loadPhase()
 }
 
@@ -919,10 +1039,12 @@ func (f *roleForm) changeStyle(delta int) {
 	f.teams = f.opts.styles[f.style].Teams
 	f.normalizeTeams()
 	f.finalWorkerEdited = false
+	f.finalWorkerFromRun = false
 	f.final = nil
 	if f.opts.resume != nil && f.opts.final != nil {
 		final := f.opts.final.Clone()
 		f.final = &final
+		f.finalWorkerFromRun = f.finalWorkerMatchesLast(final.Worker)
 	}
 	if f.opts.resume == nil {
 		f.planning = f.canPlan()
@@ -1212,6 +1334,10 @@ func (f *roleForm) editRole(index int) {
 		role = roles.Reviewers[index-1]
 	}
 	f.editor = newRoleEditor(f.opts.catalog, role, index, f.width)
+	if f.scope == scopeRun && (f.runWorkerMixed || f.runReviewersMixed) {
+		f.editor.warning = "This run uses different agents by phase. " +
+			"Confirming applies this worker and reviewer list to every phase."
+	}
 }
 
 // setRole writes an edited role back to its slot.
@@ -1222,6 +1348,7 @@ func (f *roleForm) setRole(index int, role orchestrate.Role) {
 		if f.scope == scopeFinal {
 			// A person's final worker choice outranks the last phase's worker.
 			f.finalWorkerEdited = true
+			f.finalWorkerFromRun = false
 		}
 	} else if index-1 < len(roles.Reviewers) {
 		roles.Reviewers[index-1] = role
@@ -1395,6 +1522,13 @@ func (f *roleForm) renderAgentConfig(b *strings.Builder, width int) {
 			width,
 		)))
 		b.WriteString("\n\n")
+		if f.runWorkerMixed || f.runReviewersMixed {
+			b.WriteString(warnStyle.Render(fit(
+				"Mixed across phases · confirming an edit applies this run lineup to every phase.",
+				width,
+			)))
+			b.WriteString("\n\n")
+		}
 	}
 	roles := f.editingRoles()
 	workerLabel := "Worker"
@@ -1403,7 +1537,7 @@ func (f *roleForm) renderAgentConfig(b *strings.Builder, width int) {
 	}
 	b.WriteString(labelStyle.Render(workerLabel))
 	b.WriteByte('\n')
-	f.renderAgentCard(b, width, 0, roles.Worker)
+	f.renderAgentCard(b, width, 0, roles.Worker, f.scope == scopeRun && f.runWorkerMixed)
 
 	if !f.single() {
 		b.WriteString("\n")
@@ -1417,7 +1551,11 @@ func (f *roleForm) renderAgentConfig(b *strings.Builder, width int) {
 		if f.opts.gate {
 			label = "Final reviewers"
 		}
-		b.WriteString(labelStyle.Render(fmt.Sprintf("%s (%d)", label, len(roles.Reviewers))))
+		reviewerLabel := fmt.Sprintf("%s (%d)", label, len(roles.Reviewers))
+		if f.scope == scopeRun && f.runReviewersMixed {
+			reviewerLabel += warnStyle.Render(" · mixed across phases")
+		}
+		b.WriteString(labelStyle.Render(reviewerLabel))
 		b.WriteByte('\n')
 		if len(roles.Reviewers) == 0 {
 			none, style := "  none · verify still runs", subtleStyle
@@ -1428,7 +1566,10 @@ func (f *roleForm) renderAgentConfig(b *strings.Builder, width int) {
 			b.WriteByte('\n')
 		}
 		for i, reviewer := range roles.Reviewers {
-			f.renderAgentCard(b, width, i+1, reviewer)
+			f.renderAgentCard(
+				b, width, i+1, reviewer,
+				f.scope == scopeRun && f.runReviewersMixed,
+			)
 		}
 		f.renderAgentRow(b, width, f.addIndex(), "+ Add reviewer")
 	}
@@ -1461,9 +1602,19 @@ func (f *roleForm) hiddenReviewerLine() string {
 }
 
 // renderAgentCard draws one role as a primary identity line and a muted
-// telemetry line.
-func (f *roleForm) renderAgentCard(b *strings.Builder, width, index int, role orchestrate.Role) {
+// telemetry line. A mixed run card names the state instead of presenting one
+// phase's value as the saved lineup.
+func (f *roleForm) renderAgentCard(
+	b *strings.Builder,
+	width, index int,
+	role orchestrate.Role,
+	mixed bool,
+) {
 	identity, detail := f.roleLines(role)
+	if mixed {
+		identity = warnStyle.Render("mixed across phases") +
+			subtleStyle.Render(" · ") + identity
+	}
 	f.renderAgentRow(b, width, index, identity)
 	if detail != "" {
 		b.WriteString(subtleStyle.Render(fit("    "+detail, width)))
@@ -1942,15 +2093,27 @@ func (f *roleForm) renderRunRow(b *strings.Builder, width int) {
 // runPills names the run-wide agents without claiming one phase's review
 // timing, because run scope changes agents, not cadence.
 func (f *roleForm) runPills() string {
-	if f.runRoles.Worker.Harness == "" {
+	worker := ""
+	switch {
+	case f.runWorkerMixed:
+		worker = labelStyle.Render("build") + " " + warnStyle.Render("mixed across phases")
+	case f.runRoles.Worker.Harness != "":
+		worker = f.lineupPills(
+			orchestrate.PhaseLineup{Worker: f.runRoles.Worker}, "build", "", subtleStyle,
+		)
+	default:
 		return ""
 	}
-	worker := f.lineupPills(orchestrate.PhaseLineup{Worker: f.runRoles.Worker}, "build", "", subtleStyle)
-	if len(f.runRoles.Reviewers) == 0 {
-		return worker + subtleStyle.Render(" · ") + subtleStyle.Render("no reviewers")
+	separator := subtleStyle.Render(" · ")
+	switch {
+	case f.runReviewersMixed:
+		return worker + separator + warnStyle.Render("review mixed across phases")
+	case len(f.runRoles.Reviewers) == 0:
+		return worker + separator + subtleStyle.Render("no reviewers")
+	default:
+		return worker + separator +
+			subtleStyle.Render("review "+f.rolePills(f.runRoles.Reviewers))
 	}
-	return worker + subtleStyle.Render(" · ") +
-		subtleStyle.Render("review "+f.rolePills(f.runRoles.Reviewers))
 }
 
 // renderPhases lists every phase the run will cover in scannable three-line
@@ -2367,6 +2530,8 @@ type roleEditor struct {
 	height    int
 	done      bool
 	canceled  bool
+	// warning explains a mixed run lineup before a person confirms an edit.
+	warning string
 }
 
 // newRoleEditor opens the editor on a role.
@@ -2701,6 +2866,10 @@ func (e *roleEditor) View(width int) string {
 	b.WriteByte('\n')
 	b.WriteString(subtleStyle.Render("Tab switches columns · enter chooses · esc back"))
 	b.WriteString("\n\n")
+	if e.warning != "" {
+		b.WriteString(warnStyle.Render(fit(e.warning, width)))
+		b.WriteString("\n\n")
+	}
 
 	harnessLines := make([]string, 0, len(e.harnesses))
 	start, end := windowRange(len(e.harnesses), e.harness, e.harnessRows())

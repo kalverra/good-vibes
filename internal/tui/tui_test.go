@@ -6233,3 +6233,417 @@ func TestRoleFormOnePhaseRosterHasNoAllRow(t *testing.T) {
 	require.Equal(t, focusAgents, form.focus)
 	assert.NotContains(t, plain(form.View(100)), "All phases")
 }
+
+// mixedRoster is a by-effort or resumed lineup whose phases use different
+// agents and cadences, so run scope has something it must not unify.
+func mixedRoster() []orchestrate.PhaseLineup {
+	return []orchestrate.PhaseLineup{
+		{
+			Phase:     1,
+			PhaseName: "Phase 1: Storage",
+			Worker:    orchestrate.Role{Harness: "claude", Tier: "mid"},
+			Reviewers: []orchestrate.Role{{Harness: "claude", Tier: "top"}},
+			Cadence:   config.CadencePhase,
+			Profile:   "quick",
+		},
+		{
+			Phase:     2,
+			PhaseName: "Phase 2: API",
+			Worker:    orchestrate.Role{Harness: "opencode", Tier: "mid"},
+			Reviewers: []orchestrate.Role{{Harness: "opencode", Tier: "mid"}},
+			Cadence:   config.CadenceChange,
+			Profile:   "careful",
+		},
+	}
+}
+
+// mixedRunScopeForm is a two-phase start screen over a mixed by-effort roster.
+func mixedRunScopeForm(t *testing.T) *roleForm {
+	t.Helper()
+	roster := mixedRoster()
+	roles := roster[0].Roles(3)
+	styles := planStyles()
+	styles[1].Final = nil
+	styles[1].FinalPlan = lastPhaseFinalPlan(roles)
+	return newRoleForm(formOptions{
+		catalog: testCatalog(),
+		initial: roles,
+		change:  "rate-limit-api",
+		mode:    "careful",
+		style:   StyleOrchestrated,
+		styles:  styles,
+		brief:   rosterBrief(),
+		roster:  roster,
+	})
+}
+
+// inheritedMixedFinal is the gate a resume plans from the mixed roster: the
+// last phase's worker and reviewers, marked as falling back to the run.
+func inheritedMixedFinal(roster []orchestrate.PhaseLineup) *orchestrate.FinalLineup {
+	last := roster[len(roster)-1]
+	return &orchestrate.FinalLineup{
+		Worker:        last.Worker,
+		Reviewers:     append([]orchestrate.Role(nil), last.Reviewers...),
+		MaxRounds:     3,
+		ReviewersFrom: orchestrate.FinalReviewersFromRun,
+	}
+}
+
+// resumedMixedForm is a resume plan over the mixed roster with phase 1 next.
+func resumedMixedForm(t *testing.T, final *orchestrate.FinalLineup, teams int) *roleForm {
+	t.Helper()
+	return resumedMixedFormAt(t, final, teams, 1)
+}
+
+// resumedMixedFormAt is a resume plan over the mixed roster with the given
+// phase about to run.
+func resumedMixedFormAt(
+	t *testing.T,
+	final *orchestrate.FinalLineup,
+	teams, nextPhase int,
+) *roleForm {
+	t.Helper()
+	roster := mixedRoster()
+	phases := rosterPhases()
+	brief := rosterBrief()
+	brief.Phase = phases[nextPhase-1]
+	brief.Next = brief.Phase.Tasks[0]
+	plan := &orchestrate.ResumePlan{
+		RunID:       "run-1",
+		Roles:       roster[nextPhase-1].Roles(3),
+		Roster:      roster,
+		Final:       final,
+		FinalVerify: config.VerifyConfig{Checks: []config.CheckConfig{{Name: "test", Run: "go test ./..."}}},
+		Teams:       teams,
+	}
+	return newRoleForm(formOptions{
+		catalog: testCatalog(),
+		change:  "rate-limit-api",
+		mode:    "careful",
+		style:   StyleOrchestrated,
+		styles: []StyleChoice{{
+			Name:    StyleOrchestrated,
+			Label:   "careful",
+			Profile: "careful",
+			Roles:   plan.Roles,
+		}},
+		brief:  brief,
+		resume: &ResumeInfo{ID: "run-1"},
+		plan:   plan,
+	})
+}
+
+func TestRoleFormMixedRunScopePreservesSavedLineup(t *testing.T) {
+	t.Parallel()
+	form := mixedRunScopeForm(t)
+	require.Equal(t, scopeRun, form.scope)
+	require.True(t, form.runWorkerMixed)
+	require.True(t, form.runReviewersMixed)
+
+	before := orchestrate.CloneLineups(form.roster)
+	require.NotNil(t, form.final)
+	finalBefore := form.final.Clone()
+
+	view := plain(form.View(120))
+	assert.Contains(t, view, "mixed across phases")
+	assert.Contains(t, view, "Mixed across phases · confirming an edit applies this run lineup")
+	runLine := dashboardLine(view, "build mixed")
+	require.NotEmpty(t, runLine)
+	assert.Contains(t, runLine, "mixed across phases",
+		"the run row never presents one phase as the unified lineup")
+
+	// Moving between scopes and back leaves the saved phases alone.
+	form.changePhase(1)
+	require.Equal(t, scopePhase, form.scope)
+	form.changePhase(1)
+	require.Equal(t, 1, form.phase)
+	form.changePhase(-1)
+	form.changePhase(-1)
+	require.Equal(t, scopeRun, form.scope)
+	assert.Equal(t, before, form.roster)
+	assert.Equal(t, finalBefore, *form.final)
+	assert.True(t, form.runWorkerMixed)
+	assert.True(t, form.runReviewersMixed)
+
+	form.Update(press('s', "s"))
+	require.True(t, form.finished)
+	assert.Equal(t, before, form.resultRoster, "an unchanged run scope never unifies the roster")
+	assert.Equal(t, before[0].Worker, form.result.Worker,
+		"the current roles come from the phase about to run")
+	assert.Equal(t, before[0].Reviewers, form.result.Reviewers)
+}
+
+func TestRoleFormMixedRunEditAppliesLineupAndClearsMixed(t *testing.T) {
+	t.Parallel()
+	form := mixedRunScopeForm(t)
+	before := orchestrate.CloneLineups(form.roster)
+
+	form.Update(enter())
+	require.NotNil(t, form.editor)
+	assert.Contains(t, plain(form.editor.View(100)),
+		"This run uses different agents by phase")
+	form.Update(tea.KeyPressMsg{Code: tea.KeyEscape})
+	require.Nil(t, form.editor)
+	assert.Equal(t, before, form.roster, "backing out of the editor writes nothing")
+
+	worker := orchestrate.Role{Harness: "opencode", Model: "run-worker"}
+	reviewer := orchestrate.Role{Harness: "claude", Model: "run-reviewer"}
+	form.setRole(0, worker)
+	form.setRole(1, reviewer)
+
+	for _, phase := range form.phases {
+		lineup, ok := orchestrate.FindLineup(form.roster, phase.Number)
+		require.True(t, ok)
+		assert.Equal(t, worker, lineup.Worker)
+		assert.Equal(t, []orchestrate.Role{reviewer}, lineup.Reviewers)
+		assert.Empty(t, lineup.Profile, "a confirmed bulk edit clears the stale profile marker")
+	}
+	first, _ := orchestrate.FindLineup(form.roster, 1)
+	second, _ := orchestrate.FindLineup(form.roster, 2)
+	assert.Equal(t, config.CadencePhase, first.Cadence)
+	assert.Equal(t, config.CadenceChange, second.Cadence)
+	assert.False(t, form.runWorkerMixed)
+	assert.False(t, form.runReviewersMixed)
+
+	require.NotNil(t, form.final)
+	assert.Equal(t, worker, form.final.Worker)
+	assert.Equal(t, []orchestrate.Role{reviewer}, form.final.Reviewers)
+	assert.NotContains(t, plain(form.View(120)), "mixed across phases")
+}
+
+func TestRoleFormMixedRunEditRejectsDuplicateReviewers(t *testing.T) {
+	t.Parallel()
+	form := mixedRunScopeForm(t)
+
+	// The default reviewer for a claude worker duplicates the saved reviewer.
+	form.Update(press('a', "a"))
+	require.Len(t, form.runRoles.Reviewers, 2)
+	form.submit()
+	require.False(t, form.finished, "a duplicate run-wide lineup does not start")
+	assert.Contains(t, form.errMsg, "two reviewers")
+
+	form.Update(press('d', "d"))
+	form.submit()
+	require.True(t, form.finished, "removing the duplicate lets the run start")
+}
+
+func TestRoleFormMixedRunCancelReturnsNoSelection(t *testing.T) {
+	t.Parallel()
+	form := mixedRunScopeForm(t)
+	before := orchestrate.CloneLineups(form.roster)
+
+	form.Update(press('q', "q"))
+
+	require.True(t, form.finished)
+	assert.Nil(t, form.result)
+	assert.Nil(t, form.resultPlan)
+	assert.Equal(t, before, form.roster)
+}
+
+func TestRoleFormResumeMixedUnchangedKeepsPlan(t *testing.T) {
+	t.Parallel()
+	roster := mixedRoster()
+	final := inheritedMixedFinal(roster)
+	form := resumedMixedForm(t, final, 2)
+	require.Equal(t, scopeRun, form.scope)
+	require.True(t, form.runWorkerMixed)
+	require.True(t, form.runReviewersMixed)
+
+	before := orchestrate.CloneLineups(form.roster)
+	require.NotNil(t, form.final)
+	finalBefore := form.final.Clone()
+
+	form.changePhase(1)
+	form.changePhase(1)
+	form.changePhase(-1)
+	form.changePhase(-1)
+	require.Equal(t, scopeRun, form.scope)
+	assert.Equal(t, before, form.roster)
+	assert.Equal(t, finalBefore, *form.final)
+
+	form.Update(press('s', "s"))
+	require.True(t, form.finished)
+	require.NotNil(t, form.resultPlan)
+	plan := form.resultPlan
+	assert.Equal(t, "run-1", plan.RunID)
+	assert.Equal(t, 2, plan.Teams)
+	assert.False(t, plan.FinalVerify.Empty(), "the resume keeps its saved verify commands")
+	assert.Equal(t, before, plan.Roster)
+	require.NotNil(t, plan.Final)
+	assert.Equal(t, finalBefore, *plan.Final)
+	assert.Equal(t, before[0].Roles(3), plan.Roles)
+}
+
+func TestRoleFormResumeMixedSubmitsCurrentPhaseRoles(t *testing.T) {
+	t.Parallel()
+	roster := mixedRoster()
+	form := resumedMixedFormAt(t, inheritedMixedFinal(roster), 1, 2)
+	require.Equal(t, scopeRun, form.scope)
+	require.Equal(t, 1, form.phase, "the form focuses the phase about to run")
+	assert.Equal(t, roster[0].Worker, form.runRoles.Worker,
+		"the run buffer still shows the first saved phase")
+
+	form.Update(press('s', "s"))
+	require.True(t, form.finished)
+	require.NotNil(t, form.resultPlan)
+	assert.Equal(t, roster[1].Roles(3), form.resultPlan.Roles,
+		"the run buffer never replaces the next phase's current roles")
+	assert.Equal(t, roster[1].Worker, form.result.Worker)
+	assert.Equal(t, roster[1].Reviewers, form.result.Reviewers)
+	assert.Equal(t, roster, form.resultPlan.Roster)
+}
+
+func TestRoleFormResumeRunEditReplansInheritedFinal(t *testing.T) {
+	t.Parallel()
+	roster := mixedRoster()
+	form := resumedMixedForm(t, inheritedMixedFinal(roster), 2)
+
+	worker := orchestrate.Role{Harness: "opencode", Model: "run-worker"}
+	reviewer := orchestrate.Role{Harness: "claude", Model: "run-reviewer"}
+	form.setRole(0, worker)
+	form.setRole(1, reviewer)
+
+	for _, phase := range form.phases {
+		lineup, _ := orchestrate.FindLineup(form.roster, phase.Number)
+		assert.Equal(t, worker, lineup.Worker)
+		assert.Equal(t, []orchestrate.Role{reviewer}, lineup.Reviewers)
+		assert.Empty(t, lineup.Profile)
+	}
+	require.NotNil(t, form.final)
+	assert.Equal(t, worker, form.final.Worker,
+		"an inherited final worker follows the run-wide edit")
+	assert.Equal(t, []orchestrate.Role{reviewer}, form.final.Reviewers,
+		"an inherited final reviewer list follows the run-wide edit")
+	assert.Equal(t, orchestrate.FinalReviewersFromRun, form.final.ReviewersFrom)
+
+	form.Update(press('s', "s"))
+	require.True(t, form.finished)
+	require.NotNil(t, form.resultPlan)
+	plan := form.resultPlan
+	assert.Equal(t, "run-1", plan.RunID)
+	assert.Equal(t, 2, plan.Teams)
+	assert.False(t, plan.FinalVerify.Empty())
+	assert.Equal(t, form.roster, plan.Roster)
+	require.NotNil(t, plan.Final)
+	assert.Equal(t, worker, plan.Final.Worker)
+	assert.Equal(t, []orchestrate.Role{reviewer}, plan.Final.Reviewers)
+	assert.Equal(t, form.roster[0].Roles(3), plan.Roles,
+		"the resume returns the current phase, not the run buffer")
+}
+
+func TestRoleFormResumeRunEditKeepsExplicitFinal(t *testing.T) {
+	t.Parallel()
+	explicit := &orchestrate.FinalLineup{
+		Worker:        orchestrate.Role{Harness: "opencode", Model: "saved-final-worker"},
+		Reviewers:     []orchestrate.Role{{Harness: "claude", Model: "saved-final-reviewer"}},
+		MaxRounds:     4,
+		ReviewersFrom: orchestrate.FinalReviewersFromFinal,
+	}
+	form := resumedMixedForm(t, explicit, 1)
+	require.False(t, form.finalWorkerFromRun, "an explicit final worker is not inherited")
+
+	form.setRole(0, orchestrate.Role{Harness: "opencode", Model: "run-worker"})
+	form.setRole(1, orchestrate.Role{Harness: "claude", Model: "run-reviewer"})
+
+	require.NotNil(t, form.final)
+	assert.Equal(t, explicit.Worker, form.final.Worker,
+		"an explicitly edited or configured final worker survives a run-wide edit")
+	assert.Equal(t, explicit.Reviewers, form.final.Reviewers,
+		"an explicit final reviewer list survives a run-wide edit")
+	assert.Equal(t, 4, form.final.MaxRounds)
+}
+
+func TestRoleFormDiscoveryRefreshKeepsMixedLineup(t *testing.T) {
+	t.Parallel()
+	form := mixedRunScopeForm(t)
+	before := orchestrate.CloneLineups(form.roster)
+	require.NotNil(t, form.final)
+	finalBefore := form.final.Clone()
+	runWorker := form.runRoles.Worker
+	runReviewers := append([]orchestrate.Role(nil), form.runRoles.Reviewers...)
+
+	// A refresh while the editor is open keeps the editor and its selection.
+	form.Update(enter())
+	require.NotNil(t, form.editor)
+	form.Update(catalogMsg{catalog: namedModelCatalog(t)})
+	require.NotNil(t, form.editor, "a catalog refresh does not close the editor")
+	assert.Equal(t, runWorker, form.editor.role)
+	form.Update(tea.KeyPressMsg{Code: tea.KeyEscape})
+	require.Nil(t, form.editor)
+
+	assert.Equal(t, before, form.roster, "a catalog refresh changes labels, not roles")
+	assert.Equal(t, finalBefore, *form.final, "a refresh does not change final ownership")
+	assert.Equal(t, runWorker, form.runRoles.Worker)
+	assert.Equal(t, runReviewers, form.runRoles.Reviewers)
+	assert.True(t, form.runWorkerMixed)
+	assert.True(t, form.runReviewersMixed)
+	view := plain(form.View(120))
+	assert.Contains(t, view, "Claude Sonnet 4.5", "the refreshed model name reaches the cards")
+	assert.Contains(t, view, "mixed across phases")
+}
+
+func TestRoleFormStyleChangeRebuildsMixedRun(t *testing.T) {
+	t.Parallel()
+	form := mixedRunScopeForm(t)
+	require.True(t, form.runWorkerMixed)
+	require.True(t, form.runReviewersMixed)
+
+	form.Update(tea.KeyPressMsg{Code: tea.KeyTab})
+	form.Update(tea.KeyPressMsg{Code: tea.KeyTab})
+	require.Equal(t, focusHeader, form.focus)
+	form.Update(tea.KeyPressMsg{Code: tea.KeyLeft})
+	require.False(t, form.planning)
+	assert.False(t, form.runWorkerMixed)
+	assert.False(t, form.runReviewersMixed)
+	assert.NotContains(t, plain(form.View(120)), "All phases")
+
+	form.Update(tea.KeyPressMsg{Code: tea.KeyRight})
+	require.True(t, form.planning)
+	require.Len(t, form.roster, 2)
+	for _, lineup := range form.roster {
+		assert.Equal(t, testRoles().Worker, lineup.Worker,
+			"a style change rebuilds a uniform roster instead of keeping the mixed one")
+	}
+	form.changePhase(-1)
+	require.Equal(t, scopeRun, form.scope)
+	assert.False(t, form.runWorkerMixed)
+	assert.False(t, form.runReviewersMixed)
+}
+
+func TestRoleFormSinglePhaseAndBoundaryHaveNoMixedRunState(t *testing.T) {
+	t.Parallel()
+	phase := rosterPhases()[0]
+	single := newRoleForm(formOptions{
+		catalog: testCatalog(),
+		initial: testRoles(),
+		change:  "rate-limit-api",
+		mode:    "careful",
+		style:   StyleOrchestrated,
+		styles:  planStyles(),
+		brief: &implement.Brief{
+			Phase:  phase,
+			Next:   phase.Tasks[0],
+			Phases: []change.Phase{phase},
+			Total:  2,
+		},
+	})
+	require.Equal(t, scopePhase, single.scope)
+	assert.False(t, single.hasRunRow())
+	assert.False(t, single.runWorkerMixed)
+	assert.False(t, single.runReviewersMixed)
+	assert.NotContains(t, plain(single.View(120)), "mixed across phases")
+
+	boundary := newRoleForm(formOptions{
+		catalog:   testCatalog(),
+		initial:   testRoles(),
+		change:    "rate-limit-api",
+		mode:      "careful",
+		maxRounds: 3,
+	})
+	require.False(t, boundary.planning)
+	require.Equal(t, scopePhase, boundary.scope)
+	assert.False(t, boundary.hasRunRow())
+	assert.False(t, boundary.runWorkerMixed)
+	assert.False(t, boundary.runReviewersMixed)
+	assert.NotContains(t, plain(boundary.View(120)), "mixed across phases")
+}
