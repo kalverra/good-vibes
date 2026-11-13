@@ -139,8 +139,52 @@ func Change(c *change.Change, cfg config.Config, deps change.Dependencies) []Fin
 		}}
 	}
 	findings := proposalFindings(c, proposal, cfg)
+	findings = append(findings, ticketFindings(c, proposal.Meta, cfg)...)
 	findings = append(findings, designFindings(c, proposal.Meta.Status)...)
 	findings = append(findings, dependencyFindings(c, proposal.Meta, deps)...)
+	return findings
+}
+
+// ticketFindings warns when a linked ticket names a system that cannot answer a
+// fetch. A malformed reference is an error from TicketProblems, so it is
+// skipped here. A missing table or an empty fetch leaves the link valid but
+// unfetchable, which a skill finds out when it runs `ticket`. One warning per
+// system is enough, however many tickets it holds.
+func ticketFindings(c *change.Change, meta change.Meta, cfg config.Config) []Finding {
+	var findings []Finding
+	warned := make(map[string]bool, len(meta.Tickets))
+	for _, entry := range meta.Tickets {
+		ref, err := change.ParseTicketRef(entry)
+		if err != nil || warned[ref.System] {
+			continue
+		}
+		warned[ref.System] = true
+		system, ok := cfg.Tickets[ref.System]
+		switch {
+		case !ok:
+			findings = append(findings, Finding{
+				Path:     c.ProposalPath(),
+				Rule:     "tickets",
+				Severity: Warn,
+				Message: fmt.Sprintf(
+					"ticket system %q is not configured; add [tickets.%s] with a fetch command",
+					ref.System,
+					ref.System,
+				),
+			})
+		case len(system.Fetch) == 0:
+			findings = append(findings, Finding{
+				Path:     c.ProposalPath(),
+				Rule:     "tickets",
+				Severity: Warn,
+				Message: fmt.Sprintf(
+					"ticket system %q has no fetch command; set fetch in [tickets.%s]",
+					ref.System,
+					ref.System,
+				),
+			})
+		}
+	}
 	return findings
 }
 

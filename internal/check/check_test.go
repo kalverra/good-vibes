@@ -205,14 +205,43 @@ func TestChangeDesignTodoProblems(t *testing.T) {
 func TestChangeTickets(t *testing.T) {
 	t.Parallel()
 	c := newChange(t, proposal("proposed", "tickets: [jira:PLAT-123]\n"), "")
-	assert.Empty(t, check.Change(c, config.Config{}, noDependencies(c)))
 
+	// A link to an unconfigured system stays valid but cannot be fetched.
+	findings := check.Change(c, config.Config{}, noDependencies(c))
+	require.Len(t, findings, 1)
+	assert.Equal(t, "tickets", findings[0].Rule)
+	assert.Equal(t, check.Warn, findings[0].Severity)
+	assert.Contains(t, findings[0].Message, `ticket system "jira" is not configured`)
+	assert.Contains(t, findings[0].Message, "[tickets.jira]")
+
+	configured := config.Config{Tickets: map[string]config.TicketSystem{
+		"jira": {Fetch: []string{"twg", "context", "jira", "workitem", "{key}"}},
+	}}
+	assert.Empty(t, check.Change(c, configured, noDependencies(c)))
+
+	// A table without a fetch command is a warning, not an error.
+	noFetch := config.Config{Tickets: map[string]config.TicketSystem{"jira": {}}}
+	findings = check.Change(c, noFetch, noDependencies(c))
+	require.Len(t, findings, 1)
+	assert.Equal(t, check.Warn, findings[0].Severity)
+	assert.Contains(t, findings[0].Message, "has no fetch command")
+
+	// A malformed reference stays an error, and is not also warned about.
 	bad := newChange(t, proposal("proposed", "tickets: [\"not a ref\"]\n"), "")
-	findings := check.Change(bad, config.Config{}, noDependencies(bad))
+	findings = check.Change(bad, config.Config{}, noDependencies(bad))
 	require.Len(t, findings, 1)
 	assert.Equal(t, "tickets", findings[0].Rule)
 	assert.Equal(t, check.Error, findings[0].Severity)
 	assert.Contains(t, findings[0].Message, "not a ref")
+}
+
+func TestChangeTicketsWarnsOncePerSystem(t *testing.T) {
+	t.Parallel()
+	c := newChange(t, proposal("proposed", "tickets: [jira:PLAT-123, jira:PLAT-124]\n"), "")
+
+	findings := check.Change(c, config.Config{}, noDependencies(c))
+	require.Len(t, findings, 1, "one warning covers every ticket in a system")
+	assert.Equal(t, check.Warn, findings[0].Severity)
 }
 
 func TestChangeAcceptanceGate(t *testing.T) {

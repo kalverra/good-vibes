@@ -98,7 +98,7 @@ Effort: medium (small schema change, but it touches front matter, config, three 
 
 - [x] Add the `[tickets.<system>]` config table with defaults and validation, and the `internal/ticket` fetcher with
   timeout, truncation, and per-ticket errors. Docs: update `docs/reference/config.md`.
-- [ ] Make `good-vibes ticket <slug>` print fetched context, always exit 0 on fetch failure, and make `check` warn on a
+- [x] Make `good-vibes ticket <slug>` print fetched context, always exit 0 on fetch failure, and make `check` warn on a
   system with no fetch command. Docs: update `docs/reference/commands.md`.
 
 ### Phase 3: Teach the skills

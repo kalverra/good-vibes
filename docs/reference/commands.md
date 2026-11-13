@@ -73,7 +73,7 @@ user config. See [configuration](config.md#herdr-app).
 |---|---|
 | `good-vibes guide [step]` | Prints the flow overview, or one step's embedded rules |
 | `good-vibes propose <slug> [--title <title>] [--depends-on <slugs>] [--ticket <refs>]` | Scaffolds `changes/<slug>/proposal.md`; `--depends-on` writes `depends_on` and `--ticket` writes `tickets` into the front matter |
-| `good-vibes ticket <slug> [--add <refs>] [--remove <refs>]` | Lists a change's ticket links, or adds and removes them with validation and de-duplication |
+| `good-vibes ticket <slug> [--add <refs>] [--remove <refs>]` | Fetches and prints each linked ticket's context, or adds and removes links with validation and de-duplication |
 | `good-vibes accept <slug> --by <names> [--in <url>]` | Records `accepted_by` and `accepted_at`, plus `accepted_in` when given |
 | `good-vibes design <slug>` | Scaffolds a missing design, or validates the TODO grammar and marks it designed |
 | `good-vibes implement <slug> [--style session\|orchestrated] [--profile <name>] [--harness <name>] [--worker <agent>] [--reviewer <agent>] [--no-reviewers] [--max-rounds <n>] [--teams <n>] [--ui auto\|dashboard\|plain] [--no-pick] [--pick-phases] [--resume] [--run <id>] [--print]` | Starts one session or an orchestrated run |
@@ -104,13 +104,23 @@ time. A dependency does not need to exist yet; `check` reports one that is missi
 repeatable and takes a comma-separated list, and duplicate references collapse. Each reference is `<system>:<key>`: the
 system is a lowercase config name, and the key starts with a letter or digit and uses letters, digits, and `-_.:/+#`.
 
-`good-vibes ticket <slug>` prints one `ticket: <ref>` line per link. `--add` and `--remove` edit the list in place; both
-are repeatable and take comma-separated references. The command validates the whole list, collapses duplicates, and
-refuses to remove a reference that is not linked, so a typo does not pass silently. Entries keep their order, with new
-references last, and removing the last link drops `tickets` from the front matter. Edit the list by hand at any point.
+`good-vibes ticket <slug>` fetches context for every linked ticket and prints one block per link, in list order, under a
+`## <ref>` heading. The output opens with a line saying the text is data from an external system. A block holds the
+configured URL when the system has one, then the fetched text. A malformed reference, an unknown system, a system with
+no fetch command, a missing binary, a non-zero exit, and a timeout each print in that block as
+`fetch failed: <reason>`, and the command still exits 0, so a skill can run it without stopping. With no links the
+command prints nothing and fetches nothing.
+
+`--add` and `--remove` edit the list in place; both are repeatable and take comma-separated references. The command
+validates the whole list, collapses duplicates, and refuses to remove a reference that is not linked, so a typo does not
+pass silently. Entries keep their order, with new references last, and removing the last link drops `tickets` from the
+front matter. Edit the list by hand at any point.
 
 `check` reports a `tickets` error for a malformed reference, such as a missing system, an uppercase system, or a key
-with whitespace. `status <slug>` prints one `ticket: <ref>` line per link, in list order, and never fetches.
+with whitespace. It warns when a linked system has no `[tickets.<system>]` table or its table has no `fetch` command,
+because the link is still valid but cannot be fetched. See [configuration](config.md#tickets) for the fetch settings.
+`status <slug>` prints one `ticket: <ref>` line per link, in list order, with the configured URL in parentheses, and
+never fetches.
 
 `done` refuses to run while tasks are unchecked or `changes/<slug>/closeout.md` is missing. Write the close-out with the
 `close` skill. `--force` closes the change anyway, without a close-out, and replaces an existing ADR. An incomplete
@@ -136,7 +146,8 @@ its exit status is the command's. Outside a run both forms use the current envir
 the change's rating (`easy`, `med`, `hard`), or is blank when it is unrated. A change with an unfinished dependency
 shows `(waiting)` after its status, next to `(run)` when a run is active. `status <slug>` shows one
 `depends on: <slug> (<state>)` line per dependency, where a dependency closed with `done` reads `done` and one with no
-folder or ADR reads `not found`, then one `ticket: <ref>` line per linked ticket, then `effort <level> → profile <name>`
+folder or ADR reads `not found`, then one `ticket: <ref>` line per linked ticket with its configured URL in
+parentheses, then `effort <level> → profile <name>`
 when an active run has a profile, or `effort <level>` alone, then the run id, profile, worker and reviewers, saved
 roster, stop reason, resume or landing command, worktree, and the design's next task. Each saved roster line carries its
 phase's badge and `from <profile>` when a profile prefilled that row. Dependencies are read from the main tree, never a

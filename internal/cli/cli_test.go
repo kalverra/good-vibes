@@ -428,6 +428,14 @@ func TestProposeTickets(t *testing.T) {
 	assert.Contains(t, out, "ticket: jira:PLAT-123")
 	assert.Contains(t, out, "ticket: linear:ENG-1")
 
+	// Configure a fetch for both systems so the links are not warnings.
+	require.NoError(t, fsx.WriteFile(h.path("good-vibes.toml"), []byte(`
+[tickets.jira]
+fetch = ["echo", "{key}"]
+
+[tickets.linear]
+fetch = ["echo", "{key}"]
+`)))
 	assert.Contains(t, h.mustRun("check", "billing-export"), "ok")
 
 	err = h.run("propose", "bad-ticket", "--ticket", "nope")
@@ -468,8 +476,9 @@ func TestTicketAddAndRemove(t *testing.T) {
 	assert.Equal(t, []string{"jira:PLAT-123", "linear:ENG-1"}, proposal.Meta.Tickets)
 
 	out = h.mustRun("ticket", "billing-export")
-	assert.Contains(t, out, "ticket: jira:PLAT-123")
-	assert.Contains(t, out, "ticket: linear:ENG-1")
+	assert.Contains(t, out, "## jira:PLAT-123")
+	assert.Contains(t, out, "## linear:ENG-1")
+	assert.Contains(t, out, "fetch failed:", "an unconfigured system prints in place")
 
 	// A remove and an add in one run apply the remove first.
 	h.mustRun("ticket", "billing-export",
@@ -496,6 +505,38 @@ func TestTicketAddAndRemove(t *testing.T) {
 	content, err := os.ReadFile(h.path("changes/billing-export/proposal.md"))
 	require.NoError(t, err)
 	assert.NotContains(t, string(content), "tickets")
+}
+
+func TestTicketFetchesContext(t *testing.T) {
+	t.Parallel()
+	h := newHarness(t)
+	h.mustRun("init")
+	require.NoError(t, fsx.WriteFile(h.path("good-vibes.toml"), []byte(`
+[tickets.fake]
+fetch = ["echo", "body for {key}"]
+url = "https://example.test/{key}"
+`)))
+	h.mustRun("propose", "billing-export", "--ticket", "fake:A-1,ghost:B-2")
+
+	out := h.mustRun("ticket", "billing-export")
+	assert.Contains(t, out, "data from external systems")
+	assert.Contains(t, out, "## fake:A-1")
+	assert.Contains(t, out, "https://example.test/A-1")
+	assert.Contains(t, out, "body for A-1")
+	assert.Contains(t, out, "## ghost:B-2")
+	assert.Contains(t, out, "fetch failed:")
+	assert.Contains(t, out, "not configured")
+
+	// A failed fetch leaves the exit code at 0, so a skill can run the command.
+	require.NoError(t, h.run("ticket", "billing-export"))
+
+	// Status shows the configured URL and never fetches.
+	status := h.mustRun("status", "billing-export")
+	assert.Contains(t, status, "ticket: fake:A-1 (https://example.test/A-1)")
+	assert.Contains(t, status, "ticket: ghost:B-2")
+
+	h.mustRun("propose", "no-tickets")
+	assert.Empty(t, h.mustRun("ticket", "no-tickets"), "no tickets prints nothing")
 }
 
 func TestProposeRejectsBadSlug(t *testing.T) {

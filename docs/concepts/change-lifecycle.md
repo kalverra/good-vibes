@@ -69,8 +69,10 @@ or digit and uses letters, digits, and `-_.:/+#`, so it is safe to pass to a fet
 `good-vibes propose <slug> --ticket jira:PLAT-123` writes the list, and `good-vibes ticket <slug> --add` / `--remove`
 edits it. The command validates and de-duplicates the list, and refuses to remove a link that is not there. The list can
 also be edited by hand at any point.
-`good-vibes check` reports a `tickets` error for a malformed reference, and `good-vibes status <slug>` prints the links.
-The links are for people and later tooling; `propose`, `status`, and `check` never fetch a ticket.
+`good-vibes check` reports a `tickets` error for a malformed reference and warns when a linked system has no fetch
+command. `good-vibes status <slug>` prints the links. `good-vibes ticket <slug>` fetches each linked ticket's context
+and prints it under a `## <ref>` heading; a failed fetch prints in place and still exits 0. `propose`, `status`, and
+`check` never fetch a ticket.
 
 Add `effort` to rate how hard the whole change is:
 
