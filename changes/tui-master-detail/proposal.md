@@ -1,7 +1,7 @@
 ---
 slug: tui-master-detail
-status: proposed
-created: 2026-11-13
+status: designed
+created: "2026-11-13"
 effort: medium
 ---
 
