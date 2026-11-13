@@ -4,6 +4,7 @@ import (
 	"errors"
 	"fmt"
 	"regexp"
+	"slices"
 	"strings"
 )
 
@@ -81,6 +82,62 @@ func NormalizeTickets(values []string) ([]string, error) {
 		tickets = append(tickets, canonical)
 	}
 	return tickets, nil
+}
+
+// AddTickets appends references to a ticket list. It validates and
+// de-duplicates the whole list, so the saved front matter stays canonical, and
+// keeps the existing order with new references last.
+func AddTickets(tickets, add []string) ([]string, error) {
+	base, err := NormalizeTickets(tickets)
+	if err != nil {
+		return nil, fmt.Errorf("existing tickets: %w", err)
+	}
+	extra, err := NormalizeTickets(add)
+	if err != nil {
+		return nil, err
+	}
+	linked := make(map[string]bool, len(base))
+	for _, ref := range base {
+		linked[ref] = true
+	}
+	for _, ref := range extra {
+		if linked[ref] {
+			continue
+		}
+		linked[ref] = true
+		base = append(base, ref)
+	}
+	return base, nil
+}
+
+// RemoveTickets drops references from a ticket list. It validates and
+// de-duplicates the whole list, and fails when a reference to remove is not
+// linked, so a typo does not pass silently.
+func RemoveTickets(tickets, remove []string) ([]string, error) {
+	base, err := NormalizeTickets(tickets)
+	if err != nil {
+		return nil, fmt.Errorf("existing tickets: %w", err)
+	}
+	drop, err := NormalizeTickets(remove)
+	if err != nil {
+		return nil, err
+	}
+	unlinked := make(map[string]bool, len(drop))
+	for _, ref := range drop {
+		unlinked[ref] = true
+	}
+	for _, ref := range drop {
+		if !slices.Contains(base, ref) {
+			return nil, fmt.Errorf("ticket %s is not linked", ref)
+		}
+	}
+	kept := make([]string, 0, len(base))
+	for _, ref := range base {
+		if !unlinked[ref] {
+			kept = append(kept, ref)
+		}
+	}
+	return kept, nil
 }
 
 // TicketProblems reports malformed tickets entries. The link is optional, so an

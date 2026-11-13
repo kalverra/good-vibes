@@ -446,6 +446,58 @@ func TestProposeWithoutTicketOmitsKey(t *testing.T) {
 	assert.NotContains(t, string(content), "tickets")
 }
 
+func TestTicketAddAndRemove(t *testing.T) {
+	t.Parallel()
+	h := newHarness(t)
+	h.mustRun("init")
+	h.mustRun("propose", "billing-export")
+
+	out := h.mustRun("ticket", "billing-export",
+		"--add", "jira:PLAT-123,linear:ENG-1", "--add", "jira:PLAT-123")
+	assert.Contains(t, out, "jira:PLAT-123")
+	assert.Contains(t, out, "linear:ENG-1")
+
+	proposal, err := change.LoadProposal(h.path("changes/billing-export/proposal.md"))
+	require.NoError(t, err)
+	assert.Equal(t, []string{"jira:PLAT-123", "linear:ENG-1"}, proposal.Meta.Tickets)
+
+	// Adding a linked ticket is a no-op that keeps the list order.
+	h.mustRun("ticket", "billing-export", "--add", "jira:PLAT-123")
+	proposal, err = change.LoadProposal(h.path("changes/billing-export/proposal.md"))
+	require.NoError(t, err)
+	assert.Equal(t, []string{"jira:PLAT-123", "linear:ENG-1"}, proposal.Meta.Tickets)
+
+	out = h.mustRun("ticket", "billing-export")
+	assert.Contains(t, out, "ticket: jira:PLAT-123")
+	assert.Contains(t, out, "ticket: linear:ENG-1")
+
+	// A remove and an add in one run apply the remove first.
+	h.mustRun("ticket", "billing-export",
+		"--remove", "linear:ENG-1", "--add", "linear:ENG-1")
+	proposal, err = change.LoadProposal(h.path("changes/billing-export/proposal.md"))
+	require.NoError(t, err)
+	assert.Equal(t, []string{"jira:PLAT-123", "linear:ENG-1"}, proposal.Meta.Tickets)
+
+	err = h.run("ticket", "billing-export", "--add", "nope")
+	require.Error(t, err)
+	assert.Contains(t, err.Error(), "--add")
+
+	err = h.run("ticket", "billing-export", "--remove", "linear:ENG-2")
+	require.Error(t, err)
+	assert.Contains(t, err.Error(), "--remove")
+
+	proposal, err = change.LoadProposal(h.path("changes/billing-export/proposal.md"))
+	require.NoError(t, err)
+	assert.Equal(t, []string{"jira:PLAT-123", "linear:ENG-1"}, proposal.Meta.Tickets,
+		"a failed edit must not write the list")
+
+	// Removing the last link drops the key from the front matter.
+	h.mustRun("ticket", "billing-export", "--remove", "jira:PLAT-123,linear:ENG-1")
+	content, err := os.ReadFile(h.path("changes/billing-export/proposal.md"))
+	require.NoError(t, err)
+	assert.NotContains(t, string(content), "tickets")
+}
+
 func TestProposeRejectsBadSlug(t *testing.T) {
 	t.Parallel()
 	h := newHarness(t)

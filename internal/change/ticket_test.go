@@ -74,6 +74,49 @@ func TestNormalizeTickets(t *testing.T) {
 	assert.Contains(t, err.Error(), "nope")
 }
 
+func TestAddTickets(t *testing.T) {
+	t.Parallel()
+	got, err := change.AddTickets(
+		[]string{"jira:PLAT-123"},
+		[]string{" jira:PLAT-123 ", "linear:ENG-1", "linear:ENG-1"},
+	)
+	require.NoError(t, err)
+	assert.Equal(t, []string{"jira:PLAT-123", "linear:ENG-1"}, got)
+
+	got, err = change.AddTickets(nil, []string{"jira:PLAT-123"})
+	require.NoError(t, err)
+	assert.Equal(t, []string{"jira:PLAT-123"}, got)
+
+	_, err = change.AddTickets([]string{"jira:PLAT-123"}, []string{"nope"})
+	require.Error(t, err)
+	assert.Contains(t, err.Error(), "nope")
+
+	_, err = change.AddTickets([]string{"wrong"}, nil)
+	require.Error(t, err)
+	assert.Contains(t, err.Error(), "existing tickets")
+}
+
+func TestRemoveTickets(t *testing.T) {
+	t.Parallel()
+	got, err := change.RemoveTickets(
+		[]string{"jira:PLAT-123", "linear:ENG-1", "linear:ENG-1"},
+		[]string{" jira:PLAT-123 "},
+	)
+	require.NoError(t, err)
+	assert.Equal(t, []string{"linear:ENG-1"}, got)
+
+	got, err = change.RemoveTickets([]string{"jira:PLAT-123"}, []string{"jira:PLAT-123"})
+	require.NoError(t, err)
+	assert.Empty(t, got)
+
+	_, err = change.RemoveTickets([]string{"jira:PLAT-123"}, []string{"linear:ENG-1"})
+	require.Error(t, err)
+	assert.Contains(t, err.Error(), "not linked")
+
+	_, err = change.RemoveTickets([]string{"jira:PLAT-123"}, []string{"nope"})
+	require.Error(t, err)
+}
+
 func TestTicketProblems(t *testing.T) {
 	t.Parallel()
 	meta := change.Meta{Tickets: []string{"jira:PLAT-123", "wrong", "Jira:PLAT-1"}}

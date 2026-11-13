@@ -92,7 +92,7 @@ Effort: medium (small schema change, but it touches front matter, config, three 
 - [x] Add `Meta.Tickets`, `TicketRef` parsing, and the `--ticket` flag on `propose`, with the template omitting the key
       when empty. `status` shows the links and `check` flags malformed refs. Docs: update `docs/reference/commands.md`
       and `docs/concepts/change-lifecycle.md`.
-- [ ] Add `good-vibes ticket <slug> --add/--remove` to edit the list, with the same validation and de-duplication.
+- [x] Add `good-vibes ticket <slug> --add/--remove` to edit the list, with the same validation and de-duplication.
 
 ### Phase 2: Fetch ticket context
 

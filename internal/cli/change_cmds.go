@@ -103,6 +103,69 @@ func normalizeDependsOn(values []string) ([]string, error) {
 	return slugs, nil
 }
 
+func (c *command) ticketCmd() *cobra.Command {
+	var add []string
+	var remove []string
+	cmd := &cobra.Command{
+		Use:   "ticket <slug> [--add <refs>] [--remove <refs>]",
+		Short: "List or edit a change's ticket links",
+		Long: "With no flags, prints one line per linked ticket. --add and --remove\n" +
+			"edit the tickets list on the proposal.",
+		Example: `good-vibes ticket billing-export
+good-vibes ticket billing-export --add jira:PLAT-123
+good-vibes ticket billing-export --add jira:PLAT-124 --remove linear:ENG-1`,
+		Args: cobra.ExactArgs(1),
+		RunE: func(_ *cobra.Command, args []string) error {
+			loaded, dir, err := c.load()
+			if err != nil {
+				return err
+			}
+			ch, err := c.change(loaded, dir, args[0])
+			if err != nil {
+				return err
+			}
+			proposal, err := ch.LoadProposal()
+			if err != nil {
+				return err
+			}
+			if len(add) == 0 && len(remove) == 0 {
+				for _, ref := range proposal.Meta.Tickets {
+					writef(c.app.Stdout, "ticket: %s\n", ref)
+				}
+				return nil
+			}
+			tickets := proposal.Meta.Tickets
+			if len(remove) > 0 {
+				tickets, err = change.RemoveTickets(tickets, remove)
+				if err != nil {
+					return fmt.Errorf("--remove: %w", err)
+				}
+			}
+			if len(add) > 0 {
+				tickets, err = change.AddTickets(tickets, add)
+				if err != nil {
+					return fmt.Errorf("--add: %w", err)
+				}
+			}
+			proposal.Meta.Tickets = tickets
+			if err := proposal.Save(); err != nil {
+				return err
+			}
+			if len(tickets) == 0 {
+				writef(c.app.Stdout, "%s: no tickets\n", ch.Slug)
+				return nil
+			}
+			writef(c.app.Stdout, "%s: %s\n", ch.Slug, strings.Join(tickets, ", "))
+			return nil
+		},
+	}
+	cmd.Flags().StringSliceVar(&add, "add", nil,
+		"ticket references to link, as <system>:<key> (comma-separated)")
+	cmd.Flags().StringSliceVar(&remove, "remove", nil,
+		"ticket references to unlink, as <system>:<key> (comma-separated)")
+	return cmd
+}
+
 func (c *command) designCmd() *cobra.Command {
 	cmd := &cobra.Command{
 		Use:   "design <slug>",

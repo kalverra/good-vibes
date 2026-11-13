@@ -73,6 +73,7 @@ user config. See [configuration](config.md#herdr-app).
 |---|---|
 | `good-vibes guide [step]` | Prints the flow overview, or one step's embedded rules |
 | `good-vibes propose <slug> [--title <title>] [--depends-on <slugs>] [--ticket <refs>]` | Scaffolds `changes/<slug>/proposal.md`; `--depends-on` writes `depends_on` and `--ticket` writes `tickets` into the front matter |
+| `good-vibes ticket <slug> [--add <refs>] [--remove <refs>]` | Lists a change's ticket links, or adds and removes them with validation and de-duplication |
 | `good-vibes accept <slug> --by <names> [--in <url>]` | Records `accepted_by` and `accepted_at`, plus `accepted_in` when given |
 | `good-vibes design <slug>` | Scaffolds a missing design, or validates the TODO grammar and marks it designed |
 | `good-vibes implement <slug> [--style session\|orchestrated] [--profile <name>] [--harness <name>] [--worker <agent>] [--reviewer <agent>] [--no-reviewers] [--max-rounds <n>] [--teams <n>] [--ui auto\|dashboard\|plain] [--no-pick] [--pick-phases] [--resume] [--run <id>] [--print]` | Starts one session or an orchestrated run |
@@ -102,7 +103,11 @@ time. A dependency does not need to exist yet; `check` reports one that is missi
 `propose --ticket jira:PLAT-123` writes `tickets: [jira:PLAT-123]` into the scaffolded front matter. The flag is
 repeatable and takes a comma-separated list, and duplicate references collapse. Each reference is `<system>:<key>`: the
 system is a lowercase config name, and the key starts with a letter or digit and uses letters, digits, and `-_.:/+#`.
-Edit the list by hand at any point.
+
+`good-vibes ticket <slug>` prints one `ticket: <ref>` line per link. `--add` and `--remove` edit the list in place; both
+are repeatable and take comma-separated references. The command validates the whole list, collapses duplicates, and
+refuses to remove a reference that is not linked, so a typo does not pass silently. Entries keep their order, with new
+references last, and removing the last link drops `tickets` from the front matter. Edit the list by hand at any point.
 
 `check` reports a `tickets` error for a malformed reference, such as a missing system, an uppercase system, or a key
 with whitespace. `status <slug>` prints one `ticket: <ref>` line per link, in list order, and never fetches.
