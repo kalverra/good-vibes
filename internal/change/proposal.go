@@ -39,7 +39,10 @@ type Meta struct {
 	AcceptedIn string   `yaml:"accepted_in,omitempty"`
 	DependsOn  []string `yaml:"depends_on,omitempty"`
 	Tickets    []string `yaml:"tickets,omitempty"`
-	Effort     Effort   `yaml:"effort,omitempty"`
+	// Amends names the high-level docs this change is allowed to edit, such as
+	// architecture or glossary. check reads it to guard those docs.
+	Amends []string `yaml:"amends,omitempty"`
+	Effort Effort   `yaml:"effort,omitempty"`
 }
 
 // LoadProposal reads the proposal for this change.

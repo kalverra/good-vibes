@@ -228,36 +228,17 @@ func lintHighLevelDoc(doc *Doc, cfg config.HighLevelDoc, add func(rule, message 
 // lintEntries checks the one-heading-per-term format behind an entries guard:
 // terms are unique ignoring case, and each carries a definition.
 func lintEntries(body string, add func(rule, message string)) {
-	type entry struct {
-		term  string
-		lines []string
-	}
-	var entries []entry
-	inFence := false
-	for line := range strings.SplitSeq(body, "\n") {
-		if markdown.IsFence(line) {
-			inFence = !inFence
-		}
-		if !inFence {
-			if level, text, ok := markdown.ParseHeading(line); ok && level == 2 {
-				entries = append(entries, entry{term: text})
-				continue
-			}
-		}
-		if len(entries) > 0 {
-			entries[len(entries)-1].lines = append(entries[len(entries)-1].lines, line)
-		}
-	}
+	entries := Entries(body)
 	seen := make(map[string]string, len(entries))
 	for _, entry := range entries {
-		key := strings.ToLower(entry.term)
+		key := strings.ToLower(entry.Term)
 		if other, ok := seen[key]; ok {
-			add("entries", fmt.Sprintf("term %q is defined twice (also %q)", entry.term, other))
+			add("entries", fmt.Sprintf("term %q is defined twice (also %q)", entry.Term, other))
 		} else {
-			seen[key] = entry.term
+			seen[key] = entry.Term
 		}
-		if markdown.ProseLines(strings.Join(entry.lines, "\n")) == 0 {
-			add("entries", fmt.Sprintf("term %q has no definition", entry.term))
+		if entry.Body == "" {
+			add("entries", fmt.Sprintf("term %q has no definition", entry.Term))
 		}
 	}
 }

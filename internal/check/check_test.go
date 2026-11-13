@@ -2,6 +2,8 @@ package check_test
 
 import (
 	"fmt"
+	"os"
+	"os/exec"
 	"path/filepath"
 	"strings"
 	"testing"
@@ -314,4 +316,184 @@ func TestDocsFastSkipsIndexAndStale(t *testing.T) {
 	fast, err := check.Docs(check.Options{ProjectDir: root, Config: cfg, Fast: true})
 	require.NoError(t, err)
 	assert.Empty(t, fast)
+}
+
+// initGitRepo creates a repository with no commits.
+func initGitRepo(t *testing.T, dir string) {
+	t.Helper()
+	_, err := exec.LookPath("git")
+	require.NoError(t, err)
+	gitCommand(t, dir, "init", "-q")
+}
+
+// gitCommand runs one git command with a fixed author so a test commit works
+// on any machine.
+func gitCommand(t *testing.T, dir string, args ...string) {
+	t.Helper()
+	cmd := exec.CommandContext(t.Context(), "git", args...) //nolint:gosec // test helper runs fixed git subcommands
+	cmd.Dir = dir
+	cmd.Env = append(os.Environ(),
+		"GIT_CONFIG_GLOBAL=/dev/null",
+		"GIT_CONFIG_NOSYSTEM=1",
+		"GIT_OPTIONAL_LOCKS=0",
+		"GIT_AUTHOR_NAME=Test",
+		"GIT_AUTHOR_EMAIL=test@example.com",
+		"GIT_COMMITTER_NAME=Test",
+		"GIT_COMMITTER_EMAIL=test@example.com",
+	)
+	out, err := cmd.CombinedOutput()
+	require.NoError(t, err, "git %v: %s", args, out)
+}
+
+// commitAll stages and commits every file in dir.
+func commitAll(t *testing.T, dir string) {
+	t.Helper()
+	gitCommand(t, dir, "add", "-A")
+	gitCommand(t, dir, "commit", "-q", "-m", "init")
+}
+
+// highLevelConfig configures one architecture and one glossary guard.
+func highLevelConfig() config.Config {
+	return config.Config{Docs: config.DocsConfig{
+		Root: "docs",
+		HighLevel: map[string]config.HighLevelDoc{
+			"architecture": {Path: "ARCHITECTURE.md", Guard: config.GuardFile},
+			"glossary":     {Path: "GLOSSARY.md", Guard: config.GuardEntries},
+		},
+	}}
+}
+
+// highLevelFindings keeps only the guard findings.
+func highLevelFindings(findings []check.Finding) []check.Finding {
+	out := make([]check.Finding, 0, len(findings))
+	for _, finding := range findings {
+		if finding.Rule == "high-level" {
+			out = append(out, finding)
+		}
+	}
+	return out
+}
+
+const architectureV1 = `---
+id: architecture
+title: Architecture
+type: architecture
+summary: How the parts fit.
+---
+
+# Architecture
+
+## Overview
+
+v1
+`
+
+const glossaryV1 = `---
+id: glossary
+title: Glossary
+type: glossary
+summary: The words.
+---
+
+# Glossary
+
+## Run
+
+One execution.
+`
+
+func TestCheckHighLevelArchitectureGuard(t *testing.T) {
+	t.Parallel()
+	root := t.TempDir()
+	initGitRepo(t, root)
+	require.NoError(t, fsx.WriteFile(filepath.Join(root, "ARCHITECTURE.md"), []byte(architectureV1)))
+	commitAll(t, root)
+
+	cfg := highLevelConfig()
+	store := change.NewStore(filepath.Join(root, "changes"))
+	proposed := proposal("proposed", "amends:\n  - architecture\n")
+	_, err := store.Create("guarded", []byte(proposed))
+	require.NoError(t, err)
+	require.NoError(t, fsx.WriteFile(filepath.Join(root, "ARCHITECTURE.md"),
+		[]byte(strings.Replace(architectureV1, "v1", "v2", 1))))
+
+	opts := check.Options{
+		ProjectDir: root,
+		Config:     cfg,
+		Changed:    map[string]bool{"ARCHITECTURE.md": true},
+	}
+	findings, err := check.All(store, opts)
+	require.NoError(t, err)
+	blocked := highLevelFindings(findings)
+	require.Len(t, blocked, 1, "a proposed change must not unlock the doc")
+	assert.Contains(t, blocked[0].Message, "architecture")
+
+	opts.Fast = true
+	findings, err = check.All(store, opts)
+	require.NoError(t, err)
+	assert.Len(t, highLevelFindings(findings), 1, "--fast must enforce the guard")
+
+	require.NoError(t, fsx.WriteFile(
+		filepath.Join(root, "changes", "guarded", change.ProposalFile),
+		[]byte(proposal("accepted", "amends:\n  - architecture\n"+acceptedMeta)),
+	))
+	findings, err = check.All(store, opts)
+	require.NoError(t, err)
+	assert.Empty(t, highLevelFindings(findings), "an accepted amending change unlocks the doc")
+}
+
+func TestCheckHighLevelGlossaryGuard(t *testing.T) {
+	t.Parallel()
+	root := t.TempDir()
+	initGitRepo(t, root)
+	require.NoError(t, fsx.WriteFile(filepath.Join(root, "GLOSSARY.md"), []byte(glossaryV1)))
+	commitAll(t, root)
+
+	cfg := highLevelConfig()
+	store := change.NewStore(filepath.Join(root, "changes"))
+	opts := check.Options{
+		ProjectDir: root,
+		Config:     cfg,
+		Changed:    map[string]bool{"GLOSSARY.md": true},
+	}
+
+	require.NoError(t, fsx.WriteFile(filepath.Join(root, "GLOSSARY.md"),
+		[]byte(glossaryV1+"\n## Lane\n\nOne phase's worktree.\n")))
+	findings, err := check.All(store, opts)
+	require.NoError(t, err)
+	assert.Empty(t, highLevelFindings(findings), "adding a term is free")
+
+	require.NoError(t, fsx.WriteFile(filepath.Join(root, "GLOSSARY.md"),
+		[]byte(strings.Replace(glossaryV1, "One execution.", "Two executions.", 1))))
+	findings, err = check.All(store, opts)
+	require.NoError(t, err)
+	blocked := highLevelFindings(findings)
+	require.Len(t, blocked, 1)
+	assert.Contains(t, blocked[0].Message, "Run")
+}
+
+func TestCheckHighLevelNewGlossaryPasses(t *testing.T) {
+	t.Parallel()
+	root := t.TempDir()
+	initGitRepo(t, root)
+	require.NoError(t, fsx.WriteFile(filepath.Join(root, "README.md"), []byte("init\n")))
+	commitAll(t, root)
+	require.NoError(t, fsx.WriteFile(filepath.Join(root, "GLOSSARY.md"), []byte(glossaryV1)))
+
+	findings, err := check.All(change.NewStore(filepath.Join(root, "changes")), check.Options{
+		ProjectDir: root,
+		Config:     highLevelConfig(),
+		Changed:    map[string]bool{"GLOSSARY.md": true},
+	})
+	require.NoError(t, err)
+	assert.Empty(t, highLevelFindings(findings), "a file new at HEAD is all additions")
+}
+
+func TestCheckRejectsUnknownAmends(t *testing.T) {
+	t.Parallel()
+	c := newChange(t, proposal("proposed", "amends:\n  - nonsense\n"), "")
+	findings := check.Change(c, highLevelConfig(), noDependencies(c))
+	require.Len(t, findings, 1)
+	assert.Equal(t, "amends", findings[0].Rule)
+	assert.Contains(t, findings[0].Message, "nonsense")
 }

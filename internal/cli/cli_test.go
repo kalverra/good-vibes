@@ -453,6 +453,35 @@ func TestProposeWithoutDependsOnOmitsKey(t *testing.T) {
 	assert.NotContains(t, string(content), "depends_on")
 }
 
+func TestProposeAmends(t *testing.T) {
+	t.Parallel()
+	h := newHarness(t)
+	h.mustRun("init")
+
+	h.mustRun("propose", "guarded", "--amends", "architecture,glossary", "--amends", "architecture")
+
+	proposal, err := change.LoadProposal(h.path("changes/guarded/proposal.md"))
+	require.NoError(t, err)
+	assert.Equal(t, []string{"architecture", "glossary"}, proposal.Meta.Amends)
+
+	content, err := os.ReadFile(h.path("changes/guarded/proposal.md"))
+	require.NoError(t, err)
+	assert.Contains(t, string(content), "amends: [architecture, glossary]")
+
+	assert.Contains(t, h.mustRun("check", "guarded"), "ok")
+}
+
+func TestProposeWithoutAmendsOmitsKey(t *testing.T) {
+	t.Parallel()
+	h := newHarness(t)
+	h.mustRun("init")
+	h.mustRun("propose", "rate-limit-api")
+
+	content, err := os.ReadFile(h.path("changes/rate-limit-api/proposal.md"))
+	require.NoError(t, err)
+	assert.NotContains(t, string(content), "amends")
+}
+
 func TestProposeTickets(t *testing.T) {
 	t.Parallel()
 	h := newHarness(t)

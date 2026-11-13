@@ -194,8 +194,8 @@ sequenceDiagram
   end
 ```
 
-`DiffNamesSince` is a new `gitx.Worktree` method beside `DiffSince` (`git diff --name-only <base>`), and a matching
-`ShowAt(base, path)` reads the base copy. `doc-impact-review` needs `DiffNamesSince` too; whichever lands first adds it.
+`gitx.Worktree.ChangedSince(base)` already stages and returns the changed names, like `DiffSince`, and
+`gitx.Repo.FileAt(base, path)` reads the base copy, so the gate needs no new git method.
 
 The guard issues join the reviewer issues before the "no reviewers" shortcut, so a verify-only run still enforces them.
 They use the existing fix loop and round budget, so a worker that cannot revert stops the run the usual way.
@@ -295,7 +295,7 @@ guard must compare the right before and after in both session and orchestrated f
 
 ### Phase 2: Guard edits with amends
 
-- [ ] Add `amends` to proposal front matter and `--amends` to `propose`, add `Entries`, `AmendedEntries`, and `Guard`,
+- [x] Add `amends` to proposal front matter and `--amends` to `propose`, add `Entries`, `AmendedEntries`, and `Guard`,
   and add the `high-level` rule to `check` in full and fast modes, reading `HEAD` for the before copy; set
   `amends: [architecture, glossary]` in this change's proposal; update `docs/concepts/change-lifecycle.md` and the
   commands reference

@@ -85,10 +85,25 @@ human hours or diff size, because `[implement.effort]` uses it to pick worker an
 this first guess once the work is planned, and the propose skill asks for a one-sentence reason in Decision. Leave the
 key out to leave the change unrated.
 
+Add `amends` to declare the high-level docs the change may edit:
+
+```yaml
+amends: [architecture, glossary]
+```
+
+The names are the configured `[docs.high_level.<name>]` tables, `architecture` and `glossary` by default. The list is
+how a person accepts an edit to a guarded page. `good-vibes check` fails an edit to `ARCHITECTURE.md` that no accepted
+change amends, and the same for a change to or removal of a `GLOSSARY.md` term. Adding a glossary term is free. A
+`proposed` or `rejected` change does not unlock a doc, even with `flow.require_accept` off: the guard exists to require
+a person. The rule runs under `--fast` too, so the pre-commit hook catches a session-style edit.
+`good-vibes propose <slug> --amends architecture,glossary` writes the list, and it can be edited by hand at any point.
+`check` reports an `amends` error for a name that is not a configured high-level doc.
+
 ## Steps
 
 1. **Propose.** `good-vibes propose <slug>` writes the template. Fill in Context, Goals and non-goals, and Decision.
-   `--depends-on` records changes that must finish first and `--ticket` records tracker links.
+   `--depends-on` records changes that must finish first, `--ticket` records tracker links, and `--amends` declares the
+   high-level docs the change may edit.
 2. **Accept.** `good-vibes accept <slug> --by a,b [--in <url>]` records who agreed and when, plus where the review lives
    when there is a link. With `flow.require_accept` on, `design` and `implement` refuse an unaccepted change.
 3. **Design.** `good-vibes design <slug>` writes the template. Run it again once the TODO section is valid to move the

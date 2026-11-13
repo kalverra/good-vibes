@@ -28,6 +28,7 @@ func (c *command) proposeCmd() *cobra.Command {
 	var title string
 	var dependsOn []string
 	var tickets []string
+	var amends []string
 	cmd := &cobra.Command{
 		Use:   "propose <slug>",
 		Short: "Scaffold a proposal",
@@ -36,7 +37,8 @@ func (c *command) proposeCmd() *cobra.Command {
 		Example: `good-vibes propose rate-limit-api
 good-vibes propose rate-limit-api --title "Rate limit the API"
 good-vibes propose usage-rollup --depends-on rate-limit-api
-good-vibes propose billing-export --ticket jira:PLAT-123`,
+good-vibes propose billing-export --ticket jira:PLAT-123
+good-vibes propose guarded-shape --amends architecture,glossary`,
 		Args: cobra.ExactArgs(1),
 		RunE: func(_ *cobra.Command, args []string) error {
 			loaded, dir, err := c.load()
@@ -58,12 +60,14 @@ good-vibes propose billing-export --ticket jira:PLAT-123`,
 			if err != nil {
 				return fmt.Errorf("--ticket: %w", err)
 			}
+			amended := normalizeAmends(amends)
 			content, err := templates.Render(templates.TemplateProposal, templates.Data{
 				Slug:      slug,
 				Title:     title,
 				Date:      c.app.Now().Format(change.DateLayout),
 				DependsOn: dependencies,
 				Tickets:   refs,
+				Amends:    amended,
 			})
 			if err != nil {
 				return err
@@ -84,6 +88,8 @@ good-vibes propose billing-export --ticket jira:PLAT-123`,
 		"change slugs this change waits on (comma-separated)")
 	cmd.Flags().StringSliceVar(&tickets, "ticket", nil,
 		"ticket references this change links to, as <system>:<key> (comma-separated)")
+	cmd.Flags().StringSliceVar(&amends, "amends", nil,
+		"high-level docs this change may edit, as configured names (comma-separated)")
 	return cmd
 }
 
@@ -103,6 +109,25 @@ func normalizeDependsOn(values []string) ([]string, error) {
 		slugs = append(slugs, slug)
 	}
 	return slugs, nil
+}
+
+// normalizeAmends trims the flag value and removes blanks and duplicates. The
+// names are checked against the configured high-level docs by `check`, so a
+// project can declare an amendment before it adds the doc table.
+func normalizeAmends(values []string) []string {
+	seen := make(map[string]bool, len(values))
+	var names []string
+	for _, value := range values {
+		for name := range strings.SplitSeq(value, ",") {
+			name = strings.TrimSpace(name)
+			if name == "" || seen[name] {
+				continue
+			}
+			seen[name] = true
+			names = append(names, name)
+		}
+	}
+	return names
 }
 
 func (c *command) ticketCmd() *cobra.Command {

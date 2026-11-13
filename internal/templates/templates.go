@@ -35,6 +35,9 @@ type Data struct {
 	// Tickets is the ticket references the change links to. An empty list omits
 	// the tickets key from the front matter.
 	Tickets []string
+	// Amends is the high-level docs the change may edit. An empty list omits
+	// the amends key from the front matter.
+	Amends []string
 	// Guide points the flow at `good-vibes guide` instead of repo skills.
 	Guide bool
 }

@@ -86,6 +86,24 @@ func TestFileAt(t *testing.T) {
 	require.Error(t, err)
 }
 
+func TestShowHead(t *testing.T) {
+	t.Parallel()
+	dir := newRepo(t)
+	write(t, filepath.Join(dir, "ARCHITECTURE.md"), "one\n")
+	commitAll(t, dir, "2026-10-01T12:00:00Z", "first")
+	write(t, filepath.Join(dir, "ARCHITECTURE.md"), "two\n")
+	write(t, filepath.Join(dir, "GLOSSARY.md"), "new\n")
+
+	repo := gitx.New(dir)
+	content, err := repo.ShowHead("ARCHITECTURE.md")
+	require.NoError(t, err)
+	assert.Equal(t, "one\n", string(content), "reads HEAD, not the worktree")
+
+	content, err = repo.ShowHead("GLOSSARY.md")
+	require.NoError(t, err)
+	assert.Nil(t, content, "a path new at HEAD has no before copy")
+}
+
 func TestChangedFiles(t *testing.T) {
 	t.Parallel()
 	dir := newRepo(t)

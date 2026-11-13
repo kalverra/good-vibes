@@ -1,0 +1,126 @@
+package docs
+
+import (
+	"bytes"
+	"fmt"
+	"strings"
+
+	"github.com/kalverra/good-vibes/internal/config"
+	"github.com/kalverra/good-vibes/internal/markdown"
+)
+
+// Entry is one term in an entries-guarded doc. Body is the definition with
+// surrounding space trimmed and runs of internal whitespace collapsed, so a
+// reflow is not an edit.
+type Entry struct {
+	Term string
+	Body string
+}
+
+// Entries reads the level-two headings of an entries-guarded doc, in document
+// order. Fenced code blocks do not define terms, so a heading inside one is
+// ignored.
+func Entries(body string) []Entry {
+	var entries []Entry
+	inFence := false
+	for line := range strings.SplitSeq(body, "\n") {
+		if markdown.IsFence(line) {
+			inFence = !inFence
+		}
+		if !inFence {
+			if level, text, ok := markdown.ParseHeading(line); ok && level == 2 {
+				entries = append(entries, Entry{Term: text})
+				continue
+			}
+		}
+		if len(entries) > 0 {
+			entries[len(entries)-1].Body += "\n" + line
+		}
+	}
+	for i := range entries {
+		entries[i].Body = normalizeEntryBody(entries[i].Body)
+	}
+	return entries
+}
+
+// normalizeEntryBody trims a definition and collapses its internal whitespace,
+// so wrapping or indenting a sentence is not an amendment.
+func normalizeEntryBody(body string) string {
+	return strings.Join(strings.Fields(body), " ")
+}
+
+// AmendedEntries returns the terms whose definition changed or that were
+// removed, comparing before and after. A new term is an addition, not an
+// amendment. A rename shows up as a removal of the old term.
+func AmendedEntries(before, after []Entry) []string {
+	afterBodies := make(map[string]string, len(after))
+	for _, entry := range after {
+		afterBodies[entry.Term] = entry.Body
+	}
+	var terms []string
+	for _, entry := range before {
+		body, ok := afterBodies[entry.Term]
+		if !ok || body != entry.Body {
+			terms = append(terms, entry.Term)
+		}
+	}
+	return terms
+}
+
+// Violation describes an edit to a high-level doc that no accepted change
+// declared.
+type Violation struct {
+	// Doc is the configured name, such as architecture or glossary.
+	Doc string
+	// Path is the project-relative file.
+	Path string
+	// Terms are the changed or removed entries for an entries guard. It is
+	// empty for a file guard.
+	Terms []string
+}
+
+// Guard compares a high-level doc before and after and reports a violation
+// unless an allowed change amends it. allowed means some change lists the doc
+// in amends and has acceptable acceptance fields. The same function backs
+// `check` and the final gate, so they cannot disagree.
+func Guard(name string, cfg config.HighLevelDoc, before, after []byte, allowed bool) (Violation, bool) {
+	if bytes.Equal(before, after) {
+		return Violation{}, false
+	}
+	switch cfg.Guard {
+	case config.GuardOff:
+		return Violation{}, false
+	case config.GuardEntries:
+		if allowed {
+			return Violation{}, false
+		}
+		terms := AmendedEntries(Entries(string(before)), Entries(string(after)))
+		if len(terms) == 0 {
+			return Violation{}, false
+		}
+		return Violation{Doc: name, Path: cfg.Path, Terms: terms}, true
+	default:
+		// An unset guard behaves like file, the config default.
+		if allowed {
+			return Violation{}, false
+		}
+		return Violation{Doc: name, Path: cfg.Path}, true
+	}
+}
+
+// Message renders a violation for a check finding or a final gate issue.
+func (v Violation) Message() string {
+	if len(v.Terms) == 0 {
+		return fmt.Sprintf(
+			"%s is guarded; an accepted change must list %s in amends",
+			v.Path,
+			v.Doc,
+		)
+	}
+	return fmt.Sprintf(
+		"%s terms %s changed or removed; an accepted change must list %s in amends",
+		v.Path,
+		strings.Join(v.Terms, ", "),
+		v.Doc,
+	)
+}

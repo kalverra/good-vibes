@@ -113,6 +113,28 @@ func (r *Repo) ChangedFiles() (map[string]bool, error) {
 	return changed, nil
 }
 
+// ShowHead returns a project-relative file's contents at HEAD. A path that is
+// new at HEAD returns nil, so the caller can treat the whole file as an
+// addition.
+func (r *Repo) ShowHead(path string) ([]byte, error) {
+	prefix, err := r.projectPrefix()
+	if err != nil {
+		return nil, err
+	}
+	ref := "HEAD:" + path
+	if prefix != "" {
+		ref = "HEAD:" + prefix + "/" + path
+	}
+	out, ok, err := r.runOptional("show", ref)
+	if err != nil {
+		return nil, err
+	}
+	if !ok {
+		return nil, nil
+	}
+	return out, nil
+}
+
 // LastChangeDate returns the newest commit date across paths, which are
 // project-relative. ok is false when none of the paths has a commit.
 func (r *Repo) LastChangeDate(paths []string) (time.Time, bool, error) {

@@ -6,6 +6,7 @@ accepted_by:
     - Adam Hamrick
 accepted_at: "2026-11-13T18:33:40Z"
 effort: medium
+amends: [architecture, glossary]
 ---
 
 # Add guarded architecture and glossary docs

@@ -9,6 +9,9 @@ depends_on: [{{join .DependsOn ", "}}]
 {{- if .Tickets}}
 tickets: [{{join .Tickets ", "}}]
 {{- end}}
+{{- if .Amends}}
+amends: [{{join .Amends ", "}}]
+{{- end}}
 ---
 
 # {{.Title}}

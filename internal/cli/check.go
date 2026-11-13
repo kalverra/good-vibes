@@ -36,13 +36,15 @@ good-vibes check --fast`,
 				Fast:       fast,
 			}
 			var findings []check.Finding
+			store := c.store(loaded, dir)
+			opts.Store = store
 			if len(args) == 1 {
 				ch, err := c.change(loaded, dir, args[0])
 				if err != nil {
 					return err
 				}
 				decisionsDir, _ := loaded.Config.DecisionsDir(dir)
-				deps := change.NewDependencies(c.store(loaded, dir), decisionsDir)
+				deps := change.NewDependencies(store, decisionsDir)
 				findings = check.Change(ch, loaded.Config, deps)
 				docFindings, err := check.Docs(opts)
 				if err != nil {
@@ -50,7 +52,7 @@ good-vibes check --fast`,
 				}
 				findings = append(findings, docFindings...)
 			} else {
-				findings, err = check.All(c.store(loaded, dir), opts)
+				findings, err = check.All(store, opts)
 				if err != nil {
 					return err
 				}

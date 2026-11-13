@@ -7,6 +7,7 @@ import (
 	"fmt"
 	"io/fs"
 	"os"
+	"path"
 	"path/filepath"
 	"strings"
 
@@ -52,6 +53,9 @@ type Options struct {
 	// Changed holds project-relative slash paths this change touched. It
 	// selects the stricter lint level for changed docs.
 	Changed map[string]bool
+	// Store holds the active changes. The high-level guard reads amends from
+	// it. Nil builds a store from Config.Change.Dir under ProjectDir.
+	Store *change.Store
 	// LastChange resolves git history for the stale rule. Nil skips it.
 	LastChange docs.LastChangeFunc
 	// Fast skips the git-based stale scan and the generated index check, so a
@@ -67,7 +71,9 @@ func All(store *change.Store, opts Options) ([]Finding, error) {
 	if err != nil {
 		return nil, err
 	}
-	docFindings, err := Docs(opts)
+	docOpts := opts
+	docOpts.Store = store
+	docFindings, err := Docs(docOpts)
 	if err != nil {
 		return nil, err
 	}
@@ -87,15 +93,20 @@ func Changes(store *change.Store, cfg config.Config, deps change.Dependencies) (
 	return findings, nil
 }
 
-// Docs validates the docs tree: front matter and section rules, stale sources,
-// and the generated llms.txt map.
+// Docs validates the docs tree: front matter and section rules, the high-level
+// guards, stale sources, and the generated llms.txt map.
 func Docs(opts Options) ([]Finding, error) {
 	tree := docs.NewTree(opts.ProjectDir, opts.Config.Docs)
 	scan, err := tree.Scan()
 	if err != nil {
 		return nil, err
 	}
+	store := opts.Store
+	if store == nil {
+		store = change.NewStore(opts.Config.ChangesDir(opts.ProjectDir))
+	}
 	findings := make([]Finding, 0)
+	findings = append(findings, highLevelFindings(store, opts)...)
 	for _, finding := range scan.Lint(opts.Config.Docs, docs.LintOptions{Changed: opts.Changed}) {
 		findings = append(findings, docFinding(finding))
 	}
@@ -114,6 +125,95 @@ func Docs(opts Options) ([]Finding, error) {
 		})
 	}
 	return findings, nil
+}
+
+// highLevelFindings applies the guard to every high-level doc this change
+// touches. It runs in fast mode too, because a pre-commit hook is where a
+// session-style edit lands. A doc whose guard is off, and a change that only
+// adds glossary terms, produce no finding.
+func highLevelFindings(store *change.Store, opts Options) []Finding {
+	if len(opts.Config.Docs.HighLevel) == 0 || len(opts.Changed) == 0 {
+		return nil
+	}
+	allowed := amendedDocs(store)
+	repo := gitx.New(opts.ProjectDir)
+	if !repo.IsRepo() {
+		return nil
+	}
+	var findings []Finding
+	for _, name := range opts.Config.Docs.HighLevelNames() {
+		cfg := opts.Config.Docs.HighLevel[name]
+		if cfg.Path == "" {
+			continue
+		}
+		rel := path.Clean(filepath.ToSlash(cfg.Path))
+		if !opts.Changed[rel] {
+			continue
+		}
+		before, err := repo.ShowHead(rel)
+		if err != nil {
+			findings = append(findings, highLevelError(opts.ProjectDir, rel, err))
+			continue
+		}
+		abs := filepath.Join(opts.ProjectDir, filepath.FromSlash(rel))
+		after, err := os.ReadFile(abs) //nolint:gosec // configured project path
+		if err != nil && !errors.Is(err, fs.ErrNotExist) {
+			findings = append(findings, highLevelError(opts.ProjectDir, rel, err))
+			continue
+		}
+		if errors.Is(err, fs.ErrNotExist) {
+			after = nil
+		}
+		if violation, blocked := docs.Guard(name, cfg, before, after, allowed[name]); blocked {
+			findings = append(findings, Finding{
+				Path:     abs,
+				Rule:     "high-level",
+				Severity: Error,
+				Message:  violation.Message(),
+			})
+		}
+	}
+	return findings
+}
+
+// amendedDocs returns the high-level doc names that an active change with
+// acceptable acceptance fields amends. A proposed or rejected change does not
+// unlock a doc, even when flow.require_accept is off: the guard exists to
+// require a person.
+func amendedDocs(store *change.Store) map[string]bool {
+	allowed := map[string]bool{}
+	if store == nil {
+		return allowed
+	}
+	changes, err := store.List()
+	if err != nil {
+		return allowed
+	}
+	for _, c := range changes {
+		proposal, err := c.LoadProposal()
+		if err != nil {
+			continue
+		}
+		meta := proposal.Meta
+		if !meta.Status.NeedsAcceptance() || len(meta.AcceptanceProblems()) > 0 {
+			continue
+		}
+		for _, name := range meta.Amends {
+			allowed[name] = true
+		}
+	}
+	return allowed
+}
+
+// highLevelError reports a guard that could not read one side of the
+// comparison, so a broken read never silently passes.
+func highLevelError(projectDir, rel string, err error) Finding {
+	return Finding{
+		Path:     filepath.Join(projectDir, filepath.FromSlash(rel)),
+		Rule:     "high-level",
+		Severity: Error,
+		Message:  err.Error(),
+	}
 }
 
 // docFinding carries a docs finding into the check output.
@@ -246,6 +346,12 @@ func proposalFindings(c *change.Change, proposal *change.Proposal, cfg config.Co
 		}
 		if !markdown.HasSection(proposal.Body, section) {
 			add("proposal", fmt.Sprintf(`missing "## %s" section`, section))
+		}
+	}
+	for _, name := range proposal.Meta.Amends {
+		doc, ok := cfg.Docs.HighLevel[name]
+		if !ok || doc.Path == "" {
+			add("amends", fmt.Sprintf("amends %q names no configured high-level doc", name))
 		}
 	}
 	if cfg.Flow.RequireAccept && proposal.Meta.Status.NeedsAcceptance() {

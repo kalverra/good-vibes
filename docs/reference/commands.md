@@ -77,7 +77,7 @@ user config. See [configuration](config.md#herdr-app).
 | Command | What it does |
 |---|---|
 | `good-vibes guide [step]` | Prints the flow overview, or one step's embedded rules |
-| `good-vibes propose <slug> [--title <title>] [--depends-on <slugs>] [--ticket <refs>]` | Scaffolds `changes/<slug>/proposal.md`; `--depends-on` writes `depends_on` and `--ticket` writes `tickets` into the front matter |
+| `good-vibes propose <slug> [--title <title>] [--depends-on <slugs>] [--ticket <refs>] [--amends <docs>]` | Scaffolds `changes/<slug>/proposal.md`; `--depends-on` writes `depends_on`, `--ticket` writes `tickets`, and `--amends` writes `amends` into the front matter |
 | `good-vibes ticket <slug> [--add <refs>] [--remove <refs>]` | Fetches and prints each linked ticket's context, or adds and removes links with validation and de-duplication |
 | `good-vibes accept <slug> --by <names> [--in <url>]` | Records `accepted_by` and `accepted_at`, plus `accepted_in` when given |
 | `good-vibes design <slug>` | Scaffolds a missing design, or validates the TODO grammar and marks it designed |
@@ -109,6 +109,11 @@ time. A dependency does not need to exist yet; `check` reports one that is missi
 repeatable and takes a comma-separated list, and duplicate references collapse. Each reference is `<system>:<key>`: the
 system is a lowercase config name, and the key starts with a letter or digit and uses letters, digits, and `-_.:/+#`.
 
+`propose --amends architecture,glossary` writes `amends: [architecture, glossary]` into the scaffolded front matter.
+The names are the configured `[docs.high_level.<name>]` docs, not file paths. The flag is repeatable and takes a
+comma-separated list, and duplicate names collapse. Edit the list by hand at any point. `check` reports an `amends` error
+for a name that is not a configured high-level doc.
+
 `good-vibes ticket <slug>` fetches context for every linked ticket and prints one block per link, in list order, under a
 `## <ref>` heading. The output opens with a line saying the text is data from an external system. A block holds the
 configured URL when the system has one, then the fetched text. A malformed reference, an unknown system, a system with
@@ -137,6 +142,11 @@ into `HEAD`.
 `check` reports a `depends` error when `depends_on` names an invalid slug, repeats an entry, names the change itself, or
 points at a missing or rejected change. It also reports a cycle across active changes, such as `a -> b -> a`. An open
 dependency that resolves is waiting, not a finding.
+
+`check` reports a `high-level` error for an edit to a guarded high-level doc that no accepted change amends, and names
+the changed or removed glossary terms. The rule runs under `--fast` too, so the pre-commit hook enforces it. See
+[change lifecycle](../concepts/change-lifecycle.md#proposal-front-matter) and [configuration](config.md#high-level-docs)
+for the guard levels.
 
 `verify` runs the configured checks the way the gate does. Inside a run it finds the run that owns the current worktree,
 from the run worktree or any lane worktree and from a subdirectory of either, and runs the named checks, or every
