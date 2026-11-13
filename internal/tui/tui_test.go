@@ -7045,3 +7045,177 @@ func TestLiveInspectorVerificationGateBlock(t *testing.T) {
 	cleared := plain(strings.Join(model.inspectorLines(0, 80, 20, false), "\n"))
 	assert.NotContains(t, cleared, "Verification Gate")
 }
+
+func TestDashboardPlanCollapsesDoneAndQueuedTasksWithInlineCode(t *testing.T) {
+	t.Parallel()
+	roles := testRoles()
+	longDone := "Implement `fitInline` in `internal/tui/inline.go` so long completed tasks stay on one truncated line"
+	longActive := "Wrap `renderTaskLine` in `internal/tui/dashboard_render.go` across multiple lines when it is active"
+	longQueued := "Update `renderFinalGate` in `internal/tui/dashboard_render.go` to align trailing metadata columns"
+	view := viewOf(viewPhase(
+		1, "Phase 1: Layout", runview.PhaseActive, orchestrate.Usage{HasCost: true, CostUSD: 0.79, DurationMS: 65_000},
+		doneTask(longDone, 30*time.Second, 0.24, true),
+		openTask(longActive),
+		openTask(longQueued),
+	))
+	model := newDashModel(DashboardOptions{
+		Catalog:   testCatalog(),
+		Change:    "tui-master-detail",
+		Profile:   "careful",
+		Roles:     roles,
+		MaxRounds: 3,
+		Now:       time.Now,
+	})
+	model.apply(orchestrate.Event{
+		Kind:  orchestrate.EventTaskStarted,
+		Phase: 1,
+		Task:  2,
+		Roles: roles,
+	})
+	feedDashboardView(model, view)
+
+	// Completed and queued tasks collapse to 1 line with inline truncation;
+	// only the active task wraps and renders the pipeline below.
+	raw := model.renderPlan(80)
+	lines := strings.Split(plain(raw), "\n")
+	var doneLines, activeLines, queuedLines []string
+	for _, line := range lines {
+		switch {
+		case strings.Contains(line, "1. Implement"):
+			doneLines = append(doneLines, line)
+		case strings.Contains(line, "2. Wrap"):
+			activeLines = append(activeLines, line)
+		case strings.Contains(line, "multiple lines") || strings.Contains(line, "dashboard_render.go` across"):
+			activeLines = append(activeLines, line)
+		case strings.Contains(line, "3. Update"):
+			queuedLines = append(queuedLines, line)
+		}
+	}
+	assert.Len(t, doneLines, 1)
+	assert.Contains(t, doneLines[0], "…")
+	assert.Contains(t, raw, codeStyle.Render("fitInline"))
+
+	assert.Len(t, queuedLines, 1)
+	assert.Contains(t, queuedLines[0], "…")
+	assert.Contains(t, raw, codeStyle.Render("renderFinalGate"))
+
+	assert.GreaterOrEqual(t, len(activeLines), 2, "active task should wrap across multiple lines")
+	assert.Contains(t, plain(raw), "└─")
+}
+
+func TestDashboardPlanRemoves100ColumnCapAndAlignsColumns(t *testing.T) {
+	t.Parallel()
+	roles := testRoles()
+	now := time.Date(2026, 11, 13, 10, 0, 0, 0, time.UTC)
+	view := viewOf(
+		viewPhase(
+			1,
+			"Phase 1: Foundation",
+			runview.PhaseDone,
+			orchestrate.Usage{HasCost: true, CostUSD: 0.28, DurationMS: 450_000},
+			doneTask("Setup", 450*time.Second, 0.28, true),
+		),
+		viewPhase(
+			2,
+			"Phase 2: Rendering",
+			runview.PhaseActive,
+			orchestrate.Usage{HasCost: true, CostUSD: 12.34, DurationMS: 1_355_000},
+			doneTask("Tiny cost", 7*time.Second, 0.0042, true),
+			openTask("Active task"),
+			openTask("Queued task"),
+		),
+	)
+	view.Phases[1].Cadence = "change"
+	view.Final = &runview.FinalGate{Stage: "review"}
+	view.Lanes = []runview.Lane{{
+		Number:     1,
+		Phase:      2,
+		PhaseName:  "Phase 2: Rendering",
+		Task:       2,
+		TasksTotal: 3,
+		Round:      1,
+		MaxRounds:  3,
+		Status:     orchestrate.LaneRunning,
+		TaskText:   "Active task",
+	}}
+	clock := now
+	model := newDashModel(DashboardOptions{
+		Catalog:   testCatalog(),
+		Change:    "tui-master-detail",
+		Profile:   "careful",
+		Roles:     roles,
+		MaxRounds: 3,
+		Now:       func() time.Time { return clock },
+	})
+	model.apply(orchestrate.Event{
+		Kind:  orchestrate.EventTaskStarted,
+		Phase: 2,
+		Task:  2,
+		Roles: roles,
+	})
+	clock = clock.Add(65 * time.Second)
+	feedDashboardView(model, view)
+
+	// Plan and lanes use the full 140-column width rather than capping at 100.
+	plan140 := plain(model.renderPlan(140))
+	assert.Equal(t, 140, ansi.StringWidth(dashboardLine(plan140, "Phase 2: Rendering")))
+	assert.Equal(t, 140, ansi.StringWidth(dashboardLine(plan140, "Final gate")))
+
+	lanes140 := plain(model.renderLanes(140))
+	assert.Equal(t, 140, ansi.StringWidth(dashboardLine(lanes140, "lane 1")))
+
+	// Cost/duration │ separator aligns vertically across phases, tasks, and Final Gate.
+	pipeCol := func(sub string) int {
+		line := dashboardLine(plan140, sub)
+		idx := strings.Index(line, "│")
+		require.NotEqual(t, -1, idx, "expected │ in line %q", line)
+		return ansi.StringWidth(line[:idx])
+	}
+	p1Col := pipeCol("Phase 1: Foundation")
+	p2Col := pipeCol("Phase 2: Rendering")
+	t1Col := pipeCol("1. Tiny cost")
+	t2Col := pipeCol("2. Active task")
+	gateCol := pipeCol("Final gate")
+	assert.Equal(t, p1Col, p2Col)
+	assert.Equal(t, p1Col, t1Col)
+	assert.Equal(t, p1Col, t2Col)
+	assert.Equal(t, p1Col, gateCol)
+}
+
+func TestDashboardUnifiesCostPrecisionAcrossHeaderPlanAndCards(t *testing.T) {
+	t.Parallel()
+	roles := testRoles()
+	view := viewOf(viewPhase(
+		1,
+		"Phase 1: Precision",
+		runview.PhaseActive,
+		orchestrate.Usage{HasCost: true, CostUSD: 0.79, DurationMS: 30_000},
+		doneTask("Done task", 30*time.Second, 0.79, true),
+	))
+	view.Usage = orchestrate.Usage{HasCost: true, CostUSD: 0.79}
+	model := newDashModel(DashboardOptions{
+		Catalog:   testCatalog(),
+		Change:    "tui-master-detail",
+		Profile:   "careful",
+		Roles:     roles,
+		MaxRounds: 3,
+		Now:       time.Now,
+	})
+	model.width = 120
+	model.apply(orchestrate.Event{Kind: orchestrate.EventTaskStarted, Phase: 1, Task: 1, Roles: roles})
+	model.apply(orchestrate.Event{
+		Kind:  orchestrate.EventUsage,
+		Agent: 0,
+		Usage: harness.Usage{HasCost: true, CostUSD: 0.79, InputTokens: 1000, OutputTokens: 500},
+	})
+	feedDashboardView(model, view)
+
+	header := plain(model.renderHeader(120))
+	plan := plain(model.renderPlan(120))
+	cards := plain(model.renderAgents(120))
+
+	assert.Contains(t, header, "Cost: $0.79")
+	assert.Contains(t, plan, "$0.79")
+	assert.Contains(t, cards, "$0.79")
+	assert.NotContains(t, cards, "$0.790")
+}

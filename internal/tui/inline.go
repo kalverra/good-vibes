@@ -56,6 +56,19 @@ func wrapInline(text string, width int) []string {
 	return lines
 }
 
+// fitInline renders text on a single line, styling backticked spans as code and
+// truncating with an ellipsis when it exceeds width.
+func fitInline(text string, width int) string {
+	if width <= 0 {
+		return ""
+	}
+	words := inlineWords(text)
+	if len(words) == 0 {
+		return ""
+	}
+	return fit(joinInlineWords(words), width)
+}
+
 // joinInlineWords joins words, leaving punctuation attached to its neighbor.
 func joinInlineWords(words []inlineWord) string {
 	var b strings.Builder

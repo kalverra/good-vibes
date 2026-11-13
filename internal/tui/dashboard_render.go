@@ -523,7 +523,6 @@ func (m *dashModel) renderLanes(width int) string {
 	if len(running) == 0 {
 		return ""
 	}
-	width = min(width, 100)
 	var b strings.Builder
 	b.WriteString(activityDivider("Lanes", fmt.Sprintf("%d running", len(running)), width))
 	for _, lane := range running {
@@ -628,9 +627,6 @@ func (m *dashModel) renderPlan(width int) string {
 	if m.runView == nil || len(m.runView.Phases) == 0 {
 		return ""
 	}
-	// Keep task rows readable on an ultrawide terminal. The status column
-	// stays near the text instead of drifting to the far right.
-	width = min(width, 100)
 	phases := m.runView.Phases
 	current := m.currentPhaseIndex()
 	start, end := windowRange(len(phases), current, m.planPhaseLimit())
@@ -674,7 +670,32 @@ func (m *dashModel) renderFinalGate(width int) string {
 	if gate.Review != nil {
 		parts = append(parts, "review "+gate.Review.Verdict)
 	}
-	return subtleStyle.Render(planLine(left, strings.Join(parts, " · "), width))
+	if len(parts) > 0 {
+		left += "  " + strings.Join(parts, " · ")
+	}
+	status := "○ waiting"
+	switch gate.Stage {
+	case "approved":
+		status = "✓ approved"
+	case "verify", "fix", "review":
+		status = spinnerFrame(m.frame) + " " + gate.Stage
+	}
+	costDur := ""
+	if gate.Stage == "verify" || gate.Stage == "fix" || gate.Stage == "review" {
+		usage := m.inFlight()
+		elapsed, hasTime := m.taskElapsed()
+		costText := "$—"
+		if usage.HasCost {
+			costText = formatPlanCost(usage.CostUSD)
+		}
+		durText := "0s"
+		if hasTime {
+			durText = formatPlanDuration(elapsed)
+		}
+		costDur = planCostDur(costText, true, durText, true)
+	}
+	right := planTrailingCluster(costDur, taskStatusCell(status, planStatusWidth))
+	return subtleStyle.Render(planLine(left, right, width))
 }
 
 // changeEffort returns the change's effective rating from the view.
@@ -767,25 +788,30 @@ func (m *dashModel) phaseCluster(phase runview.Phase, current bool) string {
 	if !current && phase.Usage.Empty() {
 		return ""
 	}
-	parts := make([]string, 0, 3)
+	costText, hasCost := "", false
 	switch {
 	case phase.Usage.HasCost:
-		parts = append(parts, formatPlanCost(phase.Usage.CostUSD))
+		costText, hasCost = formatPlanCost(phase.Usage.CostUSD), true
 	case current:
-		parts = append(parts, "$—")
+		costText, hasCost = "$—", true
 	}
 	duration := time.Duration(phase.Usage.DurationMS) * time.Millisecond
+	durText, hasDur := "", false
 	switch {
 	case phase.Usage.DurationMS > 0:
-		parts = append(parts, formatPlanDuration(duration))
+		durText, hasDur = formatPlanDuration(duration), true
 	case current:
-		parts = append(parts, "0s")
+		durText, hasDur = "0s", true
 	}
+	cadence := ""
 	if current && phase.Cadence != "" {
 		hasReviewers := m.runView.Final != nil && len(m.runView.Final.Reviewers) > 0
-		parts = append(parts, orchestrate.ReviewLabel(phase.Cadence, hasReviewers))
+		cadence = orchestrate.ReviewLabel(phase.Cadence, hasReviewers)
 	}
-	return strings.Join(parts, " | ")
+	return planTrailingCluster(
+		planCostDur(costText, hasCost, durText, hasDur),
+		taskStatusCell(cadence, planStatusWidth),
+	)
 }
 
 // renderPhaseTasks draws the current phase's tasks with a window around the
@@ -814,11 +840,42 @@ func (m *dashModel) renderPhaseTasks(phase runview.Phase, width int) string {
 	return b.String()
 }
 
-// taskStatusWidth keeps every task state in one right-aligned column.
-const taskStatusWidth = 13
+const (
+	planCostWidth   = 7
+	planDurWidth    = 7
+	planStatusWidth = 15
+)
 
-// renderTaskLine draws one task, its status, and its totals. A long task wraps
-// under its own text instead of running past the status column.
+// planCostDur formats cost and duration into fixed-width right-aligned cells.
+func planCostDur(cost string, hasCost bool, dur string, hasDur bool) string {
+	if !hasCost && !hasDur {
+		return ""
+	}
+	costText := ""
+	if hasCost {
+		costText = cost
+	}
+	durText := ""
+	if hasDur {
+		durText = dur
+	}
+	return fmt.Sprintf("%*s │ %*s", planCostWidth, costText, planDurWidth, durText)
+}
+
+// planTrailingCluster joins the cost/duration cell and status cell with a fixed gap.
+func planTrailingCluster(costDur, statusCell string) string {
+	if costDur == "" {
+		return statusCell
+	}
+	if statusCell == "" {
+		return costDur
+	}
+	return costDur + "  " + statusCell
+}
+
+// renderTaskLine draws one task, its status, and its totals. Completed and
+// queued tasks collapse to one truncated inline-styled line; only the active
+// task wraps and shows the live pipeline below.
 func (m *dashModel) renderTaskLine(
 	phase runview.Phase,
 	index int,
@@ -828,33 +885,37 @@ func (m *dashModel) renderTaskLine(
 	current := phase.Number == m.phase && index == m.task
 	done := task.Done
 	status, statusStyle := m.taskStatus(done, current)
-	statusCell := taskStatusCell(statusStyle.Render(status), taskStatusWidth)
+	statusCell := taskStatusCell(statusStyle.Render(status), planStatusWidth)
 
 	right := ""
 	if done || current {
 		duration, cost, hasTime, hasCost := m.taskTotals(task, current)
-		parts := make([]string, 0, 2)
+		costText, showCost := "", false
 		switch {
 		case hasCost:
-			parts = append(parts, formatPlanCost(cost))
+			costText, showCost = formatPlanCost(cost), true
 		case current:
-			parts = append(parts, "$—")
+			costText, showCost = "$—", true
 		}
+		durText, showDur := "", false
 		switch {
 		case hasTime:
-			parts = append(parts, formatPlanDuration(duration))
+			durText, showDur = formatPlanDuration(duration), true
 		case current:
-			parts = append(parts, "0s")
+			durText, showDur = "0s", true
 		}
-		right = subtleStyle.Render(strings.Join(parts, " | "))
+		if costDur := planCostDur(costText, showCost, durText, showDur); costDur != "" {
+			right = subtleStyle.Render(costDur)
+		}
 	}
-	rightCluster := statusCell
-	if right != "" {
-		rightCluster = right + "  " + statusCell
-	}
+	rightCluster := planTrailingCluster(right, statusCell)
 
 	prefix := fmt.Sprintf("    %d. ", index)
 	room := width - lipgloss.Width(prefix) - lipgloss.Width(rightCluster) - 2
+	if !current || done {
+		text := fitInline(task.Text, max(room, 12))
+		return planLine(valueStyle.Render(prefix)+text, rightCluster, width)
+	}
 	wrapped := wrapInline(task.Text, max(room, 12))
 	if len(wrapped) == 0 {
 		wrapped = []string{""}
@@ -865,9 +926,7 @@ func (m *dashModel) renderTaskLine(
 	for _, line := range wrapped[1:] {
 		lines = append(lines, fit(indent+line, width))
 	}
-	if current && !done {
-		lines = append(lines, m.pipelineLine(indent, width))
-	}
+	lines = append(lines, m.pipelineLine(indent, width))
 	return strings.Join(lines, "\n")
 }
 
@@ -1445,7 +1504,7 @@ func (m *dashModel) usageLine(agent agentCard) string {
 	tokens := formatTokens(agent.usage.InputTokens+agent.usage.OutputTokens) + " tok"
 	cost := "$—"
 	if agent.usage.HasCost {
-		cost = formatCost(agent.usage.CostUSD)
+		cost = formatPlanCost(agent.usage.CostUSD)
 	}
 	return tokens + " · " + cost + " · " + formatSpeed(m.agentSpeed(agent))
 }
@@ -1474,18 +1533,6 @@ func formatTokens(tokens int) string {
 		return fmt.Sprintf("%.1fk", float64(tokens)/1_000)
 	default:
 		return strconv.Itoa(tokens)
-	}
-}
-
-// formatCost keeps small per-turn costs visible.
-func formatCost(cost float64) string {
-	switch {
-	case cost >= 1:
-		return fmt.Sprintf("$%.2f", cost)
-	case cost >= 0.01:
-		return fmt.Sprintf("$%.3f", cost)
-	default:
-		return fmt.Sprintf("$%.4f", cost)
 	}
 }
 
