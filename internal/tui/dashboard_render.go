@@ -1329,8 +1329,9 @@ func (m *dashModel) approvedState() chipState {
 	return chipPending
 }
 
-// renderAgents draws one card per worker and reviewer, followed by the Gate
-// Consensus card that closes the DAG.
+// renderAgents draws one card per worker and reviewer, followed by the Verify
+// Gate and Gate Consensus cards in a responsive multi-column grid sized to
+// width.
 func (m *dashModel) renderAgents(width int) string {
 	if len(m.agents) == 0 {
 		return ""
@@ -1346,33 +1347,66 @@ func (m *dashModel) renderAgents(width int) string {
 	if extra > 0 {
 		cardCount++
 	}
-	// Count the gate as a column so its width comes out of the same grid. Only
-	// split the gate onto its own row when the shared columns would be too
-	// narrow to read.
-	gateStacked := false
-	cardWidth := width / max(cardCount+1, 1)
-	if cardWidth < 18 {
-		gateStacked = true
-		cardWidth = (width - 2*(cardCount-1)) / max(cardCount, 1)
+	// Include [V] Verify Gate and [Σ] Gate Consensus in the grid.
+	totalCards := cardCount + 2
+	cols := rosterCardsPerRow(width, totalCards)
+	gap := 0
+	if cols > 1 {
+		gap = 1
 	}
-	cardWidth = min(max(cardWidth, 18), 44)
-	gateWidth := cardWidth
-	if gateStacked {
-		gateWidth = min(max(width, 18), 44)
+	cardWidth := (width - gap*(cols-1)) / max(cols, 1)
+	cardWidth = min(cardWidth, 44)
+	if cardWidth < 18 && width >= 18 && cols == 1 {
+		cardWidth = width
 	}
-	cards := make([]string, 0, len(agents)+2)
+
+	cards := make([]string, 0, totalCards)
 	for _, agent := range agents {
 		cards = append(cards, m.renderCard(agent, cardWidth))
 	}
 	if extra > 0 {
 		cards = append(cards, m.renderMoreCard(extra, cardWidth))
 	}
-	gate := m.renderGateCard(gateWidth)
-	if gateStacked {
-		return lipgloss.JoinHorizontal(lipgloss.Top, cards...) + "\n" + gate
+	cards = append(cards, m.renderVerifyCard(cardWidth), m.renderGateCard(cardWidth))
+
+	rows := make([]string, 0, (len(cards)+cols-1)/cols)
+	for i := 0; i < len(cards); i += cols {
+		end := min(i+cols, len(cards))
+		rowCards := cards[i:end]
+		if gap == 0 || len(rowCards) == 1 {
+			rows = append(rows, lipgloss.JoinHorizontal(lipgloss.Top, rowCards...))
+			continue
+		}
+		spaced := make([]string, 0, len(rowCards)*2-1)
+		for j, card := range rowCards {
+			if j > 0 {
+				spaced = append(spaced, " ")
+			}
+			spaced = append(spaced, card)
+		}
+		rows = append(rows, lipgloss.JoinHorizontal(lipgloss.Top, spaced...))
 	}
-	cards = append(cards, gate)
-	return lipgloss.JoinHorizontal(lipgloss.Top, cards...)
+	return strings.Join(rows, "\n")
+}
+
+// rosterCardsPerRow chooses the column count for the Roster & Gates grid:
+// 1 column below 48 cols, 2 columns for 48..95 (and 4-card layouts below 116 so
+// card titles and usage lines fit without truncation), and up to 4 columns at
+// 116+ cols.
+func rosterCardsPerRow(width, count int) int {
+	if count <= 1 || width < 48 {
+		return 1
+	}
+	if width <= 95 {
+		return min(2, count)
+	}
+	if width < 116 {
+		if count == 3 {
+			return 3
+		}
+		return min(2, count)
+	}
+	return min(4, count)
 }
 
 // cardBodyHeight keeps every card in the row the same height.
@@ -1492,6 +1526,100 @@ func (m *dashModel) gateChipState(summary gateSummary) chipState {
 	}
 }
 
+// renderVerifyCard draws the [V] Verify Gate card with live check status,
+// failure budget, and up to three check rows from activeChecks().
+func (m *dashModel) renderVerifyCard(width int) string {
+	checks := m.activeChecks()
+	status, statusStyle, borderColor := m.verifyCardState(checks)
+
+	room := max(width-4, 1)
+	lines := make([]string, 0, cardBodyHeight)
+
+	line1 := statusStyle.Render(status)
+	if m.verifyFails > 0 {
+		budget := fmt.Sprintf("fails %d", m.verifyFails)
+		if m.maxVerifyFails > 0 {
+			budget = fmt.Sprintf("fails %d/%d", m.verifyFails, m.maxVerifyFails)
+		}
+		line1 += "  " + warnStyle.Render(budget)
+	}
+	lines = append(lines, fit(line1, room))
+
+	if len(checks) == 0 {
+		lines = append(lines, subtleStyle.Render(fit("no checks yet", room)))
+	} else {
+		now := m.now()
+		limit := min(len(checks), 3)
+		if len(checks) > 3 {
+			limit = 2
+		}
+		for _, check := range checks[:limit] {
+			lines = append(lines, renderVerifyCardCheckRow(check, now, m.frame, room))
+		}
+		if len(checks) > 3 {
+			lines = append(lines, subtleStyle.Render(fit(fmt.Sprintf("+%d more", len(checks)-2), room)))
+		}
+	}
+	for len(lines) < cardBodyHeight {
+		lines = append(lines, "")
+	}
+
+	rendered := idleStyle.BorderForeground(borderColor).Width(width).Height(cardBodyHeight).Render(
+		strings.Join(lines[:cardBodyHeight], "\n"),
+	)
+	renderedLines := strings.Split(rendered, "\n")
+	if len(renderedLines) > 0 {
+		top := cardTop("[V] Verify Gate", width)
+		renderedLines[0] = lipgloss.NewStyle().Foreground(borderColor).Render(top)
+	}
+	return strings.Join(renderedLines, "\n")
+}
+
+// verifyCardState maps verify stage and activeChecks() to the card's status
+// label, style, and border color.
+func (m *dashModel) verifyCardState(checks []orchestrate.CheckState) (string, lipgloss.Style, color.Color) {
+	if m.stopped {
+		return "✗ stopped", failStyle, colorRed
+	}
+	var running, failed, passed, total int
+	for _, check := range checks {
+		total++
+		switch check.State {
+		case orchestrate.CheckFailed:
+			failed++
+		case orchestrate.CheckRunning:
+			running++
+		case orchestrate.CheckPassed, orchestrate.CheckSkipped:
+			passed++
+		}
+	}
+	switch {
+	case failed > 0 || strings.HasPrefix(m.verify, "failed"):
+		return "✗ failed", failStyle, colorRed
+	case running > 0 || m.verify == "running" || m.stage == stageVerify:
+		return spinnerFrame(m.frame) + " running", selectedStyle, colorCyan
+	case m.verify == "passed" || m.stage > stageVerify || (total > 0 && passed == total):
+		return "✓ passed", okStyle, colorGreen
+	default:
+		return "○ waiting", subtleStyle, colorLine
+	}
+}
+
+func renderVerifyCardCheckRow(check orchestrate.CheckState, now time.Time, frame, width int) string {
+	glyph, style := verifyCheckGlyph(check.State)
+	if check.State == orchestrate.CheckRunning {
+		glyph = spinnerFrame(frame)
+		style = selectedStyle
+	} else if check.State == orchestrate.CheckPassed && check.Reused {
+		glyph = "↺"
+	}
+	line := style.Render(glyph) + " " + check.Name
+	if timing := verifyCheckTiming(check, now); timing != "" {
+		line += " " + subtleStyle.Render(timing)
+	}
+	return fit(line, width)
+}
+
 // renderGateCard draws the terminal DAG node that summarizes reviewer
 // convergence. It shares the agent cards' height so the row stays aligned.
 func (m *dashModel) renderGateCard(width int) string {
@@ -1535,17 +1663,66 @@ func (m *dashModel) cardBody(agent agentCard, width int) string {
 	lines := make([]string, 0, cardBodyHeight)
 	lines = append(lines, m.cardStatusLine(agent, room))
 	lines = append(lines, subtleStyle.Render(fit(m.usageLine(agent), room)))
-	lines = append(lines, fit(m.verdictLine(agent), room))
-
-	extra := ""
-	if agent.index > 0 && agent.reviews > 0 {
-		extra = fmt.Sprintf("Reviewed %d · %d approved", agent.reviews, agent.approvals)
+	if agent.index == 0 {
+		lines = append(lines, fit(m.workerStepLine(agent), room))
+		lines = append(lines, subtleStyle.Render(fit(m.workerContextLine(), room)))
+	} else {
+		lines = append(lines, fit(m.verdictLine(agent), room))
+		extra := ""
+		if agent.reviews > 0 {
+			extra = fmt.Sprintf("Reviewed %d · %d approved", agent.reviews, agent.approvals)
+		}
+		lines = append(lines, subtleStyle.Render(fit(extra, room)))
 	}
-	lines = append(lines, subtleStyle.Render(fit(extra, room)))
 	for len(lines) < cardBodyHeight {
 		lines = append(lines, "")
 	}
 	return strings.Join(lines[:cardBodyHeight], "\n")
+}
+
+// workerStepLine formats the worker's current doing step or detail for line 3.
+func (m *dashModel) workerStepLine(agent agentCard) string {
+	if agent.doing != "" {
+		return subtleStyle.Render("Step: ") + agent.doing
+	}
+	if agent.detail != "" {
+		return subtleStyle.Render(agent.detail)
+	}
+	return ""
+}
+
+// workerContextLine formats the active task and round context for line 4.
+func (m *dashModel) workerContextLine() string {
+	if m.runView != nil && m.runView.Final != nil &&
+		m.runView.Final.Stage != "" && m.runView.Final.Stage != orchestrate.GateStageApproved {
+		ctx := "Final gate · " + m.runView.Final.Stage
+		if m.runView.Final.MaxRounds > 0 && m.runView.Final.Round > 0 {
+			ctx += fmt.Sprintf(" · round %d/%d", m.runView.Final.Round, m.runView.Final.MaxRounds)
+		}
+		return ctx
+	}
+	if m.phase == 0 && m.task == 0 {
+		return ""
+	}
+	parts := make([]string, 0, 2)
+	switch {
+	case m.phase > 0 && m.task > 0:
+		parts = append(parts, fmt.Sprintf("P%d T%d", m.phase, m.task))
+	case m.task > 0:
+		parts = append(parts, fmt.Sprintf("Task %d", m.task))
+	case m.phase > 0:
+		parts = append(parts, fmt.Sprintf("Phase %d", m.phase))
+	}
+	if m.maxRounds > 0 && m.round > 0 {
+		roundStr := fmt.Sprintf("round %d/%d", m.round, m.maxRounds)
+		if m.reworking() {
+			roundStr += " (fixing)"
+		}
+		parts = append(parts, roundStr)
+	} else if m.round > 0 {
+		parts = append(parts, fmt.Sprintf("round %d", m.round))
+	}
+	return strings.Join(parts, " · ")
 }
 
 // cardStatusLine right-aligns the throughput sparkline beside the agent state.

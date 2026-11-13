@@ -273,7 +273,7 @@ runview/doc updates across multiple `internal/tui` files and tests.)
 
 ### Phase 3: Two-column Master-Detail layout and Verify Gate roster card
 
-- [ ] Add `[V] Verify Gate` card, upgrade Worker card lines 3–4 (`doing` step and task/round context), and arrange
+- [x] Add `[V] Verify Gate` card, upgrade Worker card lines 3–4 (`doing` step and task/round context), and arrange
       Roster & Gates in a responsive multi-column grid sized to its container width, with render tests across narrow and
       wide widths.
 - [ ] Switch `render()` Overview Mode to the 2-column Master-Detail split (Plan + Roster Grid + Event Log/Usage on left,

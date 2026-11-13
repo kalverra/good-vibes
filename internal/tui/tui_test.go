@@ -7332,3 +7332,200 @@ func TestDashboardFinalGateExpandsActiveStages(t *testing.T) {
 		assert.Contains(t, reviewOut, "reviewer · opencode:top]")
 	})
 }
+
+func TestDashboardVerifyCardStatesAndCheckRows(t *testing.T) {
+	t.Parallel()
+	now := time.Date(2026, 11, 13, 12, 0, 0, 0, time.UTC)
+	newModel := func() *dashModel {
+		return newDashModel(DashboardOptions{
+			Catalog:   testCatalog(),
+			Change:    "rate-limit-api",
+			Profile:   "careful",
+			Roles:     testRoles(),
+			MaxRounds: 3,
+			Now:       func() time.Time { return now },
+		})
+	}
+
+	t.Run("waiting with no checks", func(t *testing.T) {
+		t.Parallel()
+		m := newModel()
+		card := plain(m.renderVerifyCard(34))
+		assert.Contains(t, card, "[V] Verify Gate")
+		assert.Contains(t, card, "○ waiting")
+		assert.Contains(t, card, "no checks yet")
+		assert.Equal(t, 5, strings.Count(card, "\n"), "card has 6 lines (top + 4 body + bottom)")
+	})
+
+	t.Run("running with checks and overflow count", func(t *testing.T) {
+		t.Parallel()
+		m := newModel()
+		m.stage = stageVerify
+		m.verify = "running"
+		m.checks = []orchestrate.CheckState{
+			{Name: "lint", State: orchestrate.CheckPassed, DurationMS: 1000},
+			{Name: "test", State: orchestrate.CheckRunning, StartedAt: now.Add(-3 * time.Second).Format(time.RFC3339)},
+			{Name: "vet", State: orchestrate.CheckPassed, Reused: true},
+			{Name: "build", State: orchestrate.CheckSkipped},
+		}
+		card := plain(m.renderVerifyCard(34))
+		assert.Contains(t, card, "running")
+		assert.Contains(t, card, "✓ lint 1s")
+		assert.Contains(t, card, "test 3s")
+		assert.Contains(t, card, "+2 more")
+		assert.NotContains(t, card, "vet")
+	})
+
+	t.Run("up to three checks show all without overflow", func(t *testing.T) {
+		t.Parallel()
+		m := newModel()
+		m.stage = stageReview
+		m.verify = "passed"
+		m.checks = []orchestrate.CheckState{
+			{Name: "lint", State: orchestrate.CheckPassed, DurationMS: 1000},
+			{Name: "vet", State: orchestrate.CheckPassed, Reused: true},
+			{Name: "test", State: orchestrate.CheckPassed, DurationMS: 4000},
+		}
+		card := plain(m.renderVerifyCard(34))
+		assert.Contains(t, card, "✓ passed")
+		assert.Contains(t, card, "✓ lint 1s")
+		assert.Contains(t, card, "↺ vet reused")
+		assert.Contains(t, card, "✓ test 4s")
+		assert.NotContains(t, card, "more")
+	})
+
+	t.Run("failed shows failure budget", func(t *testing.T) {
+		t.Parallel()
+		m := newModel()
+		m.verify = "failed"
+		m.verifyFails = 2
+		m.maxVerifyFails = 3
+		m.checks = []orchestrate.CheckState{
+			{Name: "test", State: orchestrate.CheckFailed, DurationMS: 2000},
+		}
+		card := plain(m.renderVerifyCard(34))
+		assert.Contains(t, card, "✗ failed")
+		assert.Contains(t, card, "fails 2/3")
+		assert.Contains(t, card, "✗ test 2s")
+	})
+}
+
+func TestDashboardWorkerCardLinesThreeAndFour(t *testing.T) {
+	t.Parallel()
+	m := newDashModel(DashboardOptions{
+		Catalog:   testCatalog(),
+		Change:    "rate-limit-api",
+		Profile:   "careful",
+		Roles:     testRoles(),
+		MaxRounds: 3,
+		Now:       time.Now,
+	})
+	m.phase = 2
+	m.task = 3
+	m.round = 1
+	m.agents[0].state = orchestrate.AgentWorking
+	m.agents[0].detail = "implementing handler"
+	m.agents[0].doing = "editing internal/api/rate.go"
+
+	card := plain(m.renderCard(m.agents[0], 40))
+	assert.Contains(t, card, "Step: editing internal/api/rate.go")
+	assert.Contains(t, card, "P2 T3 · round 1/3")
+
+	// Rework round marks fixing context; clearing doing falls back to detail.
+	m.round = 2
+	m.changesRequested = true
+	m.agents[0].doing = ""
+	card = plain(m.renderCard(m.agents[0], 40))
+	assert.Contains(t, card, "implementing handler")
+	assert.Contains(t, card, "P2 T3 · round 2/3 (fixing)")
+
+	// Active Final Gate replaces task context on line 4.
+	m.runView = &runview.View{
+		Final: &runview.FinalGate{
+			Stage:     orchestrate.GateStageVerify,
+			Round:     1,
+			MaxRounds: 2,
+		},
+	}
+	card = plain(m.renderCard(m.agents[0], 40))
+	assert.Contains(t, card, "Final gate · verify · round 1/2")
+}
+
+func TestDashboardRosterGridResponsiveWidths(t *testing.T) {
+	t.Parallel()
+	roles := testRoles()
+	m := newDashModel(DashboardOptions{
+		Catalog:   testCatalog(),
+		Change:    "rate-limit-api",
+		Profile:   "careful",
+		Roles:     roles,
+		MaxRounds: 3,
+		Now:       time.Now,
+	})
+
+	assertWidthFits := func(t *testing.T, rendered string, maxWidth int) {
+		t.Helper()
+		for line := range strings.SplitSeq(rendered, "\n") {
+			assert.LessOrEqual(t, ansi.StringWidth(line), maxWidth, "line %q exceeds width %d", plain(line), maxWidth)
+		}
+	}
+
+	t.Run("narrow width (<48) stacks 1 column", func(t *testing.T) {
+		t.Parallel()
+		grid := m.renderAgents(40)
+		assertWidthFits(t, grid, 40)
+		out := plain(grid)
+		assert.Contains(t, out, "[1] worker")
+		assert.Contains(t, out, "[2] reviewer 1")
+		assert.Contains(t, out, "[V] Verify Gate")
+		assert.Contains(t, out, "[Σ] Gate Consensus")
+		// 4 stacked cards * 6 lines = 24 lines.
+		assert.Len(t, strings.Split(out, "\n"), 24)
+	})
+
+	t.Run("medium width (48..95) arranges 2 columns", func(t *testing.T) {
+		t.Parallel()
+		for _, w := range []int{48, 60, 80} {
+			grid := m.renderAgents(w)
+			assertWidthFits(t, grid, w)
+			out := plain(grid)
+			// 2 rows of 2 cards = 12 lines.
+			assert.Len(t, strings.Split(out, "\n"), 12, "width %d should render 2 rows", w)
+			assert.Contains(t, dashboardLine(out, "[1] worker"), "[2] reviewer 1")
+			assert.Contains(t, dashboardLine(out, "[V] Verify Gate"), "[Σ] Gate Consensus")
+		}
+	})
+
+	t.Run("wide width (140) arranges up to 4 columns", func(t *testing.T) {
+		t.Parallel()
+		grid := m.renderAgents(140)
+		assertWidthFits(t, grid, 140)
+		out := plain(grid)
+		// 1 row of 4 cards = 6 lines.
+		assert.Len(t, strings.Split(out, "\n"), 6)
+		top := dashboardLine(out, "[1] worker")
+		assert.Contains(t, top, "[2] reviewer 1")
+		assert.Contains(t, top, "[V] Verify Gate")
+		assert.Contains(t, top, "[Σ] Gate Consensus")
+	})
+
+	t.Run("5 cards at wide width wrap cleanly into 4 + 1", func(t *testing.T) {
+		t.Parallel()
+		roles5 := testRoles()
+		roles5.Reviewers = append(roles5.Reviewers, orchestrate.Role{Harness: "codex", Tier: "top"})
+		m5 := newDashModel(DashboardOptions{
+			Catalog:   testCatalog(),
+			Change:    "rate-limit-api",
+			Profile:   "careful",
+			Roles:     roles5,
+			MaxRounds: 3,
+			Now:       time.Now,
+		})
+		grid := m5.renderAgents(140)
+		assertWidthFits(t, grid, 140)
+		out := plain(grid)
+		// 2 rows (4 cards + 1 card) = 12 lines.
+		assert.Len(t, strings.Split(out, "\n"), 12)
+		assert.Contains(t, out, "[Σ] Gate Consensus")
+	})
+}
