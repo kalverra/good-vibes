@@ -319,7 +319,7 @@ and have a documented fallback)
 - [x] Release slots: add `Runner.Retire` and `Grid.Release`. Retire a lane's roles when it finishes and the roles a new
       lineup drops, and never on a stop path. A new role takes the lowest free slot. Tests cover a shrinking lineup, a
       finished parallel lane, slot reuse, and a stop that keeps every pane.
-- [ ] Remove the panel pointer: delete `writePanelPointer`, `showsPanelPointer`, and their tests, so the dashboard runs
+- [x] Remove the panel pointer: delete `writePanelPointer`, `showsPanelPointer`, and their tests, so the dashboard runs
       in the app without a pointer line. Add a test that `auto` resolves to the dashboard in the app and `--ui plain`
       still resolves to plain.
 

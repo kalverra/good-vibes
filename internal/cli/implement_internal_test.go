@@ -2,6 +2,8 @@ package cli
 
 import (
 	"bytes"
+	"io"
+	"os"
 	"path/filepath"
 	"testing"
 	"time"
@@ -12,7 +14,6 @@ import (
 	"github.com/kalverra/good-vibes/internal/change"
 	"github.com/kalverra/good-vibes/internal/config"
 	"github.com/kalverra/good-vibes/internal/fsx"
-	"github.com/kalverra/good-vibes/internal/herdr"
 	"github.com/kalverra/good-vibes/internal/implement"
 	"github.com/kalverra/good-vibes/internal/orchestrate"
 	"github.com/kalverra/good-vibes/internal/tui"
@@ -497,69 +498,6 @@ func TestResolveRunner(t *testing.T) {
 	}
 }
 
-func TestShowsPanelPointer(t *testing.T) {
-	t.Parallel()
-	tests := []struct {
-		name   string
-		ui     string
-		target herdr.TargetKind
-		state  herdr.ModState
-		want   bool
-	}{
-		{
-			name:   "plain in the app with the mod",
-			ui:     config.UIPlain,
-			target: herdr.TargetCore,
-			state:  herdr.StateCurrent,
-			want:   true,
-		},
-		{
-			name:   "an outdated mod still has a panel",
-			ui:     config.UIPlain,
-			target: herdr.TargetCore,
-			state:  herdr.StateOutdated,
-			want:   true,
-		},
-		{
-			name:   "an edited mod still has a panel",
-			ui:     config.UIPlain,
-			target: herdr.TargetCore,
-			state:  herdr.StateEdited,
-			want:   true,
-		},
-		{
-			name:   "a missing mod has no panel",
-			ui:     config.UIPlain,
-			target: herdr.TargetCore,
-			state:  herdr.StateMissing,
-		},
-		{
-			name:   "the dashboard gets no pointer",
-			ui:     config.UIDashboard,
-			target: herdr.TargetCore,
-			state:  herdr.StateCurrent,
-		},
-		{
-			name:   "outside the app",
-			ui:     config.UIPlain,
-			target: herdr.TargetNone,
-			state:  herdr.StateCurrent,
-		},
-		{
-			name:   "the multiplexer",
-			ui:     config.UIPlain,
-			target: herdr.TargetLegacy,
-			state:  herdr.StateCurrent,
-		},
-	}
-	for _, test := range tests {
-		t.Run(test.name, func(t *testing.T) {
-			t.Parallel()
-			assert.Equal(t, test.want, showsPanelPointer(test.ui, test.target, test.state))
-		})
-	}
-}
-
 func TestResolveUI(t *testing.T) {
 	t.Parallel()
 	tests := []struct {
@@ -567,6 +505,7 @@ func TestResolveUI(t *testing.T) {
 		cfgUI   string
 		runner  string
 		flag    string
+		tty     bool
 		want    string
 		wantErr bool
 	}{
@@ -580,6 +519,21 @@ func TestResolveUI(t *testing.T) {
 			name:   "non-terminal with herdr runner defaults to plain",
 			cfgUI:  config.UIAuto,
 			runner: config.RunnerHerdr,
+			want:   config.UIPlain,
+		},
+		{
+			name:   "auto on a terminal in the app resolves to dashboard",
+			cfgUI:  config.UIAuto,
+			runner: config.RunnerHerdr,
+			tty:    true,
+			want:   config.UIDashboard,
+		},
+		{
+			name:   "explicit plain flag on a terminal in the app resolves to plain",
+			cfgUI:  config.UIAuto,
+			runner: config.RunnerHerdr,
+			flag:   config.UIPlain,
+			tty:    true,
 			want:   config.UIPlain,
 		},
 		{
@@ -609,7 +563,16 @@ func TestResolveUI(t *testing.T) {
 					Runner: test.runner,
 				},
 			}
-			got, err := resolveUI(cfg, test.flag, &bytes.Buffer{}, &bytes.Buffer{})
+			var stdin io.Reader = &bytes.Buffer{}
+			var stdout io.Writer = &bytes.Buffer{}
+			if test.tty {
+				// /dev/null is a character device, which satisfies the terminal stat check without needing a pty.
+				devNull, err := os.OpenFile(os.DevNull, os.O_RDWR, 0)
+				require.NoError(t, err)
+				defer func() { _ = devNull.Close() }()
+				stdin, stdout = devNull, devNull
+			}
+			got, err := resolveUI(cfg, test.flag, stdin, stdout)
 			if test.wantErr {
 				require.Error(t, err)
 				return

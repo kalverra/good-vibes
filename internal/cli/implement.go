@@ -931,7 +931,6 @@ func (c *command) runOrchestrated(
 	if err != nil {
 		return err
 	}
-	c.writePanelPointer(ui)
 	interactive := isTerminalReader(c.app.Stdin) && isTerminal(c.app.Stdout)
 	var roster []orchestrate.PhaseLineup
 	if plan != nil {
@@ -1081,27 +1080,6 @@ func resolveRunner(cfg config.Config, environ []string) string {
 func withResolvedRunner(cfg config.Config, environ []string) config.Config {
 	cfg.Implement.Runner = resolveRunner(cfg, environ)
 	return cfg
-}
-
-// showsPanelPointer reports whether a plain run should point at the panel. The
-// dashboard and a missing mod stay quiet.
-func showsPanelPointer(ui string, target herdr.TargetKind, state herdr.ModState) bool {
-	return ui == config.UIPlain && target == herdr.TargetCore && state != herdr.StateMissing
-}
-
-// writePanelPointer points a plain run inside the app at the panel.
-func (c *command) writePanelPointer(ui string) {
-	target := herdr.Detect(c.app.Environ).Kind
-	if target != herdr.TargetCore {
-		return
-	}
-	state, err := herdr.State()
-	if err != nil {
-		return
-	}
-	if showsPanelPointer(ui, target, state) {
-		writef(c.app.Stdout, "Agents and checks are in the run's worktree space.\n")
-	}
 }
 
 // resolveUI applies the flag, config, and terminal check.

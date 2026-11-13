@@ -382,33 +382,3 @@ func TestImplementSkipsHerdrSetupOutsideTheApp(t *testing.T) {
 	require.NoError(t, err)
 	assert.Equal(t, herdr.StateMissing, state)
 }
-
-func TestImplementPlainRunInsideAppPointsAtPanel(t *testing.T) {
-	h := newHarness(t)
-	home := t.TempDir()
-	t.Setenv("HERDR_APP_HOME", home)
-	h.mustRun("init")
-	h.designedChange()
-	h.adapter = &fakeAdapter{}
-	inApp(h)
-	userApp(t, h, "on")
-	require.NoError(t, herdr.Install("0.1.0", false))
-
-	err := h.run("implement", "rate-limit-api", "--style", "orchestrated", "--no-pick", "--ui", "plain")
-
-	require.Error(t, err, "the temp project is not a git repository")
-	assert.Contains(t, h.out.String(), "Agents and checks are in the run's worktree space.")
-}
-
-func TestImplementPlainRunOutsideAppOmitsPanelPointer(t *testing.T) {
-	t.Parallel()
-	h := newHarness(t)
-	h.mustRun("init")
-	h.designedChange()
-	h.adapter = &fakeAdapter{}
-
-	err := h.run("implement", "rate-limit-api", "--style", "orchestrated", "--no-pick", "--ui", "plain")
-
-	require.Error(t, err, "the temp project is not a git repository")
-	assert.NotContains(t, h.out.String(), "Agents and checks are in the run's worktree space.")
-}
