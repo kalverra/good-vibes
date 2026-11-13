@@ -309,7 +309,7 @@ func (m *dashModel) renderCompactPlan(width int) string {
 		}
 		return subtleStyle.Render(fit(position, width))
 	}
-	left := "▸ " + PhaseLabel(phase.Number, phase.Name)
+	left := PhaseLabel(phase.Number, phase.Name)
 	if badge := phase.Effort.Badge(); badge != "" {
 		left += "  " + badge
 	}
@@ -318,7 +318,7 @@ func (m *dashModel) renderCompactPlan(width int) string {
 	if m.task > 0 {
 		right = fmt.Sprintf("task %d", m.task)
 	}
-	return selectedStyle.Render(planLine(left, right, width))
+	return planLine(labelStyle.Render("▸ ")+activeTextStyle.Render(left), subtleStyle.Render(right), width)
 }
 
 // renderCompactAgents lists one line per agent and the gate summary. A limit of
@@ -332,7 +332,7 @@ func (m *dashModel) renderCompactAgents(width, limit int) string {
 	for _, agent := range m.agents {
 		label := fmt.Sprintf("[%d] %s", agent.index+1, agentLabel(agent))
 		if agent.index == focused {
-			label += " ★"
+			label += " " + labelStyle.Render("★")
 		}
 		lines = append(lines, planLine(label, m.agentStatus(agent), width))
 	}
@@ -571,7 +571,7 @@ func (m *dashModel) renderMinimap(width, height int) string {
 	for i, agent := range m.agents {
 		marker := "  "
 		if i == focused {
-			marker = selectedStyle.Render("★ ")
+			marker = labelStyle.Render("★ ")
 		}
 		label := fmt.Sprintf("%s%d %s", marker, agent.index+1, agentLabel(agent))
 		b.WriteString(planLine(label, m.agentStatus(agent), max(width-2, 1)))
@@ -814,8 +814,8 @@ func (m *dashModel) renderFinalGate(width int) string {
 	}
 
 	if gate.Stage == orchestrate.GateStageApproved {
-		left := okStyle.Render("✓") + subtleStyle.Render(" Final gate"+suffix)
-		right := planTrailingCluster("", taskStatusCell(okStyle.Render("✓ approved")))
+		left := okStyle.Render("✓") + doneTextStyle.Render(" Final gate"+suffix)
+		right := planTrailingCluster("", taskStatusCell(okStyle.Render("✓")+doneTextStyle.Render(" approved")))
 		return planLine(left, right, width)
 	}
 	if !active {
@@ -836,9 +836,13 @@ func (m *dashModel) renderFinalGate(width int) string {
 	}
 	costDur := subtleStyle.Render(planCostDur(costText, true, durText, true))
 	status := spinnerFrame(m.frame) + " " + gate.Stage
-	statusCell := taskStatusCell(selectedStyle.Render(status))
+	statusStyle := labelStyle
+	if gate.Stage == orchestrate.GateStageVerify || gate.Stage == orchestrate.GateStageFix {
+		statusStyle = warnStyle
+	}
+	statusCell := taskStatusCell(statusStyle.Render(status))
 	right := planTrailingCluster(costDur, statusCell)
-	head := planLine(selectedStyle.Render("▸ Final gate"+suffix), right, width)
+	head := planLine(labelStyle.Render("▸ ")+activeTextStyle.Render("Final gate"+suffix), right, width)
 	detail := m.renderFinalGateDetail(gate, width)
 	if detail == "" {
 		return head
@@ -940,7 +944,7 @@ func (m *dashModel) finalCheckBadge(check orchestrate.CheckState) string {
 	case orchestrate.CheckFailed:
 		return failStyle.Render("[✗ " + check.Name + "]")
 	case orchestrate.CheckRunning:
-		return selectedStyle.Render("[" + spinnerFrame(m.frame) + " " + check.Name + "]")
+		return warnStyle.Render("[" + spinnerFrame(m.frame) + " " + check.Name + "]")
 	case orchestrate.CheckSkipped:
 		return subtleStyle.Render("[– " + check.Name + "]")
 	default:
@@ -1002,16 +1006,6 @@ func (m *dashModel) planTaskLimit() int {
 
 // renderPhaseLine draws one phase and its totals.
 func (m *dashModel) renderPhaseLine(phase runview.Phase, current bool, width int) string {
-	marker := "  "
-	style := subtleStyle
-	switch {
-	case current:
-		marker = "▸ "
-		style = selectedStyle
-	case phase.State == runview.PhaseDone:
-		marker = "✓ "
-		style = okStyle
-	}
 	count := "(" + taskCount(phase.TasksTotal) + ")"
 	switch {
 	case current:
@@ -1021,13 +1015,20 @@ func (m *dashModel) renderPhaseLine(phase runview.Phase, current bool, width int
 	case phase.TasksDone > 0:
 		count = fmt.Sprintf("(%d/%d tasks)", phase.TasksDone, phase.TasksTotal)
 	}
-	left := marker + PhaseLabel(phase.Number, phase.Name)
+	title := PhaseLabel(phase.Number, phase.Name)
 	if badge := phase.Effort.Badge(); badge != "" {
-		left += "  " + badge
+		title += "  " + badge
 	}
-	left += "  " + count
+	title += "  " + count
 	right := m.phaseCluster(phase, current)
-	return style.Render(planLine(left, right, width))
+	switch {
+	case current:
+		return planLine(labelStyle.Render("▸ ")+activeTextStyle.Render(title), subtleStyle.Render(right), width)
+	case phase.State == runview.PhaseDone:
+		return planLine(okStyle.Render("✓ ")+doneTextStyle.Render(title), doneTextStyle.Render(right), width)
+	default:
+		return subtleStyle.Render(planLine("  "+title, right, width))
+	}
 }
 
 // phaseCluster renders a phase's saved spend and time.
@@ -1134,8 +1135,13 @@ func (m *dashModel) renderTaskLine(
 ) string {
 	current := phase.Number == m.phase && index == m.task
 	done := task.Done
-	status, statusStyle := m.taskStatus(done, current)
-	statusCell := taskStatusCell(statusStyle.Render(status))
+	var statusCell string
+	if done {
+		statusCell = taskStatusCell(okStyle.Render("✓") + doneTextStyle.Render(" complete"))
+	} else {
+		status, statusStyle := m.taskStatus(done, current)
+		statusCell = taskStatusCell(statusStyle.Render(status))
+	}
 
 	right := ""
 	if done || current {
@@ -1155,7 +1161,11 @@ func (m *dashModel) renderTaskLine(
 			durText, showDur = "0s", true
 		}
 		if costDur := planCostDur(costText, showCost, durText, showDur); costDur != "" {
-			right = subtleStyle.Render(costDur)
+			if done {
+				right = doneTextStyle.Render(costDur)
+			} else {
+				right = subtleStyle.Render(costDur)
+			}
 		}
 	}
 	rightCluster := planTrailingCluster(right, statusCell)
@@ -1163,21 +1173,83 @@ func (m *dashModel) renderTaskLine(
 	prefix := fmt.Sprintf("    %d. ", index)
 	room := width - lipgloss.Width(prefix) - lipgloss.Width(rightCluster) - 2
 	if !current || done {
-		text := fitInline(task.Text, max(room, 12))
-		return planLine(valueStyle.Render(prefix)+text, rightCluster, width)
+		textStyle := subtleStyle
+		if done {
+			textStyle = doneTextStyle
+		}
+		text := fitInlineStyled(task.Text, max(room, 12), textStyle)
+		return planLine(textStyle.Render(prefix)+text, rightCluster, width)
 	}
-	wrapped := wrapInline(task.Text, max(room, 12))
+	wrapped := wrapInlineStyled(task.Text, max(room, 12), activeTextStyle)
 	if len(wrapped) == 0 {
 		wrapped = []string{""}
 	}
 	indent := strings.Repeat(" ", lipgloss.Width(prefix))
 	lines := make([]string, 0, len(wrapped)+1)
-	lines = append(lines, planLine(valueStyle.Render(prefix)+wrapped[0], rightCluster, width))
+	lines = append(lines, planLine(activeTextStyle.Render(prefix)+wrapped[0], rightCluster, width))
 	for _, line := range wrapped[1:] {
 		lines = append(lines, fit(indent+line, width))
 	}
 	lines = append(lines, m.pipelineLine(indent, width))
 	return strings.Join(lines, "\n")
+}
+
+// fitInlineStyled renders text on a single line with style applied to non-code
+// words, preserving codeStyle spans and truncating with an ellipsis.
+func fitInlineStyled(text string, width int, style lipgloss.Style) string {
+	if width <= 0 {
+		return ""
+	}
+	words := inlineWords(text)
+	if len(words) == 0 {
+		return ""
+	}
+	for i := range words {
+		if !words[i].code {
+			words[i].text = style.Render(words[i].text)
+		}
+	}
+	return fit(joinInlineWords(words), width)
+}
+
+// wrapInlineStyled splits text into display lines with style applied to
+// non-code words while preserving codeStyle spans.
+func wrapInlineStyled(text string, width int, style lipgloss.Style) []string {
+	words := inlineWords(text)
+	if len(words) == 0 {
+		return nil
+	}
+	width = max(width, 1)
+	lines := make([]string, 0, 2)
+	current := make([]inlineWord, 0, 8)
+	currentWidth := 0
+	flush := func() {
+		if len(current) == 0 {
+			return
+		}
+		lines = append(lines, joinInlineWords(current))
+		current = current[:0]
+		currentWidth = 0
+	}
+	for _, word := range words {
+		for _, piece := range splitInlineWord(word, width) {
+			if !piece.code {
+				piece.text = style.Render(piece.text)
+			}
+			separator := 0
+			if len(current) > 0 {
+				separator = inlineSeparator(current[len(current)-1], piece)
+			}
+			if len(current) > 0 && currentWidth+separator+piece.width > width {
+				flush()
+				separator = 0
+			}
+			current = append(current, piece)
+			currentWidth += separator + piece.width
+		}
+	}
+	flush()
+	return lines
 }
 
 // taskStatusCell right-aligns a styled state inside the fixed status column.
@@ -1221,7 +1293,7 @@ func (m *dashModel) taskStatus(done, current bool) (string, lipgloss.Style) {
 	case current && m.stopped:
 		return "! stopped", failStyle
 	case current:
-		return spinnerFrame(m.frame) + " working", selectedStyle
+		return spinnerFrame(m.frame) + " working", labelStyle
 	default:
 		return "○ waiting", subtleStyle
 	}
@@ -1723,7 +1795,7 @@ func (m *dashModel) verifyCardState(checks []orchestrate.CheckState) (string, li
 	case failed > 0 || strings.HasPrefix(m.verify, "failed"):
 		return "✗ failed", failStyle, colorRed
 	case running > 0 || m.verify == "running" || m.stage == stageVerify:
-		return spinnerFrame(m.frame) + " running", selectedStyle, colorCyan
+		return spinnerFrame(m.frame) + " running", warnStyle, colorYellow
 	case m.verify == "passed" || m.stage > stageVerify || (total > 0 && passed == total):
 		return "✓ passed", okStyle, colorGreen
 	default:
@@ -1735,7 +1807,7 @@ func renderVerifyCardCheckRow(check orchestrate.CheckState, now time.Time, frame
 	glyph, style := verifyCheckGlyph(check.State)
 	if check.State == orchestrate.CheckRunning {
 		glyph = spinnerFrame(frame)
-		style = selectedStyle
+		style = warnStyle
 	} else if check.State == orchestrate.CheckPassed && check.Reused {
 		glyph = "↺"
 	}
@@ -2434,6 +2506,12 @@ func activityDivider(label, right string, width int) string {
 	return subtleStyle.Render(fit(line, width))
 }
 
+// dashHint renders a dashboard footer keybinding as a keyPillStyle badge plus
+// a muted action label.
+func dashHint(key, action string) string {
+	return keyPillStyle.Render(key) + hintStyle.Render(" "+action)
+}
+
 // renderFooter draws the keys and the stop reason.
 func (m *dashModel) renderFooter(width int) string {
 	var b strings.Builder
@@ -2449,42 +2527,44 @@ func (m *dashModel) renderFooter(width int) string {
 	if m.holding {
 		b.WriteString(okStyle.Render("press any key to close"))
 	} else {
-		b.WriteString(hint("ctrl+c", "quit"))
+		pills := make([]string, 0, 7)
+		pills = append(pills, dashHint("ctrl+c", "quit"))
 		if m.opts.OpenSession != nil {
-			b.WriteString(hintStyle.Render("  ·  "))
-			b.WriteString(hint("a", "attach"))
+			pills = append(pills, dashHint("a", "attach"))
 		}
-		b.WriteString(hintStyle.Render("  ·  "))
-		b.WriteString(hint("1-9", "pin"))
-		b.WriteString(hintStyle.Render("  ·  "))
+		pills = append(pills, dashHint("1-9", "pin"))
 		if m.view == viewFocus {
-			b.WriteString(hint("esc", "overview"))
-			b.WriteString(hintStyle.Render("  ·  "))
-			b.WriteString(hint("j/k", "scroll"))
-			b.WriteString(hintStyle.Render("  ·  "))
-			b.WriteString(hint("f", "follow"))
+			pills = append(pills, dashHint("esc", "overview"), dashHint("j/k", "scroll"), dashHint("f", "follow"))
 		} else {
-			b.WriteString(hint("v", "focus"))
+			pills = append(pills, dashHint("v", "focus"))
 			if !m.compactViewport() {
-				b.WriteString(hintStyle.Render("  ·  "))
 				if m.usagePane {
-					b.WriteString(hint("u", "activity"))
+					pills = append(pills, dashHint("u", "activity"))
 				} else {
-					b.WriteString(hint("u", "usage"))
+					pills = append(pills, dashHint("u", "usage"))
 				}
 			}
 			if !m.opts.PickPhases && len(m.opts.Roster) == 0 {
-				b.WriteString(hintStyle.Render("  ·  "))
-				b.WriteString(hint("j/k", "scroll"))
-				b.WriteString(hintStyle.Render("  ·  "))
-				b.WriteString(hint("f", "follow"))
+				pills = append(pills, dashHint("j/k", "scroll"), dashHint("f", "follow"))
 			}
 		}
+		keysLine := strings.Join(pills, "  ")
+		rosterNote := ""
 		switch {
 		case m.opts.PickPhases:
-			b.WriteString(hintStyle.Render("  ·  agents are editable at each phase boundary"))
+			rosterNote = "agents are editable at each phase boundary"
 		case len(m.opts.Roster) > 0:
-			b.WriteString(hintStyle.Render("  ·  agents follow the saved phase roster"))
+			rosterNote = "agents follow the saved phase roster"
+		}
+		if rosterNote != "" {
+			note := hintStyle.Render(rosterNote)
+			if lipgloss.Width(keysLine)+2+lipgloss.Width(note) <= width {
+				b.WriteString(planLine(keysLine, note, width))
+			} else {
+				b.WriteString(fit(keysLine+hintStyle.Render("  ·  "+rosterNote), width))
+			}
+		} else {
+			b.WriteString(keysLine)
 		}
 	}
 	b.WriteByte('\n')

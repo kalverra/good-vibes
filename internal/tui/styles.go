@@ -62,6 +62,19 @@ var (
 	hintStyle = lipgloss.NewStyle().
 			Foreground(colorMuted)
 
+	keyPillStyle = lipgloss.NewStyle().
+			Bold(true).
+			Foreground(colorText).
+			Background(colorCodeBg).
+			Padding(0, 1)
+
+	doneTextStyle = lipgloss.NewStyle().
+			Foreground(colorMuted)
+
+	activeTextStyle = lipgloss.NewStyle().
+			Bold(true).
+			Foreground(colorText)
+
 	barStyle = lipgloss.NewStyle().
 			Foreground(colorCyan)
 

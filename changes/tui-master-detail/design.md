@@ -283,7 +283,7 @@ runview/doc updates across multiple `internal/tui` files and tests.)
 
 ### Phase 4: Semantic color hierarchy, footer badges, and docs
 
-- [ ] Apply muted styling to completed phase/task text with green `✓` glyphs, semantic active/warning/fail accents, and
+- [x] Apply muted styling to completed phase/task text with green `✓` glyphs, semantic active/warning/fail accents, and
       `keyPillStyle` footer badges in `styles.go` and `dashboard_render.go` without altering `form.go` or `land.go`,
       with render tests.
 - [ ] Docs: update `docs/concepts/orchestrated-runs.md` and `docs/reference/commands.md` for the Master-Detail layout,

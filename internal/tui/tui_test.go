@@ -4458,7 +4458,7 @@ func TestDashboardUsagePaneSwapsActivityAt120Columns(t *testing.T) {
 
 	view := plain(model.render())
 	assert.Contains(t, view, "Event Log", "the overview opens on activity")
-	assert.Contains(t, view, "u usage", "the footer lists the usage key")
+	assert.Contains(t, view, "u  usage", "the footer lists the usage key")
 
 	model.Update(press('u', "u"))
 	require.True(t, model.usagePane)
@@ -4480,14 +4480,14 @@ func TestDashboardUsagePaneSwapsActivityAt120Columns(t *testing.T) {
 	assert.Contains(t, view, "71%")
 	assert.Less(t, strings.Index(view, "claude-opus-4"), strings.Index(view, "claude-sonnet-4-5"),
 		"models stay in spend order")
-	assert.Contains(t, view, "u activity", "the footer offers the way back")
+	assert.Contains(t, view, "u  activity", "the footer offers the way back")
 
 	model.Update(press('u', "u"))
 	require.False(t, model.usagePane)
 	view = plain(model.render())
 	assert.Contains(t, view, "Event Log")
 	assert.NotContains(t, view, "── Usage")
-	assert.Contains(t, view, "u usage")
+	assert.Contains(t, view, "u  usage")
 }
 
 func TestDashboardUsagePaneFitsAt80x24(t *testing.T) {
@@ -7719,4 +7719,125 @@ func TestDashboardOverviewModeInteractions(t *testing.T) {
 	m.height = 19
 	assert.True(t, m.compactViewport())
 	assert.NotContains(t, plain(m.render()), "╭")
+}
+
+func TestDashboardSemanticColorHierarchy(t *testing.T) {
+	t.Parallel()
+	now := time.Date(2026, 11, 13, 10, 0, 0, 0, time.UTC)
+	roles := testRoles()
+	donePhase := viewPhase(
+		1,
+		"Setup",
+		runview.PhaseDone,
+		orchestrate.Usage{CostUSD: 0.25, DurationMS: 30000, HasCost: true},
+		runview.Task{
+			Text:  "Finished task 1",
+			Done:  true,
+			Usage: orchestrate.Usage{CostUSD: 0.12, DurationMS: 15000, HasCost: true},
+		},
+		runview.Task{
+			Text:  "Finished task 2",
+			Done:  true,
+			Usage: orchestrate.Usage{CostUSD: 0.13, DurationMS: 15000, HasCost: true},
+		},
+	)
+	activePhase := viewPhase(
+		2,
+		"Execution",
+		runview.PhaseActive,
+		orchestrate.Usage{CostUSD: 0.10, DurationMS: 12000, HasCost: true},
+		runview.Task{
+			Text:  "Update `styles.go` for pills",
+			Done:  true,
+			Usage: orchestrate.Usage{CostUSD: 0.10, DurationMS: 12000, HasCost: true},
+		},
+		runview.Task{Text: "Implement active styling"},
+	)
+	view := viewOf(donePhase, activePhase)
+	view.Final = &runview.FinalGate{
+		Stage:     orchestrate.GateStageVerify,
+		Round:     1,
+		MaxRounds: 3,
+		Checks: []orchestrate.CheckState{
+			{Name: "test", State: orchestrate.CheckRunning},
+		},
+	}
+
+	m := newDashModel(DashboardOptions{
+		Catalog:   testCatalog(),
+		Change:    "tui-master-detail",
+		Profile:   "careful",
+		Roles:     roles,
+		MaxRounds: 3,
+		Now:       func() time.Time { return now },
+	})
+	m.width = 120
+	m.height = 40
+	m.phase = 2
+	m.task = 2
+	m.runView = view
+
+	donePhaseLine := m.renderPhaseLine(donePhase, false, 90)
+	assert.Contains(t, donePhaseLine, okStyle.Render("✓ "))
+	assert.Contains(t, donePhaseLine, doneTextStyle.Render("Phase 1: Setup  (2 tasks complete)"))
+	assert.NotContains(t, donePhaseLine, okStyle.Render("Phase 1: Setup"))
+
+	activePhaseLine := m.renderPhaseLine(activePhase, true, 90)
+	assert.Contains(t, activePhaseLine, labelStyle.Render("▸ "))
+	assert.Contains(t, activePhaseLine, activeTextStyle.Render("Phase 2: Execution  (1/2 tasks)"))
+
+	doneTaskLine := m.renderTaskLine(activePhase, 1, activePhase.Tasks[0], 90)
+	assert.Contains(t, doneTaskLine, okStyle.Render("✓")+doneTextStyle.Render(" complete"))
+	assert.Contains(t, doneTaskLine, doneTextStyle.Render("Update"))
+	assert.Contains(t, doneTaskLine, codeStyle.Render("styles.go"))
+
+	activeTaskLine := m.renderTaskLine(activePhase, 2, activePhase.Tasks[1], 90)
+	assert.Contains(t, activeTaskLine, activeTextStyle.Render("Implement"))
+	assert.Contains(t, activeTaskLine, labelStyle.Render(spinnerFrame(m.frame)+" working"))
+
+	finalVerify := m.renderFinalGate(90)
+	assert.Contains(t, finalVerify, labelStyle.Render("▸ "))
+	assert.Contains(t, finalVerify, activeTextStyle.Render("Final gate  (verify Round 1/3)"))
+	assert.Contains(t, finalVerify, warnStyle.Render(spinnerFrame(m.frame)+" verify"))
+	assert.Contains(t, finalVerify, warnStyle.Render("["+spinnerFrame(m.frame)+" test]"))
+
+	view.Final.Stage = orchestrate.GateStageApproved
+	view.Final.Checks = nil
+	finalApproved := m.renderFinalGate(90)
+	assert.Contains(t, finalApproved, okStyle.Render("✓"))
+	assert.Contains(t, finalApproved, doneTextStyle.Render(" approved"))
+	assert.NotContains(t, finalApproved, okStyle.Render("✓ approved"))
+}
+
+func TestDashboardFooterKeyPills(t *testing.T) {
+	t.Parallel()
+	roles := testRoles()
+	m := newDashModel(DashboardOptions{
+		Catalog:   testCatalog(),
+		Change:    "tui-master-detail",
+		Profile:   "careful",
+		Roles:     roles,
+		MaxRounds: 3,
+		Now:       time.Now,
+	})
+	m.width = 120
+	m.height = 30
+
+	footer := m.renderFooter(120)
+	assert.Contains(t, footer, keyPillStyle.Render("ctrl+c")+hintStyle.Render(" quit"))
+	assert.Contains(t, footer, keyPillStyle.Render("1-9")+hintStyle.Render(" pin"))
+	assert.Contains(t, footer, keyPillStyle.Render("v")+hintStyle.Render(" focus"))
+	assert.Contains(t, footer, keyPillStyle.Render("u")+hintStyle.Render(" usage"))
+	assert.Contains(t, footer, keyPillStyle.Render("j/k")+hintStyle.Render(" scroll"))
+	assert.Contains(t, footer, keyPillStyle.Render("f")+hintStyle.Render(" follow"))
+
+	m.view = viewFocus
+	focusFooter := m.renderFooter(120)
+	assert.Contains(t, focusFooter, keyPillStyle.Render("esc")+hintStyle.Render(" overview"))
+
+	m.view = viewOverview
+	m.opts.Roster = []orchestrate.PhaseLineup{roles.ForPhase(1, "Storage")}
+	rosterFooter := m.renderFooter(120)
+	assert.Contains(t, rosterFooter, keyPillStyle.Render("ctrl+c"))
+	assert.Contains(t, plain(rosterFooter), "agents follow the saved phase roster")
 }
