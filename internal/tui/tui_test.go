@@ -7219,3 +7219,116 @@ func TestDashboardUnifiesCostPrecisionAcrossHeaderPlanAndCards(t *testing.T) {
 	assert.Contains(t, cards, "$0.79")
 	assert.NotContains(t, cards, "$0.790")
 }
+
+func TestDashboardFinalGateExpandsActiveStages(t *testing.T) {
+	t.Parallel()
+	roles := testRoles()
+	now := time.Date(2026, 11, 13, 12, 0, 0, 0, time.UTC)
+
+	newModel := func(final *runview.FinalGate) *dashModel {
+		clock := now
+		view := viewOf(viewPhase(
+			1,
+			"Phase 1: Core",
+			runview.PhaseDone,
+			orchestrate.Usage{HasCost: true, CostUSD: 0.42, DurationMS: 30_000},
+			doneTask("Done task", 30*time.Second, 0.42, true),
+		))
+		view.InFlight = orchestrate.Usage{HasCost: true, CostUSD: 0.15}
+		view.Final = final
+		model := newDashModel(DashboardOptions{
+			Catalog:   testCatalog(),
+			Change:    "tui-master-detail",
+			Profile:   "careful",
+			Roles:     roles,
+			MaxRounds: 3,
+			Now:       func() time.Time { return clock },
+		})
+		model.apply(orchestrate.Event{
+			Kind:  orchestrate.EventTaskStarted,
+			Phase: 1,
+			Task:  1,
+			Roles: roles,
+		})
+		clock = clock.Add(18 * time.Second)
+		feedDashboardView(model, view)
+		return model
+	}
+
+	t.Run("idle and approved stay single-line", func(t *testing.T) {
+		t.Parallel()
+		idle := plain(newModel(&runview.FinalGate{
+			Reviewers: []orchestrate.Role{{Harness: "opencode", Tier: "top"}},
+		}).renderFinalGate(120))
+		assert.Equal(t, 1, strings.Count(idle, "\n")+1)
+		assert.Contains(t, idle, "Final gate  (waiting)")
+		assert.Contains(t, idle, "○ waiting")
+		assert.NotContains(t, idle, "└─")
+
+		approved := plain(newModel(&runview.FinalGate{
+			Stage:     orchestrate.GateStageApproved,
+			Reviewers: []orchestrate.Role{{Harness: "opencode", Tier: "top"}},
+			Review:    &runview.Review{Verdict: "approve", Approved: true},
+		}).renderFinalGate(120))
+		assert.Equal(t, 1, strings.Count(approved, "\n")+1)
+		assert.Contains(t, approved, "✓ Final gate  (approved)")
+		assert.Contains(t, approved, "✓ approved")
+		assert.NotContains(t, approved, "└─")
+	})
+
+	t.Run("active verify expands with round, context, and live check badges", func(t *testing.T) {
+		t.Parallel()
+		model := newModel(&runview.FinalGate{
+			Stage:     orchestrate.GateStageVerify,
+			Round:     0,
+			MaxRounds: 3,
+			Reviewers: []orchestrate.Role{{Harness: "opencode", Tier: "top"}},
+			Checks: []orchestrate.CheckState{
+				{Name: "build", State: orchestrate.CheckPassed},
+				{Name: "vet", State: orchestrate.CheckPassed, Reused: true},
+				{Name: "lint", State: orchestrate.CheckFailed},
+				{Name: "test", State: orchestrate.CheckRunning},
+			},
+		})
+		rendered := plain(model.renderFinalGate(120))
+		lines := strings.Split(rendered, "\n")
+		require.Len(t, lines, 2)
+		assert.Contains(t, lines[0], "▸ Final gate  (verify Round 1/3)")
+		assert.Contains(t, lines[0], "$0.15 │     18s")
+		assert.Contains(t, lines[0], "verify")
+		assert.Contains(t, lines[1], "└─")
+		assert.Contains(t, lines[1], "worker · claude")
+		assert.Contains(t, lines[1], "reviewer · opencode:top")
+		assert.Contains(t, lines[1], "[✓ build]")
+		assert.Contains(t, lines[1], "[↺ vet]")
+		assert.Contains(t, lines[1], "[✗ lint]")
+		assert.Contains(t, lines[1], "test]")
+	})
+
+	t.Run("active fix and review show round and worker/reviewer context", func(t *testing.T) {
+		t.Parallel()
+		fixModel := newModel(&runview.FinalGate{
+			Stage:     orchestrate.GateStageFix,
+			Round:     2,
+			MaxRounds: 3,
+			Reviewers: []orchestrate.Role{{Harness: "opencode", Tier: "top"}},
+			Review:    &runview.Review{Verdict: "request_changes", Approved: false},
+		})
+		fixModel.agents[0].doing = "fixing lint"
+		fixOut := plain(fixModel.renderFinalGate(120))
+		assert.Contains(t, fixOut, "(fix Round 2/3)")
+		assert.Contains(t, fixOut, "worker · fixing lint")
+		assert.Contains(t, fixOut, "[↺ changes requested]")
+
+		reviewModel := newModel(&runview.FinalGate{
+			Stage:     orchestrate.GateStageReview,
+			Round:     1,
+			MaxRounds: 3,
+			Reviewers: []orchestrate.Role{{Harness: "opencode", Tier: "top"}},
+		})
+		reviewOut := plain(reviewModel.renderFinalGate(120))
+		assert.Contains(t, reviewOut, "(review Round 1/3)")
+		assert.Contains(t, reviewOut, "[✓ worker · claude:mid]")
+		assert.Contains(t, reviewOut, "reviewer · opencode:top]")
+	})
+}

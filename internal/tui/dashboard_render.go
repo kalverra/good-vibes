@@ -652,14 +652,25 @@ func (m *dashModel) renderPlan(width int) string {
 	return strings.TrimRight(b.String(), "\n")
 }
 
-// renderFinalGate draws the whole-change gate and its newest verdict.
+// renderFinalGate draws the whole-change gate, expanding active stages with
+// round progress, worker/reviewer context, and live check badges.
 func (m *dashModel) renderFinalGate(width int) string {
 	gate := m.runView.Final
 	stage := gate.Stage
 	if stage == "" {
 		stage = "waiting"
 	}
-	left := "▸ Final gate  (" + stage + ")"
+	stageLabel := "(" + stage + ")"
+	active := isActiveFinalStage(gate.Stage)
+	if active {
+		switch {
+		case gate.MaxRounds > 0:
+			stageLabel = fmt.Sprintf("(%s Round %d/%d)", gate.Stage, max(gate.Round, 1), gate.MaxRounds)
+		case gate.Round > 0:
+			stageLabel = fmt.Sprintf("(%s Round %d)", gate.Stage, gate.Round)
+		}
+	}
+
 	parts := make([]string, 0, len(gate.Reviewers)+2)
 	for _, reviewer := range gate.Reviewers {
 		parts = append(parts, reviewer.String())
@@ -670,32 +681,145 @@ func (m *dashModel) renderFinalGate(width int) string {
 	if gate.Review != nil {
 		parts = append(parts, "review "+gate.Review.Verdict)
 	}
+
+	suffix := "  " + stageLabel
 	if len(parts) > 0 {
-		left += "  " + strings.Join(parts, " · ")
+		suffix += "  " + strings.Join(parts, " · ")
 	}
-	status := "○ waiting"
-	switch gate.Stage {
-	case "approved":
-		status = "✓ approved"
-	case "verify", "fix", "review":
-		status = spinnerFrame(m.frame) + " " + gate.Stage
+
+	if gate.Stage == orchestrate.GateStageApproved {
+		left := okStyle.Render("✓") + subtleStyle.Render(" Final gate"+suffix)
+		right := planTrailingCluster("", taskStatusCell(okStyle.Render("✓ approved")))
+		return planLine(left, right, width)
 	}
-	costDur := ""
-	if gate.Stage == "verify" || gate.Stage == "fix" || gate.Stage == "review" {
-		usage := m.inFlight()
-		elapsed, hasTime := m.taskElapsed()
-		costText := "$—"
-		if usage.HasCost {
-			costText = formatPlanCost(usage.CostUSD)
+	if !active {
+		left := "▸ Final gate" + suffix
+		right := planTrailingCluster("", taskStatusCell("○ waiting"))
+		return subtleStyle.Render(planLine(left, right, width))
+	}
+
+	usage := m.inFlight()
+	elapsed, hasTime := m.taskElapsed()
+	costText := "$—"
+	if usage.HasCost {
+		costText = formatPlanCost(usage.CostUSD)
+	}
+	durText := "0s"
+	if hasTime {
+		durText = formatPlanDuration(elapsed)
+	}
+	costDur := subtleStyle.Render(planCostDur(costText, true, durText, true))
+	status := spinnerFrame(m.frame) + " " + gate.Stage
+	statusCell := taskStatusCell(selectedStyle.Render(status))
+	right := planTrailingCluster(costDur, statusCell)
+	head := planLine(selectedStyle.Render("▸ Final gate"+suffix), right, width)
+	detail := m.renderFinalGateDetail(gate, width)
+	if detail == "" {
+		return head
+	}
+	return head + "\n" + detail
+}
+
+func isActiveFinalStage(stage string) bool {
+	return stage == orchestrate.GateStageVerify ||
+		stage == orchestrate.GateStageFix ||
+		stage == orchestrate.GateStageReview
+}
+
+// renderFinalGateDetail draws the worker/reviewer context and live check badges
+// beneath an active Final Gate row.
+func (m *dashModel) renderFinalGateDetail(gate *runview.FinalGate, width int) string {
+	chips := make([]string, 0, 2)
+	workerState := chipDone
+	if gate.Stage == orchestrate.GateStageFix {
+		workerState = chipActive
+	}
+	chips = append(chips, m.chip(m.finalGateWorkerLabel(gate.Stage), workerState, "◉"))
+
+	if len(gate.Reviewers) > 0 || len(m.agents) > 1 {
+		switch gate.Stage {
+		case orchestrate.GateStageReview:
+			chips = append(chips, m.chip(m.finalGateReviewerLabel(gate), m.finalGateReviewChipState(), "◉"))
+		case orchestrate.GateStageFix:
+			if m.changesRequested || (gate.Review != nil && !gate.Review.Approved) {
+				chips = append(chips, m.chip("reviewers", chipChanges, "◉"))
+			} else {
+				chips = append(chips, m.chip(m.finalGateReviewerLabel(gate), chipPending, "◉"))
+			}
+		default:
+			chips = append(chips, m.chip(m.finalGateReviewerLabel(gate), chipPending, "◉"))
 		}
-		durText := "0s"
-		if hasTime {
-			durText = formatPlanDuration(elapsed)
-		}
-		costDur = planCostDur(costText, true, durText, true)
 	}
-	right := planTrailingCluster(costDur, taskStatusCell(status, planStatusWidth))
-	return subtleStyle.Render(planLine(left, right, width))
+
+	segments := []string{strings.Join(chips, " ")}
+	if checks := m.finalGateChecks(gate); len(checks) > 0 {
+		badges := make([]string, 0, len(checks))
+		for _, check := range checks {
+			badges = append(badges, m.finalCheckBadge(check))
+		}
+		segments = append(segments, strings.Join(badges, " "))
+	}
+
+	return fit(subtleStyle.Render("    └─ ")+strings.Join(segments, "  "), width)
+}
+
+func (m *dashModel) finalGateWorkerLabel(stage string) string {
+	if len(m.agents) > 0 {
+		if stage == orchestrate.GateStageFix && m.agents[0].doing != "" {
+			return "worker · " + m.agents[0].doing
+		}
+		if role := m.agents[0].role.String(); role != "" {
+			return "worker · " + role
+		}
+	}
+	return "worker"
+}
+
+func (m *dashModel) finalGateReviewerLabel(gate *runview.FinalGate) string {
+	switch {
+	case len(gate.Reviewers) == 1:
+		return "reviewer · " + gate.Reviewers[0].String()
+	case len(gate.Reviewers) > 1:
+		return fmt.Sprintf("reviewers (%d)", len(gate.Reviewers))
+	case len(m.agents) > 1:
+		return fmt.Sprintf("reviewers (%d)", len(m.agents)-1)
+	default:
+		return "reviewers"
+	}
+}
+
+func (m *dashModel) finalGateReviewChipState() chipState {
+	for _, agent := range m.agents[1:] {
+		if agent.state == orchestrate.AgentFailed {
+			return chipFailed
+		}
+	}
+	return chipActive
+}
+
+func (m *dashModel) finalGateChecks(gate *runview.FinalGate) []orchestrate.CheckState {
+	if len(gate.Checks) > 0 {
+		return gate.Checks
+	}
+	return m.activeChecks()
+}
+
+func (m *dashModel) finalCheckBadge(check orchestrate.CheckState) string {
+	switch check.State {
+	case orchestrate.CheckPassed:
+		if check.Reused {
+			return okStyle.Render("[↺ " + check.Name + "]")
+		}
+		return okStyle.Render("[✓ " + check.Name + "]")
+	case orchestrate.CheckFailed:
+		return failStyle.Render("[✗ " + check.Name + "]")
+	case orchestrate.CheckRunning:
+		return selectedStyle.Render("[" + spinnerFrame(m.frame) + " " + check.Name + "]")
+	case orchestrate.CheckSkipped:
+		return subtleStyle.Render("[– " + check.Name + "]")
+	default:
+		return subtleStyle.Render("[○ " + check.Name + "]")
+	}
 }
 
 // changeEffort returns the change's effective rating from the view.
@@ -810,7 +934,7 @@ func (m *dashModel) phaseCluster(phase runview.Phase, current bool) string {
 	}
 	return planTrailingCluster(
 		planCostDur(costText, hasCost, durText, hasDur),
-		taskStatusCell(cadence, planStatusWidth),
+		taskStatusCell(cadence),
 	)
 }
 
@@ -885,7 +1009,7 @@ func (m *dashModel) renderTaskLine(
 	current := phase.Number == m.phase && index == m.task
 	done := task.Done
 	status, statusStyle := m.taskStatus(done, current)
-	statusCell := taskStatusCell(statusStyle.Render(status), planStatusWidth)
+	statusCell := taskStatusCell(statusStyle.Render(status))
 
 	right := ""
 	if done || current {
@@ -930,9 +1054,9 @@ func (m *dashModel) renderTaskLine(
 	return strings.Join(lines, "\n")
 }
 
-// taskStatusCell right-aligns a styled state inside a fixed column.
-func taskStatusCell(status string, width int) string {
-	pad := max(width-lipgloss.Width(status), 0)
+// taskStatusCell right-aligns a styled state inside the fixed status column.
+func taskStatusCell(status string) string {
+	pad := max(planStatusWidth-lipgloss.Width(status), 0)
 	return strings.Repeat(" ", pad) + status
 }
 

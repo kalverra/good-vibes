@@ -268,7 +268,7 @@ runview/doc updates across multiple `internal/tui` files and tests.)
 - [x] Collapse completed and queued tasks to one truncated inline-styled line, remove the 100-column plan cap, align
       phase/task/gate cost and duration columns to fixed widths, and unify cost precision (`formatPlanCost`) across
       header, plan, and cards, with render tests.
-- [ ] Populate `Round` and `MaxRounds` on `runview.FinalGate` and expand active Final Gate stages in `renderFinalGate`
+- [x] Populate `Round` and `MaxRounds` on `runview.FinalGate` and expand active Final Gate stages in `renderFinalGate`
       with worker/reviewer context and live check badges; add `internal/runview` and `internal/tui` tests.
 
 ### Phase 3: Two-column Master-Detail layout and Verify Gate roster card

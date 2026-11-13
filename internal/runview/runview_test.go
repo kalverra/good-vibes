@@ -809,3 +809,55 @@ func TestLoadAtMapsCheckRows(t *testing.T) {
 	require.Len(t, stopped.Checks, 1)
 	assert.Equal(t, CheckCanceled, stopped.Checks[0].State)
 }
+
+func TestFinalGatePopulatesRoundAndMaxRounds(t *testing.T) {
+	t.Parallel()
+
+	t.Run("uses saved final max rounds and gate round", func(t *testing.T) {
+		t.Parallel()
+		root, cfg := fixtureWithRun(t, func(run *orchestrate.Run) {
+			run.Final = &orchestrate.FinalLineup{
+				Worker:    orchestrate.Role{Harness: "claude"},
+				Reviewers: []orchestrate.Role{{Harness: "opencode"}},
+				MaxRounds: 4,
+			}
+			run.Gate = &orchestrate.GateState{
+				Stage: orchestrate.GateStageFix,
+				Round: 2,
+			}
+		})
+
+		view, err := Load(cfg, root, fixtureSlug, "")
+		require.NoError(t, err)
+		require.NotNil(t, view.Final)
+		assert.Equal(t, 2, view.Final.Round)
+		assert.Equal(t, 4, view.Final.MaxRounds)
+	})
+
+	t.Run("falls back to final config then run max rounds", func(t *testing.T) {
+		t.Parallel()
+		root, cfg := fixtureWithRun(t, func(run *orchestrate.Run) {
+			run.Final = &orchestrate.FinalLineup{
+				Worker:    orchestrate.Role{Harness: "claude"},
+				Reviewers: []orchestrate.Role{{Harness: "opencode"}},
+			}
+			run.Gate = &orchestrate.GateState{
+				Stage: orchestrate.GateStageVerify,
+				Round: 1,
+			}
+		})
+		cfg.Implement.Final.MaxRounds = 5
+
+		view, err := Load(cfg, root, fixtureSlug, "")
+		require.NoError(t, err)
+		require.NotNil(t, view.Final)
+		assert.Equal(t, 1, view.Final.Round)
+		assert.Equal(t, 5, view.Final.MaxRounds)
+
+		cfg.Implement.Final.MaxRounds = 0
+		view, err = Load(cfg, root, fixtureSlug, "")
+		require.NoError(t, err)
+		require.NotNil(t, view.Final)
+		assert.Equal(t, 2, view.Final.MaxRounds)
+	})
+}

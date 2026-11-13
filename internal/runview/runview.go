@@ -133,6 +133,10 @@ type FinalGate struct {
 	// Stage is empty until the gate starts, then verify, fix, review, or
 	// approved.
 	Stage string
+	// Round is the gate's current review/fix round.
+	Round int
+	// MaxRounds is the gate's round budget.
+	MaxRounds int
 	// State is queued before the gate starts, working or review while it runs,
 	// and done once it passes.
 	State         TaskState
@@ -766,6 +770,7 @@ func finalGateOf(
 		return nil
 	}
 	gate := &FinalGate{
+		MaxRounds:     finalMaxRoundsFor(cfg, run),
 		Reviewers:     append([]orchestrate.Role(nil), run.Final.Reviewers...),
 		ReviewersFrom: run.Final.ReviewersFrom,
 		State:         finalState(run),
@@ -773,9 +778,22 @@ func finalGateOf(
 	}
 	if run.Gate != nil {
 		gate.Stage = run.Gate.Stage
+		gate.Round = run.Gate.Round
 		gate.Checks = checkRows(run.Gate.Checks, run.Status, runDir, now)
 	}
 	return gate
+}
+
+// finalMaxRoundsFor returns the final gate's round budget from the saved final
+// lineup, falling back to config and then the run's round budget.
+func finalMaxRoundsFor(cfg config.Config, run *orchestrate.Run) int {
+	if run != nil && run.Final != nil && run.Final.MaxRounds > 0 {
+		return run.Final.MaxRounds
+	}
+	if cfg.Implement.Final.MaxRounds > 0 {
+		return cfg.Implement.Final.MaxRounds
+	}
+	return maxRoundsFor(cfg, run)
 }
 
 // checkRows copies saved check rows for a reader. A running row is canceled
