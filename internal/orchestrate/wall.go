@@ -27,9 +27,6 @@ func (r *runner) ensureWall(ctx context.Context) {
 	if herdr.Detect(r.opts.Environ).Kind != herdr.TargetCore {
 		return
 	}
-	if len(r.opts.WatchCommand) == 0 {
-		return
-	}
 	r.mu.Lock()
 	if r.wallTried {
 		r.mu.Unlock()
@@ -41,10 +38,8 @@ func (r *runner) ensureWall(ctx context.Context) {
 
 	wall, err := herdrrunner.OpenWall(ctx, herdrrunner.WallOptions{
 		Worktree: r.run.Worktree,
-		Project:  r.opts.ProjectDir,
 		RunID:    r.run.ID,
 		Change:   r.opts.Slug,
-		Watch:    r.opts.WatchCommand,
 		Environ:  r.opts.Environ,
 	}, prev)
 	if err != nil {
@@ -62,7 +57,7 @@ func (r *runner) ensureWall(ctx context.Context) {
 		}
 		return
 	}
-	if wall.Space == "" && wall.Tab == "" && wall.Terminal == "" {
+	if wall.Space == "" && wall.Tab == "" && len(wall.Slots) == 0 {
 		return
 	}
 	r.mu.Lock()

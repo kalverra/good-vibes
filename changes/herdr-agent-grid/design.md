@@ -89,10 +89,11 @@ agent is killed, the pane shows the placeholder again. This gives the three prop
 
 ### Shape of the grid
 
-`shape(n)` is a pure function from the slot count to rows of slot counts. It uses one row for up to two slots and two
-rows above that, with the first row taking the extra slot: 1 → `[1]`, 2 → `[2]`, 3 → `[2,1]`, 4 → `[2,2]`, 5 → `[3,2]`,
-6 → `[3,3]`. Slot 0 is the worker and is top-left. The grid is built with `pane.split`: first the rows (split `down`),
-then each row (split `right`), always passing the explicit `pane` to split, so the user's focused pane never matters. A
+`shape(n)` is a pure function from the slot count to rows of slot counts. Because three same-direction splits halve
+(`1/2, 1/4, 1/4` per the hand check), it caps each row at two columns and uses up to three rows: 1 → `[1]`, 2 → `[2]`,
+3 → `[2,1]`, 4 → `[2,2]`, 5 → `[2,2,1]`, 6 → `[2,2,2]`. Slot 0 is the worker and is top-left. The grid is built with
+`pane.split`: first the rows (split `down`), then each row (split `right`), always passing the explicit `pane` to split,
+so the user's focused pane never matters. A
 role that arrives when every slot is taken (a larger parallel group than planned, after released slots are reused) gets
 one more slot, made by splitting the last slot `down`. That is rare and still readable.
 
@@ -278,15 +279,13 @@ a closed pane, the no-tab path, and the record round trip including a resume. Th
 
 ## Risks
 
-- **`terminal.show` may not behave as documented.** The docs say it shows a terminal "in a pane for now, in place of its
-  own", and that no terminal puts the pane back. We have not run it on a sub-agent, and we do not know whether it takes
-  focus, survives a Herdr restart, or reverts cleanly when the shown terminal is killed. Phase 1's first task checks
-  this by hand before any other code is written. If it fails, use the `pane.split`-with-target fallback above behind the
-  same `Grid` seam, and note the change in the phase handoff.
-- **The `herdr-app` calls may not return ids.** We need the pane id and terminal address that `pane.split` makes. If a
-  call returns neither, the grid reads them back with `herdr-app ls`. If that is not enough, the fallback applies.
-- **Uneven splits.** Halving a row into three gives `1/2, 1/4, 1/4` unless Herdr balances same-direction siblings. The
-  hand check finds out. If it does not, cap the grid at two columns and accept three rows for five and six roles.
+- **`terminal.show` steals focus.** Hand check against `hc 0.1.21` and `herdr-app 0.1.15` confirmed `terminal.show`
+  shows a sub-agent in a slot's pane, swaps cleanly when a second agent is shown, and reverts to the placeholder when
+  killed, but it moves focus to the target space, tab, and pane. `hc run` and `pane.split` do not steal focus.
+- **`pane.split` returns ids directly.** Each `pane.split` call returns `{"pane", "terminal"}`, so `herdr-app ls` is
+  only needed to read back slot 0's pane id after `hc run`.
+- **Uneven splits.** Hand check confirmed three same-direction splits halve (`1/2, 1/4, 1/4`: 204, 100, 100 cols), so
+  `shape(n)` caps rows at two columns and uses three rows for five and six roles.
 - **A placeholder dies and the pane closes.** A program that exits closes its pane. The placeholder must never exit; the
   recovery path covers the case where something kills it.
 - **A release that stops the wrong agent.** `Retire` kills by name, and a lane's names carry its phase, so two lanes
@@ -302,7 +301,7 @@ and have a documented fallback)
 
 ### Phase 1: Agents show in a fixed grid, without the watch pane
 
-- [ ] Build the grid and its record: replace the watch pane with slots in `OpenWall`, with `shape(n)`, `pane.split`
+- [x] Build the grid and its record: replace the watch pane with slots in `OpenWall`, with `shape(n)`, `pane.split`
       construction, labeled placeholders, reuse and rebuild on resume, and a `herdr-app do` client with an injectable
       command. Do the hand check from Verification step 1 first and write its results into the file's header comment.
       Change `Wall` to `{Space, Tab, Slots}`, drop `feed.Wall.terminal`, bump the feed version to 7 in Go and in the

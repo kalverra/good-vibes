@@ -61,10 +61,6 @@ type Options struct {
 	Environ []string
 	// Display overrides the Herdr reporter. Nil builds one from Environ.
 	Display herdr.Display
-	// WatchCommand is the argv that opens the run wall's watch pane in the
-	// Herdr desktop app. The run id and --hold are appended. Empty means no
-	// wall, so tests and headless runs start agents as sub-agents.
-	WatchCommand []string
 	// Prices prices token counts when a harness records no cost of its own.
 	// Nil means tokens only. The run path reads a cache, never the network.
 	Prices *pricing.Catalog

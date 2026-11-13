@@ -88,7 +88,13 @@
   "wall": {
     "space": "gv-aaaa11112222",
     "tab": "gv-aaaa11112222-w",
-    "terminal": "t17"
+    "slots": [
+      {
+        "role": "worker",
+        "pane": "p1",
+        "terminal": "t17"
+      }
+    ]
   },
   "group": {
     "name": "surfaces",

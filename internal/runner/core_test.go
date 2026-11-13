@@ -569,7 +569,7 @@ func TestCoreLaneReviewerLabelsBaseRole(t *testing.T) {
 // space and tab, so a worker and its reviewers land in the one wall.
 func TestCoreLaneAgentsJoinWall(t *testing.T) {
 	t.Parallel()
-	wall := &Wall{Space: "sp-1", Tab: "tb-1", Terminal: "t9"}
+	wall := &Wall{Space: "sp-1", Tab: "tb-1"}
 	cases := []struct {
 		role string
 		name string
@@ -603,7 +603,7 @@ func TestCoreReplacementRejoinsWall(t *testing.T) {
 	t.Parallel()
 	fake := newFakeHC()
 	fake.killDelay = 2
-	wall := &Wall{Space: "sp-1", Tab: "tb-1", Terminal: "t9"}
+	wall := &Wall{Space: "sp-1", Tab: "tb-1"}
 	runner := newCoreRunnerInWall(t, fake, wall)
 	adapter, err := runner.Wrap(fakeAdapter{name: "claude"}, "worker")
 	require.NoError(t, err)
