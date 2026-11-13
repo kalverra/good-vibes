@@ -161,6 +161,7 @@ export class Diagrams {
     const box = (...children) =>
       v_flex()
         .id(key)
+        .flex_none()
         .gap(6)
         .p(10)
         .my(6)
@@ -180,11 +181,12 @@ export class Diagrams {
     const w = Math.min(d.w / SCALE, Math.max(120, room));
     return v_flex()
       .id(key)
+      .flex_none()
       .items_center()
       .py(8)
       .cursor_pointer()
       .on_click(() => openFile(d.path))
-      .child(image(d.rel).w(w).h((w * d.h) / d.w));
+      .child(image(d.rel).flex_none().w(w).h((w * d.h) / d.w));
   }
 
   // render fills `d` once the PNG exists, then redraws the view.

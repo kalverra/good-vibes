@@ -139,7 +139,7 @@ export default class Document extends View {
                 ? this.parts.map((part, i) =>
                     part.kind === "mermaid"
                       ? this.diagrams.view(part, i, t, cx, this.width - 40)
-                      : markdown(`${this.file}-${i}`, part.text),
+                      : markdown(`${this.file}-${i}`, part.text, this.parts.length > 1),
                   )
                 : [markdown(this.file, this.plain ? codeBlock(this.text) : this.text)],
             ),
@@ -156,13 +156,15 @@ export default class Document extends View {
   }
 }
 
-// markdown draws one run of markdown text.
-function markdown(id, text) {
-  return TextView.markdown(`good-vibes-document-${id}`, text)
+// markdown draws one run of markdown text. A lone run scrolls itself inside the
+// pane. One of several (the text around diagrams) takes its full height and
+// never shrinks, so the pane scrolls and the diagrams cannot squeeze the text.
+function markdown(id, text, inline = false) {
+  const view = TextView.markdown(`good-vibes-document-${id}`, text)
     .w_full()
     .selectable(true)
-    .scrollable(true)
     .text_size(13.5);
+  return inline ? view.flex_none().scrollable(false) : view.scrollable(true);
 }
 
 // codeBlock wraps a plain log in a markdown fence long enough that the log
