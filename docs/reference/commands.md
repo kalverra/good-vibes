@@ -372,24 +372,25 @@ process drives a change at a time: a second start or resume fails and names the 
 
 ### Dashboard keys
 
-The live dashboard opens in Overview Mode with the phase plan, the agent cards, and a split drawer for Global Activity
-and the Live Inspector. Focus Mode collapses the plan and gives the inspector most of the screen. The inspector follows
-the working agent until you pin one.
+The live dashboard opens in Overview Mode with a two-column Master-Detail layout: the left pane holds the execution
+plan, the Roster & Gates grid (agent cards, `[V] Verify Gate`, and `[Σ] Gate Consensus`), and the Event Log; the right
+pane gives the Live Inspector the full body height. Focus Mode collapses the plan into a Pipeline Minimap and widens the
+Live Inspector to 70% with full verdict breakdowns. The inspector follows the working agent until you pin one.
 
 | Key | What it does |
 |---|---|
-| `v` | Toggles Overview and Focus Mode |
-| `u` | In Overview Mode, swaps Global Activity for the usage breakdown and back; ignored in compact layouts and Focus Mode |
-| `1`-`9` | Pins that agent to the Live Inspector, marks it `[PINNED]`, and opens Focus Mode |
+| `v` | Toggles Overview Mode and Focus Mode |
+| `u` | In Overview Mode, swaps the Event Log for the usage breakdown and back; ignored in compact layouts and Focus Mode |
+| `1`-`9` | Pins that agent to the Live Inspector and marks it `[PINNED]` without leaving Overview Mode |
 | `f` | Resumes auto-follow (`★ following`) and returns the pane to the newest line |
 | `esc` | Returns to Overview Mode and resumes auto-follow |
-| `j` / Down | Scrolls the Live Inspector toward newer output |
-| `k` / Up | Scrolls the Live Inspector toward older output |
+| `j` / Down | Scrolls the Live Inspector toward newer output (in both Overview and Focus Mode) |
+| `k` / Up | Scrolls the Live Inspector toward older output (in both Overview and Focus Mode) |
 | `a` | Attaches to the focused agent's harness session when the runner offers one |
 | `q` / `ctrl+c` | Stops the run and quits |
 
-Below 80 columns or 20 lines the dashboard drops the side-by-side splits and the card row, stacking the plan, one-line
-agent list, Global Activity, and Live Inspector in a single column so nothing clips. The `u` key and its footer hint are
+Below 80 columns or 20 lines the dashboard drops the side-by-side splits and the card grid, stacking the plan, one-line
+agent list, Event Log, and Live Inspector in a single column so nothing clips. The `u` key and its footer hint are
 hidden there, and Focus Mode has no usage pane either.
 
 `watch` draws a live dashboard from the same run view as `status` and the panel, plus the newest transcript: phase,

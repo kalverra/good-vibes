@@ -575,49 +575,56 @@ dashboard.
 
 `--ui` overrides the setting for one run. The dashboard has two layouts. Overview Mode is the default. Its top line is a
 HUD: the change and, when one is selected, the profile on the left, then the run's task count, total spend, and elapsed
-time on the right. Below it is the run plan. The dashboard renders the HUD, phase state, task done state, and spend from
-the same run view as `status` and `watch`, reloaded after each save, so its counts and totals agree with
-`status --json`. Before the first save arrives it falls back to the latest event's position.
+time on the right. Below the HUD, the body uses a two-column Master-Detail split above a footer with keybinding badges:
+the left pane (~55%) holds the run plan, active parallel lanes, the Roster & Gates card grid, and the Event Log (or
+Usage); the right pane (~45%) gives the Live Inspector the full body height. The dashboard renders the HUD, phase state,
+task done state, and spend from the same run view as `status` and `watch`, reloaded after each save, so its counts and
+totals agree with `status --json`. Before the first save arrives it falls back to the latest event's position.
 
 Finished phases fold to one line with their task count, spend, and time. The current phase opens into its tasks and
-names its review cadence, and later phases stay one line each. A run with a saved final lineup ends the plan with a
-Final gate row showing the stage, final reviewers, `from run` when they came from the run, and the newest final verdict.
-Task statuses sit in one right-aligned column, and a long task wraps under its text. Backticked paths and types in task
-text render as code spans. A completed task keeps the time and spend saved with its checkpoint, so a resumed run shows
-the same totals. A phase line shows the view's phase total. Cost shows `$—` when no harness reported it. A long phase or
-a long run shows a window around the current position instead of pushing the rest of the frame away. In a parallel
-group, one row per running lane sits under the plan, with that lane's phase, task, and round. When the gate has failed
-in a row, the row also shows `verify N/M`, where `M` is the configured failure budget. Watch renders the same count
-beside its round line. The verify chip shows the check line for the sequential run, each lane row shows its own, and
-Global Activity prints `verify: <check line>` after each verify.
+names its review cadence, and later phases stay one line each. Within a phase, completed and queued tasks stay on one
+line; only the active task wraps its full text and shows its live pipeline underneath. When a final gate is active, its
+row expands to show its stage, round (`Round X/Y`), active agent, and live check badges; once approved or idle, it stays
+one line. Cost and duration sit in fixed-width right-aligned columns (`$0.00` for `$0.01` and up, `$0.0000` below, or
+`$—` when no harness reported cost). A completed task keeps the time and spend saved with its checkpoint, so a resumed
+run shows the same totals. A long phase or a long run shows a window around the current position instead of pushing the
+rest of the frame away. On short terminals, Roster & Gates and Event Log keep reserved rows so they stay visible. In a
+parallel group, one row per running lane sits under the plan, with that lane's phase, task, and round. When the gate has
+failed in a row, the row also shows `verify N/M`, where `M` is the configured failure budget. Watch renders the same
+count beside its round line. The verify chip shows the check line for the sequential run, each lane row shows its own,
+and the Event Log prints `verify: <check line>` after each verify.
 
 The worker → verify → reviewers → gate → approved pipeline sits under the active task, with its round in the label. When
 a reviewer asks for changes, the connectors flip to `◀──`, the worker card names the fix round, and the gate shows
-`↺ changes requested` until the next approval. Each agent card keeps a fixed height, puts its hotkey in the top border,
-and shows its state, running token totals, a five-bar throughput sparkline, and its recent task verdicts. The terminal
-Gate Consensus card summarizes reviewer convergence with approval and issue counts. Below the cards, the bottom drawer
-splits in half: Global Activity on the left and the Live Inspector on the right. The feed decodes each harness's batch
-stream into what the agent read, changed, searched, or ran, plus a brief line of what it said. Tool verbs get a
-fixed-width, colored badge and assistant prose is softer and italic. Paths inside the run worktree lose their absolute
-prefix. The card keeps running totals for input plus output tokens, reported cost, and average output speed (output
+`↺ changes requested` until the next approval. In the Roster & Gates grid, each agent card keeps a fixed height, puts
+its hotkey in the top border, and shows its state, running token totals, a five-bar throughput sparkline, and its recent
+task verdicts (the worker card also shows its current step and round context). Beside the agent cards, `[V] Verify Gate`
+shows the live verify state, failure budget (`fails N/M`), and up to three active check rows (`+N more` when more
+exist), and `[Σ] Gate Consensus` summarizes reviewer convergence with approval and issue counts. Below the grid, the
+Event Log records lifecycle transitions (run, phase, task, verify, review, handoff, gate, stop/done), runner
+diagnostics, and agent errors, keeping raw agent tool calls and prose out of the log. The right-hand Live Inspector
+decodes each harness's batch stream into a chronological list of tool calls, errors, and coalesced assistant thoughts.
+Tool verbs get a fixed-width, colored badge and assistant prose is softer and italic. Paths inside the run worktree
+lose their absolute prefix. While verification is running or any active check is running or failed, a **Verification
+Gate** block at the top of the Live Inspector lists each check's status, elapsed time, log filename, and failure output
+tail. Each card keeps running totals for input plus output tokens, reported cost, and average output speed (output
 tokens over time spent working). Input counts cached prompt tokens. Cost shows `$—` when a harness reports none, as
 Antigravity does. A phase boundary keeps the totals when the lineup stays the same; changing an agent starts its totals
 fresh. The full JSON stream stays in the turn transcript under `.good-vibes/runs/<id>/`.
 
-In Overview Mode, `u` swaps Global Activity for a usage table and back. It shows fresh, cache read, cache write, and
+In Overview Mode, `u` swaps the Event Log for a usage table and back. It shows fresh, cache read, cache write, and
 output tokens with the cache hit rate, then model rows sorted by spend, then roles with their time, spend, and cost
 share. A run with no model entries omits the model table and keeps the token and role lines. The key and its footer hint
-are hidden in the compact layout and Focus Mode, and leaving the overview returns the pane to activity.
+are hidden in the compact layout and Focus Mode, and leaving the overview returns the pane to the Event Log.
 
 The Live Inspector follows the newest working agent, falls back to a blocked agent and then the worker, and marks the
-focused agent with `★` in its card and in the inspector header. Press `1` through `9` to pin an agent by position; the
-header switches to `[PINNED]` and the dashboard opens Focus Mode. In Focus Mode the active phase collapses to one
-summary line, a vertical Pipeline Minimap takes the left 30% of the frame, and the Live Inspector fills the right 70%
-with the agent's verdict breakdown, wrapped tool history, and streaming thought prose. The breakdown shows the
-reviewer's `Intent`, `Good` bullets, and `Bad` items. Agent cards no longer clip prose; full tool calls and thoughts
-stay in the inspector. Press `f` to resume auto-follow and jump back to the live tail, `j`/`k` or the arrow keys to
-scroll the inspector, `v` to toggle layouts, and `esc` to return to Overview Mode and auto-follow. Ctrl-C stops the run.
-When the run finishes or stops, the frame stays until a key is pressed.
+focused agent with `★` in its card and in the inspector header. Press `1` through `9` to pin an agent by position in the
+Live Inspector (`[PINNED]`) without leaving Overview Mode. Press `v` to toggle Focus Mode, where the active phase
+collapses to one summary line, a vertical Pipeline Minimap takes the left 30% of the frame, and the Live Inspector fills
+the right 70% with the agent's full verdict breakdown (`Intent`, `Good` bullets, and `Bad` items), wrapped tool history,
+and streaming thought prose. Press `f` to resume auto-follow and jump back to the live tail, `j`/`k` or the arrow keys to
+scroll the inspector in either mode, and `esc` to return to Overview Mode and auto-follow. Ctrl-C stops the run. When
+the run finishes or stops, the frame stays until a key is pressed.
 
 Press `a` to open the agent that needs attention first (blocked, then working, then the worker). `1` through `9` now pin
 the Live Inspector instead of attaching. The dashboard hands the terminal to that harness's own UI on the same

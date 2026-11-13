@@ -286,5 +286,5 @@ runview/doc updates across multiple `internal/tui` files and tests.)
 - [x] Apply muted styling to completed phase/task text with green `✓` glyphs, semantic active/warning/fail accents, and
       `keyPillStyle` footer badges in `styles.go` and `dashboard_render.go` without altering `form.go` or `land.go`,
       with render tests.
-- [ ] Docs: update `docs/concepts/orchestrated-runs.md` and `docs/reference/commands.md` for the Master-Detail layout,
+- [x] Docs: update `docs/concepts/orchestrated-runs.md` and `docs/reference/commands.md` for the Master-Detail layout,
       Verify Gate card, Event Log vs. Live Inspector split, and keybinding behavior, and run `good-vibes docs lint`.
