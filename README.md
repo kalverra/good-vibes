@@ -97,10 +97,11 @@ and commits; an agent that tries gets reset.
 
 On a terminal, the run opens a start screen first. It lists one interactive session, an orchestrated run with the
 current config, and one entry per profile. A profile is a named set of run settings; it changes values, not the order of
-steps. Choosing a run lists every phase and the worker and reviewers each will use, so you can set the whole run before
-it starts and leave it unattended. `tab` moves between phases, `A` copies one lineup to all of them, and `enter` edits
-the selected phase. Agents can be a harness, a configured tier, or an exact model id. Confirming saves the roster; phase
-boundaries follow it without a prompt. `--pick-phases` keeps the interactive boundary picker, and
+steps. Choosing a run lists the worker and reviewers each phase will use, so you can set the whole run before it starts
+and leave it unattended. For a multi-phase run the screen opens on All phases, where one worker and reviewer list
+applies to every phase; `tab` moves to the phase list, where you can edit one phase, change its cadence with `c`, or
+copy its lineup with `A`. Agents can be a harness, a configured tier, or an exact model id. Confirming saves the roster;
+phase boundaries follow it without a prompt. `--pick-phases` keeps the interactive boundary picker, and
 `--worker`/`--reviewer`/`--no-reviewers` prefill or simplify the lineup. Use `--ui plain` for streaming output. The
 picker finds harnesses on `PATH` and fills in each harness's models, falling back to the configured tiers when discovery
 is unavailable. `good-vibes models` prints the same list.

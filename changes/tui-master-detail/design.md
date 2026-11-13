@@ -1,0 +1,31 @@
+# Design: Master-detail implement TUI layout
+
+## Context
+
+<!-- Technical codebase context: packages, seams, invariants, and constraints. Do not repeat the proposal. Diagram the
+current layout when it helps. -->
+
+## Approach
+
+<!-- How the change works: module seams, interfaces/types, data flow, and trade-offs or rejected options. Use detailed
+Mermaid diagrams (flowchart, sequenceDiagram, stateDiagram-v2) to map it. -->
+
+## Verification
+
+<!-- Complete behavioral verification, integration scenarios, and edge cases. Collapse standard unit tests/lint into
+one line. -->
+
+## Risks
+
+<!-- What could break, failure modes, and how we would notice. -->
+
+## TODO
+
+<!-- One phase per step that leaves the repo green. Add a Docs task when docs span the phase. Rate the design with an
+`Effort: <level> (<reason>)` line here, and give a phase its own line under its heading when it differs. Rate agent
+reasoning depth and context breadth for model routing, not human hours or diff size. -->
+
+### Phase 1: Name the first phase
+
+- [ ] Describe the first task
+- [ ] Docs: update the doc this phase changes

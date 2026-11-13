@@ -5,7 +5,7 @@ type: reference
 summary: Every good-vibes command, its flags, and what it writes.
 tags: [cli]
 sources: ["internal/cli/*.go", "internal/tui/*.go", "cmd/good-vibes/main.go", "internal/templates/files/agents.md"]
-last_verified: 2026-11-11
+last_verified: 2026-11-13
 ---
 
 # Commands
@@ -115,9 +115,9 @@ from the run worktree or any lane worktree and from a subdirectory of either, an
 configured check when none are named, in that run's saved environment. A passing check is recorded against the run with
 `agent` and the lane's current phase and task as its source, so the next gate reuses it when nothing changed and shows
 `reused from agent p2 t3`. The output is the same set of check sections the verify log holds, and the command exits
-non-zero on a failure. An unknown check name fails and lists the configured names. `--exec -- <command>` runs one
-ad-hoc command, such as a check's quick form, in the same environment without recording a pass; its output streams
-through and its exit status is the command's. Outside a run both forms use the current environment and record nothing.
+non-zero on a failure. An unknown check name fails and lists the configured names. `--exec -- <command>` runs one ad-hoc
+command, such as a check's quick form, in the same environment without recording a pass; its output streams through and
+its exit status is the command's. Outside a run both forms use the current environment and record nothing.
 
 `status` lists active changes in a table of slug, status, effort, task progress, and title. The `EFFORT` column holds
 the change's rating (`easy`, `med`, `hard`), or is blank when it is unrated. A change with an unfinished dependency
@@ -316,48 +316,59 @@ resume picker, a session, or a run, so the refusal comes before any agent is pic
 `good-vibes done` is met, even when a run worktree still holds its old folder. `--print` does not stop; it adds a
 `waits on: <slug> (<status>)` line to the plan and changes nothing. On a terminal `implement` opens a start screen
 first: the phase, its tasks, the latest handoff, and the run style. You can run one interactive session, use the current
-orchestrated config, or choose a profile, then edit the worker, reviewers, harnesses, tiers, and models. Confirming
-marks the change `implementing`; canceling changes nothing. `--print` writes the prompt and leaves the status alone.
-`--no-pick` skips the screen. A start without a terminal also skips it. See
+orchestrated config, or choose a profile, then edit the worker, reviewers, harnesses, and models. A multi-phase
+orchestrated run opens on `All phases`, so the first edit applies to the whole run. Confirming marks the change
+`implementing`; canceling changes nothing. `--print` writes the prompt and leaves the status alone. `--no-pick` skips
+the screen. A start without a terminal also skips it. See
 [implement sessions](../concepts/implement-sessions.md).
 
 With `--style orchestrated`, or with a profile, the start screen opens an orchestrated run: a worktree, a worker,
 verify, and reviewers under the configured review cadence. The header's `Review:` line says where review happens, such
-as `Review: once, at the final gate · [top]`, `Review: after every phase · [top]`, or `Review: none · verify only` in
-the warning tone. It lists every phase the run will cover as a three-line block: the phase with its `effort` tag, the
-task count, and labeled pills such as `build [mid] · final review`. `tab` moves between phases, `c` cycles the selected
-phase's review cadence, `A` copies the selected worker, reviewers, and cadence to every phase, and `enter` edits the
-selected phase. A change-cadence phase shows only its worker and reads `final review`; its reviewers stay saved, hidden
-from the detail pane, and come back when the phase returns to `phase` or `task`. With no reviewer anywhere and no final
-gate, the row reads `no review` in the warning tone. The `Final gate` row reads `fix [mid] · review [top]` and says
-`reviewers from run` when the gate inherits them. A boundary picker has no phase pane, so `c` works from its agents
-pane. Confirming saves the roster with the run, so phase boundaries use it without stopping for a person.
-`--pick-phases` asks at each boundary instead. The final gate is one of those boundaries; see
-[Final gate](../concepts/orchestrated-runs.md#final-gate) for its picker, resume, and dismissal behavior. `--profile`
-selects a saved set of run settings, and `--max-rounds` overrides the round limit for one run. `--teams` sets how many
-phases of a parallel group run at once for one run. The start screen shows a Teams section whenever the design has a
-parallel group; for an orchestrated run, `+` (or `=`) and `-` change the count there, and a single session explains that
-parallel phases need one. `--worker` and `--reviewer` take `harness`, `harness:tier`, or `harness@model` and prefill
-every phase; either flag also removes the single-session option, and `--no-reviewers` runs verify only and clears the
-final reviewers too. Agent flags, `--profile`, `--max-rounds`, and `--teams` imply an orchestrated run, so combining
-them with `--style session` is an error. `--no-pick` skips the start screen and the phase and final gate pickers.
-`--print` resolves the run settings and prints the roles, roster with each phase's badge, cadence, and prefilling
-profile, the final gate and where its reviewers came from, UI, rounds, team count when the design has a parallel group,
-and next task without creating one. When neither the run nor the final gate has a reviewer it prints `no review`.
-`--resume` continues the newest stopped run; `--run <id>` continues the run with that id. A resume opens the same start
-screen with the run's plan, position, stop reason, and saved roster. The binary computes that plan once, so the screen
-and the run use the same worker, reviewers, team count, and final lineup. It keeps the saved agents and settings; a
-saved worker with no harness falls back to config, a roster entry for the current phase wins, and an older run with no
-saved final worker inherits the last task phase's worker. An edited lineup starts fresh conversations for the changed
-roles, and an unchanged one keeps the pending turn. A resume accepts `--teams`, which changes the saved count; the other
-run-setting flags still apply to new runs only. `--print --resume` prints the same plan, including `--teams` when it is
-set. A resume without a saved roster keeps the old boundary picker; a saved roster is followed silently unless
-`--pick-phases` is set, which also asks once before the final gate. `--no-pick` and `--print` skip the screen. The stop
-reason and `status` print the exact command, and `status` lists the saved roster. `implement.runner` chooses where turns
-run: headless child processes, or interactive agents in Herdr panes. `implement.ui` and `--ui` choose between the
-dashboard, plain output, and the terminal-aware default. A blocked Herdr agent stops the run with its pane named;
-`--run` settles that turn and continues. Only one process drives a change at a time: a second start or resume fails and
-names the process that holds it. See [orchestrated runs](../concepts/orchestrated-runs.md).
+as `Review: once, at the final gate · claude · Claude Opus 4.5`, `Review: after every phase · opencode · GLM 5.3`, or
+`Review: none · verify only` in the warning tone. It lists every phase the run will cover as a three-line block: the
+phase with its `effort` tag, the task count, and labeled pills such as
+`build claude · Claude Sonnet 4.5 · final review`. For a multi-phase run the screen opens on the `All phases` row with
+the agent controls focused. `tab` moves from those controls to the phase list, where `↑/↓` select the `All phases` row,
+a phase, or the final gate and `enter` edits the selected row. Run scope sets the worker and reviewers for every phase;
+selecting a phase edits it alone, `c` cycles that phase's review cadence, and `A` copies its worker, reviewers, and
+cadence to every phase. A run-wide edit keeps each phase's cadence, clears its effort-profile marker, and replans an
+inherited final gate, while an explicitly configured final lineup stays independent. A one-phase run focuses the same
+controls without the `All phases` row. A mixed by-effort or resumed roster reads `mixed across phases`; navigating,
+refreshing discovery, or starting unchanged leaves it alone, and a confirmed run-wide edit replaces the saved agents. A
+change-cadence phase shows only its worker and reads `final review`; its reviewers stay saved, hidden from the detail
+pane, and come back when the phase returns to `phase` or `task`. With no reviewer anywhere and no final gate, the row
+reads `no review` in the warning tone. The `Final gate` row reads
+`fix claude · Claude Opus 4.5 · review opencode · GLM 5.3` and says `reviewers from run` when the gate inherits them. A
+saved tier that no longer resolves reads `harness · model unavailable`, and a harness default reads `harness · default`.
+A boundary picker has no phase pane, so `c` works from its agents pane. Confirming saves the roster with the run, so
+phase boundaries use it without stopping for a person. `--pick-phases` asks at each boundary instead. The final gate is
+one of those boundaries; see [Final gate](../concepts/orchestrated-runs.md#final-gate) for its picker, resume, and
+dismissal behavior. `--profile` selects a saved set of run settings, and `--max-rounds` overrides the round limit for
+one run. `--teams` sets how many phases of a parallel group run at once for one run. The start screen shows a Teams
+section whenever the design has a parallel group; for an orchestrated run, `+` (or `=`) and `-` change the count there,
+and a single session explains that parallel phases need one. `--worker` and `--reviewer` take `harness`, `harness:tier`,
+or `harness@model` and prefill every phase; either flag also removes the single-session option, and `--no-reviewers`
+runs verify only and clears the final reviewers too. Agent flags, `--profile`, `--max-rounds`, and `--teams` imply an
+orchestrated run, so combining them with `--style session` is an error. `--no-pick` skips the start screen and the phase
+and final gate pickers. `--print` resolves the run settings and prints the roles, roster with each phase's badge,
+cadence, and prefilling profile, the final gate and where its reviewers came from, UI, rounds, team count when the
+design has a parallel group, and next task without creating one. When neither the run nor the final gate has a reviewer
+it prints `no review`. `--resume` continues the newest stopped run; `--run <id>` continues the run with that id. A
+resume opens the same start screen with the run's plan, position, stop reason, and saved roster. The binary computes
+that plan once, so the screen and the run use the same worker, reviewers, team count, and final lineup. It keeps the
+saved agents and settings; a saved worker with no harness falls back to config, a roster entry for the current phase
+wins, and an older run with no saved final worker inherits the last task phase's worker. A mixed saved roster opens with
+`mixed across phases` and keeps every lineup until a confirmed run-wide edit; the phase about to run keeps its own
+entry. An edited lineup starts fresh conversations for the changed roles, and an unchanged one keeps the pending turn. A
+resume accepts `--teams`, which changes the saved count; the other run-setting flags still apply to new runs only.
+`--print --resume` prints the same plan, including `--teams` when it is set. A resume without a saved roster keeps the
+old boundary picker; a saved roster is followed silently unless `--pick-phases` is set, which also asks once before the
+final gate. `--no-pick` and `--print` skip the screen. The stop reason and `status` print the exact command, and
+`status` lists the saved roster. `implement.runner` chooses where turns run: headless child processes, or interactive
+agents in Herdr panes. `implement.ui` and `--ui` choose between the dashboard, plain output, and the terminal-aware
+default. A blocked Herdr agent stops the run with its pane named; `--run` settles that turn and continues. Only one
+process drives a change at a time: a second start or resume fails and names the process that holds it.
+[Orchestrated runs](../concepts/orchestrated-runs.md) covers the run loop.
 
 ### Dashboard keys
 
