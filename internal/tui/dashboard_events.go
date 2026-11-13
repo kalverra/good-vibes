@@ -40,7 +40,7 @@ func (m *dashModel) apply(event orchestrate.Event) {
 			m.pushNote(event.Detail, event.Note, event.Log)
 		}
 		if !event.AgentRole.IsZero() {
-			m.setDoing(event.Agent, event.Log)
+			m.setDoing(event.Agent, event.Note, event.Log)
 			m.recordInspectorLog(event)
 		}
 	}
@@ -501,8 +501,16 @@ func (m *dashModel) setAgent(index int, state orchestrate.AgentState, detail str
 	}
 }
 
-// setDoing records the agent's latest action.
-func (m *dashModel) setDoing(index int, text string) {
+// setDoing records the agent's latest non-empty action or cleaned thought.
+func (m *dashModel) setDoing(index int, note harness.NoteKind, text string) {
+	if note == harness.NoteText {
+		text = cleanThoughtFragment(text)
+	} else {
+		text = strings.TrimSpace(text)
+	}
+	if text == "" {
+		return
+	}
 	for i := range m.agents {
 		if m.agents[i].index == index {
 			m.agents[i].doing = text

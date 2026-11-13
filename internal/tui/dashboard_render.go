@@ -3,6 +3,7 @@ package tui
 import (
 	"fmt"
 	"image/color"
+	"path/filepath"
 	"sort"
 	"strconv"
 	"strings"
@@ -895,8 +896,10 @@ func (m *dashModel) renderFinalGateDetail(gate *runview.FinalGate, width int) st
 
 func (m *dashModel) finalGateWorkerLabel(stage string) string {
 	if len(m.agents) > 0 {
-		if stage == orchestrate.GateStageFix && m.agents[0].doing != "" {
-			return "worker · " + m.agents[0].doing
+		if stage == orchestrate.GateStageFix {
+			if doing := stripWorktreeRoot(m.agents[0].doing, m.worktree); doing != "" {
+				return "worker · " + doing
+			}
 		}
 		if role := m.agents[0].role.String(); role != "" {
 			return "worker · " + role
@@ -1192,64 +1195,6 @@ func (m *dashModel) renderTaskLine(
 	}
 	lines = append(lines, m.pipelineLine(indent, width))
 	return strings.Join(lines, "\n")
-}
-
-// fitInlineStyled renders text on a single line with style applied to non-code
-// words, preserving codeStyle spans and truncating with an ellipsis.
-func fitInlineStyled(text string, width int, style lipgloss.Style) string {
-	if width <= 0 {
-		return ""
-	}
-	words := inlineWords(text)
-	if len(words) == 0 {
-		return ""
-	}
-	for i := range words {
-		if !words[i].code {
-			words[i].text = style.Render(words[i].text)
-		}
-	}
-	return fit(joinInlineWords(words), width)
-}
-
-// wrapInlineStyled splits text into display lines with style applied to
-// non-code words while preserving codeStyle spans.
-func wrapInlineStyled(text string, width int, style lipgloss.Style) []string {
-	words := inlineWords(text)
-	if len(words) == 0 {
-		return nil
-	}
-	width = max(width, 1)
-	lines := make([]string, 0, 2)
-	current := make([]inlineWord, 0, 8)
-	currentWidth := 0
-	flush := func() {
-		if len(current) == 0 {
-			return
-		}
-		lines = append(lines, joinInlineWords(current))
-		current = current[:0]
-		currentWidth = 0
-	}
-	for _, word := range words {
-		for _, piece := range splitInlineWord(word, width) {
-			if !piece.code {
-				piece.text = style.Render(piece.text)
-			}
-			separator := 0
-			if len(current) > 0 {
-				separator = inlineSeparator(current[len(current)-1], piece)
-			}
-			if len(current) > 0 && currentWidth+separator+piece.width > width {
-				flush()
-				separator = 0
-			}
-			current = append(current, piece)
-			currentWidth += separator + piece.width
-		}
-	}
-	flush()
-	return lines
 }
 
 // taskStatusCell right-aligns a styled state inside the fixed status column.
@@ -1880,8 +1825,8 @@ func (m *dashModel) cardBody(agent agentCard, width int) string {
 
 // workerStepLine formats the worker's current doing step or detail for line 3.
 func (m *dashModel) workerStepLine(agent agentCard) string {
-	if agent.doing != "" {
-		return subtleStyle.Render("Step: ") + agent.doing
+	if doing := stripWorktreeRoot(agent.doing, m.worktree); doing != "" {
+		return subtleStyle.Render("Step: ") + doing
 	}
 	if agent.detail != "" {
 		return subtleStyle.Render(agent.detail)
@@ -2216,7 +2161,7 @@ func renderVerifyCheckRow(check orchestrate.CheckState, now time.Time, width int
 		meta = append(meta, timing)
 	}
 	if log := strings.TrimSpace(check.Log); log != "" {
-		meta = append(meta, log)
+		meta = append(meta, filepath.Base(log))
 	}
 	name := check.Name
 	if len(meta) > 0 {

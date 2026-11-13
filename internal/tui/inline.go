@@ -22,6 +22,16 @@ type inlineWord struct {
 // Widths count the code style's padding, so a wrapped line never exceeds the
 // requested room.
 func wrapInline(text string, width int) []string {
+	return wrapInlineWithStyle(text, width, nil)
+}
+
+// wrapInlineStyled splits text into display lines with style applied to
+// non-code words while preserving codeStyle spans.
+func wrapInlineStyled(text string, width int, style lipgloss.Style) []string {
+	return wrapInlineWithStyle(text, width, &style)
+}
+
+func wrapInlineWithStyle(text string, width int, style *lipgloss.Style) []string {
 	words := inlineWords(text)
 	if len(words) == 0 {
 		return nil
@@ -40,6 +50,9 @@ func wrapInline(text string, width int) []string {
 	}
 	for _, word := range words {
 		for _, piece := range splitInlineWord(word, width) {
+			if style != nil && !piece.code {
+				piece.text = style.Render(piece.text)
+			}
 			separator := 0
 			if len(current) > 0 {
 				separator = inlineSeparator(current[len(current)-1], piece)
@@ -54,6 +67,24 @@ func wrapInline(text string, width int) []string {
 	}
 	flush()
 	return lines
+}
+
+// fitInlineStyled renders text on a single line with style applied to non-code
+// words, preserving codeStyle spans and truncating with an ellipsis.
+func fitInlineStyled(text string, width int, style lipgloss.Style) string {
+	if width <= 0 {
+		return ""
+	}
+	words := inlineWords(text)
+	if len(words) == 0 {
+		return ""
+	}
+	for i := range words {
+		if !words[i].code {
+			words[i].text = style.Render(words[i].text)
+		}
+	}
+	return fit(joinInlineWords(words), width)
 }
 
 // joinInlineWords joins words, leaving punctuation attached to its neighbor.

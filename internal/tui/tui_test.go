@@ -7056,6 +7056,24 @@ func TestLiveInspectorVerificationGateBlock(t *testing.T) {
 	model.apply(orchestrate.Event{Kind: orchestrate.EventVerifyDone, Verify: "passed"})
 	cleared := plain(strings.Join(model.inspectorLines(0, 80, 20, false), "\n"))
 	assert.NotContains(t, cleared, "Verification Gate")
+
+	// Absolute check.Log paths from runview render by basename so narrow columns keep the filename visible.
+	model.runView = &runview.View{
+		Final: &runview.FinalGate{
+			Stage: orchestrate.GateStageVerify,
+			Checks: []orchestrate.CheckState{
+				{
+					Name:       "test",
+					State:      orchestrate.CheckFailed,
+					DurationMS: 2100,
+					Log:        "/Users/dev/project/.good-vibes/runs/run-1/verify-final-r1.log",
+				},
+			},
+		},
+	}
+	narrow := plain(strings.Join(model.inspectorLines(0, 50, 20, false), "\n"))
+	assert.Contains(t, narrow, "verify-final-r1.log")
+	assert.NotContains(t, narrow, ".good-vibes/runs")
 }
 
 func TestDashboardPlanCollapsesDoneAndQueuedTasksWithInlineCode(t *testing.T) {
@@ -7840,4 +7858,64 @@ func TestDashboardFooterKeyPills(t *testing.T) {
 	rosterFooter := m.renderFooter(120)
 	assert.Contains(t, rosterFooter, keyPillStyle.Render("ctrl+c"))
 	assert.Contains(t, plain(rosterFooter), "agents follow the saved phase roster")
+}
+
+func TestAgentDoingSanitizesNoiseAndWorktreePaths(t *testing.T) {
+	t.Parallel()
+	roles := testRoles()
+	worktree := "/Users/dev/repo/.good-vibes/worktrees/tui-master-detail"
+	m := newDashModel(DashboardOptions{
+		Catalog: testCatalog(),
+		Change:  "tui-master-detail",
+		Profile: "careful",
+		Roles:   roles,
+		Now:     time.Now,
+	})
+	m.worktree = worktree
+	m.agents[0].state = orchestrate.AgentWorking
+
+	// NoteAction records path; noise NoteText and blank tokens must not overwrite it.
+	m.apply(orchestrate.Event{
+		Kind:      orchestrate.EventLog,
+		Agent:     0,
+		AgentRole: roles.Worker,
+		Note:      harness.NoteAction,
+		Log:       "EDIT " + worktree + "/internal/tui/inline.go",
+	})
+	for _, noise := range []string{"...", "*", "-", "   ", ""} {
+		m.apply(orchestrate.Event{
+			Kind:      orchestrate.EventLog,
+			Agent:     0,
+			AgentRole: roles.Worker,
+			Note:      harness.NoteText,
+			Log:       noise,
+		})
+	}
+	m.apply(orchestrate.Event{
+		Kind:      orchestrate.EventLog,
+		Agent:     0,
+		AgentRole: roles.Worker,
+		Note:      harness.NoteAction,
+		Log:       "   ",
+	})
+	assert.Equal(t, "EDIT "+worktree+"/internal/tui/inline.go", m.agents[0].doing)
+
+	// Rendering strips the worktree root in both workerStepLine and finalGateWorkerLabel.
+	step := plain(m.workerStepLine(m.agents[0]))
+	assert.Equal(t, "Step: EDIT ./internal/tui/inline.go", step)
+	assert.NotContains(t, step, worktree)
+
+	gateLabel := m.finalGateWorkerLabel(orchestrate.GateStageFix)
+	assert.Equal(t, "worker · EDIT ./internal/tui/inline.go", gateLabel)
+	assert.NotContains(t, gateLabel, worktree)
+
+	// Meaningful NoteText updates doing with trimmed text.
+	m.apply(orchestrate.Event{
+		Kind:      orchestrate.EventLog,
+		Agent:     0,
+		AgentRole: roles.Worker,
+		Note:      harness.NoteText,
+		Log:       "  verifying test suite  ",
+	})
+	assert.Equal(t, "verifying test suite", m.agents[0].doing)
 }
