@@ -1143,6 +1143,137 @@ func TestRunFinalReviewApprovesWholeChange(t *testing.T) {
 	assert.Contains(t, finalPrompts[0], "No final verify commands are configured")
 }
 
+// commitLimitsDoc writes one living doc and commits it, so a run worktree
+// starts with it in the docs tree.
+func commitLimitsDoc(t *testing.T, dir string) {
+	t.Helper()
+	require.NoError(t, fsx.WriteFile(
+		filepath.Join(dir, "docs", "concepts", "limits.md"),
+		[]byte(limitsDoc("Limits apply per key.")),
+	))
+	gitRun(t, dir, "add", "docs")
+	gitRun(t, dir, "commit", "-q", "-m", "add docs")
+}
+
+// limitsDoc renders the limits concept doc with the given body line.
+func limitsDoc(body string) string {
+	return fmt.Sprintf(`---
+id: limits
+title: Limits
+type: concept
+summary: How limits apply per key.
+---
+# Limits
+
+%s
+`, body)
+}
+
+// finalGatePrompt returns the last final gate reviewer's prompt.
+func finalGatePrompt(t *testing.T, fake *fakeHarness) string {
+	t.Helper()
+	fake.mu.Lock()
+	defer fake.mu.Unlock()
+	var prompt string
+	for _, request := range fake.reviewerRequests {
+		if request.Step.Kind == orchestrate.StepFinalReview {
+			prompt = request.Prompt
+		}
+	}
+	return prompt
+}
+
+func TestRunFinalReviewPromptCarriesDocs(t *testing.T) {
+	t.Parallel()
+	dir, cfg := newRunProject(t)
+	commitLimitsDoc(t, dir)
+	cfg.Implement.Final.Reviewers = []string{"fake"}
+	fake := &fakeHarness{}
+	fake.onWorker = func(_ *fakeHarness, req harness.Request) error {
+		if req.Step.Kind != orchestrate.StepTask {
+			return nil
+		}
+		return fsx.WriteFile(
+			filepath.Join(req.Dir, "docs", "concepts", "limits.md"),
+			[]byte(limitsDoc("Limits apply per key and per route.")),
+		)
+	}
+
+	run, output, err := startRun(t, dir, cfg, fake, false)
+	require.NoError(t, err, output)
+	assert.Equal(t, orchestrate.Done, run.Status)
+
+	prompt := finalGatePrompt(t, fake)
+	require.NotEmpty(t, prompt)
+	assert.Contains(t, prompt, "## Docs")
+	assert.Contains(t, prompt, "docs/concepts/limits.md", "the touched-docs list names the doc")
+	assert.Contains(
+		t,
+		prompt,
+		"[Limits](concepts/limits.md): How limits apply per key.",
+		"the map comes from a fresh scan of the worktree",
+	)
+	assert.Contains(t, prompt, "Tests, Docs, Performance")
+}
+
+func TestRunFinalReviewOmitsDocsMapOnResumedTurn(t *testing.T) {
+	t.Parallel()
+	dir, cfg := newRunProject(t)
+	commitLimitsDoc(t, dir)
+	cfg.Implement.Final.Reviewers = []string{"fake"}
+	fake := &fakeHarness{}
+	finalReviews := 0
+	fake.onReviewer = func(_ *fakeHarness, path string) error {
+		if !strings.Contains(path, "final-review-") {
+			return nil
+		}
+		finalReviews++
+		if finalReviews == 1 {
+			return writeVerdict(path, "changes", "- update the limits doc")
+		}
+		return nil
+	}
+
+	run, output, err := startRun(t, dir, cfg, fake, false)
+	require.NoError(t, err, output)
+	assert.Equal(t, orchestrate.Done, run.Status)
+	assert.Equal(t, 2, finalReviews, "the issue round and the approving round")
+
+	fake.mu.Lock()
+	defer fake.mu.Unlock()
+	var prompts []string
+	for _, request := range fake.reviewerRequests {
+		if request.Step.Kind == orchestrate.StepFinalReview {
+			prompts = append(prompts, request.Prompt)
+		}
+	}
+	require.Len(t, prompts, 2)
+	assert.Contains(t, prompts[0], "## Docs", "a fresh session gets the map")
+	assert.NotContains(t, prompts[1], "## Docs", "a resumed session already holds it")
+}
+
+func TestRunFinalReviewDocsScanFailureStillReviews(t *testing.T) {
+	t.Parallel()
+	dir, cfg := newRunProject(t)
+	// A file where the docs root expects a folder makes the scan fail.
+	cfg.Docs.Root = "docs/sub"
+	require.NoError(t, fsx.WriteFile(filepath.Join(dir, "docs"), []byte("not a folder\n")))
+	gitRun(t, dir, "add", "docs")
+	gitRun(t, dir, "commit", "-q", "-m", "block the docs root")
+	cfg.Implement.Final.Reviewers = []string{"fake"}
+	fake := &fakeHarness{}
+
+	run, output, err := startRun(t, dir, cfg, fake, false)
+	require.NoError(t, err, output)
+	assert.Equal(t, orchestrate.Done, run.Status, "a docs scan error does not stop the run")
+
+	prompt := finalGatePrompt(t, fake)
+	require.NotEmpty(t, prompt)
+	assert.NotContains(t, prompt, "## Docs", "a failed scan drops the section")
+	assert.Contains(t, prompt, "## Verdict")
+	assert.Contains(t, output, "docs map unavailable")
+}
+
 // glossaryDoc renders a small entries-guarded doc with one Run term.
 func glossaryDoc(runDefinition string) string {
 	return fmt.Sprintf(`---

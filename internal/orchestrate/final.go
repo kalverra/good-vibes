@@ -7,6 +7,7 @@ import (
 	"os"
 	"path"
 	"path/filepath"
+	"slices"
 	"strings"
 	"time"
 
@@ -410,6 +411,10 @@ func (l *lane) finalReview(
 	}
 	proposalBody := l.readProposal()
 	handoffs := l.allHandoffs(todo)
+	docsMap, touchedDocs, err := l.finalDocs()
+	if err != nil {
+		return nil, err
+	}
 
 	turns := make([]reviewerTurn, 0, len(l.reviewerAdapters()))
 	for i, adapter := range l.reviewerAdapters() {
@@ -422,11 +427,13 @@ func (l *lane) finalReview(
 		// review context. The diff and verify output are new.
 		docs := l.promptDocs(sessionKey, design.Body, func() string { return handoffs })
 		reviewContext := ""
+		reviewDocsMap := ""
 		if docs.Fresh {
 			// Final reviewers judge the change against the proposal's goals,
 			// so they get it even though the design is present.
 			docs.Proposal = proposalBody
 			reviewContext = l.r.prompts.context
+			reviewDocsMap = docsMap
 		}
 		diffText := diff
 		diffStat := ""
@@ -442,6 +449,8 @@ func (l *lane) finalReview(
 			DesignPath:    design.Path,
 			Handoffs:      docs.Handoff,
 			Context:       reviewContext,
+			DocsMap:       reviewDocsMap,
+			TouchedDocs:   touchedDocs,
 			Verify:        verification.Summary(),
 			VerifySkipped: verifySkipped,
 			Diff:          diffText,
@@ -475,6 +484,57 @@ func (l *lane) finalReview(
 		return nil, err
 	}
 	return verdicts, nil
+}
+
+// finalDocs returns the docs map and the docs paths the run diff touches. The
+// map comes from a fresh scan of the worktree, so a run that forgot `docs
+// index` still gives reviewers the true map. A failed scan costs the map, not
+// the run: docs context is advice.
+func (l *lane) finalDocs() (string, []string, error) {
+	changed, err := l.worktree.ChangedSince(l.r.run.Base)
+	if err != nil {
+		return "", nil, fmt.Errorf("read the run's doc changes: %w", err)
+	}
+	tree := docs.NewTree(l.worktree.Dir, l.r.opts.Config.Docs)
+	touched := touchedDocs(changed, tree, l.r.opts.Config.Docs.HighLevel)
+	scan, err := tree.Scan()
+	if err != nil {
+		l.r.report("final review: docs map unavailable: %v", err)
+		return "", touched, nil
+	}
+	return string(scan.LLMSTxt(l.r.repo.ProjectName())), touched, nil
+}
+
+// touchedDocs filters the run diff to the docs tree and the configured
+// high-level docs, in sorted order.
+func touchedDocs(changed []string, tree *docs.Tree, highLevel map[string]config.HighLevelDoc) []string {
+	root, err := filepath.Rel(tree.ProjectDir, tree.Root)
+	if err != nil {
+		root = tree.Config.Root
+	}
+	root = path.Clean(filepath.ToSlash(root))
+	configured := make(map[string]bool, len(highLevel))
+	for _, doc := range highLevel {
+		if doc.Path == "" {
+			continue
+		}
+		configured[path.Clean(filepath.ToSlash(doc.Path))] = true
+	}
+	seen := make(map[string]bool, len(changed))
+	var touched []string
+	for _, rel := range changed {
+		rel = path.Clean(filepath.ToSlash(rel))
+		if seen[rel] {
+			continue
+		}
+		if root != "." && !withinDir(rel, root) && !configured[rel] {
+			continue
+		}
+		seen[rel] = true
+		touched = append(touched, rel)
+	}
+	slices.Sort(touched)
+	return touched
 }
 
 // allHandoffs joins the forward-looking sections of every phase handoff the

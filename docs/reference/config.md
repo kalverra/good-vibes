@@ -73,7 +73,7 @@ already uses the XDG path, and Windows uses `%AppData%\good-vibes\config.toml`.
 | `implement.review_context` | `[]` | Files whose contents the first turn of each reviewer conversation includes |
 | `implement.prompts.reviewer` | `""` | Replacement task-review prompt template |
 | `implement.prompts.handoff_reviewer` | `""` | Replacement handoff-review prompt template |
-| `implement.prompts.final_reviewer` | `""` | Replacement whole-change final review prompt template |
+| `implement.prompts.final_reviewer` | `""` | Replacement whole-change final review prompt template; receives `.DocsMap` and `.TouchedDocs` |
 | `implement.prompts.final_worker` | `""` | Replacement final gate fix prompt template |
 | `implement.profiles.<name>.*` | | Named run settings: `worker`, `reviewers`, `max_rounds`, `reviewer_session`, `review_cadence`, `teams`, `review_context`, `prompts.*`, and `final.*` |
 | `herdr.app` | `ask` | Native Herdr app setup: `ask` offers it once inside the app, `on` keeps it installed and current, `off` never asks |
@@ -422,10 +422,12 @@ the work back. See [review verdicts](../concepts/orchestrated-runs.md#review-ver
 To replace the prompt text, point `implement.prompts.reviewer`, `implement.prompts.handoff_reviewer`, or
 `implement.prompts.final_reviewer` at a template. `implement.prompts.final_worker` replaces the final fix prompt.
 Reviewer templates receive the prompt fields plus `.Context`, the joined review context; the task-review template also
-receives `.Scope`, which is `task` or `phase`. An override must render `{{.Context}}` when `review_context` is set;
-otherwise the run stops at start. Templates no longer receive `.Mode`; remove it from a custom template or rendering
-fails. An override that drops the verdict instructions makes reviewers write no usable verdict, which sends the work
-back to the worker.
+receives `.Scope`, which is `task` or `phase`. The final reviewer template also receives `.DocsMap`, the docs map
+scanned from the run worktree, and `.TouchedDocs`, the docs paths the run diff changed. `.DocsMap` is empty on a resumed
+reviewer conversation and when the docs scan fails, so render the section conditionally. An override must render
+`{{.Context}}` when `review_context` is set; otherwise the run stops at start. Templates no longer receive `.Mode`;
+remove it from a custom template or rendering fails. An override that drops the verdict instructions makes reviewers
+write no usable verdict, which sends the work back to the worker.
 
 `implement.ui` chooses what the terminal shows: `auto` uses the live dashboard on a terminal and plain output otherwise,
 `dashboard` forces the live view, and `plain` streams runner lines and harness output. `--ui` overrides it for one run.

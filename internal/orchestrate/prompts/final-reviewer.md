@@ -41,6 +41,21 @@ Read the full diff at {{.DiffPath}}. {{else if .Diff}}## Diff since the run base
 
 No changes since the run base.
 {{end}}
+{{if .DocsMap}}
+
+## Docs
+
+The docs map lists every living doc and its summary. This change touched: {{.TouchedDocList}}.
+
+{{.DocsMap}}
+For each doc whose summary covers behavior this diff changes, open it and check whether it is still true. A doc the
+change makes wrong and does not update is a finding:
+
+- [Docs] docs/concepts/x.md — Says <old behavior>; the change now <new behavior>. Fix: update <section>.
+
+Do not ask for docs on internal refactors with no visible behavior change. ADRs under decisions/ are history; never
+ask to edit them.
+{{end}}
 {{if .Handoffs}}
 
 ## Phase handoffs
@@ -95,7 +110,7 @@ Use `verdict: changes` when the change as a whole is not ready. Keep `## Intent`
 - [Category] path/to/file.go:42 — Violated rule or defect. Fix: concrete change to make.
 ```
 
-Rank findings in this order: Correctness, Architecture/Design, Tests, Performance, Naming/Comments.
+Rank findings in this order: Correctness, Architecture/Design, Tests, Docs, Performance, Naming/Comments.
 
 Every finding is mandatory. There is no optional or nit tier. If an issue is worth writing down, it goes under
 `## Bad` and the final worker must fix it; otherwise omit it. Each finding may wrap across indented continuation lines.

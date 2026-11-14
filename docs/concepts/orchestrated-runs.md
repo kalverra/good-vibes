@@ -373,10 +373,13 @@ after writing the verdict instead of reading the file back. Reviewers still read
 
 `implement.prompts.reviewer` and `implement.prompts.handoff_reviewer` replace the task and handoff prompt templates.
 `implement.prompts.final_reviewer` replaces the whole-change review template, and `implement.prompts.final_worker`
-replaces the final fix template. The reviewer templates receive the prompt fields plus `.Context`; the task-review
-template also receives `.Scope`, which is `task` or `phase`. An override must render `.Context` when review context is
-set. Templates no longer receive `.Mode`: a custom template that still uses it fails to render. An override that drops
-the verdict instructions makes reviewers write no usable verdict, which sends the work back. See
+replaces the final fix template. The final reviewer template also receives `.DocsMap` and `.TouchedDocs`: the docs map
+scanned from the worktree and the docs paths the run diff changed. Both are empty on a resumed reviewer conversation,
+and `.DocsMap` is empty when the scan fails, so a custom template renders them conditionally. The reviewer templates
+receive the prompt fields plus `.Context`; the task-review template also receives `.Scope`, which is `task` or `phase`.
+An override must render `.Context` when review context is set. Templates no longer receive `.Mode`: a custom template
+that still uses it fails to render. An override that drops the verdict instructions makes reviewers write no usable
+verdict, which sends the work back. See
 [configuration](../reference/config.md#reviewer-standards-and-prompts).
 
 ### Review verdicts
@@ -404,8 +407,8 @@ One or two sentences on what the change does and whether execution matches the d
 ```
 
 `## Intent` and `## Good` appear on every verdict. `## Bad` appears only when something must change; the reviewer ranks
-findings by Correctness, Architecture/Design, Tests, Performance, then Naming/Comments. There is no optional or `nit`
-tier. Every bullet under `## Bad` is an issue the worker must fix, and a verdict is approved only when it says
+findings by Correctness, Architecture/Design, Tests, Docs, Performance, then Naming/Comments. There is no optional or
+`nit` tier. Every bullet under `## Bad` is an issue the worker must fix, and a verdict is approved only when it says
 `verdict: approve` and lists no issues. A `verdict: changes` file with no issues gets one placeholder issue so the work
 still goes back. The worker sees the reviewer's `Intent` and `Good` bullets as context and every issue under
 `### Issues to fix`.
@@ -913,8 +916,15 @@ instead, and three identical failures stop early. When a budget runs out the run
 `final.verify.max_fails = 0` inherits `implement.verify.max_fails`.
 
 When verify passes, each final reviewer reviews the entire change: the diff since the run base, every phase handoff's
-forward-looking sections, the proposal, the design without its TODO, the verify summary, and any review context. The
-final review is not skipped for a diff that only touches tests and docs, because the whole change is what these
+forward-looking sections, the proposal, the design without its TODO, the verify summary, the docs map, the docs paths
+the run diff touched, and any review context. The docs map is generated from a fresh scan of the run worktree, so a run
+that forgot `docs index` still shows the true map; a scan that fails drops the section and logs the reason instead of
+stopping the run. The default template shows the map and the touched list only on a reviewer's first turn, like the
+other documents, so a resumed turn carries the new diff without repeating them. Reviewers check each doc whose summary
+covers behavior the diff changes and report a doc the change makes wrong and leaves untouched as a `[Docs]` finding.
+The default prompt tells them to skip internal refactors with no visible behavior change and never to ask for edits to
+an ADR.
+The final review is not skipped for a diff that only touches tests and docs, because the whole change is what these
 reviewers judge. Their prompt asks whether the change meets the proposal's goals and calls out problems that cross
 phases, such as duplicated helpers, a seam added in one phase and bypassed later, or docs that contradict each other.
 When `final.reviewers` is empty and every phase reviews early, the run approves after verify. `--no-reviewers` clears

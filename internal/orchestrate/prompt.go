@@ -509,14 +509,19 @@ func (p finalWorkerPrompt) IssueList() string {
 
 // finalReviewerPrompt is the context for one final gate reviewer turn.
 type finalReviewerPrompt struct {
-	Slug          string
-	Reviewer      string
-	Number        int
-	Proposal      string
-	Design        string
-	DesignPath    string
-	Handoffs      string
-	Context       string
+	Slug       string
+	Reviewer   string
+	Number     int
+	Proposal   string
+	Design     string
+	DesignPath string
+	Handoffs   string
+	Context    string
+	// DocsMap is the docs map (llms.txt) as of the worktree. It is sent only on
+	// a fresh session, like the other static documents.
+	DocsMap string
+	// TouchedDocs are docs-root paths the run diff adds, edits, or deletes.
+	TouchedDocs   []string
 	Verify        string
 	VerifySkipped bool
 	Diff          string
@@ -524,6 +529,14 @@ type finalReviewerPrompt struct {
 	DiffPath      string
 	LargeDiff     bool
 	VerdictPath   string
+}
+
+// TouchedDocList names the docs the run diff touched, or says none did.
+func (p finalReviewerPrompt) TouchedDocList() string {
+	if len(p.TouchedDocs) == 0 {
+		return "no docs"
+	}
+	return strings.Join(p.TouchedDocs, ", ")
 }
 
 // handoffReviewPrompt asks a reviewer to check a phase handoff.

@@ -130,6 +130,38 @@ Name the rule in every finding.
 	assert.Contains(t, handoff, "## Verdict")
 }
 
+// TestDefaultFinalReviewerTemplateDocsSection checks that a fresh prompt
+// carries the map and the touched docs, while a turn without a fresh map omits
+// the section and the docs ranking still names Docs.
+func TestDefaultFinalReviewerTemplateDocsSection(t *testing.T) {
+	t.Parallel()
+	prompts, err := loadReviewPrompts(config.Config{}, t.TempDir())
+	require.NoError(t, err)
+
+	base := finalReviewerPrompt{
+		Slug:        "rate-limit-api",
+		Reviewer:    "claude:top",
+		Number:      1,
+		VerdictPath: "/tmp/final.md",
+		TouchedDocs: []string{"docs/concepts/limits.md"},
+	}
+	fresh := base
+	fresh.DocsMap = "# demo\n\n## Concept\n\n- [Limits](concepts/limits.md): How limits apply.\n"
+	prompt, err := renderPrompt(prompts.finalReviewer, fresh)
+	require.NoError(t, err)
+	assert.Contains(t, prompt, "## Docs")
+	assert.Contains(t, prompt, "This change touched: docs/concepts/limits.md")
+	assert.Contains(t, prompt, "[Limits](concepts/limits.md)")
+	assert.Contains(t, prompt, "Tests, Docs, Performance")
+
+	resumed := base
+	resumed.DocsMap = ""
+	prompt, err = renderPrompt(prompts.finalReviewer, resumed)
+	require.NoError(t, err)
+	assert.NotContains(t, prompt, "## Docs")
+	assert.NotContains(t, prompt, "docs/concepts/limits.md")
+}
+
 func TestLoadReviewPromptsUsesFinalOverrides(t *testing.T) {
 	t.Parallel()
 	dir := t.TempDir()
