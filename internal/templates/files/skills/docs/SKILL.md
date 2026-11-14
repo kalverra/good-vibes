@@ -24,8 +24,10 @@ Two single files sit outside `docs/` and are read first: `ARCHITECTURE.md` shows
 
 1. Read `ARCHITECTURE.md` and `GLOSSARY.md` before writing. A doc that contradicts the code map or renames a glossary
    term is wrong even if its own page reads well.
-2. Find the doc the change invalidates. Start with `good-vibes docs list`, then `rg` over `docs/`.
-3. Update it in the same change as the code. Read it with `good-vibes docs get <id>#<heading>` when you only need one
+2. Find the docs the change invalidates from the docs map and the diff. `docs/llms.txt` lists every doc with its
+   one-sentence summary. Read the map, compare it with the paths the change touches, and open each doc whose summary
+   covers behavior the change alters.
+3. Update each in the same change as the code. Read it with `good-vibes docs get <id>#<heading>` when you only need one
    section.
 4. If no doc covers new behavior, add one in the right folder. Start from the type's template:
 
@@ -33,8 +35,8 @@ Two single files sit outside `docs/` and are read first: `ARCHITECTURE.md` shows
    good-vibes docs template reference --id config --title "Configuration"
    ```
 
-5. Fill in the front matter. `summary` is one sentence, `sources` lists the code globs that justify the doc, and
-   `last_verified` is today.
+5. Fill in the front matter. `summary` is one sentence, and it is what the docs map shows a reader searching for the
+   doc.
 6. Update the high-level docs in the same change. Add a term to `GLOSSARY.md` as you coin it. Edit `ARCHITECTURE.md`
    only when the change alters a module's responsibility, an invariant, or a cross-cutting concern, and only with an
    accepted change that lists `architecture` in `amends`.
@@ -52,4 +54,5 @@ Two single files sit outside `docs/` and are read first: `ARCHITECTURE.md` shows
 - Update the doc in place. Do not append a changelog; history lives in git.
 - Short paragraphs, one idea each. Code samples must run.
 - If a doc describes behavior that no longer exists, delete or rewrite it. A stale doc is worse than no doc.
-- `good-vibes docs stale` only warns. A warning means re-read the doc and either update it or bump `last_verified`.
+- A doc whose summary covers behavior the change altered belongs in the same change as the code, even when no task names
+  it.

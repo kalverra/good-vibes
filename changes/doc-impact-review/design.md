@@ -88,8 +88,9 @@ No gate runs in a session, so the skills carry the same question:
 
 - `implement` skill: before writing the handoff, read `docs/llms.txt`, compare it with `git diff --name-only` for the
   phase, and update every doc the phase makes wrong.
-- `docs` skill: step 1 becomes "find the docs the change invalidates from the docs map and the diff," replacing the
-  `sources`-based search; drop the `sources` and `last_verified` front matter step and the `docs stale` rule.
+- `docs` skill: its search step becomes "find the docs the change invalidates from the docs map and the diff,"
+  replacing the `docs list` plus `rg` search; drop `sources` and `last_verified` from the front matter step and drop
+  the `docs stale` rule.
 
 ### Retire the date-based machinery
 
@@ -164,7 +165,7 @@ feature that lint, check, the CLI, templates, and the ADR writer all depend on)
 - [x] Add `Worktree.DiffNamesSince`, add `DocsMap` and `TouchedDocs` to the final reviewer prompt data, render the
   `## Docs` section and the `[Docs]` category in the default template, and degrade cleanly on a scan error; update
   `docs/concepts/orchestrated-runs.md` and the final reviewer prompt key in `docs/reference/config.md`
-- [ ] Update the `implement` and `docs` skills in `internal/templates/files/skills` and `.agents/skills` to check the
+- [x] Update the `implement` and `docs` skills in `internal/templates/files/skills` and `.agents/skills` to check the
   docs map against the diff before the handoff
 
 ### Phase 2: Retire sources and last_verified
