@@ -174,5 +174,5 @@ feature that lint, check, the CLI, templates, and the ADR writer all depend on)
   `docs stale` command; add the `retired` lint rule and `docs lint --fix`; stop templates and `RenderDecision` from
   writing `last_verified`; update `docs/reference/doc-front-matter.md`, `docs/reference/commands.md`, and
   `docs/concepts/living-docs.md`
-- [ ] Run `good-vibes docs lint --fix` over this repo's docs and ADRs, then `good-vibes docs index` and
+- [x] Run `good-vibes docs lint --fix` over this repo's docs and ADRs, then `good-vibes docs index` and
   `good-vibes check`
