@@ -3,7 +3,6 @@ package docs
 import (
 	"fmt"
 	"strings"
-	"time"
 
 	"gopkg.in/yaml.v3"
 
@@ -21,7 +20,6 @@ type Decision struct {
 	ID       string
 	Title    string
 	Sections []Section
-	Date     time.Time
 }
 
 // RenderDecision renders an ADR: standard front matter, a title, then the
@@ -32,11 +30,10 @@ func RenderDecision(d Decision) ([]byte, error) {
 		title = d.ID
 	}
 	meta := FrontMatter{
-		ID:           d.ID,
-		Title:        title,
-		Type:         "decision",
-		Summary:      decisionSummary(d, title),
-		LastVerified: d.Date.Format(DateLayout),
+		ID:      d.ID,
+		Title:   title,
+		Type:    "decision",
+		Summary: decisionSummary(d, title),
 	}
 	header, err := yaml.Marshal(meta)
 	if err != nil {

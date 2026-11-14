@@ -4,8 +4,6 @@ title: Getting started
 type: guide
 summary: Set up good-vibes in a repo and take a change from proposal to ADR.
 tags: [flow, setup]
-sources: ["internal/cli/init.go", "internal/cli/guide.go", "internal/templates/*.go"]
-last_verified: 2026-11-10
 ---
 
 # Getting started

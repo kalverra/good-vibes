@@ -3,7 +3,6 @@ id: adr-harness-adapters
 title: Harness adapters for batch runs
 type: decision
 summary: Extend `harness.Request` instead of adding a second interface.
-last_verified: "2026-10-28"
 ---
 
 # Harness adapters for batch runs

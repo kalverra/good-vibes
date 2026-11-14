@@ -297,14 +297,14 @@ func TestAll(t *testing.T) {
 	assert.Equal(t, check.Error, findings[0].Severity)
 }
 
-func TestDocsFastSkipsIndexAndStale(t *testing.T) {
+func TestDocsFastSkipsIndex(t *testing.T) {
 	t.Parallel()
 	root := t.TempDir()
 	cfg := config.Config{Docs: config.DocsConfig{
 		Root:  "docs",
 		Types: map[string]config.DocType{"guide": {Dir: "guides"}},
 	}}
-	doc := "---\nid: demo\ntitle: Demo\ntype: guide\nsummary: A doc.\nlast_verified: 2026-10-28\n---\n# Demo\n"
+	doc := "---\nid: demo\ntitle: Demo\ntype: guide\nsummary: A doc.\n---\n# Demo\n"
 	require.NoError(t, fsx.WriteFile(filepath.Join(root, "docs", "guides", "demo.md"), []byte(doc)))
 	require.NoError(t, fsx.WriteFile(filepath.Join(root, "docs", "llms.txt"), []byte("stale\n")))
 

@@ -3,7 +3,6 @@ id: adr-run-lock
 title: Stop two runs from driving one change
 type: decision
 summary: Give each run an exclusive claim on its change for as long as a process drives it.
-last_verified: "2026-10-28"
 ---
 
 # Stop two runs from driving one change

@@ -4,7 +4,6 @@ title: {{yaml .Title}}
 type: {{.Type}}
 summary: The words this project uses, and the words to avoid.
 tags: [glossary]
-last_verified: {{.Date}}
 ---
 
 # {{.Title}}

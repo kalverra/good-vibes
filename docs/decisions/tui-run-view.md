@@ -3,7 +3,6 @@ id: adr-tui-run-view
 title: Render the TUI dashboard from the run view
 type: decision
 summary: The orchestrator sends a small event each time it saves run state.
-last_verified: "2026-11-04"
 ---
 
 # Render the TUI dashboard from the run view

@@ -3,7 +3,6 @@ id: adr-reviewer-prompt-templates
 title: Make reviewer prompts templated and add review context
 type: decision
 summary: Move the two reviewer prompts out of Go strings and into embedded `text/template` files, following the pattern in `internal/templates`.
-last_verified: "2026-11-02"
 ---
 
 # Make reviewer prompts templated and add review context

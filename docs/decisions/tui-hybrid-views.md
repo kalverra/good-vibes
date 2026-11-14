@@ -3,7 +3,6 @@ id: adr-tui-hybrid-views
 title: Hybrid DAG and Live Inspector TUI Views
 type: decision
 summary: Adopt a two-mode hybrid TUI layout that balances pipeline visualization with deep agent inspection.
-last_verified: "2026-11-02"
 ---
 
 # Hybrid DAG and Live Inspector TUI Views

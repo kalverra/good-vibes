@@ -3,7 +3,6 @@ id: adr-phase-roster
 title: Set every phase's agents before a run starts
 type: decision
 summary: Turn the start screen's single lineup into a phase roster.
-last_verified: "2026-11-02"
 ---
 
 # Set every phase's agents before a run starts

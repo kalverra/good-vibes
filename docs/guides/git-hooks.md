@@ -5,8 +5,6 @@ type: guide
 summary: Print a lefthook, pre-commit, or husky snippet that checks changes on commit and push, and run the full check in GitHub Actions.
 tags: [hooks, git, checks, lefthook, pre-commit, husky, ci, github-actions]
 related: [commands, getting-started]
-sources: ["internal/cli/hooks.go", "internal/templates/files/hooks/**"]
-last_verified: 2026-11-02
 ---
 
 # Git hooks
@@ -44,8 +42,8 @@ anyone remembering. `good-vibes hooks print` writes the snippet for the manager 
 ## What runs when
 
 - **pre-commit** runs `good-vibes check --fast`. That checks proposals, designs, the TODO grammar, the `Docs:` rule, and
-  doc lint. It skips the git-based stale scan and the `llms.txt` freshness warning.
-- **pre-push** runs the full `good-vibes check`, including stale sources, the generated index, and nav.
+  doc lint. It skips the `llms.txt` freshness warning.
+- **pre-push** runs the full `good-vibes check`, including the generated index and nav.
 
 The split keeps a commit quick and still catches drift before the branch leaves the machine.
 
@@ -61,8 +59,8 @@ Keep the full check in CI as well; the hook is a fast reminder, not the gate.
 
 ## Run the check in GitHub Actions
 
-This job runs the same full check as the pre-push hook, so stale sources and the generated index are covered. Add it to
-a workflow such as `.github/workflows/check.yml`:
+This job runs the same full check as the pre-push hook, so the generated index is covered. Add it to a workflow such as
+`.github/workflows/check.yml`:
 
 ```yaml
 name: check
@@ -76,8 +74,6 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v7
-        with:
-          fetch-depth: 0
       - uses: actions/setup-go@v7
         with:
           go-version-file: go.mod
@@ -86,7 +82,6 @@ jobs:
       - run: good-vibes check
 ```
 
-- `fetch-depth: 0` gives the stale scan the git history it reads.
 - Do not pass `--fast`. CI is the gate, so it runs everything.
 - `@latest` can change under you. Pin the version the repo already uses, for example `good-vibes/cmd/good-vibes@v1.2.3`,
   or install with Go's `tool` directive or mise as described in the [install guide](install.md).

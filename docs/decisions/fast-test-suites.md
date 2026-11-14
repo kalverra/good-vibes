@@ -3,7 +3,6 @@ id: adr-fast-test-suites
 title: Make the orchestrate and herdr test suites fast
 type: decision
 summary: '```mermaid flowchart LR subgraph Before T1[each orchestrate test] --> G1[init a repo with many git calls] H1[herdr package tests] --> A1[real herdr-app check, every run] end subgraph After T2[each orchestrate test] --> C2[copy a fixture repo built once]:::new H2[herdr package tests] --> S2[fast tests by default]:::new V2[verify check for mod files]:::new --> A2[real herdr-app check] end classDef new fill:#d4f4dd,stroke:#2a7 ``` Build the orchestrate test repository once per package run and copy it for each test, then cut the `git` calls each test makes.'
-last_verified: "2026-11-11"
 ---
 
 # Make the orchestrate and herdr test suites fast

@@ -3,7 +3,6 @@ id: adr-effort-criteria
 title: Ground effort ratings in agent reasoning and context needs
 type: decision
 summary: Tie effort ratings to the model intelligence and context window a change needs, with an explicit rubric in the propose and design skills and the change-lifecycle docs.
-last_verified: "2026-11-07"
 ---
 
 # Ground effort ratings in agent reasoning and context needs

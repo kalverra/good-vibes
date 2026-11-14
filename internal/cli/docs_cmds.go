@@ -29,7 +29,6 @@ good-vibes docs lint --all`,
 		c.docsGetCmd(),
 		c.docsLintCmd(),
 		c.docsIndexCmd(),
-		c.docsStaleCmd(),
 		c.docsTemplateCmd(),
 	)
 	return cmd
@@ -132,13 +131,15 @@ good-vibes docs get config#keys`,
 
 func (c *command) docsLintCmd() *cobra.Command {
 	var all bool
+	var fix bool
 	cmd := &cobra.Command{
 		Use:   "lint",
-		Short: "Check doc front matter and sources",
+		Short: "Check doc front matter and sections",
 		Long: "Changed docs must pass; untouched docs warn. Changed files come from git.\n" +
-			"Use --all in CI to check every doc.",
+			"Use --all in CI to check every doc. --fix deletes retired front matter keys.",
 		Example: `good-vibes docs lint
-good-vibes docs lint --all`,
+good-vibes docs lint --all
+good-vibes docs lint --fix`,
 		Args: cobra.NoArgs,
 		RunE: func(_ *cobra.Command, _ []string) error {
 			tree, loaded, dir, err := c.docsTree()
@@ -153,11 +154,27 @@ good-vibes docs lint --all`,
 			if err != nil {
 				return err
 			}
+			if fix {
+				fixed, err := scan.FixRetired()
+				if err != nil {
+					return err
+				}
+				for _, path := range fixed {
+					writef(c.app.Stdout, "fixed %s\n", path)
+				}
+				if len(fixed) > 0 {
+					scan, err = tree.Scan()
+					if err != nil {
+						return err
+					}
+				}
+			}
 			findings := scan.Lint(loaded.Config.Docs, docs.LintOptions{Changed: changed})
 			return c.printDocFindings(dir, findings)
 		},
 	}
 	cmd.Flags().BoolVar(&all, "all", false, "treat every doc as changed, for CI")
+	cmd.Flags().BoolVar(&fix, "fix", false, "delete retired front matter keys")
 	return cmd
 }
 
@@ -227,40 +244,6 @@ func (c *command) docsIndexCmd() *cobra.Command {
 	}
 }
 
-func (c *command) docsStaleCmd() *cobra.Command {
-	return &cobra.Command{
-		Use:     "stale",
-		Short:   "Warn about docs that may be out of date",
-		Long:    "Reports docs whose sources changed after last_verified.",
-		Example: "good-vibes docs stale",
-		Args:    cobra.NoArgs,
-		RunE: func(_ *cobra.Command, _ []string) error {
-			tree, _, dir, err := c.docsTree()
-			if err != nil {
-				return err
-			}
-			repo := gitx.New(dir)
-			if !repo.IsRepo() {
-				writef(c.app.Stdout, "not a git repository; nothing to check\n")
-				return nil
-			}
-			scan, err := tree.Scan()
-			if err != nil {
-				return err
-			}
-			findings := scan.Stale(repo.LastChangeDate)
-			if len(findings) == 0 {
-				writef(c.app.Stdout, "docs are fresh\n")
-				return nil
-			}
-			for _, finding := range findings {
-				writef(c.app.Stdout, "%s: %s: %s\n", relative(dir, finding.Path), finding.Rule, finding.Message)
-			}
-			return nil
-		},
-	}
-}
-
 func (c *command) docsTemplateCmd() *cobra.Command {
 	var id string
 	var title string
@@ -300,7 +283,6 @@ good-vibes docs template reference --id retry-policy > docs/reference/retry-poli
 				ID:    id,
 				Title: title,
 				Type:  typeName,
-				Date:  c.app.Now().Format(docs.DateLayout),
 			})
 			if err != nil {
 				return err

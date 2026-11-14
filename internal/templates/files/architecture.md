@@ -4,7 +4,6 @@ title: {{yaml .Title}}
 type: {{.Type}}
 summary: The system's parts, their boundaries, and the rules that hold across them.
 tags: [architecture]
-last_verified: {{.Date}}
 ---
 
 # {{.Title}}

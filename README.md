@@ -215,16 +215,16 @@ min_version = "0.2.0"
 `docs/` uses the [Diátaxis](https://diataxis.fr) split by default: `concepts/`, `guides/`, `runbooks/`, `reference/`,
 `decisions/`. Doc types, folders, required sections, and starter templates are configurable in `good-vibes.toml`.
 
-Every doc carries YAML front matter: `id`, `title`, `type`, `summary` (one sentence), `tags`, `related`, `sources` (code
-globs), and `last_verified`. The binary reads it:
+Every doc carries YAML front matter: `id`, `title`, `type`, `summary` (one sentence), `tags`, and `related`. The binary
+reads it:
 
 ```sh
 good-vibes docs list --type runbook    # id, path, and summary
 good-vibes docs get change-lifecycle   # one doc
 good-vibes docs get config#keys        # one section
 good-vibes docs lint                   # changed docs error, existing docs warn
+good-vibes docs lint --fix             # delete retired front matter keys
 good-vibes docs index                  # writes docs/llms.txt
-good-vibes docs stale                  # warns when sources moved past last_verified
 ```
 
 `docs/llms.txt` is the generated map agents read first. `good-vibes check` warns when it is out of date.

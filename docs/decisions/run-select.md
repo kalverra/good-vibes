@@ -3,7 +3,6 @@ id: adr-run-select
 title: Choose which run to resume
 type: decision
 summary: Let a person resume a named run, and keep the current newest-run behavior when they do not name one.
-last_verified: "2026-10-28"
 ---
 
 # Choose which run to resume

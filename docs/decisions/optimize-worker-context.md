@@ -3,7 +3,6 @@ id: adr-optimize-worker-context
 title: Optimize worker sessions and prompt context
 type: decision
 summary: First, make the Herdr runner session-aware.
-last_verified: "2026-11-03"
 ---
 
 # Optimize worker sessions and prompt context

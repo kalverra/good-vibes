@@ -4,8 +4,6 @@ title: Doc front matter
 type: reference
 summary: The fields, doc types, and lint rules for files under docs/.
 tags: [docs]
-sources: ["internal/docs/*.go", "internal/config/defaults.toml"]
-last_verified: 2026-11-13
 ---
 
 # Doc front matter
@@ -24,8 +22,6 @@ and the Markdown linter requires it.
 | `summary` | string | yes | One sentence, used in `llms.txt` and `docs list` |
 | `tags` | list of strings | no | Free-form labels for `docs list --tag` |
 | `related` | list of strings | no | Ids of related docs; each must resolve |
-| `sources` | list of globs | no | Project-relative files that justify the doc |
-| `last_verified` | date (`YYYY-MM-DD`) | no | When someone last checked the doc against the code |
 
 ```yaml
 ---
@@ -34,8 +30,6 @@ title: Change lifecycle
 type: concept
 summary: A change moves from a proposal through a design and a close-out to an ADR, the only record it leaves.
 tags: [flow, changes]
-sources: ["internal/change/*.go"]
-last_verified: 2026-10-28
 ---
 ```
 
@@ -65,7 +59,6 @@ id: architecture
 title: Architecture
 type: architecture
 summary: The system's parts, their boundaries, and the rules that hold across them.
-last_verified: 2026-11-13
 ---
 ```
 
@@ -94,11 +87,10 @@ accepted change that amends the doc. See [configuration](config.md#high-level-do
 
 - required front matter fields are present
 - `type` is configured and the doc lives in that type's folder
-- `last_verified`, when present, is a real date
 - every required section for the type exists
 - ids are unique
 - every `related` id resolves
-- every `sources` pattern is relative, stays inside the project, and matches at least one file
+- no retired keys are present
 
 For a high-level doc, the folder rule is replaced by its configured path, and the diagram, prose, and entries rules
 above apply too.
@@ -106,7 +98,12 @@ above apply too.
 Severity comes from the config. Changed files use `docs.lint.changed` and everything else uses `docs.lint.existing`.
 Both accept `off`, `warn`, or `error`.
 
-## Staleness
+## Retired keys
 
-`good-vibes docs stale` expands each doc's `sources` and asks git for the newest commit date across them. When that date
-is after `last_verified`, the doc is reported as stale. Stale warnings never fail a build.
+`sources` and `last_verified` are retired. The loader still reads them, so an old doc opens, but nothing acts on them
+and lint reports a `retired` finding. Run `good-vibes docs lint --fix` to delete both keys from every doc. The fix is
+line-based: other keys, comments, and spacing stay as they were, and a second run changes nothing.
+
+A doc gets re-read because a change alters the behavior its summary covers, not because a date says to. The final
+reviewer holds the docs map and the diff, and asks for the update when the two disagree. See
+[living docs](../concepts/living-docs.md).

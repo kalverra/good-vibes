@@ -4,7 +4,6 @@ title: Glossary
 type: glossary
 summary: The words good-vibes uses for its own domain, and the words to avoid.
 tags: [glossary]
-last_verified: 2026-11-13
 ---
 
 # Glossary

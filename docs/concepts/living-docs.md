@@ -4,8 +4,6 @@ title: Living docs
 type: concept
 summary: docs/ describes the system as it is now and is updated by every change.
 tags: [docs, flow]
-sources: ["internal/docs/*.go"]
-last_verified: 2026-11-13
 ---
 
 # Living docs
@@ -42,9 +40,9 @@ ignoring case and that each has a definition.
 
 ## Front matter
 
-Every doc starts with YAML front matter: an id, a title, a type, a one-sentence summary, and the date someone last
-checked it against the code. The full field list is in
-[the front matter reference](../reference/doc-front-matter.md).
+Every doc starts with YAML front matter: an id, a title, a type, and a one-sentence summary. The full field list is in
+[the front matter reference](../reference/doc-front-matter.md). `sources` and `last_verified` are retired; lint reports
+them, and `good-vibes docs lint --fix` deletes them.
 
 ## The map
 
@@ -52,11 +50,18 @@ checked it against the code. The full field list is in
 high-level docs first under `## High-level`. Agents read it before searching. `good-vibes check` warns when the file no
 longer matches the tree, so the map cannot silently drift.
 
-## Staleness
+## Doc impact
 
-A doc lists the code globs that justify it in `sources`. `good-vibes docs stale` compares the last commit date of those
-files with `last_verified` and warns when the code moved on. It never fails a build: a stale doc is a prompt to re-read
-it.
+A doc is the system as it is now, so the question is not when someone last read it but whether the current diff makes it
+wrong.
+
+- **In a run**, the final reviewer gets the docs map and the list of docs the run touched. For each summary that covers
+  behavior the diff changes, it opens the doc and reports a `[Docs]` finding when the doc still describes the old
+  behavior. A finding starts a fix round.
+- **In a session**, before writing the phase handoff, read `docs/llms.txt`, diff the phase with `git diff --name-only`,
+  and update every doc the phase makes wrong.
+
+ADRs under `decisions/` are history. A change adds a new one; it never edits an old one to match current behavior.
 
 ## Lint levels
 

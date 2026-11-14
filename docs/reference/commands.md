@@ -4,8 +4,6 @@ title: Commands
 type: reference
 summary: Every good-vibes command, its flags, and what it writes.
 tags: [cli]
-sources: ["internal/cli/*.go", "internal/tui/*.go", "internal/feed/*.go", "cmd/good-vibes/main.go", "internal/templates/files/agents.md"]
-last_verified: 2026-11-13
 ---
 
 # Commands
@@ -497,13 +495,12 @@ stop the landing and are named.
 |---|---|
 | `good-vibes docs list [--type <type>] [--tag <tag>]` | Prints id, path, and summary per doc |
 | `good-vibes docs get <id>[#heading]` | Prints a doc body, or one section of it |
-| `good-vibes docs lint [--all]` | Checks front matter, types, required sections, and sources |
+| `good-vibes docs lint [--all] [--fix]` | Checks front matter, types, required sections, and retired keys |
 | `good-vibes docs index` | Writes `docs/llms.txt` and, when `docs.nav` is set, the nav file |
-| `good-vibes docs stale` | Warns about docs whose sources changed after `last_verified` |
 | `good-vibes docs template <type> --id <id> [--title <title>]` | Prints a starter doc for a type |
 
 `docs lint` treats files touched in the working tree as changed. `--all` treats every doc as changed, which is what CI
-should use.
+should use. `--fix` deletes the retired `sources` and `last_verified` keys from every doc, then lints the result.
 
 ## Git hooks
 
@@ -511,10 +508,9 @@ should use.
 |---|---|
 | `good-vibes hooks print [lefthook\|pre-commit\|husky]` | Prints a hook snippet; with no manager, prints all three |
 
-The snippet runs `check --fast` on commit and the full `check` before push. `--fast` skips the git-based stale scan and
-the generated index warning, so it stays quick; structure, the Docs rule, and doc lint still run. The command only
-prints text and never writes `.git/hooks` or a hook manager's config. See
-[git hooks](../guides/git-hooks.md).
+The snippet runs `check --fast` on commit and the full `check` before push. `--fast` skips the generated index warning,
+so it stays quick; structure, the Docs rule, and doc lint still run. The command only prints text and never writes
+`.git/hooks` or a hook manager's config. See [git hooks](../guides/git-hooks.md).
 
 ## Exit codes
 

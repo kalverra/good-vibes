@@ -2,13 +2,10 @@ package docs
 
 import (
 	"fmt"
-	"os"
 	"path"
 	"path/filepath"
 	"sort"
 	"strings"
-
-	"github.com/bmatcuk/doublestar/v4"
 
 	"github.com/kalverra/good-vibes/internal/config"
 	"github.com/kalverra/good-vibes/internal/markdown"
@@ -87,7 +84,7 @@ func (s Scan) Lint(cfg config.DocsConfig, opts LintOptions) []Finding {
 				Message:  message,
 			})
 		}
-		lintDoc(doc, cfg, ids, s.ProjectDir, add)
+		lintDoc(doc, cfg, ids, add)
 	}
 	return findings
 }
@@ -97,7 +94,6 @@ func lintDoc(
 	doc *Doc,
 	cfg config.DocsConfig,
 	ids map[string][]string,
-	projectDir string,
 	add func(rule, message string),
 ) {
 	var missing []string
@@ -117,8 +113,8 @@ func lintDoc(
 	if len(missing) > 0 {
 		add("front-matter", "missing "+strings.Join(missing, ", "))
 	}
-	if doc.Meta.LastVerified != "" && !ValidDate(doc.Meta.LastVerified) {
-		add("front-matter", fmt.Sprintf("last_verified %q is not a %s date", doc.Meta.LastVerified, DateLayout))
+	if len(doc.Retired) > 0 {
+		add("retired", retiredMessage)
 	}
 
 	highLevel, isHighLevel := cfg.HighLevel[doc.Meta.Type]
@@ -144,16 +140,6 @@ func lintDoc(
 	for _, related := range doc.Meta.Related {
 		if len(ids[related]) == 0 {
 			add("related", fmt.Sprintf("related doc %q does not exist", related))
-		}
-	}
-	for _, pattern := range doc.Meta.Sources {
-		files, err := matchSource(projectDir, pattern)
-		if err != nil {
-			add("sources", err.Error())
-			continue
-		}
-		if len(files) == 0 {
-			add("sources", fmt.Sprintf("source pattern %q matches no files", pattern))
 		}
 	}
 }
@@ -315,40 +301,4 @@ func typePrefix(cfg config.DocsConfig, dir string) string {
 		root = "docs"
 	}
 	return path.Join(root, dir) + "/"
-}
-
-// matchSource expands one sources pattern, which must stay inside the project.
-func matchSource(projectDir, pattern string) ([]string, error) {
-	cleaned := path.Clean(filepath.ToSlash(pattern))
-	if cleaned == "." || path.IsAbs(cleaned) || cleaned == ".." || strings.HasPrefix(cleaned, "../") {
-		return nil, fmt.Errorf("source pattern %q must be a relative path inside the project", pattern)
-	}
-	matches, err := doublestar.Glob(os.DirFS(projectDir), cleaned, doublestar.WithFilesOnly())
-	if err != nil {
-		return nil, fmt.Errorf("source pattern %q: %w", pattern, err)
-	}
-	sort.Strings(matches)
-	return matches, nil
-}
-
-// sourceFiles returns the union of every source pattern that resolved, sorted.
-// Patterns that fail or match nothing are ignored; lint reports those.
-func sourceFiles(projectDir string, patterns []string) []string {
-	seen := map[string]bool{}
-	var files []string
-	for _, pattern := range patterns {
-		matches, err := matchSource(projectDir, pattern)
-		if err != nil {
-			continue
-		}
-		for _, match := range matches {
-			if seen[match] {
-				continue
-			}
-			seen[match] = true
-			files = append(files, match)
-		}
-	}
-	sort.Strings(files)
-	return files
 }

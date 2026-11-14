@@ -5,8 +5,6 @@ type: guide
 summary: Write a MkDocs or Starlight starter with init and publish docs/ with GitHub Pages.
 tags: [docs, publishing, github-pages, mkdocs, starlight]
 related: [commands, getting-started]
-sources: ["internal/templates/sites/**", "internal/cli/init.go"]
-last_verified: 2026-11-02
 ---
 
 # Publish the docs site

@@ -4,7 +4,6 @@ import (
 	"os"
 	"path/filepath"
 	"testing"
-	"time"
 
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
@@ -21,8 +20,6 @@ const closeoutText = "# Close-out\n\n## Consequences\n\nKeys need quotas.\n\n" +
 	"## Alternatives considered\n\nA global limit.\n\n" +
 	"## Implementation notes\n\n<!-- hint -->\nThe limiter is per process.\n\n" +
 	"## Follow-ups\n\nNone.\n"
-
-var doneDate = time.Date(2026, 10, 28, 0, 0, 0, 0, time.UTC)
 
 // doneFixture creates a store with one finished change and its close-out.
 func doneFixture(t *testing.T, design string) (*change.Store, *change.Change, string) {
@@ -42,7 +39,7 @@ func TestDoneWritesADRAndRemovesChange(t *testing.T) {
 	t.Parallel()
 	store, c, adrPath := doneFixture(t, finishedDesign)
 
-	result, err := store.Done("rate-limit-api", change.DoneOptions{ADRPath: adrPath, Today: doneDate})
+	result, err := store.Done("rate-limit-api", change.DoneOptions{ADRPath: adrPath})
 	require.NoError(t, err)
 
 	assert.Equal(t, adrPath, result.ADRPath)
@@ -56,7 +53,7 @@ func TestDoneWritesADRAndRemovesChange(t *testing.T) {
 	assert.Equal(t, "Rate limit the API", doc.Meta.Title)
 	assert.Equal(t, "decision", doc.Meta.Type)
 	assert.Equal(t, "Add per-key limits.", doc.Meta.Summary)
-	assert.Equal(t, "2026-10-28", doc.Meta.LastVerified)
+	assert.Empty(t, doc.Meta.LastVerified, "an ADR carries no last_verified")
 	assert.True(t, markdown.HasSection(doc.Body, "Context"))
 	assert.True(t, markdown.HasSection(doc.Body, "Goals and non-goals"))
 	assert.True(t, markdown.HasSection(doc.Body, "Decision"))
@@ -82,14 +79,14 @@ func TestDoneRequiresCloseout(t *testing.T) {
 	store, c, adrPath := doneFixture(t, finishedDesign)
 	require.NoError(t, os.Remove(c.CloseoutPath()))
 
-	_, err := store.Done("rate-limit-api", change.DoneOptions{ADRPath: adrPath, Today: doneDate})
+	_, err := store.Done("rate-limit-api", change.DoneOptions{ADRPath: adrPath})
 	require.Error(t, err)
 	assert.Contains(t, err.Error(), "no closeout.md")
 	assert.Contains(t, err.Error(), "close skill")
 	assert.DirExists(t, c.Dir)
 	assert.NoFileExists(t, adrPath)
 
-	_, err = store.Done("rate-limit-api", change.DoneOptions{ADRPath: adrPath, Today: doneDate, Force: true})
+	_, err = store.Done("rate-limit-api", change.DoneOptions{ADRPath: adrPath, Force: true})
 	require.NoError(t, err)
 	doc, err := docs.Load(adrPath)
 	require.NoError(t, err)
@@ -101,7 +98,7 @@ func TestDoneRejectsIncompleteCloseout(t *testing.T) {
 	store, c, adrPath := doneFixture(t, finishedDesign)
 	writeFile(t, c.CloseoutPath(), "# Close-out\n\n## Consequences\n\n<!-- todo -->\n\n## Follow-ups\n\nNone.\n")
 
-	_, err := store.Done("rate-limit-api", change.DoneOptions{ADRPath: adrPath, Today: doneDate, Force: true})
+	_, err := store.Done("rate-limit-api", change.DoneOptions{ADRPath: adrPath, Force: true})
 	require.Error(t, err)
 	assert.Contains(t, err.Error(), `"## Consequences" is empty`)
 	assert.Contains(t, err.Error(), `missing "## Alternatives considered"`)
@@ -117,7 +114,7 @@ func TestDoneRefusesUnfinishedTasks(t *testing.T) {
 		"## TODO\n\n### Phase 1: One\n- [ ] task\n- [ ] Docs: none (n/a)\n"
 	store, c, adrPath := doneFixture(t, design)
 
-	_, err := store.Done("rate-limit-api", change.DoneOptions{ADRPath: adrPath, Today: doneDate})
+	_, err := store.Done("rate-limit-api", change.DoneOptions{ADRPath: adrPath})
 	require.Error(t, err)
 	assert.Contains(t, err.Error(), "0 of 2 tasks done")
 	assert.DirExists(t, c.Dir)
@@ -130,7 +127,7 @@ func TestDoneForceClosesUnfinished(t *testing.T) {
 		"## TODO\n\n### Phase 1: One\n- [ ] task\n- [ ] Docs: none (n/a)\n"
 	store, c, adrPath := doneFixture(t, design)
 
-	_, err := store.Done("rate-limit-api", change.DoneOptions{ADRPath: adrPath, Today: doneDate, Force: true})
+	_, err := store.Done("rate-limit-api", change.DoneOptions{ADRPath: adrPath, Force: true})
 	require.NoError(t, err)
 	assert.NoDirExists(t, c.Dir)
 	assert.FileExists(t, adrPath)
@@ -140,7 +137,7 @@ func TestDoneRequiresDesign(t *testing.T) {
 	t.Parallel()
 	store, _, adrPath := doneFixture(t, "")
 
-	_, err := store.Done("rate-limit-api", change.DoneOptions{ADRPath: adrPath, Today: doneDate})
+	_, err := store.Done("rate-limit-api", change.DoneOptions{ADRPath: adrPath})
 	require.Error(t, err)
 	assert.Contains(t, err.Error(), "no design.md")
 }
@@ -153,7 +150,7 @@ func TestDoneRejectsRejectedChange(t *testing.T) {
 	proposal.Meta.Status = change.StatusRejected
 	require.NoError(t, proposal.Save())
 
-	_, err = store.Done("rate-limit-api", change.DoneOptions{ADRPath: adrPath, Today: doneDate})
+	_, err = store.Done("rate-limit-api", change.DoneOptions{ADRPath: adrPath})
 	require.Error(t, err)
 	assert.Contains(t, err.Error(), "rejected")
 }
@@ -163,12 +160,12 @@ func TestDoneRefusesExistingADR(t *testing.T) {
 	store, c, adrPath := doneFixture(t, finishedDesign)
 	writeFile(t, adrPath, "# existing\n")
 
-	_, err := store.Done("rate-limit-api", change.DoneOptions{ADRPath: adrPath, Today: doneDate})
+	_, err := store.Done("rate-limit-api", change.DoneOptions{ADRPath: adrPath})
 	require.Error(t, err)
 	assert.Contains(t, err.Error(), "already exists")
 	assert.DirExists(t, c.Dir)
 
-	_, err = store.Done("rate-limit-api", change.DoneOptions{ADRPath: adrPath, Today: doneDate, Force: true})
+	_, err = store.Done("rate-limit-api", change.DoneOptions{ADRPath: adrPath, Force: true})
 	require.NoError(t, err)
 }
 
@@ -180,7 +177,7 @@ func TestDoneRequiresProposalSections(t *testing.T) {
 	writeFile(t, c.ProposalPath(), "---\nslug: rate-limit-api\nstatus: proposed\ncreated: 2026-10-28\n---\n"+
 		"# Title\n\n## Context\n\nA.\n\n## Goals and non-goals\n\nB.\n")
 
-	_, err = store.Done("rate-limit-api", change.DoneOptions{ADRPath: adrPath, Today: doneDate})
+	_, err = store.Done("rate-limit-api", change.DoneOptions{ADRPath: adrPath})
 	require.Error(t, err)
 	assert.Contains(t, err.Error(), `missing the "Decision" section`)
 	assert.NoFileExists(t, adrPath)

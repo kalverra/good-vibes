@@ -3,7 +3,6 @@ id: adr-change-review-cadence
 title: Review once per change by default
 type: decision
 summary: Add a third value to `review_cadence`, `change`, and make it the default.
-last_verified: "2026-11-04"
 ---
 
 # Review once per change by default

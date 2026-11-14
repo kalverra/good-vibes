@@ -5,8 +5,6 @@ type: concept
 summary: implement picks the next phase, builds a prompt, and starts one harness session.
 tags: [implement, harness]
 related: [change-lifecycle]
-sources: ["internal/implement/*.go", "internal/harness/*.go", "internal/discover/*.go", "internal/pricing/*.go", "internal/quality/*.go", "internal/cli/implement.go", "internal/tui/*.go"]
-last_verified: 2026-11-13
 ---
 
 # Implement sessions

@@ -3,7 +3,6 @@ id: adr-implement-profiles
 title: Replace implement modes with profiles
 type: decision
 summary: Replace modes with profiles.
-last_verified: "2026-11-03"
 ---
 
 # Replace implement modes with profiles

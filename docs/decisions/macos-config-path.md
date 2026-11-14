@@ -3,7 +3,6 @@ id: adr-macos-config-path
 title: Use ~/.config for user config on macOS
 type: decision
 summary: Add a small macOS-aware config-directory helper and keep the rest of the config layers unchanged.
-last_verified: "2026-11-02"
 ---
 
 # Use ~/.config for user config on macOS

@@ -56,10 +56,8 @@ type Options struct {
 	// Store holds the active changes. The high-level guard reads amends from
 	// it. Nil builds a store from Config.Change.Dir under ProjectDir.
 	Store *change.Store
-	// LastChange resolves git history for the stale rule. Nil skips it.
-	LastChange docs.LastChangeFunc
-	// Fast skips the git-based stale scan and the generated index check, so a
-	// pre-commit hook stays quick. Change structure and doc lint still run.
+	// Fast skips the generated index check, so a pre-commit hook stays quick.
+	// Change structure and doc lint still run.
 	Fast bool
 }
 
@@ -94,7 +92,7 @@ func Changes(store *change.Store, cfg config.Config, deps change.Dependencies) (
 }
 
 // Docs validates the docs tree: front matter and section rules, the high-level
-// guards, stale sources, and the generated llms.txt map.
+// guards, and the generated llms.txt map.
 func Docs(opts Options) ([]Finding, error) {
 	tree := docs.NewTree(opts.ProjectDir, opts.Config.Docs)
 	scan, err := tree.Scan()
@@ -112,9 +110,6 @@ func Docs(opts Options) ([]Finding, error) {
 	}
 	if opts.Fast {
 		return findings, nil
-	}
-	for _, finding := range scan.Stale(opts.LastChange) {
-		findings = append(findings, docFinding(finding))
 	}
 	if tree.IndexOutdated(scan, gitx.New(opts.ProjectDir).ProjectName(), opts.Config.Docs.Nav) {
 		findings = append(findings, Finding{

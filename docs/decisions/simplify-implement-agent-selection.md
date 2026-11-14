@@ -3,7 +3,6 @@ id: adr-simplify-implement-agent-selection
 title: Simplify implement agent selection
 type: decision
 summary: '```mermaid flowchart LR subgraph Before BStart[Start screen] --> BPhase[Select a phase] BPhase --> BEdit[Edit worker and reviewers] BEdit --> BCopy[Copy lineup to other phases] BPhase --> BFinal[Edit final gate separately] BModel[Agent identity] --> BTier[Harness + tier marker + model] end subgraph After AStart[Start screen] --> ADefault[Which worker and which reviewer?]:::new ADefault --> AApply[Apply across the run]:::new AApply --> AException{Need an exception?} AException -->|No| ARun[Start run] AException -->|Yes| AIndividual[Edit one phase or final gate] AIndividual --> ARun AModel[Agent identity] --> AName[Harness + human model name]:::new end classDef new fill:#d4f4dd,stroke:#2a7 ``` Make the run-wide worker and reviewer lineup the primary workflow.'
-last_verified: "2026-11-13"
 ---
 
 # Simplify implement agent selection

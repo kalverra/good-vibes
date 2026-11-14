@@ -4,8 +4,6 @@ title: Release
 type: runbook
 summary: Cut a tagged release that publishes binaries, checksums, and the Homebrew cask.
 tags: [release]
-sources: [".goreleaser.yaml", ".github/workflows/release.yml"]
-last_verified: 2026-10-28
 ---
 
 # Release

@@ -4,7 +4,6 @@ title: Rate limit the API
 type: concept
 summary: The system's parts, their boundaries, and the rules that hold across them.
 tags: [architecture]
-last_verified: 2026-10-28
 ---
 
 # Rate limit the API

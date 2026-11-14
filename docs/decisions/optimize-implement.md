@@ -3,7 +3,6 @@ id: adr-optimize-implement
 title: Optimize the orchestrated implement loop
 type: decision
 summary: 'Fix the loop in four small adjustments to the orchestrator and config defaults: 1.'
-last_verified: "2026-11-02"
 ---
 
 # Optimize the orchestrated implement loop

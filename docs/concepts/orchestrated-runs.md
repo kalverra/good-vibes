@@ -5,8 +5,6 @@ type: concept
 summary: A style and optional profile run a worker and reviewers through a change in a worktree, while the binary owns verification, checkpoints, usage accounting, resume, landing parallel lanes, and the final gate.
 tags: [implement, profiles, reviewers, checkpoints, worktree, dashboard, parallel, final-gate, herdr, telemetry]
 related: [implement-sessions, change-lifecycle]
-sources: ["internal/orchestrate/*.go", "internal/runview/*.go", "internal/feed/*.go", "internal/cli/implement.go", "internal/cli/summary.go", "internal/cli/commit.go", "internal/cli/change_cmds.go", "internal/cli/done.go", "internal/gitx/*.go", "internal/runner/*.go", "internal/herdr/mod/*.js", "internal/tui/*.go", "internal/watch/*.go"]
-last_verified: 2026-11-13
 ---
 
 # Orchestrated runs

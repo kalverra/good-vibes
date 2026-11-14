@@ -3,7 +3,6 @@ id: adr-resume-plan
 title: Compute one resume plan for the preview and the run
 type: decision
 summary: The orchestrator exports one resume plan built from the saved run, the config, and the person's overrides.
-last_verified: "2026-11-04"
 ---
 
 # Compute one resume plan for the preview and the run

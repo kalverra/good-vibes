@@ -3,7 +3,6 @@ id: adr-usage-breakdown
 title: Break down run usage by token kind, model, and role
 type: decision
 summary: Carry the detail the runner already has, add the cache-write count and a per-model split to the usage record, and draw the breakdown in the panel and the TUI.
-last_verified: "2026-11-11"
 ---
 
 # Break down run usage by token kind, model, and role

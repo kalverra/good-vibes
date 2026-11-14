@@ -6,7 +6,6 @@ import (
 	"path/filepath"
 	"strings"
 	"testing"
-	"time"
 
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
@@ -163,47 +162,10 @@ func TestChangedFilesSkipsOutsideProject(t *testing.T) {
 	assert.Equal(t, map[string]bool{"inside.txt": true}, changed)
 }
 
-func TestLastChangeDate(t *testing.T) {
-	t.Parallel()
-	dir := newRepo(t)
-	write(t, filepath.Join(dir, "a.txt"), "one\n")
-	commitAll(t, dir, "2026-10-01T12:00:00Z", "first")
-	write(t, filepath.Join(dir, "b.txt"), "one\n")
-	commitAll(t, dir, "2026-10-05T12:00:00Z", "second")
-
-	repo := gitx.New(dir)
-	date, ok, err := repo.LastChangeDate([]string{"a.txt"})
-	require.NoError(t, err)
-	require.True(t, ok)
-	assert.Equal(t, time.Date(2026, 10, 1, 0, 0, 0, 0, time.UTC), date)
-
-	date, ok, err = repo.LastChangeDate([]string{"a.txt", "b.txt"})
-	require.NoError(t, err)
-	require.True(t, ok)
-	assert.Equal(t, time.Date(2026, 10, 5, 0, 0, 0, 0, time.UTC), date)
-
-	_, ok, err = repo.LastChangeDate(nil)
-	require.NoError(t, err)
-	assert.False(t, ok)
-}
-
-func TestLastChangeDateUncommitted(t *testing.T) {
-	t.Parallel()
-	dir := newRepo(t)
-	write(t, filepath.Join(dir, "a.txt"), "one\n")
-
-	_, ok, err := gitx.New(dir).LastChangeDate([]string{"a.txt"})
-	require.NoError(t, err)
-	assert.False(t, ok)
-}
-
 func TestNotARepo(t *testing.T) {
 	t.Parallel()
 	dir := t.TempDir()
 
 	_, err := gitx.New(dir).ChangedFiles()
-	require.Error(t, err)
-
-	_, _, err = gitx.New(dir).LastChangeDate([]string{"a.txt"})
 	require.Error(t, err)
 }

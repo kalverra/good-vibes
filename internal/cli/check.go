@@ -13,8 +13,8 @@ func (c *command) checkCmd() *cobra.Command {
 		Use:   "check [slug]",
 		Short: "Check proposals, designs, and living docs",
 		Long: "Checks one change, or every active change, plus living docs. Exits non-zero\n" +
-			"on errors; warnings are printed but pass. --fast skips the git stale scan\n" +
-			"and index check for a commit hook.",
+			"on errors; warnings are printed but pass. --fast skips the generated index\n" +
+			"check for a commit hook.",
 		Example: `good-vibes check
 good-vibes check rate-limit-api
 good-vibes check --fast`,
@@ -24,7 +24,7 @@ good-vibes check --fast`,
 			if err != nil {
 				return err
 			}
-			changed, lastChange, err := c.gitFacts(dir)
+			changed, err := c.changedFacts(dir)
 			if err != nil {
 				return err
 			}
@@ -32,7 +32,6 @@ good-vibes check --fast`,
 				ProjectDir: dir,
 				Config:     loaded.Config,
 				Changed:    changed,
-				LastChange: lastChange,
 				Fast:       fast,
 			}
 			var findings []check.Finding
@@ -82,6 +81,6 @@ good-vibes check --fast`,
 			return nil
 		},
 	}
-	cmd.Flags().BoolVar(&fast, "fast", false, "skip the stale scan and the generated index check")
+	cmd.Flags().BoolVar(&fast, "fast", false, "skip the generated index check")
 	return cmd
 }

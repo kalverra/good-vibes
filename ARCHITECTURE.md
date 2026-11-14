@@ -4,7 +4,6 @@ title: Architecture
 type: architecture
 summary: The system's parts, their boundaries, and the rules that hold across them.
 tags: [architecture]
-last_verified: 2026-11-13
 ---
 
 # Architecture

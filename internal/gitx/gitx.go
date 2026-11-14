@@ -142,33 +142,6 @@ func (r *Repo) ShowAt(rev, path string) ([]byte, error) {
 	return out, nil
 }
 
-// LastChangeDate returns the newest commit date across paths, which are
-// project-relative. ok is false when none of the paths has a commit.
-func (r *Repo) LastChangeDate(paths []string) (time.Time, bool, error) {
-	if len(paths) == 0 {
-		return time.Time{}, false, nil
-	}
-	if !r.IsRepo() {
-		return time.Time{}, false, fmt.Errorf("not a git repository: %s", r.Dir)
-	}
-	if _, err := r.run("rev-parse", "--verify", "--quiet", "HEAD"); err != nil {
-		return time.Time{}, false, nil //nolint:nilerr // no commits yet is not a failure
-	}
-	out, err := r.run(append([]string{"log", "-1", "--format=%cs", "--"}, paths...)...)
-	if err != nil {
-		return time.Time{}, false, err
-	}
-	value := strings.TrimSpace(string(out))
-	if value == "" {
-		return time.Time{}, false, nil
-	}
-	date, err := time.Parse("2006-01-02", value)
-	if err != nil {
-		return time.Time{}, false, fmt.Errorf("parse git date %q: %w", value, err)
-	}
-	return date, true, nil
-}
-
 // IsAncestor reports whether commit is an ancestor of other. A commit on an
 // unrelated history is not an ancestor. A commit this repository does not know
 // is an error, so callers can tell "behind" from "cannot compare".

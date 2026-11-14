@@ -3,7 +3,6 @@ id: adr-final-gate-picker
 title: Make the final gate pickable, and make review plans readable
 type: decision
 summary: '**The final gate is one more lineup boundary.** When the gate begins and a role picker is set, the run asks for the gate''s lineup through the same picker the phases use, prefilled with the saved final lineup.'
-last_verified: "2026-11-11"
 ---
 
 # Make the final gate pickable, and make review plans readable

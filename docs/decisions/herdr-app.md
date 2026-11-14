@@ -3,7 +3,6 @@ id: adr-herdr-app
 title: Integrate with the Herdr desktop app
 type: decision
 summary: 'Make good-vibes work natively in the Herdr desktop app, in two parts that match today''s two parts: 1.'
-last_verified: "2026-11-02"
 ---
 
 # Integrate with the Herdr desktop app

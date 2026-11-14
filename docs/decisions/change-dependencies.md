@@ -3,7 +3,6 @@ id: adr-change-dependencies
 title: Let a change depend on other changes
 type: decision
 summary: Add an optional `depends_on` list of change slugs to proposal front matter.
-last_verified: "2026-11-04"
 ---
 
 # Let a change depend on other changes

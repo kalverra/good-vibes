@@ -3,7 +3,6 @@ id: adr-handoff-checkpoint
 title: Include the phase handoff in the commit
 type: decision
 summary: Re-snapshot the phase's last checkpoint after the handoff and reviewer notes are written, so the checkpoint tree contains them.
-last_verified: "2026-10-28"
 ---
 
 # Include the phase handoff in the commit

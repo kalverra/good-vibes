@@ -3,7 +3,6 @@ id: adr-release-pipeline
 title: Release pipeline and Homebrew tap
 type: decision
 summary: Add a goreleaser config and a tag-triggered GitHub Actions workflow.
-last_verified: "2026-10-28"
 ---
 
 # Release pipeline and Homebrew tap

@@ -4,7 +4,6 @@ title: Rate limit the API
 type: concept
 summary: The words this project uses, and the words to avoid.
 tags: [glossary]
-last_verified: 2026-10-28
 ---
 
 # Rate limit the API

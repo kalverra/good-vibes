@@ -3,7 +3,6 @@ id: adr-site-starters
 title: Site starters and a Pages workflow
 type: decision
 summary: Add `--site mkdocs|starlight` to `good-vibes init`.
-last_verified: "2026-10-28"
 ---
 
 # Site starters and a Pages workflow

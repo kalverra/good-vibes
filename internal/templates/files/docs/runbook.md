@@ -4,7 +4,6 @@ title: {{yaml .Title}}
 type: runbook
 summary:
 tags: []
-last_verified: {{.Date}}
 ---
 
 # {{.Title}}

@@ -18,7 +18,6 @@ import (
 	"github.com/kalverra/good-vibes/internal/change"
 	"github.com/kalverra/good-vibes/internal/config"
 	"github.com/kalverra/good-vibes/internal/discover"
-	"github.com/kalverra/good-vibes/internal/docs"
 	"github.com/kalverra/good-vibes/internal/gitx"
 	"github.com/kalverra/good-vibes/internal/harness"
 	"github.com/kalverra/good-vibes/internal/pricing"
@@ -303,17 +302,12 @@ func harnessOptions(cfg config.Config, name string) harness.Options {
 	}
 }
 
-// gitFacts returns changed project-relative paths and a git history lookup.
-// Outside a repository both are nil, so docs checks fall back to the existing
-// severity and skip the stale rule.
-func (c *command) gitFacts(dir string) (map[string]bool, docs.LastChangeFunc, error) {
+// changedFacts returns changed project-relative paths. Outside a repository it
+// returns nil, so docs checks fall back to the existing severity.
+func (c *command) changedFacts(dir string) (map[string]bool, error) {
 	repo := gitx.New(dir)
 	if !repo.IsRepo() {
-		return nil, nil, nil
+		return nil, nil
 	}
-	changed, err := repo.ChangedFiles()
-	if err != nil {
-		return nil, nil, err
-	}
-	return changed, repo.LastChangeDate, nil
+	return repo.ChangedFiles()
 }

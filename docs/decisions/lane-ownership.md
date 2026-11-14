@@ -3,7 +3,6 @@ id: adr-lane-ownership
 title: Let every lane own its tree, roles, and adapters
 type: decision
 summary: The run builds every lane with its own worktree, roles, and adapters.
-last_verified: "2026-11-04"
 ---
 
 # Let every lane own its tree, roles, and adapters

@@ -5,8 +5,6 @@ type: guide
 summary: The repo's Markdown standard, how to run rumdl, and where linting runs.
 tags: [markdown, lint, rumdl, tooling]
 related: [git-hooks, doc-front-matter]
-sources: ["rumdl.toml", "internal/templates/files/rumdl.toml", "internal/change/todo.go", "lefthook.yml", ".github/workflows/lint.yml"]
-last_verified: 2026-11-05
 ---
 
 # Markdown

@@ -3,7 +3,6 @@ id: adr-optional-accept-link
 title: Make the acceptance link optional
 type: decision
 summary: Make `--in` optional.
-last_verified: "2026-11-01"
 ---
 
 # Make the acceptance link optional

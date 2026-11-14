@@ -1175,7 +1175,7 @@ func TestDocsTemplate(t *testing.T) {
 	assert.Contains(t, out, "id: deploy-api")
 	assert.Contains(t, out, "title: 'Deploy: prod'")
 	assert.Contains(t, out, "type: runbook")
-	assert.Contains(t, out, "last_verified: 2026-10-28")
+	assert.NotContains(t, out, "last_verified")
 	assert.Contains(t, out, `## Purpose`)
 }
 
@@ -1266,6 +1266,39 @@ type: concept
 	assert.Contains(t, h.out.String(), "error")
 }
 
+func TestDocsLintFixRemovesRetiredKeys(t *testing.T) {
+	t.Parallel()
+	h := newHarness(t)
+	doc := `---
+# keep this comment
+id: flow
+title: The flow
+type: concept
+summary: How a change moves through good-vibes.
+sources:
+  - "internal/cli/*.go"
+last_verified: 2026-10-28
+tags: [flow]
+---
+# The flow
+`
+	require.NoError(t, fsx.WriteFile(h.path("docs/concepts/flow.md"), []byte(doc)))
+
+	out := h.mustRun("docs", "lint")
+	assert.Contains(t, out, "retired")
+
+	out = h.mustRun("docs", "lint", "--fix")
+	assert.Contains(t, out, "fixed docs/concepts/flow.md")
+	assert.Contains(t, out, "ok")
+
+	fixed, err := os.ReadFile(h.path("docs/concepts/flow.md"))
+	require.NoError(t, err)
+	assert.NotContains(t, string(fixed), "last_verified")
+	assert.NotContains(t, string(fixed), "sources:")
+	assert.Contains(t, string(fixed), "# keep this comment")
+	assert.Contains(t, string(fixed), "tags: [flow]")
+}
+
 func TestDocsIndex(t *testing.T) {
 	t.Parallel()
 	h := newHarness(t)
@@ -1282,13 +1315,6 @@ func TestDocsIndex(t *testing.T) {
 	out = h.mustRun("docs", "index")
 	assert.Contains(t, out, "wrote docs/nav.json")
 	assert.FileExists(t, h.path("docs/nav.json"))
-}
-
-func TestDocsStaleOutsideGit(t *testing.T) {
-	t.Parallel()
-	h := newHarness(t)
-
-	assert.Contains(t, h.mustRun("docs", "stale"), "not a git repository")
 }
 
 func TestCheckIncludesDocs(t *testing.T) {
@@ -1397,7 +1423,7 @@ Add per-key limits. Start with a fixed window.
 	assert.Contains(t, string(adr), "summary: Add per-key limits.")
 	assert.Contains(t, string(adr), "## Context")
 	assert.Contains(t, string(adr), "## Consequences\n\nKeys need quotas.")
-	assert.Contains(t, string(adr), "last_verified: \"2026-10-28\"")
+	assert.NotContains(t, string(adr), "last_verified")
 
 	assert.Contains(t, h.mustRun("status"), "no active changes")
 }

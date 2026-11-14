@@ -3,7 +3,6 @@ id: adr-herdr-runner-usage
 title: Record usage for Herdr-run agents
 type: decision
 summary: Read usage from the harness's own session store after each turn.
-last_verified: "2026-11-06"
 ---
 
 # Record usage for Herdr-run agents

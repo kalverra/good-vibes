@@ -3,7 +3,6 @@ id: adr-herdr-runner
 title: Run agents in Herdr panes
 type: decision
 summary: Add a Herdr runner alongside the headless one.
-last_verified: "2026-10-28"
 ---
 
 # Run agents in Herdr panes

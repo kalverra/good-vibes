@@ -5,8 +5,6 @@ type: guide
 summary: Set up the good-vibes panel in the Herdr desktop app, follow one unified change-and-run card with run, phase, agent, and check telemetry, watch the run and its agents in the run wall, and optionally run the worker and reviewers as agents.
 tags: [herdr, orchestrated-runs, runner, panel, wall, worktree, display, telemetry, checks]
 related: [orchestrated-runs, commands, config]
-sources: ["internal/herdr/*.go", "internal/herdr/mod/*.js", "internal/feed/*.go", "internal/runner/*.go", "internal/orchestrate/run.go", "internal/orchestrate/wall.go", "internal/cli/herdr.go", "internal/tui/*.go"]
-last_verified: 2026-11-13
 ---
 
 # Run inside Herdr

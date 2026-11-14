@@ -4,8 +4,6 @@ title: Configuration
 type: reference
 summary: The config layers, keys, defaults, and override rules.
 tags: [config]
-sources: ["internal/config/*.go", "internal/config/defaults.toml"]
-last_verified: 2026-11-13
 ---
 
 # Configuration

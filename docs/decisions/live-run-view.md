@@ -3,7 +3,6 @@ id: adr-live-run-view
 title: Show live agents and validation in the run view
 type: decision
 summary: Make the run's agents the main view, put them where the work is, and make validation a first-class step.
-last_verified: "2026-11-11"
 ---
 
 # Show live agents and validation in the run view

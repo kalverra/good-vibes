@@ -6,6 +6,7 @@ accepted_by:
     - Adam Hamrick
 accepted_at: "2026-11-13T18:33:40Z"
 effort: medium
+amends: [architecture, glossary]
 ---
 
 # Review doc impact at the final gate instead of dating sources

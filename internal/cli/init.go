@@ -13,7 +13,6 @@ import (
 	"github.com/spf13/cobra"
 
 	"github.com/kalverra/good-vibes/internal/config"
-	"github.com/kalverra/good-vibes/internal/docs"
 	"github.com/kalverra/good-vibes/internal/fsx"
 	"github.com/kalverra/good-vibes/internal/templates"
 )
@@ -89,7 +88,7 @@ func (c *command) runInit(harnesses []string, site string, force bool) error {
 	if err := w.writeFile(filepath.Join(dir, "rumdl.toml"), templates.TemplateRumdl); err != nil {
 		return err
 	}
-	if err := w.writeHighLevelDocs(cfg, c.app.Now().Format(docs.DateLayout)); err != nil {
+	if err := w.writeHighLevelDocs(cfg); err != nil {
 		return err
 	}
 	if err := w.ensureAgents(); err != nil {
@@ -128,7 +127,7 @@ func (c *command) runInit(harnesses []string, site string, force bool) error {
 // writeHighLevelDocs writes each configured high-level doc that has a path and
 // a template. A missing file is created; an existing one is kept unless force
 // is set, like every other init file.
-func (w *initWriter) writeHighLevelDocs(cfg config.Config, date string) error {
+func (w *initWriter) writeHighLevelDocs(cfg config.Config) error {
 	for _, name := range cfg.Docs.HighLevelNames() {
 		doc := cfg.Docs.HighLevel[name]
 		if doc.Path == "" || doc.Template == "" {
@@ -145,7 +144,6 @@ func (w *initWriter) writeHighLevelDocs(cfg config.Config, date string) error {
 			ID:    name,
 			Title: titleFromSlug(name),
 			Type:  name,
-			Date:  date,
 		})
 		if err != nil {
 			return fmt.Errorf("render docs.high_level.%s template: %w", name, err)

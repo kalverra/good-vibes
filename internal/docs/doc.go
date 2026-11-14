@@ -1,5 +1,5 @@
 // Package docs owns the living docs tree: front matter, doc types, lint,
-// lookup, the generated llms.txt map, and stale detection.
+// lookup, and the generated llms.txt map.
 package docs
 
 import (
@@ -7,7 +7,6 @@ import (
 	"fmt"
 	"os"
 	"strings"
-	"time"
 
 	"gopkg.in/yaml.v3"
 
@@ -15,10 +14,9 @@ import (
 	"github.com/kalverra/good-vibes/internal/markdown"
 )
 
-// DateLayout is the format for last_verified.
-const DateLayout = "2006-01-02"
-
-// FrontMatter is the YAML header every living doc carries.
+// FrontMatter is the YAML header every living doc carries. Sources and
+// LastVerified are retired: they stay so strict decoding still loads old docs.
+// Lint reports them, and `docs lint --fix` removes them.
 type FrontMatter struct {
 	ID           string   `yaml:"id"`
 	Title        string   `yaml:"title"`
@@ -40,6 +38,8 @@ type Doc struct {
 	DocsRel string
 	Meta    FrontMatter
 	Body    string
+	// Retired lists the retired front matter keys this file still carries.
+	Retired []string
 }
 
 // Load reads one doc file. Front matter keys are strict, so a typo fails loudly
@@ -59,18 +59,12 @@ func Load(path string) (*Doc, error) {
 	if err := decoder.Decode(&meta); err != nil {
 		return nil, fmt.Errorf("%s: parse front matter: %w", path, err)
 	}
-	return &Doc{Path: path, Meta: meta, Body: string(body)}, nil
+	return &Doc{Path: path, Meta: meta, Body: string(body), Retired: retiredIn(header)}, nil
 }
 
 // Section returns one section of the doc body, heading included.
 func (d *Doc) Section(name string) (string, bool) {
 	return markdown.Section(d.Body, name)
-}
-
-// ValidDate reports whether s is a date in DateLayout form.
-func ValidDate(s string) bool {
-	_, err := time.Parse(DateLayout, s)
-	return err == nil
 }
 
 // titleOrFallback returns the doc title, then its id, then its relative path.

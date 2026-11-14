@@ -57,7 +57,6 @@ good-vibes done rate-limit-api --force`,
 			}
 			result, err := c.store(loaded, dir).Done(args[0], change.DoneOptions{
 				ADRPath: adrPath,
-				Today:   c.app.Now(),
 				Force:   force,
 			})
 			if err != nil {

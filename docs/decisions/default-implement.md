@@ -3,7 +3,6 @@ id: adr-default-implement
 title: Default implement and the Claude Code adapter
 type: decision
 summary: Add `good-vibes implement <slug>`.
-last_verified: "2026-10-28"
 ---
 
 # Default implement and the Claude Code adapter

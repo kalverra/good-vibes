@@ -5,7 +5,6 @@ import (
 	"fmt"
 	"io/fs"
 	"os"
-	"time"
 
 	"github.com/kalverra/good-vibes/internal/docs"
 	"github.com/kalverra/good-vibes/internal/fsx"
@@ -16,8 +15,6 @@ import (
 type DoneOptions struct {
 	// ADRPath is the absolute path of the decision doc to write.
 	ADRPath string
-	// Today dates the ADR and its last_verified field.
-	Today time.Time
 	// Force closes a change with unfinished tasks or no close-out, and replaces
 	// an existing ADR.
 	Force bool
@@ -78,7 +75,7 @@ func (s *Store) Done(slug string, opts DoneOptions) (*DoneResult, error) {
 			return nil, err
 		}
 	}
-	adr, err := renderADR(c, proposal, closeout, opts.Today)
+	adr, err := renderADR(c, proposal, closeout)
 	if err != nil {
 		return nil, err
 	}
@@ -100,7 +97,7 @@ func ADRID(slug string) string {
 
 // renderADR copies the proposal's decision sections, then the close-out's
 // sections when there are any, into a decision doc.
-func renderADR(c *Change, proposal *Proposal, closeout []string, today time.Time) ([]byte, error) {
+func renderADR(c *Change, proposal *Proposal, closeout []string) ([]byte, error) {
 	sections := make([]docs.Section, 0, len(ProposalSections)+len(closeout))
 	for _, name := range ProposalSections {
 		body, ok := markdown.SectionBody(proposal.Body, name)
@@ -121,7 +118,6 @@ func renderADR(c *Change, proposal *Proposal, closeout []string, today time.Time
 		ID:       ADRID(c.Slug),
 		Title:    markdown.Title(proposal.Body),
 		Sections: sections,
-		Date:     today,
 	})
 }
 

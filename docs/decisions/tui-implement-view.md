@@ -3,7 +3,6 @@ id: adr-tui-implement-view
 title: Two-column master-detail layout for the implement start screen
 type: decision
 summary: 'Restructure the start screen into three distinct visual regions: a full-width run header, a two-column master-detail split, and a contextual footer.'
-last_verified: "2026-11-04"
 ---
 
 # Two-column master-detail layout for the implement start screen

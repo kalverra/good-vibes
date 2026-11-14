@@ -170,7 +170,7 @@ feature that lint, check, the CLI, templates, and the ADR writer all depend on)
 
 ### Phase 2: Retire sources and last_verified
 
-- [ ] Remove `Scan.Stale`, `LastChangeFunc`, `check.Options.LastChange`, `gitx.Repo.LastChangeDate`, and the
+- [x] Remove `Scan.Stale`, `LastChangeFunc`, `check.Options.LastChange`, `gitx.Repo.LastChangeDate`, and the
   `docs stale` command; add the `retired` lint rule and `docs lint --fix`; stop templates and `RenderDecision` from
   writing `last_verified`; update `docs/reference/doc-front-matter.md`, `docs/reference/commands.md`, and
   `docs/concepts/living-docs.md`

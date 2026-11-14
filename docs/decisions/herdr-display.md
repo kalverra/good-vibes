@@ -3,7 +3,6 @@ id: adr-herdr-display
 title: Herdr progress and notifications
 type: decision
 summary: 'When `HERDR_ENV=1`, report run progress to the current pane through `herdr pane report-metadata`: change, run, phase, task, and state.'
-last_verified: "2026-10-28"
 ---
 
 # Herdr progress and notifications

@@ -3,7 +3,6 @@ id: adr-wrapped-todo-tasks
 title: Read wrapped TODO tasks
 type: decision
 summary: Read the whole task, including its continuation lines, so a reflowed task means the same thing as an unwrapped one.
-last_verified: "2026-11-01"
 ---
 
 # Read wrapped TODO tasks

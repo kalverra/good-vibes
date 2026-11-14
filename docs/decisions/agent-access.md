@@ -3,7 +3,6 @@ id: adr-agent-access
 title: Use good-vibes in repos without init
 type: decision
 summary: Make the binary the source of the instructions, and offer two ways to reach them.
-last_verified: "2026-11-10"
 ---
 
 # Use good-vibes in repos without init

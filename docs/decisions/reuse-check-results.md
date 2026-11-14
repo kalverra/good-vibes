@@ -3,7 +3,6 @@ id: adr-reuse-check-results
 title: Reuse check results the tree already earned
 type: decision
 summary: '```mermaid flowchart LR subgraph Before W1[worker runs raw command] --> X1[result lost] G1[gate] --> R1[runs every matching check] end subgraph After W2[worker runs check via binary]:::new --> L2[(results keyed by command + input digests)]:::new G2[gate] --> Q2{same key passed?}:::new Q2 -- yes --> U2[reuse, marked reused]:::new Q2 -- no --> R2[run the check] R2 --> L2 end classDef new fill:#d4f4dd,stroke:#2a7 ``` First, the binary runs every check, whether a gate or an agent asked for it, in one fixed environment per run: the same working directory, temp directory, and tool cache settings.'
-last_verified: "2026-11-11"
 ---
 
 # Reuse check results the tree already earned

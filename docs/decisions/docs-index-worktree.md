@@ -3,7 +3,6 @@ id: adr-docs-index-worktree
 title: Name llms.txt after the main project
 type: decision
 summary: Derive the project name from the main git worktree, not from the current directory.
-last_verified: "2026-10-28"
 ---
 
 # Name llms.txt after the main project

@@ -6,7 +6,6 @@ import (
 	"path/filepath"
 	"strings"
 	"testing"
-	"time"
 
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
@@ -219,18 +218,19 @@ Ship it.
 			message: `missing "## Steps" section`,
 		},
 		{
-			name: "bad last_verified",
+			name: "retired keys",
 			files: map[string]string{"docs/concepts/flow.md": `---
 id: flow
 title: The flow
 type: concept
 summary: A flow.
-last_verified: yesterday
+sources: ["internal/cli/*.go"]
+last_verified: 2026-10-01
 ---
 # The flow
 `},
-			rule:    "front-matter",
-			message: "last_verified",
+			rule:    "retired",
+			message: "docs lint --fix",
 		},
 		{
 			name: "missing related doc",
@@ -258,34 +258,6 @@ summary: A flow.
 `},
 			rule:    "type",
 			message: `type "concept" belongs under docs/concepts/`,
-		},
-		{
-			name: "source matches nothing",
-			files: map[string]string{"docs/concepts/flow.md": `---
-id: flow
-title: The flow
-type: concept
-summary: A flow.
-sources: ["internal/nope/**/*.go"]
----
-# The flow
-`},
-			rule:    "sources",
-			message: "matches no files",
-		},
-		{
-			name: "source escapes project",
-			files: map[string]string{"docs/concepts/flow.md": `---
-id: flow
-title: The flow
-type: concept
-summary: A flow.
-sources: ["../elsewhere/*.go"]
----
-# The flow
-`},
-			rule:    "sources",
-			message: "must be a relative path inside the project",
 		},
 	}
 	for _, tt := range tests {
@@ -365,26 +337,6 @@ func mustScan(t *testing.T, tree *docs.Tree) docs.Scan {
 	got, err := tree.Scan()
 	require.NoError(t, err)
 	return got
-}
-
-func TestLintSourceMatches(t *testing.T) {
-	t.Parallel()
-	root := newProject(t, map[string]string{
-		"internal/cli/cli.go":       "package cli\n",
-		"internal/cli/config.go":    "package cli\n",
-		"internal/change/change.go": "package change\n",
-		"docs/concepts/flow.md": `---
-id: flow
-title: The flow
-type: concept
-summary: A flow.
-sources: ["internal/cli/*.go"]
----
-# The flow
-`,
-	})
-
-	assert.Empty(t, scan(t, root).Lint(testConfig(), docs.LintOptions{}))
 }
 
 func TestIndexGolden(t *testing.T) {
@@ -484,68 +436,56 @@ summary: Another summary.
 	assert.True(t, tree.IndexOutdated(scan(t, root), "demo", "docs/nav.json"))
 }
 
-func TestStale(t *testing.T) {
+func TestFixRetired(t *testing.T) {
 	t.Parallel()
-	root := newProject(t, map[string]string{
-		"internal/cli/cli.go": "package cli\n",
-		"docs/concepts/flow.md": `---
+	const before = `---
+# keep this comment
 id: flow
 title: The flow
 type: concept
 summary: A flow.
-sources: ["internal/cli/*.go"]
+sources:
+  - "internal/cli/*.go"
+  - "internal/docs/*.go"
 last_verified: 2026-10-01
+tags: [docs]
 ---
+
 # The flow
-`,
-		"docs/concepts/undated.md": `---
-id: undated
-title: Undated
-type: concept
-summary: No sources.
----
-# Undated
-`,
-	})
-	got := scan(t, root)
 
-	changed := func(date time.Time, err error) docs.LastChangeFunc {
-		return func(_ []string) (time.Time, bool, error) {
-			return date, !date.IsZero(), err
-		}
-	}
-
-	assert.Empty(t, got.Stale(changed(time.Date(2026, 9, 30, 0, 0, 0, 0, time.UTC), nil)))
-	assert.Empty(t, got.Stale(changed(time.Time{}, nil)), "no commits is not stale")
-
-	findings := got.Stale(changed(time.Date(2026, 10, 2, 0, 0, 0, 0, time.UTC), nil))
-	require.Len(t, findings, 1)
-	assert.Equal(t, docs.SeverityWarn, findings[0].Severity)
-	assert.Contains(t, findings[0].Message, "sources changed on 2026-10-02")
-}
-
-func TestStaleReportsGitError(t *testing.T) {
-	t.Parallel()
-	root := newProject(t, map[string]string{
-		"internal/cli/cli.go": "package cli\n",
-		"docs/concepts/flow.md": `---
+Body stays put.
+`
+	const want = `---
+# keep this comment
 id: flow
 title: The flow
 type: concept
 summary: A flow.
-sources: ["internal/cli/*.go"]
-last_verified: 2026-10-01
+tags: [docs]
 ---
+
 # The flow
-`,
-	})
 
-	findings := scan(t, root).Stale(func(_ []string) (time.Time, bool, error) {
-		return time.Time{}, false, assert.AnError
-	})
+Body stays put.
+`
+	path := "docs/concepts/flow.md"
+	root := newProject(t, map[string]string{path: before})
 
-	require.Len(t, findings, 1)
-	assert.Contains(t, findings[0].Message, "could not read git history")
+	fixed, err := scan(t, root).FixRetired()
+	require.NoError(t, err)
+	assert.Equal(t, []string{path}, fixed)
+
+	got, err := os.ReadFile(filepath.Join(root, path)) //nolint:gosec // fixed test path
+	require.NoError(t, err)
+	assert.Equal(t, want, string(got))
+
+	after := scan(t, root)
+	assert.Empty(t, after.Docs[0].Retired)
+	assert.Empty(t, after.Lint(testConfig(), docs.LintOptions{Changed: map[string]bool{path: true}}))
+
+	fixed, err = after.FixRetired()
+	require.NoError(t, err)
+	assert.Empty(t, fixed, "a second fix is a no-op")
 }
 
 func TestRenderDecision(t *testing.T) {
@@ -553,7 +493,6 @@ func TestRenderDecision(t *testing.T) {
 	content, err := docs.RenderDecision(docs.Decision{
 		ID:    "use-toml",
 		Title: "Use TOML: config files",
-		Date:  time.Date(2026, 10, 28, 0, 0, 0, 0, time.UTC),
 		Sections: []docs.Section{
 			{Heading: "Why", Body: "We hand-edited YAML."},
 			{Heading: "Problem", Body: "YAML indentation broke the build."},
@@ -570,7 +509,7 @@ func TestRenderDecision(t *testing.T) {
 	assert.Equal(t, "use-toml", doc.Meta.ID)
 	assert.Equal(t, "Use TOML: config files", doc.Meta.Title)
 	assert.Equal(t, "decision", doc.Meta.Type)
-	assert.Equal(t, "2026-10-28", doc.Meta.LastVerified)
+	assert.Empty(t, doc.Meta.LastVerified, "an ADR carries no last_verified")
 	assert.Equal(t, "Use TOML.", doc.Meta.Summary, "the summary is the first sentence of Decision")
 	assert.Equal(t, "We hand-edited YAML.", mustSection(t, doc, "Why"))
 	assert.Equal(t, "Use TOML. It is strict and small.", mustSection(t, doc, "Decision"))
@@ -602,7 +541,6 @@ func TestRenderDecisionSkipsDiagramInSummary(t *testing.T) {
 	content, err := docs.RenderDecision(docs.Decision{
 		ID:    "use-toml",
 		Title: "Use TOML: config files",
-		Date:  time.Date(2026, 10, 28, 0, 0, 0, 0, time.UTC),
 		Sections: []docs.Section{
 			{Heading: "Decision", Body: "```mermaid\nflowchart LR\n  A --> B\n```\n\nUse TOML. It is strict."},
 		},
