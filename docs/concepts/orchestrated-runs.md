@@ -322,9 +322,9 @@ Other toolchains need their own cache-busting flag in that table or in the check
 A harness sandbox that allows writes only under the worktree blocks the sibling temp folder, so `good-vibes verify` from
 the agent's shell fails on temp with a permission error. The gate itself runs from the binary, outside any agent
 sandbox, so it is not affected. Pin `TMPDIR` in `[implement.verify] env` to a folder the sandbox allows; if only the
-worktree is writable, `TMPDIR = ".good-vibes/tmp"` works because relative values resolve from the worktree, at the cost
-of Go's cache reuse for tests that write there. Pin `TMP`, `TEMP`, and `GOTMPDIR` the same way, because the profile sets
-all four.
+worktree is writable, `TMPDIR = ".good-vibes/tmp"` works: a relative value resolves from the worktree, and the run
+creates that folder along with the profile, at the cost of Go's cache reuse for tests that write there. Pin `TMP`,
+`TEMP`, and `GOTMPDIR` the same way, because the profile sets all four.
 
 A sequential run has one profile on the run worktree. Each parallel lane builds its own for its own worktree
 (`<slug>-p<n>.tmp/`), so two lanes never share a temp folder. The run saves each profile in `state.json`, and a resumed

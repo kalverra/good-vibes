@@ -2,7 +2,6 @@ package orchestrate
 
 import (
 	"path/filepath"
-	"strings"
 	"testing"
 
 	"github.com/stretchr/testify/assert"
@@ -10,21 +9,6 @@ import (
 
 	"github.com/kalverra/good-vibes/internal/gitx"
 )
-
-// lookupEnv returns the last value for a name, the way a child process sees a
-// duplicated entry.
-func lookupEnv(env []string, name string) (string, bool) {
-	value := ""
-	found := false
-	for _, entry := range env {
-		key, got, ok := strings.Cut(entry, "=")
-		if ok && key == name {
-			value = got
-			found = true
-		}
-	}
-	return value, found
-}
 
 func TestBuildEnvProfileIsPerWorktree(t *testing.T) {
 	t.Parallel()
@@ -40,23 +24,23 @@ func TestBuildEnvProfileIsPerWorktree(t *testing.T) {
 	assert.Equal(t, filepath.Dir(first), filepath.Dir(firstTemp),
 		"the temp folder is the worktree's sibling, outside the module root")
 	for _, name := range tempEnvNames {
-		value, ok := lookupEnv(firstProfile, name)
+		value, ok := envValue(firstProfile, name)
 		require.True(t, ok, name)
 		assert.Equal(t, firstTemp, value)
-		value, ok = lookupEnv(secondProfile, name)
+		value, ok = envValue(secondProfile, name)
 		require.True(t, ok, name)
 		assert.Equal(t, secondTemp, value)
 	}
-	ceiling, ok := lookupEnv(firstProfile, gitCeilingEnv)
+	ceiling, ok := envValue(firstProfile, gitCeilingEnv)
 	require.True(t, ok)
 	paths := filepath.SplitList(ceiling)
 	assert.Equal(t, firstTemp, paths[len(paths)-1], "git discovery stops at the temp folder")
 	assert.NotEqual(t, firstTemp, secondTemp, "each lane points temp at its own tree")
 	for _, profile := range [][]string{firstProfile, secondProfile} {
-		path, ok := lookupEnv(profile, "PATH")
+		path, ok := envValue(profile, "PATH")
 		require.True(t, ok)
 		assert.NotEmpty(t, path)
-		flags, ok := lookupEnv(profile, "GOFLAGS")
+		flags, ok := envValue(profile, "GOFLAGS")
 		require.True(t, ok)
 		assert.Equal(t, "-mod=mod", flags)
 	}
@@ -69,7 +53,7 @@ func TestBuildEnvProfileKeepsAnInheritedGitCeiling(t *testing.T) {
 
 	profile := BuildEnvProfile(worktree, nil)
 
-	ceiling, ok := lookupEnv(profile, gitCeilingEnv)
+	ceiling, ok := envValue(profile, gitCeilingEnv)
 	require.True(t, ok)
 	assert.Equal(t,
 		existing+string(filepath.ListSeparator)+gitx.WorktreeTemp(worktree),
@@ -91,9 +75,34 @@ func TestEnsureEnvProfileKeepsSavedAndCreatesTemp(t *testing.T) {
 
 	built, err := EnsureEnvProfile(worktree, nil, map[string]string{"GV_PINNED": "yes"})
 	require.NoError(t, err)
-	value, ok := lookupEnv(built, "GV_PINNED")
+	value, ok := envValue(built, "GV_PINNED")
 	require.True(t, ok)
 	assert.Equal(t, "yes", value, "a missing profile is built from the config pins")
+}
+
+func TestEnsureEnvProfileCreatesPinnedTempFolders(t *testing.T) {
+	t.Parallel()
+	worktree := t.TempDir()
+	outside := t.TempDir()
+	pins := map[string]string{
+		"TMPDIR":   filepath.Join(".good-vibes", "tmp"),
+		"GOTMPDIR": filepath.Join(outside, "go"),
+	}
+
+	profile, err := EnsureEnvProfile(worktree, nil, pins)
+	require.NoError(t, err)
+	value, ok := envValue(profile, "TMPDIR")
+	require.True(t, ok)
+	assert.Equal(t, filepath.Join(".good-vibes", "tmp"), value, "a pin replaces the profile's temp path")
+	assert.DirExists(t, filepath.Join(worktree, ".good-vibes", "tmp"),
+		"a relative pinned temp folder is created from the worktree")
+	assert.DirExists(t, filepath.Join(outside, "go"), "an absolute pinned temp folder is created where it points")
+
+	saved := []string{"TMPDIR=" + filepath.Join(".cache", "tmp")}
+	_, err = EnsureEnvProfile(worktree, saved, nil)
+	require.NoError(t, err)
+	assert.DirExists(t, filepath.Join(worktree, ".cache", "tmp"),
+		"a saved profile's relative temp folder is created on resume")
 }
 
 func TestCommandEnvInheritsAndPins(t *testing.T) {
@@ -102,13 +111,13 @@ func TestCommandEnvInheritsAndPins(t *testing.T) {
 
 	env := CommandEnv(l.envProfile, map[string]string{"GV_PINNED": "gate"})
 
-	inherited, ok := lookupEnv(env, "GV_INHERITED")
+	inherited, ok := envValue(env, "GV_INHERITED")
 	require.True(t, ok, "every other variable comes from the process")
 	assert.Equal(t, "yes", inherited)
-	temp, ok := lookupEnv(env, "TMPDIR")
+	temp, ok := envValue(env, "TMPDIR")
 	require.True(t, ok)
 	assert.Equal(t, "/saved", temp, "the saved profile wins over the process")
-	pinned, ok := lookupEnv(env, "GV_PINNED")
+	pinned, ok := envValue(env, "GV_PINNED")
 	require.True(t, ok)
 	assert.Equal(t, "gate", pinned, "a gate's pins apply after the profile")
 }

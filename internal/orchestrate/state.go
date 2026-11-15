@@ -70,9 +70,10 @@ type Run struct {
 	// Worktree is the absolute path of the run worktree.
 	Worktree string `json:"worktree"`
 	// EnvProfile is the saved environment every gate command in the run
-	// worktree uses: PATH, the temp variables inside the worktree, and any
-	// [implement.verify] env pins. An empty profile is rebuilt on the next
-	// start, so a state file from before this field still loads.
+	// worktree uses: PATH, the temp variables pointing at the worktree's
+	// sibling temp folder, and any [implement.verify] env pins. An empty
+	// profile is rebuilt on the next start, so a state file from before this
+	// field still loads.
 	EnvProfile []string `json:"env_profile,omitempty"`
 	// Terminal is the Herdr desktop app terminal the run last reported from.
 	// It is empty outside the app. A resume from another terminal overwrites it.

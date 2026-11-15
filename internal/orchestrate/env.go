@@ -99,23 +99,69 @@ func applyEnv(base, overrides []string) []string {
 }
 
 // EnsureEnvProfile returns the saved profile, building one from pinned when the
-// run has none, and creates the worktree's sibling temp folder. The lane and the
-// CLI both use it, so the folder and the profile never disagree. A saved profile
-// wins so a resume and an agent-run command use the same values even when the
-// process that starts them differs.
+// run has none, and creates every temp folder the profile names. The lane and
+// the CLI both use it, so the folders and the profile never disagree. A saved
+// profile wins so a resume and an agent-run command use the same values even
+// when the process that starts them differs.
 func EnsureEnvProfile(worktree string, saved []string, pinned map[string]string) ([]string, error) {
 	profile := saved
 	if len(profile) == 0 {
 		profile = BuildEnvProfile(worktree, pinned)
 	}
-	if err := fsx.MkdirAll(gitx.WorktreeTemp(worktree)); err != nil {
+	if err := ensureTempDirs(worktree, profile); err != nil {
 		return nil, err
 	}
 	return profile, nil
 }
 
+// ensureTempDirs creates the worktree's sibling temp folder and every other
+// folder the profile points its temp variables at. A relative value resolves
+// from the worktree, which is how a sandbox escape pins a folder the harness
+// allows when the sibling is out of reach; a pin that names a missing folder
+// would otherwise fail every command that writes temp.
+func ensureTempDirs(worktree string, profile []string) error {
+	sibling := gitx.WorktreeTemp(worktree)
+	if err := fsx.MkdirAll(sibling); err != nil {
+		return err
+	}
+	seen := map[string]bool{sibling: true}
+	for _, name := range tempEnvNames {
+		value, ok := envValue(profile, name)
+		if !ok || value == "" {
+			continue
+		}
+		folder := value
+		if !filepath.IsAbs(folder) {
+			folder = filepath.Join(worktree, folder)
+		}
+		if seen[folder] {
+			continue
+		}
+		seen[folder] = true
+		if err := fsx.MkdirAll(folder); err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
+// envValue returns the last value for name, the way a child process reads a
+// duplicated entry.
+func envValue(env []string, name string) (string, bool) {
+	value := ""
+	found := false
+	for _, entry := range env {
+		key, got, ok := strings.Cut(entry, "=")
+		if ok && key == name {
+			value = got
+			found = true
+		}
+	}
+	return value, found
+}
+
 // ensureEnv builds and saves this lane's env profile when it has none, and
-// creates the lane worktree's sibling temp folder.
+// creates the temp folders that profile names.
 func (l *lane) ensureEnv() error {
 	if l.worktree == nil || l.store == nil {
 		return nil

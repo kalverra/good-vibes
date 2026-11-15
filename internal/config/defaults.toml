@@ -91,7 +91,7 @@ max_run_duration = "0s"
 # parallel = true
 #
 # Extra environment variables for every check command. They are applied
-# after the run's env profile (PATH and temp paths inside the worktree). The
+# after the run's env profile (PATH and temp paths beside the worktree). The
 # rest of the environment is inherited from the process that runs the command.
 # [implement.verify.env]
 # GOFLAGS = "-mod=mod"
