@@ -14,5 +14,25 @@ dir = "changes"
 # Require accepted_by and accepted_at before design or implement. accepted_in is optional; when set, it must be a URL.
 require_accept = false
 
+# The gate the binary runs after each worker turn. A check marked fix = true runs
+# first, one at a time in config order, may rewrite files, and still gates on its
+# exit status. A fixing check's paths must cover every file it reads and writes.
+[implement.verify]
+max_fails = 5
+parallel = true
+
+[[implement.verify.checks]]
+name = "lint"
+run = "golangci-lint run ./... --fix"
+quick = "golangci-lint run ./path/to/pkg/... --fix"
+fix = true
+paths = ["**/*.go", "go.mod"]
+
+[[implement.verify.checks]]
+name = "test"
+run = "go test ./..."
+quick = "go test ./path/to/pkg/"
+paths = ["**/*.go", "go.mod", "go.sum"]
+
 [docs]
 root = "docs"

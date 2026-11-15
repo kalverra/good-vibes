@@ -56,12 +56,11 @@ already uses the XDG path, and Windows uses `%AppData%\good-vibes\config.toml`.
 | `implement.herdr_split` | `right` | Direction for new agent panes in the multiplexer: `right` or `down`; unused by the desktop app |
 | `implement.call_timeout` | `30m` | Limit for one harness turn |
 | `implement.max_run_duration` | `0s` | Limit for a whole run; `0s` means none |
-| `implement.verify` | table | The gate the binary runs after each worker turn: `fix`, `checks`, `max_fails`, and `parallel` |
-| `implement.verify.fix` | `[]` | Commands that change files before the checks run; their exit status is logged, not gated |
+| `implement.verify` | table | The gate the binary runs after each worker turn: `checks`, `max_fails`, and `parallel` |
 | `implement.verify.max_fails` | `5` | Gate failures in a row before the run stops; a third identical failure stops earlier |
-| `implement.verify.parallel` | `true` | Run independent checks at the same time |
-| `implement.verify.env` | `{}` | Extra environment variables for every fix and check command, applied after the run's env profile |
-| `implement.verify.checks` | `[]` | Named checks, each with `name`, `run`, and optional `quick` and `paths` |
+| `implement.verify.parallel` | `true` | Run independent reading checks at the same time |
+| `implement.verify.env` | `{}` | Extra environment variables for every check command, applied after the run's env profile |
+| `implement.verify.checks` | `[]` | Named checks, each with `name`, `run`, and optional `quick`, `paths`, and `fix` |
 | `implement.final.verify` | table | The gate that runs once on the whole change after the last handoff, with the same shape as `implement.verify` |
 | `implement.final.worker` | `""` | Final gate fix worker role; empty inherits the last phase's worker |
 | `implement.final.reviewers` | `[]` | Whole-change final reviewer roles; empty falls back to the last `change` phase's reviewers when any phase uses `change`. Each inherits the final worker's harness |
@@ -103,7 +102,12 @@ The old `implement.mode`, `implement.modes`, and `implement.worker_harness` keys
 fails as an unknown setting. Use `implement.style`, `implement.profiles`, and `implement.worker` instead.
 
 `implement.verify` and `implement.final.verify` are now tables. An old string list such as `verify = ["go test ./..."]`
-fails with a message naming `[[implement.verify.checks]]`; move every command into a named check instead.
+fails with a message naming `[[implement.verify.checks]]`; move every command into a named check instead, and mark a
+command that may rewrite files with `fix = true`.
+
+A gate-level `fix` list is gone. A file that still sets `fix = [...]` under `implement.verify`, `implement.final.verify`,
+or a profile's final verify fails and says to move each command into the sibling `[[<gate>.checks]]` list with a unique
+`name`, its `run`, and `fix = true`. There is no deprecated second shape and no silent migration.
 
 ## Tickets
 
@@ -281,14 +285,13 @@ bounds the whole run. Both stop resumably.
 
 ### Verify gate
 
-`implement.verify` is the gate the binary runs after every worker turn. It has two steps. `fix` commands run first, in
-order. They may change files, and their exit status is logged but not gated: a formatter that exits non-zero on
-unfixable findings leaves those findings to the checks. `checks` run next. Each check is a named command, so the log,
-the worker feedback, and the reviewer summary can name every failure instead of showing one raw command.
+`implement.verify` is the gate the binary runs after every worker turn. It is one ordered list of named checks. A check
+marked `fix = true` runs first, one at a time in config order, and may rewrite files. Every other check reads the tree
+those fixing checks leave. Each check is named, so the log, the worker feedback, and the reviewer summary can name every
+failure and every rewrite instead of showing one raw command.
 
 ```toml
 [implement.verify]
-fix = ["golangci-lint fmt"]
 max_fails = 5
 parallel = true
 
@@ -297,8 +300,9 @@ GOFLAGS = "-mod=mod"
 
 [[implement.verify.checks]]
 name = "lint"
-run = "golangci-lint run ./..."
-quick = "golangci-lint run ./path/to/pkg/..."
+run = "golangci-lint run ./... --fix"
+quick = "golangci-lint run ./path/to/pkg/... --fix"
+fix = true
 paths = ["**/*.go", "go.mod", ".golangci.yaml"]
 
 [[implement.verify.checks]]
@@ -310,32 +314,68 @@ paths = ["**/*.go", "go.mod", "go.sum", "**/testdata/**"]
 
 `name` and `run` are required. Names must be unique within a gate, and `max_fails` must be at least 1. `quick` is plain
 text shown to the worker as a fast form of the check; the binary never runs it. A worker prompt lists every configured
-check with its `quick` form and every `fix` command, and never names a command the config omits. After a gate failure
-the same section asks the worker to re-run each failing check until it passes. `paths` are
-[doublestar](https://github.com/bmatcuk/doublestar) patterns, for example `**/*.go` or `docs/**/*.md`. A check with
-`paths` is skipped when no file changed since the loop's review base matches one of its patterns. A check without
-`paths` always runs, and a failure to list the changed files runs every check rather than hiding one. The reviewer
-summary names skipped checks. Paths are optional, so leave them out for a check that depends on something the patterns
-cannot express.
+check with its `quick` form, marks the fixing checks, and says they run first, one at a time in config order, and may
+rewrite files. It never names a command the config omits. After a gate failure the same section asks the worker to re-run
+each failing check until it passes.
 
-`parallel = true` runs independent checks at the same time, so one gate run reports every failure in about the time of
-the slowest check. Set it to `false` when two checks fight over a shared resource. A failed check does not cancel the
-others. A check that writes files still passes, but the binary warns and lists the paths; a command that changes files
-belongs in `fix`.
+A fixing check gates on its exit status like every other check. It is not a formatting step whose failure is ignored: a
+fixing check that exits non-zero fails the gate, and a fixing check that fails does not cancel the other checks. Fixed
+writes are reported by name. The log lists the paths under the check, the reviewer summary reads `lint changed: a.go,
+b.go`, and the worker feedback names the check and its paths. A reused fixing check keeps the paths its original run wrote
+and says where the pass came from, so a rewrite is never lost from the record.
 
-`env` pins extra variables for every fix and check command, on top of the run's env profile. The profile keeps the
-binary's `PATH`, points `TMPDIR`, `TMP`, `TEMP`, and `GOTMPDIR` at `.good-vibes/tmp/` inside the worktree, and sets
+#### Ordering and changed files
+
+Fixing checks run serially in config order, before any reading check starts, even when `parallel = true`. Reading checks
+then run serially or in parallel according to `parallel`. The check results and the progress rows stay in config order, so
+a list that interleaves fixers and readers reports every check where the config put it.
+
+The changed-file list grows as fixing checks run. After each fixing check, the gate adds the paths that check wrote. A
+later fixing check or reading check sees the tree the earlier fixers produced, not only the diff the gate started with,
+so a generator that writes `foo.go` activates a test whose `paths` include `**/*.go` even when the original diff named
+only the generator's template. A check with `paths` is skipped when no changed file matches one of its patterns. A check
+without `paths` always runs, and a failure to list the changed files runs every check rather than hiding one. The reviewer
+summary names skipped checks.
+
+`paths` are the correctness boundary for both reading and fixing checks. A fixing check's patterns must cover every file
+it reads and every file it may add, modify, or delete, because its pass is recorded against the tree it leaves. Empty
+paths cover the whole tree. The binary reports outputs outside the patterns when it observes them, but a later edit to
+such an output cannot invalidate the pass. Incomplete patterns can therefore keep a stale generated file alive; list
+every input and output. Patterns are [doublestar](https://github.com/bmatcuk/doublestar), for example `**/*.go` or
+`docs/**/*.md`. Paths are optional, so leave them out for a check that depends on something the patterns cannot express.
+
+`parallel = true` runs independent reading checks at the same time, so one gate run reports every failure in about the
+time of the slowest check. Set it to `false` when two checks fight over a shared resource. A failed check does not cancel
+the others. An unmarked check that writes files still passes, but the binary warns and lists the paths, with the
+instruction to set `fix = true` for a check that may write. The warning covers only unmarked writes, so a fixing check's
+own paths do not appear in it.
+
+#### Reuse
+
+The gate stores each pass it earns in the run's check folder, keyed on the check's name, full command, pinned environment,
+and the files its `paths` match. A later gate on the same inputs reuses that pass instead of running the command, and the
+row names where it came from, such as `gate` or `agent p2 t3`.
+
+A fixing check passes on the tree it leaves, so its record is stored under its post-run inputs. The next gate on that
+tree finds the record and does not run the same fixer again. A worker's `good-vibes verify lint` therefore records
+against the rewritten inputs, and the next task gate reuses it. A later edit to a covered input or output misses the
+record, as does a change to the command, name, or pinned environment. An ordinary check keeps the stricter rule: its pass
+is stored only when its covered inputs did not move while it ran. A failure is never stored, so it retries on an unchanged
+tree. The final gate passes no store and always runs fresh.
+
+`env` pins extra variables for every check command, on top of the run's env profile. The profile keeps the binary's
+`PATH`, points `TMPDIR`, `TMP`, `TEMP`, and `GOTMPDIR` at `.good-vibes/tmp/` inside the worktree, and sets
 `GIT_CEILING_DIRECTORIES` to that folder so git discovery stops there, then this table overrides any of them. Use it for
 a tool setting the gate needs, such as `GOFLAGS = "-mod=mod"`; the rest of the environment is inherited from the process
 that runs the command. A key cannot be empty or contain `=`. The run saves the profile in `state.json`, and a resume
 keeps it. `final.verify.env` works the same way for the final gate. See
 [the run environment](../concepts/orchestrated-runs.md#the-run-environment).
 
-The gate writes one log per run, `verify-<step>.log` in `.good-vibes/runs/<id>/`, with the fix output, every check's
-status and output, and any files a check changed. On failure the worker feedback keeps the tail of each failing check
-and points at the log for the rest. `max_fails` bounds gate failures in a row; three failures with the same fingerprint
-stop earlier, because that means the worker is stuck rather than slow. A review rejection resets the count, and a resume
-gives the task a fresh budget.
+The gate writes one log per run, `verify-<step>.log` in `.good-vibes/runs/<id>/`, with every check's status, output,
+duration, and any files it changed. On failure the worker feedback keeps the tail of each failing check and points at the
+log for the rest. `max_fails` bounds gate failures in a row; three failures with the same fingerprint stop earlier,
+because that means the worker is stuck rather than slow. A review rejection resets the count, and a resume gives the task
+a fresh budget.
 
 ### Final gate
 
@@ -362,9 +402,11 @@ run = "go test -race ./..."
 paths = ["**/*.go", "go.mod"]
 ```
 
-`final.verify` has the same shape as `implement.verify`, including `fix`, `checks`, `max_fails`, `parallel`, and `env`.
-Its `max_fails = 0` inherits `implement.verify.max_fails`. A check with `paths` runs when a file changed since the run
-base matches it; an empty table with no checks and no final reviewers turns the gate off.
+`final.verify` has the same shape as `implement.verify`, including `checks`, `max_fails`, `parallel`, and `env`; a check
+marked `fix = true` runs first there too. Its `max_fails = 0` inherits `implement.verify.max_fails`. A check with `paths`
+runs when a file changed since the run base matches it; an empty table with no checks and no final reviewers turns the
+gate off. The final gate keeps no store, so every check executes fresh and a fixing check's pass is not reused from an
+earlier task.
 
 A failed final verify goes to the final worker with the failing checks' feedback, every phase handoff, and, on the first
 turn, the proposal and design. Empty `final.worker` inherits the last phase's worker. `final.max_rounds` bounds review

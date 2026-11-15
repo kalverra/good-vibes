@@ -184,7 +184,7 @@ commands fresh with a nil store.
 ### Living docs and shipped config
 
 Convert this repo's `lint` check to `run = "golangci-lint run ./... --fix"` plus `fix = true`, and delete the gate-level list.
-Update the embedded defaults example to the same shape; the init template carries no verify block, so its golden is unchanged.
+Update the embedded defaults example and the init template to the same shape, and refresh the template's golden.
 The configuration reference documents ordering, gating,
 reuse, migration, named rewrite reporting, and the requirement that `paths` cover writes as well as reads. The orchestrated-run
 concept replaces its two-step fix/check descriptions, and the `verify` command reference explains post-fix reuse.
@@ -260,5 +260,5 @@ message consistency rather than new execution rules.)
 - [x] Remove gate-level `Fix` and its gate/log paths, update all orchestration and prompt callers to the one check list, add
   actionable old-key migration errors for task/final/profile configs, convert this repo's own lint check, and update config,
   prompt, and run tests.
-- [ ] Docs: update the config and command references, orchestrated-run concepts, init config template and golden, redefine
+- [x] Docs: update the config and command references, orchestrated-run concepts, init config template and golden, redefine
   **Gate** and add **Fixing check** in `GLOSSARY.md`, document that `paths` cover rewrites, and run docs lint.

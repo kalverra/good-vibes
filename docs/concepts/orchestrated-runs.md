@@ -222,8 +222,9 @@ A run works one task at a time:
    `implement.verify.max_fails`: a forgotten note is not a broken tree. If the note is still missing, the binary writes
    a placeholder with the task text, reports a warning, and continues. The run never stops for a note.
 4. The binary un-ticks boxes the worker ticked and moves back a branch the worker committed to.
-5. It runs the `implement.verify` gate: deterministic `fix` commands first, then every configured check that a changed
-   file applies to. The gate reports every failing check, not just the first. A failure goes back to the worker as
+5. It runs the `implement.verify` gate: the named checks whose `fix = true` run first, one at a time in config order,
+   then every reading check that a changed file applies to. Fixing checks may rewrite files and their exit status gates
+   like any other check. The gate reports every failing check, not just the first. A failure goes back to the worker as
    feedback with the command and the tail of each failing check, and counts against `implement.verify.max_fails`, not
    against `max_rounds`.
 6. Review runs according to the phase's review cadence. With `task`, reviewers evaluate the task now, against the diff
@@ -238,21 +239,24 @@ A run works one task at a time:
    [review verdicts](#review-verdicts).
 7. When the task is approved, the binary ticks the box and writes a checkpoint.
 
-The binary records every configured check as a row on the run while the gate runs. A serial gate fills them in one at a
-time; a parallel gate shows several running at once. A check that runs moves from `queued` to `running` with its start
-time, then to `passed` or `failed`; a check whose paths match no changed file moves straight to `skipped`. Every row
-names the verify log, and a failed row also keeps up to 20 lines of its output. The rows stay after the verify ends, so
-every view shows the last result until the next verify starts: `lint ✓ 2s · test ● 12s · build ○`. Each running lane
-keeps its own rows, and the final gate keeps its own, so a line never mixes one lane's checks with another's or with the
-last phase's.
+The binary records every configured check as a row on the run while the gate runs. Fixing checks fill their rows first,
+one at a time in config order; a parallel gate then shows several reading checks running at once. A check that runs moves
+from `queued` to `running` with its start time, then to `passed` or `failed`; a check whose paths match no changed file
+moves straight to `skipped`. Every row names the verify log, and a failed row also keeps up to 20 lines of its output.
+The rows stay after the verify ends, so every view shows the last result until the next verify starts:
+`lint ✓ 2s · test ● 12s · build ○`. Each running lane keeps its own rows, and the final gate keeps its own, so a line
+never mixes one lane's checks with another's or with the last phase's.
 
-The gate stores each pass it earns in the run's check folder, keyed on the check's command, pinned environment, and the
-files its `paths` match. A later gate on the same inputs reuses that pass instead of running the command. The row stays
-`passed`, with the original `duration_ms` and `reused: true`, and `reused_from` names where it came from, such as `gate`
-or `agent p2 t3`. The check line prints `test ✓ reused` in place of the time, and the reviewer summary says
-`test reused`. The binary's task notes under `handoffs/notes/` are left out of the inputs and the changed-file filter,
-because no check reads them and every task adds one. A failure is never stored, so a flaky failure always runs again;
-the final gate passes no store, so it always runs fresh.
+The gate stores each pass it earns in the run's check folder, keyed on the check's name, command, pinned environment, and
+the files its `paths` match. A later gate on the same inputs reuses that pass instead of running the command. The row
+stays `passed`, with the original `duration_ms` and `reused: true`, and `reused_from` names where it came from, such as
+`gate` or `agent p2 t3`. The check line prints `test ✓ reused` in place of the time, and the reviewer summary says
+`test reused`. A fixing check passes on the tree it leaves, so its pass is stored under those post-run inputs and the next
+gate on that tree does not run the same fixer again; a reused fixing check keeps the paths its original run changed. An
+ordinary check is stored only when its covered inputs did not move while it ran. The binary's task notes under
+`handoffs/notes/` are left out of the inputs and the changed-file filter, because no check reads them and every task adds
+one. A failure is never stored, so a flaky failure always runs again; the final gate passes no store, so it always runs
+fresh.
 
 A `Docs: none (reason)` task needs no edits, so the binary approves it directly. It ticks the box and writes the task
 checkpoint without a worker, verify, or review turn. After the last phase's handoff, the optional
@@ -268,10 +272,11 @@ runs when any phase uses `change`; if `implement.final.reviewers` is empty it fa
 `change` phase, so the gate reviews with the agents the person picked for the roster. When no change phase and no final
 config has a reviewer, the phase and the final gate report `no review` instead of a review that will not happen.
 
-Every cadence runs the gate after every worker turn. The gate runs its `fix` commands first, then every check whose
-`paths` match a file changed since the review base. Independent checks run at the same time by default, and a failing
-check does not stop the others, so one run lists every problem. A check with no `paths` always runs; a skipped check
-shows as `–` in the check line and is named in the reviewer summary. Under `task`, any `## Bad` finding sends the task
+Every cadence runs the gate after every worker turn. The gate runs its fixing checks first, one at a time in config
+order, then every reading check whose `paths` match a file changed since the review base. A fixing check's writes join
+that changed list for the checks after it. Reading checks run at the same time by default, and a failing check does not
+stop the others, so one run lists every problem. A check with no `paths` always runs; a skipped check shows as `–` in the
+check line and is named in the reviewer summary. Under `task`, any `## Bad` finding sends the task
 back for another round. Under `phase`, an issue starts a phase fix round: the worker gets the findings and the phase
 task list, the gate runs, and reviewers check the whole phase diff again. The fix turn writes
 `handoffs/notes/phase-<n>-fix.md` beside the task notes. A fix turn that writes none gets a placeholder note and a
@@ -295,9 +300,9 @@ phase.
 
 ### The run environment
 
-Every fix and check command runs with one environment per lane. At run start the binary builds that profile in this
-order: the binary's `PATH`, then `TMPDIR`, `TMP`, `TEMP`, and `GOTMPDIR` pointed at `.good-vibes/tmp/` inside the lane's
-worktree, then `GIT_CEILING_DIRECTORIES` set to that folder, then any `[implement.verify] env` pins. The temp folder
+Every check command, fixing or reading, runs with one environment per lane. At run start the binary builds that profile
+in this order: the binary's `PATH`, then `TMPDIR`, `TMP`, `TEMP`, and `GOTMPDIR` pointed at `.good-vibes/tmp/` inside the
+lane's worktree, then `GIT_CEILING_DIRECTORIES` set to that folder, then any `[implement.verify] env` pins. The temp folder
 sits inside the worktree and is gitignored, so a sandbox that lets an agent edit code also lets a check write temp
 files. The git ceiling stops repository discovery from climbing out of it: a test that treats its temp dir as a clean
 workspace does not find the worktree's repository above it. An inherited ceiling is kept and the temp folder is
@@ -329,13 +334,14 @@ The first turn of a session carries the static documents once:
   because the conversation already holds it.
 
 The worker prompt carries a checks section built from `implement.verify`. It lists every configured check with its
-`quick` form and every `fix` command, and it never names a command the config omits. It points the worker at
-`good-vibes verify <name>`, which runs a check in the run's environment and records a pass for the next gate, and at
-`good-vibes verify --exec -- <command>` for a narrower command that shares that environment without recording. The
-binary still runs the full list once for everyone. A turn after a gate failure adds one rule: re-run each failing check
-with `good-vibes verify <name>` until it passes. The final worker gets the same list pointed at
-`good-vibes verify --exec -- <command>` alone, because the final gate never reuses a pass and its checks need not appear
-in `implement.verify`.
+`quick` form, marks the fixing checks, and says they run first, one at a time in config order, and may rewrite files. It
+never names a command the config omits. It points the worker at `good-vibes verify <name>`, which runs a check in the
+run's environment and records a pass for the next gate, and at `good-vibes verify --exec -- <command>` for a narrower
+command that shares that environment without recording. A worker-run fixing check records its pass against the tree it
+leaves, so the task gate can reuse it. The binary still runs the full list once for everyone. A turn after a gate failure
+adds one rule: re-run each failing check with `good-vibes verify <name>` until it passes. The final worker gets the same
+list pointed at `good-vibes verify --exec -- <command>` alone, because the final gate never reuses a pass and its checks
+need not appear in `implement.verify`.
 
 When the task's worker session is still live and the last attempt failed only the gate, the next turn is a short gate
 fix prompt. It names the task, repeats the checks section and the feedback, and stops there; the phase list and the
@@ -361,7 +367,7 @@ print the run id and the command that continues it.
 ### Reviewer prompts
 
 Reviewers get the design, diff, and a one-line verify summary that names each check's duration, skipped checks, and any
-files the fix step changed. `implement.review_context` adds your own standards to task, phase, handoff, and final
+files a fixing check changed. `implement.review_context` adds your own standards to task, phase, handoff, and final
 reviews; set it in the user config to use the same file everywhere. The files are read once at start, front matter is
 dropped, and a missing file stops the run. A reviewer sees that context on the first turn of its conversation only, like
 the design. Resumed turns carry the new task, diff, and verify summary without repeating the documents or the standards.
@@ -494,9 +500,10 @@ needed a fix.
 
 ### Verify safety
 
-With more than one team, the binary runs the `implement.verify` gate in several lane worktrees at the same time. Check
-and fix commands must be safe to run in parallel: they must not bind a fixed port, write a fixed temporary path, or
-otherwise share process-wide state. A flaky failure shows up as a lane that fails the gate and retries. After every lane
+With more than one team, the binary runs the `implement.verify` gate in several lane worktrees at the same time. Checks
+must be safe to run in parallel across lanes: they must not bind a fixed port, write a fixed temporary path, or
+otherwise share process-wide state. Within one gate, fixing checks run one at a time before the readers, so a fixer never
+races a reader in the same lane. A flaky failure shows up as a lane that fails the gate and retries. After every lane
 lands, the gate runs once more on the combined tree, checking paths changed since the group base.
 
 ## What the binary owns
@@ -900,9 +907,10 @@ settings, because the picker changes agents only. `--no-pick`, a non-terminal ru
 commands, the form warns `none · the gate has nothing to run` and the run finishes after the last phase.
 
 `implement.verify` runs after every worker turn, so it has to stay fast. `final.verify` runs once, on the whole change,
-in the run worktree and with the same shape as `implement.verify`: optional `fix` commands, named `checks`, `max_fails`,
-and `parallel`. With empty `final.verify`, the run skips straight to the final review. A `final.worker` without final
-verify commands or final reviewers does nothing, because there is no failure to send it.
+in the run worktree and with the same shape as `implement.verify`: named `checks`, `max_fails`, and `parallel`, with
+`fix = true` marking a check that runs first and may rewrite files. It keeps no store, so every check runs fresh. With
+empty `final.verify`, the run skips straight to the final review. A `final.worker` without final verify commands or final
+reviewers does nothing, because there is no failure to send it.
 
 A failed final verify goes to the final worker with every failing check's trimmed output, the checks section, and the
 forward-looking sections of every phase handoff. The first turn of its conversation also carries the design without its
@@ -1004,7 +1012,7 @@ turn and `verify-p<phase>-review-a<attempt>.log` for a phase review fix round. A
 the phase started. For example, the first task of phase 2 (global task 3) on its first attempt writes
 `verify-p2-t3-a1.log`, and a phase 1 fix turn after one task attempt writes `verify-p1-review-a2.log`. An integration
 attempt writes `verify-integrate-<group>-a<attempt>.log`, and the final gate writes `verify-final-a<attempt>.log`. The
-log holds the fix commands' output, every check with its status, output, and duration, and any files a check changed. A
+log holds every check with its status, output, duration, and any files it changed. A
 reused pass names its source, finish time, and original duration in the heading, such as
 `### test (passed, reused from gate at 19:18:03, ran 1m50s)`, then prints the stored tail of its output. Lanes use their
 own phase number, so two teams never write the same verify file. No step overwrites another step's log.

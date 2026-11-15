@@ -100,8 +100,15 @@ not changed.
 
 ## Gate
 
-One verify run: the fix commands first, then every check, with the changed-file guard around them. The gate feeds its
-log to the worker and the reviewers.
+One verify run: one ordered set of named checks, with every check marked `fix = true` first, then the reading checks, and
+the changed-file guard around them. A fixing check's writes count as changed files for the checks after it. The gate feeds
+its log to the worker and the reviewers.
+
+## Fixing check
+
+A check configured with `fix = true`. The gate runs it before the reading checks, one at a time in config order. It may
+rewrite files, and its exit status still passes or fails the gate. Its `paths` must cover every file it reads and writes,
+because its pass is recorded against the tree it leaves.
 
 ## Final gate
 

@@ -148,12 +148,16 @@ for the guard levels.
 
 `verify` runs the configured checks the way the gate does. Inside a run it finds the run that owns the current worktree,
 from the run worktree or any lane worktree and from a subdirectory of either, and runs the named checks, or every
-configured check when none are named, in that run's saved environment. A passing check is recorded against the run with
-`agent` and the lane's current phase and task as its source, so the next gate reuses it when nothing changed and shows
-`reused from agent p2 t3`. The output is the same set of check sections the verify log holds, and the command exits
-non-zero on a failure. An unknown check name fails and lists the configured names. `--exec -- <command>` runs one ad-hoc
-command, such as a check's quick form, in the same environment without recording a pass; its output streams through and
-its exit status is the command's. Outside a run both forms use the current environment and record nothing.
+configured check when none are named, in that run's saved environment. Names are a set: naming one selects it once, and
+the command stays in config order, so a selected fixing check runs before a selected reader even when you name the reader
+first. Selecting only a reader never pulls in a fixer you did not name. A fixing check prints the paths it changed. A
+passing check is recorded against the run with `agent` and the lane's current phase and task as its source, so the next
+gate reuses it when nothing changed and shows `reused from agent p2 t3`. A fixing check is saved against the tree it
+leaves, so its rewrites are reusable too. The output is the same set of check sections the verify log holds, and the
+command exits non-zero on a failure. An unknown check name fails and lists the configured names. `--exec -- <command>`
+runs one ad-hoc command, such as a check's quick form, in the same environment without recording a pass; its output
+streams through and its exit status is the command's. Outside a run both forms use the current environment and record
+nothing.
 
 `status` lists active changes in a table of slug, status, effort, task progress, and title. The `EFFORT` column holds
 the change's rating (`easy`, `med`, `hard`), or is blank when it is unrated. A change with an unfinished dependency
