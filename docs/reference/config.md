@@ -52,7 +52,7 @@ already uses the XDG path, and Windows uses `%AppData%\good-vibes\config.toml`.
 | `implement.teams` | `1` | Phases in a parallel group that may run at once; `1` runs them in order. `--teams` overrides it for one run. A resume defaults to the saved count, lets the person change it, and always saves it |
 | `implement.commit` | `checkpoint` | How a run records approved tasks: `checkpoint`, `unsigned`, `sign`, or `none` |
 | `implement.runner` | `auto` | `auto` picks `herdr` inside the desktop app when `herdr.app = "on"`, else `headless`; `headless` spawns a child process per turn; `herdr` runs each agent in Herdr |
-| `implement.ui` | `auto` | Run display: `auto`, `dashboard`, or `plain` |
+| `implement.ui` | `auto` | Run display: `auto`, `dashboard`, or `plain`; a Herdr-hosted desktop run draws a status-only dashboard |
 | `implement.herdr_split` | `right` | Direction for new agent panes in the multiplexer: `right` or `down`; unused by the desktop app |
 | `implement.call_timeout` | `30m` | Limit for one harness turn |
 | `implement.max_run_duration` | `0s` | Limit for a whole run; `0s` means none |
@@ -471,19 +471,28 @@ write no usable verdict, which sends the work back to the worker.
 
 `implement.ui` chooses what the terminal shows: `auto` uses the live dashboard on a terminal and plain output otherwise,
 `dashboard` forces the live view, and `plain` streams runner lines and harness output. `--ui` overrides it for one run.
+Inside the desktop app with `implement.runner = "herdr"`, the live dashboard is status-only: the full-width plan, lanes,
+roster, inline verification detail, and Event Log or Usage, with no Live Inspector or Focus Mode. A headless run,
+including one inside the app, and a Herdr run in the multiplexer keep the full inspector. See
+[dashboard keys](commands.md#dashboard-keys).
 
 `implement.runner = "herdr"` runs the worker and each reviewer as an interactive agent inside the run worktree instead
-of spawning child processes. In the desktop app they are sub-agents of the run's terminal; in the multiplexer they get a
-pane each. `herdr_split` chooses the pane direction and applies only to the multiplexer. Start the run inside whichever
-Herdr you want to use. Run a blocked turn by answering the agent and resuming; the prompt is not sent twice. Supported
-harnesses are `agy`, `claude`, and `opencode`; `generic` cannot run as an agent. See
-[run inside Herdr](../guides/herdr.md).
+of spawning child processes. In the desktop app they are sub-agents of the run's terminal, in placeholder slot panes in
+that terminal's own tab; in the multiplexer they get a pane each. `herdr_split` chooses the pane direction and applies
+only to the multiplexer. The desktop dashboard beside the slot panes is status-only. If the wall cannot open, the binary
+warns once and leaves the agents available as sub-agents in Herdr's own UI; a display failure never stops the run and
+never brings back an empty inspector. Start the run inside whichever Herdr you want to use. Run a blocked turn by
+answering the agent and resuming; the prompt is not sent twice. Supported harnesses are `agy`, `claude`, and `opencode`;
+`generic` cannot run as an agent. See [run inside Herdr](../guides/herdr.md).
 
 ## Herdr app
 
 `herdr.app` controls the native Herdr desktop app setup. `ask` (the default) offers the setup once when `implement` runs
-inside the app; `on` keeps the setup installed and current without asking; `off` never asks. Setup writes this key to
-your user config, so a project file does not need it:
+inside the app; `on` keeps the setup installed and current without asking; `off` never asks. With the setup on,
+`implement.runner = "auto"` resolves to `herdr` inside the desktop app, which puts each agent in a native pane and turns
+the dashboard status-only. `off` leaves `auto` on the headless runner, so the dashboard keeps its Live Inspector; an
+explicit `runner = "herdr"` still hosts agents. Setup writes this key to your user config, so a project file does not
+need it:
 
 ```toml
 [herdr]

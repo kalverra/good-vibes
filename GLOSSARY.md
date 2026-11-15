@@ -204,6 +204,11 @@ The one read-only answer to "what is this run doing": run record, which copy of 
 progress including lane ticks, phase state, lane rows, latest reviews, and usage. Status, watch, the status feed, and
 the TUI dashboard all render it.
 
+## Hosted dashboard
+
+The status-only dashboard a desktop Herdr run draws when the Herdr runner puts each agent in its own native pane. It
+shows the plan, lanes, roster, inline verification detail, and Event Log or Usage, with no Live Inspector.
+
 ## Phase state
 
 Done, active, or queued. Decided by the run view.

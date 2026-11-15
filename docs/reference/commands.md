@@ -407,10 +407,12 @@ resume accepts `--teams`, which changes the saved count; the other run-setting f
 old boundary picker; a saved roster is followed silently unless `--pick-phases` is set, which also asks once before the
 final gate. `--no-pick` and `--print` skip the screen. The stop reason and `status` print the exact command, and
 `status` lists the saved roster. `implement.runner` chooses where turns run: headless child processes, or interactive
-agents in Herdr panes. `implement.ui` and `--ui` choose between the dashboard, plain output, and the terminal-aware
-default. A blocked Herdr agent stops the run with its pane named; `--run` settles that turn and continues. Only one
-process drives a change at a time: a second start or resume fails and names the process that holds it.
-[Orchestrated runs](../concepts/orchestrated-runs.md) covers the run loop.
+agents in Herdr panes. In the desktop app the agents share the run terminal's own tab in placeholder slot panes, and the
+dashboard beside them is status-only. A wall that cannot open warns once and leaves the agents as sub-agents in Herdr;
+the dashboard stays status-only and the run continues. `implement.ui` and `--ui` choose between the dashboard, plain
+output, and the terminal-aware default. A blocked Herdr agent stops the run with its pane named; `--run` settles that
+turn and continues. Only one process drives a change at a time: a second start or resume fails and names the process
+that holds it. [Orchestrated runs](../concepts/orchestrated-runs.md) covers the run loop.
 
 ### Dashboard keys
 
@@ -418,6 +420,12 @@ The live dashboard opens in Overview Mode with a two-column Master-Detail layout
 plan, the Roster & Gates grid (agent cards, `[V] Verify Gate`, and `[Σ] Gate Consensus`), and the Event Log; the right
 pane gives the Live Inspector the full body height. Focus Mode collapses the plan into a Pipeline Minimap and widens the
 Live Inspector to 70% with full verdict breakdowns. The inspector follows the working agent until you pin one.
+
+Inside the Herdr desktop app with `implement.runner = "herdr"`, the live dashboard is status-only instead. Native agent
+panes carry the live output, so the dashboard gives its whole width to run status: the plan, active lanes, Roster &
+Gates, an inline Verification Gate block while a check runs or fails, and the Event Log or Usage. It never draws a Live
+Inspector, Focus Mode minimap, pin star, or numeric hotkey. A headless run, including one inside the desktop app, and a
+Herdr run in the multiplexer keep the master-detail layout and the inspector.
 
 | Key | What it does |
 |---|---|
@@ -431,9 +439,15 @@ Live Inspector to 70% with full verdict breakdowns. The inspector follows the wo
 | `a` | Attaches to the focused agent's harness session when the runner offers one |
 | `q` / `ctrl+c` | Stops the run and quits |
 
-Below 80 columns or 20 lines the dashboard drops the side-by-side splits and the card grid, stacking the plan, one-line
-agent list, Event Log, and Live Inspector in a single column so nothing clips. The `u` key and its footer hint are
-hidden there, and Focus Mode has no usage pane either.
+In the hosted dashboard only `u`, `q`, and `ctrl+c` do anything; the other keys neither change the view nor print an
+attach error, because Herdr owns native agent navigation. `u` still swaps Event Log and Usage and hides on a compact
+terminal. Completion still holds the frame until a key is pressed.
+
+Below 80 columns or 20 lines the dashboard drops the side-by-side splits and the card grid and stacks its sections in a
+single column so nothing clips. Outside hosted mode that column is the plan, one-line agent list, Event Log, and Live
+Inspector. The hosted column is the compact plan, lanes, one-line agent list, the same inline verification detail, and
+an activity-only drawer. The `u` key and its footer hint are hidden in either compact layout, and Focus Mode has no
+usage pane either.
 
 `watch` draws a live dashboard from the same run view as `status` and the panel, plus the newest transcript: phase,
 task, round, verify, checkpoints, latest review, issues, and stop reason. It follows the shared copy rule and counts

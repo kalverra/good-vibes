@@ -313,6 +313,6 @@ locations, panel cleanup, resume, parallel lanes, and responsive TUI behavior ac
   verification details. Scope inspector-only decorations and keys away from hosted mode. Cover target selection, wide,
   compact, resized, active-gate, failed-check, picker, cancellation, and completion states with rendering and interaction
   tests.
-- [ ] Docs: update the orchestrated-run concept, command reference, and implementation configuration reference for same-tab
+- [x] Docs: update the orchestrated-run concept, command reference, and implementation configuration reference for same-tab
   native inspection, the hosted dashboard's layout and key differences, display-failure fallback, and the unchanged headless
   Live Inspector. Align the Herdr guide's dashboard and panel instructions with the final behavior.

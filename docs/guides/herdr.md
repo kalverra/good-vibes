@@ -67,8 +67,8 @@ The app keeps a record while the program that sent it runs. Good-vibes exits rig
 badge clears then; the note raised at the stop stays. The panel covers that gap: it keeps showing the run's saved status
 after the record is gone.
 
-With the Herdr runner, the worker and reviewers run in the app too, in the run's wall. The runner section below covers
-both shapes.
+With the Herdr runner, the worker and reviewers run in the app too, in the run's own tab, and the dashboard beside them
+reports status only. The runner section below covers both shapes.
 
 ## The panel
 
@@ -86,8 +86,9 @@ layout still decides where the block sits, and the panel choice is remembered pe
 disagree with the binary.
 
 The panel follows the space you are in. It reads the project at the focused terminal's folder, or the active tab's first
-terminal, and switches when you change spaces. A run worktree space maps back to the project that owns it. The title
-names the project; if the space has no git project, the panel says so instead of showing other projects.
+terminal, and switches when you change spaces. A run worktree space maps back to the project that owns it; a current run
+in the project's own tab needs no mapping. The title names the project; if the space has no git project, the panel says
+so instead of showing other projects.
 
 **Unified change card.** The panel shows one card for the selected change, so a project with one change has no separate
 picker row above it. A project with more than one active change gets a compact switcher strip above the card, one slug
@@ -280,7 +281,8 @@ wall stays in its recorded worktree space; the panel's **Worktree** button is th
 original run terminal still gives the same side-by-side layout.
 
 If the wall cannot open, `herdr-app` is missing, or the run terminal has no pane the app can find, the binary warns once
-and leaves the agents as sub-agents in the run's tab. A display failure never stops a run.
+and leaves the agents as sub-agents in the run's tab. The dashboard stays status-only, so the failed wall costs the slot
+layout and the native panes, not a blank inspector. A display failure never stops a run.
 
 ### Focus while agents are placed
 
@@ -414,8 +416,14 @@ when you accept the risk.
 
 ### Layout and logs
 
-In the desktop app, `implement` draws the live terminal dashboard by default (`implement.ui = "auto"`), just as it does
-in any other terminal. The start screen still runs first so you can pick agents. Pass `--ui plain` or set
+In the desktop app, `implement` draws the live terminal dashboard by default (`implement.ui = "auto"`). With the Herdr
+runner beside it, the dashboard is status-only, because the slot panes carry the live agent output: full-width plan,
+active lanes, Roster & Gates, an inline Verification Gate block while a check runs or fails, and the Event Log or Usage.
+It draws no Live Inspector, Focus Mode minimap, pin star, or numeric hotkey. `u` swaps Event Log and Usage, `q` or
+Ctrl-C stops the run, and the other dashboard keys do nothing because Herdr owns native agent navigation. On a narrow
+terminal the same status stacks as the compact plan, lanes, one-line agent list, verification detail, and an
+activity-only drawer. A headless run inside the app, and a Herdr run in the multiplexer, keep the full dashboard with
+its Live Inspector. The start screen still runs first so you can pick agents. Pass `--ui plain` or set
 `implement.ui = "plain"` when you want a short log of phase, task, verify, and review lines instead.
 
 In the multiplexer, panes split in the configured direction. A profile with a worker and three reviewers makes small

@@ -541,10 +541,13 @@ warning. See [run inside Herdr](../guides/herdr.md#set-up-the-desktop-app).
 Agents started by the Herdr runner carry `gv.run`, `gv.change`, `gv.role`, and, on a lane, `gv.team=p<n>` labels. The
 panel joins live app terminals to the run's roles through those labels. Agent names are readable:
 `<change>-<role>-phase<n>`, with a numbered reviewer when the phase has more than one (`<change>-reviewer-1-phase2`),
-and `final-worker` or `final-reviewer` at the final gate. In the desktop app, the runner opens the run's **wall** as a
-grid of slot panes (up to 6 slots in at most two columns and three rows), each held open by a placeholder terminal, and
-shows each role's live agent in its slot with `herdr-app`. Finished lanes and dropped roles retire their agents and
-release their slots for reuse, while a stopped or finished run leaves the slots as they are.
+and `final-worker` or `final-reviewer` at the final gate. In the desktop app, the runner opens the run's **wall** in the
+run terminal's own tab: slot 0 splits the run pane to the right, and the remaining slots stack in that right-hand region,
+up to 6 slots in at most two columns and three rows. Each slot holds a placeholder terminal that keeps the pane open, and
+`herdr-app` shows each role's live agent in its slot. A two-slot lineup therefore stands as one column of two rows.
+Finished lanes and dropped roles retire their agents and release their slots for reuse, while a stopped or finished run
+leaves the slots as they are. The saved wall records `run_tab`, so a resume reuses that tab instead of opening a second
+grid. An older run with no `run_tab` keeps its separate worktree space.
 
 Before the next turn, the desktop-app runner settles the turn it just took. Herdr reports the agent idle when the
 harness ends a turn, but the runner also waits out any child process the turn started and a quiet window. The window is
@@ -580,15 +583,18 @@ the run stops as it would for a fresh start. Every way a run ends stops its spar
 - `dashboard` forces the live dashboard on a terminal.
 - `plain` streams runner lines and the worker's harness output.
 
-When running on a terminal, including inside the Herdr desktop app, `auto` shows the full live dashboard.
+When running on a terminal, `auto` shows the live dashboard. Inside the Herdr desktop app with the Herdr runner, the
+dashboard is status-only, because each agent's native pane already shows its own live output. Everywhere else,
+including a headless run in the app and the multiplexer, it keeps the Live Inspector described below. `--ui` overrides
+the setting for one run. The dashboard renders the HUD, phase state, task done state, and spend from the same run view
+as `status` and `watch`, reloaded after each save, so its counts and totals agree with `status --json`. Before the first
+save arrives it falls back to the latest event's position.
 
-`--ui` overrides the setting for one run. The dashboard has two layouts. Overview Mode is the default. Its top line is a
-HUD: the change and, when one is selected, the profile on the left, then the run's task count, total spend, and elapsed
-time on the right. Below the HUD, the body uses a two-column Master-Detail split above a footer with keybinding badges:
-the left pane (~55%) holds the run plan, active parallel lanes, the Roster & Gates card grid, and the Event Log (or
-Usage); the right pane (~45%) gives the Live Inspector the full body height. The dashboard renders the HUD, phase state,
-task done state, and spend from the same run view as `status` and `watch`, reloaded after each save, so its counts and
-totals agree with `status --json`. Before the first save arrives it falls back to the latest event's position.
+Outside hosted mode, the dashboard has two layouts. Overview Mode is the default. Its top line is a HUD: the change and,
+when one is selected, the profile on the left, then the run's task count, total spend, and elapsed time on the right.
+Below the HUD, the body uses a two-column Master-Detail split above a footer with keybinding badges: the left pane
+(~55%) holds the run plan, active parallel lanes, the Roster & Gates card grid, and the Event Log (or Usage); the right
+pane (~45%) gives the Live Inspector the full body height.
 
 Finished phases fold to one line with their task count, spend, and time. The current phase opens into its tasks and
 names its review cadence, and later phases stay one line each. Within a phase, completed and queued tasks stay on one
@@ -606,44 +612,59 @@ and the Event Log prints `verify: <check line>` after each verify.
 The worker → verify → reviewers → gate → approved pipeline sits under the active task, with its round in the label. When
 a reviewer asks for changes, the connectors flip to `◀──`, the worker card names the fix round, and the gate shows
 `↺ changes requested` until the next approval. In the Roster & Gates grid, each agent card keeps a fixed height, puts
-its hotkey in the top border, and shows its state, running token totals, a five-bar throughput sparkline, and its recent
-task verdicts (the worker card also shows its current step and round context). Beside the agent cards, `[V] Verify Gate`
-shows the live verify state, failure budget (`fails N/M`), and up to three active check rows (`+N more` when more
-exist), and `[Σ] Gate Consensus` summarizes reviewer convergence with approval and issue counts. Below the grid, the
-Event Log records lifecycle transitions (run, phase, task, verify, review, handoff, gate, stop/done), runner
-diagnostics, and agent errors, keeping raw agent tool calls and prose out of the log. The right-hand Live Inspector
-decodes each harness's batch stream into a chronological list of tool calls, errors, and coalesced assistant thoughts.
-Tool verbs get a fixed-width, colored badge and assistant prose is softer and italic. Paths inside the run worktree
-lose their absolute prefix. While verification is running or any active check is running or failed, a **Verification
-Gate** block at the top of the Live Inspector lists each check's status, elapsed time, log filename, and failure output
-tail. Each card keeps running totals for input plus output tokens, reported cost, and average output speed (output
-tokens over time spent working). Input counts cached prompt tokens. Cost shows `$—` when a harness reports none, as
-Antigravity does. A phase boundary keeps the totals when the lineup stays the same; changing an agent starts its totals
-fresh. The full JSON stream stays in the turn transcript under `.good-vibes/runs/<id>/`.
+its hotkey and pin star in the top border outside hosted mode, and shows its state, running token totals, a five-bar
+throughput sparkline, and its recent task verdicts (the worker card also shows its current step and round context).
+Beside the agent cards, `[V] Verify Gate` shows the live verify state, failure budget (`fails N/M`), and up to three
+active check rows (`+N more` when more exist), and `[Σ] Gate Consensus` summarizes reviewer convergence with approval
+and issue counts. Below the grid, the Event Log records lifecycle transitions (run, phase, task, verify, review,
+handoff, gate, stop/done), runner diagnostics, and agent errors, keeping raw agent tool calls and prose out of the log.
+Outside hosted mode, the right-hand Live Inspector decodes each harness's batch stream into a chronological list of tool
+calls, errors, and coalesced assistant thoughts. Tool verbs get a fixed-width, colored badge and assistant prose is
+softer and italic. Paths inside the run worktree lose their absolute prefix. While verification is running or any
+active check is running or failed, a **Verification Gate** block lists each check's status, elapsed time, log filename,
+and failure output tail: at the top of the Live Inspector, or between the roster and the Event Log in the hosted layout.
+Each card keeps running totals for input plus output tokens, reported cost, and average output speed (output tokens over
+time spent working). Input counts cached prompt tokens. Cost shows `$—` when a harness reports none, as Antigravity
+does. A phase boundary keeps the totals when the lineup stays the same; changing an agent starts its totals fresh. The
+full JSON stream stays in the turn transcript under `.good-vibes/runs/<id>/`.
 
-In Overview Mode, `u` swaps the Event Log for a usage table and back. It shows fresh, cache read, cache write, and
-output tokens with the cache hit rate, then model rows sorted by spend, then roles with their time, spend, and cost
-share. A run with no model entries omits the model table and keeps the token and role lines. The key and its footer hint
-are hidden in the compact layout and Focus Mode, and leaving the overview returns the pane to the Event Log.
+In Overview Mode, and in the hosted wide layout, `u` swaps the Event Log for a usage table and back. It shows fresh,
+cache read, cache write, and output tokens with the cache hit rate, then model rows sorted by spend, then roles with
+their time, spend, and cost share. A run with no model entries omits the model table and keeps the token and role
+lines. The key and its footer hint are hidden in the compact layouts and Focus Mode, and leaving Focus Mode returns the
+pane to the Event Log.
 
-The Live Inspector follows the newest working agent, falls back to a blocked agent and then the worker, and marks the
-focused agent with `★` in its card and in the inspector header. Press `1` through `9` to pin an agent by position in the
-Live Inspector (`[PINNED]`) without leaving Overview Mode. Press `v` to toggle Focus Mode, where the active phase
-collapses to one summary line, a vertical Pipeline Minimap takes the left 30% of the frame, and the Live Inspector fills
-the right 70% with the agent's full verdict breakdown (`Intent`, `Good` bullets, and `Bad` items), wrapped tool history,
-and streaming thought prose. Press `f` to resume auto-follow and jump back to the live tail, `j`/`k` or the arrow keys to
-scroll the inspector in either mode, and `esc` to return to Overview Mode and auto-follow. Ctrl-C stops the run. When
-the run finishes or stops, the frame stays until a key is pressed.
+In the non-hosted layouts, the Live Inspector follows the newest working agent, falls back to a blocked agent and then
+the worker, and marks the focused agent with `★` in its card and in the inspector header. Press `1` through `9` to pin
+an agent by position in the Live Inspector (`[PINNED]`) without leaving Overview Mode. Press `v` to toggle Focus Mode,
+where the active phase collapses to one summary line, a vertical Pipeline Minimap takes the left 30% of the frame, and
+the Live Inspector fills the right 70% with the agent's full verdict breakdown (`Intent`, `Good` bullets, and `Bad`
+items), wrapped tool history, and streaming thought prose. Press `f` to resume auto-follow and jump back to the live
+tail, `j`/`k` or the arrow keys to scroll the inspector in either mode, and `esc` to return to Overview Mode and
+auto-follow. Ctrl-C stops the run. When the run finishes or stops, the frame stays until a key is pressed.
 
-Press `a` to open the agent that needs attention first (blocked, then working, then the worker). `1` through `9` now pin
-the Live Inspector instead of attaching. The dashboard hands the terminal to that harness's own UI on the same
-conversation and returns when it exits. The session id appears once the turn's stream starts; an agent with no id yet
-says so instead of failing. Attach is off for the `generic` harness, which has no session contract, and for the Herdr
-runner, where agents already have their own Herdr UI.
+Outside hosted mode, press `a` to open the agent that needs attention first (blocked, then working, then the worker).
+`1` through `9` now pin the Live Inspector instead of attaching. The dashboard hands the terminal to that harness's own
+UI on the same conversation and returns when it exits. The session id appears once the turn's stream starts; an agent
+with no id yet says so instead of failing. Attach is off for the `generic` harness, which has no session contract, and
+for the Herdr runner, where agents already have their own Herdr UI.
+
+**Hosted dashboard.** With `implement.runner = "herdr"` in the desktop app, the dashboard drops the right-hand column.
+At 80 columns and 20 lines or more it draws the header, the full-width plan and active lanes, the Roster & Gates grid,
+the inline **Verification Gate** block while verification is running or a check is running or failed, and the Event Log
+or Usage. Below that size it stacks the compact plan, lanes, one-line agent list, the same verification detail, and an
+activity-only drawer. The
+Live Inspector, Focus Mode minimap, pin stars, and numeric hotkeys never appear; full `Intent`/`Good`/`Bad` breakdowns
+stay in the panel's review document and the dashboard keeps the card summaries. At wide sizes `u` still swaps Event Log
+and Usage, and `q` or Ctrl-C stops the run. The other dashboard keys do nothing, because Herdr owns native agent navigation. This
+layout stays even when the wall fails to open: the agents remain available as sub-agents in Herdr's own UI, so there
+is no empty inspector to fall back to.
 
 The Herdr runner needs good-vibes to run inside Herdr. In the desktop app, the worker and reviewers are sub-agents of
-the run's terminal. In the multiplexer, agent panes split from the run pane and never take focus, and
-`implement.herdr_split` picks `right` or `down`; the direction applies only to the multiplexer.
+the run's terminal, shown in slot panes in that terminal's own tab, with the status-only dashboard beside them. A wall
+that cannot open warns once and leaves the agents as sub-agents in Herdr's own UI; it never stops the run. In the
+multiplexer, agent panes split from the run pane and never take focus, and `implement.herdr_split` picks `right` or
+`down`; the direction applies only to the multiplexer.
 
 When an interactive agent waits for a permission or a question, the run stops and names the agent. Answer it (open it in
 the app, or its pane), then resume: press **Resume** on the panel, or run `--resume`. A turn that was already running is
@@ -660,10 +681,13 @@ prefix is empty, so the branch is `<slug>`. The change folder is copied from the
 and design travel with the run. Runs for one change share that path and branch, so the run id, not a separate checkout,
 is what tells them apart. Resuming an older run continues from its saved position against the worktree as it is now.
 
-In the Herdr desktop app, the panel opens a running run's worktree as a `gv <slug>` space under the repo, so the app's
-Files and Changes panels show its branch and diff live. Lane worktrees open only from their `Worktree p<n>` button. When
-good-vibes removes a worktree, the panel closes the space it opened. Do not use Herdr's own Remove worktree on a live
-run's space: that deletes the worktree the run is using and the run stops. End runs with good-vibes.
+In the Herdr desktop app, a current run keeps its agents in the run terminal's own tab, so the panel owns no space for
+it and never renames or closes the project space you started from. The **Worktree** button selects the run's own space
+and tab; with no live wall it opens a space at the worktree folder. An older run may have opened a separate `gv <slug>`
+worktree space under the repo, with Files and Changes panels showing its branch and diff live; the panel tracks that
+space as before and closes it once good-vibes removes the worktree. Lane worktrees open only from their `Worktree p<n>`
+button. Do not use Herdr's own Remove worktree on a live run's space: that deletes the worktree the run is using and the
+run stops. End runs with good-vibes.
 
 While the run is unfinished, the worktree is the truth:
 
@@ -1039,10 +1063,11 @@ Inside Herdr the run also reports its position. In the desktop app (`HC_TERMINAL
 `gv.change`, `gv.run`, and `gv.project` labels and marks the terminal blocked with the reason on a stop; the app raises
 its own note and sound. The good-vibes panel draws one unified change-and-run card: run-wide active time, tokens, and
 spend, an ordered phase stream with folded completed and queued ranges, per-lane verdicts and worktrees, and agent pills
-with their own timing and spend. It keeps the run's saved status after the terminal record clears and opens the run's
-worktree space. In the multiplexer (`HERDR_ENV=1`), `herdr pane report-metadata` sets the pane title and sidebar, a stop
-marks the pane blocked and sends a `herdr notification show` toast, and a finish marks it done. A failed report only
-prints a warning and never changes the run. See [run inside Herdr](../guides/herdr.md).
+with their own timing and spend. It keeps the run's saved status after the terminal record clears and selects the run's
+own tab to reach its agents; only an older separate-space wall is claimed as a worktree space. In the multiplexer
+(`HERDR_ENV=1`), `herdr pane report-metadata` sets the pane title and sidebar, a stop marks the pane blocked and sends a
+`herdr notification show` toast, and a finish marks it done. A failed report only prints a warning and never changes the
+run. See [run inside Herdr](../guides/herdr.md).
 
 `good-vibes status --json` carries the same telemetry for the panel. The run has a `usage` block with active seconds,
 cost, input, output, cache-read, and cache-write tokens, fresh input, the cache hit rate, and one row per model, summed
