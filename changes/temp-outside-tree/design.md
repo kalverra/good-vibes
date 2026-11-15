@@ -170,7 +170,7 @@ end-to-end test)
 
 ### Phase 2: Keep the final gate fresh
 
-- [ ] Set `GOFLAGS = "-count=1"` under `[implement.final.verify] env` in `good-vibes.toml`, and document in the config
+- [x] Set `GOFLAGS = "-count=1"` under `[implement.final.verify] env` in `good-vibes.toml`, and document in the config
   reference and `docs/concepts/orchestrated-runs.md` that Go's cache can answer a task gate, why the final gate pins
   `-count=1`, that the pin replaces an inherited `GOFLAGS`, and how to pin `TMPDIR` for a sandbox that blocks the
   sibling folder.

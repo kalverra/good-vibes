@@ -62,6 +62,7 @@ already uses the XDG path, and Windows uses `%AppData%\good-vibes\config.toml`.
 | `implement.verify.env` | `{}` | Extra environment variables for every check command, applied after the run's env profile |
 | `implement.verify.checks` | `[]` | Named checks, each with `name`, `run`, and optional `quick`, `paths`, and `fix` |
 | `implement.final.verify` | table | The gate that runs once on the whole change after the last handoff, with the same shape as `implement.verify` |
+| `implement.final.verify.env` | `{}` | Extra environment variables for the final gate only; a pin replaces an inherited value |
 | `implement.final.worker` | `""` | Final gate fix worker role; empty inherits the last phase's worker |
 | `implement.final.reviewers` | `[]` | Whole-change final reviewer roles; empty falls back to the last `change` phase's reviewers when any phase uses `change`. Each inherits the final worker's harness |
 | `implement.final.max_rounds` | `0` | Reviewer rejections in the final gate; `0` inherits `implement.max_rounds` |
@@ -370,9 +371,26 @@ unchanged tree. The final gate passes no store and always runs fresh.
 sets `GIT_CEILING_DIRECTORIES` to that folder so git discovery stops there, then this table overrides any of them. The
 folder is a sibling of the worktree, so it sits outside the module root, where Go's test cache does not re-check the
 files a test wrote. Use it for a tool setting the gate needs, such as `GOFLAGS = "-mod=mod"`; the rest of the
-environment is inherited from the process that runs the command. A key cannot be empty or contain `=`. The run saves
-the profile in `state.json`, and a resume keeps it. `final.verify.env` works the same way for the final gate. See
-[the run environment](../concepts/orchestrated-runs.md#the-run-environment).
+environment is inherited from the process that runs the command. A pin replaces an inherited value of the same name
+instead of extending it, so `GOFLAGS = "-count=1"` discards the shell's `GOFLAGS` and the one value must carry every
+flag the gate needs. A key cannot be empty or contain `=`. The run saves the profile in `state.json`, and a resume
+keeps it. `final.verify.env` applies the same way on top of the profile for the final gate, so a final pin overrides a
+task pin of the same name. See [the run environment](../concepts/orchestrated-runs.md#the-run-environment).
+
+Go's test cache sits below the gate's store. A task gate can report a pass that `go test` answered from its cache,
+because the cache keys on the module's inputs and the environment a test read, not on a tool on `PATH`, a file under
+`HOME`, or the clock. Task gates accept that trade, because the final gate follows them and reviewers read their logs.
+The final gate has nothing above it, so it does not. A Go project pins `GOFLAGS = "-count=1"` in
+`[implement.final.verify] env` so its test checks always execute; this repository's `good-vibes.toml` sets it for its
+`go test -race` check. The pin replaces an inherited `GOFLAGS`, so carry any other flag the final gate needs in the same
+value. Another toolchain needs its own cache-busting flag, in that table or in the check's `run`.
+
+A harness sandbox that allows writes only under the worktree blocks the sibling temp folder, and `good-vibes verify` run
+from the agent's shell then fails on temp with a permission error. The gate itself runs from the binary, outside the
+agent's sandbox, so it is not affected. Pin `TMPDIR` in `[implement.verify] env` to a folder the sandbox allows. If only
+the worktree is writable, `TMPDIR = ".good-vibes/tmp"` works because relative values resolve from the worktree, but a
+test that writes there sits back under the module root and loses Go's cache reuse. Pin `TMP`, `TEMP`, and `GOTMPDIR` the
+same way, because the profile sets all four.
 
 The gate writes one log per run, `verify-<step>.log` in `.good-vibes/runs/<id>/`, with every check's status, output,
 duration, and any files it changed. On failure the worker feedback keeps the tail of each failing check and points at
@@ -399,6 +417,9 @@ land = "ask"
 max_fails = 0
 parallel = true
 
+[implement.final.verify.env]
+GOFLAGS = "-count=1"
+
 [[implement.final.verify.checks]]
 name = "race"
 run = "go test -race ./..."
@@ -409,7 +430,8 @@ paths = ["**/*.go", "go.mod"]
 marked `fix = true` runs first there too. Its `max_fails = 0` inherits `implement.verify.max_fails`. A check with
 `paths` runs when a file changed since the run base matches it; an empty table with no checks and no final reviewers
 turns the gate off. The final gate keeps no store, so every check executes fresh and a fixing check's pass is not reused
-from an earlier task.
+from an earlier task. That store is not the only cache in front of a check: `go test` has its own, and the example above
+closes it with `GOFLAGS = "-count=1"`; see [the gate use of `env`](#verify-gate).
 
 A failed final verify goes to the final worker with the failing checks' feedback, every phase handoff, and, on the first
 turn, the proposal and design. Empty `final.worker` inherits the last phase's worker. `final.max_rounds` bounds review

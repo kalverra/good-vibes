@@ -45,6 +45,12 @@ paths = ["docs/**/*.md", "changes/**/*.md", "good-vibes.toml"]
 max_fails = 0
 parallel = true
 
+# Go's cache can answer a final-gate run with a cached pass. -count=1 makes
+# go test rerun every test. This pin replaces an inherited GOFLAGS, so it
+# carries every flag the final gate needs.
+[implement.final.verify.env]
+GOFLAGS = "-count=1"
+
 [[implement.final.verify.checks]]
 name = "race"
 run = "go test -race ./..."
