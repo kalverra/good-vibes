@@ -1085,9 +1085,8 @@ func TestRunReusedFixingCheckKeepsItsChangedFiles(t *testing.T) {
 	assert.Equal(t, []string{"gen.txt"}, first.Checks[0].Changed)
 	assert.Equal(t, 1, calls)
 
-	// The fixed paths file stays put, so this pass is recordable even though
-	// the command writes gen.txt outside its paths. That lets the record carry
-	// the paths a later gate must report for the original run.
+	// The command writes gen.txt, which its paths do not cover. The record
+	// still carries the paths a later gate must report for the original run.
 	records := storedRecords(t, storeDir)
 	require.Len(t, records, 1)
 	//nolint:gosec // record path comes from the test store
@@ -1108,4 +1107,123 @@ func TestRunReusedFixingCheckKeepsItsChangedFiles(t *testing.T) {
 	assert.Contains(t, second.Log(), "reused")
 	assert.Contains(t, second.Log(), "Changed: gen.txt")
 	assert.Contains(t, second.Summary(), "generate reused, changed: gen.txt")
+}
+
+func TestRunRecordsFixingCheckUnderTheTreeItLeft(t *testing.T) {
+	t.Parallel()
+	dir := newRepo(t)
+	store, storeDir := newCheckStore(t)
+	gen := filepath.Join(dir, "gen")
+	calls := 0
+	opts := gate.Options{
+		Dir: dir,
+		Config: config.VerifyConfig{Checks: []config.CheckConfig{{
+			Name:  "generate",
+			Run:   "generate",
+			Fix:   true,
+			Paths: []string{"gen/**"},
+		}}},
+		Store: store,
+		Exec: func(context.Context, string, []string, string) (string, error) {
+			calls++
+			if err := os.MkdirAll(gen, 0o750); err != nil {
+				return "", err
+			}
+			return "", os.WriteFile(filepath.Join(gen, "out.go"),
+				[]byte(fmt.Sprintf("generated %d\n", calls)), 0o600)
+		},
+	}
+
+	first := gate.Run(context.Background(), opts)
+	require.True(t, first.Passed(), first.Log())
+	assert.Equal(t, []string{"gen/out.go"}, first.Checks[0].Changed)
+	require.Len(t, storedRecords(t, storeDir), 1,
+		"a fixer that rewrites its own inputs records the tree it left")
+
+	second := gate.Run(context.Background(), opts)
+	require.True(t, second.Passed(), second.Log())
+	require.NotNil(t, second.Checks[0].Reused, "the post-run inputs are the key the next gate finds")
+	assert.Equal(t, []string{"gen/out.go"}, second.Checks[0].Changed)
+	assert.Equal(t, 1, calls, "a reused fixer does not run again")
+
+	require.NoError(t, os.WriteFile(filepath.Join(dir, "notes.txt"), []byte("notes\n"), 0o600))
+	outside := gate.Run(context.Background(), opts)
+	require.NotNil(t, outside.Checks[0].Reused, "an unrelated edit keeps the pass")
+	assert.Equal(t, 1, calls)
+
+	require.NoError(t, os.WriteFile(filepath.Join(gen, "out.go"), []byte("hand edited\n"), 0o600))
+	stale := gate.Run(context.Background(), opts)
+	assert.Nil(t, stale.Checks[0].Reused, "a covered input edit cannot keep the old pass alive")
+	assert.Equal(t, 2, calls)
+}
+
+func TestRunRetriesFailedFixingCheckOnUnchangedTree(t *testing.T) {
+	t.Parallel()
+	dir := newRepo(t)
+	store, storeDir := newCheckStore(t)
+	gen := filepath.Join(dir, "gen")
+	calls := 0
+	opts := gate.Options{
+		Dir: dir,
+		Config: config.VerifyConfig{Checks: []config.CheckConfig{{
+			Name:  "generate",
+			Run:   "generate",
+			Fix:   true,
+			Paths: []string{"gen/**"},
+		}}},
+		Store: store,
+		Exec: func(context.Context, string, []string, string) (string, error) {
+			calls++
+			if calls == 1 {
+				return "boom", errors.New("exit status 1")
+			}
+			if err := os.MkdirAll(gen, 0o750); err != nil {
+				return "", err
+			}
+			return "", os.WriteFile(filepath.Join(gen, "out.go"), []byte("generated\n"), 0o600)
+		},
+	}
+
+	failed := gate.Run(context.Background(), opts)
+	assert.Equal(t, gate.Failed, failed.Checks[0].Status)
+	assert.Empty(t, storedRecords(t, storeDir), "a failure is never stored")
+
+	retried := gate.Run(context.Background(), opts)
+	assert.Nil(t, retried.Checks[0].Reused, "an unchanged tree retries the failed fixer")
+	assert.Equal(t, gate.Passed, retried.Checks[0].Status)
+	require.Equal(t, 2, calls)
+	assert.Len(t, storedRecords(t, storeDir), 1, "the retry's pass covers the tree it left")
+
+	reused := gate.Run(context.Background(), opts)
+	require.NotNil(t, reused.Checks[0].Reused, "the retry's pass is reused from then on")
+	assert.Equal(t, 2, calls)
+}
+
+func TestRunNilStoreRunsFixingCheckFresh(t *testing.T) {
+	t.Parallel()
+	dir := newRepo(t)
+	gen := filepath.Join(dir, "gen")
+	calls := 0
+	opts := gate.Options{
+		Dir: dir,
+		Config: config.VerifyConfig{Checks: []config.CheckConfig{{
+			Name:  "generate",
+			Run:   "generate",
+			Fix:   true,
+			Paths: []string{"gen/**"},
+		}}},
+		Exec: func(context.Context, string, []string, string) (string, error) {
+			calls++
+			if err := os.MkdirAll(gen, 0o750); err != nil {
+				return "", err
+			}
+			return "", os.WriteFile(filepath.Join(gen, "out.go"), []byte("generated\n"), 0o600)
+		},
+	}
+
+	gate.Run(context.Background(), opts)
+	second := gate.Run(context.Background(), opts)
+
+	assert.Nil(t, second.Checks[0].Reused)
+	assert.Equal(t, 2, calls, "the final gate's nil store always runs its fixers fresh")
 }

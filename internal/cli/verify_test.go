@@ -1,6 +1,7 @@
 package cli_test
 
 import (
+	"context"
 	"encoding/json"
 	"os"
 	"path/filepath"
@@ -10,6 +11,7 @@ import (
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
+	"github.com/kalverra/good-vibes/internal/config"
 	"github.com/kalverra/good-vibes/internal/fsx"
 	"github.com/kalverra/good-vibes/internal/gate"
 	"github.com/kalverra/good-vibes/internal/orchestrate"
@@ -94,6 +96,37 @@ func (f *verifyFixture) records(t *testing.T) []gate.Record {
 		records = append(records, record)
 	}
 	return records
+}
+
+// fixerConfig lists the reader before the fixing check that writes the file it
+// needs, so only the gate's own ordering can make a selected pair pass.
+const fixerConfig = `
+[implement.profiles.careful]
+review_cadence = "task"
+
+[implement.verify]
+parallel = false
+
+[implement.verify.env]
+GV_PROFILE = "pinned"
+
+[[implement.verify.checks]]
+name = "test"
+run = 'test -f gen/out.go && printf read >> .good-vibes/tmp/read.txt'
+
+[[implement.verify.checks]]
+name = "generate"
+run = 'mkdir -p gen && printf "generated\n" > gen/out.go'
+fix = true
+paths = ["gen/**"]
+`
+
+// newFixerFixture swaps the run worktree's config for one with a fixing check.
+func newFixerFixture(t *testing.T) *verifyFixture {
+	t.Helper()
+	f := newVerifyFixture(t)
+	require.NoError(t, fsx.WriteFile(filepath.Join(f.worktree, "good-vibes.toml"), []byte(fixerConfig)))
+	return f
 }
 
 func TestVerifyFindsRunWorktree(t *testing.T) {
@@ -211,6 +244,69 @@ func TestVerifyRejectsUnknownCheck(t *testing.T) {
 	require.Error(t, err)
 	assert.Contains(t, err.Error(), `no check named "missing"`)
 	assert.Contains(t, err.Error(), "test")
+}
+
+func TestVerifyRunsOnlySelectedChecks(t *testing.T) {
+	t.Parallel()
+	f := newFixerFixture(t)
+	f.h.dir = f.worktree
+
+	require.Error(t, f.h.run("verify", "test"), "the reader needs the fixer's output")
+
+	assert.NoFileExists(t, filepath.Join(f.worktree, "gen", "out.go"),
+		"selecting the reader does not run the unrequested fixer")
+	assert.Empty(t, f.records(t), "a failed check leaves no pass")
+}
+
+func TestVerifyRunsSelectedChecksInConfigOrder(t *testing.T) {
+	t.Parallel()
+	f := newFixerFixture(t)
+	f.h.dir = f.worktree
+
+	out := f.h.mustRun("verify", "generate", "test")
+
+	require.Less(t, strings.Index(out, "### test"), strings.Index(out, "### generate"),
+		"the log follows config order, not the order the names were given")
+	assert.FileExists(t, filepath.Join(f.worktree, ".good-vibes", "tmp", "read.txt"),
+		"the fixing check runs before the selected reader")
+	assert.Len(t, f.records(t), 2)
+}
+
+func TestVerifyFixingCheckPassFeedsTheTaskGate(t *testing.T) {
+	t.Parallel()
+	f := newFixerFixture(t)
+	f.h.dir = f.worktree
+
+	out := f.h.mustRun("verify", "generate")
+
+	assert.Contains(t, out, "### generate (passed")
+	assert.Contains(t, out, "Changed: gen/out.go")
+	records := f.records(t)
+	require.Len(t, records, 1)
+	assert.Equal(t, "generate", records[0].Check)
+	assert.Equal(t, []string{"gen/out.go"}, records[0].Changed)
+	assert.Equal(t, "agent p2 t3", records[0].Source)
+
+	taskGate := gate.Run(context.Background(), gate.Options{
+		Dir: f.worktree,
+		Config: config.VerifyConfig{Checks: []config.CheckConfig{{
+			Name:  "generate",
+			Run:   `mkdir -p gen && printf "generated\n" > gen/out.go`,
+			Fix:   true,
+			Paths: []string{"gen/**"},
+		}}},
+		Changed: []string{"gen/out.go"},
+		Env:     orchestrate.CommandEnv(f.run.EnvProfile, nil),
+		KeyEnv:  orchestrate.KeyEnv(f.run.EnvProfile, nil),
+		Store:   gate.NewFileStore(f.store.ChecksDir(f.run.ID)),
+	})
+
+	require.True(t, taskGate.Passed(), taskGate.Log())
+	require.NotNil(t, taskGate.Checks[0].Reused, "the task gate reuses the worker's pass")
+	assert.Equal(t, "agent p2 t3", taskGate.Checks[0].Reused.Source)
+	assert.Equal(t, []string{"gen/out.go"}, taskGate.Checks[0].Changed)
+	assert.Contains(t, taskGate.Log(), "reused from agent p2 t3")
+	assert.Contains(t, taskGate.Log(), "Changed: gen/out.go")
 }
 
 func TestVerifyExecUsesRunEnvironmentWithoutRecording(t *testing.T) {

@@ -244,8 +244,9 @@ func copyPaths(paths []string) []string {
 }
 
 // runCheck runs one configured check into results[index]. A pass in the store
-// on the same inputs is reused; otherwise the check runs, and its pass is
-// recorded only when the inputs did not move while it ran. The check is
+// on the same inputs is reused; otherwise the check runs. A fixing check's pass
+// is recorded under the inputs it left, while an unmarked check's pass is
+// recorded only when its inputs did not move while it ran. The check is
 // reported as running first and with its final result last.
 func runCheck(
 	commands commandRunner,
@@ -323,11 +324,13 @@ func runCheck(
 	reportProgress(progress, index, result)
 }
 
-// recordPass stores one passing check when the key stayed put for the whole
-// run. A check that raced an edit, or wrote one of its covered inputs, changes
-// the digest and is never stored. A failure is never stored either. A fixing
-// check's changed paths go with its pass so a reused result can report the
-// writes the original run made.
+// recordPass stores one passing check. A fixing check passes on the tree it
+// leaves, so its record goes under the post-run inputs; the next gate on that
+// tree reuses it instead of running the same fixer again. An unmarked check
+// keeps the stricter rule: a pass is stored only when its key did not move, so
+// a check that raced an edit or wrote one of its covered inputs is never
+// stored. A failure is never stored either. A fixing check's changed paths go
+// with its pass so a reused result can report the writes the original run made.
 func recordPass(
 	commands commandRunner,
 	opts Options,
@@ -342,7 +345,10 @@ func recordPass(
 	if err != nil {
 		return
 	}
-	if resultKey(check.Name, check.Run, opts.KeyEnv, after) != key {
+	recordKey := key
+	if check.Fix {
+		recordKey = resultKey(check.Name, check.Run, opts.KeyEnv, after)
+	} else if resultKey(check.Name, check.Run, opts.KeyEnv, after) != key {
 		return
 	}
 	source := opts.Source
@@ -358,7 +364,7 @@ func recordPass(
 		Output:     recordTail(result.Output),
 		Changed:    copyPaths(result.Changed),
 	}
-	_ = opts.Store.Record(key, record)
+	_ = opts.Store.Record(recordKey, record)
 }
 
 // recordTailLines is how much of a passing check's output a record keeps.

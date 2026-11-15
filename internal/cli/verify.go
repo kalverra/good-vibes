@@ -178,30 +178,36 @@ func (c *command) verifyChecks(
 	return nil
 }
 
-// selectChecks keeps the configured checks in the order they were named, so a
-// worker can run one narrow check or all of them. Unknown names fail with the
+// selectChecks keeps the selected checks in config order, so a fixing check
+// runs before the readers even when the caller names it last. A name selects
+// one check; naming it twice still runs it once. Unknown names fail with the
 // names the project does configure.
 func selectChecks(configured []config.CheckConfig, names []string) ([]config.CheckConfig, error) {
 	if len(names) == 0 {
 		return configured, nil
 	}
-	byName := make(map[string]config.CheckConfig, len(configured))
+	known := make(map[string]bool, len(configured))
 	available := make([]string, 0, len(configured))
 	for _, check := range configured {
-		byName[check.Name] = check
+		known[check.Name] = true
 		available = append(available, check.Name)
 	}
-	selected := make([]config.CheckConfig, 0, len(names))
+	requested := make(map[string]bool, len(names))
 	for _, name := range names {
-		check, ok := byName[name]
-		if !ok {
+		if !known[name] {
 			if len(available) == 0 {
 				return nil, fmt.Errorf("no check named %q; no checks are configured", name)
 			}
 			return nil, fmt.Errorf("no check named %q; configured checks: %s",
 				name, strings.Join(available, ", "))
 		}
-		selected = append(selected, check)
+		requested[name] = true
+	}
+	selected := make([]config.CheckConfig, 0, len(requested))
+	for _, check := range configured {
+		if requested[check.Name] {
+			selected = append(selected, check)
+		}
 	}
 	return selected, nil
 }
