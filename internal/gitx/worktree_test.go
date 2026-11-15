@@ -10,6 +10,7 @@ import (
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
+	"github.com/kalverra/good-vibes/internal/fsx"
 	"github.com/kalverra/good-vibes/internal/gitx"
 )
 
@@ -230,6 +231,36 @@ func TestRemoveWorktreeRemovesDirAndKeepsBranch(t *testing.T) {
 	assert.True(t, ok, "RemoveWorktree leaves the branch alone")
 }
 
+func TestRemoveWorktreeRemovesTempFolder(t *testing.T) {
+	t.Parallel()
+	root, dir := newWorktreeRepo(t)
+	repo := gitx.New(root)
+	_, err := repo.EnsureWorktree(dir, "feature", "")
+	require.NoError(t, err)
+	temp := gitx.WorktreeTemp(dir)
+	write(t, filepath.Join(temp, "go-build", "cache.txt"), "temp\n")
+	neighbour := filepath.Join(filepath.Dir(dir), "other.tmp")
+	write(t, filepath.Join(neighbour, "keep.txt"), "keep\n")
+
+	require.NoError(t, repo.RemoveWorktree(dir))
+
+	assert.NoDirExists(t, temp)
+	assert.DirExists(t, neighbour, "only the worktree's own temp folder is removed")
+}
+
+func TestRemoveWorktreeMissingTempFolderIsNotAnError(t *testing.T) {
+	t.Parallel()
+	root, dir := newWorktreeRepo(t)
+	repo := gitx.New(root)
+	_, err := repo.EnsureWorktree(dir, "feature", "")
+	require.NoError(t, err)
+	require.NoDirExists(t, gitx.WorktreeTemp(dir))
+
+	require.NoError(t, repo.RemoveWorktree(dir))
+
+	assert.NoDirExists(t, dir)
+}
+
 func TestRemoveWorktreeMissingDirIsNotAnError(t *testing.T) {
 	t.Parallel()
 	root, _ := newWorktreeRepo(t)
@@ -243,12 +274,14 @@ func TestRemoveWorktreeMissingDirPrunesMetadata(t *testing.T) {
 	repo := gitx.New(root)
 	_, err := repo.EnsureWorktree(dir, "feature", "")
 	require.NoError(t, err)
+	write(t, filepath.Join(gitx.WorktreeTemp(dir), "leftover.txt"), "temp\n")
 	require.NoError(t, os.RemoveAll(dir))
 	require.Len(t, worktreeLines(t, root), 2)
 
 	require.NoError(t, repo.RemoveWorktree(dir))
 
 	assert.Len(t, worktreeLines(t, root), 1, "stale worktree metadata is pruned")
+	assert.NoDirExists(t, gitx.WorktreeTemp(dir), "a hand-deleted worktree still loses its temp folder")
 }
 
 func TestRemoveWorktreeAcceptsRelativePath(t *testing.T) {
@@ -259,10 +292,13 @@ func TestRemoveWorktreeAcceptsRelativePath(t *testing.T) {
 	repo := gitx.New(root)
 	_, err = repo.EnsureWorktree(dir, "feature", "")
 	require.NoError(t, err)
+	temp := gitx.WorktreeTemp(dir)
+	write(t, filepath.Join(temp, "temp.txt"), "temp\n")
 
 	require.NoError(t, repo.RemoveWorktree(rel))
 
 	assert.NoDirExists(t, dir)
+	assert.NoDirExists(t, temp, "a relative dir resolves to the same temp folder")
 }
 
 // worktreeLines returns the connected worktree entries git reports.
@@ -309,6 +345,12 @@ func TestRemoveLaneWorktrees(t *testing.T) {
 	require.NoError(t, err)
 	_, err = repo.EnsureWorktree(preview, "gv/my-change-preview", base)
 	require.NoError(t, err)
+	for _, dir := range []string{runDir, lane1, lane3, preview} {
+		require.NoError(t, fsx.MkdirAll(gitx.WorktreeTemp(dir)))
+		write(t, filepath.Join(gitx.WorktreeTemp(dir), "temp.txt"), "temp\n")
+	}
+	neighbour := filepath.Join(parent, "other.tmp")
+	require.NoError(t, fsx.MkdirAll(neighbour))
 	// A lane branch can outlive its worktree.
 	git(t, root, "branch", "gv/my-change-p4", base)
 
@@ -318,6 +360,13 @@ func TestRemoveLaneWorktrees(t *testing.T) {
 	assert.DirExists(t, preview)
 	assert.NoDirExists(t, lane1)
 	assert.NoDirExists(t, lane3)
+	for _, dir := range []string{lane1, lane3} {
+		assert.NoDirExists(t, gitx.WorktreeTemp(dir), "lane %s removes its own temp folder", filepath.Base(dir))
+	}
+	for _, dir := range []string{runDir, preview} {
+		assert.DirExists(t, gitx.WorktreeTemp(dir), "lane cleanup leaves %s's temp folder", filepath.Base(dir))
+	}
+	assert.DirExists(t, neighbour, "a neighbouring temp folder is left alone")
 	for _, branch := range []string{"gv/my-change-p1", "gv/my-change-p3", "gv/my-change-p4"} {
 		_, ok, err := repo.RefHash("refs/heads/" + branch)
 		require.NoError(t, err)

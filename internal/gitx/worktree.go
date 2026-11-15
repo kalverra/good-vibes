@@ -153,7 +153,9 @@ func (w *Worktree) Remove(deleteBranch bool) error {
 func WorktreeTemp(worktree string) string { return filepath.Clean(worktree) + ".tmp" }
 
 // RemoveWorktree forces removal of a linked worktree directory and prunes
-// stale worktree metadata. A missing directory is not an error.
+// stale worktree metadata. It removes the worktree's sibling temp folder too,
+// so a closed change or a cleaned lane leaves nothing behind. A missing
+// directory or temp folder is not an error.
 func (r *Repo) RemoveWorktree(dir string) error {
 	if !r.IsRepo() {
 		return fmt.Errorf("not a git repository: %s", r.Dir)
@@ -170,6 +172,12 @@ func (r *Repo) RemoveWorktree(dir string) error {
 	}
 	if _, err := r.run("worktree", "prune"); err != nil {
 		return fmt.Errorf("prune worktrees: %w", err)
+	}
+	// The temp folder is a sibling, so nothing else removes it with the
+	// worktree. A missing folder is fine: a run that never wrote temp files
+	// leaves none.
+	if err := os.RemoveAll(WorktreeTemp(dir)); err != nil {
+		return fmt.Errorf("remove worktree temp folder: %w", err)
 	}
 	return nil
 }

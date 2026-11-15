@@ -165,7 +165,7 @@ end-to-end test)
       `EnsureEnvProfile`, and drop `orchestrate.RunTempDir`. Update the tests and the `verify` fixtures that name the
       old path, add the end-to-end test that two gate runs over a temp-file test report `(cached)`, and update the run
       environment paragraphs in `docs/reference/config.md` and `docs/concepts/orchestrated-runs.md`.
-- [ ] Remove the sibling temp folder in `Repo.RemoveWorktree`, with tests for a missing folder, a lane worktree, and a
+- [x] Remove the sibling temp folder in `Repo.RemoveWorktree`, with tests for a missing folder, a lane worktree, and a
   neighbouring folder left alone.
 
 ### Phase 2: Keep the final gate fresh

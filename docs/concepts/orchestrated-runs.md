@@ -314,7 +314,8 @@ for the final gate.
 A sequential run has one profile on the run worktree. Each parallel lane builds its own for its own worktree
 (`<slug>-p<n>.tmp/`), so two lanes never share a temp folder. The run saves each profile in `state.json`, and a resumed
 run keeps those saved values instead of rebuilding them from a different shell, so it sees the same `PATH`, temp paths,
-and pins. A state file saved before the profile existed loads unchanged and builds one on its next start.
+and pins. A state file saved before the profile existed loads unchanged and builds one on its next start. The temp folder
+is removed with its worktree, so a finished change and a cleaned lane leave none behind.
 
 ### Worker sessions and prompt context
 
