@@ -301,18 +301,20 @@ phase.
 ### The run environment
 
 Every check command, fixing or reading, runs with one environment per lane. At run start the binary builds that profile
-in this order: the binary's `PATH`, then `TMPDIR`, `TMP`, `TEMP`, and `GOTMPDIR` pointed at `.good-vibes/tmp/` inside the
-lane's worktree, then `GIT_CEILING_DIRECTORIES` set to that folder, then any `[implement.verify] env` pins. The temp folder
-sits inside the worktree and is gitignored, so a sandbox that lets an agent edit code also lets a check write temp
-files. The git ceiling stops repository discovery from climbing out of it: a test that treats its temp dir as a clean
-workspace does not find the worktree's repository above it. An inherited ceiling is kept and the temp folder is
-appended. Every other variable is inherited from the process that runs the command, so `HOME`, credentials, `GOCACHE`,
-and `GOFLAGS` keep working. `[implement.final.verify] env` pins extra values for the final gate.
+in this order: the binary's `PATH`, then `TMPDIR`, `TMP`, `TEMP`, and `GOTMPDIR` pointed at a temp folder beside the
+lane's worktree (`.good-vibes/worktrees/<slug>.tmp/`), then `GIT_CEILING_DIRECTORIES` set to that folder, then any
+`[implement.verify] env` pins. The folder is a sibling of the worktree, not a child, so it sits outside the module root.
+Go's test cache re-checks files under the module root and ignores the rest, so a test that writes under `TMPDIR` does
+not invalidate its own cache entry. The git ceiling still stops repository discovery from climbing out of the folder: a
+test that treats its temp dir as a clean workspace does not find the project's repository above it. An inherited
+ceiling is kept and the temp folder is appended. Every other variable is inherited from the process that runs the
+command, so `HOME`, credentials, `GOCACHE`, and `GOFLAGS` keep working. `[implement.final.verify] env` pins extra values
+for the final gate.
 
-A sequential run has one profile on the run worktree. Each parallel lane builds its own for its own worktree, so two
-lanes never share a temp folder. The run saves each profile in `state.json`, and a resumed run keeps those saved values
-instead of rebuilding them from a different shell, so it sees the same `PATH`, temp paths, and pins. A state file saved
-before the profile existed loads unchanged and builds one on its next start.
+A sequential run has one profile on the run worktree. Each parallel lane builds its own for its own worktree
+(`<slug>-p<n>.tmp/`), so two lanes never share a temp folder. The run saves each profile in `state.json`, and a resumed
+run keeps those saved values instead of rebuilding them from a different shell, so it sees the same `PATH`, temp paths,
+and pins. A state file saved before the profile existed loads unchanged and builds one on its next start.
 
 ### Worker sessions and prompt context
 

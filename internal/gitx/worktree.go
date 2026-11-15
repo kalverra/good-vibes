@@ -147,6 +147,11 @@ func (w *Worktree) Remove(deleteBranch bool) error {
 	return nil
 }
 
+// WorktreeTemp is the run temp folder for a worktree. It is a sibling of the
+// worktree, so it is outside the module root. Go's test cache re-checks files
+// under the module root, and a folder inside it would miss every run.
+func WorktreeTemp(worktree string) string { return filepath.Clean(worktree) + ".tmp" }
+
 // RemoveWorktree forces removal of a linked worktree directory and prunes
 // stale worktree metadata. A missing directory is not an error.
 func (r *Repo) RemoveWorktree(dir string) error {

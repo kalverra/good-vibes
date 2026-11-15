@@ -14,6 +14,7 @@ import (
 	"github.com/kalverra/good-vibes/internal/cli"
 	"github.com/kalverra/good-vibes/internal/config"
 	"github.com/kalverra/good-vibes/internal/fsx"
+	"github.com/kalverra/good-vibes/internal/gitx"
 	"github.com/kalverra/good-vibes/internal/harness"
 	"github.com/kalverra/good-vibes/internal/orchestrate"
 )
@@ -24,7 +25,7 @@ review_cadence = "task"
 
 [[implement.verify.checks]]
 name = "stable"
-run = 'printf x >> .good-vibes/tmp/agent-gate-count.txt'
+run = 'printf x >> "$TMPDIR/agent-gate-count.txt"'
 paths = ["work.txt"]
 `
 
@@ -87,7 +88,7 @@ func TestVerifyPassIsReusedByNextGate(t *testing.T) {
 	require.Equal(t, orchestrate.Done, run.Status)
 
 	worktree := filepath.Join(dir, ".good-vibes", "worktrees", runSlug)
-	countPath := filepath.Join(worktree, ".good-vibes", "tmp", "agent-gate-count.txt")
+	countPath := filepath.Join(gitx.WorktreeTemp(worktree), "agent-gate-count.txt")
 	content, err := os.ReadFile(countPath) //nolint:gosec // test fixture path
 	require.NoError(t, err)
 	assert.Equal(t, 1, strings.Count(string(content), "x"), "the task gate reused the agent's pass")

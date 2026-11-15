@@ -14,6 +14,7 @@ import (
 	"github.com/kalverra/good-vibes/internal/config"
 	"github.com/kalverra/good-vibes/internal/fsx"
 	"github.com/kalverra/good-vibes/internal/gate"
+	"github.com/kalverra/good-vibes/internal/gitx"
 	"github.com/kalverra/good-vibes/internal/orchestrate"
 )
 
@@ -34,7 +35,7 @@ GV_PROFILE = "pinned"
 
 [[implement.verify.checks]]
 name = "test"
-run = 'printf ran >> .good-vibes/tmp/ran.txt'
+run = 'printf ran >> "$TMPDIR/ran.txt"'
 
 [[implement.verify.checks]]
 name = "env"
@@ -50,8 +51,8 @@ type verifyFixture struct {
 }
 
 // newVerifyFixture creates a project and a run that owns one worktree. The
-// config pins GV_PROFILE and points TMPDIR inside the worktree, so a check can
-// show which environment it ran in.
+// config pins GV_PROFILE and the profile points TMPDIR at the worktree's
+// sibling temp folder, so a check can show which environment it ran in.
 func newVerifyFixture(t *testing.T) *verifyFixture {
 	t.Helper()
 	h := newHarness(t)
@@ -112,7 +113,7 @@ GV_PROFILE = "pinned"
 
 [[implement.verify.checks]]
 name = "test"
-run = 'test -f gen/out.go && printf read >> .good-vibes/tmp/read.txt'
+run = 'test -f gen/out.go && printf read >> "$TMPDIR/read.txt"'
 
 [[implement.verify.checks]]
 name = "generate"
@@ -138,7 +139,7 @@ func TestVerifyFindsRunWorktree(t *testing.T) {
 
 	assert.Contains(t, out, "### test (passed")
 	assert.NotContains(t, out, "reused")
-	assert.FileExists(t, filepath.Join(f.worktree, ".good-vibes", "tmp", "ran.txt"))
+	assert.FileExists(t, filepath.Join(gitx.WorktreeTemp(f.worktree), "ran.txt"))
 
 	records := f.records(t)
 	require.Len(t, records, 1)
@@ -155,8 +156,8 @@ func TestVerifyUsesRunEnvironment(t *testing.T) {
 
 	assert.Contains(t, out, "### env (passed")
 	assert.Contains(t, out, "pinned")
-	assert.Contains(t, out, filepath.Join(f.worktree, ".good-vibes", "tmp"),
-		"the command sees the profile's temp folder")
+	assert.Contains(t, out, gitx.WorktreeTemp(f.worktree),
+		"the command sees the profile's sibling temp folder")
 }
 
 func TestVerifyKeepsSavedProfileAfterConfigEdit(t *testing.T) {
@@ -196,7 +197,7 @@ func TestVerifyFindsLaneWorktree(t *testing.T) {
 	out := f.h.mustRun("verify", "env")
 
 	assert.Contains(t, out, "### env (passed")
-	assert.Contains(t, out, filepath.Join(laneDir, ".good-vibes", "tmp"),
+	assert.Contains(t, out, gitx.WorktreeTemp(laneDir),
 		"the lane worktree's own temp folder wins")
 	records := f.records(t)
 	require.Len(t, records, 1)
@@ -213,7 +214,7 @@ func TestVerifyFindsRunFromSubdirectory(t *testing.T) {
 	out := f.h.mustRun("verify", "test")
 
 	assert.Contains(t, out, "### test (passed")
-	assert.FileExists(t, filepath.Join(f.worktree, ".good-vibes", "tmp", "ran.txt"),
+	assert.FileExists(t, filepath.Join(gitx.WorktreeTemp(f.worktree), "ran.txt"),
 		"the check runs at the worktree root")
 	require.Len(t, f.records(t), 1)
 }
@@ -267,7 +268,7 @@ func TestVerifyRunsSelectedChecksInConfigOrder(t *testing.T) {
 
 	require.Less(t, strings.Index(out, "### test"), strings.Index(out, "### generate"),
 		"the log follows config order, not the order the names were given")
-	assert.FileExists(t, filepath.Join(f.worktree, ".good-vibes", "tmp", "read.txt"),
+	assert.FileExists(t, filepath.Join(gitx.WorktreeTemp(f.worktree), "read.txt"),
 		"the fixing check runs before the selected reader")
 	assert.Len(t, f.records(t), 2)
 }
@@ -317,7 +318,7 @@ func TestVerifyExecUsesRunEnvironmentWithoutRecording(t *testing.T) {
 	out := f.h.mustRun("verify", "--exec", "--", `printf '%s\n' "$GV_PROFILE" "$TMPDIR"`)
 
 	assert.Contains(t, out, "pinned")
-	assert.Contains(t, out, filepath.Join(f.worktree, ".good-vibes", "tmp"))
+	assert.Contains(t, out, gitx.WorktreeTemp(f.worktree))
 	assert.Empty(t, f.records(t), "an ad-hoc command is not recorded")
 }
 

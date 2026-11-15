@@ -161,7 +161,7 @@ end-to-end test)
 
 ### Phase 1: Move the run temp folder out of the module root
 
-- [ ] Add `gitx.WorktreeTemp`, build the profile's temp variables and git ceiling from it, create it in
+- [x] Add `gitx.WorktreeTemp`, build the profile's temp variables and git ceiling from it, create it in
       `EnsureEnvProfile`, and drop `orchestrate.RunTempDir`. Update the tests and the `verify` fixtures that name the
       old path, add the end-to-end test that two gate runs over a temp-file test report `(cached)`, and update the run
       environment paragraphs in `docs/reference/config.md` and `docs/concepts/orchestrated-runs.md`.

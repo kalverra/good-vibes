@@ -7,34 +7,30 @@ import (
 	"strings"
 
 	"github.com/kalverra/good-vibes/internal/fsx"
+	"github.com/kalverra/good-vibes/internal/gitx"
 )
-
-// RunTempDir is where a run points its temp variables, relative to a worktree.
-// It sits inside the tree so a harness sandbox that lets an agent edit code
-// also lets it write temp files, and .good-vibes/ is ignored by git, so the
-// folder never reaches a checkpoint.
-const RunTempDir = ".good-vibes/tmp"
 
 // tempEnvNames are the variables that move tool cache keys. Pinning them to one
 // folder lets a worker's command and the gate share a cache entry.
 var tempEnvNames = []string{"TMPDIR", "TMP", "TEMP", "GOTMPDIR"}
 
 // gitCeilingEnv stops git repository discovery from climbing out of the run
-// temp folder. The folder sits inside the worktree, so without a ceiling a tool
-// that treats its temp dir as a clean workspace would find the worktree's
+// temp folder. The folder is a sibling of the worktree, so without a ceiling a
+// tool that treats its temp dir as a clean workspace would find the project's
 // repository above it.
 const gitCeilingEnv = "GIT_CEILING_DIRECTORIES"
 
 // BuildEnvProfile builds the part of a worktree's environment the run pins: the
-// binary's PATH, the temp variables pointed inside the worktree, the git ceiling
-// that stops discovery there, then the gate's configured pins. Every other
-// variable is inherited from the process that runs the command.
+// binary's PATH, the temp variables pointed at the worktree's sibling temp
+// folder, the git ceiling that stops discovery there, then the gate's configured
+// pins. Every other variable is inherited from the process that runs the
+// command.
 func BuildEnvProfile(worktree string, pinned map[string]string) []string {
 	profile := make([]string, 0, len(tempEnvNames)+2)
 	if path, ok := os.LookupEnv("PATH"); ok {
 		profile = append(profile, "PATH="+path)
 	}
-	temp := filepath.Join(worktree, RunTempDir)
+	temp := gitx.WorktreeTemp(worktree)
 	for _, name := range tempEnvNames {
 		profile = append(profile, name+"="+temp)
 	}
@@ -103,23 +99,23 @@ func applyEnv(base, overrides []string) []string {
 }
 
 // EnsureEnvProfile returns the saved profile, building one from pinned when the
-// run has none, and creates the run temp folder inside worktree. The lane and
-// the CLI both use it, so the folder and the profile never disagree. A saved
-// profile wins so a resume and an agent-run command use the same values even
-// when the process that starts them differs.
+// run has none, and creates the worktree's sibling temp folder. The lane and the
+// CLI both use it, so the folder and the profile never disagree. A saved profile
+// wins so a resume and an agent-run command use the same values even when the
+// process that starts them differs.
 func EnsureEnvProfile(worktree string, saved []string, pinned map[string]string) ([]string, error) {
 	profile := saved
 	if len(profile) == 0 {
 		profile = BuildEnvProfile(worktree, pinned)
 	}
-	if err := fsx.MkdirAll(filepath.Join(worktree, RunTempDir)); err != nil {
+	if err := fsx.MkdirAll(gitx.WorktreeTemp(worktree)); err != nil {
 		return nil, err
 	}
 	return profile, nil
 }
 
 // ensureEnv builds and saves this lane's env profile when it has none, and
-// creates the temp folder inside its worktree.
+// creates the lane worktree's sibling temp folder.
 func (l *lane) ensureEnv() error {
 	if l.worktree == nil || l.store == nil {
 		return nil

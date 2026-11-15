@@ -366,11 +366,12 @@ pass is stored only when its covered inputs did not move while it ran. A failure
 unchanged tree. The final gate passes no store and always runs fresh.
 
 `env` pins extra variables for every check command, on top of the run's env profile. The profile keeps the binary's
-`PATH`, points `TMPDIR`, `TMP`, `TEMP`, and `GOTMPDIR` at `.good-vibes/tmp/` inside the worktree, and sets
-`GIT_CEILING_DIRECTORIES` to that folder so git discovery stops there, then this table overrides any of them. Use it for
-a tool setting the gate needs, such as `GOFLAGS = "-mod=mod"`; the rest of the environment is inherited from the process
-that runs the command. A key cannot be empty or contain `=`. The run saves the profile in `state.json`, and a resume
-keeps it. `final.verify.env` works the same way for the final gate. See
+`PATH`, points `TMPDIR`, `TMP`, `TEMP`, and `GOTMPDIR` at a temp folder beside the worktree (`<worktree>.tmp/`), and
+sets `GIT_CEILING_DIRECTORIES` to that folder so git discovery stops there, then this table overrides any of them. The
+folder is a sibling of the worktree, so it sits outside the module root, where Go's test cache does not re-check the
+files a test wrote. Use it for a tool setting the gate needs, such as `GOFLAGS = "-mod=mod"`; the rest of the
+environment is inherited from the process that runs the command. A key cannot be empty or contain `=`. The run saves
+the profile in `state.json`, and a resume keeps it. `final.verify.env` works the same way for the final gate. See
 [the run environment](../concepts/orchestrated-runs.md#the-run-environment).
 
 The gate writes one log per run, `verify-<step>.log` in `.good-vibes/runs/<id>/`, with every check's status, output,

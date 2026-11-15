@@ -12,6 +12,7 @@ import (
 
 	"github.com/kalverra/good-vibes/internal/config"
 	"github.com/kalverra/good-vibes/internal/fsx"
+	"github.com/kalverra/good-vibes/internal/gitx"
 	"github.com/kalverra/good-vibes/internal/harness"
 	"github.com/kalverra/good-vibes/internal/orchestrate"
 )
@@ -103,12 +104,12 @@ func TestRunCommandsSeeEnvProfile(t *testing.T) {
 		Checks: []config.CheckConfig{
 			{
 				Name: "env-fix",
-				Run:  command + " > .good-vibes/tmp/fix-env.txt",
+				Run:  command + ` > "$TMPDIR/fix-env.txt"`,
 				Fix:  true,
 			},
 			{
 				Name: "env",
-				Run:  command + " > .good-vibes/tmp/check-env.txt",
+				Run:  command + ` > "$TMPDIR/check-env.txt"`,
 			},
 		},
 	}
@@ -117,7 +118,7 @@ func TestRunCommandsSeeEnvProfile(t *testing.T) {
 		Env:      map[string]string{"GV_FINAL": "final"},
 		Checks: []config.CheckConfig{{
 			Name: "final-env",
-			Run:  `printf '%s' "$GV_FINAL" > .good-vibes/tmp/final-env.txt`,
+			Run:  `printf '%s' "$GV_FINAL" > "$TMPDIR/final-env.txt"`,
 		}},
 	}
 	fake := &fakeHarness{}
@@ -125,7 +126,8 @@ func TestRunCommandsSeeEnvProfile(t *testing.T) {
 	run, output, err := startRun(t, dir, cfg, fake, false)
 	require.NoError(t, err, output)
 	worktree := filepath.Join(dir, ".good-vibes", "worktrees", runSlug)
-	temp := filepath.Join(worktree, ".good-vibes", "tmp")
+	temp := gitx.WorktreeTemp(worktree)
+	assert.Equal(t, filepath.Dir(worktree), filepath.Dir(temp), "the temp folder is a sibling of the worktree")
 
 	for _, name := range []string{"fix-env.txt", "check-env.txt"} {
 		content, err := os.ReadFile(filepath.Join(temp, name)) //nolint:gosec // test fixture path
@@ -133,7 +135,7 @@ func TestRunCommandsSeeEnvProfile(t *testing.T) {
 		lines := strings.Split(strings.TrimRight(string(content), "\n"), "\n")
 		require.Len(t, lines, 6, name)
 		assert.Equal(t, []string{temp, temp, temp, temp}, lines[:4],
-			"%s: every temp variable points inside the worktree", name)
+			"%s: every temp variable points at the worktree's sibling folder", name)
 		assert.Equal(t, os.Getenv("PATH"), lines[4], "%s: PATH comes from the binary", name)
 		assert.Equal(t, "pinned", lines[5], "%s: [implement.verify] env wins", name)
 	}
@@ -152,8 +154,8 @@ func TestRunCommandsSeeEnvProfile(t *testing.T) {
 	saved, err := orchestrate.NewStore(dir).Load(run.ID)
 	require.NoError(t, err)
 	assert.Equal(t, run.EnvProfile, saved.EnvProfile, "the profile is saved in run state")
-	assert.NotContains(t, gitOutput(t, worktree, "status", "--porcelain"), ".good-vibes/tmp",
-		"the temp folder is ignored, so it never reaches a checkpoint")
+	assert.NoDirExists(t, filepath.Join(worktree, ".good-vibes", "tmp"),
+		"the temp folder stays out of the module root")
 }
 
 func TestRunRecordsTaskCheckRows(t *testing.T) {
@@ -273,7 +275,7 @@ Limits can be too tight.
 	dir, cfg := newRunProjectWithDesign(t, design)
 	cfg.Implement.Verify = config.VerifyConfig{MaxFails: 5, Checks: []config.CheckConfig{{
 		Name:  "stable",
-		Run:   `sleep 0.02; printf x >> .good-vibes/tmp/reuse-count.txt`,
+		Run:   `sleep 0.02; printf x >> "$TMPDIR/reuse-count.txt"`,
 		Paths: []string{"work.txt"},
 	}}}
 	fake := &fakeHarness{
@@ -297,7 +299,7 @@ Limits can be too tight.
 	assert.Positive(t, run.Checks[0].DurationMS, "a reused row keeps the original time")
 
 	worktree := filepath.Join(dir, ".good-vibes", "worktrees", runSlug)
-	runsPath := filepath.Join(worktree, ".good-vibes", "tmp", "reuse-count.txt")
+	runsPath := filepath.Join(gitx.WorktreeTemp(worktree), "reuse-count.txt")
 	content, err := os.ReadFile(runsPath) //nolint:gosec // test fixture path
 	require.NoError(t, err)
 	assert.Equal(t, 1, strings.Count(string(content), "x"), "the reused check did not run again")
@@ -502,7 +504,7 @@ Limits can be too tight.
 	dir, cfg := newRunProjectWithDesign(t, design)
 	cfg.Implement.Verify = config.VerifyConfig{MaxFails: 5, Checks: []config.CheckConfig{{
 		Name:  "stable",
-		Run:   `sleep 0.02; printf x >> .good-vibes/tmp/reuse-count.txt`,
+		Run:   `sleep 0.02; printf x >> "$TMPDIR/reuse-count.txt"`,
 		Paths: []string{"work.txt"},
 	}}}
 	fake := &fakeHarness{
@@ -536,7 +538,7 @@ Limits can be too tight.
 	assert.Positive(t, run.Checks[0].DurationMS, "a reused row keeps the original time")
 
 	worktree := filepath.Join(dir, ".good-vibes", "worktrees", runSlug)
-	runsPath := filepath.Join(worktree, ".good-vibes", "tmp", "reuse-count.txt")
+	runsPath := filepath.Join(gitx.WorktreeTemp(worktree), "reuse-count.txt")
 	content, err := os.ReadFile(runsPath) //nolint:gosec // test fixture path
 	require.NoError(t, err)
 	assert.Equal(t, 1, strings.Count(string(content), "x"), "the reused check did not run again")
@@ -568,7 +570,7 @@ func TestFinalGateRunsFreshDespiteRecordedPass(t *testing.T) {
 	// The check keys on work.txt, which the fake worker writes once and never
 	// changes again. The first task gate records a pass; the final gate sees
 	// the same inputs, so only its missing store keeps it from reusing one.
-	command := `printf x >> .good-vibes/tmp/final-runs.txt`
+	command := `printf x >> "$TMPDIR/final-runs.txt"`
 	verify := config.VerifyConfig{MaxFails: 5, Checks: []config.CheckConfig{{
 		Name:  "stable",
 		Run:   command,
@@ -588,7 +590,7 @@ func TestFinalGateRunsFreshDespiteRecordedPass(t *testing.T) {
 	require.Equal(t, orchestrate.Done, run.Status)
 
 	worktree := filepath.Join(dir, ".good-vibes", "worktrees", runSlug)
-	runsPath := filepath.Join(worktree, ".good-vibes", "tmp", "final-runs.txt")
+	runsPath := filepath.Join(gitx.WorktreeTemp(worktree), "final-runs.txt")
 	content, err := os.ReadFile(runsPath) //nolint:gosec // test fixture path
 	require.NoError(t, err)
 	assert.Equal(t, 2, strings.Count(string(content), "x"),

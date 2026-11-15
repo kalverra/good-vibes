@@ -7,6 +7,8 @@ import (
 
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
+
+	"github.com/kalverra/good-vibes/internal/gitx"
 )
 
 // lookupEnv returns the last value for a name, the way a child process sees a
@@ -33,8 +35,10 @@ func TestBuildEnvProfileIsPerWorktree(t *testing.T) {
 	firstProfile := BuildEnvProfile(first, pins)
 	secondProfile := BuildEnvProfile(second, pins)
 
-	firstTemp := filepath.Join(first, RunTempDir)
-	secondTemp := filepath.Join(second, RunTempDir)
+	firstTemp := gitx.WorktreeTemp(first)
+	secondTemp := gitx.WorktreeTemp(second)
+	assert.Equal(t, filepath.Dir(first), filepath.Dir(firstTemp),
+		"the temp folder is the worktree's sibling, outside the module root")
 	for _, name := range tempEnvNames {
 		value, ok := lookupEnv(firstProfile, name)
 		require.True(t, ok, name)
@@ -68,7 +72,7 @@ func TestBuildEnvProfileKeepsAnInheritedGitCeiling(t *testing.T) {
 	ceiling, ok := lookupEnv(profile, gitCeilingEnv)
 	require.True(t, ok)
 	assert.Equal(t,
-		existing+string(filepath.ListSeparator)+filepath.Join(worktree, RunTempDir),
+		existing+string(filepath.ListSeparator)+gitx.WorktreeTemp(worktree),
 		ceiling,
 		"the harness ceiling survives and duplicates are dropped")
 }
@@ -81,7 +85,9 @@ func TestEnsureEnvProfileKeepsSavedAndCreatesTemp(t *testing.T) {
 	profile, err := EnsureEnvProfile(worktree, saved, map[string]string{"GV_PINNED": "yes"})
 	require.NoError(t, err)
 	assert.Equal(t, saved, profile, "a saved profile wins over a rebuild")
-	assert.DirExists(t, filepath.Join(worktree, RunTempDir), "the helper creates the temp folder")
+	assert.DirExists(t, gitx.WorktreeTemp(worktree), "the helper creates the sibling temp folder")
+	assert.NoDirExists(t, filepath.Join(worktree, ".good-vibes", "tmp"),
+		"the temp folder is not inside the worktree")
 
 	built, err := EnsureEnvProfile(worktree, nil, map[string]string{"GV_PINNED": "yes"})
 	require.NoError(t, err)
