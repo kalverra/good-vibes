@@ -24,6 +24,9 @@ type Record struct {
 	FinishedAt string `json:"finished_at,omitempty"`
 	// Output is the tail of the passing run's output.
 	Output string `json:"output,omitempty"`
+	// Changed are the sorted paths a fixing check's original run wrote or
+	// deleted. An ordinary check leaves it empty.
+	Changed []string `json:"changed,omitempty"`
 }
 
 // Store keeps passing check results so a gate on an unchanged tree can reuse

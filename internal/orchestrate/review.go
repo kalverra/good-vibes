@@ -251,8 +251,8 @@ func writeVerdictFeedback(b *strings.Builder, verdict Verdict) {
 	b.WriteString("\nFix every issue above across the change. Keep the good patterns the reviewer named.\n")
 }
 
-// writeFeedbackExtras adds the one-line notes for skipped checks and files the
-// fix step changed.
+// writeFeedbackExtras adds the one-line notes for skipped checks and the paths
+// each fixing check's original run changed.
 func writeFeedbackExtras(b *strings.Builder, verification gate.Result) {
 	if skipped := verification.Skipped(); len(skipped) > 0 {
 		names := make([]string, 0, len(skipped))
@@ -261,8 +261,10 @@ func writeFeedbackExtras(b *strings.Builder, verification gate.Result) {
 		}
 		fmt.Fprintf(b, "\nSkipped: %s\n", strings.Join(names, ", "))
 	}
-	if len(verification.Fixed) > 0 {
-		fmt.Fprintf(b, "\nFix changed: %s\n", strings.Join(verification.Fixed, ", "))
+	for _, check := range verification.Checks {
+		if len(check.Changed) > 0 {
+			fmt.Fprintf(b, "\n%s changed: %s\n", check.Name, strings.Join(check.Changed, ", "))
+		}
 	}
 }
 

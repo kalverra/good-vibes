@@ -2,6 +2,7 @@ package gate_test
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
 	"fmt"
 	"os"
@@ -1013,4 +1014,98 @@ func TestRunMovedHoldsOnlyReaderWrites(t *testing.T) {
 	require.True(t, result.Passed())
 	assert.Equal(t, []string{"read.txt"}, result.Moved,
 		"a fixing check's writes are not what the moved-file warning reports")
+}
+
+func TestRunFixingCheckReportsItsChangedFiles(t *testing.T) {
+	t.Parallel()
+	dir := newRepo(t)
+
+	result := gate.Run(context.Background(), gate.Options{
+		Dir: dir,
+		Config: config.VerifyConfig{
+			Checks: []config.CheckConfig{
+				{Name: "fmt", Run: "printf 'formatted\\n' > fmt.out", Fix: true},
+				check("test", "true"),
+			},
+		},
+	})
+
+	require.True(t, result.Passed(), result.Log())
+	assert.Equal(t, []string{"fmt.out"}, result.Checks[0].Changed)
+	assert.Empty(t, result.Checks[1].Changed, "a reading check reports no writes")
+	assert.Empty(t, result.Moved, "a marked write is not the moved-file warning")
+	assert.Contains(t, result.Log(), "Changed: fmt.out")
+	assert.Contains(t, result.Summary(), "fmt changed: fmt.out")
+	assert.NotContains(t, result.Summary(), "checks changed: fmt.out",
+		"a fixing check's writes do not ride the moved-file summary")
+}
+
+func TestRunAttributesEachFixersWriteToTheSameDirtyFile(t *testing.T) {
+	t.Parallel()
+	dir := newRepo(t)
+	require.NoError(t, os.WriteFile(filepath.Join(dir, "shared.txt"), []byte("base\n"), 0o600))
+
+	result := gate.Run(context.Background(), gate.Options{
+		Dir: dir,
+		Config: config.VerifyConfig{Checks: []config.CheckConfig{
+			{Name: "first", Run: "printf 'first\\n' >> shared.txt", Fix: true},
+			{Name: "second", Run: "printf 'second\\n' >> shared.txt", Fix: true},
+		}},
+	})
+
+	require.True(t, result.Passed(), result.Log())
+	assert.Equal(t, []string{"shared.txt"}, result.Checks[0].Changed)
+	assert.Equal(t, []string{"shared.txt"}, result.Checks[1].Changed,
+		"each fixer owns the diff its own command made, even to an already-dirty file")
+	assert.Empty(t, result.Moved)
+}
+
+func TestRunReusedFixingCheckKeepsItsChangedFiles(t *testing.T) {
+	t.Parallel()
+	dir := newRepo(t)
+	store, storeDir := newCheckStore(t)
+	calls := 0
+	opts := gate.Options{
+		Dir: dir,
+		Config: config.VerifyConfig{Checks: []config.CheckConfig{{
+			Name:  "generate",
+			Run:   "generate gen.txt",
+			Fix:   true,
+			Paths: []string{"README.md"},
+		}}},
+		Store: store,
+		Exec: func(_ context.Context, _ string, _ []string, _ string) (string, error) {
+			calls++
+			return "", os.WriteFile(filepath.Join(dir, "gen.txt"), []byte("generated\n"), 0o600)
+		},
+	}
+
+	first := gate.Run(context.Background(), opts)
+	require.True(t, first.Passed(), first.Log())
+	assert.Equal(t, []string{"gen.txt"}, first.Checks[0].Changed)
+	assert.Equal(t, 1, calls)
+
+	// The fixed paths file stays put, so this pass is recordable even though
+	// the command writes gen.txt outside its paths. That lets the record carry
+	// the paths a later gate must report for the original run.
+	records := storedRecords(t, storeDir)
+	require.Len(t, records, 1)
+	//nolint:gosec // record path comes from the test store
+	content, err := os.ReadFile(filepath.Join(storeDir, records[0]))
+	require.NoError(t, err)
+	var record gate.Record
+	require.NoError(t, json.Unmarshal(content, &record))
+	assert.Equal(t, []string{"gen.txt"}, record.Changed)
+
+	opts.Store = gate.NewFileStore(storeDir)
+	second := gate.Run(context.Background(), opts)
+	require.True(t, second.Passed(), second.Log())
+	require.NotNil(t, second.Checks[0].Reused)
+	assert.Equal(t, []string{"gen.txt"}, second.Checks[0].Changed,
+		"a reused fixing check restores the original run's paths")
+	assert.Equal(t, 1, calls, "a reused fixing check does not write again")
+	assert.Empty(t, second.Moved)
+	assert.Contains(t, second.Log(), "reused")
+	assert.Contains(t, second.Log(), "Changed: gen.txt")
+	assert.Contains(t, second.Summary(), "generate reused, changed: gen.txt")
 }

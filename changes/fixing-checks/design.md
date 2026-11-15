@@ -246,7 +246,7 @@ migration while preserving existing progress and final-gate behavior.)
 
 - [x] Add `fix = true` to named checks and make the gate run fixing checks serially in config order before readers, including
   evolving path applicability, cancellation, stable result/progress indexes, and tests for ordering and fixer-produced paths.
-- [ ] Attribute each live fixing check's snapshot diff to its result and stored record; render named paths in the verify log,
+- [x] Attribute each live fixing check's snapshot diff to its result and stored record; render named paths in the verify log,
   worker feedback, and reviewer summary, retain the warning only for unmarked writers, and test live and reused reporting.
 - [ ] Record successful fixing checks under their post-run covered-input digest, preserve the reader pre/post equality rule,
   make CLI selection config-ordered, and cover worker-to-task-gate reuse, staleness, failed-fixer retry, and fresh final gates.

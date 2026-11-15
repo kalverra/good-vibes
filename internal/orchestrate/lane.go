@@ -1762,8 +1762,10 @@ func (l *lane) verifyCommands(
 		l.cur().Verify = "failed: " + strings.Join(verification.FailedNames(), ", ")
 	}
 	if len(verification.Moved) > 0 {
-		l.r.report("warning: verify checks changed files (move them to fix): %s",
-			strings.Join(verification.Moved, ", "))
+		l.r.report(
+			"warning: verify checks changed files (set fix = true for a check that may write): %s",
+			strings.Join(verification.Moved, ", "),
+		)
 	}
 	if err := fsx.WriteFile(
 		filepath.Join(l.r.runs.Dir(l.runID()), logName),

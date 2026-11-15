@@ -174,8 +174,13 @@ func TestMergeFeedback(t *testing.T) {
 	text := mergeFeedback(
 		"task 1",
 		gate.Result{
-			Fixed: []string{"internal/x.go"},
 			Checks: []gate.CheckResult{
+				{
+					Name:    "lint",
+					Command: "golangci-lint run ./... --fix",
+					Status:  gate.Passed,
+					Changed: []string{"internal/x.go"},
+				},
 				{
 					Name:    "test",
 					Command: "go test",
@@ -202,7 +207,8 @@ func TestMergeFeedback(t *testing.T) {
 	assert.Contains(t, text, "### test failed: `go test`")
 	assert.Contains(t, text, "go test failed")
 	assert.Contains(t, text, "Skipped: docs (no matching files)")
-	assert.Contains(t, text, "Fix changed: internal/x.go")
+	assert.Contains(t, text, "lint changed: internal/x.go")
+	assert.NotContains(t, text, "Fix changed")
 	assert.NotContains(t, text, "This is the same failure")
 	assert.Contains(t, text, "Reviewer 1: claude:top")
 	assert.Contains(t, text, "**Intent:** Adds the table.")

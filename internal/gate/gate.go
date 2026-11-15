@@ -102,6 +102,10 @@ type CheckResult struct {
 	Status   Status
 	Output   string
 	Duration time.Duration
+	// Changed are the sorted paths this fixing check wrote or deleted during
+	// its original run. A reused result restores them from its record, so the
+	// paths always describe the run that earned the pass, not this gate.
+	Changed []string
 	// Reused holds the stored pass when the result came from the store instead
 	// of a live run. The status stays Passed.
 	Reused *Record
@@ -221,16 +225,10 @@ func runFixingChecks(
 			reportProgress(opts.Progress, i, results[i])
 			continue
 		}
-		before, beforeErr := worktreeSnapshot(ctx, opts.Dir)
 		runCheck(commands, opts, i, results, opts.Progress)
-		if beforeErr != nil || *changed == nil {
-			continue
+		if *changed != nil {
+			*changed = append(*changed, results[i].Changed...)
 		}
-		after, err := worktreeSnapshot(ctx, opts.Dir)
-		if err != nil {
-			continue
-		}
-		*changed = append(*changed, changedPaths(before, after)...)
 	}
 }
 
@@ -270,6 +268,7 @@ func runCheck(
 					Status:   Passed,
 					Output:   record.Output,
 					Duration: time.Duration(record.DurationMS) * time.Millisecond,
+					Changed:  copyPaths(record.Changed),
 					Reused:   &record,
 				}
 				results[index] = result
@@ -277,6 +276,14 @@ func runCheck(
 				return
 			}
 		}
+	}
+
+	// A fixing check's writes belong to that one command, so its snapshot is
+	// taken immediately before and after it rather than shared with another
+	// fixer. Failure to snapshot only costs the attribution, never the run.
+	var before map[string]string
+	if check.Fix {
+		before, _ = worktreeSnapshot(commands.ctx, commands.dir)
 	}
 
 	started := time.Now()
@@ -292,6 +299,11 @@ func runCheck(
 		Command:  check.Run,
 		Quick:    check.Quick,
 		Duration: time.Since(started),
+	}
+	if check.Fix && before != nil {
+		if after, err := worktreeSnapshot(commands.ctx, commands.dir); err == nil {
+			result.Changed = changedPaths(before, after)
+		}
 	}
 	if err != nil {
 		result.Status = Failed
@@ -312,8 +324,10 @@ func runCheck(
 }
 
 // recordPass stores one passing check when the key stayed put for the whole
-// run. A check that raced an edit, or wrote files itself, changes the digest
-// and is never stored. A failure is never stored either.
+// run. A check that raced an edit, or wrote one of its covered inputs, changes
+// the digest and is never stored. A failure is never stored either. A fixing
+// check's changed paths go with its pass so a reused result can report the
+// writes the original run made.
 func recordPass(
 	commands commandRunner,
 	opts Options,
@@ -342,6 +356,7 @@ func recordPass(
 		Source:     source,
 		FinishedAt: time.Now().UTC().Format(time.RFC3339),
 		Output:     recordTail(result.Output),
+		Changed:    copyPaths(result.Changed),
 	}
 	_ = opts.Store.Record(key, record)
 }
@@ -571,6 +586,9 @@ func (r Result) Log() string {
 			b.WriteString(strings.TrimRight(check.Output, "\n"))
 			b.WriteString("\n")
 		}
+		if len(check.Changed) > 0 {
+			fmt.Fprintf(&b, "Changed: %s\n", strings.Join(check.Changed, ", "))
+		}
 	}
 	if len(r.Moved) > 0 {
 		b.WriteString("\n## Files changed by checks\n\n")
@@ -598,11 +616,7 @@ func (r Result) Summary() string {
 			if check.Status == Skipped {
 				continue
 			}
-			if check.Reused != nil {
-				parts = append(parts, check.Name+" reused")
-				continue
-			}
-			parts = append(parts, fmt.Sprintf("%s %s", check.Name, formatDuration(check.Duration)))
+			parts = append(parts, checkSummary(check))
 		}
 		if len(parts) == 0 {
 			b.WriteString("no checks ran")
@@ -624,6 +638,26 @@ func (r Result) Summary() string {
 		fmt.Fprintf(&b, "; checks changed: %s", strings.Join(r.Moved, ", "))
 	}
 	return b.String()
+}
+
+// checkSummary words one check for the one-line review summary. A fixing
+// check that reported writes names them instead of its duration, so a reviewer
+// sees what the pass produced.
+func checkSummary(check CheckResult) string {
+	name := check.Name
+	if check.Reused != nil {
+		name += " reused"
+	}
+	if len(check.Changed) > 0 {
+		if check.Reused != nil {
+			return name + ", changed: " + strings.Join(check.Changed, ", ")
+		}
+		return name + " changed: " + strings.Join(check.Changed, ", ")
+	}
+	if check.Reused != nil {
+		return name
+	}
+	return fmt.Sprintf("%s %s", name, formatDuration(check.Duration))
 }
 
 // Feedback is the failing checks' output, tail-trimmed, for the worker.
