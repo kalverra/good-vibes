@@ -615,6 +615,7 @@ name = "lint"
 run = "golangci-lint run ./..."
 quick = "golangci-lint run ./internal/tui/..."
 paths = ["**/*.go", "go.mod"]
+fix = true
 
 [implement.profiles.careful.final.verify]
 max_fails = 2
@@ -640,7 +641,11 @@ run = "go test ./..."
 		Run:   "golangci-lint run ./...",
 		Quick: "golangci-lint run ./internal/tui/...",
 		Paths: []string{"**/*.go", "go.mod"},
+		Fix:   true,
 	}, plain.Config.Implement.Verify.Checks[0])
+	clone := plain.Config.Implement.Verify.Clone()
+	assert.True(t, clone.Checks[0].Fix, "a clone keeps the fixing flag")
+	assert.Equal(t, plain.Config.Implement.Verify.Checks, clone.Checks)
 
 	profile, err := config.Load(config.Options{
 		Dir:            dir,

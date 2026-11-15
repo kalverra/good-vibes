@@ -1,6 +1,7 @@
 // Package gate runs one verify gate: deterministic fixes first, then every
-// configured check. It owns the command execution, the changed-file guard, and
-// the text the log, worker feedback, and reviewers read.
+// fixing check in config order, then the reading checks. It owns the command
+// execution, the changed-file guard, and the text the log, worker feedback, and
+// reviewers read.
 package gate
 
 import (
@@ -45,12 +46,16 @@ type Options struct {
 	// Config is the gate to run.
 	Config config.VerifyConfig
 	// Changed holds repo-relative paths changed since the loop's review base.
-	// Nil means no filtering, so every check runs.
+	// Paths a fixing check writes join this list as it runs, so a later check
+	// applies to the tree the fixing checks produced. Nil means no filtering,
+	// so every check runs.
 	Changed []string
 	// Progress observes each check as it starts and ends. A skipped check is
-	// reported once before any check runs, and a check the gate cancels before
-	// it starts is reported with its final result. It is safe for concurrent
-	// calls, so a parallel gate may report several checks at once.
+	// reported once, when the gate reaches its place in the order: every
+	// fixing check in config order, then the reading checks after the last
+	// fixing check finishes. A check the gate cancels before it starts is
+	// reported with its final result. It is safe for concurrent calls, so a
+	// parallel gate may report several checks at once.
 	Progress func(index int, check CheckResult)
 	// Env is the full environment every fix and check command runs with. A
 	// nil environment inherits the binary's.
@@ -83,8 +88,9 @@ type Result struct {
 	FixLog string
 	// Checks holds one result per configured check, including skipped ones.
 	Checks []CheckResult
-	// Moved are the paths the checks changed. A check that writes files is a
-	// config mistake, but it does not fail the gate.
+	// Moved are the paths the reading checks changed after the fixing checks
+	// finished. A reading check that writes files is a config mistake, but it
+	// does not fail the gate.
 	Moved []string
 }
 
@@ -101,8 +107,9 @@ type CheckResult struct {
 	Reused *Record
 }
 
-// Run executes the fix commands, then every check that applies. A failing fix
-// command does not fail the gate; a failing check does not stop the others.
+// Run executes the fix commands, then every fixing check in config order, then
+// every reading check that applies. A failing fix command does not fail the
+// gate; a failing check does not stop the others.
 func Run(ctx context.Context, opts Options) Result {
 	result := Result{}
 	commands := commandRunner{ctx: ctx, dir: opts.Dir, env: opts.Env, exec: opts.Exec}
@@ -120,31 +127,55 @@ func Run(ctx context.Context, opts Options) Result {
 	}
 
 	result.Checks = make([]CheckResult, len(opts.Config.Checks))
-	run := make([]int, 0, len(opts.Config.Checks))
 	for i, check := range opts.Config.Checks {
 		result.Checks[i] = CheckResult{
 			Name:    check.Name,
 			Command: check.Run,
 			Quick:   check.Quick,
 		}
-		if skipCheck(check, opts.Changed) {
+	}
+
+	// changed grows as fixing checks report the paths they write. A later
+	// check then applies to the tree the earlier ones produced, not just the
+	// diff the gate started with. Nil still means no filtering.
+	changed := copyPaths(opts.Changed)
+	runFixingChecks(ctx, commands, opts, result.Checks, &changed)
+
+	// Reading checks are measured from the tree the fixing checks left, so
+	// their writes are the only ones the moved-file warning reports.
+	readerBase := afterFix
+	readerBaseErr := afterFixErr
+	if readerBaseErr == nil {
+		if snapshot, err := worktreeSnapshot(ctx, opts.Dir); err == nil {
+			readerBase = snapshot
+		} else {
+			readerBaseErr = err
+		}
+	}
+
+	readers := make([]int, 0, len(opts.Config.Checks))
+	for i, check := range opts.Config.Checks {
+		if check.Fix {
+			continue
+		}
+		if skipCheck(check, changed) {
 			result.Checks[i].Status = Skipped
 			reportProgress(opts.Progress, i, result.Checks[i])
 			continue
 		}
-		run = append(run, i)
+		readers = append(readers, i)
 	}
 
 	if opts.Config.Parallel {
 		var wg sync.WaitGroup
-		for _, index := range run {
+		for _, index := range readers {
 			wg.Go(func() {
 				runCheck(commands, opts, index, result.Checks, opts.Progress)
 			})
 		}
 		wg.Wait()
 	} else {
-		for _, index := range run {
+		for _, index := range readers {
 			if ctx.Err() != nil {
 				result.Checks[index].Status = Failed
 				result.Checks[index].Output = "canceled"
@@ -155,12 +186,63 @@ func Run(ctx context.Context, opts Options) Result {
 		}
 	}
 
-	if afterFixErr == nil {
+	if readerBaseErr == nil {
 		if final, err := worktreeSnapshot(ctx, opts.Dir); err == nil {
-			result.Moved = changedPaths(afterFix, final)
+			result.Moved = changedPaths(readerBase, final)
 		}
 	}
 	return result
+}
+
+// runFixingChecks runs the checks marked fix = true one at a time in config
+// order, before any reading check starts. Each check's writes join changed so a
+// later fixing check or reader sees the tree it produced. A skipped check
+// writes nothing; a canceled context marks every check that cannot start as
+// failed, the same way the serial reader loop does.
+func runFixingChecks(
+	ctx context.Context,
+	commands commandRunner,
+	opts Options,
+	results []CheckResult,
+	changed *[]string,
+) {
+	for i, check := range opts.Config.Checks {
+		if !check.Fix {
+			continue
+		}
+		if skipCheck(check, *changed) {
+			results[i].Status = Skipped
+			reportProgress(opts.Progress, i, results[i])
+			continue
+		}
+		if ctx.Err() != nil {
+			results[i].Status = Failed
+			results[i].Output = "canceled"
+			reportProgress(opts.Progress, i, results[i])
+			continue
+		}
+		before, beforeErr := worktreeSnapshot(ctx, opts.Dir)
+		runCheck(commands, opts, i, results, opts.Progress)
+		if beforeErr != nil || *changed == nil {
+			continue
+		}
+		after, err := worktreeSnapshot(ctx, opts.Dir)
+		if err != nil {
+			continue
+		}
+		*changed = append(*changed, changedPaths(before, after)...)
+	}
+}
+
+// copyPaths copies a changed-path list, keeping nil distinct from empty. Nil
+// means the gate does not filter checks by path.
+func copyPaths(paths []string) []string {
+	if paths == nil {
+		return nil
+	}
+	copied := make([]string, len(paths))
+	copy(copied, paths)
+	return copied
 }
 
 // runCheck runs one configured check into results[index]. A pass in the store

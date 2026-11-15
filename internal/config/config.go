@@ -186,7 +186,8 @@ type ProfileConfig struct {
 	Final           FinalConfig  `toml:"final"`
 }
 
-// VerifyConfig is one gate: deterministic fixes first, then the checks.
+// VerifyConfig is one gate: deterministic fixes first, then every fixing check
+// in config order, then the reading checks.
 type VerifyConfig struct {
 	// Fix holds commands that change files before the checks run. Their exit
 	// status is logged, not gated; the checks report what remains.
@@ -214,7 +215,11 @@ type CheckConfig struct {
 	Quick string `json:"quick,omitempty" toml:"quick"`
 	// Paths are doublestar patterns the check depends on. When no changed
 	// path matches, the gate skips the check. Empty means it always runs.
+	// A fixing check's patterns must also cover every file it may write.
 	Paths []string `json:"paths,omitempty" toml:"paths"`
+	// Fix marks a check whose command may rewrite files. The gate runs every
+	// fixing check before the reading checks, one at a time in config order.
+	Fix bool `json:"fix,omitempty" toml:"fix"`
 }
 
 // UnmarshalJSON accepts the legacy JSON shape as well as the table. Runs from
@@ -273,6 +278,7 @@ func (v VerifyConfig) Clone() VerifyConfig {
 			Run:   check.Run,
 			Quick: check.Quick,
 			Paths: append([]string(nil), check.Paths...),
+			Fix:   check.Fix,
 		})
 	}
 	return clone

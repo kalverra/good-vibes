@@ -763,3 +763,254 @@ func TestRunFixSkipRecordsThePostFixTree(t *testing.T) {
 	assert.Contains(t, second.FixLog, "fix skipped: no files changed since the last fix",
 		"the fix records the tree its own commands produced")
 }
+
+func TestRunRunsFixingChecksSeriallyBeforeReaders(t *testing.T) {
+	t.Parallel()
+	for _, parallel := range []bool{false, true} {
+		t.Run(fmt.Sprintf("parallel=%v", parallel), func(t *testing.T) {
+			t.Parallel()
+			dir := newRepo(t)
+			var mu sync.Mutex
+			var order []string
+
+			result := gate.Run(context.Background(), gate.Options{
+				Dir: dir,
+				Config: config.VerifyConfig{
+					Parallel: parallel,
+					Checks: []config.CheckConfig{
+						{Name: "fmt-go", Run: "fmt-go", Fix: true},
+						{Name: "test", Run: "test-reader"},
+						{Name: "generate", Run: "generate", Fix: true},
+						{Name: "lint", Run: "lint-reader"},
+					},
+				},
+				Exec: func(_ context.Context, dir string, _ []string, command string) (string, error) {
+					mu.Lock()
+					order = append(order, command)
+					mu.Unlock()
+					if command == "generate" {
+						return "", os.WriteFile(filepath.Join(dir, "gen.go"), []byte("package gen\n"), 0o600)
+					}
+					return "", nil
+				},
+			})
+
+			require.True(t, result.Passed(), result.Log())
+			require.Len(t, order, 4)
+			assert.Equal(t, []string{"fmt-go", "generate"}, order[:2],
+				"fixing checks run one at a time in config order")
+			assert.ElementsMatch(t, []string{"test-reader", "lint-reader"}, order[2:],
+				"no reader starts before the last fixing check finishes")
+			for i, name := range []string{"fmt-go", "test", "generate", "lint"} {
+				assert.Equal(t, name, result.Checks[i].Name, "results stay in config order")
+				assert.Equal(t, gate.Passed, result.Checks[i].Status)
+			}
+		})
+	}
+}
+
+func TestRunFixingCheckWritesActivateLaterChecks(t *testing.T) {
+	t.Parallel()
+	dir := newRepo(t)
+
+	result := gate.Run(context.Background(), gate.Options{
+		Dir: dir,
+		Config: config.VerifyConfig{
+			Checks: []config.CheckConfig{
+				{
+					Name:  "generate",
+					Run:   "printf 'package gen\\n' > gen.go",
+					Fix:   true,
+					Paths: []string{"spec/**"},
+				},
+				{
+					Name:  "test",
+					Run:   "true",
+					Paths: []string{"**/*.go"},
+				},
+				{
+					Name:  "fmt",
+					Run:   "true",
+					Fix:   true,
+					Paths: []string{"**/*.go"},
+				},
+			},
+		},
+		Changed: []string{"spec/api.yaml"},
+	})
+
+	require.Len(t, result.Checks, 3)
+	assert.Equal(t, gate.Passed, result.Checks[0].Status)
+	assert.Equal(t, gate.Passed, result.Checks[1].Status,
+		"a file written by the generator activates a later reader")
+	assert.Equal(t, gate.Passed, result.Checks[2].Status,
+		"a file written by the generator activates a later fixing check")
+}
+
+func TestRunSkipsFixingCheckWhenNoChangedPathMatches(t *testing.T) {
+	t.Parallel()
+	dir := newRepo(t)
+	calls := 0
+
+	result := gate.Run(context.Background(), gate.Options{
+		Dir: dir,
+		Config: config.VerifyConfig{
+			Checks: []config.CheckConfig{
+				{Name: "generate", Run: "generate", Fix: true, Paths: []string{"spec/**"}},
+				check("always", "reader"),
+			},
+		},
+		Changed: []string{"docs/readme.md"},
+		Exec: func(context.Context, string, []string, string) (string, error) {
+			calls++
+			return "", nil
+		},
+	})
+
+	assert.Equal(t, gate.Skipped, result.Checks[0].Status,
+		"an unrelated change does not run a fixing check")
+	assert.Equal(t, gate.Passed, result.Checks[1].Status)
+	assert.Equal(t, 1, calls, "only the reader ran")
+}
+
+func TestRunNilChangedRunsFixingChecks(t *testing.T) {
+	t.Parallel()
+	dir := newRepo(t)
+
+	result := gate.Run(context.Background(), gate.Options{
+		Dir: dir,
+		Config: config.VerifyConfig{
+			Checks: []config.CheckConfig{
+				{Name: "fmt", Run: "true", Fix: true, Paths: []string{"**/*.go"}},
+			},
+		},
+	})
+
+	assert.Equal(t, gate.Passed, result.Checks[0].Status)
+	assert.Empty(t, result.Skipped())
+}
+
+func TestRunKeepsConfigIndexesForFixingChecks(t *testing.T) {
+	t.Parallel()
+	dir := newRepo(t)
+	recorder := &progressRecorder{}
+
+	result := gate.Run(context.Background(), gate.Options{
+		Dir: dir,
+		Config: config.VerifyConfig{
+			Checks: []config.CheckConfig{
+				{Name: "fmt", Run: "true", Fix: true},
+				{Name: "docs", Run: "true", Paths: []string{"docs/**"}},
+				{Name: "generate", Run: "true", Fix: true, Paths: []string{"spec/**"}},
+				check("test", "true"),
+			},
+		},
+		Changed:  []string{"spec/api.yaml"},
+		Progress: recorder.record,
+	})
+
+	names := make([]string, 0, len(result.Checks))
+	for _, check := range result.Checks {
+		names = append(names, check.Name)
+	}
+	assert.Equal(t, []string{"fmt", "docs", "generate", "test"}, names)
+	assert.Equal(t, gate.Passed, result.Checks[0].Status)
+	assert.Equal(t, gate.Skipped, result.Checks[1].Status,
+		"a reader is still judged against the augmented changed list")
+	assert.Equal(t, gate.Passed, result.Checks[2].Status)
+	assert.Equal(t, gate.Passed, result.Checks[3].Status)
+
+	calls := recorder.snapshot()
+	require.NotEmpty(t, calls)
+	configured := map[int]string{0: "fmt", 1: "docs", 2: "generate", 3: "test"}
+	for _, call := range calls {
+		assert.Equal(t, configured[call.index], call.name,
+			"progress keeps the config index and name together")
+	}
+	assert.Equal(t, []gate.Status{gate.Running, gate.Passed}, statusesFor(calls, 0))
+	assert.Equal(t, []gate.Status{gate.Skipped}, statusesFor(calls, 1))
+	assert.Equal(t, []gate.Status{gate.Running, gate.Passed}, statusesFor(calls, 2))
+}
+
+func TestRunFailedFixingCheckDoesNotCancelLaterChecks(t *testing.T) {
+	t.Parallel()
+	for _, parallel := range []bool{false, true} {
+		t.Run(fmt.Sprintf("parallel=%v", parallel), func(t *testing.T) {
+			t.Parallel()
+			dir := newRepo(t)
+
+			result := gate.Run(context.Background(), gate.Options{
+				Dir: dir,
+				Config: config.VerifyConfig{
+					Parallel: parallel,
+					Checks: []config.CheckConfig{
+						{Name: "bad", Run: "false", Fix: true},
+						{Name: "later fixer", Run: "true", Fix: true},
+						check("reader", "true"),
+					},
+				},
+			})
+
+			require.False(t, result.Passed())
+			assert.Equal(t, []string{"bad"}, result.FailedNames())
+			assert.Equal(t, gate.Passed, result.Checks[1].Status)
+			assert.Equal(t, gate.Passed, result.Checks[2].Status)
+			assert.NotContains(t, result.Feedback(10), "later fixer")
+		})
+	}
+}
+
+func TestRunCanceledFixingCheckMarksLaterChecks(t *testing.T) {
+	t.Parallel()
+	for _, parallel := range []bool{false, true} {
+		t.Run(fmt.Sprintf("parallel=%v", parallel), func(t *testing.T) {
+			t.Parallel()
+			dir := newRepo(t)
+			ctx, cancel := context.WithCancel(context.Background())
+			cancel()
+			started := filepath.Join(dir, "fixer-started")
+
+			result := gate.Run(ctx, gate.Options{
+				Dir: dir,
+				Config: config.VerifyConfig{
+					Parallel: parallel,
+					Checks: []config.CheckConfig{
+						{
+							Name: "fixer",
+							Run:  fmt.Sprintf("touch %q", started),
+							Fix:  true,
+						},
+						check("reader", "true"),
+					},
+				},
+			})
+
+			require.Len(t, result.Checks, 2)
+			for i, check := range result.Checks {
+				assert.Equal(t, gate.Failed, check.Status)
+				assert.Equal(t, "canceled", check.Output, "check %d", i)
+			}
+			_, err := os.Stat(started)
+			assert.ErrorIs(t, err, os.ErrNotExist, "a canceled fixing check never starts")
+		})
+	}
+}
+
+func TestRunMovedHoldsOnlyReaderWrites(t *testing.T) {
+	t.Parallel()
+	dir := newRepo(t)
+
+	result := gate.Run(context.Background(), gate.Options{
+		Dir: dir,
+		Config: config.VerifyConfig{
+			Checks: []config.CheckConfig{
+				{Name: "fixer", Run: "printf 'fixed\\n' > fixed.txt", Fix: true},
+				check("reader", "printf 'read\\n' > read.txt"),
+			},
+		},
+	})
+
+	require.True(t, result.Passed())
+	assert.Equal(t, []string{"read.txt"}, result.Moved,
+		"a fixing check's writes are not what the moved-file warning reports")
+}
