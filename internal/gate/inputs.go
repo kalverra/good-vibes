@@ -123,20 +123,6 @@ func resultKey(name, command string, env []string, inputs string) string {
 	return hex.EncodeToString(hash.Sum(nil))
 }
 
-// fixResultKey names one fix step's tree. The next gate on the same tree, with
-// the same fix commands and environment, skips the fix step.
-func fixResultKey(commands, env []string, tree string) string {
-	hash := sha256.New()
-	for _, command := range commands {
-		_, _ = fmt.Fprintf(hash, "fix\x00%s\n", command)
-	}
-	for _, entry := range canonicalEnv(env) {
-		_, _ = fmt.Fprintf(hash, "env\x00%s\n", entry)
-	}
-	_, _ = fmt.Fprintf(hash, "tree\x00%s\n", tree)
-	return hex.EncodeToString(hash.Sum(nil))
-}
-
 // canonicalEnv renders an environment as sorted KEY=value entries with the
 // last value for a name winning, the way a child process reads it. Sorting
 // keeps the key stable when the caller's order changes.

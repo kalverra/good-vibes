@@ -360,7 +360,7 @@ func (l *lane) finalWorkerTurn(
 		Proposal:   docs.Proposal,
 		Design:     docs.Design,
 		DesignPath: design.Path,
-		Checks:     finalChecksSection(final.Fix, final.Checks, failure != ""),
+		Checks:     finalChecksSection(final.Checks, failure != ""),
 	})
 	if err != nil {
 		return l.stop(err.Error())

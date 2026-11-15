@@ -240,7 +240,6 @@ func (r *runner) integrateGroup(
 			Design:     docs.Design,
 			DesignPath: design.Path,
 			Checks: checksSection(
-				r.opts.Config.Implement.Verify.Fix,
 				r.opts.Config.Implement.Verify.Checks,
 				r.run.Group.Problem.Verify != "" || l.lastGateFailed(),
 			),

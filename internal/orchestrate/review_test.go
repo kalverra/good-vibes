@@ -336,11 +336,11 @@ func TestRenderWorkerAndReviewer(t *testing.T) {
 		Handoff:   "phase notes",
 		Feedback:  "fix the test",
 		Checks: checksSection(
-			[]string{"golangci-lint fmt"},
 			[]config.CheckConfig{{
 				Name:  "test",
 				Run:   "go test ./...",
 				Quick: "go test ./internal/tui/",
+				Fix:   true,
 			}},
 			false,
 		),
@@ -350,8 +350,9 @@ func TestRenderWorkerAndReviewer(t *testing.T) {
 	assert.Contains(t, worker, "# Task 1: First task")
 	assert.Contains(t, worker, "Do not tick checkboxes")
 	assert.Contains(t, worker, "fix the test")
-	assert.Contains(t, worker, "- test: `go test ./...` (quick: `go test ./internal/tui/`)")
-	assert.Contains(t, worker, "It runs `golangci-lint fmt` first")
+	assert.Contains(t, worker,
+		"- test: `go test ./...` (quick: `go test ./internal/tui/`) (fixing)")
+	assert.Contains(t, worker, "Fixing checks run first, one at a time in config order")
 	assert.Contains(t, worker, "changes/rate-limit-api/design.md")
 	assert.Contains(t, worker, "## Task notes")
 	assert.Contains(t, worker, "changes/rate-limit-api/handoffs/notes/task-1.md")
@@ -540,7 +541,7 @@ func TestRenderPhaseFixRules(t *testing.T) {
 		Phase:      phaseOne(),
 		Feedback:   "handle the empty key",
 		DesignPath: "changes/rate-limit-api/design.md",
-		Checks: checksSection(nil, []config.CheckConfig{
+		Checks: checksSection([]config.CheckConfig{
 			{Name: "test", Run: "go test ./..."},
 		}, false),
 	})

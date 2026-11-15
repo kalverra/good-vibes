@@ -1,7 +1,6 @@
-// Package gate runs one verify gate: deterministic fixes first, then every
-// fixing check in config order, then the reading checks. It owns the command
-// execution, the changed-file guard, and the text the log, worker feedback, and
-// reviewers read.
+// Package gate runs one verify gate: every fixing check in config order, then
+// the reading checks. It owns the command execution, the changed-file guard, and
+// the text the log, worker feedback, and reviewers read.
 package gate
 
 import (
@@ -57,16 +56,15 @@ type Options struct {
 	// reported with its final result. It is safe for concurrent calls, so a
 	// parallel gate may report several checks at once.
 	Progress func(index int, check CheckResult)
-	// Env is the full environment every fix and check command runs with. A
-	// nil environment inherits the binary's.
+	// Env is the full environment every check command runs with. A nil
+	// environment inherits the binary's.
 	Env []string
 	// KeyEnv is the pinned part of Env that moves a check's result. The gate
 	// hashes it into every result key, so a changed pin is a miss. Inherited
 	// variables stay out, so a different process does not invalidate a pass.
 	KeyEnv []string
 	// Store keeps passing results for reuse on an unchanged tree. A nil store
-	// runs every check and never skips fixes, which is what the final gate
-	// wants.
+	// runs every check fresh, which is what the final gate wants.
 	Store Store
 	// Source names who ran the checks in a stored record, such as "gate" or
 	// "agent p2 t3". Empty records as "gate".
@@ -82,10 +80,6 @@ type ExecFunc func(ctx context.Context, dir string, env []string, command string
 
 // Result is the outcome of one gate run, in config order.
 type Result struct {
-	// Fixed are the paths the fix step changed.
-	Fixed []string
-	// FixLog is the fix commands' output, for the log only.
-	FixLog string
 	// Checks holds one result per configured check, including skipped ones.
 	Checks []CheckResult
 	// Moved are the paths the reading checks changed after the fixing checks
@@ -111,24 +105,11 @@ type CheckResult struct {
 	Reused *Record
 }
 
-// Run executes the fix commands, then every fixing check in config order, then
-// every reading check that applies. A failing fix command does not fail the
-// gate; a failing check does not stop the others.
+// Run executes every fixing check in config order, then every reading check
+// that applies. A failing check does not stop the others.
 func Run(ctx context.Context, opts Options) Result {
 	result := Result{}
 	commands := commandRunner{ctx: ctx, dir: opts.Dir, env: opts.Env, exec: opts.Exec}
-	before, beforeErr := worktreeSnapshot(ctx, opts.Dir)
-	result.FixLog = runFixStep(commands, opts)
-	afterFix := before
-	afterFixErr := beforeErr
-	if afterFixErr == nil {
-		if snapshot, err := worktreeSnapshot(ctx, opts.Dir); err == nil {
-			afterFix = snapshot
-			result.Fixed = changedPaths(before, snapshot)
-		} else {
-			afterFixErr = err
-		}
-	}
 
 	result.Checks = make([]CheckResult, len(opts.Config.Checks))
 	for i, check := range opts.Config.Checks {
@@ -147,15 +128,7 @@ func Run(ctx context.Context, opts Options) Result {
 
 	// Reading checks are measured from the tree the fixing checks left, so
 	// their writes are the only ones the moved-file warning reports.
-	readerBase := afterFix
-	readerBaseErr := afterFixErr
-	if readerBaseErr == nil {
-		if snapshot, err := worktreeSnapshot(ctx, opts.Dir); err == nil {
-			readerBase = snapshot
-		} else {
-			readerBaseErr = err
-		}
-	}
+	readerBase, readerBaseErr := worktreeSnapshot(ctx, opts.Dir)
 
 	readers := make([]int, 0, len(opts.Config.Checks))
 	for i, check := range opts.Config.Checks {
@@ -411,65 +384,6 @@ func skipCheck(check config.CheckConfig, changed []string) bool {
 	return relevant
 }
 
-// runFixStep runs the fix commands, or skips them when the store holds a fix
-// record for this exact tree, command set, and environment. It records the
-// tree after the fixes ran, so the next gate on that tree starts clean.
-func runFixStep(commands commandRunner, opts Options) string {
-	if len(opts.Config.Fix) == 0 {
-		return ""
-	}
-	tree := ""
-	key := ""
-	if opts.Store != nil {
-		if digest, err := inputDigest(commands.ctx, commands.dir, nil); err == nil {
-			tree = digest
-			key = fixResultKey(opts.Config.Fix, opts.KeyEnv, tree)
-			if _, ok := opts.Store.Lookup(key); ok {
-				return "fix skipped: no files changed since the last fix\n"
-			}
-		}
-	}
-	log := runFixes(commands, opts.Config.Fix)
-	if opts.Store == nil || commands.ctx.Err() != nil {
-		return log
-	}
-	after, err := inputDigest(commands.ctx, commands.dir, nil)
-	if err != nil {
-		return log
-	}
-	record := Record{
-		Check:      "fix",
-		Command:    strings.Join(opts.Config.Fix, "\n"),
-		Source:     "gate",
-		FinishedAt: time.Now().UTC().Format(time.RFC3339),
-	}
-	_ = opts.Store.Record(fixResultKey(opts.Config.Fix, opts.KeyEnv, after), record)
-	return log
-}
-
-// runFixes runs the fix commands in order and records their output. The exit
-// status is logged, not gated: a --fix mode can exit non-zero when unfixable
-// findings remain, and the checks report those.
-func runFixes(commands commandRunner, fixes []string) string {
-	var b strings.Builder
-	for _, command := range fixes {
-		if commands.ctx.Err() != nil {
-			fmt.Fprintf(&b, "$ %s\n(canceled)\n", command)
-			continue
-		}
-		fmt.Fprintf(&b, "$ %s\n", command)
-		output, err := commands.run(command)
-		if output != "" {
-			b.WriteString(strings.TrimRight(output, "\n"))
-			b.WriteString("\n")
-		}
-		if err != nil {
-			fmt.Fprintf(&b, "(%v)\n", err)
-		}
-	}
-	return b.String()
-}
-
 // commandRunner runs one gate's commands with its directory and environment.
 // A nil exec falls back to sh -c.
 type commandRunner struct {
@@ -564,11 +478,6 @@ func NormalizeOutput(output string) string {
 func (r Result) Log() string {
 	var b strings.Builder
 	b.WriteString("# Verify gate\n")
-	if strings.TrimSpace(r.FixLog) != "" {
-		b.WriteString("\n## Fix\n\n")
-		b.WriteString(strings.TrimRight(r.FixLog, "\n"))
-		b.WriteString("\n")
-	}
 	b.WriteString("\n## Checks\n")
 	if len(r.Checks) == 0 {
 		b.WriteString("\nNo checks configured.\n")
@@ -636,9 +545,6 @@ func (r Result) Summary() string {
 			names = append(names, check.Name+" (no matching files)")
 		}
 		fmt.Fprintf(&b, "; skipped: %s", strings.Join(names, ", "))
-	}
-	if len(r.Fixed) > 0 {
-		fmt.Fprintf(&b, "; fix changed: %s", strings.Join(r.Fixed, ", "))
 	}
 	if len(r.Moved) > 0 {
 		fmt.Fprintf(&b, "; checks changed: %s", strings.Join(r.Moved, ", "))

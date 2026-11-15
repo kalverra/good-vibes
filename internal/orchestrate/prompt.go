@@ -165,20 +165,21 @@ func writeChecks(b *strings.Builder, checks string) {
 
 // checksSection tells a task worker which commands the binary runs after its
 // turn. failed adds the re-run rule for a turn that follows a gate failure.
-func checksSection(fix []string, checks []config.CheckConfig, failed bool) string {
-	return renderChecks(fix, checks, failed, false)
+func checksSection(checks []config.CheckConfig, failed bool) string {
+	return renderChecks(checks, failed, false)
 }
 
 // finalChecksSection is checksSection for the final worker. The final gate
 // never reuses a pass, and its checks may not appear in implement.verify, so it
 // points at verify --exec, which runs any command in the run's environment.
-func finalChecksSection(fix []string, checks []config.CheckConfig, failed bool) string {
-	return renderChecks(fix, checks, failed, true)
+func finalChecksSection(checks []config.CheckConfig, failed bool) string {
+	return renderChecks(checks, failed, true)
 }
 
-func renderChecks(fix []string, checks []config.CheckConfig, failed, final bool) string {
+func renderChecks(checks []config.CheckConfig, failed, final bool) string {
 	var b strings.Builder
 	b.WriteString("## Checks\n\n")
+	fixing := 0
 	if len(checks) == 0 {
 		b.WriteString("This project configures no checks. Run the tests for what you touch.\n")
 	} else {
@@ -188,13 +189,16 @@ func renderChecks(fix []string, checks []config.CheckConfig, failed, final bool)
 			if strings.TrimSpace(check.Quick) != "" {
 				fmt.Fprintf(&b, " (quick: `%s`)", check.Quick)
 			}
+			if check.Fix {
+				b.WriteString(" (fixing)")
+				fixing++
+			}
 			b.WriteString("\n")
 		}
 		b.WriteString("\n")
 	}
-	if len(fix) > 0 {
-		fmt.Fprintf(&b, "It runs %s first; you do not need to run %s yourself.\n",
-			commandList(fix), pronoun(len(fix)))
+	if fixing > 0 {
+		b.WriteString("Fixing checks run first, one at a time in config order, and may rewrite files.\n")
 	}
 	if len(checks) > 0 {
 		b.WriteString(verifyHints(checks, final))
@@ -244,23 +248,6 @@ func hintCheck(checks []config.CheckConfig) config.CheckConfig {
 		}
 	}
 	return checks[0]
-}
-
-// commandList quotes commands for a sentence.
-func commandList(commands []string) string {
-	quoted := make([]string, 0, len(commands))
-	for _, command := range commands {
-		quoted = append(quoted, "`"+command+"`")
-	}
-	return strings.Join(quoted, ", ")
-}
-
-// pronoun picks the pronoun for a command list.
-func pronoun(count int) string {
-	if count == 1 {
-		return "it"
-	}
-	return "them"
 }
 
 // gateFixPrompt is the short prompt for a worker whose live session already

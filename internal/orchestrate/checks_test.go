@@ -99,11 +99,17 @@ func TestRunCommandsSeeEnvProfile(t *testing.T) {
 	cfg.Implement.Verify = config.VerifyConfig{
 		MaxFails: 5,
 		Env:      map[string]string{"GV_PINNED": "pinned"},
-		Fix:      []string{command + " > .good-vibes/tmp/fix-env.txt"},
-		Checks: []config.CheckConfig{{
-			Name: "env",
-			Run:  command + " > .good-vibes/tmp/check-env.txt",
-		}},
+		Checks: []config.CheckConfig{
+			{
+				Name: "env-fix",
+				Run:  command + " > .good-vibes/tmp/fix-env.txt",
+				Fix:  true,
+			},
+			{
+				Name: "env",
+				Run:  command + " > .good-vibes/tmp/check-env.txt",
+			},
+		},
 	}
 	cfg.Implement.Final.Verify = config.VerifyConfig{
 		MaxFails: 5,

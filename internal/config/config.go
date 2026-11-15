@@ -186,21 +186,18 @@ type ProfileConfig struct {
 	Final           FinalConfig  `toml:"final"`
 }
 
-// VerifyConfig is one gate: deterministic fixes first, then every fixing check
-// in config order, then the reading checks.
+// VerifyConfig is one gate: every fixing check in config order, then the
+// reading checks.
 type VerifyConfig struct {
-	// Fix holds commands that change files before the checks run. Their exit
-	// status is logged, not gated; the checks report what remains.
-	Fix []string `json:"fix,omitempty" toml:"fix"`
 	// Checks are the commands the gate runs and reports on.
 	Checks []CheckConfig `json:"checks,omitempty" toml:"checks"`
 	// MaxFails is how many gate failures in a row the run allows before it
 	// stops. A final gate with zero inherits implement.verify.max_fails.
 	MaxFails int `json:"max_fails" toml:"max_fails"`
-	// Parallel runs independent checks at the same time.
+	// Parallel runs independent reading checks at the same time.
 	Parallel bool `json:"parallel" toml:"parallel"`
-	// Env pins environment variables for every fix and check command in this
-	// gate. They are applied after the run's env profile, so a value here wins.
+	// Env pins environment variables for every check command in this gate.
+	// They are applied after the run's env profile, so a value here wins.
 	Env map[string]string `json:"env,omitempty" toml:"env"`
 }
 
@@ -249,7 +246,7 @@ func (v *VerifyConfig) UnmarshalJSON(data []byte) error {
 
 // Empty reports whether the gate has nothing to do.
 func (v VerifyConfig) Empty() bool {
-	return len(v.Fix) == 0 && len(v.Checks) == 0
+	return len(v.Checks) == 0
 }
 
 // Commands returns the full check commands in order.
@@ -264,7 +261,6 @@ func (v VerifyConfig) Commands() []string {
 // Clone copies a gate config, including its slices.
 func (v VerifyConfig) Clone() VerifyConfig {
 	clone := VerifyConfig{
-		Fix:      append([]string(nil), v.Fix...),
 		MaxFails: v.MaxFails,
 		Parallel: v.Parallel,
 	}
@@ -834,10 +830,19 @@ func merge(sources []source, patterns []string) (map[string]any, map[string]Orig
 	for _, s := range sources {
 		for _, key := range sortedKeys(s.values) {
 			if !allowed(patterns, key) {
-				if strings.HasSuffix(key, ".verify") {
+				switch {
+				case strings.HasSuffix(key, ".verify.fix"):
 					return nil, nil, fmt.Errorf(
-						"%s: %s is now a table; define checks with [[%s.checks]] and "+
-							"fix commands with fix = [...]",
+						"%s: %s is no longer a gate setting; move each command into "+
+							"[[%s.checks]] with a unique name, its run, and fix = true",
+						s.originFor(key),
+						key,
+						strings.TrimSuffix(key, ".fix"),
+					)
+				case strings.HasSuffix(key, ".verify"):
+					return nil, nil, fmt.Errorf(
+						"%s: %s is now a table; define named checks with [[%s.checks]] and "+
+							"mark a command that may rewrite files with fix = true",
 						s.originFor(key),
 						key,
 						key,

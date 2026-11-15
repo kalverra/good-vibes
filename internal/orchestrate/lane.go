@@ -907,7 +907,7 @@ func (l *lane) phaseFixTurn(ctx context.Context, phase change.Phase) (bool, erro
 		Design:     docs.Design,
 		Handoff:    docs.Handoff,
 		Feedback:   l.feedback(),
-		Checks:     checksSection(verify.Fix, verify.Checks, l.lastGateFailed()),
+		Checks:     checksSection(verify.Checks, l.lastGateFailed()),
 		DesignPath: filepath.Join(l.changes.Dir(l.r.opts.Slug), change.DesignFile),
 		NotePath:   l.phaseFixNotePath(phase.Number),
 		Siblings:   l.siblings(todo, phase),
@@ -1310,7 +1310,7 @@ func (l *lane) workerTurn(
 	designPath := filepath.Join(l.changes.Dir(l.r.opts.Slug), change.DesignFile)
 	notePath := l.taskNotePath(global)
 	verify := l.r.opts.Config.Implement.Verify
-	checks := checksSection(verify.Fix, verify.Checks, l.lastGateFailed())
+	checks := checksSection(verify.Checks, l.lastGateFailed())
 	prompt := ""
 	if l.gateFixEligible() {
 		// The live session already holds the task and its documents, so the

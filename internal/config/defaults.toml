@@ -80,17 +80,17 @@ herdr_split = "right"
 call_timeout = "30m"
 # A whole run. "0s" means no limit.
 max_run_duration = "0s"
-# The gate the binary runs after each worker turn. fix commands run first and
-# may change files; their exit status is logged, not gated. Each check is one
-# named command; quick is a narrower form the worker may run itself, and paths
-# skips the check when no changed file matches one of its patterns.
+# The gate the binary runs after each worker turn. Each check is one named
+# command. A check marked fix = true runs first, one at a time in config order,
+# may rewrite files, and still gates on its exit status. quick is a narrower
+# form the worker may run itself, and paths skips the check when no changed file
+# matches one of its patterns.
 #
 # [implement.verify]
-# fix = ["golangci-lint fmt"]
 # max_fails = 5
 # parallel = true
 #
-# Extra environment variables for every fix and check command. They are applied
+# Extra environment variables for every check command. They are applied
 # after the run's env profile (PATH and temp paths inside the worktree). The
 # rest of the environment is inherited from the process that runs the command.
 # [implement.verify.env]
@@ -98,8 +98,9 @@ max_run_duration = "0s"
 #
 # [[implement.verify.checks]]
 # name = "lint"
-# run = "golangci-lint run ./..."
-# quick = "golangci-lint run ./path/to/pkg/..."
+# run = "golangci-lint run ./... --fix"
+# quick = "golangci-lint run ./path/to/pkg/... --fix"
+# fix = true
 # paths = ["**/*.go", "go.mod"]
 #
 # [[implement.verify.checks]]

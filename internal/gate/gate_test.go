@@ -47,105 +47,6 @@ func check(name, run string) config.CheckConfig {
 	return config.CheckConfig{Name: name, Run: run}
 }
 
-func TestRunFixesBeforeChecks(t *testing.T) {
-	t.Parallel()
-	dir := newRepo(t)
-
-	result := gate.Run(context.Background(), gate.Options{
-		Dir: dir,
-		Config: config.VerifyConfig{
-			Fix: []string{"printf 'fixed\\n' > fixed.txt"},
-			Checks: []config.CheckConfig{
-				{Name: "reads fix", Run: "test -f fixed.txt"},
-			},
-		},
-	})
-
-	assert.True(t, result.Passed())
-	assert.Equal(t, []string{"fixed.txt"}, result.Fixed)
-	assert.Contains(t, result.FixLog, "fixed.txt")
-	assert.Contains(t, result.Log(), "## Fix")
-}
-
-func TestRunGivesFixesAndChecksTheCallerEnv(t *testing.T) {
-	t.Parallel()
-	dir := newRepo(t)
-	temp := t.TempDir()
-	env := []string{"GV_TOKEN=pinned", "TMPDIR=" + temp}
-
-	result := gate.Run(context.Background(), gate.Options{
-		Dir: dir,
-		Config: config.VerifyConfig{
-			Fix: []string{`printf '%s' "$GV_TOKEN" > fix.env`},
-			Checks: []config.CheckConfig{
-				check("reads env", fmt.Sprintf(
-					`test "$(cat fix.env)" = pinned && test "$TMPDIR" = %q`, temp,
-				)),
-			},
-		},
-		Env: env,
-	})
-
-	assert.True(t, result.Passed(), result.Log())
-	assert.Contains(t, result.FixLog, "fix.env")
-}
-
-func TestRunRoutesFixesAndChecksThroughExec(t *testing.T) {
-	t.Parallel()
-	dir := newRepo(t)
-	type call struct {
-		dir     string
-		env     []string
-		command string
-	}
-	var calls []call
-	env := []string{"GV_TOKEN=pinned"}
-
-	result := gate.Run(context.Background(), gate.Options{
-		Dir: dir,
-		Config: config.VerifyConfig{
-			Fix: []string{"fix-one"},
-			Checks: []config.CheckConfig{
-				check("first", "check-one"),
-				check("second", "check-two"),
-			},
-		},
-		Env: env,
-		Exec: func(_ context.Context, dir string, env []string, command string) (string, error) {
-			calls = append(calls, call{dir: dir, env: env, command: command})
-			return "", nil
-		},
-	})
-
-	assert.True(t, result.Passed())
-	require.Len(t, calls, 3, "the fix step and both checks use the one seam")
-	assert.Equal(t, []string{"fix-one", "check-one", "check-two"}, []string{
-		calls[0].command,
-		calls[1].command,
-		calls[2].command,
-	})
-	for _, got := range calls {
-		assert.Equal(t, dir, got.dir)
-		assert.Equal(t, env, got.env)
-	}
-}
-
-func TestRunFailingFixDoesNotFailGate(t *testing.T) {
-	t.Parallel()
-	dir := newRepo(t)
-
-	result := gate.Run(context.Background(), gate.Options{
-		Dir: dir,
-		Config: config.VerifyConfig{
-			Fix:    []string{"false"},
-			Checks: []config.CheckConfig{check("ok", "true")},
-		},
-	})
-
-	assert.True(t, result.Passed(), "the checks decide, not the fix status")
-	assert.Contains(t, result.FixLog, "exit status 1")
-}
-
 func TestRunRunsEveryCheckAfterFailure(t *testing.T) {
 	t.Parallel()
 	for _, parallel := range []bool{false, true} {
@@ -327,14 +228,13 @@ func TestFeedbackKeepsTail(t *testing.T) {
 func TestSummaryListsChecksAndSkipped(t *testing.T) {
 	t.Parallel()
 	result := gate.Result{
-		Fixed: []string{"internal/x/y.go"},
 		Checks: []gate.CheckResult{
 			{Name: "lint", Status: gate.Passed, Duration: 4200 * time.Millisecond},
 			{Name: "docs", Status: gate.Skipped},
 		},
 	}
 
-	assert.Equal(t, "verify passed: lint 4.2s; skipped: docs (no matching files); fix changed: internal/x/y.go",
+	assert.Equal(t, "verify passed: lint 4.2s; skipped: docs (no matching files)",
 		result.Summary())
 }
 
@@ -707,62 +607,6 @@ func TestRunNeverRecordsFailure(t *testing.T) {
 	reused := gate.Run(context.Background(), opts)
 	assert.NotNil(t, reused.Checks[0].Reused, "the live pass is reused")
 	assert.Equal(t, 2, calls)
-}
-
-func TestRunSkipsFixOnUnchangedTree(t *testing.T) {
-	t.Parallel()
-	dir := newRepo(t)
-	store, _ := newCheckStore(t)
-	calls := map[string]int{}
-	opts := gate.Options{
-		Dir: dir,
-		Config: config.VerifyConfig{
-			Fix:    []string{"fix-one"},
-			Checks: []config.CheckConfig{check("test", "check-one")},
-		},
-		Store: store,
-		Exec: func(_ context.Context, _ string, _ []string, command string) (string, error) {
-			calls[command]++
-			return "", nil
-		},
-	}
-
-	first := gate.Run(context.Background(), opts)
-	require.True(t, first.Passed())
-	assert.Equal(t, 1, calls["fix-one"])
-
-	second := gate.Run(context.Background(), opts)
-	assert.Contains(t, second.FixLog, "fix skipped: no files changed since the last fix")
-	assert.Equal(t, 1, calls["fix-one"], "the unchanged tree skips the fix commands")
-	assert.NotNil(t, second.Checks[0].Reused)
-
-	require.NoError(t, os.WriteFile(filepath.Join(dir, "notes.txt"), []byte("new\n"), 0o600))
-	third := gate.Run(context.Background(), opts)
-	assert.Equal(t, 2, calls["fix-one"], "any changed file runs the fix commands")
-	assert.NotContains(t, third.FixLog, "fix skipped")
-}
-
-func TestRunFixSkipRecordsThePostFixTree(t *testing.T) {
-	t.Parallel()
-	dir := newRepo(t)
-	store, _ := newCheckStore(t)
-	opts := gate.Options{
-		Dir: dir,
-		Config: config.VerifyConfig{
-			Fix:    []string{"printf 'fixed\\n' > fixed.txt"},
-			Checks: []config.CheckConfig{check("test", "true")},
-		},
-		Store: store,
-	}
-
-	first := gate.Run(context.Background(), opts)
-	require.Equal(t, []string{"fixed.txt"}, first.Fixed)
-	assert.NotContains(t, first.FixLog, "fix skipped")
-
-	second := gate.Run(context.Background(), opts)
-	assert.Empty(t, second.Fixed)
-	assert.Contains(t, second.FixLog, "fix skipped: no files changed since the last fix",
-		"the fix records the tree its own commands produced")
 }
 
 func TestRunRunsFixingChecksSeriallyBeforeReaders(t *testing.T) {

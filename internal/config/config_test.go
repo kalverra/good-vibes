@@ -603,7 +603,6 @@ func TestLoadVerifyGateLayers(t *testing.T) {
 	dir := t.TempDir()
 	write(t, filepath.Join(dir, config.ProjectFile), `
 [implement.verify]
-fix = ["golangci-lint fmt"]
 max_fails = 4
 parallel = false
 
@@ -612,7 +611,7 @@ GOFLAGS = "-mod=mod"
 
 [[implement.verify.checks]]
 name = "lint"
-run = "golangci-lint run ./..."
+run = "golangci-lint run ./... --fix"
 quick = "golangci-lint run ./internal/tui/..."
 paths = ["**/*.go", "go.mod"]
 fix = true
@@ -631,14 +630,13 @@ run = "go test ./..."
 
 	plain, err := config.Load(config.Options{Dir: dir, UserConfigPath: userPath})
 	require.NoError(t, err)
-	assert.Equal(t, []string{"golangci-lint fmt"}, plain.Config.Implement.Verify.Fix)
 	assert.Equal(t, 4, plain.Config.Implement.Verify.MaxFails)
 	assert.False(t, plain.Config.Implement.Verify.Parallel)
 	assert.Equal(t, map[string]string{"GOFLAGS": "-mod=mod"}, plain.Config.Implement.Verify.Env)
 	require.Len(t, plain.Config.Implement.Verify.Checks, 1)
 	assert.Equal(t, config.CheckConfig{
 		Name:  "lint",
-		Run:   "golangci-lint run ./...",
+		Run:   "golangci-lint run ./... --fix",
 		Quick: "golangci-lint run ./internal/tui/...",
 		Paths: []string{"**/*.go", "go.mod"},
 		Fix:   true,
@@ -693,6 +691,52 @@ func TestLoadRejectsOldVerifyShape(t *testing.T) {
 			})
 			require.Error(t, err)
 			assert.Contains(t, err.Error(), tt.want)
+		})
+	}
+}
+
+func TestLoadRejectsGateLevelFix(t *testing.T) {
+	t.Parallel()
+	tests := []struct {
+		name  string
+		body  string
+		key   string
+		table string
+	}{
+		{
+			name:  "task gate",
+			body:  "[implement.verify]\nfix = [\"golangci-lint run ./... --fix\"]\n",
+			key:   "implement.verify.fix",
+			table: "[[implement.verify.checks]]",
+		},
+		{
+			name:  "final gate",
+			body:  "[implement.final.verify]\nfix = [\"gofmt -w .\"]\n",
+			key:   "implement.final.verify.fix",
+			table: "[[implement.final.verify.checks]]",
+		},
+		{
+			name:  "profile final gate",
+			body:  "[implement.profiles.careful.final.verify]\nfix = [\"gofmt -w .\"]\n",
+			key:   "implement.profiles.careful.final.verify.fix",
+			table: "[[implement.profiles.careful.final.verify.checks]]",
+		},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+			dir := t.TempDir()
+			write(t, filepath.Join(dir, config.ProjectFile), tt.body)
+			_, err := config.Load(config.Options{
+				Dir:            dir,
+				UserConfigPath: filepath.Join(dir, "absent.toml"),
+			})
+			require.Error(t, err)
+			assert.Contains(t, err.Error(), "project: good-vibes.toml",
+				"the error names the config layer")
+			assert.Contains(t, err.Error(), tt.key+" is no longer a gate setting")
+			assert.Contains(t, err.Error(), tt.table, "the error names the checks table to use")
+			assert.Contains(t, err.Error(), "fix = true")
 		})
 	}
 }

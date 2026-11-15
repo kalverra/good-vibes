@@ -316,8 +316,7 @@ func TestDefaultIntegrationTemplate(t *testing.T) {
 		Handoffs:   "## Phase 2\n\nWork landed.",
 		DesignPath: "/tmp/design.md",
 		Checks: checksSection(
-			[]string{"golangci-lint fmt"},
-			[]config.CheckConfig{{Name: "test", Run: "go test ./...", Quick: "go test ./pkg/"}},
+			[]config.CheckConfig{{Name: "test", Run: "go test ./...", Quick: "go test ./pkg/", Fix: true}},
 			false,
 		),
 	})
@@ -328,8 +327,9 @@ func TestDefaultIntegrationTemplate(t *testing.T) {
 	assert.Contains(t, prompt, "- shared.txt\n- docs/llms.txt\n")
 	assert.Contains(t, prompt, "Work landed.")
 	assert.Contains(t, prompt, "- The design lives at /tmp/design.md.\n")
-	assert.Contains(t, prompt, "- test: `go test ./...` (quick: `go test ./pkg/`)\n")
-	assert.Contains(t, prompt, "It runs `golangci-lint fmt` first")
+	assert.Contains(t, prompt,
+		"- test: `go test ./...` (quick: `go test ./pkg/`) (fixing)\n")
+	assert.Contains(t, prompt, "Fixing checks run first, one at a time in config order")
 	assert.NotContains(t, prompt, "Run only the package tests you touch")
 	assert.NotContains(t, prompt, "Combined verify failed", "a conflict alone has no verify section")
 }
@@ -342,7 +342,7 @@ func TestDefaultFinalWorkerTemplateVerifyRules(t *testing.T) {
 		Slug:       "rate-limit-api",
 		Issues:     []string{"the seam is bypassed"},
 		DesignPath: "/tmp/design.md",
-		Checks: finalChecksSection(nil, []config.CheckConfig{
+		Checks: finalChecksSection([]config.CheckConfig{
 			{Name: "race", Run: "go test -race ./..."},
 		}, false),
 	})
@@ -356,7 +356,7 @@ func TestDefaultFinalWorkerTemplateVerifyRules(t *testing.T) {
 	none, err := renderPrompt(tmpl, finalWorkerPrompt{
 		Slug:       "rate-limit-api",
 		DesignPath: "/tmp/design.md",
-		Checks:     finalChecksSection(nil, nil, false),
+		Checks:     finalChecksSection(nil, false),
 	})
 	require.NoError(t, err)
 	assert.Contains(t, none, "This project configures no checks.")

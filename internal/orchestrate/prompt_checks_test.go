@@ -12,12 +12,12 @@ import (
 func TestChecksSectionListsConfiguredChecks(t *testing.T) {
 	t.Parallel()
 	section := checksSection(
-		[]string{"golangci-lint fmt"},
 		[]config.CheckConfig{
 			{
 				Name:  "lint",
-				Run:   "golangci-lint run ./...",
-				Quick: "golangci-lint run ./internal/tui/...",
+				Run:   "golangci-lint run ./... --fix",
+				Quick: "golangci-lint run ./internal/tui/... --fix",
+				Fix:   true,
 			},
 			{Name: "test", Run: "go test ./...", Quick: "go test ./internal/tui/"},
 			{Name: "docs", Run: "good-vibes docs lint"},
@@ -26,29 +26,31 @@ func TestChecksSectionListsConfiguredChecks(t *testing.T) {
 	)
 	assert.Contains(t, section, "## Checks")
 	assert.Contains(t, section,
-		"- lint: `golangci-lint run ./...` (quick: `golangci-lint run ./internal/tui/...`)")
+		"- lint: `golangci-lint run ./... --fix` "+
+			"(quick: `golangci-lint run ./internal/tui/... --fix`) (fixing)")
 	assert.Contains(t, section, "- test: `go test ./...` (quick: `go test ./internal/tui/`)")
 	assert.Contains(t, section, "- docs: `good-vibes docs lint`\n")
-	assert.Contains(t, section, "It runs `golangci-lint fmt` first; you do not need to run it yourself.")
+	assert.Contains(t, section,
+		"Fixing checks run first, one at a time in config order, and may rewrite files.")
 	assert.Contains(t, section,
 		"Run a check through the binary: `good-vibes verify lint`. "+
 			"A pass is recorded, and the gate reuses it if nothing changes.")
 	assert.Contains(t, section,
 		"Run a narrower command the same way: "+
-			"`good-vibes verify --exec -- golangci-lint run ./internal/tui/...`.")
+			"`good-vibes verify --exec -- golangci-lint run ./internal/tui/... --fix`.")
 	assert.NotContains(t, section, "Before you end your turn")
 }
 
 func TestChecksSectionNoChecks(t *testing.T) {
 	t.Parallel()
-	section := checksSection(nil, nil, false)
+	section := checksSection(nil, false)
 	assert.Contains(t, section, "This project configures no checks. Run the tests for what you touch.")
 	assert.NotContains(t, section, "The binary runs these after your turn")
 }
 
 func TestChecksSectionDoesNotNameCommandsOutsideConfig(t *testing.T) {
 	t.Parallel()
-	section := checksSection(nil, []config.CheckConfig{{Name: "test", Run: "npm test"}}, false)
+	section := checksSection([]config.CheckConfig{{Name: "test", Run: "npm test"}}, false)
 	assert.Contains(t, section, "- test: `npm test`")
 	assert.Contains(t, section, "Run a check through the binary: `good-vibes verify test`.")
 	assert.NotContains(t, section, "good-vibes verify --exec", "no quick form to show")
@@ -58,7 +60,7 @@ func TestChecksSectionDoesNotNameCommandsOutsideConfig(t *testing.T) {
 
 func TestChecksSectionPointsAtQuickFormThroughExec(t *testing.T) {
 	t.Parallel()
-	section := checksSection(nil, []config.CheckConfig{
+	section := checksSection([]config.CheckConfig{
 		{Name: "lint", Run: "golangci-lint run ./..."},
 		{Name: "test", Run: "go test ./...", Quick: "go test ./internal/gate/"},
 	}, false)
@@ -69,7 +71,7 @@ func TestChecksSectionPointsAtQuickFormThroughExec(t *testing.T) {
 
 func TestChecksSectionOmitsExecWithoutQuickForm(t *testing.T) {
 	t.Parallel()
-	section := checksSection(nil, []config.CheckConfig{{Name: "docs", Run: "good-vibes docs lint"}}, false)
+	section := checksSection([]config.CheckConfig{{Name: "docs", Run: "good-vibes docs lint"}}, false)
 	assert.Contains(t, section, "Run a check through the binary: `good-vibes verify docs`.")
 	assert.NotContains(t, section, "good-vibes verify --exec")
 }
@@ -77,16 +79,18 @@ func TestChecksSectionOmitsExecWithoutQuickForm(t *testing.T) {
 func TestFinalChecksSectionPointsAtExec(t *testing.T) {
 	t.Parallel()
 	section := finalChecksSection(
-		[]string{"gofmt -w ."},
 		[]config.CheckConfig{{
 			Name:  "race",
 			Run:   "go test -race ./...",
 			Quick: "go test -race ./internal/gate/",
+			Fix:   true,
 		}},
 		true,
 	)
-	assert.Contains(t, section, "- race: `go test -race ./...` (quick: `go test -race ./internal/gate/`)")
-	assert.Contains(t, section, "It runs `gofmt -w .` first; you do not need to run it yourself.")
+	assert.Contains(t, section,
+		"- race: `go test -race ./...` (quick: `go test -race ./internal/gate/`) (fixing)")
+	assert.Contains(t, section,
+		"Fixing checks run first, one at a time in config order, and may rewrite files.")
 	assert.Contains(t, section,
 		"Run a check through the binary: "+
 			"`good-vibes verify --exec -- go test -race ./internal/gate/`.")
@@ -100,7 +104,7 @@ func TestFinalChecksSectionPointsAtExec(t *testing.T) {
 
 func TestFinalChecksSectionUsesRunWithoutQuickForm(t *testing.T) {
 	t.Parallel()
-	section := finalChecksSection(nil, []config.CheckConfig{{Name: "race", Run: "go test -race ./..."}}, false)
+	section := finalChecksSection([]config.CheckConfig{{Name: "race", Run: "go test -race ./..."}}, false)
 	assert.Contains(t, section,
 		"Run a check through the binary: `good-vibes verify --exec -- go test -race ./...`.")
 }
@@ -108,17 +112,26 @@ func TestFinalChecksSectionUsesRunWithoutQuickForm(t *testing.T) {
 func TestChecksSectionReRunRuleOnlyAfterGateFailure(t *testing.T) {
 	t.Parallel()
 	checks := []config.CheckConfig{{Name: "test", Run: "go test ./..."}}
-	passed := checksSection(nil, checks, false)
-	failed := checksSection(nil, checks, true)
+	passed := checksSection(checks, false)
+	failed := checksSection(checks, true)
 	assert.NotContains(t, passed, "Before you end your turn")
 	assert.Contains(t, failed, "Before you end your turn, re-run each failing check")
 	assert.Contains(t, failed, "with `good-vibes verify <name>` until it passes.")
 }
 
-func TestChecksSectionListsEveryFixCommand(t *testing.T) {
+func TestChecksSectionMarksFixingChecksOnly(t *testing.T) {
 	t.Parallel()
-	section := checksSection([]string{"gofmt -w .", "go mod tidy"}, nil, false)
-	assert.Contains(t, section, "It runs `gofmt -w .`, `go mod tidy` first; you do not need to run them yourself.")
+	section := checksSection([]config.CheckConfig{
+		{Name: "fmt", Run: "gofmt -w .", Fix: true},
+		{Name: "test", Run: "go test ./..."},
+	}, false)
+	assert.Contains(t, section, "- fmt: `gofmt -w .` (fixing)")
+	assert.NotContains(t, section, "- test: `go test ./...` (fixing)")
+	assert.Contains(t, section, "Fixing checks run first, one at a time in config order")
+
+	plain := checksSection([]config.CheckConfig{{Name: "test", Run: "go test ./..."}}, false)
+	assert.NotContains(t, plain, "(fixing)")
+	assert.NotContains(t, plain, "Fixing checks run first")
 }
 
 func TestRenderGateFixIsShort(t *testing.T) {
@@ -127,7 +140,7 @@ func TestRenderGateFixIsShort(t *testing.T) {
 		Global:   3,
 		Task:     taskOne(),
 		Feedback: "# Feedback for task 3\n\n## Verify failed\n\n### test failed: `go test ./...`\n",
-		Checks: checksSection(nil, []config.CheckConfig{
+		Checks: checksSection([]config.CheckConfig{
 			{Name: "test", Run: "go test ./...", Quick: "go test ./internal/tui/"},
 		}, true),
 		DesignPath: "changes/rate-limit-api/design.md",
@@ -264,7 +277,7 @@ func TestRenderNotePrompts(t *testing.T) {
 
 func TestChecksSectionIsUsedByEveryWorkerPrompt(t *testing.T) {
 	t.Parallel()
-	checks := checksSection(nil, []config.CheckConfig{
+	checks := checksSection([]config.CheckConfig{
 		{Name: "npm", Run: "npm test", Quick: "npm test -- --watch=false"},
 	}, false)
 
