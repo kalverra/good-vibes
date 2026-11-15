@@ -1,7 +1,10 @@
 ---
 slug: doc-review
-status: proposed
-created: 2026-11-13
+status: designed
+created: "2026-11-13"
+accepted_by:
+    - adam
+accepted_at: "2026-11-15T10:44:47Z"
 effort: medium
 ---
 

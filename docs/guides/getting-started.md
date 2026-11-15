@@ -50,11 +50,12 @@ stale. See [agent access](agent-access.md) for the harness folders, the repo-ski
    ```
 
    That writes `good-vibes.toml`, `rumdl.toml`, `AGENTS.md`, the skills under `.agents/skills/`, symlinks into
-   `.claude/skills/`, and the `changes/` and `docs/` folders. Existing files are skipped unless you pass `--force`.
-   `AGENTS.md` is never overwritten: init keeps the rest of the file and refreshes only the block between
-   `<!-- good-vibes:begin -->` and `<!-- good-vibes:end -->`. Add `--site mkdocs` or `--site starlight` to write a
-   GitHub Pages site; see [publish the docs site](docs-site.md). To check changes on every commit and push, print a hook
-   snippet; see [git hooks](git-hooks.md).
+   `.claude/skills/`, and the `changes/` and `docs/` folders. The config carries commented examples of a fast verify
+   gate (lint and tests) and a final gate (race tests); uncomment them and swap in your toolchain. Existing files are
+   skipped unless you pass `--force`. `AGENTS.md` is never overwritten: init keeps the rest of the file and refreshes
+   only the block between `<!-- good-vibes:begin -->` and `<!-- good-vibes:end -->`. Add `--site mkdocs` or
+   `--site starlight` to write a GitHub Pages site; see [publish the docs site](docs-site.md). To check changes on every
+   commit and push, print a hook snippet; see [git hooks](git-hooks.md).
 
 2. Write a proposal:
 

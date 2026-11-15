@@ -1,13 +1,8 @@
 ---
-slug: fixing-checks
-status: implementing
-created: "2026-11-15"
-accepted_by:
-    - Adam Hamrick
-accepted_at: "2026-11-15T09:10:21Z"
-amends:
-    - glossary
-effort: medium
+id: adr-fixing-checks
+title: Let a check fix what it reports
+type: decision
+summary: A check gains one flag that says it may rewrite files.
 ---
 
 # Let a check fix what it reports
@@ -91,19 +86,53 @@ every other check runs after them, in parallel when configured. A fixing check's
 the log, the worker feedback, and the reviewer summary. An unmarked check that writes keeps the current `checks changed`
 warning; only an intended rewrite loses it.
 
-A fixing check's pass describes the tree it leaves. The pass and its rewritten-path record are keyed on the check's name,
-command, environment, and the digest of the files its `paths` match, so an unrelated edit neither reruns it nor loses its
-record, while a later covered edit makes the pass stale. `good-vibes verify <name>` runs a fixer the same way and says
-which paths it changed, letting the next task gate reuse the pass; the final gate still runs fresh. The `fix` list
-disappears; config validation turns an old `fix` list into a migration error, and the docs, prompts, and shipped example
-switch to fixing checks.
+A fixing check's pass describes the tree it leaves. The pass and its rewritten-path record are keyed on the check's
+name, command, environment, and the digest of the files its `paths` match, so an unrelated edit neither reruns it nor
+loses its record, while a later covered edit makes the pass stale. `good-vibes verify <name>` runs a fixer the same way
+and says which paths it changed, letting the next task gate reuse the pass; the final gate still runs fresh. The `fix`
+list disappears; config validation turns an old `fix` list into a migration error, and the docs, prompts, and shipped
+example switch to fixing checks.
 
 This beats keeping the `fix` list beside a flag, which leaves two shapes for one job and keeps the whole-tree skip key.
 It beats gating only exit status and ignoring rewrites, which keeps a fixer's edits invisible to the reviewer. It has to
-keep the serial-before-parallel order: a fixer in the parallel batch would race every reader over the same files.
-Effort is medium: the ordering rule and the reuse key are contracts the gate, the verify command, the prompts, the log,
-and the final gate must all agree on, though each rule is local and testable.
+keep the serial-before-parallel order: a fixer in the parallel batch would race every reader over the same files. Effort
+is medium: the ordering rule and the reuse key are contracts the gate, the verify command, the prompts, the log, and the
+final gate must all agree on, though each rule is local and testable.
 
 The glossary's **Gate** entry stops describing "the fix commands first, then every check" and describes one ordered set
 of named steps with the fixing ones first; a new **Fixing check** term names the step. That is why this change declares
 `amends: [glossary]`.
+
+## Consequences
+
+- Tools that both rewrite and lint (such as `golangci-lint run --fix`, `eslint --fix`, and `ruff check --fix`) now run
+  once per gate instead of twice, with their exit status gated and their rewrites attributed by check name.
+- Fixing checks carry `paths` like any other check, so unrelated edits skip them and worker-run passes
+  (`good-vibes verify <name>`) are reused by the next task gate.
+- `paths` on a fixing check is now a sharper correctness boundary: it must cover every file the check writes as well as
+  reads, because missed outputs will not invalidate a stored pass (the fresh final gate remains the backstop).
+- Removing the gate-level `fix` key breaks existing configs that still use it; `merge` turns that key into an
+  origin-labeled migration error instead of silently ignoring it.
+
+## Alternatives considered
+
+- **Keep gate-level `fix` alongside `fix = true` checks.** Rejected because it leaves two config shapes for one job and
+  preserves the whole-tree skip key on the `fix` list.
+- **Gate fixing checks on exit status only and ignore their rewrites.** Rejected because it hides a fixer's edits from
+  worker feedback, the verify log, and the reviewer summary, and prevents downstream reading checks from seeing
+  fixer-produced paths.
+- **Run fixing checks in the parallel batch with reading checks.** Rejected because a command that edits source while
+  tests or other readers read it creates a data race; fixing checks stay serial and ahead of all readers.
+- **Infer fixer output dependencies at runtime instead of requiring `paths` to cover writes.** Rejected as over-complex;
+  keeping `paths` as the explicit contract is local, predictable, and backed by the fresh final gate.
+
+## Implementation notes
+
+- The design assumed `internal/templates/files/config.toml` already had a verify block to convert; it did not, so a
+  commented verify block with a `fix = true` lint check was added alongside its golden file.
+- An older `good-vibes` binary on `PATH` cannot decode `fix = true` or `amends` front matter; anyone running the gate on
+  this branch needs a rebuilt binary installed first.
+
+## Follow-ups
+
+None.
