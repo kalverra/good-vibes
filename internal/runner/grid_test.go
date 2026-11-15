@@ -592,3 +592,73 @@ func TestRunnerRetireStopsAgentsSpareAndReleasesSlot(t *testing.T) {
 	require.NoError(t, grid.Show(ctx, "final-worker", "t-fw"))
 	assert.Equal(t, "final-worker", grid.Wall().Slots[1].Role)
 }
+
+func TestGridRunTabGrowsDownThenStartsASecondColumn(t *testing.T) {
+	t.Parallel()
+	fakeHC := &wallFakeHC{}
+	fakeApp := &wallFakeApp{splits: []paneSplitResult{
+		{Pane: "p-grow-1", Terminal: "t-grow-1"},
+		{Pane: "p-grow-2", Terminal: "t-grow-2"},
+	}}
+	wall := Wall{
+		Space:  "sp-1",
+		Tab:    "tb-1",
+		RunTab: true,
+		Slots: []Slot{
+			{Role: "worker", Pane: "p1", Terminal: "t1"},
+			{Role: "reviewer-1", Pane: "p2", Terminal: "t2"},
+		},
+	}
+	grid := NewGrid(wall, WallOptions{
+		RunID:       "run-1",
+		CoreCommand: fakeHC.command,
+		AppCommand:  fakeApp.command,
+	}, nil)
+	ctx := context.Background()
+
+	require.NoError(t, grid.Show(ctx, "reviewer-2", "t-r2"))
+	require.NoError(t, grid.Show(ctx, "reviewer-3", "t-r3"))
+
+	splits := fakeApp.splitRequests()
+	require.Len(t, splits, 2)
+	assert.Equal(t, "p2", splits[0].Pane, "a third role stacks under the first column")
+	assert.Equal(t, "down", splits[0].Direction)
+	assert.Equal(t, "p-grow-1", splits[1].Pane, "a fourth role starts the second column")
+	assert.Equal(t, "right", splits[1].Direction)
+}
+
+func TestGridRunTabRebuildsClosedSlotDown(t *testing.T) {
+	t.Parallel()
+	fakeHC := &wallFakeHC{}
+	fakeApp := &wallFakeApp{
+		lsState: appLS{
+			Spaces: []appSpace{
+				{ID: "sp-1", Tabs: []appTab{{ID: "tb-1", Terminals: []appTerminal{{Terminal: "t1", Pane: "p1"}}}}},
+			},
+		},
+		splits:      []paneSplitResult{{Pane: "p9", Terminal: "t99"}},
+		showPaneErr: map[string]error{"p2": errors.New("pane not found")},
+	}
+	wall := Wall{
+		Space:  "sp-1",
+		Tab:    "tb-1",
+		RunTab: true,
+		Slots: []Slot{
+			{Role: "worker", Pane: "p1", Terminal: "t1"},
+			{Pane: "p2", Terminal: "t2"},
+		},
+	}
+	grid := NewGrid(wall, WallOptions{
+		RunID:       "run-1",
+		CoreCommand: fakeHC.command,
+		AppCommand:  fakeApp.command,
+	}, nil)
+
+	require.NoError(t, grid.Show(context.Background(), "reviewer-1", "t-r1"))
+
+	splits := fakeApp.splitRequests()
+	require.Len(t, splits, 1)
+	assert.Equal(t, "p1", splits[0].Pane)
+	assert.Equal(t, "down", splits[0].Direction, "a two-slot run-tab grid rebuilds downward")
+	assert.Equal(t, "p9", grid.Wall().Slots[1].Pane)
+}

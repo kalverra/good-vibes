@@ -76,7 +76,7 @@ func TestVerifyPassIsReusedByNextGate(t *testing.T) {
 			if err := os.WriteFile(filepath.Join(req.Dir, "work.txt"), []byte("stable\n"), 0o600); err != nil {
 				return err
 			}
-			_, err := runAgentVerify(req.Dir, "verify", "stable")
+			err := runAgentVerify(req.Dir, "verify", "stable")
 			return err
 		},
 	}
@@ -126,7 +126,7 @@ func agentVerifyRunConfig(t *testing.T, dir string) config.Config {
 }
 
 // runAgentVerify runs one good-vibes verify command the way a worker would.
-func runAgentVerify(dir string, args ...string) (string, error) {
+func runAgentVerify(dir string, args ...string) error {
 	var out bytes.Buffer
 	app := cli.App{
 		Version:    "0.1.0",
@@ -141,6 +141,5 @@ func runAgentVerify(dir string, args ...string) (string, error) {
 	}
 	root := cli.New(app)
 	root.SetArgs(args)
-	err := root.Execute()
-	return out.String(), err
+	return root.Execute()
 }

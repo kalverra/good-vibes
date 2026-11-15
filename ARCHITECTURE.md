@@ -158,14 +158,13 @@ The binary stages and commits only what a run owns. A lane lands before the next
 ### Herdr integration
 
 ```mermaid
-sequenceDiagram
-  participant ORCH as orchestrate
-  participant APP as Herdr app
-  participant FEED as feed
-  ORCH->>APP: OSC 7501 progress records
-  APP->>FEED: good-vibes status --json
-  FEED-->>APP: run view
-  Note over APP: display only; a missing app never changes a run
+flowchart LR
+  ORCH[orchestrate] -->|OSC 7501 progress| PANEL[good-vibes panel]
+  ORCH -->|start, prompt, wait| AGENT[native agent panes in the run tab]
+  AGENT -->|live thoughts, edits, commands| PERSON[person]
+  PANEL -->|status --json feed| PERSON
 ```
 
-The Herdr panel reads the same status feed as every other view. It cannot mutate a run.
+The panel reads the same status feed as the dashboard and cannot mutate a run. Herdr owns live agent output: each role's
+native terminal sits beside the run terminal in the run's own tab. good-vibes owns run status: plan, roster, gates,
+checks, history, and spend. A failed display leaves sub-agents and never changes a run.

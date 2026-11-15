@@ -3,6 +3,7 @@ package feed_test
 import (
 	"encoding/json"
 	"flag"
+	"fmt"
 	"io/fs"
 	"os"
 	"path/filepath"
@@ -16,6 +17,7 @@ import (
 	"github.com/kalverra/good-vibes/internal/config"
 	"github.com/kalverra/good-vibes/internal/feed"
 	"github.com/kalverra/good-vibes/internal/fsx"
+	"github.com/kalverra/good-vibes/internal/herdr"
 	"github.com/kalverra/good-vibes/internal/orchestrate"
 )
 
@@ -133,12 +135,14 @@ func TestBuildRunWall(t *testing.T) {
 	document, err := feed.Build(cfg, root, "running-change")
 	require.NoError(t, err)
 	require.Len(t, document.Changes, 1)
+	assert.Equal(t, feed.Version, document.Version)
 	run := document.Changes[0].Run
 	require.NotNil(t, run)
 	require.NotNil(t, run.Wall)
 	assert.Equal(t, feed.Wall{
-		Space: "gv-aaaa11112222",
-		Tab:   "gv-aaaa11112222-w",
+		Space:  "gv-aaaa11112222",
+		Tab:    "gv-aaaa11112222-w",
+		RunTab: true,
 	}, *run.Wall)
 
 	done, err := feed.Build(cfg, root, "done-change")
@@ -146,6 +150,26 @@ func TestBuildRunWall(t *testing.T) {
 	require.Len(t, done.Changes, 1)
 	require.NotNil(t, done.Changes[0].Run)
 	assert.Nil(t, done.Changes[0].Run.Wall, "a run outside the app has no wall")
+}
+
+func TestBuildRunWallKeepsLegacyRecordsUnclaimed(t *testing.T) {
+	t.Parallel()
+	root, cfg := fixture(t)
+	store := orchestrate.NewStore(root)
+	run, err := store.Load("20261102-100000-running-change")
+	require.NoError(t, err)
+	require.NotNil(t, run.Wall)
+	run.Wall.RunTab = false
+	require.NoError(t, store.Save(run))
+
+	document, err := feed.Build(cfg, root, "running-change")
+	require.NoError(t, err)
+	require.Len(t, document.Changes, 1)
+	wire := document.Changes[0].Run.Wall
+	require.NotNil(t, wire)
+	assert.False(t, wire.RunTab, "an older separate-space wall carries no run_tab")
+	assert.Equal(t, "gv-aaaa11112222", wire.Space)
+	assert.Equal(t, "gv-aaaa11112222-w", wire.Tab)
 }
 
 func TestBuildPhaseActivity(t *testing.T) {
@@ -759,4 +783,16 @@ func testWireUsage(u orchestrate.Usage) *feed.Usage {
 		})
 	}
 	return out
+}
+
+// TestPanelKnowsTheFeedVersion pins the embedded panel's schema gate to the
+// feed version, so a bump cannot leave the panel refusing its own binary.
+func TestPanelKnowsTheFeedVersion(t *testing.T) {
+	home := t.TempDir()
+	t.Setenv("HERDR_APP_HOME", home)
+	require.NoError(t, herdr.Install("0.1.0", false))
+
+	data, err := os.ReadFile(filepath.Join(home, "mods", herdr.ModName, "feed.js")) //nolint:gosec // test home
+	require.NoError(t, err)
+	assert.Contains(t, string(data), fmt.Sprintf("const FEED_VERSION = %d;", feed.Version))
 }

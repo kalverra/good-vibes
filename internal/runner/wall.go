@@ -4,7 +4,8 @@ package runner
 // hc 0.1.21 and herdr-app 0.1.15:
 //
 //   - `hc run --bg` with herdr.space and herdr.tab labels opens an unnamed
-//     space and tab at the cwd without stealing focus.
+//     space and tab at the cwd without stealing focus. Only an older
+//     separate-space wall used this; a new grid splits the run pane.
 //   - `herdr-app do pane.split` with explicit pane, direction, and argv splits
 //     the target pane without stealing focus and returns JSON `{"pane", "terminal"}`.
 //   - `hc run --bg` without herdr.* labels starts a plain sub-agent.
@@ -16,29 +17,25 @@ package runner
 //     and reverts the pane back to it.
 //   - Three same-direction splits (`right` twice) come out halved (1/2, 1/4,
 //     1/4: 204, 100, 100 cols), not equal, so shape(n) caps rows at 2 columns.
+//
+// A desktop-app wall now lives in the run terminal's own tab, beside its pane.
+// A saved wall without RunTab is the older separate worktree space, which keeps
+// its layout and panel behavior.
 
 import (
 	"bytes"
 	"context"
-	"crypto/sha256"
-	"encoding/hex"
 	"encoding/json"
 	"errors"
 	"fmt"
 	"os/exec"
 	"slices"
 	"strings"
-	"time"
 
 	"github.com/kalverra/good-vibes/internal/herdr"
 )
 
 const (
-	// wallReadBackTimeout bounds the wait for Herdr to report the labels it
-	// adopted for slot 0 and its pane in herdr-app ls.
-	wallReadBackTimeout = 5 * time.Second
-	// wallPoll is how often the read-back polls hc or herdr-app.
-	wallPoll = 100 * time.Millisecond
 	// defaultWallSlots is used when WallOptions.Slots is unset.
 	defaultWallSlots = 4
 	// maxWallSlots caps the grid size.
@@ -46,10 +43,15 @@ const (
 )
 
 // Wall is the Herdr space, tab, and slot grid a run shows its agents in.
+//
+// RunTab means the slots share the run terminal's tab, beside its pane. Its
+// zero value keeps every older record's meaning: a separate worktree space
+// that the panel owns.
 type Wall struct {
-	Space string `json:"space"`
-	Tab   string `json:"tab"`
-	Slots []Slot `json:"slots,omitempty"`
+	Space  string `json:"space"`
+	Tab    string `json:"tab"`
+	RunTab bool   `json:"run_tab,omitempty"`
+	Slots  []Slot `json:"slots,omitempty"`
 }
 
 // Slot is one reserved pane. Role is the lane role it shows, with its team
@@ -62,16 +64,19 @@ type Slot struct {
 
 // WallOptions configures the run's wall.
 type WallOptions struct {
-	// Worktree is the run worktree. Slot 0 starts in it, so an unnamed space
-	// is named after the worktree's folder.
+	// Worktree is the run worktree. It is required, and placeholders and agents
+	// pick up the folder from the run tab they split from.
 	Worktree string
 	// RunID identifies the run in terminal labels.
 	RunID string
-	// Change is the change slug. It names slot 0 and labels every placeholder.
+	// Change is the change slug. It labels every placeholder.
 	Change string
 	// Slots is the number of grid slots to create. Zero defaults to 4; values
 	// above 6 are capped at 6.
 	Slots int
+	// Terminal is the run terminal's address (HC_TERMINAL_ID). A new grid
+	// splits this terminal's pane. Empty derives it from Environ.
+	Terminal string
 	// Environ supplies the Herdr variables. The wall opens only in the desktop
 	// app, never the legacy multiplexer or a plain terminal.
 	Environ []string
@@ -224,12 +229,39 @@ func shape(n int) []int {
 	return rows
 }
 
-// OpenWall reuses prev when its first slot placeholder is live and carries
-// gv.run=opts.RunID, rebuilding any dead non-zero slots. Otherwise it opens a
-// new grid of labeled placeholder slots. A target other than the desktop app
-// returns an empty Wall.
+// runTabShape maps a slot count to row widths inside the run tab's right-hand
+// region. The run pane takes the left half, so the first column stacks up to
+// three rows before a second column starts: a two-slot grid is one column of
+// two rows, four slots are a square, and six fill two columns of three.
+func runTabShape(n int) []int {
+	if n <= 0 {
+		return nil
+	}
+	cols := 1
+	if n > 3 {
+		cols = 2
+	}
+	rows := make([]int, 0, (n+cols-1)/cols)
+	for left := n; left > 0; left -= cols {
+		rows = append(rows, min(cols, left))
+	}
+	return rows
+}
+
+// wallShape is the row layout for a wall at either location.
+func wallShape(runTab bool, n int) []int {
+	if runTab {
+		return runTabShape(n)
+	}
+	return shape(n)
+}
+
+// OpenWall reuses prev when a saved placeholder is still live, rebuilding any
+// dead slots from the survivors. Otherwise it opens a new grid beside the run
+// terminal's pane. A target other than the desktop app returns an empty Wall.
 func OpenWall(ctx context.Context, opts WallOptions, prev *Wall) (Wall, error) {
-	if herdr.Detect(opts.Environ).Kind != herdr.TargetCore {
+	target := herdr.Detect(opts.Environ)
+	if target.Kind != herdr.TargetCore {
 		return Wall{}, nil
 	}
 	if opts.AppCommand == nil {
@@ -243,6 +275,9 @@ func OpenWall(ctx context.Context, opts WallOptions, prev *Wall) (Wall, error) {
 	if opts.Worktree == "" {
 		return Wall{}, errors.New("wall needs a worktree")
 	}
+	if opts.Terminal == "" {
+		opts.Terminal = target.Terminal
+	}
 	client := &coreClient{command: execHC}
 	if opts.CoreCommand != nil {
 		client.command = opts.CoreCommand
@@ -251,13 +286,18 @@ func OpenWall(ctx context.Context, opts WallOptions, prev *Wall) (Wall, error) {
 	if opts.AppCommand != nil {
 		app.command = opts.AppCommand
 	}
-	if prev != nil && len(prev.Slots) > 0 && prev.Slots[0].Terminal != "" {
-		info, live, err := readSlotTerminal(ctx, client, prev.Slots[0].Terminal, opts.RunID)
-		if err != nil {
-			return Wall{}, err
+	if prev != nil && len(prev.Slots) > 0 {
+		if prev.RunTab {
+			return resumeWall(ctx, client, app, *prev, opts)
 		}
-		if live {
-			return reuseWall(ctx, client, app, *prev, info, opts)
+		if prev.Slots[0].Terminal != "" {
+			info, live, err := readSlotTerminal(ctx, client, prev.Slots[0].Terminal, opts.RunID)
+			if err != nil {
+				return Wall{}, err
+			}
+			if live {
+				return reuseWall(ctx, client, app, *prev, info, opts)
+			}
 		}
 	}
 	slotCount := opts.Slots
@@ -268,6 +308,8 @@ func OpenWall(ctx context.Context, opts WallOptions, prev *Wall) (Wall, error) {
 	return startWall(ctx, client, app, opts, slotCount)
 }
 
+// reuseWall rebuilds the dead slots of an older separate-space wall. Its
+// topology stays the two-column grid it was built with.
 func reuseWall(
 	ctx context.Context,
 	client *coreClient,
@@ -287,28 +329,100 @@ func reuseWall(
 	if slot0Info.Labels["herdr.tab"] != "" {
 		wall.Tab = slot0Info.Labels["herdr.tab"]
 	}
-	for i := 1; i < len(wall.Slots); i++ {
-		live := false
-		if wall.Slots[i].Terminal != "" {
-			var err error
-			_, live, err = readSlotTerminal(ctx, client, wall.Slots[i].Terminal, opts.RunID)
-			if err != nil {
-				return Wall{}, err
-			}
+	if _, err := liveSlots(ctx, client, &wall, opts, 1, 1); err != nil {
+		return Wall{}, err
+	}
+	return repairSlots(ctx, client, app, wall, opts)
+}
+
+// resumeWall reuses a same-tab wall in the tab it was recorded in. It repairs
+// every dead slot, slot 0 included, from a surviving placeholder, and starts a
+// fresh grid only when none survives.
+func resumeWall(
+	ctx context.Context,
+	client *coreClient,
+	app *appClient,
+	prev Wall,
+	opts WallOptions,
+) (Wall, error) {
+	wall := Wall{
+		Space:  prev.Space,
+		Tab:    prev.Tab,
+		RunTab: true,
+		Slots:  append([]Slot(nil), prev.Slots...),
+	}
+	live, err := liveSlots(ctx, client, &wall, opts, 0, 0)
+	if err != nil {
+		return Wall{}, err
+	}
+	if live == 0 {
+		slotCount := opts.Slots
+		if slotCount <= 0 {
+			slotCount = defaultWallSlots
 		}
-		if live {
+		return startWall(ctx, client, app, opts, min(slotCount, maxWallSlots))
+	}
+	return repairSlots(ctx, client, app, wall, opts)
+}
+
+// liveSlots re-reads each saved placeholder from start and clears the ones that
+// are gone or belong to another run. It returns how many survive, plus the
+// slots the caller already knows are live.
+func liveSlots(
+	ctx context.Context,
+	client *coreClient,
+	wall *Wall,
+	opts WallOptions,
+	start, known int,
+) (int, error) {
+	live := known
+	for i := start; i < len(wall.Slots); i++ {
+		if wall.Slots[i].Terminal == "" {
+			wall.Slots[i] = Slot{}
 			continue
 		}
-		neighborPane, dir := splitNeighbor(wall.Slots, i)
+		_, ok, err := readSlotTerminal(ctx, client, wall.Slots[i].Terminal, opts.RunID)
+		if err != nil {
+			return 0, err
+		}
+		if !ok {
+			wall.Slots[i] = Slot{}
+			continue
+		}
+		live++
+	}
+	return live, nil
+}
+
+// repairSlots rebuilds every dead slot from a live neighbor, using the wall's
+// location shape. Only the placeholders this attempt created are cleaned up on
+// failure, in reverse order.
+func repairSlots(
+	ctx context.Context,
+	client *coreClient,
+	app *appClient,
+	wall Wall,
+	opts WallOptions,
+) (Wall, error) {
+	rows := wallShape(wall.RunTab, len(wall.Slots))
+	var created []string
+	for i := range wall.Slots {
+		if wall.Slots[i].Terminal != "" {
+			continue
+		}
+		neighborPane, dir := liveNeighbor(wall.Slots, i, rows)
 		if neighborPane == "" {
+			cleanupTerminals(ctx, client, created)
 			return Wall{}, fmt.Errorf("rebuild wall slot %d: no live neighbor pane", i)
 		}
 		res, err := app.splitPane(ctx, neighborPane, dir, slotArgv(i))
 		if err != nil {
+			cleanupTerminals(ctx, client, created)
 			return Wall{}, fmt.Errorf("rebuild wall slot %d: %w", i, err)
 		}
+		created = append(created, res.Terminal)
 		if err := labelSlot(ctx, client, res.Terminal, opts); err != nil {
-			cleanupTerminals(ctx, client, []string{res.Terminal})
+			cleanupTerminals(ctx, client, created)
 			return Wall{}, fmt.Errorf("label rebuilt wall slot %d: %w", i, err)
 		}
 		wall.Slots[i] = Slot{
@@ -319,17 +433,24 @@ func reuseWall(
 	return wall, nil
 }
 
-func splitNeighbor(slots []Slot, idx int) (pane, dir string) {
-	rows := shape(len(slots))
+// splitNeighbor picks the pane and direction that rebuild idx in the given row
+// layout. Slots in a row split right from their left neighbor; the first slot
+// of a later row splits down from the row above's first slot, so every row
+// stays a band of the saved shape.
+func splitNeighbor(slots []Slot, idx int, rows []int) (pane, dir string) {
 	rowStart := 0
+	above := -1
 	for _, cols := range rows {
 		if idx < rowStart+cols {
-			col := idx - rowStart
-			if col > 0 && slots[idx-1].Pane != "" {
+			if col := idx - rowStart; col > 0 && slots[idx-1].Pane != "" {
 				return slots[idx-1].Pane, "right"
+			}
+			if above >= 0 && above < len(slots) && slots[above].Pane != "" {
+				return slots[above].Pane, "down"
 			}
 			break
 		}
+		above = rowStart
 		rowStart += cols
 	}
 	for j := idx - 1; j >= 0; j-- {
@@ -340,8 +461,24 @@ func splitNeighbor(slots []Slot, idx int) (pane, dir string) {
 	return "", ""
 }
 
-// startWall starts slot 0 with herdr labels, reads back the adopted ids and
-// pane id, splits the remaining slots, and labels every placeholder.
+// liveNeighbor is the pane and direction that rebuilds idx in this layout. When
+// no slot above or left survives, the nearest later live slot splits right for
+// it, so a closed slot 0 recovers beside its neighbor.
+func liveNeighbor(slots []Slot, idx int, rows []int) (pane, dir string) {
+	if pane, dir := splitNeighbor(slots, idx, rows); pane != "" {
+		return pane, dir
+	}
+	for j, s := range slots {
+		if j != idx && s.Pane != "" {
+			return s.Pane, "right"
+		}
+	}
+	return "", ""
+}
+
+// startWall splits the run terminal's pane right for slot 0 and lays the rest
+// of the grid out beside it. Every placeholder it creates is labeled with the
+// run's ownership; a failure cleans up only those placeholders.
 func startWall(
 	ctx context.Context,
 	client *coreClient,
@@ -349,51 +486,28 @@ func startWall(
 	opts WallOptions,
 	slotCount int,
 ) (Wall, error) {
-	space, tab := wallIDs(opts.RunID)
-	args := []string{
-		"run", "--bg", "--json", "--no-notify",
-		"--name", agentName(opts.Change, "slot", 0),
-		"--cwd", opts.Worktree,
-		"--label", "herdr.space=" + space,
-		"--label", "herdr.tab=" + tab,
-		"--label", "gv.run=" + opts.RunID,
-		"--label", "gv.role=slot",
+	location, err := locateRunPane(ctx, app, opts.Terminal)
+	if err != nil {
+		return Wall{}, err
 	}
-	if opts.Change != "" {
-		args = append(args, "--label", "gv.change="+opts.Change)
-	}
-	args = append(args, "--")
-	args = append(args, slotArgv(0)...)
-	data, err := client.call(ctx, args...)
+	wall := Wall{Space: location.Space, Tab: location.Tab, RunTab: true}
+
+	res, err := app.splitPane(ctx, location.Pane, "right", slotArgv(0))
 	if err != nil {
 		return Wall{}, fmt.Errorf("open run wall: %w", err)
 	}
-	var terminal terminalInfo
-	if err := decodeHC([]string{"run"}, data, &terminal); err != nil {
-		return Wall{}, err
-	}
-	if terminal.Address == "" {
-		return Wall{}, errors.New("open run wall: hc run returned no terminal address")
-	}
-
-	created := []string{terminal.Address}
+	created := []string{res.Terminal}
 	cleanupOnErr := func(err error) (Wall, error) {
 		cleanupTerminals(ctx, client, created)
 		return Wall{}, err
 	}
-
-	wall, err := readWallBack(ctx, client, Wall{Space: space, Tab: tab}, terminal.Address)
-	if err != nil {
-		return cleanupOnErr(err)
-	}
-	slot0Pane, err := waitSlotPane(ctx, app, terminal.Address)
-	if err != nil {
-		return cleanupOnErr(err)
+	if err := labelSlot(ctx, client, res.Terminal, opts); err != nil {
+		return cleanupOnErr(fmt.Errorf("label wall slot 0: %w", err))
 	}
 
-	rows := shape(slotCount)
+	rows := runTabShape(slotCount)
 	slots := make([]Slot, slotCount)
-	slots[0] = Slot{Pane: slot0Pane, Terminal: terminal.Address}
+	slots[0] = Slot{Pane: res.Pane, Terminal: res.Terminal}
 
 	rowStarts := make([]int, len(rows))
 	pos := 0
@@ -436,6 +550,37 @@ func startWall(
 	return wall, nil
 }
 
+// runLocation is where the run terminal sits in the app: the tab a new grid
+// joins and the pane it splits from.
+type runLocation struct {
+	Space string
+	Tab   string
+	Pane  string
+}
+
+// locateRunPane finds the run terminal's space, tab, and pane. It runs before
+// any app mutation, so a missing or pane-less run terminal leaves the window
+// alone.
+func locateRunPane(ctx context.Context, app *appClient, terminal string) (runLocation, error) {
+	if terminal == "" {
+		return runLocation{}, errors.New("open run wall: no run terminal")
+	}
+	state, err := app.ls(ctx)
+	if err != nil {
+		return runLocation{}, fmt.Errorf("open run wall: %w", err)
+	}
+	for _, sp := range state.Spaces {
+		for _, tb := range sp.Tabs {
+			for _, term := range tb.Terminals {
+				if term.Terminal == terminal && term.Pane != "" {
+					return runLocation{Space: sp.ID, Tab: tb.ID, Pane: term.Pane}, nil
+				}
+			}
+		}
+	}
+	return runLocation{}, fmt.Errorf("open run wall: run terminal %s has no pane in herdr-app ls", terminal)
+}
+
 func slotArgv(index int) []string {
 	return []string{
 		"sh", "-c",
@@ -465,16 +610,9 @@ func cleanupTerminals(ctx context.Context, client *coreClient, terminals []strin
 	}
 }
 
-// wallIDs proposes the space and tab ids for one run. The same run id always
-// maps to the same ids, so a resume can find what Herdr adopted.
-func wallIDs(runID string) (space, tab string) {
-	sum := sha256.Sum256([]byte(runID))
-	id := "gv-" + hex.EncodeToString(sum[:6])
-	return id, id + "-w"
-}
-
-// readSlotTerminal reads a saved slot's placeholder terminal. live is false when
-// the terminal is gone, finished, or belongs to another run.
+// readSlotTerminal reads a saved slot's placeholder terminal. live is false
+// when the terminal is gone, finished, or does not belong to this run's grid.
+// Both labels matter: the run terminal carries gv.run too and is never a slot.
 func readSlotTerminal(
 	ctx context.Context,
 	client *coreClient,
@@ -493,69 +631,10 @@ func readSlotTerminal(
 	if err := decodeHC(args, data, &terminal); err != nil {
 		return terminalInfo{}, false, err
 	}
-	if terminal.State != "live" || terminal.Labels["gv.run"] != runID {
+	if terminal.State != "live" ||
+		terminal.Labels["gv.run"] != runID ||
+		terminal.Labels["gv.role"] != "slot" {
 		return terminalInfo{}, false, nil
 	}
 	return terminal, true, nil
-}
-
-// readWallBack waits for slot 0 to report both herdr labels, so the record
-// keeps the ids Herdr actually adopted.
-func readWallBack(ctx context.Context, client *coreClient, wall Wall, terminalAddr string) (Wall, error) {
-	ctx, cancel := context.WithTimeout(ctx, wallReadBackTimeout)
-	defer cancel()
-	args := []string{"get", terminalAddr, "--json"}
-	for {
-		data, err := client.call(ctx, args...)
-		if err != nil {
-			return Wall{}, fmt.Errorf("read run wall terminal %s: %w", terminalAddr, err)
-		}
-		var terminal terminalInfo
-		if err := decodeHC(args, data, &terminal); err != nil {
-			return Wall{}, err
-		}
-		if terminal.Labels["herdr.space"] != "" && terminal.Labels["herdr.tab"] != "" {
-			wall.Space = terminal.Labels["herdr.space"]
-			wall.Tab = terminal.Labels["herdr.tab"]
-			return wall, nil
-		}
-		select {
-		case <-ctx.Done():
-			return Wall{}, fmt.Errorf(
-				"run wall terminal %s has no herdr labels: %w",
-				terminalAddr,
-				ctx.Err(),
-			)
-		case <-time.After(wallPoll):
-		}
-	}
-}
-
-func waitSlotPane(ctx context.Context, app *appClient, terminalAddr string) (string, error) {
-	ctx, cancel := context.WithTimeout(ctx, wallReadBackTimeout)
-	defer cancel()
-	for {
-		state, err := app.ls(ctx)
-		if err != nil {
-			return "", err
-		}
-		for _, sp := range state.Spaces {
-			for _, tb := range sp.Tabs {
-				for _, term := range tb.Terminals {
-					if term.Terminal == terminalAddr && term.Pane != "" {
-						return term.Pane, nil
-					}
-				}
-			}
-		}
-		select {
-		case <-ctx.Done():
-			return "", fmt.Errorf(
-				"run wall terminal %s has no pane in herdr-app ls: %w",
-				terminalAddr,
-				ctx.Err(),
-			)
-		case <-time.After(wallPoll):
-		}
-	}
 }

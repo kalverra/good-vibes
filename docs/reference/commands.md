@@ -186,7 +186,7 @@ read carries an `error` string and does not fail the command. Paths are absolute
 
 ```json
 {
-  "version": 7,
+  "version": 8,
   "project": "/abs/project",
   "changes": [{
     "slug": "herdr-panel", "title": "A good-vibes panel", "status": "implementing",
@@ -264,7 +264,7 @@ read carries an `error` string and does not fail the command. Paths are absolute
                             "cost_usd": 0.12, "has_cost": true}]},
       "cost_per_task": 0.084,
       "worktree": "/abs/worktree", "branch": "gv/herdr-panel", "terminal": "t16",
-      "wall": {"space": "gv-1a2b3c4d5e6f", "tab": "gv-1a2b3c4d5e6f-w"},
+      "wall": {"space": "sp-1", "tab": "tb-1", "run_tab": true},
       "resume": "good-vibes implement herdr-panel --run 20261102-150405-herdr-panel",
       "roles": [{"role": "worker", "harness": "claude", "model": "sonnet", "team": "p1",
                  "usage": {"duration_seconds": 720, "cost_usd": 0.3, "has_cost": true,
@@ -304,7 +304,8 @@ read carries an `error` string and does not fail the command. Paths are absolute
 
 A run's `review` is null until a reviewer writes a verdict, and `terminal` is null outside the Herdr desktop app. `wall`
 holds the Herdr space and tab that show the run's agents, or is null outside the app and when the wall could not be
-opened. Run spend lives in `usage.cost_usd` as one live total, covering checkpointed work and open in-flight turns.
+opened. `run_tab` marks a wall that shares the run terminal's tab; it is absent on an older separate-space wall. Run
+spend lives in `usage.cost_usd` as one live total, covering checkpointed work and open in-flight turns.
 
 Each phase carries `state`: `done`, `active`, or `queued`. The binary decides that state and the folding, so every
 reader shows the same phase marks. `segments` groups adjacent phases in one state: `done` and `queued` runs become one

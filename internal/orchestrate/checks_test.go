@@ -386,7 +386,7 @@ func TestRunFixingCheckEndToEnd(t *testing.T) {
 				); err != nil {
 					return err
 				}
-				_, err := runAgentVerify(req.Dir, "verify", "fixer")
+				err := runAgentVerify(req.Dir, "verify", "fixer")
 				return err
 			case 2:
 				// The gate fix round only has to make the reader pass.

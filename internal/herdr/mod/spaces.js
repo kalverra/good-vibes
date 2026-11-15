@@ -1,15 +1,17 @@
-// Worktree spaces: a running run's wall is its worktree space, nested under
-// the repo, so Herdr shows the run's branch, diff, and files. The binary opens
-// the wall; the panel claims it in shared state and closes it once good-vibes
-// removes the worktree. Lane worktrees open from the Worktree button on their
-// phase row, not automatically.
+// Worktree spaces: a running run's older wall opened its own space at the run
+// worktree, nested under the repo, so Herdr showed the run's branch, diff, and
+// files. Such a wall is the run's worktree space: the panel claims it in shared
+// state and closes it once good-vibes removes the worktree. A newer wall shares
+// the run terminal's own tab (`run_tab`) instead, so the panel owns no space for
+// it and leaves the project space alone. Lane worktrees open from the Worktree
+// button on their phase row, not automatically.
 import { div } from "gpui-kit";
 import { h_flex } from "gpui-base";
 import { exec, panes, run, setShared, shared, spaces, theme } from "herdr";
 
-// WORKTREE_SPACES is the shared record of the spaces this mod follows. Keys
-// are a run id for its wall, or `<run id>/<team>` for a lane. Each value holds
-// the folder and, once Herdr reports it, the space id. Recording before
+// WORKTREE_SPACES is the shared record of the spaces this mod owns. Keys are a
+// run id for a separate-space wall, or `<run id>/<team>` for a lane. Each value
+// holds the folder and, once Herdr reports it, the space id. Recording before
 // `space.new` keeps two copies of the mod from opening the same lane space,
 // and keeping the record after a person closes the space keeps it closed.
 const WORKTREE_SPACES = "good-vibes.worktree-spaces";
@@ -152,16 +154,27 @@ function checkGone(all) {
   }
 }
 
-// wallSpace returns the run's live wall space, or null when the wall is gone.
+// wallSpace returns the live worktree space a run's older wall opened, or null
+// when the wall is gone or shares the run's own tab. A same-tab wall is never a
+// space this mod owns: its space is the person's project space.
 function wallSpace(entry, all = spaces() ?? []) {
+  if (runTab(entry)) return null;
   const id = entry?.wall?.space;
   if (!id) return null;
   return all.find((space) => space.id === id) ?? null;
 }
 
-// syncSpaces claims a running run's wall space and closes claimed spaces whose
-// worktree is gone. It runs on every panel render. The binary opens the wall;
-// the panel never opens a space for a run.
+// runTab returns the recorded run tab for a wall that shares the run terminal's
+// tab, or null for a separate-space wall or no wall.
+function runTab(entry) {
+  if (!entry?.wall?.run_tab) return null;
+  return { space: entry.wall.space ?? null, tab: entry.wall.tab ?? null };
+}
+
+// syncSpaces claims a running run's older worktree space and closes claimed
+// spaces whose worktree is gone. It runs on every panel render. The binary opens
+// the wall; the panel never opens a space for a run, and a wall that shares the
+// run's tab owns no space at all.
 export function syncSpaces(feed) {
   if (!feed) return;
   const all = spaces() ?? [];
@@ -206,10 +219,11 @@ function openWorktree(folder, key, name) {
   run("space.new", { name, folder });
 }
 
-// worktreeButton returns the run's main worktree control. It selects the live
-// wall when there is one, so the person lands among the run's agents; a run
-// with no wall keeps today's behavior. Lane worktrees live on their own phase
-// rows through laneWorktreeButton.
+// worktreeButton returns the run's main worktree control. A wall in the run's
+// own tab selects the recorded space and tab without claiming either, so the
+// person lands among the run's agents. An older separate-space wall is selected
+// as before. A run with no wall keeps today's behavior. Lane worktrees live on
+// their own phase rows through laneWorktreeButton.
 export function worktreeButton(entry) {
   if (!entry?.worktree) return null;
   const t = theme();
@@ -220,6 +234,12 @@ export function worktreeButton(entry) {
     .items_center()
     .child(
       button(t, "Worktree", () => {
+        const tab = runTab(entry);
+        if (tab) {
+          if (tab.space) run("space.select", { id: tab.space });
+          if (tab.tab) run("tab.select", { id: tab.tab });
+          return;
+        }
         const wall = wallSpace(entry);
         if (wall) {
           run("space.select", { id: wall.id });

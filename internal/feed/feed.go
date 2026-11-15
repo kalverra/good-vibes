@@ -17,7 +17,7 @@ import (
 
 // Version is the feed schema version. It bumps on any breaking change, and the
 // panel refuses a version it does not know.
-const Version = 7
+const Version = 8
 
 // Document is one reading of a project.
 type Document struct {
@@ -224,10 +224,12 @@ type FinalGate struct {
 	Checks []Check `json:"checks"`
 }
 
-// Wall is the Herdr space and tab that make up a run's wall.
+// Wall is the Herdr space and tab that make up a run's wall. RunTab means the
+// wall shares the run terminal's tab, so the panel owns no space for it.
 type Wall struct {
-	Space string `json:"space"`
-	Tab   string `json:"tab"`
+	Space  string `json:"space"`
+	Tab    string `json:"tab"`
+	RunTab bool   `json:"run_tab,omitempty"`
 }
 
 // Check is one verify check's row. Log is the absolute path of the verify log
@@ -589,8 +591,9 @@ func buildRun(cfg config.Config, project, slug string, view *runview.View) *Run 
 	}
 	if run.Wall != nil {
 		entry.Wall = &Wall{
-			Space: run.Wall.Space,
-			Tab:   run.Wall.Tab,
+			Space:  run.Wall.Space,
+			Tab:    run.Wall.Tab,
+			RunTab: run.Wall.RunTab,
 		}
 	}
 	entry.Review = reviewFromView(view.Review)

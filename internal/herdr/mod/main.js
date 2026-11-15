@@ -27,8 +27,9 @@ function claimPanel() {
   if (!panels.includes("good-vibes")) setShared("workspace.panels", [...panels, "good-vibes"]);
 }
 
-// BoardNotice replaces a board pane a person still has in a tab. The agents
-// and checks are in the run's wall now, so the pane only explains and closes.
+// BoardNotice replaces a board pane a person still has in a tab. The panel and
+// the run's own tab carry the agents and checks now, so the pane only explains
+// and closes.
 class BoardNotice extends View {
   init(p) {
     const pr = props() ?? p ?? {};
@@ -46,7 +47,7 @@ class BoardNotice extends View {
       .bg(t.background)
       .text_color(t.muted)
       .text_size(12)
-      .child(div().child("The board is gone. Agents and checks are in the run's worktree space."))
+      .child(div().child("The board is gone. The panel and the run tab show the run's agents and checks."))
       .child(
         h_flex()
           .h(22)

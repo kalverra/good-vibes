@@ -1,5 +1,5 @@
 {
-  "version": 7,
+  "version": 8,
   "project": "/project",
   "changes": [
     {
@@ -765,7 +765,8 @@
         "terminal": "t16",
         "wall": {
           "space": "gv-aaaa11112222",
-          "tab": "gv-aaaa11112222-w"
+          "tab": "gv-aaaa11112222-w",
+          "run_tab": true
         },
         "resume": "good-vibes implement running-change --run 20261102-100000-running-change",
         "roles": [

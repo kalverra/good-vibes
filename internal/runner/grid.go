@@ -166,15 +166,20 @@ func (g *Grid) findOrClaimSlotLocked(ctx context.Context, role string) (idx int,
 		}
 	}
 	newIdx := len(g.wall.Slots)
-	lastPane := g.wall.Slots[newIdx-1].Pane
-	if lastPane == "" {
-		lastPane, _ = liveNeighbor(g.wall.Slots, newIdx)
+	targetPane, dir := g.wall.Slots[newIdx-1].Pane, "down"
+	if g.wall.RunTab {
+		// A same-tab grid grows down its first column and then starts the
+		// second column at the top, so it keeps the run pane on its left.
+		targetPane, dir = liveNeighbor(g.wall.Slots, newIdx, runTabShape(newIdx+1))
 	}
-	if lastPane == "" {
+	if targetPane == "" {
+		targetPane, dir = liveNeighbor(g.wall.Slots, newIdx, wallShape(g.wall.RunTab, len(g.wall.Slots)))
+	}
+	if targetPane == "" {
 		g.disableLocked()
 		return -1, false, false, errors.New("wall tab closed (no live slots)")
 	}
-	res, err := g.app.splitPane(ctx, lastPane, "down", slotArgv(newIdx))
+	res, err := g.app.splitPane(ctx, targetPane, dir, slotArgv(newIdx))
 	if err != nil {
 		if errors.Is(err, exec.ErrNotFound) {
 			g.disableLocked()
@@ -235,7 +240,11 @@ func (g *Grid) recoverSlotLocked(ctx context.Context, idx int, showErr error) (b
 }
 
 func (g *Grid) rebuildSlotLocked(ctx context.Context, idx int) error {
-	neighborPane, dir := liveNeighbor(g.wall.Slots, idx)
+	neighborPane, dir := liveNeighbor(
+		g.wall.Slots,
+		idx,
+		wallShape(g.wall.RunTab, len(g.wall.Slots)),
+	)
 	if neighborPane == "" {
 		g.disableLocked()
 		return errors.New("wall tab closed (no live slots)")
@@ -274,22 +283,11 @@ func (g *Grid) disableLocked() {
 	}
 }
 
-func liveNeighbor(slots []Slot, idx int) (pane, dir string) {
-	if pane, dir := splitNeighbor(slots, idx); pane != "" {
-		return pane, dir
-	}
-	for j, s := range slots {
-		if j != idx && s.Pane != "" {
-			return s.Pane, "right"
-		}
-	}
-	return "", ""
-}
-
 func cloneWall(w Wall) Wall {
 	return Wall{
-		Space: w.Space,
-		Tab:   w.Tab,
-		Slots: slices.Clone(w.Slots),
+		Space:  w.Space,
+		Tab:    w.Tab,
+		RunTab: w.RunTab,
+		Slots:  slices.Clone(w.Slots),
 	}
 }

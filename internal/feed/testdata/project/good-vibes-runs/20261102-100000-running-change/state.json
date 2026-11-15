@@ -88,6 +88,7 @@
   "wall": {
     "space": "gv-aaaa11112222",
     "tab": "gv-aaaa11112222-w",
+    "run_tab": true,
     "slots": [
       {
         "role": "worker",
