@@ -11,6 +11,7 @@ import (
 	"github.com/stretchr/testify/require"
 
 	"github.com/kalverra/good-vibes/internal/config"
+	"github.com/kalverra/good-vibes/internal/fsx"
 	"github.com/kalverra/good-vibes/internal/harness"
 	"github.com/kalverra/good-vibes/internal/orchestrate"
 )
@@ -300,6 +301,172 @@ Limits can be too tight.
 	content, err := os.ReadFile(runsPath) //nolint:gosec // test fixture path
 	require.NoError(t, err)
 	assert.Equal(t, 1, strings.Count(string(content), "x"), "the reused check did not run again")
+}
+
+const fixingCheckEndToEndConfig = `
+[implement.profiles.careful]
+review_cadence = "task"
+
+[implement.verify]
+parallel = false
+
+[[implement.verify.checks]]
+name = "fixer"
+run = 'mkdir -p gen && cp source.txt gen/out.txt'
+fix = true
+paths = ["source.txt", "gen/**"]
+
+[[implement.verify.checks]]
+name = "stray"
+run = 'printf x >> stray.txt'
+paths = ["source.txt"]
+
+[[implement.verify.checks]]
+name = "reader"
+run = 'test -f pass.txt'
+
+[[implement.verify.checks]]
+name = "docs"
+run = "true"
+paths = ["docs/**"]
+`
+
+const fixingCheckEndToEndDesign = `# Design: Rate limit the API
+
+## Context
+
+Traffic is uneven.
+
+## Approach
+
+Count per key.
+
+## Verification
+
+Integration test with Redis.
+
+## Risks
+
+Limits can be too tight.
+
+## TODO
+
+### Phase 1: Storage
+
+- [ ] First task
+- [ ] Second task
+`
+
+// TestRunFixingCheckEndToEnd covers the design's end-to-end requirement with one
+// fixing check and a reader. The worker records a fixer pass through the CLI,
+// the first task gate reuses it, and the second task edits a covered input so
+// the gate runs the fixer live. The rows settle to the real statuses, the log
+// and worker feedback name the fixer's writes, and only the unmarked writer
+// reaches the moved-file warning.
+func TestRunFixingCheckEndToEnd(t *testing.T) {
+	t.Parallel()
+	dir, _ := newRunProjectWithDesign(t, fixingCheckEndToEndDesign)
+	require.NoError(t, fsx.WriteFile(
+		filepath.Join(dir, "good-vibes.toml"),
+		[]byte(fixingCheckEndToEndConfig),
+	))
+	gitRun(t, dir, "add", "-A")
+	gitRun(t, dir, "commit", "-q", "-m", "fixing check")
+	cfg := agentVerifyRunConfig(t, dir)
+
+	fake := &fakeHarness{
+		skipWorkWrite: true,
+		onWorker: func(f *fakeHarness, req harness.Request) error {
+			switch f.workerCount() {
+			case 1:
+				// Write the fixer's input, then record the pass the way a
+				// worker would, so the task gate reuses the agent's run.
+				if err := os.WriteFile(
+					filepath.Join(req.Dir, "source.txt"), []byte("first\n"), 0o600,
+				); err != nil {
+					return err
+				}
+				_, err := runAgentVerify(req.Dir, "verify", "fixer")
+				return err
+			case 2:
+				// The gate fix round only has to make the reader pass.
+				return os.WriteFile(filepath.Join(req.Dir, "pass.txt"), []byte("ok\n"), 0o600)
+			case 3:
+				// Edit a covered input, so the second task's gate runs the
+				// fixer live instead of reusing a record.
+				return os.WriteFile(filepath.Join(req.Dir, "source.txt"), []byte("second\n"), 0o600)
+			default:
+				return nil
+			}
+		},
+	}
+	observer := &recordingObserver{}
+
+	run, output, err := startRunWithObserver(t, dir, cfg, fake, observer)
+	require.NoError(t, err, output)
+	require.Equal(t, orchestrate.Done, run.Status)
+
+	require.Len(t, run.Checks, 4, "the last gate keeps every configured row")
+	assert.Equal(t, "fixer", run.Checks[0].Name)
+	assert.Equal(t, orchestrate.CheckPassed, run.Checks[0].State)
+	assert.False(t, run.Checks[0].Reused,
+		"the second task changed a covered input, so the fixer ran live")
+	assert.Equal(t, orchestrate.CheckPassed, run.Checks[1].State)
+	assert.Equal(t, orchestrate.CheckPassed, run.Checks[2].State)
+	assert.Equal(t, orchestrate.CheckSkipped, run.Checks[3].State)
+
+	firstLog := "verify-p1-t1-a2.log"
+	var settled []orchestrate.CheckState
+	queuedDocs := false
+	for _, event := range observer.snapshot() {
+		if event.Kind != orchestrate.EventCheck || len(event.Checks) != 4 {
+			continue
+		}
+		if event.Checks[0].Log != firstLog {
+			continue
+		}
+		settled = event.Checks
+		if event.Checks[3].State == orchestrate.CheckQueued {
+			queuedDocs = true
+		}
+	}
+	require.NotNil(t, settled, "the run reports the first task's rows")
+	assert.True(t, queuedDocs, "a skipped row waits queued until the fixing checks finish")
+	assert.Equal(t, orchestrate.CheckPassed, settled[0].State)
+	assert.True(t, settled[0].Reused, "the task gate reuses the worker's pass")
+	assert.Equal(t, "agent p1 t1", settled[0].ReusedFrom)
+	assert.Equal(t, orchestrate.CheckPassed, settled[2].State)
+	assert.Equal(t, orchestrate.CheckSkipped, settled[3].State, "the queued row settles to skipped")
+	for _, check := range settled {
+		assert.NotEqual(t, orchestrate.CheckQueued, check.State,
+			"every row settles before verify-done")
+	}
+
+	runDir := filepath.Join(dir, ".good-vibes", "runs", run.ID)
+	reusedLog := readDesign(t, filepath.Join(runDir, firstLog))
+	assert.Contains(t, reusedLog, "### fixer (passed, reused from agent p1 t1")
+	assert.Contains(t, reusedLog, "Changed: gen/out.txt")
+	liveLog := readDesign(t, filepath.Join(runDir, "verify-p1-t2-a2.log"))
+	assert.Contains(t, liveLog, "### fixer (passed, ")
+	assert.NotContains(t, liveLog, "### fixer (passed, reused")
+	assert.Contains(t, liveLog, "Changed: gen/out.txt")
+
+	require.GreaterOrEqual(t, len(fake.workerRequests), 2)
+	assert.Contains(t, fake.workerRequests[1].Prompt, "fixer changed: gen/out.txt",
+		"worker feedback names the fixer's original writes")
+	assert.Contains(t, fake.workerRequests[1].Prompt, "Skipped: docs (no matching files)")
+
+	warnings := 0
+	for _, event := range observer.snapshot() {
+		if event.Kind != orchestrate.EventLog ||
+			!strings.Contains(event.Log, "set fix = true for a check that may write") {
+			continue
+		}
+		warnings++
+		assert.Contains(t, event.Log, "stray.txt", "the warning names the unmarked writer")
+		assert.NotContains(t, event.Log, "gen/out.txt", "a marked fixer never reaches the warning")
+	}
+	assert.Positive(t, warnings, "the unmarked writer emits the warning")
 }
 
 func TestRunReusesTaskChecksOnFixRound(t *testing.T) {
