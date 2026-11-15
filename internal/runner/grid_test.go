@@ -71,7 +71,9 @@ func TestGridShowClaimsReusesAndMemos(t *testing.T) {
 
 func TestGridShowLaneRace(t *testing.T) {
 	t.Parallel()
-	fakeApp := &wallFakeApp{}
+	fakeApp := &wallFakeApp{
+		statusState: appStatus{Space: "sp-2", Tab: "tb-2", Pane: "p-2"},
+	}
 	var saveMu sync.Mutex
 	var lastSaved Wall
 	wall := Wall{
@@ -125,13 +127,17 @@ func TestGridShowLaneRace(t *testing.T) {
 	assert.Len(t, lastSaved.Slots, len(roles))
 	saveMu.Unlock()
 	assert.Len(t, fakeApp.showRequests(), len(roles)*2)
+	assert.Equal(t, len(roles)*2, fakeApp.statusCalls())
+	assert.Len(t, fakeApp.focusRequests(), len(roles)*2*3)
 }
 
 func TestCoreWarmSpareUnplacedUntilAdopted(t *testing.T) {
 	t.Parallel()
 	fake := newFakeHC()
 	fake.killDelay = 1
-	fakeApp := &wallFakeApp{}
+	fakeApp := &wallFakeApp{
+		statusState: appStatus{Space: "sp-2", Tab: "tb-2", Pane: "p-2"},
+	}
 	wall := Wall{
 		Space: "sp-1",
 		Tab:   "tb-1",
@@ -155,6 +161,7 @@ func TestCoreWarmSpareUnplacedUntilAdopted(t *testing.T) {
 	require.NoError(t, err)
 	require.NotEmpty(t, first.Session)
 	require.Len(t, fakeApp.showRequests(), 1)
+	require.Equal(t, 1, fakeApp.statusCalls())
 
 	// Warm a spare; it must not call terminal.show while waiting.
 	runner.Warm(context.Background(), "worker", inner, harness.Request{
@@ -165,8 +172,10 @@ func TestCoreWarmSpareUnplacedUntilAdopted(t *testing.T) {
 	<-spare.ready
 	require.NoError(t, spare.err)
 	assert.Len(t, fakeApp.showRequests(), 1, "warm spare must stay unplaced until adopted")
+	assert.Equal(t, 1, fakeApp.statusCalls(), "a warm spare takes no focus snapshot")
 
-	// Adopt the spare in the next turn; it must show in slot 0 (p1).
+	// Adopt the spare in the next turn; it must show in slot 0 (p1) and put
+	// the person's view back.
 	_, err = adapter.Run(context.Background(), harness.Request{
 		Dir: runner.worktree, Prompt: "two", Model: "top",
 	})
@@ -176,12 +185,16 @@ func TestCoreWarmSpareUnplacedUntilAdopted(t *testing.T) {
 	require.Len(t, shows, 2)
 	assert.Equal(t, "p1", shows[1].Pane)
 	assert.Equal(t, spare.info.Pane, shows[1].Terminal)
+	assert.Equal(t, 2, fakeApp.statusCalls())
+	assert.Len(t, fakeApp.focusRequests(), 2*3)
 }
 
 func TestCoreKeptAgentOnResumePlacedInSlot(t *testing.T) {
 	t.Parallel()
 	fake := newFakeHC()
-	fakeApp := &wallFakeApp{}
+	fakeApp := &wallFakeApp{
+		statusState: appStatus{Space: "sp-1", Tab: "tb-2", Pane: "p-2"},
+	}
 	wall := Wall{
 		Space: "sp-1",
 		Tab:   "tb-1",
@@ -211,7 +224,8 @@ func TestCoreKeptAgentOnResumePlacedInSlot(t *testing.T) {
 	assert.Equal(t, "p1", shows[0].Pane)
 	assert.Equal(t, "t-"+name, shows[0].Terminal)
 
-	// Second turn keeping the same agent hits the memo and skips terminal.show.
+	// Second turn keeping the same agent hits the memo and skips terminal.show,
+	// so it takes no focus snapshot and restores nothing.
 	_, err = adapter.Run(context.Background(), harness.Request{
 		Dir:     runner.worktree,
 		Prompt:  "next",
@@ -219,6 +233,8 @@ func TestCoreKeptAgentOnResumePlacedInSlot(t *testing.T) {
 	})
 	require.NoError(t, err)
 	assert.Len(t, fakeApp.showRequests(), 1)
+	assert.Equal(t, 1, fakeApp.statusCalls())
+	assert.Len(t, fakeApp.focusRequests(), 2)
 }
 
 func TestCorePlaceFailureWarnsOnceAndContinues(t *testing.T) {
@@ -264,6 +280,203 @@ func TestCorePlaceFailureWarnsOnceAndContinues(t *testing.T) {
 	lines := strings.Split(strings.TrimSpace(stderr.String()), "\n")
 	require.Len(t, lines, 1)
 	assert.Contains(t, lines[0], "app down")
+}
+
+func TestGridShowRestoresFocus(t *testing.T) {
+	t.Parallel()
+	cases := []struct {
+		name  string
+		prior appStatus
+		want  []focusRequest
+	}{
+		{
+			name:  "another space",
+			prior: appStatus{Space: "sp-2", Tab: "tb-2", Pane: "p-2"},
+			want: []focusRequest{
+				{Command: "space.select", ID: "sp-2"},
+				{Command: "tab.select", ID: "tb-2"},
+				{Command: "pane.focus", Pane: "p-2"},
+			},
+		},
+		{
+			name:  "another tab in the same space",
+			prior: appStatus{Space: "sp-1", Tab: "tb-2", Pane: "p-2"},
+			want: []focusRequest{
+				{Command: "tab.select", ID: "tb-2"},
+				{Command: "pane.focus", Pane: "p-2"},
+			},
+		},
+		{
+			name:  "another pane in the same tab",
+			prior: appStatus{Space: "sp-1", Tab: "tb-1", Pane: "p-2"},
+			want:  []focusRequest{{Command: "pane.focus", Pane: "p-2"}},
+		},
+		{
+			name:  "the target pane already",
+			prior: appStatus{Space: "sp-1", Tab: "tb-1", Pane: "p1"},
+			want:  nil,
+		},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+			fakeApp := &wallFakeApp{statusState: tc.prior}
+			wall := Wall{
+				Space:  "sp-1",
+				Tab:    "tb-1",
+				RunTab: true,
+				Slots:  []Slot{{Pane: "p1", Terminal: "t-s1"}},
+			}
+			grid := NewGrid(wall, WallOptions{RunID: "run-1", AppCommand: fakeApp.command}, nil)
+			ctx := context.Background()
+
+			require.NoError(t, grid.Show(ctx, "worker", "t-w"))
+			assert.Equal(t, 1, fakeApp.statusCalls(), "one snapshot per placement")
+			assert.Equal(t, tc.want, fakeApp.focusRequests())
+			require.Len(t, fakeApp.showRequests(), 1)
+
+			// A repeated show is memoized: no snapshot and no restore.
+			require.NoError(t, grid.Show(ctx, "worker", "t-w"))
+			assert.Equal(t, 1, fakeApp.statusCalls())
+			assert.Equal(t, tc.want, fakeApp.focusRequests())
+			assert.Len(t, fakeApp.showRequests(), 1)
+		})
+	}
+}
+
+func TestGridShowSkipsPlacementWhenFocusSnapshotFails(t *testing.T) {
+	t.Parallel()
+	fakeHC := &wallFakeHC{}
+	fakeApp := &wallFakeApp{statusErr: errors.New("window busy")}
+	var saved []Wall
+	wall := Wall{
+		Space: "sp-1",
+		Tab:   "tb-1",
+		Slots: []Slot{
+			{Pane: "p1", Terminal: "t1"},
+			{Pane: "p2", Terminal: "t2"},
+		},
+	}
+	grid := NewGrid(wall, WallOptions{
+		RunID:       "run-1",
+		CoreCommand: fakeHC.command,
+		AppCommand:  fakeApp.command,
+	}, func(w Wall) error {
+		saved = append(saved, w)
+		return nil
+	})
+	ctx := context.Background()
+
+	err := grid.Show(ctx, "worker", "t-w")
+	require.ErrorContains(t, err, "read window focus")
+	require.ErrorContains(t, err, "window busy")
+	assert.Empty(t, fakeApp.showRequests(), "no show without a snapshot")
+	assert.Empty(t, fakeApp.splitRequests(), "no grid mutation without a snapshot")
+	assert.Empty(t, saved)
+	assert.Empty(t, grid.Wall().Slots[0].Role)
+
+	// A transient failure leaves the grid enabled for the next placement.
+	fakeApp.mu.Lock()
+	fakeApp.statusErr = nil
+	fakeApp.mu.Unlock()
+	require.NoError(t, grid.Show(ctx, "worker", "t-w"))
+	assert.Equal(t, "worker", grid.Wall().Slots[0].Role)
+}
+
+func TestGridShowKeepsSlotWhenFocusRestoreFails(t *testing.T) {
+	t.Parallel()
+	fakeApp := &wallFakeApp{
+		statusState: appStatus{Space: "sp-2", Tab: "tb-2", Pane: "p-2"},
+		commandErrs: map[string]error{"space.select": errors.New("space gone")},
+	}
+	var saved []Wall
+	wall := Wall{
+		Space: "sp-1",
+		Tab:   "tb-1",
+		Slots: []Slot{
+			{Pane: "p1", Terminal: "t1"},
+			{Pane: "p2", Terminal: "t2"},
+		},
+	}
+	grid := NewGrid(wall, WallOptions{RunID: "run-1", AppCommand: fakeApp.command}, func(w Wall) error {
+		saved = append(saved, w)
+		return nil
+	})
+	ctx := context.Background()
+
+	err := grid.Show(ctx, "worker", "t-w")
+	require.ErrorContains(t, err, "restore focus to space sp-2")
+	require.Len(t, fakeApp.showRequests(), 1, "the agent is visible before the restore fails")
+	assert.Equal(t, "worker", grid.Wall().Slots[0].Role)
+	require.NotEmpty(t, saved)
+	assert.Equal(t, "worker", saved[len(saved)-1].Slots[0].Role)
+
+	// The failed restore does not disable the grid or clear the memo.
+	assert.False(t, grid.disabled)
+	require.NoError(t, grid.Show(ctx, "worker", "t-w"))
+	assert.Len(t, fakeApp.showRequests(), 1, "memo hit after the visible show")
+	err = grid.Show(ctx, "reviewer-1", "t-r1")
+	require.ErrorContains(t, err, "restore focus to space sp-2")
+	assert.Equal(t, "reviewer-1", grid.Wall().Slots[1].Role)
+	assert.Len(t, fakeApp.showRequests(), 2)
+}
+
+func TestCoreFocusRestoreFailureWarnsAndKeepsRunSemantics(t *testing.T) {
+	t.Parallel()
+	fake := newFakeHC()
+	fakeApp := &wallFakeApp{
+		statusState: appStatus{Space: "sp-2", Tab: "tb-2", Pane: "p-2"},
+		commandErrs: map[string]error{"space.select": errors.New("space gone")},
+	}
+	wall := Wall{
+		Space: "sp-1",
+		Tab:   "tb-1",
+		Slots: []Slot{{Pane: "p1", Terminal: "t-s1"}},
+	}
+	grid := NewGrid(wall, WallOptions{RunID: "run-1", AppCommand: fakeApp.command}, nil)
+	var stderr strings.Builder
+	worktree := t.TempDir()
+	fake.mu.Lock()
+	fake.terminals[fake.terminal] = fakeHCTerminal{status: statusIdle, cwd: worktree, state: "live"}
+	fake.mu.Unlock()
+	runner, err := New(Options{
+		Worktree:    worktree,
+		RunID:       "run-1",
+		Change:      "rate-limit-api",
+		Grid:        grid,
+		Reviewers:   1,
+		Environ:     []string{"HC_TERMINAL_ID=" + fake.terminal},
+		CoreCommand: fake.command,
+		Ready:       ReadyOptions{StartQuiet: -1, DeliveryCheck: -1},
+		Stderr:      &stderr,
+	})
+	require.NoError(t, err)
+
+	adapter, err := runner.Wrap(fakeAdapter{name: "claude"}, "worker")
+	require.NoError(t, err)
+
+	first, err := adapter.Run(context.Background(), harness.Request{
+		Dir: runner.worktree, Prompt: "one",
+	})
+	require.NoError(t, err)
+	require.NotEmpty(t, first.Session)
+	assert.Equal(t, "worker", grid.Wall().Slots[0].Role)
+	require.Len(t, fakeApp.showRequests(), 1, "the agent is visible despite the restore warning")
+
+	// The continued turn reuses the agent and the memoized slot, so it makes
+	// no new app call and adds no warning.
+	second, err := adapter.Run(context.Background(), harness.Request{
+		Dir: runner.worktree, Prompt: "two", Session: first.Session,
+	})
+	require.NoError(t, err)
+	assert.NotEmpty(t, second.Session)
+	assert.Len(t, fakeApp.showRequests(), 1)
+	assert.Equal(t, 1, fakeApp.statusCalls())
+
+	lines := strings.Split(strings.TrimSpace(stderr.String()), "\n")
+	require.Len(t, lines, 1)
+	assert.Contains(t, lines[0], "restore focus to space sp-2")
+	assert.NotContains(t, lines[0], "run failed")
 }
 
 func TestGridShowRebuildsClosedPane(t *testing.T) {
@@ -358,6 +571,99 @@ func TestGridShowRebuildsClosedSlotZeroFromLiveNeighbor(t *testing.T) {
 	require.Len(t, splits, 1)
 	assert.Equal(t, "p2", splits[0].Pane)
 	assert.Equal(t, "p3", grid.Wall().Slots[0].Pane)
+}
+
+func TestGridShowRestoresFocusAfterRebuildingClosedSlot(t *testing.T) {
+	t.Parallel()
+	fakeHC := &wallFakeHC{}
+	fakeApp := &wallFakeApp{
+		statusState: appStatus{Space: "sp-1", Tab: "tb-2", Pane: "p-2"},
+		lsState: appLS{
+			Spaces: []appSpace{
+				{ID: "sp-1", Tabs: []appTab{{ID: "tb-1", Terminals: []appTerminal{{Terminal: "t1", Pane: "p1"}}}}},
+			},
+		},
+		splits:      []paneSplitResult{{Pane: "p9", Terminal: "t99"}},
+		showPaneErr: map[string]error{"p2": errors.New("pane not found")},
+	}
+	wall := Wall{
+		Space: "sp-1",
+		Tab:   "tb-1",
+		Slots: []Slot{
+			{Role: "worker", Pane: "p1", Terminal: "t1"},
+			{Pane: "p2", Terminal: "t2"},
+		},
+	}
+	grid := NewGrid(wall, WallOptions{
+		RunID:       "run-1",
+		CoreCommand: fakeHC.command,
+		AppCommand:  fakeApp.command,
+	}, nil)
+
+	require.NoError(t, grid.Show(context.Background(), "reviewer-1", "t-r1"))
+
+	splits := fakeApp.splitRequests()
+	require.Len(t, splits, 1)
+	assert.Equal(t, "p1", splits[0].Pane)
+	assert.Equal(t, "right", splits[0].Direction)
+
+	shows := fakeApp.showRequests()
+	require.Len(t, shows, 2)
+	assert.Equal(t, "p2", shows[0].Pane)
+	assert.Equal(t, "p9", shows[1].Pane)
+	assert.Equal(t, []focusRequest{
+		{Command: "tab.select", ID: "tb-2"},
+		{Command: "pane.focus", Pane: "p-2"},
+	}, fakeApp.focusRequests(), "the rebuilt slot restores focus after the show")
+}
+
+func TestGridStableSlotsAcrossReplacementsDropsAndFinalRoles(t *testing.T) {
+	t.Parallel()
+	fakeApp := &wallFakeApp{
+		statusState: appStatus{Space: "sp-2", Tab: "tb-2", Pane: "p-2"},
+	}
+	wall := Wall{
+		Space:  "sp-1",
+		Tab:    "tb-1",
+		RunTab: true,
+		Slots: []Slot{
+			{Pane: "p1", Terminal: "t1"},
+			{Pane: "p2", Terminal: "t2"},
+			{Pane: "p3", Terminal: "t3"},
+			{Pane: "p4", Terminal: "t4"},
+		},
+	}
+	grid := NewGrid(wall, WallOptions{RunID: "run-1", AppCommand: fakeApp.command}, nil)
+	ctx := context.Background()
+
+	// A fresh session starts the worker; a continued turn replaces it in place.
+	require.NoError(t, grid.Show(ctx, "worker", "t-w1"))
+	require.NoError(t, grid.Show(ctx, "reviewer-1", "t-r1"))
+	require.NoError(t, grid.Show(ctx, "worker", "t-w2"))
+	require.NoError(t, grid.Show(ctx, "reviewer-2", "t-r2"))
+
+	// Dropping reviewer-1 frees slot 1; the final worker takes it.
+	grid.Release("reviewer-1")
+	require.NoError(t, grid.Show(ctx, "final-worker", "t-fw"))
+	grid.Release("reviewer-2")
+	require.NoError(t, grid.Show(ctx, "final-reviewer", "t-fr"))
+
+	slots := grid.Wall().Slots
+	require.Len(t, slots, 4)
+	assert.Equal(t, "worker", slots[0].Role)
+	assert.Equal(t, "final-worker", slots[1].Role)
+	assert.Equal(t, "final-reviewer", slots[2].Role)
+	assert.Empty(t, slots[3].Role)
+	assert.Equal(t, "p1", slots[0].Pane)
+	assert.Equal(t, "p2", slots[1].Pane)
+	assert.Equal(t, "p3", slots[2].Pane)
+
+	var panes []string
+	for _, show := range fakeApp.showRequests() {
+		panes = append(panes, show.Pane)
+	}
+	assert.Equal(t, []string{"p1", "p2", "p1", "p3", "p2", "p3"}, panes)
+	assert.Len(t, fakeApp.focusRequests(), 6*3, "every visible placement restores the view")
 }
 
 func TestCoreClosedTabWarnsOnceAndFallsBackToSubAgents(t *testing.T) {

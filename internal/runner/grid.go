@@ -72,6 +72,16 @@ func (g *Grid) Show(ctx context.Context, role, terminal string) error {
 		return nil
 	}
 
+	// Read the focus terminal.show is about to steal. A failure skips the
+	// placement rather than moving the person's view with no way back.
+	prior, err := g.app.snapshot(ctx)
+	if err != nil {
+		if errors.Is(err, exec.ErrNotFound) {
+			g.disableLocked()
+		}
+		return fmt.Errorf("read window focus: %w", err)
+	}
+
 	idx, claimed, grew, err := g.findOrClaimSlotLocked(ctx, role)
 	if err != nil {
 		return err
@@ -119,13 +129,23 @@ func (g *Grid) Show(ctx context.Context, role, terminal string) error {
 		}
 	}
 
-	g.shown[role] = terminal
-	if (claimed || rebuilt) && g.save != nil {
-		if err := g.save(cloneWall(g.wall)); err != nil {
-			return err
-		}
+	// The agent is visible, so the claim stands even if the view cannot be
+	// put back. Focus restoration is best effort and never disables the grid.
+	target := focusSnapshot{
+		Space: g.wall.Space,
+		Tab:   g.wall.Tab,
+		Pane:  g.wall.Slots[idx].Pane,
 	}
-	return nil
+	g.shown[role] = terminal
+	var saveErr error
+	if (claimed || rebuilt) && g.save != nil {
+		saveErr = g.save(cloneWall(g.wall))
+	}
+	restoreErr := g.app.restoreFocus(ctx, prior, target)
+	if saveErr != nil {
+		return saveErr
+	}
+	return restoreErr
 }
 
 // Release frees role's slot and clears its Show memo. The caller has already

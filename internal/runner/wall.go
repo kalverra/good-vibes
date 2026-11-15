@@ -11,7 +11,11 @@ package runner
 //   - `hc run --bg` without herdr.* labels starts a plain sub-agent.
 //   - `herdr-app do terminal.show` returns `{"ok": true}` and shows the
 //     sub-agent in the slot's pane, but steals focus to the target space, tab,
-//     and pane (`herdr-app ls` still reports the placeholder terminal).
+//     and pane (`herdr-app ls` still reports the placeholder terminal). A show
+//     snapshots `herdr-app status` first and restores the person's focus after.
+//   - `herdr-app status` reports the selected `space` and `tab` plus
+//     `focused_pane`, and `space.select`, `tab.select`, and `pane.focus` take
+//     ids back to it without another show.
 //   - Showing a second live sub-agent into the same slot swaps cleanly;
 //     killing both (`hc kill` + `hc rm`) leaves the placeholder terminal live
 //     and reverts the pane back to it.
@@ -124,6 +128,20 @@ type paneSplitResult struct {
 	Terminal string `json:"terminal"`
 }
 
+// appStatus is the part of `herdr-app status` a placement restores.
+type appStatus struct {
+	Space string `json:"space"`
+	Tab   string `json:"tab"`
+	Pane  string `json:"focused_pane"`
+}
+
+// focusSnapshot is the window focus to put back after terminal.show steals it.
+type focusSnapshot struct {
+	Space string
+	Tab   string
+	Pane  string
+}
+
 func execHerdrApp(ctx context.Context, args ...string) ([]byte, []byte, error) {
 	cmd := exec.CommandContext(ctx, "herdr-app", args...) //nolint:gosec // fixed binary and constructed args
 	var stdout, stderr bytes.Buffer
@@ -212,6 +230,56 @@ func (c *appClient) showTerminal(ctx context.Context, terminal, pane string) err
 		Pane:     pane,
 	}
 	return c.do(ctx, "terminal.show", req, nil)
+}
+
+// status reads the window's selected space and tab plus its focused pane.
+func (c *appClient) status(ctx context.Context) (appStatus, error) {
+	data, err := c.call(ctx, "status")
+	if err != nil {
+		return appStatus{}, err
+	}
+	var state appStatus
+	if err := json.Unmarshal(data, &state); err != nil {
+		return appStatus{}, fmt.Errorf("decode herdr-app status: %w", err)
+	}
+	return state, nil
+}
+
+// snapshot records the focus a placement must put back.
+func (c *appClient) snapshot(ctx context.Context) (focusSnapshot, error) {
+	state, err := c.status(ctx)
+	if err != nil {
+		return focusSnapshot{}, err
+	}
+	return focusSnapshot(state), nil
+}
+
+// restoreFocus puts the prior selection back after terminal.show moved it to
+// the target. It changes only fields that differ and stops at the first failed
+// command, because a tab or pane restore needs its space selected first.
+func (c *appClient) restoreFocus(ctx context.Context, prior, target focusSnapshot) error {
+	if prior.Space != "" && prior.Space != target.Space {
+		if err := c.do(ctx, "space.select", struct {
+			ID string `json:"id"`
+		}{ID: prior.Space}, nil); err != nil {
+			return fmt.Errorf("restore focus to space %s: %w", prior.Space, err)
+		}
+	}
+	if prior.Tab != "" && prior.Tab != target.Tab {
+		if err := c.do(ctx, "tab.select", struct {
+			ID string `json:"id"`
+		}{ID: prior.Tab}, nil); err != nil {
+			return fmt.Errorf("restore focus to tab %s: %w", prior.Tab, err)
+		}
+	}
+	if prior.Pane != "" && prior.Pane != target.Pane {
+		if err := c.do(ctx, "pane.focus", struct {
+			Pane string `json:"pane"`
+		}{Pane: prior.Pane}, nil); err != nil {
+			return fmt.Errorf("restore focus to pane %s: %w", prior.Pane, err)
+		}
+	}
+	return nil
 }
 
 // shape maps a slot count to row widths, capped at two columns per row because

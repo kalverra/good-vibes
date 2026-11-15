@@ -301,7 +301,7 @@ locations, panel cleanup, resume, parallel lanes, and responsive TUI behavior ac
   resume, same-tab reuse, complete/partial slot loss, and panel ownership with unit and mod tests. Amend
   `ARCHITECTURE.md`'s **Herdr integration** section to assign live agent output to native Herdr panes and run status to
   good-vibes, and update the affected Herdr guide behavior.
-- [ ] Wrap slot replacement in focus snapshot and best-effort restoration while keeping placement nonfatal and memoized.
+- [x] Wrap slot replacement in focus snapshot and best-effort restoration while keeping placement nonfatal and memoized.
   Prove fresh sessions, continued turns, warm-spare adoption, dropped roles, final-gate roles, and parallel lane roles keep
   their existing run semantics and stable slots, including closed-slot recovery and no-app fallback. Update the Herdr guide's
   focus, resume, and agent-discovery sections for both grid locations.

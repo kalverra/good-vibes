@@ -274,8 +274,25 @@ slots instead of opening a second grid. A dead slot is rebuilt from a live neigh
 when every slot is gone, a fresh grid opens beside the run terminal you resumed from. Closing the whole tab ends the run
 terminal as well, so cancel from the dashboard rather than closing its tab.
 
+Resume keeps your view too. Each placement puts back the space, tab, and pane you had selected before the agent was shown.
+A resumed shared-tab grid stays in its recorded tab even when you resume from another terminal, and an older separate-space
+wall stays in its recorded worktree space; the panel's **Worktree** button is the way back to either. Resuming from the
+original run terminal still gives the same side-by-side layout.
+
 If the wall cannot open, `herdr-app` is missing, or the run terminal has no pane the app can find, the binary warns once
 and leaves the agents as sub-agents in the run's tab. A display failure never stops a run.
+
+### Focus while agents are placed
+
+Herdr's `terminal.show` moves the window to the agent's space, tab, and pane. The runner takes a small snapshot first and
+restores only the fields that changed, in space → tab → pane order. If you were already watching the slot, no restore
+commands run. A placement that cannot read the snapshot leaves the placeholder alone and warns rather than moving your
+view; a placement that is visible but cannot restore focus warns and keeps the agent in its slot, so the slot table and
+the run result stay intact. Repeat placements of the same agent are memoized, so a continued turn or a warm-spare adoption
+in the same slot makes no app calls. This applies to the shared-tab grid and to an older separate-space wall.
+
+Placement is best effort, not a Herdr transaction: a very fast manual switch during the swap may still be overridden.
+Dashboard keys never call these app commands. Clicking, focusing, peeking, and zooming native agents remain Herdr's.
 
 In the multiplexer, the binary creates one pane per role in the run worktree. Agent panes split from the run pane and
 never take focus, so your cursor stays where it was; `herdr_split` picks the direction.
@@ -350,9 +367,14 @@ does not run these checks.
 ### Find the agents
 
 In the desktop app, the run's agents are shown in the run tab's slot panes, beside the dashboard, where placeholder panes
-hold the layout. They are also listed as sub-agents of the run terminal, and the panel names each one by role in its
-agent pills or rows. `hc ls` lists them with their status, and `hc get rate-limit-api-reviewer-1-phase2 --json` shows
-the terminal, its labels, and its status. Use the panel's agent pills or the slot panes to peek at, pin, or zoom one.
+hold the layout. An older separate-space wall shows the same agents in its recorded worktree space and tab instead; the
+panel's **Worktree** button selects that space. Both locations use the same slot panes, placeholders, and `gv.role=slot`
+labels, and placement restores whatever view you had before it showed an agent.
+
+The agents are also listed as sub-agents of the run terminal, and the panel names each one by role in its agent pills or
+rows. `hc ls` lists them with their status, and `hc get rate-limit-api-reviewer-1-phase2 --json` shows the terminal, its
+labels, and its status. Use the panel's agent pills or the slot panes to peek at, pin, or zoom one. In an older
+separate-space wall, the panel's Worktree button is the reliable in-app way to reach those panes.
 
 In the multiplexer, ask Herdr for the agents in the session, then jump to one:
 

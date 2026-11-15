@@ -114,6 +114,9 @@ type wallFakeApp struct {
 	showErr     error
 	showPaneErr map[string]error
 	nextIdx     int
+	statusState appStatus
+	statusErr   error
+	commandErrs map[string]error
 }
 
 // runTabApp returns a fake app whose window shows the run terminal in the
@@ -145,9 +148,17 @@ func (f *wallFakeApp) command(_ context.Context, args ...string) ([]byte, []byte
 			return nil, []byte(f.lsErr.Error()), errors.New("exit status 1")
 		}
 		return jsonBytes(f.lsState), nil, nil
+	case "status":
+		if f.statusErr != nil {
+			return nil, []byte(f.statusErr.Error()), errors.New("exit status 1")
+		}
+		return jsonBytes(f.statusState), nil, nil
 	case "do":
 		if len(args) < 3 {
 			return nil, nil, errors.New("herdr-app do needs command and payload")
+		}
+		if cmdErr := f.commandErrs[args[1]]; cmdErr != nil {
+			return jsonBytes(appError{Error: cmdErr.Error()}), nil, errors.New("exit status 1")
 		}
 		switch args[1] {
 		case "pane.split":
@@ -182,6 +193,8 @@ func (f *wallFakeApp) command(_ context.Context, args ...string) ([]byte, []byte
 					return jsonBytes(appError{Error: paneErr.Error()}), nil, errors.New("exit status 1")
 				}
 			}
+			return jsonBytes(map[string]any{"ok": true}), nil, nil
+		case "space.select", "tab.select", "pane.focus":
 			return jsonBytes(map[string]any{"ok": true}), nil, nil
 		default:
 			return jsonBytes(appError{Error: "unknown command"}), nil, errors.New("exit status 1")
@@ -230,6 +243,55 @@ func (f *wallFakeApp) showRequests() []struct {
 			}
 			if json.Unmarshal([]byte(call[2]), &req) == nil {
 				out = append(out, req)
+			}
+		}
+	}
+	return out
+}
+
+// statusCalls counts focus snapshots.
+func (f *wallFakeApp) statusCalls() int {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	calls := 0
+	for _, call := range f.calls {
+		if len(call) > 0 && call[0] == "status" {
+			calls++
+		}
+	}
+	return calls
+}
+
+// focusRequest is one focus-restore command.
+type focusRequest struct {
+	Command string
+	ID      string
+	Pane    string
+}
+
+// focusRequests returns the space, tab, and pane restores in call order.
+func (f *wallFakeApp) focusRequests() []focusRequest {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	var out []focusRequest
+	for _, call := range f.calls {
+		if len(call) < 3 || call[0] != "do" {
+			continue
+		}
+		switch call[1] {
+		case "space.select", "tab.select":
+			var req struct {
+				ID string `json:"id"`
+			}
+			if json.Unmarshal([]byte(call[2]), &req) == nil {
+				out = append(out, focusRequest{Command: call[1], ID: req.ID})
+			}
+		case "pane.focus":
+			var req struct {
+				Pane string `json:"pane"`
+			}
+			if json.Unmarshal([]byte(call[2]), &req) == nil {
+				out = append(out, focusRequest{Command: call[1], Pane: req.Pane})
 			}
 		}
 	}
