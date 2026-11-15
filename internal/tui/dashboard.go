@@ -65,6 +65,9 @@ type DashboardOptions struct {
 	OpenSession func(harnessName string, req harness.Request) (harness.Command, error)
 	// LoadView reloads the run view after a save. Nil disables the view.
 	LoadView func(runID string) (*runview.View, error)
+	// HostedAgents says the runner shows each agent in its own Herdr pane, so
+	// the dashboard renders run status without a Live Inspector.
+	HostedAgents bool
 }
 
 // Dashboard is the live Bubble Tea run view. It also answers phase role
@@ -589,6 +592,20 @@ func (m *dashModel) applyView(msg viewMsg) tea.Cmd {
 // handleKey applies one dashboard key. It returns a command when the key hands
 // the terminal to an agent or closes the dashboard.
 func (m *dashModel) handleKey(key string) (tea.Model, tea.Cmd) {
+	if m.opts.HostedAgents {
+		// Native Herdr panes own agent navigation. Only quitting and the
+		// usage toggle change the status-only dashboard.
+		switch key {
+		case "ctrl+c", "q":
+			if m.cancel != nil {
+				m.cancel()
+			}
+			return m, tea.Quit
+		case "u":
+			m.toggleUsage()
+		}
+		return m, nil
+	}
 	switch {
 	case key == "ctrl+c" || key == "q":
 		if m.cancel != nil {

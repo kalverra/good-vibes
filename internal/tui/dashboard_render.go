@@ -27,6 +27,9 @@ const (
 // render draws the dashboard frame.
 func (m *dashModel) render() string {
 	width := m.frameWidth()
+	if m.opts.HostedAgents {
+		return m.renderHosted(width)
+	}
 	if m.compactViewport() {
 		if m.view == viewFocus {
 			return m.renderCompactFocus(width)
@@ -41,13 +44,36 @@ func (m *dashModel) render() string {
 	footer := m.renderFooter(width)
 	leftWidth, rightWidth := m.masterDetailWidths()
 	height := m.overviewBodyHeightWith(header, footer)
-	left := m.renderMasterPane(leftWidth, height)
+	left := m.renderMasterPane(leftWidth, height, nil)
 	right := m.renderDetailPane(rightWidth, height)
 
 	var b strings.Builder
 	b.WriteString(header)
 	b.WriteByte('\n')
 	b.WriteString(joinPanes(left, right, leftWidth, rightWidth, height))
+	b.WriteByte('\n')
+	b.WriteString(footer)
+	return b.String()
+}
+
+// renderHosted draws the status-only composition for a run whose agents live in
+// Herdr's native panes. The wide layout stacks the full-width plan, lanes,
+// roster, verification detail, and Event Log or Usage. Compact terminals reduce
+// the same sections to one column. Neither layout draws a Live Inspector or a
+// Focus Mode minimap.
+func (m *dashModel) renderHosted(width int) string {
+	if m.compactViewport() {
+		return m.renderCompact(width)
+	}
+	header := m.renderHeader(width)
+	footer := m.renderFooter(width)
+	height := m.overviewBodyHeightWith(header, footer)
+	body := m.renderMasterPane(width, height, m.verifyGateBlock(width))
+
+	var b strings.Builder
+	b.WriteString(header)
+	b.WriteByte('\n')
+	b.WriteString(body)
 	b.WriteByte('\n')
 	b.WriteString(footer)
 	return b.String()
@@ -81,10 +107,12 @@ func (m *dashModel) overviewBodyHeightWith(header, footer string) int {
 	return max(m.height-used, 6)
 }
 
-// renderMasterPane draws the left column of Overview Mode: Plan, active Lanes,
-// Roster & Gates grid, and Event Log (or Usage), with explicit row budgets so
-// Roster & Gates and Event Log/Usage never clip off short terminals.
-func (m *dashModel) renderMasterPane(width, height int) string {
+// renderMasterPane draws Plan, active Lanes, the Roster & Gates grid, optional
+// verification detail, and Event Log (or Usage), with explicit row budgets so
+// Roster & Gates and Event Log/Usage never clip off short terminals. The
+// headless layouts pass nil verify; the hosted dashboard passes its inline
+// verification block so it sits between the roster and the bottom drawer.
+func (m *dashModel) renderMasterPane(width, height int, verify []string) string {
 	if height <= 0 {
 		return ""
 	}
@@ -105,13 +133,17 @@ func (m *dashModel) renderMasterPane(width, height int) string {
 		minBottom = min(minBottom, height)
 	}
 
-	availForAgents := max(height-minBottom-min(planLines, 5)-min(lanesLines, 2), 0)
+	// Verification detail is reserved before the plan and lanes shrink, so an
+	// active gate keeps its check names and failure tails visible.
+	verifyBudget := min(len(verify), max(height-minBottom-1, 0))
+
+	availForAgents := max(height-minBottom-verifyBudget-min(planLines, 5)-min(lanesLines, 2), 0)
 	if agentsLines > availForAgents && len(m.agents) > 0 {
 		agents = m.renderCompactAgents(width, max(availForAgents, 1))
 		agentsLines = lineCount(agents)
 	}
 
-	remaining := max(height-agentsLines-minBottom, 0)
+	remaining := max(height-agentsLines-verifyBudget-minBottom, 0)
 	lanesBudget := min(lanesLines, remaining)
 	remaining -= lanesBudget
 	planBudget := min(planLines, remaining)
@@ -124,6 +156,11 @@ func (m *dashModel) renderMasterPane(width, height int) string {
 		plan = windowPlanLines(plan, planBudget)
 	}
 
+	var verifyBlock string
+	if verifyBudget > 0 {
+		verifyBlock = strings.Join(verify[:verifyBudget], "\n")
+	}
+
 	var sections []string
 	if plan != "" {
 		sections = append(sections, plan)
@@ -133,6 +170,9 @@ func (m *dashModel) renderMasterPane(width, height int) string {
 	}
 	if agents != "" {
 		sections = append(sections, agents)
+	}
+	if verifyBlock != "" {
+		sections = append(sections, verifyBlock)
 	}
 
 	gaps := len(sections)
@@ -335,6 +375,9 @@ func (m *dashModel) renderCompactAgents(width, limit int) string {
 		if agent.index == focused {
 			label += " " + labelStyle.Render("★")
 		}
+		if m.opts.HostedAgents {
+			label = agentLabel(agent)
+		}
 		lines = append(lines, planLine(label, m.agentStatus(agent), width))
 	}
 	status, _, _ := m.gateState(m.gateSummary())
@@ -352,12 +395,30 @@ func (m *dashModel) renderCompactDrawer(width, budget int) string {
 	if budget < 2 {
 		return ""
 	}
+	if m.opts.HostedAgents {
+		return m.renderHostedCompactDrawer(width, budget)
+	}
 	body := budget - 2
 	activityLimit := body / 2
 	inspectorLimit := body - activityLimit
 	var b strings.Builder
 	b.WriteString(m.renderActivityLimit(width, activityLimit))
 	b.WriteString(m.renderInspectorLimit(width, inspectorLimit))
+	return strings.TrimRight(b.String(), "\n")
+}
+
+// renderHostedCompactDrawer stacks verification detail above an activity-only
+// drawer. Native agent panes replace the Live Inspector.
+func (m *dashModel) renderHostedCompactDrawer(width, budget int) string {
+	verify := m.verifyGateBlock(width)
+	verifyBudget := min(len(verify), max(budget-1, 0))
+	activityBudget := max(budget-verifyBudget, 1)
+	var b strings.Builder
+	for _, line := range verify[:verifyBudget] {
+		b.WriteString(line)
+		b.WriteByte('\n')
+	}
+	b.WriteString(m.renderActivityLimit(width, max(activityBudget-1, 0)))
 	return strings.TrimRight(b.String(), "\n")
 }
 
@@ -1576,6 +1637,10 @@ func (m *dashModel) renderCard(agent agentCard, width int) string {
 	if agent.index == m.focusIndex() {
 		title += " ★"
 	}
+	if m.opts.HostedAgents {
+		// Native panes own selection, so a hotkey or pin star would mislead.
+		title = name
+	}
 	rendered := style.Width(width).Height(cardBodyHeight).Render(m.cardBody(agent, width))
 	lines := strings.Split(rendered, "\n")
 	if len(lines) > 0 {
@@ -2474,14 +2539,8 @@ func (m *dashModel) renderFooter(width int) string {
 	} else {
 		pills := make([]string, 0, 7)
 		pills = append(pills, dashHint("ctrl+c", "quit"))
-		if m.opts.OpenSession != nil {
-			pills = append(pills, dashHint("a", "attach"))
-		}
-		pills = append(pills, dashHint("1-9", "pin"))
-		if m.view == viewFocus {
-			pills = append(pills, dashHint("esc", "overview"), dashHint("j/k", "scroll"), dashHint("f", "follow"))
-		} else {
-			pills = append(pills, dashHint("v", "focus"))
+		if m.opts.HostedAgents {
+			// Herdr's native panes own attach, pinning, focus, and scrolling.
 			if !m.compactViewport() {
 				if m.usagePane {
 					pills = append(pills, dashHint("u", "activity"))
@@ -2489,8 +2548,25 @@ func (m *dashModel) renderFooter(width int) string {
 					pills = append(pills, dashHint("u", "usage"))
 				}
 			}
-			if !m.opts.PickPhases && len(m.opts.Roster) == 0 {
-				pills = append(pills, dashHint("j/k", "scroll"), dashHint("f", "follow"))
+		} else {
+			if m.opts.OpenSession != nil {
+				pills = append(pills, dashHint("a", "attach"))
+			}
+			pills = append(pills, dashHint("1-9", "pin"))
+			if m.view == viewFocus {
+				pills = append(pills, dashHint("esc", "overview"), dashHint("j/k", "scroll"), dashHint("f", "follow"))
+			} else {
+				pills = append(pills, dashHint("v", "focus"))
+				if !m.compactViewport() {
+					if m.usagePane {
+						pills = append(pills, dashHint("u", "activity"))
+					} else {
+						pills = append(pills, dashHint("u", "usage"))
+					}
+				}
+				if !m.opts.PickPhases && len(m.opts.Roster) == 0 {
+					pills = append(pills, dashHint("j/k", "scroll"), dashHint("f", "follow"))
+				}
 			}
 		}
 		keysLine := strings.Join(pills, "  ")

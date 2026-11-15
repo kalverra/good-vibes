@@ -498,6 +498,57 @@ func TestResolveRunner(t *testing.T) {
 	}
 }
 
+func TestHostedAgents(t *testing.T) {
+	t.Parallel()
+	core := []string{"HC_TERMINAL_ID=t16"}
+	legacy := []string{"HERDR_ENV=1", "HERDR_PANE_ID=w1:p1"}
+	tests := []struct {
+		name    string
+		runner  string
+		environ []string
+		want    bool
+	}{
+		{
+			name:    "desktop Herdr runs agents in native panes",
+			runner:  config.RunnerHerdr,
+			environ: core,
+			want:    true,
+		},
+		{
+			name:    "desktop headless keeps the dashboard inspector",
+			runner:  config.RunnerHeadless,
+			environ: core,
+			want:    false,
+		},
+		{
+			name:    "legacy multiplexer Herdr keeps the dashboard inspector",
+			runner:  config.RunnerHerdr,
+			environ: legacy,
+			want:    false,
+		},
+		{
+			name:    "Herdr outside Herdr keeps the dashboard inspector",
+			runner:  config.RunnerHerdr,
+			environ: []string{},
+			want:    false,
+		},
+		{
+			name:    "an unresolved runner keeps the dashboard inspector",
+			runner:  config.RunnerAuto,
+			environ: core,
+			want:    false,
+		},
+	}
+	for _, test := range tests {
+		t.Run(test.name, func(t *testing.T) {
+			t.Parallel()
+			cfg := config.Config{Implement: config.ImplementConfig{Runner: test.runner}}
+
+			assert.Equal(t, test.want, hostedAgents(cfg, test.environ))
+		})
+	}
+}
+
 func TestResolveUI(t *testing.T) {
 	t.Parallel()
 	tests := []struct {

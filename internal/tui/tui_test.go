@@ -3921,6 +3921,315 @@ func TestDashboardCompactViewportStaysInsideBounds(t *testing.T) {
 	}
 }
 
+// hostedTestModel builds a desktop-app run with a plan, a running lane, an
+// active worker, and activity for status-only layout tests. Native agent panes
+// replace the Live Inspector, so no inspector entries are seeded.
+func hostedTestModel(width, height int) *dashModel {
+	start := time.Date(2026, 11, 1, 12, 0, 0, 0, time.UTC)
+	roles := testRoles()
+	roles.Reviewers = []orchestrate.Role{
+		{Harness: "claude", Tier: "top"},
+		{Harness: "claude", Tier: "mid"},
+	}
+	model := newDashModel(DashboardOptions{
+		Catalog:      testCatalog(),
+		Change:       "rate-limit-api",
+		Profile:      "careful",
+		Roles:        roles,
+		MaxRounds:    3,
+		Now:          func() time.Time { return start },
+		HostedAgents: true,
+	})
+	model.width = width
+	model.height = height
+	model.apply(orchestrate.Event{Kind: orchestrate.EventRunStarted, Phase: 1})
+	view := viewOf(
+		viewPhase(1, "Storage", runview.PhaseActive, orchestrate.Usage{},
+			doneTask("Add the rate_limits table", time.Minute, 0.02, true),
+			openTask("Serve the row"),
+		),
+		viewPhase(2, "API", runview.PhaseQueued, orchestrate.Usage{},
+			openTask("Expose the endpoint"),
+		),
+	)
+	view.Lanes = []runview.Lane{
+		{
+			Number: 1, Phase: 1, PhaseName: "Storage", Task: 2, TaskText: "Serve the row",
+			Round: 1, MaxRounds: 3, TasksDone: 1, TasksTotal: 2,
+			Status: orchestrate.LaneRunning, Worktree: "/work/lane-1",
+		},
+	}
+	feedDashboardView(model, view)
+	model.apply(orchestrate.Event{
+		Kind: orchestrate.EventTaskStarted, Phase: 1, PhaseName: "Storage", Task: 2,
+		TaskText: "Serve the row", Round: 1,
+	})
+	model.apply(orchestrate.Event{
+		Kind: orchestrate.EventWorkerStarted, At: start, Agent: 0,
+		AgentRole: roles.Worker, State: orchestrate.AgentWorking,
+	})
+	model.apply(orchestrate.Event{
+		Kind: orchestrate.EventLog, At: start, Agent: 0, AgentRole: roles.Worker,
+		Note: harness.NoteAction, Log: "edit internal/tui/dashboard_render.go",
+	})
+	return model
+}
+
+func TestDashboardHostedStatusOnlyLayouts(t *testing.T) {
+	t.Parallel()
+	sizes := []struct {
+		name          string
+		width, height int
+		compact       bool
+	}{
+		{name: "wide", width: 140, height: 40},
+		{name: "medium", width: 100, height: 30},
+		{name: "noncompact boundary", width: 80, height: 20},
+		{name: "narrow", width: 79, height: 30, compact: true},
+		{name: "short", width: 120, height: 19, compact: true},
+		{name: "very narrow", width: 40, height: 20, compact: true},
+	}
+	for _, size := range sizes {
+		t.Run(size.name, func(t *testing.T) {
+			t.Parallel()
+			model := hostedTestModel(size.width, size.height)
+			require.Equal(t, size.compact, model.compactViewport())
+
+			view := plain(model.render())
+			assert.NotContains(t, view, "Live Inspector", "native panes replace the inspector")
+			lines := strings.Split(view, "\n")
+			assert.LessOrEqual(t, len(lines), size.height, "the frame fits the terminal height")
+			for _, line := range lines {
+				assert.LessOrEqual(t, ansi.StringWidth(line), size.width,
+					"no line may run past the terminal width")
+			}
+			assert.Contains(t, view, "Phase 1: Storage", "the plan stays visible")
+			assert.Contains(t, view, "Event Log")
+			assert.Contains(t, view, "worker")
+			assert.Contains(t, view, "[Σ] Gate Consensus")
+			assert.NotContains(t, view, "★", "hosted cards drop pin stars")
+			assert.NotContains(t, view, "[1] worker", "hosted cards drop numeric hotkeys")
+			if size.compact {
+				assert.NotContains(t, view, "╭", "compact drops the boxed card grid")
+			} else {
+				assert.Contains(t, view, "Lanes")
+				assert.Contains(t, view, "lane 1")
+				assert.Contains(t, view, "Serve the row", "the wide plan keeps the active task")
+			}
+		})
+	}
+}
+
+func TestDashboardHostedResizeSwitchesCompositions(t *testing.T) {
+	t.Parallel()
+	model := hostedTestModel(140, 40)
+	require.False(t, model.compactViewport())
+	assert.NotContains(t, plain(model.render()), "Live Inspector")
+
+	model.Update(tea.WindowSizeMsg{Width: 79, Height: 30})
+	require.True(t, model.compactViewport())
+	compact := plain(model.render())
+	assert.NotContains(t, compact, "Live Inspector")
+	assert.NotContains(t, compact, "╭")
+	assert.Contains(t, compact, "worker")
+
+	model.Update(tea.WindowSizeMsg{Width: 120, Height: 19})
+	require.True(t, model.compactViewport())
+	assert.NotContains(t, plain(model.render()), "Live Inspector")
+
+	model.Update(tea.WindowSizeMsg{Width: 100, Height: 30})
+	require.False(t, model.compactViewport())
+	wide := plain(model.render())
+	assert.NotContains(t, wide, "Live Inspector")
+	assert.Contains(t, wide, "Serve the row")
+}
+
+func TestDashboardHostedInlineVerification(t *testing.T) {
+	t.Parallel()
+	now := time.Date(2026, 11, 1, 12, 0, 0, 0, time.UTC)
+	sizes := []struct {
+		name          string
+		width, height int
+	}{
+		{name: "wide", width: 120, height: 30},
+		{name: "compact", width: 100, height: 19},
+	}
+	for _, width := range sizes {
+		t.Run(width.name, func(t *testing.T) {
+			t.Parallel()
+			model := hostedTestModel(width.width, width.height)
+			model.apply(orchestrate.Event{Kind: orchestrate.EventVerifyStarted})
+			model.apply(orchestrate.Event{
+				Kind: orchestrate.EventCheck,
+				Checks: []orchestrate.CheckState{
+					{
+						Name:      "lint",
+						State:     orchestrate.CheckRunning,
+						StartedAt: now.Add(-7 * time.Second).Format(time.RFC3339),
+						Log:       "verify-p1-t2.log",
+					},
+					{
+						Name:       "test",
+						State:      orchestrate.CheckFailed,
+						DurationMS: 4200,
+						Log:        "verify-p1-t2.log",
+						Tail:       "--- FAIL: TestGate\nexpected 200 got 500",
+					},
+				},
+			})
+
+			view := plain(model.render())
+			assert.NotContains(t, view, "Live Inspector")
+			assert.Contains(t, view, "Verification Gate")
+			assert.Contains(t, view, "● lint")
+			assert.Contains(t, view, "7s")
+			assert.Contains(t, view, "verify-p1-t2.log")
+			assert.Contains(t, view, "✗ test")
+			assert.Contains(t, view, "4s")
+			assert.Contains(t, view, "--- FAIL: TestGate")
+			assert.Contains(t, view, "expected 200 got 500")
+
+			gate := strings.Index(view, "Gate Consensus")
+			verify := strings.Index(view, "Verification Gate")
+			eventLog := strings.Index(view, "Event Log")
+			require.NotEqual(t, -1, gate)
+			require.NotEqual(t, -1, verify)
+			require.NotEqual(t, -1, eventLog)
+			assert.Less(t, gate, verify, "verification detail follows the roster")
+			assert.Less(t, verify, eventLog, "verification detail sits above the Event Log")
+		})
+	}
+}
+
+func TestDashboardHostedKeysIgnoreInspectorControls(t *testing.T) {
+	t.Parallel()
+	model := hostedTestModel(120, 30)
+	attached := false
+	model.opts.OpenSession = func(string, harness.Request) (harness.Command, error) {
+		attached = true
+		return harness.Command{}, errors.New("hosted runs never attach")
+	}
+
+	_, cmd := model.Update(press('a', "a"))
+	assert.Nil(t, cmd)
+	assert.False(t, attached, "a hosted run leaves attach to Herdr")
+
+	for _, key := range []tea.KeyPressMsg{
+		press('v', "v"), press('1', "1"), press('2', "2"), press('f', "f"),
+		press('j', "j"), press('k', "k"), press('7', "7"),
+		{Code: tea.KeyEscape},
+	} {
+		model.Update(key)
+	}
+	assert.Equal(t, viewOverview, model.view, "hosted runs never enter Focus Mode")
+	assert.True(t, model.autoFollow, "hosted runs never pin an inspector agent")
+	assert.Equal(t, 0, model.focusedAgent)
+	assert.Equal(t, 0, model.inspector(0).scrollOffset)
+	for _, line := range model.logs {
+		assert.NotContains(t, line.text, "attach", "no attach error is printed")
+	}
+
+	model.Update(press('u', "u"))
+	assert.True(t, model.usagePane)
+	usage := plain(model.render())
+	assert.Contains(t, usage, "── Usage")
+	assert.Contains(t, usage, "no usage yet", "the hosted dashboard keeps the usage pane content")
+	model.Update(press('u', "u"))
+	assert.False(t, model.usagePane)
+	assert.Contains(t, plain(model.render()), "── Event Log")
+
+	footer := plain(model.renderFooter(120))
+	assert.Contains(t, footer, "quit")
+	assert.Contains(t, footer, "usage")
+	for _, hint := range []string{"pin", "focus", "attach", "scroll", "follow"} {
+		assert.NotContains(t, footer, hint, "inspector-only footer hints disappear")
+	}
+}
+
+func TestDashboardHostedCardsDropInspectorDecoration(t *testing.T) {
+	t.Parallel()
+	model := hostedTestModel(140, 40)
+	worker := plain(model.renderCard(model.agents[0], 44))
+	assert.Contains(t, worker, "worker · claude")
+	assert.NotContains(t, worker, "[1]")
+	assert.NotContains(t, worker, "★")
+
+	model.width = 70
+	model.height = 30
+	compact := plain(model.render())
+	assert.NotContains(t, compact, "★")
+	assert.NotContains(t, compact, "[1] worker")
+}
+
+func TestDashboardHostedCancellation(t *testing.T) {
+	t.Parallel()
+	for _, test := range []struct {
+		name string
+		key  tea.KeyPressMsg
+	}{
+		{name: "q", key: press('q', "q")},
+		{name: "ctrl+c", key: tea.KeyPressMsg{Code: 'c', Mod: tea.ModCtrl}},
+	} {
+		t.Run(test.name, func(t *testing.T) {
+			t.Parallel()
+			model := hostedTestModel(120, 30)
+			cancelled := false
+			model.cancel = func() { cancelled = true }
+
+			_, cmd := model.Update(test.key)
+			require.NotNil(t, cmd, "cancelling quits the dashboard")
+			assert.True(t, cancelled)
+		})
+	}
+}
+
+func TestDashboardHostedCompletionHold(t *testing.T) {
+	t.Parallel()
+	model := hostedTestModel(120, 30)
+	model.apply(orchestrate.Event{Kind: orchestrate.EventDone})
+
+	view := plain(model.render())
+	assert.Contains(t, view, "run complete")
+	assert.NotContains(t, view, "Live Inspector")
+
+	model.Update(holdMsg{})
+	require.True(t, model.holding)
+	assert.Contains(t, plain(model.renderFooter(120)), "press any key to close")
+	_, cmd := model.Update(press('x', "x"))
+	assert.NotNil(t, cmd, "any key closes a held frame")
+}
+
+func TestDashboardHostedPhasePickerStillWorks(t *testing.T) {
+	t.Parallel()
+	roles := testRoles()
+	model := hostedTestModel(120, 30)
+	response := make(chan *orchestrate.Roles, 1)
+	model.openPick(phasePickMsg{
+		request: orchestrate.RoleRequest{
+			Change:    "rate-limit-api",
+			Mode:      "careful",
+			Phase:     2,
+			PhaseName: "API",
+			MaxRounds: 3,
+			Current:   roles,
+		},
+		response: response,
+	})
+	require.NotNil(t, model.form)
+	assert.Contains(t, plain(model.View().Content), "Adjust agents")
+
+	model.form.submit()
+	model.Update(struct{}{})
+	select {
+	case picked := <-response:
+		require.NotNil(t, picked)
+		assert.Equal(t, roles.Worker, picked.Worker)
+	case <-time.After(time.Second):
+		t.Fatal("the hosted dashboard never returned the picked roles")
+	}
+	assert.Nil(t, model.form)
+}
+
 func TestDashboardCompactInspectorScrollsWithinThePane(t *testing.T) {
 	t.Parallel()
 	start := time.Date(2026, 11, 1, 12, 0, 0, 0, time.UTC)

@@ -308,7 +308,7 @@ locations, panel cleanup, resume, parallel lanes, and responsive TUI behavior ac
 
 ### Phase 2: Render hosted run status without an empty inspector
 
-- [ ] Select the status-only composition for desktop Herdr through a small CLI predicate, leaving headless and legacy
+- [x] Select the status-only composition for desktop Herdr through a small CLI predicate, leaving headless and legacy
   multiplexer dashboards unchanged. Reuse the plan, lanes, roster, gates, Event Log/Usage, responsive row budgets, and inline
   verification details. Scope inspector-only decorations and keys away from hosted mode. Cover target selection, wide,
   compact, resized, active-gate, failed-check, picker, cancellation, and completion states with rendering and interaction

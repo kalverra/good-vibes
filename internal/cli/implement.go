@@ -953,18 +953,19 @@ func (c *command) runOrchestrated(
 	}
 	if ui == config.UIDashboard {
 		dashboard = tui.NewDashboard(tui.DashboardOptions{
-			Catalog:    catalog,
-			Change:     slug,
-			Profile:    label,
-			Roles:      roles,
-			Roster:     roster,
-			MaxRounds:  roles.MaxRounds,
-			PickPhases: wantsPicker,
-			Stdin:      c.app.Stdin,
-			Stdout:     c.app.Stdout,
-			Cancel:     cancel,
-			Now:        c.app.Now,
-			Hold:       interactive,
+			Catalog:      catalog,
+			Change:       slug,
+			Profile:      label,
+			Roles:        roles,
+			Roster:       roster,
+			MaxRounds:    roles.MaxRounds,
+			PickPhases:   wantsPicker,
+			Stdin:        c.app.Stdin,
+			Stdout:       c.app.Stdout,
+			Cancel:       cancel,
+			Now:          c.app.Now,
+			Hold:         interactive,
+			HostedAgents: hostedAgents(cfg, c.app.Environ),
 			LoadView: func(runID string) (*runview.View, error) {
 				return runview.Load(cfg, dir, slug, runID)
 			},
@@ -1080,6 +1081,13 @@ func resolveRunner(cfg config.Config, environ []string) string {
 func withResolvedRunner(cfg config.Config, environ []string) config.Config {
 	cfg.Implement.Runner = resolveRunner(cfg, environ)
 	return cfg
+}
+
+// hostedAgents reports whether the concrete runner shows each agent in its own
+// desktop-app pane. Only the Herdr desktop target has that native agent UI; a
+// headless run, or Herdr in the multiplexer, keeps the dashboard's inspector.
+func hostedAgents(cfg config.Config, environ []string) bool {
+	return cfg.Implement.Runner == config.RunnerHerdr && herdr.Detect(environ).Kind == herdr.TargetCore
 }
 
 // resolveUI applies the flag, config, and terminal check.
