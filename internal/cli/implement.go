@@ -434,11 +434,14 @@ func (c *command) chooseResume(
 			store = change.NewStore(filepath.Dir(shown.Dir))
 		}
 	}
-	brief, err := implement.Inspect(store, cfg, slug)
+	brief, err := implement.InspectResume(store, cfg, slug)
 	if err != nil {
 		return nil, err
 	}
-	brief.Focus(run.Phase, run.Task)
+	stage := resumeStage(run)
+	if stage == "" {
+		brief.Focus(run.Phase, run.Task)
+	}
 	catalog, refresh := c.catalogFor(cfg)
 	return c.openPreview(ctx, tui.PickOptions{
 		Catalog: catalog,
@@ -460,12 +463,39 @@ func (c *command) chooseResume(
 			ID:         run.ID,
 			Phase:      run.Phase,
 			Task:       run.Task,
-			Round:      run.Round,
+			Round:      resumeRound(run),
+			Stage:      stage,
 			StopReason: run.StopReason,
 		},
 		Stdin:  c.app.Stdin,
 		Stdout: c.app.Stdout,
 	})
+}
+
+func resumeStage(run *orchestrate.Run) string {
+	if run == nil {
+		return ""
+	}
+	if run.Gate != nil && run.Gate.Stage != orchestrate.GateStageApproved {
+		return "final gate"
+	}
+	if run.Group != nil && run.Group.Integrating {
+		return "integration"
+	}
+	return ""
+}
+
+func resumeRound(run *orchestrate.Run) int {
+	if run == nil {
+		return 0
+	}
+	if run.Gate != nil && run.Gate.Stage != orchestrate.GateStageApproved {
+		return run.Gate.Round
+	}
+	if run.Group != nil && run.Group.Integrating {
+		return run.Group.Round
+	}
+	return run.Round
 }
 
 // openPreview shows the screen through the injected hook or Bubble Tea.
@@ -1126,8 +1156,21 @@ func (c *command) printRunPlan(
 		if err := c.writeDependencyWait(cfg, dir, slug); err != nil {
 			return err
 		}
-		writef(c.app.Stdout, "resume %s: %s on %s, phase %d task %d round %d\n",
-			run.ID, run.Profile, run.Branch, run.Phase, run.Task, run.Round)
+		switch {
+		case run.Gate != nil && run.Gate.Stage != orchestrate.GateStageApproved:
+			stage := run.Gate.Stage
+			if stage == "" {
+				stage = "pending"
+			}
+			writef(c.app.Stdout, "resume %s: %s on %s, final gate (%s) round %d\n",
+				run.ID, run.Profile, run.Branch, stage, run.Gate.Round)
+		case run.Group != nil && run.Group.Integrating:
+			writef(c.app.Stdout, "resume %s: %s on %s, integration (%s) round %d\n",
+				run.ID, run.Profile, run.Branch, run.Group.Name, run.Group.Round)
+		default:
+			writef(c.app.Stdout, "resume %s: %s on %s, phase %d task %d round %d\n",
+				run.ID, run.Profile, run.Branch, run.Phase, run.Task, run.Round)
+		}
 		view := loadView(cfg, dir, slug, run.ID)
 		if view.Effort != "" {
 			if run.Profile != "" {

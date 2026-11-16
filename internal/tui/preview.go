@@ -62,5 +62,6 @@ type ResumeInfo struct {
 	Phase      int
 	Task       int
 	Round      int
+	Stage      string
 	StopReason string
 }

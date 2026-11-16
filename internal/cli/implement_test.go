@@ -2028,3 +2028,107 @@ func TestImplementRejectsBadReviewer(t *testing.T) {
 	require.Error(t, err)
 	assert.Contains(t, err.Error(), "no model")
 }
+
+func TestImplementResumePreviewFinalGate(t *testing.T) {
+	t.Parallel()
+	h := newHarness(t)
+	h.mustRun("init")
+	h.designedChange()
+	require.NoError(t, fsx.WriteFile(
+		h.path("changes/rate-limit-api/design.md"),
+		[]byte(strings.ReplaceAll(implementDesign, "- [ ]", "- [x]")),
+	))
+	roles := orchestrate.Roles{
+		Worker:    orchestrate.Role{Harness: "claude", Tier: "mid"},
+		Reviewers: []orchestrate.Role{{Harness: "claude", Tier: "top"}},
+		MaxRounds: 3,
+	}
+	run := stoppedRun(t, h, roles)
+	run.Gate = &orchestrate.GateState{Stage: orchestrate.GateStageFix, Round: 3}
+	run.Final = &orchestrate.FinalLineup{
+		Worker:    roles.Worker,
+		Reviewers: roles.Reviewers,
+		MaxRounds: 3,
+	}
+	require.NoError(t, orchestrate.NewStore(h.dir).Save(run))
+
+	var seen tui.PickOptions
+	h.preview = func(_ context.Context, opts tui.PickOptions) (*tui.Selection, error) {
+		seen = opts
+		return &tui.Selection{Style: tui.StyleOrchestrated, Roles: roles, Plan: opts.Plan}, nil
+	}
+
+	err := h.run("implement", "rate-limit-api", "--run", run.ID)
+
+	require.Error(t, err)
+	assert.Contains(t, err.Error(), "not a git repository")
+	require.NotNil(t, seen.Resume)
+	assert.Equal(t, "final gate", seen.Resume.Stage)
+	assert.Equal(t, 3, seen.Resume.Round)
+	require.NotNil(t, seen.Brief)
+	assert.Equal(t, seen.Brief.Total, seen.Brief.Done)
+	assert.Empty(t, seen.Brief.Next.Text)
+	assert.NotEmpty(t, seen.Brief.Phases)
+}
+
+func TestImplementResumePreviewIntegration(t *testing.T) {
+	t.Parallel()
+	h := newHarness(t)
+	h.mustRun("init")
+	h.designedChange()
+	roles := orchestrate.Roles{
+		Worker:    orchestrate.Role{Harness: "claude", Tier: "mid"},
+		Reviewers: []orchestrate.Role{{Harness: "claude", Tier: "top"}},
+		MaxRounds: 3,
+	}
+	run := stoppedRun(t, h, roles)
+	run.Group = &orchestrate.GroupState{Name: "api", Integrating: true, Round: 2}
+	require.NoError(t, orchestrate.NewStore(h.dir).Save(run))
+
+	var seen tui.PickOptions
+	h.preview = func(_ context.Context, opts tui.PickOptions) (*tui.Selection, error) {
+		seen = opts
+		return &tui.Selection{Style: tui.StyleOrchestrated, Roles: roles, Plan: opts.Plan}, nil
+	}
+
+	err := h.run("implement", "rate-limit-api", "--run", run.ID)
+
+	require.Error(t, err)
+	assert.Contains(t, err.Error(), "not a git repository")
+	require.NotNil(t, seen.Resume)
+	assert.Equal(t, "integration", seen.Resume.Stage)
+	assert.Equal(t, 2, seen.Resume.Round)
+}
+
+func TestImplementPrintResumeStages(t *testing.T) {
+	t.Parallel()
+	h := newHarness(t)
+	h.mustRun("init")
+	h.designedChange()
+	roles := orchestrate.Roles{
+		Worker:    orchestrate.Role{Harness: "claude", Tier: "mid"},
+		Reviewers: []orchestrate.Role{{Harness: "claude", Tier: "top"}},
+		MaxRounds: 3,
+	}
+	store := orchestrate.NewStore(h.dir)
+
+	gateRun := stoppedRun(t, h, roles)
+	gateRun.Gate = &orchestrate.GateState{Stage: orchestrate.GateStageFix, Round: 3}
+	require.NoError(t, store.Save(gateRun))
+
+	out := h.mustRun("implement", "rate-limit-api", "--run", gateRun.ID, "--print")
+	assert.Contains(t, out, "resume "+gateRun.ID+": careful")
+	assert.Contains(t, out, "final gate (fix) round 3")
+
+	groupRun, err := store.New("rate-limit-api", "careful", fixedNow.Add(time.Minute))
+	require.NoError(t, err)
+	groupRun.Status = orchestrate.Stopped
+	groupRun.Worktree = h.path(".good-vibes", "worktrees", "rate-limit-api")
+	groupRun.Roles = &roles
+	groupRun.Group = &orchestrate.GroupState{Name: "api", Integrating: true, Round: 2}
+	require.NoError(t, store.Save(groupRun))
+
+	out = h.mustRun("implement", "rate-limit-api", "--run", groupRun.ID, "--print")
+	assert.Contains(t, out, "resume "+groupRun.ID+": careful")
+	assert.Contains(t, out, "integration (api) round 2")
+}

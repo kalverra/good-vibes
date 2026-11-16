@@ -2465,6 +2465,100 @@ func TestRoleFormShowsResumeInfo(t *testing.T) {
 	assert.NotContains(t, view, "←/→ change mode", "a resume fixes the run's lineup")
 }
 
+func TestRoleFormResumeFinalGateStage(t *testing.T) {
+	t.Parallel()
+	roles := testRoles()
+	phases := []change.Phase{
+		{Number: 1, Name: "Phase 1: Storage", Tasks: []change.Task{{Text: "Task 1", Done: true, Line: 5}}},
+		{Number: 2, Name: "Phase 2: API", Tasks: []change.Task{{Text: "Task 2", Done: true, Line: 10}}},
+	}
+	brief := &implement.Brief{
+		Phases: phases,
+		Phase:  phases[1],
+		Done:   2,
+		Total:  2,
+	}
+	plan := &orchestrate.ResumePlan{
+		RunID: "run-1",
+		Roles: roles,
+		Roster: []orchestrate.PhaseLineup{
+			roles.ForPhase(1, "Phase 1: Storage"),
+			roles.ForPhase(2, "Phase 2: API"),
+		},
+		Final: &orchestrate.FinalLineup{
+			Worker:    roles.Worker,
+			Reviewers: roles.Reviewers,
+			MaxRounds: 3,
+		},
+		Teams: 1,
+	}
+	form := newRoleForm(formOptions{
+		catalog: testCatalog(),
+		change:  "rate-limit-api",
+		mode:    "careful",
+		style:   StyleOrchestrated,
+		styles: []StyleChoice{
+			{Name: StyleOrchestrated, Label: "careful", Profile: "careful", Roles: roles},
+		},
+		brief: brief,
+		plan:  plan,
+		resume: &ResumeInfo{
+			ID:         "run-1",
+			Phase:      2,
+			Task:       1,
+			Round:      3,
+			Stage:      "final gate",
+			StopReason: "max rounds (3) reached",
+		},
+	})
+
+	assert.Equal(t, scopeFinal, form.scope)
+	assert.Equal(t, focusAgents, form.focus)
+
+	wide := plain(form.View(140))
+	assert.Contains(t, wide, "run run-1 · final gate · round 3")
+	assert.NotContains(t, wide, "phase 2 task 1")
+
+	narrow := plain(form.View(70))
+	assert.Contains(t, narrow, "run run-1 · final gate · round 3")
+	assert.NotContains(t, narrow, "phase 2 task 1")
+}
+
+func TestRoleFormResumeIntegrationStage(t *testing.T) {
+	t.Parallel()
+	roles := testRoles()
+	brief := &implement.Brief{
+		Phase: change.Phase{Name: "Phase 1: Storage", Number: 1, Tasks: []change.Task{
+			{Text: "Task 1", Done: true, Line: 5},
+		}},
+		Done:  1,
+		Total: 1,
+	}
+	form := newRoleForm(formOptions{
+		catalog: testCatalog(),
+		initial: roles,
+		change:  "rate-limit-api",
+		mode:    "careful",
+		style:   StyleOrchestrated,
+		styles: []StyleChoice{
+			{Name: StyleOrchestrated, Label: "careful", Profile: "careful", Roles: roles},
+		},
+		brief: brief,
+		resume: &ResumeInfo{
+			ID:         "run-1",
+			Phase:      1,
+			Task:       1,
+			Round:      2,
+			Stage:      "integration",
+			StopReason: "max rounds (3) reached",
+		},
+	})
+
+	view := plain(form.View(120))
+	assert.Contains(t, view, "run run-1 · integration · round 2")
+	assert.NotContains(t, view, "phase 1 task 1")
+}
+
 func TestPlanWindowKeepsNextTaskVisible(t *testing.T) {
 	t.Parallel()
 	tasks := make([]change.Task, 20)

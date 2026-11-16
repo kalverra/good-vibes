@@ -268,6 +268,11 @@ func (f *roleForm) lastApplicableLineup() (orchestrate.PhaseLineup, bool) {
 // navigation. A one-phase orchestrated run focuses the same controls without a
 // redundant All phases row.
 func (f *roleForm) initScope() {
+	if f.opts.resume != nil && f.opts.resume.Stage == "final gate" && f.final != nil {
+		f.scope = scopeFinal
+		f.focus = focusAgents
+		return
+	}
 	if f.hasRunRow() {
 		f.scope = scopeRun
 		f.loadRun()
@@ -1892,10 +1897,7 @@ func (f *roleForm) renderHeader(width int) string {
 
 	if f.opts.resume != nil {
 		resume := f.opts.resume
-		lines = append(lines, labelStyle.Render("Resume: ")+subtleStyle.Render(fmt.Sprintf(
-			"run %s · phase %d task %d · round %d",
-			resume.ID, resume.Phase, resume.Task, resume.Round,
-		)))
+		lines = append(lines, labelStyle.Render("Resume: ")+subtleStyle.Render(resumeSummary(resume)))
 		if resume.StopReason != "" {
 			lines = append(lines, labelStyle.Render("Stopped: ")+subtleStyle.Render(resume.StopReason))
 		}
@@ -1908,17 +1910,25 @@ func (f *roleForm) renderHeader(width int) string {
 	return style.Width(width).Render(strings.Join(lines, "\n"))
 }
 
-// renderResume draws the run being continued and why it stopped.
-func (f *roleForm) renderResume(b *strings.Builder, width int) {
-	resume := f.opts.resume
-	b.WriteString(labelStyle.Render("Resume"))
-	b.WriteString(subtleStyle.Render("  " + fit(fmt.Sprintf(
+// resumeSummary formats the active position of a resumed run.
+func resumeSummary(resume *ResumeInfo) string {
+	if resume.Stage != "" {
+		return fmt.Sprintf("run %s · %s · round %d", resume.ID, resume.Stage, resume.Round)
+	}
+	return fmt.Sprintf(
 		"run %s · phase %d task %d · round %d",
 		resume.ID,
 		resume.Phase,
 		resume.Task,
 		resume.Round,
-	), width-10)))
+	)
+}
+
+// renderResume draws the run being continued and why it stopped.
+func (f *roleForm) renderResume(b *strings.Builder, width int) {
+	resume := f.opts.resume
+	b.WriteString(labelStyle.Render("Resume"))
+	b.WriteString(subtleStyle.Render("  " + fit(resumeSummary(resume), width-10)))
 	b.WriteByte('\n')
 	if resume.StopReason != "" {
 		b.WriteString(labelStyle.Render("Stopped"))
