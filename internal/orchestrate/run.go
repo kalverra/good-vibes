@@ -966,7 +966,10 @@ func (r *runner) beginFinalGate() error {
 		return nil
 	}
 	r.run.Gate = &GateState{Stage: GateStageVerify, Budgets: newBudgets(1)}
-	return r.save()
+	if err := r.save(); err != nil {
+		return err
+	}
+	return r.syncFinalReviews()
 }
 
 // selectFinalRoles asks for the final gate's lineup after the gate is saved, so
@@ -1004,7 +1007,10 @@ func (r *runner) selectFinalRoles(ctx context.Context) error {
 		r.run.Final.ReviewersFrom = FinalReviewersFromFinal
 	}
 	r.run.Final.Reviewers = append([]Role(nil), picked.Reviewers...)
-	return r.save()
+	if err := r.save(); err != nil {
+		return err
+	}
+	return r.syncFinalReviews()
 }
 
 // finish closes the run.

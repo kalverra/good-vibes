@@ -124,5 +124,5 @@ Effort: medium (adds a binary-owned review checklist section across `change`, `c
 
 ### Phase 2: Orchestrator review checkbox lifecycle and docs
 
-- [ ] Seed, reset across fix rounds, tick per approved reviewer, and protect `## Reviews` checkboxes during `reviewPhase` and `finalGate` in `internal/orchestrate` (including prompt stripping and folding ticked `design.md` into the branch checkpoint), with orchestrator end-to-end tests.
+- [x] Seed, reset across fix rounds, tick per approved reviewer, and protect `## Reviews` checkboxes during `reviewPhase` and `finalGate` in `internal/orchestrate` (including prompt stripping and folding ticked `design.md` into the branch checkpoint), with orchestrator end-to-end tests.
 - [ ] Expose review counts in `good-vibes status` / `runview` when `## Reviews` is present and update `docs/concepts/change-lifecycle.md`, `docs/concepts/orchestrated-runs.md`, and `docs/reference/commands.md`.

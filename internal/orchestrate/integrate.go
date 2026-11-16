@@ -37,7 +37,7 @@ func (r *runner) finishConflictIntegration(
 	if err != nil {
 		return err
 	}
-	if err := r.tickPhase(phase); err != nil {
+	if err := r.tickPhase(phase, ""); err != nil {
 		return err
 	}
 	if err := r.saveIntegrationCheckpoint(

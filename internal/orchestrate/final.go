@@ -45,6 +45,9 @@ func (r *runner) finalGate(ctx context.Context) error {
 	if err := r.useFinalLineup(r.run.Final.Roles()); err != nil {
 		return err
 	}
+	if err := r.syncFinalReviews(); err != nil {
+		return err
+	}
 	l := r.lane()
 	// The gate keeps its own attempt and failure budget, so a fix turn after a
 	// verify failure does not spend a review round.
@@ -146,6 +149,9 @@ func (r *runner) finalFixStep(ctx context.Context, todo *change.Todo) (Usage, er
 		return Usage{}, err
 	}
 	l := r.lane()
+	if err := l.resetReviewScope(change.FinalReviewScope); err != nil {
+		return Usage{}, err
+	}
 	l.beginTask()
 	intent, good := finalReviewContext(gate.Verdicts)
 	workerErr := l.finalWorkerTurn(ctx, todo, gate.Verify, intent, good, gate.Issues, gate.Attempt)
@@ -195,11 +201,17 @@ func (r *runner) finalReviewStep(
 		gate.Verdicts = nil
 		return r.finishFinalReview(todo, found, totals)
 	}
+	if err := r.syncFinalReviews(); err != nil {
+		return err
+	}
 	l := r.lane()
 	r.report("final review, round %d", gate.Round+1)
 	l.progress()
 	verdicts, err := l.finalReview(ctx, todo, lastVerify, verifySkipped)
 	if err != nil {
+		return err
+	}
+	if err := l.tickApprovedReviews(change.FinalReviewScope, r.run.Final.Reviewers, verdicts); err != nil {
 		return err
 	}
 	gate.Verdicts = gateVerdicts(verdicts)
@@ -312,8 +324,8 @@ func gateVerdicts(verdicts []Verdict) []GateVerdict {
 	return saved
 }
 
-// approveFinalGate writes the final checkpoint when a fix round ran, then marks
-// the gate approved.
+// approveFinalGate writes the final checkpoint when a fix round ran, or folds
+// the ticked design into the last checkpoint, then marks the gate approved.
 func (r *runner) approveFinalGate(todo *change.Todo, totals Usage) error {
 	gate := r.run.Gate
 	if (gate.Verify != "" || gate.Attempt > 1) &&
@@ -321,9 +333,20 @@ func (r *runner) approveFinalGate(todo *change.Todo, totals Usage) error {
 		if err := r.saveFinalCheckpoint(todo, totals); err != nil {
 			return err
 		}
+	} else if err := r.foldSummary(); err != nil {
+		return err
 	}
 	gate.Stage = GateStageApproved
 	return r.save()
+}
+
+// syncFinalReviews keeps `Final review:` checkboxes in design.md aligned with
+// the saved final gate reviewer lineup.
+func (r *runner) syncFinalReviews() error {
+	if r.seq == nil || r.seq.changes == nil || r.run.Final == nil {
+		return nil
+	}
+	return r.lane().syncReviewScope(change.FinalReviewScope, r.run.Final.Reviewers)
 }
 
 // useFinalLineup switches the lane to the final gate's lineup. The gate starts

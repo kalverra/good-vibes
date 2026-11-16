@@ -830,6 +830,7 @@ func (l *lane) reviewPhase(ctx context.Context, phase change.Phase) error {
 	if !l.reviewsPhase() || len(l.reviewerAdapters()) == 0 {
 		return nil
 	}
+	scope := change.PhaseReviewScope(phase.Number)
 	for {
 		if err := ctx.Err(); err != nil {
 			return l.stopContext(ctx)
@@ -848,6 +849,9 @@ func (l *lane) reviewPhase(ctx context.Context, phase change.Phase) error {
 		// A saved PhaseReview means the last phase review blocked and its fix
 		// turn is the next step. A fresh phase review sets it only on issues.
 		if l.cur().PhaseReview {
+			if err := l.resetReviewScope(scope); err != nil {
+				return err
+			}
 			l.r.report("phase %d fix, round %d: %s", phase.Number, l.cur().Round, phase.Name)
 			l.progress()
 			ready, err := l.phaseFixTurn(ctx, phase)
@@ -864,6 +868,9 @@ func (l *lane) reviewPhase(ctx context.Context, phase change.Phase) error {
 			continue
 		}
 
+		if err := l.syncReviewScope(scope, l.lineup().Reviewers); err != nil {
+			return err
+		}
 		l.r.report("phase %d review, round %d: %s", phase.Number, l.cur().Round, phase.Name)
 		l.progress()
 		verdicts, err := l.review(
@@ -875,6 +882,9 @@ func (l *lane) reviewPhase(ctx context.Context, phase change.Phase) error {
 			reviewScopePhase,
 		)
 		if err != nil {
+			return err
+		}
+		if err := l.tickApprovedReviews(scope, l.lineup().Reviewers, verdicts); err != nil {
 			return err
 		}
 		if len(issues(verdicts)) == 0 {
@@ -1643,6 +1653,72 @@ func (l *lane) revertAgentTicks(designBefore, designPath string) error {
 	l.r.report("warning: reset %d checkbox(es) the worker ticked: %s",
 		len(reverted), strings.Join(reverted, ", "))
 	return nil
+}
+
+// syncReviewScope updates `## Reviews` for scope to match roles, preserving
+// existing `[x]` marks for unchanged reviewers.
+func (l *lane) syncReviewScope(scope string, roles []Role) error {
+	design, _, err := l.readDesign()
+	if err != nil {
+		return err
+	}
+	names := make([]string, len(roles))
+	for i, role := range roles {
+		names[i] = role.String()
+	}
+	updated, err := change.SyncReviews(design.Body, scope, names)
+	if err != nil {
+		return err
+	}
+	if updated == design.Body {
+		return nil
+	}
+	return fsx.WriteFile(design.Path, []byte(updated))
+}
+
+// resetReviewScope resets every checkbox in scope back to `[ ]`.
+func (l *lane) resetReviewScope(scope string) error {
+	design, _, err := l.readDesign()
+	if err != nil {
+		return err
+	}
+	updated, err := change.ResetReviews(design.Body, scope)
+	if err != nil {
+		return err
+	}
+	if updated == design.Body {
+		return nil
+	}
+	return fsx.WriteFile(design.Path, []byte(updated))
+}
+
+// tickApprovedReviews marks each approved reviewer's checkbox `[x]` for scope.
+func (l *lane) tickApprovedReviews(scope string, roles []Role, verdicts []Verdict) error {
+	design, _, err := l.readDesign()
+	if err != nil {
+		return err
+	}
+	body := design.Body
+	for i, verdict := range verdicts {
+		if !verdict.Approved {
+			continue
+		}
+		reviewer := verdict.Reviewer
+		if i < len(roles) {
+			reviewer = roles[i].String()
+		}
+		updated, found, err := change.SetReviewerDone(body, scope, reviewer, true)
+		if err != nil {
+			return err
+		}
+		if found {
+			body = updated
+		}
+	}
+	if body == design.Body {
+		return nil
+	}
+	return fsx.WriteFile(design.Path, []byte(body))
 }
 
 // restoreBranch rewinds a branch the worker moved. The working tree keeps its
