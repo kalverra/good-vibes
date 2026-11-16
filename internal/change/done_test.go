@@ -182,3 +182,33 @@ func TestDoneRequiresProposalSections(t *testing.T) {
 	assert.Contains(t, err.Error(), `missing the "Decision" section`)
 	assert.NoFileExists(t, adrPath)
 }
+
+func TestDoneRefusesOpenReviews(t *testing.T) {
+	t.Parallel()
+	design := finishedDesign + "\n## Reviews\n\n- [x] Phase 1 review: opencode\n- [ ] Final review: claude\n"
+	store, c, adrPath := doneFixture(t, design)
+
+	_, err := store.Done("rate-limit-api", change.DoneOptions{ADRPath: adrPath})
+	require.Error(t, err)
+	assert.Contains(t, err.Error(), "1 of 2 reviews passed")
+	assert.Contains(t, err.Error(), "next: Final review: claude")
+	assert.DirExists(t, c.Dir)
+	assert.NoFileExists(t, adrPath)
+
+	// --force bypasses open reviews.
+	_, err = store.Done("rate-limit-api", change.DoneOptions{ADRPath: adrPath, Force: true})
+	require.NoError(t, err)
+	assert.NoDirExists(t, c.Dir)
+	assert.FileExists(t, adrPath)
+}
+
+func TestDoneSucceedsWithPassedReviews(t *testing.T) {
+	t.Parallel()
+	design := finishedDesign + "\n## Reviews\n\n- [x] Phase 1 review: opencode\n- [x] Final review: claude\n"
+	store, c, adrPath := doneFixture(t, design)
+
+	_, err := store.Done("rate-limit-api", change.DoneOptions{ADRPath: adrPath})
+	require.NoError(t, err)
+	assert.NoDirExists(t, c.Dir)
+	assert.FileExists(t, adrPath)
+}

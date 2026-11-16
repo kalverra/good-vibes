@@ -32,10 +32,16 @@ func (d *Design) Todo() (*Todo, error) {
 	return ParseTodo(d.Body)
 }
 
-// TrimDesign drops the TODO section from a design body for an agent prompt.
-// The prompt carries the current task and its phase, so the full plan would
-// only show later tasks the agent must not start.
+// Reviews parses the review checklist section of a design.
+func (d *Design) Reviews() (*Reviews, error) {
+	return ParseReviews(d.Body)
+}
+
+// TrimDesign drops the TODO and Reviews sections from a design body for an
+// agent prompt. The prompt carries the current task and its phase, so the full
+// plan would only show later tasks the agent must not start.
 func TrimDesign(body string) string {
 	trimmed, _ := markdown.DropSection(body, "TODO")
+	trimmed, _ = markdown.DropSection(trimmed, "Reviews")
 	return trimmed
 }

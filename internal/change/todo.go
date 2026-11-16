@@ -373,9 +373,10 @@ func SetTaskDone(body string, phaseNumber int, taskText string, done bool) (stri
 	return body, false, nil
 }
 
-// RevertTicks resets checkboxes that went from open to done. It returns the new
-// body and the texts it reverted. The binary owns ticking, so a worker that
-// ticks a box gets it reset before verification.
+// RevertTicks resets `## TODO` checkboxes that went from open to done and
+// restores `## Reviews` to match before. It returns the new body and the texts
+// it reverted. The binary owns ticking, so a worker that ticks a box or edits
+// reviews gets it reset before verification.
 func RevertTicks(before, after string) (string, []string, error) {
 	previous, err := ParseTodo(before)
 	if err != nil {
@@ -410,10 +411,19 @@ func RevertTicks(before, after string) (string, []string, error) {
 			}
 		}
 	}
+	body := after
+	if len(reverted) > 0 {
+		body = strings.Join(lines, "\n")
+	}
+	body, reviewReverted, err := RevertReviewTicks(before, body)
+	if err != nil {
+		return after, nil, err
+	}
+	reverted = append(reverted, reviewReverted...)
 	if len(reverted) == 0 {
 		return after, nil, nil
 	}
-	return strings.Join(lines, "\n"), reverted, nil
+	return body, reverted, nil
 }
 
 // taskKey identifies a task across two parses.
