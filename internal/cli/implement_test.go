@@ -2067,7 +2067,7 @@ func TestImplementResumePreviewFinalGate(t *testing.T) {
 	require.Error(t, err)
 	assert.Contains(t, err.Error(), "not a git repository")
 	require.NotNil(t, seen.Resume)
-	assert.Equal(t, "final gate", seen.Resume.Stage)
+	assert.Equal(t, tui.StageFinalGate, seen.Resume.Stage)
 	assert.Equal(t, 3, seen.Resume.Round)
 	require.NotNil(t, seen.Brief)
 	assert.Equal(t, seen.Brief.Total, seen.Brief.Done)
@@ -2100,7 +2100,7 @@ func TestImplementResumePreviewIntegration(t *testing.T) {
 	require.Error(t, err)
 	assert.Contains(t, err.Error(), "not a git repository")
 	require.NotNil(t, seen.Resume)
-	assert.Equal(t, "integration", seen.Resume.Stage)
+	assert.Equal(t, tui.StageIntegration, seen.Resume.Stage)
 	assert.Equal(t, 2, seen.Resume.Round)
 }
 

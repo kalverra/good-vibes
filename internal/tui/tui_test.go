@@ -2507,7 +2507,7 @@ func TestRoleFormResumeFinalGateStage(t *testing.T) {
 			Phase:      2,
 			Task:       1,
 			Round:      3,
-			Stage:      "final gate",
+			Stage:      StageFinalGate,
 			StopReason: "max rounds (3) reached",
 		},
 	})
@@ -2549,7 +2549,7 @@ func TestRoleFormResumeIntegrationStage(t *testing.T) {
 			Phase:      1,
 			Task:       1,
 			Round:      2,
-			Stage:      "integration",
+			Stage:      StageIntegration,
 			StopReason: "max rounds (3) reached",
 		},
 	})

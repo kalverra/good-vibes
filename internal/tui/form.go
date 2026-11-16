@@ -268,7 +268,7 @@ func (f *roleForm) lastApplicableLineup() (orchestrate.PhaseLineup, bool) {
 // navigation. A one-phase orchestrated run focuses the same controls without a
 // redundant All phases row.
 func (f *roleForm) initScope() {
-	if f.opts.resume != nil && f.opts.resume.Stage == "final gate" && f.final != nil {
+	if f.opts.resume != nil && f.opts.resume.Stage == StageFinalGate && f.final != nil {
 		f.scope = scopeFinal
 		f.focus = focusAgents
 		return

@@ -458,8 +458,8 @@ func (c *command) chooseResume(
 	if err != nil {
 		return nil, err
 	}
-	stage := resumeStage(run)
-	if stage == "" {
+	pos := resumePosition(run)
+	if pos.stage == "" {
 		brief.Focus(run.Phase, run.Task)
 	}
 	catalog, refresh := c.catalogFor(cfg)
@@ -483,8 +483,8 @@ func (c *command) chooseResume(
 			ID:         run.ID,
 			Phase:      run.Phase,
 			Task:       run.Task,
-			Round:      resumeRound(run),
-			Stage:      stage,
+			Round:      pos.round,
+			Stage:      pos.stage,
 			StopReason: run.StopReason,
 		},
 		Stdin:  c.app.Stdin,
@@ -492,30 +492,38 @@ func (c *command) chooseResume(
 	})
 }
 
-func resumeStage(run *orchestrate.Run) string {
-	if run == nil {
-		return ""
-	}
-	if run.Gate != nil && run.Gate.Stage != orchestrate.GateStageApproved {
-		return "final gate"
-	}
-	if run.Group != nil && run.Group.Integrating {
-		return "integration"
-	}
-	return ""
+type runPosition struct {
+	stage string
+	round int
+	label string
 }
 
-func resumeRound(run *orchestrate.Run) int {
+func resumePosition(run *orchestrate.Run) runPosition {
 	if run == nil {
-		return 0
+		return runPosition{}
 	}
 	if run.Gate != nil && run.Gate.Stage != orchestrate.GateStageApproved {
-		return run.Gate.Round
+		gateStage := run.Gate.Stage
+		if gateStage == "" {
+			gateStage = "pending"
+		}
+		return runPosition{
+			stage: tui.StageFinalGate,
+			round: run.Gate.Round,
+			label: fmt.Sprintf("final gate (%s) round %d", gateStage, run.Gate.Round),
+		}
 	}
 	if run.Group != nil && run.Group.Integrating {
-		return run.Group.Round
+		return runPosition{
+			stage: tui.StageIntegration,
+			round: run.Group.Round,
+			label: fmt.Sprintf("integration (%s) round %d", run.Group.Name, run.Group.Round),
+		}
 	}
-	return run.Round
+	return runPosition{
+		round: run.Round,
+		label: fmt.Sprintf("phase %d task %d round %d", run.Phase, run.Task, run.Round),
+	}
 }
 
 // openPreview shows the screen through the injected hook or Bubble Tea.
@@ -1176,21 +1184,9 @@ func (c *command) printRunPlan(
 		if err := c.writeDependencyWait(cfg, dir, slug); err != nil {
 			return err
 		}
-		switch {
-		case run.Gate != nil && run.Gate.Stage != orchestrate.GateStageApproved:
-			stage := run.Gate.Stage
-			if stage == "" {
-				stage = "pending"
-			}
-			writef(c.app.Stdout, "resume %s: %s on %s, final gate (%s) round %d\n",
-				run.ID, run.Profile, run.Branch, stage, run.Gate.Round)
-		case run.Group != nil && run.Group.Integrating:
-			writef(c.app.Stdout, "resume %s: %s on %s, integration (%s) round %d\n",
-				run.ID, run.Profile, run.Branch, run.Group.Name, run.Group.Round)
-		default:
-			writef(c.app.Stdout, "resume %s: %s on %s, phase %d task %d round %d\n",
-				run.ID, run.Profile, run.Branch, run.Phase, run.Task, run.Round)
-		}
+		pos := resumePosition(run)
+		writef(c.app.Stdout, "resume %s: %s on %s, %s\n",
+			run.ID, run.Profile, run.Branch, pos.label)
 		view := loadView(cfg, dir, slug, run.ID)
 		if view.Effort != "" {
 			if run.Profile != "" {

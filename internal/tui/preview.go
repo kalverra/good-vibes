@@ -56,6 +56,14 @@ type Selection struct {
 	Plan *orchestrate.ResumePlan
 }
 
+// Resume stages for ResumeInfo.Stage.
+const (
+	// StageFinalGate indicates the run is paused in the final gate.
+	StageFinalGate = "final gate"
+	// StageIntegration indicates the run is paused in parallel-group integration.
+	StageIntegration = "integration"
+)
+
 // ResumeInfo describes the run a start screen is continuing.
 type ResumeInfo struct {
 	ID         string

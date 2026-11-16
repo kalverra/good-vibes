@@ -5871,3 +5871,81 @@ func TestRunTaskStopResumesWithMaxRoundsOverride(t *testing.T) {
 	require.NotNil(t, loaded.Roles)
 	assert.Equal(t, 3, loaded.Roles.MaxRounds)
 }
+
+func TestRunGroupIntegrationResumesWithMaxRoundsOverride(t *testing.T) {
+	t.Parallel()
+	dir, cfg := newRunProjectWithDesign(t, runConflictDesign)
+	cfg.Implement.Teams = 3
+	cfg.Implement.MaxRounds = 1
+	cfg.Implement.Verify = gateConfig(`! grep -q '<<<<<<<' shared.txt`)
+
+	inIntegration := false
+	stuck := &fakeHarness{skipWorkWrite: true}
+	stuck.onWorker = func(_ *fakeHarness, req harness.Request) error {
+		if req.Step.Kind == orchestrate.StepIntegrate {
+			inIntegration = true
+			return fsx.WriteFile(filepath.Join(req.Dir, "shared.txt"), []byte("resolved\n"))
+		}
+		return conflictingLaneWork(req)
+	}
+	stuck.onReviewer = func(_ *fakeHarness, path string) error {
+		if inIntegration {
+			return writeVerdict(path, "changes", "- integration needs work")
+		}
+		return writeVerdict(path, "approve", "")
+	}
+
+	run, output, err := startRun(t, dir, cfg, stuck, false)
+	require.ErrorIs(t, err, orchestrate.ErrStopped, output)
+	assert.Contains(t, run.StopReason, "max rounds")
+	require.NotNil(t, run.Group)
+	assert.True(t, run.Group.Integrating)
+
+	_, plan, err := orchestrate.LoadResumePlan(dir, cfg, runSlug, run.ID, 0, 3)
+	require.NoError(t, err)
+	assert.Equal(t, 3, plan.Roles.MaxRounds)
+
+	integrateReviewCalls := 0
+	resumedIntegration := false
+	resuming := &fakeHarness{skipWorkWrite: true}
+	resuming.onWorker = func(_ *fakeHarness, req harness.Request) error {
+		if req.Step.Kind == orchestrate.StepIntegrate {
+			resumedIntegration = true
+			return fsx.WriteFile(filepath.Join(req.Dir, "shared.txt"), []byte("resolved\n"))
+		}
+		return conflictingLaneWork(req)
+	}
+	resuming.onReviewer = func(_ *fakeHarness, path string) error {
+		if resumedIntegration {
+			integrateReviewCalls++
+			if integrateReviewCalls == 1 {
+				return writeVerdict(path, "changes", "- one more integration pass")
+			}
+		}
+		return writeVerdict(path, "approve", "")
+	}
+
+	var out strings.Builder
+	resumed, err := orchestrate.Start(context.Background(), orchestrate.Options{
+		ProjectDir: dir,
+		Config:     cfg,
+		Slug:       runSlug,
+		Mode:       "careful",
+		Plan:       &plan,
+		Harness: func(string, harness.Options) (harness.Adapter, error) {
+			return resuming, nil
+		},
+		Now:    func() time.Time { return fixedNow },
+		Stdout: &out,
+		Stderr: &out,
+	})
+	require.NoError(t, err, out.String())
+	assert.Equal(t, orchestrate.Done, resumed.Status)
+	assert.Nil(t, resumed.Group)
+	assert.Equal(t, 2, integrateReviewCalls, "integration loop should use the raised MaxRounds budget")
+
+	loaded, err := orchestrate.NewStore(dir).Load(run.ID)
+	require.NoError(t, err)
+	require.NotNil(t, loaded.Roles)
+	assert.Equal(t, 3, loaded.Roles.MaxRounds)
+}

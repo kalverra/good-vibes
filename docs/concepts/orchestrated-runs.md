@@ -1009,12 +1009,13 @@ A whole-change diff can be large. The full diff is written to `.good-vibes/runs/
 worktree. The reviewer prompt inlines up to 200 KB; above that it carries `git diff --stat` and points at the file.
 
 The run saves the final worker, the final reviewers, the final gate config, and the gate's stage. A resume keeps them
-even when config changed, continues at the saved stage with the failed output or issues, and gets a fresh fix budget.
-Passing `--max-rounds <n>` (`>= 1`) with `--resume` or `--run` updates and saves that round budget for both the run and
-the final gate. It does not repeat the last handoff or any phase. With the picker on, a resume into the gate asks for the lineup once, as
-above. When the run has no saved final lineup, the resume plan inherits the last task phase's worker and the current
-config's final reviewers and verify commands, falling back to the run's reviewers when any phase uses `change`. This
-works when the last phase is a parallel group too: the gate starts after the group lands and its combined verify passes.
+even when config changed, continues at the saved stage with the failed output or issues, and gets a fresh fix budget. It
+does not repeat the last handoff or any phase. Passing `--max-rounds <n>` (`>= 1`) with `--resume` or `--run` updates and
+saves that round budget for both the run and the final gate. With the picker on, a resume into the gate asks for the
+lineup once, as above. When the run has no saved final lineup, the resume plan inherits the last task phase's worker and
+the current config's final reviewers and verify commands, falling back to the run's reviewers when any phase uses
+`change`. This works when the last phase is a parallel group too: the gate starts after the group lands and its
+combined verify passes.
 
 A final gate run writes `verify-final-r<round>.log`, its worker turn writes `worker-final-r<round>.log`, and its
 reviewers write `final-review-<n>.log`, all under `.good-vibes/runs/<id>/`. Its check rows stay on the run's final gate,
