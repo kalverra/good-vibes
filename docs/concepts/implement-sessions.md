@@ -98,7 +98,7 @@ This release ships four adapters:
 |---|---|---|
 | `claude` | `claude <prompt>` | `claude -p --output-format stream-json --verbose <prompt>` |
 | `opencode` | `opencode --prompt <prompt>` | `opencode run --format json <prompt>` |
-| `agy` | `agy --prompt-interactive <prompt>` | `agy --output-format stream-json -p=<prompt>` |
+| `agy` | `agy --prompt-interactive=<prompt>` | `agy --output-format stream-json -p=<prompt>` |
 | `generic` | the configured argv template | the same template |
 
 `--harness` and `default_harness` choose the adapter; an unknown name fails before anything starts. Tiers resolve

@@ -326,10 +326,9 @@ func TestAgyInteractiveYolo(t *testing.T) { //nolint:paralleltest // uses PATH
 	})
 	require.NoError(t, err)
 	assert.Equal(t, []string{
-		"--prompt-interactive",
 		"--settings", agyExpectedSettings(dir),
 		"--dangerously-skip-permissions",
-		"go",
+		"--prompt-interactive=go",
 	}, readArgs(t, binDir))
 }
 

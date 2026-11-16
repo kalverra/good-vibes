@@ -69,8 +69,6 @@ func agyArgs(req Request, prompt string) []string {
 		// --print takes the next argument as its prompt, so the output format
 		// must come first and the prompt must be attached with "=".
 		args = append(args, "--output-format", "stream-json")
-	} else if prompt != "" {
-		args = append(args, "--prompt-interactive")
 	}
 	if settings := agySettings(req.Dir); settings != "" {
 		args = append(args, "--settings", settings)
@@ -86,7 +84,8 @@ func agyArgs(req Request, prompt string) []string {
 		if req.Mode == Batch {
 			args = append(args, "-p="+prompt)
 		} else {
-			args = append(args, prompt)
+			// --prompt-interactive takes a value, so attach the prompt with "=".
+			args = append(args, "--prompt-interactive="+prompt)
 		}
 	}
 	return args

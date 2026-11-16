@@ -1,11 +1,8 @@
 ---
-slug: resume-final-gate
-status: implementing
-created: "2026-11-16"
-accepted_by:
-    - Adam Hamrick
-accepted_at: "2026-11-16T17:20:46Z"
-effort: medium
+id: adr-resume-final-gate
+title: Recover stopped runs past the last task
+type: decision
+summary: Make the resume path aware of post-task run stages (the final gate and parallel-group integration) instead of treating an all-checked TODO as finished.
 ---
 
 # Recover stopped runs past the last task
@@ -77,3 +74,39 @@ a lineup, but command-line recovery is faster and works in scripts and `--no-pic
 **Why `medium`.** The change spans CLI flag validation, the inspect/brief builder, the resume preview TUI, and
 orchestrator resume state, so the implementer must keep interactive and `--no-pick` resume paths consistent across task,
 integration, and final-gate stops.
+
+## Consequences
+
+- Resuming a stopped run past the last task (`final gate` or `integration`) opens the resume preview on that active
+  stage and accepts `--max-rounds` on `--resume` / `--run`, instead of failing with `all tasks are done` or a
+  new-run-only error.
+- Same-agent resumes now adopt an explicit `--max-rounds` from the CLI rather than keeping the saved `Roles.MaxRounds`,
+  aligning interactive and `--no-pick` recovery.
+- Splitting `implement.Inspect` (strict for new starts) from `implement.InspectResume` (tolerant of all-checked TODOs)
+  keeps fresh `implement <slug>` runs pointing to `good-vibes done`, while requiring callers to pick the right entry
+  point.
+
+## Alternatives considered
+
+- **Fixing only `--no-pick`:** Rejected because interactive `implement <slug> --run <id>` would remain broken for
+  final-gate and integration stops.
+- **Letting `implement.Inspect` succeed when all tasks are done:** Rejected because a fresh `implement <slug>` with no
+  active run would open the start screen on a finished change instead of directing the person to `good-vibes done`.
+- **Adding a separate `--final-max-rounds` flag:** Rejected as unnecessary complexity when `--max-rounds` already
+  expresses the round budget for the resumed run.
+- **Adding a `LoadResumePlanWithOptions` wrapper:** Rejected during implementation in favor of adding `maxRounds int`
+  directly to `orchestrate.LoadResumePlan` and updating its three call sites, keeping one entry point.
+
+## Implementation notes
+
+- `cli.chooseResume` skips calling `Brief.Focus(run.Phase, run.Task)` when resuming a post-task stage (`"final gate"` or
+  `"integration"`), because `run.Phase`/`run.Task` can still point to an already-completed task and would repopulate
+  `Brief.Next` with a finished task.
+- `Brief.Focus(phase, task)` clears `Next` for out-of-range tasks and falls back to the last phase when `phase` is past
+  the end, preventing out-of-bounds panics in `roleForm`.
+- Only an explicit `--max-rounds > 0` overrides `Roles.MaxRounds` and `Final.MaxRounds` on resume; omitting
+  `--max-rounds` preserves the saved round budget.
+
+## Follow-ups
+
+None.
