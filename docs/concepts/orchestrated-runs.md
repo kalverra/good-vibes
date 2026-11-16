@@ -106,20 +106,24 @@ without a group has no Teams section. Changing the run style loads that style's 
 lineup.
 
 A resume opens the screen with the run's plan, position, stop reason, saved roster, final gate lineup, and saved team
-count. The binary computes that plan once, so the screen and the run use the same worker, reviewers, team count, and
-final lineup. It keeps the saved lineup and settings, with three rules: a saved worker with no harness falls back to
-config, a roster entry for the current phase wins over the saved roles, and an older run with no saved final worker
-inherits the last task phase's worker. `+` and `-` can change the team count; the resume always saves the count it runs.
-Changing an agent starts fresh conversations for the changed roles; keeping the lineup resumes the pending turn. A
-resumed roster whose phases use different agents opens in run scope with `mixed across phases` and keeps every saved
-lineup until a person confirms a run-wide edit; the phase about to run keeps its own entry. A run from before rosters
-has no saved roster and keeps the old boundary picker. A phase the design adds mid-run has no entry and keeps the
-current lineup. `--no-pick`, `--print`, and resumes without a terminal skip the screen and run the same plan.
-`--print --resume` prints that plan, including the team count and the `--teams` value when set. `--print` and `status`
+count. When a run stopped in the final gate or parallel-group integration, the screen opens even if every task box in
+`design.md` is checked; it displays `final gate` or `integration` with its round instead of a phase and task, and opens
+on the `Final gate` row when stopped in the final gate. The binary computes that plan once, so the screen and the run
+use the same worker, reviewers, team count, and final lineup. It keeps the saved lineup and settings, with three rules:
+a saved worker with no harness falls back to config, a roster entry for the current phase wins over the saved roles, and
+an older run with no saved final worker inherits the last task phase's worker. `+` and `-` can change the team count;
+the resume always saves the count it runs. Changing an agent starts fresh conversations for the changed roles; keeping
+the lineup resumes the pending turn. A resumed roster whose phases use different agents opens in run scope with
+`mixed across phases` and keeps every saved lineup until a person confirms a run-wide edit; the phase about to run keeps
+its own entry. A run from before rosters has no saved roster and keeps the old boundary picker. A phase the design adds
+mid-run has no entry and keeps the current lineup. `--no-pick`, `--print`, and resumes without a terminal skip the
+screen and run the same plan. `--print --resume` prints that plan, including the active `final gate` or `integration`
+stage when stopped past the last task, `max rounds`, and `teams` (with `--teams` when set). `--print` and `status`
 both show the roster and final gate lineup.
 
 Changing a role starts fresh conversations for that phase, and changing one in the final gate starts fresh conversations
-for the gate. Run settings own `max_rounds`; the roster and final row change agents only.
+for the gate. Run settings own `max_rounds`; the roster and final row change agents only, and passing `--max-rounds`
+(`>= 1`) with `--resume` or `--run` overrides and persists the round limit for both the run and the final gate.
 
 ## Styles, profiles, and tiers
 
@@ -202,8 +206,9 @@ value that is not a known harness is a tier on the worker's harness. Reviewers i
 role names another, for example `reviewers = ["claude:top", "opencode:mid"]`.
 
 `--profile`, `--worker`, `--reviewer`, `--no-reviewers`, and `--max-rounds` imply an orchestrated run. Combining them
-with `--style session` is an error. `--max-rounds` overrides the setting for one run, and `--harness` overrides
-`default_harness`, which both a single session and a bare worker tier use.
+with `--style session` is an error. `--max-rounds` (`>= 1`) overrides the setting for one run and can also be passed
+with `--resume` or `--run` to update the saved round budget, while `--harness` overrides `default_harness`, which both
+a single session and a bare worker tier use.
 
 ## The loop
 
@@ -1004,8 +1009,9 @@ A whole-change diff can be large. The full diff is written to `.good-vibes/runs/
 worktree. The reviewer prompt inlines up to 200 KB; above that it carries `git diff --stat` and points at the file.
 
 The run saves the final worker, the final reviewers, the final gate config, and the gate's stage. A resume keeps them
-even when config changed, continues at the saved stage with the failed output or issues, and gets a fresh fix budget. It
-does not repeat the last handoff or any phase. With the picker on, a resume into the gate asks for the lineup once, as
+even when config changed, continues at the saved stage with the failed output or issues, and gets a fresh fix budget.
+Passing `--max-rounds <n>` (`>= 1`) with `--resume` or `--run` updates and saves that round budget for both the run and
+the final gate. It does not repeat the last handoff or any phase. With the picker on, a resume into the gate asks for the lineup once, as
 above. When the run has no saved final lineup, the resume plan inherits the last task phase's worker and the current
 config's final reviewers and verify commands, falling back to the run's reviewers when any phase uses `change`. This
 works when the last phase is a parallel group too: the gate starts after the group lands and its combined verify passes.

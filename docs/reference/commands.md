@@ -399,17 +399,21 @@ orchestrated run, so combining them with `--style session` is an error. `--no-pi
 and final gate pickers. `--print` resolves the run settings and prints the roles, roster with each phase's badge,
 cadence, and prefilling profile, the final gate and where its reviewers came from, UI, rounds, team count when the
 design has a parallel group, and next task without creating one. When neither the run nor the final gate has a reviewer
-it prints `no review`. `--resume` continues the newest stopped run; `--run <id>` continues the run with that id. A
-resume opens the same start screen with the run's plan, position, stop reason, and saved roster. The binary computes
-that plan once, so the screen and the run use the same worker, reviewers, team count, and final lineup. It keeps the
-saved agents and settings; a saved worker with no harness falls back to config, a roster entry for the current phase
-wins, and an older run with no saved final worker inherits the last task phase's worker. A mixed saved roster opens with
-`mixed across phases` and keeps every lineup until a confirmed run-wide edit; the phase about to run keeps its own
-entry. An edited lineup starts fresh conversations for the changed roles, and an unchanged one keeps the pending turn. A
-resume accepts `--teams`, which changes the saved count; the other run-setting flags still apply to new runs only.
-`--print --resume` prints the same plan, including `--teams` when it is set. A resume without a saved roster keeps the
-old boundary picker; a saved roster is followed silently unless `--pick-phases` is set, which also asks once before the
-final gate. `--no-pick` and `--print` skip the screen. The stop reason and `status` print the exact command, and
+it prints `no review`. `--resume` continues the newest stopped run; `--run <id>` continues the run with that id. A resume opens the same start screen with the run's plan, position, stop reason, and saved roster. A run stopped in
+the final gate or parallel-group integration still opens the resume screen when every task in `design.md` is checked,
+showing the active stage (`final gate` or `integration`) and round instead of a phase and task, and focusing the
+`Final gate` row when stopped in the final gate. The binary computes that plan once, so the screen and the run use the
+same worker, reviewers, team count, and final lineup. It keeps the saved agents and settings; a saved worker with no
+harness falls back to config, a roster entry for the current phase wins, and an older run with no saved final worker
+inherits the last task phase's worker. A mixed saved roster opens with `mixed across phases` and keeps every lineup
+until a confirmed run-wide edit; the phase about to run keeps its own entry. An edited lineup starts fresh conversations
+for the changed roles, and an unchanged one keeps the pending turn. A resume accepts `--teams` (which changes the saved
+count) and `--max-rounds` (`>= 1`, which overrides and saves the round budget for both the run and the final gate); the
+other run-setting flags (`--profile`, `--worker`, `--reviewer`, `--no-reviewers`) still apply to new runs only.
+`--print --resume` prints the same plan, including the active `final gate` or `integration` stage when stopped past the
+last task, `max rounds`, and `teams`. A resume without a saved roster keeps the old boundary picker; a saved roster is
+followed silently unless `--pick-phases` is set, which also asks once before the final gate. `--no-pick` and `--print`
+skip the screen. The stop reason and `status` print the exact command, and
 `status` lists the saved roster. `implement.runner` chooses where turns run: headless child processes, or interactive
 agents in Herdr panes. In the desktop app the agents share the run terminal's own tab in placeholder slot panes, and the
 dashboard beside them is status-only. A wall that cannot open warns once and leaves the agents as sub-agents in Herdr;

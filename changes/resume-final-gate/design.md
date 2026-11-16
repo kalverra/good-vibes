@@ -154,5 +154,5 @@ persistence across sequential, group, and final-gate resume paths)
 - [x] Allow `--max-rounds` (>= 1) alongside `--resume` / `--run` in `internal/cli/implement.go`, update `PlanResume` and
       `runner.applyRunRoles` in `internal/orchestrate` to apply and persist the overridden `MaxRounds` on both `Roles`
       and `Final`, and verify with end-to-end resume tests.
-- [ ] Docs: update `docs/reference/commands.md` and `docs/concepts/orchestrated-runs.md` to document resuming stopped
+- [x] Docs: update `docs/reference/commands.md` and `docs/concepts/orchestrated-runs.md` to document resuming stopped
       final-gate/integration runs and using `--max-rounds` on `--resume` / `--run`.
