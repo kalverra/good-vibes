@@ -1317,6 +1317,77 @@ func TestDocsIndex(t *testing.T) {
 	assert.FileExists(t, h.path("docs/nav.json"))
 }
 
+func TestDocsGenerate(t *testing.T) {
+	t.Parallel()
+	h := newHarness(t)
+	require.NoError(t, fsx.WriteFile(h.path("good-vibes.toml"), []byte(`
+[docs.generated.one]
+run = ["sh", "-c", "echo fresh"]
+`)))
+	doc := cliDoc + `
+<!-- good-vibes:generated one -->
+stale
+<!-- good-vibes:end one -->
+`
+	require.NoError(t, fsx.WriteFile(h.path("docs/concepts/flow.md"), []byte(doc)))
+
+	err := h.run("docs", "generate", "--check")
+	require.ErrorIs(t, err, cli.ErrFindings)
+	assert.Contains(t, h.out.String(), "region \"one\" is out of date")
+	assert.Contains(t, h.out.String(), "good-vibes docs generate one")
+	stale, err := os.ReadFile(h.path("docs/concepts/flow.md"))
+	require.NoError(t, err)
+	assert.Contains(t, string(stale), "stale")
+
+	out := h.mustRun("docs", "generate")
+	assert.Contains(t, out, "wrote docs/concepts/flow.md")
+	assert.Contains(t, out, "ok")
+
+	generated, err := os.ReadFile(h.path("docs/concepts/flow.md"))
+	require.NoError(t, err)
+	assert.Contains(t, string(generated), "fresh")
+	assert.NotContains(t, string(generated), "stale")
+
+	out = h.mustRun("docs", "generate")
+	assert.Contains(t, out, "ok")
+	assert.NotContains(t, out, "wrote ")
+}
+
+func TestDocsGenerateNames(t *testing.T) {
+	t.Parallel()
+	h := newHarness(t)
+	require.NoError(t, fsx.WriteFile(h.path("good-vibes.toml"), []byte(`
+[docs.generated.one]
+run = ["sh", "-c", "echo fresh"]
+
+[docs.generated.two]
+run = ["sh", "-c", "echo other"]
+`)))
+	doc := cliDoc + `
+<!-- good-vibes:generated one -->
+stale one
+<!-- good-vibes:end one -->
+
+<!-- good-vibes:generated two -->
+stale two
+<!-- good-vibes:end two -->
+`
+	require.NoError(t, fsx.WriteFile(h.path("docs/concepts/flow.md"), []byte(doc)))
+
+	out := h.mustRun("docs", "generate", "one")
+	assert.Contains(t, out, "wrote docs/concepts/flow.md")
+
+	generated, err := os.ReadFile(h.path("docs/concepts/flow.md"))
+	require.NoError(t, err)
+	assert.Contains(t, string(generated), "fresh")
+	assert.Contains(t, string(generated), "stale two")
+
+	err = h.run("docs", "generate", "missing")
+	require.Error(t, err)
+	assert.Contains(t, err.Error(), `unknown generator "missing"`)
+	assert.Contains(t, err.Error(), "one, two")
+}
+
 func TestCheckIncludesDocs(t *testing.T) {
 	t.Parallel()
 	h := newHarness(t)

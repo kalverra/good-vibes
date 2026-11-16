@@ -154,7 +154,7 @@ that must reproduce today's reference tables without losing facts)
 
 - [x] Add `docs.generated.<name>` with `run` and `timeout` to config, defaults, and the key allow-list, and add the
   `internal/docs/generated` package with find, render, compare, and write; update `docs/reference/config.md`
-- [ ] Add `good-vibes docs generate [name...] [--check]` and the `generated` rule in `check` outside fast mode; update
+- [x] Add `good-vibes docs generate [name...] [--check]` and the `generated` rule in `check` outside fast mode; update
   `docs/reference/commands.md`, `docs/concepts/living-docs.md`, and the `docs` skill in
   `internal/templates/files/skills` and `.agents/skills`
 

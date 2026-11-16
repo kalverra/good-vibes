@@ -50,6 +50,29 @@ them, and `good-vibes docs lint --fix` deletes them.
 high-level docs first under `## High-level`. Agents read it before searching. `good-vibes check` warns when the file no
 longer matches the tree, so the map cannot silently drift.
 
+## Generated regions
+
+Some facts in a doc are mechanical: the command table, the config keys, an API surface. A generated region keeps that
+text produced by code instead of copied by hand. Two HTML comments on their own lines mark the span, so the markers
+vanish when the doc renders:
+
+```markdown
+<!-- good-vibes:generated commands-setup -->
+| Command | What it does |
+...
+<!-- good-vibes:end commands-setup -->
+```
+
+The name matches a `[docs.generated.<name>]` table whose `run` argv prints the body and whose optional `timeout` bounds
+one run. The command runs from the project root with the project's own config, so it can read the code. A marker inside a
+code fence or an indented code block is an example, not a region.
+
+`good-vibes docs generate` runs the generators and rewrites stale bodies; `good-vibes docs generate --check` reports
+drift without writing. The full `good-vibes check` reports an out-of-date region as an error, because a generated region
+has one right answer. `check --fast` skips the rule, since a generator may compile code. Output is compared with
+trailing whitespace trimmed and exactly one final newline, so editor settings do not matter. Generators must be
+deterministic: a date or an absolute path makes the region flap.
+
 ## Doc impact
 
 A doc is the system as it is now, so the question is not when someone last read it but whether the current diff makes it

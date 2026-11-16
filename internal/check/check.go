@@ -3,6 +3,7 @@
 package check
 
 import (
+	"context"
 	"errors"
 	"fmt"
 	"io/fs"
@@ -14,6 +15,7 @@ import (
 	"github.com/kalverra/good-vibes/internal/change"
 	"github.com/kalverra/good-vibes/internal/config"
 	"github.com/kalverra/good-vibes/internal/docs"
+	"github.com/kalverra/good-vibes/internal/docs/generated"
 	"github.com/kalverra/good-vibes/internal/frontmatter"
 	"github.com/kalverra/good-vibes/internal/gitx"
 	"github.com/kalverra/good-vibes/internal/markdown"
@@ -56,8 +58,8 @@ type Options struct {
 	// Store holds the active changes. The high-level guard reads amends from
 	// it. Nil builds a store from Config.Change.Dir under ProjectDir.
 	Store *change.Store
-	// Fast skips the generated index check, so a pre-commit hook stays quick.
-	// Change structure and doc lint still run.
+	// Fast skips the generated index and region checks, so a pre-commit hook
+	// stays quick. Change structure and doc lint still run.
 	Fast bool
 }
 
@@ -119,7 +121,55 @@ func Docs(opts Options) ([]Finding, error) {
 			Message:  "llms.txt is out of date; run `good-vibes docs index`",
 		})
 	}
+	genFindings, err := generatedDocFindings(scan, opts)
+	if err != nil {
+		return nil, err
+	}
+	findings = append(findings, genFindings...)
 	return findings, nil
+}
+
+// generatedDocFindings checks the marked regions whose body a generator
+// produces. Out-of-date regions are errors: unlike prose, a generated region
+// has one right answer. Marker problems are reported even when rendering stops
+// early, so a broken region never passes silently.
+func generatedDocFindings(scan docs.Scan, opts Options) ([]Finding, error) {
+	regions, problems := generated.Find(scan, opts.Config.Docs.Generated)
+	findings := make([]Finding, 0, len(problems))
+	for _, problem := range problems {
+		findings = append(findings, generatedFinding(problem))
+	}
+	results, err := generated.Render(
+		context.Background(),
+		opts.ProjectDir,
+		opts.Config.Docs.Generated,
+		regions,
+	)
+	if err != nil {
+		return nil, err
+	}
+	for _, problem := range generated.Compare(results) {
+		findings = append(findings, generatedFinding(problem))
+	}
+	return findings, nil
+}
+
+// generatedFinding carries a generated region problem into the check output.
+// A project-wide warning has no path, so it shows the generator name instead.
+func generatedFinding(problem generated.Problem) Finding {
+	path := problem.Path
+	if path == "" {
+		path = problem.Rel
+	}
+	if path == "" {
+		path = problem.Name
+	}
+	return Finding{
+		Path:     path,
+		Rule:     "generated",
+		Severity: Severity(problem.Severity),
+		Message:  problem.Message,
+	}
 }
 
 // highLevelFindings applies the guard to every high-level doc this change

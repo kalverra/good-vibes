@@ -40,7 +40,27 @@ Two single files sit outside `docs/` and are read first: `ARCHITECTURE.md` shows
 6. Update the high-level docs in the same change. Add a term to `GLOSSARY.md` as you coin it. Edit `ARCHITECTURE.md`
    only when the change alters a module's responsibility, an invariant, or a cross-cutting concern, and only with an
    accepted change that lists `architecture` in `amends`.
-7. Run `good-vibes docs lint`, then `good-vibes docs index` so `llms.txt` matches.
+7. Run `good-vibes docs lint`, then `good-vibes docs index` so `llms.txt` matches. If a doc has generated regions, run
+   `good-vibes docs generate` so their bodies match too.
+
+## Generated regions
+
+A generated region is a span whose body a command produces. Two HTML comments on their own lines mark it, so the markers
+vanish when the doc renders:
+
+```markdown
+<!-- good-vibes:generated commands-setup -->
+| Command | What it does |
+...
+<!-- good-vibes:end commands-setup -->
+```
+
+The name matches a `[docs.generated.<name>]` table in `good-vibes.toml`. Its `run` argv prints the body and runs from
+the project root. Edit the prose around a region, never the body by hand: if the body is wrong, change its generator.
+After changing code a generator reads, run `good-vibes docs generate <name>` and keep the diff.
+`good-vibes docs generate` with no name rewrites every region, and `--check` reports drift without writing. The full
+`good-vibes check` reports an out-of-date region as an error; `check --fast` skips it because a generator may compile
+code. Keep generators deterministic: a date or an absolute path makes the region flap.
 
 ## Rules
 

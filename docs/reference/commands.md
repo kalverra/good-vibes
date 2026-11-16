@@ -146,6 +146,10 @@ the changed or removed glossary terms. The rule runs under `--fast` too, so the 
 [change lifecycle](../concepts/change-lifecycle.md#proposal-front-matter) and [configuration](config.md#high-level-docs)
 for the guard levels.
 
+`check` reports a `generated` error when a marked doc region is out of date or its generator fails, and a warning when a
+configured generator has no region. The rule runs only without `--fast`, because a generator may compile code. See
+[generated doc regions](config.md#generated-doc-regions).
+
 `check` also validates `## Reviews` syntax when the section is present, errors when `status: done` leaves any `## TODO`
 or `## Reviews` checkbox unchecked, and warns when all tasks are checked while `## Reviews` boxes remain open.
 
@@ -525,10 +529,17 @@ stop the landing and are named.
 | `good-vibes docs get <id>[#heading]` | Prints a doc body, or one section of it |
 | `good-vibes docs lint [--all] [--fix]` | Checks front matter, types, required sections, and retired keys |
 | `good-vibes docs index` | Writes `docs/llms.txt` and, when `docs.nav` is set, the nav file |
+| `good-vibes docs generate [name...] [--check]` | Runs doc generators and rewrites marked regions; `--check` reports drift |
 | `good-vibes docs template <type> --id <id> [--title <title>]` | Prints a starter doc for a type |
 
 `docs lint` treats files touched in the working tree as changed. `--all` treats every doc as changed, which is what CI
 should use. `--fix` deletes the retired `sources` and `last_verified` keys from every doc, then lints the result.
+
+`docs generate` runs each `docs.generated.<name>` command and replaces the body between that region's markers. With no
+names it regenerates every region; naming one or more tables runs only those. It prints each changed path. `--check`
+compares without writing and exits `1` when a region is out of date or a generator fails, which is the form to put in
+CI and a verify check. The full `good-vibes check` reports the same drift as the `generated` rule; `check --fast` skips
+it because a generator may compile code. See [generated doc regions](config.md#generated-doc-regions).
 
 ## Git hooks
 
@@ -536,11 +547,11 @@ should use. `--fix` deletes the retired `sources` and `last_verified` keys from 
 |---|---|
 | `good-vibes hooks print [lefthook\|pre-commit\|husky]` | Prints a hook snippet; with no manager, prints all three |
 
-The snippet runs `check --fast` on commit and the full `check` before push. `--fast` skips the generated index warning,
-so it stays quick; structure, the Docs rule, and doc lint still run. The command only prints text and never writes
-`.git/hooks` or a hook manager's config. See [git hooks](../guides/git-hooks.md).
+The snippet runs `check --fast` on commit and the full `check` before push. `--fast` skips the generated index and doc
+generator checks, so it stays quick; structure, the `Docs:` rule, and doc lint still run. The command only prints text and
+never writes `.git/hooks` or a hook manager's config. See [git hooks](../guides/git-hooks.md).
 
 ## Exit codes
 
-`check` and `docs lint` exit `1` when they find an error. Warnings are printed and exit `0`. Every other command exits
-`1` on its own failure.
+`check`, `docs lint`, and `docs generate --check` exit `1` when they find an error. Warnings are printed and exit
+`0`. Every other command exits `1` on its own failure.

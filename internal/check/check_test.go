@@ -318,6 +318,51 @@ func TestDocsFastSkipsIndex(t *testing.T) {
 	assert.Empty(t, fast)
 }
 
+func TestDocsGeneratedRegions(t *testing.T) {
+	t.Parallel()
+	root := t.TempDir()
+	cfg := config.Config{Docs: config.DocsConfig{
+		Root:  "docs",
+		Types: map[string]config.DocType{"concept": {Dir: "concepts"}},
+		Generated: map[string]config.Generated{
+			"demo": {Run: []string{"sh", "-c", "echo fresh"}},
+		},
+	}}
+	doc := "---\nid: demo\ntitle: Demo\ntype: concept\nsummary: A doc.\n---\n# Demo\n\n" +
+		"<!-- good-vibes:generated demo -->\nstale\n<!-- good-vibes:end demo -->\n"
+	path := filepath.Join(root, "docs", "concepts", "demo.md")
+	require.NoError(t, fsx.WriteFile(path, []byte(doc)))
+
+	findings, err := check.Docs(check.Options{ProjectDir: root, Config: cfg})
+	require.NoError(t, err)
+	generated := findingsByRule(findings, "generated")
+	require.Len(t, generated, 1)
+	assert.Equal(t, check.Error, generated[0].Severity)
+	assert.Equal(t, path, generated[0].Path)
+	assert.Contains(t, generated[0].Message, "out of date")
+	assert.Contains(t, generated[0].Message, "good-vibes docs generate demo")
+
+	fast, err := check.Docs(check.Options{ProjectDir: root, Config: cfg, Fast: true})
+	require.NoError(t, err)
+	assert.Empty(t, findingsByRule(fast, "generated"))
+
+	require.NoError(t, fsx.WriteFile(path, []byte(strings.Replace(doc, "stale", "fresh", 1))))
+	findings, err = check.Docs(check.Options{ProjectDir: root, Config: cfg})
+	require.NoError(t, err)
+	assert.Empty(t, findingsByRule(findings, "generated"))
+}
+
+// findingsByRule keeps the findings from one rule.
+func findingsByRule(findings []check.Finding, rule string) []check.Finding {
+	kept := make([]check.Finding, 0, len(findings))
+	for _, finding := range findings {
+		if finding.Rule == rule {
+			kept = append(kept, finding)
+		}
+	}
+	return kept
+}
+
 // initGitRepo creates a repository with no commits.
 func initGitRepo(t *testing.T, dir string) {
 	t.Helper()

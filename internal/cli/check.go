@@ -14,7 +14,7 @@ func (c *command) checkCmd() *cobra.Command {
 		Short: "Check proposals, designs, and living docs",
 		Long: "Checks one change, or every active change, plus living docs. Exits non-zero\n" +
 			"on errors; warnings are printed but pass. --fast skips the generated index\n" +
-			"check for a commit hook.",
+			"and doc generator checks for a commit hook.",
 		Example: `good-vibes check
 good-vibes check rate-limit-api
 good-vibes check --fast`,
@@ -81,6 +81,6 @@ good-vibes check --fast`,
 			return nil
 		},
 	}
-	cmd.Flags().BoolVar(&fast, "fast", false, "skip the generated index check")
+	cmd.Flags().BoolVar(&fast, "fast", false, "skip the generated index and doc generator checks")
 	return cmd
 }

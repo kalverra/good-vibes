@@ -615,7 +615,8 @@ timeout = "60s"   # optional; default 60s
 ```
 
 A marker inside a code fence or an indented code block is an example, not a region. `run` prints the region body on
-stdout. Names use lowercase letters, digits, and hyphens. Several regions may share one
+stdout. `good-vibes docs generate` rewrites out-of-date bodies and `good-vibes docs generate --check` reports them
+without writing. Names use lowercase letters, digits, and hyphens. Several regions may share one
 command with different arguments; a shared command runs once per render. Bodies are compared with trailing whitespace
 trimmed from each line and one final newline, so an editor that strips trailing spaces does not cause a diff. A
 configured generator that no doc region uses is a warning, so renaming a region cannot quietly stop its check. A table

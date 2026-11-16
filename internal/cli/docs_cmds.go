@@ -12,6 +12,7 @@ import (
 
 	"github.com/kalverra/good-vibes/internal/config"
 	"github.com/kalverra/good-vibes/internal/docs"
+	"github.com/kalverra/good-vibes/internal/docs/generated"
 	"github.com/kalverra/good-vibes/internal/gitx"
 	"github.com/kalverra/good-vibes/internal/templates"
 )
@@ -22,13 +23,15 @@ func (c *command) docsCmd() *cobra.Command {
 		Short: "Work with living docs",
 		Example: `good-vibes docs list
 good-vibes docs get config#keys
-good-vibes docs lint --all`,
+good-vibes docs lint --all
+good-vibes docs generate --check`,
 	}
 	cmd.AddCommand(
 		c.docsListCmd(),
 		c.docsGetCmd(),
 		c.docsLintCmd(),
 		c.docsIndexCmd(),
+		c.docsGenerateCmd(),
 		c.docsTemplateCmd(),
 	)
 	return cmd
@@ -242,6 +245,141 @@ func (c *command) docsIndexCmd() *cobra.Command {
 			return nil
 		},
 	}
+}
+
+func (c *command) docsGenerateCmd() *cobra.Command {
+	var check bool
+	cmd := &cobra.Command{
+		Use:   "generate [name...]",
+		Short: "Run doc generators and rewrite marked regions",
+		Long: "Runs each docs.generated command and replaces the body between its markers.\n" +
+			"With no names it regenerates every region; names select docs.generated\n" +
+			"tables. --check reports drift and exits non-zero without writing.",
+		Example: `good-vibes docs generate
+good-vibes docs generate commands-setup
+good-vibes docs generate --check`,
+		RunE: func(cmd *cobra.Command, args []string) error {
+			tree, loaded, dir, err := c.docsTree()
+			if err != nil {
+				return err
+			}
+			cfg := loaded.Config.Docs.Generated
+			selected, err := selectedGenerators(cfg, args)
+			if err != nil {
+				return err
+			}
+			scan, err := tree.Scan()
+			if err != nil {
+				return err
+			}
+			regions, problems := generated.Find(scan, cfg)
+			if len(selected) > 0 {
+				regions = selectRegions(regions, selected)
+			}
+			findings := generatedFindings(problems)
+			results, err := generated.Render(cmd.Context(), dir, cfg, regions)
+			if err != nil {
+				return err
+			}
+			if check {
+				findings = append(findings, generatedFindings(generated.Compare(results))...)
+				return c.printDocFindings(dir, findings)
+			}
+			failed := make([]generated.Result, 0, len(results))
+			for _, result := range results {
+				if result.Err != nil {
+					failed = append(failed, result)
+				}
+			}
+			findings = append(findings, generatedFindings(generated.Compare(failed))...)
+			changed, err := generated.Write(results)
+			for _, path := range changed {
+				writef(c.app.Stdout, "wrote %s\n", path)
+			}
+			if err != nil {
+				return err
+			}
+			return c.printDocFindings(dir, findings)
+		},
+	}
+	cmd.Flags().BoolVar(&check, "check", false, "report drift without writing")
+	return cmd
+}
+
+// selectedGenerators validates requested generator names and returns the set to
+// run. No names means every configured generator.
+func selectedGenerators(cfg map[string]config.Generated, names []string) (map[string]bool, error) {
+	if len(names) == 0 {
+		return nil, nil
+	}
+	selected := make(map[string]bool, len(names))
+	var unknown []string
+	for _, name := range names {
+		if _, ok := cfg[name]; !ok {
+			unknown = append(unknown, name)
+			continue
+		}
+		selected[name] = true
+	}
+	if len(unknown) > 0 {
+		quoted := make([]string, len(unknown))
+		for i, name := range unknown {
+			quoted[i] = fmt.Sprintf("%q", name)
+		}
+		return nil, fmt.Errorf(
+			"unknown generator %s; configured: %s",
+			strings.Join(quoted, ", "),
+			generatorList(cfg),
+		)
+	}
+	return selected, nil
+}
+
+// selectRegions keeps the regions whose generator name is selected.
+func selectRegions(regions []generated.Region, selected map[string]bool) []generated.Region {
+	kept := make([]generated.Region, 0, len(regions))
+	for _, region := range regions {
+		if selected[region.Name] {
+			kept = append(kept, region)
+		}
+	}
+	return kept
+}
+
+// generatorList lists configured generator names for error messages.
+func generatorList(cfg map[string]config.Generated) string {
+	names := make([]string, 0, len(cfg))
+	for name := range cfg {
+		names = append(names, name)
+	}
+	slices.Sort(names)
+	if len(names) == 0 {
+		return "none"
+	}
+	return strings.Join(names, ", ")
+}
+
+// generatedFindings carries generated region problems into the doc findings
+// output, which prints and counts them like lint findings.
+func generatedFindings(problems []generated.Problem) []docs.Finding {
+	findings := make([]docs.Finding, 0, len(problems))
+	for _, problem := range problems {
+		path := problem.Path
+		if path == "" {
+			path = problem.Rel
+		}
+		if path == "" {
+			path = problem.Name
+		}
+		findings = append(findings, docs.Finding{
+			Path:     path,
+			Rel:      problem.Rel,
+			Rule:     "generated",
+			Severity: problem.Severity,
+			Message:  problem.Message,
+		})
+	}
+	return findings
 }
 
 func (c *command) docsTemplateCmd() *cobra.Command {
