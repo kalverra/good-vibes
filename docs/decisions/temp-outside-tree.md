@@ -1,8 +1,8 @@
 ---
-slug: temp-outside-tree
-status: implementing
-created: "2026-11-15"
-effort: easy
+id: adr-temp-outside-tree
+title: Keep run temp files out of the module root
+type: decision
+summary: Move the run temp folder out of the module root and keep everything else about the profile.
 ---
 
 # Keep run temp files out of the module root
@@ -99,3 +99,43 @@ Alternatives:
 
 `effort` is `easy`. The change is one path rule in one package, its callers, and two docs. The only subtle part is Go's
 cache rule, which the design states and an end-to-end test pins.
+
+## Consequences
+
+- **Cache reuse on unchanged packages.** `go test` in task gates and `good-vibes verify` can now hit Go's test cache for
+  packages whose tests create temp files via `t.TempDir()`, because those files no longer sit inside the module root.
+- **Final gate freshness relies on config.** Task gates accept Go's cache judgment (which does not track outside state
+  such as `PATH` tools, `HOME`, or the clock). To keep the final gate fresh, Go projects must pin `GOFLAGS = "-count=1"`
+  under `[implement.final.verify] env`, which replaces any inherited `GOFLAGS`.
+- **Sandbox sensitivity.** Harness sandboxes that restrict writes strictly to the worktree will block
+  `good-vibes verify` from writing to the sibling `.tmp` folder unless `TMPDIR`, `TMP`, `TEMP`, and `GOTMPDIR` are
+  explicitly pinned back inside the worktree.
+- **Partial wall-time gains.** Changes to low-level packages that `internal/orchestrate` depends on still invalidate the
+  long-pole `orchestrate` suite.
+
+## Alternatives considered
+
+- **Tune Go's cache with a flag or env variable.** Rejected because Go offers no flag or environment variable that
+  exempts files under the module root from cache invalidation.
+- **Stop pinning temp variables.** Rejected because an inherited `TMPDIR` can differ between processes and would send
+  test temp files into shared system temp.
+- **Keep temp inside the worktree and rewrite tests to avoid temp files.** Rejected because it would only work around
+  the issue in this repository while leaving every other Go project using `good-vibes` with the same cache miss.
+- **Inject `-count=1` in the gate for `go test` commands.** Rejected to keep the gate language-agnostic and avoid
+  rewriting user-configured commands.
+
+## Implementation notes
+
+- `BuildEnvProfile` computes the sibling path, while `EnsureEnvProfile` creates the directory; callers or tests invoking
+  `BuildEnvProfile` directly will not create the folder on disk.
+- Relative worktree paths passed to `Repo.RemoveWorktree` must be resolved against the repository root before deriving
+  the sibling `.tmp` path. If a worktree is deleted manually with `rm -rf` instead of a `good-vibes` removal path, its
+  `.tmp` sibling remains until reused or removed.
+- Runs already in flight at the time of this change keep their saved in-tree temp path in `state.json`.
+
+## Follow-ups
+
+- Update the stale comment in `internal/config/defaults.toml` that still says env profile temp paths live "inside the
+  worktree" (which `good-vibes init` copies into new projects).
+- Evaluate passing the run environment profile to agent harness turns so an agent's own `go test` calls can share cache
+  entries with the gate.
