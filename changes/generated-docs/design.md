@@ -44,7 +44,8 @@ run = ["go", "run", "./tools/docgen", "commands", "--group", "setup"]
 timeout = "60s"
 ```
 
-Several regions may share a generator command with different arguments. Names match `[a-z0-9-]+`.
+Several regions may share a generator command with different arguments. Names match `[a-z0-9-]+`. A marker inside a
+code fence or an indented code block is an example, not a region, so the docs can show the marker grammar.
 
 ### Package `internal/docs/generated`
 
@@ -53,15 +54,21 @@ Several regions may share a generator command with different arguments. Names ma
 type Region struct {
     Name      string
     Path      string // project-relative doc path
+    File      string // absolute doc path
     StartLine int
+    EndLine   int
     Body      string
 }
 
-// Find returns every region in the docs tree, in path order.
-func Find(scan docs.Scan) ([]Region, []Problem)
+// Find returns every region in the docs tree, in path order, plus a problem for
+// each broken marker, duplicate name, or region whose name has no generator.
+func Find(scan docs.Scan, cfg map[string]config.Generated) ([]Region, []Problem)
 
-// Render runs each region's generator once and returns the expected body.
+// Render runs each distinct generator once and returns the expected body.
 func Render(ctx context.Context, dir string, cfg map[string]config.Generated, regions []Region) ([]Result, error)
+
+// Compare reports a problem for every region that failed or is out of date.
+func Compare(results []Result) []Problem
 
 // Write replaces region bodies in place, leaving every byte outside the markers alone.
 func Write(results []Result) ([]string, error)
@@ -145,7 +152,7 @@ that must reproduce today's reference tables without losing facts)
 
 ### Phase 1: Add generated regions to good-vibes
 
-- [ ] Add `docs.generated.<name>` with `run` and `timeout` to config, defaults, and the key allow-list, and add the
+- [x] Add `docs.generated.<name>` with `run` and `timeout` to config, defaults, and the key allow-list, and add the
   `internal/docs/generated` package with find, render, compare, and write; update `docs/reference/config.md`
 - [ ] Add `good-vibes docs generate [name...] [--check]` and the `generated` rule in `check` outside fast mode; update
   `docs/reference/commands.md`, `docs/concepts/living-docs.md`, and the `docs` skill in

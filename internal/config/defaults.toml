@@ -222,6 +222,15 @@ nav = ""
 existing = "warn"
 changed = "error"
 
+# Generated doc regions. Each table names one region; a doc wraps the body in
+# <!-- good-vibes:generated <name> --> and <!-- good-vibes:end <name> -->.
+# run is an argv, not a shell string, run from the project root. Its stdout
+# replaces the body between the markers, and timeout bounds one run. Names use
+# lowercase letters, digits, and hyphens.
+# [docs.generated.commands]
+# run = ["go", "run", "./tools/docgen", "commands"]
+# timeout = "60s"
+
 # Single high-level docs outside the docs tree. Each table is also a doc type:
 # lint reads its front matter's type, and `llms.txt` lists it first. Path is
 # relative to the project root; an empty path turns the doc off. Lint requires

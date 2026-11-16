@@ -404,12 +404,45 @@ type FlowConfig struct {
 
 // DocsConfig controls the docs tree. Types map a doc type name to its folder.
 // HighLevel maps a doc type name to one single file outside the docs tree.
+// Generated maps a region name to the command that produces its body.
 type DocsConfig struct {
 	Root      string                  `toml:"root"`
 	Nav       string                  `toml:"nav"`
 	Lint      LintConfig              `toml:"lint"`
 	Types     map[string]DocType      `toml:"types"`
 	HighLevel map[string]HighLevelDoc `toml:"high_level"`
+	Generated map[string]Generated    `toml:"generated"`
+}
+
+// Generated configures one generated doc region. The region is a pair of HTML
+// comment markers in a doc; the command's stdout replaces the text between
+// them.
+type Generated struct {
+	// Run is an argv, not a shell string, run from the project root.
+	Run []string `toml:"run"`
+	// Timeout bounds one run. Empty means DefaultGeneratedTimeout.
+	Timeout string `toml:"timeout"`
+}
+
+// DefaultGeneratedTimeout bounds one generated region command. It is longer
+// than a ticket fetch because a generator may compile code first.
+const DefaultGeneratedTimeout = 60 * time.Second
+
+// generatedNamePattern matches the name in a region marker and its config
+// table. Lowercase keeps markers and TOML tables easy to type.
+var generatedNamePattern = regexp.MustCompile(`^[a-z0-9-]+$`)
+
+// TimeoutDuration returns the timeout, falling back to the default for an unset
+// or invalid value. Load validates the value first.
+func (g Generated) TimeoutDuration() time.Duration {
+	if g.Timeout == "" {
+		return DefaultGeneratedTimeout
+	}
+	parsed, err := time.ParseDuration(g.Timeout)
+	if err != nil || parsed <= 0 {
+		return DefaultGeneratedTimeout
+	}
+	return parsed
 }
 
 // HighLevelDoc is one single-file doc outside the docs tree, such as an
@@ -1158,6 +1191,9 @@ func (c Config) validateDocs() error {
 	if err := c.validateHighLevelDocs(); err != nil {
 		return err
 	}
+	if err := c.validateGeneratedDocs(); err != nil {
+		return err
+	}
 	if c.Docs.Nav != "" {
 		if err := validateProjectPath("docs.nav", c.Docs.Nav); err != nil {
 			return err
@@ -1514,6 +1550,50 @@ func (d DocsConfig) HighLevelNames() []string {
 	}
 	sort.Strings(names)
 	return names
+}
+
+// GeneratedNames returns configured generated region names in sorted order.
+func (d DocsConfig) GeneratedNames() []string {
+	names := make([]string, 0, len(d.Generated))
+	for name := range d.Generated {
+		names = append(names, name)
+	}
+	sort.Strings(names)
+	return names
+}
+
+// validateGeneratedDocs checks every [docs.generated.<name>] table. A name that
+// no marker can use, an empty command, and a bad timeout all fail at load, so a
+// typo surfaces before a check runs.
+func (c Config) validateGeneratedDocs() error {
+	for _, name := range c.Docs.GeneratedNames() {
+		key := "docs.generated." + name
+		generator := c.Docs.Generated[name]
+		if !generatedNamePattern.MatchString(name) {
+			return fmt.Errorf(
+				"%s: region name must use lowercase letters, digits, and hyphens",
+				key,
+			)
+		}
+		if len(generator.Run) == 0 {
+			return fmt.Errorf("%s.run must not be empty", key)
+		}
+		for i, arg := range generator.Run {
+			if strings.TrimSpace(arg) == "" {
+				return fmt.Errorf("%s.run[%d] must not be empty", key, i)
+			}
+		}
+		if generator.Timeout != "" {
+			parsed, err := time.ParseDuration(generator.Timeout)
+			if err != nil {
+				return fmt.Errorf("%s.timeout %q is not a duration, for example 60s", key, generator.Timeout)
+			}
+			if parsed <= 0 {
+				return fmt.Errorf("%s.timeout must be greater than zero", key)
+			}
+		}
+	}
+	return nil
 }
 
 // validateHighLevelDocs checks every [docs.high_level.<name>] table. An empty

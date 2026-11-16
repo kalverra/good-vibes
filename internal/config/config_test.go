@@ -491,6 +491,77 @@ func TestLoadRejectsBadHighLevelDocs(t *testing.T) {
 	}
 }
 
+func TestLoadGeneratedDocs(t *testing.T) {
+	t.Parallel()
+	dir := t.TempDir()
+	write(t, filepath.Join(dir, config.ProjectFile), `
+[docs.generated.commands-setup]
+run = ["go", "run", "./tools/docgen", "commands", "--group", "setup"]
+timeout = "30s"
+
+[docs.generated.commands-flow]
+run = ["go", "run", "./tools/docgen", "commands", "--group", "flow"]
+`)
+
+	got := load(t, config.Options{Dir: dir, UserConfigPath: filepath.Join(dir, "absent.toml")})
+
+	assert.Equal(t,
+		[]string{"go", "run", "./tools/docgen", "commands", "--group", "setup"},
+		got.Config.Docs.Generated["commands-setup"].Run)
+	assert.Equal(t, "30s", got.Config.Docs.Generated["commands-setup"].Timeout)
+	assert.Empty(t, got.Config.Docs.Generated["commands-flow"].Timeout)
+	assert.Equal(t, config.DefaultGeneratedTimeout,
+		got.Config.Docs.Generated["commands-flow"].TimeoutDuration(),
+		"an omitted timeout falls back to the default")
+	assert.Equal(t, []string{"commands-flow", "commands-setup"}, got.Config.Docs.GeneratedNames())
+	assert.Equal(t, config.LayerProject, got.Origins["docs.generated.commands-setup.run"].Layer)
+}
+
+func TestLoadRejectsBadGeneratedDocs(t *testing.T) {
+	t.Parallel()
+	tests := []struct {
+		name    string
+		content string
+		want    string
+	}{
+		{
+			name:    "bad name",
+			content: "[docs.generated.Bad]\nrun = [\"true\"]\n",
+			want:    "docs.generated.Bad: region name must use lowercase letters, digits, and hyphens",
+		},
+		{
+			name:    "empty run",
+			content: "[docs.generated.commands]\nrun = []\n",
+			want:    "docs.generated.commands.run must not be empty",
+		},
+		{
+			name:    "empty argument",
+			content: "[docs.generated.commands]\nrun = [\"go\", \"\"]\n",
+			want:    "docs.generated.commands.run[1] must not be empty",
+		},
+		{
+			name:    "bad timeout",
+			content: "[docs.generated.commands]\nrun = [\"true\"]\ntimeout = \"soon\"\n",
+			want:    "docs.generated.commands.timeout \"soon\" is not a duration",
+		},
+		{
+			name:    "zero timeout",
+			content: "[docs.generated.commands]\nrun = [\"true\"]\ntimeout = \"0s\"\n",
+			want:    "docs.generated.commands.timeout must be greater than zero",
+		},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+			dir := t.TempDir()
+			write(t, filepath.Join(dir, config.ProjectFile), tt.content)
+			_, err := config.Load(config.Options{Dir: dir, UserConfigPath: filepath.Join(dir, "absent.toml")})
+			require.Error(t, err)
+			assert.Contains(t, err.Error(), tt.want)
+		})
+	}
+}
+
 func TestLoadRejectsBadStyle(t *testing.T) {
 	t.Parallel()
 	dir := t.TempDir()

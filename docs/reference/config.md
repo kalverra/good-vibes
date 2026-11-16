@@ -91,6 +91,8 @@ already uses the XDG path, and Windows uses `%AppData%\good-vibes\config.toml`.
 | `docs.high_level.<name>.diagram_sections` | per doc | Sections that must each hold at least one Mermaid fence |
 | `docs.high_level.<name>.max_prose_lines` | per doc | Non-blank lines a section may hold outside code fences; `0` means no cap |
 | `docs.high_level.<name>.guard` | per doc | `file`, `entries`, or `off`; see [high-level docs](#high-level-docs) |
+| `docs.generated.<name>.run` | `[]` | Argv, run from the project root, whose stdout replaces the marked region body |
+| `docs.generated.<name>.timeout` | `60s` | Limit for one generator run |
 | `harness.<name>.tiers.<tier>` | `""` | Model for an abstract tier, per harness |
 | `harness.<name>.ignore` | `[]` | Model ids hidden from the picker and `models` |
 | `harness.<name>.readonly_agent` | `""` | OpenCode agent a read-only reviewer uses |
@@ -592,6 +594,34 @@ template = "runbook.md"
 
 Add a type by adding a table. `template` names one of the embedded starter files; `docs template` prints it. Removing a
 type does not delete docs, but lint reports docs whose type is no longer configured.
+
+## Generated doc regions
+
+A generated region is a span of a doc whose body a command produces. Two HTML comments on their own lines mark it, so
+the markers vanish when the doc renders. The name in the markers is the config table name:
+
+```markdown
+<!-- good-vibes:generated commands-setup -->
+| Command | What it does |
+...
+<!-- good-vibes:end commands-setup -->
+```
+
+```toml
+[docs.generated.commands-setup]
+# Argv, not a shell string. It runs from the project root.
+run = ["go", "run", "./tools/docgen", "commands", "--group", "setup"]
+timeout = "60s"   # optional; default 60s
+```
+
+A marker inside a code fence or an indented code block is an example, not a region. `run` prints the region body on
+stdout. Names use lowercase letters, digits, and hyphens. Several regions may share one
+command with different arguments; a shared command runs once per render. Bodies are compared with trailing whitespace
+trimmed from each line and one final newline, so an editor that strips trailing spaces does not cause a diff. A
+configured generator that no doc region uses is a warning, so renaming a region cannot quietly stop its check. A table
+with an empty `run`, an empty argument, or a timeout that is not a positive duration fails to load.
+
+The generator runs in your own repo with your own config, which is the same trust as an `implement.verify` check.
 
 ## High-level docs
 
