@@ -1510,6 +1510,68 @@ func TestDoneRefusesUnfinished(t *testing.T) {
 	assert.FileExists(t, h.path("docs/decisions/rate-limit-api.md"))
 }
 
+func TestDoneRefusesUnapprovedGateAndOpenReviews(t *testing.T) {
+	t.Parallel()
+
+	setup := func(t *testing.T, design, gateStage string) *harness {
+		t.Helper()
+		h := newHarness(t)
+		h.mustRun("init")
+		h.mustRun("propose", "rate-limit-api")
+		require.NoError(t, fsx.WriteFile(h.path("changes/rate-limit-api/design.md"), []byte(design)))
+		require.NoError(t, fsx.WriteFile(h.path("changes/rate-limit-api/closeout.md"), []byte(
+			"# Close-out\n\n## Consequences\n\nA.\n\n## Alternatives considered\n\nB.\n\n"+
+				"## Implementation notes\n\nC.\n\n## Follow-ups\n\nD.\n",
+		)))
+		if gateStage != "" {
+			store := orchestrate.NewStore(h.dir)
+			run, err := store.New("rate-limit-api", "careful", fixedNow)
+			require.NoError(t, err)
+			run.Status = orchestrate.Done
+			run.Gate = &orchestrate.GateState{Stage: gateStage}
+			require.NoError(t, store.Save(run))
+		}
+		return h
+	}
+
+	doneDesign := "# Design\n\n## Context\n\n## Approach\n\n## Risks\n\n" +
+		"## TODO\n\n### Phase 1: One\n- [x] task\n- [x] Docs: none (n/a)\n"
+
+	t.Run("unapproved gate refuses without force", func(t *testing.T) {
+		t.Parallel()
+		h := setup(t, doneDesign, orchestrate.GateStageReview)
+		err := h.run("done", "rate-limit-api")
+		require.Error(t, err)
+		assert.Contains(t, err.Error(), "has not passed the final gate")
+		assert.Contains(t, err.Error(), "good-vibes implement rate-limit-api --run ")
+		assert.NoFileExists(t, h.path("docs/decisions/rate-limit-api.md"))
+
+		h.mustRun("done", "rate-limit-api", "--force")
+		assert.FileExists(t, h.path("docs/decisions/rate-limit-api.md"))
+	})
+
+	t.Run("open reviews refuse without force", func(t *testing.T) {
+		t.Parallel()
+		design := doneDesign + "\n## Reviews\n\n- [ ] Final review: claude\n"
+		h := setup(t, design, orchestrate.GateStageApproved)
+		err := h.run("done", "rate-limit-api")
+		require.Error(t, err)
+		assert.Contains(t, err.Error(), "0 of 1 reviews passed")
+		assert.NoFileExists(t, h.path("docs/decisions/rate-limit-api.md"))
+
+		h.mustRun("done", "rate-limit-api", "--force")
+		assert.FileExists(t, h.path("docs/decisions/rate-limit-api.md"))
+	})
+
+	t.Run("approved gate and passed reviews succeed", func(t *testing.T) {
+		t.Parallel()
+		design := doneDesign + "\n## Reviews\n\n- [x] Final review: claude\n"
+		h := setup(t, design, orchestrate.GateStageApproved)
+		h.mustRun("done", "rate-limit-api")
+		assert.FileExists(t, h.path("docs/decisions/rate-limit-api.md"))
+	})
+}
+
 func TestDoneRefusesADRIDCollision(t *testing.T) {
 	t.Parallel()
 	h := newHarness(t)

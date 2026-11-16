@@ -497,3 +497,70 @@ func TestCheckRejectsUnknownAmends(t *testing.T) {
 	assert.Equal(t, "amends", findings[0].Rule)
 	assert.Contains(t, findings[0].Message, "nonsense")
 }
+
+func TestChangeDesignReviewsValidation(t *testing.T) {
+	t.Parallel()
+	base := "# Design: Demo\n\n## Context\n\nA.\n\n## Approach\n\nB.\n\n## Verification\n\nV.\n\n## Risks\n\nC.\n\n"
+	doneTodo := "## TODO\n\n### Phase 1: One\n- [x] task\n- [x] Docs: none (n/a)\n"
+	openTodo := "## TODO\n\n### Phase 1: One\n- [ ] task\n- [ ] Docs: none (n/a)\n"
+
+	t.Run("syntax error", func(t *testing.T) {
+		t.Parallel()
+		design := base + doneTodo + "\n## Reviews\n\n### Bad heading\nnot a checkbox\n"
+		c := newChange(t, proposal("implementing", ""), design)
+		findings := check.Change(c, config.Config{}, noDependencies(c))
+		require.Len(t, findings, 2)
+		assert.Equal(t, "reviews", findings[0].Rule)
+		assert.Equal(t, check.Error, findings[0].Severity)
+		assert.Contains(t, findings[0].Message, "unexpected heading")
+		assert.Equal(t, "reviews", findings[1].Rule)
+		assert.Equal(t, check.Error, findings[1].Severity)
+		assert.Contains(t, findings[1].Message, "expected checkbox item")
+	})
+
+	t.Run("status done with open todo", func(t *testing.T) {
+		t.Parallel()
+		c := newChange(t, proposal("done", ""), base+openTodo)
+		findings := check.Change(c, config.Config{}, noDependencies(c))
+		require.Len(t, findings, 1)
+		assert.Equal(t, "todo", findings[0].Rule)
+		assert.Equal(t, check.Error, findings[0].Severity)
+		assert.Contains(t, findings[0].Message, "0 of 2 tasks done")
+	})
+
+	t.Run("status done with open reviews", func(t *testing.T) {
+		t.Parallel()
+		design := base + doneTodo + "\n## Reviews\n\n- [ ] Final review: claude\n- [x] Phase 1 review: codex\n"
+		c := newChange(t, proposal("done", ""), design)
+		findings := check.Change(c, config.Config{}, noDependencies(c))
+		require.Len(t, findings, 1)
+		assert.Equal(t, "reviews", findings[0].Rule)
+		assert.Equal(t, check.Error, findings[0].Severity)
+		assert.Contains(t, findings[0].Message, "1 of 2 reviews passed")
+	})
+
+	t.Run("implementing all tasks done with open reviews warns", func(t *testing.T) {
+		t.Parallel()
+		design := base + doneTodo + "\n## Reviews\n\n- [ ] Final review: claude\n- [x] Phase 1 review: codex\n"
+		c := newChange(t, proposal("implementing", ""), design)
+		findings := check.Change(c, config.Config{}, noDependencies(c))
+		require.Len(t, findings, 1)
+		assert.Equal(t, "reviews", findings[0].Rule)
+		assert.Equal(t, check.Warn, findings[0].Severity)
+		assert.Contains(t, findings[0].Message, "1 of 2 reviews still open")
+	})
+
+	t.Run("implementing open tasks with open reviews does not warn", func(t *testing.T) {
+		t.Parallel()
+		design := base + openTodo + "\n## Reviews\n\n- [ ] Phase 1 review: codex\n"
+		c := newChange(t, proposal("implementing", ""), design)
+		assert.Empty(t, check.Change(c, config.Config{}, noDependencies(c)))
+	})
+
+	t.Run("status done with all tasks and reviews passed", func(t *testing.T) {
+		t.Parallel()
+		design := base + doneTodo + "\n## Reviews\n\n- [x] Final review: claude\n"
+		c := newChange(t, proposal("done", ""), design)
+		assert.Empty(t, check.Change(c, config.Config{}, noDependencies(c)))
+	})
+}

@@ -94,13 +94,13 @@ func PhasesFrom(todo *change.Todo, from int) []change.Phase {
 // Inspect reads a designed change and returns the plan for its next phase. It
 // applies the same checks as Prepare and never writes.
 func Inspect(store *change.Store, cfg config.Config, slug string) (*Brief, error) {
-	ch, proposal, _, todo, err := Validate(store, cfg, slug)
+	ch, proposal, design, todo, err := Validate(store, cfg, slug)
 	if err != nil {
 		return nil, err
 	}
 	phase, next, ok := todo.Next()
 	if !ok {
-		return nil, fmt.Errorf("all tasks in %q are done; run `good-vibes done %s`", slug, slug)
+		return nil, allTasksDoneError(slug, design)
 	}
 	handoff, err := ch.LatestHandoff()
 	if err != nil {
@@ -131,7 +131,7 @@ func Prepare(store *change.Store, cfg config.Config, slug, harnessName string) (
 	}
 	phase, _, ok := todo.Next()
 	if !ok {
-		return nil, fmt.Errorf("all tasks in %q are done; run `good-vibes done %s`", slug, slug)
+		return nil, allTasksDoneError(slug, design)
 	}
 
 	if harnessName == "" {
@@ -265,4 +265,28 @@ func todoGrammarError(designPath string, problems []string) error {
 		fmt.Fprintf(&message, "\n  - %s", problem)
 	}
 	return errors.New(message.String())
+}
+
+// allTasksDoneError refuses to advise `good-vibes done` when `## Reviews` has
+// open or malformed checkboxes.
+func allTasksDoneError(slug string, design *change.Design) error {
+	reviews, err := design.Reviews()
+	if err != nil {
+		return fmt.Errorf("%s: %w", design.Path, err)
+	}
+	if problems := reviews.Validate(); len(problems) > 0 {
+		return fmt.Errorf("%s has invalid ## Reviews: %s", design.Path, strings.Join(problems, "; "))
+	}
+	if item, ok := reviews.Next(); ok {
+		done, total := reviews.Counts()
+		return fmt.Errorf(
+			"all tasks in %q are done, but %d of %d reviews remain open (next: %s); run `good-vibes implement %s --resume` or complete the review",
+			slug,
+			total-done,
+			total,
+			item.Text,
+			slug,
+		)
+	}
+	return fmt.Errorf("all tasks in %q are done; run `good-vibes done %s`", slug, slug)
 }

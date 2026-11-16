@@ -20,8 +20,8 @@ func (c *command) doneCmd() *cobra.Command {
 		Use:   "done <slug>",
 		Short: "Close a change and write its ADR",
 		Long: "Writes docs/decisions/<slug>.md from the proposal and close-out, then\n" +
-			"deletes the change folder. Refuses while tasks are unchecked or closeout.md\n" +
-			"is missing, unless --force is set.",
+			"deletes the change folder. Refuses while tasks or reviews are unchecked,\n" +
+			"the final gate is unapproved, or closeout.md is missing, unless --force is set.",
 		Example: `good-vibes done rate-limit-api
 good-vibes done rate-limit-api --force`,
 		Args: cobra.ExactArgs(1),
@@ -30,7 +30,8 @@ good-vibes done rate-limit-api --force`,
 			if err != nil {
 				return err
 			}
-			if run, ok, err := orchestrate.NewStore(dir).Unfinished(args[0]); err != nil {
+			runStore := orchestrate.NewStore(dir)
+			if run, ok, err := runStore.Unfinished(args[0]); err != nil {
 				return err
 			} else if ok {
 				return fmt.Errorf(
@@ -38,6 +39,23 @@ good-vibes done rate-limit-api --force`,
 					run.ID,
 					args[0],
 				)
+			}
+			if !force {
+				switch run, err := runStore.Latest(args[0]); {
+				case err == nil:
+					if run.Gate != nil && run.Gate.Stage != orchestrate.GateStageApproved {
+						return fmt.Errorf(
+							"run %s for %q has not passed the final gate (stage: %s); resume with `good-vibes implement %s --run %s` or use --force",
+							run.ID,
+							args[0],
+							run.Gate.Stage,
+							args[0],
+							run.ID,
+						)
+					}
+				case !errors.Is(err, orchestrate.ErrNoRun):
+					return err
+				}
 			}
 			decisionsDir, ok := loaded.Config.DecisionsDir(dir)
 			if !ok {

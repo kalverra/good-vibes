@@ -397,6 +397,31 @@ func designFindings(c *change.Change, status change.Status) []Finding {
 	for _, problem := range todo.Validate() {
 		add("todo", problem)
 	}
+	reviews, err := design.Reviews()
+	if err != nil {
+		add("reviews", err.Error())
+		return findings
+	}
+	for _, problem := range reviews.Validate() {
+		add("reviews", problem)
+	}
+	todoDone, todoTotal := todo.Counts()
+	reviewsDone, reviewsTotal := reviews.Counts()
+	if status == change.StatusDone {
+		if todoDone < todoTotal {
+			add("todo", fmt.Sprintf("status is %s with %d of %d tasks done", status, todoDone, todoTotal))
+		}
+		if reviewsDone < reviewsTotal {
+			add("reviews", fmt.Sprintf("status is %s with %d of %d reviews passed", status, reviewsDone, reviewsTotal))
+		}
+	} else if todoTotal > 0 && todoDone == todoTotal && reviewsDone < reviewsTotal {
+		findings = append(findings, Finding{
+			Path:     path,
+			Rule:     "reviews",
+			Severity: Warn,
+			Message:  fmt.Sprintf("%d of %d reviews still open", reviewsTotal-reviewsDone, reviewsTotal),
+		})
+	}
 	return findings
 }
 

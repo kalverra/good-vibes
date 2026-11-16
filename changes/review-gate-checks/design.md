@@ -120,7 +120,7 @@ Effort: medium (adds a binary-owned review checklist section across `change`, `c
 ### Phase 1: Review checklist grammar, guards, and `done`/`check`/`implement` enforcement
 
 - [x] Add `## Reviews` parsing, sync/tick/reset helpers, and `RevertTicks` protection in `internal/change`, and enforce passing review checkboxes in `change.Store.Done` (with `--force` bypass) and unit tests.
-- [ ] Enforce review checklist validation in `internal/check` (syntax errors, `status: done` errors, open-review warnings), block `implement.Inspect` from advising `good-vibes done` while reviews are open, and enforce `run.Gate.Stage == GateStageApproved` in `cli.doneCmd`, with tests.
+- [x] Enforce review checklist validation in `internal/check` (syntax errors, `status: done` errors, open-review warnings), block `implement.Inspect` from advising `good-vibes done` while reviews are open, and enforce `run.Gate.Stage == GateStageApproved` in `cli.doneCmd`, with tests.
 
 ### Phase 2: Orchestrator review checkbox lifecycle and docs
 

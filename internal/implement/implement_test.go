@@ -167,6 +167,34 @@ func TestInspectRefusesDone(t *testing.T) {
 	require.Error(t, err)
 	assert.Nil(t, brief)
 	assert.Contains(t, err.Error(), "all tasks in")
+	assert.Contains(t, err.Error(), "good-vibes done")
+}
+
+func TestInspectRefusesOpenReviews(t *testing.T) {
+	t.Parallel()
+	design := "# Design\n\n## TODO\n\n### Phase 1: One\n- [x] task\n- [x] Docs: none (n/a)\n\n" +
+		"## Reviews\n\n- [x] Phase 1 review: codex\n- [ ] Final review: claude@sonnet\n"
+	store, _ := fixture(t, change.StatusImplementing, design)
+
+	brief, err := implement.Inspect(store, defaultConfig(), "rate-limit-api")
+	require.Error(t, err)
+	assert.Nil(t, brief)
+	assert.Contains(t, err.Error(), "1 of 2 reviews remain open")
+	assert.Contains(t, err.Error(), "Final review: claude@sonnet")
+	assert.Contains(t, err.Error(), "--resume")
+	assert.NotContains(t, err.Error(), "good-vibes done")
+
+	plan, err := implement.Prepare(store, defaultConfig(), "rate-limit-api", "")
+	require.Error(t, err)
+	assert.Nil(t, plan)
+	assert.NotContains(t, err.Error(), "good-vibes done")
+
+	passedDesign := "# Design\n\n## TODO\n\n### Phase 1: One\n- [x] task\n- [x] Docs: none (n/a)\n\n" +
+		"## Reviews\n\n- [x] Phase 1 review: codex\n- [x] Final review: claude@sonnet\n"
+	passedStore, _ := fixture(t, change.StatusImplementing, passedDesign)
+	_, err = implement.Inspect(passedStore, defaultConfig(), "rate-limit-api")
+	require.Error(t, err)
+	assert.Contains(t, err.Error(), "good-vibes done rate-limit-api")
 }
 
 func TestInspectRefusesInvalidDesign(t *testing.T) {
