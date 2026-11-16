@@ -29,8 +29,9 @@ its ADR is the only record it leaves; the folder is deleted.
 
 An orchestrated run works in `.good-vibes/worktrees/<slug>`. After the run finishes, `status` keeps reading that
 worktree until its tasks are landed in the main checkout, so a completed run does not drop back to `0/N` before
-`good-vibes commit <slug> --merge` or `--checkout`. `status <slug>` also prints the final gate's stage and the path to
-the run summary.
+`good-vibes commit <slug> --merge` or `--checkout`. `status` also flags open reviews with `(reviews D/T)` or
+`(gate: unapproved)`, and `status <slug>` prints `reviews: D/T passed` when `## Reviews` is present, alongside the
+final gate's stage and the path to the run summary.
 
 When an orchestrated run ends, the binary writes `changes/<slug>/summary.md` with the outcome, totals, phase notes, gate
 result, and open issues. The summary lands with the branch and gives the close-out its facts.
@@ -142,6 +143,14 @@ approves it without an agent turn, but a phase with no doc work can leave the ta
 
 `good-vibes check` enforces this grammar. `good-vibes done` refuses to close a change while any task is unchecked,
 unless `--force` is passed.
+
+An optional `## Reviews` section after `## TODO` holds binary-owned checkboxes for phase and final reviews
+(`- [ ] Phase <N> review: <reviewer>` and `- [ ] Final review: <reviewer>`). The binary seeds and ticks them during
+orchestrated runs; agents never edit or tick them. `good-vibes check` validates the section's syntax, errors when
+`status: done` leaves any `## TODO` or `## Reviews` box open, and warns when all tasks are checked while reviews remain
+open. `good-vibes done` refuses to close a change with open `## Reviews` boxes (unless `--force` is passed) or an
+unapproved final gate on its latest run, and `good-vibes implement` refuses to recommend `done` while open reviews
+remain.
 
 ### Parallel groups
 

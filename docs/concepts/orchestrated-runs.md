@@ -211,7 +211,7 @@ A run works one task at a time:
 
 1. It re-reads `design.md` and matches the current task by text. If the text changed, the run stops.
 2. The worker implements the task. The first turn of its conversation carries the task context, the design without its
-   `## TODO`, and the forward-looking sections of the latest handoff; fix rounds omit those documents and point at
+   `## TODO` or `## Reviews`, and the forward-looking sections of the latest handoff; fix rounds omit those documents and point at
    `design.md` on disk. The prompt marks later open tasks as off-limits so the worker does not implement them early. It
    also asks for the task note at `changes/<slug>/handoffs/notes/task-<n>.md`, with `Done`, `Deviations`, `Open issues`,
    and `Next-phase notes`, written last and rewritten on a fix round. The task turn may correct the design's approach or
@@ -277,8 +277,9 @@ order, then every reading check whose `paths` match a file changed since the rev
 that changed list for the checks after it. Reading checks run at the same time by default, and a failing check does not
 stop the others, so one run lists every problem. A check with no `paths` always runs; a skipped check shows as `–` in the
 check line and is named in the reviewer summary. Under `task`, any `## Bad` finding sends the task
-back for another round. Under `phase`, an issue starts a phase fix round: the worker gets the findings and the phase
-task list, the gate runs, and reviewers check the whole phase diff again. The fix turn writes
+back for another round. Under `phase`, the binary seeds `Phase <N> review: <reviewer>` checkboxes under `## Reviews` in `design.md` and ticks
+each approved reviewer's box. An issue starts a phase fix round: the binary resets that phase's review boxes to `[ ]`,
+the worker gets the findings and the phase task list, the gate runs, and reviewers check the whole phase diff again. The fix turn writes
 `handoffs/notes/phase-<n>-fix.md` beside the task notes. A fix turn that writes none gets a placeholder note and a
 warning, so the handoff never shows an empty fix entry. An approved fix writes one more checkpoint on top of the phase's
 last task. Reviewer rejections count against `max_rounds` in both cadences. Gate failures have their own budget:
@@ -526,9 +527,9 @@ lands, the gate runs once more on the combined tree, checking paths changed sinc
 
 ## What the binary owns
 
-Only the binary ticks checkboxes, writes commits, runs verify, and manages the worktree. An agent that does any of these
-has its change reset and the run prints a warning. This is why the design re-read happens before each task: the binary,
-not the worker, decides what is next.
+Only the binary ticks `## TODO` and `## Reviews` checkboxes, writes commits, runs verify, and manages the worktree. An
+agent that edits checkboxes or commits has its change reset and the run prints a warning. This is why the design
+re-read happens before each task: the binary, not the worker, decides what is next.
 
 Reviewers are told not to change the project. The binary enforces it: after every review it compares the worktree tree
 with the tree before review, resets any difference, and stops. Their only write is the verdict file, which they put
@@ -989,10 +990,13 @@ a worker that cannot revert one stops the run when the round budget runs out.
 
 Any `## Bad` issue sends the change to the final worker like a failed verify. The worker gets the reviewers' `Intent`,
 `Good` bullets, and every issue, plus every handoff; verify runs again, and the final reviewers check the new
-whole-change diff. A reviewer that edits the worktree has its changes reset and the run stops, the same as any other
-review. A gate that runs any fix round and then passes writes a `final` checkpoint under the last phase, with task `0`;
-a clean first-pass gate writes no checkpoint, so its checkpoints match a run without a gate. Real-commit runs include
-the final checkpoint in the branch.
+whole-change diff. Before each final review round, the binary syncs `Final review: <reviewer>` checkboxes under
+`## Reviews` in `design.md`, resets them to `[ ]` across fix rounds, and ticks each approved reviewer's box `[x]`.
+A reviewer that edits the worktree has its changes reset and the run stops, the same as any other review. A gate that
+runs any fix round and then passes writes a `final` checkpoint under the last phase, with task `0`, and folds the
+ticked `design.md` into the checkpoint; a clean first-pass approval folds `design.md` into the branch checkpoint
+without adding a new checkpoint, so its checkpoints match a run without a gate. Real-commit runs include the final
+checkpoint in the branch.
 
 A whole-change diff can be large. The full diff is written to `.good-vibes/runs/<id>/final.diff` inside the run
 worktree. The reviewer prompt inlines up to 200 KB; above that it carries `git diff --stat` and points at the file.

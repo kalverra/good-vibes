@@ -476,6 +476,11 @@ func (c *command) printStatusTable(cfg config.Config, dir string, changes []*cha
 		if waiting {
 			status += " (waiting)"
 		}
+		if view.ReviewsTotal > 0 && view.ReviewsDone < view.ReviewsTotal {
+			status += fmt.Sprintf(" (reviews %d/%d)", view.ReviewsDone, view.ReviewsTotal)
+		} else if run := currentRun(view); run != nil && run.Gate != nil && run.Gate.Stage != orchestrate.GateStageApproved {
+			status += " (gate: unapproved)"
+		}
 		writef(w, "%s\t%s\t%s\t%s\t%s\n",
 			ch.Slug, status, view.Effort.Badge(), taskProgress(view, display), title)
 	}
@@ -618,6 +623,9 @@ func (c *command) printStatus(cfg config.Config, ch *change.Change, dir string) 
 	}
 	writef(out, "design: %d phases, %d/%d tasks done\n",
 		len(view.Phases), view.TasksDone, view.TasksTotal)
+	if view.ReviewsTotal > 0 {
+		writef(out, "reviews: %d/%d passed\n", view.ReviewsDone, view.ReviewsTotal)
+	}
 	if run != nil && run.Group != nil {
 		writeGroupLanes(out, view)
 	}

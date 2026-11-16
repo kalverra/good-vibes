@@ -861,3 +861,24 @@ func TestFinalGatePopulatesRoundAndMaxRounds(t *testing.T) {
 		assert.Equal(t, 2, view.Final.MaxRounds)
 	})
 }
+
+func TestLoadReviewsCounts(t *testing.T) {
+	t.Parallel()
+	root, cfg := fixture(t)
+
+	view, err := Load(cfg, root, fixtureSlug, "")
+	require.NoError(t, err)
+	assert.Zero(t, view.ReviewsDone)
+	assert.Zero(t, view.ReviewsTotal)
+
+	designPath := filepath.Join(view.Change.Dir, "design.md")
+	body, err := os.ReadFile(designPath) //nolint:gosec // test temp fixture
+	require.NoError(t, err)
+	withReviews := string(body) + "\n## Reviews\n\n- [x] Phase 1 review: claude\n- [ ] Final review: opencode\n"
+	require.NoError(t, fsx.WriteFile(designPath, []byte(withReviews)))
+
+	view, err = Load(cfg, root, fixtureSlug, "")
+	require.NoError(t, err)
+	assert.Equal(t, 1, view.ReviewsDone)
+	assert.Equal(t, 2, view.ReviewsTotal)
+}

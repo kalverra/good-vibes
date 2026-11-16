@@ -1789,3 +1789,48 @@ func TestWatchDoneRunAndFlags(t *testing.T) {
 	require.Error(t, err)
 	assert.Contains(t, err.Error(), "--width")
 }
+
+func TestStatusShowsReviewCounts(t *testing.T) {
+	t.Parallel()
+	h := newHarness(t)
+	h.mustRun("init")
+	h.designedChange()
+
+	table := h.mustRun("status")
+	assert.NotContains(t, table, "reviews")
+	assert.NotContains(t, table, "gate: unapproved")
+
+	detail := h.mustRun("status", "rate-limit-api")
+	assert.NotContains(t, detail, "reviews:")
+
+	designPath := h.path("changes", "rate-limit-api", "design.md")
+	body, err := os.ReadFile(designPath) //nolint:gosec // test temp fixture
+	require.NoError(t, err)
+	withOpenReviews := string(body) + "\n## Reviews\n\n- [x] Phase 1 review: claude\n- [ ] Final review: opencode\n"
+	require.NoError(t, fsx.WriteFile(designPath, []byte(withOpenReviews)))
+
+	table = h.mustRun("status")
+	assert.Contains(t, table, "(reviews 1/2)")
+
+	detail = h.mustRun("status", "rate-limit-api")
+	assert.Contains(t, detail, "reviews: 1/2 passed")
+
+	withPassedReviews := string(body) + "\n## Reviews\n\n- [x] Phase 1 review: claude\n- [x] Final review: opencode\n"
+	require.NoError(t, fsx.WriteFile(designPath, []byte(withPassedReviews)))
+
+	table = h.mustRun("status")
+	assert.NotContains(t, table, "(reviews")
+
+	detail = h.mustRun("status", "rate-limit-api")
+	assert.Contains(t, detail, "reviews: 2/2 passed")
+
+	// Without ## Reviews, an unapproved final gate still surfaces in the table.
+	require.NoError(t, fsx.WriteFile(designPath, body))
+	run := writeWatchRun(t, h, "rate-limit-api", orchestrate.Stopped)
+	run.Gate = &orchestrate.GateState{Stage: orchestrate.GateStageReview}
+	store := orchestrate.NewStore(h.dir)
+	require.NoError(t, store.Save(run))
+
+	table = h.mustRun("status")
+	assert.Contains(t, table, "(gate: unapproved)")
+}

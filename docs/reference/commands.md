@@ -130,12 +130,12 @@ because the link is still valid but cannot be fetched. See [configuration](confi
 `status <slug>` prints one `ticket: <ref>` line per link, in list order, with the configured URL in parentheses, and
 never fetches.
 
-`done` refuses to run while tasks are unchecked or `changes/<slug>/closeout.md` is missing. Write the close-out with the
-`close` skill. `--force` closes the change anyway, without a close-out, and replaces an existing ADR. An incomplete
-close-out is refused even with `--force`. The ADR lands at `docs/decisions/<slug>.md` with the doc id `adr-<slug>`.
-After closing, `done` removes any leftover run worktree and any leftover lane worktrees and branches (`<slug>-p<n>`),
-deletes the `refs/good-vibes/<slug>/*` checkpoint refs, and deletes the local change branch when it is already merged
-into `HEAD`.
+`done` refuses to run while `## TODO` tasks or `## Reviews` checkboxes are unchecked, while the latest run's final gate
+is not `approved`, or while `changes/<slug>/closeout.md` is missing. Write the close-out with the `close` skill.
+`--force` closes the change anyway, without a close-out, and replaces an existing ADR. An incomplete close-out is
+refused even with `--force`. The ADR lands at `docs/decisions/<slug>.md` with the doc id `adr-<slug>`. After closing,
+`done` removes any leftover run worktree and any leftover lane worktrees and branches (`<slug>-p<n>`), deletes the
+`refs/good-vibes/<slug>/*` checkpoint refs, and deletes the local change branch when it is already merged into `HEAD`.
 
 `check` reports a `depends` error when `depends_on` names an invalid slug, repeats an entry, names the change itself, or
 points at a missing or rejected change. It also reports a cycle across active changes, such as `a -> b -> a`. An open
@@ -145,6 +145,9 @@ dependency that resolves is waiting, not a finding.
 the changed or removed glossary terms. The rule runs under `--fast` too, so the pre-commit hook enforces it. See
 [change lifecycle](../concepts/change-lifecycle.md#proposal-front-matter) and [configuration](config.md#high-level-docs)
 for the guard levels.
+
+`check` also validates `## Reviews` syntax when the section is present, errors when `status: done` leaves any `## TODO`
+or `## Reviews` checkbox unchecked, and warns when all tasks are checked while `## Reviews` boxes remain open.
 
 `verify` runs the configured checks the way the gate does. Inside a run it finds the run that owns the current worktree,
 from the run worktree or any lane worktree and from a subdirectory of either, and runs the named checks, or every
@@ -161,16 +164,16 @@ nothing.
 
 `status` lists active changes in a table of slug, status, effort, task progress, and title. The `EFFORT` column holds
 the change's rating (`easy`, `med`, `hard`), or is blank when it is unrated. A change with an unfinished dependency
-shows `(waiting)` after its status, next to `(run)` when a run is active. `status <slug>` shows one
-`depends on: <slug> (<state>)` line per dependency, where a dependency closed with `done` reads `done` and one with no
-folder or ADR reads `not found`, then one `ticket: <ref>` line per linked ticket with its configured URL in
-parentheses, then `effort <level> → profile <name>`
-when an active run has a profile, or `effort <level>` alone, then the run id, profile, worker and reviewers, saved
-roster, stop reason, resume or landing command, worktree, and the design's next task. Each saved roster line carries its
-phase's badge and `from <profile>` when a profile prefilled that row. Dependencies are read from the main tree, never a
-run worktree, so a dependency closed on main stops blocking a run branch that still shows it open. In a parallel group
-it adds the tasks the unlanded lanes have approved to the design's done count and lists each lane's phase, task, and
-round.
+shows `(waiting)` after its status, next to `(run)` when a run is active, and open reviews add `(reviews D/T)` or
+`(gate: unapproved)`. `status <slug>` shows one `depends on: <slug> (<state>)` line per dependency, where a dependency
+closed with `done` reads `done` and one with no folder or ADR reads `not found`, then one `ticket: <ref>` line per
+linked ticket with its configured URL in parentheses, then `effort <level> → profile <name>` when an active run has a
+profile, or `effort <level>` alone, then the run id, profile, worker and reviewers, saved roster, stop reason, resume or
+landing command, worktree, `reviews: D/T passed` when `## Reviews` is present, and the design's next task. Each saved
+roster line carries its phase's badge and `from <profile>` when a profile prefilled that row. Dependencies are read
+from the main tree, never a run worktree, so a dependency closed on main stops blocking a run branch that still shows it
+open. In a parallel group it adds the tasks the unlanded lanes have approved to the design's done count and lists each
+lane's phase, task, and round.
 
 `status --json` prints the machine-readable feed the Herdr panel reads, and `status <slug> --json` prints the same
 document with one change. The document has a schema `version`, the absolute `project` path, and a `changes` list. Each
@@ -352,7 +355,9 @@ time it has spent so far. A reused pass adds `reused: true` and `reused_from`, t
 `gate` or `agent p2 t3`, and keeps the original `duration_seconds`. `canceled` is a running row read while the run is
 not running, so a crash mid-check does not show a check running forever; it is never saved.
 
-`implement` runs the next phase with an unfinished task. It first reads `depends_on` from the main checkout and refuses
+`implement` runs the next phase with an unfinished task. When all `## TODO` tasks are checked but `## Reviews` has
+unchecked boxes, it refuses to recommend `good-vibes done` and points to completing or resuming the open review. It
+first reads `depends_on` from the main checkout and refuses
 the change while any dependency is unfinished, naming each one with its status. The gate runs before the start screen, a
 resume picker, a session, or a run, so the refusal comes before any agent is picked or started. A dependency closed by
 `good-vibes done` is met, even when a run worktree still holds its old folder. `--print` does not stop; it adds a

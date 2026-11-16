@@ -61,6 +61,9 @@ type View struct {
 	// TasksDone includes the approved tasks of a group's unlanded lanes.
 	TasksDone  int
 	TasksTotal int
+	// ReviewsDone and ReviewsTotal count checkboxes in `## Reviews` when present.
+	ReviewsDone  int
+	ReviewsTotal int
 	// Phases are in design order, plus any phase that only a lane names.
 	Phases []Phase
 	// Lanes are the current group's lanes in design order, or empty outside a
@@ -331,9 +334,20 @@ func ChangeCopy(cfg config.Config, main *change.Change, run *orchestrate.Run) *c
 
 // fill reads the design copy and the run's lanes into the view.
 func (v *View) fill(cfg config.Config, shown *change.Change, reviews *reviewIndex, runDir string, now time.Time) {
-	todo, err := loadTodo(shown)
+	design, err := loadDesign(shown)
 	if err != nil {
 		v.Problem = err.Error()
+	}
+	var todo *change.Todo
+	if design != nil {
+		if parsed, err := design.Todo(); err != nil {
+			v.Problem = fmt.Sprintf("%s: %s", shown.DesignPath(), err.Error())
+		} else {
+			todo = parsed
+		}
+		if parsed, err := design.Reviews(); err == nil && parsed != nil && parsed.Present {
+			v.ReviewsDone, v.ReviewsTotal = parsed.Counts()
+		}
 	}
 	var meta change.Meta
 	if shown != nil {
@@ -887,8 +901,8 @@ func pendingRole(run *orchestrate.Run) string {
 	return ""
 }
 
-// loadTodo parses the copy's design TODO. A missing design is not an error.
-func loadTodo(shown *change.Change) (*change.Todo, error) {
+// loadDesign reads the copy's design file. A missing design is not an error.
+func loadDesign(shown *change.Change) (*change.Design, error) {
 	if shown == nil {
 		return nil, nil
 	}
@@ -899,11 +913,7 @@ func loadTodo(shown *change.Change) (*change.Todo, error) {
 		}
 		return nil, err
 	}
-	todo, err := design.Todo()
-	if err != nil {
-		return nil, fmt.Errorf("%s: %w", shown.DesignPath(), err)
-	}
-	return todo, nil
+	return design, nil
 }
 
 // moreDoneTasks reports whether the worktree copy has more ticked tasks than
