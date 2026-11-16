@@ -432,6 +432,13 @@ const DefaultGeneratedTimeout = 60 * time.Second
 // table. Lowercase keeps markers and TOML tables easy to type.
 var generatedNamePattern = regexp.MustCompile(`^[a-z0-9-]+$`)
 
+// ValidGeneratedName reports whether a name can be a generated region and a
+// docs.generated table. It is the one copy of the grammar that markers, config,
+// and the generated package share.
+func ValidGeneratedName(name string) bool {
+	return generatedNamePattern.MatchString(name)
+}
+
 // TimeoutDuration returns the timeout, falling back to the default for an unset
 // or invalid value. Load validates the value first.
 func (g Generated) TimeoutDuration() time.Duration {
@@ -1562,8 +1569,15 @@ func (d DocsConfig) HighLevelNames() []string {
 
 // GeneratedNames returns configured generated region names in sorted order.
 func (d DocsConfig) GeneratedNames() []string {
-	names := make([]string, 0, len(d.Generated))
-	for name := range d.Generated {
+	return SortedGeneratedNames(d.Generated)
+}
+
+// SortedGeneratedNames returns the keys of a generated-region table in sorted
+// order. DocsConfig and the generated package share it, so the order a region
+// is checked and written in has one definition.
+func SortedGeneratedNames(generated map[string]Generated) []string {
+	names := make([]string, 0, len(generated))
+	for name := range generated {
 		names = append(names, name)
 	}
 	sort.Strings(names)
@@ -1577,7 +1591,7 @@ func (c Config) validateGeneratedDocs() error {
 	for _, name := range c.Docs.GeneratedNames() {
 		key := "docs.generated." + name
 		generator := c.Docs.Generated[name]
-		if !generatedNamePattern.MatchString(name) {
+		if !ValidGeneratedName(name) {
 			return fmt.Errorf(
 				"%s: region name must use lowercase letters, digits, and hyphens",
 				key,

@@ -1353,6 +1353,41 @@ stale
 	assert.NotContains(t, out, "wrote ")
 }
 
+func TestDocsGenerateWritesOtherRegionsWhenAGeneratorFails(t *testing.T) {
+	t.Parallel()
+	h := newHarness(t)
+	require.NoError(t, fsx.WriteFile(h.path("good-vibes.toml"), []byte(`
+[docs.generated.fresh]
+run = ["sh", "-c", "echo fresh"]
+
+[docs.generated.broken]
+run = ["sh", "-c", "echo boom >&2; exit 3"]
+`)))
+	doc := cliDoc + `
+<!-- good-vibes:generated fresh -->
+stale
+<!-- good-vibes:end fresh -->
+
+<!-- good-vibes:generated broken -->
+still broken
+<!-- good-vibes:end broken -->
+`
+	require.NoError(t, fsx.WriteFile(h.path("docs/concepts/flow.md"), []byte(doc)))
+
+	err := h.run("docs", "generate")
+
+	require.ErrorIs(t, err, cli.ErrFindings)
+	assert.Contains(t, h.out.String(), "wrote docs/concepts/flow.md")
+	assert.Contains(t, h.out.String(), `region "broken" could not render`)
+	assert.Contains(t, h.out.String(), "boom")
+	written, err := os.ReadFile(h.path("docs/concepts/flow.md"))
+	require.NoError(t, err)
+	assert.Contains(t, string(written), "fresh")
+	assert.NotContains(t, string(written), "stale")
+	assert.Contains(t, string(written), "still broken",
+		"a failed generator leaves its region body alone")
+}
+
 func TestDocsGenerateNames(t *testing.T) {
 	t.Parallel()
 	h := newHarness(t)

@@ -348,11 +348,7 @@ func selectRegions(regions []generated.Region, selected map[string]bool) []gener
 
 // generatorList lists configured generator names for error messages.
 func generatorList(cfg map[string]config.Generated) string {
-	names := make([]string, 0, len(cfg))
-	for name := range cfg {
-		names = append(names, name)
-	}
-	slices.Sort(names)
+	names := config.SortedGeneratedNames(cfg)
 	if len(names) == 0 {
 		return "none"
 	}
@@ -364,15 +360,8 @@ func generatorList(cfg map[string]config.Generated) string {
 func generatedFindings(problems []generated.Problem) []docs.Finding {
 	findings := make([]docs.Finding, 0, len(problems))
 	for _, problem := range problems {
-		path := problem.Path
-		if path == "" {
-			path = problem.Rel
-		}
-		if path == "" {
-			path = problem.Name
-		}
 		findings = append(findings, docs.Finding{
-			Path:     path,
+			Path:     problem.DisplayPath(),
 			Rel:      problem.Rel,
 			Rule:     "generated",
 			Severity: problem.Severity,

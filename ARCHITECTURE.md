@@ -41,6 +41,8 @@ flowchart TD
   CLI --> ORCH[orchestrate: run loop]
   TPL[templates: embedded files and skills] --> CLI
   CHECK --> DOCS[docs: tree, lint, index]
+  CHECK --> GENR[docs/generated: marked regions]
+  GENR --> DOCS
   IMPL --> FLOW
 ```
 

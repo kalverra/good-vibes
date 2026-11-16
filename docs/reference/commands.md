@@ -30,9 +30,9 @@ full text. `good-vibes --version` prints the build version, which the release st
 `init` writes `good-vibes.toml`, `AGENTS.md`, one stub skill per step, the `changes/` and `docs/` folders, and each
 configured high-level doc.
 
-`--site mkdocs\|starlight` writes generator config that reads the existing `docs/` folder, a GitHub Pages workflow, and
-the ignore entries for the generated site. Existing files are skipped unless `--force` is set. It does not write a landing
-page or change doc types. See [publish the docs site](../guides/docs-site.md).
+`--site mkdocs` or `--site starlight` writes generator config that reads the existing `docs/` folder, a GitHub Pages
+workflow, and the ignore entries for the generated site. Existing files are skipped unless `--force` is set. It does not
+write a landing page or change doc types. See [publish the docs site](../guides/docs-site.md).
 
 `init` never overwrites `AGENTS.md`, with or without `--force`. It writes the agent instructions between
 `<!-- good-vibes:begin -->` and `<!-- good-vibes:end -->` and replaces only that block on later runs. A file without the

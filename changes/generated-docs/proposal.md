@@ -5,6 +5,7 @@ created: "2026-11-13"
 accepted_by:
     - Adam Hamrick
 accepted_at: "2026-11-13T18:33:40Z"
+amends: [architecture]
 effort: medium
 ---
 

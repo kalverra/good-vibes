@@ -165,3 +165,7 @@ that must reproduce today's reference tables without losing facts)
   `docs/reference/commands.md` and the key table in `docs/reference/config.md` as regions, register them in
   `good-vibes.toml` with a `docs-generated` final verify check, run `good-vibes docs generate`, and move any detail
   the tables lose into prose
+
+## Reviews
+
+- [x] Final review: claude@claude-sonnet-5-5

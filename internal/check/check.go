@@ -155,17 +155,9 @@ func generatedDocFindings(scan docs.Scan, opts Options) ([]Finding, error) {
 }
 
 // generatedFinding carries a generated region problem into the check output.
-// A project-wide warning has no path, so it shows the generator name instead.
 func generatedFinding(problem generated.Problem) Finding {
-	path := problem.Path
-	if path == "" {
-		path = problem.Rel
-	}
-	if path == "" {
-		path = problem.Name
-	}
 	return Finding{
-		Path:     path,
+		Path:     problem.DisplayPath(),
 		Rule:     "generated",
 		Severity: Severity(problem.Severity),
 		Message:  problem.Message,

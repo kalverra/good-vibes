@@ -70,6 +70,10 @@ Both starters map their content folder to `docs/`, so a doc's path is its URL pa
   schema in `src/content.config.ts` uses Starlight's `docsSchema()`; extend it there if a generator release starts
   rejecting an extra key.
 
+Generated-region markers are HTML comments, so MkDocs and Starlight render nothing for them: only the text between
+`<!-- good-vibes:generated <name> -->` and `<!-- good-vibes:end <name> -->` appears on the page. Keep the markers in
+the Markdown source, where good-vibes reads them; they do not show up in the built site.
+
 Neither starter writes a sidebar. MkDocs uses the folder tree, and Starlight autogenerates one. Add a `sidebar` entry in
 `astro.config.mjs` or a `nav` list in `mkdocs.yml` when the order matters.
 

@@ -33,25 +33,9 @@ import (
 const stderrLines = 20
 
 var (
-	startMarker   = regexp.MustCompile(`^<!--\s*good-vibes:generated\s+(\S+)\s*-->$`)
-	endMarker     = regexp.MustCompile(`^<!--\s*good-vibes:end(?:\s+(\S+))?\s*-->$`)
-	generatedName = regexp.MustCompile(`^[a-z0-9-]+$`)
+	startMarker = regexp.MustCompile(`^<!--\s*good-vibes:generated\s+(\S+)\s*-->$`)
+	endMarker   = regexp.MustCompile(`^<!--\s*good-vibes:end(?:\s+(\S+))?\s*-->$`)
 )
-
-// validName reports whether a region name can have a config table.
-func validName(name string) bool {
-	return generatedName.MatchString(name)
-}
-
-// sortedNames lists configured generator names in a stable order.
-func sortedNames(cfg map[string]config.Generated) []string {
-	names := make([]string, 0, len(cfg))
-	for name := range cfg {
-		names = append(names, name)
-	}
-	sort.Strings(names)
-	return names
-}
 
 // Region is one marked span in a doc.
 type Region struct {
@@ -98,6 +82,20 @@ func (p Problem) String() string {
 	return fmt.Sprintf("%s: %s", place, p.Message)
 }
 
+// DisplayPath is the path a finding shows for this problem: the absolute file,
+// else the project-relative path, else the region or generator name. A
+// project-wide warning has no path, so the name stands in for it.
+func (p Problem) DisplayPath() string {
+	switch {
+	case p.Path != "":
+		return p.Path
+	case p.Rel != "":
+		return p.Rel
+	default:
+		return p.Name
+	}
+}
+
 // Result is one region and the body its generator produced.
 type Result struct {
 	Region Region
@@ -136,7 +134,7 @@ func Find(scan docs.Scan, cfg map[string]config.Generated) ([]Region, []Problem)
 		regions = append(regions, found...)
 		problems = append(problems, docProblems...)
 	}
-	for _, name := range sortedNames(cfg) {
+	for _, name := range config.SortedGeneratedNames(cfg) {
 		if _, ok := seen[name]; !ok {
 			problems = append(problems, Problem{
 				Name:     name,
@@ -195,7 +193,7 @@ func findIn(
 					name,
 					open.name,
 				))
-				if validName(name) {
+				if config.ValidGeneratedName(name) {
 					if _, ok := seen[name]; !ok {
 						seen[name] = Region{Name: name, Path: doc.Rel, File: doc.Path, StartLine: line}
 					}
@@ -225,7 +223,7 @@ func findIn(
 				}
 				duplicate := open.duplicate
 				open = nil
-				if duplicate || !validName(region.Name) {
+				if duplicate || !config.ValidGeneratedName(region.Name) {
 					continue
 				}
 				if _, ok := cfg[region.Name]; !ok {
@@ -253,7 +251,7 @@ func findIn(
 		if match := startMarker.FindStringSubmatch(trimmed); match != nil {
 			name := match[1]
 			duplicate := false
-			if validName(name) {
+			if config.ValidGeneratedName(name) {
 				if first, ok := seen[name]; ok {
 					problems = append(problems, markerProblem(
 						doc,
@@ -270,7 +268,7 @@ func findIn(
 				}
 			}
 			open = &openRegion{name: name, line: line, duplicate: duplicate}
-			if !validName(name) {
+			if !config.ValidGeneratedName(name) {
 				problems = append(problems, markerProblem(
 					doc,
 					line,

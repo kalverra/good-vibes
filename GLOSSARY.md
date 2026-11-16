@@ -46,6 +46,14 @@ _Avoid:_ decision doc
 `docs/`. They describe the system as it is now, not its history. `ARCHITECTURE.md` and `GLOSSARY.md` sit outside the
 tree but are living docs too.
 
+## Generated region
+
+A span of a doc between `<!-- good-vibes:generated <name> -->` and `<!-- good-vibes:end <name> -->` whose body comes
+from the `docs.generated.<name>` command. `good-vibes docs generate` rewrites it, and `check` fails when it drifts.
+Markers inside a code fence or an indented block are examples, not regions.
+
+_Avoid:_ generated block, magic block
+
 ## Run
 
 One orchestrated pass of `good-vibes implement` over a change. Its record is `state.json` in the run folder.
