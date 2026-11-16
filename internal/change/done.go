@@ -64,10 +64,7 @@ func (s *Store) Done(slug string, opts DoneOptions) (*DoneResult, error) {
 			next.Text,
 		)
 	}
-	reviews, err := design.Reviews()
-	if err != nil {
-		return nil, fmt.Errorf("%s: %w", design.Path, err)
-	}
+	reviews := design.Reviews()
 	if done, total := reviews.Counts(); done < total && !opts.Force {
 		next, _ := reviews.Next()
 		return nil, fmt.Errorf(

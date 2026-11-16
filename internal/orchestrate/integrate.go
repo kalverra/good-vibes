@@ -33,11 +33,26 @@ func (r *runner) finishConflictIntegration(
 	if err != nil {
 		return err
 	}
+	designPath := filepath.ToSlash(filepath.Join(
+		r.opts.Config.Change.Dir,
+		r.opts.Slug,
+		change.DesignFile,
+	))
+	laneRev := saved.Branch
+	if len(saved.Checkpoints) > 0 {
+		if c := saved.Checkpoints[len(saved.Checkpoints)-1].Commit; c != "" {
+			laneRev = c
+		}
+	}
+	laneBody := ""
+	if data, readErr := r.repo.FileAt(laneRev, designPath); readErr == nil {
+		laneBody = string(data)
+	}
 	totals, err := r.integrateGroup(ctx, group)
 	if err != nil {
 		return err
 	}
-	if err := r.tickPhase(phase, ""); err != nil {
+	if err := r.tickPhase(phase, laneBody); err != nil {
 		return err
 	}
 	if err := r.saveIntegrationCheckpoint(

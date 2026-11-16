@@ -357,16 +357,15 @@ not running, so a crash mid-check does not show a check running forever; it is n
 
 `implement` runs the next phase with an unfinished task. When all `## TODO` tasks are checked but `## Reviews` has
 unchecked boxes, it refuses to recommend `good-vibes done` and points to completing or resuming the open review. It
-first reads `depends_on` from the main checkout and refuses
-the change while any dependency is unfinished, naming each one with its status. The gate runs before the start screen, a
-resume picker, a session, or a run, so the refusal comes before any agent is picked or started. A dependency closed by
-`good-vibes done` is met, even when a run worktree still holds its old folder. `--print` does not stop; it adds a
-`waits on: <slug> (<status>)` line to the plan and changes nothing. On a terminal `implement` opens a start screen
-first: the phase, its tasks, the latest handoff, and the run style. You can run one interactive session, use the current
-orchestrated config, or choose a profile, then edit the worker, reviewers, harnesses, and models. A multi-phase
-orchestrated run opens on `All phases`, so the first edit applies to the whole run. Confirming marks the change
-`implementing`; canceling changes nothing. `--print` writes the prompt and leaves the status alone. `--no-pick` skips
-the screen. A start without a terminal also skips it. See
+first reads `depends_on` from the main checkout and refuses the change while any dependency is unfinished, naming each
+one with its status. The gate runs before the start screen, a resume picker, a session, or a run, so the refusal comes
+before any agent is picked or started. A dependency closed by `good-vibes done` is met, even when a run worktree still
+holds its old folder. `--print` does not stop; it adds a `waits on: <slug> (<status>)` line to the plan and changes
+nothing. On a terminal `implement` opens a start screen first: the phase, its tasks, the latest handoff, and the run
+style. You can run one interactive session, use the current orchestrated config, or choose a profile, then edit the
+worker, reviewers, harnesses, and models. A multi-phase orchestrated run opens on `All phases`, so the first edit
+applies to the whole run. Confirming marks the change `implementing`; canceling changes nothing. `--print` writes the
+prompt and leaves the status alone. `--no-pick` skips the screen. A start without a terminal also skips it. See
 [implement sessions](../concepts/implement-sessions.md).
 
 With `--style orchestrated`, or with a profile, the start screen opens an orchestrated run: a worktree, a worker,

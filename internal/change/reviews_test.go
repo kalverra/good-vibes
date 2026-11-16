@@ -12,8 +12,7 @@ import (
 func TestParseReviewsAbsent(t *testing.T) {
 	t.Parallel()
 	body := "# Design\n\n## TODO\n\n### Phase 1: One\n- [x] task\n"
-	reviews, err := change.ParseReviews(body)
-	require.NoError(t, err)
+	reviews := change.ParseReviews(body)
 	assert.False(t, reviews.Present)
 	done, total := reviews.Counts()
 	assert.Equal(t, 0, done)
@@ -37,8 +36,7 @@ func TestParseReviewsAndCounts(t *testing.T) {
 	assert.Equal(t, 1, todoDone)
 	assert.Equal(t, 1, todoTotal)
 
-	reviews, err := change.ParseReviews(body)
-	require.NoError(t, err)
+	reviews := change.ParseReviews(body)
 	assert.True(t, reviews.Present)
 	assert.Empty(t, reviews.Validate())
 	done, total := reviews.Counts()
@@ -59,8 +57,7 @@ func TestParseReviewsIgnoresFencesAndStopsAtHeading(t *testing.T) {
 		"- [ ] Final review: claude\n\n" +
 		"## Notes\n\n- [ ] not a review\n"
 
-	reviews, err := change.ParseReviews(body)
-	require.NoError(t, err)
+	reviews := change.ParseReviews(body)
 	assert.True(t, reviews.Present)
 	assert.Empty(t, reviews.Validate())
 	require.Len(t, reviews.Items, 1)
@@ -70,8 +67,7 @@ func TestParseReviewsIgnoresFencesAndStopsAtHeading(t *testing.T) {
 func TestReviewsValidateMalformed(t *testing.T) {
 	t.Parallel()
 	body := "## Reviews\n\nSome stray prose\n### Subheading\n- [ ] Final review: claude\n"
-	reviews, err := change.ParseReviews(body)
-	require.NoError(t, err)
+	reviews := change.ParseReviews(body)
 	assert.True(t, reviews.Present)
 	problems := reviews.Validate()
 	require.Len(t, problems, 2)
@@ -109,8 +105,7 @@ func TestSyncReviews(t *testing.T) {
 	out, err = change.SyncReviews(out, change.FinalReviewScope, []string{"claude", "gemini", "claude"})
 	require.NoError(t, err)
 
-	reviews, err := change.ParseReviews(out)
-	require.NoError(t, err)
+	reviews := change.ParseReviews(out)
 	require.Len(t, reviews.Items, 4)
 	assert.Equal(
 		t,
@@ -164,8 +159,7 @@ func TestSetReviewDoneAndResetReviews(t *testing.T) {
 	// Reset only Phase 1; Final review stays [x].
 	out, err = change.ResetReviews(out, change.PhaseReviewScope(1))
 	require.NoError(t, err)
-	reviews, err := change.ParseReviews(out)
-	require.NoError(t, err)
+	reviews := change.ParseReviews(out)
 	assert.False(t, reviews.Items[0].Done)
 	assert.False(t, reviews.Items[1].Done)
 	assert.True(t, reviews.Items[2].Done)
@@ -173,8 +167,7 @@ func TestSetReviewDoneAndResetReviews(t *testing.T) {
 	// Reset all scopes.
 	out, err = change.ResetReviews(out, "")
 	require.NoError(t, err)
-	reviews, err = change.ParseReviews(out)
-	require.NoError(t, err)
+	reviews = change.ParseReviews(out)
 	done, total := reviews.Counts()
 	assert.Equal(t, 0, done)
 	assert.Equal(t, 3, total)
@@ -217,4 +210,22 @@ func TestTrimDesignDropsReviews(t *testing.T) {
 	t.Parallel()
 	body := "# Design\n\n## Approach\n\nKeep.\n\n## TODO\n\n### Phase 1: One\n- [x] task\n\n## Reviews\n\n- [ ] Final review: claude\n"
 	assert.Equal(t, "# Design\n\n## Approach\n\nKeep.\n", change.TrimDesign(body))
+}
+
+func TestCopyReviewScope(t *testing.T) {
+	t.Parallel()
+	src := "# Design\n\n## Reviews\n\n- [x] Phase 1 review: fake@alpha\n- [ ] Phase 1 review: fake@beta\n- [x] Phase 2 review: fake@alpha\n"
+	dst := "# Design\n\n## Reviews\n\n- [x] Phase 1 review: fake@beta\n- [x] Final review: fake@gamma\n"
+
+	out, err := change.CopyReviewScope(dst, src, change.PhaseReviewScope(1))
+	require.NoError(t, err)
+	reviews := change.ParseReviews(out)
+	require.Len(t, reviews.Items, 3)
+	assert.Equal(t, "Phase 1 review: fake@alpha", reviews.Items[0].Text)
+	assert.True(t, reviews.Items[0].Done)
+	assert.Equal(t, "Phase 1 review: fake@beta", reviews.Items[1].Text)
+	assert.False(t, reviews.Items[1].Done)
+	assert.Equal(t, "Final review: fake@gamma", reviews.Items[2].Text)
+	assert.True(t, reviews.Items[2].Done)
+	assert.NotContains(t, out, "Phase 2 review")
 }

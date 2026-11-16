@@ -6,6 +6,8 @@ accepted_by:
     - Adam Hamrick
 accepted_at: "2026-11-16T17:20:46Z"
 effort: medium
+amends:
+    - architecture
 ---
 
 # Lock passing reviews into binary checks

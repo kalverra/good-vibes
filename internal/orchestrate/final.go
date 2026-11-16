@@ -205,6 +205,9 @@ func (r *runner) finalReviewStep(
 		return err
 	}
 	l := r.lane()
+	if err := l.resetReviewScope(change.FinalReviewScope); err != nil {
+		return err
+	}
 	r.report("final review, round %d", gate.Round+1)
 	l.progress()
 	verdicts, err := l.finalReview(ctx, todo, lastVerify, verifySkipped)

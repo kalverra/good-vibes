@@ -579,46 +579,11 @@ func (r *runner) tickPhase(phase change.Phase, laneBody string) error {
 			))
 		}
 	}
-	ticked, err = syncPhaseReviewsFromLane(ticked, laneBody, phase.Number)
+	ticked, err = change.CopyReviewScope(ticked, laneBody, change.PhaseReviewScope(phase.Number))
 	if err != nil {
 		return err
 	}
 	return fsx.WriteFile(runDesign.Path, []byte(ticked))
-}
-
-func syncPhaseReviewsFromLane(runBody, laneBody string, phase int) (string, error) {
-	reviews, err := change.ParseReviews(laneBody)
-	if err != nil || !reviews.Present {
-		return runBody, err
-	}
-	scope := change.PhaseReviewScope(phase)
-	prefix := scope + ": "
-	var reviewers []string
-	var approved []string
-	for _, item := range reviews.Items {
-		if len(item.Text) <= len(prefix) || !strings.EqualFold(item.Text[:len(prefix)], prefix) {
-			continue
-		}
-		reviewer := strings.TrimSpace(item.Text[len(prefix):])
-		reviewers = append(reviewers, reviewer)
-		if item.Done {
-			approved = append(approved, reviewer)
-		}
-	}
-	if len(reviewers) == 0 {
-		return runBody, nil
-	}
-	updated, err := change.SyncReviews(runBody, scope, reviewers)
-	if err != nil {
-		return runBody, err
-	}
-	for _, reviewer := range approved {
-		updated, _, err = change.SetReviewerDone(updated, scope, reviewer, true)
-		if err != nil {
-			return runBody, err
-		}
-	}
-	return updated, nil
 }
 
 // saveCheckpoint snapshots the run worktree under a named checkpoint and

@@ -83,8 +83,10 @@ one view instead of reading the stores themselves.
 
 ## Invariants
 
-A change has one lifecycle, and each file has one owner. The binary ticks boxes, writes checkpoints, and commits;
-people accept proposals; agents write prose. The run worktree is the truth while a run is active.
+A change has one lifecycle, and each file has one owner. The binary alone writes and ticks `## TODO` and `## Reviews`
+boxes, writes checkpoints, and commits; people accept proposals; agents write prose. `good-vibes done` is gated on all
+`## TODO` and `## Reviews` boxes passing (and any active run's final gate approving). The run worktree is the truth while
+a run is active.
 
 ```mermaid
 stateDiagram-v2
@@ -100,7 +102,7 @@ stateDiagram-v2
 
 ```mermaid
 flowchart TD
-  BINARY[binary] -->|only writer| RECORDS[TODO ticks, checkpoints, commits, run record]
+  BINARY[binary] -->|only writer| RECORDS[TODO and Reviews ticks, checkpoints, commits, run record]
   PERSON[person] -->|only writer| ACCEPT[acceptance fields]
   AGENT[agent] -->|only writer| PROSE[proposal, design, handoff, close-out, living docs]
   RUN[run worktree] -->|truth during a run| AGENT

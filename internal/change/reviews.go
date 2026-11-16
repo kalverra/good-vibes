@@ -36,7 +36,7 @@ type ReviewItem struct {
 
 // ParseReviews reads the optional `## Reviews` section of a design body.
 // When `## Reviews` is absent, it returns an empty Reviews with Present=false.
-func ParseReviews(body string) (*Reviews, error) {
+func ParseReviews(body string) *Reviews {
 	reviews := &Reviews{}
 	inReviews := false
 	inFence := false
@@ -82,7 +82,7 @@ func ParseReviews(body string) (*Reviews, error) {
 			Done: done,
 		})
 	}
-	return reviews, nil
+	return reviews
 }
 
 // Counts returns passed and total review items.
@@ -130,10 +130,7 @@ func (r *Reviews) Validate() []string {
 // section is removed.
 func SyncReviews(body, scope string, reviewers []string) (string, error) {
 	unique := dedupeReviewers(reviewers)
-	reviews, err := ParseReviews(body)
-	if err != nil {
-		return body, err
-	}
+	reviews := ParseReviews(body)
 	if !reviews.Present && len(unique) == 0 {
 		return body, nil
 	}
@@ -187,7 +184,41 @@ func SyncReviews(body, scope string, reviewers []string) (string, error) {
 		}
 		return trimmed + "\n\n" + section + "\n", nil
 	}
-	return replaceSection(body, "Reviews", section), nil
+	return markdown.ReplaceSection(body, "Reviews", section), nil
+}
+
+// CopyReviewScope copies all review checkboxes for scope (and their checked
+// state) from src into dst. If src has no items in scope, dst is returned
+// unchanged.
+func CopyReviewScope(dst, src, scope string) (string, error) {
+	reviews := ParseReviews(src)
+	if !reviews.Present || scope == "" {
+		return dst, nil
+	}
+	var reviewers []string
+	doneByReviewer := make(map[string]bool)
+	for _, item := range reviews.Items {
+		reviewer, ok := scopeReviewer(item.Text, scope)
+		if !ok {
+			continue
+		}
+		reviewers = append(reviewers, reviewer)
+		doneByReviewer[reviewer] = item.Done
+	}
+	if len(reviewers) == 0 {
+		return dst, nil
+	}
+	updated, err := SyncReviews(dst, scope, reviewers)
+	if err != nil {
+		return dst, err
+	}
+	for _, reviewer := range reviewers {
+		updated, _, err = SetReviewerDone(updated, scope, reviewer, doneByReviewer[reviewer])
+		if err != nil {
+			return dst, err
+		}
+	}
+	return updated, nil
 }
 
 // SetReviewerDone rewrites one reviewer's checkbox for scope.
@@ -198,10 +229,7 @@ func SetReviewerDone(body, scope, reviewer string, done bool) (string, bool, err
 // SetReviewDone rewrites one review item's checkbox, matching normalized text.
 // It reports false when the item is not found.
 func SetReviewDone(body, itemText string, done bool) (string, bool, error) {
-	reviews, err := ParseReviews(body)
-	if err != nil {
-		return body, false, err
-	}
+	reviews := ParseReviews(body)
 	want := NormalizeTaskText(itemText)
 	for _, item := range reviews.Items {
 		if NormalizeTaskText(item.Text) != want {
@@ -228,10 +256,7 @@ func SetReviewDone(body, itemText string, done bool) (string, bool, error) {
 // ResetReviews sets all review checkboxes in scope (or all scopes when scope is
 // empty) back to `[ ]`.
 func ResetReviews(body, scope string) (string, error) {
-	reviews, err := ParseReviews(body)
-	if err != nil {
-		return body, err
-	}
+	reviews := ParseReviews(body)
 	if !reviews.Present || len(reviews.Items) == 0 {
 		return body, nil
 	}
@@ -270,14 +295,8 @@ func RevertReviewTicks(before, after string) (string, []string, error) {
 		return after, nil, nil
 	}
 
-	prev, err := ParseReviews(before)
-	if err != nil {
-		return after, nil, err
-	}
-	curr, err := ParseReviews(after)
-	if err != nil {
-		return after, nil, err
-	}
+	prev := ParseReviews(before)
+	curr := ParseReviews(after)
 
 	reverted := diffReviewItems(prev.Items, curr.Items)
 	if len(reverted) == 0 {
@@ -289,7 +308,7 @@ func RevertReviewTicks(before, after string) (string, []string, error) {
 		return out, reverted, nil
 	}
 	if currOK {
-		return replaceSection(after, "Reviews", prevSec), reverted, nil
+		return markdown.ReplaceSection(after, "Reviews", prevSec), reverted, nil
 	}
 	trimmed := strings.TrimRight(after, "\n")
 	if trimmed == "" {
@@ -348,59 +367,14 @@ func itemInScope(text, scope string) bool {
 	return strings.HasPrefix(NormalizeTaskText(text), NormalizeTaskText(scope)+": ")
 }
 
-func replaceSection(body, name, newSection string) string {
-	lines := strings.Split(body, "\n")
-	inFence := false
-	start := -1
-	startLevel := 0
-	for i, line := range lines {
-		trimmed := strings.TrimSpace(line)
-		if markdown.IsFence(trimmed) {
-			inFence = !inFence
-			continue
-		}
-		if inFence {
-			continue
-		}
-		if level, text, ok := markdown.ParseHeading(line); ok && strings.EqualFold(text, name) {
-			start = i
-			startLevel = level
-			break
-		}
+func scopeReviewer(text, scope string) (string, bool) {
+	if scope == "" || !itemInScope(text, scope) {
+		return "", false
 	}
-	if start < 0 {
-		trimmed := strings.TrimRight(body, "\n")
-		if trimmed == "" {
-			return newSection + "\n"
-		}
-		return trimmed + "\n\n" + newSection + "\n"
+	_, after, ok := strings.Cut(text, ":")
+	if !ok {
+		return "", false
 	}
-	end := len(lines)
-	inFence = false
-	for i := start + 1; i < len(lines); i++ {
-		trimmed := strings.TrimSpace(lines[i])
-		if markdown.IsFence(trimmed) {
-			inFence = !inFence
-			continue
-		}
-		if inFence {
-			continue
-		}
-		if level, _, ok := markdown.ParseHeading(lines[i]); ok && level <= startLevel {
-			end = i
-			break
-		}
-	}
-	before := strings.TrimRight(strings.Join(lines[:start], "\n"), "\n")
-	after := strings.TrimLeft(strings.Join(lines[end:], "\n"), "\n")
-	switch {
-	case before == "" && after == "":
-		return newSection + "\n"
-	case before == "":
-		return newSection + "\n\n" + after
-	case after == "":
-		return before + "\n\n" + newSection + "\n"
-	default:
-		return before + "\n\n" + newSection + "\n\n" + after
-	}
+	reviewer := strings.TrimSpace(after)
+	return reviewer, reviewer != ""
 }

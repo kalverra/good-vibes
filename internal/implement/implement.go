@@ -270,10 +270,7 @@ func todoGrammarError(designPath string, problems []string) error {
 // allTasksDoneError refuses to advise `good-vibes done` when `## Reviews` has
 // open or malformed checkboxes.
 func allTasksDoneError(slug string, design *change.Design) error {
-	reviews, err := design.Reviews()
-	if err != nil {
-		return fmt.Errorf("%s: %w", design.Path, err)
-	}
+	reviews := design.Reviews()
 	if problems := reviews.Validate(); len(problems) > 0 {
 		return fmt.Errorf("%s has invalid ## Reviews: %s", design.Path, strings.Join(problems, "; "))
 	}

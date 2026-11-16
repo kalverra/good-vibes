@@ -397,11 +397,7 @@ func designFindings(c *change.Change, status change.Status) []Finding {
 	for _, problem := range todo.Validate() {
 		add("todo", problem)
 	}
-	reviews, err := design.Reviews()
-	if err != nil {
-		add("reviews", err.Error())
-		return findings
-	}
+	reviews := design.Reviews()
 	for _, problem := range reviews.Validate() {
 		add("reviews", problem)
 	}

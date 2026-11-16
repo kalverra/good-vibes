@@ -211,12 +211,13 @@ A run works one task at a time:
 
 1. It re-reads `design.md` and matches the current task by text. If the text changed, the run stops.
 2. The worker implements the task. The first turn of its conversation carries the task context, the design without its
-   `## TODO` or `## Reviews`, and the forward-looking sections of the latest handoff; fix rounds omit those documents and point at
-   `design.md` on disk. The prompt marks later open tasks as off-limits so the worker does not implement them early. It
-   also asks for the task note at `changes/<slug>/handoffs/notes/task-<n>.md`, with `Done`, `Deviations`, `Open issues`,
-   and `Next-phase notes`, written last and rewritten on a fix round. The task turn may correct the design's approach or
-   risks in place; no turn may reword a task. It stops only when a task is wrong or the design cannot work, and stale
-   design prose is corrected in place. See [worker sessions and prompt context](#worker-sessions-and-prompt-context).
+   `## TODO` or `## Reviews`, and the forward-looking sections of the latest handoff; fix rounds omit those documents and
+   point at `design.md` on disk. The prompt marks later open tasks as off-limits so the worker does not implement them
+   early. It also asks for the task note at `changes/<slug>/handoffs/notes/task-<n>.md`, with `Done`, `Deviations`,
+   `Open issues`, and `Next-phase notes`, written last and rewritten on a fix round. The task turn may correct the
+   design's approach or risks in place; no turn may reword a task. It stops only when a task is wrong or the design
+   cannot work, and stale design prose is corrected in place. See
+   [worker sessions and prompt context](#worker-sessions-and-prompt-context).
 3. It checks the task note after every worker turn for that task. A missing note or an empty `Done` gets one short
    note-fix turn in the live session, saved as `NoteAsked` on the run. That turn sits outside `max_rounds` and
    `implement.verify.max_fails`: a forgotten note is not a broken tree. If the note is still missing, the binary writes
@@ -277,14 +278,15 @@ order, then every reading check whose `paths` match a file changed since the rev
 that changed list for the checks after it. Reading checks run at the same time by default, and a failing check does not
 stop the others, so one run lists every problem. A check with no `paths` always runs; a skipped check shows as `–` in the
 check line and is named in the reviewer summary. Under `task`, any `## Bad` finding sends the task
-back for another round. Under `phase`, the binary seeds `Phase <N> review: <reviewer>` checkboxes under `## Reviews` in `design.md` and ticks
-each approved reviewer's box. An issue starts a phase fix round: the binary resets that phase's review boxes to `[ ]`,
-the worker gets the findings and the phase task list, the gate runs, and reviewers check the whole phase diff again. The fix turn writes
-`handoffs/notes/phase-<n>-fix.md` beside the task notes. A fix turn that writes none gets a placeholder note and a
-warning, so the handoff never shows an empty fix entry. An approved fix writes one more checkpoint on top of the phase's
-last task. Reviewer rejections count against `max_rounds` in both cadences. Gate failures have their own budget:
-`implement.verify.max_fails` counts failures in a row, and three failures with the same fingerprint stop earlier because
-the worker is stuck rather than slow. A passing gate resets both the failure count and the repeat count.
+back for another round. Under `phase`, the binary seeds `Phase <N> review: <reviewer>` checkboxes under `## Reviews`
+in `design.md` and ticks each approved reviewer's box. An issue starts a phase fix round: the binary resets that phase's
+review boxes to `[ ]`, the worker gets the findings and the phase task list, the gate runs, and reviewers check the
+whole phase diff again. The fix turn writes `handoffs/notes/phase-<n>-fix.md` beside the task notes. A fix turn that
+writes none gets a placeholder note and a warning, so the handoff never shows an empty fix entry. An approved fix
+writes one more checkpoint on top of the phase's last task. Reviewer rejections count against `max_rounds` in both
+cadences. Gate failures have their own budget: `implement.verify.max_fails` counts failures in a row, and three
+failures with the same fingerprint stop earlier because the worker is stuck rather than slow. A passing gate resets
+both the failure count and the repeat count.
 
 Phase and task cadences skip the reviewer turn when verify passes and the reviewed diff holds only tests and docs.
 Change cadence never skips the final review, because the whole change is what its reviewers judge. A test file is one

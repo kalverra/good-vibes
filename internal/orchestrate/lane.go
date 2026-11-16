@@ -871,6 +871,9 @@ func (l *lane) reviewPhase(ctx context.Context, phase change.Phase) error {
 		if err := l.syncReviewScope(scope, l.lineup().Reviewers); err != nil {
 			return err
 		}
+		if err := l.resetReviewScope(scope); err != nil {
+			return err
+		}
 		l.r.report("phase %d review, round %d: %s", phase.Number, l.cur().Round, phase.Name)
 		l.progress()
 		verdicts, err := l.review(
@@ -1692,7 +1695,8 @@ func (l *lane) resetReviewScope(scope string) error {
 	return fsx.WriteFile(design.Path, []byte(updated))
 }
 
-// tickApprovedReviews marks each approved reviewer's checkbox `[x]` for scope.
+// tickApprovedReviews updates each reviewer's checkbox in scope to match its
+// verdict (`[x]` when approved, `[ ]` when changes were requested).
 func (l *lane) tickApprovedReviews(scope string, roles []Role, verdicts []Verdict) error {
 	design, _, err := l.readDesign()
 	if err != nil {
@@ -1700,14 +1704,11 @@ func (l *lane) tickApprovedReviews(scope string, roles []Role, verdicts []Verdic
 	}
 	body := design.Body
 	for i, verdict := range verdicts {
-		if !verdict.Approved {
-			continue
-		}
 		reviewer := verdict.Reviewer
 		if i < len(roles) {
 			reviewer = roles[i].String()
 		}
-		updated, found, err := change.SetReviewerDone(body, scope, reviewer, true)
+		updated, found, err := change.SetReviewerDone(body, scope, reviewer, verdict.Approved)
 		if err != nil {
 			return err
 		}

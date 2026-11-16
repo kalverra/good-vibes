@@ -168,6 +168,11 @@ Where a run reviews, from the roster and the final gate: which phases review per
 final gate reviews. The start screen's `Review:` line says it in the same words as `status` and the feed: `final
 review`, `review per phase`, `review per task`, or `no review`.
 
+## Reviews checklist
+
+The optional `## Reviews` section in `design.md`. The binary seeds, ticks, and resets its `Phase <N> review:` and
+`Final review:` checkboxes; `done`, `check`, and `implement` enforce them.
+
 ## Profile
 
 A saved set of run settings that `--profile` starts from. It changes values, not the order of steps.

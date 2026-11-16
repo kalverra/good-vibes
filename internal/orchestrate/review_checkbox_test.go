@@ -1,6 +1,7 @@
 package orchestrate_test
 
 import (
+	"fmt"
 	"os"
 	"path/filepath"
 	"strings"
@@ -50,10 +51,7 @@ func TestRunPhaseCadenceReviewCheckboxes(t *testing.T) {
 		if err != nil {
 			return err
 		}
-		reviews, err := change.ParseReviews(string(body))
-		if err != nil {
-			return err
-		}
+		reviews := change.ParseReviews(string(body))
 		done, total := reviews.Counts()
 		if total == 2 && done == 0 {
 			phaseFixSawReset = true
@@ -88,8 +86,7 @@ func TestRunPhaseCadenceReviewCheckboxes(t *testing.T) {
 	assert.Contains(t, output, "reset 1 checkbox(es) the worker ticked")
 
 	designBody := readWorktreeDesign(t, run)
-	reviews, err := change.ParseReviews(designBody)
-	require.NoError(t, err)
+	reviews := change.ParseReviews(designBody)
 	done, total := reviews.Counts()
 	assert.Equal(t, 2, total)
 	assert.Equal(t, 2, done)
@@ -159,10 +156,7 @@ func TestRunFinalGateReviewCheckboxesAndCheckpointFold(t *testing.T) {
 		if err != nil {
 			return err
 		}
-		reviews, err := change.ParseReviews(string(body))
-		if err != nil {
-			return err
-		}
+		reviews := change.ParseReviews(string(body))
 		done, total := reviews.Counts()
 		if total == 2 && done == 0 {
 			finalFixSawReset = true
@@ -257,6 +251,134 @@ func TestRunFinalGateMaxRoundsLeavesOpenReviewCheckbox(t *testing.T) {
 
 	designBody := readWorktreeDesign(t, run)
 	assert.Contains(t, designBody, "- [ ] Final review: fake@alpha")
+}
+
+func TestRunParallelGroupReviewCheckboxes(t *testing.T) {
+	t.Parallel()
+	dir, cfg := newRunProjectWithDesign(t, runConflictDesign)
+	cfg.Implement.Teams = 3
+	cfg.Implement.ReviewCadence = config.CadencePhase
+	cfg.Implement.Reviewers = []string{"fake@alpha", "fake@beta"}
+	cfg.Implement.Final.Reviewers = []string{"fake@gamma"}
+
+	// Skip writing shared.txt so all three parallel lanes land cleanly.
+	fake := &fakeHarness{skipWorkWrite: true}
+	fake.onWorker = func(_ *fakeHarness, req harness.Request) error {
+		if workerPhase(req) == 0 {
+			return nil
+		}
+		return laneWork(req)
+	}
+
+	run, output, err := startRun(t, dir, cfg, fake, false)
+	require.NoError(t, err, output)
+	assert.Equal(t, orchestrate.Done, run.Status)
+
+	designBody := readWorktreeDesign(t, run)
+	for _, phase := range []int{1, 2, 3} {
+		assert.Contains(t, designBody, "- [x] "+change.PhaseReviewScope(phase)+": fake@alpha")
+		assert.Contains(t, designBody, "- [x] "+change.PhaseReviewScope(phase)+": fake@beta")
+	}
+	assert.Contains(t, designBody, "- [x] Final review: fake@gamma")
+
+	require.NotEmpty(t, run.Checkpoints)
+	last := run.Checkpoints[len(run.Checkpoints)-1]
+	cpBody := readCheckpointDesign(t, dir, last)
+	for _, phase := range []int{1, 2, 3} {
+		assert.Contains(t, cpBody, "- [x] "+change.PhaseReviewScope(phase)+": fake@alpha")
+		assert.Contains(t, cpBody, "- [x] "+change.PhaseReviewScope(phase)+": fake@beta")
+	}
+	assert.Contains(t, cpBody, "- [x] Final review: fake@gamma")
+}
+
+func TestRunParallelGroupConflictCarriesPhaseReviews(t *testing.T) {
+	t.Parallel()
+	dir, cfg := newRunProjectWithDesign(t, runConflictDesign)
+	cfg.Implement.Teams = 3
+	cfg.Implement.ReviewCadence = config.CadencePhase
+	cfg.Implement.Reviewers = []string{"fake@alpha"}
+	cfg.Implement.Final.Reviewers = nil
+
+	fake := &fakeHarness{skipWorkWrite: true}
+	fake.onWorker = func(_ *fakeHarness, req harness.Request) error {
+		if req.Step.Kind == orchestrate.StepIntegrate {
+			return fsx.WriteFile(filepath.Join(req.Dir, "shared.txt"), []byte("resolved\n"))
+		}
+		phase := workerPhase(req)
+		if phase == 0 {
+			return nil
+		}
+		if err := laneWork(req); err != nil {
+			return err
+		}
+		if phase < 2 {
+			return nil
+		}
+		return fsx.WriteFile(
+			filepath.Join(req.Dir, "shared.txt"),
+			[]byte(fmt.Sprintf("phase %d\n", phase)),
+		)
+	}
+
+	run, output, err := startRun(t, dir, cfg, fake, false)
+	require.NoError(t, err, output)
+	assert.Equal(t, orchestrate.Done, run.Status)
+
+	designBody := readWorktreeDesign(t, run)
+	for _, phase := range []int{1, 2, 3} {
+		assert.Contains(t, designBody, "- [x] "+change.PhaseReviewScope(phase)+": fake@alpha")
+	}
+
+	require.Len(t, run.Checkpoints, 3)
+	assert.Equal(t, "integrate-surfaces", run.Checkpoints[2].Name)
+	cpBody := readCheckpointDesign(t, dir, run.Checkpoints[2])
+	for _, phase := range []int{1, 2, 3} {
+		assert.Contains(t, cpBody, "- [x] "+change.PhaseReviewScope(phase)+": fake@alpha")
+	}
+}
+
+func TestRunResumedFinalReviewClearsStaleTickOnRejection(t *testing.T) {
+	t.Parallel()
+	dir, cfg := newRunProjectWithDesign(t, runOnePhaseDesign)
+	cfg.Implement.ReviewCadence = config.CadenceChange
+	cfg.Implement.Final.Reviewers = []string{"fake@alpha", "fake@beta"}
+	cfg.Implement.MaxRounds = 1
+
+	// Stop at max_rounds with alpha [x], reset the gate to review, resume with
+	// alpha rejecting, and expect alpha [ ] and beta [x].
+	initial := &fakeHarness{}
+	initial.onReviewer = func(_ *fakeHarness, path string) error {
+		if strings.Contains(path, "final-review-") && strings.HasSuffix(path, "-2.md") {
+			return writeVerdict(path, "changes", "- beta rejects")
+		}
+		return nil
+	}
+	run, output, err := startRun(t, dir, cfg, initial, false)
+	require.Error(t, err, output)
+	assert.Equal(t, orchestrate.Stopped, run.Status)
+	assert.Contains(t, readWorktreeDesign(t, run), "- [x] Final review: fake@alpha")
+
+	store := orchestrate.NewStore(dir)
+	loaded, err := store.Load(run.ID)
+	require.NoError(t, err)
+	loaded.Gate.Stage = orchestrate.GateStageReview
+	loaded.Gate.Round = 0
+	require.NoError(t, store.Save(loaded))
+
+	resumed := &fakeHarness{}
+	resumed.onReviewer = func(_ *fakeHarness, path string) error {
+		if strings.Contains(path, "final-review-") && strings.HasSuffix(path, "-1.md") {
+			return writeVerdict(path, "changes", "- alpha now rejects")
+		}
+		return nil
+	}
+	run, output, err = resumeRun(t, dir, cfg, resumed, run.ID)
+	require.Error(t, err, output)
+	assert.Equal(t, orchestrate.Stopped, run.Status)
+
+	designBody := readWorktreeDesign(t, run)
+	assert.Contains(t, designBody, "- [ ] Final review: fake@alpha")
+	assert.Contains(t, designBody, "- [x] Final review: fake@beta")
 }
 
 func TestRunReviewerCannotModifyReviewsSection(t *testing.T) {

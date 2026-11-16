@@ -345,7 +345,7 @@ func (v *View) fill(cfg config.Config, shown *change.Change, reviews *reviewInde
 		} else {
 			todo = parsed
 		}
-		if parsed, err := design.Reviews(); err == nil && parsed != nil && parsed.Present {
+		if parsed := design.Reviews(); parsed != nil && parsed.Present {
 			v.ReviewsDone, v.ReviewsTotal = parsed.Counts()
 		}
 	}

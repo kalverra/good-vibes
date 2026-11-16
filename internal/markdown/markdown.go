@@ -159,6 +159,34 @@ func DropSection(body, name string) (string, bool) {
 	}
 }
 
+// ReplaceSection replaces the first section with this heading (including its
+// subsections up to the next heading of the same or higher level) with
+// newSection. When the heading is missing, newSection is appended.
+func ReplaceSection(body, name, newSection string) string {
+	lines := strings.Split(body, "\n")
+	start, level := findSection(lines, name)
+	if start < 0 {
+		trimmed := strings.TrimRight(body, "\n")
+		if trimmed == "" {
+			return newSection + "\n"
+		}
+		return trimmed + "\n\n" + newSection + "\n"
+	}
+	end := sectionEnd(lines, start, level)
+	before := strings.TrimRight(strings.Join(lines[:start], "\n"), "\n")
+	after := strings.TrimLeft(strings.Join(lines[end:], "\n"), "\n")
+	switch {
+	case before == "" && after == "":
+		return newSection + "\n"
+	case before == "":
+		return newSection + "\n\n" + after
+	case after == "":
+		return before + "\n\n" + newSection + "\n"
+	default:
+		return before + "\n\n" + newSection + "\n\n" + after
+	}
+}
+
 // findSection returns the line index and level of the first heading with this
 // text, skipping fenced code.
 func findSection(lines []string, name string) (start, level int) {

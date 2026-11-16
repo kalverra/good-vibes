@@ -33,7 +33,7 @@ func (d *Design) Todo() (*Todo, error) {
 }
 
 // Reviews parses the review checklist section of a design.
-func (d *Design) Reviews() (*Reviews, error) {
+func (d *Design) Reviews() *Reviews {
 	return ParseReviews(d.Body)
 }
 
