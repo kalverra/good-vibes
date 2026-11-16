@@ -6,6 +6,7 @@ import (
 	"errors"
 	"fmt"
 	"io/fs"
+	"slices"
 	"strings"
 
 	"github.com/kalverra/good-vibes/internal/change"
@@ -61,10 +62,12 @@ func (b *Brief) PhaseEffort(phase change.Phase) change.Effort {
 	return b.DesignEffort
 }
 
-// Focus moves the brief to a run's saved phase and task. A missing phase or
-// task leaves the brief on the first unfinished task.
+// Focus moves the brief to a run's saved phase and task. When the target
+// phase is missing, an already-populated brief stays put while an empty brief
+// falls back to the last phase so Phases is never left empty. Out-of-range
+// tasks clear Next instead of pointing at a stale task.
 func (b *Brief) Focus(phase, task int) {
-	if b.todo == nil {
+	if b.todo == nil || len(b.todo.Phases) == 0 {
 		return
 	}
 	for _, candidate := range b.todo.Phases {
@@ -75,8 +78,16 @@ func (b *Brief) Focus(phase, task int) {
 		b.Phases = PhasesFrom(b.todo, phase)
 		if task >= 1 && task <= len(candidate.Tasks) {
 			b.Next = candidate.Tasks[task-1]
+		} else {
+			b.Next = change.Task{}
 		}
 		return
+	}
+	if len(b.Phases) == 0 || b.Phase.Number == 0 {
+		last := lastPhase(b.todo.Phases)
+		b.Phase = last
+		b.Phases = PhasesFrom(b.todo, last.Number)
+		b.Next = change.Task{}
 	}
 }
 
@@ -94,13 +105,31 @@ func PhasesFrom(todo *change.Todo, from int) []change.Phase {
 // Inspect reads a designed change and returns the plan for its next phase. It
 // applies the same checks as Prepare and never writes.
 func Inspect(store *change.Store, cfg config.Config, slug string) (*Brief, error) {
+	return inspect(store, cfg, slug, false)
+}
+
+// InspectResume reads a designed change for resuming a stopped run. Unlike
+// Inspect, it succeeds when every TODO task is ticked, returning a brief with
+// all phases, Done equal to Total, and an empty Next task.
+func InspectResume(store *change.Store, cfg config.Config, slug string) (*Brief, error) {
+	return inspect(store, cfg, slug, true)
+}
+
+func inspect(store *change.Store, cfg config.Config, slug string, allowDone bool) (*Brief, error) {
 	ch, proposal, design, todo, err := Validate(store, cfg, slug)
 	if err != nil {
 		return nil, err
 	}
+	var phases []change.Phase
 	phase, next, ok := todo.Next()
 	if !ok {
-		return nil, allTasksDoneError(slug, design)
+		if !allowDone {
+			return nil, allTasksDoneError(slug, design)
+		}
+		phase = lastPhase(todo.Phases)
+		phases = append([]change.Phase(nil), todo.Phases...)
+	} else {
+		phases = PhasesFrom(todo, phase.Number)
 	}
 	handoff, err := ch.LatestHandoff()
 	if err != nil {
@@ -112,13 +141,26 @@ func Inspect(store *change.Store, cfg config.Config, slug string) (*Brief, error
 		Phase:        phase,
 		Next:         next,
 		Handoff:      handoff,
-		Phases:       PhasesFrom(todo, phase.Number),
+		Phases:       phases,
 		Effort:       change.EffectiveEffort(todo, proposal.Meta),
 		DesignEffort: todo.Effort,
 		Done:         done,
 		Total:        total,
 		todo:         todo,
 	}, nil
+}
+
+// lastPhase returns the last phase that has tasks, or the last phase overall.
+func lastPhase(phases []change.Phase) change.Phase {
+	for _, phase := range slices.Backward(phases) {
+		if len(phase.Tasks) > 0 {
+			return phase
+		}
+	}
+	if len(phases) > 0 {
+		return phases[len(phases)-1]
+	}
+	return change.Phase{}
 }
 
 // Prepare reads a designed change and builds the plan for its next phase. It

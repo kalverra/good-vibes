@@ -207,6 +207,66 @@ func TestInspectRefusesInvalidDesign(t *testing.T) {
 	assert.Contains(t, err.Error(), "run `good-vibes design rate-limit-api`")
 }
 
+func TestInspectResumeAllTasksDone(t *testing.T) {
+	t.Parallel()
+	doneDesign := strings.ReplaceAll(designText, "- [ ] ", "- [x] ")
+	store, c := fixture(t, change.StatusImplementing, doneDesign)
+	handoffPath := filepath.Join(c.HandoffsDir(), "phase-2.md")
+	require.NoError(t, fsx.WriteFile(handoffPath, []byte("# Phase 2 handoff\n\nAPI landed.\n")))
+
+	// Strict Inspect still refuses when every task is ticked.
+	_, err := implement.Inspect(store, defaultConfig(), "rate-limit-api")
+	require.Error(t, err)
+	assert.Contains(t, err.Error(), "all tasks in")
+
+	brief, err := implement.InspectResume(store, defaultConfig(), "rate-limit-api")
+	require.NoError(t, err)
+	assert.Equal(t, 5, brief.Done)
+	assert.Equal(t, 5, brief.Total)
+	assert.Equal(t, brief.Total, brief.Done)
+	assert.Equal(t, change.Task{}, brief.Next)
+	assert.Equal(t, 2, brief.Phase.Number)
+	assert.Equal(t, "Phase 2: API", brief.Phase.Name)
+	require.Len(t, brief.Phases, 2)
+	assert.Equal(t, 1, brief.Phases[0].Number)
+	assert.Equal(t, 2, brief.Phases[1].Number)
+	require.NotNil(t, brief.Handoff)
+	assert.Equal(t, "phase-2.md", brief.Handoff.Name)
+
+	// Focusing past the last phase keeps the last phase and non-empty Phases.
+	brief.Focus(99, 1)
+	assert.Equal(t, 2, brief.Phase.Number)
+	assert.Equal(t, change.Task{}, brief.Next)
+	require.Len(t, brief.Phases, 2)
+
+	// Focusing on an earlier phase/task works, and an out-of-range task clears Next.
+	brief.Focus(1, 2)
+	assert.Equal(t, 1, brief.Phase.Number)
+	assert.Equal(t, "Docs: update docs/reference/schema.md", brief.Next.Text)
+	require.Len(t, brief.Phases, 2)
+
+	brief.Focus(2, 99)
+	assert.Equal(t, 2, brief.Phase.Number)
+	assert.Equal(t, change.Task{}, brief.Next)
+	require.Len(t, brief.Phases, 1)
+}
+
+func TestInspectResumeOpenTasksAndInvalid(t *testing.T) {
+	t.Parallel()
+	store, _ := fixture(t, change.StatusImplementing, designText)
+	brief, err := implement.InspectResume(store, defaultConfig(), "rate-limit-api")
+	require.NoError(t, err)
+	assert.Equal(t, 2, brief.Phase.Number)
+	assert.Equal(t, "Add the limit middleware", brief.Next.Text)
+	assert.Equal(t, 2, brief.Done)
+	assert.Equal(t, 5, brief.Total)
+
+	proposedStore, _ := fixture(t, change.StatusProposed, designText)
+	_, err = implement.InspectResume(proposedStore, defaultConfig(), "rate-limit-api")
+	require.Error(t, err)
+	assert.Contains(t, err.Error(), "run `good-vibes design rate-limit-api`")
+}
+
 func TestPrepareHarnessName(t *testing.T) {
 	t.Parallel()
 	tests := []struct {

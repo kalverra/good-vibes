@@ -143,7 +143,7 @@ persistence across sequential, group, and final-gate resume paths)
 
 ### Phase 1: Resume preview and brief for post-task stops
 
-- [ ] Add `implement.InspectResume` and harden `Brief.Focus` for completed TODOs, keeping `implement.Inspect` strict for
+- [x] Add `implement.InspectResume` and harden `Brief.Focus` for completed TODOs, keeping `implement.Inspect` strict for
       new runs, with unit tests in `internal/implement`.
 - [ ] Update `cli.chooseResume`, `cli.printRunPlan`, and `tui.ResumeInfo` / `tui.roleForm` so runs stopped in
       `final-review` or parallel-group integration open the resume preview cleanly on the active stage, with CLI and TUI
