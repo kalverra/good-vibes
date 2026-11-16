@@ -139,12 +139,16 @@ type fakeAdapter struct {
 	req    agent.Request
 	result agent.Result
 	err    error
+	onRun  func(agent.Request) (agent.Result, error)
 }
 
 func (f *fakeAdapter) Name() string { return "fake" }
 
 func (f *fakeAdapter) Run(_ context.Context, req agent.Request) (agent.Result, error) {
 	f.req = req
+	if f.onRun != nil {
+		return f.onRun(req)
+	}
 	return f.result, f.err
 }
 
@@ -2131,4 +2135,113 @@ func TestImplementPrintResumeStages(t *testing.T) {
 	out = h.mustRun("implement", "rate-limit-api", "--run", groupRun.ID, "--print")
 	assert.Contains(t, out, "resume "+groupRun.ID+": careful")
 	assert.Contains(t, out, "integration (api) round 2")
+}
+
+func TestImplementResumeMaxRoundsValidationAndPrint(t *testing.T) {
+	t.Parallel()
+	h := newHarness(t)
+	h.mustRun("init")
+	h.designedChange()
+	roles := orchestrate.Roles{
+		Worker:    orchestrate.Role{Harness: "claude", Tier: "mid"},
+		Reviewers: []orchestrate.Role{{Harness: "claude", Tier: "top"}},
+		MaxRounds: 1,
+	}
+	run := stoppedRun(t, h, roles)
+	run.Gate = &orchestrate.GateState{Stage: orchestrate.GateStageReview, Round: 1}
+	run.Final = &orchestrate.FinalLineup{
+		Worker:    roles.Worker,
+		Reviewers: roles.Reviewers,
+		MaxRounds: 1,
+	}
+	require.NoError(t, orchestrate.NewStore(h.dir).Save(run))
+
+	err := h.run("implement", "rate-limit-api", "--run", run.ID, "--max-rounds", "0")
+	require.Error(t, err)
+	assert.Contains(t, err.Error(), "--max-rounds must be at least 1")
+
+	out := h.mustRun("implement", "rate-limit-api", "--run", run.ID, "--max-rounds", "4", "--print")
+	assert.Contains(t, out, "final gate (review) round 1")
+	assert.Contains(t, out, "max rounds 4")
+}
+
+func TestImplementResumeFinalGateWithMaxRoundsNoPick(t *testing.T) {
+	t.Parallel()
+	h := newHarness(t)
+	h.mustRun("init")
+	h.designedChange()
+	require.NoError(t, fsx.WriteFile(
+		h.path("good-vibes.toml"),
+		[]byte("default_harness = \"claude\"\n\n"+
+			"[implement]\nstyle = \"orchestrated\"\nmax_rounds = 1\nreview_cadence = \"change\"\n\n"+
+			"[implement.final]\nreviewers = [\"claude:top\"]\n"),
+	))
+	h.git("init", "-q", "-b", "main")
+	h.git("add", "-A")
+	h.git("commit", "-q", "-m", "base")
+
+	// First run stops at the final gate because max_rounds = 1 and the
+	// reviewer asks for changes.
+	h.adapter = &fakeAdapter{
+		onRun: func(req agent.Request) (agent.Result, error) {
+			if req.Step.Kind == orchestrate.StepFinalReview {
+				require.NoError(t, fsx.WriteFile(
+					req.Step.Output,
+					[]byte("---\nverdict: changes\n---\n\n## Bad\n\n- needs another round\n"),
+				))
+				return agent.Result{}, nil
+			}
+			// Tick the task on the first worker turn and write a handoff if
+			// asked.
+			if req.Step.Output != "" {
+				require.NoError(t, fsx.WriteFile(req.Step.Output, []byte("done\n")))
+			}
+			require.NoError(t, fsx.WriteFile(
+				filepath.Join(req.Dir, "changes/rate-limit-api/design.md"),
+				[]byte(strings.ReplaceAll(implementDesign, "- [ ]", "- [x]")),
+			))
+			return agent.Result{}, nil
+		},
+	}
+	err := h.run("implement", "rate-limit-api", "--no-pick")
+	require.Error(t, err)
+	assert.Contains(t, err.Error(), "stopped")
+
+	stopped, err := orchestrate.NewStore(h.dir).Latest("rate-limit-api")
+	require.NoError(t, err)
+	require.NotNil(t, stopped.Gate)
+	assert.Contains(t, stopped.StopReason, "max rounds")
+
+	// Resume via CLI with --max-rounds 4 --no-pick; reject once more, then
+	// approve on round 2.
+	finalReviewCalls := 0
+	h.adapter = &fakeAdapter{
+		onRun: func(req agent.Request) (agent.Result, error) {
+			if req.Step.Kind == orchestrate.StepFinalReview {
+				finalReviewCalls++
+				if finalReviewCalls == 1 {
+					require.NoError(t, fsx.WriteFile(
+						req.Step.Output,
+						[]byte("---\nverdict: changes\n---\n\n## Bad\n\n- one more fix\n"),
+					))
+					return agent.Result{}, nil
+				}
+				require.NoError(t, fsx.WriteFile(
+					req.Step.Output,
+					[]byte("---\nverdict: approve\n---\n"),
+				))
+				return agent.Result{}, nil
+			}
+			return agent.Result{}, nil
+		},
+	}
+	h.mustRun("implement", "rate-limit-api", "--run", stopped.ID, "--max-rounds", "4", "--no-pick")
+
+	resumed, err := orchestrate.NewStore(h.dir).Load(stopped.ID)
+	require.NoError(t, err)
+	assert.Equal(t, orchestrate.Done, resumed.Status)
+	require.NotNil(t, resumed.Roles)
+	assert.Equal(t, 4, resumed.Roles.MaxRounds)
+	require.NotNil(t, resumed.Final)
+	assert.Equal(t, 4, resumed.Final.MaxRounds)
 }

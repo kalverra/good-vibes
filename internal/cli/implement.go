@@ -83,22 +83,8 @@ good-vibes implement rate-limit-api --resume --no-pick
 good-vibes implement rate-limit-api --style orchestrated --print`,
 		Args: cobra.ExactArgs(1),
 		RunE: func(cmd *cobra.Command, args []string) error {
-			flags.maxRoundsSet = cmd.Flags().Changed("max-rounds")
-			flags.teamsSet = cmd.Flags().Changed("teams")
-			if flags.teamsSet && flags.teams < 1 {
-				return errors.New("--teams must be at least 1")
-			}
-			if flags.runID != "" {
-				flags.resume = true
-			}
-			if flags.runID != "" && (flags.style != "" || flags.profile != "") {
-				return errors.New("--run continues a run; leave --style and --profile off")
-			}
-			if flags.resume && flags.impliesNewRun() {
-				return errors.New(
-					"--profile, --worker, --reviewer, --no-reviewers, and --max-rounds apply to a new run; " +
-						"change agents in the resume preview or at the phase prompt",
-				)
+			if err := validateImplementFlags(cmd, &flags); err != nil {
+				return err
 			}
 			loaded, dir, err := c.loadWith(flags.profile, flags.configFlags())
 			if err != nil {
@@ -277,13 +263,47 @@ func (f implementFlags) configFlags() map[string]string {
 // impliesOrchestrated reports whether a flag only makes sense for a run and
 // turns a plain default into an orchestrated one.
 func (f implementFlags) impliesOrchestrated() bool {
-	return f.impliesNewRun() || f.teamsSet
+	return f.impliesNewRun() || f.teamsSet || f.maxRoundsSet
 }
 
-// impliesNewRun reports whether a flag only applies to a new run. Unlike the
-// team count, a resume accepts these in its preview only.
+// impliesNewRun reports whether a flag only applies to a new run. Unlike
+// teams and max-rounds, a resume accepts these in its preview only.
 func (f implementFlags) impliesNewRun() bool {
-	return f.profile != "" || f.worker != "" || len(f.reviewers) > 0 || f.noReviewers || f.maxRoundsSet
+	return f.profile != "" || f.worker != "" || len(f.reviewers) > 0 || f.noReviewers
+}
+
+// resumeMaxRounds returns the --max-rounds override for a resume, or 0 when unset.
+func (f implementFlags) resumeMaxRounds() int {
+	if f.maxRoundsSet {
+		return f.maxRounds
+	}
+	return 0
+}
+
+// validateImplementFlags records which integer flags were explicitly passed,
+// normalizes --run into --resume, and rejects incompatible flag combinations.
+func validateImplementFlags(cmd *cobra.Command, f *implementFlags) error {
+	f.maxRoundsSet = cmd.Flags().Changed("max-rounds")
+	f.teamsSet = cmd.Flags().Changed("teams")
+	if f.teamsSet && f.teams < 1 {
+		return errors.New("--teams must be at least 1")
+	}
+	if f.maxRoundsSet && f.maxRounds < 1 {
+		return errors.New("--max-rounds must be at least 1")
+	}
+	if f.runID != "" {
+		f.resume = true
+	}
+	if f.runID != "" && (f.style != "" || f.profile != "") {
+		return errors.New("--run continues a run; leave --style and --profile off")
+	}
+	if f.resume && f.impliesNewRun() {
+		return errors.New(
+			"--profile, --worker, --reviewer, and --no-reviewers apply to a new run; " +
+				"change agents in the resume preview or at the phase prompt",
+		)
+	}
+	return nil
 }
 
 // needsOrchestrated reports whether a flag only makes sense for a run.
@@ -409,7 +429,7 @@ func (c *command) chooseResume(
 	mainStore *change.Store,
 	flags implementFlags,
 ) (*tui.Selection, error) {
-	run, plan, err := orchestrate.LoadResumePlan(dir, cfg, slug, flags.runID, flags.teams)
+	run, plan, err := orchestrate.LoadResumePlan(dir, cfg, slug, flags.runID, flags.teams, flags.resumeMaxRounds())
 	if err != nil {
 		return nil, err
 	}
@@ -1149,7 +1169,7 @@ func (c *command) printRunPlan(
 	flags implementFlags,
 ) error {
 	if flags.resume {
-		run, plan, err := orchestrate.LoadResumePlan(dir, cfg, slug, flags.runID, flags.teams)
+		run, plan, err := orchestrate.LoadResumePlan(dir, cfg, slug, flags.runID, flags.teams, flags.resumeMaxRounds())
 		if err != nil {
 			return err
 		}
@@ -1184,6 +1204,7 @@ func (c *command) printRunPlan(
 			viewEfforts(view))
 		writeFinalPlan(c.app.Stdout, plan.Final, plan.FinalVerify)
 		writeLandPlan(c.app.Stdout, landMode(cfg, run))
+		writef(c.app.Stdout, "max rounds %d\n", plan.Roles.MaxRounds)
 		writef(c.app.Stdout, "teams %d\n", plan.Teams)
 		return nil
 	}

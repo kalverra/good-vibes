@@ -497,7 +497,7 @@ func loadResumePlan(
 	runID string,
 ) *orchestrate.ResumePlan {
 	t.Helper()
-	_, plan, err := orchestrate.LoadResumePlan(dir, cfg, runSlug, runID, 0)
+	_, plan, err := orchestrate.LoadResumePlan(dir, cfg, runSlug, runID, 0, 0)
 	require.NoError(t, err)
 	return &plan
 }
@@ -5755,4 +5755,119 @@ func TestRunRecordsCoreTerminal(t *testing.T) {
 	loaded, err := orchestrate.NewStore(dir).Load(run.ID)
 	require.NoError(t, err)
 	assert.Equal(t, "t16", loaded.Terminal, "the run records the app terminal it reports from")
+}
+
+func TestRunFinalGateResumesWithMaxRoundsOverride(t *testing.T) {
+	t.Parallel()
+	dir, cfg := newRunProject(t)
+	cfg.Implement.MaxRounds = 1
+	cfg.Implement.ReviewCadence = config.CadenceChange
+	cfg.Implement.Final.Reviewers = []string{"claude:top"}
+
+	first := &fakeHarness{
+		onReviewer: func(_ *fakeHarness, path string) error {
+			return writeVerdict(path, "changes", "- needs another pass")
+		},
+	}
+	run, output, err := startRun(t, dir, cfg, first, false)
+	require.ErrorIs(t, err, orchestrate.ErrStopped, output)
+	assert.Contains(t, run.StopReason, "max rounds")
+	require.NotNil(t, run.Gate)
+	assert.Equal(t, orchestrate.GateStageFix, run.Gate.Stage)
+
+	// Resume with --max-rounds 4: reject once more on the resumed run, then
+	// approve on round 2 (which would fail under the old budget of 1).
+	_, plan, err := orchestrate.LoadResumePlan(dir, cfg, runSlug, run.ID, 0, 4)
+	require.NoError(t, err)
+	require.NotNil(t, plan.Final)
+	assert.Equal(t, 4, plan.Roles.MaxRounds)
+	assert.Equal(t, 4, plan.Final.MaxRounds)
+
+	reviewCalls := 0
+	resuming := &fakeHarness{
+		onReviewer: func(_ *fakeHarness, path string) error {
+			reviewCalls++
+			if reviewCalls == 1 {
+				return writeVerdict(path, "changes", "- still one issue")
+			}
+			return writeVerdict(path, "approve", "")
+		},
+	}
+	var out strings.Builder
+	resumed, err := orchestrate.Start(context.Background(), orchestrate.Options{
+		ProjectDir: dir,
+		Config:     cfg,
+		Slug:       runSlug,
+		Mode:       "careful",
+		Plan:       &plan,
+		Harness: func(string, harness.Options) (harness.Adapter, error) {
+			return resuming, nil
+		},
+		Now:    func() time.Time { return fixedNow },
+		Stdout: &out,
+		Stderr: &out,
+	})
+	require.NoError(t, err, out.String())
+	assert.Equal(t, orchestrate.Done, resumed.Status)
+	require.NotNil(t, resumed.Gate)
+	assert.Equal(t, orchestrate.GateStageApproved, resumed.Gate.Stage)
+
+	loaded, err := orchestrate.NewStore(dir).Load(run.ID)
+	require.NoError(t, err)
+	require.NotNil(t, loaded.Roles)
+	assert.Equal(t, 4, loaded.Roles.MaxRounds)
+	require.NotNil(t, loaded.Final)
+	assert.Equal(t, 4, loaded.Final.MaxRounds)
+}
+
+func TestRunTaskStopResumesWithMaxRoundsOverride(t *testing.T) {
+	t.Parallel()
+	dir, cfg := newRunProject(t)
+	cfg.Implement.MaxRounds = 1
+	cfg.Implement.ReviewCadence = config.CadenceTask
+
+	first := &fakeHarness{
+		onReviewer: func(_ *fakeHarness, path string) error {
+			return writeVerdict(path, "changes", "- task needs work")
+		},
+	}
+	run, output, err := startRun(t, dir, cfg, first, false)
+	require.ErrorIs(t, err, orchestrate.ErrStopped, output)
+	assert.Contains(t, run.StopReason, "max rounds")
+
+	_, plan, err := orchestrate.LoadResumePlan(dir, cfg, runSlug, run.ID, 0, 3)
+	require.NoError(t, err)
+	assert.Equal(t, 3, plan.Roles.MaxRounds)
+
+	reviewCalls := 0
+	resuming := &fakeHarness{
+		onReviewer: func(_ *fakeHarness, path string) error {
+			reviewCalls++
+			if reviewCalls == 1 {
+				return writeVerdict(path, "changes", "- one more fix")
+			}
+			return writeVerdict(path, "approve", "")
+		},
+	}
+	var out strings.Builder
+	resumed, err := orchestrate.Start(context.Background(), orchestrate.Options{
+		ProjectDir: dir,
+		Config:     cfg,
+		Slug:       runSlug,
+		Mode:       "careful",
+		Plan:       &plan,
+		Harness: func(string, harness.Options) (harness.Adapter, error) {
+			return resuming, nil
+		},
+		Now:    func() time.Time { return fixedNow },
+		Stdout: &out,
+		Stderr: &out,
+	})
+	require.NoError(t, err, out.String())
+	assert.Equal(t, orchestrate.Done, resumed.Status)
+
+	loaded, err := orchestrate.NewStore(dir).Load(run.ID)
+	require.NoError(t, err)
+	require.NotNil(t, loaded.Roles)
+	assert.Equal(t, 3, loaded.Roles.MaxRounds)
 }

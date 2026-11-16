@@ -312,3 +312,43 @@ func TestStoreResumable(t *testing.T) {
 	require.Error(t, err)
 	assert.Contains(t, err.Error(), "is done")
 }
+
+func TestPlanResumeAppliesMaxRoundsOverride(t *testing.T) {
+	t.Parallel()
+	run := resumeRunFixtures()
+	run.Final = &orchestrate.FinalLineup{
+		Worker:    orchestrate.Role{Harness: "claude", Model: "saved-final"},
+		Reviewers: []orchestrate.Role{{Harness: "opencode", Model: "saved-final-review"}},
+		MaxRounds: 2,
+	}
+	cfg := baseConfig(t)
+	cfg.Implement.MaxRounds = 5
+
+	kept, err := orchestrate.PlanResume(orchestrate.ResumeInput{Run: run, Config: cfg})
+	require.NoError(t, err)
+	assert.Equal(t, 3, kept.Roles.MaxRounds, "unset override keeps saved Roles.MaxRounds")
+	require.NotNil(t, kept.Final)
+	assert.Equal(t, 2, kept.Final.MaxRounds, "unset override keeps saved Final.MaxRounds")
+
+	overridden, err := orchestrate.PlanResume(orchestrate.ResumeInput{
+		Run:       run,
+		Config:    cfg,
+		MaxRounds: 4,
+	})
+	require.NoError(t, err)
+	assert.Equal(t, 4, overridden.Roles.MaxRounds)
+	require.NotNil(t, overridden.Final)
+	assert.Equal(t, 4, overridden.Final.MaxRounds)
+
+	// When Final is nil on the run, PlanFinal's result also gets MaxRounds.
+	run.Final = nil
+	plannedFinal, err := orchestrate.PlanResume(orchestrate.ResumeInput{
+		Run:       run,
+		Config:    cfg,
+		MaxRounds: 6,
+	})
+	require.NoError(t, err)
+	assert.Equal(t, 6, plannedFinal.Roles.MaxRounds)
+	require.NotNil(t, plannedFinal.Final)
+	assert.Equal(t, 6, plannedFinal.Final.MaxRounds)
+}

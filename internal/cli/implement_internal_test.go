@@ -107,6 +107,12 @@ func TestImplementFlagsImplyOrchestrated(t *testing.T) {
 	assert.Equal(t, config.StyleOrchestrated, teams.configFlags()["implement.style"])
 	assert.True(t, teams.impliesOrchestrated())
 	assert.False(t, teams.impliesNewRun(), "a resume accepts a new team count")
+
+	maxRounds := implementFlags{maxRounds: 4, maxRoundsSet: true}
+	assert.Equal(t, config.StyleOrchestrated, maxRounds.configFlags()["implement.style"])
+	assert.True(t, maxRounds.impliesOrchestrated())
+	assert.False(t, maxRounds.impliesNewRun(), "a resume accepts a new max-rounds")
+	assert.Equal(t, 4, maxRounds.resumeMaxRounds())
 }
 
 func TestRunProfilePrecedence(t *testing.T) {

@@ -77,7 +77,7 @@ func TestApplyRunRolesResumeEqualPickedKeepsSessions(t *testing.T) {
 	assert.Len(t, r.run.Sessions, 2)
 }
 
-func TestApplyRunRolesResumeSameAgentsKeepsSavedBudget(t *testing.T) {
+func TestApplyRunRolesResumeSameAgentsAdoptsPlanBudget(t *testing.T) {
 	t.Parallel()
 	saved := rolesForTest()
 	picked := rolesForTest()
@@ -86,8 +86,10 @@ func TestApplyRunRolesResumeSameAgentsKeepsSavedBudget(t *testing.T) {
 
 	require.NoError(t, r.applyRunRoles())
 
-	assert.Equal(t, 3, r.lane().maxRounds(), "the saved run keeps its own budget")
-	assert.Len(t, r.run.Sessions, 2)
+	assert.Equal(t, 5, r.lane().maxRounds(), "same-agent resume adopts the plan's round budget")
+	require.NotNil(t, r.run.Roles)
+	assert.Equal(t, 5, r.run.Roles.MaxRounds, "updated budget is persisted on run.Roles")
+	assert.Len(t, r.run.Sessions, 2, "an unchanged agent lineup keeps the pending conversations")
 }
 
 func TestApplyRunRolesResumeChangedLineupStartsFresh(t *testing.T) {

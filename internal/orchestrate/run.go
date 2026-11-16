@@ -642,8 +642,12 @@ func (r *runner) applyRunRoles() error {
 		planRoles := r.opts.Plan.Roles
 		saved := r.savedRoles()
 		if sameAgents(planRoles, saved) {
-			// An unchanged lineup keeps the saved budget and conversations.
-			if saved.MaxRounds < 1 {
+			// An unchanged lineup keeps the saved conversations and adopts any
+			// updated round budget from the plan.
+			if planRoles.MaxRounds > 0 && planRoles.MaxRounds != saved.MaxRounds {
+				saved.MaxRounds = planRoles.MaxRounds
+				r.run.Roles = &saved
+			} else if saved.MaxRounds < 1 {
 				saved.MaxRounds = planRoles.MaxRounds
 			}
 			// The roster owns each phase's cadence, so a resume uses it even

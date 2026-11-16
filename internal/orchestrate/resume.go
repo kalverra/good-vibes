@@ -21,7 +21,7 @@ type ResumePlan struct {
 }
 
 // ResumeInput is the saved run, the shell's config, the run's TODO, and the
-// person's team override.
+// person's team and round overrides.
 type ResumeInput struct {
 	Run    *Run
 	Config config.Config
@@ -29,6 +29,8 @@ type ResumeInput struct {
 	Todo *change.Todo
 	// Teams is the --teams value; zero when it was not set.
 	Teams int
+	// MaxRounds is the --max-rounds value; zero when it was not set.
+	MaxRounds int
 }
 
 // PlanResume works out what a resume runs. It is pure: no disk and no clock.
@@ -46,6 +48,9 @@ func PlanResume(in ResumeInput) (ResumePlan, error) {
 	roles, err := resumeRoles(cfg, in.Run)
 	if err != nil {
 		return ResumePlan{}, err
+	}
+	if in.MaxRounds > 0 {
+		roles.MaxRounds = in.MaxRounds
 	}
 	if err := roles.Validate(); err != nil {
 		return ResumePlan{}, fmt.Errorf("resume roles: %w", err)
@@ -74,6 +79,9 @@ func PlanResume(in ResumeInput) (ResumePlan, error) {
 		// No final verify and no final reviewers means the gate is off.
 		plan.Final = nil
 		return plan, nil
+	}
+	if in.MaxRounds > 0 {
+		final.MaxRounds = in.MaxRounds
 	}
 	plan.Final = final
 	return plan, nil
@@ -163,7 +171,7 @@ func LoadResumePlan(
 	projectDir string,
 	cfg config.Config,
 	slug, runID string,
-	teams int,
+	teams, maxRounds int,
 ) (*Run, ResumePlan, error) {
 	runs := NewStore(projectDir)
 	run, err := runs.Resumable(slug, runID)
@@ -171,7 +179,13 @@ func LoadResumePlan(
 		return nil, ResumePlan{}, err
 	}
 	todo := loadRunTodo(cfg, projectDir, run)
-	plan, err := PlanResume(ResumeInput{Run: run, Config: cfg, Todo: todo, Teams: teams})
+	plan, err := PlanResume(ResumeInput{
+		Run:       run,
+		Config:    cfg,
+		Todo:      todo,
+		Teams:     teams,
+		MaxRounds: maxRounds,
+	})
 	if err != nil {
 		return nil, ResumePlan{}, err
 	}
