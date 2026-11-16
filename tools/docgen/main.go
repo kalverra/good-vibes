@@ -1,0 +1,441 @@
+// Command docgen prints the reference tables in docs/reference from the CLI
+// tree and the config schema. It is a repo-only tool: each table it prints
+// replaces the body of a region marked in a doc and registered under
+// [docs.generated] in good-vibes.toml.
+//
+//	docgen commands --group setup
+//	docgen config-keys
+package main
+
+import (
+	"errors"
+	"flag"
+	"fmt"
+	"io"
+	"os"
+	"regexp"
+	"slices"
+	"strings"
+
+	"github.com/spf13/cobra"
+	"github.com/spf13/pflag"
+
+	"github.com/kalverra/good-vibes/internal/cli"
+	"github.com/kalverra/good-vibes/internal/config"
+)
+
+// defaultsPath is the config file whose comments and defaults the key table
+// documents. It is read from the project root, where a generator runs.
+const defaultsPath = "internal/config/defaults.toml"
+
+// extraBegin and extraEnd fence the key-table rows in defaults.toml that have
+// no uncommented key line of their own.
+const (
+	extraBegin = "# docgen:keys-begin"
+	extraEnd   = "# docgen:keys-end"
+)
+
+// tableGroup selects the commands for one doc table. The Changes table covers
+// two CLI groups, and Git hooks has no CLI group, so the doc names its tables
+// rather than exposing cobra group ids directly.
+type tableGroup struct {
+	groupIDs []string
+	names    []string
+	exclude  []string
+}
+
+// tomlExample matches a commented-out TOML key. A commented example interrupts
+// the prose block above the next key, so the example never becomes that key's
+// meaning.
+var tomlExample = regexp.MustCompile(`^[A-Za-z0-9_.-]+\s*=`)
+
+// tableGroups maps each doc table name to the CLI commands it lists.
+var tableGroups = map[string]tableGroup{
+	// hooks shares the setup CLI group but has its own table in the docs.
+	"setup":   {groupIDs: []string{"setup"}, exclude: []string{"hooks"}},
+	"changes": {groupIDs: []string{"flow", "runs"}},
+	"docs":    {groupIDs: []string{"docs"}},
+	"hooks":   {names: []string{"hooks"}},
+}
+
+// keyRow is one rendered row of the config key table.
+type keyRow struct {
+	Key     string
+	Default string
+	Meaning string
+}
+
+func main() {
+	if err := run(os.Args[1:], os.Stdout); err != nil {
+		fmt.Fprintln(os.Stderr, "docgen:", err)
+		os.Exit(1)
+	}
+}
+
+// run dispatches one generator. Stdout carries the region body and errors go
+// to the caller, so a failed run never writes a partial table.
+func run(args []string, stdout io.Writer) error {
+	if len(args) == 0 {
+		return errors.New("usage: docgen commands --group <name> | docgen config-keys")
+	}
+	switch args[0] {
+	case "commands":
+		return runCommands(args[1:], stdout)
+	case "config-keys":
+		return runConfigKeys(args[1:], stdout)
+	default:
+		return fmt.Errorf("unknown generator %q; want commands or config-keys", args[0])
+	}
+}
+
+// runCommands prints one command table.
+func runCommands(args []string, stdout io.Writer) error {
+	set := flag.NewFlagSet("commands", flag.ContinueOnError)
+	set.SetOutput(io.Discard)
+	group := set.String("group", "", "table to print")
+	if err := set.Parse(args); err != nil {
+		return err
+	}
+	if set.NArg() > 0 {
+		return fmt.Errorf("commands takes no arguments, got %q", strings.Join(set.Args(), " "))
+	}
+	if *group == "" {
+		return fmt.Errorf("--group is required; choose one of %s", strings.Join(groupNames(), ", "))
+	}
+	rows, err := commandRows(*group)
+	if err != nil {
+		return err
+	}
+	return writeTable(stdout, []string{"Command", "What it does"}, rows)
+}
+
+// runConfigKeys prints the config key table.
+func runConfigKeys(args []string, stdout io.Writer) error {
+	if len(args) > 0 {
+		return fmt.Errorf("config-keys takes no arguments, got %q", strings.Join(args, " "))
+	}
+	rows, err := configKeyRows()
+	if err != nil {
+		return err
+	}
+	lines := make([]string, 0, len(rows))
+	for _, info := range rows {
+		lines = append(lines, row("`"+info.Key+"`", defaultCell(info.Default), info.Meaning))
+	}
+	return writeTable(stdout, []string{"Key", "Default", "Meaning"}, lines)
+}
+
+// defaultCell renders one default. A value from the config file is a literal, so
+// it reads as code; a `per ...` row names a value that varies by table, so it
+// stays prose.
+func defaultCell(value string) string {
+	if value == "" || strings.HasPrefix(value, "per ") {
+		return value
+	}
+	return "`" + value + "`"
+}
+
+// groupNames lists the table names in a stable order for error messages.
+func groupNames() []string {
+	names := make([]string, 0, len(tableGroups))
+	for name := range tableGroups {
+		names = append(names, name)
+	}
+	slices.Sort(names)
+	return names
+}
+
+// commandRows returns the markdown rows for one doc table.
+func commandRows(group string) ([]string, error) {
+	selection, ok := tableGroups[group]
+	if !ok {
+		return nil, fmt.Errorf("unknown group %q; choose one of %s", group, strings.Join(groupNames(), ", "))
+	}
+	root := cli.New(cli.App{})
+	var rows []string
+	for _, top := range root.Commands() {
+		if !selected(top, selection) {
+			continue
+		}
+		rows = append(rows, leafRows(top, nil)...)
+	}
+	if len(rows) == 0 {
+		return nil, fmt.Errorf("group %q selected no commands", group)
+	}
+	return rows, nil
+}
+
+// selected reports whether a top-level command belongs to a table.
+func selected(cmd *cobra.Command, selection tableGroup) bool {
+	if slices.Contains(selection.exclude, cmd.Name()) {
+		return false
+	}
+	return slices.Contains(selection.groupIDs, cmd.GroupID) || slices.Contains(selection.names, cmd.Name())
+}
+
+// leafRows walks a command tree and renders one row per runnable leaf. A parent
+// command such as docs only groups its children, so it gets no row of its own.
+func leafRows(cmd *cobra.Command, parents []string) []string {
+	if cmd.Hidden || cmd.Name() == "help" || cmd.Name() == "completion" {
+		return nil
+	}
+	path := make([]string, 0, len(parents)+1)
+	path = append(path, parents...)
+	path = append(path, cmd.Name())
+	children := cmd.Commands()
+	if len(children) > 0 {
+		var rows []string
+		for _, child := range children {
+			rows = append(rows, leafRows(child, path)...)
+		}
+		return rows
+	}
+	return []string{commandRow(path, cmd)}
+}
+
+// commandRow renders one command: its use, its flags, and its short help.
+func commandRow(path []string, cmd *cobra.Command) string {
+	name := "good-vibes " + cmd.Use
+	if len(path) > 1 {
+		name = "good-vibes " + strings.Join(path[:len(path)-1], " ") + " " + cmd.Use
+	}
+	name = strings.TrimSpace(name + " " + flagSummary(cmd))
+	return row("`"+name+"`", cmd.Short)
+}
+
+// flagSummary lists a command's local flags in name order. A flag already
+// spelled out in the Use string is skipped, so ticket's usage line does not
+// repeat its own flags. Global flags such as --dir are documented once in the
+// page's intro and never repeated per row.
+func flagSummary(cmd *cobra.Command) string {
+	var parts []string
+	cmd.LocalFlags().VisitAll(func(flag *pflag.Flag) {
+		if flag.Hidden || flag.Name == "help" || strings.Contains(cmd.Use, "--"+flag.Name) {
+			return
+		}
+		parts = append(parts, flagLabel(flag))
+	})
+	return strings.Join(parts, " ")
+}
+
+// flagLabel renders one optional flag. Only the shape is generated; the prose
+// names the values that matter, such as a flag's choices.
+func flagLabel(flag *pflag.Flag) string {
+	value := ""
+	switch flag.Value.Type() {
+	case "bool":
+	case "int":
+		value = " <n>"
+	case "duration":
+		value = " <duration>"
+	default:
+		value = " <name>"
+	}
+	return "[--" + flag.Name + value + "]"
+}
+
+// configKeyRows reads the config schema and the embedded defaults and returns
+// the key table. Every schema key must get exactly one row; a key with no
+// default line is documented by the fenced block at the end of defaults.toml.
+func configKeyRows() ([]keyRow, error) {
+	src, err := os.ReadFile(defaultsPath)
+	if err != nil {
+		return nil, fmt.Errorf("read %s: %w", defaultsPath, err)
+	}
+	keys, err := config.Keys()
+	if err != nil {
+		return nil, err
+	}
+	return buildKeyRows(string(src), keys)
+}
+
+// buildKeyRows assembles the table in schema order. Concrete keys take their
+// default and meaning from the config file; a key with no uncommented line is
+// covered by one extra row, which may cover a whole wildcard prefix.
+func buildKeyRows(src string, keys []string) ([]keyRow, error) {
+	scraped := scrapeDefaults(src)
+	extras, err := extraRows(src)
+	if err != nil {
+		return nil, err
+	}
+	assignments := assignExtras(extras, keys)
+	emitted := make([]bool, len(extras))
+	rows := make([]keyRow, 0, len(keys))
+	for _, key := range keys {
+		if info, ok := scraped[key]; ok {
+			rows = append(rows, info)
+			continue
+		}
+		index, ok := assignments[key]
+		if !ok {
+			return nil, fmt.Errorf(
+				"%s: no default line or docgen block row; add a comment and key here or a row to the block",
+				key,
+			)
+		}
+		if !emitted[index] {
+			rows = append(rows, extras[index])
+			emitted[index] = true
+		}
+	}
+	for i, extra := range extras {
+		if !emitted[i] {
+			return nil, fmt.Errorf(
+				"%s: docgen block row covers no config key; remove it or fix its spelling",
+				extra.Key,
+			)
+		}
+	}
+	return rows, nil
+}
+
+// assignExtras maps each schema key to the extra row that covers it. The first
+// row in block order wins, so a duplicate is reported as an unused row.
+func assignExtras(extras []keyRow, keys []string) map[string]int {
+	assignments := make(map[string]int, len(keys))
+	for _, key := range keys {
+		for i, extra := range extras {
+			if covers(extra.Key, key) {
+				assignments[key] = i
+				break
+			}
+		}
+	}
+	return assignments
+}
+
+// covers reports whether a display key covers a schema key. A trailing ".*"
+// covers every key below that prefix; every other key is an exact pattern
+// match with `*` standing in for a wildcard placeholder.
+func covers(display, key string) bool {
+	if prefix, ok := strings.CutSuffix(display, ".*"); ok {
+		return strings.HasPrefix(key, keyPattern(prefix)+".")
+	}
+	return keyPattern(display) == key
+}
+
+// keyPattern turns the placeholders a table shows into the schema's `*`
+// wildcard. Placeholders are lowercase words between angle brackets.
+func keyPattern(display string) string {
+	segments := strings.Split(display, ".")
+	for i, segment := range segments {
+		if len(segment) > 2 && strings.HasPrefix(segment, "<") && strings.HasSuffix(segment, ">") {
+			segments[i] = "*"
+		}
+	}
+	return strings.Join(segments, ".")
+}
+
+// scrapeDefaults reads the uncommented keys and the comment block directly
+// above each one. A blank line ends a block, so a section heading does not
+// become the meaning of every key below it.
+func scrapeDefaults(src string) map[string]keyRow {
+	rows := make(map[string]keyRow)
+	var table string
+	var comment []string
+	for raw := range strings.SplitSeq(src, "\n") {
+		line := strings.TrimSpace(raw)
+		switch {
+		case line == "":
+			comment = nil
+		case strings.HasPrefix(line, "#"):
+			text := strings.TrimSpace(strings.TrimPrefix(line, "#"))
+			switch {
+			case text == "":
+				comment = nil
+			case strings.HasPrefix(text, "[") || tomlExample.MatchString(text):
+				// A commented-out table or key is an example, not prose
+				// about the next setting.
+				comment = nil
+			default:
+				comment = append(comment, text)
+			}
+		case strings.HasPrefix(line, "["):
+			table = strings.Trim(line, "[]")
+			comment = nil
+		default:
+			name, value, ok := strings.Cut(line, "=")
+			if !ok {
+				comment = nil
+				continue
+			}
+			key := strings.TrimSpace(name)
+			if table != "" {
+				key = table + "." + key
+			}
+			rows[key] = keyRow{
+				Key:     key,
+				Default: displayDefault(strings.TrimSpace(value)),
+				Meaning: strings.Join(comment, " "),
+			}
+			comment = nil
+		}
+	}
+	return rows
+}
+
+// displayDefault strips the quotes around a TOML string and keeps every other
+// value as written, including arrays and numbers. An empty string reads `""` so
+// a blank cell never looks like a missing default.
+func displayDefault(value string) string {
+	if len(value) >= 2 && value[0] == '"' && value[len(value)-1] == '"' {
+		value = value[1 : len(value)-1]
+	}
+	if value == "" {
+		return `""`
+	}
+	return value
+}
+
+// extraRows reads the docgen block at the end of defaults.toml. Each line is
+// `key | default | meaning`; the block describes keys whose line is commented
+// out, such as a map key or a table that ships empty.
+func extraRows(src string) ([]keyRow, error) {
+	start := strings.Index(src, extraBegin)
+	end := strings.Index(src, extraEnd)
+	switch {
+	case start < 0 && end < 0:
+		return nil, nil
+	case start < 0 || end < start:
+		return nil, fmt.Errorf("%s: docgen block is missing its %s marker", defaultsPath, extraBegin)
+	}
+	body := src[start+len(extraBegin) : end]
+	var rows []keyRow
+	for number, raw := range strings.Split(body, "\n") {
+		line := strings.TrimSpace(raw)
+		if line == "" {
+			continue
+		}
+		line = strings.TrimSpace(strings.TrimPrefix(line, "#"))
+		parts := strings.SplitN(line, "|", 3)
+		if len(parts) != 3 {
+			return nil, fmt.Errorf("%s: docgen row %d is not `key | default | meaning`", defaultsPath, number+1)
+		}
+		rows = append(rows, keyRow{
+			Key:     strings.TrimSpace(parts[0]),
+			Default: strings.TrimSpace(parts[1]),
+			Meaning: strings.TrimSpace(parts[2]),
+		})
+	}
+	return rows, nil
+}
+
+// writeTable prints a markdown table with each cell trimmed and pipes escaped.
+func writeTable(stdout io.Writer, header, rows []string) error {
+	var b strings.Builder
+	b.WriteString("| " + strings.Join(header, " | ") + " |\n")
+	b.WriteString("|" + strings.Repeat("---|", len(header)) + "\n")
+	for _, line := range rows {
+		b.WriteString(line + "\n")
+	}
+	_, err := io.WriteString(stdout, b.String())
+	return err
+}
+
+// row renders one markdown table row.
+func row(cells ...string) string {
+	for i, cell := range cells {
+		cells[i] = strings.Join(strings.Fields(strings.ReplaceAll(cell, "|", `\|`)), " ")
+	}
+	return "| " + strings.Join(cells, " | ") + " |"
+}

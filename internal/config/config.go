@@ -923,6 +923,14 @@ func allowed(patterns []string, key string) bool {
 	return false
 }
 
+// Keys returns the accepted config keys in schema order. A "*" segment matches
+// one arbitrary map key, such as a ticket system name. It exposes the same
+// allow-list that merge validates against, so a doc generator can list the
+// settings without repeating the schema.
+func Keys() ([]string, error) {
+	return allowedKeys()
+}
+
 // allowedKeys derives the accepted dotted keys from the Config struct tags, so
 // the schema and the struct cannot drift apart.
 func allowedKeys() ([]string, error) {

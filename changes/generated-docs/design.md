@@ -105,8 +105,9 @@ Generated text runs in the user's own repo with the user's own config, the same 
 
 `tools/docgen/main.go` is a repo-only program, not part of the release build:
 
-- `docgen commands --group <id>` walks `cli.New(cli.App{})`, keeps commands in that cobra group, skips hidden ones, and
-  prints `| \`good-vibes <use> <flag summary>\` | <Short> |` rows under the table header.
+- `docgen commands --group <id>` walks `cli.New(cli.App{})`, keeps commands in that doc table's CLI group (or groups:
+  the Changes table covers Change flow and Orchestrated runs, and the Git hooks table selects `hooks` by name), skips
+  hidden ones, and prints `| \`good-vibes <use> <flag summary>\` | <Short> |` rows under the table header.
 - `docgen config-keys` prints the `## Keys` table: key, default, and meaning from the comment above each key in
   `defaults.toml`. Keys with no default line (wildcards like `tickets.<system>.fetch`) come from an exported
   `config.Keys()` that wraps `allowedKeys()`, with their meaning from a small comment block in `defaults.toml`.
@@ -115,8 +116,8 @@ Generated rows are terser than some hand-written ones today. Detail that does no
 table, which stays hand-written. The phase compares old and new tables and keeps any lost fact in prose.
 
 `good-vibes.toml` registers the regions and adds a `docs-generated` check to `[implement.final.verify]` that runs
-`good-vibes docs generate --check`. The per-turn `docs` check runs only `docs lint`, which stays fast and never runs
-generators.
+`go run ./cmd/good-vibes docs generate --check`, so the gate checks the worktree's source instead of a binary installed
+earlier. The per-turn `docs` check runs only `docs lint`, which stays fast and never runs generators.
 
 ### Rejected
 
@@ -160,7 +161,7 @@ that must reproduce today's reference tables without losing facts)
 
 ### Phase 2: Generate this repo's reference tables
 
-- [ ] Add `tools/docgen` with `commands --group` and `config-keys`, export `config.Keys()`, mark the command tables in
+- [x] Add `tools/docgen` with `commands --group` and `config-keys`, export `config.Keys()`, mark the command tables in
   `docs/reference/commands.md` and the key table in `docs/reference/config.md` as regions, register them in
   `good-vibes.toml` with a `docs-generated` final verify check, run `good-vibes docs generate`, and move any detail
   the tables lose into prose

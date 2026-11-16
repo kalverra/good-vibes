@@ -1742,6 +1742,15 @@ func TestSetUserKey(t *testing.T) {
 	}
 }
 
+func TestKeysListsSchema(t *testing.T) {
+	t.Parallel()
+	keys, err := config.Keys()
+	require.NoError(t, err)
+	assert.Contains(t, keys, "implement.style")
+	assert.Contains(t, keys, "tickets.*.fetch")
+	assert.Contains(t, keys, "docs.generated.*.run")
+}
+
 func TestSetUserKeyRejectsBareKey(t *testing.T) {
 	t.Parallel()
 	path := filepath.Join(t.TempDir(), "config.toml")

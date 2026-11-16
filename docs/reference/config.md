@@ -34,57 +34,23 @@ already uses the XDG path, and Windows uses `%AppData%\good-vibes\config.toml`.
 
 ## Keys
 
+<!-- good-vibes:generated config-keys -->
 | Key | Default | Meaning |
 |---|---|---|
-| `min_version` | `""` | Old binaries refuse to run |
-| `default_harness` | `claude` | Harness started by `implement` |
-| `change.dir` | `changes` | Active change folder |
-| `change.branch_prefix` | `""` | Branch prefix for orchestrated runs; empty names the branch after the slug |
-| `implement.style` | `session` | `session` opens one interactive harness; `orchestrated` starts the worker and reviewer loop |
-| `implement.profile` | `""` | Profile from `implement.profiles`; empty uses the plain run settings |
-| `implement.effort.<level>` | `{}` | Profile for a rating: the key is `easy`, `medium`, or `hard`, and the value names a profile. An unmapped level falls through to `implement.profile` |
-| `implement.worker` | `mid` | Worker role |
-| `implement.reviewers` | `["top"]` | Reviewer roles; an empty list means verify only |
-| `implement.max_rounds` | `2` | Reviewer rejections at one task or phase review before the run stops |
-| `implement.permissions` | `edit` | `edit` or `yolo` for the worker and reviewers |
-| `implement.reviewer_session` | `task` | `task` keeps a reviewer session for one task; `phase` keeps it for a whole phase |
-| `implement.review_cadence` | `change` | Default cadence per phase: `change` reviews once after the last phase; `phase` reviews once per phase; `task` reviews after every task |
-| `implement.teams` | `1` | Phases in a parallel group that may run at once; `1` runs them in order. `--teams` overrides it for one run. A resume defaults to the saved count, lets the person change it, and always saves it |
-| `implement.commit` | `checkpoint` | How a run records approved tasks: `checkpoint`, `unsigned`, `sign`, or `none` |
-| `implement.runner` | `auto` | `auto` picks `herdr` inside the desktop app when `herdr.app = "on"`, else `headless`; `headless` spawns a child process per turn; `herdr` runs each agent in Herdr |
-| `implement.ui` | `auto` | Run display: `auto`, `dashboard`, or `plain`; a Herdr-hosted desktop run draws a status-only dashboard |
-| `implement.herdr_split` | `right` | Direction for new agent panes in the multiplexer: `right` or `down`; unused by the desktop app |
-| `implement.call_timeout` | `30m` | Limit for one harness turn |
-| `implement.max_run_duration` | `0s` | Limit for a whole run; `0s` means none |
-| `implement.verify` | table | The gate the binary runs after each worker turn: `checks`, `max_fails`, and `parallel` |
-| `implement.verify.max_fails` | `5` | Gate failures in a row before the run stops; a third identical failure stops earlier |
-| `implement.verify.parallel` | `true` | Run independent reading checks at the same time |
-| `implement.verify.env` | `{}` | Extra environment variables for every check command, applied after the run's env profile |
-| `implement.verify.checks` | `[]` | Named checks, each with `name`, `run`, and optional `quick`, `paths`, and `fix` |
-| `implement.final.verify` | table | The gate that runs once on the whole change after the last handoff, with the same shape as `implement.verify` |
-| `implement.final.verify.env` | `{}` | Extra environment variables for the final gate only; a pin replaces an inherited value |
-| `implement.final.worker` | `""` | Final gate fix worker role; empty inherits the last phase's worker |
-| `implement.final.reviewers` | `[]` | Whole-change final reviewer roles; empty falls back to the last `change` phase's reviewers when any phase uses `change`. Each inherits the final worker's harness |
-| `implement.final.max_rounds` | `0` | Reviewer rejections in the final gate; `0` inherits `implement.max_rounds` |
-| `implement.final.land` | `ask` | What an approved run does when it ends: `ask`, `merge`, `checkout`, or `none` |
-| `implement.ignore_harnesses` | `[]` | Harnesses hidden from the picker and `models` |
-| `implement.review_context` | `[]` | Files whose contents the first turn of each reviewer conversation includes |
-| `implement.prompts.reviewer` | `""` | Replacement task-review prompt template |
-| `implement.prompts.handoff_reviewer` | `""` | Replacement handoff-review prompt template |
-| `implement.prompts.final_reviewer` | `""` | Replacement whole-change final review prompt template; receives `.DocsMap` and `.TouchedDocs` |
-| `implement.prompts.final_worker` | `""` | Replacement final gate fix prompt template |
-| `implement.profiles.<name>.*` | | Named run settings: `worker`, `reviewers`, `max_rounds`, `reviewer_session`, `review_cadence`, `teams`, `review_context`, `prompts.*`, and `final.*` |
-| `herdr.app` | `ask` | Native Herdr app setup: `ask` offers it once inside the app, `on` keeps it installed and current, `off` never asks |
-| `flow.require_accept` | `false` | Require `accepted_by` and `accepted_at` before design; `accepted_in` is optional |
-| `quality.api_key` | `""` | Artificial Analysis API key for quality and speed data; empty turns the source off |
-| `tickets.<system>.fetch` | `[]` | Argv command that prints one ticket; `{key}` is replaced with the ticket key |
-| `tickets.<system>.url` | `""` | Optional ticket page template shown by `status`; must be http or https and contain `{key}` |
-| `tickets.<system>.timeout` | `20s` | Limit for one fetch |
-| `tickets.<system>.max_bytes` | `20000` | Cap on the text kept from one fetch; the cut is marked |
-| `docs.root` | `docs` | Living docs folder |
-| `docs.nav` | `""` | Optional generated nav file |
-| `docs.lint.existing` | `warn` | Lint level for untouched docs |
-| `docs.lint.changed` | `error` | Lint level for docs this change touched |
+| `min_version` | `""` | Old binaries refuse to run when the project requires a newer version. |
+| `default_harness` | `claude` | Harness started by `good-vibes implement` when no --harness flag is given. |
+| `change.dir` | `changes` | Folder that holds active changes, relative to the project root. |
+| `change.branch_prefix` | `""` | Branch prefix used for orchestrated runs. Empty means the branch is named after the change slug, for example "rate-limit-api". |
+| `flow.require_accept` | `false` | Require accepted_by and accepted_at before design or implement. accepted_in is optional; when set, it must be a URL. |
+| `quality.api_key` | `""` | Artificial Analysis API key for model quality and speed data. Empty turns the source off. Prefer the user config or GOOD_VIBES_QUALITY__API_KEY over a committed project file. `config show` redacts this value. |
+| `herdr.app` | `ask` | Whether good-vibes offers and keeps the native Herdr app setup. ask offers it once; on keeps it installed and current; off never asks. |
+| `docs.root` | `docs` | Root folder for living documentation, relative to the project root. |
+| `docs.nav` | `""` | Optional generated site nav file, relative to the project root. Empty means `docs index` writes llms.txt only. |
+| `docs.lint.existing` | `warn` | off, warn, or error. Existing docs get a lighter check than changed ones. |
+| `docs.lint.changed` | `error` | Lint level for docs this change touched. |
+| `docs.types.<name>.dir` | per type | Folder that holds docs of one type |
+| `docs.types.<name>.required_sections` | `[]` | Level-two sections lint requires for the type |
+| `docs.types.<name>.template` | per type | Embedded starter file `docs template` prints |
 | `docs.high_level.<name>.path` | per doc | Project-relative file for one high-level doc; empty turns the doc off |
 | `docs.high_level.<name>.template` | per doc | Embedded starter file `init` writes when the path is missing |
 | `docs.high_level.<name>.required_sections` | per doc | Level-two sections lint requires |
@@ -93,10 +59,53 @@ already uses the XDG path, and Windows uses `%AppData%\good-vibes\config.toml`.
 | `docs.high_level.<name>.guard` | per doc | `file`, `entries`, or `off`; see [high-level docs](#high-level-docs) |
 | `docs.generated.<name>.run` | `[]` | Argv, run from the project root, whose stdout replaces the marked region body |
 | `docs.generated.<name>.timeout` | `60s` | Limit for one generator run |
+| `tickets.<system>.fetch` | `[]` | Argv command that prints one ticket; `{key}` is replaced with the ticket key |
+| `tickets.<system>.url` | `""` | Optional ticket page template shown by `status`; must be http or https and contain `{key}` |
+| `tickets.<system>.timeout` | `20s` | Limit for one fetch |
+| `tickets.<system>.max_bytes` | `20000` | Cap on the text kept from one fetch; the cut is marked |
+| `harness.<name>.command` | `[]` | Argv template for the generic harness; `{prompt}` is required |
 | `harness.<name>.tiers.<tier>` | `""` | Model for an abstract tier, per harness |
-| `harness.<name>.ignore` | `[]` | Model ids hidden from the picker and `models` |
 | `harness.<name>.readonly_agent` | `""` | OpenCode agent a read-only reviewer uses |
-| `harness.generic.command` | `[]` | Argv template for the generic harness |
+| `harness.<name>.ignore` | `[]` | Model ids hidden from the picker and `models` |
+| `implement.style` | `session` | session starts one interactive harness. orchestrated starts the worker and reviewer loop in a worktree. |
+| `implement.profile` | `""` | Profile names a saved set of run settings from [implement.profiles]. Empty uses the plain defaults below. |
+| `implement.worker` | `mid` | Worker role: harness, harness:tier, harness@model, or a bare tier on default_harness. |
+| `implement.reviewers` | `["top"]` | Reviewer roles. A bare tier uses the worker's harness. An empty list means verify only, with no review. |
+| `implement.max_rounds` | `2` | Attempts at one task or phase before the run stops. |
+| `implement.permissions` | `edit` | edit or yolo. yolo skips the harness's permission checks; opt in deliberately. |
+| `implement.reviewer_session` | `task` | task keeps reviewer sessions for one task; phase keeps them for a whole phase. |
+| `implement.review_cadence` | `change` | change reviews once after the last phase against the whole change diff; phase reviews at each phase boundary; task reviews after every task. |
+| `implement.teams` | `1` | How many phases of a parallel group run at once. One runs them in order in the run worktree. |
+| `implement.commit` | `checkpoint` | How a run records approved tasks: checkpoint (hidden refs only), unsigned (also a real unsigned commit), sign (also a signed commit), or none. |
+| `implement.runner` | `auto` | auto uses herdr inside the desktop app when herdr.app = "on", else headless. headless spawns a child process per turn. herdr runs each agent in a pane and needs good-vibes to run inside Herdr. |
+| `implement.ui` | `auto` | auto shows the live agent dashboard on a terminal and plain output elsewhere. dashboard forces the live view; plain streams lines and harness output. |
+| `implement.herdr_split` | `right` | Direction for new agent panes when runner = "herdr": right or down. |
+| `implement.call_timeout` | `30m` | One harness turn. A timeout stops the run and keeps it resumable. |
+| `implement.max_run_duration` | `0s` | A whole run. "0s" means no limit. |
+| `implement.verify.checks` | `[]` | Named checks, each with `name`, `run`, and optional `quick`, `paths`, and `fix` |
+| `implement.verify.max_fails` | `5` | Gate failures in a row before the run stops; a third identical failure stops earlier. |
+| `implement.verify.parallel` | `true` | Run independent reading checks at the same time. |
+| `implement.verify.env.<name>` | `{}` | Extra environment variables for every check command, applied after the run's env profile |
+| `implement.final.verify.checks` | `[]` | Checks for the final gate; the same shape as `implement.verify.checks` |
+| `implement.final.verify.max_fails` | `0` | Gate failures in a row before the run stops. Zero inherits implement.verify.max_fails. |
+| `implement.final.verify.parallel` | `true` | Run independent reading checks at the same time. |
+| `implement.final.verify.env.<name>` | `{}` | Extra environment variables for the final gate only; a pin replaces an inherited value |
+| `implement.final.worker` | `""` | Final worker role: harness, harness:tier, harness@model, or a bare tier on default_harness. Empty inherits the last phase's worker. |
+| `implement.final.reviewers` | `[]` | Final reviewer roles. A bare tier uses the final worker's harness. Empty falls back to the run's reviewers when any phase uses change cadence. |
+| `implement.final.max_rounds` | `0` | Fix rounds in the final gate before the run stops. Zero inherits implement.max_rounds. |
+| `implement.final.land` | `ask` | What happens when an approved run ends: ask on a terminal, merge, check out the branch, or none to leave the commit command for later. |
+| `implement.ignore_harnesses` | `[]` | Harnesses hidden from the picker and `models` |
+| `implement.review_context` | `[]` | Files whose contents the first turn of each reviewer conversation includes |
+| `implement.prompts.reviewer` | `""` | Replacement task-review prompt template |
+| `implement.prompts.handoff_reviewer` | `""` | Replacement handoff-review prompt template |
+| `implement.prompts.final_worker` | `""` | Replacement final gate fix prompt template |
+| `implement.prompts.final_reviewer` | `""` | Replacement whole-change final review prompt template; receives `.DocsMap` and `.TouchedDocs` |
+| `implement.profiles.<name>.*` |  | Named run settings: `worker`, `reviewers`, `max_rounds`, `reviewer_session`, `review_cadence`, `teams`, `review_context`, `prompts.*`, and `final.*` |
+| `implement.effort.<level>` | `{}` | Profile for a rating: the key is `easy`, `medium`, or `hard`, and the value names a profile. An unmapped level falls through to `implement.profile` |
+<!-- good-vibes:end config-keys -->
+
+`implement.verify` and `implement.final.verify` are tables; their keys are listed here, and [Verify gate](#verify-gate)
+and [Final gate](#final-gate) explain the checks, budgets, and environment.
 
 Folders must be relative and stay inside the project. Unknown keys, wrong types, bad lint levels, and escaping paths
 fail before any command runs.

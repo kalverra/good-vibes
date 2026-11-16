@@ -110,7 +110,10 @@ max_run_duration = "0s"
 # paths = ["**/*.go", "go.mod", "go.sum", "**/testdata/**"]
 
 [implement.verify]
+# Gate failures in a row before the run stops; a third identical failure stops
+# earlier.
 max_fails = 5
+# Run independent reading checks at the same time.
 parallel = true
 # Harnesses never to show in the picker, for example ["agy"]. Discovery still
 # probes them; the ignore list only hides choices.
@@ -179,8 +182,8 @@ parallel = true
 # Final worker role: harness, harness:tier, harness@model, or a bare tier on
 # default_harness. Empty inherits the last phase's worker.
 worker = ""
-# Final reviewer roles. A bare tier uses the final worker's harness. Empty means
-# no final review.
+# Final reviewer roles. A bare tier uses the final worker's harness. Empty falls
+# back to the run's reviewers when any phase uses change cadence.
 reviewers = []
 # Fix rounds in the final gate before the run stops. Zero inherits
 # implement.max_rounds.
@@ -190,7 +193,10 @@ max_rounds = 0
 land = "ask"
 
 [implement.final.verify]
+# Gate failures in a row before the run stops. Zero inherits
+# implement.verify.max_fails.
 max_fails = 0
+# Run independent reading checks at the same time.
 parallel = true
 
 # Per-harness settings. Tier names are abstract; map them to models here.
@@ -220,6 +226,7 @@ nav = ""
 [docs.lint]
 # off, warn, or error. Existing docs get a lighter check than changed ones.
 existing = "warn"
+# Lint level for docs this change touched.
 changed = "error"
 
 # Generated doc regions. Each table names one region; a doc wraps the body in
@@ -277,3 +284,43 @@ template = "reference.md"
 dir = "decisions"
 required_sections = ["Context", "Goals and non-goals", "Decision"]
 template = "decision.md"
+
+# Key-table rows that have no uncommented default line above. tools/docgen
+# renders this block into docs/reference/config.md, so keep it in sync with the
+# schema: the final `docs-generated` check fails when a key in config.Keys() has
+# no row. Each line is `key | default | meaning`. A `<name>`, `<system>`,
+# `<tier>`, or `<level>` segment stands for one wildcard map key, and a trailing
+# `.*` covers every key below that prefix.
+# docgen:keys-begin
+# docs.types.<name>.dir | per type | Folder that holds docs of one type
+# docs.types.<name>.required_sections | [] | Level-two sections lint requires for the type
+# docs.types.<name>.template | per type | Embedded starter file `docs template` prints
+# docs.high_level.<name>.path | per doc | Project-relative file for one high-level doc; empty turns the doc off
+# docs.high_level.<name>.template | per doc | Embedded starter file `init` writes when the path is missing
+# docs.high_level.<name>.required_sections | per doc | Level-two sections lint requires
+# docs.high_level.<name>.diagram_sections | per doc | Sections that must each hold at least one Mermaid fence
+# docs.high_level.<name>.max_prose_lines | per doc | Non-blank lines a section may hold outside code fences; `0` means no cap
+# docs.high_level.<name>.guard | per doc | `file`, `entries`, or `off`; see [high-level docs](#high-level-docs)
+# docs.generated.<name>.run | [] | Argv, run from the project root, whose stdout replaces the marked region body
+# docs.generated.<name>.timeout | 60s | Limit for one generator run
+# tickets.<system>.fetch | [] | Argv command that prints one ticket; `{key}` is replaced with the ticket key
+# tickets.<system>.url | "" | Optional ticket page template shown by `status`; must be http or https and contain `{key}`
+# tickets.<system>.timeout | 20s | Limit for one fetch
+# tickets.<system>.max_bytes | 20000 | Cap on the text kept from one fetch; the cut is marked
+# harness.<name>.command | [] | Argv template for the generic harness; `{prompt}` is required
+# harness.<name>.tiers.<tier> | "" | Model for an abstract tier, per harness
+# harness.<name>.readonly_agent | "" | OpenCode agent a read-only reviewer uses
+# harness.<name>.ignore | [] | Model ids hidden from the picker and `models`
+# implement.verify.checks | [] | Named checks, each with `name`, `run`, and optional `quick`, `paths`, and `fix`
+# implement.verify.env.<name> | {} | Extra environment variables for every check command, applied after the run's env profile
+# implement.final.verify.checks | [] | Checks for the final gate; the same shape as `implement.verify.checks`
+# implement.final.verify.env.<name> | {} | Extra environment variables for the final gate only; a pin replaces an inherited value
+# implement.ignore_harnesses | [] | Harnesses hidden from the picker and `models`
+# implement.review_context | [] | Files whose contents the first turn of each reviewer conversation includes
+# implement.prompts.reviewer | "" | Replacement task-review prompt template
+# implement.prompts.handoff_reviewer | "" | Replacement handoff-review prompt template
+# implement.prompts.final_reviewer | "" | Replacement whole-change final review prompt template; receives `.DocsMap` and `.TouchedDocs`
+# implement.prompts.final_worker | "" | Replacement final gate fix prompt template
+# implement.profiles.<name>.* | | Named run settings: `worker`, `reviewers`, `max_rounds`, `reviewer_session`, `review_cadence`, `teams`, `review_context`, `prompts.*`, and `final.*`
+# implement.effort.<level> | {} | Profile for a rating: the key is `easy`, `medium`, or `hard`, and the value names a profile. An unmapped level falls through to `implement.profile`
+# docgen:keys-end

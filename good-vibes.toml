@@ -56,5 +56,40 @@ name = "race"
 run = "go test -race ./..."
 paths = ["**/*.go", "go.mod", "go.sum"]
 
+# The reference tables are generated from the CLI tree and the config schema.
+# `go run` checks the source in this worktree, not a binary installed earlier.
+[[implement.final.verify.checks]]
+name = "docs-generated"
+run = "go run ./cmd/good-vibes docs generate --check"
+paths = [
+  "docs/**/*.md",
+  "internal/cli/**/*.go",
+  "internal/config/**/*.go",
+  "internal/config/defaults.toml",
+  "tools/docgen/**/*.go",
+  "good-vibes.toml",
+]
+
 [docs]
 root = "docs"
+
+[docs.generated.commands-setup]
+# Argv, not a shell string. It runs from the project root.
+run = ["go", "run", "./tools/docgen", "commands", "--group", "setup"]
+timeout = "120s"
+
+[docs.generated.commands-changes]
+run = ["go", "run", "./tools/docgen", "commands", "--group", "changes"]
+timeout = "120s"
+
+[docs.generated.commands-docs]
+run = ["go", "run", "./tools/docgen", "commands", "--group", "docs"]
+timeout = "120s"
+
+[docs.generated.commands-hooks]
+run = ["go", "run", "./tools/docgen", "commands", "--group", "hooks"]
+timeout = "120s"
+
+[docs.generated.config-keys]
+run = ["go", "run", "./tools/docgen", "config-keys"]
+timeout = "120s"

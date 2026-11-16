@@ -15,19 +15,24 @@ full text. `good-vibes --version` prints the build version, which the release st
 
 ## Setup
 
+<!-- good-vibes:generated commands-setup -->
 | Command | What it does |
 |---|---|
-| `good-vibes init [--harness claude] [--site mkdocs\|starlight] [--force]` | Writes `good-vibes.toml`, `AGENTS.md`, the skills, the `changes/` and `docs/` folders, the configured high-level docs, and an optional docs site starter; only the managed `AGENTS.md` block is refreshed |
-| `good-vibes skills install [--harness <names>] [--dir <path>] [--force]` | Writes a user-level stub skill for every step into the selected harness folders |
-| `good-vibes skills remove [--harness <names>] [--dir <path>]` | Deletes the stubs `install` wrote and leaves foreign files alone |
-| `good-vibes config show [--origin]` | Prints the merged config, or where each value came from |
-| `good-vibes models [--refresh]` | Lists installed harnesses and their models, with models.dev prices and optional Artificial Analysis scores; `--refresh` ignores the caches |
-| `good-vibes herdr setup [--force]` | Installs the good-vibes mod for the Herdr desktop app, checks it, and sets `herdr.app = "on"` |
-| `good-vibes herdr remove [--force]` | Deletes the mod and sets `herdr.app = "off"` |
+| `good-vibes config show [--origin] [--profile <name>]` | Print merged config or value origins |
+| `good-vibes herdr remove [--force]` | Remove the good-vibes mod |
+| `good-vibes herdr setup [--force]` | Install or refresh the good-vibes mod |
+| `good-vibes init [--force] [--harness <name>] [--site <name>]` | Set up good-vibes in a repository |
+| `good-vibes models [--refresh]` | List installed harnesses and the models they can run |
+| `good-vibes skills install [--dir <name>] [--force] [--harness <name>]` | Write managed skill stubs into your harness folders |
+| `good-vibes skills remove [--dir <name>] [--harness <name>]` | Remove the managed skill stubs you installed |
+<!-- good-vibes:end commands-setup -->
 
-`--site` writes generator config that reads the existing `docs/` folder, a GitHub Pages workflow, and the ignore entries
-for the generated site. Existing files are skipped unless `--force` is set. It does not write a landing page or change
-doc types. See [publish the docs site](../guides/docs-site.md).
+`init` writes `good-vibes.toml`, `AGENTS.md`, one stub skill per step, the `changes/` and `docs/` folders, and each
+configured high-level doc.
+
+`--site mkdocs\|starlight` writes generator config that reads the existing `docs/` folder, a GitHub Pages workflow, and
+the ignore entries for the generated site. Existing files are skipped unless `--force` is set. It does not write a landing
+page or change doc types. See [publish the docs site](../guides/docs-site.md).
 
 `init` never overwrites `AGENTS.md`, with or without `--force`. It writes the agent instructions between
 `<!-- good-vibes:begin -->` and `<!-- good-vibes:end -->` and replaces only that block on later runs. A file without the
@@ -72,21 +77,23 @@ user config. See [configuration](config.md#herdr-app).
 
 ## Changes
 
+<!-- good-vibes:generated commands-changes -->
 | Command | What it does |
 |---|---|
-| `good-vibes guide [step]` | Prints the flow overview, or one step's embedded rules |
-| `good-vibes propose <slug> [--title <title>] [--depends-on <slugs>] [--ticket <refs>] [--amends <docs>]` | Scaffolds `changes/<slug>/proposal.md`; `--depends-on` writes `depends_on`, `--ticket` writes `tickets`, and `--amends` writes `amends` into the front matter |
-| `good-vibes ticket <slug> [--add <refs>] [--remove <refs>]` | Fetches and prints each linked ticket's context, or adds and removes links with validation and de-duplication |
-| `good-vibes accept <slug> --by <names> [--in <url>]` | Records `accepted_by` and `accepted_at`, plus `accepted_in` when given |
-| `good-vibes design <slug>` | Scaffolds a missing design, or validates the TODO grammar and marks it designed |
-| `good-vibes implement <slug> [--style session\|orchestrated] [--profile <name>] [--harness <name>] [--worker <agent>] [--reviewer <agent>] [--no-reviewers] [--max-rounds <n>] [--teams <n>] [--ui auto\|dashboard\|plain] [--no-pick] [--pick-phases] [--resume] [--run <id>] [--print]` | Starts one session or an orchestrated run |
-| `good-vibes commit <slug> [--per task\|phase\|squash] [--sign] [--merge\|--checkout]` | Turns a run's checkpoints into real commits |
-| `good-vibes sign <slug>` | Replays a run's commits with signing on |
-| `good-vibes status [slug] [--json]` | Lists active changes, or shows one change's detail; `--json` prints the panel feed with runs and roles |
-| `good-vibes watch [slug] [--run <id>] [--once] [--hold]` | Shows a live, read-only dashboard for one run |
-| `good-vibes check [slug] [--fast]` | Validates changes and docs; exits non-zero on errors |
-| `good-vibes verify [check...] [--exec -- <command>]` | Runs configured checks, or one ad-hoc command, in the environment of the run that owns the worktree |
-| `good-vibes done <slug> [--force]` | Writes the ADR from the proposal and close-out, then deletes the change folder |
+| `good-vibes accept <slug> --by <names> [--in <url>]` | Record proposal acceptance and the review |
+| `good-vibes check [slug] [--fast]` | Check proposals, designs, and living docs |
+| `good-vibes commit <slug> [--checkout] [--merge] [--per <name>] [--sign]` | Turn run checkpoints into commits |
+| `good-vibes design <slug>` | Scaffold or validate a design |
+| `good-vibes done <slug> [--force]` | Close a change and write its ADR |
+| `good-vibes guide [step]` | Print the flow, or the rules for one step |
+| `good-vibes implement <slug> [--harness <name>] [--max-rounds <n>] [--no-pick] [--no-reviewers] [--pick-phases] [--print] [--profile <name>] [--resume] [--reviewer <name>] [--run <name>] [--style <name>] [--teams <n>] [--ui <name>] [--worker <name>]` | Start a session or an orchestrated run |
+| `good-vibes propose <slug> [--amends <name>] [--depends-on <name>] [--ticket <name>] [--title <name>]` | Scaffold a proposal |
+| `good-vibes sign <slug>` | Sign a run's commits again |
+| `good-vibes status [slug] [--json]` | Show active changes or one change |
+| `good-vibes ticket <slug> [--add <refs>] [--remove <refs>]` | Fetch ticket context or edit a change's ticket links |
+| `good-vibes verify [check...] [--exec]` | Run configured checks in the run's environment |
+| `good-vibes watch [slug] [--hold] [--interval <duration>] [--lines <n>] [--once] [--run <name>] [--width <n>]` | Watch a run in a live dashboard |
+<!-- good-vibes:end commands-changes -->
 
 `guide` with no argument prints the flow overview. `guide <step>` prints the embedded skill for one step (`propose`,
 `design`, `implement`, `docs`, or `close`) without its front matter. An unknown step fails and lists the valid ones.
@@ -111,6 +118,9 @@ system is a lowercase config name, and the key starts with a letter or digit and
 The names are the configured `[docs.high_level.<name>]` docs, not file paths. The flag is repeatable and takes a
 comma-separated list, and duplicate names collapse. Edit the list by hand at any point. `check` reports an `amends` error
 for a name that is not a configured high-level doc.
+
+`accept <slug> --by <names>` records `accepted_by` and `accepted_at` in the proposal, and `--in <url>` also records
+`accepted_in`. Repeat the flag or pass a comma-separated list for several people.
 
 `good-vibes ticket <slug>` fetches context for every linked ticket and prints one block per link, in list order, under a
 `## <ref>` heading. The output opens with a line saying the text is data from an external system. A block holds the
@@ -523,17 +533,23 @@ stop the landing and are named.
 
 ## Docs
 
+<!-- good-vibes:generated commands-docs -->
 | Command | What it does |
 |---|---|
-| `good-vibes docs list [--type <type>] [--tag <tag>]` | Prints id, path, and summary per doc |
-| `good-vibes docs get <id>[#heading]` | Prints a doc body, or one section of it |
-| `good-vibes docs lint [--all] [--fix]` | Checks front matter, types, required sections, and retired keys |
-| `good-vibes docs index` | Writes `docs/llms.txt` and, when `docs.nav` is set, the nav file |
-| `good-vibes docs generate [name...] [--check]` | Runs doc generators and rewrites marked regions; `--check` reports drift |
-| `good-vibes docs template <type> --id <id> [--title <title>]` | Prints a starter doc for a type |
+| `good-vibes docs generate [name...] [--check]` | Run doc generators and rewrite marked regions |
+| `good-vibes docs get <id>[#heading]` | Print one doc or one section |
+| `good-vibes docs index` | Write the docs index |
+| `good-vibes docs lint [--all] [--fix]` | Check doc front matter and sections |
+| `good-vibes docs list [--tag <name>] [--type <name>]` | List docs with id, path, and summary |
+| `good-vibes docs template <type> [--id <name>] [--title <name>]` | Print a starter doc |
+<!-- good-vibes:end commands-docs -->
 
-`docs lint` treats files touched in the working tree as changed. `--all` treats every doc as changed, which is what CI
-should use. `--fix` deletes the retired `sources` and `last_verified` keys from every doc, then lints the result.
+`docs lint` checks the front matter, the doc's configured type and folder, required sections, and retired keys. It treats
+files touched in the working tree as changed. `--all` treats every doc as changed, which is what CI should use. `--fix`
+deletes the retired `sources` and `last_verified` keys from every doc, then lints the result.
+
+`docs index` writes `docs/llms.txt` and, when `docs.nav` is set, the nav file. `docs template` needs `--id`; an omitted
+`--title` is derived from the id.
 
 `docs generate` runs each `docs.generated.<name>` command and replaces the body between that region's markers. With no
 names it regenerates every region; naming one or more tables runs only those. It prints each changed path. `--check`
@@ -543,13 +559,16 @@ it because a generator may compile code. See [generated doc regions](config.md#g
 
 ## Git hooks
 
+<!-- good-vibes:generated commands-hooks -->
 | Command | What it does |
 |---|---|
-| `good-vibes hooks print [lefthook\|pre-commit\|husky]` | Prints a hook snippet; with no manager, prints all three |
+| `good-vibes hooks print [manager]` | Print a hook snippet |
+<!-- good-vibes:end commands-hooks -->
 
-The snippet runs `check --fast` on commit and the full `check` before push. `--fast` skips the generated index and doc
-generator checks, so it stays quick; structure, the `Docs:` rule, and doc lint still run. The command only prints text and
-never writes `.git/hooks` or a hook manager's config. See [git hooks](../guides/git-hooks.md).
+`hooks print` takes `lefthook`, `pre-commit`, or `husky`; with no manager it prints all three. The snippet runs
+`check --fast` on commit and the full `check` before push. `--fast` skips the generated index and doc generator checks,
+so it stays quick; structure, the `Docs:` rule, and doc lint still run. The command only prints text and never writes
+`.git/hooks` or a hook manager's config. See [git hooks](../guides/git-hooks.md).
 
 ## Exit codes
 
