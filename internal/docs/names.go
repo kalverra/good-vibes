@@ -273,82 +273,58 @@ func listNames(output string) []string {
 }
 
 // nameInVocab reports whether a name is listed. Exact mode requires a listed
-// name. Prefix mode also accepts a listed name followed by its arguments at a
-// word boundary. A `<...>` or `*` segment is a wildcard on both sides, so
-// tickets.jira.fetch matches tickets.<system>.fetch.
+// name. Prefix mode also accepts a listed name followed by its arguments after
+// whitespace, or a listed key's own prefix path. A `<...>` or `*` segment is a
+// wildcard on both sides, so tickets.jira.fetch matches tickets.<system>.fetch.
 func nameInVocab(vocab config.Vocab, name string, listed []string) bool {
 	name = strings.TrimSpace(name)
 	if name == "" {
 		return false
 	}
+	prefix := vocab.MatchMode() == config.VocabMatchPrefix
 	for _, candidate := range listed {
-		if candidate == name || wildcardNamesEqual(candidate, name) {
+		if segmentsMatch(strings.Split(candidate, "."), strings.Split(name, "."), prefix) {
 			return true
 		}
-		if vocab.MatchMode() == config.VocabMatchPrefix && prefixNameMatches(candidate, name) {
+		if prefix && commandPrefixMatches(candidate, name) {
 			return true
 		}
 	}
 	return false
 }
 
-// wildcardNamesEqual compares two names segment by segment, with a placeholder
-// segment matching any one segment on the other side.
-func wildcardNamesEqual(listed, name string) bool {
-	listedSegs := strings.Split(listed, ".")
-	nameSegs := strings.Split(name, ".")
-	if len(listedSegs) != len(nameSegs) {
-		return false
-	}
-	for i := range listedSegs {
-		if listedSegs[i] == nameSegs[i] || placeholderSegment(listedSegs[i]) || placeholderSegment(nameSegs[i]) {
-			continue
-		}
-		return false
-	}
-	return true
-}
-
-// prefixNameMatches reports whether name is a listed name followed by its
-// arguments, or a listed key's own prefix path. The first form accepts a
-// command such as `docs lint --all` and the argument boundary must not be a
-// letter or digit, so docsx does not pass on docs. The second accepts a table
-// name such as `implement.verify` or `implement.profiles.<name>.*` when the
-// list holds only leaf keys.
-func prefixNameMatches(listed, name string) bool {
-	return literalPrefixMatches(listed, name) || wildcardPrefixMatches(listed, name)
-}
-
-// literalPrefixMatches is the command form: the listed path, then arguments.
-func literalPrefixMatches(listed, name string) bool {
-	if !strings.HasPrefix(name, listed) {
-		return false
-	}
-	at := len(listed)
-	if at == len(name) {
-		return true
-	}
-	next, _ := utf8.DecodeRuneInString(name[at:])
-	return !unicode.IsLetter(next) && !unicode.IsDigit(next)
-}
-
-// wildcardPrefixMatches accepts a name that stops at any dot boundary in a
-// listed key, comparing segments with placeholders. So implement.verify covers
-// implement.verify.checks, and implement.profiles.<name>.* covers every key
+// segmentsMatch compares two dotted names segment by segment, with a
+// placeholder segment matching any one segment on either side. Exact mode
+// requires the same number of segments. Prefix mode accepts a name that stops
+// at any segment boundary in a listed key, so implement.verify covers
+// implement.verify.checks and implement.profiles.<name>.* covers every key
 // under that table.
-func wildcardPrefixMatches(listed, name string) bool {
-	listedSegs := strings.Split(listed, ".")
-	nameSegs := strings.Split(name, ".")
-	if len(nameSegs) > len(listedSegs) {
+func segmentsMatch(listed, name []string, prefix bool) bool {
+	if prefix {
+		if len(name) > len(listed) {
+			return false
+		}
+	} else if len(name) != len(listed) {
 		return false
 	}
-	for i, segment := range nameSegs {
-		if segment == listedSegs[i] || placeholderSegment(segment) || placeholderSegment(listedSegs[i]) {
+	for i, segment := range name {
+		if segment == listed[i] || placeholderSegment(segment) || placeholderSegment(listed[i]) {
 			continue
 		}
 		return false
 	}
 	return true
+}
+
+// commandPrefixMatches is the command form: a listed command followed by its
+// arguments. Only whitespace separates them, because a command path holds
+// letters, spaces, and hyphens, while a dot starts a longer config key.
+func commandPrefixMatches(listed, name string) bool {
+	if !strings.HasPrefix(name, listed) || len(name) == len(listed) {
+		return false
+	}
+	next, _ := utf8.DecodeRuneInString(name[len(listed):])
+	return unicode.IsSpace(next)
 }
 
 // placeholderSegment reports whether one dot segment is a wildcard: `<name>`

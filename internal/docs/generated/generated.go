@@ -27,7 +27,6 @@ import (
 	"github.com/kalverra/good-vibes/internal/fsx"
 )
 
-// stderrLines is how much of a failed generator's stderr a finding keeps.
 var (
 	startMarker = regexp.MustCompile(`^<!--\s*good-vibes:generated\s+(\S+)\s*-->$`)
 	endMarker   = regexp.MustCompile(`^<!--\s*good-vibes:end(?:\s+(\S+))?\s*-->$`)

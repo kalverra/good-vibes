@@ -194,3 +194,7 @@ reports)
 
 - [x] Add `docgen names commands|flags|config-keys`, declare the vocabs and a final verify check in `good-vibes.toml`,
   and fix every path and name finding across `docs/`
+
+## Reviews
+
+- [x] Final review: claude@claude-sonnet-5-5

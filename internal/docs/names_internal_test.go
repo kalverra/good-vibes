@@ -14,6 +14,7 @@ func TestNameInVocab(t *testing.T) {
 	keys := []string{
 		"implement.verify.checks",
 		"implement.profiles.<name>.final.land",
+		"docs.root",
 		"docs.types.<name>.dir",
 		"docs.types.<name>.template",
 	}
@@ -64,6 +65,20 @@ func TestNameInVocab(t *testing.T) {
 		{
 			label:  "table name is a prefix",
 			input:  "implement.verify",
+			vocab:  config.Vocab{Match: config.VocabMatchPrefix},
+			listed: keys,
+			want:   true,
+		},
+		{
+			label:  "stale key under a table",
+			input:  "docs.root.nonsense",
+			vocab:  config.Vocab{Match: config.VocabMatchPrefix},
+			listed: keys,
+			want:   false,
+		},
+		{
+			label:  "table name with a dot is a prefix",
+			input:  "docs.root",
 			vocab:  config.Vocab{Match: config.VocabMatchPrefix},
 			listed: keys,
 			want:   true,

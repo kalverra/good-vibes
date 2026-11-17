@@ -256,8 +256,7 @@ good-vibes config      Inspect merged configuration
 good-vibes models      List installed harnesses and their models
 ```
 
-Run `good-vibes <command> --help` for flags and examples. Print a completion script with `good-vibes completion <shell>`
-or a man page with `good-vibes man`.
+Run `good-vibes <command> --help` for flags and examples. Print a completion script with `good-vibes completion <shell>`.
 
 ## License
 

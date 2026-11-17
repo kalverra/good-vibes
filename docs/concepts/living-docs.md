@@ -56,6 +56,11 @@ default covers the change folder and the run state. `docs.names.exclude` skips w
 fails on a missing path and an untouched one warns, like every lint rule. Code samples belong in fences: a fence is
 skipped, so an example never needs an exclusion.
 
+A `[docs.names.vocab.<name>]` table adds a vocabulary: its `pattern` selects code spans, and its `list` argv prints the
+names that exist. A span that matches a configured vocabulary must name something that command prints; the full
+`good-vibes check` and `good-vibes docs names` report one that does not, and the fix is to rename it or move the example
+into a fence.
+
 ## The map
 
 `good-vibes docs index` writes `docs/llms.txt`, a flat map of titles, paths, and summaries grouped by type, with the
