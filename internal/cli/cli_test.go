@@ -168,6 +168,27 @@ func TestInitCreatesProject(t *testing.T) {
 	assert.Equal(t, filepath.Join("..", "..", ".agents", "skills", "propose"), target)
 }
 
+func TestInitSkipsLinkWhenHarnessSkillsSymlinksAgentsSkills(t *testing.T) {
+	t.Parallel()
+	h := newHarness(t)
+
+	require.NoError(t, os.MkdirAll(h.path(".agents", "skills"), 0o750))
+	require.NoError(t, os.MkdirAll(h.path(".claude"), 0o750))
+	if err := os.Symlink(filepath.Join("..", ".agents", "skills"), h.path(".claude", "skills")); err != nil {
+		t.Skipf("symlinks unsupported: %v", err)
+	}
+
+	out := h.mustRun("init", "--harness", "claude", "--force")
+
+	assert.Contains(t, out, "skipped  .claude/skills (links to .agents/skills)")
+	assert.FileExists(t, h.path(".agents", "skills", "propose", "SKILL.md"))
+	assert.FileExists(t, h.path(".claude", "skills", "propose", "SKILL.md"))
+
+	info, err := os.Lstat(h.path(".agents", "skills", "propose"))
+	require.NoError(t, err)
+	assert.True(t, info.IsDir(), ".agents/skills/propose should remain a directory, not a symlink")
+}
+
 func TestInitSecondRunSkips(t *testing.T) {
 	t.Parallel()
 	h := newHarness(t)

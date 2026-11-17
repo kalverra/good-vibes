@@ -388,17 +388,38 @@ func (w *initWriter) writeSkills() error {
 }
 
 // linkSkills symlinks each skill folder into the harness folder, falling back
-// to a copy where symlinks do not work.
+// to a copy where symlinks do not work. If the harness skills folder already
+// resolves to .agents/skills (e.g. a directory-level symlink), linking is
+// skipped so per-skill symlinks do not overwrite .agents/skills with loops.
 func (w *initWriter) linkSkills(harness string) error {
+	skillsRoot := filepath.Join(w.dir, ".agents", "skills")
 	targetRoot := filepath.Join(w.dir, "."+harness, "skills")
+	if sameResolvedDir(skillsRoot, targetRoot) {
+		writef(w.out, "skipped  %s (links to %s)\n", relative(w.dir, targetRoot), relative(w.dir, skillsRoot))
+		return nil
+	}
 	for _, skill := range templates.SkillNames() {
-		source := filepath.Join(w.dir, ".agents", "skills", skill)
+		source := filepath.Join(skillsRoot, skill)
 		link := filepath.Join(targetRoot, skill)
 		if err := w.linkOrCopy(source, link, skill); err != nil {
 			return err
 		}
 	}
 	return nil
+}
+
+// sameResolvedDir reports whether both paths exist and resolve to the same
+// directory after following symlinks.
+func sameResolvedDir(a, b string) bool {
+	resolvedA, err := filepath.EvalSymlinks(a)
+	if err != nil {
+		return false
+	}
+	resolvedB, err := filepath.EvalSymlinks(b)
+	if err != nil {
+		return false
+	}
+	return resolvedA == resolvedB
 }
 
 // linkOrCopy creates a relative symlink, or a copied skill folder on failure.
