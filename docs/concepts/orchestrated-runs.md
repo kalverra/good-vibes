@@ -1095,7 +1095,7 @@ draft: true
 ```
 
 `good-vibes done` refuses a file that still carries `draft: true`, naming the line to delete; `--force` skips that check
-and prints every check it skipped. A close-out without the marker, such as one the `close` skill wrote, closes as
+and prints every check it skipped. A close-out without the marker, such as one the `gv-close` skill wrote, closes as
 before. An existing file without the marker is a person's work, so the step keeps it and starts no turn; a leftover
 draft is replaced.
 
@@ -1106,7 +1106,7 @@ branch like `summary.md`; a run with no checkpoint has nothing to fold into.
 A bad draft never fails the run. A turn error, a timeout, a missing file, or a file still invalid after one repair turn
 marks the step `failed` with a saved reason and lets the run finish `done`; an invalid file gets one repair turn in the
 same conversation, with every problem named. The summary and `status` print `close-out: not drafted (<reason>)`, and
-the `close` skill still works. A hosted turn that blocks stops the run, and the resume continues the same turn.
+the `gv-close` skill still works. A hosted turn that blocks stops the run, and the resume continues the same turn.
 
 The step is saved at run start. A stop during the turn leaves it `pending`, so the next pass drafts again from a fresh
 conversation, while `drafted` and `failed` are never retried. A run saved before the field existed does not draft. The

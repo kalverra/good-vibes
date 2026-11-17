@@ -38,7 +38,7 @@ one. Later prompts, checkpoints, and close-out read this note.
 ## Close-out draft
 
 The `closeout.md` an orchestrated run writes after the final gate approves. Its `draft: true` front matter marks it
-unreviewed, and `good-vibes done` refuses it until a person deletes the line. The `close` skill writes the same file
+unreviewed, and `good-vibes done` refuses it until a person deletes the line. The `gv-close` skill writes the same file
 without the marker.
 
 ## ADR

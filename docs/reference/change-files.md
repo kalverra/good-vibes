@@ -99,8 +99,8 @@ effort: medium
 ```
 
 The level is `easy`, `medium`, or `hard`. It rates the model reasoning depth and context breadth the work needs, not
-human hours or diff size, because `[implement.effort]` uses it to pick worker and reviewer models. The propose skill
-asks for a one-sentence reason in Decision. Leave the key out to leave the change unrated.
+human hours or diff size, because `[implement.effort]` uses it to pick worker and reviewer models. The `gv-propose`
+skill asks for a one-sentence reason in Decision. Leave the key out to leave the change unrated.
 
 ## Design TODO
 

@@ -187,7 +187,7 @@ func TestAgentsGuideParagraph(t *testing.T) {
 	t.Parallel()
 	repo, err := templates.Render(templates.TemplateAgents, templates.Data{})
 	require.NoError(t, err)
-	assert.Contains(t, string(repo), "each with a skill\nin `.agents/skills/`:")
+	assert.Contains(t, string(repo), "each with a skill\nin `.agents/skills/gv-<step>/`:")
 	assert.NotContains(t, string(repo), "good-vibes guide")
 
 	guide, err := templates.Render(templates.TemplateAgents, templates.Data{Guide: true})

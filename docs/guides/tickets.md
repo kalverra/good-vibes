@@ -17,8 +17,9 @@ A change can link an issue in its proposal front matter:
 tickets: [jira:PLAT-123]
 ```
 
-`good-vibes ticket <slug>` prints each linked ticket's text. The `propose` and `design` skills run it before writing, so
-the plan starts from the real issue. good-vibes ships no fetcher; you point it at a command that already works.
+`good-vibes ticket <slug>` prints each linked ticket's text. The `gv-propose` and `gv-design` skills run it before
+writing, so the plan starts from the real issue. good-vibes ships no fetcher; you point it at a command that already
+works.
 
 ## Steps
 

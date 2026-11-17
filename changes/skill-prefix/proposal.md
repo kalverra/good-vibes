@@ -6,6 +6,7 @@ accepted_by:
     - adam
 accepted_at: "2026-11-16T21:53:45Z"
 effort: easy
+amends: [glossary]
 ---
 
 # Prefix every good-vibes skill with gv-

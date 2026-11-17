@@ -29,7 +29,7 @@ description: Implement one phase of a good-vibes change, following changes/<slug
    - **Files touched**
    - **Next-phase notes**
 7. Run `good-vibes check <slug>`.
-8. After the last phase, close the change with the `close` skill.
+8. After the last phase, close the change with the `gv-close` skill.
 
 ## Rules
 

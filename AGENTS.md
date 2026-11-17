@@ -27,7 +27,7 @@ compatibility freely whenever that improves quality.
 ## good-vibes
 
 This repo uses `good-vibes` for change management. Every significant change moves through five steps, each with a skill
-in `.agents/skills/`:
+in `.agents/skills/gv-<step>/`:
 
 ### The Flow
 

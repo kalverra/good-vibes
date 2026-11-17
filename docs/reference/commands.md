@@ -32,8 +32,14 @@ full text. `good-vibes --version` prints the build version, which the release st
 | `good-vibes skills remove [--dir <name>] [--harness <name>]` | Remove the managed skill stubs you installed |
 <!-- good-vibes:end commands-setup -->
 
-`init` writes `good-vibes.toml`, `AGENTS.md`, one stub skill per step, the `changes/` and `docs/` folders, and each
-configured high-level doc.
+`init` writes `good-vibes.toml`, `AGENTS.md`, the `.agents/skills/gv-<step>/` skills, the `changes/` and `docs/`
+folders, and each configured high-level doc.
+
+On a repo set up by an older release, `init` moves `.agents/skills/<step>` to `.agents/skills/gv-<step>` when the
+folder's front matter names that step, rewrites only the `name:` value so every hand edit survives, and prints `moved`.
+It also drops a `.claude/skills/<step>` link to the moved folder, or a copy that matches it byte for byte, and writes
+the `gv-` link in its place. A folder whose front matter names something else is reported and left, and so is anything
+it does not recognize. When both names exist, `init` leaves both and warns. A second run finds nothing to move.
 
 `--site mkdocs` or `--site starlight` writes generator config that reads the existing `docs/` folder, a GitHub Pages
 workflow, and the ignore entries for the generated site. Existing files are skipped unless `--force` is set. It does not
@@ -49,16 +55,17 @@ place instead of gaining a duplicate copy.
 `docs.high_level.<name>.path = ""` to turn one off; a missing file is not a lint finding. See
 [configuration](config.md#high-level-docs).
 
-`skills install` writes a `good-vibes-<step>/SKILL.md` stub for every step into a harness's user-level skills folder, so
-agents can find the flow in repos that never ran `init`. With no `--harness`, it installs for every harness whose user
-folder already exists. The table holds `claude` (`~/.claude/skills`), `codex` (`~/.agents/skills`), `opencode`
+`skills install` writes a `gv-<step>/SKILL.md` stub for every step into a harness's user-level skills folder, so agents
+can find the flow in repos that never ran `init`. With no `--harness`, it installs for every harness whose user folder
+already exists. The table holds `claude` (`~/.claude/skills`), `codex` (`~/.agents/skills`), `opencode`
 (`~/.config/opencode/skills`), and `agy` (`~/.gemini/config/skills`), each confirmed against that harness's docs.
 `--dir` writes into an explicit skills folder instead, for harnesses the table does not cover, and accepts `~` and
 relative paths. Each stub carries the embedded skill's own description and a managed marker, and points the agent at
-`good-vibes guide <step>`. A file without the marker is skipped and reported; `--force` replaces it. Rerunning `install`
-refreshes the descriptions and reports unchanged files. `skills remove` deletes only managed stubs, prunes their empty
-folders, and leaves foreign files. Neither command writes under the project unless `--dir` points there. See
-[agent access](../guides/agent-access.md).
+`good-vibes guide gv-<step>`. A file without the marker is skipped and reported; `--force` replaces it. A marked
+`good-vibes-<step>` stub from an older install is deleted, while an unmarked one is left alone. Rerunning `install`
+refreshes the descriptions and reports unchanged files. `skills remove` deletes only managed stubs, old marked names
+included, prunes their empty folders, and leaves foreign files. Neither command writes under the project unless
+`--dir` points there. See [agent access](../guides/agent-access.md).
 
 `good-vibes models` probes `PATH`, asks each installed harness for its models, and merges them with the configured
 tiers. Results are cached for 24 hours under the user cache directory; `--refresh` probes again. A configured harness
@@ -101,10 +108,11 @@ user config. See [configuration](config.md#herdr-app).
 <!-- good-vibes:end commands-changes -->
 
 `guide` with no argument prints the flow overview. `guide <step>` prints the embedded skill for one step (`propose`,
-`design`, `implement`, `docs`, or `close`) without its front matter. An unknown step fails and lists the valid ones.
-When the repo has its own `.agents/skills/<step>/SKILL.md`, the guide names it and says it takes precedence, then prints
-the embedded text below. The overview is the same text `init` writes into `AGENTS.md`, pointed at `guide` instead of
-repo skills, so the two cannot drift. It needs no project setup and works outside a repo, where it skips the repo notes.
+`design`, `implement`, `docs`, or `close`) without its front matter, and accepts the harness-facing `gv-<step>` name for
+the same step. An unknown step fails and lists the valid ones. When the repo has its own
+`.agents/skills/gv-<step>/SKILL.md`, the guide names it and says it takes precedence, then prints the embedded text
+below. The overview is the same text `init` writes into `AGENTS.md`, pointed at `guide` instead of repo skills, so the
+two cannot drift. It needs no project setup and works outside a repo, where it skips the repo notes.
 `propose` and `design` print a one-line `Next:` hint that points at `guide`; a repo skill for that step silences it.
 
 `init` is optional. The flow commands work in a repo without `good-vibes.toml`, reading the embedded config defaults,
@@ -147,7 +155,7 @@ never fetches.
 
 `done` refuses to run while `## TODO` tasks or `## Reviews` checkboxes are unchecked, while the latest run is
 unfinished or its final gate is not `approved`, while `changes/<slug>/closeout.md` is missing or still carries
-`draft: true`, or while another doc already owns `adr-<slug>`. Write the close-out with the `close` skill, or read the
+`draft: true`, or while another doc already owns `adr-<slug>`. Write the close-out with the `gv-close` skill, or read the
 draft a run wrote and delete its `draft: true` line. `--force` closes the change anyway, without a close-out or an
 approved gate, skips the draft check, and replaces an existing ADR; it prints the checks it skipped. An incomplete
 close-out is refused even with `--force`.

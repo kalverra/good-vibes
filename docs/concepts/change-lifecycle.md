@@ -89,7 +89,7 @@ list, and the rules check and implement enforce on them.
 5. **Close out.** An orchestrated run drafts `changes/<slug>/closeout.md` at the end of the run, marked `draft: true`.
    A person reads it and deletes that line, which records the review. See the
    [close-out draft](orchestrated-runs.md#close-out-draft). For a change that did not run, or a draft that needs a redo,
-   the `close` skill reads the proposal, design, run summary when one exists, and handoffs, then writes
+   the `gv-close` skill reads the proposal, design, run summary when one exists, and handoffs, then writes
    `changes/<slug>/closeout.md`. A person reviews it. The summary's `Docs checked` section is carried into the ADR as
    the record of what was judged, so the close-out mentions a doc only when a judgment needs explaining.
 6. **Done.** `good-vibes done <slug>` writes `docs/decisions/<slug>.md` from the proposal and the close-out, then

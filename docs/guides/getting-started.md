@@ -28,9 +28,9 @@ good-vibes guide
 ```
 
 `guide` prints the flow overview. `good-vibes guide propose` prints the rules for one step, and so on for `design`,
-`implement`, `docs`, and `close`. When the repo has its own `.agents/skills/<step>/SKILL.md`, the guide names it and
-prints the embedded rules below, so the repo's rules win. The steps below work the same either way; skip step 1 if you
-do not want the repo files.
+`implement`, `docs`, and `close`. The harness-facing names work too: `good-vibes guide gv-propose` prints the same
+text. When the repo has its own `.agents/skills/gv-<step>/SKILL.md`, the guide names it and prints the embedded rules
+below, so the repo's rules win. The steps below work the same either way; skip step 1 if you do not want the repo files.
 
 To let an agent find the flow without being told about good-vibes first, install the user-level stubs once:
 
@@ -49,7 +49,7 @@ stale. See [agent access](agent-access.md) for the harness folders, the repo-ski
    good-vibes init --harness claude
    ```
 
-   That writes `good-vibes.toml`, `rumdl.toml`, `AGENTS.md`, the skills under `.agents/skills/`, symlinks into
+   That writes `good-vibes.toml`, `rumdl.toml`, `AGENTS.md`, the skills under `.agents/skills/gv-<step>/`, symlinks into
    `.claude/skills/`, and the `changes/` and `docs/` folders. The config carries commented examples of a fast verify
    gate (lint and tests) and a final gate (race tests); uncomment them and swap in your toolchain. Existing files are
    skipped unless you pass `--force`. `AGENTS.md` is never overwritten: init keeps the rest of the file and refreshes
@@ -97,8 +97,8 @@ stale. See [agent access](agent-access.md) for the harness folders, the repo-ski
    good-vibes check
    ```
 
-7. Close it. Ask your agent to use the `close` skill, or run `good-vibes guide close` when the repo has no skill files.
-   It writes `changes/rate-limit-api/closeout.md` with the consequences, alternatives, implementation notes, and
+7. Close it. Ask your agent to use the `gv-close` skill, or run `good-vibes guide close` when the repo has no skill
+   files. It writes `changes/rate-limit-api/closeout.md` with the consequences, alternatives, implementation notes, and
    follow-ups. Review it, then run:
 
    ```sh

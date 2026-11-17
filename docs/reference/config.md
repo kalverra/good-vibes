@@ -525,14 +525,14 @@ closeout = ""
 harness@model. Empty uses the final gate's worker, then the last phase's worker when the run has no final gate; the run
 saves the resolved role. `implement.prompts.closeout` replaces the draft template. The template receives `.Slug`,
 `.Proposal`, `.Design` without its TODO, `.Handoffs`, `.Intent`, `.Good`, `.GoodList`, `.OutputPath`, and `.Guide`, the
-close-out contract shared with the `close` skill. An override must write the four sections or the draft fails; keep the
-`draft: true` front matter so `done` still asks a person to review it.
+close-out contract shared with the `gv-close` skill. An override must write the four sections or the draft fails; keep
+the `draft: true` front matter so `done` still asks a person to review it.
 
 The draft fails softly: a turn error, a timeout, a missing file, or a file that is still invalid after one repair turn
-leaves the run `done` with `close-out: not drafted (<reason>)` in the summary and `status`, and the `close` skill still
-works. An existing close-out without `draft: true` is kept and starts no turn. The run saves the worker and the template
-setting, so a resume keeps them and never drafts a finished step twice. `done` refuses a file that still carries
-`draft: true` until a person deletes the line; `--force` skips that check and prints the checks it skipped. See
+leaves the run `done` with `close-out: not drafted (<reason>)` in the summary and `status`, and the `gv-close` skill
+still works. An existing close-out without `draft: true` is kept and starts no turn. The run saves the worker and the
+template setting, so a resume keeps them and never drafts a finished step twice. `done` refuses a file that still
+carries `draft: true` until a person deletes the line; `--force` skips that check and prints the checks it skipped. See
 [close-out draft](../concepts/orchestrated-runs.md#close-out-draft).
 
 ### Reviewer standards and prompts

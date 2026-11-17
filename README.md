@@ -62,7 +62,7 @@ That writes:
 
 - `good-vibes.toml` — project config
 - `AGENTS.md` — flow instructions for agents, kept in a managed block that is appended to any existing file
-- `.agents/skills/` — `propose`, `design`, `implement`, `docs`, and `close` skills
+- `.agents/skills/gv-<step>/` — `gv-propose`, `gv-design`, `gv-implement`, `gv-docs`, and `gv-close` skills
 - `.claude/skills/` — symlinks to the skills above (with `--harness claude`)
 - `changes/` and `docs/` with the default doc type folders
 - with `--site mkdocs|starlight`: generator config and a GitHub Pages workflow that build from `docs/`
@@ -81,7 +81,7 @@ design and the binary closes the change.
 | Design | `good-vibes design rate-limit-api` | Scaffolds `design.md`; run it again on a valid design to mark it designed |
 | Implement | `good-vibes implement rate-limit-api` | Starts your harness with the design, the latest handoff, and the next phase |
 | Implement | `good-vibes implement rate-limit-api --style orchestrated` | Runs a worker and reviewers in a worktree, task by task |
-| Close | the `close` skill | Writes `closeout.md`: consequences, alternatives, implementation notes, follow-ups |
+| Close | the `gv-close` skill | Writes `closeout.md`: consequences, alternatives, implementation notes, follow-ups |
 | Done | `good-vibes done rate-limit-api` | Folds the proposal and close-out into an ADR in `docs/decisions/` and deletes the change folder |
 
 `good-vibes status` lists every active change. `good-vibes check` validates proposals, designs, the Docs rule, and
