@@ -260,6 +260,15 @@ path_ignore = []
 # run = ["go", "run", "./tools/docgen", "commands"]
 # timeout = "60s"
 
+# Fence checks. Each table names one fence language. A full check sends every
+# doc fence in that language to its check command on stdin and fails the fence
+# when the command exits non-zero. check is an argv, not a shell string, run
+# from the project root; timeout bounds one run. A stderr line "line N: reason"
+# points at line N of the sample. A language with no table is not checked.
+# [docs.fences.toml]
+# check = ["go", "run", "./tools/docgen", "sample", "toml"]
+# timeout = "60s"
+
 # Coverage report settings. `good-vibes docs coverage` lists code folders no
 # doc's covers entries reach.
 [docs.coverage]
@@ -331,6 +340,8 @@ template = "decision.md"
 # docs.high_level.<name>.guard | per doc | `file`, `entries`, or `off`; see [high-level docs](#high-level-docs)
 # docs.generated.<name>.run | [] | Argv, run from the project root, whose stdout replaces the marked region body
 # docs.generated.<name>.timeout | 60s | Limit for one generator run
+# docs.fences.<lang>.check | [] | Argv, run from the project root, that reads one fence sample on stdin and exits non-zero to fail it
+# docs.fences.<lang>.timeout | 60s | Limit for one fence check run
 # docs.names.vocab.<name>.pattern | "" | Anchored regex whose first capture group, or whole match, is the name to look up
 # docs.names.vocab.<name>.list | [] | Argv, run from the project root, that prints valid names one per line
 # docs.names.vocab.<name>.match | exact | `exact`, or `prefix` to also accept a listed name followed by its arguments or a key's own prefix path

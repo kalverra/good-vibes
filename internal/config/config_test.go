@@ -653,6 +653,81 @@ func TestLoadRejectsBadVocabs(t *testing.T) {
 	}
 }
 
+func TestLoadFences(t *testing.T) {
+	t.Parallel()
+	dir := t.TempDir()
+	write(t, filepath.Join(dir, config.ProjectFile), `
+[docs.fences.toml]
+check = ["printf", "%s\n", "ok"]
+timeout = "30s"
+
+[docs.fences."c++"]
+check = ["true"]
+`)
+
+	got := load(t, config.Options{Dir: dir, UserConfigPath: filepath.Join(dir, "absent.toml")})
+
+	toml := got.Config.Docs.Fences["toml"]
+	assert.Equal(t, []string{"printf", "%s\n", "ok"}, toml.Check)
+	assert.Equal(t, 30*time.Second, toml.TimeoutDuration())
+
+	cpp := got.Config.Docs.Fences["c++"]
+	assert.Equal(t, config.DefaultFenceTimeout, cpp.TimeoutDuration(),
+		"an omitted timeout falls back to the default")
+	assert.Equal(t, []string{"c++", "toml"}, got.Config.Docs.FenceLangs())
+	assert.Equal(t, config.LayerProject, got.Origins["docs.fences.toml.check"].Layer)
+}
+
+func TestLoadRejectsBadFences(t *testing.T) {
+	t.Parallel()
+	tests := []struct {
+		name    string
+		content string
+		want    string
+	}{
+		{
+			name:    "upper case language",
+			content: "[docs.fences.TOML]\ncheck = [\"true\"]\n",
+			want:    "docs.fences.TOML: language must use lowercase letters, digits, underscores, pluses, and hyphens",
+		},
+		{
+			name:    "dotted language",
+			content: "[docs.fences.\"go.sh\"]\ncheck = [\"true\"]\n",
+			want:    `unknown setting "docs.fences.go.sh.check"`,
+		},
+		{
+			name:    "empty check",
+			content: "[docs.fences.toml]\ncheck = []\n",
+			want:    "docs.fences.toml.check must not be empty",
+		},
+		{
+			name:    "empty argument",
+			content: "[docs.fences.toml]\ncheck = [\"go\", \"\"]\n",
+			want:    "docs.fences.toml.check[1] must not be empty",
+		},
+		{
+			name:    "bad timeout",
+			content: "[docs.fences.toml]\ncheck = [\"true\"]\ntimeout = \"soon\"\n",
+			want:    "docs.fences.toml.timeout \"soon\" is not a duration",
+		},
+		{
+			name:    "zero timeout",
+			content: "[docs.fences.toml]\ncheck = [\"true\"]\ntimeout = \"0s\"\n",
+			want:    "docs.fences.toml.timeout must be greater than zero",
+		},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+			dir := t.TempDir()
+			write(t, filepath.Join(dir, config.ProjectFile), tt.content)
+			_, err := config.Load(config.Options{Dir: dir, UserConfigPath: filepath.Join(dir, "absent.toml")})
+			require.Error(t, err)
+			assert.Contains(t, err.Error(), tt.want)
+		})
+	}
+}
+
 func TestLoadRejectsBadStyle(t *testing.T) {
 	t.Parallel()
 	dir := t.TempDir()
@@ -1928,6 +2003,8 @@ func TestKeysListsSchema(t *testing.T) {
 	assert.Contains(t, keys, "implement.style")
 	assert.Contains(t, keys, "tickets.*.fetch")
 	assert.Contains(t, keys, "docs.generated.*.run")
+	assert.Contains(t, keys, "docs.fences.*.check")
+	assert.Contains(t, keys, "docs.fences.*.timeout")
 	assert.Contains(t, keys, "docs.names.vocab.*.pattern")
 }
 

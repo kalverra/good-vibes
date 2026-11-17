@@ -68,6 +68,8 @@ already uses the XDG path, and Windows uses `%AppData%\good-vibes\config.toml`.
 | `docs.high_level.<name>.guard` | per doc | `file`, `entries`, or `off`; see [high-level docs](#high-level-docs) |
 | `docs.generated.<name>.run` | `[]` | Argv, run from the project root, whose stdout replaces the marked region body |
 | `docs.generated.<name>.timeout` | `60s` | Limit for one generator run |
+| `docs.fences.<lang>.check` | `[]` | Argv, run from the project root, that reads one fence sample on stdin and exits non-zero to fail it |
+| `docs.fences.<lang>.timeout` | `60s` | Limit for one fence check run |
 | `docs.coverage.ignore` | `["**/testdata", "**/testdata/**", "vendor/**", "node_modules/**"]` | Directory globs the coverage report skips. Listed globs replace the default. |
 | `tickets.<system>.fetch` | `[]` | Argv command that prints one ticket; `{key}` is replaced with the ticket key |
 | `tickets.<system>.url` | `""` | Optional ticket page template shown by `status`; must be http or https and contain `{key}` |
@@ -670,6 +672,31 @@ Findings use the `names-<name>` rule and the doc's changed or existing lint leve
 is one error for that vocabulary, not one finding per span. `docs.names.exclude` skips whole docs for both name rules.
 `good-vibes docs names` runs the vocabulary rule on demand and treats every doc as changed, so a stale name fails even
 in a doc this change did not touch.
+
+## Fence checks
+
+A fence is a code sample, and a full `good-vibes check` can send it to a command that parses it. Each
+`[docs.fences.<lang>]` table owns one fence language; a fence in a language with no table is not checked, so `bash` and
+`sh` are separate tables:
+
+```toml
+[docs.fences.toml]
+# Argv, not a shell string, run from the project root. It reads one sample on
+# stdin and exits non-zero to fail it. A stderr line "line N: reason" points at
+# line N of the sample.
+check = ["go", "run", "./tools/docgen", "sample", "toml"]
+timeout = "60s"
+```
+
+A language key uses lowercase letters, digits, `_`, `+`, and `-`, so `c++` works. `check` must be a non-empty argv and
+`timeout` must be a positive duration. The command must parse the sample, not run it: it executes with your own config
+and your own trust, the same as an `implement.verify` check and a generated region.
+
+The check runs once per unique language and body, several samples at a time, and reports findings in doc order. A
+`line N:` stderr line names the file line of sample line N; other stderr becomes one finding on the opening fence. A
+sample that hangs fails alone; a command that cannot start, such as a missing binary, is one finding for its language.
+ADRs, generated regions, and a fence under a `good-vibes:unchecked` marker are never run. The rule is `fences-<lang>` at
+the doc's changed or existing lint level, and `check --fast` skips it because a check may compile code.
 
 ## Coverage report
 

@@ -130,6 +130,9 @@ func Docs(opts Options) ([]Finding, error) {
 	for _, finding := range scan.LintVocab(context.Background(), opts.Config.Docs, lintOpts) {
 		findings = append(findings, docFinding(finding))
 	}
+	for _, finding := range scan.CheckFences(context.Background(), opts.Config.Docs, lintOpts) {
+		findings = append(findings, docFinding(finding))
+	}
 	return findings, nil
 }
 

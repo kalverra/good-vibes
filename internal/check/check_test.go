@@ -418,6 +418,39 @@ func TestDocsFenceMarkerRule(t *testing.T) {
 	}
 }
 
+func TestDocsFenceCheck(t *testing.T) {
+	t.Parallel()
+	root := t.TempDir()
+	cfg := config.Config{Docs: config.DocsConfig{
+		Root:  "docs",
+		Types: map[string]config.DocType{"concept": {Dir: "concepts"}},
+		Lint:  config.LintConfig{Existing: "warn", Changed: "error"},
+		Fences: map[string]config.FenceCheck{
+			"sh": {Check: []string{"sh", "-c", "cat >/dev/null; echo 'line 1: bad' >&2; exit 1"}},
+		},
+	}}
+	doc := "---\nid: demo\ntitle: Demo\ntype: concept\nsummary: A doc.\n---\n# Demo\n\n" +
+		"```sh\nbad\n```\n"
+	require.NoError(t, fsx.WriteFile(filepath.Join(root, "docs", "concepts", "demo.md"), []byte(doc)))
+	opts := check.Options{
+		ProjectDir: root,
+		Config:     cfg,
+		Changed:    map[string]bool{"docs/concepts/demo.md": true},
+	}
+
+	findings, err := check.Docs(opts)
+	require.NoError(t, err)
+	fences := findingsByRule(findings, "fences-sh")
+	require.Len(t, fences, 1)
+	assert.Equal(t, check.Error, fences[0].Severity)
+	assert.Contains(t, fences[0].Message, "bad")
+
+	opts.Fast = true
+	findings, err = check.Docs(opts)
+	require.NoError(t, err)
+	assert.Empty(t, findingsByRule(findings, "fences-sh"), "--fast must skip the fence check")
+}
+
 // findingsByRule keeps the findings from one rule.
 func findingsByRule(findings []check.Finding, rule string) []check.Finding {
 	kept := make([]check.Finding, 0, len(findings))

@@ -78,6 +78,15 @@ Markers inside a code fence or an indented block are examples, not regions.
 
 _Avoid:_ generated block, magic block
 
+## Fence check
+
+The command a `docs.fences.<lang>` table names for one fence language. A full `check` sends each doc fence in that
+language to the command on stdin and fails the sample on a non-zero exit. A `line N:` stderr line names the file line of
+sample line N; other stderr becomes one finding on the opening fence. Identical samples run once, and a fence in a
+generated region, an ADR, or under a `good-vibes:unchecked` marker is skipped.
+
+_Avoid:_ sample test, snippet test
+
 ## Run
 
 One orchestrated pass of `good-vibes implement` over a change. Its record is `state.json` in the run folder.

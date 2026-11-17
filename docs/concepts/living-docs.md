@@ -71,9 +71,15 @@ into a fence.
 
 ## Code fences
 
-A fence is a code sample. A full check may verify a sample against a configured command, and some samples are foreign on
-purpose: a `mise.toml` that only looks like good-vibes config, for example. Opt such a fence out with an HTML comment on
-the nearest non-blank line above it:
+A fence is a code sample. A `[docs.fences.<lang>]` table turns on the check for one fence language: its `check` argv
+reads one sample on stdin and exits non-zero to fail it, and a `line N: reason` line on stderr points at line N of the
+sample. A full `good-vibes check` runs each unique sample once, several at a time, and maps a finding back to the file
+line an editor opens. A language with no table is not checked, so `bash` and `sh` stay separate. `check --fast` skips
+these checks because a check may compile code.
+
+Some samples are right by construction or are history, so they never run: a fence inside a generated region, a fence in
+a decision doc, and a fence under a marker. Some other samples are foreign on purpose: a `mise.toml` that only looks
+like good-vibes config, for example. Opt such a fence out with an HTML comment on the nearest non-blank line above it:
 
 ````markdown
 <!-- good-vibes:unchecked a mise.toml, not good-vibes config -->

@@ -413,6 +413,7 @@ type DocsConfig struct {
 	Types     map[string]DocType      `toml:"types"`
 	HighLevel map[string]HighLevelDoc `toml:"high_level"`
 	Generated map[string]Generated    `toml:"generated"`
+	Fences    map[string]FenceCheck   `toml:"fences"`
 	Coverage  CoverageConfig          `toml:"coverage"`
 }
 
@@ -562,6 +563,42 @@ func (g Generated) TimeoutDuration() time.Duration {
 	parsed, err := time.ParseDuration(g.Timeout)
 	if err != nil || parsed <= 0 {
 		return DefaultGeneratedTimeout
+	}
+	return parsed
+}
+
+// FenceCheck configures the check for one fence language. A doc fence in that
+// language is sent to the command on stdin, and a non-zero exit fails it.
+type FenceCheck struct {
+	// Check is an argv, not a shell string, run from the project root. It
+	// reads one sample on stdin and exits non-zero to fail it.
+	Check []string `toml:"check"`
+	// Timeout bounds one check run. Empty means DefaultFenceTimeout.
+	Timeout string `toml:"timeout"`
+}
+
+// DefaultFenceTimeout bounds one fence check run.
+const DefaultFenceTimeout = 60 * time.Second
+
+// fenceLangPattern matches the language key in a docs.fences table and the rule
+// it reports as. Digits and punctuation suit real fence languages such as c++.
+var fenceLangPattern = regexp.MustCompile(`^[a-z0-9_+-]+$`)
+
+// ValidFenceLang reports whether a name can be a docs.fences language and a
+// rule suffix.
+func ValidFenceLang(name string) bool {
+	return fenceLangPattern.MatchString(name)
+}
+
+// TimeoutDuration returns the timeout, falling back to the default for an unset
+// or invalid value. Load validates the value first.
+func (f FenceCheck) TimeoutDuration() time.Duration {
+	if f.Timeout == "" {
+		return DefaultFenceTimeout
+	}
+	parsed, err := time.ParseDuration(f.Timeout)
+	if err != nil || parsed <= 0 {
+		return DefaultFenceTimeout
 	}
 	return parsed
 }
@@ -1323,6 +1360,9 @@ func (c Config) validateDocs() error {
 	if err := c.validateGeneratedDocs(); err != nil {
 		return err
 	}
+	if err := c.validateFences(); err != nil {
+		return err
+	}
 	if err := validateGlobs("docs.names.exclude", c.Docs.Names.Exclude); err != nil {
 		return err
 	}
@@ -1717,6 +1757,17 @@ func (d DocsConfig) GeneratedNames() []string {
 	return SortedGeneratedNames(d.Generated)
 }
 
+// FenceLangs returns configured fence languages in sorted order. TOML tables
+// are maps, so the order in the file is not kept.
+func (d DocsConfig) FenceLangs() []string {
+	langs := make([]string, 0, len(d.Fences))
+	for lang := range d.Fences {
+		langs = append(langs, lang)
+	}
+	sort.Strings(langs)
+	return langs
+}
+
 // SortedGeneratedNames returns the keys of a generated-region table in sorted
 // order. DocsConfig and the generated package share it, so the order a region
 // is checked and written in has one definition.
@@ -1754,6 +1805,40 @@ func (c Config) validateGeneratedDocs() error {
 			parsed, err := time.ParseDuration(generator.Timeout)
 			if err != nil {
 				return fmt.Errorf("%s.timeout %q is not a duration, for example 60s", key, generator.Timeout)
+			}
+			if parsed <= 0 {
+				return fmt.Errorf("%s.timeout must be greater than zero", key)
+			}
+		}
+	}
+	return nil
+}
+
+// validateFences checks every [docs.fences.<lang>] table. A language no fence
+// can match, an empty check command, and a bad timeout all fail at load, so a
+// typo surfaces before a check runs.
+func (c Config) validateFences() error {
+	for _, lang := range c.Docs.FenceLangs() {
+		key := "docs.fences." + lang
+		fence := c.Docs.Fences[lang]
+		if !ValidFenceLang(lang) {
+			return fmt.Errorf(
+				"%s: language must use lowercase letters, digits, underscores, pluses, and hyphens",
+				key,
+			)
+		}
+		if len(fence.Check) == 0 {
+			return fmt.Errorf("%s.check must not be empty", key)
+		}
+		for i, arg := range fence.Check {
+			if strings.TrimSpace(arg) == "" {
+				return fmt.Errorf("%s.check[%d] must not be empty", key, i)
+			}
+		}
+		if fence.Timeout != "" {
+			parsed, err := time.ParseDuration(fence.Timeout)
+			if err != nil {
+				return fmt.Errorf("%s.timeout %q is not a duration, for example 60s", key, fence.Timeout)
 			}
 			if parsed <= 0 {
 				return fmt.Errorf("%s.timeout must be greater than zero", key)

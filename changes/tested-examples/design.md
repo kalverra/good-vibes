@@ -360,7 +360,7 @@ with generated regions, and three generators that need care to parse a CLI and a
 
 ### Phase 2: Check fences with configured commands
 
-- [ ] Add `RunArgvInput` and `ArgvError` with unchanged error text, `docs.fences.<lang>` config with validation and
+- [x] Add `RunArgvInput` and `ArgvError` with unchanged error text, `docs.fences.<lang>` config with validation and
       `docgen:keys` rows, and `Scan.CheckFences` with dedupe, the worker pool, and `line N:` mapping, called from
       `check.Docs` outside fast mode; update `docs/reference/config.md`, `docs/concepts/living-docs.md`, and the `docs`
       skill copies, and add **Fence check** to `GLOSSARY.md`
