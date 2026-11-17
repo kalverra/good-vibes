@@ -1381,7 +1381,7 @@ type: concept
 	assert.Contains(t, h.out.String(), "error")
 }
 
-func TestDocsLintFixRemovesRetiredKeys(t *testing.T) {
+func TestDocsLintRejectsRetiredKeys(t *testing.T) {
 	t.Parallel()
 	h := newHarness(t)
 	doc := `---
@@ -1392,7 +1392,6 @@ type: concept
 summary: How a change moves through good-vibes.
 sources:
   - "internal/cli/*.go"
-last_verified: 2026-10-28
 tags: [flow]
 ---
 # The flow
@@ -1400,18 +1399,13 @@ tags: [flow]
 	require.NoError(t, fsx.WriteFile(h.path("docs/concepts/flow.md"), []byte(doc)))
 
 	out := h.mustRun("docs", "lint")
-	assert.Contains(t, out, "retired")
+	assert.Contains(t, out, "front-matter")
+	assert.Contains(t, out, "sources")
 
-	out = h.mustRun("docs", "lint", "--fix")
-	assert.Contains(t, out, "fixed docs/concepts/flow.md")
-	assert.Contains(t, out, "ok")
-
-	fixed, err := os.ReadFile(h.path("docs/concepts/flow.md"))
-	require.NoError(t, err)
-	assert.NotContains(t, string(fixed), "last_verified")
-	assert.NotContains(t, string(fixed), "sources:")
-	assert.Contains(t, string(fixed), "# keep this comment")
-	assert.Contains(t, string(fixed), "tags: [flow]")
+	err := h.run("docs", "lint", "--all")
+	require.ErrorIs(t, err, cli.ErrFindings)
+	assert.Contains(t, h.out.String(), "front-matter")
+	assert.Contains(t, h.out.String(), "sources")
 }
 
 func TestDocsNames(t *testing.T) {

@@ -53,7 +53,6 @@ func TestDoneWritesADRAndRemovesChange(t *testing.T) {
 	assert.Equal(t, "Rate limit the API", doc.Meta.Title)
 	assert.Equal(t, "decision", doc.Meta.Type)
 	assert.Equal(t, "Add per-key limits.", doc.Meta.Summary)
-	assert.Empty(t, doc.Meta.LastVerified, "an ADR carries no last_verified")
 	assert.True(t, markdown.HasSection(doc.Body, "Context"))
 	assert.True(t, markdown.HasSection(doc.Body, "Goals and non-goals"))
 	assert.True(t, markdown.HasSection(doc.Body, "Decision"))

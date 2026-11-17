@@ -40,8 +40,6 @@ title: Deploy the API
 type: runbook
 summary: How to deploy the API safely.
 tags: [deploy]
-sources: ["internal/cli/*.go"]
-last_verified: 2026-10-01
 ---
 
 # Deploy the API
@@ -222,19 +220,18 @@ Ship it.
 			message: `missing "## Steps" section`,
 		},
 		{
-			name: "retired keys",
+			name: "retired key",
 			files: map[string]string{"docs/concepts/flow.md": `---
 id: flow
 title: The flow
 type: concept
 summary: A flow.
 sources: ["internal/cli/*.go"]
-last_verified: 2026-10-01
 ---
 # The flow
 `},
-			rule:    "retired",
-			message: "docs lint --fix",
+			rule:    "front-matter",
+			message: "sources",
 		},
 		{
 			name: "missing related doc",
@@ -929,58 +926,6 @@ summary: Another summary.
 	assert.True(t, tree.IndexOutdated(scan(t, root), "demo", "docs/nav.json"))
 }
 
-func TestFixRetired(t *testing.T) {
-	t.Parallel()
-	const before = `---
-# keep this comment
-id: flow
-title: The flow
-type: concept
-summary: A flow.
-sources:
-  - "internal/cli/*.go"
-  - "internal/docs/*.go"
-last_verified: 2026-10-01
-tags: [docs]
----
-
-# The flow
-
-Body stays put.
-`
-	const want = `---
-# keep this comment
-id: flow
-title: The flow
-type: concept
-summary: A flow.
-tags: [docs]
----
-
-# The flow
-
-Body stays put.
-`
-	path := "docs/concepts/flow.md"
-	root := newProject(t, map[string]string{path: before})
-
-	fixed, err := scan(t, root).FixRetired()
-	require.NoError(t, err)
-	assert.Equal(t, []string{path}, fixed)
-
-	got, err := os.ReadFile(filepath.Join(root, path)) //nolint:gosec // fixed test path
-	require.NoError(t, err)
-	assert.Equal(t, want, string(got))
-
-	after := scan(t, root)
-	assert.Empty(t, after.Docs[0].Retired)
-	assert.Empty(t, after.Lint(testConfig(), docs.LintOptions{Changed: map[string]bool{path: true}}))
-
-	fixed, err = after.FixRetired()
-	require.NoError(t, err)
-	assert.Empty(t, fixed, "a second fix is a no-op")
-}
-
 func TestRenderDecision(t *testing.T) {
 	t.Parallel()
 	content, err := docs.RenderDecision(docs.Decision{
@@ -1002,7 +947,6 @@ func TestRenderDecision(t *testing.T) {
 	assert.Equal(t, "use-toml", doc.Meta.ID)
 	assert.Equal(t, "Use TOML: config files", doc.Meta.Title)
 	assert.Equal(t, "decision", doc.Meta.Type)
-	assert.Empty(t, doc.Meta.LastVerified, "an ADR carries no last_verified")
 	assert.Equal(t, "Use TOML.", doc.Meta.Summary, "the summary is the first sentence of Decision")
 	assert.Equal(t, "We hand-edited YAML.", mustSection(t, doc, "Why"))
 	assert.Equal(t, "Use TOML. It is strict and small.", mustSection(t, doc, "Decision"))

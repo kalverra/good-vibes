@@ -237,15 +237,13 @@ func (c *command) docsCoverageCmd() *cobra.Command {
 
 func (c *command) docsLintCmd() *cobra.Command {
 	var all bool
-	var fix bool
 	cmd := &cobra.Command{
 		Use:   "lint",
 		Short: "Check doc front matter and sections",
 		Long: "Changed docs must pass; untouched docs warn. Changed files come from git.\n" +
-			"Use --all in CI to check every doc. --fix deletes retired front matter keys.",
+			"Use --all in CI to check every doc.",
 		Example: `good-vibes docs lint
-good-vibes docs lint --all
-good-vibes docs lint --fix`,
+good-vibes docs lint --all`,
 		Args: cobra.NoArgs,
 		RunE: func(_ *cobra.Command, _ []string) error {
 			tree, loaded, dir, err := c.docsTree()
@@ -260,21 +258,6 @@ good-vibes docs lint --fix`,
 			if err != nil {
 				return err
 			}
-			if fix {
-				fixed, err := scan.FixRetired()
-				if err != nil {
-					return err
-				}
-				for _, path := range fixed {
-					writef(c.app.Stdout, "fixed %s\n", path)
-				}
-				if len(fixed) > 0 {
-					scan, err = tree.Scan()
-					if err != nil {
-						return err
-					}
-				}
-			}
 			findings := scan.Lint(loaded.Config.Docs, docs.LintOptions{
 				Changed:   changed,
 				ChangeDir: loaded.Config.Change.Dir,
@@ -283,7 +266,6 @@ good-vibes docs lint --fix`,
 		},
 	}
 	cmd.Flags().BoolVar(&all, "all", false, "treat every doc as changed, for CI")
-	cmd.Flags().BoolVar(&fix, "fix", false, "delete retired front matter keys")
 	return cmd
 }
 

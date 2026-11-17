@@ -454,7 +454,7 @@ Effort: easy (one new lint rule, a line-based front matter edit that follows `Fi
 - [x] Add the `summary` lint rule and `docs.lint.summary_max` (default 240, `0` turns the cap off) with config
       validation, the defaults row, and the regenerated config key table; update the lint rules list in
       `docs/reference/doc-front-matter.md`
-- [ ] Remove the retired keys: drop `sources` and `last_verified` from `docs.FrontMatter`, delete
+- [x] Remove the retired keys: drop `sources` and `last_verified` from `docs.FrontMatter`, delete
       `internal/docs/retired.go`, the `Retired` field, the `retired` rule, and `FixRetired`, and confirm no doc or
       template carries either key; remove the retired-keys text from `docs/concepts/living-docs.md`,
       `docs/reference/doc-front-matter.md`, and `docs/reference/commands.md`

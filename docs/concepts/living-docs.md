@@ -44,8 +44,7 @@ ignoring case and that each has a definition.
 ## Front matter
 
 Every doc starts with YAML front matter: an id, a title, a type, and a one-sentence summary. The full field list is in
-[the front matter reference](../reference/doc-front-matter.md). `sources` and `last_verified` are retired; lint reports
-them, and `good-vibes docs lint --fix` deletes them.
+[the front matter reference](../reference/doc-front-matter.md).
 
 `covers` names the code a doc describes. Each entry is a plain project-relative path, a file or a directory, and a
 directory covers every path under it. Globs are not allowed: an old `sources` glob grew to match files the doc never

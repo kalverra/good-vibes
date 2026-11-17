@@ -15,19 +15,15 @@ import (
 )
 
 // FrontMatter is the YAML header every living doc carries. Covers names the
-// code the doc describes: project-relative files or directories. Sources and
-// LastVerified are retired: they stay so strict decoding still loads old docs.
-// Lint reports them, and `docs lint --fix` removes them.
+// code the doc describes: project-relative files or directories.
 type FrontMatter struct {
-	ID           string   `yaml:"id"`
-	Title        string   `yaml:"title"`
-	Type         string   `yaml:"type"`
-	Summary      string   `yaml:"summary"`
-	Covers       []string `yaml:"covers,omitempty"`
-	Tags         []string `yaml:"tags,omitempty"`
-	Related      []string `yaml:"related,omitempty"`
-	Sources      []string `yaml:"sources,omitempty"`
-	LastVerified string   `yaml:"last_verified,omitempty"`
+	ID      string   `yaml:"id"`
+	Title   string   `yaml:"title"`
+	Type    string   `yaml:"type"`
+	Summary string   `yaml:"summary"`
+	Covers  []string `yaml:"covers,omitempty"`
+	Tags    []string `yaml:"tags,omitempty"`
+	Related []string `yaml:"related,omitempty"`
 }
 
 // Doc is one parsed Markdown doc.
@@ -45,8 +41,6 @@ type Doc struct {
 	// editor opens. A Doc built without Load leaves it 0, and findings keep the
 	// body's own numbers.
 	BodyLine int
-	// Retired lists the retired front matter keys this file still carries.
-	Retired []string
 }
 
 // Load reads one doc file. Front matter keys are strict, so a typo fails loudly
@@ -74,7 +68,6 @@ func Load(path string) (*Doc, error) {
 		Meta:     meta,
 		Body:     string(body),
 		BodyLine: bodyLine,
-		Retired:  retiredIn(header),
 	}, nil
 }
 

@@ -102,7 +102,6 @@ accepted change that amends the doc. See [configuration](config.md#high-level-do
 - every `covers` entry is a plain project-relative path, listed once, and exists
 - a decision doc carries no `covers`: an ADR records history and never goes on the impact list
 - every `good-vibes:unchecked` marker gives a reason and sits above a fence
-- no retired keys are present
 
 See [code fences](../concepts/living-docs.md#code-fences) for the marker and the fence checks it opts out of.
 
@@ -112,13 +111,3 @@ above apply too.
 Severity comes from the config. Changed files use `docs.lint.changed` and everything else uses `docs.lint.existing`.
 Both accept `off`, `warn`, or `error`. A missing `covers` entry uses the changed level when the entry, or a path under
 it, changed, so a change that deletes code fails until the doc covering it drops the entry.
-
-## Retired keys
-
-`sources` and `last_verified` are retired. The loader still reads them, so an old doc opens, but nothing acts on them
-and lint reports a `retired` finding. Run `good-vibes docs lint --fix` to delete both keys from every doc. The fix is
-line-based: other keys, comments, and spacing stay as they were, and a second run changes nothing.
-
-A doc gets re-read because a change alters the behavior its summary covers, not because a date says to. The final
-reviewer holds the docs map and the diff, and asks for the update when the two disagree. See
-[living docs](../concepts/living-docs.md).

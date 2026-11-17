@@ -186,7 +186,8 @@ func TestDocTemplatesLoad(t *testing.T) {
 			assert.Equal(t, "demo-doc", doc.Meta.ID)
 			assert.Equal(t, "Demo: a doc", doc.Meta.Title)
 			assert.NotEmpty(t, doc.Meta.Type)
-			assert.Empty(t, doc.Meta.LastVerified, "doc templates do not date a doc")
+			assert.NotContains(t, string(content), "last_verified", "doc templates do not date a doc")
+			assert.NotContains(t, string(content), "sources:", "doc templates do not list sources")
 		})
 	}
 }

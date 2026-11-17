@@ -135,9 +135,6 @@ func lintDoc(
 		add("front-matter", "missing "+strings.Join(missing, ", "))
 	}
 	lintSummary(doc.Meta.Summary, cfg.Lint.SummaryMax, add)
-	if len(doc.Retired) > 0 {
-		add("retired", retiredMessage)
-	}
 
 	highLevel, isHighLevel := cfg.HighLevel[doc.Meta.Type]
 	docType, hasType := cfg.Types[doc.Meta.Type]
