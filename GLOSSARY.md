@@ -46,6 +46,14 @@ _Avoid:_ decision doc
 `docs/`. They describe the system as it is now, not its history. `ARCHITECTURE.md` and `GLOSSARY.md` sit outside the
 tree but are living docs too.
 
+## Coverage
+
+The code a doc names in its `covers` front matter: plain project-relative files or directories, where a directory
+covers every path under it. A change reads coverage to find the docs it must re-check, and the coverage report lists
+code directories that no doc covers.
+
+_Avoid:_ mapping, sources
+
 ## Generated region
 
 A span of a doc between `<!-- good-vibes:generated <name> -->` and `<!-- good-vibes:end <name> -->` whose body comes

@@ -87,12 +87,21 @@ func (s Scan) Lint(cfg config.DocsConfig, opts LintOptions) []Finding {
 				Message:  message,
 			})
 		}
-		lintDoc(doc, cfg, opts, s.ProjectDir, ids, add)
+		addAt := func(rule, message string, severity Severity) {
+			findings = append(findings, Finding{
+				Path:     doc.Path,
+				Rel:      doc.Rel,
+				Rule:     rule,
+				Severity: severity,
+				Message:  message,
+			})
+		}
+		lintDoc(doc, cfg, opts, s.ProjectDir, ids, add, addAt)
 	}
 	return findings
 }
 
-// lintDoc applies the front matter, section, and name rules to one doc.
+// lintDoc applies the front matter, covers, section, and name rules to one doc.
 func lintDoc(
 	doc *Doc,
 	cfg config.DocsConfig,
@@ -100,6 +109,7 @@ func lintDoc(
 	projectDir string,
 	ids map[string][]string,
 	add func(rule, message string),
+	addAt func(rule, message string, severity Severity),
 ) {
 	var missing []string
 	for _, field := range []struct {
@@ -148,6 +158,7 @@ func lintDoc(
 		}
 	}
 	lintNames(doc, projectDir, cfg, opts.ChangeDir, add)
+	lintCovers(doc, cfg, opts, projectDir, add, addAt)
 }
 
 // lintSections requires every named level-two section.
@@ -264,6 +275,13 @@ func severityFor(rel string, cfg config.LintConfig, changed map[string]bool) Sev
 		return SeverityWarn
 	}
 	return severity
+}
+
+// changedSeverity returns the lint level a changed path uses. The covers rule
+// needs it for a missing entry the diff deleted, even when the doc itself did
+// not change.
+func changedSeverity(cfg config.LintConfig) Severity {
+	return severityFor("", cfg, map[string]bool{"": true})
 }
 
 // typeList lists configured doc types for error messages.

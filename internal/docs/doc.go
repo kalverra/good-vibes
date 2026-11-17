@@ -14,7 +14,8 @@ import (
 	"github.com/kalverra/good-vibes/internal/markdown"
 )
 
-// FrontMatter is the YAML header every living doc carries. Sources and
+// FrontMatter is the YAML header every living doc carries. Covers names the
+// code the doc describes: project-relative files or directories. Sources and
 // LastVerified are retired: they stay so strict decoding still loads old docs.
 // Lint reports them, and `docs lint --fix` removes them.
 type FrontMatter struct {
@@ -22,6 +23,7 @@ type FrontMatter struct {
 	Title        string   `yaml:"title"`
 	Type         string   `yaml:"type"`
 	Summary      string   `yaml:"summary"`
+	Covers       []string `yaml:"covers,omitempty"`
 	Tags         []string `yaml:"tags,omitempty"`
 	Related      []string `yaml:"related,omitempty"`
 	Sources      []string `yaml:"sources,omitempty"`

@@ -22,6 +22,7 @@ and the Markdown linter requires it.
 | `summary` | string | yes | One sentence, used in `llms.txt` and `docs list` |
 | `tags` | list of strings | no | Free-form labels for `docs list --tag` |
 | `related` | list of strings | no | Ids of related docs; each must resolve |
+| `covers` | list of strings | no | Project-relative files or directories the doc describes; a directory covers every path under it |
 
 ```yaml
 ---
@@ -90,13 +91,16 @@ accepted change that amends the doc. See [configuration](config.md#high-level-do
 - every required section for the type exists
 - ids are unique
 - every `related` id resolves
+- every `covers` entry is a plain project-relative path, listed once, and exists
+- a decision doc carries no `covers`: an ADR records history and never goes on the impact list
 - no retired keys are present
 
 For a high-level doc, the folder rule is replaced by its configured path, and the diagram, prose, and entries rules
 above apply too.
 
 Severity comes from the config. Changed files use `docs.lint.changed` and everything else uses `docs.lint.existing`.
-Both accept `off`, `warn`, or `error`.
+Both accept `off`, `warn`, or `error`. A missing `covers` entry uses the changed level when the entry, or a path under
+it, changed, so a change that deletes code fails until the doc covering it drops the entry.
 
 ## Retired keys
 

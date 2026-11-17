@@ -44,6 +44,11 @@ Every doc starts with YAML front matter: an id, a title, a type, and a one-sente
 [the front matter reference](../reference/doc-front-matter.md). `sources` and `last_verified` are retired; lint reports
 them, and `good-vibes docs lint --fix` deletes them.
 
+`covers` names the code a doc describes. Each entry is a plain project-relative path, a file or a directory, and a
+directory covers every path under it. Globs are not allowed: an old `sources` glob grew to match files the doc never
+described. Lint checks that each entry exists, is listed once, and never appears on a decision doc. A path a change
+deletes fails lint until the doc that covers it drops the entry, even when the change did not edit the doc.
+
 ## Names in code spans
 
 Inline code is a claim that a name exists. Lint checks paths in code spans: a path resolves from the project root, or
