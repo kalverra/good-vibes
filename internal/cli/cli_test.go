@@ -830,6 +830,27 @@ func TestStatusJSON(t *testing.T) {
 	require.Error(t, h.run("status", "missing-change", "--json"))
 }
 
+func TestStatusShowsTheCloseoutState(t *testing.T) {
+	t.Parallel()
+	h := newHarness(t)
+	h.mustRun("init")
+	h.designedChange()
+
+	store := orchestrate.NewStore(h.dir)
+	store.Now = func() time.Time { return fixedNow }
+	run, err := store.New("rate-limit-api", "careful", fixedNow)
+	require.NoError(t, err)
+	run.Status = orchestrate.Running
+	run.Closeout = &orchestrate.CloseoutState{
+		Status: orchestrate.CloseoutFailed,
+		Reason: "the draft turn timed out",
+	}
+	require.NoError(t, store.Save(run))
+
+	out := h.mustRun("status", "rate-limit-api")
+	assert.Contains(t, out, "close-out: not drafted (the draft turn timed out)")
+}
+
 func TestStatusShowsLanePositionsAndTicks(t *testing.T) {
 	t.Parallel()
 	h := newHarness(t)

@@ -185,6 +185,11 @@ func (f *fakeHarness) Run(_ context.Context, req harness.Request) (harness.Resul
 			return harness.Result{}, err
 		}
 	}
+	// Stream the turn's usage before it can fail or block, the way a harness
+	// reports tokens as it goes.
+	if !review && f.usage != nil && req.Stdout != nil {
+		_, _ = fmt.Fprintln(req.Stdout, "usage")
+	}
 	if blocked {
 		return harness.Result{
 			Blocked:  true,
@@ -218,9 +223,6 @@ func (f *fakeHarness) Run(_ context.Context, req harness.Request) (harness.Resul
 		if err := f.onWorker(f, req); err != nil {
 			return harness.Result{}, err
 		}
-	}
-	if f.usage != nil && req.Stdout != nil {
-		_, _ = fmt.Fprintln(req.Stdout, "usage")
 	}
 	if req.Step.Kind == orchestrate.StepCloseout {
 		if f.skipCloseoutWrite {

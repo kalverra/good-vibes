@@ -307,7 +307,7 @@ patterns, with local verification)
       template and golden, `CloseoutState` saved at run start, `prompts/closeout.md` with `change.CloseoutGuide`, the
       step in `complete` before the summary with the tree guard, the `draft: true` marker, folding into the last
       checkpoint, and the `StepCloseout` label in `runview`; add the **Close-out draft** term to `GLOSSARY.md`
-- [ ] Make the step safe to leave and resume: soft failure with a saved reason, one repair turn, skip an existing
+- [x] Make the step safe to leave and resume: soft failure with a saved reason, one repair turn, skip an existing
       non-draft close-out, resume without a second turn, usage in `CloseoutState` read by the usage rollup and the
       summary, and a `close-out` line in the summary and `status`
 - [ ] Make `done` refuse a close-out that still carries `draft: true`, naming the line to delete, with `--force`

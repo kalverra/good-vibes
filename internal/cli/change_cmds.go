@@ -579,6 +579,9 @@ func (c *command) printStatus(cfg config.Config, ch *change.Change, dir string) 
 		if run.Gate != nil {
 			writef(out, "gate: %s\n", run.Gate.Stage)
 		}
+		if line := orchestrate.CloseoutLine(run); line != "" {
+			writef(out, "close-out: %s\n", line)
+		}
 		summaryPath, ok := runSummaryPath(dir, run, display)
 		if !ok && run.Gate != nil {
 			summaryPath, ok = plannedSummaryPath(dir, run, display), true

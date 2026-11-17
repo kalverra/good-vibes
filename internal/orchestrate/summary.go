@@ -60,6 +60,9 @@ func writeSummaryOutcome(b *strings.Builder, run *Run) {
 	if summaryOutcome(run) == "stopped" && run.StopReason != "" {
 		fmt.Fprintf(b, "- Stop reason: %s\n", run.StopReason)
 	}
+	if line := CloseoutLine(run); line != "" {
+		fmt.Fprintf(b, "- Close-out: %s\n", line)
+	}
 	if run.Gate != nil && len(run.Gate.Verdicts) > 0 {
 		for _, verdict := range run.Gate.Verdicts {
 			b.WriteString("- Final verdict: ")

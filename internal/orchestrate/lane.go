@@ -1015,7 +1015,10 @@ func (l *lane) endPhase(ctx context.Context, phase change.Phase) error {
 	l.observePhase(EventHandoffStart, phase)
 	// A run saved by an older binary may have stopped during its handoff worker
 	// turn. That turn no longer exists, so drop the marker and its open window.
-	if l.cur().Pending == "worker" {
+	// A close-out turn the run stopped on still exists, so its pending marker
+	// stays and the resume settles that turn instead of sending the prompt
+	// again.
+	if l.cur().Pending == "worker" && l.cur().Step != StepCloseout {
 		l.cur().Pending = ""
 		l.clearTask()
 		if err := l.save(); err != nil {

@@ -22,7 +22,8 @@ type Scope struct {
 }
 
 // RunScope sums the spend for the entire run: saved checkpoints plus every
-// unlanded lane and the run cursor's open window.
+// unlanded lane, the run cursor's open window, and the draft close-out turn,
+// which belongs to the run alone.
 func RunScope() Scope {
 	return Scope{kind: scopeRun}
 }
@@ -97,6 +98,11 @@ func (run *Run) Usage(scope Scope) Usage {
 		}
 		if run.InFlight != nil {
 			total = total.Add(*run.InFlight)
+		}
+		// The draft close-out turn belongs to the run, not to a phase, lane, or
+		// task. It is the one place that spend is counted.
+		if run.Closeout != nil {
+			total = total.Add(run.Closeout.Usage)
 		}
 		return total
 
