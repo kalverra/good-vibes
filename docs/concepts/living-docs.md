@@ -147,6 +147,11 @@ has one right answer. `check --fast` skips the rule, since a generator may compi
 trailing whitespace trimmed and exactly one final newline, so editor settings do not matter. Generators must be
 deterministic: a date or an absolute path makes the region flap.
 
+A table that lists three or more names from one configured vocabulary is a `hand-table` finding: a generator can print
+it, so make it a generated region. The rule reads the vocabulary patterns only, never a list command, so `docs lint` and
+`check --fast` see it. It skips docs under `docs.names.exclude`, so an ADR's history stays hand-written. Two rows read
+fine by hand and change rarely; a curated subset can still be generated, since a generator takes arguments.
+
 ## Doc impact
 
 A doc is the system as it is now, so the question is not when someone last read it but whether the current diff makes it

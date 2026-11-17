@@ -79,6 +79,9 @@ func (s Scan) Lint(cfg config.DocsConfig, opts LintOptions) []Finding {
 			ids[doc.Meta.ID] = append(ids[doc.Meta.ID], doc.Rel)
 		}
 	}
+	// The hand-table rule reads the patterns only, so one compile serves every
+	// doc without running a list command.
+	vocabs := compileVocabs(cfg.Names.Vocab)
 	for _, doc := range s.Docs {
 		severity := severityFor(doc.Rel, cfg.Lint, opts.Changed)
 		if severity == SeverityOff {
@@ -102,7 +105,7 @@ func (s Scan) Lint(cfg config.DocsConfig, opts LintOptions) []Finding {
 				Message:  message,
 			})
 		}
-		lintDoc(doc, cfg, opts, s.ProjectDir, ids, add, addAt)
+		lintDoc(doc, cfg, opts, s.ProjectDir, ids, vocabs, add, addAt)
 	}
 	return findings
 }
@@ -114,6 +117,7 @@ func lintDoc(
 	opts LintOptions,
 	projectDir string,
 	ids map[string][]string,
+	vocabs []vocabRule,
 	add func(rule, message string),
 	addAt func(rule, message string, severity Severity),
 ) {
@@ -164,6 +168,7 @@ func lintDoc(
 		}
 	}
 	lintNames(doc, projectDir, cfg, opts.ChangeDir, add)
+	lintHandTables(doc, cfg, vocabs, add)
 	lintFenceMarkers(doc, add)
 	lintCovers(doc, cfg, opts, projectDir, add, addAt)
 }

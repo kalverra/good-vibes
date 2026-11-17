@@ -480,7 +480,7 @@ Effort: easy (one new lint rule, a line-based front matter edit that follows `Fi
 
 Effort: easy (one rule over a new table parser, reusing the vocab pattern order)
 
-- [ ] Add `markdown.Tables` and the `hand-table` rule in `Scan.Lint`, using `compileVocabs` order, a three-row floor,
+- [x] Add `markdown.Tables` and the `hand-table` rule in `Scan.Lint`, using `compileVocabs` order, a three-row floor,
       and `docs.names.exclude`; describe it in `docs/concepts/living-docs.md` and the lint rules list in
       `docs/reference/doc-front-matter.md`
 

@@ -1118,6 +1118,165 @@ summary: A doc with one stale name.
 	assert.Empty(t, off)
 }
 
+func TestLintHandTables(t *testing.T) {
+	t.Parallel()
+	cfg := testConfig()
+	cfg.Names.Vocab = map[string]config.Vocab{
+		"flags": {
+			Pattern: `^(--[a-z][a-z0-9-]*)`,
+			List:    []string{"printf", "%s\n", "--all"},
+		},
+		"commands": {
+			Pattern: `^good-vibes ([a-z][a-z -]*)`,
+			List:    []string{"printf", "%s\n", "docs lint"},
+			Match:   config.VocabMatchPrefix,
+		},
+		"config-keys": {
+			Pattern: `^((?:docs|change)\.[a-z0-9_.<>*-]+)`,
+			List:    []string{"printf", "%s\n", "docs.root"},
+			Match:   config.VocabMatchPrefix,
+		},
+	}
+	path := "docs/concepts/hand-table.md"
+	tests := []struct {
+		name    string
+		rows    []string
+		exclude []string
+		message string
+	}{
+		{
+			name:    "three names fail",
+			rows:    []string{"`docs.root`", "`docs.nav`", "`docs.lint.changed`"},
+			message: "line 10: table lists 3 config-keys names by hand; make it a generated region",
+		},
+		{
+			name:    "four names fail",
+			rows:    []string{"`docs.root`", "`docs.nav`", "`docs.lint.changed`", "`docs.lint.existing`"},
+			message: "table lists 4 config-keys names by hand",
+		},
+		{
+			name: "two names pass",
+			rows: []string{"`docs.root`", "`docs.nav`"},
+		},
+		{
+			name: "mixed vocabularies pass",
+			rows: []string{"`good-vibes docs lint`", "`good-vibes init`", "`docs.root`", "`docs.nav`"},
+		},
+		{
+			name: "prose beside a span passes",
+			rows: []string{"`docs.root` root", "`docs.nav` nav", "`docs.lint.changed` level"},
+		},
+		{
+			name: "two spans in one cell pass",
+			rows: []string{"`docs.root` or `docs.nav`", "`docs.lint.changed` or `docs.lint.existing`", "`docs.root`"},
+		},
+		{
+			name: "an unowned name passes",
+			rows: []string{"`docs.root`", "`docs.nav`", "`not-a-name`"},
+		},
+		{
+			name:    "an excluded doc passes",
+			rows:    []string{"`docs.root`", "`docs.nav`", "`docs.lint.changed`"},
+			exclude: []string{path},
+		},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+			docCfg := cfg
+			if len(tt.exclude) > 0 {
+				docCfg = testConfig()
+				docCfg.Names.Vocab = cfg.Names.Vocab
+				docCfg.Names.Exclude = tt.exclude
+			}
+			root := newProject(t, map[string]string{path: handTableDoc(tt.rows...)})
+			findings := scanWith(t, root, docCfg).Lint(docCfg, docs.LintOptions{
+				Changed: map[string]bool{path: true},
+			})
+			if tt.message == "" {
+				assert.Empty(t, findings)
+				return
+			}
+			require.Len(t, findings, 1)
+			assert.Equal(t, "hand-table", findings[0].Rule)
+			assert.Contains(t, findings[0].Message, tt.message)
+			assert.Equal(t, docs.SeverityError, findings[0].Severity)
+		})
+	}
+}
+
+func TestLintHandTableGeneratedAndFenced(t *testing.T) {
+	t.Parallel()
+	cfg := testConfig()
+	cfg.Names.Vocab = map[string]config.Vocab{
+		"config-keys": {
+			Pattern: `^((?:docs|change)\.[a-z0-9_.<>*-]+)`,
+			List:    []string{"printf", "%s\n", "docs.root"},
+		},
+	}
+	rows := "| `docs.root` |\n| `docs.nav` |\n| `docs.lint.changed` |\n"
+	doc := `---
+id: hand-table
+title: Hand table
+type: concept
+summary: A table of names.
+---
+
+# Hand table
+
+<!-- good-vibes:generated demo -->
+| Key |
+|---|
+` + rows + `<!-- good-vibes:end demo -->
+
+` + "```markdown\n| Key |\n|---|\n" + rows + "```\n"
+	root := newProject(t, map[string]string{"docs/concepts/hand-table.md": doc})
+
+	findings := scanWith(t, root, cfg).Lint(cfg, docs.LintOptions{
+		Changed: map[string]bool{"docs/concepts/hand-table.md": true},
+	})
+
+	assert.Empty(t, findings, "a generated table and a fenced example are not hand-written tables")
+}
+
+func TestLintHandTableFirstPatternWins(t *testing.T) {
+	t.Parallel()
+	cfg := testConfig()
+	cfg.Names.Vocab = map[string]config.Vocab{
+		"alpha": {
+			Pattern: `^(docs\.[a-z.]+)`,
+			List:    []string{"printf", "%s\n", "docs.root"},
+		},
+		"beta": {
+			Pattern: `^(docs\.[a-z.]+)`,
+			List:    []string{"printf", "%s\n", "docs.nav"},
+		},
+	}
+	root := newProject(t, map[string]string{
+		"docs/concepts/hand-table.md": handTableDoc("`docs.root`", "`docs.nav`", "`docs.lint.changed`"),
+	})
+
+	findings := scanWith(t, root, cfg).Lint(cfg, docs.LintOptions{
+		Changed: map[string]bool{"docs/concepts/hand-table.md": true},
+	})
+
+	require.Len(t, findings, 1)
+	assert.Equal(t, "hand-table", findings[0].Rule)
+	assert.Contains(t, findings[0].Message, "table lists 3 alpha names by hand")
+}
+
+// handTableDoc builds a concept doc whose body is a table with one row per
+// first-column cell.
+func handTableDoc(rows ...string) string {
+	var body strings.Builder
+	body.WriteString("---\nid: hand-table\ntitle: Hand table\ntype: concept\nsummary: A table of names.\n---\n\n")
+	body.WriteString("# Hand table\n\n| Name | Meaning |\n|---|---|\n")
+	for _, row := range rows {
+		body.WriteString("| " + row + " | a meaning |\n")
+	}
+	return body.String()
+}
+
 func TestLintDuplicateID(t *testing.T) {
 	t.Parallel()
 	root := newProject(t, map[string]string{

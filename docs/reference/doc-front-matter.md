@@ -130,6 +130,8 @@ diff as the doc that needs it.
 - every `related` id resolves
 - every `covers` entry is a plain project-relative path, listed once, and exists
 - a decision doc carries no `covers`: an ADR records history and never goes on the impact list
+- a table of three or more names from one configured vocabulary is hand-written (`hand-table`); make it a generated
+  region
 - every `good-vibes:unchecked` marker gives a reason and sits above a fence
 
 The budget rules are off until a type sets `max_lines`, `max_spans_per_100_lines`, or `allowed_fences`; see
