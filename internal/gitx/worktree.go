@@ -464,6 +464,19 @@ func (w *Worktree) ChangedSince(base string) ([]string, error) {
 	return strings.Split(out, "\n"), nil
 }
 
+// ChangedBetweenTrees returns the paths that differ between two trees. It reads
+// the trees directly, so it never touches the index or working tree.
+func (w *Worktree) ChangedBetweenTrees(from, to string) ([]string, error) {
+	out, err := w.localRepo().trimmed("diff-tree", "--no-commit-id", "--name-only", "-r", from, to)
+	if err != nil {
+		return nil, err
+	}
+	if out == "" {
+		return nil, nil
+	}
+	return strings.Split(out, "\n"), nil
+}
+
 // RefHash returns the commit a ref points at. ok is false for a missing ref.
 func (r *Repo) RefHash(ref string) (hash string, ok bool, err error) {
 	out, ok, err := r.runOptional("rev-parse", "--verify", "--quiet", ref)

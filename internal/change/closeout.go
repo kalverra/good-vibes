@@ -1,6 +1,7 @@
 package change
 
 import (
+	_ "embed"
 	"errors"
 	"fmt"
 	"io/fs"
@@ -9,11 +10,24 @@ import (
 	"regexp"
 	"strings"
 
+	"gopkg.in/yaml.v3"
+
+	"github.com/kalverra/good-vibes/internal/frontmatter"
 	"github.com/kalverra/good-vibes/internal/markdown"
 )
 
 // CloseoutFile is the close-out an agent writes before a change closes.
 const CloseoutFile = "closeout.md"
+
+// CloseoutDraftKey is the front matter key that marks a close-out a person has
+// not reviewed yet.
+const CloseoutDraftKey = "draft"
+
+// CloseoutGuide is the close-out contract. The close skill and the run's draft
+// prompt both carry it, so the rules live in one place.
+//
+//go:embed closeout_guide.md
+var CloseoutGuide string
 
 // CloseoutSections are the sections every close-out must have, in order.
 // `done` appends them to the ADR after the proposal's sections.
@@ -42,6 +56,29 @@ func (c *Change) LoadCloseout() (*Closeout, error) {
 		return nil, fmt.Errorf("read close-out: %w", err)
 	}
 	return &Closeout{Path: path, Body: string(content)}, nil
+}
+
+// IsDraft reports whether the close-out still carries the `draft: true`
+// marker a run writes.
+func (c *Closeout) IsDraft() bool {
+	return CloseoutIsDraft([]byte(c.Body))
+}
+
+// CloseoutIsDraft reports whether a close-out body still carries the
+// `draft: true` marker. A close-out without front matter, or with any other
+// draft value, is not a draft.
+func CloseoutIsDraft(content []byte) bool {
+	header, _, ok := frontmatter.Split(content)
+	if !ok {
+		return false
+	}
+	var meta struct {
+		Draft bool `yaml:"draft"`
+	}
+	if err := yaml.Unmarshal(header, &meta); err != nil {
+		return false
+	}
+	return meta.Draft
 }
 
 // Sections returns the body of each required section, in order. A missing or

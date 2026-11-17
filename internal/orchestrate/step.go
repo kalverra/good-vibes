@@ -16,6 +16,9 @@ const (
 	StepHandoff = "handoff"
 	// StepFinalFix is a worker turn that fixes the final gate.
 	StepFinalFix = "final-fix"
+	// StepCloseout is a worker turn that drafts the close-out after the final
+	// gate approves.
+	StepCloseout = "closeout"
 	// StepTaskReview is a reviewer turn on one task.
 	StepTaskReview = "task-review"
 	// StepPhaseReview is a reviewer turn on a whole phase.

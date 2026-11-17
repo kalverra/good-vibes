@@ -101,6 +101,10 @@ type Run struct {
 	// Gate is the final gate's saved position. It is nil before the gate
 	// starts and on runs that have no final settings.
 	Gate *GateState `json:"gate,omitempty"`
+	// Closeout is the draft close-out turn's saved position. It is nil when
+	// the run does not draft: config turned it off, or the run predates the
+	// field.
+	Closeout *CloseoutState `json:"closeout,omitempty"`
 	// CommitPer remembers the grouping of the last real commit.
 	CommitPer string `json:"commit_per,omitempty"`
 }
@@ -377,6 +381,29 @@ func (f FinalLineup) Clone() FinalLineup {
 		MaxRounds:     f.MaxRounds,
 		ReviewersFrom: f.ReviewersFrom,
 	}
+}
+
+// Closeout statuses. A pending draft runs on the next complete pass, a drafted
+// one is never rewritten, and a failed one is kept with its reason.
+const (
+	CloseoutPending = "pending"
+	CloseoutDrafted = "drafted"
+	CloseoutFailed  = "failed"
+)
+
+// CloseoutState is the draft close-out turn's saved position. Status makes the
+// step safe to run again after a stop: pending drafts again from a fresh
+// session, while drafted and failed are done.
+type CloseoutState struct {
+	// Worker is the role that drafted the close-out, saved so a resume keeps
+	// the same agent even when config changes.
+	Worker Role `json:"worker"`
+	// Status is pending, drafted, or failed.
+	Status string `json:"status"`
+	// Reason explains a failed draft.
+	Reason string `json:"reason,omitempty"`
+	// Usage is the spend of every draft turn.
+	Usage Usage `json:"usage"`
 }
 
 // hasSettings reports whether a run saved settings. A run from before this

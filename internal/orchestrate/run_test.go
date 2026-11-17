@@ -130,6 +130,7 @@ type fakeHarness struct {
 	skipNoteWrite     bool
 	skipFirstNote     bool
 	skipPhaseFixNote  bool
+	skipCloseoutWrite bool
 	noteSkipped       map[int]bool
 	usage             *harness.Usage
 	reviewerUsage     *harness.Usage
@@ -221,6 +222,15 @@ func (f *fakeHarness) Run(_ context.Context, req harness.Request) (harness.Resul
 	if f.usage != nil && req.Stdout != nil {
 		_, _ = fmt.Fprintln(req.Stdout, "usage")
 	}
+	if req.Step.Kind == orchestrate.StepCloseout {
+		if f.skipCloseoutWrite {
+			return harness.Result{Session: "worker-session"}, nil
+		}
+		if err := writeCloseoutDraft(req.Dir); err != nil {
+			return harness.Result{}, err
+		}
+		return harness.Result{Session: "worker-session"}, nil
+	}
 	if !f.skipWorkWrite {
 		if err := fsx.WriteFile(
 			filepath.Join(req.Dir, "work.txt"),
@@ -290,6 +300,20 @@ func (f *fakeHarness) writeNote(req harness.Request) error {
 		label,
 	)
 	return fsx.WriteFile(filepath.Join(req.Dir, rel), []byte(body))
+}
+
+// writeCloseoutDraft writes a close-out that satisfies the guide and carries
+// the draft marker.
+func writeCloseoutDraft(dir string) error {
+	body := "---\ndraft: true\n---\n\n# Close-out\n\n" +
+		"## Consequences\n\nPer-key limits are easy to tune.\n\n" +
+		"## Alternatives considered\n\nNone.\n\n" +
+		"## Implementation notes\n\nNone.\n\n" +
+		"## Follow-ups\n\nNone.\n"
+	return fsx.WriteFile(
+		filepath.Join(dir, "changes", runSlug, change.CloseoutFile),
+		[]byte(body),
+	)
 }
 
 // syncBuffer is a goroutine-safe output buffer for runs whose lanes write at
@@ -448,6 +472,9 @@ Add per-key limits.
 	cfg := loaded.Config
 	cfg.DefaultHarness = "fake"
 	cfg.Implement.CallTimeout = "10s"
+	// Most loop tests exercise the task loop. Close-out tests turn the draft
+	// turn back on.
+	cfg.Implement.Closeout.Draft = false
 	// Most loop tests exercise task cadence; phase cadence tests set it
 	// explicitly.
 	cfg.Implement.ReviewCadence = "task"

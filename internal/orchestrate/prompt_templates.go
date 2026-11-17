@@ -17,6 +17,7 @@ const (
 	integrationTemplate     = "integration"
 	finalWorkerTemplate     = "final-worker"
 	finalReviewerTemplate   = "final-reviewer"
+	closeoutTemplate        = "closeout"
 	// finalReviewerDocsTemplate is the embedded doc re-ask prompt. It is not
 	// configurable, so it keeps its own name.
 	finalReviewerDocsTemplate = "final-reviewer-docs"
@@ -33,6 +34,8 @@ type promptSet struct {
 	integration   *template.Template
 	finalWorker   *template.Template
 	finalReviewer *template.Template
+	// closeout drafts the close-out after the final gate.
+	closeout *template.Template
 	// finalReviewerDocs is the embedded doc re-ask prompt. It is not
 	// configurable: it is a mechanical follow-up to the final review.
 	finalReviewerDocs *template.Template
@@ -112,6 +115,15 @@ func loadReviewPrompts(cfg config.Config, projectDir string) (promptSet, error) 
 		return promptSet{}, fmt.Errorf("final reviewer docs prompt: %w", err)
 	}
 
+	closeout, _, err := loadPromptTemplate(
+		closeoutTemplate,
+		cfg.Implement.Prompts.Closeout,
+		projectDir,
+	)
+	if err != nil {
+		return promptSet{}, fmt.Errorf("implement.prompts.closeout: %w", err)
+	}
+
 	return promptSet{
 		reviewer:          reviewer,
 		handoff:           handoff,
@@ -119,6 +131,7 @@ func loadReviewPrompts(cfg config.Config, projectDir string) (promptSet, error) 
 		finalWorker:       finalWorker,
 		finalReviewer:     finalReviewer,
 		finalReviewerDocs: finalReviewerDocs,
+		closeout:          closeout,
 		context:           context,
 		finalDocsAsked:    strings.Contains(finalReviewerSource, ".ImpactDocs"),
 	}, nil

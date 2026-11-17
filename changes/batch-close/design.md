@@ -303,7 +303,7 @@ patterns, with local verification)
 
 ### Phase 2: Draft the close-out in the run
 
-- [ ] Add the draft turn: `implement.closeout.*` and `implement.prompts.closeout` config with defaults and the init
+- [x] Add the draft turn: `implement.closeout.*` and `implement.prompts.closeout` config with defaults and the init
       template and golden, `CloseoutState` saved at run start, `prompts/closeout.md` with `change.CloseoutGuide`, the
       step in `complete` before the summary with the tree guard, the `draft: true` marker, folding into the last
       checkpoint, and the `StepCloseout` label in `runview`; add the **Close-out draft** term to `GLOSSARY.md`

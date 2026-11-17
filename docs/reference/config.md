@@ -115,12 +115,15 @@ already uses the XDG path, and Windows uses `%AppData%\good-vibes\config.toml`.
 | `implement.final.reviewers` | `[]` | Final reviewer roles. A bare tier uses the final worker's harness. Empty falls back to the run's reviewers when any phase uses change cadence. |
 | `implement.final.max_rounds` | `0` | Fix rounds in the final gate before the run stops. Zero inherits implement.max_rounds. |
 | `implement.final.land` | `ask` | What happens when an approved run ends: ask on a terminal, merge, check out the branch, or none to leave the commit command for later. |
+| `implement.closeout.draft` | `true` | Draft closeout.md in the change folder. A person reviews it and deletes "draft: true" before `good-vibes done`. |
+| `implement.closeout.worker` | `""` | Role that drafts it: harness, harness:tier, or harness@model. Empty uses the final gate's worker. |
 | `implement.ignore_harnesses` | `[]` | Harnesses hidden from the picker and `models` |
 | `implement.review_context` | `[]` | Files whose contents the first turn of each reviewer conversation includes |
 | `implement.prompts.reviewer` | `""` | Replacement task-review prompt template |
 | `implement.prompts.handoff_reviewer` | `""` | Replacement handoff-review prompt template |
 | `implement.prompts.final_worker` | `""` | Replacement final gate fix prompt template |
 | `implement.prompts.final_reviewer` | `""` | Replacement whole-change final review prompt template; receives `.DocsMap`, `.TouchedDocs`, and `.ImpactDocs` |
+| `implement.prompts.closeout` | `""` | Replacement close-out draft prompt template |
 | `implement.profiles.<name>.*` |  | Named run settings: `worker`, `reviewers`, `max_rounds`, `reviewer_session`, `review_cadence`, `teams`, `review_context`, `prompts.*`, and `final.*` |
 | `implement.effort.<level>` | `{}` | Profile for a rating: the key is `easy`, `medium`, or `hard`, and the value names a profile. An unmapped level falls through to `implement.profile` |
 <!-- good-vibes:end config-keys -->

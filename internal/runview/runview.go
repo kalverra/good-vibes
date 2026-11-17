@@ -477,9 +477,10 @@ func (v *View) markWork() {
 // markCursor applies one cursor to the phase or task it points at. Lane is 0
 // for the sequential lane.
 func (v *View) markCursor(cursor orchestrate.Cursor, lane int) {
-	// Final gate turns have their own state; they never mark a task.
+	// Final gate and close-out turns have their own state; they never mark a
+	// task.
 	switch cursor.Step {
-	case orchestrate.StepFinalFix, orchestrate.StepFinalReview:
+	case orchestrate.StepFinalFix, orchestrate.StepFinalReview, orchestrate.StepCloseout:
 		return
 	}
 	if kind := activityKind(cursor.Step); kind != "" {

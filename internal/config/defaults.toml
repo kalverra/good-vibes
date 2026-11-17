@@ -133,6 +133,7 @@ parallel = true
 # handoff_reviewer = ""
 # final_worker = ""
 # final_reviewer = ""
+# closeout = ""
 #
 # Profiles are named sets of run settings. A profile overlays these defaults;
 # keys it omits keep their plain value. Profiles merge across config layers, so
@@ -198,6 +199,16 @@ land = "ask"
 max_fails = 0
 # Run independent reading checks at the same time.
 parallel = true
+
+# The draft close-out turn runs after the final gate approves, before the summary,
+# so a finished run leaves changes/<slug>/closeout.md for a person to review.
+[implement.closeout]
+# Draft closeout.md in the change folder. A person reviews it and deletes
+# "draft: true" before `good-vibes done`.
+draft = true
+# Role that drafts it: harness, harness:tier, or harness@model. Empty uses the
+# final gate's worker.
+worker = ""
 
 # Per-harness settings. Tier names are abstract; map them to models here.
 # [harness.claude.tiers]
@@ -384,6 +395,7 @@ own_map = true
 # implement.prompts.handoff_reviewer | "" | Replacement handoff-review prompt template
 # implement.prompts.final_reviewer | "" | Replacement whole-change final review prompt template; receives `.DocsMap`, `.TouchedDocs`, and `.ImpactDocs`
 # implement.prompts.final_worker | "" | Replacement final gate fix prompt template
+# implement.prompts.closeout | "" | Replacement close-out draft prompt template
 # implement.profiles.<name>.* | | Named run settings: `worker`, `reviewers`, `max_rounds`, `reviewer_session`, `review_cadence`, `teams`, `review_context`, `prompts.*`, and `final.*`
 # implement.effort.<level> | {} | Profile for a rating: the key is `easy`, `medium`, or `hard`, and the value names a profile. An unmapped level falls through to `implement.profile`
 # docgen:keys-end

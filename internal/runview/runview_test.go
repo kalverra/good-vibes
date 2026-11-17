@@ -624,6 +624,22 @@ func TestSequentialTaskStates(t *testing.T) {
 	}
 }
 
+func TestCloseoutStepMarksNoTask(t *testing.T) {
+	t.Parallel()
+	root, cfg := fixtureWithRun(t, func(run *orchestrate.Run) {
+		run.Group = nil
+		run.Phase = 2
+		run.Task = 2
+		run.Step = orchestrate.StepCloseout
+		run.Round = 1
+	})
+
+	view, err := Load(cfg, root, fixtureSlug, "")
+	require.NoError(t, err)
+	assert.Equal(t, TaskQueued, taskAt(t, view, 2, 2).State)
+	assert.Nil(t, findViewPhase(view.Phases, 2).Activity)
+}
+
 func TestPhaseActivityStates(t *testing.T) {
 	t.Parallel()
 	tests := []struct {

@@ -54,5 +54,12 @@ require_accept = false
 # run = "go test -race ./..."
 # paths = ["**/*.go", "go.mod"]
 
+# The draft close-out turn writes changes/<slug>/closeout.md after the final
+# gate. A person reviews it and deletes "draft: true" before `good-vibes done`.
+#
+# [implement.closeout]
+# draft = true
+# worker = "" # empty uses the final gate's worker
+
 [docs]
 root = "docs"

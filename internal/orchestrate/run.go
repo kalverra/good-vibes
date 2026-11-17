@@ -536,7 +536,7 @@ func (r *runner) setup(ctx context.Context, repo *gitx.Repo, resume bool, initia
 	if err := r.applyRunRoles(); err != nil {
 		return err
 	}
-	if err := r.resolveFinalLineup(todo, resume); err != nil {
+	if err := r.resolveLineups(todo, resume); err != nil {
 		return err
 	}
 
@@ -585,6 +585,15 @@ func (r *runner) clearHerdrSessions() {
 	for i := range r.run.Group.Lanes {
 		r.run.Group.Lanes[i].clearWorkerReviewerSessions()
 	}
+}
+
+// resolveLineups saves the lineups later steps run: the final gate's worker
+// and reviewers, and the close-out turn's worker.
+func (r *runner) resolveLineups(todo *change.Todo, resume bool) error {
+	if err := r.resolveFinalLineup(todo, resume); err != nil {
+		return err
+	}
+	return r.resolveCloseout(resume)
 }
 
 // resolveFinalLineup saves the final gate's worker and round budget. A new run
@@ -941,7 +950,8 @@ func renderReviewerCheck(verdicts []Verdict) string {
 	return b.String()
 }
 
-// complete runs the final gate, writes the run summary, then closes the run.
+// complete runs the final gate, drafts the close-out, writes the run summary,
+// then closes the run.
 func (r *runner) complete(ctx context.Context) error {
 	if err := r.beginFinalGate(); err != nil {
 		return err
@@ -950,6 +960,9 @@ func (r *runner) complete(ctx context.Context) error {
 		return err
 	}
 	if err := r.finalGate(ctx); err != nil {
+		return err
+	}
+	if err := r.draftCloseout(ctx); err != nil {
 		return err
 	}
 	if err := r.writeRunSummary(); err != nil {

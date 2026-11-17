@@ -114,6 +114,14 @@ func TestSkillBodyDropsFrontMatter(t *testing.T) {
 	}
 }
 
+func TestCloseSkillHoldsCloseoutGuide(t *testing.T) {
+	t.Parallel()
+	body, err := templates.SkillBody("close")
+	require.NoError(t, err)
+	assert.Contains(t, string(body), change.CloseoutGuide,
+		"the close skill and the draft prompt share one guide")
+}
+
 func TestSkillDescription(t *testing.T) {
 	t.Parallel()
 	for _, skill := range templates.SkillNames() {

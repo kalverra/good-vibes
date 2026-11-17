@@ -35,6 +35,12 @@ one. Later prompts, checkpoints, and close-out read this note.
 
 `closeout.md`. Written when every phase is done. `good-vibes done` folds it into an ADR.
 
+## Close-out draft
+
+The `closeout.md` an orchestrated run writes after the final gate approves. Its `draft: true` front matter marks it
+unreviewed, and `good-vibes done` refuses it until a person deletes the line. The `close` skill writes the same file
+without the marker.
+
 ## ADR
 
 A decision record in `docs/decisions/`. The lasting record of a closed change. The change folder is deleted.
