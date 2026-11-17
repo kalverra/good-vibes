@@ -448,7 +448,8 @@ still goes back. The worker sees the reviewer's `Intent` and `Good` bullets as c
 A final review that names docs under `## Docs to check` also gets `## Docs checked`, one line per doc, as
 `still true: <why>` or `stale: <what is wrong and the fix>`. The section records the check rather than a finding list.
 A stale line becomes a `[Docs]` issue for the final worker; the prompt asks the reviewer not to repeat it under
-`## Bad`.
+`## Bad`. A listed doc the reviewer leaves out is re-asked once on the reviewer's own session; if it is still missing,
+one `[Docs]` issue names every doc that reviewer skipped.
 
 Older verdict files and custom prompts that still write `- blocker:` or `- nit:` bullets are read as issues, so both
 labels send work back. The run summary and every view report one issue count, not separate blocker and nit totals.
@@ -987,7 +988,11 @@ changed and that the diff did not edit. The default template shows the map and t
 first turn, like the other documents, but it shows the impact list on every turn, because a fix round can change it.
 Each listed doc gets one line under `## Docs checked`, either `still true: <why>` or `stale: <what is wrong and the
 fix>`. A stale doc becomes a `[Docs]` finding and starts a fix round; once the worker edits the doc, it is in the diff
-and drops off the next list. The map's summaries remain the fallback for docs the impact list does not name. The default
+and drops off the next list. A reviewer that leaves a listed doc without a readable line is asked again once, in its own
+session, with `prompts/final-reviewer-docs.md`; that mechanical turn writes `final-review-N-docs.md` with only
+`## Docs checked`, and the binary merges its doc verdicts in before it decides the gate. A doc still missing after the
+re-ask is `not judged` and becomes one `[Docs]` issue per reviewer naming every doc that reviewer skipped, so the gate
+cannot approve on silence. The map's summaries remain the fallback for docs the impact list does not name. The default
 prompt tells reviewers to skip internal refactors with no visible behavior change and never to ask for edits to an ADR.
 A custom final reviewer template opts into doc verdicts by rendering `.ImpactDocs`; one that does not is not held to
 them.
@@ -1029,8 +1034,9 @@ the current config's final reviewers and verify commands, falling back to the ru
 combined verify passes.
 
 A final gate run writes `verify-final-r<round>.log`, its worker turn writes `worker-final-r<round>.log`, and its
-reviewers write `final-review-<n>.log`, all under `.good-vibes/runs/<id>/`. Its check rows stay on the run's final gate,
-so every view shows the gate's checks rather than the last phase's.
+reviewers write `final-review-<n>.log`, all under `.good-vibes/runs/<id>/`. A doc re-ask adds
+`final-review-<n>-docs.log` and its file `final-review-<n>-docs.md`. Its check rows stay on the run's final gate, so
+every view shows the gate's checks rather than the last phase's.
 
 ## Run summary
 

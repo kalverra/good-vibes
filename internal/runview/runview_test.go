@@ -210,6 +210,19 @@ func TestLoadFinalGateAndPerPhaseCadence(t *testing.T) {
 	require.NotNil(t, view.Final.Review)
 	assert.Equal(t, "final-review-1.md", view.Final.Review.File)
 	assert.True(t, view.Final.Review.Approved)
+
+	// The doc re-ask writes its own file. It is not a verdict, even when it is
+	// newer and sorts after the reviewer's file.
+	require.NoError(t, fsx.WriteFile(
+		filepath.Join(store.Dir(run.ID), "final-review-1-docs.md"),
+		[]byte("## Docs checked\n\n- docs/concepts/x.md — still true: the rule holds.\n"),
+	))
+	view, err = Load(cfg, root, fixtureSlug, run.ID)
+	require.NoError(t, err)
+	require.NotNil(t, view.Final.Review)
+	assert.Equal(t, "final-review-1.md", view.Final.Review.File,
+		"a doc re-ask file is not the final verdict")
+	assert.True(t, view.Final.Review.Approved)
 }
 
 func TestLaneApprovedTaskCountsOnce(t *testing.T) {

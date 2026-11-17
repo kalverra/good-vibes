@@ -94,9 +94,13 @@ func (i *reviewIndex) review() *Review {
 }
 
 // finalReview parses the newest whole-change final verdict in the run folder.
+// A doc re-ask file, final-review-<n>-docs.md, is not a verdict and never
+// counts as one.
 func (i *reviewIndex) finalReview() *Review {
 	name, path := i.newest(func(name string) bool {
-		return strings.HasPrefix(name, "final-review-") && strings.HasSuffix(name, ".md")
+		return strings.HasPrefix(name, "final-review-") &&
+			strings.HasSuffix(name, ".md") &&
+			!strings.HasSuffix(name, "-docs.md")
 	})
 	return parseReview(name, path)
 }

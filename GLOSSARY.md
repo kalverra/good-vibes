@@ -65,7 +65,8 @@ _Avoid:_ affected docs, touched docs
 ## Doc verdict
 
 A final reviewer's line for one doc on the impact list: `still true: <why>` or `stale: <what is wrong and the fix>`.
-Verdicts live under `## Docs checked`. A stale verdict becomes a `[Docs]` issue; a missing one is the reviewer's gap.
+Verdicts live under `## Docs checked`. A stale verdict becomes a `[Docs]` issue. A missing one is the reviewer's gap: the
+binary asks that reviewer again once, then raises one `[Docs]` issue naming the docs it still skipped.
 
 _Avoid:_ doc check, doc finding
 

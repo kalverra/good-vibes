@@ -1404,6 +1404,176 @@ func TestRunFinalReviewStaleDocStartsFixRound(t *testing.T) {
 		"[Docs] docs/concepts/work.md — the doc still describes the old worker.")
 }
 
+// docReasks returns the doc re-ask requests the fake harness saw, in order.
+func docReasks(f *fakeHarness) []harness.Request {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	var reasks []harness.Request
+	for _, request := range f.reviewerRequests {
+		if strings.HasSuffix(request.Step.Output, "-docs.md") {
+			reasks = append(reasks, request)
+		}
+	}
+	return reasks
+}
+
+// TestRunFinalReviewReasksAnUnreadableDoc checks that the binary asks one
+// reviewer again on its own session when it leaves a listed doc without a
+// readable verdict, and that the answer is merged into the gate decision.
+func TestRunFinalReviewReasksAnUnreadableDoc(t *testing.T) {
+	t.Parallel()
+	dir, cfg := newRunProject(t)
+	commitWorkDoc(t, dir)
+	cfg.Implement.Final.Reviewers = []string{"fake@alpha", "fake@beta"}
+	fake := &fakeHarness{}
+	fake.onReviewer = func(_ *fakeHarness, path string) error {
+		switch {
+		case strings.HasSuffix(path, "final-review-1-docs.md"):
+			// The re-ask file may carry a verdict and findings. Only its doc
+			// verdicts count, so neither changes the approval.
+			return fsx.WriteFile(path, []byte(`---
+verdict: changes
+reviewer: fake
+---
+# Review
+
+## Bad
+
+- [Correctness] the re-ask cannot reject the change.
+
+## Docs checked
+
+- docs/concepts/work.md — still true: the worker still writes work.txt.
+`))
+		case strings.HasSuffix(path, "final-review-1.md"):
+			return writeVerdictWithDocs(path, "approve",
+				"docs/concepts/work.md — looks fine to me.")
+		case strings.HasSuffix(path, "final-review-2.md"):
+			return writeVerdictWithDocs(path, "approve",
+				"docs/concepts/work.md — still true: reviewer two read it.")
+		}
+		return nil
+	}
+
+	run, output, err := startRun(t, dir, cfg, fake, false)
+	require.NoError(t, err, output)
+	assert.Equal(t, orchestrate.Done, run.Status)
+	assert.Empty(t, run.Gate.Issues, "the merged verdict and the ignored findings leave no issue")
+
+	reasks := docReasks(fake)
+	require.Len(t, reasks, 1, "only the reviewer that left the doc unreadable is asked again")
+	reask := reasks[0]
+	assert.Equal(t, "review-session", reask.Session, "the re-ask resumes the reviewer's own session")
+	assert.Contains(t, reask.Prompt, "final reviewer 1")
+	assert.Contains(t, reask.Prompt, "- docs/concepts/work.md")
+	assert.Contains(t, reask.Prompt, "final-review-1-docs.md")
+	assert.Contains(t, reask.Prompt, "final.diff")
+
+	for _, request := range fake.workerRequests {
+		assert.NotEqual(t, orchestrate.StepFinalFix, request.Step.Kind,
+			"an answered re-ask approves in the same round")
+	}
+}
+
+// TestRunFinalReviewReaskStaleStartsFixRound checks that a stale answer to the
+// re-ask becomes the same [Docs] issue a fresh verdict would.
+func TestRunFinalReviewReaskStaleStartsFixRound(t *testing.T) {
+	t.Parallel()
+	dir, cfg := newRunProject(t)
+	docPath := commitWorkDoc(t, dir)
+	cfg.Implement.Final.Reviewers = []string{"fake"}
+	fake := &fakeHarness{}
+	reviews := 0
+	fake.onReviewer = func(_ *fakeHarness, path string) error {
+		switch {
+		case strings.HasSuffix(path, "final-review-1-docs.md"):
+			return writeVerdictWithDocs(path, "changes",
+				"docs/concepts/work.md — stale: the doc still describes the old worker.")
+		case strings.HasSuffix(path, "final-review-1.md"):
+			reviews++
+			if reviews == 1 {
+				return writeVerdict(path, "approve", "")
+			}
+			return writeVerdictWithDocs(path, "approve",
+				"docs/concepts/work.md — still true: the doc now describes the rounds.")
+		}
+		return nil
+	}
+	fake.onWorker = func(_ *fakeHarness, req harness.Request) error {
+		if req.Step.Kind != orchestrate.StepFinalFix {
+			return nil
+		}
+		rel, err := filepath.Rel(dir, docPath)
+		if err != nil {
+			return err
+		}
+		return fsx.WriteFile(
+			filepath.Join(req.Dir, rel),
+			[]byte(workDoc("The worker writes work.txt in rounds.")),
+		)
+	}
+
+	run, output, err := startRun(t, dir, cfg, fake, false)
+	require.NoError(t, err, output)
+	assert.Equal(t, orchestrate.Done, run.Status)
+	assert.Equal(t, 2, reviews, "the stale re-ask round and the approving round")
+	assert.Len(t, docReasks(fake), 1, "the edited doc drops off the next list")
+
+	fake.mu.Lock()
+	var fixPrompt string
+	for _, req := range fake.workerRequests {
+		if req.Step.Kind == orchestrate.StepFinalFix {
+			fixPrompt = req.Prompt
+		}
+	}
+	fake.mu.Unlock()
+	assert.Contains(t, fixPrompt,
+		"[Docs] docs/concepts/work.md — the doc still describes the old worker.")
+}
+
+// TestRunFinalReviewMissingDocBecomesOneIssue checks that a doc still missing
+// after the re-ask stops the gate from approving on silence, with one issue per
+// reviewer naming every doc it skipped.
+func TestRunFinalReviewMissingDocBecomesOneIssue(t *testing.T) {
+	t.Parallel()
+	dir, cfg := newRunProject(t)
+	commitWorkDoc(t, dir)
+	cfg.Implement.Final.Reviewers = []string{"fake"}
+	cfg.Implement.Final.MaxRounds = 1
+	fake := &fakeHarness{}
+
+	run, output, err := startRun(t, dir, cfg, fake, false)
+	require.ErrorIs(t, err, orchestrate.ErrStopped, output)
+	require.NotNil(t, run)
+	assert.Equal(t, orchestrate.Stopped, run.Status)
+	assert.Contains(t, run.StopReason, "max rounds (1) reached in the final gate")
+	assert.Len(t, docReasks(fake), 2, "one re-ask in each of the two review rounds")
+	assert.Contains(t, strings.Join(run.Gate.Issues, "\n"),
+		"[Docs] reviewer 1 gave no verdict for docs/concepts/work.md; check them against the diff")
+}
+
+// TestRunFinalReviewOverrideWithoutImpactDocsSkipsReask checks that a custom
+// final reviewer template that never renders .ImpactDocs keeps today's
+// behavior, with no re-ask and no issue for docs it was never asked about.
+func TestRunFinalReviewOverrideWithoutImpactDocsSkipsReask(t *testing.T) {
+	t.Parallel()
+	dir, cfg := newRunProject(t)
+	commitWorkDoc(t, dir)
+	require.NoError(t, fsx.WriteFile(
+		filepath.Join(dir, "final-reviewer.md"),
+		[]byte("# Custom final review for {{.Slug}}\n"),
+	))
+	cfg.Implement.Prompts.FinalReviewer = "final-reviewer.md"
+	cfg.Implement.Final.Reviewers = []string{"fake"}
+	fake := &fakeHarness{}
+
+	run, output, err := startRun(t, dir, cfg, fake, false)
+	require.NoError(t, err, output)
+	assert.Equal(t, orchestrate.Done, run.Status)
+	assert.Empty(t, run.Gate.Issues)
+	assert.Empty(t, docReasks(fake), "an unasked reviewer is not held to doc verdicts")
+}
+
 // glossaryDoc renders a small entries-guarded doc with one Run term.
 func glossaryDoc(runDefinition string) string {
 	return fmt.Sprintf(`---

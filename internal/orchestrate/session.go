@@ -120,6 +120,20 @@ type reviewerTurn struct {
 	prompt      string
 	model       string
 	step        harness.Step
+	// agent numbers the turn in events and logs. Zero means the turn's position
+	// in the batch. A doc re-ask keeps its reviewer's number.
+	agent int
+	// docsOnly marks a doc re-ask turn. Its file holds only `## Docs checked`,
+	// so the batch reads doc verdicts from it and ignores everything else.
+	docsOnly bool
+}
+
+// agentNumber is the number that names this turn in events and logs.
+func (t reviewerTurn) agentNumber(index int) int {
+	if t.agent > 0 {
+		return t.agent
+	}
+	return index + 1
 }
 
 // reviewerOutcome is one reviewer's result.

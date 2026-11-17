@@ -534,11 +534,34 @@ func (p finalReviewerPrompt) TouchedDocList() string {
 // ImpactDocList is one bullet per doc on the impact list, with the covers
 // entries and changed paths that put it there.
 func (p finalReviewerPrompt) ImpactDocList() string {
-	lines := make([]string, 0, len(p.ImpactDocs))
-	for _, doc := range p.ImpactDocs {
+	return impactDocLines(p.ImpactDocs)
+}
+
+// impactDocLines renders one bullet per impact doc, naming the covers entries
+// and changed paths that put it on the list.
+func impactDocLines(impact []docs.ImpactDoc) string {
+	lines := make([]string, 0, len(impact))
+	for _, doc := range impact {
 		lines = append(lines, "- "+doc.Rel+" ("+doc.Detail()+")")
 	}
 	return strings.Join(lines, "\n")
+}
+
+// finalReviewerDocsPrompt is the context for one doc re-ask turn. It names the
+// docs the reviewer skipped and the file to write, so it works on a resumed
+// session and on a harness that starts a fresh conversation.
+type finalReviewerDocsPrompt struct {
+	Slug        string
+	Reviewer    string
+	Number      int
+	MissingDocs []docs.ImpactDoc
+	DiffPath    string
+	OutputPath  string
+}
+
+// MissingDocList is one bullet per doc that still needs a verdict.
+func (p finalReviewerDocsPrompt) MissingDocList() string {
+	return impactDocLines(p.MissingDocs)
 }
 
 // handoffReviewPrompt asks a reviewer to check a phase handoff.

@@ -2134,13 +2134,14 @@ func (l *lane) runReviewers(ctx context.Context, turns []reviewerTurn) ([]Verdic
 	for i, turn := range turns {
 		index := i
 		reviewer := turn
+		agent := reviewer.agentNumber(index)
 		l.observe(EventReviewStarted, func(event *Event) {
-			event.Agent = index + 1
+			event.Agent = agent
 			event.AgentRole = reviewer.role
 			event.State = AgentWorking
 			event.Detail = reviewer.reviewer
 		})
-		l.observeSession(index+1, reviewer.role, l.cur().Sessions[reviewer.sessionKey])
+		l.observeSession(agent, reviewer.role, l.cur().Sessions[reviewer.sessionKey])
 	}
 	if len(turns) > 0 {
 		if step := turns[0].step.Kind; step != "" {
@@ -2172,7 +2173,7 @@ func (l *lane) runReviewers(ctx context.Context, turns []reviewerTurn) ([]Verdic
 				req:      req,
 				role:     reviewer.roleKey,
 				spec:     reviewer.role,
-				agent:    i + 1,
+				agent:    reviewer.agentNumber(i),
 				logName:  reviewer.logName,
 				reviewer: true,
 			})
@@ -2185,7 +2186,12 @@ func (l *lane) runReviewers(ctx context.Context, turns []reviewerTurn) ([]Verdic
 				return
 			}
 			archiveVerdict(reviewer.path, reviewer.archivePath)
-			verdict := requireVerdict(reviewer.path, reviewer.reviewer)
+			var verdict Verdict
+			if reviewer.docsOnly {
+				verdict = parseDocVerdictFile(reviewer.path, reviewer.reviewer)
+			} else {
+				verdict = requireVerdict(reviewer.path, reviewer.reviewer)
+			}
 			outcomes[i] = reviewerOutcome{verdict: verdict, session: result.Session}
 		})
 	}
@@ -2194,9 +2200,10 @@ func (l *lane) runReviewers(ctx context.Context, turns []reviewerTurn) ([]Verdic
 	verdicts := make([]Verdict, 0, len(turns))
 	blockedRole, blockedAgent, blockedPrompted := "", "", false
 	for i, outcome := range outcomes {
+		agent := turns[i].agentNumber(i)
 		if outcome.err != nil {
 			l.observe(EventReviewDone, func(event *Event) {
-				event.Agent = i + 1
+				event.Agent = agent
 				event.AgentRole = turns[i].role
 				event.State = AgentFailed
 				event.Detail = outcome.err.Error()
@@ -2205,7 +2212,7 @@ func (l *lane) runReviewers(ctx context.Context, turns []reviewerTurn) ([]Verdic
 		}
 		if outcome.blocked {
 			l.observe(EventReviewDone, func(event *Event) {
-				event.Agent = i + 1
+				event.Agent = agent
 				event.AgentRole = turns[i].role
 				event.State = AgentBlocked
 			})
@@ -2215,13 +2222,13 @@ func (l *lane) runReviewers(ctx context.Context, turns []reviewerTurn) ([]Verdic
 			continue
 		}
 		state := AgentPassed
-		if !outcome.verdict.Approved {
+		if !turns[i].docsOnly && !outcome.verdict.Approved {
 			state = AgentFailed
 		}
 		verdict := outcome.verdict
 		role := turns[i].role
 		l.observe(EventReviewDone, func(event *Event) {
-			event.Agent = i + 1
+			event.Agent = agent
 			event.AgentRole = role
 			event.State = state
 			event.Issues = len(verdict.Issues)
@@ -2231,7 +2238,7 @@ func (l *lane) runReviewers(ctx context.Context, turns []reviewerTurn) ([]Verdic
 		})
 		if outcome.session != "" {
 			l.cur().Sessions[turns[i].sessionKey] = outcome.session
-			l.observeSession(i+1, role, outcome.session)
+			l.observeSession(agent, role, outcome.session)
 		}
 		if err := l.clearPending(turns[i].roleKey); err != nil {
 			return nil, err

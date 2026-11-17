@@ -241,6 +241,55 @@ func TestApplyDocVerdicts(t *testing.T) {
 	assert.Empty(t, unasked[0].Docs, "unasked docs are not recorded")
 }
 
+func TestParseDocVerdictFileIgnoresVerdictAndFindings(t *testing.T) {
+	t.Parallel()
+	dir := t.TempDir()
+	path := writeTestFile(t, filepath.Join(dir, "final-review-1-docs.md"), `---
+verdict: changes
+reviewer: claude:top
+---
+# Review
+
+## Bad
+
+- [Correctness] not a doc verdict.
+
+## Docs checked
+
+- docs/a.md — stale: the rule changed.
+`)
+	verdict := parseDocVerdictFile(path, "fallback")
+	assert.Empty(t, verdict.Issues, "a re-ask cannot add a finding")
+	assert.False(t, verdict.Approved, "a re-ask cannot approve or reject")
+	assert.Equal(t, []DocVerdict{
+		{Path: "docs/a.md", Stale: true, Reason: "the rule changed."},
+	}, verdict.Docs)
+
+	absent := parseDocVerdictFile(filepath.Join(dir, "absent.md"), "fallback")
+	assert.Empty(t, absent.Docs, "a missing re-ask file leaves the docs unjudged")
+}
+
+func TestMissingDocIssuesNamesEverySkippedDoc(t *testing.T) {
+	t.Parallel()
+	impact := []docs.ImpactDoc{{Rel: "docs/a.md"}, {Rel: "docs/b.md"}}
+	verdicts := []Verdict{
+		{Approved: true, Docs: []DocVerdict{
+			{Path: "docs/a.md", Reason: "still true."},
+			{Path: "docs/b.md", Reason: "still true."},
+		}},
+		{Approved: true},
+	}
+
+	missingDocIssues(verdicts, impact)
+
+	assert.Empty(t, verdicts[0].Issues, "a reviewer that judged every doc gets no issue")
+	assert.True(t, verdicts[0].Approved)
+	assert.Equal(t, []string{
+		"[Docs] reviewer 2 gave no verdict for docs/a.md, docs/b.md; check them against the diff",
+	}, verdicts[1].Issues, "one issue names every doc the reviewer skipped")
+	assert.False(t, verdicts[1].Approved)
+}
+
 func TestRequireVerdictMissingIsIssue(t *testing.T) {
 	t.Parallel()
 	verdict := requireVerdict(filepath.Join(t.TempDir(), "none.md"), "claude:top")

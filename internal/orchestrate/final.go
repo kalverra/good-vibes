@@ -507,9 +507,92 @@ func (l *lane) finalReview(
 	if err != nil {
 		return nil, l.stop(err.Error())
 	}
+	if l.r.prompts.finalDocsAsked {
+		verdicts, err = l.reaskDocVerdicts(ctx, verdicts, impactDocs, diffPath)
+		if err != nil {
+			return nil, l.stop(err.Error())
+		}
+	}
 	applyDocVerdicts(verdicts, impactDocs, l.r.prompts.finalDocsAsked)
+	if l.r.prompts.finalDocsAsked {
+		missingDocIssues(verdicts, impactDocs)
+	}
 	if err := l.checkReviewTree(preTree); err != nil {
 		return nil, err
+	}
+	return verdicts, nil
+}
+
+// reaskDocVerdicts runs one doc re-ask turn for each reviewer that left listed
+// docs without a readable verdict. The turn resumes the reviewer's own session
+// and writes a separate final-review-N-docs.md, so it cannot change the
+// reviewer's approve or changes answer; the binary merges only its doc verdicts
+// in. A reviewer gets at most one re-ask per round: a doc still missing after it
+// becomes one issue in missingDocIssues.
+func (l *lane) reaskDocVerdicts(
+	ctx context.Context,
+	verdicts []Verdict,
+	impact []docs.ImpactDoc,
+	diffPath string,
+) ([]Verdict, error) {
+	if len(impact) == 0 {
+		return verdicts, nil
+	}
+	turns := make([]reviewerTurn, 0, len(verdicts))
+	for i := range verdicts {
+		missing := missingImpactDocs(verdicts[i].Docs, impact)
+		if len(missing) == 0 {
+			continue
+		}
+		role := l.lineup().Reviewers[i]
+		name := fmt.Sprintf("final-review-%d-docs.md", i+1)
+		path := filepath.Join(l.worktree.Dir, ".good-vibes", "runs", l.runID(), name)
+		_ = os.Remove(path)
+		l.r.report(
+			"final review: reviewer %d left %d doc(s) without a verdict; asking again",
+			i+1,
+			len(missing),
+		)
+		prompt, err := renderPrompt(l.r.prompts.finalReviewerDocs, finalReviewerDocsPrompt{
+			Slug:        l.r.opts.Slug,
+			Reviewer:    role.String(),
+			Number:      i + 1,
+			MissingDocs: missing,
+			DiffPath:    diffPath,
+			OutputPath:  path,
+		})
+		if err != nil {
+			return nil, err
+		}
+		turns = append(turns, reviewerTurn{
+			adapter:     l.reviewerAdapters()[i],
+			reviewer:    role.String(),
+			role:        role,
+			roleKey:     fmt.Sprintf("reviewer-%d", i+1),
+			path:        path,
+			archivePath: filepath.Join(l.r.runs.Dir(l.runID()), name),
+			sessionKey:  fmt.Sprintf("reviewer-%d-final", i+1),
+			logName:     fmt.Sprintf("final-review-%d-docs.log", i+1),
+			prompt:      prompt,
+			model:       modelFor(l.r.opts.Config, role),
+			step:        harness.Step{Kind: StepFinalReview, Output: path},
+			agent:       i + 1,
+			docsOnly:    true,
+		})
+	}
+	if len(turns) == 0 {
+		return verdicts, nil
+	}
+	answers, err := l.runReviewers(ctx, turns)
+	if err != nil {
+		return nil, err
+	}
+	for i, turn := range turns {
+		if i >= len(answers) {
+			break
+		}
+		target := turn.agent - 1
+		verdicts[target].Docs = append(verdicts[target].Docs, answers[i].Docs...)
 	}
 	return verdicts, nil
 }

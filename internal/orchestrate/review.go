@@ -242,6 +242,20 @@ func parseDocVerdict(text string) (DocVerdict, bool) {
 	return DocVerdict{Path: pathText, Stale: stale, Reason: reason}, true
 }
 
+// parseDocVerdictFile reads a doc re-ask file. It keeps only `## Docs checked`
+// and drops everything else, so a re-ask that also writes a verdict or `## Bad`
+// bullets cannot change the reviewer's approve or changes answer.
+func parseDocVerdictFile(path, reviewer string) Verdict {
+	verdict := Verdict{Reviewer: reviewer, Path: path}
+	content, err := os.ReadFile(path) //nolint:gosec // path is built from the run folder
+	if err != nil {
+		return verdict
+	}
+	_, body, _ := frontmatter.Split(content)
+	_, _, _, verdict.Docs = parseVerdictBody(string(body))
+	return verdict
+}
+
 // applyDocVerdicts keeps the doc verdicts for docs on the impact list and
 // turns a stale one into a `[Docs]` issue. When the final reviewer template
 // does not render .ImpactDocs, the reviewer was never asked for doc verdicts,
@@ -286,6 +300,45 @@ func applyDocVerdicts(verdicts []Verdict, impact []docs.ImpactDoc, asked bool) {
 		if stale {
 			verdict.Approved = false
 		}
+	}
+}
+
+// missingImpactDocs returns the impact docs that have no readable verdict in
+// the list, in impact order.
+func missingImpactDocs(verdicts []DocVerdict, impact []docs.ImpactDoc) []docs.ImpactDoc {
+	given := make(map[string]bool, len(verdicts))
+	for _, doc := range verdicts {
+		given[doc.Path] = true
+	}
+	var missing []docs.ImpactDoc
+	for _, doc := range impact {
+		if given[doc.Rel] {
+			continue
+		}
+		missing = append(missing, doc)
+	}
+	return missing
+}
+
+// missingDocIssues adds one issue per reviewer whose docs are still without a
+// readable verdict after the re-ask. The doc stays out of the reviewer's Doc
+// verdicts, so the record marks it not judged.
+func missingDocIssues(verdicts []Verdict, impact []docs.ImpactDoc) {
+	for i := range verdicts {
+		missing := missingImpactDocs(verdicts[i].Docs, impact)
+		if len(missing) == 0 {
+			continue
+		}
+		paths := make([]string, 0, len(missing))
+		for _, doc := range missing {
+			paths = append(paths, doc.Rel)
+		}
+		verdicts[i].Issues = append(verdicts[i].Issues, fmt.Sprintf(
+			"[Docs] reviewer %d gave no verdict for %s; check them against the diff",
+			i+1,
+			strings.Join(paths, ", "),
+		))
+		verdicts[i].Approved = false
 	}
 }
 

@@ -195,6 +195,34 @@ func TestDefaultFinalReviewerTemplateImpactDocs(t *testing.T) {
 	}
 }
 
+// TestDefaultFinalReviewerDocsTemplate checks that the doc re-ask prompt names
+// the reviewer, the skipped docs, the diff, and the file to write, so it works
+// on a resumed session and on a fresh conversation.
+func TestDefaultFinalReviewerDocsTemplate(t *testing.T) {
+	t.Parallel()
+	prompts, err := loadReviewPrompts(config.Config{}, t.TempDir())
+	require.NoError(t, err)
+
+	prompt, err := renderPrompt(prompts.finalReviewerDocs, finalReviewerDocsPrompt{
+		Slug:     "rate-limit-api",
+		Reviewer: "claude:top",
+		Number:   2,
+		MissingDocs: []docs.ImpactDoc{{
+			Rel:     "docs/concepts/living-docs.md",
+			Entries: []string{"internal/docs"},
+			Changed: []string{"internal/docs/lint.go"},
+		}},
+		DiffPath:   "/tmp/final.diff",
+		OutputPath: "/tmp/final-review-2-docs.md",
+	})
+	require.NoError(t, err)
+	assert.Contains(t, prompt, "final reviewer 2 (claude:top)")
+	assert.Contains(t, prompt, "- docs/concepts/living-docs.md (internal/docs: lint.go)")
+	assert.Contains(t, prompt, "/tmp/final.diff")
+	assert.Contains(t, prompt, "/tmp/final-review-2-docs.md")
+	assert.Contains(t, prompt, "## Docs checked")
+}
+
 func TestLoadReviewPromptsDetectsImpactDocs(t *testing.T) {
 	t.Parallel()
 	dir := t.TempDir()

@@ -17,6 +17,9 @@ const (
 	integrationTemplate     = "integration"
 	finalWorkerTemplate     = "final-worker"
 	finalReviewerTemplate   = "final-reviewer"
+	// finalReviewerDocsTemplate is the embedded doc re-ask prompt. It is not
+	// configurable, so it keeps its own name.
+	finalReviewerDocsTemplate = "final-reviewer-docs"
 )
 
 //go:embed prompts/*.md
@@ -30,7 +33,10 @@ type promptSet struct {
 	integration   *template.Template
 	finalWorker   *template.Template
 	finalReviewer *template.Template
-	context       string
+	// finalReviewerDocs is the embedded doc re-ask prompt. It is not
+	// configurable: it is a mechanical follow-up to the final review.
+	finalReviewerDocs *template.Template
+	context           string
 	// finalDocsAsked is true when the final reviewer template renders
 	// .ImpactDocs, so the reviewer is held to a verdict for every listed doc.
 	finalDocsAsked bool
@@ -101,14 +107,20 @@ func loadReviewPrompts(cfg config.Config, projectDir string) (promptSet, error) 
 		)
 	}
 
+	finalReviewerDocs, _, err := loadPromptTemplate(finalReviewerDocsTemplate, "", projectDir)
+	if err != nil {
+		return promptSet{}, fmt.Errorf("final reviewer docs prompt: %w", err)
+	}
+
 	return promptSet{
-		reviewer:       reviewer,
-		handoff:        handoff,
-		integration:    integration,
-		finalWorker:    finalWorker,
-		finalReviewer:  finalReviewer,
-		context:        context,
-		finalDocsAsked: strings.Contains(finalReviewerSource, ".ImpactDocs"),
+		reviewer:          reviewer,
+		handoff:           handoff,
+		integration:       integration,
+		finalWorker:       finalWorker,
+		finalReviewer:     finalReviewer,
+		finalReviewerDocs: finalReviewerDocs,
+		context:           context,
+		finalDocsAsked:    strings.Contains(finalReviewerSource, ".ImpactDocs"),
 	}, nil
 }
 

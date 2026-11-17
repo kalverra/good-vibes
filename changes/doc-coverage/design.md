@@ -532,7 +532,7 @@ it decides, and keeps the prompt contract custom templates depend on)
       `[Docs]` issue, enforced only when the template source renders `.ImpactDocs`; update the final gate and prompt
       override text in `docs/concepts/orchestrated-runs.md` and `docs/reference/config.md`, the run bullet of the Doc
       impact section in `docs/concepts/living-docs.md`, and add the **Doc verdict** term to `GLOSSARY.md`
-- [ ] Re-ask a reviewer that left listed docs without a readable verdict: one turn per reviewer per round on its own
+- [x] Re-ask a reviewer that left listed docs without a readable verdict: one turn per reviewer per round on its own
       session with `prompts/final-reviewer-docs.md`, writing `final-review-N-docs.md`, merged into its doc verdicts
       before `checkReviewTree` and the gate decision; docs still missing become one `[Docs]` issue per reviewer and are
       marked `not judged`; describe the re-ask in the final gate section of `docs/concepts/orchestrated-runs.md`
