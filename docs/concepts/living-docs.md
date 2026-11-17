@@ -160,10 +160,12 @@ A doc is the system as it is now, so the question is not when someone last read 
 wrong.
 
 - **In a run**, the final reviewer gets the impact list on every turn: the docs whose `covers` entries hold a changed
-  path and that the diff did not edit. It opens each one and writes `still true: <why>` or `stale: <what is wrong and
-  the fix>` under `## Docs checked`. A stale doc becomes a `[Docs]` finding and starts a fix round; once the worker
-  edits it, the doc is in the diff and drops off the next list. The docs map and the list of docs the run touched are
-  the fallback for docs with no `covers` entry; a reviewer sees them on its first turn only.
+  path and that the diff did not edit. It opens each one and writes `still true: <why>` or
+  `stale: <what is wrong and the fix>` under `## Docs checked`. A stale doc becomes a `[Docs]` finding and starts a fix
+  round; once the worker edits it, the doc is in the diff and drops off the next list. An added or raised
+  [`budget` override](../reference/doc-front-matter.md#budget-overrides) is a `[Docs]` finding too, unless its reason
+  holds: the doc still needs the room, and the reason says what for. The docs map and the list of docs the run touched
+  are the fallback for docs with no `covers` entry; a reviewer sees them on its first turn only.
 - **In a session**, run `good-vibes docs impact` before writing the phase handoff. It lists the docs whose `covers`
   entries the diff touched and that the diff did not edit. Open each one, update the ones the phase made wrong, and note
   each in the handoff's **Done** section as `updated` or `still true: <why>`. Use `--base <ref>` to compare against an

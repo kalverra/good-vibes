@@ -63,6 +63,9 @@ changes, open it and check whether it is still true. A doc the change makes wron
 
 - [Docs] docs/concepts/x.md — Says <old behavior>; the change now <new behavior>. Fix: update <section>.
 
+An added or raised `budget` override is a `[Docs]` finding unless its reason holds: the doc still needs the room, and
+the reason says what for.
+
 Do not ask for docs on internal refactors with no visible behavior change. ADRs under decisions/ are history; never
 ask to edit them.
 {{end}}

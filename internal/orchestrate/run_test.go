@@ -1170,6 +1170,37 @@ func commitLimitsDoc(t *testing.T, dir string) {
 	gitRun(t, dir, "commit", "-q", "-m", "add docs")
 }
 
+// commitADR writes one ADR and commits it, so a run worktree starts with
+// history the main docs map must not list.
+func commitADR(t *testing.T, dir string) {
+	t.Helper()
+	require.NoError(t, fsx.WriteFile(
+		filepath.Join(dir, "docs", "decisions", "rate-limits.md"),
+		[]byte(`---
+id: rate-limits
+title: Rate limits in the gateway
+type: decision
+summary: Put rate limits in the gateway.
+---
+# Rate limits in the gateway
+
+## Context
+
+Clients hammer the API.
+
+## Goals and non-goals
+
+Share capacity fairly.
+
+## Decision
+
+Rate limits live in the gateway.
+`),
+	))
+	gitRun(t, dir, "add", "docs")
+	gitRun(t, dir, "commit", "-q", "-m", "add adr")
+}
+
 // limitsDoc renders the limits concept doc with the given body line.
 func limitsDoc(body string) string {
 	return fmt.Sprintf(`---
@@ -1229,6 +1260,31 @@ func TestRunFinalReviewPromptCarriesDocs(t *testing.T) {
 		"the map comes from a fresh scan of the worktree",
 	)
 	assert.Contains(t, prompt, "Tests, Docs, Performance")
+}
+
+func TestRunFinalReviewDocsMapOmitsADRs(t *testing.T) {
+	t.Parallel()
+	dir, cfg := newRunProject(t)
+	commitLimitsDoc(t, dir)
+	commitADR(t, dir)
+	cfg.Implement.Final.Reviewers = []string{"fake"}
+	fake := &fakeHarness{}
+
+	run, output, err := startRun(t, dir, cfg, fake, false)
+	require.NoError(t, err, output)
+	assert.Equal(t, orchestrate.Done, run.Status)
+
+	prompt := finalGatePrompt(t, fake)
+	require.NotEmpty(t, prompt)
+	assert.Contains(t, prompt, "## Docs\n")
+	assert.Contains(
+		t,
+		prompt,
+		"- [Decision map](decisions/llms.txt): Listed in its own map.",
+		"the main map links the ADR map",
+	)
+	assert.NotContains(t, prompt, "Rate limits in the gateway", "the ADR title stays out of the main map")
+	assert.NotContains(t, prompt, "decisions/rate-limits.md", "no ADR entry reaches the final reviewer's map")
 }
 
 func TestRunFinalReviewOmitsDocsMapOnResumedTurn(t *testing.T) {

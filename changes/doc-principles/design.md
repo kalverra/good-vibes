@@ -491,7 +491,7 @@ Effort: easy (one rule over a new table parser, reusing the vocab pattern order)
       one `check` warning per stale map; regenerate `docs/llms.txt` and `docs/decisions/llms.txt`; update "The map" in
       `docs/concepts/living-docs.md`, `docs index` in `docs/reference/commands.md`, `docs/reference/config.md`, and the
       map step in the `docs` skill (both copies and the golden file), and add **ADR map** to `GLOSSARY.md`
-- [ ] Prove the final reviewer's `DocsMap` holds no ADR entry with a run test, and add the line to
+- [x] Prove the final reviewer's `DocsMap` holds no ADR entry with a run test, and add the line to
       `internal/orchestrate/prompts/final-reviewer.md` that an added or raised budget override is a `[Docs]` finding
       unless its reason holds; update "Doc impact" in `docs/concepts/living-docs.md`
 
