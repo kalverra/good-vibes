@@ -218,14 +218,25 @@ key by key in a project file. A profile cannot set `effort`.
 Map a change or phase rating to a profile with `implement.effort`:
 
 ```toml
+# Every mapped value names a profile, so the sample declares one per level.
 [implement.effort]
 easy = "quick"
 medium = "steady"
 hard = "careful"
+
+[implement.profiles.quick]
+worker = "fast"
+
+[implement.profiles.steady]
+worker = "mid"
+
+[implement.profiles.careful]
+worker = "claude:top"
 ```
 
-The keys are `easy`, `medium`, and `hard`, and every value must name a profile. An unknown level key, an empty value,
-and a profile name that does not exist all fail to load with the key path. A level with no entry falls through.
+The keys are `easy`, `medium`, and `hard`, and every value must name a profile defined under `implement.profiles`. An
+unknown level key, an empty value, and a profile name that does not exist all fail to load with the key path. A level
+with no entry falls through.
 
 A new orchestrated run picks its profile from `--profile`, then the change's rating mapped through `implement.effort`,
 then `implement.profile`, then the plain settings. This ranks the rating above `implement.profile`, so setting a default

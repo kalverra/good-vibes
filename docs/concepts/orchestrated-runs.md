@@ -193,9 +193,17 @@ names the reasoning depth and context breadth behind the rating, so a reader can
 [effort ratings](change-lifecycle.md#effort-ratings) grammar defines the three levels.
 
 ```toml
+# Every mapped value names a profile, so the profiles this sample maps to are
+# declared here. A real file may put them in the user config instead.
 [implement.effort]
 easy = "quick"
 hard = "careful"
+
+[implement.profiles.quick]
+worker = "fast"
+
+[implement.profiles.careful]
+worker = "claude:top"
 ```
 
 The run's profile supplies its run-wide settings and final gate, and the `by effort` roster uses each phase's own rating

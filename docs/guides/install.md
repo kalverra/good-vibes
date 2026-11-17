@@ -45,6 +45,8 @@ You need one of:
 
 4. Or pin it in `mise.toml`:
 
+   <!-- good-vibes:unchecked a mise.toml, not good-vibes config -->
+
    ```toml
    [tools]
    "go:github.com/kalverra/good-vibes/cmd/good-vibes" = "latest"

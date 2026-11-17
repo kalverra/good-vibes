@@ -387,6 +387,6 @@ Effort: easy (one generator over `go/doc` and one small example, following the e
 
 Effort: easy (declares two tables and a verify check, then works through the findings one fence at a time)
 
-- [ ] Declare `[docs.fences.toml]` and `[docs.fences.sh]` and a `docs-fences` final verify check in `good-vibes.toml`,
+- [x] Declare `[docs.fences.toml]` and `[docs.fences.sh]` and a `docs-fences` final verify check in `good-vibes.toml`,
       then fix every sample `good-vibes docs fences` reports, or mark it `good-vibes:unchecked` with a reason when it is
       wrong or foreign on purpose

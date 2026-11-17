@@ -87,6 +87,20 @@ paths = [
   "good-vibes.toml",
 ]
 
+# The fence checks parse the samples in the living docs with `go run`, so they
+# stay out of the per-turn docs check and run once at the final gate.
+[[implement.final.verify.checks]]
+name = "docs-fences"
+run = "go run ./cmd/good-vibes docs fences"
+paths = [
+  "docs/**/*.md",
+  "internal/cli/**/*.go",
+  "internal/config/**/*.go",
+  "internal/docs/**/*.go",
+  "tools/docgen/**/*.go",
+  "good-vibes.toml",
+]
+
 [docs]
 root = "docs"
 
@@ -165,4 +179,16 @@ timeout = "120s"
 # A Go example test prints its own body and expected output, so the sample in
 # the doc is the one `go test ./internal/markdown` runs.
 run = ["go", "run", "./tools/docgen", "example", "./internal/markdown", "ExampleCodeSpans"]
+timeout = "120s"
+
+# The fence checks parse a sample; they never run it. `docgen sample toml`
+# loads a snippet as one config layer over the defaults, and `docgen sample sh`
+# parses each good-vibes command line against the CLI tree without calling it.
+# They run `go run` from this worktree, as the tables above do.
+[docs.fences.toml]
+check = ["go", "run", "./tools/docgen", "sample", "toml"]
+timeout = "120s"
+
+[docs.fences.sh]
+check = ["go", "run", "./tools/docgen", "sample", "sh"]
 timeout = "120s"
