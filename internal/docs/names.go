@@ -310,9 +310,17 @@ func wildcardNamesEqual(listed, name string) bool {
 }
 
 // prefixNameMatches reports whether name is a listed name followed by its
-// arguments. The next rune must not be a letter or digit, so docsx does not
-// pass on docs.
+// arguments, or a listed key's own prefix path. The first form accepts a
+// command such as `docs lint --all` and the argument boundary must not be a
+// letter or digit, so docsx does not pass on docs. The second accepts a table
+// name such as `implement.verify` or `implement.profiles.<name>.*` when the
+// list holds only leaf keys.
 func prefixNameMatches(listed, name string) bool {
+	return literalPrefixMatches(listed, name) || wildcardPrefixMatches(listed, name)
+}
+
+// literalPrefixMatches is the command form: the listed path, then arguments.
+func literalPrefixMatches(listed, name string) bool {
 	if !strings.HasPrefix(name, listed) {
 		return false
 	}
@@ -322,6 +330,25 @@ func prefixNameMatches(listed, name string) bool {
 	}
 	next, _ := utf8.DecodeRuneInString(name[at:])
 	return !unicode.IsLetter(next) && !unicode.IsDigit(next)
+}
+
+// wildcardPrefixMatches accepts a name that stops at any dot boundary in a
+// listed key, comparing segments with placeholders. So implement.verify covers
+// implement.verify.checks, and implement.profiles.<name>.* covers every key
+// under that table.
+func wildcardPrefixMatches(listed, name string) bool {
+	listedSegs := strings.Split(listed, ".")
+	nameSegs := strings.Split(name, ".")
+	if len(nameSegs) > len(listedSegs) {
+		return false
+	}
+	for i, segment := range nameSegs {
+		if segment == listedSegs[i] || placeholderSegment(segment) || placeholderSegment(listedSegs[i]) {
+			continue
+		}
+		return false
+	}
+	return true
 }
 
 // placeholderSegment reports whether one dot segment is a wildcard: `<name>`

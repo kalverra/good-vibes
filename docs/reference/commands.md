@@ -11,7 +11,7 @@ tags: [cli]
 Every command accepts `--dir` to point at another project and `--set key=value` to override a config setting. Help is
 styled by fang, grouped by task, and includes examples for the common paths. Run `good-vibes <command> --help` for the
 full text. `good-vibes --version` prints the build version, which the release stamps into the binary.
-`good-vibes completion <shell>` prints a completion script and `good-vibes man` writes a man page.
+`good-vibes completion <shell>` prints a completion script.
 
 ## Setup
 

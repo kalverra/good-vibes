@@ -82,7 +82,9 @@ timeout = "60s"
 ```
 
 Matching treats any `<...>` segment as a wildcard on both sides, so `implement.profiles.<name>.worker` in a doc matches
-the same entry in the list, and `tickets.jira.fetch` matches `tickets.<system>.fetch`.
+the same entry in the list, and `tickets.jira.fetch` matches `tickets.<system>.fetch`. Prefix matching also accepts a
+name that stops at a dot boundary in a listed key, so a table such as `implement.verify` covers its leaf keys and
+`implement.profiles.<name>.*` covers everything under that table.
 
 ```mermaid
 sequenceDiagram
@@ -128,10 +130,15 @@ into `internal/docs` or `internal/fsx`.
 |---|---|---|
 | `commands` | `^good-vibes ([a-z][a-z -]*)` | prefix |
 | `flags` | `^(--[a-z][a-z0-9-]*)` | exact |
-| `config-keys` | `^((?:change\|docs\|flow\|harness\|herdr\|implement\|quality\|tickets)\.[a-z0-9_.<>-]+)` | exact |
+| `config-keys` | `^((?:change\|docs\|flow\|harness\|herdr\|implement\|quality\|tickets)\.[a-z0-9_.<>*-]+)` | prefix |
 
 Add `good-vibes docs names` to `[implement.final.verify]` and fix every finding the first run reports, rewriting or
-deleting stale mentions.
+deleting stale mentions. The repo's `path_ignore` also lists the user-project examples the guides name (a generated
+workflow, a site home page) and git internals, because those paths exist only after `init` or on a user's machine.
+
+The repo's `docs` verify check runs `go run ./cmd/good-vibes docs lint`, and the new final check runs `go run
+./cmd/good-vibes docs names`, so both read the worktree's config schema instead of an older installed binary that does
+not know the `docs.names` keys.
 
 ### Rejected
 
@@ -185,5 +192,5 @@ positives low across placeholders, examples, and relative paths)
 Effort: easy (adds three list subcommands following the existing docgen pattern, then fixes the findings the check
 reports)
 
-- [ ] Add `docgen names commands|flags|config-keys`, declare the vocabs and a final verify check in `good-vibes.toml`,
+- [x] Add `docgen names commands|flags|config-keys`, declare the vocabs and a final verify check in `good-vibes.toml`,
   and fix every path and name finding across `docs/`

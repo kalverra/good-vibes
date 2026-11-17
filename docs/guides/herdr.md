@@ -206,7 +206,7 @@ diagrams only here, not in other panels.
 Herdr owns the mod API and changes it between app versions. A mod error shows in `herdr-app status` and leaves the panel
 empty; the run is not affected. Running `good-vibes herdr setup` after an app or binary upgrade fixes a stale panel.
 
-Never run `herdr-app check` on `internal/herdr/mod`. It writes `herdr.d.ts`, `gpui-kit.d.ts`, and `jsconfig.json` into
+Never run `herdr-app check` on `internal/herdr/mod`. It writes herdr.d.ts, gpui-kit.d.ts, and jsconfig.json into
 the folder it checks, so on the source folder those files land in the tree and `//go:embed` picks them up. Use the `mod`
 verify check instead; it installs the mod into a temp home and checks that copy, and it runs only when a mod file or the
 installer changes.

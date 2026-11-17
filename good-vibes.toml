@@ -36,9 +36,11 @@ name = "mod"
 run = "GOOD_VIBES_HERDR_CHECK=1 go test -count=1 -run '^TestCheckEmbeddedMod$' ./internal/herdr/"
 paths = ["internal/herdr/mod/**", "internal/herdr/install.go"]
 
+# The project config uses keys a binary installed earlier may not know, so run
+# the lint from source. Same reason as the final docs checks below.
 [[implement.verify.checks]]
 name = "docs"
-run = "good-vibes docs lint"
+run = "go run ./cmd/good-vibes docs lint"
 paths = ["docs/**/*.md", "changes/**/*.md", "good-vibes.toml"]
 
 [implement.final.verify]
@@ -70,8 +72,59 @@ paths = [
   "good-vibes.toml",
 ]
 
+# The name vocabularies run their list commands, so they stay out of the
+# per-turn docs check and run once at the final gate.
+[[implement.final.verify.checks]]
+name = "docs-names"
+run = "go run ./cmd/good-vibes docs names"
+paths = [
+  "docs/**/*.md",
+  "internal/cli/**/*.go",
+  "internal/config/**/*.go",
+  "internal/docs/**/*.go",
+  "tools/docgen/**/*.go",
+  "good-vibes.toml",
+]
+
 [docs]
 root = "docs"
+
+[docs.names]
+# ADRs record history, so their old names are correct for their time.
+exclude = ["docs/decisions/**"]
+# Paths that exist only at run time or in a user's project. Listed globs
+# replace the default, so the change folder and run state stay here.
+path_ignore = [
+  ".git/**",
+  ".good-vibes/**",
+  "changes/**",
+  ".github/workflows/check.yml",
+  ".github/workflows/docs.yml",
+  "docs/decisions/**",
+  "docs/guides/index.md",
+]
+
+[docs.names.vocab.commands]
+# Capture the command path after "good-vibes ". Prefix mode accepts it followed
+# by arguments, as in `good-vibes docs lint --all`.
+pattern = '^good-vibes ([a-z][a-z -]*)'
+list = ["go", "run", "./tools/docgen", "names", "commands"]
+match = "prefix"
+timeout = "60s"
+
+[docs.names.vocab.flags]
+pattern = '^(--[a-z][a-z0-9-]*)'
+list = ["go", "run", "./tools/docgen", "names", "flags"]
+match = "exact"
+timeout = "60s"
+
+[docs.names.vocab.config-keys]
+# Prefix mode accepts a table name such as `implement.verify` or a wildcard
+# suffix such as `implement.profiles.<name>.*`, because the list holds leaves.
+pattern = '^((?:change|docs|flow|harness|herdr|implement|quality|tickets)\.[a-z0-9_.<>*-]+)'
+list = ["go", "run", "./tools/docgen", "names", "config-keys"]
+match = "prefix"
+timeout = "60s"
 
 [docs.generated.commands-setup]
 # Argv, not a shell string. It runs from the project root.

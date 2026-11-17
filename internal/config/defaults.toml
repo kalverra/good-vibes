@@ -242,8 +242,9 @@ path_ignore = []
 # pattern picks the code spans it owns, and its list command prints the names
 # that are valid. Patterns are regexes, and the first capture group, or the
 # whole match, is the name to look up. `exact` requires a listed name; `prefix`
-# also accepts a listed name followed by its arguments. Names use lowercase
-# letters, digits, and hyphens.
+# also accepts a listed name followed by its arguments, or a key's own prefix
+# path when the list holds leaves. Names use lowercase letters, digits, and
+# hyphens.
 # [docs.names.vocab.flags]
 # pattern = '^(--[a-z][a-z0-9-]*)'
 # list = ["go", "run", "./tools/docgen", "names", "flags"]
@@ -326,7 +327,7 @@ template = "decision.md"
 # docs.generated.<name>.timeout | 60s | Limit for one generator run
 # docs.names.vocab.<name>.pattern | "" | Anchored regex whose first capture group, or whole match, is the name to look up
 # docs.names.vocab.<name>.list | [] | Argv, run from the project root, that prints valid names one per line
-# docs.names.vocab.<name>.match | exact | `exact`, or `prefix` to also accept a listed name followed by its arguments
+# docs.names.vocab.<name>.match | exact | `exact`, or `prefix` to also accept a listed name followed by its arguments or a key's own prefix path
 # docs.names.vocab.<name>.timeout | 60s | Limit for one list command
 # tickets.<system>.fetch | [] | Argv command that prints one ticket; `{key}` is replaced with the ticket key
 # tickets.<system>.url | "" | Optional ticket page template shown by `status`; must be http or https and contain `{key}`

@@ -11,28 +11,99 @@ import (
 func TestNameInVocab(t *testing.T) {
 	t.Parallel()
 	listed := []string{"--all", "docs lint", "docs", "tickets.<system>.fetch", "docs.types.<name>.dir"}
+	keys := []string{
+		"implement.verify.checks",
+		"implement.profiles.<name>.final.land",
+		"docs.types.<name>.dir",
+		"docs.types.<name>.template",
+	}
 	tests := []struct {
-		name  string
-		vocab config.Vocab
-		want  bool
+		label  string
+		input  string
+		vocab  config.Vocab
+		listed []string
+		want   bool
 	}{
-		{name: "--all", vocab: config.Vocab{}, want: true},
-		{name: "--nope", vocab: config.Vocab{}, want: false},
-		{name: "docs lint", vocab: config.Vocab{}, want: true},
-		{name: "docs lint --all", vocab: config.Vocab{Match: config.VocabMatchExact}, want: false},
-		{name: "docs lint --all", vocab: config.Vocab{Match: config.VocabMatchPrefix}, want: true},
-		{name: "docs nonsense", vocab: config.Vocab{Match: config.VocabMatchExact}, want: false},
-		{name: "docs nonsense", vocab: config.Vocab{Match: config.VocabMatchPrefix}, want: true},
-		{name: "docsx", vocab: config.Vocab{Match: config.VocabMatchPrefix}, want: false},
-		{name: "tickets.jira.fetch", vocab: config.Vocab{}, want: true},
-		{name: "tickets.jira.push", vocab: config.Vocab{}, want: false},
-		{name: "docs.types.runbook.dir", vocab: config.Vocab{}, want: true},
-		{name: "docs.types.runbook.file", vocab: config.Vocab{}, want: false},
+		{label: "flag", input: "--all", want: true},
+		{label: "unknown flag", input: "--nope", want: false},
+		{label: "command", input: "docs lint", want: true},
+		{
+			label: "command with args in exact mode",
+			input: "docs lint --all",
+			vocab: config.Vocab{Match: config.VocabMatchExact},
+			want:  false,
+		},
+		{
+			label: "command with args in prefix mode",
+			input: "docs lint --all",
+			vocab: config.Vocab{Match: config.VocabMatchPrefix},
+			want:  true,
+		},
+		{
+			label: "unknown subcommand in exact mode",
+			input: "docs nonsense",
+			vocab: config.Vocab{Match: config.VocabMatchExact},
+			want:  false,
+		},
+		{
+			label: "unknown subcommand in prefix mode",
+			input: "docs nonsense",
+			vocab: config.Vocab{Match: config.VocabMatchPrefix},
+			want:  true,
+		},
+		{
+			label: "command prefix without a boundary",
+			input: "docsx",
+			vocab: config.Vocab{Match: config.VocabMatchPrefix},
+			want:  false,
+		},
+		{label: "wildcard key", input: "tickets.jira.fetch", want: true},
+		{label: "wildcard key with a bad leaf", input: "tickets.jira.push", want: false},
+		{label: "wildcard key with a concrete name", input: "docs.types.runbook.dir", want: true},
+		{label: "wildcard key with an unknown leaf", input: "docs.types.runbook.file", want: false},
+		{
+			label:  "table name is a prefix",
+			input:  "implement.verify",
+			vocab:  config.Vocab{Match: config.VocabMatchPrefix},
+			listed: keys,
+			want:   true,
+		},
+		{
+			label:  "wildcard suffix covers a table",
+			input:  "implement.profiles.<name>.*",
+			vocab:  config.Vocab{Match: config.VocabMatchPrefix},
+			listed: keys,
+			want:   true,
+		},
+		{
+			label:  "wildcard table name stops at a boundary",
+			input:  "docs.types.<name>",
+			vocab:  config.Vocab{Match: config.VocabMatchPrefix},
+			listed: keys,
+			want:   true,
+		},
+		{
+			label:  "missing leaf under a wildcard name",
+			input:  "docs.types.<name>.missing",
+			vocab:  config.Vocab{Match: config.VocabMatchPrefix},
+			listed: keys,
+			want:   false,
+		},
+		{
+			label:  "file name that looks like a key",
+			input:  "herdr.d.ts",
+			vocab:  config.Vocab{Match: config.VocabMatchPrefix},
+			listed: keys,
+			want:   false,
+		},
 	}
 	for _, tt := range tests {
-		t.Run(tt.name, func(t *testing.T) {
+		t.Run(tt.label, func(t *testing.T) {
 			t.Parallel()
-			assert.Equal(t, tt.want, nameInVocab(tt.vocab, tt.name, listed))
+			if tt.listed == nil {
+				tt.listed = listed
+			}
+			assert.Equal(t, tt.want, nameInVocab(tt.vocab, tt.input, tt.listed))
 		})
 	}
 }

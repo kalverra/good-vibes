@@ -66,8 +66,8 @@ code. Keep generators deterministic: a date or an absolute path makes the region
 
 A backticked path is a promise that it exists today. Lint resolves it from the project root, or from the doc's folder
 when it starts with `./` or `../`, and fails a changed doc when the path is missing. Put example snippets and run-time
-paths in a fence, or add a glob to `docs.names.exclude` or `docs.names.path_ignore` in `good-vibes.toml`. Do not
-backtick a path that is only an illustration.
+paths in a fence, or list the doc under `docs.names.exclude` or the path under `docs.names.path_ignore` in
+`good-vibes.toml`. Do not backtick a path that is only an illustration.
 
 ## Rules
 

@@ -52,7 +52,7 @@ already uses the XDG path, and Windows uses `%AppData%\good-vibes\config.toml`.
 | `docs.names.path_ignore` | `[]` | Path globs the path rule never checks. Empty uses the default: the change folder and .good-vibes/. |
 | `docs.names.vocab.<name>.pattern` | `""` | Anchored regex whose first capture group, or whole match, is the name to look up |
 | `docs.names.vocab.<name>.list` | `[]` | Argv, run from the project root, that prints valid names one per line |
-| `docs.names.vocab.<name>.match` | `exact` | `exact`, or `prefix` to also accept a listed name followed by its arguments |
+| `docs.names.vocab.<name>.match` | `exact` | `exact`, or `prefix` to also accept a listed name followed by its arguments or a key's own prefix path |
 | `docs.names.vocab.<name>.timeout` | `60s` | Limit for one list command |
 | `docs.types.<name>.dir` | per type | Folder that holds docs of one type |
 | `docs.types.<name>.required_sections` | `[]` | Level-two sections lint requires for the type |
@@ -116,7 +116,7 @@ and [Final gate](#final-gate) explain the checks, budgets, and environment.
 Folders must be relative and stay inside the project. Unknown keys, wrong types, bad lint levels, and escaping paths
 fail before any command runs.
 
-The old `implement.mode`, `implement.modes`, and `implement.worker_harness` keys are gone. A file that still sets one
+The old implement.mode, implement.modes, and implement.worker_harness keys are gone. A file that still sets one
 fails as an unknown setting. Use `implement.style`, `implement.profiles`, and `implement.worker` instead.
 
 `implement.verify` and `implement.final.verify` are now tables. An old string list such as `verify = ["go test ./..."]`
@@ -652,8 +652,9 @@ timeout = "60s"
 
 A span goes to the first vocabulary whose pattern matches it, in name order, so overlapping patterns stay predictable.
 `exact` requires a listed name; `prefix` also accepts a listed name followed by its arguments, which suits commands such
-as `good-vibes docs lint --all`. A `<...>` segment is a wildcard on both sides, so `tickets.jira.fetch` matches a listed
-`tickets.<system>.fetch`.
+as `good-vibes docs lint --all`. For a dotted key list, `prefix` also accepts a table name such as `implement.verify`
+or a wildcard suffix such as `implement.profiles.<name>.*` when the list holds only leaves. A `<...>` segment is a
+wildcard on both sides, so `tickets.jira.fetch` matches a listed `tickets.<system>.fetch`.
 
 Findings use the `names-<name>` rule and the doc's changed or existing lint level. A list command that fails or times out
 is one error for that vocabulary, not one finding per span. `docs.names.exclude` skips whole docs for both name rules.

@@ -62,7 +62,8 @@ You need one of:
 good-vibes --version
 ```
 
-A released build prints its tag, for example `good-vibes version 0.3.0`. A `go build` from a checkout prints `dev`.
+A released build prints its tag, for example `good-vibes --version` prints 0.3.0. A `go build` from a checkout prints
+`dev`.
 
 Downloads also ship with `checksums.txt`. To verify a manual download:
 

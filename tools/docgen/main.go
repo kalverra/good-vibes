@@ -5,6 +5,7 @@
 //
 //	docgen commands --group setup
 //	docgen config-keys
+//	docgen names commands
 package main
 
 import (
@@ -76,15 +77,17 @@ func main() {
 // to the caller, so a failed run never writes a partial table.
 func run(args []string, stdout io.Writer) error {
 	if len(args) == 0 {
-		return errors.New("usage: docgen commands --group <name> | docgen config-keys")
+		return errors.New("usage: docgen commands --group <name> | docgen config-keys | docgen names <vocabulary>")
 	}
 	switch args[0] {
 	case "commands":
 		return runCommands(args[1:], stdout)
 	case "config-keys":
 		return runConfigKeys(args[1:], stdout)
+	case "names":
+		return runNames(args[1:], stdout)
 	default:
-		return fmt.Errorf("unknown generator %q; want commands or config-keys", args[0])
+		return fmt.Errorf("unknown generator %q; want commands, config-keys, or names", args[0])
 	}
 }
 
@@ -123,6 +126,93 @@ func runConfigKeys(args []string, stdout io.Writer) error {
 		lines = append(lines, row("`"+info.Key+"`", defaultCell(info.Default), info.Meaning))
 	}
 	return writeTable(stdout, []string{"Key", "Default", "Meaning"}, lines)
+}
+
+// runNames prints one vocabulary, one name per line, for [docs.names.vocab].
+// The lists come from the same CLI tree and schema the reference tables use.
+func runNames(args []string, stdout io.Writer) error {
+	if len(args) == 0 {
+		return errors.New("usage: docgen names commands|flags|config-keys")
+	}
+	if len(args) > 1 {
+		return fmt.Errorf("names takes one vocabulary, got %q", strings.Join(args, " "))
+	}
+	var names []string
+	switch args[0] {
+	case "commands":
+		names = commandNames()
+	case "flags":
+		names = flagNames()
+	case "config-keys":
+		keys, err := config.Keys()
+		if err != nil {
+			return err
+		}
+		names = keys
+	default:
+		return fmt.Errorf("unknown vocabulary %q; want commands, flags, or config-keys", args[0])
+	}
+	slices.Sort(names)
+	names = slices.Compact(names)
+	for _, name := range names {
+		if _, err := fmt.Fprintln(stdout, name); err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
+// commandNames lists every visible command path without the "good-vibes"
+// prefix. Parent commands are listed too, so a doc may name a group such as
+// `good-vibes docs` without a finding. Prefix matching then accepts a listed
+// path followed by its arguments.
+func commandNames() []string {
+	root := cli.New(cli.App{})
+	// Cobra adds these only when the root runs, so add them here to list the
+	// commands a user really gets.
+	root.InitDefaultHelpCmd()
+	root.InitDefaultCompletionCmd()
+	var names []string
+	var walk func(cmd *cobra.Command, path []string)
+	walk = func(cmd *cobra.Command, path []string) {
+		if cmd.Hidden {
+			return
+		}
+		if len(path) > 0 {
+			names = append(names, strings.Join(path, " "))
+		}
+		for _, child := range cmd.Commands() {
+			walk(child, append(slices.Clone(path), child.Name()))
+		}
+	}
+	walk(root, nil)
+	return names
+}
+
+// flagNames lists every local and persistent flag in the CLI tree, with its
+// leading dashes. A flag inherited from a parent appears once.
+func flagNames() []string {
+	root := cli.New(cli.App{})
+	// Cobra adds these only when the root runs, so add them here to list the
+	// flags a user really gets, including --help and completion's flags.
+	root.InitDefaultCompletionCmd()
+	var names []string
+	var walk func(cmd *cobra.Command)
+	walk = func(cmd *cobra.Command) {
+		cmd.InitDefaultHelpFlag()
+		visit := func(flag *pflag.Flag) {
+			if !flag.Hidden {
+				names = append(names, "--"+flag.Name)
+			}
+		}
+		cmd.LocalFlags().VisitAll(visit)
+		cmd.PersistentFlags().VisitAll(visit)
+		for _, child := range cmd.Commands() {
+			walk(child)
+		}
+	}
+	walk(root)
+	return names
 }
 
 // defaultCell renders one default. A value from the config file is a literal, so

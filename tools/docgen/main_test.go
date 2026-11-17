@@ -1,6 +1,7 @@
 package main
 
 import (
+	"io"
 	"os"
 	"path/filepath"
 	"strings"
@@ -109,4 +110,56 @@ func TestCommandRows(t *testing.T) {
 
 	_, err = commandRows("nope")
 	require.Error(t, err)
+}
+
+func TestRunNames(t *testing.T) {
+	t.Parallel()
+	tests := []struct {
+		name   string
+		args   []string
+		has    []string
+		hasNot []string
+	}{
+		{
+			name:   "commands omit the binary name",
+			args:   []string{"names", "commands"},
+			has:    []string{"docs lint\n", "accept\n", "completion\n", "help\n"},
+			hasNot: []string{"good-vibes"},
+		},
+		{
+			name: "flags keep their dashes",
+			args: []string{"names", "flags"},
+			has:  []string{"--dir\n", "--in\n", "--no-pick\n", "--help\n", "--no-descriptions\n"},
+		},
+		{
+			name: "config keys match the schema",
+			args: []string{"names", "config-keys"},
+			has:  []string{"docs.names.vocab.*.pattern\n", "change.dir\n"},
+		},
+	}
+	for _, test := range tests {
+		t.Run(test.name, func(t *testing.T) {
+			t.Parallel()
+			var stdout strings.Builder
+			require.NoError(t, run(test.args, &stdout))
+			out := stdout.String()
+			for _, want := range test.has {
+				assert.Contains(t, out, want)
+			}
+			for _, unwanted := range test.hasNot {
+				assert.NotContains(t, out, unwanted)
+			}
+		})
+	}
+}
+
+func TestRunNamesRejectsBadVocabulary(t *testing.T) {
+	t.Parallel()
+	for _, args := range [][]string{
+		{"names"},
+		{"names", "commands", "flags"},
+		{"names", "symbols"},
+	} {
+		require.Error(t, run(args, io.Discard), "%v", args)
+	}
 }

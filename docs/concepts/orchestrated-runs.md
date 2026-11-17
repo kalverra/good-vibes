@@ -875,7 +875,7 @@ grouping. A preflight line says what the landing will do before it touches anyth
 `p` re-runs the replay with the new grouping, saves it on the run, and updates the commit count in the header. It is off
 for a real-commit run, because a replay would rewrite the commits the run already signed or wrote. A finished landing
 prints what happened (`merged <branch> into <current>` or `checked out <branch>`) and the next command,
-`good-vibes close <slug>`.
+`good-vibes done <slug>`.
 
 #### Recovery view
 
