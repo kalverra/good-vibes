@@ -2208,7 +2208,7 @@ func (l *lane) runReviewers(ctx context.Context, turns []reviewerTurn) ([]Verdic
 				event.State = AgentFailed
 				event.Detail = outcome.err.Error()
 			})
-			return nil, fmt.Errorf("reviewer %d: %w", i+1, outcome.err)
+			return nil, fmt.Errorf("reviewer %d: %w", agent, outcome.err)
 		}
 		if outcome.blocked {
 			l.observe(EventReviewDone, func(event *Event) {

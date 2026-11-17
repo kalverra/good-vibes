@@ -553,3 +553,7 @@ Effort: easy (reads each living doc and names the packages it explains; no code 
       explains specific code, leaving `ARCHITECTURE.md` and `GLOSSARY.md` without it; set `docs.coverage.ignore` in
       `good-vibes.toml` if the defaults miss a directory we leave unmapped on purpose; run `good-vibes docs coverage`
       and `good-vibes docs lint --all`, and run `good-vibes docs index`
+
+## Reviews
+
+- [x] Final review: claude@claude-opus-5-5

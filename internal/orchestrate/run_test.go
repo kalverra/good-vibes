@@ -1490,6 +1490,40 @@ reviewer: fake
 	}
 }
 
+// TestRunFinalReviewReaskFailureNamesItsReviewer checks that a failed doc
+// re-ask reports the reviewer it resumed, not its position in the re-ask batch.
+func TestRunFinalReviewReaskFailureNamesItsReviewer(t *testing.T) {
+	t.Parallel()
+	dir, cfg := newRunProject(t)
+	commitWorkDoc(t, dir)
+	cfg.Implement.Final.Reviewers = []string{"fake@alpha", "fake@beta"}
+	fake := &fakeHarness{}
+	fake.onReviewer = func(_ *fakeHarness, path string) error {
+		switch {
+		case strings.HasSuffix(path, "final-review-2-docs.md"):
+			return errors.New("the re-ask did not answer")
+		case strings.HasSuffix(path, "final-review-1.md"):
+			return writeVerdictWithDocs(path, "approve",
+				"docs/concepts/work.md — still true: reviewer one read it.")
+		case strings.HasSuffix(path, "final-review-2.md"):
+			return writeVerdict(path, "approve", "")
+		}
+		return nil
+	}
+
+	run, output, err := startRun(t, dir, cfg, fake, false)
+	require.ErrorIs(t, err, orchestrate.ErrStopped, output)
+	require.NotNil(t, run)
+	assert.Contains(t, run.StopReason, "reviewer 2:")
+	assert.Contains(t, run.StopReason, "the re-ask did not answer")
+	assert.NotContains(t, run.StopReason, "reviewer 1:",
+		"a re-ask keeps its own reviewer's number")
+
+	reasks := docReasks(fake)
+	require.Len(t, reasks, 1, "only the reviewer missing a doc is asked again")
+	assert.Contains(t, reasks[0].Prompt, "final reviewer 2")
+}
+
 // TestRunFinalReviewReaskStaleStartsFixRound checks that a stale answer to the
 // re-ask becomes the same [Docs] issue a fresh verdict would.
 func TestRunFinalReviewReaskStaleStartsFixRound(t *testing.T) {
