@@ -87,3 +87,7 @@ Effort: easy (mostly one instruction document and template guidance, using exist
   guide, linking, migration, and user-stub tests.
 - [x] Docs: update `docs/reference/config.md`, `docs/guides/getting-started.md`, and any agent-access wording that lists
   distributed skills, refresh generated indexes, and run the full checks.
+
+## Reviews
+
+- [x] Final review: claude@claude-sonnet-5-5

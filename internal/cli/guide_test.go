@@ -65,17 +65,17 @@ func TestGuideAcceptsPrefixedSkillName(t *testing.T) {
 	}
 }
 
-func TestGuideUnknownStep(t *testing.T) {
+func TestGuideUnknownSkill(t *testing.T) {
 	t.Parallel()
 	h := newHarness(t)
 
 	err := h.run("guide", "nope")
 	require.Error(t, err)
-	assert.Contains(t, err.Error(), `unknown step "nope"`)
+	assert.Contains(t, err.Error(), `unknown skill "nope"`)
 	for _, step := range templates.SkillNames() {
 		assert.Contains(t, err.Error(), step)
 	}
-	assert.NotContains(t, err.Error(), templates.SkillPrefix, "the error lists bare steps")
+	assert.NotContains(t, err.Error(), templates.SkillPrefix, "the error lists bare names")
 }
 
 func TestGuideRepoOverride(t *testing.T) {

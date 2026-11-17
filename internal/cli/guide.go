@@ -31,30 +31,30 @@ good-vibes guide gv-propose
 good-vibes guide configure`,
 		Args: cobra.MaximumNArgs(1),
 		RunE: func(_ *cobra.Command, args []string) error {
-			step := ""
+			skill := ""
 			if len(args) > 0 {
-				step = args[0]
+				skill = args[0]
 			}
-			return c.runGuide(step)
+			return c.runGuide(skill)
 		},
 	}
 }
 
 // runGuide prints the flow overview or one skill's embedded skill. Outside a
 // git repo it skips the repo override and bare notes, so it still works.
-func (c *command) runGuide(step string) error {
-	step = trimSkillPrefix(step)
-	body, err := guideBody(step)
+func (c *command) runGuide(skill string) error {
+	skill = trimSkillPrefix(skill)
+	body, err := guideBody(skill)
 	if err != nil {
 		return err
 	}
 
 	dir, dirErr := c.projectDir()
 	inRepo := dirErr == nil && gitx.New(dir).IsRepo()
-	if inRepo && step != "" && hasRepoSkill(dir, step) {
-		skill := filepath.Join(dir, ".agents", "skills", templates.SkillName(step), "SKILL.md")
+	if inRepo && skill != "" && hasRepoSkill(dir, skill) {
+		path := filepath.Join(dir, ".agents", "skills", templates.SkillName(skill), "SKILL.md")
 		writef(c.app.Stdout, "This repo has its own skill at %s. It takes precedence over the text below.\n\n",
-			relative(dir, skill))
+			relative(dir, path))
 	}
 
 	writef(c.app.Stdout, "%s", body)
@@ -79,30 +79,30 @@ func appendBareNote(w io.Writer, note string) {
 	}
 }
 
-// trimSkillPrefix accepts the name a harness shows next to the bare step, so
+// trimSkillPrefix accepts the name a harness shows next to the bare name, so
 // agents that read `/gv-propose` can pass it straight to the guide.
-func trimSkillPrefix(step string) string {
-	if trimmed, ok := strings.CutPrefix(step, templates.SkillPrefix); ok && trimmed != "" {
+func trimSkillPrefix(skill string) string {
+	if trimmed, ok := strings.CutPrefix(skill, templates.SkillPrefix); ok && trimmed != "" {
 		return trimmed
 	}
-	return step
+	return skill
 }
 
-// hasRepoSkill reports whether the project has its own skill for a step. A repo
+// hasRepoSkill reports whether the project has its own skill for a name. A repo
 // skill takes precedence over the embedded one, so the hints stay quiet there.
-func hasRepoSkill(dir, step string) bool {
-	_, err := os.Stat(filepath.Join(dir, ".agents", "skills", templates.SkillName(step), "SKILL.md"))
+func hasRepoSkill(dir, skill string) bool {
+	_, err := os.Stat(filepath.Join(dir, ".agents", "skills", templates.SkillName(skill), "SKILL.md"))
 	return err == nil
 }
 
 // guideBody renders the overview or one skill's rules without front matter.
-func guideBody(step string) ([]byte, error) {
-	if step == "" {
+func guideBody(skill string) ([]byte, error) {
+	if skill == "" {
 		return templates.Render(templates.TemplateAgents, templates.Data{Guide: true})
 	}
-	steps := templates.SkillNames()
-	if !slices.Contains(steps, step) {
-		return nil, fmt.Errorf("unknown step %q; valid steps: %s", step, strings.Join(steps, ", "))
+	names := templates.SkillNames()
+	if !slices.Contains(names, skill) {
+		return nil, fmt.Errorf("unknown skill %q; valid skills: %s", skill, strings.Join(names, ", "))
 	}
-	return templates.SkillBody(step)
+	return templates.SkillBody(skill)
 }

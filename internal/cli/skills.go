@@ -56,7 +56,7 @@ func (c *command) skillsInstallCmd() *cobra.Command {
 	cmd := &cobra.Command{
 		Use:   "install",
 		Short: "Write managed skill stubs into your harness folders",
-		Long: "Writes gv-<step>/SKILL.md for every embedded skill into each selected\n" +
+		Long: "Writes gv-<skill>/SKILL.md for every embedded skill into each selected\n" +
 			"harness folder. With no --harness, it installs for every harness whose user\n" +
 			"folder already exists. --dir writes into an explicit skills folder instead. A\n" +
 			"file without the managed marker is left alone unless --force is set. A marked\n" +
@@ -82,7 +82,7 @@ func (c *command) skillsRemoveCmd() *cobra.Command {
 	cmd := &cobra.Command{
 		Use:   "remove",
 		Short: "Remove the managed skill stubs you installed",
-		Long: "Deletes gv-<step>/SKILL.md from each selected harness folder and\n" +
+		Long: "Deletes gv-<skill>/SKILL.md from each selected harness folder and\n" +
 			"prunes the empty stub folders. A marked good-vibes-<step> stub from an older\n" +
 			"install is removed too. Files without the managed marker are left alone and\n" +
 			"reported.",

@@ -30,7 +30,7 @@ good-vibes guide
 `guide` prints the flow overview. `good-vibes guide propose` prints the rules for one step, and so on for `design`,
 `implement`, `docs`, and `close`. `good-vibes guide configure` prints the setup skill's rules for choosing project
 checks. The harness-facing names work too: `good-vibes guide gv-propose` prints the same text. When the repo has its
-own `.agents/skills/gv-<step>/SKILL.md`, the guide names it and prints the embedded rules below, so the repo's rules
+own `.agents/skills/gv-<skill>/SKILL.md`, the guide names it and prints the embedded rules below, so the repo's rules
 win. The steps below work the same either way; skip step 1 if you do not want the repo files.
 
 To let an agent find the flow without being told about good-vibes first, install the user-level stubs once:
