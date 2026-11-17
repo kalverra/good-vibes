@@ -486,7 +486,7 @@ Effort: easy (one rule over a new table parser, reusing the vocab pattern order)
 
 ### Phase 4: Split the ADR map
 
-- [ ] Add `own_map` to `config.DocType` (default `true` on `decision`), `Scan.Maps`, the per-type map at
+- [x] Add `own_map` to `config.DocType` (default `true` on `decision`), `Scan.Maps`, the per-type map at
       `<type dir>/llms.txt`, the link line in the main map, `docs index` writing every map, and `Tree.StaleIndexes` with
       one `check` warning per stale map; regenerate `docs/llms.txt` and `docs/decisions/llms.txt`; update "The map" in
       `docs/concepts/living-docs.md`, `docs index` in `docs/reference/commands.md`, `docs/reference/config.md`, and the

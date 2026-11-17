@@ -1370,7 +1370,7 @@ func assertGolden(t *testing.T, name string, got []byte) {
 	assert.Equal(t, string(want), string(got))
 }
 
-func TestIndexOutdated(t *testing.T) {
+func TestStaleIndexes(t *testing.T) {
 	t.Parallel()
 	root := newProject(t, map[string]string{
 		"docs/concepts/flow.md": `---
@@ -1384,10 +1384,10 @@ summary: A flow.
 	})
 	tree := docs.NewTree(root, testConfig())
 
-	assert.False(t, tree.IndexOutdated(scan(t, root), "demo", ""), "missing index is not reported")
+	assert.Empty(t, tree.StaleIndexes(scan(t, root), "demo", ""), "missing index is not reported")
 	_, err := tree.WriteIndex("demo", "")
 	require.NoError(t, err)
-	assert.False(t, tree.IndexOutdated(scan(t, root), "demo", ""))
+	assert.Empty(t, tree.StaleIndexes(scan(t, root), "demo", ""))
 
 	require.NoError(t, fsx.WriteFile(filepath.Join(root, "docs", "concepts", "flow.md"), []byte(`---
 id: flow
@@ -1397,10 +1397,10 @@ summary: A different summary.
 ---
 # The flow
 `)))
-	assert.True(t, tree.IndexOutdated(scan(t, root), "demo", ""))
+	assert.Equal(t, []string{"docs/llms.txt"}, tree.StaleIndexes(scan(t, root), "demo", ""))
 }
 
-func TestIndexOutdatedNav(t *testing.T) {
+func TestStaleIndexesNav(t *testing.T) {
 	t.Parallel()
 	root := newProject(t, map[string]string{
 		"docs/concepts/flow.md": `---
@@ -1414,11 +1414,14 @@ summary: A flow.
 	})
 	tree := docs.NewTree(root, testConfig())
 
-	assert.True(t, tree.IndexOutdated(scan(t, root), "demo", "docs/nav.json"), "a configured nav must exist")
+	assert.Equal(t,
+		[]string{"docs/nav.json"},
+		tree.StaleIndexes(scan(t, root), "demo", "docs/nav.json"),
+		"a configured nav must exist")
 
 	_, err := tree.WriteIndex("demo", "docs/nav.json")
 	require.NoError(t, err)
-	assert.False(t, tree.IndexOutdated(scan(t, root), "demo", "docs/nav.json"))
+	assert.Empty(t, tree.StaleIndexes(scan(t, root), "demo", "docs/nav.json"))
 
 	require.NoError(t, fsx.WriteFile(filepath.Join(root, "docs", "concepts", "flow.md"), []byte(`---
 id: flow
@@ -1428,7 +1431,99 @@ summary: Another summary.
 ---
 # The flow
 `)))
-	assert.True(t, tree.IndexOutdated(scan(t, root), "demo", "docs/nav.json"))
+	stale := tree.StaleIndexes(scan(t, root), "demo", "docs/nav.json")
+	assert.Contains(t, stale, "docs/llms.txt")
+	assert.Contains(t, stale, "docs/nav.json")
+}
+
+func TestMapsSeparateOwnMap(t *testing.T) {
+	t.Parallel()
+	root := newProject(t, map[string]string{
+		"docs/concepts/flow.md": `---
+id: flow
+title: The flow
+type: concept
+summary: A flow.
+---
+# The flow
+`,
+		"docs/decisions/first.md": `---
+id: first
+title: First call
+type: decision
+summary: Pick the first path.
+---
+# First call
+`,
+		"docs/decisions/second.md": `---
+id: second
+title: Second call
+type: decision
+summary: Pick the second path.
+---
+# Second call
+`,
+	})
+	cfg := testConfig()
+	cfg.Types["decision"] = config.DocType{Dir: "decisions", OwnMap: true}
+	got := scanWith(t, root, cfg)
+
+	maps := got.Maps("demo")
+	require.Len(t, maps, 2)
+	assert.Equal(t, "llms.txt", maps[0].Rel)
+	main := string(maps[0].Body)
+	assert.Contains(t, main, "- [The flow](concepts/flow.md): A flow.")
+	assert.Contains(t, main, "- [Decision map](decisions/llms.txt): Listed in its own map.")
+	assert.NotContains(t, main, "First call")
+
+	assert.Equal(t, "decisions/llms.txt", maps[1].Rel)
+	adr := string(maps[1].Body)
+	assert.Contains(t, adr, "- [First call](first.md): Pick the first path.")
+	assert.Contains(t, adr, "- [Second call](second.md): Pick the second path.")
+	assert.Equal(t, main, string(got.LLMSTxt("demo")))
+
+	tree := docs.NewTree(root, cfg)
+	written, err := tree.WriteIndex("demo", "")
+	require.NoError(t, err)
+	assert.Equal(t, []string{"docs/llms.txt", "docs/decisions/llms.txt"}, written)
+	assert.Empty(t, tree.StaleIndexes(scanWith(t, root, cfg), "demo", ""))
+
+	// Adding an ADR changes the own map and leaves the main map alone.
+	require.NoError(t, fsx.WriteFile(filepath.Join(root, "docs", "decisions", "third.md"), []byte(`---
+id: third
+title: Third call
+type: decision
+summary: Pick the third path.
+---
+# Third call
+`)))
+	changed := scanWith(t, root, cfg)
+	assert.Equal(t, []string{"docs/decisions/llms.txt"}, tree.StaleIndexes(changed, "demo", ""))
+	assert.Equal(t, maps[0].Body, changed.Maps("demo")[0].Body)
+}
+
+func TestStaleIndexesMissingOwnMap(t *testing.T) {
+	t.Parallel()
+	root := newProject(t, map[string]string{
+		"docs/decisions/first.md": `---
+id: first
+title: First call
+type: decision
+summary: Pick the first path.
+---
+# First call
+`,
+	})
+	cfg := testConfig()
+	cfg.Types["decision"] = config.DocType{Dir: "decisions", OwnMap: true}
+	tree := docs.NewTree(root, cfg)
+
+	// With no main map the project opted out, so nothing is reported.
+	assert.Empty(t, tree.StaleIndexes(scanWith(t, root, cfg), "demo", ""))
+
+	require.NoError(t, fsx.WriteFile(filepath.Join(root, "docs", "llms.txt"), []byte("stale\n")))
+	stale := tree.StaleIndexes(scanWith(t, root, cfg), "demo", "")
+	assert.Equal(t, []string{"docs/llms.txt", "docs/decisions/llms.txt"}, stale)
 }
 
 func TestFixSummaries(t *testing.T) {

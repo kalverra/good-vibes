@@ -114,12 +114,12 @@ func Docs(opts Options) ([]Finding, error) {
 	if opts.Fast {
 		return findings, nil
 	}
-	if tree.IndexOutdated(scan, gitx.New(opts.ProjectDir).ProjectName(), opts.Config.Docs.Nav) {
+	for _, stale := range tree.StaleIndexes(scan, gitx.New(opts.ProjectDir).ProjectName(), opts.Config.Docs.Nav) {
 		findings = append(findings, Finding{
-			Path:     filepath.Join(tree.Root, docs.IndexFile),
+			Path:     filepath.Join(opts.ProjectDir, filepath.FromSlash(stale)),
 			Rule:     "index",
 			Severity: Warn,
-			Message:  "llms.txt is out of date; run `good-vibes docs index`",
+			Message:  stale + " is out of date; run `good-vibes docs index`",
 		})
 	}
 	genFindings, err := generatedDocFindings(scan, opts)

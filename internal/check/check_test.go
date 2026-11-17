@@ -14,7 +14,9 @@ import (
 	"github.com/kalverra/good-vibes/internal/change"
 	"github.com/kalverra/good-vibes/internal/check"
 	"github.com/kalverra/good-vibes/internal/config"
+	"github.com/kalverra/good-vibes/internal/docs"
 	"github.com/kalverra/good-vibes/internal/fsx"
+	"github.com/kalverra/good-vibes/internal/gitx"
 )
 
 const (
@@ -316,6 +318,43 @@ func TestDocsFastSkipsIndex(t *testing.T) {
 	fast, err := check.Docs(check.Options{ProjectDir: root, Config: cfg, Fast: true})
 	require.NoError(t, err)
 	assert.Empty(t, fast)
+}
+
+func TestDocsIndexOwnMap(t *testing.T) {
+	t.Parallel()
+	root := t.TempDir()
+	cfg := config.Config{Docs: config.DocsConfig{
+		Root:  "docs",
+		Types: map[string]config.DocType{"decision": {Dir: "decisions", OwnMap: true}},
+	}}
+	adr := "---\nid: one\ntitle: One\ntype: decision\nsummary: One call.\n---\n# One\n"
+	require.NoError(t, fsx.WriteFile(filepath.Join(root, "docs", "decisions", "one.md"), []byte(adr)))
+
+	findings, err := check.Docs(check.Options{ProjectDir: root, Config: cfg})
+	require.NoError(t, err)
+	assert.Empty(t, findings, "a missing main map means the project opted out")
+
+	_, err = docs.NewTree(root, cfg.Docs).WriteIndex(gitx.New(root).ProjectName(), "")
+	require.NoError(t, err)
+	findings, err = check.Docs(check.Options{ProjectDir: root, Config: cfg})
+	require.NoError(t, err)
+	assert.Empty(t, findings)
+
+	require.NoError(t, fsx.WriteFile(filepath.Join(root, "docs", "decisions", "two.md"), []byte(
+		"---\nid: two\ntitle: Two\ntype: decision\nsummary: Two call.\n---\n# Two\n")))
+
+	findings, err = check.Docs(check.Options{ProjectDir: root, Config: cfg})
+	require.NoError(t, err)
+	require.Len(t, findings, 1)
+	assert.Equal(t, "index", findings[0].Rule)
+	assert.Equal(t, filepath.Join(root, "docs", "decisions", "llms.txt"), findings[0].Path)
+	assert.Contains(t, findings[0].Message, "docs/decisions/llms.txt is out of date")
+
+	require.NoError(t, os.Remove(filepath.Join(root, "docs", "decisions", "llms.txt")))
+	findings, err = check.Docs(check.Options{ProjectDir: root, Config: cfg})
+	require.NoError(t, err)
+	require.Len(t, findings, 1)
+	assert.Contains(t, findings[0].Message, "docs/decisions/llms.txt is out of date")
 }
 
 func TestDocsGeneratedRegions(t *testing.T) {

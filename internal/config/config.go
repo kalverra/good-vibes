@@ -656,6 +656,9 @@ type DocType struct {
 	// DiagramSections must each hold at least one Mermaid code fence, as for a
 	// high-level doc. Empty requires none.
 	DiagramSections []string `toml:"diagram_sections"`
+	// OwnMap lists the type in its own <dir>/llms.txt instead of the main map.
+	// The main map holds one link to it.
+	OwnMap bool `toml:"own_map"`
 }
 
 // Layer names a source of configuration values, lowest precedence first.

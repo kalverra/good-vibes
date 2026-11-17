@@ -115,8 +115,10 @@ marker stays valid before a project turns a check on.
 ## The map
 
 `good-vibes docs index` writes `docs/llms.txt`, a flat map of titles, paths, and summaries grouped by type, with the
-high-level docs first under `## High-level`. Agents read it before searching. `good-vibes check` warns when the file no
-longer matches the tree, so the map cannot silently drift.
+high-level docs first under `## High-level`. A type with `own_map = true` moves into `<dir>/llms.txt`, and the main map
+holds one link to it. The default gives ADRs `docs/decisions/llms.txt`, so history does not bury the living docs. Agents
+read the maps before searching. `good-vibes check` warns once for each map that no longer matches the tree, so no map can
+silently drift.
 
 ## Generated regions
 

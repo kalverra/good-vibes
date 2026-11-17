@@ -41,6 +41,11 @@ A decision record in `docs/decisions/`. The lasting record of a closed change. T
 
 _Avoid:_ decision doc
 
+## ADR map
+
+The generated map at `docs/decisions/llms.txt` that lists every ADR. The main docs map links it instead of listing
+history. A doc type gets its own map by setting `own_map = true`, which places it at `<dir>/llms.txt`.
+
 ## Living docs
 
 `docs/`. They describe the system as it is now, not its history. `ARCHITECTURE.md` and `GLOSSARY.md` sit outside the

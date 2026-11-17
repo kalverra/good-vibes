@@ -1509,6 +1509,24 @@ func TestDocsIndex(t *testing.T) {
 	out = h.mustRun("docs", "index")
 	assert.Contains(t, out, "wrote docs/nav.json")
 	assert.FileExists(t, h.path("docs/nav.json"))
+
+	require.NoError(t, fsx.WriteFile(h.path("docs/decisions/one.md"), []byte(`---
+id: one
+title: One call
+type: decision
+summary: One call.
+---
+# One call
+`)))
+	out = h.mustRun("docs", "index")
+	assert.Contains(t, out, "wrote docs/decisions/llms.txt")
+	adr, err := os.ReadFile(h.path("docs/decisions/llms.txt"))
+	require.NoError(t, err)
+	assert.Contains(t, string(adr), "[One call](one.md): One call.")
+	index, err = os.ReadFile(h.path("docs/llms.txt"))
+	require.NoError(t, err)
+	assert.Contains(t, string(index), "[Decision map](decisions/llms.txt): Listed in its own map.")
+	assert.NotContains(t, string(index), "[One call]")
 }
 
 func TestDocsGenerate(t *testing.T) {

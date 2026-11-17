@@ -26,9 +26,9 @@ Two single files sit outside `docs/` and are read first: `ARCHITECTURE.md` shows
    term is wrong even if its own page reads well.
 2. Find the docs the change invalidates. Run `good-vibes docs impact` (add `--base <ref>` to compare against an older
    commit) to list the docs whose `covers` entries the diff touched and that the diff did not edit. Open and judge each
-   one. Docs without `covers` are the fallback: `docs/llms.txt` lists every doc with its one-sentence summary, so read
-   the map, compare it with the paths the change touches, and open each doc whose summary covers behavior the change
-   alters.
+   one. Docs without `covers` are the fallback: `docs/llms.txt` lists the living docs, and each type with its own map,
+   such as `docs/decisions/llms.txt` for ADRs, lists its docs. Read the maps, compare them with the paths the change
+   touches, and open each doc whose summary covers behavior the change alters.
 3. Update each in the same change as the code. Read it with `good-vibes docs get <id>#<heading>` when you only need one
    section.
 4. If no doc covers new behavior, add one in the right folder. Start from the type's template:
@@ -42,8 +42,8 @@ Two single files sit outside `docs/` and are read first: `ARCHITECTURE.md` shows
 6. Update the high-level docs in the same change. Add a term to `GLOSSARY.md` as you coin it. Edit `ARCHITECTURE.md`
    only when the change alters a module's responsibility, an invariant, or a cross-cutting concern, and only with an
    accepted change that lists `architecture` in `amends`.
-7. Run `good-vibes docs lint`, then `good-vibes docs index` so `llms.txt` matches. If a doc has generated regions, run
-   `good-vibes docs generate` so their bodies match too.
+7. Run `good-vibes docs lint`, then `good-vibes docs index` so every docs map matches. If a doc has generated regions,
+   run `good-vibes docs generate` so their bodies match too.
 
 ## Generated regions
 

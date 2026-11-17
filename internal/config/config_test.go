@@ -443,7 +443,7 @@ func TestLoadAllowsNewDocTypes(t *testing.T) {
 		filepath.Join(dir, config.ProjectFile),
 		"[docs.types.adr]\ndir = \"adr\"\nrequired_sections = [\"Context\", \"Decision\"]\ntemplate = \"decision.md\"\n"+
 			"max_lines = 250\nmax_spans_per_100_lines = 60\nallowed_fences = [\"mermaid\"]\n"+
-			"diagram_sections = [\"Context\"]\n",
+			"diagram_sections = [\"Context\"]\nown_map = true\n",
 	)
 
 	got := load(t, config.Options{Dir: dir, UserConfigPath: filepath.Join(dir, "absent.toml")})
@@ -455,6 +455,9 @@ func TestLoadAllowsNewDocTypes(t *testing.T) {
 	assert.Equal(t, 60, got.Config.Docs.Types["adr"].MaxSpansPer100Lines)
 	assert.Equal(t, []string{"mermaid"}, got.Config.Docs.Types["adr"].AllowedFences)
 	assert.Equal(t, []string{"Context"}, got.Config.Docs.Types["adr"].DiagramSections)
+	assert.True(t, got.Config.Docs.Types["adr"].OwnMap)
+	assert.True(t, got.Config.Docs.Types["decision"].OwnMap, "decision docs get their own map by default")
+	assert.False(t, got.Config.Docs.Types["runbook"].OwnMap)
 	assert.Zero(t, got.Config.Docs.Types["runbook"].MaxLines, "a type with no budget line has no cap")
 	assert.Zero(t, got.Config.Docs.Types["runbook"].MaxSpansPer100Lines)
 	assert.Empty(t, got.Config.Docs.Types["runbook"].AllowedFences)
@@ -2097,6 +2100,7 @@ func TestKeysListsSchema(t *testing.T) {
 	assert.Contains(t, keys, "docs.types.*.max_spans_per_100_lines")
 	assert.Contains(t, keys, "docs.types.*.allowed_fences")
 	assert.Contains(t, keys, "docs.types.*.diagram_sections")
+	assert.Contains(t, keys, "docs.types.*.own_map")
 }
 
 func TestSetUserKeyRejectsBareKey(t *testing.T) {

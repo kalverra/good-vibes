@@ -570,8 +570,8 @@ touched in the working tree as changed. `--all` treats every doc as changed, whi
 rewrites a decision doc's summary when it is not one plain sentence; it leaves every other key and the body alone, and
 reports the other doc types without changing them.
 
-`docs index` writes `docs/llms.txt` and, when `docs.nav` is set, the nav file. `docs template` needs `--id`; an omitted
-`--title` is derived from the id.
+`docs index` writes `docs/llms.txt`, one `<type dir>/llms.txt` for each type with `own_map` set, and, when `docs.nav` is
+set, the nav file. `docs template` needs `--id`; an omitted `--title` is derived from the id.
 
 `docs generate` runs each `docs.generated.<name>` command and replaces the body between that region's markers. With no
 names it regenerates every region; naming one or more tables runs only those. It prints each changed path. `--check`

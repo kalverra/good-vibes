@@ -65,6 +65,7 @@ already uses the XDG path, and Windows uses `%AppData%\good-vibes\config.toml`.
 | `docs.types.<name>.max_spans_per_100_lines` | `0` | Code spans per 100 written lines, counting a doc shorter than 100 lines as 100; `0` means no cap |
 | `docs.types.<name>.allowed_fences` | `[]` | Fence languages the type may use; empty allows any, and a bare fence counts as `text` |
 | `docs.types.<name>.diagram_sections` | `[]` | Sections that must each hold at least one Mermaid fence |
+| `docs.types.<name>.own_map` | `false` | List the type in `<dir>/llms.txt` and link it from the main map instead of listing its docs there |
 | `docs.high_level.<name>.path` | per doc | Project-relative file for one high-level doc; empty turns the doc off |
 | `docs.high_level.<name>.template` | per doc | Embedded starter file `init` writes when the path is missing |
 | `docs.high_level.<name>.required_sections` | per doc | Level-two sections lint requires |
@@ -649,6 +650,11 @@ budget override does not lift this rule: a doc that cannot draw its parts belong
 
 Budgets and diagrams apply to docs in the tree; high-level docs keep their own `max_prose_lines` and
 `diagram_sections`.
+
+`own_map` moves a type out of the main docs map and into `<dir>/llms.txt`, with one link in its place in `docs/llms.txt`.
+The default sets it on `decision`, so ADRs live in `docs/decisions/llms.txt` while the main map keeps the living docs
+short. The path follows `dir`, so renaming the folder needs no second setting; `docs index` writes every map and `check`
+warns once for each stale one.
 
 ## Doc name checks
 
