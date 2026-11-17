@@ -1074,6 +1074,42 @@ reviewers write `final-review-<n>.log`, all under `.good-vibes/runs/<id>/`. A do
 `final-review-<n>-docs.log` and its file `final-review-<n>-docs.md`. Its check rows stay on the run's final gate, so
 every view shows the gate's checks rather than the last phase's.
 
+## Close-out draft
+
+After the final gate approves, and before the summary is written, a run can draft `changes/<slug>/closeout.md` for a
+person to review before `good-vibes done`. The step is on by default. Its fresh one-worker conversation uses
+`implement.closeout.worker`, the final gate's worker when that is empty, and it reads the proposal, the design without
+its TODO, every phase handoff, and the final reviewers' `Intent` and `Good` notes. `implement.prompts.closeout` replaces
+the template. The run saves the role and that setting, so a resume keeps them.
+
+The draft starts with the marker that says a person has not read it yet:
+
+```markdown
+---
+draft: true
+---
+
+# Close-out
+```
+
+`good-vibes done` refuses a file that still carries `draft: true`, naming the line to delete; `--force` skips that check
+and prints every check it skipped. A close-out without the marker, such as one the `close` skill wrote, closes as
+before. An existing file without the marker is a person's work, so the step keeps it and starts no turn; a leftover
+draft is replaced.
+
+The turn may write only `closeout.md`. The binary snapshots the worktree first, resets any other edit, and logs a
+warning, so a ticked box or a moved branch is undone. The file folds into the last checkpoint, so it lands with the
+branch like `summary.md`; a run with no checkpoint has nothing to fold into.
+
+A bad draft never fails the run. A turn error, a timeout, a missing file, or a file still invalid after one repair turn
+marks the step `failed` with a saved reason and lets the run finish `done`; an invalid file gets one repair turn in the
+same conversation, with every problem named. The summary and `status` print `close-out: not drafted (<reason>)`, and
+the `close` skill still works. A hosted turn that blocks stops the run, and the resume continues the same turn.
+
+The step is saved at run start. A stop during the turn leaves it `pending`, so the next pass drafts again from a fresh
+conversation, while `drafted` and `failed` are never retried. A run saved before the field existed does not draft. The
+draft turn's spend joins the run totals and the summary's per-model rows, and no phase or task totals.
+
 ## Run summary
 
 When the run ends, the binary writes `changes/<slug>/summary.md` from data it already has: the run state, checkpoints,
@@ -1082,11 +1118,12 @@ records the slug, run id, outcome (`done` or `stopped`), and generation time.
 
 The summary covers:
 
-- **Outcome**: done or stopped, the branch, each final reviewer's verdict and issue count, and any open issues.
+- **Outcome**: done or stopped, the branch, each final reviewer's verdict and issue count, any open issues, and a
+  `Close-out` line that reads `drafted`, `pending`, or `not drafted (<reason>)`. A run that does not draft omits it.
 - **Totals**: tasks, phases, checkpoints, duration, cost (`$—` when no harness reported any), fresh input, cache-read,
   cache-write, and output tokens, and a table of tokens and spend per model when the run recorded any. Duration, cost,
-  and tokens come from the run's usage rollup, counting unlanded lanes and in-flight windows alongside checkpoints.
-  Checkpoint counts reflect recorded checkpoints.
+  and tokens come from the run's usage rollup, counting unlanded lanes, in-flight windows, and the draft close-out turn
+  alongside checkpoints. Checkpoint counts reflect recorded checkpoints.
 - **Phases**: each phase's task list, totals, checkpoint names, and review-fix and integration counts, plus the `Done`
   section of its handoff copied as written. A missing handoff or section says so. Phase totals use the phase's usage
   rollup and list its input, output, cache-read, and cache-write tokens.
@@ -1102,8 +1139,8 @@ outcome `stopped` and the open issues.
 `good-vibes done` appends the `Docs checked` section to the ADR, so the doc verdicts outlive the change folder.
 
 `implement` prints the summary when the run ends, after the dashboard closes or the plain stream finishes.
-`status <slug>` prints the gate stage and the summary path, and the close skill reads the summary before writing the
-close-out.
+`status <slug>` prints the gate stage, the close-out state when the run drafts, and the summary path, and the close
+skill reads the summary before writing the close-out.
 
 ## Stopping and observing
 

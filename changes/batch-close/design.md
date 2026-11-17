@@ -314,7 +314,7 @@ patterns, with local verification)
       summary, and a `close-out` line in the summary and `status`
 - [x] Make `done` refuse a close-out that still carries `draft: true`, naming the line to delete, with `--force`
       skipping the check and the message listing the checks it skipped; update `docs/reference/commands.md`
-- [ ] Docs: describe the draft turn and its keys in `docs/reference/config.md` and `docs/concepts/orchestrated-runs.md`
+- [x] Docs: describe the draft turn and its keys in `docs/reference/config.md` and `docs/concepts/orchestrated-runs.md`
 
 ### Phase 3: Point people at the right next step
 
