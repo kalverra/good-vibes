@@ -549,7 +549,7 @@ it decides, and keeps the prompt contract custom templates depend on)
 
 Effort: easy (reads each living doc and names the packages it explains; no code changes)
 
-- [ ] Add `covers` to every living doc under `docs/concepts`, `docs/reference`, `docs/guides`, and `docs/runbooks` that
+- [x] Add `covers` to every living doc under `docs/concepts`, `docs/reference`, `docs/guides`, and `docs/runbooks` that
       explains specific code, leaving `ARCHITECTURE.md` and `GLOSSARY.md` without it; set `docs.coverage.ignore` in
       `good-vibes.toml` if the defaults miss a directory we leave unmapped on purpose; run `good-vibes docs coverage`
       and `good-vibes docs lint --all`, and run `good-vibes docs index`

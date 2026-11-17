@@ -5,6 +5,9 @@ type: guide
 summary: The repo's Markdown standard, how to run rumdl, and where linting runs.
 tags: [markdown, lint, rumdl, tooling]
 related: [git-hooks, doc-front-matter]
+covers:
+  - internal/markdown
+  - internal/templates/files/rumdl.toml
 ---
 
 # Markdown

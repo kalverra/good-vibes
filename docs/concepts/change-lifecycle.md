@@ -4,6 +4,11 @@ title: Change lifecycle
 type: concept
 summary: A change moves from a proposal through a design and a close-out to an ADR, the only record it leaves.
 tags: [flow, changes]
+covers:
+  - internal/change
+  - internal/check
+  - internal/templates/files/proposal.md
+  - internal/templates/files/design.md
 ---
 
 # Change lifecycle

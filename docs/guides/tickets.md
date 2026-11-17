@@ -5,6 +5,8 @@ type: guide
 summary: Point good-vibes at a command that prints a linked ticket, so proposals and designs start from the issue.
 tags: [tickets, jira, twg, config]
 related: [config, commands, change-lifecycle]
+covers:
+  - internal/ticket
 ---
 
 # Ticket fetchers

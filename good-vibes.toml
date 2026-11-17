@@ -89,6 +89,19 @@ paths = [
 [docs]
 root = "docs"
 
+# The coverage report skips test fixtures, vendored code, and the two folders
+# this repo leaves unmapped on purpose: the filesystem helper and the e2e
+# harness. Listed globs replace the default, so repeat the defaults here.
+[docs.coverage]
+ignore = [
+  "**/testdata",
+  "**/testdata/**",
+  "vendor/**",
+  "node_modules/**",
+  "internal/fsx",
+  "test/e2e/**",
+]
+
 [docs.names]
 # ADRs record history, so their old names are correct for their time.
 exclude = ["docs/decisions/**"]

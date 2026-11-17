@@ -4,6 +4,9 @@ title: Configuration
 type: reference
 summary: The config layers, keys, defaults, and override rules.
 tags: [config]
+covers:
+  - internal/config
+  - tools/docgen
 ---
 
 # Configuration

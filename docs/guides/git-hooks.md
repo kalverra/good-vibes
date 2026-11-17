@@ -5,6 +5,10 @@ type: guide
 summary: Print a lefthook, pre-commit, or husky snippet that checks changes on commit and push, and run the full check in GitHub Actions.
 tags: [hooks, git, checks, lefthook, pre-commit, husky, ci, github-actions]
 related: [commands, getting-started]
+covers:
+  - internal/check
+  - internal/templates/hooks.go
+  - internal/templates/files/hooks
 ---
 
 # Git hooks

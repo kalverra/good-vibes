@@ -4,6 +4,9 @@ title: Living docs
 type: concept
 summary: docs/ describes the system as it is now and is updated by every change.
 tags: [docs, flow]
+covers:
+  - internal/docs
+  - internal/frontmatter
 ---
 
 # Living docs

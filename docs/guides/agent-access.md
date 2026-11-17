@@ -5,6 +5,12 @@ type: guide
 summary: Point an agent at the good-vibes flow with the guide command and thin user-level skill stubs.
 tags: [agents, skills, setup]
 related: [getting-started, install, commands]
+covers:
+  - internal/cli/guide.go
+  - internal/cli/skills.go
+  - internal/templates/files/agents.md
+  - internal/templates/files/guide/bare.md
+  - internal/templates/files/skills
 ---
 
 # Agent access

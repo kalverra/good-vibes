@@ -4,6 +4,11 @@ title: Commands
 type: reference
 summary: Every good-vibes command, its flags, and what it writes.
 tags: [cli]
+covers:
+  - cmd/good-vibes
+  - internal/cli
+  - internal/templates/templates.go
+  - tools/docgen
 ---
 
 # Commands

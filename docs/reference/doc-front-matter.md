@@ -4,6 +4,12 @@ title: Doc front matter
 type: reference
 summary: The fields, doc types, and lint rules for files under docs/.
 tags: [docs]
+covers:
+  - internal/docs
+  - internal/frontmatter
+  - internal/templates/files/docs
+  - internal/templates/files/architecture.md
+  - internal/templates/files/glossary.md
 ---
 
 # Doc front matter

@@ -5,6 +5,16 @@ type: concept
 summary: A style and optional profile run a worker and reviewers through a change in a worktree, while the binary owns verification, checkpoints, usage accounting, resume, landing parallel lanes, and the final gate.
 tags: [implement, profiles, reviewers, checkpoints, worktree, dashboard, parallel, final-gate, herdr, telemetry]
 related: [implement-sessions, change-lifecycle]
+covers:
+  - internal/orchestrate
+  - internal/runner
+  - internal/runview
+  - internal/feed
+  - internal/gate
+  - internal/gitx
+  - internal/herdr
+  - internal/tui
+  - internal/watch
 ---
 
 # Orchestrated runs

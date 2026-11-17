@@ -5,6 +5,13 @@ type: concept
 summary: implement picks the next phase, builds a prompt, and starts one harness session.
 tags: [implement, harness]
 related: [change-lifecycle]
+covers:
+  - internal/implement
+  - internal/harness
+  - internal/discover
+  - internal/pricing
+  - internal/quality
+  - internal/tui
 ---
 
 # Implement sessions
