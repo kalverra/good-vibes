@@ -161,8 +161,10 @@ func (s *Store) Done(slug string, opts DoneOptions) (*DoneResult, error) // Plan
 ```
 
 The CLI's per-slug checks move into the planning step so a batch runs them all first: the unfinished-run check, the
-decision doc type, and the ADR id clash. A clash inside the batch counts too. `doneCmd` takes `cobra.MinimumNArgs(1)`.
-`--force` applies to every slug.
+final gate, and the ADR id clash, passed as `DoneOptions.Checks` because `change` cannot import `orchestrate`. The
+decision doc type check stays in the CLI before the first plan: it is one project-level check, and it still runs before
+any write. A clash inside the batch counts too. `doneCmd` takes `cobra.MinimumNArgs(1)`. `--force` applies to every
+slug.
 
 **Order.** `change.OrderDone(store, slugs)` sorts the batch so a change comes after the changes it depends on, using a
 stable topological sort over `depends_on` entries that name another slug in the batch, with ties kept in argument order.
@@ -294,7 +296,7 @@ and an apply that must stay all-or-nothing)
 Effort: easy (splits one function along its existing check-then-write line and follows the dependency resolver's
 patterns, with local verification)
 
-- [ ] Split `Store.Done` into `PlanDone` and `Apply`, move the CLI's per-slug checks into the plan, add `OrderDone`, and
+- [x] Split `Store.Done` into `PlanDone` and `Apply`, move the CLI's per-slug checks into the plan, add `OrderDone`, and
       make `good-vibes done` take several slugs: refuse the whole batch up front with every problem named by slug, close
       in dependency order, and report `cleanupRun` errors without undoing a close; update `docs/reference/commands.md`
       and `docs/concepts/change-lifecycle.md`

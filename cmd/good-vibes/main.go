@@ -41,10 +41,10 @@ func main() {
 	}
 }
 
-// printError reports one failure. Findings are already printed by check, so
-// they exit quietly.
+// printError reports one failure. Findings and a refused batch `done` are
+// already printed, so they exit quietly.
 func printError(w io.Writer, _ fang.Styles, err error) {
-	if errors.Is(err, cli.ErrFindings) {
+	if errors.Is(err, cli.ErrFindings) || errors.Is(err, cli.ErrNothingClosed) {
 		return
 	}
 	_, _ = fmt.Fprintf(w, "good-vibes: %v\n", err)

@@ -1937,6 +1937,186 @@ summary: A doc that already owns the ADR id.
 	assert.NoFileExists(t, h.path("docs/decisions/rate-limit-api.md"))
 }
 
+// doneChange writes a finished change with a close-out into the harness project.
+func doneChange(t *testing.T, h *harness, slug string, depends ...string) {
+	t.Helper()
+	meta := "---\nslug: " + slug + "\nstatus: designed\ncreated: 2026-10-20\n"
+	if len(depends) > 0 {
+		meta += "depends_on: [" + strings.Join(depends, ", ") + "]\n"
+	}
+	meta += "---\n# " + slug + "\n\n## Context\n\nClients hammer the API.\n\n" +
+		"## Goals and non-goals\n\nAdd limits.\n\n## Decision\n\nAdd per-key limits.\n"
+	require.NoError(t, fsx.WriteFile(h.path("changes", slug, "proposal.md"), []byte(meta)))
+	require.NoError(t, fsx.WriteFile(h.path("changes", slug, "design.md"), []byte(
+		"# Design\n\n## Context\n\nA.\n\n## Approach\n\nB.\n\n## Verification\n\nV.\n\n## Risks\n\nC.\n\n"+
+			"## TODO\n\n### Phase 1: One\n- [x] task\n- [x] Docs: none (n/a)\n",
+	)))
+	require.NoError(t, fsx.WriteFile(h.path("changes", slug, "closeout.md"), []byte(
+		"# Close-out\n\n## Consequences\n\nA.\n\n## Alternatives considered\n\nB.\n\n"+
+			"## Implementation notes\n\nC.\n\n## Follow-ups\n\nD.\n",
+	)))
+}
+
+func TestDoneClosesBatchInDependencyOrder(t *testing.T) {
+	t.Parallel()
+	h := newHarness(t)
+	h.mustRun("init")
+	doneChange(t, h, "a")
+	doneChange(t, h, "b", "a")
+	doneChange(t, h, "c")
+
+	out := h.mustRun("done", "c", "b", "a")
+	assert.Less(t, strings.Index(out, "removed  changes/c"),
+		strings.Index(out, "removed  changes/a"), "unrelated changes keep argument order")
+	assert.Less(t, strings.Index(out, "removed  changes/a"),
+		strings.Index(out, "removed  changes/b"), "a dependency closes before its dependent")
+	for _, slug := range []string{"a", "b", "c"} {
+		assert.FileExists(t, h.path("docs/decisions", slug+".md"))
+		assert.NoDirExists(t, h.path("changes", slug))
+	}
+}
+
+func TestDoneBatchNamesEveryProblem(t *testing.T) {
+	t.Parallel()
+	h := newHarness(t)
+	h.mustRun("init")
+	doneChange(t, h, "ready")
+	doneChange(t, h, "unfinished")
+	require.NoError(t, fsx.WriteFile(h.path("changes/unfinished/design.md"), []byte(
+		"# Design\n\n## Context\n\nA.\n\n## Approach\n\nB.\n\n## Risks\n\nC.\n\n"+
+			"## TODO\n\n### Phase 1: One\n- [ ] task\n- [ ] Docs: none (n/a)\n",
+	)))
+	doneChange(t, h, "no-closeout")
+	require.NoError(t, os.Remove(h.path("changes/no-closeout/closeout.md")))
+	doneChange(t, h, "unfinished-run")
+	store := orchestrate.NewStore(h.dir)
+	_, err := store.New("unfinished-run", "careful", fixedNow)
+	require.NoError(t, err)
+	doneChange(t, h, "id-clash")
+	require.NoError(t, fsx.WriteFile(h.path("docs/concepts/other.md"), []byte(`---
+id: adr-id-clash
+title: Other
+type: concept
+summary: A doc that already owns the ADR id.
+---
+# Other
+`)))
+
+	err = h.run("done", "ready", "unfinished", "no-closeout", "unfinished-run", "id-clash")
+	require.ErrorIs(t, err, cli.ErrNothingClosed)
+	out := h.out.String()
+	assert.Contains(t, out, "unfinished:\n  - change \"unfinished\" has 0 of 2 tasks done")
+	assert.Contains(t, out, "no-closeout:\n  - change \"no-closeout\" has no closeout.md")
+	assert.Contains(t, out, "unfinished-run:\n  - run ")
+	assert.Contains(t, out, "is unfinished for \"unfinished-run\"")
+	assert.Contains(t, out, "id-clash:\n  - doc id \"adr-id-clash\" is already used by docs/concepts/other.md")
+	assert.Contains(t, out, "nothing closed: 4 of 5 changes are not ready")
+	assert.Less(t, strings.Index(out, "unfinished:\n"), strings.Index(out, "no-closeout:\n"),
+		"blocks follow argument order")
+	for _, slug := range []string{"ready", "unfinished", "no-closeout", "unfinished-run", "id-clash"} {
+		assert.DirExists(t, h.path("changes", slug), "%s is still open", slug)
+		assert.NoFileExists(t, h.path("docs/decisions", slug+".md"))
+	}
+}
+
+func TestDoneBatchRefusesCycle(t *testing.T) {
+	t.Parallel()
+	h := newHarness(t)
+	h.mustRun("init")
+	doneChange(t, h, "a", "b")
+	doneChange(t, h, "b", "a")
+
+	err := h.run("done", "a", "b")
+	require.ErrorIs(t, err, cli.ErrNothingClosed)
+	out := h.out.String()
+	assert.Contains(t, out, "dependency cycle: a -> b -> a")
+	assert.Contains(t, out, "nothing closed: 2 of 2 changes are not ready")
+	assert.DirExists(t, h.path("changes/a"))
+	assert.DirExists(t, h.path("changes/b"))
+	assert.NoFileExists(t, h.path("docs/decisions/a.md"))
+}
+
+func TestDoneBatchRefusesDuplicateSlug(t *testing.T) {
+	t.Parallel()
+	h := newHarness(t)
+	h.mustRun("init")
+	doneChange(t, h, "a")
+
+	err := h.run("done", "a", "a")
+	require.ErrorIs(t, err, cli.ErrNothingClosed)
+	out := h.out.String()
+	assert.Contains(t, out, `change "a" is listed twice; close it once`)
+	assert.Contains(t, out, "nothing closed: 1 of 2 changes is not ready")
+	assert.DirExists(t, h.path("changes/a"))
+	assert.NoFileExists(t, h.path("docs/decisions/a.md"))
+}
+
+func TestDoneBatchForceClosesEveryChange(t *testing.T) {
+	t.Parallel()
+	h := newHarness(t)
+	h.mustRun("init")
+	doneChange(t, h, "unfinished-tasks")
+	require.NoError(t, fsx.WriteFile(h.path("changes/unfinished-tasks/design.md"), []byte(
+		"# Design\n\n## Context\n\nA.\n\n## Approach\n\nB.\n\n## Risks\n\nC.\n\n"+
+			"## TODO\n\n### Phase 1: One\n- [ ] task\n- [ ] Docs: none (n/a)\n",
+	)))
+	doneChange(t, h, "no-closeout")
+	require.NoError(t, os.Remove(h.path("changes/no-closeout/closeout.md")))
+
+	h.mustRun("done", "unfinished-tasks", "no-closeout", "--force")
+	assert.FileExists(t, h.path("docs/decisions/unfinished-tasks.md"))
+	assert.FileExists(t, h.path("docs/decisions/no-closeout.md"))
+	assert.NoDirExists(t, h.path("changes/unfinished-tasks"))
+	assert.NoDirExists(t, h.path("changes/no-closeout"))
+}
+
+func TestDoneReportsWhatClosedWhenAWriteFails(t *testing.T) {
+	t.Parallel()
+	h := newHarness(t)
+	h.mustRun("init")
+	doneChange(t, h, "a")
+	doneChange(t, h, "b", "a")
+	// A folder where the ADR goes makes the write fail after planning passed.
+	require.NoError(t, fsx.MkdirAll(h.path("docs/decisions/a.md")))
+
+	err := h.run("done", "b", "a", "--force")
+	require.Error(t, err)
+	assert.Contains(t, err.Error(), "closed: none; not closed: a, b")
+	assert.DirExists(t, h.path("changes/a"))
+	assert.DirExists(t, h.path("changes/b"))
+}
+
+func TestDoneBatchReportsCleanupErrorAndClosesTheRest(t *testing.T) {
+	t.Parallel()
+	h := newHarness(t)
+	h.mustRun("init")
+	h.git("init", "-q", "-b", "main")
+	doneChange(t, h, "a")
+	doneChange(t, h, "b")
+
+	// A run record whose worktree folder is not a real worktree makes cleanup
+	// fail for a alone.
+	worktree := h.path(".good-vibes", "worktrees", "a")
+	require.NoError(t, fsx.MkdirAll(worktree))
+	store := orchestrate.NewStore(h.dir)
+	run, err := store.New("a", "careful", fixedNow)
+	require.NoError(t, err)
+	run.Status = orchestrate.Done
+	run.Gate = &orchestrate.GateState{Stage: orchestrate.GateStageApproved}
+	run.Worktree = worktree
+	run.Branch = "change/a"
+	require.NoError(t, store.Save(run))
+
+	err = h.run("done", "a", "b")
+	require.Error(t, err)
+	assert.Contains(t, err.Error(), "closed a, b, but cleanup failed")
+	assert.Contains(t, err.Error(), "a: remove worktree")
+	assert.FileExists(t, h.path("docs/decisions/a.md"))
+	assert.FileExists(t, h.path("docs/decisions/b.md"))
+	assert.NoDirExists(t, h.path("changes/a"))
+	assert.NoDirExists(t, h.path("changes/b"))
+}
+
 func TestHooksPrintManagers(t *testing.T) {
 	t.Parallel()
 	cases := map[string]string{

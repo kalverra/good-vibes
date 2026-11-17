@@ -1,8 +1,10 @@
 package change_test
 
 import (
+	"errors"
 	"os"
 	"path/filepath"
+	"strings"
 	"testing"
 
 	"github.com/stretchr/testify/assert"
@@ -253,4 +255,125 @@ func TestDoneSucceedsWithPassedReviews(t *testing.T) {
 	require.NoError(t, err)
 	assert.NoDirExists(t, c.Dir)
 	assert.FileExists(t, adrPath)
+}
+
+func TestPlanDoneWritesNothingUntilApplied(t *testing.T) {
+	t.Parallel()
+	store, c, adrPath := doneFixture(t, finishedDesign)
+
+	plan, err := store.PlanDone("rate-limit-api", change.DoneOptions{ADRPath: adrPath})
+	require.NoError(t, err)
+	assert.DirExists(t, c.Dir, "planning keeps the change folder")
+	assert.NoFileExists(t, adrPath, "planning writes no ADR")
+
+	result, err := plan.Apply()
+	require.NoError(t, err)
+	assert.Equal(t, adrPath, result.ADRPath)
+	assert.Equal(t, c.Dir, result.Removed)
+	assert.NoDirExists(t, c.Dir)
+	assert.FileExists(t, adrPath)
+}
+
+func TestPlanDoneNamesEveryProblem(t *testing.T) {
+	t.Parallel()
+	design := "# Design\n\n## Context\n\n## Approach\n\n## Risks\n\n" +
+		"## TODO\n\n### Phase 1: One\n- [ ] task\n- [ ] Docs: none (n/a)\n"
+	store, c, adrPath := doneFixture(t, design)
+	require.NoError(t, os.Remove(c.CloseoutPath()))
+	writeFile(t, adrPath, "# existing\n")
+
+	_, err := store.PlanDone("rate-limit-api", change.DoneOptions{ADRPath: adrPath})
+	require.Error(t, err)
+	assert.Contains(t, err.Error(), "0 of 2 tasks done")
+	assert.Contains(t, err.Error(), "no closeout.md")
+	assert.Contains(t, err.Error(), "already exists")
+	assert.DirExists(t, c.Dir)
+	doc, readErr := os.ReadFile(adrPath) //nolint:gosec // test fixture path
+	require.NoError(t, readErr)
+	assert.Equal(t, "# existing\n", string(doc), "the existing ADR is untouched")
+}
+
+func TestPlanDoneRunsChecksBeforeWriting(t *testing.T) {
+	t.Parallel()
+	store, c, adrPath := doneFixture(t, finishedDesign)
+	check := func(*change.Change) error { return errors.New("the run is unfinished") }
+
+	_, err := store.PlanDone("rate-limit-api", change.DoneOptions{
+		ADRPath: adrPath,
+		Checks:  []change.DoneCheck{check},
+	})
+	require.Error(t, err)
+	assert.Contains(t, err.Error(), "the run is unfinished")
+	assert.DirExists(t, c.Dir)
+	assert.NoFileExists(t, adrPath)
+}
+
+// orderFixture adds a change with the given depends_on entries.
+func orderFixture(t *testing.T, store *change.Store, slug string, depends ...string) {
+	t.Helper()
+	meta := "---\nslug: " + slug + "\nstatus: designed\ncreated: 2026-10-28\n"
+	if len(depends) > 0 {
+		meta += "depends_on: [" + strings.Join(depends, ", ") + "]\n"
+	}
+	c, err := store.Create(slug, []byte(meta+"---\n# "+slug+"\n\n## Context\n\nA.\n\n"+
+		"## Goals and non-goals\n\nB.\n\n## Decision\n\nC.\n"))
+	require.NoError(t, err)
+	writeFile(t, c.DesignPath(), finishedDesign)
+	writeFile(t, c.CloseoutPath(), closeoutText)
+}
+
+func TestOrderDonePutsDependenciesFirst(t *testing.T) {
+	t.Parallel()
+	store := change.NewStore(t.TempDir())
+	orderFixture(t, store, "a")
+	orderFixture(t, store, "b", "a")
+	orderFixture(t, store, "c")
+
+	order, err := change.OrderDone(store, []string{"c", "b", "a"})
+	require.NoError(t, err)
+	assert.Equal(t, []string{"c", "a", "b"}, order, "unrelated changes keep argument order")
+}
+
+func TestOrderDoneKeepsArgumentOrderWithoutDependencies(t *testing.T) {
+	t.Parallel()
+	store := change.NewStore(t.TempDir())
+	for _, slug := range []string{"a", "b", "c"} {
+		orderFixture(t, store, slug)
+	}
+
+	order, err := change.OrderDone(store, []string{"c", "a", "b"})
+	require.NoError(t, err)
+	assert.Equal(t, []string{"c", "a", "b"}, order)
+}
+
+func TestOrderDoneIgnoresDependenciesOutsideTheBatch(t *testing.T) {
+	t.Parallel()
+	store := change.NewStore(t.TempDir())
+	orderFixture(t, store, "a")
+	orderFixture(t, store, "b", "a")
+
+	order, err := change.OrderDone(store, []string{"b"})
+	require.NoError(t, err)
+	assert.Equal(t, []string{"b"}, order, "a dependency outside the batch does not hold a close back")
+}
+
+func TestOrderDoneRefusesCycle(t *testing.T) {
+	t.Parallel()
+	store := change.NewStore(t.TempDir())
+	orderFixture(t, store, "a", "b")
+	orderFixture(t, store, "b", "a")
+
+	_, err := change.OrderDone(store, []string{"a", "b"})
+	require.Error(t, err)
+	assert.Contains(t, err.Error(), "dependency cycle: a -> b -> a")
+}
+
+func TestOrderDoneRefusesDuplicate(t *testing.T) {
+	t.Parallel()
+	store := change.NewStore(t.TempDir())
+	orderFixture(t, store, "a")
+
+	_, err := change.OrderDone(store, []string{"a", "a"})
+	require.Error(t, err)
+	assert.Contains(t, err.Error(), `change "a" is listed twice`)
 }

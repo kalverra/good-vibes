@@ -29,6 +29,10 @@ import (
 // without printing another message.
 var ErrFindings = errors.New("check found errors")
 
+// ErrNothingClosed reports that a batch `done` closed nothing. The command has
+// already printed each problem and the summary line, so main exits 1 quietly.
+var ErrNothingClosed = errors.New("nothing closed")
+
 // Command groups keep the root help short and scannable.
 const (
 	groupFlow  = "flow"

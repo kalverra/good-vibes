@@ -1,6 +1,6 @@
 ---
 slug: batch-close
-status: designed
+status: implementing
 created: "2026-11-13"
 effort: medium
 ---

@@ -92,7 +92,9 @@ list, and the rules check and implement enforce on them.
 6. **Done.** `good-vibes done <slug>` writes `docs/decisions/<slug>.md` from the proposal and the close-out, then
    deletes `changes/<slug>/`. It also removes any leftover run worktree under `.good-vibes/worktrees/<slug>`, deletes
    the change's hidden `refs/good-vibes/<slug>/*` checkpoint refs, and deletes the local run branch when it is already
-   merged into the current branch. Anything worth keeping must be in the ADR or `docs/` by then.
+   merged into the current branch. Anything worth keeping must be in the ADR or `docs/` by then. Pass several slugs to
+   close a batch: `done` checks every change before it writes anything, refuses the whole batch when one is not ready,
+   and closes a ready batch in dependency order.
 
 ## The TODO contract
 
@@ -142,3 +144,16 @@ ADR keeps what the final gate judged about the docs the change touched. `done` r
 unless `--force` is passed, and then writes only the proposal's sections. The ADR's summary is the first sentence of
 Decision. Its doc id is `adr-<slug>`, so it cannot collide with a doc named after the change; `done` refuses to run when
 that id is already taken.
+
+## Closing a batch
+
+`good-vibes done a b c` plans every slug before it writes anything. A refused batch names each problem by slug, leaves
+every folder in place, and writes no ADR, including for the changes in the batch that were ready. A ready batch closes
+in dependency order: each change follows the changes its `depends_on` names inside the batch, and unrelated changes keep
+the order you gave them. A dependency outside the batch never holds a close back, because it is either met or waiting
+on its own.
+
+The order is there for partial failure. If a write fails halfway, the changes already closed are a dependency-respecting
+prefix, and the error names what closed and what did not, so the rerun is `done` on the rest. A cleanup failure after a
+close is reported the same way and does not undo the close: the rest of the batch still closes and the command exits
+non-zero with the list.

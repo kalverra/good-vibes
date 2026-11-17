@@ -89,7 +89,7 @@ user config. See [configuration](config.md#herdr-app).
 | `good-vibes check [slug] [--fast]` | Check proposals, designs, and living docs |
 | `good-vibes commit <slug> [--checkout] [--merge] [--per <name>] [--sign]` | Turn run checkpoints into commits |
 | `good-vibes design <slug>` | Scaffold or validate a design |
-| `good-vibes done <slug> [--force]` | Close a change and write its ADR |
+| `good-vibes done <slug>... [--force]` | Close changes and write their ADRs |
 | `good-vibes guide [step]` | Print the flow, or the rules for one step |
 | `good-vibes implement <slug> [--harness <name>] [--max-rounds <n>] [--no-pick] [--no-reviewers] [--pick-phases] [--print] [--profile <name>] [--resume] [--reviewer <name>] [--run <name>] [--style <name>] [--teams <n>] [--ui <name>] [--worker <name>]` | Start a session or an orchestrated run |
 | `good-vibes propose <slug> [--amends <name>] [--depends-on <name>] [--ticket <name>] [--title <name>]` | Scaffold a proposal |
@@ -145,12 +145,23 @@ because the link is still valid but cannot be fetched. See [configuration](confi
 `status <slug>` prints one `ticket: <ref>` line per link, in list order, with the configured URL in parentheses, and
 never fetches.
 
-`done` refuses to run while `## TODO` tasks or `## Reviews` checkboxes are unchecked, while the latest run's final gate
-is not `approved`, or while `changes/<slug>/closeout.md` is missing. Write the close-out with the `close` skill.
-`--force` closes the change anyway, without a close-out, and replaces an existing ADR. An incomplete close-out is
-refused even with `--force`. The ADR lands at `docs/decisions/<slug>.md` with the doc id `adr-<slug>`. After closing,
-`done` removes any leftover run worktree and any leftover lane worktrees and branches (`<slug>-p<n>`), deletes the
+`done` refuses to run while `## TODO` tasks or `## Reviews` checkboxes are unchecked, while the latest run is
+unfinished or its final gate is not `approved`, while `changes/<slug>/closeout.md` is missing, or while another doc
+already owns `adr-<slug>`. Write the close-out with the `close` skill. `--force` closes the change anyway, without a
+close-out or an approved gate, and replaces an existing ADR. An incomplete close-out is refused even with `--force`.
+
+`good-vibes done a b c` takes several slugs. It checks every change before it writes anything, and a batch with any
+problem writes nothing: one block per change names every reason, then a line counts the changes that are not ready.
+Changes that were ready in a refused batch stay open too. A repeated slug is refused, and so is a `depends_on` cycle
+inside the batch. A ready batch closes in dependency order, so each change follows the changes it depends on, while
+unrelated changes keep the order you gave them. A dependency outside the batch never holds a close back.
+
+The ADR lands at `docs/decisions/<slug>.md` with the doc id `adr-<slug>`. After each close, `done` removes any leftover
+run worktree and any leftover lane worktrees and branches (`<slug>-p<n>`), deletes the
 `refs/good-vibes/<slug>/*` checkpoint refs, and deletes the local change branch when it is already merged into `HEAD`.
+A write failure halfway through a batch stops it and the error names what closed and what did not; the dependency order
+keeps the closed changes a consistent prefix. A cleanup failure does not undo a close: the rest of the batch still
+closes and the command exits non-zero with the list.
 
 `check` reports a `depends` error when `depends_on` names an invalid slug, repeats an entry, names the change itself, or
 points at a missing or rejected change. It also reports a cycle across active changes, such as `a -> b -> a`. An open
