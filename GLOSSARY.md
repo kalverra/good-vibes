@@ -51,6 +51,11 @@ tree but are living docs too.
 A doc type's limits on a doc's written lines, inline code spans per 100 written lines, and fence languages. Zero and an
 empty list mean no cap. A doc over a limit gets a `budget-*` finding.
 
+## Budget override
+
+A `budget` block in a doc's front matter that loosens its type's [doc budget](#doc-budget) for that doc alone. It needs a
+reason, and lint reports one the doc no longer needs.
+
 ## Coverage
 
 The code a doc names in its `covers` front matter: plain project-relative files or directories, where a directory

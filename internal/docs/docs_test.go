@@ -244,6 +244,22 @@ sources: ["internal/cli/*.go"]
 			message: "sources",
 		},
 		{
+			name: "unknown budget key",
+			files: map[string]string{"docs/concepts/flow.md": `---
+id: flow
+title: The flow
+type: concept
+summary: A flow.
+budget:
+  max_line: 300
+  reason: A typo in the key.
+---
+# The flow
+`},
+			rule:    "front-matter",
+			message: "max_line",
+		},
+		{
 			name: "missing related doc",
 			files: map[string]string{"docs/concepts/flow.md": `---
 id: flow
@@ -438,6 +454,160 @@ func TestLintBudgets(t *testing.T) {
 			assert.Contains(t, findings[0].Message, tt.message)
 		})
 	}
+}
+
+func TestLintBudgetOverride(t *testing.T) {
+	t.Parallel()
+	spanBody := "# T\n\n" + strings.Repeat("`x` ", 61) + "\n"
+	tests := []struct {
+		name    string
+		docType config.DocType
+		budget  string
+		body    string
+		rules   []string
+		message string
+	}{
+		{
+			name:    "override lifts the line cap",
+			docType: config.DocType{Dir: "concepts", MaxLines: 2},
+			budget:  "  max_lines: 4\n  reason: Four lines carry one idea.\n",
+			body:    "# T\n\nOne.\nTwo.\n",
+		},
+		{
+			name:    "override zero lifts the cap",
+			docType: config.DocType{Dir: "concepts", MaxLines: 2},
+			budget:  "  max_lines: 0\n  reason: A long appendix that is all prose.\n",
+			body:    "# T\n\nOne.\nTwo.\n",
+		},
+		{
+			name:    "override needs a reason",
+			docType: config.DocType{Dir: "concepts", MaxLines: 2},
+			budget:  "  max_lines: 4\n",
+			body:    "# T\n\nOne.\nTwo.\n",
+			rules:   []string{"budget-override"},
+			message: "needs a reason",
+		},
+		{
+			name:    "stale override",
+			docType: config.DocType{Dir: "concepts", MaxLines: 5},
+			budget:  "  max_lines: 10\n  reason: Room for a longer retelling.\n",
+			body:    "# T\n\nOne.\n",
+			rules:   []string{"budget-override"},
+			message: "remove the override",
+		},
+		{
+			name:    "override on an unbudgeted type is stale",
+			docType: config.DocType{Dir: "concepts"},
+			budget:  "  max_lines: 500\n  reason: Room to grow.\n",
+			body:    "# T\n\nOne.\n",
+			rules:   []string{"budget-override"},
+			message: "fits its type budget",
+		},
+		{
+			name:    "override raises the span cap",
+			docType: config.DocType{Dir: "concepts", MaxSpansPer100Lines: 60},
+			budget:  "  max_spans_per_100_lines: 70\n  reason: This doc names many flags.\n",
+			body:    spanBody,
+		},
+		{
+			name:    "override that is still too low fails",
+			docType: config.DocType{Dir: "concepts", MaxLines: 2},
+			budget:  "  max_lines: 3\n  reason: One more line.\n",
+			body:    "# T\n\nOne.\nTwo.\n",
+			rules:   []string{"budget-lines"},
+			message: "4 lines, max 3 for concept docs",
+		},
+		{
+			name:    "extra fence language is allowed",
+			docType: config.DocType{Dir: "concepts", AllowedFences: []string{"mermaid"}},
+			budget:  "  extra_fences: [toml]\n  reason: The knobs need one sample table.\n",
+			body:    "# T\n\n```toml\nx = 1\n```\n",
+		},
+		{
+			name:    "extra fence language leaves the rest checked",
+			docType: config.DocType{Dir: "concepts", AllowedFences: []string{"mermaid"}},
+			budget:  "  extra_fences: [toml]\n  reason: The knobs need one sample table.\n",
+			body:    "# T\n\n```go\nfunc main() {}\n```\n",
+			rules:   []string{"budget-fences"},
+			message: `fence language "go" is not allowed in concept docs (allowed: mermaid, toml)`,
+		},
+		{
+			name:    "extra fences do not restrict an unlimited type",
+			docType: config.DocType{Dir: "concepts", MaxLines: 3},
+			budget:  "  max_lines: 6\n  extra_fences: [toml]\n  reason: The knobs need one sample table.\n",
+			body:    "# T\n\nOne.\n```go\nfunc main() {}\n```\n",
+		},
+		{
+			name:    "negative cap fails the override",
+			docType: config.DocType{Dir: "concepts", MaxLines: 2},
+			budget:  "  max_lines: -1\n  reason: A typo.\n",
+			body:    "# T\n\nOne.\nTwo.\n",
+			rules:   []string{"budget-override"},
+			message: "must not be negative",
+		},
+		{
+			name:    "blank fence language fails the override",
+			docType: config.DocType{Dir: "concepts", AllowedFences: []string{"mermaid"}},
+			budget:  "  extra_fences: [\"\"]\n  reason: The knobs need one sample table.\n",
+			body:    "# T\n\n```toml\nx = 1\n```\n",
+			rules:   []string{"budget-override"},
+			message: "blank language",
+		},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+			header := "---\nid: flow\ntitle: The flow\ntype: concept\nsummary: A flow.\n"
+			if tt.budget != "" {
+				header += "budget:\n" + tt.budget
+			}
+			header += "---\n\n"
+			root := newProject(t, map[string]string{
+				"docs/concepts/flow.md": header + tt.body,
+			})
+			cfg := testConfig()
+			cfg.Types["concept"] = tt.docType
+			findings := scanWith(t, root, cfg).Lint(cfg, docs.LintOptions{
+				Changed: map[string]bool{"docs/concepts/flow.md": true},
+			})
+			if len(tt.rules) == 0 {
+				assert.Empty(t, findings)
+				return
+			}
+			require.Len(t, findings, len(tt.rules))
+			for i, rule := range tt.rules {
+				assert.Equal(t, rule, findings[i].Rule)
+			}
+			assert.Contains(t, findings[0].Message, tt.message)
+		})
+	}
+}
+
+func TestLoadBudgetOverride(t *testing.T) {
+	t.Parallel()
+	root := newProject(t, map[string]string{
+		"docs/concepts/flow.md": `---
+id: flow
+title: The flow
+type: concept
+summary: A flow.
+budget:
+  max_lines: 1150
+  max_spans_per_100_lines: 70
+  extra_fences: [toml, sh]
+  reason: The run loop has many knobs and no reference doc yet.
+---
+# The flow
+`,
+	})
+
+	doc, err := scan(t, root).Find("flow")
+	require.NoError(t, err)
+	require.NotNil(t, doc.Meta.Budget)
+	assert.Equal(t, 1150, *doc.Meta.Budget.MaxLines)
+	assert.Equal(t, 70, *doc.Meta.Budget.MaxSpansPer100Lines)
+	assert.Equal(t, []string{"toml", "sh"}, doc.Meta.Budget.ExtraFences)
+	assert.NotEmpty(t, doc.Meta.Budget.Reason)
 }
 
 // docsPath returns the single docs path in a fixture.

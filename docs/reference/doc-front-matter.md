@@ -29,6 +29,7 @@ and the Markdown linter requires it.
 | `tags` | list of strings | no | Free-form labels for `docs list --tag` |
 | `related` | list of strings | no | Ids of related docs; each must resolve |
 | `covers` | list of strings | no | Project-relative files or directories the doc describes; a directory covers every path under it |
+| `budget` | table | no | Per-doc limits that replace the type's; see [Budget overrides](#budget-overrides) |
 
 ```yaml
 ---
@@ -88,6 +89,27 @@ _Avoid:_ job, session
 Lint checks that terms are unique ignoring case and that each has a definition. A guard also decides which edits need an
 accepted change that amends the doc. See [configuration](config.md#high-level-docs) for the table keys.
 
+## Budget overrides
+
+A doc that needs more room than its type allows carries a `budget` block:
+
+```yaml
+budget:
+  max_lines: 1150
+  max_spans_per_100_lines: 70
+  extra_fences: [toml, sh, markdown]
+  reason: The run loop has many knobs and no reference doc yet.
+```
+
+`max_lines` and `max_spans_per_100_lines` replace the type's caps for this doc; set one to `0` to lift it. `extra_fences`
+adds to the type's allowed list, so the block names only the exceptions; a type that allows any language stays open.
+`reason` is required.
+
+Lint reports an override with no reason, and one the doc no longer needs: a doc that fits its type budget without the
+override gets a `budget-override` finding that says to remove it. So an override only loosens a cap the type sets; with
+no type budget, the doc already fits. The block travels with the doc through a rename, and a reviewer sees it in the same
+diff as the doc that needs it.
+
 ## Lint rules
 
 `good-vibes docs lint` checks:
@@ -99,6 +121,7 @@ accepted change that amends the doc. See [configuration](config.md#high-level-do
 - every required section for the type exists
 - a doc stays within its type's line and code-span budgets (`budget-lines`, `budget-spans`)
 - every fence uses a language its type allows (`budget-fences`); a bare fence counts as `text`
+- a `budget` override gives a reason and is still needed (`budget-override`)
 - ids are unique
 - every `related` id resolves
 - every `covers` entry is a plain project-relative path, listed once, and exists
@@ -106,7 +129,8 @@ accepted change that amends the doc. See [configuration](config.md#high-level-do
 - every `good-vibes:unchecked` marker gives a reason and sits above a fence
 
 The budget rules are off until a type sets `max_lines`, `max_spans_per_100_lines`, or `allowed_fences`; see
-[configuration](config.md#doc-types). High-level docs use their own `max_prose_lines` and `diagram_sections` instead.
+[configuration](config.md#doc-types). A doc can loosen them with a [`budget` override](#budget-overrides). High-level docs
+use their own `max_prose_lines` and `diagram_sections` instead.
 
 See [code fences](../concepts/living-docs.md#code-fences) for the marker and the fence checks it opts out of.
 

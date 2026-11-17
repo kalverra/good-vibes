@@ -209,40 +209,142 @@ func lintSections(body string, sections []string, add func(rule, message string)
 	}
 }
 
-// lintBudgets applies the line, span, and fence limits from a doc type. Each
-// limit is off when it is zero or empty, as max_prose_lines is.
+// budgetLimits is the effective line, span, and fence budget for one doc,
+// after the type's table and any front matter override are merged.
+type budgetLimits struct {
+	maxLines            int
+	maxSpansPer100Lines int
+	allowedFences       []string
+}
+
+// budgetMeasure is what a doc costs: its written lines, its code spans, and
+// its fences. One measurement answers both the type budget and an override.
+type budgetMeasure struct {
+	lines  int
+	spans  int
+	fences []markdown.Fence
+}
+
+// budgetFinding is one failed limit, kept apart from the add callback so the
+// same measurement can be checked against two limit sets.
+type budgetFinding struct {
+	rule    string
+	message string
+}
+
+// lintBudgets applies the line, span, and fence limits from a doc type, then a
+// front matter budget override. Each limit is off when it is zero or empty, as
+// max_prose_lines is. An override the doc no longer needs, or one with no
+// reason, is a budget-override finding instead of the limits it excuses.
 func lintBudgets(
 	doc *Doc,
 	typeName string,
 	docType config.DocType,
 	add func(rule, message string),
 ) {
-	lines := markdown.WrittenLines(doc.Body)
-	if docType.MaxLines > 0 && lines > docType.MaxLines {
-		add("budget-lines", fmt.Sprintf(
+	override := doc.Meta.Budget
+	measure := measureBudget(doc.Body)
+	// The type's own limits decide whether the override still earns its place.
+	typeFindings := measure.findings(doc, typeName, limitsFor(docType, nil))
+	switch {
+	case len(typeFindings) == 0:
+		if override != nil {
+			add("budget-override", "the doc fits its type budget; remove the override")
+		}
+	case override == nil:
+		reportBudgetFindings(typeFindings, add)
+	default:
+		if problem := overrideProblem(override); problem != "" {
+			add("budget-override", problem)
+			return
+		}
+		reportBudgetFindings(measure.findings(doc, typeName, limitsFor(docType, override)), add)
+	}
+}
+
+// measureBudget counts what a doc costs. Spans and fences are counted even
+// when no limit uses them, because a later limit merge may.
+func measureBudget(body string) budgetMeasure {
+	fences, _ := markdown.Fences(body)
+	return budgetMeasure{
+		lines:  markdown.WrittenLines(body),
+		spans:  len(markdown.CodeSpans(body)),
+		fences: fences,
+	}
+}
+
+// limitsFor merges a type's budget with a doc override. Each cap the override
+// sets replaces the type's value, and 0 lifts it; ExtraFences adds to the
+// allowed list, so the front matter shows only the exceptions.
+func limitsFor(docType config.DocType, override *Budget) budgetLimits {
+	limits := budgetLimits{
+		maxLines:            docType.MaxLines,
+		maxSpansPer100Lines: docType.MaxSpansPer100Lines,
+		allowedFences:       docType.AllowedFences,
+	}
+	if override == nil {
+		return limits
+	}
+	if override.MaxLines != nil {
+		limits.maxLines = *override.MaxLines
+	}
+	if override.MaxSpansPer100Lines != nil {
+		limits.maxSpansPer100Lines = *override.MaxSpansPer100Lines
+	}
+	if len(override.ExtraFences) > 0 && len(docType.AllowedFences) > 0 {
+		// An empty type list allows any fence; adding to it can only restrict.
+		limits.allowedFences = append(append([]string{}, docType.AllowedFences...), override.ExtraFences...)
+	}
+	return limits
+}
+
+// overrideProblem reports an override that cannot apply: no reason, a negative
+// cap, or a blank fence language. A blank reason is the common case.
+func overrideProblem(override *Budget) string {
+	switch {
+	case strings.TrimSpace(override.Reason) == "":
+		return "a budget override needs a reason; say what the extra room is for"
+	case override.MaxLines != nil && *override.MaxLines < 0:
+		return "budget max_lines must not be negative"
+	case override.MaxSpansPer100Lines != nil && *override.MaxSpansPer100Lines < 0:
+		return "budget max_spans_per_100_lines must not be negative"
+	}
+	for _, lang := range override.ExtraFences {
+		if strings.TrimSpace(lang) == "" {
+			return "budget extra_fences holds a blank language"
+		}
+	}
+	return ""
+}
+
+// findings checks one measurement against one limit set.
+func (m budgetMeasure) findings(doc *Doc, typeName string, limits budgetLimits) []budgetFinding {
+	var out []budgetFinding
+	if limits.maxLines > 0 && m.lines > limits.maxLines {
+		out = append(out, budgetFindingf(
+			"budget-lines",
 			"%d lines, max %d for %s docs; split it, move mechanics to a reference doc, or add a budget override with a reason",
-			lines,
-			docType.MaxLines,
+			m.lines,
+			limits.maxLines,
 			typeName,
 		))
 	}
-	if docType.MaxSpansPer100Lines > 0 {
-		spans := len(markdown.CodeSpans(doc.Body))
-		density := spans * 100 / max(lines, 100)
-		if density > docType.MaxSpansPer100Lines {
-			add("budget-spans", fmt.Sprintf(
+	if limits.maxSpansPer100Lines > 0 {
+		density := m.spans * 100 / max(m.lines, 100)
+		if density > limits.maxSpansPer100Lines {
+			out = append(out, budgetFindingf(
+				"budget-spans",
 				"%d code spans per 100 lines, max %d for %s docs; move mechanics to a reference doc or add a budget override with a reason",
 				density,
-				docType.MaxSpansPer100Lines,
+				limits.maxSpansPer100Lines,
 				typeName,
 			))
 		}
 	}
-	if len(docType.AllowedFences) == 0 {
-		return
+	if len(limits.allowedFences) == 0 {
+		return out
 	}
-	fences, _ := markdown.Fences(doc.Body)
-	for _, fence := range fences {
+	for _, fence := range m.fences {
 		if fence.Generated {
 			continue
 		}
@@ -250,15 +352,29 @@ func lintBudgets(
 		if lang == "" {
 			lang = "text"
 		}
-		if !fenceAllowed(docType.AllowedFences, lang) {
-			add("budget-fences", fmt.Sprintf(
+		if !fenceAllowed(limits.allowedFences, lang) {
+			out = append(out, budgetFindingf(
+				"budget-fences",
 				"line %d: fence language %q is not allowed in %s docs (allowed: %s)",
 				fileLine(doc, fence.Line),
 				lang,
 				typeName,
-				strings.Join(docType.AllowedFences, ", "),
+				strings.Join(limits.allowedFences, ", "),
 			))
 		}
+	}
+	return out
+}
+
+// budgetFindingf builds one failed limit.
+func budgetFindingf(rule, format string, args ...any) budgetFinding {
+	return budgetFinding{rule: rule, message: fmt.Sprintf(format, args...)}
+}
+
+// reportBudgetFindings emits each failed limit.
+func reportBudgetFindings(findings []budgetFinding, add func(rule, message string)) {
+	for _, finding := range findings {
+		add(finding.rule, finding.message)
 	}
 }
 

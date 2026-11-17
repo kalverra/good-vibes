@@ -24,6 +24,18 @@ type FrontMatter struct {
 	Covers  []string `yaml:"covers,omitempty"`
 	Tags    []string `yaml:"tags,omitempty"`
 	Related []string `yaml:"related,omitempty"`
+	Budget  *Budget  `yaml:"budget,omitempty"`
+}
+
+// Budget overrides one doc's type budget. Each cap that is set replaces the
+// type's value for this doc; a cap set to 0 lifts it. ExtraFences adds to the
+// type's allowed list. Reason is required, and lint reports an override the
+// doc no longer needs.
+type Budget struct {
+	MaxLines            *int     `yaml:"max_lines,omitempty"`
+	MaxSpansPer100Lines *int     `yaml:"max_spans_per_100_lines,omitempty"`
+	ExtraFences         []string `yaml:"extra_fences,omitempty"`
+	Reason              string   `yaml:"reason,omitempty"`
 }
 
 // Doc is one parsed Markdown doc.
