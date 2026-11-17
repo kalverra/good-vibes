@@ -158,6 +158,7 @@ func lintDoc(
 		}
 	}
 	lintNames(doc, projectDir, cfg, opts.ChangeDir, add)
+	lintFenceMarkers(doc, add)
 	lintCovers(doc, cfg, opts, projectDir, add, addAt)
 }
 

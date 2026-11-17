@@ -390,6 +390,34 @@ func TestDocsVocabRule(t *testing.T) {
 	assert.Len(t, findingsByRule(findings, "names-path"), 1, "--fast still runs the path rule")
 }
 
+func TestDocsFenceMarkerRule(t *testing.T) {
+	t.Parallel()
+	root := t.TempDir()
+	cfg := config.Config{Docs: config.DocsConfig{
+		Root:  "docs",
+		Types: map[string]config.DocType{"concept": {Dir: "concepts"}},
+		Lint:  config.LintConfig{Existing: "warn", Changed: "error"},
+	}}
+	doc := "---\nid: demo\ntitle: Demo\ntype: concept\nsummary: A doc.\n---\n# Demo\n\n" +
+		"<!-- good-vibes:unchecked -->\n\n```sh\necho hi\n```\n"
+	require.NoError(t, fsx.WriteFile(filepath.Join(root, "docs", "concepts", "demo.md"), []byte(doc)))
+	opts := check.Options{
+		ProjectDir: root,
+		Config:     cfg,
+		Changed:    map[string]bool{"docs/concepts/demo.md": true},
+	}
+
+	for _, fast := range []bool{false, true} {
+		opts.Fast = fast
+		findings, err := check.Docs(opts)
+		require.NoError(t, err)
+		markers := findingsByRule(findings, "fence-marker")
+		require.Len(t, markers, 1, "fast=%v", fast)
+		assert.Equal(t, check.Error, markers[0].Severity)
+		assert.Contains(t, markers[0].Message, "has no reason")
+	}
+}
+
 // findingsByRule keeps the findings from one rule.
 func findingsByRule(findings []check.Finding, rule string) []check.Finding {
 	kept := make([]check.Finding, 0, len(findings))

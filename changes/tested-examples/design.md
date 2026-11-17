@@ -354,7 +354,7 @@ with generated regions, and three generators that need care to parse a CLI and a
 
 - [x] Add `Doc.BodyLine` and switch the `names-path` and `names-<vocab>` findings to file lines, with a test on a doc
       that has front matter
-- [ ] Add `markdown.Fences` with the shared `fenceLine` and the `fence-marker` lint rule for a `good-vibes:unchecked`
+- [x] Add `markdown.Fences` with the shared `fenceLine` and the `fence-marker` lint rule for a `good-vibes:unchecked`
       marker with no reason or no fence below it; describe the marker in `docs/concepts/living-docs.md` and the `docs`
       skill in `.agents/skills` and `internal/templates/files/skills`, and refresh the skill golden file
 

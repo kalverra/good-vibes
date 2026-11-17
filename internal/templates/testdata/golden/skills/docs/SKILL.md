@@ -74,6 +74,22 @@ paths in a fence, or list the doc under `docs.names.exclude` or the path under `
 A span that matches a configured vocabulary must name something its list command prints. Fix the name, or move the
 example into a fence when it is not a real name.
 
+## Code fences
+
+A fence is a code sample, and a full check may run it against a configured command. When a sample is foreign on purpose,
+opt out with an HTML comment on the nearest non-blank line above the fence:
+
+````markdown
+<!-- good-vibes:unchecked a mise.toml, not good-vibes config -->
+
+```toml
+[tools]
+```
+````
+
+The comment renders as nothing. It must give a reason and sit above a fence; lint reports a marker with no reason or no
+fence below it. Mark a sample only when it cannot be made true. A marker that hides a real failure is a bad trade.
+
 ## Rules
 
 - Every `concepts/` doc keeps a high-level Mermaid diagram in its Overview: the parts and how they relate. Add more in

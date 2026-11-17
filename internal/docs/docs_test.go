@@ -370,6 +370,69 @@ An unknown flag: ` + "`--nope`" + `.
 	assert.Contains(t, vocab[0].Message, "line 12: name \"--nope\" is not in the flags vocabulary")
 }
 
+func TestLintFenceMarkers(t *testing.T) {
+	t.Parallel()
+	doc := `---
+id: fence-markers
+title: Fence markers
+type: concept
+summary: Fence markers need a reason and a fence.
+---
+
+# Fence markers
+
+<!-- good-vibes:unchecked -->
+
+` + "```toml\n[tools]\n```" + `
+
+<!-- good-vibes:unchecked stray, no fence -->
+
+Prose.
+
+<!-- good-vibes:unchecked a mise file, not good-vibes config -->
+
+` + "```toml\n[tools]\n```" + `
+`
+	root := newProject(t, map[string]string{"docs/concepts/fence-markers.md": doc})
+
+	findings := scan(t, root).Lint(testConfig(), docs.LintOptions{
+		Changed: map[string]bool{"docs/concepts/fence-markers.md": true},
+	})
+	require.Len(t, findings, 2)
+	assert.Equal(t, "fence-marker", findings[0].Rule)
+	assert.Equal(t, docs.SeverityError, findings[0].Severity)
+	assert.Contains(t, findings[0].Message, "line 10: good-vibes:unchecked marker has no reason")
+	assert.Equal(t, "fence-marker", findings[1].Rule)
+	assert.Equal(t, docs.SeverityError, findings[1].Severity)
+	assert.Contains(t, findings[1].Message, "line 16: good-vibes:unchecked marker has no fence below it")
+
+	untouched := scan(t, root).Lint(testConfig(), docs.LintOptions{})
+	require.Len(t, untouched, 2)
+	assert.Equal(t, docs.SeverityWarn, untouched[0].Severity)
+}
+
+func TestLintFenceMarkerValid(t *testing.T) {
+	t.Parallel()
+	doc := `---
+id: fence-marker-valid
+title: Fence marker valid
+type: concept
+summary: A marker with a reason above a fence passes.
+---
+
+# Fence marker valid
+
+<!-- good-vibes:unchecked a mise file, not good-vibes config -->
+
+` + "```toml\n[tools]\n```" + `
+`
+	root := newProject(t, map[string]string{"docs/concepts/fence-marker-valid.md": doc})
+
+	assert.Empty(t, scan(t, root).Lint(testConfig(), docs.LintOptions{
+		Changed: map[string]bool{"docs/concepts/fence-marker-valid.md": true},
+	}))
+}
+
 func TestLintNamePathsIgnoreAndExclude(t *testing.T) {
 	t.Parallel()
 	ignored := `---

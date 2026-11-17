@@ -25,6 +25,7 @@ import (
 	"github.com/kalverra/good-vibes/internal/config"
 	"github.com/kalverra/good-vibes/internal/docs"
 	"github.com/kalverra/good-vibes/internal/fsx"
+	"github.com/kalverra/good-vibes/internal/markdown"
 )
 
 var (
@@ -231,7 +232,7 @@ func findIn(
 		if strings.HasPrefix(raw, "\t") || len(raw)-len(strings.TrimLeft(raw, " ")) > 3 {
 			continue // indented code block, so the line is an example
 		}
-		if char, length, rest, ok := fenceLine(raw); ok {
+		if char, length, rest, ok := markdown.FenceLine(raw); ok {
 			switch {
 			case !inFence:
 				inFence, fenceChar, fenceLen = true, char, length
@@ -304,27 +305,6 @@ func findIn(
 		))
 	}
 	return regions, problems
-}
-
-// fenceLine recognizes a code fence. The character and length identify the
-// fence, and rest is the info string on an opening fence or empty on a closing
-// one. Up to three leading spaces are allowed, as in CommonMark.
-func fenceLine(line string) (char byte, length int, rest string, ok bool) {
-	trimmed := strings.TrimLeft(line, " ")
-	if len(line)-len(trimmed) > 3 || trimmed == "" {
-		return 0, 0, "", false
-	}
-	char = trimmed[0]
-	if char != '`' && char != '~' {
-		return 0, 0, "", false
-	}
-	for length < len(trimmed) && trimmed[length] == char {
-		length++
-	}
-	if length < 3 {
-		return 0, 0, "", false
-	}
-	return char, length, strings.TrimSpace(trimmed[length:]), true
 }
 
 // markerProblem builds an error problem at one marker.
