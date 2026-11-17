@@ -6,6 +6,7 @@
 //	docgen commands --group setup
 //	docgen config-keys
 //	docgen names commands
+//	docgen sample toml
 package main
 
 import (
@@ -67,17 +68,35 @@ type keyRow struct {
 }
 
 func main() {
-	if err := run(os.Args[1:], os.Stdout); err != nil {
-		fmt.Fprintln(os.Stderr, "docgen:", err)
+	if err := run(os.Args[1:], os.Stdin, os.Stdout); err != nil {
+		if findings, ok := errors.AsType[*findingsError](err); ok {
+			fmt.Fprintln(os.Stderr, findings)
+		} else {
+			fmt.Fprintln(os.Stderr, "docgen:", err)
+		}
 		os.Exit(1)
 	}
 }
 
+// findingsError is a sample check that has its own finding lines. main prints
+// it without the docgen prefix so a fence check can read each "line N:" line.
+type findingsError struct {
+	text string
+}
+
+func (e *findingsError) Error() string {
+	return e.text
+}
+
 // run dispatches one generator. Stdout carries the region body and errors go
-// to the caller, so a failed run never writes a partial table.
-func run(args []string, stdout io.Writer) error {
+// to the caller, so a failed run never writes a partial table. Stdin carries a
+// sample for the sample command.
+func run(args []string, stdin io.Reader, stdout io.Writer) error {
 	if len(args) == 0 {
-		return errors.New("usage: docgen commands --group <name> | docgen config-keys | docgen names <vocabulary>")
+		return errors.New(
+			"usage: docgen commands --group <name> | docgen config-keys | " +
+				"docgen names <vocabulary> | docgen sample <language>",
+		)
 	}
 	switch args[0] {
 	case "commands":
@@ -86,9 +105,46 @@ func run(args []string, stdout io.Writer) error {
 		return runConfigKeys(args[1:], stdout)
 	case "names":
 		return runNames(args[1:], stdout)
+	case "sample":
+		return runSample(args[1:], stdin)
 	default:
-		return fmt.Errorf("unknown generator %q; want commands, config-keys, or names", args[0])
+		return fmt.Errorf(
+			"unknown generator %q; want commands, config-keys, names, or sample",
+			args[0],
+		)
 	}
+}
+
+// runSample checks one fenced code sample read from stdin. A check prints no
+// output on success and one reason on failure, so a doc fence gets a useful
+// finding without running anything.
+func runSample(args []string, stdin io.Reader) error {
+	if len(args) == 0 {
+		return errors.New("usage: docgen sample toml")
+	}
+	if len(args) > 1 {
+		return fmt.Errorf("sample takes one language, got %q", strings.Join(args, " "))
+	}
+	switch args[0] {
+	case "toml":
+		return runSampleTOML(stdin)
+	default:
+		return fmt.Errorf("unknown sample language %q; want toml", args[0])
+	}
+}
+
+// runSampleTOML loads the sample as one layer over the embedded defaults. Unknown
+// keys, wrong types, and validation errors name the setting. A syntax error
+// names the sample line, because config.LoadLayer reports the layer's line.
+func runSampleTOML(stdin io.Reader) error {
+	data, err := io.ReadAll(stdin)
+	if err != nil {
+		return fmt.Errorf("read sample: %w", err)
+	}
+	if _, err := config.LoadLayer(data, "sample"); err != nil {
+		return &findingsError{text: err.Error()}
+	}
+	return nil
 }
 
 // runCommands prints one command table.

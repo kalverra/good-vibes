@@ -141,7 +141,7 @@ func TestRunNames(t *testing.T) {
 		t.Run(test.name, func(t *testing.T) {
 			t.Parallel()
 			var stdout strings.Builder
-			require.NoError(t, run(test.args, &stdout))
+			require.NoError(t, run(test.args, strings.NewReader(""), &stdout))
 			out := stdout.String()
 			for _, want := range test.has {
 				assert.Contains(t, out, want)
@@ -153,6 +153,70 @@ func TestRunNames(t *testing.T) {
 	}
 }
 
+func TestRunSampleTOML(t *testing.T) {
+	t.Parallel()
+	tests := []struct {
+		name   string
+		sample string
+		want   string
+	}{
+		{
+			name:   "one table over the defaults",
+			sample: "[implement]\nstyle = \"session\"\n",
+		},
+		{
+			name:   "unknown setting names the key",
+			sample: "[implement]\nnope = true\n",
+			want:   `unknown setting "implement.nope"`,
+		},
+		{
+			name:   "wrong type names the key",
+			sample: "[implement]\nmax_rounds = \"two\"\n",
+			want:   "implement.max_rounds",
+		},
+		{
+			name:   "bad cadence names the key",
+			sample: "[implement]\nreview_cadence = \"weekly\"\n",
+			want:   "implement.review_cadence",
+		},
+		{
+			name:   "syntax error names the sample line",
+			sample: "[implement]\nstyle = \n",
+			want:   "line 2: ",
+		},
+	}
+	for _, test := range tests {
+		t.Run(test.name, func(t *testing.T) {
+			t.Parallel()
+			err := run([]string{"sample", "toml"}, strings.NewReader(test.sample), io.Discard)
+			if test.want == "" {
+				require.NoError(t, err)
+				return
+			}
+			require.Error(t, err)
+			assert.Contains(t, err.Error(), test.want)
+			assert.NotContains(t, err.Error(), "docgen:")
+		})
+	}
+}
+
+func TestRunSampleTOMLIgnoresEnvironment(t *testing.T) {
+	t.Setenv("GOOD_VIBES_IMPLEMENT__REVIEW_CADENCE", "weekly")
+	err := run([]string{"sample", "toml"}, strings.NewReader("[implement]\nstyle = \"session\"\n"), io.Discard)
+	require.NoError(t, err)
+}
+
+func TestRunSampleRejectsBadLanguage(t *testing.T) {
+	t.Parallel()
+	for _, args := range [][]string{
+		{"sample"},
+		{"sample", "toml", "sh"},
+		{"sample", "ruby"},
+	} {
+		require.Error(t, run(args, strings.NewReader(""), io.Discard), "%v", args)
+	}
+}
+
 func TestRunNamesRejectsBadVocabulary(t *testing.T) {
 	t.Parallel()
 	for _, args := range [][]string{
@@ -160,6 +224,6 @@ func TestRunNamesRejectsBadVocabulary(t *testing.T) {
 		{"names", "commands", "flags"},
 		{"names", "symbols"},
 	} {
-		require.Error(t, run(args, io.Discard), "%v", args)
+		require.Error(t, run(args, strings.NewReader(""), io.Discard), "%v", args)
 	}
 }

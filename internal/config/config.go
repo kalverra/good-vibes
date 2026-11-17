@@ -835,9 +835,67 @@ func Load(opts Options) (Loaded, error) {
 	if err != nil {
 		return Loaded{}, err
 	}
-	cfg, err := decode(flat)
+	cfg, err := finalize(flat)
 	if err != nil {
 		return Loaded{}, err
+	}
+	return Loaded{Config: cfg, Origins: origins, Values: flat}, nil
+}
+
+// LoadLayer loads the embedded defaults with one extra TOML layer. It reads no
+// user file, project file, or environment variable, so the same bytes produce
+// the same result on every machine. The layer goes through the same allow-list,
+// decode, and validation as Load. A TOML syntax error renders as
+// "line N: reason" with the layer's own line, so a doc sample can report the
+// line a reader sees.
+func LoadLayer(data []byte, label string) (Config, error) {
+	defaults, err := parseTOML(defaultTOML, "embedded defaults")
+	if err != nil {
+		return Config{}, err
+	}
+	layer, err := parseTOML(data, label)
+	if err != nil {
+		if decodeErr, ok := errors.AsType[*toml.DecodeError](err); ok {
+			line, _ := decodeErr.Position()
+			return Config{}, &layerSyntaxError{
+				line:   line,
+				reason: strings.TrimPrefix(decodeErr.Error(), "toml: "),
+			}
+		}
+		return Config{}, err
+	}
+	patterns, err := allowedKeys()
+	if err != nil {
+		return Config{}, err
+	}
+	flat, _, err := merge([]source{
+		{def: Origin{Layer: LayerDefault}, values: defaults},
+		{def: Origin{Layer: LayerProject, File: label}, values: layer},
+	}, patterns)
+	if err != nil {
+		return Config{}, err
+	}
+	return finalize(flat)
+}
+
+// layerSyntaxError is a syntax error in one config layer. The line is the
+// layer's own line, so a doc sample reports the line a reader sees rather than
+// a line of the merged config.
+type layerSyntaxError struct {
+	line   int
+	reason string
+}
+
+func (e *layerSyntaxError) Error() string {
+	return fmt.Sprintf("line %d: %s", e.line, e.reason)
+}
+
+// finalize decodes merged values, fills the defaults that depend on other
+// settings, and validates the result.
+func finalize(flat map[string]any) (Config, error) {
+	cfg, err := decode(flat)
+	if err != nil {
+		return Config{}, err
 	}
 	if cfg.Implement.Final.Verify.MaxFails == 0 {
 		cfg.Implement.Final.Verify.MaxFails = cfg.Implement.Verify.MaxFails
@@ -845,9 +903,9 @@ func Load(opts Options) (Loaded, error) {
 	cfg.applyTicketDefaults()
 	cfg.applyHighLevelDefaults()
 	if err := cfg.Validate(); err != nil {
-		return Loaded{}, err
+		return Config{}, err
 	}
-	return Loaded{Config: cfg, Origins: origins, Values: flat}, nil
+	return cfg, nil
 }
 
 // fileSource reads one TOML file into a source. A missing file is not an error.
@@ -1155,6 +1213,15 @@ func decode(flat map[string]any) (Config, error) {
 	decoder := toml.NewDecoder(bytes.NewReader(encoded))
 	decoder.DisallowUnknownFields()
 	if err := decoder.Decode(&cfg); err != nil {
+		if decodeErr, ok := errors.AsType[*toml.DecodeError](err); ok {
+			if key := decodeErr.Key(); len(key) > 0 {
+				return Config{}, fmt.Errorf(
+					"decode merged config: %s: %w",
+					strings.Join(key, "."),
+					err,
+				)
+			}
+		}
 		return Config{}, fmt.Errorf("decode merged config: %w", err)
 	}
 	return cfg, nil

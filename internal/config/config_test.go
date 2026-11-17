@@ -98,6 +98,36 @@ func TestLoadDefaults(t *testing.T) {
 	assert.Equal(t, config.LayerDefault, got.Origins["change.dir"].Layer)
 }
 
+func TestLoadLayerOverDefaults(t *testing.T) {
+	t.Parallel()
+	got, err := config.LoadLayer([]byte("[implement]\nmax_rounds = 3\n"), "sample")
+	require.NoError(t, err)
+	assert.Equal(t, 3, got.Implement.MaxRounds)
+	assert.Equal(t, "docs", got.Docs.Root)
+}
+
+func TestLoadLayerReportsSyntaxLine(t *testing.T) {
+	t.Parallel()
+	_, err := config.LoadLayer([]byte("[implement]\nstyle = \n"), "sample")
+	require.Error(t, err)
+	assert.Regexp(t, `^line 2: `, err.Error())
+}
+
+func TestLoadLayerRejectsUnknownSetting(t *testing.T) {
+	t.Parallel()
+	_, err := config.LoadLayer([]byte("[implement]\nnope = true\n"), "sample")
+	require.Error(t, err)
+	assert.Contains(t, err.Error(), `unknown setting "implement.nope"`)
+	assert.Contains(t, err.Error(), "sample")
+}
+
+func TestLoadLayerIgnoresEnvironment(t *testing.T) {
+	t.Setenv("GOOD_VIBES_IMPLEMENT__MAX_ROUNDS", "9")
+	got, err := config.LoadLayer([]byte("[implement]\nmax_rounds = 3\n"), "sample")
+	require.NoError(t, err)
+	assert.Equal(t, 3, got.Implement.MaxRounds)
+}
+
 func TestLoadLayersOverride(t *testing.T) {
 	t.Parallel()
 	dir := t.TempDir()

@@ -369,7 +369,7 @@ with generated regions, and three generators that need care to parse a CLI and a
 
 ### Phase 3: Check this repo's TOML and shell samples
 
-- [ ] Add `config.LoadLayer` and `docgen sample toml`, which loads stdin as one layer over the embedded defaults and
+- [x] Add `config.LoadLayer` and `docgen sample toml`, which loads stdin as one layer over the embedded defaults and
       prints `line N:` for syntax errors
 - [ ] Add `docgen sample sh`, which splits each `good-vibes` line into shell words, swaps placeholders for typed values,
       and parses it against `cli.New(cli.App{})` with `Find`, `ParseFlags`, and the validators, never calling `RunE`
