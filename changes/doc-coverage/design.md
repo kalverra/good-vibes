@@ -509,7 +509,7 @@ final reviewer's prompt, parser, run record, summary, and ADR while keeping cust
 - [x] Add `Scan.Impact`, `gitx.Repo.ChangedFrom`, and `good-vibes docs impact [--base <ref>]`; run
       `good-vibes docs generate` so `docs/reference/commands.md` lists it, rewrite the session bullet of the Doc impact
       section in `docs/concepts/living-docs.md`, and add the **Impact list** term to `GLOSSARY.md`
-- [ ] Point the `implement` skill's handoff docs step and the `docs` skill's find step at `good-vibes docs impact`, with
+- [x] Point the `implement` skill's handoff docs step and the `docs` skill's find step at `good-vibes docs impact`, with
       `docs/llms.txt` summaries as the fallback for docs with no `covers`, and the handoff's per-doc `updated` or
       `still true` line, in both `internal/templates/files/skills/` and `.agents/skills/`; refresh the template golden
       files

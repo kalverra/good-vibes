@@ -16,12 +16,14 @@ description: Implement one phase of a good-vibes change, following changes/<slug
 4. Do any `Docs:` task in the phase. If the doc the change needs does not exist, write it. When the work coins a domain
    term, add it to `GLOSSARY.md` under its own `##` heading with a plain definition and, when useful, an `_Avoid:_` line
    naming the words not to use.
-5. Before writing the handoff, check the docs map against the phase diff. Read `docs/llms.txt` for each doc's summary,
-   list the paths the phase changed (`git diff --name-only` against the commit the phase started from), and update every
-   doc whose summary covers behavior the phase made wrong. A doc the phase invalidates and leaves stale is an unfinished
-   task.
+5. Before writing the handoff, run `good-vibes docs impact` with `--base <the commit the phase started from>`. It lists
+   the docs whose `covers` entries the phase diff touched and that the diff did not edit. Open each one and update the
+   ones the phase made wrong. For docs with no `covers`, fall back to `docs/llms.txt`: read each summary, compare it
+   with the phase diff, and update every doc whose summary covers behavior the phase made wrong. A doc the phase
+   invalidates and leaves stale is an unfinished task. Note each doc you checked in the handoff's **Done** section as
+   `updated` or `still true: <why>`.
 6. At the end of the phase, write `changes/<slug>/handoffs/phase-N.md` with:
-   - **Done** — what landed
+   - **Done** — what landed, including each doc you checked as `updated` or `still true: <why>`
    - **Deviations** — where the design was wrong, and what you did instead
    - **Open issues** — anything the next phase must know
    - **Files touched**
