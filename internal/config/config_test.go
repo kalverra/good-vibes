@@ -562,6 +562,97 @@ func TestLoadRejectsBadGeneratedDocs(t *testing.T) {
 	}
 }
 
+func TestLoadVocabs(t *testing.T) {
+	t.Parallel()
+	dir := t.TempDir()
+	write(t, filepath.Join(dir, config.ProjectFile), `
+[docs.names.vocab.flags]
+pattern = '^(--[a-z][a-z0-9-]*)'
+list = ["printf", "%s\n", "--all"]
+match = "prefix"
+timeout = "30s"
+
+[docs.names.vocab.config-keys]
+pattern = '^((?:change|docs)\.[a-z0-9_.<>-]+)'
+list = ["printf", "%s\n", "docs.root"]
+`)
+
+	got := load(t, config.Options{Dir: dir, UserConfigPath: filepath.Join(dir, "absent.toml")})
+
+	flags := got.Config.Docs.Names.Vocab["flags"]
+	assert.Equal(t, `^(--[a-z][a-z0-9-]*)`, flags.Pattern)
+	assert.Equal(t, []string{"printf", "%s\n", "--all"}, flags.List)
+	assert.Equal(t, config.VocabMatchPrefix, flags.MatchMode())
+	assert.Equal(t, 30*time.Second, flags.TimeoutDuration())
+
+	keys := got.Config.Docs.Names.Vocab["config-keys"]
+	assert.Equal(t, config.VocabMatchExact, keys.MatchMode(), "an omitted match is exact")
+	assert.Equal(t, config.DefaultVocabTimeout, keys.TimeoutDuration(),
+		"an omitted timeout falls back to the default")
+	assert.Equal(t, []string{"config-keys", "flags"}, config.SortedVocabNames(got.Config.Docs.Names.Vocab))
+	assert.Equal(t, config.LayerProject, got.Origins["docs.names.vocab.flags.pattern"].Layer)
+}
+
+func TestLoadRejectsBadVocabs(t *testing.T) {
+	t.Parallel()
+	tests := []struct {
+		name    string
+		content string
+		want    string
+	}{
+		{
+			name:    "bad name",
+			content: "[docs.names.vocab.Bad]\npattern = '^(--.*)'\nlist = [\"true\"]\n",
+			want:    "docs.names.vocab.Bad: vocabulary name must use lowercase letters, digits, and hyphens",
+		},
+		{
+			name:    "empty pattern",
+			content: "[docs.names.vocab.flags]\npattern = \"\"\nlist = [\"true\"]\n",
+			want:    "docs.names.vocab.flags.pattern must not be empty",
+		},
+		{
+			name:    "bad regex",
+			content: "[docs.names.vocab.flags]\npattern = '^(' \nlist = [\"true\"]\n",
+			want:    "docs.names.vocab.flags.pattern \"^(\" is not a regex",
+		},
+		{
+			name:    "empty list",
+			content: "[docs.names.vocab.flags]\npattern = '^(--.*)'\nlist = []\n",
+			want:    "docs.names.vocab.flags.list must not be empty",
+		},
+		{
+			name:    "empty argument",
+			content: "[docs.names.vocab.flags]\npattern = '^(--.*)'\nlist = [\"go\", \"\"]\n",
+			want:    "docs.names.vocab.flags.list[1] must not be empty",
+		},
+		{
+			name:    "unknown match",
+			content: "[docs.names.vocab.flags]\npattern = '^(--.*)'\nlist = [\"true\"]\nmatch = \"fuzzy\"\n",
+			want:    "docs.names.vocab.flags.match must be exact or prefix",
+		},
+		{
+			name:    "bad timeout",
+			content: "[docs.names.vocab.flags]\npattern = '^(--.*)'\nlist = [\"true\"]\ntimeout = \"soon\"\n",
+			want:    "docs.names.vocab.flags.timeout \"soon\" is not a duration",
+		},
+		{
+			name:    "zero timeout",
+			content: "[docs.names.vocab.flags]\npattern = '^(--.*)'\nlist = [\"true\"]\ntimeout = \"0s\"\n",
+			want:    "docs.names.vocab.flags.timeout must be greater than zero",
+		},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+			dir := t.TempDir()
+			write(t, filepath.Join(dir, config.ProjectFile), tt.content)
+			_, err := config.Load(config.Options{Dir: dir, UserConfigPath: filepath.Join(dir, "absent.toml")})
+			require.Error(t, err)
+			assert.Contains(t, err.Error(), tt.want)
+		})
+	}
+}
+
 func TestLoadRejectsBadStyle(t *testing.T) {
 	t.Parallel()
 	dir := t.TempDir()
@@ -1803,6 +1894,7 @@ func TestKeysListsSchema(t *testing.T) {
 	assert.Contains(t, keys, "implement.style")
 	assert.Contains(t, keys, "tickets.*.fetch")
 	assert.Contains(t, keys, "docs.generated.*.run")
+	assert.Contains(t, keys, "docs.names.vocab.*.pattern")
 }
 
 func TestSetUserKeyRejectsBareKey(t *testing.T) {

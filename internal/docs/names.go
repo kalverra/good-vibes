@@ -1,12 +1,15 @@
 package docs
 
 import (
+	"context"
 	"fmt"
 	"os"
 	"path"
 	"path/filepath"
 	"regexp"
 	"strings"
+	"unicode"
+	"unicode/utf8"
 
 	"github.com/bmatcuk/doublestar/v4"
 
@@ -128,4 +131,202 @@ func excludedPath(rel string, patterns []string) bool {
 		}
 	}
 	return false
+}
+
+// vocabRule is one compiled vocabulary. A rule with failed set reports its own
+// finding and checks no spans, so a broken list command never floods the output
+// with one finding per doc.
+type vocabRule struct {
+	name   string
+	re     *regexp.Regexp
+	vocab  config.Vocab
+	listed []string
+	failed bool
+}
+
+// LintVocab checks the code spans in every doc against the configured
+// vocabularies. It runs each list command once, before any doc is checked. A
+// span belongs to the first vocabulary whose pattern matches it, in name order,
+// so overlapping patterns stay predictable. A list command that fails gives one
+// finding for that vocabulary. Severity follows the doc's lint level, the same
+// way the path rule does.
+func (s Scan) LintVocab(
+	ctx context.Context,
+	cfg config.DocsConfig,
+	opts LintOptions,
+) []Finding {
+	rules := compileVocabs(cfg.Names.Vocab)
+	if len(rules) == 0 {
+		return nil
+	}
+	findings := make([]Finding, 0)
+	for i := range rules {
+		if rules[i].re == nil {
+			findings = append(findings, vocabProblem(s.ProjectDir, &rules[i]))
+			continue
+		}
+		output, err := RunArgv(ctx, s.ProjectDir, rules[i].vocab.List, rules[i].vocab.TimeoutDuration())
+		if err != nil {
+			rules[i].failed = true
+			findings = append(findings, vocabProblem(s.ProjectDir, &rules[i], err))
+			continue
+		}
+		rules[i].listed = listNames(output)
+	}
+	for _, doc := range s.Docs {
+		if excludedPath(doc.Rel, cfg.Names.Exclude) {
+			continue
+		}
+		severity := severityFor(doc.Rel, cfg.Lint, opts.Changed)
+		if severity == SeverityOff {
+			continue
+		}
+		findings = append(findings, lintDocVocab(doc, rules, severity)...)
+	}
+	return findings
+}
+
+// compileVocabs compiles each pattern and keeps the rules in name order. A bad
+// pattern is already rejected at config load, so a rule with a nil regexp only
+// guards a zero config.
+func compileVocabs(vocab map[string]config.Vocab) []vocabRule {
+	names := config.SortedVocabNames(vocab)
+	rules := make([]vocabRule, 0, len(names))
+	for _, name := range names {
+		entry := vocab[name]
+		re, err := regexp.Compile(entry.Pattern)
+		rules = append(rules, vocabRule{name: name, re: re, vocab: entry, failed: err != nil})
+	}
+	return rules
+}
+
+// vocabProblem is the one finding a vocabulary reports for itself: a pattern
+// that does not compile or a list command that failed or timed out.
+func vocabProblem(projectDir string, rule *vocabRule, err ...error) Finding {
+	message := fmt.Sprintf("vocab %q: pattern %q does not compile", rule.name, rule.vocab.Pattern)
+	if len(err) > 0 {
+		message = fmt.Sprintf("vocab %q: list command failed: %v", rule.name, err[0])
+	}
+	return Finding{
+		Path:     filepath.Join(projectDir, config.ProjectFile),
+		Rule:     "names-" + rule.name,
+		Severity: SeverityError,
+		Message:  message,
+	}
+}
+
+// lintDocVocab checks one doc's spans against the compiled vocabularies.
+func lintDocVocab(doc *Doc, rules []vocabRule, severity Severity) []Finding {
+	var findings []Finding
+	for _, span := range markdown.CodeSpans(doc.Body) {
+		for _, rule := range rules {
+			if rule.re == nil {
+				continue
+			}
+			match := rule.re.FindStringSubmatch(span.Text)
+			if match == nil {
+				continue
+			}
+			// The first pattern that matches owns the span, even when its list
+			// command failed, so a broken vocabulary never pushes its names
+			// onto a later one.
+			if rule.failed || nameInVocab(rule.vocab, matchName(match), rule.listed) {
+				break
+			}
+			findings = append(findings, Finding{
+				Path:     doc.Path,
+				Rel:      doc.Rel,
+				Rule:     "names-" + rule.name,
+				Severity: severity,
+				Message: fmt.Sprintf(
+					"line %d: name %q is not in the %s vocabulary",
+					span.Line,
+					matchName(match),
+					rule.name,
+				),
+			})
+			break
+		}
+	}
+	return findings
+}
+
+// matchName returns the name a pattern's match names: its first capture group
+// when it has a non-empty one, otherwise the whole match.
+func matchName(match []string) string {
+	if len(match) > 1 && match[1] != "" {
+		return match[1]
+	}
+	return match[0]
+}
+
+// listNames reads one name per non-empty line and trims the rest.
+func listNames(output string) []string {
+	var names []string
+	for line := range strings.SplitSeq(output, "\n") {
+		line = strings.TrimSpace(strings.TrimSuffix(line, "\r"))
+		if line != "" {
+			names = append(names, line)
+		}
+	}
+	return names
+}
+
+// nameInVocab reports whether a name is listed. Exact mode requires a listed
+// name. Prefix mode also accepts a listed name followed by its arguments at a
+// word boundary. A `<...>` or `*` segment is a wildcard on both sides, so
+// tickets.jira.fetch matches tickets.<system>.fetch.
+func nameInVocab(vocab config.Vocab, name string, listed []string) bool {
+	name = strings.TrimSpace(name)
+	if name == "" {
+		return false
+	}
+	for _, candidate := range listed {
+		if candidate == name || wildcardNamesEqual(candidate, name) {
+			return true
+		}
+		if vocab.MatchMode() == config.VocabMatchPrefix && prefixNameMatches(candidate, name) {
+			return true
+		}
+	}
+	return false
+}
+
+// wildcardNamesEqual compares two names segment by segment, with a placeholder
+// segment matching any one segment on the other side.
+func wildcardNamesEqual(listed, name string) bool {
+	listedSegs := strings.Split(listed, ".")
+	nameSegs := strings.Split(name, ".")
+	if len(listedSegs) != len(nameSegs) {
+		return false
+	}
+	for i := range listedSegs {
+		if listedSegs[i] == nameSegs[i] || placeholderSegment(listedSegs[i]) || placeholderSegment(nameSegs[i]) {
+			continue
+		}
+		return false
+	}
+	return true
+}
+
+// prefixNameMatches reports whether name is a listed name followed by its
+// arguments. The next rune must not be a letter or digit, so docsx does not
+// pass on docs.
+func prefixNameMatches(listed, name string) bool {
+	if !strings.HasPrefix(name, listed) {
+		return false
+	}
+	at := len(listed)
+	if at == len(name) {
+		return true
+	}
+	next, _ := utf8.DecodeRuneInString(name[at:])
+	return !unicode.IsLetter(next) && !unicode.IsDigit(next)
+}
+
+// placeholderSegment reports whether one dot segment is a wildcard: `<name>`
+// from a doc or `*` from config.Keys.
+func placeholderSegment(segment string) bool {
+	return segment == "*" ||
+		(len(segment) > 2 && strings.HasPrefix(segment, "<") && strings.HasSuffix(segment, ">"))
 }

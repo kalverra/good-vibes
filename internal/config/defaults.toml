@@ -238,6 +238,18 @@ exclude = ["docs/decisions/**"]
 # folder and .good-vibes/.
 path_ignore = []
 
+# Vocabularies checked when names are not paths. Each table names a rule; its
+# pattern picks the code spans it owns, and its list command prints the names
+# that are valid. Patterns are regexes, and the first capture group, or the
+# whole match, is the name to look up. `exact` requires a listed name; `prefix`
+# also accepts a listed name followed by its arguments. Names use lowercase
+# letters, digits, and hyphens.
+# [docs.names.vocab.flags]
+# pattern = '^(--[a-z][a-z0-9-]*)'
+# list = ["go", "run", "./tools/docgen", "names", "flags"]
+# match = "exact"
+# timeout = "60s"
+
 # Generated doc regions. Each table names one region; a doc wraps the body in
 # <!-- good-vibes:generated <name> --> and <!-- good-vibes:end <name> -->.
 # run is an argv, not a shell string, run from the project root. Its stdout
@@ -312,6 +324,10 @@ template = "decision.md"
 # docs.high_level.<name>.guard | per doc | `file`, `entries`, or `off`; see [high-level docs](#high-level-docs)
 # docs.generated.<name>.run | [] | Argv, run from the project root, whose stdout replaces the marked region body
 # docs.generated.<name>.timeout | 60s | Limit for one generator run
+# docs.names.vocab.<name>.pattern | "" | Anchored regex whose first capture group, or whole match, is the name to look up
+# docs.names.vocab.<name>.list | [] | Argv, run from the project root, that prints valid names one per line
+# docs.names.vocab.<name>.match | exact | `exact`, or `prefix` to also accept a listed name followed by its arguments
+# docs.names.vocab.<name>.timeout | 60s | Limit for one list command
 # tickets.<system>.fetch | [] | Argv command that prints one ticket; `{key}` is replaced with the ticket key
 # tickets.<system>.url | "" | Optional ticket page template shown by `status`; must be http or https and contain `{key}`
 # tickets.<system>.timeout | 20s | Limit for one fetch

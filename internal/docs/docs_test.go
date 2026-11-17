@@ -409,6 +409,200 @@ See ` + "`internal/nope.go`" + `.
 	assert.Equal(t, docs.SeverityError, changed[0].Severity)
 }
 
+func TestLintVocabFindsMissingNames(t *testing.T) {
+	t.Parallel()
+	cfg := testConfig()
+	cfg.Names.Vocab = map[string]config.Vocab{
+		"flags": {
+			Pattern: `^(--[a-z][a-z0-9-]*)`,
+			List:    []string{"printf", "%s\n", "--all", "--force"},
+			Timeout: "5s",
+		},
+		"commands": {
+			Pattern: `^good-vibes ([a-z][a-z -]*)`,
+			List:    []string{"printf", "%s\n", "docs lint", "docs", "init"},
+			Match:   config.VocabMatchPrefix,
+		},
+		"config-keys": {
+			Pattern: `^((?:change|docs|tickets)\.[a-z0-9_.<>-]+)`,
+			List:    []string{"printf", "%s\n", "docs.root", "tickets.<system>.fetch"},
+		},
+	}
+	doc := `---
+id: vocab
+title: Vocab
+type: concept
+summary: A doc checked against vocabularies.
+---
+# Vocab
+
+` + "`--all`" + ` and ` + "`--force`" + ` are known; ` + "`--nope`" + ` is not.
+
+` + "`good-vibes docs lint --all`" + ` is known; ` + "`good-vibes does nope`" + ` is not.
+
+` + "`docs.root`" + ` and ` + "`tickets.jira.fetch`" + ` are known; ` + "`docs.missing`" + ` is not.
+
+` + "```sh\n`--fenced-nope`\n```" + `
+
+<!-- a comment with ` + "`--commented-nope`" + ` is not a span -->
+
+<!-- good-vibes:generated demo -->
+` + "`--generated-nope`" + `
+<!-- good-vibes:end demo -->
+`
+	root := newProject(t, map[string]string{
+		"docs/concepts/vocab.md": doc,
+	})
+
+	findings := scanWith(t, root, cfg).LintVocab(t.Context(), cfg, docs.LintOptions{
+		Changed: map[string]bool{"docs/concepts/vocab.md": true},
+	})
+
+	require.Len(t, findings, 3)
+	assert.Equal(t, "names-flags", findings[0].Rule)
+	assert.Contains(t, findings[0].Message, `name "--nope" is not in the flags vocabulary`)
+	assert.Equal(t, "names-commands", findings[1].Rule)
+	assert.Contains(t, findings[1].Message, `name "does nope" is not in the commands vocabulary`)
+	assert.Equal(t, "names-config-keys", findings[2].Rule)
+	assert.Contains(t, findings[2].Message, `name "docs.missing" is not in the config-keys vocabulary`)
+	for _, finding := range findings {
+		assert.Equal(t, docs.SeverityError, finding.Severity)
+		assert.Contains(t, finding.Message, "line ")
+	}
+}
+
+func TestLintVocabFirstPatternWins(t *testing.T) {
+	t.Parallel()
+	cfg := testConfig()
+	cfg.Names.Vocab = map[string]config.Vocab{
+		"alpha": {
+			Pattern: `^(--[a-z-]+)`,
+			List:    []string{"printf", "%s\n", "--all"},
+		},
+		"beta": {
+			Pattern: `^(--[a-z-]+)`,
+			List:    []string{"printf", "%s\n", "--shared"},
+		},
+	}
+	doc := `---
+id: order
+title: Order
+type: concept
+summary: Two patterns that overlap.
+---
+# Order
+
+` + "`--shared`" + ` belongs to alpha, the first pattern in name order.
+`
+	root := newProject(t, map[string]string{"docs/concepts/order.md": doc})
+
+	findings := scanWith(t, root, cfg).LintVocab(t.Context(), cfg, docs.LintOptions{
+		Changed: map[string]bool{"docs/concepts/order.md": true},
+	})
+
+	require.Len(t, findings, 1, "the first matching vocabulary owns the span")
+	assert.Equal(t, "names-alpha", findings[0].Rule)
+}
+
+func TestLintVocabListFailureIsOneFinding(t *testing.T) {
+	t.Parallel()
+	cfg := testConfig()
+	cfg.Names.Vocab = map[string]config.Vocab{
+		"flags": {
+			Pattern: `^(--[a-z][a-z0-9-]*)`,
+			List:    []string{"sh", "-c", "echo broken-list >&2; exit 1"},
+		},
+	}
+	doc := `---
+id: broken
+title: Broken
+type: concept
+summary: The vocabulary cannot answer.
+---
+# Broken
+
+` + "`--one`" + ` and ` + "`--two`" + ` would both be checked.
+`
+	root := newProject(t, map[string]string{"docs/concepts/broken.md": doc})
+
+	findings := scanWith(t, root, cfg).LintVocab(t.Context(), cfg, docs.LintOptions{
+		Changed: map[string]bool{"docs/concepts/broken.md": true},
+	})
+
+	require.Len(t, findings, 1, "a failed list command is one finding, not one per span")
+	assert.Equal(t, "names-flags", findings[0].Rule)
+	assert.Equal(t, docs.SeverityError, findings[0].Severity)
+	assert.Equal(t, filepath.Join(root, config.ProjectFile), findings[0].Path)
+	assert.Contains(t, findings[0].Message, "list command failed")
+	assert.Contains(t, findings[0].Message, "broken-list")
+}
+
+func TestLintVocabTimeoutIsOneFinding(t *testing.T) {
+	t.Parallel()
+	cfg := testConfig()
+	cfg.Names.Vocab = map[string]config.Vocab{
+		"flags": {
+			Pattern: `^(--[a-z][a-z0-9-]*)`,
+			List:    []string{"sh", "-c", "sleep 5"},
+			Timeout: "50ms",
+		},
+	}
+	doc := `---
+id: slow
+title: Slow
+type: concept
+summary: The list command never answers.
+---
+# Slow
+
+` + "`--one`" + ` is a span.
+`
+	root := newProject(t, map[string]string{"docs/concepts/slow.md": doc})
+
+	findings := scanWith(t, root, cfg).LintVocab(t.Context(), cfg, docs.LintOptions{
+		Changed: map[string]bool{"docs/concepts/slow.md": true},
+	})
+
+	require.Len(t, findings, 1)
+	assert.Contains(t, findings[0].Message, "timed out after 50ms")
+}
+
+func TestLintVocabRespectsExcludeAndLintLevels(t *testing.T) {
+	t.Parallel()
+	cfg := testConfig()
+	cfg.Names.Exclude = []string{"docs/concepts/history.md"}
+	cfg.Names.Vocab = map[string]config.Vocab{
+		"flags": {
+			Pattern: `^(--[a-z][a-z0-9-]*)`,
+			List:    []string{"printf", "%s\n", "--all"},
+		},
+	}
+	doc := `---
+id: sparse
+title: Sparse
+type: concept
+summary: A doc with one stale name.
+---
+# Sparse
+
+` + "`--nope`" + ` is stale.
+`
+	history := strings.Replace(doc, "id: sparse", "id: history", 1)
+	root := newProject(t, map[string]string{
+		"docs/concepts/sparse.md":  doc,
+		"docs/concepts/history.md": history,
+	})
+
+	untouched := scanWith(t, root, cfg).LintVocab(t.Context(), cfg, docs.LintOptions{})
+	require.Len(t, untouched, 1, "the excluded doc is skipped")
+	assert.Equal(t, "docs/concepts/sparse.md", untouched[0].Rel)
+	assert.Equal(t, docs.SeverityWarn, untouched[0].Severity)
+
+	cfg.Lint.Existing = "off"
+	off := scanWith(t, root, cfg).LintVocab(t.Context(), cfg, docs.LintOptions{})
+	assert.Empty(t, off)
+}
+
 func TestLintDuplicateID(t *testing.T) {
 	t.Parallel()
 	root := newProject(t, map[string]string{

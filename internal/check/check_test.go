@@ -352,6 +352,44 @@ func TestDocsGeneratedRegions(t *testing.T) {
 	assert.Empty(t, findingsByRule(findings, "generated"))
 }
 
+func TestDocsVocabRule(t *testing.T) {
+	t.Parallel()
+	root := t.TempDir()
+	cfg := config.Config{Docs: config.DocsConfig{
+		Root:  "docs",
+		Types: map[string]config.DocType{"concept": {Dir: "concepts"}},
+		Lint:  config.LintConfig{Existing: "warn", Changed: "error"},
+		Names: config.NamesConfig{Vocab: map[string]config.Vocab{
+			"flags": {
+				Pattern: `^(--[a-z][a-z0-9-]*)`,
+				List:    []string{"printf", "%s\n", "--all"},
+			},
+		}},
+	}}
+	doc := "---\nid: demo\ntitle: Demo\ntype: concept\nsummary: A doc.\n---\n# Demo\n\n`--nope` is stale. `internal/nope.go` is missing.\n"
+	require.NoError(t, fsx.WriteFile(filepath.Join(root, "docs", "concepts", "demo.md"), []byte(doc)))
+	require.NoError(t, fsx.WriteFile(filepath.Join(root, "internal", "keep.go"), []byte("package internal\n")))
+	opts := check.Options{
+		ProjectDir: root,
+		Config:     cfg,
+		Changed:    map[string]bool{"docs/concepts/demo.md": true},
+	}
+
+	findings, err := check.Docs(opts)
+	require.NoError(t, err)
+	vocab := findingsByRule(findings, "names-flags")
+	require.Len(t, vocab, 1)
+	assert.Equal(t, check.Error, vocab[0].Severity)
+	assert.Contains(t, vocab[0].Message, `name "--nope"`)
+	assert.Len(t, findingsByRule(findings, "names-path"), 1)
+
+	opts.Fast = true
+	findings, err = check.Docs(opts)
+	require.NoError(t, err)
+	assert.Empty(t, findingsByRule(findings, "names-flags"), "--fast must skip the vocabulary rule")
+	assert.Len(t, findingsByRule(findings, "names-path"), 1, "--fast still runs the path rule")
+}
+
 // findingsByRule keeps the findings from one rule.
 func findingsByRule(findings []check.Finding, rule string) []check.Finding {
 	kept := make([]check.Finding, 0, len(findings))

@@ -160,6 +160,10 @@ for the guard levels.
 configured generator has no region. The rule runs only without `--fast`, because a generator may compile code. See
 [generated doc regions](config.md#generated-doc-regions).
 
+`check` reports a `names-<name>` finding for a code span that names something absent from that vocabulary. The rule runs
+only without `--fast`, because a list command may compile code. `good-vibes docs names` runs the same rule on every doc.
+See [doc name checks](config.md#doc-name-checks).
+
 `check` also validates `## Reviews` syntax when the section is present, errors when `status: done` leaves any `## TODO`
 or `## Reviews` checkbox unchecked, and warns when all tasks are checked while `## Reviews` boxes remain open.
 
@@ -541,6 +545,7 @@ stop the landing and are named.
 | `good-vibes docs index` | Write the docs index |
 | `good-vibes docs lint [--all] [--fix]` | Check doc front matter and sections |
 | `good-vibes docs list [--tag <name>] [--type <name>]` | List docs with id, path, and summary |
+| `good-vibes docs names` | Check names in code spans against configured vocabularies |
 | `good-vibes docs template <type> [--id <name>] [--title <name>]` | Print a starter doc |
 <!-- good-vibes:end commands-docs -->
 
@@ -557,6 +562,11 @@ compares without writing and exits `1` when a region is out of date or a generat
 CI and a verify check. The full `good-vibes check` reports the same drift as the `generated` rule; `check --fast` skips
 it because a generator may compile code. See [generated doc regions](config.md#generated-doc-regions).
 
+`docs names` runs each configured vocabulary's list command and checks the names in doc code spans. It treats every doc as
+changed, so a stale name fails even in a doc this change did not touch. The full `check` runs the same rule and reports
+`names-<name>` findings; `check --fast` skips it because a list command may compile code. See
+[doc name checks](config.md#doc-name-checks).
+
 ## Git hooks
 
 <!-- good-vibes:generated commands-hooks -->
@@ -566,11 +576,11 @@ it because a generator may compile code. See [generated doc regions](config.md#g
 <!-- good-vibes:end commands-hooks -->
 
 `hooks print` takes `lefthook`, `pre-commit`, or `husky`; with no manager it prints all three. The snippet runs
-`check --fast` on commit and the full `check` before push. `--fast` skips the generated index and doc generator checks,
-so it stays quick; structure, the `Docs:` rule, and doc lint still run. The command only prints text and never writes
-`.git/hooks` or a hook manager's config. See [git hooks](../guides/git-hooks.md).
+`check --fast` on commit and the full `check` before push. `--fast` skips the generated index, doc generator checks, and
+vocabulary checks, so it stays quick; structure, the `Docs:` rule, and doc lint still run. The command only prints text
+and never writes a hook file or a hook manager's config. See [git hooks](../guides/git-hooks.md).
 
 ## Exit codes
 
-`check`, `docs lint`, and `docs generate --check` exit `1` when they find an error. Warnings are printed and exit
-`0`. Every other command exits `1` on its own failure.
+`check`, `docs lint`, `docs names`, and `docs generate --check` exit `1` when they find an error. Warnings are printed
+and exit `0`. Every other command exits `1` on its own failure.

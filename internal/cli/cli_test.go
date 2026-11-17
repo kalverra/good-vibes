@@ -1299,6 +1299,28 @@ tags: [flow]
 	assert.Contains(t, string(fixed), "tags: [flow]")
 }
 
+func TestDocsNames(t *testing.T) {
+	t.Parallel()
+	h := newHarness(t)
+	require.NoError(t, fsx.WriteFile(h.path("good-vibes.toml"), []byte(`
+[docs.names.vocab.flags]
+pattern = '^(--[a-z][a-z0-9-]*)'
+list = ["printf", "%s\n", "--all"]
+`)))
+	doc := cliDoc + "\nRun it with `--nope`.\n"
+	require.NoError(t, fsx.WriteFile(h.path("docs/concepts/flow.md"), []byte(doc)))
+
+	err := h.run("docs", "names")
+	require.ErrorIs(t, err, cli.ErrFindings)
+	assert.Contains(t, h.out.String(), "names-flags")
+	assert.Contains(t, h.out.String(), "error")
+	assert.Contains(t, h.out.String(), `name "--nope"`)
+
+	fixed := cliDoc + "\nRun it with `--all`.\n"
+	require.NoError(t, fsx.WriteFile(h.path("docs/concepts/flow.md"), []byte(fixed)))
+	assert.Contains(t, h.mustRun("docs", "names"), "ok")
+}
+
 func TestDocsIndex(t *testing.T) {
 	t.Parallel()
 	h := newHarness(t)

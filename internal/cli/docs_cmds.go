@@ -24,6 +24,7 @@ func (c *command) docsCmd() *cobra.Command {
 		Example: `good-vibes docs list
 good-vibes docs get config#keys
 good-vibes docs lint --all
+good-vibes docs names
 good-vibes docs generate --check`,
 	}
 	cmd.AddCommand(
@@ -32,6 +33,7 @@ good-vibes docs generate --check`,
 		c.docsLintCmd(),
 		c.docsIndexCmd(),
 		c.docsGenerateCmd(),
+		c.docsNamesCmd(),
 		c.docsTemplateCmd(),
 	)
 	return cmd
@@ -182,6 +184,40 @@ good-vibes docs lint --fix`,
 	cmd.Flags().BoolVar(&all, "all", false, "treat every doc as changed, for CI")
 	cmd.Flags().BoolVar(&fix, "fix", false, "delete retired front matter keys")
 	return cmd
+}
+
+// docsNamesCmd checks code spans against the configured vocabularies. It treats
+// every doc as changed, so a stale name in an untouched doc still fails the
+// command; `docs lint` keeps the changed/existing split.
+func (c *command) docsNamesCmd() *cobra.Command {
+	return &cobra.Command{
+		Use:   "names",
+		Short: "Check names in code spans against configured vocabularies",
+		Long: "Runs each docs.names.vocab list command and checks the names in doc code\n" +
+			"spans. Every doc counts as changed, so a stale name fails even in a doc\n" +
+			"this change did not touch.",
+		Example: `good-vibes docs names`,
+		Args:    cobra.NoArgs,
+		RunE: func(cmd *cobra.Command, _ []string) error {
+			tree, loaded, dir, err := c.docsTree()
+			if err != nil {
+				return err
+			}
+			scan, err := tree.Scan()
+			if err != nil {
+				return err
+			}
+			changed, err := c.changedDocs(scan, dir, true)
+			if err != nil {
+				return err
+			}
+			findings := scan.LintVocab(cmd.Context(), loaded.Config.Docs, docs.LintOptions{
+				Changed:   changed,
+				ChangeDir: loaded.Config.Change.Dir,
+			})
+			return c.printDocFindings(dir, findings)
+		},
+	}
 }
 
 // changedDocs returns the paths to check as changed.

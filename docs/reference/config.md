@@ -50,6 +50,10 @@ already uses the XDG path, and Windows uses `%AppData%\good-vibes\config.toml`.
 | `docs.lint.changed` | `error` | Lint level for docs this change touched. |
 | `docs.names.exclude` | `["docs/decisions/**"]` | Globs under the project root that the name rules skip. ADRs are history. |
 | `docs.names.path_ignore` | `[]` | Path globs the path rule never checks. Empty uses the default: the change folder and .good-vibes/. |
+| `docs.names.vocab.<name>.pattern` | `""` | Anchored regex whose first capture group, or whole match, is the name to look up |
+| `docs.names.vocab.<name>.list` | `[]` | Argv, run from the project root, that prints valid names one per line |
+| `docs.names.vocab.<name>.match` | `exact` | `exact`, or `prefix` to also accept a listed name followed by its arguments |
+| `docs.names.vocab.<name>.timeout` | `60s` | Limit for one list command |
 | `docs.types.<name>.dir` | per type | Folder that holds docs of one type |
 | `docs.types.<name>.required_sections` | `[]` | Level-two sections lint requires for the type |
 | `docs.types.<name>.template` | per type | Embedded starter file `docs template` prints |
@@ -628,6 +632,33 @@ path_ignore = []
 An empty `path_ignore` uses the change folder from `change.dir` plus the run state folder. An explicit list replaces
 that default, so repeat a default glob to keep it. Code samples in a fence are never checked, because a fence is an
 example, not prose about the tree.
+
+### Vocabularies
+
+The full `check`, outside `--fast`, also checks names against vocabularies the project declares. Each
+`[docs.names.vocab.<name>]` table owns the code spans its pattern matches, and its list command prints the valid names:
+
+```toml
+[docs.names.vocab.flags]
+# An anchored regex. Its first capture group, or the whole match, is the name.
+pattern = '^(--[a-z][a-z0-9-]*)'
+# Argv, not a shell string, run from the project root. One name per line.
+list = ["go", "run", "./tools/docgen", "names", "flags"]
+# exact: the name must be listed. prefix: a listed name may be followed by
+# its arguments at a word boundary.
+match = "exact"
+timeout = "60s"
+```
+
+A span goes to the first vocabulary whose pattern matches it, in name order, so overlapping patterns stay predictable.
+`exact` requires a listed name; `prefix` also accepts a listed name followed by its arguments, which suits commands such
+as `good-vibes docs lint --all`. A `<...>` segment is a wildcard on both sides, so `tickets.jira.fetch` matches a listed
+`tickets.<system>.fetch`.
+
+Findings use the `names-<name>` rule and the doc's changed or existing lint level. A list command that fails or times out
+is one error for that vocabulary, not one finding per span. `docs.names.exclude` skips whole docs for both name rules.
+`good-vibes docs names` runs the vocabulary rule on demand and treats every doc as changed, so a stale name fails even
+in a doc this change did not touch.
 
 ## Generated doc regions
 

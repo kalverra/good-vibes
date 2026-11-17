@@ -416,13 +416,76 @@ type DocsConfig struct {
 }
 
 // NamesConfig controls the checks on names in doc code spans. Exclude skips
-// whole docs. PathIgnore skips paths that exist only at run time.
+// whole docs. PathIgnore skips paths that exist only at run time. Vocab maps a
+// vocabulary name to the command that lists its valid names.
 type NamesConfig struct {
 	// Exclude holds project-relative globs whose docs the name rules skip.
 	Exclude []string `toml:"exclude"`
 	// PathIgnore holds project-relative globs the path rule never checks.
 	// Empty uses PathIgnores' default: the change folder and .good-vibes/.
 	PathIgnore []string `toml:"path_ignore"`
+	// Vocab maps a vocabulary name to one regex, one list command, and how a
+	// found name is matched against the list.
+	Vocab map[string]Vocab `toml:"vocab"`
+}
+
+// Vocab configures one name vocabulary. A code span the pattern matches must
+// name something the list command prints.
+type Vocab struct {
+	// Pattern is an anchored regex. Its first capture group, or the whole
+	// match, is the name to look up.
+	Pattern string `toml:"pattern"`
+	// List is an argv, not a shell string, run from the project root. Its
+	// stdout holds one valid name per line.
+	List []string `toml:"list"`
+	// Match is exact or prefix. An empty value is exact. Prefix also accepts a
+	// listed name followed by its arguments at a word boundary.
+	Match string `toml:"match"`
+	// Timeout bounds one list run. Empty means DefaultVocabTimeout.
+	Timeout string `toml:"timeout"`
+}
+
+// Vocab match modes.
+const (
+	VocabMatchExact  = "exact"
+	VocabMatchPrefix = "prefix"
+)
+
+// DefaultVocabTimeout bounds one vocabulary list command.
+const DefaultVocabTimeout = 60 * time.Second
+
+// MatchMode returns the configured match mode, falling back to exact. Load
+// validates the value first.
+func (v Vocab) MatchMode() string {
+	if v.Match == "" {
+		return VocabMatchExact
+	}
+	return v.Match
+}
+
+// TimeoutDuration returns the timeout, falling back to the default for an unset
+// or invalid value. Load validates the value first.
+func (v Vocab) TimeoutDuration() time.Duration {
+	if v.Timeout == "" {
+		return DefaultVocabTimeout
+	}
+	parsed, err := time.ParseDuration(v.Timeout)
+	if err != nil || parsed <= 0 {
+		return DefaultVocabTimeout
+	}
+	return parsed
+}
+
+// SortedVocabNames returns vocabulary names in sorted order. The vocab rule
+// checks a span against the first pattern that matches, so this order is the
+// rule's one definition.
+func SortedVocabNames(vocab map[string]Vocab) []string {
+	names := make([]string, 0, len(vocab))
+	for name := range vocab {
+		names = append(names, name)
+	}
+	sort.Strings(names)
+	return names
 }
 
 // PathIgnores returns the globs the path rule skips. An empty PathIgnore uses
@@ -1239,6 +1302,9 @@ func (c Config) validateDocs() error {
 	if err := validateGlobs("docs.names.path_ignore", c.Docs.Names.PathIgnore); err != nil {
 		return err
 	}
+	if err := c.validateVocabs(); err != nil {
+		return err
+	}
 	if c.Docs.Nav != "" {
 		if err := validateProjectPath("docs.nav", c.Docs.Nav); err != nil {
 			return err
@@ -1665,6 +1731,59 @@ func (c Config) validateGeneratedDocs() error {
 		}
 	}
 	return nil
+}
+
+// validateVocabs checks every [docs.names.vocab.<name>] table. A name that no
+// rule can report, a pattern that does not compile, an empty list command, and
+// an unknown match mode all fail at load, so a typo surfaces before a check
+// runs.
+func (c Config) validateVocabs() error {
+	for _, name := range SortedVocabNames(c.Docs.Names.Vocab) {
+		key := "docs.names.vocab." + name
+		vocab := c.Docs.Names.Vocab[name]
+		if !validVocabName(name) {
+			return fmt.Errorf("%s: vocabulary name must use lowercase letters, digits, and hyphens", key)
+		}
+		if strings.TrimSpace(vocab.Pattern) == "" {
+			return fmt.Errorf("%s.pattern must not be empty", key)
+		}
+		if _, err := regexp.Compile(vocab.Pattern); err != nil {
+			return fmt.Errorf("%s.pattern %q is not a regex: %w", key, vocab.Pattern, err)
+		}
+		if len(vocab.List) == 0 {
+			return fmt.Errorf("%s.list must not be empty", key)
+		}
+		for i, arg := range vocab.List {
+			if strings.TrimSpace(arg) == "" {
+				return fmt.Errorf("%s.list[%d] must not be empty", key, i)
+			}
+		}
+		switch vocab.MatchMode() {
+		case VocabMatchExact, VocabMatchPrefix:
+		default:
+			return fmt.Errorf("%s.match must be exact or prefix, got %q", key, vocab.Match)
+		}
+		if vocab.Timeout != "" {
+			parsed, err := time.ParseDuration(vocab.Timeout)
+			if err != nil {
+				return fmt.Errorf("%s.timeout %q is not a duration, for example 60s", key, vocab.Timeout)
+			}
+			if parsed <= 0 {
+				return fmt.Errorf("%s.timeout must be greater than zero", key)
+			}
+		}
+	}
+	return nil
+}
+
+// vocabNamePattern matches the name in a docs.names.vocab table and in the
+// rule it reports as. Lowercase keeps the rule name easy to scan.
+var vocabNamePattern = regexp.MustCompile(`^[a-z0-9-]+$`)
+
+// validVocabName reports whether a name can be a vocabulary table and a rule
+// suffix.
+func validVocabName(name string) bool {
+	return vocabNamePattern.MatchString(name)
 }
 
 // validateHighLevelDocs checks every [docs.high_level.<name>] table. An empty

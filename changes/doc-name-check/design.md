@@ -177,7 +177,7 @@ positives low across placeholders, examples, and relative paths)
 
 ### Phase 2: Check names against project vocabularies
 
-- [ ] Add `docs.names.vocab.<name>` config, the vocab rule in `check` outside fast mode, and `good-vibes docs names`,
+- [x] Add `docs.names.vocab.<name>` config, the vocab rule in `check` outside fast mode, and `good-vibes docs names`,
   sharing the argv runner from `generated-docs`; update `docs/reference/config.md` and `docs/reference/commands.md`
 
 ### Phase 3: Turn it on for this repo

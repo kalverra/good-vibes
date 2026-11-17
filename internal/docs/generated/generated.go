@@ -15,10 +15,8 @@ package generated
 import (
 	"bytes"
 	"context"
-	"errors"
 	"fmt"
 	"os"
-	"os/exec"
 	"path/filepath"
 	"regexp"
 	"sort"
@@ -30,8 +28,6 @@ import (
 )
 
 // stderrLines is how much of a failed generator's stderr a finding keeps.
-const stderrLines = 20
-
 var (
 	startMarker = regexp.MustCompile(`^<!--\s*good-vibes:generated\s+(\S+)\s*-->$`)
 	endMarker   = regexp.MustCompile(`^<!--\s*good-vibes:end(?:\s+(\S+))?\s*-->$`)
@@ -394,48 +390,7 @@ func resultFor(region Region, output string, err error) Result {
 
 // render runs one generator and returns its stdout.
 func render(ctx context.Context, dir string, generator config.Generated) (string, error) {
-	if len(generator.Run) == 0 {
-		return "", errors.New("run is empty")
-	}
-	runCtx, cancel := context.WithTimeout(ctx, generator.TimeoutDuration())
-	defer cancel()
-	//nolint:gosec // the project's own configured command
-	command := exec.CommandContext(runCtx, generator.Run[0], generator.Run[1:]...)
-	command.Dir = dir
-	var stdout, stderr bytes.Buffer
-	command.Stdout = &stdout
-	command.Stderr = &stderr
-	err := command.Run()
-	if runCtx.Err() != nil {
-		message := fmt.Sprintf("stopped: %v", runCtx.Err())
-		if errors.Is(runCtx.Err(), context.DeadlineExceeded) {
-			message = fmt.Sprintf("timed out after %s", generator.TimeoutDuration())
-		}
-		if tail := stderrTail(stderr.String()); tail != "" {
-			message += "\nstderr:\n" + tail
-		}
-		return "", errors.New(message)
-	}
-	if err != nil {
-		if tail := stderrTail(stderr.String()); tail != "" {
-			return "", fmt.Errorf("failed: %w\nstderr:\n%s", err, tail)
-		}
-		return "", fmt.Errorf("failed: %w", err)
-	}
-	return stdout.String(), nil
-}
-
-// stderrTail keeps the end of stderr, where the useful line usually is.
-func stderrTail(stderr string) string {
-	trimmed := strings.TrimRight(stderr, "\n")
-	if trimmed == "" {
-		return ""
-	}
-	lines := strings.Split(trimmed, "\n")
-	if len(lines) > stderrLines {
-		lines = lines[len(lines)-stderrLines:]
-	}
-	return strings.Join(lines, "\n")
+	return docs.RunArgv(ctx, dir, generator.Run, generator.TimeoutDuration())
 }
 
 // Normalize puts a body in the shape regions are compared and written: every
