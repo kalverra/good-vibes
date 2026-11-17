@@ -6,10 +6,16 @@ import (
 	"path/filepath"
 	"sort"
 	"strings"
+	"unicode/utf8"
 
 	"github.com/kalverra/good-vibes/internal/config"
 	"github.com/kalverra/good-vibes/internal/markdown"
 )
+
+// DefaultSummaryMax is the character cap docs.lint.summary_max ships with. It
+// is far above a plain sentence, so only a pasted block trips it; the config's
+// 0 turns the cap off.
+const DefaultSummaryMax = 240
 
 // Severity ranks a lint finding.
 type Severity string
@@ -128,6 +134,7 @@ func lintDoc(
 	if len(missing) > 0 {
 		add("front-matter", "missing "+strings.Join(missing, ", "))
 	}
+	lintSummary(doc.Meta.Summary, cfg.Lint.SummaryMax, add)
 	if len(doc.Retired) > 0 {
 		add("retired", retiredMessage)
 	}
@@ -160,6 +167,33 @@ func lintDoc(
 	lintNames(doc, projectDir, cfg, opts.ChangeDir, add)
 	lintFenceMarkers(doc, add)
 	lintCovers(doc, cfg, opts, projectDir, add, addAt)
+}
+
+// lintSummary reports a summary that is not one plain sentence.
+func lintSummary(summary string, limit int, add func(rule, message string)) {
+	if problem := summaryProblem(summary, limit); problem != "" {
+		add("summary", problem)
+	}
+}
+
+// summaryProblem returns the finding for a summary that is not one plain
+// sentence, or "" when it passes. A fence or a second line is always wrong;
+// docs.lint.summary_max sets the length cap, and 0 turns the cap off.
+func summaryProblem(summary string, limit int) string {
+	summary = strings.TrimSpace(summary)
+	switch {
+	case summary == "":
+		return ""
+	case strings.Contains(summary, "```"), strings.Contains(summary, "~~~"):
+		return "summary holds a code fence; write one plain sentence"
+	case strings.ContainsAny(summary, "\r\n"):
+		return "summary spans more than one line"
+	}
+	length := utf8.RuneCountInString(summary)
+	if limit > 0 && length > limit {
+		return fmt.Sprintf("summary is %d characters, max %d", length, limit)
+	}
+	return ""
 }
 
 // lintSections requires every named level-two section.

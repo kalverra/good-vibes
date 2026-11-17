@@ -451,7 +451,7 @@ reviewer read, and needs judgment on defaults and on which docs to trim versus o
 
 Effort: easy (one new lint rule, a line-based front matter edit that follows `FixRetired`, and a deletion)
 
-- [ ] Add the `summary` lint rule and `docs.lint.summary_max` (default 240, `0` turns the cap off) with config
+- [x] Add the `summary` lint rule and `docs.lint.summary_max` (default 240, `0` turns the cap off) with config
       validation, the defaults row, and the regenerated config key table; update the lint rules list in
       `docs/reference/doc-front-matter.md`
 - [ ] Remove the retired keys: drop `sources` and `last_verified` from `docs.FrontMatter`, delete

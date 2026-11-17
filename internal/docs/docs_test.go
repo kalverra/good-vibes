@@ -19,7 +19,11 @@ import (
 func testConfig() config.DocsConfig {
 	return config.DocsConfig{
 		Root: "docs",
-		Lint: config.LintConfig{Existing: "warn", Changed: "error"},
+		Lint: config.LintConfig{
+			Existing:   "warn",
+			Changed:    "error",
+			SummaryMax: docs.DefaultSummaryMax,
+		},
 		Types: map[string]config.DocType{
 			"concept": {Dir: "concepts"},
 			"runbook": {
@@ -272,6 +276,68 @@ summary: A flow.
 			assert.Contains(t, findings[0].Message, tt.message)
 		})
 	}
+}
+
+func TestLintSummary(t *testing.T) {
+	t.Parallel()
+	tests := []struct {
+		name    string
+		summary string
+		message string
+	}{
+		{
+			name:    "code fence",
+			summary: `"` + "```mermaid" + `"`,
+			message: "summary holds a code fence",
+		},
+		{
+			name:    "block scalar",
+			summary: "|\n  One line.\n  Two lines.",
+			message: "summary spans more than one line",
+		},
+		{
+			name:    "over the cap",
+			summary: `"` + strings.Repeat("a", 241) + `"`,
+			message: "summary is 241 characters, max 240",
+		},
+		{
+			name:    "at the cap",
+			summary: `"` + strings.Repeat("a", 240) + `"`,
+		},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+			root := newProject(t, map[string]string{
+				"docs/concepts/flow.md": "---\nid: flow\ntitle: The flow\ntype: concept\nsummary: " +
+					tt.summary + "\n---\n# The flow\n",
+			})
+			findings := scan(t, root).Lint(testConfig(), docs.LintOptions{
+				Changed: map[string]bool{"docs/concepts/flow.md": true},
+			})
+			if tt.message == "" {
+				assert.Empty(t, findings)
+				return
+			}
+			require.Len(t, findings, 1)
+			assert.Equal(t, "summary", findings[0].Rule)
+			assert.Contains(t, findings[0].Message, tt.message)
+		})
+	}
+}
+
+func TestLintSummaryCapOff(t *testing.T) {
+	t.Parallel()
+	root := newProject(t, map[string]string{
+		"docs/concepts/flow.md": "---\nid: flow\ntitle: The flow\ntype: concept\nsummary: \"" +
+			strings.Repeat("a", 241) + "\"\n---\n# The flow\n",
+	})
+	cfg := testConfig()
+	cfg.Lint.SummaryMax = 0
+	findings := scanWith(t, root, cfg).Lint(cfg, docs.LintOptions{
+		Changed: map[string]bool{"docs/concepts/flow.md": true},
+	})
+	assert.Empty(t, findings)
 }
 
 // docsPath returns the single docs path in a fixture.

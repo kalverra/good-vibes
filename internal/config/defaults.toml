@@ -228,6 +228,9 @@ nav = ""
 existing = "warn"
 # Lint level for docs this change touched.
 changed = "error"
+# Longest a doc summary may be, in characters. One plain sentence passes; 0
+# turns the cap off.
+summary_max = 240
 
 # Name checks for doc code spans. Paths in backticks must exist; a rule skips
 # docs under exclude and paths under path_ignore.

@@ -51,6 +51,7 @@ already uses the XDG path, and Windows uses `%AppData%\good-vibes\config.toml`.
 | `docs.nav` | `""` | Optional generated site nav file, relative to the project root. Empty means `docs index` writes llms.txt only. |
 | `docs.lint.existing` | `warn` | off, warn, or error. Existing docs get a lighter check than changed ones. |
 | `docs.lint.changed` | `error` | Lint level for docs this change touched. |
+| `docs.lint.summary_max` | `240` | Longest a doc summary may be, in characters. One plain sentence passes; 0 turns the cap off. |
 | `docs.names.exclude` | `["docs/decisions/**"]` | Globs under the project root that the name rules skip. ADRs are history. |
 | `docs.names.path_ignore` | `[]` | Path globs the path rule never checks. Empty uses the default: the change folder and .good-vibes/. |
 | `docs.names.vocab.<name>.pattern` | `""` | Anchored regex whose first capture group, or whole match, is the name to look up |

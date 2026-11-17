@@ -80,6 +80,7 @@ func TestLoadDefaults(t *testing.T) {
 	assert.Equal(t, []string{"concept", "decision", "guide", "reference", "runbook"}, got.Config.DocTypeNames())
 	assert.Equal(t, "warn", got.Config.Docs.Lint.Existing)
 	assert.Equal(t, "error", got.Config.Docs.Lint.Changed)
+	assert.Equal(t, 240, got.Config.Docs.Lint.SummaryMax)
 	assert.Equal(t, "runbook.md", got.Config.Docs.Types["runbook"].Template)
 	assert.Equal(t, []string{"Purpose", "Preconditions", "Steps", "Rollback", "Verify"},
 		got.Config.Docs.Types["runbook"].RequiredSections)
@@ -1713,6 +1714,17 @@ func TestLoadRejectsBadLintLevel(t *testing.T) {
 
 	require.Error(t, err)
 	assert.Contains(t, err.Error(), "docs.lint.existing")
+}
+
+func TestLoadRejectsNegativeSummaryMax(t *testing.T) {
+	t.Parallel()
+	dir := t.TempDir()
+	write(t, filepath.Join(dir, config.ProjectFile), "[docs.lint]\nsummary_max = -1\n")
+
+	_, err := config.Load(config.Options{Dir: dir, UserConfigPath: filepath.Join(dir, "absent.toml")})
+
+	require.Error(t, err)
+	assert.Contains(t, err.Error(), "docs.lint.summary_max must not be negative")
 }
 
 func TestLoadDocsNamesDefaults(t *testing.T) {

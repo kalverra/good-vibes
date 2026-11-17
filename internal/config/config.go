@@ -634,6 +634,9 @@ const (
 type LintConfig struct {
 	Existing string `toml:"existing"`
 	Changed  string `toml:"changed"`
+	// SummaryMax caps a doc summary's length in characters. Zero turns the cap
+	// off.
+	SummaryMax int `toml:"summary_max"`
 }
 
 // DocType is one kind of doc, for example a runbook.
@@ -1411,6 +1414,9 @@ func (c Config) validateDocs() error {
 		default:
 			return fmt.Errorf("%s must be off, warn, or error, got %q", level.key, level.value)
 		}
+	}
+	if c.Docs.Lint.SummaryMax < 0 {
+		return fmt.Errorf("docs.lint.summary_max must not be negative, got %d", c.Docs.Lint.SummaryMax)
 	}
 	if err := validateProjectPath("docs.root", c.Docs.Root); err != nil {
 		return err

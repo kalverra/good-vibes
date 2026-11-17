@@ -93,6 +93,8 @@ accepted change that amends the doc. See [configuration](config.md#high-level-do
 `good-vibes docs lint` checks:
 
 - required front matter fields are present
+- `summary` is one plain sentence: no code fence, no second line, and no more than `docs.lint.summary_max` characters
+  (240 by default; `0` turns the cap off)
 - `type` is configured and the doc lives in that type's folder
 - every required section for the type exists
 - ids are unique

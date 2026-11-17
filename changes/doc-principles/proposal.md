@@ -1,13 +1,13 @@
 ---
 slug: doc-principles
-status: designed
+status: implementing
 created: "2026-11-16"
 accepted_by:
     - Adam Hamrick
 accepted_at: "2026-11-17T02:11:46Z"
-effort: medium
 depends_on:
     - tested-examples
+effort: medium
 ---
 
 # Lint docs against the principles they should follow
