@@ -69,6 +69,26 @@ names that exist. A span that matches a configured vocabulary must name somethin
 `good-vibes check` and `good-vibes docs names` report one that does not, and the fix is to rename it or move the example
 into a fence.
 
+The rule reads the spans `markdown.CodeSpans` returns. A fence and an HTML comment contribute no spans, and a span that
+wraps keeps its first line:
+
+<!-- good-vibes:generated example-code-spans -->
+```go
+body := "Use `internal/cli/cli.go` and a `span\nthat wraps`.\n\n" +
+	"```sh\n`fenced`\n```\n\n" +
+	"<!-- `commented` -->\n"
+for _, span := range markdown.CodeSpans(body) {
+	fmt.Printf("%d: %s\n", span.Line, span.Text)
+}
+```
+
+```text
+Output:
+1: internal/cli/cli.go
+1: span that wraps
+```
+<!-- good-vibes:end example-code-spans -->
+
 ## Code fences
 
 A fence is a code sample. A `[docs.fences.<lang>]` table turns on the check for one fence language: its `check` argv
@@ -115,6 +135,12 @@ vanish when the doc renders:
 The name matches a `[docs.generated.<name>]` table whose `run` argv prints the body and whose optional `timeout` bounds
 one run. The command runs from the project root with the project's own config, so it can read the code. A marker inside a
 code fence or an indented code block is an example, not a region.
+
+A generated region can also come from a Go example test. `docgen example <dir> <ExampleName>` parses the `_test.go`
+files in a package, prints the example's body in a `go` fence, and prints the output its `// Output:` comment expects in
+a `text` fence. The sample a reader copies is then the sample `go test` runs, so the two cannot drift. An example with no
+`Output:` comment is an error: it compiles but never runs. Register it like any other region, with the package directory
+and the example name in the `run` argv.
 
 `good-vibes docs generate` runs the generators and rewrites stale bodies; `good-vibes docs generate --check` reports
 drift without writing. The full `good-vibes check` reports an out-of-date region as an error, because a generated region

@@ -8,14 +8,22 @@
 //	docgen names commands
 //	docgen sample toml
 //	docgen sample sh
+//	docgen example ./internal/markdown ExampleCodeSpans
 package main
 
 import (
+	"bytes"
 	"errors"
 	"flag"
 	"fmt"
+	"go/ast"
+	"go/doc"
+	"go/parser"
+	"go/printer"
+	"go/token"
 	"io"
 	"os"
+	"path/filepath"
 	"regexp"
 	"slices"
 	"strings"
@@ -51,6 +59,10 @@ type tableGroup struct {
 // the prose block above the next key, so the example never becomes that key's
 // meaning.
 var tomlExample = regexp.MustCompile(`^[A-Za-z0-9_.-]+\s*=`)
+
+// outputComment matches the comment that names an example's expected output.
+// go/doc reads it separately, so the rendered body drops it.
+var outputComment = regexp.MustCompile(`^(?:Output|Unordered output):`)
 
 // tableGroups maps each doc table name to the CLI commands it lists.
 var tableGroups = map[string]tableGroup{
@@ -96,7 +108,8 @@ func run(args []string, stdin io.Reader, stdout io.Writer) error {
 	if len(args) == 0 {
 		return errors.New(
 			"usage: docgen commands --group <name> | docgen config-keys | " +
-				"docgen names <vocabulary> | docgen sample <language>",
+				"docgen names <vocabulary> | docgen sample <language> | " +
+				"docgen example <dir> <ExampleName>",
 		)
 	}
 	switch args[0] {
@@ -108,9 +121,11 @@ func run(args []string, stdin io.Reader, stdout io.Writer) error {
 		return runNames(args[1:], stdout)
 	case "sample":
 		return runSample(args[1:], stdin)
+	case "example":
+		return runExample(args[1:], stdout)
 	default:
 		return fmt.Errorf(
-			"unknown generator %q; want commands, config-keys, names, or sample",
+			"unknown generator %q; want commands, config-keys, names, sample, or example",
 			args[0],
 		)
 	}
@@ -148,6 +163,132 @@ func runSampleTOML(stdin io.Reader) error {
 		return &findingsError{text: err.Error()}
 	}
 	return nil
+}
+
+// runExample prints one Go example test as a generated region body: its code in
+// a go fence, then the output it expects in a text fence. The example has to
+// have an Output comment, because an example without one compiles under go test
+// but never runs.
+func runExample(args []string, stdout io.Writer) error {
+	if len(args) != 2 {
+		return errors.New("usage: docgen example <dir> <ExampleName>")
+	}
+	dir, name := args[0], args[1]
+	fset := token.NewFileSet()
+	files, err := parseTestFiles(fset, dir)
+	if err != nil {
+		return err
+	}
+	want := strings.TrimPrefix(name, "Example")
+	for _, example := range doc.Examples(files...) {
+		if example.Name != want {
+			continue
+		}
+		return writeExample(stdout, fset, example)
+	}
+	return fmt.Errorf("no example %s in %s", name, dir)
+}
+
+// parseTestFiles parses every _test.go file in dir, skipping subdirectories. An
+// example lives in the test package, so only test files can hold one.
+func parseTestFiles(fset *token.FileSet, dir string) ([]*ast.File, error) {
+	entries, err := os.ReadDir(dir)
+	if err != nil {
+		return nil, fmt.Errorf("read %s: %w", dir, err)
+	}
+	var files []*ast.File
+	for _, entry := range entries {
+		if entry.IsDir() || !strings.HasSuffix(entry.Name(), "_test.go") {
+			continue
+		}
+		path := filepath.Join(dir, entry.Name())
+		file, err := parser.ParseFile(fset, path, nil, parser.ParseComments)
+		if err != nil {
+			return nil, fmt.Errorf("parse %s: %w", path, err)
+		}
+		files = append(files, file)
+	}
+	if len(files) == 0 {
+		return nil, fmt.Errorf("no _test.go files in %s", dir)
+	}
+	return files, nil
+}
+
+// writeExample renders one example as two fences. printer.CommentedNode keeps
+// the comments inside the body, and the outer braces and one indent level go so
+// the doc shows the statements a reader writes.
+func writeExample(stdout io.Writer, fset *token.FileSet, example *doc.Example) error {
+	if example.Output == "" && !example.EmptyOutput {
+		return fmt.Errorf("example %s has no // Output: comment", example.Name)
+	}
+	var printed bytes.Buffer
+	node, comments := exampleBody(example)
+	comment := &printer.CommentedNode{Node: node, Comments: comments}
+	cfg := printer.Config{Mode: printer.UseSpaces | printer.TabIndent, Tabwidth: 8}
+	if err := cfg.Fprint(&printed, fset, comment); err != nil {
+		return fmt.Errorf("print example %s: %w", example.Name, err)
+	}
+	body := stripBlock(printed.String())
+	output := "Output:"
+	if example.Output != "" {
+		output += "\n" + strings.TrimRight(example.Output, "\n")
+	}
+	_, err := fmt.Fprintf(stdout, "```go\n%s```\n\n```text\n%s\n```\n", body, output)
+	return err
+}
+
+// exampleBody returns the node to print and the comments inside it, with the
+// output comment dropped. The block ends at that comment, so printer does not
+// leave the blank line its removed comment occupied.
+func exampleBody(example *doc.Example) (ast.Node, []*ast.CommentGroup) {
+	block, ok := example.Code.(*ast.BlockStmt)
+	if !ok {
+		return example.Code, example.Comments
+	}
+	index, last := lastComment(block, example.Comments)
+	if last == nil || !outputComment.MatchString(last.Text()) {
+		return example.Code, example.Comments
+	}
+	trimmed := &ast.BlockStmt{Lbrace: block.Lbrace, List: block.List, Rbrace: last.Pos()}
+	comments := make([]*ast.CommentGroup, 0, len(example.Comments)-1)
+	comments = append(comments, example.Comments[:index]...)
+	comments = append(comments, example.Comments[index+1:]...)
+	return trimmed, comments
+}
+
+// lastComment returns the index and value of the last comment group inside a
+// block, or nil when the block holds none.
+func lastComment(block *ast.BlockStmt, comments []*ast.CommentGroup) (int, *ast.CommentGroup) {
+	index, last := -1, (*ast.CommentGroup)(nil)
+	for i, group := range comments {
+		if group.Pos() < block.Pos() {
+			continue
+		}
+		if group.End() > block.End() {
+			break
+		}
+		index, last = i, group
+	}
+	return index, last
+}
+
+// stripBlock removes the outer braces of a printed function body and one indent
+// level from the statements between them.
+func stripBlock(printed string) string {
+	lines := strings.Split(strings.TrimRight(printed, "\n"), "\n")
+	for len(lines) > 0 && strings.TrimSpace(lines[len(lines)-1]) == "" {
+		lines = lines[:len(lines)-1]
+	}
+	if len(lines) >= 2 && lines[0] == "{" && lines[len(lines)-1] == "}" {
+		lines = lines[1 : len(lines)-1]
+		for i, line := range lines {
+			lines[i] = strings.TrimPrefix(line, "\t")
+		}
+	}
+	if len(lines) == 0 {
+		return ""
+	}
+	return strings.Join(lines, "\n") + "\n"
 }
 
 // runCommands prints one command table.

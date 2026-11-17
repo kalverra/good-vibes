@@ -68,6 +68,7 @@ paths = [
   "internal/cli/**/*.go",
   "internal/config/**/*.go",
   "internal/config/defaults.toml",
+  "internal/**/example_test.go",
   "tools/docgen/**/*.go",
   "good-vibes.toml",
 ]
@@ -158,4 +159,10 @@ timeout = "120s"
 
 [docs.generated.config-keys]
 run = ["go", "run", "./tools/docgen", "config-keys"]
+timeout = "120s"
+
+[docs.generated.example-code-spans]
+# A Go example test prints its own body and expected output, so the sample in
+# the doc is the one `go test ./internal/markdown` runs.
+run = ["go", "run", "./tools/docgen", "example", "./internal/markdown", "ExampleCodeSpans"]
 timeout = "120s"

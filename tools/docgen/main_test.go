@@ -217,6 +217,97 @@ func TestRunSampleRejectsBadLanguage(t *testing.T) {
 	}
 }
 
+func TestRunExample(t *testing.T) {
+	t.Parallel()
+	dir := filepath.Join("..", "..", "internal", "markdown")
+	var stdout strings.Builder
+	require.NoError(t, run([]string{"example", dir, "ExampleCodeSpans"}, strings.NewReader(""), &stdout))
+	out := stdout.String()
+	assert.Contains(t, out, "```go\nbody := ")
+	assert.Contains(t, out, "\n```\n\n```text\nOutput:\n1: internal/cli/cli.go\n1: span that wraps\n```\n")
+	assert.NotContains(t, out, "// Output:")
+}
+
+func TestRunExampleAcceptsShortName(t *testing.T) {
+	t.Parallel()
+	dir := filepath.Join("..", "..", "internal", "markdown")
+	var long, short strings.Builder
+	require.NoError(t, run([]string{"example", dir, "ExampleCodeSpans"}, strings.NewReader(""), &long))
+	require.NoError(t, run([]string{"example", dir, "CodeSpans"}, strings.NewReader(""), &short))
+	assert.Equal(t, long.String(), short.String())
+}
+
+func TestRunExampleRejectsUnknownName(t *testing.T) {
+	t.Parallel()
+	dir := filepath.Join("..", "..", "internal", "markdown")
+	err := run([]string{"example", dir, "ExampleMissing"}, strings.NewReader(""), io.Discard)
+	require.Error(t, err)
+	assert.Contains(t, err.Error(), "ExampleMissing")
+}
+
+func TestRunExampleRejectsMissingOutput(t *testing.T) {
+	t.Parallel()
+	dir := t.TempDir()
+	src := `package sample
+
+import "fmt"
+
+func ExampleNoOutput() {
+	fmt.Println("hi")
+}
+`
+	require.NoError(t, os.WriteFile(filepath.Join(dir, "sample_test.go"), []byte(src), 0o600))
+	err := run([]string{"example", dir, "ExampleNoOutput"}, strings.NewReader(""), io.Discard)
+	require.Error(t, err)
+	assert.Contains(t, err.Error(), "Output")
+}
+
+func TestRunExampleKeepsComments(t *testing.T) {
+	t.Parallel()
+	dir := t.TempDir()
+	src := `package sample
+
+import "fmt"
+
+func ExampleGreeting() {
+	// Greet the reader.
+	fmt.Println("hi")
+	// Output:
+	// hi
+}
+`
+	require.NoError(t, os.WriteFile(filepath.Join(dir, "sample_test.go"), []byte(src), 0o600))
+	var stdout strings.Builder
+	require.NoError(t, run([]string{"example", dir, "ExampleGreeting"}, strings.NewReader(""), &stdout))
+	assert.Contains(t, stdout.String(), "\n// Greet the reader.\n")
+}
+
+func TestRunExampleRendersEmptyOutput(t *testing.T) {
+	t.Parallel()
+	dir := t.TempDir()
+	src := `package sample
+
+func ExampleSilent() {
+	// Output:
+}
+`
+	require.NoError(t, os.WriteFile(filepath.Join(dir, "sample_test.go"), []byte(src), 0o600))
+	var stdout strings.Builder
+	require.NoError(t, run([]string{"example", dir, "ExampleSilent"}, strings.NewReader(""), &stdout))
+	assert.Contains(t, stdout.String(), "```text\nOutput:\n```\n")
+}
+
+func TestRunExampleRejectsBadArgs(t *testing.T) {
+	t.Parallel()
+	for _, args := range [][]string{
+		{"example"},
+		{"example", "./here"},
+		{"example", "./here", "ExampleOne", "extra"},
+	} {
+		require.Error(t, run(args, strings.NewReader(""), io.Discard), "%v", args)
+	}
+}
+
 func TestRunNamesRejectsBadVocabulary(t *testing.T) {
 	t.Parallel()
 	for _, args := range [][]string{

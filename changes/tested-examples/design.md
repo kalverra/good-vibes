@@ -378,7 +378,7 @@ with generated regions, and three generators that need care to parse a CLI and a
 
 Effort: easy (one generator over `go/doc` and one small example, following the existing docgen and region pattern)
 
-- [ ] Add `docgen example <dir> <ExampleName>` and `ExampleCodeSpans` in `internal/markdown/example_test.go`, splice it
+- [x] Add `docgen example <dir> <ExampleName>` and `ExampleCodeSpans` in `internal/markdown/example_test.go`, splice it
       into `docs/concepts/living-docs.md` as the `example-code-spans` region with its `[docs.generated]` table, add
       `internal/**/example_test.go` to the `docs-generated` final check paths, and describe test-sourced regions in the
       same doc
