@@ -7,6 +7,7 @@
 //	docgen config-keys
 //	docgen names commands
 //	docgen sample toml
+//	docgen sample sh
 package main
 
 import (
@@ -120,7 +121,7 @@ func run(args []string, stdin io.Reader, stdout io.Writer) error {
 // finding without running anything.
 func runSample(args []string, stdin io.Reader) error {
 	if len(args) == 0 {
-		return errors.New("usage: docgen sample toml")
+		return errors.New("usage: docgen sample toml|sh")
 	}
 	if len(args) > 1 {
 		return fmt.Errorf("sample takes one language, got %q", strings.Join(args, " "))
@@ -128,8 +129,10 @@ func runSample(args []string, stdin io.Reader) error {
 	switch args[0] {
 	case "toml":
 		return runSampleTOML(stdin)
+	case "sh":
+		return runSampleSH(stdin)
 	default:
-		return fmt.Errorf("unknown sample language %q; want toml", args[0])
+		return fmt.Errorf("unknown sample language %q; want toml or sh", args[0])
 	}
 }
 
