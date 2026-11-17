@@ -43,65 +43,22 @@ result, and open issues. The summary lands with the branch and gives the close-o
 
 ## Proposal front matter
 
-Every proposal starts with strict YAML front matter. `propose` writes `slug`, `status`, and `created`. `accept` records
-`accepted_by`, `accepted_at`, and, when a review link is given, `accepted_in`.
+A proposal is strict YAML front matter plus three sections: Context, Goals and non-goals, and Decision. `propose` writes
+`slug`, `status`, and `created`; `accept` records who agreed and when. The optional keys declare relationships the flow
+acts on, and each can be edited by hand at any point:
 
-Add `depends_on` to list the changes that must finish before this one starts:
+- **`depends_on`** names the changes that must reach `done` first. `implement` refuses to start while a dependency is
+  open. The gate reads the main checkout, so closing a dependency there unblocks a resume even though a run worktree
+  still holds the old copy.
+- **`tickets`** links the change to issues in an external tracker. `status <slug>` prints the links, and `good-vibes
+  ticket <slug>` fetches each one; `check` warns when a linked system has no fetch command.
+- **`amends`** declares the high-level docs the change may edit. A person accepts the edit when they accept the change:
+  a `proposed` or `rejected` change unlocks nothing, even with `flow.require_accept` off.
+- **`effort`** rates how hard the whole change is as a first guess, so `implement.effort` can pick models. The design
+  replaces the guess once the work is planned.
 
-```yaml
-depends_on: [usage-rollup, rate-limit-api]
-```
-
-Entries keep their order, and a change can edit the list by hand at any point. `good-vibes check` reports a `depends`
-error for an invalid slug, a duplicate, a change that depends on itself, a missing or rejected change, and a cycle such
-as `a -> b -> a`. An open dependency that resolves is waiting, not a finding.
-
-`good-vibes implement` refuses a change with an unmet dependency before the start screen, a resume picker, a session, or
-an orchestrated run begins. The error names each dependency and its state, such as `a (designed)`, and points at
-`depends_on` as the override. A dependency is met when it reaches `done` or `good-vibes done` writes its ADR. The gate
-reads the main checkout, not a run worktree, so closing a dependency on main unblocks a resume even though the worktree
-still holds the old copy. `--print` never stops: it adds a `waits on: a (designed)` line to the plan and writes nothing.
-
-Add `tickets` to link the change to its issue in an external tracker:
-
-```yaml
-tickets: [jira:PLAT-123, linear:ENG-1]
-```
-
-Each entry is `<system>:<key>`. The system is a lowercase name such as `jira` or `linear`; the key starts with a letter
-or digit and uses letters, digits, and `-_.:/+#`, so it is safe to pass to a fetcher.
-`good-vibes propose <slug> --ticket jira:PLAT-123` writes the list, and `good-vibes ticket <slug> --add` / `--remove`
-edits it. The command validates and de-duplicates the list, and refuses to remove a link that is not there. The list can
-also be edited by hand at any point.
-`good-vibes check` reports a `tickets` error for a malformed reference and warns when a linked system has no fetch
-command. `good-vibes status <slug>` prints the links. `good-vibes ticket <slug>` fetches each linked ticket's context
-and prints it under a `## <ref>` heading; a failed fetch prints in place and still exits 0. `propose`, `status`, and
-`check` never fetch a ticket.
-
-Add `effort` to rate how hard the whole change is:
-
-```yaml
-effort: medium
-```
-
-The level is `easy`, `medium`, or `hard`. It rates the model reasoning depth and context breadth the work needs, not
-human hours or diff size, because `[implement.effort]` uses it to pick worker and reviewer models. The design replaces
-this first guess once the work is planned, and the propose skill asks for a one-sentence reason in Decision. Leave the
-key out to leave the change unrated.
-
-Add `amends` to declare the high-level docs the change may edit:
-
-```yaml
-amends: [architecture, glossary]
-```
-
-The names are the configured `[docs.high_level.<name>]` tables, `architecture` and `glossary` by default. The list is
-how a person accepts an edit to a guarded page. `good-vibes check` fails an edit to `ARCHITECTURE.md` that no accepted
-change amends, and the same for a change to or removal of a `GLOSSARY.md` term. Adding a glossary term is free. A
-`proposed` or `rejected` change does not unlock a doc, even with `flow.require_accept` off: the guard exists to require
-a person. The rule runs under `--fast` too, so the pre-commit hook catches a session-style edit.
-`good-vibes propose <slug> --amends architecture,glossary` writes the list, and it can be edited by hand at any point.
-`check` reports an `amends` error for a name that is not a configured high-level doc.
+See [change files](../reference/change-files.md#proposal-front-matter) for the field list, the exact syntax of each
+list, and the rules `check` and `implement` enforce on them.
 
 ## Steps
 
@@ -127,8 +84,7 @@ a person. The rule runs under `--fast` too, so the pre-commit hook catches a ses
 ## The TODO contract
 
 `design.md` ends with a `## TODO` section. Each `###` heading is a phase and each checkbox is a task. Phases run in
-order, and each phase should leave the repo green. A task may wrap onto indented continuation lines; the parser joins
-them into one task, so a reflowed task keeps its full text.
+order, and each phase should leave the repo green.
 
 Give each phase 1–3 vertical tasks. A task is a working slice: behavior and its tests land together. Do not write
 standalone "add tests" tasks or split one feature into horizontal layers like types, helpers, wiring, and tests.
@@ -136,19 +92,6 @@ standalone "add tests" tasks or split one feature into horizontal layers like ty
 A `Docs:` task is optional. Put doc updates in the task that changes the behavior. When doc work spans the whole phase,
 end the phase with one `Docs:` task naming the docs it updates. `Docs: none (reason)` is still valid and the binary
 approves it without an agent turn, but a phase with no doc work can leave the task out.
-
-```markdown
-## TODO
-
-### Phase 1: Storage
-
-- [ ] Add the rate_limits migration with its migration test
-- [ ] Add the rate limit store and test its window trimming
-- [ ] Docs: update docs/reference/schema.md
-```
-
-`good-vibes check` enforces this grammar. `good-vibes done` refuses to close a change while any task is unchecked,
-unless `--force` is passed.
 
 An optional `## Reviews` section after `## TODO` holds binary-owned checkboxes for phase and final reviews
 (`- [ ] Phase <N> review: <reviewer>` and `- [ ] Final review: <reviewer>`). The binary seeds and ticks them during
@@ -158,70 +101,23 @@ open. `good-vibes done` refuses to close a change with open `## Reviews` boxes (
 unapproved final gate on its latest run, and `good-vibes implement` refuses to recommend `done` while open reviews
 remain.
 
+`good-vibes check` enforces the [TODO grammar](../reference/change-files.md#design-todo). `good-vibes done` refuses to
+close a change while any task is unchecked, unless `--force` is passed.
+
 ### Parallel groups
 
-A phase can join a parallel group with a `Parallel: <name>` line directly under its heading, before its tasks. Use the
-same name on every phase in the group:
-
-```markdown
-### Phase 3: Add the export command
-
-Parallel: surfaces
-
-- [ ] ...
-
-### Phase 4: Add the dashboard panel
-
-Parallel: surfaces
-
-- [ ] ...
-```
-
-A group marks phases that depend only on the work before the group, not on each other. `good-vibes check` enforces two
-rules:
-
-- A group needs at least two phases.
-- A group's phases must be next to each other in the TODO. Reusing a name for a second run of phases breaks this rule;
-  give each group its own name.
-
-A TODO without `Parallel:` lines reads as it always did: every phase runs in order.
+A `Parallel: <name>` line under a phase heading joins that phase to a parallel group: phases that depend only on the
+work before the group, not on each other. A group needs at least two phases, and its phases must be next to each other;
+a second run of phases needs its own name. A TODO with no `Parallel:` lines runs every phase in order.
 
 ### Effort ratings
 
-Rate the design with an `Effort: <level> (<reason>)` line under `## TODO`, before the first phase. A phase can carry its
-own line under its heading, before its tasks. The first word is the level, `easy`, `medium`, or `hard`, and the rest is
-the reason:
+An `Effort: <level> (<reason>)` line under `## TODO` rates the whole design; the same line under a phase heading rates
+that phase. It measures the reasoning depth and context breadth an agent needs, not human hours, file count, or lines of
+code, so `implement.effort` can route the work to models that can hold it. A phase without a line inherits the design's
+rating, and the design replaces the proposal's rating.
 
-```markdown
-## TODO
-
-Effort: hard (subtle state-machine invariants across resume and lanes)
-
-### Phase 1: Add the rating parser
-
-Effort: easy (follows the existing front-matter parser in one package)
-
-- [ ] ...
-```
-
-The level rates the reasoning depth and context breadth an agent needs to implement and review the work, so
-`implement.effort` can route it to models that can hold it. It is not human hours, file count, or lines of code:
-
-- `easy` — narrow, pattern-following context. A local, well-specified change that follows an existing pattern in one or
-  a few files, with simple verification and no subtle state or cross-package invariants. A fast or mid-tier model
-  implements and reviews it reliably.
-- `medium` — multi-seam context and moderate design judgment. Coordinates across several packages or interfaces, adds a
-  seam or state transition, or weighs trade-offs while holding multiple modules in context. A capable model tracks
-  contracts across boundaries.
-- `hard` — deep reasoning and broad or subtle context. Ambiguous requirements, concurrency or state machines, security
-  or git/worktree invariants, or architectural redesign where a surface fix hides regressions. A frontier reasoning
-  model implements and reviews it.
-
-Give a phase its own line whenever its cognitive load or context scope differs from the design, such as an `easy`
-mechanical wiring phase inside a `medium` design or a `hard` concurrency phase inside a `medium` design. A phase without
-a line inherits the design's rating, and the design replaces the proposal's rating. The `Effort:` line can sit next to
-`Parallel:` in either order. An `Effort:` line after the first task is prose, not a rating. `good-vibes check` reports a
-level that is not on the scale.
+See [change files](../reference/change-files.md#effort-ratings) for the three levels and when a phase needs its own.
 
 ## Decisions
 

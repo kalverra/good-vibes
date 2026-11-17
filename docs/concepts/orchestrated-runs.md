@@ -190,7 +190,7 @@ profile in this order:
 The rating ranks above `implement.profile` on purpose: a default profile would otherwise turn ratings off. An unmapped
 rating falls through. The change's rating is its design's `Effort:` line, else the proposal's `effort` key. Each reason
 names the reasoning depth and context breadth behind the rating, so a reader can see why a phase got its agents; the
-[effort ratings](change-lifecycle.md#effort-ratings) grammar defines the three levels.
+[effort ratings reference](../reference/change-files.md#effort-ratings) defines the three levels.
 
 ```toml
 # Every mapped value names a profile, so the profiles this sample maps to are
@@ -488,7 +488,7 @@ pass `--teams` on the resume or change the count in the resume preview to pick a
 the count it runs, so an older run with no saved count stops reading config after its first resume. On a terminal, the
 start screen and resume preview show the count and let `+`/`-` change it within the widest group ahead. The group
 grammar and its validation rules live in the
-[change lifecycle](change-lifecycle.md#parallel-groups).
+[change files reference](../reference/change-files.md#parallel-groups).
 
 ### Lanes
 

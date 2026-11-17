@@ -113,6 +113,23 @@ override gets a `budget-override` finding that says to remove it. So an override
 no type budget, the doc already fits. The block travels with the doc through a rename, and a reviewer sees it in the same
 diff as the doc that needs it.
 
+## Markers
+
+A fence that is right by construction or foreign on purpose opts out of the fence checks with a `good-vibes:unchecked`
+HTML comment on the nearest non-blank line above it:
+
+````markdown
+<!-- good-vibes:unchecked a mise.toml, not good-vibes config -->
+
+```toml
+[tools]
+```
+````
+
+The comment must give a reason and sit above a fence. A marker with no reason or with no fence below it is a
+`fence-marker` finding. The marker exempts the fence whether or not its language has a configured check, so it stays
+valid before a project turns a check on.
+
 ## Lint rules
 
 `good-vibes docs lint` checks:
@@ -139,7 +156,7 @@ The budget rules are off until a type sets `max_lines`, `max_spans_per_100_lines
 rule is off until a type sets `diagram_sections`. High-level docs use their own `max_prose_lines` and
 `diagram_sections` instead.
 
-See [code fences](../concepts/living-docs.md#code-fences) for the marker and the fence checks it opts out of.
+See [code fences](../concepts/living-docs.md#code-fences) for the fence checks a marker opts out of.
 
 `docs lint --fix` rewrites a decision doc's summary when the rule fails: it uses the first sentence of the Decision
 section, or the title when that sentence fails too. Other doc types are reported and left alone, because code cannot

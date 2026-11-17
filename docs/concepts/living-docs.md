@@ -115,15 +115,8 @@ these checks because a check may compile code.
 
 Some samples are right by construction or are history, so they never run: a fence inside a generated region, a fence in
 a decision doc, and a fence under a marker. Some other samples are foreign on purpose: a `mise.toml` that only looks
-like good-vibes config, for example. Opt such a fence out with an HTML comment on the nearest non-blank line above it:
-
-````markdown
-<!-- good-vibes:unchecked a mise.toml, not good-vibes config -->
-
-```toml
-[tools]
-```
-````
+like good-vibes config, for example. Opt such a fence out with a `good-vibes:unchecked` HTML comment on the nearest
+non-blank line above it; [the front matter reference](../reference/doc-front-matter.md#markers) shows the marker.
 
 The comment renders as nothing. It must give a reason, and it must sit above a fence: lint reports a marker with no
 reason or with no fence below it. The marker exempts the fence whether or not its language has a configured check, so a

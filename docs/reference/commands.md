@@ -158,7 +158,7 @@ dependency that resolves is waiting, not a finding.
 
 `check` reports a `high-level` error for an edit to a guarded high-level doc that no accepted change amends, and names
 the changed or removed glossary terms. The rule runs under `--fast` too, so the pre-commit hook enforces it. See
-[change lifecycle](../concepts/change-lifecycle.md#proposal-front-matter) and [configuration](config.md#high-level-docs)
+[change files](change-files.md#amends) and [configuration](config.md#high-level-docs)
 for the guard levels.
 
 `check` reports a `generated` error when a marked doc region is out of date or its generator fails, and a warning when a

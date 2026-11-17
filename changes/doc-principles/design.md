@@ -502,7 +502,7 @@ Effort: easy (writes prose and diagrams, sets numbers the design fixes, and move
 - [x] Write the five principles, each split into what code checks and what the writer judges, in a `## Principles`
       section of `docs/concepts/living-docs.md` and in the `docs` skill (both copies and the golden file), with the
       skill's concept-diagram rule reworded to name the `diagram` finding
-- [ ] Move `docs/concepts/change-lifecycle.md`'s YAML and Markdown examples, with the field and grammar detail they
+- [x] Move `docs/concepts/change-lifecycle.md`'s YAML and Markdown examples, with the field and grammar detail they
       show, into a new `docs/reference/change-files.md` (proposal front matter fields and the TODO, `Parallel:`, and
       `Effort:` grammar), link it from the concept, and run `docs index`; move the marker example out of
       `docs/concepts/living-docs.md` into `docs/reference/doc-front-matter.md`
