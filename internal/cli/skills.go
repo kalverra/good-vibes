@@ -59,7 +59,8 @@ func (c *command) skillsInstallCmd() *cobra.Command {
 		Long: "Writes gv-<step>/SKILL.md for every step into each selected harness\n" +
 			"folder. With no --harness, it installs for every harness whose user folder\n" +
 			"already exists. --dir writes into an explicit skills folder instead. A file\n" +
-			"without the managed marker is left alone unless --force is set.",
+			"without the managed marker is left alone unless --force is set. A marked\n" +
+			"good-vibes-<step> stub from an older install is removed.",
 		Example: `good-vibes skills install
 good-vibes skills install --harness claude,codex
 good-vibes skills install --dir ~/.config/my-harness/skills`,
@@ -82,8 +83,9 @@ func (c *command) skillsRemoveCmd() *cobra.Command {
 		Use:   "remove",
 		Short: "Remove the managed skill stubs you installed",
 		Long: "Deletes gv-<step>/SKILL.md from each selected harness folder and\n" +
-			"prunes the empty stub folders. Files without the managed marker are left\n" +
-			"alone and reported.",
+			"prunes the empty stub folders. A marked good-vibes-<step> stub from an older\n" +
+			"install is removed too. Files without the managed marker are left alone and\n" +
+			"reported.",
 		Example: `good-vibes skills remove
 good-vibes skills remove --harness claude
 good-vibes skills remove --dir ~/.config/my-harness/skills`,
@@ -106,6 +108,10 @@ func (c *command) runSkills(harnesses []string, dir string, force, install bool)
 	}
 	for _, root := range roots {
 		for _, skill := range templates.SkillNames() {
+			legacy := filepath.Join(root, templates.LegacyStubName(skill), "SKILL.md")
+			if err := removeLegacyStub(c.app.Stdout, legacy, displaySkillPath(home, legacy)); err != nil {
+				return err
+			}
 			path := filepath.Join(root, templates.SkillName(skill), "SKILL.md")
 			shown := displaySkillPath(home, path)
 			if install {

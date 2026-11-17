@@ -97,6 +97,9 @@ func (c *command) runInit(harnesses []string, site string, force bool) error {
 	if err := w.ensureGitignore(starter.Ignore); err != nil {
 		return err
 	}
+	if err := w.migrateSkills(); err != nil {
+		return err
+	}
 	if err := w.writeSkills(); err != nil {
 		return err
 	}

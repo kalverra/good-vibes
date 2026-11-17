@@ -100,9 +100,10 @@ Rules:
    `.agents/skills/gv-<step>` does not exist, move the folder and rewrite only the `name:` value. A hand-edited skill
    keeps its edits because it is moved, not regenerated. Then write the new embedded file only when missing, as `init`
    already does (`--force` overwrites).
-2. **Harness links.** For each old `.claude/skills/<step>`: remove it when it is a symlink that resolves to the old
-   `.agents` folder, or a copied folder whose `SKILL.md` is byte-identical to the old repo skill just moved. Leave
-   anything else and print `left`.
+2. **Harness links.** For each old `.claude/skills/<step>`: remove it when it is a symlink whose target is the old
+   `.agents` folder, or a copied folder whose `SKILL.md` is byte-identical to the repo skill as it was before the
+   `name:` rewrite. The link is compared by path, not followed, because the move leaves it dangling. Leave anything
+   else and print `left`.
 3. **User stubs.** `skills install` and `skills remove` also delete `good-vibes-<step>/SKILL.md` that carries
    `StubMarker`, then prune the empty folder. The new `gv-<step>` stub is written afterwards. An unmarked file stays.
 4. **Idempotent.** A second run finds no old folder and prints only `skipped` lines.
@@ -161,7 +162,7 @@ Effort: easy (one pattern applied across a known set of files; migration is plai
       `name:` to `gv-<step>`, and use `SkillName` in `init` (repo folder and harness link), the stub name, the
       repo-skill hints, the guide's override path, `guide <step|gv-step>`, and the `implement` prompt and skill text;
       refresh the `agents.md` and stub goldens
-- [ ] Migrate old installs: move `.agents/skills/<step>` to `gv-<step>` with the `name:` rewrite, drop the matching old
+- [x] Migrate old installs: move `.agents/skills/<step>` to `gv-<step>` with the `name:` rewrite, drop the matching old
       harness links, and have `skills install` and `skills remove` clean up marked `good-vibes-<step>` stubs, with
       fixture tests for each rule in Approach
 
