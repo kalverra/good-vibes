@@ -210,16 +210,40 @@ func (r *runner) finalReviewStep(
 	}
 	r.report("final review, round %d", gate.Round+1)
 	l.progress()
-	verdicts, err := l.finalReview(ctx, todo, lastVerify, verifySkipped)
+	verdicts, impact, err := l.finalReview(ctx, todo, lastVerify, verifySkipped)
 	if err != nil {
 		return err
 	}
 	if err := l.tickApprovedReviews(change.FinalReviewScope, r.run.Final.Reviewers, verdicts); err != nil {
 		return err
 	}
+	gate.Impact = mergeImpactDocs(gate.Impact, impact)
 	gate.Verdicts = gateVerdicts(verdicts)
 	found = append(found, issues(verdicts)...)
 	return r.finishFinalReview(todo, found, totals)
+}
+
+// mergeImpactDocs unions doc paths into the gate's impact list, sorted, so the
+// record carries every doc any round asked a reviewer to check.
+func mergeImpactDocs(existing []string, impact []docs.ImpactDoc) []string {
+	seen := make(map[string]bool, len(existing)+len(impact))
+	merged := make([]string, 0, len(existing)+len(impact))
+	for _, rel := range existing {
+		if seen[rel] {
+			continue
+		}
+		seen[rel] = true
+		merged = append(merged, rel)
+	}
+	for _, doc := range impact {
+		if seen[doc.Rel] {
+			continue
+		}
+		seen[doc.Rel] = true
+		merged = append(merged, doc.Rel)
+	}
+	slices.Sort(merged)
+	return merged
 }
 
 // finishFinalReview approves the gate when nothing is wrong, or sends the
@@ -322,15 +346,61 @@ func gateVerdicts(verdicts []Verdict) []GateVerdict {
 			Intent:   verdict.Intent,
 			Good:     verdict.Good,
 			Issues:   len(verdict.Issues),
+			Docs:     verdict.Docs,
 		})
 	}
 	return saved
+}
+
+// docChecks records each impact doc's outcome. A doc the final diff edits is
+// updated; the rest carry the still-true reasons from the approving round. A
+// doc with neither was not judged.
+func docChecks(impact, changed []string, verdicts []GateVerdict) []DocCheck {
+	edited := make(map[string]bool, len(changed))
+	for _, rel := range changed {
+		edited[path.Clean(filepath.ToSlash(rel))] = true
+	}
+	checks := make([]DocCheck, 0, len(impact))
+	for _, rel := range impact {
+		check := DocCheck{Path: rel, Updated: edited[rel]}
+		if !check.Updated {
+			for _, verdict := range verdicts {
+				for _, doc := range verdict.Docs {
+					if doc.Path != rel || doc.Stale {
+						continue
+					}
+					check.Reasons = append(check.Reasons,
+						fmt.Sprintf("%s (%s)", doc.Reason, verdict.Reviewer))
+				}
+			}
+		}
+		checks = append(checks, check)
+	}
+	return checks
+}
+
+// approvedDocChecks reads the final diff and builds the doc outcomes. With no
+// impact docs it skips the diff and records nothing.
+func (r *runner) approvedDocChecks(impact []string, verdicts []GateVerdict) ([]DocCheck, error) {
+	if len(impact) == 0 {
+		return nil, nil
+	}
+	changed, err := r.lane().worktree.ChangedSince(r.run.Base)
+	if err != nil {
+		return nil, fmt.Errorf("read the final doc diff: %w", err)
+	}
+	return docChecks(impact, changed, verdicts), nil
 }
 
 // approveFinalGate writes the final checkpoint when a fix round ran, or folds
 // the ticked design into the last checkpoint, then marks the gate approved.
 func (r *runner) approveFinalGate(todo *change.Todo, totals Usage) error {
 	gate := r.run.Gate
+	checked, err := r.approvedDocChecks(gate.Impact, gate.Verdicts)
+	if err != nil {
+		return err
+	}
+	gate.Checked = checked
 	if (gate.Verify != "" || gate.Attempt > 1) &&
 		!checkpointNamed(r.run.Checkpoints, "final") {
 		if err := r.saveFinalCheckpoint(todo, totals); err != nil {
@@ -403,43 +473,44 @@ func (l *lane) finalWorkerTurn(
 
 // finalReview runs every final reviewer against the whole diff since the run
 // base. It does not skip a diff that only touches tests and docs: the whole
-// change is what these reviewers judge.
+// change is what these reviewers judge. It returns the impact docs this round
+// asked about, so the gate can union them into its record.
 func (l *lane) finalReview(
 	ctx context.Context,
 	todo *change.Todo,
 	verification gate.Result,
 	verifySkipped bool,
-) ([]Verdict, error) {
+) ([]Verdict, []docs.ImpactDoc, error) {
 	diff, err := l.worktree.DiffSince(l.r.run.Base)
 	if err != nil {
-		return nil, err
+		return nil, nil, err
 	}
 	diffPath := filepath.Join(l.worktree.Dir, ".good-vibes", "runs", l.runID(), "final.diff")
 	if err := fsx.WriteFile(diffPath, []byte(diff)); err != nil {
-		return nil, fmt.Errorf("write final diff: %w", err)
+		return nil, nil, fmt.Errorf("write final diff: %w", err)
 	}
 	large := len(diff) > finalDiffInlineLimit
 	stat := ""
 	if large {
 		stat, err = l.worktree.DiffStatSince(l.r.run.Base)
 		if err != nil {
-			return nil, err
+			return nil, nil, err
 		}
 	}
 
 	preTree, err := l.worktree.Tree()
 	if err != nil {
-		return nil, err
+		return nil, nil, err
 	}
 	design, _, err := l.readDesign()
 	if err != nil {
-		return nil, err
+		return nil, nil, err
 	}
 	proposalBody := l.readProposal()
 	handoffs := l.allHandoffs(todo)
 	docsMap, touchedDocs, impactDocs, err := l.finalDocs()
 	if err != nil {
-		return nil, err
+		return nil, nil, err
 	}
 
 	turns := make([]reviewerTurn, 0, len(l.reviewerAdapters()))
@@ -487,7 +558,7 @@ func (l *lane) finalReview(
 			VerdictPath:   path,
 		})
 		if err != nil {
-			return nil, l.stop(err.Error())
+			return nil, nil, l.stop(err.Error())
 		}
 		turns = append(turns, reviewerTurn{
 			adapter:     adapter,
@@ -505,12 +576,12 @@ func (l *lane) finalReview(
 	}
 	verdicts, err := l.runReviewers(ctx, turns)
 	if err != nil {
-		return nil, l.stop(err.Error())
+		return nil, nil, l.stop(err.Error())
 	}
 	if l.r.prompts.finalDocsAsked {
 		verdicts, err = l.reaskDocVerdicts(ctx, verdicts, impactDocs, diffPath)
 		if err != nil {
-			return nil, l.stop(err.Error())
+			return nil, nil, l.stop(err.Error())
 		}
 	}
 	applyDocVerdicts(verdicts, impactDocs, l.r.prompts.finalDocsAsked)
@@ -518,9 +589,9 @@ func (l *lane) finalReview(
 		missingDocIssues(verdicts, impactDocs)
 	}
 	if err := l.checkReviewTree(preTree); err != nil {
-		return nil, err
+		return nil, nil, err
 	}
-	return verdicts, nil
+	return verdicts, impactDocs, nil
 }
 
 // reaskDocVerdicts runs one doc re-ask turn for each reviewer that left listed

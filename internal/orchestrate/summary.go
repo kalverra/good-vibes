@@ -34,6 +34,7 @@ func BuildSummary(run *Run, todo *change.Todo, handoffs map[int]string) string {
 	writeSummaryTotals(&b, run, todo)
 	writeSummaryPhases(&b, run, todo, handoffs)
 	writeSummaryGate(&b, run)
+	writeSummaryDocs(&b, run)
 	return strings.TrimRight(b.String(), "\n") + "\n"
 }
 
@@ -257,6 +258,26 @@ func writeSummaryGate(b *strings.Builder, run *Run) {
 		b.WriteString("- Open issues:\n")
 		for _, issue := range run.Gate.Issues {
 			fmt.Fprintf(b, "  - %s\n", issue)
+		}
+	}
+	b.WriteString("\n")
+}
+
+// writeSummaryDocs renders the impact docs the gate checked, with the fact or
+// the reason that settled each one. A run with no impact docs writes nothing.
+func writeSummaryDocs(b *strings.Builder, run *Run) {
+	if run.Gate == nil || len(run.Gate.Checked) == 0 {
+		return
+	}
+	b.WriteString("## Docs checked\n\n")
+	for _, check := range run.Gate.Checked {
+		switch {
+		case check.Updated:
+			fmt.Fprintf(b, "- %s — updated\n", check.Path)
+		case len(check.Reasons) > 0:
+			fmt.Fprintf(b, "- %s — still true: %s\n", check.Path, strings.Join(check.Reasons, "; "))
+		default:
+			fmt.Fprintf(b, "- %s — not judged\n", check.Path)
 		}
 	}
 	b.WriteString("\n")

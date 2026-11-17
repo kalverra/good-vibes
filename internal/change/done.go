@@ -27,6 +27,9 @@ type DoneResult struct {
 	Removed string
 }
 
+// SummaryDocsHeading is the run summary section `done` carries into the ADR.
+const SummaryDocsHeading = "Docs checked"
+
 // Done closes a change: it renders an ADR from the proposal's Why, Problem, and
 // Decision sections and the close-out's sections, writes the ADR, and deletes
 // the change folder. The ADR is the only record the change leaves. Everything
@@ -80,13 +83,17 @@ func (s *Store) Done(slug string, opts DoneOptions) (*DoneResult, error) {
 	if err != nil {
 		return nil, err
 	}
+	checked, err := summaryDocsChecked(c)
+	if err != nil {
+		return nil, err
+	}
 
 	if !opts.Force {
 		if err := requireFree(opts.ADRPath, "ADR"); err != nil {
 			return nil, err
 		}
 	}
-	adr, err := renderADR(c, proposal, closeout)
+	adr, err := renderADR(c, proposal, closeout, checked)
 	if err != nil {
 		return nil, err
 	}
@@ -106,10 +113,28 @@ func ADRID(slug string) string {
 	return "adr-" + slug
 }
 
+// summaryDocsChecked reads the `## Docs checked` body from the run summary. A
+// change with no summary, or one whose run judged no docs, carries none.
+func summaryDocsChecked(c *Change) (string, error) {
+	content, err := os.ReadFile(c.SummaryPath())
+	if err != nil {
+		if errors.Is(err, fs.ErrNotExist) {
+			return "", nil
+		}
+		return "", fmt.Errorf("read run summary: %w", err)
+	}
+	body, ok := markdown.SectionBody(string(content), SummaryDocsHeading)
+	if !ok {
+		return "", nil
+	}
+	return body, nil
+}
+
 // renderADR copies the proposal's decision sections, then the close-out's
-// sections when there are any, into a decision doc.
-func renderADR(c *Change, proposal *Proposal, closeout []string) ([]byte, error) {
-	sections := make([]docs.Section, 0, len(ProposalSections)+len(closeout))
+// sections when there are any, and the summary's doc verdicts last, into a
+// decision doc.
+func renderADR(c *Change, proposal *Proposal, closeout []string, docsChecked string) ([]byte, error) {
+	sections := make([]docs.Section, 0, len(ProposalSections)+len(closeout)+1)
 	for _, name := range ProposalSections {
 		body, ok := markdown.SectionBody(proposal.Body, name)
 		heading := name
@@ -124,6 +149,9 @@ func renderADR(c *Change, proposal *Proposal, closeout []string) ([]byte, error)
 	}
 	for i, body := range closeout {
 		sections = append(sections, docs.Section{Heading: CloseoutSections[i], Body: body})
+	}
+	if docsChecked != "" {
+		sections = append(sections, docs.Section{Heading: SummaryDocsHeading, Body: docsChecked})
 	}
 	return docs.RenderDecision(docs.Decision{
 		ID:       ADRID(c.Slug),

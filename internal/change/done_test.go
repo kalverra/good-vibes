@@ -74,6 +74,49 @@ func TestDoneWritesADRAndRemovesChange(t *testing.T) {
 	assert.Equal(t, "The limiter is per process.", notes)
 }
 
+func TestDoneCarriesDocsCheckedIntoADR(t *testing.T) {
+	t.Parallel()
+	store, c, adrPath := doneFixture(t, finishedDesign)
+	writeFile(t, c.SummaryPath(), "---\nslug: rate-limit-api\nrun: 20261028-120000\noutcome: done\n---\n\n"+
+		"# Run summary: rate-limit-api\n\n## Final gate\n\n- Open issues: none\n\n"+
+		"## Docs checked\n\n"+
+		"- docs/concepts/living-docs.md — updated\n"+
+		"- docs/reference/config.md — still true: no key changed (top)\n")
+
+	_, err := store.Done("rate-limit-api", change.DoneOptions{ADRPath: adrPath})
+	require.NoError(t, err)
+
+	doc, err := docs.Load(adrPath)
+	require.NoError(t, err)
+	assert.Equal(t, []string{
+		"Context",
+		"Goals and non-goals",
+		"Decision",
+		"Consequences",
+		"Alternatives considered",
+		"Implementation notes",
+		"Follow-ups",
+		"Docs checked",
+	}, markdown.Sections(doc.Body), "the doc verdicts are the ADR's last section")
+	body, ok := markdown.SectionBody(doc.Body, "Docs checked")
+	require.True(t, ok)
+	assert.Equal(t, "- docs/concepts/living-docs.md — updated\n"+
+		"- docs/reference/config.md — still true: no key changed (top)", body)
+}
+
+func TestDoneLeavesADRAloneWhenTheSummaryJudgedNoDocs(t *testing.T) {
+	t.Parallel()
+	store, c, adrPath := doneFixture(t, finishedDesign)
+	writeFile(t, c.SummaryPath(), "---\nslug: rate-limit-api\noutcome: done\n---\n\n# Run summary\n\n## Final gate\n\n")
+
+	_, err := store.Done("rate-limit-api", change.DoneOptions{ADRPath: adrPath})
+	require.NoError(t, err)
+
+	doc, err := docs.Load(adrPath)
+	require.NoError(t, err)
+	assert.NotContains(t, markdown.Sections(doc.Body), "Docs checked")
+}
+
 func TestDoneRequiresCloseout(t *testing.T) {
 	t.Parallel()
 	store, c, adrPath := doneFixture(t, finishedDesign)

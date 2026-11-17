@@ -539,7 +539,7 @@ it decides, and keeps the prompt contract custom templates depend on)
 
 ### Phase 5: Record the verdicts
 
-- [ ] Save `GateState.Impact` across rounds and `GateState.Checked` at approval, render `## Docs checked` in
+- [x] Save `GateState.Impact` across rounds and `GateState.Checked` at approval, render `## Docs checked` in
       `summary.md`, and have `good-vibes done` append that section to the ADR; update the Run summary section of
       `docs/concepts/orchestrated-runs.md` and the close section of `docs/concepts/change-lifecycle.md`
 - [ ] Tell the `close` skill that `done` carries `## Docs checked` into the ADR, in both skill copies, and refresh the

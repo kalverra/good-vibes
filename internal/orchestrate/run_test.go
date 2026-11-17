@@ -1340,6 +1340,16 @@ func TestRunFinalReviewListsImpactDocs(t *testing.T) {
 	assert.Contains(t, prompt, "## Docs to check\n\nEach doc below covers code this diff changed")
 	assert.Contains(t, prompt, "- docs/concepts/work.md")
 	assert.Contains(t, prompt, "work.txt")
+
+	assert.Equal(t, []string{"docs/concepts/work.md"}, run.Gate.Impact)
+	assert.Equal(t, []orchestrate.DocCheck{{
+		Path:    "docs/concepts/work.md",
+		Reasons: []string{"the worker still writes work.txt. (fake)"},
+	}}, run.Gate.Checked)
+
+	summary := readDesign(t, filepath.Join(runWorktree(t, dir), "changes", runSlug, change.SummaryFile))
+	assert.Contains(t, summary, "## Docs checked\n\n"+
+		"- docs/concepts/work.md — still true: the worker still writes work.txt. (fake)\n")
 }
 
 // TestRunFinalReviewStaleDocStartsFixRound checks that a stale doc verdict
@@ -1402,6 +1412,11 @@ func TestRunFinalReviewStaleDocStartsFixRound(t *testing.T) {
 		"an edited doc drops off the list")
 	assert.Contains(t, fixPrompt,
 		"[Docs] docs/concepts/work.md — the doc still describes the old worker.")
+
+	assert.Equal(t, []orchestrate.DocCheck{{Path: "docs/concepts/work.md", Updated: true}},
+		run.Gate.Checked, "the final diff edited the doc, so the record says updated")
+	summary := readDesign(t, filepath.Join(runWorktree(t, dir), "changes", runSlug, change.SummaryFile))
+	assert.Contains(t, summary, "## Docs checked\n\n- docs/concepts/work.md — updated\n")
 }
 
 // docReasks returns the doc re-ask requests the fake harness saw, in order.

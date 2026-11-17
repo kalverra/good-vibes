@@ -478,6 +478,20 @@ type GateState struct {
 	Issues []string `json:"issues,omitempty"`
 	// Verdicts are the last final review's results.
 	Verdicts []GateVerdict `json:"verdicts,omitempty"`
+	// Impact is every doc that was on a final review's list, across rounds.
+	Impact []string `json:"impact,omitempty"`
+	// Checked is the outcome per impact doc, set when the gate approves.
+	Checked []DocCheck `json:"checked,omitempty"`
+}
+
+// DocCheck is one impact doc's outcome at approval. Updated is a fact the
+// binary reads from the final diff; Reasons are the still-true verdicts from the
+// approving review round, each tagged with its reviewer. A doc with neither was
+// not judged.
+type DocCheck struct {
+	Path    string   `json:"path"`
+	Updated bool     `json:"updated,omitempty"`
+	Reasons []string `json:"reasons,omitempty"`
 }
 
 // nextReviewRound records a final review rejection.
@@ -511,6 +525,8 @@ type GateVerdict struct {
 	Intent string   `json:"intent,omitempty"`
 	Good   []string `json:"good,omitempty"`
 	Issues int      `json:"issues,omitempty"`
+	// Docs are the reviewer's verdicts for docs on the impact list.
+	Docs []DocVerdict `json:"docs,omitempty"`
 }
 
 // UnmarshalJSON reads Issues from new state files and from the legacy blockers

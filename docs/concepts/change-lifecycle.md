@@ -112,7 +112,8 @@ a person. The rule runs under `--fast` too, so the pre-commit hook catches a ses
    docs each phase invalidates. Orchestrated runs work in a linked worktree and leave hidden checkpoints; see
    [orchestrated runs](orchestrated-runs.md#worktree-and-main-tree) for landing the branch.
 5. **Close out.** The `close` skill reads the proposal, design, run summary when one exists, and handoffs, then writes
-   `changes/<slug>/closeout.md`. A person reviews it.
+   `changes/<slug>/closeout.md`. A person reviews it. The summary's `Docs checked` section is carried into the ADR as
+   the record of what was judged, so the close-out mentions a doc only when a judgment needs explaining.
 6. **Done.** `good-vibes done <slug>` writes `docs/decisions/<slug>.md` from the proposal and the close-out, then
    deletes `changes/<slug>/`. It also removes any leftover run worktree under `.good-vibes/worktrees/<slug>`, deletes
    the change's hidden `refs/good-vibes/<slug>/*` checkpoint refs, and deletes the local run branch when it is already
@@ -222,7 +223,8 @@ level that is not on the scale.
 `done` copies the proposal's Context, Goals and non-goals, and Decision sections into the ADR, so the decision record
 never drifts from what was agreed. It then appends the close-out's sections: Consequences, Alternatives considered,
 Implementation notes, and Follow-ups. These carry what the work taught, which the proposal could not know. Each section
-must exist and have content; "None." is enough. `done` refuses to close without a close-out unless `--force` is passed,
-and then writes only the proposal's sections. The ADR's summary is the first sentence of Decision. Its doc id is
-`adr-<slug>`, so it cannot collide with a doc named after the change; `done` refuses to run when that id is already
-taken.
+must exist and have content; "None." is enough. A run summary ending in `## Docs checked` adds that section last, so the
+ADR keeps what the final gate judged about the docs the change touched. `done` refuses to close without a close-out
+unless `--force` is passed, and then writes only the proposal's sections. The ADR's summary is the first sentence of
+Decision. Its doc id is `adr-<slug>`, so it cannot collide with a doc named after the change; `done` refuses to run when
+that id is already taken.

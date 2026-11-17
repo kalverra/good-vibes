@@ -1055,10 +1055,15 @@ The summary covers:
   section of its handoff copied as written. A missing handoff or section says so. Phase totals use the phase's usage
   rollup and list its input, output, cache-read, and cache-write tokens.
 - **Final gate**: review rounds and verify failures used, the final verify result, and the issues still open.
+- **Docs checked**: each doc whose coverage the diff touched, with `updated` when the final diff edits it, or
+  `still true:` and the reasons the final reviewers gave, or `not judged` when no reviewer settled it. The section is
+  absent when the gate had no docs on its list.
 
 The summary is folded into the last checkpoint, so it lands with the branch when the run is replayed. A copy stays in
 `.good-vibes/runs/<id>/summary.md`. A run that stops inside the gate also writes a summary, to the run folder only, with
 outcome `stopped` and the open issues.
+
+`good-vibes done` appends the `Docs checked` section to the ADR, so the doc verdicts outlive the change folder.
 
 `implement` prints the summary when the run ends, after the dashboard closes or the plain stream finishes.
 `status <slug>` prints the gate stage and the summary path, and the close skill reads the summary before writing the

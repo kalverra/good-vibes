@@ -19,11 +19,11 @@ import (
 // DocVerdict is one final reviewer's answer for a doc on the impact list.
 type DocVerdict struct {
 	// Path is the project-relative doc path.
-	Path string
+	Path string `json:"path"`
 	// Stale is true when the diff makes the doc wrong.
-	Stale bool
+	Stale bool `json:"stale,omitempty"`
 	// Reason says why the doc still holds, or what is wrong and the fix.
-	Reason string
+	Reason string `json:"reason,omitempty"`
 }
 
 // Verdict is one reviewer's answer, read from its verdict file.

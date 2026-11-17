@@ -302,6 +302,31 @@ func TestRunStoppedGateWritesSummaryOnlyToRunFolder(t *testing.T) {
 		"a stopped run keeps the summary in the run folder, not the change folder")
 }
 
+func TestBuildSummaryDocsChecked(t *testing.T) {
+	t.Parallel()
+	run := summaryDoneRun()
+	run.Gate.Checked = []orchestrate.DocCheck{
+		{Path: "docs/concepts/living-docs.md", Updated: true},
+		{Path: "docs/reference/config.md", Reasons: []string{"no key changed (top)"}},
+		{Path: "docs/reference/commands.md"},
+	}
+
+	summary := orchestrate.BuildSummary(run, summaryTodo(), summaryDoneHandoffs())
+
+	assert.Contains(t, summary, "## Docs checked\n\n"+
+		"- docs/concepts/living-docs.md — updated\n"+
+		"- docs/reference/config.md — still true: no key changed (top)\n"+
+		"- docs/reference/commands.md — not judged\n")
+	assert.Greater(t, strings.Index(summary, "## Docs checked"), strings.Index(summary, "## Final gate"),
+		"the docs section follows the final gate")
+}
+
+func TestBuildSummaryOmitsDocsCheckedWhenNothingWasJudged(t *testing.T) {
+	t.Parallel()
+	summary := orchestrate.BuildSummary(summaryDoneRun(), summaryTodo(), summaryDoneHandoffs())
+	assert.NotContains(t, summary, "## Docs checked")
+}
+
 func TestBuildSummaryCountsUnlandedLanesAndInFlight(t *testing.T) {
 	t.Parallel()
 	todo := &change.Todo{Phases: []change.Phase{
