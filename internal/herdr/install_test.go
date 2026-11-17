@@ -191,6 +191,72 @@ func TestInstallRemovesObsoleteFiles(t *testing.T) {
 	assert.Equal(t, herdr.StateCurrent, state)
 }
 
+func TestInstallPinsRendererPathAndToolPath(t *testing.T) {
+	home := t.TempDir()
+	t.Setenv("HERDR_APP_HOME", home)
+	bin := t.TempDir()
+	renderer := filepath.Join(bin, "mmdc")
+	//nolint:gosec // the fake renderer must be executable
+	require.NoError(t, os.WriteFile(renderer, []byte("#!/bin/sh\nexit 0\n"), 0o755))
+	toolPath := bin + string(os.PathListSeparator) + os.Getenv("PATH")
+	t.Setenv("PATH", toolPath)
+
+	require.NoError(t, herdr.Install("0.1.0", false))
+
+	data, err := os.ReadFile(filepath.Join(home, "mods", "good-vibes", "mermaid.js")) //nolint:gosec // temp folder
+	require.NoError(t, err)
+	text := string(data)
+	assert.Contains(t, text, "const MMDC = "+quoted(t, renderer)+";")
+	assert.Contains(t, text, "const MMDC_PATH = "+quoted(t, toolPath)+";")
+
+	state, err := herdr.State()
+	require.NoError(t, err)
+	assert.Equal(t, herdr.StateCurrent, state)
+}
+
+func TestInstallKeepsRendererDefaultsWhenMissing(t *testing.T) {
+	home := t.TempDir()
+	t.Setenv("HERDR_APP_HOME", home)
+	t.Setenv("PATH", t.TempDir())
+
+	require.NoError(t, herdr.Install("0.1.0", false))
+
+	data, err := os.ReadFile(filepath.Join(home, "mods", "good-vibes", "mermaid.js")) //nolint:gosec // temp folder
+	require.NoError(t, err)
+	text := string(data)
+	assert.Contains(t, text, `const MMDC = "mmdc";`)
+	assert.Contains(t, text, `const MMDC_PATH = "";`)
+}
+
+func TestChangedToolPathMakesModOutdated(t *testing.T) {
+	home := t.TempDir()
+	t.Setenv("HERDR_APP_HOME", home)
+	bin := t.TempDir()
+	//nolint:gosec // the fake renderer must be executable
+	require.NoError(t, os.WriteFile(filepath.Join(bin, "mmdc"), []byte("#!/bin/sh\n"), 0o755))
+	t.Setenv("PATH", bin+string(os.PathListSeparator)+os.Getenv("PATH"))
+	require.NoError(t, herdr.Install("0.1.0", false))
+
+	// The renderer is still found, but the tool environment it needs differs.
+	t.Setenv("PATH", bin)
+	state, err := herdr.State()
+	require.NoError(t, err)
+	assert.Equal(t, herdr.StateOutdated, state)
+
+	require.NoError(t, herdr.Install("0.1.0", false))
+	state, err = herdr.State()
+	require.NoError(t, err)
+	assert.Equal(t, herdr.StateCurrent, state)
+}
+
+// quoted is how setup writes a value into a marked constant line.
+func quoted(t *testing.T, value string) string {
+	t.Helper()
+	encoded, err := json.Marshal(value)
+	require.NoError(t, err)
+	return string(encoded)
+}
+
 func TestRemoveDeletesCurrentMod(t *testing.T) {
 	home := t.TempDir()
 	t.Setenv("HERDR_APP_HOME", home)

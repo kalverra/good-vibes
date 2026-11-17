@@ -189,26 +189,59 @@ func embeddedFiles() (map[string][]byte, error) {
 	if err != nil {
 		return nil, fmt.Errorf("read embedded mod: %w", err)
 	}
-	files["feed.js"] = pinBinary(files["feed.js"], executablePath())
+	files["feed.js"] = pinConst(files["feed.js"], binaryLine, executablePath())
+	renderer, toolPath := rendererPath()
+	files["mermaid.js"] = pinConst(files["mermaid.js"], mmdcLine, renderer)
+	files["mermaid.js"] = pinConst(files["mermaid.js"], mmdcPathLine, toolPath)
 	return files, nil
 }
 
-// binaryLine is the line in feed.js that names the good-vibes program.
-const binaryLine = `const BINARY = "good-vibes"; // @good-vibes-binary`
+// The marked constant lines setup replaces. Each embedded file keeps the
+// default, so an unresolved value leaves the file exactly as shipped.
+const (
+	// binaryLine names the good-vibes program in feed.js.
+	binaryLine = `const BINARY = "good-vibes"; // @good-vibes-binary`
+	// mmdcLine names the Mermaid renderer in mermaid.js.
+	mmdcLine = `const MMDC = "mmdc"; // @good-vibes-mmdc`
+	// mmdcPathLine holds the PATH setup ran with in mermaid.js.
+	mmdcPathLine = `const MMDC_PATH = ""; // @good-vibes-mmdc-path`
+)
 
-// pinBinary points the mod at an absolute good-vibes path. The app does not
-// inherit the shell's PATH, so the bare name often fails to start. An empty
-// path leaves the bare name.
-func pinBinary(feed []byte, binary string) []byte {
-	if binary == "" {
-		return feed
+// pinConst replaces one marked constant line with a JSON-quoted value. The line
+// itself names the constant, so the marker only has to keep the replacement
+// anchored to the declaration setup means to change. An empty value, or one
+// JSON cannot quote, leaves the embedded default.
+func pinConst(source []byte, line, value string) []byte {
+	if value == "" {
+		return source
 	}
-	quoted, err := json.Marshal(binary)
+	quoted, err := json.Marshal(value)
 	if err != nil {
-		return feed
+		return source
 	}
-	pinned := "const BINARY = " + string(quoted) + "; // @good-vibes-binary"
-	return bytes.Replace(feed, []byte(binaryLine), []byte(pinned), 1)
+	declaration, _, ok := strings.Cut(line, " = ")
+	if !ok {
+		return source
+	}
+	pinned := declaration + " = " + string(quoted) + ";"
+	return bytes.Replace(source, []byte(line), []byte(pinned), 1)
+}
+
+// rendererPath returns mmdc's absolute path and the PATH setup ran with. Both
+// are empty when mmdc is not on PATH.
+//
+// The absolute path alone is not enough: a package-manager launcher often runs
+// another runtime, such as node, through PATH. The app does not inherit the
+// shell's PATH, so the captured one travels with the renderer.
+func rendererPath() (string, string) {
+	found, err := exec.LookPath("mmdc")
+	if err != nil {
+		return "", ""
+	}
+	if abs, err := filepath.Abs(found); err == nil {
+		found = abs
+	}
+	return found, os.Getenv("PATH")
 }
 
 // executablePath is this binary's real path, or "" when it cannot be found.

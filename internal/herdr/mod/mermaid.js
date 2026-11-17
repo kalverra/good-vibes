@@ -14,6 +14,16 @@ import { appHome, exec, settings, window } from "herdr";
 // DIR is the cache folder, relative to the app home so image() can load from it.
 const DIR = "data/mermaid";
 
+// MMDC is the renderer program. `good-vibes herdr setup` replaces it with the
+// absolute path it found, because the app's environment often lacks the shell's
+// PATH.
+const MMDC = "mmdc"; // @good-vibes-mmdc
+
+// MMDC_PATH is the PATH captured at setup. A package-manager launcher often
+// runs node through PATH, so the renderer can exist while its child lookup
+// still fails. Empty means setup found no renderer and the bare name stays.
+const MMDC_PATH = ""; // @good-vibes-mmdc-path
+
 // SCALE is the PNG pixels per logical pixel (mmdc -s). It keeps text sharp.
 const SCALE = 2;
 
@@ -94,6 +104,28 @@ function put(path, text) {
     path,
     text,
   ]);
+}
+
+// runMMDC renders one diagram. Without a PATH captured at setup it runs the
+// renderer directly, as before. With one, it starts a fixed shell script and
+// passes the PATH, the absolute renderer, and the renderer's arguments as
+// positional parameters: nothing from the document or the environment is
+// interpolated into the script text.
+function runMMDC(args) {
+  const timeout = 90000;
+  if (!MMDC_PATH) return exec(MMDC, args, { timeout });
+  return exec(
+    "sh",
+    [
+      "-c",
+      'PATH=$1; export PATH; shift; exec "$@"',
+      "mmdc",
+      MMDC_PATH,
+      MMDC,
+      ...args,
+    ],
+    { timeout },
+  );
 }
 
 // openFile hands a path to the system's default viewer.
@@ -210,7 +242,7 @@ export class Diagrams {
           await put(`${dir}/${id}.mmd`, part.src);
           const args = ["-p", `${dir}/puppeteer.json`, "-i", `${dir}/${id}.mmd`, "-o", out];
           args.push("-b", "transparent", "-s", String(SCALE), "-t", dark ? "dark" : "default");
-          const r = await exec("mmdc", args, { timeout: 90000 });
+          const r = await runMMDC(args);
           if (r.code !== 0) throw new Error((r.stderr || r.stdout || "mmdc failed").trim());
         }
         const size = await pngSize(out);
