@@ -7,6 +7,25 @@ description: Write or update good-vibes living docs in docs/. Use when a change 
 
 `docs/` describes the system as it is now, not its history. A change updates the docs it invalidates.
 
+## Principles
+
+Five principles decide what belongs in a doc. Each names the findings that catch its common failure, and the judgment
+only you can make.
+
+1. **Explain what code cannot.** A doc says why, not what the code already says. `budget-lines` and `budget-spans` flag
+   a doc that retells mechanics; move the mechanics to a reference doc or split the concept.
+2. **Generate what can be.** A list of names, keys, or flags is a generator's job. `hand-table` flags a table of three
+   or more names from one configured vocabulary, and a stale generated region is a drift finding; make repeated facts
+   generated regions. Do not edit a region's body by hand.
+3. **Little code, tested code.** `budget-fences` keeps a doc to the fence languages its type expects, and the fence
+   checks run each sample. Prefer a sample that runs; mark one `good-vibes:unchecked` only when it cannot be made true.
+   Then ask whether the sample earns its place at all.
+4. **Stay true.** `names-path` and the vocabulary findings (`names-<vocab>`) catch a name that no longer exists, and
+   `good-vibes check` reports a stale generated region and a stale map. The final reviewer reads the docs a diff leaves
+   alone. After lint passes, judge whether the prose still matches the code.
+5. **Easy to find.** `summary` keeps the one sentence the map shows, and the ADR map keeps history out of the living
+   docs. Judge whether the title and summary use the words a reader would search for.
+
 ## Doc types
 
 The folders are configured in `good-vibes.toml`. The default split follows Diátaxis:
@@ -97,9 +116,10 @@ fence below it. Mark a sample only when it cannot be made true. A marker that hi
 
 ## Rules
 
-- Every `concepts/` doc keeps a high-level Mermaid diagram in its Overview: the parts and how they relate. Add more in
-  How it works when the flow needs them. Update the diagram in the same change as the behavior. Other doc types use
-  diagrams only where they clarify.
+- Every `concepts/` doc keeps a high-level Mermaid diagram in its Overview: the parts and how they relate. A missing
+  Overview is a `section` finding, and an Overview with no Mermaid fence is a `diagram` finding. Add more in How it
+  works when the flow needs them. Update the diagram in the same change as the behavior. Other doc types use diagrams
+  only where they clarify.
 - `ARCHITECTURE.md` is a map, not an essay: each section leads with a diagram and prose only adds what the diagram
   cannot carry. Keep one idea per diagram and split the code map by layer.
 - `GLOSSARY.md` holds one `##` heading per term: the definition, then an optional `_Avoid:_` line. Adding a term is

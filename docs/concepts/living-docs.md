@@ -14,6 +14,23 @@ covers:
 `docs/` is the part of the repo that tells a person or agent how the system works today. It is not a changelog. A change
 rewrites the docs it invalidates in the same commit as the code.
 
+## Principles
+
+A doc earns its place by telling a reader or an agent what the code cannot. Five principles keep that true, and each
+has two halves: the cheap check that catches the common failure, and the judgment only a writer can make.
+
+| Principle | Code checks | You judge |
+|---|---|---|
+| Explain what code cannot | `budget-lines`, `budget-spans` | Is this a concept, or a retelling of the code? |
+| Generate what can be | `hand-table`, a stale generated region | Which other facts are mechanical? |
+| Little code, tested code | `budget-fences`, the fence checks | Does this example earn its place? |
+| Stay true | `names-path`, vocabulary names, generated drift, the final reviewer | Does the prose match the code? |
+| Easy to find | `summary`, the ADR map, `good-vibes docs get` | Do the title and summary say what a reader seeks? |
+
+The sections below say how each check works. A doc that trips one has two fixes: make it true, or give it a
+[`budget` override](../reference/doc-front-matter.md#budget-overrides) with a reason when the doc genuinely needs the
+room. The override lifts a number, never the judgment.
+
 ## Structure
 
 The default split follows [Diátaxis](https://diataxis.fr):

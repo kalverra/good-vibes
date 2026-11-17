@@ -499,7 +499,7 @@ Effort: easy (one rule over a new table parser, reusing the vocab pattern order)
 
 Effort: easy (writes prose and diagrams, sets numbers the design fixes, and moves examples between known docs)
 
-- [ ] Write the five principles, each split into what code checks and what the writer judges, in a `## Principles`
+- [x] Write the five principles, each split into what code checks and what the writer judges, in a `## Principles`
       section of `docs/concepts/living-docs.md` and in the `docs` skill (both copies and the golden file), with the
       skill's concept-diagram rule reworded to name the `diagram` finding
 - [ ] Move `docs/concepts/change-lifecycle.md`'s YAML and Markdown examples, with the field and grammar detail they
