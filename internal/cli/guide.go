@@ -19,15 +19,16 @@ import (
 
 func (c *command) guideCmd() *cobra.Command {
 	return &cobra.Command{
-		Use:   "guide [step]",
-		Short: "Print the flow, or the rules for one step",
-		Long: "Prints the change flow, or the embedded skill for one step. No project setup\n" +
-			"is required. A step may be bare or carry the gv- prefix. When the repo has\n" +
-			"its own .agents/skills/gv-<step>/SKILL.md, the guide names it and prints the\n" +
+		Use:   "guide [skill]",
+		Short: "Print the flow, or the rules for one skill",
+		Long: "Prints the change flow, or the embedded skill for one skill. No project setup\n" +
+			"is required. A skill may be bare or carry the gv- prefix. When the repo has\n" +
+			"its own .agents/skills/gv-<skill>/SKILL.md, the guide names it and prints the\n" +
 			"embedded rules below it.",
 		Example: `good-vibes guide
 good-vibes guide propose
-good-vibes guide gv-propose`,
+good-vibes guide gv-propose
+good-vibes guide configure`,
 		Args: cobra.MaximumNArgs(1),
 		RunE: func(_ *cobra.Command, args []string) error {
 			step := ""
@@ -39,7 +40,7 @@ good-vibes guide gv-propose`,
 	}
 }
 
-// runGuide prints the flow overview or one step's embedded skill. Outside a
+// runGuide prints the flow overview or one skill's embedded skill. Outside a
 // git repo it skips the repo override and bare notes, so it still works.
 func (c *command) runGuide(step string) error {
 	step = trimSkillPrefix(step)
@@ -94,7 +95,7 @@ func hasRepoSkill(dir, step string) bool {
 	return err == nil
 }
 
-// guideBody renders the overview or one step's skill without front matter.
+// guideBody renders the overview or one skill's rules without front matter.
 func guideBody(step string) ([]byte, error) {
 	if step == "" {
 		return templates.Render(templates.TemplateAgents, templates.Data{Guide: true})

@@ -474,8 +474,9 @@ paths = ["**/*.go", "go.mod"]
 ```
 
 `final.verify` has the same shape as `implement.verify`, including `checks`, `max_fails`, `parallel`, and `env`; a check
-marked `fix = true` runs first there too. Its `max_fails = 0` inherits `implement.verify.max_fails`. A check with
-`paths` runs when a file changed since the run base matches it; an empty table with no checks and no final reviewers
+marked `fix = true` runs first there too. `gv-configure` uses the same rules to choose these checks, and a command too
+slow or too broad for every worker turn belongs here. Its `max_fails = 0` inherits `implement.verify.max_fails`. A check
+with `paths` runs when a file changed since the run base matches it; an empty table with no checks and no final reviewers
 turns the gate off. The final gate keeps no store, so every check executes fresh and a fixing check's pass is not reused
 from an earlier task. That store is not the only cache in front of a check: `go test` has its own, and the example above
 closes it with `GOFLAGS = "-count=1"`; see [the gate use of `env`](#verify-gate).

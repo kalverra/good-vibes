@@ -42,8 +42,8 @@ good-vibes guide close
 good-vibes guide configure
 ```
 
-Each one prints its embedded skill without the front matter. `guide` takes the bare step or the name a harness shows,
-so `good-vibes guide propose` and `good-vibes guide gv-propose` print the same text. An unknown step fails and lists the
+Each one prints its embedded skill without the front matter. `guide` takes the bare name or the name a harness shows,
+so `good-vibes guide propose` and `good-vibes guide gv-propose` print the same text. An unknown name fails and lists the
 valid names unprefixed. `configure` is the setup skill, not a lifecycle step: it helps an agent write project checks.
 `guide` reads no config and works outside a repo; outside one it also skips the repo notes below.
 
@@ -81,12 +81,12 @@ accepts `~` and relative paths. Each folder comes from the harness's own docs:
 OpenCode also reads `~/.claude/skills` and `~/.agents/skills` for compatibility. The table uses its own global folder so
 one install does not write the same stub twice.
 
-Each stub is a `gv-<step>/SKILL.md` file. Its front matter carries the same `gv-<step>` name and description as the
-embedded skill, so the trigger text stays in one place. Its body carries a managed marker and one instruction: run
-`good-vibes guide gv-<step>` and follow the output. If the repo has `.agents/skills/gv-<step>/SKILL.md`, the stub says
-to read that instead.
+Each stub is a `gv-<skill>/SKILL.md` file for an embedded skill: the five lifecycle steps plus `gv-configure` for
+project setup. Its front matter carries the same name and description as the embedded skill, so the trigger text stays
+in one place. Its body carries a managed marker and one instruction: run `good-vibes guide gv-<skill>` and follow the
+output. If the repo has `.agents/skills/gv-<skill>/SKILL.md`, the stub says to read that instead.
 
-A stub and a repo skill share one name on purpose: the step is `gv-propose` in both places, so an agent asks for one
+A stub and a repo skill share one name on purpose: the skill is `gv-propose` in both places, so an agent asks for one
 thing. A harness that finds both should prefer the project copy, as Claude Code does, and both point at the same rules,
 so either one works.
 
@@ -109,8 +109,8 @@ Install reports one line per file:
 
 ## Repo skills win
 
-A repo that ran `init` or wrote its own skills keeps control. When `.agents/skills/gv-<step>/SKILL.md` exists,
-`guide <step>` names that file on the first line and says it takes precedence, then prints the embedded text below for
+A repo that ran `init` or wrote its own skills keeps control. When `.agents/skills/gv-<skill>/SKILL.md` exists,
+`guide <skill>` names that file on the first line and says it takes precedence, then prints the embedded text below for
 reference. The stub says the same. A repo skill also silences that step's `Next:` hint, so `init`'d repos see the output
 they saw before.
 

@@ -9,6 +9,7 @@
 - [Use good-vibes in repos without init](agent-access.md): Make the binary the source of the instructions, and offer two ways to reach them.
 - [Fix Antigravity reviewer permission blocks and Herdr blocked sends](agy-reviewer-permissions.md): Map `edit` permissions in the Antigravity harness adapter to `--mode accept-edits`, matching Claude Code's `acceptEdits` behavior while keeping `read-only` on `--mode plan` and `yolo` on `--dangerously-skip-permissions`.
 - [Show Artificial Analysis data in the model picker](artificial-analysis.md): Add Artificial Analysis as an optional quality data source.
+- [Draft close-outs during the run and close changes together](batch-close.md): Add one agent turn after the final gate approves.
 - [Let a change depend on other changes](change-dependencies.md): Add an optional `depends_on` list of change slugs to proposal front matter.
 - [Review once per change by default](change-review-cadence.md): Add a third value to `review_cadence`, `change`, and make it the default.
 - [Show the CI check in the hooks guide](ci-check-snippet.md): Add a short GitHub Actions example to the git hooks guide.
@@ -78,6 +79,7 @@
 - [Watch a run in the terminal](run-watch.md): Add `good-vibes watch [slug]`: a read-only terminal dashboard for one run.
 - [Simplify implement agent selection](simplify-implement-agent-selection.md): Make the run-wide worker and reviewer lineup the primary workflow.
 - [Site starters and a Pages workflow](site-starters.md): Add `--site mkdocs|starlight` to `good-vibes init`.
+- [Prefix every good-vibes skill with gv-](skill-prefix.md): Rename each embedded skill to `gv-<step>`.
 - [Keep run temp files out of the module root](temp-outside-tree.md): Move the run temp folder out of the module root and keep everything else about the profile.
 - [Check the code samples in docs, and pull longer ones from tests](tested-examples.md): Two mechanisms, both in config so good-vibes stays language-agnostic.
 - [Hybrid DAG and Live Inspector TUI Views](tui-hybrid-views.md): Adopt a two-mode hybrid TUI layout that balances pipeline visualization with deep agent inspection.
