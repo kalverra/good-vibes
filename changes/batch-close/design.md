@@ -326,3 +326,7 @@ Effort: easy (edits skill and template text, replaces one print with a three-cas
 - [x] Update the `close` skill to hold `change.CloseoutGuide` verbatim and to say what to do with a drafted close-out:
       review it, fix it, delete `draft: true` once a person agrees. Update the `AGENTS.md` block's close step in
       `internal/templates/files/agents.md`, refresh the goldens, and run `good-vibes docs lint`
+
+## Reviews
+
+- [x] Final review: claude@claude-sonnet-5-5

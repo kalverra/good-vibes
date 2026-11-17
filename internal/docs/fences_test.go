@@ -108,11 +108,13 @@ func TestCheckFencesMissingBinaryIsOneFinding(t *testing.T) {
 func TestCheckFencesTimeoutFailsOneSample(t *testing.T) {
 	t.Parallel()
 	cfg := testConfig()
+	// The passing sample gets a timeout no loaded machine can exceed while
+	// starting a process, so only the hanging sample reports. Giving both
+	// samples the short timeout made the test race its own process startup
+	// under `go test -race ./...`.
 	cfg.Fences = map[string]config.FenceCheck{
-		"sh": {
-			Check:   []string{"sh", "-c", `if grep -q slow; then exec sleep 5; fi; cat >/dev/null`},
-			Timeout: "500ms",
-		},
+		"fast": {Check: []string{"sh", "-c", "cat >/dev/null"}, Timeout: "30s"},
+		"slow": {Check: []string{"sh", "-c", "exec sleep 30"}, Timeout: "500ms"},
 	}
 	doc := `---
 id: demo
@@ -123,9 +125,9 @@ summary: A doc.
 
 # Demo
 
-` + "```sh\nfast\n```" + `
+` + "```fast\nfast\n```" + `
 
-` + "```sh\nslow\n```" + `
+` + "```slow\nslow\n```" + `
 `
 	root := newProject(t, map[string]string{"docs/concepts/demo.md": doc})
 
