@@ -35,6 +35,7 @@
 - [Make the final gate pickable, and make review plans readable](decisions/final-gate-picker.md): **The final gate is one more lineup boundary.** When the gate begins and a role picker is set, the run asks for the gate's lineup through the same picker the phases use, prefilled with the saved final lineup.
 - [Add a final gate to orchestrated runs](decisions/final-gate.md): Add a final stage to the orchestrated loop that runs after the last phase's handoff and before the run is marked done.
 - [Let a check fix what it reports](decisions/fixing-checks.md): A check gains one flag that says it may rewrite files.
+- [Check generated doc regions against their generators](decisions/generated-docs.md): Borrow the pattern of Cog and markdown-magic: a pair of comment markers names a region, config maps the region's name to a command, and good-vibes replaces the region with the command's output.
 - [Make handoff transcripts unmistakable](decisions/handoff-artifact-names.md): Rename the handoff-worker transcript to worker-handoff-p<n>.log so handoff notes and debugging transcripts have distinct names.
 - [Include the phase handoff in the commit](decisions/handoff-checkpoint.md): Re-snapshot the phase's last checkpoint after the handoff and reviewer notes are written, so the checkpoint tree contains them.
 - [Harness adapters for batch runs](decisions/harness-adapters.md): Extend `harness.Request` instead of adding a second interface.

@@ -187,3 +187,124 @@ func changedUnder(changed map[string]bool, entry string) bool {
 	}
 	return false
 }
+
+// CoverageReport is the coverage of tracked code directories by doc covers
+// entries. Total counts the directories the report considered after its skips;
+// Uncovered lists the ones no doc reaches, sorted.
+type CoverageReport struct {
+	Uncovered []string
+	Total     int
+}
+
+// Coverage lists code directories no doc's covers entries reach. A code
+// directory is one that holds at least one tracked file directly. The docs
+// root, the change folder, hidden folders, and docs.coverage.ignore globs are
+// skipped. An entry covers its own directory and everything under it; a file
+// entry covers the directory that holds it. The report is advice: a gap never
+// fails a command.
+func (s Scan) Coverage(tracked []string, cfg config.Config) CoverageReport {
+	docsRoot := coveragePath(cfg.Docs.Root, "docs")
+	changeDir := coveragePath(cfg.Change.Dir, "changes")
+	ignores := cfg.Docs.Coverage.Ignores()
+
+	dirs := make(map[string]bool)
+	for _, file := range tracked {
+		clean := path.Clean(strings.TrimSpace(file))
+		if clean == "" || clean == "." {
+			continue
+		}
+		dir := path.Dir(clean)
+		if dir == "." {
+			continue
+		}
+		dirs[dir] = true
+	}
+
+	entries := s.coverageEntries()
+	report := CoverageReport{}
+	for dir := range dirs {
+		if coverageSkipped(dir, docsRoot, changeDir, ignores) {
+			continue
+		}
+		report.Total++
+		if !dirCovered(dir, entries) {
+			report.Uncovered = append(report.Uncovered, dir)
+		}
+	}
+	sort.Strings(report.Uncovered)
+	return report
+}
+
+// coveragePath cleans a configured folder and falls back when it is empty.
+func coveragePath(value, fallback string) string {
+	value = strings.TrimSpace(value)
+	if value == "" {
+		return fallback
+	}
+	return path.Clean(value)
+}
+
+// coverageSkipped reports whether the report ignores a directory.
+func coverageSkipped(dir, docsRoot, changeDir string, ignores []string) bool {
+	if dir == "." {
+		return true
+	}
+	for segment := range strings.SplitSeq(dir, "/") {
+		if strings.HasPrefix(segment, ".") {
+			return true
+		}
+	}
+	if pathUnder(dir, docsRoot) || pathUnder(dir, changeDir) {
+		return true
+	}
+	return excludedPath(dir, ignores)
+}
+
+// coverageEntry is one covers entry that exists, and whether it names a
+// directory. A missing entry covers nothing until lint has it fixed.
+type coverageEntry struct {
+	path string
+	dir  bool
+}
+
+// coverageEntries collects the covers entries from every doc that can cover
+// code. Decision docs are history and stay off the report.
+func (s Scan) coverageEntries() []coverageEntry {
+	seen := make(map[string]bool)
+	var entries []coverageEntry
+	for _, doc := range s.Docs {
+		if doc.Meta.Type == "decision" {
+			continue
+		}
+		for _, raw := range doc.Meta.Covers {
+			clean := path.Clean(strings.TrimSpace(raw))
+			if clean == "" || clean == "." || seen[clean] {
+				continue
+			}
+			seen[clean] = true
+			info, err := os.Stat(filepath.Join(s.ProjectDir, filepath.FromSlash(clean)))
+			if err != nil {
+				continue
+			}
+			entries = append(entries, coverageEntry{path: clean, dir: info.IsDir()})
+		}
+	}
+	return entries
+}
+
+// dirCovered reports whether an entry reaches dir. A directory entry covers
+// itself and every path under it; a file entry covers its own directory.
+func dirCovered(dir string, entries []coverageEntry) bool {
+	for _, entry := range entries {
+		if entry.dir {
+			if pathUnder(dir, entry.path) {
+				return true
+			}
+			continue
+		}
+		if path.Dir(entry.path) == dir {
+			return true
+		}
+	}
+	return false
+}

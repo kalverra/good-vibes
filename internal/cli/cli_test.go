@@ -1305,6 +1305,58 @@ func TestDocsImpactOutsideRepo(t *testing.T) {
 	assert.Contains(t, err.Error(), "not a git repository")
 }
 
+func TestDocsCoverage(t *testing.T) {
+	t.Parallel()
+	h := newHarness(t)
+	h.git("init", "-q")
+	require.NoError(t, fsx.WriteFile(h.path("internal/docs/lint.go"), []byte("package docs\n")))
+	require.NoError(t, fsx.WriteFile(h.path("internal/config/config.go"), []byte("package config\n")))
+	require.NoError(t, fsx.WriteFile(h.path("internal/feed/feed.go"), []byte("package feed\n")))
+	require.NoError(t, fsx.WriteFile(h.path("internal/pricing/pricing.go"), []byte("package pricing\n")))
+	require.NoError(t, fsx.WriteFile(h.path("docs/concepts/living-docs.md"), []byte(`---
+id: living-docs
+title: Living docs
+type: concept
+summary: The docs.
+covers: [internal/docs, internal/config/config.go]
+---
+# Living docs
+`)))
+	h.git("add", "-A")
+	h.git("commit", "-q", "-m", "first")
+
+	out := h.mustRun("docs", "coverage")
+	assert.Contains(t, out, "internal/feed\ninternal/pricing\n")
+	assert.Contains(t, out, "2 of 4 code directories have no doc")
+
+	require.NoError(t, fsx.WriteFile(h.path("internal/feed/testdata/case.txt"), []byte("fixture\n")))
+	require.NoError(t, fsx.WriteFile(h.path("docs/concepts/feed.md"), []byte(`---
+id: feed
+title: Feed
+type: concept
+summary: The feed.
+covers: [internal/feed]
+---
+# Feed
+`)))
+	h.git("add", "-A")
+	h.git("commit", "-q", "-m", "map feed")
+
+	out = h.mustRun("docs", "coverage")
+	assert.Contains(t, out, "internal/pricing\n")
+	assert.Contains(t, out, "1 of 4 code directories has no doc")
+	assert.NotContains(t, out, "testdata", "the default ignore covers test fixtures")
+}
+
+func TestDocsCoverageOutsideRepo(t *testing.T) {
+	t.Parallel()
+	h := newHarness(t)
+
+	err := h.run("docs", "coverage")
+	require.Error(t, err)
+	assert.Contains(t, err.Error(), "not a git repository")
+}
+
 func TestDocsLint(t *testing.T) {
 	t.Parallel()
 	h := newHarness(t)

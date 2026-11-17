@@ -1628,6 +1628,40 @@ func TestPathIgnoresUsesExplicitList(t *testing.T) {
 	assert.Equal(t, []string{"tmp/**"}, names.PathIgnores("changes"))
 }
 
+func TestLoadDocsCoverageDefaults(t *testing.T) {
+	t.Parallel()
+	dir := t.TempDir()
+
+	got := load(t, config.Options{Dir: dir, UserConfigPath: filepath.Join(dir, "absent.toml")})
+
+	assert.Equal(t,
+		[]string{"**/testdata", "**/testdata/**", "vendor/**", "node_modules/**"},
+		got.Config.Docs.Coverage.Ignores())
+}
+
+func TestCoverageIgnoresUsesDefaults(t *testing.T) {
+	t.Parallel()
+	assert.Equal(t,
+		[]string{"**/testdata", "**/testdata/**", "vendor/**", "node_modules/**"},
+		config.CoverageConfig{}.Ignores())
+}
+
+func TestCoverageIgnoresUsesExplicitList(t *testing.T) {
+	t.Parallel()
+	coverage := config.CoverageConfig{Ignore: []string{"tmp/**"}}
+	assert.Equal(t, []string{"tmp/**"}, coverage.Ignores())
+}
+
+func TestLoadRejectsBadCoverageGlobs(t *testing.T) {
+	t.Parallel()
+	dir := t.TempDir()
+	write(t, filepath.Join(dir, config.ProjectFile), "[docs.coverage]\nignore = [\"a/[\"]\n")
+
+	_, err := config.Load(config.Options{Dir: dir, UserConfigPath: filepath.Join(dir, "absent.toml")})
+	require.Error(t, err)
+	assert.Contains(t, err.Error(), "docs.coverage.ignore")
+}
+
 func TestLoadRejectsBadNameGlobs(t *testing.T) {
 	t.Parallel()
 	tests := []struct {

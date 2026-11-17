@@ -205,6 +205,32 @@ func TestChangedFrom(t *testing.T) {
 	assert.Equal(t, before, after, "a diff query leaves the index untouched")
 }
 
+func TestTrackedFiles(t *testing.T) {
+	t.Parallel()
+	dir := newRepo(t)
+	write(t, filepath.Join(dir, "b.txt"), "b\n")
+	write(t, filepath.Join(dir, "a", "a.txt"), "a\n")
+	commitAll(t, dir, "2026-10-01T12:00:00Z", "first")
+	write(t, filepath.Join(dir, "untracked.txt"), "u\n")
+
+	files, err := gitx.New(dir).TrackedFiles()
+	require.NoError(t, err)
+	assert.Equal(t, []string{"a/a.txt", "b.txt"}, files, "sorted, and untracked files stay out")
+}
+
+func TestTrackedFilesSkipsOutsideProject(t *testing.T) {
+	t.Parallel()
+	root := newRepo(t)
+	project := filepath.Join(root, "proj")
+	write(t, filepath.Join(root, "outside.txt"), "one\n")
+	write(t, filepath.Join(project, "inside.txt"), "one\n")
+	commitAll(t, root, "2026-10-01T12:00:00Z", "first")
+
+	files, err := gitx.New(project).TrackedFiles()
+	require.NoError(t, err)
+	assert.Equal(t, []string{"inside.txt"}, files)
+}
+
 func TestChangedFromSkipsOutsideProject(t *testing.T) {
 	t.Parallel()
 	root := newRepo(t)

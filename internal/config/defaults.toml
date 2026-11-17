@@ -260,6 +260,12 @@ path_ignore = []
 # run = ["go", "run", "./tools/docgen", "commands"]
 # timeout = "60s"
 
+# Coverage report settings. `good-vibes docs coverage` lists code folders no
+# doc's covers entries reach.
+[docs.coverage]
+# Directory globs the coverage report skips. Listed globs replace the default.
+ignore = ["**/testdata", "**/testdata/**", "vendor/**", "node_modules/**"]
+
 # Single high-level docs outside the docs tree. Each table is also a doc type:
 # lint reads its front matter's type, and `llms.txt` lists it first. Path is
 # relative to the project root; an empty path turns the doc off. Lint requires

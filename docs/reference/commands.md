@@ -540,6 +540,7 @@ stop the landing and are named.
 <!-- good-vibes:generated commands-docs -->
 | Command | What it does |
 |---|---|
+| `good-vibes docs coverage` | List code directories no doc covers |
 | `good-vibes docs generate [name...] [--check]` | Run doc generators and rewrite marked regions |
 | `good-vibes docs get <id>[#heading]` | Print one doc or one section |
 | `good-vibes docs impact [--base <name>]` | List docs whose coverage the diff touched |
@@ -567,6 +568,11 @@ it because a generator may compile code. See [generated doc regions](config.md#g
 changed, so a stale name fails even in a doc this change did not touch. The full `check` runs the same rule and reports
 `names-<name>` findings; `check --fast` skips it because a list command may compile code. See
 [doc name checks](config.md#doc-name-checks).
+
+`docs coverage` lists every tracked code directory that no doc's `covers` entries reach. A code directory holds at
+least one tracked file directly. The docs root, the change folder, hidden folders, and the `docs.coverage.ignore` globs
+are skipped. It always exits `0`: a gap is advice, not a failing check. See
+[the coverage report](config.md#coverage-report).
 
 ## Git hooks
 

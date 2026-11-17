@@ -65,6 +65,7 @@ already uses the XDG path, and Windows uses `%AppData%\good-vibes\config.toml`.
 | `docs.high_level.<name>.guard` | per doc | `file`, `entries`, or `off`; see [high-level docs](#high-level-docs) |
 | `docs.generated.<name>.run` | `[]` | Argv, run from the project root, whose stdout replaces the marked region body |
 | `docs.generated.<name>.timeout` | `60s` | Limit for one generator run |
+| `docs.coverage.ignore` | `["**/testdata", "**/testdata/**", "vendor/**", "node_modules/**"]` | Directory globs the coverage report skips. Listed globs replace the default. |
 | `tickets.<system>.fetch` | `[]` | Argv command that prints one ticket; `{key}` is replaced with the ticket key |
 | `tickets.<system>.url` | `""` | Optional ticket page template shown by `status`; must be http or https and contain `{key}` |
 | `tickets.<system>.timeout` | `20s` | Limit for one fetch |
@@ -660,6 +661,23 @@ Findings use the `names-<name>` rule and the doc's changed or existing lint leve
 is one error for that vocabulary, not one finding per span. `docs.names.exclude` skips whole docs for both name rules.
 `good-vibes docs names` runs the vocabulary rule on demand and treats every doc as changed, so a stale name fails even
 in a doc this change did not touch.
+
+## Coverage report
+
+`good-vibes docs coverage` prints every tracked code directory that no doc's `covers` entries reach. A code directory
+holds at least one tracked file directly, so a folder that only holds other folders does not count. The docs root, the
+change folder, hidden folders, and the globs in `docs.coverage.ignore` are skipped:
+
+```toml
+[docs.coverage]
+# Directory globs the coverage report skips. Listed globs replace the default.
+ignore = ["**/testdata", "**/testdata/**", "vendor/**", "node_modules/**"]
+```
+
+An explicit list replaces the default, so repeat a default glob to keep it. An entry covers its own directory and
+everything under it; a file entry covers the directory that holds it. Every count is advice: the report exits `0`
+whatever it finds, so an unmapped package never fails a build. Use `good-vibes docs impact` for the mapped docs a diff
+touched.
 
 ## Generated doc regions
 

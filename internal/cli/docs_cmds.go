@@ -26,6 +26,7 @@ func (c *command) docsCmd() *cobra.Command {
 good-vibes docs get config#keys
 good-vibes docs lint --all
 good-vibes docs names
+good-vibes docs coverage
 good-vibes docs generate --check`,
 	}
 	cmd.AddCommand(
@@ -36,6 +37,7 @@ good-vibes docs generate --check`,
 		c.docsIndexCmd(),
 		c.docsGenerateCmd(),
 		c.docsNamesCmd(),
+		c.docsCoverageCmd(),
 		c.docsTemplateCmd(),
 	)
 	return cmd
@@ -205,6 +207,54 @@ func impactDetail(doc docs.ImpactDoc) string {
 		parts = append(parts, entry+": "+strings.Join(hits, ", "))
 	}
 	return strings.Join(parts, "; ")
+}
+
+func (c *command) docsCoverageCmd() *cobra.Command {
+	return &cobra.Command{
+		Use:   "coverage",
+		Short: "List code directories no doc covers",
+		Long: "Lists every tracked code directory no doc's covers entries reach. The docs\n" +
+			"root, the change folder, hidden folders, and docs.coverage.ignore globs are\n" +
+			"skipped. A gap is advice, not a failure.",
+		Example: `good-vibes docs coverage`,
+		Args:    cobra.NoArgs,
+		RunE: func(_ *cobra.Command, _ []string) error {
+			tree, loaded, dir, err := c.docsTree()
+			if err != nil {
+				return err
+			}
+			scan, err := tree.Scan()
+			if err != nil {
+				return err
+			}
+			repo := gitx.New(dir)
+			if !repo.IsRepo() {
+				return fmt.Errorf("not a git repository: %s", dir)
+			}
+			tracked, err := repo.TrackedFiles()
+			if err != nil {
+				return err
+			}
+			report := scan.Coverage(tracked, loaded.Config)
+			for _, uncovered := range report.Uncovered {
+				writef(c.app.Stdout, "%s\n", uncovered)
+			}
+			switch {
+			case report.Total == 0:
+				writef(c.app.Stdout, "no code directories to check\n")
+			case len(report.Uncovered) == 0:
+				writef(c.app.Stdout, "all %d code directories have a doc\n", report.Total)
+			default:
+				verb := "have"
+				if len(report.Uncovered) == 1 {
+					verb = "has"
+				}
+				writef(c.app.Stdout, "%d of %d code directories %s no doc\n",
+					len(report.Uncovered), report.Total, verb)
+			}
+			return nil
+		},
+	}
 }
 
 func (c *command) docsLintCmd() *cobra.Command {

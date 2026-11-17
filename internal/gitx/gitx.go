@@ -164,6 +164,37 @@ func (r *Repo) ChangedFrom(base string) ([]string, error) {
 	return paths, nil
 }
 
+// TrackedFiles returns sorted project-relative slash paths that git tracks. It
+// reads the index only, so a person's checkout is unchanged by the query.
+func (r *Repo) TrackedFiles() ([]string, error) {
+	if !r.IsRepo() {
+		return nil, fmt.Errorf("not a git repository: %s", r.Dir)
+	}
+	prefix, err := r.projectPrefix()
+	if err != nil {
+		return nil, err
+	}
+	out, err := r.runEnv([]string{"GIT_OPTIONAL_LOCKS=0"}, "ls-files", "--full-name")
+	if err != nil {
+		return nil, err
+	}
+	files := make(map[string]bool)
+	for line := range strings.SplitSeq(string(out), "\n") {
+		if line == "" {
+			continue
+		}
+		if rel, ok := trimPrefix(prefix, line); ok {
+			files[rel] = true
+		}
+	}
+	paths := make([]string, 0, len(files))
+	for rel := range files {
+		paths = append(paths, rel)
+	}
+	sort.Strings(paths)
+	return paths, nil
+}
+
 // ShowHead returns a project-relative file's contents at HEAD. A path that is
 // new at HEAD returns nil, so the caller can treat the whole file as an
 // addition.

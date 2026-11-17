@@ -344,3 +344,116 @@ summary: The docs.
 
 	assert.Empty(t, coversFindings(scan(t, root).Lint(testConfig(), docs.LintOptions{})))
 }
+
+// coverageFixture is a project whose docs cover one directory and one file.
+// Feed and pricing are unmapped, and every skip kind has a directory.
+func coverageFixture(t *testing.T) docs.Scan {
+	t.Helper()
+	root := newProject(t, map[string]string{
+		"internal/docs/lint.go":          "package docs\n",
+		"internal/config/config.go":      "package config\n",
+		"internal/feed/feed.go":          "package feed\n",
+		"internal/pricing/pricing.go":    "package pricing\n",
+		"internal/feed/testdata/case.go": "package testdata\n",
+		"vendor/lib/lib.go":              "package lib\n",
+		"node_modules/pkg/index.js":      "module.exports = {}\n",
+		"changes/demo/design.md":         "# Design\n",
+		".good-vibes/runs/x/state.json":  "{}\n",
+		"docs/concepts/living-docs.md": `---
+id: living-docs
+title: Living docs
+type: concept
+summary: The docs.
+covers: [internal/docs, internal/config/config.go]
+---
+# Living docs
+`,
+	})
+	return scan(t, root)
+}
+
+func TestCoverage(t *testing.T) {
+	t.Parallel()
+	scan := coverageFixture(t)
+
+	report := scan.Coverage([]string{
+		"internal/docs/lint.go",
+		"internal/config/config.go",
+		"internal/feed/feed.go",
+		"internal/pricing/pricing.go",
+		"internal/feed/testdata/case.go",
+		"vendor/lib/lib.go",
+		"node_modules/pkg/index.js",
+		"changes/demo/design.md",
+		".good-vibes/runs/x/state.json",
+		"docs/concepts/living-docs.md",
+	}, config.Config{Docs: testConfig(), Change: config.ChangeConfig{Dir: "changes"}})
+
+	assert.Equal(t, []string{"internal/feed", "internal/pricing"}, report.Uncovered)
+	assert.Equal(t, 4, report.Total, "only docs, config, feed, and pricing are code dirs")
+}
+
+func TestCoverageIgnore(t *testing.T) {
+	t.Parallel()
+	scan := coverageFixture(t)
+	cfg := config.Config{Docs: testConfig(), Change: config.ChangeConfig{Dir: "changes"}}
+	cfg.Docs.Coverage.Ignore = []string{"internal/pricing/**", "internal/pricing"}
+
+	report := scan.Coverage([]string{
+		"internal/docs/lint.go",
+		"internal/config/config.go",
+		"internal/feed/feed.go",
+		"internal/pricing/pricing.go",
+	}, cfg)
+
+	assert.Equal(t, []string{"internal/feed"}, report.Uncovered)
+	assert.Equal(t, 3, report.Total, "the ignored directory is not counted")
+}
+
+func TestCoverageAncestorEntry(t *testing.T) {
+	t.Parallel()
+	root := newProject(t, map[string]string{
+		"internal/feed/feed.go": "package feed\n",
+		"internal/pricing/p.go": "package pricing\n",
+		"docs/concepts/everything.md": `---
+id: everything
+title: Everything
+type: concept
+summary: All the code.
+covers: [internal]
+---
+# Everything
+`,
+	})
+
+	report := scan(t, root).Coverage(
+		[]string{"internal/feed/feed.go", "internal/pricing/p.go"},
+		config.Config{Docs: testConfig(), Change: config.ChangeConfig{Dir: "changes"}},
+	)
+	assert.Empty(t, report.Uncovered)
+	assert.Equal(t, 2, report.Total)
+}
+
+func TestCoverageSkipsDecisionCovers(t *testing.T) {
+	t.Parallel()
+	cfg := testConfig()
+	cfg.Types["decision"] = config.DocType{Dir: "decisions"}
+	root := newProject(t, map[string]string{
+		"internal/feed/feed.go": "package feed\n",
+		"docs/decisions/old.md": `---
+id: old
+title: Old
+type: decision
+summary: History.
+covers: [internal/feed]
+---
+# Old
+`,
+	})
+
+	report := scanWith(t, root, cfg).Coverage(
+		[]string{"internal/feed/feed.go"},
+		config.Config{Docs: cfg, Change: config.ChangeConfig{Dir: "changes"}},
+	)
+	assert.Equal(t, []string{"internal/feed"}, report.Uncovered, "an ADR never maps code")
+}

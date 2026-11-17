@@ -110,6 +110,17 @@ wrong.
 
 ADRs under `decisions/` are history. A change adds a new one; it never edits an old one to match current behavior.
 
+## Coverage
+
+`good-vibes docs coverage` finds the other half of the map: code directories no `covers` entry reaches. A code
+directory holds at least one tracked file directly. The docs root, the change folder, hidden folders, and
+`docs.coverage.ignore` globs are skipped. An entry covers its own directory and everything under it, and a file entry
+covers the directory that holds it.
+
+The report is advice, not a gate. A project maps the packages worth a doc first and leaves the rest for later; the
+command keeps the gaps visible without making every unmapped folder a failing check. See
+[the config reference](../reference/config.md#coverage-report).
+
 ## Lint levels
 
 Changed docs are checked harder than existing ones. The defaults are `docs.lint.changed = "error"` and

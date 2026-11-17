@@ -413,6 +413,33 @@ type DocsConfig struct {
 	Types     map[string]DocType      `toml:"types"`
 	HighLevel map[string]HighLevelDoc `toml:"high_level"`
 	Generated map[string]Generated    `toml:"generated"`
+	Coverage  CoverageConfig          `toml:"coverage"`
+}
+
+// CoverageConfig controls the coverage report. Ignore lists directory globs
+// the report skips, such as test fixtures and vendored code.
+type CoverageConfig struct {
+	// Ignore holds project-relative directory globs the report skips. An empty
+	// list uses DefaultCoverageIgnores.
+	Ignore []string `toml:"ignore"`
+}
+
+// DefaultCoverageIgnores are the directory globs the coverage report skips when
+// docs.coverage.ignore is not set.
+var DefaultCoverageIgnores = []string{
+	"**/testdata",
+	"**/testdata/**",
+	"vendor/**",
+	"node_modules/**",
+}
+
+// Ignores returns the globs the coverage report skips. An explicit list
+// replaces the default, so repeat a default glob to keep it.
+func (c CoverageConfig) Ignores() []string {
+	if len(c.Ignore) > 0 {
+		return c.Ignore
+	}
+	return DefaultCoverageIgnores
 }
 
 // NamesConfig controls the checks on names in doc code spans. Exclude skips
@@ -1300,6 +1327,9 @@ func (c Config) validateDocs() error {
 		return err
 	}
 	if err := validateGlobs("docs.names.path_ignore", c.Docs.Names.PathIgnore); err != nil {
+		return err
+	}
+	if err := validateGlobs("docs.coverage.ignore", c.Docs.Coverage.Ignore); err != nil {
 		return err
 	}
 	if err := c.validateVocabs(); err != nil {

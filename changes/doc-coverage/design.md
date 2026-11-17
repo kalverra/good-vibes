@@ -518,7 +518,7 @@ final reviewer's prompt, parser, run record, summary, and ADR while keeping cust
 
 Effort: easy (one read-only command over tracked files that follows the `docs` command pattern, plus one config table)
 
-- [ ] Add `docs.coverage.ignore` with its defaults and `good-vibes docs coverage`, which lists code directories no
+- [x] Add `docs.coverage.ignore` with its defaults and `good-vibes docs coverage`, which lists code directories no
       `covers` entry reaches; run `good-vibes docs generate` for `docs/reference/commands.md` and the config keys table,
       and describe the report in `docs/reference/config.md` and `docs/concepts/living-docs.md`
 
