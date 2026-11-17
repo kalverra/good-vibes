@@ -327,6 +327,49 @@ A missing path is a finding: ` + "`internal/nope.go`" + `.
 	assert.Contains(t, findings[0].Message, "line ")
 }
 
+func TestNameRulesUseFileLines(t *testing.T) {
+	t.Parallel()
+	cfg := testConfig()
+	cfg.Names.Vocab = map[string]config.Vocab{
+		"flags": {
+			Pattern: `^(--[a-z][a-z0-9-]*)`,
+			List:    []string{"printf", "%s\n", "--all"},
+		},
+	}
+	doc := `---
+id: file-lines
+title: File lines
+type: concept
+summary: Findings name the line an editor opens.
+---
+
+# File lines
+
+A missing path: ` + "`internal/nope.go`" + `.
+
+An unknown flag: ` + "`--nope`" + `.
+`
+	root := newProject(t, map[string]string{
+		"internal/keep.txt":           "x\n",
+		"docs/concepts/file-lines.md": doc,
+	})
+	changed := map[string]bool{"docs/concepts/file-lines.md": true}
+	scanned := scanWith(t, root, cfg)
+
+	require.Len(t, scanned.Docs, 1)
+	assert.Equal(t, 8, scanned.Docs[0].BodyLine, "the body starts after the front matter and its blank line")
+
+	paths := scanned.Lint(cfg, docs.LintOptions{Changed: changed})
+	require.Len(t, paths, 1)
+	assert.Equal(t, "names-path", paths[0].Rule)
+	assert.Contains(t, paths[0].Message, "line 10: path \"internal/nope.go\" does not exist")
+
+	vocab := scanned.LintVocab(t.Context(), cfg, docs.LintOptions{Changed: changed})
+	require.Len(t, vocab, 1)
+	assert.Equal(t, "names-flags", vocab[0].Rule)
+	assert.Contains(t, vocab[0].Message, "line 12: name \"--nope\" is not in the flags vocabulary")
+}
+
 func TestLintNamePathsIgnoreAndExclude(t *testing.T) {
 	t.Parallel()
 	ignored := `---

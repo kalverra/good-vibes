@@ -47,8 +47,18 @@ func lintNames(
 		if _, err := os.Stat(filepath.Join(projectDir, filepath.FromSlash(rel))); err == nil {
 			continue
 		}
-		add("names-path", fmt.Sprintf("line %d: path %q does not exist", span.Line, candidate))
+		add("names-path", fmt.Sprintf("line %d: path %q does not exist", fileLine(doc, span.Line), candidate))
 	}
+}
+
+// fileLine maps a 1-based line in the doc body to its line in the file, so a
+// finding names the line an editor opens. A Doc built without Load has no
+// offset and keeps the body's own numbers.
+func fileLine(doc *Doc, line int) int {
+	if doc.BodyLine == 0 {
+		return line
+	}
+	return doc.BodyLine + line - 1
 }
 
 // pathCandidate returns the path a span names, or an empty string when the
@@ -240,7 +250,7 @@ func lintDocVocab(doc *Doc, rules []vocabRule, severity Severity) []Finding {
 				Severity: severity,
 				Message: fmt.Sprintf(
 					"line %d: name %q is not in the %s vocabulary",
-					span.Line,
+					fileLine(doc, span.Line),
 					matchName(match),
 					rule.name,
 				),

@@ -123,6 +123,12 @@ func TestNameInVocab(t *testing.T) {
 	}
 }
 
+func TestFileLine(t *testing.T) {
+	t.Parallel()
+	assert.Equal(t, 3, fileLine(&Doc{}, 3), "a doc with no front matter offset keeps its body line")
+	assert.Equal(t, 10, fileLine(&Doc{BodyLine: 8}, 3), "body line 3 of a body starting at file line 8")
+}
+
 func TestListNames(t *testing.T) {
 	t.Parallel()
 	assert.Equal(t,

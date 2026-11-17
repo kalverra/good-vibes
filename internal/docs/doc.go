@@ -40,6 +40,11 @@ type Doc struct {
 	DocsRel string
 	Meta    FrontMatter
 	Body    string
+	// BodyLine is the 1-based file line where Body starts. Front matter and the
+	// blank line after it are not body, so a body line maps to the file line an
+	// editor opens. A Doc built without Load leaves it 0, and findings keep the
+	// body's own numbers.
+	BodyLine int
 	// Retired lists the retired front matter keys this file still carries.
 	Retired []string
 }
@@ -61,7 +66,16 @@ func Load(path string) (*Doc, error) {
 	if err := decoder.Decode(&meta); err != nil {
 		return nil, fmt.Errorf("%s: parse front matter: %w", path, err)
 	}
-	return &Doc{Path: path, Meta: meta, Body: string(body), Retired: retiredIn(header)}, nil
+	// Split drops the header and the blank separator line, so counting the
+	// newlines it dropped gives the file line of the first body line.
+	bodyLine := 1 + strings.Count(string(content[:len(content)-len(body)]), "\n")
+	return &Doc{
+		Path:     path,
+		Meta:     meta,
+		Body:     string(body),
+		BodyLine: bodyLine,
+		Retired:  retiredIn(header),
+	}, nil
 }
 
 // Section returns one section of the doc body, heading included.
