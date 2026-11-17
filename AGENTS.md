@@ -42,8 +42,9 @@ in `.agents/skills/`:
    and tasks in order. Keep order between changes in `depends_on`, not in phases or prose.
 4. **Implement** (`implement`, `docs`). Work through the TODO phases. Update `docs/` in the same change, then write the
    phase handoff in `changes/<slug>/handoffs/`.
-5. **Close** (`close`). Write `changes/<slug>/closeout.md`. After a person reviews it, `good-vibes done <slug>` folds it
-   into an ADR in `docs/decisions/` and deletes the change folder.
+5. **Close** (`close`). Write `changes/<slug>/closeout.md`, or read the draft a run left there. Fix anything wrong, and
+   once a person agrees, remove any `draft: true` marker. Then `good-vibes done <slug>` folds it into an ADR in
+   `docs/decisions/` and deletes the change folder.
 
 ### Rules
 

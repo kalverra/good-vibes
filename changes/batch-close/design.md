@@ -323,6 +323,6 @@ Effort: easy (edits skill and template text, replaces one print with a three-cas
 
 - [x] Replace `landSession.printDone` with `closeHint`, so the landing hint names a command or skill that exists for
       each close-out state
-- [ ] Update the `close` skill to hold `change.CloseoutGuide` verbatim and to say what to do with a drafted close-out:
+- [x] Update the `close` skill to hold `change.CloseoutGuide` verbatim and to say what to do with a drafted close-out:
       review it, fix it, delete `draft: true` once a person agrees. Update the `AGENTS.md` block's close step in
       `internal/templates/files/agents.md`, refresh the goldens, and run `good-vibes docs lint`
