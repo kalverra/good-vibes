@@ -347,6 +347,99 @@ func TestLintSummaryCapOff(t *testing.T) {
 	assert.Empty(t, findings)
 }
 
+func TestLintBudgets(t *testing.T) {
+	t.Parallel()
+	tests := []struct {
+		name    string
+		docType config.DocType
+		body    string
+		rule    string
+		message string
+	}{
+		{
+			name:    "lines over the cap",
+			docType: config.DocType{Dir: "concepts", MaxLines: 2},
+			body:    "# T\n\nOne.\n",
+			rule:    "budget-lines",
+			message: "3 lines, max 2 for concept docs",
+		},
+		{
+			name:    "lines at the cap",
+			docType: config.DocType{Dir: "concepts", MaxLines: 3},
+			body:    "# T\n\nOne.\n",
+		},
+		{
+			name:    "generated region body does not count",
+			docType: config.DocType{Dir: "concepts", MaxLines: 3},
+			body: "# T\n<!-- good-vibes:generated demo -->\n`a`\n`b`\n`c`\n" +
+				"<!-- good-vibes:end demo -->\n",
+		},
+		{
+			name:    "spans over the cap",
+			docType: config.DocType{Dir: "concepts", MaxSpansPer100Lines: 60},
+			body:    "# T\n\n" + strings.Repeat("`x` ", 61) + "\n",
+			rule:    "budget-spans",
+			message: "61 code spans per 100 lines, max 60 for concept docs",
+		},
+		{
+			name:    "spans at the cap",
+			docType: config.DocType{Dir: "concepts", MaxSpansPer100Lines: 60},
+			body:    "# T\n\n" + strings.Repeat("`x` ", 60) + "\n",
+		},
+		{
+			name:    "fence language not allowed",
+			docType: config.DocType{Dir: "concepts", AllowedFences: []string{"mermaid"}},
+			body:    "# T\n\n```toml\nx = 1\n```\n",
+			rule:    "budget-fences",
+			message: `line 10: fence language "toml" is not allowed in concept docs (allowed: mermaid)`,
+		},
+		{
+			name:    "bare fence counts as text",
+			docType: config.DocType{Dir: "concepts", AllowedFences: []string{"mermaid"}},
+			body:    "# T\n\n```\nx\n```\n",
+			rule:    "budget-fences",
+			message: `fence language "text" is not allowed`,
+		},
+		{
+			name:    "fence language ignores case",
+			docType: config.DocType{Dir: "concepts", AllowedFences: []string{"mermaid"}},
+			body:    "# T\n\n```Mermaid\ngraph TD\n```\n",
+		},
+		{
+			name:    "generated fence is skipped",
+			docType: config.DocType{Dir: "concepts", AllowedFences: []string{"mermaid"}},
+			body: "# T\n<!-- good-vibes:generated demo -->\n```go\nfunc main() {}\n```\n" +
+				"<!-- good-vibes:end demo -->\n",
+		},
+		{
+			name:    "no budgets",
+			docType: config.DocType{Dir: "concepts"},
+			body:    "# T\n\n```toml\nx = 1\n```\n" + strings.Repeat("`x` ", 100),
+		},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+			root := newProject(t, map[string]string{
+				"docs/concepts/flow.md": "---\nid: flow\ntitle: The flow\ntype: concept\nsummary: A flow.\n---\n\n" +
+					tt.body,
+			})
+			cfg := testConfig()
+			cfg.Types["concept"] = tt.docType
+			findings := scanWith(t, root, cfg).Lint(cfg, docs.LintOptions{
+				Changed: map[string]bool{"docs/concepts/flow.md": true},
+			})
+			if tt.rule == "" {
+				assert.Empty(t, findings)
+				return
+			}
+			require.Len(t, findings, 1)
+			assert.Equal(t, tt.rule, findings[0].Rule)
+			assert.Contains(t, findings[0].Message, tt.message)
+		})
+	}
+}
+
 // docsPath returns the single docs path in a fixture.
 func docsPath(files map[string]string) string {
 	for path := range files {

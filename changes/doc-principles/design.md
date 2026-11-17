@@ -171,9 +171,9 @@ What each limit measures:
   principle 2 working, so it costs nothing. Fence lines count: code is what the budget limits.
 - **Spans** come from `markdown.CodeSpans`, which already skips fences and generated regions. Density is
   `spans * 100 / max(lines, 100)`, so a short doc cannot trip the rule with five spans, and needs no special case.
-- **Fences** come from `tested-examples`' `markdown.Fences`, which already skips generated regions. The rule reads
-  `Fence.Line` and `Fence.Lang` and ignores the stray markers, which `tested-examples` reports itself. A bare fence
-  (`Lang == ""`) counts as `text`.
+- **Fences** come from `tested-examples`' `markdown.Fences`, which marks a fence inside a generated region with
+  `Generated`. The rule skips those and reads `Fence.Line` and `Fence.Lang`; it ignores the stray markers, which
+  `tested-examples` reports itself. A bare fence (`Lang == ""`) counts as `text`.
 
 One small helper goes in `internal/markdown`: `WrittenLines`, the body lines outside generated region bodies.
 
@@ -465,7 +465,7 @@ Effort: easy (one new lint rule, a line-based front matter edit that follows `Fi
 
 ### Phase 2: Type budgets
 
-- [ ] Add `max_lines`, `max_spans_per_100_lines`, and `allowed_fences` to `config.DocType` with validation and zero
+- [x] Add `max_lines`, `max_spans_per_100_lines`, and `allowed_fences` to `config.DocType` with validation and zero
       defaults, `markdown.WrittenLines`, and the `budget-lines`, `budget-spans`, and `budget-fences` rules reading
       `tested-examples`' `markdown.Fences`; update `docs/reference/config.md`, `docs/reference/doc-front-matter.md`, and
       the defaults key rows, and add **Doc budget** to `GLOSSARY.md`

@@ -97,11 +97,16 @@ accepted change that amends the doc. See [configuration](config.md#high-level-do
   (240 by default; `0` turns the cap off)
 - `type` is configured and the doc lives in that type's folder
 - every required section for the type exists
+- a doc stays within its type's line and code-span budgets (`budget-lines`, `budget-spans`)
+- every fence uses a language its type allows (`budget-fences`); a bare fence counts as `text`
 - ids are unique
 - every `related` id resolves
 - every `covers` entry is a plain project-relative path, listed once, and exists
 - a decision doc carries no `covers`: an ADR records history and never goes on the impact list
 - every `good-vibes:unchecked` marker gives a reason and sits above a fence
+
+The budget rules are off until a type sets `max_lines`, `max_spans_per_100_lines`, or `allowed_fences`; see
+[configuration](config.md#doc-types). High-level docs use their own `max_prose_lines` and `diagram_sections` instead.
 
 See [code fences](../concepts/living-docs.md#code-fences) for the marker and the fence checks it opts out of.
 

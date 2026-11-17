@@ -153,6 +153,45 @@ func ProseLines(body string) int {
 	return count
 }
 
+// WrittenLines counts the lines a person wrote in a body: every line counts,
+// blank ones and fence lines included, except the lines inside a
+// good-vibes:generated region body. The region's markers still count, because
+// they are hand-written. A marker inside a fence is a sample, not a region.
+func WrittenLines(body string) int {
+	lines := strings.Split(body, "\n")
+	if len(lines) > 0 && lines[len(lines)-1] == "" {
+		// A trailing newline ends the last line; it does not start another.
+		lines = lines[:len(lines)-1]
+	}
+	count := 0
+	inFence := false
+	inGenerated := false
+	for _, raw := range lines {
+		trimmed := strings.TrimSpace(raw)
+		switch {
+		case inGenerated:
+			if generatedEnd.MatchString(trimmed) {
+				inGenerated = false
+				count++
+			}
+		case inFence:
+			if isFence(trimmed) {
+				inFence = false
+			}
+			count++
+		case isFence(trimmed):
+			inFence = true
+			count++
+		case generatedStart.MatchString(trimmed):
+			inGenerated = true
+			count++
+		default:
+			count++
+		}
+	}
+	return count
+}
+
 // CodeSpans returns the inline code spans in a body, in document order. It
 // skips fenced code blocks, HTML comments, and good-vibes:generated regions.
 // A span may wrap onto the next line of a paragraph; it keeps its first line

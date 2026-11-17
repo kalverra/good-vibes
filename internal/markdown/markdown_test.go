@@ -155,3 +155,33 @@ func TestProseLines(t *testing.T) {
 	assert.Equal(t, 2, markdown.ProseLines(body))
 	assert.Equal(t, 0, markdown.ProseLines("```\ncode\n```"))
 }
+
+func TestWrittenLines(t *testing.T) {
+	t.Parallel()
+	tests := []struct {
+		name string
+		body string
+		want int
+	}{
+		{name: "empty", body: "", want: 0},
+		{name: "one line", body: "One.\n", want: 1},
+		{name: "blank lines count", body: "One.\n\nTwo.\n", want: 3},
+		{name: "fence lines count", body: "```mermaid\ngraph TD\n```\n", want: 3},
+		{
+			name: "generated body does not",
+			body: "One.\n<!-- good-vibes:generated demo -->\n`a`\n`b`\n<!-- good-vibes:end demo -->\nTwo.\n",
+			want: 4,
+		},
+		{
+			name: "a marker in a fence is a sample",
+			body: "One.\n```text\n<!-- good-vibes:generated demo -->\n```\nTwo.\n",
+			want: 5,
+		},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+			assert.Equal(t, tt.want, markdown.WrittenLines(tt.body))
+		})
+	}
+}

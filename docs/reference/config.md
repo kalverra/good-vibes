@@ -61,6 +61,9 @@ already uses the XDG path, and Windows uses `%AppData%\good-vibes\config.toml`.
 | `docs.types.<name>.dir` | per type | Folder that holds docs of one type |
 | `docs.types.<name>.required_sections` | `[]` | Level-two sections lint requires for the type |
 | `docs.types.<name>.template` | per type | Embedded starter file `docs template` prints |
+| `docs.types.<name>.max_lines` | `0` | Body lines a doc may hold, blank ones and fence lines included but generated region bodies excluded; `0` means no cap |
+| `docs.types.<name>.max_spans_per_100_lines` | `0` | Code spans per 100 written lines, counting a doc shorter than 100 lines as 100; `0` means no cap |
+| `docs.types.<name>.allowed_fences` | `[]` | Fence languages the type may use; empty allows any, and a bare fence counts as `text` |
 | `docs.high_level.<name>.path` | per doc | Project-relative file for one high-level doc; empty turns the doc off |
 | `docs.high_level.<name>.template` | per doc | Embedded starter file `init` writes when the path is missing |
 | `docs.high_level.<name>.required_sections` | per doc | Level-two sections lint requires |
@@ -633,6 +636,12 @@ template = "runbook.md"
 
 Add a type by adding a table. `template` names one of the embedded starter files; `docs template` prints it. Removing a
 type does not delete docs, but lint reports docs whose type is no longer configured.
+
+A type may also set three budgets, all off by default. `max_lines` caps body lines outside generated region bodies, so
+a generated table costs nothing. `max_spans_per_100_lines` caps inline code spans per 100 written lines, counting a doc
+shorter than 100 lines as 100. `allowed_fences` lists the fence languages the type may hold; a bare fence counts as
+`text`. Zero and an empty list mean no cap. Budgets apply to docs in the tree; high-level docs keep `max_prose_lines`
+and `diagram_sections`.
 
 ## Doc name checks
 

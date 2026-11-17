@@ -46,6 +46,11 @@ _Avoid:_ decision doc
 `docs/`. They describe the system as it is now, not its history. `ARCHITECTURE.md` and `GLOSSARY.md` sit outside the
 tree but are living docs too.
 
+## Doc budget
+
+A doc type's limits on a doc's written lines, inline code spans per 100 written lines, and fence languages. Zero and an
+empty list mean no cap. A doc over a limit gets a `budget-*` finding.
+
 ## Coverage
 
 The code a doc names in its `covers` front matter: plain project-relative files or directories, where a directory

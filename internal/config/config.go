@@ -644,6 +644,15 @@ type DocType struct {
 	Dir              string   `toml:"dir"`
 	RequiredSections []string `toml:"required_sections"`
 	Template         string   `toml:"template"`
+	// MaxLines caps body lines outside generated region bodies. Zero means no
+	// cap.
+	MaxLines int `toml:"max_lines"`
+	// MaxSpansPer100Lines caps code spans per 100 written lines. A doc shorter
+	// than 100 lines counts as 100. Zero means no cap.
+	MaxSpansPer100Lines int `toml:"max_spans_per_100_lines"`
+	// AllowedFences lists the fence languages a doc may use. Empty allows any,
+	// and a bare fence counts as text.
+	AllowedFences []string `toml:"allowed_fences"`
 }
 
 // Layer names a source of configuration values, lowest precedence first.
@@ -1422,9 +1431,21 @@ func (c Config) validateDocs() error {
 		return err
 	}
 	for _, name := range c.DocTypeNames() {
-		key := "docs.types." + name + ".dir"
-		if err := validateProjectPath(key, c.Docs.Types[name].Dir); err != nil {
+		docType := c.Docs.Types[name]
+		key := "docs.types." + name
+		if err := validateProjectPath(key+".dir", docType.Dir); err != nil {
 			return err
+		}
+		if docType.MaxLines < 0 {
+			return fmt.Errorf("%s.max_lines must not be negative", key)
+		}
+		if docType.MaxSpansPer100Lines < 0 {
+			return fmt.Errorf("%s.max_spans_per_100_lines must not be negative", key)
+		}
+		for _, lang := range docType.AllowedFences {
+			if strings.TrimSpace(lang) == "" {
+				return fmt.Errorf("%s.allowed_fences must not hold a blank entry", key)
+			}
 		}
 	}
 	if err := c.validateHighLevelDocs(); err != nil {

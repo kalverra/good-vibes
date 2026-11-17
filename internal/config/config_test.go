@@ -441,7 +441,8 @@ func TestLoadAllowsNewDocTypes(t *testing.T) {
 	write(
 		t,
 		filepath.Join(dir, config.ProjectFile),
-		"[docs.types.adr]\ndir = \"adr\"\nrequired_sections = [\"Context\", \"Decision\"]\ntemplate = \"decision.md\"\n",
+		"[docs.types.adr]\ndir = \"adr\"\nrequired_sections = [\"Context\", \"Decision\"]\ntemplate = \"decision.md\"\n"+
+			"max_lines = 250\nmax_spans_per_100_lines = 60\nallowed_fences = [\"mermaid\"]\n",
 	)
 
 	got := load(t, config.Options{Dir: dir, UserConfigPath: filepath.Join(dir, "absent.toml")})
@@ -449,7 +450,48 @@ func TestLoadAllowsNewDocTypes(t *testing.T) {
 	assert.Equal(t, "adr", got.Config.Docs.Types["adr"].Dir)
 	assert.Equal(t, []string{"Context", "Decision"}, got.Config.Docs.Types["adr"].RequiredSections)
 	assert.Equal(t, "decision.md", got.Config.Docs.Types["adr"].Template)
+	assert.Equal(t, 250, got.Config.Docs.Types["adr"].MaxLines)
+	assert.Equal(t, 60, got.Config.Docs.Types["adr"].MaxSpansPer100Lines)
+	assert.Equal(t, []string{"mermaid"}, got.Config.Docs.Types["adr"].AllowedFences)
+	assert.Zero(t, got.Config.Docs.Types["runbook"].MaxLines, "a type with no budget line has no cap")
+	assert.Zero(t, got.Config.Docs.Types["runbook"].MaxSpansPer100Lines)
+	assert.Empty(t, got.Config.Docs.Types["runbook"].AllowedFences)
 	assert.Equal(t, config.LayerProject, got.Origins["docs.types.adr.dir"].Layer)
+}
+
+func TestLoadRejectsBadDocTypeBudgets(t *testing.T) {
+	t.Parallel()
+	tests := []struct {
+		name    string
+		content string
+		want    string
+	}{
+		{
+			name:    "negative line cap",
+			content: "[docs.types.concept]\nmax_lines = -1\n",
+			want:    "docs.types.concept.max_lines must not be negative",
+		},
+		{
+			name:    "negative span cap",
+			content: "[docs.types.concept]\nmax_spans_per_100_lines = -1\n",
+			want:    "docs.types.concept.max_spans_per_100_lines must not be negative",
+		},
+		{
+			name:    "blank fence language",
+			content: "[docs.types.concept]\nallowed_fences = [\"mermaid\", \"\"]\n",
+			want:    "docs.types.concept.allowed_fences must not hold a blank entry",
+		},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+			dir := t.TempDir()
+			write(t, filepath.Join(dir, config.ProjectFile), tt.content)
+			_, err := config.Load(config.Options{Dir: dir, UserConfigPath: filepath.Join(dir, "absent.toml")})
+			require.Error(t, err)
+			assert.Contains(t, err.Error(), tt.want)
+		})
+	}
 }
 
 func TestLoadHighLevelDocs(t *testing.T) {
@@ -2048,6 +2090,9 @@ func TestKeysListsSchema(t *testing.T) {
 	assert.Contains(t, keys, "docs.fences.*.check")
 	assert.Contains(t, keys, "docs.fences.*.timeout")
 	assert.Contains(t, keys, "docs.names.vocab.*.pattern")
+	assert.Contains(t, keys, "docs.types.*.max_lines")
+	assert.Contains(t, keys, "docs.types.*.max_spans_per_100_lines")
+	assert.Contains(t, keys, "docs.types.*.allowed_fences")
 }
 
 func TestSetUserKeyRejectsBareKey(t *testing.T) {

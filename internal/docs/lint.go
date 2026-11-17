@@ -146,6 +146,7 @@ func lintDoc(
 			add("type", fmt.Sprintf("type %q belongs under %s, got %s", doc.Meta.Type, want, doc.Rel))
 		}
 		lintSections(doc.Body, docType.RequiredSections, add)
+		lintBudgets(doc, doc.Meta.Type, docType, add)
 	default:
 		add("type", fmt.Sprintf("type %q is not configured; known types: %s", doc.Meta.Type, typeList(cfg)))
 	}
@@ -206,6 +207,70 @@ func lintSections(body string, sections []string, add func(rule, message string)
 			add("section", fmt.Sprintf(`missing "## %s" section`, section))
 		}
 	}
+}
+
+// lintBudgets applies the line, span, and fence limits from a doc type. Each
+// limit is off when it is zero or empty, as max_prose_lines is.
+func lintBudgets(
+	doc *Doc,
+	typeName string,
+	docType config.DocType,
+	add func(rule, message string),
+) {
+	lines := markdown.WrittenLines(doc.Body)
+	if docType.MaxLines > 0 && lines > docType.MaxLines {
+		add("budget-lines", fmt.Sprintf(
+			"%d lines, max %d for %s docs; split it, move mechanics to a reference doc, or add a budget override with a reason",
+			lines,
+			docType.MaxLines,
+			typeName,
+		))
+	}
+	if docType.MaxSpansPer100Lines > 0 {
+		spans := len(markdown.CodeSpans(doc.Body))
+		density := spans * 100 / max(lines, 100)
+		if density > docType.MaxSpansPer100Lines {
+			add("budget-spans", fmt.Sprintf(
+				"%d code spans per 100 lines, max %d for %s docs; move mechanics to a reference doc or add a budget override with a reason",
+				density,
+				docType.MaxSpansPer100Lines,
+				typeName,
+			))
+		}
+	}
+	if len(docType.AllowedFences) == 0 {
+		return
+	}
+	fences, _ := markdown.Fences(doc.Body)
+	for _, fence := range fences {
+		if fence.Generated {
+			continue
+		}
+		lang := fence.Lang
+		if lang == "" {
+			lang = "text"
+		}
+		if !fenceAllowed(docType.AllowedFences, lang) {
+			add("budget-fences", fmt.Sprintf(
+				"line %d: fence language %q is not allowed in %s docs (allowed: %s)",
+				fileLine(doc, fence.Line),
+				lang,
+				typeName,
+				strings.Join(docType.AllowedFences, ", "),
+			))
+		}
+	}
+}
+
+// fenceAllowed reports whether a fence language is in a type's allowed list,
+// ignoring case and surrounding space.
+func fenceAllowed(allowed []string, lang string) bool {
+	for _, candidate := range allowed {
+		if strings.EqualFold(strings.TrimSpace(candidate), lang) {
+			return true
+		}
+	}
+	return false
 }
 
 // lintHighLevelDoc applies the per-doc shape rules from docs.high_level.<name>.
