@@ -1436,6 +1436,27 @@ list = ["printf", "%s\n", "--all"]
 	assert.Contains(t, h.mustRun("docs", "names"), "ok")
 }
 
+func TestDocsFences(t *testing.T) {
+	t.Parallel()
+	h := newHarness(t)
+	require.NoError(t, fsx.WriteFile(h.path("good-vibes.toml"), []byte(`
+[docs.fences.sh]
+check = ["sh", "-c", "if grep -q bad; then echo 'line 1: bad sample' >&2; exit 1; fi"]
+`)))
+	doc := cliDoc + "\n```sh\nls bad\n```\n"
+	require.NoError(t, fsx.WriteFile(h.path("docs/concepts/flow.md"), []byte(doc)))
+
+	err := h.run("docs", "fences")
+	require.ErrorIs(t, err, cli.ErrFindings)
+	assert.Contains(t, h.out.String(), "fences-sh")
+	assert.Contains(t, h.out.String(), "error")
+	assert.Contains(t, h.out.String(), "line 19: bad sample")
+
+	fixed := cliDoc + "\n```sh\nls -l\n```\n"
+	require.NoError(t, fsx.WriteFile(h.path("docs/concepts/flow.md"), []byte(fixed)))
+	assert.Contains(t, h.mustRun("docs", "fences"), "ok")
+}
+
 func TestDocsIndex(t *testing.T) {
 	t.Parallel()
 	h := newHarness(t)

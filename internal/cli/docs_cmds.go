@@ -25,6 +25,7 @@ func (c *command) docsCmd() *cobra.Command {
 good-vibes docs get config#keys
 good-vibes docs lint --all
 good-vibes docs names
+good-vibes docs fences
 good-vibes docs coverage
 good-vibes docs generate --check`,
 	}
@@ -36,6 +37,7 @@ good-vibes docs generate --check`,
 		c.docsIndexCmd(),
 		c.docsGenerateCmd(),
 		c.docsNamesCmd(),
+		c.docsFencesCmd(),
 		c.docsCoverageCmd(),
 		c.docsTemplateCmd(),
 	)
@@ -311,6 +313,41 @@ func (c *command) docsNamesCmd() *cobra.Command {
 				return err
 			}
 			findings := scan.LintVocab(cmd.Context(), loaded.Config.Docs, docs.LintOptions{
+				Changed:   changed,
+				ChangeDir: loaded.Config.Change.Dir,
+			})
+			return c.printDocFindings(dir, findings)
+		},
+	}
+}
+
+// docsFencesCmd sends each fenced code sample in a configured language to that
+// language's check command. It treats every doc as changed, so a bad sample in
+// an untouched doc still fails the command; `docs lint` keeps the
+// changed/existing split.
+func (c *command) docsFencesCmd() *cobra.Command {
+	return &cobra.Command{
+		Use:   "fences",
+		Short: "Run configured checks on fenced code samples in docs",
+		Long: "Runs each docs.fences.<lang> check on the fenced samples in that\n" +
+			"language, one sample on stdin. Every doc counts as changed, so a bad\n" +
+			"sample fails even in a doc this change did not touch.",
+		Example: `good-vibes docs fences`,
+		Args:    cobra.NoArgs,
+		RunE: func(cmd *cobra.Command, _ []string) error {
+			tree, loaded, dir, err := c.docsTree()
+			if err != nil {
+				return err
+			}
+			scan, err := tree.Scan()
+			if err != nil {
+				return err
+			}
+			changed, err := c.changedDocs(scan, dir, true)
+			if err != nil {
+				return err
+			}
+			findings := scan.CheckFences(cmd.Context(), loaded.Config.Docs, docs.LintOptions{
 				Changed:   changed,
 				ChangeDir: loaded.Config.Change.Dir,
 			})

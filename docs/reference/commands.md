@@ -169,6 +169,10 @@ configured generator has no region. The rule runs only without `--fast`, because
 only without `--fast`, because a list command may compile code. `good-vibes docs names` runs the same rule on every doc.
 See [doc name checks](config.md#doc-name-checks).
 
+`check` reports a `fences-<lang>` finding for a fenced sample a `[docs.fences.<lang>]` check failed. The rule runs only
+without `--fast`, because a check may compile code. `good-vibes docs fences` runs the same rule on every doc. See
+[fence checks](config.md#fence-checks).
+
 `check` also validates `## Reviews` syntax when the section is present, errors when `status: done` leaves any `## TODO`
 or `## Reviews` checkbox unchecked, and warns when all tasks are checked while `## Reviews` boxes remain open.
 
@@ -546,6 +550,7 @@ stop the landing and are named.
 | Command | What it does |
 |---|---|
 | `good-vibes docs coverage` | List code directories no doc covers |
+| `good-vibes docs fences` | Run configured checks on fenced code samples in docs |
 | `good-vibes docs generate [name...] [--check]` | Run doc generators and rewrite marked regions |
 | `good-vibes docs get <id>[#heading]` | Print one doc or one section |
 | `good-vibes docs impact [--base <name>]` | List docs whose coverage the diff touched |
@@ -574,6 +579,11 @@ changed, so a stale name fails even in a doc this change did not touch. The full
 `names-<name>` findings; `check --fast` skips it because a list command may compile code. See
 [doc name checks](config.md#doc-name-checks).
 
+`docs fences` runs each `[docs.fences.<lang>]` check on the fenced samples in that language, one sample on stdin. It
+treats every doc as changed, so a bad sample fails even in a doc this change did not touch. The full `check` runs the
+same rule and reports `fences-<lang>` findings; `check --fast` skips it because a check may compile code. See
+[fence checks](config.md#fence-checks).
+
 `docs coverage` lists every tracked code directory that no doc's `covers` entries reach. A code directory holds at
 least one tracked file directly. The docs root, the change folder, hidden folders, and the `docs.coverage.ignore` globs
 are skipped. It always exits `0`: a gap is advice, not a failing check. See
@@ -594,5 +604,5 @@ and never writes a hook file or a hook manager's config. See [git hooks](../guid
 
 ## Exit codes
 
-`check`, `docs lint`, `docs names`, and `docs generate --check` exit `1` when they find an error. Warnings are printed
-and exit `0`. Every other command exits `1` on its own failure.
+`check`, `docs lint`, `docs names`, `docs fences`, and `docs generate --check` exit `1` when they find an error.
+Warnings are printed and exit `0`. Every other command exits `1` on its own failure.

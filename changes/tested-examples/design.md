@@ -364,7 +364,7 @@ with generated regions, and three generators that need care to parse a CLI and a
       `docgen:keys` rows, and `Scan.CheckFences` with dedupe, the worker pool, and `line N:` mapping, called from
       `check.Docs` outside fast mode; update `docs/reference/config.md`, `docs/concepts/living-docs.md`, and the `docs`
       skill copies, and add **Fence check** to `GLOSSARY.md`
-- [ ] Add `good-vibes docs fences`, which checks every doc as changed and exits non-zero on errors; regenerate the
+- [x] Add `good-vibes docs fences`, which checks every doc as changed and exits non-zero on errors; regenerate the
       command tables and describe it in `docs/reference/commands.md`
 
 ### Phase 3: Check this repo's TOML and shell samples
