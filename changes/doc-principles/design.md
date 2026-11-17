@@ -458,7 +458,7 @@ Effort: easy (one new lint rule, a line-based front matter edit that follows `Fi
       `internal/docs/retired.go`, the `Retired` field, the `retired` rule, and `FixRetired`, and confirm no doc or
       template carries either key; remove the retired-keys text from `docs/concepts/living-docs.md`,
       `docs/reference/doc-front-matter.md`, and `docs/reference/commands.md`
-- [ ] Add `Scan.FixSummaries` as the only `docs lint --fix` action, on a line-based front matter editor in
+- [x] Add `Scan.FixSummaries` as the only `docs lint --fix` action, on a line-based front matter editor in
       `internal/docs/frontedit.go`, give `decisionSummary` the title fallback, run `docs lint --fix` on this repo to
       repair the broken ADR summaries, and run `docs index`; update the `docs lint` help, `docs/reference/commands.md`,
       and `docs/reference/doc-front-matter.md`

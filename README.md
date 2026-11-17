@@ -223,6 +223,7 @@ good-vibes docs list --type runbook    # id, path, and summary
 good-vibes docs get change-lifecycle   # one doc
 good-vibes docs get config#keys        # one section
 good-vibes docs lint                   # changed docs error, existing docs warn
+good-vibes docs lint --fix             # rewrite an ADR summary that is not one plain sentence
 good-vibes docs index                  # writes docs/llms.txt
 ```
 

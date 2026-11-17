@@ -2,7 +2,7 @@
 id: adr-phase-notes-from-tasks
 title: Write handoff notes while the task's context is live
 type: decision
-summary: '```mermaid flowchart LR subgraph Before A1[task worker] --> C1[checkpoint] C1 --> H1[fresh handoff worker writes note] end subgraph After A2[task worker writes task notes before it ends]:::new --> C2[checkpoint] C2 --> B2[binary assembles phase note]:::new B2 --> F2[brief for next fresh worker]:::new end classDef new fill:#d4f4dd,stroke:#2a7 ``` At the end of every task, the worker writes short task notes in the same turn: deviations from the design, open issues, notes for later tasks, and any correction to the design''s approach or risks.'
+summary: 'At the end of every task, the worker writes short task notes in the same turn: deviations from the design, open issues, notes for later tasks, and any correction to the design''s approach or risks.'
 ---
 
 # Write handoff notes while the task's context is live

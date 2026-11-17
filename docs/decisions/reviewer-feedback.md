@@ -2,7 +2,7 @@
 id: adr-reviewer-feedback
 title: Replace blocker/nit verdicts with compact, actionable reviews
 type: decision
-summary: '```mermaid flowchart LR subgraph Before R1[Reviewer] --> V1[blocker / nit list] V1 -->|blockers only| W1[Worker] V1 -->|nits parked| S1[Handoff & summary] end ``` ```mermaid flowchart LR subgraph After R2[Reviewer] --> V2["Compact review: Intent, Good, Bad (new)"] V2 -->|all Bad items| W2["Worker fixes all (changed)"] V2 -->|strengths & status| S2["Dashboard & summary (changed)"] end ``` Replace the `blocker`/`nit` bullet list with a compact structured review across every reviewer prompt: **Intent** (one or two sentences on what the change does), **Good** (short bullets on sound patterns worth keeping), and **Bad** (ranked findings ordered by correctness, design, tests, performance, and naming, each naming the location and concrete fix).'
+summary: Replace blocker/nit verdicts with compact, actionable reviews
 ---
 
 # Replace blocker/nit verdicts with compact, actionable reviews

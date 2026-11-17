@@ -48,15 +48,24 @@ func RenderDecision(d Decision) ([]byte, error) {
 }
 
 // decisionSummary uses the first sentence of the Decision section, or the
-// title when that section is empty.
+// title when that section is empty or its sentence fails the summary rule.
 func decisionSummary(d Decision, title string) string {
 	for _, section := range d.Sections {
-		if !strings.EqualFold(section.Heading, "Decision") {
-			continue
+		if strings.EqualFold(section.Heading, "Decision") {
+			return DecisionSummary(section.Body, title, DefaultSummaryMax)
 		}
-		if summary := FirstSentence(section.Body); summary != "" {
-			return summary
-		}
+	}
+	return title
+}
+
+// DecisionSummary returns the summary for an ADR whose Decision section is
+// body: its first sentence, or the title when that sentence fails
+// summaryProblem at limit. RenderDecision has no config, so it calls this with
+// DefaultSummaryMax; a project with a lower cap lints the new ADR and edits one
+// line.
+func DecisionSummary(body, title string, limit int) string {
+	if summary := FirstSentence(body); summary != "" && summaryProblem(summary, limit) == "" {
+		return summary
 	}
 	return title
 }

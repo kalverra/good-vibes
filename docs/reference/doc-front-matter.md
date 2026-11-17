@@ -105,6 +105,10 @@ accepted change that amends the doc. See [configuration](config.md#high-level-do
 
 See [code fences](../concepts/living-docs.md#code-fences) for the marker and the fence checks it opts out of.
 
+`docs lint --fix` rewrites a decision doc's summary when the rule fails: it uses the first sentence of the Decision
+section, or the title when that sentence fails too. Other doc types are reported and left alone, because code cannot
+write their sentence.
+
 For a high-level doc, the folder rule is replaced by its configured path, and the diagram, prose, and entries rules
 above apply too.
 

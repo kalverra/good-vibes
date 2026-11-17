@@ -236,14 +236,16 @@ func (c *command) docsCoverageCmd() *cobra.Command {
 }
 
 func (c *command) docsLintCmd() *cobra.Command {
-	var all bool
+	var all, fix bool
 	cmd := &cobra.Command{
 		Use:   "lint",
 		Short: "Check doc front matter and sections",
 		Long: "Changed docs must pass; untouched docs warn. Changed files come from git.\n" +
-			"Use --all in CI to check every doc.",
+			"Use --all in CI to check every doc. With --fix, rewrite an ADR summary\n" +
+			"that is not one plain sentence; other doc types are reported, not fixed.",
 		Example: `good-vibes docs lint
-good-vibes docs lint --all`,
+good-vibes docs lint --all
+good-vibes docs lint --fix`,
 		Args: cobra.NoArgs,
 		RunE: func(_ *cobra.Command, _ []string) error {
 			tree, loaded, dir, err := c.docsTree()
@@ -258,6 +260,21 @@ good-vibes docs lint --all`,
 			if err != nil {
 				return err
 			}
+			if fix {
+				fixed, err := scan.FixSummaries(loaded.Config.Docs.Lint.SummaryMax)
+				if err != nil {
+					return err
+				}
+				for _, path := range fixed {
+					writef(c.app.Stdout, "fixed %s\n", path)
+				}
+				if len(fixed) > 0 {
+					scan, err = tree.Scan()
+					if err != nil {
+						return err
+					}
+				}
+			}
 			findings := scan.Lint(loaded.Config.Docs, docs.LintOptions{
 				Changed:   changed,
 				ChangeDir: loaded.Config.Change.Dir,
@@ -266,6 +283,7 @@ good-vibes docs lint --all`,
 		},
 	}
 	cmd.Flags().BoolVar(&all, "all", false, "treat every doc as changed, for CI")
+	cmd.Flags().BoolVar(&fix, "fix", false, "rewrite an ADR summary that is not one plain sentence")
 	return cmd
 }
 

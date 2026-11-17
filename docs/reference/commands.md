@@ -559,14 +559,16 @@ stop the landing and are named.
 | `good-vibes docs get <id>[#heading]` | Print one doc or one section |
 | `good-vibes docs impact [--base <name>]` | List docs whose coverage the diff touched |
 | `good-vibes docs index` | Write the docs index |
-| `good-vibes docs lint [--all]` | Check doc front matter and sections |
+| `good-vibes docs lint [--all] [--fix]` | Check doc front matter and sections |
 | `good-vibes docs list [--tag <name>] [--type <name>]` | List docs with id, path, and summary |
 | `good-vibes docs names` | Check names in code spans against configured vocabularies |
 | `good-vibes docs template <type> [--id <name>] [--title <name>]` | Print a starter doc |
 <!-- good-vibes:end commands-docs -->
 
 `docs lint` checks the front matter, the doc's configured type and folder, and required sections. It treats files
-touched in the working tree as changed. `--all` treats every doc as changed, which is what CI should use.
+touched in the working tree as changed. `--all` treats every doc as changed, which is what CI should use. `--fix`
+rewrites a decision doc's summary when it is not one plain sentence; it leaves every other key and the body alone, and
+reports the other doc types without changing them.
 
 `docs index` writes `docs/llms.txt` and, when `docs.nav` is set, the nav file. `docs template` needs `--id`; an omitted
 `--title` is derived from the id.

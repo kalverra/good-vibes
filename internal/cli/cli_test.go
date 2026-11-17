@@ -1408,6 +1408,48 @@ tags: [flow]
 	assert.Contains(t, h.out.String(), "sources")
 }
 
+func TestDocsLintFixSummaries(t *testing.T) {
+	t.Parallel()
+	h := newHarness(t)
+	doc := `---
+id: adr-flow
+title: The flow
+type: decision
+summary: '` + "```mermaid" + ` flowchart LR A --> B` + "```" + `'
+tags: [flow]
+---
+
+# The flow
+
+## Context
+
+Why.
+
+## Goals and non-goals
+
+- One goal.
+
+## Decision
+
+Use the flow. It is simple.
+`
+	path := "docs/decisions/flow.md"
+	require.NoError(t, fsx.WriteFile(h.path(path), []byte(doc)))
+
+	out := h.mustRun("docs", "lint", "--fix")
+	assert.Contains(t, out, "fixed "+path)
+	assert.Contains(t, out, "ok")
+
+	got, err := os.ReadFile(h.path(path))
+	require.NoError(t, err)
+	assert.Contains(t, string(got), "\nsummary: Use the flow.\n")
+	assert.NotContains(t, string(got), "mermaid")
+
+	out = h.mustRun("docs", "lint", "--fix")
+	assert.NotContains(t, out, "fixed ")
+	assert.Contains(t, out, "ok")
+}
+
 func TestDocsNames(t *testing.T) {
 	t.Parallel()
 	h := newHarness(t)

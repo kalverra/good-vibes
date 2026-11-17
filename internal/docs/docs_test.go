@@ -34,6 +34,16 @@ func testConfig() config.DocsConfig {
 	}
 }
 
+// decisionConfig adds the decision type, whose docs the summary fixer repairs.
+func decisionConfig() config.DocsConfig {
+	cfg := testConfig()
+	cfg.Types["decision"] = config.DocType{
+		Dir:              "decisions",
+		RequiredSections: []string{"Context", "Goals and non-goals", "Decision"},
+	}
+	return cfg
+}
+
 const validDoc = `---
 id: deploy-api
 title: Deploy the API
@@ -926,6 +936,145 @@ summary: Another summary.
 	assert.True(t, tree.IndexOutdated(scan(t, root), "demo", "docs/nav.json"))
 }
 
+func TestFixSummaries(t *testing.T) {
+	t.Parallel()
+	const adrPath = "docs/decisions/flow.md"
+	const conceptPath = "docs/concepts/flow.md"
+	const before = `---
+# keep this comment
+id: adr-flow
+title: The flow
+type: decision
+summary: |
+  ` + "```mermaid" + `
+  flowchart LR
+    A --> B
+  ` + "```" + `
+tags: [flow]
+---
+
+# The flow
+
+## Context
+
+Why the flow exists.
+
+## Goals and non-goals
+
+- One goal.
+
+## Decision
+
+Use the flow. It is simple.
+
+## Consequences
+
+The body stays put.
+`
+	const want = `---
+# keep this comment
+id: adr-flow
+title: The flow
+type: decision
+summary: Use the flow.
+tags: [flow]
+---
+
+# The flow
+
+## Context
+
+Why the flow exists.
+
+## Goals and non-goals
+
+- One goal.
+
+## Decision
+
+Use the flow. It is simple.
+
+## Consequences
+
+The body stays put.
+`
+	const concept = `---
+id: flow
+title: The flow
+type: concept
+summary: |
+  ` + "```mermaid" + `
+  flowchart LR
+    A --> B
+  ` + "```" + `
+---
+
+# The flow
+`
+	root := newProject(t, map[string]string{adrPath: before, conceptPath: concept})
+	cfg := decisionConfig()
+
+	fixed, err := scanWith(t, root, cfg).FixSummaries(docs.DefaultSummaryMax)
+	require.NoError(t, err)
+	assert.Equal(t, []string{adrPath}, fixed, "only the ADR is rewritten")
+
+	got, err := os.ReadFile(filepath.Join(root, adrPath)) //nolint:gosec // fixed test path
+	require.NoError(t, err)
+	assert.Equal(t, want, string(got), "only the summary key changes")
+
+	untouched, err := os.ReadFile(filepath.Join(root, conceptPath)) //nolint:gosec // fixed test path
+	require.NoError(t, err)
+	assert.Equal(t, concept, string(untouched), "a concept doc is reported, not fixed")
+
+	after := scanWith(t, root, cfg)
+	findings := after.Lint(cfg, docs.LintOptions{
+		Changed: map[string]bool{adrPath: true, conceptPath: true},
+	})
+	require.Len(t, findings, 1, "the concept doc keeps its summary finding")
+	assert.Equal(t, conceptPath, findings[0].Rel)
+	assert.Equal(t, "summary", findings[0].Rule)
+	fixed, err = after.FixSummaries(docs.DefaultSummaryMax)
+	require.NoError(t, err)
+	assert.Empty(t, fixed, "a second fix is a no-op")
+}
+
+func TestFixSummariesFallsBackToTitle(t *testing.T) {
+	t.Parallel()
+	const path = "docs/decisions/flow.md"
+	long := strings.Repeat("word ", 70) + "end."
+	before := `---
+id: adr-flow
+title: The flow
+type: decision
+summary: '` + "```mermaid" + ` flowchart LR A --> B` + "```" + `'
+---
+
+# The flow
+
+## Context
+
+Why.
+
+## Goals and non-goals
+
+- One goal.
+
+## Decision
+
+` + long + `
+`
+	root := newProject(t, map[string]string{path: before})
+	cfg := decisionConfig()
+
+	fixed, err := scanWith(t, root, cfg).FixSummaries(docs.DefaultSummaryMax)
+	require.NoError(t, err)
+	assert.Equal(t, []string{path}, fixed)
+
+	got, err := os.ReadFile(filepath.Join(root, path)) //nolint:gosec // fixed test path
+	require.NoError(t, err)
+	assert.Contains(t, string(got), "\nsummary: The flow\n", "a sentence over the cap falls back to the title")
+}
+
 func TestRenderDecision(t *testing.T) {
 	t.Parallel()
 	content, err := docs.RenderDecision(docs.Decision{
@@ -990,6 +1139,26 @@ func TestRenderDecisionSkipsDiagramInSummary(t *testing.T) {
 	require.NoError(t, err)
 
 	assert.Equal(t, "Use TOML.", doc.Meta.Summary, "the summary skips the decision diagram")
+}
+
+func TestRenderDecisionFallsBackToTitle(t *testing.T) {
+	t.Parallel()
+	long := strings.Repeat("word ", 70) + "end."
+	content, err := docs.RenderDecision(docs.Decision{
+		ID:    "use-toml",
+		Title: "Use TOML: config files",
+		Sections: []docs.Section{
+			{Heading: "Decision", Body: long},
+		},
+	})
+	require.NoError(t, err)
+
+	path := filepath.Join(t.TempDir(), "use-toml.md")
+	require.NoError(t, fsx.WriteFile(path, content))
+	doc, err := docs.Load(path)
+	require.NoError(t, err)
+
+	assert.Equal(t, "Use TOML: config files", doc.Meta.Summary, "a sentence over the cap falls back to the title")
 }
 
 func TestScanHighLevelDocs(t *testing.T) {
