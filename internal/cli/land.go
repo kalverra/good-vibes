@@ -10,6 +10,7 @@ import (
 	"path/filepath"
 	"strings"
 
+	"github.com/kalverra/good-vibes/internal/change"
 	"github.com/kalverra/good-vibes/internal/config"
 	"github.com/kalverra/good-vibes/internal/fsx"
 	"github.com/kalverra/good-vibes/internal/gitx"
@@ -664,12 +665,34 @@ func (s *landSession) cycle(grouping string) (int, error) {
 	return len(plans), nil
 }
 
-// printDone names the next command after a landing.
+// printDone names the next step after a landing.
 func (s *landSession) printDone() {
 	if !s.landed {
 		return
 	}
-	writef(s.c.app.Stdout, "next: good-vibes close %s\n", s.run.Slug)
+	writef(s.c.app.Stdout, "%s\n", closeHint(s.dir, s.run.Slug))
+}
+
+// closeHint names the next step after a landing from the close-out that landed
+// in the main tree. A draft needs a person to read it first, a missing close-out
+// needs the close skill, and a reviewed one is ready for done. A file the hint
+// cannot read is reported as missing: writing the close-out is the safe step,
+// and done names the real error.
+func closeHint(dir, slug string) string {
+	path := filepath.Join(dir, "changes", slug, change.CloseoutFile)
+	content, err := os.ReadFile(path) //nolint:gosec // path comes from a slug, not untrusted input
+	switch {
+	case err != nil:
+		return "next: write the close-out with the close skill, then good-vibes done " + slug
+	case change.CloseoutIsDraft(content):
+		return fmt.Sprintf(
+			`next: read changes/%s/%s, delete "draft: true", then good-vibes done %s`,
+			slug,
+			change.CloseoutFile,
+			slug,
+		)
+	}
+	return "next: good-vibes done " + slug
 }
 
 // actionForMode maps a landing mode to its screen action.

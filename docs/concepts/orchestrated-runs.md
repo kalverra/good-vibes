@@ -918,8 +918,10 @@ grouping. A preflight line says what the landing will do before it touches anyth
 
 `p` re-runs the replay with the new grouping, saves it on the run, and updates the commit count in the header. It is off
 for a real-commit run, because a replay would rewrite the commits the run already signed or wrote. A finished landing
-prints what happened (`merged <branch> into <current>` or `checked out <branch>`) and the next command,
-`good-vibes done <slug>`.
+prints what happened (`merged <branch> into <current>` or `checked out <branch>`) and the next step, read from the
+close-out in the main tree. A close-out a run drafted says to read it and delete the `draft: true` line before closing,
+a reviewed one points straight at `good-vibes done <slug>`, and a missing one names the close skill first. Every command
+and skill the hint names exists.
 
 #### Recovery view
 

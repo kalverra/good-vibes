@@ -45,3 +45,8 @@ func AskLandForTest(
 	c := &command{app: App{Stdin: stdin, Stdout: stdout, Stderr: stderr}}
 	return c.askLand(branch)
 }
+
+// CloseHintForTest exposes closeHint to the external test package.
+func CloseHintForTest(dir, slug string) string {
+	return closeHint(dir, slug)
+}

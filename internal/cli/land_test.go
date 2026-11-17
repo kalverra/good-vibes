@@ -11,11 +11,13 @@ import (
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
+	"github.com/kalverra/good-vibes/internal/change"
 	"github.com/kalverra/good-vibes/internal/cli"
 	"github.com/kalverra/good-vibes/internal/config"
 	"github.com/kalverra/good-vibes/internal/fsx"
 	"github.com/kalverra/good-vibes/internal/gitx"
 	"github.com/kalverra/good-vibes/internal/orchestrate"
+	"github.com/kalverra/good-vibes/internal/templates"
 	"github.com/kalverra/good-vibes/internal/tui"
 )
 
@@ -458,7 +460,11 @@ func TestApplyLandScreenChoosesMerge(t *testing.T) {
 	assert.Nil(t, opts.Problem, "a clean tree opens the ready view")
 
 	assert.Contains(t, out.String(), "merged gv/rate-limit-api into")
-	assert.Contains(t, out.String(), "next: good-vibes close rate-limit-api")
+	assert.Contains(
+		t,
+		out.String(),
+		"next: write the close-out with the close skill, then good-vibes done rate-limit-api",
+	)
 	assert.FileExists(t, h.path("one.txt"))
 	assert.FileExists(t, h.path("two.txt"))
 }
@@ -654,4 +660,53 @@ func TestApplyLandScreenCyclesCommitGrouping(t *testing.T) {
 	stored, err := orchestrate.NewStore(h.dir).Latest("rate-limit-api")
 	require.NoError(t, err)
 	assert.Equal(t, orchestrate.PerSquash, stored.CommitPer)
+}
+
+func TestCloseHintNamesTheNextStep(t *testing.T) {
+	t.Parallel()
+	tests := []struct {
+		name    string
+		content string
+		want    string
+	}{
+		{
+			name: "missing",
+			want: "next: write the close-out with the close skill, then good-vibes done rate-limit-api",
+		},
+		{
+			name:    "draft",
+			content: "---\ndraft: true\n---\n\n# Close-out\n\n## Consequences\n\nNone.\n",
+			want: "next: read changes/rate-limit-api/closeout.md, delete \"draft: true\", " +
+				"then good-vibes done rate-limit-api",
+		},
+		{
+			name:    "reviewed",
+			content: "# Close-out\n\n## Consequences\n\nNone.\n",
+			want:    "next: good-vibes done rate-limit-api",
+		},
+	}
+	for _, test := range tests {
+		t.Run(test.name, func(t *testing.T) {
+			t.Parallel()
+			dir := t.TempDir()
+			if test.content != "" {
+				require.NoError(t, fsx.WriteFile(
+					filepath.Join(dir, "changes", "rate-limit-api", change.CloseoutFile),
+					[]byte(test.content),
+				))
+			}
+			assert.Equal(t, test.want, cli.CloseHintForTest(dir, "rate-limit-api"))
+		})
+	}
+}
+
+// TestCloseHintNamesThingsThatExist keeps the hint honest: it may only point at
+// a command or skill this binary ships.
+func TestCloseHintNamesThingsThatExist(t *testing.T) {
+	t.Parallel()
+	root := cli.New(cli.App{})
+	cmd, _, err := root.Find([]string{"done"})
+	require.NoError(t, err)
+	assert.Equal(t, "done", cmd.Name())
+	assert.Contains(t, templates.SkillNames(), "close")
 }

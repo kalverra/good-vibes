@@ -546,6 +546,11 @@ the branch replaces the whole tree, while a merge applies only the branch's chan
 `p` is off for a run that already wrote real commits, because a replay would rewrite them. Keeping the branch leaves the
 main checkout untouched; the replay already happened, so the branch holds the commits.
 
+A finished landing prints what happened and the next step, read from the close-out in the main tree: `next: read
+changes/<slug>/closeout.md, delete "draft: true", then good-vibes done <slug>` for a draft a run wrote, `next:
+good-vibes done <slug>` for a close-out a person reviewed, and `next: write the close-out with the close skill, then
+good-vibes done <slug>` when the change has none.
+
 When a file blocks the landing, the same screen lists each file and why it blocks, with recovery keys:
 
 | Key | What it does |

@@ -190,7 +190,8 @@ non-zero with the list.
 | exists, no marker | `next: good-vibes done <slug>` |
 | missing | `next: write the close-out with the close skill, then good-vibes done <slug>` |
 
-Every named command or skill exists. `land-batch` reuses the function for its list of slugs.
+Every named command or skill exists. `land-batch` reuses the function for its list of slugs. A file the hint cannot read
+is treated as missing, because writing the close-out is the safe next step and `done` reports the real error.
 
 ### Config
 
@@ -320,7 +321,7 @@ patterns, with local verification)
 
 Effort: easy (edits skill and template text, replaces one print with a three-case function, and refreshes goldens)
 
-- [ ] Replace `landSession.printDone` with `closeHint`, so the landing hint names a command or skill that exists for
+- [x] Replace `landSession.printDone` with `closeHint`, so the landing hint names a command or skill that exists for
       each close-out state
 - [ ] Update the `close` skill to hold `change.CloseoutGuide` verbatim and to say what to do with a drafted close-out:
       review it, fix it, delete `draft: true` once a person agrees. Update the `AGENTS.md` block's close step in
