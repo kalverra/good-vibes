@@ -157,7 +157,7 @@ Effort: easy (one pattern applied across a known set of files; migration is plai
 
 ### Phase 1: Name skills gv-<step> and migrate old installs
 
-- [ ] Add `SkillPrefix`, `SkillName`, and `LegacyStubName` in `internal/templates`, rename the five embedded skills'
+- [x] Add `SkillPrefix`, `SkillName`, and `LegacyStubName` in `internal/templates`, rename the five embedded skills'
       `name:` to `gv-<step>`, and use `SkillName` in `init` (repo folder and harness link), the stub name, the
       repo-skill hints, the guide's override path, `guide <step|gv-step>`, and the `implement` prompt and skill text;
       refresh the `agents.md` and stub goldens

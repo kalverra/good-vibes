@@ -1,5 +1,5 @@
 ---
-name: docs
+name: gv-docs
 description: Write or update good-vibes living docs in docs/. Use when a change touches behavior, and when the user asks for documentation.
 ---
 

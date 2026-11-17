@@ -41,6 +41,19 @@ func TestGuideSteps(t *testing.T) {
 	}
 }
 
+func TestGuideAcceptsPrefixedSkillName(t *testing.T) {
+	t.Parallel()
+	for _, step := range templates.SkillNames() {
+		t.Run(step, func(t *testing.T) {
+			t.Parallel()
+			h := newHarness(t)
+			plain := h.mustRun("guide", step)
+			prefixed := h.mustRun("guide", templates.SkillName(step))
+			assert.Equal(t, plain, prefixed)
+		})
+	}
+}
+
 func TestGuideUnknownStep(t *testing.T) {
 	t.Parallel()
 	h := newHarness(t)
@@ -51,17 +64,18 @@ func TestGuideUnknownStep(t *testing.T) {
 	for _, step := range templates.SkillNames() {
 		assert.Contains(t, err.Error(), step)
 	}
+	assert.NotContains(t, err.Error(), templates.SkillPrefix, "the error lists bare steps")
 }
 
 func TestGuideRepoOverride(t *testing.T) {
 	t.Parallel()
 	h := newHarness(t)
 	h.git("init", "-q", "-b", "main")
-	require.NoError(t, fsx.WriteFile(h.path(".agents/skills/propose/SKILL.md"), []byte("# Our propose\n")))
+	require.NoError(t, fsx.WriteFile(h.path(".agents/skills/gv-propose/SKILL.md"), []byte("# Our propose\n")))
 
 	out := h.mustRun("guide", "propose")
 
-	assert.Contains(t, out, "This repo has its own skill at .agents/skills/propose/SKILL.md")
+	assert.Contains(t, out, "This repo has its own skill at .agents/skills/gv-propose/SKILL.md")
 	assert.Contains(t, out, "takes precedence")
 	assert.Contains(t, out, "# Propose a change")
 	assert.Less(t, strings.Index(out, "takes precedence"), strings.Index(out, "# Propose a change"),

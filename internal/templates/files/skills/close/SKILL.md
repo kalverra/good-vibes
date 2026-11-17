@@ -1,5 +1,5 @@
 ---
-name: close
+name: gv-close
 description: Write a good-vibes close-out in changes/<slug>/closeout.md before the change closes. Use when every phase of a change is done and the user wants to close it.
 ---
 

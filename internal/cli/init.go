@@ -379,7 +379,7 @@ func (w *initWriter) writeSkills() error {
 		if err != nil {
 			return err
 		}
-		path := filepath.Join(w.dir, ".agents", "skills", skill, "SKILL.md")
+		path := filepath.Join(w.dir, ".agents", "skills", templates.SkillName(skill), "SKILL.md")
 		if err := w.writeFileBytes(path, content); err != nil {
 			return err
 		}
@@ -399,8 +399,9 @@ func (w *initWriter) linkSkills(harness string) error {
 		return nil
 	}
 	for _, skill := range templates.SkillNames() {
-		source := filepath.Join(skillsRoot, skill)
-		link := filepath.Join(targetRoot, skill)
+		name := templates.SkillName(skill)
+		source := filepath.Join(skillsRoot, name)
+		link := filepath.Join(targetRoot, name)
 		if err := w.linkOrCopy(source, link, skill); err != nil {
 			return err
 		}

@@ -169,9 +169,18 @@ func SkillDescription(skill string) (string, error) {
 	return description, nil
 }
 
-// StubName is the folder and skill name of a stub: "good-vibes-" + step.
-func StubName(skill string) string {
-	return "good-vibes-" + skill
+// SkillPrefix marks a skill as good-vibes'. Harnesses show and load this name.
+const SkillPrefix = "gv-"
+
+// SkillName is the harness-facing name of a step: "gv-" + step.
+func SkillName(step string) string {
+	return SkillPrefix + step
+}
+
+// LegacyStubName is the old user-level stub name, "good-vibes-" + step. Install
+// and remove clean it up.
+func LegacyStubName(step string) string {
+	return "good-vibes-" + step
 }
 
 // StubSkill renders the user-level stub for one step. It carries a managed
@@ -181,7 +190,7 @@ func StubSkill(skill string) ([]byte, error) {
 	if err != nil {
 		return nil, err
 	}
-	header, err := yaml.Marshal(skillMeta{Name: StubName(skill), Description: description})
+	header, err := yaml.Marshal(skillMeta{Name: SkillName(skill), Description: description})
 	if err != nil {
 		return nil, fmt.Errorf("render stub for %s: %w", skill, err)
 	}
@@ -189,8 +198,8 @@ func StubSkill(skill string) ([]byte, error) {
 		"%s\n\nRun `good-vibes guide %s` and follow its output. If this repo has "+
 			"`.agents/skills/%s/SKILL.md`, read that\ninstead: the repo's own rules win.\n",
 		StubMarker,
-		skill,
-		skill,
+		SkillName(skill),
+		SkillName(skill),
 	)
 	return frontmatter.Join(header, []byte(body)), nil
 }

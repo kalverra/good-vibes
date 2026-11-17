@@ -23,7 +23,7 @@ func TestSkillsInstallWritesStubs(t *testing.T) {
 
 	require.Len(t, templates.SkillNames(), 5)
 	for _, skill := range templates.SkillNames() {
-		path := h.homePath(".claude", "skills", templates.StubName(skill), "SKILL.md")
+		path := h.homePath(".claude", "skills", templates.SkillName(skill), "SKILL.md")
 		assert.FileExists(t, path)
 		content, err := os.ReadFile(path) //nolint:gosec // test temp home
 		require.NoError(t, err)
@@ -32,7 +32,7 @@ func TestSkillsInstallWritesStubs(t *testing.T) {
 		require.NoError(t, err)
 		assert.Equal(t, string(want), string(content))
 	}
-	assert.Contains(t, out, "created  ~/.claude/skills/good-vibes-propose/SKILL.md")
+	assert.Contains(t, out, "created  ~/.claude/skills/gv-propose/SKILL.md")
 
 	for _, dir := range []string{".claude", ".agents", ".config", ".gemini"} {
 		assert.NoDirExists(t, h.path(dir), "nothing may land in the project dir")
@@ -57,19 +57,19 @@ func TestSkillsInstallSecondRunUnchanged(t *testing.T) {
 func TestSkillsInstallSkipsForeign(t *testing.T) {
 	t.Parallel()
 	h := newHarness(t)
-	foreign := h.homePath(".claude", "skills", "good-vibes-propose", "SKILL.md")
+	foreign := h.homePath(".claude", "skills", "gv-propose", "SKILL.md")
 	require.NoError(t, fsx.WriteFile(foreign, []byte("# My own propose\n")))
 
 	out := h.mustRun("skills", "install", "--harness", "claude")
-	assert.Contains(t, out, "skipped  ~/.claude/skills/good-vibes-propose/SKILL.md (not managed by good-vibes)")
+	assert.Contains(t, out, "skipped  ~/.claude/skills/gv-propose/SKILL.md (not managed by good-vibes)")
 	content, err := os.ReadFile(foreign) //nolint:gosec // test temp home
 	require.NoError(t, err)
 	assert.Equal(t, "# My own propose\n", string(content))
-	assert.FileExists(t, h.homePath(".claude", "skills", "good-vibes-design", "SKILL.md"),
+	assert.FileExists(t, h.homePath(".claude", "skills", "gv-design", "SKILL.md"),
 		"a foreign file does not stop the other stubs")
 
 	out = h.mustRun("skills", "install", "--harness", "claude", "--force")
-	assert.Contains(t, out, "replaced ~/.claude/skills/good-vibes-propose/SKILL.md (not managed)")
+	assert.Contains(t, out, "replaced ~/.claude/skills/gv-propose/SKILL.md (not managed)")
 	content, err = os.ReadFile(foreign) //nolint:gosec // test temp home
 	require.NoError(t, err)
 	assert.Contains(t, string(content), templates.StubMarker)
@@ -81,12 +81,12 @@ func TestSkillsInstallSkipsForeign(t *testing.T) {
 func TestSkillsInstallRefreshesManaged(t *testing.T) {
 	t.Parallel()
 	h := newHarness(t)
-	stale := h.homePath(".claude", "skills", "good-vibes-propose", "SKILL.md")
-	require.NoError(t, fsx.WriteFile(stale, []byte("---\nname: good-vibes-propose\n---\n\n"+templates.StubMarker+"\n")))
+	stale := h.homePath(".claude", "skills", "gv-propose", "SKILL.md")
+	require.NoError(t, fsx.WriteFile(stale, []byte("---\nname: gv-propose\n---\n\n"+templates.StubMarker+"\n")))
 
 	out := h.mustRun("skills", "install", "--harness", "claude")
 
-	assert.Contains(t, out, "updated  ~/.claude/skills/good-vibes-propose/SKILL.md")
+	assert.Contains(t, out, "updated  ~/.claude/skills/gv-propose/SKILL.md")
 	content, err := os.ReadFile(stale) //nolint:gosec // test temp home
 	require.NoError(t, err)
 	want, err := templates.StubSkill("propose")
@@ -100,18 +100,18 @@ func TestSkillsRemoveDeletesOnlyManaged(t *testing.T) {
 	t.Parallel()
 	h := newHarness(t)
 	h.mustRun("skills", "install", "--harness", "claude")
-	foreign := h.homePath(".claude", "skills", "good-vibes-propose", "SKILL.md")
+	foreign := h.homePath(".claude", "skills", "gv-propose", "SKILL.md")
 	require.NoError(t, fsx.WriteFile(foreign, []byte("# My own propose\n")))
 
 	out := h.mustRun("skills", "remove", "--harness", "claude")
 
-	assert.Contains(t, out, "skipped  ~/.claude/skills/good-vibes-propose/SKILL.md (not managed by good-vibes)")
+	assert.Contains(t, out, "skipped  ~/.claude/skills/gv-propose/SKILL.md (not managed by good-vibes)")
 	assert.FileExists(t, foreign)
 	for _, skill := range templates.SkillNames() {
 		if skill == "propose" {
 			continue
 		}
-		path := h.homePath(".claude", "skills", templates.StubName(skill), "SKILL.md")
+		path := h.homePath(".claude", "skills", templates.SkillName(skill), "SKILL.md")
 		assert.NoFileExists(t, path)
 		assert.NoDirExists(t, filepath.Dir(path), "the empty stub folder is pruned")
 	}
@@ -136,13 +136,13 @@ func TestSkillsDirWritesGivenFolder(t *testing.T) {
 
 	out := h.mustRun("skills", "install", "--dir", custom)
 
-	assert.Contains(t, out, filepath.Join(custom, "good-vibes-propose", "SKILL.md"))
-	assert.FileExists(t, filepath.Join(custom, "good-vibes-propose", "SKILL.md"))
+	assert.Contains(t, out, filepath.Join(custom, "gv-propose", "SKILL.md"))
+	assert.FileExists(t, filepath.Join(custom, "gv-propose", "SKILL.md"))
 	assert.NoDirExists(t, h.path(".claude"))
 
 	out = h.mustRun("skills", "remove", "--dir", custom)
-	assert.Contains(t, out, "removed  "+filepath.Join(custom, "good-vibes-propose", "SKILL.md"))
-	assert.NoDirExists(t, filepath.Join(custom, "good-vibes-propose"))
+	assert.Contains(t, out, "removed  "+filepath.Join(custom, "gv-propose", "SKILL.md"))
+	assert.NoDirExists(t, filepath.Join(custom, "gv-propose"))
 }
 
 // TestSkillsInstallDefaultsToExistingHarnessFolders checks no --harness means
@@ -155,8 +155,8 @@ func TestSkillsInstallDefaultsToExistingHarnessFolders(t *testing.T) {
 
 	h.mustRun("skills", "install")
 
-	assert.FileExists(t, h.homePath(".claude", "skills", "good-vibes-propose", "SKILL.md"))
-	assert.FileExists(t, h.homePath(".config", "opencode", "skills", "good-vibes-propose", "SKILL.md"))
+	assert.FileExists(t, h.homePath(".claude", "skills", "gv-propose", "SKILL.md"))
+	assert.FileExists(t, h.homePath(".config", "opencode", "skills", "gv-propose", "SKILL.md"))
 	assert.NoDirExists(t, h.homePath(".gemini"), "a harness folder that does not exist is skipped")
 	assert.NoDirExists(t, h.homePath(".agents"), "a harness folder that does not exist is skipped")
 }

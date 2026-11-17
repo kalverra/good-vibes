@@ -1,5 +1,5 @@
 ---
-name: propose
+name: gv-propose
 description: Write a good-vibes proposal in changes/<slug>/proposal.md. Use when the user wants to propose a change, start a new feature, or asks for a proposal.
 ---
 

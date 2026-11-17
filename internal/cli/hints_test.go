@@ -25,12 +25,24 @@ func TestProposeHintWithoutRepoSkill(t *testing.T) {
 func TestProposeHintSilencedByRepoSkill(t *testing.T) {
 	t.Parallel()
 	h := newHarness(t)
-	require.NoError(t, fsx.WriteFile(h.path(".agents/skills/propose/SKILL.md"), []byte("# Our propose\n")))
+	require.NoError(t, fsx.WriteFile(h.path(".agents/skills/gv-propose/SKILL.md"), []byte("# Our propose\n")))
 
 	out := h.mustRun("propose", "rate-limit-api")
 
 	assert.Contains(t, out, "created changes/rate-limit-api/proposal.md")
 	assert.NotContains(t, out, "Next:")
+}
+
+// TestProposeHintIgnoresLegacyRepoSkill checks a bare skill folder from an old
+// install no longer silences the hint, because nothing loads it.
+func TestProposeHintIgnoresLegacyRepoSkill(t *testing.T) {
+	t.Parallel()
+	h := newHarness(t)
+	require.NoError(t, fsx.WriteFile(h.path(".agents/skills/propose/SKILL.md"), []byte("# Our propose\n")))
+
+	out := h.mustRun("propose", "rate-limit-api")
+
+	assert.Contains(t, out, "Next: fill it in (good-vibes guide propose)")
 }
 
 // TestDesignHintsWithoutRepoSkill covers both hints: one after scaffolding and
@@ -58,7 +70,7 @@ func TestDesignHintsSilencedByRepoSkill(t *testing.T) {
 	t.Parallel()
 	h := newHarness(t)
 	h.mustRun("propose", "rate-limit-api")
-	require.NoError(t, fsx.WriteFile(h.path(".agents/skills/design/SKILL.md"), []byte("# Our design\n")))
+	require.NoError(t, fsx.WriteFile(h.path(".agents/skills/gv-design/SKILL.md"), []byte("# Our design\n")))
 
 	out := h.mustRun("design", "rate-limit-api")
 	assert.Contains(t, out, "created changes/rate-limit-api/design.md")

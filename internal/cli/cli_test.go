@@ -133,8 +133,8 @@ func TestInitCreatesProject(t *testing.T) {
 	assert.Contains(t, out, "created  good-vibes.toml")
 	assert.Contains(t, out, "created  rumdl.toml")
 	assert.Contains(t, out, "created  AGENTS.md")
-	assert.Contains(t, out, "created  .agents/skills/propose/SKILL.md")
-	assert.Contains(t, out, "linked   .claude/skills/propose")
+	assert.Contains(t, out, "created  .agents/skills/gv-propose/SKILL.md")
+	assert.Contains(t, out, "linked   .claude/skills/gv-propose")
 	assert.FileExists(t, h.path("good-vibes.toml"))
 	assert.FileExists(t, h.path("rumdl.toml"))
 	assert.FileExists(t, h.path("AGENTS.md"))
@@ -144,7 +144,11 @@ func TestInitCreatesProject(t *testing.T) {
 	assert.Contains(t, string(agents), "## good-vibes")
 	assert.Contains(t, string(agents), "### The Flow")
 	assert.Contains(t, string(agents), "`ARCHITECTURE.md` and `GLOSSARY.md`")
-	assert.FileExists(t, h.path(".agents/skills/docs/SKILL.md"))
+	assert.FileExists(t, h.path(".agents/skills/gv-docs/SKILL.md"))
+	assert.NoDirExists(t, h.path(".agents/skills/propose"), "skills carry the gv- prefix")
+	propose, err := os.ReadFile(h.path(".agents/skills/gv-propose/SKILL.md"))
+	require.NoError(t, err)
+	assert.Contains(t, string(propose), "name: gv-propose")
 	assert.NoDirExists(t, h.path("changes/archive"))
 	assert.FileExists(t, h.path("docs/runbooks/.gitkeep"))
 
@@ -163,9 +167,9 @@ func TestInitCreatesProject(t *testing.T) {
 	assert.Contains(t, string(ignore), "good-vibes.local.toml")
 	assert.Contains(t, string(ignore), ".rumdl_cache/")
 
-	target, err := os.Readlink(h.path(".claude/skills/propose"))
+	target, err := os.Readlink(h.path(".claude/skills/gv-propose"))
 	require.NoError(t, err)
-	assert.Equal(t, filepath.Join("..", "..", ".agents", "skills", "propose"), target)
+	assert.Equal(t, filepath.Join("..", "..", ".agents", "skills", "gv-propose"), target)
 }
 
 func TestInitSkipsLinkWhenHarnessSkillsSymlinksAgentsSkills(t *testing.T) {
@@ -181,12 +185,12 @@ func TestInitSkipsLinkWhenHarnessSkillsSymlinksAgentsSkills(t *testing.T) {
 	out := h.mustRun("init", "--harness", "claude", "--force")
 
 	assert.Contains(t, out, "skipped  .claude/skills (links to .agents/skills)")
-	assert.FileExists(t, h.path(".agents", "skills", "propose", "SKILL.md"))
-	assert.FileExists(t, h.path(".claude", "skills", "propose", "SKILL.md"))
+	assert.FileExists(t, h.path(".agents", "skills", "gv-propose", "SKILL.md"))
+	assert.FileExists(t, h.path(".claude", "skills", "gv-propose", "SKILL.md"))
 
-	info, err := os.Lstat(h.path(".agents", "skills", "propose"))
+	info, err := os.Lstat(h.path(".agents", "skills", "gv-propose"))
 	require.NoError(t, err)
-	assert.True(t, info.IsDir(), ".agents/skills/propose should remain a directory, not a symlink")
+	assert.True(t, info.IsDir(), ".agents/skills/gv-propose should remain a directory, not a symlink")
 }
 
 func TestInitSecondRunSkips(t *testing.T) {

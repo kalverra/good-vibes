@@ -56,7 +56,7 @@ func (c *command) skillsInstallCmd() *cobra.Command {
 	cmd := &cobra.Command{
 		Use:   "install",
 		Short: "Write managed skill stubs into your harness folders",
-		Long: "Writes good-vibes-<step>/SKILL.md for every step into each selected harness\n" +
+		Long: "Writes gv-<step>/SKILL.md for every step into each selected harness\n" +
 			"folder. With no --harness, it installs for every harness whose user folder\n" +
 			"already exists. --dir writes into an explicit skills folder instead. A file\n" +
 			"without the managed marker is left alone unless --force is set.",
@@ -81,7 +81,7 @@ func (c *command) skillsRemoveCmd() *cobra.Command {
 	cmd := &cobra.Command{
 		Use:   "remove",
 		Short: "Remove the managed skill stubs you installed",
-		Long: "Deletes good-vibes-<step>/SKILL.md from each selected harness folder and\n" +
+		Long: "Deletes gv-<step>/SKILL.md from each selected harness folder and\n" +
 			"prunes the empty stub folders. Files without the managed marker are left\n" +
 			"alone and reported.",
 		Example: `good-vibes skills remove
@@ -106,7 +106,7 @@ func (c *command) runSkills(harnesses []string, dir string, force, install bool)
 	}
 	for _, root := range roots {
 		for _, skill := range templates.SkillNames() {
-			path := filepath.Join(root, templates.StubName(skill), "SKILL.md")
+			path := filepath.Join(root, templates.SkillName(skill), "SKILL.md")
 			shown := displaySkillPath(home, path)
 			if install {
 				if err := installStub(c.app.Stdout, path, shown, skill, force); err != nil {

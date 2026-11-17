@@ -135,6 +135,24 @@ func TestSkillDescription(t *testing.T) {
 	}
 }
 
+func TestEmbeddedSkillsCarryPrefix(t *testing.T) {
+	t.Parallel()
+	for _, skill := range templates.SkillNames() {
+		t.Run(skill, func(t *testing.T) {
+			t.Parallel()
+			content, err := templates.Render(templates.SkillFile(skill), templates.Data{})
+			require.NoError(t, err)
+			header, _, ok := frontmatter.Split(content)
+			require.True(t, ok, "a skill needs front matter")
+			var meta struct {
+				Name string `yaml:"name"`
+			}
+			require.NoError(t, yaml.Unmarshal(header, &meta))
+			assert.Equal(t, templates.SkillName(skill), meta.Name)
+		})
+	}
+}
+
 func TestStubSkill(t *testing.T) {
 	t.Parallel()
 	for _, skill := range templates.SkillNames() {
@@ -144,10 +162,11 @@ func TestStubSkill(t *testing.T) {
 			require.NoError(t, err)
 			text := string(content)
 
-			assert.Equal(t, "good-vibes-"+skill, templates.StubName(skill))
+			assert.Equal(t, "gv-"+skill, templates.SkillName(skill))
+			assert.Equal(t, "good-vibes-"+skill, templates.LegacyStubName(skill))
 			assert.Contains(t, text, templates.StubMarker)
-			assert.Contains(t, text, "good-vibes guide "+skill)
-			assert.Contains(t, text, ".agents/skills/"+skill+"/SKILL.md")
+			assert.Contains(t, text, "good-vibes guide "+templates.SkillName(skill))
+			assert.Contains(t, text, ".agents/skills/"+templates.SkillName(skill)+"/SKILL.md")
 
 			header, _, ok := frontmatter.Split(content)
 			require.True(t, ok, "a stub needs front matter")
@@ -158,7 +177,7 @@ func TestStubSkill(t *testing.T) {
 			require.NoError(t, yaml.Unmarshal(header, &meta))
 			description, err := templates.SkillDescription(skill)
 			require.NoError(t, err)
-			assert.Equal(t, templates.StubName(skill), meta.Name)
+			assert.Equal(t, templates.SkillName(skill), meta.Name)
 			assert.Equal(t, description, meta.Description)
 		})
 	}
@@ -207,7 +226,7 @@ func TestSkillsHaveFrontMatter(t *testing.T) {
 			t.Parallel()
 			content, err := templates.Render(templates.SkillFile(skill), templates.Data{})
 			require.NoError(t, err)
-			assert.Contains(t, string(content), "name: "+skill)
+			assert.Contains(t, string(content), "name: "+templates.SkillName(skill))
 			assert.Contains(t, string(content), "description:")
 		})
 	}
