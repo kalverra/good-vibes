@@ -168,7 +168,7 @@ Effort: easy (one pattern applied across a known set of files; migration is plai
 
 ### Phase 2: Dogfood and docs
 
-- [ ] Run `good-vibes init --harness claude` in this repo to move its own skills to `gv-<step>`
+- [x] Run `good-vibes init --harness claude` in this repo to move its own skills to `gv-<step>`
 - [ ] Docs: rewrite skill names in `README.md`, `AGENTS.md`, the embedded `agents.md`, `docs/guides/getting-started.md`,
       `docs/guides/agent-access.md` (including the stub-prefix explanation), `docs/guides/tickets.md`,
       `docs/concepts/change-lifecycle.md`, and `docs/reference/commands.md`; then `rg` for bare skill names to confirm
