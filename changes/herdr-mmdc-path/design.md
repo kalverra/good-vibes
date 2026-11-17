@@ -94,3 +94,7 @@ Effort: easy (one installer transformation and one fixed shell wrapper, with no 
   regressions.
 - [x] Docs: update `docs/guides/herdr.md` and the Mermaid source comments to explain setup-time discovery and when to
   rerun setup, then run the Go, mod, docs, and affected-app checks.
+
+## Reviews
+
+- [x] Final review: claude@claude-sonnet-5-5

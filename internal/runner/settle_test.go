@@ -63,9 +63,6 @@ func TestSettleWaitsForAgentThatWakesItself(t *testing.T) {
 		t.Run(name, func(t *testing.T) {
 			t.Parallel()
 			fake := newFakeHC()
-			// The quiet window has to outlast the polls that consume the
-			// scripted wake, or a busy machine settles the turn before the
-			// agent wakes.
 			runner := newCoreRunnerWith(t, fake, SettleOptions{
 				Quiet: 100 * time.Millisecond,
 				Poll:  time.Millisecond,
@@ -76,8 +73,12 @@ func TestSettleWaitsForAgentThatWakesItself(t *testing.T) {
 			adapter, agent := newWorker(t, runner)
 			fake.sendStatus = statusDone
 			fake.mu.Lock()
-			// The turn ends, stays settled for a poll, then a timer wakes it.
-			fake.getScript[agent] = []fakeHCTerminal{{status: statusDone}, {status: statusDone}, wake}
+			// The prompt reports the turn done, and the first look after it
+			// shows the agent awake again. The wake cannot be scripted behind a
+			// poll: the quiet window races it, so a busy machine settles the
+			// turn before the agent wakes.
+			fake.sendWait = &waitResult{Ended: true, Reason: "status", Status: statusDone, Turn: 1}
+			fake.getScript[agent] = []fakeHCTerminal{wake}
 			fake.waitResults = []waitResult{{Ended: true, Reason: "status", Status: statusDone}}
 			fake.mu.Unlock()
 
