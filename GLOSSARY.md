@@ -62,6 +62,13 @@ it.
 
 _Avoid:_ affected docs, touched docs
 
+## Doc verdict
+
+A final reviewer's line for one doc on the impact list: `still true: <why>` or `stale: <what is wrong and the fix>`.
+Verdicts live under `## Docs checked`. A stale verdict becomes a `[Docs]` issue; a missing one is the reviewer's gap.
+
+_Avoid:_ doc check, doc finding
+
 ## Generated region
 
 A span of a doc between `<!-- good-vibes:generated <name> -->` and `<!-- good-vibes:end <name> -->` whose body comes

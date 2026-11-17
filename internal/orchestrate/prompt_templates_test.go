@@ -9,6 +9,7 @@ import (
 
 	"github.com/kalverra/good-vibes/internal/change"
 	"github.com/kalverra/good-vibes/internal/config"
+	"github.com/kalverra/good-vibes/internal/docs"
 	"github.com/kalverra/good-vibes/internal/fsx"
 )
 
@@ -149,7 +150,7 @@ func TestDefaultFinalReviewerTemplateDocsSection(t *testing.T) {
 	fresh.DocsMap = "# demo\n\n## Concept\n\n- [Limits](concepts/limits.md): How limits apply.\n"
 	prompt, err := renderPrompt(prompts.finalReviewer, fresh)
 	require.NoError(t, err)
-	assert.Contains(t, prompt, "## Docs")
+	assert.Contains(t, prompt, "## Docs\n")
 	assert.Contains(t, prompt, "This change touched: docs/concepts/limits.md")
 	assert.Contains(t, prompt, "[Limits](concepts/limits.md)")
 	assert.Contains(t, prompt, "Tests, Docs, Performance")
@@ -158,8 +159,63 @@ func TestDefaultFinalReviewerTemplateDocsSection(t *testing.T) {
 	resumed.DocsMap = ""
 	prompt, err = renderPrompt(prompts.finalReviewer, resumed)
 	require.NoError(t, err)
-	assert.NotContains(t, prompt, "## Docs")
-	assert.NotContains(t, prompt, "docs/concepts/limits.md")
+	assert.NotContains(t, prompt, "## Docs\n")
+	assert.NotContains(t, prompt, "This change touched: docs/concepts/limits.md")
+}
+
+// TestDefaultFinalReviewerTemplateImpactDocs checks that the impact list
+// reaches a reviewer on every turn, fresh or resumed, and that the stale
+// verdict shape appears in the verdict instructions.
+func TestDefaultFinalReviewerTemplateImpactDocs(t *testing.T) {
+	t.Parallel()
+	prompts, err := loadReviewPrompts(config.Config{}, t.TempDir())
+	require.NoError(t, err)
+	assert.True(t, prompts.finalDocsAsked)
+
+	base := finalReviewerPrompt{
+		Slug:        "rate-limit-api",
+		Reviewer:    "claude:top",
+		Number:      1,
+		VerdictPath: "/tmp/final.md",
+		ImpactDocs: []docs.ImpactDoc{{
+			Rel:     "docs/concepts/living-docs.md",
+			Entries: []string{"internal/docs"},
+			Changed: []string{"internal/docs/lint.go", "internal/docs/names.go"},
+		}},
+	}
+	fresh := base
+	fresh.DocsMap = "# demo\n\n## Concept\n\n- [Limits](concepts/limits.md): How limits apply.\n"
+	for name, data := range map[string]finalReviewerPrompt{"fresh": fresh, "resumed": base} {
+		prompt, err := renderPrompt(prompts.finalReviewer, data)
+		require.NoError(t, err)
+		assert.Contains(t, prompt, "## Docs to check\n\nEach doc below covers code this diff changed", name)
+		assert.Contains(t, prompt, "- docs/concepts/living-docs.md (internal/docs: lint.go, names.go)", name)
+		assert.Contains(t, prompt, "still true: <why>", name)
+		assert.Contains(t, prompt, "## Docs checked", name)
+	}
+}
+
+func TestLoadReviewPromptsDetectsImpactDocs(t *testing.T) {
+	t.Parallel()
+	dir := t.TempDir()
+	require.NoError(t, fsx.WriteFile(filepath.Join(dir, "plain.md"), []byte(
+		"# Custom final review for {{.Slug}}\n",
+	)))
+	require.NoError(t, fsx.WriteFile(filepath.Join(dir, "docs.md"), []byte(
+		"# Custom final review for {{.Slug}}\n\n{{if .ImpactDocs}}{{.ImpactDocList}}{{end}}\n",
+	)))
+
+	plain, err := loadReviewPrompts(config.Config{Implement: config.ImplementConfig{
+		Prompts: config.PromptConfig{FinalReviewer: "plain.md"},
+	}}, dir)
+	require.NoError(t, err)
+	assert.False(t, plain.finalDocsAsked, "a template that never renders the list is not held to verdicts")
+
+	asked, err := loadReviewPrompts(config.Config{Implement: config.ImplementConfig{
+		Prompts: config.PromptConfig{FinalReviewer: "docs.md"},
+	}}, dir)
+	require.NoError(t, err)
+	assert.True(t, asked.finalDocsAsked)
 }
 
 func TestLoadReviewPromptsUsesFinalOverrides(t *testing.T) {

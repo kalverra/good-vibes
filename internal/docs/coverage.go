@@ -91,6 +91,29 @@ type ImpactDoc struct {
 	Changed []string
 }
 
+// Detail renders the covers entries the diff hit and the paths under them. A
+// path relative to its entry stays short; a direct hit shows the entry name.
+func (d ImpactDoc) Detail() string {
+	parts := make([]string, 0, len(d.Entries))
+	for _, entry := range d.Entries {
+		hits := make([]string, 0, len(d.Changed))
+		for _, changed := range d.Changed {
+			switch {
+			case changed == entry:
+				hits = append(hits, path.Base(changed))
+			case strings.HasPrefix(changed, entry+"/"):
+				hits = append(hits, strings.TrimPrefix(changed, entry+"/"))
+			}
+		}
+		if len(hits) == 0 {
+			parts = append(parts, entry)
+			continue
+		}
+		parts = append(parts, entry+": "+strings.Join(hits, ", "))
+	}
+	return strings.Join(parts, "; ")
+}
+
 // Impact returns the docs to re-check for a set of changed paths, sorted by
 // Rel. A doc is on the list when a changed path equals one of its covers
 // entries or sits under one, and the diff did not edit the doc itself. Decision

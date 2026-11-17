@@ -527,7 +527,7 @@ Effort: easy (one read-only command over tracked files that follows the `docs` c
 Effort: hard (changes the verdict parser every reviewer shares, adds a reviewer-only turn inside the final gate before
 it decides, and keeps the prompt contract custom templates depend on)
 
-- [ ] Add `.ImpactDocs` to the final reviewer prompt on every turn, the `## Docs to check` section and summary-fallback
+- [x] Add `.ImpactDocs` to the final reviewer prompt on every turn, the `## Docs to check` section and summary-fallback
       wording in `prompts/final-reviewer.md`, the `## Docs checked` parse into `Verdict.Docs`, and the stale-verdict
       `[Docs]` issue, enforced only when the template source renders `.ImpactDocs`; update the final gate and prompt
       override text in `docs/concepts/orchestrated-runs.md` and `docs/reference/config.md`, the run bullet of the Doc

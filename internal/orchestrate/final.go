@@ -437,7 +437,7 @@ func (l *lane) finalReview(
 	}
 	proposalBody := l.readProposal()
 	handoffs := l.allHandoffs(todo)
-	docsMap, touchedDocs, err := l.finalDocs()
+	docsMap, touchedDocs, impactDocs, err := l.finalDocs()
 	if err != nil {
 		return nil, err
 	}
@@ -477,6 +477,7 @@ func (l *lane) finalReview(
 			Context:       reviewContext,
 			DocsMap:       reviewDocsMap,
 			TouchedDocs:   touchedDocs,
+			ImpactDocs:    impactDocs,
 			Verify:        verification.Summary(),
 			VerifySkipped: verifySkipped,
 			Diff:          diffText,
@@ -506,29 +507,31 @@ func (l *lane) finalReview(
 	if err != nil {
 		return nil, l.stop(err.Error())
 	}
+	applyDocVerdicts(verdicts, impactDocs, l.r.prompts.finalDocsAsked)
 	if err := l.checkReviewTree(preTree); err != nil {
 		return nil, err
 	}
 	return verdicts, nil
 }
 
-// finalDocs returns the docs map and the docs paths the run diff touches. The
-// map comes from a fresh scan of the worktree, so a run that forgot `docs
-// index` still gives reviewers the true map. A failed scan costs the map, not
-// the run: docs context is advice.
-func (l *lane) finalDocs() (string, []string, error) {
+// finalDocs returns the docs map, the docs paths the run diff touches, and the
+// docs whose coverage the diff hit without editing them. The map and impact
+// list come from a fresh scan of the worktree, so a run that forgot `docs
+// index` still gives reviewers the true map. A failed scan costs both, not the
+// run: docs context is advice.
+func (l *lane) finalDocs() (string, []string, []docs.ImpactDoc, error) {
 	changed, err := l.worktree.ChangedSince(l.r.run.Base)
 	if err != nil {
-		return "", nil, fmt.Errorf("read the run's doc changes: %w", err)
+		return "", nil, nil, fmt.Errorf("read the run's doc changes: %w", err)
 	}
 	tree := docs.NewTree(l.worktree.Dir, l.r.opts.Config.Docs)
 	touched := touchedDocs(changed, tree, l.r.opts.Config.Docs.HighLevel)
 	scan, err := tree.Scan()
 	if err != nil {
 		l.r.report("final review: docs map unavailable: %v", err)
-		return "", touched, nil
+		return "", touched, nil, nil
 	}
-	return string(scan.LLMSTxt(l.r.repo.ProjectName())), touched, nil
+	return string(scan.LLMSTxt(l.r.repo.ProjectName())), touched, scan.Impact(changed), nil
 }
 
 // touchedDocs filters the run diff to the docs tree and the configured

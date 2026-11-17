@@ -376,6 +376,21 @@ func writeVerdict(path, verdict, findings string) error {
 	return fsx.WriteFile(path, []byte(b.String()))
 }
 
+// writeVerdictWithDocs writes a verdict file with a Docs checked section.
+func writeVerdictWithDocs(path, verdict string, docs ...string) error {
+	var b strings.Builder
+	fmt.Fprintf(&b, "---\nverdict: %s\nreviewer: fake\n---\n# Review\n\n", verdict)
+	b.WriteString("## Intent\n\nReviewing the change.\n\n")
+	b.WriteString("## Good\n\n- Keeps the seam.\n")
+	if len(docs) > 0 {
+		b.WriteString("\n## Docs checked\n\n")
+		for _, doc := range docs {
+			b.WriteString("- " + doc + "\n")
+		}
+	}
+	return fsx.WriteFile(path, []byte(b.String()))
+}
+
 // newRunProject creates a git project with a designed change.
 func newRunProject(t *testing.T) (string, config.Config) {
 	t.Helper()
@@ -1248,8 +1263,8 @@ func TestRunFinalReviewOmitsDocsMapOnResumedTurn(t *testing.T) {
 		}
 	}
 	require.Len(t, prompts, 2)
-	assert.Contains(t, prompts[0], "## Docs", "a fresh session gets the map")
-	assert.NotContains(t, prompts[1], "## Docs", "a resumed session already holds it")
+	assert.Contains(t, prompts[0], "## Docs\n", "a fresh session gets the map")
+	assert.NotContains(t, prompts[1], "## Docs\n", "a resumed session already holds it")
 }
 
 func TestRunFinalReviewDocsScanFailureStillReviews(t *testing.T) {
@@ -1269,9 +1284,124 @@ func TestRunFinalReviewDocsScanFailureStillReviews(t *testing.T) {
 
 	prompt := finalGatePrompt(t, fake)
 	require.NotEmpty(t, prompt)
-	assert.NotContains(t, prompt, "## Docs", "a failed scan drops the section")
+	assert.NotContains(t, prompt, "## Docs\n", "a failed scan drops the map section")
 	assert.Contains(t, prompt, "## Verdict")
 	assert.Contains(t, output, "docs map unavailable")
+}
+
+// workDoc renders a living doc that covers work.txt.
+func workDoc(body string) string {
+	return fmt.Sprintf(`---
+id: work
+title: Work
+type: concept
+summary: How the worker writes files.
+covers:
+  - work.txt
+---
+# Work
+
+%s
+`, body)
+}
+
+// commitWorkDoc writes and commits a doc that covers work.txt.
+func commitWorkDoc(t *testing.T, dir string) string {
+	t.Helper()
+	path := filepath.Join(dir, "docs", "concepts", "work.md")
+	require.NoError(t, fsx.WriteFile(path, []byte(workDoc("The worker writes work.txt."))))
+	gitRun(t, dir, "add", "docs")
+	gitRun(t, dir, "commit", "-q", "-m", "add work doc")
+	return path
+}
+
+func TestRunFinalReviewListsImpactDocs(t *testing.T) {
+	t.Parallel()
+	dir, cfg := newRunProject(t)
+	commitWorkDoc(t, dir)
+	cfg.Implement.Final.Reviewers = []string{"fake"}
+	fake := &fakeHarness{}
+	fake.onReviewer = func(_ *fakeHarness, path string) error {
+		if !strings.Contains(path, "final-review-") {
+			return nil
+		}
+		return writeVerdictWithDocs(path, "approve",
+			"docs/concepts/work.md — still true: the worker still writes work.txt.")
+	}
+
+	run, output, err := startRun(t, dir, cfg, fake, false)
+	require.NoError(t, err, output)
+	assert.Equal(t, orchestrate.Done, run.Status)
+	require.NotNil(t, run.Gate)
+	assert.Empty(t, run.Gate.Issues, "a still-true verdict is not a finding")
+
+	prompt := finalGatePrompt(t, fake)
+	require.NotEmpty(t, prompt)
+	assert.Contains(t, prompt, "## Docs to check\n\nEach doc below covers code this diff changed")
+	assert.Contains(t, prompt, "- docs/concepts/work.md")
+	assert.Contains(t, prompt, "work.txt")
+}
+
+// TestRunFinalReviewStaleDocStartsFixRound checks that a stale doc verdict
+// becomes a final issue and that editing the doc drops it from the next list.
+func TestRunFinalReviewStaleDocStartsFixRound(t *testing.T) {
+	t.Parallel()
+	dir, cfg := newRunProject(t)
+	docPath := commitWorkDoc(t, dir)
+	cfg.Implement.Final.Reviewers = []string{"fake"}
+	fake := &fakeHarness{}
+	finalReviews := 0
+	fake.onReviewer = func(_ *fakeHarness, path string) error {
+		if !strings.Contains(path, "final-review-") {
+			return nil
+		}
+		finalReviews++
+		if finalReviews == 1 {
+			return writeVerdictWithDocs(path, "approve",
+				"docs/concepts/work.md — stale: the doc still describes the old worker.")
+		}
+		return nil
+	}
+	fake.onWorker = func(_ *fakeHarness, req harness.Request) error {
+		if req.Step.Kind != orchestrate.StepFinalFix {
+			return nil
+		}
+		rel, err := filepath.Rel(dir, docPath)
+		if err != nil {
+			return err
+		}
+		return fsx.WriteFile(
+			filepath.Join(req.Dir, rel),
+			[]byte(workDoc("The worker writes work.txt in rounds.")),
+		)
+	}
+
+	run, output, err := startRun(t, dir, cfg, fake, false)
+	require.NoError(t, err, output)
+	assert.Equal(t, orchestrate.Done, run.Status)
+	assert.Equal(t, 2, finalReviews, "the stale doc round and the approving round")
+
+	fake.mu.Lock()
+	var prompts []string
+	var fixPrompt string
+	for _, req := range fake.reviewerRequests {
+		if req.Step.Kind == orchestrate.StepFinalReview {
+			prompts = append(prompts, req.Prompt)
+		}
+	}
+	for _, req := range fake.workerRequests {
+		if req.Step.Kind == orchestrate.StepFinalFix {
+			fixPrompt = req.Prompt
+		}
+	}
+	fake.mu.Unlock()
+	require.Len(t, prompts, 2)
+	assert.Contains(t, prompts[0], "Each doc below covers code this diff changed")
+	assert.Contains(t, prompts[0], "- docs/concepts/work.md")
+	assert.NotContains(t, prompts[1], "Each doc below covers code this diff changed",
+		"an edited doc drops off the list")
+	assert.Contains(t, fixPrompt,
+		"[Docs] docs/concepts/work.md — the doc still describes the old worker.")
 }
 
 // glossaryDoc renders a small entries-guarded doc with one Run term.

@@ -31,6 +31,9 @@ type promptSet struct {
 	finalWorker   *template.Template
 	finalReviewer *template.Template
 	context       string
+	// finalDocsAsked is true when the final reviewer template renders
+	// .ImpactDocs, so the reviewer is held to a verdict for every listed doc.
+	finalDocsAsked bool
 }
 
 // loadReviewPrompts reads the review context and parses the reviewer and
@@ -99,12 +102,13 @@ func loadReviewPrompts(cfg config.Config, projectDir string) (promptSet, error) 
 	}
 
 	return promptSet{
-		reviewer:      reviewer,
-		handoff:       handoff,
-		integration:   integration,
-		finalWorker:   finalWorker,
-		finalReviewer: finalReviewer,
-		context:       context,
+		reviewer:       reviewer,
+		handoff:        handoff,
+		integration:    integration,
+		finalWorker:    finalWorker,
+		finalReviewer:  finalReviewer,
+		context:        context,
+		finalDocsAsked: strings.Contains(finalReviewerSource, ".ImpactDocs"),
 	}, nil
 }
 

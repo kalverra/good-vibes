@@ -12,6 +12,7 @@ import (
 
 	"github.com/kalverra/good-vibes/internal/change"
 	"github.com/kalverra/good-vibes/internal/config"
+	"github.com/kalverra/good-vibes/internal/docs"
 	"github.com/kalverra/good-vibes/internal/fsx"
 	"github.com/kalverra/good-vibes/internal/gate"
 )
@@ -160,6 +161,84 @@ Please fix it.
 
 	_, err = ParseVerdict(filepath.Join(dir, "missing.md"), "fallback")
 	require.Error(t, err)
+}
+
+func TestParseVerdictDocsChecked(t *testing.T) {
+	t.Parallel()
+	dir := t.TempDir()
+	path := writeTestFile(t, filepath.Join(dir, "docs.md"), `---
+verdict: approve
+reviewer: claude:top
+---
+# Review
+
+## Intent
+
+The docs still hold.
+
+## Good
+
+- Keeps the seam.
+
+## Docs checked
+
+- docs/concepts/living-docs.md — still true: lint gains a rule, the concept is unchanged.
+- `+"`docs/reference/config.md`"+`: stale: the Keys table lacks docs.coverage.ignore.
+  Fix: run docs generate.
+- docs/guides/other.md - stale: the old command name is gone.
+- docs/guides/unreadable.md => stale: a novel separator.
+`)
+	verdict, err := ParseVerdict(path, "fallback")
+	require.NoError(t, err)
+	assert.True(t, verdict.Approved, "doc verdicts are not finding bullets")
+	assert.Empty(t, verdict.Issues)
+	assert.Equal(t, []DocVerdict{
+		{
+			Path:   "docs/concepts/living-docs.md",
+			Reason: "lint gains a rule, the concept is unchanged.",
+		},
+		{
+			Path:   "docs/reference/config.md",
+			Stale:  true,
+			Reason: "the Keys table lacks docs.coverage.ignore. Fix: run docs generate.",
+		},
+		{
+			Path:   "docs/guides/other.md",
+			Stale:  true,
+			Reason: "the old command name is gone.",
+		},
+	}, verdict.Docs)
+}
+
+func TestApplyDocVerdicts(t *testing.T) {
+	t.Parallel()
+	impact := []docs.ImpactDoc{{Rel: "docs/b.md"}, {Rel: "docs/a.md"}}
+	verdicts := []Verdict{{
+		Approved: true,
+		Docs: []DocVerdict{
+			{Path: "docs/b.md", Stale: true, Reason: "the old behavior is gone."},
+			{Path: "docs/a.md", Reason: "the rule is unchanged."},
+			{Path: "docs/extra.md", Stale: true, Reason: "not on the list."},
+		},
+	}}
+
+	applyDocVerdicts(verdicts, impact, true)
+
+	assert.False(t, verdicts[0].Approved, "a stale doc rejects approval")
+	assert.Equal(t, []string{"[Docs] docs/b.md — the old behavior is gone."}, verdicts[0].Issues)
+	assert.Equal(t, []DocVerdict{
+		{Path: "docs/a.md", Reason: "the rule is unchanged."},
+		{Path: "docs/b.md", Stale: true, Reason: "the old behavior is gone."},
+	}, verdicts[0].Docs, "extra docs are dropped and the rest are sorted")
+
+	unasked := []Verdict{{
+		Approved: true,
+		Docs:     []DocVerdict{{Path: "docs/b.md", Stale: true, Reason: "the old behavior is gone."}},
+	}}
+	applyDocVerdicts(unasked, impact, false)
+	assert.True(t, unasked[0].Approved, "a template without .ImpactDocs is not held to doc verdicts")
+	assert.Empty(t, unasked[0].Issues)
+	assert.Empty(t, unasked[0].Docs, "unasked docs are not recorded")
 }
 
 func TestRequireVerdictMissingIsIssue(t *testing.T) {

@@ -6,6 +6,7 @@ import (
 
 	"github.com/kalverra/good-vibes/internal/change"
 	"github.com/kalverra/good-vibes/internal/config"
+	"github.com/kalverra/good-vibes/internal/docs"
 )
 
 // workerPrompt is the context for one worker turn.
@@ -508,7 +509,11 @@ type finalReviewerPrompt struct {
 	// a fresh session, like the other static documents.
 	DocsMap string
 	// TouchedDocs are docs-root paths the run diff adds, edits, or deletes.
-	TouchedDocs   []string
+	TouchedDocs []string
+	// ImpactDocs are the docs whose coverage the run diff touched and that the
+	// diff did not edit. They are set on every turn, fresh or resumed, because
+	// a fix round can change the list.
+	ImpactDocs    []docs.ImpactDoc
 	Verify        string
 	VerifySkipped bool
 	Diff          string
@@ -524,6 +529,16 @@ func (p finalReviewerPrompt) TouchedDocList() string {
 		return "no docs"
 	}
 	return strings.Join(p.TouchedDocs, ", ")
+}
+
+// ImpactDocList is one bullet per doc on the impact list, with the covers
+// entries and changed paths that put it there.
+func (p finalReviewerPrompt) ImpactDocList() string {
+	lines := make([]string, 0, len(p.ImpactDocs))
+	for _, doc := range p.ImpactDocs {
+		lines = append(lines, "- "+doc.Rel+" ("+doc.Detail()+")")
+	}
+	return strings.Join(lines, "\n")
 }
 
 // handoffReviewPrompt asks a reviewer to check a phase handoff.

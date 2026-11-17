@@ -5,13 +5,26 @@ import (
 	"errors"
 	"fmt"
 	"os"
+	"path"
+	"sort"
 	"strings"
 
 	"gopkg.in/yaml.v3"
 
+	"github.com/kalverra/good-vibes/internal/docs"
 	"github.com/kalverra/good-vibes/internal/frontmatter"
 	"github.com/kalverra/good-vibes/internal/gate"
 )
+
+// DocVerdict is one final reviewer's answer for a doc on the impact list.
+type DocVerdict struct {
+	// Path is the project-relative doc path.
+	Path string
+	// Stale is true when the diff makes the doc wrong.
+	Stale bool
+	// Reason says why the doc still holds, or what is wrong and the fix.
+	Reason string
+}
 
 // Verdict is one reviewer's answer, read from its verdict file.
 type Verdict struct {
@@ -25,6 +38,8 @@ type Verdict struct {
 	Good []string
 	// Issues are the findings the worker must fix. Any issue rejects approval.
 	Issues []string
+	// Docs are the final reviewer's verdicts for docs on the impact list.
+	Docs []DocVerdict
 	// Path is the verdict file.
 	Path string
 }
@@ -34,6 +49,7 @@ type Verdict struct {
 const (
 	verdictSectionIntent = "intent"
 	verdictSectionGood   = "good"
+	verdictSectionDocs   = "docs checked"
 )
 
 // ParseVerdict reads a reviewer's verdict file. The front matter must say
@@ -64,7 +80,7 @@ func ParseVerdict(path, fallbackReviewer string) (Verdict, error) {
 		reviewer = fallbackReviewer
 	}
 	result := Verdict{Reviewer: reviewer, Path: path}
-	result.Intent, result.Good, result.Issues = parseVerdictBody(string(body))
+	result.Intent, result.Good, result.Issues, result.Docs = parseVerdictBody(string(body))
 	if verdict == "changes" && len(result.Issues) == 0 {
 		result.Issues = append(result.Issues, "reviewer requested changes; see "+path)
 	}
@@ -73,15 +89,17 @@ func ParseVerdict(path, fallbackReviewer string) (Verdict, error) {
 }
 
 // parseVerdictBody reads the body by level-two headings. Intent lines join
-// into one sentence, Good holds bullets to keep, and Bad (or a legacy
-// Findings) holds the issues. A legacy blocker or nit label under any section
-// other than Good becomes an issue too.
-func parseVerdictBody(body string) (string, []string, []string) {
+// into one sentence, Good holds bullets to keep, Bad (or a legacy Findings)
+// holds the issues, and Docs checked holds doc verdicts. A legacy blocker or
+// nit label under any section other than Good and Docs checked becomes an issue
+// too.
+func parseVerdictBody(body string) (string, []string, []string, []DocVerdict) {
 	var intentLines, good, issues []string
+	var docs []DocVerdict
 	section := ""
 	inFence := false
 	// current points at the list item an indented line continues: 0 none,
-	// 1 good, 2 issues.
+	// 1 good, 2 issues, 3 docs.
 	current := 0
 	for raw := range strings.SplitSeq(body, "\n") {
 		line := strings.TrimRight(raw, "\r")
@@ -124,6 +142,15 @@ func parseVerdictBody(body string) (string, []string, []string) {
 				current = 1
 				continue
 			}
+			if section == verdictSectionDocs {
+				doc, ok := parseDocVerdict(text)
+				if !ok {
+					continue
+				}
+				docs = append(docs, doc)
+				current = 3
+				continue
+			}
 			switch {
 			case hasLabel(text, "blocker"):
 				text = trimLabel(text, "blocker")
@@ -153,9 +180,113 @@ func parseVerdictBody(body string) (string, []string, []string) {
 			if len(issues) > 0 {
 				issues[len(issues)-1] += " " + trimmed
 			}
+		case 3:
+			if len(docs) > 0 {
+				docs[len(docs)-1].Reason += " " + trimmed
+			}
 		}
 	}
-	return strings.Join(intentLines, " "), good, issues
+	return strings.Join(intentLines, " "), good, issues, docs
+}
+
+// parseDocVerdict reads one `## Docs checked` bullet. The path may be in
+// backticks, a dash or colon separates it from `still true` or `stale`, and the
+// reason follows a colon. An unreadable bullet reports false so the reviewer is
+// asked again instead of the doc being judged on a guess.
+func parseDocVerdict(text string) (DocVerdict, bool) {
+	text = strings.TrimSpace(text)
+	if text == "" {
+		return DocVerdict{}, false
+	}
+	var pathText, rest string
+	if strings.HasPrefix(text, "`") {
+		end := strings.Index(text[1:], "`")
+		if end < 0 {
+			return DocVerdict{}, false
+		}
+		pathText = text[1 : 1+end]
+		rest = text[1+end+1:]
+	} else {
+		spaceCut := strings.IndexAny(text, " \t")
+		sepCut := strings.IndexAny(text, ":—–")
+		cut := spaceCut
+		if sepCut >= 0 && (cut < 0 || sepCut < cut) {
+			cut = sepCut
+		}
+		if cut < 0 {
+			return DocVerdict{}, false
+		}
+		pathText = text[:cut]
+		rest = text[cut:]
+	}
+	pathText = path.Clean(strings.TrimSpace(pathText))
+	if pathText == "" || pathText == "." {
+		return DocVerdict{}, false
+	}
+	rest = strings.TrimLeft(strings.TrimSpace(rest), "-—–:. \t")
+	lower := strings.ToLower(rest)
+	var stale bool
+	switch {
+	case strings.HasPrefix(lower, "still true"):
+		rest = rest[len("still true"):]
+	case strings.HasPrefix(lower, "stale"):
+		stale = true
+		rest = rest[len("stale"):]
+	default:
+		return DocVerdict{}, false
+	}
+	reason := strings.TrimLeft(strings.TrimSpace(rest), "-—–:. \t")
+	if reason == "" {
+		return DocVerdict{}, false
+	}
+	return DocVerdict{Path: pathText, Stale: stale, Reason: reason}, true
+}
+
+// applyDocVerdicts keeps the doc verdicts for docs on the impact list and
+// turns a stale one into a `[Docs]` issue. When the final reviewer template
+// does not render .ImpactDocs, the reviewer was never asked for doc verdicts,
+// so its docs are left unjudged and a stale line cannot reject the change.
+func applyDocVerdicts(verdicts []Verdict, impact []docs.ImpactDoc, asked bool) {
+	if !asked {
+		for i := range verdicts {
+			verdicts[i].Docs = nil
+		}
+		return
+	}
+	listed := make(map[string]bool, len(impact))
+	for _, doc := range impact {
+		listed[doc.Rel] = true
+	}
+	for i := range verdicts {
+		verdict := &verdicts[i]
+		byPath := make(map[string]DocVerdict, len(verdict.Docs))
+		order := make([]string, 0, len(verdict.Docs))
+		for _, doc := range verdict.Docs {
+			if !listed[doc.Path] {
+				continue
+			}
+			if _, ok := byPath[doc.Path]; !ok {
+				order = append(order, doc.Path)
+			}
+			byPath[doc.Path] = doc
+		}
+		sort.Strings(order)
+		kept := make([]DocVerdict, 0, len(order))
+		stale := false
+		for _, rel := range order {
+			doc := byPath[rel]
+			kept = append(kept, doc)
+			if !doc.Stale {
+				continue
+			}
+			stale = true
+			verdict.Issues = append(verdict.Issues, "[Docs] "+doc.Path+" — "+doc.Reason)
+		}
+		verdict.Docs = kept
+		if stale {
+			verdict.Approved = false
+		}
+	}
 }
 
 // levelTwoHeading returns a normalized level-two heading name.

@@ -403,14 +403,16 @@ after writing the verdict instead of reading the file back. Reviewers still read
 
 `implement.prompts.reviewer` and `implement.prompts.handoff_reviewer` replace the task and handoff prompt templates.
 `implement.prompts.final_reviewer` replaces the whole-change review template, and `implement.prompts.final_worker`
-replaces the final fix template. The final reviewer template also receives `.DocsMap` and `.TouchedDocs`: the docs map
-scanned from the worktree and the docs paths the run diff changed. `.DocsMap` is empty on a resumed reviewer
-conversation and when the scan fails; `.TouchedDocs` is set on every turn, so a custom template guards the map
-conditionally. The reviewer templates receive the prompt fields plus `.Context`; the task-review template also receives
-`.Scope`, which is `task` or `phase`. An override must render `.Context` when review context is set. Templates no longer
-receive `.Mode`: a custom template that still uses it fails to render. An override that drops the verdict instructions
-makes reviewers write no usable verdict, which sends the work back. See
-[configuration](../reference/config.md#reviewer-standards-and-prompts).
+replaces the final fix template. The final reviewer template also receives `.DocsMap`, `.TouchedDocs`, and
+`.ImpactDocs`: the docs map scanned from the worktree, the docs paths the run diff changed, and the docs whose `covers`
+entries the diff touched without editing the doc. `.DocsMap` is empty on a resumed reviewer conversation and when the
+scan fails; `.TouchedDocs` and `.ImpactDocs` are set on every turn. A template that renders `.ImpactDocs` opts into doc
+verdicts: each listed doc needs a `## Docs checked` line, and a `stale` one becomes a `[Docs]` issue. A template that
+never renders the list keeps today's behavior, and its docs are not judged. The reviewer templates receive the prompt
+fields plus `.Context`; the task-review template also receives `.Scope`, which is `task` or `phase`. An override must
+render `.Context` when review context is set. Templates no longer receive `.Mode`: a custom template that still uses it
+fails to render. An override that drops the verdict instructions makes reviewers write no usable verdict, which sends
+the work back. See [configuration](../reference/config.md#reviewer-standards-and-prompts).
 
 ### Review verdicts
 
@@ -442,6 +444,11 @@ findings by Correctness, Architecture/Design, Tests, Docs, Performance, then Nam
 `verdict: approve` and lists no issues. A `verdict: changes` file with no issues gets one placeholder issue so the work
 still goes back. The worker sees the reviewer's `Intent` and `Good` bullets as context and every issue under
 `### Issues to fix`.
+
+A final review that names docs under `## Docs to check` also gets `## Docs checked`, one line per doc, as
+`still true: <why>` or `stale: <what is wrong and the fix>`. The section records the check rather than a finding list.
+A stale line becomes a `[Docs]` issue for the final worker; the prompt asks the reviewer not to repeat it under
+`## Bad`.
 
 Older verdict files and custom prompts that still write `- blocker:` or `- nit:` bullets are read as issues, so both
 labels send work back. The run summary and every view report one issue count, not separate blocker and nit totals.
@@ -973,13 +980,17 @@ instead, and three identical failures stop early. When a budget runs out the run
 
 When verify passes, each final reviewer reviews the entire change: the diff since the run base, every phase handoff's
 forward-looking sections, the proposal, the design without its TODO, the verify summary, the docs map, the docs paths
-the run diff touched, and any review context. The docs map is generated from a fresh scan of the run worktree, so a run
-that forgot `docs index` still shows the true map; a scan that fails drops the section and logs the reason instead of
-stopping the run. The default template shows the map and the touched list only on a reviewer's first turn, like the
-other documents, so a resumed turn carries the new diff without repeating them. Reviewers check each doc whose summary
-covers behavior the diff changes and report a doc the change makes wrong and leaves untouched as a `[Docs]` finding.
-The default prompt tells them to skip internal refactors with no visible behavior change and never to ask for edits to
-an ADR.
+the run diff touched, the impact list, and any review context. The docs map and impact list come from a fresh scan of
+the run worktree, so a run that forgot `docs index` still shows the true map; a scan that fails drops both and logs the
+reason instead of stopping the run. The impact list is every doc whose `covers` entries hold a path the run diff
+changed and that the diff did not edit. The default template shows the map and the touched list only on a reviewer's
+first turn, like the other documents, but it shows the impact list on every turn, because a fix round can change it.
+Each listed doc gets one line under `## Docs checked`, either `still true: <why>` or `stale: <what is wrong and the
+fix>`. A stale doc becomes a `[Docs]` finding and starts a fix round; once the worker edits the doc, it is in the diff
+and drops off the next list. The map's summaries remain the fallback for docs the impact list does not name. The default
+prompt tells reviewers to skip internal refactors with no visible behavior change and never to ask for edits to an ADR.
+A custom final reviewer template opts into doc verdicts by rendering `.ImpactDocs`; one that does not is not held to
+them.
 The final review is not skipped for a diff that only touches tests and docs, because the whole change is what these
 reviewers judge. Their prompt asks whether the change meets the proposal's goals and calls out problems that cross
 phases, such as duplicated helpers, a seam added in one phase and bypassed later, or docs that contradict each other.

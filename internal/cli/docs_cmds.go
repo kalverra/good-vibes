@@ -4,7 +4,6 @@ import (
 	"errors"
 	"fmt"
 	"io"
-	"path"
 	"slices"
 	"strings"
 	"text/tabwriter"
@@ -169,7 +168,7 @@ good-vibes docs impact --base origin/main`,
 			}
 			w := tabwriter.NewWriter(c.app.Stdout, 0, 0, 2, ' ', 0)
 			for _, doc := range impact {
-				writef(w, "%s\t%s\n", doc.Rel, impactDetail(doc))
+				writef(w, "%s\t%s\n", doc.Rel, doc.Detail())
 			}
 			if err := w.Flush(); err != nil {
 				return err
@@ -184,29 +183,6 @@ good-vibes docs impact --base origin/main`,
 	}
 	cmd.Flags().StringVar(&base, "base", "", "compare against this ref instead of HEAD")
 	return cmd
-}
-
-// impactDetail renders the covers entries a diff hit and the paths under them.
-// A path relative to its entry stays short; a direct hit shows the entry name.
-func impactDetail(doc docs.ImpactDoc) string {
-	parts := make([]string, 0, len(doc.Entries))
-	for _, entry := range doc.Entries {
-		hits := make([]string, 0, len(doc.Changed))
-		for _, changed := range doc.Changed {
-			switch {
-			case changed == entry:
-				hits = append(hits, path.Base(changed))
-			case strings.HasPrefix(changed, entry+"/"):
-				hits = append(hits, strings.TrimPrefix(changed, entry+"/"))
-			}
-		}
-		if len(hits) == 0 {
-			parts = append(parts, entry)
-			continue
-		}
-		parts = append(parts, entry+": "+strings.Join(hits, ", "))
-	}
-	return strings.Join(parts, "; ")
 }
 
 func (c *command) docsCoverageCmd() *cobra.Command {

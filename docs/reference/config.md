@@ -106,7 +106,7 @@ already uses the XDG path, and Windows uses `%AppData%\good-vibes\config.toml`.
 | `implement.prompts.reviewer` | `""` | Replacement task-review prompt template |
 | `implement.prompts.handoff_reviewer` | `""` | Replacement handoff-review prompt template |
 | `implement.prompts.final_worker` | `""` | Replacement final gate fix prompt template |
-| `implement.prompts.final_reviewer` | `""` | Replacement whole-change final review prompt template; receives `.DocsMap` and `.TouchedDocs` |
+| `implement.prompts.final_reviewer` | `""` | Replacement whole-change final review prompt template; receives `.DocsMap`, `.TouchedDocs`, and `.ImpactDocs` |
 | `implement.profiles.<name>.*` |  | Named run settings: `worker`, `reviewers`, `max_rounds`, `reviewer_session`, `review_cadence`, `teams`, `review_context`, `prompts.*`, and `final.*` |
 | `implement.effort.<level>` | `{}` | Profile for a rating: the key is `easy`, `medium`, or `hard`, and the value names a profile. An unmapped level falls through to `implement.profile` |
 <!-- good-vibes:end config-keys -->
@@ -498,19 +498,24 @@ A project-level `review_context` replaces the user-level list rather than adding
 that way. Repeat the universal file in the project list if you need both.
 
 Every reviewer writes the same verdict format: YAML front matter with `verdict: approve` or `verdict: changes` and
-`reviewer:`, then `## Intent`, `## Good`, and, when something must change, `## Bad`. Each `## Bad` bullet is a mandatory
-issue; there is no optional tier, and an approving review omits the section. Every issue rejects the verdict and sends
-the work back. See [review verdicts](../concepts/orchestrated-runs.md#review-verdicts).
+`reviewer:`, then `## Intent`, `## Good`, and, when something must change, `## Bad`. A final review with an impact list
+also writes `## Docs checked`, one `still true` or `stale` line per doc. Each `## Bad` bullet is a mandatory issue;
+there is no optional tier, and an approving review omits the section. Every issue rejects the verdict and sends the
+work back. See [review verdicts](../concepts/orchestrated-runs.md#review-verdicts).
 
 To replace the prompt text, point `implement.prompts.reviewer`, `implement.prompts.handoff_reviewer`, or
 `implement.prompts.final_reviewer` at a template. `implement.prompts.final_worker` replaces the final fix prompt.
 Reviewer templates receive the prompt fields plus `.Context`, the joined review context; the task-review template also
 receives `.Scope`, which is `task` or `phase`. The final reviewer template also receives `.DocsMap`, the docs map
-scanned from the run worktree, and `.TouchedDocs`, the docs paths the run diff changed. `.DocsMap` is empty on a resumed
-reviewer conversation and when the docs scan fails, so render the section conditionally. An override must render
-`{{.Context}}` when `review_context` is set; otherwise the run stops at start. Templates no longer receive `.Mode`;
-remove it from a custom template or rendering fails. An override that drops the verdict instructions makes reviewers
-write no usable verdict, which sends the work back to the worker.
+scanned from the run worktree, `.TouchedDocs`, the docs paths the run diff changed, and `.ImpactDocs`, the docs whose
+`covers` entries the diff touched without editing the doc. `.DocsMap` is empty on a resumed reviewer conversation and
+when the docs scan fails, so render the section conditionally. `.TouchedDocs` and `.ImpactDocs` are set on every turn.
+A custom final reviewer template opts into doc verdicts by rendering `.ImpactDocs`: each listed doc then needs a
+`## Docs checked` line, and a `stale` one becomes a `[Docs]` issue. A template that never renders the list keeps
+working, and its docs are not judged. An override must render `{{.Context}}` when `review_context` is set; otherwise
+the run stops at start. Templates no longer receive `.Mode`; remove it from a custom template or rendering fails. An
+override that drops the verdict instructions makes reviewers write no usable verdict, which sends the work back to the
+worker.
 
 `implement.ui` chooses what the terminal shows: `auto` uses the live dashboard on a terminal and plain output otherwise,
 `dashboard` forces the live view, and `plain` streams runner lines and harness output. `--ui` overrides it for one run.

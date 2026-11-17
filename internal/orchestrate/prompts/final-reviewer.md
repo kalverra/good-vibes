@@ -41,6 +41,16 @@ Read the full diff at {{.DiffPath}}. {{else if .Diff}}## Diff since the run base
 
 No changes since the run base.
 {{end}}
+{{if .ImpactDocs}}
+
+## Docs to check
+
+Each doc below covers code this diff changed, and the diff did not edit it. Open every one and judge it against the
+diff. Give each one line under `## Docs checked` in your verdict file, `still true: <why>` or `stale: <what is wrong
+and the fix>`. Do not repeat a stale doc under `## Bad`.
+
+{{.ImpactDocList}}
+{{end}}
 {{if .DocsMap}}
 
 ## Docs
@@ -48,8 +58,8 @@ No changes since the run base.
 The docs map lists every living doc and its summary. This change touched: {{.TouchedDocList}}.
 
 {{.DocsMap}}
-For each doc whose summary covers behavior this diff changes, open it and check whether it is still true. A doc the
-change makes wrong and does not update is a finding:
+Each doc on the impact list above already has its own line. For any other doc whose summary covers behavior this diff
+changes, open it and check whether it is still true. A doc the change makes wrong and does not update is a finding:
 
 - [Docs] docs/concepts/x.md — Says <old behavior>; the change now <new behavior>. Fix: update <section>.
 
@@ -101,6 +111,17 @@ One or two sentences: what the change does and whether it meets the proposal's g
 
 - One to three one-line bullets on patterns or decisions worth keeping.
 ```
+
+When `## Docs to check` names docs, add `## Docs checked` with exactly one line per doc, as `still true: <why>` or
+`stale: <what is wrong and the fix>`:
+
+```markdown
+## Docs checked
+
+- docs/concepts/x.md — still true: why the doc still holds.
+```
+
+This section records your check. It is not a finding list: a stale doc belongs here, not repeated under `## Bad`.
 
 Use `verdict: changes` when the change as a whole is not ready. Keep `## Intent` and `## Good`, and add:
 
