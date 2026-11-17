@@ -126,7 +126,9 @@ close-out with `draft: true` is refused with
 `closeout.md is still a draft: read it, delete "draft: true", then close, or pass --force`. Deleting the line is the
 person's recorded review. A close-out without the marker, such as one the `close` skill wrote today, behaves as before.
 The ADR renderer reads sections only, so the front matter never reaches the ADR. `--force` skips the check, as it skips
-the task and close-out checks.
+the task and close-out checks. A forced close prints the checks it bypassed: the unfinished-task, open-review,
+missing-close-out, draft-close-out, final-gate, and existing-ADR checks. The unfinished-run check and the ADR id clash
+still run, because they protect the repo rather than the change's readiness.
 
 A close-out that exists without the marker when the step starts is a person's work: the step skips it and marks
 `drafted`. A leftover draft from an earlier run is replaced.
@@ -310,7 +312,7 @@ patterns, with local verification)
 - [x] Make the step safe to leave and resume: soft failure with a saved reason, one repair turn, skip an existing
       non-draft close-out, resume without a second turn, usage in `CloseoutState` read by the usage rollup and the
       summary, and a `close-out` line in the summary and `status`
-- [ ] Make `done` refuse a close-out that still carries `draft: true`, naming the line to delete, with `--force`
+- [x] Make `done` refuse a close-out that still carries `draft: true`, naming the line to delete, with `--force`
       skipping the check and the message listing the checks it skipped; update `docs/reference/commands.md`
 - [ ] Docs: describe the draft turn and its keys in `docs/reference/config.md` and `docs/concepts/orchestrated-runs.md`
 

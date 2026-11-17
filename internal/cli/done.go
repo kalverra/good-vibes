@@ -24,10 +24,10 @@ func (c *command) doneCmd() *cobra.Command {
 		Short: "Close changes and write their ADRs",
 		Long: "Writes docs/decisions/<slug>.md from each change's proposal and close-out,\n" +
 			"then deletes its folder. Refuses while tasks or reviews are unchecked, the\n" +
-			"final gate is unapproved, or closeout.md is missing, unless --force is set.\n" +
-			"With several slugs it checks every change before it writes anything, then\n" +
-			"closes them in dependency order. If any change is not ready, it closes none\n" +
-			"and names every problem by slug.",
+			"final gate is unapproved, closeout.md is missing, or closeout.md is still a\n" +
+			"draft, unless --force is set. With several slugs it checks every change before\n" +
+			"it writes anything, then closes them in dependency order. If any change is not\n" +
+			"ready, it closes none and names every problem by slug.",
 		Example: `good-vibes done rate-limit-api
 good-vibes done rate-limit-api audit-log --force`,
 		Args: cobra.MinimumNArgs(1),
@@ -35,7 +35,8 @@ good-vibes done rate-limit-api audit-log --force`,
 			return c.done(args, force)
 		},
 	}
-	cmd.Flags().BoolVar(&force, "force", false, "close without all tasks or a close-out; replace an existing ADR")
+	cmd.Flags().
+		BoolVar(&force, "force", false, "close without all tasks or a reviewed close-out; replace an existing ADR")
 	return cmd
 }
 
@@ -102,6 +103,9 @@ func (c *command) done(args []string, force bool) error {
 
 	closed := make([]string, 0, len(order))
 	var cleanup []string
+	if force {
+		writef(c.app.Stdout, "forced: skipped %s\n", forcedSkips)
+	}
 	for i, slug := range order {
 		result, err := plans[slug].Apply()
 		if err != nil {
@@ -128,6 +132,11 @@ func (c *command) done(args []string, force bool) error {
 	}
 	return nil
 }
+
+// forcedSkips names every check `--force` bypasses, so a forced close reports
+// what did not run. The unfinished-run check and the ADR id clash still run.
+const forcedSkips = "the unfinished-task, open-review, missing-close-out, " +
+	"draft-close-out, final-gate, and existing-ADR checks"
 
 // doneChecks builds the checks that need config, the docs tree, or a run store,
 // which `change` cannot import. PlanDone runs them before it renders an ADR, so

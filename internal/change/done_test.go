@@ -137,6 +137,50 @@ func TestDoneRequiresCloseout(t *testing.T) {
 	assert.Equal(t, []string{"Context", "Goals and non-goals", "Decision"}, markdown.Sections(doc.Body))
 }
 
+func TestDoneRefusesDraftCloseout(t *testing.T) {
+	t.Parallel()
+	store, c, adrPath := doneFixture(t, finishedDesign)
+	writeFile(t, c.CloseoutPath(), "---\ndraft: true\n---\n\n"+closeoutText)
+
+	_, err := store.Done("rate-limit-api", change.DoneOptions{ADRPath: adrPath})
+	require.Error(t, err)
+	assert.Contains(t, err.Error(), "closeout.md is still a draft")
+	assert.Contains(t, err.Error(), `delete "draft: true"`)
+	assert.DirExists(t, c.Dir)
+	assert.NoFileExists(t, adrPath)
+
+	// --force skips the review, and the ADR never carries the marker.
+	_, err = store.Done("rate-limit-api", change.DoneOptions{ADRPath: adrPath, Force: true})
+	require.NoError(t, err)
+	doc, err := docs.Load(adrPath)
+	require.NoError(t, err)
+	assert.NotContains(t, doc.Body, "draft: true")
+	assert.Equal(t, []string{
+		"Context",
+		"Goals and non-goals",
+		"Decision",
+		"Consequences",
+		"Alternatives considered",
+		"Implementation notes",
+		"Follow-ups",
+	}, markdown.Sections(doc.Body))
+}
+
+func TestPlanDoneNamesADraftBesideOtherProblems(t *testing.T) {
+	t.Parallel()
+	design := "# Design\n\n## Context\n\n## Approach\n\n## Risks\n\n" +
+		"## TODO\n\n### Phase 1: One\n- [ ] task\n- [ ] Docs: none (n/a)\n"
+	store, c, adrPath := doneFixture(t, design)
+	writeFile(t, c.CloseoutPath(), "---\ndraft: true\n---\n\n"+closeoutText)
+
+	_, err := store.PlanDone("rate-limit-api", change.DoneOptions{ADRPath: adrPath})
+	require.Error(t, err)
+	assert.Contains(t, err.Error(), "0 of 2 tasks done")
+	assert.Contains(t, err.Error(), "closeout.md is still a draft")
+	assert.DirExists(t, c.Dir)
+	assert.NoFileExists(t, adrPath)
+}
+
 func TestDoneRejectsIncompleteCloseout(t *testing.T) {
 	t.Parallel()
 	store, c, adrPath := doneFixture(t, finishedDesign)

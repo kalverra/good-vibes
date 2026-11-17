@@ -103,6 +103,28 @@ func (c *Closeout) Sections() ([]string, error) {
 	return bodies, nil
 }
 
+// closeoutDraftProblem refuses a close-out a run drafted and nobody has
+// reviewed. Deleting the marker line is the person's record of reading it.
+// Force skips the check, and a missing close-out is left to closeoutSections.
+func closeoutDraftProblem(c *Change, force bool) error {
+	if force {
+		return nil
+	}
+	closeout, err := c.LoadCloseout()
+	if err != nil {
+		if errors.Is(err, fs.ErrNotExist) {
+			return nil
+		}
+		return err
+	}
+	if !closeout.IsDraft() {
+		return nil
+	}
+	return errors.New(
+		`closeout.md is still a draft: read it, delete "draft: true", then close, or pass --force`,
+	)
+}
+
 // closeoutSections loads and validates the close-out. Without one, force
 // returns no sections and anything else is an error that names the skill.
 func closeoutSections(c *Change, force bool) ([]string, error) {

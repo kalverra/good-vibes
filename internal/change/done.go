@@ -16,8 +16,8 @@ import (
 type DoneOptions struct {
 	// ADRPath is the absolute path of the decision doc to write.
 	ADRPath string
-	// Force closes a change with unfinished tasks or no close-out, and replaces
-	// an existing ADR.
+	// Force closes a change with unfinished tasks, no close-out, or a close-out
+	// nobody has reviewed, and replaces an existing ADR.
 	Force bool
 	// Checks run inside PlanDone after the change's own checks and before
 	// anything is written. The CLI supplies the ones that need a run store, the
@@ -90,6 +90,9 @@ func (s *Store) PlanDone(slug string, opts DoneOptions) (*DonePlan, error) {
 		return nil, err
 	}
 
+	if err := closeoutDraftProblem(c, opts.Force); err != nil {
+		problems = append(problems, err.Error())
+	}
 	var closeout []string
 	sections, err := closeoutSections(c, opts.Force)
 	if err != nil {
