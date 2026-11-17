@@ -173,6 +173,10 @@ See [doc name checks](config.md#doc-name-checks).
 without `--fast`, because a check may compile code. `good-vibes docs fences` runs the same rule on every doc. See
 [fence checks](config.md#fence-checks).
 
+`check` and `good-vibes docs lint` report a `fence-marker` finding for a `good-vibes:unchecked` marker that gives no
+reason or has no fence below it. The rule runs under `--fast` too, because it reads the doc and runs no commands. See
+[code fences](../concepts/living-docs.md#code-fences).
+
 `check` also validates `## Reviews` syntax when the section is present, errors when `status: done` leaves any `## TODO`
 or `## Reviews` checkbox unchecked, and warns when all tasks are checked while `## Reviews` boxes remain open.
 

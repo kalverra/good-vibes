@@ -99,7 +99,10 @@ accepted change that amends the doc. See [configuration](config.md#high-level-do
 - every `related` id resolves
 - every `covers` entry is a plain project-relative path, listed once, and exists
 - a decision doc carries no `covers`: an ADR records history and never goes on the impact list
+- every `good-vibes:unchecked` marker gives a reason and sits above a fence
 - no retired keys are present
+
+See [code fences](../concepts/living-docs.md#code-fences) for the marker and the fence checks it opts out of.
 
 For a high-level doc, the folder rule is replaced by its configured path, and the diagram, prose, and entries rules
 above apply too.

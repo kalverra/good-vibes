@@ -390,3 +390,7 @@ Effort: easy (declares two tables and a verify check, then works through the fin
 - [x] Declare `[docs.fences.toml]` and `[docs.fences.sh]` and a `docs-fences` final verify check in `good-vibes.toml`,
       then fix every sample `good-vibes docs fences` reports, or mark it `good-vibes:unchecked` with a reason when it is
       wrong or foreign on purpose
+
+## Reviews
+
+- [x] Final review: claude@claude-sonnet-5-5

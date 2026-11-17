@@ -46,8 +46,10 @@ anyone remembering. `good-vibes hooks print` writes the snippet for the manager 
 ## What runs when
 
 - **pre-commit** runs `good-vibes check --fast`. That checks proposals, designs, the TODO grammar, the `Docs:` rule, and
-  doc lint. It skips the `llms.txt` freshness warning and the generated doc regions.
-- **pre-push** runs the full `good-vibes check`, including the generated index and nav, and the generated doc regions.
+  doc lint, including the fast `fence-marker` lint. It skips the `llms.txt` freshness warning, the generated doc
+  regions, and the `fences-<lang>` checks.
+- **pre-push** runs the full `good-vibes check`, including the generated index and nav, the generated doc regions, and
+  the `fences-<lang>` checks.
 
 The split keeps a commit quick and still catches drift before the branch leaves the machine.
 
