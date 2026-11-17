@@ -653,6 +653,9 @@ type DocType struct {
 	// AllowedFences lists the fence languages a doc may use. Empty allows any,
 	// and a bare fence counts as text.
 	AllowedFences []string `toml:"allowed_fences"`
+	// DiagramSections must each hold at least one Mermaid code fence, as for a
+	// high-level doc. Empty requires none.
+	DiagramSections []string `toml:"diagram_sections"`
 }
 
 // Layer names a source of configuration values, lowest precedence first.

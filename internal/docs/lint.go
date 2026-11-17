@@ -146,6 +146,7 @@ func lintDoc(
 			add("type", fmt.Sprintf("type %q belongs under %s, got %s", doc.Meta.Type, want, doc.Rel))
 		}
 		lintSections(doc.Body, docType.RequiredSections, add)
+		lintDiagrams(doc.Body, docType.RequiredSections, docType.DiagramSections, add)
 		lintBudgets(doc, doc.Meta.Type, docType, add)
 	default:
 		add("type", fmt.Sprintf("type %q is not configured; known types: %s", doc.Meta.Type, typeList(cfg)))
@@ -205,6 +206,23 @@ func lintSections(body string, sections []string, add func(rule, message string)
 		}
 		if !markdown.HasSection(body, section) {
 			add("section", fmt.Sprintf(`missing "## %s" section`, section))
+		}
+	}
+}
+
+// lintDiagrams requires a Mermaid fence in each named section. A missing
+// section is reported once: the section rule owns it when it is also required,
+// and this rule reports it otherwise.
+func lintDiagrams(body string, required, diagramSections []string, add func(rule, message string)) {
+	for _, section := range diagramSections {
+		sectionBody, ok := markdown.SectionBody(body, section)
+		switch {
+		case !ok:
+			if !containsFold(required, section) {
+				add("section", fmt.Sprintf(`missing "## %s" section`, section))
+			}
+		case !markdown.HasFence(sectionBody, "mermaid"):
+			add("diagram", fmt.Sprintf(`section "%s" has no mermaid diagram`, section))
 		}
 	}
 }
@@ -409,17 +427,7 @@ func lintHighLevelDoc(doc *Doc, cfg config.HighLevelDoc, add func(rule, message 
 		return
 	}
 	lintSections(doc.Body, cfg.RequiredSections, add)
-	for _, section := range cfg.DiagramSections {
-		body, ok := markdown.SectionBody(doc.Body, section)
-		switch {
-		case !ok:
-			if !containsFold(cfg.RequiredSections, section) {
-				add("section", fmt.Sprintf(`missing "## %s" section`, section))
-			}
-		case !markdown.HasFence(body, "mermaid"):
-			add("diagram", fmt.Sprintf(`section "%s" has no mermaid diagram`, section))
-		}
-	}
+	lintDiagrams(doc.Body, cfg.RequiredSections, cfg.DiagramSections, add)
 	if cfg.MaxProseLines > 0 {
 		for _, section := range markdown.Sections(doc.Body) {
 			body, ok := markdown.SectionBody(doc.Body, section)

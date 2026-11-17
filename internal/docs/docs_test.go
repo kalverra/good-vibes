@@ -456,6 +456,79 @@ func TestLintBudgets(t *testing.T) {
 	}
 }
 
+func TestLintDiagrams(t *testing.T) {
+	t.Parallel()
+	tests := []struct {
+		name     string
+		docType  config.DocType
+		body     string
+		rule     string
+		message  string
+		findings int
+	}{
+		{
+			name:     "missing diagram section",
+			docType:  config.DocType{Dir: "concepts", DiagramSections: []string{"Overview"}},
+			body:     "# T\n",
+			rule:     "section",
+			message:  `missing "## Overview" section`,
+			findings: 1,
+		},
+		{
+			name: "required diagram section is reported once",
+			docType: config.DocType{
+				Dir:              "concepts",
+				RequiredSections: []string{"Overview"},
+				DiagramSections:  []string{"Overview"},
+			},
+			body:     "# T\n",
+			rule:     "section",
+			message:  `missing "## Overview" section`,
+			findings: 1,
+		},
+		{
+			name:     "section without a mermaid fence",
+			docType:  config.DocType{Dir: "concepts", DiagramSections: []string{"Overview"}},
+			body:     "# T\n\n## Overview\n\n```text\nno picture\n```\n",
+			rule:     "diagram",
+			message:  `section "Overview" has no mermaid diagram`,
+			findings: 1,
+		},
+		{
+			name:     "mermaid fence satisfies the section",
+			docType:  config.DocType{Dir: "concepts", DiagramSections: []string{"Overview"}},
+			body:     "# T\n\n## Overview\n\n```mermaid\nflowchart LR\n  A --> B\n```\n",
+			findings: 0,
+		},
+		{
+			name:     "no diagram sections requires none",
+			docType:  config.DocType{Dir: "concepts"},
+			body:     "# T\n\n## Overview\n\n```text\nno picture\n```\n",
+			findings: 0,
+		},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+			root := newProject(t, map[string]string{
+				"docs/concepts/flow.md": "---\nid: flow\ntitle: The flow\ntype: concept\nsummary: A flow.\n---\n\n" +
+					tt.body,
+			})
+			cfg := testConfig()
+			cfg.Types["concept"] = tt.docType
+			findings := scanWith(t, root, cfg).Lint(cfg, docs.LintOptions{
+				Changed: map[string]bool{"docs/concepts/flow.md": true},
+			})
+			require.Len(t, findings, tt.findings)
+			if tt.findings == 0 {
+				return
+			}
+			assert.Equal(t, tt.rule, findings[0].Rule)
+			assert.Contains(t, findings[0].Message, tt.message)
+		})
+	}
+}
+
 func TestLintBudgetOverride(t *testing.T) {
 	t.Parallel()
 	spanBody := "# T\n\n" + strings.Repeat("`x` ", 61) + "\n"

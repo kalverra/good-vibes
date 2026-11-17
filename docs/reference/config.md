@@ -64,6 +64,7 @@ already uses the XDG path, and Windows uses `%AppData%\good-vibes\config.toml`.
 | `docs.types.<name>.max_lines` | `0` | Body lines a doc may hold, blank ones and fence lines included but generated region bodies excluded; `0` means no cap |
 | `docs.types.<name>.max_spans_per_100_lines` | `0` | Code spans per 100 written lines, counting a doc shorter than 100 lines as 100; `0` means no cap |
 | `docs.types.<name>.allowed_fences` | `[]` | Fence languages the type may use; empty allows any, and a bare fence counts as `text` |
+| `docs.types.<name>.diagram_sections` | `[]` | Sections that must each hold at least one Mermaid fence |
 | `docs.high_level.<name>.path` | per doc | Project-relative file for one high-level doc; empty turns the doc off |
 | `docs.high_level.<name>.template` | per doc | Embedded starter file `init` writes when the path is missing |
 | `docs.high_level.<name>.required_sections` | per doc | Level-two sections lint requires |
@@ -640,8 +641,14 @@ type does not delete docs, but lint reports docs whose type is no longer configu
 A type may also set three budgets, all off by default. `max_lines` caps body lines outside generated region bodies, so
 a generated table costs nothing. `max_spans_per_100_lines` caps inline code spans per 100 written lines, counting a doc
 shorter than 100 lines as 100. `allowed_fences` lists the fence languages the type may hold; a bare fence counts as
-`text`. Zero and an empty list mean no cap. Budgets apply to docs in the tree; high-level docs keep `max_prose_lines`
-and `diagram_sections`.
+`text`. Zero and an empty list mean no cap.
+
+`diagram_sections` requires a Mermaid fence in each named section, as it does for a high-level doc. A listed section
+that is missing is a `section` finding; one with no Mermaid fence is a `diagram` finding. Empty requires none. A
+budget override does not lift this rule: a doc that cannot draw its parts belongs in another type.
+
+Budgets and diagrams apply to docs in the tree; high-level docs keep their own `max_prose_lines` and
+`diagram_sections`.
 
 ## Doc name checks
 

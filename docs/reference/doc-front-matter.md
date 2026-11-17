@@ -53,7 +53,10 @@ Types live in `good-vibes.toml`. The defaults follow Diátaxis:
 | `reference` | `reference/` | none |
 | `decision` | `decisions/` | Context, Goals and non-goals, Decision |
 
-A type also names an embedded `template`, which `good-vibes docs template <type>` prints.
+A type also names an embedded `template`, which `good-vibes docs template <type>` prints. A type's `diagram_sections`
+each need a fenced `mermaid` block: a missing section is a `section` finding, and one without a Mermaid fence is a
+`diagram` finding. The default types require none. A [`budget` override](#budget-overrides) cannot lift this rule,
+because a doc that cannot draw its parts belongs in another type.
 
 ## High-level docs
 
@@ -119,6 +122,7 @@ diff as the doc that needs it.
   (240 by default; `0` turns the cap off)
 - `type` is configured and the doc lives in that type's folder
 - every required section for the type exists
+- every section in the type's `diagram_sections` holds a fenced `mermaid` block (`diagram`)
 - a doc stays within its type's line and code-span budgets (`budget-lines`, `budget-spans`)
 - every fence uses a language its type allows (`budget-fences`); a bare fence counts as `text`
 - a `budget` override gives a reason and is still needed (`budget-override`)
@@ -129,8 +133,9 @@ diff as the doc that needs it.
 - every `good-vibes:unchecked` marker gives a reason and sits above a fence
 
 The budget rules are off until a type sets `max_lines`, `max_spans_per_100_lines`, or `allowed_fences`; see
-[configuration](config.md#doc-types). A doc can loosen them with a [`budget` override](#budget-overrides). High-level docs
-use their own `max_prose_lines` and `diagram_sections` instead.
+[configuration](config.md#doc-types). A doc can loosen them with a [`budget` override](#budget-overrides). The diagram
+rule is off until a type sets `diagram_sections`. High-level docs use their own `max_prose_lines` and
+`diagram_sections` instead.
 
 See [code fences](../concepts/living-docs.md#code-fences) for the marker and the fence checks it opts out of.
 

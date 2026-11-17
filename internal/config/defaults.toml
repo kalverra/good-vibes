@@ -338,6 +338,7 @@ template = "decision.md"
 # docs.types.<name>.max_lines | 0 | Body lines a doc may hold, blank ones and fence lines included but generated region bodies excluded; `0` means no cap
 # docs.types.<name>.max_spans_per_100_lines | 0 | Code spans per 100 written lines, counting a doc shorter than 100 lines as 100; `0` means no cap
 # docs.types.<name>.allowed_fences | [] | Fence languages the type may use; empty allows any, and a bare fence counts as `text`
+# docs.types.<name>.diagram_sections | [] | Sections that must each hold at least one Mermaid fence
 # docs.high_level.<name>.path | per doc | Project-relative file for one high-level doc; empty turns the doc off
 # docs.high_level.<name>.template | per doc | Embedded starter file `init` writes when the path is missing
 # docs.high_level.<name>.required_sections | per doc | Level-two sections lint requires

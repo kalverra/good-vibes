@@ -472,7 +472,7 @@ Effort: easy (one new lint rule, a line-based front matter edit that follows `Fi
 - [x] Add the `budget` front matter override with `max_lines`, `max_spans_per_100_lines`, `extra_fences`, and a required
       `reason`, and the `budget-override` rule for a missing reason and a stale override; document the field in
       `docs/reference/doc-front-matter.md` and add **Budget override** to `GLOSSARY.md`
-- [ ] Add `diagram_sections` to `config.DocType` (empty by default), move the diagram loop out of `lintHighLevelDoc`
+- [x] Add `diagram_sections` to `config.DocType` (empty by default), move the diagram loop out of `lintHighLevelDoc`
       into a shared `lintDiagrams`, and call it for doc types; document the key in `docs/reference/config.md` and
       `docs/reference/doc-front-matter.md`
 
