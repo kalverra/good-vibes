@@ -7,6 +7,14 @@
 // data/mermaid folder by source hash and light or dark theme, so an unchanged
 // diagram never renders twice and other mods that share the folder reuse it.
 // Without mmdc or a Chrome the view shows the error and the diagram's source.
+//
+// Setup, not render time, finds the renderer: `good-vibes herdr setup` looks up
+// mmdc on the PATH of the shell that runs it, then pins the absolute renderer
+// and that PATH in MMDC and MMDC_PATH below. Rerun setup after installing,
+// upgrading, or moving mmdc, or after a package manager changes the PATH its
+// shim needs. A setup run from a different PATH leaves the installed mod
+// outdated until it runs again, and a machine with no mmdc at setup keeps the
+// bare defaults and needs a rerun after the install.
 import { div, image } from "gpui-kit";
 import { v_flex } from "gpui-base";
 import { appHome, exec, settings, window } from "herdr";
@@ -16,12 +24,14 @@ const DIR = "data/mermaid";
 
 // MMDC is the renderer program. `good-vibes herdr setup` replaces it with the
 // absolute path it found, because the app's environment often lacks the shell's
-// PATH.
+// PATH. Rerun setup when the renderer moves or upgrades.
 const MMDC = "mmdc"; // @good-vibes-mmdc
 
 // MMDC_PATH is the PATH captured at setup. A package-manager launcher often
 // runs node through PATH, so the renderer can exist while its child lookup
-// still fails. Empty means setup found no renderer and the bare name stays.
+// still fails. Empty means setup found no renderer and the bare name stays, so
+// install mmdc and rerun setup. A PATH that differs from the captured one also
+// makes setup see the installed mod as outdated, which is the refresh signal.
 const MMDC_PATH = ""; // @good-vibes-mmdc-path
 
 // SCALE is the PNG pixels per logical pixel (mmdc -s). It keeps text sharp.

@@ -207,11 +207,13 @@ comes from a good-vibes that the panel does not know, the panel says so and name
 
 **Diagrams in documents.** The Document view draws a ` ```mermaid ` fence as a diagram. `mmdc` (mermaid-cli) renders it
 to PNG in the system Chrome, in unified headless mode, and the view scales it to the pane; click it to open it full
-size. Setup records the renderer's absolute path and the `PATH` it ran with, so a launcher that runs `node` through
-`PATH` (mise, say) works even under the app's minimal one. A PNG is cached by source and light or dark theme in
-`data/mermaid/` under the app home, so an edit re-renders only the changed diagram, and files untouched for 30 days are
-pruned. A first render takes a few seconds, one diagram at a time. A diagram that fails shows the error and its source.
-A mermaid example inside another fence stays text, and a check's plain log is never split. Diagrams render only here.
+size. Setup finds `mmdc` on the `PATH` of the shell that runs it, then records the renderer's absolute path and that
+`PATH`, so a launcher that runs `node` through `PATH` (mise, say) works even under the app's minimal one. Rerun setup
+after installing, upgrading, or moving `mmdc`, or after a package manager changes its `PATH`; a `PATH` that differs
+from the one setup last saw leaves the installed mod outdated until setup reruns. A PNG is cached by source and light or dark theme in `data/mermaid/` under
+the app home, so an edit re-renders only the changed diagram, and files untouched for 30 days are pruned. A first
+render takes a few seconds, one diagram at a time. A diagram that fails shows the error and its source. A mermaid
+example inside another fence stays text, and a check's plain log is never split. Diagrams render only here.
 
 Herdr owns the mod API and changes it between app versions. A mod error shows in `herdr-app status` and leaves the panel
 empty; the run is not affected. Running `good-vibes herdr setup` after an app or binary upgrade fixes a stale panel.
@@ -481,8 +483,8 @@ manage it.
   project through `good-vibes status --json`. Setup writes the mod; `herdr-app` on `PATH` only adds the
   `herdr-app check` step.
 - Diagrams need `mmdc` (`npm i -g @mermaid-js/mermaid-cli`) and Chrome or Chromium. Setup pins the renderer's absolute
-  path and the `PATH` it ran with, so rerun `good-vibes herdr setup` after installing or moving `mmdc`; without that, the
-  Document view shows the error and the diagram's source and everything else works.
+  path and the `PATH` it ran with, so rerun `good-vibes herdr setup` after installing, upgrading, or moving `mmdc`;
+  without that, the Document view shows the error and the diagram's source and everything else works.
 - A failed display report prints one warning and never changes the run. A failed runner call stops the run, because the
   turn did not happen. A mod error or a broken feed leaves the panel empty and does not touch the run.
 - The runner supports `agy`, `claude`, and `opencode`. The `generic` harness has no Herdr agent kind. OpenCode v2's

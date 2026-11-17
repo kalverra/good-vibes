@@ -92,5 +92,5 @@ Effort: easy (one installer transformation and one fixed shell wrapper, with no 
 - [x] Extend Herdr setup to pin mmdc's absolute path and the setup PATH, use them for Mermaid rendering with safe
   positional arguments, retain the missing-renderer fallback, and cover pinning, dependency lookup, state, and installer
   regressions.
-- [ ] Docs: update `docs/guides/herdr.md` and the Mermaid source comments to explain setup-time discovery and when to
+- [x] Docs: update `docs/guides/herdr.md` and the Mermaid source comments to explain setup-time discovery and when to
   rerun setup, then run the Go, mod, docs, and affected-app checks.
