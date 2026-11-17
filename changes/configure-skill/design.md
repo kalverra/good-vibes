@@ -82,7 +82,7 @@ Effort: easy (mostly one instruction document and template guidance, using exist
 
 ### Phase 1: Add focused configuration guidance
 
-- [ ] Add the `gv-configure` skill with repository inspection, focused TOML, gate selection, check ownership, and
+- [x] Add the `gv-configure` skill with repository inspection, focused TOML, gate selection, check ownership, and
   validation guidance; replace the Go-specific starter example with its pointer and update discovery, golden, init,
   guide, linking, migration, and user-stub tests.
 - [ ] Docs: update `docs/reference/config.md`, `docs/guides/getting-started.md`, and any agent-access wording that lists

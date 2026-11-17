@@ -62,7 +62,8 @@ That writes:
 
 - `good-vibes.toml` — project config
 - `AGENTS.md` — flow instructions for agents, kept in a managed block that is appended to any existing file
-- `.agents/skills/gv-<step>/` — `gv-propose`, `gv-design`, `gv-implement`, `gv-docs`, and `gv-close` skills
+- `.agents/skills/gv-*/` — `gv-propose`, `gv-design`, `gv-implement`, `gv-docs`, and `gv-close` skills, plus
+  `gv-configure` for choosing project checks
 - `.claude/skills/` — symlinks to the skills above (with `--harness claude`)
 - `changes/` and `docs/` with the default doc type folders
 - with `--site mkdocs|starlight`: generator config and a GitHub Pages workflow that build from `docs/`
@@ -177,6 +178,9 @@ Layers, lowest to highest:
 4. `good-vibes.local.toml` (personal, gitignored)
 5. `GOOD_VIBES_*` environment variables
 6. Flags
+
+To choose project checks, ask your agent to use the `gv-configure` skill. The full key reference is
+[configuration](docs/reference/config.md).
 
 See where each value came from:
 

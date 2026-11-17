@@ -41,7 +41,7 @@ func (c *command) skillsCmd() *cobra.Command {
 		Use:   "skills",
 		Short: "Install or remove user-level skill stubs",
 		Long: "Installs thin skill stubs into a harness's user-level skills folder. A stub\n" +
-			"tells an agent to run `good-vibes guide <step>`, so agents can find the flow\n" +
+			"tells an agent to run `good-vibes guide <skill>`, so agents can find the flow\n" +
 			"in a repo that has not run init. Install and remove touch only files that\n" +
 			"carry the good-vibes managed marker.",
 	}
@@ -56,10 +56,10 @@ func (c *command) skillsInstallCmd() *cobra.Command {
 	cmd := &cobra.Command{
 		Use:   "install",
 		Short: "Write managed skill stubs into your harness folders",
-		Long: "Writes gv-<step>/SKILL.md for every step into each selected harness\n" +
-			"folder. With no --harness, it installs for every harness whose user folder\n" +
-			"already exists. --dir writes into an explicit skills folder instead. A file\n" +
-			"without the managed marker is left alone unless --force is set. A marked\n" +
+		Long: "Writes gv-<step>/SKILL.md for every embedded skill into each selected\n" +
+			"harness folder. With no --harness, it installs for every harness whose user\n" +
+			"folder already exists. --dir writes into an explicit skills folder instead. A\n" +
+			"file without the managed marker is left alone unless --force is set. A marked\n" +
 			"good-vibes-<step> stub from an older install is removed.",
 		Example: `good-vibes skills install
 good-vibes skills install --harness claude,codex
@@ -100,7 +100,8 @@ good-vibes skills remove --dir ~/.config/my-harness/skills`,
 	return cmd
 }
 
-// runSkills installs or removes every step's stub under each selected root.
+// runSkills installs or removes every embedded skill's stub under each selected
+// root.
 func (c *command) runSkills(harnesses []string, dir string, force, install bool) error {
 	roots, home, err := c.skillRoots(harnesses, dir)
 	if err != nil {

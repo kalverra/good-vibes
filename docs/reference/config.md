@@ -336,8 +336,9 @@ bounds the whole run. Both stop resumably.
 `implement.verify` is the gate the binary runs after every worker turn. It is one ordered list of named checks. A check
 marked `fix = true` runs first, one at a time in config order, and may rewrite files. Every other check reads the tree
 those fixing checks leave. Each check is named, so the log, the worker feedback, and the reviewer summary can name every
-failure and every rewrite instead of showing one raw command. `init` writes a commented example of this gate, and of the
-final gate below, into `good-vibes.toml`; uncomment the blocks and swap in your toolchain.
+failure and every rewrite instead of showing one raw command. The `gv-configure` skill inspects the repository before
+writing these checks; run `good-vibes guide configure` for its rules. `init` writes a short pointer to that skill and
+this reference, not a toolchain-specific example.
 
 ```toml
 [implement.verify]

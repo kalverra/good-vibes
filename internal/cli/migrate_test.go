@@ -47,8 +47,8 @@ func oldStubText(t *testing.T, step string) string {
 		templates.StubMarker + "\n\nRun `good-vibes guide " + step + "` and follow its output.\n"
 }
 
-// TestInitMigratesLegacySkills lays out a repo the old way, with five bare
-// folders and five symlinks, and checks init leaves only the gv- names. A
+// TestInitMigratesLegacySkills lays out a repo the old way, with a bare folder
+// and symlink per embedded skill, and checks init leaves only the gv- names. A
 // hand-edited skill survives the move.
 func TestInitMigratesLegacySkills(t *testing.T) {
 	t.Parallel()

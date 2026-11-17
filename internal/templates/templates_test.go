@@ -97,7 +97,7 @@ func TestDesignTemplatePassesTodoGrammar(t *testing.T) {
 
 func TestSkillNames(t *testing.T) {
 	t.Parallel()
-	assert.Equal(t, []string{"close", "design", "docs", "implement", "propose"}, templates.SkillNames())
+	assert.Equal(t, []string{"close", "configure", "design", "docs", "implement", "propose"}, templates.SkillNames())
 }
 
 func TestSkillBodyDropsFrontMatter(t *testing.T) {
@@ -150,6 +150,68 @@ func TestEmbeddedSkillsCarryPrefix(t *testing.T) {
 			require.NoError(t, yaml.Unmarshal(header, &meta))
 			assert.Equal(t, templates.SkillName(skill), meta.Name)
 		})
+	}
+}
+
+func TestConfigureSkillGuidesProjectConfig(t *testing.T) {
+	t.Parallel()
+	body, err := templates.SkillBody("configure")
+	require.NoError(t, err)
+	text := string(body)
+
+	for _, want := range []string{
+		"good-vibes config show --origin",
+		"Preserve unrelated settings and comments",
+		"manifests, lockfiles, package scripts, tool configuration",
+		"CI workflows",
+		"Do not assume",
+		"placeholder",
+		"per-turn",
+		"[implement.final.verify]",
+		"unique `name`",
+		"`quick` only when a useful fast form exists",
+		"`paths`",
+		"`paths` mean always run",
+		"`fix = true`",
+		"fixing check's `paths` must cover every file it reads",
+		"`good-vibes config show` must load",
+		"good-vibes verify",
+		"verify --exec",
+		"Never report a command as tested",
+	} {
+		assert.Contains(t, text, want)
+	}
+	assert.NotContains(t, text, "golangci-lint", "the skill teaches inspection, not a language")
+	assert.NotContains(t, text, "go test", "the skill teaches inspection, not a language")
+}
+
+func TestConfigureSkillDescriptionTriggersOnConfig(t *testing.T) {
+	t.Parallel()
+	description, err := templates.SkillDescription("configure")
+	require.NoError(t, err)
+	for _, want := range []string{"good-vibes setup", "project config", "verify and final-gate checks"} {
+		assert.Contains(t, description, want)
+	}
+}
+
+func TestStarterConfigPointsToConfigureSkill(t *testing.T) {
+	t.Parallel()
+	content, err := templates.Render(templates.TemplateConfig, templates.Data{})
+	require.NoError(t, err)
+	text := string(content)
+
+	assert.Contains(t, text, "gv-configure")
+	assert.Contains(t, text, "docs/reference/config.md")
+	for _, old := range []string{"golangci-lint", "go test", "cargo clippy", "npm run lint", "ruff check"} {
+		assert.NotContains(t, text, old, "the starter must not prescribe a Go toolchain")
+	}
+	for _, active := range []string{
+		"[change]\ndir = \"changes\"",
+		"[flow]\n# Require accepted_by",
+		"require_accept = false",
+		"[docs]\nroot = \"docs\"",
+	} {
+		assert.Contains(t, text, active, "the active starter settings stay")
 	}
 }
 

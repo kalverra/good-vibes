@@ -41,6 +41,17 @@ func TestGuideSteps(t *testing.T) {
 	}
 }
 
+func TestGuideConfigureSkill(t *testing.T) {
+	t.Parallel()
+	h := newHarness(t)
+
+	out := h.mustRun("guide", "configure")
+
+	assert.Contains(t, out, "good-vibes config show --origin")
+	assert.Contains(t, out, "good-vibes verify")
+	assert.NotContains(t, out, "name: configure", "the guide drops front matter")
+}
+
 func TestGuideAcceptsPrefixedSkillName(t *testing.T) {
 	t.Parallel()
 	for _, step := range templates.SkillNames() {
@@ -80,6 +91,20 @@ func TestGuideRepoOverride(t *testing.T) {
 	assert.Contains(t, out, "# Propose a change")
 	assert.Less(t, strings.Index(out, "takes precedence"), strings.Index(out, "# Propose a change"),
 		"the override note comes before the embedded text")
+}
+
+func TestGuideConfigureRepoOverride(t *testing.T) {
+	t.Parallel()
+	h := newHarness(t)
+	h.git("init", "-q", "-b", "main")
+	require.NoError(t, fsx.WriteFile(
+		h.path(".agents/skills/gv-configure/SKILL.md"), []byte("# Our configure\n")))
+
+	out := h.mustRun("guide", "configure")
+
+	assert.Contains(t, out, "This repo has its own skill at .agents/skills/gv-configure/SKILL.md")
+	assert.Contains(t, out, "takes precedence")
+	assert.Contains(t, out, "# Configure good-vibes", "the embedded text still follows the note")
 }
 
 func TestGuideBareRepoHasNoNote(t *testing.T) {

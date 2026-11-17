@@ -31,7 +31,7 @@ good-vibes guide
 ```
 
 The overview is the same text `init` writes into the `AGENTS.md` block, pointed at `guide` instead of repo skills, so
-the two cannot drift. Print one step's rules instead:
+the two cannot drift. Print one skill's rules instead:
 
 ```sh
 good-vibes guide propose
@@ -39,12 +39,13 @@ good-vibes guide design
 good-vibes guide implement
 good-vibes guide docs
 good-vibes guide close
+good-vibes guide configure
 ```
 
-Each step prints its embedded skill without the front matter. `guide` takes the bare step or the name a harness shows,
+Each one prints its embedded skill without the front matter. `guide` takes the bare step or the name a harness shows,
 so `good-vibes guide propose` and `good-vibes guide gv-propose` print the same text. An unknown step fails and lists the
-valid steps unprefixed. `guide` reads no config and works outside a repo; outside one it also skips the repo notes
-below.
+valid names unprefixed. `configure` is the setup skill, not a lifecycle step: it helps an agent write project checks.
+`guide` reads no config and works outside a repo; outside one it also skips the repo notes below.
 
 The scaffolding commands meet the agent halfway. After `good-vibes propose` or `good-vibes design` scaffolds a file, or
 `good-vibes design` confirms one, it prints one `Next:` line that points at the matching guide step and the command to
@@ -149,6 +150,6 @@ good-vibes skills install --harness claude
 good-vibes skills install --harness claude
 ```
 
-The first install prints `created` for each step; the second prints `unchanged`. Then `good-vibes skills remove` deletes
-them and prints `removed`. See [getting started](getting-started.md) for the full flow and
+The first install prints `created` for each skill; the second prints `unchanged`. Then `good-vibes skills remove`
+deletes them and prints `removed`. See [getting started](getting-started.md) for the full flow and
 [commands](../reference/commands.md) for the flags.

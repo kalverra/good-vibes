@@ -13,15 +13,15 @@ import (
 	"github.com/kalverra/good-vibes/internal/templates"
 )
 
-// TestSkillsInstallWritesStubs covers the missing-file state: five managed
-// stubs land under the harness folder and never in the project.
+// TestSkillsInstallWritesStubs covers the missing-file state: one managed stub
+// per embedded skill lands under the harness folder and never in the project.
 func TestSkillsInstallWritesStubs(t *testing.T) {
 	t.Parallel()
 	h := newHarness(t)
 
 	out := h.mustRun("skills", "install", "--harness", "claude")
 
-	require.Len(t, templates.SkillNames(), 5)
+	require.Len(t, templates.SkillNames(), 6)
 	for _, skill := range templates.SkillNames() {
 		path := h.homePath(".claude", "skills", templates.SkillName(skill), "SKILL.md")
 		assert.FileExists(t, path)

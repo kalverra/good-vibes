@@ -14,45 +14,14 @@ dir = "changes"
 # Require accepted_by and accepted_at before design or implement. accepted_in is optional; when set, it must be a URL.
 require_accept = false
 
-# The gate the binary runs after each worker turn. It has to stay fast, so keep
-# broad suites for the final gate below. Uncomment and swap in your toolchain:
-# `npm run lint`, `cargo clippy`, `ruff check`, and so on.
+# Set up checks for this repo with the gv-configure skill. It inspects the
+# manifests, scripts, tools, and CI before choosing commands. Run
+# `good-vibes guide configure` for its rules.
 #
-# Each check is one named command. A check marked fix = true runs first, one at
-# a time in config order, may rewrite files, and still gates on its exit status.
-# A fixing check's paths must cover every file it reads and writes.
-#
-# [implement.verify]
-# max_fails = 5
-# parallel = true
-#
-# [[implement.verify.checks]]
-# name = "lint"
-# run = "golangci-lint run ./... --fix"
-# quick = "golangci-lint run ./path/to/pkg/... --fix"
-# fix = true
-# paths = ["**/*.go", "go.mod", ".golangci.yaml"]
-#
-# [[implement.verify.checks]]
-# name = "test"
-# run = "go test ./..."
-# quick = "go test ./path/to/pkg/"
-# paths = ["**/*.go", "go.mod", "go.sum", "**/testdata/**"]
-
-# The final gate runs once on the whole change after the last handoff, so put
-# the slow and thorough checks here: race tests, the full suite, a docs build.
-#
-# [implement.final]
-# reviewers = ["top"] # defaults to no final review
-#
-# [implement.final.verify]
-# max_fails = 0
-# parallel = true
-#
-# [[implement.final.verify.checks]]
-# name = "race"
-# run = "go test -race ./..."
-# paths = ["**/*.go", "go.mod"]
+# Keep fast checks in [implement.verify], which runs after every worker turn,
+# and slow or thorough checks in [implement.final.verify], which runs once on
+# the whole change. Every key and check field is in the config reference:
+# https://github.com/kalverra/good-vibes/blob/main/docs/reference/config.md
 
 # The draft close-out turn writes changes/<slug>/closeout.md after the final
 # gate. A person reviews it and deletes "draft: true" before `good-vibes done`.

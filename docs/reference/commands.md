@@ -32,8 +32,9 @@ full text. `good-vibes --version` prints the build version, which the release st
 | `good-vibes skills remove [--dir <name>] [--harness <name>]` | Remove the managed skill stubs you installed |
 <!-- good-vibes:end commands-setup -->
 
-`init` writes `good-vibes.toml`, `AGENTS.md`, the `.agents/skills/gv-<step>/` skills, the `changes/` and `docs/`
-folders, and each configured high-level doc.
+`init` writes `good-vibes.toml`, `AGENTS.md`, the `.agents/skills/gv-*/` skills, the `changes/` and `docs/` folders,
+and each configured high-level doc. The skills include `gv-configure`, which helps an agent write project checks; it is
+not a lifecycle step, so the `AGENTS.md` flow does not mention it.
 
 On a repo set up by an older release, `init` moves `.agents/skills/<step>` to `.agents/skills/gv-<step>` when the
 folder's front matter names that step, rewrites only the `name:` value so every hand edit survives, and prints `moved`.
@@ -55,8 +56,9 @@ place instead of gaining a duplicate copy.
 `docs.high_level.<name>.path = ""` to turn one off; a missing file is not a lint finding. See
 [configuration](config.md#high-level-docs).
 
-`skills install` writes a `gv-<step>/SKILL.md` stub for every step into a harness's user-level skills folder, so agents
-can find the flow in repos that never ran `init`. With no `--harness`, it installs for every harness whose user folder
+`skills install` writes a `gv-<step>/SKILL.md` stub for every embedded skill into a harness's user-level skills folder,
+so agents can find the flow in repos that never ran `init`. The set covers the five lifecycle steps plus
+`gv-configure` for project setup. With no `--harness`, it installs for every harness whose user folder
 already exists. The table holds `claude` (`~/.claude/skills`), `codex` (`~/.agents/skills`), `opencode`
 (`~/.config/opencode/skills`), and `agy` (`~/.gemini/config/skills`), each confirmed against that harness's docs.
 `--dir` writes into an explicit skills folder instead, for harnesses the table does not cover, and accepts `~` and
