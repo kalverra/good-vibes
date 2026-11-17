@@ -3,7 +3,22 @@
 // blocks are ignored.
 package markdown
 
-import "strings"
+import (
+	"regexp"
+	"strings"
+)
+
+// Span is one inline code span: the 1-based line of its opening backticks and
+// its text, with a line break inside the span turned into a space.
+type Span struct {
+	Line int
+	Text string
+}
+
+var (
+	generatedStart = regexp.MustCompile(`^<!--\s*good-vibes:generated\s+\S+\s*-->$`)
+	generatedEnd   = regexp.MustCompile(`^<!--\s*good-vibes:end(?:\s+\S+)?\s*-->$`)
+)
 
 // ParseHeading reads an ATX heading such as "## TODO" or "### Phase 1: Store".
 func ParseHeading(line string) (level int, text string, ok bool) {
@@ -136,6 +151,121 @@ func ProseLines(body string) int {
 		count++
 	}
 	return count
+}
+
+// CodeSpans returns the inline code spans in a body, in document order. It
+// skips fenced code blocks, HTML comments, and good-vibes:generated regions.
+// A span may wrap onto the next line of a paragraph; it keeps its first line
+// number and the line break becomes a space, as CommonMark specifies. A span
+// with no closing run is not a span.
+func CodeSpans(body string) []Span {
+	var spans []Span
+	var (
+		inFence     bool
+		inComment   bool
+		inGenerated bool
+		open        bool
+		ticks       int
+		startLine   int
+		text        strings.Builder
+	)
+	reset := func() {
+		open = false
+		ticks = 0
+		startLine = 0
+		text.Reset()
+	}
+	finish := func() {
+		span := strings.Join(strings.Fields(text.String()), " ")
+		if span != "" {
+			spans = append(spans, Span{Line: startLine, Text: span})
+		}
+		reset()
+	}
+	feed := func(line string, number int) {
+		for i := 0; i < len(line); {
+			if line[i] != '`' {
+				if open {
+					text.WriteByte(line[i])
+				}
+				i++
+				continue
+			}
+			run := 0
+			for i+run < len(line) && line[i+run] == '`' {
+				run++
+			}
+			switch {
+			case !open:
+				open = true
+				ticks = run
+				startLine = number
+				text.Reset()
+			case run == ticks:
+				finish()
+			default:
+				text.WriteString(line[i : i+run])
+			}
+			i += run
+		}
+	}
+	for i, raw := range strings.Split(body, "\n") {
+		line := i + 1
+		trimmed := strings.TrimSpace(raw)
+		switch {
+		case inGenerated:
+			if generatedEnd.MatchString(trimmed) {
+				inGenerated = false
+			}
+			continue
+		case inFence:
+			if isFence(trimmed) {
+				inFence = false
+			}
+			reset()
+			continue
+		case isFence(trimmed):
+			inFence = true
+			reset()
+			continue
+		case generatedStart.MatchString(trimmed):
+			inGenerated = true
+			reset()
+			continue
+		}
+		lineText := raw
+		if inComment {
+			end := strings.Index(lineText, "-->")
+			if end < 0 {
+				continue
+			}
+			lineText = lineText[end+3:]
+			inComment = false
+		}
+		for {
+			start := strings.Index(lineText, "<!--")
+			if start < 0 {
+				break
+			}
+			end := strings.Index(lineText[start+4:], "-->")
+			if end < 0 {
+				inComment = true
+				lineText = lineText[:start]
+				break
+			}
+			lineText = lineText[:start] + lineText[start+4+end+3:]
+		}
+		if strings.TrimSpace(lineText) == "" {
+			reset()
+			continue
+		}
+		if open {
+			text.WriteByte(' ')
+		}
+		feed(lineText, line)
+	}
+	reset()
+	return spans
 }
 
 // DropSection removes the first section with this heading, including its

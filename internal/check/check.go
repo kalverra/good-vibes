@@ -107,7 +107,8 @@ func Docs(opts Options) ([]Finding, error) {
 	}
 	findings := make([]Finding, 0)
 	findings = append(findings, highLevelFindings(store, opts)...)
-	for _, finding := range scan.Lint(opts.Config.Docs, docs.LintOptions{Changed: opts.Changed}) {
+	lintOpts := docs.LintOptions{Changed: opts.Changed, ChangeDir: opts.Config.Change.Dir}
+	for _, finding := range scan.Lint(opts.Config.Docs, lintOpts) {
 		findings = append(findings, docFinding(finding))
 	}
 	if opts.Fast {

@@ -50,6 +50,9 @@ type LintOptions struct {
 	// Changed holds project-relative slash paths this change touched. Changed
 	// docs use docs.lint.changed; the rest use docs.lint.existing.
 	Changed map[string]bool
+	// ChangeDir is the configured change folder. The path rule's default
+	// ignores cover it. Empty means "changes".
+	ChangeDir string
 }
 
 // Lint checks every doc in the scan and every file that failed to parse.
@@ -84,15 +87,17 @@ func (s Scan) Lint(cfg config.DocsConfig, opts LintOptions) []Finding {
 				Message:  message,
 			})
 		}
-		lintDoc(doc, cfg, ids, add)
+		lintDoc(doc, cfg, opts, s.ProjectDir, ids, add)
 	}
 	return findings
 }
 
-// lintDoc applies the front matter and section rules to one doc.
+// lintDoc applies the front matter, section, and name rules to one doc.
 func lintDoc(
 	doc *Doc,
 	cfg config.DocsConfig,
+	opts LintOptions,
+	projectDir string,
 	ids map[string][]string,
 	add func(rule, message string),
 ) {
@@ -142,6 +147,7 @@ func lintDoc(
 			add("related", fmt.Sprintf("related doc %q does not exist", related))
 		}
 	}
+	lintNames(doc, projectDir, cfg, opts.ChangeDir, add)
 }
 
 // lintSections requires every named level-two section.

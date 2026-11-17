@@ -282,6 +282,133 @@ func docsPath(files map[string]string) string {
 	return ""
 }
 
+func TestLintNamePaths(t *testing.T) {
+	t.Parallel()
+	doc := `---
+id: check-paths
+title: Check paths
+type: concept
+summary: Paths in code spans must exist.
+---
+# Check paths
+
+Existing spans: ` + "`internal/cli/cli.go`" + `, ` + "`notes.md`" + `, and ` + "`internal/cli/cli.go:42`" + `.
+Anchors: ` + "`docs/reference/config.txt#keys`" + ` and ` + "`../reference/config.txt`" + `.
+
+Skipped spans: ` + "`owner/repo`" + `, ` + "`llms.txt`" + `, ` + "`changes/<slug>/design.md`" + `,
+` + "`https://x/y`" + `, ` + "`~/.config/x`" + `, ` + "`changes/rate-limit-api/proposal.md`" + `, and
+` + "`.good-vibes/runs/x`" + `.
+
+A missing path is a finding: ` + "`internal/nope.go`" + `.
+
+<!-- a missing ` + "`commented/nope.go`" + ` is not a span -->
+
+<!-- good-vibes:generated demo -->
+` + "`generated/nope.go`" + `
+<!-- good-vibes:end demo -->
+`
+	root := newProject(t, map[string]string{
+		"internal/cli/cli.go":          "package cli\n",
+		"notes.md":                     "# Notes\n",
+		"docs/reference/config.txt":    "key = true\n",
+		"changes/keep.txt":             "x\n",
+		".good-vibes/keep.txt":         "x\n",
+		"docs/concepts/check-paths.md": doc,
+	})
+
+	findings := scan(t, root).Lint(testConfig(), docs.LintOptions{
+		Changed: map[string]bool{"docs/concepts/check-paths.md": true},
+	})
+
+	require.Len(t, findings, 1)
+	assert.Equal(t, "names-path", findings[0].Rule)
+	assert.Equal(t, docs.SeverityError, findings[0].Severity)
+	assert.Contains(t, findings[0].Message, `path "internal/nope.go" does not exist`)
+	assert.Contains(t, findings[0].Message, "line ")
+}
+
+func TestLintNamePathsIgnoreAndExclude(t *testing.T) {
+	t.Parallel()
+	ignored := `---
+id: ignored
+title: Ignored
+type: concept
+summary: A doc the name rules skip.
+---
+# Ignored
+
+A missing path: ` + "`internal/nope.go`" + `.
+`
+	history := `---
+id: history
+title: History
+type: concept
+summary: An old doc the name rules skip.
+---
+# History
+
+A missing path: ` + "`internal/nope.go`" + `.
+`
+	cfg := testConfig()
+	cfg.Names.PathIgnore = []string{"example/**", "work/items/**"}
+	cfg.Names.Exclude = []string{"docs/concepts/history/**", "docs/concepts/ignored.md"}
+	root := newProject(t, map[string]string{
+		"internal/keep.txt":            "x\n",
+		"example/keep.txt":             "x\n",
+		"work/keep.txt":                "x\n",
+		"docs/concepts/ignored.md":     ignored,
+		"docs/concepts/history/old.md": history,
+		"docs/concepts/ignored-path.md": `---
+id: ignored-path
+title: Ignored path
+type: concept
+summary: The path rule skips this path.
+---
+# Ignored path
+
+A run-time path: ` + "`example/scratch/proposal.md`" + ` and ` + "`work/items/one/proposal.md`" + `.
+`,
+	})
+
+	findings := scan(t, root).Lint(cfg, docs.LintOptions{
+		ChangeDir: "work/items",
+		Changed: map[string]bool{
+			"docs/concepts/ignored.md":     true,
+			"docs/concepts/history/old.md": true,
+		},
+	})
+
+	assert.Empty(t, findings)
+}
+
+func TestLintNamePathsSeverityFollowsChangeSet(t *testing.T) {
+	t.Parallel()
+	root := newProject(t, map[string]string{
+		"internal/keep.txt": "x\n",
+		"docs/concepts/missing.md": `---
+id: missing
+title: Missing
+type: concept
+summary: A missing path.
+---
+# Missing
+
+See ` + "`internal/nope.go`" + `.
+`,
+	})
+
+	unchanged := scan(t, root).Lint(testConfig(), docs.LintOptions{})
+	require.Len(t, unchanged, 1)
+	assert.Equal(t, "names-path", unchanged[0].Rule)
+	assert.Equal(t, docs.SeverityWarn, unchanged[0].Severity)
+
+	changed := scan(t, root).Lint(testConfig(), docs.LintOptions{
+		Changed: map[string]bool{"docs/concepts/missing.md": true},
+	})
+	require.Len(t, changed, 1)
+	assert.Equal(t, docs.SeverityError, changed[0].Severity)
+}
+
 func TestLintDuplicateID(t *testing.T) {
 	t.Parallel()
 	root := newProject(t, map[string]string{

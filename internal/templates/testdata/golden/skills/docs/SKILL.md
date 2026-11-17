@@ -62,6 +62,13 @@ After changing code a generator reads, run `good-vibes docs generate <name>` and
 `good-vibes check` reports an out-of-date region as an error; `check --fast` skips it because a generator may compile
 code. Keep generators deterministic: a date or an absolute path makes the region flap.
 
+## Names in code spans
+
+A backticked path is a promise that it exists today. Lint resolves it from the project root, or from the doc's folder
+when it starts with `./` or `../`, and fails a changed doc when the path is missing. Put example snippets and run-time
+paths in a fence, or add a glob to `docs.names.exclude` or `docs.names.path_ignore` in `good-vibes.toml`. Do not
+backtick a path that is only an illustration.
+
 ## Rules
 
 - Every `concepts/` doc keeps a high-level Mermaid diagram in its Overview: the parts and how they relate. Add more in

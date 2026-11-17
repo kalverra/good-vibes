@@ -48,6 +48,8 @@ already uses the XDG path, and Windows uses `%AppData%\good-vibes\config.toml`.
 | `docs.nav` | `""` | Optional generated site nav file, relative to the project root. Empty means `docs index` writes llms.txt only. |
 | `docs.lint.existing` | `warn` | off, warn, or error. Existing docs get a lighter check than changed ones. |
 | `docs.lint.changed` | `error` | Lint level for docs this change touched. |
+| `docs.names.exclude` | `["docs/decisions/**"]` | Globs under the project root that the name rules skip. ADRs are history. |
+| `docs.names.path_ignore` | `[]` | Path globs the path rule never checks. Empty uses the default: the change folder and .good-vibes/. |
 | `docs.types.<name>.dir` | per type | Folder that holds docs of one type |
 | `docs.types.<name>.required_sections` | `[]` | Level-two sections lint requires for the type |
 | `docs.types.<name>.template` | per type | Embedded starter file `docs template` prints |
@@ -603,6 +605,29 @@ template = "runbook.md"
 
 Add a type by adding a table. `template` names one of the embedded starter files; `docs template` prints it. Removing a
 type does not delete docs, but lint reports docs whose type is no longer configured.
+
+## Doc name checks
+
+Lint checks the paths named in inline code spans. A span is a candidate when it looks like a path: no spaces, glob
+characters, placeholders, URLs, or home paths, and either a slash or a file extension. The path's first segment must
+exist at the project root, which keeps illustrations such as `owner/repo` out. The path resolves from the root, or from
+the doc's folder when it starts with `./` or `../`. A trailing `:line` or `#anchor` is ignored. A changed doc fails on a
+missing path and an untouched doc warns, like every lint rule, under the `names-path` rule.
+
+Paths that exist only at run time, such as an example change folder, are skipped with globs. `docs.names.exclude` skips
+whole docs, and `docs.names.path_ignore` skips paths the path rule should not check:
+
+```toml
+[docs.names]
+# Globs under the project root whose docs the name rules skip. ADRs are history.
+exclude = ["docs/decisions/**"]
+# Path globs the path rule never checks. Empty uses the default below.
+path_ignore = []
+```
+
+An empty `path_ignore` uses the change folder from `change.dir` plus the run state folder. An explicit list replaces
+that default, so repeat a default glob to keep it. Code samples in a fence are never checked, because a fence is an
+example, not prose about the tree.
 
 ## Generated doc regions
 

@@ -409,9 +409,33 @@ type DocsConfig struct {
 	Root      string                  `toml:"root"`
 	Nav       string                  `toml:"nav"`
 	Lint      LintConfig              `toml:"lint"`
+	Names     NamesConfig             `toml:"names"`
 	Types     map[string]DocType      `toml:"types"`
 	HighLevel map[string]HighLevelDoc `toml:"high_level"`
 	Generated map[string]Generated    `toml:"generated"`
+}
+
+// NamesConfig controls the checks on names in doc code spans. Exclude skips
+// whole docs. PathIgnore skips paths that exist only at run time.
+type NamesConfig struct {
+	// Exclude holds project-relative globs whose docs the name rules skip.
+	Exclude []string `toml:"exclude"`
+	// PathIgnore holds project-relative globs the path rule never checks.
+	// Empty uses PathIgnores' default: the change folder and .good-vibes/.
+	PathIgnore []string `toml:"path_ignore"`
+}
+
+// PathIgnores returns the globs the path rule skips. An empty PathIgnore uses
+// the change folder, taken from change.dir, and the run state folder.
+func (n NamesConfig) PathIgnores(changeDir string) []string {
+	if len(n.PathIgnore) > 0 {
+		return n.PathIgnore
+	}
+	dir := path.Clean(filepath.ToSlash(strings.TrimSpace(changeDir)))
+	if dir == "" || dir == "." || dir == "/" || dir == ".." || strings.HasPrefix(dir, "../") {
+		dir = "changes"
+	}
+	return []string{dir + "/**", ".good-vibes/**"}
 }
 
 // Generated configures one generated doc region. The region is a pair of HTML
@@ -1209,6 +1233,12 @@ func (c Config) validateDocs() error {
 	if err := c.validateGeneratedDocs(); err != nil {
 		return err
 	}
+	if err := validateGlobs("docs.names.exclude", c.Docs.Names.Exclude); err != nil {
+		return err
+	}
+	if err := validateGlobs("docs.names.path_ignore", c.Docs.Names.PathIgnore); err != nil {
+		return err
+	}
 	if c.Docs.Nav != "" {
 		if err := validateProjectPath("docs.nav", c.Docs.Nav); err != nil {
 			return err
@@ -1293,6 +1323,25 @@ func (c Config) validateTickets() error {
 		if system.MaxBytes < 0 {
 			return fmt.Errorf("%s.max_bytes must not be negative", key)
 		}
+	}
+	return nil
+}
+
+// validateGlobs checks a list of doublestar patterns: no blank entry, no
+// duplicate, and every pattern valid.
+func validateGlobs(key string, patterns []string) error {
+	seen := make(map[string]bool, len(patterns))
+	for i, pattern := range patterns {
+		pattern = strings.TrimSpace(pattern)
+		switch {
+		case pattern == "":
+			return fmt.Errorf("%s[%d] must not be empty", key, i)
+		case seen[pattern]:
+			return fmt.Errorf("%s lists %q twice", key, pattern)
+		case !doublestar.ValidatePattern(pattern):
+			return fmt.Errorf("%s[%d] has invalid glob %q", key, i, pattern)
+		}
+		seen[pattern] = true
 	}
 	return nil
 }

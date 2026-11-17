@@ -44,6 +44,18 @@ Every doc starts with YAML front matter: an id, a title, a type, and a one-sente
 [the front matter reference](../reference/doc-front-matter.md). `sources` and `last_verified` are retired; lint reports
 them, and `good-vibes docs lint --fix` deletes them.
 
+## Names in code spans
+
+Inline code is a claim that a name exists. Lint checks paths in code spans: a path resolves from the project root, or
+from the doc's folder when it begins with `./` or `../`, and a trailing line number or anchor is ignored. The rule skips
+spans that look like placeholders, globs, URLs, or home paths, and it skips a span whose first folder is not at the
+project root, so `owner/repo` and `llms.txt` never warn.
+
+Paths that exist only at run time, such as an example change folder, are skipped with `docs.names.path_ignore` globs; the
+default covers the change folder and the run state. `docs.names.exclude` skips whole docs, such as ADRs. A changed doc
+fails on a missing path and an untouched one warns, like every lint rule. Code samples belong in fences: a fence is
+skipped, so an example never needs an exclusion.
+
 ## The map
 
 `good-vibes docs index` writes `docs/llms.txt`, a flat map of titles, paths, and summaries grouped by type, with the

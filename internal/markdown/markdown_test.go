@@ -117,6 +117,37 @@ func TestHasFence(t *testing.T) {
 	assert.False(t, markdown.HasFence("No code here.", "mermaid"))
 }
 
+func TestCodeSpans(t *testing.T) {
+	t.Parallel()
+
+	body := "# Title\n\n" +
+		"Use `internal/cli/cli.go`.\n\n" +
+		"```sh\n`fenced`\n```\n\n" +
+		"<!-- `commented` -->\n" +
+		"<!-- good-vibes:generated demo -->\n" +
+		"`generated`\n" +
+		"<!-- good-vibes:end demo -->\n\n" +
+		"A ``span `with` ticks`` and `two`.\n"
+	assert.Equal(t, []markdown.Span{
+		{Line: 3, Text: "internal/cli/cli.go"},
+		{Line: 14, Text: "span `with` ticks"},
+		{Line: 14, Text: "two"},
+	}, markdown.CodeSpans(body))
+}
+
+func TestCodeSpansJoinWrappedLines(t *testing.T) {
+	t.Parallel()
+
+	got := markdown.CodeSpans("One `path/\ncontinues.md` here.\n")
+	assert.Equal(t, []markdown.Span{{Line: 1, Text: "path/ continues.md"}}, got)
+}
+
+func TestCodeSpansDropUnclosedSpan(t *testing.T) {
+	t.Parallel()
+
+	assert.Empty(t, markdown.CodeSpans("An `open span\n\nwith a new paragraph.\n"))
+}
+
 func TestProseLines(t *testing.T) {
 	t.Parallel()
 

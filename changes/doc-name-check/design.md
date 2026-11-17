@@ -171,7 +171,7 @@ positives low across placeholders, examples, and relative paths)
 
 ### Phase 1: Check paths in code spans
 
-- [ ] Add `markdown.CodeSpans`, the `names-path` lint rule, `docs.names.exclude`, and `docs.names.path_ignore`; update
+- [x] Add `markdown.CodeSpans`, the `names-path` lint rule, `docs.names.exclude`, and `docs.names.path_ignore`; update
       `docs/reference/config.md`, `docs/concepts/living-docs.md`, and the `docs` skill in
       `internal/templates/files/skills` and `.agents/skills`
 

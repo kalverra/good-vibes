@@ -229,6 +229,15 @@ existing = "warn"
 # Lint level for docs this change touched.
 changed = "error"
 
+# Name checks for doc code spans. Paths in backticks must exist; a rule skips
+# docs under exclude and paths under path_ignore.
+[docs.names]
+# Globs under the project root that the name rules skip. ADRs are history.
+exclude = ["docs/decisions/**"]
+# Path globs the path rule never checks. Empty uses the default: the change
+# folder and .good-vibes/.
+path_ignore = []
+
 # Generated doc regions. Each table names one region; a doc wraps the body in
 # <!-- good-vibes:generated <name> --> and <!-- good-vibes:end <name> -->.
 # run is an argv, not a shell string, run from the project root. Its stdout

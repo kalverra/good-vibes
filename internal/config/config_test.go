@@ -1519,6 +1519,60 @@ func TestLoadRejectsBadLintLevel(t *testing.T) {
 	assert.Contains(t, err.Error(), "docs.lint.existing")
 }
 
+func TestLoadDocsNamesDefaults(t *testing.T) {
+	t.Parallel()
+	dir := t.TempDir()
+
+	got := load(t, config.Options{Dir: dir, UserConfigPath: filepath.Join(dir, "absent.toml")})
+
+	assert.Equal(t, []string{"docs/decisions/**"}, got.Config.Docs.Names.Exclude)
+	assert.Empty(t, got.Config.Docs.Names.PathIgnore)
+	assert.Equal(t, []string{"changes/**", ".good-vibes/**"}, got.Config.Docs.Names.PathIgnores(""))
+	assert.Equal(t, []string{"work/items/**", ".good-vibes/**"}, got.Config.Docs.Names.PathIgnores("work/items"))
+}
+
+func TestPathIgnoresUsesExplicitList(t *testing.T) {
+	t.Parallel()
+	names := config.NamesConfig{PathIgnore: []string{"tmp/**"}}
+	assert.Equal(t, []string{"tmp/**"}, names.PathIgnores("changes"))
+}
+
+func TestLoadRejectsBadNameGlobs(t *testing.T) {
+	t.Parallel()
+	tests := []struct {
+		name   string
+		config string
+		key    string
+	}{
+		{
+			name:   "bad exclude glob",
+			config: "[docs.names]\nexclude = [\"[\"]\n",
+			key:    "docs.names.exclude",
+		},
+		{
+			name:   "bad path ignore glob",
+			config: "[docs.names]\npath_ignore = [\"a/[\"]\n",
+			key:    "docs.names.path_ignore",
+		},
+		{
+			name:   "empty path ignore",
+			config: "[docs.names]\npath_ignore = [\"\"]\n",
+			key:    "docs.names.path_ignore",
+		},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+			dir := t.TempDir()
+			write(t, filepath.Join(dir, config.ProjectFile), tt.config)
+
+			_, err := config.Load(config.Options{Dir: dir, UserConfigPath: filepath.Join(dir, "absent.toml")})
+			require.Error(t, err)
+			assert.Contains(t, err.Error(), tt.key)
+		})
+	}
+}
+
 func TestLoadRejectsPathsOutsideProject(t *testing.T) {
 	t.Parallel()
 	tests := []struct {

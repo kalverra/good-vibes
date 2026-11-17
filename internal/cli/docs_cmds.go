@@ -172,7 +172,10 @@ good-vibes docs lint --fix`,
 					}
 				}
 			}
-			findings := scan.Lint(loaded.Config.Docs, docs.LintOptions{Changed: changed})
+			findings := scan.Lint(loaded.Config.Docs, docs.LintOptions{
+				Changed:   changed,
+				ChangeDir: loaded.Config.Change.Dir,
+			})
 			return c.printDocFindings(dir, findings)
 		},
 	}
