@@ -8,6 +8,7 @@ import (
 	"fmt"
 	"os"
 	"os/exec"
+	"sort"
 	"strings"
 	"sync"
 	"sync/atomic"
@@ -111,6 +112,56 @@ func (r *Repo) ChangedFiles() (map[string]bool, error) {
 		}
 	}
 	return changed, nil
+}
+
+// ChangedFrom returns sorted project-relative slash paths that differ from
+// base, including staged, unstaged, and untracked files. An empty base compares
+// the working tree with HEAD. It never stages anything, so it is safe in a
+// person's checkout.
+func (r *Repo) ChangedFrom(base string) ([]string, error) {
+	if !r.IsRepo() {
+		return nil, fmt.Errorf("not a git repository: %s", r.Dir)
+	}
+	prefix, err := r.projectPrefix()
+	if err != nil {
+		return nil, err
+	}
+	rev := base
+	if rev == "" {
+		rev = "HEAD"
+	}
+	changed := map[string]bool{}
+	add := func(out []byte) {
+		for line := range strings.SplitSeq(string(out), "\n") {
+			if line == "" {
+				continue
+			}
+			if rel, ok := trimPrefix(prefix, line); ok {
+				changed[rel] = true
+			}
+		}
+	}
+	// GIT_OPTIONAL_LOCKS=0 keeps git from refreshing and rewriting the index
+	// while it answers, so a person's checkout is unchanged by a query.
+	noLocks := []string{"GIT_OPTIONAL_LOCKS=0"}
+	diff, err := r.runEnv(noLocks, "diff", "--name-only", rev, "--")
+	if err != nil {
+		return nil, err
+	}
+	add(diff)
+	// --full-name makes untracked paths repo-relative like diff paths, so one
+	// prefix trim handles both.
+	others, err := r.runEnv(noLocks, "ls-files", "--others", "--exclude-standard", "--full-name")
+	if err != nil {
+		return nil, err
+	}
+	add(others)
+	paths := make([]string, 0, len(changed))
+	for rel := range changed {
+		paths = append(paths, rel)
+	}
+	sort.Strings(paths)
+	return paths, nil
 }
 
 // ShowHead returns a project-relative file's contents at HEAD. A path that is

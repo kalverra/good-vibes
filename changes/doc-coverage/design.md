@@ -506,7 +506,7 @@ final reviewer's prompt, parser, run record, summary, and ADR while keeping cust
 
 ### Phase 2: List the docs a diff touches
 
-- [ ] Add `Scan.Impact`, `gitx.Repo.ChangedFrom`, and `good-vibes docs impact [--base <ref>]`; run
+- [x] Add `Scan.Impact`, `gitx.Repo.ChangedFrom`, and `good-vibes docs impact [--base <ref>]`; run
       `good-vibes docs generate` so `docs/reference/commands.md` lists it, rewrite the session bullet of the Doc impact
       section in `docs/concepts/living-docs.md`, and add the **Impact list** term to `GLOSSARY.md`
 - [ ] Point the `implement` skill's handoff docs step and the `docs` skill's find step at `good-vibes docs impact`, with

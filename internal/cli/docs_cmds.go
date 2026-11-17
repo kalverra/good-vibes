@@ -4,6 +4,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"path"
 	"slices"
 	"strings"
 	"text/tabwriter"
@@ -30,6 +31,7 @@ good-vibes docs generate --check`,
 	cmd.AddCommand(
 		c.docsListCmd(),
 		c.docsGetCmd(),
+		c.docsImpactCmd(),
 		c.docsLintCmd(),
 		c.docsIndexCmd(),
 		c.docsGenerateCmd(),
@@ -132,6 +134,77 @@ good-vibes docs get config#keys`,
 			return nil
 		},
 	}
+}
+
+func (c *command) docsImpactCmd() *cobra.Command {
+	var base string
+	cmd := &cobra.Command{
+		Use:   "impact",
+		Short: "List docs whose coverage the diff touched",
+		Long: "Reads the changed paths against HEAD, or against --base, and prints each\n" +
+			"doc whose covers entries they hit and that the diff did not edit. The list\n" +
+			"is advice in a session; a run's final gate holds the work to it.",
+		Example: `good-vibes docs impact
+good-vibes docs impact --base origin/main`,
+		Args: cobra.NoArgs,
+		RunE: func(_ *cobra.Command, _ []string) error {
+			tree, _, dir, err := c.docsTree()
+			if err != nil {
+				return err
+			}
+			scan, err := tree.Scan()
+			if err != nil {
+				return err
+			}
+			changed, err := gitx.New(dir).ChangedFrom(base)
+			if err != nil {
+				return err
+			}
+			impact := scan.Impact(changed)
+			if len(impact) == 0 {
+				writef(c.app.Stdout, "no docs to check\n")
+				return nil
+			}
+			w := tabwriter.NewWriter(c.app.Stdout, 0, 0, 2, ' ', 0)
+			for _, doc := range impact {
+				writef(w, "%s\t%s\n", doc.Rel, impactDetail(doc))
+			}
+			if err := w.Flush(); err != nil {
+				return err
+			}
+			label := "docs"
+			if len(impact) == 1 {
+				label = "doc"
+			}
+			writef(c.app.Stdout, "%d %s to check\n", len(impact), label)
+			return nil
+		},
+	}
+	cmd.Flags().StringVar(&base, "base", "", "compare against this ref instead of HEAD")
+	return cmd
+}
+
+// impactDetail renders the covers entries a diff hit and the paths under them.
+// A path relative to its entry stays short; a direct hit shows the entry name.
+func impactDetail(doc docs.ImpactDoc) string {
+	parts := make([]string, 0, len(doc.Entries))
+	for _, entry := range doc.Entries {
+		hits := make([]string, 0, len(doc.Changed))
+		for _, changed := range doc.Changed {
+			switch {
+			case changed == entry:
+				hits = append(hits, path.Base(changed))
+			case strings.HasPrefix(changed, entry+"/"):
+				hits = append(hits, strings.TrimPrefix(changed, entry+"/"))
+			}
+		}
+		if len(hits) == 0 {
+			parts = append(parts, entry)
+			continue
+		}
+		parts = append(parts, entry+": "+strings.Join(hits, ", "))
+	}
+	return strings.Join(parts, "; ")
 }
 
 func (c *command) docsLintCmd() *cobra.Command {

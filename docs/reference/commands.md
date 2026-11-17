@@ -542,6 +542,7 @@ stop the landing and are named.
 |---|---|
 | `good-vibes docs generate [name...] [--check]` | Run doc generators and rewrite marked regions |
 | `good-vibes docs get <id>[#heading]` | Print one doc or one section |
+| `good-vibes docs impact [--base <name>]` | List docs whose coverage the diff touched |
 | `good-vibes docs index` | Write the docs index |
 | `good-vibes docs lint [--all] [--fix]` | Check doc front matter and sections |
 | `good-vibes docs list [--tag <name>] [--type <name>]` | List docs with id, path, and summary |

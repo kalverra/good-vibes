@@ -158,6 +158,177 @@ Use plain paths.
 	assert.Contains(t, findings[0].Message, "decision doc is history")
 }
 
+// impactFixture is a project where two living docs cover code, one doc covers
+// nothing, and an ADR carries a covers entry it must never act on.
+func impactFixture(t *testing.T) docs.Scan {
+	t.Helper()
+	cfg := testConfig()
+	cfg.Types["decision"] = config.DocType{Dir: "decisions", RequiredSections: []string{"Context", "Decision"}}
+	root := newProject(t, map[string]string{
+		"internal/docs/lint.go":     "package docs\n",
+		"internal/docs/names.go":    "package docs\n",
+		"internal/docsx/other.go":   "package docsx\n",
+		"internal/config/config.go": "package config\n",
+		"docs/concepts/living-docs.md": `---
+id: living-docs
+title: Living docs
+type: concept
+summary: The docs.
+covers: [internal/docs, internal/config/config.go]
+---
+# Living docs
+`,
+		"docs/reference/config.md": `---
+id: config
+title: Config
+type: concept
+summary: The config.
+covers: [internal/config]
+---
+# Config
+`,
+		"docs/concepts/unmapped.md": `---
+id: unmapped
+title: Unmapped
+type: concept
+summary: Covers nothing.
+---
+# Unmapped
+`,
+		"docs/decisions/old-choice.md": `---
+id: old-choice
+title: Old choice
+type: decision
+summary: History.
+covers: [internal/docs]
+---
+# Old choice
+
+## Context
+
+A choice.
+
+## Decision
+
+It stands.
+`,
+	})
+	return scanWith(t, root, cfg)
+}
+
+func TestImpact(t *testing.T) {
+	t.Parallel()
+	scan := impactFixture(t)
+
+	tests := []struct {
+		name    string
+		changed []string
+		want    []docs.ImpactDoc
+	}{
+		{
+			name:    "nothing changed",
+			changed: nil,
+			want:    nil,
+		},
+		{
+			name:    "path under a covered dir",
+			changed: []string{"internal/docs/lint.go"},
+			want: []docs.ImpactDoc{{
+				Rel:     "docs/concepts/living-docs.md",
+				Entries: []string{"internal/docs"},
+				Changed: []string{"internal/docs/lint.go"},
+			}},
+		},
+		{
+			name:    "covered file",
+			changed: []string{"internal/config/config.go"},
+			want: []docs.ImpactDoc{
+				{
+					Rel:     "docs/concepts/living-docs.md",
+					Entries: []string{"internal/config/config.go"},
+					Changed: []string{"internal/config/config.go"},
+				},
+				{
+					Rel:     "docs/reference/config.md",
+					Entries: []string{"internal/config"},
+					Changed: []string{"internal/config/config.go"},
+				},
+			},
+		},
+		{
+			name:    "entry itself",
+			changed: []string{"internal/docs"},
+			want: []docs.ImpactDoc{{
+				Rel:     "docs/concepts/living-docs.md",
+				Entries: []string{"internal/docs"},
+				Changed: []string{"internal/docs"},
+			}},
+		},
+		{
+			name:    "deleted path under an entry",
+			changed: []string{"internal/docs/gone.go"},
+			want: []docs.ImpactDoc{{
+				Rel:     "docs/concepts/living-docs.md",
+				Entries: []string{"internal/docs"},
+				Changed: []string{"internal/docs/gone.go"},
+			}},
+		},
+		{
+			name:    "shared prefix is a different tree",
+			changed: []string{"internal/docsx/other.go"},
+			want:    nil,
+		},
+		{
+			name:    "the diff edited the doc",
+			changed: []string{"docs/concepts/living-docs.md", "internal/docs/lint.go"},
+			want:    nil,
+		},
+		{
+			name:    "order does not depend on input order",
+			changed: []string{"internal/docs/names.go", "internal/config/config.go"},
+			want: []docs.ImpactDoc{
+				{
+					Rel:     "docs/concepts/living-docs.md",
+					Entries: []string{"internal/docs", "internal/config/config.go"},
+					Changed: []string{"internal/config/config.go", "internal/docs/names.go"},
+				},
+				{
+					Rel:     "docs/reference/config.md",
+					Entries: []string{"internal/config"},
+					Changed: []string{"internal/config/config.go"},
+				},
+			},
+		},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+			assert.Equal(t, tt.want, scan.Impact(tt.changed))
+		})
+	}
+}
+
+func TestImpactCleansEntries(t *testing.T) {
+	t.Parallel()
+	root := newProject(t, map[string]string{
+		"internal/docs/lint.go": "package docs\n",
+		"docs/concepts/living-docs.md": `---
+id: living-docs
+title: Living docs
+type: concept
+summary: The docs.
+covers: ["internal//docs/", "internal/docs"]
+---
+# Living docs
+`,
+	})
+
+	impact := scan(t, root).Impact([]string{"internal/docs/lint.go"})
+	require.Len(t, impact, 1)
+	assert.Equal(t, []string{"internal/docs"}, impact[0].Entries, "entries are cleaned and deduplicated")
+	assert.Equal(t, []string{"internal/docs/lint.go"}, impact[0].Changed)
+}
+
 func TestLintCoversAbsent(t *testing.T) {
 	t.Parallel()
 	root := newProject(t, map[string]string{

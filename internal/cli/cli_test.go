@@ -1242,6 +1242,69 @@ Ship it.
 	assert.Contains(t, err.Error(), "not found")
 }
 
+const impactDoc = `---
+id: living-docs
+title: Living docs
+type: concept
+summary: The docs.
+covers: [internal/docs]
+---
+# Living docs
+`
+
+func TestDocsImpact(t *testing.T) {
+	t.Parallel()
+	h := newHarness(t)
+	h.git("init", "-q")
+	require.NoError(t, fsx.WriteFile(h.path("internal/docs/lint.go"), []byte("package docs\n")))
+	require.NoError(t, fsx.WriteFile(h.path("docs/concepts/living-docs.md"), []byte(impactDoc)))
+	h.git("add", "-A")
+	h.git("commit", "-q", "-m", "first")
+
+	assert.Contains(t, h.mustRun("docs", "impact"), "no docs to check")
+
+	require.NoError(t, fsx.WriteFile(h.path("internal/docs/lint.go"), []byte("package docs // edited\n")))
+	out := h.mustRun("docs", "impact")
+	assert.Contains(t, out, "docs/concepts/living-docs.md  internal/docs: lint.go")
+	assert.Contains(t, out, "1 doc to check")
+
+	require.NoError(t, fsx.WriteFile(h.path("internal/docs/names.go"), []byte("package docs\n")))
+	out = h.mustRun("docs", "impact")
+	assert.Contains(t, out, "internal/docs: lint.go, names.go")
+
+	require.NoError(t, fsx.WriteFile(h.path("docs/concepts/living-docs.md"), []byte(impactDoc+"\nEdited.\n")))
+	assert.Contains(t, h.mustRun("docs", "impact"), "no docs to check",
+		"the diff edited the doc, so it falls off the list")
+}
+
+func TestDocsImpactBase(t *testing.T) {
+	t.Parallel()
+	h := newHarness(t)
+	h.git("init", "-q")
+	require.NoError(t, fsx.WriteFile(h.path("internal/docs/lint.go"), []byte("package docs\n")))
+	require.NoError(t, fsx.WriteFile(h.path("docs/concepts/living-docs.md"), []byte(impactDoc)))
+	h.git("add", "-A")
+	h.git("commit", "-q", "-m", "first")
+
+	require.NoError(t, fsx.WriteFile(h.path("internal/docs/lint.go"), []byte("package docs // edited\n")))
+	h.git("add", "-A")
+	h.git("commit", "-q", "-m", "second")
+
+	assert.Contains(t, h.mustRun("docs", "impact"), "no docs to check")
+	assert.Contains(t, h.mustRun("docs", "impact", "--base", "HEAD~1"),
+		"docs/concepts/living-docs.md  internal/docs: lint.go")
+}
+
+func TestDocsImpactOutsideRepo(t *testing.T) {
+	t.Parallel()
+	h := newHarness(t)
+	require.NoError(t, fsx.WriteFile(h.path("docs/concepts/living-docs.md"), []byte(impactDoc)))
+
+	err := h.run("docs", "impact")
+	require.Error(t, err)
+	assert.Contains(t, err.Error(), "not a git repository")
+}
+
 func TestDocsLint(t *testing.T) {
 	t.Parallel()
 	h := newHarness(t)

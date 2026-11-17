@@ -162,6 +162,76 @@ func TestChangedFilesSkipsOutsideProject(t *testing.T) {
 	assert.Equal(t, map[string]bool{"inside.txt": true}, changed)
 }
 
+func TestChangedFrom(t *testing.T) {
+	t.Parallel()
+	dir := newRepo(t)
+	write(t, filepath.Join(dir, "tracked.txt"), "one\n")
+	write(t, filepath.Join(dir, "later.txt"), "one\n")
+	commitAll(t, dir, "2026-10-01T12:00:00Z", "first")
+	base, err := gitx.New(dir).Head()
+	require.NoError(t, err)
+
+	// A committed edit after base only shows up when the command compares
+	// against an older ref.
+	write(t, filepath.Join(dir, "later.txt"), "two\n")
+	commitAll(t, dir, "2026-10-02T12:00:00Z", "second")
+
+	write(t, filepath.Join(dir, "tracked.txt"), "two\n")
+	write(t, filepath.Join(dir, "staged.txt"), "staged\n")
+	git(t, dir, "add", "staged.txt")
+	write(t, filepath.Join(dir, "untracked.txt"), "untracked\n")
+	write(t, filepath.Join(dir, "nested", "deep.txt"), "deep\n")
+
+	//nolint:gosec // the test's own repository
+	before, err := os.ReadFile(filepath.Join(dir, ".git", "index"))
+	require.NoError(t, err)
+
+	repo := gitx.New(dir)
+	working, err := repo.ChangedFrom("")
+	require.NoError(t, err)
+	assert.Equal(t,
+		[]string{"nested/deep.txt", "staged.txt", "tracked.txt", "untracked.txt"},
+		working, "staged, unstaged, and untracked paths all count")
+
+	fromBase, err := repo.ChangedFrom(base)
+	require.NoError(t, err)
+	assert.Equal(t,
+		[]string{"later.txt", "nested/deep.txt", "staged.txt", "tracked.txt", "untracked.txt"},
+		fromBase, "an older base adds committed edits")
+
+	//nolint:gosec // the test's own repository
+	after, err := os.ReadFile(filepath.Join(dir, ".git", "index"))
+	require.NoError(t, err)
+	assert.Equal(t, before, after, "a diff query leaves the index untouched")
+}
+
+func TestChangedFromSkipsOutsideProject(t *testing.T) {
+	t.Parallel()
+	root := newRepo(t)
+	project := filepath.Join(root, "proj")
+	write(t, filepath.Join(root, "outside.txt"), "one\n")
+	write(t, filepath.Join(project, "inside.txt"), "one\n")
+	commitAll(t, root, "2026-10-01T12:00:00Z", "first")
+
+	write(t, filepath.Join(root, "outside.txt"), "two\n")
+	write(t, filepath.Join(project, "inside.txt"), "two\n")
+	write(t, filepath.Join(project, "new.txt"), "new\n")
+
+	changed, err := gitx.New(project).ChangedFrom("")
+	require.NoError(t, err)
+
+	assert.Equal(t, []string{"inside.txt", "new.txt"}, changed)
+}
+
+func TestChangedFromNotARepo(t *testing.T) {
+	t.Parallel()
+	dir := t.TempDir()
+
+	_, err := gitx.New(dir).ChangedFrom("")
+	require.Error(t, err)
+	assert.Contains(t, err.Error(), "not a git repository")
+}
+
 func TestNotARepo(t *testing.T) {
 	t.Parallel()
 	dir := t.TempDir()

@@ -54,6 +54,14 @@ code directories that no doc covers.
 
 _Avoid:_ mapping, sources
 
+## Impact list
+
+The docs a diff must re-check: docs whose `covers` entries hold a changed path and that the diff did not edit. Decision
+docs never appear. `good-vibes docs impact` prints the list in a session, and a run's final reviewer judges every doc on
+it.
+
+_Avoid:_ affected docs, touched docs
+
 ## Generated region
 
 A span of a doc between `<!-- good-vibes:generated <name> -->` and `<!-- good-vibes:end <name> -->` whose body comes

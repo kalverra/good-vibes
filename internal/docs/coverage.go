@@ -5,6 +5,7 @@ import (
 	"os"
 	"path"
 	"path/filepath"
+	"sort"
 	"strings"
 
 	"github.com/kalverra/good-vibes/internal/config"
@@ -79,15 +80,108 @@ func coversProblem(entry string) string {
 	return ""
 }
 
+// ImpactDoc is one doc whose coverage a diff touched and that the diff did not
+// edit.
+type ImpactDoc struct {
+	// Rel is the project-relative doc path.
+	Rel string
+	// Entries are the covers entries the diff hit, in front matter order.
+	Entries []string
+	// Changed are the changed paths under those entries, sorted.
+	Changed []string
+}
+
+// Impact returns the docs to re-check for a set of changed paths, sorted by
+// Rel. A doc is on the list when a changed path equals one of its covers
+// entries or sits under one, and the diff did not edit the doc itself. Decision
+// docs are history and never appear. The function is pure: the same scan and
+// paths give the same list.
+func (s Scan) Impact(changed []string) []ImpactDoc {
+	changedSet, paths := normalizePaths(changed)
+	if len(paths) == 0 {
+		return nil
+	}
+	var impact []ImpactDoc
+	for _, doc := range s.Docs {
+		if doc.Meta.Type == "decision" || changedSet[doc.Rel] {
+			continue
+		}
+		entries, hits := coveredBy(doc.Meta.Covers, paths)
+		if len(entries) == 0 {
+			continue
+		}
+		hitPaths := make([]string, 0, len(hits))
+		for rel := range hits {
+			hitPaths = append(hitPaths, rel)
+		}
+		sort.Strings(hitPaths)
+		impact = append(impact, ImpactDoc{Rel: doc.Rel, Entries: entries, Changed: hitPaths})
+	}
+	sort.Slice(impact, func(i, j int) bool { return impact[i].Rel < impact[j].Rel })
+	return impact
+}
+
+// normalizePaths cleans changed paths and returns them as a set plus a sorted
+// unique list.
+func normalizePaths(changed []string) (map[string]bool, []string) {
+	set := make(map[string]bool, len(changed))
+	for _, raw := range changed {
+		clean := path.Clean(strings.TrimSpace(raw))
+		if clean == "" || clean == "." {
+			continue
+		}
+		set[clean] = true
+	}
+	paths := make([]string, 0, len(set))
+	for rel := range set {
+		paths = append(paths, rel)
+	}
+	sort.Strings(paths)
+	return set, paths
+}
+
+// coveredBy returns the cleaned covers entries that hit paths, in front matter
+// order, and every path they hit.
+func coveredBy(covers, paths []string) ([]string, map[string]bool) {
+	seen := make(map[string]bool, len(covers))
+	var entries []string
+	hits := map[string]bool{}
+	for _, raw := range covers {
+		entry := path.Clean(strings.TrimSpace(raw))
+		if entry == "" || entry == "." || seen[entry] {
+			continue
+		}
+		seen[entry] = true
+		var matched []string
+		for _, rel := range paths {
+			if pathUnder(rel, entry) {
+				matched = append(matched, rel)
+			}
+		}
+		if len(matched) == 0 {
+			continue
+		}
+		entries = append(entries, entry)
+		for _, rel := range matched {
+			hits[rel] = true
+		}
+	}
+	return entries, hits
+}
+
+// pathUnder reports whether rel is entry itself or sits under it.
+func pathUnder(rel, entry string) bool {
+	return rel == entry || strings.HasPrefix(rel, entry+"/")
+}
+
 // changedUnder reports whether changed holds a path that covers touches: the
 // entry itself or any path under it.
 func changedUnder(changed map[string]bool, entry string) bool {
 	if len(changed) == 0 {
 		return false
 	}
-	prefix := entry + "/"
 	for rel := range changed {
-		if rel == entry || strings.HasPrefix(rel, prefix) {
+		if pathUnder(rel, entry) {
 			return true
 		}
 	}

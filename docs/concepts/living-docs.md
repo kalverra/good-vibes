@@ -103,8 +103,10 @@ wrong.
 - **In a run**, the final reviewer gets the docs map and the list of docs the run touched. For each summary that covers
   behavior the diff changes, it opens the doc and reports a `[Docs]` finding when the doc still describes the old
   behavior. A finding starts a fix round.
-- **In a session**, before writing the phase handoff, read `docs/llms.txt`, diff the phase with `git diff --name-only`,
-  and update every doc the phase makes wrong.
+- **In a session**, run `good-vibes docs impact` before writing the phase handoff. It lists the docs whose `covers`
+  entries the diff touched and that the diff did not edit. Open each one, update the ones the phase made wrong, and note
+  each in the handoff's **Done** section as `updated` or `still true: <why>`. Use `--base <ref>` to compare against an
+  older commit.
 
 ADRs under `decisions/` are history. A change adds a new one; it never edits an old one to match current behavior.
 
