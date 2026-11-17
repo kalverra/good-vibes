@@ -506,9 +506,13 @@ Effort: easy (writes prose and diagrams, sets numbers the design fixes, and move
       show, into a new `docs/reference/change-files.md` (proposal front matter fields and the TODO, `Parallel:`, and
       `Effort:` grammar), link it from the concept, and run `docs index`; move the marker example out of
       `docs/concepts/living-docs.md` into `docs/reference/doc-front-matter.md`
-- [ ] Set the default budgets and `diagram_sections = ["Overview"]` on `concept` from the design's table in
+- [x] Set the default budgets and `diagram_sections = ["Overview"]` on `concept` from the design's table in
       `internal/config/defaults.toml`; write an `## Overview` with a high-level Mermaid diagram into `change-lifecycle`,
       `implement-sessions`, `living-docs`, and `orchestrated-runs`; add budget overrides with reasons to
       `docs/concepts/orchestrated-runs.md`, `docs/guides/herdr.md`, and `docs/reference/config.md`, or trim one under
       its limit; confirm `docs lint --all` reports no `budget-*`, `diagram`, or `section` finding; update the defaults
       in `docs/reference/config.md` and `docs/reference/doc-front-matter.md`
+
+## Reviews
+
+- [x] Final review: claude@claude-sonnet-5-5

@@ -53,10 +53,21 @@ Types live in `good-vibes.toml`. The defaults follow Diátaxis:
 | `reference` | `reference/` | none |
 | `decision` | `decisions/` | Context, Goals and non-goals, Decision |
 
+The built-in budgets give each type a shape:
+
+| Type | Max lines | Spans per 100 | Allowed fences | Diagram sections |
+|---|---|---|---|---|
+| `concept` | 250 | 60 | `mermaid` | Overview |
+| `guide` | 300 | 60 | `sh`, `toml`, `yaml`, `json`, `text`, `mermaid` | none |
+| `runbook` | 200 | 60 | `sh`, `text`, `mermaid` | none |
+| `reference` | 600 | none | any | none |
+| `decision` | none | none | any | none |
+
 A type also names an embedded `template`, which `good-vibes docs template <type>` prints. A type's `diagram_sections`
 each need a fenced `mermaid` block: a missing section is a `section` finding, and one without a Mermaid fence is a
-`diagram` finding. The default types require none. A [`budget` override](#budget-overrides) cannot lift this rule,
-because a doc that cannot draw its parts belongs in another type.
+`diagram` finding. The `concept` default names Overview, so every concept doc opens with a diagram; the other defaults
+require none. A [`budget` override](#budget-overrides) cannot lift this rule, because a doc that cannot draw its parts
+belongs in another type.
 
 ## High-level docs
 
@@ -151,10 +162,10 @@ valid before a project turns a check on.
   region
 - every `good-vibes:unchecked` marker gives a reason and sits above a fence
 
-The budget rules are off until a type sets `max_lines`, `max_spans_per_100_lines`, or `allowed_fences`; see
-[configuration](config.md#doc-types). A doc can loosen them with a [`budget` override](#budget-overrides). The diagram
-rule is off until a type sets `diagram_sections`. High-level docs use their own `max_prose_lines` and
-`diagram_sections` instead.
+The built-in types set these budgets; a new type starts with them off until it sets `max_lines`,
+`max_spans_per_100_lines`, or `allowed_fences`; see [configuration](config.md#doc-types). A doc can loosen them with a
+[`budget` override](#budget-overrides). The diagram rule follows `diagram_sections`, which the `concept` default sets.
+High-level docs use their own `max_prose_lines` and `diagram_sections` instead.
 
 See [code fences](../concepts/living-docs.md#code-fences) for the fence checks a marker opts out of.
 

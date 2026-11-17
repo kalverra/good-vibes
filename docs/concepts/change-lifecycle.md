@@ -17,24 +17,37 @@ A change is one folder under `changes/`. It holds a proposal, a design, the phas
 end a close-out. The binary owns structure, status, and closing. People and agents own the prose. When a change closes,
 its ADR is the only record it leaves; the folder is deleted.
 
+## Overview
+
+```mermaid
+flowchart LR
+  P[Propose] --> A[Accept]
+  A --> D[Design]
+  D --> I[Implement]
+  I --> C[Close out]
+  C --> ADR[ADR]
+```
+
+Each step leaves a file the next one reads, and the ADR keeps the decision after the folder is gone.
+
 ## Statuses
 
 `proposal.md` front matter carries the status:
 
 | Status | Meaning |
 |---|---|
-| `proposed` | Someone wrote the why and the problem |
-| `accepted` | A person or team agreed to it |
-| `designed` | The design passes the TODO grammar |
-| `implementing` | A session started; unfinished tasks remain |
-| `done` | Set by older versions of `done`; a closed change now has no folder |
-| `rejected` | The change will not happen |
+| proposed | Someone wrote the why and the problem |
+| accepted | A person or team agreed to it |
+| designed | The design passes the TODO grammar |
+| implementing | A session started; unfinished tasks remain |
+| done | Set by older versions of done; a closed change now has no folder |
+| rejected | The change will not happen |
 
-`good-vibes status` lists active changes. A leftover `changes/archive/` folder from an older version is skipped.
+`good-vibes status` lists active changes. A leftover archive folder from an older version is skipped.
 
 An orchestrated run works in `.good-vibes/worktrees/<slug>`. After the run finishes, `status` keeps reading that
-worktree until its tasks are landed in the main checkout, so a completed run does not drop back to `0/N` before
-`good-vibes commit <slug> --merge` or `--checkout`. `status` also flags open reviews with `(reviews D/T)` or
+worktree until its tasks are landed in the main checkout, so a completed run does not drop back to zero before
+`good-vibes commit <slug> --merge` or `--checkout`. It also flags open reviews with `(reviews D/T)` or
 `(gate: unapproved)`, and `status <slug>` prints `reviews: D/T passed` when `## Reviews` is present, alongside the
 final gate's stage and the path to the run summary.
 
@@ -44,21 +57,21 @@ result, and open issues. The summary lands with the branch and gives the close-o
 ## Proposal front matter
 
 A proposal is strict YAML front matter plus three sections: Context, Goals and non-goals, and Decision. `propose` writes
-`slug`, `status`, and `created`; `accept` records who agreed and when. The optional keys declare relationships the flow
-acts on, and each can be edited by hand at any point:
+`slug`, `status`, and `created`; `accept` records who agreed and when. The optional keys declare relationships the
+flow acts on, and each can be edited by hand at any point:
 
-- **`depends_on`** names the changes that must reach `done` first. `implement` refuses to start while a dependency is
+- **`depends_on`** names the changes that must close first. `implement` refuses to start while a dependency is
   open. The gate reads the main checkout, so closing a dependency there unblocks a resume even though a run worktree
   still holds the old copy.
 - **`tickets`** links the change to issues in an external tracker. `status <slug>` prints the links, and `good-vibes
   ticket <slug>` fetches each one; `check` warns when a linked system has no fetch command.
 - **`amends`** declares the high-level docs the change may edit. A person accepts the edit when they accept the change:
-  a `proposed` or `rejected` change unlocks nothing, even with `flow.require_accept` off.
+  a proposed or rejected change unlocks nothing, even with `flow.require_accept` off.
 - **`effort`** rates how hard the whole change is as a first guess, so `implement.effort` can pick models. The design
   replaces the guess once the work is planned.
 
 See [change files](../reference/change-files.md#proposal-front-matter) for the field list, the exact syntax of each
-list, and the rules `check` and `implement` enforce on them.
+list, and the rules check and implement enforce on them.
 
 ## Steps
 
@@ -79,18 +92,18 @@ list, and the rules `check` and `implement` enforce on them.
 6. **Done.** `good-vibes done <slug>` writes `docs/decisions/<slug>.md` from the proposal and the close-out, then
    deletes `changes/<slug>/`. It also removes any leftover run worktree under `.good-vibes/worktrees/<slug>`, deletes
    the change's hidden `refs/good-vibes/<slug>/*` checkpoint refs, and deletes the local run branch when it is already
-   merged into `HEAD`. Anything worth keeping must be in the ADR or `docs/` by then.
+   merged into the current branch. Anything worth keeping must be in the ADR or `docs/` by then.
 
 ## The TODO contract
 
-`design.md` ends with a `## TODO` section. Each `###` heading is a phase and each checkbox is a task. Phases run in
-order, and each phase should leave the repo green.
+`design.md` ends with a `## TODO` section. Each third-level heading is a phase and each checkbox is a task. Phases run
+in order, and each phase should leave the repo green.
 
 Give each phase 1–3 vertical tasks. A task is a working slice: behavior and its tests land together. Do not write
 standalone "add tests" tasks or split one feature into horizontal layers like types, helpers, wiring, and tests.
 
-A `Docs:` task is optional. Put doc updates in the task that changes the behavior. When doc work spans the whole phase,
-end the phase with one `Docs:` task naming the docs it updates. `Docs: none (reason)` is still valid and the binary
+A Docs task is optional. Put doc updates in the task that changes the behavior. When doc work spans the whole phase,
+end the phase with one Docs task naming the docs it updates. `Docs: none (reason)` is still valid and the binary
 approves it without an agent turn, but a phase with no doc work can leave the task out.
 
 An optional `## Reviews` section after `## TODO` holds binary-owned checkboxes for phase and final reviews

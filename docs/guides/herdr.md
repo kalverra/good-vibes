@@ -12,6 +12,9 @@ covers:
   - internal/feed
   - internal/tui
   - internal/watch
+budget:
+  max_lines: 500
+  reason: One workflow spans setup, the panel, panes, telemetry, and resume; splitting it breaks the single path.
 ---
 
 # Run inside Herdr

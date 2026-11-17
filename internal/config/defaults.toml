@@ -304,21 +304,32 @@ guard = "entries"
 dir = "concepts"
 required_sections = []
 template = "concept.md"
+max_lines = 250
+max_spans_per_100_lines = 60
+allowed_fences = ["mermaid"]
+diagram_sections = ["Overview"]
 
 [docs.types.guide]
 dir = "guides"
 required_sections = []
 template = "guide.md"
+max_lines = 300
+max_spans_per_100_lines = 60
+allowed_fences = ["sh", "toml", "yaml", "json", "text", "mermaid"]
 
 [docs.types.runbook]
 dir = "runbooks"
 required_sections = ["Purpose", "Preconditions", "Steps", "Rollback", "Verify"]
 template = "runbook.md"
+max_lines = 200
+max_spans_per_100_lines = 60
+allowed_fences = ["sh", "text", "mermaid"]
 
 [docs.types.reference]
 dir = "reference"
 required_sections = []
 template = "reference.md"
+max_lines = 600
 
 [docs.types.decision]
 dir = "decisions"
@@ -336,10 +347,10 @@ own_map = true
 # docs.types.<name>.dir | per type | Folder that holds docs of one type
 # docs.types.<name>.required_sections | [] | Level-two sections lint requires for the type
 # docs.types.<name>.template | per type | Embedded starter file `docs template` prints
-# docs.types.<name>.max_lines | 0 | Body lines a doc may hold, blank ones and fence lines included but generated region bodies excluded; `0` means no cap
-# docs.types.<name>.max_spans_per_100_lines | 0 | Code spans per 100 written lines, counting a doc shorter than 100 lines as 100; `0` means no cap
-# docs.types.<name>.allowed_fences | [] | Fence languages the type may use; empty allows any, and a bare fence counts as `text`
-# docs.types.<name>.diagram_sections | [] | Sections that must each hold at least one Mermaid fence
+# docs.types.<name>.max_lines | per type | Body lines a doc may hold, blank ones and fence lines included but generated region bodies excluded; `0` means no cap
+# docs.types.<name>.max_spans_per_100_lines | per type | Code spans per 100 written lines, counting a doc shorter than 100 lines as 100; `0` means no cap
+# docs.types.<name>.allowed_fences | per type | Fence languages the type may use; empty allows any, and a bare fence counts as `text`
+# docs.types.<name>.diagram_sections | per type | Sections that must each hold at least one Mermaid fence
 # docs.types.<name>.own_map | false | List the type in `<dir>/llms.txt` and link it from the main map instead of listing its docs there
 # docs.high_level.<name>.path | per doc | Project-relative file for one high-level doc; empty turns the doc off
 # docs.high_level.<name>.template | per doc | Embedded starter file `init` writes when the path is missing

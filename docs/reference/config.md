@@ -7,6 +7,9 @@ tags: [config]
 covers:
   - internal/config
   - tools/docgen
+budget:
+  max_lines: 760
+  reason: Each section maps to one config table; splitting it would break the key tables and their anchors.
 ---
 
 # Configuration
@@ -61,10 +64,10 @@ already uses the XDG path, and Windows uses `%AppData%\good-vibes\config.toml`.
 | `docs.types.<name>.dir` | per type | Folder that holds docs of one type |
 | `docs.types.<name>.required_sections` | `[]` | Level-two sections lint requires for the type |
 | `docs.types.<name>.template` | per type | Embedded starter file `docs template` prints |
-| `docs.types.<name>.max_lines` | `0` | Body lines a doc may hold, blank ones and fence lines included but generated region bodies excluded; `0` means no cap |
-| `docs.types.<name>.max_spans_per_100_lines` | `0` | Code spans per 100 written lines, counting a doc shorter than 100 lines as 100; `0` means no cap |
-| `docs.types.<name>.allowed_fences` | `[]` | Fence languages the type may use; empty allows any, and a bare fence counts as `text` |
-| `docs.types.<name>.diagram_sections` | `[]` | Sections that must each hold at least one Mermaid fence |
+| `docs.types.<name>.max_lines` | per type | Body lines a doc may hold, blank ones and fence lines included but generated region bodies excluded; `0` means no cap |
+| `docs.types.<name>.max_spans_per_100_lines` | per type | Code spans per 100 written lines, counting a doc shorter than 100 lines as 100; `0` means no cap |
+| `docs.types.<name>.allowed_fences` | per type | Fence languages the type may use; empty allows any, and a bare fence counts as `text` |
+| `docs.types.<name>.diagram_sections` | per type | Sections that must each hold at least one Mermaid fence |
 | `docs.types.<name>.own_map` | `false` | List the type in `<dir>/llms.txt` and link it from the main map instead of listing its docs there |
 | `docs.high_level.<name>.path` | per doc | Project-relative file for one high-level doc; empty turns the doc off |
 | `docs.high_level.<name>.template` | per doc | Embedded starter file `init` writes when the path is missing |
@@ -634,19 +637,28 @@ has no JSON contract, so it reports no session id unless the template handles `{
 dir = "runbooks"
 required_sections = ["Purpose", "Preconditions", "Steps", "Rollback", "Verify"]
 template = "runbook.md"
+max_lines = 200
+max_spans_per_100_lines = 60
+allowed_fences = ["sh", "text", "mermaid"]
 ```
 
 Add a type by adding a table. `template` names one of the embedded starter files; `docs template` prints it. Removing a
 type does not delete docs, but lint reports docs whose type is no longer configured.
 
-A type may also set three budgets, all off by default. `max_lines` caps body lines outside generated region bodies, so
-a generated table costs nothing. `max_spans_per_100_lines` caps inline code spans per 100 written lines, counting a doc
-shorter than 100 lines as 100. `allowed_fences` lists the fence languages the type may hold; a bare fence counts as
-`text`. Zero and an empty list mean no cap.
+A type may also set three budgets. `max_lines` caps body lines outside generated region bodies, so a generated table
+costs nothing. `max_spans_per_100_lines` caps inline code spans per 100 written lines, counting a doc shorter than 100
+lines as 100. `allowed_fences` lists the fence languages the type may hold; a bare fence counts as `text`. Zero and an
+empty list mean no cap.
+
+The built-in types ship with budgets: `concept` at 250 lines, 60 spans per 100, Mermaid fences only, and a diagram in
+Overview; `guide` at 300 lines and 60 spans with its command and config fences; `runbook` at 200 lines and 60 spans
+with `sh`, `text`, and `mermaid`; and `reference` at 600 lines with no span or fence cap. `decision` has no budget,
+because an ADR is history. A new type starts with all three off.
 
 `diagram_sections` requires a Mermaid fence in each named section, as it does for a high-level doc. A listed section
-that is missing is a `section` finding; one with no Mermaid fence is a `diagram` finding. Empty requires none. A
-budget override does not lift this rule: a doc that cannot draw its parts belongs in another type.
+that is missing is a `section` finding; one with no Mermaid fence is a `diagram` finding. The `concept` default names
+Overview; empty requires none. A budget override does not lift this rule: a doc that cannot draw its parts belongs in
+another type.
 
 Budgets and diagrams apply to docs in the tree; high-level docs keep their own `max_prose_lines` and
 `diagram_sections`.

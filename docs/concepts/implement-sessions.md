@@ -19,6 +19,17 @@ covers:
 `good-vibes implement <slug>` starts one interactive session for the next phase of a designed change. The binary does
 the setup; the harness does the work.
 
+## Overview
+
+```mermaid
+flowchart LR
+  C[Change and config] --> P[Pick the next phase]
+  P --> S[Start screen]
+  S --> H[Harness turn]
+  H --> V[Verify gate]
+  V --> T[Tick tasks and hand off]
+```
+
 ## Before it starts
 
 On a terminal, `implement` opens a start screen first. A bordered header names the change and holds the run settings:

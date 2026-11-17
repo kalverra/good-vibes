@@ -1159,6 +1159,7 @@ tags: [flow]
 
 ## Overview
 
+` + "```mermaid\nflowchart LR\n  P[Proposal] --> A[ADR]\n```\n" + `
 A change moves from proposal to ADR.
 
 ## How it works
@@ -1486,7 +1487,7 @@ check = ["sh", "-c", "if grep -q bad; then echo 'line 1: bad sample' >&2; exit 1
 	require.ErrorIs(t, err, cli.ErrFindings)
 	assert.Contains(t, h.out.String(), "fences-sh")
 	assert.Contains(t, h.out.String(), "error")
-	assert.Contains(t, h.out.String(), "line 19: bad sample")
+	assert.Contains(t, h.out.String(), "line 24: bad sample")
 
 	fixed := cliDoc + "\n```sh\nls -l\n```\n"
 	require.NoError(t, fsx.WriteFile(h.path("docs/concepts/flow.md"), []byte(fixed)))
@@ -1654,7 +1655,7 @@ type: concept
 	out := h.mustRun("check")
 	assert.Contains(t, out, `missing summary`)
 	assert.Contains(t, out, "llms.txt is out of date")
-	assert.Contains(t, out, "2 warning(s)")
+	assert.Contains(t, out, "3 warning(s)")
 }
 
 func TestCheckFailsOnChangedDoc(t *testing.T) {

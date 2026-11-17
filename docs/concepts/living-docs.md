@@ -14,6 +14,17 @@ covers:
 `docs/` is the part of the repo that tells a person or agent how the system works today. It is not a changelog. A change
 rewrites the docs it invalidates in the same commit as the code.
 
+## Overview
+
+```mermaid
+flowchart LR
+  CODE[Code and decisions] --> DOCS[docs/]
+  DOCS --> T[Concepts, guides,<br/>runbooks, reference]
+  DOCS --> A[ADRs]
+  LINT[Lint, names, fences] --> DOCS
+  DOCS --> MAP[llms.txt maps]
+```
+
 ## Principles
 
 A doc earns its place by telling a reader or an agent what the code cannot. Five principles keep that true, and each
@@ -134,18 +145,12 @@ silently drift.
 
 Some facts in a doc are mechanical: the command table, the config keys, an API surface. A generated region keeps that
 text produced by code instead of copied by hand. Two HTML comments on their own lines mark the span, so the markers
-vanish when the doc renders:
-
-```markdown
-<!-- good-vibes:generated commands-setup -->
-| Command | What it does |
-...
-<!-- good-vibes:end commands-setup -->
-```
+vanish when the doc renders.
 
 The name matches a `[docs.generated.<name>]` table whose `run` argv prints the body and whose optional `timeout` bounds
 one run. The command runs from the project root with the project's own config, so it can read the code. A marker inside a
-code fence or an indented code block is an example, not a region.
+code fence or an indented code block is an example, not a region. See
+[the config reference](../reference/config.md#generated-doc-regions) for the exact marker and table syntax.
 
 A generated region can also come from a Go example test. `docgen example <dir> <ExampleName>` parses the `_test.go`
 files in a package, prints the example's body in a `go` fence, and prints the output its `// Output:` comment expects in

@@ -15,6 +15,11 @@ covers:
   - internal/herdr
   - internal/tui
   - internal/watch
+budget:
+  max_lines: 1200
+  max_spans_per_100_lines: 70
+  extra_fences: [toml, sh, markdown]
+  reason: The run loop has many knobs and no reference doc yet; split it into a reference doc.
 ---
 
 # Orchestrated runs
@@ -25,6 +30,19 @@ work once per phase by default, or after every task when the review cadence is `
 boxes, saves checkpoints, and keeps enough state to resume. Phases that share a parallel group can run at the same time
 in separate lane worktrees when `implement.teams` is above `1`; the run lands them in design order. The start screen can
 still choose a single interactive session instead.
+
+## Overview
+
+```mermaid
+flowchart LR
+  W[Worker implements a task] --> V[Verify gate]
+  V -->|fails| W
+  V -->|passes| R[Review by cadence]
+  R -->|changes| W
+  R -->|approves| K[Tick the box and checkpoint]
+  K -->|next task| W
+  K --> F[Final gate and run summary]
+```
 
 ## Picking agents
 

@@ -443,7 +443,8 @@ func TestLoadAllowsNewDocTypes(t *testing.T) {
 		filepath.Join(dir, config.ProjectFile),
 		"[docs.types.adr]\ndir = \"adr\"\nrequired_sections = [\"Context\", \"Decision\"]\ntemplate = \"decision.md\"\n"+
 			"max_lines = 250\nmax_spans_per_100_lines = 60\nallowed_fences = [\"mermaid\"]\n"+
-			"diagram_sections = [\"Context\"]\nown_map = true\n",
+			"diagram_sections = [\"Context\"]\nown_map = true\n"+
+			"[docs.types.playbook]\ndir = \"playbook\"\ntemplate = \"concept.md\"\n",
 	)
 
 	got := load(t, config.Options{Dir: dir, UserConfigPath: filepath.Join(dir, "absent.toml")})
@@ -458,10 +459,14 @@ func TestLoadAllowsNewDocTypes(t *testing.T) {
 	assert.True(t, got.Config.Docs.Types["adr"].OwnMap)
 	assert.True(t, got.Config.Docs.Types["decision"].OwnMap, "decision docs get their own map by default")
 	assert.False(t, got.Config.Docs.Types["runbook"].OwnMap)
-	assert.Zero(t, got.Config.Docs.Types["runbook"].MaxLines, "a type with no budget line has no cap")
-	assert.Zero(t, got.Config.Docs.Types["runbook"].MaxSpansPer100Lines)
-	assert.Empty(t, got.Config.Docs.Types["runbook"].AllowedFences)
+	assert.Equal(t, 200, got.Config.Docs.Types["runbook"].MaxLines, "built-in types ship with budgets")
+	assert.Equal(t, 60, got.Config.Docs.Types["runbook"].MaxSpansPer100Lines)
+	assert.Equal(t, []string{"sh", "text", "mermaid"}, got.Config.Docs.Types["runbook"].AllowedFences)
 	assert.Empty(t, got.Config.Docs.Types["runbook"].DiagramSections)
+	assert.Zero(t, got.Config.Docs.Types["playbook"].MaxLines, "a type with no budget line has no cap")
+	assert.Zero(t, got.Config.Docs.Types["playbook"].MaxSpansPer100Lines)
+	assert.Empty(t, got.Config.Docs.Types["playbook"].AllowedFences)
+	assert.Empty(t, got.Config.Docs.Types["playbook"].DiagramSections)
 	assert.Equal(t, config.LayerProject, got.Origins["docs.types.adr.dir"].Layer)
 }
 
