@@ -67,9 +67,9 @@ Use `verdict: changes` when anything is wrong or missing. Keep `## Intent` and `
 
 Rank findings in this order: Correctness, Architecture/Design, Tests, Performance, Naming/Comments.
 
-Every finding is mandatory. There is no optional or nit tier. If an issue is worth writing down, it goes under
-`## Bad` and the worker must fix it; otherwise omit it. Each finding may wrap across indented continuation lines.
-Omit `## Bad` when you approve.
+Every finding is mandatory. There is no optional or nit tier. If an issue is worth writing down, it goes under `## Bad`
+and the worker must fix it; otherwise omit it. Each finding may wrap across indented continuation lines. Omit `## Bad`
+when you approve.
 
 Do not restate these rules or paste code blocks unless a single inline expression is the shortest way to name the fix.
 

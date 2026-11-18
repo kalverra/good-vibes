@@ -46,8 +46,8 @@ No changes since the run base.
 ## Docs to check
 
 Each doc below covers code this diff changed, and the diff did not edit it. Open every one and judge it against the
-diff. Give each one line under `## Docs checked` in your verdict file, `still true: <why>` or `stale: <what is wrong
-and the fix>`. Do not repeat a stale doc under `## Bad`.
+diff. Give each one line under `## Docs checked` in your verdict file, `still true: <why>` or
+`stale: <what is wrong and the fix>`. Do not repeat a stale doc under `## Bad`.
 
 {{.ImpactDocList}}
 {{end}}
@@ -61,13 +61,13 @@ The docs map lists every living doc and its summary. This change touched: {{.Tou
 Each doc on the impact list above already has its own line. For any other doc whose summary covers behavior this diff
 changes, open it and check whether it is still true. A doc the change makes wrong and does not update is a finding:
 
-- [Docs] docs/concepts/x.md — Says <old behavior>; the change now <new behavior>. Fix: update <section>.
+- [Docs] docs/concepts/x.md — Says <old behavior>; the change now <new behavior>. Fix: update `<section>`.
 
 An added or raised `budget` override is a `[Docs]` finding unless its reason holds: the doc still needs the room, and
 the reason says what for.
 
-Do not ask for docs on internal refactors with no visible behavior change. ADRs under decisions/ are history; never
-ask to edit them.
+Do not ask for docs on internal refactors with no visible behavior change. ADRs under decisions/ are history; never ask
+to edit them.
 {{end}}
 {{if .Handoffs}}
 
@@ -136,12 +136,12 @@ Use `verdict: changes` when the change as a whole is not ready. Keep `## Intent`
 
 Rank findings in this order: Correctness, Architecture/Design, Tests, Docs, Performance, Naming/Comments.
 
-Every finding is mandatory. There is no optional or nit tier. If an issue is worth writing down, it goes under
-`## Bad` and the final worker must fix it; otherwise omit it. Each finding may wrap across indented continuation lines.
-Omit `## Bad` when you approve.
+Every finding is mandatory. There is no optional or nit tier. If an issue is worth writing down, it goes under `## Bad`
+and the final worker must fix it; otherwise omit it. Each finding may wrap across indented continuation lines. Omit
+`## Bad` when you approve.
 
-Do not narrate the diff, restate these rules, or paste code blocks unless a single inline expression is the shortest
-way to name the fix.
+Do not narrate the diff, restate these rules, or paste code blocks unless a single inline expression is the shortest way
+to name the fix.
 
 Once you write the verdict file, stop your turn immediately. Do not call read_file or run commands to inspect the file
 you just wrote.

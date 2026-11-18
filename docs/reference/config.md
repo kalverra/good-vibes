@@ -134,8 +134,8 @@ and [Final gate](#final-gate) explain the checks, budgets, and environment.
 Folders must be relative and stay inside the project. Unknown keys, wrong types, bad lint levels, and escaping paths
 fail before any command runs.
 
-The old implement.mode, implement.modes, and implement.worker_harness keys are gone. A file that still sets one
-fails as an unknown setting. Use `implement.style`, `implement.profiles`, and `implement.worker` instead.
+The old implement.mode, implement.modes, and implement.worker_harness keys are gone. A file that still sets one fails as
+an unknown setting. Use `implement.style`, `implement.profiles`, and `implement.worker` instead.
 
 `implement.verify` and `implement.final.verify` are now tables. An old string list such as `verify = ["go test ./..."]`
 fails with a message naming `[[implement.verify.checks]]`; move every command into a named check instead, and mark a
@@ -420,9 +420,9 @@ folder is a sibling of the worktree, so it sits outside the module root, where G
 files a test wrote. Use it for a tool setting the gate needs, such as `GOFLAGS = "-mod=mod"`; the rest of the
 environment is inherited from the process that runs the command. A pin replaces an inherited value of the same name
 instead of extending it, so `GOFLAGS = "-count=1"` discards the shell's `GOFLAGS` and the one value must carry every
-flag the gate needs. A key cannot be empty or contain `=`. The run saves the profile in `state.json`, and a resume
-keeps it. `final.verify.env` applies the same way on top of the profile for the final gate, so a final pin overrides a
-task pin of the same name. See [the run environment](../concepts/orchestrated-runs.md#the-run-environment).
+flag the gate needs. A key cannot be empty or contain `=`. The run saves the profile in `state.json`, and a resume keeps
+it. `final.verify.env` applies the same way on top of the profile for the final gate, so a final pin overrides a task
+pin of the same name. See [the run environment](../concepts/orchestrated-runs.md#the-run-environment).
 
 Go's test cache sits below the gate's store. A task gate can report a pass that `go test` answered from its cache,
 because the cache keys on the module's inputs and the environment a test read, not on a tool on `PATH`, a file under
@@ -476,10 +476,10 @@ paths = ["**/*.go", "go.mod"]
 `final.verify` has the same shape as `implement.verify`, including `checks`, `max_fails`, `parallel`, and `env`; a check
 marked `fix = true` runs first there too. `gv-configure` uses the same rules to choose these checks, and a command too
 slow or too broad for every worker turn belongs here. Its `max_fails = 0` inherits `implement.verify.max_fails`. A check
-with `paths` runs when a file changed since the run base matches it; an empty table with no checks and no final reviewers
-turns the gate off. The final gate keeps no store, so every check executes fresh and a fixing check's pass is not reused
-from an earlier task. That store is not the only cache in front of a check: `go test` has its own, and the example above
-closes it with `GOFLAGS = "-count=1"`; see [the gate use of `env`](#verify-gate).
+with `paths` runs when a file changed since the run base matches it; an empty table with no checks and no final
+reviewers turns the gate off. The final gate keeps no store, so every check executes fresh and a fixing check's pass is
+not reused from an earlier task. That store is not the only cache in front of a check: `go test` has its own, and the
+example above closes it with `GOFLAGS = "-count=1"`; see [the gate use of `env`](#verify-gate).
 
 A failed final verify goes to the final worker with the failing checks' feedback, every phase handoff, and, on the first
 turn, the proposal and design. Empty `final.worker` inherits the last phase's worker. `final.max_rounds` bounds review
@@ -558,8 +558,8 @@ that way. Repeat the universal file in the project list if you need both.
 Every reviewer writes the same verdict format: YAML front matter with `verdict: approve` or `verdict: changes` and
 `reviewer:`, then `## Intent`, `## Good`, and, when something must change, `## Bad`. A final review with an impact list
 also writes `## Docs checked`, one `still true` or `stale` line per doc. Each `## Bad` bullet is a mandatory issue;
-there is no optional tier, and an approving review omits the section. Every issue rejects the verdict and sends the
-work back. See [review verdicts](../concepts/orchestrated-runs.md#review-verdicts).
+there is no optional tier, and an approving review omits the section. Every issue rejects the verdict and sends the work
+back. See [review verdicts](../concepts/orchestrated-runs.md#review-verdicts).
 
 To replace the prompt text, point `implement.prompts.reviewer`, `implement.prompts.handoff_reviewer`, or
 `implement.prompts.final_reviewer` at a template. `implement.prompts.final_worker` replaces the final fix prompt.
@@ -567,11 +567,11 @@ Reviewer templates receive the prompt fields plus `.Context`, the joined review 
 receives `.Scope`, which is `task` or `phase`. The final reviewer template also receives `.DocsMap`, the docs map
 scanned from the run worktree, `.TouchedDocs`, the docs paths the run diff changed, and `.ImpactDocs`, the docs whose
 `covers` entries the diff touched without editing the doc. `.DocsMap` is empty on a resumed reviewer conversation and
-when the docs scan fails, so render the section conditionally. `.TouchedDocs` and `.ImpactDocs` are set on every turn.
-A custom final reviewer template opts into doc verdicts by rendering `.ImpactDocs`: each listed doc then needs a
-`## Docs checked` line, and a `stale` one becomes a `[Docs]` issue. A listed doc left without a readable line is re-asked
-once in the reviewer's own session with the embedded, non-configurable `final-reviewer-docs` prompt. A template that
-never renders the list keeps working, and its docs are not judged. An override must render `{{.Context}}` when
+when the docs scan fails, so render the section conditionally. `.TouchedDocs` and `.ImpactDocs` are set on every turn. A
+custom final reviewer template opts into doc verdicts by rendering `.ImpactDocs`: each listed doc then needs a
+`## Docs checked` line, and a `stale` one becomes a `[Docs]` issue. A listed doc left without a readable line is
+re-asked once in the reviewer's own session with the embedded, non-configurable `final-reviewer-docs` prompt. A template
+that never renders the list keeps working, and its docs are not judged. An override must render `{{.Context}}` when
 `review_context` is set; otherwise the run stops at start. Templates no longer receive `.Mode`; remove it from a custom
 template or rendering fails. An override that drops the verdict instructions makes reviewers write no usable verdict,
 which sends the work back to the worker.
@@ -684,22 +684,21 @@ lines as 100. `allowed_fences` lists the fence languages the type may hold; a ba
 empty list mean no cap.
 
 The built-in types ship with budgets: `concept` at 250 lines, 60 spans per 100, Mermaid fences only, and a diagram in
-Overview; `guide` at 300 lines and 60 spans with its command and config fences; `runbook` at 200 lines and 60 spans
-with `sh`, `text`, and `mermaid`; and `reference` at 600 lines with no span or fence cap. `decision` has no budget,
-because an ADR is history. A new type starts with all three off.
+Overview; `guide` at 300 lines and 60 spans with its command and config fences; `runbook` at 200 lines and 60 spans with
+`sh`, `text`, and `mermaid`; and `reference` at 600 lines with no span or fence cap. `decision` has no budget, because
+an ADR is history. A new type starts with all three off.
 
 `diagram_sections` requires a Mermaid fence in each named section, as it does for a high-level doc. A listed section
 that is missing is a `section` finding; one with no Mermaid fence is a `diagram` finding. The `concept` default names
 Overview; empty requires none. A budget override does not lift this rule: a doc that cannot draw its parts belongs in
 another type.
 
-Budgets and diagrams apply to docs in the tree; high-level docs keep their own `max_prose_lines` and
-`diagram_sections`.
+Budgets and diagrams apply to docs in the tree; high-level docs keep their own `max_prose_lines` and `diagram_sections`.
 
-`own_map` moves a type out of the main docs map and into `<dir>/llms.txt`, with one link in its place in `docs/llms.txt`.
-The default sets it on `decision`, so ADRs live in `docs/decisions/llms.txt` while the main map keeps the living docs
-short. The path follows `dir`, so renaming the folder needs no second setting; `docs index` writes every map and `check`
-warns once for each stale one.
+`own_map` moves a type out of the main docs map and into `<dir>/llms.txt`, with one link in its place in
+`docs/llms.txt`. The default sets it on `decision`, so ADRs live in `docs/decisions/llms.txt` while the main map keeps
+the living docs short. The path follows `dir`, so renaming the folder needs no second setting; `docs index` writes every
+map and `check` warns once for each stale one.
 
 ## Doc name checks
 
@@ -743,14 +742,14 @@ timeout = "60s"
 
 A span goes to the first vocabulary whose pattern matches it, in name order, so overlapping patterns stay predictable.
 `exact` requires a listed name; `prefix` also accepts a listed name followed by its arguments, which suits commands such
-as `good-vibes docs lint --all`. For a dotted key list, `prefix` also accepts a table name such as `implement.verify`
-or a wildcard suffix such as `implement.profiles.<name>.*` when the list holds only leaves. A `<...>` segment is a
-wildcard on both sides, so `tickets.jira.fetch` matches a listed `tickets.<system>.fetch`.
+as `good-vibes docs lint --all`. For a dotted key list, `prefix` also accepts a table name such as `implement.verify` or
+a wildcard suffix such as `implement.profiles.<name>.*` when the list holds only leaves. A `<...>` segment is a wildcard
+on both sides, so `tickets.jira.fetch` matches a listed `tickets.<system>.fetch`.
 
-Findings use the `names-<name>` rule and the doc's changed or existing lint level. A list command that fails or times out
-is one error for that vocabulary, not one finding per span. `docs.names.exclude` skips whole docs for both name rules.
-`good-vibes docs names` runs the vocabulary rule on demand and treats every doc as changed, so a stale name fails even
-in a doc this change did not touch.
+Findings use the `names-<name>` rule and the doc's changed or existing lint level. A list command that fails or times
+out is one error for that vocabulary, not one finding per span. `docs.names.exclude` skips whole docs for both name
+rules. `good-vibes docs names` runs the vocabulary rule on demand and treats every doc as changed, so a stale name fails
+even in a doc this change did not touch.
 
 ## Fence checks
 
@@ -815,11 +814,11 @@ timeout = "60s"   # optional; default 60s
 
 A marker inside a code fence or an indented code block is an example, not a region. `run` prints the region body on
 stdout. `good-vibes docs generate` rewrites out-of-date bodies and `good-vibes docs generate --check` reports them
-without writing. Names use lowercase letters, digits, and hyphens. Several regions may share one
-command with different arguments; a shared command runs once per render. Bodies are compared with trailing whitespace
-trimmed from each line and one final newline, so an editor that strips trailing spaces does not cause a diff. A
-configured generator that no doc region uses is a warning, so renaming a region cannot quietly stop its check. A table
-with an empty `run`, an empty argument, or a timeout that is not a positive duration fails to load.
+without writing. Names use lowercase letters, digits, and hyphens. Several regions may share one command with different
+arguments; a shared command runs once per render. Bodies are compared with trailing whitespace trimmed from each line
+and one final newline, so an editor that strips trailing spaces does not cause a diff. A configured generator that no
+doc region uses is a warning, so renaming a region cannot quietly stop its check. A table with an empty `run`, an empty
+argument, or a timeout that is not a positive duration fails to load.
 
 The generator runs in your own repo with your own config, which is the same trust as an `implement.verify` check.
 
@@ -864,9 +863,9 @@ omitted `guard` is `file`, an empty `template` skips `init`, and `path = ""` tur
 
 YAML front matter is optional on high-level docs. When present, lint checks front matter fields as usual; when omitted,
 lint skips front-matter checks and `llms.txt` / `docs list` omit the doc, while `required_sections`, `diagram_sections`,
-`max_prose_lines`, and body checks still run. A missing file is not a finding. With `guard = "entries"`, lint also checks
-that each `##` term is unique ignoring case and has a definition. `llms.txt` lists high-level docs with front matter
-first, under `## High-level`.
+`max_prose_lines`, and body checks still run. A missing file is not a finding. With `guard = "entries"`, lint also
+checks that each `##` term is unique ignoring case and has a definition. `llms.txt` lists high-level docs with front
+matter first, under `## High-level`.
 
 Two names must not share a path. Paths must be relative and stay inside the project, and `guard` must be one of the
 three values; a bad table fails to load. See [doc front matter](doc-front-matter.md#high-level-docs) for the file shape.

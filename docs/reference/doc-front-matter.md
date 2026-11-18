@@ -124,14 +124,14 @@ budget:
   reason: The run loop has many knobs and no reference doc yet.
 ```
 
-`max_lines` and `max_spans_per_100_lines` replace the type's caps for this doc; set one to `0` to lift it. `extra_fences`
-adds to the type's allowed list, so the block names only the exceptions; a type that allows any language stays open.
-`reason` is required.
+`max_lines` and `max_spans_per_100_lines` replace the type's caps for this doc; set one to `0` to lift it.
+`extra_fences` adds to the type's allowed list, so the block names only the exceptions; a type that allows any language
+stays open. `reason` is required.
 
 Lint reports an override with no reason, and one the doc no longer needs: a doc that fits its type budget without the
 override gets a `budget-override` finding that says to remove it. So an override only loosens a cap the type sets; with
-no type budget, the doc already fits. The block travels with the doc through a rename, and a reviewer sees it in the same
-diff as the doc that needs it.
+no type budget, the doc already fits. The block travels with the doc through a rename, and a reviewer sees it in the
+same diff as the doc that needs it.
 
 ## Markers
 

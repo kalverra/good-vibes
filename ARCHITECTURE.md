@@ -27,8 +27,8 @@ flowchart LR
 
 ## Code map
 
-The binary is one Go module. Layers point downward: entry points call flow and checks, flow and checks call storage,
-and orchestration calls harness adapters. A package never imports upward.
+The binary is one Go module. Layers point downward: entry points call flow and checks, flow and checks call storage, and
+orchestration calls harness adapters. A package never imports upward.
 
 ### Entry and flow
 
@@ -87,8 +87,8 @@ one view instead of reading the stores themselves.
 
 A change has one lifecycle, and each file has one owner. The binary alone writes and ticks `## TODO` and `## Reviews`
 boxes, writes checkpoints, and commits; people accept proposals; agents write prose. `good-vibes done` is gated on all
-`## TODO` and `## Reviews` boxes passing (and any active run's final gate approving). The run worktree is the truth while
-a run is active.
+`## TODO` and `## Reviews` boxes passing (and any active run's final gate approving). The run worktree is the truth
+while a run is active.
 
 ```mermaid
 stateDiagram-v2

@@ -8,8 +8,8 @@ tags: [glossary]
 
 # Glossary
 
-The words good-vibes uses for its own domain. Code, docs, and change folders should use these names. Add a term when
-the work coins it; never reword or remove one without a change that amends this doc.
+The words good-vibes uses for its own domain. Code, docs, and change folders should use these names. Add a term when the
+work coins it; never reword or remove one without a change that amends this doc.
 
 ## Change
 
@@ -64,14 +64,14 @@ empty list mean no cap. A doc over a limit gets a `budget-*` finding.
 
 ## Budget override
 
-A `budget` block in a doc's front matter that loosens its type's [doc budget](#doc-budget) for that doc alone. It needs a
-reason, and lint reports one the doc no longer needs.
+A `budget` block in a doc's front matter that loosens its type's [doc budget](#doc-budget) for that doc alone. It needs
+a reason, and lint reports one the doc no longer needs.
 
 ## Coverage
 
-The code a doc names in its `covers` front matter: plain project-relative files or directories, where a directory
-covers every path under it. A change reads coverage to find the docs it must re-check, and the coverage report lists
-code directories that no doc covers.
+The code a doc names in its `covers` front matter: plain project-relative files or directories, where a directory covers
+every path under it. A change reads coverage to find the docs it must re-check, and the coverage report lists code
+directories that no doc covers.
 
 _Avoid:_ mapping, sources
 
@@ -86,8 +86,8 @@ _Avoid:_ affected docs, touched docs
 ## Doc verdict
 
 A final reviewer's line for one doc on the impact list: `still true: <why>` or `stale: <what is wrong and the fix>`.
-Verdicts live under `## Docs checked`. A stale verdict becomes a `[Docs]` issue. A missing one is the reviewer's gap: the
-binary asks that reviewer again once, then raises one `[Docs]` issue naming the docs it still skipped.
+Verdicts live under `## Docs checked`. A stale verdict becomes a `[Docs]` issue. A missing one is the reviewer's gap:
+the binary asks that reviewer again once, then raises one `[Docs]` issue naming the docs it still skipped.
 
 _Avoid:_ doc check, doc finding
 
@@ -162,15 +162,15 @@ not changed.
 
 ## Gate
 
-One verify run: one ordered set of named checks, with every check marked `fix = true` first, then the reading checks, and
-the changed-file guard around them. A fixing check's writes count as changed files for the checks after it. The gate feeds
-its log to the worker and the reviewers.
+One verify run: one ordered set of named checks, with every check marked `fix = true` first, then the reading checks,
+and the changed-file guard around them. A fixing check's writes count as changed files for the checks after it. The gate
+feeds its log to the worker and the reviewers.
 
 ## Fixing check
 
 A check configured with `fix = true`. The gate runs it before the reading checks, one at a time in config order. It may
-rewrite files, and its exit status still passes or fails the gate. Its `paths` must cover every file it reads and writes,
-because its pass is recorded against the tree it leaves.
+rewrite files, and its exit status still passes or fails the gate. Its `paths` must cover every file it reads and
+writes, because its pass is recorded against the tree it leaves.
 
 ## Final gate
 
@@ -227,8 +227,8 @@ reviews after every task.
 ## Review plan
 
 Where a run reviews, from the roster and the final gate: which phases review per phase or per task, and whether the
-final gate reviews. The start screen's `Review:` line says it in the same words as `status` and the feed: `final
-review`, `review per phase`, `review per task`, or `no review`.
+final gate reviews. The start screen's `Review:` line says it in the same words as `status` and the feed:
+`final review`, `review per phase`, `review per task`, or `no review`.
 
 ## Reviews checklist
 

@@ -1,8 +1,7 @@
 ## good-vibes
 
 This repo uses `good-vibes` for change management. Every significant change moves through five steps{{if .Guide}}. Run
-`good-vibes guide <step>` for the rules of each step.{{else}}, each with a skill
-in `.agents/skills/gv-<step>/`:{{end}}
+`good-vibes guide <step>` for the rules of each step.{{else}}, each with a skill in `.agents/skills/gv-<step>/`:{{end}}
 
 ### The Flow
 

@@ -42,8 +42,8 @@ good-vibes guide close
 good-vibes guide configure
 ```
 
-Each one prints its embedded skill without the front matter. `guide` takes the bare name or the name a harness shows,
-so `good-vibes guide propose` and `good-vibes guide gv-propose` print the same text. An unknown name fails and lists the
+Each one prints its embedded skill without the front matter. `guide` takes the bare name or the name a harness shows, so
+`good-vibes guide propose` and `good-vibes guide gv-propose` print the same text. An unknown name fails and lists the
 valid names unprefixed. `configure` is the setup skill, not a lifecycle step: it helps an agent write project checks.
 `guide` reads no config and works outside a repo; outside one it also skips the repo notes below.
 

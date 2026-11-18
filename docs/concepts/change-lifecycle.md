@@ -48,8 +48,8 @@ Each step leaves a file the next one reads, and the ADR keeps the decision after
 An orchestrated run works in `.good-vibes/worktrees/<slug>`. After the run finishes, `status` keeps reading that
 worktree until its tasks are landed in the main checkout, so a completed run does not drop back to zero before
 `good-vibes commit <slug> --merge` or `--checkout`. It also flags open reviews with `(reviews D/T)` or
-`(gate: unapproved)`, and `status <slug>` prints `reviews: D/T passed` when `## Reviews` is present, alongside the
-final gate's stage and the path to the run summary.
+`(gate: unapproved)`, and `status <slug>` prints `reviews: D/T passed` when `## Reviews` is present, alongside the final
+gate's stage and the path to the run summary.
 
 When an orchestrated run ends, the binary writes `changes/<slug>/summary.md` with the outcome, totals, phase notes, gate
 result, and open issues. The summary lands with the branch and gives the close-out its facts.
@@ -57,14 +57,14 @@ result, and open issues. The summary lands with the branch and gives the close-o
 ## Proposal front matter
 
 A proposal is strict YAML front matter plus three sections: Context, Goals and non-goals, and Decision. `propose` writes
-`slug`, `status`, and `created`; `accept` records who agreed and when. The optional keys declare relationships the
-flow acts on, and each can be edited by hand at any point:
+`slug`, `status`, and `created`; `accept` records who agreed and when. The optional keys declare relationships the flow
+acts on, and each can be edited by hand at any point:
 
-- **`depends_on`** names the changes that must close first. `implement` refuses to start while a dependency is
-  open. The gate reads the main checkout, so closing a dependency there unblocks a resume even though a run worktree
-  still holds the old copy.
-- **`tickets`** links the change to issues in an external tracker. `status <slug>` prints the links, and `good-vibes
-  ticket <slug>` fetches each one; `check` warns when a linked system has no fetch command.
+- **`depends_on`** names the changes that must close first. `implement` refuses to start while a dependency is open. The
+  gate reads the main checkout, so closing a dependency there unblocks a resume even though a run worktree still holds
+  the old copy.
+- **`tickets`** links the change to issues in an external tracker. `status <slug>` prints the links, and
+  `good-vibes ticket <slug>` fetches each one; `check` warns when a linked system has no fetch command.
 - **`amends`** declares the high-level docs the change may edit. A person accepts the edit when they accept the change:
   a proposed or rejected change unlocks nothing, even with `flow.require_accept` off.
 - **`effort`** rates how hard the whole change is as a first guess, so `implement.effort` can pick models. The design
@@ -86,8 +86,8 @@ list, and the rules check and implement enforce on them.
    proposal, the design, the latest handoff, and that phase's tasks. Manual runs work the phases in order and update the
    docs each phase invalidates. Orchestrated runs work in a linked worktree and leave hidden checkpoints; see
    [orchestrated runs](orchestrated-runs.md#worktree-and-main-tree) for landing the branch.
-5. **Close out.** An orchestrated run drafts `changes/<slug>/closeout.md` at the end of the run, marked `draft: true`.
-   A person reads it and deletes that line, which records the review. See the
+5. **Close out.** An orchestrated run drafts `changes/<slug>/closeout.md` at the end of the run, marked `draft: true`. A
+   person reads it and deletes that line, which records the review. See the
    [close-out draft](orchestrated-runs.md#close-out-draft). For a change that did not run, or a draft that needs a redo,
    the `gv-close` skill reads the proposal, design, run summary when one exists, and handoffs, then writes
    `changes/<slug>/closeout.md`. A person reviews it. The summary's `Docs checked` section is carried into the ADR as
@@ -107,9 +107,9 @@ in order, and each phase should leave the repo green.
 Give each phase 1–3 vertical tasks. A task is a working slice: behavior and its tests land together. Do not write
 standalone "add tests" tasks or split one feature into horizontal layers like types, helpers, wiring, and tests.
 
-A Docs task is optional. Put doc updates in the task that changes the behavior. When doc work spans the whole phase,
-end the phase with one Docs task naming the docs it updates. `Docs: none (reason)` is still valid and the binary
-approves it without an agent turn, but a phase with no doc work can leave the task out.
+A Docs task is optional. Put doc updates in the task that changes the behavior. When doc work spans the whole phase, end
+the phase with one Docs task naming the docs it updates. `Docs: none (reason)` is still valid and the binary approves it
+without an agent turn, but a phase with no doc work can leave the task out.
 
 An optional `## Reviews` section after `## TODO` holds binary-owned checkboxes for phase and final reviews
 (`- [ ] Phase <N> review: <reviewer>` and `- [ ] Final review: <reviewer>`). The binary seeds and ticks them during
@@ -154,8 +154,8 @@ the change; `done` refuses to run when that id is already taken.
 `good-vibes done a b c` plans every slug before it writes anything. A refused batch names each problem by slug, leaves
 every folder in place, and writes no ADR, including for the changes in the batch that were ready. A ready batch closes
 in dependency order: each change follows the changes its `depends_on` names inside the batch, and unrelated changes keep
-the order you gave them. A dependency outside the batch never holds a close back, because it is either met or waiting
-on its own.
+the order you gave them. A dependency outside the batch never holds a close back, because it is either met or waiting on
+its own.
 
 The order is there for partial failure. If a write fails halfway, the changes already closed are a dependency-respecting
 prefix, and the error names what closed and what did not, so the rerun is `done` on the rest. A cleanup failure after a

@@ -27,8 +27,8 @@ flowchart LR
 
 ## Principles
 
-A doc earns its place by telling a reader or an agent what the code cannot. Five principles keep that true, and each
-has two halves: the cheap check that catches the common failure, and the judgment only a writer can make.
+A doc earns its place by telling a reader or an agent what the code cannot. Five principles keep that true, and each has
+two halves: the cheap check that catches the common failure, and the judgment only a writer can make.
 
 | Principle | Code checks | You judge |
 |---|---|---|
@@ -94,9 +94,9 @@ from the doc's folder when it begins with `./` or `../`, and a trailing line num
 spans that look like placeholders, globs, URLs, or home paths, and it skips a span whose first folder is not at the
 project root, so `owner/repo` and `llms.txt` never warn.
 
-Paths that exist only at run time, such as an example change folder, are skipped with `docs.names.path_ignore` globs; the
-default covers the change folder and the run state. `docs.names.exclude` skips whole docs, such as ADRs. A changed doc
-fails on a missing path and an untouched one warns, like every lint rule. Code samples belong in fences: a fence is
+Paths that exist only at run time, such as an example change folder, are skipped with `docs.names.path_ignore` globs;
+the default covers the change folder and the run state. `docs.names.exclude` skips whole docs, such as ADRs. A changed
+doc fails on a missing path and an untouched one warns, like every lint rule. Code samples belong in fences: a fence is
 skipped, so an example never needs an exclusion.
 
 A `[docs.names.vocab.<name>]` table adds a vocabulary: its `pattern` selects code spans, and its `list` argv prints the
@@ -146,8 +146,8 @@ marker stays valid before a project turns a check on.
 `good-vibes docs index` writes `docs/llms.txt`, a flat map of titles, paths, and summaries grouped by type, with the
 high-level docs first under `## High-level`. A type with `own_map = true` moves into `<dir>/llms.txt`, and the main map
 holds one link to it. The default gives ADRs `docs/decisions/llms.txt`, so history does not bury the living docs. Agents
-read the maps before searching. `good-vibes check` warns once for each map that no longer matches the tree, so no map can
-silently drift.
+read the maps before searching. `good-vibes check` warns once for each map that no longer matches the tree, so no map
+can silently drift.
 
 ## Generated regions
 
@@ -156,15 +156,15 @@ text produced by code instead of copied by hand. Two HTML comments on their own 
 vanish when the doc renders.
 
 The name matches a `[docs.generated.<name>]` table whose `run` argv prints the body and whose optional `timeout` bounds
-one run. The command runs from the project root with the project's own config, so it can read the code. A marker inside a
-code fence or an indented code block is an example, not a region. See
+one run. The command runs from the project root with the project's own config, so it can read the code. A marker inside
+a code fence or an indented code block is an example, not a region. See
 [the config reference](../reference/config.md#generated-doc-regions) for the exact marker and table syntax.
 
 A generated region can also come from a Go example test. `docgen example <dir> <ExampleName>` parses the `_test.go`
 files in a package, prints the example's body in a `go` fence, and prints the output its `// Output:` comment expects in
-a `text` fence. The sample a reader copies is then the sample `go test` runs, so the two cannot drift. An example with no
-`Output:` comment is an error: it compiles but never runs. Register it like any other region, with the package directory
-and the example name in the `run` argv.
+a `text` fence. The sample a reader copies is then the sample `go test` runs, so the two cannot drift. An example with
+no `Output:` comment is an error: it compiles but never runs. Register it like any other region, with the package
+directory and the example name in the `run` argv.
 
 `good-vibes docs generate` runs the generators and rewrites stale bodies; `good-vibes docs generate --check` reports
 drift without writing. The full `good-vibes check` reports an out-of-date region as an error, because a generated region
@@ -198,10 +198,10 @@ ADRs under `decisions/` are history. A change adds a new one; it never edits an 
 
 ## Coverage
 
-`good-vibes docs coverage` finds the other half of the map: code directories no `covers` entry reaches. A code
-directory holds at least one tracked file directly. The docs root, the change folder, hidden folders, and
-`docs.coverage.ignore` globs are skipped. An entry covers its own directory and everything under it, and a file entry
-covers the directory that holds it.
+`good-vibes docs coverage` finds the other half of the map: code directories no `covers` entry reaches. A code directory
+holds at least one tracked file directly. The docs root, the change folder, hidden folders, and `docs.coverage.ignore`
+globs are skipped. An entry covers its own directory and everything under it, and a file entry covers the directory that
+holds it.
 
 The report is advice, not a gate. A project maps the packages worth a doc first and leaves the rest for later; the
 command keeps the gaps visible without making every unmapped folder a failing check. See
