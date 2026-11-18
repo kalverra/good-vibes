@@ -200,13 +200,12 @@ max_fails = 0
 # Run independent reading checks at the same time.
 parallel = true
 
-# The draft close-out turn runs after the final gate approves, before the summary,
-# so a finished run leaves changes/<slug>/closeout.md for a person to review.
+# The close-out turn runs after the final gate approves, before the summary,
+# so a finished run leaves changes/<slug>/closeout.md ready for `good-vibes done`.
 [implement.closeout]
-# Draft closeout.md in the change folder. A person reviews it and deletes
-# "draft: true" before `good-vibes done`.
-draft = true
-# Role that drafts it: harness, harness:tier, or harness@model. Empty uses the
+# Write closeout.md in the change folder after the final gate approves.
+enabled = true
+# Role that writes it: harness, harness:tier, or harness@model. Empty uses the
 # final gate's worker.
 worker = ""
 

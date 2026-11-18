@@ -125,7 +125,7 @@ Effort: easy (local removal of the draft check and branch across change and cli 
 
 ### Phase 2: Update config, orchestration, and prompts to write final close-outs
 
-- [ ] Replace `CloseoutConfig.Draft` (`implement.closeout.draft`) with `CloseoutConfig.Enabled`
+- [x] Replace `CloseoutConfig.Draft` (`implement.closeout.draft`) with `CloseoutConfig.Enabled`
   (`implement.closeout.enabled`, default `true`) in `internal/config/config.go` and `internal/config/defaults.toml`, and
   update `internal/config/config_test.go` and `internal/templates/files/config.toml`.
 - [ ] Rename `CloseoutDrafted` to `CloseoutWritten` in `internal/orchestrate/state.go`, update `CloseoutLine` and

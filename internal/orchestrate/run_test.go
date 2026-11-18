@@ -476,7 +476,7 @@ Add per-key limits.
 	cfg.Implement.CallTimeout = "10s"
 	// Most loop tests exercise the task loop. Close-out tests turn the draft
 	// turn back on.
-	cfg.Implement.Closeout.Draft = false
+	cfg.Implement.Closeout.Enabled = false
 	// Most loop tests exercise task cadence; phase cadence tests set it
 	// explicitly.
 	cfg.Implement.ReviewCadence = "task"

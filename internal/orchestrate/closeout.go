@@ -62,7 +62,7 @@ func CloseoutLine(run *Run) string {
 // the same agent. A resume leaves the saved state alone; a run saved before the
 // field existed never drafts.
 func (r *runner) resolveCloseout(resume bool) error {
-	if resume || !r.opts.Config.Implement.Closeout.Draft {
+	if resume || !r.opts.Config.Implement.Closeout.Enabled {
 		return nil
 	}
 	worker, err := closeoutWorker(r.opts.Config, r.run.Final, r.lane().lineup().Worker)

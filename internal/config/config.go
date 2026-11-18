@@ -159,7 +159,7 @@ type ImplementConfig struct {
 	Verify VerifyConfig `toml:"verify"`
 	// Final configures the gate that runs after the last phase.
 	Final FinalConfig `toml:"final"`
-	// Closeout configures the draft close-out turn after the final gate.
+	// Closeout configures the close-out turn after the final gate.
 	Closeout CloseoutConfig `toml:"closeout"`
 	// IgnoreHarnesses hides harnesses from discovery and the pickers.
 	IgnoreHarnesses []string `toml:"ignore_harnesses"`
@@ -314,13 +314,12 @@ type PromptConfig struct {
 	Closeout        string `toml:"closeout"`
 }
 
-// CloseoutConfig controls the draft close-out turn an orchestrated run runs
-// after the final gate. The turn writes changes/<slug>/closeout.md for a person
-// to review before `done`.
+// CloseoutConfig controls the close-out turn an orchestrated run runs after
+// the final gate. The turn writes changes/<slug>/closeout.md.
 type CloseoutConfig struct {
-	// Draft turns the draft close-out turn on.
-	Draft bool `toml:"draft"`
-	// Worker is the role that drafts the close-out: harness, harness:tier, or
+	// Enabled turns the close-out turn on.
+	Enabled bool `toml:"enabled"`
+	// Worker is the role that writes the close-out: harness, harness:tier, or
 	// harness@model. Empty uses the final gate's worker.
 	Worker string `toml:"worker"`
 }

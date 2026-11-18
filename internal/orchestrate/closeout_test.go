@@ -31,7 +31,7 @@ func closeoutRequests(f *fakeHarness) []harness.Request {
 func TestRunDraftsCloseout(t *testing.T) {
 	t.Parallel()
 	dir, cfg := newRunProjectWithDesign(t, runOnePhaseDesign)
-	cfg.Implement.Closeout.Draft = true
+	cfg.Implement.Closeout.Enabled = true
 	cfg.Implement.Closeout.Worker = "fake@draft-model"
 	fake := &fakeHarness{usage: &harness.Usage{
 		InputTokens: 10, OutputTokens: 5, HasCost: true, CostUSD: 0.01,
@@ -86,7 +86,7 @@ func TestRunDraftsCloseout(t *testing.T) {
 func TestRunCloseoutDraftOffWritesNoState(t *testing.T) {
 	t.Parallel()
 	dir, cfg := newRunProjectWithDesign(t, runOnePhaseDesign)
-	cfg.Implement.Closeout.Draft = false
+	cfg.Implement.Closeout.Enabled = false
 	fake := &fakeHarness{}
 
 	run, output, err := startRun(t, dir, cfg, fake, false)
@@ -101,7 +101,7 @@ func TestRunCloseoutDraftOffWritesNoState(t *testing.T) {
 func TestRunCloseoutGuardKeepsOnlyTheDraft(t *testing.T) {
 	t.Parallel()
 	dir, cfg := newRunProjectWithDesign(t, runOnePhaseDesign)
-	cfg.Implement.Closeout.Draft = true
+	cfg.Implement.Closeout.Enabled = true
 	fake := &fakeHarness{
 		onWorker: func(_ *fakeHarness, req harness.Request) error {
 			if req.Step.Kind != orchestrate.StepCloseout {
@@ -126,7 +126,7 @@ func TestRunCloseoutGuardKeepsOnlyTheDraft(t *testing.T) {
 func TestRunCloseoutWorkerInheritsFinalGate(t *testing.T) {
 	t.Parallel()
 	dir, cfg := newRunProjectWithDesign(t, runOnePhaseDesign)
-	cfg.Implement.Closeout.Draft = true
+	cfg.Implement.Closeout.Enabled = true
 	cfg.Implement.Final.Verify = gateConfig("true")
 	cfg.Implement.Final.Worker = "fake@final-worker"
 	fake := &fakeHarness{}
@@ -142,7 +142,7 @@ func TestRunCloseoutWorkerInheritsFinalGate(t *testing.T) {
 func TestRunCloseoutKeepsAPersonsCloseout(t *testing.T) {
 	t.Parallel()
 	dir, cfg := newRunProjectWithDesign(t, runOnePhaseDesign)
-	cfg.Implement.Closeout.Draft = true
+	cfg.Implement.Closeout.Enabled = true
 	path := filepath.Join(dir, "changes", runSlug, change.CloseoutFile)
 	person := "---\nslug: rate-limit-api\n---\n\n# Close-out\n\n## Consequences\n\nA person wrote this.\n"
 	require.NoError(t, os.WriteFile(path, []byte(person), 0o600))
@@ -212,7 +212,7 @@ func TestCloseoutLine(t *testing.T) {
 func TestRunCloseoutTurnErrorFailsSoft(t *testing.T) {
 	t.Parallel()
 	dir, cfg := newRunProjectWithDesign(t, runOnePhaseDesign)
-	cfg.Implement.Closeout.Draft = true
+	cfg.Implement.Closeout.Enabled = true
 	fake := &fakeHarness{
 		usage: &harness.Usage{InputTokens: 10, OutputTokens: 5, HasCost: true, CostUSD: 0.01},
 		onWorker: func(_ *fakeHarness, req harness.Request) error {
@@ -244,7 +244,7 @@ func TestRunCloseoutTurnErrorFailsSoft(t *testing.T) {
 func TestRunCloseoutMissingFileFailsSoft(t *testing.T) {
 	t.Parallel()
 	dir, cfg := newRunProjectWithDesign(t, runOnePhaseDesign)
-	cfg.Implement.Closeout.Draft = true
+	cfg.Implement.Closeout.Enabled = true
 	fake := &fakeHarness{skipCloseoutWrite: true}
 
 	run, output, err := startRun(t, dir, cfg, fake, false)
@@ -262,7 +262,7 @@ func TestRunCloseoutMissingFileFailsSoft(t *testing.T) {
 func TestRunCloseoutRepairsOnce(t *testing.T) {
 	t.Parallel()
 	dir, cfg := newRunProjectWithDesign(t, runOnePhaseDesign)
-	cfg.Implement.Closeout.Draft = true
+	cfg.Implement.Closeout.Enabled = true
 	fake := &fakeHarness{
 		skipCloseoutWrite: true,
 		onWorker: func(f *fakeHarness, req harness.Request) error {
@@ -303,7 +303,7 @@ func TestRunCloseoutRepairsOnce(t *testing.T) {
 func TestRunCloseoutInvalidTwiceFailsSoft(t *testing.T) {
 	t.Parallel()
 	dir, cfg := newRunProjectWithDesign(t, runOnePhaseDesign)
-	cfg.Implement.Closeout.Draft = true
+	cfg.Implement.Closeout.Enabled = true
 	fake := &fakeHarness{
 		skipCloseoutWrite: true,
 		onWorker: func(_ *fakeHarness, req harness.Request) error {
@@ -334,7 +334,7 @@ func TestRunCloseoutInvalidTwiceFailsSoft(t *testing.T) {
 func TestRunCloseoutBlockedTurnResumesTheSameTurn(t *testing.T) {
 	t.Parallel()
 	dir, cfg := newRunProjectWithDesign(t, runOnePhaseDesign)
-	cfg.Implement.Closeout.Draft = true
+	cfg.Implement.Closeout.Enabled = true
 	blocking := &fakeHarness{
 		blockWorkerCall: 2,
 		usage:           &harness.Usage{InputTokens: 7, OutputTokens: 3, HasCost: true, CostUSD: 0.02},
@@ -366,7 +366,7 @@ func TestRunCloseoutBlockedTurnResumesTheSameTurn(t *testing.T) {
 func TestRunCloseoutResumeSkipsADraftedCloseout(t *testing.T) {
 	t.Parallel()
 	dir, cfg := newRunProjectWithDesign(t, runOnePhaseDesign)
-	cfg.Implement.Closeout.Draft = true
+	cfg.Implement.Closeout.Enabled = true
 	drafted, output, err := startRun(t, dir, cfg, &fakeHarness{}, false)
 	require.NoError(t, err, output)
 	require.NotNil(t, drafted.Closeout)
@@ -386,7 +386,7 @@ func TestRunCloseoutResumeSkipsADraftedCloseout(t *testing.T) {
 func TestRunCloseoutResumeSkipsAFailedDraft(t *testing.T) {
 	t.Parallel()
 	dir, cfg := newRunProjectWithDesign(t, runOnePhaseDesign)
-	cfg.Implement.Closeout.Draft = true
+	cfg.Implement.Closeout.Enabled = true
 	failing := &fakeHarness{onWorker: func(_ *fakeHarness, req harness.Request) error {
 		if req.Step.Kind != orchestrate.StepCloseout {
 			return nil
@@ -412,7 +412,7 @@ func TestRunCloseoutResumeSkipsAFailedDraft(t *testing.T) {
 func TestRunResumeWithoutCloseoutStateDoesNotDraft(t *testing.T) {
 	t.Parallel()
 	dir, cfg := newRunProjectWithDesign(t, runOnePhaseDesign)
-	cfg.Implement.Closeout.Draft = true
+	cfg.Implement.Closeout.Enabled = true
 	run, output, err := startRun(t, dir, cfg, &fakeHarness{}, false)
 	require.NoError(t, err, output)
 	run.Closeout = nil
@@ -440,7 +440,7 @@ func stopAfterDraft(t *testing.T, dir string, run *orchestrate.Run) {
 func TestCloseoutPromptNamesEveryPhase(t *testing.T) {
 	t.Parallel()
 	dir, cfg := newRunProject(t)
-	cfg.Implement.Closeout.Draft = true
+	cfg.Implement.Closeout.Enabled = true
 	fake := &fakeHarness{}
 	_, output, err := startRun(t, dir, cfg, fake, false)
 	require.NoError(t, err, output)

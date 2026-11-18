@@ -23,11 +23,10 @@ require_accept = false
 # the whole change. Every key and check field is in the config reference:
 # https://github.com/kalverra/good-vibes/blob/main/docs/reference/config.md
 
-# The draft close-out turn writes changes/<slug>/closeout.md after the final
-# gate. A person reviews it and deletes "draft: true" before `good-vibes done`.
+# The close-out turn writes changes/<slug>/closeout.md after the final gate.
 #
 # [implement.closeout]
-# draft = true
+# enabled = true
 # worker = "" # empty uses the final gate's worker
 
 [docs]
