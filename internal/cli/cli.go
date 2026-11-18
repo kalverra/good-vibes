@@ -147,6 +147,7 @@ good-vibes commit rate-limit-api --per task`,
 	root.PersistentFlags().StringArrayVar(&cmd.sets, "set", nil, "override a config setting as key=value (repeatable)")
 	root.AddCommand(
 		cmd.initCmd(),
+		cmd.updateCmd(),
 		cmd.guideCmd(),
 		cmd.proposeCmd(),
 		cmd.ticketCmd(),
@@ -178,6 +179,7 @@ good-vibes commit rate-limit-api --per task`,
 // commandGroups places each top-level command in the root help.
 var commandGroups = map[string]string{
 	"init":      groupSetup,
+	"update":    groupSetup,
 	"config":    groupSetup,
 	"hooks":     groupSetup,
 	"models":    groupSetup,

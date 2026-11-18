@@ -84,7 +84,7 @@ Effort: easy (one CLI composition and a focused writer seam, with existing migra
 
 ### Phase 1: Add the repository update path
 
-- [ ] Add and register `good-vibes update [--harness claude]`, refresh only managed agent instructions and repo skills,
+- [x] Add and register `good-vibes update [--harness claude]`, refresh only managed agent instructions and repo skills,
       preserve project-owned files, and cover replacement, legacy migration, linking, no-harness, idempotence, and
       errors through the CLI harness.
 - [ ] Docs: document the update path and its overwrite/preservation contract in `docs/reference/commands.md` and

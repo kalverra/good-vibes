@@ -1,6 +1,6 @@
 ---
 slug: update-command
-status: designed
+status: implementing
 created: "2026-11-17"
 accepted_by:
     - adam

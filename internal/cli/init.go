@@ -1,6 +1,7 @@
 package cli
 
 import (
+	"bytes"
 	"errors"
 	"fmt"
 	"io"
@@ -63,6 +64,63 @@ good-vibes init --force`,
 	return cmd
 }
 
+func (c *command) updateCmd() *cobra.Command {
+	var harnesses []string
+	cmd := &cobra.Command{
+		Use:   "update",
+		Short: "Refresh the managed agent instructions and repo skills",
+		Long: "Refreshes the managed block in AGENTS.md and replaces the repo skills under\n" +
+			".agents/skills with the embedded versions. Missing skills are created and an\n" +
+			"older bare skill folder is migrated first. Hand edits to repo skills are\n" +
+			"overwritten; text outside the AGENTS.md managed block is kept.\n" +
+			"Project-owned files are never touched: good-vibes.toml, rumdl.toml, the\n" +
+			"high-level docs, site files, and folders all stay as they are.",
+		Example: `good-vibes update
+good-vibes update --harness claude`,
+		Args: cobra.NoArgs,
+		RunE: func(_ *cobra.Command, _ []string) error {
+			return c.runUpdate(harnesses)
+		},
+	}
+	cmd.Flags().StringSliceVar(&harnesses, "harness", nil,
+		"also relink skills for this harness; supported: "+claudeHarness)
+	return cmd
+}
+
+// runUpdate refreshes only the files update owns: the managed AGENTS.md block
+// and the repo skills. Unlike init --force, it leaves project-owned files alone.
+func (c *command) runUpdate(harnesses []string) error {
+	if err := validateHarnesses(harnesses); err != nil {
+		return err
+	}
+	_, dir, err := c.load()
+	if err != nil {
+		return err
+	}
+	if err := fsx.MkdirAll(dir); err != nil {
+		return fmt.Errorf("create %s: %w", dir, err)
+	}
+
+	w := &initWriter{out: c.app.Stdout, dir: dir, force: true}
+	if err := w.ensureAgents(); err != nil {
+		return err
+	}
+	if err := w.migrateSkills(); err != nil {
+		return err
+	}
+	if err := w.writeSkills(true); err != nil {
+		return err
+	}
+	if len(harnesses) > 0 {
+		if err := w.linkSkills(claudeHarness); err != nil {
+			return err
+		}
+	}
+
+	writef(w.out, "\ngood-vibes is up to date.\n")
+	return nil
+}
+
 // runInit writes the starter project files.
 func (c *command) runInit(harnesses []string, site string, force bool) error {
 	if err := validateHarnesses(harnesses); err != nil {
@@ -100,7 +158,7 @@ func (c *command) runInit(harnesses []string, site string, force bool) error {
 	if err := w.migrateSkills(); err != nil {
 		return err
 	}
-	if err := w.writeSkills(); err != nil {
+	if err := w.writeSkills(false); err != nil {
 		return err
 	}
 	if len(harnesses) > 0 {
@@ -330,7 +388,7 @@ func ensureTrailingNewline(content string) string {
 func validateHarnesses(harnesses []string) error {
 	for _, name := range harnesses {
 		if name != claudeHarness {
-			return fmt.Errorf("unsupported harness %q for skill links: init supports %s", name, claudeHarness)
+			return fmt.Errorf("unsupported harness %q for skill links; supported: %s", name, claudeHarness)
 		}
 	}
 	return nil
@@ -375,15 +433,21 @@ func (w *initWriter) writeSite(starter templates.Site, project string) error {
 	return nil
 }
 
-// writeSkills writes every embedded skill under .agents/skills.
-func (w *initWriter) writeSkills() error {
+// writeSkills writes every embedded skill under .agents/skills. A refresh
+// replaces stale skill files; init keeps its create-or-skip behavior.
+func (w *initWriter) writeSkills(refresh bool) error {
 	for _, skill := range templates.SkillNames() {
 		content, err := templates.Render(templates.SkillFile(skill), templates.Data{})
 		if err != nil {
 			return err
 		}
 		path := filepath.Join(w.dir, ".agents", "skills", templates.SkillName(skill), "SKILL.md")
-		if err := w.writeFileBytes(path, content); err != nil {
+		if refresh {
+			err = w.refreshFileBytes(path, content)
+		} else {
+			err = w.writeFileBytes(path, content)
+		}
+		if err != nil {
 			return err
 		}
 	}
@@ -486,6 +550,32 @@ func (w *initWriter) writeFileBytes(path string, content []byte) error {
 		return fmt.Errorf("write %s: %w", path, err)
 	}
 	writef(w.out, "created  %s\n", rel)
+	return nil
+}
+
+// refreshFileBytes writes the latest bytes, creating a missing file, leaving
+// equal content alone, and replacing stale content. The reported state tells a
+// replacement apart from a creation.
+func (w *initWriter) refreshFileBytes(path string, content []byte) error {
+	rel := relative(w.dir, path)
+	existing, err := os.ReadFile(path) //nolint:gosec // project file
+	if errors.Is(err, fs.ErrNotExist) {
+		return w.writeFileBytes(path, content)
+	}
+	if err != nil {
+		return fmt.Errorf("read %s: %w", rel, err)
+	}
+	if bytes.Equal(existing, content) {
+		writef(w.out, "unchanged %s\n", rel)
+		return nil
+	}
+	if err := fsx.MkdirAll(filepath.Dir(path)); err != nil {
+		return fmt.Errorf("create %s: %w", filepath.Dir(path), err)
+	}
+	if err := fsx.WriteFile(path, content); err != nil {
+		return fmt.Errorf("write %s: %w", path, err)
+	}
+	writef(w.out, "updated  %s\n", rel)
 	return nil
 }
 
