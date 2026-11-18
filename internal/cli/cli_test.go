@@ -1907,7 +1907,7 @@ func TestDoneRefusesDraftCloseout(t *testing.T) {
 
 	out := h.mustRun("done", "rate-limit-api", "--force")
 	assert.Contains(t, out, "forced: skipped")
-	assert.Contains(t, out, "draft-close-out", "the message names the review it skipped")
+	assert.NotContains(t, out, "draft-close-out", "forcedSkips no longer lists draft-close-out")
 	assert.FileExists(t, h.path("docs/decisions/rate-limit-api.md"))
 	adr, err := os.ReadFile(h.path("docs/decisions/rate-limit-api.md"))
 	require.NoError(t, err)

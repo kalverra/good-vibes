@@ -119,7 +119,7 @@ Effort: easy (local removal of the draft check and branch across change and cli 
 - [x] Remove `CloseoutDraftKey`, `IsDraft`, `CloseoutIsDraft`, and `closeoutDraftProblem` from
   `internal/change/closeout.go` and `PlanDone` in `internal/change/done.go`, keeping `closeoutSections` enforcement
   intact, and update `internal/change/closeout_test.go` and `internal/change/done_test.go`.
-- [ ] Update `doneCmd`, `--force` help, and `forcedSkips` in `internal/cli/done.go` plus `closeHint` in
+- [x] Update `doneCmd`, `--force` help, and `forcedSkips` in `internal/cli/done.go` plus `closeHint` in
   `internal/cli/land.go` so landing prints `next: good-vibes done <slug>` whenever `closeout.md` exists, and update
   `internal/cli/cli_test.go` and `internal/cli/land_test.go`.
 

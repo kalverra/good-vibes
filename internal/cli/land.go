@@ -674,23 +674,13 @@ func (s *landSession) printDone() {
 }
 
 // closeHint names the next step after a landing from the close-out that landed
-// in the main tree. A draft needs a person to read it first, a missing close-out
-// needs the close skill, and a reviewed one is ready for done. A file the hint
-// cannot read is reported as missing: writing the close-out is the safe step,
-// and done names the real error.
+// in the main tree. A missing close-out needs the close skill, and an existing
+// one is ready for done. A file the hint cannot read is reported as missing:
+// writing the close-out is the safe step, and done names the real error.
 func closeHint(dir, slug string) string {
 	path := filepath.Join(dir, "changes", slug, change.CloseoutFile)
-	content, err := os.ReadFile(path) //nolint:gosec // path comes from a slug, not untrusted input
-	switch {
-	case err != nil:
+	if _, err := os.ReadFile(path); err != nil { //nolint:gosec // path comes from a slug, not untrusted input
 		return "next: write the close-out with the close skill, then good-vibes done " + slug
-	case change.CloseoutIsDraft(content):
-		return fmt.Sprintf(
-			`next: read changes/%s/%s, delete "draft: true", then good-vibes done %s`,
-			slug,
-			change.CloseoutFile,
-			slug,
-		)
 	}
 	return "next: good-vibes done " + slug
 }

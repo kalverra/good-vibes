@@ -676,11 +676,10 @@ func TestCloseHintNamesTheNextStep(t *testing.T) {
 		{
 			name:    "draft",
 			content: "---\ndraft: true\n---\n\n# Close-out\n\n## Consequences\n\nNone.\n",
-			want: "next: read changes/rate-limit-api/closeout.md, delete \"draft: true\", " +
-				"then good-vibes done rate-limit-api",
+			want:    "next: good-vibes done rate-limit-api",
 		},
 		{
-			name:    "reviewed",
+			name:    "present",
 			content: "# Close-out\n\n## Consequences\n\nNone.\n",
 			want:    "next: good-vibes done rate-limit-api",
 		},
