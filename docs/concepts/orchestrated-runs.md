@@ -894,8 +894,9 @@ the branch locked. The replay prints `committed <branch> at <hash> (N task commi
 
 #### The landing screen
 
-The screen names the change, the run id, the branch, and the current checkout, then the branch's commit count and active
-grouping. A preflight line says what the landing will do before it touches anything:
+The screen names the change, the run id, the branch, and the current checkout, then the branch's commit count, active
+grouping, and whether the branch is `signed` or `unsigned`. A preflight line says what the landing will do before it
+touches anything:
 
 - `✓ Ready to fast-forward into <current>`, or `✓ Ready to merge into <current>` when the branch has diverged.
 - `ℹ N matching change file(s) will be backed up to .good-vibes/runs/<id>/main-backup/`.
@@ -912,6 +913,7 @@ grouping. A preflight line says what the landing will do before it touches anyth
 |---|---|
 | `m` | Merge `<branch>` into `<current>` and stay on `<current>` |
 | `c` | Switch to `<branch>`, making it the main checkout |
+| `s` | Sign every commit on `<branch>`, when the branch is unsigned and has checkpoints to replay |
 | `b` / `esc` | Keep the work on `<branch>` without switching and print the `commit` command |
 | `p` | Cycle commit grouping `task` → `phase` → `squash` and replay the branch |
 
@@ -920,6 +922,12 @@ for a real-commit run, because a replay would rewrite the commits the run alread
 prints what happened (`merged <branch> into <current>` or `checked out <branch>`) and the next step, read from the
 close-out in the main tree. An existing close-out points straight at `good-vibes done <slug>`, and a missing one names
 the close skill first. Every command and skill the hint names exists.
+
+`s` opens a confirmation screen naming the commit count and grouping. Confirming releases the terminal while the branch
+is replayed with signed commits, so a GPG pinentry or SSH passphrase prompt can read the keyboard. A success returns to
+the landing screen with the header reading `signed`, so a later `p` keeps the signatures; an error stays on the
+confirmation screen with the message and can be retried or left with `b`. A run that already signs its commits opens
+with `signed` and does not offer `s`, and a run without checkpoints has no trees to replay and does not offer it either.
 
 #### Recovery view
 
@@ -934,6 +942,8 @@ A person can also fix the tree in another shell and press `r`.
 | `c` | Switch to `<branch>` instead, after a merge conflict |
 | `r` | Re-check the working tree and clear the pending choices, when a stale or conflicting file blocks |
 | `b` / `esc` | Keep the branch and leave the main tree untouched |
+
+The recovery view keeps `s` for the stash, so signing is not offered while a blocker is on screen.
 
 A failed stash pop does not undo the landing: the warning says the stash entry stays in `git stash list` for a later
 manual `git stash pop`. Declining the stale-change overwrite stops the landing instead of falling back to a stash, so

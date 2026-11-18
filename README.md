@@ -97,8 +97,8 @@ being so close to code they practically duplicate it, and docs are nowhere to be
   verdict; a stale verdict triggers a fix round, and the final verdicts are recorded in the ADR.
 - **Live TUI dashboard & guided landing.** Watch active lanes, verify check timings, token cache hit rates, and spend by
   model and role in a master-detail terminal UI (or attach to a live agent session with `a`). When a run finishes, an
-  interactive landing screen replays checkpoints into commits (`--per task|phase|squash`), checks for dirty files, and
-  merges or checks out the branch.
+  interactive landing screen replays checkpoints into commits (`--per task|phase|squash`), signs them on request, checks
+  for dirty files, and merges or checks out the branch.
 - **Native Herdr integration.** Inside the Herdr desktop app, `good-vibes` reports live progress, installs a dedicated
   side panel, and runs the worker and reviewers as interactive agents in a steady grid of panes beside the dashboard.
 

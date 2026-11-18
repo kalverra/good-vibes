@@ -26,6 +26,10 @@ const (
 	LandStash LandAction = "stash"
 	// LandRecheck re-runs the preflight after a manual fix.
 	LandRecheck LandAction = "recheck"
+	// LandSign replays the branch with signed commits.
+	LandSign LandAction = "sign"
+	// landBack returns from the signing screen without signing.
+	landBack LandAction = "back"
 )
 
 // LandFile is one file in a landing problem.
@@ -128,10 +132,42 @@ type landModel struct {
 	commits   int
 	cursor    int
 	note      string
+	signed    bool
+	signing   bool
+	busy      bool
 	finished  bool
 	result    *LandResult
 	err       error
 }
+
+// signDoneMsg reports the result of the signing run.
+type signDoneMsg struct {
+	commits int
+	err     error
+}
+
+// signCommand runs a signing callback while tea.Exec holds the terminal, so
+// GPG and SSH passphrase prompts can read the keyboard.
+type signCommand struct {
+	sign    func() (int, error)
+	commits int
+	err     error
+}
+
+// Run signs and records the result for the exec callback.
+func (c *signCommand) Run() error {
+	c.commits, c.err = c.sign()
+	return nil
+}
+
+// SetStdin ignores the terminal: signing writes through the CLI's own streams.
+func (c *signCommand) SetStdin(io.Reader) {}
+
+// SetStdout ignores the terminal: signing writes through the CLI's own streams.
+func (c *signCommand) SetStdout(io.Writer) {}
+
+// SetStderr ignores the terminal: signing writes through the CLI's own streams.
+func (c *signCommand) SetStderr(io.Writer) {}
 
 // Land opens the landing screen. It returns the action that finished it.
 func Land(ctx context.Context, opts LandOptions) (*LandResult, error) {
@@ -178,12 +214,17 @@ func newLandModel(opts LandOptions) *landModel {
 		problem:   opts.Problem,
 		grouping:  grouping,
 		commits:   opts.Commits,
+		signed:    opts.Signed,
 	}
 }
 
 func (m *landModel) Init() tea.Cmd { return nil }
 
 func (m *landModel) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
+	if done, ok := msg.(signDoneMsg); ok {
+		m.finishSign(done)
+		return m, nil
+	}
 	if key, ok := msg.(tea.KeyPressMsg); ok {
 		return m, m.handleKey(key)
 	}
@@ -191,6 +232,19 @@ func (m *landModel) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 }
 
 func (m *landModel) View() tea.View {
+	var b strings.Builder
+	if m.signing {
+		b.WriteString(m.signingView())
+	} else {
+		b.WriteString(m.readyView())
+	}
+	view := tea.NewView(b.String())
+	view.AltScreen = true
+	return view
+}
+
+// readyView renders the landing and recovery choices.
+func (m *landModel) readyView() string {
 	var b strings.Builder
 	b.WriteString(titleStyle.Render("Land " + m.opts.Change))
 	if m.opts.RunID != "" {
@@ -203,9 +257,10 @@ func (m *landModel) View() tea.View {
 	}
 	b.WriteString(labelStyle.Render("Branch  ") + valueStyle.Render(m.opts.Branch))
 	b.WriteString(subtleStyle.Render(fmt.Sprintf(
-		"  ·  %d commit(s)  ·  %s",
+		"  ·  %d commit(s)  ·  %s  ·  %s",
 		m.commits,
 		groupingLabel(m.grouping),
+		m.signatureStatus(),
 	)))
 	b.WriteString("\n")
 	b.WriteString(labelStyle.Render("Current ") + valueStyle.Render(current))
@@ -225,9 +280,56 @@ func (m *landModel) View() tea.View {
 	}
 	b.WriteString("\n")
 	b.WriteString(m.hintsView())
-	view := tea.NewView(b.String())
-	view.AltScreen = true
-	return view
+	return b.String()
+}
+
+// signingView renders the request to sign every commit on the branch.
+func (m *landModel) signingView() string {
+	var b strings.Builder
+	b.WriteString(titleStyle.Render("Sign " + m.opts.Change))
+	if m.opts.RunID != "" {
+		b.WriteString(subtleStyle.Render("  run " + m.opts.RunID))
+	}
+	b.WriteString("\n")
+	b.WriteString(labelStyle.Render("Branch  ") + valueStyle.Render(m.opts.Branch))
+	b.WriteString("\n\n")
+	b.WriteString(subtleStyle.Render(fmt.Sprintf(
+		"Rewrite %d commit(s) %s with your git signing key.",
+		m.commits,
+		groupingLabel(m.grouping),
+	)))
+	b.WriteString("\n\n")
+	if m.note != "" {
+		b.WriteString(warnStyle.Render("⚠ " + m.note))
+		b.WriteString("\n\n")
+	}
+	options := m.signOptions()
+	for i, option := range options {
+		marker := "  "
+		style := valueStyle
+		if i == m.cursor {
+			marker = "› "
+			style = selectedStyle
+		}
+		b.WriteString(marker + style.Render(option.label))
+		b.WriteString(hintStyle.Render("  (" + option.keys + ")"))
+		b.WriteString("\n")
+	}
+	b.WriteString("\n")
+	hints := "↑/↓ move · enter choose · b/esc back"
+	if m.busy {
+		hints = "signing…"
+	}
+	b.WriteString(hintStyle.Render(hints))
+	return b.String()
+}
+
+// signatureStatus is the header's report of the branch's signatures.
+func (m *landModel) signatureStatus() string {
+	if m.signed {
+		return "signed"
+	}
+	return "unsigned"
 }
 
 // statusView renders the preflight status or the recovery details.
@@ -313,6 +415,9 @@ func (m *landModel) hintsView() string {
 	if m.opts.Cycle != nil && m.problem == nil {
 		hints += " · p commit grouping"
 	}
+	if m.offers(LandSign) {
+		hints += " · s sign commits"
+	}
 	if m.problem != nil {
 		hints += " · b keep"
 	}
@@ -366,15 +471,44 @@ func (m *landModel) options() []landOption {
 		})
 		return options
 	}
-	return []landOption{
+	options := []landOption{
 		{action: LandMerge, label: "Merge into " + m.preflight.CurrentBranch, keys: "m"},
 		{action: LandSwitch, label: "Switch to branch " + m.opts.Branch, keys: "c"},
-		{action: LandKeep, label: "Keep on branch " + m.opts.Branch + " without switching", keys: "b/esc"},
 	}
+	if m.canSign() {
+		options = append(options, landOption{
+			action: LandSign,
+			label:  "Sign every commit",
+			keys:   "s",
+		})
+	}
+	return append(options, landOption{
+		action: LandKeep,
+		label:  "Keep on branch " + m.opts.Branch + " without switching",
+		keys:   "b/esc",
+	})
+}
+
+// signOptions lists the choices on the signing screen.
+func (m *landModel) signOptions() []landOption {
+	return []landOption{
+		{action: LandSign, label: "Sign every commit", keys: "enter/s"},
+		{action: landBack, label: "Back to the landing screen", keys: "b/esc"},
+	}
+}
+
+// canSign reports whether the ready view may offer signing. A branch that is
+// already signed has nothing to gain, and the recovery view keeps s for the
+// stash action.
+func (m *landModel) canSign() bool {
+	return m.opts.Sign != nil && !m.signed && m.problem == nil
 }
 
 // handleKey moves the cursor and chooses an action.
 func (m *landModel) handleKey(key tea.KeyPressMsg) tea.Cmd {
+	if m.signing {
+		return m.handleSignKey(key)
+	}
 	m.note = ""
 	switch key.String() {
 	case "up", "k":
@@ -390,6 +524,9 @@ func (m *landModel) handleKey(key tea.KeyPressMsg) tea.Cmd {
 	case "o":
 		return m.choose(LandOverwrite)
 	case "s":
+		if m.offers(LandSign) {
+			return m.choose(LandSign)
+		}
 		return m.choose(LandStash)
 	case "r":
 		if m.offers(LandRecheck) {
@@ -401,6 +538,48 @@ func (m *landModel) handleKey(key tea.KeyPressMsg) tea.Cmd {
 		return m.keep()
 	}
 	return nil
+}
+
+// handleSignKey moves the signing screen's cursor and confirms or backs out.
+func (m *landModel) handleSignKey(key tea.KeyPressMsg) tea.Cmd {
+	switch key.String() {
+	case "up", "k":
+		m.moveSignCursor(-1)
+	case "down", "j":
+		m.moveSignCursor(1)
+	case "enter":
+		return m.chooseSignCurrent()
+	case "s":
+		return m.confirmSign()
+	case "b", "esc":
+		m.backToLanding()
+	case "q", "ctrl+c":
+		return m.keep()
+	}
+	return nil
+}
+
+// moveSignCursor moves the signing selection, wrapping at the ends.
+func (m *landModel) moveSignCursor(delta int) {
+	options := m.signOptions()
+	m.cursor = (m.cursor + delta + len(options)) % len(options)
+}
+
+// chooseSignCurrent runs the highlighted signing option.
+func (m *landModel) chooseSignCurrent() tea.Cmd {
+	if m.cursor >= len(m.signOptions()) || m.signOptions()[m.cursor].action == landBack {
+		m.backToLanding()
+		return nil
+	}
+	return m.confirmSign()
+}
+
+// backToLanding returns to the ready view without signing.
+func (m *landModel) backToLanding() {
+	m.signing = false
+	m.busy = false
+	m.note = ""
+	m.cursor = 0
 }
 
 // moveCursor moves the selection, wrapping at the ends.
@@ -430,6 +609,9 @@ func (m *landModel) choose(action LandAction) tea.Cmd {
 	if action == LandRecheck {
 		m.recheck()
 		return nil
+	}
+	if action == LandSign {
+		return m.startSigning()
 	}
 	if !m.offers(action) {
 		return nil
@@ -471,6 +653,54 @@ func (m *landModel) offers(action LandAction) bool {
 		}
 	}
 	return false
+}
+
+// startSigning opens the signing screen when the ready view offers it.
+func (m *landModel) startSigning() tea.Cmd {
+	if !m.canSign() {
+		return nil
+	}
+	m.signing = true
+	m.busy = false
+	m.note = ""
+	m.cursor = 0
+	return nil
+}
+
+// confirmSign releases the terminal and signs the branch.
+func (m *landModel) confirmSign() tea.Cmd {
+	if !m.canSign() {
+		return nil
+	}
+	m.busy = true
+	m.note = ""
+	command := m.signRequest()
+	return tea.Exec(command, func(err error) tea.Msg {
+		return signDoneMsg{commits: command.commits, err: errors.Join(err, command.err)}
+	})
+}
+
+// signRequest captures the callback and grouping the signing run uses.
+func (m *landModel) signRequest() *signCommand {
+	sign, grouping := m.opts.Sign, m.grouping
+	return &signCommand{sign: func() (int, error) {
+		return sign(grouping)
+	}}
+}
+
+// finishSign returns to the ready view after signing, or keeps the error on
+// the signing screen so the person can retry or go back.
+func (m *landModel) finishSign(msg signDoneMsg) {
+	m.busy = false
+	if msg.err != nil {
+		m.note = msg.err.Error()
+		return
+	}
+	m.signed = true
+	m.commits = msg.commits
+	m.signing = false
+	m.cursor = 0
+	m.note = fmt.Sprintf("signed %d commit(s) %s", msg.commits, groupingLabel(m.grouping))
 }
 
 // cycleGrouping replays the branch with the next grouping.

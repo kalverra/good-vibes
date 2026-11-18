@@ -547,17 +547,18 @@ conflict opens the recovery view described below.
 ### Landing screen
 
 On a terminal, `implement` opens this screen after an approved run when `implement.final.land = "ask"`.
-`commit --merge|--checkout` and a configured `merge` or `checkout` use it only when something blocks the landing, so a
-clean tree lands without a stop. The screen shows the branch, the current checkout, the commit count and grouping, and a
-preflight line for what the landing will do: fast-forward or merge, which matching change files it will back up to
+`commit --merge|--checkout` and a configured `merge` or `checkout` use it only when something blocks the landing. The
+screen shows the branch, the current checkout, the commit count, grouping, and whether the branch is signed, then a
+preflight line: fast-forward or merge, which matching change files it will back up to
 `.good-vibes/runs/<id>/main-backup/`, which local edits overlap with the branch, and how many unrelated dirty files it
-leaves alone. A switch also warns about files the current checkout changed after the branch point, because checking out
-the branch replaces the whole tree, while a merge applies only the branch's changes.
+leaves alone. A switch also warns about files the current checkout changed after the branch point, because it replaces
+the whole tree.
 
 | Key | What it does |
 |---|---|
 | `m` | Merges the branch into the current checkout and stays on it |
 | `c` | Switches the main checkout to the branch |
+| `s` | Signs every commit on the branch, when the branch is unsigned and has checkpoints to replay |
 | `b` / `esc` | Keeps the work on the branch and prints the `commit` command |
 | `p` | Cycles `task` → `phase` → `squash` and replays the branch |
 | `↑` / `↓`, `enter` | Moves and chooses |
@@ -565,9 +566,12 @@ the branch replaces the whole tree, while a merge applies only the branch's chan
 `p` is off for a run that already wrote real commits, because a replay would rewrite them. Keeping the branch leaves the
 main checkout untouched; the replay already happened, so the branch holds the commits.
 
-A finished landing prints what happened and the next step, read from the close-out in the main tree:
-`next: good-vibes done <slug>` when `changes/<slug>/closeout.md` exists, and
-`next: write the close-out with the close skill, then good-vibes done <slug>` when the change has none.
+`s` opens a confirmation screen naming the commit count and grouping, then pauses the screen while the branch is
+replayed with signed commits, so `gpg` pinentry and SSH passphrase prompts have the terminal. Success returns reading
+`signed` and keeps it through a later `p`; a failure stays on the confirmation screen, ready to retry or leave.
+
+A finished landing prints what happened and the next step from the main tree's close-out:
+`next: good-vibes done <slug>`, or a hint to write the close-out with the close skill first.
 
 When a file blocks the landing, the same screen lists each file and why it blocks, with recovery keys:
 
