@@ -43,9 +43,8 @@ Each has a skill in `.agents/skills/gv-<step>/`.
    phases and tasks in order. Keep order between changes in `depends_on`, not in phases or prose.
 4. **Implement** (`gv-implement`, `gv-docs`). Work through the TODO phases. Update `docs/` in the same change, then
    write the phase handoff in `changes/<slug>/handoffs/`.
-5. **Close** (`gv-close`). Write `changes/<slug>/closeout.md`, or read the draft a run left there. Fix anything wrong,
-   and once a person agrees, remove any `draft: true` marker. Then `good-vibes done <slug>` folds it into an ADR in
-   `docs/decisions/` and deletes the change folder.
+5. **Close** (`gv-close`). Write `changes/<slug>/closeout.md`, or read and fix the file a run left there. Then
+   `good-vibes done <slug>` folds it into an ADR in `docs/decisions/` and deletes the change folder.
 
 ### Rules
 

@@ -138,7 +138,7 @@ Effort: easy (local removal of the draft check and branch across change and cli 
 
 Effort: easy (prose, template, and generated doc updates verified by templates tests and docs checks)
 
-- [ ] Update `internal/change/closeout_guide.md`, `internal/templates/files/skills/close/SKILL.md`,
+- [x] Update `internal/change/closeout_guide.md`, `internal/templates/files/skills/close/SKILL.md`,
   `internal/templates/files/agents.md`, `.agents/skills/gv-close/SKILL.md`, and `AGENTS.md` so `gv-close` writes or
   fixes `closeout.md` and runs `good-vibes done <slug>` without waiting for human sign-off, and verify `internal/templates`
   tests pass.
