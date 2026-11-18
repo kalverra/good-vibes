@@ -21,7 +21,7 @@
 ## Guide
 
 - [Agent access](guides/agent-access.md): Point an agent at the good-vibes flow with the guide command and thin user-level skill stubs.
-- [Publish the docs site](guides/docs-site.md): Write a MkDocs or Starlight starter with init and publish docs/ with GitHub Pages.
+- [Publish the docs site](guides/docs-site.md): Write a Hugo or MkDocs starter with init and publish docs/ with GitHub Pages.
 - [Getting started](guides/getting-started.md): Set up good-vibes in a repo and take a change from proposal to ADR.
 - [Git hooks](guides/git-hooks.md): Print a lefthook, pre-commit, or husky snippet that checks changes on commit and push, and run the full check in GitHub Actions.
 - [Run inside Herdr](guides/herdr.md): Set up the good-vibes panel in the Herdr desktop app, follow one unified change-and-run card with run, phase, agent, and check telemetry, watch the run and its agents in the run wall, and optionally run the worker and reviewers as agents.

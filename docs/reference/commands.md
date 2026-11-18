@@ -167,11 +167,10 @@ because the link is still valid but cannot be fetched. See [configuration](confi
 never fetches.
 
 `done` refuses to run while `## TODO` tasks or `## Reviews` checkboxes are unchecked, while the latest run is unfinished
-or its final gate is not `approved`, while `changes/<slug>/closeout.md` is missing or still carries `draft: true`, or
-while another doc already owns `adr-<slug>`. Write the close-out with the `gv-close` skill, or read the draft a run
-wrote and delete its `draft: true` line. `--force` closes the change anyway, without a close-out or an approved gate,
-skips the draft check, and replaces an existing ADR; it prints the checks it skipped. An incomplete close-out is refused
-even with `--force`.
+or its final gate is not `approved`, while `changes/<slug>/closeout.md` is missing, or while another doc already owns
+`adr-<slug>`. Write the close-out with the `gv-close` skill when it is missing. `--force` closes the change anyway,
+without a close-out or an approved gate, and replaces an existing ADR; it prints the checks it skipped. An incomplete
+close-out is refused even with `--force`.
 
 `good-vibes done a b c` takes several slugs. It checks every change before it writes anything, and a batch with any
 problem writes nothing: one block per change names every reason, then a line counts the changes that are not ready.
@@ -567,8 +566,7 @@ the branch replaces the whole tree, while a merge applies only the branch's chan
 main checkout untouched; the replay already happened, so the branch holds the commits.
 
 A finished landing prints what happened and the next step, read from the close-out in the main tree:
-`next: read changes/<slug>/closeout.md, delete "draft: true", then good-vibes done <slug>` for a draft a run wrote,
-`next: good-vibes done <slug>` for a close-out a person reviewed, and
+`next: good-vibes done <slug>` when `changes/<slug>/closeout.md` exists, and
 `next: write the close-out with the close skill, then good-vibes done <slug>` when the change has none.
 
 When a file blocks the landing, the same screen lists each file and why it blocks, with recovery keys:

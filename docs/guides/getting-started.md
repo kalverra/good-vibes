@@ -95,8 +95,8 @@ stale. See [agent access](agent-access.md) for the harness folders, the repo-ski
    An interactive session gets the design, the latest handoff, and the next phase; without a repo skill file, the prompt
    points at `good-vibes guide implement`. Pass `--print` to read the prompt or run plan without starting a harness.
    Update docs as the phase's tasks say. An orchestrated run works through every phase in an isolated worktree, runs the
-   final gate, drafts `changes/rate-limit-api/closeout.md` with `draft: true`, and opens the landing screen (or land it
-   later with `good-vibes commit rate-limit-api --merge`). See [orchestrated runs](../concepts/orchestrated-runs.md).
+   final gate, writes `changes/rate-limit-api/closeout.md`, and opens the landing screen (or land it later with
+   `good-vibes commit rate-limit-api --merge`). See [orchestrated runs](../concepts/orchestrated-runs.md).
 
 6. Check the change:
 
@@ -104,10 +104,10 @@ stale. See [agent access](agent-access.md) for the harness folders, the repo-ski
    good-vibes check
    ```
 
-7. Close it. If an orchestrated run drafted `changes/rate-limit-api/closeout.md`, review it and delete the `draft: true`
-   line. Otherwise ask your agent to use the `gv-close` skill (or run `good-vibes guide close`), which writes
-   `changes/rate-limit-api/closeout.md` with the consequences, alternatives, implementation notes, and follow-ups.
-   Review it, then run:
+7. Close it. If an orchestrated run already wrote `changes/rate-limit-api/closeout.md`, you can run `done` right away.
+   Otherwise ask your agent to use the `gv-close` skill (or run `good-vibes guide close`), which writes
+   `changes/rate-limit-api/closeout.md` with the consequences, alternatives, implementation notes, and follow-ups and
+   runs `good-vibes done rate-limit-api` (or run it yourself):
 
    ```sh
    good-vibes done rate-limit-api

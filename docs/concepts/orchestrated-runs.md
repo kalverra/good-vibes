@@ -918,9 +918,8 @@ grouping. A preflight line says what the landing will do before it touches anyth
 `p` re-runs the replay with the new grouping, saves it on the run, and updates the commit count in the header. It is off
 for a real-commit run, because a replay would rewrite the commits the run already signed or wrote. A finished landing
 prints what happened (`merged <branch> into <current>` or `checked out <branch>`) and the next step, read from the
-close-out in the main tree. A close-out a run drafted says to read it and delete the `draft: true` line before closing,
-a reviewed one points straight at `good-vibes done <slug>`, and a missing one names the close skill first. Every command
-and skill the hint names exists.
+close-out in the main tree. An existing close-out points straight at `good-vibes done <slug>`, and a missing one names
+the close skill first. Every command and skill the hint names exists.
 
 #### Recovery view
 
@@ -1075,41 +1074,30 @@ reviewers write `final-review-<n>.log`, all under `.good-vibes/runs/<id>/`. A do
 `final-review-<n>-docs.log` and its file `final-review-<n>-docs.md`. Its check rows stay on the run's final gate, so
 every view shows the gate's checks rather than the last phase's.
 
-## Close-out draft
+## Close-out
 
-After the final gate approves, and before the summary is written, a run can draft `changes/<slug>/closeout.md` for a
-person to review before `good-vibes done`. The step is on by default. Its fresh one-worker conversation uses
-`implement.closeout.worker`, the final gate's worker when that is empty, and it reads the proposal, the design without
-its TODO, every phase handoff, and the final reviewers' `Intent` and `Good` notes. `implement.prompts.closeout` replaces
-the template. The run saves the role and that setting, so a resume keeps them.
+After the final gate approves, and before the summary is written, a run writes `changes/<slug>/closeout.md`. The step is
+on by default. Its fresh one-worker conversation uses `implement.closeout.worker`, the final gate's worker when that is
+empty, and it reads the proposal, the design without its TODO, every phase handoff, and the final reviewers' `Intent`
+and `Good` notes. `implement.prompts.closeout` replaces the template. The run saves the role and that setting, so a
+resume keeps them.
 
-The draft starts with the marker that says a person has not read it yet:
-
-```markdown
----
-draft: true
----
-
-# Close-out
-```
-
-`good-vibes done` refuses a file that still carries `draft: true`, naming the line to delete; `--force` skips that check
-and prints every check it skipped. A close-out without the marker, such as one the `gv-close` skill wrote, closes as
-before. An existing file without the marker is a person's work, so the step keeps it and starts no turn; a leftover
-draft is replaced.
+An existing `closeout.md` is kept without starting a turn, so a file written by a person or an earlier step is left
+alone.
 
 The turn may write only `closeout.md`. The binary snapshots the worktree first, resets any other edit, and logs a
 warning, so a ticked box or a moved branch is undone. The file folds into the last checkpoint, so it lands with the
 branch like `summary.md`; a run with no checkpoint has nothing to fold into.
 
-A bad draft never fails the run. A turn error, a timeout, a missing file, or a file still invalid after one repair turn
-marks the step `failed` with a saved reason and lets the run finish `done`; an invalid file gets one repair turn in the
-same conversation, with every problem named. The summary and `status` print `close-out: not drafted (<reason>)`, and the
-`gv-close` skill still works. A hosted turn that blocks stops the run, and the resume continues the same turn.
+A bad close-out never fails the run. A turn error, a timeout, a missing file, or a file still invalid after one repair
+turn marks the step `failed` with a saved reason and lets the run finish `done`; an invalid file gets one repair turn in
+the same conversation, with every problem named. The summary and `status` print `close-out: not written (<reason>)`,
+and the `gv-close` skill still works. A hosted turn that blocks stops the run, and the resume continues the same turn.
 
-The step is saved at run start. A stop during the turn leaves it `pending`, so the next pass drafts again from a fresh
-conversation, while `drafted` and `failed` are never retried. A run saved before the field existed does not draft. The
-draft turn's spend joins the run totals and the summary's per-model rows, and no phase or task totals.
+The step is saved at run start. A stop during the turn leaves it `pending`, so the next pass writes again from a fresh
+conversation, while `written` and `failed` are never retried. A run saved before the field existed does not write a
+close-out. The close-out turn's spend joins the run totals and the summary's per-model rows, and no phase or task
+totals.
 
 ## Run summary
 
@@ -1120,10 +1108,11 @@ records the slug, run id, outcome (`done` or `stopped`), and generation time.
 The summary covers:
 
 - **Outcome**: done or stopped, the branch, each final reviewer's verdict and issue count, any open issues, and a
-  `Close-out` line that reads `drafted`, `pending`, or `not drafted (<reason>)`. A run that does not draft omits it.
+  `Close-out` line that reads `written`, `pending`, or `not written (<reason>)` (or `not written` when no reason is
+  saved). A run that does not write a close-out omits it.
 - **Totals**: tasks, phases, checkpoints, duration, cost (`$—` when no harness reported any), fresh input, cache-read,
   cache-write, and output tokens, and a table of tokens and spend per model when the run recorded any. Duration, cost,
-  and tokens come from the run's usage rollup, counting unlanded lanes, in-flight windows, and the draft close-out turn
+  and tokens come from the run's usage rollup, counting unlanded lanes, in-flight windows, and the close-out turn
   alongside checkpoints. Checkpoint counts reflect recorded checkpoints.
 - **Phases**: each phase's task list, totals, checkpoint names, and review-fix and integration counts, plus the `Done`
   section of its handoff copied as written. A missing handoff or section says so. Phase totals use the phase's usage
@@ -1140,8 +1129,8 @@ outcome `stopped` and the open issues.
 `good-vibes done` appends the `Docs checked` section to the ADR, so the doc verdicts outlive the change folder.
 
 `implement` prints the summary when the run ends, after the dashboard closes or the plain stream finishes.
-`status <slug>` prints the gate stage, the close-out state when the run drafts, and the summary path, and the close
-skill reads the summary before writing the close-out.
+`status <slug>` prints the gate stage, the close-out state when the run writes one, and the summary path, and the close
+skill reads the summary before writing or fixing the close-out.
 
 ## Stopping and observing
 

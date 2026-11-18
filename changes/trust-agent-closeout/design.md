@@ -144,7 +144,7 @@ Effort: easy (prose, template, and generated doc updates verified by templates t
   tests pass.
 - [x] Update `GLOSSARY.md` (remove `Close-out draft` and cover run-written close-outs under `Close-out`) and `README.md`
   (drop close-out review from human responsibilities under `Philosophy`), fulfilling `amends: [glossary, readme]`.
-- [ ] Docs: regenerate `docs/reference/config.md` via `good-vibes docs generate` and update prose in
+- [x] Docs: regenerate `docs/reference/config.md` via `good-vibes docs generate` and update prose in
   `docs/reference/config.md`, `docs/reference/commands.md`, `docs/concepts/change-lifecycle.md`,
   `docs/concepts/orchestrated-runs.md`, and `docs/guides/getting-started.md`, then run `good-vibes docs index`,
   `good-vibes docs lint`, `good-vibes docs names`, and `good-vibes docs fences`.
