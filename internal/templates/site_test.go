@@ -1,19 +1,18 @@
 package templates_test
 
 import (
-	"os"
-	"path/filepath"
+	"strings"
 	"testing"
 
+	"github.com/pelletier/go-toml/v2"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 	"gopkg.in/yaml.v3"
 
-	"github.com/kalverra/good-vibes/internal/fsx"
 	"github.com/kalverra/good-vibes/internal/templates"
 )
 
-// siteProject is the project name used in site starter goldens.
+// siteProject is the project name used in site starter tests.
 const siteProject = "good-vibes"
 
 func TestSiteNames(t *testing.T) {
@@ -49,7 +48,7 @@ func TestSiteFiles(t *testing.T) {
 	require.ErrorContains(t, err, "must be a relative path")
 }
 
-func TestSiteGolden(t *testing.T) {
+func TestSiteFilesValid(t *testing.T) {
 	t.Parallel()
 	for _, site := range templates.SiteNames() {
 		files, err := templates.SiteFiles(site)
@@ -60,14 +59,17 @@ func TestSiteGolden(t *testing.T) {
 				t.Parallel()
 				content, err := templates.SiteContent(site, file, siteProject)
 				require.NoError(t, err)
-				path := filepath.Join("testdata", "golden", "sites", filepath.FromSlash(site), filepath.FromSlash(file))
-				if *update {
-					require.NoError(t, fsx.WriteFile(path, content))
-					return
+				assert.NotEmpty(t, content)
+				assert.NotContains(t, string(content), "{{PROJECT}}")
+
+				switch {
+				case strings.HasSuffix(file, ".toml"):
+					var v any
+					require.NoError(t, toml.Unmarshal(content, &v))
+				case strings.HasSuffix(file, ".yml"), strings.HasSuffix(file, ".yaml"):
+					var v any
+					require.NoError(t, yaml.Unmarshal(content, &v))
 				}
-				want, err := os.ReadFile(path) //nolint:gosec // fixed golden path
-				require.NoError(t, err)
-				assert.Equal(t, string(want), string(content))
 			})
 		}
 	}

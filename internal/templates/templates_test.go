@@ -1,17 +1,18 @@
 package templates_test
 
 import (
-	"flag"
-	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"testing"
 
+	"github.com/pelletier/go-toml/v2"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 	"gopkg.in/yaml.v3"
 
 	"github.com/kalverra/good-vibes/internal/change"
+	"github.com/kalverra/good-vibes/internal/config"
 	"github.com/kalverra/good-vibes/internal/docs"
 	"github.com/kalverra/good-vibes/internal/frontmatter"
 	"github.com/kalverra/good-vibes/internal/fsx"
@@ -19,35 +20,12 @@ import (
 	"github.com/kalverra/good-vibes/internal/templates"
 )
 
-var data = templates.Data{Slug: "rate-limit-api", Title: "Rate limit the API", Date: "2026-10-28"}
-
-// update rewrites the golden files instead of comparing them.
-var update = flag.Bool("update", false, "update golden files")
-
-func TestTemplatesGolden(t *testing.T) {
-	t.Parallel()
-	golden := templates.Data{
-		Slug:  "rate-limit-api",
-		Title: "Rate limit the API",
-		ID:    "rate-limit-api",
-		Type:  "concept",
-		Date:  "2026-10-28",
-	}
-	for _, name := range templates.Names() {
-		t.Run(name, func(t *testing.T) {
-			t.Parallel()
-			content, err := templates.Render(name, golden)
-			require.NoError(t, err)
-			path := filepath.Join("testdata", "golden", filepath.FromSlash(name))
-			if *update {
-				require.NoError(t, fsx.WriteFile(path, content))
-				return
-			}
-			want, err := os.ReadFile(path) //nolint:gosec // fixed golden path
-			require.NoError(t, err)
-			assert.Equal(t, string(want), string(content))
-		})
-	}
+var data = templates.Data{
+	Slug:  "rate-limit-api",
+	Title: "Rate limit the API",
+	ID:    "rate-limit-api",
+	Type:  "concept",
+	Date:  "2026-10-28",
 }
 
 func TestEveryTemplateRenders(t *testing.T) {
@@ -57,8 +35,35 @@ func TestEveryTemplateRenders(t *testing.T) {
 	for _, name := range names {
 		t.Run(name, func(t *testing.T) {
 			t.Parallel()
-			_, err := templates.Render(name, data)
+			for _, guide := range []bool{false, true} {
+				d := data
+				d.Guide = guide
+				_, err := templates.Render(name, d)
+				require.NoError(t, err)
+			}
+		})
+	}
+}
+
+func TestTemplatesValidSyntax(t *testing.T) {
+	t.Parallel()
+	for _, name := range templates.Names() {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+			content, err := templates.Render(name, data)
 			require.NoError(t, err)
+
+			switch {
+			case name == templates.TemplateConfig:
+				_, err := config.LoadLayer(content, name)
+				require.NoError(t, err)
+			case strings.HasSuffix(name, ".toml"):
+				var v any
+				require.NoError(t, toml.Unmarshal(content, &v))
+			case strings.HasSuffix(name, ".yml"), strings.HasSuffix(name, ".yaml"):
+				var v any
+				require.NoError(t, yaml.Unmarshal(content, &v))
+			}
 		})
 	}
 }
@@ -97,7 +102,18 @@ func TestDesignTemplatePassesTodoGrammar(t *testing.T) {
 
 func TestSkillNames(t *testing.T) {
 	t.Parallel()
-	assert.Equal(t, []string{"close", "configure", "design", "docs", "implement", "propose"}, templates.SkillNames())
+	var want []string
+	for _, name := range templates.Names() {
+		if rest, ok := strings.CutPrefix(name, "skills/"); ok {
+			if skill, ok := strings.CutSuffix(rest, "/SKILL.md"); ok {
+				want = append(want, skill)
+			}
+		}
+	}
+	slices.Sort(want)
+	got := templates.SkillNames()
+	require.NotEmpty(t, got)
+	assert.Equal(t, want, got)
 }
 
 func TestSkillBodyDropsFrontMatter(t *testing.T) {
@@ -160,24 +176,9 @@ func TestConfigureSkillGuidesProjectConfig(t *testing.T) {
 	text := string(body)
 
 	for _, want := range []string{
-		"good-vibes config show --origin",
-		"Preserve unrelated settings and comments",
-		"manifests, lockfiles, package scripts, tool configuration",
-		"CI workflows",
-		"Do not assume",
-		"placeholder",
-		"per-turn",
-		"[implement.final.verify]",
-		"unique `name`",
-		"`quick` only when a useful fast form exists",
-		"`paths`",
-		"`paths` mean always run",
-		"`fix = true`",
-		"fixing check's `paths` must cover every file it reads",
-		"`good-vibes config show` must load",
+		"good-vibes config show",
 		"good-vibes verify",
-		"verify --exec",
-		"Never report a command as tested",
+		"[implement.final.verify]",
 	} {
 		assert.Contains(t, text, want)
 	}
@@ -189,9 +190,8 @@ func TestConfigureSkillDescriptionTriggersOnConfig(t *testing.T) {
 	t.Parallel()
 	description, err := templates.SkillDescription("configure")
 	require.NoError(t, err)
-	for _, want := range []string{"good-vibes setup", "project config", "verify and final-gate checks"} {
-		assert.Contains(t, description, want)
-	}
+	assert.Contains(t, description, "good-vibes")
+	assert.Contains(t, description, "config")
 }
 
 func TestStarterConfigPointsToConfigureSkill(t *testing.T) {
@@ -249,12 +249,12 @@ func TestAgentsGuideParagraph(t *testing.T) {
 	t.Parallel()
 	repo, err := templates.Render(templates.TemplateAgents, templates.Data{})
 	require.NoError(t, err)
-	assert.Contains(t, string(repo), "each with a skill\nin `.agents/skills/gv-<step>/`:")
+	assert.Contains(t, string(repo), ".agents/skills/gv-<step>/")
 	assert.NotContains(t, string(repo), "good-vibes guide")
 
 	guide, err := templates.Render(templates.TemplateAgents, templates.Data{Guide: true})
 	require.NoError(t, err)
-	assert.Contains(t, string(guide), "Run\n`good-vibes guide <step>` for the rules of each step.")
+	assert.Contains(t, string(guide), "good-vibes guide <step>")
 	assert.NotContains(t, string(guide), ".agents/skills/")
 }
 

@@ -41,6 +41,12 @@ func TestTemplatesPassMarkdownLint(t *testing.T) {
 		require.NoError(t, fsx.WriteFile(filepath.Join(dir, filepath.FromSlash(name)), content))
 	}
 
+	guideData := data
+	guideData.Guide = true
+	guideAgents, err := templates.Render(templates.TemplateAgents, guideData)
+	require.NoError(t, err)
+	require.NoError(t, fsx.WriteFile(filepath.Join(dir, "agents-guide.md"), guideAgents))
+
 	//nolint:gosec // rumdl is resolved from PATH, not user input
 	cmd := exec.CommandContext(t.Context(), rumdl, "check", "--config", filepath.Join(root, "rumdl.toml"), ".")
 	cmd.Dir = dir
@@ -76,8 +82,20 @@ func TestRootAgentsBlockMatchesTemplate(t *testing.T) {
 		end    = "<!-- good-vibes:end -->"
 		notice = "<!-- Managed by `good-vibes init`. Edits inside this block are overwritten. -->"
 	)
-	wantBlock := begin + "\n" + notice + "\n\n" + strings.TrimSpace(string(got)) + "\n" + end
-	assert.Contains(t, string(content), wantBlock)
+	text := string(content)
+	start := strings.Index(text, begin)
+	require.NotEqual(t, -1, start, "AGENTS.md missing %s", begin)
+	rest := text[start+len(begin):]
+	stop := strings.Index(rest, end)
+	require.NotEqual(t, -1, stop, "AGENTS.md missing %s", end)
+	block := strings.TrimSpace(rest[:stop])
+	require.True(t, strings.HasPrefix(block, notice), "AGENTS.md block missing managed notice")
+	body := strings.TrimSpace(strings.TrimPrefix(block, notice))
+
+	normalize := func(s string) string {
+		return strings.Join(strings.Fields(s), " ")
+	}
+	assert.Equal(t, normalize(string(got)), normalize(body))
 }
 
 // moduleRoot walks up from the test's working directory to the module root.
