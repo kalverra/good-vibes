@@ -57,9 +57,15 @@ Doc types are configuration. A project can rename a folder, add a type, and requ
 
 ## High-level docs
 
-Two single files sit outside `docs/`: `ARCHITECTURE.md` shows the system as diagrams, and `GLOSSARY.md` fixes the words
-the code and docs use. Both are configured under `[docs.high_level.<name>]`, and `good-vibes init` writes each one from
-its template when the file is missing. A project can rename one, add another, or turn one off without changing lint.
+Three single files sit outside `docs/`: `README.md` is the repository's Diátaxis front door, `ARCHITECTURE.md` shows the
+system as diagrams, and `GLOSSARY.md` fixes the words the code and docs use. All three are configured under
+`[docs.high_level.<name>]`, and `good-vibes init` writes any with a `template` when the file is missing. A project can
+rename one, add another, or turn one off without changing lint.
+
+`README.md` uses `guard = "file"`, has no template, and omits YAML front matter by default so GitHub does not render a
+metadata table at the top of the repository. It follows two rules: act as a Diátaxis front door and signpost that routes
+readers into `docs/` instead of duplicating them, and use an inverted pyramid that leads with what the project is, why
+it matters, and a bare-bones quickstart.
 
 The architecture doc has four sections: Overview, Code map, Invariants, and Cross-cutting concerns. Each one leads with
 a Mermaid diagram, and prose only adds what the diagram cannot carry. Lint requires a diagram in every section and caps
@@ -71,7 +77,9 @@ ignoring case and that each has a definition.
 
 ## Front matter
 
-Every doc starts with YAML front matter: an id, a title, a type, and a one-sentence summary. The full field list is in
+Every doc under `docs/` starts with YAML front matter: an id, a title, a type, and a one-sentence summary. High-level
+docs may omit front matter; front-matter-free high-level docs skip front-matter checks and are excluded from `llms.txt`
+and `docs list`, while body and shape checks still run. The full field list is in
 [the front matter reference](../reference/doc-front-matter.md).
 
 `covers` names the code a doc describes. Each entry is a plain project-relative path, a file or a directory, and a

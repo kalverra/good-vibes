@@ -71,9 +71,9 @@ belongs in another type.
 
 ## High-level docs
 
-Two docs are single files outside `docs.root`: the architecture doc at `ARCHITECTURE.md` and the glossary at
-`GLOSSARY.md`. A project can rename them, turn one off, or add another with `[docs.high_level.<name>]`. The table name is
-also the doc's type, so the same front matter rules apply:
+Three docs are single files outside `docs.root`: `README.md` (`readme`), the architecture doc at `ARCHITECTURE.md`, and
+the glossary at `GLOSSARY.md`. A project can rename them, turn one off, or add another with `[docs.high_level.<name>]`.
+The table name is also the doc's type, so when a high-level doc carries YAML front matter the same rules apply:
 
 ```yaml
 ---
@@ -83,6 +83,15 @@ type: architecture
 summary: The system's parts, their boundaries, and the rules that hold across them.
 ---
 ```
+
+YAML front matter is optional on high-level docs so files like `README.md` can omit it without GitHub rendering a
+metadata table at the top of the repository. When a high-level doc has no leading `---` block, lint skips
+front-matter-only checks (`id`, `title`, `type`, `summary`, `related`, `covers`, and duplicate `id`), and `llms.txt` and
+`good-vibes docs list` exclude it; shape and body checks (`names-path`, `names-<vocab>`, `hand-table`, `fence-marker`,
+`fences-<lang>`, and `generated`) still run. If a high-level doc starts with `---`, strict front matter rules apply.
+
+`README.md` ships with `guard = "file"` and no `template`, and follows two rules: act as a Diátaxis front door and
+signpost into `docs/`, and use an inverted pyramid (what it is, why it matters, and a bare-bones quickstart first).
 
 A high-level doc skips the folder rule, because its path is the file itself. Lint checks the shape from its config
 table: every `required_sections` heading exists, every `diagram_sections` section holds at least one fenced `mermaid`

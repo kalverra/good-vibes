@@ -145,6 +145,6 @@ defaults, docs scan/lint/index, CLI docs list, agent/skill templates, and living
       templates (`internal/templates/files/skills/*/SKILL.md`, `.agents/skills/gv-*/SKILL.md`, and
       `internal/templates/testdata/golden/`) with the `readme` high-level guard and the Diátaxis front-door and
       inverted-pyramid rules, with template tests in `internal/templates/templates_test.go`.
-- [ ] Docs: update `GLOSSARY.md` (`Living docs`), `docs/concepts/living-docs.md`, `docs/reference/doc-front-matter.md`,
+- [x] Docs: update `GLOSSARY.md` (`Living docs`), `docs/concepts/living-docs.md`, `docs/reference/doc-front-matter.md`,
       `docs/reference/change-files.md`, and `docs/reference/config.md` to document `[docs.high_level.readme]`, its file
       guard, optional high-level front matter, and the README principles.

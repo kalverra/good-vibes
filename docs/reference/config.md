@@ -829,6 +829,14 @@ A high-level doc is one file that shows the whole system or fixes its words. It 
 rule for doc types does not apply. Each table is also the doc type its front matter names:
 
 ```toml
+[docs.high_level.readme]
+path = "README.md"
+template = ""
+required_sections = []
+diagram_sections = []
+max_prose_lines = 0
+guard = "file"
+
 [docs.high_level.architecture]
 path = "ARCHITECTURE.md"
 template = "architecture.md"
@@ -851,13 +859,13 @@ max_prose_lines = 0
 guard = "entries"
 ```
 
-`architecture` and `glossary` ship with those defaults. Add your own table for another high-level doc. An omitted
-`guard` is `file`. Set `path = ""` to turn a doc off without deleting the table; the file may stay on disk untouched.
+`readme`, `architecture`, and `glossary` ship with those defaults. Add your own table for another high-level doc. An
+omitted `guard` is `file`, an empty `template` skips `init`, and `path = ""` turns a doc off without deleting the table.
 
-Lint treats a high-level doc like a built-in type. It requires the front matter fields, each `required_sections` entry,
-a Mermaid fence inside each `diagram_sections` entry, and no more than `max_prose_lines` non-blank lines per section
-outside code fences. A missing file is not a finding. With `guard = "entries"`, lint also checks the format: one `##`
-heading per term, each term unique ignoring case, and each with a definition. `llms.txt` lists the high-level docs
+YAML front matter is optional on high-level docs. When present, lint checks front matter fields as usual; when omitted,
+lint skips front-matter checks and `llms.txt` / `docs list` omit the doc, while `required_sections`, `diagram_sections`,
+`max_prose_lines`, and body checks still run. A missing file is not a finding. With `guard = "entries"`, lint also checks
+that each `##` term is unique ignoring case and has a definition. `llms.txt` lists high-level docs with front matter
 first, under `## High-level`.
 
 Two names must not share a path. Paths must be relative and stay inside the project, and `guard` must be one of the

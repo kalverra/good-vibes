@@ -54,8 +54,8 @@ history. A doc type gets its own map by setting `own_map = true`, which places i
 
 ## Living docs
 
-`docs/`. They describe the system as it is now, not its history. `ARCHITECTURE.md` and `GLOSSARY.md` sit outside the
-tree but are living docs too.
+`docs/`. They describe the system as it is now, not its history. `README.md`, `ARCHITECTURE.md`, and `GLOSSARY.md` sit
+outside the tree but are living docs too.
 
 ## Doc budget
 
