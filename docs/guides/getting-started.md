@@ -119,3 +119,17 @@ stale. See [agent access](agent-access.md) for the harness folders, the repo-ski
 
 `good-vibes status` should list no active changes, `good-vibes check` should pass, and
 `docs/decisions/rate-limit-api.md` should explain why the change happened.
+
+## Update an existing repo
+
+After upgrading the binary, run `good-vibes update` to bring a repo's managed files up to date:
+
+```sh
+good-vibes update
+```
+
+It replaces the managed block in `AGENTS.md` and every `.agents/skills/gv-*/SKILL.md` with the embedded text, creates
+missing skills, and migrates an older bare skill folder before replacing it. Each file reports `created`, `updated`, or
+`unchanged`. Hand edits to the block or a repo skill are lost, so move anything you want to keep outside them. Project
+files stay as they are: `good-vibes.toml`, `rumdl.toml`, the high-level docs, site files, and the `changes/` and
+`docs/` folders. Add `--harness claude` to relink `.claude/skills/` to the refreshed folders.

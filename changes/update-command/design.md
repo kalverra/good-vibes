@@ -87,5 +87,9 @@ Effort: easy (one CLI composition and a focused writer seam, with existing migra
 - [x] Add and register `good-vibes update [--harness claude]`, refresh only managed agent instructions and repo skills,
       preserve project-owned files, and cover replacement, legacy migration, linking, no-harness, idempotence, and
       errors through the CLI harness.
-- [ ] Docs: document the update path and its overwrite/preservation contract in `docs/reference/commands.md` and
+- [x] Docs: document the update path and its overwrite/preservation contract in `docs/reference/commands.md` and
   `docs/guides/getting-started.md`, refresh generated command tables and indexes, and run the full checks.
+
+## Reviews
+
+- [x] Final review: claude@claude-sonnet-5-5

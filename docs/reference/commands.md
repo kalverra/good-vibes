@@ -30,6 +30,7 @@ full text. `good-vibes --version` prints the build version, which the release st
 | `good-vibes models [--refresh]` | List installed harnesses and the models they can run |
 | `good-vibes skills install [--dir <name>] [--force] [--harness <name>]` | Write managed skill stubs into your harness folders |
 | `good-vibes skills remove [--dir <name>] [--harness <name>]` | Remove the managed skill stubs you installed |
+| `good-vibes update [--harness <name>]` | Refresh the managed agent instructions and repo skills |
 <!-- good-vibes:end commands-setup -->
 
 `init` writes `good-vibes.toml`, `AGENTS.md`, the `.agents/skills/gv-*/` skills, the `changes/` and `docs/` folders,
@@ -55,6 +56,15 @@ place instead of gaining a duplicate copy.
 `ARCHITECTURE.md` and `GLOSSARY.md`. An existing copy is skipped unless `--force` is set, like any other init file. Set
 `docs.high_level.<name>.path = ""` to turn one off; a missing file is not a lint finding. See
 [configuration](config.md#high-level-docs).
+
+`update` refreshes only the files good-vibes owns in a repo: the managed block in `AGENTS.md` and every
+`.agents/skills/gv-*/SKILL.md`. It creates a missing skill, reports `updated` when it replaces stale bytes, and reports
+`unchanged` when a file already matches the embedded text. A hand edit to a repo skill is replaced, so the repo carries
+the skill text from the installed release; text outside the `AGENTS.md` block is kept. An older bare skill folder is
+migrated to its `gv-` name first, then replaced by the refresh. Every other file stays byte for byte: `good-vibes.toml`,
+`rumdl.toml`, the high-level docs, site files, and the `changes/` and `docs/` folders. With `--harness claude`, update
+relinks `.claude/skills/gv-*` to the refreshed folders; without the flag, harness folders stay as they are. Run it after
+upgrading the binary.
 
 `skills install` writes a `gv-<skill>/SKILL.md` stub for every embedded skill into a harness's user-level skills folder,
 so agents can find the flow in repos that never ran `init`. The set covers the five lifecycle steps plus
