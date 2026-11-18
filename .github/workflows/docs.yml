@@ -1,4 +1,4 @@
-# GitHub Pages build written by `good-vibes init --site starlight`.
+# GitHub Pages build written by `good-vibes init --site hugo`.
 # Enable it once: repository Settings -> Pages -> Source: GitHub Actions.
 name: docs
 
@@ -7,12 +7,9 @@ on:
     branches: [main]
     paths:
       - "docs/**"
-      - "src/**"
-      - "astro.config.mjs"
-      - "package.json"
-      - "package-lock.json"
-      - "pnpm-lock.yaml"
-      - "yarn.lock"
+      - "layouts/**"
+      - "static/**"
+      - "hugo.toml"
       - ".github/workflows/docs.yml"
   workflow_dispatch:
 
@@ -30,7 +27,13 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v7
-      - uses: withastro/action@v6
+      - uses: peaceiris/actions-hugo@v3
+        with:
+          hugo-version: "latest"
+      - run: hugo --minify
+      - uses: actions/upload-pages-artifact@v5
+        with:
+          path: ./public
 
   deploy:
     needs: build

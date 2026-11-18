@@ -9,17 +9,19 @@ and code, and humans decide what to build.
 
 ## Philosophy
 
-Every participant does the work it is best at:
+Every participant does the work it is best at.
 
 - **Humans decide *what* and *why*.** A person writes or accepts a proposal before an agent plans or writes code, and
   reviews the close-out before a change closes.
 - **Agents reason through *how*.** Agents draft designs, implement vertical slices of code and tests, review diffs, and
   update the docs their changes invalidate.
-- **Code enforces the contract.** The binary parses the design's `## TODO`, manages git worktrees, runs linters and
-  tests, blocks agents from ticking their own checkboxes or committing, and verifies that documentation matches the
-  codebase.
+- **Code enforces the contract.** The binary parses the design's `## TODO`, orchestrates agent implementation, manages
+  git worktrees, runs linters and tests, blocks agents from ticking their own checkboxes or committing, and verifies
+  that documentation matches the codebase.
 
-### How proposals and designs work
+## How It Works
+
+### Proposals and Designs
 
 Active work lives in `changes/<slug>/`. It separates intent from mechanics:
 
@@ -34,23 +36,13 @@ Active work lives in `changes/<slug>/`. It separates intent from mechanics:
    proposal, the close-out lessons (`closeout.md`), and the doc verdicts into one permanent Architecture Decision Record
    (`docs/decisions/<slug>.md`), then **deletes `changes/<slug>/`**.
 
-### How living docs work
+### Docs
 
 `docs/` describes the system **as it is today**, not a changelog of how it got there:
 
 - **Strict [Diátaxis](https://diataxis.fr) separation, enforced by the binary.** Documentation is split by reader need
   so explanations, task steps, operations, and reference tables never blur together — and `good-vibes docs lint`
-  enforces each type's shape with per-type line caps, code-span budgets, allowed fence languages, required sections, and
-  diagram rules:
-  - `concepts/` (*explanation*) — how a part of the system works and why; must open with an Overview Mermaid diagram and
-    allows only `mermaid` fences by default so concepts stay focused on mental models rather than code snippets.
-  - `guides/` (*how-to*) — task-oriented steps to accomplish a goal.
-  - `runbooks/` (*operations*) — operating procedures with required `Purpose`, `Preconditions`, `Steps`, `Rollback`, and
-    `Verify` sections.
-  - `reference/` (*information*) — exact flags, config keys, and schemas, with mechanical tables generated from source
-    via `<!-- good-vibes:generated -->` regions.
-  - `decisions/` (*history*) — immutable ADRs written by `good-vibes done`, isolated in their own
-    `docs/decisions/llms.txt` map so past decisions never clutter current docs.
+  enforces each type's shape.
 - **High-level maps first.** `ARCHITECTURE.md` maps the system in four diagram-led sections (Overview, Code map,
   Invariants, Cross-cutting concerns). `GLOSSARY.md` defines domain terms and `_Avoid:_` words so code and docs share
   one vocabulary. Both are guarded: edits fail `good-vibes check` unless an accepted proposal declares them in `amends`.
@@ -58,16 +50,27 @@ Active work lives in `changes/<slug>/`. It separates intent from mechanics:
   `summary`, and optional `covers` paths). `good-vibes docs index` builds `docs/llms.txt`, which agents read first so
   they can rewrite any doc their change invalidates.
 
+### Implementation
+
+Once a design is written, you can use `good-vibes implement` for an orchestrated implementation flow. This is setup to
+use best principles of context management and hands-off agent development. So humans can spend their days proposing and
+designing, and agents spend the night implementing.
+
+1. **Choose the worker and reviewer agents**: Pick an agent to do the work, pick another to review the work.
+2. **Choose the gates**: If a worker wants to declare a task done, it needs to pass through automated checks that you
+   define, like linting and tests.
+
 ## Why good-vibes?
 
-Tools like [OpenSpec](https://openspec.dev) pioneered spec-driven checklists for AI coding. `good-vibes` solves five
-pain points that show up once a team runs spec-driven workflows every day:
+`good-vibes` was mainly inspired after working with Spec-Driven-Development (SDD) tools like
+[OpenSpec](https://openspec.dev). I found them helpful for planning and design, but very heavy handed. Specs end up
+being so close to code they practically duplicate it, and docs are nowhere to be found.
 
 | Area | OpenSpec & prompt-only spec flows | good-vibes |
 |---|---|---|
-| **Change artifacts** | Writes `ADDED / MODIFIED / REMOVED` delta specs per change and archives old change folders forever. | `changes/<slug>/` is temporary scaffolding. `good-vibes done` folds the proposal and close-out into one ADR in `docs/decisions/` and deletes the change folder. |
+| **Change artifacts** | Writes `ADDED / MODIFIED / REMOVED` delta specs per change and archives old change folders forever. | `changes/<slug>/` is temporary scaffolding. `good-vibes done` folds the proposal and close-out into one ADR in `docs/decisions/` that has a compact history what we did and why. |
 | **Documentation** | Maintains a parallel spec tree that mirrors what the code does and drifts silently. | Keeps concise Diátaxis living docs plus diagram-first `ARCHITECTURE.md` and `GLOSSARY.md` that explain what code *cannot*. |
-| **Doc verification** | Relies on the agent remembering to update specs. | Enforces doc truth in code: `covers:` maps docs to code directories so untouched docs are reviewed for staleness; `docs names` checks backticked file paths, commands, flags, and config keys; `docs fences` tests code blocks; `docs generate` prevents table drift; line and code-span budgets stop docs from turning into code retellings. |
+| **Doc verification** | Relies on the agent remembering to update specs. | Enforces doc truth in code with linters and standards |
 | **Execution loop** | Hands a `tasks.md` checklist to one chat session and trusts the agent to follow instructions. | Supports single interactive sessions *or* binary-orchestrated multi-agent runs in isolated git worktrees where only the binary ticks checkboxes, runs verify gates, dispatches reviewer agents, and writes checkpoints. |
 | **Repo footprint** | Requires initializing and committing framework files into the repository. | `init` is optional. Run `good-vibes skills install` once to use the full flow in any repo via `good-vibes guide`, or run `good-vibes init` to share config and checks with your team. |
 
@@ -139,35 +142,9 @@ good-vibes design rate-limit-api                   # scaffold (and on second run
 good-vibes implement rate-limit-api                # interactive session, or add --style orchestrated
 good-vibes check                                   # validate changes, high-level guards, and docs
 good-vibes done rate-limit-api                     # fold into docs/decisions/rate-limit-api.md & delete change
+
+good-vibes --help # Help menu
 ```
-
-## Commands
-
-```text
-good-vibes init        Set up good-vibes in a repository
-good-vibes update      Refresh the managed agent instructions and repo skills
-good-vibes skills      Install or remove user-level skill stubs
-good-vibes guide       Print the flow, or the rules for one skill
-good-vibes propose     Scaffold a proposal
-good-vibes accept      Record proposal acceptance and the review
-good-vibes design      Scaffold or validate a design
-good-vibes implement   Start a session or an orchestrated run
-good-vibes verify      Run configured checks in the run's environment
-good-vibes commit      Turn run checkpoints into commits
-good-vibes sign        Sign a run's commits again
-good-vibes status      Show active changes or one change
-good-vibes watch       Watch a run in a live dashboard
-good-vibes ticket      Fetch ticket context or edit a change's ticket links
-good-vibes check       Check proposals, designs, and living docs
-good-vibes done        Close changes and write their ADRs
-good-vibes docs        Work with living docs
-good-vibes config      Inspect merged configuration
-good-vibes models      List installed harnesses and their models
-good-vibes hooks       Print git hook snippets
-good-vibes herdr       Set up the Herdr desktop app
-```
-
-Run `good-vibes <command> --help` for flags and examples.
 
 ## Docs
 
@@ -180,7 +157,3 @@ Run `good-vibes <command> --help` for flags and examples.
 - **Reference:** [Commands](docs/reference/commands.md) · [Configuration](docs/reference/config.md) ·
   [Change files](docs/reference/change-files.md) · [Doc front matter](docs/reference/doc-front-matter.md)
 - **High-level maps:** [Architecture](ARCHITECTURE.md) · [Glossary](GLOSSARY.md)
-
-## License
-
-MIT. See [LICENSE](LICENSE).

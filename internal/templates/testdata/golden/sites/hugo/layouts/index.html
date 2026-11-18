@@ -1,0 +1,15 @@
+{{ define "main" }}
+<h1>{{ .Site.Title }}</h1>
+<p class="lead">Living documentation organized with Diátaxis.</p>
+<div class="cards">
+  {{ $order := slice "guides" "concepts" "reference" "runbooks" "decisions" }}
+  {{ range $order }}
+    {{ with site.GetPage (printf "/%s" .) }}
+    <a class="card" href="{{ .RelPermalink }}">
+      <h2>{{ .Title | title }}</h2>
+      <p>{{ len .Pages }} {{ if eq (len .Pages) 1 }}page{{ else }}pages{{ end }}</p>
+    </a>
+    {{ end }}
+  {{ end }}
+</div>
+{{ end }}

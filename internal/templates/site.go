@@ -21,8 +21,8 @@ type Site struct {
 // siteCatalog is the supported starter list. Add a starter here and its files
 // under sites/<name>; the command and tests pick it up.
 var siteCatalog = []Site{
+	{Name: "hugo", Ignore: []string{"public/", "resources/", ".hugo_build.lock"}},
 	{Name: "mkdocs", Ignore: []string{"site/"}},
-	{Name: "starlight", Ignore: []string{"node_modules/", "dist/", ".astro/"}},
 }
 
 // siteProjectMarker is replaced with the JSON-quoted project name. The quotes

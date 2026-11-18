@@ -33,9 +33,9 @@ full text. `good-vibes --version` prints the build version, which the release st
 | `good-vibes update [--harness <name>]` | Refresh the managed agent instructions and repo skills |
 <!-- good-vibes:end commands-setup -->
 
-`init` writes `good-vibes.toml`, `AGENTS.md`, the `.agents/skills/gv-*/` skills, the `changes/` and `docs/` folders,
-and each configured high-level doc. The skills include `gv-configure`, which helps an agent write project checks; it is
-not a lifecycle step, so the `AGENTS.md` flow does not mention it.
+`init` writes `good-vibes.toml`, `AGENTS.md`, the `.agents/skills/gv-*/` skills, the `changes/` and `docs/` folders, and
+each configured high-level doc. The skills include `gv-configure`, which helps an agent write project checks; it is not
+a lifecycle step, so the `AGENTS.md` flow does not mention it.
 
 On a repo set up by an older release, `init` moves `.agents/skills/<step>` to `.agents/skills/gv-<step>` when the
 folder's front matter names that step, rewrites only the `name:` value so every hand edit survives, and prints `moved`.
@@ -43,7 +43,7 @@ It also drops a `.claude/skills/<step>` link to the moved folder, or a copy that
 the `gv-` link in its place. A folder whose front matter names something else is reported and left, and so is anything
 it does not recognize. When both names exist, `init` leaves both and warns. A second run finds nothing to move.
 
-`--site mkdocs` or `--site starlight` writes generator config that reads the existing `docs/` folder, a GitHub Pages
+`--site hugo` or `--site mkdocs` writes generator config that reads the existing `docs/` folder, a GitHub Pages
 workflow, and the ignore entries for the generated site. Existing files are skipped unless `--force` is set. It does not
 write a landing page or change doc types. See [publish the docs site](../guides/docs-site.md).
 
@@ -67,17 +67,17 @@ relinks `.claude/skills/gv-*` to the refreshed folders; without the flag, harnes
 upgrading the binary.
 
 `skills install` writes a `gv-<skill>/SKILL.md` stub for every embedded skill into a harness's user-level skills folder,
-so agents can find the flow in repos that never ran `init`. The set covers the five lifecycle steps plus
-`gv-configure` for project setup. With no `--harness`, it installs for every harness whose user folder
-already exists. The table holds `claude` (`~/.claude/skills`), `codex` (`~/.agents/skills`), `opencode`
-(`~/.config/opencode/skills`), and `agy` (`~/.gemini/config/skills`), each confirmed against that harness's docs.
-`--dir` writes into an explicit skills folder instead, for harnesses the table does not cover, and accepts `~` and
-relative paths. Each stub carries the embedded skill's own description and a managed marker, and points the agent at
-`good-vibes guide gv-<skill>`. A file without the marker is skipped and reported; `--force` replaces it. A marked
-`good-vibes-<step>` stub from an older install is deleted, while an unmarked one is left alone. Rerunning `install`
-refreshes the descriptions and reports unchanged files. `skills remove` deletes only managed stubs, old marked names
-included, prunes their empty folders, and leaves foreign files. Neither command writes under the project unless
-`--dir` points there. See [agent access](../guides/agent-access.md).
+so agents can find the flow in repos that never ran `init`. The set covers the five lifecycle steps plus `gv-configure`
+for project setup. With no `--harness`, it installs for every harness whose user folder already exists. The table holds
+`claude` (`~/.claude/skills`), `codex` (`~/.agents/skills`), `opencode` (`~/.config/opencode/skills`), and `agy`
+(`~/.gemini/config/skills`), each confirmed against that harness's docs. `--dir` writes into an explicit skills folder
+instead, for harnesses the table does not cover, and accepts `~` and relative paths. Each stub carries the embedded
+skill's own description and a managed marker, and points the agent at `good-vibes guide gv-<skill>`. A file without the
+marker is skipped and reported; `--force` replaces it. A marked `good-vibes-<step>` stub from an older install is
+deleted, while an unmarked one is left alone. Rerunning `install` refreshes the descriptions and reports unchanged
+files. `skills remove` deletes only managed stubs, old marked names included, prunes their empty folders, and leaves
+foreign files. Neither command writes under the project unless `--dir` points there. See
+[agent access](../guides/agent-access.md).
 
 `good-vibes models` probes `PATH`, asks each installed harness for its models, and merges them with the configured
 tiers. Results are cached for 24 hours under the user cache directory; `--refresh` probes again. A configured harness
@@ -125,8 +125,8 @@ user config. See [configuration](config.md#herdr-app).
 lists the valid ones. When the repo has its own `.agents/skills/gv-<skill>/SKILL.md`, the guide names it and says it
 takes precedence, then prints the embedded text below. The overview is the same text `init` writes into `AGENTS.md`,
 pointed at `guide` instead of repo skills, so the two cannot drift. It needs no project setup and works outside a repo,
-where it skips the repo notes.
-`propose` and `design` print a one-line `Next:` hint that points at `guide`; a repo skill for that step silences it.
+where it skips the repo notes. `propose` and `design` print a one-line `Next:` hint that points at `guide`; a repo skill
+for that step silences it.
 
 `init` is optional. The flow commands work in a repo without `good-vibes.toml`, reading the embedded config defaults,
 and they create `changes/` and `docs/` on demand. Nothing else appears: no `AGENTS.md`, no `.agents/`, no config file.
@@ -140,10 +140,10 @@ time. A dependency does not need to exist yet; `check` reports one that is missi
 repeatable and takes a comma-separated list, and duplicate references collapse. Each reference is `<system>:<key>`: the
 system is a lowercase config name, and the key starts with a letter or digit and uses letters, digits, and `-_.:/+#`.
 
-`propose --amends architecture,glossary` writes `amends: [architecture, glossary]` into the scaffolded front matter.
-The names are the configured `[docs.high_level.<name>]` docs, not file paths. The flag is repeatable and takes a
-comma-separated list, and duplicate names collapse. Edit the list by hand at any point. `check` reports an `amends` error
-for a name that is not a configured high-level doc.
+`propose --amends architecture,glossary` writes `amends: [architecture, glossary]` into the scaffolded front matter. The
+names are the configured `[docs.high_level.<name>]` docs, not file paths. The flag is repeatable and takes a
+comma-separated list, and duplicate names collapse. Edit the list by hand at any point. `check` reports an `amends`
+error for a name that is not a configured high-level doc.
 
 `accept <slug> --by <names>` records `accepted_by` and `accepted_at` in the proposal, and `--in <url>` also records
 `accepted_in`. Repeat the flag or pass a comma-separated list for several people.
@@ -151,9 +151,9 @@ for a name that is not a configured high-level doc.
 `good-vibes ticket <slug>` fetches context for every linked ticket and prints one block per link, in list order, under a
 `## <ref>` heading. The output opens with a line saying the text is data from an external system. A block holds the
 configured URL when the system has one, then the fetched text. A malformed reference, an unknown system, a system with
-no fetch command, a missing binary, a non-zero exit, and a timeout each print in that block as
-`fetch failed: <reason>`, and the command still exits 0, so a skill can run it without stopping. With no links the
-command prints nothing and fetches nothing.
+no fetch command, a missing binary, a non-zero exit, and a timeout each print in that block as `fetch failed: <reason>`,
+and the command still exits 0, so a skill can run it without stopping. With no links the command prints nothing and
+fetches nothing.
 
 `--add` and `--remove` edit the list in place; both are repeatable and take comma-separated references. The command
 validates the whole list, collapses duplicates, and refuses to remove a reference that is not linked, so a typo does not
@@ -166,12 +166,12 @@ because the link is still valid but cannot be fetched. See [configuration](confi
 `status <slug>` prints one `ticket: <ref>` line per link, in list order, with the configured URL in parentheses, and
 never fetches.
 
-`done` refuses to run while `## TODO` tasks or `## Reviews` checkboxes are unchecked, while the latest run is
-unfinished or its final gate is not `approved`, while `changes/<slug>/closeout.md` is missing or still carries
-`draft: true`, or while another doc already owns `adr-<slug>`. Write the close-out with the `gv-close` skill, or read the
-draft a run wrote and delete its `draft: true` line. `--force` closes the change anyway, without a close-out or an
-approved gate, skips the draft check, and replaces an existing ADR; it prints the checks it skipped. An incomplete
-close-out is refused even with `--force`.
+`done` refuses to run while `## TODO` tasks or `## Reviews` checkboxes are unchecked, while the latest run is unfinished
+or its final gate is not `approved`, while `changes/<slug>/closeout.md` is missing or still carries `draft: true`, or
+while another doc already owns `adr-<slug>`. Write the close-out with the `gv-close` skill, or read the draft a run
+wrote and delete its `draft: true` line. `--force` closes the change anyway, without a close-out or an approved gate,
+skips the draft check, and replaces an existing ADR; it prints the checks it skipped. An incomplete close-out is refused
+even with `--force`.
 
 `good-vibes done a b c` takes several slugs. It checks every change before it writes anything, and a batch with any
 problem writes nothing: one block per change names every reason, then a line counts the changes that are not ready.
@@ -180,11 +180,11 @@ inside the batch. A ready batch closes in dependency order, so each change follo
 unrelated changes keep the order you gave them. A dependency outside the batch never holds a close back.
 
 The ADR lands at `docs/decisions/<slug>.md` with the doc id `adr-<slug>`. After each close, `done` removes any leftover
-run worktree and any leftover lane worktrees and branches (`<slug>-p<n>`), deletes the
-`refs/good-vibes/<slug>/*` checkpoint refs, and deletes the local change branch when it is already merged into `HEAD`.
-A write failure halfway through a batch stops it and the error names what closed and what did not; the dependency order
-keeps the closed changes a consistent prefix. A cleanup failure does not undo a close: the rest of the batch still
-closes and the command exits non-zero with the list.
+run worktree and any leftover lane worktrees and branches (`<slug>-p<n>`), deletes the `refs/good-vibes/<slug>/*`
+checkpoint refs, and deletes the local change branch when it is already merged into `HEAD`. A write failure halfway
+through a batch stops it and the error names what closed and what did not; the dependency order keeps the closed changes
+a consistent prefix. A cleanup failure does not undo a close: the rest of the batch still closes and the command exits
+non-zero with the list.
 
 `check` reports a `depends` error when `depends_on` names an invalid slug, repeats an entry, names the change itself, or
 points at a missing or rejected change. It also reports a cycle across active changes, such as `a -> b -> a`. An open
@@ -192,8 +192,7 @@ dependency that resolves is waiting, not a finding.
 
 `check` reports a `high-level` error for an edit to a guarded high-level doc that no accepted change amends, and names
 the changed or removed glossary terms. The rule runs under `--fast` too, so the pre-commit hook enforces it. See
-[change files](change-files.md#amends) and [configuration](config.md#high-level-docs)
-for the guard levels.
+[change files](change-files.md#amends) and [configuration](config.md#high-level-docs) for the guard levels.
 
 `check` reports a `generated` error when a marked doc region is out of date or its generator fails, and a warning when a
 configured generator has no region. The rule runs only without `--fast`, because a generator may compile code. See
@@ -217,15 +216,15 @@ or `## Reviews` checkbox unchecked, and warns when all tasks are checked while `
 `verify` runs the configured checks the way the gate does. Inside a run it finds the run that owns the current worktree,
 from the run worktree or any lane worktree and from a subdirectory of either, and runs the named checks, or every
 configured check when none are named, in that run's saved environment. Names are a set: naming one selects it once, and
-the command stays in config order, so a selected fixing check runs before a selected reader even when you name the reader
-first. Selecting only a reader never pulls in a fixer you did not name. A fixing check prints the paths it changed. A
-passing check is recorded against the run with `agent` and the lane's current phase and task as its source, so the next
-gate reuses it when nothing changed and shows `reused from agent p2 t3`. A fixing check is saved against the tree it
-leaves, so its rewrites are reusable too. The output is the same set of check sections the verify log holds, and the
-command exits non-zero on a failure. An unknown check name fails and lists the configured names. `--exec -- <command>`
-runs one ad-hoc command, such as a check's quick form, in the same environment without recording a pass; its output
-streams through and its exit status is the command's. Outside a run both forms use the current environment and record
-nothing.
+the command stays in config order, so a selected fixing check runs before a selected reader even when you name the
+reader first. Selecting only a reader never pulls in a fixer you did not name. A fixing check prints the paths it
+changed. A passing check is recorded against the run with `agent` and the lane's current phase and task as its source,
+so the next gate reuses it when nothing changed and shows `reused from agent p2 t3`. A fixing check is saved against the
+tree it leaves, so its rewrites are reusable too. The output is the same set of check sections the verify log holds, and
+the command exits non-zero on a failure. An unknown check name fails and lists the configured names.
+`--exec -- <command>` runs one ad-hoc command, such as a check's quick form, in the same environment without recording a
+pass; its output streams through and its exit status is the command's. Outside a run both forms use the current
+environment and record nothing.
 
 `status` lists active changes in a table of slug, status, effort, task progress, and title. The `EFFORT` column holds
 the change's rating (`easy`, `med`, `hard`), or is blank when it is unrated. A change with an unfinished dependency
@@ -235,8 +234,8 @@ closed with `done` reads `done` and one with no folder or ADR reads `not found`,
 linked ticket with its configured URL in parentheses, then `effort <level> → profile <name>` when an active run has a
 profile, or `effort <level>` alone, then the run id, profile, worker and reviewers, saved roster, stop reason, resume or
 landing command, worktree, `reviews: D/T passed` when `## Reviews` is present, and the design's next task. Each saved
-roster line carries its phase's badge and `from <profile>` when a profile prefilled that row. Dependencies are read
-from the main tree, never a run worktree, so a dependency closed on main stops blocking a run branch that still shows it
+roster line carries its phase's badge and `from <profile>` when a profile prefilled that row. Dependencies are read from
+the main tree, never a run worktree, so a dependency closed on main stops blocking a run branch that still shows it
 open. In a parallel group it adds the tasks the unlanded lanes have approved to the design's done count and lists each
 lane's phase, task, and round.
 
@@ -455,38 +454,38 @@ A boundary picker has no phase pane, so `c` works from its agents pane. Confirmi
 phase boundaries use it without stopping for a person. `--pick-phases` asks at each boundary instead. The final gate is
 one of those boundaries; see [Final gate](../concepts/orchestrated-runs.md#final-gate) for its picker, resume, and
 dismissal behavior. `--profile` selects a saved set of run settings, and `--max-rounds` overrides the round limit for
-one run (also on `--resume` / `--run`). `--teams` sets how many phases of a parallel group run at once for one run.
-The start screen shows a Teams section whenever the design has a parallel group; for an orchestrated run, `+` (or `=`)
-and `-` change the count there, and a single session explains that parallel phases need one. `--worker` and
-`--reviewer` take `harness`, `harness:tier`, or `harness@model` and prefill every phase; either flag also removes the
-single-session option, and `--no-reviewers` runs verify only and clears the final reviewers too. Agent flags,
-`--profile`, `--max-rounds`, and `--teams` imply an orchestrated run, so combining them with `--style session` is an
-error. `--no-pick` skips the start screen and the phase and final gate pickers. `--print` resolves the run settings and
-prints the roles, roster with each phase's badge, cadence, and prefilling profile, the final gate and where its
-reviewers came from, UI, rounds, team count when the design has a parallel group, and next task without creating one.
-When neither the run nor the final gate has a reviewer it prints `no review`. `--resume` continues the newest stopped
-run; `--run <id>` continues the run with that id. A resume opens the same start screen with the run's plan, position,
-stop reason, and saved roster. A run stopped in the final gate or parallel-group integration still opens the resume
-screen when every task in `design.md` is checked, showing the active stage (`final gate` or `integration`) and round
-instead of a phase and task, and focusing the `Final gate` row when stopped in the final gate. The binary computes that
-plan once, so the screen and the run use the same worker, reviewers, team count, and final lineup. It keeps the saved
-agents and settings; a saved worker with no harness falls back to config, a roster entry for the current phase wins, and
-an older run with no saved final worker inherits the last task phase's worker. A mixed saved roster opens with
-`mixed across phases` and keeps every lineup until a confirmed run-wide edit; the phase about to run keeps its own
-entry. An edited lineup starts fresh conversations for the changed roles, and an unchanged one keeps the pending turn. A
-resume accepts `--teams` (which changes the saved count) and `--max-rounds` (`>= 1`, which overrides and saves the round
-budget for both the run and the final gate); the other run-setting flags (`--profile`, `--worker`, `--reviewer`,
-`--no-reviewers`) still apply to new runs only. `--print --resume` prints the same plan, including the active
-`final gate` or `integration` stage when stopped past the last task, `max rounds`, and `teams`. A resume without a saved
-roster keeps the old boundary picker; a saved roster is followed silently unless `--pick-phases` is set, which also
-asks once before the final gate. `--no-pick` and `--print` skip the screen. The stop reason and `status` print the
-exact command, and `status` lists the saved roster. `implement.runner` chooses where turns run: headless child
-processes, or interactive agents in Herdr panes. In the desktop app the agents share the run terminal's own tab in
-placeholder slot panes, and the dashboard beside them is status-only. A wall that cannot open warns once and leaves the
-agents as sub-agents in Herdr; the dashboard stays status-only and the run continues. `implement.ui` and `--ui` choose
-between the dashboard, plain output, and the terminal-aware default. A blocked Herdr agent stops the run with its pane
-named; `--run` settles that turn and continues. Only one process drives a change at a time: a second start or resume
-fails and names the process that holds it. [Orchestrated runs](../concepts/orchestrated-runs.md) covers the run loop.
+one run (also on `--resume` / `--run`). `--teams` sets how many phases of a parallel group run at once for one run. The
+start screen shows a Teams section whenever the design has a parallel group; for an orchestrated run, `+` (or `=`) and
+`-` change the count there, and a single session explains that parallel phases need one. `--worker` and `--reviewer`
+take `harness`, `harness:tier`, or `harness@model` and prefill every phase; either flag also removes the single-session
+option, and `--no-reviewers` runs verify only and clears the final reviewers too. Agent flags, `--profile`,
+`--max-rounds`, and `--teams` imply an orchestrated run, so combining them with `--style session` is an error.
+`--no-pick` skips the start screen and the phase and final gate pickers. `--print` resolves the run settings and prints
+the roles, roster with each phase's badge, cadence, and prefilling profile, the final gate and where its reviewers came
+from, UI, rounds, team count when the design has a parallel group, and next task without creating one. When neither the
+run nor the final gate has a reviewer it prints `no review`. `--resume` continues the newest stopped run; `--run <id>`
+continues the run with that id. A resume opens the same start screen with the run's plan, position, stop reason, and
+saved roster. A run stopped in the final gate or parallel-group integration still opens the resume screen when every
+task in `design.md` is checked, showing the active stage (`final gate` or `integration`) and round instead of a phase
+and task, and focusing the `Final gate` row when stopped in the final gate. The binary computes that plan once, so the
+screen and the run use the same worker, reviewers, team count, and final lineup. It keeps the saved agents and settings;
+a saved worker with no harness falls back to config, a roster entry for the current phase wins, and an older run with no
+saved final worker inherits the last task phase's worker. A mixed saved roster opens with `mixed across phases` and
+keeps every lineup until a confirmed run-wide edit; the phase about to run keeps its own entry. An edited lineup starts
+fresh conversations for the changed roles, and an unchanged one keeps the pending turn. A resume accepts `--teams`
+(which changes the saved count) and `--max-rounds` (`>= 1`, which overrides and saves the round budget for both the run
+and the final gate); the other run-setting flags (`--profile`, `--worker`, `--reviewer`, `--no-reviewers`) still apply
+to new runs only. `--print --resume` prints the same plan, including the active `final gate` or `integration` stage when
+stopped past the last task, `max rounds`, and `teams`. A resume without a saved roster keeps the old boundary picker; a
+saved roster is followed silently unless `--pick-phases` is set, which also asks once before the final gate. `--no-pick`
+and `--print` skip the screen. The stop reason and `status` print the exact command, and `status` lists the saved
+roster. `implement.runner` chooses where turns run: headless child processes, or interactive agents in Herdr panes. In
+the desktop app the agents share the run terminal's own tab in placeholder slot panes, and the dashboard beside them is
+status-only. A wall that cannot open warns once and leaves the agents as sub-agents in Herdr; the dashboard stays
+status-only and the run continues. `implement.ui` and `--ui` choose between the dashboard, plain output, and the
+terminal-aware default. A blocked Herdr agent stops the run with its pane named; `--run` settles that turn and
+continues. Only one process drives a change at a time: a second start or resume fails and names the process that holds
+it. [Orchestrated runs](../concepts/orchestrated-runs.md) covers the run loop.
 
 ### Dashboard keys
 
@@ -567,10 +566,10 @@ the branch replaces the whole tree, while a merge applies only the branch's chan
 `p` is off for a run that already wrote real commits, because a replay would rewrite them. Keeping the branch leaves the
 main checkout untouched; the replay already happened, so the branch holds the commits.
 
-A finished landing prints what happened and the next step, read from the close-out in the main tree: `next: read
-changes/<slug>/closeout.md, delete "draft: true", then good-vibes done <slug>` for a draft a run wrote, `next:
-good-vibes done <slug>` for a close-out a person reviewed, and `next: write the close-out with the close skill, then
-good-vibes done <slug>` when the change has none.
+A finished landing prints what happened and the next step, read from the close-out in the main tree:
+`next: read changes/<slug>/closeout.md, delete "draft: true", then good-vibes done <slug>` for a draft a run wrote,
+`next: good-vibes done <slug>` for a close-out a person reviewed, and
+`next: write the close-out with the close skill, then good-vibes done <slug>` when the change has none.
 
 When a file blocks the landing, the same screen lists each file and why it blocks, with recovery keys:
 
@@ -614,13 +613,13 @@ set, the nav file. `docs template` needs `--id`; an omitted `--title` is derived
 
 `docs generate` runs each `docs.generated.<name>` command and replaces the body between that region's markers. With no
 names it regenerates every region; naming one or more tables runs only those. It prints each changed path. `--check`
-compares without writing and exits `1` when a region is out of date or a generator fails, which is the form to put in
-CI and a verify check. The full `good-vibes check` reports the same drift as the `generated` rule; `check --fast` skips
-it because a generator may compile code. See [generated doc regions](config.md#generated-doc-regions).
+compares without writing and exits `1` when a region is out of date or a generator fails, which is the form to put in CI
+and a verify check. The full `good-vibes check` reports the same drift as the `generated` rule; `check --fast` skips it
+because a generator may compile code. See [generated doc regions](config.md#generated-doc-regions).
 
-`docs names` runs each configured vocabulary's list command and checks the names in doc code spans. It treats every doc as
-changed, so a stale name fails even in a doc this change did not touch. The full `check` runs the same rule and reports
-`names-<name>` findings; `check --fast` skips it because a list command may compile code. See
+`docs names` runs each configured vocabulary's list command and checks the names in doc code spans. It treats every doc
+as changed, so a stale name fails even in a doc this change did not touch. The full `check` runs the same rule and
+reports `names-<name>` findings; `check --fast` skips it because a list command may compile code. See
 [doc name checks](config.md#doc-name-checks).
 
 `docs fences` runs each `[docs.fences.<lang>]` check on the fenced samples in that language, one sample on stdin. It
@@ -628,9 +627,9 @@ treats every doc as changed, so a bad sample fails even in a doc this change did
 same rule and reports `fences-<lang>` findings; `check --fast` skips it because a check may compile code. See
 [fence checks](config.md#fence-checks).
 
-`docs coverage` lists every tracked code directory that no doc's `covers` entries reach. A code directory holds at
-least one tracked file directly. The docs root, the change folder, hidden folders, and the `docs.coverage.ignore` globs
-are skipped. It always exits `0`: a gap is advice, not a failing check. See
+`docs coverage` lists every tracked code directory that no doc's `covers` entries reach. A code directory holds at least
+one tracked file directly. The docs root, the change folder, hidden folders, and the `docs.coverage.ignore` globs are
+skipped. It always exits `0`: a gap is advice, not a failing check. See
 [the coverage report](config.md#coverage-report).
 
 ## Git hooks

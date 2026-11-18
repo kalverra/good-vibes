@@ -18,13 +18,13 @@ const siteProject = "good-vibes"
 
 func TestSiteNames(t *testing.T) {
 	t.Parallel()
-	assert.Equal(t, []string{"mkdocs", "starlight"}, templates.SiteNames())
+	assert.Equal(t, []string{"hugo", "mkdocs"}, templates.SiteNames())
 	for _, site := range templates.Sites() {
 		assert.NotEmpty(t, site.Ignore, "site %s needs ignore entries", site.Name)
 		_, ok := templates.LookupSite(site.Name)
 		assert.True(t, ok)
 	}
-	_, ok := templates.LookupSite("hugo")
+	_, ok := templates.LookupSite("sphinx")
 	assert.False(t, ok)
 }
 
@@ -35,14 +35,14 @@ func TestSiteFiles(t *testing.T) {
 	assert.Contains(t, mkdocs, "mkdocs.yml")
 	assert.Contains(t, mkdocs, ".github/workflows/docs.yml")
 
-	starlight, err := templates.SiteFiles("starlight")
+	hugo, err := templates.SiteFiles("hugo")
 	require.NoError(t, err)
-	assert.Contains(t, starlight, "package.json")
-	assert.Contains(t, starlight, "astro.config.mjs")
-	assert.Contains(t, starlight, "src/content.config.ts")
-	assert.Contains(t, starlight, ".github/workflows/docs.yml")
+	assert.Contains(t, hugo, "hugo.toml")
+	assert.Contains(t, hugo, "layouts/index.html")
+	assert.Contains(t, hugo, "static/style.css")
+	assert.Contains(t, hugo, ".github/workflows/docs.yml")
 
-	_, err = templates.SiteFiles("hugo")
+	_, err = templates.SiteFiles("sphinx")
 	require.ErrorContains(t, err, "unknown site")
 
 	_, err = templates.SiteContent("mkdocs", "../mkdocs.yml", siteProject)

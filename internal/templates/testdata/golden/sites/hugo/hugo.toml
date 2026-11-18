@@ -1,0 +1,9 @@
+# Hugo starter written by `good-vibes init --site hugo`.
+# Docs stay plain CommonMark under docs/; this file only tells Hugo where they are.
+baseURL = "/"
+title = "good-vibes"
+contentDir = "docs"
+ignoreFiles = ['llms\.txt$']
+
+[markup.goldmark.renderer]
+  unsafe = true

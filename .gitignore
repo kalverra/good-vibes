@@ -25,3 +25,8 @@ good-vibes.local.toml
 /internal/herdr/mod/gpui-kit.d.ts
 /internal/herdr/mod/herdr.d.ts
 /internal/herdr/mod/jsconfig.json
+
+# build output
+public/
+resources/
+.hugo_build.lock

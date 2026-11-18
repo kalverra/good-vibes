@@ -377,32 +377,33 @@ func TestInitSiteMkdocs(t *testing.T) {
 	assert.Contains(t, string(ignore), "site/")
 }
 
-func TestInitSiteStarlight(t *testing.T) {
+func TestInitSiteHugo(t *testing.T) {
 	t.Parallel()
 	h := newHarness(t)
 
-	out := h.mustRun("init", "--site", "starlight")
+	out := h.mustRun("init", "--site", "hugo")
 
-	assert.Contains(t, out, "created  package.json")
-	assert.Contains(t, out, "created  astro.config.mjs")
-	assert.Contains(t, out, "created  src/content.config.ts")
-	assert.FileExists(t, h.path("tsconfig.json"))
+	assert.Contains(t, out, "created  hugo.toml")
+	assert.Contains(t, out, "created  layouts/index.html")
+	assert.Contains(t, out, "created  static/style.css")
+	assert.FileExists(t, h.path(".github/workflows/docs.yml"))
 
-	astro, err := os.ReadFile(h.path("astro.config.mjs"))
+	config, err := os.ReadFile(h.path("hugo.toml"))
 	require.NoError(t, err)
-	assert.Contains(t, string(astro), filepath.Base(h.dir))
+	assert.Contains(t, string(config), filepath.Base(h.dir))
+	assert.Contains(t, string(config), `contentDir = "docs"`)
 
 	ignore, err := os.ReadFile(h.path(".gitignore"))
 	require.NoError(t, err)
-	assert.Contains(t, string(ignore), "node_modules/")
-	assert.Contains(t, string(ignore), ".astro/")
+	assert.Contains(t, string(ignore), "public/")
+	assert.Contains(t, string(ignore), ".hugo_build.lock")
 }
 
 func TestInitRejectsUnknownSite(t *testing.T) {
 	t.Parallel()
 	h := newHarness(t)
 
-	err := h.run("init", "--site", "hugo")
+	err := h.run("init", "--site", "sphinx")
 	require.Error(t, err)
 	assert.Contains(t, err.Error(), "unknown site")
 	assert.NoFileExists(t, h.path("good-vibes.toml"))
