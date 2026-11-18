@@ -138,3 +138,7 @@ terminal release via tea.Exec and preserving signed state across grouping change
       `internal/tui/land_test.go` covering signing, cancellation, errors, and recovery-view `s` isolation.
 - [x] Docs: update `docs/concepts/orchestrated-runs.md` (`The landing screen` section) to document the sign option and
       commit status indicator.
+
+## Reviews
+
+- [x] Final review: agy@gemini-4-hydrogen-high

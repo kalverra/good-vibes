@@ -3,6 +3,7 @@ package cli_test
 import (
 	"bytes"
 	"context"
+	"os"
 	"os/exec"
 	"path/filepath"
 	"strings"
@@ -818,6 +819,38 @@ func TestApplyLandScreenOmitsSignForSignedRun(t *testing.T) {
 	require.NoError(t, err)
 
 	assert.Contains(t, out.String(), "land: good-vibes commit rate-limit-api --merge")
+}
+
+func TestCommitSignMergeBlockerReportsSigned(t *testing.T) {
+	t.Parallel()
+	h := newHarness(t)
+	base, run := checkpointedRun(t, h)
+	sshSigningKey(t, h)
+	require.NoError(t, fsx.WriteFile(h.path("one.txt"), []byte("dirty local change\n")))
+
+	var sawScreen bool
+	h.land = func(_ context.Context, opts tui.LandOptions) (*tui.LandResult, error) {
+		sawScreen = true
+		require.NotNil(t, opts.Problem)
+		assert.True(t, opts.Signed, "commit --sign --merge must report signed on a blocker")
+
+		require.NoError(t, os.Remove(h.path("one.txt")))
+		preflight, err := opts.Recheck()
+		require.NoError(t, err)
+		assert.Empty(t, preflight.DirtyConflicts)
+
+		problem, err := opts.Apply(tui.LandMerge)
+		require.NoError(t, err)
+		require.Nil(t, problem)
+		return &tui.LandResult{Action: tui.LandMerge}, nil
+	}
+
+	out := h.mustRun("commit", "rate-limit-api", "--sign", "--merge")
+	assert.True(t, sawScreen)
+	assert.Contains(t, out, "committed gv/rate-limit-api")
+	assert.Contains(t, out, "signed)")
+	assert.Contains(t, out, "merged gv/rate-limit-api into")
+	assertSignedHistory(t, h.dir, base, run.Branch)
 }
 
 func TestCloseHintNamesTheNextStep(t *testing.T) {

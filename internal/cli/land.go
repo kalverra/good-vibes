@@ -262,12 +262,12 @@ func (c *command) applyLand(dir string, cfg config.Config, run *orchestrate.Run,
 	switch mode {
 	case config.LandMerge, config.LandCheckout:
 		if c.canLandScreen(interactive) {
-			return c.applyLandInteractive(dir, cfg, run, mode)
+			return c.applyLandInteractive(dir, cfg, run, mode, cfg.Implement.Commit == config.CommitSign)
 		}
 		return c.land(dir, run, mode)
 	case config.LandAsk:
 		if c.canLandScreen(interactive) {
-			return c.applyLandInteractive(dir, cfg, run, "")
+			return c.applyLandInteractive(dir, cfg, run, "", cfg.Implement.Commit == config.CommitSign)
 		}
 		if !interactive {
 			c.printLandCommand(run.Slug)
@@ -326,6 +326,7 @@ func (c *command) applyLandInteractive(
 	cfg config.Config,
 	run *orchestrate.Run,
 	mode string,
+	signed bool,
 ) error {
 	session := &landSession{
 		c:      c,
@@ -334,7 +335,7 @@ func (c *command) applyLandInteractive(
 		run:    run,
 		repo:   gitx.New(dir),
 		mode:   mode,
-		signed: cfg.Implement.Commit == config.CommitSign,
+		signed: signed,
 	}
 	return session.open()
 }

@@ -5,6 +5,7 @@ created: "2026-11-18"
 accepted_by:
     - Adam Hamrick
 accepted_at: "2026-11-18T13:11:11Z"
+amends: [readme]
 effort: medium
 ---
 
