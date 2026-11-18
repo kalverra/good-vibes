@@ -26,10 +26,10 @@ budget:
 
 `good-vibes implement <slug> --style orchestrated` runs a change without a person watching every step.
 `--profile <name>` starts from a saved set of run settings. One worker does the tasks; one or more reviewers check the
-work once per phase by default, or after every task when the review cadence is `task`; the binary runs verify, ticks
-boxes, saves checkpoints, and keeps enough state to resume. Phases that share a parallel group can run at the same time
-in separate lane worktrees when `implement.teams` is above `1`; the run lands them in design order. The start screen can
-still choose a single interactive session instead.
+work once at the final gate by default, or after every phase or task when the review cadence is `phase` or `task`; the
+binary runs verify, ticks boxes, saves checkpoints, and keeps enough state to resume. Phases that share a parallel group
+can run at the same time in separate lane worktrees when `implement.teams` is above `1`; the run lands them in design
+order. The start screen can still choose a single interactive session instead.
 
 ## Overview
 
@@ -146,8 +146,8 @@ the lineup resumes the pending turn. A resumed roster whose phases use different
 its own entry. A run from before rosters has no saved roster and keeps the old boundary picker. A phase the design adds
 mid-run has no entry and keeps the current lineup. `--no-pick`, `--print`, and resumes without a terminal skip the
 screen and run the same plan. `--print --resume` prints that plan, including the active `final gate` or `integration`
-stage when stopped past the last task, `max rounds`, and `teams` (with `--teams` when set). `--print` and `status`
-both show the roster and final gate lineup.
+stage when stopped past the last task, `max rounds`, and `teams` (with `--teams` when set). `--print` and `status` both
+show the roster and final gate lineup.
 
 Changing a role starts fresh conversations for that phase, and changing one in the final gate starts fresh conversations
 for the gate. Run settings own `max_rounds`; the roster and final row change agents only, and passing `--max-rounds`
@@ -243,8 +243,8 @@ role names another, for example `reviewers = ["claude:top", "opencode:mid"]`.
 
 `--profile`, `--worker`, `--reviewer`, `--no-reviewers`, and `--max-rounds` imply an orchestrated run. Combining them
 with `--style session` is an error. `--max-rounds` (`>= 1`) overrides the setting for one run and can also be passed
-with `--resume` or `--run` to update the saved round budget, while `--harness` overrides `default_harness`, which both
-a single session and a bare worker tier use.
+with `--resume` or `--run` to update the saved round budget, while `--harness` overrides `default_harness`, which both a
+single session and a bare worker tier use.
 
 ## The loop
 
@@ -252,9 +252,9 @@ A run works one task at a time:
 
 1. It re-reads `design.md` and matches the current task by text. If the text changed, the run stops.
 2. The worker implements the task. The first turn of its conversation carries the task context, the design without its
-   `## TODO` or `## Reviews`, and the forward-looking sections of the latest handoff; fix rounds omit those documents and
-   point at `design.md` on disk. The prompt marks later open tasks as off-limits so the worker does not implement them
-   early. It also asks for the task note at `changes/<slug>/handoffs/notes/task-<n>.md`, with `Done`, `Deviations`,
+   `## TODO` or `## Reviews`, and the forward-looking sections of the latest handoff; fix rounds omit those documents
+   and point at `design.md` on disk. The prompt marks later open tasks as off-limits so the worker does not implement
+   them early. It also asks for the task note at `changes/<slug>/handoffs/notes/task-<n>.md`, with `Done`, `Deviations`,
    `Open issues`, and `Next-phase notes`, written last and rewritten on a fix round. The task turn may correct the
    design's approach or risks in place; no turn may reword a task. It stops only when a task is wrong or the design
    cannot work, and stale design prose is corrected in place. See
@@ -282,23 +282,23 @@ A run works one task at a time:
 7. When the task is approved, the binary ticks the box and writes a checkpoint.
 
 The binary records every configured check as a row on the run while the gate runs. Fixing checks fill their rows first,
-one at a time in config order; a parallel gate then shows several reading checks running at once. A check that runs moves
-from `queued` to `running` with its start time, then to `passed` or `failed`; a check whose paths match no changed file
-moves straight to `skipped`. Every row names the verify log, and a failed row also keeps up to 20 lines of its output.
-The rows stay after the verify ends, so every view shows the last result until the next verify starts:
+one at a time in config order; a parallel gate then shows several reading checks running at once. A check that runs
+moves from `queued` to `running` with its start time, then to `passed` or `failed`; a check whose paths match no changed
+file moves straight to `skipped`. Every row names the verify log, and a failed row also keeps up to 20 lines of its
+output. The rows stay after the verify ends, so every view shows the last result until the next verify starts:
 `lint ✓ 2s · test ● 12s · build ○`. Each running lane keeps its own rows, and the final gate keeps its own, so a line
 never mixes one lane's checks with another's or with the last phase's.
 
-The gate stores each pass it earns in the run's check folder, keyed on the check's name, command, pinned environment, and
-the files its `paths` match. A later gate on the same inputs reuses that pass instead of running the command. The row
-stays `passed`, with the original `duration_ms` and `reused: true`, and `reused_from` names where it came from, such as
-`gate` or `agent p2 t3`. The check line prints `test ✓ reused` in place of the time, and the reviewer summary says
-`test reused`. A fixing check passes on the tree it leaves, so its pass is stored under those post-run inputs and the next
-gate on that tree does not run the same fixer again; a reused fixing check keeps the paths its original run changed. An
-ordinary check is stored only when its covered inputs did not move while it ran. The binary's task notes under
-`handoffs/notes/` are left out of the inputs and the changed-file filter, because no check reads them and every task adds
-one. A failure is never stored, so a flaky failure always runs again; the final gate passes no store, so it always runs
-fresh.
+The gate stores each pass it earns in the run's check folder, keyed on the check's name, command, pinned environment,
+and the files its `paths` match. A later gate on the same inputs reuses that pass instead of running the command. The
+row stays `passed`, with the original `duration_ms` and `reused: true`, and `reused_from` names where it came from, such
+as `gate` or `agent p2 t3`. The check line prints `test ✓ reused` in place of the time, and the reviewer summary says
+`test reused`. A fixing check passes on the tree it leaves, so its pass is stored under those post-run inputs and the
+next gate on that tree does not run the same fixer again; a reused fixing check keeps the paths its original run
+changed. An ordinary check is stored only when its covered inputs did not move while it ran. The binary's task notes
+under `handoffs/notes/` are left out of the inputs and the changed-file filter, because no check reads them and every
+task adds one. A failure is never stored, so a flaky failure always runs again; the final gate passes no store, so it
+always runs fresh.
 
 A `Docs: none (reason)` task needs no edits, so the binary approves it directly. It ticks the box and writes the task
 checkpoint without a worker, verify, or review turn. After the last phase's handoff, the optional
@@ -317,17 +317,17 @@ config has a reviewer, the phase and the final gate report `no review` instead o
 Every cadence runs the gate after every worker turn. The gate runs its fixing checks first, one at a time in config
 order, then every reading check whose `paths` match a file changed since the review base. A fixing check's writes join
 that changed list for the checks after it. Reading checks run at the same time by default, and a failing check does not
-stop the others, so one run lists every problem. A check with no `paths` always runs; a skipped check shows as `–` in the
-check line and is named in the reviewer summary. Under `task`, any `## Bad` finding sends the task
-back for another round. Under `phase`, the binary seeds `Phase <N> review: <reviewer>` checkboxes under `## Reviews`
-in `design.md` and ticks each approved reviewer's box. An issue starts a phase fix round: the binary resets that phase's
-review boxes to `[ ]`, the worker gets the findings and the phase task list, the gate runs, and reviewers check the
-whole phase diff again. The fix turn writes `handoffs/notes/phase-<n>-fix.md` beside the task notes. A fix turn that
-writes none gets a placeholder note and a warning, so the handoff never shows an empty fix entry. An approved fix
-writes one more checkpoint on top of the phase's last task. Reviewer rejections count against `max_rounds` in both
-cadences. Gate failures have their own budget: `implement.verify.max_fails` counts failures in a row, and three
-failures with the same fingerprint stop earlier because the worker is stuck rather than slow. A passing gate resets
-both the failure count and the repeat count.
+stop the others, so one run lists every problem. A check with no `paths` always runs; a skipped check shows as `–` in
+the check line and is named in the reviewer summary. Under `task`, any `## Bad` finding sends the task back for another
+round. Under `phase`, the binary seeds `Phase <N> review: <reviewer>` checkboxes under `## Reviews` in `design.md` and
+ticks each approved reviewer's box. An issue starts a phase fix round: the binary resets that phase's review boxes to
+`[ ]`, the worker gets the findings and the phase task list, the gate runs, and reviewers check the whole phase diff
+again. The fix turn writes `handoffs/notes/phase-<n>-fix.md` beside the task notes. A fix turn that writes none gets a
+placeholder note and a warning, so the handoff never shows an empty fix entry. An approved fix writes one more
+checkpoint on top of the phase's last task. Reviewer rejections count against `max_rounds` in both cadences. Gate
+failures have their own budget: `implement.verify.max_fails` counts failures in a row, and three failures with the same
+fingerprint stop earlier because the worker is stuck rather than slow. A passing gate resets both the failure count and
+the repeat count.
 
 Phase and task cadences skip the reviewer turn when verify passes and the reviewed diff holds only tests and docs.
 Change cadence never skips the final review, because the whole change is what its reviewers judge. A test file is one
@@ -350,16 +350,16 @@ lane's worktree (`.good-vibes/worktrees/<slug>.tmp/`), then `GIT_CEILING_DIRECTO
 `[implement.verify] env` pins. The folder is a sibling of the worktree, not a child, so it sits outside the module root.
 Go's test cache re-checks files under the module root and ignores the rest, so a test that writes under `TMPDIR` does
 not invalidate its own cache entry. The git ceiling still stops repository discovery from climbing out of the folder: a
-test that treats its temp dir as a clean workspace does not find the project's repository above it. An inherited
-ceiling is kept and the temp folder is appended. Every other variable is inherited from the process that runs the
-command, so `HOME`, credentials, `GOCACHE`, and `GOFLAGS` keep working. A pin replaces an inherited value of the same
-name rather than extending it, so `GOFLAGS = "-count=1"` drops the shell's `GOFLAGS` and the one value must carry every
-flag the gate needs. `[implement.final.verify] env` adds pins for the final gate alone, applied after the profile, so it
+test that treats its temp dir as a clean workspace does not find the project's repository above it. An inherited ceiling
+is kept and the temp folder is appended. Every other variable is inherited from the process that runs the command, so
+`HOME`, credentials, `GOCACHE`, and `GOFLAGS` keep working. A pin replaces an inherited value of the same name rather
+than extending it, so `GOFLAGS = "-count=1"` drops the shell's `GOFLAGS` and the one value must carry every flag the
+gate needs. `[implement.final.verify] env` adds pins for the final gate alone, applied after the profile, so it
 overrides a `[implement.verify] env` pin of the same name.
 
-Go's test cache is a second cache below the gate's own reuse. A task gate can report a pass that `go test` answered
-from its cache, because the cache keys on the module's inputs and the environment a test read, not on a tool on `PATH`,
-a file under `HOME`, or the clock. The final gate must not inherit that kind of pass. A Go project pins
+Go's test cache is a second cache below the gate's own reuse. A task gate can report a pass that `go test` answered from
+its cache, because the cache keys on the module's inputs and the environment a test read, not on a tool on `PATH`, a
+file under `HOME`, or the clock. The final gate must not inherit that kind of pass. A Go project pins
 `GOFLAGS = "-count=1"` in `[implement.final.verify] env`, which makes `go test` skip its cache and run every check.
 Other toolchains need their own cache-busting flag in that table or in the check's command.
 
@@ -373,8 +373,8 @@ creates that folder along with the profile, at the cost of Go's cache reuse for 
 A sequential run has one profile on the run worktree. Each parallel lane builds its own for its own worktree
 (`<slug>-p<n>.tmp/`), so two lanes never share a temp folder. The run saves each profile in `state.json`, and a resumed
 run keeps those saved values instead of rebuilding them from a different shell, so it sees the same `PATH`, temp paths,
-and pins. A state file saved before the profile existed loads unchanged and builds one on its next start. The temp folder
-is removed with its worktree, so a finished change and a cleaned lane leave none behind.
+and pins. A state file saved before the profile existed loads unchanged and builds one on its next start. The temp
+folder is removed with its worktree, so a finished change and a cleaned lane leave none behind.
 
 ### Worker sessions and prompt context
 
@@ -400,10 +400,10 @@ The worker prompt carries a checks section built from `implement.verify`. It lis
 never names a command the config omits. It points the worker at `good-vibes verify <name>`, which runs a check in the
 run's environment and records a pass for the next gate, and at `good-vibes verify --exec -- <command>` for a narrower
 command that shares that environment without recording. A worker-run fixing check records its pass against the tree it
-leaves, so the task gate can reuse it. The binary still runs the full list once for everyone. A turn after a gate failure
-adds one rule: re-run each failing check with `good-vibes verify <name>` until it passes. The final worker gets the same
-list pointed at `good-vibes verify --exec -- <command>` alone, because the final gate never reuses a pass and its checks
-need not appear in `implement.verify`.
+leaves, so the task gate can reuse it. The binary still runs the full list once for everyone. A turn after a gate
+failure adds one rule: re-run each failing check with `good-vibes verify <name>` until it passes. The final worker gets
+the same list pointed at `good-vibes verify --exec -- <command>` alone, because the final gate never reuses a pass and
+its checks need not appear in `implement.verify`.
 
 When the task's worker session is still live and the last attempt failed only the gate, the next turn is a short gate
 fix prompt. It names the task, repeats the checks section and the feedback, and stops there; the phase list and the
@@ -482,10 +482,10 @@ still goes back. The worker sees the reviewer's `Intent` and `Good` bullets as c
 `### Issues to fix`.
 
 A final review that names docs under `## Docs to check` also gets `## Docs checked`, one line per doc, as
-`still true: <why>` or `stale: <what is wrong and the fix>`. The section records the check rather than a finding list.
-A stale line becomes a `[Docs]` issue for the final worker; the prompt asks the reviewer not to repeat it under
-`## Bad`. A listed doc the reviewer leaves out is re-asked once on the reviewer's own session; if it is still missing,
-one `[Docs]` issue names every doc that reviewer skipped.
+`still true: <why>` or `stale: <what is wrong and the fix>`. The section records the check rather than a finding list. A
+stale line becomes a `[Docs]` issue for the final worker; the prompt asks the reviewer not to repeat it under `## Bad`.
+A listed doc the reviewer leaves out is re-asked once on the reviewer's own session; if it is still missing, one
+`[Docs]` issue names every doc that reviewer skipped.
 
 Older verdict files and custom prompts that still write `- blocker:` or `- nit:` bullets are read as issues, so both
 labels send work back. The run summary and every view report one issue count, not separate blocker and nit totals.
@@ -572,15 +572,15 @@ needed a fix.
 
 With more than one team, the binary runs the `implement.verify` gate in several lane worktrees at the same time. Checks
 must be safe to run in parallel across lanes: they must not bind a fixed port, write a fixed temporary path, or
-otherwise share process-wide state. Within one gate, fixing checks run one at a time before the readers, so a fixer never
-races a reader in the same lane. A flaky failure shows up as a lane that fails the gate and retries. After every lane
-lands, the gate runs once more on the combined tree, checking paths changed since the group base.
+otherwise share process-wide state. Within one gate, fixing checks run one at a time before the readers, so a fixer
+never races a reader in the same lane. A flaky failure shows up as a lane that fails the gate and retries. After every
+lane lands, the gate runs once more on the combined tree, checking paths changed since the group base.
 
 ## What the binary owns
 
 Only the binary ticks `## TODO` and `## Reviews` checkboxes, writes commits, runs verify, and manages the worktree. An
-agent that edits checkboxes or commits has its change reset and the run prints a warning. This is why the design
-re-read happens before each task: the binary, not the worker, decides what is next.
+agent that edits checkboxes or commits has its change reset and the run prints a warning. This is why the design re-read
+happens before each task: the binary, not the worker, decides what is next.
 
 Reviewers are told not to change the project. The binary enforces it: after every review it compares the worktree tree
 with the tree before review, resets any difference, and stops. Their only write is the verdict file, which they put
@@ -612,12 +612,12 @@ Agents started by the Herdr runner carry `gv.run`, `gv.change`, `gv.role`, and, 
 panel joins live app terminals to the run's roles through those labels. Agent names are readable:
 `<change>-<role>-phase<n>`, with a numbered reviewer when the phase has more than one (`<change>-reviewer-1-phase2`),
 and `final-worker` or `final-reviewer` at the final gate. In the desktop app, the runner opens the run's **wall** in the
-run terminal's own tab: slot 0 splits the run pane to the right, and the remaining slots stack in that right-hand region,
-up to 6 slots in at most two columns and three rows. Each slot holds a placeholder terminal that keeps the pane open, and
-`herdr-app` shows each role's live agent in its slot. A two-slot lineup therefore stands as one column of two rows.
-Finished lanes and dropped roles retire their agents and release their slots for reuse, while a stopped or finished run
-leaves the slots as they are. The saved wall records `run_tab`, so a resume reuses that tab instead of opening a second
-grid. An older run with no `run_tab` keeps its separate worktree space.
+run terminal's own tab: slot 0 splits the run pane to the right, and the remaining slots stack in that right-hand
+region, up to 6 slots in at most two columns and three rows. Each slot holds a placeholder terminal that keeps the pane
+open, and `herdr-app` shows each role's live agent in its slot. A two-slot lineup therefore stands as one column of two
+rows. Finished lanes and dropped roles retire their agents and release their slots for reuse, while a stopped or
+finished run leaves the slots as they are. The saved wall records `run_tab`, so a resume reuses that tab instead of
+opening a second grid. An older run with no `run_tab` keeps its separate worktree space.
 
 Before the next turn, the desktop-app runner settles the turn it just took. Herdr reports the agent idle when the
 harness ends a turn, but the runner also waits out any child process the turn started and a quiet window. The window is
@@ -654,11 +654,11 @@ the run stops as it would for a fresh start. Every way a run ends stops its spar
 - `plain` streams runner lines and the worker's harness output.
 
 When running on a terminal, `auto` shows the live dashboard. Inside the Herdr desktop app with the Herdr runner, the
-dashboard is status-only, because each agent's native pane already shows its own live output. Everywhere else,
-including a headless run in the app and the multiplexer, it keeps the Live Inspector described below. `--ui` overrides
-the setting for one run. The dashboard renders the HUD, phase state, task done state, and spend from the same run view
-as `status` and `watch`, reloaded after each save, so its counts and totals agree with `status --json`. Before the first
-save arrives it falls back to the latest event's position.
+dashboard is status-only, because each agent's native pane already shows its own live output. Everywhere else, including
+a headless run in the app and the multiplexer, it keeps the Live Inspector described below. `--ui` overrides the setting
+for one run. The dashboard renders the HUD, phase state, task done state, and spend from the same run view as `status`
+and `watch`, reloaded after each save, so its counts and totals agree with `status --json`. Before the first save
+arrives it falls back to the latest event's position.
 
 Outside hosted mode, the dashboard has two layouts. Overview Mode is the default. Its top line is a HUD: the change and,
 when one is selected, the profile on the left, then the run's task count, total spend, and elapsed time on the right.
@@ -690,9 +690,9 @@ and issue counts. Below the grid, the Event Log records lifecycle transitions (r
 handoff, gate, stop/done), runner diagnostics, and agent errors, keeping raw agent tool calls and prose out of the log.
 Outside hosted mode, the right-hand Live Inspector decodes each harness's batch stream into a chronological list of tool
 calls, errors, and coalesced assistant thoughts. Tool verbs get a fixed-width, colored badge and assistant prose is
-softer and italic. Paths inside the run worktree lose their absolute prefix. While verification is running or any
-active check is running or failed, a **Verification Gate** block lists each check's status, elapsed time, log filename,
-and failure output tail: at the top of the Live Inspector, or between the roster and the Event Log in the hosted layout.
+softer and italic. Paths inside the run worktree lose their absolute prefix. While verification is running or any active
+check is running or failed, a **Verification Gate** block lists each check's status, elapsed time, log filename, and
+failure output tail: at the top of the Live Inspector, or between the roster and the Event Log in the hosted layout.
 Each card keeps running totals for input plus output tokens, reported cost, and average output speed (output tokens over
 time spent working). Input counts cached prompt tokens. Cost shows `$—` when a harness reports none, as Antigravity
 does. A phase boundary keeps the totals when the lineup stays the same; changing an agent starts its totals fresh. The
@@ -700,9 +700,9 @@ full JSON stream stays in the turn transcript under `.good-vibes/runs/<id>/`.
 
 In Overview Mode, and in the hosted wide layout, `u` swaps the Event Log for a usage table and back. It shows fresh,
 cache read, cache write, and output tokens with the cache hit rate, then model rows sorted by spend, then roles with
-their time, spend, and cost share. A run with no model entries omits the model table and keeps the token and role
-lines. The key and its footer hint are hidden in the compact layouts and Focus Mode, and leaving Focus Mode returns the
-pane to the Event Log.
+their time, spend, and cost share. A run with no model entries omits the model table and keeps the token and role lines.
+The key and its footer hint are hidden in the compact layouts and Focus Mode, and leaving Focus Mode returns the pane to
+the Event Log.
 
 In the non-hosted layouts, the Live Inspector follows the newest working agent, falls back to a blocked agent and then
 the worker, and marks the focused agent with `★` in its card and in the inspector header. Press `1` through `9` to pin
@@ -723,12 +723,11 @@ for the Herdr runner, where agents already have their own Herdr UI.
 At 80 columns and 20 lines or more it draws the header, the full-width plan and active lanes, the Roster & Gates grid,
 the inline **Verification Gate** block while verification is running or a check is running or failed, and the Event Log
 or Usage. Below that size it stacks the compact plan, lanes, one-line agent list, the same verification detail, and an
-activity-only drawer. The
-Live Inspector, Focus Mode minimap, pin stars, and numeric hotkeys never appear; full `Intent`/`Good`/`Bad` breakdowns
-stay in the panel's review document and the dashboard keeps the card summaries. At wide sizes `u` still swaps Event Log
-and Usage, and `q` or Ctrl-C stops the run. The other dashboard keys do nothing, because Herdr owns native agent navigation. This
-layout stays even when the wall fails to open: the agents remain available as sub-agents in Herdr's own UI, so there
-is no empty inspector to fall back to.
+activity-only drawer. The Live Inspector, Focus Mode minimap, pin stars, and numeric hotkeys never appear; full
+`Intent`/`Good`/`Bad` breakdowns stay in the panel's review document and the dashboard keeps the card summaries. At wide
+sizes `u` still swaps Event Log and Usage, and `q` or Ctrl-C stops the run. The other dashboard keys do nothing, because
+Herdr owns native agent navigation. This layout stays even when the wall fails to open: the agents remain available as
+sub-agents in Herdr's own UI, so there is no empty inspector to fall back to.
 
 The Herdr runner needs good-vibes to run inside Herdr. In the desktop app, the worker and reviewers are sub-agents of
 the run's terminal, shown in slot panes in that terminal's own tab, with the status-only dashboard beside them. A wall
@@ -1005,8 +1004,8 @@ commands, the form warns `none · the gate has nothing to run` and the run finis
 `implement.verify` runs after every worker turn, so it has to stay fast. `final.verify` runs once, on the whole change,
 in the run worktree and with the same shape as `implement.verify`: named `checks`, `max_fails`, and `parallel`, with
 `fix = true` marking a check that runs first and may rewrite files. It keeps no store, so every check runs fresh. With
-empty `final.verify`, the run skips straight to the final review. A `final.worker` without final verify commands or final
-reviewers does nothing, because there is no failure to send it.
+empty `final.verify`, the run skips straight to the final review. A `final.worker` without final verify commands or
+final reviewers does nothing, because there is no failure to send it.
 
 A failed final verify goes to the final worker with every failing check's trimmed output, the checks section, and the
 forward-looking sections of every phase handoff. The first turn of its conversation also carries the design without its
@@ -1021,20 +1020,19 @@ When verify passes, each final reviewer reviews the entire change: the diff sinc
 forward-looking sections, the proposal, the design without its TODO, the verify summary, the docs map, the docs paths
 the run diff touched, the impact list, and any review context. The docs map and impact list come from a fresh scan of
 the run worktree, so a run that forgot `docs index` still shows the true map; a scan that fails drops both and logs the
-reason instead of stopping the run. The impact list is every doc whose `covers` entries hold a path the run diff
-changed and that the diff did not edit. The default template shows the map and the touched list only on a reviewer's
-first turn, like the other documents, but it shows the impact list on every turn, because a fix round can change it.
-Each listed doc gets one line under `## Docs checked`, either `still true: <why>` or `stale: <what is wrong and the
-fix>`. A stale doc becomes a `[Docs]` finding and starts a fix round; once the worker edits the doc, it is in the diff
-and drops off the next list. A reviewer that leaves a listed doc without a readable line is asked again once, in its own
-session, with `prompts/final-reviewer-docs.md`; that mechanical turn writes `final-review-N-docs.md` with only
-`## Docs checked`, and the binary merges its doc verdicts in before it decides the gate. A doc still missing after the
-re-ask is `not judged` and becomes one `[Docs]` issue per reviewer naming every doc that reviewer skipped, so the gate
-cannot approve on silence. The map's summaries remain the fallback for docs the impact list does not name. The default
-prompt tells reviewers to skip internal refactors with no visible behavior change and never to ask for edits to an ADR.
-A custom final reviewer template opts into doc verdicts by rendering `.ImpactDocs`; one that does not is not held to
-them.
-The final review is not skipped for a diff that only touches tests and docs, because the whole change is what these
+reason instead of stopping the run. The impact list is every doc whose `covers` entries hold a path the run diff changed
+and that the diff did not edit. The default template shows the map and the touched list only on a reviewer's first turn,
+like the other documents, but it shows the impact list on every turn, because a fix round can change it. Each listed doc
+gets one line under `## Docs checked`, either `still true: <why>` or `stale: <what is wrong and the fix>`. A stale doc
+becomes a `[Docs]` finding and starts a fix round; once the worker edits the doc, it is in the diff and drops off the
+next list. A reviewer that leaves a listed doc without a readable line is asked again once, in its own session, with
+`prompts/final-reviewer-docs.md`; that mechanical turn writes `final-review-N-docs.md` with only `## Docs checked`, and
+the binary merges its doc verdicts in before it decides the gate. A doc still missing after the re-ask is `not judged`
+and becomes one `[Docs]` issue per reviewer naming every doc that reviewer skipped, so the gate cannot approve on
+silence. The map's summaries remain the fallback for docs the impact list does not name. The default prompt tells
+reviewers to skip internal refactors with no visible behavior change and never to ask for edits to an ADR. A custom
+final reviewer template opts into doc verdicts by rendering `.ImpactDocs`; one that does not is not held to them. The
+final review is not skipped for a diff that only touches tests and docs, because the whole change is what these
 reviewers judge. Their prompt asks whether the change meets the proposal's goals and calls out problems that cross
 phases, such as duplicated helpers, a seam added in one phase and bypassed later, or docs that contradict each other.
 When `final.reviewers` is empty and every phase reviews early, the run approves after verify. `--no-reviewers` clears
@@ -1045,31 +1043,32 @@ to the run diff. Each configured `[docs.high_level.<name>]` doc the diff touches
 base. An edit to a `file`-guarded doc, or a changed or removed term in an `entries`-guarded doc, is an issue unless this
 run's own change lists the doc in `amends` and is accepted. An edit an earlier phase made is caught too, because the
 diff runs from the run base. Adding a glossary term is free. A violation joins the reviewer issues first, worded like
-the `check` finding, as `[Docs] GLOSSARY.md terms Run changed or removed; an accepted change must list glossary in
-amends`, and spends a review round like any other issue. A verify-only run therefore cannot approve a guarded edit, and
-a worker that cannot revert one stops the run when the round budget runs out.
+the `check` finding, as
+`[Docs] GLOSSARY.md terms Run changed or removed; an accepted change must list glossary in amends`, and spends a review
+round like any other issue. A verify-only run therefore cannot approve a guarded edit, and a worker that cannot revert
+one stops the run when the round budget runs out.
 
 Any `## Bad` issue sends the change to the final worker like a failed verify. The worker gets the reviewers' `Intent`,
 `Good` bullets, and every issue, plus every handoff; verify runs again, and the final reviewers check the new
 whole-change diff. Before each final review round, the binary syncs `Final review: <reviewer>` checkboxes under
-`## Reviews` in `design.md`, resets them to `[ ]` across fix rounds, and ticks each approved reviewer's box `[x]`.
-A reviewer that edits the worktree has its changes reset and the run stops, the same as any other review. A gate that
-runs any fix round and then passes writes a `final` checkpoint under the last phase, with task `0`, and folds the
-ticked `design.md` into the checkpoint; a clean first-pass approval folds `design.md` into the branch checkpoint
-without adding a new checkpoint, so its checkpoints match a run without a gate. Real-commit runs include the final
-checkpoint in the branch.
+`## Reviews` in `design.md`, resets them to `[ ]` across fix rounds, and ticks each approved reviewer's box `[x]`. A
+reviewer that edits the worktree has its changes reset and the run stops, the same as any other review. A gate that runs
+any fix round and then passes writes a `final` checkpoint under the last phase, with task `0`, and folds the ticked
+`design.md` into the checkpoint; a clean first-pass approval folds `design.md` into the branch checkpoint without adding
+a new checkpoint, so its checkpoints match a run without a gate. Real-commit runs include the final checkpoint in the
+branch.
 
 A whole-change diff can be large. The full diff is written to `.good-vibes/runs/<id>/final.diff` inside the run
 worktree. The reviewer prompt inlines up to 200 KB; above that it carries `git diff --stat` and points at the file.
 
 The run saves the final worker, the final reviewers, the final gate config, and the gate's stage. A resume keeps them
 even when config changed, continues at the saved stage with the failed output or issues, and gets a fresh fix budget. It
-does not repeat the last handoff or any phase. Passing `--max-rounds <n>` (`>= 1`) with `--resume` or `--run` updates and
-saves that round budget for both the run and the final gate. With the picker on, a resume into the gate asks for the
+does not repeat the last handoff or any phase. Passing `--max-rounds <n>` (`>= 1`) with `--resume` or `--run` updates
+and saves that round budget for both the run and the final gate. With the picker on, a resume into the gate asks for the
 lineup once, as above. When the run has no saved final lineup, the resume plan inherits the last task phase's worker and
 the current config's final reviewers and verify commands, falling back to the run's reviewers when any phase uses
-`change`. This works when the last phase is a parallel group too: the gate starts after the group lands and its
-combined verify passes.
+`change`. This works when the last phase is a parallel group too: the gate starts after the group lands and its combined
+verify passes.
 
 A final gate run writes `verify-final-r<round>.log`, its worker turn writes `worker-final-r<round>.log`, and its
 reviewers write `final-review-<n>.log`, all under `.good-vibes/runs/<id>/`. A doc re-ask adds
@@ -1105,8 +1104,8 @@ branch like `summary.md`; a run with no checkpoint has nothing to fold into.
 
 A bad draft never fails the run. A turn error, a timeout, a missing file, or a file still invalid after one repair turn
 marks the step `failed` with a saved reason and lets the run finish `done`; an invalid file gets one repair turn in the
-same conversation, with every problem named. The summary and `status` print `close-out: not drafted (<reason>)`, and
-the `gv-close` skill still works. A hosted turn that blocks stops the run, and the resume continues the same turn.
+same conversation, with every problem named. The summary and `status` print `close-out: not drafted (<reason>)`, and the
+`gv-close` skill still works. A hosted turn that blocks stops the run, and the resume continues the same turn.
 
 The step is saved at run start. A stop during the turn leaves it `pending`, so the next pass drafts again from a fresh
 conversation, while `drafted` and `failed` are never retried. A run saved before the field existed does not draft. The
@@ -1164,10 +1163,10 @@ turn and `verify-p<phase>-review-a<attempt>.log` for a phase review fix round. A
 the phase started. For example, the first task of phase 2 (global task 3) on its first attempt writes
 `verify-p2-t3-a1.log`, and a phase 1 fix turn after one task attempt writes `verify-p1-review-a2.log`. An integration
 attempt writes `verify-integrate-<group>-a<attempt>.log`, and the final gate writes `verify-final-a<attempt>.log`. The
-log holds every check with its status, output, duration, and any files it changed. A
-reused pass names its source, finish time, and original duration in the heading, such as
-`### test (passed, reused from gate at 19:18:03, ran 1m50s)`, then prints the stored tail of its output. Lanes use their
-own phase number, so two teams never write the same verify file. No step overwrites another step's log.
+log holds every check with its status, output, duration, and any files it changed. A reused pass names its source,
+finish time, and original duration in the heading, such as `### test (passed, reused from gate at 19:18:03, ran 1m50s)`,
+then prints the stored tail of its output. Lanes use their own phase number, so two teams never write the same verify
+file. No step overwrites another step's log.
 
 Only one process drives a change at a time. A run holds a claim beside the run records, and a second start or resume
 fails with the pid, host, and start time of the process that holds it. The claim ends when that process exits, including

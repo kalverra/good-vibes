@@ -52,10 +52,17 @@ You need one of:
    "go:github.com/kalverra/good-vibes/cmd/good-vibes" = "latest"
    ```
 
-5. Add the short alias if you want it:
+5. Add the short `gv` alias if you want it:
 
    ```sh
+   # bash / zsh
    echo 'alias gv=good-vibes' >> ~/.zshrc
+
+   # fish
+   echo 'alias gv good-vibes' >> ~/.config/fish/config.fish
+
+   # or a shim on PATH
+   ln -s "$(command -v good-vibes)" ~/.local/bin/gv
    ```
 
 ## Check your work
@@ -72,3 +79,8 @@ Downloads also ship with `checksums.txt`. To verify a manual download:
 ```sh
 shasum -a 256 -c checksums.txt --ignore-missing
 ```
+
+## Next steps
+
+Install user-level skill stubs once with `good-vibes skills install` so your agents can use the flow in any repository
+(see [agent access](agent-access.md)), or walk through your first change in [getting started](getting-started.md).

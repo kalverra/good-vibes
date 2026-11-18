@@ -9,8 +9,7 @@ tags: [flow, setup]
 # Getting started
 
 This guide takes a repo from no setup to a closed change. It assumes `good-vibes` is on `PATH`; see the
-[install guide](install.md) for Homebrew, `go install`, and pinned tools, and the
-[README](https://github.com/kalverra/good-vibes#alias-it-to-gv) for the `gv` alias.
+[install guide](install.md) for Homebrew, `go install`, pinned tools, and the `gv` alias.
 
 ## Before you start
 
@@ -29,9 +28,9 @@ good-vibes guide
 
 `guide` prints the flow overview. `good-vibes guide propose` prints the rules for one step, and so on for `design`,
 `implement`, `docs`, and `close`. `good-vibes guide configure` prints the setup skill's rules for choosing project
-checks. The harness-facing names work too: `good-vibes guide gv-propose` prints the same text. When the repo has its
-own `.agents/skills/gv-<skill>/SKILL.md`, the guide names it and prints the embedded rules below, so the repo's rules
-win. The steps below work the same either way; skip step 1 if you do not want the repo files.
+checks. The harness-facing names work too: `good-vibes guide gv-propose` prints the same text. When the repo has its own
+`.agents/skills/gv-<skill>/SKILL.md`, the guide names it and prints the embedded rules below, so the repo's rules win.
+The steps below work the same either way; skip step 1 if you do not want the repo files.
 
 To let an agent find the flow without being told about good-vibes first, install the user-level stubs once:
 
@@ -50,14 +49,16 @@ stale. See [agent access](agent-access.md) for the harness folders, the repo-ski
    good-vibes init --harness claude
    ```
 
-   That writes `good-vibes.toml`, `rumdl.toml`, `AGENTS.md`, the skills under `.agents/skills/gv-*/`, symlinks into
-   `.claude/skills/`, and the `changes/` and `docs/` folders. The config points at the `gv-configure` skill, which
-   inspects the repository before choosing checks, and at the [configuration reference](../reference/config.md). Ask
-   your agent to use `gv-configure`, or run `good-vibes guide configure`. Existing files are skipped unless you pass
-   `--force`. `AGENTS.md` is never overwritten: init keeps the rest of the file and refreshes only the block between
-   `<!-- good-vibes:begin -->` and `<!-- good-vibes:end -->`. Add `--site mkdocs` or `--site starlight` to write a
-   GitHub Pages site; see [publish the docs site](docs-site.md). To check changes on every commit and push, print a hook
-   snippet; see [git hooks](git-hooks.md).
+   That writes `good-vibes.toml`, `rumdl.toml`, `ARCHITECTURE.md`, `GLOSSARY.md`, `AGENTS.md`, `.gitignore` entries, the
+   skills under `.agents/skills/gv-*/` (read directly by Codex, OpenCode, and Antigravity), symlinks into
+   `.claude/skills/` (when `--harness claude` is passed), and the `changes/` and `docs/` folders. The config points at
+   the `gv-configure` skill, which inspects the repository before choosing checks, and at the
+   [configuration reference](../reference/config.md). Ask your agent to use `gv-configure`, or run
+   `good-vibes guide configure`. Existing files are skipped unless you pass `--force`. `AGENTS.md` is never overwritten:
+   init keeps the rest of the file and refreshes only the block between `<!-- good-vibes:begin -->` and
+   `<!-- good-vibes:end -->`. Add `--site mkdocs` or `--site starlight` to write a GitHub Pages site; see
+   [publish the docs site](docs-site.md). To check changes on every commit and push, print a hook snippet; see
+   [git hooks](git-hooks.md).
 
 2. Write a proposal:
 
@@ -87,11 +88,15 @@ stale. See [agent access](agent-access.md) for the harness folders, the repo-ski
 
    ```sh
    good-vibes implement rate-limit-api
+   # or run the worker, verify gate, and reviewers in a worktree:
+   good-vibes implement rate-limit-api --style orchestrated
    ```
 
-   The session gets the design, the latest handoff, and the next phase. Without a repo skill file, the prompt points at
-   `good-vibes guide implement`. Pass `--print` to read the prompt without starting a harness. Update docs as the
-   phase's tasks say.
+   An interactive session gets the design, the latest handoff, and the next phase; without a repo skill file, the prompt
+   points at `good-vibes guide implement`. Pass `--print` to read the prompt or run plan without starting a harness.
+   Update docs as the phase's tasks say. An orchestrated run works through every phase in an isolated worktree, runs the
+   final gate, drafts `changes/rate-limit-api/closeout.md` with `draft: true`, and opens the landing screen (or land it
+   later with `good-vibes commit rate-limit-api --merge`). See [orchestrated runs](../concepts/orchestrated-runs.md).
 
 6. Check the change:
 
@@ -99,9 +104,10 @@ stale. See [agent access](agent-access.md) for the harness folders, the repo-ski
    good-vibes check
    ```
 
-7. Close it. Ask your agent to use the `gv-close` skill, or run `good-vibes guide close` when the repo has no skill
-   files. It writes `changes/rate-limit-api/closeout.md` with the consequences, alternatives, implementation notes, and
-   follow-ups. Review it, then run:
+7. Close it. If an orchestrated run drafted `changes/rate-limit-api/closeout.md`, review it and delete the `draft: true`
+   line. Otherwise ask your agent to use the `gv-close` skill (or run `good-vibes guide close`), which writes
+   `changes/rate-limit-api/closeout.md` with the consequences, alternatives, implementation notes, and follow-ups.
+   Review it, then run:
 
    ```sh
    good-vibes done rate-limit-api
@@ -109,7 +115,7 @@ stale. See [agent access](agent-access.md) for the harness folders, the repo-ski
 
    The ADR lands in `docs/decisions/rate-limit-api.md` and `changes/rate-limit-api/` is deleted.
 
-8. Refresh the docs map:
+8. Refresh the docs maps so `docs/decisions/llms.txt` lists the new ADR:
 
    ```sh
    good-vibes docs index
@@ -131,5 +137,5 @@ good-vibes update
 It replaces the managed block in `AGENTS.md` and every `.agents/skills/gv-*/SKILL.md` with the embedded text, creates
 missing skills, and migrates an older bare skill folder before replacing it. Each file reports `created`, `updated`, or
 `unchanged`. Hand edits to the block or a repo skill are lost, so move anything you want to keep outside them. Project
-files stay as they are: `good-vibes.toml`, `rumdl.toml`, the high-level docs, site files, and the `changes/` and
-`docs/` folders. Add `--harness claude` to relink `.claude/skills/` to the refreshed folders.
+files stay as they are: `good-vibes.toml`, `rumdl.toml`, the high-level docs, site files, and the `changes/` and `docs/`
+folders. Add `--harness claude` to relink `.claude/skills/` to the refreshed folders.

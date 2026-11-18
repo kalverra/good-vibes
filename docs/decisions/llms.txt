@@ -66,6 +66,7 @@
 - [Write handoff notes while the task's context is live](phase-notes-from-tasks.md): At the end of every task, the worker writes short task notes in the same turn: deviations from the design, open issues, notes for later tasks, and any correction to the design's approach or risks.
 - [Show phase and task progress in the live run view](phase-progress-view.md): Give the dashboard the design's phase and task plan up front, then keep it current from the run events it already receives.
 - [Set every phase's agents before a run starts](phase-roster.md): Turn the start screen's single lineup into a phase roster.
+- [Run standard doc checks on README.md](readme-doc-checks.md): Run standard doc checks on README.md
 - [Release pipeline and Homebrew tap](release-pipeline.md): Add a goreleaser config and a tag-triggered GitHub Actions workflow.
 - [Recover stopped runs past the last task](resume-final-gate.md): Make the resume path aware of post-task run stages (the final gate and parallel-group integration) instead of treating an all-checked TODO as finished.
 - [Compute one resume plan for the preview and the run](resume-plan.md): The orchestrator exports one resume plan built from the saved run, the config, and the person's overrides.
