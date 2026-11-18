@@ -142,7 +142,7 @@ Effort: easy (prose, template, and generated doc updates verified by templates t
   `internal/templates/files/agents.md`, `.agents/skills/gv-close/SKILL.md`, and `AGENTS.md` so `gv-close` writes or
   fixes `closeout.md` and runs `good-vibes done <slug>` without waiting for human sign-off, and verify `internal/templates`
   tests pass.
-- [ ] Update `GLOSSARY.md` (remove `Close-out draft` and cover run-written close-outs under `Close-out`) and `README.md`
+- [x] Update `GLOSSARY.md` (remove `Close-out draft` and cover run-written close-outs under `Close-out`) and `README.md`
   (drop close-out review from human responsibilities under `Philosophy`), fulfilling `amends: [glossary, readme]`.
 - [ ] Docs: regenerate `docs/reference/config.md` via `good-vibes docs generate` and update prose in
   `docs/reference/config.md`, `docs/reference/commands.md`, `docs/concepts/change-lifecycle.md`,

@@ -33,13 +33,8 @@ one. Later prompts, checkpoints, and close-out read this note.
 
 ## Close-out
 
-`closeout.md`. Written when every phase is done. `good-vibes done` folds it into an ADR.
-
-## Close-out draft
-
-The `closeout.md` an orchestrated run writes after the final gate approves. Its `draft: true` front matter marks it
-unreviewed, and `good-vibes done` refuses it until a person deletes the line. The `gv-close` skill writes the same file
-without the marker.
+`closeout.md`. Written when every phase is done, either by an orchestrated run after the final gate approves or by the
+`gv-close` skill. `good-vibes done` folds it into an ADR.
 
 ## ADR
 

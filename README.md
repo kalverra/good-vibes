@@ -11,8 +11,7 @@ and code, and humans decide what to build.
 
 Every participant does the work it is best at.
 
-- **Humans decide *what* and *why*.** A person writes or accepts a proposal before an agent plans or writes code, and
-  reviews the close-out before a change closes.
+- **Humans decide *what* and *why*.** A person writes or accepts a proposal before an agent plans or writes code.
 - **Agents reason through *how*.** Agents draft designs, implement vertical slices of code and tests, review diffs, and
   update the docs their changes invalidate.
 - **Code enforces the contract.** The binary parses the design's `## TODO`, orchestrates agent implementation, manages
