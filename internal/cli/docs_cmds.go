@@ -77,6 +77,9 @@ good-vibes docs list --tag cli`,
 			}
 			listed := make([]*docs.Doc, 0, len(scan.Docs))
 			for _, doc := range scan.Docs {
+				if doc.NoFrontMatter {
+					continue
+				}
 				if typeName != "" && doc.Meta.Type != typeName {
 					continue
 				}

@@ -129,7 +129,7 @@ func (t *Tree) scanHighLevel(scan *Scan, configured map[string]bool) error {
 			}
 			return fmt.Errorf("read %s: %w", rel, err)
 		}
-		doc, err := Load(full)
+		doc, err := LoadHighLevel(full, name)
 		if err != nil {
 			scan.Broken = append(scan.Broken, Broken{Path: full, Rel: rel, Err: err})
 			continue

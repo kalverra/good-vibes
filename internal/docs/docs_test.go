@@ -2055,3 +2055,70 @@ One phase's worktree.
 		Changed: map[string]bool{"GLOSSARY.md": true},
 	}))
 }
+
+func TestLoadHighLevelOptionalFrontMatter(t *testing.T) {
+	t.Parallel()
+	dir := t.TempDir()
+
+	plainPath := filepath.Join(dir, "README.md")
+	plainContent := "# Demo\n\nPlain body.\n"
+	require.NoError(t, fsx.WriteFile(plainPath, []byte(plainContent)))
+
+	plainDoc, err := docs.LoadHighLevel(plainPath, "readme")
+	require.NoError(t, err)
+	assert.True(t, plainDoc.NoFrontMatter)
+	assert.Equal(t, "readme", plainDoc.Meta.Type)
+	assert.Equal(t, plainContent, plainDoc.Body)
+	assert.Equal(t, 1, plainDoc.BodyLine)
+
+	validPath := filepath.Join(dir, "ARCHITECTURE.md")
+	require.NoError(t, fsx.WriteFile(validPath, []byte(architectureDoc)))
+	validDoc, err := docs.LoadHighLevel(validPath, "architecture")
+	require.NoError(t, err)
+	assert.False(t, validDoc.NoFrontMatter)
+	assert.Equal(t, "architecture", validDoc.Meta.Type)
+	assert.Greater(t, validDoc.BodyLine, 1)
+
+	badPath := filepath.Join(dir, "BAD.md")
+	require.NoError(t, fsx.WriteFile(badPath, []byte("---\nnope: true\n---\n\n# Bad\n")))
+	_, err = docs.LoadHighLevel(badPath, "readme")
+	require.Error(t, err)
+	assert.Contains(t, err.Error(), "parse front matter")
+}
+
+func TestFrontMatterFreeReadmeLintAndIndex(t *testing.T) {
+	t.Parallel()
+	root := newProject(t, map[string]string{
+		"ARCHITECTURE.md": architectureDoc,
+		"README.md":       "# Demo\n\nSee `ARCHITECTURE.md` and `docs/missing.md`.\n",
+		"docs/concepts/flow.md": `---
+id: flow
+title: The flow
+type: concept
+summary: A flow.
+---
+# The flow
+`,
+	})
+	cfg := highLevelConfig()
+	cfg.HighLevel["readme"] = config.HighLevelDoc{
+		Path:  "README.md",
+		Guard: config.GuardFile,
+	}
+
+	got := scanWith(t, root, cfg)
+	require.Empty(t, got.Broken)
+
+	findings := got.Lint(cfg, docs.LintOptions{
+		Changed: map[string]bool{"README.md": true},
+	})
+	require.Len(t, findings, 1, "only body checks should run on front-matter-free README.md")
+	assert.Equal(t, "README.md", findings[0].Rel)
+	assert.Equal(t, "names-path", findings[0].Rule)
+	assert.Contains(t, findings[0].Message, "line 3:")
+	assert.Contains(t, findings[0].Message, "docs/missing.md")
+
+	index := string(got.LLMSTxt("demo"))
+	assert.Contains(t, index, "[Architecture](../ARCHITECTURE.md): How the parts fit.")
+	assert.NotContains(t, index, "README.md")
+}

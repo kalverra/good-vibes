@@ -121,24 +121,26 @@ func lintDoc(
 	add func(rule, message string),
 	addAt func(rule, message string, severity Severity),
 ) {
-	var missing []string
-	for _, field := range []struct {
-		name  string
-		value string
-	}{
-		{name: "id", value: doc.Meta.ID},
-		{name: "title", value: doc.Meta.Title},
-		{name: "type", value: doc.Meta.Type},
-		{name: "summary", value: doc.Meta.Summary},
-	} {
-		if strings.TrimSpace(field.value) == "" {
-			missing = append(missing, field.name)
+	if !doc.NoFrontMatter {
+		var missing []string
+		for _, field := range []struct {
+			name  string
+			value string
+		}{
+			{name: "id", value: doc.Meta.ID},
+			{name: "title", value: doc.Meta.Title},
+			{name: "type", value: doc.Meta.Type},
+			{name: "summary", value: doc.Meta.Summary},
+		} {
+			if strings.TrimSpace(field.value) == "" {
+				missing = append(missing, field.name)
+			}
 		}
+		if len(missing) > 0 {
+			add("front-matter", "missing "+strings.Join(missing, ", "))
+		}
+		lintSummary(doc.Meta.Summary, cfg.Lint.SummaryMax, add)
 	}
-	if len(missing) > 0 {
-		add("front-matter", "missing "+strings.Join(missing, ", "))
-	}
-	lintSummary(doc.Meta.Summary, cfg.Lint.SummaryMax, add)
 
 	highLevel, isHighLevel := cfg.HighLevel[doc.Meta.Type]
 	docType, hasType := cfg.Types[doc.Meta.Type]
@@ -156,21 +158,29 @@ func lintDoc(
 		add("type", fmt.Sprintf("type %q is not configured; known types: %s", doc.Meta.Type, typeList(cfg)))
 	}
 
-	if len(ids[doc.Meta.ID]) > 1 {
-		add(
-			"id",
-			fmt.Sprintf("id %q is also used by %s", doc.Meta.ID, strings.Join(others(ids[doc.Meta.ID], doc.Rel), ", ")),
-		)
-	}
-	for _, related := range doc.Meta.Related {
-		if len(ids[related]) == 0 {
-			add("related", fmt.Sprintf("related doc %q does not exist", related))
+	if !doc.NoFrontMatter {
+		if len(ids[doc.Meta.ID]) > 1 {
+			add(
+				"id",
+				fmt.Sprintf(
+					"id %q is also used by %s",
+					doc.Meta.ID,
+					strings.Join(others(ids[doc.Meta.ID], doc.Rel), ", "),
+				),
+			)
+		}
+		for _, related := range doc.Meta.Related {
+			if len(ids[related]) == 0 {
+				add("related", fmt.Sprintf("related doc %q does not exist", related))
+			}
 		}
 	}
 	lintNames(doc, projectDir, cfg, opts.ChangeDir, add)
 	lintHandTables(doc, cfg, vocabs, add)
 	lintFenceMarkers(doc, add)
-	lintCovers(doc, cfg, opts, projectDir, add, addAt)
+	if !doc.NoFrontMatter {
+		lintCovers(doc, cfg, opts, projectDir, add, addAt)
+	}
 }
 
 // lintSummary reports a summary that is not one plain sentence.

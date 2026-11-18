@@ -87,7 +87,7 @@ func TestLoadDefaults(t *testing.T) {
 	assert.Equal(t, "runbook.md", got.Config.Docs.Types["runbook"].Template)
 	assert.Equal(t, []string{"Purpose", "Preconditions", "Steps", "Rollback", "Verify"},
 		got.Config.Docs.Types["runbook"].RequiredSections)
-	assert.Equal(t, []string{"architecture", "glossary"}, got.Config.Docs.HighLevelNames())
+	assert.Equal(t, []string{"architecture", "glossary", "readme"}, got.Config.Docs.HighLevelNames())
 	architecture := got.Config.Docs.HighLevel["architecture"]
 	assert.Equal(t, "ARCHITECTURE.md", architecture.Path)
 	assert.Equal(t, config.GuardFile, architecture.Guard)
@@ -99,6 +99,13 @@ func TestLoadDefaults(t *testing.T) {
 	assert.Equal(t, "GLOSSARY.md", glossary.Path)
 	assert.Equal(t, config.GuardEntries, glossary.Guard)
 	assert.Zero(t, glossary.MaxProseLines)
+	readme := got.Config.Docs.HighLevel["readme"]
+	assert.Equal(t, "README.md", readme.Path)
+	assert.Empty(t, readme.Template)
+	assert.Empty(t, readme.RequiredSections)
+	assert.Empty(t, readme.DiagramSections)
+	assert.Zero(t, readme.MaxProseLines)
+	assert.Equal(t, config.GuardFile, readme.Guard)
 	assert.Equal(t, config.LayerDefault, got.Origins["change.dir"].Layer)
 }
 

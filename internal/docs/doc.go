@@ -53,6 +53,8 @@ type Doc struct {
 	// editor opens. A Doc built without Load leaves it 0, and findings keep the
 	// body's own numbers.
 	BodyLine int
+	// NoFrontMatter is true when a high-level doc has no YAML front matter block.
+	NoFrontMatter bool
 }
 
 // Load reads one doc file. Front matter keys are strict, so a typo fails loudly
@@ -66,6 +68,32 @@ func Load(path string) (*Doc, error) {
 	if !ok {
 		return nil, fmt.Errorf("%s has no YAML front matter", path)
 	}
+	return decodeDoc(path, content, header, body)
+}
+
+// LoadHighLevel reads one high-level doc file. Unlike Load, YAML front matter
+// is optional: when absent, NoFrontMatter is true, Meta.Type is set to docType,
+// Body holds the full file content, and BodyLine is 1. When front matter is
+// present, it is decoded strictly like Load.
+func LoadHighLevel(path, docType string) (*Doc, error) {
+	content, err := os.ReadFile(path) //nolint:gosec // path comes from the docs tree, not untrusted input
+	if err != nil {
+		return nil, fmt.Errorf("read doc: %w", err)
+	}
+	header, body, ok := frontmatter.Split(content)
+	if !ok {
+		return &Doc{
+			Path:          path,
+			Meta:          FrontMatter{Type: docType},
+			Body:          string(content),
+			BodyLine:      1,
+			NoFrontMatter: true,
+		}, nil
+	}
+	return decodeDoc(path, content, header, body)
+}
+
+func decodeDoc(path string, content, header, body []byte) (*Doc, error) {
 	var meta FrontMatter
 	decoder := yaml.NewDecoder(bytes.NewReader(header))
 	decoder.KnownFields(true)

@@ -59,6 +59,9 @@ func (s Scan) isHighLevel(name string) bool {
 func (s Scan) highLevelDocs() []*Doc {
 	byType := make(map[string]*Doc, len(s.HighLevel))
 	for _, doc := range s.Docs {
+		if doc.NoFrontMatter {
+			continue
+		}
 		if s.isHighLevel(doc.Meta.Type) {
 			byType[doc.Meta.Type] = doc
 		}

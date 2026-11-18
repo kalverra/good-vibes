@@ -311,6 +311,14 @@ diagram_sections = []
 max_prose_lines = 0
 guard = "entries"
 
+[docs.high_level.readme]
+path = "README.md"
+template = ""
+required_sections = []
+diagram_sections = []
+max_prose_lines = 0
+guard = "file"
+
 [docs.types.concept]
 dir = "concepts"
 required_sections = []

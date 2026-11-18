@@ -625,6 +625,45 @@ func TestCheckHighLevelArchitectureGuard(t *testing.T) {
 	assert.Empty(t, highLevelFindings(findings), "an accepted amending change unlocks the doc")
 }
 
+func TestCheckHighLevelReadmeGuard(t *testing.T) {
+	t.Parallel()
+	root := t.TempDir()
+	initGitRepo(t, root)
+	require.NoError(t, fsx.WriteFile(filepath.Join(root, "README.md"), []byte("# Demo\n\nv1\n")))
+	commitAll(t, root)
+
+	cfg := highLevelConfig()
+	cfg.Docs.HighLevel["readme"] = config.HighLevelDoc{
+		Path:  "README.md",
+		Guard: config.GuardFile,
+	}
+	store := change.NewStore(filepath.Join(root, "changes"))
+	proposed := proposal("proposed", "amends:\n  - readme\n")
+	_, err := store.Create("update-readme", []byte(proposed))
+	require.NoError(t, err)
+	require.NoError(t, fsx.WriteFile(filepath.Join(root, "README.md"), []byte("# Demo\n\nv2\n")))
+
+	opts := check.Options{
+		ProjectDir: root,
+		Config:     cfg,
+		Changed:    map[string]bool{"README.md": true},
+	}
+	findings, err := check.All(store, opts)
+	require.NoError(t, err)
+	blocked := highLevelFindings(findings)
+	require.Len(t, blocked, 1, "a proposed change must not unlock README.md")
+	assert.Contains(t, blocked[0].Message, "README.md")
+	assert.Contains(t, blocked[0].Message, "readme")
+
+	require.NoError(t, fsx.WriteFile(
+		filepath.Join(root, "changes", "update-readme", change.ProposalFile),
+		[]byte(proposal("accepted", "amends:\n  - readme\n"+acceptedMeta)),
+	))
+	findings, err = check.All(store, opts)
+	require.NoError(t, err)
+	assert.Empty(t, highLevelFindings(findings), "an accepted change amending readme unlocks README.md")
+}
+
 func TestCheckHighLevelGlossaryGuard(t *testing.T) {
 	t.Parallel()
 	root := t.TempDir()
