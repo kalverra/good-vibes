@@ -93,6 +93,11 @@ type LandOptions struct {
 	// Cycle replays the branch with a new grouping and returns its commit count.
 	// Nil disables the grouping toggle.
 	Cycle func(grouping string) (int, error)
+	// Signed reports whether the branch's commits are signed.
+	Signed bool
+	// Sign replays the branch with signed commits and returns its commit count.
+	// Nil disables signing.
+	Sign func(grouping string) (int, error)
 	// Apply performs an action. A nil problem means the action finished; a
 	// non-nil problem switches the screen to the recovery view.
 	Apply func(LandAction) (*LandProblem, error)

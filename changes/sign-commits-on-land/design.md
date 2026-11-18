@@ -130,7 +130,7 @@ terminal release via tea.Exec and preserving signed state across grouping change
 
 ### Phase 1: Add commit signing to the landing flow
 
-- [ ] Add `Signed` and `Sign` to `tui.LandOptions` and implement `landSession.sign` (removing any worktree before replay
+- [x] Add `Signed` and `Sign` to `tui.LandOptions` and implement `landSession.sign` (removing any worktree before replay
       and preserving `s.signed` in `landSession.cycle`) in `internal/cli/land.go`, with tests in
       `internal/cli/land_test.go`.
 - [ ] Add the `signed`/`unsigned` status indicator, `LandSign` option (`s` in ready view), and signing

@@ -3,6 +3,7 @@ package cli_test
 import (
 	"bytes"
 	"context"
+	"os/exec"
 	"path/filepath"
 	"strings"
 	"testing"
@@ -660,6 +661,163 @@ func TestApplyLandScreenCyclesCommitGrouping(t *testing.T) {
 	stored, err := orchestrate.NewStore(h.dir).Latest("rate-limit-api")
 	require.NoError(t, err)
 	assert.Equal(t, orchestrate.PerSquash, stored.CommitPer)
+}
+
+// sshSigningKey points the test repo at a passphrase-free SSH key so
+// `git commit-tree -S` signs without a prompt.
+func sshSigningKey(t *testing.T, h *harness) {
+	t.Helper()
+	bin, err := exec.LookPath("ssh-keygen")
+	if err != nil {
+		t.Skip("ssh-keygen is not available for signed commits")
+	}
+	key := filepath.Join(t.TempDir(), "signing_key")
+	//nolint:gosec // test helper with fixed arguments
+	cmd := exec.CommandContext(t.Context(), bin, "-q", "-t", "ed25519", "-N", "", "-f", key)
+	out, err := cmd.CombinedOutput()
+	require.NoError(t, err, "ssh-keygen: %s", out)
+	h.git("config", "gpg.format", "ssh")
+	h.git("config", "user.signingkey", key)
+}
+
+// assertSignedHistory requires every commit between base and branch to carry
+// a signature.
+func assertSignedHistory(t *testing.T, dir, base, branch string) {
+	t.Helper()
+	commits := strings.Fields(gitIn(t, dir, "rev-list", base+".."+branch))
+	require.NotEmpty(t, commits)
+	for _, commit := range commits {
+		assert.Contains(
+			t,
+			gitIn(t, dir, "cat-file", "-p", commit),
+			"gpgsig",
+			"commit %s is signed",
+			commit,
+		)
+	}
+}
+
+func TestApplyLandScreenSignsAndLandsDeferredCommits(t *testing.T) {
+	t.Parallel()
+	h := newHarness(t)
+	base, run := checkpointedRun(t, h)
+	run.Status = orchestrate.Done
+	require.NoError(t, orchestrate.NewStore(h.dir).Save(run))
+	sshSigningKey(t, h)
+	var out bytes.Buffer
+
+	err := cli.LandScreenForTest(
+		h.dir,
+		landTestConfig(config.LandAsk),
+		run,
+		false,
+		strings.NewReader(""),
+		&out,
+		&out,
+		func(_ context.Context, opts tui.LandOptions) (*tui.LandResult, error) {
+			assert.False(t, opts.Signed, "deferred commits start unsigned")
+			require.NotNil(t, opts.Sign, "a checkpointed run offers signing")
+			commits, signErr := opts.Sign(orchestrate.PerTask)
+			require.NoError(t, signErr)
+			assert.Equal(t, 2, commits)
+			assert.NoDirExists(t, run.Worktree, "signing removes the worktree before replay")
+
+			require.NotNil(t, opts.Cycle)
+			commits, cycleErr := opts.Cycle(orchestrate.PerSquash)
+			require.NoError(t, cycleErr)
+			assert.Equal(t, 1, commits)
+
+			problem, applyErr := opts.Apply(tui.LandMerge)
+			require.NoError(t, applyErr)
+			require.Nil(t, problem)
+			return &tui.LandResult{Action: tui.LandMerge}, nil
+		},
+	)
+	require.NoError(t, err)
+
+	assert.Contains(t, out.String(), "signed gv/rate-limit-api")
+	assert.Contains(t, out.String(), "replayed gv/rate-limit-api")
+	assert.Contains(t, out.String(), "merged gv/rate-limit-api into")
+	assertSignedHistory(t, h.dir, base, run.Branch)
+	assert.FileExists(t, h.path("one.txt"))
+	stored, err := orchestrate.NewStore(h.dir).Latest("rate-limit-api")
+	require.NoError(t, err)
+	assert.Equal(t, orchestrate.PerSquash, stored.CommitPer)
+}
+
+func TestApplyLandScreenSignsUnsignedRun(t *testing.T) {
+	t.Parallel()
+	h := newHarness(t)
+	base, run := checkpointedRun(t, h)
+	run.Status = orchestrate.Done
+	require.NoError(t, orchestrate.NewStore(h.dir).Save(run))
+	sshSigningKey(t, h)
+	cfg := landTestConfig(config.LandAsk)
+	cfg.Implement.Commit = config.CommitUnsigned
+	var out bytes.Buffer
+
+	err := cli.LandScreenForTest(
+		h.dir,
+		cfg,
+		run,
+		false,
+		strings.NewReader(""),
+		&out,
+		&out,
+		func(_ context.Context, opts tui.LandOptions) (*tui.LandResult, error) {
+			assert.False(t, opts.Signed)
+			assert.Nil(t, opts.Cycle, "unsigned runs are not replayed for grouping")
+			require.NotNil(t, opts.Sign, "unsigned runs can still sign")
+			assert.DirExists(t, run.Worktree, "the run worktree outlives an unsigned run")
+
+			commits, signErr := opts.Sign(orchestrate.PerTask)
+			require.NoError(t, signErr)
+			assert.Equal(t, 2, commits)
+			return &tui.LandResult{Action: tui.LandKeep}, nil
+		},
+	)
+	require.NoError(t, err)
+
+	assert.Contains(t, out.String(), "signed gv/rate-limit-api")
+	assert.Contains(t, out.String(), "land: good-vibes commit rate-limit-api --merge")
+	assert.NoDirExists(t, run.Worktree, "signing removes the worktree before replay")
+	assertSignedHistory(t, h.dir, base, run.Branch)
+}
+
+func TestApplyLandScreenOmitsSignForSignedRun(t *testing.T) {
+	t.Parallel()
+	h := newHarness(t)
+	_, run := checkpointedRun(t, h)
+	sshSigningKey(t, h)
+	plans, err := orchestrate.CommitPlans(run, orchestrate.PerTask)
+	require.NoError(t, err)
+	repo := gitx.New(h.dir)
+	_, err = repo.Replay(run.Branch, run.Base, plans, true)
+	require.NoError(t, err)
+	require.NoError(t, repo.RemoveWorktree(run.Worktree))
+	run.Status = orchestrate.Done
+	require.NoError(t, orchestrate.NewStore(h.dir).Save(run))
+	cfg := landTestConfig(config.LandAsk)
+	cfg.Implement.Commit = config.CommitSign
+	var out bytes.Buffer
+
+	err = cli.LandScreenForTest(
+		h.dir,
+		cfg,
+		run,
+		false,
+		strings.NewReader(""),
+		&out,
+		&out,
+		func(_ context.Context, opts tui.LandOptions) (*tui.LandResult, error) {
+			assert.True(t, opts.Signed, "sign-mode runs arrive signed")
+			assert.Nil(t, opts.Sign, "a signed run has nothing left to sign")
+			return &tui.LandResult{Action: tui.LandKeep}, nil
+		},
+	)
+	require.NoError(t, err)
+
+	assert.Contains(t, out.String(), "land: good-vibes commit rate-limit-api --merge")
 }
 
 func TestCloseHintNamesTheNextStep(t *testing.T) {

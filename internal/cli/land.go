@@ -328,12 +328,13 @@ func (c *command) applyLandInteractive(
 	mode string,
 ) error {
 	session := &landSession{
-		c:    c,
-		dir:  dir,
-		cfg:  cfg,
-		run:  run,
-		repo: gitx.New(dir),
-		mode: mode,
+		c:      c,
+		dir:    dir,
+		cfg:    cfg,
+		run:    run,
+		repo:   gitx.New(dir),
+		mode:   mode,
+		signed: cfg.Implement.Commit == config.CommitSign,
 	}
 	return session.open()
 }
@@ -353,6 +354,7 @@ type landSession struct {
 	stashConflicts bool
 	stashed        bool
 	landed         bool
+	signed         bool
 }
 
 // open lands a configured mode directly when nothing blocks it, then falls
@@ -403,11 +405,15 @@ func (s *landSession) options(preflight gitx.LandPreflight, problem *tui.LandPro
 		Problem:   problem,
 		Apply:     s.apply,
 		Recheck:   s.recheck,
+		Signed:    s.signed,
 		Stdin:     s.c.app.Stdin,
 		Stdout:    s.c.app.Stdout,
 	}
 	if s.canCycle() {
 		opts.Cycle = s.cycle
+	}
+	if s.canSign() {
+		opts.Sign = s.sign
 	}
 	return opts
 }
@@ -637,7 +643,49 @@ func (s *landSession) canCycle() bool {
 	return len(s.run.Checkpoints) > 0
 }
 
+// canSign reports whether the screen may replay the branch with signed
+// commits. A run that already signs its commits has nothing to offer, and a
+// run without checkpoints has no trees to replay.
+func (s *landSession) canSign() bool {
+	if s.cfg.Implement.Commit == config.CommitSign {
+		return false
+	}
+	return len(s.run.Checkpoints) > 0
+}
+
+// sign replays the branch with signed commits and reports its commit count.
+// Removing the worktree first keeps it from locking the branch, and the
+// signature state survives a later grouping change through cycle.
+func (s *landSession) sign(grouping string) (int, error) {
+	plans, err := orchestrate.CommitPlans(s.run, grouping)
+	if err != nil {
+		return 0, err
+	}
+	if err := s.c.removeWorktreeForReplay(s.repo, s.run); err != nil {
+		return 0, err
+	}
+	head, err := s.repo.Replay(s.run.Branch, s.run.Base, plans, true)
+	if err != nil {
+		return 0, err
+	}
+	s.signed = true
+	s.run.CommitPer = grouping
+	if err := orchestrate.NewStore(s.dir).Save(s.run); err != nil {
+		return 0, err
+	}
+	writef(
+		s.c.app.Stdout,
+		"signed %s at %s (%d %s commit(s))\n",
+		s.run.Branch,
+		shortHash(head),
+		len(plans),
+		grouping,
+	)
+	return len(plans), nil
+}
+
 // cycle replays the branch with a new grouping and reports its commit count.
+// It keeps signatures already made, so changing grouping never unsigns them.
 func (s *landSession) cycle(grouping string) (int, error) {
 	plans, err := orchestrate.CommitPlans(s.run, grouping)
 	if err != nil {
@@ -646,7 +694,7 @@ func (s *landSession) cycle(grouping string) (int, error) {
 	if err := s.c.removeWorktreeForReplay(s.repo, s.run); err != nil {
 		return 0, err
 	}
-	head, err := s.repo.Replay(s.run.Branch, s.run.Base, plans, false)
+	head, err := s.repo.Replay(s.run.Branch, s.run.Base, plans, s.signed)
 	if err != nil {
 		return 0, err
 	}

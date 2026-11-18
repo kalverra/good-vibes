@@ -1,6 +1,6 @@
 ---
 slug: sign-commits-on-land
-status: designed
+status: implementing
 created: "2026-11-18"
 accepted_by:
     - Adam Hamrick
