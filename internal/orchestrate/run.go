@@ -950,7 +950,7 @@ func renderReviewerCheck(verdicts []Verdict) string {
 	return b.String()
 }
 
-// complete runs the final gate, drafts the close-out, writes the run summary,
+// complete runs the final gate, writes the close-out, writes the run summary,
 // then closes the run.
 func (r *runner) complete(ctx context.Context) error {
 	if err := r.beginFinalGate(); err != nil {
@@ -962,7 +962,7 @@ func (r *runner) complete(ctx context.Context) error {
 	if err := r.finalGate(ctx); err != nil {
 		return err
 	}
-	if err := r.draftCloseout(ctx); err != nil {
+	if err := r.writeCloseout(ctx); err != nil {
 		return err
 	}
 	if err := r.writeRunSummary(); err != nil {

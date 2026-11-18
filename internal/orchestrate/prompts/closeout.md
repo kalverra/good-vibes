@@ -1,22 +1,15 @@
-# Draft the close-out for the change {{printf "%q" .Slug}}
+# Write the close-out for the change {{printf "%q" .Slug}}
 
 You are the close-out worker for the change {{printf "%q" .Slug}} in the run worktree. The code is finished and the
-final gate approved it. Write the draft close-out a person reviews before `good-vibes done`.
+final gate approved it. Write the close-out for `good-vibes done`.
 
 ## This turn
 
-Write `{{.OutputPath}}` now. Begin it with this front matter, then the `# Close-out` title and the four sections the
-contract names:
+Write `{{.OutputPath}}` now. Begin it with the `# Close-out` title and the four sections the contract names:
 
 ```markdown
----
-draft: true
----
-
 # Close-out
 ```
-
-The `draft: true` line is what tells `done` a person has not reviewed the file yet. Do not delete it yourself.
 
 Write only `{{.OutputPath}}`. Do not edit code, docs, the design, or any other file. Do not tick checkboxes, commit,
 tag, or push. Do not run `good-vibes done`.

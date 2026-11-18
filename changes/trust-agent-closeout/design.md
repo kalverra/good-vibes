@@ -128,7 +128,7 @@ Effort: easy (local removal of the draft check and branch across change and cli 
 - [x] Replace `CloseoutConfig.Draft` (`implement.closeout.draft`) with `CloseoutConfig.Enabled`
   (`implement.closeout.enabled`, default `true`) in `internal/config/config.go` and `internal/config/defaults.toml`, and
   update `internal/config/config_test.go` and `internal/templates/files/config.toml`.
-- [ ] Rename `CloseoutDrafted` to `CloseoutWritten` in `internal/orchestrate/state.go`, update `CloseoutLine` and
+- [x] Rename `CloseoutDrafted` to `CloseoutWritten` in `internal/orchestrate/state.go`, update `CloseoutLine` and
   `writeCloseout` / `closeoutRepairPrompt` in `internal/orchestrate/closeout.go` (plus `internal/orchestrate/run.go` and
   `internal/orchestrate/prompts/closeout.md`) to write `closeout.md` without `draft: true` and keep any pre-existing
   file when not resuming, and update `internal/orchestrate/closeout_test.go`, `internal/orchestrate/run_test.go`,

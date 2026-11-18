@@ -856,12 +856,12 @@ func TestStatusShowsTheCloseoutState(t *testing.T) {
 	run.Status = orchestrate.Running
 	run.Closeout = &orchestrate.CloseoutState{
 		Status: orchestrate.CloseoutFailed,
-		Reason: "the draft turn timed out",
+		Reason: "the close-out turn timed out",
 	}
 	require.NoError(t, store.Save(run))
 
 	out := h.mustRun("status", "rate-limit-api")
-	assert.Contains(t, out, "close-out: not drafted (the draft turn timed out)")
+	assert.Contains(t, out, "close-out: not written (the close-out turn timed out)")
 }
 
 func TestStatusShowsLanePositionsAndTicks(t *testing.T) {

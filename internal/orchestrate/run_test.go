@@ -228,7 +228,7 @@ func (f *fakeHarness) Run(_ context.Context, req harness.Request) (harness.Resul
 		if f.skipCloseoutWrite {
 			return harness.Result{Session: "worker-session"}, nil
 		}
-		if err := writeCloseoutDraft(req.Dir); err != nil {
+		if err := writeCloseout(req.Dir); err != nil {
 			return harness.Result{}, err
 		}
 		return harness.Result{Session: "worker-session"}, nil
@@ -304,10 +304,10 @@ func (f *fakeHarness) writeNote(req harness.Request) error {
 	return fsx.WriteFile(filepath.Join(req.Dir, rel), []byte(body))
 }
 
-// writeCloseoutDraft writes a close-out that satisfies the guide and carries
-// the draft marker.
-func writeCloseoutDraft(dir string) error {
-	body := "---\ndraft: true\n---\n\n# Close-out\n\n" +
+// writeCloseout writes a close-out that satisfies the guide without a draft
+// marker.
+func writeCloseout(dir string) error {
+	body := "# Close-out\n\n" +
 		"## Consequences\n\nPer-key limits are easy to tune.\n\n" +
 		"## Alternatives considered\n\nNone.\n\n" +
 		"## Implementation notes\n\nNone.\n\n" +

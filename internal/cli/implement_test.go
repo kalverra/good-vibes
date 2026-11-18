@@ -147,9 +147,9 @@ func (f *fakeAdapter) Name() string { return "fake" }
 func (f *fakeAdapter) Run(_ context.Context, req agent.Request) (agent.Result, error) {
 	f.req = req
 	if req.Step.Kind == orchestrate.StepCloseout {
-		// A completed run drafts its close-out by default. The fixture change
+		// A completed run writes its close-out by default. The fixture change
 		// is always rate-limit-api.
-		body := "---\ndraft: true\n---\n\n# Close-out\n\n" +
+		body := "# Close-out\n\n" +
 			"## Consequences\n\nNone.\n\n## Alternatives considered\n\nNone.\n\n" +
 			"## Implementation notes\n\nNone.\n\n## Follow-ups\n\nNone.\n"
 		return agent.Result{}, fsx.WriteFile(

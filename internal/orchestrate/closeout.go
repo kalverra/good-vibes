@@ -15,7 +15,7 @@ import (
 	"github.com/kalverra/good-vibes/internal/harness"
 )
 
-// closeoutPrompt is the context for the draft close-out turn.
+// closeoutPrompt is the context for the close-out turn.
 type closeoutPrompt struct {
 	Slug       string
 	Proposal   string
@@ -37,30 +37,30 @@ func (p closeoutPrompt) GoodList() string {
 	return strings.Join(lines, "\n")
 }
 
-// CloseoutLine renders a run's draft close-out for the run summary and status.
-// It is empty when the run does not draft: the config turned it off, or the run
-// predates the field.
+// CloseoutLine renders a run's close-out for the run summary and status.
+// It is empty when the run does not write a close-out: the config turned it
+// off, or the run predates the field.
 func CloseoutLine(run *Run) string {
 	if run == nil || run.Closeout == nil {
 		return ""
 	}
 	switch run.Closeout.Status {
-	case CloseoutDrafted:
-		return "drafted"
+	case CloseoutWritten:
+		return "written"
 	case CloseoutFailed:
 		reason := strings.TrimSpace(run.Closeout.Reason)
 		if reason == "" {
-			return "not drafted"
+			return "not written"
 		}
-		return fmt.Sprintf("not drafted (%s)", reason)
+		return fmt.Sprintf("not written (%s)", reason)
 	default:
 		return "pending"
 	}
 }
 
-// resolveCloseout saves the draft turn's worker at run start, so a resume keeps
-// the same agent. A resume leaves the saved state alone; a run saved before the
-// field existed never drafts.
+// resolveCloseout saves the close-out turn's worker at run start, so a resume
+// keeps the same agent. A resume leaves the saved state alone; a run saved
+// before the field existed never writes a close-out.
 func (r *runner) resolveCloseout(resume bool) error {
 	if resume || !r.opts.Config.Implement.Closeout.Enabled {
 		return nil
@@ -94,38 +94,32 @@ func closeoutWorker(cfg config.Config, final *FinalLineup, last Role) (Role, err
 	return worker, nil
 }
 
-// draftCloseout writes the draft close-out after the final gate approves. It
-// runs before the summary so the summary's totals include its spend, and folds
-// the file into the last checkpoint so it lands with the branch.
+// writeCloseout writes the close-out after the final gate approves. It runs
+// before the summary so the summary's totals include its spend, and folds the
+// file into the last checkpoint so it lands with the branch.
 //
 // The step is safe to leave and resume. A nil or finished state writes nothing,
-// so a resume never drafts twice. A bad draft is prose trouble, not a run
+// so a resume never writes twice. A bad close-out is prose trouble, not a run
 // failure: a turn error, a timeout, a missing file, or a file that is still
 // invalid after one repair turn marks the state failed with a reason and lets
 // the run finish. A blocked turn still stops, because it waits on a person.
-func (r *runner) draftCloseout(ctx context.Context) error {
+func (r *runner) writeCloseout(ctx context.Context) error {
 	state := r.run.Closeout
-	if state == nil || state.Status == CloseoutDrafted || state.Status == CloseoutFailed {
+	if state == nil || state.Status == CloseoutWritten || state.Status == CloseoutFailed {
 		return nil
 	}
 	l := r.lane()
 	path := filepath.Join(l.changes.Dir(r.opts.Slug), change.CloseoutFile)
 	// A blocked turn a resume continues keeps the file it was already writing.
 	resuming := l.resumePending("worker")
-	// A close-out without the draft marker is a person's work. Keep it.
-	if content, err := os.ReadFile(path); err == nil { //nolint:gosec // path is inside the run worktree's change folder
-		if !change.CloseoutIsDraft(content) {
-			state.Status = CloseoutDrafted
+	// Keep any pre-existing closeout.md when not resuming.
+	if !resuming {
+		if _, err := os.Stat(path); err == nil {
+			state.Status = CloseoutWritten
 			return r.save()
+		} else if !errors.Is(err, fs.ErrNotExist) {
+			return fmt.Errorf("stat existing close-out: %w", err)
 		}
-		// A leftover draft from an earlier run is replaced.
-		if !resuming {
-			if err := os.Remove(path); err != nil {
-				return fmt.Errorf("remove the old close-out draft: %w", err)
-			}
-		}
-	} else if !errors.Is(err, fs.ErrNotExist) {
-		return fmt.Errorf("read the old close-out draft: %w", err)
 	}
 
 	todo, design, err := l.loadTodo()
@@ -143,7 +137,7 @@ func (r *runner) draftCloseout(ctx context.Context) error {
 	if err != nil {
 		return err
 	}
-	r.report("close-out: drafting %s", change.CloseoutFile)
+	r.report("close-out: writing %s", change.CloseoutFile)
 	l.progress()
 
 	result, err := r.closeoutAttempt(ctx, preTree, design.Body, path, prompt, "worker-closeout-a1.log")
@@ -167,32 +161,33 @@ func (r *runner) draftCloseout(ctx context.Context) error {
 		}
 	}
 	if reason := result.reason(); reason != nil {
-		// Drop whatever the draft turns wrote, so "not drafted" is literally
+		// Drop whatever the close-out turns wrote, so "not written" is literally
 		// true and nothing half-written reaches the branch.
 		if err := r.resetCloseoutTree(preTree); err != nil {
 			return err
 		}
 		state.Status = CloseoutFailed
 		state.Reason = reason.Error()
-		r.report("warning: close-out not drafted: %v", reason)
+		r.report("warning: close-out not written: %v", reason)
 		return r.save()
 	}
 	if err := r.foldSummary(); err != nil {
 		return err
 	}
-	state.Status = CloseoutDrafted
+	state.Status = CloseoutWritten
 	return r.save()
 }
 
-// closeoutResult is one draft turn's outcome. problems are sections a repair
-// turn can fix; failure is a draft that turn cannot save, such as a harness
-// error, a timeout, or no file at all.
+// closeoutResult is one close-out turn's outcome. problems are sections a
+// repair turn can fix; failure is a close-out that turn cannot save, such as a
+// harness error, a timeout, or no file at all.
 type closeoutResult struct {
 	problems error
 	failure  error
 }
 
-// reason is what keeps the draft from landing, or nil when the file is ready.
+// reason is what keeps the close-out from landing, or nil when the file is
+// ready.
 func (c closeoutResult) reason() error {
 	if c.failure != nil {
 		return c.failure
@@ -200,8 +195,8 @@ func (c closeoutResult) reason() error {
 	return c.problems
 }
 
-// closeoutAttempt runs one draft turn and reports what is wrong with the file
-// it wrote. err is a stop or a broken worktree that must end the run.
+// closeoutAttempt runs one close-out turn and reports what is wrong with the
+// file it wrote. err is a stop or a broken worktree that must end the run.
 func (r *runner) closeoutAttempt(
 	ctx context.Context,
 	preTree, designBody, path, prompt, logName string,
@@ -209,7 +204,7 @@ func (r *runner) closeoutAttempt(
 	l := r.lane()
 	state := r.run.Closeout
 	l.beginTask()
-	turnErr := l.draftTurn(ctx, prompt, logName, designBody)
+	turnErr := l.closeoutTurn(ctx, prompt, logName, designBody)
 	// Close the window before anything else, so a stop path still keeps the
 	// turn's spend in the run's rollup.
 	state.Usage = state.Usage.Add(l.closeWindow())
@@ -220,13 +215,13 @@ func (r *runner) closeoutAttempt(
 			}
 			return closeoutResult{}, turnErr
 		}
-		return closeoutResult{failure: fmt.Errorf("the draft turn failed: %w", turnErr)}, nil
+		return closeoutResult{failure: fmt.Errorf("the close-out turn failed: %w", turnErr)}, nil
 	}
 
 	content, readErr := os.ReadFile(path) //nolint:gosec // path is inside the run worktree's change folder
 	if readErr != nil {
 		return closeoutResult{
-			failure: fmt.Errorf("the draft turn wrote no %s: %w", change.CloseoutFile, readErr),
+			failure: fmt.Errorf("the close-out turn wrote no %s: %w", change.CloseoutFile, readErr),
 		}, nil
 	}
 	if err := r.guardCloseoutTree(preTree, path, content); err != nil {
@@ -234,23 +229,24 @@ func (r *runner) closeoutAttempt(
 	}
 	closeout := &change.Closeout{Path: path, Body: string(content)}
 	if _, problems := closeout.Sections(); problems != nil {
-		return closeoutResult{problems: problems}, nil //nolint:nilerr // a draft problem is a result, not a run error
+		//nolint:nilerr // a close-out problem is a result, not a run error
+		return closeoutResult{problems: problems}, nil
 	}
 	return closeoutResult{}, nil
 }
 
-// closeoutRepairPrompt asks for the draft again in the same session, naming
+// closeoutRepairPrompt asks for the close-out again in the same session, naming
 // every problem at once.
 func closeoutRepairPrompt(path string, problems error) string {
 	text := strings.TrimPrefix(problems.Error(), path+": ")
-	return fmt.Sprintf(`The close-out draft at %s is not ready: %s
+	return fmt.Sprintf(`The close-out at %s is not ready: %s
 
-Rewrite that file in this same session. Keep the "draft: true" front matter and the "# Close-out" title, and give
+Rewrite that file in this same session. Keep the "# Close-out" title, and give
 every section the contract names real content, or "None." when nothing applies. Write only %s.
 `, path, text, path)
 }
 
-// closeoutPrompt builds the draft turn's prompt from what the run already
+// closeoutPrompt builds the close-out turn's prompt from what the run already
 // wrote: the proposal, the trimmed design, every phase handoff, and the final
 // reviewers' notes.
 func (r *runner) closeoutPrompt(todo *change.Todo, design *change.Design, path string) (string, error) {
@@ -306,9 +302,9 @@ func (r *runner) useCloseoutLineup(worker Role) error {
 	return nil
 }
 
-// guardCloseoutTree undoes anything the draft turn wrote outside its own file.
-// The turn may write anything, so the binary keeps the close-out and resets
-// every other path to the tree it snapshotted before the turn.
+// guardCloseoutTree undoes anything the close-out turn wrote outside its own
+// file. The turn may write anything, so the binary keeps the close-out and
+// resets every other path to the tree it snapshotted before the turn.
 func (r *runner) guardCloseoutTree(preTree, path string, content []byte) error {
 	l := r.lane()
 	postTree, err := l.worktree.Tree()
@@ -320,35 +316,35 @@ func (r *runner) guardCloseoutTree(preTree, path string, content []byte) error {
 	}
 	closeoutRel, err := filepath.Rel(l.worktree.Dir, path)
 	if err != nil {
-		return fmt.Errorf("locate the close-out draft in the worktree: %w", err)
+		return fmt.Errorf("locate the close-out in the worktree: %w", err)
 	}
 	changed, err := l.worktree.ChangedBetweenTrees(preTree, postTree)
 	if err != nil {
-		return fmt.Errorf("read the close-out draft's changes: %w", err)
+		return fmt.Errorf("read the close-out's changes: %w", err)
 	}
-	// The draft itself is the only write a good turn makes.
-	onlyDraft := len(changed) > 0
+	// The close-out itself is the only write a good turn makes.
+	onlyCloseout := len(changed) > 0
 	for _, rel := range changed {
 		if filepath.ToSlash(filepath.Clean(rel)) != filepath.ToSlash(closeoutRel) {
-			onlyDraft = false
+			onlyCloseout = false
 			break
 		}
 	}
-	if onlyDraft {
+	if onlyCloseout {
 		return nil
 	}
 	if err := l.worktree.ResetToTree(preTree); err != nil {
-		return fmt.Errorf("reset the worktree after the close-out draft: %w", err)
+		return fmt.Errorf("reset the worktree after the close-out: %w", err)
 	}
 	if err := fsx.WriteFile(path, content); err != nil {
-		return fmt.Errorf("restore the close-out draft: %w", err)
+		return fmt.Errorf("restore the close-out: %w", err)
 	}
-	r.report("warning: the close-out draft changed other files; kept only %s", change.CloseoutFile)
+	r.report("warning: the close-out turn changed other files; kept only %s", change.CloseoutFile)
 	return nil
 }
 
-// resetCloseoutTree drops every edit a failed draft turn made, including a
-// partial draft, so nothing half-written reaches the branch.
+// resetCloseoutTree drops every edit a failed close-out turn made, including a
+// partial close-out, so nothing half-written reaches the branch.
 func (r *runner) resetCloseoutTree(preTree string) error {
 	l := r.lane()
 	postTree, err := l.worktree.Tree()
@@ -359,24 +355,24 @@ func (r *runner) resetCloseoutTree(preTree string) error {
 		return nil
 	}
 	if err := l.worktree.ResetToTree(preTree); err != nil {
-		return fmt.Errorf("reset the worktree after the close-out draft: %w", err)
+		return fmt.Errorf("reset the worktree after the close-out: %w", err)
 	}
-	r.report("warning: the failed close-out draft changed the worktree; reset it")
+	r.report("warning: the failed close-out turn changed the worktree; reset it")
 	return nil
 }
 
-// draftTurn runs one close-out turn. Unlike a worker turn, a harness error
+// closeoutTurn runs one close-out turn. Unlike a worker turn, a harness error
 // comes back to the caller instead of stopping the run: the code is approved by
-// this point, so a bad draft has a manual fallback and must not cost the run its
-// done status. A blocked turn still stops, because it waits on a person.
-func (l *lane) draftTurn(ctx context.Context, prompt, logName, designBefore string) error {
+// this point, so a bad close-out has a manual fallback and must not cost the
+// run its done status. A blocked turn still stops, because it waits on a person.
+func (l *lane) closeoutTurn(ctx context.Context, prompt, logName, designBefore string) error {
 	l.observe(EventWorkerStarted, func(event *Event) {
 		event.Agent = 0
 		event.AgentRole = l.lineup().Worker
 		event.State = AgentWorking
-		event.Detail = "close-out draft"
+		event.Detail = "close-out"
 	})
-	if err := l.runDraft(ctx, prompt, logName); err != nil {
+	if err := l.runCloseout(ctx, prompt, logName); err != nil {
 		return err
 	}
 	l.observe(EventWorkerDone, func(event *Event) {
@@ -387,10 +383,10 @@ func (l *lane) draftTurn(ctx context.Context, prompt, logName, designBefore stri
 	return l.afterTurn(designBefore)
 }
 
-// runDraft is runWorker without its stop on a harness error. It keeps the
+// runCloseout is runWorker without its stop on a harness error. It keeps the
 // session under the worker key, so the repair turn continues the same
 // conversation.
-func (l *lane) runDraft(ctx context.Context, prompt, logName string) error {
+func (l *lane) runCloseout(ctx context.Context, prompt, logName string) error {
 	role := l.lineup().Worker
 	req := harness.Request{
 		Dir:           l.worktree.Dir,
@@ -414,7 +410,7 @@ func (l *lane) runDraft(ctx context.Context, prompt, logName string) error {
 		stream:  true,
 	})
 	if err != nil {
-		// A canceled run is a person's call, not a draft problem.
+		// A canceled run is a person's call, not a close-out problem.
 		if ctx.Err() != nil {
 			return l.stopContext(ctx)
 		}

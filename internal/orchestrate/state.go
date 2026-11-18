@@ -101,8 +101,8 @@ type Run struct {
 	// Gate is the final gate's saved position. It is nil before the gate
 	// starts and on runs that have no final settings.
 	Gate *GateState `json:"gate,omitempty"`
-	// Closeout is the draft close-out turn's saved position. It is nil when
-	// the run does not draft: config turned it off, or the run predates the
+	// Closeout is the close-out turn's saved position. It is nil when the run
+	// does not write a close-out: config turned it off, or the run predates the
 	// field.
 	Closeout *CloseoutState `json:"closeout,omitempty"`
 	// CommitPer remembers the grouping of the last real commit.
@@ -383,26 +383,26 @@ func (f FinalLineup) Clone() FinalLineup {
 	}
 }
 
-// Closeout statuses. A pending draft runs on the next complete pass, a drafted
-// one is never rewritten, and a failed one is kept with its reason.
+// Closeout statuses. A pending close-out runs on the next complete pass, a
+// written one is never rewritten, and a failed one is kept with its reason.
 const (
 	CloseoutPending = "pending"
-	CloseoutDrafted = "drafted"
+	CloseoutWritten = "written"
 	CloseoutFailed  = "failed"
 )
 
-// CloseoutState is the draft close-out turn's saved position. Status makes the
-// step safe to run again after a stop: pending drafts again from a fresh
-// session, while drafted and failed are done.
+// CloseoutState is the close-out turn's saved position. Status makes the step
+// safe to run again after a stop: pending writes again from a fresh session,
+// while written and failed are done.
 type CloseoutState struct {
-	// Worker is the role that drafted the close-out, saved so a resume keeps
-	// the same agent even when config changes.
+	// Worker is the role that wrote the close-out, saved so a resume keeps the
+	// same agent even when config changes.
 	Worker Role `json:"worker"`
-	// Status is pending, drafted, or failed.
+	// Status is pending, written, or failed.
 	Status string `json:"status"`
-	// Reason explains a failed draft.
+	// Reason explains a failed close-out.
 	Reason string `json:"reason,omitempty"`
-	// Usage is the spend of every draft turn.
+	// Usage is the spend of every close-out turn.
 	Usage Usage `json:"usage"`
 }
 
