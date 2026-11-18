@@ -136,5 +136,5 @@ terminal release via tea.Exec and preserving signed state across grouping change
 - [x] Add the `signed`/`unsigned` status indicator, `LandSign` option (`s` in ready view), and signing
       confirmation/execution screen using `tea.Exec` in `internal/tui/land.go`, with tests in
       `internal/tui/land_test.go` covering signing, cancellation, errors, and recovery-view `s` isolation.
-- [ ] Docs: update `docs/concepts/orchestrated-runs.md` (`The landing screen` section) to document the sign option and
+- [x] Docs: update `docs/concepts/orchestrated-runs.md` (`The landing screen` section) to document the sign option and
       commit status indicator.

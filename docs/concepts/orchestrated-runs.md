@@ -894,9 +894,9 @@ the branch locked. The replay prints `committed <branch> at <hash> (N task commi
 
 #### The landing screen
 
-The screen names the change, the run id, the branch, and the current checkout, then the branch's commit count, active
-grouping, and whether the branch is `signed` or `unsigned`. A preflight line says what the landing will do before it
-touches anything:
+The screen names the change, the run id, the branch, and the current checkout. Its branch line reads
+`branch  ·  N commit(s)  ·  per task  ·  unsigned`: commit count, active grouping, and signature status, so
+a run under `implement.commit = "sign"` or a branch signed here reads `signed`. A preflight line follows:
 
 - `✓ Ready to fast-forward into <current>`, or `✓ Ready to merge into <current>` when the branch has diverged.
 - `ℹ N matching change file(s) will be backed up to .good-vibes/runs/<id>/main-backup/`.
@@ -923,11 +923,12 @@ prints what happened (`merged <branch> into <current>` or `checked out <branch>`
 close-out in the main tree. An existing close-out points straight at `good-vibes done <slug>`, and a missing one names
 the close skill first. Every command and skill the hint names exists.
 
-`s` opens a confirmation screen naming the commit count and grouping. Confirming releases the terminal while the branch
-is replayed with signed commits, so a GPG pinentry or SSH passphrase prompt can read the keyboard. A success returns to
-the landing screen with the header reading `signed`, so a later `p` keeps the signatures; an error stays on the
-confirmation screen with the message and can be retried or left with `b`. A run that already signs its commits opens
-with `signed` and does not offer `s`, and a run without checkpoints has no trees to replay and does not offer it either.
+`s` opens a confirmation screen naming the branch, commit count, and grouping, with `Sign every commit` (`enter`/`s`)
+and `Back` (`b`/`esc`). It signs at the grouping on screen, so press `p` first where the screen offers it. Confirming
+removes the run worktree and replays signed commits while the terminal is released, so a GPG pinentry or SSH
+passphrase prompt can read the keyboard. Success returns with `signed` in the header and the option gone; a later `p`
+keeps the signatures. An error keeps the screen up, ready to retry or leave with `b`. A run that already signs its
+commits opens `signed` without the option, and a run without checkpoints has no trees to replay and no `s`.
 
 #### Recovery view
 
