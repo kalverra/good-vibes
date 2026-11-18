@@ -148,3 +148,7 @@ Effort: easy (prose, template, and generated doc updates verified by templates t
   `docs/reference/config.md`, `docs/reference/commands.md`, `docs/concepts/change-lifecycle.md`,
   `docs/concepts/orchestrated-runs.md`, and `docs/guides/getting-started.md`, then run `good-vibes docs index`,
   `good-vibes docs lint`, `good-vibes docs names`, and `good-vibes docs fences`.
+
+## Reviews
+
+- [x] Final review: claude@claude-sonnet-5-5

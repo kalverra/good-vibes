@@ -10,21 +10,14 @@ import (
 	"regexp"
 	"strings"
 
-	"gopkg.in/yaml.v3"
-
-	"github.com/kalverra/good-vibes/internal/frontmatter"
 	"github.com/kalverra/good-vibes/internal/markdown"
 )
 
 // CloseoutFile is the close-out an agent writes before a change closes.
 const CloseoutFile = "closeout.md"
 
-// CloseoutDraftKey is the front matter key that marks a close-out a person has
-// not reviewed yet.
-const CloseoutDraftKey = "draft"
-
-// CloseoutGuide is the close-out contract. The close skill and the run's draft
-// prompt both carry it, so the rules live in one place.
+// CloseoutGuide is the close-out contract. The close skill and the run's
+// close-out prompt both carry it, so the rules live in one place.
 //
 //go:embed closeout_guide.md
 var CloseoutGuide string
@@ -58,29 +51,6 @@ func (c *Change) LoadCloseout() (*Closeout, error) {
 	return &Closeout{Path: path, Body: string(content)}, nil
 }
 
-// IsDraft reports whether the close-out still carries the `draft: true`
-// marker a run writes.
-func (c *Closeout) IsDraft() bool {
-	return CloseoutIsDraft([]byte(c.Body))
-}
-
-// CloseoutIsDraft reports whether a close-out body still carries the
-// `draft: true` marker. A close-out without front matter, or with any other
-// draft value, is not a draft.
-func CloseoutIsDraft(content []byte) bool {
-	header, _, ok := frontmatter.Split(content)
-	if !ok {
-		return false
-	}
-	var meta struct {
-		Draft bool `yaml:"draft"`
-	}
-	if err := yaml.Unmarshal(header, &meta); err != nil {
-		return false
-	}
-	return meta.Draft
-}
-
 // Sections returns the body of each required section, in order. A missing or
 // empty section is an error that names every problem at once.
 func (c *Closeout) Sections() ([]string, error) {
@@ -101,28 +71,6 @@ func (c *Closeout) Sections() ([]string, error) {
 		return nil, fmt.Errorf("%s: %s", c.Path, strings.Join(problems, "; "))
 	}
 	return bodies, nil
-}
-
-// closeoutDraftProblem refuses a close-out a run drafted and nobody has
-// reviewed. Deleting the marker line is the person's record of reading it.
-// Force skips the check, and a missing close-out is left to closeoutSections.
-func closeoutDraftProblem(c *Change, force bool) error {
-	if force {
-		return nil
-	}
-	closeout, err := c.LoadCloseout()
-	if err != nil {
-		if errors.Is(err, fs.ErrNotExist) {
-			return nil
-		}
-		return err
-	}
-	if !closeout.IsDraft() {
-		return nil
-	}
-	return errors.New(
-		`closeout.md is still a draft: read it, delete "draft: true", then close, or pass --force`,
-	)
 }
 
 // closeoutSections loads and validates the close-out. Without one, force

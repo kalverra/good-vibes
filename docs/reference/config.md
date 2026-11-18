@@ -123,7 +123,7 @@ already uses the XDG path, and Windows uses `%AppData%\good-vibes\config.toml`.
 | `implement.prompts.handoff_reviewer` | `""` | Replacement handoff-review prompt template |
 | `implement.prompts.final_worker` | `""` | Replacement final gate fix prompt template |
 | `implement.prompts.final_reviewer` | `""` | Replacement whole-change final review prompt template; receives `.DocsMap`, `.TouchedDocs`, and `.ImpactDocs` |
-| `implement.prompts.closeout` | `""` | Replacement close-out draft prompt template |
+| `implement.prompts.closeout` | `""` | Replacement close-out prompt template |
 | `implement.profiles.<name>.*` |  | Named run settings: `worker`, `reviewers`, `max_rounds`, `reviewer_session`, `review_cadence`, `teams`, `review_context`, `prompts.*`, and `final.*` |
 | `implement.effort.<level>` | `{}` | Profile for a rating: the key is `easy`, `medium`, or `hard`, and the value names a profile. An unmapped level falls through to `implement.profile` |
 <!-- good-vibes:end config-keys -->

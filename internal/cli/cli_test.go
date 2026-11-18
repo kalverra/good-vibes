@@ -1884,7 +1884,7 @@ func TestDoneRefusesUnfinished(t *testing.T) {
 	assert.FileExists(t, h.path("docs/decisions/rate-limit-api.md"))
 }
 
-func TestDoneRefusesDraftCloseout(t *testing.T) {
+func TestDoneClosesCloseoutWithDraftFrontMatter(t *testing.T) {
 	t.Parallel()
 	h := newHarness(t)
 	h.mustRun("init")
@@ -1898,16 +1898,8 @@ func TestDoneRefusesDraftCloseout(t *testing.T) {
 			"## Implementation notes\n\nC.\n\n## Follow-ups\n\nD.\n",
 	)))
 
-	err := h.run("done", "rate-limit-api")
-	require.Error(t, err)
-	assert.Contains(t, err.Error(), "closeout.md is still a draft")
-	assert.Contains(t, err.Error(), `delete "draft: true"`)
-	assert.DirExists(t, h.path("changes/rate-limit-api"))
-	assert.NoFileExists(t, h.path("docs/decisions/rate-limit-api.md"))
-
-	out := h.mustRun("done", "rate-limit-api", "--force")
-	assert.Contains(t, out, "forced: skipped")
-	assert.NotContains(t, out, "draft-close-out", "forcedSkips no longer lists draft-close-out")
+	h.mustRun("done", "rate-limit-api")
+	assert.NoDirExists(t, h.path("changes/rate-limit-api"))
 	assert.FileExists(t, h.path("docs/decisions/rate-limit-api.md"))
 	adr, err := os.ReadFile(h.path("docs/decisions/rate-limit-api.md"))
 	require.NoError(t, err)

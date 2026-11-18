@@ -90,9 +90,6 @@ func (s *Store) PlanDone(slug string, opts DoneOptions) (*DonePlan, error) {
 		return nil, err
 	}
 
-	if err := closeoutDraftProblem(c, opts.Force); err != nil {
-		problems = append(problems, err.Error())
-	}
 	var closeout []string
 	sections, err := closeoutSections(c, opts.Force)
 	if err != nil {

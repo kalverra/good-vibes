@@ -474,7 +474,7 @@ Add per-key limits.
 	cfg := loaded.Config
 	cfg.DefaultHarness = "fake"
 	cfg.Implement.CallTimeout = "10s"
-	// Most loop tests exercise the task loop. Close-out tests turn the draft
+	// Most loop tests exercise the task loop. Close-out tests turn the close-out
 	// turn back on.
 	cfg.Implement.Closeout.Enabled = false
 	// Most loop tests exercise task cadence; phase cadence tests set it
