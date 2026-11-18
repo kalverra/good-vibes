@@ -13,6 +13,7 @@
 - [Let a change depend on other changes](change-dependencies.md): Add an optional `depends_on` list of change slugs to proposal front matter.
 - [Review once per change by default](change-review-cadence.md): Add a third value to `review_cadence`, `change`, and make it the default.
 - [Show the CI check in the hooks guide](ci-check-snippet.md): Add a short GitHub Actions example to the git hooks guide.
+- [Guide agents to write focused project config](configure-skill.md): Add one embedded configuration skill alongside the existing skills.
 - [Default implement and the Claude Code adapter](default-implement.md): Add `good-vibes implement <slug>`.
 - [Auto-discover models and harnesses](discover-models.md): Discover harnesses and models automatically and feed them to the preview screen.
 - [Pick the docs a change must re-check from what they cover](doc-coverage.md): Split the job by who does it best.
@@ -37,6 +38,7 @@
 - [Integrate with the Herdr desktop app](herdr-app.md): Make good-vibes work natively in the Herdr desktop app, in two parts that match today's two parts: 1.
 - [Live pipeline board for the running change](herdr-board.md): Add a live pipeline board to the Herdr mod that shows the running change's phases, active work, and task checklist.
 - [Herdr progress and notifications](herdr-display.md): When `HERDR_ENV=1`, report run progress to the current pane through `herdr pane report-metadata`: change, run, phase, task, and state.
+- [Pin mmdc for Herdr diagram rendering](herdr-mmdc-path.md): Extend the existing installation-time binary pinning to mmdc.
 - [Use native Herdr agent panes for live inspection](herdr-native-inspector.md): A run with one worker and one reviewer would look like this: Move the existing role-slot agent grid into the run's Herdr tab, beside the run terminal, and give the dashboard a Herdr-specific status-only composition.
 - [Consolidate the Herdr panel and add run, phase, and agent telemetry](herdr-panel-consolidate.md): Unify the Herdr panel into one change-and-run view, and extend run state and the status feed with rolled-up timing, token, and cost telemetry at the run, phase, and agent levels.
 - [Redesign the Herdr panel for phase progress and parallel runs](herdr-panel-redesign.md): Redesign the Herdr panel around phases and lanes, and extend the status feed to include the per-lane state that the binary already computes for `watch`.
@@ -86,6 +88,7 @@
 - [Two-column master-detail layout for the implement start screen](tui-implement-view.md): Restructure the start screen into three distinct visual regions: a full-width run header, a two-column master-detail split, and a contextual footer.
 - [Master-detail implement TUI layout](tui-master-detail.md): Put the plan, roster, and event log on the left and give the Live Inspector the full body height on the right, with progressive disclosure for completed work and active gates.
 - [Render the TUI dashboard from the run view](tui-run-view.md): The orchestrator sends a small event each time it saves run state.
+- [Add a safe repository update command](update-command.md): Add a dedicated repository `update` command with the same optional harness selection as `init`.
 - [Break down run usage by token kind, model, and role](usage-breakdown.md): Carry the detail the runner already has, add the cache-write count and a per-model split to the usage record, and draw the breakdown in the panel and the TUI.
 - [Use one usage value and one rollup for run spend](usage-rollup.md): Add one usage value type to the orchestrator with a single way to add two values together, including the per-role split.
 - [Redesign the verify gate as a pre-review check](verify-gate.md): Treat the gate as a pre-commit check the binary owns and the worker can rehearse.
