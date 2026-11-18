@@ -148,3 +148,7 @@ defaults, docs scan/lint/index, CLI docs list, agent/skill templates, and living
 - [x] Docs: update `GLOSSARY.md` (`Living docs`), `docs/concepts/living-docs.md`, `docs/reference/doc-front-matter.md`,
       `docs/reference/change-files.md`, and `docs/reference/config.md` to document `[docs.high_level.readme]`, its file
       guard, optional high-level front matter, and the README principles.
+
+## Reviews
+
+- [x] Final review: agy@gemini-4-argon-high

@@ -28,6 +28,8 @@ go tool good-vibes --help
 
 Or with [mise](https://mise.jdx.dev):
 
+<!-- good-vibes:unchecked a mise.toml, not good-vibes config -->
+
 ```toml
 # mise.toml
 [tools]
@@ -126,7 +128,10 @@ top = "opus"
 
 [implement]
 style = "orchestrated"
-verify = ["go test ./..."]
+
+[[implement.verify.checks]]
+name = "test"
+run = "go test ./..."
 
 [implement.profiles.careful]
 worker = "claude:top"
