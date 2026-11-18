@@ -145,7 +145,7 @@ func TestInitCreatesProject(t *testing.T) {
 	assert.Contains(t, string(agents), "# Agents\n\n<!-- good-vibes:begin -->")
 	assert.Contains(t, string(agents), "## good-vibes")
 	assert.Contains(t, string(agents), "### The Flow")
-	assert.Contains(t, string(agents), "`ARCHITECTURE.md` and `GLOSSARY.md`")
+	assert.Contains(t, string(agents), "`README.md`, `ARCHITECTURE.md`, and `GLOSSARY.md`")
 	assert.NotContains(t, string(agents), "gv-configure", "configure is a utility skill, not a lifecycle step")
 	assert.FileExists(t, h.path(".agents/skills/gv-docs/SKILL.md"))
 	assert.FileExists(t, h.path(".agents/skills/gv-configure/SKILL.md"))

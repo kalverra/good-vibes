@@ -141,7 +141,7 @@ defaults, docs scan/lint/index, CLI docs list, agent/skill templates, and living
       `[docs.high_level.readme]` (`guard = "file"`) to `internal/config/defaults.toml` (and add `readme` to `amends` in
       `changes/readme-doc-checks/proposal.md`), with unit tests in `internal/config/config_test.go`,
       `internal/docs/docs_test.go`, and `internal/check/check_test.go`.
-- [ ] Update `internal/templates/files/agents.md`, `AGENTS.md`, and the `propose`, `implement`, and `docs` skill
+- [x] Update `internal/templates/files/agents.md`, `AGENTS.md`, and the `propose`, `implement`, and `docs` skill
       templates (`internal/templates/files/skills/*/SKILL.md`, `.agents/skills/gv-*/SKILL.md`, and
       `internal/templates/testdata/golden/`) with the `readme` high-level guard and the Diátaxis front-door and
       inverted-pyramid rules, with template tests in `internal/templates/templates_test.go`.

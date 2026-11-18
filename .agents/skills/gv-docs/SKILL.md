@@ -36,8 +36,9 @@ The folders are configured in `good-vibes.toml`. The default split follows Diát
 - `reference/` — exact behavior: flags, endpoints, schemas
 - `decisions/` — one ADR per significant decision, written by `good-vibes done`
 
-Two single files sit outside `docs/` and are read first: `ARCHITECTURE.md` shows the system as diagrams, and
-`GLOSSARY.md` fixes the words the code and docs use. Both are configured under `[docs.high_level.<name>]`.
+Three single files sit outside `docs/` and are read first: `README.md` is the project's front door, `ARCHITECTURE.md`
+shows the system as diagrams, and `GLOSSARY.md` fixes the words the code and docs use. All three are configured under
+`[docs.high_level.<name>]`.
 
 ## Steps
 
@@ -60,7 +61,8 @@ Two single files sit outside `docs/` and are read first: `ARCHITECTURE.md` shows
    doc.
 6. Update the high-level docs in the same change. Add a term to `GLOSSARY.md` as you coin it. Edit `ARCHITECTURE.md`
    only when the change alters a module's responsibility, an invariant, or a cross-cutting concern, and only with an
-   accepted change that lists `architecture` in `amends`.
+   accepted change that lists `architecture` in `amends`. Edit `README.md` only when the change alters the project's
+   top-level overview, positioning, or quickstart, and only with an accepted change that lists `readme` in `amends`.
 7. Run `good-vibes docs lint`, then `good-vibes docs index` so every docs map matches. If a doc has generated regions,
    run `good-vibes docs generate` so their bodies match too.
 
@@ -120,6 +122,10 @@ fence below it. Mark a sample only when it cannot be made true. A marker that hi
   Overview is a `section` finding, and an Overview with no Mermaid fence is a `diagram` finding. Add more in How it
   works when the flow needs them. Update the diagram in the same change as the behavior. Other doc types use diagrams
   only where they clarify.
+- `README.md` is a Diátaxis front door and signpost, not a manual: orient the reader and route into `docs/` instead of
+  duplicating concepts, guides, runbooks, or reference docs. Structure it as an inverted pyramid: lead above the fold
+  with what the project is, why it matters, and a bare-bones quickstart before linking out to deeper docs. It needs no
+  YAML front matter, and editing it requires an accepted change that lists `readme` in `amends`.
 - `ARCHITECTURE.md` is a map, not an essay: each section leads with a diagram and prose only adds what the diagram
   cannot carry. Keep one idea per diagram and split the code map by layer.
 - `GLOSSARY.md` holds one `##` heading per term: the definition, then an optional `_Avoid:_` line. Adding a term is

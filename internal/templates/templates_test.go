@@ -293,3 +293,34 @@ func TestSkillsHaveFrontMatter(t *testing.T) {
 		})
 	}
 }
+
+func TestReadmeGuidanceInAgentsAndSkills(t *testing.T) {
+	t.Parallel()
+	normalize := func(b []byte) string {
+		return strings.Join(strings.Fields(string(b)), " ")
+	}
+	for _, guide := range []bool{false, true} {
+		agents, err := templates.Render(templates.TemplateAgents, templates.Data{Guide: guide})
+		require.NoError(t, err)
+		text := normalize(agents)
+		assert.Contains(t, text, "README.md")
+		assert.Contains(t, text, "amends `readme`")
+		assert.Contains(t, text, "Diátaxis front door")
+		assert.Contains(t, text, "inverted pyramid")
+	}
+
+	propose, err := templates.SkillBody("propose")
+	require.NoError(t, err)
+	assert.Contains(t, normalize(propose), "README.md")
+	assert.Contains(t, normalize(propose), "Add `readme` only when")
+
+	for _, skill := range []string{"implement", "docs"} {
+		body, err := templates.SkillBody(skill)
+		require.NoError(t, err)
+		text := normalize(body)
+		assert.Contains(t, text, "README.md")
+		assert.Contains(t, text, "`readme`")
+		assert.Contains(t, text, "Diátaxis front door")
+		assert.Contains(t, text, "inverted pyramid")
+	}
+}
