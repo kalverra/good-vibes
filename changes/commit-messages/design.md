@@ -236,7 +236,7 @@ formatting across all four replay shapes with backward-compatible fallbacks)
   `writePhaseFixNote` in `internal/orchestrate/prompt.go`, and wire `approveTask`, `checkpointPhaseFix`, and parallel
   `landLane` (`internal/orchestrate/lane.go`, `internal/orchestrate/group.go`) to populate `CommitSubject` and
   `CommitBody` on checkpoints with unit and run tests.
-- [ ] Add optional `NotePath` and `## Commit` guidance to `prompts/final-worker.md` and `prompts/integration-worker.md`
+- [x] Add optional `NotePath` and `## Commit` guidance to `prompts/final-worker.md` and `prompts/integration-worker.md`
   (`internal/orchestrate/prompt.go`, `internal/orchestrate/final.go`, `internal/orchestrate/integrate.go`) and wire
   `saveFinalCheckpoint` and `saveIntegrationCheckpoint` to read `## Commit` with deterministic fallbacks, with tests.
 - [ ] Docs: update `docs/concepts/orchestrated-runs.md` ("Handoffs and commits") and `docs/reference/config.md`

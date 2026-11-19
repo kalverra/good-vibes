@@ -36,6 +36,14 @@ Fix every issue above across the whole change. Keep the good patterns the review
 - The design lives at {{.DesignPath}}.
 
 {{.Checks}}
+{{if .NotePath}}
+
+## Commit note
+
+Write `{{.NotePath}}` last, after the fixes, with a `## Commit` section:
+- First line: an imperative, capitalized subject (target <=50 chars, max 72, no trailing period, no markdown backticks).
+- Blank line, then 1-3 sentences explaining why the fix was made rather than restating the diff.
+{{end}}
 
 {{if .Handoffs}}
 

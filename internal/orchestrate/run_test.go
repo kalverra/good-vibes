@@ -6538,3 +6538,89 @@ func TestRunParallelGroupCapturesLaneCommitSummary(t *testing.T) {
 	assert.Equal(t, "API", run.Checkpoints[1].CommitSubject)
 	assert.Equal(t, "- Implement phase 2 work: Supports phase 2 rate limiting.", run.Checkpoints[1].CommitBody)
 }
+
+func TestRunFinalGateCapturesCommitNote(t *testing.T) {
+	t.Parallel()
+	dir, cfg := newRunProject(t)
+	cfg.Implement.Final.Verify = gateConfig("test -f final-fixed")
+	cfg.Implement.Final.MaxRounds = 2
+	fake := &fakeHarness{}
+	var finalPrompt string
+	fake.onWorker = func(_ *fakeHarness, req harness.Request) error {
+		if req.Step.Kind != orchestrate.StepFinalFix {
+			return nil
+		}
+		finalPrompt = req.Prompt
+		if err := fsx.WriteFile(filepath.Join(req.Dir, "final-fixed"), []byte("fixed\n")); err != nil {
+			return err
+		}
+		noteRel := filepath.Join("changes", runSlug, change.HandoffsDir, change.NotesDir, change.FinalFixNoteName())
+		return fsx.WriteFile(filepath.Join(req.Dir, noteRel), []byte(
+			"## Commit\n\nFix final verify check\n\nCreates the marker file required by the final verify gate.\n",
+		))
+	}
+
+	run, output, err := startRun(t, dir, cfg, fake, false)
+	require.NoError(t, err, output)
+	assert.Equal(t, orchestrate.Done, run.Status)
+	assert.Contains(t, finalPrompt, change.FinalFixNoteName())
+	assert.Contains(t, finalPrompt, "## Commit")
+
+	last := run.Checkpoints[len(run.Checkpoints)-1]
+	assert.Equal(t, "final", last.Name)
+	assert.True(t, last.Final)
+	assert.Equal(t, "Fix final verify check", last.CommitSubject)
+	assert.Equal(t, "Creates the marker file required by the final verify gate.", last.CommitBody)
+}
+
+func TestRunParallelGroupIntegrationCapturesCommitNote(t *testing.T) {
+	t.Parallel()
+	dir, cfg := newRunProjectWithDesign(t, runConflictDesign)
+	cfg.Implement.Teams = 3
+	fake := &fakeHarness{skipWorkWrite: true}
+	var integrationPrompt string
+	fake.onWorker = func(_ *fakeHarness, req harness.Request) error {
+		if req.Step.Kind == orchestrate.StepIntegrate {
+			integrationPrompt = req.Prompt
+			if err := fsx.WriteFile(filepath.Join(req.Dir, "shared.txt"), []byte("resolved\n")); err != nil {
+				return err
+			}
+			noteRel := filepath.Join(
+				"changes",
+				runSlug,
+				change.HandoffsDir,
+				change.NotesDir,
+				change.IntegrateNoteName("surfaces"),
+			)
+			return fsx.WriteFile(filepath.Join(req.Dir, noteRel), []byte(
+				"## Commit\n\nResolve shared.txt merge conflict\n\nKeeps both parallel lanes compatible in the combined tree.\n",
+			))
+		}
+		phase := workerPhase(req)
+		if phase == 0 {
+			return nil
+		}
+		if err := laneWork(req); err != nil {
+			return err
+		}
+		if phase < 2 {
+			return nil
+		}
+		return fsx.WriteFile(
+			filepath.Join(req.Dir, "shared.txt"),
+			[]byte(fmt.Sprintf("phase %d\n", phase)),
+		)
+	}
+
+	run, output, err := startRun(t, dir, cfg, fake, false)
+	require.NoError(t, err, output)
+	assert.Equal(t, orchestrate.Done, run.Status)
+	assert.Contains(t, integrationPrompt, change.IntegrateNoteName("surfaces"))
+	assert.Contains(t, integrationPrompt, "## Commit")
+	require.Len(t, run.Checkpoints, 3)
+
+	intCP := run.Checkpoints[2]
+	assert.Equal(t, "integrate-surfaces", intCP.Name)
+	assert.Equal(t, "Resolve shared.txt merge conflict", intCP.CommitSubject)
+	assert.Equal(t, "Keeps both parallel lanes compatible in the combined tree.", intCP.CommitBody)
+}

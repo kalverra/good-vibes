@@ -80,7 +80,9 @@ func (r *runner) saveIntegrationCheckpoint(
 ) error {
 	name := integrationCheckpointName(r.run.Checkpoints, group.Name)
 	message := fmt.Sprintf("Integrate group %q", group.Name)
-	if err := r.saveCheckpoint(name, message, "", "", phase, todo, totals); err != nil {
+	l := r.lane()
+	commitSubject, commitBody := change.ParseCommitNote(l.readNote(l.integrateNotePath(group.Name)))
+	if err := r.saveCheckpoint(name, message, commitSubject, commitBody, phase, todo, totals); err != nil {
 		return err
 	}
 	r.report("integrated group %q (%s)", group.Name, name)
@@ -289,6 +291,7 @@ func (r *runner) integrateGroup(
 				Conflicts:  r.run.Group.Problem.Conflicts,
 				Verify:     r.run.Group.Problem.Verify,
 				Feedback:   feedback,
+				NotePath:   l.integrateNotePath(group.Name),
 				Handoffs:   docs.Handoff,
 				Proposal:   docs.Proposal,
 				Design:     docs.Design,

@@ -438,6 +438,7 @@ type integrationPrompt struct {
 	Conflicts  []string
 	Verify     string
 	Feedback   string
+	NotePath   string
 	Handoffs   string
 	Proposal   string
 	Design     string
@@ -474,6 +475,7 @@ type finalWorkerPrompt struct {
 	Intent     string
 	Good       []string
 	Issues     []string
+	NotePath   string
 	Handoffs   string
 	Proposal   string
 	Design     string

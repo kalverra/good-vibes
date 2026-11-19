@@ -373,6 +373,7 @@ func (l *lane) finalWorkerTurn(
 		Intent:     intent,
 		Good:       good,
 		Issues:     issues,
+		NotePath:   l.finalFixNotePath(),
 		Handoffs:   docs.Handoff,
 		Proposal:   docs.Proposal,
 		Design:     docs.Design,
@@ -681,18 +682,22 @@ func (r *runner) saveFinalCheckpoint(todo *change.Todo, totals Usage) error {
 	if err != nil {
 		return fmt.Errorf("checkpoint final: %w", err)
 	}
+	l := r.lane()
+	commitSubject, commitBody := change.ParseCommitNote(l.readNote(l.finalFixNotePath()))
 	r.run.Step = ""
 	r.run.Checkpoints = append(r.run.Checkpoints, Checkpoint{
-		Name:      name,
-		Ref:       snapshot.Ref,
-		Commit:    snapshot.Commit,
-		Tree:      snapshot.Tree,
-		Phase:     last.Number,
-		PhaseName: last.Name,
-		Final:     true,
-		Message:   message,
-		Usage:     totals,
-		At:        r.opts.Now().UTC().Format(time.RFC3339),
+		Name:          name,
+		Ref:           snapshot.Ref,
+		Commit:        snapshot.Commit,
+		Tree:          snapshot.Tree,
+		Phase:         last.Number,
+		PhaseName:     last.Name,
+		Final:         true,
+		Message:       message,
+		CommitSubject: commitSubject,
+		CommitBody:    commitBody,
+		Usage:         totals,
+		At:            r.opts.Now().UTC().Format(time.RFC3339),
 	})
 	if err := r.materialize(); err != nil {
 		return err

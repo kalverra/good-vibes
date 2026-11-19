@@ -420,6 +420,19 @@ func TestDefaultIntegrationTemplate(t *testing.T) {
 	assert.Contains(t, prompt, "Fixing checks run first, one at a time in config order")
 	assert.NotContains(t, prompt, "Run only the package tests you touch")
 	assert.NotContains(t, prompt, "Combined verify failed", "a conflict alone has no verify section")
+	assert.NotContains(t, prompt, "## Commit note", "NotePath is optional")
+
+	withNote, err := renderPrompt(tmpl, integrationPrompt{
+		Slug:       "rate-limit-api",
+		Group:      change.Group{Name: "surfaces", Phases: []change.Phase{{Number: 2, Name: "Storage"}}},
+		Phase:      change.Phase{Number: 2, Name: "Storage"},
+		NotePath:   "changes/rate-limit-api/handoffs/notes/integrate-surfaces.md",
+		DesignPath: "/tmp/design.md",
+	})
+	require.NoError(t, err)
+	assert.Contains(t, withNote, "## Commit note")
+	assert.Contains(t, withNote, "changes/rate-limit-api/handoffs/notes/integrate-surfaces.md")
+	assert.Contains(t, withNote, "## Commit")
 }
 
 func TestDefaultFinalWorkerTemplateVerifyRules(t *testing.T) {
@@ -448,4 +461,15 @@ func TestDefaultFinalWorkerTemplateVerifyRules(t *testing.T) {
 	})
 	require.NoError(t, err)
 	assert.Contains(t, none, "This project configures no checks.")
+	assert.NotContains(t, none, "## Commit note", "NotePath is optional")
+
+	withNote, err := renderPrompt(tmpl, finalWorkerPrompt{
+		Slug:       "rate-limit-api",
+		NotePath:   "changes/rate-limit-api/handoffs/notes/final-fix.md",
+		DesignPath: "/tmp/design.md",
+	})
+	require.NoError(t, err)
+	assert.Contains(t, withNote, "## Commit note")
+	assert.Contains(t, withNote, "changes/rate-limit-api/handoffs/notes/final-fix.md")
+	assert.Contains(t, withNote, "## Commit")
 }

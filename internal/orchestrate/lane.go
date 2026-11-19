@@ -705,6 +705,16 @@ func (l *lane) phaseFixNotePath(phase int) string {
 	return filepath.Join(l.notesDir(), change.PhaseFixNoteName(phase))
 }
 
+// finalFixNotePath is where a final gate fix turn writes its note.
+func (l *lane) finalFixNotePath() string {
+	return filepath.Join(l.notesDir(), change.FinalFixNoteName())
+}
+
+// integrateNotePath is where a parallel group integration turn writes its note.
+func (l *lane) integrateNotePath(group string) string {
+	return filepath.Join(l.notesDir(), change.IntegrateNoteName(group))
+}
+
 // feedbackName is the feedback file for this lane. A group lane adds its phase
 // tag so two teams never write the same file.
 func (l *lane) feedbackName() string {

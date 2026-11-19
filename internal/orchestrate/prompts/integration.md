@@ -37,6 +37,14 @@ Fix the combined result.
 - The design lives at {{.DesignPath}}.
 
 {{.Checks}}
+{{if .NotePath}}
+
+## Commit note
+
+Write `{{.NotePath}}` last, after the integration fix, with a `## Commit` section:
+- First line: an imperative, capitalized subject (target <=50 chars, max 72, no trailing period, no markdown backticks).
+- Blank line, then 1-3 sentences explaining why the fix was made rather than restating the diff.
+{{end}}
 
 {{if .Feedback}}
 
