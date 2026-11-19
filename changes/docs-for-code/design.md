@@ -208,7 +208,7 @@ git/handoff extraction in `done`, a new CLI lookup command, and agent instructio
       and transitive `related`), add optional git-history ADR lookup in `internal/gitx/`, and wire
       `good-vibes docs for <path...>` (`--type`, `--json`, `--git`) in `internal/cli/docs_cmds.go`, with unit and CLI
       tests.
-- [ ] Update `internal/templates/files/agents.md`, `AGENTS.md`, `internal/templates/files/skills/design/SKILL.md`,
+- [x] Update `internal/templates/files/agents.md`, `AGENTS.md`, `internal/templates/files/skills/design/SKILL.md`,
       `internal/templates/files/skills/implement/SKILL.md`, and `.agents/skills/gv-{design,implement}/SKILL.md` to
       recommend `good-vibes docs for <path>` before editing unfamiliar code, with template tests passing.
 - [ ] Docs: regenerate `docs/reference/commands.md` via `good-vibes docs generate` and document `good-vibes docs for` in
