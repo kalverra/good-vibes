@@ -211,5 +211,5 @@ git/handoff extraction in `done`, a new CLI lookup command, and agent instructio
 - [x] Update `internal/templates/files/agents.md`, `AGENTS.md`, `internal/templates/files/skills/design/SKILL.md`,
       `internal/templates/files/skills/implement/SKILL.md`, and `.agents/skills/gv-{design,implement}/SKILL.md` to
       recommend `good-vibes docs for <path>` before editing unfamiliar code, with template tests passing.
-- [ ] Docs: regenerate `docs/reference/commands.md` via `good-vibes docs generate` and document `good-vibes docs for` in
+- [x] Docs: regenerate `docs/reference/commands.md` via `good-vibes docs generate` and document `good-vibes docs for` in
   `docs/concepts/living-docs.md`.
