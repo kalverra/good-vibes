@@ -90,9 +90,9 @@ term is free; redefining or removing one needs a change that amends the glossary
 ignoring case and that each has a definition.
 
 Any other top-level Markdown file outside `docs/` emits a `root-doc` finding unless it is a standard repository
-meta-file (`AGENTS.md`, `CLAUDE.md`, `CONTRIBUTING.md`, `CHANGELOG.md`, `CODE_OF_CONDUCT.md`, `SECURITY.md`,
-`LICENSE.md`) or matches `docs.lint.root_doc_ignore`. Move stray manuals under `docs/`, register them under
-`[docs.high_level]`, or ignore them explicitly.
+meta-file (listed in [the front matter reference](../reference/doc-front-matter.md#lint-rules)) or matches
+`docs.lint.root_doc_ignore`. Move stray manuals under `docs/`, register them under `[docs.high_level]`, or ignore
+them explicitly.
 
 ## Front matter
 

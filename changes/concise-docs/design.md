@@ -173,3 +173,7 @@ Effort: easy (focused prompt, skill, and doc edits following existing embedded t
   discovery and rendering in `internal/templates/templates_test.go`.
 - [x] Docs: update `docs/concepts/living-docs.md` with the doc-vs-comment boundary and `gv-docs-prune`, and update
   `docs/guides/agent-access.md` if it enumerates embedded skills.
+
+## Reviews
+
+- [x] Final review: agy@gemini-4-neon-high

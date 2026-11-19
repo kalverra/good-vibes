@@ -34,8 +34,8 @@ full text. `good-vibes --version` prints the build version, which the release st
 <!-- good-vibes:end commands-setup -->
 
 `init` writes `good-vibes.toml`, `AGENTS.md`, the `.agents/skills/gv-*/` skills, the `changes/` and `docs/` folders, and
-each configured high-level doc. The skills include `gv-configure`, which helps an agent write project checks; it is not
-a lifecycle step, so the `AGENTS.md` flow does not mention it.
+each configured high-level doc. The skills include `gv-configure` (project checks) and `gv-docs-prune` (doc compaction);
+neither is a lifecycle step, so the `AGENTS.md` flow does not mention them.
 
 On a repo set up by an older release, `init` moves `.agents/skills/<step>` to `.agents/skills/gv-<step>` when the
 folder's front matter names that step, rewrites only the `name:` value so every hand edit survives, and prints `moved`.
@@ -68,7 +68,7 @@ upgrading the binary.
 
 `skills install` writes a `gv-<skill>/SKILL.md` stub for every embedded skill into a harness's user-level skills folder,
 so agents can find the flow in repos that never ran `init`. The set covers the five lifecycle steps plus `gv-configure`
-for project setup. With no `--harness`, it installs for every harness whose user folder already exists. The table holds
+for project setup and `gv-docs-prune` for doc compaction. With no `--harness`, it installs for every harness whose user folder already exists. The table holds
 `claude` (`~/.claude/skills`), `codex` (`~/.agents/skills`), `opencode` (`~/.config/opencode/skills`), and `agy`
 (`~/.gemini/config/skills`), each confirmed against that harness's docs. `--dir` writes into an explicit skills folder
 instead, for harnesses the table does not cover, and accepts `~` and relative paths. Each stub carries the embedded
@@ -119,10 +119,9 @@ user config. See [configuration](config.md#herdr-app).
 | `good-vibes watch [slug] [--hold] [--interval <duration>] [--lines <n>] [--once] [--run <name>] [--width <n>]` | Watch a run in a live dashboard |
 <!-- good-vibes:end commands-changes -->
 
-`guide` with no argument prints the flow overview. `guide <skill>` prints the embedded skill for one skill (`propose`,
-`design`, `implement`, `docs`, `close`, or `configure`) without its front matter, and accepts the harness-facing
-`gv-<skill>` name for the same skill. `configure` is the setup skill, not a lifecycle step. An unknown name fails and
-lists the valid ones. When the repo has its own `.agents/skills/gv-<skill>/SKILL.md`, the guide names it and says it
+`guide` with no argument prints the flow overview. `guide <skill>` prints the embedded skill (`propose`, `design`,
+`implement`, `docs`, `close`, `configure`, or `docs-prune`) without its front matter, and accepts `gv-<skill>` too.
+`configure` and `docs-prune` are utility skills, not lifecycle steps. An unknown name fails and lists the valid ones. When the repo has its own `.agents/skills/gv-<skill>/SKILL.md`, the guide names it and says it
 takes precedence, then prints the embedded text below. The overview is the same text `init` writes into `AGENTS.md`,
 pointed at `guide` instead of repo skills, so the two cannot drift. It needs no project setup and works outside a repo,
 where it skips the repo notes. `propose` and `design` print a one-line `Next:` hint that points at `guide`; a repo skill

@@ -1,7 +1,6 @@
 package docs_test
 
 import (
-	"path/filepath"
 	"testing"
 
 	"github.com/stretchr/testify/assert"
@@ -9,7 +8,6 @@ import (
 
 	"github.com/kalverra/good-vibes/internal/config"
 	"github.com/kalverra/good-vibes/internal/docs"
-	"github.com/kalverra/good-vibes/internal/fsx"
 )
 
 func overlapConfig() config.DocsConfig {
@@ -31,10 +29,13 @@ func overlapFindings(findings []docs.Finding) []docs.Finding {
 
 func TestLintCoversOverlapSameType(t *testing.T) {
 	t.Parallel()
-	root := newProject(t, map[string]string{
-		"internal/alpha/a.go": "package alpha\n",
-		"internal/beta/b.go":  "package beta\n",
-		"docs/concepts/a.md": `---
+
+	t.Run("multiple overlapping entries emit one finding", func(t *testing.T) {
+		t.Parallel()
+		root := newProject(t, map[string]string{
+			"internal/alpha/a.go": "package alpha\n",
+			"internal/beta/b.go":  "package beta\n",
+			"docs/concepts/a.md": `---
 id: alpha-a
 title: Alpha A
 type: concept
@@ -45,7 +46,7 @@ covers:
 ---
 # Alpha A
 `,
-		"docs/concepts/b.md": `---
+			"docs/concepts/b.md": `---
 id: alpha-b
 title: Alpha B
 type: concept
@@ -56,13 +57,84 @@ covers:
 ---
 # Alpha B
 `,
+		})
+
+		findings := overlapFindings(scan(t, root).Lint(overlapConfig(), docs.LintOptions{}))
+		require.Len(t, findings, 1, "multiple overlapping entries on the same doc pair emit one finding")
+		assert.Equal(t, "docs/concepts/b.md", findings[0].Rel)
+		assert.Equal(t, docs.SeverityWarn, findings[0].Severity)
+		assert.Contains(t, findings[0].Message, "docs/concepts/a.md")
 	})
 
-	findings := overlapFindings(scan(t, root).Lint(overlapConfig(), docs.LintOptions{}))
-	require.Len(t, findings, 1, "multiple overlapping entries on the same doc pair emit one finding")
-	assert.Equal(t, "docs/concepts/b.md", findings[0].Rel)
-	assert.Equal(t, docs.SeverityWarn, findings[0].Severity)
-	assert.Contains(t, findings[0].Message, "docs/concepts/a.md")
+	t.Run("nested-only covers overlap emits finding", func(t *testing.T) {
+		t.Parallel()
+		root := newProject(t, map[string]string{
+			"internal/beta/b.go": "package beta\n",
+			"docs/concepts/a.md": `---
+id: beta-a
+title: Beta A
+type: concept
+summary: Covers beta directory.
+covers:
+  - internal/beta
+---
+# Beta A
+`,
+			"docs/concepts/b.md": `---
+id: beta-b
+title: Beta B
+type: concept
+summary: Covers file inside beta.
+covers:
+  - internal/beta/b.go
+---
+# Beta B
+`,
+		})
+
+		findings := overlapFindings(scan(t, root).Lint(overlapConfig(), docs.LintOptions{}))
+		require.Len(t, findings, 1)
+		assert.Equal(t, "docs/concepts/b.md", findings[0].Rel)
+		assert.Equal(t, docs.SeverityWarn, findings[0].Severity)
+		assert.Contains(t, findings[0].Message, "docs/concepts/a.md")
+	})
+
+	t.Run("related does not suppress same-type overlap", func(t *testing.T) {
+		t.Parallel()
+		root := newProject(t, map[string]string{
+			"internal/alpha/a.go": "package alpha\n",
+			"docs/concepts/a.md": `---
+id: alpha-a
+title: Alpha A
+type: concept
+summary: Covers alpha.
+covers:
+  - internal/alpha
+related:
+  - alpha-b
+---
+# Alpha A
+`,
+			"docs/concepts/b.md": `---
+id: alpha-b
+title: Alpha B
+type: concept
+summary: Also covers alpha.
+covers:
+  - internal/alpha
+related:
+  - alpha-a
+---
+# Alpha B
+`,
+		})
+
+		findings := overlapFindings(scan(t, root).Lint(overlapConfig(), docs.LintOptions{}))
+		require.Len(t, findings, 1)
+		assert.Equal(t, "docs/concepts/b.md", findings[0].Rel)
+		assert.Equal(t, docs.SeverityWarn, findings[0].Severity)
+		assert.Contains(t, findings[0].Message, "docs/concepts/a.md")
+	})
 }
 
 func TestLintCoversOverlapCrossType(t *testing.T) {
@@ -213,5 +285,4 @@ covers:
 	findings := overlapFindings(scan(t, root).Lint(errCfg, docs.LintOptions{}))
 	require.Len(t, findings, 1)
 	assert.Equal(t, docs.SeverityError, findings[0].Severity)
-	require.NoError(t, fsx.WriteFile(filepath.Join(root, "keep.txt"), []byte("ok\n")))
 }
