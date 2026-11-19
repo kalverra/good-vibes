@@ -4,6 +4,7 @@ title: Living docs
 type: concept
 summary: docs/ describes the system as it is now and is updated by every change.
 tags: [docs, flow]
+related: [doc-front-matter]
 covers:
   - internal/docs
   - internal/frontmatter
@@ -75,6 +76,11 @@ The glossary holds one `##` heading per term. The body is the definition, then a
 term is free; redefining or removing one needs a change that amends the glossary. Lint checks that terms are unique
 ignoring case and that each has a definition.
 
+Any other top-level Markdown file outside `docs/` emits a `root-doc` finding unless it is a standard repository
+meta-file (`AGENTS.md`, `CLAUDE.md`, `CONTRIBUTING.md`, `CHANGELOG.md`, `CODE_OF_CONDUCT.md`, `SECURITY.md`,
+`LICENSE.md`) or matches `docs.lint.root_doc_ignore`. Move stray manuals under `docs/`, register them under
+`[docs.high_level]`, or ignore them explicitly.
+
 ## Front matter
 
 Every doc under `docs/` starts with YAML front matter: an id, a title, a type, and a one-sentence summary. High-level
@@ -86,6 +92,10 @@ and `docs list`, while body and shape checks still run. The full field list is i
 directory covers every path under it. Globs are not allowed: an old `sources` glob grew to match files the doc never
 described. Lint checks that each entry exists, is listed once, and never appears on a decision doc. A path a change
 deletes fails lint until the doc that covers it drops the entry, even when the change did not edit the doc.
+
+To prevent duplicate docs, `covers-overlap` checks non-decision docs for identical or nested `covers` entries. Same-type
+overlaps always report so one topic stays in one doc; cross-type overlaps (such as a concept and a reference doc) stay
+quiet when either doc links to the other via `related`.
 
 ## Names in code spans
 
@@ -210,4 +220,5 @@ command keeps the gaps visible without making every unmapped folder a failing ch
 ## Lint levels
 
 Changed docs are checked harder than existing ones. The defaults are `docs.lint.changed = "error"` and
-`docs.lint.existing = "warn"`. A full CI pass uses `good-vibes docs lint --all` to treat every doc as changed.
+`docs.lint.existing = "warn"`. `docs.lint.covers_overlap` and `docs.lint.root_docs` both default to `"warn"` and accept
+`"off"`, `"warn"`, or `"error"`. A full CI pass uses `good-vibes docs lint --all` to treat every doc as changed.

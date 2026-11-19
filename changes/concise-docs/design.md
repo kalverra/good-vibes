@@ -156,7 +156,7 @@ detection to avoid false positives on intentional concept-reference pairs)
   `lintCoversOverlap` (`internal/docs/overlap.go`) and `lintRootDocs` (`internal/docs/rootdocs.go`) wired into
   `Scan.Lint` in `internal/docs/lint.go`, with unit tests covering same-type overlap, linked vs. unlinked cross-type
   overlap, standard root meta-files, high-level docs, ignore globs, and severity levels.
-- [ ] Docs: regenerate `docs/reference/config.md` via `good-vibes docs generate`, document `covers-overlap` and
+- [x] Docs: regenerate `docs/reference/config.md` via `good-vibes docs generate`, document `covers-overlap` and
   `root-doc` in `docs/reference/doc-front-matter.md` and `docs/concepts/living-docs.md`, and add explicit `related`
   links on any intentional overlapping pairs in this repo so `good-vibes docs lint --all` has no new warnings.
 

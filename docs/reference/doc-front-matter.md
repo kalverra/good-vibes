@@ -4,6 +4,7 @@ title: Doc front matter
 type: reference
 summary: The fields, doc types, and lint rules for files under docs/.
 tags: [docs]
+related: [living-docs]
 covers:
   - internal/docs
   - internal/frontmatter
@@ -166,10 +167,12 @@ valid before a project turns a check on.
 - ids are unique
 - every `related` id resolves
 - every `covers` entry is a plain project-relative path, listed once, and exists
+- non-decision docs do not have overlapping `covers` entries (`covers-overlap`): same-type docs with identical or nested `covers` always report; cross-type docs report unless either names the other in `related`
 - a decision doc carries no `covers`: an ADR records history and never goes on the impact list
 - a table of three or more names from one configured vocabulary is hand-written (`hand-table`); make it a generated
   region
 - every `good-vibes:unchecked` marker gives a reason and sits above a fence
+- top-level Markdown files outside `docs.root` (`root-doc`) are configured under `[docs.high_level.<name>]`, are standard repository meta-files (`AGENTS.md`, `CLAUDE.md`, `CONTRIBUTING.md`, `CHANGELOG.md`, `CODE_OF_CONDUCT.md`, `SECURITY.md`, `LICENSE.md`), or match `docs.lint.root_doc_ignore`
 
 The built-in types set these budgets; a new type starts with them off until it sets `max_lines`,
 `max_spans_per_100_lines`, or `allowed_fences`; see [configuration](config.md#doc-types). A doc can loosen them with a
@@ -187,4 +190,6 @@ above apply too.
 
 Severity comes from the config. Changed files use `docs.lint.changed` and everything else uses `docs.lint.existing`.
 Both accept `off`, `warn`, or `error`. A missing `covers` entry uses the changed level when the entry, or a path under
-it, changed, so a change that deletes code fails until the doc covering it drops the entry.
+it, changed, so a change that deletes code fails until the doc covering it drops the entry. `covers-overlap` and
+`root-doc` use `docs.lint.covers_overlap` and `docs.lint.root_docs` (both default to `warn` and accept `off`, `warn`,
+or `error`).
