@@ -235,7 +235,7 @@ reasons must stay identical across tasks, phase reviews, integration, and the fi
 
 ### Phase 1: The round loop runs tasks
 
-- [ ] Record the round trace golden from today's code for the four scenarios, then add `round.go` with `runRounds`,
+- [x] Record the round trace golden from today's code for the four scenarios, then add `round.go` with `runRounds`,
       `roundSpec`, `localStage`, `fileFeedback`, and `l.active` (read first by `budgets` and `maxVerifyFails`), and move
       `lane.task` onto it. Add `round_test.go` table tests for stops, entry stages, saves, and the sink calls. The
       golden and every existing run test pass unchanged. Add "Round loop" to `GLOSSARY.md`.

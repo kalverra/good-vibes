@@ -1,0 +1,656 @@
+{
+  "events": [
+    {
+      "kind": "log",
+      "phase": 1,
+      "task": 1,
+      "round": 1
+    },
+    {
+      "kind": "log",
+      "phase": 1,
+      "task": 1,
+      "round": 1
+    },
+    {
+      "kind": "log",
+      "phase": 1,
+      "task": 1,
+      "round": 1
+    },
+    {
+      "kind": "log",
+      "phase": 1,
+      "task": 1,
+      "round": 1
+    },
+    {
+      "kind": "log",
+      "phase": 1,
+      "task": 1,
+      "round": 1
+    },
+    {
+      "kind": "run-started",
+      "phase": 1,
+      "task": 1,
+      "round": 1
+    },
+    {
+      "kind": "phase-started",
+      "phase": 1,
+      "task": 1,
+      "round": 1
+    },
+    {
+      "kind": "log",
+      "phase": 1,
+      "task": 1,
+      "round": 1
+    },
+    {
+      "kind": "progress",
+      "phase": 1,
+      "task": 1,
+      "round": 1
+    },
+    {
+      "kind": "task-started",
+      "phase": 1,
+      "task": 1,
+      "round": 1,
+      "attempt": 1,
+      "max_verify_fails": 5
+    },
+    {
+      "kind": "log",
+      "phase": 1,
+      "task": 1,
+      "round": 1
+    },
+    {
+      "kind": "progress",
+      "phase": 1,
+      "task": 1,
+      "round": 1,
+      "attempt": 1,
+      "max_verify_fails": 5
+    },
+    {
+      "kind": "worker-started",
+      "phase": 1,
+      "task": 1,
+      "round": 1,
+      "attempt": 1,
+      "max_verify_fails": 5
+    },
+    {
+      "kind": "state",
+      "phase": 1,
+      "task": 1,
+      "round": 1
+    },
+    {
+      "kind": "session",
+      "phase": 1,
+      "task": 1,
+      "round": 1,
+      "attempt": 1,
+      "max_verify_fails": 5
+    },
+    {
+      "kind": "worker-done",
+      "phase": 1,
+      "task": 1,
+      "round": 1,
+      "attempt": 1,
+      "max_verify_fails": 5
+    },
+    {
+      "kind": "verify-started",
+      "phase": 1,
+      "task": 1,
+      "round": 1,
+      "attempt": 1,
+      "max_verify_fails": 5
+    },
+    {
+      "kind": "state",
+      "phase": 1,
+      "task": 1,
+      "round": 1
+    },
+    {
+      "kind": "check",
+      "phase": 1,
+      "task": 1,
+      "round": 1,
+      "attempt": 1,
+      "max_verify_fails": 5
+    },
+    {
+      "kind": "check",
+      "phase": 1,
+      "task": 1,
+      "round": 1,
+      "attempt": 1,
+      "max_verify_fails": 5
+    },
+    {
+      "kind": "check",
+      "phase": 1,
+      "task": 1,
+      "round": 1,
+      "attempt": 1,
+      "max_verify_fails": 5
+    },
+    {
+      "kind": "check",
+      "phase": 1,
+      "task": 1,
+      "round": 1,
+      "attempt": 1,
+      "max_verify_fails": 5
+    },
+    {
+      "kind": "verify-done",
+      "phase": 1,
+      "task": 1,
+      "round": 1,
+      "attempt": 1,
+      "max_verify_fails": 5
+    },
+    {
+      "kind": "state",
+      "phase": 1,
+      "task": 1,
+      "round": 1
+    },
+    {
+      "kind": "log",
+      "phase": 1,
+      "task": 1,
+      "round": 1
+    },
+    {
+      "kind": "approved",
+      "phase": 1,
+      "task": 1,
+      "round": 1,
+      "attempt": 1,
+      "max_verify_fails": 5
+    },
+    {
+      "kind": "state",
+      "phase": 1,
+      "task": 2,
+      "round": 1
+    },
+    {
+      "kind": "log",
+      "phase": 1,
+      "task": 2,
+      "round": 1
+    },
+    {
+      "kind": "log",
+      "phase": 1,
+      "task": 2,
+      "round": 1
+    },
+    {
+      "kind": "progress",
+      "phase": 1,
+      "task": 2,
+      "round": 1,
+      "attempt": 1,
+      "max_verify_fails": 5
+    },
+    {
+      "kind": "review-started",
+      "phase": 1,
+      "task": 2,
+      "round": 1,
+      "attempt": 1,
+      "max_verify_fails": 5
+    },
+    {
+      "kind": "state",
+      "phase": 1,
+      "task": 2,
+      "round": 1
+    },
+    {
+      "kind": "review-done",
+      "phase": 1,
+      "task": 2,
+      "round": 1,
+      "attempt": 1,
+      "max_verify_fails": 5
+    },
+    {
+      "kind": "session",
+      "phase": 1,
+      "task": 2,
+      "round": 1,
+      "attempt": 1,
+      "max_verify_fails": 5
+    },
+    {
+      "kind": "log",
+      "phase": 1,
+      "task": 2,
+      "round": 1
+    },
+    {
+      "kind": "feedback",
+      "phase": 1,
+      "task": 2,
+      "round": 1,
+      "attempt": 1,
+      "max_verify_fails": 5
+    },
+    {
+      "kind": "state",
+      "phase": 1,
+      "task": 2,
+      "round": 2
+    },
+    {
+      "kind": "log",
+      "phase": 1,
+      "task": 2,
+      "round": 2
+    },
+    {
+      "kind": "progress",
+      "phase": 1,
+      "task": 2,
+      "round": 2,
+      "attempt": 2,
+      "max_verify_fails": 5
+    },
+    {
+      "kind": "worker-started",
+      "phase": 1,
+      "task": 2,
+      "round": 2,
+      "attempt": 2,
+      "max_verify_fails": 5
+    },
+    {
+      "kind": "state",
+      "phase": 1,
+      "task": 2,
+      "round": 2
+    },
+    {
+      "kind": "session",
+      "phase": 1,
+      "task": 2,
+      "round": 2,
+      "attempt": 2,
+      "max_verify_fails": 5
+    },
+    {
+      "kind": "worker-done",
+      "phase": 1,
+      "task": 2,
+      "round": 2,
+      "attempt": 2,
+      "max_verify_fails": 5
+    },
+    {
+      "kind": "verify-started",
+      "phase": 1,
+      "task": 2,
+      "round": 2,
+      "attempt": 2,
+      "max_verify_fails": 5
+    },
+    {
+      "kind": "state",
+      "phase": 1,
+      "task": 2,
+      "round": 2
+    },
+    {
+      "kind": "check",
+      "phase": 1,
+      "task": 2,
+      "round": 2,
+      "attempt": 2,
+      "max_verify_fails": 5
+    },
+    {
+      "kind": "check",
+      "phase": 1,
+      "task": 2,
+      "round": 2,
+      "attempt": 2,
+      "max_verify_fails": 5
+    },
+    {
+      "kind": "check",
+      "phase": 1,
+      "task": 2,
+      "round": 2,
+      "attempt": 2,
+      "max_verify_fails": 5
+    },
+    {
+      "kind": "check",
+      "phase": 1,
+      "task": 2,
+      "round": 2,
+      "attempt": 2,
+      "max_verify_fails": 5
+    },
+    {
+      "kind": "verify-done",
+      "phase": 1,
+      "task": 2,
+      "round": 2,
+      "attempt": 2,
+      "max_verify_fails": 5
+    },
+    {
+      "kind": "log",
+      "phase": 1,
+      "task": 2,
+      "round": 2
+    },
+    {
+      "kind": "feedback",
+      "phase": 1,
+      "task": 2,
+      "round": 2,
+      "attempt": 2,
+      "max_verify_fails": 5
+    },
+    {
+      "kind": "state",
+      "phase": 1,
+      "task": 2,
+      "round": 2
+    },
+    {
+      "kind": "log",
+      "phase": 1,
+      "task": 2,
+      "round": 2
+    },
+    {
+      "kind": "progress",
+      "phase": 1,
+      "task": 2,
+      "round": 2,
+      "attempt": 3,
+      "verify_fails": 1,
+      "max_verify_fails": 5
+    },
+    {
+      "kind": "worker-started",
+      "phase": 1,
+      "task": 2,
+      "round": 2,
+      "attempt": 3,
+      "verify_fails": 1,
+      "max_verify_fails": 5
+    },
+    {
+      "kind": "session",
+      "phase": 1,
+      "task": 2,
+      "round": 2,
+      "attempt": 3,
+      "verify_fails": 1,
+      "max_verify_fails": 5
+    },
+    {
+      "kind": "state",
+      "phase": 1,
+      "task": 2,
+      "round": 2
+    },
+    {
+      "kind": "session",
+      "phase": 1,
+      "task": 2,
+      "round": 2,
+      "attempt": 3,
+      "verify_fails": 1,
+      "max_verify_fails": 5
+    },
+    {
+      "kind": "worker-done",
+      "phase": 1,
+      "task": 2,
+      "round": 2,
+      "attempt": 3,
+      "verify_fails": 1,
+      "max_verify_fails": 5
+    },
+    {
+      "kind": "verify-started",
+      "phase": 1,
+      "task": 2,
+      "round": 2,
+      "attempt": 3,
+      "verify_fails": 1,
+      "max_verify_fails": 5
+    },
+    {
+      "kind": "state",
+      "phase": 1,
+      "task": 2,
+      "round": 2
+    },
+    {
+      "kind": "check",
+      "phase": 1,
+      "task": 2,
+      "round": 2,
+      "attempt": 3,
+      "verify_fails": 1,
+      "max_verify_fails": 5
+    },
+    {
+      "kind": "check",
+      "phase": 1,
+      "task": 2,
+      "round": 2,
+      "attempt": 3,
+      "verify_fails": 1,
+      "max_verify_fails": 5
+    },
+    {
+      "kind": "check",
+      "phase": 1,
+      "task": 2,
+      "round": 2,
+      "attempt": 3,
+      "verify_fails": 1,
+      "max_verify_fails": 5
+    },
+    {
+      "kind": "check",
+      "phase": 1,
+      "task": 2,
+      "round": 2,
+      "attempt": 3,
+      "verify_fails": 1,
+      "max_verify_fails": 5
+    },
+    {
+      "kind": "verify-done",
+      "phase": 1,
+      "task": 2,
+      "round": 2,
+      "attempt": 3,
+      "verify_fails": 1,
+      "max_verify_fails": 5
+    },
+    {
+      "kind": "state",
+      "phase": 1,
+      "task": 2,
+      "round": 2
+    },
+    {
+      "kind": "log",
+      "phase": 1,
+      "task": 2,
+      "round": 2
+    },
+    {
+      "kind": "progress",
+      "phase": 1,
+      "task": 2,
+      "round": 2,
+      "attempt": 3,
+      "max_verify_fails": 5
+    },
+    {
+      "kind": "review-started",
+      "phase": 1,
+      "task": 2,
+      "round": 2,
+      "attempt": 3,
+      "max_verify_fails": 5
+    },
+    {
+      "kind": "session",
+      "phase": 1,
+      "task": 2,
+      "round": 2,
+      "attempt": 3,
+      "max_verify_fails": 5
+    },
+    {
+      "kind": "state",
+      "phase": 1,
+      "task": 2,
+      "round": 2
+    },
+    {
+      "kind": "review-done",
+      "phase": 1,
+      "task": 2,
+      "round": 2,
+      "attempt": 3,
+      "max_verify_fails": 5
+    },
+    {
+      "kind": "session",
+      "phase": 1,
+      "task": 2,
+      "round": 2,
+      "attempt": 3,
+      "max_verify_fails": 5
+    },
+    {
+      "kind": "log",
+      "phase": 1,
+      "task": 2,
+      "round": 2
+    },
+    {
+      "kind": "handoff-started",
+      "phase": 1,
+      "task": 2,
+      "round": 2,
+      "attempt": 3,
+      "max_verify_fails": 5
+    },
+    {
+      "kind": "state",
+      "phase": 1,
+      "task": 2,
+      "round": 2
+    },
+    {
+      "kind": "state",
+      "phase": 1,
+      "task": 2,
+      "round": 2
+    },
+    {
+      "kind": "handoff-done",
+      "phase": 1,
+      "task": 2,
+      "round": 2,
+      "attempt": 3,
+      "max_verify_fails": 5
+    },
+    {
+      "kind": "state",
+      "phase": 1,
+      "task": 2,
+      "round": 2
+    },
+    {
+      "kind": "state",
+      "phase": 1,
+      "task": 2,
+      "round": 2
+    },
+    {
+      "kind": "log",
+      "phase": 1,
+      "task": 2,
+      "round": 2
+    },
+    {
+      "kind": "done",
+      "phase": 1,
+      "task": 2,
+      "round": 2
+    }
+  ],
+  "reports": [
+    "warning: no model mapped for tier \"mid\" on fake; using the harness default",
+    "worker: fake:mid",
+    "warning: no model mapped for tier \"top\" on fake; using the harness default",
+    "reviewer: fake:top",
+    "worktree \u003cdir\u003e/.good-vibes/worktrees/rate-limit-api on rate-limit-api from \u003csha\u003e",
+    "run 20261028-120000-rate-limit-api: careful on rate-limit-api (1 reviewers, max 2 rounds)",
+    "task 1, round 1: First task",
+    "approved task 1: First task (refs/good-vibes/rate-limit-api/task-1)",
+    "phase 1 done: Phase 1: Storage",
+    "phase 1 review, round 1: Phase 1: Storage",
+    "1 phase issue(s); starting a fix round",
+    "phase 1 fix, round 2: Phase 1: Storage",
+    "verify failed: check-1",
+    "phase 1 fix, round 2: Phase 1: Storage",
+    "phase 1 review, round 2: Phase 1: Storage",
+    "phase 1 review approved",
+    "run 20261028-120000-rate-limit-api done: 1/1 tasks, 2 checkpoints, branch rate-limit-api"
+  ],
+  "files": [
+    "checks",
+    "review-p1-a1-1.log",
+    "review-p1-a1-1.md",
+    "review-p1-a3-1.log",
+    "review-p1-a3-1.md",
+    "state.json",
+    "summary.md",
+    "verify-p1-review-a2.log",
+    "verify-p1-review-a3.log",
+    "verify-p1-t1-a1.log",
+    "worker-p1-review-a2.log",
+    "worker-p1-review-a3.log",
+    "worker-p1-t1-a1.log"
+  ],
+  "state": {
+    "status": "done",
+    "phase": 1,
+    "task": 2,
+    "round": 2,
+    "budgets": {
+      "attempt": 3,
+      "verify_fails": 0,
+      "verify_total": 1
+    }
+  }
+}

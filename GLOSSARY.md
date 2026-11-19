@@ -283,3 +283,8 @@ The JSON from `good-vibes status --json`. A wire shape over the run view for the
 
 What a resume will run: roles, roster, final gate lineup, and team count. The saved run sets its defaults. The preview
 shows it, the person can change any of it, and the run starts from it.
+
+## Round loop
+
+The shared `work -> verify -> review -> approve` cycle used by tasks, phase reviews, group integration, and the final
+gate. Each round loop tracks its own round counter, attempt and verify-failure budgets, stage store, and feedback sink.

@@ -1,0 +1,268 @@
+package orchestrate
+
+import (
+	"context"
+	"fmt"
+	"os"
+	"path/filepath"
+	"strings"
+
+	"github.com/kalverra/good-vibes/internal/gate"
+)
+
+// roundStage is the current step inside a round loop.
+type roundStage int
+
+const (
+	stageWork roundStage = iota
+	stageVerify
+	stageReview
+	stageApproved
+)
+
+// stageStore holds a round loop's current stage across passes.
+type stageStore interface {
+	get() roundStage
+	set(roundStage)
+	persists() bool
+}
+
+// localStage keeps the round stage in memory for loops whose resume point does
+// not need its own persisted stage string.
+type localStage struct {
+	stage roundStage
+	onSet func(roundStage)
+}
+
+func (s *localStage) get() roundStage {
+	return s.stage
+}
+
+func (s *localStage) set(stage roundStage) {
+	s.stage = stage
+	if s.onSet != nil {
+		s.onSet(stage)
+	}
+}
+
+func (s *localStage) persists() bool {
+	return false
+}
+
+// feedbackSink delivers gate failures and reviewer issues to the next worker
+// turn and clears them when consumed or approved.
+type feedbackSink interface {
+	verifyFailed(label string, v gate.Result, repeated bool)
+	issues(label string, v gate.Result, outcome reviewOutcome)
+	consumed()
+	approved()
+}
+
+// fileFeedback writes feedback to the lane's feedback file and emits
+// EventFeedback, then removes the file on approval.
+type fileFeedback struct {
+	l *lane
+}
+
+func (f *fileFeedback) verifyFailed(label string, v gate.Result, repeated bool) {
+	f.l.failAttempt(label, v, nil, repeated)
+}
+
+func (f *fileFeedback) issues(label string, v gate.Result, outcome reviewOutcome) {
+	f.l.failAttempt(label, v, outcome.verdicts, false)
+}
+
+func (f *fileFeedback) consumed() {}
+
+func (f *fileFeedback) approved() {
+	_ = os.Remove(filepath.Join(f.l.r.runs.Dir(f.l.runID()), f.l.feedbackName()))
+}
+
+// roundMessages holds the caller-specific report lines emitted on failure.
+type roundMessages struct {
+	verifyFailed string
+	issues       string
+}
+
+// reviewOutcome bundles reviewer verdicts with the issue lines that block
+// approval.
+type reviewOutcome struct {
+	verdicts []Verdict
+	issues   []string
+}
+
+// roundSpec parameterizes runRounds for one of the four round loops.
+type roundSpec struct {
+	label     string
+	roundsMsg string
+	round     *int
+	maxRounds int
+	budgets   *Budgets
+	maxFails  int
+	stage     stageStore
+	feedback  feedbackSink
+	save      func() error
+	msgs      roundMessages
+
+	begin     func() error
+	work      func(ctx context.Context) error
+	verify    func(ctx context.Context) gate.Result
+	passed    func(gate.Result) error
+	review    func(ctx context.Context, v gate.Result) (reviewOutcome, error)
+	approve   func(ctx context.Context, v gate.Result) error
+	nextRound func()
+}
+
+// runRounds drives one work -> verify -> review -> approve loop until it
+// approves, stops on a budget or context limit, or returns an error.
+func runRounds(ctx context.Context, l *lane, spec roundSpec) error {
+	l.active = &spec
+	defer func() {
+		l.active = nil
+	}()
+
+	var lastVerify gate.Result
+	for {
+		if err := checkRoundEntry(ctx, l, spec); err != nil {
+			return err
+		}
+
+		stage := spec.stage.get()
+		if stage == stageApproved {
+			return nil
+		}
+		if stage == stageWork {
+			if err := runRoundWork(ctx, spec); err != nil {
+				return err
+			}
+			stage = stageVerify
+			spec.stage.set(stage)
+		}
+		if stage == stageVerify {
+			if err := ctx.Err(); err != nil {
+				return l.stopContext(ctx)
+			}
+			var retry bool
+			var err error
+			lastVerify, retry, err = runRoundVerify(ctx, l, spec)
+			if err != nil {
+				return err
+			}
+			if retry {
+				continue
+			}
+			stage = stageReview
+			spec.stage.set(stage)
+			if spec.stage.persists() && spec.save != nil {
+				if err := spec.save(); err != nil {
+					return err
+				}
+			}
+		}
+		if stage == stageReview {
+			if err := ctx.Err(); err != nil {
+				return l.stopContext(ctx)
+			}
+			retry, err := runRoundReview(ctx, l, spec, lastVerify)
+			if err != nil {
+				return err
+			}
+			if retry {
+				continue
+			}
+			return nil
+		}
+	}
+}
+
+func checkRoundEntry(ctx context.Context, l *lane, spec roundSpec) error {
+	if err := ctx.Err(); err != nil {
+		return l.stopContext(ctx)
+	}
+	if spec.round != nil && *spec.round > spec.maxRounds {
+		return l.stop(fmt.Sprintf("max rounds (%d) reached %s", spec.maxRounds, spec.roundsMsg))
+	}
+	return l.gateBudgetStop(spec.label)
+}
+
+func runRoundWork(ctx context.Context, spec roundSpec) error {
+	if spec.begin != nil {
+		if err := spec.begin(); err != nil {
+			return err
+		}
+	}
+	if err := spec.work(ctx); err != nil {
+		return err
+	}
+	if spec.feedback != nil {
+		spec.feedback.consumed()
+	}
+	return nil
+}
+
+func runRoundVerify(ctx context.Context, l *lane, spec roundSpec) (gate.Result, bool, error) {
+	if spec.verify == nil {
+		return gate.Result{}, false, nil
+	}
+	v := spec.verify(ctx)
+	if !v.Passed() {
+		if spec.msgs.verifyFailed != "" {
+			l.r.report("%s: %s", spec.msgs.verifyFailed, strings.Join(v.FailedNames(), ", "))
+		}
+		if spec.feedback != nil {
+			spec.feedback.verifyFailed(spec.label, v, spec.budgets.Repeats >= 1)
+		}
+		spec.budgets.nextGateAttempt(v)
+		spec.stage.set(stageWork)
+		if spec.save != nil {
+			if err := spec.save(); err != nil {
+				return v, false, err
+			}
+		}
+		return v, true, nil
+	}
+	spec.budgets.clearGateFailures()
+	if spec.passed != nil {
+		if err := spec.passed(v); err != nil {
+			return v, false, err
+		}
+	}
+	return v, false, nil
+}
+
+func runRoundReview(ctx context.Context, l *lane, spec roundSpec, lastVerify gate.Result) (bool, error) {
+	if spec.review != nil {
+		outcome, err := spec.review(ctx, lastVerify)
+		if err != nil {
+			return false, err
+		}
+		if len(outcome.issues) > 0 {
+			if spec.msgs.issues != "" {
+				l.r.report(spec.msgs.issues, len(outcome.issues))
+			}
+			if spec.feedback != nil {
+				spec.feedback.issues(spec.label, lastVerify, outcome)
+			}
+			if spec.nextRound != nil {
+				spec.nextRound()
+			}
+			spec.stage.set(stageWork)
+			if spec.save != nil {
+				if err := spec.save(); err != nil {
+					return false, err
+				}
+			}
+			return true, nil
+		}
+	}
+	spec.stage.set(stageApproved)
+	if spec.approve != nil {
+		if err := spec.approve(ctx, lastVerify); err != nil {
+			return false, err
+		}
+	}
+	if spec.feedback != nil {
+		spec.feedback.approved()
+	}
+	return false, nil
+}

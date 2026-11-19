@@ -67,6 +67,8 @@ type lane struct {
 	// failsLimit overrides the configured gate-failure budget for the final
 	// gate, which may set its own max_fails.
 	failsLimit int
+	// active is the round loop currently running on this lane.
+	active *roundSpec
 
 	// taskMu guards the active task's usage, which reviewer turns update in
 	// parallel.
@@ -148,6 +150,9 @@ func (l *lane) maxRounds() int {
 // A task or phase review uses the cursor; integration and the final gate own
 // their own state.
 func (l *lane) budgets() *Budgets {
+	if l.active != nil && l.active.budgets != nil {
+		return l.active.budgets
+	}
 	if l.budget != nil {
 		return l.budget
 	}
@@ -156,6 +161,9 @@ func (l *lane) budgets() *Budgets {
 
 // maxVerifyFails is the gate-failure budget for the lane's current loop.
 func (l *lane) maxVerifyFails() int {
+	if l.active != nil && l.active.maxFails > 0 {
+		return l.active.maxFails
+	}
 	if l.failsLimit > 0 {
 		return l.failsLimit
 	}
@@ -510,90 +518,75 @@ func (l *lane) task(
 		return nil
 	}
 
-	for {
-		if err := ctx.Err(); err != nil {
-			return l.stopContext(ctx)
-		}
-		if l.cur().Round > l.lineup().MaxRounds {
-			return l.stop(fmt.Sprintf(
-				"max rounds (%d) reached for task %d: %s",
-				l.lineup().MaxRounds,
-				global,
-				task.Text,
-			))
-		}
-		if err := l.gateBudgetStop(fmt.Sprintf("task %d", global)); err != nil {
-			return err
-		}
-		l.r.report("task %d, round %d: %s", global, l.cur().Round, task.Text)
-		l.progress()
-		current, _, err := l.readDesign()
-		if err != nil {
-			return err
-		}
-		if err := l.workerTurn(
-			ctx,
-			current.Body,
-			phase,
-			task,
-			global,
-			l.siblings(todo, phase),
-		); err != nil {
-			return err
-		}
-		// The turn settled, so the next fresh worker can start while verify,
-		// review, and the checkpoint run.
-		l.warmAhead(ctx, todo, phase)
-		_, afterTurn, err := l.readDesign()
-		if err != nil {
-			return err
-		}
-		if err := l.checkTaskText(afterTurn, phase); err != nil {
-			return err
-		}
-		if err := l.ensureTaskNote(ctx, phase, task, global); err != nil {
-			return err
-		}
-
-		verification := l.verifyAttempt(
-			ctx,
-			global,
-			reviewScopeTask,
-			l.changedSince(l.lastCheckpointBase()),
-		)
-		if !verification.Passed() {
-			l.r.report("verify failed: %s", strings.Join(verification.FailedNames(), ", "))
-			l.failAttempt(fmt.Sprintf("task %d", global), verification, nil, l.cur().Repeats >= 1)
-			l.cur().nextGateAttempt(verification)
-			if err := l.save(); err != nil {
-				return err
+	cur := l.cur()
+	var reviewFn func(ctx context.Context, v gate.Result) (reviewOutcome, error)
+	if l.reviewsPerTask() {
+		reviewFn = func(ctx context.Context, v gate.Result) (reviewOutcome, error) {
+			verdicts, err := l.review(ctx, task, global, v, l.lastCheckpointBase(), reviewScopeTask)
+			if err != nil {
+				return reviewOutcome{}, err
 			}
-			continue
+			return reviewOutcome{verdicts: verdicts, issues: issues(verdicts)}, nil
 		}
-		l.cur().clearGateFailures()
+	}
 
-		var verdicts []Verdict
-		if l.reviewsPerTask() {
-			verdicts, err = l.review(ctx, task, global, verification, l.lastCheckpointBase(), reviewScopeTask)
+	return runRounds(ctx, l, roundSpec{
+		label:     fmt.Sprintf("task %d", global),
+		roundsMsg: fmt.Sprintf("for task %d: %s", global, task.Text),
+		round:     &cur.Round,
+		maxRounds: l.lineup().MaxRounds,
+		budgets:   &cur.Budgets,
+		maxFails:  max(1, l.r.opts.Config.Implement.Verify.MaxFails),
+		stage:     &localStage{stage: stageWork},
+		feedback:  &fileFeedback{l: l},
+		save:      l.save,
+		msgs: roundMessages{
+			verifyFailed: "verify failed",
+			issues:       "%d issue(s); sending the task back",
+		},
+		work: func(ctx context.Context) error {
+			l.r.report("task %d, round %d: %s", global, cur.Round, task.Text)
+			l.progress()
+			current, _, err := l.readDesign()
 			if err != nil {
 				return err
 			}
-		}
-		if len(issues(verdicts)) > 0 {
-			l.r.report("%d issue(s); sending the task back", len(issues(verdicts)))
-			l.failAttempt(fmt.Sprintf("task %d", global), verification, verdicts, false)
-			l.cur().nextReviewRound()
-			if err := l.save(); err != nil {
+			if err := l.workerTurn(
+				ctx,
+				current.Body,
+				phase,
+				task,
+				global,
+				l.siblings(todo, phase),
+			); err != nil {
 				return err
 			}
-			continue
-		}
-
-		if err := l.approve(task, phase, global); err != nil {
-			return err
-		}
-		return nil
-	}
+			// The turn settled, so the next fresh worker can start while verify,
+			// review, and the checkpoint run.
+			l.warmAhead(ctx, todo, phase)
+			_, afterTurn, err := l.readDesign()
+			if err != nil {
+				return err
+			}
+			if err := l.checkTaskText(afterTurn, phase); err != nil {
+				return err
+			}
+			return l.ensureTaskNote(ctx, phase, task, global)
+		},
+		verify: func(ctx context.Context) gate.Result {
+			return l.verifyAttempt(
+				ctx,
+				global,
+				reviewScopeTask,
+				l.changedSince(l.lastCheckpointBase()),
+			)
+		},
+		review: reviewFn,
+		approve: func(_ context.Context, _ gate.Result) error {
+			return l.approve(task, phase, global)
+		},
+		nextRound: cur.nextReviewRound,
+	})
 }
 
 // ensureTaskNote checks the task's note after a worker turn. A missing or
