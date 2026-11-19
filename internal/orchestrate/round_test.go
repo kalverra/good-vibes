@@ -46,13 +46,11 @@ func (s *persistingStage) get() roundStage {
 	return s.stage
 }
 
-func (s *persistingStage) set(stage roundStage) {
+func (s *persistingStage) set(stage roundStage) bool {
+	prev := s.stage
 	s.stage = stage
 	s.history = append(s.history, stage)
-}
-
-func (s *persistingStage) persists() bool {
-	return true
+	return prev != stage
 }
 
 func newTestRoundLane(t *testing.T) *lane {
@@ -315,9 +313,9 @@ func TestRunRoundsSavesSinksAndActive(t *testing.T) {
 			wantSaves: 2,
 		},
 		{
-			name:      "persisting stage saves on failures and verify pass",
+			name:      "persisting stage saves on failures, work-to-verify, and verify pass",
 			persists:  true,
-			wantSaves: 4,
+			wantSaves: 7,
 		},
 	}
 
@@ -461,6 +459,7 @@ func TestRunRoundsReviewFirstEntry(t *testing.T) {
 			saves := 0
 			reviews := 0
 			verifies := 0
+			phaseReview := false
 			var steps []string
 
 			err := runRounds(context.Background(), l, roundSpec{
@@ -470,7 +469,15 @@ func TestRunRoundsReviewFirstEntry(t *testing.T) {
 				maxRounds: tc.maxRounds,
 				budgets:   &budgets,
 				maxFails:  3,
-				stage:     &localStage{stage: stageReview, persist: true},
+				stage: &localStage{
+					stage: stageReview,
+					onSet: func(s roundStage) bool {
+						next := s == stageWork || s == stageVerify
+						changed := phaseReview != next
+						phaseReview = next
+						return changed
+					},
+				},
 				feedback:  sink,
 				save: func() error {
 					saves++
@@ -574,10 +581,12 @@ func TestPhaseReviewStageMapping(t *testing.T) {
 				entry = stageWork
 			}
 			stage := &localStage{
-				stage:   entry,
-				persist: true,
-				onSet: func(s roundStage) {
-					cur.PhaseReview = s == stageWork || s == stageVerify
+				stage: entry,
+				onSet: func(s roundStage) bool {
+					next := s == stageWork || s == stageVerify
+					changed := cur.PhaseReview != next
+					cur.PhaseReview = next
+					return changed
 				},
 			}
 			assert.Equal(t, tc.wantEntry, stage.get())
@@ -818,4 +827,87 @@ func TestGateFeedbackClearsAfterFixTurn(t *testing.T) {
 			}
 		})
 	}
+}
+
+func TestGateStageSavesVerifyAndClearedFeedbackAfterFixTurn(t *testing.T) {
+	t.Parallel()
+
+	l := newTestRoundLane(t)
+	gateState := &GateState{
+		Stage:   GateStageFix,
+		Attempt: 1,
+		Verify:  "stale verify output",
+		Issues:  []string{"stale review issue"},
+	}
+
+	var saved []GateState
+	err := runRounds(context.Background(), l, roundSpec{
+		label:     "the final gate",
+		roundsMsg: "in the final gate",
+		round:     &gateState.Round,
+		maxRounds: 2,
+		budgets:   &gateState.Budgets,
+		maxFails:  2,
+		stage:     &gateStage{gate: gateState},
+		feedback:  &gateFeedback{gate: gateState},
+		save: func() error {
+			snap := *gateState
+			if gateState.Issues != nil {
+				snap.Issues = append([]string(nil), gateState.Issues...)
+			}
+			saved = append(saved, snap)
+			return nil
+		},
+		work: func(_ context.Context) error {
+			return nil
+		},
+		verify: func(_ context.Context) gate.Result {
+			return passingGate()
+		},
+		review: func(_ context.Context, _ gate.Result) (reviewOutcome, error) {
+			return reviewOutcome{}, nil
+		},
+		nextRound: gateState.nextReviewRound,
+	})
+
+	require.NoError(t, err)
+	require.GreaterOrEqual(t, len(saved), 1)
+	assert.Equal(t, GateStageVerify, saved[0].Stage)
+	assert.Empty(t, saved[0].Verify)
+	assert.Nil(t, saved[0].Issues)
+}
+
+func TestRunRoundsApproveErrorLeavesStageUnapprovedAndSkipsFeedbackApproved(t *testing.T) {
+	t.Parallel()
+
+	l := newTestRoundLane(t)
+	gateState := &GateState{
+		Stage:   GateStageReview,
+		Attempt: 1,
+	}
+	sink := &recordingSink{}
+	approveErr := errors.New("checkpoint failed")
+
+	err := runRounds(context.Background(), l, roundSpec{
+		label:     "the final gate",
+		roundsMsg: "in the final gate",
+		round:     &gateState.Round,
+		maxRounds: 2,
+		budgets:   &gateState.Budgets,
+		maxFails:  2,
+		stage:     &gateStage{gate: gateState},
+		feedback:  sink,
+		review: func(_ context.Context, _ gate.Result) (reviewOutcome, error) {
+			return reviewOutcome{}, nil
+		},
+		approve: func(_ context.Context, _ gate.Result) error {
+			return approveErr
+		},
+		nextRound: gateState.nextReviewRound,
+	})
+
+	require.ErrorIs(t, err, approveErr)
+	assert.Equal(t, GateStageReview, gateState.Stage)
+	assert.NotContains(t, sink.calls, "approved")
+	assert.Nil(t, l.active)
 }

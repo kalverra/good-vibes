@@ -260,3 +260,7 @@ reasons must stay identical across tasks, phase reviews, integration, and the fi
       turn. The golden and the final gate tests pass unchanged. Docs: in `docs/concepts/orchestrated-runs.md` "The
       loop", say that tasks, phase reviews, integration rounds, and the final gate share one round loop with the same
       budget rules.
+
+## Reviews
+
+- [x] Final review: agy@gemini-4-neon-high

@@ -780,7 +780,6 @@ func (l *lane) approve(
 	if err := l.store.commit(); err != nil {
 		return err
 	}
-	_ = os.Remove(filepath.Join(l.r.runs.Dir(l.runID()), l.feedbackName()))
 	if err := l.save(); err != nil {
 		return err
 	}
@@ -824,10 +823,12 @@ func (l *lane) reviewPhase(ctx context.Context, phase change.Phase) error {
 		budgets:   &cur.Budgets,
 		maxFails:  max(1, l.r.opts.Config.Implement.Verify.MaxFails),
 		stage: &localStage{
-			stage:   entry,
-			persist: true,
-			onSet: func(s roundStage) {
-				cur.PhaseReview = s == stageWork || s == stageVerify
+			stage: entry,
+			onSet: func(s roundStage) bool {
+				next := s == stageWork || s == stageVerify
+				changed := cur.PhaseReview != next
+				cur.PhaseReview = next
+				return changed
 			},
 		},
 		feedback: &fileFeedback{l: l, label: phaseReviewLabel(phase)},

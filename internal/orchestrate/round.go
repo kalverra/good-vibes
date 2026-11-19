@@ -23,31 +23,26 @@ const (
 // stageStore holds a round loop's current stage across passes.
 type stageStore interface {
 	get() roundStage
-	set(roundStage)
-	persists() bool
+	set(roundStage) bool
 }
 
 // localStage keeps the round stage in memory for loops whose resume point does
 // not need its own persisted stage string.
 type localStage struct {
-	stage   roundStage
-	persist bool
-	onSet   func(roundStage)
+	stage roundStage
+	onSet func(roundStage) bool
 }
 
 func (s *localStage) get() roundStage {
 	return s.stage
 }
 
-func (s *localStage) set(stage roundStage) {
+func (s *localStage) set(stage roundStage) bool {
 	s.stage = stage
 	if s.onSet != nil {
-		s.onSet(stage)
+		return s.onSet(stage)
 	}
-}
-
-func (s *localStage) persists() bool {
-	return s.persist
+	return false
 }
 
 // gateStage persists the round stage onto GateState.Stage so a stopped final
@@ -71,7 +66,8 @@ func (s *gateStage) get() roundStage {
 	}
 }
 
-func (s *gateStage) set(stage roundStage) {
+func (s *gateStage) set(stage roundStage) bool {
+	prev := s.gate.Stage
 	switch stage {
 	case stageWork:
 		s.gate.Stage = GateStageFix
@@ -82,10 +78,7 @@ func (s *gateStage) set(stage roundStage) {
 	case stageApproved:
 		s.gate.Stage = GateStageApproved
 	}
-}
-
-func (s *gateStage) persists() bool {
-	return true
+	return s.gate.Stage != prev
 }
 
 // feedbackSink delivers gate failures and reviewer issues to the next worker
@@ -204,7 +197,11 @@ func runRounds(ctx context.Context, l *lane, spec roundSpec) error {
 				return err
 			}
 			stage = stageVerify
-			spec.stage.set(stage)
+			if spec.stage.set(stage) && spec.save != nil {
+				if err := spec.save(); err != nil {
+					return err
+				}
+			}
 		}
 		if stage == stageVerify {
 			if err := ctx.Err(); err != nil {
@@ -220,8 +217,7 @@ func runRounds(ctx context.Context, l *lane, spec roundSpec) error {
 				continue
 			}
 			stage = stageReview
-			spec.stage.set(stage)
-			if spec.stage.persists() && spec.save != nil {
+			if spec.stage.set(stage) && spec.save != nil {
 				if err := spec.save(); err != nil {
 					return err
 				}
@@ -323,12 +319,12 @@ func runRoundReview(ctx context.Context, l *lane, spec roundSpec, lastVerify gat
 			return true, nil
 		}
 	}
-	spec.stage.set(stageApproved)
 	if spec.approve != nil {
 		if err := spec.approve(ctx, lastVerify); err != nil {
 			return false, err
 		}
 	}
+	spec.stage.set(stageApproved)
 	if spec.feedback != nil {
 		spec.feedback.approved()
 	}

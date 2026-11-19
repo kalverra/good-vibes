@@ -334,6 +334,7 @@ func TestRoundTraceGolden(t *testing.T) {
 				t.Helper()
 				dir, cfg := newRunProjectWithDesign(t, runOnePhaseDesign)
 				cfg.Implement.Final.Verify = gateConfig("test -f final-ok.txt")
+				cfg.Implement.Final.Reviewers = []string{"fake"}
 				var mu sync.Mutex
 				finalReviews := 0
 				fake := &fakeHarness{}
@@ -344,7 +345,7 @@ func TestRoundTraceGolden(t *testing.T) {
 					return nil
 				}
 				fake.onReviewer = func(_ *fakeHarness, path string) error {
-					if !strings.Contains(path, "review-final-") {
+					if !strings.Contains(path, "final-review-") {
 						return nil
 					}
 					mu.Lock()

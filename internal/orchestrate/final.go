@@ -106,10 +106,7 @@ func (r *runner) finalGate(ctx context.Context) error {
 			intent, good := finalReviewContext(state.Verdicts)
 			workerErr := l.finalWorkerTurn(ctx, todo, state.Verify, intent, good, state.Issues, state.Attempt)
 			totals = totals.Add(l.closeWindow())
-			if workerErr != nil {
-				return workerErr
-			}
-			return r.save()
+			return workerErr
 		},
 		verify: verifyFn,
 		review: func(ctx context.Context, lastVerify gate.Result) (reviewOutcome, error) {
