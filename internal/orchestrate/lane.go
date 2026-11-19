@@ -58,12 +58,6 @@ type lane struct {
 	adapterKey string
 
 	lastVerify gate.Result
-	// budget overrides the cursor's attempt and failure counters for an
-	// integration or final gate turn, which own separate state.
-	budget *Budgets
-	// failsLimit overrides the configured gate-failure budget for the final
-	// gate, which may set its own max_fails.
-	failsLimit int
 	// active is the round loop currently running on this lane.
 	active *roundSpec
 
@@ -150,9 +144,6 @@ func (l *lane) budgets() *Budgets {
 	if l.active != nil && l.active.budgets != nil {
 		return l.active.budgets
 	}
-	if l.budget != nil {
-		return l.budget
-	}
 	return &l.cur().Budgets
 }
 
@@ -160,9 +151,6 @@ func (l *lane) budgets() *Budgets {
 func (l *lane) maxVerifyFails() int {
 	if l.active != nil && l.active.maxFails > 0 {
 		return l.active.maxFails
-	}
-	if l.failsLimit > 0 {
-		return l.failsLimit
 	}
 	return max(1, l.r.opts.Config.Implement.Verify.MaxFails)
 }

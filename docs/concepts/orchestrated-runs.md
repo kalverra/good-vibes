@@ -300,9 +300,11 @@ under `handoffs/notes/` are left out of the inputs and the changed-file filter, 
 task adds one. A failure is never stored, so a flaky failure always runs again; the final gate passes no store, so it
 always runs fresh.
 
-A `Docs: none (reason)` task needs no edits, so the binary approves it directly. It ticks the box and writes the task
-checkpoint without a worker, verify, or review turn. After the last phase's handoff, the optional
-[final gate](#final-gate) runs its verify and whole-change review once.
+A `Docs: none (reason)` task needs no edits, so the binary approves it directly with a ticked box and checkpoint. After
+the last phase's handoff, the optional [final gate](#final-gate) runs its verify and whole-change review once. Tasks,
+phase reviews, integration rounds, and the final gate share one round loop with the same budget rules: a verify failure
+spends an attempt and a failure against the fail limit (three identical failures stop the loop), while a review issue
+spends a round and an attempt and resets the failure count.
 
 ### Review cadence
 

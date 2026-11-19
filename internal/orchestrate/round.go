@@ -50,6 +50,44 @@ func (s *localStage) persists() bool {
 	return s.persist
 }
 
+// gateStage persists the round stage onto GateState.Stage so a stopped final
+// gate resumes at its saved stage.
+type gateStage struct {
+	gate *GateState
+}
+
+func (s *gateStage) get() roundStage {
+	switch s.gate.Stage {
+	case GateStageVerify:
+		return stageVerify
+	case GateStageFix:
+		return stageWork
+	case GateStageReview:
+		return stageReview
+	case GateStageApproved:
+		return stageApproved
+	default:
+		return stageVerify
+	}
+}
+
+func (s *gateStage) set(stage roundStage) {
+	switch stage {
+	case stageWork:
+		s.gate.Stage = GateStageFix
+	case stageVerify:
+		s.gate.Stage = GateStageVerify
+	case stageReview:
+		s.gate.Stage = GateStageReview
+	case stageApproved:
+		s.gate.Stage = GateStageApproved
+	}
+}
+
+func (s *gateStage) persists() bool {
+	return true
+}
+
 // feedbackSink delivers gate failures and reviewer issues to the next worker
 // turn and clears them when consumed or approved.
 type feedbackSink interface {
@@ -86,6 +124,27 @@ func (f *fileFeedback) consumed() {}
 func (f *fileFeedback) approved() {
 	_ = os.Remove(filepath.Join(f.l.r.runs.Dir(f.l.runID()), f.l.feedbackName()))
 }
+
+// gateFeedback stores verify failures and review issues on GateState and
+// clears them once the fix turn consumes them.
+type gateFeedback struct {
+	gate *GateState
+}
+
+func (f *gateFeedback) verifyFailed(_ string, v gate.Result, _ bool) {
+	f.gate.Verify = v.Feedback(0)
+}
+
+func (f *gateFeedback) issues(_ string, _ gate.Result, outcome reviewOutcome) {
+	f.gate.Issues = outcome.issues
+}
+
+func (f *gateFeedback) consumed() {
+	f.gate.Verify = ""
+	f.gate.Issues = nil
+}
+
+func (f *gateFeedback) approved() {}
 
 // roundMessages holds the caller-specific report lines emitted on failure.
 type roundMessages struct {

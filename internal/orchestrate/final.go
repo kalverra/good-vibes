@@ -49,122 +49,103 @@ func (r *runner) finalGate(ctx context.Context) error {
 		return err
 	}
 	l := r.lane()
-	// The gate keeps its own attempt and failure budget, so a fix turn after a
-	// verify failure does not spend a review round.
-	l.budget = &state.Budgets
-	l.failsLimit = max(1, commands.MaxFails)
-	defer func() {
-		l.budget = nil
-		l.failsLimit = 0
-	}()
+	switch state.Stage {
+	case GateStageVerify, GateStageFix, GateStageReview, GateStageApproved:
+	default:
+		return l.stop(fmt.Sprintf("final gate has unknown stage %q", state.Stage))
+	}
 	todo, _, err := l.loadTodo()
 	if err != nil {
 		return err
 	}
 
 	var totals Usage
-	var lastVerify gate.Result
 	verifySkipped := commands.Empty()
-	for {
-		if err := ctx.Err(); err != nil {
-			return l.stopContext(ctx)
+	var verifyFn func(ctx context.Context) gate.Result
+	if !verifySkipped {
+		verifyFn = func(ctx context.Context) gate.Result {
+			attempt := max(1, state.Attempt)
+			r.report("final verify, attempt %d", attempt)
+			l.progress()
+			l.observe(EventVerifyStarted, nil)
+			verification := l.verifyCommands(
+				ctx,
+				commands,
+				fmt.Sprintf("verify-final-a%d.log", attempt),
+				l.changedSince(r.run.Base),
+				&state.Checks,
+				commands.Env,
+				nil,
+			)
+			l.observe(EventVerifyDone, func(event *Event) {
+				event.Verify = l.cur().Verify
+			})
+			return verification
 		}
-		switch state.Stage {
-		case GateStageVerify:
-			if err := r.finalVerifyStep(ctx, commands, verifySkipped, &lastVerify); err != nil {
+	}
+
+	return runRounds(ctx, l, roundSpec{
+		label:     "the final gate",
+		roundsMsg: "in the final gate",
+		round:     &state.Round,
+		maxRounds: r.run.Final.MaxRounds,
+		budgets:   &state.Budgets,
+		maxFails:  max(1, commands.MaxFails),
+		stage:     &gateStage{gate: state},
+		feedback:  &gateFeedback{gate: state},
+		save:      r.save,
+		msgs: roundMessages{
+			verifyFailed: "final verify failed",
+			issues:       "%d final issue(s); starting a fix round",
+		},
+		work: func(ctx context.Context) error {
+			if err := l.resetReviewScope(change.FinalReviewScope); err != nil {
 				return err
 			}
-		case GateStageFix:
-			roundTotals, err := r.finalFixStep(ctx, todo)
-			totals = totals.Add(roundTotals)
+			l.beginTask()
+			intent, good := finalReviewContext(state.Verdicts)
+			workerErr := l.finalWorkerTurn(ctx, todo, state.Verify, intent, good, state.Issues, state.Attempt)
+			totals = totals.Add(l.closeWindow())
+			if workerErr != nil {
+				return workerErr
+			}
+			return r.save()
+		},
+		verify: verifyFn,
+		review: func(ctx context.Context, lastVerify gate.Result) (reviewOutcome, error) {
+			found, err := r.highLevelIssues()
 			if err != nil {
-				return err
+				return reviewOutcome{}, err
 			}
-		case GateStageReview:
-			if err := r.finalReviewStep(ctx, todo, lastVerify, verifySkipped, totals); err != nil {
-				return err
+			if len(r.run.Final.Reviewers) == 0 {
+				state.Verdicts = nil
+				return reviewOutcome{issues: found}, nil
 			}
-		case GateStageApproved:
-			return nil
-		default:
-			return l.stop(fmt.Sprintf("final gate has unknown stage %q", state.Stage))
-		}
-	}
-}
-
-// finalVerifyStep runs the final verify once and moves the gate to review when
-// it passes. A failure records the output and moves to a fix turn.
-func (r *runner) finalVerifyStep(
-	ctx context.Context,
-	commands config.VerifyConfig,
-	skipped bool,
-	lastVerify *gate.Result,
-) error {
-	gate := r.run.Gate
-	if skipped {
-		gate.Stage = GateStageReview
-		return r.save()
-	}
-	l := r.lane()
-	attempt := max(1, gate.Attempt)
-	r.report("final verify, attempt %d", attempt)
-	l.progress()
-	l.observe(EventVerifyStarted, nil)
-	verification := l.verifyCommands(
-		ctx,
-		commands,
-		fmt.Sprintf("verify-final-a%d.log", attempt),
-		l.changedSince(r.run.Base),
-		&gate.Checks,
-		commands.Env,
-		nil,
-	)
-	l.observe(EventVerifyDone, func(event *Event) {
-		event.Verify = l.cur().Verify
+			if err := r.syncFinalReviews(); err != nil {
+				return reviewOutcome{}, err
+			}
+			if err := l.resetReviewScope(change.FinalReviewScope); err != nil {
+				return reviewOutcome{}, err
+			}
+			r.report("final review, round %d", state.Round+1)
+			l.progress()
+			verdicts, impact, err := l.finalReview(ctx, todo, lastVerify, verifySkipped)
+			if err != nil {
+				return reviewOutcome{}, err
+			}
+			if err := l.tickApprovedReviews(change.FinalReviewScope, r.run.Final.Reviewers, verdicts); err != nil {
+				return reviewOutcome{}, err
+			}
+			state.Impact = mergeImpactDocs(state.Impact, impact)
+			state.Verdicts = gateVerdicts(verdicts)
+			found = append(found, issues(verdicts)...)
+			return reviewOutcome{verdicts: verdicts, issues: found}, nil
+		},
+		approve: func(_ context.Context, _ gate.Result) error {
+			return r.approveFinalGate(todo, totals)
+		},
+		nextRound: state.nextReviewRound,
 	})
-	if verification.Passed() {
-		*lastVerify = verification
-		gate.clearGateFailures()
-		gate.Stage = GateStageReview
-		return r.save()
-	}
-	r.report("final verify failed: %s", strings.Join(verification.FailedNames(), ", "))
-	gate.Verify = verification.Feedback(0)
-	gate.nextGateAttempt(verification)
-	gate.Stage = GateStageFix
-	return r.save()
-}
-
-// finalFixStep runs one final worker turn against the saved failure or
-// issues, then sends the gate back to verify.
-func (r *runner) finalFixStep(ctx context.Context, todo *change.Todo) (Usage, error) {
-	gate := r.run.Gate
-	if gate.Round > r.run.Final.MaxRounds {
-		return Usage{}, r.lane().stop(fmt.Sprintf(
-			"max rounds (%d) reached in the final gate",
-			r.run.Final.MaxRounds,
-		))
-	}
-	if err := r.lane().gateBudgetStop("the final gate"); err != nil {
-		return Usage{}, err
-	}
-	l := r.lane()
-	if err := l.resetReviewScope(change.FinalReviewScope); err != nil {
-		return Usage{}, err
-	}
-	l.beginTask()
-	intent, good := finalReviewContext(gate.Verdicts)
-	workerErr := l.finalWorkerTurn(ctx, todo, gate.Verify, intent, good, gate.Issues, gate.Attempt)
-	totals := l.closeWindow()
-	if workerErr != nil {
-		return totals, workerErr
-	}
-	// The fix turn consumed the failure and the issues. A later verify
-	// failure records its own output.
-	gate.Verify = ""
-	gate.Issues = nil
-	gate.Stage = GateStageVerify
-	return totals, r.save()
 }
 
 // finalReviewContext joins the final reviewers' intent and good notes for the
@@ -179,48 +160,6 @@ func finalReviewContext(verdicts []GateVerdict) (string, []string) {
 		good = append(good, verdict.Good...)
 	}
 	return strings.Join(intents, " "), good
-}
-
-// finalReviewStep runs the final reviewers and either approves the gate or
-// sends their issues to a fix turn. Guard issues for high-level docs the run
-// edited without an amending change join the reviewers' issues first, so a run
-// with no final reviewers still enforces them.
-func (r *runner) finalReviewStep(
-	ctx context.Context,
-	todo *change.Todo,
-	lastVerify gate.Result,
-	verifySkipped bool,
-	totals Usage,
-) error {
-	gate := r.run.Gate
-	found, err := r.highLevelIssues()
-	if err != nil {
-		return err
-	}
-	if len(r.run.Final.Reviewers) == 0 {
-		gate.Verdicts = nil
-		return r.finishFinalReview(todo, found, totals)
-	}
-	if err := r.syncFinalReviews(); err != nil {
-		return err
-	}
-	l := r.lane()
-	if err := l.resetReviewScope(change.FinalReviewScope); err != nil {
-		return err
-	}
-	r.report("final review, round %d", gate.Round+1)
-	l.progress()
-	verdicts, impact, err := l.finalReview(ctx, todo, lastVerify, verifySkipped)
-	if err != nil {
-		return err
-	}
-	if err := l.tickApprovedReviews(change.FinalReviewScope, r.run.Final.Reviewers, verdicts); err != nil {
-		return err
-	}
-	gate.Impact = mergeImpactDocs(gate.Impact, impact)
-	gate.Verdicts = gateVerdicts(verdicts)
-	found = append(found, issues(verdicts)...)
-	return r.finishFinalReview(todo, found, totals)
 }
 
 // mergeImpactDocs unions doc paths into the gate's impact list, sorted, so the
@@ -244,21 +183,6 @@ func mergeImpactDocs(existing []string, impact []docs.ImpactDoc) []string {
 	}
 	slices.Sort(merged)
 	return merged
-}
-
-// finishFinalReview approves the gate when nothing is wrong, or sends the
-// issues to a fix round. The fix round spends the gate's review budget, the
-// same as a reviewer rejection.
-func (r *runner) finishFinalReview(todo *change.Todo, found []string, totals Usage) error {
-	gate := r.run.Gate
-	if len(found) == 0 {
-		return r.approveFinalGate(todo, totals)
-	}
-	r.report("%d final issue(s); starting a fix round", len(found))
-	gate.Issues = found
-	gate.nextReviewRound()
-	gate.Stage = GateStageFix
-	return r.save()
 }
 
 // highLevelIssues reports edits to guarded high-level docs in the run diff that

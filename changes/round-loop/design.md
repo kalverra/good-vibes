@@ -254,7 +254,7 @@ reasons must stay identical across tasks, phase reviews, integration, and the fi
 
 ### Phase 4: The final gate runs on the loop
 
-- [ ] Add `gateStage` and `gateFeedback`, and move `finalGate` and its three step funcs onto `runRounds` with the final
+- [x] Add `gateStage` and `gateFeedback`, and move `finalGate` and its three step funcs onto `runRounds` with the final
       verify config, `final.verify.max_fails`, and `highLevelIssues` in the review outcome. Delete `l.budget` and
       `l.failsLimit`. Add table tests for entry at each saved gate stage and for the gate sink clearing after the fix
       turn. The golden and the final gate tests pass unchanged. Docs: in `docs/concepts/orchestrated-runs.md` "The

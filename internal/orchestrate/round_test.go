@@ -627,3 +627,195 @@ func TestPhaseReviewStageMapping(t *testing.T) {
 		})
 	}
 }
+
+func TestGateStageEntry(t *testing.T) {
+	t.Parallel()
+
+	cases := []struct {
+		name      string
+		entry     string
+		wantSteps []string
+	}{
+		{
+			name:      "entry at verify",
+			entry:     GateStageVerify,
+			wantSteps: []string{"verify", "review", "approve"},
+		},
+		{
+			name:      "entry at fix",
+			entry:     GateStageFix,
+			wantSteps: []string{"work", "verify", "review", "approve"},
+		},
+		{
+			name:      "entry at review",
+			entry:     GateStageReview,
+			wantSteps: []string{"review", "approve"},
+		},
+		{
+			name:      "entry at approved",
+			entry:     GateStageApproved,
+			wantSteps: nil,
+		},
+	}
+
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+			l := newTestRoundLane(t)
+			gateState := &GateState{
+				Stage:   tc.entry,
+				Attempt: 1,
+			}
+			var steps []string
+			saves := 0
+
+			err := runRounds(context.Background(), l, roundSpec{
+				label:     "the final gate",
+				roundsMsg: "in the final gate",
+				round:     &gateState.Round,
+				maxRounds: 2,
+				budgets:   &gateState.Budgets,
+				maxFails:  2,
+				stage:     &gateStage{gate: gateState},
+				feedback:  &gateFeedback{gate: gateState},
+				save: func() error {
+					saves++
+					return nil
+				},
+				work: func(_ context.Context) error {
+					steps = append(steps, "work")
+					return nil
+				},
+				verify: func(_ context.Context) gate.Result {
+					steps = append(steps, "verify")
+					return passingGate()
+				},
+				review: func(_ context.Context, _ gate.Result) (reviewOutcome, error) {
+					steps = append(steps, "review")
+					return reviewOutcome{}, nil
+				},
+				approve: func(_ context.Context, _ gate.Result) error {
+					steps = append(steps, "approve")
+					return nil
+				},
+				nextRound: gateState.nextReviewRound,
+			})
+
+			require.NoError(t, err)
+			assert.Equal(t, tc.wantSteps, steps)
+			assert.Equal(t, GateStageApproved, gateState.Stage)
+		})
+	}
+}
+
+func TestGateFeedbackClearsAfterFixTurn(t *testing.T) {
+	t.Parallel()
+
+	cases := []struct {
+		name       string
+		entry      string
+		initVerify string
+		initIssues []string
+		failVerify bool
+		failReview bool
+		wantVerify string
+		wantIssues []string
+	}{
+		{
+			name:       "preloaded verify and issues clear after fix turn",
+			entry:      GateStageFix,
+			initVerify: "old verify error",
+			initIssues: []string{"old review issue"},
+			wantVerify: "",
+			wantIssues: nil,
+		},
+		{
+			name:       "verify failure populates Verify then fix turn clears it",
+			entry:      GateStageVerify,
+			failVerify: true,
+			wantVerify: "",
+			wantIssues: nil,
+		},
+		{
+			name:       "review issues populate Issues then fix turn clears them",
+			entry:      GateStageReview,
+			failReview: true,
+			wantVerify: "",
+			wantIssues: nil,
+		},
+	}
+
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+			l := newTestRoundLane(t)
+			gateState := &GateState{
+				Stage:   tc.entry,
+				Attempt: 1,
+				Verify:  tc.initVerify,
+				Issues:  tc.initIssues,
+			}
+			verifies := 0
+			reviews := 0
+			var seenVerify string
+			var seenIssues []string
+			clearedAfterWork := false
+
+			err := runRounds(context.Background(), l, roundSpec{
+				label:     "the final gate",
+				roundsMsg: "in the final gate",
+				round:     &gateState.Round,
+				maxRounds: 2,
+				budgets:   &gateState.Budgets,
+				maxFails:  2,
+				stage:     &gateStage{gate: gateState},
+				feedback:  &gateFeedback{gate: gateState},
+				save:      func() error { return nil },
+				work: func(_ context.Context) error {
+					seenVerify = gateState.Verify
+					seenIssues = append([]string(nil), gateState.Issues...)
+					return nil
+				},
+				verify: func(_ context.Context) gate.Result {
+					if tc.entry == GateStageFix || verifies > 0 || reviews > 0 {
+						clearedAfterWork = gateState.Verify == "" && gateState.Issues == nil
+					}
+					verifies++
+					if tc.failVerify && verifies == 1 {
+						return failingGate("lint")
+					}
+					return passingGate()
+				},
+				review: func(_ context.Context, _ gate.Result) (reviewOutcome, error) {
+					reviews++
+					if tc.failReview && reviews == 1 {
+						return reviewOutcome{issues: []string{"fix doc"}}, nil
+					}
+					return reviewOutcome{}, nil
+				},
+				nextRound: gateState.nextReviewRound,
+			})
+
+			require.NoError(t, err)
+			assert.True(
+				t,
+				clearedAfterWork,
+				"gateFeedback.consumed must clear Verify and Issues right after the fix turn",
+			)
+			assert.Equal(t, tc.wantVerify, gateState.Verify)
+			assert.Equal(t, tc.wantIssues, gateState.Issues)
+			if tc.failVerify {
+				assert.Contains(t, seenVerify, "lint failed")
+			}
+			if tc.failReview {
+				assert.Equal(t, []string{"fix doc"}, seenIssues)
+			}
+			if tc.initVerify != "" {
+				assert.Equal(t, tc.initVerify, seenVerify)
+			}
+			if len(tc.initIssues) > 0 {
+				assert.Equal(t, tc.initIssues, seenIssues)
+			}
+		})
+	}
+}
