@@ -177,9 +177,10 @@ Changes that were ready in a refused batch stay open too. A repeated slug is ref
 inside the batch. A ready batch closes in dependency order, so each change follows the changes it depends on, while
 unrelated changes keep the order you gave them. A dependency outside the batch never holds a close back.
 
-The ADR lands at `docs/decisions/<slug>.md` with the doc id `adr-<slug>`. After each close, `done` removes any leftover
-run worktree and any leftover lane worktrees and branches (`<slug>-p<n>`), deletes the `refs/good-vibes/<slug>/*`
-checkpoint refs, and deletes the local change branch when it is already merged into `HEAD`. A write failure halfway
+The ADR lands at `docs/decisions/<slug>.md` with id `adr-<slug>`, `touched` set to the modified code directories (from
+the run diff or handoff `Files touched`), and `related` set to touched or checked living doc ids. After each close,
+`done` removes any leftover run worktree and any leftover lane worktrees and branches (`<slug>-p<n>`), deletes the
+`refs/good-vibes/<slug>/*` checkpoint refs, and deletes the local change branch when it is already merged into `HEAD`. A write failure halfway
 through a batch stops it and the error names what closed and what did not; the dependency order keeps the closed changes
 a consistent prefix. A cleanup failure does not undo a close: the rest of the batch still closes and the command exits
 non-zero with the list.
@@ -594,6 +595,7 @@ stop the landing and are named.
 |---|---|
 | `good-vibes docs coverage` | List code directories no doc covers |
 | `good-vibes docs fences` | Run configured checks on fenced code samples in docs |
+| `good-vibes docs for <path...> [--git] [--json] [--type <name>]` | Find living docs and ADRs for a code path |
 | `good-vibes docs generate [name...] [--check]` | Run doc generators and rewrite marked regions |
 | `good-vibes docs get <id>[#heading]` | Print one doc or one section |
 | `good-vibes docs impact [--base <name>]` | List docs whose coverage the diff touched |

@@ -213,3 +213,7 @@ git/handoff extraction in `done`, a new CLI lookup command, and agent instructio
       recommend `good-vibes docs for <path>` before editing unfamiliar code, with template tests passing.
 - [x] Docs: regenerate `docs/reference/commands.md` via `good-vibes docs generate` and document `good-vibes docs for` in
   `docs/concepts/living-docs.md`.
+
+## Reviews
+
+- [x] Final review: agy@gemini-4-neon-medium

@@ -49,6 +49,7 @@ Each has a skill in `.agents/skills/gv-<step>/`.
 ### Rules
 
 - Read the change folder before writing code. The design is the contract.
+- Run `good-vibes docs for <path>` before editing unfamiliar code to see the living docs and ADRs that apply.
 - Only the implement flow and the binary tick checkboxes in `design.md`.
 - Leave `design.md` alone while a `good-vibes implement` run is active. The worktree's copy is the truth.
 - `docs/` describes the system as it is now. A change rewrites the docs it invalidates and leaves history to the ADR.

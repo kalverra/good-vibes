@@ -1,10 +1,14 @@
 package cli
 
 import (
+	"encoding/json"
 	"errors"
 	"fmt"
 	"io"
+	"path"
+	"path/filepath"
 	"slices"
+	"sort"
 	"strings"
 	"text/tabwriter"
 
@@ -32,6 +36,7 @@ good-vibes docs generate --check`,
 	cmd.AddCommand(
 		c.docsListCmd(),
 		c.docsGetCmd(),
+		c.docsForCmd(),
 		c.docsImpactCmd(),
 		c.docsLintCmd(),
 		c.docsIndexCmd(),
@@ -620,4 +625,213 @@ func writeText(w io.Writer, text string) {
 		text += "\n"
 	}
 	writef(w, "%s", text)
+}
+
+func (c *command) docsForCmd() *cobra.Command {
+	var typeFilter string
+	var useGit bool
+	var asJSON bool
+	cmd := &cobra.Command{
+		Use:   "for <path...>",
+		Short: "Find living docs and ADRs for a code path",
+		Long: "Looks up living docs whose covers overlap the given files or directories,\n" +
+			"plus ADRs whose touched paths or related living docs match. Pass --git\n" +
+			"to also search recent git history for legacy ADRs.",
+		Example: `good-vibes docs for internal/docs
+good-vibes docs for internal/docs/lint.go --type living
+good-vibes docs for internal/cli/done.go --git --json`,
+		Args: cobra.MinimumNArgs(1),
+		RunE: func(_ *cobra.Command, args []string) error {
+			if typeFilter != "" && typeFilter != "living" && typeFilter != "decision" {
+				return fmt.Errorf("invalid --type %q: use living or decision", typeFilter)
+			}
+			tree, loaded, dir, err := c.docsTree()
+			if err != nil {
+				return err
+			}
+			relPaths, err := resolveProjectPaths(dir, args)
+			if err != nil {
+				return err
+			}
+			scan, err := tree.Scan()
+			if err != nil {
+				return err
+			}
+			for _, broken := range scan.Broken {
+				writef(c.app.Stderr, "warning: %s: %v\n", broken.Rel, broken.Err)
+			}
+
+			result := scan.ForPaths(relPaths)
+			if useGit {
+				if err := appendGitHistoryMatches(dir, loaded.Config, scan, relPaths, &result); err != nil {
+					return err
+				}
+			}
+
+			switch typeFilter {
+			case "living":
+				result.Decisions = nil
+			case "decision":
+				result.Living = nil
+			}
+
+			if asJSON {
+				return writeLookupJSON(c.app.Stdout, result)
+			}
+			return writeLookupTables(c.app.Stdout, result)
+		},
+	}
+	cmd.Flags().StringVar(&typeFilter, "type", "", "filter results to living or decision")
+	cmd.Flags().BoolVar(&useGit, "git", false, "also search git history for legacy ADRs")
+	cmd.Flags().BoolVar(&asJSON, "json", false, "output matches as JSON")
+	return cmd
+}
+
+func resolveProjectPaths(projectDir string, inputs []string) ([]string, error) {
+	absProject, err := filepath.Abs(projectDir)
+	if err != nil {
+		return nil, err
+	}
+	out := make([]string, 0, len(inputs))
+	for _, raw := range inputs {
+		target := raw
+		if !filepath.IsAbs(target) {
+			target = filepath.Join(absProject, target)
+		}
+		absTarget, err := filepath.Abs(target)
+		if err != nil {
+			return nil, err
+		}
+		rel, err := filepath.Rel(absProject, absTarget)
+		if err != nil {
+			return nil, err
+		}
+		slashed := path.Clean(filepath.ToSlash(rel))
+		if slashed == ".." || strings.HasPrefix(slashed, "../") {
+			return nil, fmt.Errorf("path %q is outside the project", raw)
+		}
+		out = append(out, slashed)
+	}
+	return out, nil
+}
+
+func appendGitHistoryMatches(
+	dir string,
+	cfg config.Config,
+	scan docs.Scan,
+	relPaths []string,
+	result *docs.LookupResult,
+) error {
+	decisionsDir, ok := cfg.DecisionsDir(dir)
+	if !ok {
+		return nil
+	}
+	decisionsRel := relSlash(dir, decisionsDir)
+	bySlug := make(map[string]*docs.Doc)
+	knownSlugs := make([]string, 0)
+	for _, doc := range scan.Docs {
+		if doc.NoFrontMatter || doc.Meta.Type != "decision" {
+			continue
+		}
+		slug := strings.TrimSuffix(path.Base(doc.Rel), ".md")
+		bySlug[slug] = doc
+		knownSlugs = append(knownSlugs, slug)
+	}
+
+	slugs, err := gitx.New(dir).DecisionSlugsForPaths(relPaths, decisionsRel, knownSlugs)
+	if err != nil {
+		return err
+	}
+	already := make(map[string]bool, len(result.Decisions))
+	for _, m := range result.Decisions {
+		already[m.Doc.Rel] = true
+	}
+	for _, slug := range slugs {
+		doc, exists := bySlug[slug]
+		if !exists || already[doc.Rel] {
+			continue
+		}
+		result.Decisions = append(result.Decisions, docs.LookupMatch{
+			Doc:   doc,
+			Match: "git history",
+		})
+		already[doc.Rel] = true
+	}
+	sort.Slice(result.Decisions, func(i, j int) bool {
+		return result.Decisions[i].Doc.Rel < result.Decisions[j].Doc.Rel
+	})
+	return nil
+}
+
+type lookupJSONMatch struct {
+	ID      string `json:"id"`
+	Path    string `json:"path"`
+	Type    string `json:"type"`
+	Match   string `json:"match"`
+	Summary string `json:"summary"`
+}
+
+type lookupJSONOutput struct {
+	Living    []lookupJSONMatch `json:"living"`
+	Decisions []lookupJSONMatch `json:"decisions"`
+}
+
+func writeLookupJSON(w io.Writer, result docs.LookupResult) error {
+	out := lookupJSONOutput{
+		Living:    make([]lookupJSONMatch, 0, len(result.Living)),
+		Decisions: make([]lookupJSONMatch, 0, len(result.Decisions)),
+	}
+	for _, m := range result.Living {
+		out.Living = append(out.Living, lookupJSONMatch{
+			ID:      m.Doc.Meta.ID,
+			Path:    m.Doc.Rel,
+			Type:    m.Doc.Meta.Type,
+			Match:   m.Match,
+			Summary: m.Doc.Meta.Summary,
+		})
+	}
+	for _, m := range result.Decisions {
+		out.Decisions = append(out.Decisions, lookupJSONMatch{
+			ID:      m.Doc.Meta.ID,
+			Path:    m.Doc.Rel,
+			Type:    m.Doc.Meta.Type,
+			Match:   m.Match,
+			Summary: m.Doc.Meta.Summary,
+		})
+	}
+	enc := json.NewEncoder(w)
+	enc.SetIndent("", "  ")
+	return enc.Encode(out)
+}
+
+func writeLookupTables(w io.Writer, result docs.LookupResult) error {
+	if len(result.Living) == 0 && len(result.Decisions) == 0 {
+		writef(w, "no docs match\n")
+		return nil
+	}
+	if len(result.Living) > 0 {
+		writef(w, "Living docs\n")
+		if err := writeLookupSection(w, result.Living); err != nil {
+			return err
+		}
+	}
+	if len(result.Living) > 0 && len(result.Decisions) > 0 {
+		writef(w, "\n")
+	}
+	if len(result.Decisions) > 0 {
+		writef(w, "Decisions\n")
+		if err := writeLookupSection(w, result.Decisions); err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
+func writeLookupSection(w io.Writer, matches []docs.LookupMatch) error {
+	tw := tabwriter.NewWriter(w, 0, 0, 2, ' ', 0)
+	writef(tw, "ID\tPATH\tMATCH\tSUMMARY\n")
+	for _, m := range matches {
+		writef(tw, "%s\t%s\t%s\t%s\n", m.Doc.Meta.ID, m.Doc.Rel, m.Match, m.Doc.Meta.Summary)
+	}
+	return tw.Flush()
 }

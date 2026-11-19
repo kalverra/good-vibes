@@ -145,7 +145,9 @@ must exist and have content; "None." is enough. A run summary ending in `## Docs
 ADR keeps what the final gate judged about the docs the change touched. `done` refuses to close without a close-out
 unless `--force` is passed, and then writes only the proposal's sections. The ADR's summary is the first sentence of
 Decision. Its doc id is `adr-<slug>`, so it cannot collide with a doc named after the change; `done` refuses to run when
-that id is already taken.
+that id is already taken. `done` also stamps `touched` with the code directories the change modified (from the latest
+run's diff, falling back to handoff `Files touched` bullets) and `related` with the ids of touched or checked living
+docs.
 
 ## Closing a batch
 

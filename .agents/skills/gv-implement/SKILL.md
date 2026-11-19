@@ -10,7 +10,8 @@ description: Implement one phase of a good-vibes change, following changes/<slug
 1. Read `changes/<slug>/proposal.md` and `design.md`. Read the newest handoff in `changes/<slug>/handoffs/` when one
    exists. Also read `ARCHITECTURE.md` and `GLOSSARY.md`: the code must match the code map, and the code and docs use
    the glossary's words.
-2. Work through the current phase in order, one task at a time.
+2. Work through the current phase in order, one task at a time. Before editing unfamiliar code, run
+   `good-vibes docs for <path>` to read the living docs and ADRs that apply.
 3. After each task, build and run the project's tests. Tick the task in `design.md` (`- [ ]` to `- [x]`) only after it
    works.
 4. Do any `Docs:` task in the phase. If the doc the change needs does not exist, write it. When the work coins a domain

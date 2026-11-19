@@ -507,18 +507,13 @@ func extractBulletPaths(body string) []string {
 }
 
 // cleanRelPath normalizes a candidate project-relative slash path, returning ""
-// for empty, rooted, escaping, or glob-like values.
+// for empty, rooted, escaping, or glob-like values (including `{`).
 func cleanRelPath(raw string) string {
-	trimmed := strings.TrimSpace(raw)
-	if trimmed == "" {
+	clean, ok := docs.CleanPlainPath(raw)
+	if !ok {
 		return ""
 	}
-	p := path.Clean(filepath.ToSlash(trimmed))
-	if p == "" || p == "." || p == ".." || strings.HasPrefix(p, "../") ||
-		strings.HasPrefix(p, "/") || strings.ContainsAny(p, "*?[") {
-		return ""
-	}
-	return p
+	return clean
 }
 
 // hasPathPrefix reports whether p equals prefix or lies under prefix/.

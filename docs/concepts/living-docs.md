@@ -103,8 +103,9 @@ and `docs list`, while body and shape checks still run. The full field list is i
 
 `covers` names the code a doc describes. Each entry is a plain project-relative path, a file or a directory, and a
 directory covers every path under it. Globs are not allowed: an old `sources` glob grew to match files the doc never
-described. Lint checks that each entry exists, is listed once, and never appears on a decision doc. A path a change
-deletes fails lint until the doc that covers it drops the entry, even when the change did not edit the doc.
+described. Lint checks that each entry exists, is listed once, and never appears on a decision doc; decision docs use
+`touched` (historical paths, unchecked on disk) and `related` (ids allowed to outlive retired docs) instead. A path a
+change deletes fails lint until the doc that covers it drops the entry, even when the change did not edit the doc.
 
 To prevent duplicate docs, `covers-overlap` checks non-decision docs for identical or nested `covers` entries. Same-type
 overlaps always report so one topic stays in one doc; cross-type overlaps (such as a concept and a reference doc) stay
@@ -168,9 +169,10 @@ marker stays valid before a project turns a check on.
 
 `good-vibes docs index` writes `docs/llms.txt`, a flat map of titles, paths, and summaries grouped by type, with the
 high-level docs first under `## High-level`. A type with `own_map = true` moves into `<dir>/llms.txt`, and the main map
-holds one link to it. The default gives ADRs `docs/decisions/llms.txt`, so history does not bury the living docs. Agents
-read the maps before searching. `good-vibes check` warns once for each map that no longer matches the tree, so no map
-can silently drift.
+holds one link to it. The default gives ADRs `docs/decisions/llms.txt`, so history does not bury the living docs.
+`good-vibes check` warns once for each map that no longer matches the tree. To look up docs from code, run
+`good-vibes docs for <path...>` (`--type`, `--json`, `--git`): it returns living docs whose `covers` overlap the path
+and ADRs matched via `touched`, transitive `related` ids, or git history.
 
 ## Generated regions
 

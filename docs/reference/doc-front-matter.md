@@ -28,8 +28,9 @@ and the Markdown linter requires it.
 | `type` | string | yes | One of the configured doc types |
 | `summary` | string | yes | One sentence, used in `llms.txt` and `docs list` |
 | `tags` | list of strings | no | Free-form labels for `docs list --tag` |
-| `related` | list of strings | no | Ids of related docs; each must resolve |
+| `related` | list of strings | no | Ids of related docs; each must resolve on non-decision docs |
 | `covers` | list of strings | no | Project-relative files or directories the doc describes; a directory covers every path under it |
+| `touched` | list of strings | no | Historical project-relative paths on `decision` docs; not checked for disk existence |
 | `budget` | table | no | Per-doc limits that replace the type's; see [Budget overrides](#budget-overrides) |
 
 ```yaml
@@ -165,10 +166,11 @@ valid before a project turns a check on.
 - every fence uses a language its type allows (`budget-fences`); a bare fence counts as `text`
 - a `budget` override gives a reason and is still needed (`budget-override`)
 - ids are unique
-- every `related` id resolves
+- every `related` id resolves on non-decision docs (decision docs keep historical ids even after a living doc is retired)
 - every `covers` entry is a plain project-relative path, listed once, and exists
 - non-decision docs do not have overlapping `covers` entries (`covers-overlap`): same-type docs with identical or nested `covers` always report; cross-type docs report unless either names the other in `related`
 - a decision doc carries no `covers`: an ADR records history and never goes on the impact list
+- only decision docs carry `touched`; each entry is a plain, unique project-relative path and is never checked for disk existence
 - a table of three or more names from one configured vocabulary is hand-written (`hand-table`); make it a generated
   region
 - every `good-vibes:unchecked` marker gives a reason and sits above a fence

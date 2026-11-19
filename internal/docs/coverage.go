@@ -96,6 +96,21 @@ func coversProblem(entry string) string {
 	return plainPathProblem("covers", entry)
 }
 
+// CleanPlainPath validates raw as a plain project-relative slash path using
+// the same rules as covers and touched, returning the cleaned path and true on
+// success.
+func CleanPlainPath(raw string) (string, bool) {
+	trimmed := strings.TrimSpace(raw)
+	if trimmed == "" {
+		return "", false
+	}
+	slashed := filepath.ToSlash(trimmed)
+	if plainPathProblem("path", slashed) != "" {
+		return "", false
+	}
+	return path.Clean(slashed), true
+}
+
 // plainPathProblem returns why an entry is not a plain project-relative path,
 // or an empty string when it is one.
 func plainPathProblem(rule, entry string) string {
