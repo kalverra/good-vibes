@@ -190,7 +190,7 @@ command, and generated command docs with no state machine or concurrency invaria
 
 ### Phase 2: GitHub permalinks, `good-vibes pr-body` CLI command, and living docs
 
-- [ ] Add `GitHubBaseURL` and `LastCommitWithPath` in `internal/gitx/permalink.go` and wire
+- [x] Add `GitHubBaseURL` and `LastCommitWithPath` in `internal/gitx/permalink.go` and wire
       `good-vibes pr-body <slug> [--remote origin]` in `internal/cli/prbody.go` and `internal/cli/cli.go` (resolving ADR
       first, falling back to active change files, and resolving Proposal/Design/ADR permalinks with offline fallback),
       with tests in `internal/gitx/permalink_test.go` and `internal/cli/prbody_test.go`.

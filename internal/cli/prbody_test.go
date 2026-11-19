@@ -1,0 +1,176 @@
+package cli_test
+
+import (
+	"os"
+	"testing"
+
+	"github.com/stretchr/testify/assert"
+	"github.com/stretchr/testify/require"
+
+	"github.com/kalverra/good-vibes/internal/fsx"
+)
+
+func initTestGitRepo(t *testing.T, dir string) {
+	t.Helper()
+	gitIn(t, dir, "init")
+	gitIn(t, dir, "config", "user.email", "test@example.com")
+	gitIn(t, dir, "config", "user.name", "Test")
+}
+
+func TestPRBodyClosedChangeWithGitHubPermalinks(t *testing.T) {
+	t.Parallel()
+
+	h := newHarness(t)
+	h.mustRun("init")
+	initTestGitRepo(t, h.dir)
+	gitIn(t, h.dir, "remote", "add", "origin", "git@github.com:acme/widget.git")
+	gitIn(t, h.dir, "remote", "add", "upstream", "https://github.com/other/fork.git")
+
+	require.NoError(t, fsx.WriteFile(h.path("changes/rate-limit/proposal.md"), []byte("# Proposal\n")))
+	require.NoError(t, fsx.WriteFile(h.path("changes/rate-limit/design.md"), []byte("# Design\n")))
+	gitIn(t, h.dir, "add", ".")
+	gitIn(t, h.dir, "commit", "-m", "Add change files")
+	changeSHA := gitIn(t, h.dir, "rev-parse", "HEAD")
+
+	require.NoError(t, os.RemoveAll(h.path("changes/rate-limit")))
+	require.NoError(t, fsx.WriteFile(h.path("docs/decisions/rate-limit.md"), []byte(`---
+id: rate-limit
+title: Rate limit API
+type: decision
+summary: Add token bucket rate limiting.
+touched:
+  - internal/api/limit.go
+---
+
+# Rate limit API
+
+## Context
+
+API endpoints had no per-tenant throttling.
+
+## Decision
+
+Add a token bucket middleware in the gateway.
+
+Before:
+
+`+"```mermaid"+`
+flowchart LR
+  C[Client] --> H[Handler]
+`+"```"+`
+
+## Consequences
+
+- **What got easier:** Per-tenant quotas are enforced consistently.
+- **What got harder:** Requires Redis connectivity in production.
+`)))
+	gitIn(t, h.dir, "add", "-A")
+	gitIn(t, h.dir, "commit", "-m", "Close rate-limit")
+	adrSHA := gitIn(t, h.dir, "rev-parse", "HEAD")
+
+	out := h.mustRun("pr-body", "rate-limit")
+	assert.Contains(t, out, "## Intent")
+	assert.Contains(t, out, "API endpoints had no per-tenant throttling.")
+	assert.Contains(t, out, "## Changes")
+	assert.Contains(t, out, "```mermaid")
+	assert.Contains(t, out, "<summary>Per-tenant quotas are enforced consistently</summary>")
+	assert.Contains(t, out, "<summary>Touched areas</summary>")
+	assert.Contains(t, out, "## Notes")
+	assert.Contains(t, out, "Requires Redis connectivity in production.")
+	assert.Contains(t, out,
+		"Docs: [Proposal](https://github.com/acme/widget/blob/"+changeSHA+"/changes/rate-limit/proposal.md)"+
+			" · [Design](https://github.com/acme/widget/blob/"+changeSHA+"/changes/rate-limit/design.md)"+
+			" · [ADR](https://github.com/acme/widget/blob/"+adrSHA+"/docs/decisions/rate-limit.md)",
+	)
+
+	upstreamOut := h.mustRun("pr-body", "rate-limit", "--remote", "upstream")
+	assert.Contains(t, upstreamOut,
+		"Docs: [Proposal](https://github.com/other/fork/blob/"+changeSHA+"/changes/rate-limit/proposal.md)"+
+			" · [Design](https://github.com/other/fork/blob/"+changeSHA+"/changes/rate-limit/design.md)"+
+			" · [ADR](https://github.com/other/fork/blob/"+adrSHA+"/docs/decisions/rate-limit.md)",
+	)
+}
+
+func TestPRBodyActiveChangeOfflineFallback(t *testing.T) {
+	t.Parallel()
+
+	h := newHarness(t)
+	h.mustRun("init")
+
+	require.NoError(t, fsx.WriteFile(h.path("changes/active-feat/proposal.md"), []byte(`---
+slug: active-feat
+---
+
+# Proposal
+
+## Context
+
+Users cannot export reports.
+
+## Decision
+
+Stream CSV rows directly from the query cursor.
+`)))
+	require.NoError(t, fsx.WriteFile(h.path("changes/active-feat/design.md"), []byte("# Design\n")))
+	require.NoError(t, fsx.WriteFile(h.path("changes/active-feat/closeout.md"), []byte(`## Consequences
+
+- **What got easier:** Large exports use constant memory.
+`)))
+
+	out := h.mustRun("pr-body", "active-feat")
+	assert.Contains(t, out, "## Intent")
+	assert.Contains(t, out, "Users cannot export reports.")
+	assert.Contains(t, out, "<summary>Large exports use constant memory</summary>")
+	assert.Contains(t, out,
+		"Docs: [Proposal](changes/active-feat/proposal.md) · [Design](changes/active-feat/design.md)",
+	)
+	assert.NotContains(t, out, "[ADR]")
+}
+
+func TestPRBodyClosedChangeOfflineWithoutRemote(t *testing.T) {
+	t.Parallel()
+
+	h := newHarness(t)
+	h.mustRun("init")
+	initTestGitRepo(t, h.dir)
+
+	require.NoError(t, fsx.WriteFile(h.path("docs/decisions/offline-feat.md"), []byte(`---
+id: offline-feat
+title: Offline feat
+type: decision
+summary: Works without remotes.
+---
+
+# Offline feat
+
+## Context
+
+Offline repos have no remotes.
+
+## Decision
+
+Link only files present on disk.
+`)))
+	gitIn(t, h.dir, "add", ".")
+	gitIn(t, h.dir, "commit", "-m", "Add offline-feat ADR")
+
+	out := h.mustRun("pr-body", "offline-feat")
+	assert.Contains(t, out, "## Intent")
+	assert.Contains(t, out, "Docs: [ADR](docs/decisions/offline-feat.md)")
+	assert.NotContains(t, out, "[Proposal]")
+	assert.NotContains(t, out, "[Design]")
+}
+
+func TestPRBodyErrors(t *testing.T) {
+	t.Parallel()
+
+	h := newHarness(t)
+	h.mustRun("init")
+
+	err := h.run("pr-body", "does-not-exist")
+	require.Error(t, err)
+	assert.Contains(t, err.Error(), "does-not-exist")
+
+	err = h.run("pr-body", "Bad_Slug")
+	require.Error(t, err)
+}
