@@ -199,7 +199,7 @@ git/handoff extraction in `done`, a new CLI lookup command, and agent instructio
 - [x] Add `DoneProvenance` to `change.DoneOptions` (`internal/change/done.go`) and populate it in `internal/cli/done.go`
   from the run diff (`run.Base` to branch/`HEAD`) with fallback to handoff `Files touched`, collapsing code paths to
   directories and collecting touched/checked living doc IDs, with unit and CLI tests.
-- [ ] Docs: document `touched` and ADR provenance in `docs/reference/doc-front-matter.md` and
+- [x] Docs: document `touched` and ADR provenance in `docs/reference/doc-front-matter.md` and
   `docs/concepts/living-docs.md`, and add a `Provenance` entry to `GLOSSARY.md` if coined.
 
 ### Phase 2: Add `good-vibes docs for` reverse lookup and agent guidance
