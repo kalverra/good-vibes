@@ -67,7 +67,10 @@ func (s Scan) ForPaths(paths []string) LookupResult {
 	}
 
 	sort.Slice(result.Living, func(i, j int) bool { return result.Living[i].Doc.Rel < result.Living[j].Doc.Rel })
-	sort.Slice(result.Decisions, func(i, j int) bool { return result.Decisions[i].Doc.Rel < result.Decisions[j].Doc.Rel })
+	sort.Slice(
+		result.Decisions,
+		func(i, j int) bool { return result.Decisions[i].Doc.Rel < result.Decisions[j].Doc.Rel },
+	)
 	return result
 }
 

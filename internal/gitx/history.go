@@ -22,7 +22,11 @@ func (r *Repo) DecisionSlugsForPaths(paths []string, decisionsDirRel string, kno
 	if len(paths) == 0 || !r.IsRepo() {
 		return nil, nil
 	}
-	if _, ok, err := r.RefHash("HEAD"); err != nil || !ok {
+	_, ok, err := r.RefHash("HEAD")
+	if err != nil {
+		return nil, err
+	}
+	if !ok {
 		return nil, nil
 	}
 	prefix, err := r.projectPrefix()

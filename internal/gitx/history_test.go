@@ -13,7 +13,12 @@ func TestDecisionSlugsForPaths(t *testing.T) {
 
 	// Non-repo returns nil without error.
 	nonRepo := gitx.New(t.TempDir())
-	if slugs, err := nonRepo.DecisionSlugsForPaths([]string{"pkg/a.go"}, "docs/decisions", nil); err != nil || len(slugs) != 0 {
+	if slugs, err := nonRepo.DecisionSlugsForPaths(
+		[]string{"pkg/a.go"},
+		"docs/decisions",
+		nil,
+	); err != nil ||
+		len(slugs) != 0 {
 		t.Fatalf("non-repo got (%v, %v), want (nil, nil)", slugs, err)
 	}
 

@@ -96,19 +96,35 @@ func TestScanForPaths(t *testing.T) {
 			t.Fatalf("got %d living docs, want 2: %+v", len(got.Living), got.Living)
 		}
 		if got.Living[0].Doc.Meta.ID != "living-docs" || got.Living[0].Match != "covers internal/docs" {
-			t.Errorf("living[0] = (%s, %s), want (living-docs, covers internal/docs)", got.Living[0].Doc.Meta.ID, got.Living[0].Match)
+			t.Errorf(
+				"living[0] = (%s, %s), want (living-docs, covers internal/docs)",
+				got.Living[0].Doc.Meta.ID,
+				got.Living[0].Match,
+			)
 		}
 		if got.Living[1].Doc.Meta.ID != "lint-ref" || got.Living[1].Match != "covers internal/docs/lint.go" {
-			t.Errorf("living[1] = (%s, %s), want (lint-ref, covers internal/docs/lint.go)", got.Living[1].Doc.Meta.ID, got.Living[1].Match)
+			t.Errorf(
+				"living[1] = (%s, %s), want (lint-ref, covers internal/docs/lint.go)",
+				got.Living[1].Doc.Meta.ID,
+				got.Living[1].Match,
+			)
 		}
 		if len(got.Decisions) != 2 {
 			t.Fatalf("got %d decisions, want 2: %+v", len(got.Decisions), got.Decisions)
 		}
 		if got.Decisions[0].Doc.Meta.ID != "adr-direct" || got.Decisions[0].Match != "touched internal/docs" {
-			t.Errorf("decisions[0] = (%s, %s), want (adr-direct, touched internal/docs)", got.Decisions[0].Doc.Meta.ID, got.Decisions[0].Match)
+			t.Errorf(
+				"decisions[0] = (%s, %s), want (adr-direct, touched internal/docs)",
+				got.Decisions[0].Doc.Meta.ID,
+				got.Decisions[0].Match,
+			)
 		}
 		if got.Decisions[1].Doc.Meta.ID != "adr-transitive" || got.Decisions[1].Match != "related living-docs" {
-			t.Errorf("decisions[1] = (%s, %s), want (adr-transitive, related living-docs)", got.Decisions[1].Doc.Meta.ID, got.Decisions[1].Match)
+			t.Errorf(
+				"decisions[1] = (%s, %s), want (adr-transitive, related living-docs)",
+				got.Decisions[1].Doc.Meta.ID,
+				got.Decisions[1].Match,
+			)
 		}
 	})
 

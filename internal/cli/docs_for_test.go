@@ -12,8 +12,8 @@ import (
 
 func writeTestFile(t *testing.T, p, content string) {
 	t.Helper()
-	require.NoError(t, os.MkdirAll(filepath.Dir(p), 0o755))
-	require.NoError(t, os.WriteFile(p, []byte(content), 0o644))
+	require.NoError(t, os.MkdirAll(filepath.Dir(p), 0o750))
+	require.NoError(t, os.WriteFile(p, []byte(content), 0o600))
 }
 
 func TestDocsForCommand(t *testing.T) {
