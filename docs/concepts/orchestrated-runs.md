@@ -16,7 +16,7 @@ covers:
   - internal/tui
   - internal/watch
 budget:
-  max_lines: 1200
+  max_lines: 1220
   max_spans_per_100_lines: 70
   extra_fences: [toml, sh, markdown]
   reason: The run loop has many knobs and no reference doc yet; split it into a reference doc.
@@ -255,7 +255,7 @@ A run works one task at a time:
    `## TODO` or `## Reviews`, and the forward-looking sections of the latest handoff; fix rounds omit those documents
    and point at `design.md` on disk. The prompt marks later open tasks as off-limits so the worker does not implement
    them early. It also asks for the task note at `changes/<slug>/handoffs/notes/task-<n>.md`, with `Done`, `Deviations`,
-   `Open issues`, and `Next-phase notes`, written last and rewritten on a fix round. The task turn may correct the
+   `Open issues`, `Next-phase notes`, and optional `Commit`, written last and rewritten on a fix round. The task turn may correct the
    design's approach or risks in place; no turn may reword a task. It stops only when a task is wrong or the design
    cannot work, and stale design prose is corrected in place. See
    [worker sessions and prompt context](#worker-sessions-and-prompt-context).
@@ -852,9 +852,25 @@ The phase handoff folds into the phase's last checkpoint as notes, files, and a 
 adds no time, cost, or tokens. The dashboard reads task rows and phase totals from the same run view as `status` and
 `watch`.
 
-The `final` checkpoint is not a task: `--per task` and `--per phase` write it as its own commit,
-`Final gate fixes for <slug>`, and `--per squash` folds it into the single commit. A run that stopped inside the gate
-still replays, with a warning that the gate did not approve it.
+Worker, phase-fix, integration, and final-fix notes may include an optional `## Commit` section: a single-line imperative,
+capitalized subject (target <=50 chars, max 72, no trailing period, no backticks), a blank line, and 1–3 sentences
+explaining *why* the change was made. The section is optional—omitting it never triggers a note-fix turn—and is excluded
+from assembled phase handoffs. Parallel lane landing has no worker turn of its own, so it sets the phase checkpoint
+subject to the cleaned phase name and its body to a bullet list of the lane's task subjects and why lines.
+
+Commit replay normalizes every subject (single line, no backticks or trailing `.;:`, capitalized unless prefixed with a
+Conventional Commits `type:` / `type(scope):`, capped at 72 runes) and wraps body prose and lists at 72 columns while
+leaving fenced or indented code blocks and long tokens intact. When `## Commit` is omitted, each grouping falls back
+deterministically: `--per task` takes the first sentence of the task text (moving extra sentences or truncated text into
+the body), `--per phase` uses the cleaned phase name (stripping repeated `Phase <N>:` prefixes, or `Phase <N> of <slug>`)
+with a bullet per task, and `--per squash` uses the proposal H1 title (or `Complete <slug>`) with per-phase task
+sections. The `final` checkpoint is not a task: `--per task` and `--per phase` write it as its own commit using its
+`## Commit` note or `Address final gate findings for <slug>`, and `--per squash` folds it into the single commit. A run
+that stopped inside the gate still replays, with a warning that the gate did not approve it.
+
+Every commit ends with `git interpret-trailers` lines separated from the body by one blank line: `Change: <slug>`,
+`ADR: <path>` (when a decision doc type is configured), `Phase: <N> (<name>)` (or `Phase: <N>` when unnamed; omitted for
+`--per squash` and final-gate commits), and one `Ticket: <ticket>` line per unique ticket from proposal front matter.
 
 Checkpoints are hidden refs, so a walk-away run never needs a signing key. After the run:
 
