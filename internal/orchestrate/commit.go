@@ -112,10 +112,7 @@ func phasePlans(run *Run) ([]gitx.CommitPlan, error) {
 		if subject == "" {
 			subject = normalizeSubject(fmt.Sprintf("Phase %d of %s", phase, run.Slug))
 		}
-		bullets := make([]string, 0, len(checkpoints))
-		for _, cp := range checkpoints {
-			bullets = append(bullets, taskBullet(cp))
-		}
+		bullets := phaseBullets(checkpoints)
 		plans = append(plans, gitx.CommitPlan{
 			Tree: tree,
 			Date: date,
@@ -187,10 +184,7 @@ func squashPlans(run *Run) []gitx.CommitPlan {
 		if cleaned != "" {
 			heading = fmt.Sprintf("Phase %d: %s", phase, cleaned)
 		}
-		bullets := make([]string, 0, len(phaseCheckpoints))
-		for _, cp := range phaseCheckpoints {
-			bullets = append(bullets, taskBullet(cp))
-		}
+		bullets := phaseBullets(phaseCheckpoints)
 		sections = append(sections, heading+"\n"+wrapBody(strings.Join(bullets, "\n")))
 	}
 
@@ -234,6 +228,41 @@ func resolveSubject(checkpoint Checkpoint) (subject, overflowBody string) {
 		return s, ""
 	}
 	return fallbackSubject(checkpoint.Message)
+}
+
+func phaseBullets(checkpoints []Checkpoint) []string {
+	bullets := make([]string, 0, len(checkpoints))
+	for _, cp := range checkpoints {
+		if lines, ok := bulletLines(cp.CommitBody); ok {
+			bullets = append(bullets, lines...)
+			continue
+		}
+		bullets = append(bullets, taskBullet(cp))
+	}
+	return bullets
+}
+
+func bulletLines(body string) ([]string, bool) {
+	trimmed := strings.TrimSpace(body)
+	if trimmed == "" {
+		return nil, false
+	}
+	raw := strings.Split(trimmed, "\n")
+	lines := make([]string, 0, len(raw))
+	for _, line := range raw {
+		s := strings.TrimSpace(line)
+		if s == "" {
+			continue
+		}
+		if !strings.HasPrefix(s, "- ") && !strings.HasPrefix(s, "* ") {
+			return nil, false
+		}
+		lines = append(lines, s)
+	}
+	if len(lines) == 0 {
+		return nil, false
+	}
+	return lines, true
 }
 
 func taskBullet(cp Checkpoint) string {

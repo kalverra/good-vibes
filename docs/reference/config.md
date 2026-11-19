@@ -621,17 +621,9 @@ The default never touches a signing key. Run `good-vibes commit <slug> --per tas
 commits, and `good-vibes sign <slug>` to redo them with signatures. Both replay the checkpoints, so repeating them is
 safe. `--sign` signs without changing `implement.commit`.
 
-Workers supply commit prose in an optional `## Commit` section of their note (`task-<n>.md`, `phase-<n>-fix.md`,
-`integrate-<group>.md`, or `final-fix.md`): an imperative, capitalized subject (<=72 chars, no backticks or trailing
-punctuation), a blank line, and 1–3 *why*-focused sentences. Replay normalizes subjects at 72 runes (preserving
-Conventional Commits prefixes), wraps body prose and lists at 72 columns, and falls back deterministically when
-`## Commit` is omitted: `--per task` uses the task text's first sentence (putting overflow into the body), `--per phase`
-uses the cleaned phase name with task bullets, and `--per squash` uses the proposal H1 title (or `Complete <slug>`)
-with per-phase sections. A `final` gate fix writes its own commit under `--per task` and `--per phase` (using its
-`## Commit` note or `Address final gate findings for <slug>`), and folds into `--per squash`; a run that stopped inside
-the gate still replays with a warning. Every commit ends with `Change`, optional `ADR`, `Phase` (omitted on `--per squash`
-and final-gate commits), and `Ticket` git trailers. See
-[handoffs and commits](../concepts/orchestrated-runs.md#handoffs-and-commits).
+Replay normalizes commit subjects, wraps body prose and lists, applies deterministic fallbacks when worker notes omit
+`## Commit`, and appends git trailers. See [handoffs and commits](../concepts/orchestrated-runs.md#handoffs-and-commits)
+for the note contract, formatting rules, and trailers.
 
 ## Harnesses
 

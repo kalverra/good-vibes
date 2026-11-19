@@ -358,3 +358,63 @@ func TestCommitPlansRichMetadataAcrossGroupings(t *testing.T) {
 	)
 	assert.NotContains(t, squash[0].Message, "\nPhase:")
 }
+
+func TestCommitPlansParallelLaneCheckpoints(t *testing.T) {
+	t.Parallel()
+	run := &orchestrate.Run{
+		Slug:  "rate-limit-api",
+		Title: "Add rate limiting to the public API",
+		Checkpoints: []orchestrate.Checkpoint{
+			{
+				Name:          "phase-1",
+				Phase:         1,
+				PhaseName:     "Phase 1: Storage",
+				Task:          2,
+				Tree:          "t1",
+				Message:       "Phase 1: Storage",
+				CommitSubject: "Storage",
+				CommitBody: "- Add bucket schema: Needed for durable quota tracking\n" +
+					"- Add store queries: Supports atomic token updates",
+			},
+			{
+				Name:          "phase-2",
+				Phase:         2,
+				PhaseName:     "Phase 2: API",
+				Task:          1,
+				Tree:          "t2",
+				Message:       "Phase 2: API",
+				CommitSubject: "API",
+				CommitBody:    "- Add middleware: Enforces per-client limits",
+			},
+		},
+	}
+
+	taskPlans, err := orchestrate.CommitPlans(run, orchestrate.PerTask)
+	require.NoError(t, err)
+	require.Len(t, taskPlans, 2)
+	assert.Equal(t, "Storage", strings.Split(taskPlans[0].Message, "\n")[0])
+	assert.Contains(t, taskPlans[0].Message, "- Add bucket schema: Needed for durable quota tracking")
+	assert.Contains(t, taskPlans[0].Message, "- Add store queries: Supports atomic token updates")
+
+	phasePlans, err := orchestrate.CommitPlans(run, orchestrate.PerPhase)
+	require.NoError(t, err)
+	require.Len(t, phasePlans, 2)
+	assert.Equal(t, "Storage", strings.Split(phasePlans[0].Message, "\n")[0])
+	assert.Contains(t, phasePlans[0].Message, "- Add bucket schema: Needed for durable quota tracking")
+	assert.Contains(t, phasePlans[0].Message, "- Add store queries: Supports atomic token updates")
+	assert.NotContains(t, phasePlans[0].Message, "- Storage:")
+
+	squashPlans, err := orchestrate.CommitPlans(run, orchestrate.PerSquash)
+	require.NoError(t, err)
+	require.Len(t, squashPlans, 1)
+	assert.Equal(t, "Add rate limiting to the public API", strings.Split(squashPlans[0].Message, "\n")[0])
+	assert.Contains(
+		t,
+		squashPlans[0].Message,
+		"Phase 1: Storage\n- Add bucket schema: Needed for durable quota tracking\n"+
+			"- Add store queries: Supports atomic token updates",
+	)
+	assert.Contains(t, squashPlans[0].Message, "Phase 2: API\n- Add middleware: Enforces per-client limits")
+	assert.NotContains(t, squashPlans[0].Message, "- Storage:")
+	assert.NotContains(t, squashPlans[0].Message, "- API:")
+}

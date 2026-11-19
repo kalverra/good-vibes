@@ -242,3 +242,7 @@ formatting across all four replay shapes with backward-compatible fallbacks)
 - [x] Docs: update `docs/concepts/orchestrated-runs.md` ("Handoffs and commits") and `docs/reference/config.md`
   ("Commits") to document the commit message format, `## Commit` task note section, fallback behavior, and git trailers
   (`Change`, `ADR`, `Phase`, `Ticket`).
+
+## Reviews
+
+- [x] Final review: agy@gemini-4-neon-medium

@@ -102,9 +102,10 @@ func (o *traceObserver) Observe(event orchestrate.Event) {
 }
 
 // canonicalizeParallelEvents stable-sorts the parallel-group span (from the
-// first Lane > 0 event up to the last Lane > 0 event) by Lane so concurrent
-// lanes produce a deterministic trace while preserving each lane's order and
-// all integration/post-group events.
+// first Lane > 0 event through the last Lane > 0 event and any trailing
+// lane-save state events before post-group work) by Lane so concurrent lanes
+// produce a deterministic trace while preserving each lane's order and all
+// integration/post-group events.
 func canonicalizeParallelEvents(events []traceEvent) {
 	first, last := -1, -1
 	for i, ev := range events {
@@ -117,6 +118,9 @@ func canonicalizeParallelEvents(events []traceEvent) {
 	}
 	if first == -1 {
 		return
+	}
+	for last+1 < len(events) && events[last+1].Kind == orchestrate.EventState && events[last+1].Lane == 0 {
+		last++
 	}
 	sort.SliceStable(events[first:last+1], func(a, b int) bool {
 		ea, eb := events[first+a], events[first+b]
