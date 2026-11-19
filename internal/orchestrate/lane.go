@@ -58,9 +58,6 @@ type lane struct {
 	adapterKey string
 
 	lastVerify gate.Result
-	// verifyName overrides the verify log name for an integration round, which
-	// is not a task or phase review.
-	verifyName string
 	// budget overrides the cursor's attempt and failure counters for an
 	// integration or final gate turn, which own separate state.
 	budget *Budgets
@@ -576,8 +573,7 @@ func (l *lane) task(
 		verify: func(ctx context.Context) gate.Result {
 			return l.verifyAttempt(
 				ctx,
-				global,
-				reviewScopeTask,
+				verifyLogName(cur.Phase, global, cur.Attempt, reviewScopeTask),
 				l.changedSince(l.lastCheckpointBase()),
 			)
 		},
@@ -863,8 +859,7 @@ func (l *lane) reviewPhase(ctx context.Context, phase change.Phase) error {
 		verify: func(ctx context.Context) gate.Result {
 			return l.verifyAttempt(
 				ctx,
-				0,
-				reviewScopePhase,
+				verifyLogName(cur.Phase, 0, cur.Attempt, reviewScopePhase),
 				l.changedSince(l.phaseStartBase(phase.Number)),
 			)
 		},
@@ -1375,12 +1370,11 @@ func (l *lane) workerAttempt(
 // reviewers and the handoff.
 func (l *lane) verifyAttempt(
 	ctx context.Context,
-	global int,
-	scope string,
+	logName string,
 	changed []string,
 ) gate.Result {
 	l.observe(EventVerifyStarted, nil)
-	verification := l.runVerify(ctx, global, scope, changed)
+	verification := l.runVerify(ctx, logName, changed)
 	l.lastVerify = verification
 	l.observe(EventVerifyDone, func(event *Event) {
 		event.Verify = l.cur().Verify
@@ -1750,22 +1744,17 @@ func (l *lane) gateFixEligible() bool {
 	return l.cur().Sessions["worker"] != "" && l.lastGateFailed()
 }
 
-// runVerify runs the project's gate in the worktree. The task is the global
-// task number, or zero for a phase review fix round.
+// runVerify runs the project's gate in the worktree and writes its log to
+// logName.
 func (l *lane) runVerify(
 	ctx context.Context,
-	task int,
-	scope string,
+	logName string,
 	changed []string,
 ) gate.Result {
-	name := verifyLogName(l.cur().Phase, task, l.cur().Attempt, scope)
-	if l.verifyName != "" {
-		name = l.verifyName
-	}
 	return l.verifyCommands(
 		ctx,
 		l.r.opts.Config.Implement.Verify,
-		name,
+		logName,
 		changed,
 		&l.cur().Checks,
 		nil,

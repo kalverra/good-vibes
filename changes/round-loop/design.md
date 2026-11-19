@@ -248,7 +248,7 @@ reasons must stay identical across tasks, phase reviews, integration, and the fi
 
 ### Phase 3: Integration runs on the loop
 
-- [ ] Give `runVerify` a log-name parameter and delete `l.verifyName`. Move `integrateGroup` onto `runRounds` with
+- [x] Give `runVerify` a log-name parameter and delete `l.verifyName`. Move `integrateGroup` onto `runRounds` with
       `GroupState` counters, the `begin` hook that mirrors the round into the run record, and `clearTask` on failure
       paths. Delete the integration's `l.budget` set and reset. The golden and the parallel group tests pass unchanged.
 
