@@ -231,7 +231,7 @@ formatting across all four replay shapes with backward-compatible fallbacks)
 
 ### Phase 2: Capture commit prose from worker notes and update living docs
 
-- [ ] Add `change.ParseCommitNote`, `FinalFixNoteName`, and `IntegrateNoteName` in `internal/change/handoff.go` (keeping
+- [x] Add `change.ParseCommitNote`, `FinalFixNoteName`, and `IntegrateNoteName` in `internal/change/handoff.go` (keeping
   `CheckTaskNote` and `AssembleHandoff` unchanged), add `## Commit` instructions to `writeTaskNotes` and
   `writePhaseFixNote` in `internal/orchestrate/prompt.go`, and wire `approveTask`, `checkpointPhaseFix`, and parallel
   `landLane` (`internal/orchestrate/lane.go`, `internal/orchestrate/group.go`) to populate `CommitSubject` and

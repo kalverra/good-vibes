@@ -90,6 +90,10 @@ func renderWorker(p workerPrompt) string {
 	return b.String()
 }
 
+const commitNoteGuidance = "- Commit: first line is an imperative, capitalized subject " +
+	"(target <=50 chars, max 72, no trailing period, no markdown backticks); " +
+	"blank line; then 1-3 sentences explaining why the change was made rather than restating the diff.\n\n"
+
 // writeTaskNotes tells a task worker how to write the note the phase handoff
 // reads. The design-correction rule lives here, while the task is live, instead
 // of at the phase end.
@@ -99,7 +103,8 @@ func writeTaskNotes(b *strings.Builder, notePath, designPath string) {
 	b.WriteString("- Done: what landed, in one to five bullets.\n")
 	b.WriteString("- Deviations: where the design was wrong and what you did instead. \"None.\" when nothing.\n")
 	b.WriteString("- Open issues: anything the next phase must know.\n")
-	b.WriteString("- Next-phase notes\n\n")
+	b.WriteString("- Next-phase notes\n")
+	b.WriteString(commitNoteGuidance)
 	b.WriteString("Rewrite the note on a fix round so it describes the final state. ")
 	fmt.Fprintf(b, "If the approach or risks in `%s` are now wrong, correct those sections in place; ", designPath)
 	b.WriteString("never reword a task.\n")
@@ -113,7 +118,8 @@ func writePhaseFixNote(b *strings.Builder, phase int, notePath string) {
 	b.WriteString("- Done: what the fix changed, in one to five bullets.\n")
 	b.WriteString("- Deviations: where the design was wrong and what you did instead. \"None.\" when nothing.\n")
 	b.WriteString("- Open issues: anything the next phase must know.\n")
-	b.WriteString("- Next-phase notes\n\n")
+	b.WriteString("- Next-phase notes\n")
+	b.WriteString(commitNoteGuidance)
 	fmt.Fprintf(b, "Describe the final state of phase %d.\n", phase)
 }
 

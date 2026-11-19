@@ -759,17 +759,20 @@ func (l *lane) approve(
 	}
 	usage := l.closeWindow()
 	l.setStep("")
+	commitSubject, commitBody := change.ParseCommitNote(l.readNote(l.taskNotePath(global)))
 	l.cur().Checkpoints = append(l.cur().Checkpoints, Checkpoint{
-		Name:      name,
-		Ref:       snapshot.Ref,
-		Commit:    snapshot.Commit,
-		Tree:      snapshot.Tree,
-		Phase:     phase.Number,
-		PhaseName: phase.Name,
-		Task:      global,
-		Message:   task.Text,
-		Usage:     usage,
-		At:        l.r.opts.Now().UTC().Format(time.RFC3339),
+		Name:          name,
+		Ref:           snapshot.Ref,
+		Commit:        snapshot.Commit,
+		Tree:          snapshot.Tree,
+		Phase:         phase.Number,
+		PhaseName:     phase.Name,
+		Task:          global,
+		Message:       task.Text,
+		CommitSubject: commitSubject,
+		CommitBody:    commitBody,
+		Usage:         usage,
+		At:            l.r.opts.Now().UTC().Format(time.RFC3339),
 	})
 	l.clearTaskReviewerSessions()
 	// Worker sessions are task-scoped: fix rounds share one, and the next task
@@ -933,16 +936,19 @@ func (l *lane) checkpointPhaseFix(phase change.Phase) error {
 	}
 	usage := l.closeWindow()
 	l.setStep("")
+	commitSubject, commitBody := change.ParseCommitNote(l.readNote(l.phaseFixNotePath(phase.Number)))
 	l.cur().Checkpoints = append(l.cur().Checkpoints, Checkpoint{
-		Name:      name,
-		Ref:       snapshot.Ref,
-		Commit:    snapshot.Commit,
-		Tree:      snapshot.Tree,
-		Phase:     phase.Number,
-		PhaseName: phase.Name,
-		Message:   message,
-		Usage:     usage,
-		At:        l.r.opts.Now().UTC().Format(time.RFC3339),
+		Name:          name,
+		Ref:           snapshot.Ref,
+		Commit:        snapshot.Commit,
+		Tree:          snapshot.Tree,
+		Phase:         phase.Number,
+		PhaseName:     phase.Name,
+		Message:       message,
+		CommitSubject: commitSubject,
+		CommitBody:    commitBody,
+		Usage:         usage,
+		At:            l.r.opts.Now().UTC().Format(time.RFC3339),
 	})
 	return l.store.commit()
 }

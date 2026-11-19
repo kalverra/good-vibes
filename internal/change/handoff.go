@@ -38,6 +38,89 @@ func PhaseFixNoteName(phase int) string {
 	return fmt.Sprintf("phase-%d-fix.md", phase)
 }
 
+// FinalFixNoteName is the note file name for a final-gate fix round.
+func FinalFixNoteName() string {
+	return "final-fix.md"
+}
+
+// IntegrateNoteName is the note file name for a parallel group integration round.
+func IntegrateNoteName(group string) string {
+	token := sanitizeNoteToken(group)
+	if token == "" {
+		token = "group"
+	}
+	return fmt.Sprintf("integrate-%s.md", token)
+}
+
+// sanitizeNoteToken normalizes a group name into a safe filename token.
+func sanitizeNoteToken(name string) string {
+	var b strings.Builder
+	for _, r := range strings.ToLower(strings.TrimSpace(name)) {
+		switch {
+		case r >= 'a' && r <= 'z', r >= '0' && r <= '9', r == '-', r == '_', r == '.':
+			b.WriteRune(r)
+		default:
+			b.WriteRune('-')
+		}
+	}
+	return strings.Trim(b.String(), "-.")
+}
+
+// ParseCommitNote extracts an optional commit subject and why-focused body from
+// a worker note's ## Commit section. Missing or blank sections return "", "".
+func ParseCommitNote(body string) (subject, commitBody string) {
+	section, ok := markdown.SectionBody(body, "Commit")
+	if !ok || strings.TrimSpace(section) == "" {
+		return "", ""
+	}
+	lines := strings.Split(section, "\n")
+	firstIdx := -1
+	for i, line := range lines {
+		trimmed := strings.TrimSpace(line)
+		if trimmed != "" {
+			subject = stripCommitSubjectPrefix(trimmed)
+			firstIdx = i
+			break
+		}
+	}
+	if firstIdx == -1 || subject == "" {
+		return "", ""
+	}
+	rest := lines[firstIdx+1:]
+	for len(rest) > 0 && strings.TrimSpace(rest[0]) == "" {
+		rest = rest[1:]
+	}
+	for len(rest) > 0 && strings.TrimSpace(rest[len(rest)-1]) == "" {
+		rest = rest[:len(rest)-1]
+	}
+	return subject, strings.Join(rest, "\n")
+}
+
+// stripCommitSubjectPrefix removes leading markdown list, heading, and quote
+// markers from a commit subject line.
+func stripCommitSubjectPrefix(line string) string {
+	s := strings.TrimSpace(line)
+	for {
+		switch {
+		case strings.HasPrefix(s, "- "):
+			s = strings.TrimSpace(strings.TrimPrefix(s, "- "))
+		case strings.HasPrefix(s, "* "):
+			s = strings.TrimSpace(strings.TrimPrefix(s, "* "))
+		case strings.HasPrefix(s, "> "):
+			s = strings.TrimSpace(strings.TrimPrefix(s, "> "))
+		case strings.HasPrefix(s, "#"):
+			trimmed := strings.TrimLeft(s, "#")
+			if trimmed != s && strings.HasPrefix(trimmed, " ") {
+				s = strings.TrimSpace(trimmed)
+			} else {
+				return s
+			}
+		default:
+			return s
+		}
+	}
+}
+
 // PlaceholderNoteDone is the Done body the binary writes when a worker never
 // wrote a task note. IsPlaceholderNote keeps these out of later prompts.
 const PlaceholderNoteDone = "The worker wrote no notes."

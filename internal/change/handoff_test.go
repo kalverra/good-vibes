@@ -298,6 +298,80 @@ func TestEarlierTasksBriefDropsOldestTasksAfterTheirDone(t *testing.T) {
 	assert.Contains(t, got, next("c"))
 }
 
+func TestParseCommitNote(t *testing.T) {
+	t.Parallel()
+	tests := []struct {
+		name        string
+		body        string
+		wantSubject string
+		wantBody    string
+	}{
+		{
+			name: "missing section",
+			body: "# Task 1\n\n## Done\n\n- Added store.\n",
+		},
+		{
+			name: "empty section",
+			body: "# Task 1\n\n## Done\n\n- Added store.\n\n## Commit\n\n   \n",
+		},
+		{
+			name:        "subject only",
+			body:        "# Task 1\n\n## Commit\n\nAdd token bucket limiter\n",
+			wantSubject: "Add token bucket limiter",
+		},
+		{
+			name: "subject and multi-paragraph body",
+			body: "# Task 1\n\n## Commit\n\nAdd token bucket limiter\n\n" +
+				"Prevents one client from starving shared workers.\n\n" +
+				"Uses per-key mutexes to avoid global contention.\n",
+			wantSubject: "Add token bucket limiter",
+			wantBody: "Prevents one client from starving shared workers.\n\n" +
+				"Uses per-key mutexes to avoid global contention.",
+		},
+		{
+			name:        "strips markdown markers from subject",
+			body:        "# Task 1\n\n## Commit\n\n- Add token bucket limiter\n\nWhy line.\n",
+			wantSubject: "Add token bucket limiter",
+			wantBody:    "Why line.",
+		},
+		{
+			name:        "strips heading and quote markers from subject",
+			body:        "# Task 1\n\n## Commit\n\n> ### * Fix race in store\n\nWhy line.\n",
+			wantSubject: "Fix race in store",
+			wantBody:    "Why line.",
+		},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+			subject, body := change.ParseCommitNote(tt.body)
+			assert.Equal(t, tt.wantSubject, subject)
+			assert.Equal(t, tt.wantBody, body)
+		})
+	}
+}
+
+func TestNoteFileNames(t *testing.T) {
+	t.Parallel()
+	assert.Equal(t, "final-fix.md", change.FinalFixNoteName())
+	assert.Equal(t, "integrate-core-api.md", change.IntegrateNoteName("Core API"))
+	assert.Equal(t, "integrate-group.md", change.IntegrateNoteName("///"))
+}
+
+func TestAssembleHandoffExcludesCommitSection(t *testing.T) {
+	t.Parallel()
+	phase := change.Phase{Number: 1, Name: "Store"}
+	notes := []change.TaskNote{{
+		Global: 1,
+		Text:   "Add store",
+		Note: "# Task 1\n\n## Done\n\n- Added store.\n\n" +
+			"## Commit\n\nAdd store\n\nWhy this exists.\n",
+	}}
+	handoff := change.AssembleHandoff(phase, notes, []string{"store.go"}, "")
+	assert.NotContains(t, handoff, "## Commit")
+	assert.NotContains(t, handoff, "Why this exists.")
+}
+
 // briefNote builds one earlier task note with the given Done and next-phase
 // body.
 func briefNote(global int, text, done, next string) change.TaskNote {

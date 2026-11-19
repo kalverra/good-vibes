@@ -113,7 +113,7 @@ func TestEnsureWallStaysQuietOutsideTheDesktopApp(t *testing.T) {
 	}{
 		{name: "headless runner", runner: config.RunnerHeadless, environ: []string{"HC_TERMINAL_ID=t16"}},
 		{name: "legacy multiplexer", runner: config.RunnerHerdr, environ: []string{"HERDR_ENV=1", "HERDR_PANE_ID=p1"}},
-		{name: "plain terminal", runner: config.RunnerHerdr},
+		{name: "plain terminal", runner: config.RunnerHerdr, environ: []string{}},
 	}
 	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {

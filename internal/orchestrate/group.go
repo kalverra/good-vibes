@@ -544,9 +544,12 @@ func (r *runner) landLane(
 		return nil, nil, err
 	}
 	message := fmt.Sprintf("Phase %d: %s", phase.Number, displayPhaseName(phase))
+	commitSubject, commitBody := laneCommitSummary(phase, saved.Checkpoints)
 	if err := r.saveCheckpoint(
 		fmt.Sprintf("phase-%d", phase.Number),
 		message,
+		commitSubject,
+		commitBody,
 		phase,
 		todo,
 		saved.Usage(),
@@ -586,10 +589,24 @@ func (r *runner) tickPhase(phase change.Phase, laneBody string) error {
 	return fsx.WriteFile(runDesign.Path, []byte(ticked))
 }
 
+// laneCommitSummary builds a phase-level commit subject and bulleted why body
+// from a finished parallel lane's checkpoints.
+func laneCommitSummary(phase change.Phase, checkpoints []Checkpoint) (subject, body string) {
+	subject = normalizeSubject(cleanPhaseName(phase.Number, displayPhaseName(phase)))
+	if len(checkpoints) == 0 {
+		return subject, ""
+	}
+	bullets := make([]string, 0, len(checkpoints))
+	for _, cp := range checkpoints {
+		bullets = append(bullets, taskBullet(cp))
+	}
+	return subject, strings.Join(bullets, "\n")
+}
+
 // saveCheckpoint snapshots the run worktree under a named checkpoint and
 // appends it to the replay list.
 func (r *runner) saveCheckpoint(
-	name, message string,
+	name, message, commitSubject, commitBody string,
 	phase change.Phase,
 	todo *change.Todo,
 	totals Usage,
@@ -605,16 +622,18 @@ func (r *runner) saveCheckpoint(
 	}
 	r.run.Step = ""
 	r.run.Checkpoints = append(r.run.Checkpoints, Checkpoint{
-		Name:      name,
-		Ref:       snapshot.Ref,
-		Commit:    snapshot.Commit,
-		Tree:      snapshot.Tree,
-		Phase:     phase.Number,
-		PhaseName: phase.Name,
-		Task:      lastTask,
-		Message:   message,
-		Usage:     totals,
-		At:        r.opts.Now().UTC().Format(time.RFC3339),
+		Name:          name,
+		Ref:           snapshot.Ref,
+		Commit:        snapshot.Commit,
+		Tree:          snapshot.Tree,
+		Phase:         phase.Number,
+		PhaseName:     phase.Name,
+		Task:          lastTask,
+		Message:       message,
+		CommitSubject: commitSubject,
+		CommitBody:    commitBody,
+		Usage:         totals,
+		At:            r.opts.Now().UTC().Format(time.RFC3339),
 	})
 	return nil
 }

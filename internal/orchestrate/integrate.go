@@ -80,7 +80,7 @@ func (r *runner) saveIntegrationCheckpoint(
 ) error {
 	name := integrationCheckpointName(r.run.Checkpoints, group.Name)
 	message := fmt.Sprintf("Integrate group %q", group.Name)
-	if err := r.saveCheckpoint(name, message, phase, todo, totals); err != nil {
+	if err := r.saveCheckpoint(name, message, "", "", phase, todo, totals); err != nil {
 		return err
 	}
 	r.report("integrated group %q (%s)", group.Name, name)

@@ -473,6 +473,7 @@ Add per-key limits.
 	require.NoError(t, err)
 	cfg := loaded.Config
 	cfg.DefaultHarness = "fake"
+	cfg.Implement.Runner = config.RunnerHeadless
 	cfg.Implement.CallTimeout = "10s"
 	// Most loop tests exercise the task loop. Close-out tests turn the close-out
 	// turn back on.
@@ -6436,4 +6437,104 @@ func TestRunGroupIntegrationResumesWithMaxRoundsOverride(t *testing.T) {
 	require.NoError(t, err)
 	require.NotNil(t, loaded.Roles)
 	assert.Equal(t, 3, loaded.Roles.MaxRounds)
+}
+
+func TestRunCapturesCommitNotesOnTaskAndPhaseFixCheckpoints(t *testing.T) {
+	t.Parallel()
+	const onePhaseDesign = `# Design: Rate limit the API
+
+## Context
+
+Traffic is uneven.
+
+## Approach
+
+Count per key.
+
+## Verification
+
+Integration test with Redis.
+
+## Risks
+
+Limits can be too tight.
+
+## TODO
+
+### Phase 1: Storage
+- [ ] First task
+`
+	dir, cfg := newRunProjectWithDesign(t, onePhaseDesign)
+	cfg.Implement.ReviewCadence = config.CadencePhase
+
+	fake := &fakeHarness{skipNoteWrite: true}
+	fake.onWorker = func(_ *fakeHarness, req harness.Request) error {
+		switch req.Step.Kind {
+		case orchestrate.StepTask:
+			rel := filepath.Join("changes", runSlug, change.HandoffsDir, change.NotesDir,
+				change.TaskNoteName(req.Step.Task))
+			return fsx.WriteFile(filepath.Join(req.Dir, rel), []byte(
+				"# Task 1\n\n## Done\n\n- Added store.\n\n"+
+					"## Commit\n\nAdd rate limit store\n\nTracks request counts per client key.\n",
+			))
+		case orchestrate.StepPhaseFix:
+			rel := filepath.Join("changes", runSlug, change.HandoffsDir, change.NotesDir,
+				change.PhaseFixNoteName(req.Step.Phase))
+			return fsx.WriteFile(filepath.Join(req.Dir, rel), []byte(
+				"# Phase 1 fix\n\n## Done\n\n- Fixed store race.\n\n"+
+					"## Commit\n\nGuard store map with mutex\n\nPrevents concurrent map writes during bursts.\n",
+			))
+		default:
+			return nil
+		}
+	}
+	fake.onReviewer = func(f *fakeHarness, path string) error {
+		if f.reviewerCount() == 1 {
+			return writeVerdict(path, "changes", "- Protect the map with a mutex")
+		}
+		return writeVerdict(path, "approve", "")
+	}
+
+	run, output, err := startRun(t, dir, cfg, fake, false)
+	require.NoError(t, err, output)
+	require.Len(t, run.Checkpoints, 2)
+
+	assert.Equal(t, "Add rate limit store", run.Checkpoints[0].CommitSubject)
+	assert.Equal(t, "Tracks request counts per client key.", run.Checkpoints[0].CommitBody)
+
+	assert.Equal(t, "Guard store map with mutex", run.Checkpoints[1].CommitSubject)
+	assert.Equal(t, "Prevents concurrent map writes during bursts.", run.Checkpoints[1].CommitBody)
+}
+
+func TestRunParallelGroupCapturesLaneCommitSummary(t *testing.T) {
+	t.Parallel()
+	dir, cfg := newRunProjectWithDesign(t, runParallelDesign)
+	cfg.Implement.Teams = 2
+	fake := &fakeHarness{skipWorkWrite: true, skipNoteWrite: true}
+	fake.onWorker = func(_ *fakeHarness, req harness.Request) error {
+		if err := laneWork(req); err != nil {
+			return err
+		}
+		if req.Step.Kind != orchestrate.StepTask {
+			return nil
+		}
+		rel := filepath.Join("changes", runSlug, change.HandoffsDir, change.NotesDir,
+			change.TaskNoteName(req.Step.Task))
+		subject := fmt.Sprintf("Implement phase %d work", req.Step.Phase)
+		why := fmt.Sprintf("Supports phase %d rate limiting.", req.Step.Phase)
+		return fsx.WriteFile(filepath.Join(req.Dir, rel), []byte(
+			fmt.Sprintf("# Task %d\n\n## Done\n\n- Landed.\n\n## Commit\n\n%s\n\n%s\n",
+				req.Step.Task, subject, why),
+		))
+	}
+
+	run, output, err := startRun(t, dir, cfg, fake, false)
+	require.NoError(t, err, output)
+	require.Len(t, run.Checkpoints, 2)
+
+	assert.Equal(t, "Storage", run.Checkpoints[0].CommitSubject)
+	assert.Equal(t, "- Implement phase 1 work: Supports phase 1 rate limiting.", run.Checkpoints[0].CommitBody)
+
+	assert.Equal(t, "API", run.Checkpoints[1].CommitSubject)
+	assert.Equal(t, "- Implement phase 2 work: Supports phase 2 rate limiting.", run.Checkpoints[1].CommitBody)
 }

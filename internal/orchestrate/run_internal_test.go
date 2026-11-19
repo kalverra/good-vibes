@@ -569,3 +569,30 @@ func TestSnapshotRunMetadata(t *testing.T) {
 	assert.Equal(t, "docs/decisions/rate-limit-api.md", resumed.run.ADRPath)
 	assert.Equal(t, []string{"jira:PLAT-123", "linear:ENG-2"}, resumed.run.Tickets)
 }
+
+func TestLaneCommitSummary(t *testing.T) {
+	t.Parallel()
+	phase := change.Phase{Number: 2, Name: "Phase 2: API"}
+
+	// Empty lane checkpoints fall back to the cleaned phase name with an empty body.
+	subject, body := laneCommitSummary(phase, nil)
+	assert.Equal(t, "API", subject)
+	assert.Empty(t, body)
+
+	// Populated checkpoints become a concise bullet list of subjects and why lines.
+	subject, body = laneCommitSummary(phase, []Checkpoint{
+		{
+			Message:       "Add rate limit middleware",
+			CommitSubject: "Add rate limit middleware",
+			CommitBody:    "Rejects bursty callers before hitting storage. Also logs quota hits.",
+		},
+		{
+			Message: "Add `metrics` counter.",
+		},
+	})
+	assert.Equal(t, "API", subject)
+	assert.Equal(t,
+		"- Add rate limit middleware: Rejects bursty callers before hitting storage.\n- Add metrics counter",
+		body,
+	)
+}
