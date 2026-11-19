@@ -52,6 +52,8 @@ func TestRunWritesCloseout(t *testing.T) {
 	turns := closeoutRequests(fake)
 	require.Len(t, turns, 1)
 	assert.Contains(t, turns[0].Prompt, change.CloseoutGuide)
+	assert.Contains(t, turns[0].Prompt, "Do not run `good-vibes done`.")
+	assert.NotContains(t, turns[0].Prompt, "Run `good-vibes done")
 	assert.Contains(t, turns[0].Prompt, "changes/rate-limit-api/closeout.md")
 	assert.NotContains(t, turns[0].Prompt, "---\ndraft: true\n---")
 

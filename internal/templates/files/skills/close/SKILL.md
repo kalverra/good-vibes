@@ -22,9 +22,6 @@ mentions a doc only when a judgment needs explaining.
    - **Implementation notes** — where the plan was wrong, and limits a user or maintainer will hit.
    - **Follow-ups** — work left open, each item specific enough to propose.
 3. Write "None." in a section with nothing to say. `done` refuses an empty or missing section.
-4. A run may have written `changes/<slug>/closeout.md` already. Read every section against the proposal, design, and
-   handoffs, and fix what is wrong.
-5. Run `good-vibes done <slug>`.
 
 ## Rules
 
@@ -34,3 +31,9 @@ mentions a doc only when a judgment needs explaining.
 - Distill; do not copy. Phase-by-phase logs, file lists, and task names stay out.
 - Keep a fact only if it is still true and not already in `docs/`. If it describes how the system works now, update the
   doc instead.
+
+## Closing
+
+1. A run may have written `changes/<slug>/closeout.md` already. Read every section against the proposal, design, and
+   handoffs, and fix what is wrong.
+2. Run `good-vibes done <slug>`.
