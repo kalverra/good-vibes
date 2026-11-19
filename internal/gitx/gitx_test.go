@@ -258,6 +258,28 @@ func TestChangedFromNotARepo(t *testing.T) {
 	assert.Contains(t, err.Error(), "not a git repository")
 }
 
+func TestChangedBetween(t *testing.T) {
+	t.Parallel()
+	root := newRepo(t)
+	project := filepath.Join(root, "proj")
+	write(t, filepath.Join(root, "outside.txt"), "one\n")
+	write(t, filepath.Join(project, "a.txt"), "one\n")
+	commitAll(t, root, "2026-10-01T12:00:00Z", "first")
+	base, err := gitx.New(project).Head()
+	require.NoError(t, err)
+
+	write(t, filepath.Join(root, "outside.txt"), "two\n")
+	write(t, filepath.Join(project, "a.txt"), "two\n")
+	write(t, filepath.Join(project, "nested", "b.txt"), "b\n")
+	commitAll(t, root, "2026-10-02T12:00:00Z", "second")
+	head, err := gitx.New(project).Head()
+	require.NoError(t, err)
+
+	changed, err := gitx.New(project).ChangedBetween(base, head)
+	require.NoError(t, err)
+	assert.Equal(t, []string{"a.txt", "nested/b.txt"}, changed)
+}
+
 func TestNotARepo(t *testing.T) {
 	t.Parallel()
 	dir := t.TempDir()

@@ -118,6 +118,25 @@ func TestDoneLeavesADRAloneWhenTheSummaryJudgedNoDocs(t *testing.T) {
 	assert.NotContains(t, markdown.Sections(doc.Body), "Docs checked")
 }
 
+func TestDoneWritesProvenanceToADR(t *testing.T) {
+	t.Parallel()
+	store, _, adrPath := doneFixture(t, finishedDesign)
+
+	_, err := store.Done("rate-limit-api", change.DoneOptions{
+		ADRPath: adrPath,
+		Provenance: change.DoneProvenance{
+			Touched: []string{"internal/api", "internal/store"},
+			Related: []string{"api-limits", "living-docs"},
+		},
+	})
+	require.NoError(t, err)
+
+	doc, err := docs.Load(adrPath)
+	require.NoError(t, err)
+	assert.Equal(t, []string{"internal/api", "internal/store"}, doc.Meta.Touched)
+	assert.Equal(t, []string{"api-limits", "living-docs"}, doc.Meta.Related)
+}
+
 func TestDoneRequiresCloseout(t *testing.T) {
 	t.Parallel()
 	store, c, adrPath := doneFixture(t, finishedDesign)

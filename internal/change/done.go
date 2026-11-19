@@ -12,6 +12,14 @@ import (
 	"github.com/kalverra/good-vibes/internal/markdown"
 )
 
+// DoneProvenance carries historical code paths and living doc IDs into the
+// rendered ADR. The CLI gathers it from git/run state and the docs tree, which
+// this package cannot import.
+type DoneProvenance struct {
+	Touched []string
+	Related []string
+}
+
 // DoneOptions controls how a change closes.
 type DoneOptions struct {
 	// ADRPath is the absolute path of the decision doc to write.
@@ -23,6 +31,9 @@ type DoneOptions struct {
 	// anything is written. The CLI supplies the ones that need a run store, the
 	// config, or the docs tree, which this package cannot import.
 	Checks []DoneCheck
+	// Provenance records the directories touched and living docs related to the
+	// change on the rendered ADR.
+	Provenance DoneProvenance
 }
 
 // DoneCheck is one check `done` runs on a change before it writes anything. A
@@ -115,7 +126,7 @@ func (s *Store) PlanDone(slug string, opts DoneOptions) (*DonePlan, error) {
 		return nil, errors.New(strings.Join(problems, "; "))
 	}
 
-	adr, err := renderADR(c, proposal, closeout, checked)
+	adr, err := renderADR(c, proposal, closeout, checked, opts.Provenance)
 	if err != nil {
 		return nil, err
 	}
@@ -296,7 +307,13 @@ func summaryDocsChecked(c *Change) (string, error) {
 // renderADR copies the proposal's decision sections, then the close-out's
 // sections when there are any, and the summary's doc verdicts last, into a
 // decision doc.
-func renderADR(c *Change, proposal *Proposal, closeout []string, docsChecked string) ([]byte, error) {
+func renderADR(
+	c *Change,
+	proposal *Proposal,
+	closeout []string,
+	docsChecked string,
+	provenance DoneProvenance,
+) ([]byte, error) {
 	sections := make([]docs.Section, 0, len(ProposalSections)+len(closeout)+1)
 	for _, name := range ProposalSections {
 		body, ok := markdown.SectionBody(proposal.Body, name)
@@ -319,6 +336,8 @@ func renderADR(c *Change, proposal *Proposal, closeout []string, docsChecked str
 	return docs.RenderDecision(docs.Decision{
 		ID:       ADRID(c.Slug),
 		Title:    markdown.Title(proposal.Body),
+		Touched:  provenance.Touched,
+		Related:  provenance.Related,
 		Sections: sections,
 	})
 }

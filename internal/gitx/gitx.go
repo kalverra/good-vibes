@@ -164,6 +164,39 @@ func (r *Repo) ChangedFrom(base string) ([]string, error) {
 	return paths, nil
 }
 
+// ChangedBetween returns sorted project-relative slash paths that differ
+// between base and head. Files outside the project directory are skipped.
+func (r *Repo) ChangedBetween(base, head string) ([]string, error) {
+	if !r.IsRepo() {
+		return nil, fmt.Errorf("not a git repository: %s", r.Dir)
+	}
+	prefix, err := r.projectPrefix()
+	if err != nil {
+		return nil, err
+	}
+	// GIT_OPTIONAL_LOCKS=0 keeps git from refreshing and rewriting the index
+	// while it answers, so a person's checkout is unchanged by a query.
+	out, err := r.runEnv([]string{"GIT_OPTIONAL_LOCKS=0"}, "diff", "--name-only", "-z", base, head, "--")
+	if err != nil {
+		return nil, err
+	}
+	seen := map[string]bool{}
+	for field := range strings.SplitSeq(string(out), "\x00") {
+		if field == "" {
+			continue
+		}
+		if rel, ok := trimPrefix(prefix, field); ok {
+			seen[rel] = true
+		}
+	}
+	paths := make([]string, 0, len(seen))
+	for rel := range seen {
+		paths = append(paths, rel)
+	}
+	sort.Strings(paths)
+	return paths, nil
+}
+
 // TrackedFiles returns sorted project-relative slash paths that git tracks. It
 // reads the index only, so a person's checkout is unchanged by the query.
 func (r *Repo) TrackedFiles() ([]string, error) {

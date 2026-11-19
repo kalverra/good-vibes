@@ -196,7 +196,7 @@ git/handoff extraction in `done`, a new CLI lookup command, and agent instructio
       `RenderDecision` (`internal/docs/decision.go`); add `lintTouched` in `internal/docs/coverage.go` (decision-only,
       path shape only, no existence check) and skip missing-id errors on `related` for `decision` docs in
       `internal/docs/lint.go`, with unit tests.
-- [ ] Add `DoneProvenance` to `change.DoneOptions` (`internal/change/done.go`) and populate it in `internal/cli/done.go`
+- [x] Add `DoneProvenance` to `change.DoneOptions` (`internal/change/done.go`) and populate it in `internal/cli/done.go`
   from the run diff (`run.Base` to branch/`HEAD`) with fallback to handoff `Files touched`, collapsing code paths to
   directories and collecting touched/checked living doc IDs, with unit and CLI tests.
 - [ ] Docs: document `touched` and ADR provenance in `docs/reference/doc-front-matter.md` and

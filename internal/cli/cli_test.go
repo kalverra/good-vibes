@@ -17,6 +17,7 @@ import (
 	"github.com/kalverra/good-vibes/internal/change"
 	"github.com/kalverra/good-vibes/internal/cli"
 	"github.com/kalverra/good-vibes/internal/discover"
+	"github.com/kalverra/good-vibes/internal/docs"
 	"github.com/kalverra/good-vibes/internal/feed"
 	"github.com/kalverra/good-vibes/internal/fsx"
 	"github.com/kalverra/good-vibes/internal/gitx"
@@ -2171,6 +2172,82 @@ func TestDoneBatchReportsCleanupErrorAndClosesTheRest(t *testing.T) {
 	assert.FileExists(t, h.path("docs/decisions/b.md"))
 	assert.NoDirExists(t, h.path("changes/a"))
 	assert.NoDirExists(t, h.path("changes/b"))
+}
+
+func TestDoneCapturesProvenanceFromRunDiff(t *testing.T) {
+	t.Parallel()
+	h := newHarness(t)
+	h.mustRun("init")
+	h.git("init", "-q", "-b", "main")
+	require.NoError(t, fsx.WriteFile(h.path("docs/concepts/limits.md"), []byte(
+		"---\nid: limits\ntitle: Limits\ntype: concept\nsummary: API limits.\n---\n\n# Limits\n",
+	)))
+	require.NoError(t, fsx.WriteFile(h.path("docs/reference/config.md"), []byte(
+		"---\nid: config-ref\ntitle: Config\ntype: reference\nsummary: Config keys.\n---\n\n# Config\n",
+	)))
+	h.git("add", "-A")
+	h.git("commit", "-m", "initial docs")
+	base, err := gitx.New(h.dir).Head()
+	require.NoError(t, err)
+
+	h.git("checkout", "-b", "change/rate-limit-api")
+	require.NoError(t, fsx.WriteFile(h.path("internal/api/handler.go"), []byte("package api\n")))
+	require.NoError(t, fsx.WriteFile(h.path("internal/api/router.go"), []byte("package api\n")))
+	require.NoError(t, fsx.WriteFile(h.path("go.mod"), []byte("module example.com/test\n")))
+	require.NoError(t, fsx.WriteFile(h.path("docs/concepts/limits.md"), []byte(
+		"---\nid: limits\ntitle: Limits\ntype: concept\nsummary: Updated API limits.\n---\n\n# Limits\n",
+	)))
+	require.NoError(t, fsx.WriteFile(h.path(".good-vibes/runs/note.txt"), []byte("run artifact\n")))
+	doneChange(t, h, "rate-limit-api")
+	require.NoError(t, fsx.WriteFile(h.path("changes/rate-limit-api/summary.md"), []byte(
+		"---\nslug: rate-limit-api\noutcome: done\n---\n\n# Run summary\n\n## Docs checked\n\n"+
+			"- docs/reference/config.md — still true: ok\n",
+	)))
+	h.git("add", "-A")
+	h.git("commit", "-m", "implement rate-limit-api")
+	h.git("checkout", "-")
+	h.git("merge", "--ff-only", "change/rate-limit-api")
+
+	store := orchestrate.NewStore(h.dir)
+	run, err := store.New("rate-limit-api", "careful", fixedNow)
+	require.NoError(t, err)
+	run.Status = orchestrate.Done
+	run.Base = base
+	run.Branch = "change/rate-limit-api"
+	run.Gate = &orchestrate.GateState{Stage: orchestrate.GateStageApproved}
+	require.NoError(t, store.Save(run))
+
+	h.mustRun("done", "rate-limit-api")
+
+	doc, err := docs.Load(h.path("docs/decisions/rate-limit-api.md"))
+	require.NoError(t, err)
+	assert.Equal(t, []string{"go.mod", "internal/api"}, doc.Meta.Touched)
+	assert.Equal(t, []string{"config-ref", "limits"}, doc.Meta.Related)
+}
+
+func TestDoneFallsBackToHandoffFilesTouched(t *testing.T) {
+	t.Parallel()
+	h := newHarness(t)
+	h.mustRun("init")
+	require.NoError(t, fsx.WriteFile(h.path("docs/concepts/limits.md"), []byte(
+		"---\nid: limits\ntitle: Limits\ntype: concept\nsummary: API limits.\n---\n\n# Limits\n",
+	)))
+	doneChange(t, h, "rate-limit-api")
+	require.NoError(t, fsx.WriteFile(h.path("changes/rate-limit-api/handoffs/phase-1.md"), []byte(
+		"# Phase 1\n\n## Done\n\n- Added store.\n\n## Files touched\n\n"+
+			"- `internal/store/store.go`\n- `changes/rate-limit-api/design.md`\n",
+	)))
+	require.NoError(t, fsx.WriteFile(h.path("changes/rate-limit-api/handoffs/phase-2.md"), []byte(
+		"# Phase 2\n\n**Done**\n- Updated docs.\n\n**Files touched**\n"+
+			"- docs/concepts/limits.md — updated\n- internal/api/handler.go (new)\n\n**Next-phase notes**\nNone.\n",
+	)))
+
+	h.mustRun("done", "rate-limit-api")
+
+	doc, err := docs.Load(h.path("docs/decisions/rate-limit-api.md"))
+	require.NoError(t, err)
+	assert.Equal(t, []string{"internal/api", "internal/store"}, doc.Meta.Touched)
+	assert.Equal(t, []string{"limits"}, doc.Meta.Related)
 }
 
 func TestHooksPrintManagers(t *testing.T) {
