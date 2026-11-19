@@ -183,7 +183,7 @@ command, and generated command docs with no state machine or concurrency invaria
 
 ### Phase 1: Pure ADR-to-PR-body renderer
 
-- [ ] Add `PRBodyInput`, `PRBodyLinks`, and `RenderPRBody` in `internal/change/prbody.go` to draft `## Intent`,
+- [x] Add `PRBodyInput`, `PRBodyLinks`, and `RenderPRBody` in `internal/change/prbody.go` to draft `## Intent`,
       `## Changes` (up to 2 captioned Mermaid diagrams plus GitHub-safe `<details>` blocks with `<code>` in
       `<summary>`), optional `## Notes`, and the `Docs: [Proposal] · [Design] · [ADR]` footer from an ADR or active
       change fallback, with table tests in `internal/change/prbody_test.go`.

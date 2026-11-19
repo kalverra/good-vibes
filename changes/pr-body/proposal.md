@@ -1,6 +1,6 @@
 ---
 slug: pr-body
-status: designed
+status: implementing
 created: "2026-11-19"
 accepted_by:
     - Adam Hamrick
