@@ -84,6 +84,9 @@ func TestLoadDefaults(t *testing.T) {
 	assert.Equal(t, "warn", got.Config.Docs.Lint.Existing)
 	assert.Equal(t, "error", got.Config.Docs.Lint.Changed)
 	assert.Equal(t, 240, got.Config.Docs.Lint.SummaryMax)
+	assert.Equal(t, "warn", got.Config.Docs.Lint.CoversOverlap)
+	assert.Equal(t, "warn", got.Config.Docs.Lint.RootDocs)
+	assert.Empty(t, got.Config.Docs.Lint.RootDocIgnore)
 	assert.Equal(t, "runbook.md", got.Config.Docs.Types["runbook"].Template)
 	assert.Equal(t, []string{"Purpose", "Preconditions", "Steps", "Rollback", "Verify"},
 		got.Config.Docs.Types["runbook"].RequiredSections)
@@ -1770,13 +1773,34 @@ func TestLoadRejectsBadUI(t *testing.T) {
 
 func TestLoadRejectsBadLintLevel(t *testing.T) {
 	t.Parallel()
+	for _, tc := range []struct {
+		field string
+		key   string
+	}{
+		{field: "existing", key: "docs.lint.existing"},
+		{field: "changed", key: "docs.lint.changed"},
+		{field: "covers_overlap", key: "docs.lint.covers_overlap"},
+		{field: "root_docs", key: "docs.lint.root_docs"},
+	} {
+		dir := t.TempDir()
+		write(t, filepath.Join(dir, config.ProjectFile), "[docs.lint]\n"+tc.field+" = \"loud\"\n")
+
+		_, err := config.Load(config.Options{Dir: dir, UserConfigPath: filepath.Join(dir, "absent.toml")})
+
+		require.Error(t, err)
+		assert.Contains(t, err.Error(), tc.key)
+	}
+}
+
+func TestLoadRejectsBadRootDocIgnoreGlob(t *testing.T) {
+	t.Parallel()
 	dir := t.TempDir()
-	write(t, filepath.Join(dir, config.ProjectFile), "[docs.lint]\nexisting = \"loud\"\n")
+	write(t, filepath.Join(dir, config.ProjectFile), "[docs.lint]\nroot_doc_ignore = [\"[bad\"]\n")
 
 	_, err := config.Load(config.Options{Dir: dir, UserConfigPath: filepath.Join(dir, "absent.toml")})
 
 	require.Error(t, err)
-	assert.Contains(t, err.Error(), "docs.lint.existing")
+	assert.Contains(t, err.Error(), "docs.lint.root_doc_ignore")
 }
 
 func TestLoadRejectsNegativeSummaryMax(t *testing.T) {

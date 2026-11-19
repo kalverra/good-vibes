@@ -650,6 +650,15 @@ type LintConfig struct {
 	// SummaryMax caps a doc summary's length in characters. Zero turns the cap
 	// off.
 	SummaryMax int `toml:"summary_max"`
+	// CoversOverlap sets the lint level for overlapping covers entries across
+	// docs: off, warn, or error.
+	CoversOverlap string `toml:"covers_overlap"`
+	// RootDocs sets the lint level for top-level Markdown files outside the
+	// docs root and high-level docs: off, warn, or error.
+	RootDocs string `toml:"root_docs"`
+	// RootDocIgnore lists doublestar globs for top-level Markdown files the
+	// root-doc rule skips.
+	RootDocIgnore []string `toml:"root_doc_ignore"`
 }
 
 // DocType is one kind of doc, for example a runbook.
@@ -1436,6 +1445,8 @@ func (c Config) validateDocs() error {
 	}{
 		{key: "docs.lint.existing", value: c.Docs.Lint.Existing},
 		{key: "docs.lint.changed", value: c.Docs.Lint.Changed},
+		{key: "docs.lint.covers_overlap", value: c.Docs.Lint.CoversOverlap},
+		{key: "docs.lint.root_docs", value: c.Docs.Lint.RootDocs},
 	} {
 		switch level.value {
 		case "off", "warn", "error":
@@ -1483,6 +1494,9 @@ func (c Config) validateDocs() error {
 		return err
 	}
 	if err := validateGlobs("docs.coverage.ignore", c.Docs.Coverage.Ignore); err != nil {
+		return err
+	}
+	if err := validateGlobs("docs.lint.root_doc_ignore", c.Docs.Lint.RootDocIgnore); err != nil {
 		return err
 	}
 	if err := c.validateVocabs(); err != nil {

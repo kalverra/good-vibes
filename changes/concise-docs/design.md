@@ -151,7 +151,7 @@ detection to avoid false positives on intentional concept-reference pairs)
 
 ### Phase 1: Add coverage-overlap and root-doc signals to `docs lint`
 
-- [ ] Add `covers_overlap`, `root_docs`, and `root_doc_ignore` to `config.LintConfig` in `internal/config/config.go` and
+- [x] Add `covers_overlap`, `root_docs`, and `root_doc_ignore` to `config.LintConfig` in `internal/config/config.go` and
   `internal/config/defaults.toml` (including `docgen:keys` rows and severity validation), and implement
   `lintCoversOverlap` (`internal/docs/overlap.go`) and `lintRootDocs` (`internal/docs/rootdocs.go`) wired into
   `Scan.Lint` in `internal/docs/lint.go`, with unit tests covering same-type overlap, linked vs. unlinked cross-type

@@ -241,6 +241,12 @@ changed = "error"
 # Longest a doc summary may be, in characters. One plain sentence passes; 0
 # turns the cap off.
 summary_max = 240
+# off, warn, or error. Reports non-ADR docs whose covers entries overlap.
+covers_overlap = "warn"
+# off, warn, or error. Reports top-level Markdown files outside docs/.
+root_docs = "warn"
+# Project-relative globs the root-doc rule skips.
+root_doc_ignore = []
 
 # Name checks for doc code spans. Paths in backticks must exist; a rule skips
 # docs under exclude and paths under path_ignore.

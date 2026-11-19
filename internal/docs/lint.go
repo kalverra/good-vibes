@@ -107,6 +107,8 @@ func (s Scan) Lint(cfg config.DocsConfig, opts LintOptions) []Finding {
 		}
 		lintDoc(doc, cfg, opts, s.ProjectDir, ids, vocabs, add, addAt)
 	}
+	findings = append(findings, s.lintCoversOverlap(cfg)...)
+	findings = append(findings, s.lintRootDocs(cfg)...)
 	return findings
 }
 
@@ -504,6 +506,15 @@ func severityFor(rel string, cfg config.LintConfig, changed map[string]bool) Sev
 	level := existing
 	if changed[rel] {
 		level = changedLevel
+	}
+	return lintSeverity(level)
+}
+
+// lintSeverity parses a configured lint level, defaulting empty or invalid
+// values to warn.
+func lintSeverity(level string) Severity {
+	if level == "" {
+		return SeverityWarn
 	}
 	severity, err := ParseSeverity(level)
 	if err != nil {

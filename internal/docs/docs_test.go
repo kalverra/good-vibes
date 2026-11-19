@@ -725,7 +725,9 @@ A missing path is a finding: ` + "`internal/nope.go`" + `.
 		"docs/concepts/check-paths.md": doc,
 	})
 
-	findings := scan(t, root).Lint(testConfig(), docs.LintOptions{
+	cfg := testConfig()
+	cfg.Lint.RootDocs = "off"
+	findings := scan(t, root).Lint(cfg, docs.LintOptions{
 		Changed: map[string]bool{"docs/concepts/check-paths.md": true},
 	})
 
