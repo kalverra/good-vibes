@@ -30,8 +30,9 @@ type stageStore interface {
 // localStage keeps the round stage in memory for loops whose resume point does
 // not need its own persisted stage string.
 type localStage struct {
-	stage roundStage
-	onSet func(roundStage)
+	stage   roundStage
+	persist bool
+	onSet   func(roundStage)
 }
 
 func (s *localStage) get() roundStage {
@@ -46,7 +47,7 @@ func (s *localStage) set(stage roundStage) {
 }
 
 func (s *localStage) persists() bool {
-	return false
+	return s.persist
 }
 
 // feedbackSink delivers gate failures and reviewer issues to the next worker
@@ -61,15 +62,23 @@ type feedbackSink interface {
 // fileFeedback writes feedback to the lane's feedback file and emits
 // EventFeedback, then removes the file on approval.
 type fileFeedback struct {
-	l *lane
+	l     *lane
+	label string
+}
+
+func (f *fileFeedback) feedbackLabel(label string) string {
+	if f.label != "" {
+		return f.label
+	}
+	return label
 }
 
 func (f *fileFeedback) verifyFailed(label string, v gate.Result, repeated bool) {
-	f.l.failAttempt(label, v, nil, repeated)
+	f.l.failAttempt(f.feedbackLabel(label), v, nil, repeated)
 }
 
 func (f *fileFeedback) issues(label string, v gate.Result, outcome reviewOutcome) {
-	f.l.failAttempt(label, v, outcome.verdicts, false)
+	f.l.failAttempt(f.feedbackLabel(label), v, outcome.verdicts, false)
 }
 
 func (f *fileFeedback) consumed() {}

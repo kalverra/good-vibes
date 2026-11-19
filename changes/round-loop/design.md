@@ -242,7 +242,7 @@ reasons must stay identical across tasks, phase reviews, integration, and the fi
 
 ### Phase 2: Phase reviews run on the loop
 
-- [ ] Move `reviewPhase` and `phaseFixTurn` onto `runRounds`: entry at review or at work from `Cursor.PhaseReview`, the
+- [x] Move `reviewPhase` and `phaseFixTurn` onto `runRounds`: entry at review or at work from `Cursor.PhaseReview`, the
       `passed` hook for the phase fix checkpoint, and feedback removal through the sink. Add table tests for
       review-first entry and the `PhaseReview` mapping. The golden and the phase review tests pass unchanged.
 

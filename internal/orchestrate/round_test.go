@@ -400,3 +400,230 @@ func TestRunRoundsSavesSinksAndActive(t *testing.T) {
 		})
 	}
 }
+
+func TestRunRoundsReviewFirstEntry(t *testing.T) {
+	t.Parallel()
+
+	cases := []struct {
+		name        string
+		maxRounds   int
+		reviewIssue bool
+		verifyFails int
+		wantErr     error
+		wantMsg     string
+		wantSteps   []string
+		wantCalls   []string
+		wantRound   int
+		wantAttempt int
+		wantSaves   int
+	}{
+		{
+			name:        "approves immediately without work or verify",
+			maxRounds:   2,
+			wantSteps:   []string{"review", "approve"},
+			wantCalls:   []string{"approved"},
+			wantRound:   1,
+			wantAttempt: 1,
+			wantSaves:   0,
+		},
+		{
+			name:        "issues trigger fix, verify fail, passed hook, and approval",
+			maxRounds:   2,
+			reviewIssue: true,
+			verifyFails: 1,
+			wantSteps:   []string{"review", "work", "verify", "work", "verify", "passed", "review", "approve"},
+			wantCalls:   []string{"issues:phase 1", "consumed", "verifyFailed:phase 1", "consumed", "approved"},
+			wantRound:   2,
+			wantAttempt: 3,
+			wantSaves:   3,
+		},
+		{
+			name:        "issues at max rounds stop before fix turn",
+			maxRounds:   1,
+			reviewIssue: true,
+			wantErr:     ErrStopped,
+			wantMsg:     "max rounds (1) reached for phase 1",
+			wantSteps:   []string{"review"},
+			wantCalls:   []string{"issues:phase 1"},
+			wantRound:   2,
+			wantAttempt: 2,
+			wantSaves:   1,
+		},
+	}
+
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+			l := newTestRoundLane(t)
+			sink := &recordingSink{}
+			round := 1
+			budgets := Budgets{Attempt: 1}
+			saves := 0
+			reviews := 0
+			verifies := 0
+			var steps []string
+
+			err := runRounds(context.Background(), l, roundSpec{
+				label:     "phase 1",
+				roundsMsg: "for phase 1",
+				round:     &round,
+				maxRounds: tc.maxRounds,
+				budgets:   &budgets,
+				maxFails:  3,
+				stage:     &localStage{stage: stageReview, persist: true},
+				feedback:  sink,
+				save: func() error {
+					saves++
+					return nil
+				},
+				work: func(_ context.Context) error {
+					steps = append(steps, "work")
+					return nil
+				},
+				verify: func(_ context.Context) gate.Result {
+					steps = append(steps, "verify")
+					verifies++
+					if verifies <= tc.verifyFails {
+						return failingGate("check-1")
+					}
+					return passingGate()
+				},
+				passed: func(_ gate.Result) error {
+					steps = append(steps, "passed")
+					return nil
+				},
+				review: func(_ context.Context, _ gate.Result) (reviewOutcome, error) {
+					steps = append(steps, "review")
+					reviews++
+					if tc.reviewIssue && reviews == 1 {
+						return reviewOutcome{issues: []string{"fix phase"}}, nil
+					}
+					return reviewOutcome{}, nil
+				},
+				approve: func(_ context.Context, _ gate.Result) error {
+					steps = append(steps, "approve")
+					return nil
+				},
+				nextRound: func() {
+					round++
+					budgets.nextReviewRound()
+				},
+			})
+
+			if tc.wantErr != nil {
+				require.ErrorIs(t, err, tc.wantErr)
+				assert.Contains(t, err.Error(), tc.wantMsg)
+			} else {
+				require.NoError(t, err)
+			}
+			assert.Nil(t, l.active)
+			assert.Equal(t, tc.wantSteps, steps)
+			assert.Equal(t, tc.wantCalls, sink.calls)
+			assert.Equal(t, tc.wantRound, round)
+			assert.Equal(t, tc.wantAttempt, budgets.Attempt)
+			assert.Equal(t, tc.wantSaves, saves)
+		})
+	}
+}
+
+func TestPhaseReviewStageMapping(t *testing.T) {
+	t.Parallel()
+
+	cases := []struct {
+		name            string
+		initialFlag     bool
+		reviewIssue     bool
+		verifyFail      bool
+		wantEntry       roundStage
+		wantSavedStates []bool
+		wantFinalFlag   bool
+	}{
+		{
+			name:            "starts at review when PhaseReview is false and approves",
+			initialFlag:     false,
+			wantEntry:       stageReview,
+			wantSavedStates: nil,
+			wantFinalFlag:   false,
+		},
+		{
+			name:            "review issues flip PhaseReview true, verify pass clears and saves",
+			initialFlag:     false,
+			reviewIssue:     true,
+			wantEntry:       stageReview,
+			wantSavedStates: []bool{true, false},
+			wantFinalFlag:   false,
+		},
+		{
+			name:            "resumes at work when PhaseReview is true, verify fail keeps true",
+			initialFlag:     true,
+			verifyFail:      true,
+			wantEntry:       stageWork,
+			wantSavedStates: []bool{true, false},
+			wantFinalFlag:   false,
+		},
+	}
+
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+			l := newTestRoundLane(t)
+			cur := &Cursor{Round: 1, Attempt: 1, PhaseReview: tc.initialFlag}
+
+			entry := stageReview
+			if cur.PhaseReview {
+				entry = stageWork
+			}
+			stage := &localStage{
+				stage:   entry,
+				persist: true,
+				onSet: func(s roundStage) {
+					cur.PhaseReview = s == stageWork || s == stageVerify
+				},
+			}
+			assert.Equal(t, tc.wantEntry, stage.get())
+
+			var savedStates []bool
+			reviews := 0
+			verifies := 0
+
+			err := runRounds(context.Background(), l, roundSpec{
+				label:     "phase 1",
+				roundsMsg: "for phase 1",
+				round:     &cur.Round,
+				maxRounds: 3,
+				budgets:   &cur.Budgets,
+				maxFails:  3,
+				stage:     stage,
+				feedback:  &recordingSink{},
+				save: func() error {
+					savedStates = append(savedStates, cur.PhaseReview)
+					return nil
+				},
+				work: func(_ context.Context) error {
+					assert.True(t, cur.PhaseReview)
+					return nil
+				},
+				verify: func(_ context.Context) gate.Result {
+					verifies++
+					if tc.verifyFail && verifies == 1 {
+						return failingGate("lint")
+					}
+					return passingGate()
+				},
+				review: func(_ context.Context, _ gate.Result) (reviewOutcome, error) {
+					assert.False(t, cur.PhaseReview)
+					reviews++
+					if tc.reviewIssue && reviews == 1 {
+						return reviewOutcome{issues: []string{"needs fix"}}, nil
+					}
+					return reviewOutcome{}, nil
+				},
+				nextRound: cur.nextReviewRound,
+			})
+
+			require.NoError(t, err)
+			assert.Equal(t, tc.wantSavedStates, savedStates)
+			assert.Equal(t, tc.wantFinalFlag, cur.PhaseReview)
+		})
+	}
+}

@@ -823,86 +823,93 @@ func (l *lane) reviewPhase(ctx context.Context, phase change.Phase) error {
 	if !l.reviewsPhase() || len(l.reviewerAdapters()) == 0 {
 		return nil
 	}
+	defer l.clearTask()
+
+	cur := l.cur()
 	scope := change.PhaseReviewScope(phase.Number)
-	for {
-		if err := ctx.Err(); err != nil {
-			return l.stopContext(ctx)
-		}
-		if l.cur().Round > l.lineup().MaxRounds {
-			return l.stop(fmt.Sprintf(
-				"max rounds (%d) reached for phase %d: %s",
-				l.lineup().MaxRounds,
-				phase.Number,
-				phase.Name,
-			))
-		}
-		if err := l.gateBudgetStop(fmt.Sprintf("phase %d", phase.Number)); err != nil {
-			return err
-		}
-		// A saved PhaseReview means the last phase review blocked and its fix
-		// turn is the next step. A fresh phase review sets it only on issues.
-		if l.cur().PhaseReview {
+	entry := stageReview
+	if cur.PhaseReview {
+		entry = stageWork
+	}
+
+	return runRounds(ctx, l, roundSpec{
+		label:     fmt.Sprintf("phase %d", phase.Number),
+		roundsMsg: fmt.Sprintf("for phase %d: %s", phase.Number, phase.Name),
+		round:     &cur.Round,
+		maxRounds: l.lineup().MaxRounds,
+		budgets:   &cur.Budgets,
+		maxFails:  max(1, l.r.opts.Config.Implement.Verify.MaxFails),
+		stage: &localStage{
+			stage:   entry,
+			persist: true,
+			onSet: func(s roundStage) {
+				cur.PhaseReview = s == stageWork || s == stageVerify
+			},
+		},
+		feedback: &fileFeedback{l: l, label: phaseReviewLabel(phase)},
+		save:     l.save,
+		msgs: roundMessages{
+			verifyFailed: "verify failed",
+			issues:       "%d phase issue(s); starting a fix round",
+		},
+		work: func(ctx context.Context) error {
 			if err := l.resetReviewScope(scope); err != nil {
 				return err
 			}
-			l.r.report("phase %d fix, round %d: %s", phase.Number, l.cur().Round, phase.Name)
+			l.r.report("phase %d fix, round %d: %s", phase.Number, cur.Round, phase.Name)
 			l.progress()
-			ready, err := l.phaseFixTurn(ctx, phase)
+			return l.phaseFixTurn(ctx, phase)
+		},
+		verify: func(ctx context.Context) gate.Result {
+			return l.verifyAttempt(
+				ctx,
+				0,
+				reviewScopePhase,
+				l.changedSince(l.phaseStartBase(phase.Number)),
+			)
+		},
+		passed: func(_ gate.Result) error {
+			l.ensurePhaseFixNote(phase)
+			return l.checkpointPhaseFix(phase)
+		},
+		review: func(ctx context.Context, _ gate.Result) (reviewOutcome, error) {
+			if err := l.syncReviewScope(scope, l.lineup().Reviewers); err != nil {
+				return reviewOutcome{}, err
+			}
+			if err := l.resetReviewScope(scope); err != nil {
+				return reviewOutcome{}, err
+			}
+			l.r.report("phase %d review, round %d: %s", phase.Number, cur.Round, phase.Name)
+			l.progress()
+			verdicts, err := l.review(
+				ctx,
+				phaseReviewTask(phase),
+				0,
+				l.lastVerify,
+				l.phaseStartBase(phase.Number),
+				reviewScopePhase,
+			)
 			if err != nil {
-				return err
+				return reviewOutcome{}, err
 			}
-			if !ready {
-				continue
+			if err := l.tickApprovedReviews(scope, l.lineup().Reviewers, verdicts); err != nil {
+				return reviewOutcome{}, err
 			}
-			l.cur().PhaseReview = false
-			if err := l.save(); err != nil {
-				return err
-			}
-			continue
-		}
-
-		if err := l.syncReviewScope(scope, l.lineup().Reviewers); err != nil {
-			return err
-		}
-		if err := l.resetReviewScope(scope); err != nil {
-			return err
-		}
-		l.r.report("phase %d review, round %d: %s", phase.Number, l.cur().Round, phase.Name)
-		l.progress()
-		verdicts, err := l.review(
-			ctx,
-			phaseReviewTask(phase),
-			0,
-			l.lastVerify,
-			l.phaseStartBase(phase.Number),
-			reviewScopePhase,
-		)
-		if err != nil {
-			return err
-		}
-		if err := l.tickApprovedReviews(scope, l.lineup().Reviewers, verdicts); err != nil {
-			return err
-		}
-		if len(issues(verdicts)) == 0 {
+			return reviewOutcome{verdicts: verdicts, issues: issues(verdicts)}, nil
+		},
+		approve: func(_ context.Context, _ gate.Result) error {
 			l.r.report("phase %d review approved", phase.Number)
 			return nil
-		}
-		l.r.report("%d phase issue(s); starting a fix round", len(issues(verdicts)))
-		l.failAttempt(phaseReviewLabel(phase), l.lastVerify, verdicts, false)
-		l.cur().PhaseReview = true
-		l.cur().nextReviewRound()
-		if err := l.save(); err != nil {
-			return err
-		}
-	}
+		},
+		nextRound: cur.nextReviewRound,
+	})
 }
 
-// phaseFixTurn runs one phase review fix turn and reports whether it is ready
-// for another phase review. A verify failure stays in the fix loop.
-func (l *lane) phaseFixTurn(ctx context.Context, phase change.Phase) (bool, error) {
+// phaseFixTurn runs one phase review fix worker turn.
+func (l *lane) phaseFixTurn(ctx context.Context, phase change.Phase) error {
 	design, todo, err := l.readDesign()
 	if err != nil {
-		return false, err
+		return err
 	}
 	docs := l.promptDocs("worker", design.Body, l.latestHandoff)
 	verify := l.r.opts.Config.Implement.Verify
@@ -920,41 +927,14 @@ func (l *lane) phaseFixTurn(ctx context.Context, phase change.Phase) (bool, erro
 	})
 
 	l.beginTask()
-	defer l.clearTask()
-	if err := l.workerAttempt(
+	return l.workerAttempt(
 		ctx,
 		prompt,
 		fmt.Sprintf("worker-p%d-review-a%d.log", phase.Number, l.cur().Attempt),
 		fmt.Sprintf("phase %d review fix, attempt %d", phase.Number, l.cur().Attempt),
 		design.Body,
 		harness.Step{Kind: StepPhaseFix, Phase: phase.Number},
-	); err != nil {
-		return false, err
-	}
-
-	verification := l.verifyAttempt(
-		ctx,
-		0,
-		reviewScopePhase,
-		l.changedSince(l.phaseStartBase(phase.Number)),
 	)
-	if !verification.Passed() {
-		l.r.report("verify failed: %s", strings.Join(verification.FailedNames(), ", "))
-		l.failAttempt(phaseReviewLabel(phase), verification, nil, l.cur().Repeats >= 1)
-		l.cur().nextGateAttempt(verification)
-		if err := l.save(); err != nil {
-			return false, err
-		}
-		return false, nil
-	}
-	l.cur().clearGateFailures()
-
-	l.ensurePhaseFixNote(phase)
-	if err := l.checkpointPhaseFix(phase); err != nil {
-		return false, err
-	}
-	_ = os.Remove(filepath.Join(l.r.runs.Dir(l.runID()), l.feedbackName()))
-	return true, nil
 }
 
 // checkpointPhaseFix records a phase review fix as its own checkpoint on top of
