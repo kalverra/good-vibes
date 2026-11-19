@@ -9,6 +9,7 @@ import (
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
+	"github.com/kalverra/good-vibes/internal/change"
 	"github.com/kalverra/good-vibes/internal/config"
 	"github.com/kalverra/good-vibes/internal/gitx"
 	"github.com/kalverra/good-vibes/internal/harness"
@@ -499,4 +500,72 @@ func TestClearHerdrSessionsOnResume(t *testing.T) {
 	headless.clearHerdrSessions()
 	assert.Equal(t, sessions(), headless.run.Sessions, "headless keeps real harness sessions")
 	assert.Equal(t, sessions(), headless.run.Group.Lanes[0].Sessions)
+}
+
+func TestSnapshotRunMetadata(t *testing.T) {
+	t.Parallel()
+	dir := t.TempDir()
+	proposal := &change.Proposal{
+		Meta: change.Meta{
+			Slug:    "rate-limit-api",
+			Tickets: []string{"jira:PLAT-123", "linear:ENG-2"},
+		},
+		Body: "# Rate limit the API\n\n## Context\n\nPrevent starvation.\n",
+	}
+
+	cfg := config.Config{
+		Docs: config.DocsConfig{
+			Root:  "docs",
+			Types: map[string]config.DocType{"decision": {Dir: "decisions"}},
+		},
+	}
+	r := &runner{
+		run:  &Run{Slug: "rate-limit-api"},
+		opts: Options{ProjectDir: dir, Slug: "rate-limit-api"},
+	}
+	r.snapshotRunMetadata(cfg, proposal)
+	assert.Equal(t, "Rate limit the API", r.run.Title)
+	assert.Equal(t, "docs/decisions/rate-limit-api.md", r.run.ADRPath)
+	assert.Equal(t, []string{"jira:PLAT-123", "linear:ENG-2"}, r.run.Tickets)
+
+	// Custom decision dir is respected.
+	customCfg := config.Config{
+		Docs: config.DocsConfig{
+			Root:  "documentation",
+			Types: map[string]config.DocType{"decision": {Dir: "adr"}},
+		},
+	}
+	customRunner := &runner{
+		run:  &Run{Slug: "rate-limit-api"},
+		opts: Options{ProjectDir: dir, Slug: "rate-limit-api"},
+	}
+	customRunner.snapshotRunMetadata(customCfg, proposal)
+	assert.Equal(t, "documentation/adr/rate-limit-api.md", customRunner.run.ADRPath)
+
+	// Disabled decision doc type leaves ADRPath empty.
+	noDecisionCfg := config.Config{
+		Docs: config.DocsConfig{
+			Root:  "docs",
+			Types: map[string]config.DocType{},
+		},
+	}
+	noDecisionRunner := &runner{
+		run:  &Run{Slug: "rate-limit-api"},
+		opts: Options{ProjectDir: dir, Slug: "rate-limit-api"},
+	}
+	noDecisionRunner.snapshotRunMetadata(noDecisionCfg, proposal)
+	assert.Empty(t, noDecisionRunner.run.ADRPath)
+
+	// Existing fields are preserved on resume, while empty ones are backfilled.
+	resumed := &runner{
+		run: &Run{
+			Slug:  "rate-limit-api",
+			Title: "Already snapshotted title",
+		},
+		opts: Options{ProjectDir: dir, Slug: "rate-limit-api"},
+	}
+	resumed.snapshotRunMetadata(cfg, proposal)
+	assert.Equal(t, "Already snapshotted title", resumed.run.Title)
+	assert.Equal(t, "docs/decisions/rate-limit-api.md", resumed.run.ADRPath)
+	assert.Equal(t, []string{"jira:PLAT-123", "linear:ENG-2"}, resumed.run.Tickets)
 }

@@ -1148,6 +1148,60 @@ func TestRunResumeKeepsSavedFinalVerify(t *testing.T) {
 	assert.NotContains(t, names, "verify-final-a2.log")
 }
 
+func TestRunSnapshotsProposalMetadataOnStartAndResume(t *testing.T) {
+	t.Parallel()
+	dir, cfg := newRunProject(t)
+	propPath := filepath.Join(dir, "changes", runSlug, "proposal.md")
+	require.NoError(t, fsx.WriteFile(propPath, []byte(`---
+slug: rate-limit-api
+status: designed
+created: "2026-10-28"
+tickets:
+  - jira:PLAT-123
+  - linear:ENG-7
+---
+# Rate limit the API
+
+## Context
+
+Clients hammer the API. One client starves the rest.
+
+## Goals and non-goals
+
+Add per-key limits and ensure fair sharing.
+
+## Decision
+
+Add per-key limits.
+`)))
+	gitRun(t, dir, "add", propPath)
+	gitRun(t, dir, "commit", "-q", "-m", "add tickets to proposal")
+
+	failing := &fakeHarness{onWorker: func(*fakeHarness, harness.Request) error {
+		return errors.New("boom")
+	}}
+	stopped, output, err := startRun(t, dir, cfg, failing, false)
+	require.ErrorIs(t, err, orchestrate.ErrStopped, output)
+	require.NotNil(t, stopped)
+	assert.Equal(t, "Rate limit the API", stopped.Title)
+	assert.Equal(t, "docs/decisions/rate-limit-api.md", stopped.ADRPath)
+	assert.Equal(t, []string{"jira:PLAT-123", "linear:ENG-7"}, stopped.Tickets)
+
+	// Simulate a legacy state.json without metadata fields, then resume.
+	runs := orchestrate.NewStore(dir)
+	stopped.Title = ""
+	stopped.ADRPath = ""
+	stopped.Tickets = nil
+	require.NoError(t, runs.Save(stopped))
+
+	resumed, output, err := startRun(t, dir, cfg, &fakeHarness{}, true)
+	require.NoError(t, err, output)
+	assert.Equal(t, orchestrate.Done, resumed.Status)
+	assert.Equal(t, "Rate limit the API", resumed.Title)
+	assert.Equal(t, "docs/decisions/rate-limit-api.md", resumed.ADRPath)
+	assert.Equal(t, []string{"jira:PLAT-123", "linear:ENG-7"}, resumed.Tickets)
+}
+
 func TestRunFinalReviewApprovesWholeChange(t *testing.T) {
 	t.Parallel()
 	dir, cfg := newRunProject(t)

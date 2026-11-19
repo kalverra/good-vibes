@@ -534,3 +534,69 @@ func TestLaneApprovedSkipsLandedLanes(t *testing.T) {
 	assert.Contains(t, approved, 2)
 	assert.Empty(t, (&orchestrate.Run{}).LaneApproved())
 }
+
+func TestStoreLegacyAndCommitMetadataRoundTrip(t *testing.T) {
+	t.Parallel()
+	store, _ := newStore(t)
+	id := "20261028-120000-legacy-commit-meta"
+	require.NoError(t, os.MkdirAll(store.Dir(id), 0o750))
+	legacy := `{
+  "id": "20261028-120000-legacy-commit-meta",
+  "slug": "legacy-commit-meta",
+  "status": "stopped",
+  "started": "2026-10-28T12:00:00Z",
+  "updated": "2026-10-28T12:10:00Z",
+  "checkpoints": [
+    {
+      "name": "task-1",
+      "ref": "refs/good-vibes/legacy-commit-meta/task-1",
+      "commit": "abc123",
+      "tree": "def456",
+      "phase": 1,
+      "phase_name": "Phase 1: Core",
+      "task": 1,
+      "message": "Implement core"
+    }
+  ]
+}`
+	require.NoError(t, os.WriteFile(store.Path(id), []byte(legacy), 0o600))
+
+	loaded, err := store.Load(id)
+	require.NoError(t, err)
+	assert.Empty(t, loaded.Title)
+	assert.Empty(t, loaded.ADRPath)
+	assert.Empty(t, loaded.Tickets)
+	require.Len(t, loaded.Checkpoints, 1)
+	assert.Empty(t, loaded.Checkpoints[0].CommitSubject)
+	assert.Empty(t, loaded.Checkpoints[0].CommitBody)
+
+	raw, err := json.Marshal(loaded)
+	require.NoError(t, err)
+	var asMap map[string]any
+	require.NoError(t, json.Unmarshal(raw, &asMap))
+	for _, omitted := range []string{"title", "adr_path", "tickets"} {
+		assert.NotContains(t, asMap, omitted, "empty %s should be omitted", omitted)
+	}
+	cps, ok := asMap["checkpoints"].([]any)
+	require.True(t, ok)
+	cpMap, ok := cps[0].(map[string]any)
+	require.True(t, ok)
+	assert.NotContains(t, cpMap, "commit_subject")
+	assert.NotContains(t, cpMap, "commit_body")
+
+	loaded.Title = "Rate limit the API"
+	loaded.ADRPath = "docs/decisions/rate-limit-api.md"
+	loaded.Tickets = []string{"jira:PLAT-123", "linear:ENG-7"}
+	loaded.Checkpoints[0].CommitSubject = "Add token bucket limiter"
+	loaded.Checkpoints[0].CommitBody = "Prevent single clients from starving shared workers."
+	require.NoError(t, store.Save(loaded))
+
+	reloaded, err := store.Load(id)
+	require.NoError(t, err)
+	assert.Equal(t, "Rate limit the API", reloaded.Title)
+	assert.Equal(t, "docs/decisions/rate-limit-api.md", reloaded.ADRPath)
+	assert.Equal(t, []string{"jira:PLAT-123", "linear:ENG-7"}, reloaded.Tickets)
+	require.Len(t, reloaded.Checkpoints, 1)
+	assert.Equal(t, "Add token bucket limiter", reloaded.Checkpoints[0].CommitSubject)
+	assert.Equal(t, "Prevent single clients from starving shared workers.", reloaded.Checkpoints[0].CommitBody)
+}

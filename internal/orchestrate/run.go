@@ -8,6 +8,7 @@ import (
 	"os"
 	"path/filepath"
 	"runtime/debug"
+	"slices"
 	"strings"
 	"sync"
 	"time"
@@ -19,6 +20,7 @@ import (
 	"github.com/kalverra/good-vibes/internal/harness"
 	"github.com/kalverra/good-vibes/internal/herdr"
 	"github.com/kalverra/good-vibes/internal/implement"
+	"github.com/kalverra/good-vibes/internal/markdown"
 	"github.com/kalverra/good-vibes/internal/pricing"
 	herdrrunner "github.com/kalverra/good-vibes/internal/runner"
 )
@@ -410,6 +412,27 @@ func StaleBinaryWarning(repo *gitx.Repo, revision string, modified bool) string 
 	)
 }
 
+// snapshotRunMetadata copies proposal title, tickets, and ADR path onto the run
+// record so commit planning stays pure after the change folder closes. Empty
+// fields are backfilled on resume for runs started before these fields existed.
+func (r *runner) snapshotRunMetadata(cfg config.Config, proposal *change.Proposal) {
+	if proposal != nil {
+		if r.run.Title == "" {
+			r.run.Title = markdown.Title(proposal.Body)
+		}
+		if len(r.run.Tickets) == 0 && len(proposal.Meta.Tickets) > 0 {
+			r.run.Tickets = slices.Clone(proposal.Meta.Tickets)
+		}
+	}
+	if r.run.ADRPath == "" {
+		if decisionsDir, ok := cfg.DecisionsDir(r.opts.ProjectDir); ok {
+			if rel, err := filepath.Rel(r.opts.ProjectDir, decisionsDir); err == nil {
+				r.run.ADRPath = filepath.ToSlash(filepath.Join(rel, r.opts.Slug+".md"))
+			}
+		}
+	}
+}
+
 // setup creates or reattaches the worktree, seeds the run lane's lineup, and
 // resolves the adapters.
 func (r *runner) setup(ctx context.Context, repo *gitx.Repo, resume bool, initial Roles) error {
@@ -487,6 +510,7 @@ func (r *runner) setup(ctx context.Context, repo *gitx.Repo, resume bool, initia
 		return err
 	}
 	_ = ch
+	r.snapshotRunMetadata(cfg, proposal)
 	r.setPhaseNames(todo)
 	if !resume {
 		phase, index, ok := firstOpen(todo)

@@ -46,6 +46,15 @@ type Run struct {
 	ID string `json:"id"`
 	// Slug is the change this run implements.
 	Slug string `json:"slug"`
+	// Title is the proposal's H1 heading, snapshotted at run start so commit
+	// planning stays pure even after the change folder is removed.
+	Title string `json:"title,omitempty"`
+	// ADRPath is the repo-relative slash path to the decision doc written on
+	// close, for example "docs/decisions/<slug>.md". Empty when no decision doc
+	// type is configured.
+	ADRPath string `json:"adr_path,omitempty"`
+	// Tickets are the ticket references from the proposal front matter.
+	Tickets []string `json:"tickets,omitempty"`
 	// Profile is the saved profile name. It may be empty.
 	Profile string `json:"profile"`
 	// Settings are the run settings copied from config at start, so a resume
@@ -642,6 +651,10 @@ type Checkpoint struct {
 	Final bool `json:"final,omitempty"`
 	// Message is the task text at approval time.
 	Message string `json:"message"`
+	// CommitSubject is the normalized or worker-provided commit subject line.
+	CommitSubject string `json:"commit_subject,omitempty"`
+	// CommitBody is the optional worker-provided commit body explaining why.
+	CommitBody string `json:"commit_body,omitempty"`
 	// Usage is active time, spend, and tokens for the checkpoint.
 	Usage Usage `json:"usage"`
 	// At is when the checkpoint was written, in RFC 3339.
