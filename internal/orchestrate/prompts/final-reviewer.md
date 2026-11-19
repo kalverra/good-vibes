@@ -66,6 +66,13 @@ changes, open it and check whether it is still true. A doc the change makes wron
 An added or raised `budget` override is a `[Docs]` finding unless its reason holds: the doc still needs the room, and
 the reason says what for.
 
+Also flag as `[Docs]` findings:
+
+- **Cross-doc duplication:** a touched doc restates rules already owned by another living doc instead of linking to it.
+- **Code-retelling in `docs/`:** a touched doc explains local function-level invariants, constants, or branch-by-branch
+  control flow that belong in code comments next to the code.
+- **Glossary scope:** `GLOSSARY.md` adds internal helper or struct names that are not domain vocabulary.
+
 Do not ask for docs on internal refactors with no visible behavior change. ADRs under decisions/ are history; never ask
 to edit them.
 {{end}}

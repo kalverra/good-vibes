@@ -153,6 +153,9 @@ func TestDefaultFinalReviewerTemplateDocsSection(t *testing.T) {
 	assert.Contains(t, prompt, "## Docs\n")
 	assert.Contains(t, prompt, "This change touched: docs/concepts/limits.md")
 	assert.Contains(t, prompt, "[Limits](concepts/limits.md)")
+	assert.Contains(t, prompt, "Cross-doc duplication")
+	assert.Contains(t, prompt, "Code-retelling in `docs/`")
+	assert.Contains(t, prompt, "Glossary scope")
 	assert.Contains(t, prompt, "Tests, Docs, Performance")
 
 	resumed := base
@@ -161,6 +164,7 @@ func TestDefaultFinalReviewerTemplateDocsSection(t *testing.T) {
 	require.NoError(t, err)
 	assert.NotContains(t, prompt, "## Docs\n")
 	assert.NotContains(t, prompt, "This change touched: docs/concepts/limits.md")
+	assert.NotContains(t, prompt, "Cross-doc duplication")
 }
 
 // TestDefaultFinalReviewerTemplateImpactDocs checks that the impact list

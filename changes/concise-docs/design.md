@@ -164,7 +164,7 @@ detection to avoid false positives on intentional concept-reference pairs)
 
 Effort: easy (focused prompt, skill, and doc edits following existing embedded template and prompt-test patterns)
 
-- [ ] Update `internal/orchestrate/prompts/final-reviewer.md` so final reviewers flag cross-doc duplication, local
+- [x] Update `internal/orchestrate/prompts/final-reviewer.md` so final reviewers flag cross-doc duplication, local
   code-retelling in `docs/`, and internal helper names in `GLOSSARY.md` as `[Docs]` findings, and update
   `internal/orchestrate/prompt_templates_test.go` to verify the rendered prompt.
 - [ ] Update `internal/templates/files/skills/docs/SKILL.md` (and `.agents/skills/gv-docs/SKILL.md`) with the
