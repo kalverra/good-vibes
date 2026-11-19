@@ -478,7 +478,7 @@ func TestRunRoundsReviewFirstEntry(t *testing.T) {
 						return changed
 					},
 				},
-				feedback:  sink,
+				feedback: sink,
 				save: func() error {
 					saves++
 					return nil
