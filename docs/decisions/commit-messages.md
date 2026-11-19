@@ -1,11 +1,19 @@
 ---
-slug: commit-messages
-status: implementing
-created: "2026-11-19"
-accepted_by:
-    - Adam Hamrick
-accepted_at: "2026-11-19T20:51:20Z"
-effort: medium
+id: adr-commit-messages
+title: Write standard, why-focused commit messages for runs
+type: decision
+summary: Ask the worker to write a short commit subject and *why*-focused body in the task or fix note it already produces at the end of its turn, while the proposal, design, and diff are in context.
+touched:
+    - internal/change
+    - internal/cli
+    - internal/orchestrate
+    - internal/orchestrate/prompts
+    - internal/orchestrate/testdata/round_trace
+related:
+    - change-lifecycle
+    - commands
+    - config
+    - orchestrated-runs
 ---
 
 # Write standard, why-focused commit messages for runs
@@ -30,9 +38,9 @@ What breaks today:
   markdown backticks, restating *what* changed (already clear from the diff) instead of *why*. In
   [smartcontractkit/pr-triage@86fc15af](https://github.com/smartcontractkit/pr-triage/commit/86fc15af399d517d1a8b644a702307a09a7e077b),
   the subject is 227 characters of implementation detail with no commit body at all.
-- **Duplicated phase prefixes and invalid git trailers.** The footer prints
-  `Phase 1: Phase 1: Support optional ...` because the phase heading already carries `Phase N:`. Worse, `Phase 1:` has a
-  space in its key, so `git interpret-trailers` and `git log --format='%(trailers)'` do not parse it as a trailer.
+- **Duplicated phase prefixes and invalid git trailers.** The footer prints `Phase 1: Phase 1: Support optional ...`
+  because the phase heading already carries `Phase N:`. Worse, `Phase 1:` has a space in its key, so
+  `git interpret-trailers` and `git log --format='%(trailers)'` do not parse it as a trailer.
 - **Lookup breaks after close-out.** `Change: <slug>` names the active change folder, which `good-vibes done` deletes
   when folding the change into an ADR. A reader inspecting git history later gets no pointer to the lasting ADR, and any
   external tickets linked on the proposal are left off the commit.
@@ -48,9 +56,9 @@ hand.
 
 **Success looks like:**
 
-- Every commit follows standard git best practices: an imperative, capitalized subject (targeting 50 characters, capped at
-  72, no trailing period), a blank line, and a body wrapped at 72 characters explaining *why* the change was made rather
-  than restating the diff.
+- Every commit follows standard git best practices: an imperative, capitalized subject (targeting 50 characters, capped
+  at 72, no trailing period), a blank line, and a body wrapped at 72 characters explaining *why* the change was made
+  rather than restating the diff.
 - Every commit ends with valid, machine-readable git trailers that link it to the change, its lasting ADR, its phase
   (without a duplicated `Phase N:` prefix), and any external tickets declared on the proposal.
 - Per-task, per-phase, squash, and final-gate commits all produce clean, *why*-focused subjects and bodies instead of
@@ -103,3 +111,57 @@ trailers, but code alone cannot supply the *why* that implementation checklists 
 **Why `medium`.** The change coordinates across worker prompts, note parsing, checkpoint records, all four commit replay
 shapes, and deterministic fallbacks for legacy checkpoints, requiring careful contract alignment across boundaries
 without changing git worktree or concurrency invariants.
+
+## Consequences
+
+Git history from orchestrated runs is easier to read and query: subjects stay under 72 characters, bodies explain why a
+change happened, and `Change`, `ADR`, `Phase`, and `Ticket` trailers parse with `git interpret-trailers`. Keeping
+proposal metadata (`Title`, `ADRPath`, `Tickets`) on `Run` and commit prose (`CommitSubject`, `CommitBody`) on
+`Checkpoint` keeps commit planning pure and lets replay work after the change folder is deleted.
+
+The trade-off is five new `omitempty` fields in `state.json` that must remain backward-compatible with older runs, plus
+an extra `## Commit` instruction in worker prompts. We would revisit adding repository-level commit dialect
+configuration if downstream projects need strict Conventional Commits enforcement.
+
+## Alternatives considered
+
+- **Dedicated commit-drafting LLM turn per checkpoint.** Rejected because it adds an extra LLM call and latency to every
+  checkpoint. Piggybacking on the note the worker already writes at the end of its turn costs zero extra turns while the
+  diff and design are in context.
+- **Purely deterministic reformatting of raw TODO lines.** Rejected because code can wrap lines, strip backticks, and
+  fix trailers, but cannot supply the *why* missing from implementation checklists.
+- **Requiring `## Commit` in `CheckTaskNote`.** Rejected because a missing section would trigger repair turns or block a
+  run. Making it optional with deterministic fallbacks guarantees zero extra turns and handles legacy checkpoints.
+- **Reading `proposal.md` and project config inside `CommitPlans`.** Rejected because `CommitPlans` must remain pure and
+  work after `changes/<slug>/` is deleted. Snapshotting metadata onto `Run` at start and resume avoids filesystem
+  coupling.
+- **Forcing Conventional Commits by default.** Rejected because not all repositories use that dialect. Preserving an
+  explicit `type(scope):` prefix when present while defaulting to capitalized imperative subjects works across repos
+  without new config.
+
+## Implementation notes
+
+- The design named the integration prompt template `prompts/integration-worker.md` and the task approval method
+  `approveTask`; in the codebase they are `prompts/integration.md` and `lane.approve`.
+- `docs/concepts/orchestrated-runs.md` was already at its 1200-line budget, so documenting the commit format required
+  raising `budget.max_lines` to 1220.
+- `wrapBody` uses the 72-column constant directly instead of accepting a width parameter to satisfy `golangci-lint`'s
+  `unparam` check.
+- Limits: if a worker omits `## Commit` or writes *what* instead of *why*, the binary enforces formatting bounds and
+  falls back deterministically without spending a retry turn. `ADRPath` is snapshotted from the decision doc config at
+  run start or resume; if no decision doc type is configured, `ADR:` is omitted, and later config changes do not rewrite
+  an existing run's snapshot.
+
+## Follow-ups
+
+- Propose optional repository-level commit style settings (such as enforcing Conventional Commits prefixes or custom
+  trailer keys) if downstream repositories need strict dialect validation beyond preserving explicit `type(scope):`
+  prefixes.
+
+## Docs checked
+
+- docs/concepts/change-lifecycle.md — still true: covers the change lifecycle, proposal front matter, TODO/Reviews
+  grammar, and ADR close-out without describing task note sections or commit message formatting.
+  (agy@gemini-4-neon-medium)
+- docs/reference/commands.md — still true: covers `commit` and `sign` flags, replay idempotency, and landing behavior
+  without stating old commit message formats or trailer syntax. (agy@gemini-4-neon-medium)
