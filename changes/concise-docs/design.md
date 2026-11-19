@@ -171,5 +171,5 @@ Effort: easy (focused prompt, skill, and doc edits following existing embedded t
   one-home-per-fact rule, the three-way code-comment vs. living-doc vs. ADR table, and glossary scope guidance; add
   `internal/templates/files/skills/docs-prune/SKILL.md` (and `.agents/skills/gv-docs-prune/SKILL.md`); and verify
   discovery and rendering in `internal/templates/templates_test.go`.
-- [ ] Docs: update `docs/concepts/living-docs.md` with the doc-vs-comment boundary and `gv-docs-prune`, and update
+- [x] Docs: update `docs/concepts/living-docs.md` with the doc-vs-comment boundary and `gv-docs-prune`, and update
   `docs/guides/agent-access.md` if it enumerates embedded skills.

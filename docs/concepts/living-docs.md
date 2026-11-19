@@ -28,7 +28,7 @@ flowchart LR
 
 ## Principles
 
-A doc earns its place by telling a reader or an agent what the code cannot. Five principles keep that true, and each has
+A doc earns its place by telling a reader or an agent what the code cannot. Six principles keep that true, and each has
 two halves: the cheap check that catches the common failure, and the judgment only a writer can make.
 
 | Principle | Code checks | You judge |
@@ -38,10 +38,23 @@ two halves: the cheap check that catches the common failure, and the judgment on
 | Little code, tested code | `budget-fences`, the fence checks | Does this example earn its place? |
 | Stay true | `names-path`, vocabulary names, generated drift, the final reviewer | Does the prose match the code? |
 | Easy to find | `summary`, the ADR map, `good-vibes docs get` | Do the title and summary say what a reader seeks? |
+| One home per fact | `covers-overlap` | Does another doc already own this rule, or does it belong in a code comment? |
 
 The sections below say how each check works. A doc that trips one has two fixes: make it true, or give it a
 [`budget` override](../reference/doc-front-matter.md#budget-overrides) with a reason when the doc genuinely needs the
 room. The override lifts a number, never the judgment.
+
+## Docs vs. code comments
+
+Keep each kind of explanation in the layer that owns it:
+
+| Layer | What belongs here | Examples |
+|---|---|---|
+| **Code comment** | Local *why* scoped to one function or file | Invariants, edge-case guards, ordering constraints, performance bounds |
+| **Living doc** | Cross-cutting mental models and contracts | Package roles, workflows, runbooks, flags, schemas, external interfaces |
+| **ADR** | Historical *why* | Alternatives considered, trade-offs, consequences |
+
+When a surprising constraint comes from an ADR, add a one-line code comment pointing to the ADR instead of restating it.
 
 ## Structure
 
@@ -205,6 +218,18 @@ wrong.
   older commit.
 
 ADRs under `decisions/` are history. A change adds a new one; it never edits an old one to match current behavior.
+
+## Pruning
+
+When docs accumulate duplication, local code-retelling, or stray root files, run a whole-tree audit with the
+`gv-docs-prune` skill (`good-vibes guide docs-prune` or `.agents/skills/gv-docs-prune/SKILL.md`). Work inside a normal
+change so every edit and deletion is reviewed.
+
+1. Run `good-vibes docs lint --all` and read `docs/llms.txt` plus `GLOSSARY.md` to map the tree.
+2. Resolve `covers-overlap` and `root-doc` findings, move local invariants into code comments, replace restated
+   cross-doc rules with links, and drop stale `budget` overrides.
+3. Respect high-level doc guards: never remove or reword existing `GLOSSARY.md` terms, or edit `ARCHITECTURE.md` or
+   `README.md`, outside an accepted change that lists them in `amends`.
 
 ## Coverage
 
