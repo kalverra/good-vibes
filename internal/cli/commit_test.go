@@ -397,7 +397,7 @@ func TestCommitPerPhaseAndSquash(t *testing.T) {
 	base, run := checkpointedRun(t, h)
 
 	h.mustRun("commit", "rate-limit-api", "--per", "phase")
-	assert.Equal(t, "Phase 2: API\nPhase 1: Storage", gitIn(t, run.Worktree, "log", "--format=%s", base+"..HEAD"))
+	assert.Equal(t, "API\nStorage", gitIn(t, run.Worktree, "log", "--format=%s", base+"..HEAD"))
 
 	h.mustRun("commit", "rate-limit-api", "--per", "squash")
 	assert.Equal(t, "Complete rate-limit-api", gitIn(t, run.Worktree, "log", "--format=%s", base+"..HEAD"))
@@ -538,6 +538,63 @@ func TestCommitWithoutWorktree(t *testing.T) {
 
 	assert.Contains(t, out, "committed gv/rate-limit-api")
 	assert.Equal(t, "Add two\nAdd one", gitIn(t, h.dir, "log", "--format=%s", base+"..gv/rate-limit-api"))
+}
+
+func TestCommitTrailersParseWithGitInterpretTrailers(t *testing.T) {
+	t.Parallel()
+	h := newHarness(t)
+	_, run := checkpointedRun(t, h)
+	run.Title = "Rate limit the API"
+	run.ADRPath = "docs/decisions/rate-limit-api.md"
+	run.Tickets = []string{"ENG-101", "ENG-102"}
+	run.Checkpoints[0].PhaseName = "Phase 1: Storage"
+	run.Checkpoints[0].CommitSubject = "Add token bucket storage"
+	run.Checkpoints[0].CommitBody = "Persists per-key counters across restarts."
+	run.Checkpoints[1].PhaseName = "Phase 2: API"
+	run.Checkpoints[1].CommitSubject = "Enforce per-key rate limits"
+	run.Checkpoints[1].CommitBody = "Rejects burst traffic before hitting downstream handlers."
+	require.NoError(t, orchestrate.NewStore(h.dir).Save(run))
+
+	parseTrailers := func(msg string) string {
+		t.Helper()
+
+		cmd := exec.CommandContext(t.Context(), "git", "interpret-trailers", "--parse")
+		cmd.Dir = h.dir
+		cmd.Stdin = strings.NewReader(msg)
+		out, err := cmd.Output()
+		require.NoError(t, err)
+		return strings.TrimSpace(string(out))
+	}
+
+	h.mustRun("commit", "rate-limit-api", "--per", "task")
+	taskMsg := gitIn(t, run.Worktree, "log", "-1", "--format=%B", "HEAD")
+	assert.Equal(t, strings.Join([]string{
+		"Change: rate-limit-api",
+		"ADR: docs/decisions/rate-limit-api.md",
+		"Phase: 2 (API)",
+		"Ticket: ENG-101",
+		"Ticket: ENG-102",
+	}, "\n"), parseTrailers(taskMsg))
+
+	h.mustRun("commit", "rate-limit-api", "--per", "phase")
+	phaseMsg := gitIn(t, run.Worktree, "log", "-1", "--format=%B", "HEAD~1")
+	assert.Equal(t, strings.Join([]string{
+		"Change: rate-limit-api",
+		"ADR: docs/decisions/rate-limit-api.md",
+		"Phase: 1 (Storage)",
+		"Ticket: ENG-101",
+		"Ticket: ENG-102",
+	}, "\n"), parseTrailers(phaseMsg))
+
+	h.mustRun("commit", "rate-limit-api", "--per", "squash")
+	squashMsg := gitIn(t, run.Worktree, "log", "-1", "--format=%B", "HEAD")
+	assert.Equal(t, "Rate limit the API", gitIn(t, run.Worktree, "log", "-1", "--format=%s", "HEAD"))
+	assert.Equal(t, strings.Join([]string{
+		"Change: rate-limit-api",
+		"ADR: docs/decisions/rate-limit-api.md",
+		"Ticket: ENG-101",
+		"Ticket: ENG-102",
+	}, "\n"), parseTrailers(squashMsg))
 }
 
 // gitIn runs git in dir and returns trimmed stdout.

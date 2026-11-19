@@ -1,7 +1,9 @@
 package orchestrate_test
 
 import (
+	"strings"
 	"testing"
+	"unicode/utf8"
 
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
@@ -30,7 +32,9 @@ func TestCommitPlansPerTask(t *testing.T) {
 	assert.Equal(t, []string{"t1", "t2", "t3"}, []string{plans[0].Tree, plans[1].Tree, plans[2].Tree})
 	assert.Contains(t, plans[0].Message, "Add the table")
 	assert.Contains(t, plans[0].Message, "Change: rate-limit-api")
-	assert.Contains(t, plans[0].Message, "Phase 1: Storage")
+	assert.Contains(t, plans[0].Message, "Phase: 1 (Storage)")
+	assert.NotContains(t, plans[0].Message, "ADR:")
+	assert.NotContains(t, plans[0].Message, "Ticket:")
 }
 
 func TestCommitPlansPerPhase(t *testing.T) {
@@ -41,11 +45,13 @@ func TestCommitPlansPerPhase(t *testing.T) {
 
 	assert.Equal(t, "t2", plans[0].Tree, "a phase uses its last checkpoint tree")
 	assert.Equal(t, "t3", plans[1].Tree)
-	assert.Contains(t, plans[0].Message, "Phase 1: Storage")
+	assert.Equal(t, "Storage", strings.Split(plans[0].Message, "\n")[0])
 	assert.Contains(t, plans[0].Message, "- Add the table")
 	assert.Contains(t, plans[0].Message, "- Add the index")
-	assert.Contains(t, plans[1].Message, "Phase 2: API")
+	assert.Contains(t, plans[0].Message, "Phase: 1 (Storage)")
+	assert.Equal(t, "API", strings.Split(plans[1].Message, "\n")[0])
 	assert.Contains(t, plans[1].Message, "- Add the handler")
+	assert.Contains(t, plans[1].Message, "Phase: 2 (API)")
 }
 
 // finalCheckpointRun adds the final gate's checkpoint to the sample run.
@@ -66,8 +72,9 @@ func TestCommitPlansFinalCheckpointPerTask(t *testing.T) {
 
 	last := plans[len(plans)-1]
 	assert.Equal(t, "tf", last.Tree)
-	assert.Contains(t, last.Message, "Final gate fixes for rate-limit-api")
-	assert.NotContains(t, last.Message, "Phase 2: API",
+	assert.Contains(t, last.Message, "Address final gate findings for rate-limit-api")
+	assert.Contains(t, last.Message, "Change: rate-limit-api")
+	assert.NotContains(t, last.Message, "Phase:",
 		"the final gate is not a phase task")
 }
 
@@ -79,12 +86,14 @@ func TestCommitPlansFinalCheckpointPerPhase(t *testing.T) {
 
 	phase := plans[1]
 	assert.Equal(t, "t3", phase.Tree)
-	assert.Contains(t, phase.Message, "Phase 2: API")
-	assert.NotContains(t, phase.Message, "Final gate fixes")
+	assert.Equal(t, "API", strings.Split(phase.Message, "\n")[0])
+	assert.Contains(t, phase.Message, "Phase: 2 (API)")
+	assert.NotContains(t, phase.Message, "Address final gate findings")
 
 	last := plans[2]
 	assert.Equal(t, "tf", last.Tree)
-	assert.Contains(t, last.Message, "Final gate fixes for rate-limit-api")
+	assert.Contains(t, last.Message, "Address final gate findings for rate-limit-api")
+	assert.NotContains(t, last.Message, "Phase:")
 }
 
 func TestCommitPlansFinalCheckpointSquash(t *testing.T) {
@@ -94,7 +103,8 @@ func TestCommitPlansFinalCheckpointSquash(t *testing.T) {
 	require.Len(t, plans, 1)
 
 	assert.Equal(t, "tf", plans[0].Tree)
-	assert.Contains(t, plans[0].Message, "Final gate fixes")
+	assert.Contains(t, plans[0].Message, "Address final gate findings for rate-limit-api")
+	assert.NotContains(t, plans[0].Message, "\nPhase:")
 }
 
 func TestCommitPlansSquash(t *testing.T) {
@@ -107,6 +117,7 @@ func TestCommitPlansSquash(t *testing.T) {
 	assert.Contains(t, plans[0].Message, "Complete rate-limit-api")
 	assert.Contains(t, plans[0].Message, "Phase 1: Storage")
 	assert.Contains(t, plans[0].Message, "Phase 2: API")
+	assert.NotContains(t, plans[0].Message, "\nPhase:")
 }
 
 func TestCommitPlansErrors(t *testing.T) {
@@ -127,4 +138,223 @@ func TestCommitPlansErrors(t *testing.T) {
 	_, err = orchestrate.CommitPlans(outOfOrder, orchestrate.PerPhase)
 	require.Error(t, err)
 	assert.Contains(t, err.Error(), "out of order")
+}
+
+func TestCommitPlansSubjectNormalizationAndWrapping(t *testing.T) {
+	t.Parallel()
+	cases := []struct {
+		name        string
+		subject     string
+		body        string
+		wantSubject string
+	}{
+		{
+			name:        "strips backticks trailing period and capitalizes",
+			subject:     "  add `RateLimiter` to `internal/api`.\n",
+			wantSubject: "Add RateLimiter to internal/api",
+		},
+		{
+			name:        "preserves conventional commits prefix",
+			subject:     "feat(api): add token bucket limiter;",
+			wantSubject: "feat(api): add token bucket limiter",
+		},
+		{
+			name:        "truncates long subject at word boundary <= 72 runes",
+			subject:     "Implement per-key sliding window rate limiting across all authenticated HTTP endpoints in the gateway",
+			wantSubject: "Implement per-key sliding window rate limiting across all...",
+		},
+		{
+			name:        "hard-cuts single unbroken token exceeding 72 runes",
+			subject:     strings.Repeat("a", 80),
+			wantSubject: "A" + strings.Repeat("a", 68) + "...",
+		},
+	}
+
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+			run := &orchestrate.Run{
+				Slug:    "rate-limit-api",
+				ADRPath: "docs/decisions/rate-limit-api.md",
+				Tickets: []string{"ENG-42", "ENG-42", "OPS-7"},
+				Checkpoints: []orchestrate.Checkpoint{{
+					Name:          "task-1",
+					Phase:         1,
+					PhaseName:     "Phase 1: Phase 1: Storage",
+					Task:          1,
+					Tree:          "t1",
+					Message:       "fallback",
+					CommitSubject: tc.subject,
+					CommitBody:    tc.body,
+				}},
+			}
+			plans, err := orchestrate.CommitPlans(run, orchestrate.PerTask)
+			require.NoError(t, err)
+			require.Len(t, plans, 1)
+
+			lines := strings.Split(plans[0].Message, "\n")
+			assert.Equal(t, tc.wantSubject, lines[0])
+			assert.LessOrEqual(t, utf8.RuneCountInString(lines[0]), 72)
+			assert.Contains(t, plans[0].Message, "Change: rate-limit-api\n")
+			assert.Contains(t, plans[0].Message, "ADR: docs/decisions/rate-limit-api.md\n")
+			assert.Contains(t, plans[0].Message, "Phase: 1 (Storage)\n")
+			assert.NotContains(t, plans[0].Message, "Phase 1: Phase 1:")
+			assert.Equal(t, 1, strings.Count(plans[0].Message, "Ticket: ENG-42\n"))
+			assert.Equal(t, 1, strings.Count(plans[0].Message, "Ticket: OPS-7\n"))
+		})
+	}
+}
+
+func TestCommitPlansBodyWrapping(t *testing.T) {
+	t.Parallel()
+	body := strings.Join([]string{
+		"Clients were saturating the database connection pool during bursty traffic spikes because every request queried the backing store directly without any in-memory admission control.",
+		"",
+		"- Keep the token bucket state in memory so hot-path checks avoid round-trips to Postgres under load.",
+		"- Emit structured metrics for https://example.com/very/long/documentation/path/that/exceeds/seventy-two/columns/easily",
+		"",
+		"    // Indented code block should stay unwrapped even if it is much longer than seventy-two columns here.",
+		"",
+		"```go",
+		"// Fenced code block should also stay unwrapped even if this comment line exceeds seventy-two columns.",
+		"```",
+	}, "\n")
+
+	run := &orchestrate.Run{
+		Slug: "rate-limit-api",
+		Checkpoints: []orchestrate.Checkpoint{{
+			Name:          "task-1",
+			Phase:         1,
+			PhaseName:     "Storage",
+			Task:          1,
+			Tree:          "t1",
+			Message:       "Add limiter",
+			CommitSubject: "Add in-memory token bucket limiter",
+			CommitBody:    body,
+		}},
+	}
+	plans, err := orchestrate.CommitPlans(run, orchestrate.PerTask)
+	require.NoError(t, err)
+	require.Len(t, plans, 1)
+
+	msg := plans[0].Message
+	assert.Contains(t, msg, "\n  round-trips to Postgres under load.")
+	assert.Contains(t, msg, "https://example.com/very/long/documentation/path/that/exceeds/seventy-two/columns/easily")
+	assert.Contains(
+		t,
+		msg,
+		"    // Indented code block should stay unwrapped even if it is much longer than seventy-two columns here.",
+	)
+	assert.Contains(
+		t,
+		msg,
+		"// Fenced code block should also stay unwrapped even if this comment line exceeds seventy-two columns.",
+	)
+
+	for line := range strings.SplitSeq(msg, "\n") {
+		if strings.HasPrefix(line, "    //") ||
+			strings.HasPrefix(line, "// Fenced") ||
+			strings.Contains(line, "https://") {
+			continue
+		}
+		assert.LessOrEqual(t, utf8.RuneCountInString(line), 72, "line exceeded 72 cols: %q", line)
+	}
+}
+
+func TestCommitPlansFallbackOnLongMultiSentenceTodo(t *testing.T) {
+	t.Parallel()
+	rawTodo := "rewrite `internal/orchestrate/commit.go` so `CommitPlans` (`task`, `phase`, `squash`, and `final`) strips duplicated `Phase N:` prefixes and normalizes subjects. " +
+		"Also wrap bodies at 72 columns, emit valid git trailers (`Change`, `ADR`, `Phase`, `Ticket`), and fall back deterministically when `CommitSubject` and `CommitBody` are empty."
+
+	run := &orchestrate.Run{
+		Slug: "commit-messages",
+		Checkpoints: []orchestrate.Checkpoint{{
+			Name:      "task-1",
+			Phase:     1,
+			PhaseName: "Phase 1: Phase 1: Formatter",
+			Task:      1,
+			Tree:      "t1",
+			Message:   rawTodo,
+		}},
+	}
+	plans, err := orchestrate.CommitPlans(run, orchestrate.PerTask)
+	require.NoError(t, err)
+	require.Len(t, plans, 1)
+
+	lines := strings.Split(plans[0].Message, "\n")
+	assert.LessOrEqual(t, utf8.RuneCountInString(lines[0]), 72)
+	assert.True(t, strings.HasPrefix(lines[0], "Rewrite internal/orchestrate/commit.go"))
+	assert.NotContains(t, lines[0], "`")
+	assert.True(t, strings.HasSuffix(lines[0], "..."))
+	assert.Contains(t, plans[0].Message, "Phase: 1 (Formatter)\n")
+	assert.Contains(t, plans[0].Message, "Also wrap bodies at 72 columns")
+}
+
+func TestCommitPlansRichMetadataAcrossGroupings(t *testing.T) {
+	t.Parallel()
+	run := &orchestrate.Run{
+		Slug:    "commit-messages",
+		Title:   "Write standard, why-focused commit messages for runs.",
+		ADRPath: "docs/decisions/commit-messages.md",
+		Tickets: []string{"DX-100", "DX-200"},
+		Checkpoints: []orchestrate.Checkpoint{
+			{
+				Name:          "task-1",
+				Phase:         1,
+				PhaseName:     "Phase 1: Formatter",
+				Task:          1,
+				Tree:          "t1",
+				Message:       "Legacy task label",
+				CommitSubject: "Normalize commit subjects and wrap bodies",
+				CommitBody:    "Keeps git log readable across terminals. Also enforces 72-column wrapping.",
+			},
+			{
+				Name:      "task-2",
+				Phase:     1,
+				PhaseName: "Phase 1: Formatter",
+				Task:      2,
+				Tree:      "t2",
+				Message:   "Add trailer tests",
+			},
+			{
+				Name:          "final",
+				Phase:         1,
+				PhaseName:     "Phase 1: Formatter",
+				Final:         true,
+				Tree:          "tf",
+				Message:       "Final gate fixes",
+				CommitSubject: "Fix lint warning in trailer helper",
+				CommitBody:    "Satisfies staticcheck without altering trailer output.",
+			},
+		},
+	}
+
+	phasePlans, err := orchestrate.CommitPlans(run, orchestrate.PerPhase)
+	require.NoError(t, err)
+	require.Len(t, phasePlans, 2)
+
+	assert.Equal(t, "Formatter", strings.Split(phasePlans[0].Message, "\n")[0])
+	assert.Contains(t, phasePlans[0].Message, "- Normalize commit subjects and wrap bodies: Keeps git log readable")
+	assert.Contains(t, phasePlans[0].Message, "- Add trailer tests")
+	assert.Contains(t, phasePlans[0].Message, "Phase: 1 (Formatter)\n")
+	assert.Contains(t, phasePlans[0].Message, "ADR: docs/decisions/commit-messages.md\n")
+	assert.Contains(t, phasePlans[0].Message, "Ticket: DX-100\nTicket: DX-200\n")
+
+	assert.Equal(t, "Fix lint warning in trailer helper", strings.Split(phasePlans[1].Message, "\n")[0])
+	assert.Contains(t, phasePlans[1].Message, "Satisfies staticcheck without altering trailer output.")
+	assert.NotContains(t, phasePlans[1].Message, "Phase:")
+
+	squash, err := orchestrate.CommitPlans(run, orchestrate.PerSquash)
+	require.NoError(t, err)
+	require.Len(t, squash, 1)
+
+	assert.Equal(t, "Write standard, why-focused commit messages for runs", strings.Split(squash[0].Message, "\n")[0])
+	assert.Contains(t, squash[0].Message, "Phase 1: Formatter\n- Normalize commit subjects")
+	assert.Contains(t, squash[0].Message, "- Final gate: Fix lint warning in trailer helper: Satisfies staticcheck")
+	assert.Contains(
+		t,
+		squash[0].Message,
+		"Change: commit-messages\nADR: docs/decisions/commit-messages.md\nTicket: DX-100\nTicket: DX-200\n",
+	)
+	assert.NotContains(t, squash[0].Message, "\nPhase:")
 }

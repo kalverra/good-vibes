@@ -223,7 +223,7 @@ formatting across all four replay shapes with backward-compatible fallbacks)
   (`omitempty`) to `orchestrate.Checkpoint` in `internal/orchestrate/state.go`, populate the `Run` metadata from the
   proposal and `cfg.DecisionsDir` on run start and resume in `internal/orchestrate/run.go`, and add unit tests verifying
   legacy `state.json` compatibility and metadata snapshotting.
-- [ ] Rewrite `internal/orchestrate/commit.go` so `CommitPlans` (`task`, `phase`, `squash`, and `final`) strips
+- [x] Rewrite `internal/orchestrate/commit.go` so `CommitPlans` (`task`, `phase`, `squash`, and `final`) strips
   duplicated `Phase N:` prefixes, normalizes subjects (imperative, capitalized, no backticks or trailing period, <=72
   chars), wraps bodies at 72 columns, emits valid git trailers (`Change`, `ADR`, `Phase`, `Ticket`), and falls back
   deterministically when `CommitSubject`/`CommitBody` are empty; update `internal/orchestrate/commit_test.go` and

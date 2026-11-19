@@ -3,7 +3,9 @@ package orchestrate
 import (
 	"errors"
 	"fmt"
+	"regexp"
 	"strings"
+	"unicode/utf8"
 
 	"github.com/kalverra/good-vibes/internal/gitx"
 )
@@ -14,6 +16,13 @@ const (
 	PerPhase  = "phase"
 	PerSquash = "squash"
 )
+
+const (
+	maxSubjectRunes = 72
+	bodyWrapWidth   = 72
+)
+
+var conventionalPrefixRe = regexp.MustCompile(`^[a-z][a-z0-9_-]*(?:\([^)]+\))?!?:(?:\s|$)`)
 
 // CommitPlans turns a run's checkpoints into the commits a replay should write.
 // The grouping is task (one per checkpoint), phase (one per phase, using the
@@ -44,19 +53,13 @@ func CommitPlans(run *Run, per string) ([]gitx.CommitPlan, error) {
 }
 
 // taskPlans writes one commit per approved task. The final gate checkpoint gets
-// its own commit with a subject that names it.
+// its own commit without a Phase trailer.
 func taskPlans(run *Run) []gitx.CommitPlan {
 	plans := make([]gitx.CommitPlan, 0, len(run.Checkpoints))
 	for _, checkpoint := range run.Checkpoints {
-		message := fmt.Sprintf(
-			"%s\n\nChange: %s\nPhase %d: %s\n",
-			checkpoint.Message,
-			run.Slug,
-			checkpoint.Phase,
-			checkpoint.PhaseName,
-		)
+		message := taskCommitMessage(run, checkpoint)
 		if checkpoint.Final {
-			message = finalCommitMessage(run)
+			message = finalCommitMessage(run, checkpoint)
 		}
 		plans = append(plans, gitx.CommitPlan{
 			Tree:    checkpoint.Tree,
@@ -67,16 +70,37 @@ func taskPlans(run *Run) []gitx.CommitPlan {
 	return plans
 }
 
-// finalCommitMessage is the commit the final gate's checkpoint writes.
-func finalCommitMessage(run *Run) string {
-	return fmt.Sprintf("Final gate fixes for %s\n\nChange: %s\n", run.Slug, run.Slug)
+func taskCommitMessage(run *Run, checkpoint Checkpoint) string {
+	subject, overflow := resolveSubject(checkpoint)
+	body := strings.TrimSpace(checkpoint.CommitBody)
+	if body == "" {
+		body = overflow
+	}
+	return assembleCommitMessage(
+		subject,
+		wrapBody(body),
+		formatTrailers(run, checkpoint.Phase, checkpoint.PhaseName),
+	)
+}
+
+// finalCommitMessage formats the commit written for a final-gate checkpoint.
+func finalCommitMessage(run *Run, checkpoint Checkpoint) string {
+	subject := normalizeSubject(checkpoint.CommitSubject)
+	if subject == "" {
+		subject = normalizeSubject("Address final gate findings for " + run.Slug)
+	}
+	return assembleCommitMessage(
+		subject,
+		wrapBody(checkpoint.CommitBody),
+		formatTrailers(run, 0, ""),
+	)
 }
 
 // phasePlans writes one commit per phase, using that phase's last tree.
 func phasePlans(run *Run) ([]gitx.CommitPlan, error) {
 	var plans []gitx.CommitPlan
 	phase := 0
-	var tasks []string
+	var checkpoints []Checkpoint
 	var tree string
 	var name string
 	var date string
@@ -84,15 +108,21 @@ func phasePlans(run *Run) ([]gitx.CommitPlan, error) {
 		if phase == 0 {
 			return
 		}
+		subject := normalizeSubject(cleanPhaseName(phase, name))
+		if subject == "" {
+			subject = normalizeSubject(fmt.Sprintf("Phase %d of %s", phase, run.Slug))
+		}
+		bullets := make([]string, 0, len(checkpoints))
+		for _, cp := range checkpoints {
+			bullets = append(bullets, taskBullet(cp))
+		}
 		plans = append(plans, gitx.CommitPlan{
 			Tree: tree,
 			Date: date,
-			Message: fmt.Sprintf(
-				"Phase %d: %s\n\n%s\n\nChange: %s\n",
-				phase,
-				name,
-				taskList(tasks),
-				run.Slug,
+			Message: assembleCommitMessage(
+				subject,
+				wrapBody(strings.Join(bullets, "\n")),
+				formatTrailers(run, phase, name),
 			),
 		})
 	}
@@ -112,11 +142,11 @@ func phasePlans(run *Run) ([]gitx.CommitPlan, error) {
 			plans = append(plans, gitx.CommitPlan{
 				Tree:    checkpoint.Tree,
 				Date:    checkpoint.At,
-				Message: finalCommitMessage(run),
+				Message: finalCommitMessage(run, checkpoint),
 			})
 			phase = 0
 			name = ""
-			tasks = nil
+			checkpoints = nil
 			tree = ""
 			date = ""
 			continue
@@ -125,9 +155,9 @@ func phasePlans(run *Run) ([]gitx.CommitPlan, error) {
 			flush()
 			phase = checkpoint.Phase
 			name = checkpoint.PhaseName
-			tasks = nil
+			checkpoints = nil
 		}
-		tasks = append(tasks, checkpoint.Message)
+		checkpoints = append(checkpoints, checkpoint)
 		tree = checkpoint.Tree
 		date = checkpoint.At
 	}
@@ -138,43 +168,397 @@ func phasePlans(run *Run) ([]gitx.CommitPlan, error) {
 // squashPlans writes one commit for the whole run.
 func squashPlans(run *Run) []gitx.CommitPlan {
 	last := run.Checkpoints[len(run.Checkpoints)-1]
-	var phases []string
+	subject := normalizeSubject(run.Title)
+	if subject == "" {
+		subject = normalizeSubject("Complete " + run.Slug)
+	}
+
+	var sections []string
+	var finalBullets []string
 	phase := 0
 	var name string
-	var tasks []string
+	var phaseCheckpoints []Checkpoint
 	flush := func() {
 		if phase == 0 {
 			return
 		}
-		phases = append(phases, fmt.Sprintf("Phase %d: %s\n%s", phase, name, taskList(tasks)))
+		cleaned := cleanPhaseName(phase, name)
+		heading := fmt.Sprintf("Phase %d", phase)
+		if cleaned != "" {
+			heading = fmt.Sprintf("Phase %d: %s", phase, cleaned)
+		}
+		bullets := make([]string, 0, len(phaseCheckpoints))
+		for _, cp := range phaseCheckpoints {
+			bullets = append(bullets, taskBullet(cp))
+		}
+		sections = append(sections, heading+"\n"+wrapBody(strings.Join(bullets, "\n")))
 	}
+
 	for _, checkpoint := range run.Checkpoints {
+		if checkpoint.Final {
+			finalSub := normalizeSubject(checkpoint.CommitSubject)
+			if finalSub == "" {
+				finalSub = normalizeSubject("Address final gate findings for " + run.Slug)
+			}
+			bullet := "- Final gate: " + finalSub
+			if why := firstSentence(checkpoint.CommitBody); why != "" {
+				bullet += ": " + why
+			}
+			finalBullets = append(finalBullets, wrapBody(bullet))
+			continue
+		}
 		if checkpoint.Phase != phase {
 			flush()
 			phase = checkpoint.Phase
 			name = checkpoint.PhaseName
-			tasks = nil
+			phaseCheckpoints = nil
 		}
-		tasks = append(tasks, checkpoint.Message)
+		phaseCheckpoints = append(phaseCheckpoints, checkpoint)
 	}
 	flush()
+	sections = append(sections, finalBullets...)
+
 	return []gitx.CommitPlan{{
 		Tree: last.Tree,
 		Date: last.At,
-		Message: fmt.Sprintf(
-			"Complete %s\n\n%s\n\nChange: %s\n",
-			run.Slug,
-			strings.Join(phases, "\n\n"),
-			run.Slug,
+		Message: assembleCommitMessage(
+			subject,
+			strings.Join(sections, "\n\n"),
+			formatTrailers(run, 0, ""),
 		),
 	}}
 }
 
-// taskList renders task texts as a Markdown list.
-func taskList(tasks []string) string {
-	lines := make([]string, 0, len(tasks))
-	for _, task := range tasks {
-		lines = append(lines, "- "+task)
+func resolveSubject(checkpoint Checkpoint) (subject, overflowBody string) {
+	if s := normalizeSubject(checkpoint.CommitSubject); s != "" {
+		return s, ""
+	}
+	return fallbackSubject(checkpoint.Message)
+}
+
+func taskBullet(cp Checkpoint) string {
+	sub, _ := resolveSubject(cp)
+	if sub == "" {
+		sub = "Complete task"
+	}
+	if why := firstSentence(cp.CommitBody); why != "" {
+		return "- " + sub + ": " + why
+	}
+	return "- " + sub
+}
+
+// cleanPhaseName strips repeated "Phase <N>:" prefixes (case-insensitive) and
+// surrounding whitespace so phase subjects and trailers never duplicate them.
+func cleanPhaseName(phase int, name string) string {
+	s := strings.TrimSpace(name)
+	if phase <= 0 || s == "" {
+		return s
+	}
+	prefix := fmt.Sprintf("phase %d", phase)
+	for {
+		lower := strings.ToLower(s)
+		if !strings.HasPrefix(lower, prefix) {
+			break
+		}
+		rest := s[len(prefix):]
+		trimmed := strings.TrimLeft(rest, " \t")
+		if !strings.HasPrefix(trimmed, ":") {
+			break
+		}
+		s = strings.TrimSpace(trimmed[1:])
+	}
+	return s
+}
+
+// normalizeSubject turns raw subject text into a single-line imperative
+// subject: no backticks, no trailing punctuation, capitalized unless it starts
+// with a Conventional Commits prefix, and capped at 72 runes.
+func normalizeSubject(raw string) string {
+	s := normalizeSubjectUnbounded(raw)
+	if s == "" {
+		return ""
+	}
+	runes := []rune(s)
+	if len(runes) <= maxSubjectRunes {
+		return s
+	}
+	cut := maxSubjectRunes - 3
+	if idx := lastSpaceAtOrBefore(runes, cut); idx > 0 {
+		cut = idx
+	}
+	return strings.TrimRight(string(runes[:cut]), " .,:;") + "..."
+}
+
+func normalizeSubjectUnbounded(raw string) string {
+	s := strings.ReplaceAll(raw, "`", "")
+	s = strings.Join(strings.Fields(s), " ")
+	s = strings.TrimRight(s, ".;:")
+	s = strings.TrimSpace(s)
+	if s == "" {
+		return ""
+	}
+	if !conventionalPrefixRe.MatchString(s) && s[0] >= 'a' && s[0] <= 'z' {
+		s = strings.ToUpper(s[:1]) + s[1:]
+	}
+	return s
+}
+
+func lastSpaceAtOrBefore(runes []rune, limit int) int {
+	if limit >= len(runes) {
+		limit = len(runes) - 1
+	}
+	for i := limit; i > 0; i-- {
+		if runes[i] == ' ' {
+			return i
+		}
+	}
+	return -1
+}
+
+// fallbackSubject derives a normalized subject from a raw checkpoint Message
+// when CommitSubject is empty. If the message had additional sentences or was
+// truncated, the cleaned full message is returned as overflowBody.
+func fallbackSubject(message string) (subject, overflowBody string) {
+	cleaned := strings.Join(strings.Fields(message), " ")
+	if cleaned == "" {
+		return "", ""
+	}
+	candidate := cleaned
+	hasMoreSentences := false
+	if before, after, ok := strings.Cut(cleaned, ". "); ok {
+		candidate = before
+		hasMoreSentences = strings.TrimSpace(after) != ""
+	}
+	subject = normalizeSubject(candidate)
+	unbounded := normalizeSubjectUnbounded(candidate)
+	truncated := utf8.RuneCountInString(unbounded) > maxSubjectRunes
+	if hasMoreSentences || truncated {
+		overflowBody = cleaned
+	}
+	return subject, overflowBody
+}
+
+func firstSentence(text string) string {
+	cleaned := strings.Join(strings.Fields(text), " ")
+	if cleaned == "" {
+		return ""
+	}
+	if idx := strings.Index(cleaned, ". "); idx >= 0 {
+		return strings.TrimSpace(cleaned[:idx+1])
+	}
+	return cleaned
+}
+
+// wrapBody wraps prose paragraphs and markdown list items at bodyWrapWidth (72)
+// columns while preserving fenced code blocks, indented code blocks, and long
+// tokens.
+func wrapBody(body string) string {
+	width := bodyWrapWidth
+	normalized := strings.ReplaceAll(body, "\r\n", "\n")
+	normalized = strings.TrimSpace(normalized)
+	if normalized == "" {
+		return ""
+	}
+
+	type block struct {
+		fenced bool
+		lines  []string
+	}
+	var blocks []block
+	var cur []string
+	inFence := false
+	fenceMarker := ""
+
+	flushPara := func() {
+		if len(cur) > 0 {
+			blocks = append(blocks, block{lines: cur})
+			cur = nil
+		}
+	}
+
+	for line := range strings.SplitSeq(normalized, "\n") {
+		trimmed := strings.TrimSpace(line)
+		if inFence {
+			cur = append(cur, line)
+			if strings.HasPrefix(trimmed, fenceMarker) {
+				blocks = append(blocks, block{fenced: true, lines: cur})
+				cur = nil
+				inFence = false
+				fenceMarker = ""
+			}
+			continue
+		}
+		if marker := fencePrefix(line); marker != "" {
+			flushPara()
+			inFence = true
+			fenceMarker = marker
+			cur = append(cur, line)
+			continue
+		}
+		if trimmed == "" {
+			flushPara()
+			continue
+		}
+		cur = append(cur, line)
+	}
+	if len(cur) > 0 {
+		blocks = append(blocks, block{fenced: inFence, lines: cur})
+	}
+
+	formatted := make([]string, 0, len(blocks))
+	for _, b := range blocks {
+		if b.fenced || allIndentedCode(b.lines) {
+			formatted = append(formatted, strings.Join(b.lines, "\n"))
+			continue
+		}
+		if isListBlock(b.lines) {
+			formatted = append(formatted, wrapListBlock(b.lines, width))
+			continue
+		}
+		formatted = append(formatted, wrapTokens(strings.Join(b.lines, " "), "", "", width))
+	}
+	return strings.Join(formatted, "\n\n")
+}
+
+func fencePrefix(line string) string {
+	trimmed := strings.TrimLeft(line, " ")
+	if len(line)-len(trimmed) > 3 {
+		return ""
+	}
+	if strings.HasPrefix(trimmed, "```") {
+		return "```"
+	}
+	if strings.HasPrefix(trimmed, "~~~") {
+		return "~~~"
+	}
+	return ""
+}
+
+func allIndentedCode(lines []string) bool {
+	for _, line := range lines {
+		if !strings.HasPrefix(line, "    ") && !strings.HasPrefix(line, "\t") {
+			return false
+		}
+	}
+	return true
+}
+
+func isListBlock(lines []string) bool {
+	for _, line := range lines {
+		if strings.HasPrefix(line, "- ") || strings.HasPrefix(line, "* ") {
+			return true
+		}
+	}
+	return false
+}
+
+func wrapListBlock(lines []string, width int) string {
+	type item struct {
+		prefix string
+		text   string
+	}
+	var items []item
+	for _, line := range lines {
+		if strings.HasPrefix(line, "- ") || strings.HasPrefix(line, "* ") {
+			items = append(items, item{
+				prefix: line[:2],
+				text:   strings.TrimSpace(line[2:]),
+			})
+			continue
+		}
+		if len(items) == 0 {
+			items = append(items, item{text: strings.TrimSpace(line)})
+			continue
+		}
+		items[len(items)-1].text += " " + strings.TrimSpace(line)
+	}
+
+	out := make([]string, 0, len(items))
+	for _, it := range items {
+		cont := ""
+		if it.prefix != "" {
+			cont = "  "
+		}
+		out = append(out, wrapTokens(it.text, it.prefix, cont, width))
+	}
+	return strings.Join(out, "\n")
+}
+
+func wrapTokens(text, firstPrefix, contPrefix string, width int) string {
+	words := strings.Fields(text)
+	if len(words) == 0 {
+		return strings.TrimRight(firstPrefix, " ")
+	}
+	var lines []string
+	line := firstPrefix
+	lineLen := utf8.RuneCountInString(firstPrefix)
+	contLen := utf8.RuneCountInString(contPrefix)
+	started := false
+
+	for _, word := range words {
+		wlen := utf8.RuneCountInString(word)
+		if !started {
+			line += word
+			lineLen += wlen
+			started = true
+			continue
+		}
+		if lineLen+1+wlen <= width {
+			line += " " + word
+			lineLen += 1 + wlen
+			continue
+		}
+		lines = append(lines, line)
+		line = contPrefix + word
+		lineLen = contLen + wlen
+	}
+	lines = append(lines, line)
+	return strings.Join(lines, "\n")
+}
+
+// formatTrailers emits git interpret-trailers lines for Change, ADR, Phase, and
+// Ticket. Phase is omitted when phase <= 0 (squash and final-gate commits).
+func formatTrailers(run *Run, phase int, phaseName string) string {
+	var lines []string
+	if slug := strings.TrimSpace(run.Slug); slug != "" {
+		lines = append(lines, "Change: "+slug)
+	}
+	if adr := strings.TrimSpace(run.ADRPath); adr != "" {
+		lines = append(lines, "ADR: "+adr)
+	}
+	if phase > 0 {
+		cleaned := strings.Join(strings.Fields(cleanPhaseName(phase, phaseName)), " ")
+		if cleaned != "" {
+			lines = append(lines, fmt.Sprintf("Phase: %d (%s)", phase, cleaned))
+		} else {
+			lines = append(lines, fmt.Sprintf("Phase: %d", phase))
+		}
+	}
+	seen := make(map[string]bool, len(run.Tickets))
+	for _, ticket := range run.Tickets {
+		t := strings.TrimSpace(ticket)
+		if t == "" || seen[t] {
+			continue
+		}
+		seen[t] = true
+		lines = append(lines, "Ticket: "+t)
 	}
 	return strings.Join(lines, "\n")
+}
+
+func assembleCommitMessage(subject, body, trailers string) string {
+	var parts []string
+	if subject != "" {
+		parts = append(parts, subject)
+	}
+	if body != "" {
+		parts = append(parts, body)
+	}
+	if trailers != "" {
+		parts = append(parts, trailers)
+	}
+	if len(parts) == 0 {
+		return "\n"
+	}
+	return strings.Join(parts, "\n\n") + "\n"
 }
