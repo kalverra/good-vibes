@@ -194,5 +194,9 @@ command, and generated command docs with no state machine or concurrency invaria
       `good-vibes pr-body <slug> [--remote origin]` in `internal/cli/prbody.go` and `internal/cli/cli.go` (resolving ADR
       first, falling back to active change files, and resolving Proposal/Design/ADR permalinks with offline fallback),
       with tests in `internal/gitx/permalink_test.go` and `internal/cli/prbody_test.go`.
-- [ ] Docs: regenerate `docs/reference/commands.md` via `good-vibes docs generate` and document `good-vibes pr-body` in
+- [x] Docs: regenerate `docs/reference/commands.md` via `good-vibes docs generate` and document `good-vibes pr-body` in
   `docs/concepts/change-lifecycle.md`.
+
+## Reviews
+
+- [x] Final review: agy@gemini-4-hydrogen-high

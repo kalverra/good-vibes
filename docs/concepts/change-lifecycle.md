@@ -149,6 +149,18 @@ that id is already taken. `done` also stamps `touched` with the code directories
 run's diff, falling back to handoff `Files touched` bullets) and `related` with the ids of touched or checked living
 docs.
 
+## Drafting a PR body
+
+`good-vibes pr-body <slug>` writes a concise Markdown PR body to stdout. For a closed change, it reads the ADR; for an
+active change, it falls back to the proposal plus any close-out and run summary. The output distills the intent,
+carries up to two Mermaid diagrams and collapsed detail blocks, lists trade-offs when present, and ends with links to
+the proposal, design, and ADR.
+
+When the configured GitHub remote (defaulting to origin, override with `--remote`) is available, each link is a
+permalink to the last commit where that path existed in git history, so links to deleted change files keep working
+after `done`. Without a GitHub remote, links fall back to repo-relative paths for files still on disk. See the
+[commands reference](../reference/commands.md) for flags.
+
 ## Closing a batch
 
 `good-vibes done a b c` plans every slug before it writes anything. A refused batch names each problem by slug, leaves
