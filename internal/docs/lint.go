@@ -171,9 +171,11 @@ func lintDoc(
 				),
 			)
 		}
-		for _, related := range doc.Meta.Related {
-			if len(ids[related]) == 0 {
-				add("related", fmt.Sprintf("related doc %q does not exist", related))
+		if doc.Meta.Type != "decision" {
+			for _, related := range doc.Meta.Related {
+				if len(ids[related]) == 0 {
+					add("related", fmt.Sprintf("related doc %q does not exist", related))
+				}
 			}
 		}
 	}
@@ -182,6 +184,7 @@ func lintDoc(
 	lintFenceMarkers(doc, add)
 	if !doc.NoFrontMatter {
 		lintCovers(doc, cfg, opts, projectDir, add, addAt)
+		lintTouched(doc, add)
 	}
 }
 

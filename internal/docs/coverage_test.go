@@ -457,3 +457,118 @@ covers: [internal/feed]
 	)
 	assert.Equal(t, []string{"internal/feed"}, report.Uncovered, "an ADR never maps code")
 }
+
+func findingsForRule(findings []docs.Finding, rule string) []docs.Finding {
+	var out []docs.Finding
+	for _, finding := range findings {
+		if finding.Rule == rule {
+			out = append(out, finding)
+		}
+	}
+	return out
+}
+
+func TestLintTouchedAllowsMissingPathsOnDecision(t *testing.T) {
+	t.Parallel()
+	cfg := testConfig()
+	cfg.Types["decision"] = config.DocType{Dir: "decisions", RequiredSections: []string{"Context", "Decision"}}
+	root := newProject(t, map[string]string{
+		"docs/decisions/old-refactor.md": `---
+id: old-refactor
+title: Old refactor
+type: decision
+summary: Moved a deleted package.
+touched:
+  - internal/deleted
+  - internal/renamed/file.go
+related:
+  - retired-doc
+---
+# Old refactor
+
+## Context
+
+Old code moved.
+
+## Decision
+
+We moved it.
+`,
+	})
+
+	findings := scanWith(t, root, cfg).Lint(cfg, docs.LintOptions{
+		Changed: map[string]bool{"docs/decisions/old-refactor.md": true},
+	})
+	assert.Empty(t, findingsForRule(findings, "touched"))
+	assert.Empty(t, findingsForRule(findings, "related"))
+}
+
+func TestLintTouchedRejectsNonDecisionDoc(t *testing.T) {
+	t.Parallel()
+	root := newProject(t, map[string]string{
+		"docs/concepts/living-docs.md": `---
+id: living-docs
+title: Living docs
+type: concept
+summary: The docs.
+touched: [internal/docs]
+---
+# Living docs
+`,
+	})
+
+	findings := findingsForRule(
+		scan(t, root).Lint(testConfig(), docs.LintOptions{
+			Changed: map[string]bool{"docs/concepts/living-docs.md": true},
+		}),
+		"touched",
+	)
+	require.Len(t, findings, 1)
+	assert.Contains(t, findings[0].Message, "only decision docs")
+}
+
+func TestLintTouchedPlainPaths(t *testing.T) {
+	t.Parallel()
+	cfg := testConfig()
+	cfg.Types["decision"] = config.DocType{Dir: "decisions", RequiredSections: []string{"Context", "Decision"}}
+	root := newProject(t, map[string]string{
+		"docs/decisions/bad-touched.md": `---
+id: bad-touched
+title: Bad touched
+type: decision
+summary: Invalid touched entries.
+touched:
+  - internal/docs
+  - internal/docs/
+  - internal/docs/*.go
+  - /abs
+  - ../out
+  - .
+  - ""
+---
+# Bad touched
+
+## Context
+
+Test.
+
+## Decision
+
+Test.
+`,
+	})
+
+	findings := findingsForRule(
+		scanWith(t, root, cfg).Lint(cfg, docs.LintOptions{
+			Changed: map[string]bool{"docs/decisions/bad-touched.md": true},
+		}),
+		"touched",
+	)
+	require.Len(t, findings, 6)
+	assert.Contains(t, findings[0].Message, `"internal/docs" is listed twice`)
+	assert.Contains(t, findings[1].Message, "not globs")
+	assert.Contains(t, findings[2].Message, "not absolute")
+	assert.Contains(t, findings[3].Message, "leaves the project")
+	assert.Contains(t, findings[4].Message, "project root")
+	assert.Contains(t, findings[5].Message, "empty entry")
+}

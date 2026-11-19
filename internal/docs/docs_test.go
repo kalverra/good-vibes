@@ -1689,8 +1689,32 @@ func TestRenderDecision(t *testing.T) {
 	assert.Equal(t, "Use TOML: config files", doc.Meta.Title)
 	assert.Equal(t, "decision", doc.Meta.Type)
 	assert.Equal(t, "Use TOML.", doc.Meta.Summary, "the summary is the first sentence of Decision")
+	assert.Empty(t, doc.Meta.Touched)
+	assert.Empty(t, doc.Meta.Related)
 	assert.Equal(t, "We hand-edited YAML.", mustSection(t, doc, "Why"))
 	assert.Equal(t, "Use TOML. It is strict and small.", mustSection(t, doc, "Decision"))
+}
+
+func TestRenderDecisionWithProvenance(t *testing.T) {
+	t.Parallel()
+	content, err := docs.RenderDecision(docs.Decision{
+		ID:      "use-toml",
+		Title:   "Use TOML: config files",
+		Touched: []string{"internal/config", "internal/docs"},
+		Related: []string{"living-docs"},
+		Sections: []docs.Section{
+			{Heading: "Decision", Body: "Use TOML. It is strict and small."},
+		},
+	})
+	require.NoError(t, err)
+
+	path := filepath.Join(t.TempDir(), "use-toml.md")
+	require.NoError(t, fsx.WriteFile(path, content))
+	doc, err := docs.Load(path)
+	require.NoError(t, err)
+
+	assert.Equal(t, []string{"internal/config", "internal/docs"}, doc.Meta.Touched)
+	assert.Equal(t, []string{"living-docs"}, doc.Meta.Related)
 }
 
 func mustSection(t *testing.T, doc *docs.Doc, name string) string {

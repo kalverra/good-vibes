@@ -30,25 +30,9 @@ func lintCovers(
 		add("covers", "a decision doc is history; it does not cover code")
 		return
 	}
-	seen := make(map[string]bool, len(doc.Meta.Covers))
-	for _, raw := range doc.Meta.Covers {
-		entry := strings.TrimSpace(raw)
-		if entry == "" {
-			add("covers", "empty entry: name a project-relative path")
-			continue
-		}
-		if problem := coversProblem(entry); problem != "" {
-			add("covers", fmt.Sprintf("%q: %s", entry, problem))
-			continue
-		}
-		clean := path.Clean(entry)
-		if seen[clean] {
-			add("covers", fmt.Sprintf("%q is listed twice", clean))
-			continue
-		}
-		seen[clean] = true
+	lintPlainPaths("covers", doc.Meta.Covers, add, func(clean string) {
 		if _, err := os.Stat(filepath.Join(projectDir, filepath.FromSlash(clean))); err == nil {
-			continue
+			return
 		}
 		// A path this change deleted must be dropped from the doc that covers
 		// it now, even though the diff did not edit the doc. Drift from before
@@ -58,24 +42,75 @@ func lintCovers(
 			severity = changedSeverity(cfg.Lint)
 		}
 		addAt("covers", fmt.Sprintf("%q does not exist", clean), severity)
+	})
+}
+
+// lintTouched checks the touched entries on one doc. Only decision docs may
+// carry touched, and entries are checked for path shape and uniqueness without
+// checking disk existence so history stays valid when code moves or is deleted.
+func lintTouched(doc *Doc, add func(rule, message string)) {
+	if len(doc.Meta.Touched) == 0 {
+		return
+	}
+	if doc.Meta.Type != "decision" {
+		add("touched", "only decision docs record touched paths; use covers instead")
+		return
+	}
+	lintPlainPaths("touched", doc.Meta.Touched, add, nil)
+}
+
+// lintPlainPaths validates a list of plain, unique project-relative paths for
+// rule and calls onValid for each valid unique cleaned entry.
+func lintPlainPaths(
+	rule string,
+	entries []string,
+	add func(rule, message string),
+	onValid func(clean string),
+) {
+	seen := make(map[string]bool, len(entries))
+	for _, raw := range entries {
+		entry := strings.TrimSpace(raw)
+		if entry == "" {
+			add(rule, "empty entry: name a project-relative path")
+			continue
+		}
+		if problem := plainPathProblem(rule, entry); problem != "" {
+			add(rule, fmt.Sprintf("%q: %s", entry, problem))
+			continue
+		}
+		clean := path.Clean(entry)
+		if seen[clean] {
+			add(rule, fmt.Sprintf("%q is listed twice", clean))
+			continue
+		}
+		seen[clean] = true
+		if onValid != nil {
+			onValid(clean)
+		}
 	}
 }
 
 // coversProblem returns why an entry is not a plain project-relative path, or
 // an empty string when it is one.
 func coversProblem(entry string) string {
+	return plainPathProblem("covers", entry)
+}
+
+// plainPathProblem returns why an entry is not a plain project-relative path,
+// or an empty string when it is one.
+func plainPathProblem(rule, entry string) string {
 	switch {
 	case strings.ContainsAny(entry, "*?[{"):
-		return "covers entries are plain paths, not globs"
+		return rule + " entries are plain paths, not globs"
 	case strings.HasPrefix(entry, "/"):
-		return "covers entries are project-relative, not absolute"
+		return rule + " entries are project-relative, not absolute"
 	}
 	clean := path.Clean(entry)
 	if escapesRoot(clean) {
-		return "covers entry leaves the project"
+		return rule + " entry leaves the project"
 	}
 	if clean == "." {
-		return "covers entry must name a path under the project root"
+		return rule + " entry must name a path under the project root"
 	}
 	return ""
 }

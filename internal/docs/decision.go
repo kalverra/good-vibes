@@ -19,6 +19,8 @@ type Section struct {
 type Decision struct {
 	ID       string
 	Title    string
+	Touched  []string
+	Related  []string
 	Sections []Section
 }
 
@@ -34,6 +36,8 @@ func RenderDecision(d Decision) ([]byte, error) {
 		Title:   title,
 		Type:    "decision",
 		Summary: decisionSummary(d, title),
+		Touched: d.Touched,
+		Related: d.Related,
 	}
 	header, err := yaml.Marshal(meta)
 	if err != nil {

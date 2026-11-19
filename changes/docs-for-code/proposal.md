@@ -1,6 +1,6 @@
 ---
 slug: docs-for-code
-status: designed
+status: implementing
 created: "2026-11-19"
 accepted_by:
     - adam

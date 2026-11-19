@@ -15,13 +15,15 @@ import (
 )
 
 // FrontMatter is the YAML header every living doc carries. Covers names the
-// code the doc describes: project-relative files or directories.
+// code the doc describes: project-relative files or directories. Touched
+// records historical code paths on decision docs.
 type FrontMatter struct {
 	ID      string   `yaml:"id"`
 	Title   string   `yaml:"title"`
 	Type    string   `yaml:"type"`
 	Summary string   `yaml:"summary"`
 	Covers  []string `yaml:"covers,omitempty"`
+	Touched []string `yaml:"touched,omitempty"`
 	Tags    []string `yaml:"tags,omitempty"`
 	Related []string `yaml:"related,omitempty"`
 	Budget  *Budget  `yaml:"budget,omitempty"`

@@ -192,7 +192,7 @@ git/handoff extraction in `done`, a new CLI lookup command, and agent instructio
 
 ### Phase 1: Add historical provenance to ADRs and capture it in `done`
 
-- [ ] Add `Touched` to `docs.FrontMatter` (`internal/docs/doc.go`) and `Touched`/`Related` to `docs.Decision` and
+- [x] Add `Touched` to `docs.FrontMatter` (`internal/docs/doc.go`) and `Touched`/`Related` to `docs.Decision` and
       `RenderDecision` (`internal/docs/decision.go`); add `lintTouched` in `internal/docs/coverage.go` (decision-only,
       path shape only, no existence check) and skip missing-id errors on `related` for `decision` docs in
       `internal/docs/lint.go`, with unit tests.
