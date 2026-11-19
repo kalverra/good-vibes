@@ -324,3 +324,40 @@ func TestReadmeGuidanceInAgentsAndSkills(t *testing.T) {
 		assert.Contains(t, text, "inverted pyramid")
 	}
 }
+
+func TestDocsAndDocsPruneSkills(t *testing.T) {
+	t.Parallel()
+	assert.Contains(t, templates.SkillNames(), "docs-prune")
+
+	docsBody, err := templates.SkillBody("docs")
+	require.NoError(t, err)
+	docsText := string(docsBody)
+	for _, want := range []string{
+		"One home per fact",
+		"Docs vs. code comments",
+		"Code comment",
+		"Living doc",
+		"ADR",
+		"not internal helper or struct names",
+	} {
+		assert.Contains(t, docsText, want)
+	}
+
+	pruneStub, err := templates.StubSkill("docs-prune")
+	require.NoError(t, err)
+	assert.Contains(t, string(pruneStub), "name: gv-docs-prune")
+	assert.Contains(t, string(pruneStub), "good-vibes guide gv-docs-prune")
+
+	pruneBody, err := templates.SkillBody("docs-prune")
+	require.NoError(t, err)
+	pruneText := string(pruneBody)
+	for _, want := range []string{
+		"good-vibes docs lint --all",
+		"covers-overlap",
+		"root-doc",
+		"good-vibes docs index",
+		"amends",
+	} {
+		assert.Contains(t, pruneText, want)
+	}
+}

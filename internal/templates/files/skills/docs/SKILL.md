@@ -9,7 +9,7 @@ description: Write or update good-vibes living docs in docs/. Use when a change 
 
 ## Principles
 
-Five principles decide what belongs in a doc. Each names the findings that catch its common failure, and the judgment
+Six principles decide what belongs in a doc. Each names the findings that catch its common failure, and the judgment
 only you can make.
 
 1. **Explain what code cannot.** A doc says why, not what the code already says. `budget-lines` and `budget-spans` flag
@@ -25,6 +25,9 @@ only you can make.
    alone. After lint passes, judge whether the prose still matches the code.
 5. **Easy to find.** `summary` keeps the one sentence the map shows, and the ADR map keeps history out of the living
    docs. Judge whether the title and summary use the words a reader would search for.
+6. **One home per fact.** Every rule or contract lives in one living doc; other docs link to it instead of restating it.
+   `covers-overlap` flags same-type docs or unlinked cross-type docs that cover the same paths. Keep `reference/` to
+   external contracts (flags, schemas, outputs), not internal control flow.
 
 ## Doc types
 
@@ -39,6 +42,18 @@ The folders are configured in `good-vibes.toml`. The default split follows Diát
 Three single files sit outside `docs/` and are read first: `README.md` is the project's front door, `ARCHITECTURE.md`
 shows the system as diagrams, and `GLOSSARY.md` fixes the words the code and docs use. All three are configured under
 `[docs.high_level.<name>]`.
+
+## Docs vs. code comments
+
+Keep each kind of explanation in the layer that owns it:
+
+| Layer | What belongs here | Examples |
+| --- | --- | --- |
+| **Code comment** | Local *why* scoped to one function or file | Invariants, edge-case guards, ordering constraints, performance bounds |
+| **Living doc** | Cross-cutting mental models and contracts | Package roles, workflows, runbooks, flags, schemas, external interfaces |
+| **ADR** | Historical *why* | Alternatives considered, trade-offs, consequences |
+
+When a surprising constraint comes from an ADR, add a one-line code comment pointing to the ADR instead of restating it.
 
 ## Steps
 
@@ -59,10 +74,11 @@ shows the system as diagrams, and `GLOSSARY.md` fixes the words the code and doc
 
 5. Fill in the front matter. `summary` is one sentence, and it is what the docs map shows a reader searching for the
    doc.
-6. Update the high-level docs in the same change. Add a term to `GLOSSARY.md` as you coin it. Edit `ARCHITECTURE.md`
-   only when the change alters a module's responsibility, an invariant, or a cross-cutting concern, and only with an
-   accepted change that lists `architecture` in `amends`. Edit `README.md` only when the change alters the project's
-   top-level overview, positioning, or quickstart, and only with an accepted change that lists `readme` in `amends`.
+6. Update the high-level docs in the same change. Add a domain term to `GLOSSARY.md` as you coin it (not internal helper
+   or struct names). Edit `ARCHITECTURE.md` only when the change alters a module's responsibility, an invariant, or a
+   cross-cutting concern, and only with an accepted change that lists `architecture` in `amends`. Edit `README.md` only
+   when the change alters the project's top-level overview, positioning, or quickstart, and only with an accepted change
+   that lists `readme` in `amends`.
 7. Run `good-vibes docs lint`, then `good-vibes docs index` so every docs map matches. If a doc has generated regions,
    run `good-vibes docs generate` so their bodies match too.
 
@@ -128,8 +144,9 @@ fence below it. Mark a sample only when it cannot be made true. A marker that hi
   YAML front matter, and editing it requires an accepted change that lists `readme` in `amends`.
 - `ARCHITECTURE.md` is a map, not an essay: each section leads with a diagram and prose only adds what the diagram
   cannot carry. Keep one idea per diagram and split the code map by layer.
-- `GLOSSARY.md` holds one `##` heading per term: the definition, then an optional `_Avoid:_` line. Adding a term is
-  free. Never reword or remove an existing term without an accepted change that amends `glossary`.
+- `GLOSSARY.md` holds one `##` heading per term: the definition, then an optional `_Avoid:_` line. Scope it to domain
+  terms shared across code and docs, not internal helper or struct names. Adding a term is free. Never reword or remove
+  an existing term without an accepted change that amends `glossary`.
 - Update the doc in place. Do not append a changelog; history lives in git.
 - Short paragraphs, one idea each. Code samples must run.
 - If a doc describes behavior that no longer exists, delete or rewrite it. A stale doc is worse than no doc.

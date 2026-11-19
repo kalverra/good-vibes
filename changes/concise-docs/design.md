@@ -167,7 +167,7 @@ Effort: easy (focused prompt, skill, and doc edits following existing embedded t
 - [x] Update `internal/orchestrate/prompts/final-reviewer.md` so final reviewers flag cross-doc duplication, local
   code-retelling in `docs/`, and internal helper names in `GLOSSARY.md` as `[Docs]` findings, and update
   `internal/orchestrate/prompt_templates_test.go` to verify the rendered prompt.
-- [ ] Update `internal/templates/files/skills/docs/SKILL.md` (and `.agents/skills/gv-docs/SKILL.md`) with the
+- [x] Update `internal/templates/files/skills/docs/SKILL.md` (and `.agents/skills/gv-docs/SKILL.md`) with the
   one-home-per-fact rule, the three-way code-comment vs. living-doc vs. ADR table, and glossary scope guidance; add
   `internal/templates/files/skills/docs-prune/SKILL.md` (and `.agents/skills/gv-docs-prune/SKILL.md`); and verify
   discovery and rendering in `internal/templates/templates_test.go`.

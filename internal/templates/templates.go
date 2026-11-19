@@ -127,6 +127,7 @@ func SkillNames() []string {
 		}
 		names = append(names, strings.TrimSuffix(rest, "/SKILL.md"))
 	}
+	slices.Sort(names)
 	return names
 }
 
