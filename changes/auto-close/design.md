@@ -280,7 +280,7 @@ helpers with unit tests)
 Complexity: medium (post-gate auto-close lifecycle, rollback on error, and `Checkpoint.Close` replay) Risk: medium
 (worktree-vs-main-tree git invariants and soft-failure recovery)
 
-- [ ] Implement `runner.autoClose` in `internal/orchestrate/autoclose.go` and invoke it from `runner.complete` after
+- [x] Implement `runner.autoClose` in `internal/orchestrate/autoclose.go` and invoke it from `runner.complete` after
       `writeRunSummary` (capturing `done/total` task counts before removing `changes/<slug>/`, refreshing existing docs
       indexes with the project directory's base name, rolling back to `preTree` on error, recording the `close`
       checkpoint, materializing real commits, and rewriting `.good-vibes/runs/<id>/summary.md`). Include unit tests for

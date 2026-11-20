@@ -63,6 +63,9 @@ func writeSummaryOutcome(b *strings.Builder, run *Run) {
 	if line := CloseoutLine(run); line != "" {
 		fmt.Fprintf(b, "- Close-out: %s\n", line)
 	}
+	if line := CloseLine(run); line != "" {
+		fmt.Fprintf(b, "- Close: %s\n", line)
+	}
 	if run.Gate != nil && len(run.Gate.Verdicts) > 0 {
 		for _, verdict := range run.Gate.Verdicts {
 			b.WriteString("- Final verdict: ")
@@ -347,10 +350,22 @@ func (r *runner) writeRunSummary() error {
 	if err := r.foldSummary(); err != nil {
 		return err
 	}
+	return r.writeRunFolderSummary(content)
+}
+
+// writeRunFolderSummary writes summary.md into .good-vibes/runs/<id>/.
+func (r *runner) writeRunFolderSummary(content []byte) error {
 	if err := fsx.WriteFile(filepath.Join(r.runs.Dir(r.run.ID), change.SummaryFile), content); err != nil {
 		return fmt.Errorf("copy run summary: %w", err)
 	}
 	return nil
+}
+
+// rewriteRunFolderSummary updates .good-vibes/runs/<id>/summary.md after
+// auto-close settles r.run.Close without touching the deleted change folder.
+func (r *runner) rewriteRunFolderSummary(todo *change.Todo, handoffs map[int]string) error {
+	content := []byte(BuildSummary(r.run, todo, handoffs))
+	return r.writeRunFolderSummary(content)
 }
 
 // writeStoppedSummary keeps a summary for a run that stopped inside the final

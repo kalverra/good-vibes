@@ -70,6 +70,9 @@ func (r *runner) resolveCloseout(resume bool) error {
 		return err
 	}
 	r.run.Closeout = &CloseoutState{Worker: worker, Status: CloseoutPending}
+	if r.opts.Config.Implement.Closeout.AutoClose {
+		r.run.Close = &CloseState{Status: ClosePending}
+	}
 	return nil
 }
 

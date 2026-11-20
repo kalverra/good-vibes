@@ -505,32 +505,9 @@ func (r *runner) setup(ctx context.Context, repo *gitx.Repo, resume bool, initia
 		r.run.ChangeCopy = copied
 	}
 
-	ch, proposal, _, todo, err := implement.Validate(r.lane().changes, cfg, r.opts.Slug)
+	todo, err := r.setupChange(cfg, resume)
 	if err != nil {
 		return err
-	}
-	_ = ch
-	r.snapshotRunMetadata(cfg, proposal)
-	r.setPhaseNames(todo)
-	if !resume {
-		phase, index, ok := firstOpen(todo)
-		if !ok {
-			return fmt.Errorf("all tasks in %q are done; run `good-vibes done %s`", r.opts.Slug, r.opts.Slug)
-		}
-		r.run.Phase = phase.Number
-		r.run.Task = index
-		r.run.TaskText = change.NormalizeTaskText(phase.Tasks[index-1].Text)
-		if proposal.Meta.Status != change.StatusImplementing {
-			proposal.Meta.Status = change.StatusImplementing
-			if err := proposal.Save(); err != nil {
-				return err
-			}
-		}
-	} else if r.run.Group == nil && r.run.TaskText == "" {
-		task, ok := locate(todo, r.run.Phase, r.run.Task)
-		if ok {
-			r.run.TaskText = change.NormalizeTaskText(task.Text)
-		}
 	}
 	if resume {
 		// A resume gets a fresh round budget; the previous stop reason is kept
@@ -574,10 +551,60 @@ func (r *runner) setup(ctx context.Context, repo *gitx.Repo, resume bool, initia
 		event.Roles = r.currentRoles()
 		event.Detail = worktree.Dir
 	})
-	if phase, ok := phaseByNumber(todo, r.run.Phase); ok {
+	r.observePhaseIfPresent(todo, r.run.Phase)
+	return nil
+}
+
+// setupChange validates the change folder and populates run metadata and
+// starting task position, skipping validation when resuming an already
+// auto-closed run whose change folder was deleted.
+func (r *runner) setupChange(cfg config.Config, resume bool) (*change.Todo, error) {
+	if resume && r.run.isAutoClosed() {
+		return nil, nil
+	}
+	_, proposal, _, todo, err := implement.Validate(r.lane().changes, cfg, r.opts.Slug)
+	if err != nil {
+		return nil, err
+	}
+	r.snapshotRunMetadata(cfg, proposal)
+	r.setPhaseNames(todo)
+	if !resume {
+		phase, index, ok := firstOpen(todo)
+		if !ok {
+			return nil, fmt.Errorf("all tasks in %q are done; run `good-vibes done %s`", r.opts.Slug, r.opts.Slug)
+		}
+		r.run.Phase = phase.Number
+		r.run.Task = index
+		r.run.TaskText = change.NormalizeTaskText(phase.Tasks[index-1].Text)
+		if proposal.Meta.Status != change.StatusImplementing {
+			proposal.Meta.Status = change.StatusImplementing
+			if err := proposal.Save(); err != nil {
+				return nil, err
+			}
+		}
+	} else if r.run.Group == nil && r.run.TaskText == "" {
+		if task, ok := locate(todo, r.run.Phase, r.run.Task); ok {
+			r.run.TaskText = change.NormalizeTaskText(task.Text)
+		}
+	}
+	return todo, nil
+}
+
+func (r *runner) observePhaseIfPresent(todo *change.Todo, number int) {
+	if todo == nil {
+		return
+	}
+	if phase, ok := phaseByNumber(todo, number); ok {
 		r.observePhase(EventPhaseStarted, phase)
 	}
-	return nil
+}
+
+func (r *Run) isAutoClosed() bool {
+	return r != nil && r.Close != nil && r.Close.Status == CloseDone
+}
+
+func (r *Run) readyToComplete() bool {
+	return r != nil && (r.Gate != nil || r.isAutoClosed())
 }
 
 // prepareWorktree makes the folders the run lane needs before its first
@@ -842,8 +869,9 @@ func (r *runner) loop(ctx context.Context) error {
 			return r.stopContext(ctx)
 		}
 		// A saved gate resumes at its stage instead of repeating the last
-		// handoff or any phase.
-		if r.run.Gate != nil {
+		// handoff or any phase. An already auto-closed run jumps straight to
+		// complete.
+		if r.run.readyToComplete() {
 			return r.complete(ctx)
 		}
 		l := r.lane()
@@ -985,6 +1013,9 @@ func renderReviewerCheck(verdicts []Verdict) string {
 // complete runs the final gate, writes the close-out, writes the run summary,
 // then closes the run.
 func (r *runner) complete(ctx context.Context) error {
+	if r.run.Close != nil && r.run.Close.Status == CloseDone {
+		return r.finish(0, 0)
+	}
 	if err := r.beginFinalGate(); err != nil {
 		return err
 	}
@@ -1000,7 +1031,20 @@ func (r *runner) complete(ctx context.Context) error {
 	if err := r.writeRunSummary(); err != nil {
 		return err
 	}
-	return r.finish()
+	done, total := r.taskCounts()
+	if err := r.autoClose(); err != nil {
+		return err
+	}
+	return r.finish(done, total)
+}
+
+// taskCounts reads done/total task counts from the worktree design before
+// auto-close deletes changes/<slug>/.
+func (r *runner) taskCounts() (done, total int) {
+	if _, todo, err := r.lane().readDesign(); err == nil {
+		return todo.Counts()
+	}
+	return 0, 0
 }
 
 // beginFinalGate records the gate's starting position as soon as the last
@@ -1063,16 +1107,12 @@ func (r *runner) selectFinalRoles(ctx context.Context) error {
 }
 
 // finish closes the run.
-func (r *runner) finish() error {
+func (r *runner) finish(done, total int) error {
 	r.run.Status = Done
 	r.run.StopReason = ""
 	r.run.Step = ""
 	if err := r.save(); err != nil {
 		return err
-	}
-	done, total := 0, 0
-	if _, todo, err := r.lane().readDesign(); err == nil {
-		done, total = todo.Counts()
 	}
 	commitMode := r.opts.Config.Implement.Commit
 	if (commitMode == config.CommitUnsigned || commitMode == config.CommitSign) && r.worktree != nil {

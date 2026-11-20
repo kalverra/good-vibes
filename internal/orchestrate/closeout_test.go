@@ -32,6 +32,7 @@ func TestRunWritesCloseout(t *testing.T) {
 	t.Parallel()
 	dir, cfg := newRunProjectWithDesign(t, runOnePhaseDesign)
 	cfg.Implement.Closeout.Enabled = true
+	cfg.Implement.Closeout.AutoClose = false
 	cfg.Implement.Closeout.Worker = "fake@closeout-model"
 	fake := &fakeHarness{usage: &harness.Usage{
 		InputTokens: 10, OutputTokens: 5, HasCost: true, CostUSD: 0.01,
@@ -104,6 +105,7 @@ func TestRunCloseoutGuardKeepsOnlyTheCloseout(t *testing.T) {
 	t.Parallel()
 	dir, cfg := newRunProjectWithDesign(t, runOnePhaseDesign)
 	cfg.Implement.Closeout.Enabled = true
+	cfg.Implement.Closeout.AutoClose = false
 	fake := &fakeHarness{
 		onWorker: func(_ *fakeHarness, req harness.Request) error {
 			if req.Step.Kind != orchestrate.StepCloseout {
@@ -145,6 +147,7 @@ func TestRunCloseoutKeepsExistingCloseout(t *testing.T) {
 	t.Parallel()
 	dir, cfg := newRunProjectWithDesign(t, runOnePhaseDesign)
 	cfg.Implement.Closeout.Enabled = true
+	cfg.Implement.Closeout.AutoClose = false
 	path := filepath.Join(dir, "changes", runSlug, change.CloseoutFile)
 	existing := "---\nslug: rate-limit-api\n---\n\n# Close-out\n\n## Consequences\n\nAlready written.\n"
 	require.NoError(t, os.WriteFile(path, []byte(existing), 0o600))
@@ -265,6 +268,7 @@ func TestRunCloseoutRepairsOnce(t *testing.T) {
 	t.Parallel()
 	dir, cfg := newRunProjectWithDesign(t, runOnePhaseDesign)
 	cfg.Implement.Closeout.Enabled = true
+	cfg.Implement.Closeout.AutoClose = false
 	fake := &fakeHarness{
 		skipCloseoutWrite: true,
 		onWorker: func(f *fakeHarness, req harness.Request) error {
