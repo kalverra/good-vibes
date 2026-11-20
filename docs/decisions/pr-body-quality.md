@@ -1,12 +1,22 @@
 ---
-slug: pr-body-quality
-status: implementing
-created: "2026-11-20"
-accepted_by:
-    - Adam Hamrick
-accepted_at: "2026-11-20T21:59:05Z"
-complexity: medium
-risk: medium
+id: adr-pr-body-quality
+title: Make PR bodies visual, concise, and link cleanly on GitHub
+type: decision
+summary: Require a Mermaid overview diagram in close-out (informed by the proposal's diagram when one exists), carry it into the ADR, and feature it first in `## Changes`.
+touched:
+    - .agents/skills/gv-close
+    - internal/change
+    - internal/cli
+    - internal/gitx
+    - internal/orchestrate
+    - internal/orchestrate/prompts
+    - internal/publish
+    - internal/templates/files/skills/close
+related:
+    - agent-access
+    - change-lifecycle
+    - commands
+    - orchestrated-runs
 ---
 
 # Make PR bodies visual, concise, and link cleanly on GitHub
@@ -74,3 +84,39 @@ Require a Mermaid overview diagram in close-out (informed by the proposal's diag
 **Complexity is `medium`** because the change coordinates across four seams—close-out contract and prompts, ADR assembly, PR body parsing/rendering, and GitHub remote/permalink resolution—whose formats must stay aligned.
 
 **Risk is `medium`** because close-out validation gates closing every change and remote/SSH alias resolution relies partly on mocks and external CLI behavior, though unit tests cover the rendering and parsing rules.
+
+## Consequences
+
+Easier:
+
+- **Reviewing PRs:** PR descriptions now lead `## Changes` with a post-implementation Mermaid diagram from `## Overview`, omit `"Touched areas"`, avoid repeating `<summary>` text inside `<details>`, and route both bold and plain-text `Harder:` and `Revisit:` bullets into `## Notes`.
+- **Publishing from SSH-aliased remotes:** `GitHubBaseURL` resolves SSH host aliases via `ssh -G`, and `resolvePRBodyLinksAt` falls back to `gh repo view --json url` so `Docs:` permalinks work without rewriting git remotes.
+
+Harder:
+
+- **Closing a change:** Every `closeout.md` must now start with `## Overview` containing a `mermaid` fence, so manual close-outs and custom `implement.prompts.closeout` overrides fail validation until updated.
+
+Revisit:
+
+- **Forge and enterprise host support:** `GitHubBaseURL` still matches only `github.com`, and `good-vibes pr` omits `Docs:` completely when neither `ssh -G` nor `gh repo view` resolves a GitHub URL.
+
+## Alternatives considered
+
+- **Enforcing Mermaid diagrams in `proposal.md` instead of `closeout.md`:** Proposal diagrams capture pre-implementation intent and can go stale. Requiring the diagram at close-out reflects what actually shipped and reuses the existing close-out turn.
+- **Removing `touched` from ADR front matter:** `good-vibes docs for` depends on `touched` for fast offline ADR lookup. Dropping `"Touched areas"` only in `RenderPRBody` keeps `docs for` working without walking git history.
+- **Parsing `~/.ssh/config` in Go instead of calling `ssh -G`:** OpenSSH config supports `Include`, `Match`, and wildcard host rules that are error-prone to reimplement. Calling `ssh -G` matches `git` behavior and stays fast in tests behind an injectable host resolver.
+
+## Implementation notes
+
+- **Test fixture and prompt updates:** Adding `## Overview` required updating minimal `closeout.md` test fixtures across `internal/change`, `internal/orchestrate`, and `internal/cli`, plus `internal/orchestrate/prompts/closeout.md`. Omitting relative `Docs:` links under `requireAbsolute` also required updating local bare-remote tests in `internal/cli`.
+- **External CLI fallbacks:** `ssh -G` and `gh repo view` fail gracefully when absent or unauthenticated, so `good-vibes pr-body` still works offline with relative paths while `good-vibes pr` omits `Docs:` rather than emitting 404 links.
+- **Renamed-then-deleted files:** `LastCommitWithPath` now uses `--diff-filter=d` instead of `--diff-filter=AM`, which resolves commits for renamed change files before `done` deletes them.
+
+## Follow-ups
+
+- Support GitHub Enterprise hostnames in `GitHubBaseURL` by matching configured enterprise hosts instead of hardcoding `github.com`.
+
+## Docs checked
+
+- docs/concepts/orchestrated-runs.md — still true: close-out, repair, auto-close, and landing behavior described there matches the updated close-out contract and publish link policy without enumerating section names or remote-parsing internals. (agy@gemini-4-neon-medium)
+- docs/guides/agent-access.md — still true: describes `good-vibes guide` and stub installation mechanics without duplicating the contents of `gv-close/SKILL.md`. (agy@gemini-4-neon-medium)

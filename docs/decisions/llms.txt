@@ -71,6 +71,7 @@
 - [Write handoff notes while the task's context is live](phase-notes-from-tasks.md): At the end of every task, the worker writes short task notes in the same turn: deviations from the design, open issues, notes for later tasks, and any correction to the design's approach or risks.
 - [Show phase and task progress in the live run view](phase-progress-view.md): Give the dashboard the design's phase and task plan up front, then keep it current from the run events it already receives.
 - [Set every phase's agents before a run starts](phase-roster.md): Turn the start screen's single lineup into a phase roster.
+- [Make PR bodies visual, concise, and link cleanly on GitHub](pr-body-quality.md): Require a Mermaid overview diagram in close-out (informed by the proposal's diagram when one exists), carry it into the ADR, and feature it first in `## Changes`.
 - [Draft a concise PR body from a change's ADR](pr-body.md): Add a deterministic renderer that reads a change's ADR (or its active proposal and close-out/summary before close) and formats it into the compact `## Intent`, `## Changes`, `## Notes` PR template, exposed through a thin CLI command.
 - [Push finished changes and open pull requests, stacked when dependent](publish-prs.md): Push finished changes and open pull requests, stacked when dependent
 - [Run standard doc checks on README.md](readme-doc-checks.md): Run standard doc checks on README.md
