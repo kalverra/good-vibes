@@ -97,6 +97,91 @@ func TestGitHubBaseURL(t *testing.T) {
 		assert.False(t, ok)
 		assert.Empty(t, got)
 	})
+
+	t.Run("ssh host alias resolution", func(t *testing.T) {
+		t.Parallel()
+
+		aliasTests := []struct {
+			name         string
+			remoteURL    string
+			resolvedHost string
+			resolvedOK   bool
+			wantHostArg  string
+			want         string
+			wantOK       bool
+			wantCalled   bool
+		}{
+			{
+				name:         "scp alias resolving to github.com",
+				remoteURL:    "git@github.com-work:kalverra/good-vibes.git",
+				resolvedHost: "github.com",
+				resolvedOK:   true,
+				wantHostArg:  "github.com-work",
+				want:         "https://github.com/kalverra/good-vibes",
+				wantOK:       true,
+				wantCalled:   true,
+			},
+			{
+				name:         "ssh url alias resolving to GitHub.com",
+				remoteURL:    "ssh://git@gh-personal/kalverra/good-vibes",
+				resolvedHost: "GitHub.com",
+				resolvedOK:   true,
+				wantHostArg:  "gh-personal",
+				want:         "https://github.com/kalverra/good-vibes",
+				wantOK:       true,
+				wantCalled:   true,
+			},
+			{
+				name:         "alias resolving to non-github host",
+				remoteURL:    "git@corp-git:kalverra/good-vibes.git",
+				resolvedHost: "gitlab.corp.internal",
+				resolvedOK:   true,
+				wantHostArg:  "corp-git",
+				wantOK:       false,
+				wantCalled:   true,
+			},
+			{
+				name:        "alias lookup failure",
+				remoteURL:   "git@github.com-work:kalverra/good-vibes.git",
+				resolvedOK:  false,
+				wantHostArg: "github.com-work",
+				wantOK:      false,
+				wantCalled:  true,
+			},
+			{
+				name:       "literal github.com skips ssh lookup",
+				remoteURL:  "git@github.com:kalverra/good-vibes.git",
+				want:       "https://github.com/kalverra/good-vibes",
+				wantOK:     true,
+				wantCalled: false,
+			},
+		}
+
+		for _, tt := range aliasTests {
+			t.Run(tt.name, func(t *testing.T) {
+				t.Parallel()
+				dir := newRepo(t)
+				git(t, dir, "remote", "add", "origin", tt.remoteURL)
+				repo := gitx.New(dir)
+
+				var called bool
+				var gotHost string
+				repo.SetSSHHostResolver(func(host string) (string, bool) {
+					called = true
+					gotHost = host
+					return tt.resolvedHost, tt.resolvedOK
+				})
+
+				got, ok := repo.GitHubBaseURL("origin")
+				assert.Equal(t, tt.wantOK, ok)
+				assert.Equal(t, tt.want, got)
+				assert.Equal(t, tt.wantCalled, called)
+				if tt.wantCalled {
+					assert.Equal(t, tt.wantHostArg, gotHost)
+				}
+			})
+		}
+	})
 }
 
 func TestLastCommitWithPath(t *testing.T) {
@@ -163,4 +248,19 @@ func TestLastCommitWithPath(t *testing.T) {
 	require.NoError(t, err)
 	assert.False(t, ok)
 	assert.Empty(t, sha)
+
+	// Renamed-then-deleted file resolves to the rename commit (requires --diff-filter=d).
+	write(t, filepath.Join(dir, "changes", "feat2", "draft.md"), "# Draft\n")
+	commitAll(t, dir, "2026-01-04T00:00:00Z", "Add draft")
+	git(t, dir, "mv", "changes/feat2/draft.md", "changes/feat2/proposal.md")
+	commitAll(t, dir, "2026-01-05T00:00:00Z", "Rename draft to proposal")
+	renameCommit, err := repo.Head()
+	require.NoError(t, err)
+	git(t, dir, "rm", "-rf", "changes/feat2")
+	commitAll(t, dir, "2026-01-06T00:00:00Z", "Delete feat2")
+
+	sha, ok, err = repo.LastCommitWithPath("HEAD", "changes/feat2/proposal.md")
+	require.NoError(t, err)
+	assert.True(t, ok)
+	assert.Equal(t, renameCommit, sha)
 }

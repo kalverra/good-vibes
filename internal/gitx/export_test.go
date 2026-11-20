@@ -15,3 +15,8 @@ func (r *Repo) ResetGitCalls() {
 func (w *Worktree) StageRepo() *Repo {
 	return w.localRepo()
 }
+
+// SetSSHHostResolver overrides `ssh -G` host resolution for tests.
+func (r *Repo) SetSSHHostResolver(fn func(host string) (string, bool)) {
+	r.resolveSSHHost = fn
+}
