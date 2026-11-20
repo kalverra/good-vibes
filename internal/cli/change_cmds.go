@@ -496,12 +496,14 @@ func (c *command) printStatusTable(cfg config.Config, dir string, changes []*cha
 }
 
 // currentRun returns the run a change should show. A done run whose worktree
-// no longer holds more ticks has been landed, so the change reads as closed.
+// no longer holds more ticks has been landed, so the change reads as closed,
+// unless it auto-closed into an ADR (which deletes changes/<slug>/ from the
+// worktree before landing).
 func currentRun(view *runview.View) *orchestrate.Run {
 	if view.Run == nil {
 		return nil
 	}
-	if view.Run.Status == orchestrate.Done && !view.InRun {
+	if view.Run.Status == orchestrate.Done && !view.InRun && !isAutoClosed(view.Run) {
 		return nil
 	}
 	return view.Run
@@ -585,6 +587,9 @@ func (c *command) printStatus(cfg config.Config, ch *change.Change, dir string) 
 		}
 		if line := orchestrate.CloseoutLine(run); line != "" {
 			writef(out, "close-out: %s\n", line)
+		}
+		if line := orchestrate.CloseLine(run); line != "" {
+			writef(out, "close: %s\n", line)
 		}
 		summaryPath, ok := runSummaryPath(dir, run, display)
 		if !ok && run.Gate != nil {

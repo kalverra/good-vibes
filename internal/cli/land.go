@@ -30,7 +30,7 @@ const (
 // A person's edits block the landing with an error naming them, so a
 // non-interactive caller never moves or stashes work it cannot ask about. The
 // screen owns the recovery choices in landSession.
-func (c *command) land(dir string, run *orchestrate.Run, mode string) error {
+func (c *command) land(dir, branchPrefix string, run *orchestrate.Run, mode string) error {
 	if run == nil {
 		return errors.New("land: no run")
 	}
@@ -50,7 +50,11 @@ func (c *command) land(dir string, run *orchestrate.Run, mode string) error {
 	if err := c.backupMainTreeCopy(dir, repo, run, false, gitx.LandMode(mode)); err != nil {
 		return err
 	}
-	return c.applyLandMode(repo, run, mode)
+	if err := c.applyLandMode(repo, run, mode); err != nil {
+		return err
+	}
+	c.finishAutoClosedLanding(dir, branchPrefix, run)
+	return nil
 }
 
 // popLandingStash restores stashed local edits after a landing attempt. A
@@ -163,7 +167,13 @@ func (c *command) backupMainTreeCopy(
 	overwriteStale bool,
 	mode gitx.LandMode,
 ) error {
-	preflight, err := repo.InspectLanding(run.Branch, changePrefix(run.Slug), run.ChangeCopy, mode)
+	preflight, err := repo.InspectLanding(
+		run.Branch,
+		changePrefix(run.Slug),
+		run.ChangeCopy,
+		mode,
+		isAutoClosed(run),
+	)
 	if err != nil {
 		return err
 	}
@@ -178,7 +188,15 @@ func (c *command) backupMainTreeCopy(
 	if overwriteStale {
 		moved = append(moved, preflight.StaleChange...)
 	}
-	return c.backupBlockers(dir, repo, run, moved)
+	if err := c.backupBlockers(dir, repo, run, moved); err != nil {
+		return err
+	}
+	if isAutoClosed(run) {
+		if root, err := repo.Root(); err == nil {
+			pruneEmptyDirs(filepath.Join(root, filepath.FromSlash(changePrefix(run.Slug))))
+		}
+	}
+	return nil
 }
 
 // backupBlockers moves the given main-tree files into main-backup. Tracked
@@ -264,7 +282,7 @@ func (c *command) applyLand(dir string, cfg config.Config, run *orchestrate.Run,
 		if c.canLandScreen(interactive) {
 			return c.applyLandInteractive(dir, cfg, run, mode, cfg.Implement.Commit == config.CommitSign)
 		}
-		return c.land(dir, run, mode)
+		return c.land(dir, cfg.Change.BranchPrefix, run, mode)
 	case config.LandAsk:
 		if c.canLandScreen(interactive) {
 			return c.applyLandInteractive(dir, cfg, run, "", cfg.Implement.Commit == config.CommitSign)
@@ -279,9 +297,9 @@ func (c *command) applyLand(dir string, cfg config.Config, run *orchestrate.Run,
 		}
 		switch choice {
 		case "m":
-			return c.land(dir, run, landMerge)
+			return c.land(dir, cfg.Change.BranchPrefix, run, landMerge)
 		case "c":
-			return c.land(dir, run, landCheckout)
+			return c.land(dir, cfg.Change.BranchPrefix, run, landCheckout)
 		default:
 			c.printLandCommand(run.Slug)
 			return nil
@@ -569,6 +587,7 @@ func (s *landSession) preflightFor(mode gitx.LandMode) (gitx.LandPreflight, erro
 		changePrefix(s.run.Slug),
 		s.run.ChangeCopy,
 		mode,
+		isAutoClosed(s.run),
 	)
 }
 
@@ -719,7 +738,47 @@ func (s *landSession) printDone() {
 	if !s.landed {
 		return
 	}
+	if isAutoClosed(s.run) {
+		s.c.finishAutoClosedLanding(s.dir, s.cfg.Change.BranchPrefix, s.run)
+		return
+	}
 	writef(s.c.app.Stdout, "%s\n", closeHint(s.dir, s.run.Slug))
+}
+
+// isAutoClosed reports whether run completed automatic close into an ADR.
+func isAutoClosed(run *orchestrate.Run) bool {
+	return run != nil && run.Close != nil && run.Close.Status == orchestrate.CloseDone
+}
+
+// finishAutoClosedLanding cleans up run refs and branches after an auto-closed
+// run lands and prints the resulting ADR path.
+func (c *command) finishAutoClosedLanding(dir, branchPrefix string, run *orchestrate.Run) {
+	if !isAutoClosed(run) {
+		return
+	}
+	if err := c.cleanupRun(dir, branchPrefix, run.Slug); err != nil {
+		writef(c.app.Stderr, "warning: clean up %s: %v\n", run.Slug, err)
+	}
+	if adrPath := strings.TrimSpace(run.Close.ADRPath); adrPath != "" {
+		writef(c.app.Stdout, "closed: %s\n", adrPath)
+		return
+	}
+	writef(c.app.Stdout, "closed\n")
+}
+
+// pruneEmptyDirs removes empty directories inside dir bottom-up, including dir
+// itself when empty.
+func pruneEmptyDirs(dir string) {
+	entries, err := os.ReadDir(dir)
+	if err != nil {
+		return
+	}
+	for _, entry := range entries {
+		if entry.IsDir() {
+			pruneEmptyDirs(filepath.Join(dir, entry.Name()))
+		}
+	}
+	_ = os.Remove(dir)
 }
 
 // closeHint names the next step after a landing from the close-out that landed

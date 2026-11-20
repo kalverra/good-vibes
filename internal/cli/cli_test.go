@@ -865,6 +865,54 @@ func TestStatusShowsTheCloseoutState(t *testing.T) {
 	assert.Contains(t, out, "close-out: not written (the close-out turn timed out)")
 }
 
+func TestStatusShowsCloseState(t *testing.T) {
+	t.Parallel()
+	tests := []struct {
+		name   string
+		status orchestrate.Status
+		close  *orchestrate.CloseState
+		want   string
+	}{
+		{
+			name:   "closed",
+			status: orchestrate.Done,
+			close:  &orchestrate.CloseState{Status: orchestrate.CloseDone, ADRPath: "docs/decisions/rate-limit-api.md"},
+			want:   "close: closed (docs/decisions/rate-limit-api.md)",
+		},
+		{
+			name:   "skipped",
+			status: orchestrate.Running,
+			close:  &orchestrate.CloseState{Status: orchestrate.CloseSkipped, Reason: "close-out not written"},
+			want:   "close: skipped (close-out not written)",
+		},
+		{
+			name:   "failed",
+			status: orchestrate.Running,
+			close:  &orchestrate.CloseState{Status: orchestrate.CloseFailed, Reason: "adr exists"},
+			want:   "close: failed (adr exists)",
+		},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+			h := newHarness(t)
+			h.mustRun("init")
+			h.designedChange()
+
+			store := orchestrate.NewStore(h.dir)
+			store.Now = func() time.Time { return fixedNow }
+			run, err := store.New("rate-limit-api", "careful", fixedNow)
+			require.NoError(t, err)
+			run.Status = tt.status
+			run.Close = tt.close
+			require.NoError(t, store.Save(run))
+
+			out := h.mustRun("status", "rate-limit-api")
+			assert.Contains(t, out, tt.want)
+		})
+	}
+}
+
 func TestStatusShowsLanePositionsAndTicks(t *testing.T) {
 	t.Parallel()
 	h := newHarness(t)

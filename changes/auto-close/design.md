@@ -295,7 +295,7 @@ Complexity: medium (post-gate auto-close lifecycle, rollback on error, and `Chec
 Complexity: medium (landing preflight backup/cleanup, status rendering, and living docs) Risk: medium (preserves
 `StaleChange` recovery while cleaning up auto-closed runs)
 
-- [ ] Extend `gitx.Repo.InspectLanding` (`internal/gitx/land.go`) and `internal/cli/land.go` for auto-closed runs:
+- [x] Extend `gitx.Repo.InspectLanding` (`internal/gitx/land.go`) and `internal/cli/land.go` for auto-closed runs:
       classify untracked/dirty main-tree files under `changes/<slug>/` against `run.ChangeCopy` (moving safe copies to
       `main-backup/` and pruning empty folders while preserving `StaleChange` recovery), print `closed: <ADRPath>`
       instead of `next: good-vibes done <slug>`, run `cleanupRun` after merge/checkout, and render `CloseLine` in

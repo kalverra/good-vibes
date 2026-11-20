@@ -72,12 +72,16 @@ type LandPreflight struct {
 // InspectLanding reports how branch would land with mode without touching the
 // working tree. Files the landing touches are classified by whether moving them
 // aside is safe, whether they are a person's edit in the change folder, or
-// whether they are a conflicting edit to code. Dirty files the landing does not
-// touch are counted but never moved, because git leaves them alone.
+// whether they are a conflicting edit to code. When cleanChange is true, dirty
+// or untracked files under changePrefix are also classified even when neither
+// HEAD nor branch contains them, so auto-closed runs can clean up main-tree
+// copies. Dirty files the landing does not touch are counted but never moved,
+// because git leaves them alone.
 func (r *Repo) InspectLanding(
 	branch, changePrefix string,
 	startCopy map[string]string,
 	mode LandMode,
+	cleanChange bool,
 ) (LandPreflight, error) {
 	if strings.TrimSpace(branch) == "" {
 		return LandPreflight{}, errors.New("inspect landing needs a branch")
@@ -108,6 +112,32 @@ func (r *Repo) InspectLanding(
 	changedSet := make(map[string]bool, len(changed))
 	for _, path := range changed {
 		changedSet[path] = true
+	}
+	if cleanChange {
+		root, err := r.Root()
+		if err != nil {
+			return LandPreflight{}, err
+		}
+		added := false
+		for path, untracked := range dirty {
+			if changedSet[path] || !underPrefix(path, changePrefix) {
+				continue
+			}
+			blocker, ok, err := r.blockerForPath(root, path, untracked)
+			if err != nil {
+				return LandPreflight{}, err
+			}
+			changedSet[path] = true
+			if ok {
+				blockers = append(blockers, blocker)
+				added = true
+			}
+		}
+		if added {
+			slices.SortFunc(blockers, func(a, b LandBlocker) int {
+				return strings.Compare(a.Path, b.Path)
+			})
+		}
 	}
 
 	preflight := LandPreflight{
@@ -220,27 +250,39 @@ func (r *Repo) LandBlockers(branch string, mode LandMode) ([]LandBlocker, error)
 		if !ok {
 			continue
 		}
-		abs := filepath.Join(root, filepath.FromSlash(path))
-		info, err := os.Stat(abs)
+		blocker, ok, err := r.blockerForPath(root, path, untracked)
 		if err != nil {
-			if errors.Is(err, os.ErrNotExist) {
-				continue
-			}
-			return nil, fmt.Errorf("check main-tree file %s: %w", path, err)
+			return nil, err
 		}
-		if info.IsDir() {
-			continue
+		if ok {
+			blockers = append(blockers, blocker)
 		}
-		hash, err := r.HashObject(abs)
-		if err != nil {
-			return nil, fmt.Errorf("hash main-tree file %s: %w", path, err)
-		}
-		blockers = append(blockers, LandBlocker{Path: path, Hash: hash, Untracked: untracked})
 	}
 	slices.SortFunc(blockers, func(a, b LandBlocker) int {
 		return strings.Compare(a.Path, b.Path)
 	})
 	return blockers, nil
+}
+
+// blockerForPath stats and hashes one dirty main-tree file. Missing files and
+// directories are skipped.
+func (r *Repo) blockerForPath(root, path string, untracked bool) (LandBlocker, bool, error) {
+	abs := filepath.Join(root, filepath.FromSlash(path))
+	info, err := os.Stat(abs)
+	if err != nil {
+		if errors.Is(err, os.ErrNotExist) {
+			return LandBlocker{}, false, nil
+		}
+		return LandBlocker{}, false, fmt.Errorf("check main-tree file %s: %w", path, err)
+	}
+	if info.IsDir() {
+		return LandBlocker{}, false, nil
+	}
+	hash, err := r.HashObject(abs)
+	if err != nil {
+		return LandBlocker{}, false, fmt.Errorf("hash main-tree file %s: %w", path, err)
+	}
+	return LandBlocker{Path: path, Hash: hash, Untracked: untracked}, true, nil
 }
 
 // HashObject returns the blob hash git would store for the file at path.

@@ -140,7 +140,7 @@ func TestInspectLandingClassifiesDirtyFiles(t *testing.T) {
 	startCopy := map[string]string{
 		"changes/x/proposal.md": gitOutput(t, root, "hash-object", "changes/x/proposal.md"),
 	}
-	pre, err := repo.InspectLanding("feature", "changes/x", startCopy, gitx.LandMerge)
+	pre, err := repo.InspectLanding("feature", "changes/x", startCopy, gitx.LandMerge, false)
 	require.NoError(t, err)
 
 	current, err := repo.CurrentBranch()
@@ -156,7 +156,7 @@ func TestInspectLandingClassifiesDirtyFiles(t *testing.T) {
 	assert.Equal(t, gitx.BlockerStaleChange, pre.StaleChange[0].Kind)
 	assert.Equal(t, gitx.BlockerDirtyFile, pre.DirtyConflicts[0].Kind)
 
-	_, err = repo.InspectLanding("", "changes/x", nil, gitx.LandMerge)
+	_, err = repo.InspectLanding("", "changes/x", nil, gitx.LandMerge, false)
 	require.Error(t, err)
 }
 
@@ -178,15 +178,60 @@ func TestInspectLandingCheckoutCountsFilesMainChangedAfterBranchPoint(t *testing
 	git(t, root, "commit", "-q", "-m", "main")
 	write(t, filepath.Join(root, "base.txt"), "local\n")
 
-	merge, err := repo.InspectLanding("feature", "changes/x", nil, gitx.LandMerge)
+	merge, err := repo.InspectLanding("feature", "changes/x", nil, gitx.LandMerge, false)
 	require.NoError(t, err)
 	assert.Empty(t, merge.DirtyConflicts, "a merge does not touch a file only main changed")
 	assert.Equal(t, 1, merge.UnrelatedDirty)
 
-	checkout, err := repo.InspectLanding("feature", "changes/x", nil, gitx.LandCheckout)
+	checkout, err := repo.InspectLanding("feature", "changes/x", nil, gitx.LandCheckout, false)
 	require.NoError(t, err)
 	assert.Equal(t, []string{"base.txt"}, blockerPaths(checkout.DirtyConflicts))
 	assert.Zero(t, checkout.UnrelatedDirty)
+}
+
+func TestInspectLandingCleanChangeClassifiesUntrackedChangeFiles(t *testing.T) {
+	t.Parallel()
+	root, dir := newWorktreeRepo(t)
+	repo := gitx.New(root)
+	_, err := repo.EnsureWorktree(dir, "feature", "")
+	require.NoError(t, err)
+
+	// The branch wrote the ADR and removed changes/x/, so neither HEAD nor the
+	// branch contains changes/x/.
+	write(t, filepath.Join(dir, "docs", "decisions", "x.md"), "adr\n")
+	git(t, dir, "add", "-A")
+	git(t, dir, "commit", "-q", "-m", "close x")
+	require.NoError(t, repo.RemoveWorktree(dir))
+
+	// The main tree still holds untracked files under changes/x/: proposal.md
+	// matches startCopy, design.md was edited, extra.md is new, plus an
+	// unrelated dirty file outside changes/x/.
+	write(t, filepath.Join(root, "changes", "x", "proposal.md"), "proposal\n")
+	write(t, filepath.Join(root, "changes", "x", "design.md"), "edited\n")
+	write(t, filepath.Join(root, "changes", "x", "extra.md"), "extra\n")
+	write(t, filepath.Join(root, "unrelated.txt"), "local\n")
+
+	startCopy := map[string]string{
+		"changes/x/proposal.md": gitOutput(t, root, "hash-object", "changes/x/proposal.md"),
+	}
+
+	withoutClean, err := repo.InspectLanding("feature", "changes/x", startCopy, gitx.LandMerge, false)
+	require.NoError(t, err)
+	assert.Empty(t, withoutClean.SafeBackups)
+	assert.Empty(t, withoutClean.StaleChange)
+	assert.Equal(t, 4, withoutClean.UnrelatedDirty)
+
+	for _, mode := range []gitx.LandMode{gitx.LandMerge, gitx.LandCheckout} {
+		pre, err := repo.InspectLanding("feature", "changes/x", startCopy, mode, true)
+		require.NoError(t, err)
+		assert.Equal(t, []string{"changes/x/proposal.md"}, blockerPaths(pre.SafeBackups))
+		assert.Equal(t, []string{"changes/x/design.md", "changes/x/extra.md"}, blockerPaths(pre.StaleChange))
+		assert.Empty(t, pre.DirtyConflicts)
+		assert.Equal(t, 1, pre.UnrelatedDirty)
+		assert.Equal(t, gitx.BlockerSafe, pre.SafeBackups[0].Kind)
+		assert.Equal(t, gitx.BlockerStaleChange, pre.StaleChange[0].Kind)
+		assert.Equal(t, gitx.BlockerStaleChange, pre.StaleChange[1].Kind)
+	}
 }
 
 func TestStashPathsAndPop(t *testing.T) {

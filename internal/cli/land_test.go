@@ -900,3 +900,145 @@ func TestCloseHintNamesThingsThatExist(t *testing.T) {
 	assert.Equal(t, "done", cmd.Name())
 	assert.Contains(t, templates.SkillNames(), "close")
 }
+
+// autoClosedRun extends untrackedChangeRun with a close checkpoint that writes
+// docs/decisions/rate-limit-api.md and removes changes/rate-limit-api/.
+func autoClosedRun(t *testing.T, h *harness) *orchestrate.Run {
+	t.Helper()
+	run := untrackedChangeRun(t, h)
+	worktree := &gitx.Worktree{Dir: run.Worktree}
+	require.NoError(t, fsx.WriteFile(
+		filepath.Join(run.Worktree, "docs", "decisions", "rate-limit-api.md"),
+		[]byte("---\nid: adr-rate-limit-api\n---\n# Rate limit API\n"),
+	))
+	require.NoError(t, os.RemoveAll(filepath.Join(run.Worktree, "changes", "rate-limit-api")))
+	snapshot, err := worktree.Snapshot("refs/good-vibes/rate-limit-api/close", "Close rate-limit-api into ADR")
+	require.NoError(t, err)
+	run.Checkpoints = append(run.Checkpoints, orchestrate.Checkpoint{
+		Name:          "close",
+		Ref:           snapshot.Ref,
+		Commit:        snapshot.Commit,
+		Tree:          snapshot.Tree,
+		Phase:         1,
+		PhaseName:     "Storage",
+		Close:         true,
+		Message:       "Close rate-limit-api into ADR",
+		CommitSubject: "Close rate-limit-api into ADR",
+		CommitBody:    "Write docs/decisions/rate-limit-api.md and remove changes/rate-limit-api/.",
+		At:            fixedNow.Format(time.RFC3339),
+	})
+	run.Close = &orchestrate.CloseState{
+		Status:  orchestrate.CloseDone,
+		ADRPath: "docs/decisions/rate-limit-api.md",
+	}
+	require.NoError(t, orchestrate.NewStore(h.dir).Save(run))
+	return run
+}
+
+func TestApplyLandAutoClosedMergesAndCleansUp(t *testing.T) {
+	t.Parallel()
+	h := newHarness(t)
+	run := autoClosedRun(t, h)
+	var out bytes.Buffer
+
+	err := cli.LandForTest(
+		h.dir, landTestConfig(config.LandMerge), run, false, strings.NewReader(""), &out, &out,
+	)
+	require.NoError(t, err)
+
+	assert.Contains(t, out.String(), "merged rate-limit-api into")
+	assert.Contains(t, out.String(), "closed: docs/decisions/rate-limit-api.md")
+	assert.NotContains(t, out.String(), "next: good-vibes done")
+	assert.FileExists(t, h.path("docs", "decisions", "rate-limit-api.md"))
+	assert.NoDirExists(t, h.path("changes", "rate-limit-api"), "empty change folder is pruned")
+	backup := filepath.Join(h.dir, ".good-vibes", "runs", run.ID, "main-backup", "changes", "rate-limit-api")
+	assert.FileExists(t, filepath.Join(backup, "proposal.md"))
+	assert.FileExists(t, filepath.Join(backup, "design.md"))
+	assert.Empty(t, gitIn(t, h.dir, "for-each-ref", "refs/good-vibes/rate-limit-api/"))
+	assert.Empty(t, gitIn(t, h.dir, "for-each-ref", "refs/heads/rate-limit-api"))
+}
+
+func TestApplyLandAutoClosedCheckoutCleansUpRefs(t *testing.T) {
+	t.Parallel()
+	h := newHarness(t)
+	run := autoClosedRun(t, h)
+	var out bytes.Buffer
+
+	err := cli.LandForTest(
+		h.dir, landTestConfig(config.LandCheckout), run, false, strings.NewReader(""), &out, &out,
+	)
+	require.NoError(t, err)
+
+	assert.Contains(t, out.String(), "checked out rate-limit-api")
+	assert.Contains(t, out.String(), "closed: docs/decisions/rate-limit-api.md")
+	assert.NotContains(t, out.String(), "next: good-vibes done")
+	assert.Equal(t, run.Branch, gitIn(t, h.dir, "rev-parse", "--abbrev-ref", "HEAD"))
+	assert.NoDirExists(t, h.path("changes", "rate-limit-api"))
+	assert.Empty(t, gitIn(t, h.dir, "for-each-ref", "refs/good-vibes/rate-limit-api/"))
+}
+
+func TestApplyLandScreenAutoClosedStaleChangeAndKeep(t *testing.T) {
+	t.Parallel()
+	h := newHarness(t)
+	run := autoClosedRun(t, h)
+	edited := landingProposal + "\nHand-edited on main.\n"
+	require.NoError(t, fsx.WriteFile(
+		h.path("changes", "rate-limit-api", "proposal.md"),
+		[]byte(edited),
+	))
+
+	// Choosing keep leaves the hand-edited file and checkpoint refs intact.
+	var keepOut bytes.Buffer
+	err := cli.LandScreenForTest(
+		h.dir,
+		landTestConfig(config.LandAsk),
+		run,
+		false,
+		strings.NewReader(""),
+		&keepOut,
+		&keepOut,
+		func(_ context.Context, opts tui.LandOptions) (*tui.LandResult, error) {
+			assert.Equal(t, []string{"changes/rate-limit-api/design.md"}, opts.Preflight.SafeBackups)
+			assert.Equal(t, []string{"changes/rate-limit-api/proposal.md"}, opts.Preflight.StaleChange)
+			return &tui.LandResult{Action: tui.LandKeep}, nil
+		},
+	)
+	require.NoError(t, err)
+	assert.Contains(t, keepOut.String(), "land: good-vibes commit rate-limit-api --merge")
+	assert.Equal(t, edited, readTestFile(t, h.path("changes", "rate-limit-api", "proposal.md")))
+	assert.NotEmpty(t, gitIn(t, h.dir, "for-each-ref", "refs/good-vibes/rate-limit-api/"))
+
+	// Landing with overwrite backs up the edited file, prunes changes/<slug>/,
+	// prints closed: <ADRPath>, and cleans up checkpoint refs.
+	var landOut bytes.Buffer
+	err = cli.LandScreenForTest(
+		h.dir,
+		landTestConfig(config.LandAsk),
+		run,
+		false,
+		strings.NewReader(""),
+		&landOut,
+		&landOut,
+		func(_ context.Context, opts tui.LandOptions) (*tui.LandResult, error) {
+			problem, applyErr := opts.Apply(tui.LandMerge)
+			require.NoError(t, applyErr)
+			require.NotNil(t, problem)
+			assert.True(t, problem.CanOverwrite)
+			require.Len(t, problem.Files, 1)
+			assert.Equal(t, "changes/rate-limit-api/proposal.md", problem.Files[0].Path)
+
+			problem, applyErr = opts.Apply(tui.LandOverwrite)
+			require.NoError(t, applyErr)
+			assert.Nil(t, problem)
+			return &tui.LandResult{Action: tui.LandOverwrite}, nil
+		},
+	)
+	require.NoError(t, err)
+	assert.Contains(t, landOut.String(), "merged rate-limit-api into")
+	assert.Contains(t, landOut.String(), "closed: docs/decisions/rate-limit-api.md")
+	assert.NotContains(t, landOut.String(), "next: good-vibes done")
+	assert.NoDirExists(t, h.path("changes", "rate-limit-api"))
+	backup := filepath.Join(h.dir, ".good-vibes", "runs", run.ID, "main-backup", "changes", "rate-limit-api")
+	assert.Equal(t, edited, readTestFile(t, filepath.Join(backup, "proposal.md")))
+	assert.Empty(t, gitIn(t, h.dir, "for-each-ref", "refs/good-vibes/rate-limit-api/"))
+}
