@@ -64,7 +64,16 @@ type prBodyLinkPaths struct {
 }
 
 func loadPRBodySource(cfg config.Config, dir, slug string) (change.PRBodyInput, prBodyLinkPaths, error) {
+	return loadPRBodySourceAt(cfg, dir, "", slug)
+}
+
+func loadPRBodySourceAt(cfg config.Config, dir, rev, slug string) (change.PRBodyInput, prBodyLinkPaths, error) {
 	in := change.PRBodyInput{Slug: slug}
+
+	var repo *gitx.Repo
+	if rev != "" {
+		repo = gitx.New(dir)
+	}
 
 	changesRel := filepath.ToSlash(relative(dir, cfg.ChangesDir(dir)))
 	links := prBodyLinkPaths{
@@ -77,7 +86,7 @@ func loadPRBodySource(cfg config.Config, dir, slug string) (change.PRBodyInput, 
 		links.adr = path.Join(decisionsRel, slug+".md")
 
 		adrPath := filepath.Join(decisionsDir, slug+".md")
-		content, ok, err := readPRFile(adrPath)
+		content, ok, err := readPRFileAt(repo, rev, adrPath, links.adr)
 		if err != nil {
 			return change.PRBodyInput{}, prBodyLinkPaths{}, fmt.Errorf("read ADR %s: %w", adrPath, err)
 		}
@@ -89,7 +98,7 @@ func loadPRBodySource(cfg config.Config, dir, slug string) (change.PRBodyInput, 
 	if in.ADRBody == "" {
 		changeDir := filepath.Join(cfg.ChangesDir(dir), slug)
 		proposalPath := filepath.Join(changeDir, "proposal.md")
-		content, ok, err := readPRFile(proposalPath)
+		content, ok, err := readPRFileAt(repo, rev, proposalPath, links.proposal)
 		if err != nil {
 			return change.PRBodyInput{}, prBodyLinkPaths{}, fmt.Errorf("read proposal %s: %w", proposalPath, err)
 		}
@@ -98,17 +107,41 @@ func loadPRBodySource(cfg config.Config, dir, slug string) (change.PRBodyInput, 
 		}
 		in.Proposal = content
 
-		in.Closeout, _, err = readPRFile(filepath.Join(changeDir, "closeout.md"))
+		in.Closeout, _, err = readPRFileAt(
+			repo,
+			rev,
+			filepath.Join(changeDir, "closeout.md"),
+			path.Join(changesRel, slug, "closeout.md"),
+		)
 		if err != nil {
 			return change.PRBodyInput{}, prBodyLinkPaths{}, err
 		}
-		in.Summary, _, err = readPRFile(filepath.Join(changeDir, "summary.md"))
+		in.Summary, _, err = readPRFileAt(
+			repo,
+			rev,
+			filepath.Join(changeDir, "summary.md"),
+			path.Join(changesRel, slug, "summary.md"),
+		)
 		if err != nil {
 			return change.PRBodyInput{}, prBodyLinkPaths{}, err
 		}
 	}
 
 	return in, links, nil
+}
+
+func readPRFileAt(repo *gitx.Repo, rev, diskPath, relPath string) (string, bool, error) {
+	if rev == "" {
+		return readPRFile(diskPath)
+	}
+	data, err := repo.ShowAt(rev, relPath)
+	if err != nil {
+		return "", false, err
+	}
+	if data == nil {
+		return "", false, nil
+	}
+	return string(data), true, nil
 }
 
 func readPRFile(p string) (string, bool, error) {
@@ -124,17 +157,32 @@ func readPRFile(p string) (string, bool, error) {
 }
 
 func resolvePRBodyLinks(dir, remote string, paths prBodyLinkPaths) change.PRBodyLinks {
+	return resolvePRBodyLinksAt(dir, remote, "", paths)
+}
+
+func resolvePRBodyLinksAt(dir, remote, rev string, paths prBodyLinkPaths) change.PRBodyLinks {
 	repo := gitx.New(dir)
 	baseURL, hasGitHub := repo.GitHubBaseURL(remote)
+	linkRev := rev
+	if linkRev == "" {
+		linkRev = "HEAD"
+	}
 
 	resolve := func(relPath string) string {
 		if relPath == "" {
 			return ""
 		}
 		if hasGitHub {
-			sha, ok, err := repo.LastCommitWithPath("HEAD", relPath)
+			sha, ok, err := repo.LastCommitWithPath(linkRev, relPath)
 			if err == nil && ok {
 				return fmt.Sprintf("%s/blob/%s/%s", baseURL, sha, relPath)
+			}
+			return ""
+		}
+		if rev != "" {
+			data, err := repo.ShowAt(rev, relPath)
+			if err == nil && data != nil {
+				return relPath
 			}
 			return ""
 		}

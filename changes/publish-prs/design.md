@@ -335,7 +335,7 @@ outward git push safety with lease checks and external CLI integration)
 Complexity: medium (revision-aware PR body rendering, checkpoint replay, and CLI command) Risk: medium (reads git
 revisions across branches and cleans up checkpoint refs)
 
-- [ ] Make `loadPRBodySource` and `resolvePRBodyLinks` (`internal/cli/prbody.go`) revision-aware (reading from
+- [x] Make `loadPRBodySource` and `resolvePRBodyLinks` (`internal/cli/prbody.go`) revision-aware (reading from
       `repo.ShowAt(rev, ...)` and `LastCommitWithPath(rev, ...)` when publishing a branch while keeping `pr-body`
       unchanged for `HEAD`), add `App.PublishProvider`, and implement `good-vibes pr [slug...]` (`--all`, `--draft`,
       `--ready`, `--base`, `--remote`, `--dry-run`) in `internal/cli/publish.go` with checkpoint replay, checkpoint ref

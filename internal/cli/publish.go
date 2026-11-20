@@ -1,0 +1,369 @@
+package cli
+
+import (
+	"context"
+	"errors"
+	"fmt"
+	"strings"
+
+	"github.com/spf13/cobra"
+
+	"github.com/kalverra/good-vibes/internal/change"
+	"github.com/kalverra/good-vibes/internal/config"
+	"github.com/kalverra/good-vibes/internal/gitx"
+	"github.com/kalverra/good-vibes/internal/orchestrate"
+	"github.com/kalverra/good-vibes/internal/publish"
+)
+
+type prFlags struct {
+	all    bool
+	draft  bool
+	ready  bool
+	base   string
+	remote string
+	dryRun bool
+}
+
+func (c *command) prCmd() *cobra.Command {
+	var flags prFlags
+
+	cmd := &cobra.Command{
+		Use:   "pr [slug...]",
+		Short: "Push finished change branches and open or update pull requests",
+		Long: "Pushes one or more finished run branches safely and opens or updates pull\n" +
+			"requests with a rendered PR body. When changes depend on each other, publishes\n" +
+			"them bottom-to-top and links the stack.",
+		Example: `good-vibes pr rate-limit-api
+good-vibes pr rate-limit-api --ready
+good-vibes pr auth-core api-gateway --dry-run
+good-vibes pr --all`,
+		Args: cobra.ArbitraryArgs,
+		RunE: func(cmd *cobra.Command, args []string) error {
+			return c.runPR(cmd.Context(), args, flags)
+		},
+	}
+
+	cmd.Flags().BoolVar(&flags.all, "all", false, "publish all finished runs with unmerged branches")
+	cmd.Flags().BoolVar(&flags.draft, "draft", false, "open new pull requests as drafts")
+	cmd.Flags().BoolVar(&flags.ready, "ready", false, "open new pull requests as ready for review")
+	cmd.Flags().StringVar(&flags.base, "base", "", "base branch for the pull request (single change only)")
+	cmd.Flags().StringVar(&flags.remote, "remote", "", "git remote to push branches to (default from config)")
+	cmd.Flags().BoolVar(&flags.dryRun, "dry-run", false, "show what would be pushed and opened without mutating")
+	cmd.MarkFlagsMutuallyExclusive("draft", "ready")
+	cmd.MarkFlagsMutuallyExclusive("all", "base")
+	return cmd
+}
+
+func (c *command) runPR(ctx context.Context, args []string, flags prFlags) error {
+	if flags.all && len(args) > 0 {
+		return errors.New("cannot specify change slugs with --all")
+	}
+	if !flags.all && len(args) == 0 {
+		return errors.New("pass one or more change slugs, or use --all")
+	}
+
+	loaded, dir, err := c.load()
+	if err != nil {
+		return err
+	}
+
+	repo := gitx.New(dir)
+	if !repo.IsRepo() {
+		return fmt.Errorf("not a git repository: %s", dir)
+	}
+
+	remote := strings.TrimSpace(flags.remote)
+	if remote == "" {
+		remote = loaded.Config.Publish.Remote
+	}
+	if remote == "" {
+		remote = "origin"
+	}
+
+	runs, err := c.selectRunsForPR(dir, loaded.Config, repo, remote, args, flags.all)
+	if err != nil {
+		return err
+	}
+	if len(runs) == 0 {
+		writef(c.app.Stdout, "nothing to publish\n")
+		return nil
+	}
+
+	if !flags.dryRun {
+		for _, run := range runs {
+			if len(run.Checkpoints) > 0 {
+				if err := c.replayForLanding(dir, loaded.Config, run); err != nil {
+					return err
+				}
+			}
+		}
+	}
+
+	draft := loaded.Config.Publish.Draft
+	if flags.draft {
+		draft = true
+	} else if flags.ready {
+		draft = false
+	}
+
+	prov, err := c.resolvePublishProvider(loaded.Config.Publish, flags.dryRun)
+	if err != nil {
+		return err
+	}
+
+	candidates, runBySlug := buildPublishCandidates(c.store(loaded, dir), runs)
+	runStore := orchestrate.NewStore(dir)
+
+	res, err := publish.Publish(ctx, repo, prov, candidates, publish.Options{
+		ExplicitBase: flags.base,
+		ConfigBase:   loaded.Config.Publish.Base,
+		Remote:       remote,
+		BranchForSlug: func(slug string) (string, bool) {
+			r, err := runStore.Latest(slug)
+			if err != nil || r.Branch == "" {
+				return "", false
+			}
+			return r.Branch, true
+		},
+		Dir:    dir,
+		Draft:  draft,
+		DryRun: flags.dryRun,
+		RenderPR: func(_ context.Context, item publish.PlannedItem) (string, string, error) {
+			return renderPRForRevision(loaded.Config, dir, item.Branch, remote, item.Slug, runBySlug[item.Slug])
+		},
+		OnPublished: func(_ context.Context, item publish.PlannedItem, headSHA string, pr *publish.PR) error {
+			run := runBySlug[item.Slug]
+			if run != nil {
+				run.PublishedHead = headSHA
+				if pr != nil {
+					run.PR = &orchestrate.PRState{
+						Number: pr.Number,
+						URL:    pr.URL,
+						Base:   pr.Base,
+						Draft:  pr.Draft,
+					}
+				}
+				if err := runStore.Save(run); err != nil {
+					return err
+				}
+			}
+			if _, err := repo.DeleteRefsWithPrefix("refs/good-vibes/" + item.Slug + "/"); err != nil {
+				return fmt.Errorf("delete checkpoint refs for %q: %w", item.Slug, err)
+			}
+			return nil
+		},
+	})
+	if err != nil {
+		return err
+	}
+
+	c.printPublishResult(res, flags.dryRun, draft)
+	return nil
+}
+
+func (c *command) selectRunsForPR(
+	dir string,
+	cfg config.Config,
+	repo *gitx.Repo,
+	remote string,
+	slugs []string,
+	all bool,
+) ([]*orchestrate.Run, error) {
+	runStore := orchestrate.NewStore(dir)
+	if !all {
+		runs := make([]*orchestrate.Run, 0, len(slugs))
+		for _, slug := range slugs {
+			if err := change.ValidateSlug(slug); err != nil {
+				return nil, err
+			}
+			run, err := runStore.Latest(slug)
+			if err != nil {
+				if errors.Is(err, orchestrate.ErrNoRun) {
+					return nil, fmt.Errorf(
+						"change %q has no run; run `good-vibes implement --style orchestrated` first",
+						slug,
+					)
+				}
+				return nil, err
+			}
+			if err := validateRunReadyForPR(run); err != nil {
+				return nil, err
+			}
+			runs = append(runs, run)
+		}
+		return runs, nil
+	}
+
+	allRuns, err := runStore.List()
+	if err != nil {
+		return nil, err
+	}
+	latestOrder := make([]string, 0)
+	latestBySlug := make(map[string]*orchestrate.Run)
+	for _, run := range allRuns {
+		if _, seen := latestBySlug[run.Slug]; !seen {
+			latestOrder = append(latestOrder, run.Slug)
+		}
+		latestBySlug[run.Slug] = run
+	}
+
+	trunk := strings.TrimSpace(cfg.Publish.Base)
+	if trunk == "" {
+		var err error
+		trunk, err = repo.DefaultBranch(remote)
+		if err != nil {
+			return nil, fmt.Errorf("detect default branch for %s: %w", remote, err)
+		}
+	}
+	trunkSHA, hasTrunk, err := repo.RefHash("refs/heads/" + trunk)
+	if err != nil {
+		return nil, fmt.Errorf("resolve trunk %q: %w", trunk, err)
+	}
+
+	var selected []*orchestrate.Run
+	for _, slug := range latestOrder {
+		run := latestBySlug[slug]
+		if run.Status != orchestrate.Done || run.Branch == "" || run.Branch == trunk {
+			continue
+		}
+		branchSHA, ok, err := repo.RefHash("refs/heads/" + run.Branch)
+		if err != nil {
+			return nil, fmt.Errorf("resolve branch %q: %w", run.Branch, err)
+		}
+		if !ok {
+			continue
+		}
+		if hasTrunk {
+			merged, err := repo.IsAncestor(branchSHA, trunkSHA)
+			if err == nil && merged {
+				continue
+			}
+		}
+		selected = append(selected, run)
+	}
+	return selected, nil
+}
+
+func validateRunReadyForPR(run *orchestrate.Run) error {
+	if run.Status == orchestrate.Running {
+		return fmt.Errorf(
+			"run %s for %q is still running; stop or finish it before publishing",
+			run.ID, run.Slug,
+		)
+	}
+	if run.Group != nil {
+		return fmt.Errorf(
+			"run %s for %q is inside parallel group %q (%s); resume it with `good-vibes implement %s --run %s`",
+			run.ID, run.Slug, run.Group.Name, groupProgress(run.Group), run.Slug, run.ID,
+		)
+	}
+	if run.Branch == "" {
+		return fmt.Errorf("run %s for %q has no branch", run.ID, run.Slug)
+	}
+	return nil
+}
+
+func (c *command) resolvePublishProvider(cfg config.PublishConfig, dryRun bool) (publish.Provider, error) {
+	if c.app.PublishProvider != nil {
+		return c.app.PublishProvider(cfg)
+	}
+	switch cfg.Provider {
+	case "":
+		if dryRun {
+			return nil, nil
+		}
+		return nil, errors.New(`publish.provider is disabled in config; set publish.provider = "github" to enable`)
+	case "github":
+		return publish.NewGitHubProvider(), nil
+	default:
+		return nil, fmt.Errorf("unsupported publish provider %q", cfg.Provider)
+	}
+}
+
+func buildPublishCandidates(
+	changeStore *change.Store,
+	runs []*orchestrate.Run,
+) ([]publish.Candidate, map[string]*orchestrate.Run) {
+	candidates := make([]publish.Candidate, 0, len(runs))
+	runBySlug := make(map[string]*orchestrate.Run, len(runs))
+	for _, run := range runs {
+		runBySlug[run.Slug] = run
+		var deps []string
+		if ch, err := changeStore.Get(run.Slug); err == nil {
+			if prop, err := ch.LoadProposal(); err == nil {
+				deps = prop.Meta.DependsOn
+			}
+		}
+		candidates = append(candidates, publish.Candidate{
+			Slug:          run.Slug,
+			Branch:        run.Branch,
+			BaseBranch:    run.BaseBranch,
+			PublishedHead: run.PublishedHead,
+			DependsOn:     deps,
+		})
+	}
+	return candidates, runBySlug
+}
+
+func renderPRForRevision(
+	cfg config.Config,
+	dir string,
+	rev string,
+	remote string,
+	slug string,
+	run *orchestrate.Run,
+) (title, body string, err error) {
+	in, links, err := loadPRBodySourceAt(cfg, dir, rev, slug)
+	if err != nil {
+		return "", "", err
+	}
+	in.Links = resolvePRBodyLinksAt(dir, remote, rev, links)
+	body, err = change.RenderPRBody(in)
+	if err != nil {
+		return "", "", err
+	}
+	fallback := ""
+	if run != nil {
+		fallback = run.Title
+	}
+	title = change.PRTitle(in, fallback)
+	return title, body, nil
+}
+
+func (c *command) printPublishResult(res *publish.Result, dryRun, draft bool) {
+	if res == nil || len(res.Items) == 0 {
+		writef(c.app.Stdout, "nothing to publish\n")
+		return
+	}
+	mode := "ready"
+	if draft {
+		mode = "draft"
+	}
+	for _, item := range res.Items {
+		if dryRun {
+			writef(
+				c.app.Stdout,
+				"[dry-run] %s: %s -> %s (%s, %s)\n",
+				item.Slug, item.Branch, item.Base, item.Push.Action, mode,
+			)
+			continue
+		}
+		if item.PR != nil {
+			verb := "updated"
+			if item.Created {
+				verb = "opened"
+			}
+			writef(
+				c.app.Stdout,
+				"%s PR #%d for %s (%s -> %s): %s\n",
+				verb, item.PR.Number, item.Slug, item.Branch, item.Base, item.PR.URL,
+			)
+		}
+	}
+	if res.StackLinked {
+		writef(c.app.Stdout, "linked PR stack against %s\n", res.Trunk)
+	}
+	for _, w := range res.Warnings {
+		writef(c.app.Stderr, "warning: %s\n", w)
+	}
+}

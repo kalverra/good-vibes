@@ -1,0 +1,91 @@
+package cli
+
+import (
+	"os"
+	"os/exec"
+	"path/filepath"
+	"strings"
+	"testing"
+
+	"github.com/stretchr/testify/assert"
+	"github.com/stretchr/testify/require"
+
+	"github.com/kalverra/good-vibes/internal/config"
+	"github.com/kalverra/good-vibes/internal/fsx"
+)
+
+func runGit(t *testing.T, dir string, args ...string) string {
+	t.Helper()
+	cmd := exec.CommandContext(t.Context(), "git", args...) //nolint:gosec // test helper running git
+	cmd.Dir = dir
+	out, err := cmd.CombinedOutput()
+	require.NoError(t, err, "git %s failed: %s", strings.Join(args, " "), string(out))
+	return strings.TrimSpace(string(out))
+}
+
+func TestRenderPRForRevisionWithGitHubPermalinksWhileOnMain(t *testing.T) {
+	t.Parallel()
+
+	dir := t.TempDir()
+	runGit(t, dir, "init")
+	runGit(t, dir, "config", "user.email", "test@example.com")
+	runGit(t, dir, "config", "user.name", "Test")
+	runGit(t, dir, "branch", "-M", "main")
+	runGit(t, dir, "remote", "add", "origin", "https://github.com/acme/widget.git")
+
+	require.NoError(t, fsx.WriteFile(filepath.Join(dir, "README.md"), []byte("# Widget\n")))
+	runGit(t, dir, "add", ".")
+	runGit(t, dir, "commit", "-m", "Initial commit")
+
+	runGit(t, dir, "checkout", "-b", "gv/rate-limit", "main")
+	require.NoError(
+		t,
+		fsx.WriteFile(filepath.Join(dir, "changes", "rate-limit", "proposal.md"), []byte("# Proposal\n")),
+	)
+	require.NoError(t, fsx.WriteFile(filepath.Join(dir, "changes", "rate-limit", "design.md"), []byte("# Design\n")))
+	runGit(t, dir, "add", "-A")
+	runGit(t, dir, "commit", "-m", "Add change files")
+	changeSHA := runGit(t, dir, "rev-parse", "HEAD")
+
+	require.NoError(t, os.RemoveAll(filepath.Join(dir, "changes", "rate-limit")))
+	require.NoError(t, fsx.WriteFile(filepath.Join(dir, "docs", "decisions", "rate-limit.md"), []byte(`---
+id: rate-limit
+title: Rate limit API
+type: decision
+summary: Add token bucket rate limiting.
+---
+
+# Rate limit API
+
+## Context
+
+API endpoints lack throttling.
+
+## Decision
+
+Add token bucket middleware.
+`)))
+	runGit(t, dir, "add", "-A")
+	runGit(t, dir, "commit", "-m", "Close rate-limit")
+	adrSHA := runGit(t, dir, "rev-parse", "HEAD")
+	runGit(t, dir, "checkout", "main")
+
+	loaded, err := config.Load(config.Options{Dir: dir})
+	require.NoError(t, err)
+	cfg := loaded.Config
+
+	// Empty rev reads from disk/HEAD (main), where rate-limit does not exist.
+	_, _, err = loadPRBodySource(cfg, dir, "rate-limit")
+	require.Error(t, err)
+
+	// Revision-aware rendering reads ADR and resolves permalinks from gv/rate-limit.
+	title, body, err := renderPRForRevision(cfg, dir, "gv/rate-limit", "origin", "rate-limit", nil)
+	require.NoError(t, err)
+	assert.Equal(t, "Rate limit API", title)
+	assert.Contains(t, body, "API endpoints lack throttling.")
+	assert.Contains(t, body,
+		"Docs: [Proposal](https://github.com/acme/widget/blob/"+changeSHA+"/changes/rate-limit/proposal.md)"+
+			" · [Design](https://github.com/acme/widget/blob/"+changeSHA+"/changes/rate-limit/design.md)"+
+			" · [ADR](https://github.com/acme/widget/blob/"+adrSHA+"/docs/decisions/rate-limit.md)",
+	)
+}

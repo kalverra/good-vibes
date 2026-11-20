@@ -21,6 +21,7 @@ import (
 	"github.com/kalverra/good-vibes/internal/gitx"
 	"github.com/kalverra/good-vibes/internal/harness"
 	"github.com/kalverra/good-vibes/internal/pricing"
+	"github.com/kalverra/good-vibes/internal/publish"
 	"github.com/kalverra/good-vibes/internal/quality"
 	"github.com/kalverra/good-vibes/internal/tui"
 )
@@ -76,6 +77,9 @@ type App struct {
 	// Quality fetches model quality data. Nil uses Artificial Analysis and its
 	// cache. Tests inject deterministic results.
 	Quality func(context.Context, quality.Options) (*quality.Catalog, error)
+	// PublishProvider builds the forge provider for `good-vibes pr` and landing
+	// screen PR actions. Nil uses the configured provider (GitHub by default).
+	PublishProvider func(config.PublishConfig) (publish.Provider, error)
 	// CachePath overrides the discovery cache file. Empty uses the user cache
 	// directory. The pricing and quality caches live beside it.
 	CachePath string
@@ -160,6 +164,7 @@ good-vibes commit rate-limit-api --per task`,
 		cmd.docsCmd(),
 		cmd.doneCmd(),
 		cmd.prBodyCmd(),
+		cmd.prCmd(),
 		cmd.implementCmd(),
 		cmd.commitCmd(),
 		cmd.signCmd(),
@@ -200,6 +205,7 @@ var commandGroups = map[string]string{
 	"watch":     groupRuns,
 	"commit":    groupRuns,
 	"sign":      groupRuns,
+	"pr":        groupRuns,
 	"docs":      groupDocs,
 }
 

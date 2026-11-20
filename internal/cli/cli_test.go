@@ -16,6 +16,7 @@ import (
 
 	"github.com/kalverra/good-vibes/internal/change"
 	"github.com/kalverra/good-vibes/internal/cli"
+	"github.com/kalverra/good-vibes/internal/config"
 	"github.com/kalverra/good-vibes/internal/discover"
 	"github.com/kalverra/good-vibes/internal/docs"
 	"github.com/kalverra/good-vibes/internal/feed"
@@ -25,6 +26,7 @@ import (
 	"github.com/kalverra/good-vibes/internal/markdown"
 	"github.com/kalverra/good-vibes/internal/orchestrate"
 	"github.com/kalverra/good-vibes/internal/pricing"
+	"github.com/kalverra/good-vibes/internal/publish"
 	"github.com/kalverra/good-vibes/internal/quality"
 	"github.com/kalverra/good-vibes/internal/templates"
 	"github.com/kalverra/good-vibes/internal/tui"
@@ -57,6 +59,8 @@ type harness struct {
 	prices func(context.Context, pricing.Options) (*pricing.Catalog, error)
 	// quality, when set, replaces Artificial Analysis quality data.
 	quality func(context.Context, quality.Options) (*quality.Catalog, error)
+	// publishProvider, when set, replaces the forge provider for `pr`.
+	publishProvider func(config.PublishConfig) (publish.Provider, error)
 }
 
 func newHarness(t *testing.T) *harness {
@@ -97,6 +101,7 @@ func (h *harness) run(args ...string) error {
 	app.Preview = h.preview
 	app.Land = h.land
 	app.Ask = h.ask
+	app.PublishProvider = h.publishProvider
 	root := cli.New(app)
 	root.SetArgs(args)
 	return root.Execute()
