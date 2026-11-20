@@ -117,6 +117,14 @@ func TestRunRoundTrip(t *testing.T) {
 	run.Phase = 2
 	run.Task = 3
 	run.Branch = "gv/rate-limit-api"
+	run.BaseBranch = "main"
+	run.PublishedHead = "deadbeef"
+	run.PR = &orchestrate.PRState{
+		Number: 42,
+		URL:    "https://github.com/kalverra/good-vibes/pull/42",
+		Base:   "main",
+		Draft:  true,
+	}
 	run.Roster = []orchestrate.PhaseLineup{{
 		Phase:     2,
 		PhaseName: "API",
@@ -136,6 +144,13 @@ func TestRunRoundTrip(t *testing.T) {
 	require.NoError(t, err)
 	assert.Equal(t, 2, loaded.Phase)
 	assert.Equal(t, "gv/rate-limit-api", loaded.Branch)
+	assert.Equal(t, "main", loaded.BaseBranch)
+	assert.Equal(t, "deadbeef", loaded.PublishedHead)
+	require.NotNil(t, loaded.PR)
+	assert.Equal(t, 42, loaded.PR.Number)
+	assert.Equal(t, "https://github.com/kalverra/good-vibes/pull/42", loaded.PR.URL)
+	assert.Equal(t, "main", loaded.PR.Base)
+	assert.True(t, loaded.PR.Draft)
 	require.Len(t, loaded.Roster, 1)
 	assert.Equal(t, "API", loaded.Roster[0].PhaseName)
 	assert.Equal(t, "opus", loaded.Roster[0].Worker.Model)

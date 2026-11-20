@@ -741,6 +741,30 @@ func TestRunApprovesEveryTask(t *testing.T) {
 	assert.Contains(t, strings.Join(names, ","), "review-t1-a1-1.md")
 }
 
+func TestRunRecordsBaseBranch(t *testing.T) {
+	t.Parallel()
+
+	t.Run("checked out branch", func(t *testing.T) {
+		t.Parallel()
+		dir, cfg := newRunProject(t)
+		gitRun(t, dir, "checkout", "-b", "gv/parent")
+
+		run, output, err := startRun(t, dir, cfg, &fakeHarness{}, false)
+		require.NoError(t, err, output)
+		assert.Equal(t, "gv/parent", run.BaseBranch)
+	})
+
+	t.Run("detached HEAD leaves BaseBranch empty", func(t *testing.T) {
+		t.Parallel()
+		dir, cfg := newRunProject(t)
+		gitRun(t, dir, "checkout", "--detach", "HEAD")
+
+		run, output, err := startRun(t, dir, cfg, &fakeHarness{}, false)
+		require.NoError(t, err, output)
+		assert.Empty(t, run.BaseBranch)
+	})
+}
+
 // noteBudgetState is the part of a saved run a note-fix turn must not spend.
 type noteBudgetState struct {
 	Round       int  `json:"round"`

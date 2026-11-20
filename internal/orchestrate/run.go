@@ -457,9 +457,16 @@ func (r *runner) setup(ctx context.Context, repo *gitx.Repo, resume bool, initia
 		if err != nil {
 			return err
 		}
+		baseBranch, err := repo.CurrentBranch()
+		if err != nil {
+			return err
+		}
 		r.run.Branch = branch
 		r.run.Worktree = dir
 		r.run.Base = base
+		if r.run.BaseBranch == "" {
+			r.run.BaseBranch = baseBranch
+		}
 	}
 	worktree, err := repo.EnsureWorktree(r.run.Worktree, r.run.Branch, r.run.Base)
 	if err != nil {

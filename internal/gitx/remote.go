@@ -1,0 +1,90 @@
+package gitx
+
+import (
+	"errors"
+	"fmt"
+	"strings"
+)
+
+// RemoteBranchSHA returns the commit SHA of branch on remote, reporting false
+// when the branch does not exist on the remote.
+func (r *Repo) RemoteBranchSHA(remote, branch string) (string, bool, error) {
+	if remote == "" {
+		remote = "origin"
+	}
+	if branch == "" {
+		return "", false, errors.New("branch is required")
+	}
+	ref := "refs/heads/" + branch
+	out, err := r.run("ls-remote", "--heads", remote, ref)
+	if err != nil {
+		return "", false, err
+	}
+	for line := range strings.SplitSeq(string(out), "\n") {
+		line = strings.TrimSpace(line)
+		if line == "" {
+			continue
+		}
+		sha, gotRef, ok := strings.Cut(line, "\t")
+		if ok && gotRef == ref && sha != "" {
+			return sha, true, nil
+		}
+	}
+	return "", false, nil
+}
+
+// DefaultBranch returns the default branch name for remote, checking the
+// local remote HEAD symref, then querying the remote HEAD symref, and falling
+// back to "main" when unset.
+func (r *Repo) DefaultBranch(remote string) (string, error) {
+	if remote == "" {
+		remote = "origin"
+	}
+	if out, ok, err := r.runOptional("symbolic-ref", "--short", "refs/remotes/"+remote+"/HEAD"); err != nil {
+		return "", err
+	} else if ok {
+		branch := strings.TrimPrefix(strings.TrimSpace(string(out)), remote+"/")
+		if branch != "" {
+			return branch, nil
+		}
+	}
+
+	if out, ok, err := r.runOptional("ls-remote", "--symref", remote, "HEAD"); err != nil {
+		return "", err
+	} else if ok {
+		for line := range strings.SplitSeq(string(out), "\n") {
+			line = strings.TrimSpace(line)
+			if !strings.HasPrefix(line, "ref:") {
+				continue
+			}
+			fields := strings.Fields(line)
+			if len(fields) >= 3 && fields[2] == "HEAD" {
+				if branch, ok := strings.CutPrefix(fields[1], "refs/heads/"); ok && branch != "" {
+					return branch, nil
+				}
+			}
+		}
+	}
+
+	return "main", nil
+}
+
+// PushBranch pushes branch to remote with upstream tracking. When leaseSHA is
+// non-empty, it uses --force-with-lease to refuse overwriting a remote tip that
+// moved past leaseSHA.
+func (r *Repo) PushBranch(remote, branch, leaseSHA string) error {
+	if remote == "" {
+		remote = "origin"
+	}
+	if branch == "" {
+		return errors.New("branch is required")
+	}
+	refspec := fmt.Sprintf("refs/heads/%s:refs/heads/%s", branch, branch)
+	if leaseSHA == "" {
+		_, err := r.run("push", "-u", remote, refspec)
+		return err
+	}
+	lease := fmt.Sprintf("--force-with-lease=refs/heads/%s:%s", branch, leaseSHA)
+	_, err := r.run("push", lease, "-u", remote, refspec)
+	return err
+}

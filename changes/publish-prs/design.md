@@ -315,7 +315,7 @@ helpers with bare-repo unit tests)
 
 - [x] Add `[publish]` config (`provider`, `remote`, `draft = true`, `base`) and `implement.final.land = "pr"` to
       `internal/config/config.go` and `internal/config/defaults.toml`, with validation and config tests.
-- [ ] Record `BaseBranch` at run start (`internal/orchestrate/run.go`), add `BaseBranch`, `PublishedHead`, and
+- [x] Record `BaseBranch` at run start (`internal/orchestrate/run.go`), add `BaseBranch`, `PublishedHead`, and
       `PR *PRState` to `orchestrate.Run` (`internal/orchestrate/state.go`), and add `RemoteBranchSHA`, `DefaultBranch`,
       and `PushBranch` (with `--force-with-lease`) to `internal/gitx/remote.go` with bare-repo unit tests.
 

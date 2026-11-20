@@ -92,6 +92,12 @@ type Run struct {
 	Wall *herdrrunner.Wall `json:"wall,omitempty"`
 	// Base is the commit the run started from.
 	Base string `json:"base"`
+	// BaseBranch is the checked-out branch name when the run started (empty if detached HEAD).
+	BaseBranch string `json:"base_branch,omitempty"`
+	// PublishedHead is the last local commit SHA good-vibes pushed for this run.
+	PublishedHead string `json:"published_head,omitempty"`
+	// PR records the pull request opened or updated for this run.
+	PR *PRState `json:"pr,omitempty"`
 	// ChangeCopy holds the blob hash of each change-folder file copied from
 	// the main tree when the run started, keyed by repo-relative path. Landing
 	// uses it to tell the run's own start copy from a person's later edits.
@@ -119,6 +125,14 @@ type Run struct {
 	Close *CloseState `json:"close,omitempty"`
 	// CommitPer remembers the grouping of the last real commit.
 	CommitPer string `json:"commit_per,omitempty"`
+}
+
+// PRState records the pull request opened or updated for a run.
+type PRState struct {
+	Number int    `json:"number"`
+	URL    string `json:"url"`
+	Base   string `json:"base"`
+	Draft  bool   `json:"draft,omitempty"`
 }
 
 // Budgets counts worker attempts and gate failures. Round and Attempt are
