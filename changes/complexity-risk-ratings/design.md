@@ -330,7 +330,7 @@ Risk: low (all new paths are already tested and verified by check and docs lint)
       `internal/config`, `internal/check`, `internal/implement`, and `internal/tui`, and migrate active
       `changes/*/proposal.md` and `changes/*/design.md` files from `effort` to `complexity` and `risk` so
       `good-vibes check` passes.
-- [ ] Update proposal/design templates (`internal/templates/files/proposal.md`, `design.md`) and embedded/installed
+- [x] Update proposal/design templates (`internal/templates/files/proposal.md`, `design.md`) and embedded/installed
       propose and design skills (`internal/templates/files/skills/{propose,design}/SKILL.md`,
       `.agents/skills/gv-{propose,design}/SKILL.md`) with complexity and risk rubrics anchored in agent failure modes
       and automated verification coverage.

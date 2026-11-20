@@ -21,9 +21,10 @@ one line. -->
 
 ## TODO
 
-<!-- One phase per step that leaves the repo green. Add a Docs task when docs span the phase. Rate the design with an
-`Effort: <level> (<reason>)` line here, and give a phase its own line under its heading when it differs. Rate agent
-reasoning depth and context breadth for model routing, not human hours or diff size. -->
+<!-- One phase per step that leaves the repo green. Add a Docs task when docs span the phase. Rate each phase with
+`Complexity: <low|medium|high> (<reason>)` and `Risk: <low|medium|high> (<reason>)` under its heading (not at the
+design level). Rate complexity by agent reasoning depth and context breadth, and risk by blast radius and automated
+verification coverage—never human hours or diff size. -->
 
 ### Phase 1: Name the first phase
 

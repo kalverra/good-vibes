@@ -34,17 +34,27 @@ The design says how the change works. The TODO section says what to do, in order
      end. Do not add `Docs: none` placeholders.
    - When the change amends a high-level doc, name the edit in the task that causes it. The glossary only allows
      additions without an amendment, so a change that redefines a term must say so in its proposal.
-   - Rate the design with an `Effort: <easy|medium|hard> (<reason>)` line under `## TODO`, before the first phase. Rate
-     the model reasoning depth and context breadth the work needs, not human hours or diff size:
-     - `easy` — narrow, pattern-following context. A local, well-specified change that follows an existing pattern in
-       one or a few files, with simple verification and no subtle state or cross-package invariants.
-     - `medium` — multi-seam context and moderate design judgment. Coordinates across several packages or interfaces,
-       adds a seam or state transition, or weighs trade-offs while holding multiple modules in context.
-     - `hard` — deep reasoning and broad or subtle context. Ambiguous requirements, concurrency or state machines,
-       security or git/worktree invariants, or architectural redesign where a surface fix hides regressions.
-   - Give a phase its own `Effort:` line under its heading whenever its cognitive load or context scope differs from the
-     design, such as an `easy` mechanical wiring phase inside a `medium` design or a `hard` concurrency phase inside a
-     `medium` design. Phrase every `<reason>` in terms of reasoning and context demands.
+   - Rate each phase under its `### Phase N` heading, before its first task (alongside `Parallel:` in any order), with
+     `Complexity: <low|medium|high> (<reason>)` and `Risk: <low|medium|high> (<reason>)`. Do not put `Complexity:` or
+     `Risk:` under `## TODO` before Phase 1—`good-vibes check` rejects design-level ratings, and the change's overall
+     rating on each axis is the max across phases. Rate by agent failure modes and automated verification coverage, not
+     human hours or diff size:
+     - **Complexity** (reasoning depth and context breadth needed so the worker does not drift or miss invariants):
+       - `low` — local, pattern-following work. Few files, clear existing pattern, no subtle state or cross-package
+         invariants.
+       - `medium` — multi-seam coordination. Spans several packages or interfaces, adds a seam or state transition, or
+         weighs trade-offs across modules.
+       - `high` — deep reasoning or subtle invariants. Ambiguous requirements, concurrency, git/worktree state, security
+         boundaries, or redesigns where a surface fix hides regressions.
+     - **Risk** (blast radius of a mistake and how well automated checks catch it):
+       - `low` — small blast radius and strong automated coverage. Mistakes fail loudly in the compiler, linter, or unit
+         tests, or are trivial to revert.
+       - `medium` — moderate blast radius or partial automated coverage. Some behavior is only checked by mocks,
+         snapshots, or cross-package interactions, or a bug disrupts workflows without data loss.
+       - `high` — large blast radius or weak automated coverage. Touches persistent state, git/worktree operations,
+         external integrations, security, or UI/DOM behavior that tests do not fully exercise.
+     - Phrase every `<reason>` in terms of reasoning/context demands (`Complexity`) or blast radius and verification
+       coverage (`Risk`).
 6. Run `good-vibes design <slug>` again. It validates the TODO grammar and moves the status to `designed`.
 7. Run `good-vibes check <slug>`.
 
