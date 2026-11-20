@@ -82,7 +82,7 @@ Add a deterministic renderer in ` + "`internal/change`" + ` that formats the ADR
 				"## Intent\n\nOpening a pull request still leaves the author to write the PR description by hand. Pasting the whole ADR is too long for a quick review. Add a deterministic renderer in `internal/change` that formats the ADR into the compact PR template.",
 				"## Changes\n\nBefore:\n```mermaid\nflowchart LR\n  Old --> Manual\n```",
 				"After:\n```mermaid\nflowchart LR\n  ADR --> PR\n```",
-				"<details>\n<summary><code>good-vibes pr-body</code> drafts a ready-to-paste PR description offline</summary>\n\n- **What got easier:** `good-vibes pr-body` drafts a ready-to-paste PR description offline.\n\n</details>",
+				"- `good-vibes pr-body` drafts a ready-to-paste PR description offline.",
 				"<details>\n<summary>Touched command <code>pr-body</code> is standalone</summary>\n\n- It pipes cleanly into `gh pr create`.\n\n</details>",
 				"## Notes\n\n- **What got harder:** Shallow clones without parent commits omit deleted proposal links.\n- **Revisit:** Add multi-forge permalink support if GitLab remotes become common.",
 				"---\n\nDocs: [Proposal](https://github.com/org/repo/blob/abc123/changes/pr-body/proposal.md) · [Design](https://github.com/org/repo/blob/abc123/changes/pr-body/design.md) · [ADR](https://github.com/org/repo/blob/def456/docs/decisions/pr-body.md)",
@@ -264,10 +264,11 @@ Simple decision.
 			},
 			contains: []string{
 				"## Intent\n\nSimple context. Simple decision.",
-				"## Changes\n\n<details>\n<summary>Everything is simpler</summary>",
+				"## Changes\n\n- Everything is simpler.",
 			},
 			absent: []string{
 				"```mermaid",
+				"<details>",
 				"## Notes",
 				"Docs:",
 			},
@@ -394,6 +395,87 @@ Replace the parser with a strict decoder.
 				"Complexity is low",
 				"Complexity and risk",
 				"Risk is high",
+			},
+		},
+		{
+			name: "plain-text standalone category headers route into Notes without gluing (pr-triage #68)",
+			in: change.PRBodyInput{
+				Slug: "pr-triage-68",
+				ADRBody: `---
+id: adr-68
+---
+
+## Context
+
+Plain-text category headers failed to switch categories.
+
+## Decision
+
+Parse plain-text standalone category headers.
+
+## Consequences
+
+Easier:
+- Plain-text Easier header keeps bullets in Changes.
+
+Harder:
+- Plain-text Harder header routes to Notes instead of gluing onto the previous bullet.
+
+Revisit:
+- Plain-text Revisit header routes to Notes.
+
+Risks:
+- Plain-text Risks header routes to Notes.
+`,
+			},
+			contains: []string{
+				"## Changes\n\n- Plain-text Easier header keeps bullets in Changes.",
+				"## Notes\n\n- Plain-text Harder header routes to Notes instead of gluing onto the previous bullet.\n- Plain-text Revisit header routes to Notes.\n- Plain-text Risks header routes to Notes.",
+			},
+			absent: []string{
+				"<details>",
+				"Easier:\n",
+				"Harder:",
+			},
+		},
+		{
+			name: "zero-duplication details and plain bullets for un-splittable items (pr-triage #69)",
+			in: change.PRBodyInput{
+				Slug: "pr-triage-69",
+				ADRBody: `---
+id: adr-69
+---
+
+## Context
+
+Collapsible details previously duplicated the summary sentence.
+
+## Decision
+
+Strip the summary sentence from collapsible bodies and render un-splittable items as plain bullets.
+
+## Consequences
+
+- ` + "`prbody.go`" + ` strips the opening sentence. It keeps only the remaining sentences inside the body.
+- Easier: Generic inline prefix is stripped too. Only the follow-up stays in the body.
+- Single-sentence consequence stays a plain bullet without details.
+- This opening sentence is intentionally much longer than eighty characters so it cannot fit cleanly inside a compact summary element. Second sentence stays with it as a plain bullet.
+- **Only bold lead.**
+`,
+			},
+			contains: []string{
+				"<details>\n<summary><code>prbody.go</code> strips the opening sentence</summary>\n\n- It keeps only the remaining sentences inside the body.\n\n</details>",
+				"<details>\n<summary>Generic inline prefix is stripped too</summary>\n\n- Only the follow-up stays in the body.\n\n</details>",
+				"- Single-sentence consequence stays a plain bullet without details.\n- This opening sentence is intentionally much longer than eighty characters so it cannot fit cleanly inside a compact summary element. Second sentence stays with it as a plain bullet.\n- **Only bold lead.**",
+			},
+			absent: []string{
+				"...",
+				"- `prbody.go` strips the opening sentence.",
+				"- Generic inline prefix is stripped too.",
+			},
+			check: func(t *testing.T, got string) {
+				t.Helper()
+				assert.Equal(t, 2, strings.Count(got, "<details>"))
 			},
 		},
 		{

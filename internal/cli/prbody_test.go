@@ -73,7 +73,8 @@ flowchart LR
 	assert.Contains(t, out, "API endpoints had no per-tenant throttling.")
 	assert.Contains(t, out, "## Changes")
 	assert.Contains(t, out, "```mermaid")
-	assert.Contains(t, out, "<summary>Per-tenant quotas are enforced consistently</summary>")
+	assert.Contains(t, out, "- Per-tenant quotas are enforced consistently.")
+	assert.NotContains(t, out, "<details>")
 	assert.NotContains(t, out, "Touched areas")
 	assert.Contains(t, out, "## Notes")
 	assert.Contains(t, out, "Requires Redis connectivity in production.")
@@ -120,7 +121,8 @@ Stream CSV rows directly from the query cursor.
 	out := h.mustRun("pr-body", "active-feat")
 	assert.Contains(t, out, "## Intent")
 	assert.Contains(t, out, "Users cannot export reports.")
-	assert.Contains(t, out, "<summary>Large exports use constant memory</summary>")
+	assert.Contains(t, out, "- Large exports use constant memory.")
+	assert.NotContains(t, out, "<details>")
 	assert.Contains(t, out,
 		"Docs: [Proposal](changes/active-feat/proposal.md) · [Design](changes/active-feat/design.md)",
 	)

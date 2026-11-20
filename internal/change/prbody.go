@@ -487,30 +487,46 @@ func parseConsequences(body string) (details []detailsBlock, notes []string) {
 			notes = append(notes, norm)
 			continue
 		}
-		summary, detail := splitBulletSummary(norm)
-		details = append(details, detailsBlock{
-			summary: summary,
-			bullets: []string{detail},
-		})
+		summary, detail, collapsible := splitBulletSummary(norm)
+		if collapsible {
+			details = append(details, detailsBlock{
+				summary: summary,
+				bullets: []string{detail},
+			})
+		} else {
+			details = append(details, detailsBlock{
+				bullets: []string{detail},
+			})
+		}
 	}
 	return details, notes
 }
 
 func parseStandaloneCategory(trimmed string) (string, bool) {
-	if !strings.HasPrefix(trimmed, "**") {
-		return "", false
+	if after, ok := strings.CutPrefix(trimmed, "**"); ok {
+		rest := after
+		before, afterRaw, ok := strings.Cut(rest, "**")
+		if !ok {
+			return "", false
+		}
+		after := strings.TrimSpace(afterRaw)
+		if after != "" && after != ":" {
+			return "", false
+		}
+		label := strings.ToLower(strings.TrimSpace(strings.TrimSuffix(before, ":")))
+		return classifyCategoryLabel(label)
 	}
-	rest := strings.TrimPrefix(trimmed, "**")
-	before, afterRaw, ok := strings.Cut(rest, "**")
-	if !ok {
-		return "", false
+	if before, ok := strings.CutSuffix(trimmed, ":"); ok {
+		label := strings.ToLower(strings.TrimSpace(before))
+		switch label {
+		case "harder", "what got harder",
+			"revisit", "what we would revisit",
+			"risk", "risks",
+			"easier", "what got easier":
+			return classifyCategoryLabel(label)
+		}
 	}
-	after := strings.TrimSpace(afterRaw)
-	if after != "" && after != ":" {
-		return "", false
-	}
-	label := strings.ToLower(strings.TrimSpace(strings.TrimSuffix(before, ":")))
-	return classifyCategoryLabel(label)
+	return "", false
 }
 
 func detectBulletCategory(bullet string) (string, bool) {
@@ -551,7 +567,7 @@ func isBulletMarker(trimmed string) bool {
 	return strings.HasPrefix(trimmed, "- ") || strings.HasPrefix(trimmed, "* ") || strings.HasPrefix(trimmed, "+ ")
 }
 
-func splitBulletSummary(bullet string) (summary, detail string) {
+func splitBulletSummary(bullet string) (summary, detail string, collapsible bool) {
 	if strings.HasPrefix(bullet, "**") {
 		if end := strings.Index(bullet[2:], "**"); end >= 0 {
 			lead := strings.TrimSpace(bullet[2 : 2+end])
@@ -560,35 +576,35 @@ func splitBulletSummary(bullet string) (summary, detail string) {
 			lowerLead := strings.ToLower(cleanLead)
 			if lowerLead == "what got easier" || lowerLead == "easier" {
 				if rest != "" {
-					return summarizeText(rest, maxSummaryLen), bullet
+					bullet = rest
 				}
-			}
-			if cleanLead != "" {
+			} else if cleanLead != "" {
 				if rest != "" {
-					return cleanLead, rest
+					return cleanLead, rest, true
 				}
-				return cleanLead, bullet
+				return "", bullet, false
+			}
+		}
+	} else {
+		lower := strings.ToLower(bullet)
+		for _, prefix := range []string{"what got easier:", "easier:"} {
+			if strings.HasPrefix(lower, prefix) {
+				if rest := strings.TrimSpace(bullet[len(prefix):]); rest != "" {
+					bullet = rest
+				}
+				break
 			}
 		}
 	}
-	return summarizeText(bullet, maxSummaryLen), bullet
-}
 
-func summarizeText(text string, limit int) string {
-	if sents := splitSentences(text); len(sents) > 0 {
+	sents := splitSentences(bullet)
+	if len(sents) >= 2 {
 		first := strings.TrimSuffix(sents[0], ".")
-		if len(first) <= limit {
-			return first
+		if len(first) <= maxSummaryLen {
+			return first, strings.Join(sents[1:], " "), true
 		}
 	}
-	if len(text) <= limit {
-		return text
-	}
-	cut := text[:limit]
-	if sp := strings.LastIndexByte(cut, ' '); sp > limit/2 {
-		cut = cut[:sp]
-	}
-	return strings.TrimRight(cut, ".,;:") + "..."
+	return "", bullet, false
 }
 
 func parseSummaryPhases(phasesBody string) []detailsBlock {
@@ -669,9 +685,24 @@ func buildPRChanges(diagrams []mermaidDiagram, details []detailsBlock) string {
 		b.WriteString("\n```")
 		parts = append(parts, b.String())
 	}
+	var plainBullets []string
+	flushPlain := func() {
+		if len(plainBullets) > 0 {
+			parts = append(parts, strings.Join(plainBullets, "\n"))
+			plainBullets = nil
+		}
+	}
 	for _, d := range details {
+		if d.summary == "" {
+			for _, bullet := range d.bullets {
+				plainBullets = append(plainBullets, "- "+bullet)
+			}
+			continue
+		}
+		flushPlain()
 		parts = append(parts, formatDetailsBlock(d))
 	}
+	flushPlain()
 	return strings.Join(parts, "\n\n")
 }
 
