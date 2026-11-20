@@ -153,7 +153,7 @@ Risk: medium (tightens the close-out contract that gates `good-vibes done` and o
 
 - [x] Add `Overview` as the first required section in `change.CloseoutSections` (`internal/change/closeout.go`), require a `mermaid` fence in `Closeout.Sections()`, carry it into ADRs in `internal/change/done.go`, and update affected close-out and orchestrate tests
 - [x] Update `internal/change/closeout_guide.md`, `internal/templates/files/skills/close/SKILL.md`, and `.agents/skills/gv-close/SKILL.md` to require the `## Overview` Mermaid diagram (informed by `proposal.md`) and clean `Consequences` category leads, keeping `TestCloseSkillHoldsCloseoutGuide` green
-- [ ] Docs: update `docs/concepts/change-lifecycle.md` to document `## Overview` in close-out and rendered ADRs
+- [x] Docs: update `docs/concepts/change-lifecycle.md` to document `## Overview` in close-out and rendered ADRs
 
 ### Phase 2: Clean PR body rendering and diagram priority
 
