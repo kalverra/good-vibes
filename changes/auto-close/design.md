@@ -300,7 +300,7 @@ Complexity: medium (landing preflight backup/cleanup, status rendering, and livi
       `main-backup/` and pruning empty folders while preserving `StaleChange` recovery), print `closed: <ADRPath>`
       instead of `next: good-vibes done <slug>`, run `cleanupRun` after merge/checkout, and render `CloseLine` in
       `good-vibes status <slug>`. Add `gitx` and end-to-end CLI landing tests.
-- [ ] Docs: update `ARCHITECTURE.md` (Overview diagram and Invariants lifecycle to show orchestrated runs closing into
+- [x] Docs: update `ARCHITECTURE.md` (Overview diagram and Invariants lifecycle to show orchestrated runs closing into
       an ADR inside the run worktree before landing), `docs/concepts/orchestrated-runs.md`,
       `docs/concepts/change-lifecycle.md`, and `docs/reference/config.md`, then run `good-vibes docs generate` and
       verify `good-vibes docs lint`, `docs names`, and `docs fences`.

@@ -858,13 +858,14 @@ leaving fenced or indented code blocks and long tokens intact. When `## Commit` 
 deterministically: `--per task` takes the first sentence of the task text (moving extra sentences or truncated text into
 the body), `--per phase` uses the cleaned phase name (stripping repeated `Phase <N>:` prefixes, or `Phase <N> of <slug>`)
 with a bullet per task, and `--per squash` uses the proposal H1 title (or `Complete <slug>`) with per-phase task
-sections. The `final` checkpoint is not a task: `--per task` and `--per phase` write it as its own commit using its
-`## Commit` note or `Address final gate findings for <slug>`, and `--per squash` folds it into the single commit. A run
-that stopped inside the gate still replays, with a warning that the gate did not approve it.
+sections. The `final` and `close` checkpoints are not tasks: `--per task` and `--per phase` write each as its own commit (the
+`close` commit uses `Close <slug> into ADR` and leaves earlier commits holding `proposal.md` and `design.md` for
+`pr-body` permalinks), and `--per squash` folds them into the single commit. A run that stopped inside the gate still
+replays, with a warning that the gate did not approve it.
 
 Every commit ends with `git interpret-trailers` lines separated from the body by one blank line: `Change: <slug>`,
 `ADR: <path>` (when a decision doc type is configured), `Phase: <N> (<name>)` (or `Phase: <N>` when unnamed; omitted for
-`--per squash` and final-gate commits), and one `Ticket: <ticket>` line per unique ticket from proposal front matter.
+`--per squash`, `final`, and `close` commits), and one `Ticket: <ticket>` line per unique ticket from proposal front matter.
 
 Checkpoints are hidden refs, so a walk-away run never needs a signing key. After the run:
 
@@ -931,9 +932,9 @@ a run under `implement.commit = "sign"` or a branch signed here reads `signed`. 
 
 `p` re-runs the replay with the new grouping, saves it on the run, and updates the commit count in the header. It is off
 for a real-commit run, because a replay would rewrite the commits the run already signed or wrote. A finished landing
-prints what happened (`merged <branch> into <current>` or `checked out <branch>`) and the next step, read from the
-close-out in the main tree. An existing close-out points straight at `good-vibes done <slug>`, and a missing one names
-the close skill first. Every command and skill the hint names exists.
+prints what happened (`merged <branch> into <current>` or `checked out <branch>`) and the next step: for an auto-closed
+run, it cleans up checkpoint refs and the merged branch and prints `closed: <ADRPath>`; otherwise it reads the
+close-out in the main tree and points at `good-vibes done <slug>` or the close skill.
 
 `s` opens a confirmation screen naming the branch, commit count, and grouping, with `Sign every commit` (`enter`/`s`)
 and `Back` (`b`/`esc`). It signs at the grouping on screen, so press `p` first where the screen offers it. Confirming
@@ -965,11 +966,11 @@ those edits stay in place.
 #### What landing protects
 
 Landing also protects the main checkout, for both `merge` and `checkout`. When the main tree has an untracked change
-folder the branch adds, or a modified tracked file the branch changes, landing compares each file's hash with the run's
-start copy and the branch's blob:
+folder the branch adds (or an auto-closed branch deleted), or a modified tracked file the branch changes, landing
+compares each file's hash with the run's start copy (`ChangeCopy`) and the branch's blob:
 
-- A file that matches either one is the run's own copy. Landing moves it to `.good-vibes/runs/<id>/main-backup/` and
-  restores a tracked path to HEAD before merging or checking out.
+- A file that matches either one is the run's own copy. Landing moves it to `.good-vibes/runs/<id>/main-backup/`,
+  prunes empty `changes/<slug>/` directories, and restores any tracked path to HEAD before merging or checking out.
 - A changed file inside `changes/<slug>/` that matches neither is a stale change file. Landing backs it up and
   overwrites it only after the overwrite choice.
 - A conflicting edit outside the change folder is never touched without the stash choice.
@@ -1118,9 +1119,12 @@ the same conversation, with every problem named. The summary and `status` print 
 and the `gv-close` skill still works. A hosted turn that blocks stops the run, and the resume continues the same turn.
 
 The step is saved at run start. A stop during the turn leaves it `pending`, so the next pass writes again from a fresh
-conversation, while `written` and `failed` are never retried. A run saved before the field existed does not write a
-close-out. The close-out turn's spend joins the run totals and the summary's per-model rows, and no phase or task
-totals.
+conversation, while `written` and `failed` are never retried. When `implement.closeout.auto_close` is `true` (default),
+a written close-out triggers auto-close after `summary.md` is written: it folds the change into `docs/decisions/<slug>.md`,
+refreshes existing docs indexes using the project name, deletes `changes/<slug>/`, snapshots a `close` checkpoint (and
+materializes it in real-commit modes), and updates `.good-vibes/runs/<id>/summary.md`. Auto-close failures are soft:
+the worktree resets to the pre-close tree so `good-vibes done` still works, and a settled close (`closed`, `skipped`,
+`failed`) never repeats on resume. The close-out turn's spend joins the run totals and per-model rows.
 
 ## Run summary
 
@@ -1130,9 +1134,9 @@ records the slug, run id, outcome (`done` or `stopped`), and generation time.
 
 The summary covers:
 
-- **Outcome**: done or stopped, the branch, each final reviewer's verdict and issue count, any open issues, and a
-  `Close-out` line that reads `written`, `pending`, or `not written (<reason>)` (or `not written` when no reason is
-  saved). A run that does not write a close-out omits it.
+- **Outcome**: done or stopped, the branch, each final reviewer's verdict and issue count, any open issues, a `Close-out`
+  line (`written`, `pending`, or `not written (<reason>)`), and a `Close` line (`closed (<ADRPath>)`,
+  `skipped (<reason>)`, `failed (<reason>)`, or `pending`) when enabled.
 - **Totals**: tasks, phases, checkpoints, duration, cost (`$—` when no harness reported any), fresh input, cache-read,
   cache-write, and output tokens, and a table of tokens and spend per model when the run recorded any. Duration, cost,
   and tokens come from the run's usage rollup, counting unlanded lanes, in-flight windows, and the close-out turn

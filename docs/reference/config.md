@@ -120,6 +120,7 @@ already uses the XDG path, and Windows uses `%AppData%\good-vibes\config.toml`.
 | `implement.final.land` | `ask` | What happens when an approved run ends: ask on a terminal, merge, check out the branch, or none to leave the commit command for later. |
 | `implement.closeout.enabled` | `true` | Write closeout.md in the change folder after the final gate approves. |
 | `implement.closeout.worker` | `""` | Role that writes it: harness, harness:tier, or harness@model. Empty uses the final gate's worker. |
+| `implement.closeout.auto_close` | `true` | Fold closeout.md into the decision ADR and remove changes/<slug>/ before landing. |
 | `implement.ignore_harnesses` | `[]` | Harnesses hidden from the picker and `models` |
 | `implement.review_context` | `[]` | Files whose contents the first turn of each reviewer conversation includes |
 | `implement.prompts.reviewer` | `""` | Replacement task-review prompt template |
@@ -522,6 +523,7 @@ on by default:
 [implement.closeout]
 enabled = true
 worker = ""
+auto_close = true
 
 [implement.prompts]
 closeout = ""
@@ -529,14 +531,16 @@ closeout = ""
 
 `enabled = false` writes no state and starts no turn. `worker` names the role that writes it: harness, harness:tier, or
 harness@model. Empty uses the final gate's worker, then the last phase's worker when the run has no final gate; the run
-saves the resolved role. `implement.prompts.closeout` replaces the close-out template. The template receives `.Slug`,
-`.Proposal`, `.Design` without its TODO, `.Handoffs`, `.Intent`, `.Good`, `.GoodList`, `.OutputPath`, and `.Guide`, the
-close-out contract shared with the `gv-close` skill. An override must write the four sections or the turn fails.
+saves the resolved role. `auto_close = true` (default) folds a written close-out into `docs/decisions/<slug>.md`,
+refreshes any existing docs indexes, deletes `changes/<slug>/`, and records a `close` checkpoint before landing;
+`auto_close = false` leaves `good-vibes done <slug>` for after landing. `implement.prompts.closeout` replaces the
+close-out template, receiving `.Slug`, `.Proposal`, `.Design` without its TODO, `.Handoffs`, `.Intent`, `.Good`,
+`.GoodList`, `.OutputPath`, and `.Guide`. An override must write the four sections or the turn fails.
 
-The turn fails softly: a turn error, a timeout, a missing file, or a file that is still invalid after one repair turn
-leaves the run `done` with `close-out: not written (<reason>)` in the summary and `status`, and the `gv-close` skill
-still works. An existing close-out is kept and starts no turn. The run saves the worker and the template setting, so a
-resume keeps them and never writes a finished step twice. See [close-out](../concepts/orchestrated-runs.md#close-out).
+The turn fails softly: a turn error, timeout, missing file, or invalid file after one repair turn leaves the run `done`
+with `close-out: not written (<reason>)` and skips auto-close so `gv-close` and `good-vibes done` still work. An
+existing close-out is kept without starting a turn. The run saves these settings at start so a resume never repeats a
+finished step. See [close-out](../concepts/orchestrated-runs.md#close-out).
 
 ### Reviewer standards and prompts
 

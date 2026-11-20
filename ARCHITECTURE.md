@@ -19,10 +19,9 @@ flowchart LR
   AGENT[agent] -->|design| CHANGE
   CHANGE -->|implement| RUN[session or orchestrated run]
   RUN -->|verify, review, checkpoint| WT[run worktree]
-  WT -->|merge| MAIN[main checkout]
-  MAIN -->|docs update| DOCS[living docs]
-  MAIN -->|done| ADR[ADR in docs/decisions]
-  ADR -->|delete folder| END[no change folder]
+  WT -->|auto-close| ADR[ADR in docs/decisions]
+  ADR -->|land| MAIN[main checkout]
+  WT -.->|manual: land, docs, done| MAIN
 ```
 
 ## Code map
@@ -46,8 +45,7 @@ flowchart TD
   IMPL --> FLOW
 ```
 
-`cli` stays thin: parse arguments, call one package, print the result. `check` and `implement` hold shared judgments;
-`orchestrate` owns the start and resume plans.
+`cli` parses arguments, calls one package, and prints; `check` and `implement` hold shared judgments; `orchestrate` owns start and resume plans.
 
 ### Orchestration and adapters
 
@@ -98,7 +96,7 @@ stateDiagram-v2
   accepted --> designed: the TODO grammar passes
   designed --> implementing: a session or run starts
   implementing --> implementing: one task per turn
-  implementing --> closed: good-vibes done
+  implementing --> closed: auto-close in worktree or good-vibes done
   closed --> ADR: the only lasting record
   ADR --> [*]
 ```

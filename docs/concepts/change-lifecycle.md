@@ -46,10 +46,10 @@ Each step leaves a file the next one reads, and the ADR keeps the decision after
 `good-vibes status` lists active changes. A leftover archive folder from an older version is skipped.
 
 An orchestrated run works in `.good-vibes/worktrees/<slug>`. After the run finishes, `status` keeps reading that
-worktree until its tasks are landed in the main checkout, so a completed run does not drop back to zero before
-`good-vibes commit <slug> --merge` or `--checkout`. It also flags open reviews with `(reviews D/T)` or
-`(gate: unapproved)`, and `status <slug>` prints `reviews: D/T passed` when `## Reviews` is present, alongside the final
-gate's stage and the path to the run summary.
+worktree (or the run's close state once auto-close deletes the change folder) until its work lands in the main
+checkout, so a completed run does not drop back to zero before `good-vibes commit <slug> --merge` or `--checkout`. It
+also flags open reviews with `(reviews D/T)` or `(gate: unapproved)`, and `status <slug>` prints `reviews: D/T passed`
+when `## Reviews` is present, alongside the final gate's stage, the close state, and the path to the run summary.
 
 When an orchestrated run ends, the binary writes `changes/<slug>/summary.md` with the outcome, totals, phase notes, gate
 result, and open issues. The summary lands with the branch and gives the close-out its facts.
@@ -87,17 +87,20 @@ list, and the rules check and implement enforce on them.
    proposal, the design, the latest handoff, and that phase's tasks. Manual runs work the phases in order and update the
    docs each phase invalidates. Orchestrated runs work in a linked worktree and leave hidden checkpoints; see
    [orchestrated runs](orchestrated-runs.md#worktree-and-main-tree) for landing the branch.
-5. **Close out.** An orchestrated run writes `changes/<slug>/closeout.md` at the end of the run. See
-   [close-out](orchestrated-runs.md#close-out). For a change that did not run, or a close-out that needs a redo, the
-   `gv-close` skill reads the proposal, design, run summary when one exists, and handoffs, then writes or fixes
-   `changes/<slug>/closeout.md`. The summary's `Docs checked` section is carried into the ADR as the record of what was
-   judged, so the close-out mentions a doc only when a judgment needs explaining.
-6. **Done.** `good-vibes done <slug>` writes `docs/decisions/<slug>.md` from the proposal and the close-out, then
-   deletes `changes/<slug>/`. It also removes any leftover run worktree under `.good-vibes/worktrees/<slug>`, deletes
-   the change's hidden `refs/good-vibes/<slug>/*` checkpoint refs, and deletes the local run branch when it is already
-   merged into the current branch. Anything worth keeping must be in the ADR or `docs/` by then. Pass several slugs to
-   close a batch: `done` checks every change before it writes anything, refuses the whole batch when one is not ready,
-   and closes a ready batch in dependency order.
+5. **Close out.** An orchestrated run writes `changes/<slug>/closeout.md` at the end of the run and, with auto-close
+   on (the default), folds it into the decision ADR, refreshes any existing docs index, deletes the change folder, and
+   records a close checkpoint before landing. See [close-out](orchestrated-runs.md#close-out). For a manual change,
+   disabled auto-close, or a failed close-out, the `gv-close` skill reads the proposal, design, run summary when one
+   exists, and handoffs, then writes or fixes `changes/<slug>/closeout.md`. The summary's `Docs checked` section is
+   carried into the ADR as the record of what was judged, so the close-out mentions a doc only when a judgment needs
+   explaining.
+6. **Done.** When a change was not auto-closed during an orchestrated run, `good-vibes done <slug>` writes
+   `docs/decisions/<slug>.md` from the proposal and the close-out, then deletes `changes/<slug>/`. It also removes any
+   leftover run worktree under `.good-vibes/worktrees/<slug>`, deletes the change's hidden `refs/good-vibes/<slug>/*`
+   checkpoint refs, and deletes the local run branch when it is already merged into the current branch. Anything worth
+   keeping must be in the ADR or `docs/` by then. Pass several slugs to close a batch: `done` checks every change
+   before it writes anything, refuses the whole batch when one is not ready, and closes a ready batch in dependency
+   order.
 
 ## The TODO contract
 
