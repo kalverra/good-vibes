@@ -271,7 +271,7 @@ helpers with unit tests)
       `internal/config/defaults.toml`, and config tests, and add `CloseState` (`ClosePending`, `CloseDone`,
       `CloseSkipped`, `CloseFailed`), `Run.Close`, `CloseLine`, and `Checkpoint.Close` to
       `internal/orchestrate/state.go`.
-- [ ] Move the pure ADR provenance helpers (`BuildDoneProvenance`, `HandoffFilesTouched`) from `internal/cli/done.go`
+- [x] Move the pure ADR provenance helpers (`BuildDoneProvenance`, `HandoffFilesTouched`) from `internal/cli/done.go`
       into `internal/change/provenance.go`, wire `internal/cli/done.go` to use them, and add unit tests in
       `internal/change` covering git-diff dirs, handoff fallback, and `Docs checked` related doc IDs.
 
