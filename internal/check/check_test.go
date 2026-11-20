@@ -172,6 +172,71 @@ func TestChangeUnratedEffortPasses(t *testing.T) {
 	assert.Empty(t, check.Change(c, config.Config{}, noDependencies(c)))
 }
 
+func TestChangeBadProposalRatings(t *testing.T) {
+	t.Parallel()
+	text := proposal("proposed", "complexity: extreme\nrisk: EPIC\n")
+	c := newChange(t, text, "")
+
+	findings := check.Change(c, config.Config{}, noDependencies(c))
+	require.Len(t, findings, 2)
+	assert.Equal(t, "complexity", findings[0].Rule)
+	assert.Equal(t, c.ProposalPath(), findings[0].Path)
+	assert.Equal(t, fmt.Sprintf("line %d: complexity %q is not low, medium, or high",
+		lineOf(text, "complexity:"), "extreme"), findings[0].Message)
+	assert.Equal(t, "risk", findings[1].Rule)
+	assert.Equal(t, c.ProposalPath(), findings[1].Path)
+	assert.Equal(t, fmt.Sprintf("line %d: risk %q is not low, medium, or high",
+		lineOf(text, "risk:"), "EPIC"), findings[1].Message)
+}
+
+func TestChangeDesignLevelRatingsRejected(t *testing.T) {
+	t.Parallel()
+	design := "# Design: Demo\n\n## Context\n\nA.\n\n## Approach\n\nB.\n\n## Verification\n\nV.\n\n" +
+		"## Risks\n\nC.\n\n## TODO\n\nComplexity: medium (overall)\nRisk: high (overall)\n\n" +
+		"### Phase 1: One\n- [ ] task\n- [ ] Docs: none (n/a)\n"
+	c := newChange(t, proposal("proposed", ""), design)
+
+	findings := check.Change(c, config.Config{}, noDependencies(c))
+	require.Len(t, findings, 2)
+	assert.Equal(t, "todo", findings[0].Rule)
+	assert.Equal(t, c.DesignPath(), findings[0].Path)
+	assert.Equal(t, fmt.Sprintf("line %d: design-level ratings are not allowed; rate each phase instead",
+		lineOf(design, "Complexity:")), findings[0].Message)
+	assert.Equal(t, "todo", findings[1].Rule)
+	assert.Equal(t, fmt.Sprintf("line %d: design-level ratings are not allowed; rate each phase instead",
+		lineOf(design, "Risk:")), findings[1].Message)
+}
+
+func TestChangeBadPhaseRatings(t *testing.T) {
+	t.Parallel()
+	design := "# Design: Demo\n\n## Context\n\nA.\n\n## Approach\n\nB.\n\n## Verification\n\nV.\n\n" +
+		"## Risks\n\nC.\n\n## TODO\n\n### Phase 1: One\nComplexity: extreme (too much)\nRisk: EPIC (also too much)\n" +
+		"- [ ] task\n- [ ] Docs: none (n/a)\n"
+	c := newChange(t, proposal("proposed", ""), design)
+
+	findings := check.Change(c, config.Config{}, noDependencies(c))
+	require.Len(t, findings, 2)
+	assert.Equal(t, "complexity", findings[0].Rule)
+	assert.Equal(t, c.DesignPath(), findings[0].Path)
+	assert.Equal(t, fmt.Sprintf("line %d: complexity %q is not low, medium, or high",
+		lineOf(design, "Complexity:"), "extreme"), findings[0].Message)
+	assert.Equal(t, "risk", findings[1].Rule)
+	assert.Equal(t, c.DesignPath(), findings[1].Path)
+	assert.Equal(t, fmt.Sprintf("line %d: risk %q is not low, medium, or high",
+		lineOf(design, "Risk:"), "EPIC"), findings[1].Message)
+}
+
+func TestChangeValidRatingsPass(t *testing.T) {
+	t.Parallel()
+	prop := proposal("designed", "complexity: LOW\nrisk: Medium\n")
+	design := "# Design: Demo\n\n## Context\n\nA.\n\n## Approach\n\nB.\n\n## Verification\n\nV.\n\n" +
+		"## Risks\n\nC.\n\n## TODO\n\n### Phase 1: One\nComplexity: medium (reason)\nRisk: high (reason)\n" +
+		"- [ ] task\n- [ ] Docs: none (n/a)\n"
+	c := newChange(t, prop, design)
+
+	assert.Empty(t, check.Change(c, config.Config{}, noDependencies(c)))
+}
+
 func TestChangeAcceptsRunSummary(t *testing.T) {
 	t.Parallel()
 	c := newChange(t, proposal("designed", ""), validDesign)

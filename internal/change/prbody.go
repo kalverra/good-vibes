@@ -274,6 +274,9 @@ func isDecisionMetaParagraph(p string) bool {
 		"why this way",
 		"why `",
 		"effort is",
+		"complexity is",
+		"risk is",
+		"complexity and risk",
 		"this beats",
 		"no high-level doc",
 	} {

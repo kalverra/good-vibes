@@ -369,7 +369,18 @@ func proposalFindings(c *change.Change, proposal *change.Proposal, cfg config.Co
 	if !change.ValidDate(proposal.Meta.Created) {
 		add("proposal", fmt.Sprintf("created %q is not a %s date", proposal.Meta.Created, change.DateLayout))
 	}
-	if finding, ok := effortFinding(path, proposal.Meta.Effort, proposalEffortLine(path)); ok {
+	if finding, ok := effortFinding(path, proposal.Meta.Effort, proposalKeyLine(path, "effort:")); ok {
+		findings = append(findings, finding)
+	}
+	if finding, ok := levelFinding(
+		path,
+		"complexity",
+		proposal.Meta.Complexity,
+		proposalKeyLine(path, "complexity:"),
+	); ok {
+		findings = append(findings, finding)
+	}
+	if finding, ok := levelFinding(path, "risk", proposal.Meta.Risk, proposalKeyLine(path, "risk:")); ok {
 		findings = append(findings, finding)
 	}
 	for _, section := range change.ProposalSections {
@@ -438,8 +449,17 @@ func designFindings(c *change.Change, status change.Status) []Finding {
 	if finding, ok := effortFinding(path, todo.Effort, todo.EffortLine); ok {
 		findings = append(findings, finding)
 	}
+	for _, line := range todo.DesignRatingLines {
+		add("todo", fmt.Sprintf("line %d: design-level ratings are not allowed; rate each phase instead", line))
+	}
 	for _, phase := range todo.Phases {
 		if finding, ok := effortFinding(path, phase.Effort, phase.EffortLine); ok {
+			findings = append(findings, finding)
+		}
+		if finding, ok := levelFinding(path, "complexity", phase.Complexity, phase.ComplexityLine); ok {
+			findings = append(findings, finding)
+		}
+		if finding, ok := levelFinding(path, "risk", phase.Risk, phase.RiskLine); ok {
 			findings = append(findings, finding)
 		}
 	}
@@ -483,9 +503,21 @@ func effortFinding(path string, level change.Effort, line int) (Finding, bool) {
 	return Finding{Path: path, Rule: "effort", Severity: Error, Message: message}, true
 }
 
-// proposalEffortLine finds the front matter line of the effort key for an
-// error message.
-func proposalEffortLine(path string) int {
+// levelFinding reports an unknown complexity or risk rating. The line points at
+// the rating line when the parser recorded one.
+func levelFinding(path, axis string, level change.Level, line int) (Finding, bool) {
+	if _, ok := change.ParseLevel(string(level)); ok {
+		return Finding{}, false
+	}
+	message := fmt.Sprintf("%s %q is not low, medium, or high", axis, level)
+	if line > 0 {
+		message = fmt.Sprintf("line %d: %s", line, message)
+	}
+	return Finding{Path: path, Rule: axis, Severity: Error, Message: message}, true
+}
+
+// proposalKeyLine finds the front matter line of a key for an error message.
+func proposalKeyLine(path, key string) int {
 	content, err := os.ReadFile(path) //nolint:gosec // path is the change's proposal file
 	if err != nil {
 		return 0
@@ -495,7 +527,7 @@ func proposalEffortLine(path string) int {
 		return 0
 	}
 	for i, line := range strings.Split(string(header), "\n") {
-		if strings.HasPrefix(strings.TrimSpace(line), "effort:") {
+		if strings.HasPrefix(strings.TrimSpace(line), key) {
 			return i + 2 // header line zero follows the opening delimiter line
 		}
 	}

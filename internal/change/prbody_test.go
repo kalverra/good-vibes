@@ -261,6 +261,39 @@ Tasks:
 			},
 		},
 		{
+			name: "skips complexity and risk meta paragraphs in Decision",
+			in: change.PRBodyInput{
+				Slug: "rating-meta",
+				Proposal: `---
+slug: rating-meta
+status: proposed
+---
+
+## Context
+
+Old parser is brittle.
+
+## Decision
+
+Complexity is low; risk is medium.
+
+Complexity and risk are both low.
+
+Risk is high because it changes auth.
+
+Replace the parser with a strict decoder.
+`,
+			},
+			contains: []string{
+				"## Intent\n\nOld parser is brittle. Replace the parser with a strict decoder.",
+			},
+			absent: []string{
+				"Complexity is low",
+				"Complexity and risk",
+				"Risk is high",
+			},
+		},
+		{
 			name:    "empty ADR and proposal returns error",
 			in:      change.PRBodyInput{Slug: "missing"},
 			wantErr: `change "missing" has neither ADR nor proposal content`,

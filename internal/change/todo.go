@@ -20,6 +20,9 @@ type Todo struct {
 	EffortReason string
 	// EffortLine is where the design's rating line sits in the body.
 	EffortLine int
+	// DesignRatingLines records line numbers where `Complexity:` or `Risk:`
+	// appeared under `## TODO` before Phase 1, which `check` rejects.
+	DesignRatingLines []int
 }
 
 // Phase is one ordered group of tasks.
@@ -35,6 +38,18 @@ type Phase struct {
 	EffortReason string
 	// EffortLine is where the phase's rating line sits in the body.
 	EffortLine int
+	// Complexity is the phase's raw complexity rating.
+	Complexity Level
+	// ComplexityReason is the text after the phase's complexity level.
+	ComplexityReason string
+	// ComplexityLine is where the phase's complexity line sits in the body.
+	ComplexityLine int
+	// Risk is the phase's raw risk rating.
+	Risk Level
+	// RiskReason is the text after the phase's risk level.
+	RiskReason string
+	// RiskLine is where the phase's risk line sits in the body.
+	RiskLine int
 	// Number is the phase's 1-based position in the TODO, not the number
 	// written in its heading. Handoffs use it for their file name.
 	Number int
@@ -104,6 +119,16 @@ func ParseTodo(body string) (*Todo, error) {
 					current = nil
 					continue
 				}
+				if _, _, ok := parseRatingLine(trimmed, "complexity:"); ok {
+					todo.DesignRatingLines = append(todo.DesignRatingLines, i+1)
+					current = nil
+					continue
+				}
+				if _, _, ok := parseRatingLine(trimmed, "risk:"); ok {
+					todo.DesignRatingLines = append(todo.DesignRatingLines, i+1)
+					current = nil
+					continue
+				}
 			} else {
 				phase := &todo.Phases[len(todo.Phases)-1]
 				if len(phase.Tasks) == 0 {
@@ -116,6 +141,20 @@ func ParseTodo(body string) (*Todo, error) {
 						phase.Effort = level
 						phase.EffortReason = reason
 						phase.EffortLine = i + 1
+						current = nil
+						continue
+					}
+					if level, reason, ok := parseRatingLine(trimmed, "complexity:"); ok {
+						phase.Complexity = level
+						phase.ComplexityReason = reason
+						phase.ComplexityLine = i + 1
+						current = nil
+						continue
+					}
+					if level, reason, ok := parseRatingLine(trimmed, "risk:"); ok {
+						phase.Risk = level
+						phase.RiskReason = reason
+						phase.RiskLine = i + 1
 						current = nil
 						continue
 					}
@@ -205,6 +244,42 @@ func EffectiveEffort(design *Todo, meta Meta) Effort {
 		return design.Effort
 	}
 	return meta.Effort
+}
+
+// Ratings returns the phase's own complexity and risk ratings with no fallback.
+func (p Phase) Ratings() Ratings {
+	return Ratings{
+		Complexity: p.Complexity,
+		Risk:       p.Risk,
+	}
+}
+
+// MaxRatings computes the highest valid complexity and risk levels independently
+// across all phases.
+func (t *Todo) MaxRatings() Ratings {
+	if t == nil {
+		return Ratings{}
+	}
+	var out Ratings
+	for _, phase := range t.Phases {
+		out.Complexity = MaxLevel(out.Complexity, phase.Complexity)
+		out.Risk = MaxLevel(out.Risk, phase.Risk)
+	}
+	return out
+}
+
+// EffectiveRatings uses Todo.MaxRatings per axis when any phase rates that
+// axis, falling back to meta.Complexity or meta.Risk only when no phase rated
+// that axis (or no design exists yet).
+func EffectiveRatings(design *Todo, meta Meta) Ratings {
+	out := design.MaxRatings()
+	if out.Complexity == "" {
+		out.Complexity = meta.Complexity
+	}
+	if out.Risk == "" {
+		out.Risk = meta.Risk
+	}
+	return out
 }
 
 // Groups returns the parallel groups in the order their names first appear.

@@ -307,6 +307,115 @@ func TestEffectiveEffort(t *testing.T) {
 		change.EffectiveEffort(&change.Todo{Effort: change.EffortHard}, meta), "the design replaces the proposal")
 }
 
+func TestParseTodoRatings(t *testing.T) {
+	t.Parallel()
+	body := "# Design\n\n## TODO\n\n" +
+		"### Phase 1: Low complexity, high risk\n" +
+		"Complexity: low (mechanical rename)\n" +
+		"Risk: HIGH (public feed contract)\n" +
+		"- [ ] task\n" +
+		"- [ ] Docs: none (n/a)\n\n" +
+		"### Phase 2: Parallel and risk first\n" +
+		"Parallel: surfaces\n" +
+		"Risk: medium\n" +
+		"Complexity: MEDIUM (touches parser)\n" +
+		"- [ ] task\n" +
+		"- [ ] Docs: none (n/a)\n\n" +
+		"### Phase 3: Unrated phase\n" +
+		"Parallel: surfaces\n" +
+		"- [ ] task\n" +
+		"- [ ] Docs: none (n/a)\n"
+
+	todo, err := change.ParseTodo(body)
+	require.NoError(t, err)
+	require.Len(t, todo.Phases, 3)
+	assert.Empty(t, todo.DesignRatingLines)
+
+	p1 := todo.Phases[0]
+	assert.Equal(t, change.LevelLow, p1.Complexity)
+	assert.Equal(t, "(mechanical rename)", p1.ComplexityReason)
+	assert.Equal(t, 6, p1.ComplexityLine)
+	assert.Equal(t, change.LevelHigh, p1.Risk)
+	assert.Equal(t, "(public feed contract)", p1.RiskReason)
+	assert.Equal(t, 7, p1.RiskLine)
+	assert.Equal(t, change.Ratings{Complexity: change.LevelLow, Risk: change.LevelHigh}, p1.Ratings())
+
+	p2 := todo.Phases[1]
+	assert.Equal(t, "surfaces", p2.Group)
+	assert.Equal(t, change.LevelMedium, p2.Complexity)
+	assert.Equal(t, "(touches parser)", p2.ComplexityReason)
+	assert.Equal(t, change.LevelMedium, p2.Risk)
+	assert.Empty(t, p2.RiskReason)
+
+	p3 := todo.Phases[2]
+	assert.Empty(t, p3.Complexity)
+	assert.Empty(t, p3.Risk)
+	assert.Equal(t, change.Ratings{}, p3.Ratings(), "unrated phases do not inherit")
+
+	assert.Equal(t, change.Ratings{
+		Complexity: change.LevelMedium,
+		Risk:       change.LevelHigh,
+	}, todo.MaxRatings())
+}
+
+func TestParseTodoRatingsEdgeCases(t *testing.T) {
+	t.Parallel()
+	body := "## TODO\n\n" +
+		"Complexity: high (design-level not allowed)\n" +
+		"Risk: medium (also design-level)\n\n" +
+		"### Phase 1: One\n" +
+		"Complexity:\n" +
+		"Risk:\n" +
+		"- [ ] task\n" +
+		"Complexity: high (after task is prose)\n" +
+		"Risk: high (after task is prose)\n" +
+		"- [ ] Docs: none (n/a)\n\n" +
+		"### Phase 2: Bad raw\n" +
+		"Complexity: extreme (too much)\n" +
+		"Risk: EPIC (also too much)\n" +
+		"- [ ] task\n" +
+		"- [ ] Docs: none (n/a)\n"
+
+	todo, err := change.ParseTodo(body)
+	require.NoError(t, err)
+	assert.Equal(t, []int{3, 4}, todo.DesignRatingLines)
+
+	assert.Empty(t, todo.Phases[0].Complexity)
+	assert.Empty(t, todo.Phases[0].Risk)
+
+	assert.Equal(t, change.Level("extreme"), todo.Phases[1].Complexity)
+	assert.Equal(t, "(too much)", todo.Phases[1].ComplexityReason)
+	assert.Equal(t, change.Level("EPIC"), todo.Phases[1].Risk)
+	assert.Equal(t, "(also too much)", todo.Phases[1].RiskReason)
+}
+
+func TestEffectiveRatings(t *testing.T) {
+	t.Parallel()
+	meta := change.Meta{Complexity: change.LevelLow, Risk: change.LevelMedium}
+
+	assert.Equal(t, change.Ratings{Complexity: change.LevelLow, Risk: change.LevelMedium},
+		change.EffectiveRatings(nil, meta), "missing design falls back to proposal")
+	assert.Equal(t, change.Ratings{Complexity: change.LevelLow, Risk: change.LevelMedium},
+		change.EffectiveRatings(&change.Todo{}, meta), "unrated design falls back to proposal")
+
+	partial := &change.Todo{
+		Phases: []change.Phase{
+			{Complexity: change.LevelHigh},
+		},
+	}
+	assert.Equal(t, change.Ratings{Complexity: change.LevelHigh, Risk: change.LevelMedium},
+		change.EffectiveRatings(partial, meta), "falls back per axis only when no phase rated that axis")
+
+	both := &change.Todo{
+		Phases: []change.Phase{
+			{Complexity: change.LevelMedium, Risk: change.LevelLow},
+			{Complexity: change.LevelLow, Risk: change.LevelHigh},
+		},
+	}
+	assert.Equal(t, change.Ratings{Complexity: change.LevelMedium, Risk: change.LevelHigh},
+		change.EffectiveRatings(both, meta), "picks max per axis across phases")
+}
+
 func TestTodoGroups(t *testing.T) {
 	t.Parallel()
 	body := "## TODO\n\n" +

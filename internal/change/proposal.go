@@ -41,8 +41,10 @@ type Meta struct {
 	Tickets    []string `yaml:"tickets,omitempty"`
 	// Amends names the high-level docs this change is allowed to edit, such as
 	// architecture or glossary. check reads it to guard those docs.
-	Amends []string `yaml:"amends,omitempty"`
-	Effort Effort   `yaml:"effort,omitempty"`
+	Amends     []string `yaml:"amends,omitempty"`
+	Effort     Effort   `yaml:"effort,omitempty"`
+	Complexity Level    `yaml:"complexity,omitempty"`
+	Risk       Level    `yaml:"risk,omitempty"`
 }
 
 // LoadProposal reads the proposal for this change.
@@ -68,6 +70,8 @@ func LoadProposal(path string) (*Proposal, error) {
 		return nil, fmt.Errorf("%s: parse front matter: %w", path, err)
 	}
 	meta.Effort, _ = ParseEffort(string(meta.Effort))
+	meta.Complexity, _ = ParseLevel(string(meta.Complexity))
+	meta.Risk, _ = ParseLevel(string(meta.Risk))
 	return &Proposal{Path: path, Meta: meta, Body: string(body)}, nil
 }
 
