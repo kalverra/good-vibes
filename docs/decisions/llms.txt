@@ -14,6 +14,7 @@
 - [Review once per change by default](change-review-cadence.md): Add a third value to `review_cadence`, `change`, and make it the default.
 - [Show the CI check in the hooks guide](ci-check-snippet.md): Add a short GitHub Actions example to the git hooks guide.
 - [Write standard, why-focused commit messages for runs](commit-messages.md): Ask the worker to write a short commit subject and *why*-focused body in the task or fix note it already produces at the end of its turn, while the proposal, design, and diff are in context.
+- [Split ratings into complexity and risk](complexity-risk-ratings.md): Replace `effort` with independent **complexity** and **risk** ratings, rated per phase once designed, derived as the maximum across phases for the change as a whole, and routed independently to worker and review settings.
 - [Keep living docs concise and non-duplicative](concise-docs.md): Combine three lightweight layers so conciseness holds both during normal changes and over time: 1.
 - [Guide agents to write focused project config](configure-skill.md): Add one embedded configuration skill alongside the existing skills.
 - [Default implement and the Claude Code adapter](default-implement.md): Add `good-vibes implement <slug>`.
