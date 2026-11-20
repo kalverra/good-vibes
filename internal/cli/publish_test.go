@@ -290,7 +290,8 @@ Add token bucket middleware.
 	assert.Equal(t, "Rate limit API", prov.created[0].Title)
 	assert.Contains(t, prov.created[0].Body, "API endpoints lack throttling.")
 	assert.Contains(t, prov.created[0].Body, "Add token bucket middleware.")
-	assert.Contains(t, prov.created[0].Body, "Docs: [ADR](docs/decisions/rate-limit.md)")
+	assert.NotContains(t, prov.created[0].Body, "Docs:")
+	assert.NotContains(t, prov.created[0].Body, "docs/decisions/rate-limit.md")
 
 	// Checkpoint refs deleted; local and remote branches exist.
 	assert.Empty(t, gitIn(t, h.dir, "for-each-ref", "refs/good-vibes/rate-limit/"))

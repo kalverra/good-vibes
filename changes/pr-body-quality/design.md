@@ -169,5 +169,5 @@ Complexity: medium (spans `internal/gitx` remote/SSH alias resolution, `internal
 Risk: medium (depends on local `ssh -G` and `gh` CLI behavior verified through injected runners, and affects every published PR footer)
 
 - [x] Extend `Repo.GitHubBaseURL` in `internal/gitx/permalink.go` to resolve SSH host aliases via local `ssh -G <host>` and update `LastCommitWithPath` to use `--diff-filter=d`, with unit tests for alias resolution and deleted-file history
-- [ ] Update `resolvePRBodyLinksAt` in `internal/cli/prbody.go` and `renderPRForRevision` in `internal/cli/publish.go` to fall back to `gh repo view --json url` when git remote parsing fails and omit bare relative links when publishing to GitHub, with unit tests
+- [x] Update `resolvePRBodyLinksAt` in `internal/cli/prbody.go` and `renderPRForRevision` in `internal/cli/publish.go` to fall back to `gh repo view --json url` when git remote parsing fails and omit bare relative links when publishing to GitHub, with unit tests
 - [ ] Docs: update `docs/concepts/change-lifecycle.md` and `docs/reference/commands.md` for diagram-first PR bodies, removal of `"Touched areas"`, and SSH-alias / GitHub permalink resolution

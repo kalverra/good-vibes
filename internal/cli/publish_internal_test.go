@@ -89,3 +89,50 @@ Add token bucket middleware.
 			" · [ADR](https://github.com/acme/widget/blob/"+adrSHA+"/docs/decisions/rate-limit.md)",
 	)
 }
+
+func TestRenderPRForRevisionOmitsRelativeLinksWithoutGitHubRemote(t *testing.T) {
+	t.Parallel()
+
+	dir := t.TempDir()
+	runGit(t, dir, "init")
+	runGit(t, dir, "config", "user.email", "test@example.com")
+	runGit(t, dir, "config", "user.name", "Test")
+	runGit(t, dir, "branch", "-M", "main")
+	runGit(t, dir, "remote", "add", "origin", "https://example.com/acme/widget.git")
+
+	require.NoError(t, fsx.WriteFile(filepath.Join(dir, "README.md"), []byte("# Widget\n")))
+	runGit(t, dir, "add", ".")
+	runGit(t, dir, "commit", "-m", "Initial commit")
+
+	runGit(t, dir, "checkout", "-b", "gv/no-gh", "main")
+	require.NoError(t, fsx.WriteFile(filepath.Join(dir, "docs", "decisions", "no-gh.md"), []byte(`---
+id: no-gh
+title: No GitHub remote
+type: decision
+summary: Omit relative links on publish.
+---
+
+# No GitHub remote
+
+## Context
+
+Publish runs without a resolved GitHub URL.
+
+## Decision
+
+Omit the Docs footer instead of emitting relative paths.
+`)))
+	runGit(t, dir, "add", "-A")
+	runGit(t, dir, "commit", "-m", "Add no-gh ADR")
+	runGit(t, dir, "checkout", "main")
+
+	loaded, err := config.Load(config.Options{Dir: dir})
+	require.NoError(t, err)
+
+	title, body, err := renderPRForRevision(loaded.Config, dir, "gv/no-gh", "origin", "no-gh", nil)
+	require.NoError(t, err)
+	assert.Equal(t, "No GitHub remote", title)
+	assert.Contains(t, body, "Publish runs without a resolved GitHub URL.")
+	assert.NotContains(t, body, "Docs:")
+	assert.NotContains(t, body, "docs/decisions/no-gh.md")
+}

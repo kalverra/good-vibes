@@ -365,7 +365,7 @@ func renderPRForRevision(
 	if err != nil {
 		return "", "", err
 	}
-	in.Links = resolvePRBodyLinksAt(dir, remote, rev, links)
+	in.Links = resolvePRBodyLinksAt(dir, remote, rev, links, prLinkOptions{requireAbsolute: true})
 	body, err = change.RenderPRBody(in)
 	if err != nil {
 		return "", "", err

@@ -1096,7 +1096,8 @@ func TestApplyLandScreenOpenPRAutoClosedKeepsMainOnMain(t *testing.T) {
 	assert.True(t, prov.created[0].Draft)
 	assert.Equal(t, "Rate limit API", prov.created[0].Title)
 	assert.Contains(t, prov.created[0].Body, "Need rate-limit-api.")
-	assert.Contains(t, prov.created[0].Body, "Docs: [ADR](docs/decisions/rate-limit-api.md)")
+	assert.NotContains(t, prov.created[0].Body, "Docs:")
+	assert.NotContains(t, prov.created[0].Body, "docs/decisions/rate-limit-api.md")
 	assert.Contains(t, out.String(), "https://github.com/acme/widget/pull/11")
 
 	saved, err := orchestrate.NewStore(h.dir).Latest("rate-limit-api")

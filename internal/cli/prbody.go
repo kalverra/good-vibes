@@ -1,11 +1,16 @@
 package cli
 
 import (
+	"context"
 	"errors"
 	"fmt"
+	"net/url"
 	"os"
+	"os/exec"
 	"path"
 	"path/filepath"
+	"strings"
+	"time"
 
 	"github.com/spf13/cobra"
 
@@ -156,13 +161,36 @@ func readPRFile(p string) (string, bool, error) {
 	return string(data), true, nil
 }
 
-func resolvePRBodyLinks(dir, remote string, paths prBodyLinkPaths) change.PRBodyLinks {
-	return resolvePRBodyLinksAt(dir, remote, "", paths)
+const ghRepoViewTimeout = 5 * time.Second
+
+type prLinkOptions struct {
+	requireAbsolute bool
+	ghRepoURL       func(dir string) (string, bool)
 }
 
-func resolvePRBodyLinksAt(dir, remote, rev string, paths prBodyLinkPaths) change.PRBodyLinks {
+func resolvePRBodyLinks(dir, remote string, paths prBodyLinkPaths) change.PRBodyLinks {
+	return resolvePRBodyLinksAt(dir, remote, "", paths, prLinkOptions{})
+}
+
+func resolvePRBodyLinksAt(
+	dir, remote, rev string,
+	paths prBodyLinkPaths,
+	opts prLinkOptions,
+) change.PRBodyLinks {
 	repo := gitx.New(dir)
 	baseURL, hasGitHub := repo.GitHubBaseURL(remote)
+	if !hasGitHub {
+		ghLookup := opts.ghRepoURL
+		if ghLookup == nil && repo.IsRepo() {
+			ghLookup = ghRepoViewURL
+		}
+		if ghLookup != nil {
+			baseURL, hasGitHub = ghLookup(dir)
+		}
+	}
+	if !hasGitHub && opts.requireAbsolute {
+		return change.PRBodyLinks{}
+	}
 	linkRev := rev
 	if linkRev == "" {
 		linkRev = "HEAD"
@@ -197,4 +225,21 @@ func resolvePRBodyLinksAt(dir, remote, rev string, paths prBodyLinkPaths) change
 		Design:   resolve(paths.design),
 		ADR:      resolve(paths.adr),
 	}
+}
+
+func ghRepoViewURL(dir string) (string, bool) {
+	ctx, cancel := context.WithTimeout(context.Background(), ghRepoViewTimeout)
+	defer cancel()
+	cmd := exec.CommandContext(ctx, "gh", "repo", "view", "--json", "url", "-q", ".url")
+	cmd.Dir = dir
+	out, err := cmd.Output()
+	if err != nil {
+		return "", false
+	}
+	raw := strings.TrimRight(strings.TrimSpace(string(out)), "/")
+	u, err := url.Parse(raw)
+	if err != nil || (u.Scheme != "https" && u.Scheme != "http") || u.Host == "" || strings.Trim(u.Path, "/") == "" {
+		return "", false
+	}
+	return raw, true
 }
