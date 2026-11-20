@@ -612,6 +612,12 @@ proposal H1, and bodies come from `pr-body` evaluated at the pushed branch. Depe
 call `gh stack link` (warning and keeping chained-base PRs if GitHub Stacks is unavailable). After publishing, local
 checkpoint refs are removed while the local branch stays intact.
 
+`pr-body` drafts `## Intent`, `## Changes` (up to two Mermaid diagrams from `Overview` or `Decision`, then `Consequences`
+bullets or collapsed details without `"Touched areas"`), `## Notes`, and `Docs:` links. Permalinks resolve literal
+`github.com` remotes, SSH host aliases via `ssh -G`, and `gh repo view` as a fallback, pointing each file to its last
+non-deleted commit. `pr-body` falls back to repo-relative paths offline, whereas `pr` omits `Docs:` when no GitHub URL
+can be resolved.
+
 ## Docs
 
 <!-- good-vibes:generated commands-docs -->

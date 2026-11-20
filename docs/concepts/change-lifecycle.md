@@ -159,19 +159,22 @@ docs.
 ## Drafting a PR body
 
 `good-vibes pr-body <slug>` writes a concise Markdown PR body to stdout. For a closed change, it reads the ADR; for an
-active change, it falls back to the proposal plus any close-out and run summary. The output distills the intent,
-carries up to two Mermaid diagrams and collapsed detail blocks, lists trade-offs when present, and ends with links to
-the proposal, design, and ADR.
+active change, it falls back to the proposal plus any close-out and run summary. The output distills the intent, leads
+the Changes section with up to two Mermaid diagrams from Overview (falling back to Decision when Overview has none)
+followed by concise bullets or collapsed detail blocks from Consequences (without a Touched areas block), lists
+trade-offs in Notes when present, and ends with links to the proposal, design, and ADR.
 
-When the configured GitHub remote (defaulting to origin, override with `--remote`) is available, each link is a
-permalink to the last commit where that path existed in git history, so links to deleted change files keep working
-after `done`. Without a GitHub remote, links fall back to repo-relative paths for files still on disk. See the
+When a GitHub repository URL is resolved—directly from the configured remote (defaulting to origin, override with
+`--remote`), by resolving an SSH host alias via `ssh -G`, or via `gh repo view`—each link is a permalink to the last
+non-deleted commit where that path existed in git history, so links to renamed or deleted change files keep working
+after `done`. Without a GitHub URL, `pr-body` falls back to repo-relative paths for files still on disk. See the
 [commands reference](../reference/commands.md) for flags.
 
 To push finished branches and open or update pull requests directly, run `good-vibes pr <slug...>` (or
 `good-vibes pr --all` for every unmerged finished run). `pr` renders the title from the ADR or proposal and the body
-with `pr-body` against the pushed branch, opens drafts by default, orders dependent changes bottom-to-top into a stack,
-and deletes checkpoint refs while keeping the local branch.
+with `pr-body` against the pushed branch (omitting the doc links rather than emitting relative links if no GitHub URL
+resolves), opens drafts by default, orders dependent changes bottom-to-top into a stack, and deletes checkpoint refs
+while keeping the local branch.
 
 ## Closing a batch
 
