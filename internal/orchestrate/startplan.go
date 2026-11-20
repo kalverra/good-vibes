@@ -37,6 +37,7 @@ type StartChoice struct {
 	Roles                 Roles
 	Roster                []PhaseLineup // prefilled per phase; empty means fill from Roles
 	Final                 *FinalLineup
+	FinalConfig           *config.FinalConfig // choice's final-gate config (including any rating overlay); nil uses base config
 	Teams                 int
 	cfg                   config.Config // plans the final gate for an edited roster
 	canPlanFinal          bool          // true when PlanStart populated cfg for StyleOrchestrated
@@ -159,6 +160,7 @@ func PlanStart(in StartInput) (StartPlan, error) {
 			Label:        "by rating",
 			Roles:        ratingRoles,
 			Roster:       roster,
+			FinalConfig:  cloneFinalConfigPtr(ratingCfg.Implement.Final),
 			Teams:        cfg.Implement.Teams,
 			cfg:          ratingCfg,
 			canPlanFinal: true,
@@ -174,6 +176,7 @@ func PlanStart(in StartInput) (StartPlan, error) {
 		Style:        StyleOrchestrated,
 		Label:        "orchestrated",
 		Roles:        roles,
+		FinalConfig:  cloneFinalConfigPtr(cfg.Implement.Final),
 		Teams:        cfg.Implement.Teams,
 		cfg:          cfg,
 		canPlanFinal: true,
@@ -191,6 +194,7 @@ func PlanStart(in StartInput) (StartPlan, error) {
 			Label:        name,
 			Profile:      name,
 			Roles:        profileRoles[name],
+			FinalConfig:  cloneFinalConfigPtr(pCfg.Implement.Final),
 			Teams:        pCfg.Implement.Teams,
 			cfg:          pCfg,
 			canPlanFinal: true,
@@ -371,4 +375,11 @@ func overlayFinal(base, overlay config.FinalConfig) config.FinalConfig {
 		out.Land = overlay.Land
 	}
 	return out
+}
+
+func cloneFinalConfigPtr(f config.FinalConfig) *config.FinalConfig {
+	out := f
+	out.Reviewers = slices.Clone(f.Reviewers)
+	out.Verify = f.Verify.Clone()
+	return &out
 }

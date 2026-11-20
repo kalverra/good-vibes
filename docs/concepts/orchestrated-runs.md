@@ -64,8 +64,8 @@ For a multi-phase run, the screen opens on the **All phases** row with the agent
 cursor. The right pane is **Run Assignment**: its worker and reviewers apply to every phase. `tab` moves from the agent
 controls to the phase list, then the header, and back. In the phase list, `↑/↓` select the All phases row, a phase, or
 the final gate, and `enter` moves to its lineup. Run scope has no cadence key because it changes agents, not review
-timing. A confirmed run-wide edit copies its worker and reviewer list to every phase, keeps each phase's cadence, clears
-each phase's rating-prefill marker, and replans an inherited final gate. A one-phase orchestrated run focuses the same
+timing. A confirmed run-wide edit copies its worker and reviewer list to every phase, keeps each phase's cadence, clears any
+profile-prefill marker, and replans an inherited final gate. A one-phase orchestrated run focuses the same
 worker and reviewer controls without an All phases row. Single sessions and phase-boundary pickers keep their existing
 controls.
 
@@ -104,8 +104,7 @@ choice without starting a run.
 When `implement.style = "orchestrated"` and `implement.complexity` or `implement.risk` maps any rating the change uses,
 the screen adds a `by rating` style and starts on it unless `--profile` names one. Its roster prefills each phase from
 that phase's `Complexity:` and `Risk:` lines: `implement.complexity` sets the worker and `implement.risk` sets the
-reviewers and review cadence. An unmapped rating keeps the base lineup. A prefilled row says `from rating` beside its
-task count, and editing the row changes that to `edited`. Each row's title ends with its rating tags (`c:<badge>
+reviewers and review cadence. An unmapped rating keeps the base lineup. Each row's title ends with its rating tags (`c:<badge>
 r:<badge>`), with `high` in the warning tone; the right detail pane shows the selected phase's `Complexity:` and
 `Risk:` reasons above the task list. A change with no ratings shows no rating badges. The change's maximum complexity
 sets `max_rounds` (unless `--max-rounds` is passed) and its maximum risk overlays `final.*` onto `implement.final`.

@@ -770,6 +770,125 @@ run = "go vet ./..."
 	assert.Contains(t, out, "land merge")
 }
 
+func TestImplementPrintRiskFinalOverlay(t *testing.T) {
+	t.Parallel()
+	h := newHarness(t)
+	h.mustRun("init")
+	h.designedChange()
+	require.NoError(t, fsx.WriteFile(h.path("changes/rate-limit-api/design.md"), []byte(`# Design
+
+## TODO
+
+### Phase 1: Storage
+Complexity: low (small table)
+Risk: high (auth migration)
+- [ ] Add the rate_limits table
+- [ ] Docs: update docs/reference/schema.md
+`)))
+	require.NoError(t, fsx.WriteFile(h.path("good-vibes.toml"), []byte(`
+[implement]
+style = "orchestrated"
+
+[implement.final]
+reviewers = ["claude:top"]
+land = "checkout"
+
+[[implement.final.verify.checks]]
+name = "base"
+run = "go test ./..."
+
+[implement.risk.high.final]
+land = "merge"
+
+[[implement.risk.high.final.verify.checks]]
+name = "race"
+run = "go test -race ./..."
+`)))
+
+	out := h.mustRun("implement", "rate-limit-api", "--print")
+
+	assert.Contains(t, out, "final verify go test -race ./...")
+	assert.NotContains(t, out, "final verify go test ./...")
+	assert.Contains(t, out, "land merge")
+}
+
+func TestImplementStartRiskFinalOverlay(t *testing.T) {
+	t.Parallel()
+	h := newHarness(t)
+	h.mustRun("init")
+	h.designedChange()
+	const highRiskDesign = `# Design
+
+## TODO
+
+### Phase 1: Storage
+Complexity: low (small table)
+Risk: high (auth migration)
+- [ ] Add the rate_limits table
+- [ ] Docs: none (test)
+`
+	require.NoError(t, fsx.WriteFile(h.path("changes/rate-limit-api/design.md"), []byte(highRiskDesign)))
+	require.NoError(t, fsx.WriteFile(h.path("good-vibes.toml"), []byte(`
+default_harness = "claude"
+
+[implement]
+style = "orchestrated"
+review_cadence = "change"
+
+[implement.final]
+reviewers = ["claude:top"]
+land = "checkout"
+
+[[implement.final.verify.checks]]
+name = "base"
+run = "false"
+
+[implement.risk.high.final]
+land = "merge"
+
+[[implement.risk.high.final.verify.checks]]
+name = "risk-check"
+run = "touch risk-verified.txt"
+`)))
+	h.git("init", "-q", "-b", "main")
+	h.git("add", "-A")
+	h.git("commit", "-q", "-m", "base")
+
+	h.adapter = &fakeAdapter{
+		onRun: func(req agent.Request) (agent.Result, error) {
+			if req.Step.Kind == orchestrate.StepFinalReview {
+				require.NoError(t, fsx.WriteFile(
+					req.Step.Output,
+					[]byte("---\nverdict: approve\n---\n"),
+				))
+				return agent.Result{}, nil
+			}
+			if req.Step.Output != "" {
+				require.NoError(t, fsx.WriteFile(req.Step.Output, []byte("done\n")))
+			}
+			require.NoError(t, fsx.WriteFile(
+				filepath.Join(req.Dir, "changes/rate-limit-api/design.md"),
+				[]byte(strings.ReplaceAll(highRiskDesign, "- [ ]", "- [x]")),
+			))
+			return agent.Result{}, nil
+		},
+	}
+
+	h.mustRun("implement", "rate-limit-api", "--no-pick")
+
+	run, err := orchestrate.NewStore(h.dir).Latest("rate-limit-api")
+	require.NoError(t, err)
+	assert.Equal(t, orchestrate.Done, run.Status)
+	require.NotNil(t, run.Gate)
+	require.Len(t, run.Gate.Checks, 1)
+	assert.Equal(t, "risk-check", run.Gate.Checks[0].Name)
+	assert.Equal(t, "passed", run.Gate.Checks[0].State)
+	assert.Equal(t, []string{"touch risk-verified.txt"}, run.Settings.FinalVerify.Commands())
+	assert.Equal(t, config.LandMerge, run.Settings.Land)
+	_, err = os.Stat(h.path("risk-verified.txt"))
+	assert.NoError(t, err, "risk-overlaid merge land mode merged the verified change into main")
+}
+
 func TestImplementPrintResumeFinalGate(t *testing.T) {
 	t.Parallel()
 	h := newHarness(t)

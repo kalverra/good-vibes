@@ -234,7 +234,7 @@ closed with `done` reads `done` and one with no folder or ADR reads `not found`,
 linked ticket with its configured URL in parentheses, then `complexity <level>, risk <level>` (omitting unrated axes),
 then the run id, profile, worker and reviewers, saved roster, stop reason, resume or landing command, worktree,
 `reviews: D/T passed` when `## Reviews` is present, and the design's next task. Each saved roster line carries its
-phase's `[c:<badge> r:<badge>]` tag and `from <source>` when a rating or profile prefilled that row. Dependencies are
+phase's `[c:<badge> r:<badge>]` tag when rated and `from <profile>` when a profile prefilled that row. Dependencies are
 read from the main tree, never a run worktree, so a dependency closed on main stops blocking a run branch that still shows
 it open. In a parallel group it adds the tasks the unlanded lanes have approved to the design's done count and lists each
 lane's phase, task, and round.
@@ -438,7 +438,7 @@ phase with its `c:<badge> r:<badge>` rating tags, the task count, and labeled pi
 the agent controls focused. `tab` moves from those controls to the phase list, where `↑/↓` select the `All phases` row,
 a phase, or the final gate and `enter` edits the selected row. Run scope sets the worker and reviewers for every phase;
 selecting a phase edits it alone, `c` cycles that phase's review cadence, and `A` copies its worker, reviewers, and
-cadence to every phase. A run-wide edit keeps each phase's cadence, clears its rating-prefill marker, and replans an
+cadence to every phase. A run-wide edit keeps each phase's cadence, clears any profile-prefill marker, and replans an
 inherited final gate, while an explicitly configured final lineup stays independent. A one-phase run focuses the same
 controls without the `All phases` row. A mixed by-rating or resumed roster reads `mixed across phases`; navigating,
 refreshing discovery, or starting unchanged leaves it alone, and a confirmed run-wide edit replaces the saved agents. A

@@ -1,6 +1,9 @@
 package tui
 
-import "github.com/kalverra/good-vibes/internal/orchestrate"
+import (
+	"github.com/kalverra/good-vibes/internal/config"
+	"github.com/kalverra/good-vibes/internal/orchestrate"
+)
 
 // Run styles the start screen offers.
 const (
@@ -24,6 +27,8 @@ type Selection struct {
 	Roster []orchestrate.PhaseLineup
 	// Final is the edited final gate lineup. Nil leaves the gate off.
 	Final *orchestrate.FinalLineup
+	// FinalConfig is the chosen start style's final-gate config. Nil uses the base config.
+	FinalConfig *config.FinalConfig
 	// Teams is how many phases of a parallel group the run may start at once.
 	Teams int
 	// Plan is the edited resume plan. Nil for a new run.

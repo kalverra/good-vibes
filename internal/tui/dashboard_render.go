@@ -1108,7 +1108,7 @@ func (m *dashModel) renderPhaseLine(phase runview.Phase, current bool, width int
 		}
 		return planLine(okStyle.Render("✓ ")+left, doneTextStyle.Render(right), width)
 	default:
-		if badgeText := ratingBadgesText(phaseRatings(phase)); badgeText != "" {
+		if badgeText := phaseRatings(phase).Badges(); badgeText != "" {
 			title += "  " + badgeText
 		}
 		title += countText

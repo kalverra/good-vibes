@@ -278,7 +278,7 @@ reviews it; the detail pane names the gate and `c` brings them back. When the fi
 follows the phases with `fix claude · Claude Opus 4.5 · review opencode · GLM 5.3` and `reviewers from run` when its
 reviewers come from the run. A harness default reads `harness · default`, and a saved tier that no longer resolves reads
 `harness · model unavailable`. A multi-phase run opens on the `All phases` row with the agent controls focused. A
-run-wide edit sets the worker and reviewers for every phase, keeps each phase's cadence, clears its rating-prefill
+run-wide edit sets the worker and reviewers for every phase, keeps each phase's cadence, clears any profile-prefill
 marker, and replans an inherited final gate; an explicitly configured final lineup stays independent. `tab` moves from
 the agent controls to the phase list, where `↑/↓` select the All phases row, a phase, or the final gate. Selecting a
 phase edits it alone, `c` cycles its cadence, and `A` copies its lineup to every phase; `A` never copies into the final
@@ -294,9 +294,8 @@ changed roles. A resume without a saved roster keeps the old boundary picker. `-
 lineup, final verify commands, and landing choice.
 
 When `implement.complexity` or `implement.risk` maps any rating the change uses and `--profile` is not set, the screen
-adds a `by rating` style and starts on it. The style prefills each phase from its own complexity and risk ratings. A
-prefilled row says `from rating`, and editing it changes that to `edited`. Each row's title ends with its rating tags
-as `c:<badge> r:<badge>`, with `high` in the warning tone; the right detail pane shows the selected phase's
+adds a `by rating` style and starts on it. The style prefills each phase from its own complexity and risk ratings. Each
+row's title ends with its rating tags as `c:<badge> r:<badge>`, with `high` in the warning tone; the right detail pane shows the selected phase's
 `Complexity:` and `Risk:` reasons above the task list. A change with no ratings shows no rating badges. An unmapped
 rating keeps the base lineup. `--worker`, `--reviewer`, and `--no-reviewers` still fill every phase and override the
 per-phase picks. `--no-pick` and `--print` resolve the same roster the screen shows. See

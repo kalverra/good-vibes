@@ -541,6 +541,9 @@ func TestPlanStartByRatingComposition(t *testing.T) {
 		assert.Equal(t, []Role{{Harness: "codex", Tier: "top"}}, def.Final.Reviewers)
 		assert.Equal(t, FinalReviewersFromFinal, def.Final.ReviewersFrom)
 		assert.Equal(t, 5, def.Final.MaxRounds)
+		require.NotNil(t, def.FinalConfig)
+		assert.Equal(t, config.LandMerge, def.FinalConfig.Land)
+		assert.Equal(t, []string{"go test ./..."}, def.FinalConfig.Verify.Commands())
 	})
 
 	t.Run("explicit max_rounds overrides max-complexity max_rounds", func(t *testing.T) {

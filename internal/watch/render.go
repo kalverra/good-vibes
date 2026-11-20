@@ -35,7 +35,7 @@ func Render(view *runview.View, tail Tail, width int, color bool) string {
 	var b strings.Builder
 
 	header := "good-vibes watch  " + view.Slug
-	if badge := formatRatingBadges(view.Ratings); badge != "" {
+	if badge := view.Ratings.Badges(); badge != "" {
 		header += "  " + badge
 	}
 	b.WriteString(paint(color, styleBold, fit(header, width)))
@@ -58,7 +58,7 @@ func Render(view *runview.View, tail Tail, width int, color bool) string {
 		position = strconv.Itoa(view.Position.Phase)
 	}
 	phaseLine := position + "  " + view.Position.PhaseName
-	if badge := formatRatingBadges(phaseRatings(view, view.Position.Phase)); badge != "" {
+	if badge := phaseRatings(view, view.Position.Phase).Badges(); badge != "" {
 		phaseLine += "  " + badge
 	}
 	line(&b, width, "phase", phaseLine)
@@ -140,18 +140,6 @@ func phaseRatings(view *runview.View, number int) change.Ratings {
 	return change.Ratings{}
 }
 
-// formatRatingBadges formats compact complexity and risk badges, omitting empty axes.
-func formatRatingBadges(r change.Ratings) string {
-	var parts []string
-	if b := r.Complexity.Badge(); b != "" {
-		parts = append(parts, "c:"+b)
-	}
-	if b := r.Risk.Badge(); b != "" {
-		parts = append(parts, "r:"+b)
-	}
-	return strings.Join(parts, " ")
-}
-
 // renderFinalGate draws the whole-change gate and its newest verdict.
 func renderFinalGate(
 	b *strings.Builder,
@@ -207,7 +195,7 @@ func renderLanes(
 		if lane.PhaseName != "" {
 			position = lane.PhaseName
 		}
-		if badge := formatRatingBadges(phaseRatings(view, lane.Phase)); badge != "" {
+		if badge := phaseRatings(view, lane.Phase).Badges(); badge != "" {
 			position += "  " + badge
 		}
 		task := fmt.Sprintf("task %d", lane.Task)

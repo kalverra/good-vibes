@@ -365,12 +365,13 @@ func (c *command) chooseStart(
 	initial := plan.Default()
 	if noScreen {
 		return &tui.Selection{
-			Style:   initial.Style,
-			Profile: initial.Profile,
-			Roles:   initial.Roles,
-			Roster:  initial.Roster,
-			Final:   initial.Final,
-			Teams:   initial.Teams,
+			Style:       initial.Style,
+			Profile:     initial.Profile,
+			Roles:       initial.Roles,
+			Roster:      initial.Roster,
+			Final:       initial.Final,
+			FinalConfig: initial.FinalConfig,
+			Teams:       initial.Teams,
 		}, nil
 	}
 	catalog, refresh := c.catalogFor(cfg)
@@ -645,6 +646,9 @@ func (c *command) runOrchestrated(
 	if flags.resume && plan == nil {
 		return errors.New("a resume needs a plan")
 	}
+	if selection.FinalConfig != nil {
+		cfg.Implement.Final = *selection.FinalConfig
+	}
 	var roles orchestrate.Roles
 	if plan != nil {
 		roles = plan.Roles
@@ -861,7 +865,8 @@ func (c *command) printRunPlan(
 		writef(c.app.Stdout, "resume %s: %s on %s, %s\n",
 			run.ID, run.Profile, run.Branch, pos.label)
 		view := loadView(cfg, dir, slug, run.ID)
-		ratings, phaseRatings := changeRatings(view.Change)
+		ratings := view.Ratings
+		phaseRatings := viewRatings(view)
 		if line := formatRatings(ratings); line != "" {
 			writef(c.app.Stdout, "%s\n", line)
 		}
@@ -920,6 +925,9 @@ func (c *command) printRunPlan(
 		return err
 	}
 	choice := plan.Default()
+	if choice.FinalConfig != nil {
+		cfg.Implement.Final = *choice.FinalConfig
+	}
 	roles := choice.Roles
 	roster := choice.FillRoster(brief.Phases)
 	final := choice.Final
@@ -968,39 +976,6 @@ func formatRatings(r change.Ratings) string {
 	return strings.Join(parts, ", ")
 }
 
-// formatRatingBadges formats compact complexity and risk badges for a phase.
-func formatRatingBadges(r change.Ratings) string {
-	var parts []string
-	if b := r.Complexity.Badge(); b != "" {
-		parts = append(parts, "c:"+b)
-	}
-	if b := r.Risk.Badge(); b != "" {
-		parts = append(parts, "r:"+b)
-	}
-	if len(parts) == 0 {
-		return ""
-	}
-	return "[" + strings.Join(parts, " ") + "]"
-}
-
-// changeRatings reads effective change and per-phase ratings from a change.
-func changeRatings(ch *change.Change) (change.Ratings, map[int]change.Ratings) {
-	if ch == nil {
-		return change.Ratings{}, nil
-	}
-	var meta change.Meta
-	if proposal, err := ch.LoadProposal(); err == nil {
-		meta = proposal.Meta
-	}
-	var todo *change.Todo
-	if design, err := ch.LoadDesign(); err == nil {
-		if parsed, err := design.Todo(); err == nil {
-			todo = parsed
-		}
-	}
-	return change.EffectiveRatings(todo, meta), todoRatings(todo)
-}
-
 // todoRatings maps every design phase number to its own ratings.
 func todoRatings(todo *change.Todo) map[int]change.Ratings {
 	if todo == nil {
@@ -1021,7 +996,10 @@ func writeRatingRoster(
 	ratings map[int]change.Ratings,
 ) {
 	writeRosterLines(w, roster, final, func(phase int) string {
-		return formatRatingBadges(ratings[phase])
+		if badges := ratings[phase].Badges(); badges != "" {
+			return "[" + badges + "]"
+		}
+		return ""
 	})
 }
 

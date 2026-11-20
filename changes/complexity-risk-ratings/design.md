@@ -338,3 +338,7 @@ Risk: low (all new paths are already tested and verified by check and docs lint)
       roster`), amend `README.md` (update the `Key features` routing bullet), update living docs in `docs/` (`config`,
       `change-files`, `commands`, `change-lifecycle`, `orchestrated-runs`, `implement-sessions`, `getting-started`,
       `herdr`), and regenerate `docs/reference/config.md` and `docs/llms.txt`.
+
+## Reviews
+
+- [x] Final review: agy@gemini-4-neon-medium

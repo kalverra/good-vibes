@@ -1946,19 +1946,6 @@ func ratingBadges(r change.Ratings) string {
 	return strings.Join(parts, " ")
 }
 
-// ratingBadgesText is the plain text behind ratingBadges, so a caller can
-// measure it without counting escape codes.
-func ratingBadgesText(r change.Ratings) string {
-	var parts []string
-	if b := r.Complexity.Badge(); b != "" {
-		parts = append(parts, "c:"+b)
-	}
-	if b := r.Risk.Badge(); b != "" {
-		parts = append(parts, "r:"+b)
-	}
-	return strings.Join(parts, " ")
-}
-
 // renderPhaseRatingLine draws one `Complexity: <level> — <reason>` or
 // `Risk: <level> — <reason>` line in the detail pane when the axis is set.
 func renderPhaseRatingLine(b *strings.Builder, label string, level change.Level, reason string, width int) {
@@ -2058,7 +2045,7 @@ func (f *roleForm) renderRowBlock(b *strings.Builder, width int, row rowBlock) {
 	focused := f.focus == focusPhases
 	marker := selectionMarker(row.selected, focused)
 	room := max(width-2, 8)
-	tagText := ratingBadgesText(row.ratings)
+	tagText := row.ratings.Badges()
 	if tagText != "" {
 		room = max(room-len(tagText)-2, 8)
 	}

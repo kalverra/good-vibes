@@ -7,6 +7,7 @@ import (
 
 	tea "charm.land/bubbletea/v2"
 
+	"github.com/kalverra/good-vibes/internal/config"
 	"github.com/kalverra/good-vibes/internal/implement"
 	"github.com/kalverra/good-vibes/internal/orchestrate"
 )
@@ -69,14 +70,19 @@ func (m *pickerModel) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 	cmd := m.form.Update(msg)
 	if m.form.finished {
 		if m.form.result != nil {
+			var finalCfg *config.FinalConfig
+			if choice, ok := m.form.selectedStyle(); ok {
+				finalCfg = choice.FinalConfig
+			}
 			m.result = &Selection{
-				Style:   m.form.styleName(),
-				Profile: m.form.styleProfile(),
-				Roles:   *m.form.result,
-				Roster:  m.form.resultRoster,
-				Final:   m.form.resultFinal,
-				Teams:   m.form.selectionTeams(),
-				Plan:    m.form.resultPlan,
+				Style:       m.form.styleName(),
+				Profile:     m.form.styleProfile(),
+				Roles:       *m.form.result,
+				Roster:      m.form.resultRoster,
+				Final:       m.form.resultFinal,
+				FinalConfig: finalCfg,
+				Teams:       m.form.selectionTeams(),
+				Plan:        m.form.resultPlan,
 			}
 		}
 		return m, tea.Quit

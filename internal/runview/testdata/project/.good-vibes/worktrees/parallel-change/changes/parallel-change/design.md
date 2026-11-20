@@ -10,11 +10,8 @@ Run the phases as one group.
 
 ## TODO
 
-Effort: medium (the store and the API share one model)
-
 ### Phase 1: Setup
 
-Effort: easy (one branch and one tool)
 Complexity: low (one branch and one tool)
 Risk: low (local setup only)
 
@@ -23,7 +20,6 @@ Risk: low (local setup only)
 
 ### Phase 2: Store
 
-Effort: hard (the store rewrite touches every query)
 Complexity: high (the store rewrite touches every query)
 Risk: medium (migration is reversible)
 

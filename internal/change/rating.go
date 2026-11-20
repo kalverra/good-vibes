@@ -21,6 +21,18 @@ type Ratings struct {
 	Risk       Level
 }
 
+// Badges formats compact complexity and risk badges, omitting empty axes.
+func (r Ratings) Badges() string {
+	var parts []string
+	if b := r.Complexity.Badge(); b != "" {
+		parts = append(parts, "c:"+b)
+	}
+	if b := r.Risk.Badge(); b != "" {
+		parts = append(parts, "r:"+b)
+	}
+	return strings.Join(parts, " ")
+}
+
 // ParseLevel reads a rating level. It trims and folds case. An empty string is
 // valid and means unrated. An unknown level is returned trimmed but unchanged,
 // so a caller such as `check` can report it.

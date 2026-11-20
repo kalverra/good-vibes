@@ -1,7 +1,6 @@
 ---
 slug: parallel-change
 status: implementing
-effort: easy
 complexity: low
 risk: low
 created: "2026-11-04"
