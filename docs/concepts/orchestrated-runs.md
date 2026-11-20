@@ -65,7 +65,7 @@ cursor. The right pane is **Run Assignment**: its worker and reviewers apply to 
 controls to the phase list, then the header, and back. In the phase list, `↑/↓` select the All phases row, a phase, or
 the final gate, and `enter` moves to its lineup. Run scope has no cadence key because it changes agents, not review
 timing. A confirmed run-wide edit copies its worker and reviewer list to every phase, keeps each phase's cadence, clears
-each phase's effort-profile marker, and replans an inherited final gate. A one-phase orchestrated run focuses the same
+each phase's rating-prefill marker, and replans an inherited final gate. A one-phase orchestrated run focuses the same
 worker and reviewer controls without an All phases row. Single sessions and phase-boundary pickers keep their existing
 controls.
 
@@ -86,7 +86,7 @@ Selecting the phase shows no reviewer cards and does not offer `+ Add reviewer`;
 stay in the roster, so the first `c` brings them back. In a boundary picker, which has no phase pane, `c` works from the
 agents pane.
 
-A by-effort or resumed roster may already use different agents by phase. Run scope labels that worker or reviewer list
+A by-rating or resumed roster may already use different agents by phase. Run scope labels that worker or reviewer list
 **mixed across phases** and snapshots the first available phase for editing. Opening the screen, moving between scopes,
 refreshing model discovery, canceling, and starting unchanged all leave the saved roster, profile markers, and resume
 plan alone. Editing from a mixed card replaces every phase's workers and reviewers after the editor warns that the
@@ -101,17 +101,16 @@ runs verify only. `--no-pick` skips the start screen and the boundary pickers, i
 configured roles. `--print` shows the resolved plan, roster, final gate lineup, final verify commands, and landing
 choice without starting a run.
 
-When `implement.style = "orchestrated"` and `implement.effort` maps a rating the change uses, the screen adds a
-`by effort` style and starts on it unless `--profile` names one. Its roster prefills each phase from that phase's
-rating: the phase's `Effort:` line, else the design's. A phase whose rating maps to a profile takes that profile's
-worker, reviewers, and review cadence. An unmapped rating keeps the run profile's lineup. A prefilled row says
-`from <profile>` beside its task count, and editing the row changes that to `edited`. Each row's title ends with its
-rating as `effort med`; a phase that inherits the design's rating says `effort med (from change)` and renders muted,
-while a hard rating on the phase itself uses the warning tone. A change with no rating shows no `Effort:` item and no
-tags. The change's rating also picks the run profile and the final gate lineup, and the header names both the rating and
-`Profile: <name> (from effort <level>)`. `--worker` and `--reviewer` still fill every phase and replace the per-phase
-picks, while the run profile keeps its rounds, final gate, and other run-wide settings. `--no-pick` and `--print`
-resolve the same roster the screen shows.
+When `implement.style = "orchestrated"` and `implement.complexity` or `implement.risk` maps any rating the change uses,
+the screen adds a `by rating` style and starts on it unless `--profile` names one. Its roster prefills each phase from
+that phase's `Complexity:` and `Risk:` lines: `implement.complexity` sets the worker and `implement.risk` sets the
+reviewers and review cadence. An unmapped rating keeps the base lineup. A prefilled row says `from rating` beside its
+task count, and editing the row changes that to `edited`. Each row's title ends with its rating tags (`c:<badge>
+r:<badge>`), with `high` in the warning tone; the right detail pane shows the selected phase's `Complexity:` and
+`Risk:` reasons above the task list. A change with no ratings shows no rating badges. The change's maximum complexity
+sets `max_rounds` (unless `--max-rounds` is passed) and its maximum risk overlays `final.*` onto `implement.final`.
+`--worker` and `--reviewer` still fill every phase and replace the per-phase picks. `--no-pick` and `--print` resolve
+the same roster the screen shows.
 
 The roster is saved with the run. Phase boundaries follow it silently, so a run can be left alone from the first task to
 the last. `--pick-phases` keeps the older flow: the boundary picker opens, prefilled with that phase's roster entry, and
@@ -193,40 +192,36 @@ run = "go test -race ./..."
 A profile may set `worker`, `reviewers`, `max_rounds`, `reviewer_session`, `review_cadence`, `teams`, `review_context`,
 `prompts.*`, and `final.*`. Keys it omits keep their plain value. A profile in the user config is available in every
 project, and a project file can tune one key without repeating the rest. `--profile <name>` selects one for a run;
-`implement.profile` sets the default. A profile cannot set `effort`.
+`implement.profile` sets the default.
 
-A change or phase can be rated `easy`, `medium`, or `hard`, and `implement.effort` maps a rating to a profile. The
-rating measures the model reasoning depth and context breadth the work needs, not human hours or diff size, so an `easy`
-phase can run on a fast model and a `hard` phase on a frontier reasoning model with early review. A new run chooses its
-profile in this order:
-
-1. `--profile`
-2. the change's rating, mapped through `implement.effort`
-3. `implement.profile`
-4. the plain settings
-
-The rating ranks above `implement.profile` on purpose: a default profile would otherwise turn ratings off. An unmapped
-rating falls through. The change's rating is its design's `Effort:` line, else the proposal's `effort` key. Each reason
-names the reasoning depth and context breadth behind the rating, so a reader can see why a phase got its agents; the
-[effort ratings reference](../reference/change-files.md#effort-ratings) defines the three levels.
+Each phase can be rated `low`, `medium`, or `high` on two axes: **complexity** (agent failure modes and reasoning depth)
+and **risk** (blast radius and automated verification coverage). `implement.complexity.<level>` sets `worker` and
+`max_rounds`, while `implement.risk.<level>` sets `reviewers`, `review_cadence`, and `final.*`. Bare-tier reviewers
+inherit the phase's complexity-selected worker harness, and `reviewers = []` clears reviewers for that risk level. The
+change's maximum complexity sets the run-wide `max_rounds` (unless `--max-rounds` is passed), and its maximum risk
+overlays `final.*` onto `implement.final`. See
+[complexity and risk ratings](../reference/change-files.md#complexity-and-risk-ratings) for the three levels on each
+axis.
 
 ```toml
-# Every mapped value names a profile, so the profiles this sample maps to are
-# declared here. A real file may put them in the user config instead.
-[implement.effort]
-easy = "quick"
-hard = "careful"
-
-[implement.profiles.quick]
+[implement.complexity.low]
 worker = "fast"
+max_rounds = 1
 
-[implement.profiles.careful]
+[implement.complexity.high]
 worker = "claude:top"
+max_rounds = 3
+
+[implement.risk.low]
+reviewers = []
+
+[implement.risk.high]
+reviewers = ["top", "codex:top"]
+review_cadence = "task"
 ```
 
-The run's profile supplies its run-wide settings and final gate, and the `by effort` roster uses each phase's own rating
-for its worker, reviewers, and cadence. The run saves the profile and roster it used, so a resume keeps them after the
-rating or the mapping changes.
+The `by rating` roster composes both axes per phase and saves the resulting roster and final gate lineup with the run,
+so a resume keeps them even if the ratings or tables change later.
 
 Tiers are abstract names. Map them to real models per harness:
 

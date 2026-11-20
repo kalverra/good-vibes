@@ -103,10 +103,10 @@ so instead of showing other projects.
 **Unified change card.** The panel shows one card for the selected change, so a project with one change has no separate
 picker row above it. A project with more than one active change gets a compact switcher strip above the card, one slug
 and run status per change, or `waiting` for a change that waits on unfinished changes; click a slug to switch. A rated
-change shows its effort badge on its chip. Changes linked by `depends_on` share one bordered group, stacked top to
+change shows its `C:<level>` and `R:<level>` chips on its switcher chip. Changes linked by `depends_on` share one bordered group, stacked top to
 bottom in dependency order with a `↓` between rows, so a chain such as `usage-rollup`, `run-view`, `tui-run-view` reads
-as one column. Unlinked changes follow as plain chips. The card header carries the title, slug, lifecycle pill, effort
-badge, run status, and the change's actions: **Proposal**, **Design**, and **Handoff** open those files, and a designed
+as one column. Unlinked changes follow as plain chips. The card header carries the title, slug, lifecycle pill, rating
+chips, run status, and the change's actions: **Proposal**, **Design**, and **Handoff** open those files, and a designed
 change that has never run gets the primary **Run** button, unless it is waiting. A waiting change shows a `waits on` row
 with one pill per unfinished dependency and its state, read from the feed's `depends_on`; click a pill to switch to that
 change. A stopped or failed run gets **Resume**. A segmented bar under the header splits the design into phases sized by
@@ -159,11 +159,12 @@ only a lane names, so the panel draws it without merging lanes itself:
 The binary decides each phase's state and the folded segments, and the panel draws them. The panel does not work out
 phase state or group totals; `status --json`, `watch`, and the panel therefore agree by construction.
 
-An effort badge labels a rated part: on a folded done or queued row when every phase in that segment shares one rating,
-on each phase card, and on each expanded phase row. `hard` uses the warning tone, the other levels are muted, and an
-inherited rating is dim. Hover a phase or segment badge to read the reason that followed the level.
+Compact `C:<level>` and `R:<level>` chips label a rated part: on a folded done or queued row when every phase in that
+segment shares one complexity or risk, on each phase card, and on each expanded phase row. `high` uses the warning
+tone and the other levels are muted. Hover a phase or segment chip to read the reason that followed the level.
 
-A phase card header shows a status dot, `Phase N: Title` with a duplicated `Phase N:` prefix stripped, its effort badge,
+A phase card header shows a status dot, `Phase N: Title` with a duplicated `Phase N:` prefix stripped, its rating
+chips,
 `done/total` tasks, the round, the phase's duration, tokens, and spend, a **Worktree** button while a lane worktree
 exists, and any lane review pill. A row under the header carries one check pill per lane verify check; a failed pill
 opens that check's log in the Document view as plain text. A phase under change cadence shows a muted `final review`

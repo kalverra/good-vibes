@@ -66,8 +66,8 @@ stale. See [agent access](agent-access.md) for the harness folders, the repo-ski
    good-vibes propose rate-limit-api
    ```
 
-   Fill in Context, Goals and non-goals, and Decision in `changes/rate-limit-api/proposal.md`. Rate the change with
-   `effort: easy`, `medium`, or `hard` if you want run settings to follow its difficulty.
+   Fill in Context, Goals and non-goals, and Decision in `changes/rate-limit-api/proposal.md`. Optionally set
+   `complexity` and `risk` (`low`, `medium`, or `high`) if you want run settings to follow them.
 
 3. Record acceptance when your team requires it. Add `--in <url>` when there is a review to link:
 
@@ -81,8 +81,8 @@ stale. See [agent access](agent-access.md) for the harness folders, the repo-ski
    good-vibes design rate-limit-api
    ```
 
-   Fill in Context, Approach, Risks, and the TODO phases in `changes/rate-limit-api/design.md`. Rate the design under
-   `## TODO` with an `Effort:` line, and any phase that differs. Run the command again to move the status to `designed`.
+   Fill in Context, Approach, Risks, and the TODO phases in `changes/rate-limit-api/design.md`. Rate each phase under
+   its heading with `Complexity:` and `Risk:` lines. Run the command again to move the status to `designed`.
 
 5. Implement the phases:
 

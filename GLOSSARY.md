@@ -189,10 +189,15 @@ Usage from turns that have run but are not yet in a checkpoint.
 
 The git worktree a run or lane works in. The main tree holds the main copy of the change.
 
-## Effort
+## Complexity
 
-An author's rating of a change or phase: `easy`, `medium`, or `hard`. A rating can pick a profile and a lineup, but it
-never changes the order of steps.
+An author's rating of a change or phase (`low`, `medium`, or `high`) by how hard it is for an agent to implement
+correctly. `implement.complexity` maps it to a worker role and run-wide round budget.
+
+## Risk
+
+An author's rating of a change or phase (`low`, `medium`, or `high`) by blast radius and verification coverage.
+`implement.risk` maps it to reviewers, review cadence, and final-gate overrides.
 
 ## Role
 
@@ -281,7 +286,7 @@ The JSON from `good-vibes status --json`. A wire shape over the run view for the
 
 ## Start plan
 
-What a new run can start with: single session, by-effort roster, the current config, and each named profile, plus the
+What a new run can start with: single session, by-rating roster, the current config, and each named profile, plus the
 initial choice and the `--no-pick` and `--print` default.
 
 ## Resume plan

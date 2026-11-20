@@ -226,45 +226,42 @@ the command exits non-zero on a failure. An unknown check name fails and lists t
 pass; its output streams through and its exit status is the command's. Outside a run both forms use the current
 environment and record nothing.
 
-`status` lists active changes in a table of slug, status, effort, task progress, and title. The `EFFORT` column holds
-the change's rating (`easy`, `med`, `hard`), or is blank when it is unrated. A change with an unfinished dependency
-shows `(waiting)` after its status, next to `(run)` when a run is active, and open reviews add `(reviews D/T)` or
-`(gate: unapproved)`. `status <slug>` shows one `depends on: <slug> (<state>)` line per dependency, where a dependency
+`status` lists active changes in a table of slug, status, complexity, risk, task progress, and title. The `COMPLEXITY` and
+`RISK` columns hold each axis's rating (`low`, `med`, `high`), or are blank when unrated. A change with an unfinished
+dependency shows `(waiting)` after its status, next to `(run)` when a run is active, and open reviews add `(reviews D/T)`
+or `(gate: unapproved)`. `status <slug>` shows one `depends on: <slug> (<state>)` line per dependency, where a dependency
 closed with `done` reads `done` and one with no folder or ADR reads `not found`, then one `ticket: <ref>` line per
-linked ticket with its configured URL in parentheses, then `effort <level> → profile <name>` when an active run has a
-profile, or `effort <level>` alone, then the run id, profile, worker and reviewers, saved roster, stop reason, resume or
-landing command, worktree, `reviews: D/T passed` when `## Reviews` is present, and the design's next task. Each saved
-roster line carries its phase's badge and `from <profile>` when a profile prefilled that row. Dependencies are read from
-the main tree, never a run worktree, so a dependency closed on main stops blocking a run branch that still shows it
-open. In a parallel group it adds the tasks the unlanded lanes have approved to the design's done count and lists each
+linked ticket with its configured URL in parentheses, then `complexity <level>, risk <level>` (omitting unrated axes),
+then the run id, profile, worker and reviewers, saved roster, stop reason, resume or landing command, worktree,
+`reviews: D/T passed` when `## Reviews` is present, and the design's next task. Each saved roster line carries its
+phase's `[c:<badge> r:<badge>]` tag and `from <source>` when a rating or profile prefilled that row. Dependencies are
+read from the main tree, never a run worktree, so a dependency closed on main stops blocking a run branch that still shows
+it open. In a parallel group it adds the tasks the unlanded lanes have approved to the design's done count and lists each
 lane's phase, task, and round.
 
-`status --json` prints the machine-readable feed the Herdr panel reads, and `status <slug> --json` prints the same
-document with one change. The document has a schema `version`, the absolute `project` path, and a `changes` list. Each
-change carries its title, lifecycle status, whether it is accepted, task progress overall and per phase, absolute paths
-for the proposal, design, and latest handoff, its `depends_on` entries (each with `slug`, `state`, and `met`, read from
-the main tree), `waiting` when any is unmet, and its newest run, including the per-lane state of a parallel group. A
-change also carries `effort`, the effective rating from the design, else the proposal, and is absent when unrated. Each
-phase carries `effort`, `effort_inherited` when the rating came from the design instead of the phase, and
-`effort_reason`, the text after the level. A segment carries the same three fields only when every phase in it shares
-one rating. `effort_reason` is display text; the level is one of `easy`, `medium`, or `hard`. A change that cannot be
-read carries an `error` string and does not fail the command. Paths are absolute so a reader never joins paths.
-`version` changes on any breaking change and a reader must refuse a version it does not know.
+`status --json` prints the machine-readable feed the Herdr panel reads, and `status <slug> --json` prints one change.
+The document has a schema `version`, the absolute `project` path, and a `changes` list. Each change carries its title,
+status, `accepted`, task progress overall and per phase, absolute paths for the proposal, design, and latest handoff,
+`depends_on` (`slug`, `state`, `met` from the main tree), `waiting`, and its newest run including parallel lanes. A
+change also carries `complexity` and `risk` (max across phases, else proposal), omitting unrated axes; phases and
+uniform segments carry `complexity`, `complexity_reason`, `risk`, and `risk_reason` (levels `low`, `medium`, `high`).
+Unreadable changes carry an `error` string without failing the command. `version` bumps on breaking changes and a
+reader must refuse an unknown version.
 
 ```json
 {
-  "version": 8,
+  "version": 9,
   "project": "/abs/project",
   "changes": [{
     "slug": "herdr-panel", "title": "A good-vibes panel", "status": "implementing",
     "accepted": true, "tasks_done": 5, "tasks_total": 12,
-    "effort": "medium",
+    "complexity": "medium", "risk": "low",
     "depends_on": [{ "slug": "status-feed", "state": "done", "met": true }], "waiting": false,
     "phases": [{
       "number": 1, "name": "Phase 1: Feed", "tasks_done": 2, "tasks_total": 2,
       "state": "done",
-      "effort": "medium", "effort_inherited": true,
-      "effort_reason": "(the store and the handler share one model)",
+      "complexity": "medium", "complexity_reason": "(the store and the handler share one model)",
+      "risk": "low", "risk_reason": "(unit-tested feed serializer)",
       "usage": {"duration_seconds": 600, "cost_usd": 0.18, "has_cost": true,
                 "input_tokens": 240000, "fresh_input_tokens": 150000, "output_tokens": 18000,
                 "cache_read_tokens": 90000, "cache_write_tokens": 0, "cache_hit_rate": 0.375},
@@ -289,8 +286,8 @@ read carries an `error` string and does not fail the command. Paths are absolute
     "segments": [{
       "state": "done", "first": 1, "last": 1, "tasks_done": 2, "tasks_total": 2,
       "unlanded": 0,
-      "effort": "medium", "effort_inherited": true,
-      "effort_reason": "(the store and the handler share one model)",
+      "complexity": "medium", "complexity_reason": "(the store and the handler share one model)",
+      "risk": "low", "risk_reason": "(unit-tested feed serializer)",
       "usage": {"duration_seconds": 600, "cost_usd": 0.18, "has_cost": true,
                 "input_tokens": 240000, "fresh_input_tokens": 150000, "output_tokens": 18000,
                 "cache_read_tokens": 90000, "cache_write_tokens": 0, "cache_hit_rate": 0.375}
@@ -436,14 +433,14 @@ With `--style orchestrated`, or with a profile, the start screen opens an orches
 verify, and reviewers under the configured review cadence. The header's `Review:` line says where review happens, such
 as `Review: once, at the final gate · claude · Claude Opus 4.5`, `Review: after every phase · opencode · GLM 5.3`, or
 `Review: none · verify only` in the warning tone. It lists every phase the run will cover as a three-line block: the
-phase with its `effort` tag, the task count, and labeled pills such as
+phase with its `c:<badge> r:<badge>` rating tags, the task count, and labeled pills such as
 `build claude · Claude Sonnet 4.5 · final review`. For a multi-phase run the screen opens on the `All phases` row with
 the agent controls focused. `tab` moves from those controls to the phase list, where `↑/↓` select the `All phases` row,
 a phase, or the final gate and `enter` edits the selected row. Run scope sets the worker and reviewers for every phase;
 selecting a phase edits it alone, `c` cycles that phase's review cadence, and `A` copies its worker, reviewers, and
-cadence to every phase. A run-wide edit keeps each phase's cadence, clears its effort-profile marker, and replans an
+cadence to every phase. A run-wide edit keeps each phase's cadence, clears its rating-prefill marker, and replans an
 inherited final gate, while an explicitly configured final lineup stays independent. A one-phase run focuses the same
-controls without the `All phases` row. A mixed by-effort or resumed roster reads `mixed across phases`; navigating,
+controls without the `All phases` row. A mixed by-rating or resumed roster reads `mixed across phases`; navigating,
 refreshing discovery, or starting unchanged leaves it alone, and a confirmed run-wide edit replaces the saved agents. A
 change-cadence phase shows only its worker and reads `final review`; its reviewers stay saved, hidden from the detail
 pane, and come back when the phase returns to `phase` or `task`. With no reviewer anywhere and no final gate, the row

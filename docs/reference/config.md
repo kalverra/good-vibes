@@ -229,36 +229,38 @@ run = "go test -race ./..."
 
 A profile can set `worker`, `reviewers`, `max_rounds`, `reviewer_session`, `review_cadence`, `teams`, `review_context`,
 `prompts.*`, and `final.*`. Its values use the same rules as the plain keys. It may live in the user config and be tuned
-key by key in a project file. A profile cannot set `effort`.
+key by key in a project file.
 
-Map a change or phase rating to a profile with `implement.effort`:
+Map phase complexity and risk directly with `implement.complexity.<level>` and `implement.risk.<level>`:
 
 ```toml
-# Every mapped value names a profile, so the sample declares one per level.
-[implement.effort]
-easy = "quick"
-medium = "steady"
-hard = "careful"
-
-[implement.profiles.quick]
+[implement.complexity.low]
 worker = "fast"
+max_rounds = 1
 
-[implement.profiles.steady]
-worker = "mid"
-
-[implement.profiles.careful]
+[implement.complexity.high]
 worker = "claude:top"
+max_rounds = 3
+
+[implement.risk.low]
+reviewers = []
+
+[implement.risk.high]
+reviewers = ["top", "codex:top"]
+review_cadence = "task"
+
+[implement.risk.high.final]
+reviewers = ["top"]
 ```
 
-The keys are `easy`, `medium`, and `hard`, and every value must name a profile defined under `implement.profiles`. An
-unknown level key, an empty value, and a profile name that does not exist all fail to load with the key path. A level
-with no entry falls through.
+Both tables accept `low`, `medium`, and `high` keys. `implement.complexity.<level>` sets `worker` and `max_rounds` (the
+maximum complexity across phases supplies the run-wide `max_rounds` unless `--max-rounds` is passed).
+`implement.risk.<level>` sets `reviewers`, `review_cadence`, and `final.*` (an omitted `reviewers` inherits the base
+reviewers, while `reviewers = []` clears reviewers for that risk level; bare-tier reviewers inherit the phase's
+complexity-selected worker harness; the maximum risk across phases overlays `final.*` onto `implement.final`).
 
-A new orchestrated run picks its profile from `--profile`, then the change's rating mapped through `implement.effort`,
-then `implement.profile`, then the plain settings. This ranks the rating above `implement.profile`, so setting a default
-profile does not switch ratings off. The change's rating is its design's `Effort:` line, else the proposal's `effort`
-key. `--print` names the profile and its source, such as `profile careful (from effort hard)`, and the start screen
-header shows the same. A resume keeps the profile the run saved, even after the rating or the mapping changes.
+A new orchestrated run picks its base profile from `--profile`, then `implement.profile`, then the plain settings. A
+resume keeps the profile and roster the run saved, even after the ratings or tables change.
 
 A role is `harness`, `harness:tier`, or `harness@model`. A bare value that names a known harness is that harness with
 its default model; any other bare value is abstract as a tier on the worker's harness. `harness@model` bypasses the tier
@@ -268,7 +270,7 @@ On a terminal, `implement` opens a start screen before an orchestrated run. Its 
 `Review:` line that says where review happens: `Review: once, at the final gate · claude · Claude Opus 4.5`,
 `Review: after every phase · opencode · GLM 5.3`, `Review: phases 2–3 per phase · final gate reviews all` for a mixed
 roster, or `Review: none · verify only` in the warning tone. Every phase the run will cover follows as a three-line
-block: the phase with its `effort` tag, the task count, and labeled pills such as
+block: the phase with its `c:<badge> r:<badge>` rating tags, the task count, and labeled pills such as
 `build claude · Claude Sonnet 4.5 · final review`,
 `build opencode · GLM 5.3 · review claude · Claude Opus 4.5 per phase`, or
 `build claude · Claude Sonnet 4.5 · no review`. A change-cadence phase hides its saved reviewers, because the final gate
@@ -276,11 +278,11 @@ reviews it; the detail pane names the gate and `c` brings them back. When the fi
 follows the phases with `fix claude · Claude Opus 4.5 · review opencode · GLM 5.3` and `reviewers from run` when its
 reviewers come from the run. A harness default reads `harness · default`, and a saved tier that no longer resolves reads
 `harness · model unavailable`. A multi-phase run opens on the `All phases` row with the agent controls focused. A
-run-wide edit sets the worker and reviewers for every phase, keeps each phase's cadence, clears its effort-profile
+run-wide edit sets the worker and reviewers for every phase, keeps each phase's cadence, clears its rating-prefill
 marker, and replans an inherited final gate; an explicitly configured final lineup stays independent. `tab` moves from
 the agent controls to the phase list, where `↑/↓` select the All phases row, a phase, or the final gate. Selecting a
 phase edits it alone, `c` cycles its cadence, and `A` copies its lineup to every phase; `A` never copies into the final
-gate. A one-phase run focuses the same controls without an All phases row. A mixed by-effort or resumed roster reads
+gate. A one-phase run focuses the same controls without an All phases row. A mixed by-rating or resumed roster reads
 `mixed across phases` and is not unified until a person confirms an edit. The screen also lists the start styles and
 profiles, and each lineup lists the configured favorites by concrete model name and a custom model field. `--worker`,
 `--reviewer`, and `--no-reviewers` prefill every phase and rule out a single session; `--no-pick` skips the start screen
@@ -291,14 +293,13 @@ resume opens the screen with the saved roster and final lineup; changing either 
 changed roles. A resume without a saved roster keeps the old boundary picker. `--print` shows the roster, final gate
 lineup, final verify commands, and landing choice.
 
-When `implement.effort` maps a rating the change uses and `--profile` is not set, the screen adds a `by effort` style
-and starts on it. The style prefills each phase from its own rating: the phase's own line, else the design's. A
-prefilled row says `from <profile>`, and editing it changes that to `edited`. Each row's title ends with its rating as
-`effort med`; a phase that inherits the design's rating says `effort med (from change)` and renders muted, while a hard
-rating on the phase itself uses the warning tone. A change with no rating shows no `Effort:` item and no tags. An
-unmapped rating keeps the run profile's lineup. `--worker`, `--reviewer`, and `--no-reviewers` still fill every phase
-and override the per-phase picks; the run profile keeps its rounds, final gate, and other run-wide settings. `--no-pick`
-and `--print` resolve the same roster the screen shows. See
+When `implement.complexity` or `implement.risk` maps any rating the change uses and `--profile` is not set, the screen
+adds a `by rating` style and starts on it. The style prefills each phase from its own complexity and risk ratings. A
+prefilled row says `from rating`, and editing it changes that to `edited`. Each row's title ends with its rating tags
+as `c:<badge> r:<badge>`, with `high` in the warning tone; the right detail pane shows the selected phase's
+`Complexity:` and `Risk:` reasons above the task list. A change with no ratings shows no rating badges. An unmapped
+rating keeps the base lineup. `--worker`, `--reviewer`, and `--no-reviewers` still fill every phase and override the
+per-phase picks. `--no-pick` and `--print` resolve the same roster the screen shows. See
 [orchestrated runs](../concepts/orchestrated-runs.md#picking-agents).
 
 `review_cadence = "change"` (the default) runs verify after every task but sends reviewers the whole change diff once,

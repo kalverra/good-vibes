@@ -2,7 +2,7 @@
 id: change-files
 title: Change files
 type: reference
-summary: The proposal front matter fields and the design TODO, parallel group, and effort grammar a change must follow.
+summary: The proposal front matter fields and the design TODO, parallel group, and complexity/risk grammar a change must follow.
 tags: [changes, reference]
 ---
 
@@ -13,8 +13,8 @@ after an orchestrated run, `summary.md`. The [change lifecycle](../concepts/chan
 mean and how a change moves through its statuses. This page states the fields and the grammar the binary parses.
 
 Proposal front matter is strict: an unknown key fails the load. The design TODO is read line by line, so a line that is
-not a phase heading, a task, a `Parallel:` line, or an `Effort:` line is prose. `good-vibes check` reports a broken
-field or a phase with no tasks.
+not a phase heading, a task, a `Parallel:` line, a `Complexity:` line, or a `Risk:` line is prose. `good-vibes check`
+reports a broken field or a phase with no tasks.
 
 ## Proposal front matter
 
@@ -31,7 +31,8 @@ Every proposal starts with YAML front matter, a blank line, and an H1 title. The
 | `depends_on` | list of slugs | `propose`, hand | Changes that must finish first |
 | `tickets` | list of refs | `propose`, `ticket`, hand | Tracker issues linked to the change |
 | `amends` | list of names | `propose`, hand | High-level docs the change may edit |
-| `effort` | string | hand | `easy`, `medium`, or `hard` |
+| `complexity` | string | hand | `low`, `medium`, or `high` |
+| `risk` | string | hand | `low`, `medium`, or `high` |
 
 A slug is lowercase letters, digits, and single hyphens, never prefixed with a number, and at most 64 characters. The
 body carries three sections, in order: `## Context`, `## Goals and non-goals` (a `## Goals` heading is also accepted),
@@ -92,17 +93,19 @@ pre-commit hook catches a session-style edit. `good-vibes propose <slug> --amend
 list, and it can be edited by hand at any point. `check` reports an `amends` error for a name that is not a configured
 high-level doc.
 
-### `effort`
+### `complexity` and `risk`
 
-`effort` rates how hard the whole change is, as a first guess the design replaces once the work is planned:
+`complexity` and `risk` give an initial change-level guess before the design rates each phase:
 
 ```yaml
-effort: medium
+complexity: medium
+risk: low
 ```
 
-The level is `easy`, `medium`, or `hard`. It rates the model reasoning depth and context breadth the work needs, not
-human hours or diff size, because `[implement.effort]` uses it to pick worker and reviewer models. The `gv-propose`
-skill asks for a one-sentence reason in Decision. Leave the key out to leave the change unrated.
+Both axes use `low`, `medium`, or `high`. `complexity` rates agent failure modes and reasoning depth so
+`implement.complexity` can pick the worker and round budget. `risk` rates blast radius and verification coverage so
+`implement.risk` can pick reviewers, review cadence, and final-gate overrides. The `gv-propose` skill asks for a
+one-sentence reason per axis in Decision. Leave either key out to leave that axis unrated.
 
 ## Design TODO
 
@@ -164,39 +167,34 @@ rules:
 Only a line before the phase's first task marks a group. A TODO without `Parallel:` lines reads as it always did: every
 phase runs in order.
 
-## Effort ratings
+## Complexity and risk ratings
 
-Rate the design with an `Effort: <level> (<reason>)` line under `## TODO`, before the first phase. A phase can carry its
-own line under its heading, before its tasks. The first word is the level, `easy`, `medium`, or `hard`, and the rest is
-the reason:
+Rate each phase under its heading, before its first task, with `Complexity: <level> (<reason>)` and
+`Risk: <level> (<reason>)`. The first word is `low`, `medium`, or `high`, and the rest is the reason:
 
 ```markdown
 ## TODO
 
-Effort: hard (subtle state-machine invariants across resume and lanes)
-
 ### Phase 1: Add the rating parser
 
-Effort: easy (follows the existing front-matter parser in one package)
+Complexity: low (follows the existing front-matter parser in one package)
+Risk: low (unit-tested parser with no persistent state or external I/O)
 
 - [ ] ...
 ```
 
-The level rates the reasoning depth and context breadth an agent needs to implement and review the work, so
-`implement.effort` can route it to models that can hold it. It is not human hours, file count, or lines of code:
+Design-level `Complexity:` or `Risk:` lines before Phase 1 are rejected by `good-vibes check`. Each phase keeps its own
+ratings (unrated phases do not inherit from the design). The change's overall rating on each axis is the maximum across
+its phases, falling back to the proposal key only when no phase rates that axis.
 
-- `easy` — narrow, pattern-following context. A local, well-specified change that follows an existing pattern in one or
-  a few files, with simple verification and no subtle state or cross-package invariants. A fast or mid-tier model
-  implements and reviews it reliably.
-- `medium` — multi-seam context and moderate design judgment. Coordinates across several packages or interfaces, adds a
-  seam or state transition, or weighs trade-offs while holding multiple modules in context. A capable model tracks
-  contracts across boundaries.
-- `hard` — deep reasoning and broad or subtle context. Ambiguous requirements, concurrency or state machines, security
-  or git/worktree invariants, or architectural redesign where a surface fix hides regressions. A frontier reasoning
-  model implements and reviews it.
+- **Complexity** measures how likely an agent is to fail without strong reasoning:
+  - `low` — pattern-following or mechanical wiring in one or a few files with clear specs.
+  - `medium` — multi-seam coordination across packages, new interfaces, or moderate design judgment.
+  - `high` — subtle invariants, concurrency, state machines, git/worktree mechanics, or ambiguous requirements.
+- **Risk** measures blast radius and automated verification coverage:
+  - `low` — local change well covered by fast automated tests and linters.
+  - `medium` — cross-module behavior, config/schema changes, or partial automated coverage.
+  - `high` — data loss, security, external integration, or behavior automated checks cannot fully prove.
 
-Give a phase its own line whenever its cognitive load or context scope differs from the design, such as an `easy`
-mechanical wiring phase inside a `medium` design or a `hard` concurrency phase inside a `medium` design. A phase without
-a line inherits the design's rating, and the design replaces the proposal's rating. The `Effort:` line can sit next to
-`Parallel:` in either order. An `Effort:` line after the first task is prose, not a rating. `good-vibes check` reports a
-level that is not on the scale.
+`Complexity:` and `Risk:` lines can sit next to `Parallel:` in any order. A rating line after a phase's first task is
+prose, not a rating. `good-vibes check` reports a level that is not on the scale.

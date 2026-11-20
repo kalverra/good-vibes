@@ -334,7 +334,7 @@ Risk: low (all new paths are already tested and verified by check and docs lint)
       propose and design skills (`internal/templates/files/skills/{propose,design}/SKILL.md`,
       `.agents/skills/gv-{propose,design}/SKILL.md`) with complexity and risk rubrics anchored in agent failure modes
       and automated verification coverage.
-- [ ] Docs: amend `GLOSSARY.md` (replace `Effort` with `Complexity` and `Risk`; update `Start plan` to `by-rating
+- [x] Docs: amend `GLOSSARY.md` (replace `Effort` with `Complexity` and `Risk`; update `Start plan` to `by-rating
       roster`), amend `README.md` (update the `Key features` routing bullet), update living docs in `docs/` (`config`,
       `change-files`, `commands`, `change-lifecycle`, `orchestrated-runs`, `implement-sessions`, `getting-started`,
       `herdr`), and regenerate `docs/reference/config.md` and `docs/llms.txt`.

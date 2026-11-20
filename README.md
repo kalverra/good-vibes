@@ -79,11 +79,12 @@ being so close to code they practically duplicate it, and docs are nowhere to be
   in `.good-vibes/worktrees/<slug>`. Any agent edit to checkboxes or git history is reset by the binary. Review cadence
   is configurable per phase (`change` reviews once at the final gate by default; `phase` reviews after each phase;
   `task` reviews after every task).
-- **Effort-based model routing & live model catalog.** Rate a change or individual phase `easy`, `medium`, or `hard` by
-  the reasoning depth and context breadth it needs. `implement.effort` routes each phase to a matching profile (for
-  example, a fast model for mechanical wiring and a frontier model for concurrency). The interactive start screen
-  discovers installed harnesses (`claude`, `opencode`, `agy`, or custom `generic`) and displays per-provider token
-  prices from `models.dev` plus optional Artificial Analysis intelligence and speed scores.
+- **Rating-based model & review routing & live model catalog.** Rate a proposal or each design phase on two axes —
+  `complexity` (`low`, `medium`, `high`) for agent failure modes and `risk` (`low`, `medium`, `high`) for blast radius
+  and verification coverage. `implement.complexity` selects the worker and round budget, while `implement.risk` selects
+  reviewers, review cadence, and final-gate overrides. The interactive start screen discovers installed harnesses
+  (`claude`, `opencode`, `agy`, or custom `generic`) and displays per-provider token prices from `models.dev` plus
+  optional Artificial Analysis intelligence and speed scores.
 - **Parallel phase groups.** Mark independent adjacent phases with `Parallel: <group>` and set `implement.teams = 2` (or
   `--teams <n>`). Each phase runs in its own lane worktree at the same time, lands in design order via 3-way merge, and
   automatically runs an integration fix round if the combined tree conflicts or fails verify.

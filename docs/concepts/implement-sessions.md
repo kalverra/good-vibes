@@ -34,7 +34,7 @@ flowchart LR
 
 On a terminal, `implement` opens a start screen first. A bordered header names the change and holds the run settings:
 the run style (`Mode: ◂ Orchestrated ▸`), the round limit, the total task progress, and the parallel team count. A rated
-change also shows its effort badge and the run profile with its source, such as `Profile: careful (from effort hard)`. A
+change also shows its complexity and risk badges (`c:<badge> r:<badge>`) and the run profile when one applies. A
 resume also shows the run id, position, round, and stop reason in the same header.
 
 Below the header, a two-column workspace keeps context beside the controls it belongs to. The left pane lists an
@@ -57,7 +57,7 @@ and `+/-` change the team count. The footer lists only the keys the focused pane
 canceling changes nothing.
 
 A run-wide edit replaces the worker and reviewers on every phase, keeps each phase's cadence, and replans an inherited
-final gate. Selecting a phase or the final gate narrows the edit to that row. A by-effort or resumed roster whose phases
+final gate. Selecting a phase or the final gate narrows the edit to that row. A by-rating or resumed roster whose phases
 differ shows `mixed across phases`; run scope leaves it alone until a person confirms an edit. A one-phase run focuses
 the same worker and reviewer controls without an All phases row.
 [Orchestrated runs](orchestrated-runs.md#picking-agents) covers the full flow.
@@ -178,11 +178,10 @@ coding-specific benchmark is not in the free API.
 `good-vibes implement <slug> --style orchestrated` replaces the single session with a worker and reviewer loop in a
 worktree. `--profile <name>` starts with a saved set of run settings instead of the plain defaults. The binary then owns
 verification, checkbox ticking, checkpoints, and resume. On a terminal, the start screen shows the plan and lets you
-choose a single session, the current config, a profile, or `by effort`, which prefills each phase from its rating;
-choosing a run lists every phase and opens on the run-wide worker and reviewers, which apply to every phase until you
-edit one. A change rating can also pick the profile, so the header names the profile and where it came from. The roster
-is saved with the run, so phase boundaries follow it without a prompt. `--pick-phases` asks at each boundary instead.
-See [orchestrated runs](orchestrated-runs.md).
+choose a single session, the current config, a profile, or `by rating`, which prefills each phase from its complexity
+and risk ratings; choosing a run lists every phase and opens on the run-wide worker and reviewers, which apply to every
+phase until you edit one. The roster is saved with the run, so phase boundaries follow it without a prompt.
+`--pick-phases` asks at each boundary instead. See [orchestrated runs](orchestrated-runs.md).
 
 ## What the binary owns
 

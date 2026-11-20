@@ -67,8 +67,9 @@ acts on, and each can be edited by hand at any point:
   `good-vibes ticket <slug>` fetches each one; `check` warns when a linked system has no fetch command.
 - **`amends`** declares the high-level docs the change may edit. A person accepts the edit when they accept the change:
   a proposed or rejected change unlocks nothing, even with `flow.require_accept` off.
-- **`effort`** rates how hard the whole change is as a first guess, so `implement.effort` can pick models. The design
-  replaces the guess once the work is planned.
+- **`complexity`** and **`risk`** rate the change's implementation difficulty and blast radius (`low`, `medium`, or
+  `high`) as an initial guess before the design rates each phase. `implement.complexity` and `implement.risk` use them
+  to route workers, round budgets, reviewers, and review cadence.
 
 See [change files](../reference/change-files.md#proposal-front-matter) for the field list, the exact syntax of each
 list, and the rules check and implement enforce on them.
@@ -127,14 +128,16 @@ A `Parallel: <name>` line under a phase heading joins that phase to a parallel g
 work before the group, not on each other. A group needs at least two phases, and its phases must be next to each other;
 a second run of phases needs its own name. A TODO with no `Parallel:` lines runs every phase in order.
 
-### Effort ratings
+### Complexity and risk ratings
 
-An `Effort: <level> (<reason>)` line under `## TODO` rates the whole design; the same line under a phase heading rates
-that phase. It measures the reasoning depth and context breadth an agent needs, not human hours, file count, or lines of
-code, so `implement.effort` can route the work to models that can hold it. A phase without a line inherits the design's
-rating, and the design replaces the proposal's rating.
+`Complexity: <level> (<reason>)` and `Risk: <level> (<reason>)` lines under a phase heading rate that phase on two
+axes (`low`, `medium`, or `high`). Complexity measures agent failure modes and reasoning depth so `implement.complexity`
+can pick the worker and round budget; risk measures blast radius and automated verification coverage so `implement.risk`
+can pick reviewers, review cadence, and final-gate overrides. Design-level ratings before Phase 1 are rejected, and the
+change's overall rating is the maximum across its phases per axis (falling back to the proposal only when no phase rates
+that axis).
 
-See [change files](../reference/change-files.md#effort-ratings) for the three levels and when a phase needs its own.
+See [change files](../reference/change-files.md#complexity-and-risk-ratings) for the three levels on each axis.
 
 ## Decisions
 
