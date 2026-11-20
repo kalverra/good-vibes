@@ -298,7 +298,7 @@ clean cutover across active changes and docs without concurrency or worktree haz
 
 ### Phase 2: Compose complexity and risk in start planning and CLI implement
 
-- [ ] Add `Ratings` to `implement.Brief`, compose `implement.complexity` and `implement.risk` directly in
+- [x] Add `Ratings` to `implement.Brief`, compose `implement.complexity` and `implement.risk` directly in
       `orchestrate.PlanStart` (`by rating` choice, per-phase worker/reviewers/cadence, max-complexity `MaxRounds`, and
       max-risk `FinalConfig` overlay), simplify `RunProfile`, and cover precedence and `Draft` replanning in
       `internal/orchestrate` tests.

@@ -3,6 +3,7 @@ package orchestrate
 import (
 	"errors"
 	"fmt"
+	"slices"
 	"sort"
 	"strings"
 
@@ -22,13 +23,14 @@ const (
 
 // StartInput is everything a new run's setup reads. Pure: no disk.
 type StartInput struct {
-	Config          config.Config            // merged, with the run's profile applied
-	Profiles        map[string]config.Config // each named profile, merged; nil when not loaded
-	Brief           *implement.Brief         // nil when flags pin the lineup for every phase
-	ExplicitProfile bool                     // --profile was passed
+	Config            config.Config            // merged, with the run's profile applied
+	Profiles          map[string]config.Config // each named profile, merged; nil when not loaded
+	Brief             *implement.Brief         // nil when flags pin the lineup for every phase
+	ExplicitProfile   bool                     // --profile was passed
+	ExplicitMaxRounds bool                     // --max-rounds was passed
 }
 
-// StartChoice is one way to start: a single session, by effort, the current
+// StartChoice is one way to start: a single session, by rating, the current
 // config, or a named profile.
 type StartChoice struct {
 	Style, Label, Profile string
@@ -94,46 +96,16 @@ func (p StartPlan) Default() StartChoice {
 	return choice
 }
 
-// RunProfile picks a new run's profile before config loads: the flag, then the
-// change's rating through implement.effort, then implement.profile.
-func RunProfile(explicit string, cfg config.Config, effort change.Effort) (name, source string) {
+// RunProfile picks a new run's profile before config loads: the flag, then
+// implement.profile.
+func RunProfile(explicit string, cfg config.Config) (name, source string) {
 	if name := strings.TrimSpace(explicit); name != "" {
 		return name, "--profile"
-	}
-	if name, level := effortProfile(cfg, effort); name != "" {
-		return name, "effort " + level
 	}
 	if name := strings.TrimSpace(cfg.Implement.Profile); name != "" {
 		return name, "implement.profile"
 	}
 	return "", ""
-}
-
-// effortProfile returns the profile name and normalized effort level configured
-// for effort, or empty strings when unrated or unmapped.
-func effortProfile(cfg config.Config, effort change.Effort) (name, level string) {
-	parsed, ok := change.ParseEffort(string(effort))
-	if !ok || parsed == "" {
-		return "", ""
-	}
-	name = strings.TrimSpace(cfg.Implement.Effort[string(parsed)])
-	if name == "" {
-		return "", ""
-	}
-	return name, string(parsed)
-}
-
-// mappedProfile returns the profile a rating maps to, or an empty name when the
-// level is unrated, unmapped, or names no loaded profile.
-func mappedProfile(cfg config.Config, profiles map[string]config.Config, effort change.Effort) string {
-	name, _ := effortProfile(cfg, effort)
-	if name == "" || profiles == nil {
-		return ""
-	}
-	if _, ok := profiles[name]; !ok {
-		return ""
-	}
-	return name
 }
 
 // PlanStart builds every start choice for a new run and picks the initial one.
@@ -177,22 +149,25 @@ func PlanStart(in StartInput) (StartPlan, error) {
 		return StartPlan{}, err
 	}
 
-	roster, effortUsed := buildEffortRoster(cfg, in.Profiles, profileRoles, roles, in.Brief)
-	if effortUsed {
-		effortChoice := StartChoice{
+	roster, ratingRoles, ratingCfg, ratingUsed, err := buildRatingRoster(cfg, roles, in.Brief, in.ExplicitMaxRounds)
+	if err != nil {
+		return StartPlan{}, err
+	}
+	if ratingUsed {
+		ratingChoice := StartChoice{
 			Style:        StyleOrchestrated,
-			Label:        "by effort",
-			Roles:        roles,
+			Label:        "by rating",
+			Roles:        ratingRoles,
 			Roster:       roster,
 			Teams:        cfg.Implement.Teams,
-			cfg:          cfg,
+			cfg:          ratingCfg,
 			canPlanFinal: true,
 		}
-		effortChoice.Final, err = effortChoice.PlanFinal(roster)
+		ratingChoice.Final, err = ratingChoice.PlanFinal(roster)
 		if err != nil {
 			return StartPlan{}, err
 		}
-		choices = append(choices, effortChoice)
+		choices = append(choices, ratingChoice)
 	}
 
 	orchChoice := StartChoice{
@@ -237,7 +212,7 @@ func PlanStart(in StartInput) (StartPlan, error) {
 		initialStyle = StyleOrchestrated
 		initialProfile = cfg.Implement.Profile
 	}
-	if effortUsed && !in.ExplicitProfile && cfg.Implement.Style == config.StyleOrchestrated {
+	if ratingUsed && !in.ExplicitProfile && cfg.Implement.Style == config.StyleOrchestrated {
 		initialProfile = ""
 	}
 
@@ -253,7 +228,7 @@ func PlanStart(in StartInput) (StartPlan, error) {
 		for i, c := range choices {
 			if c.Style == StyleOrchestrated && c.Profile == "" {
 				initial = i
-				if !effortUsed || in.ExplicitProfile {
+				if !ratingUsed || in.ExplicitProfile {
 					fallbackProfile = initialProfile
 				}
 				break
@@ -271,28 +246,124 @@ func PlanStart(in StartInput) (StartPlan, error) {
 	}, nil
 }
 
-func buildEffortRoster(
+func buildRatingRoster(
 	cfg config.Config,
-	profiles map[string]config.Config,
-	profileRoles map[string]Roles,
-	roles Roles,
+	baseRoles Roles,
 	brief *implement.Brief,
-) ([]PhaseLineup, bool) {
+	explicitMaxRounds bool,
+) ([]PhaseLineup, Roles, config.Config, bool, error) {
 	if brief == nil {
-		return nil, false
+		return nil, baseRoles, cfg, false, nil
 	}
+	known := KnownHarnesses(cfg)
+	ratingRoles := baseRoles
+	ratingRoles.Reviewers = slices.Clone(baseRoles.Reviewers)
+	ratingCfg := cfg
+
 	roster := make([]PhaseLineup, 0, len(brief.Phases))
-	used := mappedProfile(cfg, profiles, brief.Effort) != ""
+	used := false
+
 	for _, phase := range brief.Phases {
-		name := mappedProfile(cfg, profiles, brief.PhaseEffort(phase))
-		if name == "" {
-			roster = append(roster, roles.ForPhase(phase.Number, phase.Name))
-			continue
+		lineup := baseRoles.ForPhase(phase.Number, phase.Name)
+		if cEntry, level, ok := lookupComplexity(cfg, phase.Complexity); ok {
+			used = true
+			if strings.TrimSpace(cEntry.Worker) != "" {
+				worker, err := parseRole(cEntry.Worker, cfg.DefaultHarness, known)
+				if err != nil {
+					return nil, Roles{}, config.Config{}, false, fmt.Errorf(
+						"implement.complexity.%s.worker: %w",
+						level,
+						err,
+					)
+				}
+				lineup.Worker = worker
+			}
 		}
-		lineup := profileRoles[name].ForPhase(phase.Number, phase.Name)
-		lineup.Profile = name
+		if rEntry, level, ok := lookupRisk(cfg, phase.Risk); ok {
+			used = true
+			if rEntry.Reviewers != nil {
+				revs := make([]Role, 0, len(rEntry.Reviewers))
+				for i, raw := range rEntry.Reviewers {
+					rev, err := parseRole(raw, lineup.Worker.Harness, known)
+					if err != nil {
+						return nil, Roles{}, config.Config{}, false, fmt.Errorf(
+							"implement.risk.%s.reviewers[%d]: %w",
+							level,
+							i,
+							err,
+						)
+					}
+					revs = append(revs, rev)
+				}
+				lineup.Reviewers = revs
+			}
+			if rEntry.ReviewCadence != "" {
+				lineup.Cadence = rEntry.ReviewCadence
+			}
+		}
 		roster = append(roster, lineup)
-		used = true
 	}
-	return roster, used
+
+	if cEntry, _, ok := lookupComplexity(cfg, brief.Ratings.Complexity); ok {
+		used = true
+		if cEntry.MaxRounds > 0 && !explicitMaxRounds {
+			ratingRoles.MaxRounds = cEntry.MaxRounds
+		}
+	}
+	if rEntry, _, ok := lookupRisk(cfg, brief.Ratings.Risk); ok {
+		used = true
+		if hasFinalOverlay(rEntry.Final) {
+			ratingCfg.Implement.Final = overlayFinal(cfg.Implement.Final, rEntry.Final)
+		}
+	}
+
+	return roster, ratingRoles, ratingCfg, used, nil
+}
+
+func lookupComplexity(cfg config.Config, raw change.Level) (config.ComplexityConfig, change.Level, bool) {
+	level, ok := change.ParseLevel(string(raw))
+	if !ok || level == "" {
+		return config.ComplexityConfig{}, "", false
+	}
+	entry, found := cfg.Implement.Complexity[string(level)]
+	return entry, level, found
+}
+
+func lookupRisk(cfg config.Config, raw change.Level) (config.RiskConfig, change.Level, bool) {
+	level, ok := change.ParseLevel(string(raw))
+	if !ok || level == "" {
+		return config.RiskConfig{}, "", false
+	}
+	entry, found := cfg.Implement.Risk[string(level)]
+	return entry, level, found
+}
+
+func hasFinalOverlay(f config.FinalConfig) bool {
+	return strings.TrimSpace(f.Worker) != "" ||
+		f.Reviewers != nil ||
+		f.MaxRounds > 0 ||
+		!f.Verify.Empty() ||
+		f.Land != ""
+}
+
+func overlayFinal(base, overlay config.FinalConfig) config.FinalConfig {
+	out := base
+	out.Reviewers = slices.Clone(base.Reviewers)
+	out.Verify = base.Verify.Clone()
+	if strings.TrimSpace(overlay.Worker) != "" {
+		out.Worker = overlay.Worker
+	}
+	if overlay.Reviewers != nil {
+		out.Reviewers = slices.Clone(overlay.Reviewers)
+	}
+	if overlay.MaxRounds > 0 {
+		out.MaxRounds = overlay.MaxRounds
+	}
+	if !overlay.Verify.Empty() {
+		out.Verify = overlay.Verify.Clone()
+	}
+	if overlay.Land != "" {
+		out.Land = overlay.Land
+	}
+	return out
 }

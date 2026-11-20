@@ -135,6 +135,7 @@ func TestInspectReturnsNextPhase(t *testing.T) {
 	assert.Equal(t, "rate-limit-api", brief.Change.Slug)
 	assert.Equal(t, "Phase 2: API", brief.Phase.Name)
 	assert.Equal(t, 2, brief.Phase.Number)
+	assert.Equal(t, change.Ratings{}, brief.Ratings)
 	require.Len(t, brief.Phase.Tasks, 3)
 	assert.Equal(t, "Add the limit middleware", brief.Next.Text)
 	assert.False(t, brief.Next.Done)

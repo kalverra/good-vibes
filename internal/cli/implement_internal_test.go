@@ -121,8 +121,6 @@ func TestRunProfilePrecedence(t *testing.T) {
 	tests := []struct {
 		name       string
 		flag       string
-		effort     change.Effort
-		mapping    map[string]string
 		configured string
 		wantName   string
 		wantSource string
@@ -143,61 +141,6 @@ func TestRunProfilePrecedence(t *testing.T) {
 			wantName:   "quick",
 			wantSource: "--profile",
 		},
-		{
-			name:       "--profile beats a mapped rating",
-			flag:       "quick",
-			effort:     change.EffortHard,
-			mapping:    map[string]string{"hard": "careful"},
-			configured: "steady",
-			wantName:   "quick",
-			wantSource: "--profile",
-		},
-		{
-			name:       "a mapped rating beats implement.profile",
-			effort:     change.EffortHard,
-			mapping:    map[string]string{"hard": "careful"},
-			configured: "steady",
-			wantName:   "careful",
-			wantSource: "effort hard",
-		},
-		{
-			name:       "a mapped rating wins when implement.profile matches",
-			effort:     change.EffortHard,
-			mapping:    map[string]string{"hard": "steady"},
-			configured: "steady",
-			wantName:   "steady",
-			wantSource: "effort hard",
-		},
-		{
-			name:       "an unmapped rating falls back to implement.profile",
-			effort:     change.EffortMedium,
-			mapping:    map[string]string{"hard": "careful"},
-			configured: "steady",
-			wantName:   "steady",
-			wantSource: "implement.profile",
-		},
-		{
-			name:       "an unrated change falls back to implement.profile",
-			mapping:    map[string]string{"hard": "careful"},
-			configured: "steady",
-			wantName:   "steady",
-			wantSource: "implement.profile",
-		},
-		{
-			name:       "an unmapped rating with no configured profile uses the plain settings",
-			effort:     change.EffortMedium,
-			mapping:    map[string]string{"hard": "careful"},
-			wantName:   "",
-			wantSource: "",
-		},
-		{
-			name:       "an unknown rating is unmapped",
-			effort:     change.Effort("EPIC"),
-			mapping:    map[string]string{"hard": "careful"},
-			configured: "steady",
-			wantName:   "steady",
-			wantSource: "implement.profile",
-		},
 	}
 	for _, test := range tests {
 		t.Run(test.name, func(t *testing.T) {
@@ -205,11 +148,10 @@ func TestRunProfilePrecedence(t *testing.T) {
 			cfg := config.Config{
 				Implement: config.ImplementConfig{
 					Profile: test.configured,
-					Effort:  test.mapping,
 				},
 			}
 
-			name, source := orchestrate.RunProfile(test.flag, cfg, test.effort)
+			name, source := orchestrate.RunProfile(test.flag, cfg)
 
 			assert.Equal(t, test.wantName, name)
 			assert.Equal(t, test.wantSource, source)
@@ -712,10 +654,26 @@ func effortBrief() *implement.Brief {
 
 func TestEffortRosterMapsEachPhase(t *testing.T) {
 	t.Parallel()
+	cfg := effortConfig()
+	cfg.Implement.Complexity = map[string]config.ComplexityConfig{
+		"low":  {Worker: "claude@quick-worker", MaxRounds: 2},
+		"high": {Worker: "claude@careful-worker", MaxRounds: 5},
+	}
+	cfg.Implement.Risk = map[string]config.RiskConfig{
+		"low":  {Reviewers: []string{"claude@quick-reviewer"}, ReviewCadence: config.CadenceChange},
+		"high": {Reviewers: []string{"claude@careful-reviewer"}, ReviewCadence: config.CadencePhase},
+	}
+	brief := &implement.Brief{
+		Ratings: change.Ratings{Complexity: change.LevelHigh, Risk: change.LevelHigh},
+		Phases: []change.Phase{
+			{Name: "Phase 1: Storage", Number: 1, Complexity: change.LevelLow, Risk: change.LevelLow},
+			{Name: "Phase 2: API", Number: 2, Complexity: change.LevelHigh, Risk: change.LevelHigh},
+			{Name: "Phase 3: Docs", Number: 3, Complexity: change.LevelMedium, Risk: change.LevelMedium},
+		},
+	}
 	plan, err := orchestrate.PlanStart(orchestrate.StartInput{
-		Config:   effortConfig(),
-		Profiles: effortProfiles(),
-		Brief:    effortBrief(),
+		Config: cfg,
+		Brief:  brief,
 	})
 	require.NoError(t, err)
 	roster := plan.Default().Roster
@@ -723,73 +681,75 @@ func TestEffortRosterMapsEachPhase(t *testing.T) {
 
 	first, ok := orchestrate.FindLineup(roster, 1)
 	require.True(t, ok)
-	assert.Equal(t, "quick", first.Profile)
-	assert.Equal(t, "quick-worker", first.Worker.Model, "an unrated phase inherits the design rating")
+	assert.Equal(t, "quick-worker", first.Worker.Model)
 	assert.Equal(t, "quick-reviewer", first.Reviewers[0].Model)
 	assert.Equal(t, config.CadenceChange, first.Cadence)
 
 	second, ok := orchestrate.FindLineup(roster, 2)
 	require.True(t, ok)
-	assert.Equal(t, "careful", second.Profile, "a hard phase takes the hard profile")
 	assert.Equal(t, "careful-worker", second.Worker.Model)
 	assert.Equal(t, "careful-reviewer", second.Reviewers[0].Model)
 	assert.Equal(t, config.CadencePhase, second.Cadence)
 
 	third, ok := orchestrate.FindLineup(roster, 3)
 	require.True(t, ok)
-	assert.Empty(t, third.Profile, "an unmapped rating uses the run lineup")
-	assert.Equal(t, "run-worker", third.Worker.Model)
+	assert.Equal(t, "run-worker", third.Worker.Model, "an unmapped rating uses the run lineup")
 	assert.Equal(t, "run-reviewer", third.Reviewers[0].Model)
 }
 
 func TestEffortChoiceSkipsWhenNoRatingMaps(t *testing.T) {
 	t.Parallel()
 	cfg := effortConfig()
-	cfg.Implement.Effort = map[string]string{"medium": "careful"}
-	brief := effortBrief()
-	brief.Effort = change.EffortHard
-	brief.DesignEffort = change.EffortHard
-	brief.Phases = brief.Phases[:1]
+	cfg.Implement.Complexity = map[string]config.ComplexityConfig{
+		"medium": {Worker: "claude@careful-worker"},
+	}
+	brief := &implement.Brief{
+		Ratings: change.Ratings{Complexity: change.LevelHigh},
+		Phases:  []change.Phase{{Name: "Phase 1: Storage", Number: 1, Complexity: change.LevelHigh}},
+	}
 
 	plan, err := orchestrate.PlanStart(orchestrate.StartInput{
-		Config:   cfg,
-		Profiles: effortProfiles(),
-		Brief:    brief,
+		Config: cfg,
+		Brief:  brief,
 	})
 	require.NoError(t, err)
 	for _, choice := range plan.Choices {
-		assert.NotEqual(t, "by effort", choice.Label)
+		assert.NotEqual(t, "by rating", choice.Label)
 	}
 }
 
 func TestDefaultSelectionMatchesEffortChoice(t *testing.T) {
 	t.Parallel()
 	cfg := effortConfig()
-	profiles := effortProfiles()
-	brief := effortBrief()
+	cfg.Implement.Complexity = map[string]config.ComplexityConfig{
+		"low": {Worker: "claude@quick-worker"},
+	}
+	brief := &implement.Brief{
+		Ratings: change.Ratings{Complexity: change.LevelLow},
+		Phases:  []change.Phase{{Name: "Phase 1: Storage", Number: 1, Complexity: change.LevelLow}},
+	}
 
 	plan, err := orchestrate.PlanStart(orchestrate.StartInput{
-		Config:   cfg,
-		Profiles: profiles,
-		Brief:    brief,
+		Config: cfg,
+		Brief:  brief,
 	})
 	require.NoError(t, err)
 	initial := plan.Default()
-	var byEffort orchestrate.StartChoice
+	var byRating orchestrate.StartChoice
 	found := false
 	for _, style := range plan.Choices {
-		if style.Label == "by effort" {
-			byEffort = style
+		if style.Label == "by rating" {
+			byRating = style
 			found = true
 			break
 		}
 	}
-	require.True(t, found, "the start screen offers the by effort choice")
-	assert.Equal(t, byEffort.Roster, initial.Roster, "by effort is the initial selection")
-	assert.Equal(t, "run-worker", initial.Roles.Worker.Model, "its lineup comes from the run profile")
+	require.True(t, found, "the start screen offers the by rating choice")
+	assert.Equal(t, byRating.Roster, initial.Roster, "by rating is the initial selection")
+	assert.Equal(t, "run-worker", initial.Roles.Worker.Model, "its base lineup comes from the run profile")
 
 	selection := plan.Default()
-	assert.Equal(t, byEffort.Roster, selection.Roster, "--no-pick and --print use the same roster")
+	assert.Equal(t, byRating.Roster, selection.Roster, "--no-pick and --print use the same roster")
 	assert.Equal(t, initial.Roles, selection.Roles)
 	assert.Equal(t, initial.Final, selection.Final)
 }

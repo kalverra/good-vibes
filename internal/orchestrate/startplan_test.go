@@ -17,40 +17,24 @@ func TestRunProfile(t *testing.T) {
 		name       string
 		flag       string
 		configured string
-		mapping    map[string]string
-		effort     change.Effort
 		wantName   string
 		wantSource string
 	}{
 		{
-			name:       "explicit flag beats effort and configured",
+			name:       "explicit flag beats configured",
 			flag:       "fast",
 			configured: "careful",
-			mapping:    map[string]string{"hard": "deep"},
-			effort:     change.EffortHard,
 			wantName:   "fast",
 			wantSource: "--profile",
 		},
 		{
-			name:       "effort mapping beats configured profile",
-			configured: "default",
-			mapping:    map[string]string{"hard": "careful"},
-			effort:     change.EffortHard,
-			wantName:   "careful",
-			wantSource: "effort hard",
-		},
-		{
 			name:       "configured profile is fallback",
 			configured: "careful",
-			mapping:    map[string]string{"hard": "deep"},
-			effort:     change.EffortEasy,
 			wantName:   "careful",
 			wantSource: "implement.profile",
 		},
 		{
 			name:     "empty when nothing matches",
-			mapping:  map[string]string{"hard": "deep"},
-			effort:   change.EffortMedium,
 			wantName: "",
 		},
 		{
@@ -67,10 +51,9 @@ func TestRunProfile(t *testing.T) {
 			cfg := config.Config{
 				Implement: config.ImplementConfig{
 					Profile: tc.configured,
-					Effort:  tc.mapping,
 				},
 			}
-			gotName, gotSource := RunProfile(tc.flag, cfg, tc.effort)
+			gotName, gotSource := RunProfile(tc.flag, cfg)
 			assert.Equal(t, tc.wantName, gotName)
 			assert.Equal(t, tc.wantSource, gotSource)
 		})
@@ -107,13 +90,15 @@ func TestPlanStart(t *testing.T) {
 		},
 	}
 
-	effortBrief := &implement.Brief{
-		Effort:       change.EffortEasy,
-		DesignEffort: change.EffortEasy,
+	ratingBrief := &implement.Brief{
+		Ratings: change.Ratings{
+			Complexity: change.LevelHigh,
+			Risk:       change.LevelHigh,
+		},
 		Phases: []change.Phase{
-			{Number: 1, Name: "Phase 1: Storage"},
-			{Number: 2, Name: "Phase 2: API", Effort: change.EffortHard},
-			{Number: 3, Name: "Phase 3: Docs", Effort: change.EffortMedium},
+			{Number: 1, Name: "Phase 1: Storage", Complexity: change.LevelLow, Risk: change.LevelHigh},
+			{Number: 2, Name: "Phase 2: API", Complexity: change.LevelHigh, Risk: change.LevelLow},
+			{Number: 3, Name: "Phase 3: Docs"},
 		},
 	}
 
@@ -252,7 +237,7 @@ func TestPlanStart(t *testing.T) {
 			},
 		},
 		{
-			name: "by effort opens when rating maps",
+			name: "by rating opens when complexity or risk matches",
 			in: StartInput{
 				Config: config.Config{
 					DefaultHarness: "claude",
@@ -264,30 +249,36 @@ func TestPlanStart(t *testing.T) {
 						ReviewCadence: config.CadenceChange,
 						MaxRounds:     2,
 						Teams:         1,
-						Effort:        map[string]string{"easy": "quick", "hard": "careful"},
+						Complexity: map[string]config.ComplexityConfig{
+							"low":  {Worker: "codex:low", MaxRounds: 2},
+							"high": {Worker: "claude@high-worker", MaxRounds: 6},
+						},
+						Risk: map[string]config.RiskConfig{
+							"low":  {Reviewers: []string{}, ReviewCadence: config.CadenceChange},
+							"high": {Reviewers: []string{"top"}, ReviewCadence: config.CadenceTask},
+						},
 					},
 				},
 				Profiles: baseProfiles,
-				Brief:    effortBrief,
+				Brief:    ratingBrief,
 			},
-			wantLabels:    []string{"single session", "by effort", "orchestrated", "careful", "quick"},
+			wantLabels:    []string{"single session", "by rating", "orchestrated", "careful", "quick"},
 			wantInitial:   1,
 			wantRosterLen: 3,
-			wantFinalFrom: "run",
 			wantDefault: StartChoice{
 				Style: StyleOrchestrated,
-				Label: "by effort",
+				Label: "by rating",
 				Roles: Roles{
 					Worker:    Role{Harness: "claude", Model: "quick-worker"},
 					Reviewers: []Role{{Harness: "claude", Model: "quick-reviewer"}},
 					Cadence:   config.CadenceChange,
-					MaxRounds: 2,
+					MaxRounds: 6,
 				},
 				Teams: 1,
 			},
 		},
 		{
-			name: "explicit profile beats by effort",
+			name: "explicit profile beats by rating",
 			in: StartInput{
 				Config: config.Config{
 					DefaultHarness: "claude",
@@ -299,14 +290,16 @@ func TestPlanStart(t *testing.T) {
 						ReviewCadence: config.CadencePhase,
 						MaxRounds:     5,
 						Teams:         2,
-						Effort:        map[string]string{"easy": "quick", "hard": "careful"},
+						Complexity: map[string]config.ComplexityConfig{
+							"low": {Worker: "codex:low"},
+						},
 					},
 				},
 				Profiles:        baseProfiles,
-				Brief:           effortBrief,
+				Brief:           ratingBrief,
 				ExplicitProfile: true,
 			},
-			wantLabels:      []string{"single session", "by effort", "orchestrated", "careful", "quick"},
+			wantLabels:      []string{"single session", "by rating", "orchestrated", "careful", "quick"},
 			wantInitial:     3,
 			wantDefaultProf: "careful",
 			wantDefault: StartChoice{
@@ -323,7 +316,7 @@ func TestPlanStart(t *testing.T) {
 			},
 		},
 		{
-			name: "by effort skipped when no rating maps",
+			name: "by rating skipped when no rating matches",
 			in: StartInput{
 				Config: config.Config{
 					DefaultHarness: "claude",
@@ -334,14 +327,15 @@ func TestPlanStart(t *testing.T) {
 						ReviewCadence: config.CadencePhase,
 						MaxRounds:     2,
 						Teams:         1,
-						Effort:        map[string]string{"medium": "careful"},
+						Complexity: map[string]config.ComplexityConfig{
+							"medium": {Worker: "claude@med"},
+						},
 					},
 				},
 				Profiles: baseProfiles,
 				Brief: &implement.Brief{
-					Effort:       change.EffortHard,
-					DesignEffort: change.EffortHard,
-					Phases:       []change.Phase{{Number: 1, Name: "Phase 1: Storage"}},
+					Ratings: change.Ratings{Complexity: change.LevelHigh},
+					Phases:  []change.Phase{{Number: 1, Name: "Phase 1: Storage"}},
 				},
 			},
 			wantLabels:  []string{"single session", "orchestrated", "careful", "quick"},
@@ -450,4 +444,153 @@ func TestFillRoster(t *testing.T) {
 	// Mutating the returned slice does not mutate the prefilled reviewers.
 	got[1].Reviewers[0].Tier = "low"
 	assert.Equal(t, "mid", prefilled[0].Reviewers[0].Tier)
+}
+
+func TestPlanStartByRatingComposition(t *testing.T) {
+	t.Parallel()
+
+	t.Run("composes per-phase worker, reviewers, cadence, max_rounds, and final overlay", func(t *testing.T) {
+		t.Parallel()
+		cfg := config.Config{
+			DefaultHarness: "claude",
+			Implement: config.ImplementConfig{
+				Style:         config.StyleOrchestrated,
+				Worker:        "mid",
+				Reviewers:     []string{"top"},
+				ReviewCadence: config.CadencePhase,
+				MaxRounds:     3,
+				Teams:         1,
+				Final: config.FinalConfig{
+					Worker:    "claude@base-final-w",
+					Reviewers: []string{"claude@base-final-r"},
+					MaxRounds: 2,
+					Land:      config.LandAsk,
+				},
+				Complexity: map[string]config.ComplexityConfig{
+					"low":  {Worker: "codex:low", MaxRounds: 2},
+					"high": {Worker: "claude@high-w", MaxRounds: 7},
+				},
+				Risk: map[string]config.RiskConfig{
+					"low": {
+						Reviewers:     []string{},
+						ReviewCadence: config.CadenceChange,
+					},
+					"medium": {
+						// Reviewers omitted (nil): inherits base reviewers.
+						ReviewCadence: config.CadencePhase,
+					},
+					"high": {
+						// Bare tier inherits the phase's complexity-selected worker harness.
+						Reviewers:     []string{"top"},
+						ReviewCadence: config.CadenceTask,
+						Final: config.FinalConfig{
+							Reviewers: []string{"codex:top"},
+							MaxRounds: 5,
+							Verify: config.VerifyConfig{
+								Checks: []config.CheckConfig{{Name: "test", Run: "go test ./..."}},
+							},
+							Land: config.LandMerge,
+						},
+					},
+				},
+			},
+		}
+		brief := &implement.Brief{
+			Ratings: change.Ratings{
+				Complexity: change.LevelHigh,
+				Risk:       change.LevelHigh,
+			},
+			Phases: []change.Phase{
+				{Number: 1, Name: "Phase 1: Low/High", Complexity: change.LevelLow, Risk: change.LevelHigh},
+				{Number: 2, Name: "Phase 2: High/Low", Complexity: change.LevelHigh, Risk: change.LevelLow},
+				{Number: 3, Name: "Phase 3: Unrated/Med", Risk: change.LevelMedium},
+				{Number: 4, Name: "Phase 4: Unrated"},
+			},
+		}
+
+		plan, err := PlanStart(StartInput{Config: cfg, Brief: brief})
+		require.NoError(t, err)
+		def := plan.Default()
+		assert.Equal(t, "by rating", def.Label)
+		assert.Equal(t, 7, def.Roles.MaxRounds)
+
+		require.Len(t, def.Roster, 4)
+		// Phase 1: low complexity worker (codex:low) + high risk bare-tier reviewer inheriting codex + task cadence.
+		assert.Equal(t, Role{Harness: "codex", Tier: "low"}, def.Roster[0].Worker)
+		assert.Equal(t, []Role{{Harness: "codex", Tier: "top"}}, def.Roster[0].Reviewers)
+		assert.Equal(t, config.CadenceTask, def.Roster[0].Cadence)
+
+		// Phase 2: high complexity worker + explicit empty reviewers [] + change cadence.
+		assert.Equal(t, Role{Harness: "claude", Model: "high-w"}, def.Roster[1].Worker)
+		assert.Empty(t, def.Roster[1].Reviewers)
+		assert.Equal(t, config.CadenceChange, def.Roster[1].Cadence)
+
+		// Phase 3: base worker + omitted reviewers inherits base reviewers + phase cadence.
+		assert.Equal(t, Role{Harness: "claude", Tier: "mid"}, def.Roster[2].Worker)
+		assert.Equal(t, []Role{{Harness: "claude", Tier: "top"}}, def.Roster[2].Reviewers)
+		assert.Equal(t, config.CadencePhase, def.Roster[2].Cadence)
+
+		// Phase 4: unrated phase keeps base roles.
+		assert.Equal(t, Role{Harness: "claude", Tier: "mid"}, def.Roster[3].Worker)
+		assert.Equal(t, []Role{{Harness: "claude", Tier: "top"}}, def.Roster[3].Reviewers)
+		assert.Equal(t, config.CadencePhase, def.Roster[3].Cadence)
+
+		// Final gate: overlaid from risk.high.final while keeping non-overlaid base Final.Worker.
+		require.NotNil(t, def.Final)
+		assert.Equal(t, Role{Harness: "claude", Model: "base-final-w"}, def.Final.Worker)
+		assert.Equal(t, []Role{{Harness: "codex", Tier: "top"}}, def.Final.Reviewers)
+		assert.Equal(t, FinalReviewersFromFinal, def.Final.ReviewersFrom)
+		assert.Equal(t, 5, def.Final.MaxRounds)
+	})
+
+	t.Run("explicit max_rounds overrides max-complexity max_rounds", func(t *testing.T) {
+		t.Parallel()
+		cfg := config.Config{
+			DefaultHarness: "claude",
+			Implement: config.ImplementConfig{
+				Style:     config.StyleOrchestrated,
+				Worker:    "mid",
+				MaxRounds: 4,
+				Complexity: map[string]config.ComplexityConfig{
+					"high": {Worker: "top", MaxRounds: 9},
+				},
+			},
+		}
+		brief := &implement.Brief{
+			Ratings: change.Ratings{Complexity: change.LevelHigh},
+			Phases:  []change.Phase{{Number: 1, Name: "Phase 1", Complexity: change.LevelHigh}},
+		}
+
+		plan, err := PlanStart(StartInput{
+			Config:            cfg,
+			Brief:             brief,
+			ExplicitMaxRounds: true,
+		})
+		require.NoError(t, err)
+		def := plan.Default()
+		assert.Equal(t, "by rating", def.Label)
+		assert.Equal(t, 4, def.Roles.MaxRounds)
+	})
+
+	t.Run("invalid rating role returns error", func(t *testing.T) {
+		t.Parallel()
+		cfg := config.Config{
+			DefaultHarness: "claude",
+			Implement: config.ImplementConfig{
+				Style:     config.StyleOrchestrated,
+				Worker:    "mid",
+				MaxRounds: 2,
+				Complexity: map[string]config.ComplexityConfig{
+					"high": {Worker: "claude@"},
+				},
+			},
+		}
+		brief := &implement.Brief{
+			Ratings: change.Ratings{Complexity: change.LevelHigh},
+			Phases:  []change.Phase{{Number: 1, Name: "Phase 1", Complexity: change.LevelHigh}},
+		}
+		_, err := PlanStart(StartInput{Config: cfg, Brief: brief})
+		require.Error(t, err)
+		assert.Contains(t, err.Error(), "implement.complexity.high.worker")
+	})
 }

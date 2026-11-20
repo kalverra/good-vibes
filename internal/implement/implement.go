@@ -40,6 +40,10 @@ type Brief struct {
 	// Phases are the phases the run will cover, from the starting phase to the
 	// end of the TODO, in order.
 	Phases []change.Phase
+	// Ratings is the change's effective complexity and risk levels: the max
+	// across phases per axis, falling back to proposal front matter when no
+	// phase rates that axis.
+	Ratings change.Ratings
 	// Effort is the change's effective rating: the design's, else the
 	// proposal's.
 	Effort change.Effort
@@ -142,6 +146,7 @@ func inspect(store *change.Store, cfg config.Config, slug string, allowDone bool
 		Next:         next,
 		Handoff:      handoff,
 		Phases:       phases,
+		Ratings:      change.EffectiveRatings(todo, proposal.Meta),
 		Effort:       change.EffectiveEffort(todo, proposal.Meta),
 		DesignEffort: todo.Effort,
 		Done:         done,

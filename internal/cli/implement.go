@@ -544,19 +544,17 @@ func (c *command) openPreview(ctx context.Context, opts tui.PickOptions) (*tui.S
 }
 
 // withRunProfile reloads config with the profile an orchestrated new run
-// picked. The flag wins, then the change rating mapped through
-// implement.effort, then implement.profile. A resume keeps the profile the
+// picked. The flag wins, then implement.profile. A resume keeps the profile the
 // saved run started with.
 func (c *command) withRunProfile(
 	loaded config.Loaded,
-	dir, slug string,
+	dir, _ string,
 	flags *implementFlags,
 ) (config.Loaded, string, error) {
 	if flags.resume || loaded.Config.Implement.Style != config.StyleOrchestrated {
 		return loaded, dir, nil
 	}
-	store := c.store(loaded, dir)
-	profile, source := orchestrate.RunProfile(flags.profile, loaded.Config, changeEffort(store, slug))
+	profile, source := orchestrate.RunProfile(flags.profile, loaded.Config)
 	flags.profileSource = source
 	if profile == "" || profile == loaded.Config.Implement.Profile {
 		return loaded, dir, nil
@@ -569,29 +567,6 @@ func (c *command) withRunProfile(
 	// overlay loaded the chosen profile's settings.
 	loaded.Config.Implement.Profile = profile
 	return loaded, dir, nil
-}
-
-// changeEffort reads a change's effective rating. A missing or unreadable file
-// leaves the change unrated; the command's normal validation reports the
-// problem.
-func changeEffort(store *change.Store, slug string) change.Effort {
-	ch, err := store.Get(slug)
-	if err != nil {
-		return ""
-	}
-	proposal, err := ch.LoadProposal()
-	if err != nil {
-		return ""
-	}
-	design, err := ch.LoadDesign()
-	if err != nil {
-		return proposal.Meta.Effort
-	}
-	todo, err := design.Todo()
-	if err != nil {
-		return proposal.Meta.Effort
-	}
-	return change.EffectiveEffort(todo, proposal.Meta)
 }
 
 // printPrompt writes the single-session prompt without changing anything.

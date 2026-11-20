@@ -319,6 +319,57 @@ func TestDraftRecomputeFinalAfterEdit(t *testing.T) {
 		require.NotNil(t, d.Final())
 		assert.Equal(t, p2Worker, d.Final().Worker)
 	})
+
+	t.Run("by rating keeps overlaid final config across interactive edits", func(t *testing.T) {
+		t.Parallel()
+		cfg := baseCfg()
+		cfg.Implement.Complexity = map[string]config.ComplexityConfig{
+			"high": {Worker: "claude@high-w", MaxRounds: 6},
+		}
+		cfg.Implement.Risk = map[string]config.RiskConfig{
+			"high": {
+				Reviewers:     []string{"top"},
+				ReviewCadence: config.CadenceTask,
+				Final: config.FinalConfig{
+					Reviewers: []string{"codex:top"},
+					MaxRounds: 4,
+				},
+			},
+		}
+		brief := &implement.Brief{
+			Ratings: change.Ratings{
+				Complexity: change.LevelHigh,
+				Risk:       change.LevelHigh,
+			},
+			Phases: testDraftPhases(),
+		}
+		plan, err := PlanStart(StartInput{
+			Config: cfg,
+			Brief:  brief,
+		})
+		require.NoError(t, err)
+
+		def := plan.Default()
+		assert.Equal(t, "by rating", def.Label)
+		d := NewDraft(def, testDraftPhases())
+		assert.Equal(t, 6, d.MaxRounds())
+		require.NotNil(t, d.Final())
+		assert.Equal(t, []Role{{Harness: "codex", Tier: "top"}}, d.Final().Reviewers)
+		assert.Equal(t, FinalReviewersFromFinal, d.Final().ReviewersFrom)
+		assert.Equal(t, 4, d.Final().MaxRounds)
+
+		// Editing the last phase updates the unedited final worker while keeping
+		// the overlaid final reviewers and round budget.
+		editedWorker := Role{Harness: "claude", Model: "edited-p2"}
+		p2 := d.Lineup(2).ForPhase(2, "Phase 2: API")
+		p2.Worker = editedWorker
+		d.SetPhase(p2)
+
+		require.NotNil(t, d.Final())
+		assert.Equal(t, editedWorker, d.Final().Worker)
+		assert.Equal(t, []Role{{Harness: "codex", Tier: "top"}}, d.Final().Reviewers)
+		assert.Equal(t, 4, d.Final().MaxRounds)
+	})
 }
 
 func TestDraftSetTeams(t *testing.T) {

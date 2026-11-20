@@ -242,19 +242,6 @@ func setDependsOn(t *testing.T, h *harness, slug string, deps ...string) {
 	require.NoError(t, fsx.WriteFile(path, []byte(text[:end]+line+text[end:])))
 }
 
-// setProposalEffort adds an effort rating to a proposal's front matter.
-func setProposalEffort(t *testing.T, h *harness, slug, effort string) {
-	t.Helper()
-	path := h.path("changes", slug, "proposal.md")
-	data, err := os.ReadFile(path) //nolint:gosec // test temp dir
-	require.NoError(t, err)
-	text := string(data)
-	end := strings.Index(text, "\n---\n")
-	require.GreaterOrEqual(t, end, 0, "proposal has front matter")
-	line := "\neffort: " + effort
-	require.NoError(t, fsx.WriteFile(path, []byte(text[:end]+line+text[end:])))
-}
-
 func TestImplementStopsOnUnmetDependency(t *testing.T) {
 	t.Parallel()
 	for _, style := range []string{"session", "orchestrated"} {
@@ -984,23 +971,33 @@ func TestImplementPrintProfileFromEffort(t *testing.T) {
 	h := newHarness(t)
 	h.mustRun("init")
 	h.designedChange()
-	require.NoError(t, fsx.WriteFile(h.path("changes/rate-limit-api/design.md"), []byte(implementHardDesign)))
-	require.NoError(t, fsx.WriteFile(h.path("good-vibes.toml"), []byte(`
-[implement.effort]
-hard = "careful"
+	require.NoError(t, fsx.WriteFile(h.path("changes/rate-limit-api/design.md"), []byte(`# Design
 
-[implement.profiles.careful]
+## TODO
+
+### Phase 1: Storage
+Complexity: high (schema migration)
+Risk: high (data loss risk)
+- [ ] Add the rate_limits table
+- [ ] Docs: update docs/reference/schema.md
+`)))
+	require.NoError(t, fsx.WriteFile(h.path("good-vibes.toml"), []byte(`
+[implement.complexity.high]
 worker = "claude@rating-worker"
-reviewers = ["claude@rating-reviewer"]
 max_rounds = 5
+
+[implement.risk.high]
+reviewers = ["claude@rating-reviewer"]
+review_cadence = "phase"
 `)))
 
 	out := h.mustRun("implement", "rate-limit-api", "--style", "orchestrated", "--print")
 
-	assert.Contains(t, out, "profile careful (from effort hard)")
-	assert.Contains(t, out, "worker claude@rating-worker")
-	assert.Contains(t, out, "reviewer 1 claude@rating-reviewer")
-	assert.Contains(t, out, "max rounds 5")
+	assert.Contains(
+		t,
+		out,
+		"Phase 1: Storage · worker claude@rating-worker; reviewers claude@rating-reviewer; review per phase",
+	)
 }
 
 func TestImplementPrintProfileFromProposalEffort(t *testing.T) {
@@ -1008,19 +1005,36 @@ func TestImplementPrintProfileFromProposalEffort(t *testing.T) {
 	h := newHarness(t)
 	h.mustRun("init")
 	h.designedChange()
-	setProposalEffort(t, h, "rate-limit-api", "hard")
-	require.NoError(t, fsx.WriteFile(h.path("good-vibes.toml"), []byte(`
-[implement.effort]
-hard = "careful"
+	require.NoError(t, fsx.WriteFile(h.path("changes/rate-limit-api/proposal.md"), []byte(`---
+status: designed
+created: 2026-10-28
+complexity: high
+risk: high
+---
 
-[implement.profiles.careful]
-worker = "claude@proposal-worker"
+# Proposal
 `)))
+	require.NoError(t, fsx.WriteFile(h.path("good-vibes.toml"), []byte(`
+[implement.complexity.high]
+max_rounds = 6
 
-	out := h.mustRun("implement", "rate-limit-api", "--style", "orchestrated", "--print")
+[implement.risk.high.final]
+reviewers = ["claude@proposal-reviewer"]
+`)))
+	var seen tui.PickOptions
+	h.preview = func(_ context.Context, opts tui.PickOptions) (*tui.Selection, error) {
+		seen = opts
+		return nil, tui.ErrCanceled
+	}
 
-	assert.Contains(t, out, "profile careful (from effort hard)")
-	assert.Contains(t, out, "worker claude@proposal-worker")
+	h.mustRun("implement", "rate-limit-api", "--style", "orchestrated")
+
+	require.NotNil(t, seen.Start)
+	def := seen.Start.Default()
+	assert.Equal(t, "by rating", def.Label)
+	assert.Equal(t, 6, def.Roles.MaxRounds)
+	require.NotNil(t, def.Final)
+	assert.Equal(t, []orchestrate.Role{{Harness: "claude", Model: "proposal-reviewer"}}, def.Final.Reviewers)
 }
 
 func TestImplementPrintProfileFromEffortBeatsConfiguredProfile(t *testing.T) {
@@ -1028,26 +1042,30 @@ func TestImplementPrintProfileFromEffortBeatsConfiguredProfile(t *testing.T) {
 	h := newHarness(t)
 	h.mustRun("init")
 	h.designedChange()
-	require.NoError(t, fsx.WriteFile(h.path("changes/rate-limit-api/design.md"), []byte(implementHardDesign)))
+	require.NoError(t, fsx.WriteFile(h.path("changes/rate-limit-api/design.md"), []byte(`# Design
+
+## TODO
+
+### Phase 1: Storage
+Complexity: high (complex)
+Risk: high (risky)
+- [ ] Add the rate_limits table
+- [ ] Docs: update docs/reference/schema.md
+`)))
 	require.NoError(t, fsx.WriteFile(h.path("good-vibes.toml"), []byte(`
 [implement]
 profile = "steady"
 
-[implement.effort]
-hard = "careful"
+[implement.complexity.high]
+worker = "claude@careful-worker"
 
 [implement.profiles.steady]
 worker = "claude@steady-worker"
-
-[implement.profiles.careful]
-worker = "claude@careful-worker"
 `)))
 
 	out := h.mustRun("implement", "rate-limit-api", "--style", "orchestrated", "--print")
 
-	assert.Contains(t, out, "profile careful (from effort hard)")
-	assert.Contains(t, out, "worker claude@careful-worker")
-	assert.NotContains(t, out, "steady-worker")
+	assert.Contains(t, out, "Phase 1: Storage · worker claude@careful-worker")
 }
 
 func TestImplementPrintProfileFlagBeatsEffort(t *testing.T) {
@@ -1082,31 +1100,101 @@ func TestImplementPrintEffortRoster(t *testing.T) {
 	t.Parallel()
 	h := newHarness(t)
 	h.mustRun("init")
-	h.effortChange()
+	h.designedChange()
+	require.NoError(t, fsx.WriteFile(h.path("changes/rate-limit-api/design.md"), []byte(`# Design
+
+## TODO
+
+### Phase 1: Storage
+Complexity: low (simple table)
+Risk: low (additive)
+- [ ] Add the rate_limits table
+
+### Phase 2: API
+Complexity: high (auth middleware)
+Risk: high (security boundary)
+- [ ] Add the limit middleware
+
+### Phase 3: Docs
+- [ ] Docs: update docs/reference/schema.md
+`)))
+	require.NoError(t, fsx.WriteFile(h.path("good-vibes.toml"), []byte(`
+[implement]
+style = "orchestrated"
+worker = "claude:mid"
+reviewers = ["claude:top"]
+review_cadence = "change"
+
+[implement.complexity.low]
+worker = "claude@quick-worker"
+
+[implement.complexity.high]
+worker = "claude@careful-worker"
+max_rounds = 5
+
+[implement.risk.low]
+reviewers = []
+review_cadence = "change"
+
+[implement.risk.high]
+reviewers = ["claude@careful-reviewer"]
+review_cadence = "phase"
+`)))
 
 	out := h.mustRun("implement", "rate-limit-api", "--print")
 
-	assert.Contains(t, out, "effort easy → profile quick")
-	assert.Contains(t, out, "profile quick (from effort easy)")
-	assert.Contains(t, out, "worker claude@quick-worker", "the easy change picks the quick profile")
-	assert.Contains(t, out, "reviewer 1 claude@quick-reviewer")
-	assert.Contains(t, out, "Phase 1: Storage · easy · worker claude@quick-worker; "+
-		"final review; from quick",
-		"an unrated phase inherits the design rating")
-	assert.Contains(t, out, "Phase 2: API · hard · worker claude@careful-worker; "+
-		"reviewers claude@careful-reviewer; review per phase; from careful",
-		"a hard phase takes the hard profile")
-	assert.Contains(t, out, "Phase 3: Docs · med · worker claude@quick-worker; final review\n",
-		"an unmapped rating uses the run lineup")
-	assert.NotContains(t, out, "Phase 3: Docs · med · worker claude@quick-worker; final review; from",
-		"an unmapped phase has no profile badge")
+	assert.Contains(t, out, "Phase 1: Storage · worker claude@quick-worker; final review\n")
+	assert.Contains(
+		t,
+		out,
+		"Phase 2: API · worker claude@careful-worker; reviewers claude@careful-reviewer; review per phase\n",
+	)
+	assert.Contains(t, out, "Phase 3: Docs · worker claude:mid; final review\n")
 }
 
 func TestImplementNoPickUsesEffortRoster(t *testing.T) {
 	t.Parallel()
 	h := newHarness(t)
 	h.mustRun("init")
-	h.effortChange()
+	h.designedChange()
+	require.NoError(t, fsx.WriteFile(h.path("changes/rate-limit-api/design.md"), []byte(`# Design
+
+## TODO
+
+### Phase 1: Storage
+Complexity: low (simple)
+Risk: low (safe)
+- [ ] Add the rate_limits table
+
+### Phase 2: API
+Complexity: high (complex)
+Risk: high (risky)
+- [ ] Add the limit middleware
+
+### Phase 3: Docs
+- [ ] Docs: update docs/reference/schema.md
+`)))
+	require.NoError(t, fsx.WriteFile(h.path("good-vibes.toml"), []byte(`
+[implement]
+style = "orchestrated"
+worker = "claude@base-worker"
+reviewers = ["claude:top"]
+review_cadence = "change"
+
+[implement.complexity.low]
+worker = "claude@quick-worker"
+
+[implement.complexity.high]
+worker = "claude@careful-worker"
+
+[implement.risk.low]
+reviewers = []
+review_cadence = "change"
+
+[implement.risk.high]
+reviewers = ["claude@careful-reviewer"]
+review_cadence = "phase"
+`)))
 	h.git("init", "-q", "-b", "main")
 	h.git("add", "-A")
 	h.git("commit", "-q", "-m", "base")
@@ -1116,25 +1204,22 @@ func TestImplementNoPickUsesEffortRoster(t *testing.T) {
 	require.Error(t, err)
 	run, err := orchestrate.NewStore(h.dir).Latest("rate-limit-api")
 	require.NoError(t, err)
-	require.Equal(t, "quick", run.Profile, "the rating chose the saved profile")
 	require.Len(t, run.Roster, 3)
 
 	first, ok := orchestrate.FindLineup(run.Roster, 1)
 	require.True(t, ok)
-	assert.Equal(t, "quick", first.Profile)
 	assert.Equal(t, "quick-worker", first.Worker.Model)
+	assert.Empty(t, first.Reviewers)
 	assert.Equal(t, config.CadenceChange, first.Cadence)
 
 	second, ok := orchestrate.FindLineup(run.Roster, 2)
 	require.True(t, ok)
-	assert.Equal(t, "careful", second.Profile)
 	assert.Equal(t, "careful-worker", second.Worker.Model)
 	assert.Equal(t, config.CadencePhase, second.Cadence)
 
 	third, ok := orchestrate.FindLineup(run.Roster, 3)
 	require.True(t, ok)
-	assert.Empty(t, third.Profile)
-	assert.Equal(t, "quick-worker", third.Worker.Model)
+	assert.Equal(t, "base-worker", third.Worker.Model)
 }
 
 func TestStatusShowsEffort(t *testing.T) {
@@ -1155,20 +1240,44 @@ func TestStatusShowsEffort(t *testing.T) {
 	assert.Contains(t, table, "easy", "the EFFORT column uses the change badge")
 
 	out := h.mustRun("status", "rate-limit-api")
-	assert.Contains(t, out, "effort easy → profile quick")
-	assert.Contains(t, out,
-		"Phase 1: Storage · easy · worker claude@quick-worker; final review; from quick")
-	assert.Contains(t, out,
-		"Phase 2: API · hard · worker claude@careful-worker; "+
-			"reviewers claude@careful-reviewer; review per phase; from careful")
-	assert.Contains(t, out, "Phase 3: Docs · med · worker claude@quick-worker; final review\n")
+	assert.Contains(t, out, "effort easy")
+	assert.Contains(t, out, "worker: claude:mid")
 }
 
 func TestImplementStartPreviewOffersEffortRoster(t *testing.T) {
 	t.Parallel()
 	h := newHarness(t)
 	h.mustRun("init")
-	h.effortChange()
+	h.designedChange()
+	require.NoError(t, fsx.WriteFile(h.path("changes/rate-limit-api/design.md"), []byte(`# Design
+
+## TODO
+
+### Phase 1: Storage
+Complexity: low (simple)
+Risk: low (safe)
+- [ ] Add the rate_limits table
+
+### Phase 2: API
+Complexity: high (complex)
+Risk: high (risky)
+- [ ] Add the limit middleware
+
+### Phase 3: Docs
+- [ ] Docs: update docs/reference/schema.md
+`)))
+	require.NoError(t, fsx.WriteFile(h.path("good-vibes.toml"), []byte(`
+[implement]
+style = "orchestrated"
+worker = "claude:mid"
+reviewers = ["claude:top"]
+
+[implement.complexity.low]
+worker = "claude@quick-worker"
+
+[implement.complexity.high]
+worker = "claude@careful-worker"
+`)))
 	var seen tui.PickOptions
 	h.preview = func(_ context.Context, opts tui.PickOptions) (*tui.Selection, error) {
 		seen = opts
@@ -1179,28 +1288,26 @@ func TestImplementStartPreviewOffersEffortRoster(t *testing.T) {
 
 	require.NotNil(t, seen.Start)
 	def := seen.Start.Default()
-	assert.Equal(t, "quick-worker", def.Roles.Worker.Model)
-	assert.Equal(t, "quick", seen.ProfileName)
-	assert.Equal(t, "effort easy", seen.ProfileSource)
-	assert.Empty(t, def.Profile, "the by effort style is not a named profile entry")
+	assert.Equal(t, "by rating", def.Label)
+	assert.Empty(t, def.Profile, "the by rating style is not a named profile entry")
 	require.Len(t, def.Roster, 3)
 	first, ok := orchestrate.FindLineup(def.Roster, 1)
 	require.True(t, ok)
-	assert.Equal(t, "quick", first.Profile)
+	assert.Equal(t, "quick-worker", first.Worker.Model)
 	second, ok := orchestrate.FindLineup(def.Roster, 2)
 	require.True(t, ok)
-	assert.Equal(t, "careful", second.Profile)
+	assert.Equal(t, "careful-worker", second.Worker.Model)
 
 	found := false
 	for _, style := range seen.Start.Choices {
-		if style.Label != "by effort" {
+		if style.Label != "by rating" {
 			continue
 		}
 		found = true
 		assert.Equal(t, def.Roster, style.Roster)
 		assert.Equal(t, def.Roles, style.Roles)
 	}
-	assert.True(t, found, "the start screen offers the by effort choice")
+	assert.True(t, found, "the start screen offers the by rating choice")
 }
 
 func TestImplementWorkerFlagOverridesEffortRoster(t *testing.T) {
@@ -1238,12 +1345,12 @@ max_rounds = 4
 	h.git("commit", "-q", "-m", "base")
 	h.adapter = &fakeAdapter{err: errors.New("stop")}
 
-	err := h.run("implement", "rate-limit-api", "--style", "orchestrated", "--no-pick")
+	err := h.run("implement", "rate-limit-api", "--style", "orchestrated", "--profile", "careful", "--no-pick")
 	require.Error(t, err)
 	store := orchestrate.NewStore(h.dir)
 	run, err := store.Latest("rate-limit-api")
 	require.NoError(t, err)
-	require.Equal(t, "careful", run.Profile, "the change rating chose the saved profile")
+	require.Equal(t, "careful", run.Profile, "the run saved the selected profile")
 
 	run.Roles = &orchestrate.Roles{
 		Worker:    orchestrate.Role{Harness: "claude", Model: "saved-worker"},
