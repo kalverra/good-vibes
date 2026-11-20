@@ -32,6 +32,16 @@ api_key = ""
 # once; on keeps it installed and current; off never asks.
 app = "ask"
 
+[publish]
+# Pull request provider: "github" or "" to disable.
+provider = "github"
+# Git remote to push finished branches to.
+remote = "origin"
+# Open new pull requests as drafts by default.
+draft = true
+# Default trunk branch for pull requests. Empty auto-detects the remote default branch.
+base = ""
+
 [implement]
 # session starts one interactive harness. orchestrated starts the worker and
 # reviewer loop in a worktree.
@@ -200,7 +210,8 @@ reviewers = []
 # implement.max_rounds.
 max_rounds = 0
 # What happens when an approved run ends: ask on a terminal, merge, check out
-# the branch, or none to leave the commit command for later.
+# the branch, pr to push and open a pull request, or none to leave the commit
+# command for later.
 land = "ask"
 
 [implement.final.verify]

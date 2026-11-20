@@ -38,6 +38,7 @@ type Config struct {
 	Flow           FlowConfig               `toml:"flow"`
 	Quality        QualityConfig            `toml:"quality"`
 	Herdr          HerdrConfig              `toml:"herdr"`
+	Publish        PublishConfig            `toml:"publish"`
 	Docs           DocsConfig               `toml:"docs"`
 	Tickets        map[string]TicketSystem  `toml:"tickets"`
 	Harness        map[string]HarnessConfig `toml:"harness"`
@@ -116,6 +117,22 @@ type HerdrConfig struct {
 	// App is "ask", "on", or "off". Ask offers the setup once inside the app;
 	// on keeps it installed and current; off never asks.
 	App string `toml:"app"`
+}
+
+// PublishProviderGitHub selects the GitHub CLI provider for publishing pull
+// requests.
+const PublishProviderGitHub = "github"
+
+// PublishConfig controls pushing finished branches and opening pull requests.
+type PublishConfig struct {
+	// Provider is "github" (default) or "".
+	Provider string `toml:"provider"`
+	// Remote is the git remote to push branches to (default "origin").
+	Remote string `toml:"remote"`
+	// Draft opens new pull requests as drafts by default (default true).
+	Draft bool `toml:"draft"`
+	// Base is the default trunk branch; empty auto-detects the remote default branch.
+	Base string `toml:"base"`
 }
 
 // ImplementConfig controls orchestrated runs.
@@ -327,7 +344,7 @@ type FinalConfig struct {
 	// implement.max_rounds.
 	MaxRounds int `toml:"max_rounds"`
 	// Land chooses what happens when an approved run ends: ask, merge,
-	// checkout, or none.
+	// checkout, pr, or none.
 	Land string `toml:"land"`
 }
 
@@ -380,11 +397,13 @@ const (
 )
 
 // Landing modes for the end of a run. Ask prompts on a terminal; merge and
-// checkout land the branch; none leaves the commit command for the person.
+// checkout land the branch; pr pushes and opens a pull request; none leaves the
+// commit command for the person.
 const (
 	LandAsk      = "ask"
 	LandMerge    = "merge"
 	LandCheckout = "checkout"
+	LandPR       = "pr"
 	LandNone     = "none"
 )
 
@@ -1375,13 +1394,14 @@ func (c Config) Validate() error {
 		return err
 	}
 	switch c.Implement.Final.Land {
-	case LandAsk, LandMerge, LandCheckout, LandNone:
+	case LandAsk, LandMerge, LandCheckout, LandPR, LandNone:
 	default:
 		return fmt.Errorf(
-			"implement.final.land must be %s, %s, %s, or %s, got %q",
+			"implement.final.land must be %s, %s, %s, %s, or %s, got %q",
 			LandAsk,
 			LandMerge,
 			LandCheckout,
+			LandPR,
 			LandNone,
 			c.Implement.Final.Land,
 		)
@@ -1469,7 +1489,32 @@ func (c Config) Validate() error {
 	if err := validateProjectPath("change.dir", c.Change.Dir); err != nil {
 		return err
 	}
+	if err := c.validatePublish(); err != nil {
+		return err
+	}
 	return c.validateTickets()
+}
+
+func (c Config) validatePublish() error {
+	switch c.Publish.Provider {
+	case "", PublishProviderGitHub:
+	default:
+		return fmt.Errorf(
+			"publish.provider must be %s or empty, got %q",
+			PublishProviderGitHub,
+			c.Publish.Provider,
+		)
+	}
+	if strings.TrimSpace(c.Publish.Remote) == "" {
+		return errors.New("publish.remote must not be empty")
+	}
+	if strings.ContainsAny(c.Publish.Remote, " \t\n\r") {
+		return fmt.Errorf("publish.remote must not contain whitespace, got %q", c.Publish.Remote)
+	}
+	if strings.ContainsAny(c.Publish.Base, " \t\n\r") {
+		return fmt.Errorf("publish.base must not contain whitespace, got %q", c.Publish.Base)
+	}
+	return nil
 }
 
 // validateDocs checks lint levels, the docs root and type folders, high-level
@@ -1766,14 +1811,15 @@ func (f FinalConfig) validate(prefix string) error {
 		return err
 	}
 	switch f.Land {
-	case "", LandAsk, LandMerge, LandCheckout, LandNone:
+	case "", LandAsk, LandMerge, LandCheckout, LandPR, LandNone:
 	default:
 		return fmt.Errorf(
-			"%s.land must be %s, %s, %s, or %s, got %q",
+			"%s.land must be %s, %s, %s, %s, or %s, got %q",
 			prefix,
 			LandAsk,
 			LandMerge,
 			LandCheckout,
+			LandPR,
 			LandNone,
 			f.Land,
 		)

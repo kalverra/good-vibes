@@ -79,6 +79,10 @@ func TestLoadDefaults(t *testing.T) {
 	assert.True(t, got.Config.Implement.Closeout.AutoClose)
 	assert.Empty(t, got.Config.Implement.Prompts.Closeout)
 	assert.Equal(t, config.HerdrAppAsk, got.Config.Herdr.App)
+	assert.Equal(t, config.PublishProviderGitHub, got.Config.Publish.Provider)
+	assert.Equal(t, "origin", got.Config.Publish.Remote)
+	assert.True(t, got.Config.Publish.Draft)
+	assert.Empty(t, got.Config.Publish.Base)
 	assert.False(t, got.Config.Flow.RequireAccept)
 	assert.Equal(t, []string{"concept", "decision", "guide", "reference", "runbook"}, got.Config.DocTypeNames())
 	assert.Equal(t, "warn", got.Config.Docs.Lint.Existing)
@@ -2260,7 +2264,7 @@ max_rounds = -2
 [implement.risk.high.final]
 land = "push"
 `,
-			want: `implement.risk.high.final.land must be ask, merge, checkout, or none, got "push"`,
+			want: `implement.risk.high.final.land must be ask, merge, checkout, pr, or none, got "push"`,
 		},
 		{
 			name: "invalid risk final verify check",
@@ -2297,4 +2301,89 @@ auto_close = false
 	assert.True(t, got.Config.Implement.Closeout.Enabled)
 	assert.False(t, got.Config.Implement.Closeout.AutoClose)
 	assert.Equal(t, config.LayerProject, got.Origins["implement.closeout.auto_close"].Layer)
+}
+
+func TestPublishConfigAndLandPR(t *testing.T) {
+	t.Parallel()
+	dir := t.TempDir()
+	write(t, filepath.Join(dir, config.ProjectFile), `
+[publish]
+provider = ""
+remote = "upstream"
+draft = false
+base = "develop"
+
+[implement.final]
+land = "pr"
+`)
+
+	got := load(t, config.Options{Dir: dir, UserConfigPath: filepath.Join(dir, "absent.toml")})
+	assert.Empty(t, got.Config.Publish.Provider)
+	assert.Equal(t, "upstream", got.Config.Publish.Remote)
+	assert.False(t, got.Config.Publish.Draft)
+	assert.Equal(t, "develop", got.Config.Publish.Base)
+	assert.Equal(t, config.LandPR, got.Config.Implement.Final.Land)
+	assert.Equal(t, config.LayerProject, got.Origins["publish.remote"].Layer)
+	assert.Equal(t, config.LayerProject, got.Origins["implement.final.land"].Layer)
+}
+
+func TestLoadRejectsBadPublishConfig(t *testing.T) {
+	t.Parallel()
+	tests := []struct {
+		name   string
+		config string
+		want   string
+	}{
+		{
+			name: "unknown provider",
+			config: `
+[publish]
+provider = "gitlab"
+`,
+			want: `publish.provider must be github or empty, got "gitlab"`,
+		},
+		{
+			name: "empty remote",
+			config: `
+[publish]
+remote = ""
+`,
+			want: `publish.remote must not be empty`,
+		},
+		{
+			name: "whitespace in remote",
+			config: `
+[publish]
+remote = "my origin"
+`,
+			want: `publish.remote must not contain whitespace`,
+		},
+		{
+			name: "whitespace in base",
+			config: `
+[publish]
+base = "main branch"
+`,
+			want: `publish.base must not contain whitespace`,
+		},
+		{
+			name: "invalid final land",
+			config: `
+[implement.final]
+land = "push"
+`,
+			want: `implement.final.land must be ask, merge, checkout, pr, or none, got "push"`,
+		},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+			dir := t.TempDir()
+			write(t, filepath.Join(dir, config.ProjectFile), tt.config)
+
+			_, err := config.Load(config.Options{Dir: dir, UserConfigPath: filepath.Join(dir, "absent.toml")})
+			require.Error(t, err)
+			assert.Contains(t, err.Error(), tt.want)
+		})
+	}
 }
