@@ -86,7 +86,8 @@ func TestNoInitLoop(t *testing.T) {
 		[]byte(strings.ReplaceAll(noInitDesign, "- [ ]", "- [x]")),
 	))
 	require.NoError(t, fsx.WriteFile(h.path("changes/rate-limit-api/closeout.md"), []byte(
-		"# Close-out\n\n## Consequences\n\nKeys need quotas.\n\n## Alternatives considered\n\nNone.\n\n"+
+		"# Close-out\n\n## Overview\n\n```mermaid\nflowchart LR\n  A --> B\n```\n\n"+
+			"## Consequences\n\nKeys need quotas.\n\n## Alternatives considered\n\nNone.\n\n"+
 			"## Implementation notes\n\nNone.\n\n## Follow-ups\n\nNone.\n",
 	)))
 

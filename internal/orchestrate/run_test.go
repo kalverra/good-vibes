@@ -308,6 +308,7 @@ func (f *fakeHarness) writeNote(req harness.Request) error {
 // marker.
 func writeCloseout(dir string) error {
 	body := "# Close-out\n\n" +
+		"## Overview\n\n```mermaid\nflowchart LR\n  A --> B\n```\n\n" +
 		"## Consequences\n\nPer-key limits are easy to tune.\n\n" +
 		"## Alternatives considered\n\nNone.\n\n" +
 		"## Implementation notes\n\nNone.\n\n" +

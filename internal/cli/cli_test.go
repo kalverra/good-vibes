@@ -1833,7 +1833,8 @@ Add per-key limits. Start with a fixed window.
 	require.Error(t, err)
 	assert.Contains(t, err.Error(), "no closeout.md")
 	require.NoError(t, fsx.WriteFile(h.path("changes/rate-limit-api/closeout.md"), []byte(
-		"# Close-out\n\n## Consequences\n\nKeys need quotas.\n\n## Alternatives considered\n\nNone.\n\n"+
+		"# Close-out\n\n## Overview\n\n```mermaid\nflowchart LR\n  A --> B\n```\n\n"+
+			"## Consequences\n\nKeys need quotas.\n\n## Alternatives considered\n\nNone.\n\n"+
 			"## Implementation notes\n\nNone.\n\n## Follow-ups\n\nNone.\n",
 	)))
 
@@ -1873,7 +1874,8 @@ func TestDoneCleansUpRunState(t *testing.T) {
 	))
 	require.NoError(t, fsx.WriteFile(
 		h.path("changes", "rate-limit-api", "closeout.md"),
-		[]byte("# Close-out\n\n## Consequences\n\nA.\n\n## Alternatives considered\n\nB.\n\n"+
+		[]byte("# Close-out\n\n## Overview\n\n```mermaid\nflowchart LR\n  A --> B\n```\n\n"+
+			"## Consequences\n\nA.\n\n## Alternatives considered\n\nB.\n\n"+
 			"## Implementation notes\n\nC.\n\n## Follow-ups\n\nD.\n"),
 	))
 
@@ -1909,7 +1911,8 @@ func TestDoneCleansUpLaneWorktreesAndBranches(t *testing.T) {
 	))
 	require.NoError(t, fsx.WriteFile(
 		h.path("changes", "rate-limit-api", "closeout.md"),
-		[]byte("# Close-out\n\n## Consequences\n\nA.\n\n## Alternatives considered\n\nB.\n\n"+
+		[]byte("# Close-out\n\n## Overview\n\n```mermaid\nflowchart LR\n  A --> B\n```\n\n"+
+			"## Consequences\n\nA.\n\n## Alternatives considered\n\nB.\n\n"+
 			"## Implementation notes\n\nC.\n\n## Follow-ups\n\nD.\n"),
 	))
 
@@ -1948,7 +1951,8 @@ func TestDoneClosesCloseoutWithDraftFrontMatter(t *testing.T) {
 			"## TODO\n\n### Phase 1: One\n- [x] task\n- [x] Docs: none (n/a)\n",
 	)))
 	require.NoError(t, fsx.WriteFile(h.path("changes/rate-limit-api/closeout.md"), []byte(
-		"---\ndraft: true\n---\n\n# Close-out\n\n## Consequences\n\nA.\n\n## Alternatives considered\n\nB.\n\n"+
+		"---\ndraft: true\n---\n\n# Close-out\n\n## Overview\n\n```mermaid\nflowchart LR\n  A --> B\n```\n\n"+
+			"## Consequences\n\nA.\n\n## Alternatives considered\n\nB.\n\n"+
 			"## Implementation notes\n\nC.\n\n## Follow-ups\n\nD.\n",
 	)))
 
@@ -1970,7 +1974,8 @@ func TestDoneRefusesUnapprovedGateAndOpenReviews(t *testing.T) {
 		h.mustRun("propose", "rate-limit-api")
 		require.NoError(t, fsx.WriteFile(h.path("changes/rate-limit-api/design.md"), []byte(design)))
 		require.NoError(t, fsx.WriteFile(h.path("changes/rate-limit-api/closeout.md"), []byte(
-			"# Close-out\n\n## Consequences\n\nA.\n\n## Alternatives considered\n\nB.\n\n"+
+			"# Close-out\n\n## Overview\n\n```mermaid\nflowchart LR\n  A --> B\n```\n\n"+
+				"## Consequences\n\nA.\n\n## Alternatives considered\n\nB.\n\n"+
 				"## Implementation notes\n\nC.\n\n## Follow-ups\n\nD.\n",
 		)))
 		if gateStage != "" {
@@ -2062,7 +2067,8 @@ func doneChange(t *testing.T, h *harness, slug string, depends ...string) {
 			"## TODO\n\n### Phase 1: One\n- [x] task\n- [x] Docs: none (n/a)\n",
 	)))
 	require.NoError(t, fsx.WriteFile(h.path("changes", slug, "closeout.md"), []byte(
-		"# Close-out\n\n## Consequences\n\nA.\n\n## Alternatives considered\n\nB.\n\n"+
+		"# Close-out\n\n## Overview\n\n```mermaid\nflowchart LR\n  A --> B\n```\n\n"+
+			"## Consequences\n\nA.\n\n## Alternatives considered\n\nB.\n\n"+
 			"## Implementation notes\n\nC.\n\n## Follow-ups\n\nD.\n",
 	)))
 }

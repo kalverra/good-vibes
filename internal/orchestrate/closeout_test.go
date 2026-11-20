@@ -305,6 +305,43 @@ func TestRunCloseoutRepairsOnce(t *testing.T) {
 	}
 }
 
+// TestRunCloseoutRepairsMissingOverviewMermaid checks that an Overview section
+// without a mermaid fence triggers a repair turn with the specific message.
+func TestRunCloseoutRepairsMissingOverviewMermaid(t *testing.T) {
+	t.Parallel()
+	dir, cfg := newRunProjectWithDesign(t, runOnePhaseDesign)
+	cfg.Implement.Closeout.Enabled = true
+	cfg.Implement.Closeout.AutoClose = false
+	fake := &fakeHarness{
+		skipCloseoutWrite: true,
+		onWorker: func(f *fakeHarness, req harness.Request) error {
+			if req.Step.Kind != orchestrate.StepCloseout {
+				return nil
+			}
+			if len(closeoutRequests(f)) == 1 {
+				body := "# Close-out\n\n## Overview\n\nPlain text.\n\n" +
+					"## Consequences\n\nNone.\n\n## Alternatives considered\n\nNone.\n\n" +
+					"## Implementation notes\n\nNone.\n\n## Follow-ups\n\nNone.\n"
+				return fsx.WriteFile(
+					filepath.Join(req.Dir, "changes", runSlug, change.CloseoutFile),
+					[]byte(body),
+				)
+			}
+			return writeCloseout(req.Dir)
+		},
+	}
+
+	run, output, err := startRun(t, dir, cfg, fake, false)
+	require.NoError(t, err, output)
+	assert.Equal(t, orchestrate.Done, run.Status)
+	require.NotNil(t, run.Closeout)
+	assert.Equal(t, orchestrate.CloseoutWritten, run.Closeout.Status)
+
+	turns := closeoutRequests(fake)
+	require.Len(t, turns, 2)
+	assert.Contains(t, turns[1].Prompt, `"## Overview" must include a mermaid diagram visualizing the overall changes`)
+}
+
 // TestRunCloseoutInvalidTwiceFailsSoft checks that the repair turn gets no
 // second chance.
 func TestRunCloseoutInvalidTwiceFailsSoft(t *testing.T) {

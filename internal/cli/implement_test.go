@@ -91,6 +91,7 @@ func (f *fakeAdapter) Run(_ context.Context, req agent.Request) (agent.Result, e
 		// A completed run writes its close-out by default. The fixture change
 		// is always rate-limit-api.
 		body := "# Close-out\n\n" +
+			"## Overview\n\n```mermaid\nflowchart LR\n  A --> B\n```\n\n" +
 			"## Consequences\n\nNone.\n\n## Alternatives considered\n\nNone.\n\n" +
 			"## Implementation notes\n\nNone.\n\n## Follow-ups\n\nNone.\n"
 		return agent.Result{}, fsx.WriteFile(

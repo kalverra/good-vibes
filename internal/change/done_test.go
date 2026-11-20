@@ -18,7 +18,8 @@ import (
 const finishedDesign = "# Design\n\n## Context\n\nA.\n\n## Approach\n\nB.\n\n## Verification\n\nV.\n\n## Risks\n\nC.\n\n" +
 	"## TODO\n\n### Phase 1: One\n- [x] task\n- [x] Docs: none (n/a)\n"
 
-const closeoutText = "# Close-out\n\n## Consequences\n\nKeys need quotas.\n\n" +
+const closeoutText = "# Close-out\n\n## Overview\n\n```mermaid\nflowchart LR\n  API --> Limiter\n```\n\n" +
+	"## Consequences\n\nKeys need quotas.\n\n" +
 	"## Alternatives considered\n\nA global limit.\n\n" +
 	"## Implementation notes\n\n<!-- hint -->\nThe limiter is per process.\n\n" +
 	"## Follow-ups\n\nNone.\n"
@@ -65,6 +66,7 @@ func TestDoneWritesADRAndRemovesChange(t *testing.T) {
 		"Context",
 		"Goals and non-goals",
 		"Decision",
+		"Overview",
 		"Consequences",
 		"Alternatives considered",
 		"Implementation notes",
@@ -93,6 +95,7 @@ func TestDoneCarriesDocsCheckedIntoADR(t *testing.T) {
 		"Context",
 		"Goals and non-goals",
 		"Decision",
+		"Overview",
 		"Consequences",
 		"Alternatives considered",
 		"Implementation notes",
@@ -172,6 +175,7 @@ func TestDoneClosesCloseoutWithDraftFrontMatter(t *testing.T) {
 		"Context",
 		"Goals and non-goals",
 		"Decision",
+		"Overview",
 		"Consequences",
 		"Alternatives considered",
 		"Implementation notes",
@@ -186,12 +190,66 @@ func TestDoneRejectsIncompleteCloseout(t *testing.T) {
 
 	_, err := store.Done("rate-limit-api", change.DoneOptions{ADRPath: adrPath, Force: true})
 	require.Error(t, err)
+	assert.Contains(t, err.Error(), `missing "## Overview"`)
 	assert.Contains(t, err.Error(), `"## Consequences" is empty`)
 	assert.Contains(t, err.Error(), `missing "## Alternatives considered"`)
 	assert.Contains(t, err.Error(), `missing "## Implementation notes"`)
 	assert.NotContains(t, err.Error(), "Follow-ups")
 	assert.DirExists(t, c.Dir)
 	assert.NoFileExists(t, adrPath)
+}
+
+func TestCloseoutSectionsRequiresOverviewMermaid(t *testing.T) {
+	t.Parallel()
+	const tail = "## Consequences\n\nNone.\n\n## Alternatives considered\n\nNone.\n\n" +
+		"## Implementation notes\n\nNone.\n\n## Follow-ups\n\nNone.\n"
+
+	tests := []struct {
+		name    string
+		body    string
+		wantErr string
+	}{
+		{
+			name:    "missing overview",
+			body:    "# Close-out\n\n" + tail,
+			wantErr: `missing "## Overview"`,
+		},
+		{
+			name:    "empty overview",
+			body:    "# Close-out\n\n## Overview\n\n<!-- hint -->\n\n" + tail,
+			wantErr: `"## Overview" is empty`,
+		},
+		{
+			name:    "overview without mermaid fence",
+			body:    "# Close-out\n\n## Overview\n\nPlain prose without a diagram.\n\n" + tail,
+			wantErr: `"## Overview" must include a mermaid diagram visualizing the overall changes`,
+		},
+		{
+			name:    "overview with non-mermaid fence",
+			body:    "# Close-out\n\n## Overview\n\n```go\nfunc f() {}\n```\n\n" + tail,
+			wantErr: `"## Overview" must include a mermaid diagram visualizing the overall changes`,
+		},
+		{
+			name: "valid overview with mermaid fence",
+			body: "# Close-out\n\n## Overview\n\n```mermaid\nflowchart LR\n  A --> B\n```\n\n" + tail,
+		},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+			c := &change.Closeout{Path: "changes/feat/closeout.md", Body: tt.body}
+			sections, err := c.Sections()
+			if tt.wantErr != "" {
+				require.Error(t, err)
+				assert.Contains(t, err.Error(), tt.wantErr)
+				return
+			}
+			require.NoError(t, err)
+			require.Len(t, sections, len(change.CloseoutSections))
+			assert.Contains(t, sections[0], "```mermaid")
+		})
+	}
 }
 
 func TestDoneRefusesUnfinishedTasks(t *testing.T) {

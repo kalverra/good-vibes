@@ -152,15 +152,13 @@ func (c *command) publishRuns(
 	runStore := orchestrate.NewStore(dir)
 
 	res, err := publish.Publish(ctx, repo, prov, candidates, publish.Options{
-		PlanOptions: publish.PlanOptions{
-			ExplicitBase:  explicitBase,
-			ConfigBase:    cfg.Publish.Base,
-			Remote:        remote,
-			BranchForSlug: branchForSlugLookup(dir),
-		},
-		Dir:    dir,
-		Draft:  draft,
-		DryRun: dryRun,
+		ExplicitBase:  explicitBase,
+		ConfigBase:    cfg.Publish.Base,
+		Remote:        remote,
+		BranchForSlug: branchForSlugLookup(dir),
+		Dir:           dir,
+		Draft:         draft,
+		DryRun:        dryRun,
 		RenderPR: func(_ context.Context, item publish.PlannedItem) (string, string, error) {
 			return renderPRForRevision(cfg, dir, item.Branch, remote, item.Slug, runBySlug[item.Slug])
 		},

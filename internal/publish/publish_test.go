@@ -185,77 +185,82 @@ func TestPublish_Flows(t *testing.T) {
 			t.Fatalf("Warnings empty, want fallback warning")
 		}
 	})
+}
 
-	t.Run("incremental 3rd PR in 3-branch stack links from trunk", func(t *testing.T) {
-		t.Parallel()
-		repo := newFakeGitRepo()
-		repo.refs["refs/heads/gv/a"] = "sha-a"
-		repo.refs["refs/heads/gv/b"] = "sha-b"
-		repo.refs["refs/heads/gv/c"] = "sha-c"
-		repo.remoteRefs["origin/gv/a"] = "sha-a"
-		repo.remoteRefs["origin/gv/b"] = "sha-b"
+func TestPublish_IncrementalStack(t *testing.T) {
+	t.Parallel()
+	ctx := context.Background()
+	render := func(_ context.Context, item PlannedItem) (string, string, error) {
+		return "Title " + item.Slug, "Body " + item.Slug, nil
+	}
 
-		prov := newFakeProvider()
-		prov.prsByHead["gv/a"] = PR{
-			Number: 101,
-			URL:    "https://github.com/org/repo/pull/101",
-			Head:   "gv/a",
-			Base:   "main",
-			State:  "OPEN",
-		}
-		prov.prsByHead["gv/b"] = PR{
-			Number: 102,
-			URL:    "https://github.com/org/repo/pull/102",
-			Head:   "gv/b",
-			Base:   "gv/a",
-			State:  "OPEN",
-		}
+	repo := newFakeGitRepo()
+	repo.refs["refs/heads/gv/a"] = "sha-a"
+	repo.refs["refs/heads/gv/b"] = "sha-b"
+	repo.refs["refs/heads/gv/c"] = "sha-c"
+	repo.remoteRefs["origin/gv/a"] = "sha-a"
+	repo.remoteRefs["origin/gv/b"] = "sha-b"
 
-		res, err := Publish(ctx, repo, prov, []Candidate{
-			{Slug: "c", Branch: "gv/c", BaseBranch: "gv/b"},
-		}, Options{Draft: true, RenderPR: render})
-		if err != nil {
-			t.Fatalf("Publish(incremental c) error = %v", err)
-		}
-		if !res.StackLinked {
-			t.Fatalf("StackLinked = false, want true")
-		}
-		if len(prov.linkCalls) != 1 {
-			t.Fatalf("linkCalls = %d, want 1", len(prov.linkCalls))
-		}
-		call := prov.linkCalls[0]
-		if call.base != "main" {
-			t.Fatalf("link base = %q, want main", call.base)
-		}
-		if len(call.prs) != 3 {
-			t.Fatalf("linked PRs = %d, want 3", len(call.prs))
-		}
-		if call.prs[0].Head != "gv/a" || call.prs[1].Head != "gv/b" || call.prs[2].Head != "gv/c" {
-			t.Fatalf("linked PR order = %+v, want [gv/a gv/b gv/c]", call.prs)
-		}
-	})
+	prov := newFakeProvider()
+	prov.prsByHead["gv/a"] = PR{
+		Number: 101,
+		URL:    "https://github.com/org/repo/pull/101",
+		Head:   "gv/a",
+		Base:   "main",
+		State:  "OPEN",
+	}
+	prov.prsByHead["gv/b"] = PR{
+		Number: 102,
+		URL:    "https://github.com/org/repo/pull/102",
+		Head:   "gv/b",
+		Base:   "gv/a",
+		State:  "OPEN",
+	}
 
-	t.Run("ResolveBaseLocal skips DefaultBranch network call", func(t *testing.T) {
-		t.Parallel()
-		repo := newFakeGitRepo()
-		repo.defaultBranch = "" // would error if DefaultBranch were called
-		repo.localDefaultBranch = "trunk"
+	res, err := Publish(ctx, repo, prov, []Candidate{
+		{Slug: "c", Branch: "gv/c", BaseBranch: "gv/b"},
+	}, Options{Draft: true, RenderPR: render})
+	if err != nil {
+		t.Fatalf("Publish(incremental c) error = %v", err)
+	}
+	if !res.StackLinked {
+		t.Fatalf("StackLinked = false, want true")
+	}
+	if len(prov.linkCalls) != 1 {
+		t.Fatalf("linkCalls = %d, want 1", len(prov.linkCalls))
+	}
+	call := prov.linkCalls[0]
+	if call.base != "main" {
+		t.Fatalf("link base = %q, want main", call.base)
+	}
+	if len(call.prs) != 3 {
+		t.Fatalf("linked PRs = %d, want 3", len(call.prs))
+	}
+	if call.prs[0].Head != "gv/a" || call.prs[1].Head != "gv/b" || call.prs[2].Head != "gv/c" {
+		t.Fatalf("linked PR order = %+v, want [gv/a gv/b gv/c]", call.prs)
+	}
+}
 
-		got, err := ResolveBaseLocal(repo, Candidate{Slug: "a", Branch: "gv/a"}, PlanOptions{}, "current")
-		if err != nil {
-			t.Fatalf("ResolveBaseLocal() error = %v", err)
-		}
-		if got != "trunk" {
-			t.Fatalf("ResolveBaseLocal() = %q, want trunk", got)
-		}
+func TestResolveBaseLocal(t *testing.T) {
+	t.Parallel()
+	repo := newFakeGitRepo()
+	repo.defaultBranch = "" // would error if DefaultBranch were called
+	repo.localDefaultBranch = "trunk"
 
-		repo.localDefaultBranch = ""
-		gotFallback, err := ResolveBaseLocal(repo, Candidate{Slug: "a", Branch: "gv/a"}, PlanOptions{}, "develop")
-		if err != nil {
-			t.Fatalf("ResolveBaseLocal(fallback) error = %v", err)
-		}
-		if gotFallback != "develop" {
-			t.Fatalf("ResolveBaseLocal(fallback) = %q, want develop", gotFallback)
-		}
-	})
+	got, err := ResolveBaseLocal(repo, Candidate{Slug: "a", Branch: "gv/a"}, PlanOptions{}, "current")
+	if err != nil {
+		t.Fatalf("ResolveBaseLocal() error = %v", err)
+	}
+	if got != "trunk" {
+		t.Fatalf("ResolveBaseLocal() = %q, want trunk", got)
+	}
+
+	repo.localDefaultBranch = ""
+	gotFallback, err := ResolveBaseLocal(repo, Candidate{Slug: "a", Branch: "gv/a"}, PlanOptions{}, "develop")
+	if err != nil {
+		t.Fatalf("ResolveBaseLocal(fallback) error = %v", err)
+	}
+	if gotFallback != "develop" {
+		t.Fatalf("ResolveBaseLocal(fallback) = %q, want develop", gotFallback)
+	}
 }

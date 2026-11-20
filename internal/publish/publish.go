@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"slices"
 )
 
 // Options configures a Publish run across one or more changes.
@@ -143,7 +144,7 @@ func Publish(
 		})
 	}
 
-	if err := linkStacks(ctx, prov, opts.Dir, plan.Trunk, res); err != nil {
+	if err := linkStacks(ctx, prov, opts.Dir, res); err != nil {
 		return res, err
 	}
 	return res, nil
@@ -153,10 +154,9 @@ func linkStacks(
 	ctx context.Context,
 	prov Provider,
 	dir string,
-	trunk string,
 	res *Result,
 ) error {
-	chains := buildStackChains(trunk, res.Items)
+	chains := buildStackChains(res.Items)
 	for _, chain := range chains {
 		err := prov.LinkStack(ctx, dir, chain.base, chain.prs)
 		if errors.Is(err, ErrStacksUnsupported) {
@@ -179,7 +179,7 @@ type stackChain struct {
 	prs  []PR
 }
 
-func buildStackChains(trunk string, items []PublishedItem) []stackChain {
+func buildStackChains(items []PublishedItem) []stackChain {
 	// Identify branches that serve as a parent for a stacked item in this batch.
 	hasChild := make(map[string]bool)
 	itemByBranch := make(map[string]PublishedItem, len(items))
@@ -198,7 +198,7 @@ func buildStackChains(trunk string, items []PublishedItem) []stackChain {
 		// Walk up from this leaf of the stack to its root.
 		var rev []PR
 		cur := it
-		rootBase := trunk
+		var rootBase string
 		for {
 			if cur.PR != nil {
 				rev = append(rev, *cur.PR)
@@ -213,8 +213,8 @@ func buildStackChains(trunk string, items []PublishedItem) []stackChain {
 			}
 			if len(cur.AncestorPRs) > 0 {
 				// AncestorPRs is ordered bottom-to-top; append in reverse so rev stays top-to-bottom.
-				for i := len(cur.AncestorPRs) - 1; i >= 0; i-- {
-					rev = append(rev, cur.AncestorPRs[i])
+				for _, v := range slices.Backward(cur.AncestorPRs) {
+					rev = append(rev, v)
 				}
 				if cur.AncestorPRs[0].Base != "" {
 					rootBase = cur.AncestorPRs[0].Base
