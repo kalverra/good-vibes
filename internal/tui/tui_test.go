@@ -2801,7 +2801,7 @@ func TestDashboardRendersRunningAgents(t *testing.T) {
 	assert.Contains(t, view, "opened docs/reference")
 }
 
-func TestDashboardShowsEffortBadges(t *testing.T) {
+func TestDashboardShowsRatingBadges(t *testing.T) {
 	t.Parallel()
 	now := time.Date(2026, 11, 1, 12, 0, 0, 0, time.UTC)
 	model := newDashModel(DashboardOptions{
@@ -2816,20 +2816,34 @@ func TestDashboardShowsEffortBadges(t *testing.T) {
 	model.phase = 1
 	model.task = 1
 
-	hard := viewPhase(1, "Phase 1: Storage", runview.PhaseActive, orchestrate.Usage{}, openTask("Add it"))
-	hard.Effort = change.EffortHard
-	medium := viewPhase(2, "Phase 2: API", runview.PhaseQueued, orchestrate.Usage{}, openTask("Route it"))
-	medium.Effort = change.EffortMedium
-	medium.EffortInherited = true
-	view := viewOf(hard, medium)
-	view.Effort = change.EffortMedium
+	phase1 := viewPhase(1, "Phase 1: Storage", runview.PhaseActive, orchestrate.Usage{}, openTask("Add it"))
+	phase1.Complexity = change.LevelHigh
+	phase1.Risk = change.LevelLow
+	phase2 := viewPhase(2, "Phase 2: API", runview.PhaseQueued, orchestrate.Usage{}, openTask("Route it"))
+	phase2.Complexity = change.LevelMedium
+	phase2.Risk = change.LevelHigh
+	phase3 := viewPhase(3, "Phase 3: Docs", runview.PhaseQueued, orchestrate.Usage{}, openTask("Doc it"))
+	view := viewOf(phase1, phase2, phase3)
+	view.Ratings = change.Ratings{Complexity: change.LevelHigh, Risk: change.LevelHigh}
 	feedDashboardView(model, view)
 
 	rendered := plain(model.render())
-	assert.Contains(t, rendered, "good-vibes implement · rate-limit-api  med",
-		"the run header shows the change badge")
-	assert.Contains(t, rendered, "Phase 1: Storage  hard")
-	assert.Contains(t, rendered, "Phase 2: API  med")
+	assert.Contains(t, rendered, "good-vibes implement · rate-limit-api  c:high r:high",
+		"the dashboard header shows the change complexity and risk badges")
+	assert.Contains(t, rendered, "Phase 1: Storage  c:high r:low",
+		"the active phase row shows its complexity and risk badges")
+	assert.Contains(t, rendered, "Phase 2: API  c:med r:high",
+		"queued phase rows show their complexity and risk badges")
+	assert.Contains(t, rendered, "Phase 3: Docs  (1 task)",
+		"unrated phase rows omit rating badges")
+
+	focusSummary := plain(model.renderFocusSummary(160))
+	assert.Contains(t, focusSummary, "good-vibes implement · rate-limit-api  c:high r:high",
+		"the focus summary shows the change complexity and risk badges")
+
+	compactPlan := plain(model.renderCompactPlan(160))
+	assert.Contains(t, compactPlan, "Phase 1: Storage  c:high r:low  (0/1 tasks)",
+		"the active phase header shows its complexity and risk badges")
 }
 
 func TestDashboardShowsOneRowPerRunningLane(t *testing.T) {

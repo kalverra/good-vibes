@@ -351,15 +351,18 @@ func (m *dashModel) renderCompactPlan(width int) string {
 		return subtleStyle.Render(fit(position, width))
 	}
 	left := PhaseLabel(phase.Number, phase.Name)
-	if badge := phase.Effort.Badge(); badge != "" {
-		left += "  " + badge
+	badges := ratingBadges(phaseRatings(*phase))
+	countText := fmt.Sprintf("  (%d/%d tasks)", phase.TasksDone, phase.TasksTotal)
+	if badges != "" {
+		left = activeTextStyle.Render(left) + "  " + badges + activeTextStyle.Render(countText)
+	} else {
+		left = activeTextStyle.Render(left + countText)
 	}
-	left += fmt.Sprintf("  (%d/%d tasks)", phase.TasksDone, phase.TasksTotal)
 	right := ""
 	if m.task > 0 {
 		right = fmt.Sprintf("task %d", m.task)
 	}
-	return planLine(labelStyle.Render("▸ ")+activeTextStyle.Render(left), subtleStyle.Render(right), width)
+	return planLine(labelStyle.Render("▸ ")+left, subtleStyle.Render(right), width)
 }
 
 // renderCompactAgents lists one line per agent and the gate summary. A limit of
@@ -468,8 +471,8 @@ func lineCount(block string) int {
 // renderFocusSummary collapses the plan into one run line above the split.
 func (m *dashModel) renderFocusSummary(width int) string {
 	left := titleStyle.Render("good-vibes implement") + " · " + valueStyle.Render(m.change)
-	if badge := m.changeEffort().Badge(); badge != "" {
-		left += "  " + effortBadge(m.changeEffort(), false)
+	if badges := ratingBadges(m.changeRatings()); badges != "" {
+		left += "  " + badges
 	}
 	if position := m.positionLine(); position != "" {
 		left += subtleStyle.Render(" · ") + position
@@ -753,8 +756,8 @@ func (m *dashModel) runningLanes() []runview.Lane {
 // renderHeader draws one HUD line with the run's totals on the right.
 func (m *dashModel) renderHeader(width int) string {
 	left := titleStyle.Render("good-vibes implement") + " · " + valueStyle.Render(m.change)
-	if badge := m.changeEffort().Badge(); badge != "" {
-		left += "  " + effortBadge(m.changeEffort(), false)
+	if badges := ratingBadges(m.changeRatings()); badges != "" {
+		left += "  " + badges
 	}
 	if m.profile != "" {
 		left += subtleStyle.Render(" · " + m.profile)
@@ -1016,12 +1019,20 @@ func (m *dashModel) finalCheckBadge(check orchestrate.CheckState) string {
 	}
 }
 
-// changeEffort returns the change's effective rating from the view.
-func (m *dashModel) changeEffort() change.Effort {
+// changeRatings returns the change's effective complexity and risk from the view.
+func (m *dashModel) changeRatings() change.Ratings {
 	if m.runView == nil {
-		return ""
+		return change.Ratings{}
 	}
-	return m.runView.Effort
+	return m.runView.Ratings
+}
+
+// phaseRatings returns one phase's complexity and risk as a Ratings pair.
+func phaseRatings(phase runview.Phase) change.Ratings {
+	return change.Ratings{
+		Complexity: phase.Complexity,
+		Risk:       phase.Risk,
+	}
 }
 
 // runViewPhase returns the view phase with the given number, or nil when the
@@ -1080,17 +1091,27 @@ func (m *dashModel) renderPhaseLine(phase runview.Phase, current bool, width int
 		count = fmt.Sprintf("(%d/%d tasks)", phase.TasksDone, phase.TasksTotal)
 	}
 	title := PhaseLabel(phase.Number, phase.Name)
-	if badge := phase.Effort.Badge(); badge != "" {
-		title += "  " + badge
-	}
-	title += "  " + count
+	badges := ratingBadges(phaseRatings(phase))
+	countText := "  " + count
 	right := m.phaseCluster(phase, current)
 	switch {
 	case current:
-		return planLine(labelStyle.Render("▸ ")+activeTextStyle.Render(title), subtleStyle.Render(right), width)
+		left := activeTextStyle.Render(title + countText)
+		if badges != "" {
+			left = activeTextStyle.Render(title) + "  " + badges + activeTextStyle.Render(countText)
+		}
+		return planLine(labelStyle.Render("▸ ")+left, subtleStyle.Render(right), width)
 	case phase.State == runview.PhaseDone:
-		return planLine(okStyle.Render("✓ ")+doneTextStyle.Render(title), doneTextStyle.Render(right), width)
+		left := doneTextStyle.Render(title + countText)
+		if badges != "" {
+			left = doneTextStyle.Render(title) + "  " + badges + doneTextStyle.Render(countText)
+		}
+		return planLine(okStyle.Render("✓ ")+left, doneTextStyle.Render(right), width)
 	default:
+		if badgeText := ratingBadgesText(phaseRatings(phase)); badgeText != "" {
+			title += "  " + badgeText
+		}
+		title += countText
 		return subtleStyle.Render(planLine("  "+title, right, width))
 	}
 }

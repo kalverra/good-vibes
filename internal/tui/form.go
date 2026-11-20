@@ -1920,22 +1920,6 @@ func (f *roleForm) phaseWindow() int {
 	return min(max((f.height-reserved-extra)/rowLines, 1), defaultRows)
 }
 
-// effortBadge renders a rating as a short badge for the headers. An inherited
-// rating is muted, and hard uses the warning tone.
-func effortBadge(effort change.Effort, inherited bool) string {
-	badge := effort.Badge()
-	if badge == "" {
-		return ""
-	}
-	if inherited {
-		return subtleStyle.Render(badge)
-	}
-	if effort == change.EffortHard {
-		return warnStyle.Render(badge)
-	}
-	return selectedStyle.Render(badge)
-}
-
 // ratingBadge renders one complexity or risk badge ("c:med", "r:high"), using
 // warnStyle for high and selectedStyle otherwise.
 func ratingBadge(prefix string, level change.Level) string {

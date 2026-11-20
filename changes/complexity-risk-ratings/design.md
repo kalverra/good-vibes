@@ -321,7 +321,7 @@ clean cutover across active changes and docs without concurrency or worktree haz
 - [x] Update `internal/tui/form.go` and `internal/tui/picker.go` to render complexity/risk badges on the header and
       phase rows and display the selected phase's `Complexity` and `Risk` reasons in the detail pane (`renderPlan`),
       updating `tui` tests.
-- [ ] Update `internal/tui/dashboard_render.go` to display complexity and risk badges on the dashboard header, focus
+- [x] Update `internal/tui/dashboard_render.go` to display complexity and risk badges on the dashboard header, focus
       summary, active phase header, and phase rows, with dashboard rendering tests.
 
 ### Phase 5: Remove legacy effort, migrate active changes, and update templates, skills, and docs
