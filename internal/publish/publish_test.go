@@ -1,0 +1,188 @@
+package publish
+
+import (
+	"context"
+	"errors"
+	"strings"
+	"testing"
+)
+
+func TestPlan_OrderingAndRefusals(t *testing.T) {
+	t.Parallel()
+	ctx := context.Background()
+
+	t.Run("3-branch stack sorted bottom to top", func(t *testing.T) {
+		t.Parallel()
+		repo := newFakeGitRepo()
+		repo.refs["refs/heads/gv/a"] = "sha-a"
+		repo.refs["refs/heads/gv/b"] = "sha-b"
+		repo.refs["refs/heads/gv/c"] = "sha-c"
+
+		plan, err := Plan(ctx, repo, nil, "", []Candidate{
+			{Slug: "c", Branch: "gv/c", BaseBranch: "gv/b"},
+			{Slug: "a", Branch: "gv/a", BaseBranch: "main"},
+			{Slug: "b", Branch: "gv/b", BaseBranch: "gv/a"},
+		}, PlanOptions{})
+		if err != nil {
+			t.Fatalf("Plan() error = %v", err)
+		}
+		if plan.Trunk != "main" {
+			t.Fatalf("Trunk = %q, want main", plan.Trunk)
+		}
+		if len(plan.Items) != 3 {
+			t.Fatalf("Items = %d, want 3", len(plan.Items))
+		}
+		got := []string{plan.Items[0].Slug, plan.Items[1].Slug, plan.Items[2].Slug}
+		if got[0] != "a" || got[1] != "b" || got[2] != "c" {
+			t.Fatalf("order = %v, want [a b c]", got)
+		}
+		if plan.Items[0].Stacked || !plan.Items[1].Stacked || !plan.Items[2].Stacked {
+			t.Fatalf("Stacked flags = [%v %v %v], want [false true true]",
+				plan.Items[0].Stacked, plan.Items[1].Stacked, plan.Items[2].Stacked)
+		}
+	})
+
+	t.Run("depends_on ancestor resolves base when BaseBranch is empty", func(t *testing.T) {
+		t.Parallel()
+		repo := newFakeGitRepo()
+		repo.refs["refs/heads/gv/a"] = "sha-a"
+		repo.refs["refs/heads/gv/b"] = "sha-b"
+		repo.ancestors["sha-a->sha-b"] = true
+
+		plan, err := Plan(ctx, repo, nil, "", []Candidate{
+			{Slug: "b", Branch: "gv/b", DependsOn: []string{"a"}},
+			{Slug: "a", Branch: "gv/a"},
+		}, PlanOptions{})
+		if err != nil {
+			t.Fatalf("Plan() error = %v", err)
+		}
+		if plan.Items[0].Slug != "a" || plan.Items[1].Slug != "b" {
+			t.Fatalf("order = [%s %s], want [a b]", plan.Items[0].Slug, plan.Items[1].Slug)
+		}
+		if plan.Items[1].Base != "gv/a" {
+			t.Fatalf("b.Base = %q, want gv/a", plan.Items[1].Base)
+		}
+	})
+
+	t.Run("cycle refusal", func(t *testing.T) {
+		t.Parallel()
+		repo := newFakeGitRepo()
+		_, err := Plan(ctx, repo, nil, "", []Candidate{
+			{Slug: "a", Branch: "gv/a", BaseBranch: "gv/b"},
+			{Slug: "b", Branch: "gv/b", BaseBranch: "gv/a"},
+		}, PlanOptions{})
+		if !errors.Is(err, ErrDependencyCycle) {
+			t.Fatalf("Plan() error = %v, want ErrDependencyCycle", err)
+		}
+	})
+
+	t.Run("unpushed external base refusal", func(t *testing.T) {
+		t.Parallel()
+		repo := newFakeGitRepo()
+		repo.refs["refs/heads/gv/b"] = "sha-b"
+
+		_, err := Plan(ctx, repo, nil, "", []Candidate{
+			{Slug: "b", Branch: "gv/b", BaseBranch: "gv/a"},
+		}, PlanOptions{})
+		if err == nil || !strings.Contains(err.Error(), "is not pushed yet") {
+			t.Fatalf("Plan() error = %v, want unpushed base error", err)
+		}
+	})
+}
+
+func TestPublish_Flows(t *testing.T) {
+	t.Parallel()
+	ctx := context.Background()
+
+	render := func(_ context.Context, item PlannedItem) (string, string, error) {
+		return "Title " + item.Slug, "Body " + item.Slug, nil
+	}
+
+	t.Run("draft default vs ready and idempotent update", func(t *testing.T) {
+		t.Parallel()
+		repo := newFakeGitRepo()
+		repo.refs["refs/heads/gv/a"] = "sha-a1"
+		prov := newFakeProvider()
+
+		res, err := Publish(ctx, repo, prov, []Candidate{
+			{Slug: "a", Branch: "gv/a"},
+		}, Options{Draft: true, RenderPR: render})
+		if err != nil {
+			t.Fatalf("Publish(draft) error = %v", err)
+		}
+		if !res.Items[0].Created || !res.Items[0].PR.Draft {
+			t.Fatalf("first publish = %+v, want created draft", res.Items[0])
+		}
+
+		// Re-run should update existing PR without passing Draft=true on UpdatePR.
+		res2, err := Publish(ctx, repo, prov, []Candidate{
+			{Slug: "a", Branch: "gv/a", PublishedHead: "sha-a1"},
+		}, Options{Draft: false, RenderPR: render})
+		if err != nil {
+			t.Fatalf("Publish(update) error = %v", err)
+		}
+		if !res2.Items[0].Updated || res2.Items[0].Created {
+			t.Fatalf("second publish = %+v, want updated", res2.Items[0])
+		}
+		if len(prov.created) != 1 || len(prov.updated) != 1 {
+			t.Fatalf("created=%d updated=%d, want 1/1", len(prov.created), len(prov.updated))
+		}
+	})
+
+	t.Run("ready PR creation", func(t *testing.T) {
+		t.Parallel()
+		repo := newFakeGitRepo()
+		repo.refs["refs/heads/gv/a"] = "sha-a1"
+		prov := newFakeProvider()
+
+		res, err := Publish(ctx, repo, prov, []Candidate{
+			{Slug: "a", Branch: "gv/a"},
+		}, Options{Draft: false, RenderPR: render})
+		if err != nil {
+			t.Fatalf("Publish(ready) error = %v", err)
+		}
+		if res.Items[0].PR.Draft {
+			t.Fatalf("PR.Draft = true, want false")
+		}
+	})
+
+	t.Run("3-branch stack linking and ErrStacksUnsupported graceful fallback", func(t *testing.T) {
+		t.Parallel()
+		repo := newFakeGitRepo()
+		repo.refs["refs/heads/gv/a"] = "sha-a"
+		repo.refs["refs/heads/gv/b"] = "sha-b"
+		repo.refs["refs/heads/gv/c"] = "sha-c"
+		prov := newFakeProvider()
+
+		candidates := []Candidate{
+			{Slug: "c", Branch: "gv/c", BaseBranch: "gv/b"},
+			{Slug: "b", Branch: "gv/b", BaseBranch: "gv/a"},
+			{Slug: "a", Branch: "gv/a"},
+		}
+		res, err := Publish(ctx, repo, prov, candidates, Options{Draft: true, RenderPR: render})
+		if err != nil {
+			t.Fatalf("Publish(stack) error = %v", err)
+		}
+		if !res.StackLinked {
+			t.Fatalf("StackLinked = false, want true")
+		}
+		if len(prov.linkCalls) != 1 || prov.linkCalls[0].base != "main" || len(prov.linkCalls[0].prs) != 3 {
+			t.Fatalf("linkCalls = %+v, want 1 call with base=main and 3 PRs", prov.linkCalls)
+		}
+		if prov.linkCalls[0].prs[0].Head != "gv/a" || prov.linkCalls[0].prs[2].Head != "gv/c" {
+			t.Fatalf("linked PR order = %+v, want a..c", prov.linkCalls[0].prs)
+		}
+
+		prov.linkErr = ErrStacksUnsupported
+		res2, err := Publish(ctx, repo, prov, candidates, Options{Draft: true, RenderPR: render})
+		if err != nil {
+			t.Fatalf("Publish(unsupported stack) error = %v", err)
+		}
+		if res2.StackLinked {
+			t.Fatalf("StackLinked = true, want false on ErrStacksUnsupported")
+		}
+		if len(res2.Warnings) == 0 {
+			t.Fatalf("Warnings empty, want fallback warning")
+		}
+	})
+}

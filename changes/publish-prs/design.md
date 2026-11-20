@@ -324,7 +324,7 @@ helpers with bare-repo unit tests)
 Complexity: high (safe push state machine, stacked base ordering, and `gh`/`gh stack` adapter) Risk: high (coordinates
 outward git push safety with lease checks and external CLI integration)
 
-- [ ] Add `change.PRTitle` (`internal/change/prbody.go`) and create `internal/publish` with the `Provider` interface,
+- [x] Add `change.PRTitle` (`internal/change/prbody.go`) and create `internal/publish` with the `Provider` interface,
       safe push state machine (`PublishedHead` lease check), base resolution and bottom-to-top stack planner, and
       `GitHubProvider` driving `gh` (`pr list`, `pr create`, `pr edit`) and `gh stack link` (gracefully handling
       `ErrStacksUnsupported`). Include unit tests for every push state, draft default vs. ready, idempotent updates,

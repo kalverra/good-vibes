@@ -61,6 +61,24 @@ type detailsBlock struct {
 	bullets []string
 }
 
+// PRTitle extracts the pull request title from the H1 heading of ADRBody,
+// falling back to Proposal's H1 heading, then fallback, then in.Slug.
+func PRTitle(in PRBodyInput, fallback string) string {
+	for _, doc := range []string{in.ADRBody, in.Proposal} {
+		if strings.TrimSpace(doc) == "" {
+			continue
+		}
+		_, body, _ := frontmatter.Split([]byte(doc))
+		if title := strings.TrimSpace(markdown.Title(string(body))); title != "" {
+			return title
+		}
+	}
+	if fb := strings.TrimSpace(fallback); fb != "" {
+		return fb
+	}
+	return strings.TrimSpace(in.Slug)
+}
+
 // RenderPRBody drafts a concise, deterministic Markdown PR body from a closed
 // ADR or an active change's proposal, close-out, and run summary.
 func RenderPRBody(in PRBodyInput) (string, error) {

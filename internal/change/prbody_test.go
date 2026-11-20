@@ -322,3 +322,73 @@ Replace the parser with a strict decoder.
 		})
 	}
 }
+
+func TestPRTitle(t *testing.T) {
+	t.Parallel()
+
+	tests := []struct {
+		name     string
+		in       change.PRBodyInput
+		fallback string
+		want     string
+	}{
+		{
+			name: "prefers ADR H1 over proposal and fallback",
+			in: change.PRBodyInput{
+				Slug: "my-slug",
+				ADRBody: `---
+id: adr-1
+title: Frontmatter Title
+---
+
+# ADR Heading Title
+
+## Context
+`,
+				Proposal: "# Proposal Heading Title\n",
+			},
+			fallback: "Run Title",
+			want:     "ADR Heading Title",
+		},
+		{
+			name: "falls back to proposal H1 when ADR is absent",
+			in: change.PRBodyInput{
+				Slug: "my-slug",
+				Proposal: `---
+slug: my-slug
+---
+
+# Proposal Heading Title
+
+## Context
+`,
+			},
+			fallback: "Run Title",
+			want:     "Proposal Heading Title",
+		},
+		{
+			name: "falls back to fallback string when neither ADR nor proposal has H1",
+			in: change.PRBodyInput{
+				Slug:     "my-slug",
+				Proposal: "## Context\n\nNo H1 here.\n",
+			},
+			fallback: "Run Title",
+			want:     "Run Title",
+		},
+		{
+			name: "falls back to slug when fallback is empty",
+			in: change.PRBodyInput{
+				Slug: "my-slug",
+			},
+			fallback: "",
+			want:     "my-slug",
+		},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+			assert.Equal(t, tt.want, change.PRTitle(tt.in, tt.fallback))
+		})
+	}
+}
