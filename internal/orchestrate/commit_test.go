@@ -418,3 +418,120 @@ func TestCommitPlansParallelLaneCheckpoints(t *testing.T) {
 	assert.NotContains(t, squashPlans[0].Message, "- Storage:")
 	assert.NotContains(t, squashPlans[0].Message, "- API:")
 }
+
+func closeCheckpointRun() *orchestrate.Run {
+	run := finalCheckpointRun()
+	run.ADRPath = "docs/decisions/rate-limit-api.md"
+	run.Tickets = []string{"DX-100", "DX-200"}
+	run.Close = &orchestrate.CloseState{
+		Status:  orchestrate.CloseDone,
+		ADRPath: "docs/decisions/rate-limit-api.md",
+	}
+	run.Checkpoints = append(run.Checkpoints, orchestrate.Checkpoint{
+		Name:      "close",
+		Phase:     2,
+		PhaseName: "API",
+		Close:     true,
+		Tree:      "tc",
+		Message:   "Close rate-limit-api into ADR",
+	})
+	return run
+}
+
+func TestCommitPlansCloseCheckpoint(t *testing.T) {
+	t.Parallel()
+
+	t.Run("per task", func(t *testing.T) {
+		t.Parallel()
+		plans, err := orchestrate.CommitPlans(closeCheckpointRun(), orchestrate.PerTask)
+		require.NoError(t, err)
+		require.Len(t, plans, 5)
+
+		last := plans[len(plans)-1]
+		assert.Equal(t, "tc", last.Tree)
+		assert.Equal(t, "Close rate-limit-api into ADR", strings.Split(last.Message, "\n")[0])
+		assert.Contains(t, last.Message, "Write docs/decisions/rate-limit-api.md and remove\nchanges/rate-limit-api/.")
+		assert.Contains(t, last.Message, "Change: rate-limit-api\n")
+		assert.Contains(t, last.Message, "ADR: docs/decisions/rate-limit-api.md\n")
+		assert.Contains(t, last.Message, "Ticket: DX-100\nTicket: DX-200\n")
+		assert.NotContains(t, last.Message, "Phase:")
+	})
+
+	t.Run("per phase", func(t *testing.T) {
+		t.Parallel()
+		plans, err := orchestrate.CommitPlans(closeCheckpointRun(), orchestrate.PerPhase)
+		require.NoError(t, err)
+		require.Len(t, plans, 4)
+
+		assert.Equal(t, "t3", plans[1].Tree)
+		assert.Equal(t, "tf", plans[2].Tree)
+
+		last := plans[3]
+		assert.Equal(t, "tc", last.Tree)
+		assert.Equal(t, "Close rate-limit-api into ADR", strings.Split(last.Message, "\n")[0])
+		assert.Contains(t, last.Message, "Write docs/decisions/rate-limit-api.md and remove\nchanges/rate-limit-api/.")
+		assert.Contains(t, last.Message, "Change: rate-limit-api\n")
+		assert.Contains(t, last.Message, "ADR: docs/decisions/rate-limit-api.md\n")
+		assert.Contains(t, last.Message, "Ticket: DX-100\nTicket: DX-200\n")
+		assert.NotContains(t, last.Message, "Phase:")
+	})
+
+	t.Run("per squash", func(t *testing.T) {
+		t.Parallel()
+		plans, err := orchestrate.CommitPlans(closeCheckpointRun(), orchestrate.PerSquash)
+		require.NoError(t, err)
+		require.Len(t, plans, 1)
+
+		msg := plans[0].Message
+		assert.Equal(t, "tc", plans[0].Tree)
+		assert.Contains(
+			t,
+			msg,
+			"- Close: wrote docs/decisions/rate-limit-api.md and removed\n  changes/rate-limit-api/",
+		)
+		assert.Contains(t, msg, "Change: rate-limit-api\n")
+		assert.Contains(t, msg, "ADR: docs/decisions/rate-limit-api.md\n")
+		assert.Contains(t, msg, "Ticket: DX-100\nTicket: DX-200\n")
+		assert.NotContains(t, msg, "\nPhase:")
+	})
+}
+
+func TestCommitPlansAutoClosePreCloseTreesRetainChangeFiles(t *testing.T) {
+	t.Parallel()
+	dir, cfg := newRunProjectWithDesign(t, runOnePhaseDesign)
+	cfg.Implement.Closeout.Enabled = true
+	cfg.Implement.Closeout.AutoClose = true
+
+	run, output, err := startRun(t, dir, cfg, &fakeHarness{}, false)
+	require.NoError(t, err, output)
+	require.NotNil(t, run.Close)
+	require.Equal(t, orchestrate.CloseDone, run.Close.Status)
+
+	wt := runWorktree(t, dir)
+	for _, grouping := range []string{orchestrate.PerTask, orchestrate.PerPhase} {
+		plans, err := orchestrate.CommitPlans(run, grouping)
+		require.NoError(t, err)
+		require.GreaterOrEqual(t, len(plans), 2)
+
+		for i, plan := range plans[:len(plans)-1] {
+			tree := gitOutput(t, wt, "ls-tree", "-r", "--name-only", plan.Tree)
+			assert.Contains(t, tree, "changes/rate-limit-api/proposal.md", "grouping %s plan %d", grouping, i)
+			assert.Contains(t, tree, "changes/rate-limit-api/design.md", "grouping %s plan %d", grouping, i)
+			assert.NotContains(t, tree, "docs/decisions/rate-limit-api.md", "grouping %s plan %d", grouping, i)
+		}
+
+		closePlan := plans[len(plans)-1]
+		closeTree := gitOutput(t, wt, "ls-tree", "-r", "--name-only", closePlan.Tree)
+		assert.Contains(t, closeTree, "docs/decisions/rate-limit-api.md", "grouping %s close plan", grouping)
+		assert.NotContains(t, closeTree, "changes/rate-limit-api/proposal.md", "grouping %s close plan", grouping)
+		assert.NotContains(t, closeTree, "changes/rate-limit-api/design.md", "grouping %s close plan", grouping)
+	}
+
+	squash, err := orchestrate.CommitPlans(run, orchestrate.PerSquash)
+	require.NoError(t, err)
+	require.Len(t, squash, 1)
+	squashTree := gitOutput(t, wt, "ls-tree", "-r", "--name-only", squash[0].Tree)
+	assert.Contains(t, squashTree, "docs/decisions/rate-limit-api.md")
+	assert.NotContains(t, squashTree, "changes/rate-limit-api/proposal.md")
+	assert.NotContains(t, squashTree, "changes/rate-limit-api/design.md")
+}

@@ -452,3 +452,24 @@ func TestBuildSummaryCountsUnlandedLanesAndInFlight(t *testing.T) {
 	assert.Contains(t, summary,
 		"Phase totals: 0 checkpoints, 55s, $0.40, 1500 input / 310 output / 150 cache read / 0 cache write tokens")
 }
+
+func TestBuildSummaryExcludesCloseCheckpointFromPhaseCounts(t *testing.T) {
+	t.Parallel()
+	run := summaryDoneRun()
+	run.Close = &orchestrate.CloseState{
+		Status:  orchestrate.CloseDone,
+		ADRPath: "docs/decisions/rate-limit-api.md",
+	}
+	run.Checkpoints = append(run.Checkpoints, orchestrate.Checkpoint{
+		Name:  "close",
+		Phase: 2,
+		Close: true,
+	})
+
+	summary := orchestrate.BuildSummary(run, summaryTodo(), summaryDoneHandoffs())
+	assert.Contains(t, summary, "- Close: closed (docs/decisions/rate-limit-api.md)\n")
+	assert.Contains(t, summary, "- Checkpoints: 7\n")
+	assert.Contains(t, summary,
+		"Phase totals: 2 checkpoints, 2m40s, $0.38, 2800 input / 550 output / 800 cache read / 280 cache write tokens")
+	assert.Contains(t, summary, "Checkpoints: task-3, final Review fixes: 0 Integration checks: 0")
+}

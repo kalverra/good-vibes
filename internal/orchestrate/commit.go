@@ -52,14 +52,19 @@ func CommitPlans(run *Run, per string) ([]gitx.CommitPlan, error) {
 	}
 }
 
-// taskPlans writes one commit per approved task. The final gate checkpoint gets
-// its own commit without a Phase trailer.
+// taskPlans writes one commit per approved task. The final gate and auto-close
+// checkpoints each get their own commit without a Phase trailer.
 func taskPlans(run *Run) []gitx.CommitPlan {
 	plans := make([]gitx.CommitPlan, 0, len(run.Checkpoints))
 	for _, checkpoint := range run.Checkpoints {
-		message := taskCommitMessage(run, checkpoint)
-		if checkpoint.Final {
+		var message string
+		switch {
+		case checkpoint.Close:
+			message = closeCommitMessage(run, checkpoint)
+		case checkpoint.Final:
 			message = finalCommitMessage(run, checkpoint)
+		default:
+			message = taskCommitMessage(run, checkpoint)
 		}
 		plans = append(plans, gitx.CommitPlan{
 			Tree:    checkpoint.Tree,
@@ -94,6 +99,35 @@ func finalCommitMessage(run *Run, checkpoint Checkpoint) string {
 		wrapBody(checkpoint.CommitBody),
 		formatTrailers(run, 0, ""),
 	)
+}
+
+// closeCommitMessage formats the commit written for an auto-close checkpoint.
+func closeCommitMessage(run *Run, checkpoint Checkpoint) string {
+	subject := normalizeSubject(checkpoint.CommitSubject)
+	if subject == "" {
+		subject = normalizeSubject("Close " + run.Slug + " into ADR")
+	}
+	body := strings.TrimSpace(checkpoint.CommitBody)
+	if body == "" {
+		body = fmt.Sprintf("Write %s and remove changes/%s/.", closeADRPath(run), run.Slug)
+	}
+	return assembleCommitMessage(
+		subject,
+		wrapBody(body),
+		formatTrailers(run, 0, ""),
+	)
+}
+
+func closeADRPath(run *Run) string {
+	if run.Close != nil {
+		if adr := strings.TrimSpace(run.Close.ADRPath); adr != "" {
+			return adr
+		}
+	}
+	if adr := strings.TrimSpace(run.ADRPath); adr != "" {
+		return adr
+	}
+	return fmt.Sprintf("docs/decisions/%s.md", run.Slug)
 }
 
 // phasePlans writes one commit per phase, using that phase's last tree.
@@ -132,14 +166,18 @@ func phasePlans(run *Run) ([]gitx.CommitPlan, error) {
 				phase,
 			)
 		}
-		if checkpoint.Final {
-			// The gate fix is not a task, so it gets its own commit instead
-			// of folding into the last phase.
+		if checkpoint.Final || checkpoint.Close {
+			// The gate fix and auto-close are not phase tasks, so each gets its
+			// own commit instead of folding into the last phase.
 			flush()
+			message := finalCommitMessage(run, checkpoint)
+			if checkpoint.Close {
+				message = closeCommitMessage(run, checkpoint)
+			}
 			plans = append(plans, gitx.CommitPlan{
 				Tree:    checkpoint.Tree,
 				Date:    checkpoint.At,
-				Message: finalCommitMessage(run, checkpoint),
+				Message: message,
 			})
 			phase = 0
 			name = ""
@@ -172,6 +210,7 @@ func squashPlans(run *Run) []gitx.CommitPlan {
 
 	var sections []string
 	var finalBullets []string
+	var closeBullets []string
 	phase := 0
 	var name string
 	var phaseCheckpoints []Checkpoint
@@ -189,6 +228,11 @@ func squashPlans(run *Run) []gitx.CommitPlan {
 	}
 
 	for _, checkpoint := range run.Checkpoints {
+		if checkpoint.Close {
+			bullet := fmt.Sprintf("- Close: wrote %s and removed changes/%s/", closeADRPath(run), run.Slug)
+			closeBullets = append(closeBullets, wrapBody(bullet))
+			continue
+		}
 		if checkpoint.Final {
 			finalSub := normalizeSubject(checkpoint.CommitSubject)
 			if finalSub == "" {
@@ -211,6 +255,7 @@ func squashPlans(run *Run) []gitx.CommitPlan {
 	}
 	flush()
 	sections = append(sections, finalBullets...)
+	sections = append(sections, closeBullets...)
 
 	return []gitx.CommitPlan{{
 		Tree: last.Tree,

@@ -285,7 +285,7 @@ Complexity: medium (post-gate auto-close lifecycle, rollback on error, and `Chec
       indexes with the project directory's base name, rolling back to `preTree` on error, recording the `close`
       checkpoint, materializing real commits, and rewriting `.good-vibes/runs/<id>/summary.md`). Include unit tests for
       happy path, soft-skip/fail rollback, project-name index header, real-commit mode, and resume idempotency.
-- [ ] Teach `CommitPlans` (`internal/orchestrate/commit.go`) and `summary.go` to handle `Checkpoint.Close` (separate
+- [x] Teach `CommitPlans` (`internal/orchestrate/commit.go`) and `summary.go` to handle `Checkpoint.Close` (separate
       final commit under `PerTask` and `PerPhase` with `Change`/`ADR`/`Ticket` trailers, folded into `PerSquash`,
       excluded from phase checkpoint counts) with unit tests verifying pre-close trees retain `proposal.md` and
       `design.md`.

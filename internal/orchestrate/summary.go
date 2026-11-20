@@ -196,10 +196,14 @@ func taskBox(done bool) string {
 	return " "
 }
 
-// checkpointsForPhase returns the checkpoints filed under one phase.
+// checkpointsForPhase returns the checkpoints filed under one phase, excluding
+// the post-run auto-close checkpoint.
 func checkpointsForPhase(checkpoints []Checkpoint, phase int) []Checkpoint {
 	var found []Checkpoint
 	for _, checkpoint := range checkpoints {
+		if checkpoint.Close {
+			continue
+		}
 		if checkpoint.Phase == phase {
 			found = append(found, checkpoint)
 		}
