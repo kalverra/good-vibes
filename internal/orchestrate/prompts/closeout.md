@@ -5,7 +5,7 @@ final gate approved it. Write the close-out for `good-vibes done`.
 
 ## This turn
 
-Write `{{.OutputPath}}` now. Begin it with the `# Close-out` title and the four sections the contract names:
+Write `{{.OutputPath}}` now. Begin it with the `# Close-out` title and the five sections the contract names:
 
 ```markdown
 # Close-out
