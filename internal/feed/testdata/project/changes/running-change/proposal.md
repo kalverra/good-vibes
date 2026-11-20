@@ -1,7 +1,8 @@
 ---
 slug: running-change
 status: implementing
-effort: hard
+complexity: high
+risk: medium
 created: 2026-11-01
 accepted_by: [ada]
 accepted_at: 2026-11-01T11:00:00Z

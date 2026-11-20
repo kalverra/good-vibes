@@ -95,7 +95,7 @@ func TestBuildGolden(t *testing.T) {
 	assert.Equal(t, string(want), got)
 }
 
-func TestBuildEffort(t *testing.T) {
+func TestBuildRatings(t *testing.T) {
 	t.Parallel()
 	root, cfg := fixture(t)
 
@@ -104,27 +104,32 @@ func TestBuildEffort(t *testing.T) {
 	require.Len(t, document.Changes, 1)
 	entry := document.Changes[0]
 
-	assert.Equal(t, "medium", entry.Effort, "the design rating replaces the proposal rating")
+	assert.Equal(t, "high", entry.Complexity, "max complexity across phases replaces proposal rating")
+	assert.Equal(t, "high", entry.Risk, "max risk across phases replaces proposal rating")
 	require.Len(t, entry.Phases, 2)
-	assert.Equal(t, "medium", entry.Phases[0].Effort)
-	assert.True(t, entry.Phases[0].EffortInherited)
-	assert.Equal(t, "(the store and the handler share one model)", entry.Phases[0].EffortReason)
-	assert.Equal(t, "hard", entry.Phases[1].Effort)
-	assert.False(t, entry.Phases[1].EffortInherited)
-	assert.Equal(t, "(the handler rewrite touches every route)", entry.Phases[1].EffortReason)
+	assert.Equal(t, "medium", entry.Phases[0].Complexity)
+	assert.Equal(t, "(the store and the handler share one model)", entry.Phases[0].ComplexityReason)
+	assert.Equal(t, "low", entry.Phases[0].Risk)
+	assert.Equal(t, "(the schema is additive)", entry.Phases[0].RiskReason)
+	assert.Equal(t, "high", entry.Phases[1].Complexity)
+	assert.Equal(t, "(the handler rewrite touches every route)", entry.Phases[1].ComplexityReason)
+	assert.Equal(t, "high", entry.Phases[1].Risk)
+	assert.Equal(t, "(rate limits can drop live traffic)", entry.Phases[1].RiskReason)
 
 	require.Len(t, entry.Segments, 2)
-	assert.Equal(t, "medium", entry.Segments[0].Effort)
-	assert.True(t, entry.Segments[0].EffortInherited)
-	assert.Equal(t, "hard", entry.Segments[1].Effort)
-	assert.False(t, entry.Segments[1].EffortInherited)
+	assert.Equal(t, "medium", entry.Segments[0].Complexity)
+	assert.Equal(t, "low", entry.Segments[0].Risk)
+	assert.Equal(t, "high", entry.Segments[1].Complexity)
+	assert.Equal(t, "high", entry.Segments[1].Risk)
 
 	running, err := feed.Build(cfg, root, "running-change")
 	require.NoError(t, err)
 	require.Len(t, running.Changes, 1)
-	assert.Equal(t, "hard", running.Changes[0].Effort)
+	assert.Equal(t, "high", running.Changes[0].Complexity)
+	assert.Equal(t, "medium", running.Changes[0].Risk)
 	for _, segment := range running.Changes[0].Segments {
-		assert.Equal(t, "hard", segment.Effort)
+		assert.Equal(t, "high", segment.Complexity)
+		assert.Equal(t, "medium", segment.Risk)
 	}
 }
 
@@ -626,14 +631,15 @@ func TestBuildSegmentsAndPhaseState(t *testing.T) {
 
 	require.Len(t, change.Segments, 3)
 	assert.Equal(t, feed.Segment{
-		State:           "done",
-		First:           1,
-		Last:            1,
-		TasksDone:       2,
-		TasksTotal:      2,
-		Effort:          "hard",
-		EffortInherited: true,
-		EffortReason:    "(the lanes touch the same file)",
+		State:            "done",
+		First:            1,
+		Last:             1,
+		TasksDone:        2,
+		TasksTotal:       2,
+		Complexity:       "high",
+		ComplexityReason: "(the lanes touch the same file)",
+		Risk:             "medium",
+		RiskReason:       "(shared branch setup)",
 	}, *withoutUsage(change.Segments[0]))
 	assert.Equal(t, "active", change.Segments[1].State)
 	assert.Equal(t, 2, change.Segments[1].First)

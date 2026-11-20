@@ -18,18 +18,25 @@ The lanes may touch the same file.
 
 ## TODO
 
-Effort: hard (the lanes touch the same file)
-
 ### Phase 1: Setup
+
+Complexity: high (the lanes touch the same file)
+Risk: medium (shared branch setup)
 
 - [x] Create the branch
 - [x] Add the tool
 
 ### Phase 2: Store
 
+Complexity: high (the lanes touch the same file)
+Risk: medium (shared branch setup)
+
 - [ ] Add the store
 - [ ] Docs: none (fixture)
 
 ### Phase 3: API
+
+Complexity: high (the lanes touch the same file)
+Risk: medium (shared branch setup)
 
 - [ ] Add the route

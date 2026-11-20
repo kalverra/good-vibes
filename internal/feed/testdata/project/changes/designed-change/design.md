@@ -18,15 +18,17 @@ Limits can be too tight.
 
 ## TODO
 
-Effort: medium (the store and the handler share one model)
-
 ### Phase 1: Storage
+
+Complexity: medium (the store and the handler share one model)
+Risk: low (the schema is additive)
 
 - [x] Add the table
 - [ ] Add the store
 
 ### Phase 2: API
 
-Effort: hard (the handler rewrite touches every route)
+Complexity: high (the handler rewrite touches every route)
+Risk: high (rate limits can drop live traffic)
 
 - [ ] Add the handler

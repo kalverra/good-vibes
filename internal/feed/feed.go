@@ -17,7 +17,7 @@ import (
 
 // Version is the feed schema version. It bumps on any breaking change, and the
 // panel refuses a version it does not know.
-const Version = 8
+const Version = 9
 
 // Document is one reading of a project.
 type Document struct {
@@ -34,9 +34,10 @@ type Change struct {
 	Accepted   bool   `json:"accepted"`
 	TasksDone  int    `json:"tasks_done"`
 	TasksTotal int    `json:"tasks_total"`
-	// Effort is the change's effective rating: the design's, else the
-	// proposal's. It is empty when the change is unrated.
-	Effort   string    `json:"effort,omitempty"`
+	// Complexity is the change's effective complexity rating, empty when unrated.
+	Complexity string `json:"complexity,omitempty"`
+	// Risk is the change's effective risk rating, empty when unrated.
+	Risk     string    `json:"risk,omitempty"`
 	Phases   []Phase   `json:"phases"`
 	Segments []Segment `json:"segments"`
 	Files    Files     `json:"files"`
@@ -76,11 +77,14 @@ type Phase struct {
 	CostPerTask *float64 `json:"cost_per_task,omitempty"`
 	// Cadence is when this phase's reviewers run: change, phase, or task.
 	Cadence string `json:"cadence,omitempty"`
-	// Effort is the phase's effective rating. EffortInherited says the
-	// rating came from the design instead of the phase.
-	Effort          string `json:"effort,omitempty"`
-	EffortInherited bool   `json:"effort_inherited,omitempty"`
-	EffortReason    string `json:"effort_reason,omitempty"`
+	// Complexity is the phase's own complexity rating, empty when unrated.
+	Complexity string `json:"complexity,omitempty"`
+	// ComplexityReason is the text after the phase's complexity level.
+	ComplexityReason string `json:"complexity_reason,omitempty"`
+	// Risk is the phase's own risk rating, empty when unrated.
+	Risk string `json:"risk,omitempty"`
+	// RiskReason is the text after the phase's risk level.
+	RiskReason string `json:"risk_reason,omitempty"`
 	// ReviewLabel words the review timing for display, such as "final review"
 	// or "review per phase". A change phase with no final reviewer reads
 	// "no review".
@@ -137,10 +141,12 @@ type Segment struct {
 	TasksDone  int    `json:"tasks_done"`
 	TasksTotal int    `json:"tasks_total"`
 	Unlanded   int    `json:"unlanded"`
-	// Effort is set only when every phase in the segment shares one rating.
-	Effort          string `json:"effort,omitempty"`
-	EffortInherited bool   `json:"effort_inherited,omitempty"`
-	EffortReason    string `json:"effort_reason,omitempty"`
+	// Complexity is set only when every phase in the segment shares one rating.
+	Complexity       string `json:"complexity,omitempty"`
+	ComplexityReason string `json:"complexity_reason,omitempty"`
+	// Risk is set only when every phase in the segment shares one rating.
+	Risk       string `json:"risk,omitempty"`
+	RiskReason string `json:"risk_reason,omitempty"`
 	// Usage is the segment's summed active time, spend, and tokens. It is null
 	// when every phase in the segment is empty.
 	Usage *Usage `json:"usage,omitempty"`
@@ -423,7 +429,8 @@ func buildChange(cfg config.Config, project string, dependencies change.Dependen
 	}
 	entry.TasksDone = view.TasksDone
 	entry.TasksTotal = view.TasksTotal
-	entry.Effort = string(view.Effort)
+	entry.Complexity = string(view.Ratings.Complexity)
+	entry.Risk = string(view.Ratings.Risk)
 	entry.Phases = phases(cfg, view)
 	entry.Segments = segments(view)
 
@@ -474,21 +481,22 @@ func phases(cfg config.Config, view *runview.View) []Phase {
 			hasReviewers = hasReviewers || len(cfg.Implement.Reviewers) > 0
 		}
 		entry := Phase{
-			Number:          phase.Number,
-			Name:            phase.Name,
-			TasksDone:       phase.TasksDone,
-			TasksTotal:      phase.TasksTotal,
-			State:           string(phase.State),
-			Cadence:         phase.Cadence,
-			Effort:          string(phase.Effort),
-			EffortInherited: phase.EffortInherited,
-			EffortReason:    phase.EffortReason,
-			ReviewLabel:     orchestrate.ReviewLabel(phase.Cadence, hasReviewers),
-			Review:          reviewFromView(phase.Review),
-			Usage:           wireUsage(phase.Usage),
-			Tasks:           tasksFromView(phase.Tasks),
-			Activity:        activityFromView(phase.Activity),
-			Roles:           roles,
+			Number:           phase.Number,
+			Name:             phase.Name,
+			TasksDone:        phase.TasksDone,
+			TasksTotal:       phase.TasksTotal,
+			State:            string(phase.State),
+			Cadence:          phase.Cadence,
+			Complexity:       string(phase.Complexity),
+			ComplexityReason: phase.ComplexityReason,
+			Risk:             string(phase.Risk),
+			RiskReason:       phase.RiskReason,
+			ReviewLabel:      orchestrate.ReviewLabel(phase.Cadence, hasReviewers),
+			Review:           reviewFromView(phase.Review),
+			Usage:            wireUsage(phase.Usage),
+			Tasks:            tasksFromView(phase.Tasks),
+			Activity:         activityFromView(phase.Activity),
+			Roles:            roles,
 		}
 		if perTask, ok := orchestrate.CostPerTask(phase.Usage, phase.TasksDone); ok {
 			entry.CostPerTask = &perTask
@@ -535,16 +543,17 @@ func segments(view *runview.View) []Segment {
 	out := make([]Segment, 0, len(view.Phases))
 	for _, segment := range view.Segments() {
 		out = append(out, Segment{
-			State:           string(segment.State),
-			First:           segment.First,
-			Last:            segment.Last,
-			TasksDone:       segment.TasksDone,
-			TasksTotal:      segment.TasksTotal,
-			Unlanded:        segment.Unlanded,
-			Effort:          string(segment.Effort),
-			EffortInherited: segment.EffortInherited,
-			EffortReason:    segment.EffortReason,
-			Usage:           wireUsage(segment.Usage),
+			State:            string(segment.State),
+			First:            segment.First,
+			Last:             segment.Last,
+			TasksDone:        segment.TasksDone,
+			TasksTotal:       segment.TasksTotal,
+			Unlanded:         segment.Unlanded,
+			Complexity:       string(segment.Complexity),
+			ComplexityReason: segment.ComplexityReason,
+			Risk:             string(segment.Risk),
+			RiskReason:       segment.RiskReason,
+			Usage:            wireUsage(segment.Usage),
 		})
 	}
 	return out

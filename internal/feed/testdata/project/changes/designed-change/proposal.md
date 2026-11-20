@@ -1,7 +1,8 @@
 ---
 slug: designed-change
 status: designed
-effort: easy
+complexity: low
+risk: low
 created: 2026-11-01
 accepted_by: [ada, grace]
 accepted_at: 2026-11-01T10:00:00Z

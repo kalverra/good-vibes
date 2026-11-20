@@ -1,5 +1,5 @@
 {
-  "version": 8,
+  "version": 9,
   "project": "/project",
   "changes": [
     {
@@ -28,7 +28,8 @@
       "accepted": true,
       "tasks_done": 1,
       "tasks_total": 3,
-      "effort": "medium",
+      "complexity": "high",
+      "risk": "high",
       "phases": [
         {
           "number": 1,
@@ -37,9 +38,10 @@
           "tasks_total": 2,
           "state": "active",
           "cadence": "change",
-          "effort": "medium",
-          "effort_inherited": true,
-          "effort_reason": "(the store and the handler share one model)",
+          "complexity": "medium",
+          "complexity_reason": "(the store and the handler share one model)",
+          "risk": "low",
+          "risk_reason": "(the schema is additive)",
           "review_label": "final review",
           "tasks": [
             {
@@ -63,8 +65,10 @@
           "tasks_total": 1,
           "state": "queued",
           "cadence": "change",
-          "effort": "hard",
-          "effort_reason": "(the handler rewrite touches every route)",
+          "complexity": "high",
+          "complexity_reason": "(the handler rewrite touches every route)",
+          "risk": "high",
+          "risk_reason": "(rate limits can drop live traffic)",
           "review_label": "final review",
           "tasks": [
             {
@@ -85,9 +89,10 @@
           "tasks_done": 1,
           "tasks_total": 2,
           "unlanded": 0,
-          "effort": "medium",
-          "effort_inherited": true,
-          "effort_reason": "(the store and the handler share one model)"
+          "complexity": "medium",
+          "complexity_reason": "(the store and the handler share one model)",
+          "risk": "low",
+          "risk_reason": "(the schema is additive)"
         },
         {
           "state": "queued",
@@ -96,8 +101,10 @@
           "tasks_done": 0,
           "tasks_total": 1,
           "unlanded": 0,
-          "effort": "hard",
-          "effort_reason": "(the handler rewrite touches every route)"
+          "complexity": "high",
+          "complexity_reason": "(the handler rewrite touches every route)",
+          "risk": "high",
+          "risk_reason": "(rate limits can drop live traffic)"
         }
       ],
       "files": {
@@ -376,7 +383,8 @@
       "accepted": true,
       "tasks_done": 3,
       "tasks_total": 5,
-      "effort": "hard",
+      "complexity": "high",
+      "risk": "medium",
       "phases": [
         {
           "number": 1,
@@ -385,9 +393,10 @@
           "tasks_total": 2,
           "state": "done",
           "cadence": "change",
-          "effort": "hard",
-          "effort_inherited": true,
-          "effort_reason": "(the lanes touch the same file)",
+          "complexity": "high",
+          "complexity_reason": "(the lanes touch the same file)",
+          "risk": "medium",
+          "risk_reason": "(shared branch setup)",
           "review_label": "no review",
           "tasks": [
             {
@@ -458,9 +467,10 @@
           },
           "cost_per_task": 0.35,
           "cadence": "change",
-          "effort": "hard",
-          "effort_inherited": true,
-          "effort_reason": "(the lanes touch the same file)",
+          "complexity": "high",
+          "complexity_reason": "(the lanes touch the same file)",
+          "risk": "medium",
+          "risk_reason": "(shared branch setup)",
           "review_label": "no review",
           "review": {
             "reviewer": "opencode",
@@ -566,9 +576,10 @@
           "tasks_total": 1,
           "state": "queued",
           "cadence": "change",
-          "effort": "hard",
-          "effort_inherited": true,
-          "effort_reason": "(the lanes touch the same file)",
+          "complexity": "high",
+          "complexity_reason": "(the lanes touch the same file)",
+          "risk": "medium",
+          "risk_reason": "(shared branch setup)",
           "review_label": "no review",
           "review": {
             "reviewer": "opencode",
@@ -610,9 +621,10 @@
           "tasks_done": 2,
           "tasks_total": 2,
           "unlanded": 0,
-          "effort": "hard",
-          "effort_inherited": true,
-          "effort_reason": "(the lanes touch the same file)"
+          "complexity": "high",
+          "complexity_reason": "(the lanes touch the same file)",
+          "risk": "medium",
+          "risk_reason": "(shared branch setup)"
         },
         {
           "state": "active",
@@ -621,9 +633,10 @@
           "tasks_done": 1,
           "tasks_total": 2,
           "unlanded": 1,
-          "effort": "hard",
-          "effort_inherited": true,
-          "effort_reason": "(the lanes touch the same file)",
+          "complexity": "high",
+          "complexity_reason": "(the lanes touch the same file)",
+          "risk": "medium",
+          "risk_reason": "(shared branch setup)",
           "usage": {
             "duration_seconds": 420,
             "cost_usd": 0.35,
@@ -665,9 +678,10 @@
           "tasks_done": 0,
           "tasks_total": 1,
           "unlanded": 1,
-          "effort": "hard",
-          "effort_inherited": true,
-          "effort_reason": "(the lanes touch the same file)"
+          "complexity": "high",
+          "complexity_reason": "(the lanes touch the same file)",
+          "risk": "medium",
+          "risk_reason": "(shared branch setup)"
         }
       ],
       "files": {
