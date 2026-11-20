@@ -5,7 +5,8 @@ created: "2026-11-13"
 accepted_by:
     - adam
 accepted_at: "2026-11-15T10:44:47Z"
-effort: medium
+complexity: medium
+risk: medium
 ---
 
 # Have agents review proposals and designs before people do

@@ -4,7 +4,8 @@ status: designed
 created: "2026-11-11"
 depends_on:
     - reuse-check-results
-effort: medium
+complexity: high
+risk: medium
 ---
 
 # Share the machine's check capacity across runs

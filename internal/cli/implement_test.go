@@ -42,30 +42,6 @@ Limits can be too tight.
 - [ ] Docs: none (internal only)
 `
 
-const implementHardDesign = `# Design: rate limit the API
-
-## Context
-
-Traffic is uneven.
-
-## Approach
-
-Count per key.
-
-## Risks
-
-Limits can be too tight.
-
-## TODO
-
-Effort: hard (the API rewrite touches every handler)
-
-### Phase 1: Storage
-
-- [ ] Add the rate_limits table
-- [ ] Docs: none (internal only)
-`
-
 const implementGroupDesign = `# Design: rate limit the API
 
 ## Context
@@ -1004,17 +980,22 @@ worker = "claude@steady-worker"
 	assert.Contains(t, out, "Phase 1: Storage · [c:high r:high] · worker claude@careful-worker")
 }
 
-func TestImplementPrintProfileFlagBeatsEffort(t *testing.T) {
+func TestImplementPrintProfileFlagBeatsRating(t *testing.T) {
 	t.Parallel()
 	h := newHarness(t)
 	h.mustRun("init")
 	h.designedChange()
-	require.NoError(t, fsx.WriteFile(h.path("changes/rate-limit-api/design.md"), []byte(implementHardDesign)))
-	require.NoError(t, fsx.WriteFile(h.path("good-vibes.toml"), []byte(`
-[implement.effort]
-hard = "careful"
+	require.NoError(t, fsx.WriteFile(h.path("changes/rate-limit-api/design.md"), []byte(`# Design
 
-[implement.profiles.careful]
+## TODO
+
+### Phase 1: Storage
+Complexity: high (the API rewrite touches every handler)
+- [ ] Add the rate_limits table
+- [ ] Docs: none (internal only)
+`)))
+	require.NoError(t, fsx.WriteFile(h.path("good-vibes.toml"), []byte(`
+[implement.complexity.high]
 worker = "claude@careful-worker"
 
 [implement.profiles.steady]

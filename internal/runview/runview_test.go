@@ -82,27 +82,8 @@ func TestLoadParallelFixture(t *testing.T) {
 	assert.Equal(t, PhaseQueued, view.Phases[2].State)
 	assert.Equal(t, PhaseQueued, view.Phases[3].State)
 
-	assert.Equal(t, change.EffortMedium, view.Effort,
-		"the design's rating replaces the proposal's guess")
-	assert.Equal(t, change.EffortEasy, view.Phases[0].Effort)
-	assert.False(t, view.Phases[0].EffortInherited)
-	assert.Equal(t, "(one branch and one tool)", view.Phases[0].EffortReason)
-	assert.Equal(t, change.EffortHard, view.Phases[1].Effort)
-	assert.False(t, view.Phases[1].EffortInherited)
-	assert.Equal(t, "(the store rewrite touches every query)", view.Phases[1].EffortReason)
-	assert.Equal(t, change.EffortMedium, view.Phases[2].Effort)
-	assert.True(t, view.Phases[2].EffortInherited, "an unrated phase inherits the design")
-	assert.Equal(t, "(the store and the API share one model)", view.Phases[2].EffortReason)
-	assert.Equal(t, change.EffortMedium, view.Phases[3].Effort)
-	assert.True(t, view.Phases[3].EffortInherited)
-
 	segments := view.Segments()
 	require.Len(t, segments, 3)
-	assert.Equal(t, change.EffortEasy, segments[0].Effort)
-	assert.Equal(t, change.EffortHard, segments[1].Effort)
-	assert.Equal(t, change.EffortMedium, segments[2].Effort)
-	assert.True(t, segments[2].EffortInherited)
-	assert.Equal(t, "(the store and the API share one model)", segments[2].EffortReason)
 
 	assert.Equal(t, change.Ratings{
 		Complexity: change.LevelHigh,
@@ -474,21 +455,6 @@ func TestSegments(t *testing.T) {
 		State: PhaseQueued, First: 18, Last: 35, TasksDone: 0, TasksTotal: 18,
 		Usage: orchestrate.Usage{DurationMS: (18 + 35) * 18 / 2 * 1000},
 	}, segments[5])
-}
-
-func TestSegmentEffortNeedsOneRating(t *testing.T) {
-	t.Parallel()
-	view := &View{Phases: []Phase{
-		{Number: 1, State: PhaseQueued, Effort: change.EffortEasy},
-		{Number: 2, State: PhaseQueued, Effort: change.EffortHard},
-	}}
-	segment := view.Segments()[0]
-	assert.Empty(t, segment.Effort, "a mixed segment has no single rating")
-
-	view.Phases[1].Effort = change.EffortEasy
-	segment = view.Segments()[0]
-	assert.Equal(t, change.EffortEasy, segment.Effort)
-	assert.False(t, segment.EffortInherited)
 }
 
 func TestSegmentRatingsIndependentSharing(t *testing.T) {

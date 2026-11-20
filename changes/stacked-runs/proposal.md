@@ -2,7 +2,8 @@
 slug: stacked-runs
 status: proposed
 created: 2026-11-13
-effort: hard
+complexity: high
+risk: high
 ---
 
 # Run a dependent change on its dependency's finished branch

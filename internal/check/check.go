@@ -369,9 +369,6 @@ func proposalFindings(c *change.Change, proposal *change.Proposal, cfg config.Co
 	if !change.ValidDate(proposal.Meta.Created) {
 		add("proposal", fmt.Sprintf("created %q is not a %s date", proposal.Meta.Created, change.DateLayout))
 	}
-	if finding, ok := effortFinding(path, proposal.Meta.Effort, proposalKeyLine(path, "effort:")); ok {
-		findings = append(findings, finding)
-	}
 	if finding, ok := levelFinding(
 		path,
 		"complexity",
@@ -446,16 +443,10 @@ func designFindings(c *change.Change, status change.Status) []Finding {
 		add("todo", err.Error())
 		return findings
 	}
-	if finding, ok := effortFinding(path, todo.Effort, todo.EffortLine); ok {
-		findings = append(findings, finding)
-	}
 	for _, line := range todo.DesignRatingLines {
 		add("todo", fmt.Sprintf("line %d: design-level ratings are not allowed; rate each phase instead", line))
 	}
 	for _, phase := range todo.Phases {
-		if finding, ok := effortFinding(path, phase.Effort, phase.EffortLine); ok {
-			findings = append(findings, finding)
-		}
 		if finding, ok := levelFinding(path, "complexity", phase.Complexity, phase.ComplexityLine); ok {
 			findings = append(findings, finding)
 		}
@@ -488,19 +479,6 @@ func designFindings(c *change.Change, status change.Status) []Finding {
 		})
 	}
 	return findings
-}
-
-// effortFinding reports an unknown rating. The line points at the rating line
-// when the parser recorded one.
-func effortFinding(path string, level change.Effort, line int) (Finding, bool) {
-	if _, ok := change.ParseEffort(string(level)); ok {
-		return Finding{}, false
-	}
-	message := fmt.Sprintf("effort %q is not easy, medium, or hard", level)
-	if line > 0 {
-		message = fmt.Sprintf("line %d: %s", line, message)
-	}
-	return Finding{Path: path, Rule: "effort", Severity: Error, Message: message}, true
 }
 
 // levelFinding reports an unknown complexity or risk rating. The line points at

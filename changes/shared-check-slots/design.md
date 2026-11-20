@@ -236,12 +236,10 @@ child process, for at most a minute of saving.
 
 ## TODO
 
-Effort: medium (crosses the gate, lanes, run state, and five views, with one concurrency primitive at the core)
-
 ### Phase 1: A machine-wide slot pool
 
-Effort: hard (cross-process locking with FIFO tickets, cancellation, and crash cleanup, where a subtle bug blocks every
-run on the machine)
+Complexity: high (cross-process FIFO locking, cancellation, and crash cleanup)
+Risk: high (a subtle locking bug blocks every run on the machine)
 
 - [ ] Move the run lock's flock-and-owner code into `internal/claim` with `Try`, `Read`, and `Release`, and make
       `orchestrate.Store.Lock` a wrapper that keeps its behavior and error text. Existing lock tests pass unchanged.
@@ -250,6 +248,9 @@ run on the machine)
       ordering, cancel, a `SIGKILL`ed holder, a dead waiter, and the zero count.
 
 ### Phase 2: Gates wait for a slot
+
+Complexity: medium (wires slot pool into gate, lanes, and views)
+Risk: medium (changes check gate and feed/runview state)
 
 - [ ] Add `implement.check_slots` and the `light` check field to config, defaults, and validation. Give `gate.Options`
       the `Acquire` hook and the `Waiting` status, start `Duration` after the slot is held, record `Waited` and `Holder`
@@ -263,6 +264,9 @@ run on the machine)
       `docs/concepts/orchestrated-runs.md` and the check pills in `docs/guides/herdr.md`.
 
 ### Phase 3: Agent checks share the pool
+
+Complexity: low (reuses the Phase 1-2 slot pool for agent checks)
+Risk: low (falls back to running without a slot past wait)
 
 - [ ] Make the agent check command from `reuse-check-results` take a slot as role `worker`, skip the slot for a reused
       result, and add `implement.check_slot_agent_wait`: past it, run without a slot and print the notice. Test a busy

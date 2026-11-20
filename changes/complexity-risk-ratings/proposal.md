@@ -10,7 +10,8 @@ depends_on:
 amends:
     - glossary
     - readme
-effort: medium
+complexity: medium
+risk: medium
 ---
 
 # Split ratings into complexity and risk

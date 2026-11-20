@@ -2,7 +2,8 @@
 slug: land-batch
 status: proposed
 created: 2026-11-13
-effort: hard
+complexity: high
+risk: medium
 depends_on: [stacked-runs]
 ---
 

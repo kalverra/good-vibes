@@ -353,10 +353,10 @@ this repo's `.agents/skills/`, and a golden test keeps the embedded copies stabl
 
 ## TODO
 
-Effort: medium (adds a new caller of the reviewer, harness, and prompt seams outside a run, extracts a shared loader
-without changing the run's behavior, and needs judgment on the guard around a checkout the person owns)
-
 ### Phase 1: Review a proposal
+
+Complexity: medium (extracts a shared prompt loader and adds a new reviewer caller outside a run)
+Risk: medium (guards checkout tree without changing run prompt behavior)
 
 - [ ] Extract `internal/promptfile` from `orchestrate`'s template and context loading, point `orchestrate` at it, export
       `HarnessOptions` and `ModelFor`, and keep the run's prompt tests and error text unchanged
@@ -368,8 +368,8 @@ without changing the run's behavior, and needs judgment on the guard around a ch
 
 ### Phase 2: Review a design
 
-Effort: easy (adds a second prompt and stage to the package phase 1 built, following its pattern, and computes TODO
-stats from the existing parser)
+Complexity: low (adds a second prompt and stage following Phase 1's pattern)
+Risk: low (read-only stats from existing parser)
 
 - [ ] Add the design stage: infer it from `designed` status, build the design prompt data from the proposal, the TODO
       stats, and the parallel groups, refuse it while a run is unfinished, and honor `doc_review.prompts.design`; update
@@ -377,7 +377,8 @@ stats from the existing parser)
 
 ### Phase 3: Wire it into the flow
 
-Effort: easy (edits skill text and this repo's config, and checks the output against a real run)
+Complexity: low (edits skill text and project config)
+Risk: low (verified against a real run and skill goldens)
 
 - [ ] Add the review step to the `propose` and `design` skills in `internal/templates/files/skills/` and
       `.agents/skills/`, refresh the skill golden files, and set `doc_review` in this repo's `good-vibes.toml`

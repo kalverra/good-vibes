@@ -65,7 +65,6 @@ func TestLoadDefaults(t *testing.T) {
 	assert.Equal(t, "claude", got.Config.DefaultHarness)
 	assert.Equal(t, config.StyleSession, got.Config.Implement.Style)
 	assert.Empty(t, got.Config.Implement.Profile)
-	assert.Empty(t, got.Config.Implement.Effort)
 	assert.Equal(t, "mid", got.Config.Implement.Worker)
 	assert.Equal(t, []string{"top"}, got.Config.Implement.Reviewers)
 	assert.Equal(t, 2, got.Config.Implement.MaxRounds)
@@ -1327,85 +1326,6 @@ func TestLoadRejectsBadProfileValues(t *testing.T) {
 			name:   "bad review cadence",
 			config: "[implement.profiles.careful]\nreview_cadence = \"sometimes\"\n",
 			want:   "implement.profiles.careful.review_cadence must be change, phase, or task",
-		},
-	}
-	for _, tt := range tests {
-		t.Run(tt.name, func(t *testing.T) {
-			t.Parallel()
-			dir := t.TempDir()
-			write(t, filepath.Join(dir, config.ProjectFile), tt.config)
-
-			_, err := config.Load(config.Options{Dir: dir, UserConfigPath: filepath.Join(dir, "absent.toml")})
-			require.Error(t, err)
-			assert.Contains(t, err.Error(), tt.want)
-		})
-	}
-}
-
-func TestLoadEffortProfiles(t *testing.T) {
-	t.Parallel()
-	dir := t.TempDir()
-	write(t, filepath.Join(dir, config.ProjectFile), `
-[implement.effort]
-easy = "quick"
-hard = "careful"
-
-[implement.profiles.quick]
-max_rounds = 1
-
-[implement.profiles.careful]
-max_rounds = 5
-`)
-
-	got := load(t, config.Options{Dir: dir, UserConfigPath: filepath.Join(dir, "absent.toml")})
-
-	assert.Equal(t, map[string]string{
-		"easy": "quick",
-		"hard": "careful",
-	}, got.Config.Implement.Effort)
-}
-
-func TestLoadRejectsBadEffortProfiles(t *testing.T) {
-	t.Parallel()
-	tests := []struct {
-		name   string
-		config string
-		want   string
-	}{
-		{
-			name: "unknown level key",
-			config: `
-[implement.effort]
-epic = "careful"
-
-[implement.profiles.careful]
-max_rounds = 1
-`,
-			want: `implement.effort.epic must be easy, medium, or hard, got "epic"`,
-		},
-		{
-			name: "unknown profile name",
-			config: `
-[implement.effort]
-easy = "quick"
-`,
-			want: `implement.effort.easy names no profile "quick"`,
-		},
-		{
-			name: "empty profile name",
-			config: `
-[implement.effort]
-easy = ""
-`,
-			want: `implement.effort.easy must name a profile`,
-		},
-		{
-			name: "profile sets effort",
-			config: `
-[implement.profiles.careful]
-effort = "hard"
-`,
-			want: `unknown setting "implement.profiles.careful.effort"`,
 		},
 	}
 	for _, tt := range tests {

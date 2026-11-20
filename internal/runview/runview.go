@@ -56,8 +56,6 @@ type View struct {
 	Change *change.Change
 	// InRun is true when Change is the run worktree's copy.
 	InRun bool
-	// Effort is the change's effective rating, empty when unrated.
-	Effort change.Effort
 	// Ratings is the change's effective complexity and risk, empty per axis
 	// when unrated.
 	Ratings change.Ratings
@@ -123,13 +121,6 @@ type Phase struct {
 	Lane *Lane
 	// Cadence is when this phase's reviewers run: change, phase, or task.
 	Cadence string
-	// Effort is the phase's effective rating, empty when unrated.
-	Effort change.Effort
-	// EffortInherited is true when the rating comes from the design rather
-	// than the phase's own Effort line.
-	EffortInherited bool
-	// EffortReason is the text after the level that supplied Effort.
-	EffortReason string
 	// Complexity is the phase's own complexity rating, empty when unrated.
 	Complexity change.Level
 	// ComplexityReason is the text after the phase's complexity level.
@@ -231,12 +222,6 @@ type Segment struct {
 	TasksTotal int
 	Unlanded   int
 	Usage      orchestrate.Usage
-	// Effort is set only when every phase in the segment shares one rating.
-	Effort change.Effort
-	// EffortInherited is true when every phase inherited its rating.
-	EffortInherited bool
-	// EffortReason is the shared reason, or empty when the phases disagree.
-	EffortReason string
 	// Complexity is set only when every phase in the segment shares one
 	// complexity rating.
 	Complexity change.Level
@@ -376,7 +361,6 @@ func (v *View) fill(cfg config.Config, shown *change.Change, reviews *reviewInde
 			meta = proposal.Meta
 		}
 	}
-	v.Effort = change.EffectiveEffort(todo, meta)
 	v.Ratings = change.EffectiveRatings(todo, meta)
 	if todo == nil {
 		return
@@ -417,12 +401,6 @@ func (v *View) fill(cfg config.Config, shown *change.Change, reviews *reviewInde
 		entry.TasksTotal = len(phase.Tasks)
 		entry.Usage = v.usage(orchestrate.PhaseScope(phase.Number))
 		entry.Cadence = cadenceFor(cfg, v.Run, phase.Number)
-		entry.Effort = todo.PhaseEffort(phase)
-		entry.EffortInherited = phase.Effort == "" && entry.Effort != ""
-		entry.EffortReason = phase.EffortReason
-		if phase.Effort == "" {
-			entry.EffortReason = todo.EffortReason
-		}
 		entry.Complexity = phase.Complexity
 		entry.ComplexityReason = phase.ComplexityReason
 		entry.Risk = phase.Risk
@@ -443,14 +421,11 @@ func (v *View) fill(cfg config.Config, shown *change.Change, reviews *reviewInde
 			continue
 		}
 		entry := Phase{
-			Number:          lane.Phase,
-			Name:            lane.PhaseName,
-			Tasks:           []Task{},
-			Usage:           v.usage(orchestrate.PhaseScope(lane.Phase)),
-			Cadence:         cadenceFor(cfg, v.Run, lane.Phase),
-			Effort:          v.Effort,
-			EffortInherited: v.Effort != "",
-			EffortReason:    todo.EffortReason,
+			Number:  lane.Phase,
+			Name:    lane.PhaseName,
+			Tasks:   []Task{},
+			Usage:   v.usage(orchestrate.PhaseScope(lane.Phase)),
+			Cadence: cadenceFor(cfg, v.Run, lane.Phase),
 		}
 		if v.Run != nil {
 			entry.Review = reviews.phaseReview(lane.Phase, nil)
@@ -704,30 +679,13 @@ func segmentOf(phases []Phase) Segment {
 		First: phases[0].Number,
 		Last:  phases[len(phases)-1].Number,
 	}
-	shared := true
-	inherited := true
-	reason := phases[0].EffortReason
-	for i, phase := range phases {
+	for _, phase := range phases {
 		segment.TasksDone += phase.TasksDone
 		segment.TasksTotal += phase.TasksTotal
 		segment.Usage = segment.Usage.Add(phase.Usage)
 		if phase.Lane != nil && !phase.Lane.Landed {
 			segment.Unlanded++
 		}
-		if phase.Effort != phases[0].Effort {
-			shared = false
-		}
-		if !phase.EffortInherited {
-			inherited = false
-		}
-		if i > 0 && phase.EffortReason != reason {
-			reason = ""
-		}
-	}
-	if shared {
-		segment.Effort = phases[0].Effort
-		segment.EffortInherited = inherited
-		segment.EffortReason = reason
 	}
 	segment.Complexity, segment.ComplexityReason = sharedRating(phases, func(p Phase) (change.Level, string) {
 		return p.Complexity, p.ComplexityReason

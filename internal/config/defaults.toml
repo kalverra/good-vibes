@@ -39,13 +39,6 @@ style = "session"
 # Profile names a saved set of run settings from [implement.profiles]. Empty
 # uses the plain defaults below.
 profile = ""
-# Maps an effort rating to a profile. A change or phase rating is the most
-# specific signal, so it sits above implement.profile. Unmapped levels and
-# unrated changes fall through to implement.profile and then the plain defaults.
-# [implement.effort]
-# easy = "quick"
-# medium = "steady"
-# hard = "careful"
 #
 # Per-level complexity overrides for worker and round budget:
 # [implement.complexity.low]
@@ -427,7 +420,6 @@ own_map = true
 # implement.prompts.final_worker | "" | Replacement final gate fix prompt template
 # implement.prompts.closeout | "" | Replacement close-out prompt template
 # implement.profiles.<name>.* | | Named run settings: `worker`, `reviewers`, `max_rounds`, `reviewer_session`, `review_cadence`, `teams`, `review_context`, `prompts.*`, and `final.*`
-# implement.effort.<level> | {} | Profile for a rating: the key is `easy`, `medium`, or `hard`, and the value names a profile. An unmapped level falls through to `implement.profile`
 # implement.complexity.<level>.* | | Worker and round-budget overrides for `low`, `medium`, or `high` complexity: `worker` and `max_rounds`
 # implement.risk.<level>.* | | Reviewer, cadence, and final-gate overrides for `low`, `medium`, or `high` risk: `reviewers`, `review_cadence`, and `final.*`
 # docgen:keys-end

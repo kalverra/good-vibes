@@ -587,36 +587,8 @@ func TestResolveUI(t *testing.T) {
 	}
 }
 
-// effortProfiles is the profile map the `by effort` tests share.
-func effortProfiles() map[string]config.Config {
-	return map[string]config.Config{
-		"quick": {
-			DefaultHarness: "claude",
-			Implement: config.ImplementConfig{
-				Style:         config.StyleOrchestrated,
-				Profile:       "quick",
-				Worker:        "claude@quick-worker",
-				Reviewers:     []string{"claude@quick-reviewer"},
-				MaxRounds:     2,
-				ReviewCadence: config.CadenceChange,
-			},
-		},
-		"careful": {
-			DefaultHarness: "claude",
-			Implement: config.ImplementConfig{
-				Style:         config.StyleOrchestrated,
-				Profile:       "careful",
-				Worker:        "claude@careful-worker",
-				Reviewers:     []string{"claude@careful-reviewer"},
-				MaxRounds:     5,
-				ReviewCadence: config.CadencePhase,
-			},
-		},
-	}
-}
-
-// effortConfig is the run config the `by effort` tests share.
-func effortConfig() config.Config {
+// ratingConfig is the run config the `by rating` tests share.
+func ratingConfig() config.Config {
 	return config.Config{
 		DefaultHarness: "claude",
 		Implement: config.ImplementConfig{
@@ -626,9 +598,13 @@ func effortConfig() config.Config {
 			Reviewers:     []string{"claude@run-reviewer"},
 			MaxRounds:     3,
 			ReviewCadence: config.CadenceChange,
-			Effort: map[string]string{
-				"easy": "quick",
-				"hard": "careful",
+			Complexity: map[string]config.ComplexityConfig{
+				"low":  {Worker: "claude@quick-worker", MaxRounds: 2},
+				"high": {Worker: "claude@careful-worker", MaxRounds: 5},
+			},
+			Risk: map[string]config.RiskConfig{
+				"low":  {Reviewers: []string{"claude@quick-reviewer"}, ReviewCadence: config.CadenceChange},
+				"high": {Reviewers: []string{"claude@careful-reviewer"}, ReviewCadence: config.CadencePhase},
 			},
 			Profiles: map[string]config.ProfileConfig{
 				"quick":   {},
@@ -638,31 +614,9 @@ func effortConfig() config.Config {
 	}
 }
 
-// effortBrief is a three-phase change: easy by inheritance, hard by its own
-// rating, and a valid but unmapped medium phase.
-func effortBrief() *implement.Brief {
-	return &implement.Brief{
-		Effort:       change.EffortEasy,
-		DesignEffort: change.EffortEasy,
-		Phases: []change.Phase{
-			{Name: "Phase 1: Storage", Number: 1},
-			{Name: "Phase 2: API", Number: 2, Effort: change.EffortHard},
-			{Name: "Phase 3: Docs", Number: 3, Effort: change.EffortMedium},
-		},
-	}
-}
-
-func TestEffortRosterMapsEachPhase(t *testing.T) {
+func TestRatingRosterMapsEachPhase(t *testing.T) {
 	t.Parallel()
-	cfg := effortConfig()
-	cfg.Implement.Complexity = map[string]config.ComplexityConfig{
-		"low":  {Worker: "claude@quick-worker", MaxRounds: 2},
-		"high": {Worker: "claude@careful-worker", MaxRounds: 5},
-	}
-	cfg.Implement.Risk = map[string]config.RiskConfig{
-		"low":  {Reviewers: []string{"claude@quick-reviewer"}, ReviewCadence: config.CadenceChange},
-		"high": {Reviewers: []string{"claude@careful-reviewer"}, ReviewCadence: config.CadencePhase},
-	}
+	cfg := ratingConfig()
 	brief := &implement.Brief{
 		Ratings: change.Ratings{Complexity: change.LevelHigh, Risk: change.LevelHigh},
 		Phases: []change.Phase{
@@ -697,12 +651,13 @@ func TestEffortRosterMapsEachPhase(t *testing.T) {
 	assert.Equal(t, "run-reviewer", third.Reviewers[0].Model)
 }
 
-func TestEffortChoiceSkipsWhenNoRatingMaps(t *testing.T) {
+func TestRatingChoiceSkipsWhenNoRatingMaps(t *testing.T) {
 	t.Parallel()
-	cfg := effortConfig()
+	cfg := ratingConfig()
 	cfg.Implement.Complexity = map[string]config.ComplexityConfig{
 		"medium": {Worker: "claude@careful-worker"},
 	}
+	cfg.Implement.Risk = nil
 	brief := &implement.Brief{
 		Ratings: change.Ratings{Complexity: change.LevelHigh},
 		Phases:  []change.Phase{{Name: "Phase 1: Storage", Number: 1, Complexity: change.LevelHigh}},
@@ -718,12 +673,9 @@ func TestEffortChoiceSkipsWhenNoRatingMaps(t *testing.T) {
 	}
 }
 
-func TestDefaultSelectionMatchesEffortChoice(t *testing.T) {
+func TestDefaultSelectionMatchesRatingChoice(t *testing.T) {
 	t.Parallel()
-	cfg := effortConfig()
-	cfg.Implement.Complexity = map[string]config.ComplexityConfig{
-		"low": {Worker: "claude@quick-worker"},
-	}
+	cfg := ratingConfig()
 	brief := &implement.Brief{
 		Ratings: change.Ratings{Complexity: change.LevelLow},
 		Phases:  []change.Phase{{Name: "Phase 1: Storage", Number: 1, Complexity: change.LevelLow}},
@@ -756,12 +708,32 @@ func TestDefaultSelectionMatchesEffortChoice(t *testing.T) {
 
 func TestDefaultSelectionHonorsExplicitProfile(t *testing.T) {
 	t.Parallel()
-	cfg := effortConfig()
+	cfg := ratingConfig()
 
 	plan, err := orchestrate.PlanStart(orchestrate.StartInput{
-		Config:          cfg,
-		Profiles:        effortProfiles(),
-		Brief:           effortBrief(),
+		Config: cfg,
+		Profiles: map[string]config.Config{
+			"quick": {
+				DefaultHarness: "claude",
+				Implement: config.ImplementConfig{
+					Style:         config.StyleOrchestrated,
+					Profile:       "quick",
+					Worker:        "claude@quick-worker",
+					Reviewers:     []string{"claude@quick-reviewer"},
+					MaxRounds:     2,
+					ReviewCadence: config.CadenceChange,
+				},
+			},
+		},
+		Brief: &implement.Brief{
+			Ratings: change.Ratings{Complexity: change.LevelHigh, Risk: change.LevelHigh},
+			Phases: []change.Phase{{
+				Name:       "Phase 1: Storage",
+				Number:     1,
+				Complexity: change.LevelHigh,
+				Risk:       change.LevelHigh,
+			}},
+		},
 		ExplicitProfile: true,
 	})
 	require.NoError(t, err)

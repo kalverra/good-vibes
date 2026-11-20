@@ -253,10 +253,10 @@ Run the standard Go test and lint commands, plus `good-vibes docs lint`. Beyond 
 
 ## TODO
 
-Effort: medium (a new read package over several existing record formats, a clustering rule that needs tuning, and a
-skill whose advice depends on both)
-
 ### Phase 1: Recurring findings
+
+Complexity: medium (new read package over several record formats and clustering rule)
+Risk: low (read-only analysis command)
 
 - [ ] Add `gate.ParseLog` beside `Result.Log`, returning each check's name, status, duration, and reuse note, with a
   round-trip test over every status and the duration spellings the writer produces
@@ -266,12 +266,18 @@ skill whose advice depends on both)
 
 ### Phase 2: Timetable and levers
 
+Complexity: medium (derives timetable scopes and lever thresholds)
+Risk: low (deterministic digest output)
+
 - [ ] Add the timetable to the digest: per task, phase, run, check, and review scope, with `other` derived and runs that
   lack timing counted in coverage only; print the verify-time table and task-time line in the text output
 - [ ] Add the levers (`defer-check`, `order-checks`, `coarser-review-cadence`, `guard-cluster`) with their thresholds in
       the digest, `--min-count` and `--min-runs` flags, and the inventory of verify checks and known guard files
 
 ### Phase 3: Skill and docs
+
+Complexity: low (adds embedded skill and docs)
+Risk: low (skill text and living docs)
 
 - [ ] Add the embedded `analyze` skill (`name: gv-analyze`) with the rules above and the report path
   `.good-vibes/analysis/<timestamp>.md`; `init` writes it and `guide analyze` prints it

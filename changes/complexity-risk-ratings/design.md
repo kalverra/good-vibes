@@ -284,9 +284,6 @@ Behavioral and edge-case scenarios to cover in tests:
 
 ## TODO
 
-Effort: medium (spans change parsing, config schema, start-plan composition, read models, TUI/CLI/Herdr surfaces, and a
-clean cutover across active changes and docs without concurrency or worktree hazards)
-
 ### Phase 1: Add complexity and risk parsing, config schema, and check rules
 
 - [x] Add `change.Level`, `change.Ratings`, `Meta.Complexity`/`Meta.Risk`, per-phase `Complexity:`/`Risk:` parsing (plus
@@ -326,10 +323,10 @@ clean cutover across active changes and docs without concurrency or worktree haz
 
 ### Phase 5: Remove legacy effort, migrate active changes, and update templates, skills, and docs
 
-Effort: easy (mechanical removal of dead effort fields, migration of active change files, and doc/template updates once
-all new paths are tested)
+Complexity: low (mechanical removal of dead effort fields, migration of active change files, and doc/template updates)
+Risk: low (all new paths are already tested and verified by check and docs lint)
 
-- [ ] Remove legacy `effort` types, fields, parsing, config keys, validation, and tests across `internal/change`,
+- [x] Remove legacy `effort` types, fields, parsing, config keys, validation, and tests across `internal/change`,
       `internal/config`, `internal/check`, `internal/implement`, and `internal/tui`, and migrate active
       `changes/*/proposal.md` and `changes/*/design.md` files from `effort` to `complexity` and `risk` so
       `good-vibes check` passes.

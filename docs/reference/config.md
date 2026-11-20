@@ -128,7 +128,8 @@ already uses the XDG path, and Windows uses `%AppData%\good-vibes\config.toml`.
 | `implement.prompts.final_reviewer` | `""` | Replacement whole-change final review prompt template; receives `.DocsMap`, `.TouchedDocs`, and `.ImpactDocs` |
 | `implement.prompts.closeout` | `""` | Replacement close-out prompt template |
 | `implement.profiles.<name>.*` |  | Named run settings: `worker`, `reviewers`, `max_rounds`, `reviewer_session`, `review_cadence`, `teams`, `review_context`, `prompts.*`, and `final.*` |
-| `implement.effort.<level>` | `{}` | Profile for a rating: the key is `easy`, `medium`, or `hard`, and the value names a profile. An unmapped level falls through to `implement.profile` |
+| `implement.complexity.<level>.*` |  | Worker and round-budget overrides for `low`, `medium`, or `high` complexity: `worker` and `max_rounds` |
+| `implement.risk.<level>.*` |  | Reviewer, cadence, and final-gate overrides for `low`, `medium`, or `high` risk: `reviewers`, `review_cadence`, and `final.*` |
 <!-- good-vibes:end config-keys -->
 
 `implement.verify` and `implement.final.verify` are tables; their keys are listed here, and [Verify gate](#verify-gate)

@@ -2,7 +2,8 @@
 slug: review-prs
 status: proposed
 created: 2026-11-13
-effort: hard
+complexity: high
+risk: high
 depends_on: [publish-prs, design-accept]
 ---
 

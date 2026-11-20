@@ -151,21 +151,6 @@ func TestProposalRoundTrip(t *testing.T) {
 	assert.Equal(t, proposal.Meta, again.Meta)
 }
 
-func TestProposalEffort(t *testing.T) {
-	t.Parallel()
-	path := filepath.Join(t.TempDir(), change.ProposalFile)
-	writeFile(t, path, "---\nslug: demo\nstatus: proposed\ncreated: 2026-10-28\neffort: MEDIUM\n---\n# Demo\n")
-
-	proposal, err := change.LoadProposal(path)
-	require.NoError(t, err)
-	assert.Equal(t, change.EffortMedium, proposal.Meta.Effort, "LoadProposal folds the rating case")
-
-	require.NoError(t, proposal.Save())
-	again, err := change.LoadProposal(path)
-	require.NoError(t, err)
-	assert.Equal(t, change.EffortMedium, again.Meta.Effort)
-}
-
 func TestProposalTicketsRoundTrip(t *testing.T) {
 	t.Parallel()
 	path := filepath.Join(t.TempDir(), change.ProposalFile)
@@ -195,16 +180,6 @@ func TestProposalWithoutTicketsOmitsKey(t *testing.T) {
 	content, err := os.ReadFile(path) //nolint:gosec // fixed temp path
 	require.NoError(t, err)
 	assert.NotContains(t, string(content), "tickets")
-}
-
-func TestProposalKeepsBadEffortForCheck(t *testing.T) {
-	t.Parallel()
-	path := filepath.Join(t.TempDir(), change.ProposalFile)
-	writeFile(t, path, "---\nslug: demo\nstatus: proposed\ncreated: 2026-10-28\neffort: extreme\n---\n# Demo\n")
-
-	proposal, err := change.LoadProposal(path)
-	require.NoError(t, err, "an unknown rating is check's problem, not the loader's")
-	assert.Equal(t, change.Effort("extreme"), proposal.Meta.Effort)
 }
 
 func TestProposalRejectsUnknownFrontMatter(t *testing.T) {

@@ -44,26 +44,10 @@ type Brief struct {
 	// across phases per axis, falling back to proposal front matter when no
 	// phase rates that axis.
 	Ratings change.Ratings
-	// Effort is the change's effective rating: the design's, else the
-	// proposal's.
-	Effort change.Effort
-	// DesignEffort is the design's own rating. An unrated phase inherits it.
-	DesignEffort change.Effort
 	// Done and Total count tasks across the whole change.
 	Done, Total int
 
 	todo *change.Todo
-}
-
-// PhaseEffort returns a phase's effective rating: its own, else the design's.
-func (b *Brief) PhaseEffort(phase change.Phase) change.Effort {
-	if phase.Effort != "" {
-		return phase.Effort
-	}
-	if b.todo != nil {
-		return b.todo.Effort
-	}
-	return b.DesignEffort
 }
 
 // Focus moves the brief to a run's saved phase and task. When the target
@@ -141,17 +125,15 @@ func inspect(store *change.Store, cfg config.Config, slug string, allowDone bool
 	}
 	done, total := todo.Counts()
 	return &Brief{
-		Change:       ch,
-		Phase:        phase,
-		Next:         next,
-		Handoff:      handoff,
-		Phases:       phases,
-		Ratings:      change.EffectiveRatings(todo, proposal.Meta),
-		Effort:       change.EffectiveEffort(todo, proposal.Meta),
-		DesignEffort: todo.Effort,
-		Done:         done,
-		Total:        total,
-		todo:         todo,
+		Change:  ch,
+		Phase:   phase,
+		Next:    next,
+		Handoff: handoff,
+		Phases:  phases,
+		Ratings: change.EffectiveRatings(todo, proposal.Meta),
+		Done:    done,
+		Total:   total,
+		todo:    todo,
 	}, nil
 }
 

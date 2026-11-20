@@ -6679,7 +6679,7 @@ func TestRoleFormOnePhaseRosterHasNoAllRow(t *testing.T) {
 	assert.NotContains(t, plain(form.View(100)), "All phases")
 }
 
-// mixedRoster is a by-effort or resumed lineup whose phases use different
+// mixedRoster is a by-rating or resumed lineup whose phases use different
 // agents and cadences, so run scope has something it must not unify.
 func mixedRoster() []orchestrate.PhaseLineup {
 	return []orchestrate.PhaseLineup{
@@ -6702,7 +6702,7 @@ func mixedRoster() []orchestrate.PhaseLineup {
 	}
 }
 
-// mixedRunScopeForm is a two-phase start screen over a mixed by-effort roster.
+// mixedRunScopeForm is a two-phase start screen over a mixed by-rating roster.
 func mixedRunScopeForm(t *testing.T) *roleForm {
 	t.Helper()
 	roster := mixedRoster()

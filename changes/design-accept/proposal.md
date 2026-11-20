@@ -2,7 +2,8 @@
 slug: design-accept
 status: proposed
 created: 2026-11-13
-effort: medium
+complexity: medium
+risk: medium
 ---
 
 # Accept the design before it is implemented
