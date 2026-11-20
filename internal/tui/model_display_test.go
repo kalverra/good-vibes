@@ -157,15 +157,13 @@ func TestRoleLabelsTruncateNarrowPanes(t *testing.T) {
 		MaxRounds: 3,
 		Cadence:   config.CadencePhase,
 	}
-	styles := planStyles()
-	styles[1].Roles = roles
+	start := planStart(1)
+	start.Choices[1].Roles = roles
 	form := newRoleForm(formOptions{
 		catalog: catalog,
-		initial: roles,
 		change:  "rate-limit-api",
 		mode:    "careful",
-		style:   StyleOrchestrated,
-		styles:  styles,
+		start:   start,
 		brief:   rosterBrief(),
 	})
 

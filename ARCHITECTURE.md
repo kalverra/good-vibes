@@ -38,7 +38,7 @@ flowchart TD
   CLI --> FLOW[change: lifecycle and TODO grammar]
   CLI --> CHECK[check: flow rules and doc guards]
   CLI --> IMPL[implement: session prompt]
-  CLI --> ORCH[orchestrate: run loop]
+  CLI --> ORCH[orchestrate: plans and run loop]
   TPL[templates: embedded files and skills] --> CLI
   CHECK --> DOCS[docs: tree, lint, index]
   CHECK --> GENR[docs/generated: marked regions]
@@ -46,14 +46,14 @@ flowchart TD
   IMPL --> FLOW
 ```
 
-`cli` stays thin: parse arguments, call one package, print the result. `check` and `implement` hold the judgments that
-the commands share.
+`cli` stays thin: parse arguments, call one package, print the result. `check` and `implement` hold shared judgments;
+`orchestrate` owns the start and resume plans.
 
 ### Orchestration and adapters
 
 ```mermaid
 flowchart TD
-  ORCH[orchestrate: run record, lanes, rounds, final gate] --> GATE[gate: fixes, checks, changed-file guard]
+  ORCH[orchestrate: plans, drafts, run record, lanes, rounds, final gate] --> GATE[gate: fixes, checks, changed-file guard]
   ORCH --> HARNESS[harness: one request shape]
   HARNESS --> CL[Claude]
   HARNESS --> OC[OpenCode]
@@ -61,10 +61,11 @@ flowchart TD
   HARNESS --> GEN[generic]
   ORCH --> RUNNER[runner: host turns in Herdr panes]
   ORCH --> HERDR[herdr: progress display]
-  TUI[tui: start screen and dashboard] --> ORCH
+  TUI[tui: render and edit drafts, dashboard] --> ORCH
 ```
 
-`runner` changes only where a turn runs, never what runs. `herdr` is a display: a missing app never changes a result.
+`orchestrate` owns the start plan, resume plan, and draft rules; `tui` renders and edits a draft it does not compute.
+`runner` changes where a turn runs, never what runs; `herdr` is a display whose absence never changes a result.
 
 ### Storage and read models
 

@@ -59,13 +59,16 @@ When a surprising constraint comes from an ADR, add a one-line code comment poin
 
 1. Read `ARCHITECTURE.md` and `GLOSSARY.md` before writing. A doc that contradicts the code map or renames a glossary
    term is wrong even if its own page reads well.
+
 2. Find the docs the change invalidates. Run `good-vibes docs impact` (add `--base <ref>` to compare against an older
    commit) to list the docs whose `covers` entries the diff touched and that the diff did not edit. Open and judge each
    one. Docs without `covers` are the fallback: `docs/llms.txt` lists the living docs, and each type with its own map,
    such as `docs/decisions/llms.txt` for ADRs, lists its docs. Read the maps, compare them with the paths the change
    touches, and open each doc whose summary covers behavior the change alters.
+
 3. Update each in the same change as the code. Read it with `good-vibes docs get <id>#<heading>` when you only need one
    section.
+
 4. If no doc covers new behavior, add one in the right folder. Start from the type's template:
 
    ```sh
@@ -74,11 +77,13 @@ When a surprising constraint comes from an ADR, add a one-line code comment poin
 
 5. Fill in the front matter. `summary` is one sentence, and it is what the docs map shows a reader searching for the
    doc.
+
 6. Update the high-level docs in the same change. Add a domain term to `GLOSSARY.md` as you coin it (not internal helper
    or struct names). Edit `ARCHITECTURE.md` only when the change alters a module's responsibility, an invariant, or a
    cross-cutting concern, and only with an accepted change that lists `architecture` in `amends`. Edit `README.md` only
    when the change alters the project's top-level overview, positioning, or quickstart, and only with an accepted change
    that lists `readme` in `amends`.
+
 7. Run `good-vibes docs lint`, then `good-vibes docs index` so every docs map matches. If a doc has generated regions,
    run `good-vibes docs generate` so their bodies match too.
 

@@ -20,10 +20,10 @@ import (
 )
 
 // styleNames lists the names in order.
-func styleNames(styles []tui.StyleChoice) []string {
-	names := make([]string, 0, len(styles))
-	for _, style := range styles {
-		names = append(names, style.Name)
+func styleNames(choices []orchestrate.StartChoice) []string {
+	names := make([]string, 0, len(choices))
+	for _, choice := range choices {
+		names = append(names, choice.Style)
 	}
 	return names
 }
@@ -62,12 +62,13 @@ func TestStartChoicesIncludesSingleAndOrchestrated(t *testing.T) {
 		},
 	}
 
-	styles, initial, err := startChoices(cfg, nil, nil, false)
+	plan, err := orchestrate.PlanStart(orchestrate.StartInput{Config: cfg})
 	require.NoError(t, err)
+	initial := plan.Default()
 
 	assert.Equal(t, tui.StyleSingle, initial.Style)
 	assert.Equal(t, "claude", initial.Roles.Worker.Harness)
-	names := styleNames(styles)
+	names := styleNames(plan.Choices)
 	assert.Contains(t, names, tui.StyleSingle)
 	assert.Contains(t, names, tui.StyleOrchestrated)
 }
@@ -208,7 +209,7 @@ func TestRunProfilePrecedence(t *testing.T) {
 				},
 			}
 
-			name, source := runProfile(test.flag, cfg, test.effort)
+			name, source := orchestrate.RunProfile(test.flag, cfg, test.effort)
 
 			assert.Equal(t, test.wantName, name)
 			assert.Equal(t, test.wantSource, source)
@@ -228,14 +229,15 @@ func TestStartChoicesUsesConfigRoles(t *testing.T) {
 		},
 	}
 
-	styles, initial, err := startChoices(cfg, nil, nil, false)
+	plan, err := orchestrate.PlanStart(orchestrate.StartInput{Config: cfg})
 	require.NoError(t, err)
+	initial := plan.Default()
 
 	assert.Equal(t, tui.StyleOrchestrated, initial.Style)
 	assert.Equal(t, orchestrate.Role{Harness: "claude", Tier: "top"}, initial.Roles.Worker)
 	assert.Equal(t, []orchestrate.Role{{Harness: "claude", Tier: "mid"}}, initial.Roles.Reviewers)
 	assert.Equal(t, 5, initial.Roles.MaxRounds)
-	assert.Contains(t, styleNames(styles), tui.StyleOrchestrated)
+	assert.Contains(t, styleNames(plan.Choices), tui.StyleOrchestrated)
 }
 
 func TestStartChoicesIncludesProfiles(t *testing.T) {
@@ -265,13 +267,14 @@ func TestStartChoicesIncludesProfiles(t *testing.T) {
 		},
 	}
 
-	styles, initial, err := startChoices(cfg, profiles, nil, false)
+	plan, err := orchestrate.PlanStart(orchestrate.StartInput{Config: cfg, Profiles: profiles})
 	require.NoError(t, err)
+	initial := plan.Default()
 
 	assert.Equal(t, tui.StyleOrchestrated, initial.Style)
 	assert.Empty(t, initial.Profile)
 	found := false
-	for _, style := range styles {
+	for _, style := range plan.Choices {
 		if style.Profile == "careful" {
 			found = true
 			assert.Equal(t, "careful", style.Label)
@@ -307,8 +310,9 @@ func TestStartChoicesSelectsConfiguredProfile(t *testing.T) {
 		},
 	}
 
-	_, initial, err := startChoices(cfg, profiles, nil, false)
+	plan, err := orchestrate.PlanStart(orchestrate.StartInput{Config: cfg, Profiles: profiles})
 	require.NoError(t, err)
+	initial := plan.Default()
 
 	assert.Equal(t, tui.StyleOrchestrated, initial.Style)
 	assert.Equal(t, "careful", initial.Profile)
@@ -328,8 +332,9 @@ func TestDefaultSelectionOrchestrated(t *testing.T) {
 		},
 	}
 
-	selection, err := defaultSelection(cfg, nil, nil, false)
+	plan, err := orchestrate.PlanStart(orchestrate.StartInput{Config: cfg})
 	require.NoError(t, err)
+	selection := plan.Default()
 
 	assert.Equal(t, tui.StyleOrchestrated, selection.Style)
 	assert.Equal(t, orchestrate.Role{Harness: "claude", Tier: "mid"}, selection.Roles.Worker)
@@ -340,7 +345,7 @@ func TestDefaultSelectionOrchestrated(t *testing.T) {
 func TestStartChoicesNeedsHarness(t *testing.T) {
 	t.Parallel()
 
-	_, _, err := startChoices(config.Config{}, nil, nil, false)
+	_, err := orchestrate.PlanStart(orchestrate.StartInput{Config: config.Config{}})
 	require.Error(t, err)
 	assert.Contains(t, err.Error(), "no harness selected")
 }
@@ -707,9 +712,13 @@ func effortBrief() *implement.Brief {
 
 func TestEffortRosterMapsEachPhase(t *testing.T) {
 	t.Parallel()
-	roster, used, err := effortRoster(effortConfig(), effortProfiles(), effortBrief())
+	plan, err := orchestrate.PlanStart(orchestrate.StartInput{
+		Config:   effortConfig(),
+		Profiles: effortProfiles(),
+		Brief:    effortBrief(),
+	})
 	require.NoError(t, err)
-	require.True(t, used)
+	roster := plan.Default().Roster
 	require.Len(t, roster, 3)
 
 	first, ok := orchestrate.FindLineup(roster, 1)
@@ -742,9 +751,15 @@ func TestEffortChoiceSkipsWhenNoRatingMaps(t *testing.T) {
 	brief.DesignEffort = change.EffortHard
 	brief.Phases = brief.Phases[:1]
 
-	_, used, err := effortChoice(cfg, effortProfiles(), brief)
+	plan, err := orchestrate.PlanStart(orchestrate.StartInput{
+		Config:   cfg,
+		Profiles: effortProfiles(),
+		Brief:    brief,
+	})
 	require.NoError(t, err)
-	assert.False(t, used)
+	for _, choice := range plan.Choices {
+		assert.NotEqual(t, "by effort", choice.Label)
+	}
 }
 
 func TestDefaultSelectionMatchesEffortChoice(t *testing.T) {
@@ -753,11 +768,16 @@ func TestDefaultSelectionMatchesEffortChoice(t *testing.T) {
 	profiles := effortProfiles()
 	brief := effortBrief()
 
-	styles, initial, err := startChoices(cfg, profiles, brief, false)
+	plan, err := orchestrate.PlanStart(orchestrate.StartInput{
+		Config:   cfg,
+		Profiles: profiles,
+		Brief:    brief,
+	})
 	require.NoError(t, err)
-	var byEffort tui.StyleChoice
+	initial := plan.Default()
+	var byEffort orchestrate.StartChoice
 	found := false
-	for _, style := range styles {
+	for _, style := range plan.Choices {
 		if style.Label == "by effort" {
 			byEffort = style
 			found = true
@@ -768,8 +788,7 @@ func TestDefaultSelectionMatchesEffortChoice(t *testing.T) {
 	assert.Equal(t, byEffort.Roster, initial.Roster, "by effort is the initial selection")
 	assert.Equal(t, "run-worker", initial.Roles.Worker.Model, "its lineup comes from the run profile")
 
-	selection, err := defaultSelection(cfg, profiles, brief, false)
-	require.NoError(t, err)
+	selection := plan.Default()
 	assert.Equal(t, byEffort.Roster, selection.Roster, "--no-pick and --print use the same roster")
 	assert.Equal(t, initial.Roles, selection.Roles)
 	assert.Equal(t, initial.Final, selection.Final)
@@ -779,8 +798,14 @@ func TestDefaultSelectionHonorsExplicitProfile(t *testing.T) {
 	t.Parallel()
 	cfg := effortConfig()
 
-	selection, err := defaultSelection(cfg, effortProfiles(), effortBrief(), true)
+	plan, err := orchestrate.PlanStart(orchestrate.StartInput{
+		Config:          cfg,
+		Profiles:        effortProfiles(),
+		Brief:           effortBrief(),
+		ExplicitProfile: true,
+	})
 	require.NoError(t, err)
+	selection := plan.Default()
 	assert.Equal(t, "quick", selection.Profile)
 	assert.Empty(t, selection.Roster, "--profile keeps every phase on the run lineup")
 }

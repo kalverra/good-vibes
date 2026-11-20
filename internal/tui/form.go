@@ -21,25 +21,21 @@ import (
 type formOptions struct {
 	catalog    Catalog
 	initial    orchestrate.Roles
-	roster     []orchestrate.PhaseLineup
-	final      *orchestrate.FinalLineup
 	change     string
 	mode       string
 	phaseLabel string
 	maxRounds  int
-	teams      int
 	allowKeep  bool
 	// gate makes the form edit the final gate's lineup instead of a phase's.
 	gate bool
 	// finalVerify reports whether the gate has verify commands, so an empty
 	// reviewer list can warn that nothing will run.
 	finalVerify bool
-	// brief and styles turn the picker into the start screen. Both are empty
-	// for the per-phase picker.
-	brief  *implement.Brief
-	styles []StyleChoice
-	style  string
-	// profile is the selected profile for a start screen with profile entries.
+	// brief and start turn the picker into the start screen. Both are nil for
+	// the per-phase picker.
+	brief *implement.Brief
+	start *orchestrate.StartPlan
+	// profile is the selected profile for a boundary picker.
 	profile string
 	// profileName is the run's chosen profile, even when the selected style
 	// labels itself by effort instead of by profile.
@@ -84,6 +80,7 @@ const (
 // roleForm is the agent picker. It edits a worker and a list of reviewers.
 type roleForm struct {
 	opts   formOptions
+	draft  *orchestrate.Draft
 	roles  orchestrate.Roles
 	cursor int
 	editor *roleEditor
@@ -109,11 +106,9 @@ type roleForm struct {
 
 	// final is the final gate row when the gate is on. finalRoles is its
 	// editable lineup; roles stays the current phase's lineup.
-	final              *orchestrate.FinalLineup
-	finalRoles         orchestrate.Roles
-	finalWorkerEdited  bool
-	finalWorkerFromRun bool
-	resultFinal        *orchestrate.FinalLineup
+	final       *orchestrate.FinalLineup
+	finalRoles  orchestrate.Roles
+	resultFinal *orchestrate.FinalLineup
 
 	width, height int
 	// footerLines is the wrapped height of startHints for the current view.
@@ -128,45 +123,101 @@ type roleForm struct {
 
 // newRoleForm builds a picker from the current lineup.
 func newRoleForm(opts formOptions) *roleForm {
-	if opts.plan != nil {
-		opts.initial = opts.plan.Roles
-		opts.roster = orchestrate.CloneLineups(opts.plan.Roster)
-		opts.final = opts.plan.Final
-		opts.teams = opts.plan.Teams
-		opts.maxRounds = opts.plan.Roles.MaxRounds
+	var choices []orchestrate.StartChoice
+	if opts.start != nil {
+		choices = opts.start.Choices
 	}
 	style := 0
-	if len(opts.styles) > 0 {
-		style = styleIndex(opts.styles, opts.style, opts.profile)
-		if opts.initial.Worker.Harness == "" {
-			opts.initial = opts.styles[style].Roles
+	if len(choices) > 0 {
+		style = opts.start.Initial
+		if style < 0 || style >= len(choices) {
+			style = 0
 		}
 	}
-	if opts.maxRounds < 1 && len(opts.styles) == 0 {
-		opts.maxRounds = 3
+	if opts.plan != nil {
+		var phases []change.Phase
+		if opts.brief != nil {
+			phases = opts.brief.Phases
+		}
+		d := orchestrate.ResumeDraft(*opts.plan, phases)
+		form := &roleForm{
+			opts:   opts,
+			draft:  &d,
+			style:  style,
+			phases: append([]change.Phase(nil), phases...),
+		}
+		form.syncFromDraft()
+		if form.planning && opts.brief != nil {
+			form.phase = form.phaseIndex(opts.brief.Phase.Number)
+		}
+		form.roles = d.Lineup(form.currentPhase().Number)
+		form.initScope()
+		form.normalizeFocus()
+		return form
+	}
+
+	if len(choices) > 0 && opts.resume == nil {
+		var phases []change.Phase
+		if opts.brief != nil {
+			phases = opts.brief.Phases
+		}
+		d := orchestrate.NewDraft(choices[style], phases)
+		form := &roleForm{
+			opts:   opts,
+			draft:  &d,
+			style:  style,
+			phases: append([]change.Phase(nil), phases...),
+		}
+		form.syncFromDraft()
+		if form.planning && opts.brief != nil {
+			form.phase = form.phaseIndex(opts.brief.Phase.Number)
+		}
+		form.roles = d.Lineup(form.currentPhase().Number)
+		form.syncNormalizedRoles()
+		form.initScope()
+		form.normalizeFocus()
+		return form
+	}
+
+	if len(choices) > 0 && opts.initial.Worker.Harness == "" {
+		opts.initial = choices[style].Roles
 	}
 	roles := opts.initial
-	if len(opts.styles) == 0 || roles.MaxRounds < 1 {
+	if len(choices) == 0 || roles.MaxRounds < 1 {
 		roles.MaxRounds = opts.maxRounds
 	}
-	if roles.MaxRounds < 1 {
-		roles.MaxRounds = 3
+	if roles.MaxRounds < 1 && len(choices) > 0 {
+		roles.MaxRounds = choices[style].Roles.MaxRounds
 	}
 	roles.Reviewers = append([]orchestrate.Role(nil), opts.initial.Reviewers...)
-	if opts.plan == nil {
+	if opts.resume == nil {
 		roles = normalizeRoles(roles, opts.catalog)
 	}
-	teams := opts.teams
-	if len(opts.styles) > 0 && teams < 1 {
-		teams = opts.styles[style].Teams
-	}
-	form := &roleForm{opts: opts, roles: roles, style: style, teams: teams}
-	form.normalizeTeams()
-	form.initRoster()
-	form.initFinal()
+	form := &roleForm{opts: opts, roles: roles, style: style}
 	form.initScope()
 	form.normalizeFocus()
 	return form
+}
+
+func (f *roleForm) startChoices() []orchestrate.StartChoice {
+	if f.opts.start == nil {
+		return nil
+	}
+	return f.opts.start.Choices
+}
+
+func (f *roleForm) syncFromDraft() {
+	if f.draft == nil {
+		return
+	}
+	f.planning = f.draft.Planning()
+	f.roster = f.draft.Roster()
+	f.final = f.draft.Final()
+	f.teams = f.draft.Teams()
+	if err := f.draft.Err(); err != nil {
+		f.errMsg = err.Error()
+	}
+	f.syncFinalRoles()
 }
 
 // focusOrder lists the panes this form can show, in Tab order. The agent
@@ -177,7 +228,7 @@ func (f *roleForm) focusOrder() []formFocus {
 	if f.hasMasterPane() {
 		order = append(order, focusPhases)
 	}
-	if len(f.opts.styles) > 0 {
+	if len(f.startChoices()) > 0 {
 		order = append(order, focusHeader)
 	}
 	return order
@@ -212,57 +263,6 @@ func (f *roleForm) cycleFocus(delta int) {
 	f.errMsg = ""
 }
 
-// initFinal adopts the saved final lineup on a resume, and plans one from the
-// selected style and roster on a new run. A single session has no final gate.
-func (f *roleForm) initFinal() {
-	f.finalWorkerEdited = false
-	f.finalWorkerFromRun = false
-	f.final = nil
-	f.finalRoles = orchestrate.Roles{}
-	if len(f.opts.styles) == 0 || f.single() {
-		return
-	}
-	if f.opts.resume != nil && f.opts.final != nil {
-		final := f.opts.final.Clone()
-		f.final = &final
-		f.finalWorkerFromRun = f.finalWorkerMatchesLast(final.Worker)
-	}
-	f.recomputeFinal()
-}
-
-// finalWorkerMatchesLast reports whether a final lineup's worker is the one an
-// inherited gate would carry. A resume has no separate flag for an edited
-// final worker, so a matching worker is the only evidence that it still
-// follows the run.
-func (f *roleForm) finalWorkerMatchesLast(worker orchestrate.Role) bool {
-	if worker.IsZero() {
-		return false
-	}
-	last, ok := f.lastApplicableLineup()
-	return ok && last.Worker == worker
-}
-
-// lastApplicableLineup is the lineup a resume inherits its final worker from:
-// the last phase with tasks, or the last saved phase.
-func (f *roleForm) lastApplicableLineup() (orchestrate.PhaseLineup, bool) {
-	if f.planning {
-		var last change.Phase
-		found := false
-		for _, phase := range f.phases {
-			if len(phase.Tasks) > 0 {
-				last = phase
-				found = true
-			}
-		}
-		if found {
-			if lineup, ok := orchestrate.FindLineup(f.roster, last.Number); ok {
-				return lineup, true
-			}
-		}
-	}
-	return orchestrate.LastLineup(f.activeRoster())
-}
-
 // initScope picks the assignment the screen opens on. A multi-phase plan opens
 // on the run with the agent controls focused, so the common case needs no
 // navigation. A one-phase orchestrated run focuses the same controls without a
@@ -280,7 +280,7 @@ func (f *roleForm) initScope() {
 		return
 	}
 	f.scope = scopePhase
-	if len(f.opts.styles) > 0 && !f.single() {
+	if len(f.startChoices()) > 0 && !f.single() {
 		f.focus = focusAgents
 	}
 }
@@ -310,12 +310,18 @@ func (f *roleForm) normalizeScope() {
 // currentMaxRounds is the round budget the current lineup carries. A boundary
 // picker has no styles, so the run's budget wins over any saved lineup budget.
 func (f *roleForm) currentMaxRounds() int {
+	if f.draft != nil {
+		return f.draft.MaxRounds()
+	}
+	choices := f.startChoices()
 	maxRounds := f.roles.MaxRounds
-	if len(f.opts.styles) == 0 || maxRounds < 1 {
+	if len(choices) == 0 || maxRounds < 1 {
 		maxRounds = f.opts.maxRounds
 	}
-	if maxRounds < 1 {
-		maxRounds = 3
+	if maxRounds < 1 && len(choices) > 0 {
+		if style, ok := f.selectedStyle(); ok {
+			maxRounds = style.Roles.MaxRounds
+		}
 	}
 	return maxRounds
 }
@@ -378,8 +384,9 @@ func (f *roleForm) firstRunLineup() (orchestrate.PhaseLineup, bool) {
 
 // defaultCadence is the selected style's default review cadence.
 func (f *roleForm) defaultCadence() string {
-	if f.style >= 0 && f.style < len(f.opts.styles) {
-		if c := f.opts.styles[f.style].Roles.Cadence; c != "" {
+	choices := f.startChoices()
+	if f.style >= 0 && f.style < len(choices) {
+		if c := choices[f.style].Roles.Cadence; c != "" {
 			return c
 		}
 	}
@@ -399,102 +406,13 @@ func (f *roleForm) hasFinalReviewers() bool {
 	return f.final != nil && len(f.final.Reviewers) > 0
 }
 
-// activeRoster is the roster the final plan sees: the edited phase lineups, or
-// the current lineup when the form has no phase plan.
+// activeRoster is the roster the review line sees: the edited phase lineups,
+// or the current lineup when the form has no phase plan.
 func (f *roleForm) activeRoster() []orchestrate.PhaseLineup {
 	if f.planning {
 		return f.roster
 	}
 	return []orchestrate.PhaseLineup{f.roles.ForPhase(1, "")}
-}
-
-// planFinal resolves the final gate for the current roster. A style without a
-// planner keeps its fixed Final lineup. It is nil when the gate has nothing to
-// run.
-func (f *roleForm) planFinal() (*orchestrate.FinalLineup, error) {
-	if f.style < 0 || f.style >= len(f.opts.styles) {
-		return nil, nil
-	}
-	style := f.opts.styles[f.style]
-	if style.FinalPlan != nil {
-		return style.FinalPlan(f.activeRoster())
-	}
-	if style.Final != nil {
-		final := style.Final.Clone()
-		return &final, nil
-	}
-	return nil, nil
-}
-
-// recomputeFinal keeps the final gate row in step with the roster. It plans the
-// row from the current phase lineups, so a change phase's reviewers also review
-// the whole change. A person's edits win: a chosen worker stays, and reviewers
-// they set stay even when the plan changes.
-func (f *roleForm) recomputeFinal() {
-	f.recomputeFinalAfterEdit(false)
-}
-
-// recomputeFinalAfterRunEdit replans the gate after a confirmed run-wide
-// edit. A resumed run has no style planner, so its inherited lineup is updated
-// from the roster instead.
-func (f *roleForm) recomputeFinalAfterRunEdit() {
-	f.recomputeFinalAfterEdit(true)
-}
-
-func (f *roleForm) recomputeFinalAfterEdit(runEdit bool) {
-	if f.single() {
-		f.syncFinalRoles()
-		return
-	}
-	if f.opts.resume != nil {
-		f.recomputeResumeFinal(runEdit)
-		return
-	}
-	planned, err := f.planFinal()
-	if err != nil {
-		f.errMsg = err.Error()
-		return
-	}
-	if planned == nil {
-		f.final = nil
-		f.finalRoles = orchestrate.Roles{}
-		f.finalWorkerEdited = false
-		return
-	}
-	final := planned.Clone()
-	if f.final != nil {
-		if f.final.ReviewersFrom != orchestrate.FinalReviewersFromRun {
-			final.Reviewers = append([]orchestrate.Role(nil), f.final.Reviewers...)
-			final.ReviewersFrom = f.final.ReviewersFrom
-		}
-		if f.finalWorkerEdited {
-			final.Worker = f.final.Worker
-			final.MaxRounds = f.final.MaxRounds
-		}
-	}
-	f.final = &final
-	f.syncFinalRoles()
-}
-
-// recomputeResumeFinal keeps a resumed gate exactly as saved until a run-wide
-// edit. Then an inherited reviewer list and worker follow the roster, while an
-// explicitly edited or configured lineup stays independent.
-func (f *roleForm) recomputeResumeFinal(runEdit bool) {
-	if runEdit && f.final != nil {
-		final := f.final.Clone()
-		if last, ok := f.lastApplicableLineup(); ok {
-			lastRoles := last.Roles(f.currentMaxRounds())
-			if final.ReviewersFrom != orchestrate.FinalReviewersFromFinal {
-				final.Reviewers = append([]orchestrate.Role(nil), lastRoles.Reviewers...)
-				final.ReviewersFrom = orchestrate.FinalReviewersFromRun
-			}
-			if f.finalWorkerFromRun && !f.finalWorkerEdited {
-				final.Worker = lastRoles.Worker
-			}
-		}
-		f.final = &final
-	}
-	f.syncFinalRoles()
 }
 
 // cycleCadence moves the selected phase through change, phase, and task. The
@@ -512,7 +430,8 @@ func (f *roleForm) cycleCadence() {
 	default:
 		f.roles.Cadence = config.CadenceChange
 	}
-	if f.planning {
+	f.errMsg = ""
+	if f.draft != nil {
 		f.savePhaseEdit()
 	}
 	if f.reviewersHidden() && f.cursor > 0 {
@@ -520,14 +439,12 @@ func (f *roleForm) cycleCadence() {
 		// brings them back.
 		f.cursor = 0
 	}
-	f.recomputeFinal()
-	f.errMsg = ""
 }
 
 // boundary reports whether the form edits one lineup at a phase boundary. It
 // has no run plan and no styles, so it also has no master pane.
 func (f *roleForm) boundary() bool {
-	return len(f.opts.styles) == 0
+	return len(f.startChoices()) == 0
 }
 
 // hasRunRow reports whether the All phases row adds information. A one-phase
@@ -556,10 +473,7 @@ func (f *roleForm) syncFinalRoles() {
 	}
 	maxRounds := f.final.MaxRounds
 	if maxRounds < 1 {
-		maxRounds = f.roles.MaxRounds
-	}
-	if maxRounds < 1 {
-		maxRounds = 3
+		maxRounds = f.currentMaxRounds()
 	}
 	f.final.MaxRounds = maxRounds
 	f.finalRoles = orchestrate.Roles{
@@ -584,19 +498,10 @@ func (f *roleForm) editingRoles() *orchestrate.Roles {
 // teamLimit is the widest parallel group still ahead. Zero means the brief has
 // no group, so the team count has nothing to cap.
 func (f *roleForm) teamLimit() int {
-	if f.opts.brief == nil {
+	if f.draft == nil {
 		return 0
 	}
-	counts := make(map[string]int)
-	widest := 0
-	for _, phase := range f.opts.brief.Phases {
-		if phase.Group == "" {
-			continue
-		}
-		counts[phase.Group]++
-		widest = max(widest, counts[phase.Group])
-	}
-	return widest
+	return f.draft.TeamLimit()
 }
 
 // hasTeams reports whether a phase in a parallel group is still ahead.
@@ -607,34 +512,27 @@ func (f *roleForm) hasTeams() bool {
 // showTeams reports whether the team count can be changed. It needs an
 // orchestrated start or resume and a phase in a parallel group.
 func (f *roleForm) showTeams() bool {
-	return len(f.opts.styles) > 0 && !f.single() && f.hasTeams()
-}
-
-// normalizeTeams keeps the count in the range the control offers.
-func (f *roleForm) normalizeTeams() {
-	if f.teams < 1 {
-		f.teams = 1
-	}
-	if f.showTeams() {
-		f.teams = min(f.teams, f.teamLimit())
-	}
+	return len(f.startChoices()) > 0 && !f.single() && f.hasTeams()
 }
 
 // changeTeams raises or lowers the team count without leaving its range.
 func (f *roleForm) changeTeams(delta int) {
 	if !f.showTeams() {
-		if f.hasTeams() && len(f.opts.styles) > 0 {
+		if f.hasTeams() && len(f.startChoices()) > 0 {
 			f.errMsg = "teams need an orchestrated run; press → to choose one"
 		}
 		return
 	}
-	f.teams = min(max(f.teams+delta, 1), f.teamLimit())
-	f.errMsg = ""
+	if f.draft != nil {
+		f.draft.SetTeams(f.draft.Teams() + delta)
+		f.teams = f.draft.Teams()
+		f.errMsg = ""
+	}
 }
 
 // selectionTeams is the count a finished screen returns to the run.
 func (f *roleForm) selectionTeams() int {
-	if len(f.opts.styles) == 0 || f.single() {
+	if len(f.startChoices()) == 0 || f.single() {
 		return 0
 	}
 	return f.teams
@@ -653,50 +551,31 @@ func normalizeRoles(roles orchestrate.Roles, catalog Catalog) orchestrate.Roles 
 	return roles
 }
 
-// styleIndex finds a style by name and profile, defaulting to the first.
-func styleIndex(styles []StyleChoice, name, profile string) int {
-	for i, style := range styles {
-		if style.Name == name && style.Profile == profile {
-			return i
-		}
-	}
-	if profile != "" {
-		for i, style := range styles {
-			if style.Profile == profile {
-				return i
-			}
-		}
-	}
-	for i, style := range styles {
-		if style.Name == name {
-			return i
-		}
-	}
-	return 0
-}
-
 // styleName is the selected run style, or the mode for a phase picker.
 func (f *roleForm) styleName() string {
-	if len(f.opts.styles) == 0 {
+	choices := f.startChoices()
+	if len(choices) == 0 {
 		return f.opts.mode
 	}
-	return f.opts.styles[f.style].Name
+	return choices[f.style].Style
 }
 
 // styleProfile is the selected profile, or empty for the current config.
 func (f *roleForm) styleProfile() string {
-	if len(f.opts.styles) == 0 {
+	choices := f.startChoices()
+	if len(choices) == 0 {
 		return ""
 	}
-	return f.opts.styles[f.style].Profile
+	return choices[f.style].Profile
 }
 
 // styleLabel is the selected style's menu text.
 func (f *roleForm) styleLabel() string {
-	if len(f.opts.styles) == 0 {
+	choices := f.startChoices()
+	if len(choices) == 0 {
 		return f.opts.mode
 	}
-	style := f.opts.styles[f.style]
+	style := choices[f.style]
 	if style.Label != "" {
 		return style.Label
 	}
@@ -705,91 +584,16 @@ func (f *roleForm) styleLabel() string {
 
 // single reports whether the picker is choosing one interactive session.
 func (f *roleForm) single() bool {
-	return len(f.opts.styles) > 0 && f.styleName() == StyleSingle
-}
-
-// canPlan reports whether a new run can edit a lineup per phase.
-func (f *roleForm) canPlan() bool {
-	return f.opts.resume == nil &&
-		len(f.opts.styles) > 0 &&
-		f.opts.brief != nil &&
-		len(f.opts.brief.Phases) > 1 &&
-		!f.single()
+	return len(f.startChoices()) > 0 && f.styleName() == StyleSingle
 }
 
 // selectedStyle returns the style the form is editing.
-func (f *roleForm) selectedStyle() (StyleChoice, bool) {
-	if f.style < 0 || f.style >= len(f.opts.styles) {
-		return StyleChoice{}, false
+func (f *roleForm) selectedStyle() (orchestrate.StartChoice, bool) {
+	choices := f.startChoices()
+	if f.style < 0 || f.style >= len(choices) {
+		return orchestrate.StartChoice{}, false
 	}
-	return f.opts.styles[f.style], true
-}
-
-// initRoster builds or adopts the per-phase lineups. A resume keeps its saved
-// roster; a new run starts from the selected style's prefilled roster, then
-// fills any remaining phase from its lineup.
-func (f *roleForm) initRoster() {
-	if f.opts.brief == nil || len(f.opts.brief.Phases) == 0 {
-		return
-	}
-	f.planning = len(f.opts.roster) > 0 || f.canPlan()
-	if !f.planning {
-		return
-	}
-	f.phases = append([]change.Phase(nil), f.opts.brief.Phases...)
-	if len(f.opts.roster) > 0 {
-		f.roster = orchestrate.CloneLineups(f.opts.roster)
-	} else if style, ok := f.selectedStyle(); ok {
-		f.roster = orchestrate.CloneLineups(style.Roster)
-	}
-	inherited := f.roles
-	if inherited.Cadence == "" {
-		inherited.Cadence = f.defaultCadence()
-	}
-	for _, phase := range f.phases {
-		if entry, ok := orchestrate.FindLineup(f.roster, phase.Number); ok {
-			inherited = entry.Roles(f.roles.MaxRounds)
-			if inherited.Cadence == "" {
-				inherited.Cadence = f.defaultCadence()
-			}
-			continue
-		}
-		f.roster = append(f.roster, inherited.ForPhase(phase.Number, phase.Name))
-	}
-	f.phase = f.phaseIndex(f.opts.brief.Phase.Number)
-	f.loadPhase()
-	if f.opts.plan == nil {
-		f.roles = normalizeRoles(f.roles, f.opts.catalog)
-	}
-	f.savePhase()
-}
-
-// rebuildRoster resets every phase to the selected style's prefilled roster,
-// or to its uniform lineup when the style has none.
-func (f *roleForm) rebuildRoster() {
-	if f.opts.brief == nil {
-		return
-	}
-	number := 0
-	if f.planning {
-		number = f.currentPhase().Number
-	}
-	f.phases = append([]change.Phase(nil), f.opts.brief.Phases...)
-	var prefilled []orchestrate.PhaseLineup
-	if style, ok := f.selectedStyle(); ok {
-		prefilled = style.Roster
-	}
-	f.roster = nil
-	for _, phase := range f.phases {
-		if entry, ok := orchestrate.FindLineup(prefilled, phase.Number); ok {
-			entry.PhaseName = phase.Name
-			f.roster = append(f.roster, entry)
-			continue
-		}
-		f.roster = append(f.roster, f.roles.ForPhase(phase.Number, phase.Name))
-	}
-	f.phase = f.phaseIndex(number)
-	f.loadPhase()
+	return choices[f.style], true
 }
 
 // phaseIndex finds a phase by number.
@@ -813,67 +617,37 @@ func (f *roleForm) currentPhase() change.Phase {
 	return change.Phase{}
 }
 
-// savePhase writes the edited lineup back to the selected phase. A new run
-// keeps a prefilled row's profile until a person edits that row.
-func (f *roleForm) savePhase() {
-	f.storePhase(false)
-}
-
 // savePhaseEdit writes the selected phase and clears the profile that
 // prefilled it.
 func (f *roleForm) savePhaseEdit() {
-	f.storePhase(true)
-}
-
-func (f *roleForm) storePhase(edited bool) {
-	if !f.planning || f.phase < 0 || f.phase >= len(f.phases) {
+	if f.draft == nil {
 		return
 	}
-	phase := f.phases[f.phase]
-	lineup := f.roles.ForPhase(phase.Number, phase.Name)
-	if !edited {
-		if existing, ok := orchestrate.FindLineup(f.roster, phase.Number); ok {
-			lineup.Profile = existing.Profile
+	if f.planning {
+		if f.phase < 0 || f.phase >= len(f.phases) {
+			return
 		}
+		phase := f.phases[f.phase]
+		f.draft.SetPhase(f.roles.ForPhase(phase.Number, phase.Name))
+	} else {
+		f.draft.SetPhase(f.roles.ForPhase(1, ""))
 	}
-	f.roster = orchestrate.SetLineup(f.roster, lineup)
+	f.syncFromDraft()
 }
 
 // loadPhase loads the selected phase's lineup into the editor.
 func (f *roleForm) loadPhase() {
-	if !f.planning || f.phase < 0 || f.phase >= len(f.phases) {
+	if f.draft == nil || !f.planning || f.phase < 0 || f.phase >= len(f.phases) {
 		return
 	}
-	maxRounds := f.roles.MaxRounds
-	if maxRounds < 1 {
-		maxRounds = f.opts.maxRounds
-	}
-	if maxRounds < 1 {
-		maxRounds = 3
-	}
-	lineup, ok := orchestrate.FindLineup(f.roster, f.phases[f.phase].Number)
-	if !ok {
-		return
-	}
-	f.roles = lineup.Roles(maxRounds)
-	if f.roles.Cadence == "" {
-		f.roles.Cadence = f.defaultCadence()
-	}
+	f.roles = f.draft.Lineup(f.phases[f.phase].Number)
 }
 
-// saveCurrent persists whichever lineup the editor is changing, then replans
-// the final gate so its fallback reviewers follow the phase lineups. Run scope
-// has no separate saved lineup, so it writes nothing without an edit.
+// saveCurrent persists whichever lineup the editor is changing when leaving a
+// row. Phase and run rows only persist on explicit edits.
 func (f *roleForm) saveCurrent() {
-	switch f.scope {
-	case scopeFinal:
+	if f.scope == scopeFinal {
 		f.saveFinal()
-	case scopeRun:
-		// The run-wide buffer is applied when a person confirms an edit.
-		return
-	default:
-		f.savePhase()
-		f.recomputeFinal()
 	}
 }
 
@@ -888,44 +662,35 @@ func (f *roleForm) saveCurrentEdit() {
 		f.applyRunEdit()
 	default:
 		f.savePhaseEdit()
-		f.recomputeFinal()
 	}
 }
 
-// applyRunEdit copies the run-edit buffer's agents to every phase. It preserves
-// each phase's cadence and round budget, and clears the profile marker because
-// the saved agents no longer match that profile.
+// applyRunEdit copies the run-edit buffer's agents to every phase.
 func (f *roleForm) applyRunEdit() {
-	if !f.planning {
+	if f.draft == nil || !f.planning {
 		return
 	}
-	for _, phase := range f.phases {
-		lineup := f.runRoles.ForPhase(phase.Number, phase.Name)
-		if existing, ok := orchestrate.FindLineup(f.roster, phase.Number); ok {
-			lineup.Cadence = existing.Cadence
-		}
-		lineup.Profile = ""
-		f.roster = orchestrate.SetLineup(f.roster, lineup)
-	}
-	f.recomputeFinalAfterRunEdit()
+	f.draft.SetAll(f.runRoles)
+	f.syncFromDraft()
 	f.refreshRunMixed()
 	f.loadPhase()
 }
 
 // saveFinal writes the edited final lineup back to its row.
 func (f *roleForm) saveFinal() {
-	if f.final == nil {
+	if f.draft == nil {
 		return
 	}
-	f.final.Worker = f.finalRoles.Worker
-	f.final.Reviewers = append([]orchestrate.Role(nil), f.finalRoles.Reviewers...)
+	f.draft.SetFinal(f.finalRoles.Worker, f.finalRoles.Reviewers, false)
+	f.syncFromDraft()
 }
 
 // markFinalReviewersEdited records that a person set the final reviewers, so
 // they no longer count as the run's fallback.
 func (f *roleForm) markFinalReviewersEdited() {
-	if f.scope == scopeFinal && f.final != nil {
-		f.final.ReviewersFrom = orchestrate.FinalReviewersFromFinal
+	if f.draft != nil && f.scope == scopeFinal && f.final != nil {
+		f.draft.SetFinal(f.finalRoles.Worker, f.finalRoles.Reviewers, true)
+		f.syncFromDraft()
 	}
 }
 
@@ -1014,54 +779,33 @@ func (f *roleForm) changePhase(delta int) {
 // shortcut: run scope already applies edits everywhere, and it never copies
 // into the final gate row.
 func (f *roleForm) applyToAll() {
-	if !f.planning || f.scope != scopePhase {
+	if f.draft == nil || !f.planning || f.scope != scopePhase {
 		return
 	}
-	f.savePhaseEdit()
 	for _, phase := range f.phases {
-		f.roster = orchestrate.SetLineup(f.roster, f.roles.ForPhase(phase.Number, phase.Name))
+		f.draft.SetPhase(f.roles.ForPhase(phase.Number, phase.Name))
 	}
-	f.recomputeFinal()
+	f.syncFromDraft()
 	f.errMsg = ""
 }
 
 // changeStyle moves the run-style cursor and reloads that style's lineup.
 func (f *roleForm) changeStyle(delta int) {
-	count := len(f.opts.styles)
-	if count <= 1 {
+	choices := f.startChoices()
+	count := len(choices)
+	if count <= 1 || f.draft == nil {
 		return
 	}
-	f.saveCurrent()
 	f.style = (f.style + delta + count) % count
-	f.roles = f.opts.styles[f.style].Roles
-	f.roles.Reviewers = append([]orchestrate.Role(nil), f.opts.styles[f.style].Roles.Reviewers...)
-	if f.roles.MaxRounds < 1 {
-		f.roles.MaxRounds = 3
+	var phases []change.Phase
+	if f.opts.brief != nil {
+		phases = f.opts.brief.Phases
 	}
-	if f.roles.Cadence == "" {
-		f.roles.Cadence = f.defaultCadence()
-	}
-	f.teams = f.opts.styles[f.style].Teams
-	f.normalizeTeams()
-	f.finalWorkerEdited = false
-	f.finalWorkerFromRun = false
-	f.final = nil
-	if f.opts.resume != nil && f.opts.final != nil {
-		final := f.opts.final.Clone()
-		f.final = &final
-		f.finalWorkerFromRun = f.finalWorkerMatchesLast(final.Worker)
-	}
-	if f.opts.resume == nil {
-		f.planning = f.canPlan()
-		if f.planning {
-			f.rebuildRoster()
-		} else {
-			f.phases = nil
-			f.roster = nil
-			f.resultRoster = nil
-		}
-	}
-	f.recomputeFinal()
+	d := orchestrate.NewDraft(choices[f.style], phases)
+	f.draft = &d
+	f.phases = append([]change.Phase(nil), phases...)
+	f.syncFromDraft()
+	f.roles = f.draft.Lineup(f.currentPhase().Number)
 	f.normalizeScope()
 	f.cursor = 0
 	f.errMsg = ""
@@ -1131,15 +875,33 @@ func (f *roleForm) applyCatalog(msg catalogMsg) {
 		f.editor.replaceCatalog(msg.catalog)
 	}
 	if f.opts.plan == nil {
-		f.roles = normalizeRoles(f.roles, f.opts.catalog)
+		f.syncNormalizedRoles()
 		if f.final != nil {
 			f.finalRoles = normalizeRoles(f.finalRoles, f.opts.catalog)
 			f.saveFinal()
 		}
 	}
-	if f.scope == scopePhase {
-		f.savePhase()
+}
+
+func (f *roleForm) syncNormalizedRoles() {
+	norm := normalizeRoles(f.roles, f.opts.catalog)
+	if norm.Equal(f.roles) && norm.Cadence == f.roles.Cadence {
+		return
 	}
+	f.roles = norm
+	if f.draft == nil {
+		return
+	}
+	if f.planning {
+		if f.phase < 0 || f.phase >= len(f.phases) {
+			return
+		}
+		phase := f.phases[f.phase]
+		f.draft.SyncPhase(norm.ForPhase(phase.Number, phase.Name))
+	} else {
+		f.draft.SyncPhase(norm.ForPhase(1, ""))
+	}
+	f.syncFromDraft()
 }
 
 // roleLines renders a role as a primary identity line and a muted telemetry
@@ -1289,7 +1051,7 @@ func (f *roleForm) escape() {
 			f.focus = focusPhases
 			f.errMsg = ""
 			return
-		case len(f.opts.styles) > 0:
+		case len(f.startChoices()) > 0:
 			f.focus = focusHeader
 			f.errMsg = ""
 			return
@@ -1350,11 +1112,6 @@ func (f *roleForm) setRole(index int, role orchestrate.Role) {
 	roles := f.editingRoles()
 	if index == 0 {
 		roles.Worker = role
-		if f.scope == scopeFinal {
-			// A person's final worker choice outranks the last phase's worker.
-			f.finalWorkerEdited = true
-			f.finalWorkerFromRun = false
-		}
 	} else if index-1 < len(roles.Reviewers) {
 		roles.Reviewers[index-1] = role
 		f.markFinalReviewersEdited()
@@ -1365,62 +1122,32 @@ func (f *roleForm) setRole(index int, role orchestrate.Role) {
 
 // submit validates and closes the form.
 func (f *roleForm) submit() {
-	f.saveCurrent()
-	maxRounds := f.currentMaxRounds()
-	f.roles.MaxRounds = maxRounds
-	if f.planning {
-		if err := orchestrate.ValidateLineups(maxRounds, f.roster); err != nil {
+	if f.draft != nil {
+		current := f.currentPhase().Number
+		if f.opts.brief != nil && f.opts.brief.Phase.Number > 0 {
+			current = f.opts.brief.Phase.Number
+		}
+		res, err := f.draft.Result(current)
+		if err != nil {
 			f.errMsg = err.Error()
 			return
 		}
+		f.result = &res.Roles
+		f.resultRoster = res.Roster
+		f.resultFinal = res.Final
+		f.teams = res.Teams
+		f.resultPlan = res.Plan
+		f.finished = true
+		return
 	}
-	// The current lineup always comes from the phase about to run, even when
-	// an unchanged run assignment is on screen over a mixed roster.
 	result := f.roles
-	if f.planning {
-		number := f.currentPhase().Number
-		if f.opts.brief != nil && f.opts.brief.Phase.Number > 0 {
-			number = f.opts.brief.Phase.Number
-		}
-		if lineup, ok := orchestrate.FindLineup(f.roster, number); ok {
-			result = lineup.Roles(maxRounds)
-		}
-	}
+	result.MaxRounds = f.currentMaxRounds()
 	result.Reviewers = append([]orchestrate.Role(nil), result.Reviewers...)
 	if err := result.Validate(); err != nil {
 		f.errMsg = err.Error()
 		return
 	}
-	if f.final != nil {
-		if err := f.finalRoles.Validate(); err != nil {
-			f.errMsg = "final gate: " + err.Error()
-			return
-		}
-	}
 	f.result = &result
-	if f.planning {
-		f.resultRoster = orchestrate.CloneLineups(f.roster)
-	}
-	if f.final != nil {
-		final := f.final.Clone()
-		final.Worker = f.finalRoles.Worker
-		final.Reviewers = append([]orchestrate.Role(nil), f.finalRoles.Reviewers...)
-		f.resultFinal = &final
-	} else {
-		f.resultFinal = nil
-	}
-	if f.opts.plan != nil {
-		plan := *f.opts.plan
-		plan.Roles = result
-		plan.Final = f.resultFinal
-		plan.Teams = f.teams
-		if f.planning {
-			plan.Roster = orchestrate.CloneLineups(f.roster)
-		} else {
-			plan.Roster = orchestrate.CloneLineups(f.opts.plan.Roster)
-		}
-		f.resultPlan = &plan
-	}
 	f.finished = true
 }
 
@@ -1433,12 +1160,12 @@ func (f *roleForm) View(width int) string {
 		return f.editor.View(width)
 	}
 	f.footerLines = 1
-	if len(f.opts.styles) > 0 {
+	if len(f.startChoices()) > 0 {
 		f.footerLines = strings.Count(f.startHints(width), "\n") + 1
 	}
 
 	var b strings.Builder
-	if len(f.opts.styles) > 0 {
+	if len(f.startChoices()) > 0 {
 		b.WriteString(f.renderHeader(width))
 		b.WriteString("\n\n")
 		b.WriteString(f.renderTwoColumn(width))
@@ -1486,7 +1213,7 @@ func (f *roleForm) View(width int) string {
 		b.WriteByte('\n')
 	}
 	b.WriteString("\n")
-	if len(f.opts.styles) > 0 {
+	if len(f.startChoices()) > 0 {
 		b.WriteString(f.startHints(width))
 		b.WriteByte('\n')
 		return b.String()
@@ -1776,7 +1503,7 @@ func (f *roleForm) startHints(width int) string {
 	var parts []string
 	switch f.focus {
 	case focusHeader:
-		if len(f.opts.styles) > 1 {
+		if len(f.startChoices()) > 1 {
 			parts = append(parts, hint("←/→", "change mode"))
 		}
 		if f.showTeams() {
@@ -1846,9 +1573,9 @@ func (f *roleForm) renderHeader(width int) string {
 			items = append(items, labelStyle.Render("Effort: ")+effortBadge(f.opts.brief.Effort, false))
 		}
 	}
-	if len(f.opts.styles) > 0 {
+	if len(f.startChoices()) > 0 {
 		modeVal := f.styleLabel()
-		if len(f.opts.styles) > 1 && f.opts.resume == nil {
+		if len(f.startChoices()) > 1 && f.opts.resume == nil {
 			modeText := subtleStyle.Render("◂ ") +
 				selectedStyle.Render(modeVal) +
 				subtleStyle.Render(" ▸")

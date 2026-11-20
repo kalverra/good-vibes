@@ -654,9 +654,17 @@ func validateFinalLineup(final FinalLineup) error {
 
 // lastPhaseWithTasks returns the final phase that carries work.
 func lastPhaseWithTasks(todo *change.Todo) (change.Phase, bool) {
+	if todo == nil {
+		return change.Phase{}, false
+	}
+	return lastTaskPhase(todo.Phases)
+}
+
+// lastTaskPhase returns the final phase in phases that carries work.
+func lastTaskPhase(phases []change.Phase) (change.Phase, bool) {
 	var last change.Phase
 	found := false
-	for _, phase := range todo.Phases {
+	for _, phase := range phases {
 		if len(phase.Tasks) > 0 {
 			last = phase
 			found = true

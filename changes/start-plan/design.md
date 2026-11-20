@@ -229,11 +229,14 @@ Behavior stays the same except the budget fallback, so most checks compare again
   - a design with a parallel group.
 
   The same matrix must pass unchanged after each phase.
+
 - **`--no-pick` and non-terminal** runs start with the same roles, roster, final, and teams as `Default()`. They are
   checked through the existing `implement_test.go` run assertions.
+
 - **Resume.** `--print --resume`, the resume preview, and `--no-pick --resume` are unchanged. A saved gate stays as
   saved until a run-wide edit. After one, inherited reviewers and worker follow the last task phase, and an edited or
   configured gate stays pinned.
+
 - **Draft table tests** in `orchestrate` cover:
   - a phase edit clears `Profile`, and an unedited phase keeps it;
   - a run-wide edit keeps each cadence;
@@ -242,10 +245,13 @@ Behavior stays the same except the budget fallback, so most checks compare again
   - a gate turns off when the plan has nothing to run;
   - the team cap;
   - validation errors are returned with the same messages the form shows today.
+
 - **Form tests** assert through `View()` and the returned `Selection`. Tests that only checked planning rules through
   `form.final` or `form.roster` move to the draft tests.
+
 - **Round budget.** `tui.Pick` with a zero budget returns an error. No form path produces `3` unless the config says
   `3`.
+
 - Standard checks: `go test ./...`, lint, `good-vibes docs lint`, `good-vibes check start-plan`.
 
 ## Risks
@@ -272,20 +278,20 @@ and edit precedence held in mind across three packages)
 
 Effort: easy (a local change in one file with a traced, closed set of callers)
 
-- [ ] Remove the six `3` fallbacks in `tui/form.go`. The form takes its budget from the lineup, the options, or the
+- [x] Remove the six `3` fallbacks in `tui/form.go`. The form takes its budget from the lineup, the options, or the
       selected style, and `tui.Pick` returns an error when a boundary picker or start screen would end with
       `MaxRounds < 1`. Update tests that left the budget unset to pass the config value, and add one test that a zero
       budget is rejected.
 
 ### Phase 2: The start plan
 
-- [ ] Add the characterization test for the `--print` output and the `Preview` options across the fixture matrix in
+- [x] Add the characterization test for the `--print` output and the `Preview` options across the fixture matrix in
       Verification. Then add `orchestrate.PlanStart`, `StartPlan.Default`, `StartChoice`, and `RunProfile` with one
       shared effort-to-profile lookup. Switch `chooseStart`, `withRunProfile`, and the no-screen path to them, build
       `tui` options from the plan, and delete `startChoices`, `effortChoice`, `effortRoster`, `mappedProfile`,
       `runProfile`, `defaultSelection`, and `finalPlanner` from `cli`. Add table tests for `PlanStart`. Add the "Start
       plan" term to `GLOSSARY.md` next to "Resume plan".
-- [ ] Make `printRunPlan` render `PlanStart` through `Default()`, with the shared roster fill-in in place of the hand
+- [x] Make `printRunPlan` render `PlanStart` through `Default()`, with the shared roster fill-in in place of the hand
       fill. Drop the dead `ResolveRoles` fallback in `runOrchestrated`. The characterization test passes unchanged.
 
 ### Phase 3: Edits go through a draft
@@ -293,13 +299,17 @@ Effort: easy (a local change in one file with a traced, closed set of callers)
 Effort: hard (final gate inheritance and edit precedence are a small state machine spread over form flags, where a
 flipped branch changes what a run reviews without failing loudly)
 
-- [ ] Add `orchestrate.Draft` with `NewDraft`, `SetPhase`, `SetAll`, `SetFinal`, `SetTeams`, `Lineup`, and `Result` for
+- [x] Add `orchestrate.Draft` with `NewDraft`, `SetPhase`, `SetAll`, `SetFinal`, `SetTeams`, `Lineup`, and `Result` for
       new runs, carrying the `initRoster`, `rebuildRoster`, `storePhase`, `applyRunEdit`, `applyToAll`,
       `recomputeFinalAfterEdit`, and `submit` validation rules, with table tests for each branch. Switch the start
       screen to hold a draft, replace `tui.StyleChoice` and its `FinalPlan` closure with `PickOptions.Start`, and move
       planning assertions from `tui_test.go` to draft tests or `Selection` checks.
-- [ ] Add `ResumeDraft` with the `recomputeResumeFinal` rule. Share one "last phase with tasks" lookup between
+- [x] Add `ResumeDraft` with the `recomputeResumeFinal` rule. Share one "last phase with tasks" lookup between
       `resumeFinal` and the draft, and delete the form's `lastApplicableLineup`. Switch the resume preview to the draft,
       with tests for the saved, following, and pinned gate cases. Amend the "Entry and flow" and "Orchestration and
       adapters" sections of `ARCHITECTURE.md`: `orchestrate` owns the start plan and the resume plan, and `tui` renders
       and edits a draft it does not compute.
+
+## Reviews
+
+- [x] Final review: agy@gemini-4-neon-medium

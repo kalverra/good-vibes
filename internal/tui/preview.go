@@ -5,37 +5,11 @@ import "github.com/kalverra/good-vibes/internal/orchestrate"
 // Run styles the start screen offers.
 const (
 	// StyleSingle is one interactive harness session. It is the empty name so
-	// it can never collide with an orchestrated style.
-	StyleSingle = ""
+	// it can never collide with an orchestrated style name.
+	StyleSingle = orchestrate.StyleSingle
 	// StyleOrchestrated is the worker and reviewer loop.
-	StyleOrchestrated = "orchestrated"
+	StyleOrchestrated = orchestrate.StyleOrchestrated
 )
-
-// StyleChoice is one way to run a change: a single session or an orchestrated
-// run with the current config or a named profile.
-type StyleChoice struct {
-	// Name is StyleSingle or StyleOrchestrated.
-	Name string
-	// Label is the menu text.
-	Label string
-	// Profile is the saved profile this choice uses. Empty uses the current
-	// config.
-	Profile string
-	// Roles is the default lineup for this style.
-	Roles orchestrate.Roles
-	// Final is the final gate lineup when this style runs one. Nil leaves the
-	// gate off.
-	Final *orchestrate.FinalLineup
-	// FinalPlan resolves the final gate for a roster. The start screen calls
-	// it when a phase's cadence or lineup changes, so the gate follows the
-	// agents the person picked. Nil leaves the gate to Final.
-	FinalPlan func([]orchestrate.PhaseLineup) (*orchestrate.FinalLineup, error)
-	// Roster is a prefilled lineup for every phase. The start screen uses it
-	// instead of filling every phase from Roles. Empty falls back to Roles.
-	Roster []orchestrate.PhaseLineup
-	// Teams is how many phases of a parallel group this style runs at once.
-	Teams int
-}
 
 // Selection is how a person chose to start a change.
 type Selection struct {

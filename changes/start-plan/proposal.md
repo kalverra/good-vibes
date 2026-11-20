@@ -1,7 +1,10 @@
 ---
 slug: start-plan
-status: designed
+status: implementing
 created: "2026-11-17"
+accepted_by:
+    - Adam Hamrick
+accepted_at: "2026-11-20T17:38:00Z"
 amends:
     - architecture
 effort: medium

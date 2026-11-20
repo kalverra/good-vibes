@@ -1,6 +1,7 @@
 package tui
 
 import (
+	"context"
 	"errors"
 	"fmt"
 	"io/fs"
@@ -278,21 +279,22 @@ func TestRoleFormShowsPlanAndChangesStyle(t *testing.T) {
 		Done:  1,
 		Total: 3,
 	}
-	styles := []StyleChoice{
-		{
-			Name:  StyleSingle,
-			Label: "single session",
-			Roles: orchestrate.Roles{Worker: orchestrate.Role{Harness: "claude"}, MaxRounds: 3},
+	start := &orchestrate.StartPlan{
+		Initial: 1,
+		Choices: []orchestrate.StartChoice{
+			{
+				Style: StyleSingle,
+				Label: "single session",
+				Roles: orchestrate.Roles{Worker: orchestrate.Role{Harness: "claude"}, MaxRounds: 3},
+			},
+			{Style: StyleOrchestrated, Label: "careful", Profile: "careful", Roles: testRoles()},
 		},
-		{Name: StyleOrchestrated, Label: "careful", Profile: "careful", Roles: testRoles()},
 	}
 	form := newRoleForm(formOptions{
 		catalog: testCatalog(),
-		initial: testRoles(),
 		change:  "rate-limit-api",
 		mode:    "careful",
-		style:   StyleOrchestrated,
-		styles:  styles,
+		start:   start,
 		brief:   brief,
 	})
 
@@ -336,33 +338,32 @@ func TestRoleFormShowsPlanAndChangesStyle(t *testing.T) {
 
 func TestRoleFormHeaderRendering(t *testing.T) {
 	t.Parallel()
-	styles := []StyleChoice{
-		{
-			Name:    StyleOrchestrated,
-			Label:   "orchestrated",
-			Profile: "careful",
-			Roles:   testRoles(),
-			Teams:   2,
-		},
-		{
-			Name:  StyleSingle,
-			Label: "single session",
-			Roles: orchestrate.Roles{Worker: orchestrate.Role{Harness: "claude"}},
+	brief := groupedBrief()
+	brief.Done = 2
+	brief.Total = 6
+	start := &orchestrate.StartPlan{
+		Choices: []orchestrate.StartChoice{
+			{
+				Style:   StyleOrchestrated,
+				Label:   "orchestrated",
+				Profile: "careful",
+				Roles:   testRoles(),
+				Teams:   2,
+			},
+			{
+				Style: StyleSingle,
+				Label: "single session",
+				Roles: orchestrate.Roles{Worker: orchestrate.Role{Harness: "claude"}},
+			},
 		},
 	}
 	form := newRoleForm(formOptions{
 		catalog: testCatalog(),
-		initial: testRoles(),
 		change:  "rate-limit-api",
 		mode:    "orchestrated",
-		style:   StyleOrchestrated,
-		styles:  styles,
-		teams:   2,
+		start:   start,
+		brief:   brief,
 	})
-	form.opts.brief = groupedBrief()
-	form.opts.brief.Done = 2
-	form.opts.brief.Total = 6
-	form.teams = 2
 
 	header := form.renderHeader(120)
 	plainHeader := plain(header)
@@ -389,26 +390,26 @@ func TestRoleFormHeaderRendering(t *testing.T) {
 
 func TestRoleFormHeaderStyleSwitching(t *testing.T) {
 	t.Parallel()
-	styles := []StyleChoice{
-		{
-			Name:    StyleOrchestrated,
-			Label:   "orchestrated",
-			Profile: "orchestrated",
-			Roles:   testRoles(),
-		},
-		{
-			Name:  StyleSingle,
-			Label: "single session",
-			Roles: orchestrate.Roles{Worker: orchestrate.Role{Harness: "claude"}},
+	start := &orchestrate.StartPlan{
+		Choices: []orchestrate.StartChoice{
+			{
+				Style:   StyleOrchestrated,
+				Label:   "orchestrated",
+				Profile: "orchestrated",
+				Roles:   testRoles(),
+			},
+			{
+				Style: StyleSingle,
+				Label: "single session",
+				Roles: orchestrate.Roles{Worker: orchestrate.Role{Harness: "claude"}},
+			},
 		},
 	}
 	form := newRoleForm(formOptions{
 		catalog: testCatalog(),
-		initial: testRoles(),
 		change:  "rate-limit-api",
 		mode:    "orchestrated",
-		style:   StyleOrchestrated,
-		styles:  styles,
+		start:   start,
 	})
 
 	// Initial orchestrated mode has arrows and max rounds.
@@ -432,11 +433,13 @@ func TestRoleFormHeaderStyleSwitching(t *testing.T) {
 
 func TestRoleFormHeaderResumeAndOmissions(t *testing.T) {
 	t.Parallel()
-	styles := []StyleChoice{
-		{
-			Name:  StyleOrchestrated,
-			Label: "careful",
-			Roles: testRoles(),
+	start := &orchestrate.StartPlan{
+		Choices: []orchestrate.StartChoice{
+			{
+				Style: StyleOrchestrated,
+				Label: "careful",
+				Roles: testRoles(),
+			},
 		},
 	}
 	form := newRoleForm(formOptions{
@@ -444,8 +447,7 @@ func TestRoleFormHeaderResumeAndOmissions(t *testing.T) {
 		initial: testRoles(),
 		change:  "rate-limit-api",
 		mode:    "careful",
-		style:   StyleOrchestrated,
-		styles:  styles,
+		start:   start,
 		resume: &ResumeInfo{
 			ID:         "20261102-120000-abcd",
 			Phase:      2,
@@ -469,11 +471,9 @@ func TestRoleFormTwoColumnLayout(t *testing.T) {
 	t.Parallel()
 	form := newRoleForm(formOptions{
 		catalog: testCatalog(),
-		initial: testRoles(),
 		change:  "rate-limit-api",
 		mode:    "careful",
-		style:   StyleOrchestrated,
-		styles:  planStyles(),
+		start:   planStart(1),
 		brief:   rosterBrief(),
 	})
 	require.True(t, form.planning)
@@ -520,11 +520,9 @@ func TestRoleFormNarrowFallback(t *testing.T) {
 	t.Parallel()
 	form := newRoleForm(formOptions{
 		catalog: testCatalog(),
-		initial: testRoles(),
 		change:  "rate-limit-api",
 		mode:    "careful",
-		style:   StyleOrchestrated,
-		styles:  planStyles(),
+		start:   planStart(1),
 		brief:   rosterBrief(),
 	})
 	require.True(t, form.planning)
@@ -561,20 +559,20 @@ func TestRoleFormNarrowFallback(t *testing.T) {
 
 func TestRoleFormSingleSessionSpansFullWidth(t *testing.T) {
 	t.Parallel()
-	styles := []StyleChoice{
-		{
-			Name:  StyleSingle,
-			Label: "single session",
-			Roles: orchestrate.Roles{Worker: orchestrate.Role{Harness: "claude"}},
+	start := &orchestrate.StartPlan{
+		Choices: []orchestrate.StartChoice{
+			{
+				Style: StyleSingle,
+				Label: "single session",
+				Roles: orchestrate.Roles{Worker: orchestrate.Role{Harness: "claude"}},
+			},
 		},
 	}
 	form := newRoleForm(formOptions{
 		catalog: testCatalog(),
-		initial: testRoles(),
 		change:  "rate-limit-api",
 		mode:    "careful",
-		style:   StyleSingle,
-		styles:  styles,
+		start:   start,
 		brief:   rosterBrief(),
 	})
 	require.False(t, form.planning, "single session disables multi-phase planning")
@@ -596,11 +594,9 @@ func TestRoleFormTabCyclesPanes(t *testing.T) {
 	t.Parallel()
 	form := newRoleForm(formOptions{
 		catalog: testCatalog(),
-		initial: testRoles(),
 		change:  "rate-limit-api",
 		mode:    "careful",
-		style:   StyleOrchestrated,
-		styles:  planStyles(),
+		start:   planStart(1),
 		brief:   rosterBrief(),
 	})
 	require.True(t, form.planning)
@@ -618,19 +614,19 @@ func TestRoleFormTabCyclesPanes(t *testing.T) {
 
 func TestRoleFormTabSkipsMissingMasterPane(t *testing.T) {
 	t.Parallel()
-	styles := []StyleChoice{
-		{
-			Name:  StyleSingle,
-			Label: "single session",
-			Roles: orchestrate.Roles{Worker: orchestrate.Role{Harness: "claude"}},
+	start := &orchestrate.StartPlan{
+		Choices: []orchestrate.StartChoice{
+			{
+				Style: StyleSingle,
+				Label: "single session",
+				Roles: orchestrate.Roles{Worker: orchestrate.Role{Harness: "claude"}},
+			},
 		},
 	}
 	form := newRoleForm(formOptions{
 		catalog: testCatalog(),
-		initial: testRoles(),
 		change:  "rate-limit-api",
-		style:   StyleSingle,
-		styles:  styles,
+		start:   start,
 		brief:   rosterBrief(),
 	})
 	require.False(t, form.planning)
@@ -646,11 +642,9 @@ func TestRoleFormEnterAndEscMovePaneFocus(t *testing.T) {
 	t.Parallel()
 	form := newRoleForm(formOptions{
 		catalog: testCatalog(),
-		initial: testRoles(),
 		change:  "rate-limit-api",
 		mode:    "careful",
-		style:   StyleOrchestrated,
-		styles:  planStyles(),
+		start:   planStart(1),
 		brief:   rosterBrief(),
 	})
 	require.Equal(t, focusAgents, form.focus)
@@ -672,11 +666,9 @@ func TestRoleFormCursorDifferentiation(t *testing.T) {
 	t.Parallel()
 	form := newRoleForm(formOptions{
 		catalog: testCatalog(),
-		initial: testRoles(),
 		change:  "rate-limit-api",
 		mode:    "careful",
-		style:   StyleOrchestrated,
-		styles:  planStyles(),
+		start:   planStart(1),
 		brief:   rosterBrief(),
 	})
 	require.Equal(t, focusAgents, form.focus)
@@ -702,11 +694,9 @@ func TestRoleFormFocusedPaneHasAccentBorder(t *testing.T) {
 	t.Parallel()
 	form := newRoleForm(formOptions{
 		catalog: testCatalog(),
-		initial: testRoles(),
 		change:  "rate-limit-api",
 		mode:    "careful",
-		style:   StyleOrchestrated,
-		styles:  planStyles(),
+		start:   planStart(1),
 		brief:   rosterBrief(),
 	})
 	cyan := "\x1b[38;2;0;215;255m"
@@ -728,14 +718,13 @@ func TestRoleFormScopesInputToFocusedPane(t *testing.T) {
 	t.Parallel()
 	roles := testRoles()
 	roles.Cadence = config.CadencePhase
+	start := groupedStart(1)
+	start.Choices[1].Roles = roles
 	form := newRoleForm(formOptions{
 		catalog: testCatalog(),
-		initial: roles,
 		change:  "rate-limit-api",
-		style:   StyleOrchestrated,
-		styles:  groupedStyles(),
+		start:   start,
 		brief:   groupedBrief(),
-		teams:   1,
 	})
 	require.Equal(t, focusAgents, form.focus)
 	reviewers := len(form.roles.Reviewers)
@@ -773,15 +762,13 @@ func TestRoleFormPhaseBlocksFormatMetadataOnTheirOwnLine(t *testing.T) {
 		Worker:    orchestrate.Role{Harness: "claude", Tier: "top"},
 		Reviewers: []orchestrate.Role{{Harness: "opencode", Tier: "mid"}},
 	}
-	styles := planStyles()
-	styles[1].Final = final
+	start := planStart(1)
+	start.Choices[1].Final = final
 	form := newRoleForm(formOptions{
 		catalog: testCatalog(),
-		initial: styles[1].Roles,
 		change:  "rate-limit-api",
 		mode:    "careful",
-		style:   StyleOrchestrated,
-		styles:  styles,
+		start:   start,
 		brief:   rosterBrief(),
 	})
 	view := plain(form.View(120))
@@ -821,24 +808,18 @@ func TestRoleFormPhaseBlocksFormatMetadataOnTheirOwnLine(t *testing.T) {
 
 func TestRoleFormCadenceControlsFinalGate(t *testing.T) {
 	t.Parallel()
-	styles := planStyles()
-	styles[1].Final = nil
-	styles[1].FinalPlan = testFinalPlan(testRoles())
 	form := newRoleForm(formOptions{
 		catalog: testCatalog(),
-		initial: styles[1].Roles,
 		change:  "rate-limit-api",
 		mode:    "careful",
-		style:   StyleOrchestrated,
-		styles:  styles,
+		start:   testFinalStartPlan(t, testRoles(), nil),
 		brief:   rosterBrief(),
 	})
 	require.True(t, form.planning)
 	require.Equal(t, "change", form.cadence())
-	require.NotNil(t, form.final, "a change-default roster shows the final gate row")
-	assert.Equal(t, "run", form.final.ReviewersFrom)
 
 	view := plain(form.View(120))
+	assert.Contains(t, view, "Final gate")
 	assert.Contains(t, view, "final review")
 	lines := strings.Split(view, "\n")
 	assert.NotContains(t, phasePillLine(t, lines, "Phase 1: Storage"), "review claude · opus",
@@ -850,8 +831,8 @@ func TestRoleFormCadenceControlsFinalGate(t *testing.T) {
 	form.focus = focusPhases
 	form.Update(press('c', "c"))
 	require.Equal(t, "phase", form.cadence())
-	require.NotNil(t, form.final)
 	view = plain(form.View(200))
+	assert.Contains(t, view, "Final gate")
 	assert.Contains(t, view, "review claude · opus per phase")
 	lines = strings.Split(view, "\n")
 	assert.Contains(t, phasePillLine(t, lines, "Phase 1: Storage"), "build claude · sonnet · review claude · opus",
@@ -859,50 +840,43 @@ func TestRoleFormCadenceControlsFinalGate(t *testing.T) {
 
 	// Copy phase cadence to every phase: no configured gate, so the row goes.
 	form.Update(press('A', "A"))
-	assert.Nil(t, form.final, "every phase reviews early and the gate has no config")
+	assert.NotContains(t, plain(form.View(120)), "Final gate", "every phase reviews early and the gate has no config")
 
 	// Cycle to change and copy it: the final row returns.
 	form.Update(press('c', "c")) // phase -> task
 	form.Update(press('c', "c")) // task -> change
 	require.Equal(t, "change", form.cadence())
 	form.Update(press('A', "A"))
-	require.NotNil(t, form.final)
 	assert.Contains(t, plain(form.View(120)), "reviewers from run")
 
-	form.Update(press('s', "s"))
-	require.NotNil(t, form.resultRoster)
-	for _, lineup := range form.resultRoster {
+	sel := submitSelection(t, form)
+	require.NotNil(t, sel.Roster)
+	for _, lineup := range sel.Roster {
 		assert.Equal(t, "change", lineup.Cadence, "the selection carries each phase's cadence")
 	}
-	require.NotNil(t, form.resultFinal)
-	assert.Equal(t, "run", form.resultFinal.ReviewersFrom)
-	assert.Equal(t, testRoles().Worker, form.resultFinal.Worker,
+	require.NotNil(t, sel.Final)
+	assert.Equal(t, orchestrate.FinalReviewersFromRun, sel.Final.ReviewersFrom)
+	assert.Equal(t, testRoles().Worker, sel.Final.Worker,
 		"the fallback gate inherits the last phase's worker")
 }
 
 func TestRoleFormKeepsEditedFinalWorker(t *testing.T) {
 	t.Parallel()
-	styles := planStyles()
-	styles[1].Final = nil
-	styles[1].FinalPlan = testFinalPlan(testRoles())
 	form := newRoleForm(formOptions{
 		catalog: testCatalog(),
-		initial: styles[1].Roles,
 		change:  "rate-limit-api",
 		mode:    "careful",
-		style:   StyleOrchestrated,
-		styles:  styles,
+		start:   testFinalStartPlan(t, testRoles(), nil),
 		brief:   rosterBrief(),
 	})
-	require.NotNil(t, form.final)
 	form.changePhase(-1)
 	require.Equal(t, scopeFinal, form.scope)
 
 	chosen := orchestrate.Role{Harness: "opencode", Tier: "mid"}
 	form.setRole(0, chosen)
-	form.submit()
-	require.NotNil(t, form.resultFinal)
-	assert.Equal(t, chosen, form.resultFinal.Worker,
+	sel := submitSelection(t, form)
+	require.NotNil(t, sel.Final)
+	assert.Equal(t, chosen, sel.Final.Worker,
 		"a person's final worker choice survives the run-reviewer fallback")
 }
 
@@ -910,49 +884,36 @@ func TestRoleFormFinalGateUsesPhaseReviewers(t *testing.T) {
 	t.Parallel()
 	roles := testRoles()
 	roles.Cadence = config.CadenceChange
-	styles := planStyles()
-	styles[1].Roles = roles
-	styles[1].Final = nil
-	styles[1].FinalPlan = testFinalPlan(roles)
 	form := newRoleForm(formOptions{
 		catalog: testCatalog(),
-		initial: roles,
 		change:  "rate-limit-api",
 		mode:    "careful",
-		style:   StyleOrchestrated,
-		styles:  styles,
+		start:   testFinalStartPlan(t, roles, nil),
 		brief:   rosterBrief(),
 	})
 
-	require.NotNil(t, form.final, "the phase reviewers carry the final review")
-	assert.Equal(t, orchestrate.FinalReviewersFromRun, form.final.ReviewersFrom)
-	assert.Equal(t, roles.Reviewers, form.final.Reviewers)
 	assert.Contains(t, plain(form.View(120)), "final review")
+	assert.Contains(t, plain(form.View(120)), "reviewers from run")
 
 	// A lineup copied to every phase becomes the final gate's reviewers too.
 	chosen := orchestrate.Role{Harness: "opencode", Tier: "mid"}
 	form.setRole(1, chosen)
 	form.Update(press('A', "A"))
-	require.NotNil(t, form.final)
-	assert.Equal(t, []orchestrate.Role{chosen}, form.final.Reviewers,
+	sel := submitSelection(t, form)
+	require.NotNil(t, sel.Final)
+	assert.Equal(t, []orchestrate.Role{chosen}, sel.Final.Reviewers,
 		"the gate reviews with the agents the person picked")
 }
 
 func TestRoleFormClearedFinalReviewersSayNone(t *testing.T) {
 	t.Parallel()
-	styles := planStyles()
-	styles[1].Final = nil
-	styles[1].FinalPlan = testFinalPlan(testRoles())
 	form := newRoleForm(formOptions{
 		catalog: testCatalog(),
-		initial: testRoles(),
 		change:  "rate-limit-api",
 		mode:    "careful",
-		style:   StyleOrchestrated,
-		styles:  styles,
+		start:   testFinalStartPlan(t, testRoles(), nil),
 		brief:   rosterBrief(),
 	})
-	require.NotNil(t, form.final)
 
 	// Walk to the final gate row and delete every reviewer.
 	form.changePhase(-1)
@@ -961,8 +922,6 @@ func TestRoleFormClearedFinalReviewersSayNone(t *testing.T) {
 		form.removeReviewer(1)
 	}
 
-	assert.Equal(t, orchestrate.FinalReviewersFromFinal, form.final.ReviewersFrom)
-	assert.Empty(t, form.final.Reviewers)
 	view := plain(form.View(120))
 	assert.Contains(t, view, "no review")
 	assert.Contains(t, form.View(120), warnStyle.Render("no review"),
@@ -970,17 +929,18 @@ func TestRoleFormClearedFinalReviewersSayNone(t *testing.T) {
 	assert.NotContains(t, view, "reviewers from run",
 		"an emptied gate does not fall back to the run again")
 
-	form.submit()
-	require.NotNil(t, form.resultFinal)
-	assert.Empty(t, form.resultFinal.Reviewers)
+	sel := submitSelection(t, form)
+	require.NotNil(t, sel.Final)
+	assert.Equal(t, orchestrate.FinalReviewersFromFinal, sel.Final.ReviewersFrom)
+	assert.Empty(t, sel.Final.Reviewers)
 }
 
 // reviewForm builds a start screen whose roster uses the given cadences.
 func reviewForm(cadences []string, final *orchestrate.FinalLineup) *roleForm {
 	roles := testRoles()
-	styles := planStyles()
-	styles[1].Roles = roles
-	styles[1].Final = final
+	start := planStart(1)
+	start.Choices[1].Roles = roles
+	start.Choices[1].Final = final
 	phases := rosterPhases()
 	roster := make([]orchestrate.PhaseLineup, 0, len(cadences))
 	for i, cadence := range cadences {
@@ -988,15 +948,13 @@ func reviewForm(cadences []string, final *orchestrate.FinalLineup) *roleForm {
 		lineup.Cadence = cadence
 		roster = append(roster, lineup)
 	}
+	start.Choices[1].Roster = roster
 	return newRoleForm(formOptions{
 		catalog: testCatalog(),
-		initial: roles,
 		change:  "rate-limit-api",
 		mode:    "careful",
-		style:   StyleOrchestrated,
-		styles:  styles,
+		start:   start,
 		brief:   rosterBrief(),
-		roster:  roster,
 	})
 }
 
@@ -1062,16 +1020,11 @@ func TestRoleFormHeaderShowsReviewPlan(t *testing.T) {
 // reviewers, so its final row says "reviewers from run".
 func gatePlanForm(t *testing.T) *roleForm {
 	t.Helper()
-	styles := planStyles()
-	styles[1].Final = nil
-	styles[1].FinalPlan = testFinalPlan(testRoles())
 	return newRoleForm(formOptions{
 		catalog: testCatalog(),
-		initial: testRoles(),
 		change:  "rate-limit-api",
 		mode:    "careful",
-		style:   StyleOrchestrated,
-		styles:  styles,
+		start:   testFinalStartPlan(t, testRoles(), nil),
 		brief:   rosterBrief(),
 	})
 }
@@ -1086,10 +1039,8 @@ func TestRoleFormUnreviewedEarlyCadenceWarns(t *testing.T) {
 			roles := testRoles()
 			roles.Cadence = cadence
 			roles.Reviewers = nil
-			styles := planStyles()
-			styles[1].Roles = roles
-			styles[1].Final = nil
-			styles[1].FinalPlan = nil
+			start := planStart(1)
+			start.Choices[1].Roles = roles
 			phases := rosterPhases()
 			roster := make([]orchestrate.PhaseLineup, 0, len(phases))
 			for _, phase := range phases {
@@ -1097,17 +1048,15 @@ func TestRoleFormUnreviewedEarlyCadenceWarns(t *testing.T) {
 				lineup.Cadence = cadence
 				roster = append(roster, lineup)
 			}
+			start.Choices[1].Roster = roster
 			form := newRoleForm(formOptions{
 				catalog: testCatalog(),
-				initial: roles,
 				change:  "rate-limit-api",
 				mode:    "careful",
-				style:   StyleOrchestrated,
-				styles:  styles,
+				start:   start,
 				brief:   rosterBrief(),
-				roster:  roster,
 			})
-			require.Nil(t, form.final, "no reviewers anywhere means no gate")
+			assert.NotContains(t, plain(form.View(120)), "Final gate", "no reviewers anywhere means no gate")
 
 			view := form.View(120)
 			assert.Contains(t, plain(view), "Review: none · verify only")
@@ -1274,6 +1223,68 @@ func TestBoundaryPickerUsesRunRoundBudget(t *testing.T) {
 	assert.Equal(t, 2, form.result.MaxRounds, "the boundary picker returns the run budget")
 }
 
+func TestPickRejectsZeroBudget(t *testing.T) {
+	t.Parallel()
+	_, err := Pick(context.Background(), PickOptions{
+		Catalog:   testCatalog(),
+		Initial:   testRoles(),
+		Change:    "rate-limit-api",
+		MaxRounds: 0,
+	})
+	require.Error(t, err)
+	assert.Contains(t, err.Error(), "max_rounds")
+
+	zeroRoles := orchestrate.Roles{
+		Worker:    orchestrate.Role{Harness: "claude", Tier: "mid"},
+		Reviewers: []orchestrate.Role{{Harness: "claude", Tier: "top"}},
+	}
+	_, err = Pick(context.Background(), PickOptions{
+		Catalog: testCatalog(),
+		Change:  "rate-limit-api",
+		Start: &orchestrate.StartPlan{
+			Initial: 1,
+			Choices: []orchestrate.StartChoice{
+				{Style: StyleSingle, Label: "single", Roles: orchestrate.Roles{Worker: zeroRoles.Worker, MaxRounds: 1}},
+				{Style: StyleOrchestrated, Label: "orchestrated", Roles: zeroRoles},
+			},
+		},
+	})
+	require.Error(t, err)
+	assert.Contains(t, err.Error(), "max_rounds")
+}
+
+func TestRoleFormBudgetPrecedence(t *testing.T) {
+	t.Parallel()
+	zeroRoles := orchestrate.Roles{
+		Worker:    orchestrate.Role{Harness: "claude", Tier: "mid"},
+		Reviewers: []orchestrate.Role{{Harness: "claude", Tier: "top"}},
+	}
+	styleRoles := zeroRoles
+	styleRoles.MaxRounds = 4
+	start := &orchestrate.StartPlan{
+		Initial: 1,
+		Choices: []orchestrate.StartChoice{
+			{Style: StyleSingle, Label: "single", Roles: orchestrate.Roles{Worker: zeroRoles.Worker, MaxRounds: 1}},
+			{Style: StyleOrchestrated, Label: "orchestrated", Roles: styleRoles},
+		},
+	}
+
+	fromStyle := newRoleForm(formOptions{
+		catalog: testCatalog(),
+		start:   start,
+	})
+	assert.Equal(t, 4, fromStyle.currentMaxRounds(), "selected style supplies budget on a start screen")
+
+	lineupRoles := zeroRoles
+	lineupRoles.MaxRounds = 5
+	fromBoundary := newRoleForm(formOptions{
+		catalog:   testCatalog(),
+		initial:   lineupRoles,
+		maxRounds: 2,
+	})
+	assert.Equal(t, 2, fromBoundary.currentMaxRounds(), "options budget wins on a boundary picker")
+}
+
 func TestRoleFormEffortTagTone(t *testing.T) {
 	t.Parallel()
 	brief := rosterBrief()
@@ -1283,10 +1294,8 @@ func TestRoleFormEffortTagTone(t *testing.T) {
 	brief.Phases[1].Effort = ""
 	form := newRoleForm(formOptions{
 		catalog: testCatalog(),
-		initial: testRoles(),
 		change:  "rate-limit-api",
-		style:   StyleOrchestrated,
-		styles:  planStyles(),
+		start:   planStart(1),
 		brief:   brief,
 	})
 	form.height = 40
@@ -1300,10 +1309,8 @@ func TestRoleFormEffortTagTone(t *testing.T) {
 	brief.Phases[0].Effort = ""
 	form = newRoleForm(formOptions{
 		catalog: testCatalog(),
-		initial: testRoles(),
 		change:  "rate-limit-api",
-		style:   StyleOrchestrated,
-		styles:  planStyles(),
+		start:   planStart(1),
 		brief:   brief,
 	})
 	form.height = 40
@@ -1326,15 +1333,10 @@ func TestRoleFormPhaseWindowFollowsHeight(t *testing.T) {
 		Phases: phases,
 		Total:  6,
 	}
-	styles := planStyles()
-	styles[1].Final = nil
-	styles[1].FinalPlan = testFinalPlan(testRoles())
 	form := newRoleForm(formOptions{
 		catalog: testCatalog(),
-		initial: testRoles(),
 		change:  "rate-limit-api",
-		style:   StyleOrchestrated,
-		styles:  styles,
+		start:   testFinalStartPlan(t, testRoles(), nil),
 		brief:   brief,
 	})
 	form.height = 24
@@ -1425,18 +1427,16 @@ func TestRoleFormNoReviewersSaysNone(t *testing.T) {
 	t.Parallel()
 	roles := testRoles()
 	roles.Reviewers = nil
-	styles := planStyles()
-	styles[1].Roles = roles
+	start := planStart(1)
+	start.Choices[1].Roles = roles
 	form := newRoleForm(formOptions{
 		catalog: testCatalog(),
-		initial: roles,
 		change:  "rate-limit-api",
 		mode:    "careful",
-		style:   StyleOrchestrated,
-		styles:  styles,
+		start:   start,
 		brief:   rosterBrief(),
 	})
-	require.Nil(t, form.final, "no reviewers and no final config means no gate")
+	assert.NotContains(t, plain(form.View(160)), "Final gate", "no reviewers and no final config means no gate")
 
 	view := plain(form.View(160))
 	assert.Contains(t, view, "no review")
@@ -1501,14 +1501,13 @@ func TestRoleFormContextualFooter(t *testing.T) {
 	t.Parallel()
 	roles := testRoles()
 	roles.Cadence = config.CadencePhase
+	start := groupedStart(1)
+	start.Choices[1].Roles = roles
 	form := newRoleForm(formOptions{
 		catalog: testCatalog(),
-		initial: roles,
 		change:  "rate-limit-api",
-		style:   StyleOrchestrated,
-		styles:  groupedStyles(),
+		start:   start,
 		brief:   groupedBrief(),
-		teams:   1,
 	})
 	require.Equal(t, focusAgents, form.focus)
 
@@ -1573,26 +1572,69 @@ func rosterBrief() *implement.Brief {
 	}
 }
 
-// planStyles offers a single session and one orchestrated choice.
-func planStyles() []StyleChoice {
-	return []StyleChoice{
-		{
-			Name:  StyleSingle,
-			Label: "single session",
-			Roles: orchestrate.Roles{
-				Worker:    orchestrate.Role{Harness: "claude"},
-				MaxRounds: 1,
+// planStart offers a single session and one orchestrated choice.
+func planStart(initial int) *orchestrate.StartPlan {
+	return &orchestrate.StartPlan{
+		Initial: initial,
+		Choices: []orchestrate.StartChoice{
+			{
+				Style: StyleSingle,
+				Label: "single session",
+				Roles: orchestrate.Roles{
+					Worker:    orchestrate.Role{Harness: "claude"},
+					MaxRounds: 1,
+				},
 			},
+			{Style: StyleOrchestrated, Label: "careful", Profile: "careful", Roles: testRoles()},
 		},
-		{Name: StyleOrchestrated, Label: "careful", Profile: "careful", Roles: testRoles()},
 	}
 }
 
-// testFinalPlan plans a gate for a style without config, so the form can
-// rebuild its row from the roster's reviewers.
-func testFinalPlan(roles orchestrate.Roles) func([]orchestrate.PhaseLineup) (*orchestrate.FinalLineup, error) {
-	return func(roster []orchestrate.PhaseLineup) (*orchestrate.FinalLineup, error) {
-		return orchestrate.PlanFinal(config.Config{}, roster, roles)
+// testFinalStartPlan builds a StartPlan with config populated so Draft can
+// replan the final gate from the roster.
+func testFinalStartPlan(
+	t *testing.T,
+	roles orchestrate.Roles,
+	roster []orchestrate.PhaseLineup,
+) *orchestrate.StartPlan {
+	t.Helper()
+	cfg := config.Config{
+		DefaultHarness: roles.Worker.Harness,
+		Implement: config.ImplementConfig{
+			Style:         config.StyleOrchestrated,
+			Worker:        roles.Worker.String(),
+			ReviewCadence: roles.Cadence,
+			MaxRounds:     roles.MaxRounds,
+		},
+	}
+	for _, r := range roles.Reviewers {
+		cfg.Implement.Reviewers = append(cfg.Implement.Reviewers, r.String())
+	}
+	plan, err := orchestrate.PlanStart(orchestrate.StartInput{Config: cfg})
+	require.NoError(t, err)
+	if len(roster) > 0 {
+		idx := plan.Initial
+		plan.Choices[idx].Roster = orchestrate.CloneLineups(roster)
+		plan.Choices[idx].Final, err = plan.Choices[idx].PlanFinal(roster)
+		require.NoError(t, err)
+	}
+	return &plan
+}
+
+// submitSelection submits form and returns the resulting Selection.
+func submitSelection(t *testing.T, form *roleForm) *Selection {
+	t.Helper()
+	form.submit()
+	require.True(t, form.finished, "submit should finish form, got errMsg=%q", form.errMsg)
+	require.NotNil(t, form.result)
+	return &Selection{
+		Style:   form.styleName(),
+		Profile: form.styleProfile(),
+		Roles:   *form.result,
+		Roster:  form.resultRoster,
+		Final:   form.resultFinal,
+		Teams:   form.selectionTeams(),
+		Plan:    form.resultPlan,
 	}
 }
 
@@ -1601,28 +1643,30 @@ func TestStyleSelectionUsesProfile(t *testing.T) {
 	careful := testRoles()
 	careful.MaxRounds = 5
 	careful.Reviewers = append(careful.Reviewers, orchestrate.Role{Harness: "opencode", Tier: "mid"})
-	styles := []StyleChoice{
-		{
-			Name:  StyleSingle,
-			Label: "single session",
-			Roles: orchestrate.Roles{Worker: orchestrate.Role{Harness: "claude"}, MaxRounds: 1},
+	start := &orchestrate.StartPlan{
+		Initial: 2,
+		Choices: []orchestrate.StartChoice{
+			{
+				Style: StyleSingle,
+				Label: "single session",
+				Roles: orchestrate.Roles{Worker: orchestrate.Role{Harness: "claude"}, MaxRounds: 1},
+			},
+			{Style: StyleOrchestrated, Label: "orchestrated", Roles: testRoles()},
+			{Style: StyleOrchestrated, Label: "careful", Profile: "careful", Roles: careful},
 		},
-		{Name: StyleOrchestrated, Label: "orchestrated", Roles: testRoles()},
-		{Name: StyleOrchestrated, Label: "careful", Profile: "careful", Roles: careful},
 	}
 
 	form := newRoleForm(formOptions{
 		catalog: testCatalog(),
-		initial: careful,
 		change:  "rate-limit-api",
-		style:   StyleOrchestrated,
-		profile: "careful",
-		styles:  styles,
+		start:   start,
 	})
 
 	assert.Equal(t, StyleOrchestrated, form.styleName())
 	assert.Equal(t, "careful", form.styleProfile())
-	assert.Equal(t, careful, form.roles)
+	want := careful
+	want.Cadence = config.CadenceChange
+	assert.Equal(t, want, form.roles)
 	assert.Contains(t, plain(form.View(100)), "careful")
 }
 
@@ -1650,17 +1694,16 @@ func TestRoleFormPlansEveryPhase(t *testing.T) {
 	t.Parallel()
 	roles := testRoles()
 	roles.Cadence = config.CadencePhase
+	start := planStart(1)
+	start.Choices[1].Roles = roles
 	form := newRoleForm(formOptions{
 		catalog: testCatalog(),
-		initial: roles,
 		change:  "rate-limit-api",
 		mode:    "careful",
-		style:   StyleOrchestrated,
-		styles:  planStyles(),
+		start:   start,
 		brief:   rosterBrief(),
 	})
 	require.True(t, form.planning)
-	require.Len(t, form.roster, 2)
 
 	view := plain(form.View(100))
 	assert.Contains(t, view, "1. Phases (1/2)")
@@ -1680,25 +1723,21 @@ func TestRoleFormPlansEveryPhase(t *testing.T) {
 
 	form.setRole(0, orchestrate.Role{Harness: "opencode", Model: "phase-two"})
 	assert.Equal(t, "phase-two", form.roles.Worker.Model)
-	first, ok := orchestrate.FindLineup(form.roster, 1)
-	require.True(t, ok)
-	assert.Equal(t, "claude", first.Worker.Harness, "editing phase 2 leaves phase 1 alone")
+	rows := plain(renderPhasesText(form))
+	assert.Contains(t, rows, "claude · sonnet", "editing phase 2 leaves phase 1 alone")
 
 	form.focus = focusPhases
 	form.Update(press('A', "A"))
-	first, _ = orchestrate.FindLineup(form.roster, 1)
-	assert.Equal(t, "opencode", first.Worker.Harness, "A copies the selected lineup to every phase")
-
-	form.Update(press('s', "s"))
-	require.True(t, form.finished)
-	require.Len(t, form.resultRoster, 2)
-	for _, lineup := range form.resultRoster {
+	sel := submitSelection(t, form)
+	require.Len(t, sel.Roster, 2)
+	for _, lineup := range sel.Roster {
 		assert.Equal(t, "opencode", lineup.Worker.Harness)
 	}
 }
 
-// effortRosterStyles offers a by effort choice with a per-phase roster.
-func effortRosterStyles() []StyleChoice {
+// effortRosterStart offers a by effort choice with a per-phase roster.
+func effortRosterStart(t *testing.T, initial int) *orchestrate.StartPlan {
+	t.Helper()
 	quick := testRoles()
 	quick.Worker = orchestrate.Role{Harness: "claude", Model: "quick-worker"}
 	quick.Reviewers = []orchestrate.Role{{Harness: "claude", Model: "quick-reviewer"}}
@@ -1709,37 +1748,39 @@ func effortRosterStyles() []StyleChoice {
 	careful.Reviewers = []orchestrate.Role{{Harness: "claude", Model: "careful-reviewer"}}
 	careful.Cadence = config.CadencePhase
 
-	return []StyleChoice{
+	roster := []orchestrate.PhaseLineup{
 		{
-			Name:  StyleSingle,
-			Label: "single session",
-			Roles: orchestrate.Roles{Worker: orchestrate.Role{Harness: "claude"}, MaxRounds: 1},
+			Phase:     1,
+			PhaseName: "Phase 1: Storage",
+			Worker:    quick.Worker,
+			Reviewers: quick.Reviewers,
+			Cadence:   quick.Cadence,
+			Profile:   "quick",
 		},
 		{
-			Name:      StyleOrchestrated,
-			Label:     "by effort",
-			Roles:     testRoles(),
-			FinalPlan: testFinalPlan(testRoles()),
-			Roster: []orchestrate.PhaseLineup{
-				{
-					Phase:     1,
-					PhaseName: "Phase 1: Storage",
-					Worker:    quick.Worker,
-					Reviewers: quick.Reviewers,
-					Cadence:   quick.Cadence,
-					Profile:   "quick",
-				},
-				{
-					Phase:     2,
-					PhaseName: "Phase 2: API",
-					Worker:    careful.Worker,
-					Reviewers: careful.Reviewers,
-					Cadence:   careful.Cadence,
-					Profile:   "careful",
-				},
+			Phase:     2,
+			PhaseName: "Phase 2: API",
+			Worker:    careful.Worker,
+			Reviewers: careful.Reviewers,
+			Cadence:   careful.Cadence,
+			Profile:   "careful",
+		},
+	}
+	effortPlan := testFinalStartPlan(t, testRoles(), roster)
+	byEffort := effortPlan.Choices[effortPlan.Initial]
+	byEffort.Label = "by effort"
+
+	return &orchestrate.StartPlan{
+		Initial: initial,
+		Choices: []orchestrate.StartChoice{
+			{
+				Style: StyleSingle,
+				Label: "single session",
+				Roles: orchestrate.Roles{Worker: orchestrate.Role{Harness: "claude"}, MaxRounds: 1},
 			},
+			byEffort,
+			{Style: StyleOrchestrated, Label: "orchestrated", Roles: testRoles()},
 		},
-		{Name: StyleOrchestrated, Label: "orchestrated", Roles: testRoles()},
 	}
 }
 
@@ -1752,24 +1793,14 @@ func TestRoleFormEffortRosterAndBadges(t *testing.T) {
 
 	form := newRoleForm(formOptions{
 		catalog:       testCatalog(),
-		initial:       testRoles(),
 		change:        "rate-limit-api",
-		style:         StyleOrchestrated,
-		styles:        effortRosterStyles(),
+		start:         effortRosterStart(t, 1),
 		brief:         brief,
 		profileName:   "quick",
 		profileSource: "effort easy",
 	})
 
 	require.True(t, form.planning)
-	first, ok := orchestrate.FindLineup(form.roster, 1)
-	require.True(t, ok)
-	assert.Equal(t, "quick", first.Profile)
-	assert.Equal(t, "quick-worker", first.Worker.Model)
-	second, ok := orchestrate.FindLineup(form.roster, 2)
-	require.True(t, ok)
-	assert.Equal(t, "careful", second.Profile)
-	assert.Equal(t, "careful-worker", second.Worker.Model)
 
 	header := plain(form.renderHeader(160))
 	assert.Contains(t, header, "Effort: easy")
@@ -1782,11 +1813,9 @@ func TestRoleFormEffortRosterAndBadges(t *testing.T) {
 
 	// Navigating away keeps the prefill; editing the phase clears it.
 	form.Update(tea.KeyPressMsg{Code: tea.KeyDown})
-	first, _ = orchestrate.FindLineup(form.roster, 1)
-	assert.Equal(t, "quick", first.Profile)
+	rows = plain(renderPhasesText(form))
+	assert.Contains(t, rows, "from quick")
 	form.setRole(0, orchestrate.Role{Harness: "claude", Model: "edited"})
-	second, _ = orchestrate.FindLineup(form.roster, 2)
-	assert.Empty(t, second.Profile, "an edit clears the profile that prefilled the row")
 	rows = plain(renderPhasesText(form))
 	assert.Contains(t, rows, "edited")
 	assert.NotContains(t, rows, "from careful")
@@ -1794,14 +1823,14 @@ func TestRoleFormEffortRosterAndBadges(t *testing.T) {
 	// Applying the edited lineup to every phase is an edit too, so no row
 	// keeps a profile that prefilled it.
 	form.applyToAll()
-	for _, phase := range form.phases {
-		lineup, ok := orchestrate.FindLineup(form.roster, phase.Number)
-		require.True(t, ok)
-		assert.Empty(t, lineup.Profile)
-	}
 	rows = plain(renderPhasesText(form))
 	assert.NotContains(t, rows, "from quick")
 	assert.NotContains(t, rows, "from careful")
+
+	sel := submitSelection(t, form)
+	for _, lineup := range sel.Roster {
+		assert.Empty(t, lineup.Profile)
+	}
 }
 
 // renderPhasesText renders the phase rows without the narrow two-column pane.
@@ -1813,27 +1842,24 @@ func renderPhasesText(form *roleForm) string {
 
 func TestRoleFormStyleChangeUsesEffortRoster(t *testing.T) {
 	t.Parallel()
-	styles := planStyles()
-	styles = append(styles, effortRosterStyles()[1])
+	start := planStart(1)
+	start.Choices = append(start.Choices, effortRosterStart(t, 1).Choices[1])
 	form := newRoleForm(formOptions{
 		catalog: testCatalog(),
-		initial: testRoles(),
 		change:  "rate-limit-api",
-		style:   StyleOrchestrated,
-		profile: "careful",
-		styles:  styles,
+		start:   start,
 		brief:   rosterBrief(),
 	})
-	first, _ := orchestrate.FindLineup(form.roster, 1)
-	assert.Empty(t, first.Profile, "the careful profile fills every phase")
+	assert.NotContains(t, plain(renderPhasesText(form)), "from quick", "the careful profile fills every phase")
 
 	form.Update(tea.KeyPressMsg{Code: tea.KeyTab})
 	form.Update(tea.KeyPressMsg{Code: tea.KeyTab})
 	form.Update(tea.KeyPressMsg{Code: tea.KeyRight})
 	assert.Equal(t, "by effort", form.styleLabel())
-	first, _ = orchestrate.FindLineup(form.roster, 1)
+	sel := submitSelection(t, form)
+	first, _ := orchestrate.FindLineup(sel.Roster, 1)
 	assert.Equal(t, "quick", first.Profile)
-	second, _ := orchestrate.FindLineup(form.roster, 2)
+	second, _ := orchestrate.FindLineup(sel.Roster, 2)
 	assert.Equal(t, "careful", second.Profile)
 	assert.Equal(t, config.CadencePhase, second.Cadence, "the phase keeps its profile's cadence")
 }
@@ -1845,15 +1871,13 @@ func TestRoleFormEditsFinalGateRow(t *testing.T) {
 		Reviewers: []orchestrate.Role{{Harness: "opencode", Tier: "mid"}},
 		MaxRounds: 2,
 	}
-	styles := planStyles()
-	styles[1].Final = final
+	start := planStart(1)
+	start.Choices[1].Final = final
 	form := newRoleForm(formOptions{
 		catalog: testCatalog(),
-		initial: styles[1].Roles,
 		change:  "rate-limit-api",
 		mode:    "careful",
-		style:   StyleOrchestrated,
-		styles:  styles,
+		start:   start,
 		brief:   rosterBrief(),
 	})
 
@@ -1906,10 +1930,10 @@ func TestRoleFormStyleChangeSwapsFinalGate(t *testing.T) {
 		Worker:    orchestrate.Role{Harness: "opencode", Tier: "mid"},
 		MaxRounds: 3,
 	}
-	styles := planStyles()
-	styles[1].Final = first
-	styles = append(styles, StyleChoice{
-		Name:    StyleOrchestrated,
+	start := planStart(1)
+	start.Choices[1].Final = first
+	start.Choices = append(start.Choices, orchestrate.StartChoice{
+		Style:   StyleOrchestrated,
 		Label:   "fast",
 		Profile: "fast",
 		Roles:   testRoles(),
@@ -1918,12 +1942,9 @@ func TestRoleFormStyleChangeSwapsFinalGate(t *testing.T) {
 	})
 	form := newRoleForm(formOptions{
 		catalog: testCatalog(),
-		initial: styles[1].Roles,
-		final:   first,
 		change:  "rate-limit-api",
 		mode:    "careful",
-		style:   StyleOrchestrated,
-		styles:  styles,
+		start:   start,
 		brief:   rosterBrief(),
 	})
 	require.NotNil(t, form.final)
@@ -1951,15 +1972,13 @@ func TestRoleFormSinglePhaseCanEditFinalGate(t *testing.T) {
 		Reviewers: []orchestrate.Role{{Harness: "opencode", Tier: "mid"}},
 		MaxRounds: 2,
 	}
-	styles := planStyles()
-	styles[1].Final = final
+	start := planStart(1)
+	start.Choices[1].Final = final
 	form := newRoleForm(formOptions{
 		catalog: testCatalog(),
-		initial: styles[1].Roles,
 		change:  "rate-limit-api",
 		mode:    "careful",
-		style:   StyleOrchestrated,
-		styles:  styles,
+		start:   start,
 		brief:   brief,
 	})
 	require.False(t, form.planning, "one phase needs no phase plan")
@@ -2006,8 +2025,7 @@ func TestRoleFormResumeKeepsSavedFinalGate(t *testing.T) {
 		catalog: testCatalog(),
 		change:  "rate-limit-api",
 		mode:    "careful",
-		style:   StyleOrchestrated,
-		styles:  planStyles(),
+		start:   planStart(1),
 		brief:   rosterBrief(),
 		resume:  &ResumeInfo{ID: "run-1"},
 		plan:    plan,
@@ -2034,19 +2052,16 @@ func TestRoleFormSingleSessionHasNoRoster(t *testing.T) {
 	t.Parallel()
 	form := newRoleForm(formOptions{
 		catalog: testCatalog(),
-		initial: planStyles()[0].Roles,
 		change:  "rate-limit-api",
 		mode:    "careful",
-		style:   StyleSingle,
-		styles:  planStyles(),
+		start:   planStart(0),
 		brief:   rosterBrief(),
 	})
 	require.False(t, form.planning)
 	assert.Empty(t, form.roster)
 
-	form.Update(press('s', "s"))
-	require.True(t, form.finished)
-	assert.Empty(t, form.resultRoster)
+	sel := submitSelection(t, form)
+	assert.Empty(t, sel.Roster)
 }
 
 func TestRoleFormResumeKeepsSavedRoster(t *testing.T) {
@@ -2074,11 +2089,14 @@ func TestRoleFormResumeKeepsSavedRoster(t *testing.T) {
 		catalog: testCatalog(),
 		change:  "rate-limit-api",
 		mode:    "careful",
-		style:   StyleOrchestrated,
-		styles:  []StyleChoice{{Name: StyleOrchestrated, Label: "careful", Profile: "careful", Roles: testRoles()}},
-		brief:   rosterBrief(),
-		resume:  &ResumeInfo{ID: "run-1"},
-		plan:    plan,
+		start: &orchestrate.StartPlan{
+			Choices: []orchestrate.StartChoice{
+				{Style: StyleOrchestrated, Label: "careful", Profile: "careful", Roles: testRoles()},
+			},
+		},
+		brief:  rosterBrief(),
+		resume: &ResumeInfo{ID: "run-1"},
+		plan:   plan,
 	})
 	require.True(t, form.planning)
 	require.Len(t, form.roster, 2)
@@ -2103,11 +2121,14 @@ func TestRoleFormResumeWithoutRosterKeepsBoundaryPicker(t *testing.T) {
 		catalog: testCatalog(),
 		change:  "rate-limit-api",
 		mode:    "careful",
-		style:   StyleOrchestrated,
-		styles:  []StyleChoice{{Name: StyleOrchestrated, Label: "careful", Profile: "careful", Roles: testRoles()}},
-		brief:   rosterBrief(),
-		resume:  &ResumeInfo{ID: "run-1"},
-		plan:    plan,
+		start: &orchestrate.StartPlan{
+			Choices: []orchestrate.StartChoice{
+				{Style: StyleOrchestrated, Label: "careful", Profile: "careful", Roles: testRoles()},
+			},
+		},
+		brief:  rosterBrief(),
+		resume: &ResumeInfo{ID: "run-1"},
+		plan:   plan,
 	})
 	require.False(t, form.planning, "an old run keeps the per-phase picker")
 
@@ -2129,11 +2150,12 @@ func TestRoleFormResumeKeepsSavedAgentOutsideCatalog(t *testing.T) {
 		catalog: testCatalog(),
 		change:  "rate-limit-api",
 		mode:    "careful",
-		style:   StyleOrchestrated,
-		styles:  []StyleChoice{{Name: StyleOrchestrated, Label: "careful", Roles: legacy}},
-		brief:   rosterBrief(),
-		resume:  &ResumeInfo{ID: "run-1"},
-		plan:    plan,
+		start: &orchestrate.StartPlan{
+			Choices: []orchestrate.StartChoice{{Style: StyleOrchestrated, Label: "careful", Roles: legacy}},
+		},
+		brief:  rosterBrief(),
+		resume: &ResumeInfo{ID: "run-1"},
+		plan:   plan,
 	})
 
 	assert.Equal(t, legacy.Worker, form.roles.Worker,
@@ -2160,11 +2182,12 @@ func TestRoleFormResumeCancelReturnsNoPlan(t *testing.T) {
 		catalog: testCatalog(),
 		change:  "rate-limit-api",
 		mode:    "careful",
-		style:   StyleOrchestrated,
-		styles:  []StyleChoice{{Name: StyleOrchestrated, Label: "careful", Roles: testRoles()}},
-		brief:   rosterBrief(),
-		resume:  &ResumeInfo{ID: "run-1"},
-		plan:    plan,
+		start: &orchestrate.StartPlan{
+			Choices: []orchestrate.StartChoice{{Style: StyleOrchestrated, Label: "careful", Roles: testRoles()}},
+		},
+		brief:  rosterBrief(),
+		resume: &ResumeInfo{ID: "run-1"},
+		plan:   plan,
 	})
 
 	form.Update(press('q', "q"))
@@ -2178,11 +2201,9 @@ func TestRoleFormStyleChangeBuildsAndClearsRoster(t *testing.T) {
 	t.Parallel()
 	form := newRoleForm(formOptions{
 		catalog: testCatalog(),
-		initial: planStyles()[0].Roles,
 		change:  "rate-limit-api",
 		mode:    "careful",
-		style:   StyleSingle,
-		styles:  planStyles(),
+		start:   planStart(0),
 		brief:   rosterBrief(),
 	})
 	require.False(t, form.planning)
@@ -2232,31 +2253,29 @@ func groupedBrief() *implement.Brief {
 	}
 }
 
-// groupedStyles offers a single session, the current config, and a careful
+// groupedStart offers a single session, the current config, and a careful
 // profile with a wider team count.
-func groupedStyles() []StyleChoice {
-	styles := planStyles()
-	styles[0].Teams = 1
-	styles[1].Teams = 1
-	styles = append(styles, StyleChoice{
-		Name:    StyleOrchestrated,
+func groupedStart(initial int) *orchestrate.StartPlan {
+	start := planStart(initial)
+	start.Choices[0].Teams = 1
+	start.Choices[1].Teams = 1
+	start.Choices = append(start.Choices, orchestrate.StartChoice{
+		Style:   StyleOrchestrated,
 		Label:   "careful",
 		Profile: "careful",
 		Roles:   testRoles(),
 		Teams:   3,
 	})
-	return styles
+	return start
 }
 
 func TestRoleFormHidesTeamsWithoutGroup(t *testing.T) {
 	t.Parallel()
 	form := newRoleForm(formOptions{
 		catalog: testCatalog(),
-		initial: testRoles(),
 		change:  "rate-limit-api",
 		mode:    "careful",
-		style:   StyleOrchestrated,
-		styles:  planStyles(),
+		start:   planStart(1),
 		brief:   rosterBrief(),
 	})
 
@@ -2270,11 +2289,9 @@ func TestRoleFormShowsTeamsGuidanceForSingleSession(t *testing.T) {
 	t.Parallel()
 	form := newRoleForm(formOptions{
 		catalog: testCatalog(),
-		initial: planStyles()[0].Roles,
 		change:  "rate-limit-api",
 		mode:    "careful",
-		style:   StyleSingle,
-		styles:  groupedStyles(),
+		start:   groupedStart(0),
 		brief:   groupedBrief(),
 	})
 
@@ -2293,12 +2310,9 @@ func TestRoleFormChangesTeamsWithinWidestGroup(t *testing.T) {
 	t.Parallel()
 	form := newRoleForm(formOptions{
 		catalog: testCatalog(),
-		initial: testRoles(),
 		change:  "rate-limit-api",
-		style:   StyleOrchestrated,
-		styles:  groupedStyles(),
+		start:   groupedStart(1),
 		brief:   groupedBrief(),
-		teams:   1,
 	})
 	require.True(t, form.showTeams())
 	assert.Equal(t, 3, form.teamLimit(), "the panel group is the widest")
@@ -2331,10 +2345,8 @@ func TestRoleFormRosterMarksGroupedPhases(t *testing.T) {
 	t.Parallel()
 	form := newRoleForm(formOptions{
 		catalog: testCatalog(),
-		initial: testRoles(),
 		change:  "rate-limit-api",
-		style:   StyleOrchestrated,
-		styles:  groupedStyles(),
+		start:   groupedStart(1),
 		brief:   groupedBrief(),
 	})
 	require.True(t, form.planning)
@@ -2349,10 +2361,8 @@ func TestRoleFormStyleChangeLoadsTeamCount(t *testing.T) {
 	t.Parallel()
 	form := newRoleForm(formOptions{
 		catalog: testCatalog(),
-		initial: testRoles(),
 		change:  "rate-limit-api",
-		style:   StyleOrchestrated,
-		styles:  groupedStyles(),
+		start:   groupedStart(1),
 		brief:   groupedBrief(),
 	})
 	require.Equal(t, 1, form.teams)
@@ -2369,7 +2379,7 @@ func TestRoleFormStyleChangeLoadsTeamCount(t *testing.T) {
 
 func TestRoleFormResumeStartsFromSavedTeams(t *testing.T) {
 	t.Parallel()
-	styles := groupedStyles()[2:]
+	start := &orchestrate.StartPlan{Choices: groupedStart(2).Choices[2:]}
 	plan := &orchestrate.ResumePlan{
 		RunID: "run-1",
 		Roles: testRoles(),
@@ -2379,9 +2389,7 @@ func TestRoleFormResumeStartsFromSavedTeams(t *testing.T) {
 		catalog: testCatalog(),
 		change:  "rate-limit-api",
 		mode:    "careful",
-		style:   StyleOrchestrated,
-		profile: "careful",
-		styles:  styles,
+		start:   start,
 		brief:   groupedBrief(),
 		resume:  &ResumeInfo{ID: "run-1"},
 		plan:    plan,
@@ -2409,12 +2417,12 @@ func TestRoleFormPreviewWithoutHandoff(t *testing.T) {
 	}
 	form := newRoleForm(formOptions{
 		catalog: testCatalog(),
-		initial: testRoles(),
 		change:  "rate-limit-api",
 		mode:    "careful",
-		style:   StyleOrchestrated,
-		styles: []StyleChoice{
-			{Name: StyleOrchestrated, Label: "careful", Profile: "careful", Roles: testRoles()},
+		start: &orchestrate.StartPlan{
+			Choices: []orchestrate.StartChoice{
+				{Style: StyleOrchestrated, Label: "careful", Profile: "careful", Roles: testRoles()},
+			},
 		},
 		brief: brief,
 	})
@@ -2436,12 +2444,12 @@ func TestRoleFormShowsResumeInfo(t *testing.T) {
 	}
 	form := newRoleForm(formOptions{
 		catalog: testCatalog(),
-		initial: testRoles(),
 		change:  "rate-limit-api",
 		mode:    "careful",
-		style:   StyleOrchestrated,
-		styles: []StyleChoice{
-			{Name: StyleOrchestrated, Label: "careful", Profile: "careful", Roles: testRoles()},
+		start: &orchestrate.StartPlan{
+			Choices: []orchestrate.StartChoice{
+				{Style: StyleOrchestrated, Label: "careful", Profile: "careful", Roles: testRoles()},
+			},
 		},
 		brief: brief,
 		resume: &ResumeInfo{
@@ -2496,9 +2504,10 @@ func TestRoleFormResumeFinalGateStage(t *testing.T) {
 		catalog: testCatalog(),
 		change:  "rate-limit-api",
 		mode:    "careful",
-		style:   StyleOrchestrated,
-		styles: []StyleChoice{
-			{Name: StyleOrchestrated, Label: "careful", Profile: "careful", Roles: roles},
+		start: &orchestrate.StartPlan{
+			Choices: []orchestrate.StartChoice{
+				{Style: StyleOrchestrated, Label: "careful", Profile: "careful", Roles: roles},
+			},
 		},
 		brief: brief,
 		plan:  plan,
@@ -2539,9 +2548,10 @@ func TestRoleFormResumeIntegrationStage(t *testing.T) {
 		initial: roles,
 		change:  "rate-limit-api",
 		mode:    "careful",
-		style:   StyleOrchestrated,
-		styles: []StyleChoice{
-			{Name: StyleOrchestrated, Label: "careful", Profile: "careful", Roles: roles},
+		start: &orchestrate.StartPlan{
+			Choices: []orchestrate.StartChoice{
+				{Style: StyleOrchestrated, Label: "careful", Profile: "careful", Roles: roles},
+			},
 		},
 		brief: brief,
 		resume: &ResumeInfo{
@@ -6255,18 +6265,6 @@ func TestPickerModelAppliesRefreshedCatalog(t *testing.T) {
 	}, claude.Models)
 }
 
-// lastPhaseFinalPlan plans the final gate the way the CLI does: the last phase
-// supplies the worker and the change phases supply fallback reviewers.
-func lastPhaseFinalPlan(roles orchestrate.Roles) func([]orchestrate.PhaseLineup) (*orchestrate.FinalLineup, error) {
-	return func(roster []orchestrate.PhaseLineup) (*orchestrate.FinalLineup, error) {
-		last := roles
-		if lineup, ok := orchestrate.LastLineup(roster); ok {
-			last = lineup.Roles(roles.MaxRounds)
-		}
-		return orchestrate.PlanFinal(config.Config{}, roster, last)
-	}
-}
-
 // runScopeForm is a two-phase orchestrated start with different cadences and
 // profile markers, so run-wide edits have something to preserve.
 func runScopeForm(t *testing.T, worker orchestrate.Role, reviewers []orchestrate.Role) *roleForm {
@@ -6294,18 +6292,12 @@ func runScopeForm(t *testing.T, worker orchestrate.Role, reviewers []orchestrate
 			Profile:   "careful",
 		},
 	}
-	styles := planStyles()
-	styles[1].Final = nil
-	styles[1].FinalPlan = lastPhaseFinalPlan(roles)
 	return newRoleForm(formOptions{
 		catalog: testCatalog(),
-		initial: roles,
 		change:  "rate-limit-api",
 		mode:    "careful",
-		style:   StyleOrchestrated,
-		styles:  styles,
+		start:   testFinalStartPlan(t, roles, roster),
 		brief:   rosterBrief(),
-		roster:  roster,
 	})
 }
 
@@ -6424,12 +6416,16 @@ func TestRoleFormExplicitFinalSurvivesRunEdit(t *testing.T) {
 		MaxRounds:     2,
 		ReviewersFrom: orchestrate.FinalReviewersFromFinal,
 	}
-	form := runScopeForm(t, roles.Worker, roles.Reviewers)
-	form.opts.styles[form.style].Final = configured
-	form.opts.styles[form.style].FinalPlan = nil
-	form.final = nil
-	form.recomputeFinal()
-	require.NotNil(t, form.final)
+	start := planStart(1)
+	start.Choices[1].Roles = roles
+	start.Choices[1].Final = configured
+	form := newRoleForm(formOptions{
+		catalog: testCatalog(),
+		change:  "rate-limit-api",
+		mode:    "careful",
+		start:   start,
+		brief:   rosterBrief(),
+	})
 
 	finalWorker := orchestrate.Role{Harness: "opencode", Model: "final-worker"}
 	finalReviewer := orchestrate.Role{Harness: "claude", Model: "final-reviewer"}
@@ -6437,18 +6433,19 @@ func TestRoleFormExplicitFinalSurvivesRunEdit(t *testing.T) {
 	require.Equal(t, scopeFinal, form.scope)
 	form.setRole(0, finalWorker)
 	form.setRole(1, finalReviewer)
-	require.Equal(t, orchestrate.FinalReviewersFromFinal, form.final.ReviewersFrom)
 
 	form.selectRow(0)
 	require.Equal(t, scopeRun, form.scope)
 	form.setRole(0, orchestrate.Role{Harness: "opencode", Model: "run-worker"})
 	form.setRole(1, orchestrate.Role{Harness: "claude", Model: "run-reviewer"})
 
-	require.NotNil(t, form.final)
-	assert.Equal(t, finalWorker, form.final.Worker,
+	sel := submitSelection(t, form)
+	require.NotNil(t, sel.Final)
+	assert.Equal(t, finalWorker, sel.Final.Worker,
 		"an explicitly edited final worker survives a later run-wide edit")
-	assert.Equal(t, []orchestrate.Role{finalReviewer}, form.final.Reviewers,
+	assert.Equal(t, []orchestrate.Role{finalReviewer}, sel.Final.Reviewers,
 		"an explicitly edited final reviewer list survives a later run-wide edit")
+	assert.Equal(t, orchestrate.FinalReviewersFromFinal, sel.Final.ReviewersFrom)
 }
 
 func TestRoleFormRunScopeManagesMultipleReviewers(t *testing.T) {
@@ -6541,11 +6538,9 @@ func TestRoleFormOnePhaseKeepsRunControlsWithoutAllRow(t *testing.T) {
 	}
 	form := newRoleForm(formOptions{
 		catalog: testCatalog(),
-		initial: testRoles(),
 		change:  "rate-limit-api",
 		mode:    "careful",
-		style:   StyleOrchestrated,
-		styles:  planStyles(),
+		start:   planStart(1),
 		brief:   brief,
 	})
 	require.False(t, form.planning)
@@ -6605,11 +6600,12 @@ func TestRoleFormOnePhaseRosterHasNoAllRow(t *testing.T) {
 		catalog: testCatalog(),
 		change:  "rate-limit-api",
 		mode:    "careful",
-		style:   StyleOrchestrated,
-		styles:  []StyleChoice{{Name: StyleOrchestrated, Label: "careful", Roles: testRoles()}},
-		brief:   brief,
-		resume:  &ResumeInfo{ID: "run-1"},
-		plan:    plan,
+		start: &orchestrate.StartPlan{
+			Choices: []orchestrate.StartChoice{{Style: StyleOrchestrated, Label: "careful", Roles: testRoles()}},
+		},
+		brief:  brief,
+		resume: &ResumeInfo{ID: "run-1"},
+		plan:   plan,
 	})
 	require.True(t, form.planning)
 	require.False(t, form.hasRunRow(), "one phase needs no redundant scope row")
@@ -6646,18 +6642,12 @@ func mixedRunScopeForm(t *testing.T) *roleForm {
 	t.Helper()
 	roster := mixedRoster()
 	roles := roster[0].Roles(3)
-	styles := planStyles()
-	styles[1].Final = nil
-	styles[1].FinalPlan = lastPhaseFinalPlan(roles)
 	return newRoleForm(formOptions{
 		catalog: testCatalog(),
-		initial: roles,
 		change:  "rate-limit-api",
 		mode:    "careful",
-		style:   StyleOrchestrated,
-		styles:  styles,
+		start:   testFinalStartPlan(t, roles, roster),
 		brief:   rosterBrief(),
-		roster:  roster,
 	})
 }
 
@@ -6704,13 +6694,14 @@ func resumedMixedFormAt(
 		catalog: testCatalog(),
 		change:  "rate-limit-api",
 		mode:    "careful",
-		style:   StyleOrchestrated,
-		styles: []StyleChoice{{
-			Name:    StyleOrchestrated,
-			Label:   "careful",
-			Profile: "careful",
-			Roles:   plan.Roles,
-		}},
+		start: &orchestrate.StartPlan{
+			Choices: []orchestrate.StartChoice{{
+				Style:   StyleOrchestrated,
+				Label:   "careful",
+				Profile: "careful",
+				Roles:   plan.Roles,
+			}},
+		},
 		brief:  brief,
 		resume: &ResumeInfo{ID: "run-1"},
 		plan:   plan,
@@ -6924,7 +6915,6 @@ func TestRoleFormResumeRunEditKeepsExplicitFinal(t *testing.T) {
 		ReviewersFrom: orchestrate.FinalReviewersFromFinal,
 	}
 	form := resumedMixedForm(t, explicit, 1)
-	require.False(t, form.finalWorkerFromRun, "an explicit final worker is not inherited")
 
 	form.setRole(0, orchestrate.Role{Harness: "opencode", Model: "run-worker"})
 	form.setRole(1, orchestrate.Role{Harness: "claude", Model: "run-reviewer"})
@@ -6968,7 +6958,15 @@ func TestRoleFormDiscoveryRefreshKeepsMixedLineup(t *testing.T) {
 
 func TestRoleFormStyleChangeRebuildsMixedRun(t *testing.T) {
 	t.Parallel()
-	form := mixedRunScopeForm(t)
+	start := planStart(2)
+	start.Choices = append(start.Choices, testFinalStartPlan(t, testRoles(), mixedRoster()).Choices[1])
+	form := newRoleForm(formOptions{
+		catalog: testCatalog(),
+		change:  "rate-limit-api",
+		mode:    "careful",
+		start:   start,
+		brief:   rosterBrief(),
+	})
 	require.True(t, form.runWorkerMixed)
 	require.True(t, form.runReviewersMixed)
 
@@ -6976,22 +6974,21 @@ func TestRoleFormStyleChangeRebuildsMixedRun(t *testing.T) {
 	form.Update(tea.KeyPressMsg{Code: tea.KeyTab})
 	require.Equal(t, focusHeader, form.focus)
 	form.Update(tea.KeyPressMsg{Code: tea.KeyLeft})
-	require.False(t, form.planning)
-	assert.False(t, form.runWorkerMixed)
-	assert.False(t, form.runReviewersMixed)
-	assert.NotContains(t, plain(form.View(120)), "All phases")
-
-	form.Update(tea.KeyPressMsg{Code: tea.KeyRight})
 	require.True(t, form.planning)
 	require.Len(t, form.roster, 2)
 	for _, lineup := range form.roster {
 		assert.Equal(t, testRoles().Worker, lineup.Worker,
 			"a style change rebuilds a uniform roster instead of keeping the mixed one")
 	}
-	form.changePhase(-1)
 	require.Equal(t, scopeRun, form.scope)
 	assert.False(t, form.runWorkerMixed)
 	assert.False(t, form.runReviewersMixed)
+
+	form.Update(tea.KeyPressMsg{Code: tea.KeyLeft})
+	require.False(t, form.planning)
+	assert.False(t, form.runWorkerMixed)
+	assert.False(t, form.runReviewersMixed)
+	assert.NotContains(t, plain(form.View(120)), "All phases")
 }
 
 func TestRoleFormSinglePhaseAndBoundaryHaveNoMixedRunState(t *testing.T) {
@@ -6999,11 +6996,9 @@ func TestRoleFormSinglePhaseAndBoundaryHaveNoMixedRunState(t *testing.T) {
 	phase := rosterPhases()[0]
 	single := newRoleForm(formOptions{
 		catalog: testCatalog(),
-		initial: testRoles(),
 		change:  "rate-limit-api",
 		mode:    "careful",
-		style:   StyleOrchestrated,
-		styles:  planStyles(),
+		start:   planStart(1),
 		brief: &implement.Brief{
 			Phase:  phase,
 			Next:   phase.Tasks[0],
@@ -8026,4 +8021,115 @@ func TestAgentDoingSanitizesNoiseAndWorktreePaths(t *testing.T) {
 		Log:       "  verifying test suite  ",
 	})
 	assert.Equal(t, "verifying test suite", m.agents[0].doing)
+}
+
+func TestRoleFormCyclesCadenceOnOnePhaseStartScreen(t *testing.T) {
+	t.Parallel()
+	roles := testRoles()
+	roles.Cadence = config.CadenceChange
+	form := newRoleForm(formOptions{
+		catalog: testCatalog(),
+		change:  "rate-limit-api",
+		start:   testFinalStartPlan(t, roles, nil),
+		brief: &implement.Brief{
+			Phase:  change.Phase{Number: 1, Name: "Core"},
+			Phases: []change.Phase{{Number: 1, Name: "Core"}},
+		},
+	})
+
+	require.NotNil(t, form.draft)
+	require.False(t, form.planning, "one-phase start without roster does not plan per phase")
+	require.True(t, form.hasMasterPane(), "final gate still shows the master pane")
+	require.NotNil(t, form.final)
+	require.Equal(t, orchestrate.FinalReviewersFromRun, form.final.ReviewersFrom)
+
+	// Focus the phases pane and cycle cadence off "change".
+	form.Update(tea.KeyPressMsg{Code: tea.KeyTab})
+	require.Equal(t, focusPhases, form.focus)
+	form.Update(press('c', "c"))
+
+	assert.Equal(t, config.CadencePhase, form.roles.Cadence)
+	assert.Nil(t, form.final, "leaving change cadence drops inherited final reviewers and turns off an empty gate")
+
+	sel := submitSelection(t, form)
+	assert.Equal(t, config.CadencePhase, sel.Roles.Cadence)
+	assert.Nil(t, sel.Final)
+}
+
+func TestRoleFormApplyCatalogSyncsDraftAndPreservesProfile(t *testing.T) {
+	t.Parallel()
+	initialCatalog := Catalog{
+		Harnesses: []HarnessChoice{
+			{
+				Name:      "claude",
+				Installed: true,
+				Models:    []ModelChoice{{Model: "sonnet"}},
+			},
+		},
+	}
+	missingRole := orchestrate.Role{Harness: "opencode", Model: "gpt-5"}
+	roles := orchestrate.Roles{
+		Worker:    missingRole,
+		Reviewers: []orchestrate.Role{{Harness: "claude", Model: "sonnet"}},
+		Cadence:   config.CadencePhase,
+		MaxRounds: 2,
+	}
+	phases := []change.Phase{
+		{Number: 1, Name: "First"},
+		{Number: 2, Name: "Second"},
+	}
+	start := &orchestrate.StartPlan{
+		Initial: 0,
+		Choices: []orchestrate.StartChoice{
+			{
+				Style: orchestrate.StyleOrchestrated,
+				Label: "Orchestrated",
+				Roles: roles,
+				Roster: []orchestrate.PhaseLineup{
+					{
+						Phase:     1,
+						PhaseName: "First",
+						Profile:   "fast",
+						Worker:    missingRole,
+						Reviewers: []orchestrate.Role{{Harness: "claude", Model: "sonnet"}},
+						Cadence:   config.CadencePhase,
+					},
+					{
+						Phase:     2,
+						PhaseName: "Second",
+						Profile:   "deep",
+						Worker:    orchestrate.Role{Harness: "claude", Model: "sonnet"},
+						Reviewers: []orchestrate.Role{{Harness: "claude", Model: "sonnet"}},
+						Cadence:   config.CadencePhase,
+					},
+				},
+			},
+		},
+	}
+
+	form := newRoleForm(formOptions{
+		catalog: initialCatalog,
+		change:  "rate-limit-api",
+		start:   start,
+		brief: &implement.Brief{
+			Phase:  phases[0],
+			Phases: phases,
+		},
+	})
+
+	refreshedCatalog := Catalog{
+		Harnesses: []HarnessChoice{
+			{
+				Name:      "codex",
+				Installed: true,
+				Models:    []ModelChoice{{Model: "o3"}},
+			},
+		},
+	}
+	form.Update(catalogMsg{catalog: refreshedCatalog})
+
+	sel := submitSelection(t, form)
+	require.Len(t, sel.Roster, 2)
+	assert.Equal(t, orchestrate.Role{Harness: "codex"}, sel.Roster[0].Worker)
+	assert.Equal(t, "fast", sel.Roster[0].Profile, "background discovery keeps prefilled phase profile")
 }
