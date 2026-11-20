@@ -349,6 +349,9 @@ type CloseoutConfig struct {
 	// Worker is the role that writes the close-out: harness, harness:tier, or
 	// harness@model. Empty uses the final gate's worker.
 	Worker string `toml:"worker"`
+	// AutoClose folds a written close-out into the decision ADR and removes
+	// the change folder before landing.
+	AutoClose bool `toml:"auto_close"`
 }
 
 // Implement styles. A session is one interactive harness. An orchestrated run

@@ -600,3 +600,94 @@ func TestStoreLegacyAndCommitMetadataRoundTrip(t *testing.T) {
 	assert.Equal(t, "Add token bucket limiter", reloaded.Checkpoints[0].CommitSubject)
 	assert.Equal(t, "Prevent single clients from starving shared workers.", reloaded.Checkpoints[0].CommitBody)
 }
+
+func TestCloseStateRoundTrip(t *testing.T) {
+	t.Parallel()
+	store, _ := newStore(t)
+
+	run, err := store.New("auto-close", "", fixedNow)
+	require.NoError(t, err)
+	assert.Nil(t, run.Close)
+
+	run.Close = &orchestrate.CloseState{
+		Status:  orchestrate.CloseDone,
+		ADRPath: "docs/decisions/auto-close.md",
+	}
+	run.Checkpoints = append(run.Checkpoints, orchestrate.Checkpoint{
+		Name:  "close",
+		Ref:   "refs/good-vibes/auto-close/close",
+		Phase: 1,
+		Close: true,
+	})
+	require.NoError(t, store.Save(run))
+
+	loaded, err := store.Load(run.ID)
+	require.NoError(t, err)
+	require.NotNil(t, loaded.Close)
+	assert.Equal(t, orchestrate.CloseDone, loaded.Close.Status)
+	assert.Equal(t, "docs/decisions/auto-close.md", loaded.Close.ADRPath)
+	require.Len(t, loaded.Checkpoints, 1)
+	assert.True(t, loaded.Checkpoints[0].Close)
+}
+
+func TestCloseLine(t *testing.T) {
+	t.Parallel()
+	tests := []struct {
+		name string
+		run  *orchestrate.Run
+		want string
+	}{
+		{name: "nil run", run: nil, want: ""},
+		{name: "no close state", run: &orchestrate.Run{}, want: ""},
+		{
+			name: "pending",
+			run:  &orchestrate.Run{Close: &orchestrate.CloseState{Status: orchestrate.ClosePending}},
+			want: "pending",
+		},
+		{
+			name: "closed with path",
+			run: &orchestrate.Run{Close: &orchestrate.CloseState{
+				Status:  orchestrate.CloseDone,
+				ADRPath: "docs/decisions/auto-close.md",
+			}},
+			want: "closed (docs/decisions/auto-close.md)",
+		},
+		{
+			name: "closed without path",
+			run:  &orchestrate.Run{Close: &orchestrate.CloseState{Status: orchestrate.CloseDone}},
+			want: "closed",
+		},
+		{
+			name: "skipped with reason",
+			run: &orchestrate.Run{Close: &orchestrate.CloseState{
+				Status: orchestrate.CloseSkipped,
+				Reason: "close-out failed",
+			}},
+			want: "skipped (close-out failed)",
+		},
+		{
+			name: "skipped without reason",
+			run:  &orchestrate.Run{Close: &orchestrate.CloseState{Status: orchestrate.CloseSkipped}},
+			want: "skipped",
+		},
+		{
+			name: "failed with reason",
+			run: &orchestrate.Run{Close: &orchestrate.CloseState{
+				Status: orchestrate.CloseFailed,
+				Reason: "id clash",
+			}},
+			want: "failed (id clash)",
+		},
+		{
+			name: "failed without reason",
+			run:  &orchestrate.Run{Close: &orchestrate.CloseState{Status: orchestrate.CloseFailed}},
+			want: "failed",
+		},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+			assert.Equal(t, tt.want, orchestrate.CloseLine(tt.run))
+		})
+	}
+}

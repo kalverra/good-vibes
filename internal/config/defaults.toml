@@ -218,6 +218,8 @@ enabled = true
 # Role that writes it: harness, harness:tier, or harness@model. Empty uses the
 # final gate's worker.
 worker = ""
+# Fold closeout.md into the decision ADR and remove changes/<slug>/ before landing.
+auto_close = true
 
 # Per-harness settings. Tier names are abstract; map them to models here.
 # [harness.claude.tiers]

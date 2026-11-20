@@ -114,6 +114,9 @@ type Run struct {
 	// does not write a close-out: config turned it off, or the run predates the
 	// field.
 	Closeout *CloseoutState `json:"closeout,omitempty"`
+	// Close is the automatic close step's saved outcome. It is nil when
+	// auto_close or closeout is disabled, or when the run predates the field.
+	Close *CloseState `json:"close,omitempty"`
 	// CommitPer remembers the grouping of the last real commit.
 	CommitPer string `json:"commit_per,omitempty"`
 }
@@ -415,6 +418,52 @@ type CloseoutState struct {
 	Usage Usage `json:"usage"`
 }
 
+// Close statuses. A pending close runs after closeout, while closed, skipped,
+// and failed are terminal outcomes that resume never repeats.
+const (
+	ClosePending = "pending"
+	CloseDone    = "closed"
+	CloseSkipped = "skipped"
+	CloseFailed  = "failed"
+)
+
+// CloseState is the automatic close step's saved outcome.
+type CloseState struct {
+	// Status is pending, closed, skipped, or failed.
+	Status string `json:"status"`
+	// ADRPath is the repo-relative slash path when closed.
+	ADRPath string `json:"adr_path,omitempty"`
+	// Reason explains why the close was skipped or failed.
+	Reason string `json:"reason,omitempty"`
+}
+
+// CloseLine renders a run's auto-close outcome for the run summary and status.
+// It is empty when auto-close is disabled or the run predates the field.
+func CloseLine(run *Run) string {
+	if run == nil || run.Close == nil {
+		return ""
+	}
+	switch run.Close.Status {
+	case CloseDone:
+		if adrPath := strings.TrimSpace(run.Close.ADRPath); adrPath != "" {
+			return fmt.Sprintf("closed (%s)", adrPath)
+		}
+		return "closed"
+	case CloseSkipped:
+		if reason := strings.TrimSpace(run.Close.Reason); reason != "" {
+			return fmt.Sprintf("skipped (%s)", reason)
+		}
+		return "skipped"
+	case CloseFailed:
+		if reason := strings.TrimSpace(run.Close.Reason); reason != "" {
+			return fmt.Sprintf("failed (%s)", reason)
+		}
+		return "failed"
+	default:
+		return "pending"
+	}
+}
+
 // hasSettings reports whether a run saved settings. A run from before this
 // field existed has an empty reviewer session and uses the current config.
 func (s RunSettings) hasSettings() bool {
@@ -649,6 +698,8 @@ type Checkpoint struct {
 	Task int `json:"task"`
 	// Final marks the checkpoint the final gate wrote after its last fix round.
 	Final bool `json:"final,omitempty"`
+	// Close marks the checkpoint written by auto-close.
+	Close bool `json:"close,omitempty"`
 	// Message is the task text at approval time.
 	Message string `json:"message"`
 	// CommitSubject is the normalized or worker-provided commit subject line.

@@ -76,6 +76,7 @@ func TestLoadDefaults(t *testing.T) {
 	assert.Equal(t, config.HerdrSplitRight, got.Config.Implement.HerdrSplit)
 	assert.True(t, got.Config.Implement.Closeout.Enabled)
 	assert.Empty(t, got.Config.Implement.Closeout.Worker)
+	assert.True(t, got.Config.Implement.Closeout.AutoClose)
 	assert.Empty(t, got.Config.Implement.Prompts.Closeout)
 	assert.Equal(t, config.HerdrAppAsk, got.Config.Herdr.App)
 	assert.False(t, got.Config.Flow.RequireAccept)
@@ -2057,6 +2058,7 @@ func TestKeysListsSchema(t *testing.T) {
 	assert.Contains(t, keys, "implement.risk.*.final.max_rounds")
 	assert.Contains(t, keys, "implement.closeout.enabled")
 	assert.Contains(t, keys, "implement.closeout.worker")
+	assert.Contains(t, keys, "implement.closeout.auto_close")
 	assert.Contains(t, keys, "implement.prompts.closeout")
 	assert.Contains(t, keys, "tickets.*.fetch")
 	assert.Contains(t, keys, "docs.generated.*.run")
@@ -2281,4 +2283,18 @@ run = ""
 			assert.Contains(t, err.Error(), tt.want)
 		})
 	}
+}
+
+func TestCloseoutAutoCloseOverride(t *testing.T) {
+	t.Parallel()
+	dir := t.TempDir()
+	write(t, filepath.Join(dir, config.ProjectFile), `
+[implement.closeout]
+auto_close = false
+`)
+
+	got := load(t, config.Options{Dir: dir, UserConfigPath: filepath.Join(dir, "absent.toml")})
+	assert.True(t, got.Config.Implement.Closeout.Enabled)
+	assert.False(t, got.Config.Implement.Closeout.AutoClose)
+	assert.Equal(t, config.LayerProject, got.Origins["implement.closeout.auto_close"].Layer)
 }

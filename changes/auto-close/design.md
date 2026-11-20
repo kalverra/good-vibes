@@ -267,7 +267,7 @@ flowchart TD
 Complexity: low (adds config/state fields and moves existing provenance helpers into `internal/change`) Risk: low (pure
 helpers with unit tests)
 
-- [ ] Add `implement.closeout.auto_close` (default `true`) to `internal/config/config.go`,
+- [x] Add `implement.closeout.auto_close` (default `true`) to `internal/config/config.go`,
       `internal/config/defaults.toml`, and config tests, and add `CloseState` (`ClosePending`, `CloseDone`,
       `CloseSkipped`, `CloseFailed`), `Run.Close`, `CloseLine`, and `Checkpoint.Close` to
       `internal/orchestrate/state.go`.
