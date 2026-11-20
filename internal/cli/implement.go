@@ -347,41 +347,43 @@ func (c *command) chooseStart(
 	if err != nil {
 		return nil, err
 	}
-	if flags.noPick || (!interactive && c.app.Preview == nil) {
-		selection, err := defaultSelection(cfg, profiles, effortBrief, flags.profile != "")
-		if err != nil {
-			return nil, err
-		}
-		return &selection, nil
-	}
-	if len(profiles) == 0 && (effortBrief == nil || len(cfg.Implement.Effort) == 0) {
-		var err error
+	noScreen := flags.noPick || (!interactive && c.app.Preview == nil)
+	if !noScreen && len(profiles) == 0 && (effortBrief == nil || len(cfg.Implement.Effort) == 0) {
 		profiles, err = c.profileConfigs(cfg, flags)
 		if err != nil {
 			return nil, err
 		}
 	}
-	styles, initial, err := startChoices(cfg, profiles, effortBrief, flags.profile != "")
+	plan, err := orchestrate.PlanStart(orchestrate.StartInput{
+		Config:          cfg,
+		Profiles:        profiles,
+		Brief:           effortBrief,
+		ExplicitProfile: flags.profile != "",
+	})
 	if err != nil {
 		return nil, err
+	}
+	initial := plan.Default()
+	if noScreen {
+		return &tui.Selection{
+			Style:   initial.Style,
+			Profile: initial.Profile,
+			Roles:   initial.Roles,
+			Roster:  initial.Roster,
+			Final:   initial.Final,
+			Teams:   initial.Teams,
+		}, nil
 	}
 	catalog, refresh := c.catalogFor(cfg)
 	opts := tui.PickOptions{
 		Catalog:       catalog,
 		Refresh:       refresh,
-		Initial:       initial.Roles,
-		Roster:        initial.Roster,
-		Final:         initial.Final,
 		Change:        slug,
 		Mode:          initial.Profile,
-		Style:         initial.Style,
-		Profile:       initial.Profile,
 		ProfileName:   cfg.Implement.Profile,
 		ProfileSource: flags.profileSource,
-		MaxRounds:     initial.Roles.MaxRounds,
-		Teams:         initial.Teams,
 		Brief:         brief,
-		Styles:        styles,
+		Start:         &plan,
 		Stdin:         c.app.Stdin,
 		Stdout:        c.app.Stdout,
 	}
@@ -468,17 +470,17 @@ func (c *command) chooseResume(
 		Refresh: refresh,
 		Change:  slug,
 		Mode:    label,
-		Style:   tui.StyleOrchestrated,
-		Profile: profile,
 		Brief:   brief,
 		Plan:    &plan,
-		Styles: []tui.StyleChoice{{
-			Name:    tui.StyleOrchestrated,
-			Label:   label,
-			Profile: profile,
-			Roles:   plan.Roles,
-			Teams:   plan.Teams,
-		}},
+		Start: &orchestrate.StartPlan{
+			Choices: []orchestrate.StartChoice{{
+				Style:   orchestrate.StyleOrchestrated,
+				Label:   label,
+				Profile: profile,
+				Roles:   plan.Roles,
+				Teams:   plan.Teams,
+			}},
+		},
 		Resume: &tui.ResumeInfo{
 			ID:         run.ID,
 			Phase:      run.Phase,
@@ -541,22 +543,6 @@ func (c *command) openPreview(ctx context.Context, opts tui.PickOptions) (*tui.S
 	return tui.Pick(ctx, opts)
 }
 
-// finalPlanner returns the function the start screen uses to plan the final
-// gate from its current roster. The last phase supplies the worker and the
-// change phases supply the fallback reviewers.
-func finalPlanner(
-	cfg config.Config,
-	roles orchestrate.Roles,
-) func([]orchestrate.PhaseLineup) (*orchestrate.FinalLineup, error) {
-	return func(roster []orchestrate.PhaseLineup) (*orchestrate.FinalLineup, error) {
-		last := roles
-		if lineup, ok := orchestrate.LastLineup(roster); ok {
-			last = lineup.Roles(roles.MaxRounds)
-		}
-		return orchestrate.PlanFinal(cfg, roster, last)
-	}
-}
-
 // withRunProfile reloads config with the profile an orchestrated new run
 // picked. The flag wins, then the change rating mapped through
 // implement.effort, then implement.profile. A resume keeps the profile the
@@ -570,7 +556,7 @@ func (c *command) withRunProfile(
 		return loaded, dir, nil
 	}
 	store := c.store(loaded, dir)
-	profile, source := runProfile(flags.profile, loaded.Config, changeEffort(store, slug))
+	profile, source := orchestrate.RunProfile(flags.profile, loaded.Config, changeEffort(store, slug))
 	flags.profileSource = source
 	if profile == "" || profile == loaded.Config.Implement.Profile {
 		return loaded, dir, nil
@@ -606,276 +592,6 @@ func changeEffort(store *change.Store, slug string) change.Effort {
 		return proposal.Meta.Effort
 	}
 	return change.EffectiveEffort(todo, proposal.Meta)
-}
-
-// runProfile chooses a new run's profile. The flag wins, then the change's
-// rating mapped through implement.effort, then implement.profile. An empty name
-// means the plain settings. The source labels where the name came from for
-// --print.
-func runProfile(explicit string, cfg config.Config, effort change.Effort) (string, string) {
-	if name := strings.TrimSpace(explicit); name != "" {
-		return name, "--profile"
-	}
-	if level, ok := change.ParseEffort(string(effort)); ok && level != "" {
-		if name := strings.TrimSpace(cfg.Implement.Effort[string(level)]); name != "" {
-			return name, "effort " + string(level)
-		}
-	}
-	if name := strings.TrimSpace(cfg.Implement.Profile); name != "" {
-		return name, "implement.profile"
-	}
-	return "", ""
-}
-
-// defaultSelection is the path the config implies when the start screen is
-// skipped.
-func defaultSelection(
-	cfg config.Config,
-	profiles map[string]config.Config,
-	brief *implement.Brief,
-	explicitProfile bool,
-) (tui.Selection, error) {
-	if cfg.Implement.Style != config.StyleOrchestrated {
-		if cfg.DefaultHarness == "" {
-			return tui.Selection{}, errors.New(
-				"no harness selected; set default_harness or pass --harness",
-			)
-		}
-		return tui.Selection{
-			Style: tui.StyleSingle,
-			Roles: orchestrate.Roles{
-				Worker:    orchestrate.Role{Harness: cfg.DefaultHarness},
-				MaxRounds: 1,
-			},
-		}, nil
-	}
-	roles, err := orchestrate.ResolveRoles(cfg)
-	if err != nil {
-		return tui.Selection{}, err
-	}
-	plan := finalPlanner(cfg, roles)
-	final, err := plan(nil)
-	if err != nil {
-		return tui.Selection{}, err
-	}
-	selection := tui.Selection{
-		Style:   tui.StyleOrchestrated,
-		Profile: cfg.Implement.Profile,
-		Roles:   roles,
-		Final:   final,
-		Teams:   cfg.Implement.Teams,
-	}
-	effort, used, err := effortChoice(cfg, profiles, brief)
-	if err != nil {
-		return tui.Selection{}, err
-	}
-	if used && !explicitProfile {
-		selection.Roles = effort.Roles
-		selection.Final = effort.Final
-		selection.Roster = effort.Roster
-		selection.Profile = effort.Profile
-	}
-	return selection, nil
-}
-
-// mappedProfile returns the profile a rating maps to, or an empty name when
-// the level is unrated, unmapped, or names no loaded profile.
-func mappedProfile(
-	cfg config.Config,
-	profiles map[string]config.Config,
-	effort change.Effort,
-) string {
-	level, ok := change.ParseEffort(string(effort))
-	if !ok || level == "" {
-		return ""
-	}
-	name := strings.TrimSpace(cfg.Implement.Effort[string(level)])
-	if name == "" || profiles == nil {
-		return ""
-	}
-	if _, ok := profiles[name]; !ok {
-		return ""
-	}
-	return name
-}
-
-// effortRoster builds the per-phase lineup the `by effort` style uses. Each
-// phase takes the worker, reviewers, and cadence of its own rating's profile;
-// an unmapped rating falls back to the run's lineup. used reports whether the
-// mapping covers any rating this change uses.
-func effortRoster(
-	cfg config.Config,
-	profiles map[string]config.Config,
-	brief *implement.Brief,
-) ([]orchestrate.PhaseLineup, bool, error) {
-	if brief == nil {
-		return nil, false, nil
-	}
-	roles, err := orchestrate.ResolveRoles(cfg)
-	if err != nil {
-		return nil, false, err
-	}
-	roster := make([]orchestrate.PhaseLineup, 0, len(brief.Phases))
-	used := mappedProfile(cfg, profiles, brief.Effort) != ""
-	for _, phase := range brief.Phases {
-		name := mappedProfile(cfg, profiles, brief.PhaseEffort(phase))
-		if name == "" {
-			roster = append(roster, roles.ForPhase(phase.Number, phase.Name))
-			continue
-		}
-		profileRoles, err := orchestrate.ResolveRoles(profiles[name])
-		if err != nil {
-			return nil, false, fmt.Errorf("profile %q: %w", name, err)
-		}
-		lineup := profileRoles.ForPhase(phase.Number, phase.Name)
-		lineup.Profile = name
-		roster = append(roster, lineup)
-		used = true
-	}
-	return roster, used, nil
-}
-
-// effortChoice builds the `by effort` start choice. Its own lineup and final
-// gate come from the run's profile; its roster prefills each phase from that
-// phase's rating.
-func effortChoice(
-	cfg config.Config,
-	profiles map[string]config.Config,
-	brief *implement.Brief,
-) (tui.StyleChoice, bool, error) {
-	roles, err := orchestrate.ResolveRoles(cfg)
-	if err != nil {
-		return tui.StyleChoice{}, false, err
-	}
-	roster, used, err := effortRoster(cfg, profiles, brief)
-	if err != nil {
-		return tui.StyleChoice{}, false, err
-	}
-	plan := finalPlanner(cfg, roles)
-	final, err := plan(roster)
-	if err != nil {
-		return tui.StyleChoice{}, false, err
-	}
-	return tui.StyleChoice{
-		Name:      tui.StyleOrchestrated,
-		Label:     "by effort",
-		Roles:     roles,
-		Final:     final,
-		FinalPlan: plan,
-		Roster:    roster,
-		Teams:     cfg.Implement.Teams,
-	}, used, nil
-}
-
-// startChoices builds every way to start: one session, the current config, and
-// each named profile.
-func startChoices(
-	cfg config.Config,
-	profiles map[string]config.Config,
-	brief *implement.Brief,
-	explicitProfile bool,
-) ([]tui.StyleChoice, tui.Selection, error) {
-	if cfg.Implement.Style != config.StyleOrchestrated && cfg.DefaultHarness == "" {
-		return nil, tui.Selection{}, errors.New(
-			"no harness selected; set default_harness or pass --harness",
-		)
-	}
-	styles := make([]tui.StyleChoice, 0, 3+len(profiles))
-	if cfg.DefaultHarness != "" {
-		styles = append(styles, tui.StyleChoice{
-			Name:  tui.StyleSingle,
-			Label: "single session",
-			Roles: orchestrate.Roles{
-				Worker:    orchestrate.Role{Harness: cfg.DefaultHarness},
-				MaxRounds: 1,
-			},
-			Teams: cfg.Implement.Teams,
-		})
-	}
-	effort, effortUsed, err := effortChoice(cfg, profiles, brief)
-	if err != nil {
-		return nil, tui.Selection{}, err
-	}
-	if effortUsed {
-		styles = append(styles, effort)
-	}
-	roles, err := orchestrate.ResolveRoles(cfg)
-	if err != nil {
-		return nil, tui.Selection{}, err
-	}
-	plan := finalPlanner(cfg, roles)
-	final, err := plan(nil)
-	if err != nil {
-		return nil, tui.Selection{}, err
-	}
-	styles = append(styles, tui.StyleChoice{
-		Name:      tui.StyleOrchestrated,
-		Label:     "orchestrated",
-		Roles:     roles,
-		Final:     final,
-		FinalPlan: plan,
-		Teams:     cfg.Implement.Teams,
-	})
-	names := make([]string, 0, len(profiles))
-	for name := range profiles {
-		names = append(names, name)
-	}
-	sort.Strings(names)
-	for _, name := range names {
-		profile, err := orchestrate.ResolveRoles(profiles[name])
-		if err != nil {
-			return nil, tui.Selection{}, fmt.Errorf("profile %q: %w", name, err)
-		}
-		profilePlan := finalPlanner(profiles[name], profile)
-		profileFinal, err := profilePlan(nil)
-		if err != nil {
-			return nil, tui.Selection{}, fmt.Errorf("profile %q: %w", name, err)
-		}
-		styles = append(styles, tui.StyleChoice{
-			Name:      tui.StyleOrchestrated,
-			Label:     name,
-			Profile:   name,
-			Roles:     profile,
-			Final:     profileFinal,
-			FinalPlan: profilePlan,
-			Teams:     profiles[name].Implement.Teams,
-		})
-	}
-
-	initialStyle := tui.StyleSingle
-	initialProfile := ""
-	if cfg.Implement.Style == config.StyleOrchestrated {
-		initialStyle = tui.StyleOrchestrated
-		initialProfile = cfg.Implement.Profile
-	}
-	if effortUsed && !explicitProfile && cfg.Implement.Style == config.StyleOrchestrated {
-		initialProfile = ""
-	}
-	for _, style := range styles {
-		if style.Name == initialStyle && style.Profile == initialProfile {
-			return styles, tui.Selection{
-				Style:   style.Name,
-				Profile: style.Profile,
-				Roles:   style.Roles,
-				Roster:  style.Roster,
-				Final:   style.Final,
-				Teams:   style.Teams,
-			}, nil
-		}
-	}
-	if len(styles) == 0 {
-		return nil, tui.Selection{}, errors.New(
-			"no harness selected; set default_harness or pass --harness",
-		)
-	}
-	return styles, tui.Selection{
-		Style:   styles[0].Name,
-		Profile: styles[0].Profile,
-		Roles:   styles[0].Roles,
-		Roster:  styles[0].Roster,
-		Final:   styles[0].Final,
-		Teams:   styles[0].Teams,
-	}, nil
 }
 
 // printPrompt writes the single-session prompt without changing anything.
@@ -961,28 +677,24 @@ func (c *command) runOrchestrated(
 	flags implementFlags,
 ) error {
 	cfg = withResolvedRunner(cfg, c.app.Environ)
-	var plan *orchestrate.ResumePlan
-	if selection != nil {
-		plan = selection.Plan
+	if selection == nil {
+		return errors.New("a run needs a selection")
 	}
+	plan := selection.Plan
 	if flags.resume && plan == nil {
 		return errors.New("a resume needs a plan")
 	}
 	var roles orchestrate.Roles
-	var err error
-	switch {
-	case plan != nil:
+	if plan != nil {
 		roles = plan.Roles
-	case selection != nil && selection.Roles.Worker.Harness != "":
+	} else {
 		roles = selection.Roles
-	default:
-		roles, err = orchestrate.ResolveRoles(cfg)
-		if err != nil {
-			return err
+		if roles.Worker.Harness == "" {
+			return errors.New("a run needs roles")
 		}
 	}
 	label := cfg.Implement.Profile
-	if selection != nil && selection.Profile != "" {
+	if selection.Profile != "" {
 		label = selection.Profile
 	}
 	ui, err := resolveUI(cfg, flags.ui, c.app.Stdin, c.app.Stdout)
@@ -993,7 +705,7 @@ func (c *command) runOrchestrated(
 	var roster []orchestrate.PhaseLineup
 	if plan != nil {
 		roster = orchestrate.CloneLineups(plan.Roster)
-	} else if selection != nil {
+	} else {
 		roster = orchestrate.CloneLineups(selection.Roster)
 	}
 	wantsPicker := wantsPhasePicker(flags, roster, interactive)
@@ -1250,19 +962,19 @@ func (c *command) printRunPlan(
 	if err != nil {
 		return err
 	}
-	selection, err := defaultSelection(cfg, profiles, effortBrief, flags.profile != "")
+	plan, err := orchestrate.PlanStart(orchestrate.StartInput{
+		Config:          cfg,
+		Profiles:        profiles,
+		Brief:           effortBrief,
+		ExplicitProfile: flags.profile != "",
+	})
 	if err != nil {
 		return err
 	}
-	roles := selection.Roles
-	roster := selection.Roster
-	if len(roster) == 0 {
-		roster = make([]orchestrate.PhaseLineup, 0, len(brief.Phases))
-		for _, phase := range brief.Phases {
-			roster = append(roster, roles.ForPhase(phase.Number, phase.Name))
-		}
-	}
-	final := selection.Final
+	choice := plan.Default()
+	roles := choice.Roles
+	roster := choice.FillRoster(brief.Phases)
+	final := choice.Final
 	writeRolePlan(c.app.Stdout, roles, final)
 	writeSavedRoster(c.app.Stdout, roster, hasFinalReviewers(final), todoEfforts(todo))
 	writeFinalPlan(c.app.Stdout, final, cfg.Implement.Final.Verify)

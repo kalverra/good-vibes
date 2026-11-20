@@ -18,13 +18,10 @@ var ErrCanceled = errors.New("picker canceled")
 type PickOptions struct {
 	Catalog    Catalog
 	Initial    orchestrate.Roles
-	Roster     []orchestrate.PhaseLineup
-	Final      *orchestrate.FinalLineup
 	Change     string
 	Mode       string
 	PhaseLabel string
 	MaxRounds  int
-	Teams      int
 	Profile    string
 	// ProfileName is the run's chosen profile even when the style labels
 	// itself by effort.
@@ -40,12 +37,10 @@ type PickOptions struct {
 	// FinalVerify reports whether the gate has verify commands, so the gate form
 	// can warn when no reviewer is left and nothing else will run.
 	FinalVerify bool
-	// Brief and Styles turn the picker into the start screen. Both are empty
-	// for the per-phase picker.
-	Brief  *implement.Brief
-	Styles []StyleChoice
-	// Style is the initial run style name.
-	Style string
+	// Brief and Start turn the picker into the start screen. Both are nil for
+	// the per-phase picker.
+	Brief *implement.Brief
+	Start *orchestrate.StartPlan
 	// Resume describes the run a resume preview is continuing.
 	Resume *ResumeInfo
 	// Plan is the resume plan the form edits. Nil for a new run.
@@ -105,25 +100,24 @@ func Pick(ctx context.Context, opts PickOptions) (*Selection, error) {
 	form := newRoleForm(formOptions{
 		catalog:       opts.Catalog,
 		initial:       opts.Initial,
-		roster:        opts.Roster,
-		final:         opts.Final,
 		change:        opts.Change,
 		mode:          opts.Mode,
 		phaseLabel:    opts.PhaseLabel,
 		maxRounds:     opts.MaxRounds,
-		teams:         opts.Teams,
 		allowKeep:     opts.AllowKeep,
 		gate:          opts.Gate,
 		finalVerify:   opts.FinalVerify,
 		brief:         opts.Brief,
-		styles:        opts.Styles,
-		style:         opts.Style,
+		start:         opts.Start,
 		profile:       opts.Profile,
 		profileName:   opts.ProfileName,
 		profileSource: opts.ProfileSource,
 		resume:        opts.Resume,
 		plan:          opts.Plan,
 	})
+	if form.currentMaxRounds() < 1 {
+		return nil, errors.New("implement.max_rounds must be at least 1")
+	}
 	model := &pickerModel{form: form, width: 80}
 	if opts.Refresh != nil {
 		model.refresh = func() tea.Msg {

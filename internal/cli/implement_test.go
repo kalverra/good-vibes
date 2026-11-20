@@ -395,8 +395,9 @@ mid = "gpt-5"
 	assert.Equal(t, "gpt-5", h.opts.Tiers["mid"])
 	require.NotNil(t, seen.Brief)
 	assert.Equal(t, "Phase 1: Storage", seen.Brief.Phase.Name)
-	assert.Equal(t, tui.StyleSingle, seen.Style)
-	assert.GreaterOrEqual(t, len(seen.Styles), 2, "single plus orchestrated")
+	require.NotNil(t, seen.Start)
+	assert.Equal(t, tui.StyleSingle, seen.Start.Default().Style)
+	assert.GreaterOrEqual(t, len(seen.Start.Choices), 2, "single plus orchestrated")
 }
 
 func TestImplementPreviewChoosesOrchestrated(t *testing.T) {
@@ -488,12 +489,13 @@ func TestImplementResumePreview(t *testing.T) {
 	assert.Equal(t, 1, seen.Resume.Task)
 	assert.Equal(t, 2, seen.Resume.Round)
 	assert.Equal(t, "max rounds (3) reached", seen.Resume.StopReason)
-	assert.Equal(t, tui.StyleOrchestrated, seen.Style)
-	assert.Equal(t, "careful", seen.Profile)
-	require.Len(t, seen.Styles, 1, "a resume fixes the run's lineup")
-	assert.Equal(t, tui.StyleOrchestrated, seen.Styles[0].Name)
-	assert.Equal(t, "careful", seen.Styles[0].Label)
-	assert.Equal(t, "careful", seen.Styles[0].Profile)
+	require.NotNil(t, seen.Start)
+	assert.Equal(t, tui.StyleOrchestrated, seen.Start.Default().Style)
+	assert.Equal(t, "careful", seen.Start.Default().Profile)
+	require.Len(t, seen.Start.Choices, 1, "a resume fixes the run's lineup")
+	assert.Equal(t, tui.StyleOrchestrated, seen.Start.Choices[0].Style)
+	assert.Equal(t, "careful", seen.Start.Choices[0].Label)
+	assert.Equal(t, "careful", seen.Start.Choices[0].Profile)
 	require.NotNil(t, seen.Brief)
 	assert.Equal(t, "Phase 1: Storage", seen.Brief.Phase.Name)
 	require.NotNil(t, seen.Plan)
@@ -1175,26 +1177,28 @@ func TestImplementStartPreviewOffersEffortRoster(t *testing.T) {
 
 	h.mustRun("implement", "rate-limit-api")
 
-	assert.Equal(t, "quick-worker", seen.Initial.Worker.Model)
+	require.NotNil(t, seen.Start)
+	def := seen.Start.Default()
+	assert.Equal(t, "quick-worker", def.Roles.Worker.Model)
 	assert.Equal(t, "quick", seen.ProfileName)
 	assert.Equal(t, "effort easy", seen.ProfileSource)
-	assert.Empty(t, seen.Profile, "the by effort style is not a named profile entry")
-	require.Len(t, seen.Roster, 3)
-	first, ok := orchestrate.FindLineup(seen.Roster, 1)
+	assert.Empty(t, def.Profile, "the by effort style is not a named profile entry")
+	require.Len(t, def.Roster, 3)
+	first, ok := orchestrate.FindLineup(def.Roster, 1)
 	require.True(t, ok)
 	assert.Equal(t, "quick", first.Profile)
-	second, ok := orchestrate.FindLineup(seen.Roster, 2)
+	second, ok := orchestrate.FindLineup(def.Roster, 2)
 	require.True(t, ok)
 	assert.Equal(t, "careful", second.Profile)
 
 	found := false
-	for _, style := range seen.Styles {
+	for _, style := range seen.Start.Choices {
 		if style.Label != "by effort" {
 			continue
 		}
 		found = true
-		assert.Equal(t, seen.Roster, style.Roster)
-		assert.Equal(t, seen.Initial, style.Roles)
+		assert.Equal(t, def.Roster, style.Roster)
+		assert.Equal(t, def.Roles, style.Roles)
 	}
 	assert.True(t, found, "the start screen offers the by effort choice")
 }
@@ -1537,9 +1541,10 @@ func TestImplementStartPreviewSeedsTeams(t *testing.T) {
 
 	require.Error(t, err)
 	assert.Contains(t, err.Error(), "not a git repository")
-	assert.Equal(t, 3, seen.Teams, "--teams seeds the start screen")
-	require.NotEmpty(t, seen.Styles)
-	for _, style := range seen.Styles {
+	require.NotNil(t, seen.Start)
+	assert.Equal(t, 3, seen.Start.Default().Teams, "--teams seeds the start screen")
+	require.NotEmpty(t, seen.Start.Choices)
+	for _, style := range seen.Start.Choices {
 		assert.Equal(t, 3, style.Teams, "every style starts from the flag layer")
 	}
 }
@@ -1568,7 +1573,7 @@ func TestImplementResumePreviewTeamsReachesOptions(t *testing.T) {
 		return &tui.Selection{
 			Style:  tui.StyleOrchestrated,
 			Roles:  roles,
-			Roster: orchestrate.CloneLineups(opts.Roster),
+			Roster: orchestrate.CloneLineups(opts.Plan.Roster),
 			Teams:  2,
 			Plan:   &plan,
 		}, nil
@@ -1581,8 +1586,9 @@ func TestImplementResumePreviewTeamsReachesOptions(t *testing.T) {
 	assert.Contains(t, err.Error(), "cannot resume")
 	require.NotNil(t, seen.Plan)
 	assert.Equal(t, 1, seen.Plan.Teams, "the saved count seeds the resume preview")
-	require.NotEmpty(t, seen.Styles)
-	assert.Equal(t, 1, seen.Styles[0].Teams)
+	require.NotNil(t, seen.Start)
+	require.NotEmpty(t, seen.Start.Choices)
+	assert.Equal(t, 1, seen.Start.Choices[0].Teams)
 
 	loaded, err := store.Find("rate-limit-api", run.ID)
 	require.NoError(t, err)
@@ -1618,9 +1624,11 @@ run = "go test -race ./..."
 
 	require.Error(t, err)
 	assert.Contains(t, err.Error(), "not a git repository")
-	require.NotNil(t, seen.Final)
-	assert.Equal(t, orchestrate.Role{Harness: "claude", Tier: "mid"}, seen.Final.Worker)
-	assert.Equal(t, []orchestrate.Role{{Harness: "claude", Tier: "top"}}, seen.Final.Reviewers)
+	require.NotNil(t, seen.Start)
+	final := seen.Start.Default().Final
+	require.NotNil(t, final)
+	assert.Equal(t, orchestrate.Role{Harness: "claude", Tier: "mid"}, final.Worker)
+	assert.Equal(t, []orchestrate.Role{{Harness: "claude", Tier: "top"}}, final.Reviewers)
 }
 
 func TestImplementResumePreviewSeedsSavedFinalGate(t *testing.T) {

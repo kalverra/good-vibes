@@ -279,6 +279,11 @@ Done, active, or queued. Decided by the run view.
 
 The JSON from `good-vibes status --json`. A wire shape over the run view for the Herdr panel.
 
+## Start plan
+
+What a new run can start with: single session, by-effort roster, the current config, and each named profile, plus the
+initial choice and the `--no-pick` and `--print` default.
+
 ## Resume plan
 
 What a resume will run: roles, roster, final gate lineup, and team count. The saved run sets its defaults. The preview
