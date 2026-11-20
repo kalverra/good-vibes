@@ -160,7 +160,7 @@ Risk: medium (tightens the close-out contract that gates `good-vibes done` and o
 Complexity: low (self-contained Markdown parsing and rendering in `internal/change/prbody.go` with table-driven unit tests)
 Risk: low (pure deterministic formatting with no external I/O or persistent state changes)
 
-- [ ] Update `RenderPRBody` in `internal/change/prbody.go` to prefer Mermaid diagrams from `## Overview` (falling back to `## Decision` for older ADRs) and remove `"Touched areas"` from PR body output while leaving ADR `touched` front matter intact, with unit tests
+- [x] Update `RenderPRBody` in `internal/change/prbody.go` to prefer Mermaid diagrams from `## Overview` (falling back to `## Decision` for older ADRs) and remove `"Touched areas"` from PR body output while leaving ADR `touched` front matter intact, with unit tests
 - [ ] Fix `parseConsequences` and `splitBulletSummary` in `internal/change/prbody.go` to parse plain-text standalone category headers (`Harder:`, `Revisit:`, `Easier:`, `Risks:`) and eliminate `<summary>`/`<details>` duplication (stripping the summary sentence from collapsible bodies and rendering un-splittable items as plain bullets), with unit tests covering the `pr-triage` #68 and #69 shapes
 
 ### Phase 3: Reliable GitHub permalinks across SSH aliases and publish

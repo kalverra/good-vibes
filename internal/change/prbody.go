@@ -7,8 +7,6 @@ import (
 	"strings"
 	"unicode"
 
-	"gopkg.in/yaml.v3"
-
 	"github.com/kalverra/good-vibes/internal/frontmatter"
 	"github.com/kalverra/good-vibes/internal/markdown"
 )
@@ -46,9 +44,9 @@ type PRBodyInput struct {
 type prSource struct {
 	context      string
 	decision     string
+	overview     string
 	consequences string
 	phases       string
-	touched      []string
 }
 
 type mermaidDiagram struct {
@@ -93,24 +91,13 @@ func RenderPRBody(in PRBodyInput) (string, error) {
 		sections = append(sections, "## Intent\n\n"+intent)
 	}
 
-	diagrams := extractMermaidDiagrams(src.decision, maxPRMermaidDiagrams)
+	diagrams := extractMermaidDiagrams(src.overview, maxPRMermaidDiagrams)
+	if len(diagrams) == 0 {
+		diagrams = extractMermaidDiagrams(src.decision, maxPRMermaidDiagrams)
+	}
 	details, notes := parseConsequences(src.consequences)
 	if len(details) == 0 && src.phases != "" {
 		details = parseSummaryPhases(src.phases)
-	}
-	if len(src.touched) > 0 && !hasDetailsSummary(details, "Touched areas") {
-		touchedBullets := make([]string, 0, len(src.touched))
-		for _, p := range src.touched {
-			if p = strings.TrimSpace(p); p != "" {
-				touchedBullets = append(touchedBullets, "`"+p+"`")
-			}
-		}
-		if len(touchedBullets) > 0 {
-			details = append(details, detailsBlock{
-				summary: "Touched areas",
-				bullets: touchedBullets,
-			})
-		}
 	}
 
 	if changes := buildPRChanges(diagrams, details); changes != "" {
@@ -142,24 +129,17 @@ func RenderPRBody(in PRBodyInput) (string, error) {
 
 func parsePRBodySource(in PRBodyInput) (prSource, error) {
 	if strings.TrimSpace(in.ADRBody) != "" {
-		header, body, ok := frontmatter.Split([]byte(in.ADRBody))
-		var fm struct {
-			Touched []string `yaml:"touched"`
-		}
-		if ok && len(header) > 0 {
-			if err := yaml.Unmarshal(header, &fm); err != nil {
-				return prSource{}, fmt.Errorf("parse ADR front matter: %w", err)
-			}
-		}
+		_, body, _ := frontmatter.Split([]byte(in.ADRBody))
 		bodyStr := string(body)
 		ctx, _ := markdown.SectionBody(bodyStr, "Context")
 		dec, _ := markdown.SectionBody(bodyStr, "Decision")
+		over, _ := markdown.SectionBody(bodyStr, "Overview")
 		cons, _ := markdown.SectionBody(bodyStr, "Consequences")
 		return prSource{
 			context:      ctx,
 			decision:     dec,
+			overview:     over,
 			consequences: cons,
-			touched:      fm.Touched,
 		}, nil
 	}
 
@@ -169,10 +149,12 @@ func parsePRBodySource(in PRBodyInput) (prSource, error) {
 		ctx, _ := markdown.SectionBody(propStr, "Context")
 		dec, _ := markdown.SectionBody(propStr, "Decision")
 
-		var cons, phases string
+		var over, cons, phases string
 		if strings.TrimSpace(in.Closeout) != "" {
 			_, closeBody, _ := frontmatter.Split([]byte(in.Closeout))
-			cons, _ = markdown.SectionBody(string(closeBody), "Consequences")
+			closeStr := string(closeBody)
+			over, _ = markdown.SectionBody(closeStr, "Overview")
+			cons, _ = markdown.SectionBody(closeStr, "Consequences")
 		}
 		if strings.TrimSpace(in.Summary) != "" {
 			_, sumBody, _ := frontmatter.Split([]byte(in.Summary))
@@ -181,6 +163,7 @@ func parsePRBodySource(in PRBodyInput) (prSource, error) {
 		return prSource{
 			context:      ctx,
 			decision:     dec,
+			overview:     over,
 			consequences: cons,
 			phases:       phases,
 		}, nil
@@ -380,12 +363,12 @@ func isClosingFence(line string, fenceChar byte, fenceLen int) bool {
 	return ok && ch == fenceChar && length >= fenceLen && rest == ""
 }
 
-func extractMermaidDiagrams(decisionBody string, limit int) []mermaidDiagram {
-	if strings.TrimSpace(decisionBody) == "" || limit <= 0 {
+func extractMermaidDiagrams(sectionBody string, limit int) []mermaidDiagram {
+	if strings.TrimSpace(sectionBody) == "" || limit <= 0 {
 		return nil
 	}
-	fences, _ := markdown.Fences(decisionBody)
-	lines := strings.Split(decisionBody, "\n")
+	fences, _ := markdown.Fences(sectionBody)
+	lines := strings.Split(sectionBody, "\n")
 
 	var diagrams []mermaidDiagram
 	for _, f := range fences {
@@ -671,15 +654,6 @@ func parseSummaryPhases(phasesBody string) []detailsBlock {
 	}
 	flush()
 	return blocks
-}
-
-func hasDetailsSummary(blocks []detailsBlock, target string) bool {
-	for _, b := range blocks {
-		if strings.EqualFold(b.summary, target) {
-			return true
-		}
-	}
-	return false
 }
 
 func buildPRChanges(diagrams []mermaidDiagram, details []detailsBlock) string {

@@ -74,7 +74,7 @@ flowchart LR
 	assert.Contains(t, out, "## Changes")
 	assert.Contains(t, out, "```mermaid")
 	assert.Contains(t, out, "<summary>Per-tenant quotas are enforced consistently</summary>")
-	assert.Contains(t, out, "<summary>Touched areas</summary>")
+	assert.NotContains(t, out, "Touched areas")
 	assert.Contains(t, out, "## Notes")
 	assert.Contains(t, out, "Requires Redis connectivity in production.")
 	assert.Contains(t, out,

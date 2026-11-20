@@ -68,7 +68,7 @@ Add a deterministic renderer in ` + "`internal/change`" + ` that formats the ADR
 		check    func(t *testing.T, got string)
 	}{
 		{
-			name: "closed ADR with captioned mermaid, details, notes, touched, and all links",
+			name: "closed ADR without Overview falls back to Decision mermaid and omits Touched areas",
 			in: change.PRBodyInput{
 				Slug:    "pr-body",
 				ADRBody: fullADR,
@@ -84,7 +84,6 @@ Add a deterministic renderer in ` + "`internal/change`" + ` that formats the ADR
 				"After:\n```mermaid\nflowchart LR\n  ADR --> PR\n```",
 				"<details>\n<summary><code>good-vibes pr-body</code> drafts a ready-to-paste PR description offline</summary>\n\n- **What got easier:** `good-vibes pr-body` drafts a ready-to-paste PR description offline.\n\n</details>",
 				"<details>\n<summary>Touched command <code>pr-body</code> is standalone</summary>\n\n- It pipes cleanly into `gh pr create`.\n\n</details>",
-				"<details>\n<summary>Touched areas</summary>\n\n- `internal/change`\n- `internal/cli`\n\n</details>",
 				"## Notes\n\n- **What got harder:** Shallow clones without parent commits omit deleted proposal links.\n- **Revisit:** Add multi-forge permalink support if GitLab remotes become common.",
 				"---\n\nDocs: [Proposal](https://github.com/org/repo/blob/abc123/changes/pr-body/proposal.md) · [Design](https://github.com/org/repo/blob/abc123/changes/pr-body/design.md) · [ADR](https://github.com/org/repo/blob/def456/docs/decisions/pr-body.md)",
 			},
@@ -92,6 +91,110 @@ Add a deterministic renderer in ` + "`internal/change`" + ` that formats the ADR
 				"Why this way.",
 				"Goals and non-goals",
 				"It includes goals, non-goals, and doc checklists.",
+				"Touched areas",
+			},
+		},
+		{
+			name: "closed ADR prefers Overview mermaid over Decision mermaid and omits Touched areas",
+			in: change.PRBodyInput{
+				Slug: "overview-priority",
+				ADRBody: `---
+id: adr-overview
+touched:
+  - internal/change
+  - internal/cli
+---
+
+# Overview Priority
+
+## Context
+
+Need post-implementation diagram first.
+
+## Decision
+
+Proposed design.
+
+` + "```mermaid\nflowchart LR\n  Proposal --> Design\n```" + `
+
+## Overview
+
+Shipped architecture:
+
+` + "```mermaid\nflowchart LR\n  Overview --> PR\n```" + `
+
+## Consequences
+
+- **Easier:** Reviewers see what actually shipped.
+`,
+			},
+			contains: []string{
+				"## Changes\n\nShipped architecture:\n```mermaid\nflowchart LR\n  Overview --> PR\n```",
+			},
+			absent: []string{
+				"Proposal --> Design",
+				"Touched areas",
+			},
+		},
+		{
+			name: "ADR with prose-only Overview falls back to Decision mermaid",
+			in: change.PRBodyInput{
+				Slug: "overview-no-fence",
+				ADRBody: `---
+id: adr-overview-no-fence
+---
+
+## Context
+
+Need diagram fallback.
+
+## Decision
+
+` + "```mermaid\nflowchart LR\n  Fallback --> Diagram\n```" + `
+
+## Overview
+
+Prose-only overview without a fence.
+
+## Consequences
+
+- **Easier:** Still shows a diagram.
+`,
+			},
+			contains: []string{
+				"Fallback --> Diagram",
+			},
+		},
+		{
+			name: "active change prefers Closeout Overview mermaid over Proposal Decision mermaid",
+			in: change.PRBodyInput{
+				Slug: "active-overview",
+				Proposal: `---
+slug: active-overview
+---
+
+## Context
+
+Active context.
+
+## Decision
+
+` + "```mermaid\nflowchart LR\n  Prop --> Old\n```" + `
+`,
+				Closeout: `## Overview
+
+` + "```mermaid\nflowchart LR\n  Closeout --> Shipped\n```" + `
+
+## Consequences
+
+- **Easier:** Accurate diagram.
+`,
+			},
+			contains: []string{
+				"Closeout --> Shipped",
+			},
+			absent: []string{
+				"Prop --> Old",
 			},
 		},
 		{
