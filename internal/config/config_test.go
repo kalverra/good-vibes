@@ -2130,6 +2130,11 @@ func TestKeysListsSchema(t *testing.T) {
 	keys, err := config.Keys()
 	require.NoError(t, err)
 	assert.Contains(t, keys, "implement.style")
+	assert.Contains(t, keys, "implement.complexity.*.worker")
+	assert.Contains(t, keys, "implement.complexity.*.max_rounds")
+	assert.Contains(t, keys, "implement.risk.*.reviewers")
+	assert.Contains(t, keys, "implement.risk.*.review_cadence")
+	assert.Contains(t, keys, "implement.risk.*.final.max_rounds")
 	assert.Contains(t, keys, "implement.closeout.enabled")
 	assert.Contains(t, keys, "implement.closeout.worker")
 	assert.Contains(t, keys, "implement.prompts.closeout")
@@ -2167,4 +2172,193 @@ func TestSetUserKeyWritesLoadableConfig(t *testing.T) {
 	assert.Equal(t, config.HerdrAppOn, got.Config.Herdr.App)
 	assert.Equal(t, 3, got.Config.Implement.MaxRounds)
 	assert.Equal(t, config.LayerUser, got.Origins["herdr.app"].Layer)
+}
+
+func TestLoadComplexityAndRiskConfig(t *testing.T) {
+	t.Parallel()
+	dir := t.TempDir()
+	write(t, filepath.Join(dir, config.ProjectFile), `
+[implement.complexity.low]
+worker = "fast"
+max_rounds = 1
+
+[implement.complexity.high]
+worker = "codex:top"
+max_rounds = 4
+
+[implement.risk.low]
+reviewers = []
+
+[implement.risk.medium]
+review_cadence = "phase"
+
+[implement.risk.high]
+reviewers = ["top", "codex:top"]
+review_cadence = "task"
+
+[implement.risk.high.final]
+worker = "top"
+reviewers = ["top"]
+max_rounds = 3
+land = "merge"
+`)
+
+	got := load(t, config.Options{Dir: dir, UserConfigPath: filepath.Join(dir, "absent.toml")})
+
+	assert.Equal(t, map[string]config.ComplexityConfig{
+		"low":  {Worker: "fast", MaxRounds: 1},
+		"high": {Worker: "codex:top", MaxRounds: 4},
+	}, got.Config.Implement.Complexity)
+
+	lowRisk := got.Config.Implement.Risk["low"]
+	assert.NotNil(t, lowRisk.Reviewers, "explicit reviewers = [] must remain non-nil")
+	assert.Empty(t, lowRisk.Reviewers)
+
+	medRisk := got.Config.Implement.Risk["medium"]
+	assert.Nil(t, medRisk.Reviewers, "omitted reviewers must remain nil")
+	assert.Equal(t, config.CadencePhase, medRisk.ReviewCadence)
+
+	highRisk := got.Config.Implement.Risk["high"]
+	assert.Equal(t, []string{"top", "codex:top"}, highRisk.Reviewers)
+	assert.Equal(t, config.CadenceTask, highRisk.ReviewCadence)
+	assert.Equal(t, config.FinalConfig{
+		Worker:    "top",
+		Reviewers: []string{"top"},
+		MaxRounds: 3,
+		Land:      config.LandMerge,
+	}, highRisk.Final)
+}
+
+func TestLoadComplexityAndRiskLayers(t *testing.T) {
+	t.Parallel()
+	dir := t.TempDir()
+	user := filepath.Join(dir, "home", "config.toml")
+	write(t, user, `
+[implement.complexity.low]
+worker = "fast"
+max_rounds = 1
+
+[implement.risk.low]
+reviewers = ["top"]
+review_cadence = "phase"
+
+[implement.risk.high.final]
+worker = "mid"
+max_rounds = 2
+`)
+	write(t, filepath.Join(dir, config.ProjectFile), `
+[implement.complexity.low]
+worker = "mid"
+
+[implement.risk.low]
+reviewers = []
+
+[implement.risk.high.final]
+land = "checkout"
+`)
+	write(t, filepath.Join(dir, config.LocalFile), `
+[implement.risk.high.final]
+reviewers = ["top"]
+`)
+
+	got := load(t, config.Options{Dir: dir, UserConfigPath: user})
+
+	assert.Equal(t, config.ComplexityConfig{
+		Worker:    "mid",
+		MaxRounds: 1,
+	}, got.Config.Implement.Complexity["low"])
+
+	lowRisk := got.Config.Implement.Risk["low"]
+	assert.NotNil(
+		t,
+		lowRisk.Reviewers,
+		"explicit reviewers = [] in higher layer must override non-empty slice as non-nil empty",
+	)
+	assert.Empty(t, lowRisk.Reviewers)
+	assert.Equal(t, config.CadencePhase, lowRisk.ReviewCadence)
+
+	assert.Equal(t, config.FinalConfig{
+		Worker:    "mid",
+		Reviewers: []string{"top"},
+		MaxRounds: 2,
+		Land:      config.LandCheckout,
+	}, got.Config.Implement.Risk["high"].Final)
+}
+
+func TestLoadRejectsBadComplexityAndRiskConfig(t *testing.T) {
+	t.Parallel()
+	tests := []struct {
+		name   string
+		config string
+		want   string
+	}{
+		{
+			name: "unknown complexity level",
+			config: `
+[implement.complexity.epic]
+worker = "top"
+`,
+			want: `implement.complexity.epic must be low, medium, or high, got "epic"`,
+		},
+		{
+			name: "negative complexity max_rounds",
+			config: `
+[implement.complexity.low]
+max_rounds = -1
+`,
+			want: `implement.complexity.low.max_rounds must not be negative`,
+		},
+		{
+			name: "unknown risk level",
+			config: `
+[implement.risk.critical]
+review_cadence = "task"
+`,
+			want: `implement.risk.critical must be low, medium, or high, got "critical"`,
+		},
+		{
+			name: "invalid risk review_cadence",
+			config: `
+[implement.risk.high]
+review_cadence = "hourly"
+`,
+			want: `implement.risk.high.review_cadence must be change, phase, or task, got "hourly"`,
+		},
+		{
+			name: "negative risk final max_rounds",
+			config: `
+[implement.risk.high.final]
+max_rounds = -2
+`,
+			want: `implement.risk.high.final.max_rounds must not be negative`,
+		},
+		{
+			name: "invalid risk final land",
+			config: `
+[implement.risk.high.final]
+land = "push"
+`,
+			want: `implement.risk.high.final.land must be ask, merge, checkout, or none, got "push"`,
+		},
+		{
+			name: "invalid risk final verify check",
+			config: `
+[[implement.risk.medium.final.verify.checks]]
+name = "test"
+run = ""
+`,
+			want: `implement.risk.medium.final.verify.checks "test" must have a run command`,
+		},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+			dir := t.TempDir()
+			write(t, filepath.Join(dir, config.ProjectFile), tt.config)
+
+			_, err := config.Load(config.Options{Dir: dir, UserConfigPath: filepath.Join(dir, "absent.toml")})
+			require.Error(t, err)
+			assert.Contains(t, err.Error(), tt.want)
+		})
+	}
 }

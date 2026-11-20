@@ -172,6 +172,36 @@ type ImplementConfig struct {
 	// Effort maps an effort rating to a profile name. An unmapped level falls
 	// through to implement.profile and then the plain settings.
 	Effort map[string]string `toml:"effort"`
+	// Complexity maps a complexity level ("low", "medium", "high") to worker
+	// and round-budget overrides.
+	Complexity map[string]ComplexityConfig `toml:"complexity"`
+	// Risk maps a risk level ("low", "medium", "high") to reviewer, cadence,
+	// and final-gate overrides.
+	Risk map[string]RiskConfig `toml:"risk"`
+}
+
+// ComplexityConfig overrides worker selection and the run-wide round budget
+// for a complexity level ("low", "medium", or "high").
+type ComplexityConfig struct {
+	// Worker is the phase worker role: harness, harness:tier, harness@model,
+	// or a bare tier on default_harness.
+	Worker string `toml:"worker"`
+	// MaxRounds overrides implement.max_rounds when positive.
+	MaxRounds int `toml:"max_rounds"`
+}
+
+// RiskConfig overrides review settings and the final gate for a risk level
+// ("low", "medium", or "high").
+type RiskConfig struct {
+	// Reviewers overrides phase reviewers when non-nil. An explicit empty slice
+	// (reviewers = []) disables reviewers for this risk level; nil inherits.
+	Reviewers []string `toml:"reviewers"`
+	// ReviewCadence overrides implement.review_cadence: "change", "phase", or
+	// "task".
+	ReviewCadence string `toml:"review_cadence"`
+	// Final overlays implement.final when the change's max risk matches this
+	// level.
+	Final FinalConfig `toml:"final"`
 }
 
 // ProfileConfig is one named set of run settings. Its keys mirror the run
@@ -1416,6 +1446,12 @@ func (c Config) Validate() error {
 	if err := c.validateProfiles(); err != nil {
 		return err
 	}
+	if err := c.validateComplexity(); err != nil {
+		return err
+	}
+	if err := c.validateRisk(); err != nil {
+		return err
+	}
 	if err := validateHarnessIgnores(c.Implement.IgnoreHarnesses); err != nil {
 		return err
 	}
@@ -1693,27 +1729,8 @@ func (c Config) validateProfiles() error {
 		if profile.MaxRounds < 0 {
 			return fmt.Errorf("implement.profiles.%s.max_rounds must not be negative", name)
 		}
-		if profile.Final.MaxRounds < 0 {
-			return fmt.Errorf("implement.profiles.%s.final.max_rounds must not be negative", name)
-		}
-		if err := profile.Final.Verify.validate(
-			"implement.profiles."+name+".final.verify",
-			true,
-		); err != nil {
+		if err := profile.Final.validate("implement.profiles." + name + ".final"); err != nil {
 			return err
-		}
-		switch profile.Final.Land {
-		case "", LandAsk, LandMerge, LandCheckout, LandNone:
-		default:
-			return fmt.Errorf(
-				"implement.profiles.%s.final.land must be %s, %s, %s, or %s, got %q",
-				name,
-				LandAsk,
-				LandMerge,
-				LandCheckout,
-				LandNone,
-				profile.Final.Land,
-			)
 		}
 		if profile.Teams < 0 {
 			return fmt.Errorf("implement.profiles.%s.teams must not be negative", name)
@@ -1741,6 +1758,87 @@ func (c Config) validateProfiles() error {
 		return err
 	}
 	return nil
+}
+
+// validate checks a FinalConfig's round budget, verify gate, and land mode.
+func (f FinalConfig) validate(prefix string) error {
+	if f.MaxRounds < 0 {
+		return fmt.Errorf("%s.max_rounds must not be negative", prefix)
+	}
+	if err := f.Verify.validate(prefix+".verify", true); err != nil {
+		return err
+	}
+	switch f.Land {
+	case "", LandAsk, LandMerge, LandCheckout, LandNone:
+	default:
+		return fmt.Errorf(
+			"%s.land must be %s, %s, %s, or %s, got %q",
+			prefix,
+			LandAsk,
+			LandMerge,
+			LandCheckout,
+			LandNone,
+			f.Land,
+		)
+	}
+	return nil
+}
+
+// validateComplexity checks implement.complexity.<level> entries. Keys must be
+// low, medium, or high (mirroring change.Level, which config cannot import
+// because change loads docs and docs loads config).
+func (c Config) validateComplexity() error {
+	for _, level := range sortedMapKeys(c.Implement.Complexity) {
+		if err := validateRatingLevel("implement.complexity", level); err != nil {
+			return err
+		}
+		if c.Implement.Complexity[level].MaxRounds < 0 {
+			return fmt.Errorf("implement.complexity.%s.max_rounds must not be negative", level)
+		}
+	}
+	return nil
+}
+
+// validateRisk checks implement.risk.<level> entries. Keys must be low,
+// medium, or high.
+func (c Config) validateRisk() error {
+	for _, level := range sortedMapKeys(c.Implement.Risk) {
+		if err := validateRatingLevel("implement.risk", level); err != nil {
+			return err
+		}
+		entry := c.Implement.Risk[level]
+		switch entry.ReviewCadence {
+		case "", CadenceChange, CadencePhase, CadenceTask:
+		default:
+			return fmt.Errorf(
+				"implement.risk.%s.review_cadence must be change, phase, or task, got %q",
+				level,
+				entry.ReviewCadence,
+			)
+		}
+		if err := entry.Final.validate("implement.risk." + level + ".final"); err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
+func validateRatingLevel(key, level string) error {
+	switch level {
+	case "low", "medium", "high":
+		return nil
+	default:
+		return fmt.Errorf("%s.%s must be low, medium, or high, got %q", key, level, level)
+	}
+}
+
+func sortedMapKeys[V any](m map[string]V) []string {
+	keys := make([]string, 0, len(m))
+	for k := range m {
+		keys = append(keys, k)
+	}
+	sort.Strings(keys)
+	return keys
 }
 
 // validateEffort checks the rating-to-profile map. Keys are the three effort

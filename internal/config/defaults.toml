@@ -46,6 +46,23 @@ profile = ""
 # easy = "quick"
 # medium = "steady"
 # hard = "careful"
+#
+# Per-level complexity overrides for worker and round budget:
+# [implement.complexity.low]
+# worker = "fast"
+# max_rounds = 1
+# [implement.complexity.high]
+# worker = "top"
+# max_rounds = 3
+#
+# Per-level risk overrides for reviewers, cadence, and final gate:
+# [implement.risk.low]
+# reviewers = []
+# [implement.risk.high]
+# reviewers = ["top", "codex:top"]
+# review_cadence = "task"
+# [implement.risk.high.final]
+# reviewers = ["top"]
 # Worker role: harness, harness:tier, harness@model, or a bare tier on
 # default_harness.
 worker = "mid"
@@ -411,4 +428,6 @@ own_map = true
 # implement.prompts.closeout | "" | Replacement close-out prompt template
 # implement.profiles.<name>.* | | Named run settings: `worker`, `reviewers`, `max_rounds`, `reviewer_session`, `review_cadence`, `teams`, `review_context`, `prompts.*`, and `final.*`
 # implement.effort.<level> | {} | Profile for a rating: the key is `easy`, `medium`, or `hard`, and the value names a profile. An unmapped level falls through to `implement.profile`
+# implement.complexity.<level>.* | | Worker and round-budget overrides for `low`, `medium`, or `high` complexity: `worker` and `max_rounds`
+# implement.risk.<level>.* | | Reviewer, cadence, and final-gate overrides for `low`, `medium`, or `high` risk: `reviewers`, `review_cadence`, and `final.*`
 # docgen:keys-end

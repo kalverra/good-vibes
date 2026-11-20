@@ -292,7 +292,7 @@ clean cutover across active changes and docs without concurrency or worktree haz
 - [x] Add `change.Level`, `change.Ratings`, `Meta.Complexity`/`Meta.Risk`, per-phase `Complexity:`/`Risk:` parsing (plus
       `Todo.DesignRatingLines`, `MaxRatings`, `EffectiveRatings`), `prbody` meta-paragraph prefixes, and `check`
       validation rules with unit tests in `internal/change` and `internal/check`.
-- [ ] Add `implement.complexity` (`worker`, `max_rounds`) and `implement.risk` (`reviewers`, `review_cadence`, `final`)
+- [x] Add `implement.complexity` (`worker`, `max_rounds`) and `implement.risk` (`reviewers`, `review_cadence`, `final`)
       tables, validation, and `# docgen:keys` entries in `internal/config`, with tests verifying layering and omitted vs
       explicit empty `reviewers = []`.
 
