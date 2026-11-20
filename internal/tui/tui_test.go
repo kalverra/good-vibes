@@ -1301,8 +1301,9 @@ func TestRoleFormRatingBadgesTone(t *testing.T) {
 	})
 	form.height = 40
 	rows := renderPhasesText(form)
-	assert.Contains(t, rows, warnStyle.Render("c:high"), "a high complexity rating warns")
-	assert.Contains(t, rows, selectedStyle.Render("r:low"), "a low or medium rating uses the selected tone")
+	assert.Contains(t, rows, failStyle.Render("c:high"), "a high complexity rating uses red")
+	assert.Equal(t, warnStyle.Render("c:med"), ratingBadge("c", change.LevelMedium), "a medium rating uses yellow")
+	assert.Contains(t, rows, okStyle.Render("r:low"), "a low risk rating uses green")
 	assert.NotContains(t, plain(rows), "(from change)", "unrated phases do not inherit a change rating")
 
 	brief.Ratings = change.Ratings{}

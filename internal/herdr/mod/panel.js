@@ -1349,8 +1349,8 @@ function lifecyclePill(t, change) {
     .child(changeLabel(change));
 }
 
-// ratingChips builds compact C:<level> and R:<level> badges. High uses the
-// warning tone; the rest are muted. Each axis's reason is its hover text.
+// ratingChips builds compact C:<level> and R:<level> badges colored by level
+// (low=green, med=yellow, high=red). Each axis's reason is its hover text.
 function ratingChips(t, complexity, complexityReason, risk, riskReason) {
   return [
     ratingChip(t, "C", complexity, complexityReason),
@@ -1358,10 +1358,22 @@ function ratingChips(t, complexity, complexityReason, risk, riskReason) {
   ].filter(Boolean);
 }
 
+function ratingTone(t, level) {
+  switch (String(level ?? "").toLowerCase()) {
+    case "low":
+      return t.ansi2;
+    case "medium":
+      return t.ansi3;
+    case "high":
+      return t.ansi1;
+    default:
+      return t.muted;
+  }
+}
+
 function ratingChip(t, prefix, level, reason) {
   const label = ratingLabel(level);
   if (!label) return null;
-  const tone = String(level ?? "").toLowerCase() === "high" ? t.ansi3 : t.muted;
   return h_flex()
     .flex_none()
     .h(16)
@@ -1370,7 +1382,7 @@ function ratingChip(t, prefix, level, reason) {
     .rounded(3)
     .bg(t.background)
     .text_size(9)
-    .text_color(tone)
+    .text_color(ratingTone(t, level))
     .when(Boolean(reason), (el) => el.tooltip(reason))
     .child(`${prefix}:${label}`);
 }

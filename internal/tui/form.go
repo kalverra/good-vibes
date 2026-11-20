@@ -1920,18 +1920,29 @@ func (f *roleForm) phaseWindow() int {
 	return min(max((f.height-reserved-extra)/rowLines, 1), defaultRows)
 }
 
-// ratingBadge renders one complexity or risk badge ("c:med", "r:high"), using
-// warnStyle for high and selectedStyle otherwise.
+// ratingStyle maps a rating level to its display color: low=green, med=yellow,
+// high=red.
+func ratingStyle(level change.Level) lipgloss.Style {
+	switch level {
+	case change.LevelLow:
+		return okStyle
+	case change.LevelMedium:
+		return warnStyle
+	case change.LevelHigh:
+		return failStyle
+	default:
+		return valueStyle
+	}
+}
+
+// ratingBadge renders one complexity or risk badge ("c:med", "r:high"), colored
+// by level.
 func ratingBadge(prefix string, level change.Level) string {
 	badge := level.Badge()
 	if badge == "" {
 		return ""
 	}
-	text := prefix + ":" + badge
-	if level == change.LevelHigh {
-		return warnStyle.Render(text)
-	}
-	return selectedStyle.Render(text)
+	return ratingStyle(level).Render(prefix + ":" + badge)
 }
 
 // ratingBadges renders compact complexity and risk badges (e.g. "c:med r:high").
@@ -1952,10 +1963,7 @@ func renderPhaseRatingLine(b *strings.Builder, label string, level change.Level,
 	if level == "" {
 		return
 	}
-	levelStyled := valueStyle.Render(string(level))
-	if level == change.LevelHigh {
-		levelStyled = warnStyle.Render(string(level))
-	}
+	levelStyled := ratingStyle(level).Render(string(level))
 	line := subtleStyle.Render("  "+label+": ") + levelStyled
 	trimmed := strings.TrimSpace(strings.TrimSuffix(strings.TrimPrefix(strings.TrimSpace(reason), "("), ")"))
 	if trimmed != "" {
