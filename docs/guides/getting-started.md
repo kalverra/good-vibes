@@ -95,7 +95,8 @@ stale. See [agent access](agent-access.md) for the harness folders, the repo-ski
    An interactive session gets the design, the latest handoff, and the next phase; without a repo skill file, the prompt
    points at `good-vibes guide implement`. Pass `--print` to read the prompt or run plan without starting a harness.
    Update docs as the phase's tasks say. An orchestrated run works through every phase in an isolated worktree, runs the
-   final gate, writes `changes/rate-limit-api/closeout.md`, and opens the landing screen (or land it later with
+   final gate, writes the ADR, refreshes existing docs indexes, removes `changes/rate-limit-api/`
+   (`implement.closeout.auto_close = true` by default), and opens the landing screen (or land it later with
    `good-vibes commit rate-limit-api --merge`). See [orchestrated runs](../concepts/orchestrated-runs.md).
 
 6. Check the change:
@@ -104,8 +105,9 @@ stale. See [agent access](agent-access.md) for the harness folders, the repo-ski
    good-vibes check
    ```
 
-7. Close it. If an orchestrated run already wrote `changes/rate-limit-api/closeout.md`, you can run `done` right away.
-   Otherwise ask your agent to use the `gv-close` skill (or run `good-vibes guide close`), which writes
+7. Close it (skip if an orchestrated run already auto-closed). For an interactive session, or when auto-close is
+   disabled or failed, ask your agent to use the `gv-close` skill (or run `good-vibes guide close`)—or run `done`
+   right away if `changes/rate-limit-api/closeout.md` is already written. The skill writes
    `changes/rate-limit-api/closeout.md` with the consequences, alternatives, implementation notes, and follow-ups and
    runs `good-vibes done rate-limit-api` (or run it yourself):
 
@@ -115,7 +117,8 @@ stale. See [agent access](agent-access.md) for the harness folders, the repo-ski
 
    The ADR lands in `docs/decisions/rate-limit-api.md` and `changes/rate-limit-api/` is deleted.
 
-8. Refresh the docs maps so `docs/decisions/llms.txt` lists the new ADR:
+8. Refresh the docs maps after a manual `done` so `docs/decisions/llms.txt` lists the new ADR (auto-closed runs already
+   refresh existing indexes):
 
    ```sh
    good-vibes docs index

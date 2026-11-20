@@ -233,7 +233,7 @@ or `(gate: unapproved)`. `status <slug>` shows one `depends on: <slug> (<state>)
 closed with `done` reads `done` and one with no folder or ADR reads `not found`, then one `ticket: <ref>` line per
 linked ticket with its configured URL in parentheses, then `complexity <level>, risk <level>` (omitting unrated axes),
 then the run id, profile, worker and reviewers, saved roster, stop reason, resume or landing command, worktree,
-`reviews: D/T passed` when `## Reviews` is present, and the design's next task. Each saved roster line carries its
+`close:` status when present, `reviews: D/T passed` when `## Reviews` is present, and the design's next task. Each saved roster line carries its
 phase's `[c:<badge> r:<badge>]` tag when rated and `from <profile>` when a profile prefilled that row. Dependencies are
 read from the main tree, never a run worktree, so a dependency closed on main stops blocking a run branch that still shows
 it open. In a parallel group it adds the tasks the unlanded lanes have approved to the design's done count and lists each
@@ -568,7 +568,8 @@ main checkout untouched; the replay already happened, so the branch holds the co
 replayed with signed commits, so `gpg` pinentry and SSH passphrase prompts have the terminal. Success returns reading
 `signed` and keeps it through a later `p`; a failure stays on the confirmation screen, ready to retry or leave.
 
-A finished landing prints what happened and the next step from the main tree's close-out:
+When the run auto-closed, a finished landing cleans up checkpoint refs and the merged branch and prints
+`closed: <ADRPath>`. Otherwise it prints the next step from the main tree's close-out:
 `next: good-vibes done <slug>`, or a hint to write the close-out with the close skill first.
 
 When a file blocks the landing, the same screen lists each file and why it blocks, with recovery keys:

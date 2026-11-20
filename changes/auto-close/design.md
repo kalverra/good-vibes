@@ -304,3 +304,7 @@ Complexity: medium (landing preflight backup/cleanup, status rendering, and livi
       an ADR inside the run worktree before landing), `docs/concepts/orchestrated-runs.md`,
       `docs/concepts/change-lifecycle.md`, and `docs/reference/config.md`, then run `good-vibes docs generate` and
       verify `good-vibes docs lint`, `docs names`, and `docs fences`.
+
+## Reviews
+
+- [x] Final review: agy@gemini-4-neon-medium
