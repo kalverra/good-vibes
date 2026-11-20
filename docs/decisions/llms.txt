@@ -9,6 +9,7 @@
 - [Use good-vibes in repos without init](agent-access.md): Make the binary the source of the instructions, and offer two ways to reach them.
 - [Fix Antigravity reviewer permission blocks and Herdr blocked sends](agy-reviewer-permissions.md): Map `edit` permissions in the Antigravity harness adapter to `--mode accept-edits`, matching Claude Code's `acceptEdits` behavior while keeping `read-only` on `--mode plan` and `yolo` on `--dangerously-skip-permissions`.
 - [Show Artificial Analysis data in the model picker](artificial-analysis.md): Add Artificial Analysis as an optional quality data source.
+- [Close finished runs automatically before landing](auto-close.md): Run the deterministic close step inside the run worktree right after close-out and summary generation, recording a dedicated `close` checkpoint before replay and landing.
 - [Draft close-outs during the run and close changes together](batch-close.md): Add one agent turn after the final gate approves.
 - [Let a change depend on other changes](change-dependencies.md): Add an optional `depends_on` list of change slugs to proposal front matter.
 - [Review once per change by default](change-review-cadence.md): Add a third value to `review_cadence`, `change`, and make it the default.
@@ -71,6 +72,7 @@
 - [Show phase and task progress in the live run view](phase-progress-view.md): Give the dashboard the design's phase and task plan up front, then keep it current from the run events it already receives.
 - [Set every phase's agents before a run starts](phase-roster.md): Turn the start screen's single lineup into a phase roster.
 - [Draft a concise PR body from a change's ADR](pr-body.md): Add a deterministic renderer that reads a change's ADR (or its active proposal and close-out/summary before close) and formats it into the compact `## Intent`, `## Changes`, `## Notes` PR template, exposed through a thin CLI command.
+- [Push finished changes and open pull requests, stacked when dependent](publish-prs.md): Push finished changes and open pull requests, stacked when dependent
 - [Run standard doc checks on README.md](readme-doc-checks.md): Run standard doc checks on README.md
 - [Release pipeline and Homebrew tap](release-pipeline.md): Add a goreleaser config and a tag-triggered GitHub Actions workflow.
 - [Recover stopped runs past the last task](resume-final-gate.md): Make the resume path aware of post-task run stages (the final gate and parallel-group integration) instead of treating an all-checked TODO as finished.
