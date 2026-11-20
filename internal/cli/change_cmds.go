@@ -679,18 +679,6 @@ func viewEfforts(view *runview.View) map[int]change.Effort {
 	return efforts
 }
 
-// todoEfforts maps every design phase number to its effective rating.
-func todoEfforts(todo *change.Todo) map[int]change.Effort {
-	if todo == nil {
-		return nil
-	}
-	efforts := make(map[int]change.Effort, len(todo.Phases))
-	for _, phase := range todo.Phases {
-		efforts[phase.Number] = todo.PhaseEffort(phase)
-	}
-	return efforts
-}
-
 // writeGroupLanes lists a parallel group's lanes and each lane's position.
 func writeGroupLanes(out io.Writer, view *runview.View) {
 	group := view.Run.Group

@@ -302,7 +302,7 @@ clean cutover across active changes and docs without concurrency or worktree haz
       `orchestrate.PlanStart` (`by rating` choice, per-phase worker/reviewers/cadence, max-complexity `MaxRounds`, and
       max-risk `FinalConfig` overlay), simplify `RunProfile`, and cover precedence and `Draft` replanning in
       `internal/orchestrate` tests.
-- [ ] Wire `internal/cli/implement.go` to the rating-based `PlanStart` (passing explicit `--max-rounds` flag state,
+- [x] Wire `internal/cli/implement.go` to the rating-based `PlanStart` (passing explicit `--max-rounds` flag state,
       dropping `changeEffort`/`effortProfiles`, and printing complexity/risk in `--print` and `--resume --print`) with
       CLI characterization and implement tests.
 

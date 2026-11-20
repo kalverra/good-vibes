@@ -337,28 +337,27 @@ func (c *command) chooseStart(
 	flags implementFlags,
 ) (*tui.Selection, error) {
 	interactive := isTerminalReader(c.app.Stdin) && isTerminal(c.app.Stdout)
-	effortBrief := brief
+	ratingBrief := brief
 	if flags.overridesRoles() {
 		// An explicit worker or reviewer applies to every phase, so the
 		// per-phase ratings must not prefill over it.
-		effortBrief = nil
-	}
-	profiles, err := c.effortProfiles(cfg, flags, effortBrief)
-	if err != nil {
-		return nil, err
+		ratingBrief = nil
 	}
 	noScreen := flags.noPick || (!interactive && c.app.Preview == nil)
-	if !noScreen && len(profiles) == 0 && (effortBrief == nil || len(cfg.Implement.Effort) == 0) {
+	var profiles map[string]config.Config
+	if !noScreen {
+		var err error
 		profiles, err = c.profileConfigs(cfg, flags)
 		if err != nil {
 			return nil, err
 		}
 	}
 	plan, err := orchestrate.PlanStart(orchestrate.StartInput{
-		Config:          cfg,
-		Profiles:        profiles,
-		Brief:           effortBrief,
-		ExplicitProfile: flags.profile != "",
+		Config:            cfg,
+		Profiles:          profiles,
+		Brief:             ratingBrief,
+		ExplicitProfile:   flags.profile != "",
+		ExplicitMaxRounds: flags.maxRoundsSet,
 	})
 	if err != nil {
 		return nil, err
@@ -388,19 +387,6 @@ func (c *command) chooseStart(
 		Stdout:        c.app.Stdout,
 	}
 	return c.openPreview(ctx, opts)
-}
-
-// effortProfiles loads every named profile when a rating may select one. The
-// start screen skips this step when no mapping exists.
-func (c *command) effortProfiles(
-	cfg config.Config,
-	flags implementFlags,
-	brief *implement.Brief,
-) (map[string]config.Config, error) {
-	if brief == nil || len(cfg.Implement.Effort) == 0 {
-		return nil, nil
-	}
-	return c.profileConfigs(cfg, flags)
 }
 
 // profileConfigs reloads the merged config once per named profile, so the
@@ -875,16 +861,12 @@ func (c *command) printRunPlan(
 		writef(c.app.Stdout, "resume %s: %s on %s, %s\n",
 			run.ID, run.Profile, run.Branch, pos.label)
 		view := loadView(cfg, dir, slug, run.ID)
-		if view.Effort != "" {
-			if run.Profile != "" {
-				writef(c.app.Stdout, "effort %s → profile %s\n", view.Effort, run.Profile)
-			} else {
-				writef(c.app.Stdout, "effort %s\n", view.Effort)
-			}
+		ratings, phaseRatings := changeRatings(view.Change)
+		if line := formatRatings(ratings); line != "" {
+			writef(c.app.Stdout, "%s\n", line)
 		}
 		writeRolePlan(c.app.Stdout, plan.Roles, plan.Final)
-		writeSavedRoster(c.app.Stdout, plan.Roster, hasFinalReviewers(plan.Final),
-			viewEfforts(view))
+		writeRatingRoster(c.app.Stdout, plan.Roster, hasFinalReviewers(plan.Final), phaseRatings)
 		writeFinalPlan(c.app.Stdout, plan.Final, plan.FinalVerify)
 		writeLandPlan(c.app.Stdout, landMode(cfg, run))
 		writef(c.app.Stdout, "max rounds %d\n", plan.Roles.MaxRounds)
@@ -905,20 +887,15 @@ func (c *command) printRunPlan(
 		from = phase.Number
 	}
 	brief := &implement.Brief{
-		Change:       ch,
-		Phases:       implement.PhasesFrom(todo, from),
-		Effort:       change.EffectiveEffort(todo, proposal.Meta),
-		DesignEffort: todo.Effort,
+		Change:  ch,
+		Phases:  implement.PhasesFrom(todo, from),
+		Ratings: change.EffectiveRatings(todo, proposal.Meta),
 	}
 	if err := c.writeDependencyWait(cfg, dir, slug); err != nil {
 		return err
 	}
-	if brief.Effort != "" {
-		if cfg.Implement.Profile != "" {
-			writef(c.app.Stdout, "effort %s → profile %s\n", brief.Effort, cfg.Implement.Profile)
-		} else {
-			writef(c.app.Stdout, "effort %s\n", brief.Effort)
-		}
+	if line := formatRatings(brief.Ratings); line != "" {
+		writef(c.app.Stdout, "%s\n", line)
 	}
 	if cfg.Implement.Profile != "" {
 		if flags.profileSource != "" {
@@ -929,19 +906,15 @@ func (c *command) printRunPlan(
 	} else {
 		writef(c.app.Stdout, "style %s\n", config.StyleOrchestrated)
 	}
-	effortBrief := brief
+	ratingBrief := brief
 	if flags.overridesRoles() {
-		effortBrief = nil
-	}
-	profiles, err := c.effortProfiles(cfg, flags, effortBrief)
-	if err != nil {
-		return err
+		ratingBrief = nil
 	}
 	plan, err := orchestrate.PlanStart(orchestrate.StartInput{
-		Config:          cfg,
-		Profiles:        profiles,
-		Brief:           effortBrief,
-		ExplicitProfile: flags.profile != "",
+		Config:            cfg,
+		Brief:             ratingBrief,
+		ExplicitProfile:   flags.profile != "",
+		ExplicitMaxRounds: flags.maxRoundsSet,
 	})
 	if err != nil {
 		return err
@@ -951,7 +924,7 @@ func (c *command) printRunPlan(
 	roster := choice.FillRoster(brief.Phases)
 	final := choice.Final
 	writeRolePlan(c.app.Stdout, roles, final)
-	writeSavedRoster(c.app.Stdout, roster, hasFinalReviewers(final), todoEfforts(todo))
+	writeRatingRoster(c.app.Stdout, roster, hasFinalReviewers(final), todoRatings(todo))
 	writeFinalPlan(c.app.Stdout, final, cfg.Implement.Final.Verify)
 	writeLandPlan(c.app.Stdout, landMode(cfg, nil))
 	writef(c.app.Stdout, "ui %s\n", ui)
@@ -983,6 +956,75 @@ func writeRolePlan(w io.Writer, roles orchestrate.Roles, final *orchestrate.Fina
 	}
 }
 
+// formatRatings formats complexity and risk levels, omitting empty axes.
+func formatRatings(r change.Ratings) string {
+	var parts []string
+	if r.Complexity != "" {
+		parts = append(parts, "complexity "+string(r.Complexity))
+	}
+	if r.Risk != "" {
+		parts = append(parts, "risk "+string(r.Risk))
+	}
+	return strings.Join(parts, ", ")
+}
+
+// formatRatingBadges formats compact complexity and risk badges for a phase.
+func formatRatingBadges(r change.Ratings) string {
+	var parts []string
+	if b := r.Complexity.Badge(); b != "" {
+		parts = append(parts, "c:"+b)
+	}
+	if b := r.Risk.Badge(); b != "" {
+		parts = append(parts, "r:"+b)
+	}
+	if len(parts) == 0 {
+		return ""
+	}
+	return "[" + strings.Join(parts, " ") + "]"
+}
+
+// changeRatings reads effective change and per-phase ratings from a change.
+func changeRatings(ch *change.Change) (change.Ratings, map[int]change.Ratings) {
+	if ch == nil {
+		return change.Ratings{}, nil
+	}
+	var meta change.Meta
+	if proposal, err := ch.LoadProposal(); err == nil {
+		meta = proposal.Meta
+	}
+	var todo *change.Todo
+	if design, err := ch.LoadDesign(); err == nil {
+		if parsed, err := design.Todo(); err == nil {
+			todo = parsed
+		}
+	}
+	return change.EffectiveRatings(todo, meta), todoRatings(todo)
+}
+
+// todoRatings maps every design phase number to its own ratings.
+func todoRatings(todo *change.Todo) map[int]change.Ratings {
+	if todo == nil {
+		return nil
+	}
+	ratings := make(map[int]change.Ratings, len(todo.Phases))
+	for _, phase := range todo.Phases {
+		ratings[phase.Number] = phase.Ratings()
+	}
+	return ratings
+}
+
+// writeRatingRoster prints a run's saved phase roster with complexity/risk badges.
+func writeRatingRoster(
+	w io.Writer,
+	roster []orchestrate.PhaseLineup,
+	final bool,
+	ratings map[int]change.Ratings,
+) {
+	writeRosterLines(w, roster, final, func(phase int) string {
+		return formatRatingBadges(ratings[phase])
+	})
+}
+
 // writeSavedRoster prints a run's saved phase roster. Efforts maps a phase
 // number to its effective rating, so each line can carry the short badge.
 func writeSavedRoster(
@@ -990,6 +1032,17 @@ func writeSavedRoster(
 	roster []orchestrate.PhaseLineup,
 	final bool,
 	efforts map[int]change.Effort,
+) {
+	writeRosterLines(w, roster, final, func(phase int) string {
+		return efforts[phase].Badge()
+	})
+}
+
+func writeRosterLines(
+	w io.Writer,
+	roster []orchestrate.PhaseLineup,
+	final bool,
+	badgeFor func(phase int) string,
 ) {
 	if len(roster) == 0 {
 		return
@@ -1000,7 +1053,7 @@ func writeSavedRoster(
 		if name == "" {
 			name = fmt.Sprintf("Phase %d", lineup.Phase)
 		}
-		if badge := efforts[lineup.Phase].Badge(); badge != "" {
+		if badge := badgeFor(lineup.Phase); badge != "" {
 			name += " · " + badge
 		}
 		summary := orchestrate.LineupSummary(lineup, final)

@@ -206,44 +206,49 @@ func PlanStart(in StartInput) (StartPlan, error) {
 		return StartPlan{}, errors.New("no harness selected; set default_harness or pass --harness")
 	}
 
+	initial, fallbackProfile := selectInitialChoice(choices, cfg, ratingUsed, in.ExplicitProfile)
+	return StartPlan{
+		Choices:         choices,
+		Initial:         initial,
+		fallbackProfile: fallbackProfile,
+	}, nil
+}
+
+func selectInitialChoice(
+	choices []StartChoice,
+	cfg config.Config,
+	ratingUsed, explicitProfile bool,
+) (int, string) {
 	initialStyle := StyleSingle
 	initialProfile := ""
 	if cfg.Implement.Style == config.StyleOrchestrated {
 		initialStyle = StyleOrchestrated
 		initialProfile = cfg.Implement.Profile
 	}
-	if ratingUsed && !in.ExplicitProfile && cfg.Implement.Style == config.StyleOrchestrated {
+	if ratingUsed && !explicitProfile && cfg.Implement.Style == config.StyleOrchestrated {
 		initialProfile = ""
 	}
 
-	initial := -1
 	for i, c := range choices {
 		if c.Style == initialStyle && c.Profile == initialProfile {
-			initial = i
-			break
+			return i, ""
 		}
 	}
-	fallbackProfile := ""
-	if initial < 0 && initialStyle == StyleOrchestrated {
+	if initialStyle == StyleOrchestrated {
 		for i, c := range choices {
-			if c.Style == StyleOrchestrated && c.Profile == "" {
-				initial = i
-				if !ratingUsed || in.ExplicitProfile {
-					fallbackProfile = initialProfile
-				}
-				break
+			if c.Style != StyleOrchestrated || c.Profile != "" {
+				continue
 			}
+			if explicitProfile && c.Label == "by rating" {
+				continue
+			}
+			if !ratingUsed || explicitProfile {
+				return i, initialProfile
+			}
+			return i, ""
 		}
 	}
-	if initial < 0 {
-		initial = 0
-	}
-
-	return StartPlan{
-		Choices:         choices,
-		Initial:         initial,
-		fallbackProfile: fallbackProfile,
-	}, nil
+	return 0, ""
 }
 
 func buildRatingRoster(

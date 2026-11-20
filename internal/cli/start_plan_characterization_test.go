@@ -29,25 +29,57 @@ func TestStartPlanCharacterization(t *testing.T) {
 		teams     int
 	}
 
-	const effortProfilesTOML = `
+	const ratingConfigTOML = `
 [implement]
 style = "orchestrated"
-
-[implement.effort]
-easy = "quick"
-hard = "careful"
-
-[implement.profiles.quick]
-worker = "claude@quick-worker"
-reviewers = ["claude@quick-reviewer"]
+worker = "claude:mid"
+reviewers = ["claude:top"]
 review_cadence = "change"
 max_rounds = 2
+
+[implement.complexity.low]
+worker = "claude@quick-worker"
+
+[implement.complexity.high]
+worker = "claude@careful-worker"
+max_rounds = 5
+
+[implement.risk.low]
+reviewers = ["claude@quick-reviewer"]
+review_cadence = "change"
+
+[implement.risk.high]
+reviewers = ["claude@careful-reviewer"]
+review_cadence = "phase"
 
 [implement.profiles.careful]
 worker = "claude@careful-worker"
 reviewers = ["claude@careful-reviewer"]
 review_cadence = "phase"
 max_rounds = 5
+
+[implement.profiles.quick]
+worker = "claude@quick-worker"
+reviewers = ["claude@quick-reviewer"]
+review_cadence = "change"
+max_rounds = 2
+`
+	const ratingMultiPhaseDesign = `# Design
+
+## TODO
+
+### Phase 1: Storage
+Complexity: low (simple table)
+Risk: low (additive)
+- [ ] Add the rate_limits table
+
+### Phase 2: API
+Complexity: high (auth middleware)
+Risk: high (security boundary)
+- [ ] Add the limit middleware
+
+### Phase 3: Docs
+- [ ] Docs: update docs/reference/schema.md
 `
 
 	cases := []struct {
@@ -193,17 +225,17 @@ max_rounds = 5
 		},
 		{
 			name:   "--profile flag",
-			toml:   effortProfilesTOML,
-			design: implementEffortDesign,
+			toml:   ratingConfigTOML,
+			design: ratingMultiPhaseDesign,
 			args:   []string{"--profile", "careful"},
-			wantPrint: "effort easy → profile careful\n" +
+			wantPrint: "complexity high, risk high\n" +
 				"profile careful (from --profile)\n" +
 				"worker claude@careful-worker\n" +
 				"reviewer 1 claude@careful-reviewer\n" +
 				"roster 3\n" +
-				"Phase 1: Storage · easy · worker claude@careful-worker; reviewers claude@careful-reviewer; review per phase\n" +
-				"Phase 2: API · hard · worker claude@careful-worker; reviewers claude@careful-reviewer; review per phase\n" +
-				"Phase 3: Docs · med · worker claude@careful-worker; reviewers claude@careful-reviewer; review per phase\n" +
+				"Phase 1: Storage · [c:low r:low] · worker claude@careful-worker; reviewers claude@careful-reviewer; review per phase\n" +
+				"Phase 2: API · [c:high r:high] · worker claude@careful-worker; reviewers claude@careful-reviewer; review per phase\n" +
+				"Phase 3: Docs · worker claude@careful-worker; reviewers claude@careful-reviewer; review per phase\n" +
 				"land ask\n" +
 				"ui plain\n" +
 				"max rounds 5\n" +
@@ -228,6 +260,22 @@ max_rounds = 5
 					worker:    orchestrate.Role{Harness: "claude"},
 					maxRounds: 1,
 					teams:     1,
+				},
+				{
+					name:      tui.StyleOrchestrated,
+					label:     "by rating",
+					worker:    orchestrate.Role{Harness: "claude", Model: "careful-worker"},
+					reviewers: []orchestrate.Role{{Harness: "claude", Model: "careful-reviewer"}},
+					cadence:   config.CadencePhase,
+					maxRounds: 5,
+					rosterLen: 3,
+					final: &orchestrate.FinalLineup{
+						Worker:        orchestrate.Role{Harness: "claude", Model: "careful-worker"},
+						Reviewers:     []orchestrate.Role{{Harness: "claude", Model: "quick-reviewer"}},
+						ReviewersFrom: "run",
+						MaxRounds:     5,
+					},
+					teams: 1,
 				},
 				{
 					name:      tui.StyleOrchestrated,
@@ -267,7 +315,7 @@ max_rounds = 5
 			},
 		},
 		{
-			name: "effort mapped for the change",
+			name: "ratings mapped for the change",
 			toml: `
 [implement]
 style = "orchestrated"
@@ -294,14 +342,15 @@ Risk: high (data loss risk)
 - [ ] Add the rate_limits table
 - [ ] Docs: update docs/reference/schema.md
 `,
-			wantPrint: "style orchestrated\n" +
+			wantPrint: "complexity high, risk high\n" +
+				"style orchestrated\n" +
 				"worker claude:mid\n" +
 				"reviewer 1 claude:top\n" +
 				"roster 1\n" +
-				"Phase 1: Storage · worker claude@careful-worker; reviewers claude@careful-reviewer; review per phase\n" +
+				"Phase 1: Storage · [c:high r:high] · worker claude@careful-worker; reviewers claude@careful-reviewer; review per phase\n" +
 				"land ask\n" +
 				"ui plain\n" +
-				"max rounds 2\n" +
+				"max rounds 5\n" +
 				"tasks 0/2\n" +
 				"next Phase 1: Storage: Add the rate_limits table\n",
 			wantStyle: tui.StyleOrchestrated,
@@ -357,7 +406,7 @@ Risk: high (data loss risk)
 			},
 		},
 		{
-			name: "effort mapped for some phases",
+			name: "ratings mapped for some phases",
 			toml: `
 [implement]
 style = "orchestrated"
@@ -380,29 +429,14 @@ review_cadence = "change"
 reviewers = ["claude@careful-reviewer"]
 review_cadence = "phase"
 `,
-			design: `# Design
-
-## TODO
-
-### Phase 1: Storage
-Complexity: low (simple)
-Risk: low (safe)
-- [ ] Add the rate_limits table
-
-### Phase 2: API
-Complexity: high (complex)
-Risk: high (risky)
-- [ ] Add the limit middleware
-
-### Phase 3: Docs
-- [ ] Docs: update docs/reference/schema.md
-`,
-			wantPrint: "style orchestrated\n" +
+			design: ratingMultiPhaseDesign,
+			wantPrint: "complexity high, risk high\n" +
+				"style orchestrated\n" +
 				"worker claude@quick-worker\n" +
 				"reviewer 1 claude@quick-reviewer\n" +
 				"roster 3\n" +
-				"Phase 1: Storage · worker claude@quick-worker; final review\n" +
-				"Phase 2: API · worker claude@careful-worker; reviewers claude@careful-reviewer; review per phase\n" +
+				"Phase 1: Storage · [c:low r:low] · worker claude@quick-worker; final review\n" +
+				"Phase 2: API · [c:high r:high] · worker claude@careful-worker; reviewers claude@careful-reviewer; review per phase\n" +
 				"Phase 3: Docs · worker claude@quick-worker; final review\n" +
 				"final gate · worker claude@quick-worker; reviewers claude@quick-reviewer (from run)\n" +
 				"final verify none\n" +
@@ -490,7 +524,7 @@ Risk: high (risky)
 			},
 		},
 		{
-			name: "effort mapped for no phase",
+			name: "ratings mapped for no phase",
 			toml: `
 [implement]
 style = "orchestrated"
@@ -498,8 +532,9 @@ worker = "claude:mid"
 reviewers = ["claude:top"]
 max_rounds = 2
 
-[implement.effort]
-medium = "careful"
+[implement.complexity.medium]
+worker = "claude@careful-worker"
+max_rounds = 5
 
 [implement.profiles.careful]
 worker = "claude@careful-worker"
@@ -507,13 +542,22 @@ reviewers = ["claude@careful-reviewer"]
 review_cadence = "phase"
 max_rounds = 5
 `,
-			design: implementHardDesign,
-			wantPrint: "effort hard\n" +
+			design: `# Design
+
+## TODO
+
+### Phase 1: Storage
+Complexity: high (complex migration)
+Risk: high (data loss risk)
+- [ ] Add the rate_limits table
+- [ ] Docs: update docs/reference/schema.md
+`,
+			wantPrint: "complexity high, risk high\n" +
 				"style orchestrated\n" +
 				"worker claude:mid\n" +
 				"reviewer 1 claude:top\n" +
 				"roster 1\n" +
-				"Phase 1: Storage · hard · worker claude:mid; final review\n" +
+				"Phase 1: Storage · [c:high r:high] · worker claude:mid; final review\n" +
 				"final gate · worker claude:mid; reviewers claude:top (from run)\n" +
 				"final verify none\n" +
 				"land ask\n" +
@@ -571,18 +615,18 @@ max_rounds = 5
 			},
 		},
 		{
-			name:   "worker and reviewer overrides suppress effort roster",
-			toml:   effortProfilesTOML,
-			design: implementEffortDesign,
+			name:   "worker and reviewer overrides suppress rating roster",
+			toml:   ratingConfigTOML,
+			design: ratingMultiPhaseDesign,
 			args:   []string{"--worker", "claude@override-w", "--reviewer", "claude@override-r"},
-			wantPrint: "effort easy\n" +
+			wantPrint: "complexity high, risk high\n" +
 				"style orchestrated\n" +
 				"worker claude@override-w\n" +
 				"reviewer 1 claude@override-r\n" +
 				"roster 3\n" +
-				"Phase 1: Storage · easy · worker claude@override-w; final review\n" +
-				"Phase 2: API · hard · worker claude@override-w; final review\n" +
-				"Phase 3: Docs · med · worker claude@override-w; final review\n" +
+				"Phase 1: Storage · [c:low r:low] · worker claude@override-w; final review\n" +
+				"Phase 2: API · [c:high r:high] · worker claude@override-w; final review\n" +
+				"Phase 3: Docs · worker claude@override-w; final review\n" +
 				"final gate · worker claude@override-w; reviewers claude@override-r (from run)\n" +
 				"final verify none\n" +
 				"land ask\n" +
