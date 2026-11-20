@@ -68,6 +68,8 @@ func (c *Closeout) Sections() ([]string, error) {
 		switch {
 		case !ok:
 			problems = append(problems, fmt.Sprintf(`missing "## %s"`, name))
+		case name == "Overview" && body == "":
+			problems = append(problems, `"## Overview" is empty; include a mermaid diagram visualizing the overall changes`)
 		case body == "":
 			problems = append(problems, fmt.Sprintf(`"## %s" is empty; write "None." if nothing applies`, name))
 		case name == "Overview" && !markdown.HasFence(body, "mermaid"):

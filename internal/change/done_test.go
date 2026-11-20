@@ -217,7 +217,7 @@ func TestCloseoutSectionsRequiresOverviewMermaid(t *testing.T) {
 		{
 			name:    "empty overview",
 			body:    "# Close-out\n\n## Overview\n\n<!-- hint -->\n\n" + tail,
-			wantErr: `"## Overview" is empty`,
+			wantErr: `"## Overview" is empty; include a mermaid diagram visualizing the overall changes`,
 		},
 		{
 			name:    "overview without mermaid fence",
@@ -243,6 +243,7 @@ func TestCloseoutSectionsRequiresOverviewMermaid(t *testing.T) {
 			if tt.wantErr != "" {
 				require.Error(t, err)
 				assert.Contains(t, err.Error(), tt.wantErr)
+				assert.NotContains(t, err.Error(), `"None."`)
 				return
 			}
 			require.NoError(t, err)
