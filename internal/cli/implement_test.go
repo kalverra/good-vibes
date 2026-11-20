@@ -66,41 +66,6 @@ Effort: hard (the API rewrite touches every handler)
 - [ ] Docs: none (internal only)
 `
 
-const implementEffortDesign = `# Design: rate limit the API
-
-## Context
-
-Traffic is uneven.
-
-## Approach
-
-Count per key.
-
-## Risks
-
-Limits can be too tight.
-
-## TODO
-
-Effort: easy (a small storage change)
-
-### Phase 1: Storage
-
-- [ ] Add the rate_limits table
-
-### Phase 2: API
-
-Effort: hard (the API rewrite touches every handler)
-
-- [ ] Add the limit middleware
-
-### Phase 3: Docs
-
-Effort: medium (unmapped in this config)
-
-- [ ] Document the limit
-`
-
 const implementGroupDesign = `# Design: rate limit the API
 
 ## Context
@@ -167,38 +132,6 @@ func (f *fakeAdapter) Run(_ context.Context, req agent.Request) (agent.Result, e
 func (h *harness) designedChange() {
 	h.t.Helper()
 	h.designedChangeNamed("rate-limit-api")
-}
-
-// effortChange creates a designed change with an easy design, a hard phase,
-// and an unmapped medium phase, plus profiles that map easy and hard.
-func (h *harness) effortChange() {
-	h.t.Helper()
-	h.designedChange()
-	require.NoError(h.t, fsx.WriteFile(
-		h.path("changes/rate-limit-api/design.md"),
-		[]byte(implementEffortDesign),
-	))
-	h.mustRun("design", "rate-limit-api")
-	require.NoError(h.t, fsx.WriteFile(h.path("good-vibes.toml"), []byte(`
-[implement]
-style = "orchestrated"
-
-[implement.effort]
-easy = "quick"
-hard = "careful"
-
-[implement.profiles.quick]
-worker = "claude@quick-worker"
-reviewers = ["claude@quick-reviewer"]
-review_cadence = "change"
-max_rounds = 2
-
-[implement.profiles.careful]
-worker = "claude@careful-worker"
-reviewers = ["claude@careful-reviewer"]
-review_cadence = "phase"
-max_rounds = 5
-`)))
 }
 
 // designedChangeNamed creates a named change whose design is confirmed.
@@ -1227,11 +1160,55 @@ review_cadence = "phase"
 	assert.Equal(t, "base-worker", third.Worker.Model)
 }
 
-func TestStatusShowsEffort(t *testing.T) {
+func TestStatusShowsRatings(t *testing.T) {
 	t.Parallel()
 	h := newHarness(t)
 	h.mustRun("init")
-	h.effortChange()
+	h.designedChange()
+	require.NoError(t, fsx.WriteFile(h.path("changes/rate-limit-api/design.md"), []byte(`# Design: rate limit the API
+
+## Context
+
+Traffic is uneven.
+
+## Approach
+
+Count per key.
+
+## Risks
+
+Limits can be too tight.
+
+## TODO
+
+### Phase 1: Storage
+
+Complexity: low (simple table)
+Risk: medium (migration)
+
+- [ ] Add the rate_limits table
+
+### Phase 2: API
+
+Complexity: high (rewrite handlers)
+
+- [ ] Add the limit middleware
+`)))
+	h.mustRun("design", "rate-limit-api")
+	require.NoError(t, fsx.WriteFile(h.path("good-vibes.toml"), []byte(`
+[implement]
+style = "orchestrated"
+
+[implement.complexity.low]
+worker = "claude@quick-worker"
+
+[implement.complexity.high]
+worker = "claude@careful-worker"
+
+[implement.risk.medium]
+reviewers = ["claude@mid-reviewer"]
+review_cadence = "phase"
+`)))
 	h.git("init", "-q", "-b", "main")
 	h.git("add", "-A")
 	h.git("commit", "-q", "-m", "base")
@@ -1240,13 +1217,17 @@ func TestStatusShowsEffort(t *testing.T) {
 
 	table := h.mustRun("status")
 	assert.Contains(t, table, "SLUG")
-	assert.Contains(t, table, "EFFORT")
+	assert.Contains(t, table, "COMPLEXITY")
+	assert.Contains(t, table, "RISK")
+	assert.NotContains(t, table, "EFFORT")
 	assert.Contains(t, table, "rate-limit-api")
-	assert.Contains(t, table, "easy", "the EFFORT column uses the change badge")
+	assert.Contains(t, table, "high")
+	assert.Contains(t, table, "med")
 
 	out := h.mustRun("status", "rate-limit-api")
-	assert.Contains(t, out, "effort easy")
-	assert.Contains(t, out, "worker: claude:mid")
+	assert.Contains(t, out, "complexity high, risk medium")
+	assert.Contains(t, out, "Phase 1: Storage · [c:low r:med]")
+	assert.Contains(t, out, "Phase 2: API · [c:high]")
 }
 
 func TestImplementStartPreviewOffersEffortRoster(t *testing.T) {

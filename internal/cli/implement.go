@@ -1025,19 +1025,6 @@ func writeRatingRoster(
 	})
 }
 
-// writeSavedRoster prints a run's saved phase roster. Efforts maps a phase
-// number to its effective rating, so each line can carry the short badge.
-func writeSavedRoster(
-	w io.Writer,
-	roster []orchestrate.PhaseLineup,
-	final bool,
-	efforts map[int]change.Effort,
-) {
-	writeRosterLines(w, roster, final, func(phase int) string {
-		return efforts[phase].Badge()
-	})
-}
-
 func writeRosterLines(
 	w io.Writer,
 	roster []orchestrate.PhaseLineup,

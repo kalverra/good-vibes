@@ -313,7 +313,7 @@ clean cutover across active changes and docs without concurrency or worktree haz
 - [x] Bump `internal/feed` to `Version = 9` with `complexity`, `risk`, and reason fields (updating fixtures and golden
       JSON), and update `internal/herdr/mod/feed.js` (`FEED_VERSION = 9`) and `panel.js` (`ratingChips` with hover
       reasons) with feed and embedded-mod tests.
-- [ ] Update `internal/cli/change_cmds.go` (`status` table, single-change view, and roster output) and
+- [x] Update `internal/cli/change_cmds.go` (`status` table, single-change view, and roster output) and
       `internal/watch/render.go` to display complexity and risk badges, with CLI and watch tests.
 
 ### Phase 4: Show complexity, risk, and phase reasons in TUI start screen and dashboard

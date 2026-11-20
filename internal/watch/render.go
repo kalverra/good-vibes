@@ -35,7 +35,7 @@ func Render(view *runview.View, tail Tail, width int, color bool) string {
 	var b strings.Builder
 
 	header := "good-vibes watch  " + view.Slug
-	if badge := view.Effort.Badge(); badge != "" {
+	if badge := formatRatingBadges(view.Ratings); badge != "" {
 		header += "  " + badge
 	}
 	b.WriteString(paint(color, styleBold, fit(header, width)))
@@ -58,7 +58,7 @@ func Render(view *runview.View, tail Tail, width int, color bool) string {
 		position = strconv.Itoa(view.Position.Phase)
 	}
 	phaseLine := position + "  " + view.Position.PhaseName
-	if badge := phaseEffort(view, view.Position.Phase).Badge(); badge != "" {
+	if badge := formatRatingBadges(phaseRatings(view, view.Position.Phase)); badge != "" {
 		phaseLine += "  " + badge
 	}
 	line(&b, width, "phase", phaseLine)
@@ -124,17 +124,32 @@ func currentPhase(view *runview.View) *runview.Phase {
 	return nil
 }
 
-// phaseEffort returns one phase's effective rating from the view.
-func phaseEffort(view *runview.View, number int) change.Effort {
+// phaseRatings returns one phase's complexity and risk ratings from the view.
+func phaseRatings(view *runview.View, number int) change.Ratings {
 	if view == nil {
-		return ""
+		return change.Ratings{}
 	}
 	for _, phase := range view.Phases {
 		if phase.Number == number {
-			return phase.Effort
+			return change.Ratings{
+				Complexity: phase.Complexity,
+				Risk:       phase.Risk,
+			}
 		}
 	}
-	return ""
+	return change.Ratings{}
+}
+
+// formatRatingBadges formats compact complexity and risk badges, omitting empty axes.
+func formatRatingBadges(r change.Ratings) string {
+	var parts []string
+	if b := r.Complexity.Badge(); b != "" {
+		parts = append(parts, "c:"+b)
+	}
+	if b := r.Risk.Badge(); b != "" {
+		parts = append(parts, "r:"+b)
+	}
+	return strings.Join(parts, " ")
 }
 
 // renderFinalGate draws the whole-change gate and its newest verdict.
@@ -192,7 +207,7 @@ func renderLanes(
 		if lane.PhaseName != "" {
 			position = lane.PhaseName
 		}
-		if badge := phaseEffort(view, lane.Phase).Badge(); badge != "" {
+		if badge := formatRatingBadges(phaseRatings(view, lane.Phase)); badge != "" {
 			position += "  " + badge
 		}
 		task := fmt.Sprintf("task %d", lane.Task)

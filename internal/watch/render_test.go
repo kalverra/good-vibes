@@ -172,21 +172,29 @@ func TestRenderChangeCadenceAndFinalGate(t *testing.T) {
 	assert.Contains(t, frame, "approved  by opencode:top")
 }
 
-func TestRenderEffortBadges(t *testing.T) {
+func TestRenderRatingBadges(t *testing.T) {
 	t.Parallel()
 	view := testView()
-	view.Effort = change.EffortMedium
-	view.Phases[0].Effort = change.EffortHard
-	view.Phases[1].Effort = change.EffortMedium
+	view.Ratings = change.Ratings{
+		Complexity: change.LevelMedium,
+		Risk:       change.LevelHigh,
+	}
+	view.Phases[0].Complexity = change.LevelHigh
+	view.Phases[0].Risk = change.LevelLow
+	view.Phases[1].Complexity = change.LevelMedium
 	view.Lanes = []runview.Lane{{
 		Number: 1, Phase: 1, PhaseName: "Phase 1: Storage", Task: 1,
+		Status: orchestrate.LaneRunning,
+	}, {
+		Number: 2, Phase: 2, PhaseName: "Phase 2: API", Task: 1,
 		Status: orchestrate.LaneRunning,
 	}}
 
 	frame := Render(view, testTail(), 100, false)
-	assert.Contains(t, frame, "good-vibes watch  rate-limit-api  med")
-	assert.Contains(t, frame, "phase     1/2  Phase 1: Storage  hard")
-	assert.Contains(t, frame, "Phase 1: Storage  hard")
+	assert.Contains(t, frame, "good-vibes watch  rate-limit-api  c:med r:high")
+	assert.Contains(t, frame, "phase     1/2  Phase 1: Storage  c:high r:low")
+	assert.Contains(t, frame, "Phase 1: Storage  c:high r:low")
+	assert.Contains(t, frame, "Phase 2: API  c:med")
 }
 
 func TestRenderBrokenReview(t *testing.T) {
