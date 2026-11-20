@@ -384,3 +384,43 @@ func TestPRBatchStackedAndAll(t *testing.T) {
 	assert.NotContains(t, allOut2, "for feat-a")
 	assert.True(t, strings.Contains(allOut2, "for feat-b") && strings.Contains(allOut2, "for feat-c"))
 }
+
+func TestPRRefusesStoppedRunWithoutPushingOrDeletingCheckpoints(t *testing.T) {
+	t.Parallel()
+
+	h, bare := setupPublishRepo(t)
+	prov := newFakePublishProvider()
+	h.publishProvider = func(config.PublishConfig) (publish.Provider, error) {
+		return prov, nil
+	}
+
+	baseSHA := gitIn(t, h.dir, "rev-parse", "main")
+	repo := gitx.New(h.dir)
+	wtPath := h.path(".good-vibes", "worktrees", "stopped-change")
+	wt, err := repo.EnsureWorktree(wtPath, "gv/stopped-change", baseSHA)
+	require.NoError(t, err)
+
+	require.NoError(t, fsx.WriteFile(filepath.Join(wt.Dir, "work.txt"), []byte("wip\n")))
+	cp, err := wt.Snapshot("refs/good-vibes/stopped-change/task-1", "WIP")
+	require.NoError(t, err)
+
+	store := orchestrate.NewStore(h.dir)
+	run, err := store.New("stopped-change", "", fixedNow)
+	require.NoError(t, err)
+	run.Title = "Stopped change"
+	run.Branch = "gv/stopped-change"
+	run.Base = baseSHA
+	run.Worktree = wt.Dir
+	run.Status = orchestrate.Stopped
+	run.Checkpoints = []orchestrate.Checkpoint{
+		{Name: "task-1", Ref: cp.Ref, Commit: cp.Commit, Tree: cp.Tree, Message: "WIP", Task: 1, Phase: 1},
+	}
+	require.NoError(t, store.Save(run))
+
+	err = h.run("pr", "stopped-change")
+	require.Error(t, err)
+	assert.Contains(t, err.Error(), "good-vibes implement stopped-change --resume")
+	assert.Empty(t, prov.created)
+	assert.NotEmpty(t, gitIn(t, h.dir, "for-each-ref", "refs/good-vibes/stopped-change/"))
+	assert.Empty(t, gitIn(t, bare, "for-each-ref", "refs/heads/gv/stopped-change"))
+}

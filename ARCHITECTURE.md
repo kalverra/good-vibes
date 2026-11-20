@@ -45,7 +45,6 @@ flowchart TD
   CHECK --> GENR[docs/generated: marked regions]
   GENR --> DOCS
   IMPL --> FLOW
-  PUB --> FLOW
 ```
 
 `cli` parses arguments, calls one package, and prints; `check` and `implement` hold shared judgments; `orchestrate` owns start and resume plans; `publish` pushes branches and opens pull requests.
@@ -72,7 +71,7 @@ flowchart TD
 
 ```mermaid
 flowchart LR
-  CFG[config: layered settings] --> CLI2[cli, orchestrate, publish]
+  CFG[config: layered settings] --> CLI2[cli, orchestrate]
   GITX[gitx: git and worktrees] --> CLI2
   FRONT[frontmatter and markdown] --> DOCS2[docs and change]
   FSX[fsx: repo-safe writes] --> TPL2[templates and init]

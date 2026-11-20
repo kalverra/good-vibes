@@ -152,15 +152,11 @@ func (c *command) publishRuns(
 	runStore := orchestrate.NewStore(dir)
 
 	res, err := publish.Publish(ctx, repo, prov, candidates, publish.Options{
-		ExplicitBase: explicitBase,
-		ConfigBase:   cfg.Publish.Base,
-		Remote:       remote,
-		BranchForSlug: func(slug string) (string, bool) {
-			r, err := runStore.Latest(slug)
-			if err != nil || r.Branch == "" {
-				return "", false
-			}
-			return r.Branch, true
+		PlanOptions: publish.PlanOptions{
+			ExplicitBase:  explicitBase,
+			ConfigBase:    cfg.Publish.Base,
+			Remote:        remote,
+			BranchForSlug: branchForSlugLookup(dir),
 		},
 		Dir:    dir,
 		Draft:  draft,
@@ -281,6 +277,17 @@ func (c *command) selectRunsForPR(
 	return selected, nil
 }
 
+func branchForSlugLookup(dir string) func(string) (string, bool) {
+	runStore := orchestrate.NewStore(dir)
+	return func(slug string) (string, bool) {
+		r, err := runStore.Latest(slug)
+		if err != nil || r.Branch == "" {
+			return "", false
+		}
+		return r.Branch, true
+	}
+}
+
 func validateRunReadyForPR(run *orchestrate.Run) error {
 	if run.Status == orchestrate.Running {
 		return fmt.Errorf(
@@ -292,6 +299,12 @@ func validateRunReadyForPR(run *orchestrate.Run) error {
 		return fmt.Errorf(
 			"run %s for %q is inside parallel group %q (%s); resume it with `good-vibes implement %s --run %s`",
 			run.ID, run.Slug, run.Group.Name, groupProgress(run.Group), run.Slug, run.ID,
+		)
+	}
+	if run.Status != orchestrate.Done {
+		return fmt.Errorf(
+			"run %s for %q is %s; resume it with `good-vibes implement %s --resume` before publishing",
+			run.ID, run.Slug, run.Status, run.Slug,
 		)
 	}
 	if run.Branch == "" {

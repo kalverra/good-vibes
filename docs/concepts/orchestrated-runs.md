@@ -939,7 +939,7 @@ prints what happened (`merged <branch> into <current>` or `checked out <branch>`
 run, it cleans up checkpoint refs and the merged branch and prints `closed: <ADRPath>`; otherwise it reads the
 close-out in the main tree and points at `good-vibes done <slug>` or the close skill.
 
-`o` runs `git push` and `gh` with the terminal released (`tea.Exec`), exiting with the PR URL on success or returning
+`o` runs `git push` and `gh` with the terminal released, exiting with the PR URL on success or returning
 errors to the screen so you can retry or keep the branch.
 
 `s` opens a confirmation screen naming the branch, commit count, and grouping, then replays signed commits with the terminal

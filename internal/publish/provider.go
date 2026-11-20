@@ -44,6 +44,7 @@ type Provider interface {
 type GitRepo interface {
 	RefHash(ref string) (string, bool, error)
 	RemoteBranchSHA(remote, branch string) (string, bool, error)
+	LocalDefaultBranch(remote string) (string, bool, error)
 	DefaultBranch(remote string) (string, error)
 	IsAncestor(commit, other string) (bool, error)
 	PushBranch(remote, branch, leaseSHA string) error

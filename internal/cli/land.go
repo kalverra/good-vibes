@@ -15,6 +15,7 @@ import (
 	"github.com/kalverra/good-vibes/internal/fsx"
 	"github.com/kalverra/good-vibes/internal/gitx"
 	"github.com/kalverra/good-vibes/internal/orchestrate"
+	"github.com/kalverra/good-vibes/internal/publish"
 	"github.com/kalverra/good-vibes/internal/tui"
 )
 
@@ -709,22 +710,30 @@ func (s *landSession) prLabel(preflight gitx.LandPreflight) string {
 	return "Open PR against " + base
 }
 
-// prBaseLabel resolves the display base branch for the Open PR label.
+// prBaseLabel resolves the display base branch for the Open PR label without
+// making network calls.
 func (s *landSession) prBaseLabel(preflight gitx.LandPreflight) string {
-	if s.run.BaseBranch != "" && s.run.BaseBranch != s.run.Branch {
-		return s.run.BaseBranch
+	candidates, _ := buildPublishCandidates(
+		change.NewStore(s.cfg.ChangesDir(s.dir)),
+		[]*orchestrate.Run{s.run},
+	)
+	base, err := publish.ResolveBaseLocal(
+		s.repo,
+		candidates[0],
+		publish.PlanOptions{
+			ConfigBase:    s.cfg.Publish.Base,
+			Remote:        resolvePublishRemote(s.cfg.Publish, ""),
+			BranchForSlug: branchForSlugLookup(s.dir),
+		},
+		preflight.CurrentBranch,
+	)
+	if err != nil {
+		if preflight.CurrentBranch != "" {
+			return preflight.CurrentBranch
+		}
+		return "main"
 	}
-	if s.cfg.Publish.Base != "" {
-		return s.cfg.Publish.Base
-	}
-	remote := resolvePublishRemote(s.cfg.Publish, "")
-	if base, err := s.repo.DefaultBranch(remote); err == nil && base != "" {
-		return base
-	}
-	if preflight.CurrentBranch != "" {
-		return preflight.CurrentBranch
-	}
-	return "main"
+	return base
 }
 
 // openPR pushes the run branch and opens or updates its pull request.

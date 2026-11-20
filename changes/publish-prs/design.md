@@ -354,3 +354,7 @@ Complexity: medium (Bubble Tea `tea.Exec` handoff, unattended soft-fail wiring, 
       add the `Publish` / `Stack` terms if coined to `GLOSSARY.md`, update `docs/concepts/orchestrated-runs.md`,
       `docs/concepts/change-lifecycle.md`, `docs/reference/commands.md`, and `docs/reference/config.md`, then run
       `good-vibes docs generate` and verify `good-vibes docs lint`, `docs names`, and `docs fences`.
+
+## Reviews
+
+- [x] Final review: agy@gemini-4-neon-high

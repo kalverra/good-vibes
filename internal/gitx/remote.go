@@ -33,6 +33,26 @@ func (r *Repo) RemoteBranchSHA(remote, branch string) (string, bool, error) {
 	return "", false, nil
 }
 
+// LocalDefaultBranch returns the locally cached default branch for remote from
+// refs/remotes/<remote>/HEAD without making a network request.
+func (r *Repo) LocalDefaultBranch(remote string) (string, bool, error) {
+	if remote == "" {
+		remote = "origin"
+	}
+	out, ok, err := r.runOptional("symbolic-ref", "--short", "refs/remotes/"+remote+"/HEAD")
+	if err != nil {
+		return "", false, err
+	}
+	if !ok {
+		return "", false, nil
+	}
+	branch := strings.TrimPrefix(strings.TrimSpace(string(out)), remote+"/")
+	if branch == "" {
+		return "", false, nil
+	}
+	return branch, true, nil
+}
+
 // DefaultBranch returns the default branch name for remote, checking the
 // local remote HEAD symref, then querying the remote HEAD symref, and falling
 // back to "main" when unset.
@@ -40,13 +60,10 @@ func (r *Repo) DefaultBranch(remote string) (string, error) {
 	if remote == "" {
 		remote = "origin"
 	}
-	if out, ok, err := r.runOptional("symbolic-ref", "--short", "refs/remotes/"+remote+"/HEAD"); err != nil {
+	if branch, ok, err := r.LocalDefaultBranch(remote); err != nil {
 		return "", err
 	} else if ok {
-		branch := strings.TrimPrefix(strings.TrimSpace(string(out)), remote+"/")
-		if branch != "" {
-			return branch, nil
-		}
+		return branch, nil
 	}
 
 	if out, ok, err := r.runOptional("ls-remote", "--symref", remote, "HEAD"); err != nil {

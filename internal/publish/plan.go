@@ -30,9 +30,9 @@ type PlanOptions struct {
 // PlannedItem is a Candidate with its resolved base branch and stack metadata.
 type PlannedItem struct {
 	Candidate
-	Base    string
-	Stacked bool
-	BasePR  *PR // populated when Stacked and Base is an open PR outside this batch
+	Base        string
+	Stacked     bool
+	AncestorPRs []PR // open ancestor PRs outside this batch, ordered bottom-to-top
 }
 
 // StackPlan holds the resolved trunk and bottom-to-top ordered items.
@@ -147,11 +147,11 @@ func Plan(
 			)
 		}
 		if prov != nil {
-			basePR, err := prov.FindPR(ctx, dir, item.Base)
+			ancestors, err := walkAncestorPRs(ctx, prov, dir, item.Branch, item.Base, trunk)
 			if err != nil {
-				return nil, fmt.Errorf("lookup PR for base branch %q: %w", item.Base, err)
+				return nil, err
 			}
-			item.BasePR = basePR
+			item.AncestorPRs = ancestors
 		}
 	}
 
@@ -159,6 +159,73 @@ func Plan(
 		Trunk: trunk,
 		Items: sorted,
 	}, nil
+}
+
+func walkAncestorPRs(
+	ctx context.Context,
+	prov Provider,
+	dir string,
+	itemBranch string,
+	startBase string,
+	trunk string,
+) ([]PR, error) {
+	visited := map[string]bool{itemBranch: true}
+	var rev []PR
+	cur := startBase
+	for cur != "" && cur != trunk {
+		if visited[cur] {
+			return nil, fmt.Errorf("%w: cycle in open PR bases at %q", ErrDependencyCycle, cur)
+		}
+		visited[cur] = true
+		pr, err := prov.FindPR(ctx, dir, cur)
+		if err != nil {
+			return nil, fmt.Errorf("lookup PR for base branch %q: %w", cur, err)
+		}
+		if pr == nil {
+			break
+		}
+		rev = append(rev, *pr)
+		if pr.Base == "" || pr.Base == trunk {
+			break
+		}
+		cur = pr.Base
+	}
+	if len(rev) == 0 {
+		return nil, nil
+	}
+	ancestors := make([]PR, len(rev))
+	for i := range rev {
+		ancestors[i] = rev[len(rev)-1-i]
+	}
+	return ancestors, nil
+}
+
+// ResolveBaseLocal resolves a candidate's base branch using only local git
+// state (no network calls): ExplicitBase, Candidate.BaseBranch, depends_on
+// ancestor, ConfigBase, local refs/remotes/<remote>/HEAD, and finally
+// fallbackBranch (or "main" if empty).
+func ResolveBaseLocal(
+	repo GitRepo,
+	c Candidate,
+	opts PlanOptions,
+	fallbackBranch string,
+) (string, error) {
+	if base, ok, err := resolveBasePrefix(repo, c, opts, opts.BranchForSlug); err != nil {
+		return "", err
+	} else if ok {
+		return base, nil
+	}
+	remote := opts.Remote
+	if remote == "" {
+		remote = "origin"
+	}
+	if base, ok, err := repo.LocalDefaultBranch(remote); err == nil && ok && base != "" {
+		return base, nil
+	}
+	if b := strings.TrimSpace(fallbackBranch); b != "" {
+		return b, nil
+	}
+	return "main", nil
 }
 
 func resolveTrunk(repo GitRepo, opts PlanOptions) (string, error) {
@@ -176,6 +243,29 @@ func resolveTrunk(repo GitRepo, opts PlanOptions) (string, error) {
 	return trunk, nil
 }
 
+func resolveBasePrefix(
+	repo GitRepo,
+	c Candidate,
+	opts PlanOptions,
+	branchLookup func(slug string) (string, bool),
+) (string, bool, error) {
+	if b := strings.TrimSpace(opts.ExplicitBase); b != "" {
+		return b, true, nil
+	}
+	if b := strings.TrimSpace(c.BaseBranch); b != "" && b != c.Branch {
+		return b, true, nil
+	}
+	if depBase, ok, err := resolveDepAncestorBase(repo, c, branchLookup); err != nil {
+		return "", false, err
+	} else if ok {
+		return depBase, true, nil
+	}
+	if b := strings.TrimSpace(opts.ConfigBase); b != "" {
+		return b, true, nil
+	}
+	return "", false, nil
+}
+
 func resolveBase(
 	repo GitRepo,
 	c Candidate,
@@ -183,19 +273,10 @@ func resolveBase(
 	opts PlanOptions,
 	branchLookup func(slug string) (string, bool),
 ) (string, error) {
-	if b := strings.TrimSpace(opts.ExplicitBase); b != "" {
-		return b, nil
-	}
-	if b := strings.TrimSpace(c.BaseBranch); b != "" && b != c.Branch {
-		return b, nil
-	}
-	if depBase, ok, err := resolveDepAncestorBase(repo, c, branchLookup); err != nil {
+	if base, ok, err := resolveBasePrefix(repo, c, opts, branchLookup); err != nil {
 		return "", err
 	} else if ok {
-		return depBase, nil
-	}
-	if b := strings.TrimSpace(opts.ConfigBase); b != "" {
-		return b, nil
+		return base, nil
 	}
 	return trunk, nil
 }

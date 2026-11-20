@@ -211,10 +211,15 @@ func buildStackChains(trunk string, items []PublishedItem) []stackChain {
 				cur = parent
 				continue
 			}
-			if cur.BasePR != nil {
-				rev = append(rev, *cur.BasePR)
-				if cur.BasePR.Base != "" {
-					rootBase = cur.BasePR.Base
+			if len(cur.AncestorPRs) > 0 {
+				// AncestorPRs is ordered bottom-to-top; append in reverse so rev stays top-to-bottom.
+				for i := len(cur.AncestorPRs) - 1; i >= 0; i-- {
+					rev = append(rev, cur.AncestorPRs[i])
+				}
+				if cur.AncestorPRs[0].Base != "" {
+					rootBase = cur.AncestorPRs[0].Base
+				} else {
+					rootBase = cur.Base
 				}
 			} else {
 				rootBase = cur.Base

@@ -573,7 +573,7 @@ main checkout untouched; the replay already happened, so the branch holds the co
 replayed with signed commits, so `gpg` pinentry and SSH passphrase prompts have the terminal. Success returns reading
 `signed` and keeps it through a later `p`; a failure stays on the confirmation screen, ready to retry or leave.
 
-`o` hands the terminal to `git push` and `gh` (`tea.Exec`). On success it exits the screen and prints the PR URL; on
+`o` pauses the screen and hands the terminal to `git push` and `gh` so credential and passphrase prompts can read the keyboard. On success it exits the screen and prints the PR URL; on
 failure it stays on the ready view with the error so you can retry or keep the branch. In the recovery view, `o` remains
 stale-change overwrite.
 
@@ -596,6 +596,8 @@ copy does not block the landing. A stash pop that conflicts leaves the stash ent
 the landing is not undone. Without a terminal, `commit` never opens the screen: a clean tree lands, and blocking files
 stop the landing and are named.
 
+### Pull requests
+
 `pr [slug...]` replays any pending checkpoints onto the run branch, pushes safely, and opens or updates pull requests:
 
 - `--all` selects every finished run whose local branch exists and is not yet merged into trunk; `--base` overrides the
@@ -604,8 +606,8 @@ stop the landing and are named.
   current draft or ready state.
 - `--remote` overrides `publish.remote`, and `--dry-run` prints the push and PR plan without mutating git or GitHub.
 
-If a remote branch diverged, `pr` uses `git push --force-with-lease` only when the remote tip matches the commit SHA good-vibes
-last pushed (`PublishedHead`), refusing whenever foreign commits exist on the remote branch. Titles come from the ADR or
+If a remote branch diverged, `pr` uses `git push --force-with-lease` only when the remote tip matches the commit good-vibes
+last pushed, refusing whenever foreign commits exist on the remote branch. Titles come from the ADR or
 proposal H1, and bodies come from `pr-body` evaluated at the pushed branch. Dependent changes publish bottom-to-top and
 call `gh stack link` (warning and keeping chained-base PRs if GitHub Stacks is unavailable). After publishing, local
 checkpoint refs are removed while the local branch stays intact.

@@ -14,13 +14,14 @@ type pushCall struct {
 }
 
 type fakeGitRepo struct {
-	mu            sync.Mutex
-	refs          map[string]string
-	remoteRefs    map[string]string // key: remote + "/" + branch
-	defaultBranch string
-	ancestors     map[string]bool // key: ancestorSHA + "->" + commitSHA
-	pushErr       error
-	pushes        []pushCall
+	mu                 sync.Mutex
+	refs               map[string]string
+	remoteRefs         map[string]string // key: remote + "/" + branch
+	localDefaultBranch string
+	defaultBranch      string
+	ancestors          map[string]bool // key: ancestorSHA + "->" + commitSHA
+	pushErr            error
+	pushes             []pushCall
 }
 
 func newFakeGitRepo() *fakeGitRepo {
@@ -44,6 +45,15 @@ func (f *fakeGitRepo) RemoteBranchSHA(remote, branch string) (string, bool, erro
 	defer f.mu.Unlock()
 	sha, ok := f.remoteRefs[remote+"/"+branch]
 	return sha, ok, nil
+}
+
+func (f *fakeGitRepo) LocalDefaultBranch(_ string) (string, bool, error) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	if f.localDefaultBranch == "" {
+		return "", false, nil
+	}
+	return f.localDefaultBranch, true, nil
 }
 
 func (f *fakeGitRepo) DefaultBranch(remote string) (string, error) {
