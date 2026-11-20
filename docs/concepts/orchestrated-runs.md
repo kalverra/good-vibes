@@ -13,6 +13,7 @@ covers:
   - internal/gate
   - internal/gitx
   - internal/herdr
+  - internal/publish
   - internal/tui
   - internal/watch
 budget:
@@ -887,11 +888,12 @@ command.
 `implement.final.land` decides what happens after an approved run ends. `ask`, the default, opens the landing screen on
 a terminal. Without a terminal it never prompts: it leaves the work on its branch and prints the `commit` command.
 `merge` and `checkout` land the branch the same way `commit --merge` and `commit --checkout` do, and land without the
-screen when nothing blocks them. `none`, and choosing to keep the branch, print the `commit` command instead:
+screen when nothing blocks them. `pr` pushes the branch and opens or updates a pull request (warning and leaving the
+branch intact on failure). `none`, and choosing to keep the branch, print the `commit` command instead:
 
 ```toml
 [implement.final]
-land = "ask"  # ask | merge | checkout | none
+land = "ask"  # ask | merge | checkout | pr | none
 ```
 
 A stopped run never lands automatically: `implement` returns its stop reason and leaves the branch for a resume or a
@@ -927,6 +929,7 @@ a run under `implement.commit = "sign"` or a branch signed here reads `signed`. 
 | `m` | Merge `<branch>` into `<current>` and stay on `<current>` |
 | `c` | Switch to `<branch>`, making it the main checkout |
 | `s` | Sign every commit on `<branch>`, when the branch is unsigned and has checkpoints to replay |
+| `o` | Push `<branch>` and open or update a pull request against `<base>` |
 | `b` / `esc` | Keep the work on `<branch>` without switching and print the `commit` command |
 | `p` | Cycle commit grouping `task` → `phase` → `squash` and replay the branch |
 
@@ -936,12 +939,14 @@ prints what happened (`merged <branch> into <current>` or `checked out <branch>`
 run, it cleans up checkpoint refs and the merged branch and prints `closed: <ADRPath>`; otherwise it reads the
 close-out in the main tree and points at `good-vibes done <slug>` or the close skill.
 
-`s` opens a confirmation screen naming the branch, commit count, and grouping, with `Sign every commit` (`enter`/`s`)
-and `Back` (`b`/`esc`). It signs at the grouping on screen, so press `p` first where the screen offers it. Confirming
-removes the run worktree and replays signed commits while the terminal is released, so a GPG pinentry or SSH
-passphrase prompt can read the keyboard. Success returns with `signed` in the header and the option gone; a later `p`
-keeps the signatures. An error keeps the screen up, ready to retry or leave with `b`. A run that already signs its
-commits opens `signed` without the option, and a run without checkpoints has no trees to replay and no `s`.
+`o` runs `git push` and `gh` with the terminal released (`tea.Exec`), exiting with the PR URL on success or returning
+errors to the screen so you can retry or keep the branch.
+
+`s` opens a confirmation screen naming the branch, commit count, and grouping, then replays signed commits with the terminal
+released so a GPG pinentry or SSH passphrase prompt can read the keyboard. Success returns with `signed` in the header and
+the option gone; a later `p` keeps the signatures. An error keeps the screen up, ready to retry or leave with `b`. A run
+that already signs its commits opens `signed` without the option, and a run without checkpoints has no trees to replay
+and no `s`.
 
 #### Recovery view
 
@@ -1232,7 +1237,6 @@ rounds, and next task without creating a run.
 
 - The claim that stops a second run is advisory: it stops other good-vibes processes on the same project copy, not other
   tools or another checkout.
-- Pushing and opening a pull request are not automated.
 - A long diff is passed to reviewers whole; split a change that outgrows a review.
 - The Herdr runner keeps each turn's pane output as a tail in the transcript, not as a byte-for-byte log.
 - `watch` shows the last saved check rows, so a line can lag the running gate by one save. It cannot control a run.

@@ -350,7 +350,7 @@ Complexity: medium (Bubble Tea `tea.Exec` handoff, unattended soft-fail wiring, 
       `landSession` and `implement.final.land = "pr"` (with soft-failure fallback) in `internal/cli/land.go`, and add
       TUI and CLI tests verifying `Open PR` from the landing screen while main stays on `main`, error recovery on the
       screen, and unattended soft-fail behavior.
-- [ ] Docs: amend `ARCHITECTURE.md` (add `publish` to the Code map and show PR publishing in the landing/overview flow),
+- [x] Docs: amend `ARCHITECTURE.md` (add `publish` to the Code map and show PR publishing in the landing/overview flow),
       add the `Publish` / `Stack` terms if coined to `GLOSSARY.md`, update `docs/concepts/orchestrated-runs.md`,
       `docs/concepts/change-lifecycle.md`, `docs/reference/commands.md`, and `docs/reference/config.md`, then run
       `good-vibes docs generate` and verify `good-vibes docs lint`, `docs names`, and `docs fences`.

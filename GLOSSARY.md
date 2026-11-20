@@ -298,3 +298,13 @@ shows it, the person can change any of it, and the run starts from it.
 
 The shared `work -> verify -> review -> approve` cycle used by tasks, phase reviews, group integration, and the final
 gate. Each round loop tracks its own round counter, attempt and verify-failure budgets, stage store, and feedback sink.
+
+## Publish
+
+Pushing a finished run branch safely (checking that the remote tip matches the last pushed commit before any
+force-with-lease update) and opening or updating its pull request with the ADR or proposal title and rendered `pr-body`.
+
+## Stack
+
+A chain of dependent pull requests whose base branches follow each change's base branch or dependency order, published
+bottom-to-top and linked when the provider supports stacks.

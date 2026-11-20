@@ -8,8 +8,8 @@ covers:
   - internal/config
   - tools/docgen
 budget:
-  max_lines: 800
-  reason: Each section maps to one config table; splitting it would break the key tables and their anchors, including the close-out keys.
+  max_lines: 820
+  reason: Each section maps to one config table; splitting it would break the key tables and their anchors, including close-out and publishing keys.
 ---
 
 # Configuration
@@ -50,6 +50,10 @@ already uses the XDG path, and Windows uses `%AppData%\good-vibes\config.toml`.
 | `flow.require_accept` | `false` | Require accepted_by and accepted_at before design or implement. accepted_in is optional; when set, it must be a URL. |
 | `quality.api_key` | `""` | Artificial Analysis API key for model quality and speed data. Empty turns the source off. Prefer the user config or GOOD_VIBES_QUALITY__API_KEY over a committed project file. `config show` redacts this value. |
 | `herdr.app` | `ask` | Whether good-vibes offers and keeps the native Herdr app setup. ask offers it once; on keeps it installed and current; off never asks. |
+| `publish.provider` | `github` | Pull request provider: "github" or "" to disable. |
+| `publish.remote` | `origin` | Git remote to push finished branches to. |
+| `publish.draft` | `true` | Open new pull requests as drafts by default. |
+| `publish.base` | `""` | Default trunk branch for pull requests. Empty auto-detects the remote default branch. |
 | `docs.root` | `docs` | Root folder for living documentation, relative to the project root. |
 | `docs.nav` | `""` | Optional generated site nav file, relative to the project root. Empty means `docs index` writes llms.txt only. |
 | `docs.lint.existing` | `warn` | off, warn, or error. Existing docs get a lighter check than changed ones. |
@@ -117,7 +121,7 @@ already uses the XDG path, and Windows uses `%AppData%\good-vibes\config.toml`.
 | `implement.final.worker` | `""` | Final worker role: harness, harness:tier, harness@model, or a bare tier on default_harness. Empty inherits the last phase's worker. |
 | `implement.final.reviewers` | `[]` | Final reviewer roles. A bare tier uses the final worker's harness. Empty falls back to the run's reviewers when any phase uses change cadence. |
 | `implement.final.max_rounds` | `0` | Fix rounds in the final gate before the run stops. Zero inherits implement.max_rounds. |
-| `implement.final.land` | `ask` | What happens when an approved run ends: ask on a terminal, merge, check out the branch, or none to leave the commit command for later. |
+| `implement.final.land` | `ask` | What happens when an approved run ends: ask on a terminal, merge, check out the branch, pr to push and open a pull request, or none to leave the commit command for later. |
 | `implement.closeout.enabled` | `true` | Write closeout.md in the change folder after the final gate approves. |
 | `implement.closeout.worker` | `""` | Role that writes it: harness, harness:tier, or harness@model. Empty uses the final gate's worker. |
 | `implement.closeout.auto_close` | `true` | Fold closeout.md into the decision ADR and remove changes/<slug>/ before landing. |
@@ -507,11 +511,12 @@ issues, and gets a fresh fix budget without repeating the last handoff or a phas
 [orchestrated runs](../concepts/orchestrated-runs.md#final-gate).
 
 `final.land` applies after an approved run ends. `ask` opens the landing screen on a terminal, where a person can merge,
-switch to the branch, sign its commits, keep it for later, or cycle the commit grouping. Without a terminal, or when the
-branch is kept, it prints the `commit` command. On a terminal, `merge` and `checkout` land the branch directly on a clean
-tree and open the recovery view when a local edit or merge conflict blocks them; `none` prints the command. A stopped run
-never lands automatically. A run under `implement.commit = "unsigned"` or `"sign"` already has real commits on its
-branch, so landing skips the replay; a checkpoint run replays first. See
+switch to the branch, sign its commits, open a pull request, keep it for later, or cycle the commit grouping. Without
+a terminal, or when the branch is kept, it prints the `commit` command. On a terminal, `merge` and `checkout` land the
+branch directly on a clean tree and open the recovery view when a local edit or merge conflict blocks them; `pr` pushes
+the branch and opens or updates a pull request (warning and leaving the branch intact on failure); `none` prints the
+command. A stopped run never lands automatically. A run under `implement.commit = "unsigned"` or `"sign"` already has real
+commits on its branch, so landing skips the replay; a checkpoint run replays first. See
 [landing when a run ends](../concepts/orchestrated-runs.md#landing-when-a-run-ends).
 
 ### Close-out
@@ -629,6 +634,23 @@ safe. `--sign` signs without changing `implement.commit`.
 Replay normalizes commit subjects, wraps body prose and lists, applies deterministic fallbacks when worker notes omit
 `## Commit`, and appends git trailers. See [handoffs and commits](../concepts/orchestrated-runs.md#handoffs-and-commits)
 for the note contract, formatting rules, and trailers.
+
+## Publishing
+
+`[publish]` controls `good-vibes pr`, the landing screen's Open PR action, and `implement.final.land = "pr"`:
+
+```toml
+[publish]
+provider = "github"
+remote = "origin"
+draft = true
+base = ""
+```
+
+`publish.provider` selects the PR provider (`"github"` by default, or `""` to disable publishing). `publish.remote` names
+the git remote to push to (`"origin"` by default). `publish.draft` opens new PRs as drafts when `true` (the default);
+re-publishing an existing PR keeps its current draft or ready state. `publish.base` sets the default trunk branch; when
+empty, good-vibes detects the remote default branch.
 
 ## Harnesses
 

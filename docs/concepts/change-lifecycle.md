@@ -167,6 +167,11 @@ permalink to the last commit where that path existed in git history, so links to
 after `done`. Without a GitHub remote, links fall back to repo-relative paths for files still on disk. See the
 [commands reference](../reference/commands.md) for flags.
 
+To push finished branches and open or update pull requests directly, run `good-vibes pr <slug...>` (or
+`good-vibes pr --all` for every unmerged finished run). `pr` renders the title from the ADR or proposal and the body
+with `pr-body` against the pushed branch, opens drafts by default, orders dependent changes bottom-to-top into a stack,
+and deletes checkpoint refs while keeping the local branch.
+
 ## Closing a batch
 
 `good-vibes done a b c` plans every slug before it writes anything. A refused batch names each problem by slug, leaves

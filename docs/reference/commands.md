@@ -9,6 +9,9 @@ covers:
   - internal/cli
   - internal/templates/templates.go
   - tools/docgen
+budget:
+  max_lines: 650
+  reason: Each section maps to one command group; splitting it would break the generated command tables and their anchors.
 ---
 
 # Commands
@@ -111,6 +114,7 @@ user config. See [configuration](config.md#herdr-app).
 | `good-vibes done <slug>... [--force]` | Close changes and write their ADRs |
 | `good-vibes guide [skill]` | Print the flow, or the rules for one skill |
 | `good-vibes implement <slug> [--harness <name>] [--max-rounds <n>] [--no-pick] [--no-reviewers] [--pick-phases] [--print] [--profile <name>] [--resume] [--reviewer <name>] [--run <name>] [--style <name>] [--teams <n>] [--ui <name>] [--worker <name>]` | Start a session or an orchestrated run |
+| `good-vibes pr [slug...] [--all] [--base <name>] [--draft] [--dry-run] [--ready] [--remote <name>]` | Push finished change branches and open or update pull requests |
 | `good-vibes pr-body <slug> [--remote <name>]` | Draft a concise PR body from a change's ADR or active files |
 | `good-vibes propose <slug> [--amends <name>] [--depends-on <name>] [--ticket <name>] [--title <name>]` | Scaffold a proposal |
 | `good-vibes sign <slug>` | Sign a run's commits again |
@@ -557,6 +561,7 @@ the whole tree.
 | `m` | Merges the branch into the current checkout and stays on it |
 | `c` | Switches the main checkout to the branch |
 | `s` | Signs every commit on the branch, when the branch is unsigned and has checkpoints to replay |
+| `o` | Pushes the branch and opens or updates a pull request (draft by default) |
 | `b` / `esc` | Keeps the work on the branch and prints the `commit` command |
 | `p` | Cycles `task` → `phase` → `squash` and replays the branch |
 | `↑` / `↓`, `enter` | Moves and chooses |
@@ -567,6 +572,10 @@ main checkout untouched; the replay already happened, so the branch holds the co
 `s` opens a confirmation screen naming the commit count and grouping, then pauses the screen while the branch is
 replayed with signed commits, so `gpg` pinentry and SSH passphrase prompts have the terminal. Success returns reading
 `signed` and keeps it through a later `p`; a failure stays on the confirmation screen, ready to retry or leave.
+
+`o` hands the terminal to `git push` and `gh` (`tea.Exec`). On success it exits the screen and prints the PR URL; on
+failure it stays on the ready view with the error so you can retry or keep the branch. In the recovery view, `o` remains
+stale-change overwrite.
 
 When the run auto-closed, a finished landing cleans up checkpoint refs and the merged branch and prints
 `closed: <ADRPath>`. Otherwise it prints the next step from the main tree's close-out:
@@ -586,6 +595,20 @@ Both merge and checkout back up the run's own start copy of the change folder fi
 copy does not block the landing. A stash pop that conflicts leaves the stash entry in `git stash list` and reports it;
 the landing is not undone. Without a terminal, `commit` never opens the screen: a clean tree lands, and blocking files
 stop the landing and are named.
+
+`pr [slug...]` replays any pending checkpoints onto the run branch, pushes safely, and opens or updates pull requests:
+
+- `--all` selects every finished run whose local branch exists and is not yet merged into trunk; `--base` overrides the
+  base branch for a single change.
+- `--draft` and `--ready` override `publish.draft` for new PRs (default `true`); updating an existing PR keeps its
+  current draft or ready state.
+- `--remote` overrides `publish.remote`, and `--dry-run` prints the push and PR plan without mutating git or GitHub.
+
+If a remote branch diverged, `pr` uses `git push --force-with-lease` only when the remote tip matches the commit SHA good-vibes
+last pushed (`PublishedHead`), refusing whenever foreign commits exist on the remote branch. Titles come from the ADR or
+proposal H1, and bodies come from `pr-body` evaluated at the pushed branch. Dependent changes publish bottom-to-top and
+call `gh stack link` (warning and keeping chained-base PRs if GitHub Stacks is unavailable). After publishing, local
+checkpoint refs are removed while the local branch stays intact.
 
 ## Docs
 

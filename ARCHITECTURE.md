@@ -21,6 +21,7 @@ flowchart LR
   RUN -->|verify, review, checkpoint| WT[run worktree]
   WT -->|auto-close| ADR[ADR in docs/decisions]
   ADR -->|land| MAIN[main checkout]
+  ADR -->|publish| PR[pull request]
   WT -.->|manual: land, docs, done| MAIN
 ```
 
@@ -38,14 +39,16 @@ flowchart TD
   CLI --> CHECK[check: flow rules and doc guards]
   CLI --> IMPL[implement: session prompt]
   CLI --> ORCH[orchestrate: plans and run loop]
+  CLI --> PUB[publish: push, PR, and stack]
   TPL[templates: embedded files and skills] --> CLI
   CHECK --> DOCS[docs: tree, lint, index]
   CHECK --> GENR[docs/generated: marked regions]
   GENR --> DOCS
   IMPL --> FLOW
+  PUB --> FLOW
 ```
 
-`cli` parses arguments, calls one package, and prints; `check` and `implement` hold shared judgments; `orchestrate` owns start and resume plans.
+`cli` parses arguments, calls one package, and prints; `check` and `implement` hold shared judgments; `orchestrate` owns start and resume plans; `publish` pushes branches and opens pull requests.
 
 ### Orchestration and adapters
 
@@ -69,7 +72,7 @@ flowchart TD
 
 ```mermaid
 flowchart LR
-  CFG[config: layered settings] --> CLI2[cli and orchestrate]
+  CFG[config: layered settings] --> CLI2[cli, orchestrate, publish]
   GITX[gitx: git and worktrees] --> CLI2
   FRONT[frontmatter and markdown] --> DOCS2[docs and change]
   FSX[fsx: repo-safe writes] --> TPL2[templates and init]
@@ -153,6 +156,7 @@ flowchart TD
   LANE[group lane worktree] -->|land in design order| WT
   WT -->|task commits| BRANCH[branch slug]
   BRANCH -->|commit --merge or --checkout| MAIN
+  BRANCH -->|pr or landing Open PR| PR[remote and pull request]
   DIRTY[uncommitted changes] -.->|refuse or ask| MAIN
 ```
 

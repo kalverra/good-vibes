@@ -149,7 +149,7 @@ timeout = "60s"
 [docs.names.vocab.config-keys]
 # Prefix mode accepts a table name such as `implement.verify` or a wildcard
 # suffix such as `implement.profiles.<name>.*`, because the list holds leaves.
-pattern = '^((?:change|docs|flow|harness|herdr|implement|quality|tickets)\.[a-z0-9_.<>*-]+)'
+pattern = '^((?:change|docs|flow|harness|herdr|implement|publish|quality|tickets)\.[a-z0-9_.<>*-]+)'
 list = ["go", "run", "./tools/docgen", "names", "config-keys"]
 match = "prefix"
 timeout = "60s"
