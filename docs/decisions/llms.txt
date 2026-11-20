@@ -13,6 +13,8 @@
 - [Let a change depend on other changes](change-dependencies.md): Add an optional `depends_on` list of change slugs to proposal front matter.
 - [Review once per change by default](change-review-cadence.md): Add a third value to `review_cadence`, `change`, and make it the default.
 - [Show the CI check in the hooks guide](ci-check-snippet.md): Add a short GitHub Actions example to the git hooks guide.
+- [Write standard, why-focused commit messages for runs](commit-messages.md): Ask the worker to write a short commit subject and *why*-focused body in the task or fix note it already produces at the end of its turn, while the proposal, design, and diff are in context.
+- [Keep living docs concise and non-duplicative](concise-docs.md): Combine three lightweight layers so conciseness holds both during normal changes and over time: 1.
 - [Guide agents to write focused project config](configure-skill.md): Add one embedded configuration skill alongside the existing skills.
 - [Default implement and the Claude Code adapter](default-implement.md): Add `good-vibes implement <slug>`.
 - [Auto-discover models and harnesses](discover-models.md): Discover harnesses and models automatically and feed them to the preview screen.
@@ -20,6 +22,7 @@
 - [Review doc impact at the final gate instead of dating sources](doc-impact-review.md): Feed the final reviewers the docs map and the list of touched docs, and ask them to name each doc the diff invalidates but does not update.
 - [Check that names in docs still exist](doc-name-check.md): Teach lint to read code spans.
 - [Lint docs against the principles they should follow](doc-principles.md): Write the principles down once, in the concept doc and the skill, and back each one with the cheapest check that catches its common failure.
+- [Look up living docs and ADRs for any code path](docs-for-code.md): Add a path-based doc lookup command and automatic historical provenance on ADRs: 1.
 - [Name llms.txt after the main project](docs-index-worktree.md): Derive the project name from the main git worktree, not from the current directory.
 - [Ground effort ratings in agent reasoning and context needs](effort-criteria.md): Tie effort ratings to the model intelligence and context window a change needs, with an explicit rubric in the propose and design skills and the change-lifecycle docs.
 - [Rate changes and phases by effort](effort-ratings.md): Add an optional effort rating to the proposal, the design, and each phase in the design's TODO.
@@ -66,6 +69,7 @@
 - [Write handoff notes while the task's context is live](phase-notes-from-tasks.md): At the end of every task, the worker writes short task notes in the same turn: deviations from the design, open issues, notes for later tasks, and any correction to the design's approach or risks.
 - [Show phase and task progress in the live run view](phase-progress-view.md): Give the dashboard the design's phase and task plan up front, then keep it current from the run events it already receives.
 - [Set every phase's agents before a run starts](phase-roster.md): Turn the start screen's single lineup into a phase roster.
+- [Draft a concise PR body from a change's ADR](pr-body.md): Add a deterministic renderer that reads a change's ADR (or its active proposal and close-out/summary before close) and formats it into the compact `## Intent`, `## Changes`, `## Notes` PR template, exposed through a thin CLI command.
 - [Run standard doc checks on README.md](readme-doc-checks.md): Run standard doc checks on README.md
 - [Release pipeline and Homebrew tap](release-pipeline.md): Add a goreleaser config and a tag-triggered GitHub Actions workflow.
 - [Recover stopped runs past the last task](resume-final-gate.md): Make the resume path aware of post-task run stages (the final gate and parallel-group integration) instead of treating an all-checked TODO as finished.
@@ -75,16 +79,20 @@
 - [Lock passing reviews into binary checks](review-gate-checks.md): Lock passing reviews into the binary's own checks alongside task completion.
 - [Replace blocker/nit verdicts with compact, actionable reviews](reviewer-feedback.md): Replace blocker/nit verdicts with compact, actionable reviews
 - [Make reviewer prompts templated and add review context](reviewer-prompt-templates.md): Move the two reviewer prompts out of Go strings and into embedded `text/template` files, following the pattern in `internal/templates`.
+- [One round loop for tasks, phase reviews, integration, and the final gate](round-loop.md): Before: After: Add a round loop module inside orchestration.
 - [Run state, worktrees, and checkpoints](run-checkpoints.md): Add a run state file under `.good-vibes/runs/<id>/state.json` that records the change, mode, branch, worktree, position, sessions, and checkpoints.
 - [Stop two runs from driving one change](run-lock.md): Give each run an exclusive claim on its change for as long as a process drives it.
 - [Choose which run to resume](run-select.md): Let a person resume a named run, and keep the current newest-run behavior when they do not name one.
 - [Build one run view for status, watch, and the panel](run-view.md): Add one run view module that takes a project and a change and returns a single read-only view of the run.
 - [Watch a run in the terminal](run-watch.md): Add `good-vibes watch [slug]`: a read-only terminal dashboard for one run.
+- [Sign commits on the landing screen](sign-commits-on-land.md): Add a sign option and signing step to the landing screen that replays the run branch with signatures using the current commit grouping, then returns to the landing screen with the updated commit status.
 - [Simplify implement agent selection](simplify-implement-agent-selection.md): Make the run-wide worker and reviewer lineup the primary workflow.
 - [Site starters and a Pages workflow](site-starters.md): Add `--site mkdocs|starlight` to `good-vibes init`.
 - [Prefix every good-vibes skill with gv-](skill-prefix.md): Rename each embedded skill to `gv-<step>`.
+- [Plan a new run's setup in one place](start-plan.md): Add a **start plan** to the orchestrator, beside the resume plan.
 - [Keep run temp files out of the module root](temp-outside-tree.md): Move the run temp folder out of the module root and keep everything else about the profile.
 - [Check the code samples in docs, and pull longer ones from tests](tested-examples.md): Two mechanisms, both in config so good-vibes stays language-agnostic.
+- [Trust the agent's close-out](trust-agent-closeout.md): Drop the human approval step and draft marker from the close-out flow so any valid agent-written close-out goes straight into `good-vibes done`.
 - [Hybrid DAG and Live Inspector TUI Views](tui-hybrid-views.md): Adopt a two-mode hybrid TUI layout that balances pipeline visualization with deep agent inspection.
 - [Two-column master-detail layout for the implement start screen](tui-implement-view.md): Restructure the start screen into three distinct visual regions: a full-width run header, a two-column master-detail split, and a contextual footer.
 - [Master-detail implement TUI layout](tui-master-detail.md): Put the plan, roster, and event log on the left and give the Live Inspector the full body height on the right, with progressive disclosure for completed work and active gates.
