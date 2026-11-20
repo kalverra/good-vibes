@@ -6,6 +6,7 @@ import (
 
 	"github.com/kalverra/good-vibes/internal/config"
 	"github.com/kalverra/good-vibes/internal/orchestrate"
+	"github.com/kalverra/good-vibes/internal/publish"
 	"github.com/kalverra/good-vibes/internal/tui"
 )
 
@@ -33,6 +34,28 @@ func LandScreenForTest(
 	land func(context.Context, tui.LandOptions) (*tui.LandResult, error),
 ) error {
 	c := &command{app: App{Stdin: stdin, Stdout: stdout, Stderr: stderr, Land: land}}
+	return c.applyLand(dir, cfg, run, interactive)
+}
+
+// LandWithPublishForTest exposes applyLand with an injected publish provider
+// and optional landing screen.
+func LandWithPublishForTest(
+	dir string,
+	cfg config.Config,
+	run *orchestrate.Run,
+	interactive bool,
+	stdin io.Reader,
+	stdout, stderr io.Writer,
+	provider func(config.PublishConfig) (publish.Provider, error),
+	land func(context.Context, tui.LandOptions) (*tui.LandResult, error),
+) error {
+	c := &command{app: App{
+		Stdin:           stdin,
+		Stdout:          stdout,
+		Stderr:          stderr,
+		PublishProvider: provider,
+		Land:            land,
+	}}
 	return c.applyLand(dir, cfg, run, interactive)
 }
 

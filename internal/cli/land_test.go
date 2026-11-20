@@ -19,6 +19,7 @@ import (
 	"github.com/kalverra/good-vibes/internal/fsx"
 	"github.com/kalverra/good-vibes/internal/gitx"
 	"github.com/kalverra/good-vibes/internal/orchestrate"
+	"github.com/kalverra/good-vibes/internal/publish"
 	"github.com/kalverra/good-vibes/internal/templates"
 	"github.com/kalverra/good-vibes/internal/tui"
 )
@@ -1041,4 +1042,152 @@ func TestApplyLandScreenAutoClosedStaleChangeAndKeep(t *testing.T) {
 	backup := filepath.Join(h.dir, ".good-vibes", "runs", run.ID, "main-backup", "changes", "rate-limit-api")
 	assert.Equal(t, edited, readTestFile(t, filepath.Join(backup, "proposal.md")))
 	assert.Empty(t, gitIn(t, h.dir, "for-each-ref", "refs/good-vibes/rate-limit-api/"))
+}
+
+func TestApplyLandScreenOpenPRAutoClosedKeepsMainOnMain(t *testing.T) {
+	t.Parallel()
+	h, _ := setupPublishRepo(t)
+	createRunBranchWithADR(t, h, "rate-limit-api", "Rate limit API", "main", nil)
+	gitIn(t, h.dir, "checkout", "main")
+
+	run, err := orchestrate.NewStore(h.dir).Latest("rate-limit-api")
+	require.NoError(t, err)
+	// Add a checkpoint ref to confirm OpenPR cleans up checkpoint refs while keeping the branch.
+	branchSHA := gitIn(t, h.dir, "rev-parse", run.Branch)
+	gitIn(t, h.dir, "update-ref", "refs/good-vibes/rate-limit-api/task-1", branchSHA)
+
+	loaded, err := config.Load(config.Options{Dir: h.dir})
+	require.NoError(t, err)
+	cfg := loaded.Config
+	cfg.Implement.Commit = config.CommitCheckpoint
+	cfg.Implement.Final.Land = config.LandAsk
+	cfg.Publish = config.PublishConfig{
+		Provider: "github",
+		Remote:   "origin",
+		Draft:    true,
+	}
+	prov := newFakePublishProvider()
+	var out bytes.Buffer
+
+	err = cli.LandWithPublishForTest(
+		h.dir,
+		cfg,
+		run,
+		true,
+		strings.NewReader(""),
+		&out,
+		&out,
+		func(config.PublishConfig) (publish.Provider, error) { return prov, nil },
+		func(_ context.Context, opts tui.LandOptions) (*tui.LandResult, error) {
+			require.NotNil(t, opts.OpenPR)
+			assert.Equal(t, "Open draft PR against main", opts.PRLabel)
+			prRes, openErr := opts.OpenPR()
+			require.NoError(t, openErr)
+			return &tui.LandResult{Action: tui.LandOpenPR, PR: &prRes}, nil
+		},
+	)
+	require.NoError(t, err)
+
+	assert.Equal(t, "main", gitIn(t, h.dir, "rev-parse", "--abbrev-ref", "HEAD"), "main checkout stays on main")
+	assert.NoFileExists(t, h.path("docs", "decisions", "rate-limit-api.md"), "ADR stays on the run branch")
+	require.Len(t, prov.created, 1)
+	assert.Equal(t, "gv/rate-limit-api", prov.created[0].Head)
+	assert.Equal(t, "main", prov.created[0].Base)
+	assert.True(t, prov.created[0].Draft)
+	assert.Equal(t, "Rate limit API", prov.created[0].Title)
+	assert.Contains(t, prov.created[0].Body, "Need rate-limit-api.")
+	assert.Contains(t, prov.created[0].Body, "Docs: [ADR](docs/decisions/rate-limit-api.md)")
+	assert.Contains(t, out.String(), "https://github.com/acme/widget/pull/11")
+
+	saved, err := orchestrate.NewStore(h.dir).Latest("rate-limit-api")
+	require.NoError(t, err)
+	assert.Equal(t, branchSHA, saved.PublishedHead)
+	require.NotNil(t, saved.PR)
+	assert.Equal(t, 11, saved.PR.Number)
+	assert.Empty(t, gitIn(t, h.dir, "for-each-ref", "refs/good-vibes/rate-limit-api/"))
+	assert.NotEmpty(t, gitIn(t, h.dir, "for-each-ref", "refs/heads/gv/rate-limit-api"))
+}
+
+func TestApplyLandUnattendedPRAndSoftFail(t *testing.T) {
+	t.Parallel()
+
+	t.Run("opens PR when unattended", func(t *testing.T) {
+		t.Parallel()
+		h, _ := setupPublishRepo(t)
+		createRunBranchWithADR(t, h, "rate-limit-api", "Rate limit API", "main", nil)
+		gitIn(t, h.dir, "checkout", "main")
+
+		run, err := orchestrate.NewStore(h.dir).Latest("rate-limit-api")
+		require.NoError(t, err)
+
+		loaded, err := config.Load(config.Options{Dir: h.dir})
+		require.NoError(t, err)
+		cfg := loaded.Config
+		cfg.Implement.Commit = config.CommitCheckpoint
+		cfg.Implement.Final.Land = config.LandPR
+		cfg.Publish = config.PublishConfig{
+			Provider: "github",
+			Remote:   "origin",
+			Draft:    true,
+		}
+		prov := newFakePublishProvider()
+		var stdout, stderr bytes.Buffer
+
+		err = cli.LandWithPublishForTest(
+			h.dir,
+			cfg,
+			run,
+			false,
+			strings.NewReader(""),
+			&stdout,
+			&stderr,
+			func(config.PublishConfig) (publish.Provider, error) { return prov, nil },
+			nil,
+		)
+		require.NoError(t, err)
+		assert.Empty(t, stderr.String())
+		assert.Contains(t, stdout.String(), "opened PR #11 for rate-limit-api")
+		assert.Equal(t, "main", gitIn(t, h.dir, "rev-parse", "--abbrev-ref", "HEAD"))
+		require.Len(t, prov.created, 1)
+	})
+
+	t.Run("soft-fails with warning on publish error", func(t *testing.T) {
+		t.Parallel()
+		h, _ := setupPublishRepo(t)
+		createRunBranchWithADR(t, h, "rate-limit-api", "Rate limit API", "main", nil)
+		gitIn(t, h.dir, "checkout", "main")
+
+		run, err := orchestrate.NewStore(h.dir).Latest("rate-limit-api")
+		require.NoError(t, err)
+
+		loaded, err := config.Load(config.Options{Dir: h.dir})
+		require.NoError(t, err)
+		cfg := loaded.Config
+		cfg.Implement.Commit = config.CommitCheckpoint
+		cfg.Implement.Final.Land = config.LandPR
+		cfg.Publish = config.PublishConfig{
+			Provider: "github",
+			Remote:   "origin",
+			Draft:    true,
+		}
+		var stdout, stderr bytes.Buffer
+
+		err = cli.LandWithPublishForTest(
+			h.dir,
+			cfg,
+			run,
+			false,
+			strings.NewReader(""),
+			&stdout,
+			&stderr,
+			func(config.PublishConfig) (publish.Provider, error) {
+				return nil, context.DeadlineExceeded
+			},
+			nil,
+		)
+		require.NoError(t, err, "unattended land = pr must soft-fail without failing the run")
+		assert.Contains(t, stderr.String(), "warning:")
+		assert.Contains(t, stderr.String(), "good-vibes pr rate-limit-api")
+		assert.NotEmpty(t, gitIn(t, h.dir, "for-each-ref", "refs/heads/gv/rate-limit-api"))
+	})
 }

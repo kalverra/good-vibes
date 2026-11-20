@@ -346,7 +346,7 @@ revisions across branches and cleans up checkpoint refs)
 Complexity: medium (Bubble Tea `tea.Exec` handoff, unattended soft-fail wiring, and living docs) Risk: medium
 (interactive TTY suspension and landing-flow integration)
 
-- [ ] Add `LandOpenPR` (`o` hotkey in ready view, routed through `tea.Exec`) to `internal/tui/land.go`, wire it into
+- [x] Add `LandOpenPR` (`o` hotkey in ready view, routed through `tea.Exec`) to `internal/tui/land.go`, wire it into
       `landSession` and `implement.final.land = "pr"` (with soft-failure fallback) in `internal/cli/land.go`, and add
       TUI and CLI tests verifying `Open PR` from the landing screen while main stays on `main`, error recovery on the
       screen, and unattended soft-fail behavior.

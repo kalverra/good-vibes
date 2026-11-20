@@ -28,6 +28,8 @@ const (
 	LandRecheck LandAction = "recheck"
 	// LandSign replays the branch with signed commits.
 	LandSign LandAction = "sign"
+	// LandOpenPR pushes the branch and opens or updates a pull request.
+	LandOpenPR LandAction = "open-pr"
 	// landBack returns from the signing screen without signing.
 	landBack LandAction = "back"
 )
@@ -102,6 +104,11 @@ type LandOptions struct {
 	// Sign replays the branch with signed commits and returns its commit count.
 	// Nil disables signing.
 	Sign func(grouping string) (int, error)
+	// OpenPR pushes the branch and opens or updates its pull request.
+	// Nil disables the Open PR option.
+	OpenPR func() (LandPRResult, error)
+	// PRLabel overrides the default Open PR option label in the ready view.
+	PRLabel string
 	// Apply performs an action. A nil problem means the action finished; a
 	// non-nil problem switches the screen to the recovery view.
 	Apply func(LandAction) (*LandProblem, error)
@@ -111,9 +118,17 @@ type LandOptions struct {
 	Stdout  io.Writer
 }
 
+// LandPRResult reports the pull request opened or updated from the landing screen.
+type LandPRResult struct {
+	Number int
+	URL    string
+	Base   string
+}
+
 // LandResult is the action that finished the landing screen.
 type LandResult struct {
 	Action LandAction
+	PR     *LandPRResult
 }
 
 // landOption is one row on the landing screen.
@@ -145,6 +160,35 @@ type signDoneMsg struct {
 	commits int
 	err     error
 }
+
+// publishDoneMsg reports the result of opening or updating a pull request.
+type publishDoneMsg struct {
+	pr  LandPRResult
+	err error
+}
+
+// publishCommand runs the OpenPR callback while tea.Exec holds the terminal,
+// so git push or gh prompts can read the keyboard.
+type publishCommand struct {
+	open func() (LandPRResult, error)
+	pr   LandPRResult
+	err  error
+}
+
+// Run opens or updates the pull request and records the result for tea.Exec.
+func (c *publishCommand) Run() error {
+	c.pr, c.err = c.open()
+	return nil
+}
+
+// SetStdin ignores the terminal: publishing writes through the CLI's own streams.
+func (c *publishCommand) SetStdin(io.Reader) {}
+
+// SetStdout ignores the terminal: publishing writes through the CLI's own streams.
+func (c *publishCommand) SetStdout(io.Writer) {}
+
+// SetStderr ignores the terminal: publishing writes through the CLI's own streams.
+func (c *publishCommand) SetStderr(io.Writer) {}
 
 // signCommand runs a signing callback while tea.Exec holds the terminal, so
 // GPG and SSH passphrase prompts can read the keyboard.
@@ -224,6 +268,9 @@ func (m *landModel) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 	if done, ok := msg.(signDoneMsg); ok {
 		m.finishSign(done)
 		return m, nil
+	}
+	if done, ok := msg.(publishDoneMsg); ok {
+		return m, m.finishPublish(done)
 	}
 	if key, ok := msg.(tea.KeyPressMsg); ok {
 		return m, m.handleKey(key)
@@ -475,6 +522,17 @@ func (m *landModel) options() []landOption {
 		{action: LandMerge, label: "Merge into " + m.preflight.CurrentBranch, keys: "m"},
 		{action: LandSwitch, label: "Switch to branch " + m.opts.Branch, keys: "c"},
 	}
+	if m.canOpenPR() {
+		label := m.opts.PRLabel
+		if label == "" {
+			label = "Open PR"
+		}
+		options = append(options, landOption{
+			action: LandOpenPR,
+			label:  label,
+			keys:   "o",
+		})
+	}
 	if m.canSign() {
 		options = append(options, landOption{
 			action: LandSign,
@@ -504,6 +562,12 @@ func (m *landModel) canSign() bool {
 	return m.opts.Sign != nil && !m.signed && m.problem == nil
 }
 
+// canOpenPR reports whether the ready view may offer opening a pull request.
+// The recovery view keeps o for overwriting stale change files.
+func (m *landModel) canOpenPR() bool {
+	return m.opts.OpenPR != nil && m.problem == nil
+}
+
 // handleKey moves the cursor and chooses an action.
 func (m *landModel) handleKey(key tea.KeyPressMsg) tea.Cmd {
 	if m.signing {
@@ -522,6 +586,9 @@ func (m *landModel) handleKey(key tea.KeyPressMsg) tea.Cmd {
 	case "c":
 		return m.choose(LandSwitch)
 	case "o":
+		if m.offers(LandOpenPR) {
+			return m.choose(LandOpenPR)
+		}
 		return m.choose(LandOverwrite)
 	case "s":
 		if m.offers(LandSign) {
@@ -613,6 +680,9 @@ func (m *landModel) choose(action LandAction) tea.Cmd {
 	if action == LandSign {
 		return m.startSigning()
 	}
+	if action == LandOpenPR {
+		return m.startPublish()
+	}
 	if !m.offers(action) {
 		return nil
 	}
@@ -701,6 +771,39 @@ func (m *landModel) finishSign(msg signDoneMsg) {
 	m.signing = false
 	m.cursor = 0
 	m.note = fmt.Sprintf("signed %d commit(s) %s", msg.commits, groupingLabel(m.grouping))
+}
+
+// startPublish releases the terminal and runs OpenPR.
+func (m *landModel) startPublish() tea.Cmd {
+	if !m.canOpenPR() {
+		return nil
+	}
+	m.busy = true
+	m.note = ""
+	command := m.publishRequest()
+	return tea.Exec(command, func(err error) tea.Msg {
+		return publishDoneMsg{pr: command.pr, err: errors.Join(err, command.err)}
+	})
+}
+
+// publishRequest captures the OpenPR callback for tea.Exec.
+func (m *landModel) publishRequest() *publishCommand {
+	open := m.opts.OpenPR
+	return &publishCommand{open: open}
+}
+
+// finishPublish exits the landing screen on success, or returns to the ready
+// view with the error in m.note so the person can retry or keep the branch.
+func (m *landModel) finishPublish(msg publishDoneMsg) tea.Cmd {
+	m.busy = false
+	if msg.err != nil {
+		m.note = msg.err.Error()
+		return nil
+	}
+	pr := msg.pr
+	m.result = &LandResult{Action: LandOpenPR, PR: &pr}
+	m.finished = true
+	return tea.Quit
 }
 
 // cycleGrouping replays the branch with the next grouping.

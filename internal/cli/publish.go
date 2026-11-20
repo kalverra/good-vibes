@@ -72,13 +72,7 @@ func (c *command) runPR(ctx context.Context, args []string, flags prFlags) error
 		return fmt.Errorf("not a git repository: %s", dir)
 	}
 
-	remote := strings.TrimSpace(flags.remote)
-	if remote == "" {
-		remote = loaded.Config.Publish.Remote
-	}
-	if remote == "" {
-		remote = "origin"
-	}
+	remote := resolvePublishRemote(loaded.Config.Publish, flags.remote)
 
 	runs, err := c.selectRunsForPR(dir, loaded.Config, repo, remote, args, flags.all)
 	if err != nil {
@@ -106,17 +100,60 @@ func (c *command) runPR(ctx context.Context, args []string, flags prFlags) error
 		draft = false
 	}
 
-	prov, err := c.resolvePublishProvider(loaded.Config.Publish, flags.dryRun)
+	_, err = c.publishRuns(ctx, dir, loaded.Config, repo, runs, remote, flags.base, draft, flags.dryRun)
+	return err
+}
+
+func resolvePublishRemote(cfg config.PublishConfig, override string) string {
+	remote := strings.TrimSpace(override)
+	if remote == "" {
+		remote = strings.TrimSpace(cfg.Remote)
+	}
+	if remote == "" {
+		return "origin"
+	}
+	return remote
+}
+
+func (c *command) publishSingleRun(
+	ctx context.Context,
+	dir string,
+	cfg config.Config,
+	run *orchestrate.Run,
+) (*publish.Result, error) {
+	if run == nil {
+		return nil, errors.New("publish: no run")
+	}
+	repo := gitx.New(dir)
+	if !repo.IsRepo() {
+		return nil, fmt.Errorf("not a git repository: %s", dir)
+	}
+	remote := resolvePublishRemote(cfg.Publish, "")
+	return c.publishRuns(ctx, dir, cfg, repo, []*orchestrate.Run{run}, remote, "", cfg.Publish.Draft, false)
+}
+
+func (c *command) publishRuns(
+	ctx context.Context,
+	dir string,
+	cfg config.Config,
+	repo *gitx.Repo,
+	runs []*orchestrate.Run,
+	remote string,
+	explicitBase string,
+	draft bool,
+	dryRun bool,
+) (*publish.Result, error) {
+	prov, err := c.resolvePublishProvider(cfg.Publish, dryRun)
 	if err != nil {
-		return err
+		return nil, err
 	}
 
-	candidates, runBySlug := buildPublishCandidates(c.store(loaded, dir), runs)
+	candidates, runBySlug := buildPublishCandidates(change.NewStore(cfg.ChangesDir(dir)), runs)
 	runStore := orchestrate.NewStore(dir)
 
 	res, err := publish.Publish(ctx, repo, prov, candidates, publish.Options{
-		ExplicitBase: flags.base,
-		ConfigBase:   loaded.Config.Publish.Base,
+		ExplicitBase: explicitBase,
+		ConfigBase:   cfg.Publish.Base,
 		Remote:       remote,
 		BranchForSlug: func(slug string) (string, bool) {
 			r, err := runStore.Latest(slug)
@@ -127,9 +164,9 @@ func (c *command) runPR(ctx context.Context, args []string, flags prFlags) error
 		},
 		Dir:    dir,
 		Draft:  draft,
-		DryRun: flags.dryRun,
+		DryRun: dryRun,
 		RenderPR: func(_ context.Context, item publish.PlannedItem) (string, string, error) {
-			return renderPRForRevision(loaded.Config, dir, item.Branch, remote, item.Slug, runBySlug[item.Slug])
+			return renderPRForRevision(cfg, dir, item.Branch, remote, item.Slug, runBySlug[item.Slug])
 		},
 		OnPublished: func(_ context.Context, item publish.PlannedItem, headSHA string, pr *publish.PR) error {
 			run := runBySlug[item.Slug]
@@ -154,11 +191,11 @@ func (c *command) runPR(ctx context.Context, args []string, flags prFlags) error
 		},
 	})
 	if err != nil {
-		return err
+		return nil, err
 	}
 
-	c.printPublishResult(res, flags.dryRun, draft)
-	return nil
+	c.printPublishResult(res, dryRun, draft)
+	return res, nil
 }
 
 func (c *command) selectRunsForPR(

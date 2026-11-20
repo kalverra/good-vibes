@@ -494,3 +494,114 @@ func TestLandScreenRecoveryKeepsSForStash(t *testing.T) {
 	assert.False(t, model.signing)
 	assert.Equal(t, []LandAction{LandMerge, LandStash}, applied)
 }
+
+func TestLandScreenOpenPR(t *testing.T) {
+	t.Parallel()
+	called := 0
+	opts := landOptions(nil)
+	opts.PRLabel = "Open draft PR against main"
+	opts.OpenPR = func() (LandPRResult, error) {
+		called++
+		return LandPRResult{
+			Number: 42,
+			URL:    "https://github.com/acme/widget/pull/42",
+			Base:   "main",
+		}, nil
+	}
+	model := newLandModel(opts)
+
+	view := plain(model.View().Content)
+	assert.Contains(t, view, "Open draft PR against main")
+	assert.Contains(t, view, "(o)")
+
+	_, cmd := model.Update(press('o', "o"))
+	require.NotNil(t, cmd, "o routes OpenPR through tea.Exec")
+	assert.True(t, model.busy)
+
+	req := model.publishRequest()
+	require.NoError(t, req.Run())
+	assert.Equal(t, 1, called)
+	assert.Equal(t, 42, req.pr.Number)
+
+	_, cmd = model.Update(publishDoneMsg{pr: req.pr})
+	require.NotNil(t, cmd, "successful OpenPR quits the landing screen")
+	assert.False(t, model.busy)
+	assert.True(t, model.finished)
+	require.NotNil(t, model.result)
+	assert.Equal(t, LandOpenPR, model.result.Action)
+	require.NotNil(t, model.result.PR)
+	assert.Equal(t, "https://github.com/acme/widget/pull/42", model.result.PR.URL)
+}
+
+func TestLandScreenOpenPRErrorKeepsScreen(t *testing.T) {
+	t.Parallel()
+	opts := landOptions(nil)
+	opts.PRLabel = "Open PR against main"
+	opts.OpenPR = func() (LandPRResult, error) {
+		return LandPRResult{}, errors.New("push failed: remote rejected")
+	}
+	model := newLandModel(opts)
+
+	_, cmd := model.Update(press('o', "o"))
+	require.NotNil(t, cmd)
+	assert.True(t, model.busy)
+
+	_, cmd = model.Update(publishDoneMsg{err: errors.New("push failed: remote rejected")})
+	assert.Nil(t, cmd, "error returns to ready view instead of quitting")
+	assert.False(t, model.busy)
+	assert.False(t, model.finished)
+	assert.Nil(t, model.result)
+
+	view := plain(model.View().Content)
+	assert.Contains(t, view, "push failed: remote rejected")
+	assert.Contains(t, view, "Open PR against main")
+
+	// Person can retry or keep the branch.
+	_, cmd = model.Update(press('o', "o"))
+	require.NotNil(t, cmd)
+	_, _ = model.Update(publishDoneMsg{err: errors.New("still failing")})
+	_, cmd = model.Update(press('b', "b"))
+	require.NotNil(t, cmd)
+	assert.True(t, model.finished)
+	require.NotNil(t, model.result)
+	assert.Equal(t, LandKeep, model.result.Action)
+}
+
+func TestLandScreenRecoveryKeepsOForOverwrite(t *testing.T) {
+	t.Parallel()
+	var applied []LandAction
+	problem := &LandProblem{
+		Action:       LandMerge,
+		Summary:      "These files would be overwritten.",
+		Files:        []LandFile{{Path: "changes/rate-limit-api/design.md", Reason: "edited in the main checkout"}},
+		CanOverwrite: true,
+	}
+	opts := landOptions(&applied)
+	opts.Preflight = LandPreflight{
+		CurrentBranch: "main",
+		Branch:        "gv/rate-limit-api",
+		StaleChange:   []string{"changes/rate-limit-api/design.md"},
+	}
+	opts.OpenPR = func() (LandPRResult, error) {
+		t.Error("recovery view must not call OpenPR")
+		return LandPRResult{}, nil
+	}
+	opts.Apply = func(action LandAction) (*LandProblem, error) {
+		applied = append(applied, action)
+		if action == LandOverwrite {
+			return nil, nil
+		}
+		return problem, nil
+	}
+	model := newLandModel(opts)
+
+	model.Update(press('m', "m"))
+	require.NotNil(t, model.problem)
+	view := plain(model.View().Content)
+	assert.NotContains(t, view, "Open PR")
+	assert.Contains(t, view, "Overwrite 1 stale file(s)")
+
+	model.Update(press('o', "o"))
+	assert.Equal(t, []LandAction{LandMerge, LandOverwrite}, applied)
+	assert.True(t, model.finished)
+}

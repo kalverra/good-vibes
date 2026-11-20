@@ -304,15 +304,27 @@ func (c *command) applyLand(dir string, cfg config.Config, run *orchestrate.Run,
 			c.printLandCommand(run.Slug)
 			return nil
 		}
+	case config.LandPR:
+		if _, err := c.publishSingleRun(context.Background(), dir, cfg, run); err != nil {
+			writef(
+				c.app.Stderr,
+				"warning: publish PR for %s: %v (run `good-vibes pr %s` to retry)\n",
+				run.Slug,
+				err,
+				run.Slug,
+			)
+		}
+		return nil
 	case config.LandNone:
 		c.printLandCommand(run.Slug)
 		return nil
 	default:
 		return fmt.Errorf(
-			"implement.final.land must be %s, %s, %s, or %s, got %q",
+			"implement.final.land must be %s, %s, %s, %s, or %s, got %q",
 			config.LandAsk,
 			config.LandMerge,
 			config.LandCheckout,
+			config.LandPR,
 			config.LandNone,
 			mode,
 		)
@@ -433,6 +445,10 @@ func (s *landSession) options(preflight gitx.LandPreflight, problem *tui.LandPro
 	}
 	if s.canSign() {
 		opts.Sign = s.sign
+	}
+	if s.canOpenPR() {
+		opts.OpenPR = s.openPR
+		opts.PRLabel = s.prLabel(preflight)
 	}
 	return opts
 }
@@ -671,6 +687,61 @@ func (s *landSession) canSign() bool {
 		return false
 	}
 	return len(s.run.Checkpoints) > 0
+}
+
+// canOpenPR reports whether the landing screen can push the branch and open a PR.
+func (s *landSession) canOpenPR() bool {
+	if s.run == nil || strings.TrimSpace(s.run.Branch) == "" {
+		return false
+	}
+	return s.cfg.Publish.Provider != "" || s.c.app.PublishProvider != nil
+}
+
+// prLabel formats the Open PR row label for the ready view.
+func (s *landSession) prLabel(preflight gitx.LandPreflight) string {
+	if s.run.PR != nil && s.run.PR.Number > 0 {
+		return fmt.Sprintf("Update PR #%d", s.run.PR.Number)
+	}
+	base := s.prBaseLabel(preflight)
+	if s.cfg.Publish.Draft {
+		return "Open draft PR against " + base
+	}
+	return "Open PR against " + base
+}
+
+// prBaseLabel resolves the display base branch for the Open PR label.
+func (s *landSession) prBaseLabel(preflight gitx.LandPreflight) string {
+	if s.run.BaseBranch != "" && s.run.BaseBranch != s.run.Branch {
+		return s.run.BaseBranch
+	}
+	if s.cfg.Publish.Base != "" {
+		return s.cfg.Publish.Base
+	}
+	remote := resolvePublishRemote(s.cfg.Publish, "")
+	if base, err := s.repo.DefaultBranch(remote); err == nil && base != "" {
+		return base
+	}
+	if preflight.CurrentBranch != "" {
+		return preflight.CurrentBranch
+	}
+	return "main"
+}
+
+// openPR pushes the run branch and opens or updates its pull request.
+func (s *landSession) openPR() (tui.LandPRResult, error) {
+	res, err := s.c.publishSingleRun(context.Background(), s.dir, s.cfg, s.run)
+	if err != nil {
+		return tui.LandPRResult{}, err
+	}
+	if res != nil && len(res.Items) > 0 && res.Items[0].PR != nil {
+		pr := res.Items[0].PR
+		return tui.LandPRResult{
+			Number: pr.Number,
+			URL:    pr.URL,
+			Base:   pr.Base,
+		}, nil
+	}
+	return tui.LandPRResult{}, nil
 }
 
 // sign replays the branch with signed commits and reports its commit count.
