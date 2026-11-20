@@ -308,7 +308,7 @@ clean cutover across active changes and docs without concurrency or worktree haz
 
 ### Phase 3: Surface complexity and risk in runview, feed v9, watch, CLI status, and Herdr panel
 
-- [ ] Update `internal/runview` to expose `View.Ratings`, per-phase `Complexity`/`Risk` and reasons (without
+- [x] Update `internal/runview` to expose `View.Ratings`, per-phase `Complexity`/`Risk` and reasons (without
       inheritance), and independent per-axis `Segment` sharing, with `runview` tests.
 - [ ] Bump `internal/feed` to `Version = 9` with `complexity`, `risk`, and reason fields (updating fixtures and golden
       JSON), and update `internal/herdr/mod/feed.js` (`FEED_VERSION = 9`) and `panel.js` (`ratingChips` with hover

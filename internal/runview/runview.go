@@ -58,6 +58,9 @@ type View struct {
 	InRun bool
 	// Effort is the change's effective rating, empty when unrated.
 	Effort change.Effort
+	// Ratings is the change's effective complexity and risk, empty per axis
+	// when unrated.
+	Ratings change.Ratings
 	// TasksDone includes the approved tasks of a group's unlanded lanes.
 	TasksDone  int
 	TasksTotal int
@@ -127,6 +130,14 @@ type Phase struct {
 	EffortInherited bool
 	// EffortReason is the text after the level that supplied Effort.
 	EffortReason string
+	// Complexity is the phase's own complexity rating, empty when unrated.
+	Complexity change.Level
+	// ComplexityReason is the text after the phase's complexity level.
+	ComplexityReason string
+	// Risk is the phase's own risk rating, empty when unrated.
+	Risk change.Level
+	// RiskReason is the text after the phase's risk level.
+	RiskReason string
 	// Review is the newest phase, task, or handoff verdict for this phase.
 	Review *Review
 }
@@ -226,6 +237,16 @@ type Segment struct {
 	EffortInherited bool
 	// EffortReason is the shared reason, or empty when the phases disagree.
 	EffortReason string
+	// Complexity is set only when every phase in the segment shares one
+	// complexity rating.
+	Complexity change.Level
+	// ComplexityReason is the shared complexity reason, or empty when the
+	// phases disagree.
+	ComplexityReason string
+	// Risk is set only when every phase in the segment shares one risk rating.
+	Risk change.Level
+	// RiskReason is the shared risk reason, or empty when the phases disagree.
+	RiskReason string
 }
 
 // Load reads one change and its run once. An empty runID uses the newest run.
@@ -356,6 +377,7 @@ func (v *View) fill(cfg config.Config, shown *change.Change, reviews *reviewInde
 		}
 	}
 	v.Effort = change.EffectiveEffort(todo, meta)
+	v.Ratings = change.EffectiveRatings(todo, meta)
 	if todo == nil {
 		return
 	}
@@ -401,6 +423,10 @@ func (v *View) fill(cfg config.Config, shown *change.Change, reviews *reviewInde
 		if phase.Effort == "" {
 			entry.EffortReason = todo.EffortReason
 		}
+		entry.Complexity = phase.Complexity
+		entry.ComplexityReason = phase.ComplexityReason
+		entry.Risk = phase.Risk
+		entry.RiskReason = phase.RiskReason
 		if v.Run != nil {
 			entry.Review = reviews.phaseReview(phase.Number, taskNumbers)
 		}
@@ -703,7 +729,32 @@ func segmentOf(phases []Phase) Segment {
 		segment.EffortInherited = inherited
 		segment.EffortReason = reason
 	}
+	segment.Complexity, segment.ComplexityReason = sharedRating(phases, func(p Phase) (change.Level, string) {
+		return p.Complexity, p.ComplexityReason
+	})
+	segment.Risk, segment.RiskReason = sharedRating(phases, func(p Phase) (change.Level, string) {
+		return p.Risk, p.RiskReason
+	})
 	return segment
+}
+
+// sharedRating returns the level and reason when every phase in phases agrees
+// on the level; reason is kept only when every phase also agrees on it.
+func sharedRating(phases []Phase, pick func(Phase) (change.Level, string)) (change.Level, string) {
+	level, reason := pick(phases[0])
+	if level == "" {
+		return "", ""
+	}
+	for _, phase := range phases[1:] {
+		otherLevel, otherReason := pick(phase)
+		if otherLevel != level {
+			return "", ""
+		}
+		if otherReason != reason {
+			reason = ""
+		}
+	}
+	return level, reason
 }
 
 // Next returns the first unfinished task in phase order.

@@ -104,6 +104,34 @@ func TestLoadParallelFixture(t *testing.T) {
 	assert.True(t, segments[2].EffortInherited)
 	assert.Equal(t, "(the store and the API share one model)", segments[2].EffortReason)
 
+	assert.Equal(t, change.Ratings{
+		Complexity: change.LevelHigh,
+		Risk:       change.LevelMedium,
+	}, view.Ratings, "effective ratings take the per-axis max across phases")
+	assert.Equal(t, change.LevelLow, view.Phases[0].Complexity)
+	assert.Equal(t, "(one branch and one tool)", view.Phases[0].ComplexityReason)
+	assert.Equal(t, change.LevelLow, view.Phases[0].Risk)
+	assert.Equal(t, "(local setup only)", view.Phases[0].RiskReason)
+	assert.Equal(t, change.LevelHigh, view.Phases[1].Complexity)
+	assert.Equal(t, "(the store rewrite touches every query)", view.Phases[1].ComplexityReason)
+	assert.Equal(t, change.LevelMedium, view.Phases[1].Risk)
+	assert.Equal(t, "(migration is reversible)", view.Phases[1].RiskReason)
+	assert.Empty(t, view.Phases[2].Complexity, "unrated phases do not inherit")
+	assert.Empty(t, view.Phases[2].ComplexityReason)
+	assert.Empty(t, view.Phases[2].Risk)
+	assert.Empty(t, view.Phases[2].RiskReason)
+	assert.Empty(t, view.Phases[3].Complexity)
+	assert.Empty(t, view.Phases[3].Risk)
+
+	assert.Equal(t, change.LevelLow, segments[0].Complexity)
+	assert.Equal(t, "(one branch and one tool)", segments[0].ComplexityReason)
+	assert.Equal(t, change.LevelLow, segments[0].Risk)
+	assert.Equal(t, "(local setup only)", segments[0].RiskReason)
+	assert.Equal(t, change.LevelHigh, segments[1].Complexity)
+	assert.Equal(t, change.LevelMedium, segments[1].Risk)
+	assert.Empty(t, segments[2].Complexity)
+	assert.Empty(t, segments[2].Risk)
+
 	require.Len(t, view.Phases[1].Tasks, 2)
 	assert.True(t, view.Phases[1].Tasks[0].Done, "the unlanded lane approved this task")
 	assert.False(t, view.Phases[1].Tasks[1].Done)
@@ -463,6 +491,100 @@ func TestSegmentEffortNeedsOneRating(t *testing.T) {
 	assert.False(t, segment.EffortInherited)
 }
 
+func TestSegmentRatingsIndependentSharing(t *testing.T) {
+	t.Parallel()
+	view := &View{Phases: []Phase{
+		{
+			Number:           1,
+			State:            PhaseQueued,
+			Complexity:       change.LevelLow,
+			ComplexityReason: "(one file)",
+			Risk:             change.LevelLow,
+			RiskReason:       "(local only)",
+		},
+		{
+			Number:           2,
+			State:            PhaseQueued,
+			Complexity:       change.LevelLow,
+			ComplexityReason: "(one file)",
+			Risk:             change.LevelHigh,
+			RiskReason:       "(touches auth)",
+		},
+	}}
+
+	segment := view.Segments()[0]
+	assert.Equal(t, change.LevelLow, segment.Complexity)
+	assert.Equal(t, "(one file)", segment.ComplexityReason)
+	assert.Empty(t, segment.Risk, "differing risk clears only the risk axis")
+	assert.Empty(t, segment.RiskReason)
+
+	// Differing complexity reasons keep the shared level but clear the reason.
+	view.Phases[1].ComplexityReason = "(two files)"
+	view.Phases[1].Risk = change.LevelLow
+	view.Phases[1].RiskReason = "(local only)"
+	segment = view.Segments()[0]
+	assert.Equal(t, change.LevelLow, segment.Complexity)
+	assert.Empty(t, segment.ComplexityReason)
+	assert.Equal(t, change.LevelLow, segment.Risk)
+	assert.Equal(t, "(local only)", segment.RiskReason)
+
+	// One unrated phase clears that axis on the segment without affecting the other.
+	view.Phases[1].Complexity = ""
+	view.Phases[1].ComplexityReason = ""
+	segment = view.Segments()[0]
+	assert.Empty(t, segment.Complexity)
+	assert.Empty(t, segment.ComplexityReason)
+	assert.Equal(t, change.LevelLow, segment.Risk)
+	assert.Equal(t, "(local only)", segment.RiskReason)
+}
+
+func TestLoadRatingsProposalFallback(t *testing.T) {
+	t.Parallel()
+	root := t.TempDir()
+	loaded, err := config.Load(config.Options{
+		Dir:            root,
+		UserConfigPath: filepath.Join(root, "absent.toml"),
+		Environ:        []string{},
+	})
+	require.NoError(t, err)
+
+	proposal := `---
+slug: fallback-change
+status: accepted
+complexity: medium
+risk: high
+created: "2026-11-04"
+---
+
+# Fallback change
+`
+	design := `# Design: Fallback change
+
+## TODO
+
+### Phase 1: Work
+
+Complexity: low (isolated helper)
+
+- [ ] Do the work
+`
+	changeDir := filepath.Join(root, "changes", "fallback-change")
+	require.NoError(t, fsx.WriteFile(filepath.Join(changeDir, "proposal.md"), []byte(proposal)))
+	require.NoError(t, fsx.WriteFile(filepath.Join(changeDir, "design.md"), []byte(design)))
+
+	view, err := Load(loaded.Config, root, "fallback-change", "")
+	require.NoError(t, err)
+	assert.Equal(t, change.Ratings{
+		Complexity: change.LevelLow,
+		Risk:       change.LevelHigh,
+	}, view.Ratings, "unrated risk falls back to proposal while rated complexity comes from phases")
+	require.Len(t, view.Phases, 1)
+	assert.Equal(t, change.LevelLow, view.Phases[0].Complexity)
+	assert.Equal(t, "(isolated helper)", view.Phases[0].ComplexityReason)
+	assert.Empty(t, view.Phases[0].Risk, "phase does not inherit proposal risk")
+	assert.Empty(t, view.Phases[0].RiskReason)
+}
+
 func TestNext(t *testing.T) {
 	t.Parallel()
 	view := &View{Phases: []Phase{
@@ -498,6 +620,10 @@ func TestLaneOnlyPhase(t *testing.T) {
 	assert.Equal(t, "Phase 3: API", phase.Name, "the saved roster names it")
 	assert.Empty(t, phase.Tasks)
 	assert.Equal(t, PhaseQueued, phase.State)
+	assert.Empty(t, phase.Complexity, "lane-only phase stays unrated")
+	assert.Empty(t, phase.ComplexityReason)
+	assert.Empty(t, phase.Risk)
+	assert.Empty(t, phase.RiskReason)
 	require.NotNil(t, phase.Lane)
 }
 
