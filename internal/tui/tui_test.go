@@ -1285,13 +1285,14 @@ func TestRoleFormBudgetPrecedence(t *testing.T) {
 	assert.Equal(t, 2, fromBoundary.currentMaxRounds(), "options budget wins on a boundary picker")
 }
 
-func TestRoleFormEffortTagTone(t *testing.T) {
+func TestRoleFormRatingBadgesTone(t *testing.T) {
 	t.Parallel()
 	brief := rosterBrief()
-	brief.Effort = change.EffortMedium
-	brief.DesignEffort = change.EffortMedium
-	brief.Phases[0].Effort = change.EffortHard
-	brief.Phases[1].Effort = ""
+	brief.Ratings = change.Ratings{Complexity: change.LevelHigh, Risk: change.LevelMedium}
+	brief.Phases[0].Complexity = change.LevelHigh
+	brief.Phases[0].Risk = change.LevelLow
+	brief.Phases[1].Complexity = ""
+	brief.Phases[1].Risk = ""
 	form := newRoleForm(formOptions{
 		catalog: testCatalog(),
 		change:  "rate-limit-api",
@@ -1300,13 +1301,13 @@ func TestRoleFormEffortTagTone(t *testing.T) {
 	})
 	form.height = 40
 	rows := renderPhasesText(form)
-	assert.Contains(t, rows, warnStyle.Render("effort hard"), "a phase's own hard rating warns")
-	assert.Contains(t, rows, subtleStyle.Render("effort med (from change)"),
-		"an inherited rating is muted and says where it came from")
+	assert.Contains(t, rows, warnStyle.Render("c:high"), "a high complexity rating warns")
+	assert.Contains(t, rows, selectedStyle.Render("r:low"), "a low or medium rating uses the selected tone")
+	assert.NotContains(t, plain(rows), "(from change)", "unrated phases do not inherit a change rating")
 
-	brief.Effort = ""
-	brief.DesignEffort = ""
-	brief.Phases[0].Effort = ""
+	brief.Ratings = change.Ratings{}
+	brief.Phases[0].Complexity = ""
+	brief.Phases[0].Risk = ""
 	form = newRoleForm(formOptions{
 		catalog: testCatalog(),
 		change:  "rate-limit-api",
@@ -1314,7 +1315,9 @@ func TestRoleFormEffortTagTone(t *testing.T) {
 		brief:   brief,
 	})
 	form.height = 40
-	assert.NotContains(t, renderPhasesText(form), "effort", "an unrated change shows no effort tag")
+	plainRows := plain(renderPhasesText(form))
+	assert.NotContains(t, plainRows, "c:", "an unrated change shows no complexity badge")
+	assert.NotContains(t, plainRows, "r:", "an unrated change shows no risk badge")
 }
 
 func TestRoleFormPhaseWindowFollowsHeight(t *testing.T) {
@@ -1735,8 +1738,8 @@ func TestRoleFormPlansEveryPhase(t *testing.T) {
 	}
 }
 
-// effortRosterStart offers a by effort choice with a per-phase roster.
-func effortRosterStart(t *testing.T, initial int) *orchestrate.StartPlan {
+// ratingRosterStart offers a by rating choice with a per-phase roster.
+func ratingRosterStart(t *testing.T, initial int) *orchestrate.StartPlan {
 	t.Helper()
 	quick := testRoles()
 	quick.Worker = orchestrate.Role{Harness: "claude", Model: "quick-worker"}
@@ -1766,9 +1769,9 @@ func effortRosterStart(t *testing.T, initial int) *orchestrate.StartPlan {
 			Profile:   "careful",
 		},
 	}
-	effortPlan := testFinalStartPlan(t, testRoles(), roster)
-	byEffort := effortPlan.Choices[effortPlan.Initial]
-	byEffort.Label = "by effort"
+	ratingPlan := testFinalStartPlan(t, testRoles(), roster)
+	byRating := ratingPlan.Choices[ratingPlan.Initial]
+	byRating.Label = "by rating"
 
 	return &orchestrate.StartPlan{
 		Initial: initial,
@@ -1778,36 +1781,38 @@ func effortRosterStart(t *testing.T, initial int) *orchestrate.StartPlan {
 				Label: "single session",
 				Roles: orchestrate.Roles{Worker: orchestrate.Role{Harness: "claude"}, MaxRounds: 1},
 			},
-			byEffort,
+			byRating,
 			{Style: StyleOrchestrated, Label: "orchestrated", Roles: testRoles()},
 		},
 	}
 }
 
-func TestRoleFormEffortRosterAndBadges(t *testing.T) {
+func TestRoleFormRatingRosterAndBadges(t *testing.T) {
 	t.Parallel()
 	brief := rosterBrief()
-	brief.Effort = change.EffortEasy
-	brief.DesignEffort = change.EffortEasy
-	brief.Phases[1].Effort = change.EffortHard
+	brief.Ratings = change.Ratings{Complexity: change.LevelHigh, Risk: change.LevelMedium}
+	brief.Phases[0].Complexity = change.LevelLow
+	brief.Phases[1].Complexity = change.LevelHigh
+	brief.Phases[1].Risk = change.LevelMedium
 
 	form := newRoleForm(formOptions{
 		catalog:       testCatalog(),
 		change:        "rate-limit-api",
-		start:         effortRosterStart(t, 1),
+		start:         ratingRosterStart(t, 1),
 		brief:         brief,
 		profileName:   "quick",
-		profileSource: "effort easy",
+		profileSource: "complexity/risk",
 	})
 
 	require.True(t, form.planning)
 
 	header := plain(form.renderHeader(160))
-	assert.Contains(t, header, "Effort: easy")
-	assert.Contains(t, header, "Profile: quick (from effort easy)")
+	assert.Contains(t, header, "Ratings: c:high r:med")
+	assert.Contains(t, header, "Profile: quick (from complexity/risk)")
 	rows := plain(renderPhasesText(form))
-	assert.Contains(t, rows, "Phase 1: Storage  effort easy (from change)", "an inherited rating is shown muted")
-	assert.Contains(t, rows, "Phase 2: API  effort hard")
+	assert.Contains(t, rows, "Phase 1: Storage  c:low")
+	assert.Contains(t, rows, "Phase 2: API  c:high r:med")
+	assert.NotContains(t, rows, "(from change)")
 	assert.Contains(t, rows, "from quick")
 	assert.Contains(t, rows, "from careful")
 
@@ -1840,10 +1845,10 @@ func renderPhasesText(form *roleForm) string {
 	return b.String()
 }
 
-func TestRoleFormStyleChangeUsesEffortRoster(t *testing.T) {
+func TestRoleFormStyleChangeUsesRatingRoster(t *testing.T) {
 	t.Parallel()
 	start := planStart(1)
-	start.Choices = append(start.Choices, effortRosterStart(t, 1).Choices[1])
+	start.Choices = append(start.Choices, ratingRosterStart(t, 1).Choices[1])
 	form := newRoleForm(formOptions{
 		catalog: testCatalog(),
 		change:  "rate-limit-api",
@@ -1855,13 +1860,59 @@ func TestRoleFormStyleChangeUsesEffortRoster(t *testing.T) {
 	form.Update(tea.KeyPressMsg{Code: tea.KeyTab})
 	form.Update(tea.KeyPressMsg{Code: tea.KeyTab})
 	form.Update(tea.KeyPressMsg{Code: tea.KeyRight})
-	assert.Equal(t, "by effort", form.styleLabel())
+	assert.Equal(t, "by rating", form.styleLabel())
 	sel := submitSelection(t, form)
 	first, _ := orchestrate.FindLineup(sel.Roster, 1)
 	assert.Equal(t, "quick", first.Profile)
 	second, _ := orchestrate.FindLineup(sel.Roster, 2)
 	assert.Equal(t, "careful", second.Profile)
 	assert.Equal(t, config.CadencePhase, second.Cadence, "the phase keeps its profile's cadence")
+}
+
+func TestRoleFormRenderPlanShowsPhaseRatingsAndReasons(t *testing.T) {
+	t.Parallel()
+	brief := rosterBrief()
+	brief.Phases[0].Complexity = change.LevelLow
+	brief.Phases[0].ComplexityReason = "(mechanical rename)"
+	brief.Phases[0].Risk = change.LevelHigh
+	brief.Phases[0].RiskReason = "(public feed contract)"
+	brief.Phases[1].Complexity = change.LevelMedium
+	brief.Phases[1].ComplexityReason = "(touches parser)"
+
+	form := newRoleForm(formOptions{
+		catalog: testCatalog(),
+		change:  "rate-limit-api",
+		start:   planStart(1),
+		brief:   brief,
+	})
+
+	var b strings.Builder
+	form.renderPlan(&b, 80)
+	first := plain(b.String())
+	lines := strings.Split(first, "\n")
+	require.GreaterOrEqual(t, len(lines), 4)
+	assert.Contains(t, lines[0], "Phase Tasks")
+	assert.Equal(t, "  Complexity: low — mechanical rename", lines[1])
+	assert.Equal(t, "  Risk: high — public feed contract", lines[2])
+	assert.Contains(t, lines[3], "Store the row", "reasons sit directly above the task list")
+
+	// Moving to phase 2 updates the detail pane to phase 2's ratings and omits unset Risk.
+	form.changePhase(2)
+	b.Reset()
+	form.renderPlan(&b, 80)
+	second := plain(b.String())
+	assert.Contains(t, second, "  Complexity: medium — touches parser")
+	assert.NotContains(t, second, "Risk:")
+
+	// Narrow panes fit the rating lines without overflowing width.
+	form.changePhase(1)
+	b.Reset()
+	form.renderPlan(&b, 28)
+	for line := range strings.SplitSeq(plain(b.String()), "\n") {
+		if strings.Contains(line, "Complexity:") || strings.Contains(line, "Risk:") {
+			assert.LessOrEqual(t, len([]rune(line)), 28)
+		}
+	}
 }
 
 func TestRoleFormEditsFinalGateRow(t *testing.T) {

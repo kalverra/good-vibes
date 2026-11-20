@@ -38,7 +38,7 @@ type formOptions struct {
 	// profile is the selected profile for a boundary picker.
 	profile string
 	// profileName is the run's chosen profile, even when the selected style
-	// labels itself by effort instead of by profile.
+	// labels itself by rating instead of by profile.
 	profileName string
 	// profileSource names where the selected profile came from, for the header.
 	profileSource string
@@ -1569,8 +1569,8 @@ func (f *roleForm) renderHeader(width int) string {
 		items = append(items, labelStyle.Render("Change: ")+valueStyle.Render(f.opts.change))
 	}
 	if f.opts.brief != nil {
-		if badge := f.opts.brief.Effort.Badge(); badge != "" {
-			items = append(items, labelStyle.Render("Effort: ")+effortBadge(f.opts.brief.Effort, false))
+		if badges := ratingBadges(f.opts.brief.Ratings); badges != "" {
+			items = append(items, labelStyle.Render("Ratings: ")+badges)
 		}
 	}
 	if len(f.startChoices()) > 0 {
@@ -1677,6 +1677,8 @@ func (f *roleForm) renderPlan(b *strings.Builder, width int) {
 		PhaseLabel(phase.Number, phase.Name),
 	)))
 	b.WriteByte('\n')
+	renderPhaseRatingLine(b, "Complexity", phase.Complexity, phase.ComplexityReason, width)
+	renderPhaseRatingLine(b, "Risk", phase.Risk, phase.RiskReason, width)
 	nextLine := f.nextTaskLine(phase)
 	start, end := planWindow(phase.Tasks, nextLine)
 	if start > 0 {
@@ -1790,13 +1792,12 @@ func (f *roleForm) renderRoster(b *strings.Builder, width int) {
 			Cadence:   f.roles.Cadence,
 		}
 		f.renderRowBlock(b, width, rowBlock{
-			title:     PhaseLabel(phase.Number, phase.Name),
-			meta:      fmt.Sprintf("%d/%d tasks", done, total),
-			pills:     f.phasePills(lineup),
-			profile:   lineup.Profile,
-			effort:    f.opts.brief.PhaseEffort(phase),
-			inherited: phase.Effort == "",
-			selected:  f.scope != scopeFinal,
+			title:    PhaseLabel(phase.Number, phase.Name),
+			meta:     fmt.Sprintf("%d/%d tasks", done, total),
+			pills:    f.phasePills(lineup),
+			profile:  lineup.Profile,
+			ratings:  phase.Ratings(),
+			selected: f.scope != scopeFinal,
 		})
 	}
 	if f.final == nil {
@@ -1853,8 +1854,8 @@ func (f *roleForm) runPills() string {
 }
 
 // renderPhases lists every phase the run will cover in scannable three-line
-// blocks: the title with its effort tag, the task badge, and the labeled pills
-// that say who builds and who reviews.
+// blocks: the title with its rating badges, the task badge, and the labeled
+// pills that say who builds and who reviews.
 func (f *roleForm) renderPhases(b *strings.Builder, width int) {
 	limit := f.phaseWindow()
 	start, end := windowRange(len(f.phases), f.phase, limit)
@@ -1866,13 +1867,7 @@ func (f *roleForm) renderPhases(b *strings.Builder, width int) {
 		phase := f.phases[i]
 		done, total := phaseCounts(phase)
 		lineup, _ := orchestrate.FindLineup(f.roster, phase.Number)
-		effort := change.Effort("")
-		inherited := false
 		prefilled := ""
-		if f.opts.brief != nil {
-			effort = f.opts.brief.PhaseEffort(phase)
-			inherited = phase.Effort == "" && effort != ""
-		}
 		if style, ok := f.selectedStyle(); ok {
 			if entry, ok := orchestrate.FindLineup(style.Roster, phase.Number); ok {
 				prefilled = entry.Profile
@@ -1884,8 +1879,7 @@ func (f *roleForm) renderPhases(b *strings.Builder, width int) {
 			pills:     f.phasePills(lineup),
 			profile:   lineup.Profile,
 			prefilled: prefilled,
-			effort:    effort,
-			inherited: inherited,
+			ratings:   phase.Ratings(),
 			selected:  i == f.phase && f.scope == scopePhase,
 		})
 	}
@@ -1942,35 +1936,62 @@ func effortBadge(effort change.Effort, inherited bool) string {
 	return selectedStyle.Render(badge)
 }
 
-// effortTag names a rating on a phase row: "effort med", or "effort med
-// (from change)" when the phase inherits the design's rating. An inherited
-// rating is muted, and hard uses the warning tone.
-func effortTag(effort change.Effort, inherited bool) string {
-	text := effortTagText(effort, inherited)
-	if text == "" {
+// ratingBadge renders one complexity or risk badge ("c:med", "r:high"), using
+// warnStyle for high and selectedStyle otherwise.
+func ratingBadge(prefix string, level change.Level) string {
+	badge := level.Badge()
+	if badge == "" {
 		return ""
 	}
-	if inherited {
-		return subtleStyle.Render(text)
-	}
-	if effort == change.EffortHard {
+	text := prefix + ":" + badge
+	if level == change.LevelHigh {
 		return warnStyle.Render(text)
 	}
 	return selectedStyle.Render(text)
 }
 
-// effortTagText is the plain text behind effortTag, so a caller can measure it
-// without counting escape codes.
-func effortTagText(effort change.Effort, inherited bool) string {
-	badge := effort.Badge()
-	if badge == "" {
-		return ""
+// ratingBadges renders compact complexity and risk badges (e.g. "c:med r:high").
+func ratingBadges(r change.Ratings) string {
+	var parts []string
+	if b := ratingBadge("c", r.Complexity); b != "" {
+		parts = append(parts, b)
 	}
-	text := "effort " + badge
-	if inherited {
-		text += " (from change)"
+	if b := ratingBadge("r", r.Risk); b != "" {
+		parts = append(parts, b)
 	}
-	return text
+	return strings.Join(parts, " ")
+}
+
+// ratingBadgesText is the plain text behind ratingBadges, so a caller can
+// measure it without counting escape codes.
+func ratingBadgesText(r change.Ratings) string {
+	var parts []string
+	if b := r.Complexity.Badge(); b != "" {
+		parts = append(parts, "c:"+b)
+	}
+	if b := r.Risk.Badge(); b != "" {
+		parts = append(parts, "r:"+b)
+	}
+	return strings.Join(parts, " ")
+}
+
+// renderPhaseRatingLine draws one `Complexity: <level> — <reason>` or
+// `Risk: <level> — <reason>` line in the detail pane when the axis is set.
+func renderPhaseRatingLine(b *strings.Builder, label string, level change.Level, reason string, width int) {
+	if level == "" {
+		return
+	}
+	levelStyled := valueStyle.Render(string(level))
+	if level == change.LevelHigh {
+		levelStyled = warnStyle.Render(string(level))
+	}
+	line := subtleStyle.Render("  "+label+": ") + levelStyled
+	trimmed := strings.TrimSpace(strings.TrimSuffix(strings.TrimPrefix(strings.TrimSpace(reason), "("), ")"))
+	if trimmed != "" {
+		line += subtleStyle.Render(" — " + trimmed)
+	}
+	b.WriteString(fit(line, width))
+	b.WriteByte('\n')
 }
 
 // phasePills names who builds a phase and when it is reviewed:
@@ -2046,19 +2067,19 @@ func labeledReview(label, pills string) string {
 }
 
 // renderRowBlock draws one phase or final gate row as a title line with its
-// effort tag, a metadata line, a line of labeled pills, and an optional note.
+// rating badges, a metadata line, a line of labeled pills, and an optional note.
 // The final gate row has no metadata line, so its pills take that place. The
 // struct keeps the many strings named so a caller cannot swap two silently.
 func (f *roleForm) renderRowBlock(b *strings.Builder, width int, row rowBlock) {
 	focused := f.focus == focusPhases
 	marker := selectionMarker(row.selected, focused)
 	room := max(width-2, 8)
-	tagText := effortTagText(row.effort, row.inherited)
+	tagText := ratingBadgesText(row.ratings)
 	if tagText != "" {
 		room = max(room-len(tagText)-2, 8)
 	}
 	titleLine := marker + fit(row.title, room)
-	if rendered := effortTag(row.effort, row.inherited); rendered != "" {
+	if rendered := ratingBadges(row.ratings); rendered != "" {
 		titleLine += "  " + rendered
 	}
 	b.WriteString(selectionStyle(row.selected, focused).Render(titleLine))
@@ -2093,8 +2114,7 @@ type rowBlock struct {
 	note      string
 	profile   string
 	prefilled string
-	effort    change.Effort
-	inherited bool
+	ratings   change.Ratings
 	selected  bool
 }
 

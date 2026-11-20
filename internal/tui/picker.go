@@ -24,7 +24,7 @@ type PickOptions struct {
 	MaxRounds  int
 	Profile    string
 	// ProfileName is the run's chosen profile even when the style labels
-	// itself by effort.
+	// itself by rating.
 	ProfileName string
 	// ProfileSource names where the chosen profile came from, for the header.
 	ProfileSource string
