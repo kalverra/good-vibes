@@ -42,7 +42,6 @@ builds the GitHub seam for implementation PRs; proposals and designs can use the
 - Acceptance comes from the PR: the approvers on GitHub become the recorded acceptors, and the PR link is recorded too.
   A check can confirm the recorded acceptors match GitHub's approvers.
 - One command gathers a stage PR's open review threads so an agent can revise the document and reply to each thread.
-- When `doc-review` exists, its findings can be posted to the stage PR as a review.
 - `status` and the panel show each change's stage PR and its state.
 - The implementation PR links back to the proposal and design PRs.
 - **GitHub is optional.** With it off, every step works as it does today: local files, local `accept`, no PRs.

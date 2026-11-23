@@ -44,7 +44,7 @@ matters most has no checkpoint. Stage PRs in `review-prs` also need a design sta
 **Non-goals:**
 
 - Blocking design work on anything other than an accepted proposal, as today.
-- Reviewing designs with agents. That is `doc-review`.
+- Reviewing designs with agents.
 - GitHub or any other review host. That is `review-prs`.
 - Re-accepting after every typo. The design decides what counts as a change that needs a new acceptance.
 
