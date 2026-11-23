@@ -76,6 +76,7 @@
 - [Push finished changes and open pull requests, stacked when dependent](publish-prs.md): Push finished changes and open pull requests, stacked when dependent
 - [Run standard doc checks on README.md](readme-doc-checks.md): Run standard doc checks on README.md
 - [Release pipeline and Homebrew tap](release-pipeline.md): Add a goreleaser config and a tag-triggered GitHub Actions workflow.
+- [Let a repo add its own lenses to proposals, designs, and reviews](repo-lenses.md): Add one concept, a lens: a named concern a repo wants every change to address.
 - [Recover stopped runs past the last task](resume-final-gate.md): Make the resume path aware of post-task run stages (the final gate and parallel-group integration) instead of treating an all-checked TODO as finished.
 - [Compute one resume plan for the preview and the run](resume-plan.md): The orchestrator exports one resume plan built from the saved run, the config, and the person's overrides.
 - [Reuse check results the tree already earned](reuse-check-results.md): First, the binary runs every check, whether a gate or an agent asked for it, in one fixed environment per run: the same working directory, temp directory, and tool cache settings.
