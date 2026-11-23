@@ -580,8 +580,8 @@ review_context = ["~/Projects/agents/skills/coding-standards/SKILL.md"]
 ```
 
 Relative paths resolve from the project root; `~/` means your home directory. The files are read once when a run starts.
-A missing file stops the run instead of reviewing without the standards. YAML front matter is dropped, so a skill file
-contributes its body only.
+A missing file stops the run. YAML front matter is dropped, so a skill file contributes its body only. Review-stage
+lenses follow in the same `.Context` block; keep their guidance short because it copies into every reviewer prompt.
 
 A project-level `review_context` replaces the user-level list rather than adding to it, because every config list works
 that way. Repeat the universal file in the project list if you need both.
@@ -603,9 +603,9 @@ custom final reviewer template opts into doc verdicts by rendering `.ImpactDocs`
 `## Docs checked` line, and a `stale` one becomes a `[Docs]` issue. A listed doc left without a readable line is
 re-asked once in the reviewer's own session with the embedded, non-configurable `final-reviewer-docs` prompt. A template
 that never renders the list keeps working, and its docs are not judged. An override must render `{{.Context}}` when
-`review_context` is set; otherwise the run stops at start. Templates no longer receive `.Mode`; remove it from a custom
-template or rendering fails. An override that drops the verdict instructions makes reviewers write no usable verdict,
-which sends the work back to the worker.
+`review_context` or a review-stage lens is set; the error names whichever one is missing. Otherwise the run stops at
+start. Templates no longer receive `.Mode`; remove it from a custom template or rendering fails. An override that drops
+the verdict instructions makes reviewers write no usable verdict, which sends the work back to the worker.
 
 `implement.ui` chooses what the terminal shows: `auto` uses the live dashboard on a terminal and plain output otherwise,
 `dashboard` forces the live view, and `plain` streams runner lines and harness output. `--ui` overrides it for one run.

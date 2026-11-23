@@ -223,7 +223,7 @@ Parallel: surfaces
 Complexity: medium (changes the shared review context seam used by three reviewer prompts and its override guard)
 Risk: low (prompt goldens and the start-time override check fail loudly)
 
-- [ ] Append review-stage lenses to the review context in `loadReviewPrompts`, update the override error to name
+- [x] Append review-stage lenses to the review context in `loadReviewPrompts`, update the override error to name
   lenses, and test the rendered task, handoff, and final prompts. Docs: add lenses to "Reviewer standards and prompts"
   in `docs/reference/config.md` and to `docs/concepts/orchestrated-runs.md`.
 - [ ] Amend `ARCHITECTURE.md`: add a "Lenses" subsection under "Cross-cutting concerns" with a diagram of one lens

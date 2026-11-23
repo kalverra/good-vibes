@@ -2,13 +2,13 @@ package orchestrate
 
 import (
 	"embed"
-	"errors"
 	"fmt"
 	"os"
 	"strings"
 	"text/template"
 
 	"github.com/kalverra/good-vibes/internal/config"
+	"github.com/kalverra/good-vibes/internal/lens"
 )
 
 const (
@@ -45,14 +45,21 @@ type promptSet struct {
 	finalDocsAsked bool
 }
 
-// loadReviewPrompts reads the review context and parses the reviewer and
-// integration prompt templates. An override must render .Context when review
-// context is set, so a configured standards file is never silently dropped.
+// loadReviewPrompts reads the review context and review-stage lenses, then
+// parses the reviewer and integration prompt templates. An override must render
+// .Context when either source is set, so configured guidance is never silently
+// dropped.
 func loadReviewPrompts(cfg config.Config, projectDir string) (promptSet, error) {
+	lenses, err := lens.Load(projectDir, cfg)
+	if err != nil {
+		return promptSet{}, err
+	}
+	reviewLenses := lens.For(lenses, lens.StageReview)
 	context, err := loadReviewContext(projectDir, cfg.Implement.ReviewContext)
 	if err != nil {
 		return promptSet{}, err
 	}
+	context = appendLensGuidance(context, reviewLenses)
 
 	reviewer, reviewerSource, err := loadPromptTemplate(
 		reviewerTemplate,
@@ -63,9 +70,7 @@ func loadReviewPrompts(cfg config.Config, projectDir string) (promptSet, error) 
 		return promptSet{}, fmt.Errorf("implement.prompts.reviewer: %w", err)
 	}
 	if context != "" && !strings.Contains(reviewerSource, ".Context") {
-		return promptSet{}, errors.New(
-			"implement.prompts.reviewer does not use .Context; add {{.Context}} or remove implement.review_context",
-		)
+		return promptSet{}, reviewContextError("implement.prompts.reviewer", cfg, reviewLenses)
 	}
 
 	handoff, handoffSource, err := loadPromptTemplate(
@@ -77,9 +82,7 @@ func loadReviewPrompts(cfg config.Config, projectDir string) (promptSet, error) 
 		return promptSet{}, fmt.Errorf("implement.prompts.handoff_reviewer: %w", err)
 	}
 	if context != "" && !strings.Contains(handoffSource, ".Context") {
-		return promptSet{}, errors.New(
-			"implement.prompts.handoff_reviewer does not use .Context; add {{.Context}} or remove implement.review_context",
-		)
+		return promptSet{}, reviewContextError("implement.prompts.handoff_reviewer", cfg, reviewLenses)
 	}
 
 	integration, _, err := loadPromptTemplate(integrationTemplate, "", projectDir)
@@ -105,9 +108,7 @@ func loadReviewPrompts(cfg config.Config, projectDir string) (promptSet, error) 
 		return promptSet{}, fmt.Errorf("implement.prompts.final_reviewer: %w", err)
 	}
 	if context != "" && !strings.Contains(finalReviewerSource, ".Context") {
-		return promptSet{}, errors.New(
-			"implement.prompts.final_reviewer does not use .Context; add {{.Context}} or remove implement.review_context",
-		)
+		return promptSet{}, reviewContextError("implement.prompts.final_reviewer", cfg, reviewLenses)
 	}
 
 	finalReviewerDocs, _, err := loadPromptTemplate(finalReviewerDocsTemplate, "", projectDir)
@@ -135,6 +136,46 @@ func loadReviewPrompts(cfg config.Config, projectDir string) (promptSet, error) 
 		context:           context,
 		finalDocsAsked:    strings.Contains(finalReviewerSource, ".ImpactDocs"),
 	}, nil
+}
+
+// appendLensGuidance puts the review-stage lens guidance after the review
+// context files, so every reviewer sees the repo's own standards.
+func appendLensGuidance(context string, lenses []lens.Lens) string {
+	parts := make([]string, 0, len(lenses)+1)
+	if context != "" {
+		parts = append(parts, context)
+	}
+	for _, item := range lenses {
+		parts = append(parts, fmt.Sprintf(
+			"### Lens: %s\n\nJudge the change against this lens. A point it fails is a `## Bad` issue.\n\n%s",
+			item.Title,
+			item.Guidance,
+		))
+	}
+	return strings.Join(parts, "\n\n")
+}
+
+// reviewContextError names the settings that feed an override's missing
+// .Context, so the fix is visible whether the context comes from files, lenses,
+// or both.
+func reviewContextError(label string, cfg config.Config, reviewLenses []lens.Lens) error {
+	switch {
+	case len(reviewLenses) == 0:
+		return fmt.Errorf(
+			"%s does not use .Context; add {{.Context}} or remove implement.review_context",
+			label,
+		)
+	case len(cfg.Implement.ReviewContext) == 0:
+		return fmt.Errorf(
+			"%s does not use .Context; add {{.Context}} or remove the review lenses",
+			label,
+		)
+	default:
+		return fmt.Errorf(
+			"%s does not use .Context; add {{.Context}} or remove implement.review_context and the review lenses",
+			label,
+		)
+	}
 }
 
 // loadPromptTemplate parses the embedded prompt or its configured override. It

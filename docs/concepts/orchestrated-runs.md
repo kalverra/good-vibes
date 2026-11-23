@@ -268,10 +268,10 @@ A run works one task at a time:
    since the last checkpoint. With `phase`, the binary approves the task after verify and reviewers check the whole
    phase once, after the last task and before the handoff. With `change` (the default), the task is approved with no
    reviewer turn and the whole change is reviewed once after the last phase. Reviewers see the design and a one-line
-   verify summary, plus any configured review context, then write a verdict file in the worktree. They see the design
-   and review context on the first turn of their session only. The prompt states that the diff and verify summary are
-   authoritative, forbids re-running test suites, linters, or check commands, and tells the reviewer to stop once the
-   verdict file is written. The binary copies the verdict to `.good-vibes/runs/<id>/` in the project. Every finding
+   verify summary, plus any configured review context and review-stage lens guidance, then write a verdict file in the
+   worktree. They see the design and that guidance on the first turn of their session only. The prompt states that the
+   diff and verify summary are authoritative, forbids re-running test suites, linters, or check commands, and tells the
+   reviewer to stop once the verdict file is written. The binary copies the verdict to `.good-vibes/runs/<id>/` in the project. Every finding
    under `## Bad` is mandatory and sends the work back; an approved review has no `## Bad` section. See
    [review verdicts](#review-verdicts).
 7. When the task is approved, the binary ticks the box and writes a checkpoint.
@@ -430,6 +430,8 @@ files a fixing check changed. `implement.review_context` adds your own standards
 reviews; set it in the user config to use the same file everywhere. The files are read once at start, front matter is
 dropped, and a missing file stops the run. A reviewer sees that context on the first turn of its conversation only, like
 the design. Resumed turns carry the new task, diff, and verify summary without repeating the documents or the standards.
+Review-stage lenses join that block after the files, one `### Lens: <title>` section each. A lens with `review` in
+`stages`, or no `stages`, reaches every reviewer; unusable guidance stops the run, and a custom template must render it.
 
 The default templates tell reviewers not to re-run test suites, linters, or check commands, and to stop immediately
 after writing the verdict instead of reading the file back. Reviewers still read the worktree and may cite files.
@@ -443,9 +445,9 @@ scan fails; `.TouchedDocs` and `.ImpactDocs` are set on every turn. A template t
 verdicts: each listed doc needs a `## Docs checked` line, and a `stale` one becomes a `[Docs]` issue. A template that
 never renders the list keeps today's behavior, and its docs are not judged. The reviewer templates receive the prompt
 fields plus `.Context`; the task-review template also receives `.Scope`, which is `task` or `phase`. An override must
-render `.Context` when review context is set. Templates no longer receive `.Mode`: a custom template that still uses it
-fails to render. An override that drops the verdict instructions makes reviewers write no usable verdict, which sends
-the work back. See [configuration](../reference/config.md#reviewer-standards-and-prompts).
+render `.Context` when review context or a review-stage lens is set. Templates no longer receive `.Mode`: a custom
+template that still uses it fails to render. An override that drops the verdict instructions makes reviewers write no
+usable verdict, which sends the work back. See [configuration](../reference/config.md#reviewer-standards-and-prompts).
 
 ### Review verdicts
 
@@ -1046,7 +1048,8 @@ instead, and three identical failures stop early. When a budget runs out the run
 
 When verify passes, each final reviewer reviews the entire change: the diff since the run base, every phase handoff's
 forward-looking sections, the proposal, the design without its TODO, the verify summary, the docs map, the docs paths
-the run diff touched, the impact list, and any review context. The docs map and impact list come from a fresh scan of
+the run diff touched, the impact list, and any review context or review-stage lens guidance. The docs map and impact
+list come from a fresh scan of
 the run worktree, so a run that forgot `docs index` still shows the true map; a scan that fails drops both and logs the
 reason instead of stopping the run. The impact list is every doc whose `covers` entries hold a path the run diff changed
 and that the diff did not edit. The default template shows the map and the touched list only on a reviewer's first turn,

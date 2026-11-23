@@ -2,6 +2,7 @@ package orchestrate
 
 import (
 	"path/filepath"
+	"strings"
 	"testing"
 
 	"github.com/stretchr/testify/assert"
@@ -66,6 +67,152 @@ Name the rule in every finding.
 	require.NoError(t, err)
 	assert.Contains(t, handoff, "## Review standards")
 	assert.Contains(t, handoff, "Name the rule in every finding.")
+}
+
+func TestReviewPromptsCarryReviewLenses(t *testing.T) {
+	t.Parallel()
+	dir := t.TempDir()
+	require.NoError(t, fsx.WriteFile(filepath.Join(dir, "docs", "lenses", "threat-model.md"), []byte(`---
+title: Internal note
+---
+
+Name the attacker and the asset.
+`)))
+	require.NoError(t, fsx.WriteFile(filepath.Join(dir, "design-lens.md"), []byte("Design only.\n")))
+	require.NoError(t, fsx.WriteFile(filepath.Join(dir, "standards.md"), []byte("Apply the rules.\n")))
+	cfg := config.Config{
+		Implement: config.ImplementConfig{ReviewContext: []string{"standards.md"}},
+		Lenses: map[string]config.LensConfig{
+			"threat-model": {
+				Title:    "Threat model",
+				Guidance: "docs/lenses/threat-model.md",
+			},
+			"design-detail": {
+				Title:    "Design detail",
+				Guidance: "design-lens.md",
+				Stages:   []string{config.LensStageDesign},
+			},
+		},
+	}
+
+	prompts, err := loadReviewPrompts(cfg, dir)
+	require.NoError(t, err)
+	assert.Contains(t, prompts.context, "Apply the rules.")
+	assert.Contains(t, prompts.context, "### Lens: Threat model")
+	assert.Contains(t, prompts.context, "Name the attacker and the asset.")
+	assert.NotContains(t, prompts.context, "title: Internal note", "front matter is dropped")
+	assert.NotContains(t, prompts.context, "### Lens: Design detail", "a non-review lens stays out")
+	assert.Less(t, strings.Index(prompts.context, "Apply the rules."),
+		strings.Index(prompts.context, "### Lens: Threat model"),
+		"lenses come after the review context files")
+
+	reviewer, err := renderPrompt(prompts.reviewer, reviewerPrompt{
+		Slug:        "rate-limit-api",
+		Reviewer:    "claude:top",
+		Number:      1,
+		Task:        "First task",
+		Verify:      "ok",
+		Scope:       reviewScopeTask,
+		VerdictPath: "/tmp/review.md",
+		Context:     prompts.context,
+	})
+	require.NoError(t, err)
+	assert.Contains(t, reviewer, "### Lens: Threat model")
+	assert.Contains(t, reviewer, "Name the attacker and the asset.")
+
+	handoff, err := renderPrompt(prompts.handoff, handoffReviewPrompt{
+		Slug:        "rate-limit-api",
+		Reviewer:    "claude:top",
+		Number:      1,
+		Phase:       phaseOne(),
+		Handoff:     "# Phase 1 handoff",
+		VerdictPath: "/tmp/handoff.md",
+		Context:     prompts.context,
+	})
+	require.NoError(t, err)
+	assert.Contains(t, handoff, "### Lens: Threat model")
+	assert.Contains(t, handoff, "Name the attacker and the asset.")
+
+	final, err := renderPrompt(prompts.finalReviewer, finalReviewerPrompt{
+		Slug:        "rate-limit-api",
+		Reviewer:    "claude:top",
+		Number:      1,
+		VerdictPath: "/tmp/final.md",
+		Context:     prompts.context,
+	})
+	require.NoError(t, err)
+	assert.Contains(t, final, "### Lens: Threat model")
+	assert.Contains(t, final, "Name the attacker and the asset.")
+}
+
+func TestLoadReviewPromptsRejectsOverrideWithoutContextForLenses(t *testing.T) {
+	t.Parallel()
+	tests := []struct {
+		name   string
+		file   string
+		label  string
+		config config.PromptConfig
+	}{
+		{
+			name:  "reviewer",
+			file:  "reviewer.md",
+			label: "implement.prompts.reviewer",
+			config: config.PromptConfig{
+				Reviewer: "reviewer.md",
+			},
+		},
+		{
+			name:  "handoff reviewer",
+			file:  "handoff.md",
+			label: "implement.prompts.handoff_reviewer",
+			config: config.PromptConfig{
+				HandoffReviewer: "handoff.md",
+			},
+		},
+		{
+			name:  "final reviewer",
+			file:  "final.md",
+			label: "implement.prompts.final_reviewer",
+			config: config.PromptConfig{
+				FinalReviewer: "final.md",
+			},
+		},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+			dir := t.TempDir()
+			require.NoError(t, fsx.WriteFile(filepath.Join(dir, "guidance.md"), []byte("Check the asset.\n")))
+			require.NoError(t, fsx.WriteFile(filepath.Join(dir, tt.file), []byte("# Custom {{.Slug}}\n")))
+			cfg := config.Config{
+				Implement: config.ImplementConfig{Prompts: tt.config},
+				Lenses: map[string]config.LensConfig{
+					"threat-model": {Title: "Threat model", Guidance: "guidance.md"},
+				},
+			}
+
+			_, err := loadReviewPrompts(cfg, dir)
+
+			require.Error(t, err)
+			assert.Contains(t, err.Error(), tt.label)
+			assert.Contains(t, err.Error(), ".Context")
+			assert.Contains(t, err.Error(), "the review lenses")
+		})
+	}
+}
+
+func TestLoadReviewPromptsStopsOnBrokenLens(t *testing.T) {
+	t.Parallel()
+	dir := t.TempDir()
+	cfg := config.Config{Lenses: map[string]config.LensConfig{
+		"threat-model": {Title: "Threat model", Guidance: "docs/missing.md"},
+	}}
+
+	_, err := loadReviewPrompts(cfg, dir)
+
+	require.Error(t, err)
+	assert.Contains(t, err.Error(), `lens "threat-model"`)
+	assert.Contains(t, err.Error(), "read guidance docs/missing.md")
 }
 
 func TestReviewPromptsOmitContextOnResumedTurns(t *testing.T) {
