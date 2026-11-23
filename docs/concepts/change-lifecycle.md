@@ -102,6 +102,16 @@ list, and the rules check and implement enforce on them.
    before it writes anything, refuses the whole batch when one is not ready, and closes a ready batch in dependency
    order.
 
+### Lenses
+
+A repo can add a [lens](../reference/config.md#lenses) that asks for its own section in proposals and designs. `propose`
+writes every proposal-stage lens section and `design` writes every design-stage lens section. `good-vibes check`
+requires the section to be filled while the change is at the stage that writes it: a proposed change needs prose in
+every proposal lens section, and an accepted or designed change needs prose in every design lens section. A section
+that holds only the guidance comment counts as empty. A one-line `Not relevant: why` passes. Later statuses are not
+checked, so adding a lens does not fail changes that already moved past its stage. A guidance file that fails to load
+is one finding on `good-vibes.toml`, not one per change.
+
 ## The TODO contract
 
 `design.md` ends with a `## TODO` section. Each third-level heading is a phase and each checkbox is a task. Phases run

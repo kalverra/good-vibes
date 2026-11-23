@@ -17,6 +17,7 @@ import (
 	"github.com/kalverra/good-vibes/internal/docs"
 	"github.com/kalverra/good-vibes/internal/fsx"
 	"github.com/kalverra/good-vibes/internal/gitx"
+	"github.com/kalverra/good-vibes/internal/lens"
 )
 
 const (
@@ -72,7 +73,7 @@ func TestChangeValidProposal(t *testing.T) {
 	t.Parallel()
 	c := newChange(t, proposal("proposed", ""), "")
 
-	assert.Empty(t, check.Change(c, config.Config{}, noDependencies(c)))
+	assert.Empty(t, check.Change(c, config.Config{}, noDependencies(c), nil))
 }
 
 func TestChangeSlugMismatch(t *testing.T) {
@@ -80,7 +81,7 @@ func TestChangeSlugMismatch(t *testing.T) {
 	text := "---\nslug: other\nstatus: proposed\ncreated: 2026-10-28\n---\n# Demo\n\n## Context\n\n## Goals and non-goals\n\n## Decision\n"
 	c := newChange(t, text, "")
 
-	findings := check.Change(c, config.Config{}, noDependencies(c))
+	findings := check.Change(c, config.Config{}, noDependencies(c), nil)
 	require.Len(t, findings, 1)
 	assert.Contains(t, findings[0].Message, "does not match")
 }
@@ -90,7 +91,7 @@ func TestChangeMissingSections(t *testing.T) {
 	text := "---\nslug: demo\nstatus: proposed\ncreated: 2026-10-28\n---\n# Demo\n\n## Context\n\nA.\n"
 	c := newChange(t, text, "")
 
-	got := messages(check.Change(c, config.Config{}, noDependencies(c)))
+	got := messages(check.Change(c, config.Config{}, noDependencies(c), nil))
 	assert.Contains(t, got, `proposal: missing "## Goals and non-goals" section`)
 	assert.Contains(t, got, `proposal: missing "## Decision" section`)
 }
@@ -100,7 +101,7 @@ func TestChangeInvalidStatusAndDate(t *testing.T) {
 	text := "---\nslug: demo\nstatus: thinking\ncreated: someday\n---\n# Demo\n\n## Context\n\n## Goals and non-goals\n\n## Decision\n"
 	c := newChange(t, text, "")
 
-	got := messages(check.Change(c, config.Config{}, noDependencies(c)))
+	got := messages(check.Change(c, config.Config{}, noDependencies(c), nil))
 	require.Len(t, got, 2)
 	assert.Contains(t, got[0], "status")
 	assert.Contains(t, got[1], "created")
@@ -110,7 +111,7 @@ func TestChangeRequiresDesignWhenDesigned(t *testing.T) {
 	t.Parallel()
 	c := newChange(t, proposal("designed", ""), "")
 
-	findings := check.Change(c, config.Config{}, noDependencies(c))
+	findings := check.Change(c, config.Config{}, noDependencies(c), nil)
 	require.Len(t, findings, 1)
 	assert.Contains(t, findings[0].Message, "is missing")
 }
@@ -119,7 +120,7 @@ func TestChangeValidDesign(t *testing.T) {
 	t.Parallel()
 	c := newChange(t, proposal("designed", ""), validDesign)
 
-	assert.Empty(t, check.Change(c, config.Config{}, noDependencies(c)))
+	assert.Empty(t, check.Change(c, config.Config{}, noDependencies(c), nil))
 }
 
 func TestChangeBadProposalRatings(t *testing.T) {
@@ -127,7 +128,7 @@ func TestChangeBadProposalRatings(t *testing.T) {
 	text := proposal("proposed", "complexity: extreme\nrisk: EPIC\n")
 	c := newChange(t, text, "")
 
-	findings := check.Change(c, config.Config{}, noDependencies(c))
+	findings := check.Change(c, config.Config{}, noDependencies(c), nil)
 	require.Len(t, findings, 2)
 	assert.Equal(t, "complexity", findings[0].Rule)
 	assert.Equal(t, c.ProposalPath(), findings[0].Path)
@@ -146,7 +147,7 @@ func TestChangeDesignLevelRatingsRejected(t *testing.T) {
 		"### Phase 1: One\n- [ ] task\n- [ ] Docs: none (n/a)\n"
 	c := newChange(t, proposal("proposed", ""), design)
 
-	findings := check.Change(c, config.Config{}, noDependencies(c))
+	findings := check.Change(c, config.Config{}, noDependencies(c), nil)
 	require.Len(t, findings, 2)
 	assert.Equal(t, "todo", findings[0].Rule)
 	assert.Equal(t, c.DesignPath(), findings[0].Path)
@@ -164,7 +165,7 @@ func TestChangeBadPhaseRatings(t *testing.T) {
 		"- [ ] task\n- [ ] Docs: none (n/a)\n"
 	c := newChange(t, proposal("proposed", ""), design)
 
-	findings := check.Change(c, config.Config{}, noDependencies(c))
+	findings := check.Change(c, config.Config{}, noDependencies(c), nil)
 	require.Len(t, findings, 2)
 	assert.Equal(t, "complexity", findings[0].Rule)
 	assert.Equal(t, c.DesignPath(), findings[0].Path)
@@ -184,7 +185,7 @@ func TestChangeValidRatingsPass(t *testing.T) {
 		"- [ ] task\n- [ ] Docs: none (n/a)\n"
 	c := newChange(t, prop, design)
 
-	assert.Empty(t, check.Change(c, config.Config{}, noDependencies(c)))
+	assert.Empty(t, check.Change(c, config.Config{}, noDependencies(c), nil))
 }
 
 func TestChangeAcceptsRunSummary(t *testing.T) {
@@ -194,7 +195,7 @@ func TestChangeAcceptsRunSummary(t *testing.T) {
 		"# Run summary: demo\n\n## Outcome\n\nDone.\n"
 	require.NoError(t, fsx.WriteFile(c.SummaryPath(), []byte(summary)))
 
-	assert.Empty(t, check.Change(c, config.Config{}, noDependencies(c)),
+	assert.Empty(t, check.Change(c, config.Config{}, noDependencies(c), nil),
 		"the run summary lives in the change folder and is not a design or proposal")
 }
 
@@ -203,7 +204,7 @@ func TestChangeDesignMissingSection(t *testing.T) {
 	design := "## TODO\n\n### Phase 1: One\n- [ ] task\n- [ ] Docs: none (n/a)\n"
 	c := newChange(t, proposal("proposed", ""), design)
 
-	got := messages(check.Change(c, config.Config{}, noDependencies(c)))
+	got := messages(check.Change(c, config.Config{}, noDependencies(c), nil))
 	assert.Contains(t, got, `design: missing "## Context" section`)
 	assert.Contains(t, got, `design: missing "## Approach" section`)
 	assert.Contains(t, got, `design: missing "## Verification" section`)
@@ -215,7 +216,7 @@ func TestChangeDesignTodoProblems(t *testing.T) {
 	design := "# Design\n\n## Context\n\n## Approach\n\n## Verification\n\n## Risks\n\n## TODO\n\n### Phase 1: Empty\n"
 	c := newChange(t, proposal("proposed", ""), design)
 
-	got := messages(check.Change(c, config.Config{}, noDependencies(c)))
+	got := messages(check.Change(c, config.Config{}, noDependencies(c), nil))
 	require.Len(t, got, 1)
 	assert.Contains(t, got[0], "todo: phase")
 	assert.Contains(t, got[0], "no tasks")
@@ -226,7 +227,7 @@ func TestChangeTickets(t *testing.T) {
 	c := newChange(t, proposal("proposed", "tickets: [jira:PLAT-123]\n"), "")
 
 	// A link to an unconfigured system stays valid but cannot be fetched.
-	findings := check.Change(c, config.Config{}, noDependencies(c))
+	findings := check.Change(c, config.Config{}, noDependencies(c), nil)
 	require.Len(t, findings, 1)
 	assert.Equal(t, "tickets", findings[0].Rule)
 	assert.Equal(t, check.Warn, findings[0].Severity)
@@ -236,18 +237,18 @@ func TestChangeTickets(t *testing.T) {
 	configured := config.Config{Tickets: map[string]config.TicketSystem{
 		"jira": {Fetch: []string{"twg", "context", "jira", "workitem", "{key}"}},
 	}}
-	assert.Empty(t, check.Change(c, configured, noDependencies(c)))
+	assert.Empty(t, check.Change(c, configured, noDependencies(c), nil))
 
 	// A table without a fetch command is a warning, not an error.
 	noFetch := config.Config{Tickets: map[string]config.TicketSystem{"jira": {}}}
-	findings = check.Change(c, noFetch, noDependencies(c))
+	findings = check.Change(c, noFetch, noDependencies(c), nil)
 	require.Len(t, findings, 1)
 	assert.Equal(t, check.Warn, findings[0].Severity)
 	assert.Contains(t, findings[0].Message, "has no fetch command")
 
 	// A malformed reference stays an error, and is not also warned about.
 	bad := newChange(t, proposal("proposed", "tickets: [\"not a ref\"]\n"), "")
-	findings = check.Change(bad, config.Config{}, noDependencies(bad))
+	findings = check.Change(bad, config.Config{}, noDependencies(bad), nil)
 	require.Len(t, findings, 1)
 	assert.Equal(t, "tickets", findings[0].Rule)
 	assert.Equal(t, check.Error, findings[0].Severity)
@@ -258,7 +259,7 @@ func TestChangeTicketsWarnsOncePerSystem(t *testing.T) {
 	t.Parallel()
 	c := newChange(t, proposal("proposed", "tickets: [jira:PLAT-123, jira:PLAT-124]\n"), "")
 
-	findings := check.Change(c, config.Config{}, noDependencies(c))
+	findings := check.Change(c, config.Config{}, noDependencies(c), nil)
 	require.Len(t, findings, 1, "one warning covers every ticket in a system")
 	assert.Equal(t, check.Warn, findings[0].Severity)
 }
@@ -288,7 +289,7 @@ func TestChangeAcceptanceGate(t *testing.T) {
 			c := newChange(t, proposal(status, tt.meta), "")
 			cfg := config.Config{Flow: config.FlowConfig{RequireAccept: tt.gated}}
 
-			findings := check.Change(c, cfg, noDependencies(c))
+			findings := check.Change(c, cfg, noDependencies(c), nil)
 			assert.Len(t, findings, tt.wantCount)
 			for _, finding := range findings {
 				assert.Equal(t, "acceptance", finding.Rule)
@@ -729,7 +730,7 @@ func TestCheckHighLevelNewGlossaryPasses(t *testing.T) {
 func TestCheckRejectsUnknownAmends(t *testing.T) {
 	t.Parallel()
 	c := newChange(t, proposal("proposed", "amends:\n  - nonsense\n"), "")
-	findings := check.Change(c, highLevelConfig(), noDependencies(c))
+	findings := check.Change(c, highLevelConfig(), noDependencies(c), nil)
 	require.Len(t, findings, 1)
 	assert.Equal(t, "amends", findings[0].Rule)
 	assert.Contains(t, findings[0].Message, "nonsense")
@@ -745,7 +746,7 @@ func TestChangeDesignReviewsValidation(t *testing.T) {
 		t.Parallel()
 		design := base + doneTodo + "\n## Reviews\n\n### Bad heading\nnot a checkbox\n"
 		c := newChange(t, proposal("implementing", ""), design)
-		findings := check.Change(c, config.Config{}, noDependencies(c))
+		findings := check.Change(c, config.Config{}, noDependencies(c), nil)
 		require.Len(t, findings, 2)
 		assert.Equal(t, "reviews", findings[0].Rule)
 		assert.Equal(t, check.Error, findings[0].Severity)
@@ -758,7 +759,7 @@ func TestChangeDesignReviewsValidation(t *testing.T) {
 	t.Run("status done with open todo", func(t *testing.T) {
 		t.Parallel()
 		c := newChange(t, proposal("done", ""), base+openTodo)
-		findings := check.Change(c, config.Config{}, noDependencies(c))
+		findings := check.Change(c, config.Config{}, noDependencies(c), nil)
 		require.Len(t, findings, 1)
 		assert.Equal(t, "todo", findings[0].Rule)
 		assert.Equal(t, check.Error, findings[0].Severity)
@@ -769,7 +770,7 @@ func TestChangeDesignReviewsValidation(t *testing.T) {
 		t.Parallel()
 		design := base + doneTodo + "\n## Reviews\n\n- [ ] Final review: claude\n- [x] Phase 1 review: codex\n"
 		c := newChange(t, proposal("done", ""), design)
-		findings := check.Change(c, config.Config{}, noDependencies(c))
+		findings := check.Change(c, config.Config{}, noDependencies(c), nil)
 		require.Len(t, findings, 1)
 		assert.Equal(t, "reviews", findings[0].Rule)
 		assert.Equal(t, check.Error, findings[0].Severity)
@@ -780,7 +781,7 @@ func TestChangeDesignReviewsValidation(t *testing.T) {
 		t.Parallel()
 		design := base + doneTodo + "\n## Reviews\n\n- [ ] Final review: claude\n- [x] Phase 1 review: codex\n"
 		c := newChange(t, proposal("implementing", ""), design)
-		findings := check.Change(c, config.Config{}, noDependencies(c))
+		findings := check.Change(c, config.Config{}, noDependencies(c), nil)
 		require.Len(t, findings, 1)
 		assert.Equal(t, "reviews", findings[0].Rule)
 		assert.Equal(t, check.Warn, findings[0].Severity)
@@ -791,13 +792,164 @@ func TestChangeDesignReviewsValidation(t *testing.T) {
 		t.Parallel()
 		design := base + openTodo + "\n## Reviews\n\n- [ ] Phase 1 review: codex\n"
 		c := newChange(t, proposal("implementing", ""), design)
-		assert.Empty(t, check.Change(c, config.Config{}, noDependencies(c)))
+		assert.Empty(t, check.Change(c, config.Config{}, noDependencies(c), nil))
 	})
 
 	t.Run("status done with all tasks and reviews passed", func(t *testing.T) {
 		t.Parallel()
 		design := base + doneTodo + "\n## Reviews\n\n- [x] Final review: claude\n"
 		c := newChange(t, proposal("done", ""), design)
-		assert.Empty(t, check.Change(c, config.Config{}, noDependencies(c)))
+		assert.Empty(t, check.Change(c, config.Config{}, noDependencies(c), nil))
 	})
+}
+
+// testLenses returns one lens with the given stages. The guidance body never
+// matters to check, only the title and the configured name.
+func testLenses(stages ...lens.Stage) []lens.Lens {
+	return []lens.Lens{{
+		Name:     "threat-model",
+		Title:    "Threat model",
+		Guidance: "Name each attacker.",
+		Stages:   stages,
+	}}
+}
+
+// designWithSection inserts a section before the design TODO, where the
+// scaffold writes design-stage lenses.
+func designWithSection(section string) string {
+	return strings.Replace(validDesign, "## TODO", section+"\n## TODO", 1)
+}
+
+func TestLensProposalSection(t *testing.T) {
+	t.Parallel()
+	tests := []struct {
+		name    string
+		section string
+		want    string
+	}{
+		{name: "missing", want: `lens: missing "## Threat model" section for lens "threat-model"`},
+		{
+			name:    "comment only",
+			section: "## Threat model\n\n<!-- Name each attacker. -->\n",
+			want:    `lens: "## Threat model" section for lens "threat-model" has no prose outside its guidance comment`,
+		},
+		{
+			name:    "multiline comment only",
+			section: "## Threat model\n\n<!-- Name each attacker\nand what they can reach. -->\n",
+			want:    `lens: "## Threat model" section for lens "threat-model" has no prose outside its guidance comment`,
+		},
+		{
+			name:    "filled",
+			section: "## Threat model\n\nA burglar can read the audit log.\n",
+		},
+		{
+			name:    "not relevant",
+			section: "## Threat model\n\nNot relevant: the change adds no input.\n",
+		},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+			c := newChange(t, proposal("proposed", "")+"\n"+tt.section, "")
+			got := messages(check.Change(c, config.Config{}, noDependencies(c), testLenses(lens.StageProposal)))
+			if tt.want == "" {
+				assert.Empty(t, got)
+				return
+			}
+			require.Len(t, got, 1)
+			assert.Equal(t, tt.want, got[0])
+		})
+	}
+}
+
+func TestLensProposalSectionSkippedAfterProposal(t *testing.T) {
+	t.Parallel()
+	for _, status := range []change.Status{change.StatusAccepted, change.StatusImplementing} {
+		t.Run(string(status), func(t *testing.T) {
+			t.Parallel()
+			c := newChange(t, proposal(string(status), ""), validDesign)
+			assert.Empty(t, check.Change(
+				c,
+				config.Config{},
+				noDependencies(c),
+				testLenses(lens.StageProposal),
+			))
+		})
+	}
+}
+
+func TestLensDesignSection(t *testing.T) {
+	t.Parallel()
+	tests := []struct {
+		name    string
+		status  change.Status
+		section string
+		want    string
+	}{
+		{
+			name:   "missing at accepted",
+			status: change.StatusAccepted,
+			want:   `lens: missing "## Threat model" section for lens "threat-model"`,
+		},
+		{
+			name:    "comment only at accepted",
+			status:  change.StatusAccepted,
+			section: "## Threat model\n\n<!-- Name each attacker. -->\n",
+			want:    `lens: "## Threat model" section for lens "threat-model" has no prose outside its guidance comment`,
+		},
+		{
+			name:   "missing at designed",
+			status: change.StatusDesigned,
+			want:   `lens: missing "## Threat model" section for lens "threat-model"`,
+		},
+		{
+			name:    "filled at designed",
+			status:  change.StatusDesigned,
+			section: "## Threat model\n\nA burglar can read the audit log.\n",
+		},
+		{
+			name:   "missing at implementing",
+			status: change.StatusImplementing,
+		},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+			c := newChange(t, proposal(string(tt.status), ""), designWithSection(tt.section))
+			got := messages(check.Change(c, config.Config{}, noDependencies(c), testLenses(lens.StageDesign)))
+			if tt.want == "" {
+				assert.Empty(t, got)
+				return
+			}
+			require.Len(t, got, 1)
+			assert.Equal(t, tt.want, got[0])
+		})
+	}
+}
+
+func TestLensBrokenGuidanceIsOneConfigFinding(t *testing.T) {
+	t.Parallel()
+	root := t.TempDir()
+	store := change.NewStore(root)
+	_, err := store.Create("one", []byte(strings.Replace(proposal("proposed", ""), "slug: demo", "slug: one", 1)))
+	require.NoError(t, err)
+	_, err = store.Create("two", []byte(strings.Replace(proposal("proposed", ""), "slug: demo", "slug: two", 1)))
+	require.NoError(t, err)
+
+	cfg := config.Config{Lenses: map[string]config.LensConfig{
+		"threat-model": {Title: "Threat model", Guidance: "docs/lenses/missing.md"},
+	}}
+	findings, err := check.All(store, check.Options{ProjectDir: root, Config: cfg})
+	require.NoError(t, err)
+
+	var lensFindings []check.Finding
+	for _, finding := range findings {
+		if finding.Rule == "lens" {
+			lensFindings = append(lensFindings, finding)
+		}
+	}
+	require.Len(t, lensFindings, 1)
+	assert.Equal(t, filepath.Join(root, config.ProjectFile), lensFindings[0].Path)
+	assert.Equal(t, check.Error, lensFindings[0].Severity)
+	assert.Contains(t, lensFindings[0].Message, "threat-model")
 }

@@ -212,7 +212,7 @@ Parallel: surfaces
 Complexity: low (follows the existing section checks in `check` and the section copy in `renderADR`)
 Risk: low (unit tests cover each status gate, and docs lint covers the ADR shape)
 
-- [ ] Add `lens` findings to `check` for missing or comment-only lens sections, gated by status, with one finding for a
+- [x] Add `lens` findings to `check` for missing or comment-only lens sections, gated by status, with one finding for a
   guidance file that fails to load. Docs: add the lens rule to `docs/concepts/change-lifecycle.md`.
 - [ ] Keep extra proposal sections in the ADR in `renderADR`, with tests for a proposal with and without one. Docs:
   note it in `docs/concepts/change-lifecycle.md` where the ADR's contents are listed.

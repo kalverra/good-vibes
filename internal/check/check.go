@@ -10,6 +10,7 @@ import (
 	"os"
 	"path"
 	"path/filepath"
+	"regexp"
 	"strings"
 
 	"github.com/kalverra/good-vibes/internal/change"
@@ -18,6 +19,7 @@ import (
 	"github.com/kalverra/good-vibes/internal/docs/generated"
 	"github.com/kalverra/good-vibes/internal/frontmatter"
 	"github.com/kalverra/good-vibes/internal/gitx"
+	"github.com/kalverra/good-vibes/internal/lens"
 	"github.com/kalverra/good-vibes/internal/markdown"
 )
 
@@ -32,6 +34,9 @@ const (
 
 // DesignSections are the sections every design must have.
 var DesignSections = []string{"Context", "Approach", "Verification", "Risks", "TODO"}
+
+// htmlComment matches one closed HTML comment, across lines.
+var htmlComment = regexp.MustCompile(`(?s)<!--.*?-->`)
 
 // Finding is one rule violation.
 type Finding struct {
@@ -67,10 +72,12 @@ type Options struct {
 func All(store *change.Store, opts Options) ([]Finding, error) {
 	decisionsDir, _ := opts.Config.DecisionsDir(opts.ProjectDir)
 	deps := change.NewDependencies(store, decisionsDir)
-	findings, err := Changes(store, opts.Config, deps)
+	lenses, lensFindings := LoadLenses(opts.ProjectDir, opts.Config)
+	findings, err := Changes(store, opts.Config, deps, lenses)
 	if err != nil {
 		return nil, err
 	}
+	findings = append(lensFindings, findings...)
 	docOpts := opts
 	docOpts.Store = store
 	docFindings, err := Docs(docOpts)
@@ -80,15 +87,36 @@ func All(store *change.Store, opts Options) ([]Finding, error) {
 	return append(findings, docFindings...), nil
 }
 
+// LoadLenses reads the configured lenses for one check run. A guidance file
+// that fails to load is one finding on the config file, never one per change,
+// because the problem belongs to the project and not to any change.
+func LoadLenses(projectDir string, cfg config.Config) ([]lens.Lens, []Finding) {
+	lenses, err := lens.Load(projectDir, cfg)
+	if err == nil {
+		return lenses, nil
+	}
+	return nil, []Finding{{
+		Path:     filepath.Join(projectDir, config.ProjectFile),
+		Rule:     "lens",
+		Severity: Error,
+		Message:  err.Error(),
+	}}
+}
+
 // Changes validates every active change in the store.
-func Changes(store *change.Store, cfg config.Config, deps change.Dependencies) ([]Finding, error) {
+func Changes(
+	store *change.Store,
+	cfg config.Config,
+	deps change.Dependencies,
+	lenses []lens.Lens,
+) ([]Finding, error) {
 	changes, err := store.List()
 	if err != nil {
 		return nil, err
 	}
 	var findings []Finding
 	for _, c := range changes {
-		findings = append(findings, Change(c, cfg, deps)...)
+		findings = append(findings, Change(c, cfg, deps, lenses)...)
 	}
 	return findings, nil
 }
@@ -264,7 +292,7 @@ func docFinding(finding docs.Finding) Finding {
 
 // Change validates one change and returns every finding, most severe first by
 // file order. It does not stop at the first problem.
-func Change(c *change.Change, cfg config.Config, deps change.Dependencies) []Finding {
+func Change(c *change.Change, cfg config.Config, deps change.Dependencies, lenses []lens.Lens) []Finding {
 	proposal, err := c.LoadProposal()
 	if err != nil {
 		return []Finding{{
@@ -275,10 +303,62 @@ func Change(c *change.Change, cfg config.Config, deps change.Dependencies) []Fin
 		}}
 	}
 	findings := proposalFindings(c, proposal, cfg)
+	findings = append(findings, proposalLensFindings(c, proposal, lenses)...)
 	findings = append(findings, ticketFindings(c, proposal.Meta, cfg)...)
-	findings = append(findings, designFindings(c, proposal.Meta.Status)...)
+	findings = append(findings, designFindings(c, proposal.Meta.Status, lenses)...)
 	findings = append(findings, dependencyFindings(c, proposal.Meta, deps)...)
 	return findings
+}
+
+// proposalLensFindings requires a filled section for each proposal-stage lens
+// while the change is still proposed. A lens added after acceptance must not
+// fail a change that has moved past the proposal.
+func proposalLensFindings(c *change.Change, proposal *change.Proposal, lenses []lens.Lens) []Finding {
+	if proposal.Meta.Status != change.StatusProposed {
+		return nil
+	}
+	return lensSectionFindings(c.ProposalPath(), proposal.Body, lens.For(lenses, lens.StageProposal))
+}
+
+// lensSectionFindings reports a lens whose section is missing or holds only
+// comments. A one-line "Not relevant: why" counts as filled.
+func lensSectionFindings(path, body string, lenses []lens.Lens) []Finding {
+	var findings []Finding
+	for _, item := range lenses {
+		section, ok := markdown.SectionBody(body, item.Title)
+		switch {
+		case !ok:
+			findings = append(findings, Finding{
+				Path:     path,
+				Rule:     "lens",
+				Severity: Error,
+				Message:  fmt.Sprintf(`missing "## %s" section for lens %q`, item.Title, item.Name),
+			})
+		case stripComments(section) == "":
+			findings = append(findings, Finding{
+				Path:     path,
+				Rule:     "lens",
+				Severity: Error,
+				Message: fmt.Sprintf(
+					`"## %s" section for lens %q has no prose outside its guidance comment`,
+					item.Title,
+					item.Name,
+				),
+			})
+		}
+	}
+	return findings
+}
+
+// stripComments drops HTML comments so a section that only holds the
+// scaffold's guidance still counts as empty. An unclosed comment runs to the
+// end of the section.
+func stripComments(body string) string {
+	text := htmlComment.ReplaceAllString(body, "")
+	if start := strings.Index(text, "<!--"); start >= 0 {
+		text = text[:start]
+	}
+	return strings.TrimSpace(text)
 }
 
 // ticketFindings warns when a linked ticket names a system that cannot answer a
@@ -411,7 +491,7 @@ func proposalFindings(c *change.Change, proposal *change.Proposal, cfg config.Co
 
 // designFindings checks the design file when it exists, and requires it once a
 // change reaches designed.
-func designFindings(c *change.Change, status change.Status) []Finding {
+func designFindings(c *change.Change, status change.Status, lenses []lens.Lens) []Finding {
 	path := c.DesignPath()
 	design, err := c.LoadDesign()
 	if err != nil {
@@ -437,6 +517,9 @@ func designFindings(c *change.Change, status change.Status) []Finding {
 		if !markdown.HasSection(design.Body, section) {
 			add("design", fmt.Sprintf(`missing "## %s" section`, section))
 		}
+	}
+	if status == change.StatusAccepted || status == change.StatusDesigned {
+		findings = append(findings, lensSectionFindings(path, design.Body, lens.For(lenses, lens.StageDesign))...)
 	}
 	todo, err := design.Todo()
 	if err != nil {
