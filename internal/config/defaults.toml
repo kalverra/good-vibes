@@ -417,6 +417,9 @@ own_map = true
 # tickets.<system>.url | "" | Optional ticket page template shown by `status`; must be http or https and contain `{key}`
 # tickets.<system>.timeout | 20s | Limit for one fetch
 # tickets.<system>.max_bytes | 20000 | Cap on the text kept from one fetch; the cut is marked
+# lenses.<name>.title | "" | Level-two heading the scaffold writes; required, and it must not reuse a built-in section name
+# lenses.<name>.guidance | "" | Project-relative or ~/ Markdown file whose body fills the section's comment and each reviewer's guidance
+# lenses.<name>.stages | all three | Stages the lens applies to: proposal, design, and review
 # harness.<name>.command | [] | Argv template for the generic harness; `{prompt}` is required
 # harness.<name>.tiers.<tier> | "" | Model for an abstract tier, per harness
 # harness.<name>.readonly_agent | "" | OpenCode agent a read-only reviewer uses

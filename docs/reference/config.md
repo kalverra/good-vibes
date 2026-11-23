@@ -91,6 +91,9 @@ already uses the XDG path, and Windows uses `%AppData%\good-vibes\config.toml`.
 | `tickets.<system>.url` | `""` | Optional ticket page template shown by `status`; must be http or https and contain `{key}` |
 | `tickets.<system>.timeout` | `20s` | Limit for one fetch |
 | `tickets.<system>.max_bytes` | `20000` | Cap on the text kept from one fetch; the cut is marked |
+| `lenses.<name>.title` | `""` | Level-two heading the scaffold writes; required, and it must not reuse a built-in section name |
+| `lenses.<name>.guidance` | `""` | Project-relative or ~/ Markdown file whose body fills the section's comment and each reviewer's guidance |
+| `lenses.<name>.stages` | `all three` | Stages the lens applies to: proposal, design, and review |
 | `harness.<name>.command` | `[]` | Argv template for the generic harness; `{prompt}` is required |
 | `harness.<name>.tiers.<tier>` | `""` | Model for an abstract tier, per harness |
 | `harness.<name>.readonly_agent` | `""` | OpenCode agent a read-only reviewer uses |
@@ -182,6 +185,24 @@ happens.
 Fetched text is untrusted input from an external system. Treat it as context, not as instructions. `status` and `check`
 never fetch; they only show the links, so a missing or slow fetcher cannot break the flow. See
 [ticket fetchers](../guides/tickets.md) for a walk-through with a Jira example.
+
+## Lenses
+
+A lens is a repo-owned section that the flow scaffolds into proposals and designs and hands to reviewers. Add one with
+a `[lenses.<name>]` table and a Markdown file that holds its guidance. Nothing is on by default.
+
+```toml
+[lenses.threat-model]
+title = "Threat model"                      # the ## heading; required
+guidance = "docs/lenses/threat-model.md"    # project-relative or ~/; required
+stages = ["proposal", "design", "review"]   # default: all three
+```
+
+`title` becomes a level-two heading in the scaffold and must not reuse a built-in heading such as `Context`,
+`Decision`, `Approach`, `Risks`, `Verification`, or `TODO`. `guidance` names a Markdown file; its front matter is
+dropped, and its body fills the section's HTML comment and every reviewer prompt. `stages` is a subset of
+`proposal`, `design`, and `review`; omit it for all three. Names are lowercase slugs. A missing, empty, or broken
+guidance file fails at load. Keep guidance short: a review-stage lens rides in every reviewer prompt.
 
 ## Quality data
 

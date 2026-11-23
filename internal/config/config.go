@@ -41,6 +41,7 @@ type Config struct {
 	Publish        PublishConfig            `toml:"publish"`
 	Docs           DocsConfig               `toml:"docs"`
 	Tickets        map[string]TicketSystem  `toml:"tickets"`
+	Lenses         map[string]LensConfig    `toml:"lenses"`
 	Harness        map[string]HarnessConfig `toml:"harness"`
 	Implement      ImplementConfig          `toml:"implement"`
 }
@@ -74,10 +75,59 @@ const (
 // URL template.
 const TicketKeyPlaceholder = "{key}"
 
+// Lens stages name the point in the flow a lens applies to.
+const (
+	LensStageProposal = "proposal"
+	LensStageDesign   = "design"
+	LensStageReview   = "review"
+)
+
+// lensStages is every stage a lens may apply to, in the order docs list them.
+var lensStages = []string{LensStageProposal, LensStageDesign, LensStageReview}
+
+// LensConfig declares one repo lens: a named section the flow scaffolds, checks,
+// and hands to reviewers. Its meaning lives in a Markdown file the repo owns.
+type LensConfig struct {
+	// Title is the level-two heading the scaffold writes. Required.
+	Title string `toml:"title"`
+	// Guidance is the Markdown file whose body fills the section and the
+	// reviewer prompt, either project-relative or under ~/.
+	Guidance string `toml:"guidance"`
+	// Stages lists where the lens applies: proposal, design, and review. Empty
+	// means all three.
+	Stages []string `toml:"stages"`
+}
+
+// StagesOrDefault returns the configured stages, or every stage when none are
+// set. The result is a copy, so a caller cannot change the default.
+func (l LensConfig) StagesOrDefault() []string {
+	if len(l.Stages) == 0 {
+		return append([]string(nil), lensStages...)
+	}
+	return append([]string(nil), l.Stages...)
+}
+
 // ticketSystemNamePattern mirrors change.TicketRef's system rule. Config cannot
 // import change, because change loads docs and docs loads config, so the rule
 // is repeated here to catch a table whose name no ticket can ever match.
 var ticketSystemNamePattern = regexp.MustCompile(`^[a-z][a-z0-9_-]*$`)
+
+// lensNamePattern mirrors change.slugPattern. Config cannot import change, so
+// the rule is repeated here to catch a table whose name no lens can use.
+var lensNamePattern = regexp.MustCompile(`^[a-z0-9]+(?:-[a-z0-9]+)*$`)
+
+// builtinSectionTitles are the headings the flow controls. Config cannot import
+// change or check, so the names are repeated here to reject a lens that would
+// collide with one. Comparison ignores case, like the section readers.
+var builtinSectionTitles = []string{
+	"Context",
+	"Goals and non-goals",
+	"Decision",
+	"Approach",
+	"Verification",
+	"Risks",
+	"TODO",
+}
 
 // TimeoutDuration returns the fetch timeout, falling back to the default for an
 // unset or invalid value. Load validates the value first.
@@ -991,6 +1041,7 @@ func finalize(flat map[string]any) (Config, error) {
 	}
 	cfg.applyTicketDefaults()
 	cfg.applyHighLevelDefaults()
+	cfg.applyLensDefaults()
 	if err := cfg.Validate(); err != nil {
 		return Config{}, err
 	}
@@ -1492,7 +1543,10 @@ func (c Config) Validate() error {
 	if err := c.validatePublish(); err != nil {
 		return err
 	}
-	return c.validateTickets()
+	if err := c.validateTickets(); err != nil {
+		return err
+	}
+	return c.validateLenses()
 }
 
 func (c Config) validatePublish() error {
@@ -1616,6 +1670,15 @@ func (c Config) applyHighLevelDefaults() {
 	}
 }
 
+// applyLensDefaults fills an omitted stage list, so every consumer sees the
+// stages a lens applies to without repeating the default.
+func (c Config) applyLensDefaults() {
+	for name, lens := range c.Lenses {
+		lens.Stages = lens.StagesOrDefault()
+		c.Lenses[name] = lens
+	}
+}
+
 // validateTickets checks every [tickets.<system>] table. A table may be partial:
 // an empty fetch is valid but cannot answer a fetch. The other keys must work
 // as written, because a typo would only surface when a skill runs the command.
@@ -1666,6 +1729,56 @@ func (c Config) validateTickets() error {
 		}
 		if system.MaxBytes < 0 {
 			return fmt.Errorf("%s.max_bytes must not be negative", key)
+		}
+	}
+	return nil
+}
+
+// validateLenses checks every [lenses.<name>] table. The shape must work when a
+// command scaffolds it, so a bad name, title, or stage fails at load rather
+// than mid-run.
+func (c Config) validateLenses() error {
+	names := make([]string, 0, len(c.Lenses))
+	for name := range c.Lenses {
+		names = append(names, name)
+	}
+	sort.Strings(names)
+	for _, name := range names {
+		key := "lenses." + name
+		if !lensNamePattern.MatchString(name) {
+			return fmt.Errorf(
+				"%s: name must be a lowercase slug of letters, digits, and single hyphens",
+				key,
+			)
+		}
+		lens := c.Lenses[name]
+		title := strings.TrimSpace(lens.Title)
+		if title == "" {
+			return fmt.Errorf("%s.title must not be empty", key)
+		}
+		for _, builtin := range builtinSectionTitles {
+			if strings.EqualFold(title, builtin) {
+				return fmt.Errorf(
+					"%s.title %q is a built-in section name; choose another heading",
+					key,
+					title,
+				)
+			}
+		}
+		if strings.TrimSpace(lens.Guidance) == "" {
+			return fmt.Errorf("%s.guidance must name a Markdown file", key)
+		}
+		for i, stage := range lens.Stages {
+			switch stage {
+			case LensStageProposal, LensStageDesign, LensStageReview:
+			default:
+				return fmt.Errorf(
+					"%s.stages[%d] must be proposal, design, or review, got %q",
+					key,
+					i,
+					stage,
+				)
+			}
 		}
 	}
 	return nil

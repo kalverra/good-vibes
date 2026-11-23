@@ -31,3 +31,11 @@ require_accept = false
 
 [docs]
 root = "docs"
+
+# Lenses add repo-specific sections to proposals, designs, and reviewer prompts.
+# The guidance file's body fills the section comment and goes to reviewers.
+#
+# [lenses.threat-model]
+# title = "Threat model"                     # the ## heading; required
+# guidance = "docs/lenses/threat-model.md"   # project-relative or ~/; required
+# stages = ["proposal", "design", "review"]  # default: all three

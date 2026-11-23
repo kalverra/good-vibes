@@ -1,0 +1,126 @@
+// Package lens loads the repo-owned lenses that add sections to proposals and
+// designs and guidance to reviewers.
+package lens
+
+import (
+	"fmt"
+	"os"
+	"path/filepath"
+	"slices"
+	"strings"
+
+	"github.com/kalverra/good-vibes/internal/config"
+	"github.com/kalverra/good-vibes/internal/frontmatter"
+)
+
+// Stage is one point in the flow a lens applies to.
+type Stage string
+
+// The stages a lens may name.
+const (
+	StageProposal Stage = Stage(config.LensStageProposal)
+	StageDesign   Stage = Stage(config.LensStageDesign)
+	StageReview   Stage = Stage(config.LensStageReview)
+)
+
+// Lens is one configured lens with its guidance file loaded.
+type Lens struct {
+	Name string
+	// Title is the level-two heading the scaffold writes.
+	Title string
+	// Guidance is the guidance file body with front matter dropped and space
+	// trimmed.
+	Guidance string
+	// Stages lists where the lens applies.
+	Stages []Stage
+}
+
+// Load reads every configured lens, sorted by name so each stage lists them the
+// same way. Guidance paths are project-relative unless they start with ~/ or
+// are absolute. A missing or unusable guidance file stops the load.
+func Load(projectDir string, cfg config.Config) ([]Lens, error) {
+	names := make([]string, 0, len(cfg.Lenses))
+	for name := range cfg.Lenses {
+		names = append(names, name)
+	}
+	slices.Sort(names)
+	lenses := make([]Lens, 0, len(names))
+	for _, name := range names {
+		entry := cfg.Lenses[name]
+		guidance, err := readGuidance(projectDir, entry.Guidance)
+		if err != nil {
+			return nil, fmt.Errorf("lens %q: %w", name, err)
+		}
+		stages := make([]Stage, 0, len(entry.StagesOrDefault()))
+		for _, stage := range entry.StagesOrDefault() {
+			stages = append(stages, Stage(stage))
+		}
+		lenses = append(lenses, Lens{
+			Name:     name,
+			Title:    entry.Title,
+			Guidance: guidance,
+			Stages:   stages,
+		})
+	}
+	return lenses, nil
+}
+
+// For returns the lenses that apply to one stage, in their loaded order.
+func For(lenses []Lens, stage Stage) []Lens {
+	var out []Lens
+	for _, item := range lenses {
+		if slices.Contains(item.Stages, stage) {
+			out = append(out, item)
+		}
+	}
+	return out
+}
+
+// readGuidance reads one guidance file and returns its body. Front matter is
+// dropped because it describes the file, not the lens.
+func readGuidance(projectDir, guidance string) (string, error) {
+	path, err := resolvePath(projectDir, guidance)
+	if err != nil {
+		return "", err
+	}
+	content, err := os.ReadFile(path) //nolint:gosec // the path comes from project config
+	if err != nil {
+		return "", fmt.Errorf("read guidance %s: %w", guidance, err)
+	}
+	body := content
+	if _, after, ok := frontmatter.Split(content); ok {
+		body = after
+	}
+	text := strings.TrimSpace(string(body))
+	switch {
+	case text == "":
+		return "", fmt.Errorf("guidance %s is empty", guidance)
+	case strings.Contains(text, "-->"):
+		return "", fmt.Errorf(
+			"guidance %s contains %q, which would end the scaffold comment",
+			guidance,
+			"-->",
+		)
+	}
+	return text, nil
+}
+
+// resolvePath turns a guidance path into a filesystem path. A path under ~/
+// resolves against the home folder; every other relative path resolves against
+// the project.
+func resolvePath(projectDir, guidance string) (string, error) {
+	if guidance == "~" || strings.HasPrefix(guidance, "~/") {
+		home, err := os.UserHomeDir()
+		if err != nil {
+			return "", fmt.Errorf("find home folder for %s: %w", guidance, err)
+		}
+		if guidance == "~" {
+			return home, nil
+		}
+		return filepath.Join(home, strings.TrimPrefix(guidance, "~/")), nil
+	}
+	if filepath.IsAbs(guidance) {
+		return guidance, nil
+	}
+	return filepath.Join(projectDir, guidance), nil
+}

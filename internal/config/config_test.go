@@ -364,6 +364,87 @@ func TestLoadRejectsBadTicketSystems(t *testing.T) {
 	}
 }
 
+func TestLoadLenses(t *testing.T) {
+	t.Parallel()
+	dir := t.TempDir()
+	write(t, filepath.Join(dir, config.ProjectFile), `
+[lenses.threat-model]
+title = "Threat model"
+guidance = "docs/lenses/threat-model.md"
+stages = ["proposal", "review"]
+
+[lenses.accessibility]
+title = "Accessibility"
+guidance = "~/lenses/accessibility.md"
+`)
+
+	got := load(t, config.Options{Dir: dir, UserConfigPath: filepath.Join(dir, "absent.toml")})
+
+	threat := got.Config.Lenses["threat-model"]
+	assert.Equal(t, "Threat model", threat.Title)
+	assert.Equal(t, "docs/lenses/threat-model.md", threat.Guidance)
+	assert.Equal(t, []string{"proposal", "review"}, threat.Stages)
+	assert.Equal(t, config.LayerProject, got.Origins["lenses.threat-model.title"].Layer)
+
+	accessibility := got.Config.Lenses["accessibility"]
+	assert.Equal(t, []string{"proposal", "design", "review"}, accessibility.Stages,
+		"an omitted stages key means all three")
+	assert.Equal(t, config.LayerProject, got.Origins["lenses.accessibility.title"].Layer)
+}
+
+func TestLoadRejectsBadLenses(t *testing.T) {
+	t.Parallel()
+	tests := []struct {
+		name    string
+		content string
+		want    string
+	}{
+		{
+			name:    "bad name",
+			content: "[lenses.Threat-Model]\ntitle = \"Threat model\"\nguidance = \"docs/lens.md\"\n",
+			want:    "lenses.Threat-Model: name must be a lowercase slug",
+		},
+		{
+			name:    "empty title",
+			content: "[lenses.threat-model]\ntitle = \"  \"\nguidance = \"docs/lens.md\"\n",
+			want:    "lenses.threat-model.title must not be empty",
+		},
+		{
+			name:    "empty guidance",
+			content: "[lenses.threat-model]\ntitle = \"Threat model\"\nguidance = \"\"\n",
+			want:    "lenses.threat-model.guidance must name a Markdown file",
+		},
+		{
+			name:    "unknown stage",
+			content: "[lenses.threat-model]\ntitle = \"Threat model\"\nguidance = \"docs/lens.md\"\nstages = [\"plan\"]\n",
+			want:    "lenses.threat-model.stages[0] must be proposal, design, or review",
+		},
+		{
+			name:    "built-in title",
+			content: "[lenses.threat-model]\ntitle = \"todo\"\nguidance = \"docs/lens.md\"\n",
+			want:    "lenses.threat-model.title \"todo\" is a built-in section name",
+		},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+			dir := t.TempDir()
+			write(t, filepath.Join(dir, config.ProjectFile), tt.content)
+			_, err := config.Load(config.Options{Dir: dir, UserConfigPath: filepath.Join(dir, "absent.toml")})
+			require.Error(t, err)
+			assert.Contains(t, err.Error(), tt.want)
+		})
+	}
+}
+
+func TestLensStagesOrDefaultCopies(t *testing.T) {
+	t.Parallel()
+	stages := config.LensConfig{}.StagesOrDefault()
+	stages[0] = config.LensStageDesign
+	assert.Equal(t, []string{"proposal", "design", "review"}, config.LensConfig{}.StagesOrDefault(),
+		"a caller cannot change the default")
+}
+
 func TestTicketSystemTimeoutFallsBack(t *testing.T) {
 	t.Parallel()
 	assert.Equal(t, config.DefaultTicketTimeout, config.TicketSystem{}.TimeoutDuration())
