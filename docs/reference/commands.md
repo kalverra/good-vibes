@@ -8,7 +8,6 @@ covers:
   - cmd/good-vibes
   - internal/cli
   - internal/templates/templates.go
-  - tools/docgen
 budget:
   max_lines: 650
   reason: Each section maps to one command group; splitting it would break the generated command tables and their anchors.
@@ -71,15 +70,16 @@ upgrading the binary.
 
 `skills install` writes a `gv-<skill>/SKILL.md` stub for every embedded skill into a harness's user-level skills folder,
 so agents can find the flow in repos that never ran `init`. The set covers the five lifecycle steps plus `gv-configure`
-for project setup and `gv-docs-prune` for doc compaction. With no `--harness`, it installs for every harness whose user folder already exists. The table holds
-`claude` (`~/.claude/skills`), `codex` (`~/.agents/skills`), `opencode` (`~/.config/opencode/skills`), and `agy`
-(`~/.gemini/config/skills`), each confirmed against that harness's docs. `--dir` writes into an explicit skills folder
-instead, for harnesses the table does not cover, and accepts `~` and relative paths. Each stub carries the embedded
-skill's own description and a managed marker, and points the agent at `good-vibes guide gv-<skill>`. A file without the
-marker is skipped and reported; `--force` replaces it. A marked `good-vibes-<step>` stub from an older install is
-deleted, while an unmarked one is left alone. Rerunning `install` refreshes the descriptions and reports unchanged
-files. `skills remove` deletes only managed stubs, old marked names included, prunes their empty folders, and leaves
-foreign files. Neither command writes under the project unless `--dir` points there. See
+for project setup and `gv-docs-prune` for doc compaction. With no `--harness`, it installs for every harness whose user
+folder already exists. The table holds `claude` (`~/.claude/skills`), `codex` (`~/.agents/skills`), `opencode`
+(`~/.config/opencode/skills`), and `agy` (`~/.gemini/config/skills`), each confirmed against that harness's docs.
+`--dir` writes into an explicit skills folder instead, for harnesses the table does not cover, and accepts `~` and
+relative paths. Each stub carries the embedded skill's own description and a managed marker, and points the agent at
+`good-vibes guide gv-<skill>`. A file without the marker is skipped and reported; `--force` replaces it. A marked
+`good-vibes-<step>` stub from an older install is deleted, while an unmarked one is left alone. Rerunning `install`
+refreshes the descriptions and reports unchanged files. `skills remove` deletes only managed stubs, old marked names
+included, prunes their empty folders, and leaves foreign files. Neither command writes under the project unless `--dir`
+points there. See
 [agent access](../guides/agent-access.md).
 
 `good-vibes models` probes `PATH`, asks each installed harness for its models, and merges them with the configured
@@ -126,11 +126,12 @@ user config. See [configuration](config.md#herdr-app).
 
 `guide` with no argument prints the flow overview. `guide <skill>` prints the embedded skill (`propose`, `design`,
 `implement`, `docs`, `close`, `configure`, or `docs-prune`) without its front matter, and accepts `gv-<skill>` too.
-`configure` and `docs-prune` are utility skills, not lifecycle steps. An unknown name fails and lists the valid ones. When the repo has its own `.agents/skills/gv-<skill>/SKILL.md`, the guide names it and says it
-takes precedence, then prints the embedded text below. The overview is the same text `init` writes into `AGENTS.md`,
-pointed at `guide` instead of repo skills, so the two cannot drift. It needs no project setup and works outside a repo,
-where it skips the repo notes. `propose` and `design` print a one-line `Next:` hint that points at `guide`; a repo skill
-for that step silences it.
+`configure` and `docs-prune` are utility skills, not lifecycle steps. An unknown name fails and lists the valid ones.
+When the repo has its own `.agents/skills/gv-<skill>/SKILL.md`, the guide names it and says it takes precedence, then
+prints the embedded text below. The overview is the same text `init` writes into `AGENTS.md`, pointed at `guide` instead
+of repo skills, so the two cannot drift. It needs no project setup and works outside a repo, where it skips the repo
+notes. `propose` and `design` print a one-line `Next:` hint that points at `guide`; a repo skill for that step silences
+it.
 
 `init` is optional. The flow commands work in a repo without `good-vibes.toml`, reading the embedded config defaults,
 and they create `changes/` and `docs/` on demand. Nothing else appears: no `AGENTS.md`, no `.agents/`, no config file.
@@ -191,10 +192,10 @@ The ADR lands at `docs/decisions/<slug>.md` with id `adr-<slug>`, `touched` set 
 the run diff or handoff `Files touched`), and `related` set to touched or checked living doc ids. Every other `##`
 proposal section follows the three standard ones into the ADR, so a lens section survives `done`. After each close,
 `done` removes any leftover run worktree and any leftover lane worktrees and branches (`<slug>-p<n>`), deletes the
-`refs/good-vibes/<slug>/*` checkpoint refs, and deletes the local change branch when it is already merged into `HEAD`. A write failure halfway
-through a batch stops it and the error names what closed and what did not; the dependency order keeps the closed changes
-a consistent prefix. A cleanup failure does not undo a close: the rest of the batch still closes and the command exits
-non-zero with the list.
+`refs/good-vibes/<slug>/*` checkpoint refs, and deletes the local change branch when it is already merged into `HEAD`. A
+write failure halfway through a batch stops it and the error names what closed and what did not; the dependency order
+keeps the closed changes a consistent prefix. A cleanup failure does not undo a close: the rest of the batch still
+closes and the command exits non-zero with the list.
 
 `check` reports a `depends` error when `depends_on` names an invalid slug, repeats an entry, names the change itself, or
 points at a missing or rejected change. It also reports a cycle across active changes, such as `a -> b -> a`. An open
@@ -236,18 +237,18 @@ the command exits non-zero on a failure. An unknown check name fails and lists t
 pass; its output streams through and its exit status is the command's. Outside a run both forms use the current
 environment and record nothing.
 
-`status` lists active changes in a table of slug, status, complexity, risk, task progress, and title. The `COMPLEXITY` and
-`RISK` columns hold each axis's rating (`low`, `med`, `high`), or are blank when unrated. A change with an unfinished
-dependency shows `(waiting)` after its status, next to `(run)` when a run is active, and open reviews add `(reviews D/T)`
-or `(gate: unapproved)`. `status <slug>` shows one `depends on: <slug> (<state>)` line per dependency, where a dependency
-closed with `done` reads `done` and one with no folder or ADR reads `not found`, then one `ticket: <ref>` line per
-linked ticket with its configured URL in parentheses, then `complexity <level>, risk <level>` (omitting unrated axes),
-then the run id, profile, worker and reviewers, saved roster, stop reason, resume or landing command, worktree,
-`close:` status when present, `reviews: D/T passed` when `## Reviews` is present, and the design's next task. Each saved roster line carries its
-phase's `[c:<badge> r:<badge>]` tag when rated and `from <profile>` when a profile prefilled that row. Dependencies are
-read from the main tree, never a run worktree, so a dependency closed on main stops blocking a run branch that still shows
-it open. In a parallel group it adds the tasks the unlanded lanes have approved to the design's done count and lists each
-lane's phase, task, and round.
+`status` lists active changes in a table of slug, status, complexity, risk, task progress, and title. The `COMPLEXITY`
+and `RISK` columns hold each axis's rating (`low`, `med`, `high`), or are blank when unrated. A change with an
+unfinished dependency shows `(waiting)` after its status, next to `(run)` when a run is active, and open reviews add
+`(reviews D/T)` or `(gate: unapproved)`. `status <slug>` shows one `depends on: <slug> (<state>)` line per dependency,
+where a dependency closed with `done` reads `done` and one with no folder or ADR reads `not found`, then one
+`ticket: <ref>` line per linked ticket with its configured URL in parentheses, then `complexity <level>, risk <level>`
+(omitting unrated axes), then the run id, profile, worker and reviewers, saved roster, stop reason, resume or landing
+command, worktree, `close:` status when present, `reviews: D/T passed` when `## Reviews` is present, and the design's
+next task. Each saved roster line carries its phase's `[c:<badge> r:<badge>]` tag when rated and `from <profile>` when a
+profile prefilled that row. Dependencies are read from the main tree, never a run worktree, so a dependency closed on
+main stops blocking a run branch that still shows it open. In a parallel group it adds the tasks the unlanded lanes have
+approved to the design's done count and lists each lane's phase, task, and round.
 
 `status --json` prints the machine-readable feed the Herdr panel reads, and `status <slug> --json` prints one change.
 The document has a schema `version`, the absolute `project` path, and a `changes` list. Each change carries its title,
@@ -255,8 +256,8 @@ status, `accepted`, task progress overall and per phase, absolute paths for the 
 `depends_on` (`slug`, `state`, `met` from the main tree), `waiting`, and its newest run including parallel lanes. A
 change also carries `complexity` and `risk` (max across phases, else proposal), omitting unrated axes; phases and
 uniform segments carry `complexity`, `complexity_reason`, `risk`, and `risk_reason` (levels `low`, `medium`, `high`).
-Unreadable changes carry an `error` string without failing the command. `version` bumps on breaking changes and a
-reader must refuse an unknown version.
+Unreadable changes carry an `error` string without failing the command. `version` bumps on breaking changes and a reader
+must refuse an unknown version.
 
 ```json
 {
@@ -579,13 +580,13 @@ main checkout untouched; the replay already happened, so the branch holds the co
 replayed with signed commits, so `gpg` pinentry and SSH passphrase prompts have the terminal. Success returns reading
 `signed` and keeps it through a later `p`; a failure stays on the confirmation screen, ready to retry or leave.
 
-`o` pauses the screen and hands the terminal to `git push` and `gh` so credential and passphrase prompts can read the keyboard. On success it exits the screen and prints the PR URL; on
-failure it stays on the ready view with the error so you can retry or keep the branch. In the recovery view, `o` remains
-stale-change overwrite.
+`o` pauses the screen and hands the terminal to `git push` and `gh` so credential and passphrase prompts can read the
+keyboard. On success it exits the screen and prints the PR URL; on failure it stays on the ready view with the error so
+you can retry or keep the branch. In the recovery view, `o` remains stale-change overwrite.
 
 When the run auto-closed, a finished landing cleans up checkpoint refs and the merged branch and prints
-`closed: <ADRPath>`. Otherwise it prints the next step from the main tree's close-out:
-`next: good-vibes done <slug>`, or a hint to write the close-out with the close skill first.
+`closed: <ADRPath>`. Otherwise it prints the next step from the main tree's close-out: `next: good-vibes done <slug>`,
+or a hint to write the close-out with the close skill first.
 
 When a file blocks the landing, the same screen lists each file and why it blocks, with recovery keys:
 
@@ -612,17 +613,17 @@ stop the landing and are named.
   current draft or ready state.
 - `--remote` overrides `publish.remote`, and `--dry-run` prints the push and PR plan without mutating git or GitHub.
 
-If a remote branch diverged, `pr` uses `git push --force-with-lease` only when the remote tip matches the commit good-vibes
-last pushed, refusing whenever foreign commits exist on the remote branch. Titles come from the ADR or
+If a remote branch diverged, `pr` uses `git push --force-with-lease` only when the remote tip matches the commit
+good-vibes last pushed, refusing whenever foreign commits exist on the remote branch. Titles come from the ADR or
 proposal H1, and bodies come from `pr-body` evaluated at the pushed branch. Dependent changes publish bottom-to-top and
 call `gh stack link` (warning and keeping chained-base PRs if GitHub Stacks is unavailable). After publishing, local
 checkpoint refs are removed while the local branch stays intact.
 
-`pr-body` drafts `## Intent`, `## Changes` (up to two Mermaid diagrams from `Overview` or `Decision`, then `Consequences`
-bullets or collapsed details without `"Touched areas"`), `## Notes`, and `Docs:` links. Permalinks resolve literal
-`github.com` remotes, SSH host aliases via `ssh -G`, and `gh repo view` as a fallback, pointing each file to its last
-non-deleted commit. `pr-body` falls back to repo-relative paths offline, whereas `pr` omits `Docs:` when no GitHub URL
-can be resolved.
+`pr-body` drafts `## Intent`, `## Changes` (up to two Mermaid diagrams from `Overview` or `Decision`, then
+`Consequences` bullets or collapsed details without `"Touched areas"`), `## Notes`, and `Docs:` links. Permalinks
+resolve literal `github.com` remotes, SSH host aliases via `ssh -G`, and `gh repo view` as a fallback, pointing each
+file to its last non-deleted commit. `pr-body` falls back to repo-relative paths offline, whereas `pr` omits `Docs:`
+when no GitHub URL can be resolved.
 
 ## Docs
 

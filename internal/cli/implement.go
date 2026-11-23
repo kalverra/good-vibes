@@ -785,12 +785,12 @@ func (c *command) runOrchestrated(
 		Stdout:      c.app.Stdout,
 		Stderr:      c.app.Stderr,
 	})
-	// Release the terminal before the summary, and print it only after the
+	// Release the terminal before the report, and print it only after the
 	// dashboard's final frame or the plain stream has ended.
 	if dashboard != nil {
 		dashboard.Close()
 	}
-	c.printRunSummary(dir, run)
+	c.printRunReport(cfg, dir, run)
 	if err != nil {
 		return err
 	}

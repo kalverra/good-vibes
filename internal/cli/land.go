@@ -289,7 +289,7 @@ func (c *command) applyLand(dir string, cfg config.Config, run *orchestrate.Run,
 			return c.applyLandInteractive(dir, cfg, run, "", cfg.Implement.Commit == config.CommitSign)
 		}
 		if !interactive {
-			c.printLandCommand(run.Slug)
+			c.printLandCommand(run)
 			return nil
 		}
 		choice, err := c.askLand(run.Branch)
@@ -302,7 +302,7 @@ func (c *command) applyLand(dir string, cfg config.Config, run *orchestrate.Run,
 		case "c":
 			return c.land(dir, cfg.Change.BranchPrefix, run, landCheckout)
 		default:
-			c.printLandCommand(run.Slug)
+			c.printLandCommand(run)
 			return nil
 		}
 	case config.LandPR:
@@ -317,7 +317,7 @@ func (c *command) applyLand(dir string, cfg config.Config, run *orchestrate.Run,
 		}
 		return nil
 	case config.LandNone:
-		c.printLandCommand(run.Slug)
+		c.printLandCommand(run)
 		return nil
 	default:
 		return fmt.Errorf(
@@ -413,7 +413,7 @@ func (s *landSession) open() error {
 		return err
 	}
 	if result == nil || result.Action == tui.LandKeep {
-		s.c.printLandCommand(s.run.Slug)
+		s.c.printLandCommand(s.run)
 		return nil
 	}
 	s.printDone()
@@ -937,9 +937,26 @@ func (c *command) replayForLanding(dir string, cfg config.Config, run *orchestra
 	return nil
 }
 
-// printLandCommand tells a person how to land the run later.
-func (c *command) printLandCommand(slug string) {
-	writef(c.app.Stdout, "land: good-vibes commit %s --merge\n", slug)
+// printLandCommand tells a person how to land the run later, or publish it as
+// a pull request. The pr command opens the pull request, or pushes new commits
+// and refreshes the description of the one already open.
+func (c *command) printLandCommand(run *orchestrate.Run) {
+	prNote := "push the branch and open a PR"
+	if run.PR != nil {
+		prNote = fmt.Sprintf("push new commits and update the description of PR #%d", run.PR.Number)
+	}
+	tui.RenderNextSteps(c.app.Stdout,
+		tui.NextStep{
+			Label:   "land",
+			Command: fmt.Sprintf("good-vibes commit %s --merge", run.Slug),
+			Note:    "merge the branch into this checkout",
+		},
+		tui.NextStep{
+			Label:   "pr",
+			Command: "good-vibes pr " + run.Slug,
+			Note:    prNote,
+		},
+	)
 }
 
 // askLand prompts for a merge, checkout, or later on a terminal. EOF and an

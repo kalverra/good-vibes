@@ -1,0 +1,123 @@
+package tui
+
+import (
+	"bytes"
+	"fmt"
+	"strings"
+	"testing"
+	"time"
+
+	"github.com/stretchr/testify/assert"
+
+	"github.com/kalverra/good-vibes/internal/orchestrate"
+)
+
+func doneReport() orchestrate.Report {
+	return orchestrate.Report{
+		Slug:        "rate-limit-api",
+		Outcome:     "done",
+		Duration:    12*time.Minute + 30*time.Second,
+		Cost:        1.5,
+		HasCost:     true,
+		TasksDone:   5,
+		TasksTotal:  5,
+		Phases:      2,
+		Checkpoints: 7,
+		Tokens:      orchestrate.ReportTokens{Fresh: 250_000, CacheRead: 1_200_000, Output: 40_000},
+		CacheHit:    0.83,
+		HasCacheHit: true,
+		Models: []orchestrate.ReportModel{
+			{Name: "claude-opus-5-5", Tokens: 900_000, Cost: 1.2, HasCost: true},
+			{Name: "gpt-mini", Tokens: 500_000, Cost: 0.3, HasCost: true},
+		},
+		Review:      &orchestrate.ReportReview{Approved: 2, Total: 2, Rounds: 2, Verify: "passed"},
+		DocsChecked: 3,
+		DocsUpdated: 1,
+		Close:       "closed (docs/decisions/rate-limit-api.md)",
+	}
+}
+
+func TestRenderRunReportShowsStatsReviewAndModels(t *testing.T) {
+	t.Parallel()
+	var out bytes.Buffer
+
+	RenderRunReport(&out, doneReport(), ".good-vibes/runs/r1/summary.md")
+
+	text := out.String()
+	assert.NotContains(t, text, "\x1b", "a buffer is not a terminal, so no color codes")
+	assert.Contains(t, text, "✓ rate-limit-api done")
+	assert.Contains(t, text, "12m30s · $1.50 · 5/5 tasks · 2 phases · 7 checkpoints")
+	assert.Contains(t, text, "✓ 2 of 2 approved · 2 rounds · verify passed")
+	assert.Contains(t, text, "docs     3 checked · 1 updated")
+	assert.Contains(t, text, "250k in · 1.2M cached (83% hit) · 40k out")
+	assert.Contains(t, text, "closed (docs/decisions/rate-limit-api.md)")
+	assert.Contains(t, text, ".good-vibes/runs/r1/summary.md")
+	assert.Contains(t, text, "spend by model")
+	assert.Contains(t, text, "$1.20")
+	assert.Contains(t, text, "████████░░", "opus spent 80% of the total")
+	assert.NotContains(t, text, "open issues")
+}
+
+func TestRenderRunReportShowsPullRequestAndStop(t *testing.T) {
+	t.Parallel()
+	report := doneReport()
+	report.Outcome = "stopped"
+	report.StopReason = "max rounds"
+	report.PR = &orchestrate.PRState{Number: 12, URL: "https://example.test/pr/12", Draft: true}
+	var out bytes.Buffer
+
+	RenderRunReport(&out, report, "")
+
+	text := out.String()
+	assert.Contains(t, text, "■ rate-limit-api stopped")
+	assert.Contains(t, text, "stopped: max rounds")
+	assert.Contains(t, text, "#12 https://example.test/pr/12 (draft)")
+	assert.NotContains(t, text, "summary ", "no summary path, no summary row")
+}
+
+func TestRenderRunReportCapsIssuesAndModels(t *testing.T) {
+	t.Parallel()
+	report := doneReport()
+	report.Review = &orchestrate.ReportReview{Approved: 0, Total: 1, Rounds: 3, Verify: "failed"}
+	report.Models = nil
+	for i := range 7 {
+		report.Models = append(report.Models, orchestrate.ReportModel{Name: fmt.Sprintf("model-%d", i), Tokens: 100})
+		report.Issues = append(report.Issues, fmt.Sprintf("issue %d\nwith a second line", i+1))
+	}
+	var out bytes.Buffer
+
+	RenderRunReport(&out, report, "")
+
+	text := out.String()
+	assert.Contains(t, text, "✗ 0 of 1 approved · 3 rounds · verify failed")
+	assert.Contains(t, text, "open issues (7)")
+	assert.Contains(t, text, "• issue 5 with a second line")
+	assert.NotContains(t, text, "issue 6")
+	assert.Equal(t, 2, strings.Count(text, "… and 2 more"), "issues and models each cap at five")
+	assert.NotContains(t, text, "model-5")
+	assert.Contains(t, text, "$—", "unpriced models show a dash")
+}
+
+func TestRenderRunReportWithoutAGateOrModels(t *testing.T) {
+	t.Parallel()
+	var out bytes.Buffer
+
+	RenderRunReport(&out, orchestrate.Report{Slug: "demo", Outcome: "done"}, "")
+
+	text := out.String()
+	assert.Contains(t, text, "review   none")
+	assert.NotContains(t, text, "spend by model")
+	assert.NotContains(t, text, "docs ")
+}
+
+func TestRenderNextStepsPrintsLabelCommandAndNote(t *testing.T) {
+	t.Parallel()
+	var out bytes.Buffer
+
+	RenderNextSteps(&out,
+		NextStep{Label: "land", Command: "good-vibes commit demo --merge", Note: "merge it"},
+		NextStep{Label: "pr", Command: "good-vibes pr demo"},
+	)
+
+	assert.Equal(t, "\nland: good-vibes commit demo --merge  # merge it\npr: good-vibes pr demo\n", out.String())
+}

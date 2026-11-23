@@ -6,7 +6,6 @@ summary: The config layers, keys, defaults, and override rules.
 tags: [config]
 covers:
   - internal/config
-  - tools/docgen
 budget:
   max_lines: 820
   reason: Each section maps to one config table; splitting it would break the key tables and their anchors, including close-out and publishing keys.
@@ -188,8 +187,8 @@ never fetch; they only show the links, so a missing or slow fetcher cannot break
 
 ## Lenses
 
-A lens is a repo-owned section that the flow scaffolds into proposals and designs and hands to reviewers. Add one with
-a `[lenses.<name>]` table and a Markdown file that holds its guidance. Nothing is on by default.
+A lens is a repo-owned section that the flow scaffolds into proposals and designs and hands to reviewers. Add one with a
+`[lenses.<name>]` table and a Markdown file that holds its guidance. Nothing is on by default.
 
 ```toml
 [lenses.threat-model]
@@ -321,10 +320,10 @@ lineup, final verify commands, and landing choice.
 
 When `implement.complexity` or `implement.risk` maps any rating the change uses and `--profile` is not set, the screen
 adds a `by rating` style and starts on it. The style prefills each phase from its own complexity and risk ratings. Each
-row's title ends with its rating tags as `c:<badge> r:<badge>`, with `high` in the warning tone; the right detail pane shows the selected phase's
-`Complexity:` and `Risk:` reasons above the task list. A change with no ratings shows no rating badges. An unmapped
-rating keeps the base lineup. `--worker`, `--reviewer`, and `--no-reviewers` still fill every phase and override the
-per-phase picks. `--no-pick` and `--print` resolve the same roster the screen shows. See
+row's title ends with its rating tags as `c:<badge> r:<badge>`, with `high` in the warning tone; the right detail pane
+shows the selected phase's `Complexity:` and `Risk:` reasons above the task list. A change with no ratings shows no
+rating badges. An unmapped rating keeps the base lineup. `--worker`, `--reviewer`, and `--no-reviewers` still fill every
+phase and override the per-phase picks. `--no-pick` and `--print` resolve the same roster the screen shows. See
 [orchestrated runs](../concepts/orchestrated-runs.md#picking-agents).
 
 `review_cadence = "change"` (the default) runs verify after every task but sends reviewers the whole change diff once,
@@ -532,12 +531,12 @@ issues, and gets a fresh fix budget without repeating the last handoff or a phas
 [orchestrated runs](../concepts/orchestrated-runs.md#final-gate).
 
 `final.land` applies after an approved run ends. `ask` opens the landing screen on a terminal, where a person can merge,
-switch to the branch, sign its commits, open a pull request, keep it for later, or cycle the commit grouping. Without
-a terminal, or when the branch is kept, it prints the `commit` command. On a terminal, `merge` and `checkout` land the
+switch to the branch, sign its commits, open a pull request, keep it for later, or cycle the commit grouping. Without a
+terminal, or when the branch is kept, it prints the `commit` command. On a terminal, `merge` and `checkout` land the
 branch directly on a clean tree and open the recovery view when a local edit or merge conflict blocks them; `pr` pushes
 the branch and opens or updates a pull request (warning and leaving the branch intact on failure); `none` prints the
-command. A stopped run never lands automatically. A run under `implement.commit = "unsigned"` or `"sign"` already has real
-commits on its branch, so landing skips the replay; a checkpoint run replays first. See
+command. A stopped run never lands automatically. A run under `implement.commit = "unsigned"` or `"sign"` already has
+real commits on its branch, so landing skips the replay; a checkpoint run replays first. See
 [landing when a run ends](../concepts/orchestrated-runs.md#landing-when-a-run-ends).
 
 ### Close-out
@@ -668,10 +667,10 @@ draft = true
 base = ""
 ```
 
-`publish.provider` selects the PR provider (`"github"` by default, or `""` to disable publishing). `publish.remote` names
-the git remote to push to (`"origin"` by default). `publish.draft` opens new PRs as drafts when `true` (the default);
-re-publishing an existing PR keeps its current draft or ready state. `publish.base` sets the default trunk branch; when
-empty, good-vibes detects the remote default branch.
+`publish.provider` selects the PR provider (`"github"` by default, or `""` to disable publishing). `publish.remote`
+names the git remote to push to (`"origin"` by default). `publish.draft` opens new PRs as drafts when `true` (the
+default); re-publishing an existing PR keeps its current draft or ready state. `publish.base` sets the default trunk
+branch; when empty, good-vibes detects the remote default branch.
 
 ## Harnesses
 

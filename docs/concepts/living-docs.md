@@ -8,6 +8,7 @@ related: [doc-front-matter]
 covers:
   - internal/docs
   - internal/frontmatter
+  - tools/docgen
 ---
 
 # Living docs
@@ -91,8 +92,8 @@ ignoring case and that each has a definition.
 
 Any other top-level Markdown file outside `docs/` emits a `root-doc` finding unless it is a standard repository
 meta-file (listed in [the front matter reference](../reference/doc-front-matter.md#lint-rules)) or matches
-`docs.lint.root_doc_ignore`. Move stray manuals under `docs/`, register them under `[docs.high_level]`, or ignore
-them explicitly.
+`docs.lint.root_doc_ignore`. Move stray manuals under `docs/`, register them under `[docs.high_level]`, or ignore them
+explicitly.
 
 ## Front matter
 
@@ -184,6 +185,9 @@ The name matches a `[docs.generated.<name>]` table whose `run` argv prints the b
 one run. The command runs from the project root with the project's own config, so it can read the code. A marker inside
 a code fence or an indented code block is an example, not a region. See
 [the config reference](../reference/config.md#generated-doc-regions) for the exact marker and table syntax.
+
+This repo's regions come from `tools/docgen`, a repo-only tool, so a change there can change a command or config table
+or a sample's body.
 
 A generated region can also come from a Go example test. `docgen example <dir> <ExampleName>` parses the `_test.go`
 files in a package, prints the example's body in a `go` fence, and prints the output its `// Output:` comment expects in

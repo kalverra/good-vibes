@@ -28,14 +28,19 @@ func styleNames(choices []orchestrate.StartChoice) []string {
 	return names
 }
 
-func TestPrintRunSummaryPrintsTheBody(t *testing.T) {
+func TestPrintRunReportIsShortAndPointsAtTheSummary(t *testing.T) {
 	t.Parallel()
 	dir := t.TempDir()
 	store := orchestrate.NewStore(dir)
 	run, err := store.New("rate-limit-api", "", time.Now())
 	require.NoError(t, err)
-	summary := "---\nslug: rate-limit-api\nrun: " + run.ID + "\noutcome: done\n---\n\n" +
-		"# Run summary: rate-limit-api\n\n## Outcome\n\n- Status: done\n"
+	run.Status = orchestrate.Done
+	run.Gate = &orchestrate.GateState{
+		Stage:    orchestrate.GateStageApproved,
+		Round:    1,
+		Verdicts: []orchestrate.GateVerdict{{Reviewer: "claude:top", Approved: true}},
+	}
+	summary := "---\nslug: rate-limit-api\n---\n\n# Run summary: rate-limit-api\n\n## Phases\n\nLong handoff text.\n"
 	require.NoError(t, fsx.WriteFile(
 		filepath.Join(store.Dir(run.ID), change.SummaryFile),
 		[]byte(summary),
@@ -43,11 +48,30 @@ func TestPrintRunSummaryPrintsTheBody(t *testing.T) {
 
 	var out bytes.Buffer
 	c := &command{app: App{Stdout: &out, Stderr: &out}}
-	c.printRunSummary(dir, run)
+	c.printRunReport(config.Config{}, dir, run)
 
-	assert.NotContains(t, out.String(), "outcome: done", "front matter stays in the file")
-	assert.Contains(t, out.String(), "# Run summary: rate-limit-api")
-	assert.Contains(t, out.String(), "- Status: done")
+	assert.NotContains(t, out.String(), "Long handoff text", "the summary body stays in its file")
+	assert.NotContains(t, out.String(), "# Run summary")
+	assert.Contains(t, out.String(), "✓ rate-limit-api done")
+	assert.Contains(t, out.String(), "1 of 1 approved")
+	assert.Contains(t, out.String(), "summary  "+filepath.Join(".good-vibes", "runs", run.ID, change.SummaryFile))
+	assert.NotContains(t, out.String(), "resume:")
+}
+
+func TestPrintRunReportOffersResumeForAStoppedRun(t *testing.T) {
+	t.Parallel()
+	dir := t.TempDir()
+	run, err := orchestrate.NewStore(dir).New("rate-limit-api", "", time.Now())
+	require.NoError(t, err)
+	run.Status = orchestrate.Stopped
+	run.StopReason = "max rounds reached"
+
+	var out bytes.Buffer
+	c := &command{app: App{Stdout: &out, Stderr: &out}}
+	c.printRunReport(config.Config{}, dir, run)
+
+	assert.Contains(t, out.String(), "stopped: max rounds reached")
+	assert.Contains(t, out.String(), "resume: good-vibes implement rate-limit-api --run "+run.ID)
 }
 
 func TestStartChoicesIncludesSingleAndOrchestrated(t *testing.T) {

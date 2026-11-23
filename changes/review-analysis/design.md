@@ -55,7 +55,7 @@ flowchart TD
   TIME --> LEV[levers: rule table over timetable stats]
   CLUS --> DIG[digest]
   LEV --> DIG
-  INV[inventory: verify checks and guard files] --> DIG
+  INV[inventory: verify checks, lenses, and guard files] --> DIG
   DIG -->|--json| SKILL[gv-analyze skill]
   SKILL --> REP[report: themes, guards, speedups]
 ```
@@ -64,9 +64,11 @@ flowchart TD
 
 1. **Collect.** List runs, skip runs with no state file, and tag each run with what it has: `findings`, `verify_logs`,
    `task_timing`. Output states the coverage, for example `71 of 85 runs have timing`.
+
 2. **Parse findings.** Reuse `ParseVerdict` for the bullets, then split each bullet into category, path, line, rule
    text, and fix text with one regular expression for the current grammar and a fallback for legacy `blocker:` / `nit:`
    lines. A bullet that does not fit keeps its whole text as the rule and sets no path. Parsing never fails a run.
+
 3. **Cluster.** Group findings that say the same thing, with no model:
    - Normalize the rule text: lowercase, replace paths, line numbers, backticked identifiers, and numbers with
      placeholders (`<path>`, `<id>`, `<n>`), drop stop words, and trim plural and `-ed` / `-ing` endings.
@@ -80,6 +82,7 @@ flowchart TD
      again in the next round of the same task, which means the worker did not fix it (a worker or prompt problem, not a
      missing rule).
    - A cluster is **recurring** at three findings across two runs, by default, and flags can move that line.
+
 4. **Timetable.** Build the facts for speed, all from records:
    - Per task: wall time (this checkpoint's `at` minus the last), worker time (`usage.roles.worker`), verify time (the
      sum of its `verify-…-a<N>.log` check durations), rounds (the highest review attempt), and `other` (wall minus
@@ -90,6 +93,7 @@ flowchart TD
      time.
    - Per review scope (task, phase, handoff, final): reviews, approvals, rejections, and findings per rejection.
    - Run totals use done runs only. A stopped run's idle gap would swamp the numbers.
+
 5. **Levers.** A small rule table over the timetable. Each lever is a record the agent can cite, and each carries the
    evidence and a quality guard so speed never wins by default:
 
@@ -102,10 +106,13 @@ flowchart TD
 
    A lever with too little data prints `insufficient data` and its counts, and does not fire. Thresholds sit in the
    digest so the agent and the reader see them, and flags override them.
+
 6. **Inventory.** List what already guards the repo, so the agent does not propose an existing rule: each configured
-   verify check (name, command, `paths`, `fix`, whether it also runs in the final gate), and the presence of known guard
-   files from a short table (`.golangci.yaml`, `rumdl.toml`, `.pre-commit-config.yaml`, `eslint` and `ruff` configs, git
-   hook files). The agent reads the files itself when it needs their content.
+   verify check (name, command, `paths`, `fix`, whether it also runs in the final gate), each configured lens (name,
+   title, stages, guidance path, and whether the guidance body is short), and the presence of known guard files from a
+   short table (`.golangci.yaml`, `rumdl.toml`, `.pre-commit-config.yaml`, `eslint` and `ruff` configs, git hook files).
+   A lens whose guidance fails to load is listed with its error instead of stopping the digest. The agent reads the
+   files itself when it needs their content.
 
 The digest is byte-stable: runs, clusters, and map keys sort, and the only clock input is an injected `now` for
 `--since`. That makes golden tests possible.
@@ -142,7 +149,7 @@ type Digest struct {
     Clusters   []Cluster   // recurring first, by count then recency
     Timetable  Timetable   // runs, phases, tasks, checks, review scopes
     Levers     []Lever     // fired and not-fired, each with evidence
-    Inventory  Inventory   // existing guards
+    Inventory  Inventory   // existing guards, including configured lenses
 }
 ```
 
@@ -177,15 +184,21 @@ The skill's rules, which are the only judgment the agent applies:
 
 - Cite a cluster id or lever id for every suggestion. No id, no suggestion.
 - For each cluster, pick the cheapest guard that prevents the issue and says why: a linter rule or config change, a new
-  or tighter verify check, a test helper, one line in `AGENTS.md`, or a reviewer or worker prompt edit. Write the
-  concrete snippet. A cluster with `repeated_next_round` high is a worker-side problem, so the guard is a prompt or a
-  fixing check.
+  or tighter verify check, a test helper, one line in `AGENTS.md`, a repo lens, or a reviewer or worker prompt edit.
+  Write the concrete snippet. A cluster with `repeated_next_round` high is a worker-side problem, so the guard is a
+  prompt or a fixing check.
+- Suggest a lens only when the cluster spans different changes, the concern applies to every future change, and the
+  inventory has no lens that covers it. Name the narrowest `stages`, draft a guidance body short enough to ride in every
+  reviewer prompt, and write the `[lenses.<name>]` table beside it, following the config rules for a lowercase slug, a
+  unique title, and no built-in heading. Never suggest a lens for a one-off finding, a single-task repeat, or a worker
+  round problem: a lens makes `check` fail every later change in its stage.
 - For each fired lever, state what could be lost and whether the quality evidence supports it. Prefer moving work later
   (an expensive test or race run to the phase end or final gate) over removing it, and say when a check should stay
   early because it fails often.
 - Rank by estimated wall time saved, then by recurrence. Say plainly when the history is too thin.
 - Write the report to `.good-vibes/analysis/<timestamp>.md` (a gitignored runtime folder) and print its path. The skill
-  edits no config, lint file, or prompt. A person turns the advice into a change.
+  edits no config, lint file, or prompt. A person turns the advice into a change, or adds a suggested lens with
+  `gv-configure`.
 
 The skill's embedded folder is `skills/analyze/`, so the step name is `analyze`, `good-vibes guide analyze` works, and
 the harness name is `gv-analyze` under the `skill-prefix` change.
@@ -225,6 +238,10 @@ Run the standard Go test and lint commands, plus `good-vibes docs lint`. Beyond 
   coverage and in no sum. A stopped run adds no wall time.
 - **Levers.** Each fires on a crafted case and stays quiet one step below its threshold. `defer-check` prints a failure
   that reached the final gate and a check that ran in the final gate. `insufficient data` prints below the gate minimum.
+- **Lens inventory and advice.** The fixture project configures a lens with a guidance file. The digest lists it with
+  its stages, the skill does not suggest that lens again, a cross-change theme in another concern gets the
+  `[lenses.<name>]` table and a guidance draft, and a cluster confined to one change gets no lens suggestion. A lens
+  whose guidance file is missing is listed with its error and the digest still builds.
 - **Window.** `--since`, `--change`, and `--runs` select runs, with an injected clock.
 - **Real history.** Run `good-vibes analyze --json` on this repo's 85 runs. It finishes in under two seconds, the
   default digest stays under about 60 KB, and coverage reports the runs it could not time. Spot-read the top clusters
@@ -250,13 +267,17 @@ Run the standard Go test and lint commands, plus `good-vibes docs lint`. Beyond 
   example, so a prompt edit that changes the grammar fails a test instead of silently emptying the analysis.
 - **Missing reviewer time.** The `other` bucket mixes review and overhead, so a review-speed lever cannot be sized.
   Cadence advice rests on approval rates, and the report must say reviewer time is unmeasured.
+- **A lens suggestion becomes a permanent gate.** A lens fails `check` on every later change in its stage, and its
+  guidance rides in every reviewer prompt, so a careless suggestion taxes the repo long after the observed theme fades.
+  The skill suggests one only for a theme that spans changes with no covering lens, names the narrowest stages, and a
+  person adds it with `gv-configure` or a normal change.
 
 ## TODO
 
 ### Phase 1: Recurring findings
 
-Complexity: medium (new read package over several record formats and clustering rule)
-Risk: low (read-only analysis command)
+Complexity: medium (new read package over several record formats and clustering rule) Risk: low (read-only analysis
+command)
 
 - [ ] Add `gate.ParseLog` beside `Result.Log`, returning each check's name, status, duration, and reuse note, with a
   round-trip test over every status and the duration spellings the writer produces
@@ -266,22 +287,21 @@ Risk: low (read-only analysis command)
 
 ### Phase 2: Timetable and levers
 
-Complexity: medium (derives timetable scopes and lever thresholds)
-Risk: low (deterministic digest output)
+Complexity: medium (derives timetable scopes and lever thresholds) Risk: low (deterministic digest output)
 
 - [ ] Add the timetable to the digest: per task, phase, run, check, and review scope, with `other` derived and runs that
   lack timing counted in coverage only; print the verify-time table and task-time line in the text output
 - [ ] Add the levers (`defer-check`, `order-checks`, `coarser-review-cadence`, `guard-cluster`) with their thresholds in
-      the digest, `--min-count` and `--min-runs` flags, and the inventory of verify checks and known guard files
+      the digest, `--min-count` and `--min-runs` flags, and the inventory of verify checks, configured lenses, and known
+      guard files
 
 ### Phase 3: Skill and docs
 
-Complexity: low (adds embedded skill and docs)
-Risk: low (skill text and living docs)
+Complexity: low (adds embedded skill and docs) Risk: low (skill text and living docs)
 
-- [ ] Add the embedded `analyze` skill (`name: gv-analyze`) with the rules above and the report path
-  `.good-vibes/analysis/<timestamp>.md`; `init` writes it and `guide analyze` prints it
+- [ ] Add the embedded `analyze` skill (`name: gv-analyze`) with the rules above, including the lens suggestion rules,
+  and the report path `.good-vibes/analysis/<timestamp>.md`; `init` writes it and `guide analyze` prints it
 - [ ] Docs: add `good-vibes analyze` and the digest fields to `docs/reference/commands.md`, a guide that explains how to
-      read the report and act on a lever, a note in `docs/concepts/orchestrated-runs.md` on what a run folder keeps for
-      analysis, the skill list in `README.md` and `AGENTS.md`, and a glossary entry for **Digest** (the deterministic
-      summary `analyze` builds from run history)
+      read the report and act on a lever or a lens suggestion, a note in `docs/concepts/orchestrated-runs.md` on what a
+      run folder keeps for analysis, the skill list in `README.md` and `AGENTS.md`, and a glossary entry for **Digest**
+      (the deterministic summary `analyze` builds from run history)

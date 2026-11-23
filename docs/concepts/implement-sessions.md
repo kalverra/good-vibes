@@ -11,7 +11,9 @@ covers:
   - internal/discover
   - internal/pricing
   - internal/quality
-  - internal/tui
+  - internal/tui/catalog.go
+  - internal/tui/model_display.go
+  - internal/tui/picker.go
 ---
 
 # Implement sessions
@@ -34,8 +36,8 @@ flowchart LR
 
 On a terminal, `implement` opens a start screen first. A bordered header names the change and holds the run settings:
 the run style (`Mode: ◂ Orchestrated ▸`), the round limit, the total task progress, and the parallel team count. A rated
-change also shows its complexity and risk badges (`c:<badge> r:<badge>`) and the run profile when one applies. A
-resume also shows the run id, position, round, and stop reason in the same header.
+change also shows its complexity and risk badges (`c:<badge> r:<badge>`) and the run profile when one applies. A resume
+also shows the run id, position, round, and stop reason in the same header.
 
 Below the header, a two-column workspace keeps context beside the controls it belongs to. The left pane lists an
 **All phases** row for a multi-phase run, every phase in order, and the final gate when the change enables one. Each

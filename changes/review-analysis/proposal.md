@@ -20,8 +20,8 @@ rejection sends the worker back for another round. A repo with dozens of runs ho
 
 Nobody reads them together. Each run is judged alone, so a reviewer can flag the same mistake in run after run: a missed
 error check, a test that skips the failure path, a doc that was not updated. Every catch costs a round, which costs
-tokens and time. The fix is often a lint rule, a verify check, a line in `AGENTS.md`, or a better prompt, but nobody
-sees the pattern, so nobody writes the rule.
+tokens and time. The fix is often a lint rule, a verify check, a line in `AGENTS.md`, a repo lens, or a better prompt,
+but nobody sees the pattern, so nobody writes the rule.
 
 ```mermaid
 flowchart LR
@@ -44,10 +44,13 @@ from every later run.
 - A `/gv-analyze` skill reads the review history of a repo's runs and groups findings into recurring themes, with
   counts, the runs they came from, and a few quotes as evidence.
 - For each theme it suggests the cheapest way to stop it: a lint rule, a new or tighter verify check, a test helper, a
-  line in the project's agent instructions, or a reviewer or worker prompt change. It says why it picked that one.
+  line in the project's agent instructions, a repo lens with short guidance, or a reviewer or worker prompt change. It
+  says why it picked that one.
 - The output is advice in a file a person reads. The skill changes nothing else.
 - A theme seen once is not a pattern. The skill ranks by how often and how recently a finding recurs, and says so when
   the history is too thin to conclude anything.
+- A lens is suggested only when a theme recurs across different changes and no configured lens already covers it,
+  because a lens gates every later change in its stage. The skill names the stages and drafts the guidance.
 
 **Non-goals:**
 
@@ -76,8 +79,8 @@ flowchart LR
 
 A new read command in the binary builds the digest from the existing run read model, so the skill never walks run
 folders itself. The `gv-analyze` skill, named with the prefix from `skill-prefix`, tells the agent to read the digest,
-cluster findings, check what lint and verify rules the repo already has so it does not suggest a rule that exists, and
-write the report.
+cluster findings, check what lint and verify rules and lenses the repo already has so it does not suggest a guard that
+exists, and write the report.
 
 This beats having the agent read run folders directly, which wastes context on logs and gets different answers each
 time. It also beats a fixed keyword classifier in code, which would miss themes it was not written to expect. The digest

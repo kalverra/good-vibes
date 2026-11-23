@@ -14,7 +14,15 @@ covers:
   - internal/gitx
   - internal/herdr
   - internal/publish
-  - internal/tui
+  - internal/tui/dashboard.go
+  - internal/tui/dashboard_events.go
+  - internal/tui/dashboard_render.go
+  - internal/tui/form.go
+  - internal/tui/inline.go
+  - internal/tui/land.go
+  - internal/tui/preview.go
+  - internal/tui/sparkline.go
+  - internal/tui/styles.go
   - internal/watch
 budget:
   max_lines: 1220
@@ -65,9 +73,9 @@ For a multi-phase run, the screen opens on the **All phases** row with the agent
 cursor. The right pane is **Run Assignment**: its worker and reviewers apply to every phase. `tab` moves from the agent
 controls to the phase list, then the header, and back. In the phase list, `↑/↓` select the All phases row, a phase, or
 the final gate, and `enter` moves to its lineup. Run scope has no cadence key because it changes agents, not review
-timing. A confirmed run-wide edit copies its worker and reviewer list to every phase, keeps each phase's cadence, clears any
-profile-prefill marker, and replans an inherited final gate. A one-phase orchestrated run focuses the same
-worker and reviewer controls without an All phases row. Single sessions and phase-boundary pickers keep their existing
+timing. A confirmed run-wide edit copies its worker and reviewer list to every phase, keeps each phase's cadence, clears
+any profile-prefill marker, and replans an inherited final gate. A one-phase orchestrated run focuses the same worker
+and reviewer controls without an All phases row. Single sessions and phase-boundary pickers keep their existing
 controls.
 
 Individual phases and the final gate are the exceptions. Selecting a phase edits only that phase; `c` cycles its
@@ -105,12 +113,12 @@ choice without starting a run.
 When `implement.style = "orchestrated"` and `implement.complexity` or `implement.risk` maps any rating the change uses,
 the screen adds a `by rating` style and starts on it unless `--profile` names one. Its roster prefills each phase from
 that phase's `Complexity:` and `Risk:` lines: `implement.complexity` sets the worker and `implement.risk` sets the
-reviewers and review cadence. An unmapped rating keeps the base lineup. Each row's title ends with its rating tags (`c:<badge>
-r:<badge>`), with `high` in the warning tone; the right detail pane shows the selected phase's `Complexity:` and
-`Risk:` reasons above the task list. A change with no ratings shows no rating badges. The change's maximum complexity
-sets `max_rounds` (unless `--max-rounds` is passed) and its maximum risk overlays `final.*` onto `implement.final`.
-`--worker` and `--reviewer` still fill every phase and replace the per-phase picks. `--no-pick` and `--print` resolve
-the same roster the screen shows.
+reviewers and review cadence. An unmapped rating keeps the base lineup. Each row's title ends with its rating tags
+(`c:<badge> r:<badge>`), with `high` in the warning tone; the right detail pane shows the selected phase's `Complexity:`
+and `Risk:` reasons above the task list. A change with no ratings shows no rating badges. The change's maximum
+complexity sets `max_rounds` (unless `--max-rounds` is passed) and its maximum risk overlays `final.*` onto
+`implement.final`. `--worker` and `--reviewer` still fill every phase and replace the per-phase picks. `--no-pick` and
+`--print` resolve the same roster the screen shows.
 
 The roster is saved with the run. Phase boundaries follow it silently, so a run can be left alone from the first task to
 the last. `--pick-phases` keeps the older flow: the boundary picker opens, prefilled with that phase's roster entry, and
@@ -250,9 +258,9 @@ A run works one task at a time:
    `## TODO` or `## Reviews`, and the forward-looking sections of the latest handoff; fix rounds omit those documents
    and point at `design.md` on disk. The prompt marks later open tasks as off-limits so the worker does not implement
    them early. It also asks for the task note at `changes/<slug>/handoffs/notes/task-<n>.md`, with `Done`, `Deviations`,
-   `Open issues`, `Next-phase notes`, and optional `Commit`, written last and rewritten on a fix round. The task turn may correct the
-   design's approach or risks in place; no turn may reword a task. It stops only when a task is wrong or the design
-   cannot work, and stale design prose is corrected in place. See
+   `Open issues`, `Next-phase notes`, and optional `Commit`, written last and rewritten on a fix round. The task turn
+   may correct the design's approach or risks in place; no turn may reword a task. It stops only when a task is wrong or
+   the design cannot work, and stale design prose is corrected in place. See
    [worker sessions and prompt context](#worker-sessions-and-prompt-context).
 3. It checks the task note after every worker turn for that task. A missing note or an empty `Done` gets one short
    note-fix turn in the live session, saved as `NoteAsked` on the run. That turn sits outside `max_rounds` and
@@ -264,8 +272,8 @@ A run works one task at a time:
    like any other check. The gate reports every failing check, not just the first. A failure goes back to the worker as
    feedback with the command and the tail of each failing check, and counts against `implement.verify.max_fails`, not
    against `max_rounds`.
-6. Review runs according to the phase's review cadence. With `task`, reviewers evaluate the task now, against the
-   diff since the last checkpoint. With `phase`, the binary approves the task after verify and reviewers check the whole
+6. Review runs according to the phase's review cadence. With `task`, reviewers evaluate the task now, against the diff
+   since the last checkpoint. With `phase`, the binary approves the task after verify and reviewers check the whole
    phase once, after the last task and before the handoff. With `change` (the default), the task is approved with no
    reviewer turn and the whole change is reviewed once after the last phase. Reviewers see the design and a one-line
    verify summary, plus any configured review context and review-stage lens guidance, then write a verdict file in the
@@ -849,26 +857,27 @@ The phase handoff folds into the phase's last checkpoint as notes, files, and a 
 adds no time, cost, or tokens. The dashboard reads task rows and phase totals from the same run view as `status` and
 `watch`.
 
-Worker, phase-fix, integration, and final-fix notes may include an optional `## Commit` section: a single-line imperative,
-capitalized subject (target <=50 chars, max 72, no trailing period, no backticks), a blank line, and 1–3 sentences
-explaining *why* the change was made. The section is optional—omitting it never triggers a note-fix turn—and is excluded
-from assembled phase handoffs. Parallel lane landing has no worker turn of its own, so it sets the phase checkpoint
-subject to the cleaned phase name and its body to a bullet list of the lane's task subjects and why lines.
+Worker, phase-fix, integration, and final-fix notes may include an optional `## Commit` section: a single-line
+imperative, capitalized subject (target <=50 chars, max 72, no trailing period, no backticks), a blank line, and 1–3
+sentences explaining *why* the change was made. The section is optional—omitting it never triggers a note-fix turn—and
+is excluded from assembled phase handoffs. Parallel lane landing has no worker turn of its own, so it sets the phase
+checkpoint subject to the cleaned phase name and its body to a bullet list of the lane's task subjects and why lines.
 
 Commit replay normalizes every subject (single line, no backticks or trailing `.;:`, capitalized unless prefixed with a
 Conventional Commits `type:` / `type(scope):`, capped at 72 runes) and wraps body prose and lists at 72 columns while
 leaving fenced or indented code blocks and long tokens intact. When `## Commit` is omitted, each grouping falls back
 deterministically: `--per task` takes the first sentence of the task text (moving extra sentences or truncated text into
-the body), `--per phase` uses the cleaned phase name (stripping repeated `Phase <N>:` prefixes, or `Phase <N> of <slug>`)
-with a bullet per task, and `--per squash` uses the proposal H1 title (or `Complete <slug>`) with per-phase task
-sections. The `final` and `close` checkpoints are not tasks: `--per task` and `--per phase` write each as its own commit (the
-`close` commit uses `Close <slug> into ADR` and leaves earlier commits holding `proposal.md` and `design.md` for
-`pr-body` permalinks), and `--per squash` folds them into the single commit. A run that stopped inside the gate still
-replays, with a warning that the gate did not approve it.
+the body), `--per phase` uses the cleaned phase name (stripping repeated `Phase <N>:` prefixes, or
+`Phase <N> of <slug>`) with a bullet per task, and `--per squash` uses the proposal H1 title (or `Complete <slug>`) with
+per-phase task sections. The `final` and `close` checkpoints are not tasks: `--per task` and `--per phase` write each as
+its own commit (the `close` commit uses `Close <slug> into ADR` and leaves earlier commits holding `proposal.md` and
+`design.md` for `pr-body` permalinks), and `--per squash` folds them into the single commit. A run that stopped inside
+the gate still replays, with a warning that the gate did not approve it.
 
 Every commit ends with `git interpret-trailers` lines separated from the body by one blank line: `Change: <slug>`,
 `ADR: <path>` (when a decision doc type is configured), `Phase: <N> (<name>)` (or `Phase: <N>` when unnamed; omitted for
-`--per squash`, `final`, and `close` commits), and one `Ticket: <ticket>` line per unique ticket from proposal front matter.
+`--per squash`, `final`, and `close` commits), and one `Ticket: <ticket>` line per unique ticket from proposal front
+matter.
 
 Checkpoints are hidden refs, so a walk-away run never needs a signing key. After the run:
 
@@ -912,8 +921,8 @@ the branch locked. The replay prints `committed <branch> at <hash> (N task commi
 #### The landing screen
 
 The screen names the change, the run id, the branch, and the current checkout. Its branch line reads
-`branch  ·  N commit(s)  ·  per task  ·  unsigned`: commit count, active grouping, and signature status, so
-a run under `implement.commit = "sign"` or a branch signed here reads `signed`. A preflight line follows:
+`branch  ·  N commit(s)  ·  per task  ·  unsigned`: commit count, active grouping, and signature status, so a run under
+`implement.commit = "sign"` or a branch signed here reads `signed`. A preflight line follows:
 
 - `✓ Ready to fast-forward into <current>`, or `✓ Ready to merge into <current>` when the branch has diverged.
 - `ℹ N matching change file(s) will be backed up to .good-vibes/runs/<id>/main-backup/`.
@@ -938,17 +947,17 @@ a run under `implement.commit = "sign"` or a branch signed here reads `signed`. 
 `p` re-runs the replay with the new grouping, saves it on the run, and updates the commit count in the header. It is off
 for a real-commit run, because a replay would rewrite the commits the run already signed or wrote. A finished landing
 prints what happened (`merged <branch> into <current>` or `checked out <branch>`) and the next step: for an auto-closed
-run, it cleans up checkpoint refs and the merged branch and prints `closed: <ADRPath>`; otherwise it reads the
-close-out in the main tree and points at `good-vibes done <slug>` or the close skill.
+run, it cleans up checkpoint refs and the merged branch and prints `closed: <ADRPath>`; otherwise it reads the close-out
+in the main tree and points at `good-vibes done <slug>` or the close skill.
 
-`o` runs `git push` and `gh` with the terminal released, exiting with the PR URL on success or returning
-errors to the screen so you can retry or keep the branch.
+`o` runs `git push` and `gh` with the terminal released, exiting with the PR URL on success or returning errors to the
+screen so you can retry or keep the branch.
 
-`s` opens a confirmation screen naming the branch, commit count, and grouping, then replays signed commits with the terminal
-released so a GPG pinentry or SSH passphrase prompt can read the keyboard. Success returns with `signed` in the header and
-the option gone; a later `p` keeps the signatures. An error keeps the screen up, ready to retry or leave with `b`. A run
-that already signs its commits opens `signed` without the option, and a run without checkpoints has no trees to replay
-and no `s`.
+`s` opens a confirmation screen naming the branch, commit count, and grouping, then replays signed commits with the
+terminal released so a GPG pinentry or SSH passphrase prompt can read the keyboard. Success returns with `signed` in the
+header and the option gone; a later `p` keeps the signatures. An error keeps the screen up, ready to retry or leave with
+`b`. A run that already signs its commits opens `signed` without the option, and a run without checkpoints has no trees
+to replay and no `s`.
 
 #### Recovery view
 
@@ -976,8 +985,8 @@ Landing also protects the main checkout, for both `merge` and `checkout`. When t
 folder the branch adds (or an auto-closed branch deleted), or a modified tracked file the branch changes, landing
 compares each file's hash with the run's start copy (`ChangeCopy`) and the branch's blob:
 
-- A file that matches either one is the run's own copy. Landing moves it to `.good-vibes/runs/<id>/main-backup/`,
-  prunes empty `changes/<slug>/` directories, and restores any tracked path to HEAD before merging or checking out.
+- A file that matches either one is the run's own copy. Landing moves it to `.good-vibes/runs/<id>/main-backup/`, prunes
+  empty `changes/<slug>/` directories, and restores any tracked path to HEAD before merging or checking out.
 - A changed file inside `changes/<slug>/` that matches neither is a stale change file. Landing backs it up and
   overwrites it only after the overwrite choice.
 - A conflicting edit outside the change folder is never touched without the stash choice.
@@ -1053,20 +1062,21 @@ list come from a fresh scan of the run worktree, so a run that forgot `docs inde
 fails drops both and logs the reason instead of stopping the run. The impact list is every doc whose `covers` entries
 hold a path the run diff changed and that the diff did not edit. The default template shows the map and the touched list
 only on a reviewer's first turn, like the other documents, but it shows the impact list on every turn, because a fix
-round can change it. Each listed doc gets one line under `## Docs checked`, either `still true: <why>` or `stale: <what
-is wrong and the fix>`. A stale doc becomes a `[Docs]` finding and starts a fix round; once the worker edits the doc, it
-is in the diff and drops off the next list. A reviewer that leaves a listed doc without a readable line is asked again
-once, in its own session, with `prompts/final-reviewer-docs.md`; that mechanical turn writes `final-review-N-docs.md`
-with only `## Docs checked`, and the binary merges its doc verdicts in before it decides the gate. A doc still missing
-after the re-ask is `not judged` and becomes one `[Docs]` issue per reviewer naming every doc that reviewer skipped, so
-the gate cannot approve on silence. The map's summaries remain the fallback for docs the impact list does not name. The
-default prompt tells reviewers to skip internal refactors with no visible behavior change and never to ask for edits to
-an ADR. A custom final reviewer template opts into doc verdicts by rendering `.ImpactDocs`; one that does not is not
-held to them. The final review is not skipped for a diff that only touches tests and docs, because the whole change is
-what these reviewers judge. Their prompt asks whether the change meets the proposal's goals and calls out problems that
-cross phases, such as duplicated helpers, a seam added in one phase and bypassed later, or docs that contradict each
-other. When `final.reviewers` is empty and every phase reviews early, the run approves after verify. `--no-reviewers`
-clears both the run's reviewers and the final reviewers, so a run can turn every reviewer off.
+round can change it. Each listed doc gets one line under `## Docs checked`, either `still true: <why>` or
+`stale: <what is wrong and the fix>`. A stale doc becomes a `[Docs]` finding and starts a fix round; once the worker
+edits the doc, it is in the diff and drops off the next list. A reviewer that leaves a listed doc without a readable
+line is asked again once, in its own session, with `prompts/final-reviewer-docs.md`; that mechanical turn writes
+`final-review-N-docs.md` with only `## Docs checked`, and the binary merges its doc verdicts in before it decides the
+gate. A doc still missing after the re-ask is `not judged` and becomes one `[Docs]` issue per reviewer naming every doc
+that reviewer skipped, so the gate cannot approve on silence. The map's summaries remain the fallback for docs the
+impact list does not name. The default prompt tells reviewers to skip internal refactors with no visible behavior change
+and never to ask for edits to an ADR. A custom final reviewer template opts into doc verdicts by rendering
+`.ImpactDocs`; one that does not is not held to them. The final review is not skipped for a diff that only touches tests
+and docs, because the whole change is what these reviewers judge. Their prompt asks whether the change meets the
+proposal's goals and calls out problems that cross phases, such as duplicated helpers, a seam added in one phase and
+bypassed later, or docs that contradict each other. When `final.reviewers` is empty and every phase reviews early, the
+run approves after verify. `--no-reviewers` clears both the run's reviewers and the final reviewers, so a run can turn
+every reviewer off.
 
 Before the reviewers run, and before a run with no final reviewers approves, the gate applies the high-level doc guards
 to the run diff. Each configured `[docs.high_level.<name>]` doc the diff touches is compared with its copy at the run
@@ -1122,16 +1132,17 @@ branch like `summary.md`; a run with no checkpoint has nothing to fold into.
 
 A bad close-out never fails the run. A turn error, a timeout, a missing file, or a file still invalid after one repair
 turn marks the step `failed` with a saved reason and lets the run finish `done`; an invalid file gets one repair turn in
-the same conversation, with every problem named. The summary and `status` print `close-out: not written (<reason>)`,
-and the `gv-close` skill still works. A hosted turn that blocks stops the run, and the resume continues the same turn.
+the same conversation, with every problem named. The summary and `status` print `close-out: not written (<reason>)`, and
+the `gv-close` skill still works. A hosted turn that blocks stops the run, and the resume continues the same turn.
 
 The step is saved at run start. A stop during the turn leaves it `pending`, so the next pass writes again from a fresh
 conversation, while `written` and `failed` are never retried. When `implement.closeout.auto_close` is `true` (default),
-a written close-out triggers auto-close after `summary.md` is written: it folds the change into `docs/decisions/<slug>.md`,
-refreshes existing docs indexes using the project name, deletes `changes/<slug>/`, snapshots a `close` checkpoint (and
-materializes it in real-commit modes), and updates `.good-vibes/runs/<id>/summary.md`. Auto-close failures are soft:
-the worktree resets to the pre-close tree so `good-vibes done` still works, and a settled close (`closed`, `skipped`,
-`failed`) never repeats on resume. The close-out turn's spend joins the run totals and per-model rows.
+a written close-out triggers auto-close after `summary.md` is written: it folds the change into
+`docs/decisions/<slug>.md`, refreshes existing docs indexes using the project name, deletes `changes/<slug>/`, snapshots
+a `close` checkpoint (and materializes it in real-commit modes), and updates `.good-vibes/runs/<id>/summary.md`.
+Auto-close failures are soft: the worktree resets to the pre-close tree so `good-vibes done` still works, and a settled
+close (`closed`, `skipped`, `failed`) never repeats on resume. The close-out turn's spend joins the run totals and
+per-model rows.
 
 ## Run summary
 
@@ -1141,8 +1152,8 @@ records the slug, run id, outcome (`done` or `stopped`), and generation time.
 
 The summary covers:
 
-- **Outcome**: done or stopped, the branch, each final reviewer's verdict and issue count, any open issues, a `Close-out`
-  line (`written`, `pending`, or `not written (<reason>)`), and a `Close` line (`closed (<ADRPath>)`,
+- **Outcome**: done or stopped, the branch, each final reviewer's verdict and issue count, any open issues, a
+  `Close-out` line (`written`, `pending`, or `not written (<reason>)`), and a `Close` line (`closed (<ADRPath>)`,
   `skipped (<reason>)`, `failed (<reason>)`, or `pending`) when enabled.
 - **Totals**: tasks, phases, checkpoints, duration, cost (`$—` when no harness reported any), fresh input, cache-read,
   cache-write, and output tokens, and a table of tokens and spend per model when the run recorded any. Duration, cost,
@@ -1162,7 +1173,8 @@ outcome `stopped` and the open issues.
 
 `good-vibes done` appends the `Docs checked` section to the ADR, so the doc verdicts outlive the change folder.
 
-`implement` prints the summary when the run ends, after the dashboard closes or the plain stream finishes.
+`implement` prints a short colored report when the run ends, not the summary: stats, final review, spend per model, open
+issues, and the summary path, then the resume, `land:`, or `pr:` commands. A pipe or `NO_COLOR` gets plain text.
 `status <slug>` prints the gate stage, the close-out state when the run writes one, and the summary path, and the close
 skill reads the summary before writing or fixing the close-out.
 

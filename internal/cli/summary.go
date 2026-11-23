@@ -1,12 +1,14 @@
 package cli
 
 import (
+	"fmt"
 	"os"
 	"path/filepath"
 
 	"github.com/kalverra/good-vibes/internal/change"
-	"github.com/kalverra/good-vibes/internal/frontmatter"
+	"github.com/kalverra/good-vibes/internal/config"
 	"github.com/kalverra/good-vibes/internal/orchestrate"
+	"github.com/kalverra/good-vibes/internal/tui"
 )
 
 // runSummaryPath returns the summary file to show for a run. A run that
@@ -41,20 +43,31 @@ func plannedSummaryPath(dir string, run *orchestrate.Run, ch *change.Change) str
 	return filepath.Join(orchestrate.NewStore(dir).Dir(run.ID), change.SummaryFile)
 }
 
-// printRunSummary writes a finished run's summary to the stream, without the
-// file's front matter. It prints nothing when the run wrote none.
-func (c *command) printRunSummary(dir string, run *orchestrate.Run) {
-	path, ok := runSummaryPath(dir, run, nil)
-	if !ok {
+// printRunReport writes the short end-of-run report: stats, how the final
+// review went, spend per model, open issues, and where the full summary lives.
+// A stopped run also gets the command to resume it. The full summary stays in
+// its file. It prints nothing when the run is nil.
+func (c *command) printRunReport(cfg config.Config, dir string, run *orchestrate.Run) {
+	if run == nil {
 		return
 	}
-	content, err := os.ReadFile(path) //nolint:gosec // run folder path
-	if err != nil {
-		writef(c.app.Stderr, "warning: read summary: %v\n", err)
-		return
+	view := loadView(cfg, dir, run.Slug, run.ID)
+	report := orchestrate.BuildReport(run, orchestrate.ReportCounts{
+		TasksDone:  view.TasksDone,
+		TasksTotal: view.TasksTotal,
+		Phases:     len(view.Phases),
+	})
+	details := ""
+	if path, ok := runSummaryPath(dir, run, nil); ok {
+		details = relative(dir, path)
 	}
-	_, body, _ := frontmatter.Split(content)
-	writeText(c.app.Stdout, string(body))
+	tui.RenderRunReport(c.app.Stdout, report, details)
+	if run.Status == orchestrate.Stopped {
+		tui.RenderNextSteps(c.app.Stdout, tui.NextStep{
+			Label:   "resume",
+			Command: fmt.Sprintf("good-vibes implement %s --run %s", run.Slug, run.ID),
+		})
+	}
 }
 
 // isFile reports whether path exists and is a regular file.
