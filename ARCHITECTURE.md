@@ -72,6 +72,8 @@ flowchart TD
 ```mermaid
 flowchart LR
   CFG[config: layered settings] --> CLI2[cli, orchestrate]
+  CFG --> LENS[lens: repo guidance]
+  LENS --> CLI2
   GITX[gitx: git and worktrees] --> CLI2
   FRONT[frontmatter and markdown] --> DOCS2[docs and change]
   FSX[fsx: repo-safe writes] --> TPL2[templates and init]
@@ -130,6 +132,19 @@ flowchart LR
 
 The highest layer wins. `config show --origin` names the layer that supplied each value.
 
+### Lenses
+
+```mermaid
+flowchart LR
+  CFG[config: lenses with title, guidance, stages] --> LENS[lens: Load, For]
+  FILE[repo guidance file] --> LENS
+  LENS -->|proposal, design| SCAFFOLD[scaffold: a ## section with the guidance in a comment]
+  LENS -->|status gate| CHECK[check: the section is filled]
+  LENS -->|review| REVIEW[reviewer, handoff-reviewer, final-reviewer: a Lens block in Context]
+```
+
+A lens feeds the scaffold, `check`, and every reviewer; with no lenses, all three are unchanged.
+
 ### Harness adapters
 
 ```mermaid
@@ -171,6 +186,4 @@ flowchart LR
   PANEL -->|status --json feed| PERSON
 ```
 
-The panel reads the same status feed as the dashboard and cannot mutate a run. Herdr owns live agent output: each role's
-native terminal sits beside the run terminal in the run's own tab. good-vibes owns run status: plan, roster, gates,
-checks, history, and spend. A failed display leaves sub-agents and never changes a run.
+The panel reads the dashboard's status feed and cannot mutate a run; Herdr owns live output, good-vibes owns run status, and a failed display never changes a result.
