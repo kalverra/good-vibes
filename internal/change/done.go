@@ -304,9 +304,9 @@ func summaryDocsChecked(c *Change) (string, error) {
 	return body, nil
 }
 
-// renderADR copies the proposal's decision sections, then the close-out's
-// sections when there are any, and the summary's doc verdicts last, into a
-// decision doc.
+// renderADR copies the proposal's decision sections and any other proposal
+// section, then the close-out's sections when there are any, and the summary's
+// doc verdicts last, into a decision doc.
 func renderADR(
 	c *Change,
 	proposal *Proposal,
@@ -327,6 +327,18 @@ func renderADR(
 		}
 		sections = append(sections, docs.Section{Heading: heading, Body: body})
 	}
+	// Keep a repo's own proposal sections, such as a lens, in the lasting
+	// record. They follow the standard ones in document order.
+	for _, name := range markdown.Sections(proposal.Body) {
+		if isStandardProposalSection(name) {
+			continue
+		}
+		body, ok := markdown.SectionBody(proposal.Body, name)
+		if !ok {
+			continue
+		}
+		sections = append(sections, docs.Section{Heading: name, Body: body})
+	}
 	for i, body := range closeout {
 		sections = append(sections, docs.Section{Heading: CloseoutSections[i], Body: body})
 	}
@@ -340,6 +352,21 @@ func renderADR(
 		Related:  provenance.Related,
 		Sections: sections,
 	})
+}
+
+// isStandardProposalSection reports whether a level-two heading is one
+// renderADR already copies from ProposalSections. "Goals" is the accepted
+// alias for "Goals and non-goals".
+func isStandardProposalSection(name string) bool {
+	if strings.EqualFold(name, "Goals") {
+		return true
+	}
+	for _, section := range ProposalSections {
+		if strings.EqualFold(name, section) {
+			return true
+		}
+	}
+	return false
 }
 
 // requireFree fails when path already exists.

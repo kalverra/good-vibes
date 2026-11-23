@@ -11,6 +11,7 @@ import (
 	"github.com/stretchr/testify/require"
 
 	"github.com/kalverra/good-vibes/internal/change"
+	"github.com/kalverra/good-vibes/internal/config"
 	"github.com/kalverra/good-vibes/internal/docs"
 	"github.com/kalverra/good-vibes/internal/markdown"
 )
@@ -326,6 +327,76 @@ func TestDoneRequiresProposalSections(t *testing.T) {
 	require.Error(t, err)
 	assert.Contains(t, err.Error(), `missing the "Decision" section`)
 	assert.NoFileExists(t, adrPath)
+}
+
+func TestDoneCarriesExtraProposalSectionsIntoADR(t *testing.T) {
+	t.Parallel()
+	t.Run("keeps an extra section after the standard ones", func(t *testing.T) {
+		t.Parallel()
+		store, c, adrPath := doneFixture(t, finishedDesign)
+		proposal, err := c.LoadProposal()
+		require.NoError(t, err)
+		proposal.Body = strings.Replace(
+			proposal.Body,
+			"## Decision",
+			"## Threat model\n\nA stolen key reaches one tenant.\n\n## Decision",
+			1,
+		)
+		require.NoError(t, proposal.Save())
+
+		_, err = store.Done("rate-limit-api", change.DoneOptions{ADRPath: adrPath})
+		require.NoError(t, err)
+
+		doc, err := docs.Load(adrPath)
+		require.NoError(t, err)
+		assert.Equal(t, []string{
+			"Context",
+			"Goals and non-goals",
+			"Decision",
+			"Threat model",
+			"Overview",
+			"Consequences",
+			"Alternatives considered",
+			"Implementation notes",
+			"Follow-ups",
+		}, markdown.Sections(doc.Body))
+		body, ok := markdown.SectionBody(doc.Body, "Threat model")
+		require.True(t, ok)
+		assert.Equal(t, "A stolen key reaches one tenant.", body)
+
+		// An extra section must not trip the decision type's lint.
+		cfg := config.DocsConfig{
+			Root: "docs",
+			Lint: config.LintConfig{Existing: "error", Changed: "error", SummaryMax: docs.DefaultSummaryMax},
+			Types: map[string]config.DocType{
+				"decision": {Dir: "decisions", RequiredSections: change.ProposalSections},
+			},
+		}
+		scan, err := docs.NewTree(store.Root, cfg).Scan()
+		require.NoError(t, err)
+		assert.Empty(t, scan.Lint(cfg, docs.LintOptions{}))
+	})
+
+	t.Run("writes only the standard sections without one", func(t *testing.T) {
+		t.Parallel()
+		store, _, adrPath := doneFixture(t, finishedDesign)
+
+		_, err := store.Done("rate-limit-api", change.DoneOptions{ADRPath: adrPath})
+		require.NoError(t, err)
+
+		doc, err := docs.Load(adrPath)
+		require.NoError(t, err)
+		assert.Equal(t, []string{
+			"Context",
+			"Goals and non-goals",
+			"Decision",
+			"Overview",
+			"Consequences",
+			"Alternatives considered",
+			"Implementation notes",
+			"Follow-ups",
+		}, markdown.Sections(doc.Body))
+	})
 }
 
 func TestDoneRefusesOpenReviews(t *testing.T) {

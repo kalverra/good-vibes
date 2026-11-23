@@ -214,7 +214,7 @@ Risk: low (unit tests cover each status gate, and docs lint covers the ADR shape
 
 - [x] Add `lens` findings to `check` for missing or comment-only lens sections, gated by status, with one finding for a
   guidance file that fails to load. Docs: add the lens rule to `docs/concepts/change-lifecycle.md`.
-- [ ] Keep extra proposal sections in the ADR in `renderADR`, with tests for a proposal with and without one. Docs:
+- [x] Keep extra proposal sections in the ADR in `renderADR`, with tests for a proposal with and without one. Docs:
   note it in `docs/concepts/change-lifecycle.md` where the ADR's contents are listed.
 
 ### Phase 3: Give reviewers the lens guidance
