@@ -38,6 +38,19 @@ A slug is lowercase letters, digits, and single hyphens, never prefixed with a n
 body carries three sections, in order: `## Context`, `## Goals and non-goals` (a `## Goals` heading is also accepted),
 and `## Decision`.
 
+A repo can configure [lenses](config.md#lenses) that add sections after the three standard ones. `propose` writes every
+proposal-stage lens after `## Decision`, in name order, and `design` writes every design-stage lens after `## Risks` and
+before `## TODO`. Each section is a heading from the lens's `title` and an HTML comment holding its guidance file:
+
+```markdown
+## Threat model
+
+<!-- Name each attacker and what they can reach. -->
+```
+
+Replace the comment with the answer. Guidance must not contain `-->`, because that would end the comment; the loader
+fails on such a file, so `propose` and `design` stop before writing.
+
 ### `depends_on`
 
 `depends_on` lists the changes that must reach `done` before this one starts. Entries keep their order, and the list can

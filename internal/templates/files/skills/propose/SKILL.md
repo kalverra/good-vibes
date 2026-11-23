@@ -48,6 +48,8 @@ way, saving detailed mechanics for the design.
      the `complexity` and `risk` ratings fit, in one sentence each. Name reasoning depth and context breadth for
      `complexity`, and blast radius and automated verification coverage for `risk`—not file count, line count, or human
      hours. When the change amends a high-level doc, say which edit needs it and why in one sentence.
+   - **Lens sections** — fill every lens section the scaffold adds from its comment, and say why in one line when a lens
+     does not apply.
 6. Delete the HTML comments once a section is done.
 7. Leave `status: proposed`. A person accepts the change, not an agent.
 8. Run `good-vibes check <slug>` and fix what it reports.

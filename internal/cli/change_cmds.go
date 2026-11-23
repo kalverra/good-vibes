@@ -17,6 +17,7 @@ import (
 	"github.com/kalverra/good-vibes/internal/config"
 	"github.com/kalverra/good-vibes/internal/feed"
 	"github.com/kalverra/good-vibes/internal/fsx"
+	"github.com/kalverra/good-vibes/internal/lens"
 	"github.com/kalverra/good-vibes/internal/markdown"
 	"github.com/kalverra/good-vibes/internal/orchestrate"
 	"github.com/kalverra/good-vibes/internal/runview"
@@ -61,6 +62,10 @@ good-vibes propose guarded-shape --amends architecture,glossary`,
 				return fmt.Errorf("--ticket: %w", err)
 			}
 			amended := normalizeAmends(amends)
+			lenses, err := lens.Load(dir, loaded.Config)
+			if err != nil {
+				return err
+			}
 			content, err := templates.Render(templates.TemplateProposal, templates.Data{
 				Slug:      slug,
 				Title:     title,
@@ -68,6 +73,7 @@ good-vibes propose guarded-shape --amends architecture,glossary`,
 				DependsOn: dependencies,
 				Tickets:   refs,
 				Amends:    amended,
+				Lenses:    lensSections(lens.For(lenses, lens.StageProposal)),
 			})
 			if err != nil {
 				return err
@@ -128,6 +134,16 @@ func normalizeAmends(values []string) []string {
 		}
 	}
 	return names
+}
+
+// lensSections turns loaded lenses into the scaffold's sections, keeping the
+// loader's name order.
+func lensSections(lenses []lens.Lens) []templates.LensSection {
+	sections := make([]templates.LensSection, 0, len(lenses))
+	for _, item := range lenses {
+		sections = append(sections, templates.LensSection{Title: item.Title, Guidance: item.Guidance})
+	}
+	return sections
 }
 
 func (c *command) ticketCmd() *cobra.Command {
@@ -286,14 +302,19 @@ good-vibes design rate-limit-api`,
 					)
 				}
 			}
-			return c.writeOrConfirmDesign(ch, proposal, dir)
+			return c.writeOrConfirmDesign(ch, proposal, loaded.Config, dir)
 		},
 	}
 	return cmd
 }
 
 // writeOrConfirmDesign scaffolds a missing design, or validates an existing one.
-func (c *command) writeOrConfirmDesign(ch *change.Change, proposal *change.Proposal, dir string) error {
+func (c *command) writeOrConfirmDesign(
+	ch *change.Change,
+	proposal *change.Proposal,
+	cfg config.Config,
+	dir string,
+) error {
 	path := ch.DesignPath()
 	_, err := os.Stat(path)
 	switch {
@@ -302,7 +323,15 @@ func (c *command) writeOrConfirmDesign(ch *change.Change, proposal *change.Propo
 		if title == "" {
 			title = titleFromSlug(ch.Slug)
 		}
-		content, err := templates.Render(templates.TemplateDesign, templates.Data{Slug: ch.Slug, Title: title})
+		lenses, err := lens.Load(dir, cfg)
+		if err != nil {
+			return err
+		}
+		content, err := templates.Render(templates.TemplateDesign, templates.Data{
+			Slug:   ch.Slug,
+			Title:  title,
+			Lenses: lensSections(lens.For(lenses, lens.StageDesign)),
+		})
 		if err != nil {
 			return err
 		}

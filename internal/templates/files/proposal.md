@@ -31,3 +31,8 @@ amends: [{{join .Amends ", "}}]
 it beats obvious alternatives. Say why the `complexity` and `risk` ratings fit: name the reasoning depth and context
 breadth for `complexity`, and the failure blast radius and automated verification coverage for `risk`, not time or diff
 size. Detailed file paths, schemas, and signatures belong in design.md. -->
+{{range .Lenses}}
+## {{.Title}}
+
+<!-- {{.Guidance}} -->
+{{end -}}

@@ -40,6 +40,16 @@ type Data struct {
 	Amends []string
 	// Guide points the flow at `good-vibes guide` instead of repo skills.
 	Guide bool
+	// Lenses are the repo-owned sections the scaffold adds, in name order. An
+	// empty list leaves the template output untouched.
+	Lenses []LensSection
+}
+
+// LensSection is one scaffolded lens: its level-two heading and the guidance
+// the section's HTML comment holds.
+type LensSection struct {
+	Title    string
+	Guidance string
 }
 
 // skillMeta is the front matter good-vibes reads from a skill.

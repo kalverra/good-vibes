@@ -736,6 +736,56 @@ func TestDesignScaffoldAndConfirm(t *testing.T) {
 	assert.Contains(t, out, "already designed")
 }
 
+func TestProposeAndDesignScaffoldLenses(t *testing.T) {
+	t.Parallel()
+	h := newHarness(t)
+	h.mustRun("init")
+	require.NoError(t, fsx.WriteFile(h.path("lenses/proposal.md"), []byte("Name who can break this.\n")))
+	require.NoError(t, fsx.WriteFile(h.path("lenses/both.md"), []byte("Check the blast radius.\n")))
+	require.NoError(t, fsx.WriteFile(h.path("good-vibes.toml"), []byte(`
+[lenses.zeta-proposal]
+title = "Zeta proposal"
+guidance = "lenses/proposal.md"
+stages = ["proposal"]
+
+[lenses.beta-design]
+title = "Beta design"
+guidance = "lenses/both.md"
+stages = ["design"]
+
+[lenses.alpha-both]
+title = "Alpha both"
+guidance = "lenses/both.md"
+stages = ["proposal", "design"]
+`)))
+
+	h.mustRun("propose", "rate-limit-api")
+	proposal, err := os.ReadFile(h.path("changes/rate-limit-api/proposal.md"))
+	require.NoError(t, err)
+	proposalText := string(proposal)
+	assert.Contains(t, proposalText, "## Alpha both")
+	assert.Contains(t, proposalText, "<!-- Check the blast radius. -->")
+	assert.Contains(t, proposalText, "## Zeta proposal")
+	assert.Less(t, strings.Index(proposalText, "## Alpha both"),
+		strings.Index(proposalText, "## Zeta proposal"), "lenses keep name order")
+	assert.NotContains(t, proposalText, "## Beta design", "a design lens stays out of the proposal")
+
+	h.mustRun("design", "rate-limit-api")
+	design, err := os.ReadFile(h.path("changes/rate-limit-api/design.md"))
+	require.NoError(t, err)
+	designText := string(design)
+	assert.Contains(t, designText, "## Alpha both")
+	assert.Contains(t, designText, "## Beta design")
+	assert.NotContains(t, designText, "## Zeta proposal", "a proposal lens stays out of the design")
+	assert.Less(t, strings.Index(designText, "## Alpha both"),
+		strings.Index(designText, "## Beta design"), "lenses keep name order")
+	assert.Less(t, strings.Index(designText, "## Beta design"),
+		strings.Index(designText, "## TODO"), "the TODO stays last")
+
+	assert.Contains(t, h.mustRun("design", "rate-limit-api"), "rate-limit-api is designed",
+		"the lens sections leave the TODO grammar valid")
+}
+
 func TestDesignRejectsBadTodo(t *testing.T) {
 	t.Parallel()
 	h := newHarness(t)

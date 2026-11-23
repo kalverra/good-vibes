@@ -26,6 +26,12 @@ _Avoid:_ ticket, issue, item
 
 `design.md`. Says how the change works. Its `## TODO` section is the plan a run follows.
 
+## Lens
+
+A repo-owned section and guidance block that the flow adds to proposals and designs, and hands to reviewers. Config
+declares it under `[lenses.<name>]` with a title, a guidance file, and the stages it applies to. Adding one is free;
+removing or redefining one needs a change that amends this doc.
+
 ## Handoff
 
 `changes/<slug>/handoffs/phase-<n>.md`, the Markdown note written at the end of a phase for whoever picks up the next

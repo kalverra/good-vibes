@@ -201,7 +201,7 @@ Risk: low (golden tests catch any scaffold change, and config errors fail loudly
 - [x] Add `[lenses.<name>]` to config with validation, add `internal/lens` with `Load` and `For`, and test both. Docs:
   add the `lenses` keys and a "Lenses" section to `docs/reference/config.md`, and a commented example to the embedded
   `config.toml` and its golden.
-- [ ] Render proposal-stage lenses in `propose` and design-stage lenses in `design` through `templates.Data.Lenses`,
+- [x] Render proposal-stage lenses in `propose` and design-stage lenses in `design` through `templates.Data.Lenses`,
   with golden tests for no lenses and two lenses. Docs: describe lens sections in `docs/reference/change-files.md`, add
   one line to the embedded `propose` and `design` skills telling the agent to fill every lens section from its
   comment, and add the "Lens" term to `GLOSSARY.md`.

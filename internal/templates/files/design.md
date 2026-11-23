@@ -19,7 +19,11 @@ one line. -->
 
 <!-- What could break, failure modes, and how we would notice. -->
 
-## TODO
+{{range .Lenses}}## {{.Title}}
+
+<!-- {{.Guidance}} -->
+
+{{end}}## TODO
 
 <!-- One phase per step that leaves the repo green. Add a Docs task when docs span the phase. Rate each phase with
 `Complexity: <low|medium|high> (<reason>)` and `Risk: <low|medium|high> (<reason>)` under its heading (not at the
