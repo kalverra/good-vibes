@@ -228,3 +228,7 @@ Risk: low (prompt goldens and the start-time override check fail loudly)
   in `docs/reference/config.md` and to `docs/concepts/orchestrated-runs.md`.
 - [x] Amend `ARCHITECTURE.md`: add a "Lenses" subsection under "Cross-cutting concerns" with a diagram of one lens
   feeding the scaffold, `check`, and reviewers, and add `lens` to the "Storage and read models" code map.
+
+## Reviews
+
+- [x] Final review: claude@claude-sonnet-5-5

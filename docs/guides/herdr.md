@@ -295,7 +295,9 @@ Resuming from the original run terminal still gives the same side-by-side layout
 
 If the wall cannot open, `herdr-app` is missing, or the run terminal has no pane the app can find, the binary warns once
 and leaves the agents as sub-agents in the run's tab. The dashboard stays status-only, so the failed wall costs the slot
-layout and the native panes, not a blank inspector. A display failure never stops a run.
+layout and the native panes, not a blank inspector. A display failure never stops a run. good-vibes owns run status:
+plan, roster, gates, checks, history, and spend, while Herdr owns live agent output; each role's native terminal sits
+beside the run terminal in the run's own tab.
 
 ### Focus while agents are placed
 

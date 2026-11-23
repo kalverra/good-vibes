@@ -198,11 +198,11 @@ guidance = "docs/lenses/threat-model.md"    # project-relative or ~/; required
 stages = ["proposal", "design", "review"]   # default: all three
 ```
 
-`title` becomes a level-two heading in the scaffold and must not reuse a built-in heading such as `Context`,
-`Decision`, `Approach`, `Risks`, `Verification`, or `TODO`. `guidance` names a Markdown file; its front matter is
-dropped, and its body fills the section's HTML comment and every reviewer prompt. `stages` is a subset of
-`proposal`, `design`, and `review`; omit it for all three. Names are lowercase slugs. A missing, empty, or broken
-guidance file fails at load. Keep guidance short: a review-stage lens rides in every reviewer prompt.
+`title` becomes a level-two heading in the scaffold, must be unique across lenses, and must not reuse a built-in heading
+such as `Context`, `Decision`, `Reviews`, or `Consequences`. `guidance` names a Markdown file; its front matter is
+dropped, and its body fills the section's HTML comment and every reviewer prompt. `stages` is a subset of `proposal`,
+`design`, and `review`; omit it for all three. Names are lowercase slugs. A missing, empty, or broken guidance file
+fails at load. Keep guidance short: a review-stage lens rides in every reviewer prompt.
 
 ## Quality data
 

@@ -143,7 +143,7 @@ flowchart LR
   LENS -->|review| REVIEW[reviewer, handoff-reviewer, final-reviewer: a Lens block in Context]
 ```
 
-A lens feeds the scaffold, `check`, and every reviewer; with no lenses, all three are unchanged.
+A lens feeds the scaffold, `check`, and every reviewer; no lenses leaves all three unchanged.
 
 ### Harness adapters
 
@@ -186,4 +186,4 @@ flowchart LR
   PANEL -->|status --json feed| PERSON
 ```
 
-The panel reads the dashboard's status feed and cannot mutate a run; Herdr owns live output, good-vibes owns run status, and a failed display never changes a result.
+The panel only reads status and cannot mutate a run; see [Herdr](docs/guides/herdr.md) for the split and failures.

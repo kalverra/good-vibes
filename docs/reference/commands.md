@@ -149,6 +149,11 @@ names are the configured `[docs.high_level.<name>]` docs, not file paths. The fl
 comma-separated list, and duplicate names collapse. Edit the list by hand at any point. `check` reports an `amends`
 error for a name that is not a configured high-level doc.
 
+`propose` and `design` add a section for each configured lens that applies to that stage: after `## Decision` in a
+proposal and before `## TODO` in a design. A lens whose guidance file fails to load stops the command before it writes
+anything. `check` reports a `lens` error for a lens section that is missing or holds only comments, and one `lens` error
+on `good-vibes.toml` when a guidance file cannot be loaded. See [lenses](config.md#lenses).
+
 `accept <slug> --by <names>` records `accepted_by` and `accepted_at` in the proposal, and `--in <url>` also records
 `accepted_in`. Repeat the flag or pass a comma-separated list for several people.
 
@@ -183,7 +188,8 @@ inside the batch. A ready batch closes in dependency order, so each change follo
 unrelated changes keep the order you gave them. A dependency outside the batch never holds a close back.
 
 The ADR lands at `docs/decisions/<slug>.md` with id `adr-<slug>`, `touched` set to the modified code directories (from
-the run diff or handoff `Files touched`), and `related` set to touched or checked living doc ids. After each close,
+the run diff or handoff `Files touched`), and `related` set to touched or checked living doc ids. Every other `##`
+proposal section follows the three standard ones into the ADR, so a lens section survives `done`. After each close,
 `done` removes any leftover run worktree and any leftover lane worktrees and branches (`<slug>-p<n>`), deletes the
 `refs/good-vibes/<slug>/*` checkpoint refs, and deletes the local change branch when it is already merged into `HEAD`. A write failure halfway
 through a batch stops it and the error names what closed and what did not; the dependency order keeps the closed changes

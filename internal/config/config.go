@@ -116,17 +116,28 @@ var ticketSystemNamePattern = regexp.MustCompile(`^[a-z][a-z0-9_-]*$`)
 // the rule is repeated here to catch a table whose name no lens can use.
 var lensNamePattern = regexp.MustCompile(`^[a-z0-9]+(?:-[a-z0-9]+)*$`)
 
-// builtinSectionTitles are the headings the flow controls. Config cannot import
-// change or check, so the names are repeated here to reject a lens that would
-// collide with one. Comparison ignores case, like the section readers.
+// builtinSectionTitles are the headings the flow controls, from the proposal,
+// design, and close-out lists plus the aliases and extra sections the commands
+// own. Config cannot import change or check, so the names are repeated here to
+// reject a lens that would collide with one. A config test loads a lens for
+// every section and fails when this list misses one. Comparison ignores case,
+// like the section readers.
 var builtinSectionTitles = []string{
 	"Context",
+	"Goals",
 	"Goals and non-goals",
 	"Decision",
 	"Approach",
 	"Verification",
 	"Risks",
 	"TODO",
+	"Reviews",
+	"Overview",
+	"Consequences",
+	"Alternatives considered",
+	"Implementation notes",
+	"Follow-ups",
+	"Docs checked",
 }
 
 // TimeoutDuration returns the fetch timeout, falling back to the default for an
@@ -1743,6 +1754,7 @@ func (c Config) validateLenses() error {
 		names = append(names, name)
 	}
 	sort.Strings(names)
+	seenTitles := make(map[string]string, len(c.Lenses))
 	for _, name := range names {
 		key := "lenses." + name
 		if !lensNamePattern.MatchString(name) {
@@ -1765,6 +1777,16 @@ func (c Config) validateLenses() error {
 				)
 			}
 		}
+		lower := strings.ToLower(title)
+		if other, ok := seenTitles[lower]; ok {
+			return fmt.Errorf(
+				"%s.title %q duplicates lenses.%s; every lens needs a distinct heading",
+				key,
+				title,
+				other,
+			)
+		}
+		seenTitles[lower] = name
 		if strings.TrimSpace(lens.Guidance) == "" {
 			return fmt.Errorf("%s.guidance must name a Markdown file", key)
 		}

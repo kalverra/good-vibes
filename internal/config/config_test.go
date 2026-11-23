@@ -1,6 +1,7 @@
 package config_test
 
 import (
+	"fmt"
 	"os"
 	"path/filepath"
 	"reflect"
@@ -12,6 +13,8 @@ import (
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
+	"github.com/kalverra/good-vibes/internal/change"
+	"github.com/kalverra/good-vibes/internal/check"
 	"github.com/kalverra/good-vibes/internal/config"
 )
 
@@ -424,6 +427,12 @@ func TestLoadRejectsBadLenses(t *testing.T) {
 			content: "[lenses.threat-model]\ntitle = \"todo\"\nguidance = \"docs/lens.md\"\n",
 			want:    "lenses.threat-model.title \"todo\" is a built-in section name",
 		},
+		{
+			name: "duplicate title",
+			content: "[lenses.first]\ntitle = \"Threat model\"\nguidance = \"a.md\"\n\n" +
+				"[lenses.second]\ntitle = \"threat model\"\nguidance = \"b.md\"\n",
+			want: "lenses.second.title \"threat model\" duplicates lenses.first",
+		},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
@@ -433,6 +442,28 @@ func TestLoadRejectsBadLenses(t *testing.T) {
 			_, err := config.Load(config.Options{Dir: dir, UserConfigPath: filepath.Join(dir, "absent.toml")})
 			require.Error(t, err)
 			assert.Contains(t, err.Error(), tt.want)
+		})
+	}
+}
+
+// TestBuiltinLensTitlesCoverFlowSections loads a lens for every heading the
+// flow owns. Config cannot import change or check, so this test is the guard
+// that builtinSectionTitles keeps pace with their section lists.
+func TestBuiltinLensTitlesCoverFlowSections(t *testing.T) {
+	t.Parallel()
+	titles := append([]string{}, change.ProposalSections...)
+	titles = append(titles, check.DesignSections...)
+	titles = append(titles, change.CloseoutSections...)
+	titles = append(titles, "Goals", "Reviews", change.SummaryDocsHeading)
+	for _, title := range titles {
+		t.Run(title, func(t *testing.T) {
+			t.Parallel()
+			dir := t.TempDir()
+			write(t, filepath.Join(dir, config.ProjectFile), fmt.Sprintf(
+				"[lenses.custom]\ntitle = %q\nguidance = \"docs/lens.md\"\n", title))
+			_, err := config.Load(config.Options{Dir: dir, UserConfigPath: filepath.Join(dir, "absent.toml")})
+			require.Error(t, err, "%q must be a built-in section title", title)
+			assert.Contains(t, err.Error(), "is a built-in section name")
 		})
 	}
 }
