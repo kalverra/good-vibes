@@ -80,7 +80,8 @@ type Tree struct {
 }
 
 // RunFacts are what the latest run says. A nil *RunFacts means the run
-// itself is closing, so run checks do not apply.
+// itself is closing, so run checks do not apply. Auto-close passes facts with
+// Base set and the run fields zero, which keeps provenance and skips the checks.
 type RunFacts struct {
     ID         string
     Unfinished bool   // a run is still active on this change
@@ -252,7 +253,8 @@ flowchart LR
   STAT --> CLOSING
 ```
 
-- `autoClose` shrinks to: `SkipReason`; `Prepare` with `Run: nil`; `Apply` with a `Record` that snapshots
+- `autoClose` shrinks to: `SkipReason`; `Prepare` with `RunFacts{Base: run.Base}`, which reports no unfinished run or
+  final gate but keeps the diff base for provenance; `Apply` with a `Record` that snapshots
   `refs/good-vibes/<slug>/close`, appends the `close` checkpoint, and calls `Materialize`, trimming the checkpoint on
   error; then `State.Done` or `State.Fail`, save, and rewrite the run-folder summary. `autoCloseDocIDCheck`,
   `rollbackAutoClose`, and `refreshDocsIndexes` are deleted.
@@ -326,7 +328,7 @@ Complexity: high (moves force rules, check order, provenance, and worktree rollb
 surface port can silently change which checks run) Risk: medium (folder deletion and worktree reset, but `done`,
 auto-close, and new `Prepare` table tests cover every check and the rollback)
 
-- [ ] Add `closing.Prepare`, `Plan.Apply`, `Record`, `ForcedSkips`, and `Order` with the check table; change
+- [x] Add `closing.Prepare`, `Plan.Apply`, `Record`, `ForcedSkips`, and `Order` with the check table; change
       `change.PlanDone` to take a skip set and name each problem's check; add `orchestrate.Store.CloseFacts`; switch
       `good-vibes done` to them, which also refreshes an existing docs index; cover the table, force, and index refresh
       through `Prepare` and the `done` CLI tests

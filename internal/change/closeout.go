@@ -86,13 +86,15 @@ func (c *Closeout) Sections() ([]string, error) {
 	return bodies, nil
 }
 
-// closeoutSections loads and validates the close-out. Without one, force
-// returns no sections and anything else is an error that names the skill.
-func closeoutSections(c *Change, force bool) ([]string, error) {
+// closeoutSections loads and validates the close-out. Without one, skipMissing
+// returns no sections and anything else is an error that names the skill. A
+// close-out that exists is always validated: --force skips a missing file, not
+// an incomplete one.
+func closeoutSections(c *Change, skipMissing bool) ([]string, error) {
 	closeout, err := c.LoadCloseout()
 	if err != nil {
 		if errors.Is(err, fs.ErrNotExist) {
-			if force {
+			if skipMissing {
 				return nil, nil
 			}
 			return nil, fmt.Errorf(

@@ -2143,6 +2143,36 @@ func doneChange(t *testing.T, h *harness, slug string, depends ...string) {
 	)))
 }
 
+func TestDoneRefreshesExistingDocsIndex(t *testing.T) {
+	t.Parallel()
+	h := newHarness(t)
+	h.mustRun("init")
+	doneChange(t, h, "rate-limit-api")
+	require.NoError(t, fsx.WriteFile(h.path("docs", "llms.txt"), []byte("stale\n")))
+
+	h.mustRun("done", "rate-limit-api")
+
+	index, err := os.ReadFile(h.path("docs", "llms.txt"))
+	require.NoError(t, err)
+	assert.Contains(t, string(index), "decisions/llms.txt")
+	assert.NotContains(t, string(index), "stale")
+	decisionsIndex, err := os.ReadFile(h.path("docs", "decisions", "llms.txt"))
+	require.NoError(t, err)
+	assert.Contains(t, string(decisionsIndex), "rate-limit-api.md")
+	assert.NotContains(t, string(decisionsIndex), "stale")
+
+	loaded, err := config.Load(config.Options{
+		Dir:            h.dir,
+		UserConfigPath: filepath.Join(h.dir, "no-user-config.toml"),
+		Environ:        []string{},
+	})
+	require.NoError(t, err)
+	tree := docs.NewTree(h.dir, loaded.Config.Docs)
+	scan, err := tree.Scan()
+	require.NoError(t, err)
+	assert.Empty(t, tree.StaleIndexes(scan, gitx.New(h.dir).ProjectName(), loaded.Config.Docs.Nav))
+}
+
 func TestDoneClosesBatchInDependencyOrder(t *testing.T) {
 	t.Parallel()
 	h := newHarness(t)
@@ -2191,11 +2221,15 @@ summary: A doc that already owns the ADR id.
 	err = h.run("done", "ready", "unfinished", "no-closeout", "unfinished-run", "id-clash")
 	require.ErrorIs(t, err, cli.ErrNothingClosed)
 	out := h.out.String()
-	assert.Contains(t, out, "unfinished:\n  - change \"unfinished\" has 0 of 2 tasks done")
-	assert.Contains(t, out, "no-closeout:\n  - change \"no-closeout\" has no closeout.md")
-	assert.Contains(t, out, "unfinished-run:\n  - run ")
+	assert.Contains(t, out, "unfinished:\n  - unfinished-tasks: change \"unfinished\" has 0 of 2 tasks done")
+	assert.Contains(t, out, "no-closeout:\n  - close-out: change \"no-closeout\" has no closeout.md")
+	assert.Contains(t, out, "unfinished-run:\n  - unfinished-run: run ")
 	assert.Contains(t, out, "is unfinished for \"unfinished-run\"")
-	assert.Contains(t, out, "id-clash:\n  - doc id \"adr-id-clash\" is already used by docs/concepts/other.md")
+	assert.Contains(
+		t,
+		out,
+		"id-clash:\n  - doc-id-clash: doc id \"adr-id-clash\" is already used by docs/concepts/other.md",
+	)
 	assert.Contains(t, out, "nothing closed: 4 of 5 changes are not ready")
 	assert.Less(t, strings.Index(out, "unfinished:\n"), strings.Index(out, "no-closeout:\n"),
 		"blocks follow argument order")
@@ -2249,7 +2283,12 @@ func TestDoneBatchForceClosesEveryChange(t *testing.T) {
 	doneChange(t, h, "no-closeout")
 	require.NoError(t, os.Remove(h.path("changes/no-closeout/closeout.md")))
 
-	h.mustRun("done", "unfinished-tasks", "no-closeout", "--force")
+	out := h.mustRun("done", "unfinished-tasks", "no-closeout", "--force")
+	assert.Contains(
+		t,
+		out,
+		"forced: skipped unfinished-tasks, open-reviews, missing close-out, existing-ADR, final-gate",
+	)
 	assert.FileExists(t, h.path("docs/decisions/unfinished-tasks.md"))
 	assert.FileExists(t, h.path("docs/decisions/no-closeout.md"))
 	assert.NoDirExists(t, h.path("changes/unfinished-tasks"))

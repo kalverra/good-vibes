@@ -1,7 +1,6 @@
 package change_test
 
 import (
-	"errors"
 	"os"
 	"path/filepath"
 	"strings"
@@ -18,6 +17,14 @@ import (
 
 const finishedDesign = "# Design\n\n## Context\n\nA.\n\n## Approach\n\nB.\n\n## Verification\n\nV.\n\n## Risks\n\nC.\n\n" +
 	"## TODO\n\n### Phase 1: One\n- [x] task\n- [x] Docs: none (n/a)\n"
+
+// forceSkips is the skip set the closing package builds from --force.
+var forceSkips = map[string]bool{
+	change.CheckUnfinishedTasks: true,
+	change.CheckOpenReviews:     true,
+	change.CheckCloseout:        true,
+	change.CheckExistingADR:     true,
+}
 
 const closeoutText = "# Close-out\n\n## Overview\n\n```mermaid\nflowchart LR\n  API --> Limiter\n```\n\n" +
 	"## Consequences\n\nKeys need quotas.\n\n" +
@@ -153,7 +160,7 @@ func TestDoneRequiresCloseout(t *testing.T) {
 	assert.DirExists(t, c.Dir)
 	assert.NoFileExists(t, adrPath)
 
-	_, err = store.Done("rate-limit-api", change.DoneOptions{ADRPath: adrPath, Force: true})
+	_, err = store.Done("rate-limit-api", change.DoneOptions{ADRPath: adrPath, Skips: forceSkips})
 	require.NoError(t, err)
 	doc, err := docs.Load(adrPath)
 	require.NoError(t, err)
@@ -189,7 +196,7 @@ func TestDoneRejectsIncompleteCloseout(t *testing.T) {
 	store, c, adrPath := doneFixture(t, finishedDesign)
 	writeFile(t, c.CloseoutPath(), "# Close-out\n\n## Consequences\n\n<!-- todo -->\n\n## Follow-ups\n\nNone.\n")
 
-	_, err := store.Done("rate-limit-api", change.DoneOptions{ADRPath: adrPath, Force: true})
+	_, err := store.Done("rate-limit-api", change.DoneOptions{ADRPath: adrPath, Skips: forceSkips})
 	require.Error(t, err)
 	assert.Contains(t, err.Error(), `missing "## Overview"`)
 	assert.Contains(t, err.Error(), `"## Consequences" is empty`)
@@ -273,7 +280,7 @@ func TestDoneForceClosesUnfinished(t *testing.T) {
 		"## TODO\n\n### Phase 1: One\n- [ ] task\n- [ ] Docs: none (n/a)\n"
 	store, c, adrPath := doneFixture(t, design)
 
-	_, err := store.Done("rate-limit-api", change.DoneOptions{ADRPath: adrPath, Force: true})
+	_, err := store.Done("rate-limit-api", change.DoneOptions{ADRPath: adrPath, Skips: forceSkips})
 	require.NoError(t, err)
 	assert.NoDirExists(t, c.Dir)
 	assert.FileExists(t, adrPath)
@@ -311,7 +318,7 @@ func TestDoneRefusesExistingADR(t *testing.T) {
 	assert.Contains(t, err.Error(), "already exists")
 	assert.DirExists(t, c.Dir)
 
-	_, err = store.Done("rate-limit-api", change.DoneOptions{ADRPath: adrPath, Force: true})
+	_, err = store.Done("rate-limit-api", change.DoneOptions{ADRPath: adrPath, Skips: forceSkips})
 	require.NoError(t, err)
 }
 
@@ -412,7 +419,7 @@ func TestDoneRefusesOpenReviews(t *testing.T) {
 	assert.NoFileExists(t, adrPath)
 
 	// --force bypasses open reviews.
-	_, err = store.Done("rate-limit-api", change.DoneOptions{ADRPath: adrPath, Force: true})
+	_, err = store.Done("rate-limit-api", change.DoneOptions{ADRPath: adrPath, Skips: forceSkips})
 	require.NoError(t, err)
 	assert.NoDirExists(t, c.Dir)
 	assert.FileExists(t, adrPath)
@@ -465,19 +472,33 @@ func TestPlanDoneNamesEveryProblem(t *testing.T) {
 	assert.Equal(t, "# existing\n", string(doc), "the existing ADR is untouched")
 }
 
-func TestPlanDoneRunsChecksBeforeWriting(t *testing.T) {
+func TestPlanDoneNamesEachProblemCheck(t *testing.T) {
+	t.Parallel()
+	design := "# Design\n\n## Context\n\n## Approach\n\n## Risks\n\n" +
+		"## TODO\n\n### Phase 1: One\n- [ ] task\n- [ ] Docs: none (n/a)\n"
+	store, c, adrPath := doneFixture(t, design)
+	require.NoError(t, os.Remove(c.CloseoutPath()))
+
+	_, err := store.PlanDone("rate-limit-api", change.DoneOptions{ADRPath: adrPath})
+	require.Error(t, err)
+	assert.Contains(t, err.Error(), change.CheckUnfinishedTasks+": change")
+	assert.Contains(t, err.Error(), change.CheckCloseout+": change")
+	assert.DirExists(t, c.Dir)
+	assert.NoFileExists(t, adrPath)
+}
+
+func TestPlanDoneSkipsForceableChecks(t *testing.T) {
 	t.Parallel()
 	store, c, adrPath := doneFixture(t, finishedDesign)
-	check := func(*change.Change) error { return errors.New("the run is unfinished") }
+	writeFile(t, adrPath, "# existing\n")
 
 	_, err := store.PlanDone("rate-limit-api", change.DoneOptions{
 		ADRPath: adrPath,
-		Checks:  []change.DoneCheck{check},
+		Skips:   forceSkips,
 	})
-	require.Error(t, err)
-	assert.Contains(t, err.Error(), "the run is unfinished")
-	assert.DirExists(t, c.Dir)
-	assert.NoFileExists(t, adrPath)
+	require.NoError(t, err)
+	assert.DirExists(t, c.Dir, "planning keeps the change folder")
+	assert.FileExists(t, adrPath)
 }
 
 // orderFixture adds a change with the given depends_on entries.

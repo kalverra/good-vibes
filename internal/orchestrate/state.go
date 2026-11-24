@@ -893,6 +893,32 @@ func (s *Store) Unfinished(slug string) (*Run, bool, error) {
 	return run, true, nil
 }
 
+// CloseFacts returns what the close checks need from the latest run. It
+// returns nil when the change has no run.
+func (s *Store) CloseFacts(slug string) (*closing.RunFacts, error) {
+	run, err := s.Latest(slug)
+	if err != nil {
+		if errors.Is(err, ErrNoRun) {
+			return nil, nil
+		}
+		return nil, err
+	}
+	unfinished, _, err := s.Unfinished(slug)
+	if err != nil {
+		return nil, err
+	}
+	facts := &closing.RunFacts{
+		ID:         run.ID,
+		Unfinished: unfinished != nil,
+		Base:       run.Base,
+		Branch:     run.Branch,
+	}
+	if run.Gate != nil {
+		facts.GateStage = run.Gate.Stage
+	}
+	return facts, nil
+}
+
 // FindWorktree returns the unfinished run that owns worktree, and the lane
 // whose worktree it is. lane is nil when worktree is the run's own. The newest
 // run wins when more than one claims the path.

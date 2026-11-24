@@ -5,15 +5,12 @@ import (
 	"fmt"
 	"io"
 	"os"
-	"path"
 	"path/filepath"
 	"strings"
 
 	"github.com/spf13/cobra"
 
-	"github.com/kalverra/good-vibes/internal/change"
-	"github.com/kalverra/good-vibes/internal/config"
-	"github.com/kalverra/good-vibes/internal/docs"
+	"github.com/kalverra/good-vibes/internal/closing"
 	"github.com/kalverra/good-vibes/internal/gitx"
 	"github.com/kalverra/good-vibes/internal/orchestrate"
 )
@@ -48,20 +45,14 @@ func (c *command) done(args []string, force bool) error {
 	if err != nil {
 		return err
 	}
-	decisionsDir, ok := loaded.Config.DecisionsDir(dir)
-	if !ok {
+	if _, ok := loaded.Config.DecisionsDir(dir); !ok {
 		return errors.New(`no "decision" doc type is configured; add [docs.types.decision] to good-vibes.toml`)
 	}
-	scan, err := docs.NewTree(dir, loaded.Config.Docs).Scan()
-	if err != nil {
-		return err
-	}
+	tree := closing.Tree{Dir: dir, Config: loaded.Config}
 	runStore := orchestrate.NewStore(dir)
-	checks := c.doneChecks(decisionsDir, scan, runStore, force)
 
 	store := c.store(loaded, dir)
-	adrPath := func(slug string) string { return change.ADRPath(decisionsDir, slug) }
-	plans := make(map[string]*change.DonePlan, len(args))
+	plans := make(map[string]*closing.Plan, len(args))
 	problems := make([]doneProblem, 0, len(args))
 	seen := make(map[string]bool, len(args))
 	for _, slug := range args {
@@ -73,12 +64,12 @@ func (c *command) done(args []string, force bool) error {
 			continue
 		}
 		seen[slug] = true
-		plan, err := store.PlanDone(slug, change.DoneOptions{
-			ADRPath:    adrPath(slug),
-			Force:      force,
-			Checks:     checks,
-			Provenance: doneProvenance(dir, loaded.Config, runStore, scan, store, slug),
-		})
+		facts, err := runStore.CloseFacts(slug)
+		if err != nil {
+			problems = append(problems, doneProblem{slug: slug, reason: err.Error()})
+			continue
+		}
+		plan, err := closing.Prepare(tree, closing.Request{Slug: slug, Force: force, Run: facts})
 		if err != nil {
 			problems = append(problems, doneProblem{slug: slug, reason: err.Error()})
 			continue
@@ -88,7 +79,7 @@ func (c *command) done(args []string, force bool) error {
 
 	var order []string
 	if len(problems) == 0 {
-		order, err = change.OrderDone(store, args)
+		order, err = closing.Order(store, args)
 		if err != nil {
 			// No order means no change in the batch can close, so every slug
 			// carries the reason.
@@ -108,10 +99,10 @@ func (c *command) done(args []string, force bool) error {
 	closed := make([]string, 0, len(order))
 	var cleanup []string
 	if force {
-		writef(c.app.Stdout, "forced: skipped %s\n", forcedSkips)
+		writef(c.app.Stdout, "forced: skipped %s\n", strings.Join(closing.ForcedSkips(), ", "))
 	}
 	for i, slug := range order {
-		result, err := plans[slug].Apply()
+		result, err := plans[slug].Apply(nil)
 		if err != nil {
 			return fmt.Errorf(
 				"%w; closed: %s; not closed: %s",
@@ -120,8 +111,8 @@ func (c *command) done(args []string, force bool) error {
 				listOrNone(order[i:]),
 			)
 		}
-		writef(c.app.Stdout, "wrote    %s\n", relative(dir, result.ADRPath))
-		writef(c.app.Stdout, "removed  %s\n", relative(dir, result.Removed))
+		writef(c.app.Stdout, "wrote    %s\n", result.ADRPath)
+		writef(c.app.Stdout, "removed  %s\n", result.Removed)
 		closed = append(closed, slug)
 		if err := c.cleanupRun(dir, loaded.Config.Change.BranchPrefix, slug); err != nil {
 			cleanup = append(cleanup, fmt.Sprintf("%s: %v", slug, err))
@@ -135,70 +126,6 @@ func (c *command) done(args []string, force bool) error {
 		)
 	}
 	return nil
-}
-
-// forcedSkips names every check `--force` bypasses, so a forced close reports
-// what did not run. The unfinished-run check and the ADR id clash still run.
-const forcedSkips = "the unfinished-task, open-review, missing-close-out, " +
-	"final-gate, and existing-ADR checks"
-
-// doneChecks builds the checks that need config, the docs tree, or a run store,
-// which `change` cannot import. PlanDone runs them before it renders an ADR, so
-// a batch runs every check before its first write.
-func (c *command) doneChecks(
-	decisionsDir string,
-	scan docs.Scan,
-	runStore *orchestrate.Store,
-	force bool,
-) []change.DoneCheck {
-	adrPath := func(slug string) string { return change.ADRPath(decisionsDir, slug) }
-	return []change.DoneCheck{
-		func(ch *change.Change) error {
-			run, ok, err := runStore.Unfinished(ch.Slug)
-			if err != nil {
-				return err
-			}
-			if ok {
-				return fmt.Errorf(
-					"run %s is unfinished for %q; finish it before closing the change",
-					run.ID,
-					ch.Slug,
-				)
-			}
-			return nil
-		},
-		func(ch *change.Change) error {
-			if force {
-				return nil
-			}
-			run, err := runStore.Latest(ch.Slug)
-			switch {
-			case errors.Is(err, orchestrate.ErrNoRun):
-				return nil
-			case err != nil:
-				return err
-			case run.Gate != nil && run.Gate.Stage != orchestrate.GateStageApproved:
-				return fmt.Errorf(
-					"run %s for %q has not passed the final gate (stage: %s); resume with `good-vibes implement %s --run %s` or use --force",
-					run.ID,
-					ch.Slug,
-					run.Gate.Stage,
-					ch.Slug,
-					run.ID,
-				)
-			}
-			return nil
-		},
-		func(ch *change.Change) error {
-			id := change.ADRID(ch.Slug)
-			for _, doc := range scan.Docs {
-				if doc.Meta.ID == id && doc.Path != adrPath(ch.Slug) {
-					return fmt.Errorf("doc id %q is already used by %s; rename that doc's id", id, doc.Rel)
-				}
-			}
-			return nil
-		},
-	}
 }
 
 // doneProblem is one reason a `done` batch closed nothing.
@@ -286,85 +213,4 @@ func (c *command) cleanupRun(dir, branchPrefix, slug string) error {
 		return err
 	}
 	return nil
-}
-
-// doneProvenance gathers historical code directories and related living doc
-// IDs for a closing change. Gathering is best-effort: missing git state or
-// handoffs leave provenance empty without failing `done`.
-func doneProvenance(
-	dir string,
-	cfg config.Config,
-	runStore *orchestrate.Store,
-	scan docs.Scan,
-	store *change.Store,
-	slug string,
-) change.DoneProvenance {
-	ch, err := store.Get(slug)
-	if err != nil {
-		ch = nil
-	}
-	changedPaths := gatherChangedPaths(dir, runStore, ch, slug)
-	return change.BuildDoneProvenance(
-		relSlash(dir, cfg.ChangesDir(dir)),
-		relSlash(dir, cfg.DocsDir(dir)),
-		slug,
-		scan,
-		changedPaths,
-		ch,
-	)
-}
-
-// gatherChangedPaths returns project-relative paths changed by the change,
-// preferring the latest run's diff from run.Base to its branch or HEAD and
-// falling back to handoff Files touched bullets.
-func gatherChangedPaths(
-	dir string,
-	runStore *orchestrate.Store,
-	ch *change.Change,
-	slug string,
-) []string {
-	if paths, ok := runDiffPaths(dir, runStore, slug); ok {
-		return paths
-	}
-	if ch == nil {
-		return nil
-	}
-	return change.HandoffFilesTouched(ch.HandoffsDir())
-}
-
-// runDiffPaths returns the git diff paths for the latest run of slug when a
-// run with a reachable Base exists.
-func runDiffPaths(dir string, runStore *orchestrate.Store, slug string) ([]string, bool) {
-	run, err := runStore.Latest(slug)
-	if err != nil || run.Base == "" {
-		return nil, false
-	}
-	repo := gitx.New(dir)
-	if !repo.IsRepo() {
-		return nil, false
-	}
-	if _, ok, err := repo.RefHash(run.Base); err != nil || !ok {
-		return nil, false
-	}
-	head := "HEAD"
-	if run.Branch != "" {
-		branchRef := "refs/heads/" + strings.TrimPrefix(run.Branch, "refs/heads/")
-		if _, ok, err := repo.RefHash(branchRef); err == nil && ok {
-			head = branchRef
-		}
-	}
-	paths, err := repo.ChangedBetween(run.Base, head)
-	if err != nil {
-		return nil, false
-	}
-	return paths, true
-}
-
-// relSlash returns target relative to base in slash form, or "" on error.
-func relSlash(base, target string) string {
-	rel, err := filepath.Rel(base, target)
-	if err != nil {
-		return ""
-	}
-	return path.Clean(filepath.ToSlash(rel))
 }

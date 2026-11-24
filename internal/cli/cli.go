@@ -9,6 +9,7 @@ import (
 	"io"
 	"maps"
 	"os"
+	"path"
 	"path/filepath"
 	"strings"
 	"time"
@@ -298,6 +299,15 @@ func relative(dir, path string) string {
 		return path
 	}
 	return rel
+}
+
+// relSlash returns target relative to base in slash form, or "" on error.
+func relSlash(base, target string) string {
+	rel, err := filepath.Rel(base, target)
+	if err != nil {
+		return ""
+	}
+	return path.Clean(filepath.ToSlash(rel))
 }
 
 // writef writes to w and drops the error. A failed write to a terminal or pipe

@@ -677,3 +677,34 @@ func TestStoreLoadsStateWithoutTaskCounts(t *testing.T) {
 	assert.Zero(t, run.Close.TasksTotal, "an old state has no saved counts")
 	assert.Equal(t, "closed (docs/decisions/old-close.md)", closing.Line(run.Close))
 }
+
+func TestStoreCloseFacts(t *testing.T) {
+	t.Parallel()
+	store, _ := newStore(t)
+
+	facts, err := store.CloseFacts("missing")
+	require.NoError(t, err)
+	assert.Nil(t, facts, "a change with no run has no facts")
+
+	run, err := store.New("with-run", "careful", fixedNow)
+	require.NoError(t, err)
+	run.Base = "abc123"
+	run.Branch = "change/with-run"
+	run.Gate = &orchestrate.GateState{Stage: orchestrate.GateStageReview}
+	require.NoError(t, store.Save(run))
+
+	facts, err = store.CloseFacts("with-run")
+	require.NoError(t, err)
+	require.NotNil(t, facts)
+	assert.Equal(t, run.ID, facts.ID)
+	assert.True(t, facts.Unfinished, "a running run is unfinished")
+	assert.Equal(t, orchestrate.GateStageReview, facts.GateStage)
+	assert.Equal(t, "abc123", facts.Base)
+	assert.Equal(t, "change/with-run", facts.Branch)
+
+	run.Status = orchestrate.Done
+	require.NoError(t, store.Save(run))
+	facts, err = store.CloseFacts("with-run")
+	require.NoError(t, err)
+	assert.False(t, facts.Unfinished)
+}

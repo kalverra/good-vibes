@@ -20,25 +20,28 @@ type DoneProvenance struct {
 	Related []string
 }
 
+// Check names tag every problem PlanDone reports. The closing package owns the
+// order the checks run in and builds the skip set from --force.
+const (
+	CheckDesign          = "design"
+	CheckRejected        = "rejected"
+	CheckUnfinishedTasks = "unfinished-tasks"
+	CheckOpenReviews     = "open-reviews"
+	CheckCloseout        = "close-out"
+	CheckExistingADR     = "existing-ADR"
+)
+
 // DoneOptions controls how a change closes.
 type DoneOptions struct {
 	// ADRPath is the absolute path of the decision doc to write.
 	ADRPath string
-	// Force closes a change with unfinished tasks, no close-out, or a close-out
-	// nobody has reviewed, and replaces an existing ADR.
-	Force bool
-	// Checks run inside PlanDone after the change's own checks and before
-	// anything is written. The CLI supplies the ones that need a run store, the
-	// config, or the docs tree, which this package cannot import.
-	Checks []DoneCheck
+	// Skips names the checks this close does not run. The closing package builds
+	// it from --force; a nil or empty set runs every check.
+	Skips map[string]bool
 	// Provenance records the directories touched and living docs related to the
 	// change on the rendered ADR.
 	Provenance DoneProvenance
 }
-
-// DoneCheck is one check `done` runs on a change before it writes anything. A
-// check returns a reason the change is not ready, or nil.
-type DoneCheck func(c *Change) error
 
 // DonePlan is a change that passed every check, with its ADR rendered and ready
 // to write. PlanDone builds it and writes nothing.
@@ -81,27 +84,27 @@ func (s *Store) PlanDone(slug string, opts DoneOptions) (*DonePlan, error) {
 		return nil, err
 	}
 	var problems []string
-	if proposal.Meta.Status == StatusRejected {
-		problems = append(problems, fmt.Sprintf("change %q is rejected; leave it or delete it by hand", slug))
+	add := func(check, message string) {
+		problems = append(problems, check+": "+message)
+	}
+	if !opts.Skips[CheckRejected] && proposal.Meta.Status == StatusRejected {
+		add(CheckRejected, fmt.Sprintf("change %q is rejected; leave it or delete it by hand", slug))
 	}
 
 	design, err := c.LoadDesign()
 	switch {
 	case err == nil:
-		problems = append(problems, designProblems(slug, design, opts.Force)...)
+		problems = append(problems, designProblems(slug, design, opts.Skips)...)
 	case errors.Is(err, fs.ErrNotExist):
-		problems = append(
-			problems,
-			fmt.Sprintf("change %q has no %s; run `good-vibes design %s` first", slug, DesignFile, slug),
-		)
+		add(CheckDesign, fmt.Sprintf("change %q has no %s; run `good-vibes design %s` first", slug, DesignFile, slug))
 	default:
 		return nil, err
 	}
 
 	var closeout []string
-	sections, err := closeoutSections(c, opts.Force)
+	sections, err := closeoutSections(c, opts.Skips[CheckCloseout])
 	if err != nil {
-		problems = append(problems, err.Error())
+		add(CheckCloseout, err.Error())
 	} else {
 		closeout = sections
 	}
@@ -109,14 +112,9 @@ func (s *Store) PlanDone(slug string, opts DoneOptions) (*DonePlan, error) {
 	if err != nil {
 		return nil, err
 	}
-	if !opts.Force {
+	if !opts.Skips[CheckExistingADR] {
 		if err := requireFree(opts.ADRPath, "ADR"); err != nil {
-			problems = append(problems, err.Error())
-		}
-	}
-	for _, check := range opts.Checks {
-		if err := check(c); err != nil {
-			problems = append(problems, err.Error())
+			add(CheckExistingADR, err.Error())
 		}
 	}
 	if len(problems) > 0 {
@@ -130,17 +128,19 @@ func (s *Store) PlanDone(slug string, opts DoneOptions) (*DonePlan, error) {
 	return &DonePlan{slug: slug, adrPath: opts.ADRPath, dir: c.Dir, adr: adr}, nil
 }
 
-// designProblems reports every unfinished task and review in a design.
-func designProblems(slug string, design *Design, force bool) []string {
+// designProblems reports every unfinished task and review in a design. Each
+// problem is tagged with the check that owns it.
+func designProblems(slug string, design *Design, skips map[string]bool) []string {
 	todo, err := design.Todo()
 	if err != nil {
-		return []string{fmt.Sprintf("%s: %s", design.Path, err)}
+		return []string{fmt.Sprintf("%s: %s: %s", CheckDesign, design.Path, err)}
 	}
 	var problems []string
-	if done, total := todo.Counts(); done < total && !force {
+	if done, total := todo.Counts(); done < total && !skips[CheckUnfinishedTasks] {
 		_, next, _ := todo.Next()
 		problems = append(problems, fmt.Sprintf(
-			"change %q has %d of %d tasks done; next: %s; finish it or pass --force",
+			"%s: change %q has %d of %d tasks done; next: %s; finish it or pass --force",
+			CheckUnfinishedTasks,
 			slug,
 			done,
 			total,
@@ -148,10 +148,11 @@ func designProblems(slug string, design *Design, force bool) []string {
 		))
 	}
 	reviews := design.Reviews()
-	if done, total := reviews.Counts(); done < total && !force {
+	if done, total := reviews.Counts(); done < total && !skips[CheckOpenReviews] {
 		next, _ := reviews.Next()
 		problems = append(problems, fmt.Sprintf(
-			"change %q has %d of %d reviews passed; next: %s; pass reviews or use --force",
+			"%s: change %q has %d of %d reviews passed; next: %s; pass reviews or use --force",
+			CheckOpenReviews,
 			slug,
 			done,
 			total,
@@ -161,13 +162,29 @@ func designProblems(slug string, design *Design, force bool) []string {
 	return problems
 }
 
+// WriteADR writes the rendered decision doc and nothing else.
+func (p *DonePlan) WriteADR() error {
+	if err := fsx.WriteFile(p.adrPath, p.adr); err != nil {
+		return fmt.Errorf("write ADR: %w", err)
+	}
+	return nil
+}
+
+// RemoveChange deletes the change folder.
+func (p *DonePlan) RemoveChange() error {
+	if err := os.RemoveAll(p.dir); err != nil {
+		return fmt.Errorf("remove %s: %w", p.dir, err)
+	}
+	return nil
+}
+
 // Apply writes the ADR and removes the change folder.
 func (p *DonePlan) Apply() (*DoneResult, error) {
-	if err := fsx.WriteFile(p.adrPath, p.adr); err != nil {
-		return nil, fmt.Errorf("write ADR: %w", err)
+	if err := p.WriteADR(); err != nil {
+		return nil, err
 	}
-	if err := os.RemoveAll(p.dir); err != nil {
-		return nil, fmt.Errorf("remove %s: %w", p.dir, err)
+	if err := p.RemoveChange(); err != nil {
+		return nil, err
 	}
 	return &DoneResult{ADRPath: p.adrPath, Removed: p.dir}, nil
 }

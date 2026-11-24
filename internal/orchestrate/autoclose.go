@@ -71,9 +71,11 @@ func (r *runner) autoClose() error {
 
 	adrFullPath := change.ADRPath(decisionsDir, r.opts.Slug)
 	adrRelPath := relSlash(worktreeDir, adrFullPath)
+	if err := autoCloseDocIDClash(scan, adrFullPath, r.opts.Slug); err != nil {
+		return r.failAutoClose(state, todo, handoffs, err)
+	}
 	plan, err := l.changes.PlanDone(r.opts.Slug, change.DoneOptions{
 		ADRPath:    adrFullPath,
-		Checks:     []change.DoneCheck{autoCloseDocIDCheck(scan, adrFullPath)},
 		Provenance: provenance,
 	})
 	if err != nil {
@@ -197,16 +199,14 @@ func (r *runner) refreshDocsIndexes(docsTree *docs.Tree, navPath string) error {
 	return err
 }
 
-func autoCloseDocIDCheck(scan docs.Scan, adrPath string) change.DoneCheck {
-	return func(c *change.Change) error {
-		id := change.ADRID(c.Slug)
-		for _, doc := range scan.Docs {
-			if doc.Meta.ID == id && doc.Path != adrPath {
-				return fmt.Errorf("doc id %q is already used by %s; rename that doc's id", id, doc.Rel)
-			}
+func autoCloseDocIDClash(scan docs.Scan, adrPath, slug string) error {
+	id := change.ADRID(slug)
+	for _, doc := range scan.Docs {
+		if doc.Meta.ID == id && doc.Path != adrPath {
+			return fmt.Errorf("doc id %q is already used by %s; rename that doc's id", id, doc.Rel)
 		}
-		return nil
 	}
+	return nil
 }
 
 func closeCheckpointPhase(run *Run, todo *change.Todo) (int, string) {
