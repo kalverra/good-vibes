@@ -761,7 +761,7 @@ func (s *landSession) sign(grouping string) (int, error) {
 	if err != nil {
 		return 0, err
 	}
-	if err := s.c.removeWorktreeForReplay(s.repo, s.run); err != nil {
+	if err := orchestrate.RemoveWorktreeForReplay(s.repo, s.run); err != nil {
 		return 0, err
 	}
 	head, err := s.repo.Replay(s.run.Branch, s.run.Base, plans, true)
@@ -791,7 +791,7 @@ func (s *landSession) cycle(grouping string) (int, error) {
 	if err != nil {
 		return 0, err
 	}
-	if err := s.c.removeWorktreeForReplay(s.repo, s.run); err != nil {
+	if err := orchestrate.RemoveWorktreeForReplay(s.repo, s.run); err != nil {
 		return 0, err
 	}
 	head, err := s.repo.Replay(s.run.Branch, s.run.Base, plans, s.signed)
@@ -915,7 +915,7 @@ func (c *command) replayForLanding(dir string, cfg config.Config, run *orchestra
 	if !repo.IsRepo() {
 		return fmt.Errorf("not a git repository: %s", dir)
 	}
-	if err := c.removeWorktreeForReplay(repo, run); err != nil {
+	if err := orchestrate.RemoveWorktreeForReplay(repo, run); err != nil {
 		return err
 	}
 	head, err := repo.Replay(run.Branch, run.Base, plans, false)

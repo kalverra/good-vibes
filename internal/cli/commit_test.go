@@ -380,14 +380,22 @@ func TestCommitPerTask(t *testing.T) {
 	assert.Contains(t, out, "2 task commit(s), unsigned")
 	assert.Equal(t, "Add two\nAdd one", gitIn(t, run.Worktree, "log", "--format=%s", base+"..HEAD"))
 
-	// Repeating the same replay keeps the history and the head.
-	head := gitIn(t, run.Worktree, "rev-parse", "HEAD")
-	out = h.mustRun("commit", "rate-limit-api")
-	assert.Contains(t, out, "committed gv/rate-limit-api")
-	assert.Equal(t, head, gitIn(t, run.Worktree, "rev-parse", "HEAD"))
-
+	// A stopped run keeps its worktree, so the replay lands under it. The
+	// saved head must match the branch a resume will find.
+	tip := gitIn(t, run.Worktree, "rev-parse", "HEAD")
 	stored, err := orchestrate.NewStore(h.dir).Latest("rate-limit-api")
 	require.NoError(t, err)
+	assert.Equal(t, tip, stored.BranchHead)
+	assert.Equal(t, orchestrate.PerTask, stored.CommitPer)
+
+	// Repeating the same replay keeps the history and the head.
+	out = h.mustRun("commit", "rate-limit-api")
+	assert.Contains(t, out, "committed gv/rate-limit-api")
+	assert.Equal(t, tip, gitIn(t, run.Worktree, "rev-parse", "HEAD"))
+
+	stored, err = orchestrate.NewStore(h.dir).Latest("rate-limit-api")
+	require.NoError(t, err)
+	assert.Equal(t, tip, stored.BranchHead)
 	assert.Equal(t, orchestrate.PerTask, stored.CommitPer)
 }
 

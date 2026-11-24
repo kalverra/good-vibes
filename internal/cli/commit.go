@@ -3,7 +3,6 @@ package cli
 import (
 	"errors"
 	"fmt"
-	"os"
 
 	"github.com/spf13/cobra"
 
@@ -105,36 +104,20 @@ func (c *command) replayRun(slug, per string, sign, merge, checkout bool) error 
 	if len(run.Checkpoints) == 0 {
 		return fmt.Errorf("run %s has no checkpoints", run.ID)
 	}
-	if per == "" {
-		per = run.CommitPer
-	}
-	if per == "" {
-		per = orchestrate.PerTask
-	}
 	if !sign {
 		sign = loaded.Config.Implement.Commit == config.CommitSign
-	}
-	plans, err := orchestrate.CommitPlans(run, per)
-	if err != nil {
-		return err
 	}
 
 	repo := gitx.New(dir)
 	if !repo.IsRepo() {
 		return fmt.Errorf("not a git repository: %s", dir)
 	}
-	removeWorktree := run.Status == orchestrate.Done || merge || checkout
-	if removeWorktree {
-		if err := c.removeWorktreeForReplay(repo, run); err != nil {
-			return err
-		}
-	}
-	head, err := repo.Replay(run.Branch, run.Base, plans, sign)
+	result, err := store.Materialize(repo, run, orchestrate.MaterializeOptions{
+		Per:            per,
+		Sign:           sign,
+		RemoveWorktree: run.Status == orchestrate.Done || merge || checkout,
+	})
 	if err != nil {
-		return err
-	}
-	run.CommitPer = per
-	if err := store.Save(run); err != nil {
 		return err
 	}
 
@@ -146,9 +129,9 @@ func (c *command) replayRun(slug, per string, sign, merge, checkout bool) error 
 		c.app.Stdout,
 		"committed %s at %s (%d %s commit(s), %s)\n",
 		run.Branch,
-		shortHash(head),
-		len(plans),
-		per,
+		shortHash(result.Head),
+		result.Commits,
+		result.Per,
 		kind,
 	)
 	if merge || checkout {
@@ -166,37 +149,6 @@ func (c *command) replayRun(slug, per string, sign, merge, checkout bool) error 
 		}
 	}
 	return nil
-}
-
-// removeWorktreeForReplay removes a run's linked worktree before its branch is
-// replayed. It refuses when the worktree holds edits the last checkpoint does
-// not, so manual work is never discarded.
-func (c *command) removeWorktreeForReplay(repo *gitx.Repo, run *orchestrate.Run) error {
-	if run.Worktree == "" {
-		return nil
-	}
-	info, err := os.Stat(run.Worktree)
-	if err != nil {
-		if errors.Is(err, os.ErrNotExist) {
-			return nil
-		}
-		return fmt.Errorf("check worktree %s: %w", run.Worktree, err)
-	}
-	if !info.IsDir() {
-		return fmt.Errorf("worktree %s is not a directory", run.Worktree)
-	}
-	last := run.Checkpoints[len(run.Checkpoints)-1]
-	current, err := (&gitx.Worktree{Dir: run.Worktree}).Tree()
-	if err != nil {
-		return fmt.Errorf("read worktree %s: %w", run.Worktree, err)
-	}
-	if last.Tree != "" && current != last.Tree {
-		return fmt.Errorf(
-			"worktree %s has changes the run did not checkpoint; commit or discard them before replaying",
-			run.Worktree,
-		)
-	}
-	return repo.RemoveWorktree(run.Worktree)
 }
 
 // shortHash shortens a commit hash for terminal output.
