@@ -136,11 +136,11 @@ The highest layer wins. `config show --origin` names the layer that supplied eac
 
 ```mermaid
 flowchart LR
-  CFG[config: lenses with title, guidance, stages] --> LENS[lens: Load, For]
+  CFG[config: lenses with title, guidance, stages] --> LENS["lens: Load -> Set<br/>Sections, Unfilled, ReviewGuidance"]
   FILE[repo guidance file] --> LENS
-  LENS -->|proposal, design| SCAFFOLD[scaffold: a ## section with the guidance in a comment]
-  LENS -->|status gate| CHECK[check: the section is filled]
-  LENS -->|review| REVIEW[reviewer, handoff-reviewer, final-reviewer: a Lens block in Context]
+  LENS -->|"what sections does this stage add?"| SCAFFOLD[scaffold: a ## section with the guidance in a comment]
+  LENS -->|"is each lens section filled?"| CHECK[check: status gate, then a finding per gap]
+  LENS -->|"what guidance do reviewers get?"| REVIEW[reviewer, handoff-reviewer, final-reviewer: a Lens block in Context]
 ```
 
 A lens feeds the scaffold, `check`, and every reviewer; no lenses leaves all three unchanged.

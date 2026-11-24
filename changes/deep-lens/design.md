@@ -122,5 +122,9 @@ Risk: low (prompt tests pin the reviewer block and the override errors)
 
 - [x] Add `Set.ReviewGuidance` with the `### Lens:` block; `loadReviewPrompts` and `reviewContextError` use it, and
       `appendLensGuidance` is deleted; unexport or remove `For` once nothing outside lens calls it
-- [ ] Update the ARCHITECTURE.md `### Lenses` diagram: the `lens` box answers sections, unfilled sections, and reviewer
+- [x] Update the ARCHITECTURE.md `### Lenses` diagram: the `lens` box answers sections, unfilled sections, and reviewer
       guidance, and each stage edge names the question it asks
+
+## Reviews
+
+- [x] Final review: claude@claude-sonnet-5-5
