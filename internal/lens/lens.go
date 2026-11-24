@@ -6,13 +6,18 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
+	"regexp"
 	"slices"
 	"strings"
 
 	"github.com/kalverra/good-vibes/internal/config"
 	"github.com/kalverra/good-vibes/internal/frontmatter"
+	"github.com/kalverra/good-vibes/internal/markdown"
 	"github.com/kalverra/good-vibes/internal/templates"
 )
+
+// htmlComment matches one closed HTML comment, across lines.
+var htmlComment = regexp.MustCompile(`(?s)<!--.*?-->`)
 
 // Stage is one point in the flow a lens applies to.
 type Stage string
@@ -63,6 +68,41 @@ func (s Set) Sections(stage Stage) []templates.LensSection {
 		sections = append(sections, templates.LensSection{Title: item.Title, Guidance: item.Guidance})
 	}
 	return sections
+}
+
+// Gap is one lens section a change must fill. Missing means the section is
+// absent; otherwise the section is there but holds no prose outside comments.
+type Gap struct {
+	Lens    Lens
+	Missing bool
+}
+
+// Unfilled returns each lens for stage whose section in body is missing or
+// holds only comments, in name order. An unclosed comment runs to the end of
+// the section. A one-line "Not relevant: why" counts as filled.
+func (s Set) Unfilled(stage Stage, body string) []Gap {
+	var gaps []Gap
+	for _, item := range For(s.lenses, stage) {
+		section, ok := markdown.SectionBody(body, item.Title)
+		switch {
+		case !ok:
+			gaps = append(gaps, Gap{Lens: item, Missing: true})
+		case stripComments(section) == "":
+			gaps = append(gaps, Gap{Lens: item})
+		}
+	}
+	return gaps
+}
+
+// stripComments drops HTML comments so a section that only holds the
+// scaffold's guidance still counts as empty. An unclosed comment runs to the
+// end of the section.
+func stripComments(body string) string {
+	text := htmlComment.ReplaceAllString(body, "")
+	if start := strings.Index(text, "<!--"); start >= 0 {
+		text = text[:start]
+	}
+	return strings.TrimSpace(text)
 }
 
 // Load reads every configured lens, sorted by name so each stage lists them the

@@ -112,7 +112,7 @@ Risk: low (scaffold goldens and check message tests pin output; mistakes fail un
 
 - [x] Add `lens.Set`, `New`, `All`, and `Sections`; make `Load` return a `Set`; switch `propose` and `design` to
       `Sections` and delete `cli.lensSections`, with lens tests for stage filtering and name order
-- [ ] Add `Set.Unfilled` and `Gap`, moving the filled rule and comment stripping from `check`; `check` maps gaps to
+- [x] Add `Set.Unfilled` and `Gap`, moving the filled rule and comment stripping from `check`; `check` maps gaps to
       today's findings behind its status gate, and its tests build lenses with `lens.New`
 
 ### Phase 2: Lens answers the reviewer question

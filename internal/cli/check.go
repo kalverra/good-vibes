@@ -46,7 +46,7 @@ good-vibes check --fast`,
 				deps := change.NewDependencies(store, decisionsDir)
 				lenses, lensFindings := check.LoadLenses(dir, loaded.Config)
 				findings = lensFindings
-				findings = append(findings, check.Change(ch, loaded.Config, deps, lenses.All())...)
+				findings = append(findings, check.Change(ch, loaded.Config, deps, lenses)...)
 				docFindings, err := check.Docs(opts)
 				if err != nil {
 					return err

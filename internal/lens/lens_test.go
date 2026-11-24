@@ -3,6 +3,7 @@ package lens_test
 import (
 	"os"
 	"path/filepath"
+	"strings"
 	"testing"
 
 	"github.com/stretchr/testify/assert"
@@ -155,4 +156,68 @@ func TestSectionsFilterStagesInNameOrder(t *testing.T) {
 		set.Sections(lens.StageDesign))
 	assert.Equal(t, []string{"Threat model"}, sectionTitles(set.Sections(lens.StageReview)))
 	assert.Empty(t, set.Sections(lens.Stage("other")))
+}
+
+func TestUnfilledReportsEachGapInNameOrder(t *testing.T) {
+	t.Parallel()
+	set := lens.New(
+		lens.Lens{Name: "threat-model", Title: "Threat model", Stages: []lens.Stage{lens.StageProposal}},
+		lens.Lens{Name: "accessibility", Title: "Accessibility", Stages: []lens.Stage{lens.StageProposal}},
+		lens.Lens{Name: "operations", Title: "Operations", Stages: []lens.Stage{lens.StageProposal}},
+		lens.Lens{Name: "privacy", Title: "Privacy", Stages: []lens.Stage{lens.StageProposal}},
+		lens.Lens{Name: "design-only", Title: "Design only", Stages: []lens.Stage{lens.StageDesign}},
+	)
+
+	body := strings.Join([]string{
+		"## Accessibility",
+		"",
+		"<!-- Keyboard first. -->",
+		"",
+		"## Operations",
+		"",
+		"<!-- Name the pager.",
+		"",
+		"## Privacy",
+		"",
+		"Not relevant: the change adds no input.",
+		"",
+		"## Threat model",
+		"",
+		"<!-- Name each attacker. -->",
+		"",
+		"A burglar can read the audit log.",
+	}, "\n")
+
+	gaps := set.Unfilled(lens.StageProposal, body)
+	require.Len(t, gaps, 2)
+	assert.Equal(t, "accessibility", gaps[0].Lens.Name)
+	assert.False(t, gaps[0].Missing, "a comment-only section is present but empty")
+	assert.Equal(t, "operations", gaps[1].Lens.Name)
+	assert.False(t, gaps[1].Missing, "an unclosed comment runs to the end of the section")
+	designGaps := set.Unfilled(lens.StageDesign, body)
+	require.Len(t, designGaps, 1, "the design lens has no section here")
+	assert.Equal(t, "design-only", designGaps[0].Lens.Name)
+	assert.True(t, designGaps[0].Missing)
+}
+
+func TestUnfilledFlagsMissingSections(t *testing.T) {
+	t.Parallel()
+	set := lens.New(lens.Lens{Name: "threat-model", Title: "Threat model", Stages: []lens.Stage{lens.StageProposal}})
+
+	gaps := set.Unfilled(lens.StageProposal, "## Context\n\nNothing here.\n")
+	require.Len(t, gaps, 1)
+	assert.True(t, gaps[0].Missing)
+	assert.Equal(t, "Threat model", gaps[0].Lens.Title)
+}
+
+func TestUnfilledFindsTitlesWithoutCase(t *testing.T) {
+	t.Parallel()
+	set := lens.New(lens.Lens{Name: "threat-model", Title: "Threat model", Stages: []lens.Stage{lens.StageProposal}})
+
+	assert.Empty(t, set.Unfilled(lens.StageProposal, "## threat MODEL\n\nA burglar can read the audit log.\n"))
+}
+
+func TestUnfilledWithoutLenses(t *testing.T) {
+	t.Parallel()
+	assert.Empty(t, lens.New().Unfilled(lens.StageProposal, ""))
 }
