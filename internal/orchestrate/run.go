@@ -57,6 +57,8 @@ type Options struct {
 	Plan *ResumePlan
 	// Harness resolves adapters. Nil uses harness.Lookup.
 	Harness func(string, harness.Options) (harness.Adapter, error)
+	// PreCheckExec runs one readiness check. Nil uses sh -c.
+	PreCheckExec implement.PreCheckExec
 	// Now is the clock. Nil uses time.Now.
 	Now func() time.Time
 	// Environ tells the display which Herdr this run sits in: HC_TERMINAL_ID
@@ -109,6 +111,17 @@ func Start(ctx context.Context, opts Options) (*Run, error) {
 	// Read dependencies from the main tree before either branch starts, so a
 	// library caller and a resume hit the same gate as the CLI.
 	if err := implement.CheckDependencies(opts.ProjectDir, opts.Config, opts.Slug); err != nil {
+		return nil, err
+	}
+	// Readiness is checked before the run claim, the record, and the worktree,
+	// so a failed start or resume changes nothing. Start and resume read the
+	// current merged checks here; they are environment checks, not saved run
+	// settings.
+	if err := implement.RunPreChecks(ctx, implement.PreCheckOptions{
+		Dir:    opts.ProjectDir,
+		Checks: opts.Config.Implement.PreChecks,
+		Exec:   opts.PreCheckExec,
+	}); err != nil {
 		return nil, err
 	}
 

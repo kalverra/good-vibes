@@ -1,0 +1,226 @@
+package orchestrate_test
+
+import (
+	"context"
+	"errors"
+	"os"
+	"path/filepath"
+	"strings"
+	"testing"
+	"time"
+
+	"github.com/stretchr/testify/assert"
+	"github.com/stretchr/testify/require"
+
+	"github.com/kalverra/good-vibes/internal/change"
+	"github.com/kalverra/good-vibes/internal/config"
+	"github.com/kalverra/good-vibes/internal/fsx"
+	"github.com/kalverra/good-vibes/internal/harness"
+	"github.com/kalverra/good-vibes/internal/implement"
+	"github.com/kalverra/good-vibes/internal/orchestrate"
+)
+
+// preCheckCall records one injected readiness command.
+type preCheckCall struct {
+	dir     string
+	command string
+}
+
+// recordPreChecks returns an exec that records each command and answers with
+// one fixed result.
+func recordPreChecks(calls *[]preCheckCall, runErr error, output string) implement.PreCheckExec {
+	return func(_ context.Context, dir, command string) (string, error) {
+		*calls = append(*calls, preCheckCall{dir: dir, command: command})
+		return output, runErr
+	}
+}
+
+// startWithPreChecks starts or resumes a run with an injected readiness exec.
+func startWithPreChecks(
+	t *testing.T,
+	dir string,
+	cfg config.Config,
+	fake *fakeHarness,
+	plan *orchestrate.ResumePlan,
+	exec implement.PreCheckExec,
+) (*orchestrate.Run, string, error) {
+	t.Helper()
+	out := &strings.Builder{}
+	run, err := orchestrate.Start(context.Background(), orchestrate.Options{
+		ProjectDir:   dir,
+		Config:       cfg,
+		Slug:         runSlug,
+		Mode:         "careful",
+		Plan:         plan,
+		PreCheckExec: exec,
+		Harness: func(string, harness.Options) (harness.Adapter, error) {
+			return fake, nil
+		},
+		Now:    func() time.Time { return fixedNow },
+		Stdout: out,
+		Stderr: out,
+	})
+	return run, out.String(), err
+}
+
+func preCheckConfig(commands ...string) map[string]config.PreCheckConfig {
+	checks := make(map[string]config.PreCheckConfig, len(commands))
+	for _, command := range commands {
+		checks[command] = config.PreCheckConfig{Run: command, Remedy: "Fix " + command + "."}
+	}
+	return checks
+}
+
+func TestStartRunsPreChecksOnceOnEveryStart(t *testing.T) {
+	t.Parallel()
+	dir, cfg := newRunProject(t)
+	cfg.Implement.PreChecks = preCheckConfig("focus", "tools")
+	var calls []preCheckCall
+	exec := recordPreChecks(&calls, nil, "")
+	fake := &fakeHarness{}
+
+	run, output, err := startWithPreChecks(t, dir, cfg, fake, nil, exec)
+	require.NoError(t, err, output)
+	assert.Equal(t, orchestrate.Done, run.Status)
+
+	require.Len(t, calls, 2, "each enabled check runs exactly once per attempt")
+	assert.Equal(t, preCheckCall{dir: dir, command: "focus"}, calls[0])
+	assert.Equal(t, preCheckCall{dir: dir, command: "tools"}, calls[1])
+	assert.DirExists(t, runWorktree(t, dir), "a passing start reaches the existing run setup")
+	assert.NotZero(t, fake.workerCount())
+}
+
+func TestStartPreCheckFailureCreatesNoRunOrWorktree(t *testing.T) {
+	t.Parallel()
+	dir, cfg := newRunProject(t)
+	cfg.Implement.PreChecks = preCheckConfig("focus")
+	var calls []preCheckCall
+	exec := recordPreChecks(&calls, errors.New("exit status 1"), "focus gate denied this change")
+	fake := &fakeHarness{}
+
+	run, _, err := startWithPreChecks(t, dir, cfg, fake, nil, exec)
+
+	require.Error(t, err)
+	assert.Contains(t, err.Error(), "pre-checks failed:")
+	assert.Contains(t, err.Error(), "focus: exit status 1")
+	assert.Contains(t, err.Error(), "focus gate denied this change")
+	assert.Contains(t, err.Error(), "next: Fix focus.")
+	assert.Nil(t, run)
+	assert.Len(t, calls, 1)
+	assert.Zero(t, fake.workerCount(), "no worker turn starts after a failed check")
+	assert.NoDirExists(t, filepath.Join(dir, ".good-vibes", "worktrees"))
+	runs, listErr := orchestrate.NewStore(dir).List()
+	require.NoError(t, listErr)
+	assert.Empty(t, runs, "a failed check creates no run record")
+	proposal, loadErr := change.LoadProposal(filepath.Join(dir, "changes", runSlug, "proposal.md"))
+	require.NoError(t, loadErr)
+	assert.Equal(t, change.StatusDesigned, proposal.Meta.Status)
+}
+
+func TestStartDependencyGateRunsBeforePreChecks(t *testing.T) {
+	t.Parallel()
+	dir, cfg := newRunProject(t)
+	cfg.Implement.PreChecks = preCheckConfig("focus")
+	require.NoError(t, fsx.WriteFile(filepath.Join(dir, "changes", "dep", "proposal.md"), []byte(`---
+slug: dep
+status: designed
+created: "2026-10-28"
+---
+# Dep
+
+## Context
+
+Waiting on this change.
+`)))
+	path := filepath.Join(dir, "changes", runSlug, "proposal.md")
+	data, err := os.ReadFile(path) //nolint:gosec // test temp dir
+	require.NoError(t, err)
+	text := strings.Replace(
+		string(data),
+		"created: \"2026-10-28\"",
+		"created: \"2026-10-28\"\ndepends_on: [dep]",
+		1,
+	)
+	require.NotEqual(t, string(data), text, "proposal has a created line")
+	require.NoError(t, fsx.WriteFile(path, []byte(text)))
+	gitRun(t, dir, "add", "-A")
+	gitRun(t, dir, "commit", "-q", "-m", "add dependency")
+	var calls []preCheckCall
+
+	_, _, err = startWithPreChecks(t, dir, cfg, &fakeHarness{}, nil,
+		recordPreChecks(&calls, nil, ""))
+
+	require.Error(t, err)
+	assert.Contains(t, err.Error(), "depends on unfinished changes:")
+	assert.Contains(t, err.Error(), "dep (designed)")
+	assert.Empty(t, calls, "the dependency gate wins without running a pre-check")
+}
+
+func TestStartPreCheckRunsOncePerAttempt(t *testing.T) {
+	t.Parallel()
+	dir, cfg := newRunProject(t)
+	cfg.Implement.PreChecks = preCheckConfig("focus")
+	var calls []preCheckCall
+	exec := recordPreChecks(&calls, errors.New("not ready"), "")
+
+	_, _, err := startWithPreChecks(t, dir, cfg, &fakeHarness{}, nil, exec)
+	require.Error(t, err)
+	require.Len(t, calls, 1)
+
+	_, _, err = startWithPreChecks(t, dir, cfg, &fakeHarness{}, nil, exec)
+	require.Error(t, err)
+	assert.Len(t, calls, 2, "a second attempt runs the check once more, not zero or twice")
+}
+
+func TestResumePreCheckFailureLeavesSavedRunUnchanged(t *testing.T) {
+	t.Parallel()
+	dir, cfg := newRunProject(t)
+	stopped, _, err := startRun(t, dir, cfg, &fakeHarness{blockWorkerCall: 1}, false)
+	require.ErrorIs(t, err, orchestrate.ErrStopped)
+
+	statePath := filepath.Join(dir, ".good-vibes", "runs", stopped.ID, "state.json")
+	before, readErr := os.ReadFile(statePath) //nolint:gosec // test temp dir
+	require.NoError(t, readErr)
+
+	// A resume reads the current merged checks, not the saved run settings.
+	cfg.Implement.PreChecks = preCheckConfig("focus")
+	var calls []preCheckCall
+	exec := recordPreChecks(&calls, errors.New("exit status 1"), "focus gate denied this change")
+	fake := &fakeHarness{}
+	plan := loadResumePlan(t, dir, cfg, stopped.ID)
+
+	resumed, output, err := startWithPreChecks(t, dir, cfg, fake, plan, exec)
+
+	require.Error(t, err, output)
+	assert.Contains(t, err.Error(), "pre-checks failed:")
+	assert.Len(t, calls, 1)
+	assert.Equal(t, preCheckCall{dir: dir, command: "focus"}, calls[0])
+	assert.Zero(t, fake.workerCount(), "no worker turn settles on a failed resume")
+	after, readErr := os.ReadFile(statePath) //nolint:gosec // test temp dir
+	require.NoError(t, readErr)
+	assert.Equal(t, string(before), string(after), "the saved run is unchanged")
+	assert.Nil(t, resumed)
+	assert.DirExists(t, runWorktree(t, dir), "the resume keeps its existing worktree")
+}
+
+func TestResumePreCheckPassContinuesRun(t *testing.T) {
+	t.Parallel()
+	dir, cfg := newRunProject(t)
+	stopped, _, err := startRun(t, dir, cfg, &fakeHarness{blockWorkerCall: 1}, false)
+	require.ErrorIs(t, err, orchestrate.ErrStopped)
+
+	cfg.Implement.PreChecks = preCheckConfig("focus")
+	var calls []preCheckCall
+	fake := &fakeHarness{}
+	plan := loadResumePlan(t, dir, cfg, stopped.ID)
+
+	resumed, output, err := startWithPreChecks(t, dir, cfg, fake, plan,
+		recordPreChecks(&calls, nil, ""))
+
+	require.NoError(t, err, output)
+	assert.Equal(t, orchestrate.Done, resumed.Status)
+	assert.Equal(t, stopped.ID, resumed.ID)
+	assert.Equal(t, []preCheckCall{{dir: dir, command: "focus"}}, calls,
+		"a resume runs the current checks again from the main project root")
+	assert.NotZero(t, fake.workerCount(), "a passing resume continues the saved loop")
+}

@@ -226,7 +226,7 @@ Complexity: medium (places one shared check across CLI and library start/resume 
 existing records) Risk: medium (a wiring error can block or admit every orchestrated run, but tests directly prove
 record, worktree, and harness behavior)
 
-- [ ] Run the same pre-checks in `orchestrate.Start` after repo and dependency gates and before the run claim, using an
+- [x] Run the same pre-checks in `orchestrate.Start` after repo and dependency gates and before the run claim, using an
       injected execution seam. Test new-start and resume pass/failure, no new record or worktree on failure, an
       unchanged saved run on failed resume, dependency-gate ordering, exactly one execution per attempt, and no
       execution under `--print`. Update `docs/concepts/orchestrated-runs.md` and `docs/reference/commands.md` with the

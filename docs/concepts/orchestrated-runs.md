@@ -160,6 +160,15 @@ Changing a role starts fresh conversations for that phase, and changing one in t
 for the gate. Run settings own `max_rounds`; the roster and final row change agents only, and passing `--max-rounds`
 (`>= 1`) with `--resume` or `--run` overrides and persists the round limit for both the run and the final gate.
 
+## Readiness checks
+
+A start and a resume run every enabled `[implement.pre_checks.<name>]` command in name order from the project root. They
+run after the repository and dependency gates and before the run claim, so a failed check creates no run record or
+worktree and no worker or reviewer turn starts. A failed resume leaves the saved run, its worktree, and its stop reason
+unchanged. Both paths read the current merged user and project checks rather than the saved run settings, so fixing the
+environment lets the same resume proceed. `--print` and `--print --resume` never run a check. The
+[configuration reference](../reference/config.md#pre-checks) covers the fields, merges, and validation.
+
 ## Styles, profiles, and tiers
 
 `implement.style` is `session` or `orchestrated`. The plain `[implement]` settings are enough for an orchestrated run: a

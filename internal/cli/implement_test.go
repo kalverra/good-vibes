@@ -328,6 +328,47 @@ remedy = "This must not run for --print."
 	assert.Equal(t, change.StatusDesigned, proposal.Meta.Status)
 }
 
+func TestImplementOrchestratedPrintSkipsPreChecks(t *testing.T) {
+	t.Parallel()
+	h := newHarness(t)
+	h.mustRun("init")
+	h.designedChange()
+	marker := h.path("precheck-ran")
+	require.NoError(t, fsx.WriteFile(h.path("good-vibes.toml"), []byte(
+		"[implement.pre_checks.focus]\n"+
+			"run = \"touch "+marker+"\"\n"+
+			"remedy = \"This must not run for --print.\"\n",
+	)))
+
+	out := h.mustRun("implement", "rate-limit-api", "--style", "orchestrated", "--print")
+
+	assert.Contains(t, out, "style orchestrated")
+	assert.NoFileExists(t, marker, "an orchestrated --print runs no pre-check")
+	assert.NoDirExists(t, h.path(".good-vibes", "runs"))
+}
+
+func TestImplementResumePrintSkipsPreChecks(t *testing.T) {
+	t.Parallel()
+	h := newHarness(t)
+	h.mustRun("init")
+	h.designedChange()
+	run := stoppedRun(t, h, orchestrate.Roles{
+		Worker:    orchestrate.Role{Harness: "claude", Tier: "mid"},
+		MaxRounds: 3,
+	})
+	marker := h.path("precheck-ran")
+	require.NoError(t, fsx.WriteFile(h.path("good-vibes.toml"), []byte(
+		"[implement.pre_checks.focus]\n"+
+			"run = \"touch "+marker+"\"\n"+
+			"remedy = \"This must not run for --print.\"\n",
+	)))
+
+	out := h.mustRun("implement", "rate-limit-api", "--run", run.ID, "--print")
+
+	assert.Contains(t, out, "resume "+run.ID)
+	assert.NoFileExists(t, marker, "a resume --print runs no pre-check")
+}
+
 func TestImplementPreviewChoosesSingleHarness(t *testing.T) {
 	t.Parallel()
 	h := newHarness(t)
