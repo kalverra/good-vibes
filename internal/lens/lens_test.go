@@ -10,6 +10,7 @@ import (
 
 	"github.com/kalverra/good-vibes/internal/config"
 	"github.com/kalverra/good-vibes/internal/lens"
+	"github.com/kalverra/good-vibes/internal/templates"
 )
 
 func write(t *testing.T, path, content string) {
@@ -22,6 +23,14 @@ func names(lenses []lens.Lens) []string {
 	out := make([]string, 0, len(lenses))
 	for _, item := range lenses {
 		out = append(out, item.Name)
+	}
+	return out
+}
+
+func sectionTitles(sections []templates.LensSection) []string {
+	out := make([]string, 0, len(sections))
+	for _, section := range sections {
+		out = append(out, section.Title)
 	}
 	return out
 }
@@ -47,23 +56,24 @@ func TestLoadReadsLensesInNameOrder(t *testing.T) {
 	}})
 	require.NoError(t, err)
 
-	assert.Equal(t, []string{"accessibility", "threat-model"}, names(got))
-	assert.Equal(t, "Accessibility", got[0].Title)
-	assert.Equal(t, "Keyboard first.", got[0].Guidance)
-	assert.Equal(t, []lens.Stage{lens.StageProposal, lens.StageDesign, lens.StageReview}, got[0].Stages,
+	all := got.All()
+	assert.Equal(t, []string{"accessibility", "threat-model"}, names(all))
+	assert.Equal(t, "Accessibility", all[0].Title)
+	assert.Equal(t, "Keyboard first.", all[0].Guidance)
+	assert.Equal(t, []lens.Stage{lens.StageProposal, lens.StageDesign, lens.StageReview}, all[0].Stages,
 		"an empty stage list means every stage")
-	assert.Equal(t, "Threat model", got[1].Title)
-	assert.Equal(t, "Spoofing, tampering, and reach.", got[1].Guidance,
+	assert.Equal(t, "Threat model", all[1].Title)
+	assert.Equal(t, "Spoofing, tampering, and reach.", all[1].Guidance,
 		"front matter is dropped and the body is trimmed")
-	assert.Equal(t, []lens.Stage{lens.StageProposal, lens.StageReview}, got[1].Stages)
+	assert.Equal(t, []lens.Stage{lens.StageProposal, lens.StageReview}, all[1].Stages)
 }
 
 func TestLoadWithoutLenses(t *testing.T) {
 	t.Parallel()
 	loaded, err := lens.Load(t.TempDir(), config.Config{})
 	require.NoError(t, err)
-	assert.Empty(t, loaded)
-	assert.Empty(t, lens.For(loaded, lens.StageProposal))
+	assert.Empty(t, loaded.All())
+	assert.Empty(t, loaded.Sections(lens.StageProposal))
 }
 
 func TestLoadRejectsBadGuidance(t *testing.T) {
@@ -114,16 +124,35 @@ func TestLoadRejectsBadGuidance(t *testing.T) {
 	}
 }
 
-func TestForKeepsOrderAndFiltersStages(t *testing.T) {
+func TestSectionsFilterStagesInNameOrder(t *testing.T) {
 	t.Parallel()
-	loaded := []lens.Lens{
-		{Name: "threat-model", Stages: []lens.Stage{lens.StageProposal, lens.StageReview}},
-		{Name: "accessibility", Stages: []lens.Stage{lens.StageDesign}},
-		{Name: "operations", Stages: []lens.Stage{lens.StageProposal}},
-	}
+	set := lens.New(
+		lens.Lens{
+			Name:     "threat-model",
+			Title:    "Threat model",
+			Guidance: "Name the attacker.",
+			Stages:   []lens.Stage{lens.StageProposal, lens.StageReview},
+		},
+		lens.Lens{
+			Name:     "accessibility",
+			Title:    "Accessibility",
+			Guidance: "Keyboard first.",
+			Stages:   []lens.Stage{lens.StageDesign},
+		},
+		lens.Lens{
+			Name:     "operations",
+			Title:    "Operations",
+			Guidance: "Name the pager.",
+			Stages:   []lens.Stage{lens.StageProposal},
+		},
+	)
 
-	assert.Equal(t, []string{"threat-model", "operations"}, names(lens.For(loaded, lens.StageProposal)))
-	assert.Equal(t, []string{"accessibility"}, names(lens.For(loaded, lens.StageDesign)))
-	assert.Equal(t, []string{"threat-model"}, names(lens.For(loaded, lens.StageReview)))
-	assert.Empty(t, lens.For(loaded, lens.Stage("other")))
+	assert.Equal(t, []string{"accessibility", "operations", "threat-model"}, names(set.All()),
+		"New keeps the lenses in name order")
+	assert.Equal(t, []string{"Operations", "Threat model"},
+		sectionTitles(set.Sections(lens.StageProposal)))
+	assert.Equal(t, []templates.LensSection{{Title: "Accessibility", Guidance: "Keyboard first."}},
+		set.Sections(lens.StageDesign))
+	assert.Equal(t, []string{"Threat model"}, sectionTitles(set.Sections(lens.StageReview)))
+	assert.Empty(t, set.Sections(lens.Stage("other")))
 }

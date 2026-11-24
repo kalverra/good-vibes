@@ -11,6 +11,7 @@ import (
 
 	"github.com/kalverra/good-vibes/internal/config"
 	"github.com/kalverra/good-vibes/internal/frontmatter"
+	"github.com/kalverra/good-vibes/internal/templates"
 )
 
 // Stage is one point in the flow a lens applies to.
@@ -35,10 +36,39 @@ type Lens struct {
 	Stages []Stage
 }
 
+// Set is the loaded lenses in name order.
+type Set struct{ lenses []Lens }
+
+// New builds a Set from lenses made by hand. It sorts them by name so every
+// stage lists them the same way.
+func New(lenses ...Lens) Set {
+	sorted := slices.Clone(lenses)
+	slices.SortFunc(sorted, func(a, b Lens) int {
+		return strings.Compare(a.Name, b.Name)
+	})
+	return Set{lenses: sorted}
+}
+
+// All returns the lenses in name order.
+func (s Set) All() []Lens {
+	return slices.Clone(s.lenses)
+}
+
+// Sections returns the scaffold sections for one stage, in name order. A stage
+// with no lenses gives no sections.
+func (s Set) Sections(stage Stage) []templates.LensSection {
+	lenses := For(s.lenses, stage)
+	sections := make([]templates.LensSection, 0, len(lenses))
+	for _, item := range lenses {
+		sections = append(sections, templates.LensSection{Title: item.Title, Guidance: item.Guidance})
+	}
+	return sections
+}
+
 // Load reads every configured lens, sorted by name so each stage lists them the
 // same way. Guidance paths are project-relative unless they start with ~/ or
 // are absolute. A missing or unusable guidance file stops the load.
-func Load(projectDir string, cfg config.Config) ([]Lens, error) {
+func Load(projectDir string, cfg config.Config) (Set, error) {
 	names := make([]string, 0, len(cfg.Lenses))
 	for name := range cfg.Lenses {
 		names = append(names, name)
@@ -49,7 +79,7 @@ func Load(projectDir string, cfg config.Config) ([]Lens, error) {
 		entry := cfg.Lenses[name]
 		guidance, err := readGuidance(projectDir, entry.Guidance)
 		if err != nil {
-			return nil, fmt.Errorf("lens %q: %w", name, err)
+			return Set{}, fmt.Errorf("lens %q: %w", name, err)
 		}
 		stages := make([]Stage, 0, len(entry.StagesOrDefault()))
 		for _, stage := range entry.StagesOrDefault() {
@@ -62,7 +92,7 @@ func Load(projectDir string, cfg config.Config) ([]Lens, error) {
 			Stages:   stages,
 		})
 	}
-	return lenses, nil
+	return New(lenses...), nil
 }
 
 // For returns the lenses that apply to one stage, in their loaded order.

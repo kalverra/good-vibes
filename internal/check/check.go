@@ -73,7 +73,7 @@ func All(store *change.Store, opts Options) ([]Finding, error) {
 	decisionsDir, _ := opts.Config.DecisionsDir(opts.ProjectDir)
 	deps := change.NewDependencies(store, decisionsDir)
 	lenses, lensFindings := LoadLenses(opts.ProjectDir, opts.Config)
-	findings, err := Changes(store, opts.Config, deps, lenses)
+	findings, err := Changes(store, opts.Config, deps, lenses.All())
 	if err != nil {
 		return nil, err
 	}
@@ -90,12 +90,12 @@ func All(store *change.Store, opts Options) ([]Finding, error) {
 // LoadLenses reads the configured lenses for one check run. A guidance file
 // that fails to load is one finding on the config file, never one per change,
 // because the problem belongs to the project and not to any change.
-func LoadLenses(projectDir string, cfg config.Config) ([]lens.Lens, []Finding) {
+func LoadLenses(projectDir string, cfg config.Config) (lens.Set, []Finding) {
 	lenses, err := lens.Load(projectDir, cfg)
 	if err == nil {
 		return lenses, nil
 	}
-	return nil, []Finding{{
+	return lens.Set{}, []Finding{{
 		Path:     filepath.Join(projectDir, config.ProjectFile),
 		Rule:     "lens",
 		Severity: Error,

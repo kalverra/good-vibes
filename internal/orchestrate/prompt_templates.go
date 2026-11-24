@@ -54,7 +54,7 @@ func loadReviewPrompts(cfg config.Config, projectDir string) (promptSet, error) 
 	if err != nil {
 		return promptSet{}, err
 	}
-	reviewLenses := lens.For(lenses, lens.StageReview)
+	reviewLenses := lens.For(lenses.All(), lens.StageReview)
 	context, err := loadReviewContext(projectDir, cfg.Implement.ReviewContext)
 	if err != nil {
 		return promptSet{}, err
