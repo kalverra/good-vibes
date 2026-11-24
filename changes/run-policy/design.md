@@ -187,6 +187,6 @@ tests cover most paths)
       final verify, and teams to it, including `loadReviewPrompts`, `reviewContextError`, the final gate, and
       `FinalFallback`. Make `PlanResume` read teams and final verify from the policy. Delete `applyRunSettings`, with a
       resume test that a saved prompt override survives a config change.
-- [ ] Make `cli` read the land mode and the `status` final verify fallback from the policy, deleting `landMode`.
+- [x] Make `cli` read the land mode and the `status` final verify fallback from the policy, deleting `landMode`.
 - [ ] Docs: update the run-record and resume passages in `docs/concepts/orchestrated-runs.md` so they name the run
       policy as the one place saved settings meet config.

@@ -92,6 +92,24 @@ func TestApplyLandMergesDoneRun(t *testing.T) {
 	assert.NoDirExists(t, run.Worktree)
 }
 
+func TestApplyLandUsesSavedLandOverConfig(t *testing.T) {
+	t.Parallel()
+	h := newHarness(t)
+	_, run := checkpointedRun(t, h)
+	run.Status = orchestrate.Done
+	run.Settings = orchestrate.RunSettings{ReviewerSession: "task", Land: config.LandCheckout}
+	require.NoError(t, orchestrate.NewStore(h.dir).Save(run))
+	var out bytes.Buffer
+
+	err := cli.LandForTest(
+		h.dir, landTestConfig(config.LandMerge), run, false, strings.NewReader(""), &out, &out,
+	)
+	require.NoError(t, err)
+
+	assert.Contains(t, out.String(), "checked out gv/rate-limit-api")
+	assert.NotContains(t, out.String(), "merged")
+}
+
 func TestApplyLandNeverLandsStoppedRun(t *testing.T) {
 	t.Parallel()
 	h := newHarness(t)

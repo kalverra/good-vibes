@@ -268,19 +268,7 @@ func blockerPaths(blockers []gitx.LandBlocker) []string {
 	return paths
 }
 
-// landMode returns the landing choice a run ends with. A saved choice wins;
-// an older run falls back to config, and an unset config asks.
-func landMode(cfg config.Config, run *orchestrate.Run) string {
-	if run != nil && run.Settings.Land != "" {
-		return run.Settings.Land
-	}
-	if cfg.Implement.Final.Land != "" {
-		return cfg.Implement.Final.Land
-	}
-	return config.LandAsk
-}
-
-// applyLand lands a done run the way its settings ask. It never lands a
+// applyLand lands a done run the way its policy asks. It never lands a
 // stopped run: a person resumes or commits that one.
 func (c *command) applyLand(dir string, cfg config.Config, run *orchestrate.Run, interactive bool) error {
 	if run == nil || run.Status != orchestrate.Done {
@@ -291,7 +279,7 @@ func (c *command) applyLand(dir string, cfg config.Config, run *orchestrate.Run,
 	if err := c.replayForLanding(dir, cfg, run); err != nil {
 		return err
 	}
-	mode := landMode(cfg, run)
+	mode := orchestrate.PolicyFor(run, cfg).Land
 	switch mode {
 	case config.LandMerge, config.LandCheckout:
 		if c.canLandScreen(interactive) {

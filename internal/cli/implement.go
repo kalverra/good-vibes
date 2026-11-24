@@ -879,7 +879,7 @@ func (c *command) printRunPlan(
 		writeRolePlan(c.app.Stdout, plan.Roles, plan.Final)
 		writeRatingRoster(c.app.Stdout, plan.Roster, hasFinalReviewers(plan.Final), phaseRatings)
 		writeFinalPlan(c.app.Stdout, plan.Final, plan.FinalVerify)
-		writeLandPlan(c.app.Stdout, landMode(cfg, run))
+		writeLandPlan(c.app.Stdout, orchestrate.PolicyFor(run, cfg).Land)
 		writef(c.app.Stdout, "max rounds %d\n", plan.Roles.MaxRounds)
 		writef(c.app.Stdout, "teams %d\n", plan.Teams)
 		return nil
@@ -940,7 +940,7 @@ func (c *command) printRunPlan(
 	writeRolePlan(c.app.Stdout, roles, final)
 	writeRatingRoster(c.app.Stdout, roster, hasFinalReviewers(final), todoRatings(todo))
 	writeFinalPlan(c.app.Stdout, final, cfg.Implement.Final.Verify)
-	writeLandPlan(c.app.Stdout, landMode(cfg, nil))
+	writeLandPlan(c.app.Stdout, orchestrate.PolicyFor(nil, cfg).Land)
 	writef(c.app.Stdout, "ui %s\n", ui)
 	writef(c.app.Stdout, "max rounds %d\n", roles.MaxRounds)
 	if groups := todo.Groups(); len(groups) > 0 {

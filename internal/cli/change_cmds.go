@@ -593,10 +593,7 @@ func (c *command) printStatus(cfg config.Config, ch *change.Change, dir string) 
 				writef(out, "reviewer %d: %s\n", i+1, reviewer)
 			}
 		}
-		final, verify := run.Final, run.Settings.FinalVerify
-		if verify.Empty() {
-			verify = cfg.Implement.Final.Verify
-		}
+		final, verify := run.Final, orchestrate.PolicyFor(run, cfg).FinalVerify
 		if plan, err := orchestrate.PlanResume(orchestrate.ResumeInput{Run: run, Config: cfg}); err == nil {
 			final, verify = plan.Final, plan.FinalVerify
 		}
