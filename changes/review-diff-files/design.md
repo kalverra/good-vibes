@@ -326,7 +326,7 @@ Risk: medium (a wrong rule silently hides source from review; tests cover the ru
       write `generated.diff` with generated files marked in the index. Cover the precedence fixture from Verification,
       the `check-attr` failure fallback, and the git process budget. Add **Generated file** to `GLOSSARY.md`, saying how
       it differs from **Generated region**.
-- [ ] Docs: add `implement.review_generated` and the built-in list to `docs/reference/config.md`, and say how to pull a
+- [x] Docs: add `implement.review_generated` and the built-in list to `docs/reference/config.md`, and say how to pull a
       file back into review with `linguist-generated=false`.
 
 ### Phase 3: Send reviewers the packet

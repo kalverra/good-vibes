@@ -7,8 +7,8 @@ tags: [config]
 covers:
   - internal/config
 budget:
-  max_lines: 820
-  reason: Each section maps to one config table; splitting it would break the key tables and their anchors, including close-out and publishing keys.
+  max_lines: 850
+  reason: Each section maps to one config table; splitting it would break the key tables and their anchors, including close-out, publishing, and generated-file entries.
 ---
 
 # Configuration
@@ -129,6 +129,7 @@ already uses the XDG path, and Windows uses `%AppData%\good-vibes\config.toml`.
 | `implement.closeout.auto_close` | `true` | Fold closeout.md into the decision ADR and remove changes/<slug>/ before landing. |
 | `implement.ignore_harnesses` | `[]` | Harnesses hidden from the picker and `models` |
 | `implement.review_context` | `[]` | Files whose contents the first turn of each reviewer conversation includes |
+| `implement.review_generated` | `[]` | Path globs whose files are generated and left out of source review, in addition to the built-in lockfile, vendor, and build list |
 | `implement.prompts.reviewer` | `""` | Replacement task-review prompt template |
 | `implement.prompts.handoff_reviewer` | `""` | Replacement handoff-review prompt template |
 | `implement.prompts.final_worker` | `""` | Replacement final gate fix prompt template |
@@ -566,6 +567,22 @@ The turn fails softly: a turn error, timeout, missing file, or invalid file afte
 with `close-out: not written (<reason>)` and skips auto-close so `gv-close` and `good-vibes done` still work. An
 existing close-out is kept without starting a turn. The run saves these settings at start so a resume never repeats a
 finished step. See [close-out](../concepts/orchestrated-runs.md#close-out).
+
+### Generated files
+
+`implement.review_generated` adds path globs to the built-in generated list, in the glob style `covers` uses, for
+example `review_generated = ["internal/db/**"]`. The built-in list marks common lockfiles (`go.sum`,
+`package-lock.json`, `npm-shrinkwrap.json`, `yarn.lock`, `pnpm-lock.yaml`, `bun.lock`, `bun.lockb`, `Cargo.lock`,
+`poetry.lock`, `uv.lock`, `Pipfile.lock`, `Gemfile.lock`, `composer.lock`, `flake.lock`), the `vendor/`,
+`node_modules/`, and `third_party/` folders at any depth, and build output by extension (`*.min.js`, `*.min.css`,
+`*.map`, `*.pb.go`, `*_pb2.py`, `*_pb2_grpc.py`, `*.pb.ts`). A comment line in the first 1 KiB that holds
+`Code generated … DO NOT EDIT.` or `@generated` marks the file too; a deleted file uses its first removed hunk, and a
+rename is judged by its new path.
+
+A git attribute wins over the lists. `linguist-generated`, `linguist-vendored`, or `gitlab-generated` set to `true`
+marks a file; `false` or `unset` keeps it in review. Set `go.sum linguist-generated=false` in `.gitattributes` to pull
+a built-in match back into review. The reviewer's index marks each generated file with its reason and leaves its patch
+in `generated.diff`.
 
 ### Reviewer standards and prompts
 
