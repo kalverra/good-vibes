@@ -120,7 +120,7 @@ Risk: low (scaffold goldens and check message tests pin output; mistakes fail un
 Complexity: low (one formatter moves; the `.Context` guard logic stays and only its input changes)
 Risk: low (prompt tests pin the reviewer block and the override errors)
 
-- [ ] Add `Set.ReviewGuidance` with the `### Lens:` block; `loadReviewPrompts` and `reviewContextError` use it, and
+- [x] Add `Set.ReviewGuidance` with the `### Lens:` block; `loadReviewPrompts` and `reviewContextError` use it, and
       `appendLensGuidance` is deleted; unexport or remove `For` once nothing outside lens calls it
 - [ ] Update the ARCHITECTURE.md `### Lenses` diagram: the `lens` box answers sections, unfilled sections, and reviewer
       guidance, and each stage edge names the question it asks

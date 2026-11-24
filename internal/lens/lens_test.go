@@ -221,3 +221,66 @@ func TestUnfilledWithoutLenses(t *testing.T) {
 	t.Parallel()
 	assert.Empty(t, lens.New().Unfilled(lens.StageProposal, ""))
 }
+
+func TestReviewGuidanceWithoutReviewLenses(t *testing.T) {
+	t.Parallel()
+	assert.Empty(t, lens.New().ReviewGuidance())
+	assert.Empty(t, lens.New(
+		lens.Lens{Name: "threat-model", Title: "Threat model", Stages: []lens.Stage{lens.StageProposal}},
+		lens.Lens{Name: "accessibility", Title: "Accessibility", Stages: []lens.Stage{lens.StageDesign}},
+	).ReviewGuidance(), "proposal- and design-only lenses stay out")
+}
+
+func TestReviewGuidanceJoinsReviewLensesInNameOrder(t *testing.T) {
+	t.Parallel()
+	set := lens.New(
+		lens.Lens{
+			Name:     "threat-model",
+			Title:    "Threat model",
+			Guidance: "Name the attacker.",
+			Stages:   []lens.Stage{lens.StageReview},
+		},
+		lens.Lens{
+			Name:     "accessibility",
+			Title:    "Accessibility",
+			Guidance: "Keyboard first.",
+			Stages:   []lens.Stage{lens.StageReview},
+		},
+		lens.Lens{
+			Name:     "design-only",
+			Title:    "Design only",
+			Guidance: "Name the seam.",
+			Stages:   []lens.Stage{lens.StageDesign},
+		},
+	)
+
+	assert.Equal(t, strings.Join([]string{
+		"### Lens: Accessibility",
+		"",
+		"Judge the change against this lens. A point it fails is a `## Bad` issue.",
+		"",
+		"Keyboard first.",
+		"",
+		"### Lens: Threat model",
+		"",
+		"Judge the change against this lens. A point it fails is a `## Bad` issue.",
+		"",
+		"Name the attacker.",
+	}, "\n"), set.ReviewGuidance())
+}
+
+func TestReviewGuidanceWithOneReviewLens(t *testing.T) {
+	t.Parallel()
+	set := lens.New(lens.Lens{
+		Name:     "threat-model",
+		Title:    "Threat model",
+		Guidance: "Name the attacker.",
+		Stages:   []lens.Stage{lens.StageReview},
+	})
+
+	assert.Equal(t,
+		"### Lens: Threat model\n\n"+
+			"Judge the change against this lens. A point it fails is a `## Bad` issue.\n\n"+
+			"Name the attacker.",
+		set.ReviewGuidance())
+}

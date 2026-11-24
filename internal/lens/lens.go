@@ -62,7 +62,7 @@ func (s Set) All() []Lens {
 // Sections returns the scaffold sections for one stage, in name order. A stage
 // with no lenses gives no sections.
 func (s Set) Sections(stage Stage) []templates.LensSection {
-	lenses := For(s.lenses, stage)
+	lenses := forStage(s.lenses, stage)
 	sections := make([]templates.LensSection, 0, len(lenses))
 	for _, item := range lenses {
 		sections = append(sections, templates.LensSection{Title: item.Title, Guidance: item.Guidance})
@@ -82,7 +82,7 @@ type Gap struct {
 // the section. A one-line "Not relevant: why" counts as filled.
 func (s Set) Unfilled(stage Stage, body string) []Gap {
 	var gaps []Gap
-	for _, item := range For(s.lenses, stage) {
+	for _, item := range forStage(s.lenses, stage) {
 		section, ok := markdown.SectionBody(body, item.Title)
 		switch {
 		case !ok:
@@ -103,6 +103,20 @@ func stripComments(body string) string {
 		text = text[:start]
 	}
 	return strings.TrimSpace(text)
+}
+
+// ReviewGuidance returns the "### Lens:" blocks for review-stage lenses, joined
+// by blank lines, or "" when none apply.
+func (s Set) ReviewGuidance() string {
+	blocks := make([]string, 0, len(s.lenses))
+	for _, item := range forStage(s.lenses, StageReview) {
+		blocks = append(blocks, fmt.Sprintf(
+			"### Lens: %s\n\nJudge the change against this lens. A point it fails is a `## Bad` issue.\n\n%s",
+			item.Title,
+			item.Guidance,
+		))
+	}
+	return strings.Join(blocks, "\n\n")
 }
 
 // Load reads every configured lens, sorted by name so each stage lists them the
@@ -135,8 +149,8 @@ func Load(projectDir string, cfg config.Config) (Set, error) {
 	return New(lenses...), nil
 }
 
-// For returns the lenses that apply to one stage, in their loaded order.
-func For(lenses []Lens, stage Stage) []Lens {
+// forStage returns the lenses that apply to one stage, in their loaded order.
+func forStage(lenses []Lens, stage Stage) []Lens {
 	var out []Lens
 	for _, item := range lenses {
 		if slices.Contains(item.Stages, stage) {
