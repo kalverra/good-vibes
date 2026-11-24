@@ -54,12 +54,16 @@ func loadReviewPrompts(cfg config.Config, projectDir string) (promptSet, error) 
 	if err != nil {
 		return promptSet{}, err
 	}
-	reviewLenses := lens.For(lenses, lens.StageReview)
 	context, err := loadReviewContext(projectDir, cfg.Implement.ReviewContext)
 	if err != nil {
 		return promptSet{}, err
 	}
-	context = appendLensGuidance(context, reviewLenses)
+	if guidance := lenses.ReviewGuidance(); guidance != "" {
+		if context != "" {
+			context += "\n\n"
+		}
+		context += guidance
+	}
 
 	reviewer, reviewerSource, err := loadPromptTemplate(
 		reviewerTemplate,
@@ -70,7 +74,7 @@ func loadReviewPrompts(cfg config.Config, projectDir string) (promptSet, error) 
 		return promptSet{}, fmt.Errorf("implement.prompts.reviewer: %w", err)
 	}
 	if context != "" && !strings.Contains(reviewerSource, ".Context") {
-		return promptSet{}, reviewContextError("implement.prompts.reviewer", cfg, reviewLenses)
+		return promptSet{}, reviewContextError("implement.prompts.reviewer", cfg, lenses)
 	}
 
 	handoff, handoffSource, err := loadPromptTemplate(
@@ -82,7 +86,7 @@ func loadReviewPrompts(cfg config.Config, projectDir string) (promptSet, error) 
 		return promptSet{}, fmt.Errorf("implement.prompts.handoff_reviewer: %w", err)
 	}
 	if context != "" && !strings.Contains(handoffSource, ".Context") {
-		return promptSet{}, reviewContextError("implement.prompts.handoff_reviewer", cfg, reviewLenses)
+		return promptSet{}, reviewContextError("implement.prompts.handoff_reviewer", cfg, lenses)
 	}
 
 	integration, _, err := loadPromptTemplate(integrationTemplate, "", projectDir)
@@ -108,7 +112,7 @@ func loadReviewPrompts(cfg config.Config, projectDir string) (promptSet, error) 
 		return promptSet{}, fmt.Errorf("implement.prompts.final_reviewer: %w", err)
 	}
 	if context != "" && !strings.Contains(finalReviewerSource, ".Context") {
-		return promptSet{}, reviewContextError("implement.prompts.final_reviewer", cfg, reviewLenses)
+		return promptSet{}, reviewContextError("implement.prompts.final_reviewer", cfg, lenses)
 	}
 
 	finalReviewerDocs, _, err := loadPromptTemplate(finalReviewerDocsTemplate, "", projectDir)
@@ -138,29 +142,12 @@ func loadReviewPrompts(cfg config.Config, projectDir string) (promptSet, error) 
 	}, nil
 }
 
-// appendLensGuidance puts the review-stage lens guidance after the review
-// context files, so every reviewer sees the repo's own standards.
-func appendLensGuidance(context string, lenses []lens.Lens) string {
-	parts := make([]string, 0, len(lenses)+1)
-	if context != "" {
-		parts = append(parts, context)
-	}
-	for _, item := range lenses {
-		parts = append(parts, fmt.Sprintf(
-			"### Lens: %s\n\nJudge the change against this lens. A point it fails is a `## Bad` issue.\n\n%s",
-			item.Title,
-			item.Guidance,
-		))
-	}
-	return strings.Join(parts, "\n\n")
-}
-
 // reviewContextError names the settings that feed an override's missing
 // .Context, so the fix is visible whether the context comes from files, lenses,
 // or both.
-func reviewContextError(label string, cfg config.Config, reviewLenses []lens.Lens) error {
+func reviewContextError(label string, cfg config.Config, lenses lens.Set) error {
 	switch {
-	case len(reviewLenses) == 0:
+	case lenses.ReviewGuidance() == "":
 		return fmt.Errorf(
 			"%s does not use .Context; add {{.Context}} or remove implement.review_context",
 			label,

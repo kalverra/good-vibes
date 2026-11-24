@@ -73,7 +73,7 @@ good-vibes propose guarded-shape --amends architecture,glossary`,
 				DependsOn: dependencies,
 				Tickets:   refs,
 				Amends:    amended,
-				Lenses:    lensSections(lens.For(lenses, lens.StageProposal)),
+				Lenses:    lenses.Sections(lens.StageProposal),
 			})
 			if err != nil {
 				return err
@@ -134,16 +134,6 @@ func normalizeAmends(values []string) []string {
 		}
 	}
 	return names
-}
-
-// lensSections turns loaded lenses into the scaffold's sections, keeping the
-// loader's name order.
-func lensSections(lenses []lens.Lens) []templates.LensSection {
-	sections := make([]templates.LensSection, 0, len(lenses))
-	for _, item := range lenses {
-		sections = append(sections, templates.LensSection{Title: item.Title, Guidance: item.Guidance})
-	}
-	return sections
 }
 
 func (c *command) ticketCmd() *cobra.Command {
@@ -330,7 +320,7 @@ func (c *command) writeOrConfirmDesign(
 		content, err := templates.Render(templates.TemplateDesign, templates.Data{
 			Slug:   ch.Slug,
 			Title:  title,
-			Lenses: lensSections(lens.For(lenses, lens.StageDesign)),
+			Lenses: lenses.Sections(lens.StageDesign),
 		})
 		if err != nil {
 			return err

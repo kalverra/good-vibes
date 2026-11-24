@@ -10,7 +10,6 @@ import (
 	"os"
 	"path"
 	"path/filepath"
-	"regexp"
 	"strings"
 
 	"github.com/kalverra/good-vibes/internal/change"
@@ -34,9 +33,6 @@ const (
 
 // DesignSections are the sections every design must have.
 var DesignSections = []string{"Context", "Approach", "Verification", "Risks", "TODO"}
-
-// htmlComment matches one closed HTML comment, across lines.
-var htmlComment = regexp.MustCompile(`(?s)<!--.*?-->`)
 
 // Finding is one rule violation.
 type Finding struct {
@@ -90,12 +86,12 @@ func All(store *change.Store, opts Options) ([]Finding, error) {
 // LoadLenses reads the configured lenses for one check run. A guidance file
 // that fails to load is one finding on the config file, never one per change,
 // because the problem belongs to the project and not to any change.
-func LoadLenses(projectDir string, cfg config.Config) ([]lens.Lens, []Finding) {
+func LoadLenses(projectDir string, cfg config.Config) (lens.Set, []Finding) {
 	lenses, err := lens.Load(projectDir, cfg)
 	if err == nil {
 		return lenses, nil
 	}
-	return nil, []Finding{{
+	return lens.Set{}, []Finding{{
 		Path:     filepath.Join(projectDir, config.ProjectFile),
 		Rule:     "lens",
 		Severity: Error,
@@ -108,7 +104,7 @@ func Changes(
 	store *change.Store,
 	cfg config.Config,
 	deps change.Dependencies,
-	lenses []lens.Lens,
+	lenses lens.Set,
 ) ([]Finding, error) {
 	changes, err := store.List()
 	if err != nil {
@@ -292,7 +288,7 @@ func docFinding(finding docs.Finding) Finding {
 
 // Change validates one change and returns every finding, most severe first by
 // file order. It does not stop at the first problem.
-func Change(c *change.Change, cfg config.Config, deps change.Dependencies, lenses []lens.Lens) []Finding {
+func Change(c *change.Change, cfg config.Config, deps change.Dependencies, lenses lens.Set) []Finding {
 	proposal, err := c.LoadProposal()
 	if err != nil {
 		return []Finding{{
@@ -313,52 +309,39 @@ func Change(c *change.Change, cfg config.Config, deps change.Dependencies, lense
 // proposalLensFindings requires a filled section for each proposal-stage lens
 // while the change is still proposed. A lens added after acceptance must not
 // fail a change that has moved past the proposal.
-func proposalLensFindings(c *change.Change, proposal *change.Proposal, lenses []lens.Lens) []Finding {
+func proposalLensFindings(c *change.Change, proposal *change.Proposal, lenses lens.Set) []Finding {
 	if proposal.Meta.Status != change.StatusProposed {
 		return nil
 	}
-	return lensSectionFindings(c.ProposalPath(), proposal.Body, lens.For(lenses, lens.StageProposal))
+	return lensSectionFindings(c.ProposalPath(), lenses.Unfilled(lens.StageProposal, proposal.Body))
 }
 
-// lensSectionFindings reports a lens whose section is missing or holds only
-// comments. A one-line "Not relevant: why" counts as filled.
-func lensSectionFindings(path, body string, lenses []lens.Lens) []Finding {
+// lensSectionFindings reports a gap with today's two messages. The rule that a
+// section is missing or comment-only lives on lens.Set.Unfilled.
+func lensSectionFindings(path string, gaps []lens.Gap) []Finding {
 	var findings []Finding
-	for _, item := range lenses {
-		section, ok := markdown.SectionBody(body, item.Title)
-		switch {
-		case !ok:
+	for _, gap := range gaps {
+		if gap.Missing {
 			findings = append(findings, Finding{
 				Path:     path,
 				Rule:     "lens",
 				Severity: Error,
-				Message:  fmt.Sprintf(`missing "## %s" section for lens %q`, item.Title, item.Name),
+				Message:  fmt.Sprintf(`missing "## %s" section for lens %q`, gap.Lens.Title, gap.Lens.Name),
 			})
-		case stripComments(section) == "":
-			findings = append(findings, Finding{
-				Path:     path,
-				Rule:     "lens",
-				Severity: Error,
-				Message: fmt.Sprintf(
-					`"## %s" section for lens %q has no prose outside its guidance comment`,
-					item.Title,
-					item.Name,
-				),
-			})
+			continue
 		}
+		findings = append(findings, Finding{
+			Path:     path,
+			Rule:     "lens",
+			Severity: Error,
+			Message: fmt.Sprintf(
+				`"## %s" section for lens %q has no prose outside its guidance comment`,
+				gap.Lens.Title,
+				gap.Lens.Name,
+			),
+		})
 	}
 	return findings
-}
-
-// stripComments drops HTML comments so a section that only holds the
-// scaffold's guidance still counts as empty. An unclosed comment runs to the
-// end of the section.
-func stripComments(body string) string {
-	text := htmlComment.ReplaceAllString(body, "")
-	if start := strings.Index(text, "<!--"); start >= 0 {
-		text = text[:start]
-	}
-	return strings.TrimSpace(text)
 }
 
 // ticketFindings warns when a linked ticket names a system that cannot answer a
@@ -491,7 +474,7 @@ func proposalFindings(c *change.Change, proposal *change.Proposal, cfg config.Co
 
 // designFindings checks the design file when it exists, and requires it once a
 // change reaches designed.
-func designFindings(c *change.Change, status change.Status, lenses []lens.Lens) []Finding {
+func designFindings(c *change.Change, status change.Status, lenses lens.Set) []Finding {
 	path := c.DesignPath()
 	design, err := c.LoadDesign()
 	if err != nil {
@@ -519,7 +502,7 @@ func designFindings(c *change.Change, status change.Status, lenses []lens.Lens) 
 		}
 	}
 	if status == change.StatusAccepted || status == change.StatusDesigned {
-		findings = append(findings, lensSectionFindings(path, design.Body, lens.For(lenses, lens.StageDesign))...)
+		findings = append(findings, lensSectionFindings(path, lenses.Unfilled(lens.StageDesign, design.Body))...)
 	}
 	todo, err := design.Todo()
 	if err != nil {
