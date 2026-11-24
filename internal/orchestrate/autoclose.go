@@ -121,6 +121,9 @@ func (r *runner) autoClose() error {
 	state.Status = CloseDone
 	state.ADRPath = adrRelPath
 	state.Reason = ""
+	if todo != nil {
+		state.TasksDone, state.TasksTotal = todo.Counts()
+	}
 	if err := r.save(); err != nil {
 		return err
 	}

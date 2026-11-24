@@ -258,6 +258,46 @@ func TestRunAutoCloseRealCommitMode(t *testing.T) {
 	assert.Contains(t, logOut, "docs/decisions/rate-limit-api.md")
 }
 
+func TestRunAutoCloseResumeReportsTaskCounts(t *testing.T) {
+	t.Parallel()
+	dir, cfg := newRunProjectWithDesign(t, runOnePhaseDesign)
+	cfg.Implement.Closeout.Enabled = true
+	cfg.Implement.Closeout.AutoClose = true
+
+	run, output, err := startRun(t, dir, cfg, &fakeHarness{}, false)
+	require.NoError(t, err, output)
+	require.Equal(t, orchestrate.Done, run.Status)
+	require.NotNil(t, run.Close)
+	require.Equal(t, orchestrate.CloseDone, run.Close.Status)
+	require.Equal(t, 1, run.Close.TasksDone, "the close saves the task counts")
+	require.Equal(t, 1, run.Close.TasksTotal)
+
+	// A crash between the saved auto-close and finish leaves the run running
+	// with changes/<slug>/ already gone, so the resume can only finish it.
+	run.Status = orchestrate.Running
+	require.NoError(t, orchestrate.NewStore(dir).Save(run))
+
+	observer := &recordingObserver{}
+	resumed, resumedOutput, err := resumeRunWithObserver(t, dir, cfg, &fakeHarness{}, observer)
+	require.NoError(t, err, resumedOutput)
+	require.Equal(t, orchestrate.Done, resumed.Status)
+
+	var doneLine, doneDetail string
+	for _, event := range observer.snapshot() {
+		switch event.Kind {
+		case orchestrate.EventLog:
+			if strings.Contains(event.Log, "done:") {
+				doneLine = event.Log
+			}
+		case orchestrate.EventDone:
+			doneDetail = event.Detail
+		}
+	}
+	assert.Contains(t, doneLine, "1/1 tasks",
+		"a resumed auto-close reports the counts saved before the folder was deleted")
+	assert.Equal(t, "1/1 tasks", doneDetail, "the Done event reports the saved counts")
+}
+
 func TestRunAutoCloseResumeIdempotency(t *testing.T) {
 	t.Parallel()
 

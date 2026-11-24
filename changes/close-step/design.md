@@ -306,7 +306,7 @@ forget it.
 Complexity: medium (needs the run loop's resume path and where the folder disappears; one new persisted field) Risk: low
 (a failing run test proves the bug; old state files still load)
 
-- [ ] Add a run test that resumes a run whose close already happened and expects the real `n/n tasks` in the done line
+- [x] Add a run test that resumes a run whose close already happened and expects the real `n/n tasks` in the done line
       and Done event; save the counts on `CloseState` in `autoClose` and have `complete` pass them to `finish`
 
 ### Phase 2: One close state and next step

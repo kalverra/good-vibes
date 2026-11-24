@@ -625,8 +625,10 @@ func TestCloseStateRoundTrip(t *testing.T) {
 	assert.Nil(t, run.Close)
 
 	run.Close = &orchestrate.CloseState{
-		Status:  orchestrate.CloseDone,
-		ADRPath: "docs/decisions/auto-close.md",
+		Status:     orchestrate.CloseDone,
+		ADRPath:    "docs/decisions/auto-close.md",
+		TasksDone:  3,
+		TasksTotal: 4,
 	}
 	run.Checkpoints = append(run.Checkpoints, orchestrate.Checkpoint{
 		Name:  "close",
@@ -641,6 +643,8 @@ func TestCloseStateRoundTrip(t *testing.T) {
 	require.NotNil(t, loaded.Close)
 	assert.Equal(t, orchestrate.CloseDone, loaded.Close.Status)
 	assert.Equal(t, "docs/decisions/auto-close.md", loaded.Close.ADRPath)
+	assert.Equal(t, 3, loaded.Close.TasksDone)
+	assert.Equal(t, 4, loaded.Close.TasksTotal)
 	require.Len(t, loaded.Checkpoints, 1)
 	assert.True(t, loaded.Checkpoints[0].Close)
 }

@@ -449,6 +449,10 @@ type CloseState struct {
 	ADRPath string `json:"adr_path,omitempty"`
 	// Reason explains why the close was skipped or failed.
 	Reason string `json:"reason,omitempty"`
+	// TasksDone and TasksTotal are the task counts read before the change
+	// folder was deleted. A resume that only finishes the run reports them.
+	TasksDone  int `json:"tasks_done,omitempty"`
+	TasksTotal int `json:"tasks_total,omitempty"`
 }
 
 // CloseLine renders a run's auto-close outcome for the run summary and status.

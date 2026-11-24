@@ -574,6 +574,33 @@ func resumeRun(
 	return run, out.String(), err
 }
 
+// resumeRunWithObserver resumes the newest run with an event observer.
+func resumeRunWithObserver(
+	t *testing.T,
+	dir string,
+	cfg config.Config,
+	fake *fakeHarness,
+	observer orchestrate.Observer,
+) (*orchestrate.Run, string, error) {
+	t.Helper()
+	out := &syncBuffer{}
+	run, err := orchestrate.Start(context.Background(), orchestrate.Options{
+		ProjectDir: dir,
+		Config:     cfg,
+		Slug:       runSlug,
+		Mode:       "careful",
+		Plan:       loadResumePlan(t, dir, cfg, ""),
+		Harness: func(string, harness.Options) (harness.Adapter, error) {
+			return fake, nil
+		},
+		Observer: observer,
+		Now:      func() time.Time { return fixedNow },
+		Stdout:   out,
+		Stderr:   out,
+	})
+	return run, out.String(), err
+}
+
 // startRunWithFinal starts or resumes a run with an edited final lineup.
 func startRunWithFinal(
 	t *testing.T,

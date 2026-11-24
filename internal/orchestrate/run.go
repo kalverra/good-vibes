@@ -1035,7 +1035,7 @@ func renderReviewerCheck(verdicts []Verdict) string {
 // then closes the run.
 func (r *runner) complete(ctx context.Context) error {
 	if r.run.Close != nil && r.run.Close.Status == CloseDone {
-		return r.finish(0, 0)
+		return r.finish(r.run.Close.TasksDone, r.run.Close.TasksTotal)
 	}
 	if err := r.beginFinalGate(); err != nil {
 		return err
