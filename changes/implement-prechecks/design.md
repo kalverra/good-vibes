@@ -231,3 +231,7 @@ record, worktree, and harness behavior)
       unchanged saved run on failed resume, dependency-gate ordering, exactly one execution per attempt, and no
       execution under `--print`. Update `docs/concepts/orchestrated-runs.md` and `docs/reference/commands.md` with the
       start/resume and print behavior.
+
+## Reviews
+
+- [x] Final review: claude@claude-sonnet-5-5

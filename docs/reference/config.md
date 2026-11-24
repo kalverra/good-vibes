@@ -228,8 +228,10 @@ timeout = "10s"                                      # optional; default 10s
 
 The session validates the change first, then runs each enabled check in name order from the project root with the
 process environment. Every check still runs after a failure, so one start reports every unready condition with its
-output and remedy. A failure stops the session before it resolves a harness or marks the change `implementing`. A check
-that exceeds its timeout is reported as a failure and the next check still runs. `--print` never runs a check.
+output and remedy. A failure stops the session before it resolves a harness or marks the change `implementing`.
+Orchestrated starts and resumes run the same checks before the run is claimed; see
+[readiness checks](../concepts/orchestrated-runs.md#readiness-checks). A check that exceeds its timeout is reported as a
+failure and the next check still runs. `--print` never runs a check.
 
 The checks merge by name across config layers. A project entry with the same name overrides only the keys it sets, so a
 project can change one remedy or suppress an inherited user-wide check:

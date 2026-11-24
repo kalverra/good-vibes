@@ -433,16 +433,17 @@ first reads `depends_on` from the main checkout and refuses the change while any
 one with its status. The gate runs before the start screen, a resume picker, a session, or a run, so the refusal comes
 before any agent is picked or started. A dependency closed by `good-vibes done` is met, even when a run worktree still
 holds its old folder. `--print` does not stop; it adds a `waits on: <slug> (<status>)` line to the plan and changes
-nothing. A real start and a resume then run every enabled `[implement.pre_checks.<name>]` command in name order from the
-project root. A failure stops before a harness turn, a run record, or a worktree exists, and a failed resume leaves the
-saved run unchanged. Both paths read the current merged user and project checks, not the saved run settings, and
-`--print` never runs a check. See [pre-checks](config.md#pre-checks) for the fields and validation. On a terminal
-`implement` opens a start screen first: the phase, its tasks, the latest handoff, and the run
+nothing. On a terminal `implement` opens a start screen first: the phase, its tasks, the latest handoff, and the run
 style. You can run one interactive session, use the current orchestrated config, or choose a profile, then edit the
 worker, reviewers, harnesses, and models. A multi-phase orchestrated run opens on `All phases`, so the first edit
-applies to the whole run. Confirming marks the change `implementing`; canceling changes nothing. `--print` writes the
-prompt and leaves the status alone. `--no-pick` skips the screen. A start without a terminal also skips it. See
-[implement sessions](../concepts/implement-sessions.md).
+applies to the whole run. Confirming starts the session or run, which marks the change `implementing` once pre-checks
+pass; canceling changes nothing. `--print` writes the prompt and leaves the status alone. `--no-pick` skips the screen. A
+start without a terminal also skips it. See [implement sessions](../concepts/implement-sessions.md).
+
+A confirmed start and a resume run every enabled `[implement.pre_checks.<name>]` command in name order from the project
+root. A failure stops before a harness turn, a run record, or a worktree exists, so the change stays `designed`, and a
+failed resume leaves the saved run unchanged. Both paths read the current merged user and project checks, not the saved
+run settings, and `--print` never runs a check. See [pre-checks](config.md#pre-checks) for the fields and validation.
 
 With `--style orchestrated`, or with a profile, the start screen opens an orchestrated run: a worktree, a worker,
 verify, and reviewers under the configured review cadence. The header's `Review:` line says where review happens, such
