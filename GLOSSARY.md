@@ -182,6 +182,11 @@ that runs a fix round and passes writes the `final` checkpoint.
 
 A saved record of one finished task or handoff, with its commit and usage. The binary writes it.
 
+## Materialize
+
+The one operation that writes a run's checkpoints to its branch: it groups the checkpoints, replays them, and saves the
+grouping and new branch tip on the run. `commit`, `sign`, landing, and the run loop all materialize.
+
 ## Transcript
 
 The complete terminal output of one harness turn, saved under `.good-vibes/runs/<id>/`, for diagnosing that turn. The

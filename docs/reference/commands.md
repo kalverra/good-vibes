@@ -542,7 +542,8 @@ uses its own width. It never starts, stops, or resumes a run.
 task, `--per phase` one per phase, and `--per squash` one for the whole run. Replaying is idempotent: the branch is
 rebuilt from the run's base, so a second call with the same grouping leaves the same history. `--sign` signs the
 commits; without it, signing follows `implement.commit`. `sign` replays with signing on and keeps the last grouping.
-Both refuse while a run is `running`.
+Both refuse while a run is `running`. A replay of a stopped run keeps its worktree and saves the new branch tip on the
+run, so it survives a resume instead of the branch rewinding to the old head.
 
 They also refuse while a parallel group is in flight: lanes that have not landed, an integration, or a combined verify
 that has not passed. The refusal prints the `good-vibes implement <slug> --run <id>` command that resumes the run.

@@ -853,10 +853,6 @@ own cursor holds the window for a sequential run, and each lane cursor holds it 
 cleared when the work checkpoints, so a live number never counts a turn twice. A run that stops mid-task keeps the
 window, so a person can see what the unfinished task already spent before resuming.
 
-The phase handoff folds into the phase's last checkpoint as notes, files, and a run log, not as a worker turn, so it
-adds no time, cost, or tokens. The dashboard reads task rows and phase totals from the same run view as `status` and
-`watch`.
-
 Worker, phase-fix, integration, and final-fix notes may include an optional `## Commit` section: a single-line
 imperative, capitalized subject (target <=50 chars, max 72, no trailing period, no backticks), a blank line, and 1–3
 sentences explaining *why* the change was made. The section is optional—omitting it never triggers a note-fix turn—and
@@ -888,11 +884,11 @@ good-vibes commit <slug> --checkout                # write the branch, then chec
 good-vibes sign <slug>                             # redo the branch signed
 ```
 
-`--merge` and `--checkout` are mutually exclusive. `--merge` fast-forwards when it can and otherwise merges. Committing
-a finished run removes its worktree before replaying. That keeps the worktree from going stale and unlocks the branch
-for the main checkout. A replay is deterministic: the same grouping produces the same history. A parallel group must be
-fully landed and verified before `commit` runs; while any group is in flight the command refuses and prints the resume
-command.
+`--merge` and `--checkout` are mutually exclusive. `--merge` fast-forwards when it can and otherwise merges. A replay is
+deterministic: the same grouping produces the same history. Committing a finished run removes its worktree before
+replaying, which keeps it from going stale and unlocks the branch for the main checkout. A stopped run keeps its
+worktree, and the replay saves the new tip on the run so a resume starts from it. A parallel group must be fully landed
+and verified before `commit` runs; while any group is in flight the command refuses and prints the resume command.
 
 ### Landing when a run ends
 

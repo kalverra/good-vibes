@@ -177,7 +177,7 @@ Risk: high (rewrites run branches and the saved run record; the bug only shows a
       `Store.Materialize`. Land the resume test that fails on today's code (stopped run, replay with a new grouping,
       resume, the replayed commit survives) with the module's table tests and a CLI test that the saved `BranchHead`
       matches the branch tip.
-- [ ] Docs: say in `docs/reference/commands.md` (`commit`, `sign`) that a replay of a stopped run survives a resume, and
+- [x] Docs: say in `docs/reference/commands.md` (`commit`, `sign`) that a replay of a stopped run survives a resume, and
       add `Materialize` to `GLOSSARY.md` as the one operation that writes a run's checkpoints to its branch. Keep
       `docs/concepts/orchestrated-runs.md` within its line budget.
 
