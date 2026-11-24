@@ -66,6 +66,32 @@ func TestPolicyFor(t *testing.T) {
 			}(),
 		},
 		{
+			name: "optional fields apply without a saved reviewer session",
+			run: &orchestrate.Run{
+				ID: "old",
+				Settings: orchestrate.RunSettings{
+					ReviewCadence:  config.CadenceTask,
+					Land:           config.LandCheckout,
+					Teams:          6,
+					VerifyMaxFails: 4,
+				},
+			},
+			edit: func(cfg *config.Config) {
+				cfg.Implement.ReviewCadence = config.CadencePhase
+				cfg.Implement.Final.Land = config.LandMerge
+				cfg.Implement.Teams = 2
+				cfg.Implement.Verify.MaxFails = 3
+			},
+			want: func() orchestrate.Policy {
+				want := configPolicy()
+				want.Cadence = config.CadenceTask
+				want.Land = config.LandCheckout
+				want.Teams = 6
+				want.MaxVerifyFails = 4
+				return want
+			}(),
+		},
+		{
 			name: "saved fields win over a different config",
 			run: &orchestrate.Run{
 				ID:    "run-1",

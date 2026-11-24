@@ -139,7 +139,8 @@ max_run_duration = "0s"
 
 [implement.verify]
 # Gate failures in a row before the run stops; a third identical failure stops
-# earlier.
+# earlier. A run saves the budget at start, so a resume keeps it even when
+# config changes.
 max_fails = 5
 # Run independent reading checks at the same time.
 parallel = true

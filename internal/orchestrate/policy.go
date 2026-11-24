@@ -58,29 +58,28 @@ func PolicyFor(run *Run, cfg config.Config) Policy {
 		policy.FinalMaxRounds = run.Final.MaxRounds
 	}
 	settings := run.Settings
+	// Optional fields came later, so a saved zero keeps the config value. They
+	// apply even to a run with no saved reviewer session, which had no settings
+	// block at all but could still save a budget the person set.
+	if settings.ReviewCadence != "" {
+		policy.Cadence = settings.ReviewCadence
+	}
+	if settings.Land != "" {
+		policy.Land = settings.Land
+	}
+	if settings.Teams > 0 {
+		policy.Teams = settings.Teams
+	}
+	if settings.VerifyMaxFails > 0 {
+		policy.MaxVerifyFails = settings.VerifyMaxFails
+	}
 	if !settings.hasSettings() {
 		return policy
 	}
 	policy.ReviewerSession = settings.ReviewerSession
-	// A run saved before review_cadence existed keeps its config value.
-	if settings.ReviewCadence != "" {
-		policy.Cadence = settings.ReviewCadence
-	}
 	policy.ReviewContext = append([]string(nil), settings.ReviewContext...)
 	policy.Prompts = settings.Prompts
 	policy.FinalVerify = settings.FinalVerify.Clone()
-	// A run saved before final land existed keeps its config value.
-	if settings.Land != "" {
-		policy.Land = settings.Land
-	}
-	// A run saved before teams existed keeps its config value.
-	if settings.Teams > 0 {
-		policy.Teams = settings.Teams
-	}
-	// A run saved before this budget existed keeps its config value.
-	if settings.VerifyMaxFails > 0 {
-		policy.MaxVerifyFails = settings.VerifyMaxFails
-	}
 	return policy
 }
 

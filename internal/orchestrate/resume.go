@@ -40,8 +40,9 @@ func PlanResume(in ResumeInput) (ResumePlan, error) {
 	}
 	cfg := in.Config
 	policy := PolicyFor(in.Run, cfg)
-	// The saved final verify and cadence are the run's, while the role rules
-	// still plan from config.
+	// The saved final verify is copied onto the planning config, while the role
+	// rules still plan from config. The run-wide cadence goes to resumeRoles
+	// and resumeFinal as an argument.
 	cfg.Implement.Final.Verify = policy.FinalVerify.Clone()
 
 	plan := ResumePlan{

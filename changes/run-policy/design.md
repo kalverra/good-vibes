@@ -190,3 +190,7 @@ tests cover most paths)
 - [x] Make `cli` read the land mode and the `status` final verify fallback from the policy, deleting `landMode`.
 - [x] Docs: update the run-record and resume passages in `docs/concepts/orchestrated-runs.md` so they name the run
       policy as the one place saved settings meet config.
+
+## Reviews
+
+- [x] Final review: claude@claude-sonnet-5-5
