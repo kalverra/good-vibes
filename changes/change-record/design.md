@@ -201,3 +201,7 @@ drift)
 - [x] Docs: update `docs/concepts/change-lifecycle.md` "Drafting a PR body" to say pr-body and publish read one change
       record (closed from the ADR, active from proposal, close-out, and summary), and check `docs/reference/commands.md`
       still holds
+
+## Reviews
+
+- [x] Final review: claude@claude-sonnet-5-5

@@ -53,7 +53,7 @@ func PRTitle(rec Record, fallback string) string {
 
 // RenderPRBody drafts a concise, deterministic Markdown PR body from a change's
 // record, closed or active.
-func RenderPRBody(rec Record, links PRBodyLinks) (string, error) {
+func RenderPRBody(rec Record, links PRBodyLinks) string {
 	var sections []string
 
 	if intent := buildPRIntent(rec.Context, rec.Decision); intent != "" {
@@ -91,9 +91,9 @@ func RenderPRBody(rec Record, links PRBodyLinks) (string, error) {
 	}
 
 	if len(sections) == 0 {
-		return "", nil
+		return ""
 	}
-	return strings.Join(sections, "\n\n") + "\n", nil
+	return strings.Join(sections, "\n\n") + "\n"
 }
 
 func buildPRIntent(contextBody, decisionBody string) string {

@@ -2,6 +2,8 @@ package change_test
 
 import (
 	"errors"
+	"os"
+	"path/filepath"
 	"strings"
 	"testing"
 
@@ -225,6 +227,48 @@ func TestReadRecord(t *testing.T) {
 		require.Error(t, err)
 		require.ErrorIs(t, err, boom)
 		assert.Contains(t, err.Error(), "read ADR docs/decisions/rate-limit-api.md")
+	})
+}
+
+// TestDirSourceReadFile pins the source contract: a missing file is not an
+// error, and any other read failure must not be mistaken for one.
+func TestDirSourceReadFile(t *testing.T) {
+	t.Parallel()
+
+	root := t.TempDir()
+	require.NoError(t, os.MkdirAll(filepath.Join(root, "changes"), 0o755))
+	require.NoError(t, os.WriteFile(
+		filepath.Join(root, "changes", "proposal.md"),
+		[]byte(recordProposal),
+		0o600,
+	))
+	require.NoError(t, os.WriteFile(filepath.Join(root, "plain-file"), []byte("not a dir"), 0o600))
+	src := change.DirSource(root)
+
+	t.Run("present file", func(t *testing.T) {
+		t.Parallel()
+		data, ok, err := src.ReadFile("changes/proposal.md")
+		require.NoError(t, err)
+		assert.True(t, ok)
+		assert.Equal(t, recordProposal, string(data))
+	})
+
+	t.Run("missing file", func(t *testing.T) {
+		t.Parallel()
+		data, ok, err := src.ReadFile("changes/missing.md")
+		require.NoError(t, err)
+		assert.False(t, ok)
+		assert.Nil(t, data)
+	})
+
+	t.Run("read failure that is not not-exist", func(t *testing.T) {
+		t.Parallel()
+		// plain-file is a regular file, so its "child" fails with ENOTDIR
+		// rather than fs.ErrNotExist.
+		data, ok, err := src.ReadFile("plain-file/child.md")
+		require.Error(t, err)
+		assert.False(t, ok)
+		assert.Nil(t, data)
 	})
 }
 

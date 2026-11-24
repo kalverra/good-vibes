@@ -428,7 +428,7 @@ func (r *runner) snapshotRunMetadata(cfg config.Config, proposal *change.Proposa
 	if r.run.ADRPath == "" {
 		if decisionsDir, ok := cfg.DecisionsDir(r.opts.ProjectDir); ok {
 			if rel, err := filepath.Rel(r.opts.ProjectDir, decisionsDir); err == nil {
-				r.run.ADRPath = path.Join(rel, change.ADRFile(r.opts.Slug))
+				r.run.ADRPath = path.Join(filepath.ToSlash(rel), change.ADRFile(r.opts.Slug))
 			}
 		}
 	}

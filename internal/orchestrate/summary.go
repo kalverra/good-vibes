@@ -140,7 +140,7 @@ func writeSummaryModels(b *strings.Builder, usage Usage) {
 // writeSummaryPhases renders each phase's tasks, totals, checkpoints, and the
 // Done section of its handoff.
 func writeSummaryPhases(b *strings.Builder, run *Run, todo *change.Todo, handoffs map[int]string) {
-	b.WriteString("## Phases\n\n")
+	b.WriteString("## " + change.SummaryPhasesHeading + "\n\n")
 	if todo == nil || len(todo.Phases) == 0 {
 		b.WriteString("None.\n\n")
 		return
@@ -279,7 +279,7 @@ func writeSummaryDocs(b *strings.Builder, run *Run) {
 	if run.Gate == nil || len(run.Gate.Checked) == 0 {
 		return
 	}
-	b.WriteString("## Docs checked\n\n")
+	b.WriteString("## " + change.SummaryDocsHeading + "\n\n")
 	for _, check := range run.Gate.Checked {
 		switch {
 		case check.Updated:

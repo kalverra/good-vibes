@@ -492,8 +492,7 @@ Strip the summary sentence from collapsible bodies and render un-splittable item
 				return
 			}
 			rec := readPRRecord(t, tt.slug, tt.files)
-			got, err := change.RenderPRBody(rec, tt.links)
-			require.NoError(t, err)
+			got := change.RenderPRBody(rec, tt.links)
 			for _, want := range tt.contains {
 				assert.Contains(t, got, want)
 			}

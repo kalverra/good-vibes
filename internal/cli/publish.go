@@ -366,10 +366,7 @@ func renderPRForRevision(
 		return "", "", err
 	}
 	links := resolvePRBodyLinksAt(dir, remote, rev, rec.Paths, prLinkOptions{requireAbsolute: true})
-	body, err = change.RenderPRBody(rec, links)
-	if err != nil {
-		return "", "", err
-	}
+	body = change.RenderPRBody(rec, links)
 	fallback := ""
 	if run != nil {
 		fallback = run.Title

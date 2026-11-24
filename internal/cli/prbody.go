@@ -49,11 +49,7 @@ func (c *command) runPRBody(slug, remote string) error {
 	}
 	links := resolvePRBodyLinks(dir, remote, rec.Paths)
 
-	body, err := change.RenderPRBody(rec, links)
-	if err != nil {
-		return err
-	}
-	writef(c.app.Stdout, "%s", body)
+	writef(c.app.Stdout, "%s", change.RenderPRBody(rec, links))
 	return nil
 }
 
