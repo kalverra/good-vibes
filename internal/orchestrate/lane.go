@@ -122,6 +122,28 @@ func (l *lane) runID() string {
 	return l.r.run.ID
 }
 
+// runFile returns a path inside this lane's run folder in the worktree.
+func (l *lane) runFile(name string) string {
+	return filepath.Join(l.worktree.Dir, ".good-vibes", "runs", l.runID(), name)
+}
+
+// reviewerPromptPaths names the saved prompt for one reviewer turn, clears an
+// old copy, and returns the view with PromptPath set plus the path inside the
+// run worktree and its archive path in the project run folder. suffix separates
+// the doc re-ask's prompt, so task and final turns pass "".
+func (l *lane) reviewerPromptPaths(
+	stem string,
+	number int,
+	suffix string,
+	view diffView,
+) (diffView, string, string) {
+	name := fmt.Sprintf("%s-%d%s.prompt.md", stem, number, suffix)
+	path := l.runFile(name)
+	_ = os.Remove(path)
+	view.PromptPath = path
+	return view, path, filepath.Join(l.r.runs.Dir(l.runID()), name)
+}
+
 // profile names the run's saved profile, shared by every lane.
 func (l *lane) profile() string {
 	return l.r.run.Profile
@@ -2024,19 +2046,15 @@ func (l *lane) review(
 	for i, adapter := range l.reviewerAdapters() {
 		role := l.lineup().Reviewers[i]
 		name := fmt.Sprintf("%s-%d.md", stem, i+1)
-		path := filepath.Join(l.worktree.Dir, ".good-vibes", "runs", l.runID(), name)
+		path := l.runFile(name)
 		_ = os.Remove(path)
-		promptName := fmt.Sprintf("%s-%d.prompt.md", stem, i+1)
-		promptPath := filepath.Join(l.worktree.Dir, ".good-vibes", "runs", l.runID(), promptName)
-		_ = os.Remove(promptPath)
+		reviewerView, promptPath, promptArchivePath := l.reviewerPromptPaths(stem, i+1, "", view)
 		sessionKey := l.reviewerSessionKey(i)
 		docs := l.promptDocs(sessionKey, design.Body, nil)
 		reviewContext := ""
 		if docs.Fresh {
 			reviewContext = l.r.prompts.context
 		}
-		reviewerView := view
-		reviewerView.PromptPath = promptPath
 		prompt, err := renderPrompt(l.r.prompts.reviewer, reviewerPrompt{
 			Slug:        l.r.opts.Slug,
 			Reviewer:    role.String(),
@@ -2067,7 +2085,7 @@ func (l *lane) review(
 			path:              path,
 			archivePath:       filepath.Join(l.r.runs.Dir(l.runID()), name),
 			promptPath:        promptPath,
-			promptArchivePath: filepath.Join(l.r.runs.Dir(l.runID()), promptName),
+			promptArchivePath: promptArchivePath,
 			sessionKey:        sessionKey,
 			logName:           fmt.Sprintf("%s-%d.log", logStem, i+1),
 			prompt:            prompt,
@@ -2106,7 +2124,7 @@ func (l *lane) reviewHandoff(
 	for i, adapter := range l.reviewerAdapters() {
 		role := l.lineup().Reviewers[i]
 		name := fmt.Sprintf("handoff-p%d-%d.md", phase.Number, i+1)
-		path := filepath.Join(l.worktree.Dir, ".good-vibes", "runs", l.runID(), name)
+		path := l.runFile(name)
 		_ = os.Remove(path)
 		sessionKey := l.reviewerSessionKey(i)
 		docs := l.promptDocs(sessionKey, design.Body, nil)

@@ -28,7 +28,7 @@ budget:
   max_lines: 1240
   max_spans_per_100_lines: 70
   extra_fences: [toml, sh, markdown]
-  reason: The run loop has many knobs and no reference doc yet; the diff-packet and saved-prompt prose add a few lines before it moves into that reference doc.
+  reason: The run loop has many knobs and no reference doc yet; the diff-packet layout and saved prompt need describing here until a run-loop reference exists.
 ---
 
 # Orchestrated runs
@@ -276,9 +276,8 @@ A run works one task at a time:
    since the last checkpoint. With `phase`, the binary approves the task after verify and reviewers check the whole
    phase once, after the last task and before the handoff. With `change` (the default), the task is approved with no
    reviewer turn and the whole change is reviewed once after the last phase. Reviewers see the design, a one-line
-   verify summary, and a diff packet: an index of every changed file and one patch per source file. The prompt carries
-   the packet paths and at most 250 index lines, source files first, never patch text. They see the design and any
-   configured review context or review-stage lens guidance on the first turn of their session only, then write a
+   verify summary, and the diff packet described under [Reviewer prompts](#reviewer-prompts). They see the design and
+   any configured review context or review-stage lens guidance on the first turn of their session only, then write a
    verdict file in the worktree. The prompt states that the diff packet and verify summary are authoritative, forbids
    re-running test suites, linters, or check commands, and tells the reviewer to stop once the verdict file is written.
    The binary copies the verdict to `.good-vibes/runs/<id>/` in the project. Every finding under `## Bad` is mandatory
@@ -1069,18 +1068,18 @@ only on a reviewer's first turn, like the other documents, but it shows the impa
 round can change it. Each listed doc gets one line under `## Docs checked`, either `still true: <why>` or
 `stale: <what is wrong and the fix>`. A stale doc becomes a `[Docs]` finding and starts a fix round; once the worker
 edits the doc, it is in the diff and drops off the next list. A reviewer that leaves a listed doc without a readable
-line is asked again once, in its own session, with `prompts/final-reviewer-docs.md` against the same round's packet; that
-mechanical turn writes `final-review-N-docs.md` with only `## Docs checked`, and the binary merges its doc verdicts in
-before it decides the gate. A doc still missing after the re-ask is `not judged` and becomes one `[Docs]` issue per
-reviewer naming every doc that reviewer skipped, so the gate cannot approve on silence. The map's summaries remain the fallback for docs the
-impact list does not name. The default prompt tells reviewers to skip internal refactors with no visible behavior change
-and never to ask for edits to an ADR. A custom final reviewer template opts into doc verdicts by rendering
-`.ImpactDocs`; one that does not is not held to them. The final review is not skipped for a diff that only touches tests
-and docs, because the whole change is what these reviewers judge. Their prompt asks whether the change meets the
-proposal's goals and calls out problems that cross phases, such as duplicated helpers, a seam added in one phase and
-bypassed later, or docs that contradict each other. When `final.reviewers` is empty and every phase reviews early, the
-run approves after verify. `--no-reviewers` clears both the run's reviewers and the final reviewers, so a run can turn
-every reviewer off.
+line is asked again once, in its own session, with `prompts/final-reviewer-docs.md` against the same round's packet;
+that mechanical turn writes `final-review-N-docs.md` with only `## Docs checked`, and the binary merges its doc
+verdicts in before it decides the gate. A doc still missing after the re-ask is `not judged` and becomes one `[Docs]`
+issue per reviewer naming every doc that reviewer skipped, so the gate cannot approve on silence. The map's summaries
+remain the fallback for docs the impact list does not name. The default prompt tells reviewers to skip internal
+refactors with no visible behavior change and never to ask for edits to an ADR. A custom final reviewer template opts
+into doc verdicts by rendering `.ImpactDocs`; one that does not is not held to them. The final review is not skipped
+for a diff that only touches tests and docs, because the whole change is what these reviewers judge. Their prompt
+asks whether the change meets the proposal's goals and calls out problems that cross phases, such as duplicated
+helpers, a seam added in one phase and bypassed later, or docs that contradict each other. When `final.reviewers` is
+empty and every phase reviews early, the run approves after verify. `--no-reviewers` clears both the run's reviewers
+and the final reviewers, so a run can turn every reviewer off.
 
 Before the reviewers run, and before a run with no final reviewers approves, the gate applies the high-level doc guards
 to the run diff. Each configured `[docs.high_level.<name>]` doc the diff touches is compared with its copy at the run
@@ -1102,11 +1101,8 @@ any fix round and then passes writes a `final` checkpoint under the last phase, 
 a new checkpoint, so its checkpoints match a run without a gate. Real-commit runs include the final checkpoint in the
 branch.
 
-Each final review round writes its own packet under `.good-vibes/runs/<id>/diffs/final-r<round>/`: `index.md` lists
-every changed file, `source.diff` joins the source patches, `generated.diff` joins the generated ones when there are any,
-and `files/<path>.patch` holds one whole patch per source file. The prompt carries the packet paths and up to 250 index
-lines, source files first, so patch text never reaches the harness. A reviewer that finds its prompt cut reads the saved
-copy at `final-r<round>-<n>.prompt.md`, written beside its verdict.
+Each final review round writes its own packet under `.good-vibes/runs/<id>/diffs/final-r<round>/`, with the layout in
+[Reviewer prompts](#reviewer-prompts). A reviewer that finds its prompt cut reads the saved copy beside its verdict.
 
 The run saves the final worker, the final reviewers, the final gate config, and the gate's stage. A resume keeps them
 even when config changed, continues at the saved stage with the failed output or issues, and gets a fresh fix budget. It

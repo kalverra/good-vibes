@@ -11,7 +11,8 @@ from the proposal. A task-level review would miss these, so call them out here.
 This prompt is saved in full at {{.Diff.PromptPath}}. If any part of it looks cut, read it there.
 
 Read every source patch under {{.Diff.Dir}}/files/, or all of them at once in {{.Diff.SourcePath}}. Do not run git diff,
-git log, or git status.
+git log, or git status. The final verify has already run on this exact worktree. Do not re-run test suites, linters, or
+check commands.
 {{if .Diff.Generated}}
 {{.Diff.Generated}} generated files are marked in the index and left out of the patches. Their diff is in
 {{.Diff.GeneratedPath}}. Open it when a source change should have regenerated them, or a dependency change looks wrong.

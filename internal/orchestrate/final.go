@@ -447,11 +447,9 @@ func (l *lane) finalReview(
 	for i, adapter := range l.reviewerAdapters() {
 		role := l.lineup().Reviewers[i]
 		name := fmt.Sprintf("final-review-%d.md", i+1)
-		path := filepath.Join(l.worktree.Dir, ".good-vibes", "runs", l.runID(), name)
+		path := l.runFile(name)
 		_ = os.Remove(path)
-		promptName := fmt.Sprintf("%s-%d.prompt.md", stem, i+1)
-		promptPath := filepath.Join(l.worktree.Dir, ".good-vibes", "runs", l.runID(), promptName)
-		_ = os.Remove(promptPath)
+		reviewerView, promptPath, promptArchivePath := l.reviewerPromptPaths(stem, i+1, "", view)
 		sessionKey := fmt.Sprintf("reviewer-%d-final", i+1)
 		// A resumed reviewer conversation already holds the documents and
 		// review context. The diff and verify output are new.
@@ -465,8 +463,6 @@ func (l *lane) finalReview(
 			reviewContext = l.r.prompts.context
 			reviewDocsMap = docsMap
 		}
-		reviewerView := view
-		reviewerView.PromptPath = promptPath
 		prompt, err := renderPrompt(l.r.prompts.finalReviewer, finalReviewerPrompt{
 			Slug:          l.r.opts.Slug,
 			Reviewer:      role.String(),
@@ -498,7 +494,7 @@ func (l *lane) finalReview(
 			path:              path,
 			archivePath:       filepath.Join(l.r.runs.Dir(l.runID()), name),
 			promptPath:        promptPath,
-			promptArchivePath: filepath.Join(l.r.runs.Dir(l.runID()), promptName),
+			promptArchivePath: promptArchivePath,
 			sessionKey:        sessionKey,
 			logName:           fmt.Sprintf("final-review-%d.log", i+1),
 			prompt:            prompt,
@@ -551,18 +547,14 @@ func (l *lane) reaskDocVerdicts(
 		}
 		role := l.lineup().Reviewers[i]
 		name := fmt.Sprintf("final-review-%d-docs.md", i+1)
-		path := filepath.Join(l.worktree.Dir, ".good-vibes", "runs", l.runID(), name)
+		path := l.runFile(name)
 		_ = os.Remove(path)
-		promptName := fmt.Sprintf("%s-%d-docs.prompt.md", stem, i+1)
-		promptPath := filepath.Join(l.worktree.Dir, ".good-vibes", "runs", l.runID(), promptName)
-		_ = os.Remove(promptPath)
+		reviewerView, promptPath, promptArchivePath := l.reviewerPromptPaths(stem, i+1, "-docs", view)
 		l.r.report(
 			"final review: reviewer %d left %d doc(s) without a verdict; asking again",
 			i+1,
 			len(missing),
 		)
-		reviewerView := view
-		reviewerView.PromptPath = promptPath
 		prompt, err := renderPrompt(l.r.prompts.finalReviewerDocs, finalReviewerDocsPrompt{
 			Slug:        l.r.opts.Slug,
 			Reviewer:    role.String(),
@@ -585,7 +577,7 @@ func (l *lane) reaskDocVerdicts(
 			path:              path,
 			archivePath:       filepath.Join(l.r.runs.Dir(l.runID()), name),
 			promptPath:        promptPath,
-			promptArchivePath: filepath.Join(l.r.runs.Dir(l.runID()), promptName),
+			promptArchivePath: promptArchivePath,
 			sessionKey:        fmt.Sprintf("reviewer-%d-final", i+1),
 			logName:           fmt.Sprintf("final-review-%d-docs.log", i+1),
 			prompt:            prompt,

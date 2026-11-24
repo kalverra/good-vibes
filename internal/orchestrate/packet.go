@@ -1,7 +1,9 @@
 package orchestrate
 
 import (
+	"errors"
 	"fmt"
+	"io"
 	"os"
 	"path/filepath"
 	"strings"
@@ -28,10 +30,22 @@ func (l *lane) writeDiffPacket(diff, stem string) (diffpacket.Packet, diffpacket
 		Attributes: attributes,
 		Project:    l.r.opts.Config.Implement.ReviewGenerated,
 		ReadFile: func(rel string) ([]byte, error) {
-			return os.ReadFile(filepath.Join(l.worktree.Dir, filepath.FromSlash(rel)))
+			file, err := os.Open(filepath.Join(l.worktree.Dir, filepath.FromSlash(rel)))
+			if err != nil {
+				return nil, err
+			}
+			defer func() { _ = file.Close() }()
+			// The header rule reads only the first kilobyte, so a huge binary or
+			// vendored blob never has to fit in memory.
+			buf := make([]byte, diffpacket.HeaderLimit)
+			n, err := io.ReadFull(file, buf)
+			if err != nil && !errors.Is(err, io.ErrUnexpectedEOF) && !errors.Is(err, io.EOF) {
+				return nil, err
+			}
+			return buf[:n], nil
 		},
 	})
-	dir := filepath.Join(l.worktree.Dir, ".good-vibes", "runs", l.runID(), "diffs", stem)
+	dir := l.runFile(filepath.Join("diffs", stem))
 	layout, err := packet.Write(dir)
 	if err != nil {
 		return diffpacket.Packet{}, diffpacket.Layout{}, fmt.Errorf("write diff packet: %w", err)

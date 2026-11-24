@@ -6,6 +6,7 @@ package diffpacket
 import (
 	"errors"
 	"fmt"
+	"os"
 	"path"
 	"path/filepath"
 	"slices"
@@ -86,8 +87,10 @@ type Classifier struct {
 	Attributes map[string]map[string]string
 	// Project holds implement.review_generated globs.
 	Project []string
-	// ReadFile reads a worktree file. A deleted file is judged from its patch
-	// instead, so a nil reader still handles deletes.
+	// ReadFile reads a worktree file. It may return only a prefix, such as the
+	// first HeaderLimit bytes, because the header rule never needs more. A
+	// deleted file is judged from its patch instead, so a nil reader still
+	// handles deletes.
 	ReadFile func(path string) ([]byte, error)
 }
 
@@ -273,8 +276,9 @@ func builtinReason(name string) Reason {
 // generatedHeader reads the start of a file the worktree still has, or the
 // removed lines of a deleted file's first hunk when that hunk starts at line 1.
 func (c Classifier) generatedHeader(file File) bool {
+	markdown := isMarkdown(file.Path)
 	if file.Status == StatusDeleted {
-		return generatedHeaderText(deletedStart(file.Patch))
+		return generatedHeaderText(deletedStart(file.Patch), markdown)
 	}
 	if c.ReadFile == nil {
 		return false
@@ -283,39 +287,58 @@ func (c Classifier) generatedHeader(file File) bool {
 	if err != nil {
 		return false
 	}
-	return generatedHeaderText(string(data))
+	return generatedHeaderText(string(data), markdown)
 }
 
-// headerLimit is how much of a file the header rule reads. A tool writes its
+// isMarkdown reports whether a path is prose, where a # heading or a * bullet
+// is text, not a comment.
+func isMarkdown(name string) bool {
+	switch strings.ToLower(path.Ext(name)) {
+	case ".md", ".markdown", ".mdx":
+		return true
+	}
+	return false
+}
+
+// HeaderLimit is how much of a file the header rule reads. A tool writes its
 // marker at the top; a mention deep in the body is not a generated file.
-const headerLimit = 1 << 10
+const HeaderLimit = 1 << 10
 
 // generatedHeaderText reports whether a comment line holds a generated marker.
-func generatedHeaderText(text string) bool {
-	if len(text) > headerLimit {
-		text = text[:headerLimit]
+// In a Markdown file only an HTML comment counts.
+func generatedHeaderText(text string, markdown bool) bool {
+	if len(text) > HeaderLimit {
+		text = text[:HeaderLimit]
 	}
 	for line := range strings.SplitSeq(text, "\n") {
-		if generatedMarker(line) {
+		if generatedMarker(line, markdown) {
 			return true
 		}
 	}
 	return false
 }
 
-// generatedMarker accepts only a line that is itself a comment.
-func generatedMarker(line string) bool {
-	body, ok := commentBody(strings.TrimSpace(line))
+// generatedMarker accepts only a line that is itself a comment and whose text
+// starts with a marker, the way tools write it. A comment that merely mentions
+// a marker, such as a heading about @generated files, is not one.
+func generatedMarker(line string, markdown bool) bool {
+	body, ok := commentBody(strings.TrimSpace(line), markdown)
 	if !ok {
 		return false
 	}
-	return strings.Contains(body, "@generated") ||
-		(strings.Contains(body, "Code generated") && strings.Contains(body, "DO NOT EDIT."))
+	return strings.HasPrefix(body, "@generated") ||
+		(strings.HasPrefix(body, "Code generated") && strings.Contains(body, "DO NOT EDIT."))
 }
 
 // commentBody strips the common comment markers, so a marker in a string
 // literal or code does not count.
-func commentBody(line string) (string, bool) {
+func commentBody(line string, markdown bool) (string, bool) {
+	if markdown {
+		if strings.HasPrefix(line, "<!--") && strings.HasSuffix(line, "-->") {
+			return strings.TrimSpace(line[4 : len(line)-3]), true
+		}
+		return "", false
+	}
 	switch {
 	case strings.HasPrefix(line, "//"):
 		return strings.TrimSpace(line[2:]), true
@@ -376,7 +399,8 @@ func hunkOldStart(rest string) int {
 // Write lays the packet out in dir: index.md, source.diff, generated.diff
 // when a file is generated, and one patch per source file under files/. It
 // refuses a path that is absolute or climbs out of the packet, and it writes
-// nothing when a path is unsafe.
+// nothing when a path is unsafe. It replaces whatever dir held, so a packet
+// written again for the same review never keeps a stale patch.
 func (p Packet) Write(dir string) (Layout, error) {
 	layout := Layout{
 		Dir:    dir,
@@ -400,6 +424,12 @@ func (p Packet) Write(dir string) (Layout, error) {
 		targets[i] = target
 	}
 
+	if dir == "" {
+		return Layout{}, errors.New("diff packet: empty directory")
+	}
+	if err := os.RemoveAll(dir); err != nil {
+		return Layout{}, fmt.Errorf("diff packet: clear %s: %w", dir, err)
+	}
 	if err := fsx.WriteFile(layout.Index, []byte(linesFile(p.Index()))); err != nil {
 		return Layout{}, err
 	}
@@ -445,7 +475,10 @@ func indexLine(file File) string {
 	if file.binary {
 		line = fmt.Sprintf("%s %8s  %s", file.Status.Letter(), "bin", name)
 	} else {
-		line = fmt.Sprintf("%s %+3d %+3d  %s", file.Status.Letter(), file.Added, -file.Removed, name)
+		// Spell the signs out: %+d on a negated zero prints +0, which reads as
+		// added lines.
+		line = fmt.Sprintf("%s %3s %3s  %s",
+			file.Status.Letter(), "+"+strconv.Itoa(file.Added), "-"+strconv.Itoa(file.Removed), name)
 	}
 	if file.Generated != "" {
 		line += "  generated: " + string(file.Generated)

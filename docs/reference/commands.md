@@ -114,7 +114,7 @@ user config. See [configuration](config.md#herdr-app).
 | `good-vibes done <slug>... [--force]` | Close changes and write their ADRs |
 | `good-vibes guide [skill]` | Print the flow, or the rules for one skill |
 | `good-vibes implement <slug> [--harness <name>] [--max-rounds <n>] [--no-pick] [--no-reviewers] [--pick-phases] [--print] [--profile <name>] [--resume] [--reviewer <name>] [--run <name>] [--style <name>] [--teams <n>] [--ui <name>] [--worker <name>]` | Start a session or an orchestrated run |
-| `good-vibes pr [slug...] [--all] [--base <name>] [--current] [--draft] [--dry-run] [--ready] [--remote <name>]` | Push finished change branches and open or update pull requests. `--current` publishes the checked-out branch for one change, for a run already merged into a feature branch |
+| `good-vibes pr [slug...] [--all] [--base <name>] [--current] [--draft] [--dry-run] [--ready] [--remote <name>]` | Push finished change branches and open or update pull requests |
 | `good-vibes pr-body <slug> [--remote <name>]` | Draft a concise PR body from a change's ADR or active files |
 | `good-vibes propose <slug> [--amends <name>] [--depends-on <name>] [--ticket <name>] [--title <name>]` | Scaffold a proposal |
 | `good-vibes sign <slug>` | Sign a run's commits again |

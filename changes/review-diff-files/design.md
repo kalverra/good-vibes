@@ -348,3 +348,7 @@ failing a build)
 - [x] Docs: update `docs/concepts/orchestrated-runs.md` (whole-change diff paragraph and task/phase review) and
       `docs/reference/config.md` (final gate paragraph and the `implement.prompts.*` template fields) to describe the
       diff packet, the generated split, and the saved prompt. Run `good-vibes docs lint`.
+
+## Reviews
+
+- [x] Final review: claude@claude-sonnet-5-5

@@ -223,6 +223,8 @@ func TestFinalReviewerPromptCarriesVerifySummary(t *testing.T) {
 	require.NoError(t, err)
 	assert.Contains(t, reviewer, "## Final verify\n\n"+summary)
 	assert.NotContains(t, reviewer, "# Verify gate")
+	assert.Contains(t, reviewer, "Do not re-run test suites, linters, or\ncheck commands",
+		"the final reviewer is told the verify already ran")
 
 	skipped, err := renderPrompt(tmpl, finalReviewerPrompt{
 		Slug:          "rate-limit-api",

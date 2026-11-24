@@ -522,9 +522,8 @@ the proposal, the design, the final verify summary, and the review context. The 
 that only touches tests and docs. Any `## Bad` issue starts a fix round: the final worker gets the reviewers' intent,
 good notes, and issues plus every handoff, verify runs again, and the reviewers check the new whole-change packet. An
 approved review carries no `## Bad` section. A reviewer that edits the worktree is reset and stops the run. Each round
-writes a packet under `.good-vibes/runs/<id>/diffs/final-r<round>/` with `index.md`, `source.diff`, `generated.diff` when
-needed, and one patch per source file under `files/`. The reviewer prompt carries up to 250 index lines and the packet
-paths, never patch text, and is saved as `final-r<round>-<n>.prompt.md` beside its verdict.
+writes its own packet and saves the prompt beside the verdict; see
+[reviewer prompts](../concepts/orchestrated-runs.md#reviewer-prompts) for the layout.
 
 A profile can set `final.verify`, `final.worker`, `final.reviewers`, `final.max_rounds`, and `final.land`; keys it omits
 keep their plain value. The run saves the final worker, the final reviewers, the final gate config, the landing choice,
@@ -576,9 +575,9 @@ example `review_generated = ["internal/db/**"]`. The built-in list marks common 
 `package-lock.json`, `npm-shrinkwrap.json`, `yarn.lock`, `pnpm-lock.yaml`, `bun.lock`, `bun.lockb`, `Cargo.lock`,
 `poetry.lock`, `uv.lock`, `Pipfile.lock`, `Gemfile.lock`, `composer.lock`, `flake.lock`), the `vendor/`,
 `node_modules/`, and `third_party/` folders at any depth, and build output by extension (`*.min.js`, `*.min.css`,
-`*.map`, `*.pb.go`, `*_pb2.py`, `*_pb2_grpc.py`, `*.pb.ts`). A comment line in the first 1 KiB that holds
-`Code generated … DO NOT EDIT.` or `@generated` marks the file too; a deleted file uses its first removed hunk, and a
-rename is judged by its new path.
+`*.map`, `*.pb.go`, `*_pb2.py`, `*_pb2_grpc.py`, `*.pb.ts`). A comment line in the first 1 KiB that starts with
+`Code generated … DO NOT EDIT.` or `@generated` marks the file too; a Markdown file counts only through an HTML comment.
+A deleted file uses its first removed hunk, and a rename is judged by its new path.
 
 A git attribute wins over the lists. `linguist-generated`, `linguist-vendored`, or `gitlab-generated` set to `true`
 marks a file; `false` or `unset` keeps it in review. Set `go.sum linguist-generated=false` in `.gitattributes` to pull
