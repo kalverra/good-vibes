@@ -195,7 +195,7 @@ drift)
 - [x] Add `FileSource`, `DirSource`, `MemSource`, `Layout`, `Record`, `RecordPaths`, and `ReadRecord` with the shared
       field table, plus `gitx.Repo.FilesAt`; cover them with `MemSource` unit tests, the `renderADR` round-trip test,
       and the `gitx` subfolder test
-- [ ] Change `RenderPRBody` and `PRTitle` to take a `Record`; delete `PRBodyInput` and `parsePRBodySource`; switch
+- [x] Change `RenderPRBody` and `PRTitle` to take a `Record`; delete `PRBodyInput` and `parsePRBodySource`; switch
       `pr-body` and `publish` to `ReadRecord` and pass `rec.Paths` to the link resolver; delete `loadPRBodySourceAt`,
       `readPRFileAt`, and `readPRFile`; convert the renderer tests to `MemSource` fixtures with the same expected bodies
 - [ ] Docs: update `docs/concepts/change-lifecycle.md` "Drafting a PR body" to say pr-body and publish read one change

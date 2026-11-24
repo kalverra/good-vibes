@@ -1,13 +1,11 @@
 package change
 
 import (
-	"errors"
 	"fmt"
 	"regexp"
 	"strings"
 	"unicode"
 
-	"github.com/kalverra/good-vibes/internal/frontmatter"
 	"github.com/kalverra/good-vibes/internal/markdown"
 )
 
@@ -31,24 +29,6 @@ type PRBodyLinks struct {
 	ADR      string
 }
 
-// PRBodyInput supplies the source documents and links used to draft a PR body.
-type PRBodyInput struct {
-	Slug     string
-	ADRBody  string // preferred: full ADR file contents (front matter + body)
-	Proposal string // fallback when ADRBody is empty
-	Closeout string // optional fallback when ADRBody is empty
-	Summary  string // optional fallback when ADRBody is empty
-	Links    PRBodyLinks
-}
-
-type prSource struct {
-	context      string
-	decision     string
-	overview     string
-	consequences string
-	phases       string
-}
-
 type mermaidDiagram struct {
 	caption string
 	body    string
@@ -59,45 +39,34 @@ type detailsBlock struct {
 	bullets []string
 }
 
-// PRTitle extracts the pull request title from the H1 heading of ADRBody,
-// falling back to Proposal's H1 heading, then fallback, then in.Slug.
-func PRTitle(in PRBodyInput, fallback string) string {
-	for _, doc := range []string{in.ADRBody, in.Proposal} {
-		if strings.TrimSpace(doc) == "" {
-			continue
-		}
-		_, body, _ := frontmatter.Split([]byte(doc))
-		if title := strings.TrimSpace(markdown.Title(string(body))); title != "" {
-			return title
-		}
+// PRTitle returns the record's title, falling back to fallback and then the
+// slug when the record has none.
+func PRTitle(rec Record, fallback string) string {
+	if title := strings.TrimSpace(rec.Title); title != "" {
+		return title
 	}
 	if fb := strings.TrimSpace(fallback); fb != "" {
 		return fb
 	}
-	return strings.TrimSpace(in.Slug)
+	return strings.TrimSpace(rec.Slug)
 }
 
-// RenderPRBody drafts a concise, deterministic Markdown PR body from a closed
-// ADR or an active change's proposal, close-out, and run summary.
-func RenderPRBody(in PRBodyInput) (string, error) {
-	src, err := parsePRBodySource(in)
-	if err != nil {
-		return "", err
-	}
-
+// RenderPRBody drafts a concise, deterministic Markdown PR body from a change's
+// record, closed or active.
+func RenderPRBody(rec Record, links PRBodyLinks) (string, error) {
 	var sections []string
 
-	if intent := buildPRIntent(src.context, src.decision); intent != "" {
+	if intent := buildPRIntent(rec.Context, rec.Decision); intent != "" {
 		sections = append(sections, "## Intent\n\n"+intent)
 	}
 
-	diagrams := extractMermaidDiagrams(src.overview, maxPRMermaidDiagrams)
+	diagrams := extractMermaidDiagrams(rec.Overview, maxPRMermaidDiagrams)
 	if len(diagrams) == 0 {
-		diagrams = extractMermaidDiagrams(src.decision, maxPRMermaidDiagrams)
+		diagrams = extractMermaidDiagrams(rec.Decision, maxPRMermaidDiagrams)
 	}
-	details, notes := parseConsequences(src.consequences)
-	if len(details) == 0 && src.phases != "" {
-		details = parseSummaryPhases(src.phases)
+	details, notes := parseConsequences(rec.Consequences)
+	if len(details) == 0 && rec.Phases != "" {
+		details = parseSummaryPhases(rec.Phases)
 	}
 
 	if changes := buildPRChanges(diagrams, details); changes != "" {
@@ -117,7 +86,7 @@ func RenderPRBody(in PRBodyInput) (string, error) {
 		sections = append(sections, b.String())
 	}
 
-	if footer := buildPRFooter(in.Links); footer != "" {
+	if footer := buildPRFooter(links); footer != "" {
 		sections = append(sections, footer)
 	}
 
@@ -125,54 +94,6 @@ func RenderPRBody(in PRBodyInput) (string, error) {
 		return "", nil
 	}
 	return strings.Join(sections, "\n\n") + "\n", nil
-}
-
-func parsePRBodySource(in PRBodyInput) (prSource, error) {
-	if strings.TrimSpace(in.ADRBody) != "" {
-		_, body, _ := frontmatter.Split([]byte(in.ADRBody))
-		bodyStr := string(body)
-		ctx, _ := markdown.SectionBody(bodyStr, SectionContext)
-		dec, _ := markdown.SectionBody(bodyStr, SectionDecision)
-		over, _ := markdown.SectionBody(bodyStr, SectionOverview)
-		cons, _ := markdown.SectionBody(bodyStr, SectionConsequences)
-		return prSource{
-			context:      ctx,
-			decision:     dec,
-			overview:     over,
-			consequences: cons,
-		}, nil
-	}
-
-	if strings.TrimSpace(in.Proposal) != "" {
-		_, propBody, _ := frontmatter.Split([]byte(in.Proposal))
-		propStr := string(propBody)
-		ctx, _ := markdown.SectionBody(propStr, SectionContext)
-		dec, _ := markdown.SectionBody(propStr, SectionDecision)
-
-		var over, cons, phases string
-		if strings.TrimSpace(in.Closeout) != "" {
-			_, closeBody, _ := frontmatter.Split([]byte(in.Closeout))
-			closeStr := string(closeBody)
-			over, _ = markdown.SectionBody(closeStr, SectionOverview)
-			cons, _ = markdown.SectionBody(closeStr, SectionConsequences)
-		}
-		if strings.TrimSpace(in.Summary) != "" {
-			_, sumBody, _ := frontmatter.Split([]byte(in.Summary))
-			phases, _ = markdown.SectionBody(string(sumBody), SummaryPhasesHeading)
-		}
-		return prSource{
-			context:      ctx,
-			decision:     dec,
-			overview:     over,
-			consequences: cons,
-			phases:       phases,
-		}, nil
-	}
-
-	if in.Slug != "" {
-		return prSource{}, fmt.Errorf("change %q has neither ADR nor proposal content", in.Slug)
-	}
-	return prSource{}, errors.New("PR body requires ADR or proposal content")
 }
 
 func buildPRIntent(contextBody, decisionBody string) string {

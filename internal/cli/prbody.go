@@ -2,12 +2,10 @@ package cli
 
 import (
 	"context"
-	"errors"
 	"fmt"
 	"net/url"
 	"os"
 	"os/exec"
-	"path"
 	"path/filepath"
 	"strings"
 	"time"
@@ -44,17 +42,14 @@ func (c *command) runPRBody(slug, remote string) error {
 	if err != nil {
 		return err
 	}
-	if err := change.ValidateSlug(slug); err != nil {
-		return err
-	}
 
-	in, links, err := loadPRBodySource(loaded.Config, dir, slug)
+	rec, err := change.ReadRecord(change.DirSource(dir), recordLayout(loaded.Config, dir), slug)
 	if err != nil {
 		return err
 	}
-	in.Links = resolvePRBodyLinks(dir, remote, links)
+	links := resolvePRBodyLinks(dir, remote, rec.Paths)
 
-	body, err := change.RenderPRBody(in)
+	body, err := change.RenderPRBody(rec, links)
 	if err != nil {
 		return err
 	}
@@ -62,103 +57,16 @@ func (c *command) runPRBody(slug, remote string) error {
 	return nil
 }
 
-type prBodyLinkPaths struct {
-	proposal string
-	design   string
-	adr      string
-}
-
-func loadPRBodySource(cfg config.Config, dir, slug string) (change.PRBodyInput, prBodyLinkPaths, error) {
-	return loadPRBodySourceAt(cfg, dir, "", slug)
-}
-
-func loadPRBodySourceAt(cfg config.Config, dir, rev, slug string) (change.PRBodyInput, prBodyLinkPaths, error) {
-	in := change.PRBodyInput{Slug: slug}
-
-	var repo *gitx.Repo
-	if rev != "" {
-		repo = gitx.New(dir)
+// recordLayout says where a project keeps changes and ADRs, as project-relative
+// slash paths. DecisionsDir stays empty when no decision doc type is configured.
+func recordLayout(cfg config.Config, dir string) change.Layout {
+	layout := change.Layout{
+		ChangesDir: filepath.ToSlash(relative(dir, cfg.ChangesDir(dir))),
 	}
-
-	changesRel := filepath.ToSlash(relative(dir, cfg.ChangesDir(dir)))
-	links := prBodyLinkPaths{
-		proposal: path.Join(changesRel, slug, "proposal.md"),
-		design:   path.Join(changesRel, slug, "design.md"),
-	}
-
 	if decisionsDir, ok := cfg.DecisionsDir(dir); ok {
-		decisionsRel := filepath.ToSlash(relative(dir, decisionsDir))
-		links.adr = path.Join(decisionsRel, change.ADRFile(slug))
-
-		adrPath := change.ADRPath(decisionsDir, slug)
-		content, ok, err := readPRFileAt(repo, rev, adrPath, links.adr)
-		if err != nil {
-			return change.PRBodyInput{}, prBodyLinkPaths{}, fmt.Errorf("read ADR %s: %w", adrPath, err)
-		}
-		if ok {
-			in.ADRBody = content
-		}
+		layout.DecisionsDir = filepath.ToSlash(relative(dir, decisionsDir))
 	}
-
-	if in.ADRBody == "" {
-		changeDir := filepath.Join(cfg.ChangesDir(dir), slug)
-		proposalPath := filepath.Join(changeDir, "proposal.md")
-		content, ok, err := readPRFileAt(repo, rev, proposalPath, links.proposal)
-		if err != nil {
-			return change.PRBodyInput{}, prBodyLinkPaths{}, fmt.Errorf("read proposal %s: %w", proposalPath, err)
-		}
-		if !ok {
-			return change.PRBodyInput{}, prBodyLinkPaths{}, fmt.Errorf("no ADR or active change found for %q", slug)
-		}
-		in.Proposal = content
-
-		in.Closeout, _, err = readPRFileAt(
-			repo,
-			rev,
-			filepath.Join(changeDir, "closeout.md"),
-			path.Join(changesRel, slug, "closeout.md"),
-		)
-		if err != nil {
-			return change.PRBodyInput{}, prBodyLinkPaths{}, err
-		}
-		in.Summary, _, err = readPRFileAt(
-			repo,
-			rev,
-			filepath.Join(changeDir, "summary.md"),
-			path.Join(changesRel, slug, "summary.md"),
-		)
-		if err != nil {
-			return change.PRBodyInput{}, prBodyLinkPaths{}, err
-		}
-	}
-
-	return in, links, nil
-}
-
-func readPRFileAt(repo *gitx.Repo, rev, diskPath, relPath string) (string, bool, error) {
-	if rev == "" {
-		return readPRFile(diskPath)
-	}
-	data, err := repo.ShowAt(rev, relPath)
-	if err != nil {
-		return "", false, err
-	}
-	if data == nil {
-		return "", false, nil
-	}
-	return string(data), true, nil
-}
-
-func readPRFile(p string) (string, bool, error) {
-	//nolint:gosec // p is built from a validated slug inside the configured project directory.
-	data, err := os.ReadFile(p)
-	if err != nil {
-		if errors.Is(err, os.ErrNotExist) {
-			return "", false, nil
-		}
-		return "", false, fmt.Errorf("read %s: %w", p, err)
-	}
-	return string(data), true, nil
+	return layout
 }
 
 const ghRepoViewTimeout = 5 * time.Second
@@ -168,13 +76,13 @@ type prLinkOptions struct {
 	ghRepoURL       func(dir string) (string, bool)
 }
 
-func resolvePRBodyLinks(dir, remote string, paths prBodyLinkPaths) change.PRBodyLinks {
+func resolvePRBodyLinks(dir, remote string, paths change.RecordPaths) change.PRBodyLinks {
 	return resolvePRBodyLinksAt(dir, remote, "", paths, prLinkOptions{})
 }
 
 func resolvePRBodyLinksAt(
 	dir, remote, rev string,
-	paths prBodyLinkPaths,
+	paths change.RecordPaths,
 	opts prLinkOptions,
 ) change.PRBodyLinks {
 	repo := gitx.New(dir)
@@ -221,9 +129,9 @@ func resolvePRBodyLinksAt(
 	}
 
 	return change.PRBodyLinks{
-		Proposal: resolve(paths.proposal),
-		Design:   resolve(paths.design),
-		ADR:      resolve(paths.adr),
+		Proposal: resolve(paths.Proposal),
+		Design:   resolve(paths.Design),
+		ADR:      resolve(paths.ADR),
 	}
 }
 

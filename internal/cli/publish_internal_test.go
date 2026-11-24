@@ -10,6 +10,7 @@ import (
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
+	"github.com/kalverra/good-vibes/internal/change"
 	"github.com/kalverra/good-vibes/internal/config"
 	"github.com/kalverra/good-vibes/internal/fsx"
 )
@@ -75,7 +76,7 @@ Add token bucket middleware.
 	cfg := loaded.Config
 
 	// Empty rev reads from disk/HEAD (main), where rate-limit does not exist.
-	_, _, err = loadPRBodySource(cfg, dir, "rate-limit")
+	_, err = change.ReadRecord(change.DirSource(dir), recordLayout(cfg, dir), "rate-limit")
 	require.Error(t, err)
 
 	// Revision-aware rendering reads ADR and resolves permalinks from gv/rate-limit.

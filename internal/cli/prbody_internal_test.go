@@ -8,6 +8,7 @@ import (
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
+	"github.com/kalverra/good-vibes/internal/change"
 	"github.com/kalverra/good-vibes/internal/fsx"
 )
 
@@ -39,10 +40,10 @@ func TestResolvePRBodyLinksAt_GHFallback(t *testing.T) {
 	t.Parallel()
 
 	dir, changeSHA, adrSHA := setupPRLinkRepo(t, "https://example.com/acme/widget.git")
-	paths := prBodyLinkPaths{
-		proposal: "changes/feat/proposal.md",
-		design:   "changes/feat/design.md",
-		adr:      "docs/decisions/feat.md",
+	paths := change.RecordPaths{
+		Proposal: "changes/feat/proposal.md",
+		Design:   "changes/feat/design.md",
+		ADR:      "docs/decisions/feat.md",
 	}
 
 	called := false
@@ -65,10 +66,10 @@ func TestResolvePRBodyLinksAt_RequireAbsoluteOmitsRelative(t *testing.T) {
 	t.Parallel()
 
 	dir, _, _ := setupPRLinkRepo(t, "https://example.com/acme/widget.git")
-	paths := prBodyLinkPaths{
-		proposal: "changes/feat/proposal.md",
-		design:   "changes/feat/design.md",
-		adr:      "docs/decisions/feat.md",
+	paths := change.RecordPaths{
+		Proposal: "changes/feat/proposal.md",
+		Design:   "changes/feat/design.md",
+		ADR:      "docs/decisions/feat.md",
 	}
 	noGH := func(string) (string, bool) { return "", false }
 
@@ -93,10 +94,10 @@ func TestResolvePRBodyLinksAt_GitHubRemoteSkipsGHFallback(t *testing.T) {
 	t.Parallel()
 
 	dir, changeSHA, adrSHA := setupPRLinkRepo(t, "https://github.com/acme/widget.git")
-	paths := prBodyLinkPaths{
-		proposal: "changes/feat/proposal.md",
-		design:   "changes/feat/design.md",
-		adr:      "docs/decisions/feat.md",
+	paths := change.RecordPaths{
+		Proposal: "changes/feat/proposal.md",
+		Design:   "changes/feat/design.md",
+		ADR:      "docs/decisions/feat.md",
 	}
 
 	links := resolvePRBodyLinksAt(dir, "origin", "", paths, prLinkOptions{

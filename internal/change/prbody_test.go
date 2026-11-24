@@ -10,6 +10,16 @@ import (
 	"github.com/kalverra/good-vibes/internal/change"
 )
 
+var prbodyLayout = change.Layout{ChangesDir: "changes", DecisionsDir: "docs/decisions"}
+
+// readPRRecord reads the record for one renderer fixture from memory.
+func readPRRecord(t *testing.T, slug string, files change.MemSource) change.Record {
+	t.Helper()
+	rec, err := change.ReadRecord(files, prbodyLayout, slug)
+	require.NoError(t, err)
+	return rec
+}
+
 func TestRenderPRBody(t *testing.T) {
 	t.Parallel()
 
@@ -61,22 +71,22 @@ Add a deterministic renderer in ` + "`internal/change`" + ` that formats the ADR
 
 	tests := []struct {
 		name     string
-		in       change.PRBodyInput
+		slug     string
+		files    change.MemSource
+		links    change.PRBodyLinks
 		wantErr  string
 		contains []string
 		absent   []string
 		check    func(t *testing.T, got string)
 	}{
 		{
-			name: "closed ADR without Overview falls back to Decision mermaid and omits Touched areas",
-			in: change.PRBodyInput{
-				Slug:    "pr-body",
-				ADRBody: fullADR,
-				Links: change.PRBodyLinks{
-					Proposal: "https://github.com/org/repo/blob/abc123/changes/pr-body/proposal.md",
-					Design:   "https://github.com/org/repo/blob/abc123/changes/pr-body/design.md",
-					ADR:      "https://github.com/org/repo/blob/def456/docs/decisions/pr-body.md",
-				},
+			name:  "closed ADR without Overview falls back to Decision mermaid and omits Touched areas",
+			slug:  "pr-body",
+			files: change.MemSource{"docs/decisions/pr-body.md": fullADR},
+			links: change.PRBodyLinks{
+				Proposal: "https://github.com/org/repo/blob/abc123/changes/pr-body/proposal.md",
+				Design:   "https://github.com/org/repo/blob/abc123/changes/pr-body/design.md",
+				ADR:      "https://github.com/org/repo/blob/def456/docs/decisions/pr-body.md",
 			},
 			contains: []string{
 				"## Intent\n\nOpening a pull request still leaves the author to write the PR description by hand. Pasting the whole ADR is too long for a quick review. Add a deterministic renderer in `internal/change` that formats the ADR into the compact PR template.",
@@ -96,9 +106,8 @@ Add a deterministic renderer in ` + "`internal/change`" + ` that formats the ADR
 		},
 		{
 			name: "closed ADR prefers Overview mermaid over Decision mermaid and omits Touched areas",
-			in: change.PRBodyInput{
-				Slug: "overview-priority",
-				ADRBody: `---
+			slug: "overview-priority",
+			files: change.MemSource{"docs/decisions/overview-priority.md": `---
 id: adr-overview
 touched:
   - internal/change
@@ -126,8 +135,7 @@ Shipped architecture:
 ## Consequences
 
 - **Easier:** Reviewers see what actually shipped.
-`,
-			},
+`},
 			contains: []string{
 				"## Changes\n\nShipped architecture:\n```mermaid\nflowchart LR\n  Overview --> PR\n```",
 			},
@@ -138,9 +146,8 @@ Shipped architecture:
 		},
 		{
 			name: "ADR with prose-only Overview falls back to Decision mermaid",
-			in: change.PRBodyInput{
-				Slug: "overview-no-fence",
-				ADRBody: `---
+			slug: "overview-no-fence",
+			files: change.MemSource{"docs/decisions/overview-no-fence.md": `---
 id: adr-overview-no-fence
 ---
 
@@ -159,17 +166,16 @@ Prose-only overview without a fence.
 ## Consequences
 
 - **Easier:** Still shows a diagram.
-`,
-			},
+`},
 			contains: []string{
 				"Fallback --> Diagram",
 			},
 		},
 		{
 			name: "active change prefers Closeout Overview mermaid over Proposal Decision mermaid",
-			in: change.PRBodyInput{
-				Slug: "active-overview",
-				Proposal: `---
+			slug: "active-overview",
+			files: change.MemSource{
+				"changes/active-overview/proposal.md": `---
 slug: active-overview
 ---
 
@@ -181,7 +187,7 @@ Active context.
 
 ` + "```mermaid\nflowchart LR\n  Prop --> Old\n```" + `
 `,
-				Closeout: `## Overview
+				"changes/active-overview/closeout.md": `## Overview
 
 ` + "```mermaid\nflowchart LR\n  Closeout --> Shipped\n```" + `
 
@@ -199,9 +205,8 @@ Active context.
 		},
 		{
 			name: "caps mermaid diagrams at 2 and notes at 3",
-			in: change.PRBodyInput{
-				Slug: "caps",
-				ADRBody: `---
+			slug: "caps",
+			files: change.MemSource{"docs/decisions/caps.md": `---
 id: adr-caps
 ---
 
@@ -223,8 +228,7 @@ Add three diagrams.
 - Second hard thing.
 - Third hard thing.
 - Fourth hard thing.
-`,
-			},
+`},
 			contains: []string{
 				"A1-->B1",
 				"A2-->B2",
@@ -243,9 +247,8 @@ Add three diagrams.
 		},
 		{
 			name: "zero mermaid charts and no trade-offs omits fences and Notes",
-			in: change.PRBodyInput{
-				Slug: "minimal",
-				ADRBody: `---
+			slug: "minimal",
+			files: change.MemSource{"docs/decisions/minimal.md": `---
 id: adr-minimal
 ---
 
@@ -260,8 +263,7 @@ Simple decision.
 ## Consequences
 
 - **Easier:** Everything is simpler.
-`,
-			},
+`},
 			contains: []string{
 				"## Intent\n\nSimple context. Simple decision.",
 				"## Changes\n\n- Everything is simpler.",
@@ -275,9 +277,9 @@ Simple decision.
 		},
 		{
 			name: "active change fallback uses proposal, closeout, and partial links",
-			in: change.PRBodyInput{
-				Slug: "active-change",
-				Proposal: `---
+			slug: "active-change",
+			files: change.MemSource{
+				"changes/active-change/proposal.md": `---
 slug: active-change
 status: implementing
 ---
@@ -292,18 +294,18 @@ Active context.
 
 Active decision.
 `,
-				Closeout: `# Close-out
+				"changes/active-change/closeout.md": `# Close-out
 
 ## Consequences
 
 - **New helper ` + "`Render`" + `.** Simplifies formatting.
 - **Harder:** Must keep tests in sync.
 `,
-				Links: change.PRBodyLinks{
-					Proposal: "changes/active-change/proposal.md",
-					ADR:      "",
-					Design:   "changes/active-change/design.md",
-				},
+			},
+			links: change.PRBodyLinks{
+				Proposal: "changes/active-change/proposal.md",
+				ADR:      "",
+				Design:   "changes/active-change/design.md",
 			},
 			contains: []string{
 				"## Intent\n\nActive context. Active decision.",
@@ -317,9 +319,9 @@ Active decision.
 		},
 		{
 			name: "active change fallback without closeout summarizes completed phases from summary",
-			in: change.PRBodyInput{
-				Slug: "summary-fallback",
-				Proposal: `---
+			slug: "summary-fallback",
+			files: change.MemSource{
+				"changes/summary-fallback/proposal.md": `---
 slug: summary-fallback
 status: implementing
 ---
@@ -332,7 +334,7 @@ Need phase summary fallback.
 
 Render from summary when closeout is absent.
 `,
-				Summary: `---
+				"changes/summary-fallback/summary.md": `---
 slug: summary-fallback
 outcome: done
 ---
@@ -366,9 +368,8 @@ Tasks:
 		},
 		{
 			name: "skips complexity and risk meta paragraphs in Decision",
-			in: change.PRBodyInput{
-				Slug: "rating-meta",
-				Proposal: `---
+			slug: "rating-meta",
+			files: change.MemSource{"changes/rating-meta/proposal.md": `---
 slug: rating-meta
 status: proposed
 ---
@@ -386,8 +387,7 @@ Complexity and risk are both low.
 Risk is high because it changes auth.
 
 Replace the parser with a strict decoder.
-`,
-			},
+`},
 			contains: []string{
 				"## Intent\n\nOld parser is brittle. Replace the parser with a strict decoder.",
 			},
@@ -399,9 +399,8 @@ Replace the parser with a strict decoder.
 		},
 		{
 			name: "plain-text standalone category headers route into Notes without gluing (pr-triage #68)",
-			in: change.PRBodyInput{
-				Slug: "pr-triage-68",
-				ADRBody: `---
+			slug: "pr-triage-68",
+			files: change.MemSource{"docs/decisions/pr-triage-68.md": `---
 id: adr-68
 ---
 
@@ -426,8 +425,7 @@ Revisit:
 
 Risks:
 - Plain-text Risks header routes to Notes.
-`,
-			},
+`},
 			contains: []string{
 				"## Changes\n\n- Plain-text Easier header keeps bullets in Changes.",
 				"## Notes\n\n- Plain-text Harder header routes to Notes instead of gluing onto the previous bullet.\n- Plain-text Revisit header routes to Notes.\n- Plain-text Risks header routes to Notes.",
@@ -440,9 +438,8 @@ Risks:
 		},
 		{
 			name: "zero-duplication details and plain bullets for un-splittable items (pr-triage #69)",
-			in: change.PRBodyInput{
-				Slug: "pr-triage-69",
-				ADRBody: `---
+			slug: "pr-triage-69",
+			files: change.MemSource{"docs/decisions/pr-triage-69.md": `---
 id: adr-69
 ---
 
@@ -461,8 +458,7 @@ Strip the summary sentence from collapsible bodies and render un-splittable item
 - Single-sentence consequence stays a plain bullet without details.
 - This opening sentence is intentionally much longer than eighty characters so it cannot fit cleanly inside a compact summary element. Second sentence stays with it as a plain bullet.
 - **Only bold lead.**
-`,
-			},
+`},
 			contains: []string{
 				"<details>\n<summary><code>prbody.go</code> strips the opening sentence</summary>\n\n- It keeps only the remaining sentences inside the body.\n\n</details>",
 				"<details>\n<summary>Generic inline prefix is stripped too</summary>\n\n- Only the follow-up stays in the body.\n\n</details>",
@@ -480,20 +476,23 @@ Strip the summary sentence from collapsible bodies and render un-splittable item
 		},
 		{
 			name:    "empty ADR and proposal returns error",
-			in:      change.PRBodyInput{Slug: "missing"},
-			wantErr: `change "missing" has neither ADR nor proposal content`,
+			slug:    "missing",
+			files:   change.MemSource{},
+			wantErr: `no ADR or active change found for "missing"`,
 		},
 	}
 
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
 			t.Parallel()
-			got, err := change.RenderPRBody(tt.in)
 			if tt.wantErr != "" {
+				_, err := change.ReadRecord(tt.files, prbodyLayout, tt.slug)
 				require.Error(t, err)
 				assert.Contains(t, err.Error(), tt.wantErr)
 				return
 			}
+			rec := readPRRecord(t, tt.slug, tt.files)
+			got, err := change.RenderPRBody(rec, tt.links)
 			require.NoError(t, err)
 			for _, want := range tt.contains {
 				assert.Contains(t, got, want)
@@ -513,15 +512,14 @@ func TestPRTitle(t *testing.T) {
 
 	tests := []struct {
 		name     string
-		in       change.PRBodyInput
+		files    change.MemSource
 		fallback string
 		want     string
 	}{
 		{
 			name: "prefers ADR H1 over proposal and fallback",
-			in: change.PRBodyInput{
-				Slug: "my-slug",
-				ADRBody: `---
+			files: change.MemSource{
+				"docs/decisions/my-slug.md": `---
 id: adr-1
 title: Frontmatter Title
 ---
@@ -530,16 +528,15 @@ title: Frontmatter Title
 
 ## Context
 `,
-				Proposal: "# Proposal Heading Title\n",
+				"changes/my-slug/proposal.md": "# Proposal Heading Title\n",
 			},
 			fallback: "Run Title",
 			want:     "ADR Heading Title",
 		},
 		{
 			name: "falls back to proposal H1 when ADR is absent",
-			in: change.PRBodyInput{
-				Slug: "my-slug",
-				Proposal: `---
+			files: change.MemSource{
+				"changes/my-slug/proposal.md": `---
 slug: my-slug
 ---
 
@@ -553,17 +550,16 @@ slug: my-slug
 		},
 		{
 			name: "falls back to fallback string when neither ADR nor proposal has H1",
-			in: change.PRBodyInput{
-				Slug:     "my-slug",
-				Proposal: "## Context\n\nNo H1 here.\n",
+			files: change.MemSource{
+				"changes/my-slug/proposal.md": "## Context\n\nNo H1 here.\n",
 			},
 			fallback: "Run Title",
 			want:     "Run Title",
 		},
 		{
 			name: "falls back to slug when fallback is empty",
-			in: change.PRBodyInput{
-				Slug: "my-slug",
+			files: change.MemSource{
+				"changes/my-slug/proposal.md": "## Context\n\nNo H1 here.\n",
 			},
 			fallback: "",
 			want:     "my-slug",
@@ -573,7 +569,8 @@ slug: my-slug
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
 			t.Parallel()
-			assert.Equal(t, tt.want, change.PRTitle(tt.in, tt.fallback))
+			rec := readPRRecord(t, "my-slug", tt.files)
+			assert.Equal(t, tt.want, change.PRTitle(rec, tt.fallback))
 		})
 	}
 }

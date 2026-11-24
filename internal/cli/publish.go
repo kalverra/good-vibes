@@ -361,12 +361,12 @@ func renderPRForRevision(
 	slug string,
 	run *orchestrate.Run,
 ) (title, body string, err error) {
-	in, links, err := loadPRBodySourceAt(cfg, dir, rev, slug)
+	rec, err := change.ReadRecord(gitx.New(dir).FilesAt(rev), recordLayout(cfg, dir), slug)
 	if err != nil {
 		return "", "", err
 	}
-	in.Links = resolvePRBodyLinksAt(dir, remote, rev, links, prLinkOptions{requireAbsolute: true})
-	body, err = change.RenderPRBody(in)
+	links := resolvePRBodyLinksAt(dir, remote, rev, rec.Paths, prLinkOptions{requireAbsolute: true})
+	body, err = change.RenderPRBody(rec, links)
 	if err != nil {
 		return "", "", err
 	}
@@ -374,7 +374,7 @@ func renderPRForRevision(
 	if run != nil {
 		fallback = run.Title
 	}
-	title = change.PRTitle(in, fallback)
+	title = change.PRTitle(rec, fallback)
 	return title, body, nil
 }
 
