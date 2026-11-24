@@ -222,6 +222,14 @@ The role that writes code for a task.
 
 A role that reviews a task or phase and writes a verdict.
 
+## Diff packet
+
+The folder an orchestrated run writes for one reviewer turn. `index.md` lists every changed file, `source.diff` holds the
+source patches, and `files/<repo path>.patch` holds one whole patch per file. A reviewer reads the packet instead of
+receiving the diff in its prompt.
+
+_Avoid:_ diff bundle, patch folder
+
 ## Lineup
 
 The worker, reviewers, and round budget for one phase.
