@@ -332,7 +332,7 @@ auto-close, and new `Prepare` table tests cover every check and the rollback)
       `change.PlanDone` to take a skip set and name each problem's check; add `orchestrate.Store.CloseFacts`; switch
       `good-vibes done` to them, which also refreshes an existing docs index; cover the table, force, and index refresh
       through `Prepare` and the `done` CLI tests
-- [ ] Switch `runner.autoClose` to `SkipReason`, `Prepare`, and `Apply` with a `Record` that snapshots the close
+- [x] Switch `runner.autoClose` to `SkipReason`, `Prepare`, and `Apply` with a `Record` that snapshots the close
       checkpoint and calls `orchestrate.Materialize`; delete `autoCloseDocIDCheck`, `rollbackAutoClose`, and
       `refreshDocsIndexes`; cover rollback on a failing `Record` and the handoff provenance fallback
 - [ ] Docs: amend `ARCHITECTURE.md` "Code map" (Entry and flow, plus Orchestration and adapters) to show `closing` as

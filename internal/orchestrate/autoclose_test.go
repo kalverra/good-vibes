@@ -240,6 +240,36 @@ func TestRunAutoCloseRollsBackOnIndexError(t *testing.T) {
 	assert.Contains(t, runSummary, "- Close: failed (")
 }
 
+func TestRunAutoCloseRollsBackOnRecordError(t *testing.T) {
+	t.Parallel()
+	dir, cfg := newRunProjectWithDesign(t, runOnePhaseDesign)
+	cfg.Implement.Closeout.Enabled = true
+	cfg.Implement.Closeout.AutoClose = true
+	// An existing lock file makes the close checkpoint's update-ref fail, so the
+	// Record errors after Apply wrote the ADR and removed the change folder.
+	lock := filepath.Join(dir, ".git", "refs", "good-vibes", runSlug, "close.lock")
+	require.NoError(t, fsx.MkdirAll(filepath.Dir(lock)))
+	require.NoError(t, fsx.WriteFile(lock, []byte("locked\n")))
+
+	run, output, err := startRun(t, dir, cfg, &fakeHarness{}, false)
+	require.NoError(t, err, output)
+	assert.Equal(t, orchestrate.Done, run.Status)
+	require.NotNil(t, run.Close)
+	assert.Equal(t, closing.CloseFailed, run.Close.Status)
+	assert.Contains(t, run.Close.Reason, "checkpoint close")
+
+	wt := runWorktree(t, dir)
+	_, err = os.Stat(filepath.Join(wt, "changes", runSlug, change.DesignFile))
+	require.NoError(t, err, "rollback restores changes/<slug>/")
+	_, err = os.Stat(filepath.Join(wt, "changes", runSlug, change.CloseoutFile))
+	require.NoError(t, err, "rollback restores closeout.md")
+	_, err = os.Stat(filepath.Join(wt, "docs", "decisions", "rate-limit-api.md"))
+	require.ErrorIs(t, err, os.ErrNotExist, "rollback removes the partial ADR")
+
+	runSummary := readFile(t, filepath.Join(dir, ".good-vibes", "runs", run.ID, change.SummaryFile))
+	assert.Contains(t, runSummary, "- Close: failed (")
+}
+
 func TestRunAutoCloseRealCommitMode(t *testing.T) {
 	t.Parallel()
 	dir, cfg := newRunProjectWithDesign(t, runOnePhaseDesign)
