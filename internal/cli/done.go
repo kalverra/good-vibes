@@ -60,7 +60,7 @@ func (c *command) done(args []string, force bool) error {
 	checks := c.doneChecks(decisionsDir, scan, runStore, force)
 
 	store := c.store(loaded, dir)
-	adrPath := func(slug string) string { return filepath.Join(decisionsDir, slug+".md") }
+	adrPath := func(slug string) string { return change.ADRPath(decisionsDir, slug) }
 	plans := make(map[string]*change.DonePlan, len(args))
 	problems := make([]doneProblem, 0, len(args))
 	seen := make(map[string]bool, len(args))
@@ -151,7 +151,7 @@ func (c *command) doneChecks(
 	runStore *orchestrate.Store,
 	force bool,
 ) []change.DoneCheck {
-	adrPath := func(slug string) string { return filepath.Join(decisionsDir, slug+".md") }
+	adrPath := func(slug string) string { return change.ADRPath(decisionsDir, slug) }
 	return []change.DoneCheck{
 		func(ch *change.Change) error {
 			run, ok, err := runStore.Unfinished(ch.Slug)

@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"io"
 	"os"
+	"path"
 	"path/filepath"
 	"runtime/debug"
 	"slices"
@@ -427,7 +428,7 @@ func (r *runner) snapshotRunMetadata(cfg config.Config, proposal *change.Proposa
 	if r.run.ADRPath == "" {
 		if decisionsDir, ok := cfg.DecisionsDir(r.opts.ProjectDir); ok {
 			if rel, err := filepath.Rel(r.opts.ProjectDir, decisionsDir); err == nil {
-				r.run.ADRPath = filepath.ToSlash(filepath.Join(rel, r.opts.Slug+".md"))
+				r.run.ADRPath = path.Join(rel, change.ADRFile(r.opts.Slug))
 			}
 		}
 	}

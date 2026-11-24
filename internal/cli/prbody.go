@@ -88,9 +88,9 @@ func loadPRBodySourceAt(cfg config.Config, dir, rev, slug string) (change.PRBody
 
 	if decisionsDir, ok := cfg.DecisionsDir(dir); ok {
 		decisionsRel := filepath.ToSlash(relative(dir, decisionsDir))
-		links.adr = path.Join(decisionsRel, slug+".md")
+		links.adr = path.Join(decisionsRel, change.ADRFile(slug))
 
-		adrPath := filepath.Join(decisionsDir, slug+".md")
+		adrPath := change.ADRPath(decisionsDir, slug)
 		content, ok, err := readPRFileAt(repo, rev, adrPath, links.adr)
 		if err != nil {
 			return change.PRBodyInput{}, prBodyLinkPaths{}, fmt.Errorf("read ADR %s: %w", adrPath, err)

@@ -71,7 +71,7 @@ func (r *runner) autoClose() error {
 		ch,
 	)
 
-	adrFullPath := filepath.Join(decisionsDir, r.opts.Slug+".md")
+	adrFullPath := change.ADRPath(decisionsDir, r.opts.Slug)
 	adrRelPath := relSlash(worktreeDir, adrFullPath)
 	plan, err := l.changes.PlanDone(r.opts.Slug, change.DoneOptions{
 		ADRPath:    adrFullPath,

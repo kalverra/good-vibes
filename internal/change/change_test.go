@@ -131,6 +131,40 @@ func TestValidateSlug(t *testing.T) {
 	}
 }
 
+func TestADRFile(t *testing.T) {
+	t.Parallel()
+	assert.Equal(t, "rate-limit-api.md", change.ADRFile("rate-limit-api"))
+}
+
+func TestADRPath(t *testing.T) {
+	t.Parallel()
+	tests := []struct {
+		name         string
+		decisionsDir string
+		slug         string
+		want         string
+	}{
+		{
+			name:         "decisions folder",
+			decisionsDir: filepath.Join("docs", "decisions"),
+			slug:         "rate-limit-api",
+			want:         filepath.Join("docs", "decisions", "rate-limit-api.md"),
+		},
+		{
+			name:         "no decisions folder",
+			decisionsDir: "",
+			slug:         "rate-limit-api",
+			want:         "rate-limit-api.md",
+		},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+			assert.Equal(t, tt.want, change.ADRPath(tt.decisionsDir, tt.slug))
+		})
+	}
+}
+
 func TestProposalRoundTrip(t *testing.T) {
 	t.Parallel()
 	path := filepath.Join(t.TempDir(), change.ProposalFile)

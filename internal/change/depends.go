@@ -5,7 +5,6 @@ import (
 	"fmt"
 	"io/fs"
 	"os"
-	"path/filepath"
 	"strings"
 )
 
@@ -145,7 +144,7 @@ func (d Dependencies) resolve(slug string) (Dependency, bool, error) {
 		}
 	}
 	if d.decisionsDir != "" {
-		path := filepath.Join(d.decisionsDir, slug+".md")
+		path := ADRPath(d.decisionsDir, slug)
 		_, err := os.Stat(path)
 		switch {
 		case err == nil:
