@@ -187,7 +187,7 @@ Parallel: callers
 Complexity: medium (follows the Phase 1 pattern across three call sites, each with its own worktree and signing rule)
 Risk: medium (landing and `pr` replay finished runs; CLI landing tests cover output and worktree removal)
 
-- [ ] Switch `landSession.sign`, `landSession.cycle`, and `replayForLanding` to `Store.Materialize` with
+- [x] Switch `landSession.sign`, `landSession.cycle`, and `replayForLanding` to `Store.Materialize` with
       `RemoveWorktree: true`, and delete their copies of plans, replay, and field updates. Keep every printed line, and
       extend the landing tests to assert the saved `BranchHead`.
 

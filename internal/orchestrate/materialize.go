@@ -72,7 +72,7 @@ func (s *Store) Materialize(repo *gitx.Repo, run *Run, opts MaterializeOptions) 
 		return Materialized{}, errors.New("materialize run: nil run")
 	}
 	if opts.RemoveWorktree {
-		if err := RemoveWorktreeForReplay(repo, run); err != nil {
+		if err := removeWorktreeForReplay(repo, run); err != nil {
 			return Materialized{}, err
 		}
 	}
@@ -86,10 +86,10 @@ func (s *Store) Materialize(repo *gitx.Repo, run *Run, opts MaterializeOptions) 
 	return result, nil
 }
 
-// RemoveWorktreeForReplay removes a run's linked worktree before its branch is
+// removeWorktreeForReplay removes a run's linked worktree before its branch is
 // replayed. It refuses when the worktree holds edits the last checkpoint does
 // not, so manual work is never discarded.
-func RemoveWorktreeForReplay(repo *gitx.Repo, run *Run) error {
+func removeWorktreeForReplay(repo *gitx.Repo, run *Run) error {
 	if run.Worktree == "" {
 		return nil
 	}

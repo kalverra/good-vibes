@@ -757,60 +757,54 @@ func (s *landSession) openPR() (tui.LandPRResult, error) {
 // Removing the worktree first keeps it from locking the branch, and the
 // signature state survives a later grouping change through cycle.
 func (s *landSession) sign(grouping string) (int, error) {
-	plans, err := orchestrate.CommitPlans(s.run, grouping)
-	if err != nil {
-		return 0, err
-	}
-	if err := orchestrate.RemoveWorktreeForReplay(s.repo, s.run); err != nil {
-		return 0, err
-	}
-	head, err := s.repo.Replay(s.run.Branch, s.run.Base, plans, true)
+	result, err := orchestrate.NewStore(s.dir).Materialize(
+		s.repo,
+		s.run,
+		orchestrate.MaterializeOptions{
+			Per:            grouping,
+			Sign:           true,
+			RemoveWorktree: true,
+		},
+	)
 	if err != nil {
 		return 0, err
 	}
 	s.signed = true
-	s.run.CommitPer = grouping
-	if err := orchestrate.NewStore(s.dir).Save(s.run); err != nil {
-		return 0, err
-	}
 	writef(
 		s.c.app.Stdout,
 		"signed %s at %s (%d %s commit(s))\n",
 		s.run.Branch,
-		shortHash(head),
-		len(plans),
-		grouping,
+		shortHash(result.Head),
+		result.Commits,
+		result.Per,
 	)
-	return len(plans), nil
+	return result.Commits, nil
 }
 
 // cycle replays the branch with a new grouping and reports its commit count.
 // It keeps signatures already made, so changing grouping never unsigns them.
 func (s *landSession) cycle(grouping string) (int, error) {
-	plans, err := orchestrate.CommitPlans(s.run, grouping)
+	result, err := orchestrate.NewStore(s.dir).Materialize(
+		s.repo,
+		s.run,
+		orchestrate.MaterializeOptions{
+			Per:            grouping,
+			Sign:           s.signed,
+			RemoveWorktree: true,
+		},
+	)
 	if err != nil {
-		return 0, err
-	}
-	if err := orchestrate.RemoveWorktreeForReplay(s.repo, s.run); err != nil {
-		return 0, err
-	}
-	head, err := s.repo.Replay(s.run.Branch, s.run.Base, plans, s.signed)
-	if err != nil {
-		return 0, err
-	}
-	s.run.CommitPer = grouping
-	if err := orchestrate.NewStore(s.dir).Save(s.run); err != nil {
 		return 0, err
 	}
 	writef(
 		s.c.app.Stdout,
 		"replayed %s at %s (%d %s commit(s))\n",
 		s.run.Branch,
-		shortHash(head),
-		len(plans),
-		grouping,
+		shortHash(result.Head),
+		result.Commits,
+		result.Per,
 	)
-	return len(plans), nil
+	return result.Commits, nil
 }
 
 // printDone names the next step after a landing.
@@ -903,36 +897,25 @@ func (c *command) replayForLanding(dir string, cfg config.Config, run *orchestra
 	if !isDir(run.Worktree) {
 		return nil
 	}
-	per := run.CommitPer
-	if per == "" {
-		per = orchestrate.PerTask
-	}
-	plans, err := orchestrate.CommitPlans(run, per)
-	if err != nil {
-		return err
-	}
 	repo := gitx.New(dir)
 	if !repo.IsRepo() {
 		return fmt.Errorf("not a git repository: %s", dir)
 	}
-	if err := orchestrate.RemoveWorktreeForReplay(repo, run); err != nil {
-		return err
-	}
-	head, err := repo.Replay(run.Branch, run.Base, plans, false)
+	result, err := orchestrate.NewStore(dir).Materialize(
+		repo,
+		run,
+		orchestrate.MaterializeOptions{RemoveWorktree: true},
+	)
 	if err != nil {
-		return err
-	}
-	run.CommitPer = per
-	if err := orchestrate.NewStore(dir).Save(run); err != nil {
 		return err
 	}
 	writef(
 		c.app.Stdout,
 		"committed %s at %s (%d %s commit(s), unsigned)\n",
 		run.Branch,
-		shortHash(head),
-		len(plans),
-		per,
+		shortHash(result.Head),
+		result.Commits,
+		result.Per,
 	)
 	return nil
 }

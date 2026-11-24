@@ -149,6 +149,14 @@ func TestApplyLandKeepReplaysAndUnlocksBranch(t *testing.T) {
 		gitIn(t, h.dir, "log", "--format=%s", base+"..gv/rate-limit-api"),
 		"keeping the branch still leaves its commits",
 	)
+	stored, err := orchestrate.NewStore(h.dir).Latest("rate-limit-api")
+	require.NoError(t, err)
+	assert.Equal(
+		t,
+		gitIn(t, h.dir, "rev-parse", "refs/heads/"+run.Branch),
+		stored.BranchHead,
+		"the saved head matches the branch a later resume reads",
+	)
 }
 
 func TestApplyLandSkipsReplayForRealCommitRun(t *testing.T) {
@@ -663,6 +671,12 @@ func TestApplyLandScreenCyclesCommitGrouping(t *testing.T) {
 	stored, err := orchestrate.NewStore(h.dir).Latest("rate-limit-api")
 	require.NoError(t, err)
 	assert.Equal(t, orchestrate.PerSquash, stored.CommitPer)
+	assert.Equal(
+		t,
+		gitIn(t, h.dir, "rev-parse", "refs/heads/"+run.Branch),
+		stored.BranchHead,
+		"the saved head matches the squashed branch",
+	)
 }
 
 // sshSigningKey points the test repo at a passphrase-free SSH key so
@@ -745,6 +759,12 @@ func TestApplyLandScreenSignsAndLandsDeferredCommits(t *testing.T) {
 	stored, err := orchestrate.NewStore(h.dir).Latest("rate-limit-api")
 	require.NoError(t, err)
 	assert.Equal(t, orchestrate.PerSquash, stored.CommitPer)
+	assert.Equal(
+		t,
+		gitIn(t, h.dir, "rev-parse", "refs/heads/"+run.Branch),
+		stored.BranchHead,
+		"the saved head keeps the signed squash a resume reads",
+	)
 }
 
 func TestApplyLandScreenSignsUnsignedRun(t *testing.T) {
@@ -784,6 +804,14 @@ func TestApplyLandScreenSignsUnsignedRun(t *testing.T) {
 	assert.Contains(t, out.String(), "land: good-vibes commit rate-limit-api --merge")
 	assert.NoDirExists(t, run.Worktree, "signing removes the worktree before replay")
 	assertSignedHistory(t, h.dir, base, run.Branch)
+	stored, err := orchestrate.NewStore(h.dir).Latest("rate-limit-api")
+	require.NoError(t, err)
+	assert.Equal(
+		t,
+		gitIn(t, h.dir, "rev-parse", "refs/heads/"+run.Branch),
+		stored.BranchHead,
+		"the saved head matches the signed branch",
+	)
 }
 
 func TestApplyLandScreenOmitsSignForSignedRun(t *testing.T) {
