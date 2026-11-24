@@ -200,6 +200,44 @@ func TestDiffAndChangedSince(t *testing.T) {
 	assert.NotContains(t, diff, "+new")
 }
 
+func TestAttributesReadsGitAttributeSources(t *testing.T) {
+	t.Parallel()
+	root, dir := newWorktreeRepo(t)
+	worktree, err := gitx.New(root).EnsureWorktree(dir, "gv/x", "")
+	require.NoError(t, err)
+
+	write(t, filepath.Join(dir, ".gitattributes"), strings.Join([]string{
+		"gen/** linguist-generated",
+		"vendor/** -linguist-vendored",
+		"off.txt linguist-generated=false",
+		"",
+	}, "\n"))
+	write(t, filepath.Join(root, ".git", "info", "attributes"), "info.txt gitlab-generated\n")
+	coreAttributes := filepath.Join(t.TempDir(), "attributes")
+	write(t, coreAttributes, "core.txt linguist-generated\n")
+	git(t, dir, "config", "core.attributesFile", coreAttributes)
+
+	attrs, err := worktree.Attributes(
+		[]string{"gen/a.go", "vendor/keep.go", "off.txt", "info.txt", "core.txt", "plain.txt"},
+		gitx.GeneratedAttributes,
+	)
+	require.NoError(t, err)
+
+	assert.Equal(t, "set", attrs["gen/a.go"]["linguist-generated"])
+	assert.Equal(t, "unset", attrs["vendor/keep.go"]["linguist-vendored"])
+	assert.Equal(t, "false", attrs["off.txt"]["linguist-generated"])
+	assert.Equal(t, "set", attrs["info.txt"]["gitlab-generated"])
+	assert.Equal(t, "set", attrs["core.txt"]["linguist-generated"])
+	assert.Equal(t, "unspecified", attrs["plain.txt"]["linguist-generated"])
+}
+
+func TestAttributesFailsOutsideRepo(t *testing.T) {
+	t.Parallel()
+	worktree := &gitx.Worktree{Dir: t.TempDir()}
+	_, err := worktree.Attributes([]string{"a.txt"}, gitx.GeneratedAttributes)
+	require.Error(t, err)
+}
+
 func TestRemoveWorktree(t *testing.T) {
 	t.Parallel()
 	root, dir := newWorktreeRepo(t)

@@ -243,6 +243,9 @@ type ImplementConfig struct {
 	IgnoreHarnesses []string `toml:"ignore_harnesses"`
 	// ReviewContext names files whose contents every reviewer prompt includes.
 	ReviewContext []string `toml:"review_context"`
+	// ReviewGenerated lists path globs whose files are generated and kept out
+	// of source review. It adds to the built-in list.
+	ReviewGenerated []string `toml:"review_generated"`
 	// Prompts names replacement reviewer prompt templates.
 	Prompts PromptConfig `toml:"prompts"`
 	// Profiles are named sets of run settings that overlay the plain defaults.
@@ -289,6 +292,7 @@ type ProfileConfig struct {
 	ReviewCadence   string       `toml:"review_cadence"`
 	Teams           int          `toml:"teams"`
 	ReviewContext   []string     `toml:"review_context"`
+	ReviewGenerated []string     `toml:"review_generated"`
 	Prompts         PromptConfig `toml:"prompts"`
 	Final           FinalConfig  `toml:"final"`
 }
@@ -1540,6 +1544,9 @@ func (c Config) Validate() error {
 	if err := validateIgnores("implement.review_context", c.Implement.ReviewContext); err != nil {
 		return err
 	}
+	if err := validateGlobs("implement.review_generated", c.Implement.ReviewGenerated); err != nil {
+		return err
+	}
 	for _, name := range sortedHarnessNames(c.Harness) {
 		if err := validateIgnores("harness."+name+".ignore", c.Harness[name].Ignore); err != nil {
 			return err
@@ -1914,6 +1921,12 @@ func (c Config) validateProfiles() error {
 		}
 		if profile.Teams < 0 {
 			return fmt.Errorf("implement.profiles.%s.teams must not be negative", name)
+		}
+		if err := validateGlobs(
+			"implement.profiles."+name+".review_generated",
+			profile.ReviewGenerated,
+		); err != nil {
+			return err
 		}
 		switch profile.ReviewerSession {
 		case "", "phase", "task":

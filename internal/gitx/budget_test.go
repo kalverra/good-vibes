@@ -46,6 +46,16 @@ func TestGitProcessBudgets(t *testing.T) {
 	assert.LessOrEqual(t, repo.GitCalls(), int64(2), "ChangedSince stages and lists a diff")
 
 	repo.ResetGitCalls()
+	_, err = worktree.Attributes([]string{"a.txt"}, gitx.GeneratedAttributes)
+	require.NoError(t, err)
+	assert.Equal(t, int64(1), repo.GitCalls(), "Attributes asks git once for every path")
+
+	repo.ResetGitCalls()
+	_, err = worktree.Attributes(nil, gitx.GeneratedAttributes)
+	require.NoError(t, err)
+	assert.Zero(t, repo.GitCalls(), "an empty diff asks git nothing")
+
+	repo.ResetGitCalls()
 	_, err = worktree.Snapshot("refs/good-vibes/budget/task-1", "first task")
 	require.NoError(t, err)
 	assert.LessOrEqual(t, repo.GitCalls(), int64(4),

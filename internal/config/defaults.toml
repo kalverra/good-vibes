@@ -145,6 +145,11 @@ parallel = true
 # directory.
 # review_context = []
 #
+# Path globs whose files are generated and kept out of source review. The
+# built-in list covers lockfiles, vendor folders, and build output; this adds
+# to it. A git attribute set to false keeps a file in review.
+# review_generated = ["internal/db/**"]
+#
 # Replacement reviewer prompt templates. Empty uses the embedded default.
 # Templates receive the prompt fields plus .Context, the joined review_context
 # files.
@@ -430,6 +435,7 @@ own_map = true
 # implement.final.verify.env.<name> | {} | Extra environment variables for the final gate only; a pin replaces an inherited value
 # implement.ignore_harnesses | [] | Harnesses hidden from the picker and `models`
 # implement.review_context | [] | Files whose contents the first turn of each reviewer conversation includes
+# implement.review_generated | [] | Path globs whose files are generated and left out of source review, in addition to the built-in lockfile, vendor, and build list
 # implement.prompts.reviewer | "" | Replacement task-review prompt template
 # implement.prompts.handoff_reviewer | "" | Replacement handoff-review prompt template
 # implement.prompts.final_reviewer | "" | Replacement whole-change final review prompt template; receives `.DocsMap`, `.TouchedDocs`, and `.ImpactDocs`

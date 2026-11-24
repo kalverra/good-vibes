@@ -3,6 +3,7 @@
 package gitx
 
 import (
+	"bytes"
 	"context"
 	"errors"
 	"fmt"
@@ -331,6 +332,12 @@ func (r *Repo) run(args ...string) ([]byte, error) {
 // runEnv executes git with extra environment entries, which is how replay
 // pins commit dates.
 func (r *Repo) runEnv(extra []string, args ...string) ([]byte, error) {
+	return r.runEnvInput(nil, extra, args...)
+}
+
+// runEnvInput executes git with extra environment entries and an optional
+// stdin, so one call can read a list such as check-attr's paths.
+func (r *Repo) runEnvInput(input []byte, extra []string, args ...string) ([]byte, error) {
 	r.calls.Add(1)
 	ctx, cancel := context.WithTimeout(context.Background(), timeout)
 	defer cancel()
@@ -338,6 +345,9 @@ func (r *Repo) runEnv(extra []string, args ...string) ([]byte, error) {
 	cmd.Dir = r.Dir
 	if len(extra) > 0 {
 		cmd.Env = append(os.Environ(), extra...)
+	}
+	if input != nil {
+		cmd.Stdin = bytes.NewReader(input)
 	}
 	out, err := cmd.Output()
 	if err != nil {

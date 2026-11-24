@@ -100,6 +100,15 @@ Markers inside a code fence or an indented block are examples, not regions.
 
 _Avoid:_ generated block, magic block
 
+## Generated file
+
+A changed file whose content a tool produces instead of a person: a lockfile, a vendored or build artifact, or a file
+whose header says a generator wrote it. A reviewer sees it marked with its reason in the [diff packet](#diff-packet)
+index and reads its patch from `generated.diff`. A different thing from a [Generated region](#generated-region), which
+is a marked span inside a living doc.
+
+_Avoid:_ generated code, vendored file
+
 ## Fence check
 
 The command a `docs.fences.<lang>` table names for one fence language. A full `check` sends each doc fence in that

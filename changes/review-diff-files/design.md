@@ -321,7 +321,7 @@ sources)
 
 Risk: medium (a wrong rule silently hides source from review; tests cover the rules but not every repo's layout)
 
-- [ ] Add `Worktree.Attributes` in `gitx` (one `check-attr -z --stdin` call), `Classifier` and `Packet.Classify` in
+- [x] Add `Worktree.Attributes` in `gitx` (one `check-attr -z --stdin` call), `Classifier` and `Packet.Classify` in
       `diffpacket` with the attribute, `implement.review_generated`, built-in list, and header rules in that order, and
       write `generated.diff` with generated files marked in the index. Cover the precedence fixture from Verification,
       the `check-attr` failure fallback, and the git process budget. Add **Generated file** to `GLOSSARY.md`, saying how

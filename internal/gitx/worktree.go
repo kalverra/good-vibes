@@ -428,6 +428,53 @@ func (w *Worktree) DiffSince(base string) (string, error) {
 	return string(out), nil
 }
 
+// GeneratedAttributes are the git attributes that can mark a file generated.
+// The diff packet asks for all three in one check-attr call.
+var GeneratedAttributes = []string{"linguist-generated", "linguist-vendored", "gitlab-generated"}
+
+// Attributes returns the value git gives each attribute name for each path.
+// One check-attr call answers every path, reading .gitattributes,
+// .git/info/attributes, and the user's core.attributesFile. A value is "set",
+// "unset", "true", "false", "unspecified", or the attribute's string value.
+// Paths are project-relative, like the paths in a staged diff.
+func (w *Worktree) Attributes(paths, names []string) (map[string]map[string]string, error) {
+	values := make(map[string]map[string]string)
+	if len(names) == 0 {
+		return values, nil
+	}
+	var input strings.Builder
+	count := 0
+	for _, path := range paths {
+		if path == "" {
+			continue
+		}
+		input.WriteString(path)
+		input.WriteByte(0)
+		count++
+	}
+	// An empty diff has no path to ask about, so the packet costs no git call.
+	if count == 0 {
+		return values, nil
+	}
+	args := append([]string{"check-attr", "-z", "--stdin"}, names...)
+	out, err := w.localRepo().runEnvInput([]byte(input.String()), nil, args...)
+	if err != nil {
+		return nil, err
+	}
+	fields := strings.Split(string(out), "\x00")
+	for i := 0; i+2 < len(fields); i += 3 {
+		path, name, value := fields[i], fields[i+1], fields[i+2]
+		if path == "" {
+			continue
+		}
+		if values[path] == nil {
+			values[path] = make(map[string]string, len(names))
+		}
+		values[path][name] = value
+	}
+	return values, nil
+}
+
 // DiffStatSince returns the staged diff stat from base. An empty base compares
 // against HEAD. A large final diff inlines this instead of the full diff.
 func (w *Worktree) DiffStatSince(base string) (string, error) {
