@@ -146,11 +146,13 @@ count. When a run stopped in the final gate or parallel-group integration, the s
 on the `Final gate` row when stopped in the final gate. The binary computes that plan once, so the screen and the run
 use the same worker, reviewers, team count, and final lineup. It keeps the saved lineup and settings, with three rules:
 a saved worker with no harness falls back to config, a roster entry for the current phase wins over the saved roles, and
-an older run with no saved final worker inherits the last task phase's worker. `+` and `-` can change the team count;
-the resume always saves the count it runs. Changing an agent starts fresh conversations for the changed roles; keeping
-the lineup resumes the pending turn. A resumed roster whose phases use different agents opens in run scope with
-`mixed across phases` and keeps every saved lineup until a person confirms a run-wide edit; the phase about to run keeps
-its own entry. A run from before rosters has no saved roster and keeps the old boundary picker. A phase the design adds
+an older run with no saved final worker inherits the last task phase's worker. A resume reads its saved settings through
+the run policy, where a saved value wins and config fills any gap; the loop, the resume plan, and every view read it, so
+cadence, budgets, land mode, and team count agree after a config edit. `+` and `-` can change the team count; the resume
+always saves the count it runs. Changing an agent starts fresh conversations for the changed roles; keeping the lineup
+resumes the pending turn. A resumed roster whose phases use different agents opens in run scope with `mixed across
+phases` and keeps every saved lineup until a person confirms a run-wide edit; the phase about to run keeps its own
+entry. A run from before rosters has no saved roster and keeps the old boundary picker. A phase the design adds
 mid-run has no entry and keeps the current lineup. `--no-pick`, `--print`, and resumes without a terminal skip the
 screen and run the same plan. `--print --resume` prints that plan, including the active `final gate` or `integration`
 stage when stopped past the last task, `max rounds`, and `teams` (with `--teams` when set). `--print` and `status` both
@@ -434,11 +436,11 @@ A task or phase review that reaches `max_rounds` stops the run with a reason. A 
 `implement.verify.max_fails` times in a row stops with the failing check names, and so does a third identical failure
 under a larger budget. These are separate budgets: a task that fails the gate twice and then passes with
 `max_rounds = 1` is still approved, and a reviewer rejection resets the gate's failure count. The run saves
-`implement.verify.max_fails` at start, so a resume keeps the saved budget even after a config edit. The state lives in
-`.good-vibes/runs/<id>/state.json`, so a resume continues from the saved position with the feedback from the last
-attempt. A resume also resets the gate-failure and repeat counts, so a person who fixed the code or the config gets a
-fresh count under the same budget. A stopped phase review resumes at its fix turn with the saved findings, not at an
-approved task.
+`implement.verify.max_fails` at start, and the run policy reads it back over config, so a resume and every view keep the
+saved budget even after a config edit. The state lives in `.good-vibes/runs/<id>/state.json`, so a resume continues from
+the saved position with the feedback from the last attempt. A resume also resets the gate-failure and repeat counts, so
+a person who fixed the code or the config gets a fresh count under the same budget. A stopped phase review resumes at
+its fix turn with the saved findings, not at an approved task.
 `--resume` takes the newest run for the change; `--run <id>` picks one when several exist. `status` and the stop reason
 print the run id and the command that continues it.
 
@@ -525,10 +527,10 @@ teams = 2
 ```
 
 The default is `1`, which runs every phase in order in the run worktree and ignores the `Parallel:` lines. `--teams <n>`
-overrides `implement.teams` for one run. The count is saved with the run, so a resume keeps it even when config changes;
-pass `--teams` on the resume or change the count in the resume preview to pick a different one. A resume always saves
-the count it runs, so an older run with no saved count stops reading config after its first resume. On a terminal, the
-start screen and resume preview show the count and let `+`/`-` change it within the widest group ahead. The group
+overrides `implement.teams` for one run. The count is saved with the run, and the run policy reads it back over config, so
+a resume keeps it even when config changes; pass `--teams` on the resume or change the count in the preview. A resume
+always saves the count it runs, so an older run with no saved count stops reading config after its first resume. On a
+terminal, the start and resume screens show the count and let `+`/`-` change it within the widest group ahead. The group
 grammar and its validation rules live in the
 [change files reference](../reference/change-files.md#parallel-groups).
 
