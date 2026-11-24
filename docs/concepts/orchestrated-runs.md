@@ -25,10 +25,10 @@ covers:
   - internal/tui/styles.go
   - internal/watch
 budget:
-  max_lines: 1220
+  max_lines: 1240
   max_spans_per_100_lines: 70
   extra_fences: [toml, sh, markdown]
-  reason: The run loop has many knobs and no reference doc yet; split it into a reference doc.
+  reason: The run loop has many knobs and no reference doc yet; the diff-packet and saved-prompt prose add a few lines before it moves into that reference doc.
 ---
 
 # Orchestrated runs
@@ -275,13 +275,14 @@ A run works one task at a time:
 6. Review runs according to the phase's review cadence. With `task`, reviewers evaluate the task now, against the diff
    since the last checkpoint. With `phase`, the binary approves the task after verify and reviewers check the whole
    phase once, after the last task and before the handoff. With `change` (the default), the task is approved with no
-   reviewer turn and the whole change is reviewed once after the last phase. Reviewers see the design and a one-line
-   verify summary, plus any configured review context and review-stage lens guidance, then write a verdict file in the
-   worktree. They see the design and that guidance on the first turn of their session only. The prompt states that the
-   diff and verify summary are authoritative, forbids re-running test suites, linters, or check commands, and tells the
-   reviewer to stop once the verdict file is written. The binary copies the verdict to `.good-vibes/runs/<id>/` in the
-   project. Every finding under `## Bad` is mandatory and sends the work back; an approved review has no `## Bad`
-   section. See [review verdicts](#review-verdicts).
+   reviewer turn and the whole change is reviewed once after the last phase. Reviewers see the design, a one-line
+   verify summary, and a diff packet: an index of every changed file and one patch per source file. The prompt carries
+   the packet paths and at most 250 index lines, source files first, never patch text. They see the design and any
+   configured review context or review-stage lens guidance on the first turn of their session only, then write a
+   verdict file in the worktree. The prompt states that the diff packet and verify summary are authoritative, forbids
+   re-running test suites, linters, or check commands, and tells the reviewer to stop once the verdict file is written.
+   The binary copies the verdict to `.good-vibes/runs/<id>/` in the project. Every finding under `## Bad` is mandatory
+   and sends the work back; an approved review has no `## Bad` section. See [review verdicts](#review-verdicts).
 7. When the task is approved, the binary ticks the box and writes a checkpoint.
 
 The binary records every configured check as a row on the run while the gate runs. Fixing checks fill their rows first,
@@ -433,16 +434,22 @@ print the run id and the command that continues it.
 
 ### Reviewer prompts
 
-Reviewers get the design, diff, and a one-line verify summary that names each check's duration, skipped checks, and any
-files a fixing check changed. `implement.review_context` adds your own standards to task, phase, handoff, and final
-reviews; set it in the user config to use the same file everywhere. The files are read once at start, front matter is
-dropped, and a missing file stops the run. A reviewer sees that context on the first turn of its conversation only, like
-the design. Resumed turns carry the new task, diff, and verify summary without repeating the documents or the standards.
-Review-stage lenses join that block after the files, one `### Lens: <title>` section each. A lens with `review` in
-`stages`, or no `stages`, reaches every reviewer; unusable guidance stops the run, and a custom template must render it.
+Reviewers get the design, the diff packet, and a one-line verify summary that names each check's duration, skipped
+checks, and any files a fixing check changed. `implement.review_context` adds your own standards to task, phase, handoff,
+and final reviews; set it in the user config to use the same file everywhere. The files are read once at start, front
+matter is dropped, and a missing file stops the run. A reviewer sees that context on the first turn of its conversation
+only, like the design. Resumed turns carry the new task, diff packet, and verify summary without repeating the documents
+or the standards. Review-stage lenses join that block after the files, one `### Lens: <title>` section each. A lens with
+`review` in `stages`, or no `stages`, reaches every reviewer; unusable guidance stops the run, and a custom template must
+render it.
 
 The default templates tell reviewers not to re-run test suites, linters, or check commands, and to stop immediately
 after writing the verdict instead of reading the file back. Reviewers still read the worktree and may cite files.
+
+The packet sits under `.good-vibes/runs/<id>/diffs/<stem>/`, where the stem is `review-t<task>-a<n>`,
+`review-p<phase>-a<n>`, or `final-r<round>`. It holds `index.md`, `source.diff`, `generated.diff` only when a file is
+generated, and one whole patch per source file under `files/`. Each prompt is saved as `<stem>-<n>.prompt.md` beside its
+verdict and archived with it, so a cut prompt never blocks the verdict.
 
 `implement.prompts.reviewer` and `implement.prompts.handoff_reviewer` replace the task and handoff prompt templates.
 `implement.prompts.final_reviewer` replaces the whole-change review template, and `implement.prompts.final_worker`
@@ -1062,10 +1069,10 @@ only on a reviewer's first turn, like the other documents, but it shows the impa
 round can change it. Each listed doc gets one line under `## Docs checked`, either `still true: <why>` or
 `stale: <what is wrong and the fix>`. A stale doc becomes a `[Docs]` finding and starts a fix round; once the worker
 edits the doc, it is in the diff and drops off the next list. A reviewer that leaves a listed doc without a readable
-line is asked again once, in its own session, with `prompts/final-reviewer-docs.md`; that mechanical turn writes
-`final-review-N-docs.md` with only `## Docs checked`, and the binary merges its doc verdicts in before it decides the
-gate. A doc still missing after the re-ask is `not judged` and becomes one `[Docs]` issue per reviewer naming every doc
-that reviewer skipped, so the gate cannot approve on silence. The map's summaries remain the fallback for docs the
+line is asked again once, in its own session, with `prompts/final-reviewer-docs.md` against the same round's packet; that
+mechanical turn writes `final-review-N-docs.md` with only `## Docs checked`, and the binary merges its doc verdicts in
+before it decides the gate. A doc still missing after the re-ask is `not judged` and becomes one `[Docs]` issue per
+reviewer naming every doc that reviewer skipped, so the gate cannot approve on silence. The map's summaries remain the fallback for docs the
 impact list does not name. The default prompt tells reviewers to skip internal refactors with no visible behavior change
 and never to ask for edits to an ADR. A custom final reviewer template opts into doc verdicts by rendering
 `.ImpactDocs`; one that does not is not held to them. The final review is not skipped for a diff that only touches tests
@@ -1095,8 +1102,11 @@ any fix round and then passes writes a `final` checkpoint under the last phase, 
 a new checkpoint, so its checkpoints match a run without a gate. Real-commit runs include the final checkpoint in the
 branch.
 
-A whole-change diff can be large. The full diff is written to `.good-vibes/runs/<id>/final.diff` inside the run
-worktree. The reviewer prompt inlines up to 200 KB; above that it carries `git diff --stat` and points at the file.
+Each final review round writes its own packet under `.good-vibes/runs/<id>/diffs/final-r<round>/`: `index.md` lists
+every changed file, `source.diff` joins the source patches, `generated.diff` joins the generated ones when there are any,
+and `files/<path>.patch` holds one whole patch per source file. The prompt carries the packet paths and up to 250 index
+lines, source files first, so patch text never reaches the harness. A reviewer that finds its prompt cut reads the saved
+copy at `final-r<round>-<n>.prompt.md`, written beside its verdict.
 
 The run saves the final worker, the final reviewers, the final gate config, and the gate's stage. A resume keeps them
 even when config changed, continues at the saved stage with the failed output or issues, and gets a fresh fix budget. It
@@ -1110,7 +1120,8 @@ verify passes.
 A final gate run writes `verify-final-r<round>.log`, its worker turn writes `worker-final-r<round>.log`, and its
 reviewers write `final-review-<n>.log`, all under `.good-vibes/runs/<id>/`. A doc re-ask adds
 `final-review-<n>-docs.log` and its file `final-review-<n>-docs.md`. Its check rows stay on the run's final gate, so
-every view shows the gate's checks rather than the last phase's.
+every view shows the gate's checks rather than the last phase's. The archive step copies each verdict and its saved
+prompt into the project's `.good-vibes/runs/<id>/`, so both survive the worktree.
 
 ## Close-out
 
@@ -1248,6 +1259,6 @@ rounds, and next task without creating a run.
 
 - The claim that stops a second run is advisory: it stops other good-vibes processes on the same project copy, not other
   tools or another checkout.
-- A long diff is passed to reviewers whole; split a change that outgrows a review.
+- A reviewer prompt lists at most 250 changed files; a larger change shows the rest only in `index.md`.
 - The Herdr runner keeps each turn's pane output as a tail in the transcript, not as a byte-for-byte log.
 - `watch` shows the last saved check rows, so a line can lag the running gate by one save. It cannot control a run.

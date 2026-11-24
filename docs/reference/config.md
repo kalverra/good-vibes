@@ -517,13 +517,14 @@ rejections and `0` inherits `implement.max_rounds`; verify failures use `final.v
 early stop on three identical failures. When a budget runs out the run stops resumably. A gate that runs any fix round
 and then passes writes a `final` checkpoint under the last phase, with task `0`.
 
-After verify passes, each final reviewer gets the diff since the run base, every phase handoff, the proposal, the
-design, the final verify summary, and the review context. The final review is not skipped for a diff that only touches
-tests and docs. Any `## Bad` issue starts a fix round: the final worker gets the reviewers' intent, good notes, and
-issues plus every handoff, verify runs again, and the reviewers check the new whole-change diff. An approved review
-carries no `## Bad` section. A reviewer that edits the worktree is reset and stops the run. The full diff is written to
-`.good-vibes/runs/<id>/final.diff` inside the worktree; prompts inline up to 200 KB and above that use `git diff --stat`
-plus the file path.
+After verify passes, each final reviewer gets the diff packet for the change since the run base, every phase handoff,
+the proposal, the design, the final verify summary, and the review context. The final review is not skipped for a diff
+that only touches tests and docs. Any `## Bad` issue starts a fix round: the final worker gets the reviewers' intent,
+good notes, and issues plus every handoff, verify runs again, and the reviewers check the new whole-change packet. An
+approved review carries no `## Bad` section. A reviewer that edits the worktree is reset and stops the run. Each round
+writes a packet under `.good-vibes/runs/<id>/diffs/final-r<round>/` with `index.md`, `source.diff`, `generated.diff` when
+needed, and one patch per source file under `files/`. The reviewer prompt carries up to 250 index lines and the packet
+paths, never patch text, and is saved as `final-r<round>-<n>.prompt.md` beside its verdict.
 
 A profile can set `final.verify`, `final.worker`, `final.reviewers`, `final.max_rounds`, and `final.land`; keys it omits
 keep their plain value. The run saves the final worker, the final reviewers, the final gate config, the landing choice,
@@ -611,17 +612,21 @@ back. See [review verdicts](../concepts/orchestrated-runs.md#review-verdicts).
 To replace the prompt text, point `implement.prompts.reviewer`, `implement.prompts.handoff_reviewer`, or
 `implement.prompts.final_reviewer` at a template. `implement.prompts.final_worker` replaces the final fix prompt.
 Reviewer templates receive the prompt fields plus `.Context`, the joined review context; the task-review template also
-receives `.Scope`, which is `task` or `phase`. The final reviewer template also receives `.DocsMap`, the docs map
-scanned from the run worktree, `.TouchedDocs`, the docs paths the run diff changed, and `.ImpactDocs`, the docs whose
-`covers` entries the diff touched without editing the doc. `.DocsMap` is empty on a resumed reviewer conversation and
-when the docs scan fails, so render the section conditionally. `.TouchedDocs` and `.ImpactDocs` are set on every turn. A
-custom final reviewer template opts into doc verdicts by rendering `.ImpactDocs`: each listed doc then needs a
-`## Docs checked` line, and a `stale` one becomes a `[Docs]` issue. A listed doc left without a readable line is
-re-asked once in the reviewer's own session with the embedded, non-configurable `final-reviewer-docs` prompt. A template
-that never renders the list keeps working, and its docs are not judged. An override must render `{{.Context}}` when
-`review_context` or a review-stage lens is set; the error names whichever one is missing. Otherwise the run stops at
-start. Templates no longer receive `.Mode`; remove it from a custom template or rendering fails. An override that drops
-the verdict instructions makes reviewers write no usable verdict, which sends the work back to the worker.
+receives `.Scope`, which is `task` or `phase`. The task, phase, and final reviewer templates receive `.Diff`: the packet
+`Dir`, `SourcePath`, `GeneratedPath`, and `IndexPath`, the saved `PromptPath`, and the prompt's `Index`, `More`, `Files`,
+and `Generated` values. `Index` stops at 250 lines and `More` counts the rest; `GeneratedPath` is empty when no file is
+generated. A template that reads `.Diff` as patch text, or still uses `.DiffStat`, `.DiffPath`, or `.LargeDiff`, fails to
+render. The final reviewer template also receives `.DocsMap`, the docs map scanned from the run worktree, `.TouchedDocs`,
+the docs paths the run diff changed, and `.ImpactDocs`, the docs whose `covers` entries the diff touched without editing
+the doc. `.DocsMap` is empty on a resumed reviewer conversation and when the docs scan fails, so render the section
+conditionally. `.TouchedDocs` and `.ImpactDocs` are set on every turn. A custom final reviewer template opts into doc
+verdicts by rendering `.ImpactDocs`: each listed doc then needs a `## Docs checked` line, and a `stale` one becomes a
+`[Docs]` issue. A listed doc left without a readable line is re-asked once in the reviewer's own session with the
+embedded, non-configurable `final-reviewer-docs` prompt. A template that never renders the list keeps working, and its
+docs are not judged. An override must render `{{.Context}}` when `review_context` or a review-stage lens is set; the
+error names whichever one is missing. Otherwise the run stops at start. Templates no longer receive `.Mode`; remove it
+from a custom template or rendering fails. An override that drops the verdict instructions makes reviewers write no
+usable verdict, which sends the work back to the worker.
 
 `implement.ui` chooses what the terminal shows: `auto` uses the live dashboard on a terminal and plain output otherwise,
 `dashboard` forces the live view, and `plain` streams runner lines and harness output. `--ui` overrides it for one run.
