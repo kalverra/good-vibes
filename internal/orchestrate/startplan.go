@@ -49,7 +49,7 @@ func (c StartChoice) PlanFinal(roster []PhaseLineup) (*FinalLineup, error) {
 	if lineup, ok := LastLineup(roster); ok {
 		last = lineup.Roles(c.Roles.MaxRounds)
 	}
-	return PlanFinal(c.cfg, roster, last)
+	return PlanFinal(c.cfg, c.cfg.Implement.ReviewCadence, roster, last)
 }
 
 // FillRoster returns one lineup per phase for this choice, keeping any

@@ -46,15 +46,16 @@ type promptSet struct {
 }
 
 // loadReviewPrompts reads the review context and review-stage lenses, then
-// parses the reviewer and integration prompt templates. An override must render
-// .Context when either source is set, so configured guidance is never silently
-// dropped.
-func loadReviewPrompts(cfg config.Config, projectDir string) (promptSet, error) {
+// parses the reviewer and integration prompt templates. The policy supplies the
+// run's prompts and review context, so a resume keeps what it saved. An override
+// must render .Context when either source is set, so configured guidance is
+// never silently dropped.
+func loadReviewPrompts(cfg config.Config, policy Policy, projectDir string) (promptSet, error) {
 	lenses, err := lens.Load(projectDir, cfg)
 	if err != nil {
 		return promptSet{}, err
 	}
-	context, err := loadReviewContext(projectDir, cfg.Implement.ReviewContext)
+	context, err := loadReviewContext(projectDir, policy.ReviewContext)
 	if err != nil {
 		return promptSet{}, err
 	}
@@ -67,26 +68,26 @@ func loadReviewPrompts(cfg config.Config, projectDir string) (promptSet, error) 
 
 	reviewer, reviewerSource, err := loadPromptTemplate(
 		reviewerTemplate,
-		cfg.Implement.Prompts.Reviewer,
+		policy.Prompts.Reviewer,
 		projectDir,
 	)
 	if err != nil {
 		return promptSet{}, fmt.Errorf("implement.prompts.reviewer: %w", err)
 	}
 	if context != "" && !strings.Contains(reviewerSource, ".Context") {
-		return promptSet{}, reviewContextError("implement.prompts.reviewer", cfg, lenses)
+		return promptSet{}, reviewContextError("implement.prompts.reviewer", policy, lenses)
 	}
 
 	handoff, handoffSource, err := loadPromptTemplate(
 		handoffReviewerTemplate,
-		cfg.Implement.Prompts.HandoffReviewer,
+		policy.Prompts.HandoffReviewer,
 		projectDir,
 	)
 	if err != nil {
 		return promptSet{}, fmt.Errorf("implement.prompts.handoff_reviewer: %w", err)
 	}
 	if context != "" && !strings.Contains(handoffSource, ".Context") {
-		return promptSet{}, reviewContextError("implement.prompts.handoff_reviewer", cfg, lenses)
+		return promptSet{}, reviewContextError("implement.prompts.handoff_reviewer", policy, lenses)
 	}
 
 	integration, _, err := loadPromptTemplate(integrationTemplate, "", projectDir)
@@ -96,7 +97,7 @@ func loadReviewPrompts(cfg config.Config, projectDir string) (promptSet, error) 
 
 	finalWorker, _, err := loadPromptTemplate(
 		finalWorkerTemplate,
-		cfg.Implement.Prompts.FinalWorker,
+		policy.Prompts.FinalWorker,
 		projectDir,
 	)
 	if err != nil {
@@ -105,14 +106,14 @@ func loadReviewPrompts(cfg config.Config, projectDir string) (promptSet, error) 
 
 	finalReviewer, finalReviewerSource, err := loadPromptTemplate(
 		finalReviewerTemplate,
-		cfg.Implement.Prompts.FinalReviewer,
+		policy.Prompts.FinalReviewer,
 		projectDir,
 	)
 	if err != nil {
 		return promptSet{}, fmt.Errorf("implement.prompts.final_reviewer: %w", err)
 	}
 	if context != "" && !strings.Contains(finalReviewerSource, ".Context") {
-		return promptSet{}, reviewContextError("implement.prompts.final_reviewer", cfg, lenses)
+		return promptSet{}, reviewContextError("implement.prompts.final_reviewer", policy, lenses)
 	}
 
 	finalReviewerDocs, _, err := loadPromptTemplate(finalReviewerDocsTemplate, "", projectDir)
@@ -122,7 +123,7 @@ func loadReviewPrompts(cfg config.Config, projectDir string) (promptSet, error) 
 
 	closeout, _, err := loadPromptTemplate(
 		closeoutTemplate,
-		cfg.Implement.Prompts.Closeout,
+		policy.Prompts.Closeout,
 		projectDir,
 	)
 	if err != nil {
@@ -145,14 +146,14 @@ func loadReviewPrompts(cfg config.Config, projectDir string) (promptSet, error) 
 // reviewContextError names the settings that feed an override's missing
 // .Context, so the fix is visible whether the context comes from files, lenses,
 // or both.
-func reviewContextError(label string, cfg config.Config, lenses lens.Set) error {
+func reviewContextError(label string, policy Policy, lenses lens.Set) error {
 	switch {
 	case lenses.ReviewGuidance() == "":
 		return fmt.Errorf(
 			"%s does not use .Context; add {{.Context}} or remove implement.review_context",
 			label,
 		)
-	case len(cfg.Implement.ReviewContext) == 0:
+	case len(policy.ReviewContext) == 0:
 		return fmt.Errorf(
 			"%s does not use .Context; add {{.Context}} or remove the review lenses",
 			label,

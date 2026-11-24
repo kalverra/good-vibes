@@ -24,7 +24,7 @@ import (
 // again, until it passes or the fix-round budget runs out. The gate saves its
 // stage, so a stopped run resumes where it left off with a fresh budget.
 func (r *runner) finalGate(ctx context.Context) error {
-	commands := r.opts.Config.Implement.Final.Verify
+	commands := r.policy.FinalVerify
 	if r.run.Gate == nil {
 		return nil
 	}
@@ -86,7 +86,7 @@ func (r *runner) finalGate(ctx context.Context) error {
 		round:     &state.Round,
 		maxRounds: r.run.Final.MaxRounds,
 		budgets:   &state.Budgets,
-		maxFails:  max(1, commands.MaxFails),
+		maxFails:  r.policy.FinalMaxVerifyFails(),
 		stage:     &gateStage{gate: state},
 		feedback:  &gateFeedback{gate: state},
 		save:      r.save,
@@ -378,7 +378,7 @@ func (l *lane) finalWorkerTurn(
 		return err
 	}
 	docs := l.promptDocs("worker", design.Body, func() string { return l.allHandoffs(todo) })
-	final := l.r.opts.Config.Implement.Final.Verify
+	final := l.r.policy.FinalVerify
 	prompt, err := renderPrompt(l.r.prompts.finalWorker, finalWorkerPrompt{
 		Slug:       l.r.opts.Slug,
 		Verify:     failure,

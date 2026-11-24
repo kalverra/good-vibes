@@ -248,22 +248,20 @@ func TestNeedsFinalReview(t *testing.T) {
 func TestFinalFallback(t *testing.T) {
 	t.Parallel()
 	cfg := baseConfig(t)
-	cfg.Implement.ReviewCadence = config.CadencePhase
 	cfg.Implement.Reviewers = []string{"claude:top"}
 
-	fallback, err := orchestrate.FinalFallback(cfg, nil)
+	fallback, err := orchestrate.FinalFallback(config.CadencePhase, cfg, nil)
 	require.NoError(t, err)
 	assert.Empty(t, fallback, "phase cadence needs no fallback")
 
-	cfg.Implement.ReviewCadence = config.CadenceChange
-	fallback, err = orchestrate.FinalFallback(cfg, nil)
+	fallback, err = orchestrate.FinalFallback(config.CadenceChange, cfg, nil)
 	require.NoError(t, err)
 	require.Len(t, fallback, 1)
 	assert.Equal(t, "claude", fallback[0].Harness)
 	assert.Equal(t, "top", fallback[0].Tier)
 
 	roster := []orchestrate.PhaseLineup{{Phase: 1, Cadence: config.CadencePhase}}
-	fallback, err = orchestrate.FinalFallback(cfg, roster)
+	fallback, err = orchestrate.FinalFallback(config.CadenceChange, cfg, roster)
 	require.NoError(t, err)
 	assert.Empty(t, fallback, "a roster that reviews every phase needs no fallback")
 }
@@ -271,7 +269,6 @@ func TestFinalFallback(t *testing.T) {
 func TestFinalFallbackUsesRosterReviewers(t *testing.T) {
 	t.Parallel()
 	cfg := baseConfig(t)
-	cfg.Implement.ReviewCadence = config.CadenceChange
 	cfg.Implement.Reviewers = []string{"claude:top"}
 
 	first := []orchestrate.Role{{Harness: "opencode", Tier: "mid"}}
@@ -282,11 +279,11 @@ func TestFinalFallbackUsesRosterReviewers(t *testing.T) {
 		{Phase: 2, Worker: worker, Reviewers: last, Cadence: config.CadenceChange},
 	}
 
-	fallback, err := orchestrate.FinalFallback(cfg, roster)
+	fallback, err := orchestrate.FinalFallback(config.CadenceChange, cfg, roster)
 	require.NoError(t, err)
 	assert.Equal(t, last, fallback, "the last change phase's reviewers win over config")
 
-	final, err := orchestrate.PlanFinal(cfg, roster, roster[1].Roles(3))
+	final, err := orchestrate.PlanFinal(cfg, config.CadenceChange, roster, roster[1].Roles(3))
 	require.NoError(t, err)
 	require.NotNil(t, final)
 	assert.Equal(t, orchestrate.FinalReviewersFromRun, final.ReviewersFrom)
@@ -294,7 +291,7 @@ func TestFinalFallbackUsesRosterReviewers(t *testing.T) {
 
 	roster[0].Reviewers = nil
 	roster[1].Reviewers = nil
-	empty, err := orchestrate.PlanFinal(cfg, roster, roster[1].Roles(3))
+	empty, err := orchestrate.PlanFinal(cfg, config.CadenceChange, roster, roster[1].Roles(3))
 	require.NoError(t, err)
 	assert.Nil(t, empty, "no phase or final reviewer means no gate")
 }
@@ -302,7 +299,6 @@ func TestFinalFallbackUsesRosterReviewers(t *testing.T) {
 func TestPlanFinalKeepsConfiguredReviewers(t *testing.T) {
 	t.Parallel()
 	cfg := baseConfig(t)
-	cfg.Implement.ReviewCadence = config.CadenceChange
 	cfg.Implement.Final.Reviewers = []string{"claude:top"}
 	roster := []orchestrate.PhaseLineup{{
 		Phase:     1,
@@ -311,7 +307,7 @@ func TestPlanFinalKeepsConfiguredReviewers(t *testing.T) {
 		Cadence:   config.CadenceChange,
 	}}
 
-	final, err := orchestrate.PlanFinal(cfg, roster, roster[0].Roles(3))
+	final, err := orchestrate.PlanFinal(cfg, config.CadenceChange, roster, roster[0].Roles(3))
 	require.NoError(t, err)
 	require.NotNil(t, final)
 	assert.Equal(t, orchestrate.FinalReviewersFromFinal, final.ReviewersFrom)

@@ -22,7 +22,7 @@ var errLaneHalted = errors.New("lane halted")
 
 // teams is how many lanes a group may run at once. One means no parallelism.
 func (r *runner) teams() int {
-	return max(1, r.opts.Config.Implement.Teams)
+	return r.policy.Teams
 }
 
 // groupStartingAt returns the group whose first phase is number.

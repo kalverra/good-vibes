@@ -183,7 +183,7 @@ Complexity: medium (removes a mutation many loop sites depend on implicitly, so 
 policy-owned field) Risk: medium (a missed read changes resumed runs silently; resume, prompt, land, and final gate
 tests cover most paths)
 
-- [ ] Store the policy on the runner and move every loop read of reviewer session, review context, prompts, cadence,
+- [x] Store the policy on the runner and move every loop read of reviewer session, review context, prompts, cadence,
       final verify, and teams to it, including `loadReviewPrompts`, `reviewContextError`, the final gate, and
       `FinalFallback`. Make `PlanResume` read teams and final verify from the policy. Delete `applyRunSettings`, with a
       resume test that a saved prompt override survives a config change.

@@ -1733,6 +1733,8 @@ func TestImplementPrintResumeTeams(t *testing.T) {
 		Worker:    orchestrate.Role{Harness: "claude", Tier: "mid"},
 		MaxRounds: 3,
 	})
+	// A run that saved a team count also saved its reviewer session.
+	run.Settings.ReviewerSession = "task"
 	run.Settings.Teams = 3
 	require.NoError(t, orchestrate.NewStore(h.dir).Save(run))
 
@@ -1750,6 +1752,7 @@ func TestImplementPrintResumeTeamsFlagWins(t *testing.T) {
 		Worker:    orchestrate.Role{Harness: "claude", Tier: "mid"},
 		MaxRounds: 3,
 	})
+	run.Settings.ReviewerSession = "task"
 	run.Settings.Teams = 3
 	require.NoError(t, orchestrate.NewStore(h.dir).Save(run))
 

@@ -169,18 +169,12 @@ func (l *lane) budgets() *Budgets {
 	return &l.cur().Budgets
 }
 
-// policy is the run's effective settings. The runner keeps config in sync with
-// the saved settings at start, and saved values win where they are set.
-func (l *lane) policy() Policy {
-	return PolicyFor(l.r.run, l.r.opts.Config)
-}
-
 // maxVerifyFails is the gate-failure budget for the lane's current loop.
 func (l *lane) maxVerifyFails() int {
 	if l.active != nil && l.active.maxFails > 0 {
 		return l.active.maxFails
 	}
-	return l.policy().MaxVerifyFails
+	return l.r.policy.MaxVerifyFails
 }
 
 // repeatsLimit is how many identical gate failures in a row stop a loop. It is
@@ -517,7 +511,7 @@ func (l *lane) cadence() string {
 	if c := l.lineup().Cadence; c != "" {
 		return c
 	}
-	return l.r.opts.Config.Implement.ReviewCadence
+	return l.r.policy.Cadence
 }
 
 // reviewsPerTask reports whether every task gets its own reviewer turn.
@@ -581,7 +575,7 @@ func (l *lane) task(
 		round:     &cur.Round,
 		maxRounds: l.lineup().MaxRounds,
 		budgets:   &cur.Budgets,
-		maxFails:  l.policy().MaxVerifyFails,
+		maxFails:  l.r.policy.MaxVerifyFails,
 		stage:     &localStage{stage: stageWork},
 		feedback:  &fileFeedback{l: l},
 		save:      l.save,
@@ -894,7 +888,7 @@ func (l *lane) reviewPhase(ctx context.Context, phase change.Phase) error {
 		round:     &cur.Round,
 		maxRounds: l.lineup().MaxRounds,
 		budgets:   &cur.Budgets,
-		maxFails:  l.policy().MaxVerifyFails,
+		maxFails:  l.r.policy.MaxVerifyFails,
 		stage: &localStage{
 			stage: entry,
 			onSet: func(s roundStage) bool {
@@ -1041,7 +1035,7 @@ func (l *lane) shouldReviewHandoff() bool {
 	if l.cadence() == config.CadenceChange {
 		return false
 	}
-	return l.r.opts.Config.Implement.ReviewerSession != "task"
+	return l.r.policy.ReviewerSession != "task"
 }
 
 // endPhase assembles the phase handoff from the phase's notes and has
@@ -2315,7 +2309,7 @@ func (l *lane) reviewerSessionKey(index int) string {
 	if l.cadence() == config.CadencePhase {
 		return fmt.Sprintf("reviewer-%d-p%d", index+1, l.cur().Phase)
 	}
-	if l.r.opts.Config.Implement.ReviewerSession == "task" {
+	if l.r.policy.ReviewerSession == "task" {
 		return fmt.Sprintf("reviewer-%d-t%d", index+1, l.cur().Task)
 	}
 	return fmt.Sprintf("reviewer-%d-p%d", index+1, l.cur().Phase)
@@ -2327,7 +2321,7 @@ func (l *lane) clearTaskReviewerSessions() {
 	if l.cadence() == config.CadencePhase {
 		return
 	}
-	if l.r.opts.Config.Implement.ReviewerSession != "task" {
+	if l.r.policy.ReviewerSession != "task" {
 		return
 	}
 	suffix := fmt.Sprintf("-t%d", l.cur().Task)

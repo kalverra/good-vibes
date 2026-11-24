@@ -143,10 +143,10 @@ func LastLineup(lineups []PhaseLineup) (PhaseLineup, bool) {
 // FinalFallback returns the reviewers of the last phase that defers its review
 // to the end. The final gate uses them when implement.final.reviewers is unset,
 // so the agents a person picked for a change phase also review the whole
-// change. An empty roster falls back to the config's reviewers. It returns nil
-// when no phase defers its review.
-func FinalFallback(cfg config.Config, roster []PhaseLineup) ([]Role, error) {
-	if !NeedsFinalReview(cfg.Implement.ReviewCadence, roster) {
+// change. cadence is the run-wide review cadence; an empty roster falls back to
+// the config's reviewers. It returns nil when no phase defers its review.
+func FinalFallback(cadence string, cfg config.Config, roster []PhaseLineup) ([]Role, error) {
+	if !NeedsFinalReview(cadence, roster) {
 		return nil, nil
 	}
 	if len(roster) == 0 {
@@ -159,11 +159,11 @@ func FinalFallback(cfg config.Config, roster []PhaseLineup) ([]Role, error) {
 	last := 0
 	var fallback []Role
 	for _, lineup := range roster {
-		cadence := lineup.Cadence
-		if cadence == "" {
-			cadence = cfg.Implement.ReviewCadence
+		phaseCadence := lineup.Cadence
+		if phaseCadence == "" {
+			phaseCadence = cadence
 		}
-		if cadence != config.CadenceChange || len(lineup.Reviewers) == 0 || lineup.Phase < last {
+		if phaseCadence != config.CadenceChange || len(lineup.Reviewers) == 0 || lineup.Phase < last {
 			continue
 		}
 		last = lineup.Phase
@@ -173,12 +173,13 @@ func FinalFallback(cfg config.Config, roster []PhaseLineup) ([]Role, error) {
 }
 
 // PlanFinal resolves the final gate from config, the roster, and the last
-// phase's lineup. The roster supplies fallback reviewers from the phases that
-// defer their review, so the gate reviews with the agents the person picked.
-// It returns nil when the gate has nothing to run: no verify, no final
-// reviewers, and no fallback.
-func PlanFinal(cfg config.Config, roster []PhaseLineup, last Roles) (*FinalLineup, error) {
-	fallback, err := FinalFallback(cfg, roster)
+// phase's lineup. cadence is the run-wide review cadence, so a resumed run
+// plans from what it saved. The roster supplies fallback reviewers from the
+// phases that defer their review, so the gate reviews with the agents the
+// person picked. It returns nil when the gate has nothing to run: no verify, no
+// final reviewers, and no fallback.
+func PlanFinal(cfg config.Config, cadence string, roster []PhaseLineup, last Roles) (*FinalLineup, error) {
+	fallback, err := FinalFallback(cadence, cfg, roster)
 	if err != nil {
 		return nil, err
 	}

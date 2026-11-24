@@ -114,7 +114,7 @@ func newParallelRetireLane(t *testing.T, grid *herdrrunner.Grid, retiree roleRet
 	var cfg config.Config
 	cfg.Change.Dir = "changes"
 	cfg.Implement.ReviewerSession = "task"
-	prompts, err := loadReviewPrompts(cfg, dir)
+	prompts, err := loadConfigPrompts(cfg, dir)
 	require.NoError(t, err)
 	r := &runner{
 		opts: Options{
@@ -127,6 +127,7 @@ func newParallelRetireLane(t *testing.T, grid *herdrrunner.Grid, retiree roleRet
 		},
 		run:      run,
 		runs:     runs,
+		policy:   PolicyFor(run, cfg),
 		prompts:  prompts,
 		display:  newDisplay(Options{}),
 		wallGrid: grid,
@@ -307,7 +308,7 @@ func TestRetireConsecutiveGroupsRetiresIntegrationRoles(t *testing.T) {
 	cfg.Change.Dir = "changes"
 	cfg.Implement.Teams = 2
 	cfg.Implement.ReviewerSession = "task"
-	prompts, err := loadReviewPrompts(cfg, dir)
+	prompts, err := loadConfigPrompts(cfg, dir)
 	require.NoError(t, err)
 
 	r := &runner{
@@ -322,6 +323,7 @@ func TestRetireConsecutiveGroupsRetiresIntegrationRoles(t *testing.T) {
 		run:      run,
 		runs:     runs,
 		worktree: &gitx.Worktree{Dir: dir},
+		policy:   PolicyFor(run, cfg),
 		prompts:  prompts,
 		display:  newDisplay(Options{}),
 		wallGrid: grid,

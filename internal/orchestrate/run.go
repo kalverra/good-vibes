@@ -155,14 +155,18 @@ func Start(ctx context.Context, opts Options) (*Run, error) {
 		}
 	}
 	if opts.Plan != nil {
-		applyRunSettings(&opts.Config, run.Settings)
 		// The plan is the final word on the team count, and a resume always
 		// saves it for the next resume.
-		opts.Config.Implement.Teams = opts.Plan.Teams
 		run.Settings.Teams = opts.Plan.Teams
 	}
 
-	r := &runner{opts: opts, run: run, runs: runs, display: newDisplay(opts)}
+	r := &runner{
+		opts:    opts,
+		run:     run,
+		runs:    runs,
+		display: newDisplay(opts),
+		policy:  PolicyFor(run, opts.Config),
+	}
 	r.registerWarmer(opts.warmer)
 	// A run can end at the gate, on a stop, or on a canceled context. Every
 	// path stops the spare agents it started.
@@ -315,6 +319,9 @@ type runner struct {
 	maxDuration time.Duration
 	display     herdr.Display
 	prompts     promptSet
+	// policy is the run's effective settings, built once after the resume plan
+	// sets the team count. Lanes only read it.
+	policy Policy
 
 	// phaseNames maps each design phase to its display name for Herdr events.
 	// The run view owns the progress and spend a dashboard renders.
@@ -454,7 +461,7 @@ func (r *runner) setup(ctx context.Context, repo *gitx.Repo, resume bool, initia
 	r.warnStaleBinary(repo)
 	r.callTimeout = parseDuration(cfg.Implement.CallTimeout)
 	r.maxDuration = parseDuration(cfg.Implement.MaxRunDuration)
-	prompts, err := loadReviewPrompts(cfg, r.opts.ProjectDir)
+	prompts, err := loadReviewPrompts(cfg, r.policy, r.opts.ProjectDir)
 	if err != nil {
 		return err
 	}
@@ -680,7 +687,7 @@ func (r *runner) resolveFinalLineup(todo *change.Todo, resume bool) error {
 			last = planned.Roles(r.lane().maxRounds())
 		}
 	}
-	final, err := PlanFinal(r.opts.Config, r.run.Roster, last)
+	final, err := PlanFinal(r.opts.Config, r.policy.Cadence, r.run.Roster, last)
 	if err != nil {
 		return err
 	}
@@ -1071,7 +1078,7 @@ func (r *runner) beginFinalGate() error {
 	if r.run.Gate != nil {
 		return nil
 	}
-	if r.opts.Config.Implement.Final.Verify.Empty() &&
+	if r.policy.FinalVerify.Empty() &&
 		(r.run.Final == nil || len(r.run.Final.Reviewers) == 0) {
 		return nil
 	}
@@ -1099,7 +1106,7 @@ func (r *runner) selectFinalRoles(ctx context.Context) error {
 		MaxRounds:   current.MaxRounds,
 		Current:     current,
 		Final:       true,
-		FinalVerify: !r.opts.Config.Implement.Final.Verify.Empty(),
+		FinalVerify: !r.policy.FinalVerify.Empty(),
 	})
 	if err != nil {
 		return err

@@ -14,6 +14,11 @@ import (
 	"github.com/kalverra/good-vibes/internal/fsx"
 )
 
+// loadConfigPrompts loads prompts for a config with no saved run settings.
+func loadConfigPrompts(cfg config.Config, projectDir string) (promptSet, error) {
+	return loadReviewPrompts(cfg, PolicyFor(nil, cfg), projectDir)
+}
+
 func TestLoadReviewPromptsReadsContext(t *testing.T) {
 	t.Parallel()
 	dir := t.TempDir()
@@ -30,7 +35,7 @@ Name the rule in every finding.
 		ReviewContext: []string{"standards.md"},
 	}}
 
-	prompts, err := loadReviewPrompts(cfg, dir)
+	prompts, err := loadConfigPrompts(cfg, dir)
 	require.NoError(t, err)
 	assert.Contains(t, prompts.context, "# Universal rules")
 	assert.NotContains(t, prompts.context, "name: coding-standards")
@@ -95,7 +100,7 @@ Name the attacker and the asset.
 		},
 	}
 
-	prompts, err := loadReviewPrompts(cfg, dir)
+	prompts, err := loadConfigPrompts(cfg, dir)
 	require.NoError(t, err)
 	assert.Contains(t, prompts.context, "Apply the rules.")
 	assert.Contains(t, prompts.context, "### Lens: Threat model")
@@ -191,7 +196,7 @@ func TestLoadReviewPromptsRejectsOverrideWithoutContextForLenses(t *testing.T) {
 				},
 			}
 
-			_, err := loadReviewPrompts(cfg, dir)
+			_, err := loadConfigPrompts(cfg, dir)
 
 			require.Error(t, err)
 			assert.Contains(t, err.Error(), tt.label)
@@ -208,7 +213,7 @@ func TestLoadReviewPromptsStopsOnBrokenLens(t *testing.T) {
 		"threat-model": {Title: "Threat model", Guidance: "docs/missing.md"},
 	}}
 
-	_, err := loadReviewPrompts(cfg, dir)
+	_, err := loadConfigPrompts(cfg, dir)
 
 	require.Error(t, err)
 	assert.Contains(t, err.Error(), `lens "threat-model"`)
@@ -225,7 +230,7 @@ Name the rule in every finding.
 	cfg := config.Config{Implement: config.ImplementConfig{
 		ReviewContext: []string{"standards.md"},
 	}}
-	prompts, err := loadReviewPrompts(cfg, dir)
+	prompts, err := loadConfigPrompts(cfg, dir)
 	require.NoError(t, err)
 	require.NotEmpty(t, prompts.context)
 
@@ -283,7 +288,7 @@ Name the rule in every finding.
 // the section and the docs ranking still names Docs.
 func TestDefaultFinalReviewerTemplateDocsSection(t *testing.T) {
 	t.Parallel()
-	prompts, err := loadReviewPrompts(config.Config{}, t.TempDir())
+	prompts, err := loadConfigPrompts(config.Config{}, t.TempDir())
 	require.NoError(t, err)
 
 	base := finalReviewerPrompt{
@@ -319,7 +324,7 @@ func TestDefaultFinalReviewerTemplateDocsSection(t *testing.T) {
 // verdict shape appears in the verdict instructions.
 func TestDefaultFinalReviewerTemplateImpactDocs(t *testing.T) {
 	t.Parallel()
-	prompts, err := loadReviewPrompts(config.Config{}, t.TempDir())
+	prompts, err := loadConfigPrompts(config.Config{}, t.TempDir())
 	require.NoError(t, err)
 	assert.True(t, prompts.finalDocsAsked)
 
@@ -351,7 +356,7 @@ func TestDefaultFinalReviewerTemplateImpactDocs(t *testing.T) {
 // on a resumed session and on a fresh conversation.
 func TestDefaultFinalReviewerDocsTemplate(t *testing.T) {
 	t.Parallel()
-	prompts, err := loadReviewPrompts(config.Config{}, t.TempDir())
+	prompts, err := loadConfigPrompts(config.Config{}, t.TempDir())
 	require.NoError(t, err)
 
 	prompt, err := renderPrompt(prompts.finalReviewerDocs, finalReviewerDocsPrompt{
@@ -388,13 +393,13 @@ func TestLoadReviewPromptsDetectsImpactDocs(t *testing.T) {
 		"# Custom final review for {{.Slug}}\n\n{{if .ImpactDocs}}{{.ImpactDocList}}{{end}}\n",
 	)))
 
-	plain, err := loadReviewPrompts(config.Config{Implement: config.ImplementConfig{
+	plain, err := loadConfigPrompts(config.Config{Implement: config.ImplementConfig{
 		Prompts: config.PromptConfig{FinalReviewer: "plain.md"},
 	}}, dir)
 	require.NoError(t, err)
 	assert.False(t, plain.finalDocsAsked, "a template that never renders the list is not held to verdicts")
 
-	asked, err := loadReviewPrompts(config.Config{Implement: config.ImplementConfig{
+	asked, err := loadConfigPrompts(config.Config{Implement: config.ImplementConfig{
 		Prompts: config.PromptConfig{FinalReviewer: "docs.md"},
 	}}, dir)
 	require.NoError(t, err)
@@ -419,7 +424,7 @@ func TestLoadReviewPromptsUsesFinalOverrides(t *testing.T) {
 		},
 	}}
 
-	prompts, err := loadReviewPrompts(cfg, dir)
+	prompts, err := loadConfigPrompts(cfg, dir)
 	require.NoError(t, err)
 
 	worker, err := renderPrompt(prompts.finalWorker, finalWorkerPrompt{Slug: "rate-limit-api"})
@@ -447,7 +452,7 @@ func TestLoadReviewPromptsRejectsFinalReviewerOverrideWithoutContext(t *testing.
 		Prompts:       config.PromptConfig{FinalReviewer: "final-reviewer.md"},
 	}}
 
-	_, err := loadReviewPrompts(cfg, dir)
+	_, err := loadConfigPrompts(cfg, dir)
 
 	require.Error(t, err)
 	assert.Contains(t, err.Error(), "implement.prompts.final_reviewer")
@@ -466,7 +471,7 @@ func TestLoadReviewPromptsUsesOverride(t *testing.T) {
 	}}
 	require.NoError(t, fsx.WriteFile(filepath.Join(dir, "standards.md"), []byte("Apply the rules.\n")))
 
-	prompts, err := loadReviewPrompts(cfg, dir)
+	prompts, err := loadConfigPrompts(cfg, dir)
 	require.NoError(t, err)
 	reviewer, err := renderPrompt(prompts.reviewer, reviewerPrompt{
 		Task:    "First task",
@@ -488,7 +493,7 @@ func TestLoadReviewPromptsRejectsOverrideWithoutContext(t *testing.T) {
 	}}
 	require.NoError(t, fsx.WriteFile(filepath.Join(dir, "standards.md"), []byte("Apply the rules.\n")))
 
-	_, err := loadReviewPrompts(cfg, dir)
+	_, err := loadConfigPrompts(cfg, dir)
 
 	require.Error(t, err)
 	assert.Contains(t, err.Error(), "implement.prompts.reviewer")

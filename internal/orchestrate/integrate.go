@@ -254,7 +254,7 @@ func (r *runner) integrateGroup(
 		round:     &r.run.Group.Round,
 		maxRounds: l.maxRounds(),
 		budgets:   &r.run.Group.Budgets,
-		maxFails:  l.policy().MaxVerifyFails,
+		maxFails:  r.policy.MaxVerifyFails,
 		stage:     &localStage{stage: stageWork},
 		feedback: &clearTaskFeedback{
 			feedbackSink: &fileFeedback{l: l, label: integrationLabel(group)},

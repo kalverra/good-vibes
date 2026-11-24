@@ -39,13 +39,16 @@ func PlanResume(in ResumeInput) (ResumePlan, error) {
 		return ResumePlan{}, errors.New("resume plan needs a run")
 	}
 	cfg := in.Config
-	applyRunSettings(&cfg, in.Run.Settings)
+	policy := PolicyFor(in.Run, cfg)
+	// The saved final verify and cadence are the run's, while the role rules
+	// still plan from config.
+	cfg.Implement.Final.Verify = policy.FinalVerify.Clone()
 
 	plan := ResumePlan{
 		RunID:  in.Run.ID,
 		Roster: CloneLineups(in.Run.Roster),
 	}
-	roles, err := resumeRoles(cfg, in.Run)
+	roles, err := resumeRoles(cfg, policy.Cadence, in.Run)
 	if err != nil {
 		return ResumePlan{}, err
 	}
@@ -59,21 +62,15 @@ func PlanResume(in ResumeInput) (ResumePlan, error) {
 
 	teams := in.Teams
 	if teams < 1 {
-		teams = in.Run.Settings.Teams
-	}
-	if teams < 1 {
-		teams = cfg.Implement.Teams
-	}
-	if teams < 1 {
-		teams = 1
+		teams = policy.Teams
 	}
 	plan.Teams = teams
 
-	final, err := resumeFinal(cfg, in.Run, roles, plan.Roster, in.Todo)
+	final, err := resumeFinal(cfg, policy.Cadence, in.Run, roles, plan.Roster, in.Todo)
 	if err != nil {
 		return ResumePlan{}, err
 	}
-	plan.FinalVerify = cfg.Implement.Final.Verify
+	plan.FinalVerify = policy.FinalVerify.Clone()
 	if final == nil ||
 		(plan.FinalVerify.Empty() && len(final.Reviewers) == 0) {
 		// No final verify and no final reviewers means the gate is off.
@@ -88,8 +85,9 @@ func PlanResume(in ResumeInput) (ResumePlan, error) {
 }
 
 // resumeRoles picks the current phase's lineup. A saved worker with a harness
-// keeps its agents; a roster entry for the current phase replaces them.
-func resumeRoles(cfg config.Config, run *Run) (Roles, error) {
+// keeps its agents; a roster entry for the current phase replaces them. cadence
+// is the run's saved cadence, used when the lineup falls back to config.
+func resumeRoles(cfg config.Config, cadence string, run *Run) (Roles, error) {
 	var roles Roles
 	saved := run.Roles != nil && run.Roles.Worker.Harness != ""
 	if saved {
@@ -103,6 +101,7 @@ func resumeRoles(cfg config.Config, run *Run) (Roles, error) {
 		}
 		if !saved {
 			roles = resolved
+			roles.Cadence = cadence
 		} else {
 			roles.MaxRounds = resolved.MaxRounds
 		}
@@ -120,6 +119,7 @@ func resumeRoles(cfg config.Config, run *Run) (Roles, error) {
 // last phase with tasks. The final worker inherits that phase's worker.
 func resumeFinal(
 	cfg config.Config,
+	cadence string,
 	run *Run,
 	roles Roles,
 	roster []PhaseLineup,
@@ -137,7 +137,7 @@ func resumeFinal(
 			}
 		}
 	}
-	return PlanFinal(cfg, roster, last)
+	return PlanFinal(cfg, cadence, roster, last)
 }
 
 // Resumable returns the run a resume will continue. A named run id wins; an

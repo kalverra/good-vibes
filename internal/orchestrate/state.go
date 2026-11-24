@@ -449,29 +449,6 @@ func settingsFromConfig(cfg config.Config) RunSettings {
 	}
 }
 
-// applyRunSettings copies saved settings over the config the loop will read.
-func applyRunSettings(cfg *config.Config, settings RunSettings) {
-	if !settings.hasSettings() {
-		return
-	}
-	cfg.Implement.ReviewerSession = settings.ReviewerSession
-	// A run saved before review_cadence existed keeps its config value.
-	if settings.ReviewCadence != "" {
-		cfg.Implement.ReviewCadence = settings.ReviewCadence
-	}
-	cfg.Implement.ReviewContext = append([]string(nil), settings.ReviewContext...)
-	cfg.Implement.Prompts = settings.Prompts
-	cfg.Implement.Final.Verify = settings.FinalVerify.Clone()
-	// A run saved before final land existed keeps its config value.
-	if settings.Land != "" {
-		cfg.Implement.Final.Land = settings.Land
-	}
-	// A run saved before teams existed keeps its config value.
-	if settings.Teams > 0 {
-		cfg.Implement.Teams = settings.Teams
-	}
-}
-
 // GroupState is one parallel group of phases in flight. Lanes each work a
 // phase in their own worktree, and the run lands them in design order.
 type GroupState struct {

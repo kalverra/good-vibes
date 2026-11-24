@@ -5763,6 +5763,36 @@ func TestRunResumeUsesSavedSettings(t *testing.T) {
 	assert.Positive(t, taskReviews)
 }
 
+func TestRunResumeKeepsSavedPromptOverrides(t *testing.T) {
+	t.Parallel()
+	dir, cfg := newRunProject(t)
+	require.NoError(t, fsx.WriteFile(
+		filepath.Join(dir, "saved-reviewer.md"),
+		[]byte("SAVED REVIEWER PROMPT for {{.Slug}}\n"),
+	))
+	cfg.Implement.Prompts.Reviewer = "saved-reviewer.md"
+	stopped := startBlockedRun(t, dir, cfg, orchestrate.Roles{
+		Worker:    orchestrate.Role{Harness: "fake"},
+		Reviewers: []orchestrate.Role{{Harness: "fake"}},
+		MaxRounds: 3,
+	})
+
+	require.NoError(t, fsx.WriteFile(
+		filepath.Join(dir, "new-reviewer.md"),
+		[]byte("NEW REVIEWER PROMPT for {{.Slug}}\n"),
+	))
+	changed := cfg
+	changed.Implement.Prompts.Reviewer = "new-reviewer.md"
+	run, resumed := resumeWithRoles(t, dir, changed, stopped.ID, nil)
+
+	assert.Equal(t, orchestrate.Done, run.Status)
+	require.NotEmpty(t, resumed.reviewerRequests)
+	for _, request := range resumed.reviewerRequests {
+		assert.Contains(t, request.Prompt, "SAVED REVIEWER PROMPT")
+		assert.NotContains(t, request.Prompt, "NEW REVIEWER PROMPT")
+	}
+}
+
 func TestRunResumeOldRunWithoutLineupCadenceUsesSavedSetting(t *testing.T) {
 	t.Parallel()
 	dir, cfg := newRunProject(t)

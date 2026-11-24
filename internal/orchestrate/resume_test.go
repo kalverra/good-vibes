@@ -137,6 +137,8 @@ func TestPlanResumeTeamsPrecedence(t *testing.T) {
 		t.Run(tt.name, func(t *testing.T) {
 			t.Parallel()
 			run := resumeRunFixtures()
+			// A run that saved a team count also saved its reviewer session.
+			run.Settings.ReviewerSession = "phase"
 			run.Settings.Teams = tt.saved
 			cfg := baseConfig(t)
 			cfg.Implement.Teams = tt.config

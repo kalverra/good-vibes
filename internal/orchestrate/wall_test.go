@@ -50,7 +50,8 @@ func TestWallSlotCountFromRoster(t *testing.T) {
 			},
 		}
 		r := &runner{
-			opts: Options{Config: cfg},
+			opts:   Options{Config: cfg},
+			policy: PolicyFor(nil, cfg),
 			run: &Run{
 				Roster: []PhaseLineup{
 					{Phase: 1, Worker: worker, Reviewers: []Role{reviewer}},
@@ -72,7 +73,8 @@ func TestWallSlotCountFromRoster(t *testing.T) {
 			},
 		}
 		r := &runner{
-			opts: Options{Config: cfg},
+			opts:   Options{Config: cfg},
+			policy: PolicyFor(nil, cfg),
 			run: &Run{
 				Roster: []PhaseLineup{
 					{Phase: 1, Worker: worker, Reviewers: []Role{reviewer, reviewer}},
