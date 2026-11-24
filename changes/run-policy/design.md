@@ -171,7 +171,7 @@ the feed golden)
       `settingsFromConfig`, and have the task, phase-review, integration, and `lane.maxVerifyFails` budgets read it
       through the policy, with a resume test that keeps the saved budget after a config edit. Add the "Run policy" term
       to `GLOSSARY.md`.
-- [ ] Make `runview` build the policy once and read round budget, final round budget, verify budget, cadence, and final
+- [x] Make `runview` build the policy once and read round budget, final round budget, verify budget, cadence, and final
       gate presence from it, deleting `maxRoundsFor`, `finalMaxRoundsFor`, and `cadenceFor`. Make the feed read
       `Position.MaxVerifyFails`. Add the runview and feed tests for an edited config and the empty saved final verify.
       Update `docs/concepts/orchestrated-runs.md` and `docs/reference/config.md` to say a resume keeps

@@ -370,6 +370,73 @@ func TestBuildOneChangeAndBadSlug(t *testing.T) {
 	require.Error(t, err)
 }
 
+func TestBuildVerifyBudget(t *testing.T) {
+	t.Parallel()
+
+	t.Run("a saved budget survives a config edit", func(t *testing.T) {
+		t.Parallel()
+		root, cfg := fixture(t)
+		store := orchestrate.NewStore(root)
+		run, err := store.Load("20261102-100000-running-change")
+		require.NoError(t, err)
+		run.Settings.VerifyMaxFails = 5
+		require.NoError(t, store.Save(run))
+		cfg.Implement.Verify.MaxFails = 2
+
+		document, err := feed.Build(cfg, root, "running-change")
+		require.NoError(t, err)
+		require.Len(t, document.Changes, 1)
+		wire := document.Changes[0].Run
+		require.NotNil(t, wire)
+		assert.Equal(t, 5, wire.MaxVerifyFails)
+		require.NotEmpty(t, wire.Lanes)
+		for _, lane := range wire.Lanes {
+			assert.Equal(t, 5, lane.MaxVerifyFails, "lane %d", lane.Number)
+		}
+	})
+
+	t.Run("a run saved before the field reads config", func(t *testing.T) {
+		t.Parallel()
+		root, cfg := fixture(t)
+		cfg.Implement.Verify.MaxFails = 2
+
+		document, err := feed.Build(cfg, root, "running-change")
+		require.NoError(t, err)
+		require.Len(t, document.Changes, 1)
+		wire := document.Changes[0].Run
+		require.NotNil(t, wire)
+		assert.Equal(t, 2, wire.MaxVerifyFails)
+		require.NotEmpty(t, wire.Lanes)
+		for _, lane := range wire.Lanes {
+			assert.Equal(t, 2, lane.MaxVerifyFails, "lane %d", lane.Number)
+		}
+	})
+
+	t.Run("an empty saved final verify keeps the gate off", func(t *testing.T) {
+		t.Parallel()
+		root, cfg := fixture(t)
+		store := orchestrate.NewStore(root)
+		run, err := store.Load("20261102-100000-running-change")
+		require.NoError(t, err)
+		run.Settings.FinalVerify = config.VerifyConfig{}
+		run.Final = &orchestrate.FinalLineup{
+			Worker:    orchestrate.Role{Harness: "claude"},
+			MaxRounds: 2,
+		}
+		run.Gate = nil
+		require.NoError(t, store.Save(run))
+		cfg.Implement.Final.Verify.Checks = []config.CheckConfig{
+			{Name: "test", Run: "go test ./..."},
+		}
+
+		document, err := feed.Build(cfg, root, "running-change")
+		require.NoError(t, err)
+		require.Len(t, document.Changes, 1)
+		require.NotNil(t, document.Changes[0].Run)
+		assert.Nil(t, document.Changes[0].Run.Final, "the saved empty gate wins over config")
+	})
+}
+
 func TestBuildLanesLandedAndPending(t *testing.T) {
 	t.Parallel()
 	tests := []struct {

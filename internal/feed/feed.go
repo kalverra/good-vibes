@@ -581,7 +581,7 @@ func buildRun(cfg config.Config, project, slug string, view *runview.View) *Run 
 		MaxRounds:      position.MaxRounds,
 		Attempt:        run.Attempt,
 		VerifyFails:    run.VerifyFails,
-		MaxVerifyFails: max(1, cfg.Implement.Verify.MaxFails),
+		MaxVerifyFails: position.MaxVerifyFails,
 		Verify:         run.Verify,
 		Checks:         checksFromView(view.Checks),
 		Started:        run.Started,

@@ -114,7 +114,7 @@ already uses the XDG path, and Windows uses `%AppData%\good-vibes\config.toml`.
 | `implement.max_run_duration` | `0s` | A whole run. "0s" means no limit. |
 | `implement.pre_checks.<name>.*` |  | Named readiness checks run before implement starts: `run`, `remedy`, optional `timeout`, and `disabled` |
 | `implement.verify.checks` | `[]` | Named checks, each with `name`, `run`, and optional `quick`, `paths`, and `fix` |
-| `implement.verify.max_fails` | `5` | Gate failures in a row before the run stops; a third identical failure stops earlier. |
+| `implement.verify.max_fails` | `5` | Gate failures in a row before the run stops; a third identical failure stops earlier. A run saves the budget at start, so a resume keeps it even when config changes. |
 | `implement.verify.parallel` | `true` | Run independent reading checks at the same time. |
 | `implement.verify.env.<name>` | `{}` | Extra environment variables for every check command, applied after the run's env profile |
 | `implement.final.verify.checks` | `[]` | Checks for the final gate; the same shape as `implement.verify.checks` |
@@ -505,8 +505,9 @@ cache reuse. Pin `TMP`, `TEMP`, and `GOTMPDIR` the same way, because the profile
 The gate writes one log per run, `verify-<step>.log` in `.good-vibes/runs/<id>/`, with every check's status, output,
 duration, and any files it changed. On failure the worker feedback keeps the tail of each failing check and points at
 the log for the rest. `max_fails` bounds gate failures in a row; three failures with the same fingerprint stop earlier,
-because that means the worker is stuck rather than slow. A review rejection resets the count, and a resume gives the
-task a fresh budget.
+because that means the worker is stuck rather than slow. A review rejection resets the count. The run saves
+`implement.verify.max_fails` at start, so a resume keeps the saved budget even after a config edit, and it gives the
+task a fresh failure count.
 
 ### Final gate
 

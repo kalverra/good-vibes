@@ -433,10 +433,12 @@ already running when the run stopped still settles in its live agent.
 A task or phase review that reaches `max_rounds` stops the run with a reason. A gate that fails more than
 `implement.verify.max_fails` times in a row stops with the failing check names, and so does a third identical failure
 under a larger budget. These are separate budgets: a task that fails the gate twice and then passes with
-`max_rounds = 1` is still approved, and a reviewer rejection resets the gate's failure count. The state lives in
+`max_rounds = 1` is still approved, and a reviewer rejection resets the gate's failure count. The run saves
+`implement.verify.max_fails` at start, so a resume keeps the saved budget even after a config edit. The state lives in
 `.good-vibes/runs/<id>/state.json`, so a resume continues from the saved position with the feedback from the last
 attempt. A resume also resets the gate-failure and repeat counts, so a person who fixed the code or the config gets a
-fresh budget. A stopped phase review resumes at its fix turn with the saved findings, not at an approved task.
+fresh count under the same budget. A stopped phase review resumes at its fix turn with the saved findings, not at an
+approved task.
 `--resume` takes the newest run for the change; `--run <id>` picks one when several exist. `status` and the stop reason
 print the run id and the command that continues it.
 

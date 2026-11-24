@@ -298,6 +298,7 @@ func LoadAt(cfg config.Config, project, slug, runID string, now time.Time) (*Vie
 	if main != nil && shown != nil {
 		view.InRun = shown.Dir != main.Dir
 	}
+	policy := orchestrate.PolicyFor(run, cfg)
 	var reviews *reviewIndex
 	if run != nil {
 		runDir = runs.Dir(run.ID)
@@ -309,10 +310,10 @@ func LoadAt(cfg config.Config, project, slug, runID string, now time.Time) (*Vie
 		view.Pending = pendingRole(run)
 		view.Review = reviews.review()
 		view.Checks = checkRows(run.Checks, run.Status, runDir, now)
-		view.Final = finalGateOf(cfg, run, reviews, runDir, now)
+		view.Final = finalGateOf(policy, run, reviews, runDir, now)
 	}
-	view.Position = positionOf(cfg, run, shown)
-	view.fill(cfg, shown, reviews, runDir, now)
+	view.Position = positionOf(policy, run, shown)
+	view.fill(policy, shown, reviews, runDir, now)
 	return view, nil
 }
 
@@ -339,7 +340,13 @@ func ChangeCopy(cfg config.Config, main *change.Change, run *orchestrate.Run) *c
 }
 
 // fill reads the design copy and the run's lanes into the view.
-func (v *View) fill(cfg config.Config, shown *change.Change, reviews *reviewIndex, runDir string, now time.Time) {
+func (v *View) fill(
+	policy orchestrate.Policy,
+	shown *change.Change,
+	reviews *reviewIndex,
+	runDir string,
+	now time.Time,
+) {
 	design, err := loadDesign(shown)
 	if err != nil {
 		v.Problem = err.Error()
@@ -400,7 +407,7 @@ func (v *View) fill(cfg config.Config, shown *change.Change, reviews *reviewInde
 		}
 		entry.TasksTotal = len(phase.Tasks)
 		entry.Usage = v.usage(orchestrate.PhaseScope(phase.Number))
-		entry.Cadence = cadenceFor(cfg, v.Run, phase.Number)
+		entry.Cadence = policy.PhaseCadence(savedRoster(v.Run), phase.Number)
 		entry.Complexity = phase.Complexity
 		entry.ComplexityReason = phase.ComplexityReason
 		entry.Risk = phase.Risk
@@ -413,7 +420,7 @@ func (v *View) fill(cfg config.Config, shown *change.Change, reviews *reviewInde
 		v.TasksTotal += entry.TasksTotal
 	}
 
-	v.Lanes = v.buildLanes(cfg, todo, reviews, runDir, now)
+	v.Lanes = v.buildLanes(policy, todo, reviews, runDir, now)
 	// Add a phase that only a lane names, so a design edited mid-run still
 	// shows the lane's saved position.
 	for _, lane := range v.Lanes {
@@ -425,7 +432,7 @@ func (v *View) fill(cfg config.Config, shown *change.Change, reviews *reviewInde
 			Name:    lane.PhaseName,
 			Tasks:   []Task{},
 			Usage:   v.usage(orchestrate.PhaseScope(lane.Phase)),
-			Cadence: cadenceFor(cfg, v.Run, lane.Phase),
+			Cadence: policy.PhaseCadence(savedRoster(v.Run), lane.Phase),
 		}
 		if v.Run != nil {
 			entry.Review = reviews.phaseReview(lane.Phase, nil)
@@ -551,7 +558,7 @@ func stateForStep(step string) TaskState {
 // buildLanes joins a group's saved lanes with the design copy and the run's
 // usage. It returns an empty slice outside a group.
 func (v *View) buildLanes(
-	cfg config.Config,
+	policy orchestrate.Policy,
 	todo *change.Todo,
 	reviews *reviewIndex,
 	runDir string,
@@ -561,17 +568,16 @@ func (v *View) buildLanes(
 	if v.Run == nil || v.Run.Group == nil {
 		return lanes
 	}
-	maxRounds := maxRoundsFor(cfg, v.Run)
 	for i, saved := range v.Run.Group.Lanes {
 		lane := Lane{
 			Number:         i + 1,
 			Phase:          saved.Phase,
 			Task:           saved.Task,
 			Round:          saved.Round,
-			MaxRounds:      maxRounds,
+			MaxRounds:      policy.MaxRounds,
 			Attempt:        saved.Attempt,
 			VerifyFails:    saved.VerifyFails,
-			MaxVerifyFails: max(1, cfg.Implement.Verify.MaxFails),
+			MaxVerifyFails: policy.MaxVerifyFails,
 			Status:         saved.Status,
 			Verify:         saved.Verify,
 			Pending:        saved.Pending,
@@ -728,7 +734,7 @@ func (v *View) Next() (Phase, Task, bool) {
 }
 
 // positionOf names the run cursor from the design copy.
-func positionOf(cfg config.Config, run *orchestrate.Run, shown *change.Change) Position {
+func positionOf(policy orchestrate.Policy, run *orchestrate.Run, shown *change.Change) Position {
 	if run == nil {
 		return Position{}
 	}
@@ -736,8 +742,8 @@ func positionOf(cfg config.Config, run *orchestrate.Run, shown *change.Change) P
 		Phase:          run.Phase,
 		Task:           run.Task,
 		Round:          run.Round,
-		MaxRounds:      maxRoundsFor(cfg, run),
-		MaxVerifyFails: max(1, cfg.Implement.Verify.MaxFails),
+		MaxRounds:      policy.MaxRounds,
+		MaxVerifyFails: policy.MaxVerifyFails,
 	}
 	if shown == nil {
 		return position
@@ -763,24 +769,18 @@ func positionOf(cfg config.Config, run *orchestrate.Run, shown *change.Change) P
 	return position
 }
 
-// cadenceFor returns a phase's review cadence. A saved roster entry wins, then
-// the run's saved setting, then current config.
-func cadenceFor(cfg config.Config, run *orchestrate.Run, phase int) string {
-	if run != nil {
-		if lineup, ok := orchestrate.FindLineup(run.Roster, phase); ok && lineup.Cadence != "" {
-			return lineup.Cadence
-		}
-		if run.Settings.ReviewCadence != "" {
-			return run.Settings.ReviewCadence
-		}
+// savedRoster returns a run's saved roster, or nil when the change never ran.
+func savedRoster(run *orchestrate.Run) []orchestrate.PhaseLineup {
+	if run == nil {
+		return nil
 	}
-	return cfg.Implement.ReviewCadence
+	return run.Roster
 }
 
 // finalGateOf builds the final gate view. A run with no saved final lineup, or
 // one whose gate has no verify and no reviewers, has no gate.
 func finalGateOf(
-	cfg config.Config,
+	policy orchestrate.Policy,
 	run *orchestrate.Run,
 	reviews *reviewIndex,
 	runDir string,
@@ -789,12 +789,11 @@ func finalGateOf(
 	if run == nil || run.Final == nil {
 		return nil
 	}
-	if len(run.Final.Reviewers) == 0 && run.Settings.FinalVerify.Empty() &&
-		cfg.Implement.Final.Verify.Empty() && run.Gate == nil {
+	if len(run.Final.Reviewers) == 0 && policy.FinalVerify.Empty() && run.Gate == nil {
 		return nil
 	}
 	gate := &FinalGate{
-		MaxRounds:     finalMaxRoundsFor(cfg, run),
+		MaxRounds:     policy.FinalMaxRounds,
 		Reviewers:     append([]orchestrate.Role(nil), run.Final.Reviewers...),
 		ReviewersFrom: run.Final.ReviewersFrom,
 		State:         finalState(run),
@@ -806,18 +805,6 @@ func finalGateOf(
 		gate.Checks = checkRows(run.Gate.Checks, run.Status, runDir, now)
 	}
 	return gate
-}
-
-// finalMaxRoundsFor returns the final gate's round budget from the saved final
-// lineup, falling back to config and then the run's round budget.
-func finalMaxRoundsFor(cfg config.Config, run *orchestrate.Run) int {
-	if run != nil && run.Final != nil && run.Final.MaxRounds > 0 {
-		return run.Final.MaxRounds
-	}
-	if cfg.Implement.Final.MaxRounds > 0 {
-		return cfg.Implement.Final.MaxRounds
-	}
-	return maxRoundsFor(cfg, run)
 }
 
 // checkRows copies saved check rows for a reader. A running row is canceled
@@ -871,18 +858,6 @@ func finalState(run *orchestrate.Run) TaskState {
 	default:
 		return TaskQueued
 	}
-}
-
-// maxRoundsFor returns the round budget the run started with.
-func maxRoundsFor(cfg config.Config, run *orchestrate.Run) int {
-	if run != nil && run.Roles != nil {
-		return run.Roles.MaxRounds
-	}
-	roles, err := orchestrate.ResolveRoles(cfg)
-	if err != nil {
-		return 0
-	}
-	return roles.MaxRounds
 }
 
 // pendingRole returns the blocked role. A parallel group saves pending on the

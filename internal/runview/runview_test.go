@@ -983,6 +983,59 @@ func TestFinalGatePopulatesRoundAndMaxRounds(t *testing.T) {
 	})
 }
 
+func TestLoadVerifyBudget(t *testing.T) {
+	t.Parallel()
+
+	t.Run("a saved budget survives a config edit", func(t *testing.T) {
+		t.Parallel()
+		root, cfg := fixtureWithRun(t, func(run *orchestrate.Run) {
+			run.Settings.VerifyMaxFails = 5
+		})
+		cfg.Implement.Verify.MaxFails = 2
+
+		view, err := Load(cfg, root, fixtureSlug, "")
+		require.NoError(t, err)
+		assert.Equal(t, 5, view.Position.MaxVerifyFails)
+		require.NotEmpty(t, view.Lanes)
+		for _, lane := range view.Lanes {
+			assert.Equal(t, 5, lane.MaxVerifyFails, "lane %d", lane.Number)
+		}
+	})
+
+	t.Run("a run saved before the field reads config", func(t *testing.T) {
+		t.Parallel()
+		root, cfg := fixture(t)
+		cfg.Implement.Verify.MaxFails = 2
+
+		view, err := Load(cfg, root, fixtureSlug, "")
+		require.NoError(t, err)
+		assert.Equal(t, 2, view.Position.MaxVerifyFails)
+		require.NotEmpty(t, view.Lanes)
+		for _, lane := range view.Lanes {
+			assert.Equal(t, 2, lane.MaxVerifyFails, "lane %d", lane.Number)
+		}
+	})
+
+	t.Run("an empty saved final verify keeps the gate off", func(t *testing.T) {
+		t.Parallel()
+		root, cfg := fixtureWithRun(t, func(run *orchestrate.Run) {
+			run.Settings.FinalVerify = config.VerifyConfig{}
+			run.Final = &orchestrate.FinalLineup{
+				Worker:    orchestrate.Role{Harness: "claude"},
+				MaxRounds: 2,
+			}
+			run.Gate = nil
+		})
+		cfg.Implement.Final.Verify.Checks = []config.CheckConfig{
+			{Name: "test", Run: "go test ./..."},
+		}
+
+		view, err := Load(cfg, root, fixtureSlug, "")
+		require.NoError(t, err)
+		assert.Nil(t, view.Final, "the saved empty gate wins over config")
+	})
+}
+
 func TestLoadReviewsCounts(t *testing.T) {
 	t.Parallel()
 	root, cfg := fixture(t)
