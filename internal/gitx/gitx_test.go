@@ -123,6 +123,43 @@ func TestShowAt(t *testing.T) {
 	assert.Nil(t, content, "a path new at that revision has no before copy")
 }
 
+func TestFilesAt(t *testing.T) {
+	t.Parallel()
+	dir := newRepo(t)
+	write(t, filepath.Join(dir, "docs", "note.md"), "one\n")
+	commitAll(t, dir, "2026-10-01T12:00:00Z", "first")
+	rev, err := gitx.New(dir).Head()
+	require.NoError(t, err)
+	write(t, filepath.Join(dir, "docs", "note.md"), "two\n")
+
+	files := gitx.New(dir).FilesAt(rev)
+	content, ok, err := files.ReadFile("docs/note.md")
+	require.NoError(t, err)
+	assert.True(t, ok, "a committed file is found")
+	assert.Equal(t, "one\n", string(content), "reads the revision, not the worktree")
+
+	content, ok, err = files.ReadFile("docs/missing.md")
+	require.NoError(t, err)
+	assert.False(t, ok, "a missing file is not an error")
+	assert.Nil(t, content)
+}
+
+func TestFilesAtInProjectSubfolder(t *testing.T) {
+	t.Parallel()
+	root := newRepo(t)
+	project := filepath.Join(root, "proj")
+	write(t, filepath.Join(project, "changes", "feat", "proposal.md"), "proposal\n")
+	write(t, filepath.Join(root, "outside.md"), "outside\n")
+	commitAll(t, root, "2026-10-01T12:00:00Z", "first")
+	rev, err := gitx.New(project).Head()
+	require.NoError(t, err)
+
+	content, ok, err := gitx.New(project).FilesAt(rev).ReadFile("changes/feat/proposal.md")
+	require.NoError(t, err)
+	assert.True(t, ok)
+	assert.Equal(t, "proposal\n", string(content), "project-relative paths reach files under the project subfolder")
+}
+
 func TestChangedFiles(t *testing.T) {
 	t.Parallel()
 	dir := newRepo(t)

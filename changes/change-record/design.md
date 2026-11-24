@@ -192,7 +192,7 @@ Complexity: medium (spans change, gitx, and cli; the closed, active, and git-rev
 equivalent) Risk: low (full-body renderer tests, cli pr-body and publish tests, and a new round-trip test catch any
 drift)
 
-- [ ] Add `FileSource`, `DirSource`, `MemSource`, `Layout`, `Record`, `RecordPaths`, and `ReadRecord` with the shared
+- [x] Add `FileSource`, `DirSource`, `MemSource`, `Layout`, `Record`, `RecordPaths`, and `ReadRecord` with the shared
       field table, plus `gitx.Repo.FilesAt`; cover them with `MemSource` unit tests, the `renderADR` round-trip test,
       and the `gitx` subfolder test
 - [ ] Change `RenderPRBody` and `PRTitle` to take a `Record`; delete `PRBodyInput` and `parsePRBodySource`; switch

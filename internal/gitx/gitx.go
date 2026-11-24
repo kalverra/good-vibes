@@ -231,6 +231,32 @@ func (r *Repo) TrackedFiles() ([]string, error) {
 	return paths, nil
 }
 
+// RevFiles reads project-relative files at one revision, such as the revision
+// publish pushed.
+type RevFiles struct {
+	repo *Repo
+	rev  string
+}
+
+// FilesAt returns a FileSource for the project's files at rev. Paths stay
+// project-relative, so a project in a repo subfolder reads its own files.
+func (r *Repo) FilesAt(rev string) RevFiles {
+	return RevFiles{repo: r, rev: rev}
+}
+
+// ReadFile returns the file at the adapter's revision. A path missing from that
+// revision returns ok == false.
+func (f RevFiles) ReadFile(rel string) ([]byte, bool, error) {
+	data, err := f.repo.ShowAt(f.rev, rel)
+	if err != nil {
+		return nil, false, err
+	}
+	if data == nil {
+		return nil, false, nil
+	}
+	return data, true, nil
+}
+
 // ShowHead returns a project-relative file's contents at HEAD. A path that is
 // new at HEAD returns nil, so the caller can treat the whole file as an
 // addition.
