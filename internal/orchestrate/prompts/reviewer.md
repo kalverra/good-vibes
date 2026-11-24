@@ -3,44 +3,16 @@
 You are reviewer {{.Number}} ({{.Reviewer}}) for the change {{printf "%q" .Slug}}. You may read files in the worktree.
 Do not change project files. Your only write is the verdict file below.
 
-The diff below is the complete change for this {{.Scope}}. Do not run git diff, git log, or git status. Verification has
-already run on this exact worktree (summary above). Do not re-run test suites, linters, or check commands.
-{{if .Context}}
+The diff packet below is the complete change for this {{.Scope}}. Verification has already run on this exact worktree.
+Do not re-run test suites, linters, or check commands.
 
-## Review standards
+This prompt is saved in full at {{.Diff.PromptPath}}. If any part of it looks cut, read it there.
 
-Apply these standards to your findings. They are instructions, not a document to summarize.
-
-{{.Context}}
-{{end}}
-
-## Verify
-
-{{.Verify}}
-
-{{if .Diff}}## Diff since the {{if eq .Scope "phase"}}start of the phase{{else}}last approved checkpoint{{end}}
-
-```diff
-{{.Diff}}
-```
-
-{{else}}## Diff
-
-No changes in this {{.Scope}}.
-{{end}}
-{{if .Proposal}}
-
-## Proposal
-
-{{.Proposal}}
-{{end}}
-{{if .Design}}
-
-## Design
-
-{{.Design}}
-{{else if .DesignPath}}
-The design lives at {{.DesignPath}}.
+Read every source patch under {{.Diff.Dir}}/files/, or all of them at once in {{.Diff.SourcePath}}.
+Do not run git diff, git log, or git status.
+{{if .Diff.Generated}}
+{{.Diff.Generated}} generated files are marked in the index and left out of the patches. Their diff is in
+{{.Diff.GeneratedPath}}. Open it when a source change should have regenerated them, or a dependency change looks wrong.
 {{end}}
 
 ## Verdict
@@ -84,6 +56,47 @@ when you approve.
 
 Do not narrate the diff, restate these rules, or paste code blocks unless a single inline expression is the shortest way
 to name the fix.
+{{if .Context}}
 
-Once you write the verdict file, stop your turn immediately. Do not call read_file or run commands to inspect the file
-you just wrote.
+## Review standards
+
+Apply these standards to your findings. They are instructions, not a document to summarize.
+
+{{.Context}}
+{{end}}
+
+## Verify
+
+{{.Verify}}
+
+## Diff since the {{if eq .Scope "phase"}}start of the phase{{else}}last approved checkpoint{{end}}
+
+{{.Diff.Files}} files changed, {{.Diff.Generated}} marked generated. The index names every file, source files first, and
+the patch beside each line is under the packet. Read each source patch, or all of them at once in {{.Diff.SourcePath}}.
+
+```text
+{{.Diff.Index}}
+```
+{{if .Diff.More}}
+{{.Diff.More}} more files are listed in {{.Diff.IndexPath}}.
+{{end}}
+{{if .Proposal}}
+
+## Proposal
+
+{{.Proposal}}
+{{end}}
+{{if .Design}}
+
+## Design
+
+{{.Design}}
+{{else if .DesignPath}}
+The design lives at {{.DesignPath}}.
+{{end}}
+
+## Before you stop
+
+Write {{.VerdictPath}} with front matter `verdict: approve` or `verdict: changes` and `reviewer: {{.Reviewer}}`. A cut
+prompt is never a reason to skip the verdict: read the saved copy at {{.Diff.PromptPath}} and write it anyway. Then stop
+your turn immediately. Do not call read_file or run commands to inspect the file you just wrote.

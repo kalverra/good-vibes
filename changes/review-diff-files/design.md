@@ -343,7 +343,7 @@ failing a build)
       `diffView` with the verdict section moved up and the closing block added, save each prompt beside its verdict and
       archive it, point the doc re-ask at the same packet, and delete `finalDiffInlineLimit` and `DiffStatSince`.
       Replace `TestRunFinalReviewLargeDiffPointsAtFile` with the stall scenario from Verification.
-- [ ] Task and phase review: write a classified packet per review stem, render `reviewer.md` from `diffView` with the
+- [x] Task and phase review: write a classified packet per review stem, render `reviewer.md` from `diffView` with the
       same layout, and save the prompt. Cover the tiny-diff case and the 250-line index cap in tests.
 - [ ] Docs: update `docs/concepts/orchestrated-runs.md` (whole-change diff paragraph and task/phase review) and
       `docs/reference/config.md` (final gate paragraph and the `implement.prompts.*` template fields) to describe the

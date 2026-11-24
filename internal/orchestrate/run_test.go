@@ -2192,6 +2192,124 @@ func TestRunDiffPacketKeepsReviewerPromptsSmall(t *testing.T) {
 	}
 }
 
+// TestRunTaskAndPhaseReviewPromptsStaySmall builds the stalled shape once per
+// review cadence: a 300 KB source file, a 100 KB lockfile, and a small edit. A
+// task and a phase reviewer each get the packet index, not patch text, and
+// their prompts stay under one argv string.
+func TestRunTaskAndPhaseReviewPromptsStaySmall(t *testing.T) {
+	t.Parallel()
+	cases := []struct {
+		name    string
+		cadence string
+		stem    string
+		kind    string
+	}{
+		{name: "task", cadence: config.CadenceTask, stem: "review-t1-a1", kind: orchestrate.StepTaskReview},
+		{name: "phase", cadence: config.CadencePhase, stem: "review-p1-a1", kind: orchestrate.StepPhaseReview},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+			dir, cfg := newRunProjectWithDesign(t, runOnePhaseDesign)
+			cfg.Implement.ReviewCadence = tc.cadence
+			fake := &fakeHarness{}
+			fake.onWorker = func(_ *fakeHarness, req harness.Request) error {
+				if req.Step.Kind != orchestrate.StepTask || req.Step.Task != 1 {
+					return nil
+				}
+				big := strings.Repeat("BIG-MARKER filler line for the stalled review diff\n", 7000)
+				if err := fsx.WriteFile(filepath.Join(req.Dir, "big.go"), []byte(big)); err != nil {
+					return err
+				}
+				sum := strings.Repeat("example.com/GO-SUM-MARKER v1.0.0 h1:filler\n", 2400)
+				if err := fsx.WriteFile(filepath.Join(req.Dir, "go.sum"), []byte(sum)); err != nil {
+					return err
+				}
+				return fsx.WriteFile(filepath.Join(req.Dir, "small.txt"), []byte("one small edit\n"))
+			}
+
+			run, output, err := startRun(t, dir, cfg, fake, false)
+			require.NoError(t, err, output)
+			assert.Equal(t, orchestrate.Done, run.Status)
+
+			fake.mu.Lock()
+			var reviews []harness.Request
+			for _, request := range fake.reviewerRequests {
+				if request.Step.Kind == tc.kind {
+					reviews = append(reviews, request)
+				}
+			}
+			fake.mu.Unlock()
+			require.NotEmpty(t, reviews, "the %s review ran", tc.name)
+
+			for _, request := range reviews {
+				assert.Less(t, len(request.Prompt), 32*1024, "the prompt fits one argv string")
+				assert.NotContains(t, request.Prompt, "BIG-MARKER", "no source patch text")
+				assert.NotContains(t, request.Prompt, "GO-SUM-MARKER", "no generated patch text")
+				assert.Less(t, strings.Index(request.Prompt, "## Verdict"),
+					strings.Index(request.Prompt, "## Diff"), "the verdict comes before the diff")
+				assert.True(t,
+					strings.HasSuffix(strings.TrimSpace(request.Prompt),
+						"Do not call read_file or run commands to inspect the file you just wrote."),
+					"the closing block is last")
+			}
+
+			packetDir := filepath.Join(runWorktree(t, dir), ".good-vibes", "runs", run.ID, "diffs", tc.stem)
+			index := readDesign(t, filepath.Join(packetDir, "index.md"))
+			assert.Contains(t, index, "big.go")
+			assert.Contains(t, index, "go.sum  generated: lockfile")
+			assert.FileExists(t, filepath.Join(packetDir, "files", "big.go.patch"))
+
+			promptName := tc.stem + "-1.prompt.md"
+			promptPath := filepath.Join(runWorktree(t, dir), ".good-vibes", "runs", run.ID, promptName)
+			assert.Equal(t, reviews[0].Prompt, readDesign(t, promptPath), "the saved prompt is the prompt sent")
+			archived := filepath.Join(dir, ".good-vibes", "runs", run.ID, promptName)
+			assert.Equal(t, reviews[0].Prompt, readDesign(t, archived), "the run folder keeps the prompt")
+		})
+	}
+}
+
+// TestRunTinyDiffUsesDiffPacket checks a one-line change still goes to the
+// packet: the reviewer prompt carries the index, not the patch.
+func TestRunTinyDiffUsesDiffPacket(t *testing.T) {
+	t.Parallel()
+	dir, cfg := newRunProjectWithDesign(t, runOnePhaseDesign)
+	fake := &fakeHarness{}
+	fake.onWorker = func(_ *fakeHarness, req harness.Request) error {
+		if req.Step.Kind != orchestrate.StepTask || req.Step.Task != 1 {
+			return nil
+		}
+		return fsx.WriteFile(filepath.Join(req.Dir, "tiny.txt"), []byte("TINY-PATCH-MARKER\n"))
+	}
+
+	run, output, err := startRun(t, dir, cfg, fake, false)
+	require.NoError(t, err, output)
+	assert.Equal(t, orchestrate.Done, run.Status)
+
+	fake.mu.Lock()
+	var review harness.Request
+	for _, request := range fake.reviewerRequests {
+		if request.Step.Kind == orchestrate.StepTaskReview {
+			review = request
+			break
+		}
+	}
+	fake.mu.Unlock()
+	require.NotEmpty(t, review.Prompt, "the task review ran")
+
+	assert.Contains(t, review.Prompt, "tiny.txt", "the prompt names the file in the index")
+	assert.NotContains(t, review.Prompt, "TINY-PATCH-MARKER", "the prompt carries no patch text")
+
+	packetDir := filepath.Join(runWorktree(t, dir), ".good-vibes", "runs", run.ID, "diffs", "review-t1-a1")
+	assert.Contains(t, readDesign(t, filepath.Join(packetDir, "index.md")), "tiny.txt")
+	patch := readDesign(t, filepath.Join(packetDir, "files", "tiny.txt.patch"))
+	assert.Contains(t, patch, "TINY-PATCH-MARKER", "the packet holds the whole patch")
+
+	promptName := "review-t1-a1-1.prompt.md"
+	promptPath := filepath.Join(runWorktree(t, dir), ".good-vibes", "runs", run.ID, promptName)
+	assert.Equal(t, review.Prompt, readDesign(t, promptPath), "the saved prompt is the prompt sent")
+}
+
 func TestRunSavesEditedFinalLineup(t *testing.T) {
 	t.Parallel()
 	dir, cfg := newRunProject(t)
@@ -2596,7 +2714,12 @@ func TestRunPhaseCadenceReviewsWholePhase(t *testing.T) {
 	}
 	assert.Contains(t, fake.reviewerRequests[0].Prompt, "Phase 1: Storage")
 	assert.Contains(t, fake.reviewerRequests[0].Prompt, "- First task")
-	assert.Contains(t, fake.reviewerRequests[0].Prompt, "worker round 1", "the phase diff spans its task")
+	assert.NotContains(t, fake.reviewerRequests[0].Prompt, "worker round 1",
+		"the prompt carries the packet index, not the patch")
+	source := readDesign(t, filepath.Join(
+		runWorktree(t, dir), ".good-vibes", "runs", run.ID, "diffs", "review-p1-a1", "source.diff",
+	))
+	assert.Contains(t, source, "worker round 1", "the phase packet spans its task")
 	assert.Contains(t, fake.reviewerRequests[1].Prompt, "Phase 2: API")
 	assert.Contains(t, fake.reviewerRequests[1].Prompt, "- Second task")
 	assert.Equal(t, "review-session", run.Sessions["reviewer-1-p2"],

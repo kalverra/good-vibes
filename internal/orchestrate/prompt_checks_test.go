@@ -198,7 +198,7 @@ func TestReviewerPromptCarriesVerifySummary(t *testing.T) {
 		Reviewer:    "claude:top",
 		Number:      1,
 		Task:        "First task",
-		Diff:        "+package main",
+		Diff:        testDiffView(),
 		Verify:      summary,
 		Scope:       reviewScopeTask,
 		VerdictPath: "/tmp/review.md",
@@ -206,7 +206,6 @@ func TestReviewerPromptCarriesVerifySummary(t *testing.T) {
 	require.NoError(t, err)
 	assert.Contains(t, reviewer, "## Verify\n\n"+summary)
 	assert.NotContains(t, reviewer, "# Verify gate", "the raw log is gone")
-	assert.NotContains(t, reviewer, "```text")
 }
 
 func TestFinalReviewerPromptCarriesVerifySummary(t *testing.T) {

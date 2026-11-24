@@ -416,7 +416,7 @@ type reviewerPrompt struct {
 	Reviewer    string
 	Number      int
 	Task        string
-	Diff        string
+	Diff        diffView
 	Verify      string
 	Proposal    string
 	Design      string

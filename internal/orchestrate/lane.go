@@ -1997,6 +1997,20 @@ func (l *lane) review(
 		})
 		return nil, nil
 	}
+	stem := fmt.Sprintf("review-t%d-a%d", global, l.cur().Attempt)
+	logStem := fmt.Sprintf("review-p%d-t%d-a%d", l.cur().Phase, global, l.cur().Attempt)
+	kind := StepTaskReview
+	if scope == reviewScopePhase {
+		stem = fmt.Sprintf("review-p%d-a%d", l.cur().Phase, l.cur().Attempt)
+		logStem = stem
+		kind = StepPhaseReview
+	}
+	packet, layout, err := l.writeDiffPacket(diff, stem)
+	if err != nil {
+		return nil, err
+	}
+	view := diffViewFor(packet, layout)
+
 	preTree, err := l.worktree.Tree()
 	if err != nil {
 		return nil, err
@@ -2006,32 +2020,29 @@ func (l *lane) review(
 		return nil, err
 	}
 	turns := make([]reviewerTurn, 0, len(l.reviewerAdapters()))
-	stem := fmt.Sprintf("review-t%d-a%d", global, l.cur().Attempt)
-	logStem := fmt.Sprintf("review-p%d-t%d-a%d", l.cur().Phase, global, l.cur().Attempt)
-	kind := StepTaskReview
-	if scope == reviewScopePhase {
-		stem = fmt.Sprintf("review-p%d-a%d", l.cur().Phase, l.cur().Attempt)
-		logStem = stem
-		kind = StepPhaseReview
-	}
 	step := harness.Step{Kind: kind, Phase: l.cur().Phase, Task: global}
 	for i, adapter := range l.reviewerAdapters() {
 		role := l.lineup().Reviewers[i]
 		name := fmt.Sprintf("%s-%d.md", stem, i+1)
 		path := filepath.Join(l.worktree.Dir, ".good-vibes", "runs", l.runID(), name)
 		_ = os.Remove(path)
+		promptName := fmt.Sprintf("%s-%d.prompt.md", stem, i+1)
+		promptPath := filepath.Join(l.worktree.Dir, ".good-vibes", "runs", l.runID(), promptName)
+		_ = os.Remove(promptPath)
 		sessionKey := l.reviewerSessionKey(i)
 		docs := l.promptDocs(sessionKey, design.Body, nil)
 		reviewContext := ""
 		if docs.Fresh {
 			reviewContext = l.r.prompts.context
 		}
+		reviewerView := view
+		reviewerView.PromptPath = promptPath
 		prompt, err := renderPrompt(l.r.prompts.reviewer, reviewerPrompt{
 			Slug:        l.r.opts.Slug,
 			Reviewer:    role.String(),
 			Number:      i + 1,
 			Task:        task.Text,
-			Diff:        diff,
+			Diff:        reviewerView,
 			Verify:      verification.Summary(),
 			Scope:       scope,
 			Proposal:    docs.Proposal,
@@ -2043,20 +2054,25 @@ func (l *lane) review(
 		if err != nil {
 			return nil, l.stop(err.Error())
 		}
+		if err := fsx.WriteFile(promptPath, []byte(prompt)); err != nil {
+			return nil, fmt.Errorf("write task reviewer prompt: %w", err)
+		}
 		turnStep := step
 		turnStep.Output = path
 		turns = append(turns, reviewerTurn{
-			adapter:     adapter,
-			reviewer:    role.String(),
-			role:        role,
-			roleKey:     fmt.Sprintf("reviewer-%d", i+1),
-			path:        path,
-			archivePath: filepath.Join(l.r.runs.Dir(l.runID()), name),
-			sessionKey:  sessionKey,
-			logName:     fmt.Sprintf("%s-%d.log", logStem, i+1),
-			prompt:      prompt,
-			model:       modelFor(l.r.opts.Config, role),
-			step:        turnStep,
+			adapter:           adapter,
+			reviewer:          role.String(),
+			role:              role,
+			roleKey:           fmt.Sprintf("reviewer-%d", i+1),
+			path:              path,
+			archivePath:       filepath.Join(l.r.runs.Dir(l.runID()), name),
+			promptPath:        promptPath,
+			promptArchivePath: filepath.Join(l.r.runs.Dir(l.runID()), promptName),
+			sessionKey:        sessionKey,
+			logName:           fmt.Sprintf("%s-%d.log", logStem, i+1),
+			prompt:            prompt,
+			model:             modelFor(l.r.opts.Config, role),
+			step:              turnStep,
 		})
 	}
 	verdicts, err := l.runReviewers(ctx, turns)

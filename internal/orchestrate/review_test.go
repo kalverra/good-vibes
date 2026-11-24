@@ -499,7 +499,7 @@ func TestRenderWorkerAndReviewer(t *testing.T) {
 		Reviewer:    "claude:top",
 		Number:      1,
 		Task:        "First task",
-		Diff:        "+package main",
+		Diff:        testDiffView(),
 		Verify:      "ok",
 		Scope:       reviewScopeTask,
 		Proposal:    "# Rate limit the API\n\n## Context\n\nTraffic spikes.\n",
@@ -512,7 +512,8 @@ func TestRenderWorkerAndReviewer(t *testing.T) {
 	assert.Contains(t, reviewer, "reviewer 1 (claude:top)")
 	assert.Contains(t, reviewer, "Traffic spikes.")
 	assert.Contains(t, reviewer, "# Design")
-	assert.Contains(t, reviewer, "+package main")
+	assert.Contains(t, reviewer, "main.go")
+	assert.NotContains(t, reviewer, "+package main", "the prompt carries the index, not the patch")
 	assert.Contains(t, reviewer, "/tmp/review.md")
 	assert.Contains(t, reviewer, "verdict: approve")
 	assert.Contains(t, reviewer, "## Bad")
@@ -556,7 +557,7 @@ func TestRenderReviewerScope(t *testing.T) {
 				Reviewer:    "claude:top",
 				Number:      1,
 				Task:        "First task",
-				Diff:        "+package main",
+				Diff:        testDiffView(),
 				Verify:      "ok",
 				Scope:       tt.scope,
 				VerdictPath: "/tmp/review.md",
@@ -564,7 +565,7 @@ func TestRenderReviewerScope(t *testing.T) {
 			require.NoError(t, err)
 			assert.Contains(t, reviewer, tt.wantHead)
 			assert.Contains(t, reviewer, tt.wantLabel)
-			assert.Contains(t, reviewer, "The diff below is the complete change for this "+tt.scope+".")
+			assert.Contains(t, reviewer, "The diff packet below is the complete change for this "+tt.scope+".")
 		})
 	}
 }
@@ -593,7 +594,7 @@ func TestRenderOmitsResumedContext(t *testing.T) {
 		Reviewer:    "claude:top",
 		Number:      1,
 		Task:        "First task",
-		Diff:        "+package main",
+		Diff:        testDiffView(),
 		Verify:      "ok",
 		Scope:       reviewScopeTask,
 		DesignPath:  "changes/rate-limit-api/design.md",
