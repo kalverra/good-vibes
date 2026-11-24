@@ -738,5 +738,5 @@ func buildPRFooter(links PRBodyLinks) string {
 	if len(parts) == 0 {
 		return ""
 	}
-	return "---\n\nDocs: " + strings.Join(parts, " · ")
+	return "---\n\n" + strings.Join(parts, " · ")
 }

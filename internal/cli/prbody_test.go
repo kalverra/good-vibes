@@ -79,14 +79,14 @@ flowchart LR
 	assert.Contains(t, out, "## Notes")
 	assert.Contains(t, out, "Requires Redis connectivity in production.")
 	assert.Contains(t, out,
-		"Docs: [Proposal](https://github.com/acme/widget/blob/"+changeSHA+"/changes/rate-limit/proposal.md)"+
+		"[Proposal](https://github.com/acme/widget/blob/"+changeSHA+"/changes/rate-limit/proposal.md)"+
 			" · [Design](https://github.com/acme/widget/blob/"+changeSHA+"/changes/rate-limit/design.md)"+
 			" · [ADR](https://github.com/acme/widget/blob/"+adrSHA+"/docs/decisions/rate-limit.md)",
 	)
 
 	upstreamOut := h.mustRun("pr-body", "rate-limit", "--remote", "upstream")
 	assert.Contains(t, upstreamOut,
-		"Docs: [Proposal](https://github.com/other/fork/blob/"+changeSHA+"/changes/rate-limit/proposal.md)"+
+		"[Proposal](https://github.com/other/fork/blob/"+changeSHA+"/changes/rate-limit/proposal.md)"+
 			" · [Design](https://github.com/other/fork/blob/"+changeSHA+"/changes/rate-limit/design.md)"+
 			" · [ADR](https://github.com/other/fork/blob/"+adrSHA+"/docs/decisions/rate-limit.md)",
 	)
@@ -124,7 +124,7 @@ Stream CSV rows directly from the query cursor.
 	assert.Contains(t, out, "- Large exports use constant memory.")
 	assert.NotContains(t, out, "<details>")
 	assert.Contains(t, out,
-		"Docs: [Proposal](changes/active-feat/proposal.md) · [Design](changes/active-feat/design.md)",
+		"[Proposal](changes/active-feat/proposal.md) · [Design](changes/active-feat/design.md)",
 	)
 	assert.NotContains(t, out, "[ADR]")
 }
@@ -158,7 +158,7 @@ Link only files present on disk.
 
 	out := h.mustRun("pr-body", "offline-feat")
 	assert.Contains(t, out, "## Intent")
-	assert.Contains(t, out, "Docs: [ADR](docs/decisions/offline-feat.md)")
+	assert.Contains(t, out, "[ADR](docs/decisions/offline-feat.md)")
 	assert.NotContains(t, out, "[Proposal]")
 	assert.NotContains(t, out, "[Design]")
 }

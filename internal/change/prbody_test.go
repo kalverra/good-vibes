@@ -85,7 +85,7 @@ Add a deterministic renderer in ` + "`internal/change`" + ` that formats the ADR
 				"- `good-vibes pr-body` drafts a ready-to-paste PR description offline.",
 				"<details>\n<summary>Touched command <code>pr-body</code> is standalone</summary>\n\n- It pipes cleanly into `gh pr create`.\n\n</details>",
 				"## Notes\n\n- **What got harder:** Shallow clones without parent commits omit deleted proposal links.\n- **Revisit:** Add multi-forge permalink support if GitLab remotes become common.",
-				"---\n\nDocs: [Proposal](https://github.com/org/repo/blob/abc123/changes/pr-body/proposal.md) · [Design](https://github.com/org/repo/blob/abc123/changes/pr-body/design.md) · [ADR](https://github.com/org/repo/blob/def456/docs/decisions/pr-body.md)",
+				"---\n\n[Proposal](https://github.com/org/repo/blob/abc123/changes/pr-body/proposal.md) · [Design](https://github.com/org/repo/blob/abc123/changes/pr-body/design.md) · [ADR](https://github.com/org/repo/blob/def456/docs/decisions/pr-body.md)",
 			},
 			absent: []string{
 				"Why this way.",
@@ -309,7 +309,7 @@ Active decision.
 				"## Intent\n\nActive context. Active decision.",
 				"<summary>New helper <code>Render</code></summary>",
 				"## Notes\n\n- **Harder:** Must keep tests in sync.",
-				"Docs: [Proposal](changes/active-change/proposal.md) · [Design](changes/active-change/design.md)",
+				"[Proposal](changes/active-change/proposal.md) · [Design](changes/active-change/design.md)",
 			},
 			absent: []string{
 				"[ADR]",

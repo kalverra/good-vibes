@@ -84,7 +84,7 @@ Add token bucket middleware.
 	assert.Equal(t, "Rate limit API", title)
 	assert.Contains(t, body, "API endpoints lack throttling.")
 	assert.Contains(t, body,
-		"Docs: [Proposal](https://github.com/acme/widget/blob/"+changeSHA+"/changes/rate-limit/proposal.md)"+
+		"[Proposal](https://github.com/acme/widget/blob/"+changeSHA+"/changes/rate-limit/proposal.md)"+
 			" · [Design](https://github.com/acme/widget/blob/"+changeSHA+"/changes/rate-limit/design.md)"+
 			" · [ADR](https://github.com/acme/widget/blob/"+adrSHA+"/docs/decisions/rate-limit.md)",
 	)
