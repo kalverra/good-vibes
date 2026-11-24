@@ -56,9 +56,6 @@ type DoneResult struct {
 	Removed string
 }
 
-// SummaryDocsHeading is the run summary section `done` carries into the ADR.
-const SummaryDocsHeading = "Docs checked"
-
 // Done closes a change: it plans the close, then writes the ADR and deletes the
 // change folder.
 func (s *Store) Done(slug string, opts DoneOptions) (*DoneResult, error) {
@@ -318,9 +315,8 @@ func renderADR(
 	for _, name := range ProposalSections {
 		body, ok := markdown.SectionBody(proposal.Body, name)
 		heading := name
-		if !ok && name == "Goals and non-goals" {
-			body, ok = markdown.SectionBody(proposal.Body, "Goals")
-			heading = "Goals and non-goals"
+		if !ok && name == SectionGoals {
+			body, ok = markdown.SectionBody(proposal.Body, SectionGoalsAlias)
 		}
 		if !ok {
 			return nil, fmt.Errorf("%s is missing the %q section", c.ProposalPath(), name)
@@ -355,10 +351,10 @@ func renderADR(
 }
 
 // isStandardProposalSection reports whether a level-two heading is one
-// renderADR already copies from ProposalSections. "Goals" is the accepted
-// alias for "Goals and non-goals".
+// renderADR already copies from ProposalSections. SectionGoalsAlias is the
+// accepted alias for SectionGoals.
 func isStandardProposalSection(name string) bool {
-	if strings.EqualFold(name, "Goals") {
+	if strings.EqualFold(name, SectionGoalsAlias) {
 		return true
 	}
 	for _, section := range ProposalSections {

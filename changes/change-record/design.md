@@ -79,8 +79,9 @@ func (r *Repo) FilesAt(rev string) RevFiles // RevFiles.ReadFile wraps ShowAt
 
 ### Shared section table
 
-Heading names become constants in `change` (`SectionContext`, `SectionGoals`, `SectionGoalsAlias`, `SectionDecision`,
-`SectionOverview`, `SectionConsequences`, `SummaryPhasesHeading`, plus the existing `SummaryDocsHeading`).
+Heading names become constants in `change` in `sections.go` (`SectionContext`, `SectionGoals`,
+`SectionGoalsAlias`, `SectionDecision`, `SectionOverview`, `SectionConsequences`, `SectionAlternatives`,
+`SectionImplementationNotes`, `SectionFollowUps`, `SummaryPhasesHeading`, and `SummaryDocsHeading`).
 `ProposalSections` and `CloseoutSections` are built from them, and `renderADR` and `isStandardProposalSection` use them.
 One unexported table maps each `Record` field to its heading and the active file that holds it:
 
@@ -181,7 +182,7 @@ done, depends, auto-close, and pr-body tests catch any slip)
 - [x] Add `ADRFile` and `ADRPath` to `change` and replace every hand-joined `slug + ".md"` ADR path in `cli/prbody.go`,
       `cli/done.go`, `change/depends.go`, `orchestrate/autoclose.go`, and `orchestrate/run.go`, with a unit test for
       both functions
-- [ ] Add the section heading constants, build `ProposalSections`, `CloseoutSections`, `renderADR`,
+- [x] Add the section heading constants, build `ProposalSections`, `CloseoutSections`, `renderADR`,
       `isStandardProposalSection`, and `parsePRBodySource` from them, with the existing ADR and PR-body tests passing
       unchanged
 

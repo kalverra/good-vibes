@@ -131,10 +131,10 @@ func parsePRBodySource(in PRBodyInput) (prSource, error) {
 	if strings.TrimSpace(in.ADRBody) != "" {
 		_, body, _ := frontmatter.Split([]byte(in.ADRBody))
 		bodyStr := string(body)
-		ctx, _ := markdown.SectionBody(bodyStr, "Context")
-		dec, _ := markdown.SectionBody(bodyStr, "Decision")
-		over, _ := markdown.SectionBody(bodyStr, "Overview")
-		cons, _ := markdown.SectionBody(bodyStr, "Consequences")
+		ctx, _ := markdown.SectionBody(bodyStr, SectionContext)
+		dec, _ := markdown.SectionBody(bodyStr, SectionDecision)
+		over, _ := markdown.SectionBody(bodyStr, SectionOverview)
+		cons, _ := markdown.SectionBody(bodyStr, SectionConsequences)
 		return prSource{
 			context:      ctx,
 			decision:     dec,
@@ -146,19 +146,19 @@ func parsePRBodySource(in PRBodyInput) (prSource, error) {
 	if strings.TrimSpace(in.Proposal) != "" {
 		_, propBody, _ := frontmatter.Split([]byte(in.Proposal))
 		propStr := string(propBody)
-		ctx, _ := markdown.SectionBody(propStr, "Context")
-		dec, _ := markdown.SectionBody(propStr, "Decision")
+		ctx, _ := markdown.SectionBody(propStr, SectionContext)
+		dec, _ := markdown.SectionBody(propStr, SectionDecision)
 
 		var over, cons, phases string
 		if strings.TrimSpace(in.Closeout) != "" {
 			_, closeBody, _ := frontmatter.Split([]byte(in.Closeout))
 			closeStr := string(closeBody)
-			over, _ = markdown.SectionBody(closeStr, "Overview")
-			cons, _ = markdown.SectionBody(closeStr, "Consequences")
+			over, _ = markdown.SectionBody(closeStr, SectionOverview)
+			cons, _ = markdown.SectionBody(closeStr, SectionConsequences)
 		}
 		if strings.TrimSpace(in.Summary) != "" {
 			_, sumBody, _ := frontmatter.Split([]byte(in.Summary))
-			phases, _ = markdown.SectionBody(string(sumBody), "Phases")
+			phases, _ = markdown.SectionBody(string(sumBody), SummaryPhasesHeading)
 		}
 		return prSource{
 			context:      ctx,

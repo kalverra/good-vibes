@@ -25,11 +25,11 @@ var CloseoutGuide string
 // CloseoutSections are the sections every close-out must have, in order.
 // `done` appends them to the ADR after the proposal's sections.
 var CloseoutSections = []string{
-	"Overview",
-	"Consequences",
-	"Alternatives considered",
-	"Implementation notes",
-	"Follow-ups",
+	SectionOverview,
+	SectionConsequences,
+	SectionAlternatives,
+	SectionImplementationNotes,
+	SectionFollowUps,
 }
 
 // htmlComment matches template hints, which do not count as content.
@@ -68,14 +68,14 @@ func (c *Closeout) Sections() ([]string, error) {
 		switch {
 		case !ok:
 			problems = append(problems, fmt.Sprintf(`missing "## %s"`, name))
-		case name == "Overview" && body == "":
+		case name == SectionOverview && body == "":
 			problems = append(
 				problems,
 				`"## Overview" is empty; include a mermaid diagram visualizing the overall changes`,
 			)
 		case body == "":
 			problems = append(problems, fmt.Sprintf(`"## %s" is empty; write "None." if nothing applies`, name))
-		case name == "Overview" && !markdown.HasFence(body, "mermaid"):
+		case name == SectionOverview && !markdown.HasFence(body, "mermaid"):
 			problems = append(problems, `"## Overview" must include a mermaid diagram visualizing the overall changes`)
 		}
 		bodies = append(bodies, body)
