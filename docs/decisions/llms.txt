@@ -19,6 +19,7 @@
 - [Split ratings into complexity and risk](complexity-risk-ratings.md): Replace `effort` with independent **complexity** and **risk** ratings, rated per phase once designed, derived as the maximum across phases for the change as a whole, and routed independently to worker and review settings.
 - [Keep living docs concise and non-duplicative](concise-docs.md): Combine three lightweight layers so conciseness holds both during normal changes and over time: 1.
 - [Guide agents to write focused project config](configure-skill.md): Add one embedded configuration skill alongside the existing skills.
+- [Make the lens package answer every stage's lens question](deep-lens.md): Make the loaded lenses a value with three questions on it.
 - [Default implement and the Claude Code adapter](default-implement.md): Add `good-vibes implement <slug>`.
 - [Auto-discover models and harnesses](discover-models.md): Discover harnesses and models automatically and feed them to the preview screen.
 - [Pick the docs a change must re-check from what they cover](doc-coverage.md): Split the job by who does it best.
