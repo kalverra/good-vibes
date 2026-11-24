@@ -339,3 +339,7 @@ auto-close, and new `Prepare` table tests cover every check and the rollback)
       the one module `cli` and `orchestrate` call to close a change; update `docs/reference/commands.md` (`done`
       refreshes the docs index, the new `forced:` names) and `docs/concepts/change-lifecycle.md` step 6; add a
       `Close state` term to `GLOSSARY.md` if the code coins it
+
+## Reviews
+
+- [x] Final review: claude@claude-opus-5-5

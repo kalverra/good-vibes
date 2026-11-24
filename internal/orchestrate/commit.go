@@ -7,7 +7,6 @@ import (
 	"strings"
 	"unicode/utf8"
 
-	"github.com/kalverra/good-vibes/internal/closing"
 	"github.com/kalverra/good-vibes/internal/gitx"
 )
 
@@ -108,24 +107,11 @@ func closeCommitMessage(run *Run, checkpoint Checkpoint) string {
 	if subject == "" {
 		subject = normalizeSubject("Close " + run.Slug + " into ADR")
 	}
-	body := strings.TrimSpace(checkpoint.CommitBody)
-	if body == "" {
-		body = closing.CloseCommitBody(closeADRPath(run), "changes/"+run.Slug)
-	}
 	return assembleCommitMessage(
 		subject,
-		wrapBody(body),
+		wrapBody(checkpoint.CommitBody),
 		formatTrailers(run, 0, ""),
 	)
-}
-
-func closeADRPath(run *Run) string {
-	if run.Close != nil {
-		if adr := strings.TrimSpace(run.Close.ADRPath); adr != "" {
-			return adr
-		}
-	}
-	return strings.TrimSpace(run.ADRPath)
 }
 
 // phasePlans writes one commit per phase, using that phase's last tree.
@@ -227,7 +213,7 @@ func squashPlans(run *Run) []gitx.CommitPlan {
 
 	for _, checkpoint := range run.Checkpoints {
 		if checkpoint.Close {
-			bullet := fmt.Sprintf("- Close: wrote %s and removed changes/%s/", closeADRPath(run), run.Slug)
+			bullet := "- Close: " + checkpoint.CommitBody
 			closeBullets = append(closeBullets, wrapBody(bullet))
 			continue
 		}

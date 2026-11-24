@@ -376,6 +376,43 @@ func TestPrepareFallsBackToHandoffFilesTouched(t *testing.T) {
 	assert.Contains(t, string(adr), "only.go", "the handoff's Files touched fills in for a missing diff")
 }
 
+func TestPrepareDiffsHeadWhenTheRunBranchIsGone(t *testing.T) {
+	t.Parallel()
+	dir, cfg, c := prepareProject(t)
+	gitRun(t, dir, "init", "-q")
+	gitRun(t, dir, "add", "-A")
+	gitRun(t, dir, "commit", "-q", "-m", "base")
+	base, ok, err := gitx.New(dir).RefHash("HEAD")
+	require.NoError(t, err)
+	require.True(t, ok)
+
+	require.NoError(t, fsx.WriteFile(
+		filepath.Join(dir, "internal", "api", "limit.go"),
+		[]byte("package api\n"),
+	))
+	require.NoError(t, fsx.WriteFile(
+		filepath.Join(c.HandoffsDir(), "phase-1.md"),
+		[]byte("# Phase 1\n\n## Files touched\n\n- `only.go`\n"),
+	))
+	gitRun(t, dir, "add", "-A")
+	gitRun(t, dir, "commit", "-q", "-m", "work")
+
+	// A run branch that has been deleted still leaves the work in HEAD, so the
+	// ADR keeps its diff-based touched list instead of the handoff fallback.
+	plan, err := closing.Prepare(closing.Tree{Dir: dir, Config: cfg}, closing.Request{
+		Slug: c.Slug,
+		Run:  &closing.RunFacts{Base: base, Branch: "change/gone"},
+	})
+	require.NoError(t, err)
+	result, err := plan.Apply(nil)
+	require.NoError(t, err)
+
+	adr, err := os.ReadFile(filepath.Join(dir, filepath.FromSlash(result.ADRPath))) //nolint:gosec // test fixture
+	require.NoError(t, err)
+	assert.Contains(t, string(adr), "internal/api")
+	assert.NotContains(t, string(adr), "only.go", "HEAD's diff fills in for a deleted run branch")
+}
+
 func TestApplyRollsBackWhenRecordFails(t *testing.T) {
 	t.Parallel()
 	dir, cfg, c := prepareProject(t)

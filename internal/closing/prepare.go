@@ -296,10 +296,10 @@ func changedPaths(tree Tree, run *RunFacts) ([]string, bool) {
 	head := "HEAD"
 	if run.Branch != "" {
 		ref := "refs/heads/" + strings.TrimPrefix(run.Branch, "refs/heads/")
-		if _, ok, err := repo.RefHash(ref); err != nil || !ok {
-			return nil, false
+		// A deleted run branch still leaves its work in HEAD, so diff that.
+		if _, ok, err := repo.RefHash(ref); err == nil && ok {
+			head = ref
 		}
-		head = ref
 	}
 	paths, err := repo.ChangedBetween(run.Base, head)
 	if err != nil {

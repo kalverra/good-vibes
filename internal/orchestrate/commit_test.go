@@ -429,12 +429,14 @@ func closeCheckpointRun() *orchestrate.Run {
 		ADRPath: "docs/decisions/rate-limit-api.md",
 	}
 	run.Checkpoints = append(run.Checkpoints, orchestrate.Checkpoint{
-		Name:      "close",
-		Phase:     2,
-		PhaseName: "API",
-		Close:     true,
-		Tree:      "tc",
-		Message:   "Close rate-limit-api into ADR",
+		Name:          "close",
+		Phase:         2,
+		PhaseName:     "API",
+		Close:         true,
+		Tree:          "tc",
+		Message:       "Close rate-limit-api into ADR",
+		CommitSubject: "Close rate-limit-api into ADR",
+		CommitBody:    "Write docs/decisions/rate-limit-api.md and remove changes/rate-limit-api/.",
 	})
 	return run
 }
@@ -488,7 +490,7 @@ func TestCommitPlansCloseCheckpoint(t *testing.T) {
 		assert.Contains(
 			t,
 			msg,
-			"- Close: wrote docs/decisions/rate-limit-api.md and removed\n  changes/rate-limit-api/",
+			"- Close: Write docs/decisions/rate-limit-api.md and remove\n  changes/rate-limit-api/.",
 		)
 		assert.Contains(t, msg, "Change: rate-limit-api\n")
 		assert.Contains(t, msg, "ADR: docs/decisions/rate-limit-api.md\n")
