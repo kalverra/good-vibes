@@ -306,6 +306,12 @@ with a per-role split.
 The one function that totals usage for a run, phase, lane, or task scope. It holds the rules for unknown cost, in-flight
 turns, and lanes that have or have not landed.
 
+## Run policy
+
+The one effective set of limits and choices a run uses: the saved run settings, with config filling any field the run
+saved before it existed. Round budgets, verify-failure budgets, review cadence, land mode, and team count come from it,
+so the loop, a resume, and every view agree after a config edit.
+
 ## Run view
 
 The one read-only answer to "what is this run doing": run record, which copy of the change to show, task and phase

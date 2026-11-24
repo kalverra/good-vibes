@@ -166,7 +166,7 @@ Complexity: medium (spans orchestrate, runview, and the feed, and must copy ever
 medium (adds a field to the saved run record and changes what the dashboard and panel show, covered by table tests and
 the feed golden)
 
-- [ ] Add `Policy`, `PolicyFor`, `FinalMaxVerifyFails`, and `PhaseCadence` in `orchestrate` with table tests that pin
+- [x] Add `Policy`, `PolicyFor`, `FinalMaxVerifyFails`, and `PhaseCadence` in `orchestrate` with table tests that pin
       today's `applyRunSettings` and `landMode` rules. Add `VerifyMaxFails` to `RunSettings`, fill it in
       `settingsFromConfig`, and have the task, phase-review, integration, and `lane.maxVerifyFails` budgets read it
       through the policy, with a resume test that keeps the saved budget after a config edit. Add the "Run policy" term

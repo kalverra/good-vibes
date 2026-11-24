@@ -3877,6 +3877,29 @@ func TestRunStopsWhenVerifyFailsRunOut(t *testing.T) {
 	assert.Zero(t, run.VerifyFails)
 }
 
+func TestRunResumeKeepsSavedVerifyBudget(t *testing.T) {
+	t.Parallel()
+	dir, cfg := newRunProject(t)
+	cfg.Implement.Verify = gateConfig("false")
+	cfg.Implement.Verify.MaxFails = 1
+	fake := &fakeHarness{}
+
+	stopped, output, err := startRun(t, dir, cfg, fake, false)
+	require.ErrorIs(t, err, orchestrate.ErrStopped, output)
+	assert.Contains(t, stopped.StopReason, "verify failed 2 times in a row for task 1")
+	assert.Equal(t, 1, stopped.Settings.VerifyMaxFails, "a new run saves the verify budget")
+
+	// A config edit does not raise the budget of a resumed run.
+	cfg.Implement.Verify = gateConfig("false")
+	cfg.Implement.Verify.MaxFails = 5
+	resuming := &fakeHarness{}
+	resumed, output, err := startRun(t, dir, cfg, resuming, true)
+	require.ErrorIs(t, err, orchestrate.ErrStopped, output)
+	assert.Contains(t, resumed.StopReason, "verify failed 2 times in a row for task 1",
+		"the resume stops on the saved budget")
+	assert.Equal(t, 2, resumed.VerifyFails)
+}
+
 func TestRunStopsOnRepeatedVerifyFailure(t *testing.T) {
 	t.Parallel()
 	dir, cfg := newRunProject(t)
@@ -5676,6 +5699,7 @@ func TestRunSavesSettings(t *testing.T) {
 	cfg.Implement.ReviewCadence = "task"
 	cfg.Implement.ReviewContext = []string{"saved.md"}
 	cfg.Implement.Final.Land = config.LandMerge
+	cfg.Implement.Verify.MaxFails = 4
 	stopped := startBlockedRun(t, dir, cfg, orchestrate.Roles{
 		Worker:    orchestrate.Role{Harness: "claude", Tier: "mid"},
 		Reviewers: []orchestrate.Role{{Harness: "claude", Tier: "top"}},
@@ -5689,6 +5713,7 @@ func TestRunSavesSettings(t *testing.T) {
 	assert.Equal(t, "task", stored.Settings.ReviewCadence)
 	assert.Equal(t, []string{"saved.md"}, stored.Settings.ReviewContext)
 	assert.Equal(t, cfg.Implement.Prompts, stored.Settings.Prompts)
+	assert.Equal(t, 4, stored.Settings.VerifyMaxFails)
 	assert.Equal(t, "merge", stored.Settings.Land)
 }
 

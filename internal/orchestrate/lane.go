@@ -169,12 +169,18 @@ func (l *lane) budgets() *Budgets {
 	return &l.cur().Budgets
 }
 
+// policy is the run's effective settings. The runner keeps config in sync with
+// the saved settings at start, and saved values win where they are set.
+func (l *lane) policy() Policy {
+	return PolicyFor(l.r.run, l.r.opts.Config)
+}
+
 // maxVerifyFails is the gate-failure budget for the lane's current loop.
 func (l *lane) maxVerifyFails() int {
 	if l.active != nil && l.active.maxFails > 0 {
 		return l.active.maxFails
 	}
-	return max(1, l.r.opts.Config.Implement.Verify.MaxFails)
+	return l.policy().MaxVerifyFails
 }
 
 // repeatsLimit is how many identical gate failures in a row stop a loop. It is
@@ -575,7 +581,7 @@ func (l *lane) task(
 		round:     &cur.Round,
 		maxRounds: l.lineup().MaxRounds,
 		budgets:   &cur.Budgets,
-		maxFails:  max(1, l.r.opts.Config.Implement.Verify.MaxFails),
+		maxFails:  l.policy().MaxVerifyFails,
 		stage:     &localStage{stage: stageWork},
 		feedback:  &fileFeedback{l: l},
 		save:      l.save,
@@ -888,7 +894,7 @@ func (l *lane) reviewPhase(ctx context.Context, phase change.Phase) error {
 		round:     &cur.Round,
 		maxRounds: l.lineup().MaxRounds,
 		budgets:   &cur.Budgets,
-		maxFails:  max(1, l.r.opts.Config.Implement.Verify.MaxFails),
+		maxFails:  l.policy().MaxVerifyFails,
 		stage: &localStage{
 			stage: entry,
 			onSet: func(s roundStage) bool {

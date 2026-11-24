@@ -371,6 +371,10 @@ type RunSettings struct {
 	// FinalVerify is the gate the final run executes. A resume keeps it even
 	// when config changed since the run started.
 	FinalVerify config.VerifyConfig `json:"final_verify"`
+	// VerifyMaxFails is the gate-failure budget for task, phase-review, and
+	// integration rounds. A run saved before this field existed has zero and
+	// keeps reading config.
+	VerifyMaxFails int `json:"verify_max_fails,omitempty"`
 	// Land is what the run does when it ends: ask, merge, checkout, or none.
 	// A resume keeps it even when config changed.
 	Land string `json:"land,omitempty"`
@@ -439,6 +443,7 @@ func settingsFromConfig(cfg config.Config) RunSettings {
 		ReviewContext:   append([]string(nil), cfg.Implement.ReviewContext...),
 		Prompts:         cfg.Implement.Prompts,
 		FinalVerify:     cfg.Implement.Final.Verify.Clone(),
+		VerifyMaxFails:  cfg.Implement.Verify.MaxFails,
 		Land:            cfg.Implement.Final.Land,
 		Teams:           cfg.Implement.Teams,
 	}
