@@ -7,6 +7,7 @@ import (
 	"path/filepath"
 	"strings"
 
+	"github.com/kalverra/good-vibes/internal/diffpacket"
 	"github.com/kalverra/good-vibes/internal/fsx"
 	"github.com/kalverra/good-vibes/internal/harness"
 )
@@ -30,7 +31,7 @@ const (
 // shouldSkipReview reports whether a passing diff holds only tests and docs, so
 // a reviewer turn would add nothing. The caller must have a passing verify.
 func (r *runner) shouldSkipReview(diff string) bool {
-	paths := diffPaths(diff)
+	paths := diffpacket.Parse(diff).Paths()
 	if len(paths) == 0 {
 		return false
 	}
@@ -61,50 +62,6 @@ func withinDir(path, dir string) bool {
 		return false
 	}
 	return path == dir || strings.HasPrefix(path, dir+"/")
-}
-
-// diffPaths returns the project paths a unified diff touches. It reads the
-// --- and +++ headers plus rename lines, so added, deleted, and renamed files
-// all count. A header-only window keeps added lines that start with +++ from
-// looking like a path.
-func diffPaths(diff string) []string {
-	var paths []string
-	seen := make(map[string]bool)
-	header := false
-	add := func(path string) {
-		path = trimDiffPrefix(strings.Trim(path, `"`))
-		if path == "" || path == "/dev/null" || seen[path] {
-			return
-		}
-		seen[path] = true
-		paths = append(paths, path)
-	}
-	for line := range strings.SplitSeq(diff, "\n") {
-		switch {
-		case strings.HasPrefix(line, "diff --git "):
-			header = true
-		case strings.HasPrefix(line, "@@"):
-			header = false
-		case strings.HasPrefix(line, "rename from "):
-			add(strings.TrimPrefix(line, "rename from "))
-		case strings.HasPrefix(line, "rename to "):
-			add(strings.TrimPrefix(line, "rename to "))
-		case header && strings.HasPrefix(line, "+++ "):
-			add(strings.TrimPrefix(line, "+++ "))
-		case header && strings.HasPrefix(line, "--- "):
-			add(strings.TrimPrefix(line, "--- "))
-		}
-	}
-	return paths
-}
-
-// trimDiffPrefix strips git's single-letter path prefix, which is a/, b/, or a
-// mnemonic pair such as c/ and i/ under a custom diff.mnemonicPrefix.
-func trimDiffPrefix(path string) string {
-	if len(path) > 2 && path[1] == '/' {
-		return path[2:]
-	}
-	return path
 }
 
 // reviewerTurn is one reviewer request.

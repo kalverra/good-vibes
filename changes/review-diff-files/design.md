@@ -311,7 +311,7 @@ Risk: low (a pure package with a git-backed round-trip test; no caller changes b
       add, modify, delete, rename, mode-only, binary, spaced and nested paths, plus path-safety refusal. Test it against
       real `git diff` output in a temp repo: each patch equals `git diff -- <path>`, joined patches equal the full diff,
       and counts match `--numstat`. Add **Diff packet** to `GLOSSARY.md` near `Reviewer`.
-- [ ] Move `diffPaths` from `internal/orchestrate/session.go` to `Packet.Paths()` and make `shouldSkipReview` use it;
+- [x] Move `diffPaths` from `internal/orchestrate/session.go` to `Packet.Paths()` and make `shouldSkipReview` use it;
       the existing skip-rule tests pass unchanged.
 
 ### Phase 2: Mark generated files
