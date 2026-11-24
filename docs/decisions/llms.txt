@@ -12,6 +12,7 @@
 - [Close finished runs automatically before landing](auto-close.md): Run the deterministic close step inside the run worktree right after close-out and summary generation, recording a dedicated `close` checkpoint before replay and landing.
 - [Draft close-outs during the run and close changes together](batch-close.md): Add one agent turn after the final gate approves.
 - [Let a change depend on other changes](change-dependencies.md): Add an optional `depends_on` list of change slugs to proposal front matter.
+- [Read a change's record through one module](change-record.md): Add a change-record module to `change`.
 - [Review once per change by default](change-review-cadence.md): Add a third value to `review_cadence`, `change`, and make it the default.
 - [Show the CI check in the hooks guide](ci-check-snippet.md): Add a short GitHub Actions example to the git hooks guide.
 - [Write standard, why-focused commit messages for runs](commit-messages.md): Ask the worker to write a short commit subject and *why*-focused body in the task or fix note it already produces at the end of its turn, while the proposal, design, and diff are in context.
