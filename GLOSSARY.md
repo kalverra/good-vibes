@@ -37,6 +37,12 @@ removing or redefining one needs a change that amends this doc.
 `changes/<slug>/handoffs/phase-<n>.md`, the Markdown note written at the end of a phase for whoever picks up the next
 one. Later prompts, checkpoints, and close-out read this note.
 
+## Pre-check
+
+A named, read-only readiness command that must pass before `implement` starts an agent. Config declares it under
+`[implement.pre_checks.<name>]` with the `run` command and a `remedy` for a failure. Checks merge by name across config
+layers, and a project can suppress an inherited check with `disabled = true`.
+
 ## Close-out
 
 `closeout.md`. Written when every phase is done, either by an orchestrated run after the final gate approves or by the

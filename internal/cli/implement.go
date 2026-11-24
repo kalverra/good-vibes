@@ -603,6 +603,12 @@ func (c *command) runSingle(
 	if err != nil {
 		return err
 	}
+	if err := implement.RunPreChecks(ctx, implement.PreCheckOptions{
+		Dir:    dir,
+		Checks: cfg.Implement.PreChecks,
+	}); err != nil {
+		return err
+	}
 	adapter, err := c.app.Harnesses(plan.Harness, harnessOptions(cfg, plan.Harness))
 	if err != nil {
 		return err

@@ -233,6 +233,9 @@ type ImplementConfig struct {
 	CallTimeout string `toml:"call_timeout"`
 	// MaxRunDuration bounds a whole run. Zero or empty means no limit.
 	MaxRunDuration string `toml:"max_run_duration"`
+	// PreChecks are named readiness commands that must pass before implement
+	// starts an agent.
+	PreChecks map[string]PreCheckConfig `toml:"pre_checks"`
 	// Verify configures the gate the binary runs after each worker turn.
 	Verify VerifyConfig `toml:"verify"`
 	// Final configures the gate that runs after the last phase.
@@ -256,6 +259,51 @@ type ImplementConfig struct {
 	// Risk maps a risk level ("low", "medium", "high") to reviewer, cadence,
 	// and final-gate overrides.
 	Risk map[string]RiskConfig `toml:"risk"`
+}
+
+// PreCheckConfig is one named readiness check. An enabled check needs a run
+// command and a remedy; a disabled check suppresses an inherited check with
+// the same name.
+type PreCheckConfig struct {
+	// Run is the shell command run from the project root.
+	Run string `toml:"run"`
+	// Remedy says what to do when the command fails.
+	Remedy string `toml:"remedy"`
+	// Timeout bounds one run. Empty means DefaultPreCheckTimeout.
+	Timeout string `toml:"timeout"`
+	// Disabled suppresses an inherited check without running it.
+	Disabled bool `toml:"disabled"`
+}
+
+// DefaultPreCheckTimeout bounds one readiness check.
+const DefaultPreCheckTimeout = 10 * time.Second
+
+// preCheckNamePattern keeps pre-check names in the lowercase hyphenated config
+// grammar, like lens and profile names.
+var preCheckNamePattern = regexp.MustCompile(`^[a-z0-9]+(?:-[a-z0-9]+)*$`)
+
+// TimeoutDuration returns the timeout, falling back to the default for an unset
+// or invalid value. Load validates the value first.
+func (p PreCheckConfig) TimeoutDuration() time.Duration {
+	if p.Timeout == "" {
+		return DefaultPreCheckTimeout
+	}
+	parsed, err := time.ParseDuration(p.Timeout)
+	if err != nil || parsed <= 0 {
+		return DefaultPreCheckTimeout
+	}
+	return parsed
+}
+
+// SortedPreCheckNames returns pre-check names in sorted order. The runner
+// executes checks in this order, so output and tests never depend on map order.
+func SortedPreCheckNames(checks map[string]PreCheckConfig) []string {
+	names := make([]string, 0, len(checks))
+	for name := range checks {
+		names = append(names, name)
+	}
+	sort.Strings(names)
+	return names
 }
 
 // ComplexityConfig overrides worker selection and the run-wide round budget
@@ -1459,6 +1507,9 @@ func (c Config) Validate() error {
 	if err := c.validateVerifyGates(); err != nil {
 		return err
 	}
+	if err := c.validatePreChecks(); err != nil {
+		return err
+	}
 	switch c.Implement.Final.Land {
 	case LandAsk, LandMerge, LandCheckout, LandPR, LandNone:
 	default:
@@ -1844,6 +1895,40 @@ func validateDuration(key, value string) error {
 	}
 	if parsed < 0 {
 		return fmt.Errorf("%s must not be negative", key)
+	}
+	return nil
+}
+
+// validatePreChecks checks every [implement.pre_checks.<name>] table. A name
+// must be usable, an enabled check must say what to run and how to fix it, and
+// a timeout must be a positive duration.
+func (c Config) validatePreChecks() error {
+	for _, name := range sortedMapKeys(c.Implement.PreChecks) {
+		key := "implement.pre_checks." + name
+		if !preCheckNamePattern.MatchString(name) {
+			return fmt.Errorf(
+				"%s: name must be a lowercase slug of letters, digits, and single hyphens",
+				key,
+			)
+		}
+		check := c.Implement.PreChecks[name]
+		if !check.Disabled {
+			if strings.TrimSpace(check.Run) == "" {
+				return fmt.Errorf("%s.run must not be empty", key)
+			}
+			if strings.TrimSpace(check.Remedy) == "" {
+				return fmt.Errorf("%s.remedy must not be empty", key)
+			}
+		}
+		if check.Timeout != "" {
+			parsed, err := time.ParseDuration(check.Timeout)
+			if err != nil {
+				return fmt.Errorf("%s.timeout %q is not a duration, for example 10s", key, check.Timeout)
+			}
+			if parsed <= 0 {
+				return fmt.Errorf("%s.timeout must be greater than zero", key)
+			}
+		}
 	}
 	return nil
 }

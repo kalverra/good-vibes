@@ -1,6 +1,6 @@
 ---
 slug: implement-prechecks
-status: designed
+status: implementing
 created: "2026-11-24"
 accepted_by:
     - adam

@@ -213,7 +213,7 @@ CLI, because direct `orchestrate.Start` callers would bypass it.
 Complexity: medium (combines config layering, a new command runner, and the single-session mutation boundary) Risk:
 medium (a bad check can block sessions, but config and CLI tests cover the failure without touching run state)
 
-- [ ] Add named `implement.pre_checks` config with user/project merging, same-name overrides, `disabled`, timeout
+- [x] Add named `implement.pre_checks` config with user/project merging, same-name overrides, `disabled`, timeout
       validation, and the sequential readiness runner with aggregated failures. Wire it into single-session implement
       before harness resolution and `MarkStarted`, with tests for merging, validation, pass, failure, timeout,
       cancellation, and the unchanged proposal status. Add the `Pre-check` term to `GLOSSARY.md`; update

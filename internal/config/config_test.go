@@ -81,6 +81,7 @@ func TestLoadDefaults(t *testing.T) {
 	assert.Empty(t, got.Config.Implement.Closeout.Worker)
 	assert.True(t, got.Config.Implement.Closeout.AutoClose)
 	assert.Empty(t, got.Config.Implement.Prompts.Closeout)
+	assert.Empty(t, got.Config.Implement.PreChecks)
 	assert.Equal(t, config.HerdrAppAsk, got.Config.Herdr.App)
 	assert.Equal(t, config.PublishProviderGitHub, got.Config.Publish.Provider)
 	assert.Equal(t, "origin", got.Config.Publish.Remote)
@@ -2162,6 +2163,124 @@ func TestSetUserKey(t *testing.T) {
 	}
 }
 
+func TestLoadPreChecksMergesLayers(t *testing.T) {
+	t.Parallel()
+	dir := t.TempDir()
+	userPath := filepath.Join(dir, "user.toml")
+	write(t, userPath, `
+[implement.pre_checks.focus]
+run = "agents ticket status --check-focus"
+remedy = "Clear the focus gate."
+timeout = "5s"
+
+[implement.pre_checks.tools]
+run = "test -x ./tools/check"
+remedy = "Install the repo tools."
+`)
+	write(t, filepath.Join(dir, config.ProjectFile), `
+[implement.pre_checks.focus]
+timeout = "2s"
+disabled = true
+
+[implement.pre_checks.lint]
+run = "test -f .lint"
+remedy = "Add .lint."
+`)
+
+	got := load(t, config.Options{Dir: dir, UserConfigPath: userPath})
+	checks := got.Config.Implement.PreChecks
+	require.Len(t, checks, 3)
+
+	focus := checks["focus"]
+	assert.True(t, focus.Disabled)
+	assert.Equal(t, "agents ticket status --check-focus", focus.Run,
+		"a same-name project entry keeps leaves it does not set")
+	assert.Equal(t, "Clear the focus gate.", focus.Remedy)
+	assert.Equal(t, "2s", focus.Timeout, "a same-name project entry overrides the leaves it sets")
+	assert.Equal(t, 2*time.Second, focus.TimeoutDuration())
+	assert.Equal(t, "test -x ./tools/check", checks["tools"].Run)
+	assert.Equal(t, "test -f .lint", checks["lint"].Run)
+
+	assert.Equal(t,
+		config.Origin{Layer: config.LayerUser, File: "user.toml"},
+		got.Origins["implement.pre_checks.focus.run"],
+	)
+	assert.Equal(t,
+		config.Origin{Layer: config.LayerProject, File: config.ProjectFile},
+		got.Origins["implement.pre_checks.focus.disabled"],
+	)
+	assert.Equal(t,
+		config.Origin{Layer: config.LayerProject, File: config.ProjectFile},
+		got.Origins["implement.pre_checks.lint.run"],
+	)
+	assert.Equal(t, []string{"focus", "lint", "tools"}, config.SortedPreCheckNames(checks))
+}
+
+func TestLoadPreCheckValidation(t *testing.T) {
+	t.Parallel()
+	tests := []struct {
+		name    string
+		content string
+		want    string
+	}{
+		{
+			name:    "bad name",
+			content: "[implement.pre_checks.bad_name]\nrun = \"true\"\nremedy = \"fix it\"\n",
+			want:    "implement.pre_checks.bad_name: name must be a lowercase slug",
+		},
+		{
+			name:    "missing run",
+			content: "[implement.pre_checks.focus]\nremedy = \"fix it\"\n",
+			want:    "implement.pre_checks.focus.run must not be empty",
+		},
+		{
+			name:    "blank run",
+			content: "[implement.pre_checks.focus]\nrun = \"  \"\nremedy = \"fix it\"\n",
+			want:    "implement.pre_checks.focus.run must not be empty",
+		},
+		{
+			name:    "missing remedy",
+			content: "[implement.pre_checks.focus]\nrun = \"true\"\n",
+			want:    "implement.pre_checks.focus.remedy must not be empty",
+		},
+		{
+			name:    "bad timeout",
+			content: "[implement.pre_checks.focus]\nrun = \"true\"\nremedy = \"fix it\"\ntimeout = \"soon\"\n",
+			want:    "implement.pre_checks.focus.timeout \"soon\" is not a duration",
+		},
+		{
+			name:    "zero timeout",
+			content: "[implement.pre_checks.focus]\nrun = \"true\"\nremedy = \"fix it\"\ntimeout = \"0s\"\n",
+			want:    "implement.pre_checks.focus.timeout must be greater than zero",
+		},
+		{
+			name:    "negative timeout",
+			content: "[implement.pre_checks.focus]\nrun = \"true\"\nremedy = \"fix it\"\ntimeout = \"-1s\"\n",
+			want:    "implement.pre_checks.focus.timeout must be greater than zero",
+		},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+			dir := t.TempDir()
+			write(t, filepath.Join(dir, config.ProjectFile), tt.content)
+			_, err := config.Load(config.Options{Dir: dir, UserConfigPath: filepath.Join(dir, "absent.toml")})
+			require.Error(t, err)
+			assert.Contains(t, err.Error(), tt.want)
+		})
+	}
+}
+
+func TestLoadDisabledPreCheckNeedsNoCommand(t *testing.T) {
+	t.Parallel()
+	dir := t.TempDir()
+	write(t, filepath.Join(dir, config.ProjectFile), "[implement.pre_checks.focus]\ndisabled = true\n")
+
+	got := load(t, config.Options{Dir: dir, UserConfigPath: filepath.Join(dir, "absent.toml")})
+
+	assert.True(t, got.Config.Implement.PreChecks["focus"].Disabled)
+}
+
 func TestKeysListsSchema(t *testing.T) {
 	t.Parallel()
 	keys, err := config.Keys()
@@ -2175,6 +2294,10 @@ func TestKeysListsSchema(t *testing.T) {
 	assert.Contains(t, keys, "implement.closeout.enabled")
 	assert.Contains(t, keys, "implement.closeout.worker")
 	assert.Contains(t, keys, "implement.closeout.auto_close")
+	assert.Contains(t, keys, "implement.pre_checks.*.run")
+	assert.Contains(t, keys, "implement.pre_checks.*.remedy")
+	assert.Contains(t, keys, "implement.pre_checks.*.timeout")
+	assert.Contains(t, keys, "implement.pre_checks.*.disabled")
 	assert.Contains(t, keys, "implement.prompts.closeout")
 	assert.Contains(t, keys, "tickets.*.fetch")
 	assert.Contains(t, keys, "docs.generated.*.run")

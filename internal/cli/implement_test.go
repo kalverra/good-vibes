@@ -261,6 +261,73 @@ func TestImplementLaunchesHarness(t *testing.T) {
 	assert.Equal(t, change.StatusImplementing, proposal.Meta.Status)
 }
 
+func TestImplementPreCheckFailureLeavesChangeDesigned(t *testing.T) {
+	t.Parallel()
+	h := newHarness(t)
+	h.mustRun("init")
+	h.designedChange()
+	require.NoError(t, fsx.WriteFile(h.path("good-vibes.toml"), []byte(`
+[implement.pre_checks.focus]
+run = "echo focus gate denied this change; exit 1"
+remedy = "Clear the focus gate or allow this change, then rerun implement."
+`)))
+	fake := &fakeAdapter{}
+	h.adapter = fake
+
+	err := h.run("implement", "rate-limit-api")
+
+	require.Error(t, err)
+	assert.Contains(t, err.Error(), "pre-checks failed:")
+	assert.Contains(t, err.Error(), "focus: exit status 1")
+	assert.Contains(t, err.Error(), "focus gate denied this change")
+	assert.Contains(t, err.Error(), "next: Clear the focus gate")
+	assert.Empty(t, fake.req.Prompt, "a failed check must not resolve or run a harness")
+	proposal, loadErr := change.LoadProposal(h.path("changes/rate-limit-api/proposal.md"))
+	require.NoError(t, loadErr)
+	assert.Equal(t, change.StatusDesigned, proposal.Meta.Status)
+}
+
+func TestImplementPreCheckPassStartsSession(t *testing.T) {
+	t.Parallel()
+	h := newHarness(t)
+	h.mustRun("init")
+	h.designedChange()
+	require.NoError(t, fsx.WriteFile(h.path("good-vibes.toml"), []byte(`
+[implement.pre_checks.focus]
+run = "true"
+remedy = "Nothing to fix."
+`)))
+	fake := &fakeAdapter{}
+	h.adapter = fake
+
+	out := h.mustRun("implement", "rate-limit-api")
+
+	assert.Contains(t, out, "implementing rate-limit-api: Phase 1: Storage with claude")
+	assert.Contains(t, fake.req.Prompt, "Add the rate_limits table")
+	proposal, err := change.LoadProposal(h.path("changes/rate-limit-api/proposal.md"))
+	require.NoError(t, err)
+	assert.Equal(t, change.StatusImplementing, proposal.Meta.Status)
+}
+
+func TestImplementPrintSkipsPreChecks(t *testing.T) {
+	t.Parallel()
+	h := newHarness(t)
+	h.mustRun("init")
+	h.designedChange()
+	require.NoError(t, fsx.WriteFile(h.path("good-vibes.toml"), []byte(`
+[implement.pre_checks.focus]
+run = "exit 1"
+remedy = "This must not run for --print."
+`)))
+
+	out := h.mustRun("implement", "rate-limit-api", "--print")
+
+	assert.Contains(t, out, "Add the rate_limits table")
+	proposal, err := change.LoadProposal(h.path("changes/rate-limit-api/proposal.md"))
+	require.NoError(t, err)
+	assert.Equal(t, change.StatusDesigned, proposal.Meta.Status)
+}
+
 func TestImplementPreviewChoosesSingleHarness(t *testing.T) {
 	t.Parallel()
 	h := newHarness(t)

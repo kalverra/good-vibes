@@ -1,0 +1,111 @@
+package implement
+
+import (
+	"context"
+	"errors"
+	"fmt"
+	"os"
+	"os/exec"
+	"strings"
+	"time"
+
+	"github.com/kalverra/good-vibes/internal/config"
+)
+
+// preCheckWaitDelay bounds how long Wait waits for inherited pipes after a
+// timeout kills a check. Without it, a check that leaves a grandchild holding
+// stdout open can outlive its timeout.
+const preCheckWaitDelay = 2 * time.Second
+
+// PreCheckExec runs one pre-check command from dir and returns its combined
+// output. Tests inject a fake; nil runs sh -c.
+type PreCheckExec func(ctx context.Context, dir, command string) (string, error)
+
+// PreCheckOptions is one readiness run. An empty Checks map is ready.
+type PreCheckOptions struct {
+	// Dir is the project root the checks run from.
+	Dir string
+	// Checks are the merged named readiness checks.
+	Checks map[string]config.PreCheckConfig
+	// Exec runs one command. Nil uses sh -c.
+	Exec PreCheckExec
+}
+
+// RunPreChecks runs every enabled readiness check in name order. It keeps going
+// after a failure so one call reports every unready condition, and returns one
+// formatted error with each failure's output and remedy. A canceled caller
+// stops the run and returns the cancellation.
+func RunPreChecks(ctx context.Context, opts PreCheckOptions) error {
+	exec := opts.Exec
+	if exec == nil {
+		exec = runPreCheckShell
+	}
+	var failures []preCheckFailure
+	for _, name := range config.SortedPreCheckNames(opts.Checks) {
+		check := opts.Checks[name]
+		if check.Disabled {
+			continue
+		}
+		if err := ctx.Err(); err != nil {
+			return err
+		}
+		timeout := check.TimeoutDuration()
+		checkCtx, cancel := context.WithTimeout(ctx, timeout)
+		output, err := exec(checkCtx, opts.Dir, check.Run)
+		timedOut := errors.Is(checkCtx.Err(), context.DeadlineExceeded)
+		cancel()
+		if ctxErr := ctx.Err(); ctxErr != nil {
+			return ctxErr
+		}
+		if err == nil {
+			continue
+		}
+		failure := preCheckFailure{name: name, remedy: check.Remedy, output: output}
+		if timedOut {
+			failure.reason = fmt.Sprintf("timed out after %s", timeout)
+		} else {
+			failure.reason = err.Error()
+		}
+		failures = append(failures, failure)
+	}
+	if len(failures) == 0 {
+		return nil
+	}
+	return errors.New(formatPreCheckFailures(failures))
+}
+
+// preCheckFailure is one check that did not pass.
+type preCheckFailure struct {
+	name   string
+	reason string
+	output string
+	remedy string
+}
+
+// formatPreCheckFailures renders one readiness report. Blank output is omitted
+// and every output line is indented under its check.
+func formatPreCheckFailures(failures []preCheckFailure) string {
+	var report strings.Builder
+	report.WriteString("pre-checks failed:")
+	for _, failure := range failures {
+		fmt.Fprintf(&report, "\n  %s: %s", failure.name, failure.reason)
+		if output := strings.TrimSpace(failure.output); output != "" {
+			for line := range strings.SplitSeq(output, "\n") {
+				fmt.Fprintf(&report, "\n    %s", strings.TrimSuffix(line, "\r"))
+			}
+		}
+		fmt.Fprintf(&report, "\n    next: %s", failure.remedy)
+	}
+	return report.String()
+}
+
+// runPreCheckShell runs one check through the shell from dir. It inherits the
+// process environment and returns combined output.
+func runPreCheckShell(ctx context.Context, dir, command string) (string, error) {
+	cmd := exec.CommandContext(ctx, "sh", "-c", command) //nolint:gosec // the project's own configured check
+	cmd.Dir = dir
+	cmd.Env = os.Environ()
+	cmd.WaitDelay = preCheckWaitDelay
+	output, err := cmd.CombinedOutput()
+	return string(output), err
+}

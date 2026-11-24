@@ -1239,6 +1239,25 @@ func TestConfigShow(t *testing.T) {
 	assert.Contains(t, out, "(default)")
 }
 
+func TestConfigShowPreChecks(t *testing.T) {
+	t.Parallel()
+	h := newHarness(t)
+	h.mustRun("init")
+	require.NoError(t, fsx.WriteFile(h.path("good-vibes.toml"), []byte(`
+[implement.pre_checks.focus]
+run = "agents ticket status --check-focus"
+remedy = "Clear the focus gate."
+timeout = "5s"
+`)))
+
+	out := h.mustRun("config", "show", "--origin")
+
+	assert.Contains(t, out, `implement.pre_checks.focus.run = "agents ticket status --check-focus"`)
+	assert.Contains(t, out, `implement.pre_checks.focus.remedy = "Clear the focus gate."`)
+	assert.Contains(t, out, `implement.pre_checks.focus.timeout = "5s"`)
+	assert.Contains(t, out, "(project: good-vibes.toml)")
+}
+
 func TestConfigShowRedactsAPIKey(t *testing.T) {
 	t.Parallel()
 	h := newHarness(t)

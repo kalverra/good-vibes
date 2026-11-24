@@ -7,8 +7,8 @@ tags: [config]
 covers:
   - internal/config
 budget:
-  max_lines: 850
-  reason: Each section maps to one config table; splitting it would break the key tables and their anchors, including close-out, publishing, and generated-file entries.
+  max_lines: 900
+  reason: Each section maps to one config table; splitting it would break the key tables and their anchors, including pre-checks, close-out, publishing, and generated-file entries.
 ---
 
 # Configuration
@@ -112,6 +112,7 @@ already uses the XDG path, and Windows uses `%AppData%\good-vibes\config.toml`.
 | `implement.herdr_split` | `right` | Direction for new agent panes when runner = "herdr": right or down. |
 | `implement.call_timeout` | `30m` | One harness turn. A timeout stops the run and keeps it resumable. |
 | `implement.max_run_duration` | `0s` | A whole run. "0s" means no limit. |
+| `implement.pre_checks.<name>.*` |  | Named readiness checks run before implement starts: `run`, `remedy`, optional `timeout`, and `disabled` |
 | `implement.verify.checks` | `[]` | Named checks, each with `name`, `run`, and optional `quick`, `paths`, and `fix` |
 | `implement.verify.max_fails` | `5` | Gate failures in a row before the run stops; a third identical failure stops earlier. |
 | `implement.verify.parallel` | `true` | Run independent reading checks at the same time. |
@@ -211,6 +212,36 @@ Set `quality.api_key` to show Artificial Analysis Intelligence, capability, and 
 `GOOD_VIBES_QUALITY__API_KEY`; keep it out of a committed project file. `config show` and `config show --origin` print
 `***` instead of the key. With no key, good-vibes makes no quality request and shows no quality data. Per-provider
 prices still come from models.dev.
+
+## Pre-checks
+
+`implement.pre_checks` names readiness commands that must pass before an implement session starts. Each table is one
+check: `run` is the shell command, `remedy` says what to do when it fails, and optional `timeout` and `disabled` complete
+the entry.
+
+```toml
+[implement.pre_checks.focus]
+run = "agents ticket status --check-focus"
+remedy = "Clear the focus gate or allow this change, then rerun implement."
+timeout = "10s"                                      # optional; default 10s
+```
+
+The session validates the change first, then runs each enabled check in name order from the project root with the
+process environment. Every check still runs after a failure, so one start reports every unready condition with its
+output and remedy. A failure stops the session before it resolves a harness or marks the change `implementing`. A check
+that exceeds its timeout is reported as a failure and the next check still runs. `--print` never runs a check.
+
+The checks merge by name across config layers. A project entry with the same name overrides only the keys it sets, so a
+project can change one remedy or suppress an inherited user-wide check:
+
+```toml
+[implement.pre_checks.focus]
+disabled = true
+```
+
+Names use lowercase letters, digits, and single hyphens. An enabled check needs both `run` and `remedy`; a disabled check
+needs neither. `timeout` must be a positive duration. Commands are trusted configuration, like verify commands: keep
+them read-only and fast, because no sandbox or changed-file guard applies.
 
 ## Orchestrated runs
 

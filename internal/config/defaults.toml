@@ -100,6 +100,14 @@ herdr_split = "right"
 call_timeout = "30m"
 # A whole run. "0s" means no limit.
 max_run_duration = "0s"
+# Readiness checks that must pass before implement starts an agent. Each table
+# is one named check. run is a shell command from the project root; remedy is
+# shown when it fails; timeout defaults to 10s. A project can set disabled = true
+# to suppress a user-wide check of the same name.
+# [implement.pre_checks.focus]
+# run = "agents ticket status --check-focus"
+# remedy = "Clear the focus gate or allow this change, then rerun implement."
+# timeout = "10s"
 # The gate the binary runs after each worker turn. Each check is one named
 # command. A check marked fix = true runs first, one at a time in config order,
 # may rewrite files, and still gates on its exit status. quick is a narrower
@@ -434,6 +442,7 @@ own_map = true
 # implement.final.verify.checks | [] | Checks for the final gate; the same shape as `implement.verify.checks`
 # implement.final.verify.env.<name> | {} | Extra environment variables for the final gate only; a pin replaces an inherited value
 # implement.ignore_harnesses | [] | Harnesses hidden from the picker and `models`
+# implement.pre_checks.<name>.* | | Named readiness checks run before implement starts: `run`, `remedy`, optional `timeout`, and `disabled`
 # implement.review_context | [] | Files whose contents the first turn of each reviewer conversation includes
 # implement.review_generated | [] | Path globs whose files are generated and left out of source review, in addition to the built-in lockfile, vendor, and build list
 # implement.prompts.reviewer | "" | Replacement task-review prompt template

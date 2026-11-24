@@ -1,0 +1,158 @@
+package implement_test
+
+import (
+	"context"
+	"errors"
+	"os"
+	"path/filepath"
+	"testing"
+	"time"
+
+	"github.com/stretchr/testify/assert"
+	"github.com/stretchr/testify/require"
+
+	"github.com/kalverra/good-vibes/internal/config"
+	"github.com/kalverra/good-vibes/internal/implement"
+)
+
+func TestRunPreChecksNoChecks(t *testing.T) {
+	t.Parallel()
+	called := false
+	err := implement.RunPreChecks(t.Context(), implement.PreCheckOptions{
+		Exec: func(context.Context, string, string) (string, error) {
+			called = true
+			return "", nil
+		},
+	})
+	require.NoError(t, err)
+	assert.False(t, called)
+}
+
+func TestRunPreChecksSkipsDisabled(t *testing.T) {
+	t.Parallel()
+	var ran []string
+	err := implement.RunPreChecks(t.Context(), implement.PreCheckOptions{
+		Checks: map[string]config.PreCheckConfig{
+			"focus": {Disabled: true},
+		},
+		Exec: func(_ context.Context, _, command string) (string, error) {
+			ran = append(ran, command)
+			return "", nil
+		},
+	})
+	require.NoError(t, err)
+	assert.Empty(t, ran)
+}
+
+func TestRunPreChecksRunsInSortedOrder(t *testing.T) {
+	t.Parallel()
+	var ran []string
+	err := implement.RunPreChecks(t.Context(), implement.PreCheckOptions{
+		Checks: map[string]config.PreCheckConfig{
+			"tools": {Run: "tools", Remedy: "install tools"},
+			"focus": {Run: "focus", Remedy: "clear focus"},
+			"lint":  {Run: "lint", Remedy: "fix lint"},
+		},
+		Exec: func(_ context.Context, _, command string) (string, error) {
+			ran = append(ran, command)
+			return "", nil
+		},
+	})
+	require.NoError(t, err)
+	assert.Equal(t, []string{"focus", "lint", "tools"}, ran)
+}
+
+func TestRunPreChecksAggregatesFailures(t *testing.T) {
+	t.Parallel()
+	err := implement.RunPreChecks(t.Context(), implement.PreCheckOptions{
+		Checks: map[string]config.PreCheckConfig{
+			"focus": {
+				Run:    "status --check-focus",
+				Remedy: "Clear the focus gate or allow this change, then rerun implement.",
+			},
+			"tools": {
+				Run:    "check-tools",
+				Remedy: "Install the repo tools and rerun implement.",
+			},
+		},
+		Exec: func(_ context.Context, _, command string) (string, error) {
+			switch command {
+			case "status --check-focus":
+				return "focus gate denied this change\n", errors.New("exit status 1")
+			case "check-tools":
+				return " \n\t", errors.New("exit status 2")
+			default:
+				return "", nil
+			}
+		},
+	})
+
+	require.Error(t, err)
+	assert.Equal(t, `pre-checks failed:
+  focus: exit status 1
+    focus gate denied this change
+    next: Clear the focus gate or allow this change, then rerun implement.
+  tools: exit status 2
+    next: Install the repo tools and rerun implement.`, err.Error())
+}
+
+func TestRunPreChecksUsesProjectRootAndEnvironment(t *testing.T) {
+	dir := t.TempDir()
+	require.NoError(t, os.WriteFile(filepath.Join(dir, "marker.txt"), []byte("ready"), 0o600))
+	t.Setenv("GOOD_VIBES_PRE_CHECK_TEST", "ready")
+
+	err := implement.RunPreChecks(t.Context(), implement.PreCheckOptions{
+		Dir: dir,
+		Checks: map[string]config.PreCheckConfig{
+			"ready": {
+				Run:    `test -f marker.txt && test "$GOOD_VIBES_PRE_CHECK_TEST" = ready`,
+				Remedy: "Prepare the project.",
+			},
+		},
+	})
+	require.NoError(t, err)
+}
+
+func TestRunPreChecksTimesOut(t *testing.T) {
+	t.Parallel()
+	err := implement.RunPreChecks(t.Context(), implement.PreCheckOptions{
+		Checks: map[string]config.PreCheckConfig{
+			"tools": {
+				Run:     "exec sleep 5",
+				Remedy:  "Install the repo tools.",
+				Timeout: "50ms",
+			},
+		},
+	})
+
+	require.Error(t, err)
+	assert.Contains(t, err.Error(), "tools: timed out after 50ms")
+	assert.Contains(t, err.Error(), "next: Install the repo tools.")
+}
+
+func TestRunPreChecksReturnsCallerCancellation(t *testing.T) {
+	t.Parallel()
+	ctx, cancel := context.WithCancel(t.Context())
+	var ran []string
+	err := implement.RunPreChecks(ctx, implement.PreCheckOptions{
+		Checks: map[string]config.PreCheckConfig{
+			"focus": {Run: "focus", Remedy: "clear focus"},
+			"tools": {Run: "tools", Remedy: "install tools"},
+		},
+		Exec: func(ctx context.Context, _, command string) (string, error) {
+			ran = append(ran, command)
+			cancel()
+			return "", ctx.Err()
+		},
+	})
+
+	require.ErrorIs(t, err, context.Canceled)
+	assert.Equal(t, []string{"focus"}, ran, "a canceled caller stops later checks")
+}
+
+func TestPreCheckTimeoutDuration(t *testing.T) {
+	t.Parallel()
+	assert.Equal(t, config.DefaultPreCheckTimeout, config.PreCheckConfig{}.TimeoutDuration())
+	assert.Equal(t, 2*time.Second, config.PreCheckConfig{Timeout: "2s"}.TimeoutDuration())
+	assert.Equal(t, config.DefaultPreCheckTimeout, config.PreCheckConfig{Timeout: "soon"}.TimeoutDuration())
+}

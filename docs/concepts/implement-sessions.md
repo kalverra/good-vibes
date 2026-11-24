@@ -89,8 +89,18 @@ without a terminal skip the screen and run the same plan.
 The session always runs the first phase with an unfinished task. Tasks within a phase run in order. The binary refuses
 to start when the change has no confirmed design, when the TODO breaks the grammar, or when every task is done.
 
-A real run marks the proposal `implementing`. `--print` writes the prompt and changes nothing, so it is safe to read the
-context before committing to a session.
+A real run marks the proposal `implementing` once pre-checks pass. `--print` writes the prompt and changes nothing, so it
+is safe to read the context before committing to a session.
+
+## Pre-checks
+
+After the change and phase checks pass, the session runs every enabled `[implement.pre_checks.<name>]` command in name
+order from the project root. Each check is a read-only readiness command with its own timeout and a remedy. A failure
+stops the session before it resolves the harness or marks the proposal `implementing`; the remaining checks still run so
+one error lists every unready condition with its output and remedy. `--print` never runs a check.
+
+Checks merge by name across the user and project config, so a project can override or disable a user-wide check. The
+[configuration reference](../reference/config.md#pre-checks) covers the fields and validation.
 
 ## What the prompt carries
 

@@ -37,7 +37,7 @@ flowchart TD
   CMD[cmd/good-vibes] --> CLI[cli: parse flags, call, print]
   CLI --> FLOW[change: lifecycle and TODO grammar]
   CLI --> CHECK[check: flow rules and doc guards]
-  CLI --> IMPL[implement: session prompt]
+  CLI --> IMPL[implement: session prompt and pre-checks]
   CLI --> ORCH[orchestrate: plans and run loop]
   CLI --> PUB[publish: push, PR, and stack]
   TPL[templates: embedded files and skills] --> CLI
@@ -47,7 +47,7 @@ flowchart TD
   IMPL --> FLOW
 ```
 
-`cli` parses arguments, calls one package, and prints; `check` and `implement` hold shared judgments; `orchestrate` owns start and resume plans; `publish` pushes branches and opens pull requests.
+`cli` parses arguments, calls one package, and prints; `check` and `implement` hold shared judgments; `orchestrate` owns start and resume plans; `publish` pushes branches and opens pull requests. `implement` runs the merged readiness pre-checks before it marks a change implementing or resolves a harness.
 
 ### Orchestration and adapters
 
@@ -130,7 +130,7 @@ flowchart LR
   ENV --> FLAG[command flags]
 ```
 
-The highest layer wins. `config show --origin` names the layer that supplied each value.
+The highest layer wins; `config show --origin` names the source, and named tables such as `implement.pre_checks` merge by key.
 
 ### Lenses
 
