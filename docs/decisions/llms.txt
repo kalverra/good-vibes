@@ -54,6 +54,7 @@
 - [Run agents in Herdr panes](herdr-runner.md): Add a Herdr runner alongside the headless one.
 - [Add guarded architecture and glossary docs](high-level-docs.md): Treat high-level docs as one feature with per-doc settings: a path, required shape, and a guard level.
 - [Git hook snippets](hook-snippets.md): Add `good-vibes hooks print [lefthook|pre-commit|husky]` that prints a ready-to-paste snippet for the selected manager.
+- [Check run readiness before starting agents](implement-prechecks.md): ### Before ### After Add a configurable readiness pass to `implement`, using the existing config layers.
 - [Preview the plan and agents before implement starts](implement-preview.md): Always show a preview and selection screen before an implementation session starts, on a terminal.
 - [Replace implement modes with profiles](implement-profiles.md): Replace modes with profiles.
 - [Choose the team count per implement run](implement-teams-per-run.md): Treat the team count as a run setting, like agents and max rounds.
