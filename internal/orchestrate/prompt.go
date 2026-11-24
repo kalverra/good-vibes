@@ -524,10 +524,7 @@ type finalReviewerPrompt struct {
 	ImpactDocs    []docs.ImpactDoc
 	Verify        string
 	VerifySkipped bool
-	Diff          string
-	DiffStat      string
-	DiffPath      string
-	LargeDiff     bool
+	Diff          diffView
 	VerdictPath   string
 }
 
@@ -563,7 +560,7 @@ type finalReviewerDocsPrompt struct {
 	Reviewer    string
 	Number      int
 	MissingDocs []docs.ImpactDoc
-	DiffPath    string
+	Diff        diffView
 	OutputPath  string
 }
 

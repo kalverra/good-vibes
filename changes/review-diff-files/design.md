@@ -66,7 +66,9 @@ reviewer:
 | Final review       | `final-r<round>`        |
 | Doc re-ask (final) | reuses its round's stem |
 
-These are the same stems the verdict files already use, so a verdict and its packet line up by name.
+Task and phase review stems match the verdict file names, so a verdict and its packet line up by name. The final
+review keeps its `final-review-<n>.md` verdict names and pairs them with `final-r<round>-<n>.prompt.md`, so a resumed
+round can still find its own prompt.
 
 The package parses the patch text, not git. It splits the diff at each `diff --git` line. For each file it reads the
 path from `+++ b/`, `--- a/` (for deletes), or `rename from`/`rename to`. It takes the status from `new file mode`,
@@ -337,7 +339,7 @@ paths)
 Risk: medium (prompt layout is checked by tests only as text; a mistake lowers review quality or stalls a run without
 failing a build)
 
-- [ ] Final review: write a classified packet per round under `diffs/final-r<round>/`, render `final-reviewer.md` from
+- [x] Final review: write a classified packet per round under `diffs/final-r<round>/`, render `final-reviewer.md` from
       `diffView` with the verdict section moved up and the closing block added, save each prompt beside its verdict and
       archive it, point the doc re-ask at the same packet, and delete `finalDiffInlineLimit` and `DiffStatSince`.
       Replace `TestRunFinalReviewLargeDiffPointsAtFile` with the stall scenario from Verification.

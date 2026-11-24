@@ -2199,7 +2199,10 @@ func (l *lane) runReviewers(ctx context.Context, turns []reviewerTurn) ([]Verdic
 				outcomes[i] = reviewerOutcome{blocked: true, prompted: result.Prompted, agent: result.Agent}
 				return
 			}
-			archiveVerdict(reviewer.path, reviewer.archivePath)
+			archiveFile(reviewer.path, reviewer.archivePath)
+			if reviewer.promptPath != "" {
+				archiveFile(reviewer.promptPath, reviewer.promptArchivePath)
+			}
 			var verdict Verdict
 			if reviewer.docsOnly {
 				verdict = parseDocVerdictFile(reviewer.path, reviewer.reviewer)

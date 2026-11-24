@@ -72,11 +72,15 @@ type reviewerTurn struct {
 	roleKey     string
 	path        string
 	archivePath string
-	sessionKey  string
-	logName     string
-	prompt      string
-	model       string
-	step        harness.Step
+	// promptPath is the saved copy of the rendered prompt beside the verdict.
+	// promptArchivePath keeps it in the run folder after the worktree is gone.
+	promptPath        string
+	promptArchivePath string
+	sessionKey        string
+	logName           string
+	prompt            string
+	model             string
+	step              harness.Step
 	// agent numbers the turn in events and logs. Zero means the turn's position
 	// in the batch. A doc re-ask keeps its reviewer's number.
 	agent int
@@ -239,10 +243,10 @@ func truncateRunes(text string, limit int) string {
 	return string(runes[:limit-1]) + "…"
 }
 
-// archiveVerdict copies a reviewer's file into the run folder, where it
-// survives the worktree. Reviewers write inside the worktree because a harness
-// sandbox will not let them write outside it.
-func archiveVerdict(source, target string) {
+// archiveFile copies a reviewer's file into the run folder, where it survives
+// the worktree. Reviewers write inside the worktree because a harness sandbox
+// will not let them write outside it.
+func archiveFile(source, target string) {
 	content, err := os.ReadFile(source) //nolint:gosec // run folder path
 	if err != nil {
 		return

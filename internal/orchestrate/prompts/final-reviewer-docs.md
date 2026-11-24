@@ -5,8 +5,8 @@ readable line under `## Docs checked`:
 
 {{.MissingDocList}}
 
-Open each doc in the worktree and judge it against the change. The full diff is at {{.DiffPath}}. Do not change project
-files.
+Open each doc in the worktree and judge it against the change. The change is in the diff packet at {{.Diff.Dir}}: the
+index is at {{.Diff.IndexPath}} and every source patch is in {{.Diff.SourcePath}}. Do not change project files.
 
 Write exactly this file and nothing else: {{.OutputPath}}
 

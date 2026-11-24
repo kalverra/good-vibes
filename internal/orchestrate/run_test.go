@@ -1647,7 +1647,7 @@ reviewer: fake
 	assert.Contains(t, reask.Prompt, "final reviewer 1")
 	assert.Contains(t, reask.Prompt, "- docs/concepts/work.md")
 	assert.Contains(t, reask.Prompt, "final-review-1-docs.md")
-	assert.Contains(t, reask.Prompt, "final.diff")
+	assert.Contains(t, reask.Prompt, "diffs/final-r1")
 
 	for _, request := range fake.workerRequests {
 		assert.NotEqual(t, orchestrate.StepFinalFix, request.Step.Kind,
@@ -2075,17 +2075,41 @@ func TestRunFinalReviewerEditStops(t *testing.T) {
 		"final reviewer was here")
 }
 
-func TestRunFinalReviewLargeDiffPointsAtFile(t *testing.T) {
+// TestRunDiffPacketKeepsReviewerPromptsSmall reproduces the stalled run's shape:
+// a big source file, a big lockfile, and a few small edits. Every final reviewer
+// prompt stays small, carries the packet index instead of patch text, and the
+// packet itself holds the whole change.
+func TestRunDiffPacketKeepsReviewerPromptsSmall(t *testing.T) {
 	t.Parallel()
 	dir, cfg := newRunProject(t)
+	commitWorkDoc(t, dir)
+	cfg.Implement.ReviewCadence = config.CadenceChange
 	cfg.Implement.Final.Reviewers = []string{"fake"}
 	fake := &fakeHarness{}
 	fake.onWorker = func(_ *fakeHarness, req harness.Request) error {
 		if req.Step.Kind != orchestrate.StepTask || req.Step.Task != 1 {
 			return nil
 		}
-		big := strings.Repeat("BIG-MARKER filler line for the large final diff\n", 6000)
-		return fsx.WriteFile(filepath.Join(req.Dir, "big.txt"), []byte(big))
+		big := strings.Repeat("BIG-MARKER filler line for the stalled final diff\n", 7000)
+		if err := fsx.WriteFile(filepath.Join(req.Dir, "big.go"), []byte(big)); err != nil {
+			return err
+		}
+		sum := strings.Repeat("example.com/GO-SUM-MARKER v1.0.0 h1:filler\n", 2400)
+		if err := fsx.WriteFile(filepath.Join(req.Dir, "go.sum"), []byte(sum)); err != nil {
+			return err
+		}
+		return fsx.WriteFile(filepath.Join(req.Dir, "small.txt"), []byte("one small edit\n"))
+	}
+	fake.onReviewer = func(_ *fakeHarness, path string) error {
+		switch {
+		case strings.HasSuffix(path, "final-review-1-docs.md"):
+			return writeVerdictWithDocs(path, "approve",
+				"docs/concepts/work.md — still true: the worker still writes work.txt.")
+		case strings.HasSuffix(path, "final-review-1.md"):
+			// An unreadable line sends the reviewer a doc re-ask.
+			return writeVerdictWithDocs(path, "approve", "docs/concepts/work.md — looks fine to me.")
+		}
+		return nil
 	}
 
 	run, output, err := startRun(t, dir, cfg, fake, false)
@@ -2093,23 +2117,79 @@ func TestRunFinalReviewLargeDiffPointsAtFile(t *testing.T) {
 	assert.Equal(t, orchestrate.Done, run.Status)
 
 	fake.mu.Lock()
-	defer fake.mu.Unlock()
-	var final string
+	var finals, reasks []harness.Request
 	for _, request := range fake.reviewerRequests {
-		if request.Step.Kind == orchestrate.StepFinalReview {
-			final = request.Prompt
+		if request.Step.Kind != orchestrate.StepFinalReview {
+			continue
+		}
+		if strings.HasSuffix(request.Step.Output, "-docs.md") {
+			reasks = append(reasks, request)
+			continue
+		}
+		finals = append(finals, request)
+	}
+	fake.mu.Unlock()
+	require.NotEmpty(t, finals, "the final review ran")
+	require.NotEmpty(t, reasks, "the unreadable doc triggered a re-ask")
+
+	for _, request := range append(finals, reasks...) {
+		assert.Less(t, len(request.Prompt), 32*1024, "the prompt fits one argv string")
+		assert.NotContains(t, request.Prompt, "BIG-MARKER", "no source patch text")
+		assert.NotContains(t, request.Prompt, "GO-SUM-MARKER", "no generated patch text")
+	}
+	for _, request := range finals {
+		assert.Less(t, strings.Index(request.Prompt, "## Verdict"),
+			strings.Index(request.Prompt, "## Diff"), "the verdict comes before the diff")
+		assert.True(t,
+			strings.HasSuffix(strings.TrimSpace(request.Prompt),
+				"Do not call read_file or run commands to inspect the file you just wrote."),
+			"the closing block is last")
+	}
+
+	packetDir := filepath.Join(runWorktree(t, dir), ".good-vibes", "runs", run.ID, "diffs", "final-r1")
+	index := readDesign(t, filepath.Join(packetDir, "index.md"))
+	source := readDesign(t, filepath.Join(packetDir, "source.diff"))
+	generated := readDesign(t, filepath.Join(packetDir, "generated.diff"))
+	assert.Contains(t, index, "big.go")
+	assert.Contains(t, index, "go.sum  generated: lockfile")
+	assert.Contains(t, source, "BIG-MARKER")
+	assert.NotContains(t, source, "GO-SUM-MARKER", "the lockfile stays out of source.diff")
+	assert.Contains(t, generated, "GO-SUM-MARKER")
+	assert.NotContains(t, generated, "BIG-MARKER", "the source file stays out of generated.diff")
+
+	assert.FileExists(t, filepath.Join(packetDir, "files", "big.go.patch"))
+	assert.NoFileExists(t, filepath.Join(packetDir, "files", "go.sum.patch"),
+		"a generated file gets no source patch")
+	sourceFiles := 0
+	for line := range strings.SplitSeq(strings.TrimSpace(index), "\n") {
+		if line != "" && !strings.Contains(line, "  generated: ") {
+			sourceFiles++
 		}
 	}
-	require.NotEmpty(t, final)
-	assert.Contains(t, final, "The diff is too large to inline")
-	assert.Contains(t, final, "final.diff")
-	assert.Contains(t, final, "big.txt", "the stat names the file")
-	assert.NotContains(t, final, "BIG-MARKER", "the full diff is not inlined")
+	patches := 0
+	require.NoError(t, filepath.WalkDir(filepath.Join(packetDir, "files"),
+		func(_ string, entry os.DirEntry, err error) error {
+			if err != nil {
+				return err
+			}
+			if !entry.IsDir() && strings.HasSuffix(entry.Name(), ".patch") {
+				patches++
+			}
+			return nil
+		}))
+	assert.Equal(t, sourceFiles, patches, "one patch per source file")
 
-	diffPath := filepath.Join(runWorktree(t, dir), ".good-vibes", "runs", run.ID, "final.diff")
-	info, err := os.Stat(diffPath)
-	require.NoError(t, err)
-	assert.Greater(t, info.Size(), int64(200*1024))
+	// The saved prompt matches what the reviewer got, and the archive keeps it
+	// after the worktree is gone.
+	for _, request := range append(finals, reasks...) {
+		name := filepath.Base(request.Step.Output)
+		promptName := strings.TrimSuffix(name, ".md") + ".prompt.md"
+		promptName = strings.Replace(promptName, "final-review-", "final-r1-", 1)
+		promptPath := filepath.Join(runWorktree(t, dir), ".good-vibes", "runs", run.ID, promptName)
+		assert.Equal(t, request.Prompt, readDesign(t, promptPath), "the saved prompt is the prompt sent")
+		archived := filepath.Join(dir, ".good-vibes", "runs", run.ID, promptName)
+		assert.Equal(t, request.Prompt, readDesign(t, archived), "the run folder keeps the prompt")
+	}
 }
 
 func TestRunSavesEditedFinalLineup(t *testing.T) {
@@ -2543,8 +2623,13 @@ func TestRunChangeCadenceReviewsOnceAtTheEnd(t *testing.T) {
 	defer fake.mu.Unlock()
 	require.Len(t, fake.reviewerRequests, 1)
 	assert.Equal(t, orchestrate.StepFinalReview, fake.reviewerRequests[0].Step.Kind)
-	assert.Contains(t, fake.reviewerRequests[0].Prompt, "First task")
-	assert.Contains(t, fake.reviewerRequests[0].Prompt, "Second task")
+	assert.Contains(t, fake.reviewerRequests[0].Prompt, "changes/rate-limit-api/design.md",
+		"the final reviewer gets the diff packet's index")
+	source := readDesign(t, filepath.Join(
+		runWorktree(t, dir), ".good-vibes", "runs", run.ID, "diffs", "final-r1", "source.diff",
+	))
+	assert.Contains(t, source, "First task", "the packet carries the whole change")
+	assert.Contains(t, source, "Second task")
 
 	for phase := 1; phase <= 2; phase++ {
 		handoff := readDesign(t, filepath.Join(

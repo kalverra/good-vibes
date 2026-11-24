@@ -363,13 +363,17 @@ func TestDefaultFinalReviewerDocsTemplate(t *testing.T) {
 			Entries: []string{"internal/docs"},
 			Changed: []string{"internal/docs/lint.go"},
 		}},
-		DiffPath:   "/tmp/final.diff",
+		Diff: diffView{
+			Dir:        "/tmp/diffs/final-r1",
+			IndexPath:  "/tmp/diffs/final-r1/index.md",
+			SourcePath: "/tmp/diffs/final-r1/source.diff",
+		},
 		OutputPath: "/tmp/final-review-2-docs.md",
 	})
 	require.NoError(t, err)
 	assert.Contains(t, prompt, "final reviewer 2 (claude:top)")
 	assert.Contains(t, prompt, "- docs/concepts/living-docs.md (internal/docs: lint.go)")
-	assert.Contains(t, prompt, "/tmp/final.diff")
+	assert.Contains(t, prompt, "/tmp/diffs/final-r1")
 	assert.Contains(t, prompt, "/tmp/final-review-2-docs.md")
 	assert.Contains(t, prompt, "## Docs checked")
 }

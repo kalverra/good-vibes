@@ -19,10 +19,6 @@ import (
 	"github.com/kalverra/good-vibes/internal/harness"
 )
 
-// finalDiffInlineLimit is how much of the full diff a final reviewer prompt
-// inlines. Above it the prompt carries the stat and the path to the file.
-const finalDiffInlineLimit = 200 * 1024
-
 // finalGate runs the final verify commands and the final review after the last
 // phase. A failure or issue goes to the final worker and the gate starts
 // again, until it passes or the fix-round budget runs out. The gate saves its
@@ -132,7 +128,13 @@ func (r *runner) finalGate(ctx context.Context) error {
 			)
 			spent, err := l.spendWindow(func() error {
 				var reviewErr error
-				verdicts, impact, reviewErr = l.finalReview(ctx, todo, lastVerify, verifySkipped)
+				verdicts, impact, reviewErr = l.finalReview(
+					ctx,
+					todo,
+					lastVerify,
+					verifySkipped,
+					state.Round+1,
+				)
 				return reviewErr
 			})
 			// Reviewer spend counts toward the final checkpoint, like the worker's.
@@ -405,30 +407,26 @@ func (l *lane) finalWorkerTurn(
 
 // finalReview runs every final reviewer against the whole diff since the run
 // base. It does not skip a diff that only touches tests and docs: the whole
-// change is what these reviewers judge. It returns the impact docs this round
-// asked about, so the gate can union them into its record.
+// change is what these reviewers judge. Each round gets its own diff packet, so
+// a resumed reviewer never reads a later round's files. It returns the impact
+// docs this round asked about, so the gate can union them into its record.
 func (l *lane) finalReview(
 	ctx context.Context,
 	todo *change.Todo,
 	verification gate.Result,
 	verifySkipped bool,
+	round int,
 ) ([]Verdict, []docs.ImpactDoc, error) {
 	diff, err := l.worktree.DiffSince(l.r.run.Base)
 	if err != nil {
 		return nil, nil, err
 	}
-	diffPath := filepath.Join(l.worktree.Dir, ".good-vibes", "runs", l.runID(), "final.diff")
-	if err := fsx.WriteFile(diffPath, []byte(diff)); err != nil {
-		return nil, nil, fmt.Errorf("write final diff: %w", err)
+	stem := fmt.Sprintf("final-r%d", round)
+	packet, layout, err := l.writeDiffPacket(diff, stem)
+	if err != nil {
+		return nil, nil, err
 	}
-	large := len(diff) > finalDiffInlineLimit
-	stat := ""
-	if large {
-		stat, err = l.worktree.DiffStatSince(l.r.run.Base)
-		if err != nil {
-			return nil, nil, err
-		}
-	}
+	view := diffViewFor(packet, layout)
 
 	preTree, err := l.worktree.Tree()
 	if err != nil {
@@ -451,6 +449,9 @@ func (l *lane) finalReview(
 		name := fmt.Sprintf("final-review-%d.md", i+1)
 		path := filepath.Join(l.worktree.Dir, ".good-vibes", "runs", l.runID(), name)
 		_ = os.Remove(path)
+		promptName := fmt.Sprintf("%s-%d.prompt.md", stem, i+1)
+		promptPath := filepath.Join(l.worktree.Dir, ".good-vibes", "runs", l.runID(), promptName)
+		_ = os.Remove(promptPath)
 		sessionKey := fmt.Sprintf("reviewer-%d-final", i+1)
 		// A resumed reviewer conversation already holds the documents and
 		// review context. The diff and verify output are new.
@@ -464,11 +465,8 @@ func (l *lane) finalReview(
 			reviewContext = l.r.prompts.context
 			reviewDocsMap = docsMap
 		}
-		diffText := diff
-		diffStat := ""
-		if large {
-			diffText, diffStat = "", stat
-		}
+		reviewerView := view
+		reviewerView.PromptPath = promptPath
 		prompt, err := renderPrompt(l.r.prompts.finalReviewer, finalReviewerPrompt{
 			Slug:          l.r.opts.Slug,
 			Reviewer:      role.String(),
@@ -483,27 +481,29 @@ func (l *lane) finalReview(
 			ImpactDocs:    impactDocs,
 			Verify:        verification.Summary(),
 			VerifySkipped: verifySkipped,
-			Diff:          diffText,
-			DiffStat:      diffStat,
-			DiffPath:      diffPath,
-			LargeDiff:     large,
+			Diff:          reviewerView,
 			VerdictPath:   path,
 		})
 		if err != nil {
 			return nil, nil, l.stop(err.Error())
 		}
+		if err := fsx.WriteFile(promptPath, []byte(prompt)); err != nil {
+			return nil, nil, fmt.Errorf("write final reviewer prompt: %w", err)
+		}
 		turns = append(turns, reviewerTurn{
-			adapter:     adapter,
-			reviewer:    role.String(),
-			role:        role,
-			roleKey:     fmt.Sprintf("reviewer-%d", i+1),
-			path:        path,
-			archivePath: filepath.Join(l.r.runs.Dir(l.runID()), name),
-			sessionKey:  sessionKey,
-			logName:     fmt.Sprintf("final-review-%d.log", i+1),
-			prompt:      prompt,
-			model:       modelFor(l.r.opts.Config, role),
-			step:        harness.Step{Kind: StepFinalReview, Output: path},
+			adapter:           adapter,
+			reviewer:          role.String(),
+			role:              role,
+			roleKey:           fmt.Sprintf("reviewer-%d", i+1),
+			path:              path,
+			archivePath:       filepath.Join(l.r.runs.Dir(l.runID()), name),
+			promptPath:        promptPath,
+			promptArchivePath: filepath.Join(l.r.runs.Dir(l.runID()), promptName),
+			sessionKey:        sessionKey,
+			logName:           fmt.Sprintf("final-review-%d.log", i+1),
+			prompt:            prompt,
+			model:             modelFor(l.r.opts.Config, role),
+			step:              harness.Step{Kind: StepFinalReview, Output: path},
 		})
 	}
 	verdicts, err := l.runReviewers(ctx, turns)
@@ -511,7 +511,7 @@ func (l *lane) finalReview(
 		return nil, nil, l.stop(err.Error())
 	}
 	if l.r.prompts.finalDocsAsked {
-		verdicts, err = l.reaskDocVerdicts(ctx, verdicts, impactDocs, diffPath)
+		verdicts, err = l.reaskDocVerdicts(ctx, verdicts, impactDocs, view, stem)
 		if err != nil {
 			return nil, nil, l.stop(err.Error())
 		}
@@ -530,13 +530,15 @@ func (l *lane) finalReview(
 // docs without a readable verdict. The turn resumes the reviewer's own session
 // and writes a separate final-review-N-docs.md, so it cannot change the
 // reviewer's approve or changes answer; the binary merges only its doc verdicts
-// in. A reviewer gets at most one re-ask per round: a doc still missing after it
-// becomes one issue in missingDocIssues.
+// in. It reads the same diff packet as the final review it follows. A reviewer
+// gets at most one re-ask per round: a doc still missing after it becomes one
+// issue in missingDocIssues.
 func (l *lane) reaskDocVerdicts(
 	ctx context.Context,
 	verdicts []Verdict,
 	impact []docs.ImpactDoc,
-	diffPath string,
+	view diffView,
+	stem string,
 ) ([]Verdict, error) {
 	if len(impact) == 0 {
 		return verdicts, nil
@@ -551,36 +553,46 @@ func (l *lane) reaskDocVerdicts(
 		name := fmt.Sprintf("final-review-%d-docs.md", i+1)
 		path := filepath.Join(l.worktree.Dir, ".good-vibes", "runs", l.runID(), name)
 		_ = os.Remove(path)
+		promptName := fmt.Sprintf("%s-%d-docs.prompt.md", stem, i+1)
+		promptPath := filepath.Join(l.worktree.Dir, ".good-vibes", "runs", l.runID(), promptName)
+		_ = os.Remove(promptPath)
 		l.r.report(
 			"final review: reviewer %d left %d doc(s) without a verdict; asking again",
 			i+1,
 			len(missing),
 		)
+		reviewerView := view
+		reviewerView.PromptPath = promptPath
 		prompt, err := renderPrompt(l.r.prompts.finalReviewerDocs, finalReviewerDocsPrompt{
 			Slug:        l.r.opts.Slug,
 			Reviewer:    role.String(),
 			Number:      i + 1,
 			MissingDocs: missing,
-			DiffPath:    diffPath,
+			Diff:        reviewerView,
 			OutputPath:  path,
 		})
 		if err != nil {
 			return nil, err
 		}
+		if err := fsx.WriteFile(promptPath, []byte(prompt)); err != nil {
+			return nil, fmt.Errorf("write final reviewer docs prompt: %w", err)
+		}
 		turns = append(turns, reviewerTurn{
-			adapter:     l.reviewerAdapters()[i],
-			reviewer:    role.String(),
-			role:        role,
-			roleKey:     fmt.Sprintf("reviewer-%d", i+1),
-			path:        path,
-			archivePath: filepath.Join(l.r.runs.Dir(l.runID()), name),
-			sessionKey:  fmt.Sprintf("reviewer-%d-final", i+1),
-			logName:     fmt.Sprintf("final-review-%d-docs.log", i+1),
-			prompt:      prompt,
-			model:       modelFor(l.r.opts.Config, role),
-			step:        harness.Step{Kind: StepFinalReview, Output: path},
-			agent:       i + 1,
-			docsOnly:    true,
+			adapter:           l.reviewerAdapters()[i],
+			reviewer:          role.String(),
+			role:              role,
+			roleKey:           fmt.Sprintf("reviewer-%d", i+1),
+			path:              path,
+			archivePath:       filepath.Join(l.r.runs.Dir(l.runID()), name),
+			promptPath:        promptPath,
+			promptArchivePath: filepath.Join(l.r.runs.Dir(l.runID()), promptName),
+			sessionKey:        fmt.Sprintf("reviewer-%d-final", i+1),
+			logName:           fmt.Sprintf("final-review-%d-docs.log", i+1),
+			prompt:            prompt,
+			model:             modelFor(l.r.opts.Config, role),
+			step:              harness.Step{Kind: StepFinalReview, Output: path},
+			agent:             i + 1,
+			docsOnly:          true,
 		})
 	}
 	if len(turns) == 0 {

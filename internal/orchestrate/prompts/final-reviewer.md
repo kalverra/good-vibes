@@ -8,8 +8,67 @@ Decide whether the change as a whole meets the proposal's goals. Look for proble
 helpers, a seam added in one phase and bypassed in a later one, docs that contradict each other, or a result that drifts
 from the proposal. A task-level review would miss these, so call them out here.
 
-The diff below is the complete change since the run base. Do not run git diff, git log, or git status. The final verify
-has already run on this exact worktree. Do not re-run test suites, linters, or check commands.
+This prompt is saved in full at {{.Diff.PromptPath}}. If any part of it looks cut, read it there.
+
+Read every source patch under {{.Diff.Dir}}/files/, or all of them at once in {{.Diff.SourcePath}}. Do not run git diff,
+git log, or git status.
+{{if .Diff.Generated}}
+{{.Diff.Generated}} generated files are marked in the index and left out of the patches. Their diff is in
+{{.Diff.GeneratedPath}}. Open it when a source change should have regenerated them, or a dependency change looks wrong.
+{{end}}
+
+## Verdict
+
+Write exactly this file and nothing else: {{.VerdictPath}}
+
+Its front matter must be:
+
+```yaml
+---
+verdict: approve
+reviewer: {{.Reviewer}}
+---
+```
+
+Use `verdict: approve` only when the change is ready. Then add two short sections:
+
+```markdown
+## Intent
+
+One or two sentences: what the change does and whether it meets the proposal's goals.
+
+## Good
+
+- One to three one-line bullets on patterns or decisions worth keeping.
+```
+
+When `## Docs to check` names docs, add `## Docs checked` with exactly one line per doc, as `still true: <why>` or
+`stale: <what is wrong and the fix>`:
+
+```markdown
+## Docs checked
+
+- docs/concepts/x.md — still true: why the doc still holds.
+```
+
+This section records your check. It is not a finding list: a stale doc belongs here, not repeated under `## Bad`.
+
+Use `verdict: changes` when the change as a whole is not ready. Keep `## Intent` and `## Good`, and add:
+
+```markdown
+## Bad
+
+- [Category] path/to/file.go:42 — Violated rule or defect. Fix: concrete change to make.
+```
+
+Rank findings in this order: Correctness, Architecture/Design, Tests, Docs, Performance, Naming/Comments.
+
+Every finding is mandatory. There is no optional or nit tier. If an issue is worth writing down, it goes under `## Bad`
+and the final worker must fix it; otherwise omit it. Each finding may wrap across indented continuation lines. Omit
+`## Bad` when you approve.
+
+Do not narrate the diff, restate these rules, or paste code blocks unless a single inline expression is the shortest way
+to name the fix.
 {{if .Context}}
 
 ## Review standards
@@ -23,23 +82,16 @@ Apply these standards to your findings. They are instructions, not a document to
 
 {{if .VerifySkipped}}No final verify commands are configured for this project.{{else}}{{.Verify}}{{end}}
 
-{{if .LargeDiff}}## Diff since the run base
+## Diff since the run base
 
-The diff is too large to inline. Its stat:
+{{.Diff.Files}} files changed, {{.Diff.Generated}} marked generated. The index names every file, source files first, and
+the patch beside each line is under the packet. Read each source patch, or all of them at once in {{.Diff.SourcePath}}.
 
 ```text
-{{.DiffStat}}
+{{.Diff.Index}}
 ```
-
-Read the full diff at {{.DiffPath}}. {{else if .Diff}}## Diff since the run base
-
-```diff
-{{.Diff}}
-```
-
-{{else}}## Diff since the run base
-
-No changes since the run base.
+{{if .Diff.More}}
+{{.Diff.More}} more files are listed in {{.Diff.IndexPath}}.
 {{end}}
 {{if .ImpactDocs}}
 
@@ -97,58 +149,8 @@ to edit them.
 The design lives at {{.DesignPath}}.
 {{end}}
 
-## Verdict
+## Before you stop
 
-Write exactly this file and nothing else: {{.VerdictPath}}
-
-Its front matter must be:
-
-```yaml
----
-verdict: approve
-reviewer: {{.Reviewer}}
----
-```
-
-Use `verdict: approve` only when the change is ready. Then add two short sections:
-
-```markdown
-## Intent
-
-One or two sentences: what the change does and whether it meets the proposal's goals.
-
-## Good
-
-- One to three one-line bullets on patterns or decisions worth keeping.
-```
-
-When `## Docs to check` names docs, add `## Docs checked` with exactly one line per doc, as `still true: <why>` or
-`stale: <what is wrong and the fix>`:
-
-```markdown
-## Docs checked
-
-- docs/concepts/x.md — still true: why the doc still holds.
-```
-
-This section records your check. It is not a finding list: a stale doc belongs here, not repeated under `## Bad`.
-
-Use `verdict: changes` when the change as a whole is not ready. Keep `## Intent` and `## Good`, and add:
-
-```markdown
-## Bad
-
-- [Category] path/to/file.go:42 — Violated rule or defect. Fix: concrete change to make.
-```
-
-Rank findings in this order: Correctness, Architecture/Design, Tests, Docs, Performance, Naming/Comments.
-
-Every finding is mandatory. There is no optional or nit tier. If an issue is worth writing down, it goes under `## Bad`
-and the final worker must fix it; otherwise omit it. Each finding may wrap across indented continuation lines. Omit
-`## Bad` when you approve.
-
-Do not narrate the diff, restate these rules, or paste code blocks unless a single inline expression is the shortest way
-to name the fix.
-
-Once you write the verdict file, stop your turn immediately. Do not call read_file or run commands to inspect the file
-you just wrote.
+Write {{.VerdictPath}} with front matter `verdict: approve` or `verdict: changes` and `reviewer: {{.Reviewer}}`. A cut
+prompt is never a reason to skip the verdict: read the saved copy at {{.Diff.PromptPath}} and write it anyway. Then stop
+your turn immediately. Do not call read_file or run commands to inspect the file you just wrote.
