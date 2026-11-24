@@ -10,6 +10,7 @@ import (
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
+	"github.com/kalverra/good-vibes/internal/closing"
 	"github.com/kalverra/good-vibes/internal/orchestrate"
 )
 
@@ -624,8 +625,8 @@ func TestCloseStateRoundTrip(t *testing.T) {
 	require.NoError(t, err)
 	assert.Nil(t, run.Close)
 
-	run.Close = &orchestrate.CloseState{
-		Status:     orchestrate.CloseDone,
+	run.Close = &closing.State{
+		Status:     closing.CloseDone,
 		ADRPath:    "docs/decisions/auto-close.md",
 		TasksDone:  3,
 		TasksTotal: 4,
@@ -641,7 +642,7 @@ func TestCloseStateRoundTrip(t *testing.T) {
 	loaded, err := store.Load(run.ID)
 	require.NoError(t, err)
 	require.NotNil(t, loaded.Close)
-	assert.Equal(t, orchestrate.CloseDone, loaded.Close.Status)
+	assert.Equal(t, closing.CloseDone, loaded.Close.Status)
 	assert.Equal(t, "docs/decisions/auto-close.md", loaded.Close.ADRPath)
 	assert.Equal(t, 3, loaded.Close.TasksDone)
 	assert.Equal(t, 4, loaded.Close.TasksTotal)
@@ -649,64 +650,30 @@ func TestCloseStateRoundTrip(t *testing.T) {
 	assert.True(t, loaded.Checkpoints[0].Close)
 }
 
-func TestCloseLine(t *testing.T) {
+func TestStoreLoadsStateWithoutTaskCounts(t *testing.T) {
 	t.Parallel()
-	tests := []struct {
-		name string
-		run  *orchestrate.Run
-		want string
-	}{
-		{name: "nil run", run: nil, want: ""},
-		{name: "no close state", run: &orchestrate.Run{}, want: ""},
-		{
-			name: "pending",
-			run:  &orchestrate.Run{Close: &orchestrate.CloseState{Status: orchestrate.ClosePending}},
-			want: "pending",
-		},
-		{
-			name: "closed with path",
-			run: &orchestrate.Run{Close: &orchestrate.CloseState{
-				Status:  orchestrate.CloseDone,
-				ADRPath: "docs/decisions/auto-close.md",
-			}},
-			want: "closed (docs/decisions/auto-close.md)",
-		},
-		{
-			name: "closed without path",
-			run:  &orchestrate.Run{Close: &orchestrate.CloseState{Status: orchestrate.CloseDone}},
-			want: "closed",
-		},
-		{
-			name: "skipped with reason",
-			run: &orchestrate.Run{Close: &orchestrate.CloseState{
-				Status: orchestrate.CloseSkipped,
-				Reason: "close-out failed",
-			}},
-			want: "skipped (close-out failed)",
-		},
-		{
-			name: "skipped without reason",
-			run:  &orchestrate.Run{Close: &orchestrate.CloseState{Status: orchestrate.CloseSkipped}},
-			want: "skipped",
-		},
-		{
-			name: "failed with reason",
-			run: &orchestrate.Run{Close: &orchestrate.CloseState{
-				Status: orchestrate.CloseFailed,
-				Reason: "id clash",
-			}},
-			want: "failed (id clash)",
-		},
-		{
-			name: "failed without reason",
-			run:  &orchestrate.Run{Close: &orchestrate.CloseState{Status: orchestrate.CloseFailed}},
-			want: "failed",
-		},
-	}
-	for _, tt := range tests {
-		t.Run(tt.name, func(t *testing.T) {
-			t.Parallel()
-			assert.Equal(t, tt.want, orchestrate.CloseLine(tt.run))
-		})
-	}
+	store, _ := newStore(t)
+	id := "20261028-120000-old-close"
+	require.NoError(t, os.MkdirAll(store.Dir(id), 0o750))
+	body := `{
+  "id": "20261028-120000-old-close",
+  "slug": "old-close",
+  "status": "done",
+  "started": "2026-10-28T12:00:00Z",
+  "updated": "2026-10-28T12:10:00Z",
+  "closeout": {"status": "written"},
+  "close": {"status": "closed", "adr_path": "docs/decisions/old-close.md"}
+}`
+	require.NoError(t, os.WriteFile(store.Path(id), []byte(body), 0o600))
+
+	run, err := store.Load(id)
+	require.NoError(t, err)
+	require.NotNil(t, run.Closeout)
+	assert.Equal(t, closing.CloseoutWritten, run.Closeout.Status)
+	require.NotNil(t, run.Close)
+	assert.Equal(t, closing.CloseDone, run.Close.Status)
+	assert.Equal(t, "docs/decisions/old-close.md", run.Close.ADRPath)
+	assert.Zero(t, run.Close.TasksDone, "an old state has no saved counts")
+	assert.Zero(t, run.Close.TasksTotal, "an old state has no saved counts")
+	assert.Equal(t, "closed (docs/decisions/old-close.md)", closing.Line(run.Close))
 }

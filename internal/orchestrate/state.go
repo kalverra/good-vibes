@@ -15,6 +15,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/kalverra/good-vibes/internal/closing"
 	"github.com/kalverra/good-vibes/internal/config"
 	"github.com/kalverra/good-vibes/internal/fsx"
 	"github.com/kalverra/good-vibes/internal/gate"
@@ -122,7 +123,7 @@ type Run struct {
 	Closeout *CloseoutState `json:"closeout,omitempty"`
 	// Close is the automatic close step's saved outcome. It is nil when
 	// auto_close or closeout is disabled, or when the run predates the field.
-	Close *CloseState `json:"close,omitempty"`
+	Close *closing.State `json:"close,omitempty"`
 	// CommitPer remembers the grouping of the last real commit.
 	CommitPer string `json:"commit_per,omitempty"`
 }
@@ -409,14 +410,6 @@ func (f FinalLineup) Clone() FinalLineup {
 	}
 }
 
-// Closeout statuses. A pending close-out runs on the next complete pass, a
-// written one is never rewritten, and a failed one is kept with its reason.
-const (
-	CloseoutPending = "pending"
-	CloseoutWritten = "written"
-	CloseoutFailed  = "failed"
-)
-
 // CloseoutState is the close-out turn's saved position. Status makes the step
 // safe to run again after a stop: pending writes again from a fresh session,
 // while written and failed are done.
@@ -425,61 +418,11 @@ type CloseoutState struct {
 	// same agent even when config changes.
 	Worker Role `json:"worker"`
 	// Status is pending, written, or failed.
-	Status string `json:"status"`
+	Status closing.CloseoutStatus `json:"status"`
 	// Reason explains a failed close-out.
 	Reason string `json:"reason,omitempty"`
 	// Usage is the spend of every close-out turn.
 	Usage Usage `json:"usage"`
-}
-
-// Close statuses. A pending close runs after closeout, while closed, skipped,
-// and failed are terminal outcomes that resume never repeats.
-const (
-	ClosePending = "pending"
-	CloseDone    = "closed"
-	CloseSkipped = "skipped"
-	CloseFailed  = "failed"
-)
-
-// CloseState is the automatic close step's saved outcome.
-type CloseState struct {
-	// Status is pending, closed, skipped, or failed.
-	Status string `json:"status"`
-	// ADRPath is the repo-relative slash path when closed.
-	ADRPath string `json:"adr_path,omitempty"`
-	// Reason explains why the close was skipped or failed.
-	Reason string `json:"reason,omitempty"`
-	// TasksDone and TasksTotal are the task counts read before the change
-	// folder was deleted. A resume that only finishes the run reports them.
-	TasksDone  int `json:"tasks_done,omitempty"`
-	TasksTotal int `json:"tasks_total,omitempty"`
-}
-
-// CloseLine renders a run's auto-close outcome for the run summary and status.
-// It is empty when auto-close is disabled or the run predates the field.
-func CloseLine(run *Run) string {
-	if run == nil || run.Close == nil {
-		return ""
-	}
-	switch run.Close.Status {
-	case CloseDone:
-		if adrPath := strings.TrimSpace(run.Close.ADRPath); adrPath != "" {
-			return fmt.Sprintf("closed (%s)", adrPath)
-		}
-		return "closed"
-	case CloseSkipped:
-		if reason := strings.TrimSpace(run.Close.Reason); reason != "" {
-			return fmt.Sprintf("skipped (%s)", reason)
-		}
-		return "skipped"
-	case CloseFailed:
-		if reason := strings.TrimSpace(run.Close.Reason); reason != "" {
-			return fmt.Sprintf("failed (%s)", reason)
-		}
-		return "failed"
-	default:
-		return "pending"
-	}
 }
 
 // hasSettings reports whether a run saved settings. A run from before this

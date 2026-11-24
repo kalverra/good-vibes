@@ -11,6 +11,7 @@ import (
 	"strings"
 
 	"github.com/kalverra/good-vibes/internal/change"
+	"github.com/kalverra/good-vibes/internal/closing"
 	"github.com/kalverra/good-vibes/internal/config"
 	"github.com/kalverra/good-vibes/internal/fsx"
 	"github.com/kalverra/good-vibes/internal/gitx"
@@ -31,7 +32,7 @@ const (
 // A person's edits block the landing with an error naming them, so a
 // non-interactive caller never moves or stashes work it cannot ask about. The
 // screen owns the recovery choices in landSession.
-func (c *command) land(dir, branchPrefix string, run *orchestrate.Run, mode string) error {
+func (c *command) land(dir string, cfg config.Config, run *orchestrate.Run, mode string) error {
 	if run == nil {
 		return errors.New("land: no run")
 	}
@@ -54,7 +55,7 @@ func (c *command) land(dir, branchPrefix string, run *orchestrate.Run, mode stri
 	if err := c.applyLandMode(repo, run, mode); err != nil {
 		return err
 	}
-	c.finishAutoClosedLanding(dir, branchPrefix, run)
+	c.finishAutoClosedLanding(dir, cfg, run)
 	if mode == landMerge {
 		c.printBranchPRHint(run)
 	}
@@ -186,7 +187,7 @@ func (c *command) backupMainTreeCopy(
 		changePrefix(run.Slug),
 		run.ChangeCopy,
 		mode,
-		isAutoClosed(run),
+		run.Close.Closed(),
 	)
 	if err != nil {
 		return err
@@ -205,7 +206,7 @@ func (c *command) backupMainTreeCopy(
 	if err := c.backupBlockers(dir, repo, run, moved); err != nil {
 		return err
 	}
-	if isAutoClosed(run) {
+	if run.Close.Closed() {
 		if root, err := repo.Root(); err == nil {
 			pruneEmptyDirs(filepath.Join(root, filepath.FromSlash(changePrefix(run.Slug))))
 		}
@@ -296,7 +297,7 @@ func (c *command) applyLand(dir string, cfg config.Config, run *orchestrate.Run,
 		if c.canLandScreen(interactive) {
 			return c.applyLandInteractive(dir, cfg, run, mode, cfg.Implement.Commit == config.CommitSign)
 		}
-		return c.land(dir, cfg.Change.BranchPrefix, run, mode)
+		return c.land(dir, cfg, run, mode)
 	case config.LandAsk:
 		if c.canLandScreen(interactive) {
 			return c.applyLandInteractive(dir, cfg, run, "", cfg.Implement.Commit == config.CommitSign)
@@ -311,9 +312,9 @@ func (c *command) applyLand(dir string, cfg config.Config, run *orchestrate.Run,
 		}
 		switch choice {
 		case "m":
-			return c.land(dir, cfg.Change.BranchPrefix, run, landMerge)
+			return c.land(dir, cfg, run, landMerge)
 		case "c":
-			return c.land(dir, cfg.Change.BranchPrefix, run, landCheckout)
+			return c.land(dir, cfg, run, landCheckout)
 		default:
 			c.printLandCommand(run)
 			return nil
@@ -621,7 +622,7 @@ func (s *landSession) preflightFor(mode gitx.LandMode) (gitx.LandPreflight, erro
 		changePrefix(s.run.Slug),
 		s.run.ChangeCopy,
 		mode,
-		isAutoClosed(s.run),
+		s.run.Close.Closed(),
 	)
 }
 
@@ -880,35 +881,30 @@ func (s *landSession) printDone() {
 	if !s.landed {
 		return
 	}
-	if isAutoClosed(s.run) {
-		s.c.finishAutoClosedLanding(s.dir, s.cfg.Change.BranchPrefix, s.run)
+	if s.run.Close.Closed() {
+		s.c.finishAutoClosedLanding(s.dir, s.cfg, s.run)
 	} else {
-		writef(s.c.app.Stdout, "%s\n", closeHint(s.dir, s.run.Slug))
+		writef(s.c.app.Stdout, "%s\n", closing.NextStep(
+			closing.Tree{Dir: s.dir, Config: s.cfg}, s.run.Slug, s.run.Close,
+		))
 	}
 	if s.pending == landMerge && !s.prOpened && s.canOpenPR() {
 		s.c.printBranchPRHint(s.run)
 	}
 }
 
-// isAutoClosed reports whether run completed automatic close into an ADR.
-func isAutoClosed(run *orchestrate.Run) bool {
-	return run != nil && run.Close != nil && run.Close.Status == orchestrate.CloseDone
-}
-
 // finishAutoClosedLanding cleans up run refs and branches after an auto-closed
-// run lands and prints the resulting ADR path.
-func (c *command) finishAutoClosedLanding(dir, branchPrefix string, run *orchestrate.Run) {
-	if !isAutoClosed(run) {
+// run lands and prints the ADR it wrote.
+func (c *command) finishAutoClosedLanding(dir string, cfg config.Config, run *orchestrate.Run) {
+	if !run.Close.Closed() {
 		return
 	}
-	if err := c.cleanupRun(dir, branchPrefix, run.Slug); err != nil {
+	if err := c.cleanupRun(dir, cfg.Change.BranchPrefix, run.Slug); err != nil {
 		writef(c.app.Stderr, "warning: clean up %s: %v\n", run.Slug, err)
 	}
-	if adrPath := strings.TrimSpace(run.Close.ADRPath); adrPath != "" {
-		writef(c.app.Stdout, "closed: %s\n", adrPath)
-		return
-	}
-	writef(c.app.Stdout, "closed\n")
+	writef(c.app.Stdout, "%s\n", closing.NextStep(
+		closing.Tree{Dir: dir, Config: cfg}, run.Slug, run.Close,
+	))
 }
 
 // pruneEmptyDirs removes empty directories inside dir bottom-up, including dir
@@ -924,18 +920,6 @@ func pruneEmptyDirs(dir string) {
 		}
 	}
 	_ = os.Remove(dir)
-}
-
-// closeHint names the next step after a landing from the close-out that landed
-// in the main tree. A missing close-out needs the close skill, and an existing
-// one is ready for done. A file the hint cannot read is reported as missing:
-// writing the close-out is the safe step, and done names the real error.
-func closeHint(dir, slug string) string {
-	path := filepath.Join(dir, "changes", slug, change.CloseoutFile)
-	if _, err := os.ReadFile(path); err != nil { //nolint:gosec // path comes from a slug, not untrusted input
-		return "next: write the close-out with the close skill, then good-vibes done " + slug
-	}
-	return "next: good-vibes done " + slug
 }
 
 // actionForMode maps a landing mode to its screen action.

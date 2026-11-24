@@ -144,7 +144,7 @@ func (c *command) replayRun(slug, per string, sign, merge, checkout bool) error 
 			if err := c.applyLandInteractive(dir, loaded.Config, run, mode, sign); err != nil {
 				return err
 			}
-		} else if err := c.land(dir, loaded.Config.Change.BranchPrefix, run, mode); err != nil {
+		} else if err := c.land(dir, loaded.Config, run, mode); err != nil {
 			return err
 		}
 	}

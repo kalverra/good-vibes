@@ -6,6 +6,8 @@ import (
 
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
+
+	"github.com/kalverra/good-vibes/internal/closing"
 )
 
 func TestBuildReportCollectsStatsReviewAndDocs(t *testing.T) {
@@ -25,8 +27,8 @@ func TestBuildReportCollectsStatsReviewAndDocs(t *testing.T) {
 			Issues:  []string{"one"},
 			Checked: []DocCheck{{Path: "docs/a.md", Updated: true}, {Path: "docs/b.md"}},
 		},
-		Closeout: &CloseoutState{Status: CloseoutWritten},
-		Close:    &CloseState{Status: CloseDone, ADRPath: "docs/decisions/rate-limit-api.md"},
+		Closeout: &CloseoutState{Status: closing.CloseoutWritten},
+		Close:    &closing.State{Status: closing.CloseDone, ADRPath: "docs/decisions/rate-limit-api.md"},
 	}
 
 	report := BuildReport(run, ReportCounts{TasksDone: 5, TasksTotal: 6, Phases: 2})
@@ -88,7 +90,7 @@ func TestBuildReportOfAStoppedRunKeepsItsReason(t *testing.T) {
 			Round:    3,
 			Verdicts: []GateVerdict{{Reviewer: "claude:top", Issues: 8}},
 		},
-		Closeout: &CloseoutState{Status: CloseoutFailed, Reason: "timeout"},
+		Closeout: &CloseoutState{Status: closing.CloseoutFailed, Reason: "timeout"},
 	}
 
 	report := BuildReport(run, ReportCounts{})

@@ -16,6 +16,7 @@ import (
 
 	"github.com/kalverra/good-vibes/internal/change"
 	"github.com/kalverra/good-vibes/internal/cli"
+	"github.com/kalverra/good-vibes/internal/closing"
 	"github.com/kalverra/good-vibes/internal/config"
 	"github.com/kalverra/good-vibes/internal/discover"
 	"github.com/kalverra/good-vibes/internal/docs"
@@ -911,7 +912,7 @@ func TestStatusShowsTheCloseoutState(t *testing.T) {
 	require.NoError(t, err)
 	run.Status = orchestrate.Running
 	run.Closeout = &orchestrate.CloseoutState{
-		Status: orchestrate.CloseoutFailed,
+		Status: closing.CloseoutFailed,
 		Reason: "the close-out turn timed out",
 	}
 	require.NoError(t, store.Save(run))
@@ -925,25 +926,25 @@ func TestStatusShowsCloseState(t *testing.T) {
 	tests := []struct {
 		name   string
 		status orchestrate.Status
-		close  *orchestrate.CloseState
+		close  *closing.State
 		want   string
 	}{
 		{
 			name:   "closed",
 			status: orchestrate.Done,
-			close:  &orchestrate.CloseState{Status: orchestrate.CloseDone, ADRPath: "docs/decisions/rate-limit-api.md"},
+			close:  &closing.State{Status: closing.CloseDone, ADRPath: "docs/decisions/rate-limit-api.md"},
 			want:   "close: closed (docs/decisions/rate-limit-api.md)",
 		},
 		{
 			name:   "skipped",
 			status: orchestrate.Running,
-			close:  &orchestrate.CloseState{Status: orchestrate.CloseSkipped, Reason: "close-out not written"},
+			close:  &closing.State{Status: closing.CloseSkipped, Reason: "close-out not written"},
 			want:   "close: skipped (close-out not written)",
 		},
 		{
 			name:   "failed",
 			status: orchestrate.Running,
-			close:  &orchestrate.CloseState{Status: orchestrate.CloseFailed, Reason: "adr exists"},
+			close:  &closing.State{Status: closing.CloseFailed, Reason: "adr exists"},
 			want:   "close: failed (adr exists)",
 		},
 	}

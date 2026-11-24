@@ -580,7 +580,7 @@ func (r *runner) setup(ctx context.Context, repo *gitx.Repo, resume bool, initia
 // starting task position, skipping validation when resuming an already
 // auto-closed run whose change folder was deleted.
 func (r *runner) setupChange(cfg config.Config, resume bool) (*change.Todo, error) {
-	if resume && r.run.isAutoClosed() {
+	if resume && r.run.Close.Closed() {
 		return nil, nil
 	}
 	_, proposal, _, todo, err := implement.Validate(r.lane().changes, cfg, r.opts.Slug)
@@ -620,12 +620,8 @@ func (r *runner) observePhaseIfPresent(todo *change.Todo, number int) {
 	}
 }
 
-func (r *Run) isAutoClosed() bool {
-	return r != nil && r.Close != nil && r.Close.Status == CloseDone
-}
-
 func (r *Run) readyToComplete() bool {
-	return r != nil && (r.Gate != nil || r.isAutoClosed())
+	return r != nil && (r.Gate != nil || r.Close.Closed())
 }
 
 // prepareWorktree makes the folders the run lane needs before its first
@@ -1034,7 +1030,7 @@ func renderReviewerCheck(verdicts []Verdict) string {
 // complete runs the final gate, writes the close-out, writes the run summary,
 // then closes the run.
 func (r *runner) complete(ctx context.Context) error {
-	if r.run.Close != nil && r.run.Close.Status == CloseDone {
+	if r.run.Close.Closed() {
 		return r.finish(r.run.Close.TasksDone, r.run.Close.TasksTotal)
 	}
 	if err := r.beginFinalGate(); err != nil {

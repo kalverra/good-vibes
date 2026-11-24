@@ -7,6 +7,7 @@ import (
 	"strings"
 	"unicode/utf8"
 
+	"github.com/kalverra/good-vibes/internal/closing"
 	"github.com/kalverra/good-vibes/internal/gitx"
 )
 
@@ -109,7 +110,7 @@ func closeCommitMessage(run *Run, checkpoint Checkpoint) string {
 	}
 	body := strings.TrimSpace(checkpoint.CommitBody)
 	if body == "" {
-		body = fmt.Sprintf("Write %s and remove changes/%s/.", closeADRPath(run), run.Slug)
+		body = closing.CloseCommitBody(closeADRPath(run), "changes/"+run.Slug)
 	}
 	return assembleCommitMessage(
 		subject,
@@ -124,10 +125,7 @@ func closeADRPath(run *Run) string {
 			return adr
 		}
 	}
-	if adr := strings.TrimSpace(run.ADRPath); adr != "" {
-		return adr
-	}
-	return fmt.Sprintf("docs/decisions/%s.md", run.Slug)
+	return strings.TrimSpace(run.ADRPath)
 }
 
 // phasePlans writes one commit per phase, using that phase's last tree.

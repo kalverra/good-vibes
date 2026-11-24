@@ -11,6 +11,7 @@ import (
 	"github.com/stretchr/testify/require"
 
 	"github.com/kalverra/good-vibes/internal/change"
+	"github.com/kalverra/good-vibes/internal/closing"
 	"github.com/kalverra/good-vibes/internal/config"
 	"github.com/kalverra/good-vibes/internal/fsx"
 	"github.com/kalverra/good-vibes/internal/harness"
@@ -46,7 +47,7 @@ title: Architecture
 	assert.Equal(t, orchestrate.Done, run.Status)
 	assert.Contains(t, output, "1/1 tasks", "task counts are captured before removing changes/<slug>/")
 	require.NotNil(t, run.Close)
-	assert.Equal(t, orchestrate.CloseDone, run.Close.Status)
+	assert.Equal(t, closing.CloseDone, run.Close.Status)
 	assert.Equal(t, "docs/decisions/rate-limit-api.md", run.Close.ADRPath)
 
 	wt := runWorktree(t, dir)
@@ -122,7 +123,7 @@ Add per-key limits.
 	run, output, err := startRun(t, dir, cfg, &fakeHarness{}, false)
 	require.NoError(t, err, output)
 	require.NotNil(t, run.Close)
-	assert.Equal(t, orchestrate.CloseDone, run.Close.Status)
+	assert.Equal(t, closing.CloseDone, run.Close.Status)
 
 	wt := runWorktree(t, dir)
 	mainIdx := readFile(t, filepath.Join(wt, "docs", "llms.txt"))
@@ -150,7 +151,7 @@ func TestRunAutoCloseSkipsWhenCloseoutFailed(t *testing.T) {
 	require.NoError(t, err, output)
 	assert.Equal(t, orchestrate.Done, run.Status)
 	require.NotNil(t, run.Close)
-	assert.Equal(t, orchestrate.CloseSkipped, run.Close.Status)
+	assert.Equal(t, closing.CloseSkipped, run.Close.Status)
 	assert.Equal(t, "close-out not written", run.Close.Reason)
 
 	wt := runWorktree(t, dir)
@@ -172,7 +173,7 @@ func TestRunAutoCloseSkipsWhenNoDecisionType(t *testing.T) {
 	require.NoError(t, err, output)
 	assert.Equal(t, orchestrate.Done, run.Status)
 	require.NotNil(t, run.Close)
-	assert.Equal(t, orchestrate.CloseSkipped, run.Close.Status)
+	assert.Equal(t, closing.CloseSkipped, run.Close.Status)
 	assert.Equal(t, "no decision doc type configured", run.Close.Reason)
 
 	runSummary := readFile(t, filepath.Join(dir, ".good-vibes", "runs", run.ID, change.SummaryFile))
@@ -198,7 +199,7 @@ title: Clash
 	require.NoError(t, err, output)
 	assert.Equal(t, orchestrate.Done, run.Status)
 	require.NotNil(t, run.Close)
-	assert.Equal(t, orchestrate.CloseFailed, run.Close.Status)
+	assert.Equal(t, closing.CloseFailed, run.Close.Status)
 	assert.Contains(t, run.Close.Reason, "already used")
 
 	wt := runWorktree(t, dir)
@@ -224,7 +225,7 @@ func TestRunAutoCloseRollsBackOnIndexError(t *testing.T) {
 	require.NoError(t, err, output)
 	assert.Equal(t, orchestrate.Done, run.Status)
 	require.NotNil(t, run.Close)
-	assert.Equal(t, orchestrate.CloseFailed, run.Close.Status)
+	assert.Equal(t, closing.CloseFailed, run.Close.Status)
 	assert.NotEmpty(t, run.Close.Reason)
 
 	wt := runWorktree(t, dir)
@@ -250,7 +251,7 @@ func TestRunAutoCloseRealCommitMode(t *testing.T) {
 	require.NoError(t, err, output)
 	assert.Equal(t, orchestrate.Done, run.Status)
 	require.NotNil(t, run.Close)
-	assert.Equal(t, orchestrate.CloseDone, run.Close.Status)
+	assert.Equal(t, closing.CloseDone, run.Close.Status)
 	assert.NotEmpty(t, run.BranchHead)
 
 	logOut := gitOutput(t, dir, "log", "-1", "--stat", run.Branch)
@@ -268,7 +269,7 @@ func TestRunAutoCloseResumeReportsTaskCounts(t *testing.T) {
 	require.NoError(t, err, output)
 	require.Equal(t, orchestrate.Done, run.Status)
 	require.NotNil(t, run.Close)
-	require.Equal(t, orchestrate.CloseDone, run.Close.Status)
+	require.Equal(t, closing.CloseDone, run.Close.Status)
 	require.Equal(t, 1, run.Close.TasksDone, "the close saves the task counts")
 	require.Equal(t, 1, run.Close.TasksTotal)
 
@@ -327,7 +328,7 @@ func TestRunAutoCloseResumeIdempotency(t *testing.T) {
 		run, output, err := startRun(t, dir, cfg, &fakeHarness{}, false)
 		require.NoError(t, err, output)
 		require.NotNil(t, run.Close)
-		require.Equal(t, orchestrate.CloseDone, run.Close.Status)
+		require.Equal(t, closing.CloseDone, run.Close.Status)
 		checkpointCount := len(run.Checkpoints)
 		stopAfterCloseout(t, dir, run)
 
@@ -335,7 +336,7 @@ func TestRunAutoCloseResumeIdempotency(t *testing.T) {
 		require.NoError(t, err, output)
 		assert.Equal(t, orchestrate.Done, resumed.Status)
 		require.NotNil(t, resumed.Close)
-		assert.Equal(t, orchestrate.CloseDone, resumed.Close.Status)
+		assert.Equal(t, closing.CloseDone, resumed.Close.Status)
 		assert.Len(t, resumed.Checkpoints, checkpointCount)
 	})
 }

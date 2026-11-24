@@ -11,6 +11,7 @@ import (
 	"github.com/stretchr/testify/require"
 
 	"github.com/kalverra/good-vibes/internal/change"
+	"github.com/kalverra/good-vibes/internal/closing"
 	"github.com/kalverra/good-vibes/internal/fsx"
 	"github.com/kalverra/good-vibes/internal/orchestrate"
 )
@@ -456,8 +457,8 @@ func TestBuildSummaryCountsUnlandedLanesAndInFlight(t *testing.T) {
 func TestBuildSummaryExcludesCloseCheckpointFromPhaseCounts(t *testing.T) {
 	t.Parallel()
 	run := summaryDoneRun()
-	run.Close = &orchestrate.CloseState{
-		Status:  orchestrate.CloseDone,
+	run.Close = &closing.State{
+		Status:  closing.CloseDone,
 		ADRPath: "docs/decisions/rate-limit-api.md",
 	}
 	run.Checkpoints = append(run.Checkpoints, orchestrate.Checkpoint{

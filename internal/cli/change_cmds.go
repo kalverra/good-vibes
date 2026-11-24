@@ -14,6 +14,7 @@ import (
 	"github.com/spf13/cobra"
 
 	"github.com/kalverra/good-vibes/internal/change"
+	"github.com/kalverra/good-vibes/internal/closing"
 	"github.com/kalverra/good-vibes/internal/config"
 	"github.com/kalverra/good-vibes/internal/feed"
 	"github.com/kalverra/good-vibes/internal/fsx"
@@ -522,7 +523,7 @@ func currentRun(view *runview.View) *orchestrate.Run {
 	if view.Run == nil {
 		return nil
 	}
-	if view.Run.Status == orchestrate.Done && !view.InRun && !isAutoClosed(view.Run) {
+	if view.Run.Status == orchestrate.Done && !view.InRun && !view.Run.Close.Closed() {
 		return nil
 	}
 	return view.Run
@@ -604,10 +605,10 @@ func (c *command) printStatus(cfg config.Config, ch *change.Change, dir string) 
 		if run.Gate != nil {
 			writef(out, "gate: %s\n", run.Gate.Stage)
 		}
-		if line := orchestrate.CloseoutLine(run); line != "" {
-			writef(out, "close-out: %s\n", line)
+		if run.Closeout != nil {
+			writef(out, "close-out: %s\n", closing.CloseoutLine(run.Closeout.Status, run.Closeout.Reason))
 		}
-		if line := orchestrate.CloseLine(run); line != "" {
+		if line := closing.Line(run.Close); line != "" {
 			writef(out, "close: %s\n", line)
 		}
 		summaryPath, ok := runSummaryPath(dir, run, display)

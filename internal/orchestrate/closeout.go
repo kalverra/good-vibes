@@ -10,6 +10,7 @@ import (
 	"strings"
 
 	"github.com/kalverra/good-vibes/internal/change"
+	"github.com/kalverra/good-vibes/internal/closing"
 	"github.com/kalverra/good-vibes/internal/config"
 	"github.com/kalverra/good-vibes/internal/fsx"
 	"github.com/kalverra/good-vibes/internal/harness"
@@ -37,27 +38,6 @@ func (p closeoutPrompt) GoodList() string {
 	return strings.Join(lines, "\n")
 }
 
-// CloseoutLine renders a run's close-out for the run summary and status.
-// It is empty when the run does not write a close-out: the config turned it
-// off, or the run predates the field.
-func CloseoutLine(run *Run) string {
-	if run == nil || run.Closeout == nil {
-		return ""
-	}
-	switch run.Closeout.Status {
-	case CloseoutWritten:
-		return "written"
-	case CloseoutFailed:
-		reason := strings.TrimSpace(run.Closeout.Reason)
-		if reason == "" {
-			return "not written"
-		}
-		return fmt.Sprintf("not written (%s)", reason)
-	default:
-		return "pending"
-	}
-}
-
 // resolveCloseout saves the close-out turn's worker at run start, so a resume
 // keeps the same agent. A resume leaves the saved state alone; a run saved
 // before the field existed never writes a close-out.
@@ -69,9 +49,9 @@ func (r *runner) resolveCloseout(resume bool) error {
 	if err != nil {
 		return err
 	}
-	r.run.Closeout = &CloseoutState{Worker: worker, Status: CloseoutPending}
+	r.run.Closeout = &CloseoutState{Worker: worker, Status: closing.CloseoutPending}
 	if r.opts.Config.Implement.Closeout.AutoClose {
-		r.run.Close = &CloseState{Status: ClosePending}
+		r.run.Close = &closing.State{Status: closing.ClosePending}
 	}
 	return nil
 }
@@ -108,7 +88,7 @@ func closeoutWorker(cfg config.Config, final *FinalLineup, last Role) (Role, err
 // the run finish. A blocked turn still stops, because it waits on a person.
 func (r *runner) writeCloseout(ctx context.Context) error {
 	state := r.run.Closeout
-	if state == nil || state.Status == CloseoutWritten || state.Status == CloseoutFailed {
+	if state == nil || state.Status == closing.CloseoutWritten || state.Status == closing.CloseoutFailed {
 		return nil
 	}
 	l := r.lane()
@@ -118,7 +98,7 @@ func (r *runner) writeCloseout(ctx context.Context) error {
 	// Keep any pre-existing closeout.md when not resuming.
 	if !resuming {
 		if _, err := os.Stat(path); err == nil {
-			state.Status = CloseoutWritten
+			state.Status = closing.CloseoutWritten
 			return r.save()
 		} else if !errors.Is(err, fs.ErrNotExist) {
 			return fmt.Errorf("stat existing close-out: %w", err)
@@ -169,7 +149,7 @@ func (r *runner) writeCloseout(ctx context.Context) error {
 		if err := r.resetCloseoutTree(preTree); err != nil {
 			return err
 		}
-		state.Status = CloseoutFailed
+		state.Status = closing.CloseoutFailed
 		state.Reason = reason.Error()
 		r.report("warning: close-out not written: %v", reason)
 		return r.save()
@@ -177,7 +157,7 @@ func (r *runner) writeCloseout(ctx context.Context) error {
 	if err := r.foldSummary(); err != nil {
 		return err
 	}
-	state.Status = CloseoutWritten
+	state.Status = closing.CloseoutWritten
 	return r.save()
 }
 

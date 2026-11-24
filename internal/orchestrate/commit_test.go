@@ -8,6 +8,7 @@ import (
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
+	"github.com/kalverra/good-vibes/internal/closing"
 	"github.com/kalverra/good-vibes/internal/orchestrate"
 )
 
@@ -423,8 +424,8 @@ func closeCheckpointRun() *orchestrate.Run {
 	run := finalCheckpointRun()
 	run.ADRPath = "docs/decisions/rate-limit-api.md"
 	run.Tickets = []string{"DX-100", "DX-200"}
-	run.Close = &orchestrate.CloseState{
-		Status:  orchestrate.CloseDone,
+	run.Close = &closing.State{
+		Status:  closing.CloseDone,
 		ADRPath: "docs/decisions/rate-limit-api.md",
 	}
 	run.Checkpoints = append(run.Checkpoints, orchestrate.Checkpoint{
@@ -505,7 +506,7 @@ func TestCommitPlansAutoClosePreCloseTreesRetainChangeFiles(t *testing.T) {
 	run, output, err := startRun(t, dir, cfg, &fakeHarness{}, false)
 	require.NoError(t, err, output)
 	require.NotNil(t, run.Close)
-	require.Equal(t, orchestrate.CloseDone, run.Close.Status)
+	require.Equal(t, closing.CloseDone, run.Close.Status)
 
 	wt := runWorktree(t, dir)
 	for _, grouping := range []string{orchestrate.PerTask, orchestrate.PerPhase} {

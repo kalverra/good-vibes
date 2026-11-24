@@ -3,6 +3,8 @@ package orchestrate
 import (
 	"strings"
 	"time"
+
+	"github.com/kalverra/good-vibes/internal/closing"
 )
 
 // ReportCounts are the design counts the report needs and the run record does
@@ -137,10 +139,12 @@ func BuildReport(run *Run, counts ReportCounts) Report {
 			}
 		}
 	}
-	if line := CloseoutLine(run); line != "written" {
-		report.Closeout = line
+	if run.Closeout != nil {
+		if line := closing.CloseoutLine(run.Closeout.Status, run.Closeout.Reason); line != "written" {
+			report.Closeout = line
+		}
 	}
-	report.Close = CloseLine(run)
+	report.Close = closing.Line(run.Close)
 	return report
 }
 

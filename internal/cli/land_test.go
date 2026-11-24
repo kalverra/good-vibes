@@ -15,6 +15,7 @@ import (
 
 	"github.com/kalverra/good-vibes/internal/change"
 	"github.com/kalverra/good-vibes/internal/cli"
+	"github.com/kalverra/good-vibes/internal/closing"
 	"github.com/kalverra/good-vibes/internal/config"
 	"github.com/kalverra/good-vibes/internal/fsx"
 	"github.com/kalverra/good-vibes/internal/gitx"
@@ -914,7 +915,12 @@ func TestCloseHintNamesTheNextStep(t *testing.T) {
 					[]byte(test.content),
 				))
 			}
-			assert.Equal(t, test.want, cli.CloseHintForTest(dir, "rate-limit-api"))
+			cfg := config.Config{Change: config.ChangeConfig{Dir: "changes"}}
+			assert.Equal(
+				t,
+				test.want,
+				closing.NextStep(closing.Tree{Dir: dir, Config: cfg}, "rate-limit-api", nil),
+			)
 		})
 	}
 }
@@ -956,8 +962,8 @@ func autoClosedRun(t *testing.T, h *harness) *orchestrate.Run {
 		CommitBody:    "Write docs/decisions/rate-limit-api.md and remove changes/rate-limit-api/.",
 		At:            fixedNow.Format(time.RFC3339),
 	})
-	run.Close = &orchestrate.CloseState{
-		Status:  orchestrate.CloseDone,
+	run.Close = &closing.State{
+		Status:  closing.CloseDone,
 		ADRPath: "docs/decisions/rate-limit-api.md",
 	}
 	require.NoError(t, orchestrate.NewStore(h.dir).Save(run))

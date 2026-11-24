@@ -10,6 +10,7 @@ import (
 	"github.com/stretchr/testify/require"
 
 	"github.com/kalverra/good-vibes/internal/change"
+	"github.com/kalverra/good-vibes/internal/closing"
 	"github.com/kalverra/good-vibes/internal/fsx"
 	"github.com/kalverra/good-vibes/internal/harness"
 	"github.com/kalverra/good-vibes/internal/orchestrate"
@@ -44,7 +45,7 @@ func TestRunWritesCloseout(t *testing.T) {
 	assert.NotContains(t, output, "the close-out turn changed other files",
 		"writing the close-out alone is not a guarded edit")
 	require.NotNil(t, run.Closeout)
-	assert.Equal(t, orchestrate.CloseoutWritten, run.Closeout.Status)
+	assert.Equal(t, closing.CloseoutWritten, run.Closeout.Status)
 	assert.Equal(t, "fake", run.Closeout.Worker.Harness)
 	assert.Equal(t, "closeout-model", run.Closeout.Worker.Model, "a named worker is saved")
 	assert.Equal(t, 10, run.Closeout.Usage.InputTokens, "the turn's spend is saved")
@@ -120,7 +121,7 @@ func TestRunCloseoutGuardKeepsOnlyTheCloseout(t *testing.T) {
 	assert.Equal(t, orchestrate.Done, run.Status)
 	assert.Contains(t, output, "the close-out turn changed other files")
 	require.NotNil(t, run.Closeout)
-	assert.Equal(t, orchestrate.CloseoutWritten, run.Closeout.Status)
+	assert.Equal(t, closing.CloseoutWritten, run.Closeout.Status)
 	_, err = os.Stat(filepath.Join(runWorktree(t, dir), "sneaky.txt"))
 	require.ErrorIs(t, err, os.ErrNotExist, "the guard undoes an edit outside closeout.md")
 	body := readFile(t, filepath.Join(runWorktree(t, dir), "changes", runSlug, change.CloseoutFile))
@@ -157,7 +158,7 @@ func TestRunCloseoutKeepsExistingCloseout(t *testing.T) {
 	require.NoError(t, err, output)
 	assert.Equal(t, orchestrate.Done, run.Status)
 	require.NotNil(t, run.Closeout)
-	assert.Equal(t, orchestrate.CloseoutWritten, run.Closeout.Status)
+	assert.Equal(t, closing.CloseoutWritten, run.Closeout.Status)
 	assert.Empty(t, closeoutRequests(fake), "a pre-existing close-out starts no turn")
 	assert.Equal(t, existing, readFile(t, filepath.Join(runWorktree(t, dir), "changes", runSlug, change.CloseoutFile)))
 }
@@ -168,48 +169,6 @@ func readFile(t *testing.T, path string) string {
 	content, err := os.ReadFile(path) //nolint:gosec // test temp dir
 	require.NoError(t, err)
 	return string(content)
-}
-
-// TestCloseoutLine checks the one line the summary and status print.
-func TestCloseoutLine(t *testing.T) {
-	t.Parallel()
-	tests := []struct {
-		name string
-		run  *orchestrate.Run
-		want string
-	}{
-		{name: "nil run", run: nil, want: ""},
-		{name: "no closeout state", run: &orchestrate.Run{}, want: ""},
-		{
-			name: "pending",
-			run:  &orchestrate.Run{Closeout: &orchestrate.CloseoutState{Status: orchestrate.CloseoutPending}},
-			want: "pending",
-		},
-		{
-			name: "written",
-			run:  &orchestrate.Run{Closeout: &orchestrate.CloseoutState{Status: orchestrate.CloseoutWritten}},
-			want: "written",
-		},
-		{
-			name: "failed with a reason",
-			run: &orchestrate.Run{Closeout: &orchestrate.CloseoutState{
-				Status: orchestrate.CloseoutFailed,
-				Reason: "the close-out turn timed out",
-			}},
-			want: "not written (the close-out turn timed out)",
-		},
-		{
-			name: "failed without a reason",
-			run:  &orchestrate.Run{Closeout: &orchestrate.CloseoutState{Status: orchestrate.CloseoutFailed}},
-			want: "not written",
-		},
-	}
-	for _, tt := range tests {
-		t.Run(tt.name, func(t *testing.T) {
-			t.Parallel()
-			assert.Equal(t, tt.want, orchestrate.CloseoutLine(tt.run))
-		})
-	}
 }
 
 // TestRunCloseoutTurnErrorFailsSoft checks that a close-out turn that errors
@@ -232,7 +191,7 @@ func TestRunCloseoutTurnErrorFailsSoft(t *testing.T) {
 	require.NoError(t, err, output)
 	assert.Equal(t, orchestrate.Done, run.Status, "a bad close-out never fails the run")
 	require.NotNil(t, run.Closeout)
-	assert.Equal(t, orchestrate.CloseoutFailed, run.Closeout.Status)
+	assert.Equal(t, closing.CloseoutFailed, run.Closeout.Status)
 	assert.Contains(t, run.Closeout.Reason, "the model gave up")
 	assert.Len(t, closeoutRequests(fake), 1, "a turn error gets no repair turn")
 	assert.Positive(t, run.Closeout.Usage.InputTokens, "the failed turn's spend is saved")
@@ -256,7 +215,7 @@ func TestRunCloseoutMissingFileFailsSoft(t *testing.T) {
 	require.NoError(t, err, output)
 	assert.Equal(t, orchestrate.Done, run.Status)
 	require.NotNil(t, run.Closeout)
-	assert.Equal(t, orchestrate.CloseoutFailed, run.Closeout.Status)
+	assert.Equal(t, closing.CloseoutFailed, run.Closeout.Status)
 	assert.Contains(t, run.Closeout.Reason, "wrote no closeout.md")
 	assert.Len(t, closeoutRequests(fake), 1,
 		"a file that is never written fails like a turn error, with no repair turn")
@@ -290,7 +249,7 @@ func TestRunCloseoutRepairsOnce(t *testing.T) {
 	require.NoError(t, err, output)
 	assert.Equal(t, orchestrate.Done, run.Status)
 	require.NotNil(t, run.Closeout)
-	assert.Equal(t, orchestrate.CloseoutWritten, run.Closeout.Status)
+	assert.Equal(t, closing.CloseoutWritten, run.Closeout.Status)
 
 	turns := closeoutRequests(fake)
 	require.Len(t, turns, 2)
@@ -335,7 +294,7 @@ func TestRunCloseoutRepairsMissingOverviewMermaid(t *testing.T) {
 	require.NoError(t, err, output)
 	assert.Equal(t, orchestrate.Done, run.Status)
 	require.NotNil(t, run.Closeout)
-	assert.Equal(t, orchestrate.CloseoutWritten, run.Closeout.Status)
+	assert.Equal(t, closing.CloseoutWritten, run.Closeout.Status)
 
 	turns := closeoutRequests(fake)
 	require.Len(t, turns, 2)
@@ -365,7 +324,7 @@ func TestRunCloseoutInvalidTwiceFailsSoft(t *testing.T) {
 	require.NoError(t, err, output)
 	assert.Equal(t, orchestrate.Done, run.Status)
 	require.NotNil(t, run.Closeout)
-	assert.Equal(t, orchestrate.CloseoutFailed, run.Closeout.Status)
+	assert.Equal(t, closing.CloseoutFailed, run.Closeout.Status)
 	assert.Contains(t, run.Closeout.Reason, `missing "## Alternatives considered"`)
 	assert.Len(t, closeoutRequests(fake), 2, "one repair turn and no more")
 	_, statErr := os.Stat(filepath.Join(runWorktree(t, dir), "changes", runSlug, change.CloseoutFile))
@@ -388,7 +347,7 @@ func TestRunCloseoutBlockedTurnResumesTheSameTurn(t *testing.T) {
 	require.ErrorIs(t, err, orchestrate.ErrStopped, output)
 	require.Equal(t, orchestrate.Stopped, stopped.Status)
 	require.NotNil(t, stopped.Closeout)
-	assert.Equal(t, orchestrate.CloseoutPending, stopped.Closeout.Status)
+	assert.Equal(t, closing.CloseoutPending, stopped.Closeout.Status)
 	assert.Equal(t, "worker", stopped.Pending)
 	assert.Equal(t, 7, stopped.Closeout.Usage.InputTokens, "the blocked turn's spend reaches the rollup")
 
@@ -397,7 +356,7 @@ func TestRunCloseoutBlockedTurnResumesTheSameTurn(t *testing.T) {
 	require.NoError(t, err, output)
 	assert.Equal(t, orchestrate.Done, run.Status)
 	require.NotNil(t, run.Closeout)
-	assert.Equal(t, orchestrate.CloseoutWritten, run.Closeout.Status)
+	assert.Equal(t, closing.CloseoutWritten, run.Closeout.Status)
 	assert.Equal(t, 7, run.Closeout.Usage.InputTokens, "the resume keeps the stopped turn's spend")
 
 	turns := closeoutRequests(resumed)
@@ -414,14 +373,14 @@ func TestRunCloseoutResumeSkipsAWrittenCloseout(t *testing.T) {
 	written, output, err := startRun(t, dir, cfg, &fakeHarness{}, false)
 	require.NoError(t, err, output)
 	require.NotNil(t, written.Closeout)
-	require.Equal(t, orchestrate.CloseoutWritten, written.Closeout.Status)
+	require.Equal(t, closing.CloseoutWritten, written.Closeout.Status)
 	stopAfterCloseout(t, dir, written)
 
 	resumed := &fakeHarness{}
 	run, output, err := startRun(t, dir, cfg, resumed, true)
 	require.NoError(t, err, output)
 	assert.Equal(t, orchestrate.Done, run.Status)
-	assert.Equal(t, orchestrate.CloseoutWritten, run.Closeout.Status)
+	assert.Equal(t, closing.CloseoutWritten, run.Closeout.Status)
 	assert.Empty(t, closeoutRequests(resumed), "a written close-out is never rewritten")
 }
 
@@ -440,14 +399,14 @@ func TestRunCloseoutResumeSkipsAFailedCloseout(t *testing.T) {
 	failed, output, err := startRun(t, dir, cfg, failing, false)
 	require.NoError(t, err, output)
 	require.NotNil(t, failed.Closeout)
-	require.Equal(t, orchestrate.CloseoutFailed, failed.Closeout.Status)
+	require.Equal(t, closing.CloseoutFailed, failed.Closeout.Status)
 	stopAfterCloseout(t, dir, failed)
 
 	resumed := &fakeHarness{}
 	run, output, err := startRun(t, dir, cfg, resumed, true)
 	require.NoError(t, err, output)
 	assert.Equal(t, orchestrate.Done, run.Status)
-	assert.Equal(t, orchestrate.CloseoutFailed, run.Closeout.Status, "the saved reason stays")
+	assert.Equal(t, closing.CloseoutFailed, run.Closeout.Status, "the saved reason stays")
 	assert.Empty(t, closeoutRequests(resumed), "a failed close-out does not retry forever")
 }
 

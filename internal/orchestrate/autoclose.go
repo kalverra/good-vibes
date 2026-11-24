@@ -10,6 +10,7 @@ import (
 	"time"
 
 	"github.com/kalverra/good-vibes/internal/change"
+	"github.com/kalverra/good-vibes/internal/closing"
 	"github.com/kalverra/good-vibes/internal/docs"
 )
 
@@ -20,7 +21,7 @@ import (
 // finishes Done so manual `good-vibes done` remains possible.
 func (r *runner) autoClose() error {
 	state := r.run.Close
-	if state == nil || state.Status != ClosePending {
+	if state == nil || state.Status != closing.ClosePending {
 		return nil
 	}
 
@@ -28,20 +29,17 @@ func (r *runner) autoClose() error {
 	todo, _, _ := l.loadTodo()
 	handoffs := l.handoffBodies(todo)
 
-	if r.run.Closeout == nil || r.run.Closeout.Status != CloseoutWritten {
-		reason := "close-out not written"
-		if r.run.Closeout == nil {
-			reason = "close-out disabled"
-		}
+	worktreeDir := r.worktree.Dir
+	cfg := r.opts.Config
+	var closeoutStatus *closing.CloseoutStatus
+	if r.run.Closeout != nil {
+		closeoutStatus = &r.run.Closeout.Status
+	}
+	if reason := closing.SkipReason(closeoutStatus, cfg, worktreeDir); reason != "" {
 		return r.skipAutoClose(state, todo, handoffs, reason)
 	}
 
-	worktreeDir := r.worktree.Dir
-	cfg := r.opts.Config
-	decisionsDir, ok := cfg.DecisionsDir(worktreeDir)
-	if !ok {
-		return r.skipAutoClose(state, todo, handoffs, "no decision doc type configured")
-	}
+	decisionsDir, _ := cfg.DecisionsDir(worktreeDir)
 
 	preTree, err := r.worktree.Tree()
 	if err != nil {
@@ -110,7 +108,7 @@ func (r *runner) autoClose() error {
 		Close:         true,
 		Message:       msg,
 		CommitSubject: msg,
-		CommitBody:    fmt.Sprintf("Write %s and remove %s/.", adrRelPath, changeRel),
+		CommitBody:    closing.CloseCommitBody(adrRelPath, changeRel),
 		At:            r.opts.Now().UTC().Format(time.RFC3339),
 	})
 	if err := r.materialize(); err != nil {
@@ -118,12 +116,11 @@ func (r *runner) autoClose() error {
 		return r.rollbackAutoClose(preTree, state, todo, handoffs, err)
 	}
 
-	state.Status = CloseDone
-	state.ADRPath = adrRelPath
-	state.Reason = ""
+	done, total := 0, 0
 	if todo != nil {
-		state.TasksDone, state.TasksTotal = todo.Counts()
+		done, total = todo.Counts()
 	}
+	state.Done(adrRelPath, done, total)
 	if err := r.save(); err != nil {
 		return err
 	}
@@ -137,14 +134,12 @@ func (r *runner) autoClose() error {
 // skipAutoClose records a skipped close outcome and updates the run-folder
 // summary without modifying the worktree.
 func (r *runner) skipAutoClose(
-	state *CloseState,
+	state *closing.State,
 	todo *change.Todo,
 	handoffs map[int]string,
 	reason string,
 ) error {
-	state.Status = CloseSkipped
-	state.Reason = reason
-	state.ADRPath = ""
+	state.Skip(reason)
 	if err := r.save(); err != nil {
 		return err
 	}
@@ -153,14 +148,12 @@ func (r *runner) skipAutoClose(
 
 // failAutoClose records a failed close outcome before any worktree mutation.
 func (r *runner) failAutoClose(
-	state *CloseState,
+	state *closing.State,
 	todo *change.Todo,
 	handoffs map[int]string,
 	err error,
 ) error {
-	state.Status = CloseFailed
-	state.Reason = err.Error()
-	state.ADRPath = ""
+	state.Fail(err)
 	r.report("warning: auto-close failed: %v", err)
 	if saveErr := r.save(); saveErr != nil {
 		return saveErr
@@ -172,7 +165,7 @@ func (r *runner) failAutoClose(
 // so changes/<slug>/ stays intact for manual `good-vibes done`.
 func (r *runner) rollbackAutoClose(
 	preTree string,
-	state *CloseState,
+	state *closing.State,
 	todo *change.Todo,
 	handoffs map[int]string,
 	err error,

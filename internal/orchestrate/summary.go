@@ -7,6 +7,7 @@ import (
 	"time"
 
 	"github.com/kalverra/good-vibes/internal/change"
+	"github.com/kalverra/good-vibes/internal/closing"
 	"github.com/kalverra/good-vibes/internal/fsx"
 )
 
@@ -60,10 +61,10 @@ func writeSummaryOutcome(b *strings.Builder, run *Run) {
 	if summaryOutcome(run) == "stopped" && run.StopReason != "" {
 		fmt.Fprintf(b, "- Stop reason: %s\n", run.StopReason)
 	}
-	if line := CloseoutLine(run); line != "" {
-		fmt.Fprintf(b, "- Close-out: %s\n", line)
+	if run.Closeout != nil {
+		fmt.Fprintf(b, "- Close-out: %s\n", closing.CloseoutLine(run.Closeout.Status, run.Closeout.Reason))
 	}
-	if line := CloseLine(run); line != "" {
+	if line := closing.Line(run.Close); line != "" {
 		fmt.Fprintf(b, "- Close: %s\n", line)
 	}
 	if run.Gate != nil && len(run.Gate.Verdicts) > 0 {

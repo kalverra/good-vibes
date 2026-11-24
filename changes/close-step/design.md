@@ -315,7 +315,7 @@ Complexity: medium (moves a persisted type across packages and repoints five rea
 Risk: medium (`state.json` shape and land and status text; covered by run, land, and status tests but a JSON tag slip
 only shows on old files)
 
-- [ ] Create `internal/closing` with `State`, `Status`, `CloseoutStatus`, their transitions, `Line`, `CloseoutLine`,
+- [x] Create `internal/closing` with `State`, `Status`, `CloseoutStatus`, their transitions, `Line`, `CloseoutLine`,
       `SkipReason`, `NextStep`, and `CloseCommitBody`; point `Run.Close` and `CloseoutState.Status` at them with the
       same JSON; replace both `isAutoClosed` copies, `CloseLine`, `CloseoutLine`, `closeHint`, and the `closeADRPath`
       fallback; add a test that an old `state.json` loads and a `NextStep` test with a non-default `change.dir`
