@@ -85,6 +85,7 @@
 - [Replace blocker/nit verdicts with compact, actionable reviews](reviewer-feedback.md): Replace blocker/nit verdicts with compact, actionable reviews
 - [Make reviewer prompts templated and add review context](reviewer-prompt-templates.md): Move the two reviewer prompts out of Go strings and into embedded `text/template` files, following the pattern in `internal/templates`.
 - [One round loop for tasks, phase reviews, integration, and the final gate](round-loop.md): Before: After: Add a round loop module inside orchestration.
+- [One operation writes a run's checkpoints to its branch](run-branch-materialize.md): Move the replay into one orchestration operation.
 - [Run state, worktrees, and checkpoints](run-checkpoints.md): Add a run state file under `.good-vibes/runs/<id>/state.json` that records the change, mode, branch, worktree, position, sessions, and checkpoints.
 - [Stop two runs from driving one change](run-lock.md): Give each run an exclusive claim on its change for as long as a process drives it.
 - [Choose which run to resume](run-select.md): Let a person resume a named run, and keep the current newest-run behavior when they do not name one.
