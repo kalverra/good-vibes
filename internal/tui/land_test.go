@@ -605,3 +605,85 @@ func TestLandScreenRecoveryKeepsOForOverwrite(t *testing.T) {
 	assert.Equal(t, []LandAction{LandMerge, LandOverwrite}, applied)
 	assert.True(t, model.finished)
 }
+
+func TestLandScreenOffersPRAfterMerge(t *testing.T) {
+	t.Parallel()
+	opts := landOptions(new([]LandAction))
+	opts.BranchPRLabel = "Open PR for feature/x against main"
+	opened := 0
+	opts.OpenBranchPR = func() (LandPRResult, error) {
+		opened++
+		return LandPRResult{Number: 7, URL: "https://github.com/acme/widget/pull/7", Base: "main"}, nil
+	}
+	model := newLandModel(opts)
+
+	_, cmd := model.Update(press('m', "m"))
+	assert.Nil(t, cmd, "a merge keeps the screen open for the PR step")
+	assert.True(t, model.landed)
+	assert.False(t, model.finished)
+	view := plain(model.View().Content)
+	assert.Contains(t, view, "Merged")
+	assert.Contains(t, view, "Open PR for feature/x against main")
+
+	_, cmd = model.Update(press('o', "o"))
+	require.NotNil(t, cmd)
+	req := model.publishRequest()
+	require.NoError(t, req.Run())
+	assert.Equal(t, 1, opened)
+
+	_, cmd = model.Update(publishDoneMsg{pr: req.pr})
+	require.NotNil(t, cmd, "opening the PR ends the screen")
+	require.NotNil(t, model.result)
+	assert.Equal(t, LandMerge, model.result.Action, "the merge stays the landing's action")
+	require.NotNil(t, model.result.PR)
+	assert.Equal(t, 7, model.result.PR.Number)
+}
+
+func TestLandScreenDoneAfterMergeKeepsMergeResult(t *testing.T) {
+	t.Parallel()
+	opts := landOptions(new([]LandAction))
+	opts.OpenBranchPR = func() (LandPRResult, error) {
+		t.Error("done must not open a PR")
+		return LandPRResult{}, nil
+	}
+	model := newLandModel(opts)
+	_, _ = model.Update(press('m', "m"))
+
+	_, cmd := model.Update(press('d', "d"))
+
+	require.NotNil(t, cmd)
+	require.NotNil(t, model.result)
+	assert.Equal(t, LandMerge, model.result.Action)
+	assert.Nil(t, model.result.PR)
+}
+
+func TestLandScreenMergeEndsWithoutBranchPR(t *testing.T) {
+	t.Parallel()
+	opts := landOptions(new([]LandAction))
+	model := newLandModel(opts)
+
+	_, cmd := model.Update(press('m', "m"))
+
+	require.NotNil(t, cmd, "with no PR step a merge ends the screen as before")
+	assert.True(t, model.finished)
+}
+
+func TestLandScreenListsSignBeforeMerge(t *testing.T) {
+	t.Parallel()
+	opts := landOptions(nil)
+	opts.Sign = func(string) (int, error) { return 1, nil }
+	opts.OpenPR = func() (LandPRResult, error) { return LandPRResult{}, nil }
+	model := newLandModel(opts)
+
+	var actions []LandAction
+	for _, option := range model.options() {
+		actions = append(actions, option.action)
+	}
+
+	assert.Equal(
+		t,
+		[]LandAction{LandSign, LandMerge, LandSwitch, LandOpenPR, LandKeep},
+		actions,
+		"the menu follows the flow: sign, merge, open the PR",
+	)
+}

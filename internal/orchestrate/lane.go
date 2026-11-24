@@ -228,6 +228,38 @@ func (l *lane) closeWindow() Usage {
 	return closed
 }
 
+// spendWindow runs fn inside a usage window of its own and returns what fn
+// spent, even when fn fails. A review outside any task window would otherwise
+// record nowhere, because usage only lands in an open window. When a window is
+// already open, fn's spend lands there and the returned usage is empty, so
+// nothing counts twice.
+func (l *lane) spendWindow(fn func() error) (Usage, error) {
+	l.taskMu.Lock()
+	open := l.cur().InFlight != nil
+	l.taskMu.Unlock()
+	if open {
+		return Usage{}, fn()
+	}
+	l.beginTask()
+	err := fn()
+	return l.closeWindow(), err
+}
+
+// foldPhaseUsage adds review spend to the phase's last checkpoint, the same
+// place a handoff's spend already lives. A phase with no checkpoint has
+// nowhere to hold it.
+func (l *lane) foldPhaseUsage(phase change.Phase, spent Usage) {
+	checkpoints := l.cur().Checkpoints
+	if len(checkpoints) == 0 {
+		return
+	}
+	last := &checkpoints[len(checkpoints)-1]
+	if last.Phase != phase.Number {
+		return
+	}
+	last.Usage = last.Usage.Add(spent)
+}
+
 // clearRoleSessions drops the conversations a changed lineup cannot reuse.
 func (l *lane) clearRoleSessions() {
 	for key := range l.cur().Sessions {
@@ -878,14 +910,20 @@ func (l *lane) reviewPhase(ctx context.Context, phase change.Phase) error {
 			}
 			l.r.report("phase %d review, round %d: %s", phase.Number, cur.Round, phase.Name)
 			l.progress()
-			verdicts, err := l.review(
-				ctx,
-				phaseReviewTask(phase),
-				0,
-				l.lastVerify,
-				l.phaseStartBase(phase.Number),
-				reviewScopePhase,
-			)
+			var verdicts []Verdict
+			spent, err := l.spendWindow(func() error {
+				var reviewErr error
+				verdicts, reviewErr = l.review(
+					ctx,
+					phaseReviewTask(phase),
+					0,
+					l.lastVerify,
+					l.phaseStartBase(phase.Number),
+					reviewScopePhase,
+				)
+				return reviewErr
+			})
+			l.foldPhaseUsage(phase, spent)
 			if err != nil {
 				return reviewOutcome{}, err
 			}
@@ -1022,7 +1060,13 @@ func (l *lane) endPhase(ctx context.Context, phase change.Phase) error {
 	}
 
 	if l.shouldReviewHandoff() {
-		verdicts, err := l.reviewHandoff(ctx, phase, handoff)
+		var verdicts []Verdict
+		spent, err := l.spendWindow(func() error {
+			var reviewErr error
+			verdicts, reviewErr = l.reviewHandoff(ctx, phase, handoff)
+			return reviewErr
+		})
+		l.foldPhaseUsage(phase, spent)
 		if err != nil {
 			return err
 		}

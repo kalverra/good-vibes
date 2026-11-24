@@ -947,7 +947,8 @@ run, it cleans up checkpoint refs and the merged branch and prints `closed: <ADR
 in the main tree and points at `good-vibes done <slug>` or the close skill.
 
 `o` runs `git push` and `gh` with the terminal released, exiting with the PR URL on success or returning errors to the
-screen so you can retry or keep the branch.
+screen. After `m` the screen stays open for a second `o`: a PR for the feature branch the merge landed on, with
+`pr <slug> --current` as the follow-up. Options run in flow order: sign, merge, switch, PR, keep.
 
 `s` opens a confirmation screen naming the branch, commit count, and grouping, then replays signed commits with the
 terminal released so a GPG pinentry or SSH passphrase prompt can read the keyboard. Success returns with `signed` in the

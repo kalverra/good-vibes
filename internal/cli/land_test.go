@@ -1220,3 +1220,79 @@ func TestApplyLandUnattendedPRAndSoftFail(t *testing.T) {
 		assert.NotEmpty(t, gitIn(t, h.dir, "for-each-ref", "refs/heads/gv/rate-limit-api"))
 	})
 }
+
+func TestApplyLandScreenOpensPRForFeatureBranchAfterMerge(t *testing.T) {
+	t.Parallel()
+	h, _ := setupPublishRepo(t)
+	createRunBranchWithADR(t, h, "rate-limit-api", "Rate limit API", "main", nil)
+	gitIn(t, h.dir, "checkout", "-b", "feature/limits", "main")
+
+	run, err := orchestrate.NewStore(h.dir).Latest("rate-limit-api")
+	require.NoError(t, err)
+
+	loaded, err := config.Load(config.Options{Dir: h.dir})
+	require.NoError(t, err)
+	cfg := loaded.Config
+	cfg.Implement.Commit = config.CommitCheckpoint
+	cfg.Implement.Final.Land = config.LandAsk
+	cfg.Publish = config.PublishConfig{Provider: "github", Remote: "origin"}
+	prov := newFakePublishProvider()
+	var out bytes.Buffer
+
+	err = cli.LandWithPublishForTest(
+		h.dir,
+		cfg,
+		run,
+		true,
+		strings.NewReader(""),
+		&out,
+		&out,
+		func(config.PublishConfig) (publish.Provider, error) { return prov, nil },
+		func(_ context.Context, opts tui.LandOptions) (*tui.LandResult, error) {
+			require.NotNil(t, opts.OpenBranchPR)
+			assert.Equal(t, "Open PR for feature/limits against main", opts.BranchPRLabel)
+			problem, applyErr := opts.Apply(tui.LandMerge)
+			require.NoError(t, applyErr)
+			require.Nil(t, problem)
+			prRes, openErr := opts.OpenBranchPR()
+			require.NoError(t, openErr)
+			return &tui.LandResult{Action: tui.LandMerge, PR: &prRes}, nil
+		},
+	)
+	require.NoError(t, err)
+
+	require.Len(t, prov.created, 1)
+	assert.Equal(t, "feature/limits", prov.created[0].Head, "the PR comes from the branch the merge landed on")
+	assert.Equal(t, "main", prov.created[0].Base)
+	assert.Equal(t, "feature/limits", gitIn(t, h.dir, "rev-parse", "--abbrev-ref", "HEAD"))
+	assert.NotContains(t, out.String(), "good-vibes pr rate-limit-api --current", "no hint once the PR is open")
+}
+
+func TestPublishCurrentBranchRefusesTheBaseBranch(t *testing.T) {
+	t.Parallel()
+	h, _ := setupPublishRepo(t)
+	createRunBranchWithADR(t, h, "rate-limit-api", "Rate limit API", "main", nil)
+	gitIn(t, h.dir, "checkout", "main")
+	run, err := orchestrate.NewStore(h.dir).Latest("rate-limit-api")
+	require.NoError(t, err)
+
+	loaded, err := config.Load(config.Options{Dir: h.dir})
+	require.NoError(t, err)
+	cfg := loaded.Config
+	cfg.Publish = config.PublishConfig{Provider: "github", Remote: "origin"}
+	prov := newFakePublishProvider()
+	var out bytes.Buffer
+
+	err = cli.LandWithPublishForTest(
+		h.dir, cfg, run, true, strings.NewReader(""), &out, &out,
+		func(config.PublishConfig) (publish.Provider, error) { return prov, nil },
+		func(_ context.Context, opts tui.LandOptions) (*tui.LandResult, error) {
+			_, openErr := opts.OpenBranchPR()
+			require.Error(t, openErr)
+			assert.Contains(t, openErr.Error(), "is the base branch")
+			return &tui.LandResult{Action: tui.LandKeep}, nil
+		},
+	)
+	require.NoError(t, err)
+	assert.Empty(t, prov.created)
+}

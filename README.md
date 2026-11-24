@@ -7,7 +7,7 @@ A structured change and documentation flow for repositories where AI agents writ
 scaffolding, TODO validation, worktrees, verification gates, checkpoints, and doc checks — while agents write the prose
 and code, and humans decide what to build.
 
-## Philosophy
+## Core Philosophy
 
 Every participant does the work it is best at.
 

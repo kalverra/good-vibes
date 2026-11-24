@@ -55,7 +55,20 @@ func (c *command) land(dir, branchPrefix string, run *orchestrate.Run, mode stri
 		return err
 	}
 	c.finishAutoClosedLanding(dir, branchPrefix, run)
+	if mode == landMerge {
+		c.printBranchPRHint(run)
+	}
 	return nil
+}
+
+// printBranchPRHint names the follow-up after a merge: open a pull request for
+// the branch the run landed on.
+func (c *command) printBranchPRHint(run *orchestrate.Run) {
+	tui.RenderNextSteps(c.app.Stdout, tui.NextStep{
+		Label:   "pr",
+		Command: "good-vibes pr " + run.Slug + " --current",
+		Note:    "push this branch and open a PR",
+	})
 }
 
 // popLandingStash restores stashed local edits after a landing attempt. A
@@ -387,6 +400,8 @@ type landSession struct {
 	stashed        bool
 	landed         bool
 	signed         bool
+	// prOpened is set when the screen opened the post-merge pull request.
+	prOpened bool
 }
 
 // open lands a configured mode directly when nothing blocks it, then falls
@@ -450,6 +465,8 @@ func (s *landSession) options(preflight gitx.LandPreflight, problem *tui.LandPro
 	if s.canOpenPR() {
 		opts.OpenPR = s.openPR
 		opts.PRLabel = s.prLabel(preflight)
+		opts.OpenBranchPR = s.openBranchPR
+		opts.BranchPRLabel = s.branchPRLabel(preflight)
 	}
 	return opts
 }
@@ -753,6 +770,57 @@ func (s *landSession) openPR() (tui.LandPRResult, error) {
 	return tui.LandPRResult{}, nil
 }
 
+// branchPRLabel formats the post-merge Open PR row: the branch the merge
+// landed on, and the branch its PR targets.
+func (s *landSession) branchPRLabel(preflight gitx.LandPreflight) string {
+	current := preflight.CurrentBranch
+	candidates, _ := buildPublishCandidates(
+		change.NewStore(s.cfg.ChangesDir(s.dir)),
+		[]*orchestrate.Run{s.run},
+	)
+	candidates[0].Branch = current
+	candidates[0].BaseBranch = ""
+	base, err := publish.ResolveBaseLocal(
+		s.repo,
+		candidates[0],
+		publish.PlanOptions{
+			ConfigBase:    s.cfg.Publish.Base,
+			Remote:        resolvePublishRemote(s.cfg.Publish, ""),
+			BranchForSlug: branchForSlugLookup(s.dir),
+		},
+		"",
+	)
+	if err != nil || base == "" {
+		base = "main"
+	}
+	verb := "Open PR"
+	if s.cfg.Publish.Draft {
+		verb = "Open draft PR"
+	}
+	return fmt.Sprintf("%s for %s against %s", verb, current, base)
+}
+
+// openBranchPR pushes the branch the merge landed on and opens or updates its
+// pull request.
+func (s *landSession) openBranchPR() (tui.LandPRResult, error) {
+	branch, err := s.repo.CurrentBranch()
+	if err != nil {
+		return tui.LandPRResult{}, err
+	}
+	res, err := s.c.publishCurrentBranch(
+		context.Background(), s.dir, s.cfg, s.run, branch, currentBranchOptions{},
+	)
+	if err != nil {
+		return tui.LandPRResult{}, err
+	}
+	s.prOpened = true
+	if res != nil && len(res.Items) > 0 && res.Items[0].PR != nil {
+		pr := res.Items[0].PR
+		return tui.LandPRResult{Number: pr.Number, URL: pr.URL, Base: pr.Base}, nil
+	}
+	return tui.LandPRResult{}, nil
+}
+
 // sign replays the branch with signed commits and reports its commit count.
 // Removing the worktree first keeps it from locking the branch, and the
 // signature state survives a later grouping change through cycle.
@@ -814,9 +882,12 @@ func (s *landSession) printDone() {
 	}
 	if isAutoClosed(s.run) {
 		s.c.finishAutoClosedLanding(s.dir, s.cfg.Change.BranchPrefix, s.run)
-		return
+	} else {
+		writef(s.c.app.Stdout, "%s\n", closeHint(s.dir, s.run.Slug))
 	}
-	writef(s.c.app.Stdout, "%s\n", closeHint(s.dir, s.run.Slug))
+	if s.pending == landMerge && !s.prOpened && s.canOpenPR() {
+		s.c.printBranchPRHint(s.run)
+	}
 }
 
 // isAutoClosed reports whether run completed automatic close into an ADR.

@@ -236,7 +236,7 @@ func TestDirSourceReadFile(t *testing.T) {
 	t.Parallel()
 
 	root := t.TempDir()
-	require.NoError(t, os.MkdirAll(filepath.Join(root, "changes"), 0o755))
+	require.NoError(t, os.MkdirAll(filepath.Join(root, "changes"), 0o750))
 	require.NoError(t, os.WriteFile(
 		filepath.Join(root, "changes", "proposal.md"),
 		[]byte(recordProposal),

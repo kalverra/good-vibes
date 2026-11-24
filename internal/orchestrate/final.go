@@ -126,7 +126,17 @@ func (r *runner) finalGate(ctx context.Context) error {
 			}
 			r.report("final review, round %d", state.Round+1)
 			l.progress()
-			verdicts, impact, err := l.finalReview(ctx, todo, lastVerify, verifySkipped)
+			var (
+				verdicts []Verdict
+				impact   []docs.ImpactDoc
+			)
+			spent, err := l.spendWindow(func() error {
+				var reviewErr error
+				verdicts, impact, reviewErr = l.finalReview(ctx, todo, lastVerify, verifySkipped)
+				return reviewErr
+			})
+			// Reviewer spend counts toward the final checkpoint, like the worker's.
+			totals = totals.Add(spent)
 			if err != nil {
 				return reviewOutcome{}, err
 			}

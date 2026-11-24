@@ -109,6 +109,13 @@ type LandOptions struct {
 	OpenPR func() (LandPRResult, error)
 	// PRLabel overrides the default Open PR option label in the ready view.
 	PRLabel string
+	// OpenBranchPR pushes the branch the merge landed on and opens or updates
+	// its pull request. The screen stays open after a merge to offer it, so a
+	// person can sign, merge, and open the PR in one sitting. Nil ends the
+	// screen right after the merge.
+	OpenBranchPR func() (LandPRResult, error)
+	// BranchPRLabel overrides the default label of the post-merge PR option.
+	BranchPRLabel string
 	// Apply performs an action. A nil problem means the action finished; a
 	// non-nil problem switches the screen to the recovery view.
 	Apply func(LandAction) (*LandProblem, error)
@@ -149,10 +156,12 @@ type landModel struct {
 	note      string
 	signed    bool
 	signing   bool
-	busy      bool
-	finished  bool
-	result    *LandResult
-	err       error
+	// landed is set after a merge while the screen offers the follow-up PR.
+	landed   bool
+	busy     bool
+	finished bool
+	result   *LandResult
+	err      error
 }
 
 // signDoneMsg reports the result of the signing run.
@@ -280,9 +289,12 @@ func (m *landModel) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 
 func (m *landModel) View() tea.View {
 	var b strings.Builder
-	if m.signing {
+	switch {
+	case m.signing:
 		b.WriteString(m.signingView())
-	} else {
+	case m.landed:
+		b.WriteString(m.landedView())
+	default:
 		b.WriteString(m.readyView())
 	}
 	view := tea.NewView(b.String())
@@ -328,6 +340,91 @@ func (m *landModel) readyView() string {
 	b.WriteString("\n")
 	b.WriteString(m.hintsView())
 	return b.String()
+}
+
+// landedView renders the step after a merge: open the pull request, or finish.
+func (m *landModel) landedView() string {
+	var b strings.Builder
+	b.WriteString(titleStyle.Render("Landed " + m.opts.Change))
+	if m.opts.RunID != "" {
+		b.WriteString(subtleStyle.Render("  run " + m.opts.RunID))
+	}
+	b.WriteString("\n")
+	b.WriteString(okStyle.Render("✓ Merged " + m.opts.Branch + " into " + m.currentBranch()))
+	b.WriteString("\n\n")
+	if m.note != "" {
+		b.WriteString(warnStyle.Render("⚠ " + m.note))
+		b.WriteString("\n\n")
+	}
+	for i, option := range m.landedOptions() {
+		marker := "  "
+		style := valueStyle
+		if i == m.cursor {
+			marker = "› "
+			style = selectedStyle
+		}
+		b.WriteString(marker + style.Render(option.label))
+		b.WriteString(hintStyle.Render("  (" + option.keys + ")"))
+		b.WriteString("\n")
+	}
+	b.WriteString("\n")
+	hints := "↑/↓ move · enter choose"
+	if m.busy {
+		hints = "opening the pull request…"
+	}
+	b.WriteString(hintStyle.Render(hints))
+	return b.String()
+}
+
+// currentBranch is the branch the merge landed on.
+func (m *landModel) currentBranch() string {
+	if m.preflight.CurrentBranch != "" {
+		return m.preflight.CurrentBranch
+	}
+	return m.opts.Current
+}
+
+// landedOptions lists the choices after a merge.
+func (m *landModel) landedOptions() []landOption {
+	label := m.opts.BranchPRLabel
+	if label == "" {
+		label = "Open PR for " + m.currentBranch()
+	}
+	return []landOption{
+		{action: LandOpenPR, label: label, keys: "o"},
+		{action: LandKeep, label: "Done", keys: "d/esc"},
+	}
+}
+
+// handleLandedKey moves the cursor and chooses a post-merge action.
+func (m *landModel) handleLandedKey(key tea.KeyPressMsg) tea.Cmd {
+	if m.busy {
+		return nil
+	}
+	m.note = ""
+	options := m.landedOptions()
+	switch key.String() {
+	case "up", "k":
+		m.cursor = (m.cursor - 1 + len(options)) % len(options)
+	case "down", "j":
+		m.cursor = (m.cursor + 1) % len(options)
+	case "enter":
+		if options[m.cursor].action == LandOpenPR {
+			return m.startPublish()
+		}
+		return m.finishLanded()
+	case "o":
+		return m.startPublish()
+	case "d", "b", "esc", "q", "ctrl+c":
+		return m.finishLanded()
+	}
+	return nil
+}
+
+// finishLanded ends the screen after a merge, keeping the merge result.
+func (m *landModel) finishLanded() tea.Cmd {
+	m.finished = true
+	return tea.Quit
 }
 
 // signingView renders the request to sign every commit on the branch.
@@ -518,10 +615,19 @@ func (m *landModel) options() []landOption {
 		})
 		return options
 	}
-	options := []landOption{
-		{action: LandMerge, label: "Merge into " + m.preflight.CurrentBranch, keys: "m"},
-		{action: LandSwitch, label: "Switch to branch " + m.opts.Branch, keys: "c"},
+	// The options follow the usual flow: sign, merge, then open the PR.
+	options := make([]landOption, 0, 5)
+	if m.canSign() {
+		options = append(options, landOption{
+			action: LandSign,
+			label:  "Sign every commit",
+			keys:   "s",
+		})
 	}
+	options = append(options,
+		landOption{action: LandMerge, label: "Merge into " + m.preflight.CurrentBranch, keys: "m"},
+		landOption{action: LandSwitch, label: "Switch to branch " + m.opts.Branch, keys: "c"},
+	)
 	if m.canOpenPR() {
 		label := m.opts.PRLabel
 		if label == "" {
@@ -531,13 +637,6 @@ func (m *landModel) options() []landOption {
 			action: LandOpenPR,
 			label:  label,
 			keys:   "o",
-		})
-	}
-	if m.canSign() {
-		options = append(options, landOption{
-			action: LandSign,
-			label:  "Sign every commit",
-			keys:   "s",
 		})
 	}
 	return append(options, landOption{
@@ -565,6 +664,9 @@ func (m *landModel) canSign() bool {
 // canOpenPR reports whether the ready view may offer opening a pull request.
 // The recovery view keeps o for overwriting stale change files.
 func (m *landModel) canOpenPR() bool {
+	if m.landed {
+		return m.opts.OpenBranchPR != nil
+	}
 	return m.opts.OpenPR != nil && m.problem == nil
 }
 
@@ -572,6 +674,9 @@ func (m *landModel) canOpenPR() bool {
 func (m *landModel) handleKey(key tea.KeyPressMsg) tea.Cmd {
 	if m.signing {
 		return m.handleSignKey(key)
+	}
+	if m.landed {
+		return m.handleLandedKey(key)
 	}
 	m.note = ""
 	switch key.String() {
@@ -704,6 +809,13 @@ func (m *landModel) choose(action LandAction) tea.Cmd {
 		return nil
 	}
 	m.result = &LandResult{Action: action}
+	if action == LandMerge && m.opts.OpenBranchPR != nil {
+		// The merge is done. Stay open for the follow-up pull request.
+		m.landed = true
+		m.cursor = 0
+		m.note = ""
+		return nil
+	}
 	m.finished = true
 	return tea.Quit
 }
@@ -789,6 +901,9 @@ func (m *landModel) startPublish() tea.Cmd {
 // publishRequest captures the OpenPR callback for tea.Exec.
 func (m *landModel) publishRequest() *publishCommand {
 	open := m.opts.OpenPR
+	if m.landed {
+		open = m.opts.OpenBranchPR
+	}
 	return &publishCommand{open: open}
 }
 
@@ -801,7 +916,12 @@ func (m *landModel) finishPublish(msg publishDoneMsg) tea.Cmd {
 		return nil
 	}
 	pr := msg.pr
-	m.result = &LandResult{Action: LandOpenPR, PR: &pr}
+	if m.landed {
+		// The merge stays the landing's action; the PR rides along.
+		m.result = &LandResult{Action: LandMerge, PR: &pr}
+	} else {
+		m.result = &LandResult{Action: LandOpenPR, PR: &pr}
+	}
 	m.finished = true
 	return tea.Quit
 }

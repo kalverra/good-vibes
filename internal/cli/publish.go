@@ -22,6 +22,8 @@ type prFlags struct {
 	base   string
 	remote string
 	dryRun bool
+	// current publishes the checked-out branch instead of the run branch.
+	current bool
 }
 
 func (c *command) prCmd() *cobra.Command {
@@ -36,7 +38,8 @@ func (c *command) prCmd() *cobra.Command {
 		Example: `good-vibes pr rate-limit-api
 good-vibes pr rate-limit-api --ready
 good-vibes pr auth-core api-gateway --dry-run
-good-vibes pr --all`,
+good-vibes pr --all
+good-vibes pr rate-limit-api --current`,
 		Args: cobra.ArbitraryArgs,
 		RunE: func(cmd *cobra.Command, args []string) error {
 			return c.runPR(cmd.Context(), args, flags)
@@ -49,8 +52,12 @@ good-vibes pr --all`,
 	cmd.Flags().StringVar(&flags.base, "base", "", "base branch for the pull request (single change only)")
 	cmd.Flags().StringVar(&flags.remote, "remote", "", "git remote to push branches to (default from config)")
 	cmd.Flags().BoolVar(&flags.dryRun, "dry-run", false, "show what would be pushed and opened without mutating")
+	cmd.Flags().BoolVar(&flags.current, "current", false,
+		"publish the checked-out branch, for a run already merged into a feature branch (one change only)")
 	cmd.MarkFlagsMutuallyExclusive("draft", "ready")
 	cmd.MarkFlagsMutuallyExclusive("all", "base")
+	cmd.MarkFlagsMutuallyExclusive("all", "current")
+	cmd.MarkFlagsMutuallyExclusive("dry-run", "current")
 	return cmd
 }
 
@@ -73,6 +80,10 @@ func (c *command) runPR(ctx context.Context, args []string, flags prFlags) error
 	}
 
 	remote := resolvePublishRemote(loaded.Config.Publish, flags.remote)
+
+	if flags.current {
+		return c.runPRCurrent(ctx, dir, loaded.Config, repo, args, flags)
+	}
 
 	runs, err := c.selectRunsForPR(dir, loaded.Config, repo, remote, args, flags.all)
 	if err != nil {
@@ -104,6 +115,46 @@ func (c *command) runPR(ctx context.Context, args []string, flags prFlags) error
 	return err
 }
 
+// runPRCurrent publishes the checked-out branch for one change. It is the
+// follow-up to merging a run into a feature branch.
+func (c *command) runPRCurrent(
+	ctx context.Context,
+	dir string,
+	cfg config.Config,
+	repo *gitx.Repo,
+	slugs []string,
+	flags prFlags,
+) error {
+	if len(slugs) != 1 {
+		return errors.New("--current takes exactly one change slug")
+	}
+	if err := change.ValidateSlug(slugs[0]); err != nil {
+		return err
+	}
+	run, err := orchestrate.NewStore(dir).Latest(slugs[0])
+	if err != nil {
+		if errors.Is(err, orchestrate.ErrNoRun) {
+			return fmt.Errorf("change %q has no run; run `good-vibes implement` first", slugs[0])
+		}
+		return err
+	}
+	branch, err := repo.CurrentBranch()
+	if err != nil {
+		return err
+	}
+	opts := currentBranchOptions{base: flags.base, remote: flags.remote}
+	switch {
+	case flags.draft:
+		draft := true
+		opts.draft = &draft
+	case flags.ready:
+		draft := false
+		opts.draft = &draft
+	}
+	_, err = c.publishCurrentBranch(ctx, dir, cfg, run, branch, opts)
+	return err
+}
+
 func resolvePublishRemote(cfg config.PublishConfig, override string) string {
 	remote := strings.TrimSpace(override)
 	if remote == "" {
@@ -130,6 +181,86 @@ func (c *command) publishSingleRun(
 	}
 	remote := resolvePublishRemote(cfg.Publish, "")
 	return c.publishRuns(ctx, dir, cfg, repo, []*orchestrate.Run{run}, remote, "", cfg.Publish.Draft, false)
+}
+
+// publishCurrentBranch pushes the checked-out branch and opens or updates its
+// pull request against the default branch. It serves the landing flow: after
+// the run branch merges into a feature branch, the feature branch is what
+// ships. The run's own branch and PR state stay untouched, because the PR
+// belongs to the feature branch.
+func (c *command) publishCurrentBranch(
+	ctx context.Context,
+	dir string,
+	cfg config.Config,
+	run *orchestrate.Run,
+	branch string,
+	opts currentBranchOptions,
+) (*publish.Result, error) {
+	if run == nil {
+		return nil, errors.New("publish: no run")
+	}
+	if strings.TrimSpace(branch) == "" {
+		return nil, errors.New("publish: no branch is checked out; check out the feature branch first")
+	}
+	repo := gitx.New(dir)
+	if !repo.IsRepo() {
+		return nil, fmt.Errorf("not a git repository: %s", dir)
+	}
+	prov, err := c.resolvePublishProvider(cfg.Publish, false)
+	if err != nil {
+		return nil, err
+	}
+	remote := resolvePublishRemote(cfg.Publish, opts.remote)
+	candidates, _ := buildPublishCandidates(change.NewStore(cfg.ChangesDir(dir)), []*orchestrate.Run{run})
+	// The feature branch has no published head to protect and no stacked base:
+	// the plan falls back to the default branch.
+	candidates[0].Branch = branch
+	candidates[0].BaseBranch = ""
+	candidates[0].PublishedHead = ""
+
+	planOpts := publish.PlanOptions{
+		ExplicitBase:  opts.base,
+		ConfigBase:    cfg.Publish.Base,
+		Remote:        remote,
+		BranchForSlug: branchForSlugLookup(dir),
+	}
+	// A PR from the base branch into itself is never what a person wants.
+	base, err := publish.ResolveBaseLocal(repo, candidates[0], planOpts, "")
+	if err != nil {
+		return nil, err
+	}
+	if base == branch {
+		return nil, fmt.Errorf(
+			"%s is the base branch; check out the feature branch that holds %s first",
+			branch, run.Slug,
+		)
+	}
+
+	draft := cfg.Publish.Draft
+	if opts.draft != nil {
+		draft = *opts.draft
+	}
+	res, err := publish.Publish(ctx, repo, prov, candidates, publish.Options{
+		PlanOptions: planOpts,
+		Dir:         dir,
+		Draft:       draft,
+		RenderPR: func(_ context.Context, item publish.PlannedItem) (string, string, error) {
+			return renderPRForRevision(cfg, dir, item.Branch, remote, item.Slug, run)
+		},
+	})
+	if err != nil {
+		return nil, err
+	}
+	c.printPublishResult(res, false, draft)
+	return res, nil
+}
+
+// currentBranchOptions are the overrides a caller may pass to publishCurrentBranch.
+type currentBranchOptions struct {
+	base   string
+	remote string
+	// draft overrides publish.draft when set.
+	draft *bool
 }
 
 func (c *command) publishRuns(

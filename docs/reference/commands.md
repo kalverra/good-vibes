@@ -114,7 +114,7 @@ user config. See [configuration](config.md#herdr-app).
 | `good-vibes done <slug>... [--force]` | Close changes and write their ADRs |
 | `good-vibes guide [skill]` | Print the flow, or the rules for one skill |
 | `good-vibes implement <slug> [--harness <name>] [--max-rounds <n>] [--no-pick] [--no-reviewers] [--pick-phases] [--print] [--profile <name>] [--resume] [--reviewer <name>] [--run <name>] [--style <name>] [--teams <n>] [--ui <name>] [--worker <name>]` | Start a session or an orchestrated run |
-| `good-vibes pr [slug...] [--all] [--base <name>] [--draft] [--dry-run] [--ready] [--remote <name>]` | Push finished change branches and open or update pull requests |
+| `good-vibes pr [slug...] [--all] [--base <name>] [--current] [--draft] [--dry-run] [--ready] [--remote <name>]` | Push finished change branches and open or update pull requests. `--current` publishes the checked-out branch for one change, for a run already merged into a feature branch |
 | `good-vibes pr-body <slug> [--remote <name>]` | Draft a concise PR body from a change's ADR or active files |
 | `good-vibes propose <slug> [--amends <name>] [--depends-on <name>] [--ticket <name>] [--title <name>]` | Scaffold a proposal |
 | `good-vibes sign <slug>` | Sign a run's commits again |
@@ -569,10 +569,12 @@ the whole tree.
 | `m` | Merges the branch into the current checkout and stays on it |
 | `c` | Switches the main checkout to the branch |
 | `s` | Signs every commit on the branch, when the branch is unsigned and has checkpoints to replay |
-| `o` | Pushes the branch and opens or updates a pull request (draft by default) |
+| `o` | Pushes the run branch and opens or updates a pull request (draft by default) |
 | `b` / `esc` | Keeps the work on the branch and prints the `commit` command |
 | `p` | Cycles `task` → `phase` → `squash` and replays the branch |
 | `↑` / `↓`, `enter` | Moves and chooses |
+
+The menu lists the options in the usual order: sign (when offered), merge, switch, open PR, keep.
 
 `p` is off for a run that already wrote real commits, because a replay would rewrite them. Keeping the branch leaves the
 main checkout untouched; the replay already happened, so the branch holds the commits.
@@ -584,6 +586,12 @@ replayed with signed commits, so `gpg` pinentry and SSH passphrase prompts have 
 `o` pauses the screen and hands the terminal to `git push` and `gh` so credential and passphrase prompts can read the
 keyboard. On success it exits the screen and prints the PR URL; on failure it stays on the ready view with the error so
 you can retry or keep the branch. In the recovery view, `o` remains stale-change overwrite.
+
+After `m` merges, the screen stays open on a second step: `o` pushes the branch the merge landed on (your feature
+branch) and opens or updates its pull request against the default branch, and `d` / `esc` finishes. This makes sign →
+merge → open PR one sitting. It refuses to open a PR from the base branch itself. If the screen does not run (a
+configured `merge`, or `commit --merge`), or you pick `d`, the landing prints `pr: good-vibes pr <slug> --current` as
+the follow-up.
 
 When the run auto-closed, a finished landing cleans up checkpoint refs and the merged branch and prints
 `closed: <ADRPath>`. Otherwise it prints the next step from the main tree's close-out: `next: good-vibes done <slug>`,

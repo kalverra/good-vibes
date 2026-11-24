@@ -46,10 +46,10 @@ Each step leaves a file the next one reads, and the ADR keeps the decision after
 `good-vibes status` lists active changes. A leftover archive folder from an older version is skipped.
 
 An orchestrated run works in `.good-vibes/worktrees/<slug>`. After the run finishes, `status` keeps reading that
-worktree (or the run's close state once auto-close deletes the change folder) until its work lands in the main
-checkout, so a completed run does not drop back to zero before `good-vibes commit <slug> --merge` or `--checkout`. It
-also flags open reviews with `(reviews D/T)` or `(gate: unapproved)`, and `status <slug>` prints `reviews: D/T passed`
-when `## Reviews` is present, alongside the final gate's stage, the close state, and the path to the run summary.
+worktree (or the run's close state once auto-close deletes the change folder) until its work lands in the main checkout,
+so a completed run does not drop back to zero before `good-vibes commit <slug> --merge` or `--checkout`. It also flags
+open reviews with `(reviews D/T)` or `(gate: unapproved)`, and `status <slug>` prints `reviews: D/T passed` when
+`## Reviews` is present, alongside the final gate's stage, the close state, and the path to the run summary.
 
 When an orchestrated run ends, the binary writes `changes/<slug>/summary.md` with the outcome, totals, phase notes, gate
 result, and open issues. The summary lands with the branch and gives the close-out its facts.
@@ -87,30 +87,29 @@ list, and the rules check and implement enforce on them.
    proposal, the design, the latest handoff, and that phase's tasks. Manual runs work the phases in order and update the
    docs each phase invalidates. Orchestrated runs work in a linked worktree and leave hidden checkpoints; see
    [orchestrated runs](orchestrated-runs.md#worktree-and-main-tree) for landing the branch.
-5. **Close out.** An orchestrated run writes `changes/<slug>/closeout.md` at the end of the run and, with auto-close
-   on (the default), folds it into the decision ADR, refreshes any existing docs index, deletes the change folder, and
+5. **Close out.** An orchestrated run writes `changes/<slug>/closeout.md` at the end of the run and, with auto-close on
+   (the default), folds it into the decision ADR, refreshes any existing docs index, deletes the change folder, and
    records a close checkpoint before landing. See [close-out](orchestrated-runs.md#close-out). For a manual change,
    disabled auto-close, or a failed close-out, the `gv-close` skill reads the proposal, design, run summary when one
-   exists, and handoffs, then writes or fixes `changes/<slug>/closeout.md`, starting with an Overview Mermaid diagram
-   of what shipped. The summary's `Docs checked` section is carried into the ADR as the record of what was
-   judged, so the close-out mentions a doc only when a judgment needs explaining.
+   exists, and handoffs, then writes or fixes `changes/<slug>/closeout.md`, starting with an Overview Mermaid diagram of
+   what shipped. The summary's `Docs checked` section is carried into the ADR as the record of what was judged, so the
+   close-out mentions a doc only when a judgment needs explaining.
 6. **Done.** When a change was not auto-closed during an orchestrated run, `good-vibes done <slug>` writes
    `docs/decisions/<slug>.md` from the proposal and the close-out, then deletes `changes/<slug>/`. It also removes any
    leftover run worktree under `.good-vibes/worktrees/<slug>`, deletes the change's hidden `refs/good-vibes/<slug>/*`
    checkpoint refs, and deletes the local run branch when it is already merged into the current branch. Anything worth
-   keeping must be in the ADR or `docs/` by then. Pass several slugs to close a batch: `done` checks every change
-   before it writes anything, refuses the whole batch when one is not ready, and closes a ready batch in dependency
-   order.
+   keeping must be in the ADR or `docs/` by then. Pass several slugs to close a batch: `done` checks every change before
+   it writes anything, refuses the whole batch when one is not ready, and closes a ready batch in dependency order.
 
 ### Lenses
 
 A repo can add a [lens](../reference/config.md#lenses) that asks for its own section in proposals and designs. `propose`
 writes every proposal-stage lens section and `design` writes every design-stage lens section. `good-vibes check`
 requires the section to be filled while the change is at the stage that writes it: a proposed change needs prose in
-every proposal lens section, and an accepted or designed change needs prose in every design lens section. A section
-that holds only the guidance comment counts as empty. A one-line `Not relevant: why` passes. Later statuses are not
-checked, so adding a lens does not fail changes that already moved past its stage. A guidance file that fails to load
-is one finding on `good-vibes.toml`, not one per change.
+every proposal lens section, and an accepted or designed change needs prose in every design lens section. A section that
+holds only the guidance comment counts as empty. A one-line `Not relevant: why` passes. Later statuses are not checked,
+so adding a lens does not fail changes that already moved past its stage. A guidance file that fails to load is one
+finding on `good-vibes.toml`, not one per change.
 
 ## The TODO contract
 
@@ -143,10 +142,10 @@ a second run of phases needs its own name. A TODO with no `Parallel:` lines runs
 
 ### Complexity and risk ratings
 
-`Complexity: <level> (<reason>)` and `Risk: <level> (<reason>)` lines under a phase heading rate that phase on two
-axes (`low`, `medium`, or `high`). Complexity measures agent failure modes and reasoning depth so `implement.complexity`
-can pick the worker and round budget; risk measures blast radius and automated verification coverage so `implement.risk`
-can pick reviewers, review cadence, and final-gate overrides. Design-level ratings before Phase 1 are rejected, and the
+`Complexity: <level> (<reason>)` and `Risk: <level> (<reason>)` lines under a phase heading rate that phase on two axes
+(`low`, `medium`, or `high`). Complexity measures agent failure modes and reasoning depth so `implement.complexity` can
+pick the worker and round budget; risk measures blast radius and automated verification coverage so `implement.risk` can
+pick reviewers, review cadence, and final-gate overrides. Design-level ratings before Phase 1 are rejected, and the
 change's overall rating is the maximum across its phases per axis (falling back to the proposal only when no phase rates
 that axis).
 
@@ -157,24 +156,23 @@ See [change files](../reference/change-files.md#complexity-and-risk-ratings) for
 `done` copies the proposal's Context, Goals and non-goals, and Decision sections into the ADR, plus any other proposal
 section such as a lens after them in document order, so the decision record never drifts from what was agreed. It then
 appends the close-out's sections: Overview, Consequences, Alternatives considered, Implementation notes, and Follow-ups.
-These carry what the work taught, which the proposal could not know.
-Overview must include a Mermaid diagram showing what shipped; the remaining sections must exist and have content,
-where "None." is enough. A run summary ending in `## Docs checked` adds that section last, so the
-ADR keeps what the final gate judged about the docs the change touched. `done` refuses to close without a close-out
-unless `--force` is passed, and then writes only the proposal's sections. The ADR's summary is the first sentence of
-Decision. Its doc id is `adr-<slug>`, so it cannot collide with a doc named after the change; `done` refuses to run when
-that id is already taken. `done` also stamps `touched` with the code directories the change modified (from the latest
-run's diff, falling back to handoff `Files touched` bullets) and `related` with the ids of touched or checked living
-docs.
+These carry what the work taught, which the proposal could not know. Overview must include a Mermaid diagram showing
+what shipped; the remaining sections must exist and have content, where "None." is enough. A run summary ending in
+`## Docs checked` adds that section last, so the ADR keeps what the final gate judged about the docs the change touched.
+`done` refuses to close without a close-out unless `--force` is passed, and then writes only the proposal's sections.
+The ADR's summary is the first sentence of Decision. Its doc id is `adr-<slug>`, so it cannot collide with a doc named
+after the change; `done` refuses to run when that id is already taken. `done` also stamps `touched` with the code
+directories the change modified (from the latest run's diff, falling back to handoff `Files touched` bullets) and
+`related` with the ids of touched or checked living docs.
 
 ## Drafting a PR body
 
 `good-vibes pr-body <slug>` writes a concise Markdown PR body to stdout, and `good-vibes pr` renders the same body for
-the pushed branch. Both read one change record: a closed change's record comes from its ADR, and an active change's comes
-from the proposal, plus the close-out and run summary when they exist. The output distills the intent, leads the Changes
-section with up to two Mermaid diagrams from Overview (falling back to Decision when Overview has none) followed by
-concise bullets or collapsed detail blocks from Consequences (without a Touched areas block), lists trade-offs in Notes
-when present, and ends with links to the proposal, design, and ADR.
+the pushed branch. Both read one change record: a closed change's record comes from its ADR, and an active change's
+comes from the proposal, plus the close-out and run summary when they exist. The output distills the intent, leads the
+Changes section with up to two Mermaid diagrams from Overview (falling back to Decision when Overview has none) followed
+by concise bullets or collapsed detail blocks from Consequences (without a Touched areas block), lists trade-offs in
+Notes when present, and ends with links to the proposal, design, and ADR.
 
 When a GitHub repository URL is resolved—directly from the configured remote (defaulting to origin, override with
 `--remote`), by resolving an SSH host alias via `ssh -G`, or via `gh repo view`—each link is a permalink to the last
@@ -187,6 +185,9 @@ To push finished branches and open or update pull requests directly, run `good-v
 the title and body (omitting the doc links rather than emitting relative links if no GitHub URL resolves), opens drafts
 by default, orders dependent changes bottom-to-top into a stack, and deletes checkpoint refs while keeping the local
 branch.
+
+After merging a run into a feature branch, `good-vibes pr <slug> --current` pushes the checked-out branch and opens its
+pull request against the default branch. The landing screen offers the same step right after a merge.
 
 ## Closing a batch
 
