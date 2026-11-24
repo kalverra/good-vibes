@@ -48,6 +48,13 @@ layers, and a project can suppress an inherited check with `disabled = true`.
 `closeout.md`. Written when every phase is done, either by an orchestrated run after the final gate approves or by the
 `gv-close` skill. `good-vibes done` folds it into an ADR.
 
+## Close state
+
+The saved outcome of an automatic close: `pending`, `closed`, `skipped`, or `failed`, with the ADR path when closed. A
+run keeps it as `close` in `state.json`, and `status` and the run summary report it. A closed state also carries the
+task counts read before the change folder was deleted, and lets a landing print `closed: <ADRPath>` after the folder is
+gone. It is not the [close-out](#close-out), the file the close reads.
+
 ## ADR
 
 A decision record in `docs/decisions/`. The lasting record of a closed change. The change folder is deleted.

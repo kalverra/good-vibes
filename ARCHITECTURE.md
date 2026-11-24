@@ -39,21 +39,25 @@ flowchart TD
   CLI --> CHECK[check: flow rules and doc guards]
   CLI --> IMPL[implement: session prompt and pre-checks]
   CLI --> ORCH[orchestrate: plans and run loop]
+  CLI --> CLOSING[closing: close checks, ADR, close state]
   CLI --> PUB[publish: push, PR, and stack]
   TPL[templates: embedded files and skills] --> CLI
   CHECK --> DOCS[docs: tree, lint, index]
   CHECK --> GENR[docs/generated: marked regions]
   GENR --> DOCS
   IMPL --> FLOW
+  CLOSING --> FLOW
+  CLOSING --> DOCS
 ```
 
-`cli` parses arguments, calls one package, and prints; `check` and `implement` hold shared judgments; `orchestrate` owns start and resume plans; `publish` pushes branches and opens pull requests. `implement` runs the merged readiness pre-checks before it marks a change implementing or resolves a harness.
+`cli` parses arguments, calls one package, and prints; `check` and `implement` hold shared judgments; `orchestrate` owns start and resume plans; `publish` pushes branches and opens pull requests. `implement` runs the merged readiness pre-checks before it marks a change implementing or resolves a harness. `closing` owns a change's close: the check table, the ADR, the docs index refresh, and the close state. `cli` and `orchestrate` both call it, so `good-vibes done` and auto-close follow one recipe.
 
 ### Orchestration and adapters
 
 ```mermaid
 flowchart TD
   ORCH[orchestrate: plans, drafts, run record, lanes, rounds, final gate] --> GATE[gate: fixes, checks, changed-file guard]
+  ORCH --> CLOSING[closing: close checks, ADR, close state]
   ORCH --> HARNESS[harness: one request shape]
   HARNESS --> CL[Claude]
   HARNESS --> OC[OpenCode]
@@ -65,7 +69,7 @@ flowchart TD
 ```
 
 `orchestrate` owns the start plan, resume plan, and draft rules; `tui` renders and edits a draft it does not compute.
-`runner` changes where a turn runs, never what runs; `herdr` is a display whose absence never changes a result.
+`runner` changes where a turn runs, never what runs; `herdr` is a display whose absence never changes a result. Auto-close calls `closing`, so it follows the same recipe as `good-vibes done`.
 
 ### Storage and read models
 

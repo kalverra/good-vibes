@@ -335,7 +335,7 @@ auto-close, and new `Prepare` table tests cover every check and the rollback)
 - [x] Switch `runner.autoClose` to `SkipReason`, `Prepare`, and `Apply` with a `Record` that snapshots the close
       checkpoint and calls `orchestrate.Materialize`; delete `autoCloseDocIDCheck`, `rollbackAutoClose`, and
       `refreshDocsIndexes`; cover rollback on a failing `Record` and the handoff provenance fallback
-- [ ] Docs: amend `ARCHITECTURE.md` "Code map" (Entry and flow, plus Orchestration and adapters) to show `closing` as
+- [x] Docs: amend `ARCHITECTURE.md` "Code map" (Entry and flow, plus Orchestration and adapters) to show `closing` as
       the one module `cli` and `orchestrate` call to close a change; update `docs/reference/commands.md` (`done`
       refreshes the docs index, the new `forced:` names) and `docs/concepts/change-lifecycle.md` step 6; add a
       `Close state` term to `GLOSSARY.md` if the code coins it

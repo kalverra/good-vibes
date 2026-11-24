@@ -95,11 +95,13 @@ list, and the rules check and implement enforce on them.
    what shipped. The summary's `Docs checked` section is carried into the ADR as the record of what was judged, so the
    close-out mentions a doc only when a judgment needs explaining.
 6. **Done.** When a change was not auto-closed during an orchestrated run, `good-vibes done <slug>` writes
-   `docs/decisions/<slug>.md` from the proposal and the close-out, then deletes `changes/<slug>/`. It also removes any
-   leftover run worktree under `.good-vibes/worktrees/<slug>`, deletes the change's hidden `refs/good-vibes/<slug>/*`
-   checkpoint refs, and deletes the local run branch when it is already merged into the current branch. Anything worth
-   keeping must be in the ADR or `docs/` by then. Pass several slugs to close a batch: `done` checks every change before
-   it writes anything, refuses the whole batch when one is not ready, and closes a ready batch in dependency order.
+   `docs/decisions/<slug>.md` from the proposal and the close-out, refreshes any existing docs index, then deletes
+   `changes/<slug>/`. It also removes any leftover run worktree under `.good-vibes/worktrees/<slug>`, deletes the
+   change's hidden `refs/good-vibes/<slug>/*` checkpoint refs, and deletes the local run branch when it is already
+   merged into the current branch. Anything worth keeping must be in the ADR or `docs/` by then. Pass several slugs to
+   close a batch: `done` checks every change before it writes anything, refuses the whole batch when one is not ready,
+   and closes a ready batch in dependency order. `--force` skips the unfinished-task, open-review, missing close-out,
+   existing-ADR, and final-gate checks; an incomplete close-out is still refused.
 
 ### Lenses
 

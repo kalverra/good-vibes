@@ -178,9 +178,10 @@ never fetches.
 
 `done` refuses to run while `## TODO` tasks or `## Reviews` checkboxes are unchecked, while the latest run is unfinished
 or its final gate is not `approved`, while `changes/<slug>/closeout.md` is missing, or while another doc already owns
-`adr-<slug>`. Write the close-out with the `gv-close` skill when it is missing. `--force` closes the change anyway,
-without a close-out or an approved gate, and replaces an existing ADR; it prints the checks it skipped. An incomplete
-close-out is refused even with `--force`.
+`adr-<slug>`. Write the close-out with the `gv-close` skill when it is missing. `--force` closes the change anyway and
+replaces an existing ADR. It skips `unfinished-tasks`, `open-reviews`, `missing close-out`, `existing-ADR`, and
+`final-gate`, and prints them on one `forced: skipped ...` line. A rejected change, an incomplete close-out, an
+unfinished run, and an ADR id clash are refused even with `--force`.
 
 `good-vibes done a b c` takes several slugs. It checks every change before it writes anything, and a batch with any
 problem writes nothing: one block per change names every reason, then a line counts the changes that are not ready.
@@ -190,12 +191,13 @@ unrelated changes keep the order you gave them. A dependency outside the batch n
 
 The ADR lands at `docs/decisions/<slug>.md` with id `adr-<slug>`, `touched` set to the modified code directories (from
 the run diff or handoff `Files touched`), and `related` set to touched or checked living doc ids. Every other `##`
-proposal section follows the three standard ones into the ADR, so a lens section survives `done`. After each close,
-`done` removes any leftover run worktree and any leftover lane worktrees and branches (`<slug>-p<n>`), deletes the
-`refs/good-vibes/<slug>/*` checkpoint refs, and deletes the local change branch when it is already merged into `HEAD`. A
-write failure halfway through a batch stops it and the error names what closed and what did not; the dependency order
-keeps the closed changes a consistent prefix. A cleanup failure does not undo a close: the rest of the batch still
-closes and the command exits non-zero with the list.
+proposal section follows the three standard ones into the ADR, so a lens section survives `done`. Each close refreshes
+an existing docs index (`docs/llms.txt`, any `own_map` type map, and the configured nav) with the project name, so
+`check` reports no stale index. After each close, `done` removes any leftover run worktree and any leftover lane
+worktrees and branches (`<slug>-p<n>`), deletes the `refs/good-vibes/<slug>/*` checkpoint refs, and deletes the local
+change branch when it is already merged into `HEAD`. A write failure halfway through a batch stops it and the error names
+what closed and what did not; the dependency order keeps the closed changes a consistent prefix. A cleanup failure does
+not undo a close: the rest of the batch still closes and the command exits non-zero with the list.
 
 `check` reports a `depends` error when `depends_on` names an invalid slug, repeats an entry, names the change itself, or
 points at a missing or rejected change. It also reports a cycle across active changes, such as `a -> b -> a`. An open
