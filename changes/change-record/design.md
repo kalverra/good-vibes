@@ -198,6 +198,6 @@ drift)
 - [x] Change `RenderPRBody` and `PRTitle` to take a `Record`; delete `PRBodyInput` and `parsePRBodySource`; switch
       `pr-body` and `publish` to `ReadRecord` and pass `rec.Paths` to the link resolver; delete `loadPRBodySourceAt`,
       `readPRFileAt`, and `readPRFile`; convert the renderer tests to `MemSource` fixtures with the same expected bodies
-- [ ] Docs: update `docs/concepts/change-lifecycle.md` "Drafting a PR body" to say pr-body and publish read one change
+- [x] Docs: update `docs/concepts/change-lifecycle.md` "Drafting a PR body" to say pr-body and publish read one change
       record (closed from the ADR, active from proposal, close-out, and summary), and check `docs/reference/commands.md`
       still holds

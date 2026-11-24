@@ -169,11 +169,12 @@ docs.
 
 ## Drafting a PR body
 
-`good-vibes pr-body <slug>` writes a concise Markdown PR body to stdout. For a closed change, it reads the ADR; for an
-active change, it falls back to the proposal plus any close-out and run summary. The output distills the intent, leads
-the Changes section with up to two Mermaid diagrams from Overview (falling back to Decision when Overview has none)
-followed by concise bullets or collapsed detail blocks from Consequences (without a Touched areas block), lists
-trade-offs in Notes when present, and ends with links to the proposal, design, and ADR.
+`good-vibes pr-body <slug>` writes a concise Markdown PR body to stdout, and `good-vibes pr` renders the same body for
+the pushed branch. Both read one change record: a closed change's record comes from its ADR, and an active change's comes
+from the proposal, plus the close-out and run summary when they exist. The output distills the intent, leads the Changes
+section with up to two Mermaid diagrams from Overview (falling back to Decision when Overview has none) followed by
+concise bullets or collapsed detail blocks from Consequences (without a Touched areas block), lists trade-offs in Notes
+when present, and ends with links to the proposal, design, and ADR.
 
 When a GitHub repository URL is resolved—directly from the configured remote (defaulting to origin, override with
 `--remote`), by resolving an SSH host alias via `ssh -G`, or via `gh repo view`—each link is a permalink to the last
@@ -182,10 +183,10 @@ after `done`. Without a GitHub URL, `pr-body` falls back to repo-relative paths 
 [commands reference](../reference/commands.md) for flags.
 
 To push finished branches and open or update pull requests directly, run `good-vibes pr <slug...>` (or
-`good-vibes pr --all` for every unmerged finished run). `pr` renders the title from the ADR or proposal and the body
-with `pr-body` against the pushed branch (omitting the doc links rather than emitting relative links if no GitHub URL
-resolves), opens drafts by default, orders dependent changes bottom-to-top into a stack, and deletes checkpoint refs
-while keeping the local branch.
+`good-vibes pr --all` for every unmerged finished run). `pr` reads the same record as `pr-body` at the pushed branch for
+the title and body (omitting the doc links rather than emitting relative links if no GitHub URL resolves), opens drafts
+by default, orders dependent changes bottom-to-top into a stack, and deletes checkpoint refs while keeping the local
+branch.
 
 ## Closing a batch
 
