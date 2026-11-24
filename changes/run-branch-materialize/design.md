@@ -197,6 +197,10 @@ Parallel: callers
 Complexity: medium (one call site, but it sits inside the run lock, group landing, and auto-close rollback)
 Risk: medium (every `unsigned` and `sign` run commits through it; run and auto-close tests cover it)
 
-- [ ] Make `runner.materialize` keep only its `implement.commit` gate and call `Materialize` on the run worktree with
+- [x] Make `runner.materialize` keep only its `implement.commit` gate and call `Materialize` on the run worktree with
       `Per: PerTask`. Keep the auto-close rollback and the group landing call working, with a test that a failed replay
       leaves `BranchHead` and `CommitPer` unchanged.
+
+## Reviews
+
+- [x] Final review: claude@claude-opus-5-5

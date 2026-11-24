@@ -151,22 +151,19 @@ func newGroupLane(
 }
 
 // materialize writes real commits when implement.commit asks for them. A run
-// lane replays its own checkpoints; group lanes leave commits to landing.
+// lane replays its own checkpoints; group lanes leave commits to landing. The
+// caller saves the run under its lock, so this never calls Store.Materialize.
 func (r *runner) materialize() error {
 	mode := r.opts.Config.Implement.Commit
 	if mode != config.CommitUnsigned && mode != config.CommitSign {
 		return nil
 	}
-	plans, err := CommitPlans(r.run, PerTask)
-	if err != nil {
-		return err
-	}
-	sign := mode == config.CommitSign
-	head, err := r.worktree.Replay(r.run.Branch, r.run.Base, plans, sign)
+	_, err := Materialize(r.worktree, r.run, MaterializeOptions{
+		Per:  PerTask,
+		Sign: mode == config.CommitSign,
+	})
 	if err != nil {
 		return fmt.Errorf("write commit: %w", err)
 	}
-	r.run.BranchHead = head
-	r.run.CommitPer = PerTask
 	return nil
 }
