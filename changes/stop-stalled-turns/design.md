@@ -238,7 +238,7 @@ configured command)
   `workerAttempt` and run from the worktree. Cover the "Lapse mid-run", "Check not opted in", and "Check timeout and
   cancel" scenarios. Update `docs/reference/config.md`, `internal/config/defaults.toml`, and
   `docs/concepts/implement-sessions.md` (a session has no round loop, so `each_turn` has no effect there).
-- [ ] Add the `each_turn` limits to `validatePreChecks` (the 5s cap and the verify and final-gate duplicate check) and
+- [x] Add the `each_turn` limits to `validatePreChecks` (the 5s cap and the verify and final-gate duplicate check) and
       the `Warn` hook for a check slower than two seconds, wired to the run's report line and the session's output.
       Cover the "Config limits" and "Slow check warning" scenarios.
 - [ ] Docs: in `docs/reference/config.md` and the `defaults.toml` comment, replace the `lint` pre-check example (it runs

@@ -606,6 +606,7 @@ func (c *command) runSingle(
 	if err := implement.RunPreChecks(ctx, implement.PreCheckOptions{
 		Dir:    dir,
 		Checks: cfg.Implement.PreChecks,
+		Warn:   func(line string) { writef(c.app.Stdout, "%s\n", line) },
 	}); err != nil {
 		return err
 	}

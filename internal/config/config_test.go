@@ -2389,6 +2389,24 @@ func TestLoadPreCheckValidation(t *testing.T) {
 			content: "[implement.pre_checks.focus]\nrun = \"true\"\nremedy = \"fix it\"\ntimeout = \"-1s\"\n",
 			want:    "implement.pre_checks.focus.timeout must be greater than zero",
 		},
+		{
+			name: "each_turn timeout over the cap",
+			content: "[implement.pre_checks.focus]\nrun = \"true\"\nremedy = \"fix it\"\n" +
+				"each_turn = true\ntimeout = \"30s\"\n",
+			want: "implement.pre_checks.focus.timeout \"30s\" exceeds the 5s cap for an each_turn check",
+		},
+		{
+			name: "each_turn repeats a verify command with different spacing",
+			content: "[implement.pre_checks.focus]\nrun = \"go  test ./...\"\nremedy = \"fix it\"\n" +
+				"each_turn = true\n\n[[implement.verify.checks]]\nname = \"test\"\nrun = \"go test ./...\"\n",
+			want: "implement.pre_checks.focus.run \"go  test ./...\" repeats the implement.verify check \"test\"",
+		},
+		{
+			name: "each_turn repeats a final gate command",
+			content: "[implement.pre_checks.focus]\nrun = \"go test ./...\"\nremedy = \"fix it\"\n" +
+				"each_turn = true\n\n[[implement.final.verify.checks]]\nname = \"final-test\"\nrun = \"go test  ./...\"\n",
+			want: "implement.pre_checks.focus.run \"go test ./...\" repeats the implement.final.verify check \"final-test\"",
+		},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
@@ -2410,6 +2428,49 @@ func TestLoadDisabledPreCheckNeedsNoCommand(t *testing.T) {
 	got := load(t, config.Options{Dir: dir, UserConfigPath: filepath.Join(dir, "absent.toml")})
 
 	assert.True(t, got.Config.Implement.PreChecks["focus"].Disabled)
+}
+
+func TestLoadPreCheckLimitsApplyOnlyToEachTurn(t *testing.T) {
+	t.Parallel()
+	dir := t.TempDir()
+	write(t, filepath.Join(dir, config.ProjectFile), `
+[implement.pre_checks.focus]
+run = "go  test ./..."
+remedy = "fix it"
+timeout = "30s"
+
+[[implement.verify.checks]]
+name = "test"
+run = "go test ./..."
+
+[[implement.final.verify.checks]]
+name = "final-test"
+run = "go test ./..."
+`)
+
+	got := load(t, config.Options{Dir: dir, UserConfigPath: filepath.Join(dir, "absent.toml")})
+
+	check := got.Config.Implement.PreChecks["focus"]
+	assert.False(t, check.EachTurn)
+	assert.Equal(t, 30*time.Second, check.TimeoutDuration(),
+		"a start-only check keeps its long timeout and its duplicate command")
+}
+
+func TestLoadEachTurnPreCheckDefaultsToTheCap(t *testing.T) {
+	t.Parallel()
+	dir := t.TempDir()
+	write(t, filepath.Join(dir, config.ProjectFile), `
+[implement.pre_checks.focus]
+run = "focus"
+remedy = "Open the gate."
+each_turn = true
+`)
+
+	got := load(t, config.Options{Dir: dir, UserConfigPath: filepath.Join(dir, "absent.toml")})
+
+	check := got.Config.Implement.PreChecks["focus"]
+	assert.True(t, check.EachTurn)
+	assert.Equal(t, config.MaxEachTurnTimeout, check.TimeoutDuration())
 }
 
 func TestKeysListsSchema(t *testing.T) {

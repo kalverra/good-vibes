@@ -198,6 +198,57 @@ func TestPreCheckTimeoutDuration(t *testing.T) {
 	)
 }
 
+func TestRunPreChecksWarnsAboutSlowCheck(t *testing.T) {
+	t.Parallel()
+	t.Run("slow check warns once", func(t *testing.T) {
+		t.Parallel()
+		var warnings []string
+		err := implement.RunPreChecks(t.Context(), implement.PreCheckOptions{
+			Checks: map[string]config.PreCheckConfig{
+				"focus": {Run: "focus", Remedy: "Open the gate."},
+			},
+			Exec: func(context.Context, string, string) (string, error) {
+				time.Sleep(implement.SlowPreCheckThreshold + 20*time.Millisecond)
+				return "", nil
+			},
+			Warn: func(line string) { warnings = append(warnings, line) },
+		})
+		require.NoError(t, err)
+		require.Len(t, warnings, 1)
+		assert.Contains(t, warnings[0], "focus")
+		assert.Contains(t, warnings[0], "took")
+	})
+
+	t.Run("fast check stays quiet", func(t *testing.T) {
+		t.Parallel()
+		warned := false
+		err := implement.RunPreChecks(t.Context(), implement.PreCheckOptions{
+			Checks: map[string]config.PreCheckConfig{
+				"focus": {Run: "focus", Remedy: "Open the gate."},
+			},
+			Exec: func(context.Context, string, string) (string, error) {
+				return "", nil
+			},
+			Warn: func(string) { warned = true },
+		})
+		require.NoError(t, err)
+		assert.False(t, warned)
+	})
+
+	t.Run("nil warn is safe", func(t *testing.T) {
+		t.Parallel()
+		err := implement.RunPreChecks(t.Context(), implement.PreCheckOptions{
+			Checks: map[string]config.PreCheckConfig{
+				"focus": {Run: "focus", Remedy: "Open the gate."},
+			},
+			Exec: func(context.Context, string, string) (string, error) {
+				return "", nil
+			},
+		})
+		require.NoError(t, err)
+	})
+}
+
 func TestRunPreChecksRunsBuiltinAfterConfigured(t *testing.T) {
 	t.Parallel()
 	var ran []string

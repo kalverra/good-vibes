@@ -17,6 +17,11 @@ import (
 // stdout open can outlive its timeout.
 const preCheckWaitDelay = 2 * time.Second
 
+// SlowPreCheckThreshold is the time after which a pre-check gets a warning.
+// A readiness check reads machine state, so anything this slow is worth naming
+// before a person mistakes it for a stall.
+const SlowPreCheckThreshold = 2 * time.Second
+
 // PreCheckExec runs one pre-check command from dir and returns its combined
 // output. Tests inject a fake; nil runs sh -c.
 type PreCheckExec func(ctx context.Context, dir, command string) (string, error)
@@ -45,6 +50,9 @@ type PreCheckOptions struct {
 	// EachTurn runs only the enabled checks with each_turn = true. It is the
 	// pass before a worker turn; start and resume leave it false.
 	EachTurn bool
+	// Warn reports a check slower than SlowPreCheckThreshold. It receives a
+	// line that names the check and its time. Nil drops the warning.
+	Warn func(string)
 	// Builtin are the checks the binary runs itself. They run after the
 	// configured checks, in slice order.
 	Builtin []BuiltinCheck
@@ -71,12 +79,15 @@ func RunPreChecks(ctx context.Context, opts PreCheckOptions) error {
 		}
 		timeout := check.TimeoutDuration()
 		checkCtx, cancel := context.WithTimeout(ctx, timeout)
+		started := time.Now()
 		output, err := exec(checkCtx, opts.Dir, check.Run)
+		elapsed := time.Since(started)
 		timedOut := errors.Is(checkCtx.Err(), context.DeadlineExceeded)
 		cancel()
 		if ctxErr := ctx.Err(); ctxErr != nil {
 			return ctxErr
 		}
+		warnSlowCheck(opts.Warn, name, elapsed)
 		if err == nil {
 			continue
 		}
@@ -95,10 +106,14 @@ func RunPreChecks(ctx context.Context, opts PreCheckOptions) error {
 		if err := ctx.Err(); err != nil {
 			return err
 		}
-		if err := check.Run(ctx); err != nil {
-			if ctxErr := ctx.Err(); ctxErr != nil {
-				return ctxErr
-			}
+		started := time.Now()
+		err := check.Run(ctx)
+		elapsed := time.Since(started)
+		if ctxErr := ctx.Err(); ctxErr != nil {
+			return ctxErr
+		}
+		warnSlowCheck(opts.Warn, check.Name, elapsed)
+		if err != nil {
 			failures = append(failures, preCheckFailure{
 				name:   check.Name,
 				reason: err.Error(),
@@ -110,6 +125,15 @@ func RunPreChecks(ctx context.Context, opts PreCheckOptions) error {
 		return nil
 	}
 	return errors.New(formatPreCheckFailures(failures))
+}
+
+// warnSlowCheck calls warn for a check slower than SlowPreCheckThreshold,
+// naming the check and its time. It changes no pass or fail result.
+func warnSlowCheck(warn func(string), name string, elapsed time.Duration) {
+	if warn == nil || elapsed <= SlowPreCheckThreshold {
+		return
+	}
+	warn(fmt.Sprintf("slow pre-check: %s took %s", name, elapsed.Round(10*time.Millisecond)))
 }
 
 // preCheckFailure is one check that did not pass.

@@ -349,6 +349,29 @@ func TestEachTurnPreCheckCanceledContextStopsRun(t *testing.T) {
 	assert.Equal(t, 2, calls)
 }
 
+func TestEachTurnPreCheckReportsSlowCheck(t *testing.T) {
+	t.Parallel()
+	dir, cfg := newRunProject(t)
+	cfg = startWithEachTurnCheck(t, cfg)
+	calls := 0
+	exec := func(context.Context, string, string) (string, error) {
+		calls++
+		if calls == 2 {
+			time.Sleep(implement.SlowPreCheckThreshold + 20*time.Millisecond)
+		}
+		return "", nil
+	}
+	fake := &fakeHarness{}
+
+	run, output, err := startWithPreChecks(t, dir, cfg, fake, nil, exec)
+
+	require.NoError(t, err, output)
+	assert.Equal(t, orchestrate.Done, run.Status)
+	assert.Contains(t, output, "slow pre-check:")
+	assert.Contains(t, output, "focus",
+		"a slow per-turn check names itself on the run's report line")
+}
+
 func TestResumePreCheckPassContinuesRun(t *testing.T) {
 	t.Parallel()
 	dir, cfg := newRunProject(t)

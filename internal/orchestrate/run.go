@@ -82,6 +82,23 @@ type Options struct {
 	warmer warmer
 }
 
+// warnPreCheck reports a slow pre-check before a runner exists. It writes to
+// the live observer when one is attached, otherwise to the plain stream.
+func warnPreCheck(opts Options, line string) {
+	if opts.Observer != nil {
+		opts.Observer.Observe(Event{
+			Kind:   EventLog,
+			At:     opts.Now(),
+			Change: opts.Slug,
+			Mode:   opts.Mode,
+			Detail: "gv",
+			Log:    line,
+		})
+		return
+	}
+	_, _ = fmt.Fprintln(opts.Stdout, line)
+}
+
 // Start runs a change through the worker and reviewer loop. It returns the run
 // record on success and when it stops; a stop wraps ErrStopped.
 func Start(ctx context.Context, opts Options) (*Run, error) {
@@ -127,6 +144,7 @@ func Start(ctx context.Context, opts Options) (*Run, error) {
 		Dir:     opts.ProjectDir,
 		Checks:  opts.Config.Implement.PreChecks,
 		Exec:    opts.PreCheckExec,
+		Warn:    func(line string) { warnPreCheck(opts, line) },
 		Builtin: recipeChecks(opts, savedRecipeRun(opts, runs)),
 	}); err != nil {
 		return nil, err

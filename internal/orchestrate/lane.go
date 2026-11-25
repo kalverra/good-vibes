@@ -1449,6 +1449,7 @@ func (l *lane) checkEnvironment(ctx context.Context) error {
 		Checks:   checks,
 		Exec:     l.r.opts.PreCheckExec,
 		EachTurn: true,
+		Warn:     func(line string) { l.r.report("%s", line) },
 	})
 	if err == nil {
 		return nil

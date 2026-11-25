@@ -1979,7 +1979,8 @@ func validateDuration(key, value string) error {
 
 // validatePreChecks checks every [implement.pre_checks.<name>] table. A name
 // must be usable, an enabled check must say what to run and how to fix it, and
-// a timeout must be a positive duration.
+// a timeout must be a positive duration. An each_turn check must fit the
+// per-turn cap and must not repeat a verify or final-gate command.
 func (c Config) validatePreChecks() error {
 	for _, name := range sortedMapKeys(c.Implement.PreChecks) {
 		key := "implement.pre_checks." + name
@@ -1998,6 +1999,7 @@ func (c Config) validatePreChecks() error {
 				return fmt.Errorf("%s.remedy must not be empty", key)
 			}
 		}
+		var timeout time.Duration
 		if check.Timeout != "" {
 			parsed, err := time.ParseDuration(check.Timeout)
 			if err != nil {
@@ -2006,9 +2008,47 @@ func (c Config) validatePreChecks() error {
 			if parsed <= 0 {
 				return fmt.Errorf("%s.timeout must be greater than zero", key)
 			}
+			timeout = parsed
+		}
+		if check.Disabled || !check.EachTurn {
+			continue
+		}
+		if timeout > MaxEachTurnTimeout {
+			return fmt.Errorf(
+				"%s.timeout %q exceeds the %s cap for an each_turn check; move heavy work to implement.verify",
+				key, check.Timeout, MaxEachTurnTimeout,
+			)
+		}
+		if gate, gateCheck, ok := c.gateCommand(check.Run); ok {
+			return fmt.Errorf(
+				"%s.run %q repeats the %s check %q; an each_turn check must not run a gate command",
+				key, check.Run, gate, gateCheck,
+			)
 		}
 	}
 	return nil
+}
+
+// gateCommand finds the verify or final-gate check whose command matches run
+// after whitespace is collapsed. It compares command strings only, so the rule
+// needs no knowledge of the project's language or tools.
+func (c Config) gateCommand(run string) (gate, check string, ok bool) {
+	normalized := strings.Join(strings.Fields(run), " ")
+	gates := []struct {
+		key    string
+		checks []CheckConfig
+	}{
+		{"implement.verify", c.Implement.Verify.Checks},
+		{"implement.final.verify", c.Implement.Final.Verify.Checks},
+	}
+	for _, gate := range gates {
+		for _, candidate := range gate.checks {
+			if strings.Join(strings.Fields(candidate.Run), " ") == normalized {
+				return gate.key, candidate.Name, true
+			}
+		}
+	}
+	return "", "", false
 }
 
 // validateVerifyGates checks both plain gates.
