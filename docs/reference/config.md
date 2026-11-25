@@ -216,14 +216,14 @@ prices still come from models.dev.
 ## Pre-checks
 
 `implement.pre_checks` names readiness commands that must pass before an implement session starts. Each table is one
-check: `run` is the shell command, `remedy` says what to do when it fails, and optional `timeout` and `disabled` complete
-the entry.
+check: `run` is the shell command, `remedy` says what to do when it fails, and optional `timeout` and `disabled`
+complete the entry.
 
 ```toml
-[implement.pre_checks.focus]
-run = "agents ticket status --check-focus"
-remedy = "Clear the focus gate or allow this change, then rerun implement."
-timeout = "10s"                                      # optional; default 10s
+[implement.pre_checks.lint]
+run = "golangci-lint run ./..."
+remedy = "Fix the lint errors, then rerun implement."
+timeout = "120s"                                     # optional; default 10s
 ```
 
 The session validates the change first, then runs each enabled check in name order from the project root with the
@@ -237,13 +237,13 @@ The checks merge by name across config layers. A project entry with the same nam
 project can change one remedy or suppress an inherited user-wide check:
 
 ```toml
-[implement.pre_checks.focus]
+[implement.pre_checks.lint]
 disabled = true
 ```
 
-Names use lowercase letters, digits, and single hyphens. An enabled check needs both `run` and `remedy`; a disabled check
-needs neither. `timeout` must be a positive duration. Commands are trusted configuration, like verify commands: keep
-them read-only and fast, because no sandbox or changed-file guard applies.
+Names use lowercase letters, digits, and single hyphens. An enabled check needs both `run` and `remedy`; a disabled
+check needs neither. `timeout` must be a positive duration. Commands are trusted configuration, like verify commands:
+keep them read-only and fast, because no sandbox or changed-file guard applies.
 
 ## Orchestrated runs
 
@@ -614,9 +614,9 @@ example `review_generated = ["internal/db/**"]`. The built-in list marks common 
 A deleted file uses its first removed hunk, and a rename is judged by its new path.
 
 A git attribute wins over the lists. `linguist-generated`, `linguist-vendored`, or `gitlab-generated` set to `true`
-marks a file; `false` or `unset` keeps it in review. Set `go.sum linguist-generated=false` in `.gitattributes` to pull
-a built-in match back into review. The reviewer's index marks each generated file with its reason and leaves its patch
-in `generated.diff`.
+marks a file; `false` or `unset` keeps it in review. Set `go.sum linguist-generated=false` in `.gitattributes` to pull a
+built-in match back into review. The reviewer's index marks each generated file with its reason and leaves its patch in
+`generated.diff`.
 
 ### Reviewer standards and prompts
 
@@ -646,17 +646,17 @@ To replace the prompt text, point `implement.prompts.reviewer`, `implement.promp
 `implement.prompts.final_reviewer` at a template. `implement.prompts.final_worker` replaces the final fix prompt.
 Reviewer templates receive the prompt fields plus `.Context`, the joined review context; the task-review template also
 receives `.Scope`, which is `task` or `phase`. The task, phase, and final reviewer templates receive `.Diff`: the packet
-`Dir`, `SourcePath`, `GeneratedPath`, and `IndexPath`, the saved `PromptPath`, and the prompt's `Index`, `More`, `Files`,
-and `Generated` values. `Index` stops at 250 lines and `More` counts the rest; `GeneratedPath` is empty when no file is
-generated. A template that reads `.Diff` as patch text, or still uses `.DiffStat`, `.DiffPath`, or `.LargeDiff`, fails to
-render. The final reviewer template also receives `.DocsMap`, the docs map scanned from the run worktree, `.TouchedDocs`,
-the docs paths the run diff changed, and `.ImpactDocs`, the docs whose `covers` entries the diff touched without editing
-the doc. `.DocsMap` is empty on a resumed reviewer conversation and when the docs scan fails, so render the section
-conditionally. `.TouchedDocs` and `.ImpactDocs` are set on every turn. A custom final reviewer template opts into doc
-verdicts by rendering `.ImpactDocs`: each listed doc then needs a `## Docs checked` line, and a `stale` one becomes a
-`[Docs]` issue. A listed doc left without a readable line is re-asked once in the reviewer's own session with the
-embedded, non-configurable `final-reviewer-docs` prompt. A template that never renders the list keeps working, and its
-docs are not judged. An override must render `{{.Context}}` when `review_context` or a review-stage lens is set; the
+`Dir`, `SourcePath`, `GeneratedPath`, and `IndexPath`, the saved `PromptPath`, and the prompt's `Index`, `More`,
+`Files`, and `Generated` values. `Index` stops at 250 lines and `More` counts the rest; `GeneratedPath` is empty when no
+file is generated. A template that reads `.Diff` as patch text, or still uses `.DiffStat`, `.DiffPath`, or `.LargeDiff`,
+fails to render. The final reviewer template also receives `.DocsMap`, the docs map scanned from the run worktree,
+`.TouchedDocs`, the docs paths the run diff changed, and `.ImpactDocs`, the docs whose `covers` entries the diff touched
+without editing the doc. `.DocsMap` is empty on a resumed reviewer conversation and when the docs scan fails, so render
+the section conditionally. `.TouchedDocs` and `.ImpactDocs` are set on every turn. A custom final reviewer template opts
+into doc verdicts by rendering `.ImpactDocs`: each listed doc then needs a `## Docs checked` line, and a `stale` one
+becomes a `[Docs]` issue. A listed doc left without a readable line is re-asked once in the reviewer's own session with
+the embedded, non-configurable `final-reviewer-docs` prompt. A template that never renders the list keeps working, and
+its docs are not judged. An override must render `{{.Context}}` when `review_context` or a review-stage lens is set; the
 error names whichever one is missing. Otherwise the run stops at start. Templates no longer receive `.Mode`; remove it
 from a custom template or rendering fails. An override that drops the verdict instructions makes reviewers write no
 usable verdict, which sends the work back to the worker.

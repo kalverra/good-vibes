@@ -2191,9 +2191,9 @@ func TestLoadPreChecksMergesLayers(t *testing.T) {
 	dir := t.TempDir()
 	userPath := filepath.Join(dir, "user.toml")
 	write(t, userPath, `
-[implement.pre_checks.focus]
-run = "agents ticket status --check-focus"
-remedy = "Clear the focus gate."
+[implement.pre_checks.build]
+run = "go build ./..."
+remedy = "Fix the build errors."
 timeout = "5s"
 
 [implement.pre_checks.tools]
@@ -2201,7 +2201,7 @@ run = "test -x ./tools/check"
 remedy = "Install the repo tools."
 `)
 	write(t, filepath.Join(dir, config.ProjectFile), `
-[implement.pre_checks.focus]
+[implement.pre_checks.build]
 timeout = "2s"
 disabled = true
 
@@ -2214,29 +2214,29 @@ remedy = "Add .lint."
 	checks := got.Config.Implement.PreChecks
 	require.Len(t, checks, 3)
 
-	focus := checks["focus"]
-	assert.True(t, focus.Disabled)
-	assert.Equal(t, "agents ticket status --check-focus", focus.Run,
+	build := checks["build"]
+	assert.True(t, build.Disabled)
+	assert.Equal(t, "go build ./...", build.Run,
 		"a same-name project entry keeps leaves it does not set")
-	assert.Equal(t, "Clear the focus gate.", focus.Remedy)
-	assert.Equal(t, "2s", focus.Timeout, "a same-name project entry overrides the leaves it sets")
-	assert.Equal(t, 2*time.Second, focus.TimeoutDuration())
+	assert.Equal(t, "Fix the build errors.", build.Remedy)
+	assert.Equal(t, "2s", build.Timeout, "a same-name project entry overrides the leaves it sets")
+	assert.Equal(t, 2*time.Second, build.TimeoutDuration())
 	assert.Equal(t, "test -x ./tools/check", checks["tools"].Run)
 	assert.Equal(t, "test -f .lint", checks["lint"].Run)
 
 	assert.Equal(t,
 		config.Origin{Layer: config.LayerUser, File: "user.toml"},
-		got.Origins["implement.pre_checks.focus.run"],
+		got.Origins["implement.pre_checks.build.run"],
 	)
 	assert.Equal(t,
 		config.Origin{Layer: config.LayerProject, File: config.ProjectFile},
-		got.Origins["implement.pre_checks.focus.disabled"],
+		got.Origins["implement.pre_checks.build.disabled"],
 	)
 	assert.Equal(t,
 		config.Origin{Layer: config.LayerProject, File: config.ProjectFile},
 		got.Origins["implement.pre_checks.lint.run"],
 	)
-	assert.Equal(t, []string{"focus", "lint", "tools"}, config.SortedPreCheckNames(checks))
+	assert.Equal(t, []string{"build", "lint", "tools"}, config.SortedPreCheckNames(checks))
 }
 
 func TestLoadPreCheckValidation(t *testing.T) {

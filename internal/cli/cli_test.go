@@ -1245,17 +1245,17 @@ func TestConfigShowPreChecks(t *testing.T) {
 	h := newHarness(t)
 	h.mustRun("init")
 	require.NoError(t, fsx.WriteFile(h.path("good-vibes.toml"), []byte(`
-[implement.pre_checks.focus]
-run = "agents ticket status --check-focus"
-remedy = "Clear the focus gate."
+[implement.pre_checks.tools]
+run = "test -x ./tools/check"
+remedy = "Install the repo tools."
 timeout = "5s"
 `)))
 
 	out := h.mustRun("config", "show", "--origin")
 
-	assert.Contains(t, out, `implement.pre_checks.focus.run = "agents ticket status --check-focus"`)
-	assert.Contains(t, out, `implement.pre_checks.focus.remedy = "Clear the focus gate."`)
-	assert.Contains(t, out, `implement.pre_checks.focus.timeout = "5s"`)
+	assert.Contains(t, out, `implement.pre_checks.tools.run = "test -x ./tools/check"`)
+	assert.Contains(t, out, `implement.pre_checks.tools.remedy = "Install the repo tools."`)
+	assert.Contains(t, out, `implement.pre_checks.tools.timeout = "5s"`)
 	assert.Contains(t, out, "(project: good-vibes.toml)")
 }
 

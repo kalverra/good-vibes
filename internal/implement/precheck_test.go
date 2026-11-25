@@ -33,7 +33,7 @@ func TestRunPreChecksSkipsDisabled(t *testing.T) {
 	var ran []string
 	err := implement.RunPreChecks(t.Context(), implement.PreCheckOptions{
 		Checks: map[string]config.PreCheckConfig{
-			"focus": {Disabled: true},
+			"build": {Disabled: true},
 		},
 		Exec: func(_ context.Context, _, command string) (string, error) {
 			ran = append(ran, command)
@@ -50,7 +50,7 @@ func TestRunPreChecksRunsInSortedOrder(t *testing.T) {
 	err := implement.RunPreChecks(t.Context(), implement.PreCheckOptions{
 		Checks: map[string]config.PreCheckConfig{
 			"tools": {Run: "tools", Remedy: "install tools"},
-			"focus": {Run: "focus", Remedy: "clear focus"},
+			"build": {Run: "build", Remedy: "fix the build"},
 			"lint":  {Run: "lint", Remedy: "fix lint"},
 		},
 		Exec: func(_ context.Context, _, command string) (string, error) {
@@ -59,16 +59,16 @@ func TestRunPreChecksRunsInSortedOrder(t *testing.T) {
 		},
 	})
 	require.NoError(t, err)
-	assert.Equal(t, []string{"focus", "lint", "tools"}, ran)
+	assert.Equal(t, []string{"build", "lint", "tools"}, ran)
 }
 
 func TestRunPreChecksAggregatesFailures(t *testing.T) {
 	t.Parallel()
 	err := implement.RunPreChecks(t.Context(), implement.PreCheckOptions{
 		Checks: map[string]config.PreCheckConfig{
-			"focus": {
-				Run:    "status --check-focus",
-				Remedy: "Clear the focus gate or allow this change, then rerun implement.",
+			"lint": {
+				Run:    "lint --check",
+				Remedy: "Fix the lint errors, then rerun implement.",
 			},
 			"tools": {
 				Run:    "check-tools",
@@ -77,8 +77,8 @@ func TestRunPreChecksAggregatesFailures(t *testing.T) {
 		},
 		Exec: func(_ context.Context, _, command string) (string, error) {
 			switch command {
-			case "status --check-focus":
-				return "focus gate denied this change\n", errors.New("exit status 1")
+			case "lint --check":
+				return "lint found 3 issues\n", errors.New("exit status 1")
 			case "check-tools":
 				return " \n\t", errors.New("exit status 2")
 			default:
@@ -89,9 +89,9 @@ func TestRunPreChecksAggregatesFailures(t *testing.T) {
 
 	require.Error(t, err)
 	assert.Equal(t, `pre-checks failed:
-  focus: exit status 1
-    focus gate denied this change
-    next: Clear the focus gate or allow this change, then rerun implement.
+  lint: exit status 1
+    lint found 3 issues
+    next: Fix the lint errors, then rerun implement.
   tools: exit status 2
     next: Install the repo tools and rerun implement.`, err.Error())
 }

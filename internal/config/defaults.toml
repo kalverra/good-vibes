@@ -104,10 +104,10 @@ max_run_duration = "0s"
 # is one named check. run is a shell command from the project root; remedy is
 # shown when it fails; timeout defaults to 10s. A project can set disabled = true
 # to suppress a user-wide check of the same name.
-# [implement.pre_checks.focus]
-# run = "agents ticket status --check-focus"
-# remedy = "Clear the focus gate or allow this change, then rerun implement."
-# timeout = "10s"
+# [implement.pre_checks.lint]
+# run = "golangci-lint run ./..."
+# remedy = "Fix the lint errors, then rerun implement."
+# timeout = "120s"
 # The gate the binary runs after each worker turn. Each check is one named
 # command. A check marked fix = true runs first, one at a time in config order,
 # may rewrite files, and still gates on its exit status. quick is a narrower
