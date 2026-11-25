@@ -148,7 +148,9 @@ func checkPublishProvider(ctx context.Context, opts Options, repo *gitx.Repo) er
 }
 
 // checkBaseBranch verifies a merge has somewhere to land. A detached main
-// checkout has no branch for the run to fast-forward.
+// checkout has no branch for the run to fast-forward. It does not check which
+// branch is checked out now, because a person can switch during the run; the
+// ship-time merge step refuses a checkout that is not the saved base branch.
 func checkBaseBranch(repo *gitx.Repo, base string) error {
 	if base == "" {
 		return errors.New("the main checkout has no current branch")

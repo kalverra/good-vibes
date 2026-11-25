@@ -227,8 +227,8 @@ max_rounds = 0
 # checkout, push, or pr. ask opens the landing screen and must be alone. sign
 # replays the branch signed and comes first. merge fast-forwards the base branch
 # in the main checkout, checkout switches to the run branch, push pushes the
-# base branch after merge, and pr pushes the run branch and opens a pull
-# request. An empty recipe keeps the branch.
+# base branch after merge, and pr pushes the run branch and opens or updates
+# its pull request. An empty recipe keeps the branch.
 ship = ["ask"]
 
 [implement.final.verify]

@@ -145,6 +145,27 @@ func (r *Repo) MergeBranch(branch string) ([]string, error) {
 	return nil, nil
 }
 
+// FastForward moves the current checkout forward to branch and reports whether
+// it could. It never writes a merge commit: when the histories have diverged it
+// returns false and leaves the tree alone, so the caller can ask a person
+// instead of rewriting history nobody asked to rewrite.
+func (r *Repo) FastForward(branch string) (bool, error) {
+	if branch == "" {
+		return false, errors.New("fast-forward needs a branch")
+	}
+	ahead, err := r.IsAncestor("HEAD", branch)
+	if err != nil {
+		return false, err
+	}
+	if !ahead {
+		return false, nil
+	}
+	if _, err := r.run("merge", "--ff-only", branch); err != nil {
+		return false, fmt.Errorf("fast-forward %s: %w", branch, err)
+	}
+	return true, nil
+}
+
 // conflictedPaths returns the repo-relative paths left unmerged by a failed
 // merge.
 func (r *Repo) conflictedPaths() ([]string, error) {

@@ -11,6 +11,7 @@ import (
 
 	"github.com/kalverra/good-vibes/internal/config"
 	"github.com/kalverra/good-vibes/internal/fsx"
+	"github.com/kalverra/good-vibes/internal/gitx"
 	"github.com/kalverra/good-vibes/internal/harness"
 	"github.com/kalverra/good-vibes/internal/orchestrate"
 )
@@ -254,4 +255,74 @@ func TestResyncVerifyFailureLeavesRunResumable(t *testing.T) {
 	assert.Equal(t, orchestrate.GateStageApproved, resumed.Gate.Stage)
 	assert.NoDirExists(t, resumed.Worktree)
 	assert.Equal(t, "base", gitOutput(t, dir, "show", resumed.Branch+":base-only.txt"))
+}
+
+// TestResyncConflictKeepsEarlierSyncRef covers a gate sync that resolved a
+// conflict, then a ship-time resync that conflicts again. Each sync keeps its
+// own hidden ref so the earlier resolution stays inspectable.
+func TestResyncConflictKeepsEarlierSyncRef(t *testing.T) {
+	t.Parallel()
+	dir, cfg := newRunProjectWithDesign(t, runOnePhaseDesign)
+	cfg.Implement.Commit = config.CommitCheckpoint
+	cfg.Implement.Final.Verify = gateConfig("true")
+	moved := false
+	fake := &fakeHarness{skipWorkWrite: true}
+	fake.onWorker = func(_ *fakeHarness, req harness.Request) error {
+		switch req.Step.Kind {
+		case orchestrate.StepTask:
+			if err := fsx.WriteFile(filepath.Join(req.Dir, "work.txt"), []byte("run\n")); err != nil {
+				return err
+			}
+			if moved {
+				return nil
+			}
+			moved = true
+			// The base changes the same file, so the gate sync conflicts.
+			if err := fsx.WriteFile(filepath.Join(dir, "work.txt"), []byte("base\n")); err != nil {
+				return err
+			}
+			gitRun(t, dir, "add", "work.txt")
+			gitRun(t, dir, "commit", "-q", "-m", "advance base")
+			return nil
+		case orchestrate.StepIntegrate:
+			return fsx.WriteFile(filepath.Join(req.Dir, "work.txt"), []byte("resolved\n"))
+		default:
+			return nil
+		}
+	}
+
+	run, out, err := startRun(t, dir, cfg, fake, false)
+	require.NoError(t, err, out)
+	require.Equal(t, orchestrate.Done, run.Status)
+	require.NotNil(t, run.Sync)
+	firstTip := run.Sync.To
+	firstRef := run.Checkpoints[len(run.Checkpoints)-1].Ref
+	assert.Equal(t, "refs/good-vibes/rate-limit-api/sync-"+firstTip[:7], firstRef)
+
+	// The base moves again after the gate, and the resync conflicts on the
+	// same file.
+	tip := commitFile(t, dir, "work.txt", "base again\n", "advance base again")
+	next, synced, err := orchestrate.Resync(context.Background(), orchestrate.ResyncOptions{
+		ProjectDir: dir,
+		Config:     cfg,
+		Run:        run,
+		Harness:    resyncHarness(fake),
+		Now:        func() time.Time { return fixedNow },
+	})
+	require.NoError(t, err)
+	require.True(t, synced)
+	require.Equal(t, orchestrate.Done, next.Status)
+	require.NotNil(t, next.Sync)
+	assert.Equal(t, tip, next.Sync.To)
+
+	secondRef := next.Checkpoints[len(next.Checkpoints)-1].Ref
+	assert.Equal(t, "refs/good-vibes/rate-limit-api/sync-"+tip[:7], secondRef)
+	assert.NotEqual(t, firstRef, secondRef, "a second sync uses its own ref")
+
+	repo := gitx.New(dir)
+	for _, ref := range []string{firstRef, secondRef} {
+		_, ok, refErr := repo.RefHash(ref)
+		require.NoError(t, refErr)
+		assert.True(t, ok, "sync ref %s is kept", ref)
+	}
 }

@@ -322,6 +322,9 @@ func (c *command) shipRecipe(
 	session := c.newLandSession(dir, cfg, run, "", cfg.Implement.Commit == config.CommitSign)
 	session.interactive = interactive
 	session.recipe = slices.Clone(recipe)
+	// The recipe's merge step promises a fast-forward. The landing screen a
+	// step blocks into keeps that promise too; the manual landing does not.
+	session.ffOnly = true
 	return session, session.runRecipe()
 }
 
@@ -522,6 +525,9 @@ type landSession struct {
 	// recipe is the ordered ship steps still to run. It is nil for a screen
 	// opened on its own.
 	recipe []string
+	// ffOnly makes the recipe's merge step refuse a merge commit. A person on
+	// the screen can still ask for one through the manual landing.
+	ffOnly bool
 	// interactive reports whether the caller has a terminal. Tests inject a
 	// screen and do not need it.
 	interactive bool
@@ -596,6 +602,9 @@ func (s *landSession) blockAt(index int, problem *tui.LandProblem, stepErr error
 		writef(s.c.app.Stderr, "warning: ship %s: %v\n", step, stepErr)
 	}
 	if !s.c.canLandScreen(s.interactive) || step == config.ShipPush {
+		if problem != nil {
+			writef(s.c.app.Stderr, "%s\n", problem.Summary)
+		}
 		s.kept = !s.landed && !s.prOpened
 		s.printRecipeCommand(s.recipe[index:])
 		return nil
@@ -844,21 +853,30 @@ func (s *landSession) landPending() (*tui.LandProblem, error) {
 	}
 	s.overwriteStale = false
 
-	landErr := s.c.applyLandMode(s.repo, s.run, s.pending)
-	if conflict, ok := errors.AsType[*mergeConflictError](landErr); ok {
-		s.restoreStash(false)
-		view := s.preflightView(preflight)
-		return &tui.LandProblem{
-			Action: actionForMode(s.pending),
-			Summary: fmt.Sprintf(
-				"Merging %s into %s had conflicts; the merge was aborted.",
-				s.run.Branch,
-				conflict.current,
-			),
-			Files:     conflictFiles(conflict.paths),
-			CanSwitch: true,
-			Preflight: &view,
-		}, nil
+	var landErr error
+	if s.ffOnly && s.pending == landMerge {
+		problem, err := s.landFastForward(preflight)
+		if problem != nil || err != nil {
+			s.restoreStash(false)
+			return problem, err
+		}
+	} else {
+		landErr = s.c.applyLandMode(s.repo, s.run, s.pending)
+		if conflict, ok := errors.AsType[*mergeConflictError](landErr); ok {
+			s.restoreStash(false)
+			view := s.preflightView(preflight)
+			return &tui.LandProblem{
+				Action: actionForMode(s.pending),
+				Summary: fmt.Sprintf(
+					"Merging %s into %s had conflicts; the merge was aborted.",
+					s.run.Branch,
+					conflict.current,
+				),
+				Files:     conflictFiles(conflict.paths),
+				CanSwitch: true,
+				Preflight: &view,
+			}, nil
+		}
 	}
 	if s.stashed {
 		s.c.popLandingStash(s.repo, s.run, landErr == nil)
@@ -875,6 +893,53 @@ func (s *landSession) landPending() (*tui.LandProblem, error) {
 	case landCheckout:
 		s.checkedOut = true
 	}
+	return nil, nil
+}
+
+// landFastForward moves the main checkout forward to the run branch for the
+// recipe's merge step. A diverged base or a checkout on another branch comes
+// back as a problem for a person, because an unattended recipe must not write a
+// merge commit or land the run on a branch it did not name.
+func (s *landSession) landFastForward(preflight gitx.LandPreflight) (*tui.LandProblem, error) {
+	if want := strings.TrimSpace(s.run.BaseBranch); want != "" && preflight.CurrentBranch != want {
+		view := s.preflightView(preflight)
+		return &tui.LandProblem{
+			Action: tui.LandMerge,
+			Summary: fmt.Sprintf(
+				"The main checkout is on %s, not %s; check out %s before merging.",
+				preflight.CurrentBranch,
+				want,
+				want,
+			),
+			CanSwitch: true,
+			Preflight: &view,
+		}, nil
+	}
+	moved, err := s.repo.FastForward(s.run.Branch)
+	if err != nil {
+		return nil, err
+	}
+	if !moved {
+		view := s.preflightView(preflight)
+		return &tui.LandProblem{
+			Action: tui.LandMerge,
+			Summary: fmt.Sprintf(
+				"%s cannot fast-forward into %s; merge it by hand to create a merge commit.",
+				s.run.Branch,
+				preflight.CurrentBranch,
+			),
+			CanSwitch: true,
+			Preflight: &view,
+		}, nil
+	}
+	current, err := s.repo.CurrentBranch()
+	if err != nil {
+		return nil, err
+	}
+	writef(s.c.app.Stdout, "merged %s into %s\n", s.run.Branch, current)
+	s.landed = true
+	s.mergedHead, _ = s.repo.Head()
+	s.mergedBranch = current
 	return nil, nil
 }
 

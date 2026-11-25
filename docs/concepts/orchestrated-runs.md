@@ -953,7 +953,7 @@ keeps the branch, and prints the commands that finish the recipe, so a stopped r
 
 A run under `implement.commit = "unsigned"` or `"sign"` already has real commits, so shipping skips the replay. A
 checkpoint run replays first, after the summary folds into the last checkpoint. A saved run keeps its recipe, and an
-older saved `implement.final.land` reads as a one-step recipe (`none` as empty).
+older saved run's legacy `land` value reads as a one-step recipe (`none` as empty).
 
 #### The landing screen
 

@@ -124,10 +124,10 @@ already uses the XDG path, and Windows uses `%AppData%\good-vibes\config.toml`.
 | `implement.final.worker` | `""` | Final worker role: harness, harness:tier, harness@model, or a bare tier on default_harness. Empty inherits the last phase's worker. |
 | `implement.final.reviewers` | `[]` | Final reviewer roles. A bare tier uses the final worker's harness. Empty falls back to the run's reviewers when any phase uses change cadence. |
 | `implement.final.max_rounds` | `0` | Fix rounds in the final gate before the run stops. Zero inherits implement.max_rounds. |
-| `implement.final.ship` | `["ask"]` | Ordered recipe when an approved run ends: ask opens the landing screen (alone), sign replays the branch signed (first), merge fast-forwards the base branch in the main checkout, checkout switches to the run branch, push pushes the base branch after merge, and pr pushes the run branch and opens or updates its PR. An empty list keeps the branch. |
+| `implement.final.ship` | `["ask"]` | What happens when an approved run ends: an ordered recipe of ask, sign, merge, checkout, push, or pr. ask opens the landing screen and must be alone. sign replays the branch signed and comes first. merge fast-forwards the base branch in the main checkout, checkout switches to the run branch, push pushes the base branch after merge, and pr pushes the run branch and opens or updates its pull request. An empty recipe keeps the branch. |
 | `implement.closeout.enabled` | `true` | Write closeout.md in the change folder after the final gate approves. |
 | `implement.closeout.worker` | `""` | Role that writes it: harness, harness:tier, or harness@model. Empty uses the final gate's worker. |
-| `implement.closeout.auto_close` | `true` | Fold closeout.md into the decision ADR and remove changes/<slug>/ before shipping. |
+| `implement.closeout.auto_close` | `true` | Fold closeout.md into the decision ADR and remove changes/<slug>/ before landing. |
 | `implement.ignore_harnesses` | `[]` | Harnesses hidden from the picker and `models` |
 | `implement.review_context` | `[]` | Files whose contents the first turn of each reviewer conversation includes |
 | `implement.review_generated` | `[]` | Path globs whose files are generated and left out of source review, in addition to the built-in lockfile, vendor, and build list |
@@ -582,9 +582,9 @@ ship = ["sign", "merge"]   # personal project
 Steps run in order. The first step that needs a person, such as a dirty main checkout, a failed signature, or a push
 rejection, opens the landing screen at that step. Without a terminal the run stops, keeps the branch, and prints the
 commands that finish the recipe. A stopped run never ships automatically. A run under `implement.commit = "unsigned"`
-or `"sign"` already has real commits on its branch; a checkpoint run replays first. An older saved run reads its
-`implement.final.land` as a one-step recipe, and `none` as an empty one; the config key itself is rejected with a
-message naming `final.ship`. See
+or `"sign"` already has real commits on its branch; a checkpoint run replays first. An older saved run reads its legacy
+`land` value as a one-step recipe, and `none` as an empty one; the old config key itself is rejected with a message
+naming `final.ship`. See
 [shipping when a run ends](../concepts/orchestrated-runs.md#shipping-when-a-run-ends).
 
 ### Close-out

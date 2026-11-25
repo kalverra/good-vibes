@@ -368,7 +368,14 @@ func (r *runner) saveSyncCheckpoint(todo *change.Todo, target string, totals Usa
 	l := r.lane()
 	commitSubject, commitBody := change.ParseCommitNote(l.readNote(l.integrateNotePath(syncNoteKey)))
 	message := fmt.Sprintf("Sync with %s at %s", r.run.BaseBranch, shortCommit(target))
-	ref := fmt.Sprintf("refs/good-vibes/%s/%s", r.opts.Slug, syncCheckpointName)
+	// A later sync must not overwrite an earlier resolution. The target's short
+	// commit keeps each sync checkpoint's ref distinct and inspectable.
+	ref := fmt.Sprintf(
+		"refs/good-vibes/%s/%s-%s",
+		r.opts.Slug,
+		syncCheckpointName,
+		shortCommit(target),
+	)
 	snapshot, err := r.worktree.Snapshot(ref, message)
 	if err != nil {
 		return fmt.Errorf("checkpoint %s: %w", syncCheckpointName, err)

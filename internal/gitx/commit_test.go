@@ -166,6 +166,52 @@ func TestMergeBranchDivergedFallsBackToMergeCommit(t *testing.T) {
 	assert.Len(t, parents, 2, "diverged histories get a merge commit")
 }
 
+func TestFastForwardMovesAndRefusesDivergedHistory(t *testing.T) {
+	t.Parallel()
+	root, dir := newWorktreeRepo(t)
+	configureRepo(t, root)
+	repo := gitx.New(root)
+	_, err := repo.EnsureWorktree(dir, "feature", "")
+	require.NoError(t, err)
+	write(t, filepath.Join(dir, "feature.txt"), "feature\n")
+	git(t, dir, "add", "-A")
+	git(t, dir, "commit", "-q", "-m", "feature")
+	featureHead, ok, err := repo.RefHash("refs/heads/feature")
+	require.NoError(t, err)
+	require.True(t, ok)
+	require.NoError(t, repo.RemoveWorktree(dir))
+
+	moved, err := repo.FastForward("feature")
+	require.NoError(t, err)
+	assert.True(t, moved)
+	head, err := repo.Head()
+	require.NoError(t, err)
+	assert.Equal(t, featureHead, head)
+
+	// Diverged histories are not fast-forwarded, and no merge commit appears.
+	_, err = repo.EnsureWorktree(dir, "other", "")
+	require.NoError(t, err)
+	write(t, filepath.Join(dir, "other.txt"), "other\n")
+	git(t, dir, "add", "-A")
+	git(t, dir, "commit", "-q", "-m", "other")
+	require.NoError(t, repo.RemoveWorktree(dir))
+	write(t, filepath.Join(root, "main.txt"), "main\n")
+	git(t, root, "add", "-A")
+	git(t, root, "commit", "-q", "-m", "main")
+	before, err := repo.Head()
+	require.NoError(t, err)
+
+	moved, err = repo.FastForward("other")
+	require.NoError(t, err)
+	assert.False(t, moved)
+	after, err := repo.Head()
+	require.NoError(t, err)
+	assert.Equal(t, before, after, "a refused fast-forward leaves HEAD alone")
+
+	_, err = repo.FastForward("")
+	require.Error(t, err)
+}
+
 func TestCheckout(t *testing.T) {
 	t.Parallel()
 	root, dir := newWorktreeRepo(t)

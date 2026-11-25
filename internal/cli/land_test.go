@@ -1502,6 +1502,71 @@ func TestShipRecipeWithoutTerminalPrintsFinishingCommand(t *testing.T) {
 	assert.NoFileExists(t, h.path("work.txt"), "the main checkout is untouched")
 }
 
+func TestShipMergeRefusesMergeCommitWhenBaseMoved(t *testing.T) {
+	t.Parallel()
+	h := newHarness(t)
+	_, run := checkpointedRun(t, h)
+	run.Status = orchestrate.Done
+	run.BaseBranch = "main"
+	repo := gitx.New(h.dir)
+	_, err := orchestrate.NewStore(h.dir).Materialize(
+		repo,
+		run,
+		orchestrate.MaterializeOptions{RemoveWorktree: true},
+	)
+	require.NoError(t, err)
+
+	// The base moves after the last resync, the way a push during signing can
+	// move it. The branch no longer fast-forwards.
+	require.NoError(t, fsx.WriteFile(h.path("late.txt"), []byte("late\n")))
+	h.git("add", "-A")
+	h.git("commit", "-q", "-m", "move base after resync")
+	movedTip := gitIn(t, h.dir, "rev-parse", "HEAD")
+
+	var out, errOut bytes.Buffer
+	err = cli.ShipRecipeForTest(
+		h.dir,
+		shipTestConfig(config.ShipMerge),
+		run,
+		false,
+		&out,
+		&errOut,
+	)
+	require.NoError(t, err)
+
+	assert.Equal(t, movedTip, gitIn(t, h.dir, "rev-parse", "HEAD"), "main does not move")
+	assert.Contains(t, errOut.String(), "cannot fast-forward")
+	assert.Contains(t, out.String(), "good-vibes commit rate-limit-api --merge")
+}
+
+func TestShipMergeRefusesAnotherBaseBranch(t *testing.T) {
+	t.Parallel()
+	h := newHarness(t)
+	_, run := checkpointedRun(t, h)
+	run.Status = orchestrate.Done
+	run.BaseBranch = "main"
+	require.NoError(t, orchestrate.NewStore(h.dir).Save(run))
+	h.git("checkout", "-q", "-b", "sidework")
+	mainTip := gitIn(t, h.dir, "rev-parse", "main")
+
+	var out, errOut bytes.Buffer
+	err := cli.ShipForTest(
+		h.dir,
+		shipTestConfig(config.ShipMerge),
+		run,
+		false,
+		strings.NewReader(""),
+		&out,
+		&errOut,
+	)
+	require.NoError(t, err)
+
+	assert.Contains(t, errOut.String(), "on sidework, not main")
+	assert.Equal(t, mainTip, gitIn(t, h.dir, "rev-parse", "main"), "the base branch does not move")
+	assert.Equal(t, "sidework", gitIn(t, h.dir, "rev-parse", "--abbrev-ref", "HEAD"))
+	assert.Contains(t, out.String(), "good-vibes commit rate-limit-api --merge")
+}
+
 func TestShipMergeThenPush(t *testing.T) {
 	t.Parallel()
 	h := newHarness(t)

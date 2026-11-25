@@ -294,3 +294,7 @@ Risk: high (decides what lands on main after the last review; covered by integra
       landing screen.
 - [x] Add the ship section to `BuildReport` and `summary.md`, and print the run report once, after `ship`. Update the
       run summary section of `docs/concepts/orchestrated-runs.md`.
+
+## Reviews
+
+- [x] Final review: claude@claude-opus-5-5

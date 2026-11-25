@@ -23,6 +23,22 @@ func ShipForTest(
 	return c.ship(dir, cfg, run, interactive)
 }
 
+// ShipRecipeForTest runs the ship recipe without the resync or landing replay,
+// so a test can start from the state a base that moved after the last sync
+// leaves behind.
+func ShipRecipeForTest(
+	dir string,
+	cfg config.Config,
+	run *orchestrate.Run,
+	interactive bool,
+	stdout, stderr io.Writer,
+) error {
+	c := &command{app: App{Stdout: stdout, Stderr: stderr}}
+	session, err := c.shipRecipe(dir, cfg, run, interactive)
+	c.recordShip(dir, cfg, run, session)
+	return err
+}
+
 // ShipScreenForTest exposes ship with an injected landing screen.
 func ShipScreenForTest(
 	dir string,
