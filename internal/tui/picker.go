@@ -80,6 +80,7 @@ func (m *pickerModel) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 				Roles:       *m.form.result,
 				Roster:      m.form.resultRoster,
 				Final:       m.form.resultFinal,
+				Pair:        m.form.resultPair,
 				FinalConfig: finalCfg,
 				Teams:       m.form.selectionTeams(),
 				Plan:        m.form.resultPlan,

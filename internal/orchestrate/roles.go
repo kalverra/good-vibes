@@ -124,6 +124,8 @@ const (
 	FinalReviewersFromFinal = "final"
 	// FinalReviewersFromRun means they fell back to the run's reviewers.
 	FinalReviewersFromRun = "run"
+	// FinalReviewersFromPair means they fell back to the pair's reviewers.
+	FinalReviewersFromPair = "pair"
 )
 
 // FinalRoles is the lineup and round budget for the final gate.
@@ -132,8 +134,9 @@ type FinalRoles struct {
 	Reviewers []Role
 	MaxRounds int
 	// ReviewersFrom is FinalReviewersFromFinal when
-	// implement.final.reviewers set the reviewers, or FinalReviewersFromRun
-	// when they fell back to the run's reviewers.
+	// implement.final.reviewers set the reviewers, FinalReviewersFromPair when
+	// they fell back to the run's pair, or FinalReviewersFromRun when they
+	// fell back to the run's reviewers.
 	ReviewersFrom string
 }
 

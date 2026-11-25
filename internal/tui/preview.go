@@ -27,6 +27,9 @@ type Selection struct {
 	Roster []orchestrate.PhaseLineup
 	// Final is the edited final gate lineup. Nil leaves the gate off.
 	Final *orchestrate.FinalLineup
+	// Pair is the worker and reviewers the run started from, with its source.
+	// Nil means the run uses the plain implement roles.
+	Pair *orchestrate.PairRecord
 	// FinalConfig is the chosen start style's final-gate config. Nil uses the base config.
 	FinalConfig *config.FinalConfig
 	// Teams is how many phases of a parallel group the run may start at once.

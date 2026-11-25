@@ -29,6 +29,7 @@ type implementFlags struct {
 	harness      string
 	style        string
 	profile      string
+	pair         string
 	worker       string
 	reviewers    []string
 	noReviewers  bool
@@ -57,7 +58,7 @@ func (c *command) implementCmd() *cobra.Command {
 			"worker and reviewers before it starts. Confirming saves the roster; phase boundaries follow it.\n" +
 			"Use --pick-phases to ask at each boundary instead. --print writes the prompt or run plan and\n" +
 			"changes nothing.\n\n" +
-			"Set implement.style or pass --style to choose without the screen. --profile, --worker,\n" +
+			"Set implement.style or pass --style to choose without the screen. --profile, --pair, --worker,\n" +
 			"--reviewer, --no-reviewers, --max-rounds, and --teams imply an orchestrated run.",
 		Example: `# One interactive session for the next phase
 good-vibes implement rate-limit-api
@@ -93,7 +94,7 @@ good-vibes implement rate-limit-api --style orchestrated --print`,
 			if !flags.resume && flags.needsOrchestrated() && loaded.Config.Implement.Style == config.StyleSession {
 				if flags.impliesOrchestrated() {
 					return errors.New(
-						"--profile, --worker, --reviewer, --no-reviewers, --max-rounds, and --teams need an " +
+						"--profile, --pair, --worker, --reviewer, --no-reviewers, --max-rounds, and --teams need an " +
 							"orchestrated run; leave --style session off",
 					)
 				}
@@ -143,7 +144,7 @@ good-vibes implement rate-limit-api --style orchestrated --print`,
 				return err
 			}
 			c.maybeOfferHerdrSetup(&loaded.Config)
-			selection, err := c.chooseStart(cmd.Context(), loaded.Config, slug, brief, flags)
+			selection, err := c.chooseStart(cmd.Context(), loaded.Config, dir, slug, brief, flags)
 			if err != nil {
 				if errors.Is(err, tui.ErrCanceled) {
 					writef(c.app.Stdout, "canceled\n")
@@ -180,6 +181,12 @@ good-vibes implement rate-limit-api --style orchestrated --print`,
 		"profile",
 		"",
 		"saved run profile from implement.profiles",
+	)
+	cmd.Flags().StringVar(
+		&flags.pair,
+		"pair",
+		"",
+		"named worker-and-reviewer pair from implement.pairs",
 	)
 	cmd.Flags().StringVar(
 		&flags.worker,
@@ -269,7 +276,7 @@ func (f implementFlags) impliesOrchestrated() bool {
 // impliesNewRun reports whether a flag only applies to a new run. Unlike
 // teams and max-rounds, a resume accepts these in its preview only.
 func (f implementFlags) impliesNewRun() bool {
-	return f.profile != "" || f.worker != "" || len(f.reviewers) > 0 || f.noReviewers
+	return f.profile != "" || f.pair != "" || f.worker != "" || len(f.reviewers) > 0 || f.noReviewers
 }
 
 // resumeMaxRounds returns the --max-rounds override for a resume, or 0 when unset.
@@ -299,8 +306,13 @@ func validateImplementFlags(cmd *cobra.Command, f *implementFlags) error {
 	}
 	if f.resume && f.impliesNewRun() {
 		return errors.New(
-			"--profile, --worker, --reviewer, and --no-reviewers apply to a new run; " +
+			"--profile, --pair, --worker, --reviewer, and --no-reviewers apply to a new run; " +
 				"change agents in the resume preview or at the phase prompt",
+		)
+	}
+	if f.pair != "" && f.overridesRoles() {
+		return errors.New(
+			"--pair sets the worker and reviewers; leave --worker, --reviewer, and --no-reviewers off",
 		)
 	}
 	return nil
@@ -332,7 +344,7 @@ func wantsPhasePicker(flags implementFlags, roster []orchestrate.PhaseLineup, in
 func (c *command) chooseStart(
 	ctx context.Context,
 	cfg config.Config,
-	slug string,
+	dir, slug string,
 	brief *implement.Brief,
 	flags implementFlags,
 ) (*tui.Selection, error) {
@@ -352,29 +364,37 @@ func (c *command) chooseStart(
 			return nil, err
 		}
 	}
+	catalog, refresh := c.catalogFor(cfg)
 	plan, err := orchestrate.PlanStart(orchestrate.StartInput{
 		Config:            cfg,
 		Profiles:          profiles,
 		Brief:             ratingBrief,
 		ExplicitProfile:   flags.profile != "",
 		ExplicitMaxRounds: flags.maxRoundsSet,
+		PairFlag:          flags.pair,
+		Store:             orchestrate.NewStore(dir),
+		Installed:         catalog.InstalledHarnesses(),
+		Candidates:        catalog.PairCandidates(),
 	})
 	if err != nil {
 		return nil, err
 	}
 	initial := plan.Default()
 	if noScreen {
+		if !interactive {
+			writePairWarnings(c.app.Stdout, catalog, initial.Pair, pairRisk(brief))
+		}
 		return &tui.Selection{
 			Style:       initial.Style,
 			Profile:     initial.Profile,
 			Roles:       initial.Roles,
 			Roster:      initial.Roster,
 			Final:       initial.Final,
+			Pair:        initial.Pair,
 			FinalConfig: initial.FinalConfig,
 			Teams:       initial.Teams,
 		}, nil
 	}
-	catalog, refresh := c.catalogFor(cfg)
 	opts := tui.PickOptions{
 		Catalog:       catalog,
 		Refresh:       refresh,
@@ -785,6 +805,7 @@ func (c *command) runOrchestrated(
 		Roles:       roleArg,
 		Roster:      rosterArg,
 		Final:       finalArg,
+		Pair:        selection.Pair,
 		SelectRoles: selectRoles,
 		Observer:    observer,
 		Teams:       teams,
@@ -878,9 +899,12 @@ func (c *command) printRunPlan(
 		pos := resumePosition(run)
 		writef(c.app.Stdout, "resume %s: %s on %s, %s\n",
 			run.ID, run.Profile, run.Branch, pos.label)
+		writePairPlan(c.app.Stdout, run.Pair)
 		view := loadView(cfg, dir, slug, run.ID)
 		ratings := view.Ratings
 		phaseRatings := viewRatings(view)
+		catalog, _ := c.catalogFor(cfg)
+		writePairWarnings(c.app.Stdout, catalog, run.Pair, string(ratings.Risk))
 		if line := formatRatings(ratings); line != "" {
 			writef(c.app.Stdout, "%s\n", line)
 		}
@@ -929,11 +953,16 @@ func (c *command) printRunPlan(
 	if flags.overridesRoles() {
 		ratingBrief = nil
 	}
+	catalog, _ := c.catalogFor(cfg)
 	plan, err := orchestrate.PlanStart(orchestrate.StartInput{
 		Config:            cfg,
 		Brief:             ratingBrief,
 		ExplicitProfile:   flags.profile != "",
 		ExplicitMaxRounds: flags.maxRoundsSet,
+		PairFlag:          flags.pair,
+		Store:             orchestrate.NewStore(dir),
+		Installed:         catalog.InstalledHarnesses(),
+		Candidates:        catalog.PairCandidates(),
 	})
 	if err != nil {
 		return err
@@ -942,6 +971,8 @@ func (c *command) printRunPlan(
 	if choice.FinalConfig != nil {
 		cfg.Implement.Final = *choice.FinalConfig
 	}
+	writePairPlan(c.app.Stdout, choice.Pair)
+	writePairWarnings(c.app.Stdout, catalog, choice.Pair, pairRisk(brief))
 	roles := choice.Roles
 	roster := choice.FillRoster(brief.Phases)
 	final := choice.Final
@@ -964,6 +995,52 @@ func (c *command) printRunPlan(
 		writef(c.app.Stdout, "next %s: %s\n", phase.Name, task.Text)
 	}
 	return nil
+}
+
+// pairRisk is the change's effective risk level, or empty when the brief is
+// absent. The high-risk warning reads it.
+func pairRisk(brief *implement.Brief) string {
+	if brief == nil {
+		return ""
+	}
+	return string(brief.Ratings.Risk)
+}
+
+// writePairWarnings prints the non-blocking notes about a run's pair, so a run
+// without a start screen still says what the lineup risks. It prints nothing
+// when no pair applies.
+func writePairWarnings(w io.Writer, catalog tui.Catalog, pair *orchestrate.PairRecord, risk string) {
+	if pair == nil {
+		return
+	}
+	for _, warning := range catalog.PairWarnings(orchestrate.Pair{
+		Worker:    pair.Worker,
+		Reviewers: pair.Reviewers,
+	}, risk) {
+		writef(w, "warning: %s\n", warning.Text)
+	}
+}
+
+// writePairPlan prints the pair a run starts from and where it came from. It
+// prints nothing when no pair applies.
+func writePairPlan(w io.Writer, pair *orchestrate.PairRecord) {
+	if pair == nil {
+		return
+	}
+	writef(w, "pair %s\n", pairLine(pair))
+}
+
+// pairLine names a pair and its source. An edited pair has no configured name,
+// so it reads as the source itself.
+func pairLine(pair *orchestrate.PairRecord) string {
+	name := pair.Name
+	if name == "" {
+		name = pair.Source
+	}
+	if name == pair.Source {
+		return name
+	}
+	return name + " (from " + pair.Source + ")"
 }
 
 // writeRolePlan prints the worker and reviewers in the plan format. It says
@@ -1059,8 +1136,11 @@ func writeFinalPlan(w io.Writer, final *orchestrate.FinalLineup, verify config.V
 		Reviewers: final.Reviewers,
 	}
 	summary := orchestrate.LineupSummary(lineup, true)
-	if final.ReviewersFrom == orchestrate.FinalReviewersFromRun {
+	switch final.ReviewersFrom {
+	case orchestrate.FinalReviewersFromRun:
 		summary += " (from run)"
+	case orchestrate.FinalReviewersFromPair:
+		summary += " (from pair)"
 	}
 	writef(w, "final gate · %s\n", summary)
 	if verify.Empty() {

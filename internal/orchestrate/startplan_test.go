@@ -2,6 +2,7 @@ package orchestrate
 
 import (
 	"testing"
+	"time"
 
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
@@ -237,7 +238,7 @@ func TestPlanStart(t *testing.T) {
 			},
 		},
 		{
-			name: "by rating opens when complexity or risk matches",
+			name: "by rating opens when the rating maps to a pair",
 			in: StartInput{
 				Config: config.Config{
 					DefaultHarness: "claude",
@@ -249,28 +250,37 @@ func TestPlanStart(t *testing.T) {
 						ReviewCadence: config.CadenceChange,
 						MaxRounds:     2,
 						Teams:         1,
+						Pairs: map[string]config.PairConfig{
+							"flash": {Worker: "codex:low", Reviewers: []string{"claude:top"}},
+							"deep":  {Worker: "claude@high-worker", Reviewers: []string{"top"}},
+						},
+						RatingPairs: map[string]string{
+							"low":  "flash",
+							"high": "deep",
+						},
 						Complexity: map[string]config.ComplexityConfig{
-							"low":  {Worker: "codex:low", MaxRounds: 2},
-							"high": {Worker: "claude@high-worker", MaxRounds: 6},
+							"low":  {MaxRounds: 2},
+							"high": {MaxRounds: 6},
 						},
 						Risk: map[string]config.RiskConfig{
-							"low":  {Reviewers: []string{}, ReviewCadence: config.CadenceChange},
-							"high": {Reviewers: []string{"top"}, ReviewCadence: config.CadenceTask},
+							"low":  {ReviewCadence: config.CadenceChange},
+							"high": {ReviewCadence: config.CadenceTask},
 						},
 					},
 				},
 				Profiles: baseProfiles,
 				Brief:    ratingBrief,
 			},
-			wantLabels:    []string{"single session", "by rating", "orchestrated", "careful", "quick"},
+			wantLabels:    []string{"single session", "Pair · deep · config", "orchestrated", "careful", "quick"},
 			wantInitial:   1,
 			wantRosterLen: 3,
+			wantFinalFrom: FinalReviewersFromPair,
 			wantDefault: StartChoice{
 				Style: StyleOrchestrated,
-				Label: "by rating",
+				Label: "Pair · deep · config",
 				Roles: Roles{
-					Worker:    Role{Harness: "claude", Model: "quick-worker"},
-					Reviewers: []Role{{Harness: "claude", Model: "quick-reviewer"}},
+					Worker:    Role{Harness: "claude", Model: "high-worker"},
+					Reviewers: []Role{{Harness: "claude", Tier: "top"}},
 					Cadence:   config.CadenceChange,
 					MaxRounds: 6,
 				},
@@ -290,8 +300,11 @@ func TestPlanStart(t *testing.T) {
 						ReviewCadence: config.CadencePhase,
 						MaxRounds:     5,
 						Teams:         2,
-						Complexity: map[string]config.ComplexityConfig{
-							"low": {Worker: "codex:low"},
+						Pairs: map[string]config.PairConfig{
+							"flash": {Worker: "codex:low"},
+						},
+						RatingPairs: map[string]string{
+							"high": "flash",
 						},
 					},
 				},
@@ -299,7 +312,7 @@ func TestPlanStart(t *testing.T) {
 				Brief:           ratingBrief,
 				ExplicitProfile: true,
 			},
-			wantLabels:      []string{"single session", "by rating", "orchestrated", "careful", "quick"},
+			wantLabels:      []string{"single session", "Pair · flash · config", "orchestrated", "careful", "quick"},
 			wantInitial:     3,
 			wantDefaultProf: "careful",
 			wantDefault: StartChoice{
@@ -327,8 +340,11 @@ func TestPlanStart(t *testing.T) {
 						ReviewCadence: config.CadencePhase,
 						MaxRounds:     2,
 						Teams:         1,
-						Complexity: map[string]config.ComplexityConfig{
-							"medium": {Worker: "claude@med"},
+						Pairs: map[string]config.PairConfig{
+							"med": {Worker: "claude@med"},
+						},
+						RatingPairs: map[string]string{
+							"medium": "med",
 						},
 					},
 				},
@@ -446,10 +462,10 @@ func TestFillRoster(t *testing.T) {
 	assert.Equal(t, "mid", prefilled[0].Reviewers[0].Tier)
 }
 
-func TestPlanStartByRatingComposition(t *testing.T) {
+func TestPlanStartPairComposition(t *testing.T) {
 	t.Parallel()
 
-	t.Run("composes per-phase worker, reviewers, cadence, max_rounds, and final overlay", func(t *testing.T) {
+	t.Run("applies the pair to every phase and the final gate", func(t *testing.T) {
 		t.Parallel()
 		cfg := config.Config{
 			DefaultHarness: "claude",
@@ -462,29 +478,28 @@ func TestPlanStartByRatingComposition(t *testing.T) {
 				Teams:         1,
 				Final: config.FinalConfig{
 					Worker:    "claude@base-final-w",
-					Reviewers: []string{"claude@base-final-r"},
 					MaxRounds: 2,
 					Ship:      []string{config.ShipAsk},
 				},
+				Pairs: map[string]config.PairConfig{
+					"deep": {
+						Worker:    "claude@high-w",
+						Reviewers: []string{"top", "codex:top"},
+					},
+				},
+				RatingPairs: map[string]string{
+					"high": "deep",
+				},
 				Complexity: map[string]config.ComplexityConfig{
-					"low":  {Worker: "codex:low", MaxRounds: 2},
-					"high": {Worker: "claude@high-w", MaxRounds: 7},
+					"low":  {MaxRounds: 2},
+					"high": {MaxRounds: 7},
 				},
 				Risk: map[string]config.RiskConfig{
-					"low": {
-						Reviewers:     []string{},
-						ReviewCadence: config.CadenceChange,
-					},
-					"medium": {
-						// Reviewers omitted (nil): inherits base reviewers.
-						ReviewCadence: config.CadencePhase,
-					},
+					"low":    {ReviewCadence: config.CadenceChange},
+					"medium": {ReviewCadence: config.CadencePhase},
 					"high": {
-						// Bare tier inherits the phase's complexity-selected worker harness.
-						Reviewers:     []string{"top"},
 						ReviewCadence: config.CadenceTask,
-						Final: config.FinalConfig{
-							Reviewers: []string{"codex:top"},
+						Final: config.RiskFinalConfig{
 							MaxRounds: 5,
 							Verify: config.VerifyConfig{
 								Checks: []config.CheckConfig{{Name: "test", Run: "go test ./..."}},
@@ -511,35 +526,29 @@ func TestPlanStartByRatingComposition(t *testing.T) {
 		plan, err := PlanStart(StartInput{Config: cfg, Brief: brief})
 		require.NoError(t, err)
 		def := plan.Default()
-		assert.Equal(t, "by rating", def.Label)
+		assert.Equal(t, "Pair · deep · config", def.Label)
 		assert.Equal(t, 7, def.Roles.MaxRounds)
+		assert.Equal(t, Role{Harness: "claude", Model: "high-w"}, def.Roles.Worker)
 
+		pairReviewers := []Role{{Harness: "claude", Tier: "top"}, {Harness: "codex", Tier: "top"}}
 		require.Len(t, def.Roster, 4)
-		// Phase 1: low complexity worker (codex:low) + high risk bare-tier reviewer inheriting codex + task cadence.
-		assert.Equal(t, Role{Harness: "codex", Tier: "low"}, def.Roster[0].Worker)
-		assert.Equal(t, []Role{{Harness: "codex", Tier: "top"}}, def.Roster[0].Reviewers)
-		assert.Equal(t, config.CadenceTask, def.Roster[0].Cadence)
+		for i, cadence := range []string{
+			config.CadenceTask,
+			config.CadenceChange,
+			config.CadencePhase,
+			config.CadencePhase,
+		} {
+			assert.Equal(t, Role{Harness: "claude", Model: "high-w"}, def.Roster[i].Worker)
+			assert.Equal(t, pairReviewers, def.Roster[i].Reviewers)
+			assert.Equal(t, cadence, def.Roster[i].Cadence)
+		}
 
-		// Phase 2: high complexity worker + explicit empty reviewers [] + change cadence.
-		assert.Equal(t, Role{Harness: "claude", Model: "high-w"}, def.Roster[1].Worker)
-		assert.Empty(t, def.Roster[1].Reviewers)
-		assert.Equal(t, config.CadenceChange, def.Roster[1].Cadence)
-
-		// Phase 3: base worker + omitted reviewers inherits base reviewers + phase cadence.
-		assert.Equal(t, Role{Harness: "claude", Tier: "mid"}, def.Roster[2].Worker)
-		assert.Equal(t, []Role{{Harness: "claude", Tier: "top"}}, def.Roster[2].Reviewers)
-		assert.Equal(t, config.CadencePhase, def.Roster[2].Cadence)
-
-		// Phase 4: unrated phase keeps base roles.
-		assert.Equal(t, Role{Harness: "claude", Tier: "mid"}, def.Roster[3].Worker)
-		assert.Equal(t, []Role{{Harness: "claude", Tier: "top"}}, def.Roster[3].Reviewers)
-		assert.Equal(t, config.CadencePhase, def.Roster[3].Cadence)
-
-		// Final gate: overlaid from risk.high.final while keeping non-overlaid base Final.Worker.
+		// The final gate inherits the pair's reviewers from the change-cadence
+		// phase and keeps the risk.high.final overlay.
 		require.NotNil(t, def.Final)
 		assert.Equal(t, Role{Harness: "claude", Model: "base-final-w"}, def.Final.Worker)
-		assert.Equal(t, []Role{{Harness: "codex", Tier: "top"}}, def.Final.Reviewers)
-		assert.Equal(t, FinalReviewersFromFinal, def.Final.ReviewersFrom)
+		assert.Equal(t, pairReviewers, def.Final.Reviewers)
+		assert.Equal(t, FinalReviewersFromPair, def.Final.ReviewersFrom)
 		assert.Equal(t, 5, def.Final.MaxRounds)
 		require.NotNil(t, def.FinalConfig)
 		assert.Equal(t, []string{config.ShipSign, config.ShipMerge}, def.FinalConfig.Ship)
@@ -554,8 +563,14 @@ func TestPlanStartByRatingComposition(t *testing.T) {
 				Style:     config.StyleOrchestrated,
 				Worker:    "mid",
 				MaxRounds: 4,
+				Pairs: map[string]config.PairConfig{
+					"top": {Worker: "top"},
+				},
+				RatingPairs: map[string]string{
+					"high": "top",
+				},
 				Complexity: map[string]config.ComplexityConfig{
-					"high": {Worker: "top", MaxRounds: 9},
+					"high": {MaxRounds: 9},
 				},
 			},
 		}
@@ -571,11 +586,11 @@ func TestPlanStartByRatingComposition(t *testing.T) {
 		})
 		require.NoError(t, err)
 		def := plan.Default()
-		assert.Equal(t, "by rating", def.Label)
+		assert.Equal(t, "Pair · top · config", def.Label)
 		assert.Equal(t, 4, def.Roles.MaxRounds)
 	})
 
-	t.Run("invalid rating role returns error", func(t *testing.T) {
+	t.Run("invalid pair role returns error", func(t *testing.T) {
 		t.Parallel()
 		cfg := config.Config{
 			DefaultHarness: "claude",
@@ -583,8 +598,11 @@ func TestPlanStartByRatingComposition(t *testing.T) {
 				Style:     config.StyleOrchestrated,
 				Worker:    "mid",
 				MaxRounds: 2,
-				Complexity: map[string]config.ComplexityConfig{
+				Pairs: map[string]config.PairConfig{
 					"high": {Worker: "claude@"},
+				},
+				RatingPairs: map[string]string{
+					"high": "high",
 				},
 			},
 		}
@@ -594,6 +612,142 @@ func TestPlanStartByRatingComposition(t *testing.T) {
 		}
 		_, err := PlanStart(StartInput{Config: cfg, Brief: brief})
 		require.Error(t, err)
-		assert.Contains(t, err.Error(), "implement.complexity.high.worker")
+		assert.Contains(t, err.Error(), "implement.pairs.high.worker")
+	})
+}
+
+func TestPlanStartListsResolvedPairs(t *testing.T) {
+	t.Parallel()
+
+	cfg := config.Config{
+		DefaultHarness: "claude",
+		Implement: config.ImplementConfig{
+			Style:         config.StyleOrchestrated,
+			Worker:        "claude:mid",
+			Reviewers:     []string{"claude:top"},
+			ReviewCadence: config.CadenceChange,
+			MaxRounds:     2,
+			Pairs: map[string]config.PairConfig{
+				"cfg": {Worker: "claude@cfg-worker", Reviewers: []string{"claude@cfg-reviewer"}},
+			},
+			RatingPairs: map[string]string{"high": "cfg"},
+		},
+	}
+	brief := &implement.Brief{
+		Ratings: change.Ratings{Complexity: change.LevelHigh},
+		Phases:  []change.Phase{{Number: 1, Name: "Phase 1"}},
+	}
+	store := NewStore(t.TempDir())
+	addPairRun(t, store, "saved", time.Date(2026, 1, 1, 0, 0, 0, 0, time.UTC), &PairRecord{
+		Name:      "hist",
+		Worker:    Role{Harness: "claude", Model: "hist-worker"},
+		Reviewers: []Role{{Harness: "claude", Model: "hist-reviewer"}},
+		Rating:    "high",
+		Source:    PairSourceConfig,
+	})
+	worker := PairCandidate{
+		Role:   Role{Harness: "claude", Model: "suggested-worker"},
+		Family: "alpha",
+		IQ:     90,
+		Price:  1,
+	}
+	reviewer := PairCandidate{
+		Role:   Role{Harness: "codex", Model: "suggested-reviewer"},
+		Family: "beta",
+		IQ:     90,
+		Price:  2,
+	}
+
+	plan, err := PlanStart(StartInput{
+		Config:     cfg,
+		Brief:      brief,
+		Store:      store,
+		Installed:  map[string]bool{"claude": true, "codex": true},
+		Candidates: []PairCandidate{worker, reviewer},
+	})
+	require.NoError(t, err)
+
+	labels := make([]string, 0, len(plan.Choices))
+	for _, choice := range plan.Choices {
+		labels = append(labels, choice.Label)
+	}
+	assert.Equal(t, []string{
+		"single session",
+		"Pair · cfg · config",
+		"Pair · hist · last used",
+		"Pair · suggested",
+		"orchestrated",
+	}, labels)
+	assert.Equal(t, 1, plan.Initial)
+	assert.Equal(t, PairSourceConfig, plan.Default().Pair.Source)
+}
+
+func TestPlanStartResolvedPair(t *testing.T) {
+	t.Parallel()
+
+	cfg := config.Config{
+		DefaultHarness: "claude",
+		Implement: config.ImplementConfig{
+			Style:         config.StyleOrchestrated,
+			Worker:        "claude:mid",
+			Reviewers:     []string{"claude:top"},
+			ReviewCadence: config.CadenceChange,
+			MaxRounds:     2,
+			Pairs: map[string]config.PairConfig{
+				"flag-pair": {
+					Worker:    "opencode@flag-worker",
+					Reviewers: []string{"codex@flag-reviewer"},
+				},
+				"rating-pair": {
+					Worker:    "claude@rating-worker",
+					Reviewers: []string{"claude@rating-reviewer"},
+				},
+			},
+			RatingPairs: map[string]string{"high": "rating-pair"},
+		},
+	}
+	brief := &implement.Brief{
+		Ratings: change.Ratings{Complexity: change.LevelHigh},
+		Phases:  []change.Phase{{Number: 1, Name: "Phase 1"}},
+	}
+
+	t.Run("flag pair opens the screen", func(t *testing.T) {
+		t.Parallel()
+		plan, err := PlanStart(StartInput{Config: cfg, Brief: brief, PairFlag: "flag-pair"})
+		require.NoError(t, err)
+		def := plan.Default()
+		assert.Equal(t, "Pair · flag-pair · flag", def.Label)
+		require.NotNil(t, def.Pair)
+		assert.Equal(t, PairSourceFlag, def.Pair.Source)
+		assert.Equal(t, "high", def.Pair.Rating)
+		assert.Equal(t, Role{Harness: "opencode", Model: "flag-worker"}, def.Roles.Worker)
+		require.Len(t, def.Roster, 1)
+		assert.Equal(t, []Role{{Harness: "codex", Model: "flag-reviewer"}}, def.Roster[0].Reviewers)
+		require.NotNil(t, def.Final)
+		assert.Equal(t, FinalReviewersFromPair, def.Final.ReviewersFrom)
+	})
+
+	t.Run("profile pair beats the rating", func(t *testing.T) {
+		t.Parallel()
+		profileCfg := cfg
+		profileCfg.Implement.Pair = "flag-pair"
+		plan, err := PlanStart(StartInput{Config: profileCfg, Brief: brief})
+		require.NoError(t, err)
+		def := plan.Default()
+		assert.Equal(t, "Pair · flag-pair · profile", def.Label)
+		require.NotNil(t, def.Pair)
+		assert.Equal(t, PairSourceProfile, def.Pair.Source)
+		assert.Equal(t, Role{Harness: "opencode", Model: "flag-worker"}, def.Roles.Worker)
+	})
+
+	t.Run("rating pair keeps the config choice", func(t *testing.T) {
+		t.Parallel()
+		plan, err := PlanStart(StartInput{Config: cfg, Brief: brief})
+		require.NoError(t, err)
+		def := plan.Default()
+		assert.Equal(t, "Pair · rating-pair · config", def.Label)
+		require.NotNil(t, def.Pair)
+		assert.Equal(t, PairSourceConfig, def.Pair.Source)
+		assert.Equal(t, "rating-pair", def.Pair.Name)
 	})
 }

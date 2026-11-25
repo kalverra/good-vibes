@@ -50,22 +50,25 @@ style = "session"
 # uses the plain defaults below.
 profile = ""
 #
-# Per-level complexity overrides for worker and round budget:
-# [implement.complexity.low]
+# Named worker-and-reviewer pairs a run can start from. Reviewers inherit the
+# worker's harness unless they name one.
+# [implement.pairs.fast]
 # worker = "fast"
+# reviewers = ["top"]
+#
+# Per-level complexity overrides for the run-wide round budget:
+# [implement.complexity.low]
 # max_rounds = 1
 # [implement.complexity.high]
-# worker = "top"
 # max_rounds = 3
 #
-# Per-level risk overrides for reviewers, cadence, and final gate:
-# [implement.risk.low]
-# reviewers = []
+# Per-level risk overrides for cadence and the final gate:
 # [implement.risk.high]
-# reviewers = ["top", "codex:top"]
 # review_cadence = "task"
 # [implement.risk.high.final]
-# reviewers = ["top"]
+# ship = ["merge"]
+# Pair a run starts from, by name. A profile may set it.
+pair = ""
 # Worker role: harness, harness:tier, harness@model, or a bare tier on
 # default_harness.
 worker = "mid"
@@ -228,7 +231,7 @@ parallel = true
 # default_harness. Empty inherits the last phase's worker.
 worker = ""
 # Final reviewer roles. A bare tier uses the final worker's harness. Empty falls
-# back to the run's reviewers when any phase uses change cadence.
+# back to the run's pair or reviewers when a phase uses change cadence.
 reviewers = []
 # Fix rounds in the final gate before the run stops. Zero inherits
 # implement.max_rounds.
@@ -355,7 +358,8 @@ path = "ARCHITECTURE.md"
 template = "architecture.md"
 required_sections = ["Overview", "Code map", "Invariants", "Cross-cutting concerns"]
 diagram_sections = ["Overview", "Code map", "Invariants", "Cross-cutting concerns"]
-max_prose_lines = 10
+# Wrapped prose needs room for the module map and its cross-cutting rules.
+max_prose_lines = 25
 guard = "file"
 
 [docs.high_level.glossary]
@@ -464,7 +468,9 @@ own_map = true
 # implement.prompts.final_reviewer | "" | Replacement whole-change final review prompt template; receives `.DocsMap`, `.TouchedDocs`, and `.ImpactDocs`
 # implement.prompts.final_worker | "" | Replacement final gate fix prompt template
 # implement.prompts.closeout | "" | Replacement close-out prompt template
-# implement.profiles.<name>.* | | Named run settings: `worker`, `reviewers`, `max_rounds`, `reviewer_session`, `review_cadence`, `teams`, `review_context`, `prompts.*`, and `final.*`
-# implement.complexity.<level>.* | | Worker and round-budget overrides for `low`, `medium`, or `high` complexity: `worker` and `max_rounds`
-# implement.risk.<level>.* | | Reviewer, cadence, and final-gate overrides for `low`, `medium`, or `high` risk: `reviewers`, `review_cadence`, and `final.*`
+# implement.profiles.<name>.* | | Named run settings: `worker`, `reviewers`, `pair`, `max_rounds`, `reviewer_session`, `review_cadence`, `teams`, `review_context`, `prompts.*`, and `final.*`
+# implement.pairs.<name>.* | | Named worker-and-reviewer pairs: `worker` and `reviewers`; reviewers inherit the worker's harness
+# implement.rating_pairs.<level> | | Maps `low`, `medium`, or `high` to the name of a pair in `implement.pairs`
+# implement.complexity.<level>.* | | Round-budget overrides for `low`, `medium`, or `high` complexity: `max_rounds`
+# implement.risk.<level>.* | | Cadence and final-gate overrides for `low`, `medium`, or `high` risk: `review_cadence` and `final.*`
 # docgen:keys-end

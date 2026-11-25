@@ -320,18 +320,20 @@ func TestDraftRecomputeFinalAfterEdit(t *testing.T) {
 		assert.Equal(t, p2Worker, d.Final().Worker)
 	})
 
-	t.Run("by rating keeps overlaid final config across interactive edits", func(t *testing.T) {
+	t.Run("a pair keeps its final config and follows a run-wide edit", func(t *testing.T) {
 		t.Parallel()
 		cfg := baseCfg()
+		cfg.Implement.Pairs = map[string]config.PairConfig{
+			"deep": {Worker: "claude@high-w", Reviewers: []string{"claude:top"}},
+		}
+		cfg.Implement.RatingPairs = map[string]string{"high": "deep"}
 		cfg.Implement.Complexity = map[string]config.ComplexityConfig{
-			"high": {Worker: "claude@high-w", MaxRounds: 6},
+			"high": {MaxRounds: 6},
 		}
 		cfg.Implement.Risk = map[string]config.RiskConfig{
 			"high": {
-				Reviewers:     []string{"top"},
 				ReviewCadence: config.CadenceTask,
-				Final: config.FinalConfig{
-					Reviewers: []string{"codex:top"},
+				Final: config.RiskFinalConfig{
 					MaxRounds: 4,
 				},
 			},
@@ -350,16 +352,16 @@ func TestDraftRecomputeFinalAfterEdit(t *testing.T) {
 		require.NoError(t, err)
 
 		def := plan.Default()
-		assert.Equal(t, "by rating", def.Label)
+		assert.Equal(t, "Pair · deep · config", def.Label)
 		d := NewDraft(def, testDraftPhases())
 		assert.Equal(t, 6, d.MaxRounds())
 		require.NotNil(t, d.Final())
-		assert.Equal(t, []Role{{Harness: "codex", Tier: "top"}}, d.Final().Reviewers)
-		assert.Equal(t, FinalReviewersFromFinal, d.Final().ReviewersFrom)
+		assert.Equal(t, []Role{{Harness: "claude", Tier: "top"}}, d.Final().Reviewers)
+		assert.Equal(t, FinalReviewersFromPair, d.Final().ReviewersFrom)
 		assert.Equal(t, 4, d.Final().MaxRounds)
 
 		// Editing the last phase updates the unedited final worker while keeping
-		// the overlaid final reviewers and round budget.
+		// the pair's reviewers and the overlaid round budget.
 		editedWorker := Role{Harness: "claude", Model: "edited-p2"}
 		p2 := d.Lineup(2).ForPhase(2, "Phase 2: API")
 		p2.Worker = editedWorker
@@ -367,8 +369,17 @@ func TestDraftRecomputeFinalAfterEdit(t *testing.T) {
 
 		require.NotNil(t, d.Final())
 		assert.Equal(t, editedWorker, d.Final().Worker)
-		assert.Equal(t, []Role{{Harness: "codex", Tier: "top"}}, d.Final().Reviewers)
+		assert.Equal(t, []Role{{Harness: "claude", Tier: "top"}}, d.Final().Reviewers)
 		assert.Equal(t, 4, d.Final().MaxRounds)
+
+		// A run-wide reviewer edit moves the pair's final gate too.
+		d.SetAll(Roles{
+			Worker:    Role{Harness: "claude", Model: "run-wide-w"},
+			Reviewers: []Role{{Harness: "codex", Model: "run-wide-r"}},
+		})
+		require.NotNil(t, d.Final())
+		assert.Equal(t, []Role{{Harness: "codex", Model: "run-wide-r"}}, d.Final().Reviewers)
+		assert.Equal(t, FinalReviewersFromPair, d.Final().ReviewersFrom)
 	})
 }
 
@@ -777,4 +788,56 @@ func TestDraftSyncPhasePreservesProfile(t *testing.T) {
 	require.Len(t, res.Roster, 2)
 	assert.Equal(t, norm, res.Roster[0].Worker)
 	assert.Equal(t, "fast", res.Roster[0].Profile)
+}
+
+func TestDraftRunEditSavesEditedPair(t *testing.T) {
+	t.Parallel()
+
+	pair := &PairRecord{
+		Name:      "deep",
+		Worker:    Role{Harness: "claude", Model: "pair-worker"},
+		Reviewers: []Role{{Harness: "codex", Model: "pair-reviewer"}},
+		Rating:    "high",
+		Source:    PairSourceConfig,
+	}
+	d := NewDraft(StartChoice{
+		Style: StyleOrchestrated,
+		Label: "by rating",
+		Roles: Roles{
+			Worker:    pair.Worker,
+			Reviewers: pair.Reviewers,
+			MaxRounds: 2,
+			Cadence:   config.CadenceChange,
+		},
+		Pair: pair,
+	}, testDraftPhases())
+
+	got, err := d.Result(1)
+	require.NoError(t, err)
+	require.NotNil(t, got.Pair)
+	assert.Equal(t, pair.Name, got.Pair.Name)
+	assert.Equal(t, pair.Source, got.Pair.Source)
+
+	// A single-phase edit leaves the pair record alone.
+	phase := d.Lineup(1).ForPhase(1, "Phase 1: Storage")
+	phase.Worker = Role{Harness: "claude", Model: "single-phase"}
+	d.SetPhase(phase)
+	got, err = d.Result(1)
+	require.NoError(t, err)
+	require.NotNil(t, got.Pair)
+	assert.Equal(t, "deep", got.Pair.Name)
+	assert.Equal(t, PairSourceConfig, got.Pair.Source)
+
+	// A run-wide edit replaces the pair with the edited lineup.
+	edited := Role{Harness: "opencode", Model: "edited-worker"}
+	reviewer := Role{Harness: "claude", Model: "edited-reviewer"}
+	d.SetAll(Roles{Worker: edited, Reviewers: []Role{reviewer}})
+	got, err = d.Result(1)
+	require.NoError(t, err)
+	require.NotNil(t, got.Pair)
+	assert.Empty(t, got.Pair.Name)
+	assert.Equal(t, edited, got.Pair.Worker)
+	assert.Equal(t, []Role{reviewer}, got.Pair.Reviewers)
+	assert.Equal(t, "high", got.Pair.Rating, "the resolved rating stays for history")
+	assert.Equal(t, PairSourceEdited, got.Pair.Source)
 }

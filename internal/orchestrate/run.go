@@ -45,6 +45,9 @@ type Options struct {
 	// Final is the edited final gate lineup from the start screen for a new
 	// run. Nil resolves the config's lineup.
 	Final *FinalLineup
+	// Pair is the worker and reviewers the run started from, with its source.
+	// Nil means the run used the plain implement roles.
+	Pair *PairRecord
 	// SelectRoles asks for a new lineup at a phase boundary. Nil keeps the
 	// current roles.
 	SelectRoles RolePicker
@@ -117,9 +120,10 @@ func Start(ctx context.Context, opts Options) (*Run, error) {
 	if opts.Slug == "" {
 		return nil, errors.New("orchestrated run needs a change slug")
 	}
-	if opts.Plan != nil && (opts.Roles != nil || opts.Roster != nil || opts.Final != nil || opts.Teams != 0) {
+	if opts.Plan != nil &&
+		(opts.Roles != nil || opts.Roster != nil || opts.Final != nil || opts.Pair != nil || opts.Teams != 0) {
 		return nil, errors.New(
-			"a resume plan cannot be combined with new-run roles, roster, final lineup, or teams",
+			"a resume plan cannot be combined with new-run roles, roster, final lineup, pair, or teams",
 		)
 	}
 	repo := gitx.New(opts.ProjectDir)
@@ -301,6 +305,10 @@ func newRun(runs *Store, opts Options) (*Run, Roles, error) {
 	}
 	run.Settings = settingsFromConfig(opts.Config)
 	run.Roster = CloneLineups(opts.Roster)
+	if opts.Pair != nil {
+		pair := opts.Pair.Clone()
+		run.Pair = &pair
+	}
 	if opts.Final != nil {
 		final := opts.Final.Clone()
 		if err := validateFinalLineup(final); err != nil {

@@ -37,19 +37,25 @@ reviewers = ["claude:top"]
 review_cadence = "change"
 max_rounds = 2
 
-[implement.complexity.low]
+[implement.pairs.quick]
 worker = "claude@quick-worker"
+reviewers = ["claude@quick-reviewer"]
+
+[implement.pairs.careful]
+worker = "claude@careful-worker"
+reviewers = ["claude@careful-reviewer"]
+
+[implement.rating_pairs]
+low = "quick"
+high = "careful"
 
 [implement.complexity.high]
-worker = "claude@careful-worker"
 max_rounds = 5
 
 [implement.risk.low]
-reviewers = ["claude@quick-reviewer"]
 review_cadence = "change"
 
 [implement.risk.high]
-reviewers = ["claude@careful-reviewer"]
 review_cadence = "phase"
 
 [implement.profiles.careful]
@@ -263,7 +269,7 @@ max_rounds = 5
 				},
 				{
 					name:      tui.StyleOrchestrated,
-					label:     "by rating",
+					label:     "Pair · careful · config",
 					worker:    orchestrate.Role{Harness: "claude", Model: "careful-worker"},
 					reviewers: []orchestrate.Role{{Harness: "claude", Model: "careful-reviewer"}},
 					cadence:   config.CadencePhase,
@@ -271,8 +277,8 @@ max_rounds = 5
 					rosterLen: 3,
 					final: &orchestrate.FinalLineup{
 						Worker:        orchestrate.Role{Harness: "claude", Model: "careful-worker"},
-						Reviewers:     []orchestrate.Role{{Harness: "claude", Model: "quick-reviewer"}},
-						ReviewersFrom: "run",
+						Reviewers:     []orchestrate.Role{{Harness: "claude", Model: "careful-reviewer"}},
+						ReviewersFrom: "pair",
 						MaxRounds:     5,
 					},
 					teams: 1,
@@ -324,12 +330,17 @@ reviewers = ["claude:top"]
 review_cadence = "change"
 max_rounds = 2
 
-[implement.complexity.high]
+[implement.pairs.careful]
 worker = "claude@careful-worker"
+reviewers = ["claude@careful-reviewer"]
+
+[implement.rating_pairs]
+high = "careful"
+
+[implement.complexity.high]
 max_rounds = 5
 
 [implement.risk.high]
-reviewers = ["claude@careful-reviewer"]
 review_cadence = "phase"
 `,
 			design: `# Design
@@ -344,8 +355,9 @@ Risk: high (data loss risk)
 `,
 			wantPrint: "complexity high, risk high\n" +
 				"style orchestrated\n" +
-				"worker claude:mid\n" +
-				"reviewer 1 claude:top\n" +
+				"pair careful (from config)\n" +
+				"worker claude@careful-worker\n" +
+				"reviewer 1 claude@careful-reviewer\n" +
 				"roster 1\n" +
 				"Phase 1: Storage · [c:high r:high] · worker claude@careful-worker; reviewers claude@careful-reviewer; review per phase\n" +
 				"ship ask\n" +
@@ -355,8 +367,8 @@ Risk: high (data loss risk)
 				"next Phase 1: Storage: Add the rate_limits table\n",
 			wantStyle: tui.StyleOrchestrated,
 			wantInitial: orchestrate.Roles{
-				Worker:    orchestrate.Role{Harness: "claude", Tier: "mid"},
-				Reviewers: []orchestrate.Role{{Harness: "claude", Tier: "top"}},
+				Worker:    orchestrate.Role{Harness: "claude", Model: "careful-worker"},
+				Reviewers: []orchestrate.Role{{Harness: "claude", Model: "careful-reviewer"}},
 				Cadence:   config.CadenceChange,
 				MaxRounds: 5,
 			},
@@ -380,9 +392,9 @@ Risk: high (data loss risk)
 				},
 				{
 					name:      tui.StyleOrchestrated,
-					label:     "by rating",
-					worker:    orchestrate.Role{Harness: "claude", Tier: "mid"},
-					reviewers: []orchestrate.Role{{Harness: "claude", Tier: "top"}},
+					label:     "Pair · careful · config",
+					worker:    orchestrate.Role{Harness: "claude", Model: "careful-worker"},
+					reviewers: []orchestrate.Role{{Harness: "claude", Model: "careful-reviewer"}},
 					cadence:   config.CadenceChange,
 					maxRounds: 5,
 					rosterLen: 1,
@@ -415,49 +427,57 @@ reviewers = ["claude@quick-reviewer"]
 review_cadence = "change"
 max_rounds = 2
 
-[implement.complexity.low]
+[implement.pairs.quick]
 worker = "claude@quick-worker"
+reviewers = ["claude@quick-reviewer"]
+
+[implement.pairs.careful]
+worker = "claude@careful-worker"
+reviewers = ["claude@careful-reviewer"]
+
+[implement.rating_pairs]
+low = "quick"
+high = "careful"
 
 [implement.complexity.high]
-worker = "claude@careful-worker"
+max_rounds = 5
 
 [implement.risk.low]
-reviewers = ["claude@quick-reviewer"]
 review_cadence = "change"
 
 [implement.risk.high]
-reviewers = ["claude@careful-reviewer"]
 review_cadence = "phase"
 `,
 			design: ratingMultiPhaseDesign,
 			wantPrint: "complexity high, risk high\n" +
 				"style orchestrated\n" +
-				"worker claude@quick-worker\n" +
-				"reviewer 1 claude@quick-reviewer\n" +
+				"pair careful (from config)\n" +
+				"worker claude@careful-worker\n" +
+				"reviewer 1 claude@careful-reviewer\n" +
 				"roster 3\n" +
-				"Phase 1: Storage · [c:low r:low] · worker claude@quick-worker; final review\n" +
+				"Phase 1: Storage · [c:low r:low] · worker claude@careful-worker; final review\n" +
 				"Phase 2: API · [c:high r:high] · worker claude@careful-worker; reviewers claude@careful-reviewer; review per phase\n" +
-				"Phase 3: Docs · worker claude@quick-worker; final review\n" +
-				"final gate · worker claude@quick-worker; reviewers claude@quick-reviewer (from run)\n" +
+				"Phase 3: Docs · worker claude@careful-worker; final review\n" +
+				"final gate · worker claude@careful-worker; reviewers claude@careful-reviewer (from pair)\n" +
 				"final verify none\n" +
 				"ship ask\n" +
 				"ui plain\n" +
-				"max rounds 2\n" +
+				"max rounds 5\n" +
 				"tasks 0/3\n" +
 				"next Phase 1: Storage: Add the rate_limits table\n",
 			wantStyle: tui.StyleOrchestrated,
 			wantInitial: orchestrate.Roles{
-				Worker:    orchestrate.Role{Harness: "claude", Model: "quick-worker"},
-				Reviewers: []orchestrate.Role{{Harness: "claude", Model: "quick-reviewer"}},
+				Worker:    orchestrate.Role{Harness: "claude", Model: "careful-worker"},
+				Reviewers: []orchestrate.Role{{Harness: "claude", Model: "careful-reviewer"}},
 				Cadence:   config.CadenceChange,
-				MaxRounds: 2,
+				MaxRounds: 5,
 			},
 			wantRoster: []orchestrate.PhaseLineup{
 				{
 					Phase:     1,
 					PhaseName: "Phase 1: Storage",
-					Worker:    orchestrate.Role{Harness: "claude", Model: "quick-worker"},
-					Reviewers: []orchestrate.Role{{Harness: "claude", Model: "quick-reviewer"}},
+					Worker:    orchestrate.Role{Harness: "claude", Model: "careful-worker"},
+					Reviewers: []orchestrate.Role{{Harness: "claude", Model: "careful-reviewer"}},
 					Cadence:   config.CadenceChange,
 				},
 				{
@@ -470,16 +490,16 @@ review_cadence = "phase"
 				{
 					Phase:     3,
 					PhaseName: "Phase 3: Docs",
-					Worker:    orchestrate.Role{Harness: "claude", Model: "quick-worker"},
-					Reviewers: []orchestrate.Role{{Harness: "claude", Model: "quick-reviewer"}},
+					Worker:    orchestrate.Role{Harness: "claude", Model: "careful-worker"},
+					Reviewers: []orchestrate.Role{{Harness: "claude", Model: "careful-reviewer"}},
 					Cadence:   config.CadenceChange,
 				},
 			},
 			wantFinal: &orchestrate.FinalLineup{
-				Worker:        orchestrate.Role{Harness: "claude", Model: "quick-worker"},
-				Reviewers:     []orchestrate.Role{{Harness: "claude", Model: "quick-reviewer"}},
-				ReviewersFrom: "run",
-				MaxRounds:     2,
+				Worker:        orchestrate.Role{Harness: "claude", Model: "careful-worker"},
+				Reviewers:     []orchestrate.Role{{Harness: "claude", Model: "careful-reviewer"}},
+				ReviewersFrom: "pair",
+				MaxRounds:     5,
 			},
 			wantTeams: 1,
 			wantStyles: []wantStyle{
@@ -492,17 +512,17 @@ review_cadence = "phase"
 				},
 				{
 					name:      tui.StyleOrchestrated,
-					label:     "by rating",
-					worker:    orchestrate.Role{Harness: "claude", Model: "quick-worker"},
-					reviewers: []orchestrate.Role{{Harness: "claude", Model: "quick-reviewer"}},
+					label:     "Pair · careful · config",
+					worker:    orchestrate.Role{Harness: "claude", Model: "careful-worker"},
+					reviewers: []orchestrate.Role{{Harness: "claude", Model: "careful-reviewer"}},
 					cadence:   config.CadenceChange,
-					maxRounds: 2,
+					maxRounds: 5,
 					rosterLen: 3,
 					final: &orchestrate.FinalLineup{
-						Worker:        orchestrate.Role{Harness: "claude", Model: "quick-worker"},
-						Reviewers:     []orchestrate.Role{{Harness: "claude", Model: "quick-reviewer"}},
-						ReviewersFrom: "run",
-						MaxRounds:     2,
+						Worker:        orchestrate.Role{Harness: "claude", Model: "careful-worker"},
+						Reviewers:     []orchestrate.Role{{Harness: "claude", Model: "careful-reviewer"}},
+						ReviewersFrom: "pair",
+						MaxRounds:     5,
 					},
 					teams: 1,
 				},
@@ -533,7 +553,6 @@ reviewers = ["claude:top"]
 max_rounds = 2
 
 [implement.complexity.medium]
-worker = "claude@careful-worker"
 max_rounds = 5
 
 [implement.profiles.careful]

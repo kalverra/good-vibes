@@ -3,7 +3,7 @@ id: run-state
 title: Run state
 type: reference
 summary: The saved run record, its blocker fields, and the one read model every run view uses.
-tags: [orchestrate, runview, feed, blocker, resume]
+tags: [orchestrate, runview, feed, blocker, resume, pair]
 related: [orchestrated-runs, herdr, commands]
 covers:
   - internal/orchestrate
@@ -37,6 +37,23 @@ same fields plus the lane's branch, worktree, and status. The cursor holds:
 
 `no_change` counts fix turns in a row after a failed gate that changed nothing in the worktree. A changed turn or a
 passing gate zeroes it; two in a row stop the run, and a resume starts it at zero.
+
+## The pair
+
+A new run can start from a **pair**: one worker and its reviewers for the whole run. The run saves the pair it used in a
+`pair` record, so `status`, `--print`, and a resume report the same lineup even after config changes. The record holds:
+
+| Field | Meaning |
+|---|---|
+| `name` | The configured pair name. Empty when a person edited the lineup on the start screen or a suggestion supplied it. |
+| `worker` | The worker role. |
+| `reviewers` | The reviewer roles. |
+| `rating` | The change's pair rating, the higher of its effective complexity and risk. Empty when the change has no ratings. |
+| `source` | Where the pair came from: `flag` (`--pair`), `profile` (the selected profile's `pair`), `config` (`implement.rating_pairs`), `history` (the last pair a run of the same rating saved), `suggested` (ranked from installed models), or `edited` (a run-wide edit on the start screen). |
+
+A run with no `pair` record used the plain `implement.worker` and `implement.reviewers`. Runs saved before pairs existed
+have no record; a resume keeps their saved roster and final lineup. A run-wide edit on the start screen replaces the
+record with the edited worker and reviewers and sets `source` to `edited`. Editing one phase leaves the record alone.
 
 ## Base and the sync stage
 

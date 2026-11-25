@@ -21,17 +21,26 @@ const (
 	StyleOrchestrated = config.StyleOrchestrated
 )
 
-// StartInput is everything a new run's setup reads. Pure: no disk.
+// StartInput is everything a new run's setup reads. PlanStart reads only the
+// run store the caller supplies; it never discovers or loads config.
 type StartInput struct {
 	Config            config.Config            // merged, with the run's profile applied
 	Profiles          map[string]config.Config // each named profile, merged; nil when not loaded
 	Brief             *implement.Brief         // nil when flags pin the lineup for every phase
 	ExplicitProfile   bool                     // --profile was passed
 	ExplicitMaxRounds bool                     // --max-rounds was passed
+	PairFlag          string                   // --pair
+	// Store supplies the last-used pair. Nil skips history.
+	Store *Store
+	// Installed names the harnesses discovery found, so history never offers
+	// a pair whose harness is gone. Nil trusts a saved pair.
+	Installed map[string]bool
+	// Candidates are the installed models suggestions rank.
+	Candidates []PairCandidate
 }
 
-// StartChoice is one way to start: a single session, by rating, the current
-// config, or a named profile.
+// StartChoice is one way to start: a single session, a resolved pair, the
+// current config, or a named profile.
 type StartChoice struct {
 	Style, Label, Profile string
 	Roles                 Roles
@@ -39,8 +48,12 @@ type StartChoice struct {
 	Final                 *FinalLineup
 	FinalConfig           *config.FinalConfig // choice's final-gate config (including any rating overlay); nil uses base config
 	Teams                 int
-	cfg                   config.Config // plans the final gate for an edited roster
-	canPlanFinal          bool          // true when PlanStart populated cfg for StyleOrchestrated
+	// Pair is the run's resolved pair, when a flag, profile, rating, history,
+	// or suggestion supplied one. Reason on it explains a suggestion. The start
+	// screen saves the record with the run.
+	Pair         *PairRecord
+	cfg          config.Config // plans the final gate for an edited roster
+	canPlanFinal bool          // true when PlanStart populated cfg for StyleOrchestrated
 }
 
 // PlanFinal plans the final gate for a roster under this choice's config.
@@ -49,7 +62,14 @@ func (c StartChoice) PlanFinal(roster []PhaseLineup) (*FinalLineup, error) {
 	if lineup, ok := LastLineup(roster); ok {
 		last = lineup.Roles(c.Roles.MaxRounds)
 	}
-	return PlanFinal(c.cfg, c.cfg.Implement.ReviewCadence, roster, last)
+	final, err := PlanFinal(c.cfg, c.cfg.Implement.ReviewCadence, roster, last)
+	if err != nil {
+		return nil, err
+	}
+	if final != nil && c.Pair != nil && final.ReviewersFrom == FinalReviewersFromRun {
+		final.ReviewersFrom = FinalReviewersFromPair
+	}
+	return final, nil
 }
 
 // FillRoster returns one lineup per phase for this choice, keeping any
@@ -150,26 +170,37 @@ func PlanStart(in StartInput) (StartPlan, error) {
 		return StartPlan{}, err
 	}
 
-	roster, ratingRoles, ratingCfg, ratingUsed, err := buildRatingRoster(cfg, roles, in.Brief, in.ExplicitMaxRounds)
+	pairs, err := ResolvePairs(PairInput{
+		Flag:       in.PairFlag,
+		Config:     cfg,
+		Brief:      in.Brief,
+		Store:      in.Store,
+		Installed:  in.Installed,
+		Candidates: in.Candidates,
+	})
 	if err != nil {
 		return StartPlan{}, err
 	}
-	if ratingUsed {
-		ratingChoice := StartChoice{
+	pairIndexes := make([]int, 0, len(pairs))
+	for _, pair := range pairs {
+		roster, pairRoles, pairCfg := buildPairRoster(cfg, roles, in.Brief, in.ExplicitMaxRounds, *pair)
+		pairChoice := StartChoice{
 			Style:        StyleOrchestrated,
-			Label:        "by rating",
-			Roles:        ratingRoles,
+			Label:        pairChoiceLabel(*pair),
+			Roles:        pairRoles,
 			Roster:       roster,
-			FinalConfig:  cloneFinalConfigPtr(ratingCfg.Implement.Final),
+			FinalConfig:  cloneFinalConfigPtr(pairCfg.Implement.Final),
 			Teams:        cfg.Implement.Teams,
-			cfg:          ratingCfg,
+			Pair:         pair,
+			cfg:          pairCfg,
 			canPlanFinal: true,
 		}
-		ratingChoice.Final, err = ratingChoice.PlanFinal(roster)
+		pairChoice.Final, err = pairChoice.PlanFinal(roster)
 		if err != nil {
 			return StartPlan{}, err
 		}
-		choices = append(choices, ratingChoice)
+		pairIndexes = append(pairIndexes, len(choices))
+		choices = append(choices, pairChoice)
 	}
 
 	orchChoice := StartChoice{
@@ -210,7 +241,10 @@ func PlanStart(in StartInput) (StartPlan, error) {
 		return StartPlan{}, errors.New("no harness selected; set default_harness or pass --harness")
 	}
 
-	initial, fallbackProfile := selectInitialChoice(choices, cfg, ratingUsed, in.ExplicitProfile)
+	initial, fallbackProfile := selectInitialChoice(choices, cfg, in.ExplicitProfile)
+	if len(pairIndexes) > 0 && pairOpens(pairs[0].Source, cfg.Implement.Style, in.ExplicitProfile) {
+		initial = pairIndexes[0]
+	}
 	return StartPlan{
 		Choices:         choices,
 		Initial:         initial,
@@ -218,19 +252,59 @@ func PlanStart(in StartInput) (StartPlan, error) {
 	}, nil
 }
 
+// pairOpens reports whether a resolved pair is the screen's initial choice. A
+// flag or profile pair always opens. Config, history, and suggestions open only
+// an orchestrated run without an explicit profile, so a session start still
+// lands on its single session.
+func pairOpens(source, style string, explicitProfile bool) bool {
+	if pairIsExplicit(source) {
+		return true
+	}
+	if explicitProfile {
+		return false
+	}
+	return style == config.StyleOrchestrated
+}
+
+// pairIsExplicit reports whether a flag or profile named the pair, so it
+// outranks an explicit profile choice.
+func pairIsExplicit(source string) bool {
+	return source == PairSourceFlag || source == PairSourceProfile
+}
+
+// pairChoiceLabel names the choice a resolved pair adds. A suggestion has no
+// configured name, and a history pair keeps the name it was saved with.
+func pairChoiceLabel(pair PairRecord) string {
+	parts := []string{"Pair"}
+	if name := strings.TrimSpace(pair.Name); name != "" {
+		parts = append(parts, name)
+	}
+	if source := PairSourceLabel(pair.Source); source != "" {
+		parts = append(parts, source)
+	}
+	return strings.Join(parts, " · ")
+}
+
+// PairSourceLabel names a pair source as the screen reads it.
+func PairSourceLabel(source string) string {
+	switch source {
+	case PairSourceHistory:
+		return "last used"
+	default:
+		return source
+	}
+}
+
 func selectInitialChoice(
 	choices []StartChoice,
 	cfg config.Config,
-	ratingUsed, explicitProfile bool,
+	explicitProfile bool,
 ) (int, string) {
 	initialStyle := StyleSingle
 	initialProfile := ""
 	if cfg.Implement.Style == config.StyleOrchestrated {
 		initialStyle = StyleOrchestrated
 		initialProfile = cfg.Implement.Profile
-	}
-	if ratingUsed && !explicitProfile && cfg.Implement.Style == config.StyleOrchestrated {
-		initialProfile = ""
 	}
 
 	for i, c := range choices {
@@ -243,128 +317,91 @@ func selectInitialChoice(
 			if c.Style != StyleOrchestrated || c.Profile != "" {
 				continue
 			}
-			if explicitProfile && c.Label == "by rating" {
+			if explicitProfile && c.Pair != nil {
+				// --profile named the lineup; a config pair does not replace it.
 				continue
 			}
-			if !ratingUsed || explicitProfile {
-				return i, initialProfile
-			}
-			return i, ""
+			return i, initialProfile
 		}
 	}
 	return 0, ""
 }
 
-func buildRatingRoster(
+// buildPairRoster applies a resolved pair to every phase. Each phase keeps its
+// own review cadence from implement.risk. The complexity's max_rounds and the
+// risk final overlay still apply. A nil brief means the phases are unknown, so
+// only the run roles change.
+func buildPairRoster(
 	cfg config.Config,
 	baseRoles Roles,
 	brief *implement.Brief,
 	explicitMaxRounds bool,
-) ([]PhaseLineup, Roles, config.Config, bool, error) {
-	if brief == nil {
-		return nil, baseRoles, cfg, false, nil
-	}
-	known := KnownHarnesses(cfg)
-	ratingRoles := baseRoles
-	ratingRoles.Reviewers = slices.Clone(baseRoles.Reviewers)
-	ratingCfg := cfg
+	pair PairRecord,
+) ([]PhaseLineup, Roles, config.Config) {
+	pairRoles := baseRoles
+	pairRoles.Worker = pair.Worker
+	pairRoles.Reviewers = slices.Clone(pair.Reviewers)
+	pairCfg := cfg
 
-	roster := make([]PhaseLineup, 0, len(brief.Phases))
-	used := false
-
-	for _, phase := range brief.Phases {
-		lineup := baseRoles.ForPhase(phase.Number, phase.Name)
-		if cEntry, level, ok := lookupComplexity(cfg, phase.Complexity); ok {
-			used = true
-			if strings.TrimSpace(cEntry.Worker) != "" {
-				worker, err := parseRole(cEntry.Worker, cfg.DefaultHarness, known)
-				if err != nil {
-					return nil, Roles{}, config.Config{}, false, fmt.Errorf(
-						"implement.complexity.%s.worker: %w",
-						level,
-						err,
-					)
-				}
-				lineup.Worker = worker
-			}
-		}
-		if rEntry, level, ok := lookupRisk(cfg, phase.Risk); ok {
-			used = true
-			if rEntry.Reviewers != nil {
-				revs := make([]Role, 0, len(rEntry.Reviewers))
-				for i, raw := range rEntry.Reviewers {
-					rev, err := parseRole(raw, lineup.Worker.Harness, known)
-					if err != nil {
-						return nil, Roles{}, config.Config{}, false, fmt.Errorf(
-							"implement.risk.%s.reviewers[%d]: %w",
-							level,
-							i,
-							err,
-						)
-					}
-					revs = append(revs, rev)
-				}
-				lineup.Reviewers = revs
-			}
-			if rEntry.ReviewCadence != "" {
+	var roster []PhaseLineup
+	if brief != nil {
+		roster = make([]PhaseLineup, 0, len(brief.Phases))
+		for _, phase := range brief.Phases {
+			lineup := baseRoles.ForPhase(phase.Number, phase.Name)
+			lineup.Worker = pair.Worker
+			lineup.Reviewers = slices.Clone(pair.Reviewers)
+			if rEntry, ok := lookupRisk(cfg, phase.Risk); ok && rEntry.ReviewCadence != "" {
 				lineup.Cadence = rEntry.ReviewCadence
 			}
+			roster = append(roster, lineup)
 		}
-		roster = append(roster, lineup)
-	}
-
-	if cEntry, _, ok := lookupComplexity(cfg, brief.Ratings.Complexity); ok {
-		used = true
-		if cEntry.MaxRounds > 0 && !explicitMaxRounds {
-			ratingRoles.MaxRounds = cEntry.MaxRounds
+		if cEntry, ok := lookupComplexity(cfg, brief.Ratings.Complexity); ok {
+			if cEntry.MaxRounds > 0 && !explicitMaxRounds {
+				pairRoles.MaxRounds = cEntry.MaxRounds
+			}
 		}
-	}
-	if rEntry, _, ok := lookupRisk(cfg, brief.Ratings.Risk); ok {
-		used = true
-		if hasFinalOverlay(rEntry.Final) {
-			ratingCfg.Implement.Final = overlayFinal(cfg.Implement.Final, rEntry.Final)
+		if rEntry, ok := lookupRisk(cfg, brief.Ratings.Risk); ok {
+			if hasFinalOverlay(rEntry.Final) {
+				pairCfg.Implement.Final = overlayFinal(cfg.Implement.Final, rEntry.Final)
+			}
 		}
 	}
 
-	return roster, ratingRoles, ratingCfg, used, nil
+	return roster, pairRoles, pairCfg
 }
 
-func lookupComplexity(cfg config.Config, raw change.Level) (config.ComplexityConfig, change.Level, bool) {
+func lookupComplexity(cfg config.Config, raw change.Level) (config.ComplexityConfig, bool) {
 	level, ok := change.ParseLevel(string(raw))
 	if !ok || level == "" {
-		return config.ComplexityConfig{}, "", false
+		return config.ComplexityConfig{}, false
 	}
 	entry, found := cfg.Implement.Complexity[string(level)]
-	return entry, level, found
+	return entry, found
 }
 
-func lookupRisk(cfg config.Config, raw change.Level) (config.RiskConfig, change.Level, bool) {
+func lookupRisk(cfg config.Config, raw change.Level) (config.RiskConfig, bool) {
 	level, ok := change.ParseLevel(string(raw))
 	if !ok || level == "" {
-		return config.RiskConfig{}, "", false
+		return config.RiskConfig{}, false
 	}
 	entry, found := cfg.Implement.Risk[string(level)]
-	return entry, level, found
+	return entry, found
 }
 
-func hasFinalOverlay(f config.FinalConfig) bool {
+func hasFinalOverlay(f config.RiskFinalConfig) bool {
 	return strings.TrimSpace(f.Worker) != "" ||
-		f.Reviewers != nil ||
 		f.MaxRounds > 0 ||
 		!f.Verify.Empty() ||
 		f.Ship != nil
 }
 
-func overlayFinal(base, overlay config.FinalConfig) config.FinalConfig {
+func overlayFinal(base config.FinalConfig, overlay config.RiskFinalConfig) config.FinalConfig {
 	out := base
 	out.Reviewers = slices.Clone(base.Reviewers)
 	out.Verify = base.Verify.Clone()
 	out.Ship = slices.Clone(base.Ship)
 	if strings.TrimSpace(overlay.Worker) != "" {
 		out.Worker = overlay.Worker
-	}
-	if overlay.Reviewers != nil {
-		out.Reviewers = slices.Clone(overlay.Reviewers)
 	}
 	if overlay.MaxRounds > 0 {
 		out.MaxRounds = overlay.MaxRounds

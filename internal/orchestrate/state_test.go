@@ -743,3 +743,23 @@ func TestStoreCloseFacts(t *testing.T) {
 	require.NoError(t, err)
 	assert.False(t, facts.Unfinished)
 }
+
+func TestStoreRoundTripsPairRecord(t *testing.T) {
+	t.Parallel()
+	store, _ := newStore(t)
+	run, err := store.New("pairs", "", fixedNow)
+	require.NoError(t, err)
+	run.Pair = &orchestrate.PairRecord{
+		Name:      "deep",
+		Worker:    orchestrate.Role{Harness: "claude", Model: "worker"},
+		Reviewers: []orchestrate.Role{{Harness: "codex", Model: "reviewer"}},
+		Rating:    "high",
+		Source:    orchestrate.PairSourceConfig,
+	}
+	require.NoError(t, store.Save(run))
+
+	loaded, err := store.Load(run.ID)
+	require.NoError(t, err)
+	require.NotNil(t, loaded.Pair)
+	assert.Equal(t, run.Pair, loaded.Pair)
+}

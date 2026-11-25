@@ -657,13 +657,21 @@ func ratingConfig() config.Config {
 			Reviewers:     []string{"claude@run-reviewer"},
 			MaxRounds:     3,
 			ReviewCadence: config.CadenceChange,
+			Pairs: map[string]config.PairConfig{
+				"quick":   {Worker: "claude@quick-worker", Reviewers: []string{"claude@quick-reviewer"}},
+				"careful": {Worker: "claude@careful-worker", Reviewers: []string{"claude@careful-reviewer"}},
+			},
+			RatingPairs: map[string]string{
+				"low":  "quick",
+				"high": "careful",
+			},
 			Complexity: map[string]config.ComplexityConfig{
-				"low":  {Worker: "claude@quick-worker", MaxRounds: 2},
-				"high": {Worker: "claude@careful-worker", MaxRounds: 5},
+				"low":  {MaxRounds: 2},
+				"high": {MaxRounds: 5},
 			},
 			Risk: map[string]config.RiskConfig{
-				"low":  {Reviewers: []string{"claude@quick-reviewer"}, ReviewCadence: config.CadenceChange},
-				"high": {Reviewers: []string{"claude@careful-reviewer"}, ReviewCadence: config.CadencePhase},
+				"low":  {ReviewCadence: config.CadenceChange},
+				"high": {ReviewCadence: config.CadencePhase},
 			},
 			Profiles: map[string]config.ProfileConfig{
 				"quick":   {},
@@ -673,7 +681,7 @@ func ratingConfig() config.Config {
 	}
 }
 
-func TestRatingRosterMapsEachPhase(t *testing.T) {
+func TestRatingRosterAppliesPair(t *testing.T) {
 	t.Parallel()
 	cfg := ratingConfig()
 	brief := &implement.Brief{
@@ -694,8 +702,8 @@ func TestRatingRosterMapsEachPhase(t *testing.T) {
 
 	first, ok := orchestrate.FindLineup(roster, 1)
 	require.True(t, ok)
-	assert.Equal(t, "quick-worker", first.Worker.Model)
-	assert.Equal(t, "quick-reviewer", first.Reviewers[0].Model)
+	assert.Equal(t, "careful-worker", first.Worker.Model)
+	assert.Equal(t, "careful-reviewer", first.Reviewers[0].Model)
 	assert.Equal(t, config.CadenceChange, first.Cadence)
 
 	second, ok := orchestrate.FindLineup(roster, 2)
@@ -706,17 +714,17 @@ func TestRatingRosterMapsEachPhase(t *testing.T) {
 
 	third, ok := orchestrate.FindLineup(roster, 3)
 	require.True(t, ok)
-	assert.Equal(t, "run-worker", third.Worker.Model, "an unmapped rating uses the run lineup")
-	assert.Equal(t, "run-reviewer", third.Reviewers[0].Model)
+	assert.Equal(t, "careful-worker", third.Worker.Model, "an unrated phase still gets the pair")
+	assert.Equal(t, "careful-reviewer", third.Reviewers[0].Model)
+	assert.Equal(t, config.CadenceChange, third.Cadence)
 }
 
 func TestRatingChoiceSkipsWhenNoRatingMaps(t *testing.T) {
 	t.Parallel()
 	cfg := ratingConfig()
-	cfg.Implement.Complexity = map[string]config.ComplexityConfig{
-		"medium": {Worker: "claude@careful-worker"},
+	cfg.Implement.RatingPairs = map[string]string{
+		"medium": "careful",
 	}
-	cfg.Implement.Risk = nil
 	brief := &implement.Brief{
 		Ratings: change.Ratings{Complexity: change.LevelHigh},
 		Phases:  []change.Phase{{Name: "Phase 1: Storage", Number: 1, Complexity: change.LevelHigh}},
@@ -728,7 +736,7 @@ func TestRatingChoiceSkipsWhenNoRatingMaps(t *testing.T) {
 	})
 	require.NoError(t, err)
 	for _, choice := range plan.Choices {
-		assert.NotEqual(t, "by rating", choice.Label)
+		assert.NotContains(t, choice.Label, "Pair", "no rating maps, so no config pair choice")
 	}
 }
 
@@ -749,15 +757,15 @@ func TestDefaultSelectionMatchesRatingChoice(t *testing.T) {
 	var byRating orchestrate.StartChoice
 	found := false
 	for _, style := range plan.Choices {
-		if style.Label == "by rating" {
+		if style.Label == "Pair · quick · config" {
 			byRating = style
 			found = true
 			break
 		}
 	}
-	require.True(t, found, "the start screen offers the by rating choice")
-	assert.Equal(t, byRating.Roster, initial.Roster, "by rating is the initial selection")
-	assert.Equal(t, "run-worker", initial.Roles.Worker.Model, "its base lineup comes from the run profile")
+	require.True(t, found, "the start screen offers the pair choice")
+	assert.Equal(t, byRating.Roster, initial.Roster, "the pair is the initial selection")
+	assert.Equal(t, "quick-worker", initial.Roles.Worker.Model, "its lineup comes from the low pair")
 
 	selection := plan.Default()
 	assert.Equal(t, byRating.Roster, selection.Roster, "--no-pick and --print use the same roster")

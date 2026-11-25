@@ -866,8 +866,13 @@ func (m *dashModel) renderFinalGate(width int) string {
 	for _, reviewer := range gate.Reviewers {
 		parts = append(parts, reviewer.String())
 	}
-	if gate.ReviewersFrom == orchestrate.FinalReviewersFromRun && len(parts) > 0 {
-		parts = append(parts, "from run")
+	if len(parts) > 0 {
+		switch gate.ReviewersFrom {
+		case orchestrate.FinalReviewersFromRun:
+			parts = append(parts, "from run")
+		case orchestrate.FinalReviewersFromPair:
+			parts = append(parts, "from pair")
+		}
 	}
 	if gate.Review != nil {
 		parts = append(parts, "review "+gate.Review.Verdict)

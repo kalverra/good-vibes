@@ -9,9 +9,9 @@ covers:
   - internal/cli
   - internal/templates/templates.go
 budget:
-  max_lines: 673
+  max_lines: 680
   reason: Each section maps to one command group; splitting it would break the generated command tables and their
-    anchors. The headroom covers 120-column reflow of the prose.
+    anchors. The headroom covers 120-column reflow of the prose and the pair prose.
 ---
 
 # Commands
@@ -116,7 +116,7 @@ user config. See [configuration](config.md#herdr-app).
 | `good-vibes design <slug>` | Scaffold or validate a design |
 | `good-vibes done <slug>... [--force]` | Close changes and write their ADRs |
 | `good-vibes guide [skill]` | Print the flow, or the rules for one skill |
-| `good-vibes implement <slug> [--harness <name>] [--max-rounds <n>] [--no-pick] [--no-reviewers] [--pick-phases] [--print] [--profile <name>] [--resume] [--reviewer <name>] [--run <name>] [--style <name>] [--teams <n>] [--ui <name>] [--worker <name>]` | Start a session or an orchestrated run |
+| `good-vibes implement <slug> [--harness <name>] [--max-rounds <n>] [--no-pick] [--no-reviewers] [--pair <name>] [--pick-phases] [--print] [--profile <name>] [--resume] [--reviewer <name>] [--run <name>] [--style <name>] [--teams <n>] [--ui <name>] [--worker <name>]` | Start a session or an orchestrated run |
 | `good-vibes pr [slug...] [--all] [--base <name>] [--current] [--draft] [--dry-run] [--ready] [--remote <name>]` | Push finished change branches and open or update pull requests |
 | `good-vibes pr-body <slug> [--remote <name>]` | Draft a concise PR body from a change's ADR or active files |
 | `good-vibes propose <slug> [--amends <name>] [--depends-on <name>] [--ticket <name>] [--title <name>]` | Scaffold a proposal |
@@ -481,33 +481,37 @@ one run (also on `--resume` / `--run`). `--teams` sets how many phases of a para
 start screen shows a Teams section whenever the design has a parallel group; for an orchestrated run, `+` (or `=`) and
 `-` change the count there, and a single session explains that parallel phases need one. `--worker` and `--reviewer`
 take `harness`, `harness:tier`, or `harness@model` and prefill every phase; either flag also removes the single-session
-option, and `--no-reviewers` runs verify only and clears the final reviewers too. Agent flags, `--profile`,
-`--max-rounds`, and `--teams` imply an orchestrated run, so combining them with `--style session` is an error.
-`--no-pick` skips the start screen and the phase and final gate pickers. `--print` resolves the run settings and prints
-the roles, roster with each phase's badge, cadence, and prefilling profile, the final gate and where its reviewers came
-from, UI, rounds, team count when the design has a parallel group, and next task without creating one. When neither the
-run nor the final gate has a reviewer it prints `no review`. `--resume` continues the newest stopped run; `--run <id>`
-continues the run with that id. A resume opens the same start screen with the run's plan, position, stop reason, and
-saved roster. A run stopped in the final gate or parallel-group integration still opens the resume screen when every
-task in `design.md` is checked, showing the active stage (`final gate` or `integration`) and round instead of a phase
-and task, and focusing the `Final gate` row when stopped in the final gate. The binary computes that plan once, so the
-screen and the run use the same worker, reviewers, team count, and final lineup. It keeps the saved agents and settings;
-a saved worker with no harness falls back to config, a roster entry for the current phase wins, and an older run with no
-saved final worker inherits the last task phase's worker. A mixed saved roster opens with `mixed across phases` and
-keeps every lineup until a confirmed run-wide edit; the phase about to run keeps its own entry. An edited lineup starts
-fresh conversations for the changed roles, and an unchanged one keeps the pending turn. A resume accepts `--teams`
-(which changes the saved count) and `--max-rounds` (`>= 1`, which overrides and saves the round budget for both the run
-and the final gate); the other run-setting flags (`--profile`, `--worker`, `--reviewer`, `--no-reviewers`) still apply
-to new runs only. `--print --resume` prints the same plan, including the active `final gate` or `integration` stage when
-stopped past the last task, `max rounds`, and `teams`. A resume without a saved roster keeps the old boundary picker; a
-saved roster is followed silently unless `--pick-phases` is set, which also asks once before the final gate. `--no-pick`
-and `--print` skip the screen. The stop reason and `status` print the exact command, and `status` lists the saved
-roster. The stopped-run report shows the blocked role, question, remedy, next step, and supported open command before
-the resume line. `implement.runner` chooses where turns run: headless child processes, or interactive agents in Herdr
-panes. In the desktop app the agents share the run terminal's own tab in placeholder slot panes, and the dashboard
-beside them is status-only. A wall that cannot open warns once and leaves the agents as sub-agents in Herdr; the
-dashboard stays status-only and the run continues. `implement.ui` and `--ui` choose between the dashboard, plain output,
-and the terminal-aware default. A blocked Herdr agent stops the run with its pane named; `--run` settles that turn and
+option, and `--no-reviewers` runs verify only and clears the final reviewers too. `--pair <name>` starts from a named
+pair in `implement.pairs`, setting the worker and reviewers for every phase; it implies an orchestrated run and cannot
+be combined with `--worker`, `--reviewer`, or `--no-reviewers`. A profile can name a pair instead, and the change's
+rating maps to one through `implement.rating_pairs`. Agent flags, `--profile`, `--pair`, `--max-rounds`, and `--teams`
+imply an orchestrated run, so combining them with `--style session` is an error. `--no-pick` skips the start screen and
+the phase and final gate pickers. `--print` resolves the run settings and prints the pair and its source when one
+applies, the roles, roster with each phase's badge, cadence, and prefilling profile, the final gate and where its
+reviewers came from, UI, rounds, team count when the design has a parallel group, and next task without creating one.
+When neither the run nor the final gate has a reviewer it prints `no review`. `--resume` continues the newest stopped
+run; `--run <id>` continues the run with that id. A resume opens the same start screen with the run's plan, position,
+stop reason, and saved roster. A run stopped in the final gate or parallel-group integration still opens the resume
+screen when every task in `design.md` is checked, showing the active stage (`final gate` or `integration`) and round
+instead of a phase and task, and focusing the `Final gate` row when stopped in the final gate. The binary computes that
+plan once, so the screen and the run use the same worker, reviewers, team count, and final lineup. It keeps the saved
+agents and settings; a saved worker with no harness falls back to config, a roster entry for the current phase wins, and
+an older run with no saved final worker inherits the last task phase's worker. A mixed saved roster opens with
+`mixed across phases` and keeps every lineup until a confirmed run-wide edit; the phase about to run keeps its own
+entry. An edited lineup starts fresh conversations for the changed roles, and an unchanged one keeps the pending turn. A
+resume accepts `--teams` (which changes the saved count) and `--max-rounds` (`>= 1`, which overrides and saves the round
+budget for both the run and the final gate); the other run-setting flags (`--profile`, `--worker`, `--reviewer`,
+`--no-reviewers`) still apply to new runs only. `--print --resume` prints the same plan, including the active
+`final gate` or `integration` stage when stopped past the last task, `max rounds`, and `teams`. A resume without a saved
+roster keeps the old boundary picker; a saved roster is followed silently unless `--pick-phases` is set, which also asks
+once before the final gate. `--no-pick` and `--print` skip the screen. The stop reason and `status` print the exact
+command, and `status` lists the saved roster plus the pair and its source when the run saved one. The stopped-run report
+shows the blocked role, question, remedy, next step, and supported open command before the resume line.
+`implement.runner` chooses where turns run: headless child processes, or interactive agents in Herdr panes. In the
+desktop app the agents share the run terminal's own tab in placeholder slot panes, and the dashboard beside them is
+status-only. A wall that cannot open warns once and leaves the agents as sub-agents in Herdr; the dashboard stays
+status-only and the run continues. `implement.ui` and `--ui` choose between the dashboard, plain output, and the
+terminal-aware default. A blocked Herdr agent stops the run with its pane named; `--run` settles that turn and
 continues. Only one process drives a change at a time: a second start or resume fails and names the process that holds
 it. [Orchestrated runs](../concepts/orchestrated-runs.md) covers the run loop.
 

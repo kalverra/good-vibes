@@ -587,6 +587,9 @@ func (c *command) printStatus(cfg config.Config, ch *change.Change, dir string) 
 	if run != nil {
 		writef(out, "run: %s %s phase %d task %d round %d\n",
 			run.ID, run.Profile, run.Phase, run.Task, run.Round)
+		if run.Pair != nil {
+			writef(out, "pair: %s\n", pairLine(run.Pair))
+		}
 		if run.Roles != nil {
 			writef(out, "worker: %s\n", run.Roles.Worker)
 			for i, reviewer := range run.Roles.Reviewers {

@@ -1637,6 +1637,7 @@ func submitSelection(t *testing.T, form *roleForm) *Selection {
 		Roles:   *form.result,
 		Roster:  form.resultRoster,
 		Final:   form.resultFinal,
+		Pair:    form.resultPair,
 		Teams:   form.selectionTeams(),
 		Plan:    form.resultPlan,
 	}
@@ -6547,6 +6548,155 @@ func TestRoleFormRunEditUpdatesEveryPhaseAndInheritedFinal(t *testing.T) {
 	require.NotNil(t, form.resultFinal)
 	assert.Equal(t, worker, form.resultFinal.Worker)
 	assert.Equal(t, []orchestrate.Role{reviewer}, form.resultFinal.Reviewers)
+}
+
+func TestRoleFormRunEditMarksPairEdited(t *testing.T) {
+	t.Parallel()
+	roles := testRoles()
+	roster := []orchestrate.PhaseLineup{
+		{
+			Phase:     1,
+			PhaseName: "Phase 1: Storage",
+			Worker:    roles.Worker,
+			Reviewers: roles.Reviewers,
+			Cadence:   config.CadencePhase,
+		},
+		{
+			Phase:     2,
+			PhaseName: "Phase 2: API",
+			Worker:    roles.Worker,
+			Reviewers: roles.Reviewers,
+			Cadence:   config.CadenceChange,
+		},
+	}
+	plan := testFinalStartPlan(t, roles, roster)
+	plan.Choices[plan.Initial].Pair = &orchestrate.PairRecord{
+		Name:      "deep",
+		Worker:    roles.Worker,
+		Reviewers: roles.Reviewers,
+		Rating:    "high",
+		Source:    orchestrate.PairSourceConfig,
+	}
+	form := newRoleForm(formOptions{
+		catalog: testCatalog(),
+		change:  "rate-limit-api",
+		mode:    "careful",
+		start:   plan,
+		brief:   rosterBrief(),
+	})
+
+	// An unchanged submit keeps the config pair and its source.
+	sel := submitSelection(t, form)
+	require.NotNil(t, sel.Pair)
+	assert.Equal(t, "deep", sel.Pair.Name)
+	assert.Equal(t, orchestrate.PairSourceConfig, sel.Pair.Source)
+
+	// A run-wide edit saves the edited lineup as the run's pair.
+	form = newRoleForm(formOptions{
+		catalog: testCatalog(),
+		change:  "rate-limit-api",
+		mode:    "careful",
+		start:   plan,
+		brief:   rosterBrief(),
+	})
+	worker := orchestrate.Role{Harness: "opencode", Model: "edited-worker"}
+	reviewer := orchestrate.Role{Harness: "claude", Model: "edited-reviewer"}
+	form.setRole(0, worker)
+	form.setRole(1, reviewer)
+	sel = submitSelection(t, form)
+	require.NotNil(t, sel.Pair)
+	assert.Empty(t, sel.Pair.Name)
+	assert.Equal(t, worker, sel.Pair.Worker)
+	assert.Equal(t, []orchestrate.Role{reviewer}, sel.Pair.Reviewers)
+	assert.Equal(t, orchestrate.PairSourceEdited, sel.Pair.Source)
+}
+
+func TestRoleFormPairStartsFromHeader(t *testing.T) {
+	t.Parallel()
+	roles := testRoles()
+	plan := testFinalStartPlan(t, roles, nil)
+	idx := plan.Initial
+	choice := plan.Choices[idx]
+	choice.Label = "Pair · deep · last used"
+	choice.Pair = &orchestrate.PairRecord{
+		Name:      "deep",
+		Worker:    roles.Worker,
+		Reviewers: roles.Reviewers,
+		Rating:    "high",
+		Source:    orchestrate.PairSourceHistory,
+		Reason:    "cheapest worker over the high floor",
+	}
+	plan.Choices[idx] = choice
+
+	form := newRoleForm(formOptions{
+		catalog: testCatalog(),
+		change:  "rate-limit-api",
+		mode:    "careful",
+		start:   plan,
+		brief:   rosterBrief(),
+	})
+
+	require.Equal(t, focusHeader, form.focus, "a pair opens the screen on the header")
+	header := plain(form.renderHeader(160))
+	assert.Contains(t, header, "Pair: deep · last used")
+	assert.Contains(t, header, "build claude · sonnet")
+	assert.Contains(t, header, "review claude · opus")
+	assert.Contains(t, header, "cheapest worker over the high floor")
+	assert.Contains(t, plain(form.startHints(200)), "enter start")
+
+	form.Update(enter())
+	require.True(t, form.finished, "enter in the header starts the run")
+	require.NotNil(t, form.result)
+	require.NotNil(t, form.resultPair)
+	assert.Equal(t, "deep", form.resultPair.Name)
+	assert.Equal(t, orchestrate.PairSourceHistory, form.resultPair.Source)
+}
+
+func TestRoleFormPairWarningsFollowTheReviewLine(t *testing.T) {
+	t.Parallel()
+	roles := testRoles()
+	roles.Reviewers = []orchestrate.Role{roles.Worker}
+	plan := testFinalStartPlan(t, roles, nil)
+	idx := plan.Initial
+	choice := plan.Choices[idx]
+	choice.Pair = &orchestrate.PairRecord{
+		Name:      "twin",
+		Worker:    roles.Worker,
+		Reviewers: roles.Reviewers,
+		Source:    orchestrate.PairSourceConfig,
+	}
+	plan.Choices[idx] = choice
+
+	form := newRoleForm(formOptions{
+		catalog: testCatalog(),
+		change:  "rate-limit-api",
+		mode:    "careful",
+		start:   plan,
+		brief:   rosterBrief(),
+	})
+
+	header := plain(form.renderHeader(160))
+	require.Contains(t, header, "the worker reviews its own work; it shares the same blind spots")
+	assert.Less(t, strings.Index(header, "Review:"), strings.Index(header, "⚠"),
+		"warnings sit under the Review line")
+
+	form.setRole(1, orchestrate.Role{Harness: "opencode", Tier: "mid"})
+	header = plain(form.renderHeader(160))
+	assert.NotContains(t, header, "the worker reviews its own work",
+		"an edit redraws the warnings")
+}
+
+func TestRoleFormRunPillsHideChangeCadenceReviewers(t *testing.T) {
+	t.Parallel()
+	form := gatePlanForm(t)
+	assert.Contains(t, plain(form.runPills()), "build claude · sonnet · final review")
+	assert.NotContains(t, plain(form.runPills()), "review claude · opus",
+		"the All phases row hides reviewers that only run at the final gate")
+
+	roles := testRoles()
+	phaseForm := runScopeForm(t, roles.Worker, roles.Reviewers)
+	assert.Contains(t, plain(phaseForm.runPills()), "review claude · opus per phase",
+		"a phase-cadence row still names the run reviewers")
 }
 
 func TestRoleFormPhaseEditLeavesOtherPhasesAlone(t *testing.T) {

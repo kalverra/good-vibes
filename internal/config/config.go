@@ -230,11 +230,19 @@ type ImplementConfig struct {
 	Prompts PromptConfig `toml:"prompts"`
 	// Profiles are named sets of run settings that overlay the plain defaults.
 	Profiles map[string]ProfileConfig `toml:"profiles"`
-	// Complexity maps a complexity level ("low", "medium", "high") to worker
-	// and round-budget overrides.
+	// Pair names the worker-and-reviewer pair a run starts from. A profile may
+	// set it.
+	Pair string `toml:"pair"`
+	// Pairs are named worker-and-reviewer lineups a run can start from.
+	Pairs map[string]PairConfig `toml:"pairs"`
+	// RatingPairs maps a rating level ("low", "medium", "high") to the name
+	// of a pair in Pairs.
+	RatingPairs map[string]string `toml:"rating_pairs"`
+	// Complexity maps a complexity level ("low", "medium", "high") to a
+	// round-budget override.
 	Complexity map[string]ComplexityConfig `toml:"complexity"`
-	// Risk maps a risk level ("low", "medium", "high") to reviewer, cadence,
-	// and final-gate overrides.
+	// Risk maps a risk level ("low", "medium", "high") to cadence and
+	// final-gate overrides.
 	Risk map[string]RiskConfig `toml:"risk"`
 }
 
@@ -298,28 +306,63 @@ func SortedPreCheckNames(checks map[string]PreCheckConfig) []string {
 	return names
 }
 
-// ComplexityConfig overrides worker selection and the run-wide round budget
-// for a complexity level ("low", "medium", or "high").
-type ComplexityConfig struct {
-	// Worker is the phase worker role: harness, harness:tier, harness@model,
-	// or a bare tier on default_harness.
+// PairConfig is one named worker-and-reviewer lineup a run can start from.
+// Reviewers inherit the worker's harness unless they name one.
+type PairConfig struct {
+	// Worker is the run's worker role: harness, harness:tier,
+	// harness@model, or a bare tier on default_harness.
 	Worker string `toml:"worker"`
+	// Reviewers are the run's reviewer roles. An empty list means verify only.
+	Reviewers []string `toml:"reviewers"`
+}
+
+// ComplexityConfig overrides the run-wide round budget for a complexity level
+// ("low", "medium", or "high").
+type ComplexityConfig struct {
 	// MaxRounds overrides implement.max_rounds when positive.
 	MaxRounds int `toml:"max_rounds"`
 }
 
-// RiskConfig overrides review settings and the final gate for a risk level
+// RiskConfig overrides review cadence and the final gate for a risk level
 // ("low", "medium", or "high").
 type RiskConfig struct {
-	// Reviewers overrides phase reviewers when non-nil. An explicit empty slice
-	// (reviewers = []) disables reviewers for this risk level; nil inherits.
-	Reviewers []string `toml:"reviewers"`
 	// ReviewCadence overrides implement.review_cadence: "change", "phase", or
 	// "task".
 	ReviewCadence string `toml:"review_cadence"`
 	// Final overlays implement.final when the change's max risk matches this
-	// level.
-	Final FinalConfig `toml:"final"`
+	// level. It has no reviewers: the run's pair owns the final reviewers.
+	Final RiskFinalConfig `toml:"final"`
+}
+
+// RiskFinalConfig overlays implement.final for one risk level. Reviewers are
+// not part of it, because the pair supplies them.
+type RiskFinalConfig struct {
+	// Worker is the final gate's worker role. Empty inherits the last phase's
+	// worker.
+	Worker string `toml:"worker"`
+	// MaxRounds bounds fix rounds in the gate. Zero inherits
+	// implement.max_rounds.
+	MaxRounds int `toml:"max_rounds"`
+	// Verify configures the gate that runs on the whole change after the last
+	// phase.
+	Verify VerifyConfig `toml:"verify"`
+	// Ship is the ordered recipe an approved run follows to leave its branch.
+	Ship []string `toml:"ship"`
+}
+
+// validate checks a RiskFinalConfig's round budget, verify gate, and ship
+// recipe.
+func (f RiskFinalConfig) validate(prefix string) error {
+	if f.MaxRounds < 0 {
+		return fmt.Errorf("%s.max_rounds must not be negative", prefix)
+	}
+	if err := f.Verify.validate(prefix+".verify", true); err != nil {
+		return err
+	}
+	if err := ValidateShip(f.Ship); err != nil {
+		return fmt.Errorf("%s.ship %w", prefix, err)
+	}
+	return nil
 }
 
 // ProfileConfig is one named set of run settings. Its keys mirror the run
@@ -327,6 +370,7 @@ type RiskConfig struct {
 type ProfileConfig struct {
 	Worker          string       `toml:"worker"`
 	Reviewers       []string     `toml:"reviewers"`
+	Pair            string       `toml:"pair"`
 	MaxRounds       int          `toml:"max_rounds"`
 	ReviewerSession string       `toml:"reviewer_session"`
 	ReviewCadence   string       `toml:"review_cadence"`
@@ -1361,6 +1405,15 @@ func merge(sources []source, patterns []string) (map[string]any, map[string]Orig
 	origins := map[string]Origin{}
 	for _, s := range sources {
 		for _, key := range sortedKeys(s.values) {
+			if removedRatingKey(key) {
+				return nil, nil, fmt.Errorf(
+					"%s: %s moved to implement.pairs and implement.rating_pairs; "+
+						"name a worker and reviewers in [implement.pairs.<name>] "+
+						"and map the rating level in [implement.rating_pairs]",
+					s.originFor(key),
+					key,
+				)
+			}
 			if !allowed(patterns, key) {
 				switch {
 				case strings.HasSuffix(key, ".final.land"):
@@ -1397,6 +1450,27 @@ func merge(sources []source, patterns []string) (map[string]any, map[string]Orig
 		}
 	}
 	return flat, origins, nil
+}
+
+// removedRatingKey reports whether key was a per-level rating setting that a
+// pair replaced. The keys are checked before the schema so the one message
+// names both replacements, even for risk.final.reviewers, which shares its
+// type with the still-supported implement.final.reviewers.
+func removedRatingKey(key string) bool {
+	parts := strings.Split(key, ".")
+	switch {
+	case len(parts) == 4 && parts[0] == "implement" && parts[1] == "complexity" &&
+		parts[3] == "worker":
+		return true
+	case len(parts) == 4 && parts[0] == "implement" && parts[1] == "risk" &&
+		parts[3] == "reviewers":
+		return true
+	case len(parts) == 5 && parts[0] == "implement" && parts[1] == "risk" &&
+		parts[3] == "final" && parts[4] == "reviewers":
+		return true
+	default:
+		return false
+	}
 }
 
 // sortedKeys keeps merge order deterministic so errors report the same key.
@@ -1663,10 +1737,7 @@ func (c Config) Validate() error {
 	if err := c.validateProfiles(); err != nil {
 		return err
 	}
-	if err := c.validateComplexity(); err != nil {
-		return err
-	}
-	if err := c.validateRisk(); err != nil {
+	if err := c.validateRatingTables(); err != nil {
 		return err
 	}
 	if err := validateHarnessIgnores(c.Implement.IgnoreHarnesses); err != nil {
@@ -2163,6 +2234,68 @@ func (f FinalConfig) validate(prefix string) error {
 	}
 	if err := ValidateShip(f.Ship); err != nil {
 		return fmt.Errorf("%s.ship %w", prefix, err)
+	}
+	return nil
+}
+
+// validateRatingTables checks the pair, complexity, and risk tables, whose
+// values all key off the same three rating levels.
+func (c Config) validateRatingTables() error {
+	if err := c.validatePairs(); err != nil {
+		return err
+	}
+	if err := c.validateComplexity(); err != nil {
+		return err
+	}
+	return c.validateRisk()
+}
+
+// validatePairs checks every named pair, every rating_pairs entry, and the
+// pair a profile selects. A rating or profile pair must name a pair that some
+// config layer defines.
+func (c Config) validatePairs() error {
+	for _, name := range sortedMapKeys(c.Implement.Pairs) {
+		key := "implement.pairs." + name
+		if strings.TrimSpace(name) == "" {
+			return errors.New("implement.pairs has an empty pair name")
+		}
+		if strings.TrimSpace(c.Implement.Pairs[name].Worker) == "" {
+			return fmt.Errorf("%s.worker must not be empty", key)
+		}
+	}
+	for _, level := range sortedMapKeys(c.Implement.RatingPairs) {
+		if err := validateRatingLevel("implement.rating_pairs", level); err != nil {
+			return err
+		}
+		name := strings.TrimSpace(c.Implement.RatingPairs[level])
+		if name == "" {
+			return fmt.Errorf("implement.rating_pairs.%s must name a pair", level)
+		}
+		if _, ok := c.Implement.Pairs[name]; !ok {
+			return fmt.Errorf(
+				"implement.rating_pairs.%s names %q, which is not in implement.pairs",
+				level,
+				name,
+			)
+		}
+	}
+	if name := strings.TrimSpace(c.Implement.Pair); name != "" {
+		if _, ok := c.Implement.Pairs[name]; !ok {
+			return fmt.Errorf("implement.pair names %q, which is not in implement.pairs", name)
+		}
+	}
+	for _, name := range sortedMapKeys(c.Implement.Profiles) {
+		pair := strings.TrimSpace(c.Implement.Profiles[name].Pair)
+		if pair == "" {
+			continue
+		}
+		if _, ok := c.Implement.Pairs[pair]; !ok {
+			return fmt.Errorf(
+				"implement.profiles.%s.pair names %q, which is not in implement.pairs",
+				name,
+				pair,
+			)
+		}
 	}
 	return nil
 }

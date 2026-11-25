@@ -109,6 +109,7 @@ type roleForm struct {
 	final       *orchestrate.FinalLineup
 	finalRoles  orchestrate.Roles
 	resultFinal *orchestrate.FinalLineup
+	resultPair  *orchestrate.PairRecord
 
 	width, height int
 	// footerLines is the wrapped height of startHints for the current view.
@@ -176,6 +177,11 @@ func newRoleForm(opts formOptions) *roleForm {
 		form.syncNormalizedRoles()
 		form.initScope()
 		form.normalizeFocus()
+		if form.draft.Pair() != nil {
+			// A pair is a whole-run choice, so the header opens focused and
+			// shows what enter will start.
+			form.focus = focusHeader
+		}
 		return form
 	}
 
@@ -1022,9 +1028,12 @@ func (f *roleForm) moveCursor(delta int) {
 	}
 }
 
-// enter acts on the focused pane's selection.
+// enter acts on the focused pane's selection. The header starts the run, so a
+// pair that opens there needs only enter.
 func (f *roleForm) enter() {
 	switch f.focus {
+	case focusHeader:
+		f.submit()
 	case focusPhases:
 		f.focus = focusAgents
 		f.errMsg = ""
@@ -1135,6 +1144,7 @@ func (f *roleForm) submit() {
 		f.result = &res.Roles
 		f.resultRoster = res.Roster
 		f.resultFinal = res.Final
+		f.resultPair = res.Pair
 		f.teams = res.Teams
 		f.resultPlan = res.Plan
 		f.finished = true
@@ -1527,6 +1537,9 @@ func (f *roleForm) startHints(width int) string {
 	if f.opts.resume != nil {
 		startLabel = "resume"
 	}
+	if f.focus == focusHeader {
+		parts = append(parts, hint("enter", startLabel))
+	}
 	parts = append(parts, hint("s", startLabel))
 	if f.focus != focusAgents {
 		parts = append(parts, hint("esc", "cancel"))
@@ -1618,8 +1631,14 @@ func (f *roleForm) renderHeader(width int) string {
 
 	metaLine := strings.Join(items, subtleStyle.Render("  ·  "))
 	lines := []string{metaLine}
+	if pair := f.pairLine(width); pair != "" {
+		lines = append(lines, pair)
+	}
 	if !f.single() {
 		lines = append(lines, f.reviewLine())
+		for _, warning := range f.pairWarnings() {
+			lines = append(lines, warnStyle.Render(fit("⚠ "+warning.Text, max(width-2, 20))))
+		}
 	}
 
 	if f.opts.resume != nil {
@@ -1806,8 +1825,11 @@ func (f *roleForm) renderRoster(b *strings.Builder, width int) {
 	b.WriteString(subtleStyle.Render(strings.Repeat("─", width)))
 	b.WriteByte('\n')
 	note := ""
-	if f.final.ReviewersFrom == orchestrate.FinalReviewersFromRun {
+	switch f.final.ReviewersFrom {
+	case orchestrate.FinalReviewersFromRun:
 		note = "reviewers from run"
+	case orchestrate.FinalReviewersFromPair:
+		note = "reviewers from pair"
 	}
 	f.renderRowBlock(b, width, rowBlock{
 		title:    "Final gate",
@@ -1828,7 +1850,9 @@ func (f *roleForm) renderRunRow(b *strings.Builder, width int) {
 }
 
 // runPills names the run-wide agents without claiming one phase's review
-// timing, because run scope changes agents, not cadence.
+// timing, because run scope changes agents, not cadence. A change-cadence phase
+// hides its own reviewers, so the run row does too and names the final review
+// instead.
 func (f *roleForm) runPills() string {
 	worker := ""
 	switch {
@@ -1842,15 +1866,25 @@ func (f *roleForm) runPills() string {
 		return ""
 	}
 	separator := subtleStyle.Render(" · ")
-	switch {
-	case f.runReviewersMixed:
+	if f.runReviewersMixed {
 		return worker + separator + warnStyle.Render("review mixed across phases")
-	case len(f.runRoles.Reviewers) == 0:
-		return worker + separator + subtleStyle.Render("no reviewers")
-	default:
-		return worker + separator +
-			subtleStyle.Render("review "+f.rolePills(f.runRoles.Reviewers))
 	}
+	changeCadence := f.runRoles.Cadence == "" || f.runRoles.Cadence == config.CadenceChange
+	label := orchestrate.ReviewLabel(f.runRoles.Cadence, f.hasFinalReviewers())
+	review := label
+	style := subtleStyle
+	switch {
+	case changeCadence:
+		if !f.hasFinalReviewers() {
+			style = warnStyle
+		}
+	case len(f.runRoles.Reviewers) == 0:
+		review = "no review"
+		style = warnStyle
+	default:
+		review = labeledReview(label, f.rolePills(f.runRoles.Reviewers))
+	}
+	return worker + separator + style.Render(review)
 }
 
 // renderPhases lists every phase the run will cover in scannable three-line
@@ -2114,6 +2148,62 @@ func groupSuffix(group string) string {
 		return ""
 	}
 	return "  ∥ " + group
+}
+
+// pairRecord is the pair the selected choice carries, including any run-wide
+// edit. A resume keeps its saved roster and has no pair line.
+func (f *roleForm) pairRecord() *orchestrate.PairRecord {
+	if f.draft == nil {
+		return nil
+	}
+	return f.draft.Pair()
+}
+
+// pairLine is the header's whole-run pair: its configured name, where it came
+// from, its worker and reviewers, and the reason a suggestion ranked it.
+func (f *roleForm) pairLine(width int) string {
+	pair := f.pairRecord()
+	if pair == nil {
+		return ""
+	}
+	line := labelStyle.Render("Pair: ")
+	head := make([]string, 0, 2)
+	if name := strings.TrimSpace(pair.Name); name != "" {
+		head = append(head, valueStyle.Render(name))
+	}
+	if source := orchestrate.PairSourceLabel(pair.Source); source != "" {
+		head = append(head, subtleStyle.Render(source))
+	}
+	line += strings.Join(head, subtleStyle.Render(" · "))
+	if worker := f.rolePills([]orchestrate.Role{pair.Worker}); worker != "" {
+		line += subtleStyle.Render(" · build ") + worker
+	}
+	if reviewers := f.rolePills(pair.Reviewers); reviewers != "" {
+		line += subtleStyle.Render(" · review ") + reviewers
+	} else {
+		line += subtleStyle.Render(" · no reviewer")
+	}
+	if reason := strings.TrimSpace(pair.Reason); reason != "" {
+		line += subtleStyle.Render(" · " + reason)
+	}
+	return fit(line, max(width-2, 20))
+}
+
+// pairWarnings are the non-blocking notes about the selected pair. They are
+// derived on every render, so an edit redraws them and nothing needs dismissing.
+func (f *roleForm) pairWarnings() []orchestrate.Warning {
+	pair := f.pairRecord()
+	if pair == nil {
+		return nil
+	}
+	risk := ""
+	if f.opts.brief != nil {
+		risk = string(f.opts.brief.Ratings.Risk)
+	}
+	return f.opts.catalog.PairWarnings(orchestrate.Pair{
+		Worker:    pair.Worker,
+		Reviewers: pair.Reviewers,
+	}, risk)
 }
 
 // reviewLine is the header's review plan: where the run reviews, and with

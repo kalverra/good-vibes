@@ -71,6 +71,10 @@ type Run struct {
 	// roster keeps the profile's lineup and, when interactive, asks at each
 	// boundary.
 	Roster []PhaseLineup `json:"roster,omitempty"`
+	// Pair is the worker and reviewers the run started from, with where they
+	// came from. It is nil for a run that used the plain implement roles and
+	// for runs saved before pairs existed.
+	Pair *PairRecord `json:"pair,omitempty"`
 	// Status is running, stopped, or done.
 	Status Status `json:"status"`
 	// StopReason explains a stopped run.
@@ -491,8 +495,9 @@ type FinalLineup struct {
 	Reviewers []Role `json:"reviewers,omitempty"`
 	MaxRounds int    `json:"max_rounds"`
 	// ReviewersFrom is FinalReviewersFromFinal when
-	// implement.final.reviewers set the reviewers, or FinalReviewersFromRun
-	// when they fell back to the run's reviewers.
+	// implement.final.reviewers set the reviewers, FinalReviewersFromPair when
+	// they fell back to the run's pair, or FinalReviewersFromRun when they
+	// fell back to the run's reviewers.
 	ReviewersFrom string `json:"reviewers_from,omitempty"`
 }
 

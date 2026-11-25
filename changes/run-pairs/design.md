@@ -152,7 +152,8 @@ A `Family(harness, model, score)` helper moves the keyword list out of `modelCol
 
 ### Warnings
 
-`orchestrate.PairWarnings(p Pair, cands, rating, risk) []Warning` is pure and never blocks. Each warning is one line:
+`orchestrate.PairWarnings(PairWarningInput) []Warning` is pure and never blocks. The input carries the pair, the
+catalog's candidates, what discovery found for each harness it probed, and the change's risk. Each warning is one line:
 
 | Rule | Text |
 |---|---|
@@ -183,8 +184,8 @@ stateDiagram-v2
 ```
 
 - Each resolved pair becomes a `StartChoice` labeled `Pair · deep · last used` or `Pair · suggested`. Config pairs, the
-  last-used pair, and suggestions all appear, in the resolve order, before the plain orchestrated, profile, and
-  single-session choices. The `by rating` choice goes away.
+  last-used pair, and suggestions all appear in the resolve order in the former `by rating` slot, before the plain
+  orchestrated and profile choices; single session stays first. The `by rating` choice goes away.
 - When the initial choice is a pair, the form opens with header focus. `enter` in the header submits; `enter` elsewhere
   keeps its current meaning. `s` still submits from anywhere.
 - The header adds a `Pair:` line with the worker and reviewer names, the source, and the suggestion reason. The warning
@@ -240,12 +241,12 @@ stateDiagram-v2
 Complexity: medium (config, start plan, roster, final inheritance, and run state must agree on one new seam) Risk:
 medium (breaks rating configs on purpose; resume and final inheritance are covered by unit tests only)
 
-- [ ] Add `implement.pairs`, `implement.rating_pairs`, and profile `pair`; reject the removed rating `worker`,
+- [x] Add `implement.pairs`, `implement.rating_pairs`, and profile `pair`; reject the removed rating `worker`,
       `reviewers`, and `final.reviewers` keys with one message naming the new keys; replace `buildRatingRoster`'s worker
       and reviewer logic with the pair, add `ReviewersFrom = "pair"`, and move this repo's config to pairs. Update
       `docs/reference/config.md` and the styles section of `docs/concepts/orchestrated-runs.md`, and add the **Pair**
       term to `GLOSSARY.md`.
-- [ ] Add `ResolvePair` for flag, profile, and config sources, the `--pair <name>` flag, and the `pair` record in
+- [x] Add `ResolvePair` for flag, profile, and config sources, the `--pair <name>` flag, and the `pair` record in
       `state.json`, saved as `edited` after a run-wide edit; show the pair and its source in `--print` and `status`.
       Update `docs/reference/run-state.md` and `docs/reference/commands.md`.
 
@@ -254,10 +255,10 @@ medium (breaks rating configs on purpose; resume and final inheritance are cover
 Complexity: medium (history, catalog candidates, and the form's focus model meet; the ranking rule must stay
 deterministic) Risk: medium (start screen behavior is only partly covered by TUI tests, and a bad default spends a run)
 
-- [ ] Add the history source and `SuggestPairs` with `PairCandidate` built from `tui.Catalog`, move the family keywords
+- [x] Add the history source and `SuggestPairs` with `PairCandidate` built from `tui.Catalog`, move the family keywords
       into a shared `Family` helper, and list each resolved pair as a `StartChoice` in resolve order in place of
       `by rating`.
-- [ ] Open the form with header focus when the initial choice is a pair, let `enter` in the header submit, add the
+- [x] Open the form with header focus when the initial choice is a pair, let `enter` in the header submit, add the
       `Pair:` header line with source and reason, and hide change-cadence reviewers in `runPills`. Update the picking
       agents section of `docs/concepts/orchestrated-runs.md` and the Run button note in `docs/guides/herdr.md`.
 
@@ -266,6 +267,10 @@ deterministic) Risk: medium (start screen behavior is only partly covered by TUI
 Complexity: low (pure rules over data the catalog already loads, following the existing warning tone) Risk: low
 (warnings never block; each rule is a table test)
 
-- [ ] Add `PairWarnings` with the IQ, tier, same model, same family, high risk without reviewer, missing harness, and
+- [x] Add `PairWarnings` with the IQ, tier, same model, same family, high risk without reviewer, missing harness, and
       missing model rules; draw them under the Review line, list them in `--print`, and print them as `warning:` lines
       on a run without a terminal. Document the rules in `docs/concepts/orchestrated-runs.md`.
+
+## Reviews
+
+- [ ] Final review: claude@claude-sonnet-5-5

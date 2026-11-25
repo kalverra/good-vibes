@@ -25,10 +25,10 @@ covers:
   - internal/tui/styles.go
   - internal/watch
 budget:
-  max_lines: 1277
+  max_lines: 1290
   max_spans_per_100_lines: 70
   extra_fences: [toml, sh, markdown]
-  reason: The run loop has many knobs and no reference doc yet; the diff-packet layout, saved prompt, per-turn pre-check stop, and recipe readiness checks need describing here until a run-loop reference exists.
+  reason: The run loop has many knobs and no reference doc yet; the diff-packet layout, saved prompt, per-turn pre-check stop, recipe readiness checks, and pair warnings need describing here until a run-loop reference exists.
 ---
 
 # Orchestrated runs
@@ -55,28 +55,38 @@ flowchart LR
 
 ## Picking agents
 
-On a terminal, `implement` opens a start screen first. It shows the plan and the run style: one interactive session, the
-orchestrated run with the current config, or a saved profile. Choosing a run shows a `Review:` line in the header that
-says where review happens: `Review: once, at the final gate · claude · Claude Opus 4.5` for the default,
+On a terminal, `implement` opens a start screen first. It shows the plan and run style: one interactive session, each
+resolved pair, the configured run, or a saved profile. The header's `Review:` line says where review happens:
+`Review: once, at the final gate · claude · Claude Opus 4.5` for the default,
 `Review: after every phase · opencode · GLM 5.3` when every phase reviews on its own,
 `Review: phases 2–3 per phase · final gate reviews all` when the roster mixes cadences, and `Review: none · verify only`
 in the warning tone when nothing reviews. Every phase the run will cover follows, in order, as a three-line block: the
 phase and its rating, the task count, and labeled pills naming who builds it and when it reviews. A change-cadence phase
 reads `build claude · Claude Sonnet 4.5 · final review`, a phase cadence reads
-`build claude · Claude Sonnet 4.5 · review claude · Claude Opus 4.5 per phase`, a task cadence reads
-`build claude · Claude Sonnet 4.5 · review claude · Claude Opus 4.5 per task`, and a change-cadence phase with no final
-reviewer reads `build claude · Claude Sonnet 4.5 · no review` in the warning tone. When the final gate is on, a
-`Final gate` row follows the phases and reads `fix claude · Claude Opus 4.5 · review opencode · GLM 5.3`, with
-`reviewers from run` beneath it when the gate inherits its reviewers.
+`build claude · Claude Sonnet 4.5 · review claude · Claude Opus 4.5 per phase`, and a task cadence reads
+`build claude · Claude Sonnet 4.5 · review claude · Claude Opus 4.5 per task`. When the final gate is on, a `Final gate`
+row follows the phases and reads `fix claude · Claude Opus 4.5 · review opencode · GLM 5.3`, with `reviewers from run`
+beneath it when the gate inherits its reviewers.
+
+Each pair is its own mode, labeled `Pair · deep · last used` or `Pair · suggested`, cycled with `←/→`. A pair opens the
+header focused, where `enter` starts, and its `Pair:` line names the source, worker, reviewers, and reason.
+
+Pair warnings never block a run. The start screen draws them in the warning tone beneath its `Review:` line, `--print`
+lists them after the pair, and a run without a terminal prints them as `warning:` lines before it starts. They are
+derived again on every edit, so there is nothing to dismiss. The rules warn about a reviewer scoring more than five IQ
+points below its worker, a reviewer tier below the worker's tier when neither has a score, a reviewer that is the
+worker's own model, a reviewer from the same family, a high-risk change with no reviewer, a harness discovery did not
+find, and a model missing from a harness's non-empty model list. A catalog with no quality or discovery data leaves the
+rules it cannot judge out, so a missing cache never invents a warning.
 
 For a multi-phase run, the screen opens on the **All phases** row with the agents pane focused and the worker under the
-cursor. The right pane is **Run Assignment**: its worker and reviewers apply to every phase. `tab` moves from the agent
-controls to the phase list, then the header, and back. In the phase list, `↑/↓` select the All phases row, a phase, or
-the final gate, and `enter` moves to its lineup. Run scope has no cadence key because it changes agents, not review
-timing. A confirmed run-wide edit copies its worker and reviewer list to every phase, keeps each phase's cadence, clears
-any profile-prefill marker, and replans an inherited final gate. A one-phase orchestrated run focuses the same worker
-and reviewer controls without an All phases row. Single sessions and phase-boundary pickers keep their existing
-controls.
+cursor, unless the initial choice is a pair. The right pane is **Run Assignment**: its worker and reviewers apply to
+every phase. `tab` moves from the agent controls to the phase list, then the header, and back. In the phase list, `↑/↓`
+select the All phases row, a phase, or the final gate, and `enter` moves to its lineup. Run scope has no cadence key
+because it changes agents, not review timing. A confirmed run-wide edit copies its worker and reviewer list to every
+phase, keeps each phase's cadence, clears any profile-prefill marker, and replans an inherited final gate. Like a
+change-cadence phase, the All phases row hides its reviewers and names the final review. A one-phase run focuses the
+same controls without the row; single sessions and boundary pickers keep their controls.
 
 Individual phases and the final gate are the exceptions. Selecting a phase edits only that phase; `c` cycles its
 cadence, and `A` copies its worker, reviewers, and cadence to every phase. Selecting the final gate row edits its worker
@@ -110,15 +120,15 @@ runs verify only. `--no-pick` skips the start screen and the boundary pickers, i
 configured roles. `--print` shows the resolved plan, roster, final gate lineup, final verify commands, and landing
 choice without starting a run.
 
-When `implement.style = "orchestrated"` and `implement.complexity` or `implement.risk` maps any rating the change uses,
-the screen adds a `by rating` style and starts on it unless `--profile` names one. Its roster prefills each phase from
-that phase's `Complexity:` and `Risk:` lines: `implement.complexity` sets the worker and `implement.risk` sets the
-reviewers and review cadence. An unmapped rating keeps the base lineup. Each row's title ends with its rating tags
-(`c:<badge> r:<badge>`), with `high` in the warning tone; the right detail pane shows the selected phase's `Complexity:`
-and `Risk:` reasons above the task list. A change with no ratings shows no rating badges. The change's maximum
-complexity sets `max_rounds` (unless `--max-rounds` is passed) and its maximum risk overlays `final.*` onto
-`implement.final`. `--worker` and `--reviewer` still fill every phase and replace the per-phase picks. `--no-pick` and
-`--print` resolve the same roster the screen shows.
+When `implement.style = "orchestrated"`, the screen offers every pair it can resolve and starts on the first unless
+`--profile` names one. Pairs resolve in this order: the flag or profile pair, `implement.rating_pairs`, the pair a past
+run of the same rating saved, then ranked suggestions from installed models. Each pair applies its worker and reviewers
+to every phase, and each phase keeps its review cadence from `implement.risk`. A change with no pair rating and no saved
+or suggested pair keeps the base lineup. Each row's title ends with its rating tags (`c:<badge> r:<badge>`), with `high`
+in the warning tone; the right detail pane shows the selected phase's `Complexity:` and `Risk:` reasons above the task
+list. The change's maximum complexity sets `max_rounds` (unless `--max-rounds` is passed) and its maximum risk overlays
+`final.*` onto `implement.final`. `--worker` and `--reviewer` still fill every phase and replace the pair. `--no-pick`
+and `--print` resolve the same roster the screen shows.
 
 The roster is saved with the run. Phase boundaries follow it silently, so a run can be left alone from the first task to
 the last. `--pick-phases` keeps the older flow: the boundary picker opens, prefilled with that phase's roster entry, and
@@ -230,39 +240,37 @@ name = "race"
 run = "go test -race ./..."
 ```
 
-A profile may set `worker`, `reviewers`, `max_rounds`, `reviewer_session`, `review_cadence`, `teams`, `review_context`,
-`prompts.*`, and `final.*`. Keys it omits keep their plain value. A profile in the user config is available in every
-project, and a project file can tune one key without repeating the rest. `--profile <name>` selects one for a run;
-`implement.profile` sets the default.
+A profile may set `worker`, `reviewers`, `pair`, `max_rounds`, `reviewer_session`, `review_cadence`, `teams`,
+`review_context`, `prompts.*`, and `final.*`. Keys it omits keep their plain value. A profile in the user config is
+available in every project, and a project file can tune one key without repeating the rest. `--profile <name>` selects
+one for a run; `implement.profile` sets the default.
 
-Each phase can be rated `low`, `medium`, or `high` on two axes: **complexity** (agent failure modes and reasoning depth)
-and **risk** (blast radius and automated verification coverage). `implement.complexity.<level>` sets `worker` and
-`max_rounds`, while `implement.risk.<level>` sets `reviewers`, `review_cadence`, and `final.*`. Bare-tier reviewers
-inherit the phase's complexity-selected worker harness, and `reviewers = []` clears reviewers for that risk level. The
-change's maximum complexity sets the run-wide `max_rounds` (unless `--max-rounds` is passed), and its maximum risk
-overlays `final.*` onto `implement.final`. See
+A **pair** names a worker and its reviewers for the whole run. Each phase can be rated `low`, `medium`, or `high` on two
+axes: **complexity** (agent failure modes and reasoning depth) and **risk** (blast radius and automated verification
+coverage). A change's pair rating is the higher of its effective complexity and risk, and `implement.rating_pairs` maps
+that rating to a pair. The pair supplies every phase's worker and reviewers; `implement.complexity.<level>` still sets
+`max_rounds`, and `implement.risk.<level>` still sets `review_cadence` and overlays `final.*` onto `implement.final`.
+The final gate reviews with the pair's reviewers unless `implement.final.reviewers` is set. See
 [complexity and risk ratings](../reference/change-files.md#complexity-and-risk-ratings) for the three levels on each
 axis.
 
 ```toml
-[implement.complexity.low]
+[implement.pairs.fast]
 worker = "fast"
-max_rounds = 1
+reviewers = ["top"]
 
-[implement.complexity.high]
+[implement.pairs.deep]
 worker = "claude:top"
-max_rounds = 3
-
-[implement.risk.low]
-reviewers = []
-
-[implement.risk.high]
 reviewers = ["top", "codex:top"]
-review_cadence = "task"
+
+[implement.rating_pairs]
+low = "fast"
+medium = "fast"
+high = "deep"
 ```
 
-The `by rating` roster composes both axes per phase and saves the resulting roster and final gate lineup with the run,
-so a resume keeps them even if the ratings or tables change later.
+The pair roster saves the pair's lineup and final gate with the run, so a resume keeps them even if the ratings or
+tables change later. The final gate records `reviewers from pair` for that saved provenance.
 
 Tiers are abstract names. Map them to real models per harness:
 

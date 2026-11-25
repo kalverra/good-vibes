@@ -331,17 +331,64 @@ func providerColor(provider string) color.Color {
 	return tagPalette[hash%len(tagPalette)]
 }
 
-// modelColor picks a vendor color from the model name first, because a
+// familyKeywords maps a lower-case token to the model family it names. Color
+// and family both read this one table, so a new vendor needs one row.
+var familyKeywords = []struct {
+	keyword string
+	family  string
+}{
+	{"claude", "claude"},
+	{"anthropic", "claude"},
+	{"gemini", "gemini"},
+	{"google", "gemini"},
+	{"gpt", "gpt"},
+	{"openai", "gpt"},
+	{"deepseek", "deepseek"},
+	{"glm", "glm"},
+	{"z-ai", "glm"},
+	{"zai", "glm"},
+	{"qwen", "qwen"},
+	{"alibaba", "qwen"},
+	{"kimi", "kimi"},
+	{"moonshot", "kimi"},
+	{"llama", "llama"},
+	{"meta", "llama"},
+	{"mistral", "mistral"},
+	{"grok", "grok"},
+	{"xai", "grok"},
+}
+
+// Family names a model's family: the quality source's creator when it has one,
+// else the first keyword in the model name, else the harness. An empty result
+// means no family is known.
+func Family(harness, model string, score *quality.Score) string {
+	if score != nil {
+		if family := familyFor(score.Creator); family != "" {
+			return family
+		}
+	}
+	if family := familyFor(model); family != "" {
+		return family
+	}
+	return familyFor(harness)
+}
+
+// familyFor finds the first family keyword in a piece of text.
+func familyFor(text string) string {
+	haystack := strings.ToLower(text)
+	for _, entry := range familyKeywords {
+		if strings.Contains(haystack, entry.keyword) {
+			return entry.family
+		}
+	}
+	return ""
+}
+
+// modelColor picks a vendor color from the model family first, because a
 // marketplace such as fireworks-ai serves models from many vendors.
 func modelColor(id, name string) color.Color {
-	haystack := strings.ToLower(name + " " + id)
-	for _, key := range []string{
-		"claude", "anthropic", "gemini", "gpt", "openai", "deepseek",
-		"glm", "qwen", "kimi", "moonshot", "llama", "mistral", "grok",
-	} {
-		if strings.Contains(haystack, key) {
-			return providerColor(key)
-		}
+	if family := Family("", name+" "+id, nil); family != "" {
+		return providerColor(family)
 	}
 	if parts := parseModelID(id); parts.Provider != "" {
 		return providerColor(parts.Provider)

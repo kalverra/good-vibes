@@ -100,7 +100,7 @@ func TestLoadDefaults(t *testing.T) {
 	architecture := got.Config.Docs.HighLevel["architecture"]
 	assert.Equal(t, "ARCHITECTURE.md", architecture.Path)
 	assert.Equal(t, config.GuardFile, architecture.Guard)
-	assert.Equal(t, 10, architecture.MaxProseLines)
+	assert.Equal(t, 25, architecture.MaxProseLines)
 	assert.Equal(t,
 		[]string{"Overview", "Code map", "Invariants", "Cross-cutting concerns"},
 		architecture.DiagramSections)
@@ -2478,9 +2478,12 @@ func TestKeysListsSchema(t *testing.T) {
 	keys, err := config.Keys()
 	require.NoError(t, err)
 	assert.Contains(t, keys, "implement.style")
-	assert.Contains(t, keys, "implement.complexity.*.worker")
+	assert.Contains(t, keys, "implement.pair")
+	assert.Contains(t, keys, "implement.pairs.*.worker")
+	assert.Contains(t, keys, "implement.pairs.*.reviewers")
+	assert.Contains(t, keys, "implement.rating_pairs.*")
+	assert.Contains(t, keys, "implement.profiles.*.pair")
 	assert.Contains(t, keys, "implement.complexity.*.max_rounds")
-	assert.Contains(t, keys, "implement.risk.*.reviewers")
 	assert.Contains(t, keys, "implement.risk.*.review_cadence")
 	assert.Contains(t, keys, "implement.risk.*.final.max_rounds")
 	assert.Contains(t, keys, "implement.closeout.enabled")
@@ -2527,72 +2530,81 @@ func TestSetUserKeyWritesLoadableConfig(t *testing.T) {
 	assert.Equal(t, config.LayerUser, got.Origins["herdr.app"].Layer)
 }
 
-func TestLoadComplexityAndRiskConfig(t *testing.T) {
+func TestLoadPairsAndRatingConfig(t *testing.T) {
 	t.Parallel()
 	dir := t.TempDir()
 	write(t, filepath.Join(dir, config.ProjectFile), `
+[implement.pairs.fast]
+worker = "claude:mid"
+reviewers = ["claude:top"]
+
+[implement.pairs.deep]
+worker = "codex:top"
+reviewers = []
+
+[implement.rating_pairs]
+low = "fast"
+high = "deep"
+
 [implement.complexity.low]
-worker = "fast"
 max_rounds = 1
 
 [implement.complexity.high]
-worker = "codex:top"
 max_rounds = 4
-
-[implement.risk.low]
-reviewers = []
 
 [implement.risk.medium]
 review_cadence = "phase"
 
 [implement.risk.high]
-reviewers = ["top", "codex:top"]
 review_cadence = "task"
 
 [implement.risk.high.final]
 worker = "top"
-reviewers = ["top"]
 max_rounds = 3
 ship = ["sign", "merge"]
 `)
 
 	got := load(t, config.Options{Dir: dir, UserConfigPath: filepath.Join(dir, "absent.toml")})
 
+	assert.Equal(t, map[string]config.PairConfig{
+		"fast": {Worker: "claude:mid", Reviewers: []string{"claude:top"}},
+		"deep": {Worker: "codex:top", Reviewers: []string{}},
+	}, got.Config.Implement.Pairs)
+	assert.Equal(t, map[string]string{"low": "fast", "high": "deep"}, got.Config.Implement.RatingPairs)
+
 	assert.Equal(t, map[string]config.ComplexityConfig{
-		"low":  {Worker: "fast", MaxRounds: 1},
-		"high": {Worker: "codex:top", MaxRounds: 4},
+		"low":  {MaxRounds: 1},
+		"high": {MaxRounds: 4},
 	}, got.Config.Implement.Complexity)
 
-	lowRisk := got.Config.Implement.Risk["low"]
-	assert.NotNil(t, lowRisk.Reviewers, "explicit reviewers = [] must remain non-nil")
-	assert.Empty(t, lowRisk.Reviewers)
-
 	medRisk := got.Config.Implement.Risk["medium"]
-	assert.Nil(t, medRisk.Reviewers, "omitted reviewers must remain nil")
 	assert.Equal(t, config.CadencePhase, medRisk.ReviewCadence)
 
 	highRisk := got.Config.Implement.Risk["high"]
-	assert.Equal(t, []string{"top", "codex:top"}, highRisk.Reviewers)
 	assert.Equal(t, config.CadenceTask, highRisk.ReviewCadence)
-	assert.Equal(t, config.FinalConfig{
+	assert.Equal(t, config.RiskFinalConfig{
 		Worker:    "top",
-		Reviewers: []string{"top"},
 		MaxRounds: 3,
 		Ship:      []string{config.ShipSign, config.ShipMerge},
 	}, highRisk.Final)
 }
 
-func TestLoadComplexityAndRiskLayers(t *testing.T) {
+func TestLoadPairsMergeByLayer(t *testing.T) {
 	t.Parallel()
 	dir := t.TempDir()
 	user := filepath.Join(dir, "home", "config.toml")
 	write(t, user, `
+[implement.pairs.fast]
+worker = "claude:fast"
+reviewers = ["claude:top"]
+
+[implement.pairs.deep]
+worker = "codex:top"
+
 [implement.complexity.low]
-worker = "fast"
 max_rounds = 1
 
 [implement.risk.low]
-reviewers = ["top"]
 review_cadence = "phase"
 
 [implement.risk.high.final]
@@ -2600,42 +2612,102 @@ worker = "mid"
 max_rounds = 2
 `)
 	write(t, filepath.Join(dir, config.ProjectFile), `
-[implement.complexity.low]
-worker = "mid"
+[implement.pairs.fast]
+worker = "claude:mid"
 
-[implement.risk.low]
-reviewers = []
+[implement.risk.high]
+review_cadence = "task"
 
 [implement.risk.high.final]
-ship = ["checkout"]
+worker = "opencode:top"
 `)
 	write(t, filepath.Join(dir, config.LocalFile), `
-[implement.risk.high.final]
-reviewers = ["top"]
+[implement.pairs.fast]
+reviewers = []
 `)
 
 	got := load(t, config.Options{Dir: dir, UserConfigPath: user})
 
-	assert.Equal(t, config.ComplexityConfig{
-		Worker:    "mid",
-		MaxRounds: 1,
-	}, got.Config.Implement.Complexity["low"])
+	assert.Equal(t, config.PairConfig{
+		Worker:    "claude:mid",
+		Reviewers: []string{},
+	}, got.Config.Implement.Pairs["fast"], "a higher layer overrides one pair key at a time")
+	assert.Equal(t, config.PairConfig{
+		Worker: "codex:top",
+	}, got.Config.Implement.Pairs["deep"], "an inherited pair keeps its values")
 
-	lowRisk := got.Config.Implement.Risk["low"]
-	assert.NotNil(
-		t,
-		lowRisk.Reviewers,
-		"explicit reviewers = [] in higher layer must override non-empty slice as non-nil empty",
-	)
-	assert.Empty(t, lowRisk.Reviewers)
-	assert.Equal(t, config.CadencePhase, lowRisk.ReviewCadence)
-
-	assert.Equal(t, config.FinalConfig{
-		Worker:    "mid",
-		Reviewers: []string{"top"},
+	assert.Equal(t, config.ComplexityConfig{MaxRounds: 1}, got.Config.Implement.Complexity["low"])
+	assert.Equal(t, config.CadenceTask, got.Config.Implement.Risk["high"].ReviewCadence)
+	assert.Equal(t, config.RiskFinalConfig{
+		Worker:    "opencode:top",
 		MaxRounds: 2,
-		Ship:      []string{config.ShipCheckout},
 	}, got.Config.Implement.Risk["high"].Final)
+}
+
+func TestLoadProfilePairOverlaysRunPair(t *testing.T) {
+	t.Parallel()
+	dir := t.TempDir()
+	write(t, filepath.Join(dir, config.ProjectFile), `
+[implement.pairs.deep]
+worker = "claude:top"
+reviewers = ["claude:top"]
+
+[implement.profiles.steady]
+pair = "deep"
+`)
+
+	got := load(t, config.Options{
+		Dir:            dir,
+		UserConfigPath: filepath.Join(dir, "absent.toml"),
+		Profile:        "steady",
+	})
+
+	assert.Equal(t, "deep", got.Config.Implement.Pair)
+	assert.Equal(t, config.LayerProfile, got.Origins["implement.pair"].Layer)
+}
+
+func TestLoadRejectsRemovedRatingKeys(t *testing.T) {
+	t.Parallel()
+	tests := []struct {
+		name   string
+		config string
+	}{
+		{
+			name: "complexity worker",
+			config: `
+[implement.complexity.high]
+worker = "claude:top"
+`,
+		},
+		{
+			name: "risk reviewers",
+			config: `
+[implement.risk.high]
+reviewers = ["claude:top"]
+`,
+		},
+		{
+			name: "risk final reviewers",
+			config: `
+[implement.risk.high.final]
+reviewers = ["claude:top"]
+`,
+		},
+	}
+	for _, tc := range tests {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+			dir := t.TempDir()
+			write(t, filepath.Join(dir, config.ProjectFile), tc.config)
+
+			_, err := config.Load(config.Options{
+				Dir:            dir,
+				UserConfigPath: filepath.Join(dir, "absent.toml"),
+			})
+			require.Error(t, err)
+			assert.Contains(t, err.Error(), "moved to implement.pairs and implement.rating_pairs")
+		})
+	}
 }
 
 func TestLoadRejectsBadComplexityAndRiskConfig(t *testing.T) {
@@ -2649,9 +2721,47 @@ func TestLoadRejectsBadComplexityAndRiskConfig(t *testing.T) {
 			name: "unknown complexity level",
 			config: `
 [implement.complexity.epic]
-worker = "top"
+max_rounds = 2
 `,
 			want: `implement.complexity.epic must be low, medium, or high, got "epic"`,
+		},
+		{
+			name: "unknown rating_pairs level",
+			config: `
+[implement.pairs.fast]
+worker = "claude:mid"
+
+[implement.rating_pairs]
+epic = "fast"
+`,
+			want: `implement.rating_pairs.epic must be low, medium, or high, got "epic"`,
+		},
+		{
+			name: "rating_pairs names no pair",
+			config: `
+[implement.pairs.fast]
+worker = "claude:mid"
+
+[implement.rating_pairs]
+high = "deep"
+`,
+			want: `implement.rating_pairs.high names "deep", which is not in implement.pairs`,
+		},
+		{
+			name: "pair worker empty",
+			config: `
+[implement.pairs.fast]
+reviewers = ["claude:top"]
+`,
+			want: `implement.pairs.fast.worker must not be empty`,
+		},
+		{
+			name: "profile pair names no pair",
+			config: `
+[implement.profiles.steady]
+pair = "deep"
+`,
+			want: `implement.profiles.steady.pair names "deep", which is not in implement.pairs`,
 		},
 		{
 			name: "negative complexity max_rounds",

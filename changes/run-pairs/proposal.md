@@ -1,12 +1,15 @@
 ---
 slug: run-pairs
-status: designed
+status: implementing
 created: "2026-11-25"
 accepted_by:
     - adam
 accepted_at: "2026-11-25T16:31:32Z"
 complexity: medium
 risk: medium
+amends:
+    - architecture
+    - glossary
 ---
 
 # Start a run from a suggested worker and reviewer pair

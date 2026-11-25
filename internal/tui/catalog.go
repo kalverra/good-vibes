@@ -338,6 +338,98 @@ func (c Catalog) HasQuality() bool {
 	return c.quality != nil && c.quality.Len() > 0
 }
 
+// Blended price weights. A coding turn reads far more input than it writes, so
+// the input rate carries most of the cost. The two shares sum to one.
+const (
+	priceInputShare  = 0.75
+	priceOutputShare = 0.25
+)
+
+// PairCandidates returns the installed models pair suggestions may rank:
+// configured tier favorites, plus discovered models that have both a price and
+// a quality score. A catalog that never probed discovery keeps its configured
+// favorites so an offline screen still suggests something.
+func (c Catalog) PairCandidates() []orchestrate.PairCandidate {
+	out := make([]orchestrate.PairCandidate, 0, len(c.Harnesses))
+	for _, choice := range c.Harnesses {
+		if choice.Missing() {
+			continue
+		}
+		for _, model := range choice.Models {
+			if model.Tier == "" && (!choice.Installed || model.Price == nil || model.Quality == nil) {
+				continue
+			}
+			candidate := orchestrate.PairCandidate{
+				Role:   roleFromChoice(choice.Name, model),
+				Name:   model.Name,
+				Family: Family(choice.Name, model.Model, model.Quality),
+				Tier:   model.Tier,
+			}
+			if model.Quality != nil {
+				candidate.IQ, _ = model.Quality.Intelligence()
+			}
+			if model.Price != nil {
+				candidate.Price = blendedPrice(*model.Price)
+			}
+			out = append(out, candidate)
+		}
+	}
+	return out
+}
+
+// blendedPrice folds a published input and output rate into one $/Mtok value
+// the ranking can compare.
+func blendedPrice(price pricing.Price) float64 {
+	return price.Input*priceInputShare + price.Output*priceOutputShare
+}
+
+// PairWarnings returns the non-blocking notes about a pair, given the change's
+// risk. The start screen and --print show them as-is.
+func (c Catalog) PairWarnings(pair orchestrate.Pair, risk string) []orchestrate.Warning {
+	return orchestrate.PairWarnings(orchestrate.PairWarningInput{
+		Pair:       pair,
+		Candidates: c.PairCandidates(),
+		Harnesses:  c.harnessChecks(),
+		Risk:       risk,
+	})
+}
+
+// harnessChecks reports what discovery found for every harness it probed. A
+// harness that was never probed is absent, so a warning never claims an
+// unchecked harness is missing.
+func (c Catalog) harnessChecks() map[string]orchestrate.PairHarness {
+	out := make(map[string]orchestrate.PairHarness, len(c.Harnesses))
+	for _, choice := range c.Harnesses {
+		if !choice.Checked {
+			continue
+		}
+		models := make([]string, 0, len(choice.Models))
+		for _, model := range choice.Models {
+			if model.Model != "" {
+				models = append(models, model.Model)
+			}
+		}
+		out[choice.Name] = orchestrate.PairHarness{
+			Installed: choice.Installed,
+			Models:    models,
+		}
+	}
+	return out
+}
+
+// InstalledHarnesses returns the harnesses discovery can run, keyed by name. A
+// catalog that never probed discovery reports its configured harnesses as
+// available, so a missing cache does not strike down every saved pair.
+func (c Catalog) InstalledHarnesses() map[string]bool {
+	out := make(map[string]bool, len(c.Harnesses))
+	for _, choice := range c.Harnesses {
+		if !choice.Checked || choice.Installed {
+			out[choice.Name] = true
+		}
+	}
+	return out
+}
+
 // First returns the first installed harness, or the first harness when
 // discovery found nothing installed, or a claude fallback for an empty
 // catalog.

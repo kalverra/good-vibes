@@ -122,7 +122,7 @@ already uses the XDG path, and Windows uses `%AppData%\good-vibes\config.toml`.
 | `implement.final.verify.parallel` | `true` | Run independent reading checks at the same time. |
 | `implement.final.verify.env.<name>` | `{}` | Extra environment variables for the final gate only; a pin replaces an inherited value |
 | `implement.final.worker` | `""` | Final worker role: harness, harness:tier, harness@model, or a bare tier on default_harness. Empty inherits the last phase's worker. |
-| `implement.final.reviewers` | `[]` | Final reviewer roles. A bare tier uses the final worker's harness. Empty falls back to the run's reviewers when any phase uses change cadence. |
+| `implement.final.reviewers` | `[]` | Final reviewer roles. A bare tier uses the final worker's harness. Empty falls back to the run's pair or reviewers when a phase uses change cadence. |
 | `implement.final.max_rounds` | `0` | Fix rounds in the final gate before the run stops. Zero inherits implement.max_rounds. |
 | `implement.final.ship` | `["ask"]` | What happens when an approved run ends: an ordered recipe of ask, sign, merge, checkout, push, or pr. ask opens the landing screen and must be alone. sign replays the branch signed and comes first. merge fast-forwards the base branch in the main checkout, checkout switches to the run branch, push pushes the base branch after merge, and pr pushes the run branch and opens or updates its pull request. An empty recipe keeps the branch. |
 | `implement.closeout.enabled` | `true` | Write closeout.md in the change folder after the final gate approves. |
@@ -136,9 +136,12 @@ already uses the XDG path, and Windows uses `%AppData%\good-vibes\config.toml`.
 | `implement.prompts.final_worker` | `""` | Replacement final gate fix prompt template |
 | `implement.prompts.final_reviewer` | `""` | Replacement whole-change final review prompt template; receives `.DocsMap`, `.TouchedDocs`, and `.ImpactDocs` |
 | `implement.prompts.closeout` | `""` | Replacement close-out prompt template |
-| `implement.profiles.<name>.*` |  | Named run settings: `worker`, `reviewers`, `max_rounds`, `reviewer_session`, `review_cadence`, `teams`, `review_context`, `prompts.*`, and `final.*` |
-| `implement.complexity.<level>.*` |  | Worker and round-budget overrides for `low`, `medium`, or `high` complexity: `worker` and `max_rounds` |
-| `implement.risk.<level>.*` |  | Reviewer, cadence, and final-gate overrides for `low`, `medium`, or `high` risk: `reviewers`, `review_cadence`, and `final.*` |
+| `implement.profiles.<name>.*` |  | Named run settings: `worker`, `reviewers`, `pair`, `max_rounds`, `reviewer_session`, `review_cadence`, `teams`, `review_context`, `prompts.*`, and `final.*` |
+| `implement.pair` | `""` | Pair a run starts from, by name. A profile may set it. |
+| `implement.pairs.<name>.*` |  | Named worker-and-reviewer pairs: `worker` and `reviewers`; reviewers inherit the worker's harness |
+| `implement.rating_pairs.<level>` |  | Maps `low`, `medium`, or `high` to the name of a pair in `implement.pairs` |
+| `implement.complexity.<level>.*` |  | Round-budget overrides for `low`, `medium`, or `high` complexity: `max_rounds` |
+| `implement.risk.<level>.*` |  | Cadence and final-gate overrides for `low`, `medium`, or `high` risk: `review_cadence` and `final.*` |
 <!-- good-vibes:end config-keys -->
 
 `implement.verify` and `implement.final.verify` are tables; their keys are listed here, and [Verify gate](#verify-gate)
@@ -300,37 +303,37 @@ name = "race"
 run = "go test -race ./..."
 ```
 
-A profile can set `worker`, `reviewers`, `max_rounds`, `reviewer_session`, `review_cadence`, `teams`, `review_context`,
-`prompts.*`, and `final.*`. Its values use the same rules as the plain keys. It may live in the user config and be tuned
-key by key in a project file.
+A profile can set `worker`, `reviewers`, `pair`, `max_rounds`, `reviewer_session`, `review_cadence`, `teams`,
+`review_context`, `prompts.*`, and `final.*`. Its values use the same rules as the plain keys. It may live in the user
+config and be tuned key by key in a project file.
 
-Map phase complexity and risk directly with `implement.complexity.<level>` and `implement.risk.<level>`:
+A **pair** names a worker and its reviewers for the whole run. Map a change's rating to a pair with
+`implement.rating_pairs`:
 
 ```toml
-[implement.complexity.low]
+[implement.pairs.fast]
 worker = "fast"
-max_rounds = 1
-
-[implement.complexity.high]
-worker = "claude:top"
-max_rounds = 3
-
-[implement.risk.low]
-reviewers = []
-
-[implement.risk.high]
-reviewers = ["top", "codex:top"]
-review_cadence = "task"
-
-[implement.risk.high.final]
 reviewers = ["top"]
+
+[implement.pairs.deep]
+worker = "claude:top"
+reviewers = ["top", "codex:top"]
+
+[implement.rating_pairs]
+low = "fast"
+medium = "fast"
+high = "deep"
 ```
 
-Both tables accept `low`, `medium`, and `high` keys. `implement.complexity.<level>` sets `worker` and `max_rounds` (the
-maximum complexity across phases supplies the run-wide `max_rounds` unless `--max-rounds` is passed).
-`implement.risk.<level>` sets `reviewers`, `review_cadence`, and `final.*` (an omitted `reviewers` inherits the base
-reviewers, while `reviewers = []` clears reviewers for that risk level; bare-tier reviewers inherit the phase's
-complexity-selected worker harness; the maximum risk across phases overlays `final.*` onto `implement.final`).
+A change's pair rating is the higher of its effective complexity and risk. The pair supplies the worker and reviewers
+for every phase. `implement.complexity.<level>` still sets `max_rounds`, and the maximum complexity across phases
+supplies the run-wide budget unless `--max-rounds` is passed. `implement.risk.<level>` still sets `review_cadence` and
+overlays `final.*` onto `implement.final` when the change's maximum risk matches the level. The final gate's reviewers
+come from the pair unless `implement.final.reviewers` is set.
+
+The per-level `worker` under `implement.complexity`, `reviewers` under `implement.risk`, and `reviewers` under
+`implement.risk.<level>.final` are gone. A file that still sets one fails with a message naming `implement.pairs` and
+`implement.rating_pairs`.
 
 A new orchestrated run picks its base profile from `--profile`, then `implement.profile`, then the plain settings. A
 resume keeps the profile and roster the run saved, even after the ratings or tables change.
@@ -355,7 +358,7 @@ run-wide edit sets the worker and reviewers for every phase, keeps each phase's 
 marker, and replans an inherited final gate; an explicitly configured final lineup stays independent. `tab` moves from
 the agent controls to the phase list, where `↑/↓` select the All phases row, a phase, or the final gate. Selecting a
 phase edits it alone, `c` cycles its cadence, and `A` copies its lineup to every phase; `A` never copies into the final
-gate. A one-phase run focuses the same controls without an All phases row. A mixed by-rating or resumed roster reads
+gate. A one-phase run focuses the same controls without an All phases row. A mixed pair or resumed roster reads
 `mixed across phases` and is not unified until a person confirms an edit. The screen also lists the start styles and
 profiles, and each lineup lists the configured favorites by concrete model name and a custom model field. `--worker`,
 `--reviewer`, and `--no-reviewers` prefill every phase and rule out a single session; `--no-pick` skips the start screen
@@ -366,12 +369,12 @@ resume opens the screen with the saved roster and final lineup; changing either 
 changed roles. A resume without a saved roster keeps the old boundary picker. `--print` shows the roster, final gate
 lineup, final verify commands, and ship recipe.
 
-When `implement.complexity` or `implement.risk` maps any rating the change uses and `--profile` is not set, the screen
-adds a `by rating` style and starts on it. The style prefills each phase from its own complexity and risk ratings. Each
-row's title ends with its rating tags as `c:<badge> r:<badge>`, with `high` in the warning tone; the right detail pane
-shows the selected phase's `Complexity:` and `Risk:` reasons above the task list. A change with no ratings shows no
-rating badges. An unmapped rating keeps the base lineup. `--worker`, `--reviewer`, and `--no-reviewers` still fill every
-phase and override the per-phase picks. `--no-pick` and `--print` resolve the same roster the screen shows. See
+When `implement.rating_pairs` maps the change's pair rating and `--profile` is not set, the screen starts on that pair.
+It lists every pair it can resolve in order: flag or profile, `rating_pairs`, the last pair a run of the same rating
+saved, then up to three suggestions from installed models. A choice reads `Pair · <name> · <source>`, with `last used`
+for history and `suggested` for a suggestion. Each choice applies the pair to every phase and keeps each phase's cadence
+from `implement.risk`. A change with no ratings cannot match `rating_pairs` and keeps the base lineup. `--worker`,
+`--reviewer`, and `--no-reviewers` still fill every phase. `--no-pick` and `--print` resolve the same roster; see
 [orchestrated runs](../concepts/orchestrated-runs.md#picking-agents).
 
 `review_cadence = "change"` (the default) runs verify after every task but sends reviewers the whole change diff once,

@@ -14,6 +14,7 @@ type DraftResult struct {
 	Roles   Roles
 	Roster  []PhaseLineup
 	Final   *FinalLineup
+	Pair    *PairRecord
 	Teams   int
 	Plan    *ResumePlan
 }
@@ -30,6 +31,7 @@ type Draft struct {
 	planning           bool
 	roles              Roles
 	roster             []PhaseLineup
+	pair               *PairRecord
 	final              *FinalLineup
 	finalWorkerEdited  bool
 	finalWorkerFromRun bool
@@ -52,6 +54,10 @@ func NewDraft(choice StartChoice, phases []change.Phase) Draft {
 		maxRounds: c.Roles.MaxRounds,
 		phases:    append([]change.Phase(nil), phases...),
 		roles:     c.Roles,
+	}
+	if c.Pair != nil {
+		pair := c.Pair.Clone()
+		d.pair = &pair
 	}
 	d.roles.Reviewers = append([]Role(nil), c.Roles.Reviewers...)
 	d.SetTeams(c.Teams)
@@ -174,7 +180,24 @@ func (d *Draft) SetAll(roles Roles) {
 		d.roles.Worker = roles.Worker
 		d.roles.Reviewers = append([]Role(nil), roles.Reviewers...)
 	}
+	if !d.fromResume {
+		d.pair = d.editedPair(roles)
+	}
 	d.recomputeFinalAfterEdit(true)
+}
+
+// editedPair records a person's run-wide lineup as the run's pair. The name is
+// dropped because the edited lineup no longer matches a configured pair.
+func (d *Draft) editedPair(roles Roles) *PairRecord {
+	record := PairRecord{
+		Worker:    roles.Worker,
+		Reviewers: append([]Role(nil), roles.Reviewers...),
+		Source:    PairSourceEdited,
+	}
+	if d.pair != nil {
+		record.Rating = d.pair.Rating
+	}
+	return &record
 }
 
 // SetFinal updates the final gate's worker and reviewers. When reviewersEdited
@@ -228,6 +251,15 @@ func (d *Draft) Final() *FinalLineup {
 	}
 	f := d.final.Clone()
 	return &f
+}
+
+// Pair returns a copy of the run's pair, or nil when no pair applies.
+func (d *Draft) Pair() *PairRecord {
+	if d.pair == nil {
+		return nil
+	}
+	pair := d.pair.Clone()
+	return &pair
 }
 
 // Lineup returns the effective roles for phase, with default cadence and the
@@ -320,6 +352,7 @@ func (d *Draft) Result(current int) (DraftResult, error) {
 		Roles:   result,
 		Roster:  d.Roster(),
 		Final:   finalOut,
+		Pair:    d.Pair(),
 		Teams:   teams,
 		Plan:    planOut,
 	}, nil
@@ -420,7 +453,8 @@ func (d *Draft) recomputeFinalAfterEdit(runEdit bool) {
 	}
 	final := planned.Clone()
 	if d.final != nil {
-		if d.final.ReviewersFrom != FinalReviewersFromRun {
+		if d.final.ReviewersFrom != FinalReviewersFromRun &&
+			d.final.ReviewersFrom != FinalReviewersFromPair {
 			final.Reviewers = append([]Role(nil), d.final.Reviewers...)
 			final.ReviewersFrom = d.final.ReviewersFrom
 		}
@@ -444,7 +478,9 @@ func (d *Draft) recomputeResumeFinal(runEdit bool) {
 		lastRoles := last.Roles(d.maxRounds)
 		if final.ReviewersFrom != FinalReviewersFromFinal {
 			final.Reviewers = append([]Role(nil), lastRoles.Reviewers...)
-			final.ReviewersFrom = FinalReviewersFromRun
+			if final.ReviewersFrom != FinalReviewersFromPair {
+				final.ReviewersFrom = FinalReviewersFromRun
+			}
 		}
 		if d.finalWorkerFromRun && !d.finalWorkerEdited {
 			final.Worker = lastRoles.Worker

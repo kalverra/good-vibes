@@ -191,10 +191,11 @@ coding-specific benchmark is not in the free API.
 `good-vibes implement <slug> --style orchestrated` replaces the single session with a worker and reviewer loop in a
 worktree. `--profile <name>` starts with a saved set of run settings instead of the plain defaults. The binary then owns
 verification, checkbox ticking, checkpoints, and resume. On a terminal, the start screen shows the plan and lets you
-choose a single session, the current config, a profile, or `by rating`, which prefills each phase from its complexity
-and risk ratings; choosing a run lists every phase and opens on the run-wide worker and reviewers, which apply to every
-phase until you edit one. The roster is saved with the run, so phase boundaries follow it without a prompt.
-`--pick-phases` asks at each boundary instead. See [orchestrated runs](orchestrated-runs.md).
+choose a single session, the current config, a profile, or a resolved pair, which applies the pair's worker and
+reviewers to every phase and keeps each phase's review cadence from its risk rating; choosing a run lists every phase
+and opens on the run-wide worker and reviewers, which apply to every phase until you edit one. The roster is saved with
+the run, so phase boundaries follow it without a prompt. `--pick-phases` asks at each boundary instead. See
+[orchestrated runs](orchestrated-runs.md).
 
 ## What the binary owns
 

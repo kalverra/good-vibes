@@ -282,12 +282,13 @@ The git worktree a run or lane works in. The main tree holds the main copy of th
 ## Complexity
 
 An author's rating of a change or phase (`low`, `medium`, or `high`) by how hard it is for an agent to implement
-correctly. `implement.complexity` maps it to a worker role and run-wide round budget.
+correctly. The change's maximum complexity sets the run-wide round budget through `implement.complexity`.
 
 ## Risk
 
-An author's rating of a change or phase (`low`, `medium`, or `high`) by blast radius and verification coverage.
-`implement.risk` maps it to reviewers, review cadence, and final-gate overrides.
+An author's rating of a change or phase (`low`, `medium`, or `high`) by blast radius and verification coverage. The
+higher of a change's complexity and risk selects its pair, and the maximum risk sets review cadence and final-gate
+overrides through `implement.risk`.
 
 ## Role
 
@@ -336,6 +337,14 @@ The optional `## Reviews` section in `design.md`. The binary seeds, ticks, and r
 ## Profile
 
 A saved set of run settings that `--profile` starts from. It changes values, not the order of steps.
+
+## Pair
+
+A named worker-and-reviewer lineup from `[implement.pairs.<name>]`, applied to a whole run. `implement.rating_pairs`
+maps a change's rating to a pair, and a profile may name one. The pair replaces per-level workers and reviewers, so
+every phase uses its worker and reviewers.
+
+_Avoid:_ team, combo
 
 ## Tier
 
@@ -390,8 +399,9 @@ The JSON from `good-vibes status --json`. A wire shape over the run view for the
 
 ## Start plan
 
-What a new run can start with: single session, by-rating roster, the current config, and each named profile, plus the
-initial choice and the `--no-pick` and `--print` default.
+What a new run can start with: single session, each resolved pair (flag, profile, rating config, last used, or
+suggested), the current config, and each named profile, plus the initial choice and the `--no-pick` and `--print`
+default.
 
 ## Resume plan
 

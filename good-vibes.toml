@@ -14,6 +14,21 @@ dir = "changes"
 # Require accepted_by and accepted_at before design or implement. accepted_in is optional; when set, it must be a URL.
 require_accept = false
 
+# Named worker-and-reviewer pairs a run can start from.
+[implement.pairs.flash]
+worker = "opencode@fireworks-ai/accounts/fireworks/models/deepseek-v4p1-flash-1017"
+reviewers = ["claude@claude-sonnet-5-5"]
+
+[implement.pairs.deep]
+worker = "opencode@fireworks-ai/accounts/fireworks/models/deepseek-v4p1-flash-1017"
+reviewers = ["claude@claude-opus-5-5"]
+
+# A change's pair rating is the higher of its complexity and risk.
+[implement.rating_pairs]
+low = "flash"
+medium = "flash"
+high = "deep"
+
 [implement.verify]
 max_fails = 5
 parallel = true

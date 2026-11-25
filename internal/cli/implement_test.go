@@ -761,6 +761,178 @@ top = "claude-opus-4-1"
 	assert.Equal(t, agent.Edit, fake.req.Permissions)
 }
 
+func TestImplementPrintPair(t *testing.T) {
+	t.Parallel()
+
+	t.Run("flag names the pair and its source", func(t *testing.T) {
+		t.Parallel()
+		h := newHarness(t)
+		h.mustRun("init")
+		h.designedChange()
+		require.NoError(t, fsx.WriteFile(h.path("good-vibes.toml"), []byte(`
+[implement.pairs.deep]
+worker = "claude@pair-worker"
+reviewers = ["opencode@pair-reviewer"]
+`)))
+
+		out := h.mustRun("implement", "rate-limit-api", "--pair", "deep", "--print")
+
+		assert.Contains(t, out, "pair deep (from flag)")
+		assert.Contains(t, out, "worker claude@pair-worker")
+		assert.Contains(t, out, "reviewer 1 opencode@pair-reviewer")
+		assert.NoDirExists(t, h.path(".good-vibes", "runs"), "--print creates no run")
+	})
+
+	t.Run("profile pair reports the profile source", func(t *testing.T) {
+		t.Parallel()
+		h := newHarness(t)
+		h.mustRun("init")
+		h.designedChange()
+		require.NoError(t, fsx.WriteFile(h.path("good-vibes.toml"), []byte(`
+[implement.pairs.deep]
+worker = "claude@pair-worker"
+reviewers = ["opencode@pair-reviewer"]
+
+[implement.profiles.careful]
+pair = "deep"
+`)))
+
+		out := h.mustRun("implement", "rate-limit-api", "--profile", "careful", "--print")
+
+		assert.Contains(t, out, "pair deep (from profile)")
+		assert.Contains(t, out, "worker claude@pair-worker")
+	})
+
+	t.Run("warnings follow the pair", func(t *testing.T) {
+		t.Parallel()
+		h := newHarness(t)
+		h.mustRun("init")
+		h.designedChange()
+		require.NoError(t, fsx.WriteFile(h.path("good-vibes.toml"), []byte(`
+[implement.pairs.twin]
+worker = "claude@same-model"
+reviewers = ["claude@same-model"]
+`)))
+
+		out := h.mustRun("implement", "rate-limit-api", "--pair", "twin", "--print")
+
+		assert.Contains(t, out, "pair twin (from flag)")
+		assert.Contains(t, out,
+			"warning: the worker reviews its own work; it shares the same blind spots")
+	})
+
+	t.Run("pair and explicit roles conflict", func(t *testing.T) {
+		t.Parallel()
+		h := newHarness(t)
+		h.mustRun("init")
+		h.designedChange()
+		require.NoError(t, fsx.WriteFile(h.path("good-vibes.toml"), []byte(`
+[implement.pairs.deep]
+worker = "claude@pair-worker"
+`)))
+
+		err := h.run("implement", "rate-limit-api", "--pair", "deep", "--worker", "claude:mid", "--print")
+
+		require.Error(t, err)
+		assert.Contains(t, err.Error(), "--pair sets the worker and reviewers")
+	})
+}
+
+func TestImplementWarnsAboutAPairWithoutATerminal(t *testing.T) {
+	t.Parallel()
+	h := newHarness(t)
+	h.mustRun("init")
+	h.designedChange()
+	require.NoError(t, fsx.WriteFile(h.path("good-vibes.toml"), []byte(`
+default_harness = "claude"
+
+[implement]
+style = "orchestrated"
+
+[implement.pairs.twin]
+worker = "claude@same-model"
+reviewers = ["claude@same-model"]
+`)))
+	h.git("init", "-q", "-b", "main")
+	h.git("add", "-A")
+	h.git("commit", "-q", "-m", "base")
+	h.adapter = &fakeAdapter{
+		onRun: func(req agent.Request) (agent.Result, error) {
+			if req.Step.Kind == orchestrate.StepFinalReview {
+				require.NoError(t, fsx.WriteFile(
+					req.Step.Output,
+					[]byte("---\nverdict: approve\n---\n"),
+				))
+				return agent.Result{}, nil
+			}
+			if req.Step.Output != "" {
+				require.NoError(t, fsx.WriteFile(req.Step.Output, []byte("done\n")))
+			}
+			require.NoError(t, fsx.WriteFile(
+				filepath.Join(req.Dir, "changes/rate-limit-api/design.md"),
+				[]byte(strings.ReplaceAll(implementDesign, "- [ ]", "- [x]")),
+			))
+			return agent.Result{}, nil
+		},
+	}
+
+	out := h.mustRun("implement", "rate-limit-api", "--pair", "twin")
+
+	assert.Contains(t, out,
+		"warning: the worker reviews its own work; it shares the same blind spots",
+		"a run without a terminal prints its pair warnings before starting")
+}
+
+func TestStatusPrintsPair(t *testing.T) {
+	t.Parallel()
+
+	tests := []struct {
+		name string
+		pair *orchestrate.PairRecord
+		want string
+	}{
+		{
+			name: "configured pair names its source",
+			pair: &orchestrate.PairRecord{
+				Name:      "deep",
+				Worker:    orchestrate.Role{Harness: "claude", Model: "pair-worker"},
+				Reviewers: []orchestrate.Role{{Harness: "codex", Model: "pair-reviewer"}},
+				Rating:    "high",
+				Source:    orchestrate.PairSourceConfig,
+			},
+			want: "pair: deep (from config)",
+		},
+		{
+			name: "edited pair reads as edited",
+			pair: &orchestrate.PairRecord{
+				Worker:    orchestrate.Role{Harness: "claude", Model: "edited-worker"},
+				Reviewers: []orchestrate.Role{{Harness: "codex", Model: "edited-reviewer"}},
+				Source:    orchestrate.PairSourceEdited,
+			},
+			want: "pair: edited",
+		},
+	}
+
+	for _, test := range tests {
+		t.Run(test.name, func(t *testing.T) {
+			t.Parallel()
+			h := newHarness(t)
+			h.mustRun("init")
+			h.designedChange()
+			run := stoppedRun(t, h, orchestrate.Roles{
+				Worker:    orchestrate.Role{Harness: "claude", Tier: "mid"},
+				MaxRounds: 3,
+			})
+			run.Pair = test.pair
+			require.NoError(t, orchestrate.NewStore(h.dir).Save(run))
+
+			out := h.mustRun("status", "rate-limit-api")
+
+			assert.Contains(t, out, test.want)
+		})
+	}
+}
+
 func TestImplementPrintOrchestrated(t *testing.T) {
 	t.Parallel()
 	h := newHarness(t)
@@ -906,6 +1078,12 @@ ship = ["checkout"]
 name = "base"
 run = "go test ./..."
 
+[implement.pairs.deep]
+worker = "claude:mid"
+
+[implement.rating_pairs]
+high = "deep"
+
 [implement.risk.high.final]
 ship = ["merge"]
 
@@ -951,6 +1129,12 @@ ship = ["checkout"]
 [[implement.final.verify.checks]]
 name = "base"
 run = "false"
+
+[implement.pairs.deep]
+worker = "claude:mid"
+
+[implement.rating_pairs]
+high = "deep"
 
 [implement.risk.high.final]
 ship = ["merge"]
@@ -1119,12 +1303,17 @@ Risk: high (data loss risk)
 - [ ] Docs: update docs/reference/schema.md
 `)))
 	require.NoError(t, fsx.WriteFile(h.path("good-vibes.toml"), []byte(`
-[implement.complexity.high]
+[implement.pairs.deep]
 worker = "claude@rating-worker"
+reviewers = ["claude@rating-reviewer"]
+
+[implement.rating_pairs]
+high = "deep"
+
+[implement.complexity.high]
 max_rounds = 5
 
 [implement.risk.high]
-reviewers = ["claude@rating-reviewer"]
 review_cadence = "phase"
 `)))
 
@@ -1154,10 +1343,16 @@ risk: high
 # Proposal
 `)))
 	require.NoError(t, fsx.WriteFile(h.path("good-vibes.toml"), []byte(`
+[implement.pairs.deep]
+worker = "claude@pair-worker"
+
+[implement.rating_pairs]
+high = "deep"
+
 [implement.complexity.high]
 max_rounds = 6
 
-[implement.risk.high.final]
+[implement.final]
 reviewers = ["claude@proposal-reviewer"]
 `)))
 	var seen tui.PickOptions
@@ -1170,7 +1365,7 @@ reviewers = ["claude@proposal-reviewer"]
 
 	require.NotNil(t, seen.Start)
 	def := seen.Start.Default()
-	assert.Equal(t, "by rating", def.Label)
+	assert.Equal(t, "Pair · deep · config", def.Label)
 	assert.Equal(t, 6, def.Roles.MaxRounds)
 	require.NotNil(t, def.Final)
 	assert.Equal(t, []orchestrate.Role{{Harness: "claude", Model: "proposal-reviewer"}}, def.Final.Reviewers)
@@ -1195,8 +1390,11 @@ Risk: high (risky)
 [implement]
 profile = "steady"
 
-[implement.complexity.high]
+[implement.pairs.deep]
 worker = "claude@careful-worker"
+
+[implement.rating_pairs]
+high = "deep"
 
 [implement.profiles.steady]
 worker = "claude@steady-worker"
@@ -1223,8 +1421,11 @@ Complexity: high (the API rewrite touches every handler)
 - [ ] Docs: none (internal only)
 `)))
 	require.NoError(t, fsx.WriteFile(h.path("good-vibes.toml"), []byte(`
-[implement.complexity.high]
+[implement.pairs.deep]
 worker = "claude@careful-worker"
+
+[implement.rating_pairs]
+high = "deep"
 
 [implement.profiles.steady]
 worker = "claude@steady-worker"
@@ -1270,32 +1471,34 @@ worker = "claude:mid"
 reviewers = ["claude:top"]
 review_cadence = "change"
 
-[implement.complexity.low]
-worker = "claude@quick-worker"
+[implement.pairs.deep]
+worker = "claude@careful-worker"
+reviewers = ["claude@careful-reviewer"]
+
+[implement.rating_pairs]
+low = "deep"
+high = "deep"
 
 [implement.complexity.high]
-worker = "claude@careful-worker"
 max_rounds = 5
 
 [implement.risk.low]
-reviewers = []
 review_cadence = "change"
 
 [implement.risk.high]
-reviewers = ["claude@careful-reviewer"]
 review_cadence = "phase"
 `)))
 
 	out := h.mustRun("implement", "rate-limit-api", "--print")
 
 	assert.Contains(t, out, "complexity high, risk high\n")
-	assert.Contains(t, out, "Phase 1: Storage · [c:low r:low] · worker claude@quick-worker; final review\n")
+	assert.Contains(t, out, "Phase 1: Storage · [c:low r:low] · worker claude@careful-worker; final review\n")
 	assert.Contains(
 		t,
 		out,
 		"Phase 2: API · [c:high r:high] · worker claude@careful-worker; reviewers claude@careful-reviewer; review per phase\n",
 	)
-	assert.Contains(t, out, "Phase 3: Docs · worker claude:mid; final review\n")
+	assert.Contains(t, out, "Phase 3: Docs · worker claude@careful-worker; final review\n")
 	assert.Contains(t, out, "max rounds 5\n")
 }
 
@@ -1328,18 +1531,18 @@ worker = "claude@base-worker"
 reviewers = ["claude:top"]
 review_cadence = "change"
 
-[implement.complexity.low]
-worker = "claude@quick-worker"
-
-[implement.complexity.high]
+[implement.pairs.deep]
 worker = "claude@careful-worker"
+reviewers = ["claude@careful-reviewer"]
+
+[implement.rating_pairs]
+low = "deep"
+high = "deep"
 
 [implement.risk.low]
-reviewers = []
 review_cadence = "change"
 
 [implement.risk.high]
-reviewers = ["claude@careful-reviewer"]
 review_cadence = "phase"
 `)))
 	h.git("init", "-q", "-b", "main")
@@ -1355,18 +1558,21 @@ review_cadence = "phase"
 
 	first, ok := orchestrate.FindLineup(run.Roster, 1)
 	require.True(t, ok)
-	assert.Equal(t, "quick-worker", first.Worker.Model)
-	assert.Empty(t, first.Reviewers)
+	assert.Equal(t, "careful-worker", first.Worker.Model)
+	assert.Equal(t, "careful-reviewer", first.Reviewers[0].Model)
 	assert.Equal(t, config.CadenceChange, first.Cadence)
 
 	second, ok := orchestrate.FindLineup(run.Roster, 2)
 	require.True(t, ok)
 	assert.Equal(t, "careful-worker", second.Worker.Model)
+	assert.Equal(t, "careful-reviewer", second.Reviewers[0].Model)
 	assert.Equal(t, config.CadencePhase, second.Cadence)
 
 	third, ok := orchestrate.FindLineup(run.Roster, 3)
 	require.True(t, ok)
-	assert.Equal(t, "base-worker", third.Worker.Model)
+	assert.Equal(t, "careful-worker", third.Worker.Model)
+	assert.Equal(t, "careful-reviewer", third.Reviewers[0].Model)
+	assert.Equal(t, config.CadenceChange, third.Cadence)
 }
 
 func TestStatusShowsRatings(t *testing.T) {
@@ -1408,15 +1614,12 @@ Complexity: high (rewrite handlers)
 [implement]
 style = "orchestrated"
 
-[implement.complexity.low]
-worker = "claude@quick-worker"
+[implement.pairs.mid]
+worker = "claude@mid-worker"
 
-[implement.complexity.high]
-worker = "claude@careful-worker"
-
-[implement.risk.medium]
-reviewers = ["claude@mid-reviewer"]
-review_cadence = "phase"
+[implement.rating_pairs]
+low = "mid"
+high = "mid"
 `)))
 	h.git("init", "-q", "-b", "main")
 	h.git("add", "-A")
@@ -1467,11 +1670,12 @@ style = "orchestrated"
 worker = "claude:mid"
 reviewers = ["claude:top"]
 
-[implement.complexity.low]
-worker = "claude@quick-worker"
-
-[implement.complexity.high]
+[implement.pairs.deep]
 worker = "claude@careful-worker"
+
+[implement.rating_pairs]
+low = "deep"
+high = "deep"
 `)))
 	var seen tui.PickOptions
 	h.preview = func(_ context.Context, opts tui.PickOptions) (*tui.Selection, error) {
@@ -1483,26 +1687,26 @@ worker = "claude@careful-worker"
 
 	require.NotNil(t, seen.Start)
 	def := seen.Start.Default()
-	assert.Equal(t, "by rating", def.Label)
-	assert.Empty(t, def.Profile, "the by rating style is not a named profile entry")
+	assert.Equal(t, "Pair · deep · config", def.Label)
+	assert.Empty(t, def.Profile, "a pair choice is not a named profile entry")
 	require.Len(t, def.Roster, 3)
 	first, ok := orchestrate.FindLineup(def.Roster, 1)
 	require.True(t, ok)
-	assert.Equal(t, "quick-worker", first.Worker.Model)
+	assert.Equal(t, "careful-worker", first.Worker.Model)
 	second, ok := orchestrate.FindLineup(def.Roster, 2)
 	require.True(t, ok)
 	assert.Equal(t, "careful-worker", second.Worker.Model)
 
 	found := false
 	for _, style := range seen.Start.Choices {
-		if style.Label != "by rating" {
+		if style.Label != "Pair · deep · config" {
 			continue
 		}
 		found = true
 		assert.Equal(t, def.Roster, style.Roster)
 		assert.Equal(t, def.Roles, style.Roles)
 	}
-	assert.True(t, found, "the start screen offers the by rating choice")
+	assert.True(t, found, "the start screen offers the pair choice")
 }
 
 func TestImplementWorkerFlagOverridesEffortRoster(t *testing.T) {
@@ -1531,11 +1735,12 @@ Risk: high (risky)
 [implement]
 style = "orchestrated"
 
-[implement.complexity.low]
-worker = "claude@quick-worker"
-
-[implement.complexity.high]
+[implement.pairs.deep]
 worker = "claude@careful-worker"
+
+[implement.rating_pairs]
+low = "deep"
+high = "deep"
 `)))
 
 	out := h.mustRun("implement", "rate-limit-api", "--worker", "claude@override", "--print")
@@ -1596,8 +1801,13 @@ max_rounds = 4
 
 	// Later edits change the config. A resume keeps the profile and roster the run saved.
 	require.NoError(t, fsx.WriteFile(h.path("good-vibes.toml"), []byte(`
-[implement.complexity.high]
+[implement.pairs.changed]
 worker = "claude@changed-worker"
+
+[implement.rating_pairs]
+high = "changed"
+
+[implement.complexity.high]
 max_rounds = 5
 
 [implement.profiles.careful]
@@ -1649,8 +1859,13 @@ style = "orchestrated"
 worker = "claude:mid"
 max_rounds = 2
 
-[implement.complexity.high]
+[implement.pairs.deep]
 worker = "claude@careful-worker"
+
+[implement.rating_pairs]
+high = "deep"
+
+[implement.complexity.high]
 max_rounds = 5
 `)))
 

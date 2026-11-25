@@ -204,10 +204,11 @@ toast opens the agent that reported `blocked`. The panel sends the run's resume 
 terminal is still live and sitting at a shell; otherwise it opens a new tab with the same command.
 
 **Actions.** A designed change that has never run gets a **Run** button in its header, which opens a `gv <slug>` tab and
-starts `good-vibes implement <slug>` there. A stopped or failed run gets **Open** and **Resume** in its alert banner.
-**Proposal**, **Design**, and **Handoff** sit on the change header. A review pill on a phase card, the Final gate card,
-or the sequential telemetry strip opens that verdict, and a failed check pill on any of them opens its log in the
-Document view as plain text.
+starts `good-vibes implement <slug>` there. The button lands on the start screen. When the change resolves a pair, that
+screen opens with its header focused, so `enter` starts the run with the pair; otherwise choose a mode and press `s`. A
+stopped or failed run gets **Open** and **Resume** in its alert banner. **Proposal**, **Design**, and **Handoff** sit on
+the change header. A review pill on a phase card, the Final gate card, or the sequential telemetry strip opens that
+verdict, and a failed check pill on any of them opens its log in the Document view as plain text.
 
 **Worktree.** The run's worktree gets its own button in the telemetry strip. When the run has a live wall it takes you
 to the run's tab and its agents: a shared-tab wall selects the run's own space and tab, and an older separate-space wall
