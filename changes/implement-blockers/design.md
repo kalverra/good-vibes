@@ -303,7 +303,7 @@ pane focus and notification behavior need manual desktop verification)
       and the dashboard. Keep old-run fallbacks and existing attach/resume semantics. Update
       `docs/concepts/orchestrated-runs.md`, `docs/reference/commands.md`, and the run-state reference; amend
       `ARCHITECTURE.md`'s **Storage and read models** section for the resolved blocker.
-- [ ] Make the Herdr stop banner read the feed blocker, show wrapped question and remedy, open the exact native pane or
+- [x] Make the Herdr stop banner read the feed blocker, show wrapped question and remedy, open the exact native pane or
       sub-agent, and resume from the same banner; use the concise blocker reason in existing desktop and multiplexer
       notifications. Add mod-driver coverage, run `herdr-app check`, and perform the manual hosted recovery pass. Update
       `docs/guides/herdr.md` and amend `ARCHITECTURE.md`'s **Herdr integration** section for the panel's open/resume

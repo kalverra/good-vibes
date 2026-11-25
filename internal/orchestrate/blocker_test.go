@@ -192,7 +192,8 @@ func TestRunPreservesRepeatedHostedBlockAndClearsOnSuccess(t *testing.T) {
 			return req.Step.Kind == orchestrate.StepTask
 		},
 	}
-	second, output, err := startRun(t, dir, cfg, blockingAgain, true)
+	display := &fakeDisplay{}
+	second, output, err := startRun(t, dir, cfg, blockingAgain, true, display)
 	require.ErrorIs(t, err, orchestrate.ErrStopped, output)
 	assert.Equal(t, "worker", second.Pending, "the same in-flight turn stays pending")
 	require.NotNil(t, second.Blocker)
@@ -200,6 +201,12 @@ func TestRunPreservesRepeatedHostedBlockAndClearsOnSuccess(t *testing.T) {
 	assert.Equal(t, "Which environment?", second.Blocker.Question,
 		"a repeated block keeps the saved question")
 	assert.Equal(t, "Pick staging or prod.", second.Blocker.Remedy)
+	assert.Contains(t, second.StopReason, "worker needs you: Which environment?",
+		"the notification keeps the saved question on a repeated block")
+	require.Len(t, display.stopped, 1)
+	assert.Contains(t, display.stopped[0], "worker needs you: Which environment?",
+		"the desktop and multiplexer displays get the concise blocker question")
+	assert.NotContains(t, display.stopped[0], "--run", "resume stays out of the notification")
 	blockingAgain.mu.Lock()
 	require.NotEmpty(t, blockingAgain.workerRequests)
 	assert.True(t, blockingAgain.workerRequests[0].ResumePending,

@@ -135,14 +135,19 @@ func nextBlocker(prev *Blocker, role, agent string, request *harness.BlockReques
 	return blocker
 }
 
-// blockedReason is the short stop reason. The resume command stays in the
-// view's next-step line, not in the reason.
-func blockedReason(role, agent string, request *harness.BlockRequest) string {
-	if role == "" {
-		role = "the agent"
-	}
-	if request != nil {
-		if question := oneLine(request.Question); question != "" {
+// blockedReason is the short stop reason the desktop and multiplexer
+// notifications show. It comes from the blocker that was just saved, so a
+// repeated hosted block keeps a question the agent already gave. The resume
+// command stays in the view's next-step line, not in the reason.
+func blockedReason(blocker *Blocker) string {
+	role := "the agent"
+	agent := ""
+	if blocker != nil {
+		if blocker.Role != "" {
+			role = blocker.Role
+		}
+		agent = blocker.Agent
+		if question := oneLine(blocker.Question); question != "" {
 			return fmt.Sprintf("%s needs you: %s", role, truncateRunes(question, 200))
 		}
 	}

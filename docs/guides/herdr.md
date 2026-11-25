@@ -69,8 +69,10 @@ its own terminal:
   A long message is clipped to the record limit.
 - The terminal carries `gv.change`, `gv.run`, and `gv.project` labels, so other tools and the agents list can tell a
   terminal's change, run, and project. `hc get <terminal> --json` shows them.
-- A stop reports `blocked` with the reason. The app raises its own note and sound for the transition; good-vibes adds
-  none. The note names the terminal, so you can open it and read the run.
+- A stop reports `blocked` with the concise blocker reason: the saved question (`worker needs you: Which environment?`)
+  or, with no question, `worker is blocked in Herdr agent <name>`. Resume instructions stay out of the reason. The app
+  raises its own note and sound for the transition; good-vibes adds none. The note names the run terminal, and the app's
+  own blocked-agent toast opens the agent that reported `blocked`.
 - A finished run reports `done`.
 
 The app keeps a record while the program that sent it runs. Good-vibes exits right after a stop or a finish, so the
@@ -141,8 +143,11 @@ time but no tokens or spend. A pending turn that a resume settles in its live ag
 session pin lives only in the run's original process.
 
 **Alert banner.** A stopped or failed run, or a live agent that reports `blocked`, puts an alert banner between the
-progress bar and the telemetry strip. It names the agent that needs you, shows the core stop reason with nested role
-prefixes and transcript paths removed, and places **Peek** and **Resume** in the banner.
+progress bar and the telemetry strip. It reads the feed's saved blocker first: `<Role> needs you`, the phase and task
+when the blocker saved them, the agent's name, and the full question and remedy as wrapped text. **Open <role>** shows
+the agent's own pane when it has one, and peeks at a sub-agent without one. **Resume** continues the run from the same
+banner. A headless request whose turn already ended keeps its question and remedy and offers **Resume** only. An older
+run with no saved blocker keeps the live-agent and cleaned stop-reason fallback, with **Open** beside **Resume**.
 
 **Phase stream.** Below the header, the feed's phases form one ascending list. The feed already includes a phase that
 only a lane names, so the panel draws it without merging lanes itself:
@@ -187,15 +192,18 @@ Click the glyph itself to toggle the pin, not the pill body. A blocked pill read
 completed and untouched phases around it fold into summary rows. A role with no live terminal reads `not running`, which
 is normal before a resume and after a run ends.
 
-**Blocked flow.** The alert banner, the matching phase card, and the matching agent pill are highlighted. Peek at the
-agent, answer it, then press **Resume** in the banner. The panel sends the run's resume command to the run terminal when
-that terminal is still live and sitting at a shell; otherwise it opens a new tab with the same command.
+**Blocked flow.** The alert banner, the matching phase card, and the matching agent pill are highlighted. Press
+**Open** to reach the exact agent: its native pane when the wall gave it one, or a peek when it is still a sub-agent
+without a pane. Answer it, then press **Resume** in the banner. An explicit request from a turn that already ended keeps
+the saved question in the banner even when its agent is gone, so answer from the transcript and resume. Herdr's own
+blocked-agent toast opens the agent that reported `blocked`. The panel sends the run's resume command to the run terminal
+when that terminal is still live and sitting at a shell; otherwise it opens a new tab with the same command.
 
 **Actions.** A designed change that has never run gets a **Run** button in its header, which opens a `gv <slug>` tab and
-starts `good-vibes implement <slug>` there. A stopped or failed run gets **Resume** in its alert banner. **Proposal**,
-**Design**, and **Handoff** sit on the change header. A review pill on a phase card, the Final gate card, or the
-sequential telemetry strip opens that verdict, and a failed check pill on any of them opens its log in the Document view
-as plain text.
+starts `good-vibes implement <slug>` there. A stopped or failed run gets **Open** and **Resume** in its alert banner.
+**Proposal**, **Design**, and **Handoff** sit on the change header. A review pill on a phase card, the Final gate card, or
+the sequential telemetry strip opens that verdict, and a failed check pill on any of them opens its log in the Document
+view as plain text.
 
 **Worktree.** The run's worktree gets its own button in the telemetry strip. When the run has a live wall it takes you
 to the run's tab and its agents: a shared-tab wall selects the run's own space and tab, and an older separate-space wall
@@ -233,7 +241,8 @@ This part needs no config. When the environment selects the multiplexer (`HERDR_
 - The pane metadata carries `change`, `run`, `mode`, `phase`, `task`, and `round` tokens. Agent sidebars can use them as
   `$change`, `$run`, and so on.
 - A stop clears the working label, marks the pane `blocked=<reason>`, and raises a toast titled
-  `good-vibes: <slug> stopped` with the reason and the needs-attention sound.
+  `good-vibes: <slug> stopped` with the same concise blocker question or generic block reason and the needs-attention
+  sound. Status and the stopped report name the blocked agent and print `herdr agent focus <name>` for this shape.
 - A finished run marks the pane `done=complete`. Completion does not raise a toast.
 
 The sidebar is a second view of the same run. `implement.ui = auto` uses the interactive terminal dashboard on a
@@ -416,9 +425,9 @@ folder-trust prompt. The binary sees `blocked`, stops the run, and names the age
 seconds to clear it first, because some programs, such as Antigravity, report `blocked` while they log in. Only a status
 that holds counts as a dialog.
 
-1. Open the agent and answer it. In the desktop app, use the panel's highlighted agent pill or row, or pick it from the
-   run's agents list. In the multiplexer, open its pane. A running turn finishes; a startup dialog just gets out of the
-   way.
+1. Open the agent and answer it. In the desktop app, press **Open** in the alert banner to reach the exact pane, or use
+   the highlighted agent pill or row. In the multiplexer, open its pane. A running turn finishes; a startup dialog just
+   gets out of the way.
 2. Resume the run. In the desktop app, press **Resume** on the panel; otherwise run the
    `good-vibes implement <slug> --run <id>` command from the stop reason. `--resume` also works when the blocked run is
    the newest one.

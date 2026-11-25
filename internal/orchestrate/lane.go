@@ -399,17 +399,19 @@ func (l *lane) stopBlocked(
 	prompted bool,
 	request *harness.BlockRequest,
 ) error {
+	var saved *Blocker
 	if err := l.recorder().SaveWith(func(cur *Cursor) {
 		if prompted {
 			cur.Pending = role
 		} else if cur.Pending == role {
 			cur.Pending = ""
 		}
-		cur.Blocker = nextBlocker(cur.Blocker, role, agent, request)
+		saved = nextBlocker(cur.Blocker, role, agent, request)
+		cur.Blocker = saved
 	}); err != nil {
 		return err
 	}
-	return l.recorder().Stop(blockedReason(role, agent, request))
+	return l.recorder().Stop(blockedReason(saved))
 }
 
 // lastCheckpointBase is the commit a task review diff starts from, or the run

@@ -735,6 +735,7 @@ export default class Panel extends View {
     const run = change.run;
     const lane = phase.lane;
     const blocked =
+      Boolean(lane ? lane.blocker : run?.blocker) ||
       Boolean(lane?.pending) ||
       agents.some((entry) => isRoleBlocked(run, lane, entry.role, entry.terminal));
     const tone = lane ? laneTone(t, lane, blocked) : runTone(t, run?.status);
@@ -846,13 +847,24 @@ export default class Panel extends View {
       );
   }
 
-  /** A top-of-card banner that puts the cause and the recovery action first. */
+  /** A top-of-card banner that puts the saved blocker and its recovery action first. */
   stopBanner(t, change, run, blocked) {
+    const blocker = resolvedBlocker(run);
     const first = blocked[0] ?? null;
-    const peekable = blocked.find((entry) => entry.terminal) ?? null;
+    const terminal = blocker
+      ? blockerTerminal(run, blocker, liveTerminals())
+      : (blocked.find((entry) => entry.terminal)?.terminal ?? null);
+    const label = blocker
+      ? roleLabel(blocker.role)
+      : first
+        ? roleLabel(first.role.role)
+        : "";
     const reason = cleanStopReason(run.stop_reason);
     const resume = resumeButton(change, run);
-    const title = first ? `${roleLabel(first.role.role)} needs you` : "Run stopped";
+    const title = label ? `${label} needs you` : "Run stopped";
+    const meta = blocker ? blockerMeta(blocker) : "";
+    const question = blocker ? String(blocker.question ?? "").trim() : "";
+    const remedy = blocker ? String(blocker.remedy ?? "").trim() : "";
     return v_flex()
       .id("good-vibes-stop-banner")
       .flex_none()
@@ -868,20 +880,36 @@ export default class Panel extends View {
           .items_center()
           .flex_wrap()
           .child(div().text_size(11.5).font_semibold().text_color(t.blocked).child(title))
-          .when(Boolean(peekable), (el) =>
+          .when(Boolean(terminal), (el) =>
             el.child(
               smallButton(
                 t,
-                `good-vibes-peek-${peekable.role.team || "team"}-${peekable.role.role}`,
-                `Peek ${roleLabel(peekable.role.role)}`,
-                () =>
-                  runCommand("terminal.peek", { terminal: peekable.terminal.address }),
+                blocker
+                  ? `good-vibes-open-${blocker.role}`
+                  : `good-vibes-open-${first.role.team || "team"}-${first.role.role}`,
+                `Open ${label}`,
+                () => openTerminal(terminal),
               ),
             ),
           )
           .when(Boolean(resume), (el) => el.child(resume)),
       )
-      .when(Boolean(reason), (el) =>
+      .when(Boolean(meta), (el) =>
+        el.child(div().min_w(0).text_size(10).text_color(t.dim).child(meta)),
+      )
+      .when(Boolean(question), (el) =>
+        el.child(
+          div()
+            .min_w(0)
+            .text_size(10.5)
+            .text_color(t.foreground)
+            .child(`Question: ${question}`),
+        ),
+      )
+      .when(Boolean(remedy), (el) =>
+        el.child(div().min_w(0).text_size(10).text_color(t.muted).child(`Next: ${remedy}`)),
+      )
+      .when(!blocker && Boolean(reason), (el) =>
         el.child(div().text_size(10.5).text_color(t.foreground).truncate().child(reason)),
       );
   }
@@ -1241,10 +1269,11 @@ function reviewPill(t, change, review) {
   return pill(t, label, reviewTone(t, review.verdict), reviewDocument(change, { review }));
 }
 
-// isRoleBlocked matches a base role or its lane-qualified form, and falls back
-// to the agent named in the stop reason.
+// isRoleBlocked matches a saved blocker, a base role or its lane-qualified
+// form, and falls back to the agent named in the stop reason.
 function isRoleBlocked(run, lane, role, terminal) {
   if (!run) return false;
+  if (blockerMatchesRole(lane?.blocker ?? run.blocker, role)) return true;
   if (lane?.pending && lane.pending === role.role) return true;
   if (run.pending === role.role) return true;
   if (role.team && run.pending === `${role.role}-${role.team}`) return true;
@@ -1259,6 +1288,69 @@ function isRoleBlocked(run, lane, role, terminal) {
   return [role.role, roleLabel(role.role), terminal?.name].some(
     (name) => name && reason.includes(String(name).toLowerCase()),
   );
+}
+
+// resolvedBlocker returns the feed's run blocker, or the first lane blocker in
+// design order. The feed normally supplies the run level, and the lane fallback
+// keeps an older or hand-written feed useful.
+function resolvedBlocker(run) {
+  if (!run) return null;
+  if (run.blocker) return run.blocker;
+  for (const lane of run.lanes ?? []) {
+    if (lane?.blocker) return lane.blocker;
+  }
+  return null;
+}
+
+// blockerRoleParts splits a lane-qualified role such as reviewer-2-p1 into its
+// base role and team, so the panel can match the agent labels the runner sets.
+function blockerRoleParts(blocker) {
+  const role = String(blocker?.role ?? "");
+  const match = /^(.*)-p(\d+)$/.exec(role);
+  if (!match) return { role, team: "" };
+  return { role: match[1], team: `p${match[2]}` };
+}
+
+function blockerMatchesRole(blocker, role) {
+  if (!blocker || !role) return false;
+  const parts = blockerRoleParts(blocker);
+  return parts.role === role.role && parts.team === (role.team || "");
+}
+
+// blockerTerminal finds the agent a saved blocker names. The agent name is the
+// most exact match; the role labels cover an older record without one.
+function blockerTerminal(run, blocker, live) {
+  if (!blocker) return null;
+  if (blocker.agent) {
+    const named = live.filter((terminal) => terminal?.name === blocker.agent);
+    const sameRun = named.find((terminal) => {
+      const runID = terminal?.labels?.["gv.run"];
+      return !runID || runID === run?.id;
+    });
+    if (sameRun) return sameRun;
+  }
+  const parts = blockerRoleParts(blocker);
+  if (!parts.role) return null;
+  return matchTerminal(live, run?.id, { role: parts.role, team: parts.team });
+}
+
+// blockerMeta names the phase and task a blocker was saved in, plus the agent
+// a person must answer.
+function blockerMeta(blocker) {
+  const parts = [];
+  if (Number(blocker?.phase) > 0) parts.push(`Phase ${blocker.phase}`);
+  if (Number(blocker?.task) > 0) parts.push(`Task ${blocker.task}`);
+  if (blocker?.agent) parts.push(`Herdr agent ${blocker.agent}`);
+  return parts.join(" · ");
+}
+
+// openTerminal shows an agent's own pane, or peeks at a sub-agent that has no
+// pane of its own. The person clicked, so this is an explicit focus change.
+function openTerminal(terminal) {
+  const address = terminal?.address;
+  if (!address) return;
+  const native = (panes() ?? []).some((pane) => pane?.terminal === address);
+  runCommand(native ? "terminal.show" : "terminal.peek", { terminal: address });
 }
 
 function blockedAgents(run, live) {
@@ -1280,7 +1372,12 @@ function blockedAgents(run, live) {
 }
 
 function shouldStopBanner(run, blocked) {
-  return run.status === "stopped" || run.status === "failed" || blocked.length > 0;
+  return (
+    run.status === "stopped" ||
+    run.status === "failed" ||
+    blocked.length > 0 ||
+    Boolean(resolvedBlocker(run))
+  );
 }
 
 // cleanStopReason strips nested role prefixes and the transcript path so the
@@ -1294,10 +1391,11 @@ function cleanStopReason(reason) {
 }
 
 function roleLabel(role) {
-  if (role === "worker") return "Worker";
-  const reviewer = /^reviewer-(\d+)$/.exec(role ?? "");
+  const base = String(role ?? "").replace(/-p\d+$/, "");
+  if (base === "worker") return "Worker";
+  const reviewer = /^reviewer-(\d+)$/.exec(base);
   if (reviewer) return `Reviewer ${reviewer[1]}`;
-  return role || "Agent";
+  return base || "Agent";
 }
 
 // currentCadence is the running phase's review cadence, or empty outside a run.

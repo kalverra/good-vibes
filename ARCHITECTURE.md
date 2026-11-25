@@ -194,8 +194,11 @@ The binary stages and commits only what a run owns. A lane lands before the next
 flowchart LR
   ORCH[orchestrate] -->|OSC 7501 progress| PANEL[good-vibes panel]
   ORCH -->|start, prompt, wait| AGENT[native agent panes in the run tab]
+  ORCH -->|saved blocker in status feed| PANEL
   AGENT -->|live thoughts, edits, commands| PERSON[person]
   PANEL -->|status --json feed| PERSON
+  PANEL -->|Open: terminal.show or terminal.peek| AGENT
+  PANEL -->|Resume: exact feed command| ORCH
 ```
 
-The panel only reads status and cannot mutate a run; see [Herdr](docs/guides/herdr.md) for the split and failures.
+The panel only reads status and cannot mutate a run. A stop carries the saved blocker in the feed, and the banner reads it before any live-agent fallback: it matches the agent by name and lane-qualified role, then offers **Open** (a native pane with `terminal.show`, or `terminal.peek` for a sub-agent) and **Resume** (the exact feed command to an idle run shell or a new tab) as explicit person actions. A display or navigation failure never changes the run; see [Herdr](docs/guides/herdr.md) for the split and failures.
