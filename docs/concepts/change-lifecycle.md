@@ -156,7 +156,8 @@ See [change files](../reference/change-files.md#complexity-and-risk-ratings) for
 ## Decisions
 
 `done` copies the proposal's Context, Goals and non-goals, and Decision sections into the ADR, plus any other proposal
-section such as a lens after them in document order, so the decision record never drifts from what was agreed. It then
+section such as a lens after them in document order, so the decision record never drifts from what was agreed. It drops
+HTML hint comments from every copied proposal section, so scaffold and lens guidance never reaches the record. It then
 appends the close-out's sections: Overview, Consequences, Alternatives considered, Implementation notes, and Follow-ups.
 These carry what the work taught, which the proposal could not know. Overview must include a Mermaid diagram showing
 what shipped; the remaining sections must exist and have content, where "None." is enough. A run summary ending in

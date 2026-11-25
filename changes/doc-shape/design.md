@@ -199,7 +199,7 @@ spec) Risk: low (check output is pinned unchanged, and new tests pin each change
 - [x] Add `StripHints` and `FitsInHint`. Move `lens`'s strip rule and `-->` guidance check onto them, and switch
       `Closeout.Sections` and the PR renderer from `change`'s `htmlComment` to `StripHints`, deleting both regexes, with
       the unclosed-comment tests
-- [ ] Strip hints from every proposal section `renderADR` copies, with a test that a lens guidance comment and a left
+- [x] Strip hints from every proposal section `renderADR` copies, with a test that a lens guidance comment and a left
       proposal hint never reach the ADR. Update `docs/concepts/change-lifecycle.md` "Decisions" to say `done` drops hint
       comments from copied sections
 - [ ] Update ARCHITECTURE.md `### Storage and read models`: add the `docshape` box (flow headings and hint rule) with

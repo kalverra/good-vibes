@@ -341,7 +341,7 @@ func renderADR(
 		if !ok {
 			return nil, fmt.Errorf("%s is missing the %q section", c.ProposalPath(), name)
 		}
-		sections = append(sections, docs.Section{Heading: name, Body: body})
+		sections = append(sections, docs.Section{Heading: name, Body: docshape.StripHints(body)})
 	}
 	// Keep a repo's own proposal sections, such as a lens, in the lasting
 	// record. They follow the standard ones in document order.
@@ -353,7 +353,7 @@ func renderADR(
 		if !ok {
 			continue
 		}
-		sections = append(sections, docs.Section{Heading: name, Body: body})
+		sections = append(sections, docs.Section{Heading: name, Body: docshape.StripHints(body)})
 	}
 	closeoutHeadings := docshape.CloseoutSections()
 	for i, body := range closeout {

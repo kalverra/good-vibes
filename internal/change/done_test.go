@@ -412,6 +412,41 @@ func TestDoneCarriesExtraProposalSectionsIntoADR(t *testing.T) {
 	})
 }
 
+func TestDoneStripsHintsFromCopiedProposalSections(t *testing.T) {
+	t.Parallel()
+	store, c, adrPath := doneFixture(t, finishedDesign)
+	proposal, err := c.LoadProposal()
+	require.NoError(t, err)
+	proposal.Body = strings.Replace(
+		proposal.Body,
+		"Clients hammer the API.",
+		"<!-- a hint left in the proposal -->\nClients hammer the API.",
+		1,
+	)
+	proposal.Body = strings.Replace(
+		proposal.Body,
+		"## Decision",
+		"## Threat model\n\n<!-- lens guidance: who can reach what? -->\nA stolen key reaches one tenant.\n\n## Decision",
+		1,
+	)
+	require.NoError(t, proposal.Save())
+
+	_, err = store.Done("rate-limit-api", change.DoneOptions{ADRPath: adrPath})
+	require.NoError(t, err)
+
+	doc, err := docs.Load(adrPath)
+	require.NoError(t, err)
+	assert.NotContains(t, doc.Body, "<!--", "no hint comment reaches the ADR")
+	assert.NotContains(t, doc.Body, "a hint left in the proposal")
+	assert.NotContains(t, doc.Body, "lens guidance")
+	context, ok := markdown.SectionBody(doc.Body, "Context")
+	require.True(t, ok)
+	assert.Equal(t, "Clients hammer the API. One client can starve everyone else.", context)
+	lens, ok := markdown.SectionBody(doc.Body, "Threat model")
+	require.True(t, ok)
+	assert.Equal(t, "A stolen key reaches one tenant.", lens)
+}
+
 func TestDoneRefusesOpenReviews(t *testing.T) {
 	t.Parallel()
 	design := finishedDesign + "\n## Reviews\n\n- [x] Phase 1 review: opencode\n- [ ] Final review: claude\n"
