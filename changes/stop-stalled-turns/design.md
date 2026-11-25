@@ -245,7 +245,7 @@ configured command)
       `golangci-lint run ./...` with a 120s timeout, the pattern the limits forbid) with a focus-gate example and a
       tool-present example. Say that a pre-check reads machine state and never the project's code, that `each_turn`
       checks are capped at 5s and may not repeat a verify command, and that any check over two seconds prints a warning.
-- [ ] Amend `ARCHITECTURE.md`: in the orchestration paragraph under "Entry and flow", say `orchestrate` repeats opted-in
+- [x] Amend `ARCHITECTURE.md`: in the orchestration paragraph under "Entry and flow", say `orchestrate` repeats opted-in
       pre-checks before each worker turn. Amend `GLOSSARY.md`: change the Pre-check definition so it runs before
       `implement` starts an agent, and again before each worker turn when its config sets `each_turn`. Run
       `good-vibes docs lint`.

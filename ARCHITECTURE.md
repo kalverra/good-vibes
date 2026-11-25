@@ -50,7 +50,7 @@ flowchart TD
   CLOSING --> DOCS
 ```
 
-`cli` parses arguments, calls one package, and prints; `check` and `implement` hold shared judgments; `orchestrate` owns start and resume plans; `publish` pushes branches and opens pull requests, and answers forge link questions (repo URL, permalinks). `implement` runs the merged readiness pre-checks before it marks a change implementing or resolves a harness. `closing` owns a change's close: the check table, the ADR, the docs index refresh, and the close state. `cli` and `orchestrate` both call it, so `good-vibes done` and auto-close follow one recipe.
+`cli` parses arguments, calls one package, and prints; `check` and `implement` hold shared judgments; `orchestrate` owns start and resume plans; `publish` pushes branches and opens pull requests, and answers forge link questions (repo URL, permalinks). `implement` runs the merged readiness pre-checks before it marks a change implementing or resolves a harness, and `orchestrate` repeats the pre-checks opted into `each_turn` before each worker turn. `closing` owns a change's close: the check table, the ADR, the docs index refresh, and the close state. `cli` and `orchestrate` both call it, so `good-vibes done` and auto-close follow one recipe.
 
 ### Orchestration and adapters
 
