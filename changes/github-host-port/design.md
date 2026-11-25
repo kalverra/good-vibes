@@ -221,6 +221,6 @@ tests and the manual alias check carry the rest)
       offline fake `Links`, starting with `TestPRBodyClosedChangeOfflineWithoutRemote`,
       `TestRenderPRForRevisionOmitsRelativeLinksWithoutGitHubRemote`, and
       `TestPRSinglePublishReplayCleanupAndRevisionAwareBody`
-- [ ] Docs: amend `ARCHITECTURE.md` Code map "Entry and flow" so the `publish` line and node say it also answers forge
+- [x] Docs: amend `ARCHITECTURE.md` Code map "Entry and flow" so the `publish` line and node say it also answers forge
       link questions (repo URL, permalinks), and check that `docs/reference/commands.md` `pr-body` and
       `docs/concepts/change-lifecycle.md` "Drafting a PR body" still describe the lookup order

@@ -40,7 +40,7 @@ flowchart TD
   CLI --> IMPL[implement: session prompt and pre-checks]
   CLI --> ORCH[orchestrate: plans and run loop]
   CLI --> CLOSING[closing: close checks, ADR, close state]
-  CLI --> PUB[publish: push, PR, and stack]
+  CLI --> PUB[publish: push, PR, stack,<br/>and forge links: repo URL, permalinks]
   TPL[templates: embedded files and skills] --> CLI
   CHECK --> DOCS[docs: tree, lint, index]
   CHECK --> GENR[docs/generated: marked regions]
@@ -50,7 +50,7 @@ flowchart TD
   CLOSING --> DOCS
 ```
 
-`cli` parses arguments, calls one package, and prints; `check` and `implement` hold shared judgments; `orchestrate` owns start and resume plans; `publish` pushes branches and opens pull requests. `implement` runs the merged readiness pre-checks before it marks a change implementing or resolves a harness. `closing` owns a change's close: the check table, the ADR, the docs index refresh, and the close state. `cli` and `orchestrate` both call it, so `good-vibes done` and auto-close follow one recipe.
+`cli` parses arguments, calls one package, and prints; `check` and `implement` hold shared judgments; `orchestrate` owns start and resume plans; `publish` pushes branches and opens pull requests, and answers forge link questions (repo URL, permalinks). `implement` runs the merged readiness pre-checks before it marks a change implementing or resolves a harness. `closing` owns a change's close: the check table, the ADR, the docs index refresh, and the close state. `cli` and `orchestrate` both call it, so `good-vibes done` and auto-close follow one recipe.
 
 ### Orchestration and adapters
 
