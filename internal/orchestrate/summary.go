@@ -12,9 +12,6 @@ import (
 	"github.com/kalverra/good-vibes/internal/fsx"
 )
 
-// summaryDoneHeading is the handoff section the summary copies for each phase.
-const summaryDoneHeading = "Done"
-
 // BuildSummary renders the run summary from the run record and the phase
 // handoffs. It is pure: the same state always produces the same bytes. The
 // summary is written into the change folder so it lands with the branch, and a
@@ -166,7 +163,7 @@ func writeSummaryPhases(b *strings.Builder, run *Run, todo *change.Todo, handoff
 			countCheckpointPrefix(checkpoints, fmt.Sprintf("phase-%d-review-", phase.Number)),
 			countCheckpointPrefix(checkpoints, "integrate-"),
 		)
-		b.WriteString("#### Done\n\n")
+		b.WriteString("#### " + docshape.HandoffDone + "\n\n")
 		writeHandoffDone(b, handoffs[phase.Number])
 		b.WriteString("\n")
 	}
@@ -178,7 +175,7 @@ func writeHandoffDone(b *strings.Builder, handoff string) {
 		b.WriteString("_No handoff was written for this phase._\n")
 		return
 	}
-	done, ok := change.HandoffSection(handoff, summaryDoneHeading)
+	done, ok := change.HandoffSection(handoff, docshape.HandoffDone)
 	switch {
 	case !ok:
 		b.WriteString("_The handoff has no \"## Done\" section._\n")

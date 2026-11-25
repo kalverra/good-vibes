@@ -6,6 +6,7 @@ import (
 	"strings"
 	"unicode"
 
+	"github.com/kalverra/good-vibes/internal/docshape"
 	"github.com/kalverra/good-vibes/internal/markdown"
 )
 
@@ -572,7 +573,7 @@ func parseSummaryPhases(phasesBody string) []detailsBlock {
 				flush()
 				curHeading = text
 			case 4:
-				inDone = strings.EqualFold(text, "Done")
+				inDone = strings.EqualFold(text, docshape.HandoffDone)
 			default:
 				inDone = false
 			}

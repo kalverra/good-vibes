@@ -188,7 +188,7 @@ Risk: low (compiler plus full-text check, golden, PR body, and summary tests cat
 - [x] Replace `config.builtinSectionTitles` with `docshape.IsLensReserved` and replace
       `TestBuiltinLensTitlesCoverFlowSections` with the exact-15 table test, so `config_test` no longer imports `change`
       or `check`
-- [ ] Switch `orchestrate/summary.go`, `orchestrate/lane.go`, and `change/handoff.go` to the summary and handoff
+- [x] Switch `orchestrate/summary.go`, `orchestrate/lane.go`, and `change/handoff.go` to the summary and handoff
       constants, drop `summaryDoneHeading`, and add the summary round-trip test
 
 ### Phase 2: One hint rule, applied to ADRs

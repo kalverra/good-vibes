@@ -10,6 +10,7 @@ import (
 	"strconv"
 	"strings"
 
+	"github.com/kalverra/good-vibes/internal/docshape"
 	"github.com/kalverra/good-vibes/internal/markdown"
 )
 
@@ -132,7 +133,7 @@ func CheckTaskNote(body string) error {
 	if strings.TrimSpace(body) == "" {
 		return errors.New("the note is missing")
 	}
-	done, ok := markdown.SectionBody(body, "Done")
+	done, ok := markdown.SectionBody(body, docshape.HandoffDone)
 	if !ok {
 		return errors.New("the note has no Done section")
 	}
@@ -146,7 +147,7 @@ func CheckTaskNote(body string) error {
 // worker that never wrote one. CheckTaskNote accepts a placeholder, so the
 // fresh-task brief needs this separate check.
 func IsPlaceholderNote(body string) bool {
-	done, ok := markdown.SectionBody(body, "Done")
+	done, ok := markdown.SectionBody(body, docshape.HandoffDone)
 	return ok && strings.EqualFold(strings.TrimSpace(done), PlaceholderNoteDone)
 }
 
@@ -175,14 +176,14 @@ func AssembleHandoff(phase Phase, notes []TaskNote, files []string, runLog strin
 	var b strings.Builder
 	fmt.Fprintf(&b, "# Phase %d: %s\n\n", phase.Number, phase.Name)
 
-	b.WriteString("## Done\n\n")
+	b.WriteString("## " + docshape.HandoffDone + "\n\n")
 	for _, note := range notes {
 		fmt.Fprintf(&b, "### %s\n\n", noteDoneTitle(note))
 		if noteIsDocsNone(note) {
 			b.WriteString("No worker turn.\n\n")
 			continue
 		}
-		if done := noteSection(note.Note, "Done"); done != "" {
+		if done := noteSection(note.Note, docshape.HandoffDone); done != "" {
 			b.WriteString(done)
 			b.WriteString("\n\n")
 		}
@@ -237,7 +238,7 @@ func EarlierTasksBrief(notes []TaskNote) string {
 		if note.Fix || noteIsDocsNone(note) || IsPlaceholderNote(note.Note) || CheckTaskNote(note.Note) != nil {
 			continue
 		}
-		entries = append(entries, briefEntry{note: note, done: noteSection(note.Note, "Done")})
+		entries = append(entries, briefEntry{note: note, done: noteSection(note.Note, docshape.HandoffDone)})
 	}
 	for len(entries) > 0 {
 		brief := renderEarlierTasksBrief(entries)

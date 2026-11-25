@@ -13,6 +13,7 @@ import (
 
 	"github.com/kalverra/good-vibes/internal/change"
 	"github.com/kalverra/good-vibes/internal/config"
+	"github.com/kalverra/good-vibes/internal/docshape"
 	"github.com/kalverra/good-vibes/internal/fsx"
 	"github.com/kalverra/good-vibes/internal/gate"
 	"github.com/kalverra/good-vibes/internal/gitx"
@@ -1084,7 +1085,7 @@ func shouldKeepHandoff(body string, notes []change.TaskNote) bool {
 			return false
 		}
 	}
-	done, ok := markdown.SectionBody(body, "Done")
+	done, ok := markdown.SectionBody(body, docshape.HandoffDone)
 	if !ok {
 		return false
 	}

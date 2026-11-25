@@ -255,6 +255,25 @@ func TestBuildSummaryGolden(t *testing.T) {
 	}
 }
 
+func TestBuildSummaryRoundTripsThroughPRBody(t *testing.T) {
+	t.Parallel()
+	summary := orchestrate.BuildSummary(summaryDoneRun(), summaryTodo(), summaryDoneHandoffs())
+	rec, err := change.ReadRecord(change.MemSource{
+		"changes/rate-limit-api/proposal.md": "---\nslug: rate-limit-api\nstatus: proposed\n---\n\n" +
+			"## Context\n\nThe API needs a limit.\n\n## Decision\n\nAdd one.\n",
+		"changes/rate-limit-api/summary.md": summary,
+	}, change.Layout{ChangesDir: "changes"}, "rate-limit-api")
+	require.NoError(t, err)
+
+	body := change.RenderPRBody(rec, change.PRBodyLinks{})
+	assert.Contains(t, body,
+		"<summary>Phase 1: Storage</summary>\n\n- Added the table.\n\n</details>",
+		"the PR renderer reads the phases the summary writes")
+	assert.Contains(t, body,
+		"<summary>Phase 2: API</summary>\n\n- Added the middleware.\n\n</details>",
+		"the PR renderer reads every phase's Done text")
+}
+
 func TestRunWritesSummaryForDoneRun(t *testing.T) {
 	t.Parallel()
 	dir, cfg := newRunProject(t)
