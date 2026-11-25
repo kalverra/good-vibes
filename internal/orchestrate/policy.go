@@ -1,6 +1,10 @@
 package orchestrate
 
-import "github.com/kalverra/good-vibes/internal/config"
+import (
+	"slices"
+
+	"github.com/kalverra/good-vibes/internal/config"
+)
 
 // Policy is a run's effective limits and choices: the saved run settings, with
 // config filling any setting the run saved before it existed.
@@ -21,9 +25,10 @@ type Policy struct {
 	ReviewContext   []string
 	Prompts         config.PromptConfig
 	FinalVerify     config.VerifyConfig
-	// Land is what the run does when it ends. It is never empty: saved, else
-	// implement.final.land, else ask.
-	Land string
+	// Ship is the ordered recipe the run follows when it ends. It is never
+	// nil: saved, else implement.final.ship, else ["ask"]. An empty recipe
+	// keeps the branch.
+	Ship []string
 	// Teams is how many phases of a parallel group run at once. It is at least
 	// 1: saved, else implement.teams.
 	Teams int
@@ -40,11 +45,11 @@ func PolicyFor(run *Run, cfg config.Config) Policy {
 		ReviewContext:   append([]string(nil), cfg.Implement.ReviewContext...),
 		Prompts:         cfg.Implement.Prompts,
 		FinalVerify:     cfg.Implement.Final.Verify.Clone(),
-		Land:            cfg.Implement.Final.Land,
+		Ship:            slices.Clone(cfg.Implement.Final.Ship),
 		Teams:           max(1, cfg.Implement.Teams),
 	}
-	if policy.Land == "" {
-		policy.Land = config.LandAsk
+	if policy.Ship == nil {
+		policy.Ship = config.DefaultShip()
 	}
 	if run == nil {
 		policy.FinalMaxRounds = finalMaxRounds(cfg, policy.MaxRounds)
@@ -64,8 +69,8 @@ func PolicyFor(run *Run, cfg config.Config) Policy {
 	if settings.ReviewCadence != "" {
 		policy.Cadence = settings.ReviewCadence
 	}
-	if settings.Land != "" {
-		policy.Land = settings.Land
+	if recipe, ok := settings.ShipRecipe(); ok {
+		policy.Ship = recipe
 	}
 	if settings.Teams > 0 {
 		policy.Teams = settings.Teams

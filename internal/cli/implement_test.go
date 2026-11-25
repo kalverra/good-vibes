@@ -861,7 +861,7 @@ func TestImplementPrintFinalGate(t *testing.T) {
 	require.NoError(t, fsx.WriteFile(h.path("good-vibes.toml"), []byte(`
 [implement.final]
 reviewers = ["claude:top"]
-land = "merge"
+ship = ["merge"]
 
 [[implement.final.verify.checks]]
 name = "race"
@@ -876,7 +876,7 @@ run = "go vet ./..."
 
 	assert.Contains(t, out, "final gate · worker claude:mid; reviewers claude:top")
 	assert.Contains(t, out, "final verify go test -race ./...; go vet ./...")
-	assert.Contains(t, out, "land merge")
+	assert.Contains(t, out, "ship merge")
 }
 
 func TestImplementPrintRiskFinalOverlay(t *testing.T) {
@@ -900,14 +900,14 @@ style = "orchestrated"
 
 [implement.final]
 reviewers = ["claude:top"]
-land = "checkout"
+ship = ["checkout"]
 
 [[implement.final.verify.checks]]
 name = "base"
 run = "go test ./..."
 
 [implement.risk.high.final]
-land = "merge"
+ship = ["merge"]
 
 [[implement.risk.high.final.verify.checks]]
 name = "race"
@@ -918,7 +918,7 @@ run = "go test -race ./..."
 
 	assert.Contains(t, out, "final verify go test -race ./...")
 	assert.NotContains(t, out, "final verify go test ./...")
-	assert.Contains(t, out, "land merge")
+	assert.Contains(t, out, "ship merge")
 }
 
 func TestImplementStartRiskFinalOverlay(t *testing.T) {
@@ -946,14 +946,14 @@ review_cadence = "change"
 
 [implement.final]
 reviewers = ["claude:top"]
-land = "checkout"
+ship = ["checkout"]
 
 [[implement.final.verify.checks]]
 name = "base"
 run = "false"
 
 [implement.risk.high.final]
-land = "merge"
+ship = ["merge"]
 
 [[implement.risk.high.final.verify.checks]]
 name = "risk-check"
@@ -993,9 +993,9 @@ run = "touch risk-verified.txt"
 	assert.Equal(t, "risk-check", run.Gate.Checks[0].Name)
 	assert.Equal(t, "passed", run.Gate.Checks[0].State)
 	assert.Equal(t, []string{"touch risk-verified.txt"}, run.Settings.FinalVerify.Commands())
-	assert.Equal(t, config.LandMerge, run.Settings.Land)
+	assert.Equal(t, []string{config.ShipMerge}, run.Settings.Ship)
 	_, err = os.Stat(h.path("risk-verified.txt"))
-	assert.NoError(t, err, "risk-overlaid merge land mode merged the verified change into main")
+	assert.NoError(t, err, "risk-overlaid merge ship step merged the verified change into main")
 }
 
 func TestImplementPrintResumeFinalGate(t *testing.T) {
@@ -1014,14 +1014,14 @@ func TestImplementPrintResumeFinalGate(t *testing.T) {
 	}
 	run.Settings.FinalVerify = config.VerifyConfig{Checks: []config.CheckConfig{{Name: "test", Run: "go test ./..."}}}
 	run.Settings.ReviewerSession = "task"
-	run.Settings.Land = config.LandCheckout
+	run.Settings.Ship = []string{config.ShipCheckout}
 	require.NoError(t, orchestrate.NewStore(h.dir).Save(run))
 
 	out := h.mustRun("implement", "rate-limit-api", "--run", run.ID, "--print")
 
 	assert.Contains(t, out, "final gate · worker claude@saved-final; reviewers opencode:top")
 	assert.Contains(t, out, "final verify go test ./...")
-	assert.Contains(t, out, "land checkout")
+	assert.Contains(t, out, "ship checkout")
 }
 
 func TestStatusPrintsFinalGate(t *testing.T) {

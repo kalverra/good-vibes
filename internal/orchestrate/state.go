@@ -392,8 +392,13 @@ type RunSettings struct {
 	// integration rounds. A run saved before this field existed has zero and
 	// keeps reading config.
 	VerifyMaxFails int `json:"verify_max_fails,omitempty"`
-	// Land is what the run does when it ends: ask, merge, checkout, or none.
-	// A resume keeps it even when config changed.
+	// Ship is the ordered recipe the run follows when it ends. A run saved
+	// before this field existed has no recipe and reads the legacy Land mode
+	// or config. It has no omitempty so an empty recipe, which keeps the
+	// branch, survives a save.
+	Ship []string `json:"ship"`
+	// Land is the legacy landing mode saved by older runs. It is read only;
+	// new runs save Ship.
 	Land string `json:"land,omitempty"`
 	// Teams is how many phases of a parallel group run at once. A run saved
 	// before this field existed has zero and keeps reading config.
@@ -452,6 +457,19 @@ func (s RunSettings) hasSettings() bool {
 	return s.ReviewerSession != ""
 }
 
+// ShipRecipe returns the recipe the run saved, mapping a legacy land mode to
+// the one-step recipe it means. The second result is false when the run saved
+// neither, so the policy keeps reading config.
+func (s RunSettings) ShipRecipe() ([]string, bool) {
+	if s.Ship != nil {
+		return slices.Clone(s.Ship), true
+	}
+	if s.Land != "" {
+		return config.LegacyShip(s.Land), true
+	}
+	return nil, false
+}
+
 // settingsFromConfig captures the settings a resume should not re-read.
 func settingsFromConfig(cfg config.Config) RunSettings {
 	return RunSettings{
@@ -461,7 +479,7 @@ func settingsFromConfig(cfg config.Config) RunSettings {
 		Prompts:         cfg.Implement.Prompts,
 		FinalVerify:     cfg.Implement.Final.Verify.Clone(),
 		VerifyMaxFails:  cfg.Implement.Verify.MaxFails,
-		Land:            cfg.Implement.Final.Land,
+		Ship:            slices.Clone(cfg.Implement.Final.Ship),
 		Teams:           cfg.Implement.Teams,
 	}
 }

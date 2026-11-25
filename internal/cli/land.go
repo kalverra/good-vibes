@@ -8,6 +8,7 @@ import (
 	"io"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 
 	"github.com/kalverra/good-vibes/internal/change"
@@ -268,9 +269,12 @@ func blockerPaths(blockers []gitx.LandBlocker) []string {
 	return paths
 }
 
-// applyLand lands a done run the way its policy asks. It never lands a
-// stopped run: a person resumes or commits that one.
-func (c *command) applyLand(dir string, cfg config.Config, run *orchestrate.Run, interactive bool) error {
+// ship finishes a done run with the recipe its policy asks for. It never ships
+// a stopped run: a person resumes or commits that one. Each step runs in order
+// through a landSession. The first step that needs a person opens the landing
+// screen there; without a terminal the run stops, keeps its branch, and prints
+// the commands that finish the recipe.
+func (c *command) ship(dir string, cfg config.Config, run *orchestrate.Run, interactive bool) error {
 	if run == nil || run.Status != orchestrate.Done {
 		return nil
 	}
@@ -279,58 +283,55 @@ func (c *command) applyLand(dir string, cfg config.Config, run *orchestrate.Run,
 	if err := c.replayForLanding(dir, cfg, run); err != nil {
 		return err
 	}
-	mode := orchestrate.PolicyFor(run, cfg).Land
-	switch mode {
-	case config.LandMerge, config.LandCheckout:
-		if c.canLandScreen(interactive) {
-			return c.applyLandInteractive(dir, cfg, run, mode, cfg.Implement.Commit == config.CommitSign)
-		}
-		return c.land(dir, cfg, run, mode)
-	case config.LandAsk:
-		if c.canLandScreen(interactive) {
-			return c.applyLandInteractive(dir, cfg, run, "", cfg.Implement.Commit == config.CommitSign)
-		}
-		if !interactive {
-			c.printLandCommand(run)
-			return nil
-		}
-		choice, err := c.askLand(run.Branch)
-		if err != nil {
-			return err
-		}
-		switch choice {
-		case "m":
-			return c.land(dir, cfg, run, landMerge)
-		case "c":
-			return c.land(dir, cfg, run, landCheckout)
-		default:
-			c.printLandCommand(run)
-			return nil
-		}
-	case config.LandPR:
-		if _, err := c.publishSingleRun(context.Background(), dir, cfg, run); err != nil {
-			writef(
-				c.app.Stderr,
-				"warning: publish PR for %s: %v (run `good-vibes pr %s` to retry)\n",
-				run.Slug,
-				err,
-				run.Slug,
-			)
-		}
-		return nil
-	case config.LandNone:
+	recipe := orchestrate.PolicyFor(run, cfg).Ship
+	if len(recipe) == 0 {
 		c.printLandCommand(run)
 		return nil
+	}
+	if len(recipe) == 1 && recipe[0] == config.ShipAsk {
+		return c.askShip(dir, cfg, run, interactive)
+	}
+	session := &landSession{
+		c:           c,
+		dir:         dir,
+		cfg:         cfg,
+		run:         run,
+		repo:        gitx.New(dir),
+		interactive: interactive,
+		recipe:      slices.Clone(recipe),
+		signed:      cfg.Implement.Commit == config.CommitSign,
+	}
+	return session.runRecipe()
+}
+
+// askShip opens the landing screen, or asks on a terminal without a screen.
+// Without a terminal it prints the commands that land the branch later.
+func (c *command) askShip(
+	dir string,
+	cfg config.Config,
+	run *orchestrate.Run,
+	interactive bool,
+) error {
+	signed := cfg.Implement.Commit == config.CommitSign
+	if c.canLandScreen(interactive) {
+		return c.applyLandInteractive(dir, cfg, run, "", signed)
+	}
+	if !interactive {
+		c.printLandCommand(run)
+		return nil
+	}
+	choice, err := c.askLand(run.Branch)
+	if err != nil {
+		return err
+	}
+	switch choice {
+	case "m":
+		return c.land(dir, cfg, run, landMerge)
+	case "c":
+		return c.land(dir, cfg, run, landCheckout)
 	default:
-		return fmt.Errorf(
-			"implement.final.land must be %s, %s, %s, %s, or %s, got %q",
-			config.LandAsk,
-			config.LandMerge,
-			config.LandCheckout,
-			config.LandPR,
-			config.LandNone,
-			mode,
-		)
+		c.printLandCommand(run)
+		return nil
 	}
 }
 
@@ -382,6 +383,14 @@ type landSession struct {
 	run  *orchestrate.Run
 	repo *gitx.Repo
 	mode string
+	// recipe is the ordered ship steps still to run. It is nil for a screen
+	// opened on its own.
+	recipe []string
+	// interactive reports whether the caller has a terminal. Tests inject a
+	// screen and do not need it.
+	interactive bool
+	// preselect puts the screen's cursor on the step that blocked.
+	preselect tui.LandAction
 
 	pending        string
 	overwriteStale bool
@@ -391,6 +400,180 @@ type landSession struct {
 	signed         bool
 	// prOpened is set when the screen opened the post-merge pull request.
 	prOpened bool
+}
+
+// runRecipe runs ship steps in order. The first step that blocks opens the
+// landing screen there and continues the rest when the person finishes it.
+func (s *landSession) runRecipe() error {
+	for i, step := range s.recipe {
+		problem, err := s.performStep(step)
+		if problem == nil && err == nil {
+			continue
+		}
+		return s.blockAt(i, problem, err)
+	}
+	s.printDone()
+	return nil
+}
+
+// performStep runs one ship step. A non-nil problem means the step needs a
+// person in the recovery view.
+func (s *landSession) performStep(step string) (*tui.LandProblem, error) {
+	switch step {
+	case config.ShipSign:
+		if s.signed {
+			return nil, nil
+		}
+		_, err := s.sign(s.grouping())
+		return nil, err
+	case config.ShipMerge, config.ShipCheckout:
+		s.pending = step
+		return s.landPending()
+	case config.ShipPush:
+		return nil, s.pushBase()
+	case config.ShipPR:
+		_, err := s.openPR()
+		return nil, err
+	default:
+		return nil, fmt.Errorf("unknown ship step %q", step)
+	}
+}
+
+// blockAt opens the landing screen at the step that blocked. Without a
+// terminal, or for a step the screen cannot run, it prints the commands that
+// finish the recipe instead.
+func (s *landSession) blockAt(index int, problem *tui.LandProblem, stepErr error) error {
+	step := s.recipe[index]
+	if stepErr != nil {
+		writef(s.c.app.Stderr, "warning: ship %s: %v\n", step, stepErr)
+	}
+	if !s.c.canLandScreen(s.interactive) || step == config.ShipPush {
+		s.printRecipeCommand(s.recipe[index:])
+		return nil
+	}
+	s.preselect = actionForStep(step)
+	preflight, err := s.preflight()
+	if err != nil {
+		return err
+	}
+	result, err := s.c.openLand(context.Background(), s.options(preflight, problem))
+	if err != nil {
+		return err
+	}
+	if result == nil || result.Action == tui.LandKeep || !stepDone(step, result.Action) {
+		s.printRecipeCommand(s.recipe[index:])
+		return nil
+	}
+	s.recipe = s.recipe[index+1:]
+	return s.runRecipe()
+}
+
+// stepDone reports whether a screen action finished the blocking ship step.
+func stepDone(step string, action tui.LandAction) bool {
+	switch step {
+	case config.ShipSign:
+		return action == tui.LandSign
+	case config.ShipMerge:
+		return action == tui.LandMerge
+	case config.ShipCheckout:
+		return action == tui.LandSwitch
+	case config.ShipPR:
+		return action == tui.LandOpenPR
+	default:
+		return false
+	}
+}
+
+// pushBase pushes the base branch after a merge.
+func (s *landSession) pushBase() error {
+	branch := strings.TrimSpace(s.run.BaseBranch)
+	if branch == "" {
+		current, err := s.repo.CurrentBranch()
+		if err != nil {
+			return fmt.Errorf("push: cannot find the base branch: %w", err)
+		}
+		branch = current
+	}
+	remote := resolvePublishRemote(s.cfg.Publish, "")
+	if err := s.repo.PushBranch(remote, branch, ""); err != nil {
+		return fmt.Errorf("push %s to %s: %w", branch, remote, err)
+	}
+	writef(s.c.app.Stdout, "pushed %s to %s\n", branch, remote)
+	return nil
+}
+
+// printRecipeCommand names the commands that finish a stopped recipe.
+func (s *landSession) printRecipeCommand(steps []string) {
+	commands := make([]tui.NextStep, 0, len(steps))
+	for _, step := range steps {
+		switch step {
+		case config.ShipSign:
+			commands = append(commands, tui.NextStep{
+				Label:   "sign",
+				Command: "good-vibes sign " + s.run.Slug,
+				Note:    "sign the branch's commits",
+			})
+		case config.ShipMerge:
+			command := fmt.Sprintf("good-vibes commit %s --merge", s.run.Slug)
+			if s.signed {
+				command = fmt.Sprintf("good-vibes commit %s --sign --merge", s.run.Slug)
+			}
+			commands = append(commands, tui.NextStep{
+				Label:   "merge",
+				Command: command,
+				Note:    "merge the branch into this checkout",
+			})
+		case config.ShipCheckout:
+			command := fmt.Sprintf("good-vibes commit %s --checkout", s.run.Slug)
+			if s.signed {
+				command = fmt.Sprintf("good-vibes commit %s --sign --checkout", s.run.Slug)
+			}
+			commands = append(commands, tui.NextStep{
+				Label:   "checkout",
+				Command: command,
+				Note:    "check out the branch in the main workspace",
+			})
+		case config.ShipPush:
+			branch := strings.TrimSpace(s.run.BaseBranch)
+			if branch == "" {
+				branch = "main"
+			}
+			commands = append(commands, tui.NextStep{
+				Label:   "push",
+				Command: fmt.Sprintf("git push -u %s %s", resolvePublishRemote(s.cfg.Publish, ""), branch),
+				Note:    "push the base branch",
+			})
+		case config.ShipPR:
+			note := "push the branch and open a PR"
+			if s.run.PR != nil {
+				note = fmt.Sprintf("push new commits and update PR #%d", s.run.PR.Number)
+			}
+			commands = append(commands, tui.NextStep{
+				Label:   "pr",
+				Command: "good-vibes pr " + s.run.Slug,
+				Note:    note,
+			})
+		}
+	}
+	if len(commands) == 0 {
+		s.c.printLandCommand(s.run)
+		return
+	}
+	tui.RenderNextSteps(s.c.app.Stdout, commands...)
+}
+
+// actionForStep maps a ship step to the screen action that finishes it.
+func actionForStep(step string) tui.LandAction {
+	switch step {
+	case config.ShipSign:
+		return tui.LandSign
+	case config.ShipCheckout:
+		return tui.LandSwitch
+	case config.ShipPR:
+		return tui.LandOpenPR
+	default:
+		return tui.LandMerge
+	}
 }
 
 // open lands a configured mode directly when nothing blocks it, then falls
@@ -442,6 +625,7 @@ func (s *landSession) options(preflight gitx.LandPreflight, problem *tui.LandPro
 		Apply:     s.apply,
 		Recheck:   s.recheck,
 		Signed:    s.signed,
+		Preselect: s.preselect,
 		Stdin:     s.c.app.Stdin,
 		Stdout:    s.c.app.Stdout,
 	}

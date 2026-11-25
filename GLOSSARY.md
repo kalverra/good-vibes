@@ -173,7 +173,15 @@ group lane save, and a report all carry that lane's phase, task, round, and veri
 
 ## Landing
 
-Merging a finished group lane back into the run's tree, in design order.
+Merging a finished group lane back into the run's tree, in design order. The landing screen also finishes a run that
+keeps its branch by hand.
+
+## Ship recipe
+
+The ordered steps an approved run follows to leave its branch: `ask`, `sign`, `merge`, `checkout`, `push`, or `pr`,
+configured as `implement.final.ship`. Steps run in order; a recipe picks at most one of `merge`, `checkout`, and `pr`.
+`ask` opens the landing screen and must be alone, and an empty recipe keeps the branch. A saved run keeps its recipe,
+and an older saved `land` mode reads as a one-step recipe.
 
 ## Integration
 
@@ -332,8 +340,8 @@ turns, and lanes that have or have not landed.
 ## Run policy
 
 The one effective set of limits and choices a run uses: the saved run settings, with config filling any field the run
-saved before it existed. Round budgets, verify-failure budgets, review cadence, land mode, and team count come from it,
-so the loop, a resume, and every view agree after a config edit.
+saved before it existed. Round budgets, verify-failure budgets, review cadence, ship recipe, and team count come from
+it, so the loop, a resume, and every view agree after a config edit.
 
 ## Run view
 

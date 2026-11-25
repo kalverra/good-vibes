@@ -179,7 +179,7 @@ func TestFinalGateStateRoundTrip(t *testing.T) {
 		MaxRounds: 3,
 	}
 	run.Settings.FinalVerify = gateConfig("go test -race ./...")
-	run.Settings.Land = "merge"
+	run.Settings.Ship = []string{"merge"}
 	run.Gate = &orchestrate.GateState{
 		Stage:  orchestrate.GateStageFix,
 		Round:  2,
@@ -198,7 +198,7 @@ func TestFinalGateStateRoundTrip(t *testing.T) {
 	assert.Equal(t, []orchestrate.Role{{Harness: "opencode", Tier: "top"}}, loaded.Final.Reviewers)
 	assert.Equal(t, 3, loaded.Final.MaxRounds)
 	assert.Equal(t, []string{"go test -race ./..."}, loaded.Settings.FinalVerify.Commands())
-	assert.Equal(t, "merge", loaded.Settings.Land)
+	assert.Equal(t, []string{"merge"}, loaded.Settings.Ship)
 	require.NotNil(t, loaded.Gate)
 	assert.Equal(t, orchestrate.GateStageFix, loaded.Gate.Stage)
 	assert.Equal(t, 2, loaded.Gate.Round)
@@ -207,6 +207,31 @@ func TestFinalGateStateRoundTrip(t *testing.T) {
 	assert.Equal(t, []orchestrate.GateVerdict{
 		{Reviewer: "opencode:top", Approved: false, Issues: 1},
 	}, loaded.Gate.Verdicts)
+}
+
+func TestRunSettingsShipRecipeRoundTrip(t *testing.T) {
+	t.Parallel()
+	store, _ := newStore(t)
+
+	keep, err := store.New("keep-branch", "", fixedNow)
+	require.NoError(t, err)
+	keep.Settings.Ship = []string{}
+	require.NoError(t, store.Save(keep))
+	loadedKeep, err := store.Load(keep.ID)
+	require.NoError(t, err)
+	require.NotNil(t, loadedKeep.Settings.Ship, "an empty recipe must survive a save")
+	assert.Empty(t, loadedKeep.Settings.Ship)
+
+	legacy, err := store.New("legacy-land", "", fixedNow)
+	require.NoError(t, err)
+	legacy.Settings.Land = "pr"
+	require.NoError(t, store.Save(legacy))
+	loadedLegacy, err := store.Load(legacy.ID)
+	require.NoError(t, err)
+	assert.Nil(t, loadedLegacy.Settings.Ship)
+	recipe, ok := loadedLegacy.Settings.ShipRecipe()
+	assert.True(t, ok)
+	assert.Equal(t, []string{"pr"}, recipe)
 }
 
 func TestGroupStateRoundTrip(t *testing.T) {

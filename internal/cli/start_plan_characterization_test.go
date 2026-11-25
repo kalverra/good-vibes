@@ -115,7 +115,7 @@ max_rounds = 2
 				"Phase 1: Storage · worker claude:mid; final review\n" +
 				"final gate · worker claude:mid; reviewers claude:top (from run)\n" +
 				"final verify none\n" +
-				"land ask\n" +
+				"ship ask\n" +
 				"ui plain\n" +
 				"max rounds 2\n" +
 				"tasks 0/2\n" +
@@ -177,7 +177,7 @@ max_rounds = 5
 				"reviewer 1 claude@careful-reviewer\n" +
 				"roster 1\n" +
 				"Phase 1: Storage · worker claude@careful-worker; reviewers claude@careful-reviewer; review per phase\n" +
-				"land ask\n" +
+				"ship ask\n" +
 				"ui plain\n" +
 				"max rounds 5\n" +
 				"tasks 0/2\n" +
@@ -236,7 +236,7 @@ max_rounds = 5
 				"Phase 1: Storage · [c:low r:low] · worker claude@careful-worker; reviewers claude@careful-reviewer; review per phase\n" +
 				"Phase 2: API · [c:high r:high] · worker claude@careful-worker; reviewers claude@careful-reviewer; review per phase\n" +
 				"Phase 3: Docs · worker claude@careful-worker; reviewers claude@careful-reviewer; review per phase\n" +
-				"land ask\n" +
+				"ship ask\n" +
 				"ui plain\n" +
 				"max rounds 5\n" +
 				"tasks 0/3\n" +
@@ -348,7 +348,7 @@ Risk: high (data loss risk)
 				"reviewer 1 claude:top\n" +
 				"roster 1\n" +
 				"Phase 1: Storage · [c:high r:high] · worker claude@careful-worker; reviewers claude@careful-reviewer; review per phase\n" +
-				"land ask\n" +
+				"ship ask\n" +
 				"ui plain\n" +
 				"max rounds 5\n" +
 				"tasks 0/2\n" +
@@ -440,7 +440,7 @@ review_cadence = "phase"
 				"Phase 3: Docs · worker claude@quick-worker; final review\n" +
 				"final gate · worker claude@quick-worker; reviewers claude@quick-reviewer (from run)\n" +
 				"final verify none\n" +
-				"land ask\n" +
+				"ship ask\n" +
 				"ui plain\n" +
 				"max rounds 2\n" +
 				"tasks 0/3\n" +
@@ -560,7 +560,7 @@ Risk: high (data loss risk)
 				"Phase 1: Storage · [c:high r:high] · worker claude:mid; final review\n" +
 				"final gate · worker claude:mid; reviewers claude:top (from run)\n" +
 				"final verify none\n" +
-				"land ask\n" +
+				"ship ask\n" +
 				"ui plain\n" +
 				"max rounds 2\n" +
 				"tasks 0/2\n" +
@@ -629,7 +629,7 @@ Risk: high (data loss risk)
 				"Phase 3: Docs · worker claude@override-w; final review\n" +
 				"final gate · worker claude@override-w; reviewers claude@override-r (from run)\n" +
 				"final verify none\n" +
-				"land ask\n" +
+				"ship ask\n" +
 				"ui plain\n" +
 				"max rounds 2\n" +
 				"tasks 0/3\n" +
@@ -714,7 +714,7 @@ max_rounds = 2
 				"no review\n" +
 				"roster 1\n" +
 				"Phase 1: Storage · worker claude:mid; no review\n" +
-				"land ask\n" +
+				"ship ask\n" +
 				"ui plain\n" +
 				"max rounds 2\n" +
 				"tasks 0/2\n" +
@@ -761,7 +761,7 @@ max_rounds = 2
 				"reviewer 1 claude:top\n" +
 				"roster 1\n" +
 				"Phase 1: Storage · worker claude:mid; reviewers claude:top; review per phase\n" +
-				"land ask\n" +
+				"ship ask\n" +
 				"ui plain\n" +
 				"max rounds 2\n" +
 				"tasks 0/2\n" +
@@ -814,7 +814,7 @@ run = "go test -race ./..."
 				"Phase 1: Storage · worker claude:mid; reviewers claude:top; review per phase\n" +
 				"final gate · worker claude:mid; reviewers none\n" +
 				"final verify go test -race ./...\n" +
-				"land ask\n" +
+				"ship ask\n" +
 				"ui plain\n" +
 				"max rounds 2\n" +
 				"tasks 0/2\n" +
@@ -873,7 +873,7 @@ reviewers = ["opencode:top"]
 				"Phase 1: Storage · worker claude:mid; final review\n" +
 				"final gate · worker claude:mid; reviewers opencode:top\n" +
 				"final verify none\n" +
-				"land ask\n" +
+				"ship ask\n" +
 				"ui plain\n" +
 				"max rounds 2\n" +
 				"tasks 0/2\n" +
@@ -934,7 +934,7 @@ max_rounds = 2
 				"Phase 1: Storage · worker claude:mid; final review\n" +
 				"final gate · worker claude:mid; reviewers claude:top (from run)\n" +
 				"final verify none\n" +
-				"land ask\n" +
+				"ship ask\n" +
 				"ui plain\n" +
 				"max rounds 2\n" +
 				"tasks 0/2\n" +
@@ -999,7 +999,7 @@ teams = 2
 				"Phase 4: Panel second · worker claude:mid; final review\n" +
 				"final gate · worker claude:mid; reviewers claude:top (from run)\n" +
 				"final verify none\n" +
-				"land ask\n" +
+				"ship ask\n" +
 				"ui plain\n" +
 				"max rounds 2\n" +
 				"teams: 2 (groups: base, panel)\n" +

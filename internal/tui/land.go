@@ -119,6 +119,9 @@ type LandOptions struct {
 	// Apply performs an action. A nil problem means the action finished; a
 	// non-nil problem switches the screen to the recovery view.
 	Apply func(LandAction) (*LandProblem, error)
+	// Preselect puts the cursor on this action when the view offers it. A ship
+	// recipe uses it to open at the step that blocked.
+	Preselect LandAction
 	// Recheck re-runs the preflight after a manual fix.
 	Recheck func() (LandPreflight, error)
 	Stdin   io.Reader
@@ -261,13 +264,28 @@ func newLandModel(opts LandOptions) *landModel {
 	if opts.Problem != nil && opts.Problem.Preflight != nil {
 		preflight = *opts.Problem.Preflight
 	}
-	return &landModel{
+	model := &landModel{
 		opts:      opts,
 		preflight: preflight,
 		problem:   opts.Problem,
 		grouping:  grouping,
 		commits:   opts.Commits,
 		signed:    opts.Signed,
+	}
+	model.selectPreset()
+	return model
+}
+
+// selectPreset puts the cursor on the action a ship recipe opened at.
+func (m *landModel) selectPreset() {
+	if m.opts.Preselect == "" {
+		return
+	}
+	for i, option := range m.options() {
+		if option.action == m.opts.Preselect {
+			m.cursor = i
+			return
+		}
 	}
 }
 

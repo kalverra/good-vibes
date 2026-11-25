@@ -20,9 +20,9 @@ flowchart LR
   CHANGE -->|implement| RUN[session or orchestrated run]
   RUN -->|verify, review, checkpoint| WT[run worktree]
   WT -->|auto-close| ADR[ADR in docs/decisions]
-  ADR -->|land| MAIN[main checkout]
-  ADR -->|publish| PR[pull request]
-  WT -.->|manual: land, docs, done| MAIN
+  ADR -->|ship| MAIN[main checkout]
+  ADR -->|ship| PR[pull request]
+  WT -.->|manual: ship, docs, done| MAIN
 ```
 
 ## Code map

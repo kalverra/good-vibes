@@ -433,9 +433,10 @@ type FinalConfig struct {
 	// MaxRounds bounds fix rounds in the gate. Zero inherits
 	// implement.max_rounds.
 	MaxRounds int `toml:"max_rounds"`
-	// Land chooses what happens when an approved run ends: ask, merge,
-	// checkout, pr, or none.
-	Land string `toml:"land"`
+	// Ship is the ordered recipe an approved run follows to leave its branch:
+	// ask, sign, merge, checkout, push, or pr. An empty recipe keeps the
+	// branch. A nil recipe uses the default, ["ask"].
+	Ship []string `toml:"ship"`
 }
 
 // PromptConfig names replacement prompt templates. An empty value uses the
@@ -486,9 +487,24 @@ const (
 	CommitNone       = "none"
 )
 
-// Landing modes for the end of a run. Ask prompts on a terminal; merge and
-// checkout land the branch; pr pushes and opens a pull request; none leaves the
-// commit command for the person.
+// Ship steps for the end of a run. Ask opens the landing screen and must be the
+// only step. Sign replays the branch signed and must come first. Merge
+// fast-forwards the base branch in the main checkout, checkout switches to the
+// run branch, push pushes the base branch after merge, and pr pushes the run
+// branch and opens or updates its pull request. An empty recipe keeps the
+// branch.
+const (
+	ShipAsk      = "ask"
+	ShipSign     = "sign"
+	ShipMerge    = "merge"
+	ShipCheckout = "checkout"
+	ShipPush     = "push"
+	ShipPR       = "pr"
+)
+
+// Legacy landing modes, saved by runs from before implement.final.ship. A
+// saved land reads as a one-step recipe so resuming an old run keeps its
+// behavior. None reads as an empty recipe, which keeps the branch.
 const (
 	LandAsk      = "ask"
 	LandMerge    = "merge"
@@ -496,6 +512,78 @@ const (
 	LandPR       = "pr"
 	LandNone     = "none"
 )
+
+// DefaultShip is the recipe a config with no ship value uses.
+func DefaultShip() []string {
+	return []string{ShipAsk}
+}
+
+// LegacyShip maps a saved landing mode to the recipe it means. An unknown mode
+// comes back as a one-step recipe so the value stays visible to a later reader.
+func LegacyShip(land string) []string {
+	switch land {
+	case LandNone:
+		return []string{}
+	case LandAsk:
+		return []string{ShipAsk}
+	case LandMerge:
+		return []string{ShipMerge}
+	case LandCheckout:
+		return []string{ShipCheckout}
+	case LandPR:
+		return []string{ShipPR}
+	default:
+		return []string{land}
+	}
+}
+
+// ValidateShip rejects a recipe that cannot run. Ask must be alone, sign must
+// come first, push must follow merge, and a recipe may pick at most one of
+// merge, checkout, and pr.
+func ValidateShip(steps []string) error {
+	seen := make(map[string]bool, len(steps))
+	landing := 0
+	for i, step := range steps {
+		switch step {
+		case ShipAsk, ShipSign, ShipMerge, ShipCheckout, ShipPush, ShipPR:
+		default:
+			return fmt.Errorf(
+				"must use %s, %s, %s, %s, %s, or %s, got %q",
+				ShipAsk,
+				ShipSign,
+				ShipMerge,
+				ShipCheckout,
+				ShipPush,
+				ShipPR,
+				step,
+			)
+		}
+		if seen[step] {
+			return fmt.Errorf("lists %s twice", step)
+		}
+		seen[step] = true
+		switch step {
+		case ShipAsk:
+			if len(steps) > 1 {
+				return errors.New("ask must be the only step")
+			}
+		case ShipSign:
+			if i != 0 {
+				return errors.New("sign must come first")
+			}
+		case ShipMerge, ShipCheckout, ShipPR:
+			landing++
+		case ShipPush:
+			if !seen[ShipMerge] {
+				return errors.New("push must come after merge")
+			}
+		}
+	}
+	if landing > 1 {
+		return errors.New("use at most one of merge, checkout, or pr")
+	}
+	return nil
+}
 
 // Runners decide how a harness turn runs.
 const (
@@ -1260,6 +1348,16 @@ func merge(sources []source, patterns []string) (map[string]any, map[string]Orig
 		for _, key := range sortedKeys(s.values) {
 			if !allowed(patterns, key) {
 				switch {
+				case strings.HasSuffix(key, ".final.land"):
+					shipKey := strings.TrimSuffix(key, ".land") + ".ship"
+					return nil, nil, fmt.Errorf(
+						"%s: %s was replaced by %s; set %s = [\"merge\"] (or [\"sign\", \"pr\"], "+
+							"[\"checkout\"], or [] to keep the branch)",
+						s.originFor(key),
+						key,
+						shipKey,
+						shipKey,
+					)
 				case strings.HasSuffix(key, ".verify.fix"):
 					return nil, nil, fmt.Errorf(
 						"%s: %s is no longer a gate setting; move each command into "+
@@ -1487,18 +1585,8 @@ func (c Config) Validate() error {
 	if err := c.validatePreChecks(); err != nil {
 		return err
 	}
-	switch c.Implement.Final.Land {
-	case LandAsk, LandMerge, LandCheckout, LandPR, LandNone:
-	default:
-		return fmt.Errorf(
-			"implement.final.land must be %s, %s, %s, %s, or %s, got %q",
-			LandAsk,
-			LandMerge,
-			LandCheckout,
-			LandPR,
-			LandNone,
-			c.Implement.Final.Land,
-		)
+	if err := ValidateShip(c.Implement.Final.Ship); err != nil {
+		return fmt.Errorf("implement.final.ship %w", err)
 	}
 	if c.Implement.Teams < 1 {
 		return errors.New("implement.teams must be at least 1")
@@ -2010,7 +2098,7 @@ func (c Config) validateProfiles() error {
 	return nil
 }
 
-// validate checks a FinalConfig's round budget, verify gate, and land mode.
+// validate checks a FinalConfig's round budget, verify gate, and ship recipe.
 func (f FinalConfig) validate(prefix string) error {
 	if f.MaxRounds < 0 {
 		return fmt.Errorf("%s.max_rounds must not be negative", prefix)
@@ -2018,19 +2106,8 @@ func (f FinalConfig) validate(prefix string) error {
 	if err := f.Verify.validate(prefix+".verify", true); err != nil {
 		return err
 	}
-	switch f.Land {
-	case "", LandAsk, LandMerge, LandCheckout, LandPR, LandNone:
-	default:
-		return fmt.Errorf(
-			"%s.land must be %s, %s, %s, %s, or %s, got %q",
-			prefix,
-			LandAsk,
-			LandMerge,
-			LandCheckout,
-			LandPR,
-			LandNone,
-			f.Land,
-		)
+	if err := ValidateShip(f.Ship); err != nil {
+		return fmt.Errorf("%s.ship %w", prefix, err)
 	}
 	return nil
 }

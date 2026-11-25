@@ -124,10 +124,10 @@ already uses the XDG path, and Windows uses `%AppData%\good-vibes\config.toml`.
 | `implement.final.worker` | `""` | Final worker role: harness, harness:tier, harness@model, or a bare tier on default_harness. Empty inherits the last phase's worker. |
 | `implement.final.reviewers` | `[]` | Final reviewer roles. A bare tier uses the final worker's harness. Empty falls back to the run's reviewers when any phase uses change cadence. |
 | `implement.final.max_rounds` | `0` | Fix rounds in the final gate before the run stops. Zero inherits implement.max_rounds. |
-| `implement.final.land` | `ask` | What happens when an approved run ends: ask on a terminal, merge, check out the branch, pr to push and open a pull request, or none to leave the commit command for later. |
+| `implement.final.ship` | `["ask"]` | Ordered recipe when an approved run ends: ask opens the landing screen (alone), sign replays the branch signed (first), merge fast-forwards the base branch in the main checkout, checkout switches to the run branch, push pushes the base branch after merge, and pr pushes the run branch and opens or updates its PR. An empty list keeps the branch. |
 | `implement.closeout.enabled` | `true` | Write closeout.md in the change folder after the final gate approves. |
 | `implement.closeout.worker` | `""` | Role that writes it: harness, harness:tier, or harness@model. Empty uses the final gate's worker. |
-| `implement.closeout.auto_close` | `true` | Fold closeout.md into the decision ADR and remove changes/<slug>/ before landing. |
+| `implement.closeout.auto_close` | `true` | Fold closeout.md into the decision ADR and remove changes/<slug>/ before shipping. |
 | `implement.ignore_harnesses` | `[]` | Harnesses hidden from the picker and `models` |
 | `implement.review_context` | `[]` | Files whose contents the first turn of each reviewer conversation includes |
 | `implement.review_generated` | `[]` | Path globs whose files are generated and left out of source review, in addition to the built-in lockfile, vendor, and build list |
@@ -279,7 +279,7 @@ review_context = ["docs/standards.md"]
 
 [implement.profiles.careful.final]
 reviewers = ["claude:top"]
-land = "merge"
+ship = ["sign", "merge"]
 
 [[implement.profiles.careful.final.verify.checks]]
 name = "race"
@@ -350,7 +350,7 @@ a prompt. `--pick-phases` asks at each boundary instead, including once before t
 [Final gate](#final-gate) for the picker. A boundary picker has no phase pane, so `c` works from its agents pane. A
 resume opens the screen with the saved roster and final lineup; changing either starts fresh conversations for the
 changed roles. A resume without a saved roster keeps the old boundary picker. `--print` shows the roster, final gate
-lineup, final verify commands, and landing choice.
+lineup, final verify commands, and ship recipe.
 
 When `implement.complexity` or `implement.risk` maps any rating the change uses and `--profile` is not set, the screen
 adds a `by rating` style and starts on it. The style prefills each phase from its own complexity and risk ratings. Each
@@ -522,7 +522,7 @@ or verify commands; see [orchestrated runs](../concepts/orchestrated-runs.md#fin
 worker = "top"
 reviewers = ["claude:top"]
 max_rounds = 3
-land = "ask"
+ship = ["ask"]
 
 [implement.final.verify]
 max_fails = 0
@@ -559,20 +559,33 @@ approved review carries no `## Bad` section. A reviewer that edits the worktree 
 writes its own packet and saves the prompt beside the verdict; see
 [reviewer prompts](../concepts/orchestrated-runs.md#reviewer-prompts) for the layout.
 
-A profile can set `final.verify`, `final.worker`, `final.reviewers`, `final.max_rounds`, and `final.land`; keys it omits
-keep their plain value. The run saves the final worker, the final reviewers, the final gate config, the landing choice,
+A profile can set `final.verify`, `final.worker`, `final.reviewers`, `final.max_rounds`, and `final.ship`; keys it omits
+keep their plain value. The run saves the final worker, the final reviewers, the final gate config, the ship recipe,
 and the gate stage. A resume keeps them even when config changed, continues at the saved stage with the failed output or
 issues, and gets a fresh fix budget without repeating the last handoff or a phase. See
 [orchestrated runs](../concepts/orchestrated-runs.md#final-gate).
 
-`final.land` applies after an approved run ends. `ask` opens the landing screen on a terminal, where a person can merge,
-switch to the branch, sign its commits, open a pull request, keep it for later, or cycle the commit grouping. Without a
-terminal, or when the branch is kept, it prints the `commit` command. On a terminal, `merge` and `checkout` land the
-branch directly on a clean tree and open the recovery view when a local edit or merge conflict blocks them; `pr` pushes
-the branch and opens or updates a pull request (warning and leaving the branch intact on failure); `none` prints the
-command. A stopped run never lands automatically. A run under `implement.commit = "unsigned"` or `"sign"` already has
-real commits on its branch, so landing skips the replay; a checkpoint run replays first. See
-[landing when a run ends](../concepts/orchestrated-runs.md#landing-when-a-run-ends).
+`final.ship` applies after an approved run ends. It is an ordered recipe. `ask` opens the landing screen and must be
+the only step. `sign` replays the branch with signed commits and comes first. `merge` fast-forwards the base branch in
+the main checkout, and `checkout` switches the main checkout to the run branch. `push` pushes the base branch after a
+`merge`, and `pr` pushes the run branch and opens or updates its pull request. A recipe picks at most one of `merge`,
+`checkout`, and `pr`; an empty list keeps the branch:
+
+```toml
+[implement.final]
+ship = ["sign", "merge"]   # personal project
+# ship = ["sign", "pr"]    # team project
+# ship = ["ask"]           # default: the landing screen
+# ship = []                # keep the branch
+```
+
+Steps run in order. The first step that needs a person, such as a dirty main checkout, a failed signature, or a push
+rejection, opens the landing screen at that step. Without a terminal the run stops, keeps the branch, and prints the
+commands that finish the recipe. A stopped run never ships automatically. A run under `implement.commit = "unsigned"`
+or `"sign"` already has real commits on its branch; a checkpoint run replays first. An older saved run reads its
+`implement.final.land` as a one-step recipe, and `none` as an empty one; the config key itself is rejected with a
+message naming `final.ship`. See
+[shipping when a run ends](../concepts/orchestrated-runs.md#shipping-when-a-run-ends).
 
 ### Close-out
 
@@ -592,8 +605,8 @@ closeout = ""
 `enabled = false` writes no state and starts no turn. `worker` names the role that writes it: harness, harness:tier, or
 harness@model. Empty uses the final gate's worker, then the last phase's worker when the run has no final gate; the run
 saves the resolved role. `auto_close = true` (default) folds a written close-out into `docs/decisions/<slug>.md`,
-refreshes any existing docs indexes, deletes `changes/<slug>/`, and records a `close` checkpoint before landing;
-`auto_close = false` leaves `good-vibes done <slug>` for after landing. `implement.prompts.closeout` replaces the
+refreshes any existing docs indexes, deletes `changes/<slug>/`, and records a `close` checkpoint before shipping;
+`auto_close = false` leaves `good-vibes done <slug>` for after shipping. `implement.prompts.closeout` replaces the
 close-out template, receiving `.Slug`, `.Proposal`, `.Design` without its TODO, `.Handoffs`, `.Intent`, `.Good`,
 `.GoodList`, `.OutputPath`, and `.Guide`. An override must write the four sections or the turn fails.
 
@@ -712,7 +725,7 @@ for the note contract, formatting rules, and trailers.
 
 ## Publishing
 
-`[publish]` controls `good-vibes pr`, the landing screen's Open PR action, and `implement.final.land = "pr"`:
+`[publish]` controls `good-vibes pr`, the landing screen's Open PR action, and the `pr` step in `implement.final.ship`:
 
 ```toml
 [publish]

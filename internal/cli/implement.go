@@ -800,7 +800,7 @@ func (c *command) runOrchestrated(
 	if err != nil {
 		return err
 	}
-	return c.applyLand(dir, cfg, run, interactive)
+	return c.ship(dir, cfg, run, interactive)
 }
 
 // resolveRunner turns auto into the concrete runner this process uses. Auto
@@ -879,7 +879,7 @@ func (c *command) printRunPlan(
 		writeRolePlan(c.app.Stdout, plan.Roles, plan.Final)
 		writeRatingRoster(c.app.Stdout, plan.Roster, hasFinalReviewers(plan.Final), phaseRatings)
 		writeFinalPlan(c.app.Stdout, plan.Final, plan.FinalVerify)
-		writeLandPlan(c.app.Stdout, orchestrate.PolicyFor(run, cfg).Land)
+		writeShipPlan(c.app.Stdout, orchestrate.PolicyFor(run, cfg).Ship)
 		writef(c.app.Stdout, "max rounds %d\n", plan.Roles.MaxRounds)
 		writef(c.app.Stdout, "teams %d\n", plan.Teams)
 		return nil
@@ -940,7 +940,7 @@ func (c *command) printRunPlan(
 	writeRolePlan(c.app.Stdout, roles, final)
 	writeRatingRoster(c.app.Stdout, roster, hasFinalReviewers(final), todoRatings(todo))
 	writeFinalPlan(c.app.Stdout, final, cfg.Implement.Final.Verify)
-	writeLandPlan(c.app.Stdout, orchestrate.PolicyFor(nil, cfg).Land)
+	writeShipPlan(c.app.Stdout, orchestrate.PolicyFor(nil, cfg).Ship)
 	writef(c.app.Stdout, "ui %s\n", ui)
 	writef(c.app.Stdout, "max rounds %d\n", roles.MaxRounds)
 	if groups := todo.Groups(); len(groups) > 0 {
@@ -1062,9 +1062,13 @@ func writeFinalPlan(w io.Writer, final *orchestrate.FinalLineup, verify config.V
 	writef(w, "final verify %s\n", strings.Join(verify.Commands(), "; "))
 }
 
-// writeLandPlan prints what the run does when it ends.
-func writeLandPlan(w io.Writer, mode string) {
-	writef(w, "land %s\n", mode)
+// writeShipPlan prints the recipe the run follows when it ends.
+func writeShipPlan(w io.Writer, recipe []string) {
+	if len(recipe) == 0 {
+		writef(w, "ship []\n")
+		return
+	}
+	writef(w, "ship %s\n", strings.Join(recipe, ", "))
 }
 
 // isTerminalReader reports whether a reader is a character device.

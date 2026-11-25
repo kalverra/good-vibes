@@ -64,11 +64,11 @@ func codeChangeRun(t *testing.T, h *harness) *orchestrate.Run {
 	return run
 }
 
-// landTestConfig is the config a done checkpoint run lands with.
-func landTestConfig(mode string) config.Config {
+// shipTestConfig is the config a done checkpoint run ships with.
+func shipTestConfig(mode string) config.Config {
 	return config.Config{Implement: config.ImplementConfig{
 		Commit: config.CommitCheckpoint,
-		Final:  config.FinalConfig{Land: mode},
+		Final:  config.FinalConfig{Ship: config.LegacyShip(mode)},
 	}}
 }
 
@@ -80,8 +80,8 @@ func TestApplyLandMergesDoneRun(t *testing.T) {
 	require.NoError(t, orchestrate.NewStore(h.dir).Save(run))
 	var out bytes.Buffer
 
-	err := cli.LandForTest(
-		h.dir, landTestConfig(config.LandMerge), run, false, strings.NewReader(""), &out, &out,
+	err := cli.ShipForTest(
+		h.dir, shipTestConfig(config.ShipMerge), run, false, strings.NewReader(""), &out, &out,
 	)
 	require.NoError(t, err)
 
@@ -101,8 +101,8 @@ func TestApplyLandUsesSavedLandOverConfig(t *testing.T) {
 	require.NoError(t, orchestrate.NewStore(h.dir).Save(run))
 	var out bytes.Buffer
 
-	err := cli.LandForTest(
-		h.dir, landTestConfig(config.LandMerge), run, false, strings.NewReader(""), &out, &out,
+	err := cli.ShipForTest(
+		h.dir, shipTestConfig(config.ShipMerge), run, false, strings.NewReader(""), &out, &out,
 	)
 	require.NoError(t, err)
 
@@ -116,8 +116,8 @@ func TestApplyLandNeverLandsStoppedRun(t *testing.T) {
 	_, run := checkpointedRun(t, h)
 	var out bytes.Buffer
 
-	err := cli.LandForTest(
-		h.dir, landTestConfig(config.LandMerge), run, false, strings.NewReader(""), &out, &out,
+	err := cli.ShipForTest(
+		h.dir, shipTestConfig(config.ShipMerge), run, false, strings.NewReader(""), &out, &out,
 	)
 	require.NoError(t, err)
 
@@ -134,8 +134,8 @@ func TestApplyLandAskWithoutTerminalPrintsCommand(t *testing.T) {
 	require.NoError(t, orchestrate.NewStore(h.dir).Save(run))
 	var out bytes.Buffer
 
-	err := cli.LandForTest(
-		h.dir, landTestConfig(config.LandAsk), run, false, strings.NewReader("m\n"), &out, &out,
+	err := cli.ShipForTest(
+		h.dir, shipTestConfig(config.ShipAsk), run, false, strings.NewReader("m\n"), &out, &out,
 	)
 	require.NoError(t, err)
 
@@ -154,8 +154,8 @@ func TestApplyLandKeepReplaysAndUnlocksBranch(t *testing.T) {
 	require.NoError(t, orchestrate.NewStore(h.dir).Save(run))
 	var out bytes.Buffer
 
-	err := cli.LandForTest(
-		h.dir, landTestConfig(config.LandAsk), run, true, strings.NewReader("l\n"), &out, &out,
+	err := cli.ShipForTest(
+		h.dir, shipTestConfig(config.ShipAsk), run, true, strings.NewReader("l\n"), &out, &out,
 	)
 	require.NoError(t, err)
 
@@ -191,10 +191,10 @@ func TestApplyLandSkipsReplayForRealCommitRun(t *testing.T) {
 	run.Status = orchestrate.Done
 	require.NoError(t, orchestrate.NewStore(h.dir).Save(run))
 
-	cfg := landTestConfig(config.LandMerge)
+	cfg := shipTestConfig(config.ShipMerge)
 	cfg.Implement.Commit = config.CommitUnsigned
 	var out bytes.Buffer
-	err = cli.LandForTest(h.dir, cfg, run, false, strings.NewReader(""), &out, &out)
+	err = cli.ShipForTest(h.dir, cfg, run, false, strings.NewReader(""), &out, &out)
 	require.NoError(t, err)
 
 	assert.NotContains(t, out.String(), "committed gv/rate-limit-api",
@@ -459,9 +459,9 @@ func TestApplyLandScreenChoosesMerge(t *testing.T) {
 	var out bytes.Buffer
 	var opts tui.LandOptions
 
-	err := cli.LandScreenForTest(
+	err := cli.ShipScreenForTest(
 		h.dir,
-		landTestConfig(config.LandAsk),
+		shipTestConfig(config.ShipAsk),
 		run,
 		false,
 		strings.NewReader(""),
@@ -508,9 +508,9 @@ func TestApplyLandScreenConfiguredModeLandsWithoutScreen(t *testing.T) {
 	var out bytes.Buffer
 	called := false
 
-	err := cli.LandScreenForTest(
+	err := cli.ShipScreenForTest(
 		h.dir,
-		landTestConfig(config.LandMerge),
+		shipTestConfig(config.ShipMerge),
 		run,
 		false,
 		strings.NewReader(""),
@@ -539,9 +539,9 @@ func TestApplyLandScreenRecoversFromStaleChangeFiles(t *testing.T) {
 	))
 	var out bytes.Buffer
 
-	err := cli.LandScreenForTest(
+	err := cli.ShipScreenForTest(
 		h.dir,
-		landTestConfig(config.LandAsk),
+		shipTestConfig(config.ShipAsk),
 		run,
 		false,
 		strings.NewReader(""),
@@ -587,9 +587,9 @@ func TestApplyLandScreenSwitchWarnsAboutFileOnlyMainChanged(t *testing.T) {
 	require.NoError(t, fsx.WriteFile(h.path("base.txt"), []byte("local\n")))
 	var out bytes.Buffer
 
-	err := cli.LandScreenForTest(
+	err := cli.ShipScreenForTest(
 		h.dir,
-		landTestConfig(config.LandAsk),
+		shipTestConfig(config.ShipAsk),
 		run,
 		false,
 		strings.NewReader(""),
@@ -623,9 +623,9 @@ func TestApplyLandScreenRecoversFromMergeConflict(t *testing.T) {
 	h.git("commit", "-q", "-m", "main moves on")
 	var out bytes.Buffer
 
-	err := cli.LandScreenForTest(
+	err := cli.ShipScreenForTest(
 		h.dir,
-		landTestConfig(config.LandAsk),
+		shipTestConfig(config.ShipAsk),
 		run,
 		false,
 		strings.NewReader(""),
@@ -660,9 +660,9 @@ func TestApplyLandScreenCyclesCommitGrouping(t *testing.T) {
 	require.NoError(t, orchestrate.NewStore(h.dir).Save(run))
 	var out bytes.Buffer
 
-	err := cli.LandScreenForTest(
+	err := cli.ShipScreenForTest(
 		h.dir,
-		landTestConfig(config.LandAsk),
+		shipTestConfig(config.ShipAsk),
 		run,
 		false,
 		strings.NewReader(""),
@@ -741,9 +741,9 @@ func TestApplyLandScreenSignsAndLandsDeferredCommits(t *testing.T) {
 	sshSigningKey(t, h)
 	var out bytes.Buffer
 
-	err := cli.LandScreenForTest(
+	err := cli.ShipScreenForTest(
 		h.dir,
-		landTestConfig(config.LandAsk),
+		shipTestConfig(config.ShipAsk),
 		run,
 		false,
 		strings.NewReader(""),
@@ -793,11 +793,11 @@ func TestApplyLandScreenSignsUnsignedRun(t *testing.T) {
 	run.Status = orchestrate.Done
 	require.NoError(t, orchestrate.NewStore(h.dir).Save(run))
 	sshSigningKey(t, h)
-	cfg := landTestConfig(config.LandAsk)
+	cfg := shipTestConfig(config.ShipAsk)
 	cfg.Implement.Commit = config.CommitUnsigned
 	var out bytes.Buffer
 
-	err := cli.LandScreenForTest(
+	err := cli.ShipScreenForTest(
 		h.dir,
 		cfg,
 		run,
@@ -846,11 +846,11 @@ func TestApplyLandScreenOmitsSignForSignedRun(t *testing.T) {
 	require.NoError(t, repo.RemoveWorktree(run.Worktree))
 	run.Status = orchestrate.Done
 	require.NoError(t, orchestrate.NewStore(h.dir).Save(run))
-	cfg := landTestConfig(config.LandAsk)
+	cfg := shipTestConfig(config.ShipAsk)
 	cfg.Implement.Commit = config.CommitSign
 	var out bytes.Buffer
 
-	err = cli.LandScreenForTest(
+	err = cli.ShipScreenForTest(
 		h.dir,
 		cfg,
 		run,
@@ -994,8 +994,8 @@ func TestApplyLandAutoClosedMergesAndCleansUp(t *testing.T) {
 	run := autoClosedRun(t, h)
 	var out bytes.Buffer
 
-	err := cli.LandForTest(
-		h.dir, landTestConfig(config.LandMerge), run, false, strings.NewReader(""), &out, &out,
+	err := cli.ShipForTest(
+		h.dir, shipTestConfig(config.ShipMerge), run, false, strings.NewReader(""), &out, &out,
 	)
 	require.NoError(t, err)
 
@@ -1017,8 +1017,8 @@ func TestApplyLandAutoClosedCheckoutCleansUpRefs(t *testing.T) {
 	run := autoClosedRun(t, h)
 	var out bytes.Buffer
 
-	err := cli.LandForTest(
-		h.dir, landTestConfig(config.LandCheckout), run, false, strings.NewReader(""), &out, &out,
+	err := cli.ShipForTest(
+		h.dir, shipTestConfig(config.ShipCheckout), run, false, strings.NewReader(""), &out, &out,
 	)
 	require.NoError(t, err)
 
@@ -1042,9 +1042,9 @@ func TestApplyLandScreenAutoClosedStaleChangeAndKeep(t *testing.T) {
 
 	// Choosing keep leaves the hand-edited file and checkpoint refs intact.
 	var keepOut bytes.Buffer
-	err := cli.LandScreenForTest(
+	err := cli.ShipScreenForTest(
 		h.dir,
-		landTestConfig(config.LandAsk),
+		shipTestConfig(config.ShipAsk),
 		run,
 		false,
 		strings.NewReader(""),
@@ -1064,9 +1064,9 @@ func TestApplyLandScreenAutoClosedStaleChangeAndKeep(t *testing.T) {
 	// Landing with overwrite backs up the edited file, prunes changes/<slug>/,
 	// prints closed: <ADRPath>, and cleans up checkpoint refs.
 	var landOut bytes.Buffer
-	err = cli.LandScreenForTest(
+	err = cli.ShipScreenForTest(
 		h.dir,
-		landTestConfig(config.LandAsk),
+		shipTestConfig(config.ShipAsk),
 		run,
 		false,
 		strings.NewReader(""),
@@ -1112,7 +1112,7 @@ func TestApplyLandScreenOpenPRAutoClosedKeepsMainOnMain(t *testing.T) {
 	require.NoError(t, err)
 	cfg := loaded.Config
 	cfg.Implement.Commit = config.CommitCheckpoint
-	cfg.Implement.Final.Land = config.LandAsk
+	cfg.Implement.Final.Ship = []string{config.ShipAsk}
 	cfg.Publish = config.PublishConfig{
 		Provider: "github",
 		Remote:   "origin",
@@ -1121,7 +1121,7 @@ func TestApplyLandScreenOpenPRAutoClosedKeepsMainOnMain(t *testing.T) {
 	prov := newFakePublishProvider()
 	var out bytes.Buffer
 
-	err = cli.LandWithPublishForTest(
+	err = cli.ShipWithPublishForTest(
 		h.dir,
 		cfg,
 		run,
@@ -1177,7 +1177,7 @@ func TestApplyLandUnattendedPRAndSoftFail(t *testing.T) {
 		require.NoError(t, err)
 		cfg := loaded.Config
 		cfg.Implement.Commit = config.CommitCheckpoint
-		cfg.Implement.Final.Land = config.LandPR
+		cfg.Implement.Final.Ship = []string{config.ShipPR}
 		cfg.Publish = config.PublishConfig{
 			Provider: "github",
 			Remote:   "origin",
@@ -1186,7 +1186,7 @@ func TestApplyLandUnattendedPRAndSoftFail(t *testing.T) {
 		prov := newFakePublishProvider()
 		var stdout, stderr bytes.Buffer
 
-		err = cli.LandWithPublishForTest(
+		err = cli.ShipWithPublishForTest(
 			h.dir,
 			cfg,
 			run,
@@ -1217,7 +1217,7 @@ func TestApplyLandUnattendedPRAndSoftFail(t *testing.T) {
 		require.NoError(t, err)
 		cfg := loaded.Config
 		cfg.Implement.Commit = config.CommitCheckpoint
-		cfg.Implement.Final.Land = config.LandPR
+		cfg.Implement.Final.Ship = []string{config.ShipPR}
 		cfg.Publish = config.PublishConfig{
 			Provider: "github",
 			Remote:   "origin",
@@ -1225,7 +1225,7 @@ func TestApplyLandUnattendedPRAndSoftFail(t *testing.T) {
 		}
 		var stdout, stderr bytes.Buffer
 
-		err = cli.LandWithPublishForTest(
+		err = cli.ShipWithPublishForTest(
 			h.dir,
 			cfg,
 			run,
@@ -1238,9 +1238,9 @@ func TestApplyLandUnattendedPRAndSoftFail(t *testing.T) {
 			},
 			nil,
 		)
-		require.NoError(t, err, "unattended land = pr must soft-fail without failing the run")
+		require.NoError(t, err, "unattended ship = pr must soft-fail without failing the run")
 		assert.Contains(t, stderr.String(), "warning:")
-		assert.Contains(t, stderr.String(), "good-vibes pr rate-limit-api")
+		assert.Contains(t, stdout.String(), "good-vibes pr rate-limit-api")
 		assert.NotEmpty(t, gitIn(t, h.dir, "for-each-ref", "refs/heads/gv/rate-limit-api"))
 	})
 }
@@ -1258,12 +1258,12 @@ func TestApplyLandScreenOpensPRForFeatureBranchAfterMerge(t *testing.T) {
 	require.NoError(t, err)
 	cfg := loaded.Config
 	cfg.Implement.Commit = config.CommitCheckpoint
-	cfg.Implement.Final.Land = config.LandAsk
+	cfg.Implement.Final.Ship = []string{config.ShipAsk}
 	cfg.Publish = config.PublishConfig{Provider: "github", Remote: "origin"}
 	prov := newFakePublishProvider()
 	var out bytes.Buffer
 
-	err = cli.LandWithPublishForTest(
+	err = cli.ShipWithPublishForTest(
 		h.dir,
 		cfg,
 		run,
@@ -1307,7 +1307,7 @@ func TestPublishCurrentBranchRefusesTheBaseBranch(t *testing.T) {
 	prov := newFakePublishProvider()
 	var out bytes.Buffer
 
-	err = cli.LandWithPublishForTest(
+	err = cli.ShipWithPublishForTest(
 		h.dir, cfg, run, true, strings.NewReader(""), &out, &out,
 		func(config.PublishConfig) (publish.Provider, error) { return prov, nil },
 		func(_ context.Context, opts tui.LandOptions) (*tui.LandResult, error) {
@@ -1319,4 +1319,183 @@ func TestPublishCurrentBranchRefusesTheBaseBranch(t *testing.T) {
 	)
 	require.NoError(t, err)
 	assert.Empty(t, prov.created)
+}
+
+// shipRecipeConfig builds a done checkpoint run's config with an explicit
+// recipe.
+func shipRecipeConfig(steps ...string) config.Config {
+	cfg := shipTestConfig(config.ShipAsk)
+	cfg.Implement.Final.Ship = steps
+	return cfg
+}
+
+func TestShipSignsThenMergesWithoutScreen(t *testing.T) {
+	t.Parallel()
+	h := newHarness(t)
+	base, run := checkpointedRun(t, h)
+	run.Status = orchestrate.Done
+	require.NoError(t, orchestrate.NewStore(h.dir).Save(run))
+	sshSigningKey(t, h)
+	var out bytes.Buffer
+
+	err := cli.ShipForTest(
+		h.dir,
+		shipRecipeConfig(config.ShipSign, config.ShipMerge),
+		run,
+		false,
+		strings.NewReader(""),
+		&out,
+		&out,
+	)
+	require.NoError(t, err)
+
+	assert.Contains(t, out.String(), "signed gv/rate-limit-api")
+	assert.Contains(t, out.String(), "merged gv/rate-limit-api into")
+	assertSignedHistory(t, h.dir, base, run.Branch)
+	assert.FileExists(t, h.path("one.txt"))
+	assert.FileExists(t, h.path("two.txt"))
+	assert.NoDirExists(t, run.Worktree)
+}
+
+func TestShipSignsThenOpensPR(t *testing.T) {
+	t.Parallel()
+	h, _ := setupPublishRepo(t)
+	createRunBranchWithADR(t, h, "rate-limit-api", "Rate limit API", "main", nil)
+	store := orchestrate.NewStore(h.dir)
+	run, err := store.Latest("rate-limit-api")
+	require.NoError(t, err)
+	// One checkpoint holds the branch's finished tree so sign can replay it.
+	run.Checkpoints = []orchestrate.Checkpoint{{
+		Name: "task-1", Tree: gitIn(t, h.dir, "rev-parse", run.Branch+"^{tree}"),
+		Phase: 1, PhaseName: "API", Task: 1, Message: "Ship rate limit API",
+		At: fixedNow.Format(time.RFC3339),
+	}}
+	run.BaseBranch = "main"
+	require.NoError(t, store.Save(run))
+	sshSigningKey(t, h)
+
+	loaded, err := config.Load(config.Options{Dir: h.dir})
+	require.NoError(t, err)
+	cfg := loaded.Config
+	cfg.Implement.Commit = config.CommitCheckpoint
+	cfg.Implement.Final.Ship = []string{config.ShipSign, config.ShipPR}
+	cfg.Publish = config.PublishConfig{Provider: "github", Remote: "origin", Draft: true}
+	prov := newFakePublishProvider()
+	var out bytes.Buffer
+
+	err = cli.ShipWithPublishForTest(
+		h.dir,
+		cfg,
+		run,
+		false,
+		strings.NewReader(""),
+		&out,
+		&out,
+		func(config.PublishConfig) (publish.Provider, error) { return prov, nil },
+		nil,
+	)
+	require.NoError(t, err)
+
+	assert.Contains(t, out.String(), "signed "+run.Branch)
+	require.Len(t, prov.created, 1, out.String())
+	assert.Equal(t, run.Branch, prov.created[0].Head)
+	assertSignedHistory(t, h.dir, run.Base, run.Branch)
+	assert.Equal(t, "main", gitIn(t, h.dir, "rev-parse", "--abbrev-ref", "HEAD"))
+}
+
+func TestShipRecipeOpensScreenAtBlockingStep(t *testing.T) {
+	t.Parallel()
+	h := newHarness(t)
+	run := untrackedChangeRun(t, h)
+	edited := landingDesign + "\nA person's edit.\n"
+	require.NoError(t, fsx.WriteFile(
+		h.path("changes", "rate-limit-api", "design.md"),
+		[]byte(edited),
+	))
+	var out bytes.Buffer
+
+	err := cli.ShipScreenForTest(
+		h.dir,
+		shipRecipeConfig(config.ShipMerge),
+		run,
+		false,
+		strings.NewReader(""),
+		&out,
+		&out,
+		func(_ context.Context, opts tui.LandOptions) (*tui.LandResult, error) {
+			require.NotNil(t, opts.Problem, "the screen opens at the merge that blocked")
+			assert.True(t, opts.Problem.CanOverwrite)
+			assert.Equal(t, tui.LandMerge, opts.Preselect)
+			problem, applyErr := opts.Apply(tui.LandOverwrite)
+			require.NoError(t, applyErr)
+			require.Nil(t, problem)
+			return &tui.LandResult{Action: tui.LandMerge}, nil
+		},
+	)
+	require.NoError(t, err)
+
+	assert.Contains(t, out.String(), "merged rate-limit-api into")
+	assert.FileExists(t, h.path("work.txt"))
+}
+
+func TestShipRecipeWithoutTerminalPrintsFinishingCommand(t *testing.T) {
+	t.Parallel()
+	h := newHarness(t)
+	run := untrackedChangeRun(t, h)
+	require.NoError(t, fsx.WriteFile(
+		h.path("changes", "rate-limit-api", "design.md"),
+		[]byte(landingDesign+"\nA person's edit.\n"),
+	))
+	var out bytes.Buffer
+
+	err := cli.ShipForTest(
+		h.dir,
+		shipRecipeConfig(config.ShipMerge),
+		run,
+		false,
+		strings.NewReader(""),
+		&out,
+		&out,
+	)
+	require.NoError(t, err)
+
+	assert.Contains(t, out.String(), "merge: good-vibes commit rate-limit-api --merge")
+	assert.NotContains(t, out.String(), "merged rate-limit-api into")
+	assert.NoFileExists(t, h.path("work.txt"), "the main checkout is untouched")
+}
+
+func TestShipMergeThenPush(t *testing.T) {
+	t.Parallel()
+	h := newHarness(t)
+	_, run := checkpointedRun(t, h)
+	run.Status = orchestrate.Done
+	run.BaseBranch = "main"
+	require.NoError(t, orchestrate.NewStore(h.dir).Save(run))
+
+	bare := filepath.Join(t.TempDir(), "remote.git")
+	gitIn(t, h.dir, "init", "--bare", bare)
+	gitIn(t, h.dir, "remote", "add", "origin", bare)
+	gitIn(t, h.dir, "push", "-u", "origin", "main")
+	gitIn(t, bare, "symbolic-ref", "HEAD", "refs/heads/main")
+
+	var out bytes.Buffer
+	err := cli.ShipForTest(
+		h.dir,
+		shipRecipeConfig(config.ShipMerge, config.ShipPush),
+		run,
+		false,
+		strings.NewReader(""),
+		&out,
+		&out,
+	)
+	require.NoError(t, err)
+
+	assert.Contains(t, out.String(), "merged gv/rate-limit-api into")
+	assert.Contains(t, out.String(), "pushed main to origin")
+	assert.Equal(
+		t,
+		gitIn(t, h.dir, "rev-parse", "main"),
+		gitIn(t, bare, "rev-parse", "refs/heads/main"),
+		"push sends the merged base branch",
+	)
 }

@@ -130,7 +130,7 @@ and reviewers even when config changed, and edits to the row replace them. A pic
 lineup. A run from before the gate saved a lineup inherits the last task phase's worker, not the phase it stopped in.
 The preview and the run use the same plan, so the final worker the screen shows is the one the gate runs. `--print` and
 `status` print the final lineup and the final verify commands beside the phase roster. `--print` also prints
-`final.land`.
+`final.ship`.
 
 When the design has a parallel group, the start screen shows a Teams section. For an orchestrated run it reads, for
 example, `3 of 3 · phases of a parallel group run at once · +/- changes`. `+` (or `=`) raises the count and `-` lowers
@@ -148,7 +148,7 @@ use the same worker, reviewers, team count, and final lineup. It keeps the saved
 a saved worker with no harness falls back to config, a roster entry for the current phase wins over the saved roles, and
 an older run with no saved final worker inherits the last task phase's worker. A resume reads its saved settings through
 the run policy, where a saved value wins and config fills any gap; the loop, the resume plan, and every view read it, so
-cadence, budgets, land mode, and team count agree after a config edit. `+` and `-` can change the team count; the resume
+cadence, budgets, ship recipe, and team count agree after a config edit. `+` and `-` can change the team count; the resume
 always saves the count it runs. Changing an agent starts fresh conversations for the changed roles; keeping the lineup
 resumes the pending turn. A resumed roster whose phases use different agents opens in run scope with `mixed across
 phases` and keeps every saved lineup until a person confirms a run-wide edit; the phase about to run keeps its own
@@ -909,29 +909,28 @@ replaying, which keeps it from going stale and unlocks the branch for the main c
 worktree, and the replay saves the new tip on the run so a resume starts from it. A parallel group must be fully landed
 and verified before `commit` runs; while any group is in flight the command refuses and prints the resume command.
 
-### Landing when a run ends
+### Shipping when a run ends
 
-`implement.final.land` decides what happens after an approved run ends. `ask`, the default, opens the landing screen on
-a terminal. Without a terminal it never prompts: it leaves the work on its branch and prints the `commit` command.
-`merge` and `checkout` land the branch the same way `commit --merge` and `commit --checkout` do, and land without the
-screen when nothing blocks them. `pr` pushes the branch and opens or updates a pull request (warning and leaving the
-branch intact on failure). `none`, and choosing to keep the branch, print the `commit` command instead:
+`implement.final.ship` is the ordered recipe an approved run follows to leave its branch. The default is `["ask"]`,
+which opens the landing screen, and `[]` keeps the branch.
 
-```toml
-[implement.final]
-land = "ask"  # ask | merge | checkout | pr | none
-```
+| Step | Does |
+|---|---|
+| `ask` | Opens the landing screen. Must be the only step. |
+| `sign` | Replays the branch signed. Must come first. |
+| `merge` | Fast-forwards the base branch in the main checkout. |
+| `checkout` | Switches the main checkout to the run branch. |
+| `push` | Pushes the base branch after `merge`. |
+| `pr` | Pushes the run branch and opens or updates its pull request. |
 
-A stopped run never lands automatically: `implement` returns its stop reason and leaves the branch for a resume or a
-person. A run under `implement.commit = "unsigned"` or `"sign"` already has real commits on the branch, so landing skips
-the replay and only merges or checks out. A checkpoint run replays its checkpoints first, after the summary is folded
-into the last one.
+At most one of `merge`, `checkout`, and `pr` may appear, and `push` follows `merge`. Steps run in order. A step that
+needs a person, such as a dirty main checkout, a merge conflict, a failed signature, or a push rejection, opens the
+landing screen there with its action preselected, then the remaining steps continue. Without a terminal the run stops,
+keeps the branch, and prints the commands that finish the recipe, so a stopped run never ships by itself.
 
-#### Replay before the choice
-
-For a checkpoint run, the replay runs before the landing screen opens. The run worktree is removed and `run.Branch`
-holds real commits even when the person keeps the branch for later or cancels the screen, so no linked worktree keeps
-the branch locked. The replay prints `committed <branch> at <hash> (N task commit(s), unsigned)`.
+A run under `implement.commit = "unsigned"` or `"sign"` already has real commits, so shipping skips the replay. A
+checkpoint run replays first, after the summary folds into the last checkpoint. A saved run keeps its recipe, and an
+older saved `implement.final.land` reads as a one-step recipe (`none` as empty).
 
 #### The landing screen
 

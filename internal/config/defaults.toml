@@ -192,7 +192,7 @@ parallel = true
 # worker = "top"
 # reviewers = ["top"]
 # max_rounds = 3
-# land = "ask"
+# ship = ["sign", "merge"]
 #
 # [[implement.profiles.careful.final.verify.checks]]
 # name = "race"
@@ -223,10 +223,13 @@ reviewers = []
 # Fix rounds in the final gate before the run stops. Zero inherits
 # implement.max_rounds.
 max_rounds = 0
-# What happens when an approved run ends: ask on a terminal, merge, check out
-# the branch, pr to push and open a pull request, or none to leave the commit
-# command for later.
-land = "ask"
+# What happens when an approved run ends: an ordered recipe of ask, sign, merge,
+# checkout, push, or pr. ask opens the landing screen and must be alone. sign
+# replays the branch signed and comes first. merge fast-forwards the base branch
+# in the main checkout, checkout switches to the run branch, push pushes the
+# base branch after merge, and pr pushes the run branch and opens a pull
+# request. An empty recipe keeps the branch.
+ship = ["ask"]
 
 [implement.final.verify]
 # Gate failures in a row before the run stops. Zero inherits

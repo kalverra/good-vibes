@@ -13,7 +13,7 @@ func TestNameInVocab(t *testing.T) {
 	listed := []string{"--all", "docs lint", "docs", "tickets.<system>.fetch", "docs.types.<name>.dir"}
 	keys := []string{
 		"implement.verify.checks",
-		"implement.profiles.<name>.final.land",
+		"implement.profiles.<name>.final.ship",
 		"docs.root",
 		"docs.types.<name>.dir",
 		"docs.types.<name>.template",

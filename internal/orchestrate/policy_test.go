@@ -19,7 +19,7 @@ func configPolicy() orchestrate.Policy {
 		Cadence:         config.CadenceChange,
 		ReviewerSession: "task",
 		FinalVerify:     config.VerifyConfig{MaxFails: 5, Parallel: true},
-		Land:            config.LandAsk,
+		Ship:            config.DefaultShip(),
 		Teams:           1,
 	}
 }
@@ -51,14 +51,14 @@ func TestPolicyFor(t *testing.T) {
 				cfg.Implement.ReviewCadence = config.CadenceTask
 				cfg.Implement.Teams = 3
 				cfg.Implement.Verify.MaxFails = 4
-				cfg.Implement.Final.Land = config.LandMerge
+				cfg.Implement.Final.Ship = []string{config.ShipMerge}
 			},
 			want: func() orchestrate.Policy {
 				want := configPolicy()
 				want.Cadence = config.CadenceTask
 				want.Teams = 3
 				want.MaxVerifyFails = 4
-				want.Land = config.LandMerge
+				want.Ship = []string{config.ShipMerge}
 				want.ReviewerSession = "phase"
 				// Saved settings win even when they are empty.
 				want.FinalVerify = config.VerifyConfig{}
@@ -78,14 +78,14 @@ func TestPolicyFor(t *testing.T) {
 			},
 			edit: func(cfg *config.Config) {
 				cfg.Implement.ReviewCadence = config.CadencePhase
-				cfg.Implement.Final.Land = config.LandMerge
+				cfg.Implement.Final.Ship = []string{config.ShipMerge}
 				cfg.Implement.Teams = 2
 				cfg.Implement.Verify.MaxFails = 3
 			},
 			want: func() orchestrate.Policy {
 				want := configPolicy()
 				want.Cadence = config.CadenceTask
-				want.Land = config.LandCheckout
+				want.Ship = []string{config.ShipCheckout}
 				want.Teams = 6
 				want.MaxVerifyFails = 4
 				return want
@@ -107,7 +107,7 @@ func TestPolicyFor(t *testing.T) {
 						MaxFails: 2,
 					},
 					VerifyMaxFails: 4,
-					Land:           config.LandCheckout,
+					Ship:           []string{config.ShipCheckout},
 					Teams:          6,
 				},
 			},
@@ -121,7 +121,7 @@ func TestPolicyFor(t *testing.T) {
 					MaxFails: 9,
 				}
 				cfg.Implement.Verify.MaxFails = 3
-				cfg.Implement.Final.Land = config.LandMerge
+				cfg.Implement.Final.Ship = []string{config.ShipMerge}
 				cfg.Implement.Teams = 2
 			},
 			want: orchestrate.Policy{
@@ -136,18 +136,18 @@ func TestPolicyFor(t *testing.T) {
 					Checks:   []config.CheckConfig{{Name: "saved", Run: "true"}},
 					MaxFails: 2,
 				},
-				Land:  config.LandCheckout,
+				Ship:  []string{config.ShipCheckout},
 				Teams: 6,
 			},
 		},
 		{
-			name: "land asks when nothing sets it",
+			name: "ship asks when nothing sets it",
 			run: &orchestrate.Run{
 				ID:       "old",
 				Settings: orchestrate.RunSettings{ReviewerSession: "phase"},
 			},
 			edit: func(cfg *config.Config) {
-				cfg.Implement.Final.Land = ""
+				cfg.Implement.Final.Ship = nil
 			},
 			want: func() orchestrate.Policy {
 				want := configPolicy()
@@ -179,6 +179,46 @@ func TestPolicyFor(t *testing.T) {
 				tt.edit(&cfg)
 			}
 			assert.Equal(t, tt.want, orchestrate.PolicyFor(tt.run, cfg))
+		})
+	}
+}
+
+func TestPolicyForSavedShipRecipe(t *testing.T) {
+	t.Parallel()
+	tests := []struct {
+		name     string
+		settings orchestrate.RunSettings
+		want     []string
+	}{
+		{
+			name: "saved recipe wins",
+			settings: orchestrate.RunSettings{
+				ReviewerSession: "task",
+				Ship:            []string{config.ShipSign, config.ShipMerge},
+			},
+			want: []string{config.ShipSign, config.ShipMerge},
+		},
+		{
+			name:     "saved empty recipe keeps the branch",
+			settings: orchestrate.RunSettings{ReviewerSession: "task", Ship: []string{}},
+			want:     []string{},
+		},
+		{
+			name:     "legacy land reads as a one-step recipe",
+			settings: orchestrate.RunSettings{ReviewerSession: "task", Land: config.LandPR},
+			want:     []string{config.ShipPR},
+		},
+		{
+			name:     "legacy none reads as an empty recipe",
+			settings: orchestrate.RunSettings{ReviewerSession: "task", Land: config.LandNone},
+			want:     []string{},
+		},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+			run := &orchestrate.Run{ID: "run-1", Settings: tt.settings}
+			assert.Equal(t, tt.want, orchestrate.PolicyFor(run, baseConfig(t)).Ship)
 		})
 	}
 }

@@ -1003,7 +1003,7 @@ func TestLoadFinalConfig(t *testing.T) {
 worker = "claude:top"
 reviewers = ["claude:top"]
 max_rounds = 3
-land = "merge"
+ship = ["merge"]
 
 [[implement.final.verify.checks]]
 name = "race"
@@ -1012,7 +1012,7 @@ run = "go test -race ./..."
 [implement.profiles.careful.final]
 worker = "claude:fast"
 reviewers = ["opencode:mid"]
-land = "checkout"
+ship = ["checkout"]
 `)
 	userPath := filepath.Join(dir, "absent.toml")
 
@@ -1022,7 +1022,7 @@ land = "checkout"
 	assert.Equal(t, "claude:top", plain.Config.Implement.Final.Worker)
 	assert.Equal(t, []string{"claude:top"}, plain.Config.Implement.Final.Reviewers)
 	assert.Equal(t, 3, plain.Config.Implement.Final.MaxRounds)
-	assert.Equal(t, config.LandMerge, plain.Config.Implement.Final.Land)
+	assert.Equal(t, []string{config.ShipMerge}, plain.Config.Implement.Final.Ship)
 
 	profile, err := config.Load(config.Options{
 		Dir:            dir,
@@ -1036,8 +1036,8 @@ land = "checkout"
 	assert.Equal(t, []string{"opencode:mid"}, profile.Config.Implement.Final.Reviewers,
 		"a profile's final reviewers override the plain value")
 	assert.Equal(t, 3, profile.Config.Implement.Final.MaxRounds)
-	assert.Equal(t, config.LandCheckout, profile.Config.Implement.Final.Land,
-		"a profile's final land overrides the plain value")
+	assert.Equal(t, []string{config.ShipCheckout}, profile.Config.Implement.Final.Ship,
+		"a profile's final ship overrides the plain value")
 
 	assert.Equal(t,
 		config.Origin{Layer: config.LayerProfile, File: "careful"},
@@ -1049,7 +1049,7 @@ land = "checkout"
 	)
 	assert.Equal(t,
 		config.Origin{Layer: config.LayerProfile, File: "careful"},
-		profile.Origins["implement.final.land"],
+		profile.Origins["implement.final.ship"],
 	)
 	assert.Equal(t,
 		config.Origin{Layer: config.LayerProject, File: config.ProjectFile},
@@ -1317,7 +1317,7 @@ max_fails = 7
 	assert.Equal(t, 7, got.Config.Implement.Final.Verify.MaxFails)
 }
 
-func TestLoadFinalLandDefaultsToAsk(t *testing.T) {
+func TestLoadFinalShipDefaultsToAsk(t *testing.T) {
 	t.Parallel()
 	dir := t.TempDir()
 
@@ -1326,10 +1326,118 @@ func TestLoadFinalLandDefaultsToAsk(t *testing.T) {
 		UserConfigPath: filepath.Join(dir, "absent.toml"),
 	})
 	require.NoError(t, err)
-	assert.Equal(t, config.LandAsk, loaded.Config.Implement.Final.Land)
+	assert.Equal(t, []string{config.ShipAsk}, loaded.Config.Implement.Final.Ship)
 }
 
-func TestLoadRejectsUnknownFinalLand(t *testing.T) {
+func TestLoadFinalShipRecipes(t *testing.T) {
+	t.Parallel()
+	tests := []struct {
+		name   string
+		recipe string
+		want   []string
+	}{
+		{name: "ask", recipe: `["ask"]`, want: []string{config.ShipAsk}},
+		{
+			name:   "sign then merge",
+			recipe: `["sign", "merge"]`,
+			want:   []string{config.ShipSign, config.ShipMerge},
+		},
+		{
+			name:   "sign merge push",
+			recipe: `["sign", "merge", "push"]`,
+			want:   []string{config.ShipSign, config.ShipMerge, config.ShipPush},
+		},
+		{
+			name:   "sign then pr",
+			recipe: `["sign", "pr"]`,
+			want:   []string{config.ShipSign, config.ShipPR},
+		},
+		{name: "checkout", recipe: `["checkout"]`, want: []string{config.ShipCheckout}},
+		{name: "keep the branch", recipe: `[]`, want: []string{}},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+			dir := t.TempDir()
+			write(
+				t,
+				filepath.Join(dir, config.ProjectFile),
+				"[implement.final]\nship = "+tt.recipe+"\n",
+			)
+			loaded, err := config.Load(config.Options{
+				Dir:            dir,
+				UserConfigPath: filepath.Join(dir, "absent.toml"),
+			})
+			require.NoError(t, err)
+			require.NotNil(t, loaded.Config.Implement.Final.Ship)
+			assert.Equal(t, tt.want, loaded.Config.Implement.Final.Ship)
+		})
+	}
+}
+
+func TestLoadRejectsBadFinalShip(t *testing.T) {
+	t.Parallel()
+	tests := []struct {
+		name   string
+		recipe string
+		want   string
+	}{
+		{
+			name:   "ask with another step",
+			recipe: `["ask", "merge"]`,
+			want:   "implement.final.ship ask must be the only step",
+		},
+		{
+			name:   "duplicate step",
+			recipe: `["merge", "merge"]`,
+			want:   "implement.final.ship lists merge twice",
+		},
+		{
+			name:   "push without merge",
+			recipe: `["push"]`,
+			want:   "implement.final.ship push must come after merge",
+		},
+		{
+			name:   "sign not first",
+			recipe: `["merge", "sign"]`,
+			want:   "implement.final.ship sign must come first",
+		},
+		{
+			name:   "merge and pr",
+			recipe: `["merge", "pr"]`,
+			want:   "implement.final.ship use at most one of merge, checkout, or pr",
+		},
+		{
+			name:   "merge and checkout",
+			recipe: `["merge", "checkout"]`,
+			want:   "implement.final.ship use at most one of merge, checkout, or pr",
+		},
+		{
+			name:   "unknown step",
+			recipe: `["land"]`,
+			want:   `implement.final.ship must use ask, sign, merge, checkout, push, or pr, got "land"`,
+		},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+			dir := t.TempDir()
+			write(
+				t,
+				filepath.Join(dir, config.ProjectFile),
+				"[implement.final]\nship = "+tt.recipe+"\n",
+			)
+			_, err := config.Load(config.Options{
+				Dir:            dir,
+				UserConfigPath: filepath.Join(dir, "absent.toml"),
+			})
+			require.Error(t, err)
+			assert.Contains(t, err.Error(), tt.want)
+		})
+	}
+}
+
+func TestLoadRejectsLegacyFinalLand(t *testing.T) {
 	t.Parallel()
 	tests := []struct {
 		name string
@@ -1338,13 +1446,13 @@ func TestLoadRejectsUnknownFinalLand(t *testing.T) {
 	}{
 		{
 			name: "plain",
-			body: "[implement.final]\nland = \"sometimes\"\n",
-			want: "implement.final.land must be",
+			body: "[implement.final]\nland = \"merge\"\n",
+			want: "implement.final.land was replaced by implement.final.ship",
 		},
 		{
 			name: "profile",
-			body: "[implement.profiles.careful.final]\nland = \"sometimes\"\n",
-			want: "implement.profiles.careful.final.land must be",
+			body: "[implement.profiles.careful.final]\nland = \"merge\"\n",
+			want: "implement.profiles.careful.final.land was replaced by implement.profiles.careful.final.ship",
 		},
 	}
 	for _, tt := range tests {
@@ -2384,7 +2492,7 @@ review_cadence = "task"
 worker = "top"
 reviewers = ["top"]
 max_rounds = 3
-land = "merge"
+ship = ["sign", "merge"]
 `)
 
 	got := load(t, config.Options{Dir: dir, UserConfigPath: filepath.Join(dir, "absent.toml")})
@@ -2409,7 +2517,7 @@ land = "merge"
 		Worker:    "top",
 		Reviewers: []string{"top"},
 		MaxRounds: 3,
-		Land:      config.LandMerge,
+		Ship:      []string{config.ShipSign, config.ShipMerge},
 	}, highRisk.Final)
 }
 
@@ -2438,7 +2546,7 @@ worker = "mid"
 reviewers = []
 
 [implement.risk.high.final]
-land = "checkout"
+ship = ["checkout"]
 `)
 	write(t, filepath.Join(dir, config.LocalFile), `
 [implement.risk.high.final]
@@ -2465,7 +2573,7 @@ reviewers = ["top"]
 		Worker:    "mid",
 		Reviewers: []string{"top"},
 		MaxRounds: 2,
-		Land:      config.LandCheckout,
+		Ship:      []string{config.ShipCheckout},
 	}, got.Config.Implement.Risk["high"].Final)
 }
 
@@ -2517,12 +2625,12 @@ max_rounds = -2
 			want: `implement.risk.high.final.max_rounds must not be negative`,
 		},
 		{
-			name: "invalid risk final land",
+			name: "invalid risk final ship",
 			config: `
 [implement.risk.high.final]
-land = "push"
+ship = ["push"]
 `,
-			want: `implement.risk.high.final.land must be ask, merge, checkout, pr, or none, got "push"`,
+			want: `implement.risk.high.final.ship push must come after merge`,
 		},
 		{
 			name: "invalid risk final verify check",
@@ -2561,7 +2669,7 @@ auto_close = false
 	assert.Equal(t, config.LayerProject, got.Origins["implement.closeout.auto_close"].Layer)
 }
 
-func TestPublishConfigAndLandPR(t *testing.T) {
+func TestPublishConfigAndShipPR(t *testing.T) {
 	t.Parallel()
 	dir := t.TempDir()
 	write(t, filepath.Join(dir, config.ProjectFile), `
@@ -2572,7 +2680,7 @@ draft = false
 base = "develop"
 
 [implement.final]
-land = "pr"
+ship = ["pr"]
 `)
 
 	got := load(t, config.Options{Dir: dir, UserConfigPath: filepath.Join(dir, "absent.toml")})
@@ -2580,9 +2688,9 @@ land = "pr"
 	assert.Equal(t, "upstream", got.Config.Publish.Remote)
 	assert.False(t, got.Config.Publish.Draft)
 	assert.Equal(t, "develop", got.Config.Publish.Base)
-	assert.Equal(t, config.LandPR, got.Config.Implement.Final.Land)
+	assert.Equal(t, []string{config.ShipPR}, got.Config.Implement.Final.Ship)
 	assert.Equal(t, config.LayerProject, got.Origins["publish.remote"].Layer)
-	assert.Equal(t, config.LayerProject, got.Origins["implement.final.land"].Layer)
+	assert.Equal(t, config.LayerProject, got.Origins["implement.final.ship"].Layer)
 }
 
 func TestLoadRejectsBadPublishConfig(t *testing.T) {
@@ -2625,12 +2733,12 @@ base = "main branch"
 			want: `publish.base must not contain whitespace`,
 		},
 		{
-			name: "invalid final land",
+			name: "invalid final ship",
 			config: `
 [implement.final]
-land = "push"
+ship = ["push"]
 `,
-			want: `implement.final.land must be ask, merge, checkout, pr, or none, got "push"`,
+			want: `implement.final.ship push must come after merge`,
 		},
 	}
 	for _, tt := range tests {

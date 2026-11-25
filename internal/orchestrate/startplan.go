@@ -352,13 +352,14 @@ func hasFinalOverlay(f config.FinalConfig) bool {
 		f.Reviewers != nil ||
 		f.MaxRounds > 0 ||
 		!f.Verify.Empty() ||
-		f.Land != ""
+		f.Ship != nil
 }
 
 func overlayFinal(base, overlay config.FinalConfig) config.FinalConfig {
 	out := base
 	out.Reviewers = slices.Clone(base.Reviewers)
 	out.Verify = base.Verify.Clone()
+	out.Ship = slices.Clone(base.Ship)
 	if strings.TrimSpace(overlay.Worker) != "" {
 		out.Worker = overlay.Worker
 	}
@@ -371,8 +372,8 @@ func overlayFinal(base, overlay config.FinalConfig) config.FinalConfig {
 	if !overlay.Verify.Empty() {
 		out.Verify = overlay.Verify.Clone()
 	}
-	if overlay.Land != "" {
-		out.Land = overlay.Land
+	if overlay.Ship != nil {
+		out.Ship = slices.Clone(overlay.Ship)
 	}
 	return out
 }
@@ -381,5 +382,6 @@ func cloneFinalConfigPtr(f config.FinalConfig) *config.FinalConfig {
 	out := f
 	out.Reviewers = slices.Clone(f.Reviewers)
 	out.Verify = f.Verify.Clone()
+	out.Ship = slices.Clone(f.Ship)
 	return &out
 }

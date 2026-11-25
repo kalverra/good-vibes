@@ -464,7 +464,7 @@ func TestPlanStartByRatingComposition(t *testing.T) {
 					Worker:    "claude@base-final-w",
 					Reviewers: []string{"claude@base-final-r"},
 					MaxRounds: 2,
-					Land:      config.LandAsk,
+					Ship:      []string{config.ShipAsk},
 				},
 				Complexity: map[string]config.ComplexityConfig{
 					"low":  {Worker: "codex:low", MaxRounds: 2},
@@ -489,7 +489,7 @@ func TestPlanStartByRatingComposition(t *testing.T) {
 							Verify: config.VerifyConfig{
 								Checks: []config.CheckConfig{{Name: "test", Run: "go test ./..."}},
 							},
-							Land: config.LandMerge,
+							Ship: []string{config.ShipSign, config.ShipMerge},
 						},
 					},
 				},
@@ -542,7 +542,7 @@ func TestPlanStartByRatingComposition(t *testing.T) {
 		assert.Equal(t, FinalReviewersFromFinal, def.Final.ReviewersFrom)
 		assert.Equal(t, 5, def.Final.MaxRounds)
 		require.NotNil(t, def.FinalConfig)
-		assert.Equal(t, config.LandMerge, def.FinalConfig.Land)
+		assert.Equal(t, []string{config.ShipSign, config.ShipMerge}, def.FinalConfig.Ship)
 		assert.Equal(t, []string{"go test ./..."}, def.FinalConfig.Verify.Commands())
 	})
 

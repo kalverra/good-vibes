@@ -578,8 +578,8 @@ conflict opens the recovery view described below.
 
 ### Landing screen
 
-On a terminal, `implement` opens this screen after an approved run when `implement.final.land = "ask"`.
-`commit --merge|--checkout` and a configured `merge` or `checkout` use it only when something blocks the landing. The
+On a terminal, `implement` opens this screen after an approved run when `implement.final.ship = ["ask"]`.
+`commit --merge|--checkout` and the recipe's `merge` or `checkout` step use it only when something blocks the landing. The
 screen shows the branch, the current checkout, the commit count, grouping, and whether the branch is signed, then a
 preflight line: fast-forward or merge, which matching change files it will back up to
 `.good-vibes/runs/<id>/main-backup/`, which local edits overlap with the branch, and how many unrelated dirty files it
@@ -612,7 +612,7 @@ you can retry or keep the branch. In the recovery view, `o` remains stale-change
 After `m` merges, the screen stays open on a second step: `o` pushes the branch the merge landed on (your feature
 branch) and opens or updates its pull request against the default branch, and `d` / `esc` finishes. This makes sign →
 merge → open PR one sitting. It refuses to open a PR from the base branch itself. If the screen does not run (a
-configured `merge`, or `commit --merge`), or you pick `d`, the landing prints `pr: good-vibes pr <slug> --current` as
+recipe's `merge` step, or `commit --merge`), or you pick `d`, the landing prints `pr: good-vibes pr <slug> --current` as
 the follow-up.
 
 When the run auto-closed, a finished landing cleans up checkpoint refs and the merged branch and prints

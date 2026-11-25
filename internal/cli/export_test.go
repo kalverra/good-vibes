@@ -10,8 +10,8 @@ import (
 	"github.com/kalverra/good-vibes/internal/tui"
 )
 
-// LandForTest exposes applyLand to the external test package.
-func LandForTest(
+// ShipForTest exposes ship to the external test package.
+func ShipForTest(
 	dir string,
 	cfg config.Config,
 	run *orchestrate.Run,
@@ -20,11 +20,11 @@ func LandForTest(
 	stdout, stderr io.Writer,
 ) error {
 	c := &command{app: App{Stdin: stdin, Stdout: stdout, Stderr: stderr}}
-	return c.applyLand(dir, cfg, run, interactive)
+	return c.ship(dir, cfg, run, interactive)
 }
 
-// LandScreenForTest exposes applyLand with an injected landing screen.
-func LandScreenForTest(
+// ShipScreenForTest exposes ship with an injected landing screen.
+func ShipScreenForTest(
 	dir string,
 	cfg config.Config,
 	run *orchestrate.Run,
@@ -34,12 +34,12 @@ func LandScreenForTest(
 	land func(context.Context, tui.LandOptions) (*tui.LandResult, error),
 ) error {
 	c := &command{app: App{Stdin: stdin, Stdout: stdout, Stderr: stderr, Land: land}}
-	return c.applyLand(dir, cfg, run, interactive)
+	return c.ship(dir, cfg, run, interactive)
 }
 
-// LandWithPublishForTest exposes applyLand with an injected publish provider
-// and optional landing screen.
-func LandWithPublishForTest(
+// ShipWithPublishForTest exposes ship with an injected publish provider and
+// optional landing screen.
+func ShipWithPublishForTest(
 	dir string,
 	cfg config.Config,
 	run *orchestrate.Run,
@@ -56,7 +56,7 @@ func LandWithPublishForTest(
 		PublishProvider: provider,
 		Land:            land,
 	}}
-	return c.applyLand(dir, cfg, run, interactive)
+	return c.ship(dir, cfg, run, interactive)
 }
 
 // AskLandForTest exposes askLand to the external test package.

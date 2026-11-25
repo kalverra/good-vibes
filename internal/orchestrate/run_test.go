@@ -5926,7 +5926,7 @@ func TestRunSavesSettings(t *testing.T) {
 	cfg.Implement.ReviewerSession = "phase"
 	cfg.Implement.ReviewCadence = "task"
 	cfg.Implement.ReviewContext = []string{"saved.md"}
-	cfg.Implement.Final.Land = config.LandMerge
+	cfg.Implement.Final.Ship = []string{config.ShipSign, config.ShipMerge}
 	cfg.Implement.Verify.MaxFails = 4
 	stopped := startBlockedRun(t, dir, cfg, orchestrate.Roles{
 		Worker:    orchestrate.Role{Harness: "claude", Tier: "mid"},
@@ -5942,7 +5942,7 @@ func TestRunSavesSettings(t *testing.T) {
 	assert.Equal(t, []string{"saved.md"}, stored.Settings.ReviewContext)
 	assert.Equal(t, cfg.Implement.Prompts, stored.Settings.Prompts)
 	assert.Equal(t, 4, stored.Settings.VerifyMaxFails)
-	assert.Equal(t, "merge", stored.Settings.Land)
+	assert.Equal(t, []string{config.ShipSign, config.ShipMerge}, stored.Settings.Ship)
 }
 
 func TestRunResumeUsesSavedSettings(t *testing.T) {
@@ -5959,7 +5959,7 @@ func TestRunResumeUsesSavedSettings(t *testing.T) {
 	cfg.Implement.ReviewerSession = "phase"
 	cfg.Implement.ReviewCadence = "task"
 	cfg.Implement.ReviewContext = []string{"saved.md"}
-	cfg.Implement.Final.Land = config.LandMerge
+	cfg.Implement.Final.Ship = []string{config.ShipSign, config.ShipMerge}
 	stopped := startBlockedRun(t, dir, cfg, orchestrate.Roles{
 		Worker:    orchestrate.Role{Harness: "claude", Tier: "mid"},
 		Reviewers: []orchestrate.Role{{Harness: "claude", Tier: "top"}},
@@ -5970,14 +5970,19 @@ func TestRunResumeUsesSavedSettings(t *testing.T) {
 	changed.Implement.ReviewerSession = "task"
 	changed.Implement.ReviewCadence = "phase"
 	changed.Implement.ReviewContext = []string{"new.md"}
-	changed.Implement.Final.Land = config.LandCheckout
+	changed.Implement.Final.Ship = []string{config.ShipCheckout}
 	run, resumed := resumeWithRoles(t, dir, changed, stopped.ID, nil)
 
 	assert.Equal(t, orchestrate.Done, run.Status)
 	assert.Equal(t, "careful", run.Profile, "a resume keeps the saved profile label")
 	assert.Equal(t, "phase", run.Settings.ReviewerSession)
 	assert.Equal(t, "task", run.Settings.ReviewCadence)
-	assert.Equal(t, config.LandMerge, run.Settings.Land, "a resume keeps the saved landing choice")
+	assert.Equal(
+		t,
+		[]string{config.ShipSign, config.ShipMerge},
+		run.Settings.Ship,
+		"a resume keeps the saved ship recipe",
+	)
 	require.NotEmpty(t, resumed.reviewerRequests)
 	taskReviews := 0
 	for _, request := range resumed.reviewerRequests {

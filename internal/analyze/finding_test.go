@@ -49,7 +49,7 @@ func TestParseReviewerPromptExample(t *testing.T) {
 	require.True(t, ok, "the reviewer prompt keeps a ## Bad section")
 
 	example := ""
-	for _, line := range strings.Split(after, "\n") {
+	for line := range strings.SplitSeq(after, "\n") {
 		trimmed := strings.TrimSpace(line)
 		if strings.HasPrefix(trimmed, "- ") {
 			example = strings.TrimSpace(trimmed[2:])
