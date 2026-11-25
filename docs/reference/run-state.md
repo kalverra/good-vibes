@@ -62,11 +62,16 @@ rebased checkpoints from the new base, so the branch stays linear and no base ch
 | `problem` | The conflict the integration round must resolve. A resume continues the round instead of repeating the merge. |
 | `resolved` | Files the sync resolved. |
 
-The gate stages are `sync`, `verify`, `fix`, `review`, and `approved`. A resume re-enters the saved stage, including
-`sync`. A conflict writes the conflicted tree into the run worktree, saves the folded checkpoints and the problem, and
-runs one integration round. A stop inside that round keeps `problem`, so a resume continues it. An approved round
-rebases the clean prefix, saves the `sync` checkpoint that holds the folded trees, records the resolved files, and moves
-`base`. A checkpoint-only conflict whose run tree merged cleanly folds without a worker turn.
+The final gate stages are `sync`, `verify`, `fix`, `review`, and `approved`. A resume re-enters the saved stage,
+including `sync`. A conflict writes the conflicted tree into the run worktree, saves the folded checkpoints and the
+problem, and runs one integration round. A stop inside that round keeps `problem`, so a resume continues it. An
+approved round rebases the clean prefix, saves the `sync` checkpoint that holds the folded trees, records the resolved
+files, and moves `base`. A checkpoint-only conflict whose run tree merged cleanly folds without a worker turn.
+
+A finished run saves `resync` when the base moves again before it ships. The run reopens its worktree from the branch,
+runs the same sync and integration round, runs the final verify on the synced tree, and then replays and removes the
+worktree. A stop keeps the stage at `resync`, so a resume continues the sync or the verify. Ship retries the stage once
+if the base moves again while it syncs, then falls back to the landing screen.
 
 ## Conflict forecast
 

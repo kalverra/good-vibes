@@ -242,6 +242,9 @@ func (r *runner) resolveSyncConflict(ctx context.Context) error {
 	if sync == nil || sync.Problem == nil {
 		return nil
 	}
+	if err := r.ensureSyncLineup(); err != nil {
+		return err
+	}
 	todo, _, err := r.lane().loadTodo()
 	if err != nil {
 		return err

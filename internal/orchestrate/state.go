@@ -555,18 +555,22 @@ func (g *GroupState) nextReviewRound() {
 }
 
 // Gate stages. A run resumes the stage it saved, with a fresh round budget.
+// Resync is the ship-time sync of a finished run: it reopens the worktree,
+// syncs the base once more, verifies, and materializes the branch again before
+// the recipe runs.
 const (
 	GateStageSync     = "sync"
 	GateStageVerify   = "verify"
 	GateStageFix      = "fix"
 	GateStageReview   = "review"
 	GateStageApproved = "approved"
+	GateStageResync   = "resync"
 )
 
 // GateState is the final gate's saved position. A resume continues the stage
 // instead of repeating the last handoff or an earlier phase.
 type GateState struct {
-	// Stage is sync, verify, fix, review, or approved.
+	// Stage is sync, verify, fix, review, approved, or resync.
 	Stage string `json:"stage"`
 	// Round counts review rejections and fix turns spent on them. A resume
 	// resets it.

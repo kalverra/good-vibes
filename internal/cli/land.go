@@ -278,6 +278,16 @@ func (c *command) ship(dir string, cfg config.Config, run *orchestrate.Run, inte
 	if run == nil || run.Status != orchestrate.Done {
 		return nil
 	}
+	// The base may have moved after the final gate. Sync once before the
+	// recipe, and retry once if it moved again while the sync ran. A second
+	// move falls back to the landing screen so a person decides.
+	stillMoving, err := c.resyncForShip(dir, cfg, run)
+	if err != nil {
+		return err
+	}
+	if stillMoving {
+		return c.askShip(dir, cfg, run, interactive)
+	}
 	// Replay before asking, so the branch holds real commits and no linked
 	// worktree keeps it locked even when the person keeps it for later.
 	if err := c.replayForLanding(dir, cfg, run); err != nil {
@@ -302,6 +312,42 @@ func (c *command) ship(dir string, cfg config.Config, run *orchestrate.Run, inte
 		signed:      cfg.Implement.Commit == config.CommitSign,
 	}
 	return session.runRecipe()
+}
+
+// resyncForShip syncs a finished run with its base branch when the base moved.
+// It retries once, so a sync that lets the base move again still ships from the
+// latest tip. A second move reports that the caller should fall back to the
+// landing screen.
+func (c *command) resyncForShip(
+	dir string,
+	cfg config.Config,
+	run *orchestrate.Run,
+) (bool, error) {
+	if run == nil || run.Status != orchestrate.Done {
+		return false, nil
+	}
+	for range 2 {
+		next, synced, err := orchestrate.Resync(context.Background(), orchestrate.ResyncOptions{
+			ProjectDir: dir,
+			Config:     cfg,
+			Run:        run,
+			Harness:    c.app.Harnesses,
+			Now:        c.app.Now,
+			Stdout:     c.app.Stdout,
+			Stderr:     c.app.Stderr,
+			Environ:    c.app.Environ,
+		})
+		if next != nil {
+			*run = *next
+		}
+		if err != nil {
+			return false, err
+		}
+		if !synced {
+			return false, nil
+		}
+	}
+	return true, nil
 }
 
 // askShip opens the landing screen, or asks on a terminal without a screen.

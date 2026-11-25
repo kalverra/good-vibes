@@ -918,7 +918,8 @@ func (m *dashModel) renderFinalGate(width int) string {
 func isActiveFinalStage(stage string) bool {
 	return stage == orchestrate.GateStageVerify ||
 		stage == orchestrate.GateStageFix ||
-		stage == orchestrate.GateStageReview
+		stage == orchestrate.GateStageReview ||
+		stage == orchestrate.GateStageResync
 }
 
 // renderFinalGateDetail draws the worker/reviewer context and live check badges

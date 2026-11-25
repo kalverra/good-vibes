@@ -970,7 +970,7 @@ func finalState(run *orchestrate.Run) TaskState {
 		return TaskDone
 	case orchestrate.GateStageVerify, orchestrate.GateStageReview:
 		return TaskReview
-	case orchestrate.GateStageFix, orchestrate.GateStageSync:
+	case orchestrate.GateStageFix, orchestrate.GateStageSync, orchestrate.GateStageResync:
 		return TaskWorking
 	default:
 		return TaskQueued

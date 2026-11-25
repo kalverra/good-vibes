@@ -41,6 +41,11 @@ type lane struct {
 	// envProfile is the saved environment every fix and check command uses.
 	// ensureEnv builds it for the lane's worktree when the run starts.
 	envProfile []string
+	// notesRoot overrides where note-writing turns put their files. A
+	// ship-time resync on a closed run points it at the worktree's run folder,
+	// because the change folder is gone and restoring it would add it back to
+	// the branch.
+	notesRoot string
 
 	// roles, worker, reviewers, and turns are the lane's own lineup and
 	// adapters. Every lane sets them when it is built or its lineup changes.
@@ -678,6 +683,9 @@ func (l *lane) failedChecks() string {
 
 // notesDir is the worktree's task and phase-fix note folder.
 func (l *lane) notesDir() string {
+	if l.notesRoot != "" {
+		return l.notesRoot
+	}
 	return filepath.Join(l.changes.Dir(l.r.opts.Slug), change.HandoffsDir, change.NotesDir)
 }
 

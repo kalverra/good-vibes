@@ -896,6 +896,7 @@ func TestFinalGateStates(t *testing.T) {
 		{name: "not started", stage: "", want: TaskQueued},
 		{name: "verify", stage: orchestrate.GateStageVerify, want: TaskReview},
 		{name: "fix", stage: orchestrate.GateStageFix, want: TaskWorking},
+		{name: "resync", stage: orchestrate.GateStageResync, want: TaskWorking},
 		{name: "review", stage: orchestrate.GateStageReview, want: TaskReview},
 		{name: "approved", stage: orchestrate.GateStageApproved, want: TaskDone},
 	}

@@ -1049,8 +1049,12 @@ func renderReviewerCheck(verdicts []Verdict) string {
 }
 
 // complete runs the final gate, writes the close-out, writes the run summary,
-// then closes the run.
+// then closes the run. A run stopped in the ship-time resync continues that
+// stage even when auto-close already finished the change folder.
 func (r *runner) complete(ctx context.Context) error {
+	if r.run.Gate != nil && r.run.Gate.Stage == GateStageResync {
+		return r.resync(ctx)
+	}
 	if r.run.Close.Closed() {
 		return r.finish(r.run.Close.TasksDone, r.run.Close.TasksTotal)
 	}

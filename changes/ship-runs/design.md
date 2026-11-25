@@ -287,7 +287,7 @@ Risk: medium (views are covered by snapshot and panel tests; the forecast never 
 Complexity: high (reopens a finished run as a resumable stage and coordinates it with the ship steps)
 Risk: high (decides what lands on main after the last review; covered by integration tests over real repos)
 
-- [ ] Add `orchestrate.Resync` as the `resync` gate stage (worktree from the branch, sync, integration round, final
+- [x] Add `orchestrate.Resync` as the `resync` gate stage (worktree from the branch, sync, integration round, final
       verify, materialize) and call it from `cli.ship` when the base moved, retrying once before falling back to the
       landing screen.
 - [ ] Add the ship section to `BuildReport` and `summary.md`, and print the run report once, after `ship`. Update the
