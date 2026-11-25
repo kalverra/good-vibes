@@ -27,6 +27,7 @@ import (
 	"github.com/pelletier/go-toml/v2"
 	"golang.org/x/mod/semver"
 
+	"github.com/kalverra/good-vibes/internal/docshape"
 	"github.com/kalverra/good-vibes/internal/harness"
 )
 
@@ -115,30 +116,6 @@ var ticketSystemNamePattern = regexp.MustCompile(`^[a-z][a-z0-9_-]*$`)
 // lensNamePattern mirrors change.slugPattern. Config cannot import change, so
 // the rule is repeated here to catch a table whose name no lens can use.
 var lensNamePattern = regexp.MustCompile(`^[a-z0-9]+(?:-[a-z0-9]+)*$`)
-
-// builtinSectionTitles are the headings the flow controls, from the proposal,
-// design, and close-out lists plus the aliases and extra sections the commands
-// own. Config cannot import change or check, so the names are repeated here to
-// reject a lens that would collide with one. A config test loads a lens for
-// every section and fails when this list misses one. Comparison ignores case,
-// like the section readers.
-var builtinSectionTitles = []string{
-	"Context",
-	"Goals",
-	"Goals and non-goals",
-	"Decision",
-	"Approach",
-	"Verification",
-	"Risks",
-	"TODO",
-	"Reviews",
-	"Overview",
-	"Consequences",
-	"Alternatives considered",
-	"Implementation notes",
-	"Follow-ups",
-	"Docs checked",
-}
 
 // TimeoutDuration returns the fetch timeout, falling back to the default for an
 // unset or invalid value. Load validates the value first.
@@ -1826,14 +1803,12 @@ func (c Config) validateLenses() error {
 		if title == "" {
 			return fmt.Errorf("%s.title must not be empty", key)
 		}
-		for _, builtin := range builtinSectionTitles {
-			if strings.EqualFold(title, builtin) {
-				return fmt.Errorf(
-					"%s.title %q is a built-in section name; choose another heading",
-					key,
-					title,
-				)
-			}
+		if docshape.IsLensReserved(title) {
+			return fmt.Errorf(
+				"%s.title %q is a built-in section name; choose another heading",
+				key,
+				title,
+			)
 		}
 		lower := strings.ToLower(title)
 		if other, ok := seenTitles[lower]; ok {

@@ -14,7 +14,6 @@ import (
 	"github.com/stretchr/testify/require"
 
 	"github.com/kalverra/good-vibes/internal/config"
-	"github.com/kalverra/good-vibes/internal/docshape"
 )
 
 func load(t *testing.T, opts config.Options) config.Loaded {
@@ -446,16 +445,31 @@ func TestLoadRejectsBadLenses(t *testing.T) {
 	}
 }
 
-// TestBuiltinLensTitlesCoverFlowSections loads a lens for every heading the
-// flow owns. Config cannot import change or check, so this test is the guard
-// that builtinSectionTitles keeps pace with their section lists.
-func TestBuiltinLensTitlesCoverFlowSections(t *testing.T) {
+// TestLensesRejectBuiltinSectionTitles pins the exact set of headings a lens
+// may not use. Config can import docshape now, so the check itself shares the
+// flow's names; this table keeps the boundary honest by listing every name it
+// must reject.
+func TestLensesRejectBuiltinSectionTitles(t *testing.T) {
 	t.Parallel()
-	titles := docshape.ProposalSections()
-	titles = append(titles, docshape.DesignSections()...)
-	titles = append(titles, docshape.CloseoutSections()...)
-	titles = append(titles, docshape.GoalsAlias, docshape.Reviews, docshape.SummaryDocsChecked)
-	for _, title := range titles {
+	tests := []string{
+		"Context",
+		"Goals",
+		"Goals and non-goals",
+		"Decision",
+		"Approach",
+		"Verification",
+		"Risks",
+		"TODO",
+		"Reviews",
+		"Overview",
+		"Consequences",
+		"Alternatives considered",
+		"Implementation notes",
+		"Follow-ups",
+		"Docs checked",
+	}
+	require.Len(t, tests, 15)
+	for _, title := range tests {
 		t.Run(title, func(t *testing.T) {
 			t.Parallel()
 			dir := t.TempDir()
@@ -464,6 +478,16 @@ func TestBuiltinLensTitlesCoverFlowSections(t *testing.T) {
 			_, err := config.Load(config.Options{Dir: dir, UserConfigPath: filepath.Join(dir, "absent.toml")})
 			require.Error(t, err, "%q must be a built-in section title", title)
 			assert.Contains(t, err.Error(), "is a built-in section name")
+		})
+	}
+	for _, title := range []string{"Phases", "Done"} {
+		t.Run(title+" allowed", func(t *testing.T) {
+			t.Parallel()
+			dir := t.TempDir()
+			write(t, filepath.Join(dir, config.ProjectFile), fmt.Sprintf(
+				"[lenses.custom]\ntitle = %q\nguidance = \"docs/lens.md\"\n", title))
+			_, err := config.Load(config.Options{Dir: dir, UserConfigPath: filepath.Join(dir, "absent.toml")})
+			require.NoError(t, err, "%q is not a flow heading", title)
 		})
 	}
 }

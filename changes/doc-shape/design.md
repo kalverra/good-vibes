@@ -185,7 +185,7 @@ Risk: low (compiler plus full-text check, golden, PR body, and summary tests cat
       `IsLensReserved`. Move `change-record`'s heading constants and `ProposalSections`, `CloseoutSections`, and
       `check.DesignSections` into it, and repoint `change`, `check`, and `docs/lint.go` (Goals alias through
       `Headings`), with `docshape` unit tests
-- [ ] Replace `config.builtinSectionTitles` with `docshape.IsLensReserved` and replace
+- [x] Replace `config.builtinSectionTitles` with `docshape.IsLensReserved` and replace
       `TestBuiltinLensTitlesCoverFlowSections` with the exact-15 table test, so `config_test` no longer imports `change`
       or `check`
 - [ ] Switch `orchestrate/summary.go`, `orchestrate/lane.go`, and `change/handoff.go` to the summary and handoff
