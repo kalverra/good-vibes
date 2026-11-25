@@ -9,7 +9,7 @@ covers:
   - internal/cli
   - internal/templates/templates.go
 budget:
-  max_lines: 650
+  max_lines: 680
   reason: Each section maps to one command group; splitting it would break the generated command tables and their anchors.
 ---
 
@@ -36,8 +36,9 @@ full text. `good-vibes --version` prints the build version, which the release st
 <!-- good-vibes:end commands-setup -->
 
 `init` writes `good-vibes.toml`, `AGENTS.md`, the `.agents/skills/gv-*/` skills, the `changes/` and `docs/` folders, and
-each configured high-level doc. The skills include `gv-configure` (project checks) and `gv-docs-prune` (doc compaction);
-neither is a lifecycle step, so the `AGENTS.md` flow does not mention them.
+each configured high-level doc. The skills include `gv-configure` (project checks), `gv-docs-prune` (doc compaction),
+and `gv-analyze` (review history); none is a lifecycle step, and the `AGENTS.md` flow names `gv-analyze` as a utility
+skill.
 
 On a repo set up by an older release, `init` moves `.agents/skills/<step>` to `.agents/skills/gv-<step>` when the
 folder's front matter names that step, rewrites only the `name:` value so every hand edit survives, and prints `moved`.
@@ -108,6 +109,7 @@ user config. See [configuration](config.md#herdr-app).
 | Command | What it does |
 |---|---|
 | `good-vibes accept <slug> --by <names> [--in <url>]` | Record proposal acceptance and the review |
+| `good-vibes analyze [--change <name>] [--full] [--json] [--min-count <n>] [--min-runs <n>] [--runs <n>] [--since <name>]` | Summarize review findings across finished runs |
 | `good-vibes check [slug] [--fast]` | Check proposals, designs, and living docs |
 | `good-vibes commit <slug> [--checkout] [--merge] [--per <name>] [--sign]` | Turn run checkpoints into commits |
 | `good-vibes design <slug>` | Scaffold or validate a design |
@@ -125,8 +127,9 @@ user config. See [configuration](config.md#herdr-app).
 <!-- good-vibes:end commands-changes -->
 
 `guide` with no argument prints the flow overview. `guide <skill>` prints the embedded skill (`propose`, `design`,
-`implement`, `docs`, `close`, `configure`, or `docs-prune`) without its front matter, and accepts `gv-<skill>` too.
-`configure` and `docs-prune` are utility skills, not lifecycle steps. An unknown name fails and lists the valid ones.
+`implement`, `docs`, `close`, `configure`, `docs-prune`, or `analyze`) without its front matter, and accepts `gv-<skill>`
+too. `configure`, `docs-prune`, and `analyze` are utility skills, not lifecycle steps. An unknown name fails and lists
+the valid ones.
 When the repo has its own `.agents/skills/gv-<skill>/SKILL.md`, the guide names it and says it takes precedence, then
 prints the embedded text below. The overview is the same text `init` writes into `AGENTS.md`, pointed at `guide` instead
 of repo skills, so the two cannot drift. It needs no project setup and works outside a repo, where it skips the repo
@@ -545,6 +548,24 @@ asks for a slug or `--run <id>` when several are active. A terminal redraws ever
 or Ctrl-C; `--once` prints one plain frame. `--hold` keeps the last frame after the run is done and waits for Ctrl-C,
 and a failed load shows one error line and retries on the next tick instead of closing. Without `--width`, a terminal
 uses its own width. It never starts, stops, or resumes a run.
+
+`analyze [--json] [--since <window>] [--change <slug>] [--runs <n>] [--min-count <n>] [--min-runs <n>] [--full]` reads
+every finished run folder under `.good-vibes/runs` and prints what the review history holds: how many runs have findings,
+verify logs, and task timing; the recurring findings grouped by what they say; where verify and task time went; and the
+speed levers the history supports. It writes nothing and never changes a run. `--since` takes a Go duration or a `d`/`w`
+suffix (`30d`, `2w`), `--change` keeps one slug, and `--runs` keeps the newest N after those filters. `--min-count` and
+`--min-runs` move only the recurrence line, which defaults to three findings across two runs. The command uses the
+merged config for its inventory, so `--set` and the user layer apply.
+
+The text view is a coverage line, a cluster table, a verify-time table by check, one task-time line, and every lever with
+its status. `--json` prints the digest the `gv-analyze` skill reads. Its top-level keys are `window` (runs selected,
+`since`/`until`, change, limit), `coverage` (runs with findings, verify logs, and task timing, plus review files,
+findings, and unreadable files), `thresholds` (the recurrence line and every lever threshold), `clusters` (id, name,
+recurring, count, runs, changes, tasks, first and last seen, reviewer and category mix, top paths and packages, up to
+three quotes, `repeated_next_round`, and the findings `--full` adds), `timetable` (run, task, phase, per-task, per-check,
+and review-scope timing), `levers` (id, rule, status, summary, and its evidence), and `inventory` (configured checks,
+lenses, and guard files). The default digest holds the top 20 clusters; `--full` adds every finding to each. See the
+[analyze guide](../guides/analyze-reviews.md).
 
 `commit` turns the checkpoints an orchestrated run wrote into real commits. `--per task` writes one commit per approved
 task, `--per phase` one per phase, and `--per squash` one for the whole run. Replaying is idempotent: the branch is

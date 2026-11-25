@@ -96,6 +96,10 @@ being so close to code they practically duplicate it, and docs are nowhere to be
 - **Doc-impact verdicts at the final gate.** Final reviewers receive the list of docs whose `covers:` paths were touched
   by the diff without the doc being edited. Every listed doc requires an explicit `still true: <why>` or `stale: <fix>`
   verdict; a stale verdict triggers a fix round, and the final verdicts are recorded in the ADR.
+- **Review history analysis.** `good-vibes analyze` reads finished run folders into one digest: recurring findings
+  clustered across runs, where verify and task time went, speed levers with their evidence, and the guards the repo
+  already has. The `gv-analyze` skill turns the digest into a report of guards and lens suggestions at
+  `.good-vibes/analysis/`, so a repeated review catch can become a rule that prevents the next one.
 - **Live TUI dashboard & guided landing.** Watch active lanes, verify check timings, token cache hit rates, and spend by
   model and role in a master-detail terminal UI (or attach to a live agent session with `a`). When a run finishes, an
   interactive landing screen replays checkpoints into commits (`--per task|phase|squash`), signs them on request, checks
@@ -130,7 +134,8 @@ good-vibes init --harness claude
 ```
 
 Then ask your agent to run the **`gv-configure`** skill (or run `good-vibes guide configure`) to set up your project's
-verify and final-gate checks. See [getting started](docs/guides/getting-started.md) and
+verify and final-gate checks. After a few runs, ask for the **`gv-analyze`** skill to read the review history and
+suggest guards. See [getting started](docs/guides/getting-started.md) and
 [agent access](docs/guides/agent-access.md).
 
 ### 3. Run a change
@@ -151,7 +156,7 @@ good-vibes --help # Help menu
 - **Guides:** [Getting started](docs/guides/getting-started.md) · [Install](docs/guides/install.md) ·
   [Agent access](docs/guides/agent-access.md) · [Git hooks & CI](docs/guides/git-hooks.md) ·
   [Publish the docs site](docs/guides/docs-site.md) · [Ticket fetchers](docs/guides/tickets.md) ·
-  [Run inside Herdr](docs/guides/herdr.md)
+  [Run inside Herdr](docs/guides/herdr.md) · [Analyze review history](docs/guides/analyze-reviews.md)
 - **Concepts:** [Change lifecycle](docs/concepts/change-lifecycle.md) · [Living docs](docs/concepts/living-docs.md) ·
   [Orchestrated runs](docs/concepts/orchestrated-runs.md) · [Implement sessions](docs/concepts/implement-sessions.md)
 - **Reference:** [Commands](docs/reference/commands.md) · [Configuration](docs/reference/config.md) ·

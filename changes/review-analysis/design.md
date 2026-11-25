@@ -136,9 +136,9 @@ good-vibes analyze [--json] [--since 30d] [--change <slug>] [--runs N]
                    [--min-count 3] [--min-runs 2] [--full]
 ```
 
-Text output is a short human table (coverage, top clusters, the timetable, the fired levers). `--json` emits the digest
-the skill reads. By default a digest holds the top 20 clusters and three quotes each, to stay small; `--full` adds every
-finding. The command writes nothing to the repo.
+Text output is a short human table (coverage, top clusters, the timetable, and every lever with its status). `--json`
+emits the digest the skill reads. By default a digest holds the top 20 clusters and three quotes each, to stay small;
+`--full` adds every finding. The command writes nothing to the repo.
 
 ```go
 // Digest is the whole analysis. Field names are the JSON keys.
@@ -301,7 +301,7 @@ Complexity: low (adds embedded skill and docs) Risk: low (skill text and living 
 
 - [x] Add the embedded `analyze` skill (`name: gv-analyze`) with the rules above, including the lens suggestion rules,
   and the report path `.good-vibes/analysis/<timestamp>.md`; `init` writes it and `guide analyze` prints it
-- [ ] Docs: add `good-vibes analyze` and the digest fields to `docs/reference/commands.md`, a guide that explains how to
+- [x] Docs: add `good-vibes analyze` and the digest fields to `docs/reference/commands.md`, a guide that explains how to
       read the report and act on a lever or a lens suggestion, a note in `docs/concepts/orchestrated-runs.md` on what a
       run folder keeps for analysis, the skill list in `README.md` and `AGENTS.md`, and a glossary entry for **Digest**
       (the deterministic summary `analyze` builds from run history)

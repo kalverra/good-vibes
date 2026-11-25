@@ -30,6 +30,8 @@ This repo uses `good-vibes` for change management. Every significant change move
 
 Each has a skill in `.agents/skills/gv-<step>/`.
 
+The `gv-analyze` skill sits outside the five steps and reads finished run history for recurring review findings.
+
 ### The Flow
 
 1. **Propose** (`gv-propose`). A change starts in `changes/<slug>/proposal.md`. It explains *why* the change is worth

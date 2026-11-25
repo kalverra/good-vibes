@@ -26,6 +26,13 @@ _Avoid:_ ticket, issue, item
 
 `design.md`. Says how the change works. Its `## TODO` section is the plan a run follows.
 
+## Digest
+
+`good-vibes analyze` turns finished run folders into one deterministic summary, and its JSON is the digest. It holds
+coverage of the runs it could read, clustered review findings, the timetable of verify and task time, the speed levers
+the history supports, and an inventory of the repo's existing checks, lenses, and guard files. The `gv-analyze` skill
+reads it; the command's text view shows the same facts in a short table.
+
 ## Lens
 
 A repo-owned section and guidance block that the flow adds to proposals and designs, and hands to reviewers. Config

@@ -7,6 +7,8 @@ accepted_by:
 accepted_at: "2026-11-16T21:53:45Z"
 depends_on:
     - skill-prefix
+amends:
+    - readme
 complexity: medium
 risk: low
 ---

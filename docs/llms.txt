@@ -21,6 +21,7 @@
 ## Guide
 
 - [Agent access](guides/agent-access.md): Point an agent at the good-vibes flow with the guide command and thin user-level skill stubs.
+- [Analyze review history](guides/analyze-reviews.md): Run good-vibes analyze, read the digest behind the gv-analyze report, and turn a cluster or lever into one concrete guard or speed change.
 - [Publish the docs site](guides/docs-site.md): Write a Hugo or MkDocs starter with init and publish docs/ with GitHub Pages.
 - [Getting started](guides/getting-started.md): Set up good-vibes in a repo and take a change from proposal to ADR.
 - [Git hooks](guides/git-hooks.md): Print a lefthook, pre-commit, or husky snippet that checks changes on commit and push, and run the full check in GitHub Actions.
