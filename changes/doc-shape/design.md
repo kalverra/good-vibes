@@ -202,5 +202,5 @@ spec) Risk: low (check output is pinned unchanged, and new tests pin each change
 - [x] Strip hints from every proposal section `renderADR` copies, with a test that a lens guidance comment and a left
       proposal hint never reach the ADR. Update `docs/concepts/change-lifecycle.md` "Decisions" to say `done` drops hint
       comments from copied sections
-- [ ] Update ARCHITECTURE.md `### Storage and read models`: add the `docshape` box (flow headings and hint rule) with
+- [x] Update ARCHITECTURE.md `### Storage and read models`: add the `docshape` box (flow headings and hint rule) with
       edges to config, docs, change, check, lens, and orchestrate

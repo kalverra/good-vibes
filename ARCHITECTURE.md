@@ -75,11 +75,18 @@ flowchart TD
 
 ```mermaid
 flowchart LR
-  CFG[config: layered settings] --> CLI2[cli, orchestrate]
-  CFG --> LENS[lens: repo guidance]
+  DS[docshape: flow headings and hint rule] --> CFG[config: layered settings]
+  DS --> DOCS2[docs]
+  DS --> CHANGE2[change]
+  DS --> CHECK2[check]
+  DS --> LENS[lens: repo guidance]
+  DS --> CLI2[cli, orchestrate]
+  CFG --> CLI2
+  CFG --> LENS
   LENS --> CLI2
   GITX[gitx: git and worktrees] --> CLI2
-  FRONT[frontmatter and markdown] --> DOCS2[docs and change]
+  FRONT[frontmatter and markdown] --> DOCS2
+  FRONT --> CHANGE2
   FSX[fsx: repo-safe writes] --> TPL2[templates and init]
   VIEW[runview: one read-only answer] --> FEED[feed: status JSON]
   VIEW --> WATCH[watch: terminal frame]
@@ -87,8 +94,8 @@ flowchart LR
   TICKET[ticket: external context] --> CLI2
 ```
 
-`runview` is the only reader that assembles a run's state. Status, watch, the Herdr feed, and the dashboard render that
-one view instead of reading the stores themselves.
+`runview` is the only reader that assembles a run's state; status, watch, the Herdr feed, and the dashboard render that
+view. `docshape` names the flow's headings and one hint rule; config, docs, change, check, lens, and orchestrate share it.
 
 ## Invariants
 
