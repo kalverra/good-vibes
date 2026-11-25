@@ -279,7 +279,7 @@ Run the standard Go test and lint commands, plus `good-vibes docs lint`. Beyond 
 Complexity: medium (new read package over several record formats and clustering rule) Risk: low (read-only analysis
 command)
 
-- [ ] Add `gate.ParseLog` beside `Result.Log`, returning each check's name, status, duration, and reuse note, with a
+- [x] Add `gate.ParseLog` beside `Result.Log`, returning each check's name, status, duration, and reuse note, with a
   round-trip test over every status and the duration spellings the writer produces
 - [ ] Add `internal/analyze` and `good-vibes analyze [--json] [--since] [--change] [--runs]`: load runs from
       `orchestrate.Store`, parse findings (current and legacy grammar), cluster them, and print coverage and clusters as
