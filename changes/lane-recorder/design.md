@@ -308,3 +308,7 @@ tests cover it)
       live window into the record and send `EventStopped` from the stopping lane. Add the stop-during-a-group test.
       Reword the in-flight paragraph and the "If a lane stops" line in `docs/concepts/orchestrated-runs.md` to say a
       stop refreshes every lane's window, adding no net lines.
+
+## Reviews
+
+- [x] Final review: claude@claude-opus-5-5

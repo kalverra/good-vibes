@@ -160,9 +160,9 @@ group lane runs one grouped phase in its own worktree and saves its progress in 
 
 ## Lane recorder
 
-The one builder for a lane's events and display updates. It reads the lane's own cursor and budgets when it sends, so a
-run save, a group lane save, and a report all carry that lane's phase, task, round, and verify counts instead of the
-run's.
+The per-lane object that owns a lane's events, display updates, usage window, saves, and stop under one lock rule. Only
+it takes the run lock to save a lane's record. It reads the lane's own cursor and budgets when it sends, so a run save, a
+group lane save, and a report all carry that lane's phase, task, round, and verify counts instead of the run's.
 
 ## Landing
 
