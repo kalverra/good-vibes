@@ -1,6 +1,8 @@
 package cli
 
 import (
+	"os"
+
 	"github.com/spf13/cobra"
 
 	"github.com/kalverra/good-vibes/internal/change"
@@ -19,7 +21,7 @@ func (c *command) checkCmd() *cobra.Command {
 good-vibes check rate-limit-api
 good-vibes check --fast`,
 		Args: cobra.MaximumNArgs(1),
-		RunE: func(_ *cobra.Command, args []string) error {
+		RunE: func(cmd *cobra.Command, args []string) error {
 			loaded, dir, err := c.load()
 			if err != nil {
 				return err
@@ -37,6 +39,7 @@ good-vibes check --fast`,
 			var findings []check.Finding
 			store := c.store(loaded, dir)
 			opts.Store = store
+			var markdownPaths []string
 			if len(args) == 1 {
 				ch, err := c.change(loaded, dir, args[0])
 				if err != nil {
@@ -52,11 +55,26 @@ good-vibes check --fast`,
 					return err
 				}
 				findings = append(findings, docFindings...)
+				markdownPaths = changeMarkdownPaths(ch)
 			} else {
 				findings, err = check.All(store, opts)
 				if err != nil {
 					return err
 				}
+				markdownPaths, err = storeMarkdownPaths(store)
+				if err != nil {
+					return err
+				}
+			}
+			// The fast check is the pre-commit hook, where rumdl already runs
+			// on the staged files. The full check is the agent's end step, so
+			// it lints the change docs it just wrote.
+			if !fast {
+				markdownFindings, err := check.Markdown(cmd.Context(), dir, markdownPaths)
+				if err != nil {
+					return err
+				}
+				findings = append(findings, markdownFindings...)
 			}
 
 			errorsFound, warnings := 0, 0
@@ -85,4 +103,27 @@ good-vibes check --fast`,
 	}
 	cmd.Flags().BoolVar(&fast, "fast", false, "skip the generated index and doc generator checks")
 	return cmd
+}
+
+// changeMarkdownPaths lists the proposal and design files rumdl may lint. A
+// missing design is fine: a proposed change has none yet.
+func changeMarkdownPaths(ch *change.Change) []string {
+	paths := []string{ch.ProposalPath()}
+	if _, err := os.Stat(ch.DesignPath()); err == nil {
+		paths = append(paths, ch.DesignPath())
+	}
+	return paths
+}
+
+// storeMarkdownPaths lists every active change's proposal and design files.
+func storeMarkdownPaths(store *change.Store) ([]string, error) {
+	changes, err := store.List()
+	if err != nil {
+		return nil, err
+	}
+	var paths []string
+	for _, ch := range changes {
+		paths = append(paths, changeMarkdownPaths(ch)...)
+	}
+	return paths, nil
 }

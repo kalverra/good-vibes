@@ -191,10 +191,14 @@ Rate each phase under its heading, before its first task, with `Complexity: <lev
 ### Phase 1: Add the rating parser
 
 Complexity: low (follows the existing front-matter parser in one package)
+
 Risk: low (unit-tested parser with no persistent state or external I/O)
 
 - [ ] ...
 ```
+
+Put a blank line between the two rating lines. The Markdown formatter reflows adjacent paragraphs, and a joined line is
+no longer a rating line.
 
 Design-level `Complexity:` or `Risk:` lines before Phase 1 are rejected by `good-vibes check`. Each phase keeps its own
 ratings (unrated phases do not inherit from the design). The change's overall rating on each axis is the maximum across

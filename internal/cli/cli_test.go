@@ -1251,6 +1251,27 @@ func TestCheckFails(t *testing.T) {
 	assert.Contains(t, h.out.String(), "missing \"## Context\" section")
 }
 
+func TestCheckLintsChangeMarkdown(t *testing.T) {
+	t.Parallel()
+	if _, err := exec.LookPath("rumdl"); err != nil {
+		t.Skip("rumdl is not on PATH; CI always has it")
+	}
+	h := newHarness(t)
+	h.mustRun("init")
+	h.mustRun("propose", "rate-limit-api")
+	require.NoError(t, fsx.WriteFile(h.path("changes/rate-limit-api/proposal.md"), []byte(
+		"---\nslug: rate-limit-api\nstatus: proposed\ncreated: 2026-10-28\n---\n"+
+			"# Rate limit the API\n\n## Context\n\n"+
+			strings.Repeat("long prose ", 20)+"\n\n"+
+			"## Goals and non-goals\n\nB.\n\n## Decision\n\nC.\n",
+	)))
+
+	err := h.run("check", "rate-limit-api")
+	require.ErrorIs(t, err, cli.ErrFindings)
+	assert.Contains(t, h.out.String(), "markdown:")
+	assert.Contains(t, h.out.String(), "MD013")
+}
+
 func TestCheckAcceptGate(t *testing.T) {
 	t.Parallel()
 	h := newHarness(t)
@@ -1407,7 +1428,7 @@ func TestFullLifecycle(t *testing.T) {
 
 	require.NoError(t, fsx.WriteFile(h.path("changes/rate-limit-api/design.md"), []byte(
 		"# Design: Rate limit the API\n\n## Context\n\nA.\n\n## Approach\n\nB.\n\n## Verification\n\nV.\n\n## Risks\n\nC.\n\n"+
-			"## TODO\n\n### Phase 1: Storage\n- [ ] Add the migration\n- [ ] Docs: update docs/reference/schema.md\n",
+			"## TODO\n\n### Phase 1: Storage\n\n- [ ] Add the migration\n- [ ] Docs: update docs/reference/schema.md\n",
 	)))
 
 	h.mustRun("design", "rate-limit-api")

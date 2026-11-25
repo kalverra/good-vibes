@@ -66,6 +66,46 @@ func TestEmbeddedRumdlConfigMatchesRoot(t *testing.T) {
 	assert.Equal(t, string(want), string(got))
 }
 
+// TestRumdlConfigAllowsUnwrappableLines pins the line-length exceptions: a
+// Mermaid diagram and an inline code span may run past the limit because
+// wrapping would change them, while long prose still fails.
+func TestRumdlConfigAllowsUnwrappableLines(t *testing.T) {
+	t.Parallel()
+	rumdl, err := exec.LookPath("rumdl")
+	if err != nil {
+		t.Skip("rumdl is not on PATH; CI always has it")
+	}
+	root := moduleRoot(t)
+	long := strings.Repeat("x", 140)
+	tests := []struct {
+		name    string
+		body    string
+		wantErr bool
+	}{
+		{name: "mermaid", body: "```mermaid\nflowchain --> " + long + "\n```\n"},
+		{name: "code span", body: "- Stop text:\n  `" + long + "`\n"},
+		{name: "prose", body: strings.Repeat("word ", 30) + "\n", wantErr: true},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+			dir := t.TempDir()
+			require.NoError(t, fsx.WriteFile(filepath.Join(dir, "sample.md"), []byte("# Sample\n\n"+tt.body)))
+
+			//nolint:gosec // rumdl is resolved from PATH, not user input
+			cmd := exec.CommandContext(t.Context(), rumdl,
+				"check", "--config", filepath.Join(root, "rumdl.toml"), "sample.md")
+			cmd.Dir = dir
+			out, err := cmd.CombinedOutput()
+			if tt.wantErr {
+				assert.Error(t, err, string(out))
+				return
+			}
+			assert.NoError(t, err, string(out))
+		})
+	}
+}
+
 // TestRootAgentsBlockMatchesTemplate keeps the good-vibes block in the repo's
 // own AGENTS.md in step with the template shipped to other projects.
 func TestRootAgentsBlockMatchesTemplate(t *testing.T) {

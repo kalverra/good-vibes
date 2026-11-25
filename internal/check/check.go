@@ -1,5 +1,6 @@
 // Package check validates changes against the flow rules: proposal structure,
-// acceptance, design structure, and the design TODO grammar.
+// acceptance, design structure, and the design TODO grammar. It also lints
+// change docs with rumdl when the project has the tool and its config.
 package check
 
 import (

@@ -37,10 +37,11 @@ The design says how the change works. The TODO section says what to do, in order
    - When the change amends a high-level doc, name the edit in the task that causes it. The glossary only allows
      additions without an amendment, so a change that redefines a term must say so in its proposal.
    - Rate each phase under its `### Phase N` heading, before its first task (alongside `Parallel:` in any order), with
-     `Complexity: <low|medium|high> (<reason>)` and `Risk: <low|medium|high> (<reason>)`. Do not put `Complexity:` or
-     `Risk:` under `## TODO` before Phase 1—`good-vibes check` rejects design-level ratings, and the change's overall
-     rating on each axis is the max across phases. Rate by agent failure modes and automated verification coverage, not
-     human hours or diff size:
+     `Complexity: <low|medium|high> (<reason>)` and `Risk: <low|medium|high> (<reason>)`. Put a blank line between the
+     two lines: the Markdown formatter reflows adjacent paragraphs, and a joined line is no longer a rating line. Do not
+     put `Complexity:` or `Risk:` under `## TODO` before Phase 1—`good-vibes check` rejects design-level ratings, and
+     the change's overall rating on each axis is the max across phases. Rate by agent failure modes and automated
+     verification coverage, not human hours or diff size:
      - **Complexity** (reasoning depth and context breadth needed so the worker does not drift or miss invariants):
        - `low` — local, pattern-following work. Few files, clear existing pattern, no subtle state or cross-package
          invariants.

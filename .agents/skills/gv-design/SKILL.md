@@ -35,10 +35,11 @@ The design says how the change works. The TODO section says what to do, in order
    - When the change amends a high-level doc, name the edit in the task that causes it. The glossary only allows
      additions without an amendment, so a change that redefines a term must say so in its proposal.
    - Rate each phase under its `### Phase N` heading, before its first task (alongside `Parallel:` in any order), with
-     `Complexity: <low|medium|high> (<reason>)` and `Risk: <low|medium|high> (<reason>)`. Do not put `Complexity:` or
-     `Risk:` under `## TODO` before Phase 1—`good-vibes check` rejects design-level ratings, and the change's overall
-     rating on each axis is the max across phases. Rate by agent failure modes and automated verification coverage, not
-     human hours or diff size:
+     `Complexity: <low|medium|high> (<reason>)` and `Risk: <low|medium|high> (<reason>)`. Put a blank line between the
+     two lines: the Markdown formatter reflows adjacent paragraphs, and a joined line is no longer a rating line. Do not
+     put `Complexity:` or `Risk:` under `## TODO` before Phase 1—`good-vibes check` rejects design-level ratings, and
+     the change's overall rating on each axis is the max across phases. Rate by agent failure modes and automated
+     verification coverage, not human hours or diff size:
      - **Complexity** (reasoning depth and context breadth needed so the worker does not drift or miss invariants):
        - `low` — local, pattern-following work. Few files, clear existing pattern, no subtle state or cross-package
          invariants.
@@ -63,10 +64,14 @@ The design says how the change works. The TODO section says what to do, in order
 - Use the Mermaid type that fits: `flowchart` for data flow and module seams, `sequenceDiagram` for calls between parts,
   `stateDiagram-v2` for lifecycles, `classDiagram` or `erDiagram` for types and schemas. Draw every new seam, state, and
   failure path. Add one diagram per idea, not one giant diagram.
+
 - Reuse the glossary's words in the design and the code it sketches. A new term goes in the glossary in the task that
   coins it; an existing term is not reworded without an accepted change that amends `glossary`.
+
 - A diagram is a sketch like any code in the design: keep it small enough to stay true.
+
 - Phases run in sequence unless they share a parallel group.
+
 - To mark a group, put a `Parallel: <name>` line directly under each phase's heading, before its tasks, using the same
   name for each phase:
 
@@ -80,9 +85,13 @@ The design says how the change works. The TODO section says what to do, in order
 
 - Group only phases that touch separate areas of the code and depend on the work before the group, not on each other.
   Land the shared foundation in an earlier phase. The merge and combined verify are the real proof.
+
 - A group needs at least two phases, its phases must be next to each other, and its name may mark only one group.
   `good-vibes check` rejects a malformed group.
+
 - Do not tick checkboxes. The implement flow owns them.
+
 - Tasks may wrap. The Markdown formatter reflows long lines, and the TODO parser reads indented continuation lines as
   part of the task.
+
 - Code in the design is a sketch. Keep it short enough to stay true.

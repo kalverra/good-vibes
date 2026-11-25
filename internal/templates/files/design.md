@@ -27,8 +27,9 @@ one line. -->
 
 <!-- One phase per step that leaves the repo green. Add a Docs task when docs span the phase. Rate each phase with
 `Complexity: <low|medium|high> (<reason>)` and `Risk: <low|medium|high> (<reason>)` under its heading (not at the
-design level). Rate complexity by agent reasoning depth and context breadth, and risk by blast radius and automated
-verification coverage—never human hours or diff size. -->
+design level), with a blank line between them so the formatter does not join the two lines. Rate complexity by agent
+reasoning depth and context breadth, and risk by blast radius and automated verification coverage—never human hours or
+diff size. -->
 
 ### Phase 1: Name the first phase
 

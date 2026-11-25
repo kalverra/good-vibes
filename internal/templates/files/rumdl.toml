@@ -10,6 +10,12 @@ disable = ["MD041"]
 
 [MD013]
 line-length = 120
+# A fenced block cannot wrap. A Mermaid edge, a shell command, or a table row
+# may run past 120 columns without making the prose hard to read.
+code-block-line-length = 0
+# An inline code span cannot wrap either. Skip a line when the span is the only
+# reason it runs past the limit, as with a quoted command or feedback sentence.
+code-spans = false
 reflow = true
 reflow-mode = "normalize"
 

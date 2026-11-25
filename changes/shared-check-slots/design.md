@@ -239,6 +239,7 @@ child process, for at most a minute of saving.
 ### Phase 1: A machine-wide slot pool
 
 Complexity: high (cross-process FIFO locking, cancellation, and crash cleanup)
+
 Risk: high (a subtle locking bug blocks every run on the machine)
 
 - [ ] Move the run lock's flock-and-owner code into `internal/claim` with `Try`, `Read`, and `Release`, and make
@@ -250,6 +251,7 @@ Risk: high (a subtle locking bug blocks every run on the machine)
 ### Phase 2: Gates wait for a slot
 
 Complexity: medium (wires slot pool into gate, lanes, and views)
+
 Risk: medium (changes check gate and feed/runview state)
 
 - [ ] Add `implement.check_slots` and the `light` check field to config, defaults, and validation. Give `gate.Options`
@@ -266,6 +268,7 @@ Risk: medium (changes check gate and feed/runview state)
 ### Phase 3: Agent checks share the pool
 
 Complexity: low (reuses the Phase 1-2 slot pool for agent checks)
+
 Risk: low (falls back to running without a slot past wait)
 
 - [ ] Make the agent check command from `reuse-check-results` take a slot as role `worker`, skip the slot for a reused

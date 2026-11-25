@@ -20,12 +20,18 @@ linter, [rumdl](https://github.com/rvben/rumdl), checks the repo and the templat
 `rumdl.toml` holds only the rules that differ from rumdl's defaults:
 
 - Lines run to 120 columns, and paragraphs are reflowed to fill them.
+- A Mermaid diagram or a fenced code block may run past 120 columns. The content cannot wrap without changing it, so
+  MD013 does not measure fenced or indented code lines.
+- A long inline code span is not counted as line-length overflow. A list item or a formatted paragraph may run past 120
+  columns, and `rumdl fmt` moves an unbreakable span onto its own line.
 - Front matter is followed by one blank line before the title.
 - The title appears twice: `title:` in front matter and `# Title` in the body. The duplicate-heading rule ignores the
   front-matter title.
 - A fenced code block names its language.
 - A design task may wrap. The linter reflows long lines, and the TODO parser reads indented continuation lines as part
   of the task.
+- A phase's `Complexity:` and `Risk:` lines need a blank line between them. Without it, reflow joins the two lines into
+  one paragraph and the TODO parser no longer sees two ratings.
 
 ## Run the linter
 
@@ -40,6 +46,9 @@ staging.
 
 ## Where it runs
 
+- `good-vibes check` lints a change's `proposal.md` and `design.md` with rumdl when rumdl is on `PATH` and the project
+  has a `rumdl.toml`. A project without either skips the lint, so the binary does not require rumdl.
+- `check --fast` leaves the lint to the pre-commit hook, which already runs rumdl on the staged Markdown files.
 - The pre-commit hook runs `rumdl check --fix` on staged Markdown files and stages the fixes.
 - The `lint` workflow runs `rumdl check .` on every push to `main` and on every pull request.
 - `good-vibes init` writes the same `rumdl.toml` into a new project, and the hook snippets it prints include the rumdl

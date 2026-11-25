@@ -49,7 +49,8 @@ anyone remembering. `good-vibes hooks print` writes the snippet for the manager 
   doc lint, including the fast `fence-marker` lint. It skips the `llms.txt` freshness warning, the generated doc
   regions, and the `fences-<lang>` checks.
 - **pre-push** runs the full `good-vibes check`, including the generated index and nav, the generated doc regions, and
-  the `fences-<lang>` checks.
+  the `fences-<lang>` checks. It also lints each change's `proposal.md` and `design.md` with rumdl when the tool and a
+  `rumdl.toml` are present.
 
 The split keeps a commit quick and still catches drift before the branch leaves the machine.
 
