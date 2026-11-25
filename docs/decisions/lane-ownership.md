@@ -3,6 +3,7 @@ id: adr-lane-ownership
 title: Let every lane own its tree, roles, and adapters
 type: decision
 summary: The run builds every lane with its own worktree, roles, and adapters.
+area: orchestration
 ---
 
 # Let every lane own its tree, roles, and adapters

@@ -3,6 +3,7 @@ id: adr-ci-check-snippet
 title: Show the CI check in the hooks guide
 type: decision
 summary: Add a short GitHub Actions example to the git hooks guide.
+area: release
 ---
 
 # Show the CI check in the hooks guide

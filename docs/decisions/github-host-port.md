@@ -12,6 +12,7 @@ related:
     - architecture
     - commands
     - orchestrated-runs
+area: release
 ---
 
 # Put GitHub repo URL and permalink lookup behind the forge provider

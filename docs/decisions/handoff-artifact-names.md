@@ -3,6 +3,7 @@ id: adr-handoff-artifact-names
 title: Make handoff transcripts unmistakable
 type: decision
 summary: Rename the handoff-worker transcript to worker-handoff-p<n>.log so handoff notes and debugging transcripts have distinct names.
+area: runs
 ---
 
 # Make handoff transcripts unmistakable

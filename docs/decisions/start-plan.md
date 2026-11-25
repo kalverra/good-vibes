@@ -14,6 +14,7 @@ touched:
 related:
     - architecture
     - glossary
+area: runs
 ---
 
 # Plan a new run's setup in one place

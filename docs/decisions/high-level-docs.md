@@ -3,6 +3,7 @@ id: adr-high-level-docs
 title: Add guarded architecture and glossary docs
 type: decision
 summary: 'Treat high-level docs as one feature with per-doc settings: a path, required shape, and a guard level.'
+area: docs
 ---
 
 # Add guarded architecture and glossary docs

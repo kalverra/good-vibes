@@ -3,6 +3,7 @@ id: adr-doc-coverage
 title: Pick the docs a change must re-check from what they cover
 type: decision
 summary: Split the job by who does it best.
+area: docs
 ---
 
 # Pick the docs a change must re-check from what they cover

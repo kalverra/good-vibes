@@ -25,6 +25,7 @@ related:
     - implement-sessions
     - orchestrated-runs
     - run-state
+area: orchestration
 ---
 
 # Make blocked runs easy to clear

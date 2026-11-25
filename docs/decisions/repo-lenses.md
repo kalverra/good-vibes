@@ -29,6 +29,7 @@ related:
     - glossary
     - herdr
     - orchestrated-runs
+area: changes
 ---
 
 # Let a repo add its own lenses to proposals, designs, and reviews

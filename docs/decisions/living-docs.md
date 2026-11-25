@@ -3,6 +3,7 @@ id: adr-living-docs
 title: Living docs and the change archive
 type: decision
 summary: Add an `internal/docs` package that owns doc types, front matter, lint, list/get, the generated `llms.txt` map, and stale detection.
+area: docs
 ---
 
 # Living docs and the change archive

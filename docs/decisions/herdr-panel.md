@@ -3,6 +3,7 @@ id: adr-herdr-panel
 title: A good-vibes panel for the Herdr app
 type: decision
 summary: Ship a good-vibes mod for the Herdr app, carried inside the binary, and give the binary a stable machine-readable view of changes and runs for that mod to draw.
+area: herdr
 ---
 
 # A good-vibes panel for the Herdr app

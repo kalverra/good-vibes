@@ -3,6 +3,7 @@ id: adr-fixing-checks
 title: Let a check fix what it reports
 type: decision
 summary: A check gains one flag that says it may rewrite files.
+area: review
 ---
 
 # Let a check fix what it reports

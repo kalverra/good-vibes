@@ -3,6 +3,7 @@ id: adr-implement-teams-per-run
 title: Choose the team count per implement run
 type: decision
 summary: Treat the team count as a run setting, like agents and max rounds.
+area: orchestration
 ---
 
 # Choose the team count per implement run

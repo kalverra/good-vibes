@@ -17,6 +17,7 @@ related:
     - config
     - getting-started
     - orchestrated-runs
+area: runs
 ---
 
 # Close finished runs automatically before landing

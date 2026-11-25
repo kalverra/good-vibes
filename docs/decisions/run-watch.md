@@ -3,6 +3,7 @@ id: adr-run-watch
 title: Watch a run in the terminal
 type: decision
 summary: 'Add `good-vibes watch [slug]`: a read-only terminal dashboard for one run.'
+area: tui
 ---
 
 # Watch a run in the terminal

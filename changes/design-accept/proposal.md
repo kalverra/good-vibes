@@ -2,6 +2,7 @@
 slug: design-accept
 status: proposed
 created: 2026-11-13
+area: changes
 complexity: medium
 risk: medium
 ---

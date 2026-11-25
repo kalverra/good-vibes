@@ -3,6 +3,7 @@ id: adr-reuse-check-results
 title: Reuse check results the tree already earned
 type: decision
 summary: 'First, the binary runs every check, whether a gate or an agent asked for it, in one fixed environment per run: the same working directory, temp directory, and tool cache settings.'
+area: review
 ---
 
 # Reuse check results the tree already earned

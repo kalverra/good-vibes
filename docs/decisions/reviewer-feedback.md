@@ -3,6 +3,7 @@ id: adr-reviewer-feedback
 title: Replace blocker/nit verdicts with compact, actionable reviews
 type: decision
 summary: Replace blocker/nit verdicts with compact, actionable reviews
+area: review
 ---
 
 # Replace blocker/nit verdicts with compact, actionable reviews

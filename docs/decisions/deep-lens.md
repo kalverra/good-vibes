@@ -16,6 +16,7 @@ related:
     - commands
     - git-hooks
     - orchestrated-runs
+area: changes
 ---
 
 # Make the lens package answer every stage's lens question

@@ -3,6 +3,7 @@ id: adr-readme-doc-checks
 title: Run standard doc checks on README.md
 type: decision
 summary: Run standard doc checks on README.md
+area: docs
 ---
 
 # Run standard doc checks on README.md

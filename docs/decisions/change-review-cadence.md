@@ -3,6 +3,7 @@ id: adr-change-review-cadence
 title: Review once per change by default
 type: decision
 summary: Add a third value to `review_cadence`, `change`, and make it the default.
+area: review
 ---
 
 # Review once per change by default

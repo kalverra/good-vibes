@@ -3,6 +3,7 @@ id: adr-run-checkpoints
 title: Run state, worktrees, and checkpoints
 type: decision
 summary: Add a run state file under `.good-vibes/runs/<id>/state.json` that records the change, mode, branch, worktree, position, sessions, and checkpoints.
+area: runs
 ---
 
 # Run state, worktrees, and checkpoints

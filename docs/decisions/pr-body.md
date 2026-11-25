@@ -11,6 +11,7 @@ related:
     - change-lifecycle
     - commands
     - orchestrated-runs
+area: release
 ---
 
 # Draft a concise PR body from a change's ADR

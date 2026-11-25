@@ -3,6 +3,7 @@ id: adr-review-cadence
 title: Phase-level review cadence and vertical task scoping
 type: decision
 summary: Make review cadence a plain setting that defaults to phase.
+area: review
 ---
 
 # Phase-level review cadence and vertical task scoping

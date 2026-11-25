@@ -16,6 +16,7 @@ related:
     - commands
     - glossary
     - orchestrated-runs
+area: changes
 ---
 
 # Close a change through one module

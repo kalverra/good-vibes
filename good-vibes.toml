@@ -143,6 +143,36 @@ paths = [
 [docs]
 root = "docs"
 
+# Decision docs grouped by the subject a reader would look for. Each table name
+# is the slug a decision doc carries in `area`; the summary is the area's line
+# in the decisions map.
+[docs.areas.runs]
+summary = "Run state, resume, shipping, landing, and the worktree a run uses."
+
+[docs.areas.orchestration]
+summary = "The implement loop, its phases, lanes, teams, and guards."
+
+[docs.areas.review]
+summary = "Review cadence, reviewers, the final gate, checks, and ratings."
+
+[docs.areas.docs]
+summary = "Living docs, the ADR shape, and the docs commands and checks."
+
+[docs.areas.changes]
+summary = "The change lifecycle from proposal and design through close-out, plus lenses."
+
+[docs.areas.agents]
+summary = "Harnesses, models, skills, and how agents reach good-vibes."
+
+[docs.areas.herdr]
+summary = "The Herdr app, its panel, agents, and the good-vibes mod."
+
+[docs.areas.tui]
+summary = "The terminal views for watching and inspecting a run."
+
+[docs.areas.release]
+summary = "PRs, CI, hooks, releases, and site starters."
+
 # The architecture doc wraps its prose at 120 columns, and docs lint counts
 # physical lines. The default cap of 10 fits only unwrapped paragraphs, so the
 # cap here leaves room for the same content reflowed.

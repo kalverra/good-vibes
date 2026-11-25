@@ -3,6 +3,8 @@ id: adr-live-run-view
 title: Show live agents and validation in the run view
 type: decision
 summary: Make the run's agents the main view, put them where the work is, and make validation a first-class step.
+area: tui
+replaces: [adr-herdr-board]
 ---
 
 # Show live agents and validation in the run view

@@ -3,6 +3,7 @@ id: adr-configure-skill
 title: Guide agents to write focused project config
 type: decision
 summary: Add one embedded configuration skill alongside the existing skills.
+area: agents
 ---
 
 # Guide agents to write focused project config

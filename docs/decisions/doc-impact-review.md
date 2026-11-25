@@ -3,6 +3,7 @@ id: adr-doc-impact-review
 title: Review doc impact at the final gate instead of dating sources
 type: decision
 summary: Feed the final reviewers the docs map and the list of touched docs, and ask them to name each doc the diff invalidates but does not update.
+area: docs
 ---
 
 # Review doc impact at the final gate instead of dating sources

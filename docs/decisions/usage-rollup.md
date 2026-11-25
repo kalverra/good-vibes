@@ -3,6 +3,7 @@ id: adr-usage-rollup
 title: Use one usage value and one rollup for run spend
 type: decision
 summary: Add one usage value type to the orchestrator with a single way to add two values together, including the per-role split.
+area: runs
 ---
 
 # Use one usage value and one rollup for run spend

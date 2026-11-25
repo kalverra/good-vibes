@@ -5,6 +5,7 @@ created: 2026-11-13
 complexity: high
 risk: high
 depends_on: [publish-prs, design-accept]
+area: review
 ---
 
 # Review proposals and designs in stage PRs on GitHub

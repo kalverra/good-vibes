@@ -3,6 +3,7 @@ id: adr-update-command
 title: Add a safe repository update command
 type: decision
 summary: Add a dedicated repository `update` command with the same optional harness selection as `init`.
+area: agents
 ---
 
 # Add a safe repository update command

@@ -3,6 +3,7 @@ id: adr-skill-prefix
 title: Prefix every good-vibes skill with gv-
 type: decision
 summary: Rename each embedded skill to `gv-<step>`.
+area: agents
 ---
 
 # Prefix every good-vibes skill with gv-

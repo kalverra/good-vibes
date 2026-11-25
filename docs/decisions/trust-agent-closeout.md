@@ -3,6 +3,7 @@ id: adr-trust-agent-closeout
 title: Trust the agent's close-out
 type: decision
 summary: Drop the human approval step and draft marker from the close-out flow so any valid agent-written close-out goes straight into `good-vibes done`.
+area: changes
 ---
 
 # Trust the agent's close-out

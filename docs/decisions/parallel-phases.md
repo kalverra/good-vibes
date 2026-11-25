@@ -3,6 +3,7 @@ id: adr-parallel-phases
 title: Run independent phases in parallel
 type: decision
 summary: The design marks parallel groups, and the run gives each team its own worktree.
+area: orchestration
 ---
 
 # Run independent phases in parallel

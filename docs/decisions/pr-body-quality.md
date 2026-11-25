@@ -17,6 +17,7 @@ related:
     - change-lifecycle
     - commands
     - orchestrated-runs
+area: release
 ---
 
 # Make PR bodies visual, concise, and link cleanly on GitHub

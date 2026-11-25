@@ -3,6 +3,7 @@ id: adr-herdr-panel-consolidate
 title: Consolidate the Herdr panel and add run, phase, and agent telemetry
 type: decision
 summary: Unify the Herdr panel into one change-and-run view, and extend run state and the status feed with rolled-up timing, token, and cost telemetry at the run, phase, and agent levels.
+area: herdr
 ---
 
 # Consolidate the Herdr panel and add run, phase, and agent telemetry

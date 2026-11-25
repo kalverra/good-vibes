@@ -3,6 +3,7 @@ id: adr-adr-close-out
 title: Close changes into a richer ADR
 type: decision
 summary: Make the ADR the only record a finished change leaves.
+area: docs
 ---
 
 # Close changes into a richer ADR

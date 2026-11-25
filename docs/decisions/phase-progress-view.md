@@ -3,6 +3,7 @@ id: adr-phase-progress-view
 title: Show phase and task progress in the live run view
 type: decision
 summary: Give the dashboard the design's phase and task plan up front, then keep it current from the run events it already receives.
+area: tui
 ---
 
 # Show phase and task progress in the live run view

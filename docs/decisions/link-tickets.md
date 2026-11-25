@@ -3,6 +3,7 @@ id: adr-link-tickets
 title: Link changes to tickets and fetch their context
 type: decision
 summary: Link a change to tickets in its proposal front matter and fetch their text as context on demand.
+area: changes
 ---
 
 # Link changes to tickets and fetch their context

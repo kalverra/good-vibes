@@ -4,6 +4,7 @@ status: designed
 created: "2026-11-11"
 depends_on:
     - reuse-check-results
+area: review
 complexity: high
 risk: medium
 ---

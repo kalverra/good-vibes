@@ -3,6 +3,7 @@ id: adr-effort-ratings
 title: Rate changes and phases by effort
 type: decision
 summary: Add an optional effort rating to the proposal, the design, and each phase in the design's TODO.
+area: review
 ---
 
 # Rate changes and phases by effort

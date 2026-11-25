@@ -10,6 +10,7 @@ touched:
 related:
     - glossary
     - orchestrated-runs
+area: orchestration
 ---
 
 # One round loop for tasks, phase reviews, integration, and the final gate

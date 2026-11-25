@@ -2,6 +2,7 @@
 slug: stacked-runs
 status: proposed
 created: 2026-11-13
+area: runs
 complexity: high
 risk: high
 ---

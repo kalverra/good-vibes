@@ -3,6 +3,7 @@ id: adr-final-gate
 title: Add a final gate to orchestrated runs
 type: decision
 summary: Add a final stage to the orchestrated loop that runs after the last phase's handoff and before the run is marked done.
+area: review
 ---
 
 # Add a final gate to orchestrated runs

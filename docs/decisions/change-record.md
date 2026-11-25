@@ -12,6 +12,7 @@ related:
     - change-lifecycle
     - commands
     - orchestrated-runs
+area: changes
 ---
 
 # Read a change's record through one module

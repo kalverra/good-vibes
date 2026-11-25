@@ -14,6 +14,7 @@ related:
     - commands
     - config
     - orchestrated-runs
+area: changes
 ---
 
 # Write standard, why-focused commit messages for runs

@@ -3,6 +3,7 @@ id: adr-herdr-mmdc-path
 title: Pin mmdc for Herdr diagram rendering
 type: decision
 summary: Extend the existing installation-time binary pinning to mmdc.
+area: herdr
 ---
 
 # Pin mmdc for Herdr diagram rendering

@@ -3,6 +3,7 @@ id: adr-optional-accept-link
 title: Make the acceptance link optional
 type: decision
 summary: Make `--in` optional.
+area: changes
 ---
 
 # Make the acceptance link optional

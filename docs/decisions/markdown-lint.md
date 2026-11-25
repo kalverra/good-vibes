@@ -3,6 +3,7 @@ id: adr-markdown-lint
 title: Lint Markdown with rumdl
 type: decision
 summary: Adopt rumdl as the Markdown linter.
+area: docs
 ---
 
 # Lint Markdown with rumdl

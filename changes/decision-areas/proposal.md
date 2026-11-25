@@ -7,6 +7,7 @@ accepted_by:
 accepted_at: "2026-11-25T18:47:42Z"
 amends:
     - glossary
+area: docs
 complexity: medium
 risk: medium
 ---

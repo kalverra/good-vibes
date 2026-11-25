@@ -3,6 +3,7 @@ id: adr-batch-close
 title: Draft close-outs during the run and close changes together
 type: decision
 summary: Add one agent turn after the final gate approves.
+area: runs
 ---
 
 # Draft close-outs during the run and close changes together

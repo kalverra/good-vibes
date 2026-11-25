@@ -21,6 +21,7 @@ related:
     - git-hooks
     - living-docs
     - orchestrated-runs
+area: docs
 ---
 
 # Give the flow's document shape one leaf module

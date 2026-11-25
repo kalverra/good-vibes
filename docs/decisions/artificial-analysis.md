@@ -3,6 +3,7 @@ id: adr-artificial-analysis
 title: Show Artificial Analysis data in the model picker
 type: decision
 summary: Add Artificial Analysis as an optional quality data source.
+area: agents
 ---
 
 # Show Artificial Analysis data in the model picker

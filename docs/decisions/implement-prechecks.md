@@ -17,6 +17,7 @@ related:
     - glossary
     - implement-sessions
     - orchestrated-runs
+area: orchestration
 ---
 
 # Check run readiness before starting agents

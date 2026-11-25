@@ -3,6 +3,7 @@ id: adr-generated-docs
 title: Check generated doc regions against their generators
 type: decision
 summary: 'Borrow the pattern of Cog and markdown-magic: a pair of comment markers names a region, config maps the region''s name to a command, and good-vibes replaces the region with the command''s output.'
+area: docs
 ---
 
 # Check generated doc regions against their generators

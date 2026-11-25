@@ -14,6 +14,7 @@ related:
     - glossary
     - herdr
     - orchestrated-runs
+area: orchestration
 ---
 
 # One recorder for lane position, events, and saves

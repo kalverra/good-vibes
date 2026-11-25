@@ -5,6 +5,7 @@ created: 2026-11-25
 complexity: medium
 risk: medium
 amends: [architecture, readme]
+area: docs
 ---
 
 # Add REVIEW.md and SECURITY.md as high-level docs

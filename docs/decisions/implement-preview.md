@@ -3,6 +3,7 @@ id: adr-implement-preview
 title: Preview the plan and agents before implement starts
 type: decision
 summary: Always show a preview and selection screen before an implementation session starts, on a terminal.
+area: orchestration
 ---
 
 # Preview the plan and agents before implement starts

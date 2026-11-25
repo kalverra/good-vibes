@@ -3,6 +3,7 @@ id: adr-harness-adapters
 title: Harness adapters for batch runs
 type: decision
 summary: Extend `harness.Request` instead of adding a second interface.
+area: agents
 ---
 
 # Harness adapters for batch runs

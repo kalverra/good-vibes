@@ -16,6 +16,7 @@ related:
     - glossary
     - herdr
     - orchestrated-runs
+area: runs
 ---
 
 # One effective run policy for the loop and every view

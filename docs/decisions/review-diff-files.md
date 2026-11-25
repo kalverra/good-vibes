@@ -16,6 +16,7 @@ related:
     - config
     - glossary
     - orchestrated-runs
+area: review
 ---
 
 # Hand reviewers the diff as files, not prompt text

@@ -3,6 +3,7 @@ id: adr-simplify-implement-agent-selection
 title: Simplify implement agent selection
 type: decision
 summary: Make the run-wide worker and reviewer lineup the primary workflow.
+area: orchestration
 ---
 
 # Simplify implement agent selection

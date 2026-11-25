@@ -3,6 +3,7 @@ id: adr-herdr-agent-names
 title: Human agent names for Herdr runs
 type: decision
 summary: Replace the `gv-<role>-<hash>` naming scheme with readable names shaped as `<change>-<role>-phase<phase>`.
+area: herdr
 ---
 
 # Human agent names for Herdr runs

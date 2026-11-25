@@ -3,6 +3,8 @@ id: adr-agy-reviewer-permissions
 title: Fix Antigravity reviewer permission blocks and Herdr blocked sends
 type: decision
 summary: Map `edit` permissions in the Antigravity harness adapter to `--mode accept-edits`, matching Claude Code's `acceptEdits` behavior while keeping `read-only` on `--mode plan` and `yolo` on `--dangerously-skip-permissions`.
+area: agents
+replaces: [adr-herdr-app]
 ---
 
 # Fix Antigravity reviewer permission blocks and Herdr blocked sends

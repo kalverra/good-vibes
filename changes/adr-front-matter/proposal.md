@@ -7,6 +7,7 @@ accepted_by:
 accepted_at: "2026-11-25T19:03:38Z"
 depends_on:
     - decision-areas
+area: docs
 complexity: medium
 risk: medium
 ---

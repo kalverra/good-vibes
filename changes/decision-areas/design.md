@@ -228,7 +228,7 @@ it)
 - [x] Add the embedded `areas` skill, install it with `init` and `update`, test it is listed and names both commands,
   and refresh the repo's installed skills with `good-vibes update`. Docs: a guide, `guides/reorganize-adr-areas.md`,
   for when to reorganize and how to run the flow; `guides/agent-access.md` where it lists the skills.
-- [ ] Run the skill on this repo. Propose an area list with a one-line summary each and ask a person to approve it (a
+- [x] Run the skill on this repo. Propose an area list with a one-line summary each and ask a person to approve it (a
       blocker in an orchestrated run) before writing anything. Then declare it in `good-vibes.toml`, assign every ADR
       with `docs area set`, set `replaces` on each ADR whose prose says it replaces another, set `area` on every open
       change and on this change's own proposal, and run `good-vibes docs index`. `docs lint`, `check`, and `docs index`

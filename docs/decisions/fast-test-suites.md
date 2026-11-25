@@ -3,6 +3,7 @@ id: adr-fast-test-suites
 title: Make the orchestrate and herdr test suites fast
 type: decision
 summary: Build the orchestrate test repository once per package run and copy it for each test, then cut the `git` calls each test makes.
+area: review
 ---
 
 # Make the orchestrate and herdr test suites fast

@@ -3,6 +3,7 @@ id: adr-resume-final-gate
 title: Recover stopped runs past the last task
 type: decision
 summary: Make the resume path aware of post-task run stages (the final gate and parallel-group integration) instead of treating an all-checked TODO as finished.
+area: runs
 ---
 
 # Recover stopped runs past the last task

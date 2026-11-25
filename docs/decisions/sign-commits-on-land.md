@@ -3,6 +3,7 @@ id: adr-sign-commits-on-land
 title: Sign commits on the landing screen
 type: decision
 summary: Add a sign option and signing step to the landing screen that replays the run branch with signatures using the current commit grouping, then returns to the landing screen with the updated commit status.
+area: runs
 ---
 
 # Sign commits on the landing screen

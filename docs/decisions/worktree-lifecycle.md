@@ -3,6 +3,7 @@ id: adr-worktree-lifecycle
 title: Worktree Lifecycle and Post-Run Landing
 type: decision
 summary: Treat the linked worktree as ephemeral execution state that exists only while a run has uncommitted work.
+area: runs
 ---
 
 # Worktree Lifecycle and Post-Run Landing

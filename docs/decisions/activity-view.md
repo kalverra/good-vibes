@@ -3,6 +3,7 @@ id: adr-activity-view
 title: Show what agents are doing, and let a person step in
 type: decision
 summary: Add a small narration seam in the harness layer.
+area: tui
 ---
 
 # Show what agents are doing, and let a person step in

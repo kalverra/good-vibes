@@ -3,6 +3,7 @@ id: adr-doc-name-check
 title: Check that names in docs still exist
 type: decision
 summary: Teach lint to read code spans.
+area: docs
 ---
 
 # Check that names in docs still exist
