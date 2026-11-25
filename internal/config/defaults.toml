@@ -102,15 +102,22 @@ call_timeout = "30m"
 max_run_duration = "0s"
 # Readiness checks that must pass before implement starts an agent. Each table
 # is one named check. run is a shell command from the project root; remedy is
-# shown when it fails; timeout defaults to 10s. Set each_turn = true to run the
-# check again before every worker turn, from the run worktree; those checks
-# default to a 5s timeout. A session has no worker turns, so each_turn has no
-# effect there. A project can set disabled = true to suppress a user-wide check
-# of the same name.
-# [implement.pre_checks.lint]
-# run = "golangci-lint run ./..."
-# remedy = "Fix the lint errors, then rerun implement."
-# timeout = "120s"
+# shown when it fails; timeout defaults to 10s. A pre-check reads machine state
+# and never the project's code: a tool is present, auth is valid, a gate is
+# open. Set each_turn = true to run the check again before every worker turn,
+# from the run worktree; those checks default to a 5s timeout, may not set a
+# longer one, and may not repeat a verify or final-gate command. Any check
+# slower than two seconds prints a warning. A session has no worker turns, so
+# each_turn has no effect there. A project can set disabled = true to suppress
+# a user-wide check of the same name.
+# [implement.pre_checks.focus]
+# run = "agents focus gate | grep -q '\"decision\":\"allow\"'"
+# remedy = "Open the focus gate with `agents focus allow`, then rerun implement."
+# each_turn = true
+#
+# [implement.pre_checks.tools]
+# run = "command -v go && command -v golangci-lint"
+# remedy = "Install the missing tool, then rerun implement."
 # The gate the binary runs after each worker turn. Each check is one named
 # command. A check marked fix = true runs first, one at a time in config order,
 # may rewrite files, and still gates on its exit status. quick is a narrower

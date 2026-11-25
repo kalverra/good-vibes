@@ -219,30 +219,39 @@ prices still come from models.dev.
 check: `run` is the shell command, `remedy` says what to do when it fails, and optional `timeout`, `each_turn`, and
 `disabled` complete the entry.
 
+A pre-check reads machine state, never the project's code: whether a tool is present, auth is valid, or a gate is
+open. Building, linting, and testing belong to the verify gate. Keep every check read-only and fast.
+
 ```toml
-[implement.pre_checks.lint]
-run = "golangci-lint run ./..."
-remedy = "Fix the lint errors, then rerun implement."
-timeout = "120s"                                     # optional; default 10s
+[implement.pre_checks.focus]
+run = "agents focus gate | grep -q '\"decision\":\"allow\"'"
+remedy = "Open the focus gate with `agents focus allow`, then rerun implement."
+each_turn = true
+
+[implement.pre_checks.tools]
+run = "command -v go && command -v golangci-lint"
+remedy = "Install the missing tool, then rerun implement."
 ```
 
 The session validates the change first, then runs each enabled check in name order from the project root with the
 process environment. Every check still runs after a failure, so one start reports every unready condition with its
 output and remedy. A failure stops the session before it resolves a harness or marks the change `implementing`.
-Orchestrated starts and resumes run the same checks before the run is claimed; see
-[readiness checks](../concepts/orchestrated-runs.md#readiness-checks). A check that exceeds its timeout is reported as a
-failure and the next check still runs. `--print` never runs a check.
+Orchestrated starts and resumes run the same checks before the run is claimed; see [readiness
+checks](../concepts/orchestrated-runs.md#readiness-checks). A check over its timeout fails and the next check still
+runs. `--print` never runs a check.
 
-Set `each_turn = true` on an orchestrated check to run it again before every worker turn. The per-turn pass runs from
-the run worktree, not the project root, and keeps the same output and remedy. A per-turn check defaults to a 5s timeout.
-Its failure stops the run before the turn, so the cursor stays at the work step and a plain resume reruns the same turn.
-A session has no round loop, so `each_turn` has no effect there.
+A check defaults to a 10s timeout. Set `each_turn = true` on an orchestrated check to run it again before every worker
+turn. The per-turn pass runs from the run worktree, not the project root, and keeps the same output and remedy. It
+defaults to a 5s timeout, may not set a longer one, and may not repeat a command in `implement.verify` or
+`implement.final.verify`. Its failure stops the run before the turn, so the cursor stays at the work step and a plain
+resume reruns the same turn. A session has no round loop, so `each_turn` has no effect there. Any check slower than two
+seconds prints a warning naming the check and its time; the warning changes no pass or fail result.
 
 The checks merge by name across config layers. A project entry with the same name overrides only the keys it sets, so a
 project can change one remedy or suppress an inherited user-wide check:
 
 ```toml
-[implement.pre_checks.lint]
+[implement.pre_checks.focus]
 disabled = true
 ```
 

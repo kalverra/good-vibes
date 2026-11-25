@@ -241,7 +241,7 @@ configured command)
 - [x] Add the `each_turn` limits to `validatePreChecks` (the 5s cap and the verify and final-gate duplicate check) and
       the `Warn` hook for a check slower than two seconds, wired to the run's report line and the session's output.
       Cover the "Config limits" and "Slow check warning" scenarios.
-- [ ] Docs: in `docs/reference/config.md` and the `defaults.toml` comment, replace the `lint` pre-check example (it runs
+- [x] Docs: in `docs/reference/config.md` and the `defaults.toml` comment, replace the `lint` pre-check example (it runs
       `golangci-lint run ./...` with a 120s timeout, the pattern the limits forbid) with a focus-gate example and a
       tool-present example. Say that a pre-check reads machine state and never the project's code, that `each_turn`
       checks are capped at 5s and may not repeat a verify command, and that any check over two seconds prints a warning.
