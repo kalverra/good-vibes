@@ -339,9 +339,20 @@ func TestRunCloseoutBlockedTurnResumesTheSameTurn(t *testing.T) {
 	t.Parallel()
 	dir, cfg := newRunProjectWithDesign(t, runOnePhaseDesign)
 	cfg.Implement.Closeout.Enabled = true
+	require.NoError(t, fsx.WriteFile(
+		filepath.Join(dir, "custom-closeout.md"),
+		[]byte("Custom closeout for {{.Slug}}.\n"),
+	))
+	cfg.Implement.Prompts.Closeout = "custom-closeout.md"
 	blocking := &fakeHarness{
 		blockWorkerCall: 2,
 		usage:           &harness.Usage{InputTokens: 7, OutputTokens: 3, HasCost: true, CostUSD: 0.02},
+		onBlock: func(req harness.Request) error {
+			if req.Step.Kind != orchestrate.StepCloseout {
+				return nil
+			}
+			return writeBlockRequest(req, "Is the close-out summary complete?", "Confirm and resume.")
+		},
 	}
 
 	stopped, output, err := startRun(t, dir, cfg, blocking, false)
@@ -350,7 +361,16 @@ func TestRunCloseoutBlockedTurnResumesTheSameTurn(t *testing.T) {
 	require.NotNil(t, stopped.Closeout)
 	assert.Equal(t, closing.CloseoutPending, stopped.Closeout.Status)
 	assert.Equal(t, "worker", stopped.Pending)
+	require.NotNil(t, stopped.Blocker)
+	assert.Equal(t, "Is the close-out summary complete?", stopped.Blocker.Question)
+	assert.Equal(t, "Confirm and resume.", stopped.Blocker.Remedy)
 	assert.Equal(t, 7, stopped.Closeout.Usage.InputTokens, "the blocked turn's spend reaches the rollup")
+	blockedTurns := closeoutRequests(blocking)
+	require.Len(t, blockedTurns, 1)
+	assert.Contains(t, blockedTurns[0].Prompt, "Custom closeout for rate-limit-api.",
+		"a custom template still runs")
+	assert.True(t, promptEndsWithBlockSection(blockedTurns[0].Prompt),
+		"the blocker guidance follows a custom template")
 
 	resumed := &fakeHarness{}
 	run, output, err := startRun(t, dir, cfg, resumed, true)
@@ -359,6 +379,8 @@ func TestRunCloseoutBlockedTurnResumesTheSameTurn(t *testing.T) {
 	require.NotNil(t, run.Closeout)
 	assert.Equal(t, closing.CloseoutWritten, run.Closeout.Status)
 	assert.Equal(t, 7, run.Closeout.Usage.InputTokens, "the resume keeps the stopped turn's spend")
+	assert.Empty(t, run.Pending)
+	assert.Nil(t, run.Blocker, "a successful close-out clears the blocker")
 
 	turns := closeoutRequests(resumed)
 	require.Len(t, turns, 1)

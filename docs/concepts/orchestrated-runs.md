@@ -25,10 +25,10 @@ covers:
   - internal/tui/styles.go
   - internal/watch
 budget:
-  max_lines: 1240
+  max_lines: 1265
   max_spans_per_100_lines: 70
   extra_fences: [toml, sh, markdown]
-  reason: The run loop has many knobs and no reference doc yet; the diff-packet layout and saved prompt need describing here until a run-loop reference exists.
+  reason: The run loop has many knobs and no reference doc yet; the diff-packet layout, saved prompt, and blocker protocol need describing here until a run-loop reference exists.
 ---
 
 # Orchestrated runs
@@ -444,6 +444,26 @@ its fix turn with the saved findings, not at an approved task.
 `--resume` takes the newest run for the change; `--run <id>` picks one when several exist. `status` and the stop reason
 print the run id and the command that continues it.
 
+### Blocked turns
+
+Every orchestrated turn's prompt ends with an `## If you need a person` section and an absolute path under the lane's
+own run folder, such as `.good-vibes/runs/<id>/blockers/worker-p1-t1-a1.json`. If a decision, permission, or missing
+information prevents the turn from finishing, the agent writes that file with a `question` and an optional `remedy`,
+then ends. A valid file marks the turn blocked after the harness returns, including a headless clean exit. The binary
+reads and consumes it, so a resume cannot apply the same request twice. A missing file changes nothing; malformed JSON,
+unknown fields, an empty question, or oversized text stops the turn with an error that names the file.
+
+The saved blocker names the role, the hosted agent when one exists, and the question and remedy. It is saved for a
+prompted or unprompted block and does not change `Pending`, which stays the prompt-replay marker: a hosted turn already
+blocked in its pane is settled on resume, while a turn that already ended gets one fresh prompt in the same saved
+conversation. A repeated hosted block without a new request keeps the saved question and remedy and refreshes the agent
+name. A successful unblocked turn clears both markers; an unblocked turn that later fails a check or exits nonzero
+clears the blocker but leaves `Pending` alone, so settling an error never replays a live prompt.
+
+The stop reason is short: `worker needs you: <question>` when the turn wrote a request, or `worker is blocked in Herdr
+agent <name>` without one. The run id and resume command stay in the next-step line. The request file lives inside the
+lane worktree and is ignored run metadata, never part of a checkpoint or review diff.
+
 ### Reviewer prompts
 
 Reviewers get the design, the diff packet, and a one-line verify summary that names each check's duration, skipped
@@ -761,7 +781,8 @@ that cannot open warns once and leaves the agents as sub-agents in Herdr's own U
 multiplexer, agent panes split from the run pane and never take focus, and `implement.herdr_split` picks `right` or
 `down`; the direction applies only to the multiplexer.
 
-When an interactive agent waits for a permission or a question, the run stops and names the agent. Answer it (open it in
+When an interactive agent waits for a permission or a question, the run stops and names the agent. The stop carries the
+saved question and optional remedy when the turn wrote a request, and the agent name otherwise. Answer it (open it in
 the app, or its pane), then resume: press **Resume** on the panel, or run `--resume`. A turn that was already running is
 settled instead of repeating its prompt. A startup dialog, which blocks before the prompt is sent, is answered the same
 way; the resume sends the prompt then. Multiplexer panes stay open after the run so you can read the last turn;

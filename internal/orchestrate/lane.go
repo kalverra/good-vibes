@@ -358,36 +358,58 @@ func (l *lane) resumePending(role string) bool {
 	return l.r.opts.Plan != nil && l.cur().Pending == role
 }
 
-// clearPending drops a pending turn marker and saves it, so a later crash
-// cannot settle the same turn twice.
-func (l *lane) clearPending(role string) error {
-	if l.cur().Pending != role {
+// clearBlocked drops a completed turn's pending and blocker markers. A
+// successful unblocked turn no longer waits on a person.
+func (l *lane) clearBlocked(role string) error {
+	cur := l.cur()
+	hasPending := cur.Pending == role
+	hasBlocker := cur.Blocker != nil && cur.Blocker.Role == role
+	if !hasPending && !hasBlocker {
 		return nil
 	}
-	l.cur().Pending = ""
-	return l.save()
+	return l.recorder().SaveWith(func(cur *Cursor) {
+		if cur.Pending == role {
+			cur.Pending = ""
+		}
+		if cur.Blocker != nil && cur.Blocker.Role == role {
+			cur.Blocker = nil
+		}
+	})
 }
 
-// stopBlocked records whether the role's prompt was in flight, then stops.
-func (l *lane) stopBlocked(role, agent string, prompted bool) error {
-	if prompted {
-		l.cur().Pending = role
-	} else if l.cur().Pending == role {
-		l.cur().Pending = ""
+// clearBlocker drops only the blocker marker. An unblocked turn that later
+// fails still no longer waits on that answer, but its pending marker stays so
+// a settle error never replays an in-flight prompt.
+func (l *lane) clearBlocker(role string) error {
+	cur := l.cur()
+	if cur.Blocker == nil || cur.Blocker.Role != role {
+		return nil
 	}
-	if err := l.save(); err != nil {
+	return l.recorder().SaveWith(func(cur *Cursor) {
+		if cur.Blocker != nil && cur.Blocker.Role == role {
+			cur.Blocker = nil
+		}
+	})
+}
+
+// stopBlocked saves whether the role's prompt was in flight and who needs a
+// person, then stops with a short reason.
+func (l *lane) stopBlocked(
+	role, agent string,
+	prompted bool,
+	request *harness.BlockRequest,
+) error {
+	if err := l.recorder().SaveWith(func(cur *Cursor) {
+		if prompted {
+			cur.Pending = role
+		} else if cur.Pending == role {
+			cur.Pending = ""
+		}
+		cur.Blocker = nextBlocker(cur.Blocker, role, agent, request)
+	}); err != nil {
 		return err
 	}
-	target := role
-	if agent != "" {
-		target = fmt.Sprintf("%s in Herdr agent %s", role, agent)
-	}
-	return l.recorder().Stop(fmt.Sprintf(
-		"%s is blocked; answer it in its pane, then run `good-vibes implement %s --run %s`",
-		target,
-		l.r.opts.Slug,
-		l.runID(),
-	))
+	return l.recorder().Stop(blockedReason(role, agent, request))
 }
 
 // lastCheckpointBase is the commit a task review diff starts from, or the run
@@ -961,6 +983,9 @@ func (l *lane) endPhase(ctx context.Context, phase change.Phase) error {
 	// again.
 	if l.cur().Pending == "worker" && l.cur().Step != StepCloseout {
 		l.cur().Pending = ""
+		if l.cur().Blocker != nil && l.cur().Blocker.Role == "worker" {
+			l.cur().Blocker = nil
+		}
 		l.clearTask()
 		if err := l.save(); err != nil {
 			return err
@@ -1553,12 +1578,19 @@ func (l *lane) runWorker(ctx context.Context, prompt, logName string, step harne
 		stream:  true,
 	})
 	if err != nil {
+		if clearErr := l.clearBlocker("worker"); clearErr != nil {
+			return fmt.Errorf("%w (and clearing the blocker failed: %w)", err, clearErr)
+		}
 		return l.recorder().Stop(err.Error())
 	}
 	if result.Blocked {
-		return l.stopBlocked("worker", result.Agent, result.Prompted)
+		if result.Session != "" {
+			l.cur().Sessions["worker"] = result.Session
+			l.observeSession(0, role, result.Session)
+		}
+		return l.stopBlocked("worker", result.Agent, result.Prompted, result.BlockRequest)
 	}
-	if err := l.clearPending("worker"); err != nil {
+	if err := l.clearBlocked("worker"); err != nil {
 		return err
 	}
 	if result.Session != "" {
@@ -2139,7 +2171,13 @@ func (l *lane) runReviewers(ctx context.Context, turns []reviewerTurn) ([]Verdic
 				return
 			}
 			if result.Blocked {
-				outcomes[i] = reviewerOutcome{blocked: true, prompted: result.Prompted, agent: result.Agent}
+				outcomes[i] = reviewerOutcome{
+					blocked:  true,
+					prompted: result.Prompted,
+					agent:    result.Agent,
+					request:  result.BlockRequest,
+					session:  result.Session,
+				}
 				return
 			}
 			archiveFile(reviewer.path, reviewer.archivePath)
@@ -2159,6 +2197,7 @@ func (l *lane) runReviewers(ctx context.Context, turns []reviewerTurn) ([]Verdic
 
 	verdicts := make([]Verdict, 0, len(turns))
 	blockedRole, blockedAgent, blockedPrompted := "", "", false
+	var blockedRequest *harness.BlockRequest
 	for i, outcome := range outcomes {
 		agent := turns[i].agentNumber(i)
 		if outcome.err != nil {
@@ -2168,6 +2207,14 @@ func (l *lane) runReviewers(ctx context.Context, turns []reviewerTurn) ([]Verdic
 				event.State = AgentFailed
 				event.Detail = outcome.err.Error()
 			})
+			if clearErr := l.clearBlocker(turns[i].roleKey); clearErr != nil {
+				return nil, fmt.Errorf(
+					"reviewer %d: %w (and clearing the blocker failed: %w)",
+					agent,
+					outcome.err,
+					clearErr,
+				)
+			}
 			return nil, fmt.Errorf("reviewer %d: %w", agent, outcome.err)
 		}
 		if outcome.blocked {
@@ -2176,8 +2223,13 @@ func (l *lane) runReviewers(ctx context.Context, turns []reviewerTurn) ([]Verdic
 				event.AgentRole = turns[i].role
 				event.State = AgentBlocked
 			})
+			if outcome.session != "" {
+				l.cur().Sessions[turns[i].sessionKey] = outcome.session
+				l.observeSession(agent, turns[i].role, outcome.session)
+			}
 			if blockedRole == "" {
 				blockedRole, blockedAgent, blockedPrompted = turns[i].roleKey, outcome.agent, outcome.prompted
+				blockedRequest = outcome.request
 			}
 			continue
 		}
@@ -2200,13 +2252,13 @@ func (l *lane) runReviewers(ctx context.Context, turns []reviewerTurn) ([]Verdic
 			l.cur().Sessions[turns[i].sessionKey] = outcome.session
 			l.observeSession(agent, role, outcome.session)
 		}
-		if err := l.clearPending(turns[i].roleKey); err != nil {
+		if err := l.clearBlocked(turns[i].roleKey); err != nil {
 			return nil, err
 		}
 		verdicts = append(verdicts, outcome.verdict)
 	}
 	if blockedRole != "" {
-		return nil, l.stopBlocked(blockedRole, blockedAgent, blockedPrompted)
+		return nil, l.stopBlocked(blockedRole, blockedAgent, blockedPrompted, blockedRequest)
 	}
 	return verdicts, nil
 }
@@ -2266,6 +2318,11 @@ func (l *lane) callHarness(ctx context.Context, t turn) (harness.Result, error) 
 	defer func() { _ = logFile.Close() }()
 
 	req := t.req
+	requestPath, err := l.prepareBlockRequest(t.logName)
+	if err != nil {
+		return harness.Result{}, err
+	}
+	req.Prompt = blockRequestPrompt(req.Prompt, requestPath)
 	narrate := narratorFor(t.adapter, req.Dir)
 	// A narrator is useful even without a display: it decodes streamed usage, so
 	// plain mode and Herdr panes still get per-role token and cost totals.
@@ -2352,6 +2409,14 @@ func (l *lane) callHarness(ctx context.Context, t turn) (harness.Result, error) 
 			result.ExitCode,
 			l.transcriptHint(t.logName),
 		)
+	}
+	request, err := readBlockRequest(requestPath)
+	if err != nil {
+		return result, fmt.Errorf("%s: %w", t.role, err)
+	}
+	if request != nil {
+		result.Blocked = true
+		result.BlockRequest = request
 	}
 	return result, nil
 }

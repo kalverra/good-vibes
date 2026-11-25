@@ -393,6 +393,9 @@ func (l *lane) runCloseout(ctx context.Context, prompt, logName string) error {
 		stream:  true,
 	})
 	if err != nil {
+		if clearErr := l.clearBlocker("worker"); clearErr != nil {
+			return fmt.Errorf("%w (and clearing the blocker failed: %w)", err, clearErr)
+		}
 		// A canceled run is a person's call, not a close-out problem.
 		if ctx.Err() != nil {
 			return l.recorder().Stop(stopReason(ctx))
@@ -400,9 +403,13 @@ func (l *lane) runCloseout(ctx context.Context, prompt, logName string) error {
 		return err
 	}
 	if result.Blocked {
-		return l.stopBlocked("worker", result.Agent, result.Prompted)
+		if result.Session != "" {
+			l.cur().Sessions["worker"] = result.Session
+			l.observeSession(0, role, result.Session)
+		}
+		return l.stopBlocked("worker", result.Agent, result.Prompted, result.BlockRequest)
 	}
-	if err := l.clearPending("worker"); err != nil {
+	if err := l.clearBlocked("worker"); err != nil {
 		return err
 	}
 	if result.Session != "" {

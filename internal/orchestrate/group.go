@@ -660,6 +660,7 @@ func refToken(name string) string {
 // shares memory with a running lane.
 func cloneLaneState(state LaneState) LaneState {
 	state.Sessions = maps.Clone(state.Sessions)
+	state.Blocker = cloneBlocker(state.Blocker)
 	state.Checkpoints = slices.Clone(state.Checkpoints)
 	for i := range state.Checkpoints {
 		state.Checkpoints[i].Usage.Roles = maps.Clone(state.Checkpoints[i].Usage.Roles)

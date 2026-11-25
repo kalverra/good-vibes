@@ -285,7 +285,7 @@ Complexity: high (adds an agent protocol and joins prompt replay, recorder stops
 Risk: high (a mistake can duplicate a live turn or lose blocker state; hosted, headless, resume, and race tests cover
 the critical paths, but crash recovery is only partly testable)
 
-- [ ] Add the explicit per-turn blocker request through `callHarness`, the cursor's separate `Blocker` and `Pending`
+- [x] Add the explicit per-turn blocker request through `callHarness`, the cursor's separate `Blocker` and `Pending`
       lifecycle, blocker-aware recorder stops and `EventStopped`, and successful-turn clearing. Cover explicit headless
       requests, prompted and unprompted hosted blocks, repeated blocks, malformed requests, custom prompts, and parallel
       reviewers and lanes. Add `Blocker` to `GLOSSARY.md` and update the blocker and resume sections of

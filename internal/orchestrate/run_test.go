@@ -28,6 +28,25 @@ import (
 
 const runSlug = "rate-limit-api"
 
+// blockSection starts the explicit blocker guidance callHarness appends to
+// every turn prompt. Tests compare the saved template without it.
+const blockSection = "\n\n## If you need a person\n"
+
+// promptTemplate returns the prompt before the appended blocker guidance.
+func promptTemplate(prompt string) string {
+	before, _, _ := strings.Cut(prompt, blockSection)
+	return before
+}
+
+// promptEndsWithBlockSection reports whether the prompt ends with the blocker
+// guidance.
+func promptEndsWithBlockSection(prompt string) bool {
+	return strings.HasSuffix(
+		strings.TrimSpace(prompt),
+		"Then end your turn. Do not guess or start other work. Remedy is optional.",
+	)
+}
+
 // glossaryRunLine is a glossary definition the guard compares against.
 const glossaryRunLine = "One orchestrated execution of a change's TODO in its own worktree.\n"
 
@@ -124,6 +143,14 @@ type fakeHarness struct {
 	blockWorkerCall   int
 	blockReviewerCall int
 	blockBeforePrompt bool
+	// block overrides the call-number checks when set, so a test can block a
+	// role or phase and can block more than one parallel turn.
+	block func(req harness.Request) bool
+	// onBlock runs before a blocked result returns. Tests use it to write an
+	// explicit request at the path callHarness put in the prompt.
+	onBlock func(req harness.Request) error
+	// agent overrides the reported Herdr agent name.
+	agent             string
 	workerExit        int
 	workerOutput      string
 	skipWorkWrite     bool
@@ -180,6 +207,9 @@ func (f *fakeHarness) Run(_ context.Context, req harness.Request) (harness.Resul
 		blocked = f.blockWorkerCall == count
 	}
 	f.mu.Unlock()
+	if f.block != nil {
+		blocked = f.block(req)
+	}
 	if f.onRequest != nil {
 		if err := f.onRequest(req); err != nil {
 			return harness.Result{}, err
@@ -191,10 +221,19 @@ func (f *fakeHarness) Run(_ context.Context, req harness.Request) (harness.Resul
 		_, _ = fmt.Fprintln(req.Stdout, "usage")
 	}
 	if blocked {
+		if f.onBlock != nil {
+			if err := f.onBlock(req); err != nil {
+				return harness.Result{}, err
+			}
+		}
+		agent := fmt.Sprintf("%s-%s-phase%d", runSlug, req.Role, req.Step.Phase)
+		if f.agent != "" {
+			agent = f.agent
+		}
 		return harness.Result{
 			Blocked:  true,
 			Prompted: !f.blockBeforePrompt,
-			Agent:    fmt.Sprintf("%s-%s-phase%d", runSlug, req.Role, req.Step.Phase),
+			Agent:    agent,
 		}, nil
 	}
 
@@ -2163,14 +2202,16 @@ func TestRunDiffPacketKeepsReviewerPromptsSmall(t *testing.T) {
 		assert.Less(t, len(request.Prompt), 32*1024, "the prompt fits one argv string")
 		assert.NotContains(t, request.Prompt, "BIG-MARKER", "no source patch text")
 		assert.NotContains(t, request.Prompt, "GO-SUM-MARKER", "no generated patch text")
+		assert.True(t, promptEndsWithBlockSection(request.Prompt),
+			"the explicit blocker request is the last prompt section")
 	}
 	for _, request := range finals {
 		assert.Less(t, strings.Index(request.Prompt, "## Verdict"),
 			strings.Index(request.Prompt, "## Diff"), "the verdict comes before the diff")
-		assert.True(t,
-			strings.HasSuffix(strings.TrimSpace(request.Prompt),
-				"Do not call read_file or run commands to inspect the file you just wrote."),
-			"the closing block is last")
+		assert.Less(t,
+			strings.Index(request.Prompt, "Do not call read_file"),
+			strings.Index(request.Prompt, "## If you need a person"),
+			"the role's closing block comes before the blocker guidance")
 	}
 
 	packetDir := filepath.Join(runWorktree(t, dir), ".good-vibes", "runs", run.ID, "diffs", "final-r1")
@@ -2213,9 +2254,11 @@ func TestRunDiffPacketKeepsReviewerPromptsSmall(t *testing.T) {
 		promptName := strings.TrimSuffix(name, ".md") + ".prompt.md"
 		promptName = strings.Replace(promptName, "final-review-", "final-r1-", 1)
 		promptPath := filepath.Join(runWorktree(t, dir), ".good-vibes", "runs", run.ID, promptName)
-		assert.Equal(t, request.Prompt, readDesign(t, promptPath), "the saved prompt is the prompt sent")
+		assert.Equal(t, promptTemplate(request.Prompt), readDesign(t, promptPath),
+			"the saved prompt is the role template")
 		archived := filepath.Join(dir, ".good-vibes", "runs", run.ID, promptName)
-		assert.Equal(t, request.Prompt, readDesign(t, archived), "the run folder keeps the prompt")
+		assert.Equal(t, promptTemplate(request.Prompt), readDesign(t, archived),
+			"the run folder keeps the prompt template")
 	}
 }
 
@@ -2275,10 +2318,12 @@ func TestRunTaskAndPhaseReviewPromptsStaySmall(t *testing.T) {
 				assert.NotContains(t, request.Prompt, "GO-SUM-MARKER", "no generated patch text")
 				assert.Less(t, strings.Index(request.Prompt, "## Verdict"),
 					strings.Index(request.Prompt, "## Diff"), "the verdict comes before the diff")
-				assert.True(t,
-					strings.HasSuffix(strings.TrimSpace(request.Prompt),
-						"Do not call read_file or run commands to inspect the file you just wrote."),
-					"the closing block is last")
+				assert.Less(t,
+					strings.Index(request.Prompt, "Do not call read_file"),
+					strings.Index(request.Prompt, "## If you need a person"),
+					"the role's closing block comes before the blocker guidance")
+				assert.True(t, promptEndsWithBlockSection(request.Prompt),
+					"the explicit blocker request is the last prompt section")
 			}
 
 			packetDir := filepath.Join(runWorktree(t, dir), ".good-vibes", "runs", run.ID, "diffs", tc.stem)
@@ -2289,9 +2334,11 @@ func TestRunTaskAndPhaseReviewPromptsStaySmall(t *testing.T) {
 
 			promptName := tc.stem + "-1.prompt.md"
 			promptPath := filepath.Join(runWorktree(t, dir), ".good-vibes", "runs", run.ID, promptName)
-			assert.Equal(t, reviews[0].Prompt, readDesign(t, promptPath), "the saved prompt is the prompt sent")
+			assert.Equal(t, promptTemplate(reviews[0].Prompt), readDesign(t, promptPath),
+				"the saved prompt is the role template")
 			archived := filepath.Join(dir, ".good-vibes", "runs", run.ID, promptName)
-			assert.Equal(t, reviews[0].Prompt, readDesign(t, archived), "the run folder keeps the prompt")
+			assert.Equal(t, promptTemplate(reviews[0].Prompt), readDesign(t, archived),
+				"the run folder keeps the prompt template")
 		})
 	}
 }
@@ -2334,7 +2381,8 @@ func TestRunTinyDiffUsesDiffPacket(t *testing.T) {
 
 	promptName := "review-t1-a1-1.prompt.md"
 	promptPath := filepath.Join(runWorktree(t, dir), ".good-vibes", "runs", run.ID, promptName)
-	assert.Equal(t, review.Prompt, readDesign(t, promptPath), "the saved prompt is the prompt sent")
+	assert.Equal(t, promptTemplate(review.Prompt), readDesign(t, promptPath),
+		"the saved prompt is the role template")
 }
 
 func TestRunSavesEditedFinalLineup(t *testing.T) {
@@ -5159,11 +5207,17 @@ func TestRunStopsWhenWorkerBlocks(t *testing.T) {
 	assert.Equal(t, "worker", run.Pending)
 	assert.Contains(t, run.StopReason, "blocked")
 	assert.Contains(t, run.StopReason, "rate-limit-api-worker-phase1")
-	assert.Contains(t, run.StopReason, "--run "+run.ID)
+	assert.NotContains(t, run.StopReason, "--run", "resume instructions stay out of the reason")
+	require.NotNil(t, run.Blocker)
+	assert.Equal(t, "worker", run.Blocker.Role)
+	assert.Equal(t, "rate-limit-api-worker-phase1", run.Blocker.Agent)
+	assert.Empty(t, run.Blocker.Question, "a hosted block without a request is generic")
 
 	stored, loadErr := orchestrate.NewStore(dir).Latest(runSlug)
 	require.NoError(t, loadErr)
 	assert.Equal(t, "worker", stored.Pending, "the pending turn survives the stop")
+	require.NotNil(t, stored.Blocker)
+	assert.Equal(t, "worker", stored.Blocker.Role, "the blocker survives the stop")
 
 	resumed := &fakeHarness{}
 	run, output, err = startRun(t, dir, cfg, resumed, true)

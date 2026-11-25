@@ -56,7 +56,7 @@ flowchart TD
 
 ```mermaid
 flowchart TD
-  ORCH[orchestrate: plans, drafts, run record, lanes, rounds, final gate] --> GATE[gate: fixes, checks, changed-file guard]
+  ORCH[orchestrate: plans, drafts, run record, lanes, rounds, blockers, final gate] --> GATE[gate: fixes, checks, changed-file guard]
   ORCH --> CLOSING[closing: close checks, ADR, close state]
   ORCH --> HARNESS[harness: one request shape]
   HARNESS --> CL[Claude]
@@ -68,8 +68,9 @@ flowchart TD
   TUI[tui: render and edit drafts, dashboard] --> ORCH
 ```
 
-`orchestrate` owns the start plan, resume plan, and draft rules; `tui` renders and edits a draft it does not compute.
-`runner` changes where a turn runs, never what runs; `herdr` is a display whose absence never changes a result. Auto-close calls `closing`, so it follows the same recipe as `good-vibes done`.
+`orchestrate` owns the start plan, resume plan, draft rules, and blockers; `tui` renders and edits a draft it does not compute. `runner` changes where a turn runs, never what runs; `herdr` is a display whose absence never changes a result. Auto-close calls `closing`, so it follows the same recipe as `good-vibes done`.
+
+Every prompt names an absolute request path, and `orchestrate` reads and consumes a valid request into a saved `Blocker` beside the separate `Pending` prompt-replay marker. The lane recorder is the only writer, and its `EventStopped` carries the stopping lane's blocker so a display never parses stop text.
 
 ### Storage and read models
 

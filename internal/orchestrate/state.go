@@ -199,6 +199,20 @@ func (b *Budgets) resetGateFailures() {
 	b.Repeats = 0
 }
 
+// Blocker is the saved reason a role waits for a person: who is blocked, where
+// to find the agent, and what the person must decide. Pending separately
+// records whether the prompt is already in flight.
+type Blocker struct {
+	// Role is the lane-local role, such as worker or reviewer-2.
+	Role string `json:"role"`
+	// Agent names the hosted agent or pane, when one exists.
+	Agent string `json:"agent,omitempty"`
+	// Question is the decision or missing information the agent named.
+	Question string `json:"question,omitempty"`
+	// Remedy is an optional concrete next action.
+	Remedy string `json:"remedy,omitempty"`
+}
+
 // Cursor is one lane's saved position and conversations. The run record
 // embeds the sequential lane's cursor, so its JSON fields stay flat, and each
 // group lane owns its own.
@@ -235,6 +249,9 @@ type Cursor struct {
 	// Pending is the role whose turn was blocked when the lane stopped. A
 	// resume settles that turn instead of sending its prompt again.
 	Pending string `json:"pending,omitempty"`
+	// Blocker says who needs a person and what they must answer. It is saved
+	// for prompted and unprompted blocks, and cleared by an unblocked turn.
+	Blocker *Blocker `json:"blocker,omitempty"`
 	// Checkpoints are the lane's hidden refs. For a group lane they are
 	// private and carry p<n> in each ref path.
 	Checkpoints []Checkpoint `json:"checkpoints,omitempty"`

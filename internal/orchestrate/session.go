@@ -104,6 +104,7 @@ type reviewerOutcome struct {
 	blocked  bool
 	prompted bool
 	agent    string
+	request  *harness.BlockRequest
 	err      error
 }
 

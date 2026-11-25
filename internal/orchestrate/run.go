@@ -1190,6 +1190,7 @@ func (r *runner) beginPhase(phase change.Phase) {
 	r.run.clearGateFailures()
 	r.run.TaskText = ""
 	r.run.Pending = ""
+	r.run.Blocker = nil
 	r.run.PhaseReview = false
 	r.run.Step = ""
 	r.run.clearWorkerReviewerSessions()
@@ -1279,6 +1280,7 @@ func (r *runner) halt(reason string, from *recorder) error {
 	r.report("run %s stopped: %s", r.run.ID, reason)
 	from.Emit(EventStopped, func(event *Event) {
 		event.Detail = reason
+		event.Blocker = cloneBlocker(from.sink.cursor().Blocker)
 	})
 	r.eventMu.Lock()
 	r.display.Stopped(from.Event(), reason)

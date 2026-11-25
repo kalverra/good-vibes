@@ -177,6 +177,16 @@ The round that fixes conflicts or a failed verify after lanes land.
 One harness agent invocation: a prompt in, a transcript and a result out. A task's worker conversation spans several
 turns when fix rounds continue it.
 
+## Blocker
+
+The saved reason a turn waits for a person: the role, the Herdr agent when one exists, the question, and an optional
+remedy. Every turn's prompt names an absolute request file inside its lane worktree; a valid request marks the turn
+blocked even when a headless harness exits cleanly. A repeated hosted block keeps the saved question, and a successful
+unblocked turn clears it. `pending` is separate: it says the prompt is already in flight, so a resume must settle that
+turn instead of sending the prompt again.
+
+_Avoid:_ nit, issue (those are reviewer findings)
+
 ## Round
 
 One pass of a worker fix and the review or verify that follows it, bounded by `max_rounds`. A reviewer rejection or a

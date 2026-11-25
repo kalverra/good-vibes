@@ -103,6 +103,13 @@ type Request struct {
 	Stderr io.Writer
 }
 
+// BlockRequest is what an agent writes when it needs a person before the turn
+// can finish. Question is required; Remedy names a concrete next action.
+type BlockRequest struct {
+	Question string `json:"question"`
+	Remedy   string `json:"remedy,omitempty"`
+}
+
 // Result is how a session ended. ExitCode is zero for a clean exit. Session is
 // the id the harness reported, for the next request to resume.
 type Result struct {
@@ -125,6 +132,9 @@ type Result struct {
 	Prompted bool
 	// Agent names the agent or pane a person should look at when Blocked.
 	Agent string
+	// BlockRequest is the explicit request an agent wrote for this turn. The
+	// caller that prepares the request path fills it; adapters leave it nil.
+	BlockRequest *BlockRequest
 }
 
 // Options are the per-harness settings from config.

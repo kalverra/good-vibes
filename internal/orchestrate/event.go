@@ -107,6 +107,9 @@ type Event struct {
 	Intent     string
 	Good       []string
 	IssueItems []string
+	// Blocker is the stopping lane's saved blocker on EventStopped. A display
+	// reads it instead of parsing the stop reason.
+	Blocker *Blocker
 }
 
 // Observer receives run events. Observe must not block for long; a display
