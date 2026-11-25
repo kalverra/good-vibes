@@ -24,6 +24,8 @@ The design says how the change works. The TODO section says what to do, in order
    - **Verification** — complete end-to-end checks, integration scenarios, edge cases, and behavioral verification.
      Collapse standard test/lint commands into one line.
    - **Risks** — what could break, failure modes, and how we would notice.
+   - **Lens sections** — fill every lens section the scaffold adds from its comment, and say why in one line when a lens
+     does not apply.
 5. Write the TODO:
    - One `### Phase N: Name` per step that leaves the repo green.
    - Give each phase 1–3 vertical tasks. Each task ships a working slice of behavior with its tests, so code and tests
