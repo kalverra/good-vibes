@@ -27,6 +27,7 @@
 - [Review doc impact at the final gate instead of dating sources](doc-impact-review.md): Feed the final reviewers the docs map and the list of touched docs, and ask them to name each doc the diff invalidates but does not update.
 - [Check that names in docs still exist](doc-name-check.md): Teach lint to read code spans.
 - [Lint docs against the principles they should follow](doc-principles.md): Write the principles down once, in the concept doc and the skill, and back each one with the cheapest check that catches its common failure.
+- [Give the flow's document shape one leaf module](doc-shape.md): Add a small leaf module for the flow's document shape.
 - [Look up living docs and ADRs for any code path](docs-for-code.md): Add a path-based doc lookup command and automatic historical provenance on ADRs: 1.
 - [Name llms.txt after the main project](docs-index-worktree.md): Derive the project name from the main git worktree, not from the current directory.
 - [Ground effort ratings in agent reasoning and context needs](effort-criteria.md): Tie effort ratings to the model intelligence and context window a change needs, with an explicit rubric in the propose and design skills and the change-lifecycle docs.
