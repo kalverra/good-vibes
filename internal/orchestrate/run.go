@@ -174,9 +174,9 @@ func Start(ctx context.Context, opts Options) (*Run, error) {
 	// A run can end at the gate, on a stop, or on a canceled context. Every
 	// path stops the spare agents it started.
 	defer r.closeWarmers()
-	stopReason := ""
+	reason := ""
 	if err := r.setup(ctx, repo, opts.Plan != nil, roles); err != nil {
-		stopReason = err.Error()
+		reason = err.Error()
 	} else {
 		r.report("run %s: %s on %s (%d reviewers, max %d rounds)",
 			run.ID, run.Profile, run.Branch, len(roles.Reviewers), roles.MaxRounds)
@@ -194,13 +194,13 @@ func Start(ctx context.Context, opts Options) (*Run, error) {
 		if errors.Is(err, ErrStopped) {
 			return r.run, err
 		}
-		stopReason = err.Error()
+		reason = err.Error()
 	}
 
-	if err := r.stop(stopReason); err != nil {
+	if err := r.runRecorder().Stop(reason); err != nil {
 		return r.run, err
 	}
-	return r.run, fmt.Errorf("%w: %s", ErrStopped, stopReason)
+	return r.run, fmt.Errorf("%w: %s", ErrStopped, reason)
 }
 
 // claimRun loads the run a start or resume will drive, along with its roles.
@@ -336,6 +336,9 @@ type runner struct {
 	// rec is the run lane's recorder. It exists before setup builds the lane,
 	// so a failed start still emits events.
 	rec *recorder
+	// live holds each running group lane's recorder by lane number, so a stop
+	// can refresh every open window before it saves. Guarded by mu.
+	live map[int]*recorder
 
 	// warmMu guards the warmers a finished run closes.
 	warmMu  sync.Mutex
@@ -896,7 +899,7 @@ func roleSignature(cfg config.Config, role Role) string {
 func (r *runner) loop(ctx context.Context) error {
 	for {
 		if err := ctx.Err(); err != nil {
-			return r.stopContext(ctx)
+			return r.runRecorder().Stop(stopReason(ctx))
 		}
 		// A saved gate resumes at its stage instead of repeating the last
 		// handoff or any phase. An already auto-closed run jumps straight to
@@ -920,7 +923,8 @@ func (r *runner) loop(ctx context.Context) error {
 		if r.run.Group != nil {
 			group, ok := findGroup(todo, r.run.Group.Name)
 			if !ok {
-				return r.stop(fmt.Sprintf("parallel group %q is no longer in the design", r.run.Group.Name))
+				return r.runRecorder().
+					Stop(fmt.Sprintf("parallel group %q is no longer in the design", r.run.Group.Name))
 			}
 			done, err := r.runGroup(ctx, todo, group)
 			if err != nil {
@@ -1166,7 +1170,7 @@ func (r *runner) finish(done, total int) error {
 func (r *runner) startPhase(ctx context.Context, phase change.Phase) error {
 	if err := r.selectRoles(ctx, phase); err != nil {
 		if ctx.Err() != nil {
-			return r.stopContext(ctx)
+			return r.runRecorder().Stop(stopReason(ctx))
 		}
 		return err
 	}
@@ -1249,9 +1253,10 @@ func (r *runner) runLimits() limits {
 	return r.seq.limits()
 }
 
-// stop marks the run stopped and returns a resumable error. The first lane to
-// stop wins; the others keep that reason when they halt.
-func (r *runner) stop(reason string) error {
+// halt records the first stop reason, refreshes every live lane's window into
+// the run record, saves it once, and reports the stop from the lane that asked.
+// The first lane to stop wins; the others keep that reason when they halt.
+func (r *runner) halt(reason string, from *recorder) error {
 	r.mu.Lock()
 	if r.halted {
 		first := r.run.StopReason
@@ -1264,9 +1269,7 @@ func (r *runner) stop(reason string) error {
 	r.halted = true
 	r.run.Status = Stopped
 	r.run.StopReason = reason
-	if r.seq != nil {
-		r.seq.snapshotInFlight()
-	}
+	r.refreshWindowsLocked()
 	saveErr := r.runs.Save(r.run)
 	r.mu.Unlock()
 	if saveErr != nil {
@@ -1274,21 +1277,52 @@ func (r *runner) stop(reason string) error {
 	}
 	r.writeStoppedSummary()
 	r.report("run %s stopped: %s", r.run.ID, reason)
-	r.observe(EventStopped, func(event *Event) {
+	from.Emit(EventStopped, func(event *Event) {
 		event.Detail = reason
 	})
 	r.eventMu.Lock()
-	r.display.Stopped(r.event(), reason)
+	r.display.Stopped(from.Event(), reason)
 	r.eventMu.Unlock()
 	return fmt.Errorf("%w: %s", ErrStopped, reason)
 }
 
-// stopContext reports why the run context ended.
-func (r *runner) stopContext(ctx context.Context) error {
-	if errors.Is(ctx.Err(), context.DeadlineExceeded) {
-		return r.stop("max_run_duration reached")
+// refreshWindowsLocked refreshes every live lane's open window into the run
+// record. Only the window is copied: other lanes write the rest of their cursor
+// without the run lock. The caller holds r.mu.
+func (r *runner) refreshWindowsLocked() {
+	if r.rec != nil {
+		r.rec.refreshInto(r.run)
 	}
-	return r.stop("canceled")
+	for _, rec := range r.live {
+		rec.refreshInto(r.run)
+	}
+}
+
+// registerLane makes a group lane's recorder visible to a stop while its lane
+// runs.
+func (r *runner) registerLane(rec *recorder) {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	if r.live == nil {
+		r.live = map[int]*recorder{}
+	}
+	r.live[rec.lane] = rec
+}
+
+// unregisterLane drops a finished lane's recorder, so a later stop does not
+// refresh a window whose goroutine is gone.
+func (r *runner) unregisterLane(rec *recorder) {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	delete(r.live, rec.lane)
+}
+
+// stopReason names why the run context ended.
+func stopReason(ctx context.Context) string {
+	if errors.Is(ctx.Err(), context.DeadlineExceeded) {
+		return "max_run_duration reached"
+	}
+	return "canceled"
 }
 
 // save persists the run through the run lane's recorder. A display reloads the

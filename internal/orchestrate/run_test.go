@@ -4497,6 +4497,103 @@ func TestRunParallelGroupStopsLanesAndResumes(t *testing.T) {
 	}
 }
 
+// laneStopObserver loads the saved record at the first stop and records the
+// event, then releases a lane that the test holds mid-task. Loading before the
+// release keeps the snapshot at the stop time rather than after the other lane
+// finishes.
+type laneStopObserver struct {
+	dir     string
+	loaded  chan *orchestrate.Run
+	events  chan orchestrate.Event
+	release chan struct{}
+	once    sync.Once
+}
+
+func (o *laneStopObserver) Observe(event orchestrate.Event) {
+	if event.Kind != orchestrate.EventStopped {
+		return
+	}
+	run, err := orchestrate.NewStore(o.dir).Load(event.RunID)
+	if err != nil {
+		run = nil
+	}
+	o.loaded <- run
+	o.events <- event
+	o.once.Do(func() { close(o.release) })
+}
+
+func TestRunParallelGroupStopRefreshesEveryLaneWindow(t *testing.T) {
+	t.Parallel()
+	dir, cfg := newRunProjectWithDesign(t, runParallelDesign)
+	cfg.Implement.Teams = 2
+
+	var clockMu sync.Mutex
+	clock := fixedNow
+	now := func() time.Time {
+		clockMu.Lock()
+		defer clockMu.Unlock()
+		return clock
+	}
+	observer := &laneStopObserver{
+		dir:     dir,
+		loaded:  make(chan *orchestrate.Run, 1),
+		events:  make(chan orchestrate.Event, 1),
+		release: make(chan struct{}),
+	}
+	started := make(chan struct{}, 1)
+	fake := &fakeHarness{skipWorkWrite: true}
+	fake.onWorker = func(_ *fakeHarness, req harness.Request) error {
+		switch req.Step.Phase {
+		case 1:
+			// Stop this lane only after the other lane is mid-task, so both
+			// windows are open at the stop.
+			<-started
+			clockMu.Lock()
+			clock = clock.Add(3 * time.Second)
+			clockMu.Unlock()
+			return errors.New("lane one failed")
+		case 2:
+			started <- struct{}{}
+			// Stay mid-task until the halt has saved both windows.
+			<-observer.release
+			return nil
+		}
+		return nil
+	}
+
+	out := &syncBuffer{}
+	run, err := orchestrate.Start(context.Background(), orchestrate.Options{
+		ProjectDir: dir,
+		Config:     cfg,
+		Slug:       runSlug,
+		Mode:       "careful",
+		Observer:   observer,
+		Harness: func(string, harness.Options) (harness.Adapter, error) {
+			return fake, nil
+		},
+		Now:    now,
+		Stdout: out,
+		Stderr: out,
+	})
+	require.ErrorIs(t, err, orchestrate.ErrStopped, out.String())
+	assert.Contains(t, run.StopReason, "lane one failed")
+
+	saved := <-observer.loaded
+	require.NotNil(t, saved, "the stop saved the run")
+	require.NotNil(t, saved.Group)
+	require.Len(t, saved.Group.Lanes, 2)
+	for i, lane := range saved.Group.Lanes {
+		require.NotNil(t, lane.InFlight, "lane %d keeps its open window at the stop", i+1)
+		assert.Equal(t, int64(3000), lane.InFlight.DurationMS,
+			"lane %d records the time to the stop", i+1)
+	}
+
+	stopped := <-observer.events
+	assert.Equal(t, 1, stopped.Lane, "the event names the stopping lane")
+	assert.Equal(t, 1, stopped.Phase)
+	assert.Contains(t, stopped.Detail, "lane one failed")
+}
+
 func TestRunParallelGroupWithOneTeamRunsInOrder(t *testing.T) {
 	t.Parallel()
 	dir, cfg := newRunProjectWithDesign(t, runParallelDesign)

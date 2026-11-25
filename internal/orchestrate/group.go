@@ -83,10 +83,10 @@ func (r *runner) runGroup(
 	group change.Group,
 ) (bool, error) {
 	if len(group.Phases) < 2 {
-		return false, r.stop(fmt.Sprintf("parallel group %q needs at least two phases", group.Name))
+		return false, r.runRecorder().Stop(fmt.Sprintf("parallel group %q needs at least two phases", group.Name))
 	}
 	if err := r.repo.CheckMergeTreeSupport(); err != nil {
-		return false, r.stop(err.Error())
+		return false, r.runRecorder().Stop(err.Error())
 	}
 	if r.run.Group == nil {
 		if err := r.startGroupState(ctx, group); err != nil {
@@ -199,7 +199,8 @@ func (r *runner) prepareLanes(group change.Group) ([]*lane, error) {
 		saved := cloneLaneState(r.run.Group.Lanes[index])
 		phase, ok := phases[saved.Phase]
 		if !ok {
-			return nil, r.stop(fmt.Sprintf("lane phase %d is no longer in group %q", saved.Phase, group.Name))
+			return nil, r.runRecorder().
+				Stop(fmt.Sprintf("lane phase %d is no longer in group %q", saved.Phase, group.Name))
 		}
 		if saved.Status == LaneDone {
 			continue
@@ -268,7 +269,10 @@ func (r *runner) runLanes(ctx context.Context, lanes []*lane) error {
 				next++
 				mu.Unlock()
 
+				rec := lanes[index].recorder()
+				r.registerLane(rec)
 				err := lanes[index].runPhase(ctx)
+				r.unregisterLane(rec)
 				if err == nil {
 					continue
 				}
@@ -299,7 +303,7 @@ func (l *lane) runPhase(ctx context.Context) error {
 	saved := l.cur().Phase
 	for {
 		if err := ctx.Err(); err != nil {
-			return l.stopContext(ctx)
+			return l.recorder().Stop(stopReason(ctx))
 		}
 		if l.r.isHalted() {
 			l.store.setStatus(LaneStopped)
@@ -312,7 +316,7 @@ func (l *lane) runPhase(ctx context.Context) error {
 		}
 		phase, ok := phaseByNumber(todo, saved)
 		if !ok {
-			return l.stop(fmt.Sprintf("phase %d disappeared from the lane design", saved))
+			return l.recorder().Stop(fmt.Sprintf("phase %d disappeared from the lane design", saved))
 		}
 		for l.cur().Task <= len(phase.Tasks) && phase.Tasks[l.cur().Task-1].Done {
 			l.cur().Task = l.cur().Task + 1
@@ -371,7 +375,7 @@ func (r *runner) landGroup(
 		}
 		if conflict != nil {
 			if err := r.worktree.ResetToTree(conflict.Tree); err != nil {
-				return false, r.stop(fmt.Sprintf(
+				return false, r.runRecorder().Stop(fmt.Sprintf(
 					"write conflicted tree landing phase %d: %v", phase.Number, err,
 				))
 			}
@@ -444,7 +448,7 @@ func (r *runner) landGroup(
 	}
 	if err := r.selectRoles(ctx, next); err != nil {
 		if ctx.Err() != nil {
-			return false, r.stopContext(ctx)
+			return false, r.runRecorder().Stop(stopReason(ctx))
 		}
 		return false, err
 	}
@@ -474,7 +478,7 @@ func (r *runner) landLane(
 	saved := cloneLaneState(r.run.Group.Lanes[index])
 	r.mu.Unlock()
 	if saved.Phase != phase.Number {
-		return nil, nil, r.stop(fmt.Sprintf(
+		return nil, nil, r.runRecorder().Stop(fmt.Sprintf(
 			"landing order is wrong: lane %d is phase %d, group phase %d",
 			index+1,
 			saved.Phase,
@@ -482,7 +486,7 @@ func (r *runner) landLane(
 		))
 	}
 	if saved.Status != LaneDone {
-		return nil, nil, r.stop(fmt.Sprintf(
+		return nil, nil, r.runRecorder().Stop(fmt.Sprintf(
 			"cannot land phase %d: its lane is %s",
 			phase.Number,
 			saved.Status,
@@ -514,7 +518,7 @@ func (r *runner) landLane(
 	// Ticks never conflict because the run ticks them again after the merge.
 	body, reverted, err := change.RevertTicks(string(baseBody), laneBody)
 	if err != nil {
-		return nil, nil, r.stop(fmt.Sprintf("untick lane phase %d: %v", phase.Number, err))
+		return nil, nil, r.runRecorder().Stop(fmt.Sprintf("untick lane phase %d: %v", phase.Number, err))
 	}
 	if len(reverted) > 0 {
 		if err := fsx.WriteFile(laneDesign.Path, []byte(body)); err != nil {
@@ -575,7 +579,7 @@ func (r *runner) tickPhase(phase change.Phase, laneBody string) error {
 			return err
 		}
 		if !found {
-			return r.stop(fmt.Sprintf(
+			return r.runRecorder().Stop(fmt.Sprintf(
 				"cannot tick phase %d task %q after landing",
 				phase.Number,
 				task.Text,
@@ -661,9 +665,7 @@ func cloneLaneState(state LaneState) LaneState {
 		state.Checkpoints[i].Usage.Roles = maps.Clone(state.Checkpoints[i].Usage.Roles)
 	}
 	if state.InFlight != nil {
-		inFlight := *state.InFlight
-		inFlight.Roles = maps.Clone(state.InFlight.Roles)
-		state.InFlight = &inFlight
+		state.InFlight = cloneUsage(state.InFlight)
 	}
 	return state
 }

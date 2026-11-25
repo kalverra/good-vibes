@@ -395,7 +395,7 @@ func (l *lane) runCloseout(ctx context.Context, prompt, logName string) error {
 	if err != nil {
 		// A canceled run is a person's call, not a close-out problem.
 		if ctx.Err() != nil {
-			return l.stopContext(ctx)
+			return l.recorder().Stop(stopReason(ctx))
 		}
 		return err
 	}

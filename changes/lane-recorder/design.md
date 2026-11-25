@@ -212,13 +212,13 @@ sequenceDiagram
 
 ### Stop
 
-`recorder.Stop(reason)` sets the sink's status to stopped, saves its lane, and calls `runner.halt(reason)`. `halt` keeps
-today's first-reason-wins rule. Under `r.mu` it takes each live recorder's `windowMu` in turn, refreshes its window, and
-copies only that window into the lane's run-record entry (`Run.Group.Lanes[i].Cursor.InFlight` or the run cursor). It
-copies nothing else, because another lane's goroutine writes the rest of its cursor without the lock. Then it encodes
-once, writes the stopped summary, and emits `EventStopped` from the stopping lane's recorder, so the event names that
-lane. `lane.stop`, `lane.stopContext`, `runner.stop`, and `runner.stopContext` become `recorder.Stop` and one shared
-`stopReason(ctx)`.
+`recorder.Stop(reason)` sets the sink's status to stopped, saves its lane, and calls `runner.halt(reason, from)` with
+itself as `from`. `halt` keeps today's first-reason-wins rule. Under `r.mu` it takes each live recorder's `windowMu` in
+turn through `recorder.refreshInto`, refreshes its window, and copies only that window into the lane's run-record entry
+(`Run.Group.Lanes[i].Cursor.InFlight` or the run cursor). It copies nothing else, because another lane's goroutine
+writes the rest of its cursor without the lock. Then it encodes once, writes the stopped summary, and emits
+`EventStopped` from `from`, so the event names the stopping lane. `lane.stop`, `lane.stopContext`, `runner.stop`, and
+`runner.stopContext` become `recorder.Stop` and one shared `stopReason(ctx)`.
 
 ```mermaid
 stateDiagram-v2
@@ -303,7 +303,7 @@ Complexity: high (concurrent stops across lanes, first-reason-wins, and copying 
 that own the rest of their cursor) Risk: medium (a stop that saves wrongly breaks resume; stop-and-resume and group-stop
 tests cover it)
 
-- [ ] Replace `lane.stop`, `lane.stopContext`, `runner.stop`, and `runner.stopContext` with `recorder.Stop` and one
+- [x] Replace `lane.stop`, `lane.stopContext`, `runner.stop`, and `runner.stopContext` with `recorder.Stop` and one
       `stopReason`. Register group recorders with the runner while their lane lives, and make the halt refresh every
       live window into the record and send `EventStopped` from the stopping lane. Add the stop-during-a-group test.
       Reword the in-flight paragraph and the "If a lane stops" line in `docs/concepts/orchestrated-runs.md` to say a

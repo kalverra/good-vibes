@@ -48,7 +48,7 @@ func (r *runner) finalGate(ctx context.Context) error {
 	switch state.Stage {
 	case GateStageVerify, GateStageFix, GateStageReview, GateStageApproved:
 	default:
-		return l.stop(fmt.Sprintf("final gate has unknown stage %q", state.Stage))
+		return l.recorder().Stop(fmt.Sprintf("final gate has unknown stage %q", state.Stage))
 	}
 	todo, _, err := l.loadTodo()
 	if err != nil {
@@ -393,7 +393,7 @@ func (l *lane) finalWorkerTurn(
 		Checks:     finalChecksSection(final.Checks, failure != ""),
 	})
 	if err != nil {
-		return l.stop(err.Error())
+		return l.recorder().Stop(err.Error())
 	}
 	return l.workerAttempt(
 		ctx,
@@ -481,7 +481,7 @@ func (l *lane) finalReview(
 			VerdictPath:   path,
 		})
 		if err != nil {
-			return nil, nil, l.stop(err.Error())
+			return nil, nil, l.recorder().Stop(err.Error())
 		}
 		if err := fsx.WriteFile(promptPath, []byte(prompt)); err != nil {
 			return nil, nil, fmt.Errorf("write final reviewer prompt: %w", err)
@@ -504,12 +504,12 @@ func (l *lane) finalReview(
 	}
 	verdicts, err := l.runReviewers(ctx, turns)
 	if err != nil {
-		return nil, nil, l.stop(err.Error())
+		return nil, nil, l.recorder().Stop(err.Error())
 	}
 	if l.r.prompts.finalDocsAsked {
 		verdicts, err = l.reaskDocVerdicts(ctx, verdicts, impactDocs, view, stem)
 		if err != nil {
-			return nil, nil, l.stop(err.Error())
+			return nil, nil, l.recorder().Stop(err.Error())
 		}
 	}
 	applyDocVerdicts(verdicts, impactDocs, l.r.prompts.finalDocsAsked)

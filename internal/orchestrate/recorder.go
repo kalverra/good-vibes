@@ -1,6 +1,8 @@
 package orchestrate
 
 import (
+	"fmt"
+	"maps"
 	"sync"
 	"time"
 
@@ -191,12 +193,46 @@ func (c *recorder) RecordTurn(role string, duration time.Duration) {
 	}
 }
 
-// snapshotWindow refreshes the open window's duration without saving, so a stop
-// encodes the time elapsed at the stop.
-func (c *recorder) snapshotWindow() {
+// refreshInto refreshes this lane's open window and copies only that window into
+// the run record's lane entry. Another lane's goroutine writes the rest of its
+// cursor without the run lock, so the window is all a stop may copy. The caller
+// holds r.mu.
+func (c *recorder) refreshInto(run *Run) {
 	c.windowMu.Lock()
 	defer c.windowMu.Unlock()
-	c.refreshWindowLocked(c.sink.cursor())
+	cur := c.sink.cursor()
+	c.refreshWindowLocked(cur)
+	if c.lane == 0 {
+		// The run lane's cursor is the run record's cursor.
+		return
+	}
+	if run.Group == nil || c.lane > len(run.Group.Lanes) {
+		return
+	}
+	run.Group.Lanes[c.lane-1].InFlight = cloneUsage(cur.InFlight)
+}
+
+// Stop marks this lane stopped, saves it, and halts the run. The halt refreshes
+// every live lane's window into the run record and sends EventStopped from this
+// lane, so the event names the lane that asked.
+func (c *recorder) Stop(reason string) error {
+	c.sink.setStatus(LaneStopped)
+	saveErr := c.Save()
+	err := c.r.halt(reason, c)
+	if saveErr != nil {
+		return fmt.Errorf("%w (and lane save failed: %w)", err, saveErr)
+	}
+	return err
+}
+
+// cloneUsage copies a usage window and its per-role entries.
+func cloneUsage(usage *Usage) *Usage {
+	if usage == nil {
+		return nil
+	}
+	clone := *usage
+	clone.Roles = maps.Clone(usage.Roles)
+	return &clone
 }
 
 // windowOpen reports whether an in-flight window is open.

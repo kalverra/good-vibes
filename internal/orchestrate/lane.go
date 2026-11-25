@@ -2,7 +2,6 @@ package orchestrate
 
 import (
 	"context"
-	"errors"
 	"fmt"
 	"io"
 	"os"
@@ -194,12 +193,6 @@ func (l *lane) reviewerAdapters() []harness.Adapter {
 	return l.reviewers
 }
 
-// snapshotInFlight updates the open window's duration to the wall-clock time
-// since start.
-func (l *lane) snapshotInFlight() {
-	l.recorder().snapshotWindow()
-}
-
 // save persists this lane's progress through its recorder.
 func (l *lane) save() error {
 	return l.recorder().Save()
@@ -388,31 +381,12 @@ func (l *lane) stopBlocked(role, agent string, prompted bool) error {
 	if agent != "" {
 		target = fmt.Sprintf("%s in Herdr agent %s", role, agent)
 	}
-	return l.stop(fmt.Sprintf(
+	return l.recorder().Stop(fmt.Sprintf(
 		"%s is blocked; answer it in its pane, then run `good-vibes implement %s --run %s`",
 		target,
 		l.r.opts.Slug,
 		l.runID(),
 	))
-}
-
-// stop marks the lane and run stopped and returns a resumable error.
-func (l *lane) stop(reason string) error {
-	l.store.setStatus(LaneStopped)
-	saveErr := l.save()
-	err := l.r.stop(reason)
-	if saveErr != nil {
-		return fmt.Errorf("%w (and lane save failed: %w)", err, saveErr)
-	}
-	return err
-}
-
-// stopContext reports why the run context ended.
-func (l *lane) stopContext(ctx context.Context) error {
-	if errors.Is(ctx.Err(), context.DeadlineExceeded) {
-		return l.stop("max_run_duration reached")
-	}
-	return l.stop("canceled")
 }
 
 // lastCheckpointBase is the commit a task review diff starts from, or the run
@@ -469,7 +443,7 @@ func (l *lane) task(
 		l.cur().NoteAsked = false
 	}
 	if change.NormalizeTaskText(task.Text) != l.cur().TaskText {
-		return l.stop(fmt.Sprintf(
+		return l.recorder().Stop(fmt.Sprintf(
 			"task text changed: started with %q, design now says %q",
 			l.cur().TaskText,
 			change.NormalizeTaskText(task.Text),
@@ -632,10 +606,10 @@ func (l *lane) taskNoteOK(path string) bool {
 func (l *lane) checkTaskText(todo *change.Todo, phase change.Phase) error {
 	current, ok := locate(todo, phase.Number, l.cur().Task)
 	if !ok {
-		return l.stop(fmt.Sprintf("task %d disappeared from the design", l.cur().Task))
+		return l.recorder().Stop(fmt.Sprintf("task %d disappeared from the design", l.cur().Task))
 	}
 	if change.NormalizeTaskText(current.Text) != l.cur().TaskText {
-		return l.stop(fmt.Sprintf(
+		return l.recorder().Stop(fmt.Sprintf(
 			"task text changed during the round: expected %q, design now says %q",
 			l.cur().TaskText,
 			change.NormalizeTaskText(current.Text),
@@ -650,7 +624,7 @@ func (l *lane) gateBudgetStop(label string) error {
 	budgets := l.budgets()
 	failed := l.failedChecks()
 	if budgets.VerifyFails > l.maxVerifyFails() {
-		return l.stop(fmt.Sprintf(
+		return l.recorder().Stop(fmt.Sprintf(
 			"verify failed %d times in a row for %s: %s",
 			budgets.VerifyFails,
 			label,
@@ -658,7 +632,7 @@ func (l *lane) gateBudgetStop(label string) error {
 		))
 	}
 	if budgets.Repeats >= repeatsLimit {
-		return l.stop(fmt.Sprintf(
+		return l.recorder().Stop(fmt.Sprintf(
 			"the same verify failure came back %d times for %s: %s",
 			repeatsLimit,
 			label,
@@ -742,7 +716,7 @@ func (l *lane) approve(
 		return err
 	}
 	if !found {
-		return l.stop(fmt.Sprintf("approved task %d is no longer in the design", global))
+		return l.recorder().Stop(fmt.Sprintf("approved task %d is no longer in the design", global))
 	}
 	if err := fsx.WriteFile(design.Path, []byte(body)); err != nil {
 		return err
@@ -1578,7 +1552,7 @@ func (l *lane) runWorker(ctx context.Context, prompt, logName string, step harne
 		stream:  true,
 	})
 	if err != nil {
-		return l.stop(err.Error())
+		return l.recorder().Stop(err.Error())
 	}
 	if result.Blocked {
 		return l.stopBlocked("worker", result.Agent, result.Prompted)
@@ -1615,11 +1589,11 @@ func (l *lane) afterTurn(designBefore string) error {
 func (l *lane) revertAgentTicks(designBefore, designPath string) error {
 	after, err := os.ReadFile(designPath) //nolint:gosec // worktree file
 	if err != nil {
-		return l.stop(fmt.Sprintf("read design after the turn: %v", err))
+		return l.recorder().Stop(fmt.Sprintf("read design after the turn: %v", err))
 	}
 	body, reverted, err := change.RevertTicks(designBefore, string(after))
 	if err != nil {
-		return l.stop(fmt.Sprintf("design TODO no longer parses: %v", err))
+		return l.recorder().Stop(fmt.Sprintf("design TODO no longer parses: %v", err))
 	}
 	if len(reverted) == 0 {
 		return nil
@@ -1708,7 +1682,7 @@ func (l *lane) restoreBranch() error {
 		return nil
 	}
 	if err := l.worktree.ResetMixed(expected); err != nil {
-		return l.stop(fmt.Sprintf("reset branch after the worker moved it: %v", err))
+		return l.recorder().Stop(fmt.Sprintf("reset branch after the worker moved it: %v", err))
 	}
 	l.r.report("warning: the worker moved branch %s; reset to %s and kept the working tree",
 		l.branchName(), shortCommit(expected))
@@ -2004,7 +1978,7 @@ func (l *lane) review(
 			Context:     reviewContext,
 		})
 		if err != nil {
-			return nil, l.stop(err.Error())
+			return nil, l.recorder().Stop(err.Error())
 		}
 		if err := fsx.WriteFile(promptPath, []byte(prompt)); err != nil {
 			return nil, fmt.Errorf("write task reviewer prompt: %w", err)
@@ -2029,7 +2003,7 @@ func (l *lane) review(
 	}
 	verdicts, err := l.runReviewers(ctx, turns)
 	if err != nil {
-		return nil, l.stop(err.Error())
+		return nil, l.recorder().Stop(err.Error())
 	}
 	if err := l.checkReviewTree(preTree); err != nil {
 		return nil, err
@@ -2079,7 +2053,7 @@ func (l *lane) reviewHandoff(
 			Context:     reviewContext,
 		})
 		if err != nil {
-			return nil, l.stop(err.Error())
+			return nil, l.recorder().Stop(err.Error())
 		}
 		turns = append(turns, reviewerTurn{
 			adapter:     adapter,
@@ -2101,7 +2075,7 @@ func (l *lane) reviewHandoff(
 	}
 	verdicts, err := l.runReviewers(ctx, turns)
 	if err != nil {
-		return nil, l.stop(err.Error())
+		return nil, l.recorder().Stop(err.Error())
 	}
 	if err := l.checkReviewTree(preTree); err != nil {
 		return nil, err
@@ -2277,9 +2251,9 @@ func (l *lane) checkReviewTree(preTree string) error {
 		return nil
 	}
 	if err := l.worktree.ResetToTree(preTree); err != nil {
-		return l.stop(fmt.Sprintf("a reviewer changed the worktree and the reset failed: %v", err))
+		return l.recorder().Stop(fmt.Sprintf("a reviewer changed the worktree and the reset failed: %v", err))
 	}
-	return l.stop("a reviewer changed the worktree; its changes were reset")
+	return l.recorder().Stop("a reviewer changed the worktree; its changes were reset")
 }
 
 // callHarness runs one adapter turn with a timeout and a transcript.

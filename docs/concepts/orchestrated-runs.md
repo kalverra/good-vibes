@@ -553,8 +553,8 @@ Every lane owns its worktree, lineup, adapters, and saved position. The run lane
 the run worktree, uses the run's lineup, and writes its progress to the run record. A group lane writes to its own
 record in `Run.Group.Lanes`, the one place the two kinds differ.
 
-If a lane stops, the other lanes finish their current task, save, and halt. The run stops with the first lane's reason.
-A resume restarts every lane that is not done from its saved position in its own worktree.
+If a lane stops, the halt refreshes every lane's open window into the record, then the other lanes finish their
+current task, save, and halt. The run stops with the first lane's reason; a resume restarts each unfinished lane.
 
 ### Landing
 
@@ -869,8 +869,8 @@ While a task is still running, the cursor carries an `in_flight` window with the
 top-level `duration_ms` tracks the window's wall-clock duration since the task started, updated on each save and on
 close, so the in-flight duration and the checkpoint duration mean the same thing. Role entries keep turn time. The run's
 own cursor holds the window for a sequential run, and each lane cursor holds it for a parallel one. The window is
-cleared when the work checkpoints, so a live number never counts a turn twice. A run that stops mid-task keeps the
-window, so a person can see what the unfinished task already spent before resuming.
+cleared when the work checkpoints, so a live number never counts a turn twice. A stop refreshes every lane's open
+window at the stop and keeps it, so a person can see what each unfinished task already spent before resuming.
 
 Worker, phase-fix, integration, and final-fix notes may include an optional `## Commit` section: a single-line
 imperative, capitalized subject (target <=50 chars, max 72, no trailing period, no backticks), a blank line, and 1–3

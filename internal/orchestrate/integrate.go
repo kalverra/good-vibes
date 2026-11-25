@@ -27,7 +27,7 @@ func (r *runner) finishConflictIntegration(
 	saved := cloneLaneState(r.run.Group.Lanes[index])
 	r.mu.Unlock()
 	if r.run.Group.Problem == nil {
-		return r.stop(fmt.Sprintf("group %q has no saved integration problem", group.Name))
+		return r.runRecorder().Stop(fmt.Sprintf("group %q has no saved integration problem", group.Name))
 	}
 	worktree, err := r.repo.EnsureWorktree(saved.Worktree, saved.Branch, r.run.Group.Base)
 	if err != nil {
@@ -302,7 +302,7 @@ func (r *runner) integrateGroup(
 				),
 			})
 			if err != nil {
-				return l.stop(err.Error())
+				return l.recorder().Stop(err.Error())
 			}
 
 			l.beginTask()

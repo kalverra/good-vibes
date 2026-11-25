@@ -77,7 +77,7 @@ func (h *WindowTestHelper) Save() error {
 
 // Stop stops the runner and persists the run record.
 func (h *WindowTestHelper) Stop(reason string) error {
-	return h.r.stop(reason)
+	return h.r.runRecorder().Stop(reason)
 }
 
 // LoadPersisted reloads the run record from the store.

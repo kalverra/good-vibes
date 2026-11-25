@@ -205,7 +205,7 @@ func runRounds(ctx context.Context, l *lane, spec roundSpec) error {
 		}
 		if stage == stageVerify {
 			if err := ctx.Err(); err != nil {
-				return l.stopContext(ctx)
+				return l.recorder().Stop(stopReason(ctx))
 			}
 			var retry bool
 			var err error
@@ -225,7 +225,7 @@ func runRounds(ctx context.Context, l *lane, spec roundSpec) error {
 		}
 		if stage == stageReview {
 			if err := ctx.Err(); err != nil {
-				return l.stopContext(ctx)
+				return l.recorder().Stop(stopReason(ctx))
 			}
 			retry, err := runRoundReview(ctx, l, spec, lastVerify)
 			if err != nil {
@@ -241,10 +241,10 @@ func runRounds(ctx context.Context, l *lane, spec roundSpec) error {
 
 func checkRoundEntry(ctx context.Context, l *lane, spec roundSpec) error {
 	if err := ctx.Err(); err != nil {
-		return l.stopContext(ctx)
+		return l.recorder().Stop(stopReason(ctx))
 	}
 	if spec.round != nil && *spec.round > spec.maxRounds {
-		return l.stop(fmt.Sprintf("max rounds (%d) reached %s", spec.maxRounds, spec.roundsMsg))
+		return l.recorder().Stop(fmt.Sprintf("max rounds (%d) reached %s", spec.maxRounds, spec.roundsMsg))
 	}
 	return l.gateBudgetStop(spec.label)
 }
