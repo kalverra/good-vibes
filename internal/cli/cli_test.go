@@ -524,6 +524,45 @@ func TestProposeWithoutAmendsOmitsKey(t *testing.T) {
 	assert.NotContains(t, string(content), "amends")
 }
 
+func TestProposeAreaAndReplaces(t *testing.T) {
+	t.Parallel()
+	h := newHarness(t)
+	h.mustRun("init")
+
+	h.mustRun("propose", "area-rename",
+		"--area", "docs", "--replaces", "old-one,old-two", "--replaces", "old-one")
+
+	proposal, err := change.LoadProposal(h.path("changes/area-rename/proposal.md"))
+	require.NoError(t, err)
+	assert.Equal(t, "docs", proposal.Meta.Area)
+	assert.Equal(t, []string{"old-one", "old-two"}, proposal.Meta.Replaces)
+
+	content, err := os.ReadFile(h.path("changes/area-rename/proposal.md"))
+	require.NoError(t, err)
+	assert.Contains(t, string(content), "area: docs")
+	assert.Contains(t, string(content), "replaces: [old-one, old-two]")
+
+	err = h.run("propose", "bad-area", "--area", "Bad_Area")
+	require.Error(t, err)
+	assert.Contains(t, err.Error(), "--area")
+
+	err = h.run("propose", "bad-replaces", "--replaces", "Bad_Slug")
+	require.Error(t, err)
+	assert.Contains(t, err.Error(), "--replaces")
+}
+
+func TestProposeWithoutAreaOrReplacesOmitsKeys(t *testing.T) {
+	t.Parallel()
+	h := newHarness(t)
+	h.mustRun("init")
+	h.mustRun("propose", "rate-limit-api")
+
+	content, err := os.ReadFile(h.path("changes/rate-limit-api/proposal.md"))
+	require.NoError(t, err)
+	assert.NotContains(t, string(content), "area:")
+	assert.NotContains(t, string(content), "replaces:")
+}
+
 func TestProposeTickets(t *testing.T) {
 	t.Parallel()
 	h := newHarness(t)
@@ -2400,7 +2439,7 @@ func TestDoneBatchForceClosesEveryChange(t *testing.T) {
 	assert.Contains(
 		t,
 		out,
-		"forced: skipped unfinished-tasks, open-reviews, missing close-out, existing-ADR, final-gate",
+		"forced: skipped area, unfinished-tasks, open-reviews, missing close-out, existing-ADR, final-gate",
 	)
 	assert.FileExists(t, h.path("docs/decisions/unfinished-tasks.md"))
 	assert.FileExists(t, h.path("docs/decisions/no-closeout.md"))

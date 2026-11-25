@@ -9,9 +9,9 @@ covers:
   - internal/cli
   - internal/templates/templates.go
 budget:
-  max_lines: 680
+  max_lines: 700
   reason: Each section maps to one command group; splitting it would break the generated command tables and their
-    anchors. The headroom covers 120-column reflow of the prose and the pair prose.
+    anchors. The headroom covers 120-column reflow of the prose, the pair prose, and the area and replaces fields.
 ---
 
 # Commands
@@ -119,7 +119,7 @@ user config. See [configuration](config.md#herdr-app).
 | `good-vibes implement <slug> [--harness <name>] [--max-rounds <n>] [--no-pick] [--no-reviewers] [--pair <name>] [--pick-phases] [--print] [--profile <name>] [--resume] [--reviewer <name>] [--run <name>] [--style <name>] [--teams <n>] [--ui <name>] [--worker <name>]` | Start a session or an orchestrated run |
 | `good-vibes pr [slug...] [--all] [--base <name>] [--current] [--draft] [--dry-run] [--ready] [--remote <name>]` | Push finished change branches and open or update pull requests |
 | `good-vibes pr-body <slug> [--remote <name>]` | Draft a concise PR body from a change's ADR or active files |
-| `good-vibes propose <slug> [--amends <name>] [--depends-on <name>] [--ticket <name>] [--title <name>]` | Scaffold a proposal |
+| `good-vibes propose <slug> [--amends <name>] [--area <name>] [--depends-on <name>] [--replaces <name>] [--ticket <name>] [--title <name>]` | Scaffold a proposal |
 | `good-vibes sign <slug>` | Sign a run's commits again |
 | `good-vibes status [slug] [--json]` | Show active changes or one change |
 | `good-vibes ticket <slug> [--add <refs>] [--remove <refs>]` | Fetch ticket context or edit a change's ticket links |
@@ -153,6 +153,13 @@ names are the configured `[docs.high_level.<name>]` docs, not file paths. The fl
 comma-separated list, and duplicate names collapse. Edit the list by hand at any point. `check` reports an `amends`
 error for a name that is not a configured high-level doc.
 
+`propose --area hedr` writes `area: hedr` into the scaffolded front matter. The name must be lowercase letters, digits,
+and hyphens; `check` reports an `area` error when the repo declares areas and the proposal has none or names an
+undeclared one. `propose --replaces herdr-panel,herdr-layout` writes `replaces: [herdr-panel, herdr-layout]`, the closed
+changes whose ADRs this change supersedes. The flag is repeatable, takes a comma-separated list, and collapses
+duplicates. `check` reports a `replaces` error for an invalid slug, a duplicate, the change itself, or a slug with no
+ADR in the decisions folder.
+
 `propose` and `design` add a section for each configured lens that applies to that stage: after `## Decision` in a
 proposal and before `## TODO` in a design. A lens whose guidance file fails to load stops the command before it writes
 anything. `check` reports a `lens` error for a lens section that is missing or holds only comments, and one `lens` error
@@ -180,11 +187,12 @@ because the link is still valid but cannot be fetched. See [configuration](confi
 never fetches.
 
 `done` refuses to run while `## TODO` tasks or `## Reviews` checkboxes are unchecked, while the latest run is unfinished
-or its final gate is not `approved`, while `changes/<slug>/closeout.md` is missing, or while another doc already owns
-`adr-<slug>`. Write the close-out with the `gv-close` skill when it is missing. `--force` closes the change anyway and
-replaces an existing ADR. It skips `unfinished-tasks`, `open-reviews`, `missing close-out`, `existing-ADR`, and
-`final-gate`, and prints them on one `forced: skipped ...` line. A rejected change, an incomplete close-out, an
-unfinished run, and an ADR id clash are refused even with `--force`.
+or its final gate is not `approved`, while `changes/<slug>/closeout.md` is missing, while another doc already owns
+`adr-<slug>`, or while the repo declares ADR areas and the proposal has none. Write the close-out with the `gv-close`
+skill when it is missing. `--force` closes the change anyway and replaces an existing ADR. It skips `area`,
+`unfinished-tasks`, `open-reviews`, `missing close-out`, `existing-ADR`, and `final-gate`, and prints them on one
+`forced: skipped ...` line. A rejected change, an incomplete close-out, an unfinished run, and an ADR id clash are
+refused even with `--force`.
 
 `good-vibes done a b c` takes several slugs. It checks every change before it writes anything, and a batch with any
 problem writes nothing: one block per change names every reason, then a line counts the changes that are not ready.
@@ -193,18 +201,24 @@ inside the batch. A ready batch closes in dependency order, so each change follo
 unrelated changes keep the order you gave them. A dependency outside the batch never holds a close back.
 
 The ADR lands at `docs/decisions/<slug>.md` with id `adr-<slug>`, `touched` set to the modified code directories (from
-the run diff or handoff `Files touched`), and `related` set to touched or checked living doc ids. Every other `##`
-proposal section follows the three standard ones into the ADR, so a lens section survives `done`. Each close refreshes
-an existing docs index (`docs/llms.txt`, any `own_map` type map, and the configured nav) with the project name, so
-`check` reports no stale index. After each close, `done` removes any leftover run worktree and any leftover lane
-worktrees and branches (`<slug>-p<n>`), deletes the `refs/good-vibes/<slug>/*` checkpoint refs, and deletes the local
-change branch when it is already merged into `HEAD`. A write failure halfway through a batch stops it and the error
-names what closed and what did not; the dependency order keeps the closed changes a consistent prefix. A cleanup failure
-does not undo a close: the rest of the batch still closes and the command exits non-zero with the list.
+the run diff or handoff `Files touched`), and `related` set to touched or checked living doc ids. A proposal's `area`
+carries over unchanged, and each `replaces` slug becomes an ADR id such as `adr-<slug>`. Every other `##` proposal
+section follows the three standard ones into the ADR, so a lens section survives `done`. Each close refreshes an
+existing docs index (`docs/llms.txt`, any `own_map` type map, and the configured nav) with the project name, so `check`
+reports no stale index. After each close, `done` removes any leftover run worktree and any leftover lane worktrees and
+branches (`<slug>-p<n>`), deletes the `refs/good-vibes/<slug>/*` checkpoint refs, and deletes the local change branch
+when it is already merged into `HEAD`. A write failure halfway through a batch stops it and the error names what closed
+and what did not; the dependency order keeps the closed changes a consistent prefix. A cleanup failure does not undo a
+close: the rest of the batch still closes and the command exits non-zero with the list.
 
 `check` reports a `depends` error when `depends_on` names an invalid slug, repeats an entry, names the change itself, or
 points at a missing or rejected change. It also reports a cycle across active changes, such as `a -> b -> a`. An open
 dependency that resolves is waiting, not a finding.
+
+`check` reports an `area` error when the repo declares `[docs.areas.<name>]` tables and the proposal has no area or
+names one that is not declared. It reports a `replaces` error when an entry is an invalid slug, repeats, names the
+change itself, or has no ADR in the decisions folder. A repo with no declared areas runs no `area` check. See
+[change files](change-files.md#area).
 
 `check` reports a `high-level` error for an edit to a guarded high-level doc that no accepted change amends, and names
 the changed or removed glossary terms. The rule runs under `--fast` too, so the pre-commit hook enforces it. See

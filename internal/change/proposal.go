@@ -35,6 +35,10 @@ type Meta struct {
 	AcceptedIn string   `yaml:"accepted_in,omitempty"`
 	DependsOn  []string `yaml:"depends_on,omitempty"`
 	Tickets    []string `yaml:"tickets,omitempty"`
+	// Area is the declared docs area the resulting ADR belongs to.
+	Area string `yaml:"area,omitempty"`
+	// Replaces names the closed changes whose ADRs this change supersedes.
+	Replaces []string `yaml:"replaces,omitempty"`
 	// Amends names the high-level docs this change is allowed to edit, such as
 	// architecture or glossary. check reads it to guard those docs.
 	Amends     []string `yaml:"amends,omitempty"`

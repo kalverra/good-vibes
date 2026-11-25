@@ -38,6 +38,7 @@ type check struct {
 // change.PlanDone; the last three need run facts or the docs tree.
 var checks = []check{
 	{name: change.CheckRejected},
+	{name: change.CheckArea, force: true},
 	{name: change.CheckUnfinishedTasks, force: true},
 	{name: change.CheckOpenReviews, force: true},
 	{name: change.CheckCloseout, force: true, forceLabel: "missing close-out"},
@@ -110,6 +111,7 @@ func Prepare(tree Tree, req Request) (*Plan, error) {
 		ADRPath:    adrPath,
 		Skips:      skipsFor(req.Force),
 		Provenance: provenance(tree, req.Run, scan, c),
+		Areas:      tree.Config.Docs.AreaNames(),
 	})
 
 	var problems []string

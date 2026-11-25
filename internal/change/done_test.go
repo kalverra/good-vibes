@@ -86,6 +86,48 @@ func TestDoneWritesADRAndRemovesChange(t *testing.T) {
 	assert.Equal(t, "The limiter is per process.", notes)
 }
 
+func TestDoneCarriesAreaAndReplacesIntoADR(t *testing.T) {
+	t.Parallel()
+	store, c, adrPath := doneFixture(t, finishedDesign)
+	proposal, err := c.LoadProposal()
+	require.NoError(t, err)
+	proposal.Meta.Area = "api"
+	proposal.Meta.Replaces = []string{"old-limits", "older-limits"}
+	require.NoError(t, proposal.Save())
+
+	_, err = store.Done("rate-limit-api", change.DoneOptions{
+		ADRPath: adrPath,
+		Areas:   []string{"api", "docs"},
+	})
+	require.NoError(t, err)
+
+	doc, err := docs.Load(adrPath)
+	require.NoError(t, err)
+	assert.Equal(t, "api", doc.Meta.Area)
+	assert.Equal(t, []string{"adr-old-limits", "adr-older-limits"}, doc.Meta.Replaces)
+}
+
+func TestDoneAreaCheck(t *testing.T) {
+	t.Parallel()
+	store, _, adrPath := doneFixture(t, finishedDesign)
+
+	_, err := store.Done("rate-limit-api", change.DoneOptions{
+		ADRPath: adrPath,
+		Areas:   []string{"api", "docs"},
+	})
+	require.Error(t, err)
+	assert.Contains(t, err.Error(), change.CheckArea+":")
+	assert.Contains(t, err.Error(), "api, docs")
+	assert.NoFileExists(t, adrPath)
+
+	_, err = store.Done("rate-limit-api", change.DoneOptions{
+		ADRPath: adrPath,
+		Areas:   []string{"api", "docs"},
+		Skips:   map[string]bool{change.CheckArea: true},
+	})
+	require.NoError(t, err)
+}
+
 func TestDoneCarriesDocsCheckedIntoADR(t *testing.T) {
 	t.Parallel()
 	store, c, adrPath := doneFixture(t, finishedDesign)

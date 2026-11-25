@@ -119,6 +119,47 @@ func (d Dependencies) Problems(slug string, meta Meta) ([]string, error) {
 	return problems, nil
 }
 
+// ReplacesProblems returns plain messages for every broken replaces entry. An
+// entry names a closed change, so its ADR must exist in the decisions folder.
+func (d Dependencies) ReplacesProblems(slug string, meta Meta) ([]string, error) {
+	var problems []string
+	seen := make(map[string]bool, len(meta.Replaces))
+	for _, replaced := range meta.Replaces {
+		if err := ValidateSlug(replaced); err != nil {
+			problems = append(problems, fmt.Sprintf("replaces entry %q is not a valid change slug", replaced))
+			continue
+		}
+		if seen[replaced] {
+			problems = append(problems, fmt.Sprintf("replaces lists %q twice", replaced))
+			continue
+		}
+		seen[replaced] = true
+		if replaced == slug {
+			problems = append(problems, fmt.Sprintf("change %q replaces itself", slug))
+			continue
+		}
+		if d.decisionsDir == "" {
+			problems = append(
+				problems,
+				fmt.Sprintf("replaces names %q, but no decisions folder is configured", replaced),
+			)
+			continue
+		}
+		_, err := os.Stat(ADRPath(d.decisionsDir, replaced))
+		switch {
+		case err == nil:
+		case errors.Is(err, fs.ErrNotExist):
+			problems = append(
+				problems,
+				fmt.Sprintf("replaces names %q, which has no ADR in the decisions folder", replaced),
+			)
+		default:
+			return nil, fmt.Errorf("stat ADR for %q: %w", replaced, err)
+		}
+	}
+	return problems, nil
+}
+
 // resolve finds one slug in the active changes first, then in the decisions
 // folder. An active folder wins over a stale ADR, so a reused slug takes its
 // status from the open change. The second result reports an active folder.

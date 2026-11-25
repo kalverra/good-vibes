@@ -38,6 +38,11 @@ type Data struct {
 	// Amends is the high-level docs the change may edit. An empty list omits
 	// the amends key from the front matter.
 	Amends []string
+	// Area is the declared docs area the ADR belongs to. Empty omits the key.
+	Area string
+	// Replaces names the closed changes whose ADRs this change supersedes. An
+	// empty list omits the replaces key from the front matter.
+	Replaces []string
 	// Guide points the flow at `good-vibes guide` instead of repo skills.
 	Guide bool
 	// Lenses are the repo-owned sections the scaffold adds, in name order. An

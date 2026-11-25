@@ -185,7 +185,7 @@ table tests)
       decision-only `area` and `replaces` to doc front matter, and lint them: area declared, replaces resolves to a
       decision and is not self. A repo with no declared areas runs none of these checks. Docs: `reference/config.md` key
       table, `reference/doc-front-matter.md` fields and lint rules.
-- [ ] Add `area` and `replaces` to the proposal, with `propose --area` and `--replaces`, `check` rules for both, and a
+- [x] Add `area` and `replaces` to the proposal, with `propose --area` and `--replaces`, `check` rules for both, and a
       close that copies them into the ADR (`replaces` as ADR ids) and fails with an `area` check, skippable by
       `--force`, when areas are declared and the proposal has none. Update the proposal template and the `propose` and
       `close` skills, then refresh the repo's installed skills with `good-vibes update`. Docs:

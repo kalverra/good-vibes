@@ -208,6 +208,7 @@ func TestPrepareTable(t *testing.T) {
 			assert.Contains(t, err.Error(), tt.want+":")
 			for _, other := range []string{
 				change.CheckRejected,
+				change.CheckArea,
 				change.CheckUnfinishedTasks,
 				change.CheckOpenReviews,
 				change.CheckCloseout,
@@ -259,12 +260,28 @@ func TestPrepareForceSkipsOnlyTheForceableChecks(t *testing.T) {
 	require.NoError(t, err)
 
 	assert.Equal(t, []string{
+		"area",
 		"unfinished-tasks",
 		"open-reviews",
 		"missing close-out",
 		"existing-ADR",
 		"final-gate",
 	}, closing.ForcedSkips())
+}
+
+func TestPrepareAreaCheck(t *testing.T) {
+	t.Parallel()
+	dir, cfg, c := prepareProject(t)
+	cfg.Docs.Areas = map[string]config.Area{"tools": {Summary: "Developer tooling."}}
+	tree := closing.Tree{Dir: dir, Config: cfg}
+
+	_, err := closing.Prepare(tree, closing.Request{Slug: c.Slug})
+	require.Error(t, err)
+	assert.Contains(t, err.Error(), change.CheckArea+":")
+	assert.Contains(t, err.Error(), "tools")
+
+	_, err = closing.Prepare(tree, closing.Request{Slug: c.Slug, Force: true})
+	require.NoError(t, err)
 }
 
 func TestPrepareJoinsProblemsInTableOrder(t *testing.T) {

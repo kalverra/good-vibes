@@ -302,6 +302,7 @@ func Change(c *change.Change, cfg config.Config, deps change.Dependencies, lense
 	findings = append(findings, ticketFindings(c, proposal.Meta, cfg)...)
 	findings = append(findings, designFindings(c, proposal.Meta.Status, lenses)...)
 	findings = append(findings, dependencyFindings(c, proposal.Meta, deps)...)
+	findings = append(findings, replacesFindings(c, proposal.Meta, deps)...)
 	return findings
 }
 
@@ -410,6 +411,30 @@ func dependencyFindings(c *change.Change, meta change.Meta, deps change.Dependen
 	return findings
 }
 
+// replacesFindings turns broken replaces entries into findings. Each entry
+// names a closed change, so its ADR must already be in the decisions folder.
+func replacesFindings(c *change.Change, meta change.Meta, deps change.Dependencies) []Finding {
+	problems, err := deps.ReplacesProblems(c.Slug, meta)
+	if err != nil {
+		return []Finding{{
+			Path:     c.ProposalPath(),
+			Rule:     "replaces",
+			Severity: Error,
+			Message:  err.Error(),
+		}}
+	}
+	findings := make([]Finding, 0, len(problems))
+	for _, problem := range problems {
+		findings = append(findings, Finding{
+			Path:     c.ProposalPath(),
+			Rule:     "replaces",
+			Severity: Error,
+			Message:  problem,
+		})
+	}
+	return findings
+}
+
 // proposalFindings checks front matter and required sections.
 func proposalFindings(c *change.Change, proposal *change.Proposal, cfg config.Config) []Finding {
 	path := c.ProposalPath()
@@ -452,6 +477,22 @@ func proposalFindings(c *change.Change, proposal *change.Proposal, cfg config.Co
 		}
 		if !found {
 			add("proposal", fmt.Sprintf(`missing "## %s" section`, section))
+		}
+	}
+	if len(cfg.Docs.Areas) > 0 {
+		area := strings.TrimSpace(proposal.Meta.Area)
+		switch _, ok := cfg.Docs.Areas[area]; {
+		case area == "":
+			add("area", fmt.Sprintf(
+				"proposal has no area; declare one of %s in docs.areas",
+				strings.Join(cfg.Docs.AreaNames(), ", "),
+			))
+		case !ok:
+			add("area", fmt.Sprintf(
+				"area %q is not declared in docs.areas; declared areas: %s",
+				area,
+				strings.Join(cfg.Docs.AreaNames(), ", "),
+			))
 		}
 	}
 	for _, name := range proposal.Meta.Amends {

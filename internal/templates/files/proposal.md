@@ -13,6 +13,12 @@ tickets: [{{join .Tickets ", "}}]
 {{- if .Amends}}
 amends: [{{join .Amends ", "}}]
 {{- end}}
+{{- if .Area}}
+area: {{.Area}}
+{{- end}}
+{{- if .Replaces}}
+replaces: [{{join .Replaces ", "}}]
+{{- end}}
 ---
 
 # {{.Title}}

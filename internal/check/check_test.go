@@ -52,6 +52,21 @@ func noDependencies(c *change.Change) change.Dependencies {
 	return change.NewDependencies(change.NewStore(filepath.Dir(c.Dir)), "")
 }
 
+// dependenciesWithADRs resolves against the change's own store and a decisions
+// folder holding one ADR per slug.
+func dependenciesWithADRs(t *testing.T, c *change.Change, slugs ...string) change.Dependencies {
+	t.Helper()
+	root := filepath.Dir(c.Dir)
+	decisions := filepath.Join(root, "docs", "decisions")
+	for _, slug := range slugs {
+		require.NoError(t, fsx.WriteFile(
+			filepath.Join(decisions, slug+".md"),
+			[]byte("---\nid: adr-"+slug+"\ntitle: Old\ntype: decision\nsummary: Old.\n---\n# Old\n"),
+		))
+	}
+	return change.NewDependencies(change.NewStore(root), decisions)
+}
+
 func messages(findings []check.Finding) []string {
 	out := make([]string, 0, len(findings))
 	for _, finding := range findings {
@@ -74,6 +89,74 @@ func TestChangeValidProposal(t *testing.T) {
 	c := newChange(t, proposal("proposed", ""), "")
 
 	assert.Empty(t, check.Change(c, config.Config{}, noDependencies(c), lens.New()))
+}
+
+func TestChangeArea(t *testing.T) {
+	t.Parallel()
+	cfg := config.Config{Docs: config.DocsConfig{Areas: map[string]config.Area{
+		"api":  {Summary: "The HTTP API."},
+		"docs": {Summary: "The living docs."},
+	}}}
+	tests := []struct {
+		name string
+		area string
+		want string
+	}{
+		{name: "declared", area: "api"},
+		{
+			name: "missing",
+			want: "area: proposal has no area; declare one of api, docs in docs.areas",
+		},
+		{
+			name: "undeclared",
+			area: "other",
+			want: `area: area "other" is not declared in docs.areas; declared areas: api, docs`,
+		},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+			extra := ""
+			if tt.area != "" {
+				extra = "area: " + tt.area + "\n"
+			}
+			c := newChange(t, proposal("proposed", extra), "")
+
+			got := messages(check.Change(c, cfg, noDependencies(c), lens.New()))
+			if tt.want == "" {
+				assert.NotContains(t, got, "area")
+				return
+			}
+			assert.Contains(t, got, tt.want)
+		})
+	}
+}
+
+func TestChangeAreaIsOffWhenNoneAreDeclared(t *testing.T) {
+	t.Parallel()
+	c := newChange(t, proposal("proposed", "area: other\n"), "")
+
+	got := messages(check.Change(c, config.Config{}, noDependencies(c), lens.New()))
+	assert.NotContains(t, got, "area")
+}
+
+func TestChangeReplaces(t *testing.T) {
+	t.Parallel()
+	c := newChange(t, proposal("proposed", "replaces: [old-one, demo, missing]\n"), "")
+	deps := dependenciesWithADRs(t, c, "old-one")
+
+	got := messages(check.Change(c, config.Config{}, deps, lens.New()))
+	assert.Contains(t, got, `replaces: change "demo" replaces itself`)
+	assert.Contains(t, got, `replaces: replaces names "missing", which has no ADR in the decisions folder`)
+	assert.Len(t, got, 2)
+}
+
+func TestChangeReplacesNeedsADecisionsFolder(t *testing.T) {
+	t.Parallel()
+	c := newChange(t, proposal("proposed", "replaces: [old-one]\n"), "")
+
+	got := messages(check.Change(c, config.Config{}, noDependencies(c), lens.New()))
+	assert.Contains(t, got, `replaces: replaces names "old-one", but no decisions folder is configured`)
 }
 
 func TestChangeSlugMismatch(t *testing.T) {

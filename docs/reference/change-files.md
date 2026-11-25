@@ -31,6 +31,8 @@ Every proposal starts with YAML front matter, a blank line, and an H1 title. The
 | `depends_on` | list of slugs | `propose`, hand | Changes that must finish first |
 | `tickets` | list of refs | `propose`, `ticket`, hand | Tracker issues linked to the change |
 | `amends` | list of names | `propose`, hand | High-level docs the change may edit |
+| `area` | string | `propose`, hand | Declared `docs.areas` name the ADR belongs to |
+| `replaces` | list of slugs | `propose`, hand | Closed changes whose ADRs this one supersedes |
 | `complexity` | string | hand | `low`, `medium`, or `high` |
 | `risk` | string | hand | `low`, `medium`, or `high` |
 
@@ -105,6 +107,33 @@ even with `flow.require_accept` off: the guard exists to require a person. The r
 pre-commit hook catches a session-style edit. `good-vibes propose <slug> --amends architecture,glossary` writes the
 list, and it can be edited by hand at any point. `check` reports an `amends` error for a name that is not a configured
 high-level doc.
+
+### `area`
+
+`area` names the [ADR area](config.md#adr-areas) the ADR joins when the change closes:
+
+```yaml
+area: hedr
+```
+
+The value must be a declared `[docs.areas.<name>]` table. When a repo declares no areas, the key is optional and unused.
+Once it declares any, `good-vibes check` fails an active proposal with a missing or undeclared area. `good-vibes done`
+also fails a missing area, with an `area` check that `--force` skips, so an orchestrated close never silently writes an
+unsorted ADR. `good-vibes propose <slug> --area hedr` writes the key.
+
+### `replaces`
+
+`replaces` lists the closed changes whose ADRs this change supersedes:
+
+```yaml
+replaces: [herdr-panel, herdr-layout]
+```
+
+Each entry is a change slug whose ADR is already in the decisions folder. `good-vibes check` reports a `replaces` error
+for an invalid slug, a duplicate, the change itself, or a slug with no ADR. The ADR stores the resolved ids instead,
+such as `replaces: [adr-herdr-panel]`, so a reader resolves them without knowing the slug rule. An ADR is live while no
+other ADR lists it in `replaces`; the binary computes that from the docs tree and never edits the old ADR.
+`good-vibes propose <slug> --replaces herdr-panel,herdr-layout` writes the list.
 
 ### `complexity` and `risk`
 

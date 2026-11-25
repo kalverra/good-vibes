@@ -30,6 +30,7 @@ const (
 	CheckOpenReviews     = "open-reviews"
 	CheckCloseout        = "close-out"
 	CheckExistingADR     = "existing-ADR"
+	CheckArea            = "area"
 )
 
 // DoneOptions controls how a change closes.
@@ -42,6 +43,9 @@ type DoneOptions struct {
 	// Provenance records the directories touched and living docs related to the
 	// change on the rendered ADR.
 	Provenance DoneProvenance
+	// Areas names the declared docs areas. An empty list turns the area check
+	// off, so a project that declares none closes as it did before.
+	Areas []string
 }
 
 // DonePlan is a change that passed every check, with its ADR rendered and ready
@@ -90,6 +94,13 @@ func (s *Store) PlanDone(slug string, opts DoneOptions) (*DonePlan, error) {
 	}
 	if !opts.Skips[CheckRejected] && proposal.Meta.Status == StatusRejected {
 		add(CheckRejected, fmt.Sprintf("change %q is rejected; leave it or delete it by hand", slug))
+	}
+	if !opts.Skips[CheckArea] && len(opts.Areas) > 0 && strings.TrimSpace(proposal.Meta.Area) == "" {
+		add(CheckArea, fmt.Sprintf(
+			"change %q has no area; set one of %s in the proposal or pass --force",
+			slug,
+			strings.Join(opts.Areas, ", "),
+		))
 	}
 
 	design, err := c.LoadDesign()
@@ -365,10 +376,25 @@ func renderADR(
 	return docs.RenderDecision(docs.Decision{
 		ID:       ADRID(c.Slug),
 		Title:    markdown.Title(proposal.Body),
+		Area:     strings.TrimSpace(proposal.Meta.Area),
 		Touched:  provenance.Touched,
 		Related:  provenance.Related,
+		Replaces: adrIDs(proposal.Meta.Replaces),
 		Sections: sections,
 	})
+}
+
+// adrIDs converts replaces slugs into the doc ids an ADR carries.
+func adrIDs(slugs []string) []string {
+	ids := make([]string, 0, len(slugs))
+	for _, slug := range slugs {
+		slug = strings.TrimSpace(slug)
+		if slug == "" {
+			continue
+		}
+		ids = append(ids, ADRID(slug))
+	}
+	return ids
 }
 
 // requireFree fails when path already exists.

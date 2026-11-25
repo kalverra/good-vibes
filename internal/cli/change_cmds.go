@@ -31,6 +31,8 @@ func (c *command) proposeCmd() *cobra.Command {
 	var dependsOn []string
 	var tickets []string
 	var amends []string
+	var area string
+	var replaces []string
 	cmd := &cobra.Command{
 		Use:   "propose <slug>",
 		Short: "Scaffold a proposal",
@@ -40,7 +42,8 @@ func (c *command) proposeCmd() *cobra.Command {
 good-vibes propose rate-limit-api --title "Rate limit the API"
 good-vibes propose usage-rollup --depends-on rate-limit-api
 good-vibes propose billing-export --ticket jira:PLAT-123
-good-vibes propose guarded-shape --amends architecture,glossary`,
+good-vibes propose guarded-shape --amends architecture,glossary
+good-vibes propose area-rename --area docs --replaces adr-template`,
 		Args: cobra.ExactArgs(1),
 		RunE: func(_ *cobra.Command, args []string) error {
 			loaded, dir, err := c.load()
@@ -63,6 +66,14 @@ good-vibes propose guarded-shape --amends architecture,glossary`,
 				return fmt.Errorf("--ticket: %w", err)
 			}
 			amended := normalizeAmends(amends)
+			area = strings.TrimSpace(area)
+			if area != "" && !config.ValidAreaName(area) {
+				return fmt.Errorf("--area %q must use lowercase letters, digits, and hyphens", area)
+			}
+			superseded, err := normalizeReplaces(replaces)
+			if err != nil {
+				return err
+			}
 			lenses, err := lens.Load(dir, loaded.Config)
 			if err != nil {
 				return err
@@ -74,6 +85,8 @@ good-vibes propose guarded-shape --amends architecture,glossary`,
 				DependsOn: dependencies,
 				Tickets:   refs,
 				Amends:    amended,
+				Area:      area,
+				Replaces:  superseded,
 				Lenses:    lenses.Sections(lens.StageProposal),
 			})
 			if err != nil {
@@ -97,6 +110,10 @@ good-vibes propose guarded-shape --amends architecture,glossary`,
 		"ticket references this change links to, as <system>:<key> (comma-separated)")
 	cmd.Flags().StringSliceVar(&amends, "amends", nil,
 		"high-level docs this change may edit, as configured names (comma-separated)")
+	cmd.Flags().StringVar(&area, "area", "",
+		"declared docs area for the resulting ADR")
+	cmd.Flags().StringSliceVar(&replaces, "replaces", nil,
+		"closed changes whose ADRs this change supersedes (comma-separated)")
 	return cmd
 }
 
@@ -113,6 +130,26 @@ func normalizeDependsOn(values []string) ([]string, error) {
 		if err := change.ValidateSlug(slug); err != nil {
 			return nil, fmt.Errorf("--depends-on: %w", err)
 		}
+		slugs = append(slugs, slug)
+	}
+	return slugs, nil
+}
+
+// normalizeReplaces trims each --replaces slug and validates its form. The ADR
+// existence check waits for `check`, since a change may close in the same
+// batch.
+func normalizeReplaces(values []string) ([]string, error) {
+	var slugs []string
+	seen := make(map[string]bool, len(values))
+	for _, value := range values {
+		slug := strings.TrimSpace(value)
+		if slug == "" || seen[slug] {
+			continue
+		}
+		if err := change.ValidateSlug(slug); err != nil {
+			return nil, fmt.Errorf("--replaces: %w", err)
+		}
+		seen[slug] = true
 		slugs = append(slugs, slug)
 	}
 	return slugs, nil
