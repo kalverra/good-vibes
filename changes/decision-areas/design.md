@@ -225,7 +225,7 @@ Complexity: medium (the skill must make a judgment flow reliable for an agent, a
 Risk: low (the skill is prose, the edits are one front matter line per file, `docs lint` flags any miss, and git reverts
 it)
 
-- [ ] Add the embedded `areas` skill, install it with `init` and `update`, test it is listed and names both commands,
+- [x] Add the embedded `areas` skill, install it with `init` and `update`, test it is listed and names both commands,
   and refresh the repo's installed skills with `good-vibes update`. Docs: a guide, `guides/reorganize-adr-areas.md`,
   for when to reorganize and how to run the flow; `guides/agent-access.md` where it lists the skills.
 - [ ] Run the skill on this repo. Propose an area list with a one-line summary each and ask a person to approve it (a

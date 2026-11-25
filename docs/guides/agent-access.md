@@ -41,14 +41,15 @@ good-vibes guide docs
 good-vibes guide docs-prune
 good-vibes guide close
 good-vibes guide configure
+good-vibes guide areas
 good-vibes guide analyze
 ```
 
 Each one prints its embedded skill without the front matter. `guide` takes the bare name or the name a harness shows, so
 `good-vibes guide propose` and `good-vibes guide gv-propose` print the same text. An unknown name fails and lists the
-valid names unprefixed. `configure` is the setup skill, `docs-prune` compacts living docs across the repo, and `analyze`
-reads the finished run history; none is a lifecycle step. `guide` reads no config and works outside a repo; outside one
-it also skips the repo notes below.
+valid names unprefixed. `configure` is the setup skill, `docs-prune` compacts living docs across the repo, `areas`
+reorganizes the ADR area list, and `analyze` reads the finished run history; none is a lifecycle step. `guide` reads no
+config and works outside a repo; outside one it also skips the repo notes below.
 
 The scaffolding commands meet the agent halfway. After `good-vibes propose` or `good-vibes design` scaffolds a file, or
 `good-vibes design` confirms one, it prints one `Next:` line that points at the matching guide step and the command to
@@ -85,10 +86,10 @@ OpenCode also reads `~/.claude/skills` and `~/.agents/skills` for compatibility.
 one install does not write the same stub twice.
 
 Each stub is a `gv-<skill>/SKILL.md` file for an embedded skill: the five lifecycle steps plus `gv-configure` for
-project setup, `gv-docs-prune` for whole-tree doc pruning, and `gv-analyze` for review-history analysis. Its front
-matter carries the same name and description as the embedded skill, so the trigger text stays in one place. Its body
-carries a managed marker and one instruction: run `good-vibes guide gv-<skill>` and follow the output. If the repo has
-`.agents/skills/gv-<skill>/SKILL.md`, the stub says to read that instead.
+project setup, `gv-docs-prune` for whole-tree doc pruning, `gv-areas` for ADR area reorganization, and `gv-analyze` for
+review-history analysis. Its front matter carries the same name and description as the embedded skill, so the trigger
+text stays in one place. Its body carries a managed marker and one instruction: run `good-vibes guide gv-<skill>` and
+follow the output. If the repo has `.agents/skills/gv-<skill>/SKILL.md`, the stub says to read that instead.
 
 A stub and a repo skill share one name on purpose: the skill is `gv-propose` in both places, so an agent asks for one
 thing. A harness that finds both should prefer the project copy, as Claude Code does, and both point at the same rules,

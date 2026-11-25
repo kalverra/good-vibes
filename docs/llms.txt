@@ -28,6 +28,7 @@
 - [Run inside Herdr](guides/herdr.md): Set up the good-vibes panel in the Herdr desktop app, follow one unified change-and-run card with run, phase, agent, and check telemetry, watch the run and its agents in the run wall, and optionally run the worker and reviewers as agents.
 - [Install](guides/install.md): Install good-vibes with Homebrew, go install, or a pinned project tool.
 - [Markdown](guides/markdown.md): The repo's Markdown standard, how to run rumdl, and where linting runs.
+- [Reorganize ADR areas](guides/reorganize-adr-areas.md): Decide when the ADR area list needs work, then propose, declare, and apply a small set of areas that keeps the decisions map readable.
 - [Ticket fetchers](guides/tickets.md): Point good-vibes at a command that prints a linked ticket, so proposals and designs start from the issue.
 
 ## Reference

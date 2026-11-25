@@ -385,3 +385,28 @@ func TestDocsAndDocsPruneSkills(t *testing.T) {
 		assert.Contains(t, pruneText, want)
 	}
 }
+
+func TestAreasSkillWalksReorganizeFlow(t *testing.T) {
+	t.Parallel()
+	assert.Contains(t, templates.SkillNames(), "areas")
+
+	body, err := templates.SkillBody("areas")
+	require.NoError(t, err)
+	text := string(body)
+	for _, want := range []string{
+		"good-vibes docs area",
+		"good-vibes docs area set",
+		"good-vibes docs area rename",
+		"good-vibes docs index",
+		"good-vibes docs lint",
+		"docs.areas",
+		"replaces",
+	} {
+		assert.Contains(t, text, want)
+	}
+
+	stub, err := templates.StubSkill("areas")
+	require.NoError(t, err)
+	assert.Contains(t, string(stub), "name: gv-areas")
+	assert.Contains(t, string(stub), "good-vibes guide gv-areas")
+}

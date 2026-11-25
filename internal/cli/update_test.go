@@ -166,6 +166,27 @@ func TestUpdateSecondRunIsUnchanged(t *testing.T) {
 	assert.NotContains(t, out, "created ")
 }
 
+// TestInitAndUpdateInstallAreasSkill checks the areas skill lands with init and
+// comes back with update after someone deletes it.
+func TestInitAndUpdateInstallAreasSkill(t *testing.T) {
+	t.Parallel()
+	h := newHarness(t)
+	h.mustRun("init")
+
+	path := h.path(".agents", "skills", "gv-areas", "SKILL.md")
+	got, err := os.ReadFile(path) //nolint:gosec // test temp path
+	require.NoError(t, err)
+	assert.Equal(t, renderedSkill(t, "areas"), string(got))
+
+	require.NoError(t, os.RemoveAll(h.path(".agents", "skills", "gv-areas")))
+	out := h.mustRun("update")
+
+	assert.Contains(t, out, "created  .agents/skills/gv-areas/SKILL.md")
+	got, err = os.ReadFile(path) //nolint:gosec // test temp path
+	require.NoError(t, err)
+	assert.Equal(t, renderedSkill(t, "areas"), string(got))
+}
+
 // TestUpdateCreatesMissingSkill checks a deleted repo skill comes back.
 func TestUpdateCreatesMissingSkill(t *testing.T) {
 	t.Parallel()
