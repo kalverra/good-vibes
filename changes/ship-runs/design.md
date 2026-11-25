@@ -142,8 +142,9 @@ landings get the same markers.
 **Rebasing checkpoints.** `Store.RebaseCheckpoints(old, target)` merges each checkpoint tree with
 `MergeTrees(old, target, cpTree)` in order and writes new hidden refs. The first checkpoint whose merge conflicts, and
 every one after it, fold into the `sync` checkpoint that the integration round saves. The ones before it keep their own
-commits. `Run.Sync{From, To, At, Folded, Resolved []string}` records the outcome. A real-commit run then rematerializes
-the branch from the rebased checkpoints, as `materialize` already does.
+commits. `Run.Sync{From, To, At, Folded, Problem, Resolved []string}` records the outcome. A rebase conflict whose run
+tree merged cleanly folds without a worker turn, because the head tree already carries the right result. A real-commit
+run then rematerializes the branch from the rebased checkpoints, as `materialize` already does.
 
 **The integration round.** `integrateGroup`'s lane-free core moves into `integrateTree(scope)`. The scope carries the
 label, the diff base for `changedSince`, the budgets, and the prompt context. Lane landings and base sync both call it.
@@ -266,7 +267,7 @@ Risk: high (rewrites hidden refs and the run branch; a subtle merge mistake coul
 
 - [x] Add the `sync` gate stage with the clean path: `gitx.Fetch`, zdiff3 markers in `MergeTrees`,
       `Store.RebaseCheckpoints`, `Run.Sync`, and the moved `Run.Base`; update `docs/reference/run-state.md`.
-- [ ] Extract `integrateTree(scope)` from `integrateGroup`, add the prompt's sync block, and route a sync conflict
+- [x] Extract `integrateTree(scope)` from `integrateGroup`, add the prompt's sync block, and route a sync conflict
       through it with the fold into a `sync` checkpoint and the resolved files in the final verify summary. Amend the
       **Integration** term in `GLOSSARY.md` to cover base sync, add **Base sync**, and amend the Git and worktree
       safety section of `ARCHITECTURE.md`. Update the final gate and integration sections of

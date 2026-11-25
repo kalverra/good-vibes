@@ -172,3 +172,127 @@ func TestRunSkipsSyncWhenBaseDidNotMove(t *testing.T) {
 	assert.Nil(t, run.Sync)
 	assert.Equal(t, gitOutput(t, dir, "rev-parse", run.BaseBranch), run.Base)
 }
+
+func TestRunSyncConflictResolvesThroughIntegration(t *testing.T) {
+	t.Parallel()
+	dir, cfg := newRunProjectWithDesign(t, runOnePhaseDesign)
+	cfg.Implement.Commit = config.CommitUnsigned
+	cfg.Implement.Final.Verify = gateConfig("grep -q resolved work.txt")
+	cfg.Implement.Final.Reviewers = []string{"fake"}
+	moved := false
+	var integrationPrompt string
+	fake := &fakeHarness{skipWorkWrite: true}
+	fake.onWorker = func(_ *fakeHarness, req harness.Request) error {
+		switch req.Step.Kind {
+		case orchestrate.StepTask:
+			if err := fsx.WriteFile(filepath.Join(req.Dir, "work.txt"), []byte("run\n")); err != nil {
+				return err
+			}
+			if moved {
+				return nil
+			}
+			moved = true
+			// The base branch changes the same file the run does, so the sync
+			// cannot merge them.
+			if err := fsx.WriteFile(filepath.Join(dir, "work.txt"), []byte("base\n")); err != nil {
+				return err
+			}
+			gitRun(t, dir, "add", "work.txt")
+			gitRun(t, dir, "commit", "-q", "-m", "advance base")
+			return nil
+		case orchestrate.StepIntegrate:
+			integrationPrompt = req.Prompt
+			return fsx.WriteFile(filepath.Join(req.Dir, "work.txt"), []byte("resolved\n"))
+		default:
+			return nil
+		}
+	}
+
+	run, out, err := startRun(t, dir, cfg, fake, false)
+	require.NoError(t, err, out)
+	require.Equal(t, orchestrate.Done, run.Status)
+
+	require.NotNil(t, run.Sync)
+	assert.Nil(t, run.Sync.Problem, "the resolved sync clears its problem")
+	assert.Equal(t, []string{"task-1"}, run.Sync.Folded)
+	assert.Equal(t, []string{"work.txt"}, run.Sync.Resolved)
+	assert.Equal(t, gitOutput(t, dir, "rev-parse", run.BaseBranch), run.Base)
+	assert.Equal(t, "resolved", gitOutput(t, dir, "show", run.Branch+":work.txt"))
+
+	last := run.Checkpoints[len(run.Checkpoints)-1]
+	assert.Equal(t, "sync", last.Name, "the conflicting checkpoints fold into one sync checkpoint")
+	assert.Equal(t, 1, last.Phase)
+	assert.Empty(t, gitOutput(t, dir, "rev-list", "--merges", run.Base+".."+run.Branch),
+		"a rebased branch stays linear")
+
+	require.NotEmpty(t, integrationPrompt)
+	assert.Contains(t, integrationPrompt, "Sync the run with")
+	assert.Contains(t, integrationPrompt, "work.txt")
+	assert.Contains(t, integrationPrompt, "base's changes are already reviewed")
+
+	fake.mu.Lock()
+	defer fake.mu.Unlock()
+	var finalPrompt string
+	for _, request := range fake.reviewerRequests {
+		if request.Step.Kind == orchestrate.StepFinalReview {
+			finalPrompt = request.Prompt
+		}
+	}
+	require.NotEmpty(t, finalPrompt)
+	assert.Contains(t, finalPrompt, "base sync resolved: work.txt")
+}
+
+func TestRunSyncConflictResumesIntegration(t *testing.T) {
+	t.Parallel()
+	dir, cfg := newRunProjectWithDesign(t, runOnePhaseDesign)
+	cfg.Implement.MaxRounds = 1
+	cfg.Implement.Verify = gateConfig(`! grep -q '<<<<<<<' work.txt`)
+	cfg.Implement.Verify.MaxFails = 1
+	cfg.Implement.Final.Verify = gateConfig("true")
+	moved := false
+	stuck := &fakeHarness{skipWorkWrite: true}
+	stuck.onWorker = func(_ *fakeHarness, req harness.Request) error {
+		switch req.Step.Kind {
+		case orchestrate.StepTask:
+			if err := fsx.WriteFile(filepath.Join(req.Dir, "work.txt"), []byte("run\n")); err != nil {
+				return err
+			}
+			if moved {
+				return nil
+			}
+			moved = true
+			if err := fsx.WriteFile(filepath.Join(dir, "work.txt"), []byte("base\n")); err != nil {
+				return err
+			}
+			gitRun(t, dir, "add", "work.txt")
+			gitRun(t, dir, "commit", "-q", "-m", "advance base")
+			return nil
+		case orchestrate.StepIntegrate:
+			// Leave the markers in place so the integration verify fails.
+			return nil
+		default:
+			return nil
+		}
+	}
+
+	stopped, out, err := startRun(t, dir, cfg, stuck, false)
+	require.ErrorIs(t, err, orchestrate.ErrStopped, out)
+	require.NotNil(t, stopped.Sync)
+	require.NotNil(t, stopped.Sync.Problem)
+	assert.Contains(t, stopped.Sync.Problem.Conflicts, "work.txt")
+
+	fixing := &fakeHarness{skipWorkWrite: true}
+	fixing.onWorker = func(_ *fakeHarness, req harness.Request) error {
+		if req.Step.Kind == orchestrate.StepIntegrate {
+			return fsx.WriteFile(filepath.Join(req.Dir, "work.txt"), []byte("resolved\n"))
+		}
+		return nil
+	}
+	resumed, out, err := startRun(t, dir, cfg, fixing, true)
+	require.NoError(t, err, out)
+	require.Equal(t, orchestrate.Done, resumed.Status)
+	assert.Nil(t, resumed.Sync.Problem)
+	assert.Equal(t, []string{"work.txt"}, resumed.Sync.Resolved)
+	assert.Equal(t, "resolved\n", readDesign(t, filepath.Join(runWorktree(t, dir), "work.txt")))
+	assert.Equal(t, 1, fixing.workerCount(), "the resume runs only the integration turn")
+}

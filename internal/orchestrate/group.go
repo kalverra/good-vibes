@@ -127,7 +127,7 @@ func (r *runner) startGroupState(ctx context.Context, group change.Group) error 
 			Phase:    phase.Number,
 			Task:     task,
 			Round:    1,
-			Budgets:  newBudgets(1),
+			Budgets:  newBudgets(),
 			TaskText: text,
 			Status:   LanePending,
 			Branch:   fmt.Sprintf("%s-p%d", r.run.Branch, phase.Number),

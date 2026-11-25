@@ -185,7 +185,16 @@ and an older saved `land` mode reads as a one-step recipe.
 
 ## Integration
 
-The round that fixes conflicts or a failed verify after lanes land.
+The round that fixes a merge conflict or a failed verify after lanes land, and the same round fixes a run tree that
+conflicts with its base before the final gate. A group round ends in an `integrate-<group>` checkpoint; a base sync
+round ends in a `sync` checkpoint that folds the checkpoints which could not rebase.
+
+## Base sync
+
+The step before the final gate that moves the run's base to the base branch's tip. The binary three-way merges the run
+tree with the new base, rebases each checkpoint tree the same way, and moves `base`. A clean sync adds no checkpoint; a
+conflict goes through an integration round and folds the checkpoints that could not rebase into one `sync` checkpoint.
+The base's changes are already reviewed, so the round keeps both sides' intent and the final reviewers see the result.
 
 ## Turn
 

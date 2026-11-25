@@ -1,17 +1,23 @@
-# Integrate the parallel group {{printf "%q" .Group.Name}}
+{{.Heading}}
 
-You are the worker for the change {{printf "%q" .Slug}} in the run worktree. The phases in this group ran in separate
-lane worktrees. The binary has combined their work in this worktree, and the combination needs one fix turn before the
-run can continue.
+You are the worker for the change {{printf "%q" .Slug}} in the run worktree. {{.Intro}}
 
+{{if .HasPhases}}
 ## Phases in this group
 
 {{.PhaseList}}
+{{end}}
 
 ## Problem
 
-{{if .Conflicts}}
+{{if .Sync}}
+The base branch `{{.Sync.Branch}}` moved from `{{.Sync.From}}` to `{{.Sync.To}}` while the run worked. The merge
+conflicted in these files:
 
+{{.ConflictList}}
+
+Resolve every conflict marker. Keep both sides' intent; the base's changes are already reviewed.
+{{else if .Conflicts}}
 The merge conflicted in these files:
 
 {{.ConflictList}}
@@ -20,7 +26,7 @@ Resolve every conflict marker. Keep the intent of both sides; do not drop a phas
 {{end}}
 {{if .Verify}}
 
-Combined verify failed after the group's phases landed:
+{{if .Sync}}The verify after the sync failed:{{else}}Combined verify failed after the group's phases landed:{{end}}
 
 ```text
 {{.Verify}}
@@ -54,7 +60,7 @@ Write `{{.NotePath}}` last, after the integration fix, with a `## Commit` sectio
 {{end}}
 {{if .Handoffs}}
 
-## Handoffs from the group's phases
+## Handoffs
 
 {{.Handoffs}}
 {{end}}

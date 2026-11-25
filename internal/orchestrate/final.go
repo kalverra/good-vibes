@@ -172,6 +172,16 @@ func finalReviewContext(verdicts []GateVerdict) (string, []string) {
 	return strings.Join(intents, " "), good
 }
 
+// finalVerifySummary is the final verify summary plus any base sync the gate
+// resolved, so the final reviewers see the merge in the same line.
+func (r *runner) finalVerifySummary(verification gate.Result) string {
+	summary := verification.Summary()
+	if sync := r.run.Sync; sync != nil && len(sync.Resolved) > 0 {
+		summary += "; base sync resolved: " + strings.Join(sync.Resolved, ", ")
+	}
+	return summary
+}
+
 // mergeImpactDocs unions doc paths into the gate's impact list, sorted, so the
 // record carries every doc any round asked a reviewer to check.
 func mergeImpactDocs(existing []string, impact []docs.ImpactDoc) []string {
@@ -476,7 +486,7 @@ func (l *lane) finalReview(
 			DocsMap:       reviewDocsMap,
 			TouchedDocs:   touchedDocs,
 			ImpactDocs:    impactDocs,
-			Verify:        verification.Summary(),
+			Verify:        l.r.finalVerifySummary(verification),
 			VerifySkipped: verifySkipped,
 			Diff:          reviewerView,
 			VerdictPath:   path,

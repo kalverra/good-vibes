@@ -608,6 +608,13 @@ drain each other. When a budget runs out the run stops, the conflicted or failed
 worktree, and a resume continues the integration with a fresh budget, without restarting the group's lanes or landing
 them again.
 
+A base sync before the final gate uses the same round. When the run tree conflicts with the base branch's new tip, the
+binary writes the conflicted tree and runs an integration round with the final gate's worker. The prompt names the base
+branch, the old and new tips, and the conflicted files, and says the base's changes are already reviewed. Verify runs on
+the run worktree, but the round skips review because the final reviewers see the whole diff next. An approved round
+rebases the clean checkpoints, folds the rest into one `sync` checkpoint, moves the run base, and replays a real-commit
+branch from it; the verification summary names the sync and the files it resolved. A resume continues the saved round.
+
 Each lane still lands as one checkpoint per phase. The integration checkpoint is additional only when the combination
 needed a fix.
 
@@ -1059,6 +1066,14 @@ name = "lint"
 run = "golangci-lint run ./..."
 paths = ["**/*.go", "go.mod", ".golangci.yaml"]
 ```
+
+Before it verifies, the gate syncs the run with its base. Its first stage is `sync`: compare the run base with the base
+branch's tip, fetching the remote branch first when the ship recipe opens a pull request. A moved tip is three-way
+merged into the run tree with `git merge-tree` zdiff3 markers, and each checkpoint tree is rebased the same way, so a
+real-commit branch stays linear. A clean merge resets the worktree and moves `base` without a worker turn; a conflict
+runs the [integration round](#integration-rounds) below and folds the checkpoints that could not rebase into a `sync`
+checkpoint. Final verify and the final review then measure from the new base, and their verify summary names the sync
+and the files it resolved.
 
 With the boundary picker on, the gate asks for its lineup before it runs. The form is titled `Final Gate Assignment`,
 says `Reviews the whole change after the last phase.`, and edits the worker and the `Final reviewers` list; it has no

@@ -58,12 +58,15 @@ rebased checkpoints from the new base, so the branch stays linear and no base ch
 | `from` | The run base before the sync. |
 | `to` | The base branch tip the run moved onto. |
 | `at` | When the sync finished, in RFC 3339. |
-| `folded` | Checkpoints from the first conflicting one onward. They fold into the sync checkpoint an integration round saves. |
-| `resolved` | Files an integration round resolved. |
+| `folded` | Checkpoints from the first conflicting one onward. They fold into the `sync` checkpoint an integration round saves. |
+| `problem` | The conflict the integration round must resolve. A resume continues the round instead of repeating the merge. |
+| `resolved` | Files the sync resolved. |
 
 The gate stages are `sync`, `verify`, `fix`, `review`, and `approved`. A resume re-enters the saved stage, including
-`sync`. A conflict writes the conflicted tree into the run worktree and saves the folded checkpoints before the run
-stops.
+`sync`. A conflict writes the conflicted tree into the run worktree, saves the folded checkpoints and the problem, and
+runs one integration round. A stop inside that round keeps `problem`, so a resume continues it. An approved round
+rebases the clean prefix, saves the `sync` checkpoint that holds the folded trees, records the resolved files, and moves
+`base`. A checkpoint-only conflict whose run tree merged cleanly folds without a worker turn.
 
 ## Pending and blocker
 

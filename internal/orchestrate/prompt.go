@@ -430,12 +430,13 @@ type reviewerPrompt struct {
 }
 
 // integrationPrompt is the context for a worker's integration turn. It fixes
-// the combination of a parallel group's lanes: a merge conflict or a failed
-// verify on the combined tree.
+// the combination of a parallel group's lanes or a run tree that conflicted
+// with its base: a merge conflict or a failed verify on the combined tree.
 type integrationPrompt struct {
 	Slug       string
 	Group      change.Group
 	Phase      change.Phase
+	Sync       *integrationSync
 	Conflicts  []string
 	Verify     string
 	Feedback   string
@@ -446,6 +447,39 @@ type integrationPrompt struct {
 	DesignPath string
 	// Checks is the rendered checks section the binary runs after the turn.
 	Checks string
+}
+
+// integrationSync is the base sync an integration round resolves. It replaces
+// the group context in the sync prompt.
+type integrationSync struct {
+	// Branch is the base branch name.
+	Branch string
+	// From and To are the short tips before and after the sync.
+	From string
+	To   string
+}
+
+// Heading is the prompt's first line.
+func (p integrationPrompt) Heading() string {
+	if p.Sync != nil {
+		return "# Sync the run with " + p.Sync.Branch
+	}
+	return fmt.Sprintf("# Integrate the parallel group %q", p.Group.Name)
+}
+
+// Intro says why the turn runs, after the worker's change line.
+func (p integrationPrompt) Intro() string {
+	if p.Sync != nil {
+		return "The base branch moved while the run worked. The binary merged its changes into this worktree, and the " +
+			"combination needs one fix turn before the final gate runs."
+	}
+	return "The phases in this group ran in separate lane worktrees. The binary has combined their work in this " +
+		"worktree, and the combination needs one fix turn before the run can continue."
+}
+
+// HasPhases reports whether the turn integrates a parallel group.
+func (p integrationPrompt) HasPhases() bool {
+	return len(p.Group.Phases) > 0
 }
 
 // The list helpers below build whole Markdown lines in Go, so the template

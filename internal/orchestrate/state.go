@@ -152,6 +152,9 @@ type SyncState struct {
 	// Folded names the checkpoints folded into the sync checkpoint after a
 	// conflict, in run order.
 	Folded []string `json:"folded,omitempty"`
+	// Problem is the conflict the integration round must resolve. A resume
+	// continues that round instead of repeating the merge.
+	Problem *IntegrationProblem `json:"problem,omitempty"`
 	// Resolved lists the files an integration round resolved.
 	Resolved []string `json:"resolved,omitempty"`
 }
@@ -178,8 +181,8 @@ type Budgets struct {
 }
 
 // newBudgets starts a loop at its first worker attempt.
-func newBudgets(attempt int) Budgets {
-	return Budgets{Attempt: attempt}
+func newBudgets() Budgets {
+	return Budgets{Attempt: 1}
 }
 
 // nextReviewRound records a reviewer rejection. It spends a round and an
@@ -760,7 +763,7 @@ func (s *Store) New(slug, profile string, now time.Time) (*Run, error) {
 		Started: now.UTC().Format(time.RFC3339),
 		Updated: now.UTC().Format(time.RFC3339),
 		Phase:   1, Task: 1, Round: 1, Sessions: map[string]string{},
-		Budgets: newBudgets(1),
+		Budgets: newBudgets(),
 	}
 	if err := s.Save(run); err != nil {
 		return nil, err

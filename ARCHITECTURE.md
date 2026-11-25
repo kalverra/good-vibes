@@ -180,13 +180,14 @@ One request shape; each adapter hides prompt, model, permission, and session fla
 flowchart TD
   MAIN[main checkout] -->|run starts| WT[.good-vibes/worktrees/slug]
   LANE[group lane worktree] -->|land in design order| WT
+  BASE[base branch tip] -->|sync before the final gate| WT
   WT -->|task commits| BRANCH[branch slug]
   BRANCH -->|commit --merge or --checkout| MAIN
   BRANCH -->|pr or landing Open PR| PR[remote and pull request]
   DIRTY[uncommitted changes] -.->|refuse or ask| MAIN
 ```
 
-The binary stages and commits only what a run owns. A lane lands before the next grouped phase continues.
+The binary stages and commits only what a run owns. A lane lands before the next grouped phase continues. Before the final gate, the run base moves to the base branch's tip through a three-way tree merge and a checkpoint rebase, with one integration round and a `sync` checkpoint when they conflict; the base branch itself moves only after the gate approves.
 
 ### Herdr integration
 

@@ -591,6 +591,25 @@ func TestDefaultIntegrationTemplate(t *testing.T) {
 	assert.Contains(t, withNote, "## Commit")
 }
 
+func TestDefaultIntegrationTemplateSyncBlock(t *testing.T) {
+	t.Parallel()
+	tmpl, _, err := loadPromptTemplate(integrationTemplate, "", t.TempDir())
+	require.NoError(t, err)
+	prompt, err := renderPrompt(tmpl, integrationPrompt{
+		Slug:       "rate-limit-api",
+		Sync:       &integrationSync{Branch: "main", From: "a1b2c3d", To: "d4e5f6a"},
+		Conflicts:  []string{"shared.txt"},
+		DesignPath: "/tmp/design.md",
+	})
+	require.NoError(t, err)
+	assert.Contains(t, prompt, "# Sync the run with main")
+	assert.Contains(t, prompt, "moved from `a1b2c3d` to `d4e5f6a`")
+	assert.Contains(t, prompt, "- shared.txt")
+	assert.Contains(t, prompt, "base's changes are already reviewed")
+	assert.NotContains(t, prompt, "## Phases in this group")
+	assert.NotContains(t, prompt, "## Commit note", "NotePath is optional")
+}
+
 func TestDefaultFinalWorkerTemplateVerifyRules(t *testing.T) {
 	t.Parallel()
 	tmpl, _, err := loadPromptTemplate(finalWorkerTemplate, "", t.TempDir())

@@ -187,9 +187,13 @@ type roundSpec struct {
 // runRounds drives one work -> verify -> review -> approve loop until it
 // approves, stops on a budget or context limit, or returns an error.
 func runRounds(ctx context.Context, l *lane, spec roundSpec) error {
+	// A round can nest: the final gate's sync stage runs a base-sync
+	// integration round before its own verify. Restore the caller's spec so the
+	// outer loop keeps its budgets and failure limit.
+	previous := l.active
 	l.active = &spec
 	defer func() {
-		l.active = nil
+		l.active = previous
 	}()
 
 	var lastVerify gate.Result

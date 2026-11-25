@@ -8,9 +8,17 @@ import (
 	"strings"
 	"time"
 
+	"github.com/kalverra/good-vibes/internal/change"
 	"github.com/kalverra/good-vibes/internal/config"
 	"github.com/kalverra/good-vibes/internal/gitx"
+	"github.com/kalverra/good-vibes/internal/harness"
 )
+
+// syncCheckpointName is the checkpoint a conflicting base sync folds into.
+const syncCheckpointName = "sync"
+
+// syncNoteKey names the base sync's worker logs and commit note.
+const syncNoteKey = "base-sync"
 
 // RebaseOutcome is what a checkpoint rebase produced. Empty Conflicts means
 // every checkpoint kept its own tree and Checkpoints holds the rebased copies.
@@ -77,34 +85,55 @@ func (s *Store) RebaseCheckpoints(
 		return RebaseOutcome{Checkpoints: rebased, Folded: folded, Conflicts: conflicts}, nil
 	}
 
+	written, err := s.writeRebasedCheckpoints(repo, target, rebased)
+	if err != nil {
+		return RebaseOutcome{}, err
+	}
+	return RebaseOutcome{Checkpoints: written}, nil
+}
+
+// writeRebasedCheckpoints chains checkpoints from target under new hidden refs.
+// The old refs stay in place, so a person can inspect them after a sync. The
+// clean path and a resolved sync's prefix share it.
+func (s *Store) writeRebasedCheckpoints(
+	repo *gitx.Repo,
+	target string,
+	checkpoints []Checkpoint,
+) ([]Checkpoint, error) {
+	rebased := make([]Checkpoint, len(checkpoints))
+	copy(rebased, checkpoints)
 	parent := target
 	for i := range rebased {
 		commit, err := repo.CommitTree(rebased[i].Tree, parent, rebased[i].Message)
 		if err != nil {
-			return RebaseOutcome{}, err
+			return nil, err
 		}
-		// Keep the old ref, so a person can inspect it after a sync, and write
-		// the rebased tree under a ref named for the new base.
 		ref := rebased[i].Ref + "-" + shortCommit(target)
 		if err := repo.UpdateRef(ref, commit); err != nil {
-			return RebaseOutcome{}, err
+			return nil, err
 		}
 		rebased[i].Ref = ref
 		rebased[i].Commit = commit
 		parent = commit
 	}
-	return RebaseOutcome{Checkpoints: rebased}, nil
+	return rebased, nil
 }
 
 // syncBase moves the run's base to the base branch's tip before the final gate.
 // The checkpoint trees are rebased so a real-commit replay stays linear and no
 // base change is reverted. A base that has not moved costs one ancestor check.
+// A conflict goes to an integration round, which saves a sync checkpoint.
 func (r *runner) syncBase(ctx context.Context) error {
 	if err := ctx.Err(); err != nil {
 		return r.runRecorder().Stop(stopReason(ctx))
 	}
 	if r.repo == nil || r.worktree == nil {
 		return nil
+	}
+	// A resume after a conflict continues the integration round instead of
+	// repeating the merge.
+	if sync := r.run.Sync; sync != nil && sync.Problem != nil {
+		return r.resolveSyncConflict(ctx)
 	}
 	target, ok, err := r.syncTarget()
 	if err != nil {
@@ -137,14 +166,16 @@ func (r *runner) syncBase(ctx context.Context) error {
 	if err != nil {
 		return err
 	}
-	if len(merged.Conflicts) > 0 || len(outcome.Conflicts) > 0 {
-		return r.stopSyncConflict(old, target, merged, outcome)
+	if len(merged.Conflicts) > 0 {
+		return r.beginSyncConflict(ctx, old, target, merged, outcome)
 	}
-	if len(outcome.Folded) > 0 {
-		return r.runRecorder().Stop(fmt.Sprintf(
-			"base sync folds %d checkpoint(s) but the run tree merged cleanly; resume the sync",
-			len(outcome.Folded),
-		))
+	if len(outcome.Conflicts) > 0 {
+		// The run head merged cleanly; only an intermediate checkpoint could
+		// not rebase. Fold it into a sync checkpoint without a worker turn.
+		if err := r.worktree.ResetToTree(merged.Tree); err != nil {
+			return fmt.Errorf("write the synced tree: %w", err)
+		}
+		return r.finishSync(old, target, outcome, nil, Usage{})
 	}
 
 	if err := r.worktree.ResetToTree(merged.Tree); err != nil {
@@ -172,10 +203,10 @@ func (r *runner) syncBase(ctx context.Context) error {
 	return nil
 }
 
-// stopSyncConflict writes the conflicted tree into the run worktree and saves
-// the sync's folded checkpoints, then stops so a person can resume into the
-// integration round that resolves it.
-func (r *runner) stopSyncConflict(
+// beginSyncConflict writes the conflicted tree into the run worktree, saves the
+// sync as the integration round's problem, and starts that round.
+func (r *runner) beginSyncConflict(
+	ctx context.Context,
 	old, target string,
 	merged gitx.MergeResult,
 	outcome RebaseOutcome,
@@ -184,28 +215,195 @@ func (r *runner) stopSyncConflict(
 		return fmt.Errorf("write the conflicted base tree: %w", err)
 	}
 	r.run.Sync = &SyncState{
-		From:   old,
-		To:     target,
-		At:     r.opts.Now().UTC().Format(time.RFC3339),
-		Folded: outcome.Folded,
+		From:    old,
+		To:      target,
+		At:      r.opts.Now().UTC().Format(time.RFC3339),
+		Folded:  outcome.Folded,
+		Problem: &IntegrationProblem{Conflicts: merged.Conflicts},
 	}
 	if err := r.save(); err != nil {
 		return err
 	}
-	conflicts := merged.Conflicts
-	if len(conflicts) == 0 {
-		conflicts = outcome.Conflicts
-	}
-	files := strings.Join(conflicts, ", ")
+	files := strings.Join(merged.Conflicts, ", ")
 	if files == "" {
 		files = "unknown files"
 	}
 	r.report("warning: base sync conflicts with %s in %s", r.run.BaseBranch, files)
-	return r.runRecorder().Stop(fmt.Sprintf(
-		"base sync conflicts with %s in %s",
+	return r.resolveSyncConflict(ctx)
+}
+
+// resolveSyncConflict runs the integration round that resolves a saved base
+// sync conflict, then folds the conflicting checkpoints into a sync checkpoint
+// and moves the run base.
+func (r *runner) resolveSyncConflict(ctx context.Context) error {
+	sync := r.run.Sync
+	if sync == nil || sync.Problem == nil {
+		return nil
+	}
+	todo, _, err := r.lane().loadTodo()
+	if err != nil {
+		return err
+	}
+	scope, err := r.syncIntegrationScope(todo, sync.From, sync.To, *sync.Problem)
+	if err != nil {
+		return err
+	}
+	totals, err := r.integrateTree(ctx, scope)
+	if err != nil {
+		return err
+	}
+	outcome, err := r.runs.RebaseCheckpoints(r.repo, r.run, sync.From, sync.To)
+	if err != nil {
+		return err
+	}
+	return r.finishSync(sync.From, sync.To, outcome, sync.Problem, totals)
+}
+
+// syncIntegrationScope builds the base sync's integration round. It spends the
+// final gate's budgets, which the sync clears before verify, and skips review
+// because the final reviewers see the synced diff next.
+func (r *runner) syncIntegrationScope(
+	todo *change.Todo,
+	old, target string,
+	problem IntegrationProblem,
+) (integrationScope, error) {
+	if r.run.Gate == nil {
+		return integrationScope{}, errors.New("base sync: the final gate is not open")
+	}
+	l := r.lane()
+	last, ok := lastPhaseWithTasks(todo)
+	if !ok {
+		return integrationScope{}, errors.New("base sync: the design has no phase to file the checkpoint under")
+	}
+	return integrationScope{
+		label:     "the base sync",
+		roundsMsg: "resolving the base sync",
+		round:     &r.run.Gate.Round,
+		budgets:   &r.run.Gate.Budgets,
+		maxFails:  r.policy.MaxVerifyFails,
+		nextRound: r.run.Gate.nextReviewRound,
+		// Verify the run's work against the new base, not the base's own
+		// changes. A resolved conflict file still differs from the new base.
+		diffBase: target,
+		problem:  problem,
+		prompt: integrationPrompt{
+			Slug: r.opts.Slug,
+			Sync: &integrationSync{
+				Branch: r.run.BaseBranch,
+				From:   shortCommit(old),
+				To:     shortCommit(target),
+			},
+			NotePath: l.integrateNotePath(syncNoteKey),
+		},
+		handoffs:      func() string { return l.allHandoffs(todo) },
+		step:          harness.Step{Kind: StepIntegrate, Phase: last.Number},
+		logName:       syncNoteKey,
+		review:        false,
+		feedbackLabel: "the base sync",
+		reviewTask:    change.Task{Text: "Resolve the base sync with " + r.run.BaseBranch},
+	}, nil
+}
+
+// finishSync writes the rebased prefix, folds every conflicting checkpoint
+// into a sync checkpoint, moves the run base, and replays a real-commit run.
+func (r *runner) finishSync(
+	old, target string,
+	outcome RebaseOutcome,
+	problem *IntegrationProblem,
+	totals Usage,
+) error {
+	todo, _, err := r.lane().loadTodo()
+	if err != nil {
+		return err
+	}
+	rebased, err := r.runs.writeRebasedCheckpoints(r.repo, target, outcome.Checkpoints)
+	if err != nil {
+		return err
+	}
+	r.run.Checkpoints = rebased
+	if err := r.saveSyncCheckpoint(todo, target, totals); err != nil {
+		return err
+	}
+	r.run.Base = target
+	r.run.Sync = &SyncState{
+		From:     old,
+		To:       target,
+		At:       r.opts.Now().UTC().Format(time.RFC3339),
+		Folded:   outcome.Folded,
+		Resolved: syncResolvedFiles(problem, outcome),
+	}
+	// The sync is its own problem. The final gate starts with a fresh budget.
+	r.run.Gate.Round = 0
+	r.run.Gate.Budgets = newBudgets()
+	r.run.Round = 1
+	if err := r.materialize(); err != nil {
+		return err
+	}
+	if err := r.save(); err != nil {
+		return err
+	}
+	r.report(
+		"base synced: %s %s → %s",
 		r.run.BaseBranch,
-		files,
-	))
+		shortCommit(old),
+		shortCommit(target),
+	)
+	return nil
+}
+
+// saveSyncCheckpoint records the resolved tree as the `sync` checkpoint, filed
+// under the last phase that carries work.
+func (r *runner) saveSyncCheckpoint(todo *change.Todo, target string, totals Usage) error {
+	last, ok := lastPhaseWithTasks(todo)
+	if !ok {
+		return errors.New("base sync: the design has no phase to file the checkpoint under")
+	}
+	l := r.lane()
+	commitSubject, commitBody := change.ParseCommitNote(l.readNote(l.integrateNotePath(syncNoteKey)))
+	message := fmt.Sprintf("Sync with %s at %s", r.run.BaseBranch, shortCommit(target))
+	ref := fmt.Sprintf("refs/good-vibes/%s/%s", r.opts.Slug, syncCheckpointName)
+	snapshot, err := r.worktree.Snapshot(ref, message)
+	if err != nil {
+		return fmt.Errorf("checkpoint %s: %w", syncCheckpointName, err)
+	}
+	r.run.Step = ""
+	r.run.Checkpoints = append(r.run.Checkpoints, Checkpoint{
+		Name:          syncCheckpointName,
+		Ref:           snapshot.Ref,
+		Commit:        snapshot.Commit,
+		Tree:          snapshot.Tree,
+		Phase:         last.Number,
+		PhaseName:     last.Name,
+		Message:       message,
+		CommitSubject: commitSubject,
+		CommitBody:    commitBody,
+		Usage:         totals,
+		At:            r.opts.Now().UTC().Format(time.RFC3339),
+	})
+	r.report("resolved the base sync (%s)", syncCheckpointName)
+	return nil
+}
+
+// syncResolvedFiles lists the files the base sync resolved, clean or through
+// an integration round.
+func syncResolvedFiles(problem *IntegrationProblem, outcome RebaseOutcome) []string {
+	seen := map[string]bool{}
+	var resolved []string
+	add := func(files []string) {
+		for _, file := range files {
+			if file == "" || seen[file] {
+				continue
+			}
+			seen[file] = true
+			resolved = append(resolved, file)
+		}
+	}
+	if problem != nil {
+		add(problem.Conflicts)
+	}
+	add(outcome.Conflicts)
+	slices.Sort(resolved)
+	return resolved
 }
 
 // syncTarget returns the commit the run should sync onto. It is the base
