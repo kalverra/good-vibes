@@ -7,6 +7,7 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/spf13/cobra"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
@@ -84,6 +85,27 @@ tickets.<system>.fetch | [] | arg
 	_, err := buildKeyRows(src, []string{"top"})
 	require.Error(t, err)
 	assert.Contains(t, err.Error(), "tickets.<system>.fetch")
+}
+
+func TestLeafRowsKeepsRunnableParent(t *testing.T) {
+	t.Parallel()
+	parent := &cobra.Command{
+		Use:   "area",
+		Short: "Show areas",
+		RunE:  func(*cobra.Command, []string) error { return nil },
+	}
+	parent.AddCommand(&cobra.Command{
+		Use:   "set <area>",
+		Short: "Set an area",
+		RunE:  func(*cobra.Command, []string) error { return nil },
+	})
+
+	rows := leafRows(parent, []string{"docs"})
+
+	require.Len(t, rows, 2)
+	assert.Contains(t, rows[0], "good-vibes docs area")
+	assert.NotContains(t, rows[0], "good-vibes docs area set")
+	assert.Contains(t, rows[1], "good-vibes docs area set")
 }
 
 func TestCommandRows(t *testing.T) {

@@ -475,6 +475,11 @@ func leafRows(cmd *cobra.Command, parents []string) []string {
 	children := cmd.Commands()
 	if len(children) > 0 {
 		var rows []string
+		// A runnable parent, such as docs area, is a command in its own right
+		// and keeps its row above its subcommands.
+		if cmd.RunE != nil || cmd.Run != nil {
+			rows = append(rows, commandRow(path, cmd))
+		}
 		for _, child := range children {
 			rows = append(rows, leafRows(child, path)...)
 		}

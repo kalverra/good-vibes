@@ -9,9 +9,10 @@ covers:
   - internal/cli
   - internal/templates/templates.go
 budget:
-  max_lines: 700
+  max_lines: 720
   reason: Each section maps to one command group; splitting it would break the generated command tables and their
-    anchors. The headroom covers 120-column reflow of the prose, the pair prose, and the area and replaces fields.
+    anchors. The headroom covers 120-column reflow of the prose, the pair prose, the area and replaces fields, and the
+    three docs area commands.
 ---
 
 # Commands
@@ -687,6 +688,9 @@ paths offline, whereas `pr` omits the footer when no GitHub URL can be resolved.
 <!-- good-vibes:generated commands-docs -->
 | Command | What it does |
 |---|---|
+| `good-vibes docs area [--json]` | Show ADR areas or move ADRs between them |
+| `good-vibes docs area rename <old> <new>` | Move every ADR from one area to another |
+| `good-vibes docs area set <area> <adr-id>...` | Move ADRs into a declared area |
 | `good-vibes docs coverage` | List code directories no doc covers |
 | `good-vibes docs fences` | Run configured checks on fenced code samples in docs |
 | `good-vibes docs for <path...> [--git] [--json] [--type <name>]` | Find living docs and ADRs for a code path |
@@ -707,6 +711,16 @@ reports the other doc types without changing them.
 
 `docs list` prints each doc's id, path, and summary. `--type` and `--tag` narrow the list, and `--area` keeps only
 decision docs that carry that declared area, which is how a reader surveys one part of the ADR map.
+
+`docs area` reports each declared area with its live and replaced ADR counts, then the ADRs with no `area` and each area
+an ADR names that `docs.areas` does not declare. `--json` prints the same report as `areas`, `unsorted`, and
+`undeclared`, for an agent.
+
+`docs area set <area> <adr-id>...` moves the named ADRs into a declared area, and `docs area rename <old> <new>` moves
+every ADR whose area is `<old>`. Both check the area and every id before writing, so a bad argument writes nothing, and
+both rewrite only the `area` line, leaving every other key and the body alone. Declare the new area first: both refuse a
+target that `docs.areas` does not declare. Renaming onto an area that ADRs already use merges the two; move only some
+ADRs with `set`. Neither command rewrites the generated maps, so run `docs index` after them.
 
 `docs for` prints living docs whose `covers` entries overlap the path, plus ADRs matched through `touched`, a related
 living doc, or, with `--git`, git history. Each decision row carries its area, or `-` when it has none, and a replaced

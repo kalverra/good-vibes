@@ -213,7 +213,7 @@ nothing)
 Risk: medium (the commands rewrite many ADRs at once, and tests check the text of each file but not an agent's use of
 them)
 
-- [ ] Add `docs area` (status, with `--json`), `docs area set`, and `docs area rename`, each all or nothing and touching
+- [x] Add `docs area` (status, with `--json`), `docs area set`, and `docs area rename`, each all or nothing and touching
   only the `area` line. Docs: `reference/commands.md` for the three commands.
 - [ ] Add the `docs.lint.area_max_live` warning (default 25) and make `propose` print the declared areas with their
   summaries. Docs: `reference/config.md` key table, `reference/commands.md` for `propose`.

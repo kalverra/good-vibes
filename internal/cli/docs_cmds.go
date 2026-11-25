@@ -36,6 +36,7 @@ good-vibes docs generate --check`,
 	cmd.AddCommand(
 		c.docsListCmd(),
 		c.docsGetCmd(),
+		c.docsAreaCmd(),
 		c.docsForCmd(),
 		c.docsImpactCmd(),
 		c.docsLintCmd(),
@@ -114,6 +115,141 @@ good-vibes docs list --area herdr`,
 	cmd.Flags().StringVar(&tag, "tag", "", "only docs with this tag")
 	cmd.Flags().StringVar(&area, "area", "", "only docs in this area")
 	return cmd
+}
+
+func (c *command) docsAreaCmd() *cobra.Command {
+	var asJSON bool
+	cmd := &cobra.Command{
+		Use:   "area",
+		Short: "Show ADR areas or move ADRs between them",
+		Long: "Prints one row per declared area with its live and replaced ADR counts,\n" +
+			"then the ADRs with no area and any area an ADR names that docs.areas does\n" +
+			"not declare. The subcommands move ADRs: set names the ids to move, and\n" +
+			"rename moves every ADR in one area. Both check everything before writing\n" +
+			"and touch only the area line.",
+		Example: `good-vibes docs area
+good-vibes docs area --json
+good-vibes docs area set herdr adr-panel adr-layout
+good-vibes docs area rename old-name herdr`,
+		Args: cobra.NoArgs,
+		RunE: func(_ *cobra.Command, _ []string) error {
+			tree, _, _, err := c.docsTree()
+			if err != nil {
+				return err
+			}
+			scan, err := tree.Scan()
+			if err != nil {
+				return err
+			}
+			status := scan.AreaStatus()
+			if asJSON {
+				enc := json.NewEncoder(c.app.Stdout)
+				enc.SetIndent("", "  ")
+				return enc.Encode(status)
+			}
+			return writeAreaStatus(c.app.Stdout, status)
+		},
+	}
+	cmd.Flags().BoolVar(&asJSON, "json", false, "output status as JSON")
+	cmd.AddCommand(c.docsAreaSetCmd(), c.docsAreaRenameCmd())
+	return cmd
+}
+
+// writeAreaStatus prints the declared area counts, then the unsorted and
+// undeclared ids, one section at a time.
+func writeAreaStatus(w io.Writer, status docs.AreaStatus) error {
+	if len(status.Areas) == 0 {
+		writef(w, "no areas declared\n")
+	} else {
+		tw := tabwriter.NewWriter(w, 0, 0, 2, ' ', 0)
+		writef(tw, "AREA\tLIVE\tREPLACED\n")
+		for _, area := range status.Areas {
+			writef(tw, "%s\t%d\t%d\n", area.Name, area.Live, area.Replaced)
+		}
+		if err := tw.Flush(); err != nil {
+			return err
+		}
+	}
+	if len(status.Unsorted) > 0 {
+		writef(w, "\nUnsorted\n")
+		for _, id := range status.Unsorted {
+			writef(w, "- %s\n", id)
+		}
+	}
+	for _, area := range status.Undeclared {
+		writef(w, "\nUndeclared %s\n", area.Name)
+		for _, id := range area.IDs {
+			writef(w, "- %s\n", id)
+		}
+	}
+	return nil
+}
+
+func (c *command) docsAreaSetCmd() *cobra.Command {
+	return &cobra.Command{
+		Use:   "set <area> <adr-id>...",
+		Short: "Move ADRs into a declared area",
+		Long: "Rewrites the area line on each ADR. The area must be declared and every\n" +
+			"id must resolve to a decision doc; a bad area or id writes nothing.",
+		Example: `good-vibes docs area set herdr adr-panel adr-layout`,
+		Args:    cobra.MinimumNArgs(2),
+		RunE: func(_ *cobra.Command, args []string) error {
+			tree, _, _, err := c.docsTree()
+			if err != nil {
+				return err
+			}
+			scan, err := tree.Scan()
+			if err != nil {
+				return err
+			}
+			written, err := scan.SetArea(args[0], args[1:])
+			if err != nil {
+				return err
+			}
+			writeAreaUpdates(c.app.Stdout, written)
+			return nil
+		},
+	}
+}
+
+func (c *command) docsAreaRenameCmd() *cobra.Command {
+	return &cobra.Command{
+		Use:   "rename <old> <new>",
+		Short: "Move every ADR from one area to another",
+		Long: "Rewrites every ADR whose area is old. The new area must be declared, so\n" +
+			"declare it first; renaming onto an already used area merges the two. To\n" +
+			"move only some ADRs, use set with their ids.",
+		Example: `good-vibes docs area rename old-name herdr`,
+		Args:    cobra.ExactArgs(2),
+		RunE: func(_ *cobra.Command, args []string) error {
+			tree, _, _, err := c.docsTree()
+			if err != nil {
+				return err
+			}
+			scan, err := tree.Scan()
+			if err != nil {
+				return err
+			}
+			written, err := scan.RenameArea(args[0], args[1])
+			if err != nil {
+				return err
+			}
+			writeAreaUpdates(c.app.Stdout, written)
+			return nil
+		},
+	}
+}
+
+// writeAreaUpdates lists the docs an area command rewrote, or says nothing
+// changed so a second run is visible as a no-op.
+func writeAreaUpdates(w io.Writer, written []string) {
+	if len(written) == 0 {
+		writef(w, "no changes\n")
+		return
+	}
+	for _, rel := range written {
+		writef(w, "updated %s\n", rel)
+	}
 }
 
 func (c *command) docsGetCmd() *cobra.Command {
