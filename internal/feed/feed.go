@@ -216,6 +216,20 @@ type Run struct {
 	// Final is the whole-change gate, or null when the run saved no final
 	// lineup.
 	Final *FinalGate `json:"final"`
+	// Forecast is the saved conflict forecast for the newest checkpoint, or
+	// null when the checkpoint is clean or the run saved none.
+	Forecast *Forecast `json:"forecast,omitempty"`
+}
+
+// Forecast is the saved conflict forecast for the newest checkpoint.
+type Forecast struct {
+	BaseBranch string   `json:"base_branch"`
+	BaseTip    string   `json:"base_tip"`
+	Conflicts  []string `json:"conflicts"`
+	// Summary words the warning for the panel, such as
+	// "⚠ conflicts with main in 2 files: a.go, b.go".
+	Summary string `json:"summary"`
+	At      string `json:"at"`
 }
 
 // FinalGate is the whole-change review after the last phase.
@@ -613,6 +627,7 @@ func buildRun(cfg config.Config, project, slug string, view *runview.View) *Run 
 		Resume:         fmt.Sprintf("good-vibes implement %s --run %s", slug, run.ID),
 		Roles:          withRoleUsage(roles(cfg, run), view.Usage.Roles),
 		Lanes:          buildLanes(cfg, run, view),
+		Forecast:       forecastFromView(view.Forecast),
 	}
 	if run.Terminal != "" {
 		terminal := run.Terminal
@@ -702,6 +717,21 @@ func buildLanes(cfg config.Config, run *orchestrate.Run, view *runview.View) []L
 		})
 	}
 	return lanes
+}
+
+// forecastFromView converts a view forecast to the wire. It returns nil for a
+// clean forecast, so the panel draws nothing.
+func forecastFromView(forecast *runview.Forecast) *Forecast {
+	if forecast == nil {
+		return nil
+	}
+	return &Forecast{
+		BaseBranch: forecast.BaseBranch,
+		BaseTip:    forecast.BaseTip,
+		Conflicts:  append([]string{}, forecast.Conflicts...),
+		Summary:    forecast.Summary(),
+		At:         forecast.At,
+	}
 }
 
 // blockerFromView converts a resolved view blocker to the wire. It returns nil

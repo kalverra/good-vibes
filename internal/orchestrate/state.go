@@ -99,6 +99,10 @@ type Run struct {
 	// Sync records the last base sync before the final gate. It is nil when the
 	// base did not move.
 	Sync *SyncState `json:"sync,omitempty"`
+	// Forecast records the last conflict forecast: whether the newest
+	// checkpoint would conflict with the base branch's tip. It is nil before
+	// the first checkpoint or when no base branch is checked out.
+	Forecast *Forecast `json:"forecast,omitempty"`
 	// PublishedHead is the last local commit SHA good-vibes pushed for this run.
 	PublishedHead string `json:"published_head,omitempty"`
 	// PR records the pull request opened or updated for this run.
@@ -157,6 +161,18 @@ type SyncState struct {
 	Problem *IntegrationProblem `json:"problem,omitempty"`
 	// Resolved lists the files an integration round resolved.
 	Resolved []string `json:"resolved,omitempty"`
+}
+
+// Forecast is the saved result of comparing a checkpoint tree with the base
+// branch's local tip. Views read it; they never run git. An empty Conflicts
+// list is a clean forecast.
+type Forecast struct {
+	// BaseTip is the base branch tip the checkpoint was compared with.
+	BaseTip string `json:"base_tip"`
+	// Conflicts lists the repo-relative files that would conflict.
+	Conflicts []string `json:"conflicts,omitempty"`
+	// At is when the forecast ran, in RFC 3339.
+	At string `json:"at"`
 }
 
 // Budgets counts worker attempts and gate failures. Round and Attempt are

@@ -932,6 +932,26 @@ func TestStatusPrintsBlockerQuestionAndOpenCommand(t *testing.T) {
 	assert.Contains(t, out, "resume: good-vibes implement rate-limit-api --run "+run.ID)
 }
 
+func TestStatusPrintsConflictForecast(t *testing.T) {
+	t.Parallel()
+	h := newHarness(t)
+	h.mustRun("init")
+	h.designedChange()
+
+	store := orchestrate.NewStore(h.dir)
+	run, err := store.New("rate-limit-api", "careful", fixedNow)
+	require.NoError(t, err)
+	run.BaseBranch = "main"
+	run.Forecast = &orchestrate.Forecast{
+		BaseTip:   "dddd4444",
+		Conflicts: []string{"store.go", "store_test.go"},
+	}
+	require.NoError(t, store.Save(run))
+
+	out := h.mustRun("status", "rate-limit-api")
+	assert.Contains(t, out, "forecast: ⚠ conflicts with main in 2 files: store.go, store_test.go")
+}
+
 func TestStatusBlockerOmitsOpenOutsideTheMultiplexer(t *testing.T) {
 	t.Parallel()
 	h := newHarness(t)

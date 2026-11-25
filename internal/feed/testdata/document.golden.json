@@ -1030,7 +1030,17 @@
             ]
           }
         ],
-        "final": null
+        "final": null,
+        "forecast": {
+          "base_branch": "main",
+          "base_tip": "dddd4444",
+          "conflicts": [
+            "store.go",
+            "store_test.go"
+          ],
+          "summary": "⚠ conflicts with main in 2 files: store.go, store_test.go",
+          "at": "2026-11-02T10:30:00Z"
+        }
       },
       "depends_on": [],
       "waiting": false

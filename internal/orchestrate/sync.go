@@ -183,6 +183,8 @@ func (r *runner) syncBase(ctx context.Context) error {
 	}
 	r.run.Checkpoints = outcome.Checkpoints
 	r.run.Base = target
+	// The sync resolved the last warning by moving the base and merging.
+	r.run.Forecast = nil
 	r.run.Sync = &SyncState{
 		From: old,
 		To:   target,
@@ -325,6 +327,8 @@ func (r *runner) finishSync(
 		return err
 	}
 	r.run.Base = target
+	// The sync resolved the last warning by moving the base and merging.
+	r.run.Forecast = nil
 	r.run.Sync = &SyncState{
 		From:     old,
 		To:       target,

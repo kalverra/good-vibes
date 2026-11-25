@@ -89,6 +89,24 @@ func TestRenderRunning(t *testing.T) {
 	assert.NotContains(t, frame, "\x1b[")
 }
 
+func TestRenderConflictForecast(t *testing.T) {
+	t.Parallel()
+	view := testView()
+	view.Forecast = &runview.Forecast{
+		BaseBranch: "main",
+		BaseTip:    "dddd4444",
+		Conflicts:  []string{"store.go", "store_test.go"},
+	}
+
+	frame := Render(view, testTail(), 100, false, "")
+	assert.Contains(t, frame,
+		"forecast  ⚠ conflicts with main in 2 files: store.go, store_test.go")
+
+	view.Forecast = nil
+	frame = Render(view, testTail(), 100, false, "")
+	assert.NotContains(t, frame, "forecast", "a clean forecast draws nothing")
+}
+
 func TestRenderVerifyFailures(t *testing.T) {
 	t.Parallel()
 	view := testView()

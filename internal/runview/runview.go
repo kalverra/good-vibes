@@ -88,6 +88,9 @@ type View struct {
 	Usage orchestrate.Usage
 	// InFlight is the run cursor's open usage window.
 	InFlight orchestrate.Usage
+	// Forecast is the saved conflict forecast for the newest checkpoint. It is
+	// nil when no checkpoint would conflict with the base branch.
+	Forecast *Forecast
 	// Checks are the sequential cursor's last verify rows, with a running row
 	// canceled when the run is not running and its elapsed time filled in.
 	Checks []orchestrate.CheckState
@@ -230,6 +233,33 @@ type Blocker struct {
 	Phase    int
 	Task     int
 	Step     string
+}
+
+// Forecast is a saved conflict forecast: the files the newest checkpoint would
+// conflict in if the run landed on the base branch's tip. An empty Conflicts
+// list is not shown.
+type Forecast struct {
+	BaseBranch string
+	BaseTip    string
+	Conflicts  []string
+	At         string
+}
+
+// Summary words the forecast for one warning line. It is empty when the
+// forecast is clean.
+func (f *Forecast) Summary() string {
+	if f == nil || len(f.Conflicts) == 0 {
+		return ""
+	}
+	branch := f.BaseBranch
+	if branch == "" {
+		branch = "the base branch"
+	}
+	files := strings.Join(f.Conflicts, ", ")
+	if len(f.Conflicts) == 1 {
+		return fmt.Sprintf("⚠ conflicts with %s in 1 file: %s", branch, files)
+	}
+	return fmt.Sprintf("⚠ conflicts with %s in %d files: %s", branch, len(f.Conflicts), files)
 }
 
 // Summary describes the blocked role for a heading: the qualified role plus
@@ -380,6 +410,7 @@ func LoadAt(cfg config.Config, project, slug, runID string, now time.Time) (*Vie
 		view.Pending = pendingRole(run)
 		view.Blocker = resolveBlocker(run)
 		view.Review = reviews.review()
+		view.Forecast = forecastOf(run)
 		view.Checks = checkRows(run.Checks, run.Status, runDir, now)
 		view.Final = finalGateOf(policy, run, reviews, runDir, now)
 	}
@@ -847,6 +878,20 @@ func savedRoster(run *orchestrate.Run) []orchestrate.PhaseLineup {
 		return nil
 	}
 	return run.Roster
+}
+
+// forecastOf copies a run's saved conflict forecast. A clean forecast and an
+// older run with no forecast return nil, so every view draws nothing.
+func forecastOf(run *orchestrate.Run) *Forecast {
+	if run == nil || run.Forecast == nil || len(run.Forecast.Conflicts) == 0 {
+		return nil
+	}
+	return &Forecast{
+		BaseBranch: run.BaseBranch,
+		BaseTip:    run.Forecast.BaseTip,
+		Conflicts:  append([]string(nil), run.Forecast.Conflicts...),
+		At:         run.Forecast.At,
+	}
 }
 
 // finalGateOf builds the final gate view. A run with no saved final lineup, or

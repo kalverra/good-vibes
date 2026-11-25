@@ -354,7 +354,22 @@ export default class Panel extends View {
           ),
         ),
       )
-      .when((run.lanes ?? []).length === 0, (el) => el.children(this.statusPills(t, change, run)));
+      .when((run.lanes ?? []).length === 0, (el) => el.children(this.statusPills(t, change, run)))
+      .when(Boolean(forecastSummary(run)), (el) =>
+        el.child(
+          h_flex()
+            .id("good-vibes-forecast")
+            .flex_none()
+            .gap(4)
+            .items_center()
+            .child(
+              div()
+                .text_size(10.5)
+                .text_color(t.ansi3)
+                .child(forecastSummary(run)),
+            ),
+        ),
+      );
   }
 
   /** One telemetry line; the token kinds open the breakdown. */
@@ -1683,6 +1698,20 @@ function changeTone(t, status) {
 
 function runLabel(run) {
   return run.status || "unknown";
+}
+
+// forecastSummary words the saved conflict forecast. It is empty when the
+// newest checkpoint merges cleanly with the base branch.
+function forecastSummary(run) {
+  const forecast = run?.forecast;
+  const conflicts = forecast?.conflicts ?? [];
+  if (!conflicts.length) return "";
+  if (forecast.summary) return forecast.summary;
+  const branch = forecast.base_branch || "the base branch";
+  const files = conflicts.join(", ");
+  return `⚠ conflicts with ${branch} in ${conflicts.length} file${
+    conflicts.length === 1 ? "" : "s"
+  }: ${files}`;
 }
 
 function runTone(t, status) {

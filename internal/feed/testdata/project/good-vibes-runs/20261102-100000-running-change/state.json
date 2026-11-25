@@ -51,6 +51,12 @@
   "branch": "gv/running-change",
   "worktree": "{{project}}/.good-vibes/worktrees/running-change",
   "base": "aaaa1111",
+  "base_branch": "main",
+  "forecast": {
+    "base_tip": "dddd4444",
+    "conflicts": ["store.go", "store_test.go"],
+    "at": "2026-11-02T10:30:00Z"
+  },
   "started": "2026-11-02T10:00:00Z",
   "updated": "2026-11-02T10:30:00Z",
   "phase": 2,

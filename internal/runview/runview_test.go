@@ -71,6 +71,11 @@ func TestLoadParallelFixture(t *testing.T) {
 	require.NotNil(t, view.Change)
 	assert.True(t, view.InRun, "a running run reads the worktree copy")
 	assert.Equal(t, orchestrate.Running, view.Run.Status)
+	require.NotNil(t, view.Forecast)
+	assert.Equal(t,
+		"⚠ conflicts with main in 2 files: store.go, store_test.go",
+		view.Forecast.Summary(),
+	)
 
 	// Two ticks in the worktree plus the unlanded lane's approved task.
 	assert.Equal(t, 3, view.TasksDone)

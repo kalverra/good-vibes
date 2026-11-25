@@ -91,6 +91,7 @@ func (r *runner) recordClose(result closing.Result, todo *change.Todo) error {
 		CommitBody:    result.CommitBody,
 		At:            r.opts.Now().UTC().Format(time.RFC3339),
 	})
+	r.refreshForecast(snapshot.Tree)
 	if err := r.materialize(); err != nil {
 		r.run.Checkpoints = r.run.Checkpoints[:prevCheckpoints]
 		return err

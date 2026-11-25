@@ -51,6 +51,12 @@
   "branch": "gv/parallel-change",
   "worktree": "{{project}}/.good-vibes/worktrees/parallel-change",
   "base": "aaaa1111",
+  "base_branch": "main",
+  "forecast": {
+    "base_tip": "dddd4444",
+    "conflicts": ["store.go", "store_test.go"],
+    "at": "2026-11-04T12:30:00Z"
+  },
   "started": "2026-11-04T12:00:00Z",
   "updated": "2026-11-04T12:30:00Z",
   "phase": 2,

@@ -315,6 +315,18 @@ if (scenario === "blocker") {
   const selected = run({ blocker: saved });
   root = panel.stopBanner(t, change(selected), selected, []);
   click(root, "good-vibes-resume-a-change");
+} else if (scenario === "forecast") {
+  const selected = run({
+    status: "running",
+    stop_reason: "",
+    forecast: {
+      base_branch: "main",
+      base_tip: "dddd4444",
+      conflicts: ["store.go", "store_test.go"],
+      summary: "⚠ conflicts with main in 2 files: store.go, store_test.go",
+    },
+  });
+  root = panel.changeCard(t, { change: change(selected) });
 } else {
   console.error("unknown scenario " + scenario);
   process.exit(2);
@@ -458,6 +470,15 @@ func TestModStopBannerFallsBackToLiveAgent(t *testing.T) {
 	open := report.commandArgs("terminal.show")
 	require.NotNil(t, open)
 	assert.Equal(t, "t9", open["terminal"])
+}
+
+func TestModRunCardShowsConflictForecast(t *testing.T) {
+	t.Parallel()
+	report := runPanelScenario(t, "forecast")
+
+	view := report.joined()
+	assert.Contains(t, view,
+		"⚠ conflicts with main in 2 files: store.go, store_test.go")
 }
 
 func TestModStopBannerResumesWithoutAnAgent(t *testing.T) {

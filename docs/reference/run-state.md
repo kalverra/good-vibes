@@ -68,6 +68,24 @@ runs one integration round. A stop inside that round keeps `problem`, so a resum
 rebases the clean prefix, saves the `sync` checkpoint that holds the folded trees, records the resolved files, and moves
 `base`. A checkpoint-only conflict whose run tree merged cleanly folds without a worker turn.
 
+## Conflict forecast
+
+After each checkpoint, the runner compares the checkpoint's tree with the base branch's local tip using
+`git merge-tree` in name-only mode. The result is saved as `forecast`:
+
+| Field | Meaning |
+|---|---|
+| `base_tip` | The base branch tip the checkpoint was compared with. |
+| `conflicts` | The repo-relative files that would conflict. Omitted when clean. |
+| `at` | When the forecast ran, in RFC 3339. |
+
+A clean forecast has no `conflicts` and every view draws nothing. A conflict forecast reads
+`⚠ conflicts with main in 2 files: a.go, b.go` as a `forecast` line in `status` and `watch`, and on the panel's run
+card in the warning tone. The feed carries the same saved value as `run.forecast`.
+
+The forecast touches no worktree and fetches nothing, so it costs one local merge and never changes the run. It is a
+warning, not the [base sync](#base-and-the-sync-stage): the sync is what really merges the base before the final gate.
+
 ## Pending and blocker
 
 Two separate fields describe a turn that waits for a person:

@@ -278,7 +278,7 @@ Risk: high (rewrites hidden refs and the run branch; a subtle merge mistake coul
 Complexity: medium (one saved field threaded through runview, feed, watch, status, and the panel)
 Risk: medium (views are covered by snapshot and panel tests; the forecast never changes a run)
 
-- [ ] Save `Run.Forecast` after each checkpoint with a name-only `MergeTrees` and show it in `status`, `watch`, the
+- [x] Save `Run.Forecast` after each checkpoint with a name-only `MergeTrees` and show it in `status`, `watch`, the
       feed, and the Herdr panel's run card in the warning tone. Add **Conflict forecast** to `GLOSSARY.md` and update
       `docs/guides/herdr.md` and `docs/reference/run-state.md`.
 

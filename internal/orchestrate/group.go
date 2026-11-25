@@ -639,6 +639,7 @@ func (r *runner) saveCheckpoint(
 		Usage:         totals,
 		At:            r.opts.Now().UTC().Format(time.RFC3339),
 	})
+	r.refreshForecast(snapshot.Tree)
 	return nil
 }
 

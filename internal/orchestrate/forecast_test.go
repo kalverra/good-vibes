@@ -1,0 +1,48 @@
+package orchestrate_test
+
+import (
+	"path/filepath"
+	"testing"
+
+	"github.com/stretchr/testify/assert"
+	"github.com/stretchr/testify/require"
+
+	"github.com/kalverra/good-vibes/internal/fsx"
+	"github.com/kalverra/good-vibes/internal/harness"
+	"github.com/kalverra/good-vibes/internal/orchestrate"
+)
+
+func TestRunForecastSavesConflictsWithMovedBase(t *testing.T) {
+	t.Parallel()
+	dir, cfg := newRunProject(t)
+	fake := &fakeHarness{blockWorkerCall: 2}
+	advanced := false
+	fake.onWorker = func(f *fakeHarness, _ harness.Request) error {
+		if f.workerCount() != 1 {
+			return nil
+		}
+		require.NoError(t, fsx.WriteFile(filepath.Join(dir, "work.txt"), []byte("base change\n")))
+		gitRun(t, dir, "add", "work.txt")
+		gitRun(t, dir, "commit", "-q", "-m", "advance base")
+		advanced = true
+		return nil
+	}
+
+	run, output, err := startRun(t, dir, cfg, fake, false)
+	require.ErrorIs(t, err, orchestrate.ErrStopped, output)
+	require.True(t, advanced, "the test moved the base")
+	require.NotNil(t, run.Forecast)
+	assert.Equal(t, []string{"work.txt"}, run.Forecast.Conflicts)
+	assert.Equal(t, gitOutput(t, dir, "rev-parse", "HEAD"), run.Forecast.BaseTip)
+	assert.Equal(t, gitOutput(t, dir, "rev-parse", "--abbrev-ref", "HEAD"), run.BaseBranch)
+}
+
+func TestRunForecastIsCleanWhenBaseIsUnchanged(t *testing.T) {
+	t.Parallel()
+	dir, cfg := newRunProject(t)
+
+	run, output, err := startRun(t, dir, cfg, &fakeHarness{}, false)
+	require.NoError(t, err, output)
+	require.NotNil(t, run.Forecast, "a checkpoint saves a forecast even when clean")
+	assert.Empty(t, run.Forecast.Conflicts)
+}

@@ -196,6 +196,16 @@ tree with the new base, rebases each checkpoint tree the same way, and moves `ba
 conflict goes through an integration round and folds the checkpoints that could not rebase into one `sync` checkpoint.
 The base's changes are already reviewed, so the round keeps both sides' intent and the final reviewers see the result.
 
+## Conflict forecast
+
+The files a checkpoint would conflict in if the run landed on the base branch's current local tip. After each
+checkpoint the runner three-way merges the checkpoint tree with that tip and saves `forecast` in `state.json`. A clean
+forecast says nothing; a conflict forecast reads `⚠ conflicts with main in 2 files: a.go, b.go` in `status`, `watch`,
+the feed, and the panel's run card. The forecast reads local refs and writes no worktree; the base sync does the real
+merge before the final gate.
+
+_Avoid:_ merge warning, conflict predictor
+
 ## Turn
 
 One harness agent invocation: a prompt in, a transcript and a result out. A task's worker conversation spans several

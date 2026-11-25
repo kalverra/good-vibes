@@ -89,6 +89,9 @@ func Render(view *runview.View, tail Tail, width int, color bool, open string) s
 		renderCheckFailures(&b, view.Checks, width, color)
 	}
 	line(&b, width, "checks", fmt.Sprintf("%d checkpoint(s)", len(run.Checkpoints)))
+	if warning := view.Forecast.Summary(); warning != "" {
+		linePaint(&b, width, "forecast", warning, styleYellow, color)
+	}
 
 	if lanes := runningLanes(view.Lanes); len(lanes) > 0 {
 		renderLanes(&b, view, lanes, view.Now, width, color)

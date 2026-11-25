@@ -602,6 +602,9 @@ func (c *command) printStatus(cfg config.Config, ch *change.Change, dir string) 
 		if run.Gate != nil {
 			writef(out, "gate: %s\n", run.Gate.Stage)
 		}
+		if warning := view.Forecast.Summary(); warning != "" {
+			writef(out, "forecast: %s\n", warning)
+		}
 		if run.Closeout != nil {
 			writef(out, "close-out: %s\n", closing.CloseoutLine(run.Closeout.Status, run.Closeout.Reason))
 		}

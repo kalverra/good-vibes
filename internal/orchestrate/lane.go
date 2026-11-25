@@ -770,6 +770,7 @@ func (l *lane) approve(
 		Usage:         usage,
 		At:            l.r.opts.Now().UTC().Format(time.RFC3339),
 	})
+	l.r.refreshForecast(snapshot.Tree)
 	l.clearTaskReviewerSessions()
 	// Worker sessions are task-scoped: fix rounds share one, and the next task
 	// starts fresh so earlier tool output does not pile up in its context.
@@ -952,6 +953,7 @@ func (l *lane) checkpointPhaseFix(phase change.Phase) error {
 		Usage:         usage,
 		At:            l.r.opts.Now().UTC().Format(time.RFC3339),
 	})
+	l.r.refreshForecast(snapshot.Tree)
 	return l.store.commit()
 }
 

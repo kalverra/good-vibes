@@ -724,6 +724,7 @@ func (r *runner) saveFinalCheckpoint(todo *change.Todo, totals Usage) error {
 		Usage:         totals,
 		At:            r.opts.Now().UTC().Format(time.RFC3339),
 	})
+	r.refreshForecast(snapshot.Tree)
 	if err := r.materialize(); err != nil {
 		return err
 	}

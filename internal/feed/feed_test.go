@@ -133,6 +133,25 @@ func TestBuildRatings(t *testing.T) {
 	}
 }
 
+func TestBuildRunForecast(t *testing.T) {
+	t.Parallel()
+	root, cfg := fixture(t)
+
+	document, err := feed.Build(cfg, root, "running-change")
+	require.NoError(t, err)
+	require.Len(t, document.Changes, 1)
+	run := document.Changes[0].Run
+	require.NotNil(t, run)
+	require.NotNil(t, run.Forecast)
+	assert.Equal(t, "main", run.Forecast.BaseBranch)
+	assert.Equal(t, "dddd4444", run.Forecast.BaseTip)
+	assert.Equal(t, []string{"store.go", "store_test.go"}, run.Forecast.Conflicts)
+	assert.Equal(t,
+		"⚠ conflicts with main in 2 files: store.go, store_test.go",
+		run.Forecast.Summary,
+	)
+}
+
 func TestBuildRunWall(t *testing.T) {
 	t.Parallel()
 	root, cfg := fixture(t)

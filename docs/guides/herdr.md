@@ -142,6 +142,11 @@ turns report their active time only. A store that cannot be read prints one warn
 time but no tokens or spend. A pending turn that a resume settles in its live agent records no usage, because the
 session pin lives only in the run's original process.
 
+**Conflict forecast.** After each checkpoint the binary compares the checkpoint with the base branch's local tip. When
+they would conflict, the telemetry strip shows one warning-tone line: `⚠ conflicts with main in 2 files: a.go, b.go`.
+A clean forecast draws nothing. The line comes from the feed's saved `forecast`, so the panel never runs git; the base
+sync still does the real merge before the final gate.
+
 **Alert banner.** A stopped or failed run, or a live agent that reports `blocked`, puts an alert banner between the
 progress bar and the telemetry strip. It reads the feed's saved blocker first: `<Role> needs you`, the phase and task
 when the blocker saved them, the agent's name, and the full question and remedy as wrapped text. **Open <role>** shows
