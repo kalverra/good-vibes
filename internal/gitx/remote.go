@@ -6,6 +6,24 @@ import (
 	"strings"
 )
 
+// RemoteURL returns the configured URL for remote, defaulting to "origin". It
+// returns "", false outside a git repository, when the remote is missing, or
+// when the remote has no URL.
+func (r *Repo) RemoteURL(remote string) (string, bool) {
+	if remote == "" {
+		remote = "origin"
+	}
+	out, ok, err := r.runOptional("remote", "get-url", remote)
+	if err != nil || !ok {
+		return "", false
+	}
+	url := strings.TrimSpace(string(out))
+	if url == "" {
+		return "", false
+	}
+	return url, true
+}
+
 // RemoteBranchSHA returns the commit SHA of branch on remote, reporting false
 // when the branch does not exist on the remote.
 func (r *Repo) RemoteBranchSHA(remote, branch string) (string, bool, error) {

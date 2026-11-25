@@ -31,6 +31,36 @@ func newBareRemote(t *testing.T) (bareDir, workDir string) {
 	return bareDir, workDir
 }
 
+func TestRemoteURL(t *testing.T) {
+	t.Parallel()
+
+	dir := newRepo(t)
+	git(t, dir, "remote", "add", "origin", "https://github.com/kalverra/good-vibes.git")
+	git(t, dir, "remote", "add", "upstream", "git@github.com:kalverra/upstream.git")
+	repo := gitx.New(dir)
+
+	// The default remote is origin.
+	got, ok := repo.RemoteURL("")
+	assert.True(t, ok)
+	assert.Equal(t, "https://github.com/kalverra/good-vibes.git", got)
+
+	// A named remote returns its own URL.
+	got, ok = repo.RemoteURL("upstream")
+	assert.True(t, ok)
+	assert.Equal(t, "git@github.com:kalverra/upstream.git", got)
+
+	// A missing remote returns "", false.
+	got, ok = repo.RemoteURL("does-not-exist")
+	assert.False(t, ok)
+	assert.Empty(t, got)
+
+	// A non-repo dir returns "", false.
+	nonRepo := gitx.New(t.TempDir())
+	got, ok = nonRepo.RemoteURL("origin")
+	assert.False(t, ok)
+	assert.Empty(t, got)
+}
+
 func TestRemoteBranchSHA(t *testing.T) {
 	t.Parallel()
 	_, workDir := newBareRemote(t)

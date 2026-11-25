@@ -18,14 +18,10 @@ const sshResolveTimeout = 5 * time.Second
 // non-literal host. It returns "", false outside a git repository, when the
 // remote does not exist, or when the remote points to a non-GitHub host.
 func (r *Repo) GitHubBaseURL(remote string) (string, bool) {
-	if remote == "" {
-		remote = "origin"
-	}
-	out, ok, err := r.runOptional("remote", "get-url", remote)
-	if err != nil || !ok {
+	raw, ok := r.RemoteURL(remote)
+	if !ok {
 		return "", false
 	}
-	raw := strings.TrimSpace(string(out))
 	if base, ok := parseGitHubRemoteURL(raw); ok {
 		return base, true
 	}

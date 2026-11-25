@@ -203,7 +203,7 @@ Risk: low (pure parsing plus a fake ExecFunc pins every argv; no caller changes 
 - [x] Add `publish.Links` and implement `GitHubProvider.RepoURL` and `Permalink` through `p.exec`, moving the remote
       parsers and their table tests from `gitx/permalink_test.go`, with adapter tests for every branch in the RepoURL
       flow
-- [ ] Add `gitx.Repo.RemoteURL` with tests for a named remote, the default `origin`, a missing remote, and a non-repo
+- [x] Add `gitx.Repo.RemoteURL` with tests for a named remote, the default `origin`, a missing remote, and a non-repo
       dir
 
 ### Phase 2: CLI asks the forge provider for links
