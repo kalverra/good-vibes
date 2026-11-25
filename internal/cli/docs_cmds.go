@@ -61,12 +61,14 @@ func (c *command) docsTree() (*docs.Tree, config.Loaded, string, error) {
 func (c *command) docsListCmd() *cobra.Command {
 	var typeName string
 	var tag string
+	var area string
 	cmd := &cobra.Command{
 		Use:   "list",
 		Short: "List docs with id, path, and summary",
 		Example: `good-vibes docs list
 good-vibes docs list --type runbook
-good-vibes docs list --tag cli`,
+good-vibes docs list --tag cli
+good-vibes docs list --area herdr`,
 		Args: cobra.NoArgs,
 		RunE: func(_ *cobra.Command, _ []string) error {
 			tree, _, _, err := c.docsTree()
@@ -91,6 +93,9 @@ good-vibes docs list --tag cli`,
 				if tag != "" && !slices.Contains(doc.Meta.Tags, tag) {
 					continue
 				}
+				if area != "" && strings.TrimSpace(doc.Meta.Area) != area {
+					continue
+				}
 				listed = append(listed, doc)
 			}
 			if len(listed) == 0 {
@@ -107,6 +112,7 @@ good-vibes docs list --tag cli`,
 	}
 	cmd.Flags().StringVar(&typeName, "type", "", "only docs of this type")
 	cmd.Flags().StringVar(&tag, "tag", "", "only docs with this tag")
+	cmd.Flags().StringVar(&area, "area", "", "only docs in this area")
 	return cmd
 }
 
@@ -675,10 +681,11 @@ good-vibes docs for internal/cli/done.go --git --json`,
 				result.Living = nil
 			}
 
+			replacedBy := scan.ReplacedBy()
 			if asJSON {
-				return writeLookupJSON(c.app.Stdout, result)
+				return writeLookupJSON(c.app.Stdout, result, replacedBy)
 			}
-			return writeLookupTables(c.app.Stdout, result)
+			return writeLookupTables(c.app.Stdout, result, replacedBy)
 		},
 	}
 	cmd.Flags().StringVar(&typeFilter, "type", "", "filter results to living or decision")
@@ -764,11 +771,13 @@ func appendGitHistoryMatches(
 }
 
 type lookupJSONMatch struct {
-	ID      string `json:"id"`
-	Path    string `json:"path"`
-	Type    string `json:"type"`
-	Match   string `json:"match"`
-	Summary string `json:"summary"`
+	ID         string   `json:"id"`
+	Path       string   `json:"path"`
+	Type       string   `json:"type"`
+	Area       string   `json:"area,omitempty"`
+	Match      string   `json:"match"`
+	Summary    string   `json:"summary"`
+	ReplacedBy []string `json:"replaced_by,omitempty"`
 }
 
 type lookupJSONOutput struct {
@@ -776,7 +785,7 @@ type lookupJSONOutput struct {
 	Decisions []lookupJSONMatch `json:"decisions"`
 }
 
-func writeLookupJSON(w io.Writer, result docs.LookupResult) error {
+func writeLookupJSON(w io.Writer, result docs.LookupResult, replacedBy map[string][]*docs.Doc) error {
 	out := lookupJSONOutput{
 		Living:    make([]lookupJSONMatch, 0, len(result.Living)),
 		Decisions: make([]lookupJSONMatch, 0, len(result.Decisions)),
@@ -792,11 +801,13 @@ func writeLookupJSON(w io.Writer, result docs.LookupResult) error {
 	}
 	for _, m := range result.Decisions {
 		out.Decisions = append(out.Decisions, lookupJSONMatch{
-			ID:      m.Doc.Meta.ID,
-			Path:    m.Doc.Rel,
-			Type:    m.Doc.Meta.Type,
-			Match:   m.Match,
-			Summary: m.Doc.Meta.Summary,
+			ID:         m.Doc.Meta.ID,
+			Path:       m.Doc.Rel,
+			Type:       m.Doc.Meta.Type,
+			Area:       strings.TrimSpace(m.Doc.Meta.Area),
+			Match:      m.Match,
+			Summary:    m.Doc.Meta.Summary,
+			ReplacedBy: replacerIDs(m.Doc, replacedBy),
 		})
 	}
 	enc := json.NewEncoder(w)
@@ -804,7 +815,7 @@ func writeLookupJSON(w io.Writer, result docs.LookupResult) error {
 	return enc.Encode(out)
 }
 
-func writeLookupTables(w io.Writer, result docs.LookupResult) error {
+func writeLookupTables(w io.Writer, result docs.LookupResult, replacedBy map[string][]*docs.Doc) error {
 	if len(result.Living) == 0 && len(result.Decisions) == 0 {
 		writef(w, "no docs match\n")
 		return nil
@@ -820,7 +831,7 @@ func writeLookupTables(w io.Writer, result docs.LookupResult) error {
 	}
 	if len(result.Decisions) > 0 {
 		writef(w, "Decisions\n")
-		if err := writeLookupSection(w, result.Decisions); err != nil {
+		if err := writeDecisionSection(w, result.Decisions, replacedBy); err != nil {
 			return err
 		}
 	}
@@ -834,4 +845,36 @@ func writeLookupSection(w io.Writer, matches []docs.LookupMatch) error {
 		writef(tw, "%s\t%s\t%s\t%s\n", m.Doc.Meta.ID, m.Doc.Rel, m.Match, m.Doc.Meta.Summary)
 	}
 	return tw.Flush()
+}
+
+// writeDecisionSection lists ADRs with their area, and marks a replaced ADR
+// with the ids that replaced it so a reader learns it is history.
+func writeDecisionSection(w io.Writer, matches []docs.LookupMatch, replacedBy map[string][]*docs.Doc) error {
+	tw := tabwriter.NewWriter(w, 0, 0, 2, ' ', 0)
+	writef(tw, "ID\tPATH\tAREA\tMATCH\tSUMMARY\n")
+	for _, m := range matches {
+		area := strings.TrimSpace(m.Doc.Meta.Area)
+		if area == "" {
+			area = "-"
+		}
+		summary := m.Doc.Meta.Summary
+		if replaced := replacerIDs(m.Doc, replacedBy); len(replaced) > 0 {
+			summary = fmt.Sprintf("%s (replaced by %s)", summary, strings.Join(replaced, ", "))
+		}
+		writef(tw, "%s\t%s\t%s\t%s\t%s\n", m.Doc.Meta.ID, m.Doc.Rel, area, m.Match, summary)
+	}
+	return tw.Flush()
+}
+
+// replacerIDs returns the ids of the ADRs that name doc in replaces.
+func replacerIDs(doc *docs.Doc, replacedBy map[string][]*docs.Doc) []string {
+	replacers := replacedBy[doc.Meta.ID]
+	if len(replacers) == 0 {
+		return nil
+	}
+	ids := make([]string, 0, len(replacers))
+	for _, replacer := range replacers {
+		ids = append(ids, replacer.Meta.ID)
+	}
+	return ids
 }

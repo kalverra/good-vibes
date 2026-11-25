@@ -695,7 +695,7 @@ paths offline, whereas `pr` omits the footer when no GitHub URL can be resolved.
 | `good-vibes docs impact [--base <name>]` | List docs whose coverage the diff touched |
 | `good-vibes docs index` | Write the docs index |
 | `good-vibes docs lint [--all] [--fix]` | Check doc front matter and sections |
-| `good-vibes docs list [--tag <name>] [--type <name>]` | List docs with id, path, and summary |
+| `good-vibes docs list [--area <name>] [--tag <name>] [--type <name>]` | List docs with id, path, and summary |
 | `good-vibes docs names` | Check names in code spans against configured vocabularies |
 | `good-vibes docs template <type> [--id <name>] [--title <name>]` | Print a starter doc |
 <!-- good-vibes:end commands-docs -->
@@ -704,6 +704,14 @@ paths offline, whereas `pr` omits the footer when no GitHub URL can be resolved.
 touched in the working tree as changed. `--all` treats every doc as changed, which is what CI should use. `--fix`
 rewrites a decision doc's summary when it is not one plain sentence; it leaves every other key and the body alone, and
 reports the other doc types without changing them.
+
+`docs list` prints each doc's id, path, and summary. `--type` and `--tag` narrow the list, and `--area` keeps only
+decision docs that carry that declared area, which is how a reader surveys one part of the ADR map.
+
+`docs for` prints living docs whose `covers` entries overlap the path, plus ADRs matched through `touched`, a related
+living doc, or, with `--git`, git history. Each decision row carries its area, or `-` when it has none, and a replaced
+ADR names the ADR that replaced it, as `(replaced by adr-x)`. `--json` adds `area` and `replaced_by` to each decision
+match, so a tool learns the same thing without opening the ADR.
 
 `docs index` writes `docs/llms.txt`, one `<type dir>/llms.txt` for each type with `own_map` set, and, when `docs.nav` is
 set, the nav file. `docs template` needs `--id`; an omitted `--title` is derived from the id.

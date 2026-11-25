@@ -4,6 +4,7 @@ import (
 	"encoding/json"
 	"os"
 	"path/filepath"
+	"strings"
 	"testing"
 
 	"github.com/stretchr/testify/assert"
@@ -121,6 +122,93 @@ related:
 	// Invalid --type returns an error.
 	err = h.run("docs", "for", "pkg/alpha", "--type", "bogus")
 	require.Error(t, err)
+}
+
+func TestDocsForAreaAndReplacedBy(t *testing.T) {
+	t.Parallel()
+
+	h := newHarness(t)
+	writeTestFile(t, h.path("good-vibes.toml"), "[docs.areas.herdr]\nsummary = \"The Herdr app and its core.\"\n")
+	writeTestFile(t, h.path("pkg", "alpha", "alpha.go"), "package alpha\n")
+	writeTestFile(t, h.path("docs", "concepts", "alpha.md"), `---
+id: alpha-doc
+title: Alpha
+type: concept
+summary: Describes alpha.
+covers:
+  - pkg/alpha
+---
+
+# Alpha
+`)
+	writeTestFile(t, h.path("docs", "decisions", "base.md"), `---
+id: adr-base
+title: Base
+type: decision
+summary: Chose base.
+area: herdr
+touched:
+  - pkg/alpha
+---
+
+# Base
+`)
+	writeTestFile(t, h.path("docs", "decisions", "next.md"), `---
+id: adr-next
+title: Next
+type: decision
+summary: Replaced base.
+area: herdr
+touched:
+  - pkg/alpha
+replaces:
+  - adr-base
+---
+
+# Next
+`)
+
+	out := h.mustRun("docs", "for", "pkg/alpha", "--type", "decision")
+	assert.Contains(t, out, "AREA")
+	baseLine, nextLine := lookupLine(out, "adr-base"), lookupLine(out, "adr-next")
+	require.NotEmpty(t, baseLine)
+	require.NotEmpty(t, nextLine)
+	assert.Contains(t, baseLine, "herdr")
+	assert.Contains(t, baseLine, "(replaced by adr-next)")
+	assert.Contains(t, nextLine, "herdr")
+	assert.NotContains(t, nextLine, "replaced by")
+
+	jsonOut := h.mustRun("docs", "for", "pkg/alpha", "--json")
+	var parsed struct {
+		Living []struct {
+			ID   string `json:"id"`
+			Area string `json:"area"`
+		} `json:"living"`
+		Decisions []struct {
+			ID         string   `json:"id"`
+			Area       string   `json:"area"`
+			ReplacedBy []string `json:"replaced_by"`
+		} `json:"decisions"`
+	}
+	require.NoError(t, json.Unmarshal([]byte(jsonOut), &parsed))
+	require.Len(t, parsed.Living, 1)
+	assert.Empty(t, parsed.Living[0].Area, "living docs carry no area")
+	require.Len(t, parsed.Decisions, 2)
+	assert.Equal(t, "adr-base", parsed.Decisions[0].ID)
+	assert.Equal(t, "herdr", parsed.Decisions[0].Area)
+	assert.Equal(t, []string{"adr-next"}, parsed.Decisions[0].ReplacedBy)
+	assert.Equal(t, "adr-next", parsed.Decisions[1].ID)
+	assert.Empty(t, parsed.Decisions[1].ReplacedBy)
+}
+
+// lookupLine returns the table row for id, or "" when no row starts with it.
+func lookupLine(out, id string) string {
+	for line := range strings.SplitSeq(out, "\n") {
+		if strings.HasPrefix(line, id+" ") {
+			return line
+		}
+	}
+	return ""
 }
 
 func TestDocsForGitHistory(t *testing.T) {

@@ -74,6 +74,20 @@ func (s Scan) ForPaths(paths []string) LookupResult {
 	return result
 }
 
+// ReplacedBy maps an ADR id to the decision docs that name it in replaces. It
+// is the same live/replaced rule the maps use, so a read surface can mark a
+// replaced ADR as history without editing it.
+func (s Scan) ReplacedBy() map[string][]*Doc {
+	decisions := make([]*Doc, 0, len(s.Docs))
+	for _, doc := range s.Docs {
+		if doc.NoFrontMatter || doc.Meta.Type != "decision" {
+			continue
+		}
+		decisions = append(decisions, doc)
+	}
+	return replacedBy(decisions)
+}
+
 // cleanQueryPaths normalizes query paths to unique, sorted project-relative
 // slash paths.
 func cleanQueryPaths(paths []string) []string {

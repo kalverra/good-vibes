@@ -1574,6 +1574,43 @@ Ship it.
 	assert.Contains(t, err.Error(), "not found")
 }
 
+func TestDocsListArea(t *testing.T) {
+	t.Parallel()
+	h := newHarness(t)
+	require.NoError(t, fsx.WriteFile(h.path("good-vibes.toml"), []byte(
+		"[docs.areas.herdr]\nsummary = \"The Herdr app and its core.\"\n"+
+			"[docs.areas.runs]\nsummary = \"Orchestrated runs and their worktrees.\"\n")))
+	require.NoError(t, fsx.WriteFile(h.path("docs/decisions/base.md"), []byte(`---
+id: adr-base
+title: Base
+type: decision
+summary: Chose base.
+area: herdr
+---
+# Base
+`)))
+	require.NoError(t, fsx.WriteFile(h.path("docs/decisions/run.md"), []byte(`---
+id: adr-run
+title: Run
+type: decision
+summary: Chose the run.
+area: runs
+---
+# Run
+`)))
+
+	out := h.mustRun("docs", "list", "--area", "herdr")
+	assert.Contains(t, out, "adr-base")
+	assert.NotContains(t, out, "adr-run")
+
+	out = h.mustRun("docs", "list", "--area", "runs", "--type", "decision")
+	assert.Contains(t, out, "adr-run")
+	assert.NotContains(t, out, "adr-base")
+
+	out = h.mustRun("docs", "list", "--area", "nope")
+	assert.Equal(t, "no docs\n", out)
+}
+
 const impactDoc = `---
 id: living-docs
 title: Living docs
