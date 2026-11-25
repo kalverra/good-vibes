@@ -156,6 +156,7 @@ func TestInitCreatesProject(t *testing.T) {
 	assert.NotContains(t, string(agents), "gv-configure", "configure is a utility skill, not a lifecycle step")
 	assert.FileExists(t, h.path(".agents/skills/gv-docs/SKILL.md"))
 	assert.FileExists(t, h.path(".agents/skills/gv-configure/SKILL.md"))
+	assert.FileExists(t, h.path(".agents/skills/gv-analyze/SKILL.md"))
 	assert.NoDirExists(t, h.path(".agents/skills/propose"), "skills carry the gv- prefix")
 	propose, err := os.ReadFile(h.path(".agents/skills/gv-propose/SKILL.md"))
 	require.NoError(t, err)

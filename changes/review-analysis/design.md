@@ -299,7 +299,7 @@ Complexity: medium (derives timetable scopes and lever thresholds) Risk: low (de
 
 Complexity: low (adds embedded skill and docs) Risk: low (skill text and living docs)
 
-- [ ] Add the embedded `analyze` skill (`name: gv-analyze`) with the rules above, including the lens suggestion rules,
+- [x] Add the embedded `analyze` skill (`name: gv-analyze`) with the rules above, including the lens suggestion rules,
   and the report path `.good-vibes/analysis/<timestamp>.md`; `init` writes it and `guide analyze` prints it
 - [ ] Docs: add `good-vibes analyze` and the digest fields to `docs/reference/commands.md`, a guide that explains how to
       read the report and act on a lever or a lens suggestion, a note in `docs/concepts/orchestrated-runs.md` on what a

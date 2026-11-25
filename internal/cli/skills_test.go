@@ -21,7 +21,7 @@ func TestSkillsInstallWritesStubs(t *testing.T) {
 
 	out := h.mustRun("skills", "install", "--harness", "claude")
 
-	require.Len(t, templates.SkillNames(), 7)
+	require.Len(t, templates.SkillNames(), 8)
 	for _, skill := range templates.SkillNames() {
 		path := h.homePath(".claude", "skills", templates.SkillName(skill), "SKILL.md")
 		assert.FileExists(t, path)

@@ -187,6 +187,29 @@ func TestConfigureSkillGuidesProjectConfig(t *testing.T) {
 	assert.NotContains(t, text, "go test", "the skill teaches inspection, not a language")
 }
 
+func TestAnalyzeSkillRules(t *testing.T) {
+	t.Parallel()
+	body, err := templates.SkillBody("analyze")
+	require.NoError(t, err)
+	text := string(body)
+
+	for _, want := range []string{
+		"good-vibes analyze --json",
+		".good-vibes/analysis/",
+		"No id, no suggestion",
+		"cluster-01",
+		"guard-cluster:cluster-01",
+		"repeated_next_round",
+		"[lenses.",
+		"thresholds.lens_guidance_short_bytes",
+		"proposal",
+		"design",
+		"review",
+	} {
+		assert.Contains(t, text, want)
+	}
+}
+
 func TestConfigureSkillDescriptionTriggersOnConfig(t *testing.T) {
 	t.Parallel()
 	description, err := templates.SkillDescription("configure")
