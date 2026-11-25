@@ -244,8 +244,8 @@ func (c *command) publishCurrentBranch(
 		PlanOptions: planOpts,
 		Dir:         dir,
 		Draft:       draft,
-		RenderPR: func(_ context.Context, item publish.PlannedItem) (string, string, error) {
-			return renderPRForRevision(cfg, dir, item.Branch, remote, prov, item.Slug, run)
+		RenderPR: func(ctx context.Context, item publish.PlannedItem) (string, string, error) {
+			return renderPRForRevision(ctx, cfg, dir, item.Branch, remote, prov, item.Slug, run)
 		},
 	})
 	if err != nil {
@@ -296,8 +296,8 @@ func (c *command) publishRuns(
 		Dir:           dir,
 		Draft:         draft,
 		DryRun:        dryRun,
-		RenderPR: func(_ context.Context, item publish.PlannedItem) (string, string, error) {
-			return renderPRForRevision(cfg, dir, item.Branch, remote, links, item.Slug, runBySlug[item.Slug])
+		RenderPR: func(ctx context.Context, item publish.PlannedItem) (string, string, error) {
+			return renderPRForRevision(ctx, cfg, dir, item.Branch, remote, links, item.Slug, runBySlug[item.Slug])
 		},
 		OnPublished: func(_ context.Context, item publish.PlannedItem, headSHA string, pr *publish.PR) error {
 			run := runBySlug[item.Slug]
@@ -510,6 +510,7 @@ func buildPublishCandidates(
 }
 
 func renderPRForRevision(
+	ctx context.Context,
 	cfg config.Config,
 	dir string,
 	rev string,
@@ -522,7 +523,7 @@ func renderPRForRevision(
 	if err != nil {
 		return "", "", err
 	}
-	bodyLinks := resolvePRBodyLinksAt(context.Background(), links, dir, remote, rev, rec.Paths, true)
+	bodyLinks := resolvePRBodyLinksAt(ctx, links, dir, remote, rev, rec.Paths, true)
 	body = change.RenderPRBody(rec, bodyLinks)
 	fallback := ""
 	if run != nil {

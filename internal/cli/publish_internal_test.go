@@ -81,7 +81,7 @@ Add token bucket middleware.
 
 	// Revision-aware rendering reads ADR and resolves permalinks from gv/rate-limit.
 	links := &fakeLinks{baseURL: "https://github.com/acme/widget", ok: true}
-	title, body, err := renderPRForRevision(cfg, dir, "gv/rate-limit", "origin", links, "rate-limit", nil)
+	title, body, err := renderPRForRevision(t.Context(), cfg, dir, "gv/rate-limit", "origin", links, "rate-limit", nil)
 	require.NoError(t, err)
 	assert.Equal(t, "Rate limit API", title)
 	assert.Contains(t, body, "API endpoints lack throttling.")
@@ -131,7 +131,9 @@ Omit the Docs footer instead of emitting relative paths.
 	loaded, err := config.Load(config.Options{Dir: dir})
 	require.NoError(t, err)
 
-	title, body, err := renderPRForRevision(loaded.Config, dir, "gv/no-gh", "origin", &fakeLinks{}, "no-gh", nil)
+	title, body, err := renderPRForRevision(
+		t.Context(), loaded.Config, dir, "gv/no-gh", "origin", &fakeLinks{}, "no-gh", nil,
+	)
 	require.NoError(t, err)
 	assert.Equal(t, "No GitHub remote", title)
 	assert.Contains(t, body, "Publish runs without a resolved GitHub URL.")

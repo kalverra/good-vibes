@@ -214,6 +214,7 @@ func TestPRSinglePublishReplayCleanupAndRevisionAwareBody(t *testing.T) {
 
 	h, bare := setupPublishRepo(t)
 	prov := newFakePublishProvider()
+	prov.repoURL = "https://github.com/acme/widget"
 	h.publishProvider = func(config.PublishConfig) (publish.Provider, error) {
 		return prov, nil
 	}
@@ -308,8 +309,18 @@ Add token bucket middleware.
 	assert.Equal(t, "Rate limit API", prov.created[0].Title)
 	assert.Contains(t, prov.created[0].Body, "API endpoints lack throttling.")
 	assert.Contains(t, prov.created[0].Body, "Add token bucket middleware.")
-	assert.NotContains(t, prov.created[0].Body, "Docs:")
-	assert.NotContains(t, prov.created[0].Body, "docs/decisions/rate-limit.md")
+	assert.NotContains(t, prov.created[0].Body, "(docs/decisions/rate-limit.md)")
+	assert.Regexp(
+		t,
+		`https://github\.com/acme/widget/blob/[0-9a-f]{40}/changes/rate-limit/proposal\.md`,
+		prov.created[0].Body,
+	)
+	assert.Regexp(
+		t,
+		`https://github\.com/acme/widget/blob/[0-9a-f]{40}/docs/decisions/rate-limit\.md`,
+		prov.created[0].Body,
+	)
+	assert.Positive(t, prov.repoURLCalls, "the PR body links must come from the injected provider")
 
 	// Checkpoint refs deleted; local and remote branches exist.
 	assert.Empty(t, gitIn(t, h.dir, "for-each-ref", "refs/good-vibes/rate-limit/"))
@@ -324,6 +335,34 @@ Add token bucket middleware.
 	require.NotNil(t, saved.PR)
 	assert.Equal(t, 11, saved.PR.Number)
 	assert.True(t, saved.PR.Draft)
+}
+
+// TestPRCurrentUsesInjectedProviderLinks proves the current-branch flow hands
+// its provider to the PR body renderer, so the Docs footer keeps absolute
+// permalinks.
+func TestPRCurrentUsesInjectedProviderLinks(t *testing.T) {
+	t.Parallel()
+
+	h, _ := setupPublishRepo(t)
+	prov := newFakePublishProvider()
+	prov.repoURL = "https://github.com/acme/widget"
+	h.publishProvider = func(config.PublishConfig) (publish.Provider, error) {
+		return prov, nil
+	}
+
+	createRunBranchWithADR(t, h, "rate-limit-api", "Rate limit API", "main", nil)
+	gitIn(t, h.dir, "checkout", "gv/rate-limit-api")
+
+	out := h.mustRun("pr", "rate-limit-api", "--current")
+	assert.Contains(t, out, "opened PR #11 for rate-limit-api (gv/rate-limit-api -> main)")
+	require.Len(t, prov.created, 1)
+	assert.Equal(t, "gv/rate-limit-api", prov.created[0].Head)
+	assert.Positive(t, prov.repoURLCalls, "the PR body links must come from the injected provider")
+	assert.Regexp(
+		t,
+		`https://github\.com/acme/widget/blob/[0-9a-f]{40}/docs/decisions/rate-limit-api\.md`,
+		prov.created[0].Body,
+	)
 }
 
 func TestPRIdempotentAndReadyAndBaseFlags(t *testing.T) {
