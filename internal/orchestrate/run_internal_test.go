@@ -466,7 +466,7 @@ func TestSaveEmitsStateOutsideRunLock(t *testing.T) {
 	save("save", r.save)
 
 	r.run.Group = &GroupState{Lanes: []LaneState{{}}}
-	save("saveLane", func() error { return r.saveLane(0, LaneState{}) })
+	save("saveLane", func() error { return r.saveLane(r.runRecorder(), 0, LaneState{}) })
 
 	assert.Equal(t, []EventKind{EventState, EventState}, observer.kinds)
 	assert.Equal(t, run.ID, observer.runID)

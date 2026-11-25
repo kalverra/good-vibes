@@ -79,6 +79,7 @@ type groupProgress struct {
 	r     *runner
 	index int
 	state *LaneState
+	rec   *recorder
 }
 
 func (p *groupProgress) cursor() *Cursor { return &p.state.Cursor }
@@ -90,7 +91,7 @@ func (p *groupProgress) head() string    { return p.r.run.Group.Base }
 func (p *groupProgress) setStatus(status string) { p.state.Status = status }
 
 // save copies the lane state into the run record.
-func (p *groupProgress) save() error { return p.r.saveLane(p.index, *p.state) }
+func (p *groupProgress) save() error { return p.r.saveLane(p.rec, p.index, *p.state) }
 
 // saveLocked copies the lane state into the run record and encodes it while the
 // caller holds the run lock.
@@ -129,9 +130,10 @@ func newGroupLane(
 	worktree *gitx.Worktree,
 	roles Roles,
 ) (*lane, error) {
+	store := &groupProgress{r: r, index: index, state: state}
 	l := &lane{
 		r:     r,
-		store: &groupProgress{r: r, index: index, state: state},
+		store: store,
 		scope: laneScope{
 			number:   index + 1,
 			tag:      fmt.Sprintf("p%d", state.Phase),
@@ -144,6 +146,8 @@ func newGroupLane(
 		roles:  roles,
 		warmer: r.opts.warmer,
 	}
+	l.rec = newRecorder(r, store, l.scope.number, l.limits)
+	store.rec = l.rec
 	if err := l.useRoles(roles); err != nil {
 		return nil, err
 	}

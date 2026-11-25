@@ -5264,6 +5264,7 @@ func TestRunEmitsStateForSequentialAndLaneSaves(t *testing.T) {
 	var states int
 	var afterLane int
 	seenLane := false
+	laneStates := make(map[int]bool)
 	for _, event := range observer.snapshot() {
 		if event.Lane != 0 {
 			seenLane = true
@@ -5276,9 +5277,85 @@ func TestRunEmitsStateForSequentialAndLaneSaves(t *testing.T) {
 		if seenLane {
 			afterLane++
 		}
+		if event.Lane == 0 {
+			continue
+		}
+		laneStates[event.Lane] = true
+		assert.Equal(t, event.Lane+1, event.Phase,
+			"a lane's state trigger names that lane's phase")
 	}
 	assert.Positive(t, states, "a save sends a state trigger")
 	assert.Positive(t, afterLane, "a lane save sends a state trigger")
+	assert.Equal(t, map[int]bool{1: true, 2: true}, laneStates,
+		"both group lanes send their own state trigger")
+}
+
+// TestRunKeepsVerifyBudgetAfterAFailedVerify checks the events a failed gate
+// sends before the next worker turn. The save that follows the failure used to
+// send zero, which wiped the dashboard's verify count.
+func TestRunKeepsVerifyBudgetAfterAFailedVerify(t *testing.T) {
+	t.Parallel()
+	dir, cfg := newRunProject(t)
+	cfg.Implement.Verify = gateConfig("test -f pass.txt")
+	cfg.Implement.Verify.MaxFails = 3
+	fake := &fakeHarness{}
+	fake.onWorker = func(f *fakeHarness, req harness.Request) error {
+		if req.Step.Kind != orchestrate.StepTask || f.workerCount() == 1 {
+			return nil
+		}
+		return fsx.WriteFile(filepath.Join(req.Dir, "pass.txt"), []byte("ok\n"))
+	}
+	observer := &recordingObserver{}
+	var out strings.Builder
+
+	run, err := orchestrate.Start(context.Background(), orchestrate.Options{
+		ProjectDir: dir,
+		Config:     cfg,
+		Slug:       runSlug,
+		Mode:       "careful",
+		Observer:   observer,
+		Harness: func(string, harness.Options) (harness.Adapter, error) {
+			return fake, nil
+		},
+		Now:    func() time.Time { return fixedNow },
+		Stdout: &out,
+		Stderr: &out,
+	})
+	require.NoError(t, err, out.String())
+	require.Equal(t, orchestrate.Done, run.Status)
+
+	events := observer.snapshot()
+	failed := -1
+	for i, event := range events {
+		if event.Kind == orchestrate.EventVerifyDone && strings.HasPrefix(event.Verify, "failed") {
+			failed = i
+			break
+		}
+	}
+	require.NotEqual(t, -1, failed, "the first task's verify fails once")
+
+	nextWorker := -1
+	for i := failed + 1; i < len(events); i++ {
+		if events[i].Kind == orchestrate.EventWorkerStarted {
+			nextWorker = i
+			break
+		}
+	}
+	require.NotEqual(t, -1, nextWorker, "a fix round starts a worker turn")
+
+	save := -1
+	for i := failed + 1; i < nextWorker; i++ {
+		if events[i].Kind == orchestrate.EventState {
+			save = i
+			break
+		}
+	}
+	require.NotEqual(t, -1, save, "the failed gate saves its budget")
+
+	for _, event := range events[save : nextWorker+1] {
+		assert.Equal(t, 1, event.VerifyFails, "%s lost the verify count", event.Kind)
+		assert.Equal(t, 3, event.MaxVerifyFails, "%s lost the verify budget", event.Kind)
+	}
 }
 
 func TestRunSavesTaskTimeAndSpend(t *testing.T) {

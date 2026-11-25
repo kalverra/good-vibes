@@ -3435,6 +3435,54 @@ func TestDashboardHeaderCarriesRunTotals(t *testing.T) {
 	assert.Contains(t, lines[0], "⏱")
 }
 
+func TestDashboardHeaderKeepsVerifyCountAfterStateEvent(t *testing.T) {
+	t.Parallel()
+	roles := testRoles()
+	model := newDashModel(DashboardOptions{
+		Catalog:   testCatalog(),
+		Change:    "rate-limit-api",
+		Profile:   "careful",
+		Roles:     roles,
+		MaxRounds: 3,
+		Now:       time.Now,
+	})
+	model.width = 120
+
+	// The recorder sends this sequence after a failed gate: the verify result,
+	// the save that records the failure, then the next worker turn.
+	model.apply(orchestrate.Event{
+		Kind:           orchestrate.EventVerifyDone,
+		Phase:          1,
+		Task:           1,
+		Round:          1,
+		MaxRounds:      3,
+		Verify:         "failed: check-1",
+		VerifyFails:    1,
+		MaxVerifyFails: 3,
+	})
+	model.apply(orchestrate.Event{
+		Kind:           orchestrate.EventState,
+		Phase:          1,
+		Task:           1,
+		Round:          1,
+		MaxRounds:      3,
+		VerifyFails:    1,
+		MaxVerifyFails: 3,
+	})
+	model.apply(orchestrate.Event{
+		Kind:           orchestrate.EventWorkerStarted,
+		Phase:          1,
+		Task:           1,
+		Round:          1,
+		MaxRounds:      3,
+		VerifyFails:    1,
+		MaxVerifyFails: 3,
+	})
+
+	header := plain(model.renderHeader(120))
+	assert.Contains(t, header, "verify 1/3", "the save keeps the failed verify count")
+}
+
 func TestDashboardCoalescesViewLoads(t *testing.T) {
 	t.Parallel()
 	model := newDashModel(DashboardOptions{

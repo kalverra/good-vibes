@@ -163,8 +163,8 @@ classDiagram
 
 ### Who calls what
 
-The runner builds its run lane recorder in `Run`, before `setup`, with a `runProgress` sink. `newRunLane` takes that
-recorder; `newGroupLane` builds its own with a `groupProgress` sink and registers it with the runner until the lane is
+The runner builds its run lane recorder in `Start`, before `setup`, with a `runProgress` sink. `newRunLane` takes that
+recorder; `newGroupLane` builds its own with a `groupProgress` sink and keeps it on that lane's store until the lane is
 landed or the group ends. Every runner method that built events or saved now calls the run lane recorder:
 `runner.observe`, `observePhase`, `progress`, `event`, `save`, `report`'s log event, `complete`'s done event. `saveLane`
 is deleted. Lane methods `observe`, `progress`, `save`, `setStep`, `updateChecks`, `settleChecks`, and the window
@@ -240,7 +240,7 @@ stateDiagram-v2
 ## Verification
 
 - **Bug 1.** An orchestrate test with a recording observer: a task whose first verify fails, then passes. Every event
-  between the failing `EventVerifyDone` and the next worker turn, including `EventState` from the save, carries
+  from the save that follows the failing `EventVerifyDone` through the next worker turn, including `EventState`, carries
   `VerifyFails = 1` and the policy's `MaxVerifyFails`. Fails on today's code at the `EventState`. A `tui` test folds
   that event sequence into the dashboard and asserts `verify 1/N` stays in the header.
 - **Bug 2.** A two-lane parallel group test: every `EventState` caused by a group lane save carries that lane's `Lane`,
@@ -276,7 +276,7 @@ Complexity: medium (moves every runner event onto the run lane's builder; the wo
 fields and handle the run lane before setup) Risk: medium (changes values on every event the dashboard and feed see; the
 new failing tests, round-trace golden, and dashboard tests cover it)
 
-- [ ] Add the lane recorder with `Emit`, `Progress`, and the `limits` closure. Build the run lane's recorder before
+- [x] Add the lane recorder with `Emit`, `Progress`, and the `limits` closure. Build the run lane's recorder before
       `setup` and route `runner.observe`, `observePhase`, `progress`, `event`, `report`, the `EventState` sends in
       `save` and `saveLane`, and `complete`'s done event through the right lane's recorder; delete `runner.maxRounds`'s
       nil guard. Land the failing tests for the verify-count wipe (orchestrate events and the `tui` header) and the

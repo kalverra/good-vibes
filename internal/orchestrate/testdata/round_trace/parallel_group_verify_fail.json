@@ -4,247 +4,210 @@
       "kind": "log",
       "phase": 1,
       "task": 1,
-      "round": 1
+      "round": 1,
+      "attempt": 1,
+      "max_verify_fails": 5
     },
     {
       "kind": "log",
       "phase": 1,
       "task": 1,
-      "round": 1
+      "round": 1,
+      "attempt": 1,
+      "max_verify_fails": 5
     },
     {
       "kind": "log",
       "phase": 1,
       "task": 1,
-      "round": 1
+      "round": 1,
+      "attempt": 1,
+      "max_verify_fails": 5
     },
     {
       "kind": "log",
       "phase": 1,
       "task": 1,
-      "round": 1
+      "round": 1,
+      "attempt": 1,
+      "max_verify_fails": 5
     },
     {
       "kind": "log",
       "phase": 1,
       "task": 1,
-      "round": 1
+      "round": 1,
+      "attempt": 1,
+      "max_verify_fails": 5
     },
     {
       "kind": "run-started",
       "phase": 1,
       "task": 1,
-      "round": 1
+      "round": 1,
+      "attempt": 1,
+      "max_verify_fails": 5
     },
     {
       "kind": "phase-started",
       "phase": 1,
       "task": 1,
-      "round": 1
+      "round": 1,
+      "attempt": 1,
+      "max_verify_fails": 5
     },
     {
       "kind": "log",
       "phase": 1,
       "task": 1,
-      "round": 1
+      "round": 1,
+      "attempt": 1,
+      "max_verify_fails": 5
     },
     {
       "kind": "progress",
       "phase": 1,
       "task": 1,
-      "round": 1
+      "round": 1,
+      "attempt": 1,
+      "max_verify_fails": 5
     },
     {
       "kind": "state",
       "phase": 1,
       "task": 1,
-      "round": 1
+      "round": 1,
+      "attempt": 1,
+      "max_verify_fails": 5
     },
     {
       "kind": "log",
       "phase": 1,
       "task": 1,
-      "round": 1
+      "round": 1,
+      "attempt": 1,
+      "max_verify_fails": 5
     },
     {
       "kind": "log",
       "phase": 1,
       "task": 1,
-      "round": 1
+      "round": 1,
+      "attempt": 1,
+      "max_verify_fails": 5
     },
     {
       "kind": "log",
       "phase": 1,
       "task": 1,
-      "round": 1
+      "round": 1,
+      "attempt": 1,
+      "max_verify_fails": 5
     },
     {
       "kind": "log",
       "phase": 1,
       "task": 1,
-      "round": 1
+      "round": 1,
+      "attempt": 1,
+      "max_verify_fails": 5
     },
     {
       "kind": "log",
       "phase": 1,
       "task": 1,
-      "round": 1
-    },
-    {
-      "kind": "state",
-      "phase": 1,
-      "task": 1,
-      "round": 1
+      "round": 1,
+      "attempt": 1,
+      "max_verify_fails": 5
     },
     {
       "kind": "log",
       "phase": 1,
       "task": 1,
-      "round": 1
+      "round": 1,
+      "attempt": 1,
+      "max_verify_fails": 5
     },
     {
       "kind": "log",
       "phase": 1,
       "task": 1,
-      "round": 1
+      "round": 1,
+      "attempt": 1,
+      "max_verify_fails": 5
     },
     {
       "kind": "log",
       "phase": 1,
       "task": 1,
-      "round": 1
+      "round": 1,
+      "attempt": 1,
+      "max_verify_fails": 5
     },
     {
       "kind": "log",
       "phase": 1,
       "task": 1,
-      "round": 1
-    },
-    {
-      "kind": "state",
-      "phase": 1,
-      "task": 1,
-      "round": 1
+      "round": 1,
+      "attempt": 1,
+      "max_verify_fails": 5
     },
     {
       "kind": "log",
       "phase": 1,
       "task": 1,
-      "round": 1
+      "round": 1,
+      "attempt": 1,
+      "max_verify_fails": 5
     },
     {
       "kind": "log",
       "phase": 1,
       "task": 1,
-      "round": 1
+      "round": 1,
+      "attempt": 1,
+      "max_verify_fails": 5
     },
     {
       "kind": "log",
       "phase": 1,
       "task": 1,
-      "round": 1
+      "round": 1,
+      "attempt": 1,
+      "max_verify_fails": 5
     },
     {
       "kind": "log",
       "phase": 1,
       "task": 1,
-      "round": 1
+      "round": 1,
+      "attempt": 1,
+      "max_verify_fails": 5
     },
     {
       "kind": "log",
       "phase": 1,
       "task": 1,
-      "round": 1
+      "round": 1,
+      "attempt": 1,
+      "max_verify_fails": 5
     },
     {
       "kind": "log",
       "phase": 1,
       "task": 1,
-      "round": 1
+      "round": 1,
+      "attempt": 1,
+      "max_verify_fails": 5
     },
     {
       "kind": "state",
       "phase": 1,
       "task": 1,
-      "round": 1
-    },
-    {
-      "kind": "state",
-      "phase": 1,
-      "task": 1,
-      "round": 1
-    },
-    {
-      "kind": "state",
-      "phase": 1,
-      "task": 1,
-      "round": 1
-    },
-    {
-      "kind": "state",
-      "phase": 1,
-      "task": 1,
-      "round": 1
-    },
-    {
-      "kind": "state",
-      "phase": 1,
-      "task": 1,
-      "round": 1
-    },
-    {
-      "kind": "state",
-      "phase": 1,
-      "task": 1,
-      "round": 1
-    },
-    {
-      "kind": "state",
-      "phase": 1,
-      "task": 1,
-      "round": 1
-    },
-    {
-      "kind": "state",
-      "phase": 1,
-      "task": 1,
-      "round": 1
-    },
-    {
-      "kind": "state",
-      "phase": 1,
-      "task": 1,
-      "round": 1
-    },
-    {
-      "kind": "state",
-      "phase": 1,
-      "task": 1,
-      "round": 1
-    },
-    {
-      "kind": "state",
-      "phase": 1,
-      "task": 1,
-      "round": 1
-    },
-    {
-      "kind": "state",
-      "phase": 1,
-      "task": 1,
-      "round": 1
-    },
-    {
-      "kind": "state",
-      "phase": 1,
-      "task": 1,
-      "round": 1
-    },
-    {
-      "kind": "state",
-      "phase": 1,
-      "task": 1,
-      "round": 1
+      "round": 1,
+      "attempt": 1,
+      "max_verify_fails": 5,
+      "lane": 1
     },
     {
       "kind": "task-started",
@@ -274,6 +237,15 @@
       "lane": 1
     },
     {
+      "kind": "state",
+      "phase": 1,
+      "task": 1,
+      "round": 1,
+      "attempt": 1,
+      "max_verify_fails": 5,
+      "lane": 1
+    },
+    {
       "kind": "session",
       "phase": 1,
       "task": 1,
@@ -293,6 +265,15 @@
     },
     {
       "kind": "verify-started",
+      "phase": 1,
+      "task": 1,
+      "round": 1,
+      "attempt": 1,
+      "max_verify_fails": 5,
+      "lane": 1
+    },
+    {
+      "kind": "state",
       "phase": 1,
       "task": 1,
       "round": 1,
@@ -346,9 +327,27 @@
       "lane": 1
     },
     {
+      "kind": "state",
+      "phase": 1,
+      "task": 1,
+      "round": 1,
+      "attempt": 1,
+      "max_verify_fails": 5,
+      "lane": 1
+    },
+    {
       "kind": "approved",
       "phase": 1,
       "task": 1,
+      "round": 1,
+      "attempt": 1,
+      "max_verify_fails": 5,
+      "lane": 1
+    },
+    {
+      "kind": "state",
+      "phase": 1,
+      "task": 2,
       "round": 1,
       "attempt": 1,
       "max_verify_fails": 5,
@@ -364,6 +363,24 @@
       "lane": 1
     },
     {
+      "kind": "state",
+      "phase": 1,
+      "task": 2,
+      "round": 1,
+      "attempt": 1,
+      "max_verify_fails": 5,
+      "lane": 1
+    },
+    {
+      "kind": "state",
+      "phase": 1,
+      "task": 2,
+      "round": 1,
+      "attempt": 1,
+      "max_verify_fails": 5,
+      "lane": 1
+    },
+    {
       "kind": "handoff-done",
       "phase": 1,
       "task": 2,
@@ -371,6 +388,24 @@
       "attempt": 1,
       "max_verify_fails": 5,
       "lane": 1
+    },
+    {
+      "kind": "state",
+      "phase": 1,
+      "task": 2,
+      "round": 1,
+      "attempt": 1,
+      "max_verify_fails": 5,
+      "lane": 1
+    },
+    {
+      "kind": "state",
+      "phase": 2,
+      "task": 1,
+      "round": 1,
+      "attempt": 1,
+      "max_verify_fails": 5,
+      "lane": 2
     },
     {
       "kind": "task-started",
@@ -400,6 +435,15 @@
       "lane": 2
     },
     {
+      "kind": "state",
+      "phase": 2,
+      "task": 1,
+      "round": 1,
+      "attempt": 1,
+      "max_verify_fails": 5,
+      "lane": 2
+    },
+    {
       "kind": "session",
       "phase": 2,
       "task": 1,
@@ -419,6 +463,15 @@
     },
     {
       "kind": "verify-started",
+      "phase": 2,
+      "task": 1,
+      "round": 1,
+      "attempt": 1,
+      "max_verify_fails": 5,
+      "lane": 2
+    },
+    {
+      "kind": "state",
       "phase": 2,
       "task": 1,
       "round": 1,
@@ -472,6 +525,15 @@
       "lane": 2
     },
     {
+      "kind": "state",
+      "phase": 2,
+      "task": 1,
+      "round": 1,
+      "attempt": 1,
+      "max_verify_fails": 5,
+      "lane": 2
+    },
+    {
       "kind": "approved",
       "phase": 2,
       "task": 1,
@@ -481,7 +543,34 @@
       "lane": 2
     },
     {
+      "kind": "state",
+      "phase": 2,
+      "task": 2,
+      "round": 1,
+      "attempt": 1,
+      "max_verify_fails": 5,
+      "lane": 2
+    },
+    {
       "kind": "handoff-started",
+      "phase": 2,
+      "task": 2,
+      "round": 1,
+      "attempt": 1,
+      "max_verify_fails": 5,
+      "lane": 2
+    },
+    {
+      "kind": "state",
+      "phase": 2,
+      "task": 2,
+      "round": 1,
+      "attempt": 1,
+      "max_verify_fails": 5,
+      "lane": 2
+    },
+    {
+      "kind": "state",
       "phase": 2,
       "task": 2,
       "round": 1,
@@ -499,37 +588,48 @@
       "lane": 2
     },
     {
+      "kind": "state",
+      "phase": 2,
+      "task": 2,
+      "round": 1,
+      "attempt": 1,
+      "max_verify_fails": 5,
+      "lane": 2
+    },
+    {
       "kind": "log",
       "phase": 1,
       "task": 1,
-      "round": 1
+      "round": 1,
+      "attempt": 1,
+      "max_verify_fails": 5
     },
     {
       "kind": "state",
       "phase": 1,
       "task": 1,
-      "round": 1
+      "round": 1,
+      "attempt": 1,
+      "max_verify_fails": 5
     },
     {
       "kind": "log",
       "phase": 1,
       "task": 1,
-      "round": 1
+      "round": 1,
+      "attempt": 1,
+      "max_verify_fails": 5
     },
     {
       "kind": "state",
       "phase": 1,
       "task": 1,
-      "round": 1
+      "round": 1,
+      "attempt": 1,
+      "max_verify_fails": 5
     },
     {
       "kind": "state",
-      "phase": 1,
-      "task": 1,
-      "round": 1
-    },
-    {
-      "kind": "check",
       "phase": 1,
       "task": 1,
       "round": 1,
@@ -561,26 +661,44 @@
       "max_verify_fails": 5
     },
     {
+      "kind": "check",
+      "phase": 1,
+      "task": 1,
+      "round": 1,
+      "attempt": 1,
+      "max_verify_fails": 5
+    },
+    {
       "kind": "log",
       "phase": 1,
       "task": 1,
-      "round": 1
+      "round": 1,
+      "attempt": 1,
+      "max_verify_fails": 5
     },
     {
       "kind": "state",
       "phase": 1,
       "task": 1,
-      "round": 1
+      "round": 1,
+      "attempt": 1,
+      "max_verify_fails": 5
     },
     {
       "kind": "state",
       "phase": 1,
-      "task": 1
+      "task": 1,
+      "attempt": 1,
+      "verify_fails": 1,
+      "max_verify_fails": 5
     },
     {
       "kind": "log",
       "phase": 1,
-      "task": 1
+      "task": 1,
+      "attempt": 1,
+      "verify_fails": 1,
+      "max_verify_fails": 5
     },
     {
       "kind": "progress",
@@ -601,7 +719,10 @@
     {
       "kind": "state",
       "phase": 1,
-      "task": 1
+      "task": 1,
+      "attempt": 1,
+      "verify_fails": 1,
+      "max_verify_fails": 5
     },
     {
       "kind": "session",
@@ -630,7 +751,10 @@
     {
       "kind": "state",
       "phase": 1,
-      "task": 1
+      "task": 1,
+      "attempt": 1,
+      "verify_fails": 1,
+      "max_verify_fails": 5
     },
     {
       "kind": "check",
@@ -675,7 +799,9 @@
     {
       "kind": "state",
       "phase": 1,
-      "task": 1
+      "task": 1,
+      "attempt": 1,
+      "max_verify_fails": 5
     },
     {
       "kind": "approved",
@@ -687,54 +813,72 @@
     {
       "kind": "log",
       "phase": 1,
-      "task": 1
-    },
-    {
-      "kind": "state",
-      "phase": 1,
-      "task": 1
+      "task": 1,
+      "attempt": 1,
+      "max_verify_fails": 5
     },
     {
       "kind": "state",
       "phase": 1,
       "task": 1,
-      "round": 1
-    },
-    {
-      "kind": "log",
-      "phase": 1,
-      "task": 1,
-      "round": 1
-    },
-    {
-      "kind": "log",
-      "phase": 1,
-      "task": 1,
-      "round": 1
-    },
-    {
-      "kind": "log",
-      "phase": 1,
-      "task": 1,
-      "round": 1
-    },
-    {
-      "kind": "log",
-      "phase": 1,
-      "task": 1,
-      "round": 1
+      "attempt": 1,
+      "max_verify_fails": 5
     },
     {
       "kind": "state",
       "phase": 1,
       "task": 1,
-      "round": 1
+      "round": 1,
+      "attempt": 1,
+      "max_verify_fails": 5
     },
     {
       "kind": "log",
       "phase": 1,
       "task": 1,
-      "round": 1
+      "round": 1,
+      "attempt": 1,
+      "max_verify_fails": 5
+    },
+    {
+      "kind": "log",
+      "phase": 1,
+      "task": 1,
+      "round": 1,
+      "attempt": 1,
+      "max_verify_fails": 5
+    },
+    {
+      "kind": "log",
+      "phase": 1,
+      "task": 1,
+      "round": 1,
+      "attempt": 1,
+      "max_verify_fails": 5
+    },
+    {
+      "kind": "log",
+      "phase": 1,
+      "task": 1,
+      "round": 1,
+      "attempt": 1,
+      "max_verify_fails": 5
+    },
+    {
+      "kind": "state",
+      "phase": 1,
+      "task": 1,
+      "round": 1,
+      "attempt": 1,
+      "max_verify_fails": 5
+    },
+    {
+      "kind": "log",
+      "phase": 1,
+      "task": 1,
+      "round": 1,
+      "attempt": 1,
+      "max_verify_fails": 5
     },
     {
       "kind": "progress",
@@ -756,7 +900,9 @@
       "kind": "state",
       "phase": 1,
       "task": 1,
-      "round": 1
+      "round": 1,
+      "attempt": 1,
+      "max_verify_fails": 5
     },
     {
       "kind": "review-done",
@@ -778,25 +924,33 @@
       "kind": "state",
       "phase": 1,
       "task": 1,
-      "round": 1
+      "round": 1,
+      "attempt": 1,
+      "max_verify_fails": 5
     },
     {
       "kind": "state",
       "phase": 1,
       "task": 1,
-      "round": 1
+      "round": 1,
+      "attempt": 1,
+      "max_verify_fails": 5
     },
     {
       "kind": "log",
       "phase": 1,
       "task": 1,
-      "round": 1
+      "round": 1,
+      "attempt": 1,
+      "max_verify_fails": 5
     },
     {
       "kind": "done",
       "phase": 1,
       "task": 1,
-      "round": 1
+      "round": 1,
+      "attempt": 1,
+      "max_verify_fails": 5
     }
   ],
   "reports": [

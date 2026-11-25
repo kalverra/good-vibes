@@ -158,6 +158,12 @@ How many phases of a parallel group run at once (`implement.teams`).
 Where one phase runs. The run lane runs sequential phases, integration, and the final gate in the run's worktree. A
 group lane runs one grouped phase in its own worktree and saves its progress in its own lane record.
 
+## Lane recorder
+
+The one builder for a lane's events and display updates. It reads the lane's own cursor and budgets when it sends, so a
+run save, a group lane save, and a report all carry that lane's phase, task, round, and verify counts instead of the
+run's.
+
 ## Landing
 
 Merging a finished group lane back into the run's tree, in design order.

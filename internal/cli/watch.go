@@ -151,8 +151,10 @@ func watchLoop(
 		}
 		// A cancel during the load ends the loop before the next tick, so the
 		// timer race below cannot squeeze in one more load.
-		if ctx.Err() != nil {
+		select {
+		case <-ctx.Done():
 			return nil
+		default:
 		}
 		select {
 		case <-ctx.Done():

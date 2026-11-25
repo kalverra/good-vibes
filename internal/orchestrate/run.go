@@ -167,6 +167,9 @@ func Start(ctx context.Context, opts Options) (*Run, error) {
 		display: newDisplay(opts),
 		policy:  PolicyFor(run, opts.Config),
 	}
+	// The run lane's recorder exists before setup, so a failed start still
+	// builds events from the policy's budgets.
+	r.runRecorder()
 	r.registerWarmer(opts.warmer)
 	// A run can end at the gate, on a stop, or on a canceled context. Every
 	// path stops the spare agents it started.
@@ -330,6 +333,9 @@ type runner struct {
 	// seq is the sequential run's lane. A parallel run creates one lane per
 	// phase at the point where the design marks a group.
 	seq *lane
+	// rec is the run lane's recorder. It exists before setup builds the lane,
+	// so a failed start still emits events.
+	rec *recorder
 
 	// warmMu guards the warmers a finished run closes.
 	warmMu  sync.Mutex
@@ -1222,13 +1228,25 @@ func (r *runner) selectRoles(ctx context.Context, phase change.Phase) error {
 	return r.applyRoles(phase.Number, *roles)
 }
 
-// maxRounds is the run lane's round budget, or 0 before setup built the lane.
-// Observers can run on a failed start, before the lane exists.
-func (r *runner) maxRounds() int {
-	if r.seq == nil {
-		return 0
+// runRecorder returns the run lane's recorder, building it before setup when
+// this is the first call.
+func (r *runner) runRecorder() *recorder {
+	if r.rec == nil {
+		r.rec = newRecorder(r, &runProgress{r: r}, 0, r.runLimits)
 	}
-	return r.seq.maxRounds()
+	return r.rec
+}
+
+// runLimits reads the run lane's budgets, or the policy's before setup built
+// the lane.
+func (r *runner) runLimits() limits {
+	if r.seq == nil {
+		return limits{
+			MaxRounds:      r.policy.MaxRounds,
+			MaxVerifyFails: r.policy.MaxVerifyFails,
+		}
+	}
+	return r.seq.limits()
 }
 
 // stop marks the run stopped and returns a resumable error. The first lane to
@@ -1283,14 +1301,15 @@ func (r *runner) save() error {
 	err := r.runs.Save(r.run)
 	r.mu.Unlock()
 	if err == nil {
-		r.observe(EventState, nil)
+		r.runRecorder().Emit(EventState, nil)
 	}
 	return err
 }
 
 // saveLane copies a group lane's state into the run record and saves it. It
-// sends the state trigger after releasing r.mu, like save.
-func (r *runner) saveLane(index int, state LaneState) error {
+// sends the state trigger through the saving lane's recorder after releasing
+// r.mu, so the event carries that lane's cursor.
+func (r *runner) saveLane(rec *recorder, index int, state LaneState) error {
 	r.mu.Lock()
 	if r.run.Group == nil || index < 0 || index >= len(r.run.Group.Lanes) {
 		r.mu.Unlock()
@@ -1300,7 +1319,7 @@ func (r *runner) saveLane(index int, state LaneState) error {
 	err := r.runs.Save(r.run)
 	r.mu.Unlock()
 	if err == nil {
-		r.observe(EventState, nil)
+		rec.Emit(EventState, nil)
 	}
 	return err
 }
@@ -1316,7 +1335,7 @@ func (r *runner) isHalted() bool {
 func (r *runner) report(format string, args ...any) {
 	line := fmt.Sprintf(format, args...)
 	if r.opts.Observer != nil {
-		r.observe(EventLog, func(event *Event) {
+		r.runRecorder().Emit(EventLog, func(event *Event) {
 			event.Detail = "gv"
 			event.Log = line
 		})
@@ -1331,35 +1350,12 @@ func (r *runner) report(format string, args ...any) {
 
 // progress sends the current position to the display.
 func (r *runner) progress() {
-	r.eventMu.Lock()
-	r.display.Progress(r.event())
-	r.eventMu.Unlock()
-	r.observe(EventProgress, nil)
+	r.runRecorder().Progress()
 }
 
 // observe sends one event with the run's common fields filled in.
 func (r *runner) observe(kind EventKind, mutate func(*Event)) {
-	r.eventMu.Lock()
-	defer r.eventMu.Unlock()
-	if r.opts.Observer == nil {
-		return
-	}
-	event := Event{
-		Kind:      kind,
-		At:        r.opts.Now(),
-		RunID:     r.run.ID,
-		Change:    r.opts.Slug,
-		Mode:      r.run.Profile,
-		Phase:     r.run.Phase,
-		Task:      r.run.Task,
-		TaskText:  r.run.TaskText,
-		Round:     r.run.Round,
-		MaxRounds: r.maxRounds(),
-	}
-	if mutate != nil {
-		mutate(&event)
-	}
-	r.opts.Observer.Observe(event)
+	r.runRecorder().Emit(kind, mutate)
 }
 
 // observePhase sends an event that names a phase.
@@ -1373,17 +1369,7 @@ func (r *runner) observePhase(kind EventKind, phase change.Phase) {
 
 // event is the display view of the run.
 func (r *runner) event() herdr.Event {
-	return herdr.Event{
-		Change:    r.opts.Slug,
-		Run:       r.run.ID,
-		Mode:      r.run.Profile,
-		Phase:     r.run.Phase,
-		PhaseName: r.phaseName(r.run.Phase),
-		Task:      r.run.Task,
-		TaskText:  r.run.TaskText,
-		Round:     r.run.Round,
-		MaxRounds: r.maxRounds(),
-	}
+	return r.runRecorder().Event()
 }
 
 // reportRole reports a resolved role and warns about an unmapped tier.

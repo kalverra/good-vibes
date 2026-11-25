@@ -18,7 +18,6 @@ import (
 	"github.com/kalverra/good-vibes/internal/gate"
 	"github.com/kalverra/good-vibes/internal/gitx"
 	"github.com/kalverra/good-vibes/internal/harness"
-	"github.com/kalverra/good-vibes/internal/herdr"
 	"github.com/kalverra/good-vibes/internal/markdown"
 	herdrrunner "github.com/kalverra/good-vibes/internal/runner"
 )
@@ -29,6 +28,8 @@ type lane struct {
 	// r holds the state and services every lane shares: options, roles,
 	// adapters, prompts, the run store, the display, and events.
 	r *runner
+	// rec builds this lane's events and sends its display updates.
+	rec *recorder
 	// store is where this lane keeps its position and checkpoints.
 	store laneProgress
 	// scope names this lane among the others in its run.
@@ -69,13 +70,15 @@ type lane struct {
 
 // newRunLane builds the run's single lane on the run worktree.
 func newRunLane(r *runner, worktree *gitx.Worktree, changes *change.Store) *lane {
-	return &lane{
+	l := &lane{
 		r:        r,
 		store:    &runProgress{r: r},
 		worktree: worktree,
 		changes:  changes,
 		warmer:   r.opts.warmer,
 	}
+	l.rec = r.runRecorder()
+	return l
 }
 
 // lane returns the run's single lane, which setup builds. Runner code calls it
@@ -83,12 +86,6 @@ func newRunLane(r *runner, worktree *gitx.Worktree, changes *change.Store) *lane
 // wrappers such as maxRounds instead.
 func (r *runner) lane() *lane {
 	return r.seq
-}
-
-// laneNumber is the lane's 1-based row in a parallel group, or 0 for the
-// sequential lane. Events carry it so a display can group lane updates.
-func (l *lane) laneNumber() int {
-	return l.scope.number
 }
 
 // cur is the lane's position, sessions, and checkpoints. The progress store
@@ -175,6 +172,17 @@ func (l *lane) maxVerifyFails() int {
 		return l.active.maxFails
 	}
 	return l.r.policy.MaxVerifyFails
+}
+
+// limits are the budgets this lane's events carry.
+func (l *lane) limits() limits {
+	budgets := l.budgets()
+	return limits{
+		MaxRounds:      l.maxRounds(),
+		Attempt:        budgets.Attempt,
+		VerifyFails:    budgets.VerifyFails,
+		MaxVerifyFails: l.maxVerifyFails(),
+	}
 }
 
 // repeatsLimit is how many identical gate failures in a row stop a loop. It is
@@ -354,33 +362,18 @@ func (l *lane) agentRole(role string) string {
 	return fmt.Sprintf("%s-p%d", role, l.cur().Phase)
 }
 
+// recorder returns this lane's event recorder, building it when a test or a
+// hand-built lane did not.
+func (l *lane) recorder() *recorder {
+	if l.rec == nil {
+		l.rec = newRecorder(l.r, l.store, l.scope.number, l.limits)
+	}
+	return l.rec
+}
+
 // observe sends one event with this lane's position filled in.
 func (l *lane) observe(kind EventKind, mutate func(*Event)) {
-	l.r.eventMu.Lock()
-	defer l.r.eventMu.Unlock()
-	if l.r.opts.Observer == nil {
-		return
-	}
-	event := Event{
-		Kind:           kind,
-		At:             l.r.opts.Now(),
-		RunID:          l.runID(),
-		Change:         l.r.opts.Slug,
-		Mode:           l.profile(),
-		Phase:          l.cur().Phase,
-		Task:           l.cur().Task,
-		TaskText:       l.cur().TaskText,
-		Round:          l.cur().Round,
-		MaxRounds:      l.maxRounds(),
-		Attempt:        l.budgets().Attempt,
-		VerifyFails:    l.budgets().VerifyFails,
-		MaxVerifyFails: l.maxVerifyFails(),
-		Lane:           l.laneNumber(),
-	}
-	if mutate != nil {
-		mutate(&event)
-	}
-	l.r.opts.Observer.Observe(event)
+	l.recorder().Emit(kind, mutate)
 }
 
 // observePhase sends an event that names a phase.
@@ -404,25 +397,7 @@ func (l *lane) observeTask(kind EventKind, phase change.Phase, task change.Task)
 
 // progress sends this lane's position to the display.
 func (l *lane) progress() {
-	l.r.eventMu.Lock()
-	l.r.display.Progress(l.event())
-	l.r.eventMu.Unlock()
-	l.observe(EventProgress, nil)
-}
-
-// event is the display view of the lane.
-func (l *lane) event() herdr.Event {
-	return herdr.Event{
-		Change:    l.r.opts.Slug,
-		Run:       l.runID(),
-		Mode:      l.profile(),
-		Phase:     l.cur().Phase,
-		PhaseName: l.r.phaseName(l.cur().Phase),
-		Task:      l.cur().Task,
-		TaskText:  l.cur().TaskText,
-		Round:     l.cur().Round,
-		MaxRounds: l.maxRounds(),
-	}
+	l.recorder().Progress()
 }
 
 // resumePending reports whether a role's last turn was still in flight when
