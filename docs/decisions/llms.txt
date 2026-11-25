@@ -108,6 +108,7 @@
 - [Site starters and a Pages workflow](site-starters.md): Add `--site mkdocs|starlight` to `good-vibes init`.
 - [Prefix every good-vibes skill with gv-](skill-prefix.md): Rename each embedded skill to `gv-<step>`.
 - [Plan a new run's setup in one place](start-plan.md): Add a **start plan** to the orchestrator, beside the resume plan.
+- [Stop implement runs that cannot make progress](stop-stalled-turns.md): Add three guards to the round loop, cheapest first: environment, progress, fingerprint.
 - [Keep run temp files out of the module root](temp-outside-tree.md): Move the run temp folder out of the module root and keep everything else about the profile.
 - [Check the code samples in docs, and pull longer ones from tests](tested-examples.md): Two mechanisms, both in config so good-vibes stays language-agnostic.
 - [Trust the agent's close-out](trust-agent-closeout.md): Drop the human approval step and draft marker from the close-out flow so any valid agent-written close-out goes straight into `good-vibes done`.
