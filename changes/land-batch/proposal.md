@@ -4,7 +4,7 @@ status: proposed
 created: 2026-11-13
 complexity: high
 risk: medium
-depends_on: [stacked-runs]
+depends_on: [stacked-runs, ship-runs]
 ---
 
 # Land a batch of finished runs onto one branch in one step
