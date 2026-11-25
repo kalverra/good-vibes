@@ -327,7 +327,7 @@ func TestMergeFeedback(t *testing.T) {
 			Good:     []string{"Keeps the seam."},
 			Issues:   []string{"missing test", "naming"},
 		}},
-		false,
+		failureNone,
 	)
 	assert.Contains(t, text, "# Feedback for task 1")
 	assert.NotContains(t, text, "Add the table")
@@ -355,12 +355,29 @@ func TestMergeFeedbackRepeatNote(t *testing.T) {
 		Status:  gate.Failed,
 		Output:  "go test failed",
 	}}}
-	text := mergeFeedback("task 2", failed, nil, true)
+	text := mergeFeedback("task 2", failed, nil, failureRepeated)
 	assert.Contains(t, text, "This is the same failure as your last attempt. Your last change did not fix it.")
 	assert.Less(t, strings.Index(text, "This is the same failure"), strings.Index(text, "### test failed"))
 
-	passed := mergeFeedback("task 2", gate.Result{}, nil, true)
+	passed := mergeFeedback("task 2", gate.Result{}, nil, failureRepeated)
 	assert.NotContains(t, passed, "This is the same failure")
+}
+
+func TestMergeFeedbackUnchangedNote(t *testing.T) {
+	t.Parallel()
+	failed := gate.Result{Checks: []gate.CheckResult{{
+		Name:    "test",
+		Command: "go test",
+		Status:  gate.Failed,
+		Output:  "go test failed",
+	}}}
+	text := mergeFeedback("task 2", failed, nil, failureUnchanged)
+	assert.Contains(t, text,
+		"Your last turn changed nothing, so this is still the same failure. "+
+			"Change something that addresses it, or write the blocker request if you cannot.")
+	assert.Less(t, strings.Index(text, "Your last turn changed nothing"),
+		strings.Index(text, "### test failed"))
+	assert.NotContains(t, text, "This is the same failure as your last attempt")
 }
 
 func TestVerifyLogName(t *testing.T) {

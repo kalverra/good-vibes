@@ -4914,7 +4914,7 @@ func TestRunParallelGroupResumesIntegrationAfterVerifyFails(t *testing.T) {
 	stuck := &fakeHarness{skipWorkWrite: true}
 	stuck.onWorker = func(_ *fakeHarness, req harness.Request) error {
 		if req.Step.Kind == orchestrate.StepIntegrate {
-			return nil
+			return integrationProgress(req)
 		}
 		return conflictingLaneWork(req)
 	}
@@ -4949,7 +4949,7 @@ func TestRunParallelGroupResumesIntegrationAfterVerifyFails(t *testing.T) {
 // shared.txt, leaving phase 3 to a landing conflict.
 func conflictingLaneWork(req harness.Request) error {
 	if req.Step.Kind == orchestrate.StepIntegrate {
-		return nil
+		return integrationProgress(req)
 	}
 	phase := workerPhase(req)
 	if phase == 0 {
@@ -4965,6 +4965,22 @@ func conflictingLaneWork(req harness.Request) error {
 		filepath.Join(req.Dir, "shared.txt"),
 		[]byte(fmt.Sprintf("phase %d\n", phase)),
 	)
+}
+
+// integrationProgress writes one marker per integration turn so a stuck turn
+// still counts as a change and the gate runs again while the conflict stays.
+func integrationProgress(req harness.Request) error {
+	path := filepath.Join(req.Dir, "integration-attempt.txt")
+	//nolint:gosec // test fixture path under the run worktree
+	file, err := os.OpenFile(path, os.O_APPEND|os.O_CREATE|os.O_WRONLY, 0o600)
+	if err != nil {
+		return err
+	}
+	if _, err := file.WriteString("still fixing\n"); err != nil {
+		_ = file.Close()
+		return err
+	}
+	return file.Close()
 }
 
 func TestRunParallelGroupIntegrationStopsWhenVerifyFailsRunOut(t *testing.T) {

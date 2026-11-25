@@ -29,11 +29,14 @@ The sequential lane embeds one `Cursor` in the run record. A parallel group give
 fields plus the lane's branch, worktree, and status. The cursor holds:
 
 - `phase`, `task`, and `task_text`, the position the lane will run next;
-- `round`, `attempt`, `verify_fails`, and the other loop budgets;
+- `round`, `attempt`, `verify_fails`, `no_change`, and the other loop budgets;
 - `step`, the turn in progress or the step a stop interrupted;
 - `sessions`, the harness conversation for each role;
 - `checks`, the last verify rows; and
 - `checkpoints`, the hidden refs that hold approved work.
+
+`no_change` counts fix turns in a row after a failed gate that changed nothing in the worktree. A changed turn or a
+passing gate zeroes it; two in a row stop the run, and a resume starts it at zero.
 
 ## Base and the sync stage
 

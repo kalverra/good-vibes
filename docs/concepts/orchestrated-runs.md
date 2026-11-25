@@ -330,11 +330,11 @@ under `handoffs/notes/` are left out of the inputs and the changed-file filter, 
 task adds one. A failure is never stored, so a flaky failure always runs again; the final gate passes no store, so it
 always runs fresh.
 
-A `Docs: none (reason)` task needs no edits, so the binary approves it directly with a ticked box and checkpoint. After
-the last phase's handoff, the optional [final gate](#final-gate) runs its verify and whole-change review once. Tasks,
-phase reviews, integration rounds, and the final gate share one round loop with the same budget rules: a verify failure
-spends an attempt and a failure against the fail limit (three identical failures stop the loop), while a review issue
-spends a round and an attempt and resets the failure count.
+A `Docs: none (reason)` task needs no edits, so the binary approves it with a ticked box and checkpoint. After the last
+phase's handoff, the [final gate](#final-gate) runs its verify and whole-change review once. Tasks, phase reviews,
+integration rounds, and the final gate share one round loop with the same budget rules: a verify failure spends an
+attempt and a failure against the fail limit (three identical failures stop the loop), while a review issue spends a
+round and an attempt and resets the failure count. An unchanged fix turn skips the gate; two in a row stop the run.
 
 ### Review cadence
 
@@ -452,8 +452,8 @@ A task or phase review that reaches `max_rounds` stops the run with a reason. A 
 check names. These budgets are separate: a task that fails twice and then passes with `max_rounds = 1` is still
 approved, and a reviewer rejection resets the gate's failure count. The run saves `implement.verify.max_fails` at
 start and reads it back over config, so a resume and every view keep the saved budget after a config edit. A resume
-resets the gate-failure and repeat counts, so a person who fixed the code or config gets a fresh count under the
-same budget; a stopped phase review resumes at its fix turn with the saved findings, not at an approved task.
+resets the gate-failure, repeat, and no-change counts, so a person who fixed the code or config gets a fresh count under
+the same budget; a stopped phase review resumes at its fix turn with the saved findings, not at an approved task.
 
 ### Blocked turns
 
@@ -1226,13 +1226,14 @@ the close-out state, and the summary path.
 
 ## Stopping and observing
 
-A run stops on `max_rounds`, `implement.verify.max_fails`, three identical verify failures in a row, a harness error, a
-per-call timeout (`implement.call_timeout`), or a whole-run limit (`implement.max_run_duration`). `--resume` continues
-the newest run, and `--run <id>` continues a named one. Every worker and reviewer turn leaves a transcript under
-`.good-vibes/runs/<id>/`: `worker-p<n>-t<n>-a<n>.log` for a task, `worker-note-p<n>-t<n>.log` for a note-fix turn,
-`worker-p<n>-review-a<n>.log` for a phase review fix, `review-p<n>-t<n>-a<n>-<i>.log` for a task reviewer, and
-`handoff-review-p<n>-<i>.log` for a handoff reviewer. No transcript exists for the phase handoff, because the binary
-assembles it from the notes into `changes/<slug>/handoffs/phase-<n>.md`.
+A run stops on `max_rounds`, `implement.verify.max_fails`, three identical verify failures, two unchanged fix turns, a
+harness error, a per-call timeout (`implement.call_timeout`), or a whole-run limit (`implement.max_run_duration`).
+`--resume` continues the newest run, and `--run <id>` continues a named one. Every worker and reviewer turn leaves a
+transcript under `.good-vibes/runs/<id>/`: `worker-p<n>-t<n>-a<n>.log` for a task,
+`worker-note-p<n>-t<n>.log` for a note-fix turn, `worker-p<n>-review-a<n>.log` for a phase review fix,
+`review-p<n>-t<n>-a<n>-<i>.log` for a task reviewer, and `handoff-review-p<n>-<i>.log` for a handoff reviewer. No
+transcript exists for the phase handoff, because the binary assembles it from the notes into
+`changes/<slug>/handoffs/phase-<n>.md`.
 
 In a parallel group, a stop in one lane halts its siblings after their current task, and the run stops with the first
 lane's reason. A resume restarts every lane that is not done from its saved position in its own worktree.

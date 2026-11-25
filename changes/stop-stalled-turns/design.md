@@ -25,7 +25,7 @@ State that matters:
   `.good-vibes/runs/`. The worktree is a separate checkout under `.good-vibes/worktrees/`, so none of those files show
   in the worktree's `git status`. The task, phase-fix, and integration notes do: they sit in the worktree's change
   folder.
-- `gate.worktreeSnapshot` already maps each changed path to a status plus content digest, which catches a worker that
+- `gate.Snapshot` already maps each changed path to a status plus content digest, which catches a worker that
   rewrites a file that was already modified.
 
 ```mermaid
@@ -221,7 +221,7 @@ Complexity: medium (adds a state counter and a loop transition that interacts wi
 Risk: medium (a wrong snapshot comparison stops a healthy run, and the loop paths are covered by fake-harness tests
 only)
 
-- [ ] Export `gate.Snapshot` and `gate.ChangedPaths`. Add `Budgets.NoChange`, `noChangeLimit`, the unchanged-turn branch
+- [x] Export `gate.Snapshot` and `gate.ChangedPaths`. Add `Budgets.NoChange`, `noChangeLimit`, the unchanged-turn branch
       in `runRounds` that skips the gate and writes `unchanged` feedback, and the `gateBudgetStop` stop with its
       message. Replace the `repeated bool` on `feedbackSink.verifyFailed` with `failureNote`. Cover the scenarios under
       "No-op fix turns", "One read-only turn", "First turn already complete", "Note-only turn", and "Resume". Update

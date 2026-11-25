@@ -88,10 +88,21 @@ func (s *gateStage) set(stage roundStage) bool {
 	return s.gate.Stage != prev
 }
 
+// failureNote tells the next worker turn how to word the last gate failure.
+type failureNote string
+
+// Failure notes. A note is none unless the failure repeats or the last turn
+// changed nothing.
+const (
+	failureNone      failureNote = "none"
+	failureRepeated  failureNote = "repeated"
+	failureUnchanged failureNote = "unchanged"
+)
+
 // feedbackSink delivers gate failures and reviewer issues to the next worker
 // turn and clears them when consumed or approved.
 type feedbackSink interface {
-	verifyFailed(label string, v gate.Result, repeated bool)
+	verifyFailed(label string, v gate.Result, note failureNote)
 	issues(label string, v gate.Result, outcome reviewOutcome)
 	consumed()
 	approved()
@@ -111,12 +122,12 @@ func (f *fileFeedback) feedbackLabel(label string) string {
 	return label
 }
 
-func (f *fileFeedback) verifyFailed(label string, v gate.Result, repeated bool) {
-	f.l.failAttempt(f.feedbackLabel(label), v, nil, repeated)
+func (f *fileFeedback) verifyFailed(label string, v gate.Result, note failureNote) {
+	f.l.failAttempt(f.feedbackLabel(label), v, nil, note)
 }
 
 func (f *fileFeedback) issues(label string, v gate.Result, outcome reviewOutcome) {
-	f.l.failAttempt(f.feedbackLabel(label), v, outcome.verdicts, false)
+	f.l.failAttempt(f.feedbackLabel(label), v, outcome.verdicts, failureNone)
 }
 
 func (f *fileFeedback) consumed() {}
@@ -131,7 +142,7 @@ type gateFeedback struct {
 	gate *GateState
 }
 
-func (f *gateFeedback) verifyFailed(_ string, v gate.Result, _ bool) {
+func (f *gateFeedback) verifyFailed(_ string, v gate.Result, _ failureNote) {
 	f.gate.Verify = v.Feedback(0)
 }
 
@@ -220,8 +231,12 @@ func runRounds(ctx context.Context, l *lane, spec roundSpec) error {
 			return nil
 		}
 		if stage == stageWork {
-			if err := runRoundWork(ctx, spec); err != nil {
+			advance, err := runRoundWorkStep(ctx, l, spec, lastVerify)
+			if err != nil {
 				return err
+			}
+			if !advance {
+				continue
 			}
 			stage = stageVerify
 			if spec.stage.set(stage) && spec.save != nil {
@@ -291,6 +306,49 @@ func runRoundWork(ctx context.Context, spec roundSpec) error {
 	return nil
 }
 
+// runRoundWorkStep runs one work turn and decides whether the loop advances to
+// the gate. A fix turn after a failed gate is judged on progress: when the
+// worktree is unchanged, the step writes the unchanged feedback, spends an
+// attempt, and returns false so the loop re-enters at work and skips the gate.
+// A task's first turn and a turn after a review rejection are not fix turns.
+// A resumed loop has no failed result in memory, so it always reaches the gate
+// once.
+func runRoundWorkStep(ctx context.Context, l *lane, spec roundSpec, lastVerify gate.Result) (bool, error) {
+	judged := spec.budgets.VerifyFails > 0 && !lastVerify.Passed()
+	var before map[string]string
+	if judged {
+		snapshot, err := l.progressSnapshot(ctx)
+		if err != nil {
+			l.r.report("warning: snapshot the worktree before the worker turn: %v", err)
+		} else {
+			before = snapshot
+		}
+	}
+	if err := runRoundWork(ctx, spec); err != nil {
+		return false, err
+	}
+	if judged && before != nil {
+		after, err := l.progressSnapshot(ctx)
+		if err != nil {
+			l.r.report("warning: snapshot the worktree after the worker turn: %v", err)
+		} else if !l.progressChanged(before, after) {
+			spec.budgets.NoChange++
+			spec.budgets.Attempt++
+			if spec.feedback != nil {
+				spec.feedback.verifyFailed(spec.label, lastVerify, failureUnchanged)
+			}
+			if spec.save != nil {
+				if err := spec.save(); err != nil {
+					return false, err
+				}
+			}
+			return false, nil
+		}
+	}
+	spec.budgets.NoChange = 0
+	return true, nil
+}
+
 func runRoundVerify(ctx context.Context, l *lane, spec roundSpec) (gate.Result, bool, error) {
 	if spec.verify == nil {
 		return gate.Result{}, false, nil
@@ -301,7 +359,11 @@ func runRoundVerify(ctx context.Context, l *lane, spec roundSpec) (gate.Result, 
 			l.r.report("%s: %s", spec.msgs.verifyFailed, strings.Join(v.FailedNames(), ", "))
 		}
 		if spec.feedback != nil {
-			spec.feedback.verifyFailed(spec.label, v, spec.budgets.repeatsLast(v))
+			note := failureNone
+			if spec.budgets.repeatsLast(v) {
+				note = failureRepeated
+			}
+			spec.feedback.verifyFailed(spec.label, v, note)
 		}
 		spec.budgets.nextGateAttempt(v)
 		spec.stage.set(stageWork)

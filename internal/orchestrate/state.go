@@ -221,6 +221,9 @@ type Budgets struct {
 	// Repeats counts failures in a row with the same fingerprint. The first
 	// failure in a series sets it to 1.
 	Repeats int `json:"repeats,omitempty"`
+	// NoChange counts fix turns in a row that changed nothing in the worktree.
+	// A changed turn or a passing gate resets it.
+	NoChange int `json:"no_change,omitempty"`
 }
 
 // newBudgets starts a loop at its first worker attempt.
@@ -264,6 +267,7 @@ func (b *Budgets) clearGateFailures() {
 	b.VerifyFails = 0
 	b.LastFailure = ""
 	b.Repeats = 0
+	b.NoChange = 0
 }
 
 // resetGateFailures gives a resumed loop a fresh failure budget while keeping
@@ -271,6 +275,7 @@ func (b *Budgets) clearGateFailures() {
 func (b *Budgets) resetGateFailures() {
 	b.VerifyFails = 0
 	b.Repeats = 0
+	b.NoChange = 0
 }
 
 // Blocker is the saved reason a role waits for a person: who is blocked, where

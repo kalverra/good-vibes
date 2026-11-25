@@ -2,6 +2,7 @@ package orchestrate
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"io"
 	"os"
@@ -188,6 +189,11 @@ func (l *lane) limits() limits {
 // repeatsLimit is how many identical gate failures in a row stop a loop. It is
 // a constant because it catches a stuck worker, not a slow one.
 const repeatsLimit = 3
+
+// noChangeLimit is how many fix turns in a row may change nothing before the
+// loop stops. It is a constant because it catches a stuck worker, not a slow
+// one.
+const noChangeLimit = 2
 
 // workerAdapter is the lane's worker harness.
 func (l *lane) workerAdapter() harness.Adapter {
@@ -653,6 +659,16 @@ func (l *lane) checkTaskText(todo *change.Todo, phase change.Phase) error {
 func (l *lane) gateBudgetStop(label string) error {
 	budgets := l.budgets()
 	failed := l.failedChecks()
+	if budgets.NoChange >= noChangeLimit {
+		return l.recorder().Stop(fmt.Sprintf(
+			"worker made no changes in %d turns in a row for %s; still failing: %s. "+
+				"The worker may be blocked by a host permission or gate. "+
+				"Check its transcript, fix the cause, then resume.",
+			noChangeLimit,
+			label,
+			failed,
+		))
+	}
 	if budgets.VerifyFails > l.maxVerifyFails() {
 		return l.recorder().Stop(fmt.Sprintf(
 			"verify failed %d times in a row for %s: %s",
@@ -679,6 +695,63 @@ func (l *lane) failedChecks() string {
 		return "the gate failed"
 	}
 	return strings.Join(names, ", ")
+}
+
+// progressSnapshot records the worktree around a fix turn. A lane without a
+// worktree reports an error, which the caller counts as a change so the guard
+// never stops a run on uncertainty.
+func (l *lane) progressSnapshot(ctx context.Context) (map[string]string, error) {
+	if l.worktree == nil {
+		return nil, errors.New("lane has no worktree")
+	}
+	return gate.Snapshot(ctx, l.worktree.Dir)
+}
+
+// progressChanged reports whether a fix turn changed the worktree. The binary's
+// own handoff notes do not count, so a turn that only writes a note is a no-op.
+func (l *lane) progressChanged(before, after map[string]string) bool {
+	ignored := l.progressIgnorePrefixes()
+	for _, path := range gate.ChangedPaths(before, after) {
+		if hasAnyPrefix(path, ignored) {
+			continue
+		}
+		return true
+	}
+	return false
+}
+
+// progressIgnorePrefixes are the repo-relative handoff folders whose writes are
+// bookkeeping rather than progress.
+func (l *lane) progressIgnorePrefixes() []string {
+	if l.worktree == nil {
+		return nil
+	}
+	var dirs []string
+	if l.changes != nil {
+		dirs = append(dirs, filepath.Join(l.changes.Dir(l.r.opts.Slug), change.HandoffsDir))
+	}
+	if l.notesRoot != "" {
+		dirs = append(dirs, l.notesRoot)
+	}
+	prefixes := make([]string, 0, len(dirs))
+	for _, dir := range dirs {
+		rel, err := filepath.Rel(l.worktree.Dir, dir)
+		if err != nil || rel == "." || rel == ".." || strings.HasPrefix(rel, ".."+string(filepath.Separator)) {
+			continue
+		}
+		prefixes = append(prefixes, filepath.ToSlash(rel)+"/")
+	}
+	return prefixes
+}
+
+// hasAnyPrefix reports whether path sits under one of prefixes.
+func hasAnyPrefix(path string, prefixes []string) bool {
+	for _, prefix := range prefixes {
+		if strings.HasPrefix(path, prefix) {
+			return true
+		}
+	}
+	return false
 }
 
 // notesDir is the worktree's task and phase-fix note folder.
@@ -719,10 +792,10 @@ func (l *lane) feedbackName() string {
 }
 
 // failAttempt writes the feedback the next worker turn reads. label names the
-// task, phase, or integration in the header. repeated marks a gate failure
-// identical to the previous one.
-func (l *lane) failAttempt(label string, verification gate.Result, verdicts []Verdict, repeated bool) {
-	feedback := mergeFeedback(label, verification, verdicts, repeated)
+// task, phase, or integration in the header. note words a failure that repeats
+// or followed a turn that changed nothing.
+func (l *lane) failAttempt(label string, verification gate.Result, verdicts []Verdict, note failureNote) {
+	feedback := mergeFeedback(label, verification, verdicts, note)
 	path := filepath.Join(l.r.runs.Dir(l.runID()), l.feedbackName())
 	if err := fsx.WriteFile(path, []byte(feedback)); err != nil {
 		l.r.report("warning: write feedback: %v", err)

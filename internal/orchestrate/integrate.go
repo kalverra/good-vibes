@@ -204,9 +204,9 @@ type clearTaskFeedback struct {
 	l *lane
 }
 
-func (f *clearTaskFeedback) verifyFailed(label string, v gate.Result, repeated bool) {
+func (f *clearTaskFeedback) verifyFailed(label string, v gate.Result, note failureNote) {
 	f.l.clearTask()
-	f.feedbackSink.verifyFailed(label, v, repeated)
+	f.feedbackSink.verifyFailed(label, v, note)
 }
 
 func (f *clearTaskFeedback) issues(label string, v gate.Result, outcome reviewOutcome) {

@@ -390,15 +390,19 @@ func trimLabel(line, label string) string {
 
 // mergeFeedback writes the worker's next prompt feedback from verification and
 // review. It is also the file the worker can read directly. label names the
-// task, phase, or integration, and repeated adds the note for a failure that
-// came back unchanged.
-func mergeFeedback(label string, verification gate.Result, verdicts []Verdict, repeated bool) string {
+// task, phase, or integration, and note adds the note for a failure that came
+// back unchanged or followed a turn that changed nothing.
+func mergeFeedback(label string, verification gate.Result, verdicts []Verdict, note failureNote) string {
 	var b strings.Builder
 	fmt.Fprintf(&b, "# Feedback for %s\n", label)
 	if !verification.Passed() {
 		b.WriteString("\n## Verify failed\n\n")
-		if repeated {
+		switch note {
+		case failureRepeated:
 			b.WriteString("This is the same failure as your last attempt. Your last change did not fix it.\n\n")
+		case failureUnchanged:
+			b.WriteString("Your last turn changed nothing, so this is still the same failure. " +
+				"Change something that addresses it, or write the blocker request if you cannot.\n\n")
 		}
 		b.WriteString(verification.Feedback(0))
 		writeFeedbackExtras(&b, verification)

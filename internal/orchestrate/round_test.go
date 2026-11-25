@@ -3,13 +3,19 @@ package orchestrate
 import (
 	"context"
 	"errors"
+	"fmt"
+	"os"
+	"os/exec"
+	"path/filepath"
 	"testing"
 	"time"
 
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
+	"github.com/kalverra/good-vibes/internal/change"
 	"github.com/kalverra/good-vibes/internal/gate"
+	"github.com/kalverra/good-vibes/internal/gitx"
 	"github.com/kalverra/good-vibes/internal/herdr"
 )
 
@@ -17,9 +23,9 @@ type recordingSink struct {
 	calls []string
 }
 
-func (s *recordingSink) verifyFailed(label string, _ gate.Result, repeated bool) {
-	if repeated {
-		s.calls = append(s.calls, "verifyFailed:repeated:"+label)
+func (s *recordingSink) verifyFailed(label string, _ gate.Result, note failureNote) {
+	if note != failureNone {
+		s.calls = append(s.calls, "verifyFailed:"+string(note)+":"+label)
 		return
 	}
 	s.calls = append(s.calls, "verifyFailed:"+label)
@@ -266,6 +272,222 @@ func TestRunRoundsStopsOnReorderedFailure(t *testing.T) {
 	require.ErrorIs(t, err, ErrStopped)
 	assert.Contains(t, err.Error(), "the same verify failure came back 3 times for task 1")
 	assert.Equal(t, 3, calls)
+}
+
+func TestRunRoundsNoChangeGuard(t *testing.T) {
+	t.Parallel()
+
+	cases := []struct {
+		name          string
+		turns         []progressTurn
+		failVerifies  int
+		wantErr       string
+		wantWork      int
+		wantVerify    int
+		wantUnchanged int
+		wantNoChange  int
+	}{
+		{
+			name:          "two no-op fix turns stop",
+			turns:         []progressTurn{turnCode, turnNone, turnNone},
+			failVerifies:  10,
+			wantErr:       "worker made no changes in 2 turns in a row for task 1; still failing: unit. The worker may be blocked by a host permission or gate. Check its transcript, fix the cause, then resume.",
+			wantWork:      3,
+			wantVerify:    1,
+			wantUnchanged: 2,
+			wantNoChange:  noChangeLimit,
+		},
+		{
+			name:          "one read-only turn is fine",
+			turns:         []progressTurn{turnCode, turnNone, turnCode},
+			failVerifies:  1,
+			wantWork:      3,
+			wantVerify:    2,
+			wantUnchanged: 1,
+		},
+		{
+			name:         "first turn already complete still runs the gate",
+			turns:        []progressTurn{turnNone},
+			failVerifies: 0,
+			wantWork:     1,
+			wantVerify:   1,
+		},
+		{
+			name:          "note-only turn is a no-op",
+			turns:         []progressTurn{turnCode, turnNote, turnCode},
+			failVerifies:  1,
+			wantWork:      3,
+			wantVerify:    2,
+			wantUnchanged: 1,
+		},
+	}
+
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+			l, dir := newRoundProgressLane(t)
+			sink := &recordingSink{}
+			round := 1
+			budgets := Budgets{Attempt: 1}
+			workCalls := 0
+			verifyCalls := 0
+
+			err := runRounds(context.Background(), l, roundSpec{
+				label:     "task 1",
+				roundsMsg: "for task 1",
+				round:     &round,
+				maxRounds: 10,
+				budgets:   &budgets,
+				maxFails:  20,
+				stage:     &localStage{stage: stageWork},
+				feedback:  sink,
+				save:      func() error { return nil },
+				work: func(_ context.Context) error {
+					workCalls++
+					turn := turnNone
+					if workCalls-1 < len(tc.turns) {
+						turn = tc.turns[workCalls-1]
+					}
+					switch turn {
+					case turnCode:
+						return os.WriteFile(
+							filepath.Join(dir, "code.txt"),
+							[]byte(fmt.Sprintf("round %d\n", workCalls)),
+							0o600,
+						)
+					case turnNote:
+						path := filepath.Join(l.notesDir(), change.TaskNoteName(1))
+						if err := os.MkdirAll(filepath.Dir(path), 0o750); err != nil {
+							return err
+						}
+						return os.WriteFile(
+							path,
+							[]byte(fmt.Sprintf("# Task 1\n\n## Done\n\nRound %d.\n", workCalls)),
+							0o600,
+						)
+					}
+					return nil
+				},
+				verify: func(_ context.Context) gate.Result {
+					verifyCalls++
+					result := passingGate()
+					if verifyCalls <= tc.failVerifies {
+						result = failingGate("unit")
+					}
+					l.lastVerify = result
+					return result
+				},
+				review: func(_ context.Context, _ gate.Result) (reviewOutcome, error) {
+					return reviewOutcome{}, nil
+				},
+				approve: func(_ context.Context, _ gate.Result) error {
+					return nil
+				},
+			})
+
+			if tc.wantErr != "" {
+				require.ErrorIs(t, err, ErrStopped)
+				assert.Contains(t, err.Error(), tc.wantErr)
+			} else {
+				require.NoError(t, err)
+			}
+			assert.Equal(t, tc.wantWork, workCalls)
+			assert.Equal(t, tc.wantVerify, verifyCalls, "an unchanged turn skips the gate")
+			assert.Equal(t, tc.wantNoChange, budgets.NoChange)
+			assert.Equal(t, tc.wantUnchanged, countCalls(sink.calls, "verifyFailed:unchanged:task 1"))
+		})
+	}
+}
+
+func TestRunRoundsResumeGetsFreshNoChangeBudget(t *testing.T) {
+	t.Parallel()
+
+	l, _ := newRoundProgressLane(t)
+	sink := &recordingSink{}
+	round := 1
+	budgets := Budgets{Attempt: 5, VerifyFails: 2, NoChange: noChangeLimit, LastFailure: "stale"}
+	budgets.resetGateFailures()
+	require.Zero(t, budgets.NoChange, "a resume zeroes the no-change counter")
+
+	workCalls := 0
+	verifyCalls := 0
+	err := runRounds(context.Background(), l, roundSpec{
+		label:     "task 1",
+		roundsMsg: "for task 1",
+		round:     &round,
+		maxRounds: 10,
+		budgets:   &budgets,
+		maxFails:  20,
+		stage:     &localStage{stage: stageWork},
+		feedback:  sink,
+		save:      func() error { return nil },
+		work: func(_ context.Context) error {
+			workCalls++
+			return nil
+		},
+		verify: func(_ context.Context) gate.Result {
+			verifyCalls++
+			return passingGate()
+		},
+		review: func(_ context.Context, _ gate.Result) (reviewOutcome, error) {
+			return reviewOutcome{}, nil
+		},
+		approve: func(_ context.Context, _ gate.Result) error {
+			return nil
+		},
+	})
+
+	require.NoError(t, err)
+	assert.Equal(t, 1, workCalls)
+	assert.Equal(t, 1, verifyCalls, "a resumed loop runs the gate before the guard applies")
+	assert.Zero(t, budgets.NoChange)
+}
+
+// progressTurn is what a fake fix turn writes. A note-only turn is the binary's
+// bookkeeping, not progress.
+type progressTurn string
+
+const (
+	turnNone progressTurn = ""
+	turnCode progressTurn = "code"
+	turnNote progressTurn = "note"
+)
+
+// newRoundProgressLane returns a test lane whose worktree is a real git repo,
+// so the no-change snapshot sees the same paths git status reports.
+func newRoundProgressLane(t *testing.T) (*lane, string) {
+	t.Helper()
+	dir := t.TempDir()
+	runGit := func(args ...string) {
+		t.Helper()
+		//nolint:gosec // test helper with fixed arguments
+		cmd := exec.CommandContext(t.Context(), "git", args...)
+		cmd.Dir = dir
+		output, err := cmd.CombinedOutput()
+		require.NoError(t, err, string(output))
+	}
+	runGit("init", "-q")
+	runGit("config", "user.email", "test@example.com")
+	runGit("config", "user.name", "Test")
+	require.NoError(t, os.WriteFile(filepath.Join(dir, "base.txt"), []byte("base\n"), 0o600))
+	runGit("add", "-A")
+	runGit("commit", "-q", "-m", "base")
+
+	l := newTestRoundLane(t)
+	l.worktree = &gitx.Worktree{Dir: dir}
+	l.changes = change.NewStore(filepath.Join(dir, "changes"))
+	return l, dir
+}
+
+// countCalls counts one recorded sink call.
+func countCalls(calls []string, want string) int {
+	count := 0
+	for _, call := range calls {
+		if call == want {
+			count++
+		}
+	}
+	return count
 }
 
 func TestRunRoundVerifyRepeatNoteMatchesFingerprint(t *testing.T) {

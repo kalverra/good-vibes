@@ -128,7 +128,7 @@ func Run(ctx context.Context, opts Options) Result {
 
 	// Reading checks are measured from the tree the fixing checks left, so
 	// their writes are the only ones the moved-file warning reports.
-	readerBase, readerBaseErr := worktreeSnapshot(ctx, opts.Dir)
+	readerBase, readerBaseErr := Snapshot(ctx, opts.Dir)
 
 	readers := make([]int, 0, len(opts.Config.Checks))
 	for i, check := range opts.Config.Checks {
@@ -164,8 +164,8 @@ func Run(ctx context.Context, opts Options) Result {
 	}
 
 	if readerBaseErr == nil {
-		if final, err := worktreeSnapshot(ctx, opts.Dir); err == nil {
-			result.Moved = changedPaths(readerBase, final)
+		if final, err := Snapshot(ctx, opts.Dir); err == nil {
+			result.Moved = ChangedPaths(readerBase, final)
 		}
 	}
 	return result
@@ -257,7 +257,7 @@ func runCheck(
 	// fixer. Failure to snapshot only costs the attribution, never the run.
 	var before map[string]string
 	if check.Fix {
-		before, _ = worktreeSnapshot(commands.ctx, commands.dir)
+		before, _ = Snapshot(commands.ctx, commands.dir)
 	}
 
 	started := time.Now()
@@ -275,8 +275,8 @@ func runCheck(
 		Duration: time.Since(started),
 	}
 	if check.Fix && before != nil {
-		if after, err := worktreeSnapshot(commands.ctx, commands.dir); err == nil {
-			result.Changed = changedPaths(before, after)
+		if after, err := Snapshot(commands.ctx, commands.dir); err == nil {
+			result.Changed = ChangedPaths(before, after)
 		}
 	}
 	if err != nil {
@@ -668,8 +668,8 @@ func splitLines(output string) []string {
 	return strings.Split(trimmed, "\n")
 }
 
-// changedPaths returns the paths whose snapshot value differs, sorted.
-func changedPaths(before, after map[string]string) []string {
+// ChangedPaths returns the paths whose snapshot value differs, sorted.
+func ChangedPaths(before, after map[string]string) []string {
 	seen := make(map[string]bool)
 	for path, value := range after {
 		if before[path] != value {
@@ -689,10 +689,11 @@ func changedPaths(before, after map[string]string) []string {
 	return paths
 }
 
-// worktreeSnapshot maps every changed path to its status and content digest.
+// Snapshot maps every changed path in dir to its status and content digest.
 // Hashing the content catches a fix or check that rewrites a file already
-// listed as modified.
-func worktreeSnapshot(ctx context.Context, dir string) (map[string]string, error) {
+// listed as modified. A caller that compares two snapshots takes them with the
+// same working tree state in between.
+func Snapshot(ctx context.Context, dir string) (map[string]string, error) {
 	cmd := exec.CommandContext(
 		ctx,
 		"git",
