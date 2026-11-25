@@ -9,12 +9,22 @@ Clusters: 5 (1 recurring) at 3 findings across 2 runs
   cluster-04  1         1     1        no         2026-11-02T09:50:00Z  command doc list
   cluster-05  1         1     1        no         2026-11-01T09:40:00Z  case table miss
 
-Verify time by check (2 runs, 5 gates)
+Verify time by check (2 runs, 7 gates)
   check  gates  fail  skip  reuse  median  p90   share
-  test   2      0     0     0      3.1s    4.1s  100%
+  race   1      0     0     0      58s     58s   86%
+  test   3      1     0     0      3s      4.1s  14%
   docs   1      0     1     0      0s      0s    0%
   lint   2      0     0     1      0s      0s    0%
 Task time: wall 40m0s median · worker 1m30s · verify 0s · review and other 38m30s
+
+Levers: 6 (1 fired)
+  ID                        STATUS             SUMMARY
+  defer-check:docs          insufficient data  docs ran 0 per-turn gates; 10 needed
+  defer-check:lint          insufficient data  lint ran 1 per-turn gates; 10 needed
+  defer-check:test          insufficient data  test ran 2 per-turn gates; 10 needed
+  order-checks              does not fire      config order already matches failure rate per second
+  coarser-review-cadence    insufficient data  6 task reviews; 15 needed
+  guard-cluster:cluster-01  fires              cluster-01 hit 3 tasks; estimated 40m0s saved because per-round time is not recorded
 
 Unreadable files:
   20261104-090000-corrupt-change/review-t1-r1-1.md

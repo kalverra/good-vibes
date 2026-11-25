@@ -57,12 +57,13 @@ func TestTimetableChecks(t *testing.T) {
 	}
 
 	test := checks["test"]
-	assert.Equal(t, 2, test.Gates)
+	assert.Equal(t, 3, test.Gates)
 	assert.Equal(t, 2, test.Passed)
-	assert.Equal(t, int64(6100), test.TotalMS)
-	assert.Equal(t, int64(3050), test.MedianMS)
+	assert.Equal(t, 1, test.Failed)
+	assert.Equal(t, int64(9100), test.TotalMS)
+	assert.Equal(t, int64(3000), test.MedianMS)
 	assert.Equal(t, int64(4100), test.P90MS)
-	assert.InDelta(t, 1.0, test.Share, 1e-9)
+	assert.InDelta(t, 0.1356, test.Share, 1e-9)
 
 	lint := checks["lint"]
 	assert.Equal(t, 2, lint.Gates)
@@ -72,6 +73,11 @@ func TestTimetableChecks(t *testing.T) {
 	docs := checks["docs"]
 	assert.Equal(t, 1, docs.Skipped)
 	assert.Zero(t, docs.TotalMS)
+
+	race := checks["race"]
+	assert.Equal(t, 1, race.Gates)
+	assert.Equal(t, int64(58000), race.TotalMS, "a final-only check still counts in the table")
+	assert.InDelta(t, 0.8644, race.Share, 1e-9)
 }
 
 func TestTimetableReviewScopes(t *testing.T) {

@@ -1,0 +1,41 @@
+[implement.verify]
+max_fails = 5
+parallel = false
+
+[[implement.verify.checks]]
+name = "test"
+run = "go test ./..."
+paths = ["**/*.go", "go.mod"]
+
+[[implement.verify.checks]]
+name = "lint"
+run = "golangci-lint run ./... --fix"
+fix = true
+paths = ["**/*.go", ".golangci.yaml"]
+
+[[implement.verify.checks]]
+name = "docs"
+run = "go run ./cmd/good-vibes docs lint"
+paths = ["docs/**/*.md"]
+
+[implement.final.verify]
+max_fails = 0
+
+[[implement.final.verify.checks]]
+name = "test"
+run = "go test ./..."
+
+[[implement.final.verify.checks]]
+name = "race"
+run = "go test -race ./..."
+paths = ["**/*.go"]
+
+[lenses.threat-model]
+title = "Threat model"
+guidance = "docs/lenses/threat-model.md"
+stages = ["design", "review"]
+
+[lenses.accessibility]
+title = "Accessibility"
+guidance = "docs/lenses/accessibility.md"
+stages = ["review"]

@@ -35,6 +35,10 @@ func TestAnalyzeJSON(t *testing.T) {
 	assert.True(t, digest.Clusters[0].Recurring)
 	assert.NotZero(t, digest.Timetable.Task.Samples)
 	assert.NotEmpty(t, digest.Timetable.Checks)
+	assert.NotEmpty(t, digest.Levers)
+	assert.NotEmpty(t, digest.Inventory.Checks)
+	assert.NotEmpty(t, digest.Inventory.Lenses)
+	assert.InDelta(t, 0.25, digest.Thresholds.DeferCheckShare, 1e-9)
 }
 
 func TestAnalyzeText(t *testing.T) {
@@ -49,7 +53,44 @@ func TestAnalyzeText(t *testing.T) {
 	assert.Contains(t, out, "cluster-01")
 	assert.Contains(t, out, "Verify time by check")
 	assert.Contains(t, out, "Task time:")
+	assert.Contains(t, out, "Levers:")
 	assert.NotContains(t, out, "{\n  \"window\"")
+}
+
+func TestAnalyzeRecurrenceFlags(t *testing.T) {
+	t.Parallel()
+
+	h := newHarness(t)
+	copyAnalyzeFixture(t, h)
+
+	strict := h.mustRun("analyze", "--json", "--min-count", "5")
+	var digest analyze.Digest
+	require.NoError(t, json.Unmarshal([]byte(strict), &digest), strict)
+	assert.Equal(t, 5, digest.Thresholds.MinCount)
+	assert.Empty(t, recurringDigestClusters(digest))
+
+	strict = h.mustRun("analyze", "--json", "--min-runs", "4")
+	require.NoError(t, json.Unmarshal([]byte(strict), &digest), strict)
+	assert.Equal(t, 4, digest.Thresholds.MinRuns)
+	assert.Empty(t, recurringDigestClusters(digest))
+
+	loose := h.mustRun("analyze", "--json", "--min-count", "2", "--min-runs", "1")
+	require.NoError(t, json.Unmarshal([]byte(loose), &digest), loose)
+	assert.Len(t, recurringDigestClusters(digest), 2)
+
+	require.Error(t, h.run("analyze", "--min-count", "-1"))
+	require.Error(t, h.run("analyze", "--min-runs", "-1"))
+}
+
+// recurringDigestClusters returns the clusters the recurrence line holds.
+func recurringDigestClusters(digest analyze.Digest) []analyze.Cluster {
+	var recurring []analyze.Cluster
+	for _, cluster := range digest.Clusters {
+		if cluster.Recurring {
+			recurring = append(recurring, cluster)
+		}
+	}
+	return recurring
 }
 
 func TestAnalyzeChangeFilter(t *testing.T) {

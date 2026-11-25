@@ -83,6 +83,9 @@ func WriteText(w io.Writer, digest Digest) error {
 	if err := writeTimetable(buffered, digest.Timetable, digest.Coverage); err != nil {
 		return err
 	}
+	if err := writeLevers(buffered, digest.Levers); err != nil {
+		return err
+	}
 	if len(digest.Coverage.UnreadableFiles) > 0 {
 		writeln(buffered, "\nUnreadable files:")
 		for _, file := range digest.Coverage.UnreadableFiles {
@@ -138,6 +141,29 @@ func writeTimetable(w io.Writer, timetable Timetable, coverage Coverage) error {
 		formatMS(summary.OtherMS),
 	)
 	return nil
+}
+
+// writeLevers prints every rule's status, including the quiet ones, so a
+// reader can see what the history was too thin to judge.
+func writeLevers(w io.Writer, levers []Lever) error {
+	writeln(w)
+	if len(levers) == 0 {
+		writeln(w, "Levers: none")
+		return nil
+	}
+	fired := 0
+	for _, lever := range levers {
+		if lever.Fires {
+			fired++
+		}
+	}
+	writef(w, "Levers: %d (%d fired)\n", len(levers), fired)
+	table := tabwriter.NewWriter(w, 0, 4, 2, ' ', 0)
+	writeln(table, "  ID\tSTATUS\tSUMMARY")
+	for _, lever := range levers {
+		writef(table, "  %s\t%s\t%s\n", lever.ID, lever.Status, lever.Summary)
+	}
+	return table.Flush()
 }
 
 // formatMS prints a millisecond count with the shortest useful precision.

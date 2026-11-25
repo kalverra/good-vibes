@@ -1,0 +1,11 @@
+# Verify gate
+
+## Checks
+
+### test (failed, 3s)
+$ go test ./...
+--- FAIL: TestClient (0.10s)
+
+### race (passed, 58s)
+$ go test -race ./...
+ok  	github.com/example/project/internal/api	0.4s

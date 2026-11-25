@@ -20,7 +20,13 @@
     "same_category_jaccard": 0.5,
     "cross_category_jaccard": 0.7,
     "cluster_limit": 20,
-    "quote_limit": 3
+    "quote_limit": 3,
+    "defer_check_share": 0.25,
+    "defer_check_min_gates": 10,
+    "defer_check_max_fail_rate": 0.05,
+    "coarser_review_first_round_rate": 0.9,
+    "coarser_review_min_reviews": 15,
+    "lens_guidance_short_bytes": 1200
   },
   "clusters": [
     {
@@ -177,8 +183,8 @@
       "samples": 3,
       "wall_ms": 4800000,
       "worker_ms": 210000,
-      "verify_ms": 0,
-      "other_ms": 4590000
+      "verify_ms": 6100,
+      "other_ms": 4583900
     },
     "task": {
       "samples": 5,
@@ -217,16 +223,28 @@
     ],
     "checks": [
       {
-        "name": "test",
-        "gates": 2,
-        "passed": 2,
+        "name": "race",
+        "gates": 1,
+        "passed": 1,
         "failed": 0,
         "skipped": 0,
         "reused": 0,
-        "total_ms": 6100,
-        "median_ms": 3050,
+        "total_ms": 58000,
+        "median_ms": 58000,
+        "p90_ms": 58000,
+        "share": 0.8644
+      },
+      {
+        "name": "test",
+        "gates": 3,
+        "passed": 2,
+        "failed": 1,
+        "skipped": 0,
+        "reused": 0,
+        "total_ms": 9100,
+        "median_ms": 3000,
         "p90_ms": 4100,
-        "share": 1
+        "share": 0.1356
       },
       {
         "name": "docs",
@@ -278,6 +296,340 @@
         "rejected": 0,
         "findings": 0,
         "findings_per_rejection": 0
+      }
+    ]
+  },
+  "levers": [
+    {
+      "id": "defer-check:docs",
+      "rule": "defer-check",
+      "title": "Defer the docs check",
+      "status": "insufficient data",
+      "fires": false,
+      "summary": "docs ran 0 per-turn gates; 10 needed",
+      "defer_check": {
+        "check": "docs",
+        "share": 0,
+        "gates": 0,
+        "failed": 0,
+        "fail_rate": 0,
+        "phase_gate": false,
+        "final_gate": false,
+        "final_failures": 0
+      }
+    },
+    {
+      "id": "defer-check:lint",
+      "rule": "defer-check",
+      "title": "Defer the lint check",
+      "status": "insufficient data",
+      "fires": false,
+      "summary": "lint ran 1 per-turn gates; 10 needed",
+      "defer_check": {
+        "check": "lint",
+        "share": 0,
+        "gates": 1,
+        "failed": 0,
+        "fail_rate": 0,
+        "phase_gate": false,
+        "final_gate": false,
+        "final_failures": 0
+      }
+    },
+    {
+      "id": "defer-check:test",
+      "rule": "defer-check",
+      "title": "Defer the test check",
+      "status": "insufficient data",
+      "fires": false,
+      "summary": "test ran 2 per-turn gates; 10 needed",
+      "defer_check": {
+        "check": "test",
+        "share": 0.1356,
+        "gates": 2,
+        "failed": 0,
+        "fail_rate": 0,
+        "phase_gate": false,
+        "final_gate": true,
+        "final_failures": 1
+      }
+    },
+    {
+      "id": "order-checks",
+      "rule": "order-checks",
+      "title": "Run the checks most likely to fail first",
+      "status": "does not fire",
+      "fires": false,
+      "summary": "config order already matches failure rate per second",
+      "order_checks": {
+        "parallel": false,
+        "config_order": [
+          "test",
+          "lint",
+          "docs"
+        ],
+        "suggested_order": [
+          "test",
+          "lint",
+          "docs"
+        ],
+        "checks": [
+          {
+            "name": "test",
+            "fix": false,
+            "gates": 2,
+            "failed": 0,
+            "total_ms": 6100,
+            "failures_per_second": 0
+          },
+          {
+            "name": "lint",
+            "fix": true,
+            "gates": 1,
+            "failed": 0,
+            "total_ms": 0,
+            "failures_per_second": 0
+          },
+          {
+            "name": "docs",
+            "fix": false,
+            "gates": 0,
+            "failed": 0,
+            "total_ms": 0,
+            "failures_per_second": 0
+          }
+        ]
+      }
+    },
+    {
+      "id": "coarser-review-cadence",
+      "rule": "coarser-review-cadence",
+      "title": "Review tasks less often",
+      "status": "insufficient data",
+      "fires": false,
+      "summary": "6 task reviews; 15 needed",
+      "coarser_review": {
+        "reviews": 6,
+        "first_round_approved": 1,
+        "rate": 0.1667,
+        "later_repeats": 1,
+        "rejections": [
+          {
+            "run": "20261101-090000-current-change",
+            "phase": 1,
+            "task": 1,
+            "round": 1,
+            "findings": [
+              "Handler ignores a write error.",
+              "Missing a table case for an empty request."
+            ]
+          },
+          {
+            "run": "20261101-090000-current-change",
+            "phase": 1,
+            "task": 1,
+            "round": 2,
+            "findings": [
+              "Handler ignores a write error when the body is empty."
+            ]
+          },
+          {
+            "run": "20261102-090000-legacy-change",
+            "phase": 1,
+            "task": 1,
+            "round": 1,
+            "findings": [
+              "handler ignores the write error in `internal/api/client.go:9` when the body is empty.",
+              "The docs list is missing the new command."
+            ]
+          },
+          {
+            "run": "20261103-090000-stopped-change",
+            "phase": 1,
+            "task": 1,
+            "round": 1,
+            "findings": [
+              "the retry loop never closes the response body.",
+              "the retry loop closes the response body only on success."
+            ]
+          },
+          {
+            "run": "20261104-090000-corrupt-change",
+            "phase": 1,
+            "task": 1,
+            "round": 2,
+            "findings": [
+              "Handler ignores a write error on the admin path."
+            ]
+          }
+        ]
+      }
+    },
+    {
+      "id": "guard-cluster:cluster-01",
+      "rule": "guard-cluster",
+      "title": "Guard the error handler ignore cluster",
+      "status": "fires",
+      "fires": true,
+      "summary": "cluster-01 hit 3 tasks; estimated 40m0s saved because per-round time is not recorded",
+      "guard_cluster": {
+        "cluster": "cluster-01",
+        "tasks": 3,
+        "timed_tasks": 3,
+        "estimate_ms": 2400000
+      }
+    }
+  ],
+  "inventory": {
+    "checks": [
+      {
+        "name": "docs",
+        "run": "go run ./cmd/good-vibes docs lint",
+        "paths": [
+          "docs/**/*.md"
+        ],
+        "fix": false,
+        "gates": [
+          "verify"
+        ]
+      },
+      {
+        "name": "lint",
+        "run": "golangci-lint run ./... --fix",
+        "paths": [
+          "**/*.go",
+          ".golangci.yaml"
+        ],
+        "fix": true,
+        "gates": [
+          "verify"
+        ]
+      },
+      {
+        "name": "race",
+        "run": "go test -race ./...",
+        "paths": [
+          "**/*.go"
+        ],
+        "fix": false,
+        "gates": [
+          "final"
+        ]
+      },
+      {
+        "name": "test",
+        "run": "go test ./...",
+        "paths": [
+          "**/*.go",
+          "go.mod"
+        ],
+        "fix": false,
+        "gates": [
+          "verify",
+          "final"
+        ]
+      }
+    ],
+    "lenses": [
+      {
+        "name": "accessibility",
+        "title": "Accessibility",
+        "stages": [
+          "review"
+        ],
+        "guidance": "docs/lenses/accessibility.md",
+        "guidance_bytes": 0,
+        "short": false,
+        "error": "read guidance docs/lenses/accessibility.md: open testdata/project/docs/lenses/accessibility.md: no such file or directory"
+      },
+      {
+        "name": "threat-model",
+        "title": "Threat model",
+        "stages": [
+          "design",
+          "review"
+        ],
+        "guidance": "docs/lenses/threat-model.md",
+        "guidance_bytes": 131,
+        "short": true
+      }
+    ],
+    "guards": [
+      {
+        "path": ".eslintrc",
+        "present": false
+      },
+      {
+        "path": ".eslintrc.js",
+        "present": false
+      },
+      {
+        "path": ".eslintrc.json",
+        "present": false
+      },
+      {
+        "path": ".eslintrc.yaml",
+        "present": false
+      },
+      {
+        "path": ".eslintrc.yml",
+        "present": false
+      },
+      {
+        "path": ".git/hooks/pre-commit",
+        "present": false
+      },
+      {
+        "path": ".git/hooks/pre-push",
+        "present": false
+      },
+      {
+        "path": ".golangci.yaml",
+        "present": true
+      },
+      {
+        "path": ".golangci.yml",
+        "present": false
+      },
+      {
+        "path": ".husky/pre-commit",
+        "present": false
+      },
+      {
+        "path": ".husky/pre-push",
+        "present": false
+      },
+      {
+        "path": ".pre-commit-config.yaml",
+        "present": false
+      },
+      {
+        "path": ".ruff.toml",
+        "present": false
+      },
+      {
+        "path": "eslint.config.cjs",
+        "present": false
+      },
+      {
+        "path": "eslint.config.js",
+        "present": false
+      },
+      {
+        "path": "eslint.config.mjs",
+        "present": false
+      },
+      {
+        "path": "lefthook.yml",
+        "present": false
+      },
+      {
+        "path": "ruff.toml",
+        "present": false
+      },
+      {
+        "path": "rumdl.toml",
+        "present": true
       }
     ]
   }

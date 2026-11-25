@@ -95,6 +95,8 @@ type timingSample struct {
 
 // reviewRecord is one verdict file's outcome.
 type reviewRecord struct {
+	run        string
+	file       string
 	scope      string
 	phase      int
 	task       int
@@ -106,6 +108,7 @@ type reviewRecord struct {
 
 // checkRecord is one check header from one verify log.
 type checkRecord struct {
+	run      string
 	name     string
 	scope    string
 	phase    int

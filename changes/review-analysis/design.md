@@ -291,7 +291,7 @@ Complexity: medium (derives timetable scopes and lever thresholds) Risk: low (de
 
 - [x] Add the timetable to the digest: per task, phase, run, check, and review scope, with `other` derived and runs that
   lack timing counted in coverage only; print the verify-time table and task-time line in the text output
-- [ ] Add the levers (`defer-check`, `order-checks`, `coarser-review-cadence`, `guard-cluster`) with their thresholds in
+- [x] Add the levers (`defer-check`, `order-checks`, `coarser-review-cadence`, `guard-cluster`) with their thresholds in
       the digest, `--min-count` and `--min-runs` flags, and the inventory of verify checks, configured lenses, and known
       guard files
 

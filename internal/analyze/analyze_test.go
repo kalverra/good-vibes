@@ -12,6 +12,7 @@ import (
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
+	"github.com/kalverra/good-vibes/internal/config"
 	"github.com/kalverra/good-vibes/internal/orchestrate"
 )
 
@@ -20,8 +21,23 @@ var updateGolden = flag.Bool("update", false, "update analysis golden files")
 
 var fixedNow = time.Date(2026, 11, 5, 12, 0, 0, 0, time.UTC)
 
+const fixtureProject = "testdata/project"
+
 func fixtureStore() *orchestrate.Store {
-	return orchestrate.NewStore(filepath.Join("testdata", "project"))
+	return orchestrate.NewStore(fixtureProject)
+}
+
+// fixtureConfig loads the fixture project's config without the user layer, so
+// the inventory tests are independent of the machine.
+func fixtureConfig(t *testing.T) config.Config {
+	t.Helper()
+	loaded, err := config.Load(config.Options{
+		Dir:            fixtureProject,
+		UserConfigPath: filepath.Join(t.TempDir(), "no-user-config.toml"),
+		Environ:        []string{},
+	})
+	require.NoError(t, err)
+	return loaded.Config
 }
 
 func buildFixture(t *testing.T, opts Options) Digest {
@@ -29,6 +45,8 @@ func buildFixture(t *testing.T, opts Options) Digest {
 	if opts.Now.IsZero() {
 		opts.Now = fixedNow
 	}
+	opts.ProjectDir = fixtureProject
+	opts.Config = fixtureConfig(t)
 	digest, err := Build(fixtureStore(), opts)
 	require.NoError(t, err)
 	return digest

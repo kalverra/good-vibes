@@ -16,6 +16,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/kalverra/good-vibes/internal/config"
 	"github.com/kalverra/good-vibes/internal/orchestrate"
 )
 
@@ -48,6 +49,12 @@ type Options struct {
 	// Full adds every finding to each cluster. The digest still lists the top
 	// clusters so a huge history does not swamp the agent.
 	Full bool
+	// Config is the project config the inventory reads. The zero value lists no
+	// checks or lenses.
+	Config config.Config
+	// ProjectDir holds the config, guard files, and lens guidance. Empty uses
+	// the store's project root.
+	ProjectDir string
 }
 
 // Digest is the whole analysis. Field names are the JSON keys.
@@ -57,6 +64,8 @@ type Digest struct {
 	Thresholds Thresholds `json:"thresholds"`
 	Clusters   []Cluster  `json:"clusters"`
 	Timetable  Timetable  `json:"timetable"`
+	Levers     []Lever    `json:"levers"`
+	Inventory  Inventory  `json:"inventory"`
 }
 
 // Window says which runs the digest covers.
@@ -89,6 +98,15 @@ type Thresholds struct {
 	CrossCategory float64 `json:"cross_category_jaccard"`
 	ClusterLimit  int     `json:"cluster_limit"`
 	QuoteLimit    int     `json:"quote_limit"`
+
+	DeferCheckShare       float64 `json:"defer_check_share"`
+	DeferCheckMinGates    int     `json:"defer_check_min_gates"`
+	DeferCheckMaxFailRate float64 `json:"defer_check_max_fail_rate"`
+
+	CoarserReviewFirstRound float64 `json:"coarser_review_first_round_rate"`
+	CoarserReviewMinReviews int     `json:"coarser_review_min_reviews"`
+
+	LensGuidanceShortBytes int `json:"lens_guidance_short_bytes"`
 }
 
 // Build reads the store's runs and returns the digest. It never fails on a
@@ -105,6 +123,12 @@ func Build(store *orchestrate.Store, opts Options) (Digest, error) {
 	if opts.Limit < 0 {
 		return Digest{}, errors.New("analyze: runs limit must not be negative")
 	}
+	if opts.MinCount < 0 {
+		return Digest{}, errors.New("analyze: min-count must not be negative")
+	}
+	if opts.MinRuns < 0 {
+		return Digest{}, errors.New("analyze: min-runs must not be negative")
+	}
 
 	thresholds := Thresholds{
 		MinCount:      opts.MinCount,
@@ -113,6 +137,15 @@ func Build(store *orchestrate.Store, opts Options) (Digest, error) {
 		CrossCategory: crossCategoryJaccard,
 		ClusterLimit:  defaultClusterLimit,
 		QuoteLimit:    quoteLimit,
+
+		DeferCheckShare:       deferCheckShare,
+		DeferCheckMinGates:    deferCheckMinGates,
+		DeferCheckMaxFailRate: deferCheckMaxFailRate,
+
+		CoarserReviewFirstRound: coarserReviewFirstRoundRate,
+		CoarserReviewMinReviews: coarserReviewMinReviews,
+
+		LensGuidanceShortBytes: lensGuidanceShortBytes,
 	}
 	if thresholds.MinCount <= 0 {
 		thresholds.MinCount = defaultMinCount
@@ -176,7 +209,19 @@ func Build(store *orchestrate.Store, opts Options) (Digest, error) {
 	}
 	digest.Clusters = clusters
 	digest.Timetable = buildTimetable(runs, scans)
+	digest.Levers = buildLevers(scans, clusters, digest.Timetable.samples, thresholds, opts.Config)
+	digest.Inventory = buildInventory(projectDir(store, opts.ProjectDir), opts.Config)
 	return digest, nil
+}
+
+// projectDir returns the folder that holds config, guard files, and lens
+// guidance. A caller can name it; otherwise it is the parent of the store's
+// .good-vibes folder.
+func projectDir(store *orchestrate.Store, explicit string) string {
+	if explicit != "" {
+		return explicit
+	}
+	return filepath.Dir(filepath.Dir(store.Root))
 }
 
 // selectRuns applies the change, since, and newest-N filters in that order.
@@ -241,6 +286,9 @@ func scanRun(store *orchestrate.Store, run *orchestrate.Run) (runScan, error) {
 				scan.unreadable = append(scan.unreadable, run.ID+"/"+name)
 				continue
 			}
+			for i := range checks {
+				checks[i].run = run.ID
+			}
 			scan.checks = append(scan.checks, checks...)
 			continue
 		}
@@ -252,23 +300,28 @@ func scanRun(store *orchestrate.Store, run *orchestrate.Run) (runScan, error) {
 		meta.phase = meta.phaseForTask(taskPhase)
 		scan.reviewFiles++
 		path := filepath.Join(dir, name)
+		file := run.ID + "/" + name
 		content, err := os.ReadFile(path) //nolint:gosec // path is inside the run folder
 		if err != nil {
-			scan.unreadable = append(scan.unreadable, run.ID+"/"+name)
+			scan.unreadable = append(scan.unreadable, file)
 			scan.reviews = append(scan.reviews, reviewRecord{
-				scope: meta.scope, phase: meta.phase, task: meta.task, round: meta.round, unreadable: true,
+				run: run.ID, file: file, scope: meta.scope, phase: meta.phase, task: meta.task,
+				round: meta.round, unreadable: true,
 			})
 			continue
 		}
 		verdict, err := orchestrate.ParseVerdict(path, meta.reviewerName())
 		if err != nil {
-			scan.unreadable = append(scan.unreadable, run.ID+"/"+name)
+			scan.unreadable = append(scan.unreadable, file)
 			scan.reviews = append(scan.reviews, reviewRecord{
-				scope: meta.scope, phase: meta.phase, task: meta.task, round: meta.round, unreadable: true,
+				run: run.ID, file: file, scope: meta.scope, phase: meta.phase, task: meta.task,
+				round: meta.round, unreadable: true,
 			})
 			continue
 		}
 		scan.reviews = append(scan.reviews, reviewRecord{
+			run:      run.ID,
+			file:     file,
 			scope:    meta.scope,
 			phase:    meta.phase,
 			task:     meta.task,
