@@ -57,6 +57,10 @@ type Report struct {
 
 	// PR is the pull request already opened for the run, or nil.
 	PR *PRState
+	// Ship is the ship section: the base sync, the branch's commits and
+	// signature state, and what the recipe did. It is nil for a run that saved
+	// no recipe and never synced.
+	Ship *ReportShip
 	// Recovery is the blocked turn a stopped run waits on, or nil. BuildReport
 	// leaves it empty; a reader that has the run view fills it.
 	Recovery *ReportRecovery
@@ -159,6 +163,7 @@ func BuildReport(run *Run, counts ReportCounts) Report {
 		}
 	}
 	report.Close = closing.Line(run.Close)
+	report.Ship = buildShipReport(run)
 	return report
 }
 

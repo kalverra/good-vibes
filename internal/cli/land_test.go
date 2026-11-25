@@ -72,6 +72,44 @@ func shipTestConfig(mode string) config.Config {
 	}}
 }
 
+func TestShipRecordsItsOutcomeAndRefreshesTheSummary(t *testing.T) {
+	t.Parallel()
+	h := newHarness(t)
+	_, run := checkpointedRun(t, h)
+	run.Status = orchestrate.Done
+	run.Settings = orchestrate.RunSettings{ReviewerSession: "task", Ship: []string{config.ShipMerge}}
+	store := orchestrate.NewStore(h.dir)
+	require.NoError(t, store.Save(run))
+	summaryPath := filepath.Join(store.Dir(run.ID), change.SummaryFile)
+	seed := "---\nslug: rate-limit-api\n---\n\n# Run summary\n\n" +
+		"## Ship\n\n- Sync: none\n- Recipe: merge\n\n## Docs checked\n\n- docs/a.md — updated\n"
+	require.NoError(t, fsx.WriteFile(summaryPath, []byte(seed)))
+
+	var out bytes.Buffer
+	err := cli.ShipForTest(
+		h.dir, shipTestConfig(config.ShipMerge), run, false, strings.NewReader(""), &out, &out,
+	)
+	require.NoError(t, err)
+
+	stored, err := store.Latest("rate-limit-api")
+	require.NoError(t, err)
+	require.NotNil(t, stored.Ship, "ship saves what it did for the report")
+	assert.Equal(t, 2, stored.Ship.Commits)
+	assert.False(t, stored.Ship.Signed)
+	assert.False(t, stored.Ship.Kept)
+	assert.NotEmpty(t, stored.Ship.Merged)
+	assert.Equal(t, "main", stored.Ship.MergedBranch)
+	assert.False(t, stored.Ship.Pushed)
+
+	summary, err := os.ReadFile(summaryPath) //nolint:gosec // test temp path
+	require.NoError(t, err)
+	assert.Contains(t, string(summary), "- Commits: 2 commits, unsigned")
+	assert.Contains(t, string(summary), "- Result: merged into main at ")
+	assert.Contains(t, string(summary), "## Docs checked\n\n- docs/a.md — updated\n",
+		"the refresh keeps the rest of the summary")
+	assert.NotContains(t, string(summary), "- Recipe:")
+}
+
 func TestApplyLandMergesDoneRun(t *testing.T) {
 	t.Parallel()
 	h := newHarness(t)

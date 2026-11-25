@@ -191,7 +191,9 @@ the landing screen.
 
 `orchestrate.BuildReport` gains a ship section: sync (`main a1b2c3 → d4e5f6`, files resolved), commit count and
 signature state, and the result (merged hash, pushed, or PR URL). `printRunReport` moves after `ship`, so the run ends
-with one card. `summary.md` gets the same lines.
+with one card. `summary.md` gets the same lines: the run writes the sync and the planned recipe with the rest of the
+summary, and `ship` rewrites the run-folder copy with the result. The change-folder copy keeps the pre-ship lines,
+because it is already folded into the branch.
 
 ### Rejected options
 
@@ -290,5 +292,5 @@ Risk: high (decides what lands on main after the last review; covered by integra
 - [x] Add `orchestrate.Resync` as the `resync` gate stage (worktree from the branch, sync, integration round, final
       verify, materialize) and call it from `cli.ship` when the base moved, retrying once before falling back to the
       landing screen.
-- [ ] Add the ship section to `BuildReport` and `summary.md`, and print the run report once, after `ship`. Update the
+- [x] Add the ship section to `BuildReport` and `summary.md`, and print the run report once, after `ship`. Update the
       run summary section of `docs/concepts/orchestrated-runs.md`.

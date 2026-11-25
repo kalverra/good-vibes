@@ -107,6 +107,9 @@ type Run struct {
 	PublishedHead string `json:"published_head,omitempty"`
 	// PR records the pull request opened or updated for this run.
 	PR *PRState `json:"pr,omitempty"`
+	// Ship records how the run's ship recipe ended: the branch's commits and
+	// signature state and what the recipe did. It is nil before a run ships.
+	Ship *ShipState `json:"ship,omitempty"`
 	// ChangeCopy holds the blob hash of each change-folder file copied from
 	// the main tree when the run started, keyed by repo-relative path. Landing
 	// uses it to tell the run's own start copy from a person's later edits.
@@ -161,6 +164,30 @@ type SyncState struct {
 	Problem *IntegrationProblem `json:"problem,omitempty"`
 	// Resolved lists the files an integration round resolved.
 	Resolved []string `json:"resolved,omitempty"`
+}
+
+// ShipState records the last ship recipe a finished run ran. It stays nil until
+// the run ships, so a run that keeps its branch still reports its commits and
+// signature state.
+type ShipState struct {
+	// Steps are the recipe steps the run saved, in order.
+	Steps []string `json:"steps,omitempty"`
+	// Commits is the branch's commit count when it shipped.
+	Commits int `json:"commits,omitempty"`
+	// Signed is true when the branch's commits are signed.
+	Signed bool `json:"signed,omitempty"`
+	// Merged is the base branch tip after a fast-forward merge. MergedBranch is
+	// the branch it landed on. Both are empty when the recipe did not merge.
+	Merged       string `json:"merged,omitempty"`
+	MergedBranch string `json:"merged_branch,omitempty"`
+	// CheckedOut is true when the main checkout switched to the run branch.
+	CheckedOut bool `json:"checked_out,omitempty"`
+	// Pushed is true when the recipe pushed the base branch.
+	Pushed bool `json:"pushed,omitempty"`
+	// Kept is true when the recipe left the branch in place.
+	Kept bool `json:"kept,omitempty"`
+	// At is when the recipe finished, in RFC 3339.
+	At string `json:"at,omitempty"`
 }
 
 // Forecast is the saved result of comparing a checkpoint tree with the base

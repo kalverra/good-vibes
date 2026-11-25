@@ -137,6 +137,15 @@ func reportRows(r orchestrate.Report, details string) []string {
 	if r.Close != "" {
 		row("close", r.Close)
 	}
+	if r.Ship != nil {
+		row("sync", r.Ship.SyncLine())
+		if line := r.Ship.CommitsLine(); line != "" {
+			row("commits", line)
+		}
+		if line := r.Ship.ResultLine(); line != "" {
+			row("ship", line)
+		}
+	}
 	if r.PR != nil {
 		pr := fmt.Sprintf("#%d %s", r.PR.Number, r.PR.URL)
 		if r.PR.Draft {

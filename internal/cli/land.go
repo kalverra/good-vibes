@@ -10,6 +10,7 @@ import (
 	"path/filepath"
 	"slices"
 	"strings"
+	"time"
 
 	"github.com/kalverra/good-vibes/internal/change"
 	"github.com/kalverra/good-vibes/internal/closing"
@@ -285,33 +286,108 @@ func (c *command) ship(dir string, cfg config.Config, run *orchestrate.Run, inte
 	if err != nil {
 		return err
 	}
+	var session *landSession
+	var shipErr error
 	if stillMoving {
-		return c.askShip(dir, cfg, run, interactive)
+		session, shipErr = c.askShip(dir, cfg, run, interactive)
+	} else if replayErr := c.replayForLanding(dir, cfg, run); replayErr != nil {
+		return replayErr
+	} else {
+		session, shipErr = c.shipRecipe(dir, cfg, run, interactive)
 	}
-	// Replay before asking, so the branch holds real commits and no linked
-	// worktree keeps it locked even when the person keeps it for later.
-	if err := c.replayForLanding(dir, cfg, run); err != nil {
-		return err
-	}
+	c.recordShip(dir, cfg, run, session)
+	return shipErr
+}
+
+// shipRecipe runs the ordered recipe a run's policy asks for. An empty recipe
+// keeps the branch; ask opens the landing screen. The session records what
+// happened so the report can name it.
+func (c *command) shipRecipe(
+	dir string,
+	cfg config.Config,
+	run *orchestrate.Run,
+	interactive bool,
+) (*landSession, error) {
 	recipe := orchestrate.PolicyFor(run, cfg).Ship
 	if len(recipe) == 0 {
+		session := c.newLandSession(dir, cfg, run, "", cfg.Implement.Commit == config.CommitSign)
+		session.interactive = interactive
+		session.kept = true
 		c.printLandCommand(run)
-		return nil
+		return session, nil
 	}
 	if len(recipe) == 1 && recipe[0] == config.ShipAsk {
 		return c.askShip(dir, cfg, run, interactive)
 	}
-	session := &landSession{
-		c:           c,
-		dir:         dir,
-		cfg:         cfg,
-		run:         run,
-		repo:        gitx.New(dir),
-		interactive: interactive,
-		recipe:      slices.Clone(recipe),
-		signed:      cfg.Implement.Commit == config.CommitSign,
+	session := c.newLandSession(dir, cfg, run, "", cfg.Implement.Commit == config.CommitSign)
+	session.interactive = interactive
+	session.recipe = slices.Clone(recipe)
+	return session, session.runRecipe()
+}
+
+// newLandSession builds a session for the main checkout.
+func (c *command) newLandSession(
+	dir string,
+	cfg config.Config,
+	run *orchestrate.Run,
+	mode string,
+	signed bool,
+) *landSession {
+	return &landSession{
+		c:      c,
+		dir:    dir,
+		cfg:    cfg,
+		run:    run,
+		repo:   gitx.New(dir),
+		mode:   mode,
+		signed: signed,
 	}
-	return session.runRecipe()
+}
+
+// recordShip saves what the recipe did and refreshes the run summary with it.
+// The report reads the saved outcome after ship returns.
+func (c *command) recordShip(
+	dir string,
+	cfg config.Config,
+	run *orchestrate.Run,
+	session *landSession,
+) {
+	if run == nil || run.Status != orchestrate.Done {
+		return
+	}
+	now := time.Now
+	if c.app.Now != nil {
+		now = c.app.Now
+	}
+	state := &orchestrate.ShipState{
+		Steps: slices.Clone(orchestrate.PolicyFor(run, cfg).Ship),
+		At:    now().UTC().Format(time.RFC3339),
+	}
+	if session != nil {
+		state.Signed = session.signed
+		state.Merged = session.mergedHead
+		state.MergedBranch = session.mergedBranch
+		state.CheckedOut = session.checkedOut
+		state.Pushed = session.pushed
+		state.Kept = session.kept || (!session.landed && !session.prOpened)
+		if len(session.ranSteps) > 0 {
+			state.Steps = slices.Clone(session.ranSteps)
+		}
+	}
+	per := run.CommitPer
+	if per == "" {
+		per = orchestrate.PerTask
+	}
+	if plans, err := orchestrate.CommitPlans(run, per); err == nil {
+		state.Commits = len(plans)
+	}
+	run.Ship = state
+	if err := orchestrate.NewStore(dir).Save(run); err != nil {
+		writef(c.app.Stderr, "warning: save ship outcome: %v\n", err)
+	}
+	if err := orchestrate.RefreshRunSummary(dir, run); err != nil {
+		writef(c.app.Stderr, "warning: update run summary: %v\n", err)
+	}
 }
 
 // resyncForShip syncs a finished run with its base branch when the base moved.
@@ -357,27 +433,41 @@ func (c *command) askShip(
 	cfg config.Config,
 	run *orchestrate.Run,
 	interactive bool,
-) error {
-	signed := cfg.Implement.Commit == config.CommitSign
+) (*landSession, error) {
+	session := c.newLandSession(dir, cfg, run, "", cfg.Implement.Commit == config.CommitSign)
+	session.interactive = interactive
 	if c.canLandScreen(interactive) {
-		return c.applyLandInteractive(dir, cfg, run, "", signed)
+		return session, session.open()
 	}
 	if !interactive {
+		session.kept = true
 		c.printLandCommand(run)
-		return nil
+		return session, nil
 	}
 	choice, err := c.askLand(run.Branch)
 	if err != nil {
-		return err
+		return session, err
 	}
 	switch choice {
 	case "m":
-		return c.land(dir, cfg, run, landMerge)
+		err := c.land(dir, cfg, run, landMerge)
+		if err == nil {
+			session.landed = true
+			session.mergedHead, _ = session.repo.Head()
+			session.mergedBranch, _ = session.repo.CurrentBranch()
+		}
+		return session, err
 	case "c":
-		return c.land(dir, cfg, run, landCheckout)
+		err := c.land(dir, cfg, run, landCheckout)
+		if err == nil {
+			session.landed = true
+			session.checkedOut = true
+		}
+		return session, err
 	default:
+		session.kept = true
 		c.printLandCommand(run)
-		return nil
+		return session, nil
 	}
 }
 
@@ -446,6 +536,16 @@ type landSession struct {
 	signed         bool
 	// prOpened is set when the screen opened the post-merge pull request.
 	prOpened bool
+	// mergedHead and mergedBranch record a successful fast-forward, and
+	// checkedOut records a switch. pushed records a pushed base branch. The
+	// ship outcome saves them for the report and the summary.
+	mergedHead   string
+	mergedBranch string
+	checkedOut   bool
+	pushed       bool
+	kept         bool
+	// ranSteps are the recipe steps that finished, in order.
+	ranSteps []string
 }
 
 // runRecipe runs ship steps in order. The first step that blocks opens the
@@ -454,10 +554,12 @@ func (s *landSession) runRecipe() error {
 	for i, step := range s.recipe {
 		problem, err := s.performStep(step)
 		if problem == nil && err == nil {
+			s.ranSteps = append(s.ranSteps, step)
 			continue
 		}
 		return s.blockAt(i, problem, err)
 	}
+	s.kept = !s.landed && !s.prOpened
 	s.printDone()
 	return nil
 }
@@ -494,6 +596,7 @@ func (s *landSession) blockAt(index int, problem *tui.LandProblem, stepErr error
 		writef(s.c.app.Stderr, "warning: ship %s: %v\n", step, stepErr)
 	}
 	if !s.c.canLandScreen(s.interactive) || step == config.ShipPush {
+		s.kept = !s.landed && !s.prOpened
 		s.printRecipeCommand(s.recipe[index:])
 		return nil
 	}
@@ -507,9 +610,11 @@ func (s *landSession) blockAt(index int, problem *tui.LandProblem, stepErr error
 		return err
 	}
 	if result == nil || result.Action == tui.LandKeep || !stepDone(step, result.Action) {
+		s.kept = !s.landed && !s.prOpened
 		s.printRecipeCommand(s.recipe[index:])
 		return nil
 	}
+	s.ranSteps = append(s.ranSteps, step)
 	s.recipe = s.recipe[index+1:]
 	return s.runRecipe()
 }
@@ -544,6 +649,7 @@ func (s *landSession) pushBase() error {
 	if err := s.repo.PushBranch(remote, branch, ""); err != nil {
 		return fmt.Errorf("push %s to %s: %w", branch, remote, err)
 	}
+	s.pushed = true
 	writef(s.c.app.Stdout, "pushed %s to %s\n", branch, remote)
 	return nil
 }
@@ -646,9 +752,11 @@ func (s *landSession) open() error {
 		return err
 	}
 	if result == nil || result.Action == tui.LandKeep {
+		s.kept = !s.landed && !s.prOpened
 		s.c.printLandCommand(s.run)
 		return nil
 	}
+	s.kept = !s.landed && !s.prOpened
 	s.printDone()
 	return nil
 }
@@ -760,6 +868,13 @@ func (s *landSession) landPending() (*tui.LandProblem, error) {
 		return nil, landErr
 	}
 	s.landed = true
+	switch s.pending {
+	case landMerge:
+		s.mergedHead, _ = s.repo.Head()
+		s.mergedBranch, _ = s.repo.CurrentBranch()
+	case landCheckout:
+		s.checkedOut = true
+	}
 	return nil, nil
 }
 
@@ -978,6 +1093,7 @@ func (s *landSession) openPR() (tui.LandPRResult, error) {
 	if err != nil {
 		return tui.LandPRResult{}, err
 	}
+	s.prOpened = true
 	if res != nil && len(res.Items) > 0 && res.Items[0].PR != nil {
 		pr := res.Items[0].PR
 		return tui.LandPRResult{

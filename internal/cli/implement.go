@@ -801,11 +801,13 @@ func (c *command) runOrchestrated(
 	if dashboard != nil {
 		dashboard.Close()
 	}
+	// Ship first, so the one report names the sync and what the recipe did.
+	shipErr := c.ship(dir, cfg, run, interactive)
 	c.printRunReport(cfg, dir, run)
 	if err != nil {
 		return err
 	}
-	return c.ship(dir, cfg, run, interactive)
+	return shipErr
 }
 
 // resolveRunner turns auto into the concrete runner this process uses. Auto

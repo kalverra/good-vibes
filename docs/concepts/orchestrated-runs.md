@@ -1201,15 +1201,15 @@ The summary covers:
 
 - **Outcome**: done or stopped, the branch, each final reviewer's verdict and issue count, any open issues, a
   `Close-out` line (`written`, `pending`, or `not written (<reason>)`), and a `Close` line (`closed (<ADRPath>)`,
-  `skipped (<reason>)`, `failed (<reason>)`, or `pending`) when enabled.
-- **Totals**: tasks, phases, checkpoints, duration, cost (`$—` when no harness reported any), fresh input, cache-read,
-  cache-write, and output tokens, and a table of tokens and spend per model when the run recorded any. Duration, cost,
-  and tokens come from the run's usage rollup, counting unlanded lanes, in-flight windows, and the close-out turn
-  alongside checkpoints. Checkpoint counts reflect recorded checkpoints.
-- **Phases**: each phase's task list, totals, checkpoint names, and review-fix and integration counts, plus the `Done`
-  section of its handoff copied as written. A missing handoff or section says so. Phase totals use the phase's usage
-  rollup and list its input, output, cache-read, and cache-write tokens.
+  `skipped`, `failed`, or `pending`) when enabled.
+- **Totals**: tasks, phases, checkpoints, duration, cost (`$—` when no harness reported any), fresh input,
+  cache-read, cache-write, and output tokens, and a per-model table when the run recorded one. The usage rollup counts
+  unlanded lanes, in-flight windows, and the close-out turn alongside checkpoints.
+- **Phases**: each phase's tasks, totals, checkpoint names, review-fix and integration counts, and its handoff's `Done`
+  text as written. A missing handoff or section says so; totals list input, output, cache-read, and cache-write tokens.
 - **Final gate**: review rounds and verify failures used, the final verify result, and the issues still open.
+- **Ship**: the base sync (`main a1b2c3 → d4e5f6`, resolved files, folded checkpoints), the branch's commit count and
+  signature state, and what the recipe did: merged base tip, checked-out or kept branch, pushed base, or the PR link.
 - **Docs checked**: each doc whose coverage the diff touched, with `updated` when the final diff edits it, or
   `still true:` and the reasons the final reviewers gave, or `not judged` when no reviewer settled it. The section is
   absent when the gate had no docs on its list.
@@ -1220,10 +1220,10 @@ outcome `stopped` and the open issues.
 
 `good-vibes done` appends the `Docs checked` section to the ADR, so the doc verdicts outlive the change folder.
 
-`implement` prints a short colored report when the run ends, not the summary: stats, final review, spend per model, open
-issues, and the summary path, then the resume, `land:`, or `pr:` commands. A pipe or `NO_COLOR` gets plain text.
-`status <slug>` prints the gate stage, the close-out state when the run writes one, and the summary path, and the close
-skill reads the summary before writing or fixing the close-out.
+`implement` prints one short colored report after the ship recipe finishes, not the summary: stats, the final review,
+the base sync, commits and signature state, spend per model, open issues, what the recipe did, the summary path, and
+the resume, `land:`, or `pr:` commands. A pipe or `NO_COLOR` gets plain text. `status <slug>` prints the gate stage,
+the close-out state, and the summary path.
 
 ## Stopping and observing
 

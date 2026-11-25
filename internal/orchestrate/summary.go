@@ -1,7 +1,9 @@
 package orchestrate
 
 import (
+	"errors"
 	"fmt"
+	"os"
 	"path/filepath"
 	"strings"
 	"time"
@@ -33,6 +35,7 @@ func BuildSummary(run *Run, todo *change.Todo, handoffs map[int]string) string {
 	writeSummaryTotals(&b, run, todo)
 	writeSummaryPhases(&b, run, todo, handoffs)
 	writeSummaryGate(&b, run)
+	writeSummaryShip(&b, run)
 	writeSummaryDocs(&b, run)
 	return strings.TrimRight(b.String(), "\n") + "\n"
 }
@@ -272,6 +275,31 @@ func writeSummaryGate(b *strings.Builder, run *Run) {
 	b.WriteString("\n")
 }
 
+// writeSummaryShip renders the ship section: the base sync, the recipe or its
+// result, and the pull request when one exists. It writes nothing for a run
+// that saved no ship outcome, which keeps an old run's summary unchanged.
+func writeSummaryShip(b *strings.Builder, run *Run) {
+	ship := buildShipReport(run)
+	if ship == nil {
+		return
+	}
+	b.WriteString("## Ship\n\n")
+	fmt.Fprintf(b, "- Sync: %s\n", ship.SyncLine())
+	if !ship.Ran {
+		fmt.Fprintf(b, "- Recipe: %s\n", ship.RecipeLine())
+		b.WriteString("\n")
+		return
+	}
+	fmt.Fprintf(b, "- Commits: %s\n", ship.CommitsLine())
+	if line := ship.ResultLine(); line != "" {
+		fmt.Fprintf(b, "- Result: %s\n", line)
+	}
+	if ship.PR != nil {
+		fmt.Fprintf(b, "- Pull request: #%d %s\n", ship.PR.Number, ship.PR.URL)
+	}
+	b.WriteString("\n")
+}
+
 // writeSummaryDocs renders the impact docs the gate checked, with the fact or
 // the reason that settled each one. A run with no impact docs writes nothing.
 func writeSummaryDocs(b *strings.Builder, run *Run) {
@@ -362,6 +390,48 @@ func (r *runner) writeRunFolderSummary(content []byte) error {
 		return fmt.Errorf("copy run summary: %w", err)
 	}
 	return nil
+}
+
+// RefreshRunSummary updates the run-folder copy of summary.md with the ship
+// result. The change-folder copy keeps what the run wrote, because it is
+// already folded into the branch; rewriting it after a landing would leave an
+// edit in the main checkout.
+func RefreshRunSummary(projectDir string, run *Run) error {
+	if run == nil {
+		return nil
+	}
+	path := filepath.Join(NewStore(projectDir).Dir(run.ID), change.SummaryFile)
+	content, err := os.ReadFile(path) //nolint:gosec // path is under the project's run folder
+	if err != nil {
+		if errors.Is(err, os.ErrNotExist) {
+			return nil
+		}
+		return err
+	}
+	return fsx.WriteFile(path, []byte(replaceSummarySection(string(content), "Ship", summaryShipSection(run))))
+}
+
+// summaryShipSection renders the ship heading and its lines.
+func summaryShipSection(run *Run) string {
+	var b strings.Builder
+	writeSummaryShip(&b, run)
+	return b.String()
+}
+
+// replaceSummarySection swaps one "## heading" section and keeps the rest of
+// the summary as written. A missing heading appends the section.
+func replaceSummarySection(content, heading, section string) string {
+	marker := "## " + heading + "\n"
+	before, after, ok := strings.Cut(content, marker)
+	if !ok {
+		return strings.TrimRight(content, "\n") + "\n\n" + section
+	}
+	rest := after
+	end := len(rest)
+	if next := strings.Index(rest, "\n## "); next >= 0 {
+		end = next + 1
+	}
+	return before + section + rest[end:]
 }
 
 // rewriteRunFolderSummary updates .good-vibes/runs/<id>/summary.md after

@@ -58,6 +58,32 @@ func TestRenderRunReportShowsStatsReviewAndModels(t *testing.T) {
 	assert.NotContains(t, text, "open issues")
 }
 
+func TestRenderRunReportShowsTheShipSection(t *testing.T) {
+	t.Parallel()
+	report := doneReport()
+	report.Ship = &orchestrate.ReportShip{
+		Steps:        []string{"sign", "merge"},
+		Synced:       true,
+		BaseBranch:   "main",
+		From:         "aaaaaaa1111",
+		To:           "bbbbbbb2222",
+		Resolved:     []string{"a.go"},
+		Ran:          true,
+		Commits:      3,
+		Signed:       true,
+		Merged:       "bbbbbbb2222",
+		MergedBranch: "main",
+	}
+	var out bytes.Buffer
+
+	RenderRunReport(&out, report, "")
+
+	text := out.String()
+	assert.Contains(t, text, "sync     main aaaaaaa → bbbbbbb; resolved a.go")
+	assert.Contains(t, text, "commits  3 commits, signed")
+	assert.Contains(t, text, "ship     merged into main at bbbbbbb")
+}
+
 func TestRenderRunReportShowsPullRequestAndStop(t *testing.T) {
 	t.Parallel()
 	report := doneReport()

@@ -1,6 +1,7 @@
 package orchestrate
 
 import (
+	"strings"
 	"testing"
 	"time"
 
@@ -108,4 +109,61 @@ func TestBuildReportWithoutAGateHasNoReview(t *testing.T) {
 	assert.Nil(t, report.Review)
 	assert.Empty(t, report.Issues)
 	assert.Empty(t, report.Models)
+}
+
+func TestBuildReportCarriesTheShipSection(t *testing.T) {
+	t.Parallel()
+	run := &Run{
+		Slug:       "demo",
+		Status:     Done,
+		Branch:     "gv/demo",
+		BaseBranch: "main",
+		Settings:   RunSettings{Ship: []string{"sign", "merge"}},
+		Sync: &SyncState{
+			From:     strings.Repeat("a", 40),
+			To:       strings.Repeat("b", 40),
+			Resolved: []string{"a.go"},
+			Folded:   []string{"task-2"},
+		},
+		Ship: &ShipState{
+			Commits:      3,
+			Signed:       true,
+			Merged:       strings.Repeat("b", 40),
+			MergedBranch: "main",
+			Pushed:       true,
+		},
+	}
+
+	report := BuildReport(run, ReportCounts{})
+
+	require.NotNil(t, report.Ship)
+	assert.True(t, report.Ship.Synced)
+	assert.Equal(t, "main aaaaaaa → bbbbbbb; resolved a.go; folded 1 checkpoint(s)", report.Ship.SyncLine())
+	assert.Equal(t, "3 commits, signed", report.Ship.CommitsLine())
+	assert.Equal(t, "merged into main at bbbbbbb, pushed", report.Ship.ResultLine())
+}
+
+func TestBuildReportShowsThePlannedRecipeBeforeShip(t *testing.T) {
+	t.Parallel()
+	run := &Run{
+		Slug:     "demo",
+		Status:   Done,
+		Settings: RunSettings{Ship: []string{"sign", "pr"}},
+	}
+
+	report := BuildReport(run, ReportCounts{})
+
+	require.NotNil(t, report.Ship)
+	assert.False(t, report.Ship.Ran)
+	assert.Equal(t, "sign, pr", report.Ship.RecipeLine())
+	assert.Empty(t, report.Ship.CommitsLine())
+	assert.Empty(t, report.Ship.ResultLine())
+	assert.Equal(t, "none", report.Ship.SyncLine())
+}
+
+func TestBuildReportWithoutAShipHasNoShipSection(t *testing.T) {
+	t.Parallel()
+	report := BuildReport(&Run{Slug: "demo", Status: Done}, ReportCounts{})
+
+	assert.Nil(t, report.Ship)
 }

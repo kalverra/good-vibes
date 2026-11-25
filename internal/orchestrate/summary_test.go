@@ -493,3 +493,67 @@ func TestBuildSummaryExcludesCloseCheckpointFromPhaseCounts(t *testing.T) {
 		"Phase totals: 2 checkpoints, 2m40s, $0.38, 2800 input / 550 output / 800 cache read / 280 cache write tokens")
 	assert.Contains(t, summary, "Checkpoints: task-3, final Review fixes: 0 Integration checks: 0")
 }
+
+func TestBuildSummaryWritesThePlannedShip(t *testing.T) {
+	t.Parallel()
+	run := summaryDoneRun()
+	run.Settings.Ship = []string{"sign", "merge"}
+	run.Sync = &orchestrate.SyncState{From: "aaaaaaa", To: "bbbbbbb", Resolved: []string{"a.go"}}
+
+	summary := orchestrate.BuildSummary(run, summaryTodo(), summaryDoneHandoffs())
+
+	assert.Contains(t, summary, "## Ship\n\n")
+	assert.Contains(t, summary, "- Sync: base aaaaaaa → bbbbbbb; resolved a.go\n")
+	assert.Contains(t, summary, "- Recipe: sign, merge\n")
+	assert.NotContains(t, summary, "- Commits:")
+	assert.NotContains(t, summary, "- Result:")
+}
+
+func TestBuildSummaryWritesTheShipResult(t *testing.T) {
+	t.Parallel()
+	run := summaryDoneRun()
+	run.Settings.Ship = []string{"sign", "merge"}
+	run.BaseBranch = "main"
+	run.Sync = &orchestrate.SyncState{From: "aaaaaaa", To: "bbbbbbb"}
+	run.Ship = &orchestrate.ShipState{
+		Commits:      3,
+		Signed:       true,
+		Merged:       "bbbbbbb",
+		MergedBranch: "main",
+		Pushed:       true,
+	}
+
+	summary := orchestrate.BuildSummary(run, summaryTodo(), summaryDoneHandoffs())
+
+	assert.Contains(t, summary, "- Sync: main aaaaaaa → bbbbbbb\n")
+	assert.Contains(t, summary, "- Commits: 3 commits, signed\n")
+	assert.Contains(t, summary, "- Result: merged into main at bbbbbbb, pushed\n")
+	assert.NotContains(t, summary, "- Recipe:")
+}
+
+func TestRefreshRunSummaryReplacesOnlyTheShipSection(t *testing.T) {
+	t.Parallel()
+	dir := t.TempDir()
+	run := summaryDoneRun()
+	run.Settings.Ship = []string{"merge"}
+	run.BaseBranch = "main"
+	store := orchestrate.NewStore(dir)
+	path := filepath.Join(store.Dir(run.ID), change.SummaryFile)
+	seed := "---\nslug: rate-limit-api\n---\n\n# Run summary: rate-limit-api\n\n" +
+		"## Ship\n\n- Sync: none\n- Recipe: merge\n\n## Docs checked\n\n- docs/a.md — updated\n"
+	require.NoError(t, fsx.WriteFile(path, []byte(seed)))
+
+	run.Ship = &orchestrate.ShipState{
+		Commits:      2,
+		Merged:       "bbbbbbb",
+		MergedBranch: "main",
+	}
+	require.NoError(t, orchestrate.RefreshRunSummary(dir, run))
+
+	updated := readFile(t, path)
+	assert.Contains(t, updated, "- Commits: 2 commits, unsigned\n")
+	assert.Contains(t, updated, "- Result: merged into main at bbbbbbb\n")
+	assert.NotContains(t, updated, "- Recipe:")
+	assert.Contains(t, updated, "## Docs checked\n\n- docs/a.md — updated\n",
+		"the rest of the summary stays as written")
+}
