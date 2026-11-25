@@ -249,4 +249,8 @@ configured command)
       pre-checks before each worker turn. Amend `GLOSSARY.md`: change the Pre-check definition so it runs before
       `implement` starts an agent, and again before each worker turn when its config sets `each_turn`. Run
       `good-vibes docs lint`.
-- [ ] Docs: update `docs/concepts/orchestrated-runs.md` with the per-turn check and its stop.
+- [x] Docs: update `docs/concepts/orchestrated-runs.md` with the per-turn check and its stop.
+
+## Reviews
+
+- [x] Final review: claude@claude-sonnet-5-5

@@ -25,10 +25,10 @@ covers:
   - internal/tui/styles.go
   - internal/watch
 budget:
-  max_lines: 1270
+  max_lines: 1277
   max_spans_per_100_lines: 70
   extra_fences: [toml, sh, markdown]
-  reason: The run loop has many knobs and no reference doc yet; the diff-packet layout, saved prompt, and recipe readiness checks need describing here until a run-loop reference exists.
+  reason: The run loop has many knobs and no reference doc yet; the diff-packet layout, saved prompt, per-turn pre-check stop, and recipe readiness checks need describing here until a run-loop reference exists.
 ---
 
 # Orchestrated runs
@@ -171,6 +171,12 @@ unchanged. Both paths read the current merged user and project checks rather tha
 environment lets the same resume proceed. `--print` and `--print --resume` never run a check. The
 [configuration reference](../reference/config.md#pre-checks) covers the fields, merges, and validation.
 
+A run also repeats the checks opted into `each_turn` before every worker turn, including the note-fix turn, from the run
+worktree rather than the project root. That is where the worker writes, so a host gate that lapsed mid-run is caught
+before the turn spends anything. A failure stops the run before the turn: the cursor stays at the work step, no worker
+turn starts, and the report carries the check's output and remedy. A plain resume runs the start checks, then the same
+turn, which goes ahead once the cause is fixed.
+
 After the configured checks, a run adds the built-in checks its ship recipe needs. A resume reads the recipe the run
 saved, so an old run keeps the checks it started with. The same failure list reports both kinds, and a failed built-in
 check also stops the run before the claim and the worktree.
@@ -281,14 +287,14 @@ single session and a bare worker tier use.
 A run works one task at a time:
 
 1. It re-reads `design.md` and matches the current task by text. If the text changed, the run stops.
-2. The worker implements the task. The first turn of its conversation carries the task context, the design without its
-   `## TODO` or `## Reviews`, and the forward-looking sections of the latest handoff; fix rounds omit those documents
-   and point at `design.md` on disk. The prompt marks later open tasks as off-limits so the worker does not implement
-   them early. It also asks for the task note at `changes/<slug>/handoffs/notes/task-<n>.md`, with `Done`, `Deviations`,
-   `Open issues`, `Next-phase notes`, and optional `Commit`, written last and rewritten on a fix round. The task turn
-   may correct the design's approach or risks in place; no turn may reword a task. It stops only when a task is wrong or
-   the design cannot work, and stale design prose is corrected in place. See
-   [worker sessions and prompt context](#worker-sessions-and-prompt-context).
+2. The binary repeats the pre-checks opted into `each_turn` from the worktree, then the worker implements the task. The
+   first turn of its conversation carries the task context, the design without its `## TODO` or `## Reviews`, and the
+   forward-looking sections of the latest handoff; fix rounds omit those documents and point at `design.md` on disk. The
+   prompt marks later open tasks as off-limits so the worker does not implement them early. It also asks for the task
+   note at `changes/<slug>/handoffs/notes/task-<n>.md`, with `Done`, `Deviations`, `Open issues`, `Next-phase notes`,
+   and optional `Commit`, written last and rewritten on a fix round. The task turn may correct the design's approach or
+   risks in place; no turn may reword a task. It stops only when a task is wrong or the design cannot work, and stale
+   design prose is corrected in place. See [worker sessions and prompt context](#worker-sessions-and-prompt-context).
 3. It checks the task note after every worker turn for that task. A missing note or an empty `Done` gets one short
    note-fix turn in the live session, saved as `NoteAsked` on the run. That turn sits outside `max_rounds` and
    `implement.verify.max_fails`: a forgotten note is not a broken tree. If the note is still missing, the binary writes
@@ -1227,7 +1233,8 @@ the close-out state, and the summary path.
 ## Stopping and observing
 
 A run stops on `max_rounds`, `implement.verify.max_fails`, three identical verify failures, two unchanged fix turns, a
-harness error, a per-call timeout (`implement.call_timeout`), or a whole-run limit (`implement.max_run_duration`).
+failed per-turn pre-check, a harness error, a per-call timeout (`implement.call_timeout`), or a whole-run limit
+(`implement.max_run_duration`).
 `--resume` continues the newest run, and `--run <id>` continues a named one. Every worker and reviewer turn leaves a
 transcript under `.good-vibes/runs/<id>/`: `worker-p<n>-t<n>-a<n>.log` for a task,
 `worker-note-p<n>-t<n>.log` for a note-fix turn, `worker-p<n>-review-a<n>.log` for a phase review fix,
