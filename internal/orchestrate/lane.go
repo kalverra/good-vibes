@@ -31,7 +31,7 @@ type lane struct {
 	// rec builds this lane's events and sends its display updates.
 	rec *recorder
 	// store is where this lane keeps its position and checkpoints.
-	store laneProgress
+	store laneStore
 	// scope names this lane among the others in its run.
 	scope laneScope
 	// worktree is the tree this lane edits and verifies.
@@ -61,11 +61,6 @@ type lane struct {
 	lastVerify gate.Result
 	// active is the round loop currently running on this lane.
 	active *roundSpec
-
-	// taskMu guards the active task's usage, which reviewer turns update in
-	// parallel.
-	taskMu        sync.Mutex
-	windowStarted time.Time
 }
 
 // newRunLane builds the run's single lane on the run worktree.
@@ -202,28 +197,20 @@ func (l *lane) reviewerAdapters() []harness.Adapter {
 // snapshotInFlight updates the open window's duration to the wall-clock time
 // since start.
 func (l *lane) snapshotInFlight() {
-	l.taskMu.Lock()
-	defer l.taskMu.Unlock()
-	if l.cur() != nil && l.cur().InFlight != nil && !l.windowStarted.IsZero() {
-		l.cur().InFlight.DurationMS = max(l.r.opts.Now().Sub(l.windowStarted), 0).Milliseconds()
-	}
+	l.recorder().snapshotWindow()
 }
 
-// save persists this lane's progress through its store.
+// save persists this lane's progress through its recorder.
 func (l *lane) save() error {
-	l.snapshotInFlight()
-	return l.store.save()
+	return l.recorder().Save()
 }
 
 // setStep records the kind of turn in flight. Reviewer turns run in parallel on
-// one lane, and a group lane's save marshals every lane, so the write holds the
-// run lock that save holds while it encodes the record.
+// one lane, so the write holds the run lock that save holds while it encodes.
 func (l *lane) setStep(step string) {
-	l.r.mu.Lock()
-	if cur := l.cur(); cur != nil {
+	l.recorder().Update(func(cur *Cursor) {
 		cur.Step = step
-	}
-	l.r.mu.Unlock()
+	})
 }
 
 // saveStep records the step and saves the lane before its turn runs.
@@ -234,28 +221,13 @@ func (l *lane) saveStep(step string) error {
 
 // beginTask starts an in-flight usage window for one task.
 func (l *lane) beginTask() {
-	l.taskMu.Lock()
-	defer l.taskMu.Unlock()
-	l.windowStarted = l.r.opts.Now()
-	l.cur().InFlight = &Usage{}
+	l.recorder().BeginWindow()
 }
 
-// closeWindow closes the active task window, sets its duration from
-// the start time, clears InFlight, and returns the closed usage.
+// closeWindow closes the active task window, sets its duration from the start
+// time, clears InFlight, and returns the closed usage.
 func (l *lane) closeWindow() Usage {
-	l.taskMu.Lock()
-	defer l.taskMu.Unlock()
-	inFlight := l.cur().InFlight
-	if inFlight == nil {
-		return Usage{}
-	}
-	if !l.windowStarted.IsZero() {
-		inFlight.DurationMS = max(l.r.opts.Now().Sub(l.windowStarted), 0).Milliseconds()
-	}
-	closed := *inFlight
-	l.cur().InFlight = nil
-	l.windowStarted = time.Time{}
-	return closed
+	return l.recorder().CloseWindow()
 }
 
 // spendWindow runs fn inside a usage window of its own and returns what fn
@@ -264,10 +236,7 @@ func (l *lane) closeWindow() Usage {
 // already open, fn's spend lands there and the returned usage is empty, so
 // nothing counts twice.
 func (l *lane) spendWindow(fn func() error) (Usage, error) {
-	l.taskMu.Lock()
-	open := l.cur().InFlight != nil
-	l.taskMu.Unlock()
-	if open {
+	if l.recorder().windowOpen() {
 		return Usage{}, fn()
 	}
 	l.beginTask()
@@ -301,20 +270,13 @@ func (l *lane) clearRoleSessions() {
 
 // clearTask clears any active in-flight window without saving it.
 func (l *lane) clearTask() {
-	l.taskMu.Lock()
-	defer l.taskMu.Unlock()
-	l.windowStarted = time.Time{}
-	l.cur().InFlight = nil
+	l.recorder().ClearWindow()
 }
 
 // addRoleUsage folds one harness usage delta into the active window under a
 // model bucket.
 func (l *lane) addRoleUsage(role, model string, usage harness.Usage) {
-	l.taskMu.Lock()
-	defer l.taskMu.Unlock()
-	if inFlight := l.cur().InFlight; inFlight != nil {
-		inFlight.Record(role, model, usage)
-	}
+	l.recorder().Record(role, model, usage)
 }
 
 // recordUsage folds one usage delta into the active window and tells the
@@ -349,11 +311,7 @@ func (l *lane) usageModel(spec Role, usage harness.Usage) string {
 
 // addRoleDuration records one turn's wall-clock time against its role.
 func (l *lane) addRoleDuration(role string, duration time.Duration) {
-	l.taskMu.Lock()
-	defer l.taskMu.Unlock()
-	if inFlight := l.cur().InFlight; inFlight != nil {
-		inFlight.RecordTurn(role, duration)
-	}
+	l.recorder().RecordTurn(role, duration)
 }
 
 // agentRole names a role's Herdr agent. Every lane adds its phase so a new
@@ -1926,26 +1884,27 @@ func (l *lane) settleChecks(into *[]CheckState) {
 	if into == nil {
 		return
 	}
-	l.r.mu.Lock()
-	rows := append([]CheckState(nil), (*into)...)
-	l.r.mu.Unlock()
+	var rows []CheckState
+	l.recorder().Update(func(*Cursor) {
+		rows = append([]CheckState(nil), (*into)...)
+	})
 	l.observe(EventCheck, func(event *Event) {
 		event.Checks = rows
 	})
 }
 
 // updateChecks applies mutate to this lane's check rows and saves the record.
-// It holds the run lock across the write and the encode, so parallel checks and
-// parallel lanes cannot lose a row update.
+// The recorder holds the run lock across the write, the lane copy, and the
+// encode, so parallel checks and parallel lanes cannot lose a row update.
 func (l *lane) updateChecks(
 	into *[]CheckState,
 	mutate func([]CheckState) []CheckState,
 ) error {
-	l.r.mu.Lock()
-	*into = mutate(*into)
-	rows := append([]CheckState(nil), (*into)...)
-	err := l.store.saveLocked()
-	l.r.mu.Unlock()
+	var rows []CheckState
+	err := l.recorder().SaveWith(func(*Cursor) {
+		*into = mutate(*into)
+		rows = append([]CheckState(nil), (*into)...)
+	})
 	if err != nil {
 		l.r.report("warning: save verify checks: %v", err)
 		return err

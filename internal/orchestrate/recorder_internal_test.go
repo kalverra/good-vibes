@@ -1,6 +1,7 @@
 package orchestrate
 
 import (
+	"sync"
 	"testing"
 	"time"
 
@@ -8,6 +9,7 @@ import (
 	"github.com/stretchr/testify/require"
 
 	"github.com/kalverra/good-vibes/internal/gitx"
+	"github.com/kalverra/good-vibes/internal/harness"
 )
 
 // TestRecorderEmitCarriesLanePosition builds one event from every lane shape a
@@ -187,6 +189,52 @@ func TestRecorderEmitKeepsMutation(t *testing.T) {
 	assert.Equal(t, "gv", observer.events[0].Detail)
 	assert.Equal(t, "one line", observer.events[0].Log)
 	assert.Equal(t, 2, observer.events[0].Phase, "the mutation keeps the lane position")
+}
+
+// TestRecorderRecordDuringSave drives reviewer usage writes while the lane
+// saves. Run it with -race to catch a window write outside windowMu or a save
+// that encodes a window another goroutine is still updating.
+func TestRecorderRecordDuringSave(t *testing.T) {
+	t.Parallel()
+	runs := NewStore(t.TempDir())
+	run, err := runs.New("lane-recorder", "careful", time.Now())
+	require.NoError(t, err)
+	r := &runner{
+		run:  run,
+		runs: runs,
+		opts: Options{Slug: "lane-recorder", Now: time.Now},
+	}
+	rec := r.runRecorder()
+	rec.BeginWindow()
+	rec.Record("reviewer-1", "model", harness.Usage{InputTokens: 1, OutputTokens: 1})
+
+	const writers = 4
+	var wg sync.WaitGroup
+	stop := make(chan struct{})
+	for range writers {
+		wg.Go(func() {
+			for {
+				select {
+				case <-stop:
+					return
+				default:
+					rec.Record("reviewer-1", "model", harness.Usage{InputTokens: 1, OutputTokens: 1})
+					rec.RecordTurn("reviewer-1", time.Millisecond)
+				}
+			}
+		})
+	}
+	for range 25 {
+		require.NoError(t, rec.Save())
+	}
+	close(stop)
+	wg.Wait()
+	require.NoError(t, rec.Save())
+
+	loaded, err := runs.Load(run.ID)
+	require.NoError(t, err)
+	require.NotNil(t, loaded.InFlight)
+	assert.Positive(t, loaded.InFlight.InputTokens, "the saved window keeps the recorded usage")
 }
 
 // recorderRunner builds the smallest runner a recorder test needs.

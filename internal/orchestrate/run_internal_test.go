@@ -422,8 +422,8 @@ func TestApplyRunRolesNewRunUsesPickedLineup(t *testing.T) {
 	assert.Equal(t, picked, *r.run.Roles)
 }
 
-// lockObserver locks the run's save mutex while it receives an event. If a
-// state trigger were sent under that lock, the run would deadlock.
+// lockObserver locks the run's save mutex while it receives an event. If an
+// event were sent under that lock, the run would deadlock.
 type lockObserver struct {
 	runner *runner
 	runID  string
@@ -438,7 +438,10 @@ func (o *lockObserver) Observe(event Event) {
 	o.kinds = append(o.kinds, event.Kind)
 }
 
-func TestSaveEmitsStateOutsideRunLock(t *testing.T) {
+// TestSavesEmitOutsideRunLock drives every saving path and proves no event is
+// sent while the run lock is held. The timeout catches a save that emits under
+// r.mu, because the observer would block on that same lock.
+func TestSavesEmitOutsideRunLock(t *testing.T) {
 	t.Parallel()
 	runs := NewStore(t.TempDir())
 	run, err := runs.New("rate-limit-api", "careful", time.Now())
@@ -450,6 +453,7 @@ func TestSaveEmitsStateOutsideRunLock(t *testing.T) {
 		runs: runs,
 	}
 	observer.runner = r
+	r.seq = newRunLane(r, nil, nil)
 
 	save := func(name string, fn func() error) {
 		t.Helper()
@@ -459,16 +463,29 @@ func TestSaveEmitsStateOutsideRunLock(t *testing.T) {
 		case err := <-done:
 			require.NoError(t, err)
 		case <-time.After(5 * time.Second):
-			t.Fatalf("%s sent EventState while r.mu was held", name)
+			t.Fatalf("%s sent an event while r.mu was held", name)
 		}
 	}
 
 	save("save", r.save)
-
+	save("saveWith", func() error {
+		return r.runRecorder().SaveWith(func(cur *Cursor) {
+			cur.Step = StepVerify
+		})
+	})
+	save("updateChecks", func() error {
+		rows := []CheckState{{Name: "one", State: CheckQueued}}
+		return r.seq.updateChecks(&rows, func([]CheckState) []CheckState {
+			return rows
+		})
+	})
 	r.run.Group = &GroupState{Lanes: []LaneState{{}}}
-	save("saveLane", func() error { return r.saveLane(r.runRecorder(), 0, LaneState{}) })
+	group := newRecorder(r, &groupProgress{r: r, index: 0, state: &r.run.Group.Lanes[0]}, 1,
+		func() limits { return limits{} })
+	save("group save", group.Save)
 
-	assert.Equal(t, []EventKind{EventState, EventState}, observer.kinds)
+	assert.Contains(t, observer.kinds, EventState)
+	assert.Contains(t, observer.kinds, EventCheck)
 	assert.Equal(t, run.ID, observer.runID)
 }
 

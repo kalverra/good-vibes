@@ -1291,37 +1291,11 @@ func (r *runner) stopContext(ctx context.Context) error {
 	return r.stop("canceled")
 }
 
-// save persists the run. A display reloads the run view after a successful
-// save, so the trigger is sent once r.mu is released.
+// save persists the run through the run lane's recorder. A display reloads the
+// run view after a successful save, so the trigger is sent once r.mu is
+// released.
 func (r *runner) save() error {
-	r.mu.Lock()
-	if r.seq != nil {
-		r.seq.snapshotInFlight()
-	}
-	err := r.runs.Save(r.run)
-	r.mu.Unlock()
-	if err == nil {
-		r.runRecorder().Emit(EventState, nil)
-	}
-	return err
-}
-
-// saveLane copies a group lane's state into the run record and saves it. It
-// sends the state trigger through the saving lane's recorder after releasing
-// r.mu, so the event carries that lane's cursor.
-func (r *runner) saveLane(rec *recorder, index int, state LaneState) error {
-	r.mu.Lock()
-	if r.run.Group == nil || index < 0 || index >= len(r.run.Group.Lanes) {
-		r.mu.Unlock()
-		return errors.New("save lane: run has no group lane to save")
-	}
-	r.run.Group.Lanes[index] = cloneLaneState(state)
-	err := r.runs.Save(r.run)
-	r.mu.Unlock()
-	if err == nil {
-		rec.Emit(EventState, nil)
-	}
-	return err
+	return r.runRecorder().Save()
 }
 
 // halted reports whether any lane asked the run to stop.

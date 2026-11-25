@@ -1,6 +1,12 @@
 package orchestrate
 
-import "github.com/kalverra/good-vibes/internal/herdr"
+import (
+	"sync"
+	"time"
+
+	"github.com/kalverra/good-vibes/internal/harness"
+	"github.com/kalverra/good-vibes/internal/herdr"
+)
 
 // limits are the budget fields every event carries.
 type limits struct {
@@ -10,20 +16,21 @@ type limits struct {
 	MaxVerifyFails int
 }
 
-// progressSink is where a recorder reads its cursor. Only it differs by lane
-// kind: the run record for the run lane, a lane record for a group lane.
-type progressSink interface {
-	cursor() *Cursor
-}
-
-// recorder builds one lane's events and sends its display updates. It reads the
-// lane's cursor and budgets at send time, so an event never carries another
-// lane's position or an old verify count.
+// recorder owns one lane's progress record, usage window, events, and saves. It
+// reads the lane's cursor and budgets at send time, so an event never carries
+// another lane's position or an old verify count.
 type recorder struct {
 	r      *runner
 	sink   progressSink
 	lane   int           // scope.number: 0 for the run lane
 	limits func() limits // round and verify budgets of the loop the lane is in
+
+	// windowMu guards Cursor.InFlight and windowStarted. A save holds it across
+	// the encode, so a reviewer's usage write cannot land in a half-saved
+	// record. The order is r.mu then windowMu: Record and RecordTurn take only
+	// windowMu, so the pair cannot deadlock.
+	windowMu      sync.Mutex
+	windowStarted time.Time
 }
 
 // newRecorder builds a recorder for one lane.
@@ -84,5 +91,125 @@ func (c *recorder) Event() herdr.Event {
 		TaskText:  cur.TaskText,
 		Round:     cur.Round,
 		MaxRounds: lim.MaxRounds,
+	}
+}
+
+// Save writes this lane's progress into the run record and encodes it. It sends
+// the state trigger after releasing both locks, so a display reload never runs
+// under them.
+func (c *recorder) Save() error { return c.save(nil, true) }
+
+// SaveWith applies mutate to the cursor and saves in one hold of the run lock,
+// so no other save or check update can land between the write and the encode.
+// It sends no state trigger: check rows and turn steps are already on their own
+// events, and a verify would otherwise reload a display once per check.
+func (c *recorder) SaveWith(mutate func(*Cursor)) error { return c.save(mutate, false) }
+
+// Update applies mutate to the cursor under the run lock without saving.
+func (c *recorder) Update(mutate func(*Cursor)) {
+	c.r.mu.Lock()
+	defer c.r.mu.Unlock()
+	mutate(c.sink.cursor())
+}
+
+// save holds the run lock, then the window lock, refreshes the open window's
+// duration, copies the lane into the record, and encodes it. Holding windowMu
+// across the encode makes "do not save while reviewers record usage" a lock
+// rather than a comment. notify sends the state trigger after both locks are
+// released.
+func (c *recorder) save(mutate func(*Cursor), notify bool) error {
+	c.r.mu.Lock()
+	cur := c.sink.cursor()
+	if mutate != nil {
+		mutate(cur)
+	}
+	c.windowMu.Lock()
+	c.refreshWindowLocked(cur)
+	err := c.sink.put(c.r.run)
+	if err == nil {
+		err = c.r.runs.Save(c.r.run)
+	}
+	c.windowMu.Unlock()
+	c.r.mu.Unlock()
+	if err == nil && notify {
+		c.Emit(EventState, nil)
+	}
+	return err
+}
+
+// BeginWindow starts an in-flight usage window for one task.
+func (c *recorder) BeginWindow() {
+	c.windowMu.Lock()
+	defer c.windowMu.Unlock()
+	c.windowStarted = c.r.opts.Now()
+	c.sink.cursor().InFlight = &Usage{}
+}
+
+// CloseWindow closes the active task window, sets its duration from the start
+// time, clears InFlight, and returns the closed usage.
+func (c *recorder) CloseWindow() Usage {
+	c.windowMu.Lock()
+	defer c.windowMu.Unlock()
+	cur := c.sink.cursor()
+	inFlight := cur.InFlight
+	if inFlight == nil {
+		return Usage{}
+	}
+	if !c.windowStarted.IsZero() {
+		inFlight.DurationMS = max(c.r.opts.Now().Sub(c.windowStarted), 0).Milliseconds()
+	}
+	closed := *inFlight
+	cur.InFlight = nil
+	c.windowStarted = time.Time{}
+	return closed
+}
+
+// ClearWindow clears any active in-flight window without saving it.
+func (c *recorder) ClearWindow() {
+	c.windowMu.Lock()
+	defer c.windowMu.Unlock()
+	c.windowStarted = time.Time{}
+	c.sink.cursor().InFlight = nil
+}
+
+// Record folds one harness usage delta into the active window under a model
+// bucket.
+func (c *recorder) Record(role, model string, usage harness.Usage) {
+	c.windowMu.Lock()
+	defer c.windowMu.Unlock()
+	if inFlight := c.sink.cursor().InFlight; inFlight != nil {
+		inFlight.Record(role, model, usage)
+	}
+}
+
+// RecordTurn records one turn's wall-clock time against its role.
+func (c *recorder) RecordTurn(role string, duration time.Duration) {
+	c.windowMu.Lock()
+	defer c.windowMu.Unlock()
+	if inFlight := c.sink.cursor().InFlight; inFlight != nil {
+		inFlight.RecordTurn(role, duration)
+	}
+}
+
+// snapshotWindow refreshes the open window's duration without saving, so a stop
+// encodes the time elapsed at the stop.
+func (c *recorder) snapshotWindow() {
+	c.windowMu.Lock()
+	defer c.windowMu.Unlock()
+	c.refreshWindowLocked(c.sink.cursor())
+}
+
+// windowOpen reports whether an in-flight window is open.
+func (c *recorder) windowOpen() bool {
+	c.windowMu.Lock()
+	defer c.windowMu.Unlock()
+	return c.sink.cursor().InFlight != nil
+}
+
+// refreshWindowLocked sets the open window's duration from the wall clock. The
+// caller holds windowMu.
+func (c *recorder) refreshWindowLocked(cur *Cursor) {
+	if cur.InFlight != nil && !c.windowStarted.IsZero() {
+		cur.InFlight.DurationMS = max(c.r.opts.Now().Sub(c.windowStarted), 0).Milliseconds()
 	}
 }

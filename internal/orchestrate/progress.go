@@ -1,6 +1,7 @@
 package orchestrate
 
 import (
+	"errors"
 	"fmt"
 	"path/filepath"
 
@@ -9,31 +10,41 @@ import (
 	"github.com/kalverra/good-vibes/internal/gitx"
 )
 
-// laneProgress is where a lane keeps its position and checkpoints. The run lane
-// writes the run record; a group lane writes its own lane record.
-type laneProgress interface {
+// progressSink is where a recorder keeps its cursor and saves it. Only it
+// differs by lane kind: the run record for the run lane, a lane record for a
+// group lane.
+type progressSink interface {
 	// cursor is the lane's position, sessions, and checkpoints.
 	cursor() *Cursor
+	// setStatus records a lane status. The run record ignores it.
+	setStatus(string)
+	// put copies the sink's live state into the run record. The recorder calls
+	// it while it holds the runner's lock.
+	put(run *Run) error
+}
+
+// laneBranch is the progress a lane keeps outside the recorder. Branch, base,
+// head, commit, and the command environment are not recording.
+type laneBranch interface {
 	// branch is the lane's branch.
 	branch() string
 	// base is the commit the lane branched from.
 	base() string
 	// head is the commit the branch should point at now.
 	head() string
-	// setStatus records a lane status. The run record ignores it.
-	setStatus(string)
-	// save persists the lane's progress.
-	save() error
-	// saveLocked encodes the lane's progress. The caller holds the runner's
-	// lock, so a concurrent check update cannot land between the write and the
-	// encode.
-	saveLocked() error
 	// commit turns approved checkpoints into commits, or leaves them to landing.
 	commit() error
 	// envProfile is the saved environment for the lane's commands.
 	envProfile() []string
 	// setEnvProfile saves the environment for the lane's commands.
 	setEnvProfile([]string)
+}
+
+// laneStore is everything a lane saves: the recorder's sink and the branch
+// data the lane reads for itself.
+type laneStore interface {
+	progressSink
+	laneBranch
 }
 
 // runProgress is the run record's progress. It reads r.run on every call, so a
@@ -55,11 +66,8 @@ func (p *runProgress) head() string {
 // setStatus is a no-op: the run record has its own status.
 func (p *runProgress) setStatus(string) {}
 
-// save persists the run record.
-func (p *runProgress) save() error { return p.r.save() }
-
-// saveLocked persists the run record while the caller holds the run lock.
-func (p *runProgress) saveLocked() error { return p.r.runs.Save(p.r.run) }
+// put is a no-op: the run record's cursor is the sink's cursor.
+func (p *runProgress) put(*Run) error { return nil }
 
 // commit writes real commits when implement.commit asks for them.
 func (p *runProgress) commit() error { return p.r.materialize() }
@@ -79,7 +87,6 @@ type groupProgress struct {
 	r     *runner
 	index int
 	state *LaneState
-	rec   *recorder
 }
 
 func (p *groupProgress) cursor() *Cursor { return &p.state.Cursor }
@@ -90,14 +97,14 @@ func (p *groupProgress) head() string    { return p.r.run.Group.Base }
 // setStatus records the lane far enough for a resume to see it.
 func (p *groupProgress) setStatus(status string) { p.state.Status = status }
 
-// save copies the lane state into the run record.
-func (p *groupProgress) save() error { return p.r.saveLane(p.rec, p.index, *p.state) }
-
-// saveLocked copies the lane state into the run record and encodes it while the
-// caller holds the run lock.
-func (p *groupProgress) saveLocked() error {
-	p.r.run.Group.Lanes[p.index] = cloneLaneState(*p.state)
-	return p.r.runs.Save(p.r.run)
+// put copies the lane state into the run record. The recorder holds the run
+// lock, so a concurrent save cannot write a half-updated lane.
+func (p *groupProgress) put(run *Run) error {
+	if run.Group == nil || p.index < 0 || p.index >= len(run.Group.Lanes) {
+		return errors.New("save lane: run has no group lane to save")
+	}
+	run.Group.Lanes[p.index] = cloneLaneState(*p.state)
+	return nil
 }
 
 // commit leaves commits to landing, which writes one per phase.
@@ -147,7 +154,6 @@ func newGroupLane(
 		warmer: r.opts.warmer,
 	}
 	l.rec = newRecorder(r, store, l.scope.number, l.limits)
-	store.rec = l.rec
 	if err := l.useRoles(roles); err != nil {
 		return nil, err
 	}

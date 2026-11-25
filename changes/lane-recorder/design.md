@@ -97,7 +97,7 @@ type limits struct {
 type progressSink interface {
 	cursor() *Cursor
 	setStatus(string)  // the run record ignores it
-	put(run *Run)      // copy into the run record; caller is the recorder, under r.mu
+	put(run *Run) error // copy into the run record; caller is the recorder, under r.mu
 }
 
 func (c *recorder) Emit(kind EventKind, mutate func(*Event)) // the one event builder
@@ -120,7 +120,9 @@ nil check in `runner.maxRounds`.
 
 The rest of `laneProgress` (branch, base, head, commit, env profile) is not recording. It stays on the lane as
 `laneBranch`, implemented by the same two structs. `save` and `saveLocked` leave it; `cursor`, `setStatus`, and `put`
-move to `progressSink`.
+move to `progressSink`. A lane keeps one `store` of a combined `laneStore` interface that embeds both, so a test lane
+still sets one field. `SaveWith` is the quiet save: it sends no `EventState`, so a check update does not reload a
+display once per check.
 
 ```mermaid
 classDiagram
@@ -289,7 +291,7 @@ Complexity: high (moves three locks into one module across parallel reviewers, p
 where a wrong order deadlocks or races) Risk: medium (no layout change, but a wrong save loses progress on a stop;
 resume, check-row, and group tests plus `-race` cover it)
 
-- [ ] Move saving into the recorder: `Save`, `Update`, and `SaveWith` with the `r.mu` → `windowMu` order, and the window
+- [x] Move saving into the recorder: `Save`, `Update`, and `SaveWith` with the `r.mu` → `windowMu` order, and the window
       methods with `windowMu` held across the encode. Split `laneProgress` into `progressSink` and `laneBranch`, delete
       `saveLocked`, `runner.saveLane`, and the hand-taken `r.mu` in `setStep`, `settleChecks`, and `updateChecks`. Make
       `runner.save` call the run lane recorder. Add the race test for reviewers recording while the lane saves and the
