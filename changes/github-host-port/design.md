@@ -217,7 +217,7 @@ tests and the manual alias check carry the rest)
       `resolveSSHHost`, and `SetSSHHostResolver`, and rename `gitx/permalink.go` to `history.go`. Make
       `fakePublishProvider` answer link questions. Add cli tests for both link modes, nil links, a non-repo dir, and
       `publish.provider = ""` with a literal GitHub remote.
-- [ ] Add the hostile `gh` and `ssh` PATH guard to `internal/cli/testmain_test.go`, and give every test it flags an
+- [x] Add the hostile `gh` and `ssh` PATH guard to `internal/cli/testmain_test.go`, and give every test it flags an
       offline fake `Links`, starting with `TestPRBodyClosedChangeOfflineWithoutRemote`,
       `TestRenderPRForRevisionOmitsRelativeLinksWithoutGitHubRemote`, and
       `TestPRSinglePublishReplayCleanupAndRevisionAwareBody`

@@ -52,6 +52,29 @@ func TestMain(m *testing.M) {
 	os.Exit(code)
 }
 
+// TestHostilePathIsFirst pins the guard TestMain installs. Tests must not reach
+// a real gh or ssh, so both scripts have to resolve ahead of the user's PATH.
+func TestHostilePathIsFirst(t *testing.T) {
+	t.Parallel()
+
+	if runtime.GOOS == "windows" {
+		t.Skip("the guard needs shell scripts")
+	}
+	entries := strings.Split(os.Getenv("PATH"), string(os.PathListSeparator))
+	if len(entries) == 0 || entries[0] == "" {
+		t.Fatal("PATH has no first entry")
+	}
+	for _, name := range []string{"gh", "ssh"} {
+		info, err := os.Stat(filepath.Join(entries[0], name)) //nolint:gosec // the test asserts on PATH entries
+		if err != nil {
+			t.Fatalf("%s is not first on PATH: %v", name, err)
+		}
+		if info.Mode().Perm()&0o111 == 0 {
+			t.Fatalf("%s on PATH is not executable", name)
+		}
+	}
+}
+
 // installHostilePath writes gh and ssh scripts that log their argv and answer
 // with a GitHub URL, then puts them first on PATH. It returns "" when the
 // platform cannot run shell scripts.
