@@ -229,6 +229,11 @@ func TestCloseoutSectionsRequiresOverviewMermaid(t *testing.T) {
 			wantErr: `"## Overview" is empty; include a mermaid diagram visualizing the overall changes`,
 		},
 		{
+			name:    "unclosed hint counts as empty",
+			body:    "# Close-out\n\n## Overview\n\n<!-- hint runs on\nand on\n\n" + tail,
+			wantErr: `"## Overview" is empty; include a mermaid diagram visualizing the overall changes`,
+		},
+		{
 			name:    "overview without mermaid fence",
 			body:    "# Close-out\n\n## Overview\n\nPlain prose without a diagram.\n\n" + tail,
 			wantErr: `"## Overview" must include a mermaid diagram visualizing the overall changes`,

@@ -7,7 +7,6 @@ import (
 	"io/fs"
 	"os"
 	"path/filepath"
-	"regexp"
 	"strings"
 
 	"github.com/kalverra/good-vibes/internal/docshape"
@@ -22,9 +21,6 @@ const CloseoutFile = "closeout.md"
 //
 //go:embed closeout_guide.md
 var CloseoutGuide string
-
-// htmlComment matches template hints, which do not count as content.
-var htmlComment = regexp.MustCompile(`(?s)<!--.*?-->`)
 
 // Closeout is a parsed closeout.md.
 type Closeout struct {
@@ -56,7 +52,7 @@ func (c *Closeout) Sections() ([]string, error) {
 	var problems []string
 	for _, name := range sections {
 		body, ok := markdown.SectionBody(c.Body, name)
-		body = strings.TrimSpace(htmlComment.ReplaceAllString(body, ""))
+		body = strings.TrimSpace(docshape.StripHints(body))
 		switch {
 		case !ok:
 			problems = append(problems, fmt.Sprintf(`missing "## %s"`, name))

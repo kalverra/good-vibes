@@ -196,7 +196,7 @@ Risk: low (compiler plus full-text check, golden, PR body, and summary tests cat
 Complexity: low (one regex rule moves and is applied at four known call sites, with the behavior table above as the
 spec) Risk: low (check output is pinned unchanged, and new tests pin each changed edge case and the ADR fix)
 
-- [ ] Add `StripHints` and `FitsInHint`. Move `lens`'s strip rule and `-->` guidance check onto them, and switch
+- [x] Add `StripHints` and `FitsInHint`. Move `lens`'s strip rule and `-->` guidance check onto them, and switch
       `Closeout.Sections` and the PR renderer from `change`'s `htmlComment` to `StripHints`, deleting both regexes, with
       the unclosed-comment tests
 - [ ] Strip hints from every proposal section `renderADR` copies, with a test that a lens guidance comment and a left

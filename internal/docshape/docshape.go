@@ -4,7 +4,13 @@
 // share the same names without a cycle. It does not parse markdown.
 package docshape
 
-import "strings"
+import (
+	"regexp"
+	"strings"
+)
+
+// htmlComment matches one closed HTML comment, across lines.
+var htmlComment = regexp.MustCompile(`(?s)<!--.*?-->`)
 
 // Section headings the flow writes and reads.
 const (
@@ -81,6 +87,22 @@ func IsStandardProposal(heading string) bool {
 		}
 	}
 	return false
+}
+
+// StripHints drops every closed HTML comment and cuts at an unclosed "<!--".
+// It does not trim.
+func StripHints(body string) string {
+	text := htmlComment.ReplaceAllString(body, "")
+	if before, _, ok := strings.Cut(text, "<!--"); ok {
+		return before
+	}
+	return text
+}
+
+// FitsInHint reports whether text can sit inside a hint comment without
+// ending it early.
+func FitsInHint(text string) bool {
+	return !strings.Contains(text, "-->")
 }
 
 // IsLensReserved reports whether a lens title collides with a flow heading,

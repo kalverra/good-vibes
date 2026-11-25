@@ -100,6 +100,51 @@ func TestIsStandardProposal(t *testing.T) {
 	}
 }
 
+func TestStripHints(t *testing.T) {
+	t.Parallel()
+	tests := []struct {
+		name string
+		body string
+		want string
+	}{
+		{name: "no comment", body: "Plain prose.\n", want: "Plain prose.\n"},
+		{name: "closed comment", body: "Before <!-- hint --> after.", want: "Before  after."},
+		{
+			name: "several closed comments",
+			body: "<!-- one -->A<!-- two -->B<!-- three -->",
+			want: "AB",
+		},
+		{
+			name: "multi-line comment",
+			body: "A\n<!-- line one\nline two -->\nB",
+			want: "A\n\nB",
+		},
+		{
+			name: "unclosed comment",
+			body: "Prose.\n<!-- hint runs on\nand on",
+			want: "Prose.\n",
+		},
+		{
+			name: "closed then unclosed",
+			body: "A<!-- one -->B<!-- still open",
+			want: "AB",
+		},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+			assert.Equal(t, tt.want, docshape.StripHints(tt.body))
+		})
+	}
+}
+
+func TestFitsInHint(t *testing.T) {
+	t.Parallel()
+	assert.True(t, docshape.FitsInHint("Name each attacker."))
+	assert.True(t, docshape.FitsInHint("A single > is fine."))
+	assert.False(t, docshape.FitsInHint("Use a comment --> carelessly."))
+}
+
 func TestIsLensReserved(t *testing.T) {
 	t.Parallel()
 	reserved := []string{

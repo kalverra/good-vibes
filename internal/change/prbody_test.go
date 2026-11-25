@@ -475,6 +475,39 @@ Strip the summary sentence from collapsible bodies and render un-splittable item
 			},
 		},
 		{
+			name: "unclosed hint cuts the rest of its section",
+			slug: "unclosed-hint",
+			files: change.MemSource{"docs/decisions/unclosed-hint.md": `---
+id: adr-unclosed-hint
+---
+
+## Context
+
+Visible context.
+<!-- hint that never closes
+Hidden context.
+
+## Decision
+
+Visible decision.
+
+## Consequences
+
+- **Easier:** Visible consequence.
+<!-- another hint that never closes
+- **Easier:** Hidden consequence.
+`},
+			contains: []string{
+				"## Intent\n\nVisible context. Visible decision.",
+				"## Changes\n\n- Visible consequence.",
+			},
+			absent: []string{
+				"Hidden context",
+				"Hidden consequence",
+				"hint that never closes",
+			},
+		},
+		{
 			name:    "empty ADR and proposal returns error",
 			slug:    "missing",
 			files:   change.MemSource{},

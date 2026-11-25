@@ -121,7 +121,7 @@ func buildPRIntent(contextBody, decisionBody string) string {
 }
 
 func extractOpeningParagraph(body string, skipMeta bool) string {
-	cleaned := htmlComment.ReplaceAllString(body, "")
+	cleaned := docshape.StripHints(body)
 	lines := strings.Split(cleaned, "\n")
 
 	var (
@@ -335,7 +335,7 @@ func precedingCaption(lines []string, fenceLine int) string {
 }
 
 func parseConsequences(body string) (details []detailsBlock, notes []string) {
-	cleaned := strings.TrimSpace(htmlComment.ReplaceAllString(body, ""))
+	cleaned := strings.TrimSpace(docshape.StripHints(body))
 	if cleaned == "" {
 		return nil, nil
 	}

@@ -6,18 +6,15 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
-	"regexp"
 	"slices"
 	"strings"
 
 	"github.com/kalverra/good-vibes/internal/config"
+	"github.com/kalverra/good-vibes/internal/docshape"
 	"github.com/kalverra/good-vibes/internal/frontmatter"
 	"github.com/kalverra/good-vibes/internal/markdown"
 	"github.com/kalverra/good-vibes/internal/templates"
 )
-
-// htmlComment matches one closed HTML comment, across lines.
-var htmlComment = regexp.MustCompile(`(?s)<!--.*?-->`)
 
 // Stage is one point in the flow a lens applies to.
 type Stage string
@@ -94,15 +91,11 @@ func (s Set) Unfilled(stage Stage, body string) []Gap {
 	return gaps
 }
 
-// stripComments drops HTML comments so a section that only holds the
-// scaffold's guidance still counts as empty. An unclosed comment runs to the
-// end of the section.
+// stripComments drops hints so a section that only holds the scaffold's
+// guidance still counts as empty. An unclosed hint runs to the end of the
+// section.
 func stripComments(body string) string {
-	text := htmlComment.ReplaceAllString(body, "")
-	if start := strings.Index(text, "<!--"); start >= 0 {
-		text = text[:start]
-	}
-	return strings.TrimSpace(text)
+	return strings.TrimSpace(docshape.StripHints(body))
 }
 
 // ReviewGuidance returns the "### Lens:" blocks for review-stage lenses, joined
@@ -179,7 +172,7 @@ func readGuidance(projectDir, guidance string) (string, error) {
 	switch {
 	case text == "":
 		return "", fmt.Errorf("guidance %s is empty", guidance)
-	case strings.Contains(text, "-->"):
+	case !docshape.FitsInHint(text):
 		return "", fmt.Errorf(
 			"guidance %s contains %q, which would end the scaffold comment",
 			guidance,
