@@ -59,6 +59,26 @@ func TestAreaStatusWithNoDeclaredAreas(t *testing.T) {
 	assert.Equal(t, []docs.UndeclaredArea{{Name: "tools", IDs: []string{"adr-tool"}}}, status.Undeclared)
 }
 
+func TestAreaStatusFlagsOverCap(t *testing.T) {
+	t.Parallel()
+	root := newProject(t, map[string]string{
+		"docs/decisions/a.md": adr("adr-a", "area: herdr\n"),
+		"docs/decisions/b.md": adr("adr-b", "area: herdr\n"),
+		"docs/decisions/c.md": adr("adr-c", "area: herdr\nreplaces: [adr-a]\n"),
+		"docs/decisions/d.md": adr("adr-d", "area: runs\n"),
+	})
+	cfg := areaConfig()
+	cfg.Lint.AreaMaxLive = 1
+
+	status := scanWith(t, root, cfg).AreaStatus()
+
+	require.Len(t, status.Areas, 2)
+	assert.Equal(t, docs.AreaCount{
+		Name: "herdr", Summary: "The Herdr desktop app and its core.", Live: 2, Replaced: 1, OverCap: true,
+	}, status.Areas[0])
+	assert.False(t, status.Areas[1].OverCap, "an area at the cap is not over it")
+}
+
 func TestSetAreaRewritesOnlyTheAreaLine(t *testing.T) {
 	t.Parallel()
 	root := newProject(t, map[string]string{

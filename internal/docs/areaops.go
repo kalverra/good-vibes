@@ -26,6 +26,9 @@ type AreaCount struct {
 	Summary  string `json:"summary"`
 	Live     int    `json:"live"`
 	Replaced int    `json:"replaced"`
+	// OverCap reports that Live passes docs.lint.area_max_live. A zero cap
+	// never sets it.
+	OverCap bool `json:"over_cap"`
 }
 
 // UndeclaredArea is an area name carried by ADRs but absent from docs.areas.
@@ -67,7 +70,9 @@ func (s Scan) AreaStatus() AreaStatus {
 		}
 	}
 	for _, name := range areaNameList(s.Areas) {
-		status.Areas = append(status.Areas, *counts[name])
+		count := *counts[name]
+		count.OverCap = s.AreaMaxLive > 0 && count.Live > s.AreaMaxLive
+		status.Areas = append(status.Areas, count)
 	}
 	sort.Strings(status.Unsorted)
 	for _, name := range areaNameList(undeclared) {

@@ -563,6 +563,33 @@ func TestProposeWithoutAreaOrReplacesOmitsKeys(t *testing.T) {
 	assert.NotContains(t, string(content), "replaces:")
 }
 
+func TestProposePrintsDeclaredAreas(t *testing.T) {
+	t.Parallel()
+	h := newHarness(t)
+	h.mustRun("init")
+	writeTestFile(t, h.path("good-vibes.toml"),
+		"[docs.areas.herdr]\nsummary = \"The Herdr app and its core.\"\n"+
+			"[docs.areas.runs]\nsummary = \"Orchestrated runs and their worktrees.\"\n")
+
+	out := h.mustRun("propose", "rate-limit-api")
+
+	assert.Contains(t, out, "areas:")
+	assert.Contains(t, out, "herdr")
+	assert.Contains(t, out, "The Herdr app and its core.")
+	assert.Contains(t, out, "runs")
+	assert.Contains(t, out, "Orchestrated runs and their worktrees.")
+}
+
+func TestProposeWithoutAreasPrintsNoList(t *testing.T) {
+	t.Parallel()
+	h := newHarness(t)
+	h.mustRun("init")
+
+	out := h.mustRun("propose", "rate-limit-api")
+
+	assert.NotContains(t, out, "areas:")
+}
+
 func TestProposeTickets(t *testing.T) {
 	t.Parallel()
 	h := newHarness(t)

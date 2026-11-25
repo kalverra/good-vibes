@@ -55,6 +55,9 @@ type Scan struct {
 	// Areas holds the declared ADR areas, so the index can render the top map
 	// and one map per area.
 	Areas map[string]config.Area
+	// AreaMaxLive is the configured cap on live ADRs per area, so the area
+	// status can flag an area over it. Zero turns the cap off.
+	AreaMaxLive int
 }
 
 // Scan reads every Markdown file under the docs root, plus each configured
@@ -63,10 +66,11 @@ type Scan struct {
 // path; a missing one is skipped, not reported.
 func (t *Tree) Scan() (Scan, error) {
 	scan := Scan{
-		ProjectDir: t.ProjectDir,
-		HighLevel:  t.Config.HighLevel,
-		Types:      t.Config.Types,
-		Areas:      t.Config.Areas,
+		ProjectDir:  t.ProjectDir,
+		HighLevel:   t.Config.HighLevel,
+		Types:       t.Config.Types,
+		Areas:       t.Config.Areas,
+		AreaMaxLive: t.Config.Lint.AreaMaxLive,
 	}
 	highLevel := highLevelPaths(t.Config)
 	err := filepath.WalkDir(t.Root, func(path string, entry fs.DirEntry, err error) error {

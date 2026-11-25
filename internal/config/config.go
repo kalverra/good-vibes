@@ -955,6 +955,9 @@ type LintConfig struct {
 	// SummaryMax caps a doc summary's length in characters. Zero turns the cap
 	// off.
 	SummaryMax int `toml:"summary_max"`
+	// AreaMaxLive caps the live ADRs one declared area should hold. Lint warns
+	// once per area over it. Zero turns the cap off.
+	AreaMaxLive int `toml:"area_max_live"`
 	// CoversOverlap sets the lint level for overlapping covers entries across
 	// docs: off, warn, or error.
 	CoversOverlap string `toml:"covers_overlap"`
@@ -1830,6 +1833,12 @@ func (c Config) validateDocs() error {
 	}
 	if c.Docs.Lint.SummaryMax < 0 {
 		return fmt.Errorf("docs.lint.summary_max must not be negative, got %d", c.Docs.Lint.SummaryMax)
+	}
+	if c.Docs.Lint.AreaMaxLive < 0 {
+		return fmt.Errorf(
+			"docs.lint.area_max_live must not be negative, got %d",
+			c.Docs.Lint.AreaMaxLive,
+		)
 	}
 	if err := c.validateAreas(); err != nil {
 		return err

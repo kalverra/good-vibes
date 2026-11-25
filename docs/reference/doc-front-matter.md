@@ -180,6 +180,8 @@ valid before a project turns a check on.
   areas skips the `area` and `replaces` rules
 - only decision docs carry `area` and `replaces`
 - every `replaces` id resolves to another decision doc, so an ADR never replaces itself or a living doc
+- no declared area holds more live ADRs than `docs.lint.area_max_live` (`area-size`; 25 by default, and `0` turns the
+  cap off)
 - a table of three or more names from one configured vocabulary is hand-written (`hand-table`); make it a generated
   region
 - every `good-vibes:unchecked` marker gives a reason and sits above a fence
@@ -205,4 +207,4 @@ Severity comes from the config. Changed files use `docs.lint.changed` and everyt
 Both accept `off`, `warn`, or `error`. A missing `covers` entry uses the changed level when the entry, or a path under
 it, changed, so a change that deletes code fails until the doc covering it drops the entry. `covers-overlap` and
 `root-doc` use `docs.lint.covers_overlap` and `docs.lint.root_docs` (both default to `warn` and accept `off`, `warn`, or
-`error`).
+`error`). `area-size` is always a warning, because splitting an area is advice.

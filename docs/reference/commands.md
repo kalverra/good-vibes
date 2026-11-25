@@ -156,10 +156,11 @@ error for a name that is not a configured high-level doc.
 
 `propose --area hedr` writes `area: hedr` into the scaffolded front matter. The name must be lowercase letters, digits,
 and hyphens; `check` reports an `area` error when the repo declares areas and the proposal has none or names an
-undeclared one. `propose --replaces herdr-panel,herdr-layout` writes `replaces: [herdr-panel, herdr-layout]`, the closed
-changes whose ADRs this change supersedes. The flag is repeatable, takes a comma-separated list, and collapses
-duplicates. `check` reports a `replaces` error for an invalid slug, a duplicate, the change itself, or a slug with no
-ADR in the decisions folder.
+undeclared one. After it writes the file, `propose` prints each declared area with its summary, so the author can pick
+one; a repo with no declared areas prints nothing extra. `propose --replaces herdr-panel,herdr-layout` writes
+`replaces: [herdr-panel, herdr-layout]`, the closed changes whose ADRs this change supersedes. The flag is repeatable,
+takes a comma-separated list, and collapses duplicates. `check` reports a `replaces` error for an invalid slug, a
+duplicate, the change itself, or a slug with no ADR in the decisions folder.
 
 `propose` and `design` add a section for each configured lens that applies to that stage: after `## Decision` in a
 proposal and before `## TODO` in a design. A lens whose guidance file fails to load stops the command before it writes
@@ -712,9 +713,10 @@ reports the other doc types without changing them.
 `docs list` prints each doc's id, path, and summary. `--type` and `--tag` narrow the list, and `--area` keeps only
 decision docs that carry that declared area, which is how a reader surveys one part of the ADR map.
 
-`docs area` reports each declared area with its live and replaced ADR counts, then the ADRs with no `area` and each area
-an ADR names that `docs.areas` does not declare. `--json` prints the same report as `areas`, `unsorted`, and
-`undeclared`, for an agent.
+`docs area` reports each declared area with its live and replaced ADR counts and flags an area whose live count passes
+`docs.lint.area_max_live`, then the ADRs with no `area` and each area an ADR names that `docs.areas` does not declare.
+`--json` prints the same report as `areas`, `unsorted`, and `undeclared`, with an `over_cap` flag on each area, for an
+agent.
 
 `docs area set <area> <adr-id>...` moves the named ADRs into a declared area, and `docs area rename <old> <new>` moves
 every ADR whose area is `<old>`. Both check the area and every id before writing, so a bad argument writes nothing, and

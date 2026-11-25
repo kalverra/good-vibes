@@ -3,6 +3,7 @@ package cli_test
 import (
 	"encoding/json"
 	"os"
+	"strings"
 	"testing"
 
 	"github.com/stretchr/testify/assert"
@@ -105,6 +106,49 @@ func TestDocsAreaStatus(t *testing.T) {
 	require.Len(t, parsed.Undeclared, 1)
 	assert.Equal(t, "tools", parsed.Undeclared[0].Name)
 	assert.Equal(t, []string{"adr-tool"}, parsed.Undeclared[0].IDs)
+}
+
+func TestDocsAreaStatusFlagsOversizeArea(t *testing.T) {
+	t.Parallel()
+	h := newHarness(t)
+	writeTestFile(t, h.path("good-vibes.toml"),
+		"[docs.lint]\narea_max_live = 1\n"+
+			"[docs.areas.herdr]\nsummary = \"The Herdr app and its core.\"\n"+
+			"[docs.areas.runs]\nsummary = \"Orchestrated runs and their worktrees.\"\n")
+	writeAreaADRs(t, h)
+	writeTestFile(t, h.path("docs", "decisions", "panel.md"), `---
+id: adr-panel
+title: Panel
+type: decision
+summary: Chose the panel.
+area: herdr
+---
+# Panel
+`)
+
+	out := h.mustRun("docs", "area")
+	herdr := ""
+	for line := range strings.SplitSeq(out, "\n") {
+		if strings.HasPrefix(line, "herdr") {
+			herdr = line
+		}
+	}
+	require.NotEmpty(t, herdr, "the herdr row should be in the table:\n%s", out)
+	assert.Contains(t, herdr, "over")
+	assert.Contains(t, herdr, "2")
+
+	jsonOut := h.mustRun("docs", "area", "--json")
+	var parsed struct {
+		Areas []struct {
+			Name    string `json:"name"`
+			Live    int    `json:"live"`
+			OverCap bool   `json:"over_cap"`
+		} `json:"areas"`
+	}
+	require.NoError(t, json.Unmarshal([]byte(jsonOut), &parsed))
+	require.Len(t, parsed.Areas, 2)
+	assert.True(t, parsed.Areas[0].OverCap)
+	assert.False(t, parsed.Areas[1].OverCap)
 }
 
 func TestDocsAreaStatusWithoutDeclaredAreas(t *testing.T) {

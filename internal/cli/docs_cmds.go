@@ -123,7 +123,8 @@ func (c *command) docsAreaCmd() *cobra.Command {
 		Use:   "area",
 		Short: "Show ADR areas or move ADRs between them",
 		Long: "Prints one row per declared area with its live and replaced ADR counts,\n" +
-			"then the ADRs with no area and any area an ADR names that docs.areas does\n" +
+			"flagging an area whose live count passes docs.lint.area_max_live, then\n" +
+			"the ADRs with no area and any area an ADR names that docs.areas does\n" +
 			"not declare. The subcommands move ADRs: set names the ids to move, and\n" +
 			"rename moves every ADR in one area. Both check everything before writing\n" +
 			"and touch only the area line.",
@@ -162,9 +163,13 @@ func writeAreaStatus(w io.Writer, status docs.AreaStatus) error {
 		writef(w, "no areas declared\n")
 	} else {
 		tw := tabwriter.NewWriter(w, 0, 0, 2, ' ', 0)
-		writef(tw, "AREA\tLIVE\tREPLACED\n")
+		writef(tw, "AREA\tLIVE\tREPLACED\tOVER\n")
 		for _, area := range status.Areas {
-			writef(tw, "%s\t%d\t%d\n", area.Name, area.Live, area.Replaced)
+			over := "-"
+			if area.OverCap {
+				over = "over"
+			}
+			writef(tw, "%s\t%d\t%d\t%s\n", area.Name, area.Live, area.Replaced, over)
 		}
 		if err := tw.Flush(); err != nil {
 			return err

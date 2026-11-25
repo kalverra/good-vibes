@@ -58,6 +58,7 @@ already uses the XDG path, and Windows uses `%AppData%\good-vibes\config.toml`.
 | `docs.lint.existing` | `warn` | off, warn, or error. Existing docs get a lighter check than changed ones. |
 | `docs.lint.changed` | `error` | Lint level for docs this change touched. |
 | `docs.lint.summary_max` | `240` | Longest a doc summary may be, in characters. One plain sentence passes; 0 turns the cap off. |
+| `docs.lint.area_max_live` | `25` | Live ADRs one declared area should hold. Lint warns once per area over it, and `docs area` flags the area. 0 turns the cap off. |
 | `docs.lint.covers_overlap` | `warn` | off, warn, or error. Reports non-ADR docs whose covers entries overlap. |
 | `docs.lint.root_docs` | `warn` | off, warn, or error. Reports top-level Markdown files outside docs/. |
 | `docs.lint.root_doc_ignore` | `[]` | Project-relative globs the root-doc rule skips. |
@@ -849,6 +850,11 @@ Names use lowercase letters, digits, and hyphens. A summary follows the doc summ
 `docs.lint.summary_max` cap. No table declares no areas: lint skips the `area` and `replaces` rules, and the decisions
 map stays flat. Once at least one area is declared, every decision doc needs a declared area and each `replaces` id must
 name another decision doc. See [doc front matter](doc-front-matter.md#fields).
+
+`docs.lint.area_max_live` caps how many live ADRs one area should hold; the default is 25, and `0` turns the cap off.
+Lint warns once with an `area-size` finding anchored to `good-vibes.toml` when an area's live count exceeds the cap, and
+`docs area` flags it. The finding is always a warning: splitting an area is advice. See
+[the docs map](../concepts/living-docs.md#the-map).
 
 ## Doc name checks
 

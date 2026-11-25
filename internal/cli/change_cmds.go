@@ -37,7 +37,8 @@ func (c *command) proposeCmd() *cobra.Command {
 		Use:   "propose <slug>",
 		Short: "Scaffold a proposal",
 		Long: "Writes changes/<slug>/proposal.md. Fill in Why, Problem, and Decision\n" +
-			"before asking for acceptance.",
+			"before asking for acceptance. When the project declares ADR areas, the\n" +
+			"declared names and their summaries print after the new file.",
 		Example: `good-vibes propose rate-limit-api
 good-vibes propose rate-limit-api --title "Rate limit the API"
 good-vibes propose usage-rollup --depends-on rate-limit-api
@@ -97,6 +98,9 @@ good-vibes propose area-rename --area docs --replaces adr-template`,
 				return err
 			}
 			writef(c.app.Stdout, "created %s\n", relative(dir, created.ProposalPath()))
+			if err := writeDeclaredAreas(c.app.Stdout, loaded.Config.Docs); err != nil {
+				return err
+			}
 			if !hasRepoSkill(dir, "propose") {
 				writef(c.app.Stdout, "Next: fill it in (good-vibes guide propose), then good-vibes check <slug>\n")
 			}
@@ -115,6 +119,22 @@ good-vibes propose area-rename --area docs --replaces adr-template`,
 	cmd.Flags().StringSliceVar(&replaces, "replaces", nil,
 		"closed changes whose ADRs this change supersedes (comma-separated)")
 	return cmd
+}
+
+// writeDeclaredAreas lists the declared ADR areas and their summaries after a
+// proposal is scaffolded, so its author can pick one with --area. A project
+// with no areas prints nothing.
+func writeDeclaredAreas(w io.Writer, docsCfg config.DocsConfig) error {
+	names := docsCfg.AreaNames()
+	if len(names) == 0 {
+		return nil
+	}
+	writef(w, "areas:\n")
+	tw := tabwriter.NewWriter(w, 0, 0, 2, ' ', 0)
+	for _, name := range names {
+		writef(tw, "  %s\t%s\n", name, docsCfg.Areas[name].Summary)
+	}
+	return tw.Flush()
 }
 
 // normalizeDependsOn trims the flag value and validates each slug. Existence is

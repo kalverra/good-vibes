@@ -172,6 +172,50 @@ func TestLintAreas(t *testing.T) {
 	}
 }
 
+// TestLintAreaSize checks that one area over docs.lint.area_max_live warns
+// once, that replaced ADRs do not count, and that a zero cap turns it off.
+func TestLintAreaSize(t *testing.T) {
+	t.Parallel()
+	tests := []struct {
+		name string
+		cap  int
+		want int
+	}{
+		{name: "over the cap", cap: 2, want: 1},
+		{name: "at the cap", cap: 3, want: 0},
+		{name: "cap off", cap: 0, want: 0},
+	}
+	for _, tc := range tests {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+			cfg := areaConfig()
+			cfg.Lint.AreaMaxLive = tc.cap
+			root := newProject(t, map[string]string{
+				"docs/decisions/a.md": adr("adr-a", "area: herdr\n"),
+				"docs/decisions/b.md": adr("adr-b", "area: herdr\n"),
+				"docs/decisions/c.md": adr("adr-c", "area: herdr\n"),
+				"docs/decisions/d.md": adr("adr-d", "area: herdr\nreplaces: [adr-a]\n"),
+			})
+
+			findings := scanWith(t, root, cfg).Lint(cfg, docs.LintOptions{})
+			got := make([]docs.Finding, 0, len(findings))
+			for _, finding := range findings {
+				if finding.Rule == "area-size" {
+					got = append(got, finding)
+				}
+			}
+
+			require.Len(t, got, tc.want)
+			if tc.want == 0 {
+				return
+			}
+			assert.Equal(t, "good-vibes.toml", got[0].Rel)
+			assert.Equal(t, docs.SeverityWarn, got[0].Severity)
+			assert.Contains(t, got[0].Message, `area "herdr" has 3 live ADRs`)
+		})
+	}
+}
+
 // conceptDoc renders a living concept doc with optional extra front matter.
 func conceptDoc(id, extra string) string {
 	return `---

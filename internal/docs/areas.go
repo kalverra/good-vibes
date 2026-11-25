@@ -2,6 +2,7 @@ package docs
 
 import (
 	"fmt"
+	"path/filepath"
 	"slices"
 	"strings"
 
@@ -49,6 +50,36 @@ func lintArea(doc *Doc, cfg config.DocsConfig, add func(rule, message string)) {
 			strings.Join(cfg.AreaNames(), ", "),
 		))
 	}
+}
+
+// lintAreaSizes warns once for each declared area whose live count passes
+// docs.lint.area_max_live. The finding anchors to the config file, and it is
+// always a warning: a split is advice, not a defect. A zero cap turns it off.
+func (s Scan) lintAreaSizes(cfg config.DocsConfig) []Finding {
+	limit := cfg.Lint.AreaMaxLive
+	if len(cfg.Areas) == 0 || limit <= 0 {
+		return nil
+	}
+	status := s.AreaStatus()
+	findings := make([]Finding, 0, len(status.Areas))
+	for _, area := range status.Areas {
+		if area.Live <= limit {
+			continue
+		}
+		findings = append(findings, Finding{
+			Path:     filepath.Join(s.ProjectDir, config.ProjectFile),
+			Rel:      config.ProjectFile,
+			Rule:     "area-size",
+			Severity: SeverityWarn,
+			Message: fmt.Sprintf(
+				"area %q has %d live ADRs, over the %d cap; split it in docs.areas",
+				area.Name,
+				area.Live,
+				limit,
+			),
+		})
+	}
+	return findings
 }
 
 // lintReplaces requires every replaced id to resolve to another decision doc.

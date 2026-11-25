@@ -294,6 +294,9 @@ changed = "error"
 # Longest a doc summary may be, in characters. One plain sentence passes; 0
 # turns the cap off.
 summary_max = 240
+# Live ADRs one declared area should hold. Lint warns once per area over it,
+# and `docs area` flags the area. 0 turns the cap off.
+area_max_live = 25
 # off, warn, or error. Reports non-ADR docs whose covers entries overlap.
 covers_overlap = "warn"
 # off, warn, or error. Reports top-level Markdown files outside docs/.

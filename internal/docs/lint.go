@@ -112,6 +112,7 @@ func (s Scan) Lint(cfg config.DocsConfig, opts LintOptions) []Finding {
 	}
 	findings = append(findings, s.lintCoversOverlap(cfg)...)
 	findings = append(findings, s.lintRootDocs(cfg)...)
+	findings = append(findings, s.lintAreaSizes(cfg)...)
 	return findings
 }
 
