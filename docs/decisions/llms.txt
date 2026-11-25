@@ -38,6 +38,7 @@
 - [Add a final gate to orchestrated runs](final-gate.md): Add a final stage to the orchestrated loop that runs after the last phase's handoff and before the run is marked done.
 - [Let a check fix what it reports](fixing-checks.md): A check gains one flag that says it may rewrite files.
 - [Check generated doc regions against their generators](generated-docs.md): Borrow the pattern of Cog and markdown-magic: a pair of comment markers names a region, config maps the region's name to a command, and good-vibes replaces the region with the command's output.
+- [Put GitHub repo URL and permalink lookup behind the forge provider](github-host-port.md): Grow the forge provider into the one port for forge questions.
 - [Make handoff transcripts unmistakable](handoff-artifact-names.md): Rename the handoff-worker transcript to worker-handoff-p<n>.log so handoff notes and debugging transcripts have distinct names.
 - [Include the phase handoff in the commit](handoff-checkpoint.md): Re-snapshot the phase's last checkpoint after the handoff and reviewer notes are written, so the checkpoint tree contains them.
 - [Harness adapters for batch runs](harness-adapters.md): Extend `harness.Request` instead of adding a second interface.
