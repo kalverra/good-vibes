@@ -210,7 +210,7 @@ Standard lint and `go test ./...` cover every unit below. Scenario checks, all w
 Complexity: low (one pure function and one boolean, following the existing fingerprint pattern) Risk: low (unit tests
 cover both outputs and a wrong match only delays or hastens a stop)
 
-- [ ] Make `Result.Fingerprint` hash sorted, deduplicated, normalized lines per failed check and drop `(cached)` markers
+- [x] Make `Result.Fingerprint` hash sorted, deduplicated, normalized lines per failed check and drop `(cached)` markers
       in `NormalizeOutput`. Add `Budgets.repeatsLast` and use it in `runRoundVerify` for the "same failure" note instead
       of `Repeats >= 1`. Add the glossary term `Failure fingerprint`, and update `docs/concepts/orchestrated-runs.md`
       where it describes the repeat stop and the feedback note.

@@ -301,7 +301,7 @@ func runRoundVerify(ctx context.Context, l *lane, spec roundSpec) (gate.Result, 
 			l.r.report("%s: %s", spec.msgs.verifyFailed, strings.Join(v.FailedNames(), ", "))
 		}
 		if spec.feedback != nil {
-			spec.feedback.verifyFailed(spec.label, v, spec.budgets.Repeats >= 1)
+			spec.feedback.verifyFailed(spec.label, v, spec.budgets.repeatsLast(v))
 		}
 		spec.budgets.nextGateAttempt(v)
 		spec.stage.set(stageWork)

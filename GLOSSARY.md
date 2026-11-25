@@ -239,6 +239,13 @@ One verify run: one ordered set of named checks, with every check marked `fix = 
 and the changed-file guard around them. A fixing check's writes count as changed files for the checks after it. The gate
 feeds its log to the worker and the reviewers.
 
+## Failure fingerprint
+
+A hash of the failing check names and their normalized output. Each check's lines are trimmed, deduplicated, and
+sorted, and timing and `(cached)` markers are dropped, so a tool that reorders output or prints the same failure twice
+hashes the same. The run uses it to count identical gate failures and to tell the worker a failure matches its last
+attempt.
+
 ## Fixing check
 
 A check configured with `fix = true`. The gate runs it before the reading checks, one at a time in config order. It may

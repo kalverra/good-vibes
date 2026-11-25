@@ -451,10 +451,13 @@ func (r Result) FailedNames() []string {
 var (
 	durationPattern = regexp.MustCompile(`\b\d+(?:\.\d+)?(?:ns|µs|us|ms|s)\b`)
 	okTimingPattern = regexp.MustCompile(`(?m)^ok([ \t]+\S+)[ \t]+[0-9.]+s$`)
+	cachedPattern   = regexp.MustCompile(`\s*\(cached\)`)
 )
 
 // Fingerprint hashes the failing check names and their normalized output, so a
-// repeat is visible even when tools print fresh durations.
+// repeat is visible even when tools print fresh durations. Each check's output
+// is reduced to sorted, unique, non-blank lines, so a tool that reorders or
+// repeats the same failures still hashes the same.
 func (r Result) Fingerprint() string {
 	failed := r.Failed()
 	if len(failed) == 0 {
@@ -463,14 +466,39 @@ func (r Result) Fingerprint() string {
 	hash := sha256.New()
 	for _, check := range failed {
 		_, _ = fmt.Fprintf(hash, "### %s\n", check.Name)
-		hash.Write([]byte(NormalizeOutput(check.Output)))
+		for _, line := range fingerprintLines(check.Output) {
+			hash.Write([]byte(line))
+			hash.Write([]byte{'\n'})
+		}
 	}
 	return hex.EncodeToString(hash.Sum(nil))
 }
 
-// NormalizeOutput drops timing noise so two runs of the same failure match.
+// fingerprintLines returns a check's normalized output as sorted, unique,
+// non-blank lines.
+func fingerprintLines(output string) []string {
+	seen := make(map[string]struct{})
+	lines := make([]string, 0)
+	for line := range strings.SplitSeq(NormalizeOutput(output), "\n") {
+		line = strings.TrimSpace(line)
+		if line == "" {
+			continue
+		}
+		if _, ok := seen[line]; ok {
+			continue
+		}
+		seen[line] = struct{}{}
+		lines = append(lines, line)
+	}
+	sort.Strings(lines)
+	return lines
+}
+
+// NormalizeOutput drops timing and cache noise so two runs of the same failure
+// match.
 func NormalizeOutput(output string) string {
 	output = okTimingPattern.ReplaceAllString(output, "ok$1")
+	output = cachedPattern.ReplaceAllString(output, "")
 	return durationPattern.ReplaceAllString(output, "<dur>")
 }
 

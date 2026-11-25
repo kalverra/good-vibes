@@ -357,9 +357,9 @@ ticks each approved reviewer's box. An issue starts a phase fix round: the binar
 again. The fix turn writes `handoffs/notes/phase-<n>-fix.md` beside the task notes. A fix turn that writes none gets a
 placeholder note and a warning, so the handoff never shows an empty fix entry. An approved fix writes one more
 checkpoint on top of the phase's last task. Reviewer rejections count against `max_rounds` in both cadences. Gate
-failures have their own budget: `implement.verify.max_fails` counts failures in a row, and three failures with the same
-fingerprint stop earlier because the worker is stuck rather than slow. A passing gate resets both the failure count and
-the repeat count.
+failures have their own budget: `implement.verify.max_fails` counts failures in a row, and three matching fingerprints
+stop earlier, because a fingerprint ignores output order, durations, and duplicate lines. A passing gate resets both
+the failure count and the repeat count.
 
 Phase and task cadences skip the reviewer turn when verify passes and the reviewed diff holds only tests and docs.
 Change cadence never skips the final review, because the whole change is what its reviewers judge. A test file is one
@@ -438,11 +438,10 @@ the same list pointed at `good-vibes verify --exec -- <command>` alone, because 
 its checks need not appear in `implement.verify`.
 
 When the task's worker session is still live and the last attempt failed only the gate, the next turn is a short gate
-fix prompt. It names the task, repeats the checks section and the feedback, and stops there; the phase list and the
-documents stay out because the live conversation already holds them. A fresh session, for example after a Herdr resume,
-gets the full task prompt with the same feedback section. A missing task note also gets a short turn in the live
-session: it names the task and the note file and asks for the four sections. A failed phase review keeps the full phase
-fix prompt, because its findings and phase tasks are new work.
+fix prompt with the task, checks, and feedback; the phase list and documents stay out because the live conversation
+already holds them. The feedback says it is the same failure as the last attempt only when the fingerprint matches. A
+fresh session gets the full task prompt with the same feedback section. A missing task note also gets a short turn: it
+names the task and note file and asks for the four sections. A failed phase review keeps the full phase fix prompt.
 
 A headless resume continues the saved worker and reviewer sessions. A Herdr resume clears them, because the runner's
 session tokens live in the old process. Each role's next turn starts a fresh agent with full documents. A turn that was

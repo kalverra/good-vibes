@@ -250,6 +250,14 @@ func (b *Budgets) nextGateAttempt(result gate.Result) {
 	b.LastFailure = fingerprint
 }
 
+// repeatsLast reports whether result's fingerprint matches the last failed
+// gate run. It is false when either fingerprint is empty, so an unknown last
+// failure never claims a repeat.
+func (b *Budgets) repeatsLast(result gate.Result) bool {
+	fingerprint := result.Fingerprint()
+	return fingerprint != "" && fingerprint == b.LastFailure
+}
+
 // clearGateFailures resets the failure series after a passing gate or a
 // reviewer rejection.
 func (b *Budgets) clearGateFailures() {

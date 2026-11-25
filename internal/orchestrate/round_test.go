@@ -226,6 +226,87 @@ func TestRunRoundsStops(t *testing.T) {
 	}
 }
 
+func TestRunRoundsStopsOnReorderedFailure(t *testing.T) {
+	t.Parallel()
+
+	l := newTestRoundLane(t)
+	sink := &recordingSink{}
+	round := 1
+	budgets := Budgets{Attempt: 1}
+	outputs := []string{
+		"--- FAIL: TestB (0.10s)\nmain_test.go:9: boom\n--- FAIL: TestA (0.20s)\nmain_test.go:3: boom",
+		"--- FAIL: TestA (0.30s)\nmain_test.go:3: boom\n--- FAIL: TestB (0.40s)\nmain_test.go:9: boom",
+		"--- FAIL: TestB (0.50s)\nmain_test.go:9: boom\n--- FAIL: TestA (0.60s)\nmain_test.go:3: boom",
+	}
+	calls := 0
+
+	err := runRounds(context.Background(), l, roundSpec{
+		label:     "task 1",
+		roundsMsg: "for task 1",
+		round:     &round,
+		maxRounds: 2,
+		budgets:   &budgets,
+		maxFails:  5,
+		stage:     &localStage{stage: stageWork},
+		feedback:  sink,
+		work: func(_ context.Context) error {
+			return nil
+		},
+		verify: func(_ context.Context) gate.Result {
+			output := outputs[calls]
+			calls++
+			return gate.Result{Checks: []gate.CheckResult{{
+				Name:   "unit",
+				Status: gate.Failed,
+				Output: output,
+			}}}
+		},
+	})
+
+	require.ErrorIs(t, err, ErrStopped)
+	assert.Contains(t, err.Error(), "the same verify failure came back 3 times for task 1")
+	assert.Equal(t, 3, calls)
+}
+
+func TestRunRoundVerifyRepeatNoteMatchesFingerprint(t *testing.T) {
+	t.Parallel()
+
+	l := newTestRoundLane(t)
+	sink := &recordingSink{}
+	budgets := Budgets{Attempt: 1}
+	result := gate.Result{Checks: []gate.CheckResult{{
+		Name:   "unit",
+		Status: gate.Failed,
+		Output: "--- FAIL: TestA\nmain_test.go:3: boom",
+	}}}
+	spec := roundSpec{
+		label:    "task 1",
+		budgets:  &budgets,
+		stage:    &localStage{stage: stageWork},
+		feedback: sink,
+		verify: func(_ context.Context) gate.Result {
+			return result
+		},
+	}
+
+	for range 2 {
+		_, failed, err := runRoundVerify(context.Background(), l, spec)
+		require.NoError(t, err)
+		require.True(t, failed)
+	}
+
+	result.Checks[0].Output = "--- FAIL: TestA\nmain_test.go:4: boom"
+	_, failed, err := runRoundVerify(context.Background(), l, spec)
+	require.NoError(t, err)
+	require.True(t, failed)
+
+	assert.Equal(t, []string{
+		"verifyFailed:task 1",
+		"verifyFailed:repeated:task 1",
+		"verifyFailed:task 1",
+	}, sink.calls, "only a matching fingerprint carries the repeat note")
+}
+
 func TestRunRoundsEntryStages(t *testing.T) {
 	t.Parallel()
 

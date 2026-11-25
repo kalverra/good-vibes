@@ -203,6 +203,33 @@ func TestFingerprintIgnoresDurations(t *testing.T) {
 	assert.NotEqual(t, first.Fingerprint(), changed.Fingerprint())
 }
 
+func TestFingerprintIgnoresOrderAndCached(t *testing.T) {
+	t.Parallel()
+	first := gate.Result{Checks: []gate.CheckResult{
+		{
+			Name:   "test",
+			Status: gate.Failed,
+			Output: "--- FAIL: TestB (0.12s)\nmain_test.go:9: boom\n--- FAIL: TestA (0.31s)\nmain_test.go:3: boom\nok\texample.com/pkg\t1.204s",
+		},
+	}}
+	second := gate.Result{Checks: []gate.CheckResult{
+		{
+			Name:   "test",
+			Status: gate.Failed,
+			Output: "ok\texample.com/pkg\t(cached)\n--- FAIL: TestA (0.44s)\nmain_test.go:3: boom\n--- FAIL: TestB (0.55s)\nmain_test.go:9: boom\nmain_test.go:9: boom",
+		},
+	}}
+	assert.Equal(t, first.Fingerprint(), second.Fingerprint(),
+		"order, repetition, durations, and cached markers do not change the fingerprint")
+
+	changed := gate.Result{Checks: []gate.CheckResult{{
+		Name:   "test",
+		Status: gate.Failed,
+		Output: "--- FAIL: TestA (0.12s)\nmain_test.go:4: boom",
+	}}}
+	assert.NotEqual(t, first.Fingerprint(), changed.Fingerprint(), "a different failing line changes the fingerprint")
+}
+
 func TestFeedbackKeepsTail(t *testing.T) {
 	t.Parallel()
 	var lines []string
