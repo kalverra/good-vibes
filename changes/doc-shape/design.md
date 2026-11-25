@@ -204,3 +204,7 @@ spec) Risk: low (check output is pinned unchanged, and new tests pin each change
       comments from copied sections
 - [x] Update ARCHITECTURE.md `### Storage and read models`: add the `docshape` box (flow headings and hint rule) with
       edges to config, docs, change, check, lens, and orchestrate
+
+## Reviews
+
+- [x] Final review: claude@claude-sonnet-5-5

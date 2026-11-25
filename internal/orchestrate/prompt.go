@@ -7,6 +7,7 @@ import (
 	"github.com/kalverra/good-vibes/internal/change"
 	"github.com/kalverra/good-vibes/internal/config"
 	"github.com/kalverra/good-vibes/internal/docs"
+	"github.com/kalverra/good-vibes/internal/docshape"
 )
 
 // workerPrompt is the context for one worker turn.
@@ -151,7 +152,7 @@ func renderPhaseFixPlaceholder(phase int) string {
 func renderPlaceholder(title string) string {
 	var b strings.Builder
 	fmt.Fprintf(&b, "# %s\n\n", title)
-	fmt.Fprintf(&b, "## Done\n\n%s\n\n", change.PlaceholderNoteDone)
+	fmt.Fprintf(&b, "## %s\n\n%s\n\n", docshape.HandoffDone, change.PlaceholderNoteDone)
 	b.WriteString("## Deviations\n\nNone.\n\n")
 	b.WriteString("## Open issues\n\nNone.\n\n")
 	b.WriteString("## Next-phase notes\n\nNone.\n")

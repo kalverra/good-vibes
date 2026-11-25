@@ -178,9 +178,9 @@ func writeHandoffDone(b *strings.Builder, handoff string) {
 	done, ok := change.HandoffSection(handoff, docshape.HandoffDone)
 	switch {
 	case !ok:
-		b.WriteString("_The handoff has no \"## Done\" section._\n")
+		fmt.Fprintf(b, "_The handoff has no \"## %s\" section._\n", docshape.HandoffDone)
 	case done == "":
-		b.WriteString("_The handoff's \"## Done\" section is empty._\n")
+		fmt.Fprintf(b, "_The handoff's \"## %s\" section is empty._\n", docshape.HandoffDone)
 	default:
 		b.WriteString(done)
 		b.WriteString("\n")
