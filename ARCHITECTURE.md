@@ -50,7 +50,12 @@ flowchart TD
   CLOSING --> DOCS
 ```
 
-`cli` parses arguments, calls one package, and prints; `check` and `implement` hold shared judgments; `orchestrate` owns start and resume plans; `publish` pushes branches and opens pull requests, and answers forge link questions (repo URL, permalinks). `implement` runs the merged readiness pre-checks before it marks a change implementing or resolves a harness, and `orchestrate` repeats the pre-checks opted into `each_turn` before each worker turn. `closing` owns a change's close: the check table, the ADR, the docs index refresh, and the close state. `cli` and `orchestrate` both call it, so `good-vibes done` and auto-close follow one recipe.
+`cli` parses arguments, calls one package, and prints; `check` and `implement` hold shared judgments; `orchestrate` owns
+start and resume plans; `publish` pushes branches and opens pull requests, and answers forge link questions (repo URL,
+permalinks). `implement` runs the merged readiness pre-checks before it marks a change implementing or resolves a
+harness, and `orchestrate` repeats the pre-checks opted into `each_turn` before each worker turn. `closing` owns a
+change's close: the check table, the ADR, the docs index refresh, and the close state. `cli` and `orchestrate` both call
+it, so `good-vibes done` and auto-close follow one recipe.
 
 ### Orchestration and adapters
 
@@ -68,9 +73,13 @@ flowchart TD
   TUI[tui: render and edit drafts, dashboard] --> ORCH
 ```
 
-`orchestrate` owns the start plan, resume plan, draft rules, and blockers; `tui` renders and edits a draft it does not compute. `runner` changes where a turn runs, never what runs; `herdr` is a display whose absence never changes a result. Auto-close calls `closing`, so it follows the same recipe as `good-vibes done`.
+`orchestrate` owns the start plan, resume plan, draft rules, and blockers; `tui` renders and edits a draft it does not
+compute. `runner` changes where a turn runs, never what runs; `herdr` is a display whose absence never changes a result.
+Auto-close calls `closing`, so it follows the same recipe as `good-vibes done`.
 
-Every prompt names an absolute request path, and `orchestrate` reads and consumes a valid request into a saved `Blocker` beside the separate `Pending` prompt-replay marker. The lane recorder is the only writer, and its `EventStopped` carries the stopping lane's blocker so a display never parses stop text.
+Every prompt names an absolute request path, and `orchestrate` reads and consumes a valid request into a saved `Blocker`
+beside the separate `Pending` prompt-replay marker. The lane recorder is the only writer, and its `EventStopped` carries
+the stopping lane's blocker so a display never parses stop text.
 
 ### Storage and read models
 
@@ -95,8 +104,9 @@ flowchart LR
   TICKET[ticket: external context] --> CLI2
 ```
 
-`runview` assembles the one read model every view and the feed render, including the resolved blocker; an older run keeps the stop-reason fallback.
-`docshape` names the flow's headings and one hint rule; config, docs, change, check, lens, and orchestrate share it.
+`runview` assembles the one read model every view and the feed render, including the resolved blocker; an older run
+keeps the stop-reason fallback. `docshape` names the flow's headings and one hint rule; config, docs, change, check,
+lens, and orchestrate share it.
 
 ## Invariants
 
@@ -142,7 +152,8 @@ flowchart LR
   ENV --> FLAG[command flags]
 ```
 
-The highest layer wins; `config show --origin` names the source, and named tables such as `implement.pre_checks` merge by key.
+The highest layer wins; `config show --origin` names the source, and named tables such as `implement.pre_checks` merge
+by key.
 
 ### Lenses
 
@@ -187,7 +198,9 @@ flowchart TD
   DIRTY[uncommitted changes] -.->|refuse or ask| MAIN
 ```
 
-The binary stages and commits only what a run owns. A lane lands before the next grouped phase continues. Before the final gate, the run base moves to the base branch's tip through a three-way tree merge and a checkpoint rebase, with one integration round and a `sync` checkpoint when they conflict; the base branch itself moves only after the gate approves.
+The binary stages and commits only what a run owns. A lane lands before the next grouped phase continues. Before the
+final gate, the run base moves to the base branch's tip through a three-way tree merge and a checkpoint rebase, with one
+integration round and a `sync` checkpoint when they conflict; the base branch itself moves only after the gate approves.
 
 ### Herdr integration
 
@@ -202,4 +215,8 @@ flowchart LR
   PANEL -->|Resume: exact feed command| ORCH
 ```
 
-The panel only reads status and cannot mutate a run. A stop carries the saved blocker in the feed, and the banner reads it before any live-agent fallback: it matches the agent by name and lane-qualified role, then offers **Open** (a native pane with `terminal.show`, or `terminal.peek` for a sub-agent) and **Resume** (the exact feed command to an idle run shell or a new tab) as explicit person actions. A display or navigation failure never changes the run; see [Herdr](docs/guides/herdr.md) for the split and failures.
+The panel only reads status and cannot mutate a run. A stop carries the saved blocker in the feed, and the banner reads
+it before any live-agent fallback: it matches the agent by name and lane-qualified role, then offers **Open** (a native
+pane with `terminal.show`, or `terminal.peek` for a sub-agent) and **Resume** (the exact feed command to an idle run
+shell or a new tab) as explicit person actions. A display or navigation failure never changes the run; see
+[Herdr](docs/guides/herdr.md) for the split and failures.

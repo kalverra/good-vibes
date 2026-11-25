@@ -50,8 +50,8 @@ Each of those steps is manual today:
 
 - `implement.final.land` takes one action: `ask`, `merge`, `checkout`, `pr`, or `none`. It cannot say "sign, then open a
   PR". Signing is the `s` key on the landing screen, so a person who wants signed commits must be there to press it.
-- Nothing checks at start that the end will work. A missing signing key, a logged-out `gh`, or a missing remote shows
-  up only after the run, when the person has walked away.
+- Nothing checks at start that the end will work. A missing signing key, a logged-out `gh`, or a missing remote shows up
+  only after the run, when the person has walked away.
 - The run branch is cut from `main` when the run starts and never looks at `main` again. Other runs land in the
   meantime. The final verify and the final reviewer judge code on an old base, so the tree that lands is one nobody
   checked.
@@ -128,11 +128,11 @@ flowchart LR
   classDef new fill:#d4f4dd,stroke:#2a7
 ```
 
-Move base sync inside the run and run it through the machinery the run already trusts. Before the final gate, the
-binary brings the run's work onto the latest base. A conflict becomes an integration round, the same one parallel lanes
-use, so the fix gets verify and the final reviewer. Git does the cheap parts in code: a conflict forecast against the
-base without touching any tree, conflict markers that show the common ancestor so the worker sees both sides' intent,
-and recorded resolutions so a resolved hunk is not fixed twice.
+Move base sync inside the run and run it through the machinery the run already trusts. Before the final gate, the binary
+brings the run's work onto the latest base. A conflict becomes an integration round, the same one parallel lanes use, so
+the fix gets verify and the final reviewer. Git does the cheap parts in code: a conflict forecast against the base
+without touching any tree, conflict markers that show the common ancestor so the worker sees both sides' intent, and
+recorded resolutions so a resolved hunk is not fixed twice.
 
 The ship recipe replaces the single `land` action with an ordered list of steps, so "sign, then PR" is one setting.
 Signing moves to the end of the recipe, after grouping is settled, as it is on the landing screen today. The recipe's
@@ -190,7 +190,6 @@ flowchart LR
   unattended run cannot write a merge commit nobody asked for.
 - Easier: the run ends with one report after `ship`, covering the sync, the commits and their signature state, and the
   result.
-
 - Harder: a run can move its base, so resume gained the `sync` and `resync` stages, and every stage map in `runview`,
   `watch`, and the dashboard needs them.
 - Harder: a conflicting sync rewrites checkpoint trees and folds the checkpoints that cannot rebase into one `sync`
@@ -201,7 +200,6 @@ flowchart LR
   `MergeBranch` is still willing to write a merge commit.
 - Harder: the change folder's `summary.md` is folded before ship, so only the run-folder copy carries the shipped
   result; the branch's copy keeps the planned recipe.
-
 - Revisit: whether the forecast should read the remote base for a `pr` recipe instead of only the local tip.
 - Revisit: whether parallel lanes deserve their own forecast instead of one run-level value.
 - Revisit: whether resync verify should get a fix round rather than stopping on the first failure.
@@ -244,11 +242,11 @@ flowchart LR
 - The merge pre-check only confirms the base branch exists, because the checkout can change during the run. The step
   itself compares the current branch before touching the tree.
 - Limits a maintainer will hit: a resync verify command that writes files makes `Store.Materialize` refuse, so the run
-  stops until a person discards or commits the edit. A partially blocked recipe records what ran but not why it
-  stopped. Every resume of a stopped resync overwrites `verify-resync-a1.log`, because the single verify spends no
-  gate attempt. A real-commit run whose config changed from `sign` to `unsigned` between start and ship reports
-  unsigned, because the state comes from the recipe rather than the commits. `applyLandInteractive`, used by
-  `commit --merge|--checkout`, is not recipe-aware and still allows a merge commit.
+  stops until a person discards or commits the edit. A partially blocked recipe records what ran but not why it stopped.
+  Every resume of a stopped resync overwrites `verify-resync-a1.log`, because the single verify spends no gate attempt.
+  A real-commit run whose config changed from `sign` to `unsigned` between start and ship reports unsigned, because the
+  state comes from the recipe rather than the commits. `applyLandInteractive`, used by `commit --merge|--checkout`, is
+  not recipe-aware and still allows a merge commit.
 
 ## Follow-ups
 
@@ -258,8 +256,8 @@ flowchart LR
   the resync.
 - Record each lane's forecast on its lane record, or mark the run-level value as shared, so parallel lanes do not show
   the last lane's files as if they were the whole run's.
-- Save a stop reason on `Run.Ship` so a partially blocked recipe explains itself in the report and the summary, not
-  only in the finishing command.
+- Save a stop reason on `Run.Ship` so a partially blocked recipe explains itself in the report and the summary, not only
+  in the finishing command.
 - Read signature state from the commits at ship time instead of from the resolved recipe.
 - Run the design's end-to-end check in this repo: two changes to one file, land the first, ship the second with
   `["sign", "merge"]`, and confirm the forecast warned, the gate synced through an integration round, and `main` is
@@ -268,7 +266,12 @@ flowchart LR
 
 ## Docs checked
 
-- docs/concepts/implement-sessions.md — still true: its Pre-checks section covers the configured `implement.pre_checks` commands of a plain implement session. Only orchestrated `Start` adds the new `Builtin` recipe checks, and orchestrated-runs.md and config.md document them. (claude@claude-opus-5-5)
-- docs/concepts/living-docs.md — still true: the diff only renames the vocab test fixture key from `final.land` to `final.ship`, and the doc names neither key nor any behavior that changed. (claude@claude-opus-5-5)
-- docs/guides/analyze-reviews.md — still true: the `finding_test.go` edit is a `strings.SplitSeq` tidying with no behavior change to analyze. (claude@claude-opus-5-5)
-- docs/reference/doc-front-matter.md — still true: the names test fixture change does not touch front matter fields, doc types, or lint rules. (claude@claude-opus-5-5)
+- docs/concepts/implement-sessions.md — still true: its Pre-checks section covers the configured `implement.pre_checks`
+  commands of a plain implement session. Only orchestrated `Start` adds the new `Builtin` recipe checks, and
+  orchestrated-runs.md and config.md document them. (claude@claude-opus-5-5)
+- docs/concepts/living-docs.md — still true: the diff only renames the vocab test fixture key from `final.land` to
+  `final.ship`, and the doc names neither key nor any behavior that changed. (claude@claude-opus-5-5)
+- docs/guides/analyze-reviews.md — still true: the `finding_test.go` edit is a `strings.SplitSeq` tidying with no
+  behavior change to analyze. (claude@claude-opus-5-5)
+- docs/reference/doc-front-matter.md — still true: the names test fixture change does not touch front matter fields, doc
+  types, or lint rules. (claude@claude-opus-5-5)

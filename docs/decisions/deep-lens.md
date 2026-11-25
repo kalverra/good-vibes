@@ -63,7 +63,8 @@ inventory of existing guards). Moving the rules now is cheap; after more readers
 
 **Non-goals:**
 
-- No change to lens behavior or to the repo-lenses ADR. The binary still only places sections and checks they are filled.
+- No change to lens behavior or to the repo-lenses ADR. The binary still only places sections and checks they are
+  filled.
 - Lens title validation stays in config. It must fail at config load, and config cannot import the lens package.
 - The ADR copy in `done` stays config-free. Keeping only lens sections, or carrying design-stage lens sections into the
   ADR (they vanish today when the change folder is deleted), is a policy question the repo-lenses ADR left to revisit.
@@ -92,9 +93,9 @@ flowchart LR
   classDef new stroke-width:3px
 ```
 
-**Why this way.** Leaving the rules in callers keeps three packages in step by hand. Moving the whole flow (status gates,
-findings, template rendering) into lens would make it import `change`, `check`, and `templates`, and pull policy into a
-mechanism. This split moves only the lens rules, so lens stays a leaf that the three stages read.
+**Why this way.** Leaving the rules in callers keeps three packages in step by hand. Moving the whole flow (status
+gates, findings, template rendering) into lens would make it import `change`, `check`, and `templates`, and pull policy
+into a mechanism. This split moves only the lens rules, so lens stays a leaf that the three stages read.
 
 **Why `low` complexity.** It moves existing code behind a new interface in one leaf package, with a clear pattern and no
 new state or cross-package invariant.
@@ -135,7 +136,8 @@ are unchanged, including the no-lens case.
 
 - **Easier:** the filled rule, the scaffold sections, and the reviewer block each have one home. Changing what "filled"
   means, or how a `### Lens:` block reads, is one edit with direct tests in `lens`.
-- **Easier:** name order is set once. `New` sorts, `Load` goes through it, and every stage's list comes back the same way.
+- **Easier:** name order is set once. `New` sorts, `Load` goes through it, and every stage's list comes back the same
+  way.
 - **Easier:** a new reader of lenses asks a question instead of rebuilding an answer. The next one, review-analysis's
   guard inventory, can port with `Set.All()`.
 - **Harder:** `lens` now depends on the renderer's `templates.LensSection` type, so a change to that type reaches
@@ -155,8 +157,8 @@ are unchanged, including the no-lens case.
 - **Move the whole stage flow into `lens`.** Status gating, finding shape, and template rendering would all sit in the
   package, which would then import `change`, `check`, and `templates`, and pull policy into a mechanism. Only the lens
   rules move, so `lens` stays a leaf.
-- **Have `Unfilled` return `check.Finding`.** It would make `lens` import `check` and decide finding rules. `Gap` carries
-  data and `check` keeps the messages and the gate.
+- **Have `Unfilled` return `check.Finding`.** It would make `lens` import `check` and decide finding rules. `Gap`
+  carries data and `check` keeps the messages and the gate.
 - **Put the status gate in `lens`.** The gate needs `change.Status`, which is check policy, not a lens rule, and `lens`
   must not import `change`.
 - **Give `templates.Data` a `[]lens.Lens` field.** `templates` would import `lens` and `config` and become a consumer of
@@ -166,8 +168,8 @@ are unchanged, including the no-lens case.
 
 ## Implementation notes
 
-- The design left `For` as "unexported or gone"; it became `forStage`, and the design's risk mitigation added
-  `All()`. So `Set` exposes four things, not three, and `All()` is its one raw accessor.
+- The design left `For` as "unexported or gone"; it became `forStage`, and the design's risk mitigation added `All()`.
+  So `Set` exposes four things, not three, and `All()` is its one raw accessor.
 - `Load` sorts config names and then `New` sorts the assembled lenses. The second sort is redundant, but it keeps the
   order invariant in `New`, including for hand-built sets.
 - The `### Lens:` block text now lives in `ReviewGuidance`, including "A point it fails is a `## Bad` issue". A reviewer
@@ -178,8 +180,8 @@ are unchanged, including the no-lens case.
   and at scaffold time rather than at design confirm. That behavior is unchanged.
 - Verify needed an unrelated gate fix: a gosec directory-mode finding in `internal/change/record_test.go` moved from
   `0o755` to `0o750`. No behavior change.
-- Byte-identical output is pinned by the existing goldens and prompt tests, and the new `lens` tests cover the empty set,
-  an unclosed comment, and a one-line "Not relevant: why".
+- Byte-identical output is pinned by the existing goldens and prompt tests, and the new `lens` tests cover the empty
+  set, an unclosed comment, and a one-line "Not relevant: why".
 
 ## Follow-ups
 
@@ -192,7 +194,11 @@ are unchanged, including the no-lens case.
 
 ## Docs checked
 
-- docs/concepts/change-lifecycle.md — still true: it describes lens sections, the status gates, and the comment-only-is-empty rule, all unchanged in behavior. (claude@claude-sonnet-5-5)
-- docs/concepts/orchestrated-runs.md — still true: review-stage lenses still join the review context after the files as `### Lens:` sections, and an override must still render `.Context`. (claude@claude-sonnet-5-5)
-- docs/guides/git-hooks.md — still true: it covers hook snippets and the check command, and the `check` output is unchanged. (claude@claude-sonnet-5-5)
-- docs/reference/commands.md — still true: `propose`, `design`, and `check` lens behavior and the two error shapes (`lens` rule, config-file finding) are unchanged. (claude@claude-sonnet-5-5)
+- docs/concepts/change-lifecycle.md — still true: it describes lens sections, the status gates, and the
+  comment-only-is-empty rule, all unchanged in behavior. (claude@claude-sonnet-5-5)
+- docs/concepts/orchestrated-runs.md — still true: review-stage lenses still join the review context after the files as
+  `### Lens:` sections, and an override must still render `.Context`. (claude@claude-sonnet-5-5)
+- docs/guides/git-hooks.md — still true: it covers hook snippets and the check command, and the `check` output is
+  unchanged. (claude@claude-sonnet-5-5)
+- docs/reference/commands.md — still true: `propose`, `design`, and `check` lens behavior and the two error shapes
+  (`lens` rule, config-file finding) are unchanged. (claude@claude-sonnet-5-5)

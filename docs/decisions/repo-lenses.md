@@ -81,8 +81,8 @@ this now, and the fix gets harder once teams start forking skills and templates 
 
 ## Decision
 
-Add one concept, a lens: a named concern a repo wants every change to address. The repo lists its lenses in config,
-each pointing at a Markdown guidance file in the repo. Each stage reads the same list.
+Add one concept, a lens: a named concern a repo wants every change to address. The repo lists its lenses in config, each
+pointing at a Markdown guidance file in the repo. Each stage reads the same list.
 
 ```mermaid
 flowchart LR
@@ -169,8 +169,8 @@ flowchart LR
 - **A separate `.Lenses` template field.** Every reviewer override would need a new rule. Riding inside `.Context`
   reuses the override guard that already exists.
 - **Checking lens sections at every status.** Adding a lens would fail every open change and every design a run owns.
-- **A per-change opt-out in metadata.** The proposal rejected it: the section itself says "Not relevant: why" in a
-  line, so no extra switch is needed.
+- **A per-change opt-out in metadata.** The proposal rejected it: the section itself says "Not relevant: why" in a line,
+  so no extra switch is needed.
 
 ## Implementation notes
 
@@ -202,8 +202,8 @@ flowchart LR
   test for the chosen behavior.
 - Give guidance a size signal: a `check` warning or a config note when a guidance file is long enough to bloat every
   reviewer prompt.
-- Decide whether a lens added mid-flight should apply to changes already past its stage, or whether repos need a
-  `check` mode that enforces every stage.
+- Decide whether a lens added mid-flight should apply to changes already past its stage, or whether repos need a `check`
+  mode that enforces every stage.
 - Load lenses on the `design` confirm path too, so a broken guidance file fails at confirmation rather than only at
   `check`.
 - Consider repeating the lens block on resumed reviewer turns, or naming lenses in the resume prompt, if reviewers miss
@@ -211,6 +211,8 @@ flowchart LR
 
 ## Docs checked
 
-- docs/guides/agent-access.md — still true: the `Next:` hint and stub flow are unchanged, and the new skill line only asks the agent to fill lens sections. (claude@claude-sonnet-5-5)
-- docs/guides/git-hooks.md — still true: hooks still run `check`, and a `lens` finding is one more check result. (claude@claude-sonnet-5-5)
+- docs/guides/agent-access.md — still true: the `Next:` hint and stub flow are unchanged, and the new skill line only
+  asks the agent to fill lens sections. (claude@claude-sonnet-5-5)
+- docs/guides/git-hooks.md — still true: hooks still run `check`, and a `lens` finding is one more check result.
+  (claude@claude-sonnet-5-5)
 - docs/reference/commands.md — updated

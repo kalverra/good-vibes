@@ -193,4 +193,6 @@ flowchart LR
 
 ## Docs checked
 
-- docs/concepts/implement-sessions.md — still true: it describes the start screen and session setup, and never mentions `harness.Result` fields or blocked handling, so the additive `BlockRequest` field does not contradict it. (claude@claude-opus-5-5)
+- docs/concepts/implement-sessions.md — still true: it describes the start screen and session setup, and never mentions
+  `harness.Result` fields or blocked handling, so the additive `BlockRequest` field does not contradict it.
+  (claude@claude-opus-5-5)

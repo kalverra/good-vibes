@@ -169,8 +169,8 @@ group lane runs one grouped phase in its own worktree and saves its progress in 
 ## Lane recorder
 
 The per-lane object that owns a lane's events, display updates, usage window, saves, and stop under one lock rule. Only
-it takes the run lock to save a lane's record. It reads the lane's own cursor and budgets when it sends, so a run save, a
-group lane save, and a report all carry that lane's phase, task, round, and verify counts instead of the run's.
+it takes the run lock to save a lane's record. It reads the lane's own cursor and budgets when it sends, so a run save,
+a group lane save, and a report all carry that lane's phase, task, round, and verify counts instead of the run's.
 
 ## Landing
 
@@ -199,11 +199,11 @@ The base's changes are already reviewed, so the round keeps both sides' intent a
 
 ## Conflict forecast
 
-The files a checkpoint would conflict in if the run landed on the base branch's current local tip. After each
-checkpoint the runner three-way merges the checkpoint tree with that tip and saves `forecast` in `state.json`. A clean
-forecast says nothing; a conflict forecast reads `⚠ conflicts with main in 2 files: a.go, b.go` in `status`, `watch`,
-the feed, and the panel's run card. The forecast reads local refs and writes no worktree; the base sync does the real
-merge before the final gate.
+The files a checkpoint would conflict in if the run landed on the base branch's current local tip. After each checkpoint
+the runner three-way merges the checkpoint tree with that tip and saves `forecast` in `state.json`. A clean forecast
+says nothing; a conflict forecast reads `⚠ conflicts with main in 2 files: a.go, b.go` in `status`, `watch`, the feed,
+and the panel's run card. The forecast reads local refs and writes no worktree; the base sync does the real merge before
+the final gate.
 
 _Avoid:_ merge warning, conflict predictor
 
@@ -242,10 +242,9 @@ feeds its log to the worker and the reviewers.
 
 ## Failure fingerprint
 
-A hash of the failing check names and their normalized output. Each check's lines are trimmed, deduplicated, and
-sorted, and timing and `(cached)` markers are dropped, so a tool that reorders output or prints the same failure twice
-hashes the same. The run uses it to count identical gate failures and to tell the worker a failure matches its last
-attempt.
+A hash of the failing check names and their normalized output. Each check's lines are trimmed, deduplicated, and sorted,
+and timing and `(cached)` markers are dropped, so a tool that reorders output or prints the same failure twice hashes
+the same. The run uses it to count identical gate failures and to tell the worker a failure matches its last attempt.
 
 ## Fixing check
 
@@ -304,9 +303,9 @@ A role that reviews a task or phase and writes a verdict.
 
 ## Diff packet
 
-The folder an orchestrated run writes for one reviewer turn. `index.md` lists every changed file, `source.diff` holds the
-source patches, `generated.diff` holds the generated ones, and `files/<repo path>.patch` holds one whole patch per source
-file. A reviewer reads the packet instead of receiving the diff in its prompt.
+The folder an orchestrated run writes for one reviewer turn. `index.md` lists every changed file, `source.diff` holds
+the source patches, `generated.diff` holds the generated ones, and `files/<repo path>.patch` holds one whole patch per
+source file. A reviewer reads the packet instead of receiving the diff in its prompt.
 
 _Avoid:_ diff bundle, patch folder
 

@@ -48,9 +48,9 @@ flowchart LR
 
 ## Goals and non-goals
 
-**Why now:** the bug is live for anyone who commits or signs a stopped run and then resumes it. Two later changes
-build here: `close-step` needs one answer for what the branch holds after close, and `land-batch` needs to replay a run
-onto a new base. Both would add a sixth copy.
+**Why now:** the bug is live for anyone who commits or signs a stopped run and then resumes it. Two later changes build
+here: `close-step` needs one answer for what the branch holds after close, and `land-batch` needs to replay a run onto a
+new base. Both would add a sixth copy.
 
 **Success looks like:**
 
@@ -101,8 +101,8 @@ checkpoint" lives in one place. `cli` keeps flag parsing, prompts, and printing.
 same way. Making the reset tolerate any replayed head weakens the guard against a worker that commits on its own. One
 deep operation fixes the bug and gives `close-step` and `land-batch` one place to call.
 
-**Why `high` complexity.** The work reasons about git branch state across a live worktree, resume, and the
-worker-commit guard, and a surface fix can pass tests while a resume still rewinds history.
+**Why `high` complexity.** The work reasons about git branch state across a live worktree, resume, and the worker-commit
+guard, and a surface fix can pass tests while a resume still rewinds history.
 
 **Why `high` risk.** It rewrites run branches and saves the run record on every commit path, and today's tests cover
 each copy apart, not the resume that exposes the bug.
@@ -111,8 +111,8 @@ each copy apart, not the resume that exposes the bug.
 
 One `orchestrate` operation now turns a run's checkpoints into branch commits. The run loop, `commit`, `sign`, the
 landing screen, and the landing replay all call it, so the branch and the run record agree after every replay. A replay
-of a stopped run now records the new branch tip, so the first worker turn after a resume no longer rewinds the branch and
-drops the commits the person asked for.
+of a stopped run now records the new branch tip, so the first worker turn after a resume no longer rewinds the branch
+and drops the commits the person asked for.
 
 ```mermaid
 flowchart TD
@@ -154,8 +154,8 @@ did not checkpoint" lives in one place.
   method saves outside `runner.mu` and races the check updates.
 - **Revisit:** whether `RemoveWorktree` belongs in options at all, or should be a separate precondition a caller
   satisfies before calling.
-- **Revisit:** group lanes still leave commits to landing. That is unchanged here, but it is now the only replay-adjacent
-  path that does not go through the operation.
+- **Revisit:** group lanes still leave commits to landing. That is unchanged here, but it is now the only
+  replay-adjacent path that does not go through the operation.
 - **Revisit:** the worktree guard must remove the worktree before the replay, because the branch is checked out there. A
   replay that then fails leaves the worktree gone while the run record keeps naming it.
 
@@ -166,8 +166,8 @@ did not checkpoint" lives in one place.
 - **Let `restoreBranch` accept any head the checkpoints could produce.** This tolerates a replayed head without fixing
   the record, but it weakens the guard that stops a worker from committing on its own. Rejected.
 - **One entry point that always saves.** Simplifies the surface, but the run loop saves under its own lock and rolls
-  back auto-close before saving. A saving core would double-save or persist a state the loop is about to undo.
-  Rejected; hence the non-saving core plus the store method.
+  back auto-close before saving. A saving core would double-save or persist a state the loop is about to undo. Rejected;
+  hence the non-saving core plus the store method.
 - **Leave the worktree guard in `cli` and pass a flag into the operation.** The replay would still know nothing about
   the rule that protects its own input, and every new caller would re-implement the check. Rejected.
 
@@ -178,22 +178,22 @@ did not checkpoint" lives in one place.
   once landing used `Store.Materialize`. The module's surface now matches the design.
 - `MaterializeOptions.RemoveWorktree` is silently ignored by the core. A caller that reaches for `Materialize` with it
   set gets an in-place replay over a live worktree rather than an error. Only `Store.Materialize` honors it.
-- If the replay fails after `Store.Materialize` removed the worktree, the saved run is untouched but `Run.Worktree` names
-  a directory that no longer exists. The record is consistent with git; the worktree is not restored.
-- `Store.Materialize` takes a `*gitx.Repo`, not a `Replayer`, because the guard calls `RemoveWorktree`. Callers that only
-  have a `Replayer` can use the core, but then they own the save.
-- `docs/concepts/orchestrated-runs.md` sits at its 1220-line budget. Edits there need a cut first; `good-vibes docs lint`
-  passes today.
-- The regression tests are `TestCommittedReplaySurvivesResume` and
-  `TestReplayedGroupingSurvivesResumeForRealCommits` in `internal/orchestrate/materialize_resume_test.go`, plus
-  `TestRunnerMaterializeReplayErrorLeavesRunAlone` for the failed-replay case.
+- If the replay fails after `Store.Materialize` removed the worktree, the saved run is untouched but `Run.Worktree`
+  names a directory that no longer exists. The record is consistent with git; the worktree is not restored.
+- `Store.Materialize` takes a `*gitx.Repo`, not a `Replayer`, because the guard calls `RemoveWorktree`. Callers that
+  only have a `Replayer` can use the core, but then they own the save.
+- `docs/concepts/orchestrated-runs.md` sits at its 1220-line budget. Edits there need a cut first;
+  `good-vibes docs lint` passes today.
+- The regression tests are `TestCommittedReplaySurvivesResume` and `TestReplayedGroupingSurvivesResumeForRealCommits` in
+  `internal/orchestrate/materialize_resume_test.go`, plus `TestRunnerMaterializeReplayErrorLeavesRunAlone` for the
+  failed-replay case.
 
 ## Follow-ups
 
 - **`land-batch`:** add an `Onto` field to `MaterializeOptions` so a run can be replayed onto a new base, and call
   `Store.Materialize` from batch landing. The field was deliberately left out here.
-- **`close-step`:** call `Materialize` from inside the run loop for the close commit, rather than giving close-out its own
-  replay.
+- **`close-step`:** call `Materialize` from inside the run loop for the close commit, rather than giving close-out its
+  own replay.
 - **Guard misuse:** make the core reject or drop `RemoveWorktree` explicitly, or remove the field from the core's view
   entirely, so a caller cannot silently expect the store method's behavior.
 - **Worktree restore:** decide whether a replay failure after worktree removal should restore the worktree or clear

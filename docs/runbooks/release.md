@@ -61,6 +61,7 @@ Publish one version of good-vibes: GitHub release archives, `checksums.txt`, and
 
 - After the release exists: delete the GitHub release and the tag, then revert the tap commit that points at the bad
   version. Homebrew users who installed it keep the old binary until they upgrade.
+
 - A failed tap push after a successful GitHub release can be recovered by re-running the workflow; it replaces its own
   release artifacts and cask commit.
 

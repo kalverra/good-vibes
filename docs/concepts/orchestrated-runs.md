@@ -148,11 +148,11 @@ use the same worker, reviewers, team count, and final lineup. It keeps the saved
 a saved worker with no harness falls back to config, a roster entry for the current phase wins over the saved roles, and
 an older run with no saved final worker inherits the last task phase's worker. A resume reads its saved settings through
 the run policy, where a saved value wins and config fills any gap; the loop, the resume plan, and every view read it, so
-cadence, budgets, ship recipe, and team count agree after a config edit. `+` and `-` can change the team count; the resume
-always saves the count it runs. Changing an agent starts fresh conversations for the changed roles; keeping the lineup
-resumes the pending turn. A resumed roster whose phases use different agents opens in run scope with `mixed across
-phases` and keeps every saved lineup until a person confirms a run-wide edit; the phase about to run keeps its own
-entry. A run from before rosters has no saved roster and keeps the old boundary picker. A phase the design adds
+cadence, budgets, ship recipe, and team count agree after a config edit. `+` and `-` can change the team count; the
+resume always saves the count it runs. Changing an agent starts fresh conversations for the changed roles; keeping the
+lineup resumes the pending turn. A resumed roster whose phases use different agents opens in run scope with
+`mixed across phases` and keeps every saved lineup until a person confirms a run-wide edit; the phase about to run keeps
+its own entry. A run from before rosters has no saved roster and keeps the old boundary picker. A phase the design adds
 mid-run has no entry and keeps the current lineup. `--no-pick`, `--print`, and resumes without a terminal skip the
 screen and run the same plan. `--print --resume` prints that plan, including the active `final gate` or `integration`
 stage when stopped past the last task, `max rounds`, and `teams` (with `--teams` when set). `--print` and `status` both
@@ -308,13 +308,13 @@ A run works one task at a time:
 6. Review runs according to the phase's review cadence. With `task`, reviewers evaluate the task now, against the diff
    since the last checkpoint. With `phase`, the binary approves the task after verify and reviewers check the whole
    phase once, after the last task and before the handoff. With `change` (the default), the task is approved with no
-   reviewer turn and the whole change is reviewed once after the last phase. Reviewers see the design, a one-line
-   verify summary, and the diff packet described under [Reviewer prompts](#reviewer-prompts). They see the design and
-   any configured review context or review-stage lens guidance on the first turn of their session only, then write a
-   verdict file in the worktree. The prompt states that the diff packet and verify summary are authoritative, forbids
-   re-running test suites, linters, or check commands, and tells the reviewer to stop once the verdict file is written.
-   The binary copies the verdict to `.good-vibes/runs/<id>/` in the project. Every finding under `## Bad` is mandatory
-   and sends the work back; an approved review has no `## Bad` section. See [review verdicts](#review-verdicts).
+   reviewer turn and the whole change is reviewed once after the last phase. Reviewers see the design, a one-line verify
+   summary, and the diff packet described under [Reviewer prompts](#reviewer-prompts). They see the design and any
+   configured review context or review-stage lens guidance on the first turn of their session only, then write a verdict
+   file in the worktree. The prompt states that the diff packet and verify summary are authoritative, forbids re-running
+   test suites, linters, or check commands, and tells the reviewer to stop once the verdict file is written. The binary
+   copies the verdict to `.good-vibes/runs/<id>/` in the project. Every finding under `## Bad` is mandatory and sends
+   the work back; an approved review has no `## Bad` section. See [review verdicts](#review-verdicts).
 7. When the task is approved, the binary ticks the box and writes a checkpoint.
 
 The binary records every configured check as a row on the run while the gate runs. Fixing checks fill their rows first,
@@ -364,8 +364,8 @@ again. The fix turn writes `handoffs/notes/phase-<n>-fix.md` beside the task not
 placeholder note and a warning, so the handoff never shows an empty fix entry. An approved fix writes one more
 checkpoint on top of the phase's last task. Reviewer rejections count against `max_rounds` in both cadences. Gate
 failures have their own budget: `implement.verify.max_fails` counts failures in a row, and three matching fingerprints
-stop earlier, because a fingerprint ignores output order, durations, and duplicate lines. A passing gate resets both
-the failure count and the repeat count.
+stop earlier, because a fingerprint ignores output order, durations, and duplicate lines. A passing gate resets both the
+failure count and the repeat count.
 
 Phase and task cadences skip the reviewer turn when verify passes and the reviewed diff holds only tests and docs.
 Change cadence never skips the final review, because the whole change is what its reviewers judge. A test file is one
@@ -456,26 +456,27 @@ already running when the run stopped still settles in its live agent.
 A task or phase review that reaches `max_rounds` stops the run with a reason. A gate that fails
 `implement.verify.max_fails` times in a row, or three times identically under a larger budget, stops with the failing
 check names. These budgets are separate: a task that fails twice and then passes with `max_rounds = 1` is still
-approved, and a reviewer rejection resets the gate's failure count. The run saves `implement.verify.max_fails` at
-start and reads it back over config, so a resume and every view keep the saved budget after a config edit. A resume
-resets the gate-failure, repeat, and no-change counts, so a person who fixed the code or config gets a fresh count under
-the same budget; a stopped phase review resumes at its fix turn with the saved findings, not at an approved task.
+approved, and a reviewer rejection resets the gate's failure count. The run saves `implement.verify.max_fails` at start
+and reads it back over config, so a resume and every view keep the saved budget after a config edit. A resume resets the
+gate-failure, repeat, and no-change counts, so a person who fixed the code or config gets a fresh count under the same
+budget; a stopped phase review resumes at its fix turn with the saved findings, not at an approved task.
 
 ### Blocked turns
 
 An agent that needs a person writes a request file and ends; the run stops with a short reason and resume follows the
-existing rule. The [run state reference](../reference/run-state.md#pending-and-blocker) owns the request format and saved fields.
+existing rule. The [run state reference](../reference/run-state.md#pending-and-blocker) owns the request format and
+saved fields.
 
 ### Reviewer prompts
 
 Reviewers get the design, the diff packet, and a one-line verify summary that names each check's duration, skipped
-checks, and any files a fixing check changed. `implement.review_context` adds your own standards to task, phase, handoff,
-and final reviews; set it in the user config to use the same file everywhere. The files are read once at start, front
-matter is dropped, and a missing file stops the run. A reviewer sees that context on the first turn of its conversation
-only, like the design. Resumed turns carry the new task, diff packet, and verify summary without repeating the documents
-or the standards. Review-stage lenses join that block after the files, one `### Lens: <title>` section each. A lens with
-`review` in `stages`, or no `stages`, reaches every reviewer; unusable guidance stops the run, and a custom template must
-render it.
+checks, and any files a fixing check changed. `implement.review_context` adds your own standards to task, phase,
+handoff, and final reviews; set it in the user config to use the same file everywhere. The files are read once at start,
+front matter is dropped, and a missing file stops the run. A reviewer sees that context on the first turn of its
+conversation only, like the design. Resumed turns carry the new task, diff packet, and verify summary without repeating
+the documents or the standards. Review-stage lenses join that block after the files, one `### Lens: <title>` section
+each. A lens with `review` in `stages`, or no `stages`, reaches every reviewer; unusable guidance stops the run, and a
+custom template must render it.
 
 The default templates tell reviewers not to re-run test suites, linters, or check commands, and to stop immediately
 after writing the verdict instead of reading the file back. Reviewers still read the worktree and may cite files.
@@ -549,8 +550,8 @@ teams = 2
 ```
 
 The default is `1`, which runs every phase in order in the run worktree and ignores the `Parallel:` lines. `--teams <n>`
-overrides `implement.teams` for one run. The count is saved with the run, and the run policy reads it back over config, so
-a resume keeps it even when config changes; pass `--teams` on the resume or change the count in the preview. A resume
+overrides `implement.teams` for one run. The count is saved with the run, and the run policy reads it back over config,
+so a resume keeps it even when config changes; pass `--teams` on the resume or change the count in the preview. A resume
 always saves the count it runs, so an older run with no saved count stops reading config after its first resume. On a
 terminal, the start and resume screens show the count and let `+`/`-` change it within the widest group ahead. The group
 grammar and its validation rules live in the
@@ -575,8 +576,8 @@ Every lane owns its worktree, lineup, adapters, and saved position. The run lane
 the run worktree, uses the run's lineup, and writes its progress to the run record. A group lane writes to its own
 record in `Run.Group.Lanes`, the one place the two kinds differ.
 
-If a lane stops, the halt refreshes every lane's open window into the record, then the other lanes finish their
-current task, save, and halt. The run stops with the first lane's reason; a resume restarts each unfinished lane.
+If a lane stops, the halt refreshes every lane's open window into the record, then the other lanes finish their current
+task, save, and halt. The run stops with the first lane's reason; a resume restarts each unfinished lane.
 
 ### Landing
 
@@ -897,8 +898,8 @@ While a task is still running, the cursor carries an `in_flight` window with the
 top-level `duration_ms` tracks the window's wall-clock duration since the task started, updated on each save and on
 close, so the in-flight duration and the checkpoint duration mean the same thing. Role entries keep turn time. The run's
 own cursor holds the window for a sequential run, and each lane cursor holds it for a parallel one. The window is
-cleared when the work checkpoints, so a live number never counts a turn twice. A stop refreshes every lane's open
-window at the stop and keeps it, so a person can see what each unfinished task already spent before resuming.
+cleared when the work checkpoints, so a live number never counts a turn twice. A stop refreshes every lane's open window
+at the stop and keeps it, so a person can see what each unfinished task already spent before resuming.
 
 Worker, phase-fix, integration, and final-fix notes may include an optional `## Commit` section: a single-line
 imperative, capitalized subject (target <=50 chars, max 72, no trailing period, no backticks), a blank line, and 1–3
@@ -1117,17 +1118,17 @@ round can change it. Each listed doc gets one line under `## Docs checked`, eith
 `stale: <what is wrong and the fix>`. A stale doc becomes a `[Docs]` finding and starts a fix round; once the worker
 edits the doc, it is in the diff and drops off the next list. A reviewer that leaves a listed doc without a readable
 line is asked again once, in its own session, with `prompts/final-reviewer-docs.md` against the same round's packet;
-that mechanical turn writes `final-review-N-docs.md` with only `## Docs checked`, and the binary merges its doc
-verdicts in before it decides the gate. A doc still missing after the re-ask is `not judged` and becomes one `[Docs]`
-issue per reviewer naming every doc that reviewer skipped, so the gate cannot approve on silence. The map's summaries
-remain the fallback for docs the impact list does not name. The default prompt tells reviewers to skip internal
-refactors with no visible behavior change and never to ask for edits to an ADR. A custom final reviewer template opts
-into doc verdicts by rendering `.ImpactDocs`; one that does not is not held to them. The final review is not skipped
-for a diff that only touches tests and docs, because the whole change is what these reviewers judge. Their prompt
-asks whether the change meets the proposal's goals and calls out problems that cross phases, such as duplicated
-helpers, a seam added in one phase and bypassed later, or docs that contradict each other. When `final.reviewers` is
-empty and every phase reviews early, the run approves after verify. `--no-reviewers` clears both the run's reviewers
-and the final reviewers, so a run can turn every reviewer off.
+that mechanical turn writes `final-review-N-docs.md` with only `## Docs checked`, and the binary merges its doc verdicts
+in before it decides the gate. A doc still missing after the re-ask is `not judged` and becomes one `[Docs]` issue per
+reviewer naming every doc that reviewer skipped, so the gate cannot approve on silence. The map's summaries remain the
+fallback for docs the impact list does not name. The default prompt tells reviewers to skip internal refactors with no
+visible behavior change and never to ask for edits to an ADR. A custom final reviewer template opts into doc verdicts by
+rendering `.ImpactDocs`; one that does not is not held to them. The final review is not skipped for a diff that only
+touches tests and docs, because the whole change is what these reviewers judge. Their prompt asks whether the change
+meets the proposal's goals and calls out problems that cross phases, such as duplicated helpers, a seam added in one
+phase and bypassed later, or docs that contradict each other. When `final.reviewers` is empty and every phase reviews
+early, the run approves after verify. `--no-reviewers` clears both the run's reviewers and the final reviewers, so a run
+can turn every reviewer off.
 
 Before the reviewers run, and before a run with no final reviewers approves, the gate applies the high-level doc guards
 to the run diff. Each configured `[docs.high_level.<name>]` doc the diff touches is compared with its copy at the run
@@ -1207,9 +1208,9 @@ The summary covers:
 - **Outcome**: done or stopped, the branch, each final reviewer's verdict and issue count, any open issues, a
   `Close-out` line (`written`, `pending`, or `not written (<reason>)`), and a `Close` line (`closed (<ADRPath>)`,
   `skipped`, `failed`, or `pending`) when enabled.
-- **Totals**: tasks, phases, checkpoints, duration, cost (`$—` when no harness reported any), fresh input,
-  cache-read, cache-write, and output tokens, and a per-model table when the run recorded one. The usage rollup counts
-  unlanded lanes, in-flight windows, and the close-out turn alongside checkpoints.
+- **Totals**: tasks, phases, checkpoints, duration, cost (`$—` when no harness reported any), fresh input, cache-read,
+  cache-write, and output tokens, and a per-model table when the run recorded one. The usage rollup counts unlanded
+  lanes, in-flight windows, and the close-out turn alongside checkpoints.
 - **Phases**: each phase's tasks, totals, checkpoint names, review-fix and integration counts, and its handoff's `Done`
   text as written. A missing handoff or section says so; totals list input, output, cache-read, and cache-write tokens.
 - **Final gate**: review rounds and verify failures used, the final verify result, and the issues still open.
@@ -1226,17 +1227,16 @@ outcome `stopped` and the open issues.
 `good-vibes done` appends the `Docs checked` section to the ADR, so the doc verdicts outlive the change folder.
 
 `implement` prints one short colored report after the ship recipe finishes, not the summary: stats, the final review,
-the base sync, commits and signature state, spend per model, open issues, what the recipe did, the summary path, and
-the resume, `land:`, or `pr:` commands. A pipe or `NO_COLOR` gets plain text. `status <slug>` prints the gate stage,
-the close-out state, and the summary path.
+the base sync, commits and signature state, spend per model, open issues, what the recipe did, the summary path, and the
+resume, `land:`, or `pr:` commands. A pipe or `NO_COLOR` gets plain text. `status <slug>` prints the gate stage, the
+close-out state, and the summary path.
 
 ## Stopping and observing
 
 A run stops on `max_rounds`, `implement.verify.max_fails`, three identical verify failures, two unchanged fix turns, a
 failed per-turn pre-check, a harness error, a per-call timeout (`implement.call_timeout`), or a whole-run limit
-(`implement.max_run_duration`).
-`--resume` continues the newest run, and `--run <id>` continues a named one. Every worker and reviewer turn leaves a
-transcript under `.good-vibes/runs/<id>/`: `worker-p<n>-t<n>-a<n>.log` for a task,
+(`implement.max_run_duration`). `--resume` continues the newest run, and `--run <id>` continues a named one. Every
+worker and reviewer turn leaves a transcript under `.good-vibes/runs/<id>/`: `worker-p<n>-t<n>-a<n>.log` for a task,
 `worker-note-p<n>-t<n>.log` for a note-fix turn, `worker-p<n>-review-a<n>.log` for a phase review fix,
 `review-p<n>-t<n>-a<n>-<i>.log` for a task reviewer, and `handoff-review-p<n>-<i>.log` for a handoff reviewer. No
 transcript exists for the phase handoff, because the binary assembles it from the notes into

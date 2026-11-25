@@ -106,8 +106,8 @@ stale. See [agent access](agent-access.md) for the harness folders, the repo-ski
    ```
 
 7. Close it (skip if an orchestrated run already auto-closed). For an interactive session, or when auto-close is
-   disabled or failed, ask your agent to use the `gv-close` skill (or run `good-vibes guide close`)—or run `done`
-   right away if `changes/rate-limit-api/closeout.md` is already written. The skill writes
+   disabled or failed, ask your agent to use the `gv-close` skill (or run `good-vibes guide close`)—or run `done` right
+   away if `changes/rate-limit-api/closeout.md` is already written. The skill writes
    `changes/rate-limit-api/closeout.md` with the consequences, alternatives, implementation notes, and follow-ups and
    runs `good-vibes done rate-limit-api` (or run it yourself):
 

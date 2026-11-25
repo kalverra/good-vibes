@@ -199,13 +199,19 @@ flowchart LR
 
 ## Follow-ups
 
-- Propose a repo-lenses policy for carrying design-stage lens sections into the ADR, so a maintainer knows whether design
-  guidance belongs in the permanent record.
+- Propose a repo-lenses policy for carrying design-stage lens sections into the ADR, so a maintainer knows whether
+  design guidance belongs in the permanent record.
 
 ## Docs checked
 
-- docs/concepts/living-docs.md — still true: `lintSections` behavior is unchanged. The Goals alias now comes from `docshape.Headings`, and the doc does not describe the alias spelling. (claude@claude-sonnet-5-5)
-- docs/concepts/orchestrated-runs.md — still true: summary headings and bytes are unchanged (golden files untouched), and the placeholder note and `## Docs checked` description still match what the writers and `done` use. (claude@claude-sonnet-5-5)
-- docs/guides/git-hooks.md — still true: `check` findings and messages are byte-identical; only the source of the section lists moved. (claude@claude-sonnet-5-5)
-- docs/reference/config.md — still true: a lens title must not reuse a built-in heading. The same 15 names are rejected, now through `docshape.IsLensReserved`. (claude@claude-sonnet-5-5)
-- docs/reference/doc-front-matter.md — still true: the decision type's required sections (Context, Goals and non-goals, Decision) and the alias rule are unchanged. (claude@claude-sonnet-5-5)
+- docs/concepts/living-docs.md — still true: `lintSections` behavior is unchanged. The Goals alias now comes from
+  `docshape.Headings`, and the doc does not describe the alias spelling. (claude@claude-sonnet-5-5)
+- docs/concepts/orchestrated-runs.md — still true: summary headings and bytes are unchanged (golden files untouched),
+  and the placeholder note and `## Docs checked` description still match what the writers and `done` use.
+  (claude@claude-sonnet-5-5)
+- docs/guides/git-hooks.md — still true: `check` findings and messages are byte-identical; only the source of the
+  section lists moved. (claude@claude-sonnet-5-5)
+- docs/reference/config.md — still true: a lens title must not reuse a built-in heading. The same 15 names are rejected,
+  now through `docshape.IsLensReserved`. (claude@claude-sonnet-5-5)
+- docs/reference/doc-front-matter.md — still true: the decision type's required sections (Context, Goals and non-goals,
+  Decision) and the alias rule are unchanged. (claude@claude-sonnet-5-5)

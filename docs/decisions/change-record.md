@@ -177,8 +177,8 @@ flowchart LR
 
 ## Implementation notes
 
-- The design gave `RenderPRBody` an error return. The final gate found it advertised a failure that could not happen,
-  so it returns a string and both callers dropped the check.
+- The design gave `RenderPRBody` an error return. The final gate found it advertised a failure that could not happen, so
+  it returns a string and both callers dropped the check.
 - The run-summary writer outlived the first pass still writing `## Phases` and `## Docs checked` as literals. The final
   fix moved both onto the shared constants, so the reader, ADR renderer, and summary writer now agree.
 - ADR paths built for Windows kept backslashes. `recordPaths` now normalizes the ADR path with `filepath.ToSlash`, and
@@ -196,8 +196,8 @@ flowchart LR
   rather than rebuilding change paths in the link resolver.
 - The `close-step` change should call `change.ADRPath` for every ADR location and decide whether an empty ADR counts as
   closed, then make `ReadRecord` and the close checks agree.
-- Make `FileSource` distinguish a missing file from an empty one if a reader needs it, and bring `gitx.RevFiles` in
-  line with `DirSource`.
+- Make `FileSource` distinguish a missing file from an empty one if a reader needs it, and bring `gitx.RevFiles` in line
+  with `DirSource`.
 - Remove the hand-kept duplicate of section titles in `config.builtinSectionTitles`, or generate it from `change` so a
   renamed heading cannot go stale.
 - Extend `Record` with the close-out follow-ups and lens sections once a reader such as a richer PR body or the close
@@ -205,5 +205,7 @@ flowchart LR
 
 ## Docs checked
 
-- docs/concepts/orchestrated-runs.md — still true: the summary headings and ADR path are unchanged in output, and the close-out, auto-close, and `pr-body` permalink text still matches the code. (claude@claude-sonnet-5-5)
-- docs/reference/commands.md — still true: the `pr` and `pr-body` text still matches (title from ADR or proposal H1, body at the pushed branch, same sections and footer). (claude@claude-sonnet-5-5)
+- docs/concepts/orchestrated-runs.md — still true: the summary headings and ADR path are unchanged in output, and the
+  close-out, auto-close, and `pr-body` permalink text still matches the code. (claude@claude-sonnet-5-5)
+- docs/reference/commands.md — still true: the `pr` and `pr-body` text still matches (title from ADR or proposal H1,
+  body at the pushed branch, same sections and footer). (claude@claude-sonnet-5-5)

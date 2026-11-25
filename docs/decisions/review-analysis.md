@@ -112,9 +112,9 @@ redefines an existing one.
 
 ## Overview
 
-`good-vibes analyze` now reads every finished run folder into one deterministic digest, and the `gv-analyze` skill
-turns that digest into advice. Nothing reads run folders directly except the binary, and nothing in the skill needs
-judgment the digest can already answer.
+`good-vibes analyze` now reads every finished run folder into one deterministic digest, and the `gv-analyze` skill turns
+that digest into advice. Nothing reads run folders directly except the binary, and nothing in the skill needs judgment
+the digest can already answer.
 
 ```mermaid
 flowchart LR
@@ -140,12 +140,12 @@ flowchart LR
 - **Easier:** a reviewer's repeated catch becomes a writable rule. The digest names the cluster, counts the runs and
   changes, and prints the shortest quotes, so a person can choose a lint rule, verify check, `AGENTS.md` line, lens, or
   prompt edit instead of guessing.
-- **Easier:** verify cost is now visible per check. The text view shows gates, failures, skips, reuse, medians, and share
-  of verify time, so a slow check that rarely fails is a measured fact, not a suspicion.
+- **Easier:** verify cost is now visible per check. The text view shows gates, failures, skips, reuse, medians, and
+  share of verify time, so a slow check that rarely fails is a measured fact, not a suspicion.
 - **Easier:** guard advice starts from what the repo already has. The inventory lists configured checks by gate, lenses
   with their stages and guidance size, and known guard files, so an agent does not propose a rule that exists.
-- **Easier:** every clone and update gets the new skill. `init` and `update` write it through the existing embedded-skill
-  walk, and `good-vibes guide analyze` prints it without a registry entry.
+- **Easier:** every clone and update gets the new skill. `init` and `update` write it through the existing
+  embedded-skill walk, and `good-vibes guide analyze` prints it without a registry entry.
 - **Harder:** two formats are written elsewhere and parsed here. The verify log header and the reviewer finding grammar
   can drift; a round-trip test and a test that reads the reviewer prompt's own example now fail on that drift instead of
   silently emptying the analysis.
@@ -180,8 +180,8 @@ flowchart LR
 
 - **Four medians do not add.** The design said `other` was wall minus worker minus verify, which reads as a separate
   median. Summing independent medians produced an `other` of 2.4s beside a wall of 4m14s. Summaries now take the
-  residual of the medians and clamp at zero; raw samples keep the exact subtraction, which can go negative when a
-  worker window overlaps the previous checkpoint.
+  residual of the medians and clamp at zero; raw samples keep the exact subtraction, which can go negative when a worker
+  window overlaps the previous checkpoint.
 - **The design understated review timing.** It says no harness saves reviewer turn time. Final checkpoints do save
   `reviewer-*` role time, so the final stage's `other` includes it. Task and phase review time is still unrecorded.
 - **Stopped runs are handled per scope.** Run totals exclude a stopped run because its idle gap would swamp them, but
@@ -189,21 +189,20 @@ flowchart LR
 - **Legacy labels had to be recovered.** `orchestrate.ParseVerdict` strips `blocker:` and `nit:` before returning
   issues, so the analysis rescans the verdict body for the label and uses it as the legacy category. The current
   `[Category] path — rule. Fix:` grammar is read from the issue text.
-- **Task counts are work units, not task numbers.** A cluster's `tasks` counts distinct `(run, phase, task)` triples,
-  so task 1 in two changes counts twice. Counting task numbers alone would understate a theme that recurs across
-  changes.
+- **Task counts are work units, not task numbers.** A cluster's `tasks` counts distinct `(run, phase, task)` triples, so
+  task 1 in two changes counts twice. Counting task numbers alone would understate a theme that recurs across changes.
 - **Windows without `--since` have no clock input.** `window.until` is written only when `--since` is set. A digest
   built without a window is therefore byte-identical across invocations, which the golden tests depend on.
 - **Some verify logs have no time home.** Logs the parser does not recognize, such as `verify-rN.log` and
-  `verify-integrate-panel-rN.log`, still count in the check table and the run verify total, but no task, phase, or
-  final sum. Their time is in the run total and nowhere else.
+  `verify-integrate-panel-rN.log`, still count in the check table and the run verify total, but no task, phase, or final
+  sum. Their time is in the run total and nowhere else.
 - **An approved handoff with a nit reads as a rejection.** `ParseVerdict.Approved` requires no issues, so a handoff
   verdict of `approve` carrying one nit counts in the rejection rate. Review-scope counts inherit that rule.
 - **Inventory keys are name plus run.** A same-named check with a different command in the other gate appears as a
   second row rather than merging. That keeps final-only checks such as `race` visible, which the lens and defer advice
   needs.
-- **Path detection uses a fixed extension list.** `pathExtensions` decides what looks like a path when a finding puts
-  no location in brackets. A new source type needs its extension added or its findings lose their path.
+- **Path detection uses a fixed extension list.** `pathExtensions` decides what looks like a path when a finding puts no
+  location in brackets. A new source type needs its extension added or its findings lose their path.
 - **Real history exercises only the legacy dialect.** The 87 findings read during this change use legacy labels and
   produced no recurring cluster, so the current grammar and the recurring path are covered by the fixture and unit
   tests, not by real verdicts yet.
@@ -230,4 +229,6 @@ flowchart LR
 
 ## Docs checked
 
-- docs/concepts/orchestrated-runs.md — still true: the diff adds only a reader (`gate.ParseLog`) beside the verify log writer and leaves the writer's `### <check> (<status>, <duration>)` format unchanged, and the doc's added analyze paragraph and budget bump are gone. (claude@claude-sonnet-5-5)
+- docs/concepts/orchestrated-runs.md — still true: the diff adds only a reader (`gate.ParseLog`) beside the verify log
+  writer and leaves the writer's `### <check> (<status>, <duration>)` format unchanged, and the doc's added analyze
+  paragraph and budget bump are gone. (claude@claude-sonnet-5-5)

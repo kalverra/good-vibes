@@ -164,8 +164,8 @@ flowchart TD
 
 ## Consequences
 
-- **Easier:** a closed host gate stops the run before a worker turn, with the check's own output and its `next:`
-  remedy, instead of spending five denied turns and going idle.
+- **Easier:** a closed host gate stops the run before a worker turn, with the check's own output and its `next:` remedy,
+  instead of spending five denied turns and going idle.
 - **Easier:** an unchanged fix turn spends an attempt but no verify failure and no second gate run, so a blocked worker
   costs two turns instead of the whole verify budget.
 - **Easier:** parallel test output no longer defeats the repeat stop, and the "same failure as your last attempt" note
@@ -215,8 +215,8 @@ flowchart TD
 - The design's context said pre-checks run only at start and resume. An opted-in check also runs before each worker
   turn, and that sentence was corrected.
 - The progress guard ignores writes under the change folder's `handoffs/` and under the run's notes root, so a turn that
-  only writes a note counts as unchanged. The snapshot is `git status`-based, so a worker that changes only a
-  gitignored file also counts as unchanged — the same blind spot the verify gate has.
+  only writes a note counts as unchanged. The snapshot is `git status`-based, so a worker that changes only a gitignored
+  file also counts as unchanged — the same blind spot the verify gate has.
 - The guard fails open. A snapshot error counts as a change and prints a warning, and a resumed loop has no failed
   result in memory, so it runs the gate once before the guard starts judging.
 - The unchanged turn skips the gate and does not spend a verify failure, but it does spend an attempt so the next
@@ -245,4 +245,6 @@ flowchart TD
 
 ## Docs checked
 
-- docs/reference/commands.md — still true: it says a start and a resume run every enabled pre-check from the project root, and that is unchanged. The per-turn pass is an extra, opt-in run from the worktree, and the section already links to `config.md#pre-checks` for the fields, which now cover `each_turn`. (claude@claude-sonnet-5-5)
+- docs/reference/commands.md — still true: it says a start and a resume run every enabled pre-check from the project
+  root, and that is unchanged. The per-turn pass is an extra, opt-in run from the worktree, and the section already
+  links to `config.md#pre-checks` for the fields, which now cover `each_turn`. (claude@claude-sonnet-5-5)

@@ -179,12 +179,12 @@ flowchart LR
   `LastCommitWithPath` moved into the existing file and `permalink.go` was deleted.
 - The final review added a `ctx` to `renderPRForRevision` and passed each publish callback's context into link lookup.
   The design's interface already carried `ctx`, so this closed a gap rather than changing the shape.
-- Phase 1 briefly kept the old `gitx` parsers so the build stayed green while `cli` still called
-  `gitx.GitHubBaseURL`. Phase 2 removed them; no duplicate forge logic remains.
+- Phase 1 briefly kept the old `gitx` parsers so the build stayed green while `cli` still called `gitx.GitHubBaseURL`.
+  Phase 2 removed them; no duplicate forge logic remains.
 - The `Links` interface takes a remote URL, not a remote name. The adapter never shells out to `git`, and `gitx` never
   learns what a GitHub URL looks like.
-- `RepoURL` still falls through to `gh repo view` when an SSH alias resolves somewhere other than `github.com`,
-  matching the old lookup order.
+- `RepoURL` still falls through to `gh repo view` when an SSH alias resolves somewhere other than `github.com`, matching
+  the old lookup order.
 - `forgeLinks` returns nil when the injected provider errors or is nil. Callers then fall back to relative paths, or to
   no links when `pr` requires absolute ones.
 
@@ -203,5 +203,9 @@ flowchart LR
 
 ## Docs checked
 
-- docs/concepts/orchestrated-runs.md — still true: it mentions `pr-body` permalinks only as a reason for the replay commit shape. It says nothing about who resolves the URL, and the change does not touch run state or replay. (claude@claude-sonnet-5-5)
-- docs/reference/commands.md — still true: the `pr-body` paragraph lists the same order (literal `github.com` remote, `ssh -G` alias, `gh repo view`), the last non-deleted commit, relative paths offline, and `pr` omitting the footer. All of it matches `GitHubProvider.RepoURL` and `resolvePRBodyLinksAt`. (claude@claude-sonnet-5-5)
+- docs/concepts/orchestrated-runs.md — still true: it mentions `pr-body` permalinks only as a reason for the replay
+  commit shape. It says nothing about who resolves the URL, and the change does not touch run state or replay.
+  (claude@claude-sonnet-5-5)
+- docs/reference/commands.md — still true: the `pr-body` paragraph lists the same order (literal `github.com` remote,
+  `ssh -G` alias, `gh repo view`), the last non-deleted commit, relative paths offline, and `pr` omitting the footer.
+  All of it matches `GitHubProvider.RepoURL` and `resolvePRBodyLinksAt`. (claude@claude-sonnet-5-5)

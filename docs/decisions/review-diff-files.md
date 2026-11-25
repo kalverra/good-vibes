@@ -149,8 +149,8 @@ worse or stalls a run, and the unit and golden tests only check prompt text, not
 ## Overview
 
 Every reviewer turn now writes the diff to a packet and sends only an index and paths. The same code path serves task
-reviews (`review-t<n>-a<n>`), phase reviews (`review-p<n>-a<n>`), final review rounds (`final-r<n>`), and the doc re-ask,
-which reuses its round's packet.
+reviews (`review-t<n>-a<n>`), phase reviews (`review-p<n>-a<n>`), final review rounds (`final-r<n>`), and the doc
+re-ask, which reuses its round's packet.
 
 ```mermaid
 flowchart TB
@@ -230,21 +230,21 @@ flowchart TB
   rather than failing the review, and submodule and combined diffs have no dedicated fixture.
 - A generated file gets no patch under `files/`; its whole patch appears only in `generated.diff`.
 - `Write` clears the stem directory before writing, so rewriting a round's packet never leaves a stale patch behind.
-- `Packet.Paths` reads `diff --git` blocks only. The old helper also accepted bare `---`/`+++` headers, so a
-  header-only fragment now yields no paths and the review runs instead of being skipped. Every diff the runner passes
-  in starts with `diff --git`.
+- `Packet.Paths` reads `diff --git` blocks only. The old helper also accepted bare `---`/`+++` headers, so a header-only
+  fragment now yields no paths and the review runs instead of being skipped. Every diff the runner passes in starts with
+  `diff --git`.
 - A failed `git check-attr` costs one warning, not the review: the packet treats all attributes as unspecified and the
   remaining classification rules still apply. Building a packet adds one git process, and none for an empty diff.
 
 ## Follow-ups
 
-- Resume the stalled parlay-club run with the installed binary (`good-vibes implement dynamic-nfl-schedule-slips
-  --resume`) and confirm the Antigravity final reviewer writes a verdict. The stall shape is covered by tests, but no
-  real-harness run was recorded.
+- Resume the stalled parlay-club run with the installed binary
+  (`good-vibes implement dynamic-nfl-schedule-slips --resume`) and confirm the Antigravity final reviewer writes a
+  verdict. The stall shape is covered by tests, but no real-harness run was recorded.
 - Add the `.Diff` fields to the generated key-table descriptions for `implement.prompts.reviewer` and
   `implement.prompts.final_reviewer` in `internal/config/defaults.toml`, then run `good-vibes docs generate`. The prose
   section names the fields; the one-line table rows still do not.
 - Add a parser fixture for a submodule change and a combined diff the first time one appears, and give them a real
   status if the `Modified` fallback loses something a reviewer needs.
-- If verdicts get shorter or stop citing lines, partition one review across reviewer agents by file group. The
-  per-file patches make that a scheduling change, not a new packet format.
+- If verdicts get shorter or stop citing lines, partition one review across reviewer agents by file group. The per-file
+  patches make that a scheduling change, not a new packet format.

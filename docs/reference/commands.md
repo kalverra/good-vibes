@@ -9,8 +9,9 @@ covers:
   - internal/cli
   - internal/templates/templates.go
 budget:
-  max_lines: 663
-  reason: Each section maps to one command group; splitting it would break the generated command tables and their anchors.
+  max_lines: 673
+  reason: Each section maps to one command group; splitting it would break the generated command tables and their
+    anchors. The headroom covers 120-column reflow of the prose.
 ---
 
 # Commands
@@ -197,9 +198,9 @@ proposal section follows the three standard ones into the ADR, so a lens section
 an existing docs index (`docs/llms.txt`, any `own_map` type map, and the configured nav) with the project name, so
 `check` reports no stale index. After each close, `done` removes any leftover run worktree and any leftover lane
 worktrees and branches (`<slug>-p<n>`), deletes the `refs/good-vibes/<slug>/*` checkpoint refs, and deletes the local
-change branch when it is already merged into `HEAD`. A write failure halfway through a batch stops it and the error names
-what closed and what did not; the dependency order keeps the closed changes a consistent prefix. A cleanup failure does
-not undo a close: the rest of the batch still closes and the command exits non-zero with the list.
+change branch when it is already merged into `HEAD`. A write failure halfway through a batch stops it and the error
+names what closed and what did not; the dependency order keeps the closed changes a consistent prefix. A cleanup failure
+does not undo a close: the rest of the batch still closes and the command exits non-zero with the list.
 
 `check` reports a `depends` error when `depends_on` names an invalid slug, repeats an entry, names the change itself, or
 points at a missing or rejected change. It also reports a cycle across active changes, such as `a -> b -> a`. An open
@@ -249,8 +250,12 @@ where a dependency closed with `done` reads `done` and one with no folder or ADR
 `ticket: <ref>` line per linked ticket with its configured URL in parentheses, then `complexity <level>, risk <level>`
 (omitting unrated axes), then the run id, profile, worker and reviewers, saved roster, stop reason, resume or landing
 command, worktree, `close:` status when present, `reviews: D/T passed` when `## Reviews` is present, and the design's
-next task. A blocked run adds `blocked:`, `question:`, `remedy:`, and `next:` lines, plus `open: herdr agent focus <agent>` only in the multiplexer; the desktop panel owns **Open**. Each saved roster line carries its phase's `[c:<badge> r:<badge>]` tag when rated and `from <profile>` when a profile prefilled that row. Dependencies are read from the main tree, never a run worktree, so a dependency closed on
-main stops blocking a run branch that still shows it open. In a parallel group it adds the tasks the unlanded lanes have approved to the design's done count and lists each lane's phase, task, and round.
+next task. A blocked run adds `blocked:`, `question:`, `remedy:`, and `next:` lines, plus
+`open: herdr agent focus <agent>` only in the multiplexer; the desktop panel owns **Open**. Each saved roster line
+carries its phase's `[c:<badge> r:<badge>]` tag when rated and `from <profile>` when a profile prefilled that row.
+Dependencies are read from the main tree, never a run worktree, so a dependency closed on main stops blocking a run
+branch that still shows it open. In a parallel group it adds the tasks the unlanded lanes have approved to the design's
+done count and lists each lane's phase, task, and round.
 
 `status --json` prints the machine-readable feed the Herdr panel reads, and `status <slug> --json` prints one change.
 The document has a schema `version`, the absolute `project` path, and a `changes` list. Each change carries its title,
@@ -442,8 +447,8 @@ nothing. On a terminal `implement` opens a start screen first: the phase, its ta
 style. You can run one interactive session, use the current orchestrated config, or choose a profile, then edit the
 worker, reviewers, harnesses, and models. A multi-phase orchestrated run opens on `All phases`, so the first edit
 applies to the whole run. Confirming starts the session or run, which marks the change `implementing` once pre-checks
-pass; canceling changes nothing. `--print` writes the prompt and leaves the status alone. `--no-pick` skips the screen. A
-start without a terminal also skips it. See [implement sessions](../concepts/implement-sessions.md).
+pass; canceling changes nothing. `--print` writes the prompt and leaves the status alone. `--no-pick` skips the screen.
+A start without a terminal also skips it. See [implement sessions](../concepts/implement-sessions.md).
 
 A confirmed start and a resume run every enabled `[implement.pre_checks.<name>]` command in name order from the project
 root. A failure stops before a harness turn, a run record, or a worktree exists, so the change stays `designed`, and a
@@ -497,11 +502,12 @@ to new runs only. `--print --resume` prints the same plan, including the active 
 stopped past the last task, `max rounds`, and `teams`. A resume without a saved roster keeps the old boundary picker; a
 saved roster is followed silently unless `--pick-phases` is set, which also asks once before the final gate. `--no-pick`
 and `--print` skip the screen. The stop reason and `status` print the exact command, and `status` lists the saved
-roster. The stopped-run report shows the blocked role, question, remedy, next step, and supported open command before the resume line. `implement.runner` chooses where turns run: headless child processes, or interactive agents in Herdr panes. In
-the desktop app the agents share the run terminal's own tab in placeholder slot panes, and the dashboard beside them is
-status-only. A wall that cannot open warns once and leaves the agents as sub-agents in Herdr; the dashboard stays
-status-only and the run continues. `implement.ui` and `--ui` choose between the dashboard, plain output, and the
-terminal-aware default. A blocked Herdr agent stops the run with its pane named; `--run` settles that turn and
+roster. The stopped-run report shows the blocked role, question, remedy, next step, and supported open command before
+the resume line. `implement.runner` chooses where turns run: headless child processes, or interactive agents in Herdr
+panes. In the desktop app the agents share the run terminal's own tab in placeholder slot panes, and the dashboard
+beside them is status-only. A wall that cannot open warns once and leaves the agents as sub-agents in Herdr; the
+dashboard stays status-only and the run continues. `implement.ui` and `--ui` choose between the dashboard, plain output,
+and the terminal-aware default. A blocked Herdr agent stops the run with its pane named; `--run` settles that turn and
 continues. Only one process drives a change at a time: a second start or resume fails and names the process that holds
 it. [Orchestrated runs](../concepts/orchestrated-runs.md) covers the run loop.
 
@@ -532,7 +538,8 @@ Herdr run in the multiplexer keep the master-detail layout and the inspector.
 
 In the hosted dashboard only `u`, `q`, and `ctrl+c` do anything; the other keys neither change the view nor print an
 attach error, because Herdr owns native agent navigation. `u` still swaps Event Log and Usage and hides on a compact
-terminal. Completion still holds the frame until a key is pressed. A blocked run's footer shows the role, question, remedy, next step, and resume command; `a` still attaches, and the dashboard never moves focus or resumes on its own.
+terminal. Completion still holds the frame until a key is pressed. A blocked run's footer shows the role, question,
+remedy, next step, and resume command; `a` still attaches, and the dashboard never moves focus or resumes on its own.
 
 Below 80 columns or 20 lines the dashboard drops the side-by-side splits and the card grid and stacks its sections in a
 single column so nothing clips. Outside hosted mode that column is the plan, one-line agent list, Event Log, and Live
@@ -541,12 +548,13 @@ an activity-only drawer. The `u` key and its footer hint are hidden in either co
 usage pane either.
 
 `watch` draws a live dashboard from the same run view as `status` and the panel, plus the newest transcript: phase,
-task, round, verify, checkpoints, latest review, issues, and stop reason. A saved blocker adds the blocked role, its question and remedy, the next step, and the multiplexer's `herdr agent focus` command. It follows the shared copy rule
+task, round, verify, checkpoints, latest review, issues, and stop reason. A saved blocker adds the blocked role, its
+question and remedy, the next step, and the multiplexer's `herdr agent focus` command. It follows the shared copy rule
 and counts lane ticks, so its `done/total` matches `status`. With no slug it follows the only unfinished run, and it
-asks for a slug or `--run <id>` when several are active. A terminal redraws every `--interval` (default 1s) until the run is done
-or Ctrl-C; `--once` prints one plain frame. `--hold` keeps the last frame after the run is done and waits for Ctrl-C,
-and a failed load shows one error line and retries on the next tick instead of closing. Without `--width`, a terminal
-uses its own width. It never starts, stops, or resumes a run.
+asks for a slug or `--run <id>` when several are active. A terminal redraws every `--interval` (default 1s) until the
+run is done or Ctrl-C; `--once` prints one plain frame. `--hold` keeps the last frame after the run is done and waits
+for Ctrl-C, and a failed load shows one error line and retries on the next tick instead of closing. Without `--width`, a
+terminal uses its own width. It never starts, stops, or resumes a run.
 
 `analyze [--json] [--since <window>] [--change <slug>] [--runs <n>] [--min-count <n>] [--min-runs <n>] [--full]` reads
 every finished run folder under `.good-vibes/runs` and prints what the review history holds: how many runs have
@@ -579,8 +587,8 @@ conflict opens the recovery view described below.
 ### Landing screen
 
 On a terminal, `implement` opens this screen after an approved run when `implement.final.ship = ["ask"]`.
-`commit --merge|--checkout` and the recipe's `merge` or `checkout` step use it only when something blocks the landing. The
-screen shows the branch, the current checkout, the commit count, grouping, and whether the branch is signed, then a
+`commit --merge|--checkout` and the recipe's `merge` or `checkout` step use it only when something blocks the landing.
+The screen shows the branch, the current checkout, the commit count, grouping, and whether the branch is signed, then a
 preflight line: fast-forward or merge, which matching change files it will back up to
 `.good-vibes/runs/<id>/main-backup/`, which local edits overlap with the branch, and how many unrelated dirty files it
 leaves alone. A switch also warns about files the current checkout changed after the branch point, because it replaces
@@ -611,9 +619,9 @@ you can retry or keep the branch. In the recovery view, `o` remains stale-change
 
 After `m` merges, the screen stays open on a second step: `o` pushes the branch the merge landed on (your feature
 branch) and opens or updates its pull request against the default branch, and `d` / `esc` finishes. This makes sign →
-merge → open PR one sitting. It refuses to open a PR from the base branch itself. If the screen does not run (a
-recipe's `merge` step, or `commit --merge`), or you pick `d`, the landing prints `pr: good-vibes pr <slug> --current` as
-the follow-up.
+merge → open PR one sitting. It refuses to open a PR from the base branch itself. If the screen does not run (a recipe's
+`merge` step, or `commit --merge`), or you pick `d`, the landing prints `pr: good-vibes pr <slug> --current` as the
+follow-up.
 
 When the run auto-closed, a finished landing cleans up checkpoint refs and the merged branch and prints
 `closed: <ADRPath>`. Otherwise it prints the next step from the main tree's close-out: `next: good-vibes done <slug>`,

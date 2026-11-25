@@ -105,14 +105,14 @@ so instead of showing other projects.
 **Unified change card.** The panel shows one card for the selected change, so a project with one change has no separate
 picker row above it. A project with more than one active change gets a compact switcher strip above the card, one slug
 and run status per change, or `waiting` for a change that waits on unfinished changes; click a slug to switch. A rated
-change shows its `C:<level>` and `R:<level>` chips on its switcher chip. Changes linked by `depends_on` share one bordered group, stacked top to
-bottom in dependency order with a `↓` between rows, so a chain such as `usage-rollup`, `run-view`, `tui-run-view` reads
-as one column. Unlinked changes follow as plain chips. The card header carries the title, slug, lifecycle pill, rating
-chips, run status, and the change's actions: **Proposal**, **Design**, and **Handoff** open those files, and a designed
-change that has never run gets the primary **Run** button, unless it is waiting. A waiting change shows a `waits on` row
-with one pill per unfinished dependency and its state, read from the feed's `depends_on`; click a pill to switch to that
-change. A stopped or failed run gets **Resume**. A segmented bar under the header splits the design into phases sized by
-task count, with `done/total` tasks beside it.
+change shows its `C:<level>` and `R:<level>` chips on its switcher chip. Changes linked by `depends_on` share one
+bordered group, stacked top to bottom in dependency order with a `↓` between rows, so a chain such as `usage-rollup`,
+`run-view`, `tui-run-view` reads as one column. Unlinked changes follow as plain chips. The card header carries the
+title, slug, lifecycle pill, rating chips, run status, and the change's actions: **Proposal**, **Design**, and
+**Handoff** open those files, and a designed change that has never run gets the primary **Run** button, unless it is
+waiting. A waiting change shows a `waits on` row with one pill per unfinished dependency and its state, read from the
+feed's `depends_on`; click a pill to switch to that change. A stopped or failed run gets **Resume**. A segmented bar
+under the header splits the design into phases sized by task count, with `done/total` tasks beside it.
 
 **Telemetry strip.** Under the progress bar the card shows the run's active time, token split, spend, branch, and the
 run's **Worktree** button. Active time and spend come from the run's `usage` rollup, covering checkpointed work,
@@ -143,8 +143,8 @@ time but no tokens or spend. A pending turn that a resume settles in its live ag
 session pin lives only in the run's original process.
 
 **Conflict forecast.** After each checkpoint the binary compares the checkpoint with the base branch's local tip. When
-they would conflict, the telemetry strip shows one warning-tone line: `⚠ conflicts with main in 2 files: a.go, b.go`.
-A clean forecast draws nothing. The line comes from the feed's saved `forecast`, so the panel never runs git; the base
+they would conflict, the telemetry strip shows one warning-tone line: `⚠ conflicts with main in 2 files: a.go, b.go`. A
+clean forecast draws nothing. The line comes from the feed's saved `forecast`, so the panel never runs git; the base
 sync still does the real merge before the final gate.
 
 **Alert banner.** A stopped or failed run, or a live agent that reports `blocked`, puts an alert banner between the
@@ -170,11 +170,10 @@ The binary decides each phase's state and the folded segments, and the panel dra
 phase state or group totals; `status --json`, `watch`, and the panel therefore agree by construction.
 
 Compact `C:<level>` and `R:<level>` chips label a rated part: on a folded done or queued row when every phase in that
-segment shares one complexity or risk, on each phase card, and on each expanded phase row. `high` uses the warning
-tone and the other levels are muted. Hover a phase or segment chip to read the reason that followed the level.
+segment shares one complexity or risk, on each phase card, and on each expanded phase row. `high` uses the warning tone
+and the other levels are muted. Hover a phase or segment chip to read the reason that followed the level.
 
-A phase card header shows a status dot, `Phase N: Title` with a duplicated `Phase N:` prefix stripped, its rating
-chips,
+A phase card header shows a status dot, `Phase N: Title` with a duplicated `Phase N:` prefix stripped, its rating chips,
 `done/total` tasks, the round, the phase's duration, tokens, and spend, a **Worktree** button while a lane worktree
 exists, and any lane review pill. A row under the header carries one check pill per lane verify check; a failed pill
 opens that check's log in the Document view as plain text. A phase under change cadence shows a muted `final review`
@@ -197,18 +196,18 @@ Click the glyph itself to toggle the pin, not the pill body. A blocked pill read
 completed and untouched phases around it fold into summary rows. A role with no live terminal reads `not running`, which
 is normal before a resume and after a run ends.
 
-**Blocked flow.** The alert banner, the matching phase card, and the matching agent pill are highlighted. Press
-**Open** to reach the exact agent: its native pane when the wall gave it one, or a peek when it is still a sub-agent
-without a pane. Answer it, then press **Resume** in the banner. An explicit request from a turn that already ended keeps
-the saved question in the banner even when its agent is gone, so answer from the transcript and resume. Herdr's own
-blocked-agent toast opens the agent that reported `blocked`. The panel sends the run's resume command to the run terminal
-when that terminal is still live and sitting at a shell; otherwise it opens a new tab with the same command.
+**Blocked flow.** The alert banner, the matching phase card, and the matching agent pill are highlighted. Press **Open**
+to reach the exact agent: its native pane when the wall gave it one, or a peek when it is still a sub-agent without a
+pane. Answer it, then press **Resume** in the banner. An explicit request from a turn that already ended keeps the saved
+question in the banner even when its agent is gone, so answer from the transcript and resume. Herdr's own blocked-agent
+toast opens the agent that reported `blocked`. The panel sends the run's resume command to the run terminal when that
+terminal is still live and sitting at a shell; otherwise it opens a new tab with the same command.
 
 **Actions.** A designed change that has never run gets a **Run** button in its header, which opens a `gv <slug>` tab and
 starts `good-vibes implement <slug>` there. A stopped or failed run gets **Open** and **Resume** in its alert banner.
-**Proposal**, **Design**, and **Handoff** sit on the change header. A review pill on a phase card, the Final gate card, or
-the sequential telemetry strip opens that verdict, and a failed check pill on any of them opens its log in the Document
-view as plain text.
+**Proposal**, **Design**, and **Handoff** sit on the change header. A review pill on a phase card, the Final gate card,
+or the sequential telemetry strip opens that verdict, and a failed check pill on any of them opens its log in the
+Document view as plain text.
 
 **Worktree.** The run's worktree gets its own button in the telemetry strip. When the run has a live wall it takes you
 to the run's tab and its agents: a shared-tab wall selects the run's own space and tab, and an older separate-space wall

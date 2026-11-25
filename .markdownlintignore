@@ -1,0 +1,11 @@
+# Fixture projects under testdata carry their own rumdl.toml and their run
+# artifacts on purpose: review transcripts have no H1 and some lines run long.
+# They are inputs to tests, not docs, so keep the repo-wide scan off them.
+internal/analyze/testdata/**
+internal/feed/testdata/**
+internal/runview/testdata/**
+
+# These are Go templates, not Markdown. The scaffold test lints the rendered
+# output, and reflowing a template moves its actions and breaks the goldens.
+internal/templates/files/**
+internal/orchestrate/prompts/**

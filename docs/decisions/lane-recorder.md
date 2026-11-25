@@ -163,8 +163,8 @@ flowchart LR
   phase, task, round, attempt, and verify budgets, whether the loop or a step sent it.
 - **Easier:** the dashboard keeps `verify 1/N` across a save, and a group lane's state event no longer jumps the view to
   the run's phase.
-- **Easier:** one save serves both lane kinds. A lane differs only in the record its recorder copies into, and the
-  old `saveLocked` leak that needed the caller's lock is gone.
+- **Easier:** one save serves both lane kinds. A lane differs only in the record its recorder copies into, and the old
+  `saveLocked` leak that needed the caller's lock is gone.
 - **Easier:** one lock order, the run lock then the window lock, with the encode inside both. "Do not save while
   reviewers record usage" is now a lock instead of a comment.
 - **Easier:** a stop refreshes every live lane's in-flight window, closing the `usage-rollup` follow-up.
@@ -174,8 +174,8 @@ flowchart LR
 - **Harder:** the run lock still guards wall, grid, and landing reads, so a reader must know those holds only read.
 - **Harder:** a stop copies another lane's window but not its cursor, because that lane's goroutine writes the rest
   without the run lock. The stopped record deliberately says less than a full snapshot.
-- **Revisit:** some cursor writes still bypass the recorder and the run lock: pending role, sessions, verify and
-  attempt budgets, checkpoints, and lane status. The one-lock rule covers saves and the moved writes, not every field.
+- **Revisit:** some cursor writes still bypass the recorder and the run lock: pending role, sessions, verify and attempt
+  budgets, checkpoints, and lane status. The one-lock rule covers saves and the moved writes, not every field.
 - **Revisit:** a lane that meets a halted run at its loop top sets its status and saves directly instead of calling
   `recorder.Stop`. It is deliberate, so a late lane does not join the first-reason race, but it is a second stop path.
 - **Revisit:** the report and feedback events for a failed verify fire before the budget bump, so they carry the old
@@ -230,5 +230,7 @@ flowchart LR
 
 ## Docs checked
 
-- docs/guides/herdr.md — still true: the diff only adds a TUI test that holds the dashboard's verify count. The guide makes no claim about that count that the change alters. (claude@claude-opus-5-5)
-- docs/reference/commands.md — still true: `watch.go` swaps a `ctx.Err()` check for a non-blocking select with the same behavior, and no `watch` flag or output changes. (claude@claude-opus-5-5)
+- docs/guides/herdr.md — still true: the diff only adds a TUI test that holds the dashboard's verify count. The guide
+  makes no claim about that count that the change alters. (claude@claude-opus-5-5)
+- docs/reference/commands.md — still true: `watch.go` swaps a `ctx.Err()` check for a non-blocking select with the same
+  behavior, and no `watch` flag or output changes. (claude@claude-opus-5-5)

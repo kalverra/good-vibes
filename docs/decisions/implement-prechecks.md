@@ -138,8 +138,8 @@ flowchart TD
 - Easier: a user-wide check covers every repo, and a project tunes or disables one entry without copying the table.
 - Easier: sessions, orchestrated starts, and resumes share one runner and one ordering rule, so the behavior and its
   tests cannot drift apart.
-- Harder: a bad user-wide check blocks every project until someone edits or disables it, and the failure appears at start
-  rather than at the point of use.
+- Harder: a bad user-wide check blocks every project until someone edits or disables it, and the failure appears at
+  start rather than at the point of use.
 - Harder: readiness adds latency before every start and resume, up to one timeout per configured check, and passing
   checks print nothing, so a slow check is indistinguishable from a stall.
 - Revisit: whether readiness deserves a progress line in interactive output. The change kept passing checks silent to

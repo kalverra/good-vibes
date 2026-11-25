@@ -25,8 +25,8 @@ the views read.
 
 ## The cursor
 
-The sequential lane embeds one `Cursor` in the run record. A parallel group gives each lane its own cursor, with the same
-fields plus the lane's branch, worktree, and status. The cursor holds:
+The sequential lane embeds one `Cursor` in the run record. A parallel group gives each lane its own cursor, with the
+same fields plus the lane's branch, worktree, and status. The cursor holds:
 
 - `phase`, `task`, and `task_text`, the position the lane will run next;
 - `round`, `attempt`, `verify_fails`, `no_change`, and the other loop budgets;
@@ -42,8 +42,8 @@ passing gate zeroes it; two in a row stop the run, and a resume starts it at zer
 
 `base` is the commit the run's checkpoints and diffs build on. It starts at the commit that cut the worktree.
 `base_branch` names the branch to compare with and land on; it is empty for a detached HEAD. A base sync moves `base`
-forward, so final verify, final review, close prep, and the replayed branch all measure from the new base instead of
-the one the run started on.
+forward, so final verify, final review, close prep, and the replayed branch all measure from the new base instead of the
+one the run started on.
 
 Before the final gate, the gate's first stage is `sync`. It compares `base` with the base branch's tip. When the ship
 recipe has a `pr` step, it fetches the remote branch first and uses the remote-tracking tip; a failed fetch warns and
@@ -67,9 +67,9 @@ rebased checkpoints from the new base, so the branch stays linear and no base ch
 
 The final gate stages are `sync`, `verify`, `fix`, `review`, and `approved`. A resume re-enters the saved stage,
 including `sync`. A conflict writes the conflicted tree into the run worktree, saves the folded checkpoints and the
-problem, and runs one integration round. A stop inside that round keeps `problem`, so a resume continues it. An
-approved round rebases the clean prefix, saves the `sync` checkpoint that holds the folded trees, records the resolved
-files, and moves `base`. A checkpoint-only conflict whose run tree merged cleanly folds without a worker turn.
+problem, and runs one integration round. A stop inside that round keeps `problem`, so a resume continues it. An approved
+round rebases the clean prefix, saves the `sync` checkpoint that holds the folded trees, records the resolved files, and
+moves `base`. A checkpoint-only conflict whose run tree merged cleanly folds without a worker turn.
 
 A finished run saves `resync` when the base moves again before it ships. The run reopens its worktree from the branch,
 runs the same sync and integration round, runs the final verify on the synced tree, and then replays and removes the
@@ -78,8 +78,8 @@ if the base moves again while it syncs, then falls back to the landing screen.
 
 ## Conflict forecast
 
-After each checkpoint, the runner compares the checkpoint's tree with the base branch's local tip using
-`git merge-tree` in name-only mode. The result is saved as `forecast`:
+After each checkpoint, the runner compares the checkpoint's tree with the base branch's local tip using `git merge-tree`
+in name-only mode. The result is saved as `forecast`:
 
 | Field | Meaning |
 |---|---|
@@ -88,8 +88,8 @@ After each checkpoint, the runner compares the checkpoint's tree with the base b
 | `at` | When the forecast ran, in RFC 3339. |
 
 A clean forecast has no `conflicts` and every view draws nothing. A conflict forecast reads
-`⚠ conflicts with main in 2 files: a.go, b.go` as a `forecast` line in `status` and `watch`, and on the panel's run
-card in the warning tone. The feed carries the same saved value as `run.forecast`.
+`⚠ conflicts with main in 2 files: a.go, b.go` as a `forecast` line in `status` and `watch`, and on the panel's run card
+in the warning tone. The feed carries the same saved value as `run.forecast`.
 
 The forecast touches no worktree and fetches nothing, so it costs one local merge and never changes the run. It is a
 warning, not the [base sync](#base-and-the-sync-stage): the sync is what really merges the base before the final gate.
@@ -104,15 +104,15 @@ Two separate fields describe a turn that waits for a person:
 | `blocker` | Who needs a person, where the agent is, and what the person must answer. |
 
 A blocker holds `role`, the lane-local name such as `worker` or `reviewer-2`; `agent`, the hosted agent name when one
-exists; `question`; and an optional `remedy`. Phase, task, step, lane, change, and run id stay on the cursor and run, so a
-blocker does not duplicate them on disk.
+exists; `question`; and an optional `remedy`. Phase, task, step, lane, change, and run id stay on the cursor and run, so
+a blocker does not duplicate them on disk.
 
 Every turn's prompt ends with an `## If you need a person` section and an absolute request path inside the lane's
 worktree, such as `.good-vibes/runs/<id>/blockers/worker-p1-t1-a1.json`. A valid request marks the turn blocked even
-when a headless harness exited cleanly. The binary reads and consumes the file, so a resume cannot apply the same request
-twice. A repeated hosted block without a new request keeps the saved question and remedy and refreshes the agent name. A
-successful unblocked turn clears both markers; an unblocked turn that later fails a check or exits nonzero clears the
-blocker but leaves `pending` alone.
+when a headless harness exited cleanly. The binary reads and consumes the file, so a resume cannot apply the same
+request twice. A repeated hosted block without a new request keeps the saved question and remedy and refreshes the agent
+name. A successful unblocked turn clears both markers; an unblocked turn that later fails a check or exits nonzero
+clears the blocker but leaves `pending` alone.
 
 ## The one read model
 
@@ -148,6 +148,6 @@ not change because an older panel ignores an unknown field:
 }
 ```
 
-`lane` is omitted for the sequential lane. `phase`, `task`, and `step` come from the blocking cursor. A run that saved no
-blocker omits the field, so a reader keeps the `pending` and `stop_reason` fallback. See the
+`lane` is omitted for the sequential lane. `phase`, `task`, and `step` come from the blocking cursor. A run that saved
+no blocker omits the field, so a reader keeps the `pending` and `stop_reason` fallback. See the
 [command reference](commands.md) for the rest of the run record.

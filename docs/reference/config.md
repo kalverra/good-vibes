@@ -219,8 +219,8 @@ prices still come from models.dev.
 check: `run` is the shell command, `remedy` says what to do when it fails, and optional `timeout`, `each_turn`, and
 `disabled` complete the entry.
 
-A pre-check reads machine state, never the project's code: whether a tool is present, auth is valid, or a gate is
-open. Building, linting, and testing belong to the verify gate. Keep every check read-only and fast.
+A pre-check reads machine state, never the project's code: whether a tool is present, auth is valid, or a gate is open.
+Building, linting, and testing belong to the verify gate. Keep every check read-only and fast.
 
 ```toml
 [implement.pre_checks.focus]
@@ -236,9 +236,9 @@ remedy = "Install the missing tool, then rerun implement."
 The session validates the change first, then runs each enabled check in name order from the project root with the
 process environment. Every check still runs after a failure, so one start reports every unready condition with its
 output and remedy. A failure stops the session before it resolves a harness or marks the change `implementing`.
-Orchestrated starts and resumes run the same checks before the run is claimed; see [readiness
-checks](../concepts/orchestrated-runs.md#readiness-checks). A check over its timeout fails and the next check still
-runs. `--print` never runs a check.
+Orchestrated starts and resumes run the same checks before the run is claimed; see
+[readiness checks](../concepts/orchestrated-runs.md#readiness-checks). A check over its timeout fails and the next check
+still runs. `--print` never runs a check.
 
 A check defaults to a 10s timeout. Set `each_turn = true` on an orchestrated check to run it again before every worker
 turn. The per-turn pass runs from the run worktree, not the project root, and keeps the same output and remedy. It
@@ -574,14 +574,14 @@ writes its own packet and saves the prompt beside the verdict; see
 [reviewer prompts](../concepts/orchestrated-runs.md#reviewer-prompts) for the layout.
 
 A profile can set `final.verify`, `final.worker`, `final.reviewers`, `final.max_rounds`, and `final.ship`; keys it omits
-keep their plain value. The run saves the final worker, the final reviewers, the final gate config, the ship recipe,
-and the gate stage. A resume keeps them even when config changed, continues at the saved stage with the failed output or
+keep their plain value. The run saves the final worker, the final reviewers, the final gate config, the ship recipe, and
+the gate stage. A resume keeps them even when config changed, continues at the saved stage with the failed output or
 issues, and gets a fresh fix budget without repeating the last handoff or a phase. See
 [orchestrated runs](../concepts/orchestrated-runs.md#final-gate).
 
-`final.ship` applies after an approved run ends. It is an ordered recipe. `ask` opens the landing screen and must be
-the only step. `sign` replays the branch with signed commits and comes first. `merge` fast-forwards the base branch in
-the main checkout, and `checkout` switches the main checkout to the run branch. `push` pushes the base branch after a
+`final.ship` applies after an approved run ends. It is an ordered recipe. `ask` opens the landing screen and must be the
+only step. `sign` replays the branch with signed commits and comes first. `merge` fast-forwards the base branch in the
+main checkout, and `checkout` switches the main checkout to the run branch. `push` pushes the base branch after a
 `merge`, and `pr` pushes the run branch and opens or updates its pull request. A recipe picks at most one of `merge`,
 `checkout`, and `pr`; an empty list keeps the branch:
 
@@ -595,8 +595,8 @@ ship = ["sign", "merge"]   # personal project
 
 Steps run in order. The first step that needs a person, such as a dirty main checkout, a failed signature, or a push
 rejection, opens the landing screen at that step. Without a terminal the run stops, keeps the branch, and prints the
-commands that finish the recipe. A stopped run never ships automatically. A run under `implement.commit = "unsigned"`
-or `"sign"` already has real commits on its branch; a checkpoint run replays first. An older saved run reads its legacy
+commands that finish the recipe. A stopped run never ships automatically. A run under `implement.commit = "unsigned"` or
+`"sign"` already has real commits on its branch; a checkpoint run replays first. An older saved run reads its legacy
 `land` value as a one-step recipe, and `none` as an empty one; the old config key itself is rejected with a message
 naming `final.ship`. See
 [shipping when a run ends](../concepts/orchestrated-runs.md#shipping-when-a-run-ends).

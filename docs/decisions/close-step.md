@@ -173,11 +173,11 @@ flowchart TD
   manual close.
 - **Easier:** a run resumed after auto-close reports the real `n/n tasks` instead of `0/0`, because the counts are saved
   on the close state before the change folder is deleted.
-- **Easier:** the ADR path, closed check, status lines, and post-landing next step each have one answer, and
-  `NextStep` reads the configured changes dir rather than hard-coding `changes/`.
+- **Easier:** the ADR path, closed check, status lines, and post-landing next step each have one answer, and `NextStep`
+  reads the configured changes dir rather than hard-coding `changes/`.
 - **Harder:** `closing` now carries the worktree dependency. `Apply` snapshots the pre-close tree, writes the ADR,
-  refreshes indexes, removes the folder, and calls the record callback; a maintainer changing that order has to keep
-  the rollback in step.
+  refreshes indexes, removes the folder, and calls the record callback; a maintainer changing that order has to keep the
+  rollback in step.
 - **Harder:** auto-close must pass `RunFacts` with the diff base set. A nil `Run` skips the run checks but also drops
   the diff-based `touched` list, so the ADR quietly falls back to handoff files.
 - **Revisit:** a manual `done` still has no rollback. An index write failure there leaves the new ADR and the old change
@@ -193,8 +193,8 @@ flowchart TD
   They hid the force rule inside a closure body and left the printed skip list to hand-keeping.
 - **Give `Record` Snapshot and Materialize methods.** One callback does the run-loop work and keeps `Run` out of
   `closing`.
-- **Have `Apply` return an undo function.** Rollback inside `Apply` means no caller can forget it, and run-only
-  rollback code cannot drift from the shared write order.
+- **Have `Apply` return an undo function.** Rollback inside `Apply` means no caller can forget it, and run-only rollback
+  code cannot drift from the shared write order.
 - **Move `good-vibes done` into the run loop.** A manual close would then depend on a run that may not exist.
 
 ## Implementation notes
@@ -228,4 +228,7 @@ flowchart TD
 
 ## Docs checked
 
-- docs/concepts/orchestrated-runs.md — still true: auto-close still refreshes existing indexes, deletes the change folder, snapshots and materializes a `close` checkpoint, resets on failure, and never repeats a settled close. Landing still prints `closed: <ADRPath>` or the `done`/close-skill hint, and the summary's Close-out and Close lines are unchanged. (claude@claude-opus-5-5)
+- docs/concepts/orchestrated-runs.md — still true: auto-close still refreshes existing indexes, deletes the change
+  folder, snapshots and materializes a `close` checkpoint, resets on failure, and never repeats a settled close. Landing
+  still prints `closed: <ADRPath>` or the `done`/close-skill hint, and the summary's Close-out and Close lines are
+  unchanged. (claude@claude-opus-5-5)

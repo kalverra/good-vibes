@@ -128,10 +128,9 @@ policy", which needs no declaration.
 
 ## Overview
 
-One pure `PolicyFor(run, cfg)` now answers what limits and choices a run uses. The loop, the resume plan, `runview`,
-the feed, and the CLI read that one answer, and the run saves its verify budget, so a config edit no longer splits the
-loop from the dashboard. `applyRunSettings`, `landMode`, and the view helpers that re-derived budgets and cadence are
-gone.
+One pure `PolicyFor(run, cfg)` now answers what limits and choices a run uses. The loop, the resume plan, `runview`, the
+feed, and the CLI read that one answer, and the run saves its verify budget, so a config edit no longer splits the loop
+from the dashboard. `applyRunSettings`, `landMode`, and the view helpers that re-derived budgets and cadence are gone.
 
 ```mermaid
 flowchart TB
@@ -165,13 +164,13 @@ flowchart TB
   verify budget is saved with the run and read back through the policy.
 - **Easier:** `opts.Config` is no longer mutated at start or resume, so a loop site that reads it gets the config it
   loaded rather than a copy patched with run state. The fallback rules are pinned once in a policy table test.
-- **Easier:** the loop and the views now agree on a run that has no saved reviewer session but did save a cadence,
-  land mode, team count, or verify budget. Before, `landMode`, the resume team chain, and the view cadence helper used
-  the saved value while `applyRunSettings` ignored it and the loop read config.
+- **Easier:** the loop and the views now agree on a run that has no saved reviewer session but did save a cadence, land
+  mode, team count, or verify budget. Before, `landMode`, the resume team chain, and the view cadence helper used the
+  saved value while `applyRunSettings` ignored it and the loop read config.
 - **Harder:** a policy-owned field read from `opts.Config` inside `orchestrate` still compiles and silently uses the
   live config. Policy ownership is a convention guarded by review, not by the compiler.
-- **Harder:** `runview` and the feed build a policy per load, which clones the prompts, review context, and final
-  verify checks each time. Rendering a frame is no longer free, though the cost is small.
+- **Harder:** `runview` and the feed build a policy per load, which clones the prompts, review context, and final verify
+  checks each time. Rendering a frame is no longer free, though the cost is small.
 - **Revisit:** the four fields a run saves unconditionally (reviewer session, review context, prompts, final verify)
   still pass through the `hasSettings` gate, so a record with a saved budget but no reviewer session takes those four
   from config.
@@ -194,15 +193,15 @@ flowchart TB
 ## Implementation notes
 
 - The plan was wrong about where the `hasSettings` gate belongs. It said a run with no saved reviewer session takes
-  every field from config, but the old direct readers did not do that: `landMode`, the resume team chain, and the
-  view's cadence helper each used a saved cadence, land mode, team count, or budget even when the reviewer session was
-  empty. `PolicyFor` now applies those optional fields first and gates only the four a run saves unconditionally.
-  Without that, a run that saved a team count or land mode but no reviewer session lost them on resume, which is the
-  older-run case the fallback exists for.
+  every field from config, but the old direct readers did not do that: `landMode`, the resume team chain, and the view's
+  cadence helper each used a saved cadence, land mode, team count, or budget even when the reviewer session was empty.
+  `PolicyFor` now applies those optional fields first and gates only the four a run saves unconditionally. Without that,
+  a run that saved a team count or land mode but no reviewer session lost them on resume, which is the older-run case
+  the fallback exists for.
 - The policy snapshot is built in `Start` after the resume plan writes the team count, but before setup reconciles the
   run's roles. If that reconciliation adopts a new round budget, `Policy.MaxRounds` is stale for the rest of the run.
-  Nothing in the loop reads it for rounds, so the effect today is a value a future reader should not trust for the
-  live loop.
+  Nothing in the loop reads it for rounds, so the effect today is a value a future reader should not trust for the live
+  loop.
 - `PlanResume` still copies the saved final verify onto a local planning config, because `PlanFinal` decides whether a
   gate exists by reading `cfg.Implement.Final.Verify`. Everything else the policy owns reaches the role rules as an
   argument. `resolveFinalLineup` still passes the unmutated config to `PlanFinal`; that is harmless because it returns
@@ -230,5 +229,7 @@ flowchart TB
 
 ## Docs checked
 
-- docs/guides/herdr.md — still true: it describes the `verify n/m` pill and per-phase cadence; both still show, now from the saved budget and roster-then-run cadence, and no passage names a config source. (claude@claude-sonnet-5-5)
-- docs/reference/commands.md — still true: the resume, `status`, and land passages describe saved lineups and settings winning over config, which the policy now does for older runs too. (claude@claude-sonnet-5-5)
+- docs/guides/herdr.md — still true: it describes the `verify n/m` pill and per-phase cadence; both still show, now from
+  the saved budget and roster-then-run cadence, and no passage names a config source. (claude@claude-sonnet-5-5)
+- docs/reference/commands.md — still true: the resume, `status`, and land passages describe saved lineups and settings
+  winning over config, which the policy now does for older runs too. (claude@claude-sonnet-5-5)

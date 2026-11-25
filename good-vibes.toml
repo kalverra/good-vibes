@@ -25,9 +25,19 @@ quick = "golangci-lint run ./path/to/pkg/... --fix"
 fix = true
 paths = ["**/*.go", "go.mod", ".golangci.yaml"]
 
+# rumdl is the repo's Markdown standard: the pre-commit hook and the lint
+# workflow both run it. `--fix` reflows prose, so it stays a fixer. The
+# .markdownlintignore leaves out testdata fixtures and Go template sources.
+[[implement.verify.checks]]
+name = "markdown"
+run = "rumdl check --fix ."
+quick = "rumdl check --fix path/to/file.md"
+fix = true
+paths = ["**/*.md", "rumdl.toml", ".markdownlintignore"]
+
 [[implement.verify.checks]]
 name = "test"
-run = "go test ./..."
+run = "go test -short ./..."
 quick = "go test ./path/to/pkg/"
 paths = ["**/*.go", "go.mod", "go.sum", "**/testdata/**"]
 
@@ -35,6 +45,20 @@ paths = ["**/*.go", "go.mod", "go.sum", "**/testdata/**"]
 name = "mod"
 run = "GOOD_VIBES_HERDR_CHECK=1 go test -count=1 -run '^TestCheckEmbeddedMod$' ./internal/herdr/"
 paths = ["internal/herdr/mod/**", "internal/herdr/install.go"]
+
+# `-diff` reports a dirty go.mod or go.sum without writing, so this check only
+# reads the tree the fixers left.
+[[implement.verify.checks]]
+name = "tidy"
+run = "go mod tidy -diff"
+paths = ["**/*.go", "go.mod", "go.sum"]
+
+# The pre-commit hook runs actionlint on .github changes. It is a reading check
+# here because a workflow edit is cheap to verify and fails without network.
+[[implement.verify.checks]]
+name = "actionlint"
+run = "actionlint"
+paths = [".github/**"]
 
 # The project config uses keys a binary installed earlier may not know, so run
 # the lint from source. Same reason as the final docs checks below.
@@ -103,6 +127,12 @@ paths = [
 
 [docs]
 root = "docs"
+
+# The architecture doc wraps its prose at 120 columns, and docs lint counts
+# physical lines. The default cap of 10 fits only unwrapped paragraphs, so the
+# cap here leaves room for the same content reflowed.
+[docs.high_level.architecture]
+max_prose_lines = 24
 
 # The coverage report skips test fixtures, vendored code, and the two folders
 # this repo leaves unmapped on purpose: the filesystem helper and the e2e

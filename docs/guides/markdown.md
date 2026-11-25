@@ -44,12 +44,21 @@ rumdl fmt .     # fix what it can
 `check` exits `1` on findings, so a broken commit stops. `fmt` rewrites prose line breaks, so review the diff before
 staging.
 
+`.markdownlintignore` keeps the scan off two kinds of file that are not prose:
+
+- The fixture projects under `internal/*/testdata` carry their own `rumdl.toml`, and their run artifacts are inputs to
+  tests, not docs. Some review transcripts have no H1 and some lines run long on purpose.
+- The Go templates under `internal/templates/files` and `internal/orchestrate/prompts` are rewritten by rendering, not
+  by a formatter. The scaffold test lints the rendered output, and reflowing a template moves its actions and breaks the
+  goldens.
+
 ## Where it runs
 
 - `good-vibes check` lints a change's `proposal.md` and `design.md` with rumdl when rumdl is on `PATH` and the project
   has a `rumdl.toml`. A project without either skips the lint, so the binary does not require rumdl.
 - `check --fast` leaves the lint to the pre-commit hook, which already runs rumdl on the staged Markdown files.
 - The pre-commit hook runs `rumdl check --fix` on staged Markdown files and stages the fixes.
+- The implement verify gate runs `rumdl check --fix .` as its Markdown fixer, so a worker turn leaves the tree clean.
 - The `lint` workflow runs `rumdl check .` on every push to `main` and on every pull request.
 - `good-vibes init` writes the same `rumdl.toml` into a new project, and the hook snippets it prints include the rumdl
   command.
