@@ -79,6 +79,7 @@ people.
   lens.
 - Per-directory copies of either file. One root file each, until a repo outgrows that.
 - Tool-specific setup, such as turning on `REVIEW.md` in an outside review service.
+- Suggesting `REVIEW.md` rules from review history. `review-doc-suggestions` does that, and waits on this change.
 
 ## Decision
 
