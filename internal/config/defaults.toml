@@ -102,8 +102,11 @@ call_timeout = "30m"
 max_run_duration = "0s"
 # Readiness checks that must pass before implement starts an agent. Each table
 # is one named check. run is a shell command from the project root; remedy is
-# shown when it fails; timeout defaults to 10s. A project can set disabled = true
-# to suppress a user-wide check of the same name.
+# shown when it fails; timeout defaults to 10s. Set each_turn = true to run the
+# check again before every worker turn, from the run worktree; those checks
+# default to a 5s timeout. A session has no worker turns, so each_turn has no
+# effect there. A project can set disabled = true to suppress a user-wide check
+# of the same name.
 # [implement.pre_checks.lint]
 # run = "golangci-lint run ./..."
 # remedy = "Fix the lint errors, then rerun implement."
@@ -446,7 +449,7 @@ own_map = true
 # implement.final.verify.checks | [] | Checks for the final gate; the same shape as `implement.verify.checks`
 # implement.final.verify.env.<name> | {} | Extra environment variables for the final gate only; a pin replaces an inherited value
 # implement.ignore_harnesses | [] | Harnesses hidden from the picker and `models`
-# implement.pre_checks.<name>.* | | Named readiness checks run before implement starts: `run`, `remedy`, optional `timeout`, and `disabled`
+# implement.pre_checks.<name>.* | | Named readiness checks run before implement starts: `run`, `remedy`, optional `timeout`, `each_turn`, and `disabled`
 # implement.review_context | [] | Files whose contents the first turn of each reviewer conversation includes
 # implement.review_generated | [] | Path globs whose files are generated and left out of source review, in addition to the built-in lockfile, vendor, and build list
 # implement.prompts.reviewer | "" | Replacement task-review prompt template

@@ -112,7 +112,7 @@ already uses the XDG path, and Windows uses `%AppData%\good-vibes\config.toml`.
 | `implement.herdr_split` | `right` | Direction for new agent panes when runner = "herdr": right or down. |
 | `implement.call_timeout` | `30m` | One harness turn. A timeout stops the run and keeps it resumable. |
 | `implement.max_run_duration` | `0s` | A whole run. "0s" means no limit. |
-| `implement.pre_checks.<name>.*` |  | Named readiness checks run before implement starts: `run`, `remedy`, optional `timeout`, and `disabled` |
+| `implement.pre_checks.<name>.*` |  | Named readiness checks run before implement starts: `run`, `remedy`, optional `timeout`, `each_turn`, and `disabled` |
 | `implement.verify.checks` | `[]` | Named checks, each with `name`, `run`, and optional `quick`, `paths`, and `fix` |
 | `implement.verify.max_fails` | `5` | Gate failures in a row before the run stops; a third identical failure stops earlier. A run saves the budget at start, so a resume keeps it even when config changes. |
 | `implement.verify.parallel` | `true` | Run independent reading checks at the same time. |
@@ -216,8 +216,8 @@ prices still come from models.dev.
 ## Pre-checks
 
 `implement.pre_checks` names readiness commands that must pass before an implement session starts. Each table is one
-check: `run` is the shell command, `remedy` says what to do when it fails, and optional `timeout` and `disabled`
-complete the entry.
+check: `run` is the shell command, `remedy` says what to do when it fails, and optional `timeout`, `each_turn`, and
+`disabled` complete the entry.
 
 ```toml
 [implement.pre_checks.lint]
@@ -232,6 +232,11 @@ output and remedy. A failure stops the session before it resolves a harness or m
 Orchestrated starts and resumes run the same checks before the run is claimed; see
 [readiness checks](../concepts/orchestrated-runs.md#readiness-checks). A check that exceeds its timeout is reported as a
 failure and the next check still runs. `--print` never runs a check.
+
+Set `each_turn = true` on an orchestrated check to run it again before every worker turn. The per-turn pass runs from
+the run worktree, not the project root, and keeps the same output and remedy. A per-turn check defaults to a 5s timeout.
+Its failure stops the run before the turn, so the cursor stays at the work step and a plain resume reruns the same turn.
+A session has no round loop, so `each_turn` has no effect there.
 
 The checks merge by name across config layers. A project entry with the same name overrides only the keys it sets, so a
 project can change one remedy or suppress an inherited user-wide check:

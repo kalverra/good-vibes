@@ -99,7 +99,8 @@ order from the project root. Each check is a read-only readiness command with it
 stops the session before it resolves the harness or marks the proposal `implementing`; the remaining checks still run so
 one error lists every unready condition with its output and remedy. `--print` never runs a check.
 
-Checks merge by name across the user and project config, so a project can override or disable a user-wide check. The
+Checks merge by name across the user and project config, so a project can override or disable a user-wide check. A
+check with `each_turn = true` has no effect in a session: a session has no round loop, so it runs only at start. The
 [configuration reference](../reference/config.md#pre-checks) covers the fields and validation.
 
 ## What the prompt carries

@@ -20,7 +20,8 @@ State that matters:
 - `runRoundVerify` passes `spec.budgets.Repeats >= 1` to `verifyFailed` before `nextGateAttempt` runs. That reads "a
   failure came before", not "this failure matches the last one", so the "same failure as your last attempt" note shows
   on every second failure.
-- Pre-checks run only from `orchestrate.Start` and resume, through `implement.RunPreChecks`, from the project root.
+- Pre-checks run from `orchestrate.Start` and resume, through `implement.RunPreChecks`, from the project root. Checks
+  with `each_turn` also run before every worker turn from the run worktree.
 - The run folder (run record, transcripts, the blocker request file, the feedback file) lives under the main project's
   `.good-vibes/runs/`. The worktree is a separate checkout under `.good-vibes/worktrees/`, so none of those files show
   in the worktree's `git status`. The task, phase-fix, and integration notes do: they sit in the worktree's change
@@ -233,7 +234,7 @@ Complexity: medium (spans config, the pre-check runner, and the worker-turn seam
 Risk: medium (a bug stops runs early or lets a lapsed gate through, and the host gate is only exercised through a
 configured command)
 
-- [ ] Add `each_turn` to `PreCheckConfig`, `PreCheckOptions.EachTurn`, and `lane.checkEnvironment`, called first in
+- [x] Add `each_turn` to `PreCheckConfig`, `PreCheckOptions.EachTurn`, and `lane.checkEnvironment`, called first in
   `workerAttempt` and run from the worktree. Cover the "Lapse mid-run", "Check not opted in", and "Check timeout and
   cancel" scenarios. Update `docs/reference/config.md`, `internal/config/defaults.toml`, and
   `docs/concepts/implement-sessions.md` (a session has no round loop, so `each_turn` has no effect there).

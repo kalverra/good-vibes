@@ -45,8 +45,23 @@ func startWithPreChecks(
 	exec implement.PreCheckExec,
 ) (*orchestrate.Run, string, error) {
 	t.Helper()
+	return startWithPreCheckContext(context.Background(), t, dir, cfg, fake, plan, exec)
+}
+
+// startWithPreCheckContext is startWithPreChecks with a caller context, so a
+// test can cancel a run while a per-turn check runs.
+func startWithPreCheckContext(
+	ctx context.Context,
+	t *testing.T,
+	dir string,
+	cfg config.Config,
+	fake *fakeHarness,
+	plan *orchestrate.ResumePlan,
+	exec implement.PreCheckExec,
+) (*orchestrate.Run, string, error) {
+	t.Helper()
 	out := &strings.Builder{}
-	run, err := orchestrate.Start(context.Background(), orchestrate.Options{
+	run, err := orchestrate.Start(ctx, orchestrate.Options{
 		ProjectDir:   dir,
 		Config:       cfg,
 		Slug:         runSlug,
@@ -201,6 +216,137 @@ func TestResumePreCheckFailureLeavesSavedRunUnchanged(t *testing.T) {
 	assert.Equal(t, string(before), string(after), "the saved run is unchanged")
 	assert.Nil(t, resumed)
 	assert.DirExists(t, runWorktree(t, dir), "the resume keeps its existing worktree")
+}
+
+func startWithEachTurnCheck(t *testing.T, cfg config.Config) config.Config {
+	t.Helper()
+	cfg.Implement.PreChecks = map[string]config.PreCheckConfig{
+		"focus": {Run: "focus", Remedy: "Fix focus.", EachTurn: true},
+	}
+	return cfg
+}
+
+func TestEachTurnPreCheckStopsBeforeNextWorkerTurn(t *testing.T) {
+	t.Parallel()
+	dir, cfg := newRunProject(t)
+	cfg = startWithEachTurnCheck(t, cfg)
+	var calls []preCheckCall
+	exec := func(_ context.Context, checkDir, command string) (string, error) {
+		calls = append(calls, preCheckCall{dir: checkDir, command: command})
+		if len(calls) == 3 {
+			return "focus gate closed", errors.New("exit status 1")
+		}
+		return "", nil
+	}
+	fake := &fakeHarness{}
+
+	run, output, err := startWithPreChecks(t, dir, cfg, fake, nil, exec)
+
+	require.ErrorIs(t, err, orchestrate.ErrStopped, output)
+	assert.Contains(t, err.Error(), "pre-checks failed:")
+	assert.Contains(t, err.Error(), "focus: exit status 1")
+	assert.Contains(t, err.Error(), "focus gate closed")
+	assert.Contains(t, err.Error(), "next: Fix focus.")
+	assert.Equal(t, orchestrate.Stopped, run.Status)
+	assert.Equal(t, 1, fake.workerCount(), "the second worker turn never starts")
+	require.Len(t, calls, 3, "one start pass and one check before each of two turns")
+	assert.Equal(t, preCheckCall{dir: dir, command: "focus"}, calls[0])
+	assert.Equal(t, preCheckCall{dir: runWorktree(t, dir), command: "focus"}, calls[1])
+	assert.Equal(t, preCheckCall{dir: runWorktree(t, dir), command: "focus"}, calls[2])
+
+	var resumedCalls []preCheckCall
+	resumed, output, err := startWithPreChecks(
+		t,
+		dir,
+		cfg,
+		&fakeHarness{},
+		loadResumePlan(t, dir, cfg, run.ID),
+		recordPreChecks(&resumedCalls, nil, ""),
+	)
+
+	require.NoError(t, err, output)
+	assert.Equal(t, orchestrate.Done, resumed.Status)
+	assert.Equal(t, run.ID, resumed.ID)
+	assert.Equal(t, preCheckCall{dir: dir, command: "focus"}, resumedCalls[0])
+	assert.Equal(t, preCheckCall{dir: runWorktree(t, dir), command: "focus"}, resumedCalls[1],
+		"the resume reruns the same turn and its per-turn check")
+}
+
+func TestPreCheckWithoutEachTurnRunsOnlyAtStart(t *testing.T) {
+	t.Parallel()
+	dir, cfg := newRunProject(t)
+	cfg.Implement.PreChecks = preCheckConfig("focus")
+	var calls []preCheckCall
+	exec := func(_ context.Context, checkDir, command string) (string, error) {
+		calls = append(calls, preCheckCall{dir: checkDir, command: command})
+		if len(calls) > 1 {
+			return "focus gate closed", errors.New("exit status 1")
+		}
+		return "", nil
+	}
+	fake := &fakeHarness{}
+
+	run, output, err := startWithPreChecks(t, dir, cfg, fake, nil, exec)
+
+	require.NoError(t, err, output)
+	assert.Equal(t, orchestrate.Done, run.Status)
+	assert.Equal(t, []preCheckCall{{dir: dir, command: "focus"}}, calls,
+		"a check without each_turn never runs before a worker turn")
+	assert.Equal(t, 2, fake.workerCount())
+}
+
+func TestEachTurnPreCheckTimeoutStopsBeforeWorkerTurn(t *testing.T) {
+	t.Parallel()
+	dir, cfg := newRunProject(t)
+	cfg.Implement.PreChecks = map[string]config.PreCheckConfig{
+		"focus": {Run: "focus", Remedy: "Fix focus.", Timeout: "10ms", EachTurn: true},
+	}
+	calls := 0
+	exec := func(ctx context.Context, _, _ string) (string, error) {
+		calls++
+		if calls == 1 {
+			return "", nil
+		}
+		<-ctx.Done()
+		return "focus probe hung", ctx.Err()
+	}
+	fake := &fakeHarness{}
+
+	run, output, err := startWithPreChecks(t, dir, cfg, fake, nil, exec)
+
+	require.ErrorIs(t, err, orchestrate.ErrStopped, output)
+	assert.Contains(t, err.Error(), "focus: timed out after 10ms")
+	assert.Contains(t, err.Error(), "focus probe hung")
+	assert.Contains(t, err.Error(), "next: Fix focus.")
+	assert.Equal(t, orchestrate.Stopped, run.Status)
+	assert.Zero(t, fake.workerCount(), "a timed-out check stops before the turn")
+	assert.Equal(t, 2, calls)
+}
+
+func TestEachTurnPreCheckCanceledContextStopsRun(t *testing.T) {
+	t.Parallel()
+	dir, cfg := newRunProject(t)
+	cfg = startWithEachTurnCheck(t, cfg)
+	ctx, cancel := context.WithCancel(context.Background())
+	defer cancel()
+	calls := 0
+	exec := func(checkCtx context.Context, _, _ string) (string, error) {
+		calls++
+		if calls == 1 {
+			return "", nil
+		}
+		cancel()
+		return "", checkCtx.Err()
+	}
+	fake := &fakeHarness{}
+
+	run, output, err := startWithPreCheckContext(ctx, t, dir, cfg, fake, nil, exec)
+
+	require.ErrorIs(t, err, orchestrate.ErrStopped, output)
+	assert.Contains(t, err.Error(), "canceled")
+	assert.Equal(t, orchestrate.Stopped, run.Status)
+	assert.Zero(t, fake.workerCount(), "a canceled check stops before the turn")
+	assert.Equal(t, 2, calls)
 }
 
 func TestResumePreCheckPassContinuesRun(t *testing.T) {

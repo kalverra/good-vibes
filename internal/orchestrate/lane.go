@@ -19,6 +19,7 @@ import (
 	"github.com/kalverra/good-vibes/internal/gate"
 	"github.com/kalverra/good-vibes/internal/gitx"
 	"github.com/kalverra/good-vibes/internal/harness"
+	"github.com/kalverra/good-vibes/internal/implement"
 	"github.com/kalverra/good-vibes/internal/markdown"
 	herdrrunner "github.com/kalverra/good-vibes/internal/runner"
 )
@@ -1430,14 +1431,57 @@ func (l *lane) workerTurn(
 	)
 }
 
+// checkEnvironment runs the opted-in each_turn readiness checks before a
+// worker turn. A failing check stops the run before the turn, so the cursor
+// stays at the work stage and a plain resume runs the same turn. The checks run
+// from the lane's worktree, because that is the tree the worker writes.
+func (l *lane) checkEnvironment(ctx context.Context) error {
+	checks := l.r.opts.Config.Implement.PreChecks
+	if !hasEachTurnPreCheck(checks) {
+		return nil
+	}
+	dir := l.r.opts.ProjectDir
+	if l.worktree != nil {
+		dir = l.worktree.Dir
+	}
+	err := implement.RunPreChecks(ctx, implement.PreCheckOptions{
+		Dir:      dir,
+		Checks:   checks,
+		Exec:     l.r.opts.PreCheckExec,
+		EachTurn: true,
+	})
+	if err == nil {
+		return nil
+	}
+	if ctx.Err() != nil {
+		return l.recorder().Stop(stopReason(ctx))
+	}
+	return l.recorder().Stop(err.Error())
+}
+
+// hasEachTurnPreCheck reports whether any enabled check opts into a per-turn
+// run.
+func hasEachTurnPreCheck(checks map[string]config.PreCheckConfig) bool {
+	for _, check := range checks {
+		if check.EachTurn && !check.Disabled {
+			return true
+		}
+	}
+	return false
+}
+
 // workerAttempt runs one worker turn with its events, then resets anything the
 // worker did that only the binary may do. Tasks, phase review fixes, and
-// integration rounds all start an attempt this way.
+// integration rounds all start an attempt this way. It checks the environment
+// first, so a lapsed host gate stops the run before the worker spends a turn.
 func (l *lane) workerAttempt(
 	ctx context.Context,
 	prompt, logName, detail, designBefore string,
 	step harness.Step,
 ) error {
+	if err := l.checkEnvironment(ctx); err != nil {
+		return err
+	}
 	l.observe(EventWorkerStarted, func(event *Event) {
 		event.Agent = 0
 		event.AgentRole = l.lineup().Worker

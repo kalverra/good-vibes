@@ -62,6 +62,41 @@ func TestRunPreChecksRunsInSortedOrder(t *testing.T) {
 	assert.Equal(t, []string{"build", "lint", "tools"}, ran)
 }
 
+func TestRunPreChecksEachTurnRunsOnlyOptedInChecks(t *testing.T) {
+	t.Parallel()
+	var ran []string
+	err := implement.RunPreChecks(t.Context(), implement.PreCheckOptions{
+		EachTurn: true,
+		Checks: map[string]config.PreCheckConfig{
+			"focus": {Run: "focus", Remedy: "open the gate", EachTurn: true},
+			"tools": {Run: "tools", Remedy: "install tools"},
+		},
+		Exec: func(_ context.Context, _, command string) (string, error) {
+			ran = append(ran, command)
+			return "", nil
+		},
+	})
+	require.NoError(t, err)
+	assert.Equal(t, []string{"focus"}, ran)
+}
+
+func TestRunPreChecksStartRunsEveryEnabledCheck(t *testing.T) {
+	t.Parallel()
+	var ran []string
+	err := implement.RunPreChecks(t.Context(), implement.PreCheckOptions{
+		Checks: map[string]config.PreCheckConfig{
+			"focus": {Run: "focus", Remedy: "open the gate", EachTurn: true},
+			"tools": {Run: "tools", Remedy: "install tools"},
+		},
+		Exec: func(_ context.Context, _, command string) (string, error) {
+			ran = append(ran, command)
+			return "", nil
+		},
+	})
+	require.NoError(t, err)
+	assert.Equal(t, []string{"focus", "tools"}, ran)
+}
+
 func TestRunPreChecksAggregatesFailures(t *testing.T) {
 	t.Parallel()
 	err := implement.RunPreChecks(t.Context(), implement.PreCheckOptions{
@@ -155,6 +190,12 @@ func TestPreCheckTimeoutDuration(t *testing.T) {
 	assert.Equal(t, config.DefaultPreCheckTimeout, config.PreCheckConfig{}.TimeoutDuration())
 	assert.Equal(t, 2*time.Second, config.PreCheckConfig{Timeout: "2s"}.TimeoutDuration())
 	assert.Equal(t, config.DefaultPreCheckTimeout, config.PreCheckConfig{Timeout: "soon"}.TimeoutDuration())
+	assert.Equal(t, config.MaxEachTurnTimeout, config.PreCheckConfig{EachTurn: true}.TimeoutDuration())
+	assert.Equal(
+		t,
+		2*time.Second,
+		config.PreCheckConfig{EachTurn: true, Timeout: "2s"}.TimeoutDuration(),
+	)
 }
 
 func TestRunPreChecksRunsBuiltinAfterConfigured(t *testing.T) {

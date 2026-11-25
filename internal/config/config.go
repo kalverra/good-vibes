@@ -242,18 +242,27 @@ type ImplementConfig struct {
 // command and a remedy; a disabled check suppresses an inherited check with
 // the same name.
 type PreCheckConfig struct {
-	// Run is the shell command run from the project root.
+	// Run is the shell command run from the project root. An each_turn check
+	// runs from the run worktree before every worker turn instead.
 	Run string `toml:"run"`
 	// Remedy says what to do when the command fails.
 	Remedy string `toml:"remedy"`
-	// Timeout bounds one run. Empty means DefaultPreCheckTimeout.
+	// Timeout bounds one run. Empty means DefaultPreCheckTimeout, or
+	// MaxEachTurnTimeout for an each_turn check.
 	Timeout string `toml:"timeout"`
+	// EachTurn repeats the check before every worker turn in an orchestrated
+	// run from the run worktree. It has no effect in a session.
+	EachTurn bool `toml:"each_turn"`
 	// Disabled suppresses an inherited check without running it.
 	Disabled bool `toml:"disabled"`
 }
 
 // DefaultPreCheckTimeout bounds one readiness check.
 const DefaultPreCheckTimeout = 10 * time.Second
+
+// MaxEachTurnTimeout is the default time bound for one per-turn readiness
+// check. A check that runs before every worker turn must stay quick.
+const MaxEachTurnTimeout = 5 * time.Second
 
 // preCheckNamePattern keeps pre-check names in the lowercase hyphenated config
 // grammar, like lens and profile names.
@@ -263,10 +272,16 @@ var preCheckNamePattern = regexp.MustCompile(`^[a-z0-9]+(?:-[a-z0-9]+)*$`)
 // or invalid value. Load validates the value first.
 func (p PreCheckConfig) TimeoutDuration() time.Duration {
 	if p.Timeout == "" {
+		if p.EachTurn {
+			return MaxEachTurnTimeout
+		}
 		return DefaultPreCheckTimeout
 	}
 	parsed, err := time.ParseDuration(p.Timeout)
 	if err != nil || parsed <= 0 {
+		if p.EachTurn {
+			return MaxEachTurnTimeout
+		}
 		return DefaultPreCheckTimeout
 	}
 	return parsed

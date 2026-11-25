@@ -35,21 +35,26 @@ type BuiltinCheck struct {
 
 // PreCheckOptions is one readiness run. An empty Checks map is ready.
 type PreCheckOptions struct {
-	// Dir is the project root the checks run from.
+	// Dir is the directory the checks run from: the project root at start, or
+	// the run worktree before a worker turn.
 	Dir string
 	// Checks are the merged named readiness checks.
 	Checks map[string]config.PreCheckConfig
 	// Exec runs one command. Nil uses sh -c.
 	Exec PreCheckExec
+	// EachTurn runs only the enabled checks with each_turn = true. It is the
+	// pass before a worker turn; start and resume leave it false.
+	EachTurn bool
 	// Builtin are the checks the binary runs itself. They run after the
 	// configured checks, in slice order.
 	Builtin []BuiltinCheck
 }
 
-// RunPreChecks runs every enabled readiness check in name order. It keeps going
-// after a failure so one call reports every unready condition, and returns one
-// formatted error with each failure's output and remedy. A canceled caller
-// stops the run and returns the cancellation.
+// RunPreChecks runs every enabled readiness check in name order, or only the
+// each_turn checks when EachTurn is set. It keeps going after a failure so one
+// call reports every unready condition, and returns one formatted error with
+// each failure's output and remedy. A canceled caller stops the run and returns
+// the cancellation.
 func RunPreChecks(ctx context.Context, opts PreCheckOptions) error {
 	exec := opts.Exec
 	if exec == nil {
@@ -58,7 +63,7 @@ func RunPreChecks(ctx context.Context, opts PreCheckOptions) error {
 	var failures []preCheckFailure
 	for _, name := range config.SortedPreCheckNames(opts.Checks) {
 		check := opts.Checks[name]
-		if check.Disabled {
+		if check.Disabled || (opts.EachTurn && !check.EachTurn) {
 			continue
 		}
 		if err := ctx.Err(); err != nil {
