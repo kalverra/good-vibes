@@ -1,0 +1,10 @@
+# Verify gate
+
+## Checks
+
+### test (passed, 4.1s)
+$ go test ./internal/api/
+ok  	github.com/example/project/internal/api	0.2s
+
+### lint (passed, 0s)
+$ golangci-lint run ./internal/api/...

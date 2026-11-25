@@ -1,0 +1,13 @@
+Coverage: 4 of 4 runs have findings, 2 of 4 have verify logs, 3 of 4 have task timing
+Reviews: 9 files, 9 findings, 1 unreadable
+Clusters: 5 (1 recurring) at 3 findings across 2 runs
+
+  ID          FINDINGS  RUNS  CHANGES  RECURRING  LAST SEEN             NAME
+  cluster-01  4         3     3        yes        2026-11-04T09:40:00Z  error handler ignore
+  cluster-02  2         1     1        no         2026-11-03T09:00:00Z  close loop response
+  cluster-03  1         1     1        no         2026-11-02T10:20:00Z  cover handoff name
+  cluster-04  1         1     1        no         2026-11-02T09:50:00Z  command doc list
+  cluster-05  1         1     1        no         2026-11-01T09:40:00Z  case table miss
+
+Unreadable review files:
+  20261104-090000-corrupt-change/review-t1-r1-1.md

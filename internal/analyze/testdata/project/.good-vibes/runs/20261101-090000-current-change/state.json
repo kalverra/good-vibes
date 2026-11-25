@@ -1,0 +1,49 @@
+{
+  "id": "20261101-090000-current-change",
+  "slug": "current-change",
+  "title": "Current grammar change",
+  "status": "done",
+  "branch": "gv/current-change",
+  "worktree": "{{project}}/.good-vibes/worktrees/current-change",
+  "base": "aaaa1111",
+  "started": "2026-11-01T09:00:00Z",
+  "updated": "2026-11-01T11:00:00Z",
+  "phase": 1,
+  "task": 3,
+  "round": 1,
+  "checkpoints": [
+    {
+      "name": "task-1",
+      "phase": 1,
+      "phase_name": "Phase 1: API",
+      "task": 1,
+      "message": "Add the handler",
+      "at": "2026-11-01T09:40:00Z",
+      "usage": {
+        "duration_ms": 120000
+      }
+    },
+    {
+      "name": "task-2",
+      "phase": 1,
+      "phase_name": "Phase 1: API",
+      "task": 2,
+      "message": "Add the tests",
+      "at": "2026-11-01T10:25:00Z",
+      "usage": {
+        "duration_ms": 90000
+      }
+    },
+    {
+      "name": "final",
+      "phase": 1,
+      "phase_name": "Phase 1: API",
+      "task": 2,
+      "final": true,
+      "at": "2026-11-01T10:50:00Z",
+      "usage": {
+        "duration_ms": 30000
+      }
+    }
+  ]
+}

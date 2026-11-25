@@ -1,0 +1,15 @@
+{
+  "id": "20261103-090000-stopped-change",
+  "slug": "stopped-change",
+  "title": "Stopped change",
+  "status": "stopped",
+  "stop_reason": "worker asked for a person",
+  "branch": "gv/stopped-change",
+  "worktree": "{{project}}/.good-vibes/worktrees/stopped-change",
+  "base": "cccc3333",
+  "started": "2026-11-03T09:00:00Z",
+  "updated": "2026-11-03T10:00:00Z",
+  "phase": 1,
+  "task": 1,
+  "round": 1
+}

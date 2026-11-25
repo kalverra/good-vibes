@@ -4,6 +4,9 @@
 # The runview fixture is checked in so tests work in a fresh worktree.
 !internal/runview/testdata/project/.good-vibes/
 
+# The analyze fixture is checked in so the golden tests work in a fresh worktree.
+!internal/analyze/testdata/project/.good-vibes/
+
 # rumdl cache
 .rumdl_cache/
 

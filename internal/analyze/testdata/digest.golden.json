@@ -1,0 +1,175 @@
+{
+  "window": {
+    "runs": 4
+  },
+  "coverage": {
+    "runs": 4,
+    "runs_with_findings": 4,
+    "runs_with_verify_logs": 2,
+    "runs_with_task_timing": 3,
+    "review_files": 9,
+    "findings": 9,
+    "unreadable": 1,
+    "unreadable_files": [
+      "20261104-090000-corrupt-change/review-t1-r1-1.md"
+    ]
+  },
+  "thresholds": {
+    "min_count": 3,
+    "min_runs": 2,
+    "same_category_jaccard": 0.5,
+    "cross_category_jaccard": 0.7,
+    "cluster_limit": 20,
+    "quote_limit": 3
+  },
+  "clusters": [
+    {
+      "id": "cluster-01",
+      "name": "error handler ignore",
+      "recurring": true,
+      "count": 4,
+      "runs": 3,
+      "changes": 3,
+      "tasks": 3,
+      "first_seen": "2026-11-01T09:40:00Z",
+      "last_seen": "2026-11-04T09:40:00Z",
+      "reviewers": {
+        "claude@sonnet": 3,
+        "opencode:top": 1
+      },
+      "categories": {
+        "Correctness": 3,
+        "blocker": 1
+      },
+      "top_paths": [
+        "internal/api/server.go",
+        "internal/api/client.go",
+        "internal/api/handler.go"
+      ],
+      "top_packages": [
+        "internal/api"
+      ],
+      "quotes": [
+        {
+          "text": "Handler ignores a write error.",
+          "file": "20261101-090000-current-change/review-t1-a1-1.md"
+        },
+        {
+          "text": "Handler ignores a write error on the admin path.",
+          "file": "20261104-090000-corrupt-change/review-t1-a2-1.md"
+        },
+        {
+          "text": "Handler ignores a write error when the body is empty.",
+          "file": "20261101-090000-current-change/review-t1-a2-1.md"
+        }
+      ],
+      "repeated_next_round": 1
+    },
+    {
+      "id": "cluster-02",
+      "name": "close loop response",
+      "recurring": false,
+      "count": 2,
+      "runs": 1,
+      "changes": 1,
+      "tasks": 1,
+      "first_seen": "2026-11-03T09:00:00Z",
+      "last_seen": "2026-11-03T09:00:00Z",
+      "reviewers": {
+        "agy@gemini": 2
+      },
+      "categories": {
+        "blocker": 2
+      },
+      "quotes": [
+        {
+          "text": "the retry loop never closes the response body.",
+          "file": "20261103-090000-stopped-change/review-t1-r1-1.md"
+        },
+        {
+          "text": "the retry loop closes the response body only on success.",
+          "file": "20261103-090000-stopped-change/review-t1-r1-1.md"
+        }
+      ],
+      "repeated_next_round": 0
+    },
+    {
+      "id": "cluster-03",
+      "name": "cover handoff name",
+      "recurring": false,
+      "count": 1,
+      "runs": 1,
+      "changes": 1,
+      "tasks": 1,
+      "first_seen": "2026-11-02T10:20:00Z",
+      "last_seen": "2026-11-02T10:20:00Z",
+      "reviewers": {
+        "opencode:top": 1
+      },
+      "categories": {
+        "nit": 1
+      },
+      "quotes": [
+        {
+          "text": "the handoff does not name the test that covers the empty request.",
+          "file": "20261102-090000-legacy-change/handoff-p1-1.md"
+        }
+      ],
+      "repeated_next_round": 0
+    },
+    {
+      "id": "cluster-04",
+      "name": "command doc list",
+      "recurring": false,
+      "count": 1,
+      "runs": 1,
+      "changes": 1,
+      "tasks": 1,
+      "first_seen": "2026-11-02T09:50:00Z",
+      "last_seen": "2026-11-02T09:50:00Z",
+      "reviewers": {
+        "opencode:top": 1
+      },
+      "categories": {
+        "nit": 1
+      },
+      "quotes": [
+        {
+          "text": "The docs list is missing the new command.",
+          "file": "20261102-090000-legacy-change/review-t1-r1-1.md"
+        }
+      ],
+      "repeated_next_round": 0
+    },
+    {
+      "id": "cluster-05",
+      "name": "case table miss",
+      "recurring": false,
+      "count": 1,
+      "runs": 1,
+      "changes": 1,
+      "tasks": 1,
+      "first_seen": "2026-11-01T09:40:00Z",
+      "last_seen": "2026-11-01T09:40:00Z",
+      "reviewers": {
+        "claude@sonnet": 1
+      },
+      "categories": {
+        "Tests": 1
+      },
+      "top_paths": [
+        "internal/api/server_test.go"
+      ],
+      "top_packages": [
+        "internal/api"
+      ],
+      "quotes": [
+        {
+          "text": "Missing a table case for an empty request.",
+          "file": "20261101-090000-current-change/review-t1-a1-1.md"
+        }
+      ],
+      "repeated_next_round": 0
+    }
+  ]
+}

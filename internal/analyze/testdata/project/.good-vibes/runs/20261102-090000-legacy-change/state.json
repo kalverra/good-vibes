@@ -1,0 +1,36 @@
+{
+  "id": "20261102-090000-legacy-change",
+  "slug": "legacy-change",
+  "title": "Legacy grammar change",
+  "status": "done",
+  "branch": "gv/legacy-change",
+  "worktree": "{{project}}/.good-vibes/worktrees/legacy-change",
+  "base": "bbbb2222",
+  "started": "2026-11-02T09:00:00Z",
+  "updated": "2026-11-02T11:00:00Z",
+  "phase": 1,
+  "task": 2,
+  "round": 1,
+  "checkpoints": [
+    {
+      "name": "task-1",
+      "phase": 1,
+      "phase_name": "Phase 1: Client",
+      "task": 1,
+      "message": "Add the client",
+      "at": "2026-11-02T09:50:00Z",
+      "usage": {
+        "duration_ms": 150000
+      }
+    },
+    {
+      "name": "phase-1",
+      "phase": 1,
+      "phase_name": "Phase 1: Client",
+      "at": "2026-11-02T10:20:00Z",
+      "usage": {
+        "duration_ms": 60000
+      }
+    }
+  ]
+}
