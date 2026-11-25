@@ -18,6 +18,9 @@ const (
 	stageVerify
 	stageReview
 	stageApproved
+	// stageSync is the final gate's base sync before verify. It is last so the
+	// zero value stays stageWork for loops that never save a sync stage.
+	stageSync
 )
 
 // stageStore holds a round loop's current stage across passes.
@@ -61,6 +64,8 @@ func (s *gateStage) get() roundStage {
 		return stageReview
 	case GateStageApproved:
 		return stageApproved
+	case GateStageSync:
+		return stageSync
 	default:
 		return stageVerify
 	}
@@ -77,6 +82,8 @@ func (s *gateStage) set(stage roundStage) bool {
 		s.gate.Stage = GateStageReview
 	case stageApproved:
 		s.gate.Stage = GateStageApproved
+	case stageSync:
+		s.gate.Stage = GateStageSync
 	}
 	return s.gate.Stage != prev
 }
@@ -172,6 +179,9 @@ type roundSpec struct {
 	review    func(ctx context.Context, v gate.Result) (reviewOutcome, error)
 	approve   func(ctx context.Context, v gate.Result) error
 	nextRound func()
+	// syncStage runs once before verify when the loop's saved stage is sync.
+	// Only the final gate sets it.
+	syncStage func(ctx context.Context) error
 }
 
 // runRounds drives one work -> verify -> review -> approve loop until it
@@ -189,6 +199,19 @@ func runRounds(ctx context.Context, l *lane, spec roundSpec) error {
 		}
 
 		stage := spec.stage.get()
+		if stage == stageSync {
+			if spec.syncStage != nil {
+				if err := spec.syncStage(ctx); err != nil {
+					return err
+				}
+			}
+			stage = stageVerify
+			if spec.stage.set(stage) && spec.save != nil {
+				if err := spec.save(); err != nil {
+					return err
+				}
+			}
+		}
 		if stage == stageApproved {
 			return nil
 		}

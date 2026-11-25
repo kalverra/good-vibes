@@ -24,6 +24,24 @@ func (r *Repo) RemoteURL(remote string) (string, bool) {
 	return url, true
 }
 
+// Fetch updates the remote-tracking ref for branch on remote and returns its
+// full ref, for example "refs/remotes/origin/main". It fetches only that branch,
+// so a large remote stays cheap.
+func (r *Repo) Fetch(remote, branch string) (string, error) {
+	if remote == "" {
+		remote = "origin"
+	}
+	if strings.TrimSpace(branch) == "" {
+		return "", errors.New("fetch needs a branch")
+	}
+	ref := "refs/remotes/" + remote + "/" + branch
+	refspec := "+refs/heads/" + branch + ":" + ref
+	if _, err := r.run("fetch", "--quiet", remote, refspec); err != nil {
+		return "", fmt.Errorf("fetch %s/%s: %w", remote, branch, err)
+	}
+	return ref, nil
+}
+
 // RemoteBranchSHA returns the commit SHA of branch on remote, reporting false
 // when the branch does not exist on the remote.
 func (r *Repo) RemoteBranchSHA(remote, branch string) (string, bool, error) {

@@ -1096,7 +1096,7 @@ func (r *runner) beginFinalGate() error {
 		(r.run.Final == nil || len(r.run.Final.Reviewers) == 0) {
 		return nil
 	}
-	r.run.Gate = &GateState{Stage: GateStageVerify, Budgets: newBudgets(1)}
+	r.run.Gate = &GateState{Stage: GateStageSync, Budgets: newBudgets(1)}
 	if err := r.save(); err != nil {
 		return err
 	}

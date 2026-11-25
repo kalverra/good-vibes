@@ -19,7 +19,8 @@ type MergeResult struct {
 
 // MergeTrees three-way merges ours and theirs with base as the merge base. It
 // writes the merged tree as a git object and leaves every worktree, index, and
-// branch untouched, so it is safe to run while other lanes work.
+// branch untouched, so it is safe to run while other lanes work. Conflict
+// markers use zdiff3 style, so they also carry the common ancestor's lines.
 //
 // A conflict is an outcome, not an error: the result still carries the merged
 // tree with conflict markers and the paths that conflicted. An error means git
@@ -42,6 +43,8 @@ func (r *Repo) MergeTrees(base, ours, theirs string) (MergeResult, error) {
 	// with a prose section that repeats them. -z gives one NUL-separated field
 	// per name, so a name with a newline or quote stays one field.
 	out, code, stderr, err := r.runStatus(
+		"-c",
+		"merge.conflictStyle=zdiff3",
 		"merge-tree",
 		"--write-tree",
 		"--name-only",

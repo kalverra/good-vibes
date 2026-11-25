@@ -91,10 +91,14 @@ type Run struct {
 	// Wall is the Herdr space and tab that holds the run's agents. It is empty
 	// outside the app and when the wall could not be opened.
 	Wall *herdrrunner.Wall `json:"wall,omitempty"`
-	// Base is the commit the run started from.
+	// Base is the commit the run's checkpoints and diffs build on. A base sync
+	// before the final gate moves it forward to the base branch's tip.
 	Base string `json:"base"`
 	// BaseBranch is the checked-out branch name when the run started (empty if detached HEAD).
 	BaseBranch string `json:"base_branch,omitempty"`
+	// Sync records the last base sync before the final gate. It is nil when the
+	// base did not move.
+	Sync *SyncState `json:"sync,omitempty"`
 	// PublishedHead is the last local commit SHA good-vibes pushed for this run.
 	PublishedHead string `json:"published_head,omitempty"`
 	// PR records the pull request opened or updated for this run.
@@ -134,6 +138,22 @@ type PRState struct {
 	URL    string `json:"url"`
 	Base   string `json:"base"`
 	Draft  bool   `json:"draft,omitempty"`
+}
+
+// SyncState records one base sync before the final gate. A clean sync rebases
+// every checkpoint onto To. A conflict folds the first conflicting checkpoint
+// and every later one into the sync checkpoint the integration round saves.
+type SyncState struct {
+	// From is the run base before the sync and To is the base branch tip after.
+	From string `json:"from"`
+	To   string `json:"to"`
+	// At is when the sync finished, in RFC 3339.
+	At string `json:"at"`
+	// Folded names the checkpoints folded into the sync checkpoint after a
+	// conflict, in run order.
+	Folded []string `json:"folded,omitempty"`
+	// Resolved lists the files an integration round resolved.
+	Resolved []string `json:"resolved,omitempty"`
 }
 
 // Budgets counts worker attempts and gate failures. Round and Attempt are
@@ -517,6 +537,7 @@ func (g *GroupState) nextReviewRound() {
 
 // Gate stages. A run resumes the stage it saved, with a fresh round budget.
 const (
+	GateStageSync     = "sync"
 	GateStageVerify   = "verify"
 	GateStageFix      = "fix"
 	GateStageReview   = "review"
@@ -526,7 +547,7 @@ const (
 // GateState is the final gate's saved position. A resume continues the stage
 // instead of repeating the last handoff or an earlier phase.
 type GateState struct {
-	// Stage is verify, fix, review, or approved.
+	// Stage is sync, verify, fix, review, or approved.
 	Stage string `json:"stage"`
 	// Round counts review rejections and fix turns spent on them. A resume
 	// resets it.

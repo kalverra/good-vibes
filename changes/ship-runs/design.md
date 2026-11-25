@@ -31,9 +31,9 @@ integration prompt, verify scoped to `changedSince(Group.Base)`, and review per 
 checkpoint. `IntegrationProblem` and `runRounds` are generic. `GroupState`, the prompt's group fields, labels, and the
 diff scope are lane-specific.
 
-**Final gate order** in `runner.complete`: `beginFinalGate` saves `Gate{Stage: verify}`, then `selectFinalRoles`,
-`finalGate` (verify, fixes, reviewers, approve), `writeCloseout`, `writeRunSummary`, `autoClose`, and `finish`. Resume
-re-enters on `GateState.Stage`.
+**Final gate order** in `runner.complete`: `beginFinalGate` saves `Gate{Stage: sync}`, then `selectFinalRoles`,
+`finalGate` (sync, verify, fixes, reviewers, approve), `writeCloseout`, `writeRunSummary`, `autoClose`, and `finish`.
+Resume re-enters on `GateState.Stage`.
 
 **Pre-checks.** `implement.RunPreChecks` runs shell commands from `implement.pre_checks` before the claim and worktree.
 It has no slot for a built-in check.
@@ -264,7 +264,7 @@ Risk: high (touches the main checkout, signing, and the remote; terminal and net
 Complexity: high (checkpoint trees, run base, integration rounds, and gate resume must stay consistent under git state changes)
 Risk: high (rewrites hidden refs and the run branch; a subtle merge mistake could drop work)
 
-- [ ] Add the `sync` gate stage with the clean path: `gitx.Fetch`, zdiff3 markers in `MergeTrees`,
+- [x] Add the `sync` gate stage with the clean path: `gitx.Fetch`, zdiff3 markers in `MergeTrees`,
       `Store.RebaseCheckpoints`, `Run.Sync`, and the moved `Run.Base`; update `docs/reference/run-state.md`.
 - [ ] Extract `integrateTree(scope)` from `integrateGroup`, add the prompt's sync block, and route a sync conflict
       through it with the fold into a `sync` checkpoint and the resolved files in the final verify summary. Amend the

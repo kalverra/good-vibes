@@ -131,6 +131,47 @@ func TestDefaultBranch(t *testing.T) {
 	})
 }
 
+func TestFetchUpdatesRemoteTrackingBranch(t *testing.T) {
+	t.Parallel()
+	bareDir, workDir := newBareRemote(t)
+	otherDir := filepath.Join(t.TempDir(), "other")
+	git(t, filepath.Dir(otherDir), "clone", "-q", "--branch", "main", bareDir, otherDir)
+	write(t, filepath.Join(otherDir, "remote.txt"), "remote\n")
+	commitAll(t, otherDir, "2026-01-02T00:00:00Z", "remote change")
+	git(t, otherDir, "push", "-q", "origin", "main")
+	foreign := gitOutput(t, otherDir, "rev-parse", "HEAD")
+
+	repo := gitx.New(workDir)
+	before, ok, err := repo.RefHash("refs/remotes/origin/main")
+	require.NoError(t, err)
+	require.True(t, ok)
+	require.NotEqual(t, foreign, before, "the local clone is behind the remote")
+
+	ref, err := repo.Fetch("origin", "main")
+	require.NoError(t, err)
+	assert.Equal(t, "refs/remotes/origin/main", ref)
+
+	after, ok, err := repo.RefHash(ref)
+	require.NoError(t, err)
+	require.True(t, ok)
+	assert.Equal(t, foreign, after)
+}
+
+func TestFetchReportsMissingBranch(t *testing.T) {
+	t.Parallel()
+	_, workDir := newBareRemote(t)
+	_, err := gitx.New(workDir).Fetch("origin", "does-not-exist")
+	require.Error(t, err)
+	assert.Contains(t, err.Error(), "fetch origin/does-not-exist")
+}
+
+func TestFetchNeedsBranch(t *testing.T) {
+	t.Parallel()
+	_, workDir := newBareRemote(t)
+	_, err := gitx.New(workDir).Fetch("origin", "")
+	require.Error(t, err)
+}
+
 func TestPushBranch(t *testing.T) {
 	t.Parallel()
 	bareDir, workDir := newBareRemote(t)

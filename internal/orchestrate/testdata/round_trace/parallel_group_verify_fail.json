@@ -873,6 +873,14 @@
       "max_verify_fails": 5
     },
     {
+      "kind": "state",
+      "phase": 1,
+      "task": 1,
+      "round": 1,
+      "attempt": 1,
+      "max_verify_fails": 5
+    },
+    {
       "kind": "log",
       "phase": 1,
       "task": 1,

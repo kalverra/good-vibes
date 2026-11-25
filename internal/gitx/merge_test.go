@@ -78,6 +78,7 @@ func TestMergeTreesReportsConflicts(t *testing.T) {
 
 	content := gitOutput(t, dir, "cat-file", "-p", result.Tree+":one.txt")
 	assert.Contains(t, content, "<<<<<<<")
+	assert.Contains(t, content, "|||||||", "zdiff3 markers carry the common ancestor")
 	assert.Contains(t, content, "=======")
 	assert.Contains(t, content, ">>>>>>>")
 

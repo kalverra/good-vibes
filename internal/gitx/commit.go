@@ -59,6 +59,42 @@ func (r *Repo) Replay(branch, base string, plans []CommitPlan, sign bool) (strin
 	return parent, nil
 }
 
+// CommitTree writes a commit object for tree with parent and message. It writes
+// no ref, so a caller can decide when to move one. An empty parent writes a root
+// commit.
+func (r *Repo) CommitTree(tree, parent, message string) (string, error) {
+	if strings.TrimSpace(tree) == "" {
+		return "", errors.New("commit tree needs a tree")
+	}
+	if strings.TrimSpace(message) == "" {
+		return "", errors.New("commit tree needs a message")
+	}
+	args := []string{"commit-tree", tree}
+	if strings.TrimSpace(parent) != "" {
+		args = append(args, "-p", parent)
+	}
+	args = append(args, "-m", message)
+	commit, err := r.trimmed(args...)
+	if err != nil {
+		return "", fmt.Errorf("write commit for tree %s: %w", tree, err)
+	}
+	return commit, nil
+}
+
+// UpdateRef points ref at commit. It never checks out or moves HEAD.
+func (r *Repo) UpdateRef(ref, commit string) error {
+	if strings.TrimSpace(ref) == "" {
+		return errors.New("update ref needs a ref")
+	}
+	if strings.TrimSpace(commit) == "" {
+		return errors.New("update ref needs a commit")
+	}
+	if _, err := r.run("update-ref", ref, commit); err != nil {
+		return fmt.Errorf("point %s at %s: %w", ref, commit, err)
+	}
+	return nil
+}
+
 // DeleteRefsWithPrefix deletes every ref under prefix, for example
 // "refs/good-vibes/rate-limit-api/". It returns the number of refs deleted and
 // treats a prefix with no refs as success.

@@ -119,6 +119,10 @@ func TestRunRoundTrip(t *testing.T) {
 	run.Task = 3
 	run.Branch = "gv/rate-limit-api"
 	run.BaseBranch = "main"
+	run.Sync = &orchestrate.SyncState{
+		From: "aaaa1111", To: "bbbb2222", At: "2026-10-28T12:05:00Z",
+		Folded: []string{"task-2"}, Resolved: []string{"api.go"},
+	}
 	run.PublishedHead = "deadbeef"
 	run.PR = &orchestrate.PRState{
 		Number: 42,
@@ -146,6 +150,12 @@ func TestRunRoundTrip(t *testing.T) {
 	assert.Equal(t, 2, loaded.Phase)
 	assert.Equal(t, "gv/rate-limit-api", loaded.Branch)
 	assert.Equal(t, "main", loaded.BaseBranch)
+	require.NotNil(t, loaded.Sync)
+	assert.Equal(t, "aaaa1111", loaded.Sync.From)
+	assert.Equal(t, "bbbb2222", loaded.Sync.To)
+	assert.Equal(t, "2026-10-28T12:05:00Z", loaded.Sync.At)
+	assert.Equal(t, []string{"task-2"}, loaded.Sync.Folded)
+	assert.Equal(t, []string{"api.go"}, loaded.Sync.Resolved)
 	assert.Equal(t, "deadbeef", loaded.PublishedHead)
 	require.NotNil(t, loaded.PR)
 	assert.Equal(t, 42, loaded.PR.Number)

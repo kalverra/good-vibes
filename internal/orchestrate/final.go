@@ -46,7 +46,7 @@ func (r *runner) finalGate(ctx context.Context) error {
 	}
 	l := r.lane()
 	switch state.Stage {
-	case GateStageVerify, GateStageFix, GateStageReview, GateStageApproved:
+	case GateStageSync, GateStageVerify, GateStageFix, GateStageReview, GateStageApproved:
 	default:
 		return l.recorder().Stop(fmt.Sprintf("final gate has unknown stage %q", state.Stage))
 	}
@@ -154,6 +154,7 @@ func (r *runner) finalGate(ctx context.Context) error {
 			return r.approveFinalGate(todo, totals)
 		},
 		nextRound: state.nextReviewRound,
+		syncStage: r.syncBase,
 	})
 }
 

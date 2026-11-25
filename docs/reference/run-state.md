@@ -35,6 +35,36 @@ fields plus the lane's branch, worktree, and status. The cursor holds:
 - `checks`, the last verify rows; and
 - `checkpoints`, the hidden refs that hold approved work.
 
+## Base and the sync stage
+
+`base` is the commit the run's checkpoints and diffs build on. It starts at the commit that cut the worktree.
+`base_branch` names the branch to compare with and land on; it is empty for a detached HEAD. A base sync moves `base`
+forward, so final verify, final review, close prep, and the replayed branch all measure from the new base instead of
+the one the run started on.
+
+Before the final gate, the gate's first stage is `sync`. It compares `base` with the base branch's tip. When the ship
+recipe has a `pr` step, it fetches the remote branch first and uses the remote-tracking tip; a failed fetch warns and
+keeps the local ref. If the tip is already an ancestor of `base`, the stage does nothing and moves to `verify`.
+
+Otherwise the runner merges the run tree with `git merge-tree`, which writes zdiff3 conflict markers. It rebases every
+checkpoint tree with the same three-way merge, chains the copies from the new tip under new hidden refs, and leaves the
+old refs for inspection. It then resets the worktree to the merged tree and moves `base`. A real-commit run replays the
+rebased checkpoints from the new base, so the branch stays linear and no base change is reverted.
+
+`sync` records one sync:
+
+| Field | Meaning |
+|---|---|
+| `from` | The run base before the sync. |
+| `to` | The base branch tip the run moved onto. |
+| `at` | When the sync finished, in RFC 3339. |
+| `folded` | Checkpoints from the first conflicting one onward. They fold into the sync checkpoint an integration round saves. |
+| `resolved` | Files an integration round resolved. |
+
+The gate stages are `sync`, `verify`, `fix`, `review`, and `approved`. A resume re-enters the saved stage, including
+`sync`. A conflict writes the conflicted tree into the run worktree and saves the folded checkpoints before the run
+stops.
+
 ## Pending and blocker
 
 Two separate fields describe a turn that waits for a person:
