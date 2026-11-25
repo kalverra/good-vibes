@@ -2632,14 +2632,7 @@ func (m *dashModel) recoveryLines(width int) []string {
 	if blocker == nil {
 		return nil
 	}
-	description := blocker.Role
-	if description == "" {
-		description = "a role"
-	}
-	description += " needs you"
-	if blocker.Agent != "" {
-		description += " in Herdr agent " + blocker.Agent
-	}
+	description := blocker.Summary() + " needs you"
 	if blocker.Phase > 0 {
 		description += fmt.Sprintf(" · phase %d", blocker.Phase)
 	}
@@ -2649,7 +2642,7 @@ func (m *dashModel) recoveryLines(width int) []string {
 	lines := appendRecoveryField(nil, "blocked", description, width, failStyle)
 	lines = appendRecoveryField(lines, "question", blocker.Question, width, warnStyle)
 	lines = appendRecoveryField(lines, "remedy", blocker.Remedy, width, warnStyle)
-	lines = appendRecoveryField(lines, "next", blockerNextStep(blocker.Role), width, warnStyle)
+	lines = appendRecoveryField(lines, "next", blocker.Next(), width, warnStyle)
 	if m.change != "" && m.runID != "" {
 		resume := fmt.Sprintf("good-vibes implement %s --run %s", m.change, m.runID)
 		lines = appendRecoveryField(lines, "resume", resume, width, subtleStyle)
@@ -2681,18 +2674,6 @@ func appendRecoveryField(
 		lines = append(lines, indent+style.Render(cont))
 	}
 	return lines
-}
-
-// blockerNextStep words the recovery step for a blocked role.
-func blockerNextStep(role string) string {
-	noun := "the agent"
-	switch {
-	case strings.HasPrefix(role, "reviewer"):
-		noun = "the reviewer"
-	case strings.HasPrefix(role, "worker"):
-		noun = "the worker"
-	}
-	return "Answer " + noun + ", then resume."
 }
 
 // spinnerFrame returns one frame of the braille spinner.

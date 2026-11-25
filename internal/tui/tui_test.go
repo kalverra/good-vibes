@@ -3363,8 +3363,7 @@ func TestDashboardFooterShowsBlockerRecovery(t *testing.T) {
 
 	footer := plain(model.renderFooter(120))
 	assert.Contains(t, footer, "stopped")
-	assert.Contains(t, footer, "reviewer-2-p2 needs you")
-	assert.Contains(t, footer, "in Herdr agent rate-limit-api-reviewer-2-phase2")
+	assert.Contains(t, footer, "reviewer-2-p2 in Herdr agent rate-limit-api-reviewer-2-phase2 needs you")
 	assert.Contains(t, footer, "Which files should this check cover?")
 	assert.Contains(t, footer, "Answer with a path glob.")
 	assert.Contains(t, footer, "Answer the reviewer, then resume.")

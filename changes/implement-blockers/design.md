@@ -308,3 +308,7 @@ pane focus and notification behavior need manual desktop verification)
       notifications. Add mod-driver coverage, run `herdr-app check`, and perform the manual hosted recovery pass. Update
       `docs/guides/herdr.md` and amend `ARCHITECTURE.md`'s **Herdr integration** section for the panel's open/resume
       recovery flow.
+
+## Reviews
+
+- [x] Final review: claude@claude-opus-5-5

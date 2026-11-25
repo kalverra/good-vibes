@@ -117,21 +117,14 @@ func renderBlocker(b *strings.Builder, view *runview.View, open string, width in
 		return
 	}
 	b.WriteByte('\n')
-	description := blocker.Role
-	if description == "" {
-		description = "a role"
-	}
-	if blocker.Agent != "" {
-		description += " in Herdr agent " + blocker.Agent
-	}
-	linePaint(b, width, "blocked", description+" needs you", styleYellow, color)
-	if question := blockerOneLine(blocker.Question); question != "" {
+	linePaint(b, width, "blocked", blocker.Summary()+" needs you", styleYellow, color)
+	if question := runview.OneLine(blocker.Question); question != "" {
 		linePaint(b, width, "question", question, styleYellow, color)
 	}
-	if remedy := blockerOneLine(blocker.Remedy); remedy != "" {
+	if remedy := runview.OneLine(blocker.Remedy); remedy != "" {
 		linePaint(b, width, "remedy", remedy, styleYellow, color)
 	}
-	linePaint(b, width, "next", blockerNext(blocker.Role), styleYellow, color)
+	linePaint(b, width, "next", blocker.Next(), styleYellow, color)
 	if open != "" {
 		linePaint(b, width, "open", open, styleYellow, color)
 	}
@@ -139,23 +132,6 @@ func renderBlocker(b *strings.Builder, view *runview.View, open string, width in
 		resume := fmt.Sprintf("good-vibes implement %s --run %s", view.Slug, view.Run.ID)
 		linePaint(b, width, "resume", resume, styleYellow, color)
 	}
-}
-
-// blockerNext words the recovery step for a blocked role.
-func blockerNext(role string) string {
-	noun := "the agent"
-	switch {
-	case strings.HasPrefix(role, "reviewer"):
-		noun = "the reviewer"
-	case strings.HasPrefix(role, "worker"):
-		noun = "the worker"
-	}
-	return "Answer " + noun + ", then resume."
-}
-
-// blockerOneLine collapses whitespace so a multi-line answer fits one line.
-func blockerOneLine(text string) string {
-	return strings.Join(strings.Fields(text), " ")
 }
 
 // currentPhase returns the phase the run is working, or nil.

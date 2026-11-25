@@ -11,6 +11,7 @@ import (
 	"github.com/charmbracelet/x/ansi"
 
 	"github.com/kalverra/good-vibes/internal/orchestrate"
+	"github.com/kalverra/good-vibes/internal/runview"
 )
 
 // Limits that keep the end-of-run report short. The summary file keeps every
@@ -101,18 +102,12 @@ func reportRecovery(recovery *orchestrate.ReportRecovery) []string {
 		return "  " + labelStyle.Width(reportLabelWidth).Render(label) + " " + text
 	}
 	lines := make([]string, 0, 5)
-	blocked := recovery.Role
-	if blocked == "" {
-		blocked = "a role"
-	}
-	if recovery.Agent != "" {
-		blocked += " in Herdr agent " + recovery.Agent
-	}
+	blocked := runview.RoleSummary(recovery.Role, recovery.Agent)
 	lines = append(lines, row("blocked", warnStyle.Render(blocked)))
-	if question := reportOneLine(recovery.Question); question != "" {
+	if question := runview.OneLine(recovery.Question); question != "" {
 		lines = append(lines, row("question", question))
 	}
-	if remedy := reportOneLine(recovery.Remedy); remedy != "" {
+	if remedy := runview.OneLine(recovery.Remedy); remedy != "" {
 		lines = append(lines, row("remedy", remedy))
 	}
 	if recovery.Next != "" {
@@ -122,11 +117,6 @@ func reportRecovery(recovery *orchestrate.ReportRecovery) []string {
 		lines = append(lines, row("open", subtleStyle.Render(recovery.Open)))
 	}
 	return lines
-}
-
-// reportOneLine collapses whitespace so a multi-line answer stays one row.
-func reportOneLine(text string) string {
-	return strings.Join(strings.Fields(text), " ")
 }
 
 // reportRows are the labeled facts: final review, docs, tokens, close state,
@@ -268,7 +258,7 @@ func reportIssues(r orchestrate.Report) []string {
 			lines = append(lines, "    "+subtleStyle.Render(more))
 			break
 		}
-		oneLine := strings.Join(strings.Fields(issue), " ")
+		oneLine := runview.OneLine(issue)
 		lines = append(lines, "    "+warnStyle.Render("•")+" "+ansi.Truncate(oneLine, reportIssueWidth, "…"))
 	}
 	return lines

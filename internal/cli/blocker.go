@@ -2,7 +2,6 @@ package cli
 
 import (
 	"io"
-	"strings"
 
 	"github.com/kalverra/good-vibes/internal/herdr"
 	"github.com/kalverra/good-vibes/internal/orchestrate"
@@ -19,18 +18,6 @@ func blockerOpenHint(environ []string, blocker *runview.Blocker) string {
 	return "herdr agent focus " + blocker.Agent
 }
 
-// blockerNext words the recovery step for a blocked role.
-func blockerNext(role string) string {
-	noun := "the agent"
-	switch {
-	case strings.HasPrefix(role, "reviewer"):
-		noun = "the reviewer"
-	case strings.HasPrefix(role, "worker"):
-		noun = "the worker"
-	}
-	return "Answer " + noun + ", then resume."
-}
-
 // writeBlocker prints the blocked turn under a status heading. A run with only
 // a pending role keeps the old fallback; a run with neither prints nothing.
 func writeBlocker(out io.Writer, blocker *runview.Blocker, pending string, environ []string) {
@@ -40,21 +27,14 @@ func writeBlocker(out io.Writer, blocker *runview.Blocker, pending string, envir
 		}
 		return
 	}
-	description := blocker.Role
-	if description == "" {
-		description = "a role"
-	}
-	if blocker.Agent != "" {
-		description += " in Herdr agent " + blocker.Agent
-	}
-	writef(out, "blocked: %s\n", description)
-	if question := blockerOneLine(blocker.Question); question != "" {
+	writef(out, "blocked: %s\n", blocker.Summary())
+	if question := runview.OneLine(blocker.Question); question != "" {
 		writef(out, "question: %s\n", question)
 	}
-	if remedy := blockerOneLine(blocker.Remedy); remedy != "" {
+	if remedy := runview.OneLine(blocker.Remedy); remedy != "" {
 		writef(out, "remedy: %s\n", remedy)
 	}
-	writef(out, "next: %s\n", blockerNext(blocker.Role))
+	writef(out, "next: %s\n", blocker.Next())
 	if open := blockerOpenHint(environ, blocker); open != "" {
 		writef(out, "open: %s\n", open)
 	}
@@ -71,20 +51,14 @@ func reportRecovery(
 		if pending == "" {
 			return nil
 		}
-		return &orchestrate.ReportRecovery{Role: pending, Next: blockerNext(pending)}
+		return &orchestrate.ReportRecovery{Role: pending, Next: runview.NextStep(pending)}
 	}
 	return &orchestrate.ReportRecovery{
 		Role:     blocker.Role,
 		Agent:    blocker.Agent,
 		Question: blocker.Question,
 		Remedy:   blocker.Remedy,
-		Next:     blockerNext(blocker.Role),
+		Next:     blocker.Next(),
 		Open:     blockerOpenHint(environ, blocker),
 	}
-}
-
-// blockerOneLine collapses whitespace so a multi-line answer stays on one
-// status line.
-func blockerOneLine(text string) string {
-	return strings.Join(strings.Fields(text), " ")
 }

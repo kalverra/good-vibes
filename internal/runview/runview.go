@@ -9,6 +9,7 @@ import (
 	"io/fs"
 	"path/filepath"
 	"sort"
+	"strings"
 	"time"
 
 	"github.com/kalverra/good-vibes/internal/change"
@@ -229,6 +230,56 @@ type Blocker struct {
 	Phase    int
 	Task     int
 	Step     string
+}
+
+// Summary describes the blocked role for a heading: the qualified role plus
+// the hosted agent when one exists. A view that says the role "needs you"
+// appends that phrase to this line.
+func (b *Blocker) Summary() string {
+	if b == nil {
+		return ""
+	}
+	return RoleSummary(b.Role, b.Agent)
+}
+
+// RoleSummary describes a role and its hosted agent for a view that keeps
+// those two fields apart. An empty role reads as "a role".
+func RoleSummary(role, agent string) string {
+	if role == "" {
+		role = "a role"
+	}
+	if agent != "" {
+		role += " in Herdr agent " + agent
+	}
+	return role
+}
+
+// Next words the recovery step for the blocked role.
+func (b *Blocker) Next() string {
+	role := ""
+	if b != nil {
+		role = b.Role
+	}
+	return NextStep(role)
+}
+
+// NextStep words the recovery step for a role. A view that only saved the
+// pending marker uses it without a blocker.
+func NextStep(role string) string {
+	noun := "the agent"
+	switch {
+	case strings.HasPrefix(role, "reviewer"):
+		noun = "the reviewer"
+	case strings.HasPrefix(role, "worker"):
+		noun = "the worker"
+	}
+	return "Answer " + noun + ", then resume."
+}
+
+// OneLine collapses whitespace so a multi-line question or remedy stays on one
+// row.
+func OneLine(text string) string {
+	return strings.Join(strings.Fields(text), " ")
 }
 
 // Segment is a run of adjacent phases in the same state. An active phase is

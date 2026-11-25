@@ -25,10 +25,10 @@ covers:
   - internal/tui/styles.go
   - internal/watch
 budget:
-  max_lines: 1265
+  max_lines: 1240
   max_spans_per_100_lines: 70
   extra_fences: [toml, sh, markdown]
-  reason: The run loop has many knobs and no reference doc yet; the diff-packet layout, saved prompt, and blocker protocol need describing here until a run-loop reference exists.
+  reason: The run loop has many knobs and no reference doc yet; the diff-packet layout and saved prompt need describing here until a run-loop reference exists.
 ---
 
 # Orchestrated runs
@@ -432,40 +432,18 @@ A headless resume continues the saved worker and reviewer sessions. A Herdr resu
 session tokens live in the old process. Each role's next turn starts a fresh agent with full documents. A turn that was
 already running when the run stopped still settles in its live agent.
 
-A task or phase review that reaches `max_rounds` stops the run with a reason. A gate that fails more than
-`implement.verify.max_fails` times in a row stops with the failing check names, and so does a third identical failure
-under a larger budget. These are separate budgets: a task that fails the gate twice and then passes with
-`max_rounds = 1` is still approved, and a reviewer rejection resets the gate's failure count. The run saves
-`implement.verify.max_fails` at start, and the run policy reads it back over config, so a resume and every view keep the
-saved budget even after a config edit. The state lives in `.good-vibes/runs/<id>/state.json`, so a resume continues from
-the saved position with the feedback from the last attempt. A resume also resets the gate-failure and repeat counts, so
-a person who fixed the code or the config gets a fresh count under the same budget. A stopped phase review resumes at
-its fix turn with the saved findings, not at an approved task.
-`--resume` takes the newest run for the change; `--run <id>` picks one when several exist. `status` and the stop reason
-print the run id and the command that continues it.
+A task or phase review that reaches `max_rounds` stops the run with a reason. A gate that fails
+`implement.verify.max_fails` times in a row, or three times identically under a larger budget, stops with the failing
+check names. These budgets are separate: a task that fails twice and then passes with `max_rounds = 1` is still
+approved, and a reviewer rejection resets the gate's failure count. The run saves `implement.verify.max_fails` at
+start and reads it back over config, so a resume and every view keep the saved budget after a config edit. A resume
+resets the gate-failure and repeat counts, so a person who fixed the code or config gets a fresh count under the
+same budget; a stopped phase review resumes at its fix turn with the saved findings, not at an approved task.
 
 ### Blocked turns
 
-Every orchestrated turn's prompt ends with an `## If you need a person` section and an absolute path under the lane's
-own run folder, such as `.good-vibes/runs/<id>/blockers/worker-p1-t1-a1.json`. If a decision, permission, or missing
-information prevents the turn from finishing, the agent writes that file with a `question` and an optional `remedy`,
-then ends. A valid file marks the turn blocked after the harness returns, including a headless clean exit. The binary
-reads and consumes it, so a resume cannot apply the same request twice. A missing file changes nothing; malformed JSON,
-unknown fields, an empty question, or oversized text stops the turn with an error that names the file.
-
-The saved blocker names the role, the hosted agent when one exists, and the question and remedy. It is saved for a
-prompted or unprompted block and does not change `Pending`, which stays the prompt-replay marker: a hosted turn already
-blocked in its pane is settled on resume, while a turn that already ended gets one fresh prompt in the same saved
-conversation. A repeated hosted block without a new request keeps the saved question and remedy and refreshes the agent
-name. A successful unblocked turn clears both markers; an unblocked turn that later fails a check or exits nonzero
-clears the blocker but leaves `Pending` alone, so settling an error never replays a live prompt.
-
-The stop reason is short: `worker needs you: <question>` when the turn wrote a request, or `worker is blocked in Herdr
-agent <name>` without one. The run id and resume command stay in the next-step line. The request file lives inside the
-lane worktree and is ignored run metadata, never part of a checkpoint or review diff.
-
-`runview` resolves the saved blocker once for every reader. A sequential run takes its cursor's blocker; a group takes the first blocked lane in design order and adds the `-p<n>` suffix. `status`, the stopped report, `watch`, and the dashboard show the role, agent, question, remedy, and resume command. The multiplexer adds `open: herdr agent focus <agent>`, while the desktop leaves opening to the panel.
-The feed carries the same optional blocker on the run and each lane, so an older panel ignores it; a run with only `Pending` and a stop reason keeps the old fallback.
+An agent that needs a person writes a request file and ends; the run stops with a short reason and resume follows the
+existing rule. The [run state reference](../reference/run-state.md#pending-and-blocker) owns the request format and saved fields.
 
 ### Reviewer prompts
 
@@ -784,12 +762,10 @@ that cannot open warns once and leaves the agents as sub-agents in Herdr's own U
 multiplexer, agent panes split from the run pane and never take focus, and `implement.herdr_split` picks `right` or
 `down`; the direction applies only to the multiplexer.
 
-When an interactive agent waits for a permission or a question, the run stops and names the agent. The stop carries the
-saved question and optional remedy when the turn wrote a request, and the agent name otherwise. Answer it (open it in
-the app, or its pane), then resume: press **Resume** on the panel, or run `--resume`. A turn that was already running is
-settled instead of repeating its prompt. A startup dialog, which blocks before the prompt is sent, is answered the same
-way; the resume sends the prompt then. Multiplexer panes stay open after the run so you can read the last turn;
-desktop-app agents end with the run's terminal.
+When an interactive agent waits for a permission or a question, the run stops and names the agent. Answer it (open it in
+the app, or its pane), then resume: press **Resume** on the panel, or run `--resume`. A startup dialog, which blocks
+before the prompt is sent, is answered the same way; the resume sends the prompt then. Multiplexer panes stay open after
+the run so you can read the last turn; desktop-app agents end with the run's terminal.
 
 The `generic` harness has no Herdr agent kind. Use `agy`, `claude`, or `opencode` when the Herdr runner is in use.
 
