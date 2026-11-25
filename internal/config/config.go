@@ -22,6 +22,7 @@ import (
 	"strconv"
 	"strings"
 	"time"
+	"unicode/utf8"
 
 	"github.com/bmatcuk/doublestar/v4"
 	"github.com/pelletier/go-toml/v2"
@@ -702,18 +703,27 @@ type FlowConfig struct {
 }
 
 // DocsConfig controls the docs tree. Types map a doc type name to its folder.
-// HighLevel maps a doc type name to one single file outside the docs tree.
-// Generated maps a region name to the command that produces its body.
+// Areas group decision docs under one declared name. HighLevel maps a doc type
+// name to one single file outside the docs tree. Generated maps a region name to
+// the command that produces its body.
 type DocsConfig struct {
 	Root      string                  `toml:"root"`
 	Nav       string                  `toml:"nav"`
 	Lint      LintConfig              `toml:"lint"`
 	Names     NamesConfig             `toml:"names"`
 	Types     map[string]DocType      `toml:"types"`
+	Areas     map[string]Area         `toml:"areas"`
 	HighLevel map[string]HighLevelDoc `toml:"high_level"`
 	Generated map[string]Generated    `toml:"generated"`
 	Fences    map[string]FenceCheck   `toml:"fences"`
 	Coverage  CoverageConfig          `toml:"coverage"`
+}
+
+// Area is one ADR area declared under [docs.areas.<name>]. The name is the slug
+// a decision doc carries in its area field, and the summary is the one sentence
+// the decisions map shows for it.
+type Area struct {
+	Summary string `toml:"summary"`
 }
 
 // CoverageConfig controls the coverage report. Ignore lists directory globs
@@ -845,6 +855,15 @@ const DefaultGeneratedTimeout = 60 * time.Second
 // generatedNamePattern matches the name in a region marker and its config
 // table. Lowercase keeps markers and TOML tables easy to type.
 var generatedNamePattern = regexp.MustCompile(`^[a-z0-9-]+$`)
+
+// areaNamePattern matches an area name in a docs.areas table and in a decision
+// doc's area field. An area name is a slug, as a doc type folder is.
+var areaNamePattern = regexp.MustCompile(`^[a-z0-9-]+$`)
+
+// ValidAreaName reports whether name can be an ADR area.
+func ValidAreaName(name string) bool {
+	return areaNamePattern.MatchString(name)
+}
 
 // ValidGeneratedName reports whether a name can be a generated region and a
 // docs.generated table. It is the one copy of the grammar that markers, config,
@@ -1812,6 +1831,9 @@ func (c Config) validateDocs() error {
 	if c.Docs.Lint.SummaryMax < 0 {
 		return fmt.Errorf("docs.lint.summary_max must not be negative, got %d", c.Docs.Lint.SummaryMax)
 	}
+	if err := c.validateAreas(); err != nil {
+		return err
+	}
 	if err := validateProjectPath("docs.root", c.Docs.Root); err != nil {
 		return err
 	}
@@ -1860,6 +1882,41 @@ func (c Config) validateDocs() error {
 	if c.Docs.Nav != "" {
 		if err := validateProjectPath("docs.nav", c.Docs.Nav); err != nil {
 			return err
+		}
+	}
+	return nil
+}
+
+// validateAreas checks every [docs.areas.<name>] table. The name is the value
+// a decision doc carries in area, and the summary follows the doc summary rule.
+// An empty table declares no areas and turns the feature off.
+func (c Config) validateAreas() error {
+	for _, name := range c.Docs.AreaNames() {
+		key := "docs.areas." + name
+		if !ValidAreaName(name) {
+			return fmt.Errorf(
+				"%s: area name must use lowercase letters, digits, and hyphens",
+				key,
+			)
+		}
+		summary := strings.TrimSpace(c.Docs.Areas[name].Summary)
+		switch {
+		case summary == "":
+			return fmt.Errorf("%s.summary must not be empty", key)
+		case strings.ContainsAny(summary, "\r\n"):
+			return fmt.Errorf("%s.summary must be one line", key)
+		case strings.Contains(summary, "```"), strings.Contains(summary, "~~~"):
+			return fmt.Errorf("%s.summary holds a code fence; write one plain sentence", key)
+		}
+		if limit := c.Docs.Lint.SummaryMax; limit > 0 {
+			if length := utf8.RuneCountInString(summary); length > limit {
+				return fmt.Errorf(
+					"%s.summary is %d characters, max %d (docs.lint.summary_max)",
+					key,
+					length,
+					limit,
+				)
+			}
 		}
 	}
 	return nil
@@ -2445,6 +2502,17 @@ func (c Config) DecisionsDir(projectDir string) (string, bool) {
 func (c Config) DocTypeNames() []string {
 	names := make([]string, 0, len(c.Docs.Types))
 	for name := range c.Docs.Types {
+		names = append(names, name)
+	}
+	sort.Strings(names)
+	return names
+}
+
+// AreaNames returns declared ADR area names in sorted order. TOML tables are
+// maps, so the order in the file is not kept.
+func (d DocsConfig) AreaNames() []string {
+	names := make([]string, 0, len(d.Areas))
+	for name := range d.Areas {
 		names = append(names, name)
 	}
 	sort.Strings(names)

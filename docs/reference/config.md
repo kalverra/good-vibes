@@ -7,8 +7,8 @@ tags: [config]
 covers:
   - internal/config
 budget:
-  max_lines: 900
-  reason: Each section maps to one config table; splitting it would break the key tables and their anchors, including pre-checks, close-out, publishing, and generated-file entries.
+  max_lines: 930
+  reason: Each section maps to one config table; splitting it would break the key tables and their anchors, including pre-checks, close-out, publishing, generated-file, and ADR-area entries.
 ---
 
 # Configuration
@@ -75,6 +75,7 @@ already uses the XDG path, and Windows uses `%AppData%\good-vibes\config.toml`.
 | `docs.types.<name>.allowed_fences` | per type | Fence languages the type may use; empty allows any, and a bare fence counts as `text` |
 | `docs.types.<name>.diagram_sections` | per type | Sections that must each hold at least one Mermaid fence |
 | `docs.types.<name>.own_map` | `false` | List the type in `<dir>/llms.txt` and link it from the main map instead of listing its docs there |
+| `docs.areas.<name>.summary` | per area | One sentence that describes the area's decision docs in the map |
 | `docs.high_level.<name>.path` | per doc | Project-relative file for one high-level doc; empty turns the doc off |
 | `docs.high_level.<name>.template` | per doc | Embedded starter file `init` writes when the path is missing |
 | `docs.high_level.<name>.required_sections` | per doc | Level-two sections lint requires |
@@ -833,6 +834,21 @@ Budgets and diagrams apply to docs in the tree; high-level docs keep their own `
 `docs/llms.txt`. The default sets it on `decision`, so ADRs live in `docs/decisions/llms.txt` while the main map keeps
 the living docs short. The path follows `dir`, so renaming the folder needs no second setting; `docs index` writes every
 map and `check` warns once for each stale one.
+
+## ADR areas
+
+`docs.areas` groups decision docs by subject. Each table name is the slug a decision doc carries in its `area` field,
+and `summary` is the one sentence the decisions map shows for it:
+
+```toml
+[docs.areas.herdr]
+summary = "The Herdr desktop app and its core."
+```
+
+Names use lowercase letters, digits, and hyphens. A summary follows the doc summary rule, including the
+`docs.lint.summary_max` cap. No table declares no areas: lint skips the `area` and `replaces` rules, and the decisions
+map stays flat. Once at least one area is declared, every decision doc needs a declared area and each `replaces` id must
+name another decision doc. See [doc front matter](doc-front-matter.md#fields).
 
 ## Doc name checks
 

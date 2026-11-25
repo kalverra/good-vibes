@@ -1,6 +1,6 @@
 ---
 slug: decision-areas
-status: designed
+status: implementing
 created: "2026-11-25"
 accepted_by:
     - adam

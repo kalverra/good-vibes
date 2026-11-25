@@ -181,7 +181,7 @@ path must stay byte-identical)
 Risk: medium (the close step runs at the end of every orchestrated run, and its checks are covered mostly by golden and
 table tests)
 
-- [ ] Add `[docs.areas.<name>]` with `summary` to config (validated, with the key table and defaults updated), add
+- [x] Add `[docs.areas.<name>]` with `summary` to config (validated, with the key table and defaults updated), add
       decision-only `area` and `replaces` to doc front matter, and lint them: area declared, replaces resolves to a
       decision and is not self. A repo with no declared areas runs none of these checks. Docs: `reference/config.md` key
       table, `reference/doc-front-matter.md` fields and lint rules.

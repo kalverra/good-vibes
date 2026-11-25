@@ -75,9 +75,11 @@ func (s Scan) Lint(cfg config.DocsConfig, opts LintOptions) []Finding {
 		})
 	}
 	ids := make(map[string][]string, len(s.Docs))
+	idTypes := make(map[string][]string, len(s.Docs))
 	for _, doc := range s.Docs {
 		if doc.Meta.ID != "" {
 			ids[doc.Meta.ID] = append(ids[doc.Meta.ID], doc.Rel)
+			idTypes[doc.Meta.ID] = append(idTypes[doc.Meta.ID], doc.Meta.Type)
 		}
 	}
 	// The hand-table rule reads the patterns only, so one compile serves every
@@ -106,7 +108,7 @@ func (s Scan) Lint(cfg config.DocsConfig, opts LintOptions) []Finding {
 				Message:  message,
 			})
 		}
-		lintDoc(doc, cfg, opts, s.ProjectDir, ids, vocabs, add, addAt)
+		lintDoc(doc, cfg, opts, s.ProjectDir, ids, idTypes, vocabs, add, addAt)
 	}
 	findings = append(findings, s.lintCoversOverlap(cfg)...)
 	findings = append(findings, s.lintRootDocs(cfg)...)
@@ -120,6 +122,7 @@ func lintDoc(
 	opts LintOptions,
 	projectDir string,
 	ids map[string][]string,
+	idTypes map[string][]string,
 	vocabs []vocabRule,
 	add func(rule, message string),
 	addAt func(rule, message string, severity Severity),
@@ -179,6 +182,7 @@ func lintDoc(
 				}
 			}
 		}
+		lintAreas(doc, cfg, idTypes, add)
 	}
 	lintNames(doc, projectDir, cfg, opts.ChangeDir, add)
 	lintHandTables(doc, cfg, vocabs, add)

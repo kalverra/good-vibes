@@ -31,6 +31,8 @@ and the Markdown linter requires it.
 | `related` | list of strings | no | Ids of related docs; each must resolve on non-decision docs |
 | `covers` | list of strings | no | Project-relative files or directories the doc describes; a directory covers every path under it |
 | `touched` | list of strings | no | Historical project-relative paths on `decision` docs; not checked for disk existence |
+| `area` | string | no | Name of a declared `docs.areas` area; decision docs only |
+| `replaces` | list of strings | no | Decision doc ids this ADR replaces; each must be another decision doc |
 | `budget` | table | no | Per-doc limits that replace the type's; see [Budget overrides](#budget-overrides) |
 
 ```yaml
@@ -174,6 +176,10 @@ valid before a project turns a check on.
 - a decision doc carries no `covers`: an ADR records history and never goes on the impact list
 - only decision docs carry `touched`; each entry is a plain, unique project-relative path and is never checked for disk
   existence
+- when `docs.areas` declares any areas, a decision doc has an `area` that is declared there; a repo with no declared
+  areas skips the `area` and `replaces` rules
+- only decision docs carry `area` and `replaces`
+- every `replaces` id resolves to another decision doc, so an ADR never replaces itself or a living doc
 - a table of three or more names from one configured vocabulary is hand-written (`hand-table`); make it a generated
   region
 - every `good-vibes:unchecked` marker gives a reason and sits above a fence

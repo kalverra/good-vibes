@@ -96,6 +96,7 @@ func TestLoadDefaults(t *testing.T) {
 	assert.Equal(t, "runbook.md", got.Config.Docs.Types["runbook"].Template)
 	assert.Equal(t, []string{"Purpose", "Preconditions", "Steps", "Rollback", "Verify"},
 		got.Config.Docs.Types["runbook"].RequiredSections)
+	assert.Empty(t, got.Config.Docs.AreaNames())
 	assert.Equal(t, []string{"architecture", "glossary", "readme"}, got.Config.Docs.HighLevelNames())
 	architecture := got.Config.Docs.HighLevel["architecture"]
 	assert.Equal(t, "ARCHITECTURE.md", architecture.Path)
@@ -2012,6 +2013,70 @@ func TestLoadDocsCoverageDefaults(t *testing.T) {
 		got.Config.Docs.Coverage.Ignores())
 }
 
+func TestLoadAreas(t *testing.T) {
+	t.Parallel()
+	dir := t.TempDir()
+	write(t, filepath.Join(dir, config.ProjectFile), `
+[docs.areas.herdr]
+summary = "The Herdr desktop app and its core."
+
+[docs.areas.runs]
+summary = "Orchestrated runs and their worktrees."
+`)
+
+	got := load(t, config.Options{Dir: dir, UserConfigPath: filepath.Join(dir, "absent.toml")})
+
+	assert.Equal(t, []string{"herdr", "runs"}, got.Config.Docs.AreaNames())
+	assert.Equal(t, "The Herdr desktop app and its core.", got.Config.Docs.Areas["herdr"].Summary)
+}
+
+func TestLoadRejectsBadAreas(t *testing.T) {
+	t.Parallel()
+	tests := []struct {
+		name   string
+		config string
+		want   string
+	}{
+		{
+			name:   "name is not a slug",
+			config: "[docs.areas.Herdr]\nsummary = \"The app.\"\n",
+			want:   "docs.areas.Herdr: area name must use lowercase letters, digits, and hyphens",
+		},
+		{
+			name:   "empty summary",
+			config: "[docs.areas.herdr]\nsummary = \"\"\n",
+			want:   "docs.areas.herdr.summary must not be empty",
+		},
+		{
+			name:   "multi-line summary",
+			config: "[docs.areas.herdr]\nsummary = \"\"\"one\ntwo\"\"\"\n",
+			want:   "docs.areas.herdr.summary must be one line",
+		},
+		{
+			name:   "fenced summary",
+			config: "[docs.areas.herdr]\nsummary = \"use ```sh```\"\n",
+			want:   "docs.areas.herdr.summary holds a code fence",
+		},
+		{
+			name:   "summary over the cap",
+			config: "[docs.areas.herdr]\nsummary = \"" + strings.Repeat("a", 241) + "\"\n",
+			want:   "docs.areas.herdr.summary is 241 characters, max 240",
+		},
+	}
+	for _, tc := range tests {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+			dir := t.TempDir()
+			write(t, filepath.Join(dir, config.ProjectFile), tc.config)
+
+			_, err := config.Load(config.Options{Dir: dir, UserConfigPath: filepath.Join(dir, "absent.toml")})
+
+			require.Error(t, err)
+			assert.Contains(t, err.Error(), tc.want)
+		})
+	}
+}
+
 func TestCoverageIgnoresUsesDefaults(t *testing.T) {
 	t.Parallel()
 	assert.Equal(t,
@@ -2504,6 +2569,7 @@ func TestKeysListsSchema(t *testing.T) {
 	assert.Contains(t, keys, "docs.types.*.allowed_fences")
 	assert.Contains(t, keys, "docs.types.*.diagram_sections")
 	assert.Contains(t, keys, "docs.types.*.own_map")
+	assert.Contains(t, keys, "docs.areas.*.summary")
 }
 
 func TestSetUserKeyRejectsBareKey(t *testing.T) {
