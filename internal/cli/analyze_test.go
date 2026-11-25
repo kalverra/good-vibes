@@ -33,6 +33,8 @@ func TestAnalyzeJSON(t *testing.T) {
 	assert.Equal(t, 4, digest.Coverage.Runs)
 	require.NotEmpty(t, digest.Clusters)
 	assert.True(t, digest.Clusters[0].Recurring)
+	assert.NotZero(t, digest.Timetable.Task.Samples)
+	assert.NotEmpty(t, digest.Timetable.Checks)
 }
 
 func TestAnalyzeText(t *testing.T) {
@@ -45,6 +47,8 @@ func TestAnalyzeText(t *testing.T) {
 	assert.Contains(t, out, "Coverage: 4 of 4 runs have findings")
 	assert.Contains(t, out, "Clusters:")
 	assert.Contains(t, out, "cluster-01")
+	assert.Contains(t, out, "Verify time by check")
+	assert.Contains(t, out, "Task time:")
 	assert.NotContains(t, out, "{\n  \"window\"")
 }
 

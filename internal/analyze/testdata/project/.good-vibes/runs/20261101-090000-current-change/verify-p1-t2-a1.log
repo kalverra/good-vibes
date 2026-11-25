@@ -1,0 +1,13 @@
+# Verify gate
+
+## Checks
+
+### test (passed, 2s)
+$ go test ./internal/api/
+ok  	github.com/example/project/internal/api	0.1s
+
+### lint (passed, reused from gate at 10:24:00, ran 0s)
+$ golangci-lint run ./internal/api/...
+
+### docs (skipped)
+No changed file matches its paths.

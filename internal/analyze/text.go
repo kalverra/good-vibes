@@ -5,7 +5,9 @@ import (
 	"encoding/json"
 	"fmt"
 	"io"
+	"math"
 	"text/tabwriter"
+	"time"
 )
 
 // WriteJSON writes the digest in the stable form the analyze skill reads.
@@ -78,13 +80,76 @@ func WriteText(w io.Writer, digest Digest) error {
 			return err
 		}
 	}
+	if err := writeTimetable(buffered, digest.Timetable, digest.Coverage); err != nil {
+		return err
+	}
 	if len(digest.Coverage.UnreadableFiles) > 0 {
-		writeln(buffered, "\nUnreadable review files:")
+		writeln(buffered, "\nUnreadable files:")
 		for _, file := range digest.Coverage.UnreadableFiles {
 			writef(buffered, "  %s\n", file)
 		}
 	}
 	return buffered.Flush()
+}
+
+// writeTimetable prints the verify-time table and the task-time line, the same
+// facts the digest holds.
+func writeTimetable(w io.Writer, timetable Timetable, coverage Coverage) error {
+	writeln(w)
+	gates := 0
+	for _, check := range timetable.Checks {
+		gates += check.Gates
+	}
+	if len(timetable.Checks) == 0 {
+		writeln(w, "Verify time: no check timings")
+	} else {
+		writef(w, "Verify time by check (%d runs, %d gates)\n", coverage.RunsWithVerifyLogs, gates)
+		table := tabwriter.NewWriter(w, 0, 4, 2, ' ', 0)
+		writeln(table, "  check\tgates\tfail\tskip\treuse\tmedian\tp90\tshare")
+		for _, check := range timetable.Checks {
+			writef(
+				table,
+				"  %s\t%d\t%d\t%d\t%d\t%s\t%s\t%.0f%%\n",
+				check.Name,
+				check.Gates,
+				check.Failed,
+				check.Skipped,
+				check.Reused,
+				formatMS(check.MedianMS),
+				formatMS(check.P90MS),
+				check.Share*100,
+			)
+		}
+		if err := table.Flush(); err != nil {
+			return err
+		}
+	}
+	summary := timetable.Task
+	if summary.Samples == 0 {
+		writeln(w, "Task time: no task timing")
+		return nil
+	}
+	writef(
+		w,
+		"Task time: wall %s median · worker %s · verify %s · review and other %s\n",
+		formatMS(summary.WallMS),
+		formatMS(summary.WorkerMS),
+		formatMS(summary.VerifyMS),
+		formatMS(summary.OtherMS),
+	)
+	return nil
+}
+
+// formatMS prints a millisecond count with the shortest useful precision.
+func formatMS(ms int64) string {
+	if ms == 0 {
+		return "0s"
+	}
+	rounded := time.Duration(math.Round(float64(ms)/100)) * 100 * time.Millisecond
+	if rounded == 0 {
+		return "0s"
+	}
+	return rounded.String()
 }
 
 // writef writes to w and drops the error. A failed write to a terminal or pipe

@@ -21,7 +21,8 @@ func (c *command) analyzeCmd() *cobra.Command {
 		Use:   "analyze",
 		Short: "Summarize review findings across finished runs",
 		Long: "Reads the run folders under .good-vibes/runs and groups the findings that\n" +
-			"say the same thing. The text view reports coverage and the top clusters.\n" +
+			"say the same thing. The text view reports coverage, the top clusters, and\n" +
+			"where verify and task time went.\n" +
 			"--json emits the digest an agent reads, including every cluster's evidence.\n" +
 			"The command writes nothing to the repo.",
 		Example: `good-vibes analyze

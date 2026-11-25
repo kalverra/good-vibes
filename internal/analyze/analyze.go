@@ -56,6 +56,7 @@ type Digest struct {
 	Coverage   Coverage   `json:"coverage"`
 	Thresholds Thresholds `json:"thresholds"`
 	Clusters   []Cluster  `json:"clusters"`
+	Timetable  Timetable  `json:"timetable"`
 }
 
 // Window says which runs the digest covers.
@@ -141,11 +142,13 @@ func Build(store *orchestrate.Store, opts Options) (Digest, error) {
 
 	coverage := Coverage{Runs: len(runs)}
 	var findings []Finding
+	scans := make([]runScan, 0, len(runs))
 	for _, run := range runs {
 		scan, err := scanRun(store, run)
 		if err != nil {
 			return Digest{}, err
 		}
+		scans = append(scans, scan)
 		findings = append(findings, scan.findings...)
 		if len(scan.findings) > 0 {
 			coverage.RunsWithFindings++
@@ -172,6 +175,7 @@ func Build(store *orchestrate.Store, opts Options) (Digest, error) {
 		clusters = []Cluster{}
 	}
 	digest.Clusters = clusters
+	digest.Timetable = buildTimetable(runs, scans)
 	return digest, nil
 }
 
@@ -203,6 +207,8 @@ func selectRuns(runs []*orchestrate.Run, opts Options, now time.Time) []*orchest
 // runScan is what one run folder contributes.
 type runScan struct {
 	findings      []Finding
+	reviews       []reviewRecord
+	checks        []checkRecord
 	reviewFiles   int
 	unreadable    []string
 	hasVerifyLog  bool
@@ -229,6 +235,13 @@ func scanRun(store *orchestrate.Store, run *orchestrate.Run) (runScan, error) {
 		name := entry.Name()
 		if isVerifyLog(name) {
 			scan.hasVerifyLog = true
+			path := filepath.Join(dir, name)
+			checks, err := readVerifyLog(path)
+			if err != nil {
+				scan.unreadable = append(scan.unreadable, run.ID+"/"+name)
+				continue
+			}
+			scan.checks = append(scan.checks, checks...)
 			continue
 		}
 		meta, ok := parseReviewName(name)
@@ -236,20 +249,34 @@ func scanRun(store *orchestrate.Store, run *orchestrate.Run) (runScan, error) {
 			continue
 		}
 		meta.name = name
+		meta.phase = meta.phaseForTask(taskPhase)
 		scan.reviewFiles++
 		path := filepath.Join(dir, name)
 		content, err := os.ReadFile(path) //nolint:gosec // path is inside the run folder
 		if err != nil {
 			scan.unreadable = append(scan.unreadable, run.ID+"/"+name)
+			scan.reviews = append(scan.reviews, reviewRecord{
+				scope: meta.scope, phase: meta.phase, task: meta.task, round: meta.round, unreadable: true,
+			})
 			continue
 		}
 		verdict, err := orchestrate.ParseVerdict(path, meta.reviewerName())
 		if err != nil {
 			scan.unreadable = append(scan.unreadable, run.ID+"/"+name)
+			scan.reviews = append(scan.reviews, reviewRecord{
+				scope: meta.scope, phase: meta.phase, task: meta.task, round: meta.round, unreadable: true,
+			})
 			continue
 		}
+		scan.reviews = append(scan.reviews, reviewRecord{
+			scope:    meta.scope,
+			phase:    meta.phase,
+			task:     meta.task,
+			round:    meta.round,
+			approved: verdict.Approved,
+			findings: len(verdict.Issues),
+		})
 		labels := legacyLabels(content)
-		meta.phase = meta.phaseForTask(taskPhase)
 		at := times.timeFor(meta)
 		for _, issue := range verdict.Issues {
 			scan.findings = append(scan.findings, parseFinding(issue, labels[issue], meta, run, verdict.Reviewer, at))

@@ -166,7 +166,7 @@ func TestBuildCoverage(t *testing.T) {
 	assert.Equal(t, 4, digest.Coverage.Runs)
 	assert.Equal(t, 4, digest.Coverage.RunsWithFindings)
 	assert.Equal(t, 2, digest.Coverage.RunsWithVerifyLogs)
-	assert.Equal(t, 3, digest.Coverage.RunsWithTaskTiming)
+	assert.Equal(t, 4, digest.Coverage.RunsWithTaskTiming)
 	assert.Equal(t, 9, digest.Coverage.ReviewFiles)
 	assert.Equal(t, 9, digest.Coverage.Findings)
 	assert.Equal(t, 1, digest.Coverage.Unreadable)

@@ -6,7 +6,7 @@
     "runs": 4,
     "runs_with_findings": 4,
     "runs_with_verify_logs": 2,
-    "runs_with_task_timing": 3,
+    "runs_with_task_timing": 4,
     "review_files": 9,
     "findings": 9,
     "unreadable": 1,
@@ -73,8 +73,8 @@
       "runs": 1,
       "changes": 1,
       "tasks": 1,
-      "first_seen": "2026-11-03T09:00:00Z",
-      "last_seen": "2026-11-03T09:00:00Z",
+      "first_seen": "2026-11-03T09:30:00Z",
+      "last_seen": "2026-11-03T09:30:00Z",
       "reviewers": {
         "agy@gemini": 2
       },
@@ -171,5 +171,114 @@
       ],
       "repeated_next_round": 0
     }
-  ]
+  ],
+  "timetable": {
+    "runs": {
+      "samples": 3,
+      "wall_ms": 4800000,
+      "worker_ms": 210000,
+      "verify_ms": 0,
+      "other_ms": 4590000
+    },
+    "task": {
+      "samples": 5,
+      "wall_ms": 2400000,
+      "worker_ms": 90000,
+      "verify_ms": 0,
+      "other_ms": 2310000
+    },
+    "phases": [
+      {
+        "phase": 1,
+        "samples": 4,
+        "wall_ms": 3600000,
+        "worker_ms": 145000,
+        "verify_ms": 0,
+        "other_ms": 3455000
+      }
+    ],
+    "tasks": [
+      {
+        "task": 1,
+        "samples": 4,
+        "wall_ms": 2400000,
+        "worker_ms": 100000,
+        "verify_ms": 0,
+        "other_ms": 2300000
+      },
+      {
+        "task": 2,
+        "samples": 1,
+        "wall_ms": 2700000,
+        "worker_ms": 90000,
+        "verify_ms": 2000,
+        "other_ms": 2608000
+      }
+    ],
+    "checks": [
+      {
+        "name": "test",
+        "gates": 2,
+        "passed": 2,
+        "failed": 0,
+        "skipped": 0,
+        "reused": 0,
+        "total_ms": 6100,
+        "median_ms": 3050,
+        "p90_ms": 4100,
+        "share": 1
+      },
+      {
+        "name": "docs",
+        "gates": 1,
+        "passed": 0,
+        "failed": 0,
+        "skipped": 1,
+        "reused": 0,
+        "total_ms": 0,
+        "median_ms": 0,
+        "p90_ms": 0,
+        "share": 0
+      },
+      {
+        "name": "lint",
+        "gates": 2,
+        "passed": 2,
+        "failed": 0,
+        "skipped": 0,
+        "reused": 1,
+        "total_ms": 0,
+        "median_ms": 0,
+        "p90_ms": 0,
+        "share": 0
+      }
+    ],
+    "reviews": [
+      {
+        "scope": "task",
+        "reviews": 7,
+        "approved": 1,
+        "rejected": 5,
+        "unreadable": 1,
+        "findings": 8,
+        "findings_per_rejection": 1.6
+      },
+      {
+        "scope": "handoff",
+        "reviews": 1,
+        "approved": 0,
+        "rejected": 1,
+        "findings": 1,
+        "findings_per_rejection": 1
+      },
+      {
+        "scope": "final",
+        "reviews": 1,
+        "approved": 1,
+        "rejected": 0,
+        "findings": 0,
+        "findings_per_rejection": 0
+      }
+    ]
+  }
 }

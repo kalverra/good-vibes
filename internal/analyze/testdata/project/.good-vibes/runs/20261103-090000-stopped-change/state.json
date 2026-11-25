@@ -11,5 +11,23 @@
   "updated": "2026-11-03T10:00:00Z",
   "phase": 1,
   "task": 1,
-  "round": 1
+  "round": 1,
+  "checkpoints": [
+    {
+      "name": "task-1",
+      "phase": 1,
+      "phase_name": "Phase 1: Retry",
+      "task": 1,
+      "message": "Add the retry loop",
+      "at": "2026-11-03T09:30:00Z",
+      "usage": {
+        "duration_ms": 60000,
+        "roles": {
+          "worker": {
+            "duration_ms": 60000
+          }
+        }
+      }
+    }
+  ]
 }

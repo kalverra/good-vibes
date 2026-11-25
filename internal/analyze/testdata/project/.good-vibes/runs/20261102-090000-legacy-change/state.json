@@ -20,7 +20,12 @@
       "message": "Add the client",
       "at": "2026-11-02T09:50:00Z",
       "usage": {
-        "duration_ms": 150000
+        "duration_ms": 150000,
+        "roles": {
+          "worker": {
+            "duration_ms": 150000
+          }
+        }
       }
     },
     {
@@ -29,7 +34,12 @@
       "phase_name": "Phase 1: Client",
       "at": "2026-11-02T10:20:00Z",
       "usage": {
-        "duration_ms": 60000
+        "duration_ms": 60000,
+        "roles": {
+          "worker": {
+            "duration_ms": 60000
+          }
+        }
       }
     }
   ]
