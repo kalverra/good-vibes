@@ -413,12 +413,13 @@ func (t *Tree) WriteIndex(projectName, navPath string) ([]string, error) {
 		wanted[docMap.Rel] = true
 		written = append(written, indexPath)
 	}
-	for _, docType := range scan.Types {
-		if !docType.OwnMap || docType.Dir == "" {
-			continue
-		}
-		if err := t.removeOrphanAreaMaps(docType.Dir, wanted); err != nil {
-			return nil, err
+	orphans, err := t.orphanAreaMaps(scan, wanted)
+	if err != nil {
+		return nil, err
+	}
+	for _, rel := range orphans {
+		if err := os.Remove(filepath.Join(t.Root, filepath.FromSlash(rel))); err != nil {
+			return nil, fmt.Errorf("remove orphan map %s: %w", rel, err)
 		}
 	}
 	if navPath != "" {
@@ -443,30 +444,37 @@ func (t *Tree) WriteIndex(projectName, navPath string) ([]string, error) {
 	return rels, nil
 }
 
-// removeOrphanAreaMaps deletes every .txt in one type's area folder that the
-// current maps do not include. The folder holds generated files only.
-func (t *Tree) removeOrphanAreaMaps(dir string, wanted map[string]bool) error {
-	relDir := areaMapDir(dir)
-	folder := filepath.Join(t.Root, filepath.FromSlash(relDir))
-	entries, err := os.ReadDir(folder)
-	if errors.Is(err, fs.ErrNotExist) {
-		return nil
-	}
-	if err != nil {
-		return fmt.Errorf("read %s: %w", folder, err)
-	}
-	for _, entry := range entries {
-		if entry.IsDir() || !strings.HasSuffix(entry.Name(), ".txt") {
+// orphanAreaMaps returns every generated area map on disk that the current scan
+// would not write, relative to the docs root. It is the one rule for what counts
+// as an orphan: WriteIndex deletes this list and StaleIndexes reports it.
+func (t *Tree) orphanAreaMaps(scan Scan, wanted map[string]bool) ([]string, error) {
+	var orphans []string
+	for _, docType := range scan.Types {
+		if !docType.OwnMap || docType.Dir == "" {
 			continue
 		}
-		if wanted[path.Join(relDir, entry.Name())] {
+		relDir := areaMapDir(docType.Dir)
+		folder := filepath.Join(t.Root, filepath.FromSlash(relDir))
+		entries, err := os.ReadDir(folder)
+		if errors.Is(err, fs.ErrNotExist) {
 			continue
 		}
-		if err := os.Remove(filepath.Join(folder, entry.Name())); err != nil {
-			return fmt.Errorf("remove orphan map %s: %w", path.Join(relDir, entry.Name()), err)
+		if err != nil {
+			return nil, fmt.Errorf("read %s: %w", folder, err)
+		}
+		for _, entry := range entries {
+			if entry.IsDir() || !strings.HasSuffix(entry.Name(), ".txt") {
+				continue
+			}
+			rel := path.Join(relDir, entry.Name())
+			if wanted[rel] {
+				continue
+			}
+			orphans = append(orphans, rel)
 		}
 	}
-	return nil
+	sort.Strings(orphans)
+	return orphans, nil
 }
 
 // StaleIndexes returns the generated files that are missing or differ,
@@ -482,7 +490,15 @@ func (t *Tree) StaleIndexes(scan Scan, projectName, navPath string) []string {
 		for _, docMap := range maps {
 			wanted[docMap.Rel] = true
 		}
-		stale = append(stale, t.orphanAreaMaps(scan, wanted)...)
+		orphans, err := t.orphanAreaMaps(scan, wanted)
+		if err == nil {
+			for _, orphan := range orphans {
+				if projectRel, relErr := relPath(t.ProjectDir, filepath.Join(t.Root, filepath.FromSlash(orphan))); relErr == nil {
+					orphan = projectRel
+				}
+				stale = append(stale, orphan)
+			}
+		}
 		for _, docMap := range maps {
 			full := filepath.Join(t.Root, filepath.FromSlash(docMap.Rel))
 			have, readErr := os.ReadFile(full) //nolint:gosec // path is built from the docs root
@@ -508,38 +524,6 @@ func (t *Tree) StaleIndexes(scan Scan, projectName, navPath string) []string {
 		stale = append(stale, navPath)
 	}
 	return stale
-}
-
-// orphanAreaMaps returns every generated area map on disk that the current scan
-// would not write, relative to the project root.
-func (t *Tree) orphanAreaMaps(scan Scan, wanted map[string]bool) []string {
-	var orphans []string
-	for _, docType := range scan.Types {
-		if !docType.OwnMap || docType.Dir == "" {
-			continue
-		}
-		relDir := areaMapDir(docType.Dir)
-		folder := filepath.Join(t.Root, filepath.FromSlash(relDir))
-		entries, err := os.ReadDir(folder)
-		if err != nil {
-			continue
-		}
-		for _, entry := range entries {
-			if entry.IsDir() || !strings.HasSuffix(entry.Name(), ".txt") {
-				continue
-			}
-			rel := path.Join(relDir, entry.Name())
-			if wanted[rel] {
-				continue
-			}
-			if projectRel, err := relPath(t.ProjectDir, filepath.Join(folder, entry.Name())); err == nil {
-				rel = projectRel
-			}
-			orphans = append(orphans, rel)
-		}
-	}
-	sort.Strings(orphans)
-	return orphans
 }
 
 // titleCase upper-cases the first letter of a type name for group headings.

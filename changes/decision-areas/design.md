@@ -234,3 +234,7 @@ it)
       change and on this change's own proposal, and run `good-vibes docs index`. `docs lint`, `check`, and `docs index`
       pass, and the top map is under 40 lines. Docs: rewrite the decisions line in `README.md` only if it names a flat
       list.
+
+## Reviews
+
+- [x] Final review: claude@claude-sonnet-5-5

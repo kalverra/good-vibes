@@ -109,7 +109,7 @@ func TestDoneCarriesAreaAndReplacesIntoADR(t *testing.T) {
 
 func TestDoneAreaCheck(t *testing.T) {
 	t.Parallel()
-	store, _, adrPath := doneFixture(t, finishedDesign)
+	store, c, adrPath := doneFixture(t, finishedDesign)
 
 	_, err := store.Done("rate-limit-api", change.DoneOptions{
 		ADRPath: adrPath,
@@ -117,6 +117,21 @@ func TestDoneAreaCheck(t *testing.T) {
 	})
 	require.Error(t, err)
 	assert.Contains(t, err.Error(), change.CheckArea+":")
+	assert.Contains(t, err.Error(), "api, docs")
+	assert.NoFileExists(t, adrPath)
+
+	proposal, err := c.LoadProposal()
+	require.NoError(t, err)
+	proposal.Meta.Area = "nope"
+	require.NoError(t, proposal.Save())
+
+	_, err = store.Done("rate-limit-api", change.DoneOptions{
+		ADRPath: adrPath,
+		Areas:   []string{"api", "docs"},
+	})
+	require.Error(t, err)
+	assert.Contains(t, err.Error(), change.CheckArea+":")
+	assert.Contains(t, err.Error(), `"nope"`)
 	assert.Contains(t, err.Error(), "api, docs")
 	assert.NoFileExists(t, adrPath)
 

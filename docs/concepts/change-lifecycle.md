@@ -67,6 +67,11 @@ acts on, and each can be edited by hand at any point:
   `good-vibes ticket <slug>` fetches each one; `check` warns when a linked system has no fetch command.
 - **`amends`** declares the high-level docs the change may edit. A person accepts the edit when they accept the change:
   a proposed or rejected change unlocks nothing, even with `flow.require_accept` off.
+- **`area`** names the declared [ADR area](../reference/change-files.md#area) the decision joins when the change closes.
+  The close area check and `check` both reject a missing or undeclared name.
+- **`replaces`** lists closed changes whose ADRs this one supersedes. When the change closes, each slug becomes the
+  `adr-<slug>` id the ADR carries, and the docs maps mark the old ADRs replaced. See
+  [the field reference](../reference/change-files.md#replaces).
 - **`complexity`** and **`risk`** rate the change's implementation difficulty and blast radius (`low`, `medium`, or
   `high`) as an initial guess before the design rates each phase. `implement.complexity` and `implement.risk` use them
   to route workers, round budgets, reviewers, and review cadence.
@@ -100,8 +105,8 @@ list, and the rules check and implement enforce on them.
    change's hidden `refs/good-vibes/<slug>/*` checkpoint refs, and deletes the local run branch when it is already
    merged into the current branch. Anything worth keeping must be in the ADR or `docs/` by then. Pass several slugs to
    close a batch: `done` checks every change before it writes anything, refuses the whole batch when one is not ready,
-   and closes a ready batch in dependency order. `--force` skips the unfinished-task, open-review, missing close-out,
-   existing-ADR, and final-gate checks; an incomplete close-out is still refused.
+   and closes a ready batch in dependency order. `--force` skips the area, unfinished-task, open-review, missing
+   close-out, existing-ADR, and final-gate checks; an incomplete close-out is still refused.
 
 ### Lenses
 
@@ -166,7 +171,8 @@ what shipped; the remaining sections must exist and have content, where "None." 
 The ADR's summary is the first sentence of Decision. Its doc id is `adr-<slug>`, so it cannot collide with a doc named
 after the change; `done` refuses to run when that id is already taken. `done` also stamps `touched` with the code
 directories the change modified (from the latest run's diff, falling back to handoff `Files touched` bullets) and
-`related` with the ids of touched or checked living docs.
+`related` with the ids of touched or checked living docs. It copies the proposal's area onto the ADR and turns each
+`replaces` slug into the `adr-<slug>` id of the ADR it supersedes.
 
 ## Drafting a PR body
 
