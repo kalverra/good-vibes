@@ -3335,6 +3335,63 @@ func TestDashboardPlanMarksStoppedTask(t *testing.T) {
 	assert.Contains(t, rendered, "1m30s")
 }
 
+func TestDashboardFooterShowsBlockerRecovery(t *testing.T) {
+	t.Parallel()
+	model := newDashModel(DashboardOptions{
+		Catalog:   testCatalog(),
+		Change:    "rate-limit-api",
+		Profile:   "careful",
+		Roles:     testRoles(),
+		MaxRounds: 3,
+		Now:       time.Now,
+	})
+	model.apply(orchestrate.Event{
+		Kind:   orchestrate.EventStopped,
+		RunID:  "20261101-120000-rate-limit-api",
+		Change: "rate-limit-api",
+		Phase:  2,
+		Task:   3,
+		Lane:   1,
+		Detail: "reviewer-2 needs you: Which files?",
+		Blocker: &orchestrate.Blocker{
+			Role:     "reviewer-2",
+			Agent:    "rate-limit-api-reviewer-2-phase2",
+			Question: "Which files should this check cover?",
+			Remedy:   "Answer with a path glob.",
+		},
+	})
+
+	footer := plain(model.renderFooter(120))
+	assert.Contains(t, footer, "stopped")
+	assert.Contains(t, footer, "reviewer-2-p2 needs you")
+	assert.Contains(t, footer, "in Herdr agent rate-limit-api-reviewer-2-phase2")
+	assert.Contains(t, footer, "Which files should this check cover?")
+	assert.Contains(t, footer, "Answer with a path glob.")
+	assert.Contains(t, footer, "Answer the reviewer, then resume.")
+	assert.Contains(t, footer, "good-vibes implement rate-limit-api --run 20261101-120000-rate-limit-api")
+}
+
+func TestDashboardBlockerFallsBackToTheRunView(t *testing.T) {
+	t.Parallel()
+	model := newDashModel(DashboardOptions{
+		Catalog:   testCatalog(),
+		Change:    "rate-limit-api",
+		Profile:   "careful",
+		Roles:     testRoles(),
+		MaxRounds: 3,
+		Now:       time.Now,
+	})
+	model.apply(orchestrate.Event{Kind: orchestrate.EventStopped, Detail: "stopped"})
+	model.runView = &runview.View{Blocker: &runview.Blocker{
+		Role:     "worker",
+		Question: "Which environment?",
+	}}
+
+	footer := plain(model.renderFooter(120))
+	assert.Contains(t, footer, "worker needs you")
+	assert.Contains(t, footer, "Which environment?")
+}
+
 func TestDashboardActivityShowsKindsAndCollapsesRepeats(t *testing.T) {
 	t.Parallel()
 	now := time.Date(2026, 11, 1, 12, 0, 0, 0, time.UTC)

@@ -2551,6 +2551,10 @@ func (m *dashModel) renderFooter(width int) string {
 		b.WriteString(failStyle.Render("stopped  "))
 		b.WriteString(warnStyle.Render(fit(m.stopReason, width-12)))
 		b.WriteByte('\n')
+		for _, line := range m.recoveryLines(width) {
+			b.WriteString(line)
+			b.WriteByte('\n')
+		}
 	case m.finished:
 		b.WriteString(okStyle.Render("run complete"))
 		b.WriteByte('\n')
@@ -2615,6 +2619,80 @@ func (m *dashModel) renderFooter(width int) string {
 		lines[i] = fit(line, width)
 	}
 	return strings.Join(lines, "\n") + "\n"
+}
+
+// recoveryLines draws the blocked role, question, remedy, and resume command
+// beside a stopped run. It falls back to the loaded run view when the live
+// event carried no blocker, and to nothing for an older run.
+func (m *dashModel) recoveryLines(width int) []string {
+	blocker := m.blocker
+	if blocker == nil && m.runView != nil {
+		blocker = m.runView.Blocker
+	}
+	if blocker == nil {
+		return nil
+	}
+	description := blocker.Role
+	if description == "" {
+		description = "a role"
+	}
+	description += " needs you"
+	if blocker.Agent != "" {
+		description += " in Herdr agent " + blocker.Agent
+	}
+	if blocker.Phase > 0 {
+		description += fmt.Sprintf(" · phase %d", blocker.Phase)
+	}
+	if blocker.Task > 0 {
+		description += fmt.Sprintf(" task %d", blocker.Task)
+	}
+	lines := appendRecoveryField(nil, "blocked", description, width, failStyle)
+	lines = appendRecoveryField(lines, "question", blocker.Question, width, warnStyle)
+	lines = appendRecoveryField(lines, "remedy", blocker.Remedy, width, warnStyle)
+	lines = appendRecoveryField(lines, "next", blockerNextStep(blocker.Role), width, warnStyle)
+	if m.change != "" && m.runID != "" {
+		resume := fmt.Sprintf("good-vibes implement %s --run %s", m.change, m.runID)
+		lines = appendRecoveryField(lines, "resume", resume, width, subtleStyle)
+	}
+	return lines
+}
+
+// appendRecoveryField wraps one labeled value, indenting continuation lines
+// under the value so a long question stays readable.
+func appendRecoveryField(
+	lines []string,
+	label, text string,
+	width int,
+	style lipgloss.Style,
+) []string {
+	if text == "" {
+		return lines
+	}
+	const labelWidth = 8
+	prefix := labelStyle.Width(labelWidth).Render(label) + " "
+	indent := strings.Repeat(" ", labelWidth+1)
+	room := max(width-labelWidth-1, 1)
+	wrapped := wrapInline(text, room)
+	if len(wrapped) == 0 {
+		return append(lines, fit(prefix, width))
+	}
+	lines = append(lines, prefix+style.Render(wrapped[0]))
+	for _, cont := range wrapped[1:] {
+		lines = append(lines, indent+style.Render(cont))
+	}
+	return lines
+}
+
+// blockerNextStep words the recovery step for a blocked role.
+func blockerNextStep(role string) string {
+	noun := "the agent"
+	switch {
+	case strings.HasPrefix(role, "reviewer"):
+		noun = "the reviewer"
+	case strings.HasPrefix(role, "worker"):
+		noun = "the worker"
+	}
+	return "Answer " + noun + ", then resume."
 }
 
 // spinnerFrame returns one frame of the braille spinner.

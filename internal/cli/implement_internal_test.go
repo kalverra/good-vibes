@@ -74,6 +74,41 @@ func TestPrintRunReportOffersResumeForAStoppedRun(t *testing.T) {
 	assert.Contains(t, out.String(), "resume: good-vibes implement rate-limit-api --run "+run.ID)
 }
 
+func TestPrintRunReportShowsBlockerRecovery(t *testing.T) {
+	t.Parallel()
+	dir := t.TempDir()
+	require.NoError(t, os.MkdirAll(filepath.Join(dir, "changes", "rate-limit-api"), 0o750))
+	run, err := orchestrate.NewStore(dir).New("rate-limit-api", "", time.Now())
+	require.NoError(t, err)
+	run.Status = orchestrate.Stopped
+	run.StopReason = "reviewer-2 needs you: Should the check include generated files?"
+	run.Pending = "reviewer-2"
+	run.Blocker = &orchestrate.Blocker{
+		Role:     "reviewer-2",
+		Agent:    "rate-limit-api-reviewer-2-phase1",
+		Question: "Should the check include generated files?",
+		Remedy:   "Answer yes to include them.",
+	}
+	require.NoError(t, orchestrate.NewStore(dir).Save(run))
+
+	var out bytes.Buffer
+	c := &command{app: App{
+		Stdout:  &out,
+		Stderr:  &out,
+		Environ: []string{"HERDR_ENV=1", "HERDR_PANE_ID=p1"},
+	}}
+	c.printRunReport(config.Config{Change: config.ChangeConfig{Dir: "changes"}}, dir, run)
+
+	text := out.String()
+	assert.Contains(t, text, "■ rate-limit-api stopped")
+	assert.Contains(t, text, "blocked  reviewer-2 in Herdr agent rate-limit-api-reviewer-2-phase1")
+	assert.Contains(t, text, "question Should the check include generated files?")
+	assert.Contains(t, text, "remedy   Answer yes to include them.")
+	assert.Contains(t, text, "next     Answer the reviewer, then resume.")
+	assert.Contains(t, text, "open     herdr agent focus rate-limit-api-reviewer-2-phase1")
+	assert.Contains(t, text, "resume: good-vibes implement rate-limit-api --run "+run.ID)
+}
+
 func TestStartChoicesIncludesSingleAndOrchestrated(t *testing.T) {
 	t.Parallel()
 	cfg := config.Config{

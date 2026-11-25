@@ -35,6 +35,7 @@
 - [Commands](reference/commands.md): Every good-vibes command, its flags, and what it writes.
 - [Configuration](reference/config.md): The config layers, keys, defaults, and override rules.
 - [Doc front matter](reference/doc-front-matter.md): The fields, doc types, and lint rules for files under docs/.
+- [Run state](reference/run-state.md): The saved run record, its blocker fields, and the one read model every run view uses.
 
 ## Runbook
 

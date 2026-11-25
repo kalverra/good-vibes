@@ -57,6 +57,20 @@ type Report struct {
 
 	// PR is the pull request already opened for the run, or nil.
 	PR *PRState
+	// Recovery is the blocked turn a stopped run waits on, or nil. BuildReport
+	// leaves it empty; a reader that has the run view fills it.
+	Recovery *ReportRecovery
+}
+
+// ReportRecovery is the question and next action for a blocked run. Role is
+// qualified with the lane's phase when the blocker came from a group lane.
+type ReportRecovery struct {
+	Role     string
+	Agent    string
+	Question string
+	Remedy   string
+	Next     string
+	Open     string
 }
 
 // ReportTokens are the token totals a report shows.

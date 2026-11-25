@@ -428,6 +428,10 @@ type dashModel struct {
 	stopped    bool
 	holding    bool
 	stopReason string
+	runID      string
+	// blocker is the stopped turn's saved question, carried on EventStopped.
+	// It is nil for an older run that reported only a stop reason.
+	blocker *runview.Blocker
 
 	form         *roleForm
 	pickResponse chan<- *orchestrate.Roles

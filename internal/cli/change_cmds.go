@@ -618,6 +618,7 @@ func (c *command) printStatus(cfg config.Config, ch *change.Change, dir string) 
 		if run.StopReason != "" {
 			writef(out, "stopped: %s\n", run.StopReason)
 		}
+		writeBlocker(out, view.Blocker, view.Pending, c.app.Environ)
 		if run.Status == orchestrate.Done {
 			writef(out, "land: good-vibes commit %s --merge\n", ch.Slug)
 		}

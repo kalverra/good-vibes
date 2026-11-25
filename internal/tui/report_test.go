@@ -75,6 +75,31 @@ func TestRenderRunReportShowsPullRequestAndStop(t *testing.T) {
 	assert.NotContains(t, text, "summary ", "no summary path, no summary row")
 }
 
+func TestRenderRunReportShowsBlockerRecovery(t *testing.T) {
+	t.Parallel()
+	report := doneReport()
+	report.Outcome = "stopped"
+	report.StopReason = "reviewer-2 needs you: Which files?"
+	report.Recovery = &orchestrate.ReportRecovery{
+		Role:     "reviewer-2",
+		Agent:    "reviewer-2-p1",
+		Question: "Which files should this check cover?",
+		Remedy:   "Answer with a path glob.",
+		Next:     "Answer the reviewer, then resume.",
+		Open:     "herdr agent focus reviewer-2-p1",
+	}
+	var out bytes.Buffer
+
+	RenderRunReport(&out, report, "")
+
+	text := out.String()
+	assert.Contains(t, text, "blocked  reviewer-2 in Herdr agent reviewer-2-p1")
+	assert.Contains(t, text, "question Which files should this check cover?")
+	assert.Contains(t, text, "remedy   Answer with a path glob.")
+	assert.Contains(t, text, "next     Answer the reviewer, then resume.")
+	assert.Contains(t, text, "open     herdr agent focus reviewer-2-p1")
+}
+
 func TestRenderRunReportCapsIssuesAndModels(t *testing.T) {
 	t.Parallel()
 	report := doneReport()

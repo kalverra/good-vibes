@@ -1,0 +1,94 @@
+---
+id: run-state
+title: Run state
+type: reference
+summary: The saved run record, its blocker fields, and the one read model every run view uses.
+tags: [orchestrate, runview, feed, blocker, resume]
+related: [orchestrated-runs, herdr, commands]
+covers:
+  - internal/orchestrate
+  - internal/runview
+  - internal/feed
+  - internal/watch
+  - internal/tui/dashboard.go
+  - internal/tui/dashboard_events.go
+  - internal/tui/dashboard_render.go
+  - internal/tui/report.go
+---
+
+# Run state
+
+An orchestrated run saves its position, conversations, budgets, checkpoints, and usage in
+`.good-vibes/runs/<id>/state.json`. A resume reads that record, so a config edit never changes a run already in flight.
+The [orchestrated runs](../concepts/orchestrated-runs.md) concept describes the loop; this page names the saved fields
+the views read.
+
+## The cursor
+
+The sequential lane embeds one `Cursor` in the run record. A parallel group gives each lane its own cursor, with the same
+fields plus the lane's branch, worktree, and status. The cursor holds:
+
+- `phase`, `task`, and `task_text`, the position the lane will run next;
+- `round`, `attempt`, `verify_fails`, and the other loop budgets;
+- `step`, the turn in progress or the step a stop interrupted;
+- `sessions`, the harness conversation for each role;
+- `checks`, the last verify rows; and
+- `checkpoints`, the hidden refs that hold approved work.
+
+## Pending and blocker
+
+Two separate fields describe a turn that waits for a person:
+
+| Field | Meaning |
+|---|---|
+| `pending` | The role whose prompt is already in flight. A resume settles that turn instead of sending the prompt again. |
+| `blocker` | Who needs a person, where the agent is, and what the person must answer. |
+
+A blocker holds `role`, the lane-local name such as `worker` or `reviewer-2`; `agent`, the hosted agent name when one
+exists; `question`; and an optional `remedy`. Phase, task, step, lane, change, and run id stay on the cursor and run, so a
+blocker does not duplicate them on disk.
+
+Every turn's prompt ends with an `## If you need a person` section and an absolute request path inside the lane's
+worktree, such as `.good-vibes/runs/<id>/blockers/worker-p1-t1-a1.json`. A valid request marks the turn blocked even
+when a headless harness exited cleanly. The binary reads and consumes the file, so a resume cannot apply the same request
+twice. A repeated hosted block without a new request keeps the saved question and remedy and refreshes the agent name. A
+successful unblocked turn clears both markers; an unblocked turn that later fails a check or exits nonzero clears the
+blocker but leaves `pending` alone.
+
+## The one read model
+
+`runview` resolves the blocker once for every reader:
+
+- a sequential run uses its cursor's blocker;
+- a parallel group uses the first blocked lane in design order and adds that lane's `-p<n>` suffix to the role; and
+- a run with only `pending` and a stop reason keeps the old fallback and resolves no blocker.
+
+`status`, the stopped-run report, `watch`, the dashboard, and the status feed render that answer. The Herdr multiplexer
+adds `open: herdr agent focus <agent>`; the desktop app leaves opening to the panel's **Open** action. A view never
+parses the stop reason to recover a role.
+
+## The feed
+
+The status feed carries the same blocker on the run and on each lane. The field is optional, and the feed `version` does
+not change because an older panel ignores an unknown field:
+
+```json
+{
+  "status": "stopped",
+  "pending": "worker-p1",
+  "blocker": {
+    "role": "worker-p1",
+    "agent": "herdr-panel-worker-phase1",
+    "question": "Should this deploy to staging?",
+    "remedy": "Answer, then resume.",
+    "lane": 1,
+    "phase": 1,
+    "task": 1,
+    "step": "task"
+  }
+}
+```
+
+`lane` is omitted for the sequential lane. `phase`, `task`, and `step` come from the blocking cursor. A run that saved no
+blocker omits the field, so a reader keeps the `pending` and `stop_reason` fallback. See the
+[command reference](commands.md) for the rest of the run record.

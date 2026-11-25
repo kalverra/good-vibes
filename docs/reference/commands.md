@@ -247,10 +247,8 @@ where a dependency closed with `done` reads `done` and one with no folder or ADR
 `ticket: <ref>` line per linked ticket with its configured URL in parentheses, then `complexity <level>, risk <level>`
 (omitting unrated axes), then the run id, profile, worker and reviewers, saved roster, stop reason, resume or landing
 command, worktree, `close:` status when present, `reviews: D/T passed` when `## Reviews` is present, and the design's
-next task. Each saved roster line carries its phase's `[c:<badge> r:<badge>]` tag when rated and `from <profile>` when a
-profile prefilled that row. Dependencies are read from the main tree, never a run worktree, so a dependency closed on
-main stops blocking a run branch that still shows it open. In a parallel group it adds the tasks the unlanded lanes have
-approved to the design's done count and lists each lane's phase, task, and round.
+next task. A blocked run adds `blocked:`, `question:`, `remedy:`, and `next:` lines, plus `open: herdr agent focus <agent>` only in the multiplexer; the desktop panel owns **Open**. Each saved roster line carries its phase's `[c:<badge> r:<badge>]` tag when rated and `from <profile>` when a profile prefilled that row. Dependencies are read from the main tree, never a run worktree, so a dependency closed on
+main stops blocking a run branch that still shows it open. In a parallel group it adds the tasks the unlanded lanes have approved to the design's done count and lists each lane's phase, task, and round.
 
 `status --json` prints the machine-readable feed the Herdr panel reads, and `status <slug> --json` prints one change.
 The document has a schema `version`, the absolute `project` path, and a `changes` list. Each change carries its title,
@@ -309,7 +307,7 @@ must refuse an unknown version.
     "run": {
       "id": "20261102-150405-herdr-panel", "project": "/abs/project",
       "status": "stopped",
-      "stop_reason": "worker: waiting for permission", "pending": "worker-p1",
+      "stop_reason": "worker needs you: should this deploy to staging?", "pending": "worker-p1",
       "phase": 1, "phase_name": "Phase 1: Feed", "task": 1,
       "task_text": "Add the feed", "round": 1, "max_rounds": 2, "attempt": 1,
       "verify_fails": 0, "max_verify_fails": 5, "verify": "passed",
@@ -422,6 +420,9 @@ empty. When a lane waits on an agent, `run.pending` adds the lane suffix (`revie
 can tell two lanes apart. `resume` is the exact command that continues the run. Older runs without `roles` or in-flight
 windows still report checkpoint totals; a missing role split is simply absent.
 
+A run and each lane also carry an optional `blocker` when the turn waits for a person. See
+[Run state](run-state.md#pending-and-blocker) for its fields and the old-run fallback.
+
 `checks` holds one row per configured verify check on the run cursor, each lane, and the final gate. A row carries its
 `name`, `state` (`queued`, `running`, `passed`, `failed`, `skipped`, or `canceled`), `duration_seconds`, the last lines
 of a failed check's output in `tail`, and the absolute path of the verify log in `log`. A running row's seconds are the
@@ -494,7 +495,7 @@ to new runs only. `--print --resume` prints the same plan, including the active 
 stopped past the last task, `max rounds`, and `teams`. A resume without a saved roster keeps the old boundary picker; a
 saved roster is followed silently unless `--pick-phases` is set, which also asks once before the final gate. `--no-pick`
 and `--print` skip the screen. The stop reason and `status` print the exact command, and `status` lists the saved
-roster. `implement.runner` chooses where turns run: headless child processes, or interactive agents in Herdr panes. In
+roster. The stopped-run report shows the blocked role, question, remedy, next step, and supported open command before the resume line. `implement.runner` chooses where turns run: headless child processes, or interactive agents in Herdr panes. In
 the desktop app the agents share the run terminal's own tab in placeholder slot panes, and the dashboard beside them is
 status-only. A wall that cannot open warns once and leaves the agents as sub-agents in Herdr; the dashboard stays
 status-only and the run continues. `implement.ui` and `--ui` choose between the dashboard, plain output, and the
@@ -529,7 +530,7 @@ Herdr run in the multiplexer keep the master-detail layout and the inspector.
 
 In the hosted dashboard only `u`, `q`, and `ctrl+c` do anything; the other keys neither change the view nor print an
 attach error, because Herdr owns native agent navigation. `u` still swaps Event Log and Usage and hides on a compact
-terminal. Completion still holds the frame until a key is pressed.
+terminal. Completion still holds the frame until a key is pressed. A blocked run's footer shows the role, question, remedy, next step, and resume command; `a` still attaches, and the dashboard never moves focus or resumes on its own.
 
 Below 80 columns or 20 lines the dashboard drops the side-by-side splits and the card grid and stacks its sections in a
 single column so nothing clips. Outside hosted mode that column is the plan, one-line agent list, Event Log, and Live
@@ -538,9 +539,9 @@ an activity-only drawer. The `u` key and its footer hint are hidden in either co
 usage pane either.
 
 `watch` draws a live dashboard from the same run view as `status` and the panel, plus the newest transcript: phase,
-task, round, verify, checkpoints, latest review, issues, and stop reason. It follows the shared copy rule and counts
-lane ticks, so its `done/total` matches `status`. With no slug it follows the only unfinished run, and it asks for a
-slug or `--run <id>` when several are active. A terminal redraws every `--interval` (default 1s) until the run is done
+task, round, verify, checkpoints, latest review, issues, and stop reason. A saved blocker adds the blocked role, its question and remedy, the next step, and the multiplexer's `herdr agent focus` command. It follows the shared copy rule
+and counts lane ticks, so its `done/total` matches `status`. With no slug it follows the only unfinished run, and it
+asks for a slug or `--run <id>` when several are active. A terminal redraws every `--interval` (default 1s) until the run is done
 or Ctrl-C; `--once` prints one plain frame. `--hold` keeps the last frame after the run is done and waits for Ctrl-C,
 and a failed load shows one error line and retries on the next tick instead of closing. Without `--width`, a terminal
 uses its own width. It never starts, stops, or resumes a run.

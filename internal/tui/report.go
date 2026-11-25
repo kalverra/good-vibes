@@ -43,6 +43,9 @@ func RenderRunReport(w io.Writer, r orchestrate.Report, details string) {
 	if r.Stopped() && r.StopReason != "" {
 		lines = append(lines, "  "+warnStyle.Render("stopped: "+r.StopReason))
 	}
+	if r.Recovery != nil {
+		lines = append(lines, reportRecovery(r.Recovery)...)
+	}
 	lines = append(lines, "")
 	lines = append(lines, reportRows(r, details)...)
 	lines = append(lines, reportModels(r)...)
@@ -88,6 +91,42 @@ func reportStats(r orchestrate.Report) string {
 			subtleStyle.Render(reportPlural(r.Checkpoints, " checkpoint", " checkpoints")),
 	}
 	return "  " + strings.Join(parts, subtleStyle.Render(" · "))
+}
+
+// reportRecovery renders the blocked role, its question and remedy, and the
+// next action. A closed question or remedy is left out, but the role and next
+// step always show.
+func reportRecovery(recovery *orchestrate.ReportRecovery) []string {
+	row := func(label, text string) string {
+		return "  " + labelStyle.Width(reportLabelWidth).Render(label) + " " + text
+	}
+	lines := make([]string, 0, 5)
+	blocked := recovery.Role
+	if blocked == "" {
+		blocked = "a role"
+	}
+	if recovery.Agent != "" {
+		blocked += " in Herdr agent " + recovery.Agent
+	}
+	lines = append(lines, row("blocked", warnStyle.Render(blocked)))
+	if question := reportOneLine(recovery.Question); question != "" {
+		lines = append(lines, row("question", question))
+	}
+	if remedy := reportOneLine(recovery.Remedy); remedy != "" {
+		lines = append(lines, row("remedy", remedy))
+	}
+	if recovery.Next != "" {
+		lines = append(lines, row("next", recovery.Next))
+	}
+	if recovery.Open != "" {
+		lines = append(lines, row("open", subtleStyle.Render(recovery.Open)))
+	}
+	return lines
+}
+
+// reportOneLine collapses whitespace so a multi-line answer stays one row.
+func reportOneLine(text string) string {
+	return strings.Join(strings.Fields(text), " ")
 }
 
 // reportRows are the labeled facts: final review, docs, tokens, close state,

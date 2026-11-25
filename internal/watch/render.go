@@ -23,8 +23,9 @@ const (
 
 // Render draws one frame from a run view and a log tail. It is pure: all data
 // comes in, and color only adds escapes. Lines are fitted to width, so a frame
-// never relies on the terminal wrapping it.
-func Render(view *runview.View, tail Tail, width int, color bool) string {
+// never relies on the terminal wrapping it. Open is the agent-focus command to
+// show under a blocked turn, or empty when the host has none.
+func Render(view *runview.View, tail Tail, width int, color bool, open string) string {
 	if view == nil || view.Run == nil {
 		return ""
 	}
@@ -97,14 +98,64 @@ func Render(view *runview.View, tail Tail, width int, color bool) string {
 		b.WriteByte('\n')
 		linePaint(&b, width, "stopped", run.StopReason, styleRed, color)
 	}
-	if view.Pending != "" {
-		b.WriteByte('\n')
-		linePaint(&b, width, "blocked", view.Pending+" needs you; answer it, then resume", styleYellow, color)
-	}
+	renderBlocker(&b, view, open, width, color)
 	renderReview(&b, view.Review, width, color)
 	renderFinalGate(&b, view.Final, view.Now, width, color)
 	renderTail(&b, tail, width, color)
 	return b.String()
+}
+
+// renderBlocker draws the blocked role, question, remedy, and the supported
+// focus command. An older run with only a pending role keeps that fallback.
+func renderBlocker(b *strings.Builder, view *runview.View, open string, width int, color bool) {
+	blocker := view.Blocker
+	if blocker == nil {
+		if view.Pending != "" {
+			b.WriteByte('\n')
+			linePaint(b, width, "blocked", view.Pending+" needs you; answer it, then resume", styleYellow, color)
+		}
+		return
+	}
+	b.WriteByte('\n')
+	description := blocker.Role
+	if description == "" {
+		description = "a role"
+	}
+	if blocker.Agent != "" {
+		description += " in Herdr agent " + blocker.Agent
+	}
+	linePaint(b, width, "blocked", description+" needs you", styleYellow, color)
+	if question := blockerOneLine(blocker.Question); question != "" {
+		linePaint(b, width, "question", question, styleYellow, color)
+	}
+	if remedy := blockerOneLine(blocker.Remedy); remedy != "" {
+		linePaint(b, width, "remedy", remedy, styleYellow, color)
+	}
+	linePaint(b, width, "next", blockerNext(blocker.Role), styleYellow, color)
+	if open != "" {
+		linePaint(b, width, "open", open, styleYellow, color)
+	}
+	if view.Slug != "" && view.Run != nil && view.Run.ID != "" {
+		resume := fmt.Sprintf("good-vibes implement %s --run %s", view.Slug, view.Run.ID)
+		linePaint(b, width, "resume", resume, styleYellow, color)
+	}
+}
+
+// blockerNext words the recovery step for a blocked role.
+func blockerNext(role string) string {
+	noun := "the agent"
+	switch {
+	case strings.HasPrefix(role, "reviewer"):
+		noun = "the reviewer"
+	case strings.HasPrefix(role, "worker"):
+		noun = "the worker"
+	}
+	return "Answer " + noun + ", then resume."
+}
+
+// blockerOneLine collapses whitespace so a multi-line answer fits one line.
+func blockerOneLine(text string) string {
+	return strings.Join(strings.Fields(text), " ")
 }
 
 // currentPhase returns the phase the run is working, or nil.

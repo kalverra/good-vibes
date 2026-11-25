@@ -1145,6 +1145,14 @@
         "status": "stopped",
         "stop_reason": "worker is blocked",
         "pending": "worker",
+        "blocker": {
+          "role": "worker",
+          "agent": "worker-p1",
+          "question": "Which queue backend should this target?",
+          "remedy": "Answer the worker, then resume.",
+          "phase": 1,
+          "task": 2
+        },
         "phase": 1,
         "phase_name": "Phase 1: Queue",
         "task": 2,

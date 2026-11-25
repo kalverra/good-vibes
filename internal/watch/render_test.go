@@ -66,7 +66,7 @@ func testTail() Tail {
 
 func TestRenderRunning(t *testing.T) {
 	t.Parallel()
-	frame := Render(testView(), testTail(), 100, false)
+	frame := Render(testView(), testTail(), 100, false, "")
 
 	assert.Contains(t, frame, "good-vibes watch  rate-limit-api")
 	assert.Contains(t, frame, "20261028-120000-rate-limit-api")
@@ -94,13 +94,13 @@ func TestRenderVerifyFailures(t *testing.T) {
 	view := testView()
 	view.Run.VerifyFails = 2
 
-	frame := Render(view, testTail(), 100, false)
+	frame := Render(view, testTail(), 100, false, "")
 	assert.Contains(t, frame, "round     2/3  verify 2/5")
 }
 
 func TestRenderHidesZeroVerifyFailures(t *testing.T) {
 	t.Parallel()
-	frame := Render(testView(), testTail(), 100, false)
+	frame := Render(testView(), testTail(), 100, false, "")
 	assert.NotContains(t, frame, "verify  /", "a zero count shows no budget")
 }
 
@@ -113,7 +113,7 @@ func TestRenderLaneVerifyFailures(t *testing.T) {
 		Status: orchestrate.LaneRunning,
 	}}
 
-	frame := Render(view, testTail(), 100, false)
+	frame := Render(view, testTail(), 100, false, "")
 	assert.Contains(t, frame, "round 1/3  verify 2/5")
 }
 
@@ -125,12 +125,50 @@ func TestRenderStoppedAndPending(t *testing.T) {
 	view.Pending = "worker"
 	view.Review = nil
 
-	frame := Render(view, testTail(), 100, true)
+	frame := Render(view, testTail(), 100, true, "")
 	assert.Contains(t, frame, "stopped")
 	assert.Contains(t, frame, "max rounds (3) reached")
 	assert.Contains(t, frame, "blocked")
 	assert.Contains(t, frame, "worker needs you; answer it, then resume")
 	assert.Contains(t, frame, "\x1b[31m", "a stop is red")
+}
+
+func TestRenderBlocker(t *testing.T) {
+	t.Parallel()
+	view := testView()
+	view.Run.Status = orchestrate.Stopped
+	view.Run.StopReason = "reviewer-2 needs you: Should the check include generated files?"
+	view.Pending = "reviewer-2"
+	view.Blocker = &runview.Blocker{
+		Role:     "reviewer-2",
+		Agent:    "deep-lens-reviewer-2-phase1",
+		Question: "Should the check include generated files?",
+		Remedy:   "Say yes to include them.",
+		Lane:     1,
+		Phase:    1,
+		Task:     2,
+		Step:     orchestrate.StepTaskReview,
+	}
+
+	frame := Render(view, testTail(), 100, false, "herdr agent focus deep-lens-reviewer-2-phase1")
+	assert.Contains(t, frame, "blocked   reviewer-2 in Herdr agent deep-lens-reviewer-2-phase1 needs you")
+	assert.Contains(t, frame, "question  Should the check include generated files?")
+	assert.Contains(t, frame, "remedy    Say yes to include them.")
+	assert.Contains(t, frame, "next      Answer the reviewer, then resume.")
+	assert.Contains(t, frame, "open      herdr agent focus deep-lens-reviewer-2-phase1")
+	assert.Contains(t, frame, "resume    good-vibes implement rate-limit-api --run 20261028-120000-rate-limit-api")
+	assert.NotContains(t, frame, "needs you; answer it, then resume", "the blocker replaces the old fallback")
+}
+
+func TestRenderBlockerOmitsUnsupportedOpen(t *testing.T) {
+	t.Parallel()
+	view := testView()
+	view.Run.Status = orchestrate.Stopped
+	view.Blocker = &runview.Blocker{Role: "worker", Question: "Which target?"}
+
+	frame := Render(view, testTail(), 100, false, "")
+	assert.Contains(t, frame, "blocked   worker needs you")
+	assert.NotContains(t, frame, "open      ")
 }
 
 func TestRenderDone(t *testing.T) {
@@ -141,7 +179,7 @@ func TestRenderDone(t *testing.T) {
 	view.Pending = ""
 	view.Review = nil
 
-	frame := Render(view, testTail(), 100, true)
+	frame := Render(view, testTail(), 100, true, "")
 	assert.Contains(t, frame, "done")
 	assert.Contains(t, frame, "\x1b[32m", "done is green")
 	assert.NotContains(t, frame, "stopped")
@@ -163,7 +201,7 @@ func TestRenderChangeCadenceAndFinalGate(t *testing.T) {
 		},
 	}
 
-	frame := Render(view, testTail(), 100, false)
+	frame := Render(view, testTail(), 100, false, "")
 	assert.Contains(t, frame, "cadence   final review")
 	assert.Contains(t, frame, "final gate")
 	assert.Contains(t, frame, "stage     review")
@@ -190,7 +228,7 @@ func TestRenderRatingBadges(t *testing.T) {
 		Status: orchestrate.LaneRunning,
 	}}
 
-	frame := Render(view, testTail(), 100, false)
+	frame := Render(view, testTail(), 100, false, "")
 	assert.Contains(t, frame, "good-vibes watch  rate-limit-api  c:med r:high")
 	assert.Contains(t, frame, "phase     1/2  Phase 1: Storage  c:high r:low")
 	assert.Contains(t, frame, "Phase 1: Storage  c:high r:low")
@@ -202,7 +240,7 @@ func TestRenderBrokenReview(t *testing.T) {
 	view := testView()
 	view.Review = &runview.Review{File: "review-bad.md", Broken: true}
 
-	frame := Render(view, testTail(), 100, false)
+	frame := Render(view, testTail(), 100, false, "")
 	assert.Contains(t, frame, "review-bad.md")
 	assert.Contains(t, frame, "verdict   unreadable")
 }
@@ -215,7 +253,7 @@ func TestRenderEmptyParts(t *testing.T) {
 	view.Review = nil
 	view.Run.Verify = ""
 
-	frame := Render(view, Tail{}, 100, false)
+	frame := Render(view, Tail{}, 100, false, "")
 	assert.Contains(t, frame, "(no output yet)")
 	assert.Contains(t, frame, "task      0")
 	assert.Contains(t, frame, "phase     1  Phase 1: Storage")
@@ -229,7 +267,7 @@ func TestRenderTruncatesToWidth(t *testing.T) {
 	view := testView()
 	view.Position.TaskText = strings.Repeat("long task ", 30)
 
-	frame := Render(view, testTail(), 40, false)
+	frame := Render(view, testTail(), 40, false, "")
 	assert.Contains(t, frame, "…")
 	for line := range strings.SplitSeq(strings.TrimSuffix(frame, "\n"), "\n") {
 		assert.LessOrEqual(t, len([]rune(line)), 40, "line %q", line)
@@ -238,8 +276,8 @@ func TestRenderTruncatesToWidth(t *testing.T) {
 
 func TestRenderNil(t *testing.T) {
 	t.Parallel()
-	assert.Empty(t, Render(nil, Tail{}, 80, false))
-	assert.Empty(t, Render(&runview.View{}, Tail{}, 80, false))
+	assert.Empty(t, Render(nil, Tail{}, 80, false, ""))
+	assert.Empty(t, Render(&runview.View{}, Tail{}, 80, false, ""))
 }
 
 func TestRenderErrorFitsOneLine(t *testing.T) {
@@ -288,7 +326,7 @@ func TestRenderChecksGolden(t *testing.T) {
 		}},
 	}
 
-	got := Render(view, testTail(), 100, false)
+	got := Render(view, testTail(), 100, false, "")
 	path := filepath.Join("testdata", "frame.golden.txt")
 	if *update {
 		require.NoError(t, fsx.WriteFile(path, []byte(got)))

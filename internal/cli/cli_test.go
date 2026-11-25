@@ -900,6 +900,77 @@ func TestStatusJSON(t *testing.T) {
 	require.Error(t, h.run("status", "missing-change", "--json"))
 }
 
+func TestStatusPrintsBlockerQuestionAndOpenCommand(t *testing.T) {
+	t.Parallel()
+	h := newHarness(t)
+	h.mustRun("init")
+	h.designedChange()
+	h.env = []string{"HERDR_ENV=1", "HERDR_PANE_ID=p1"}
+
+	store := orchestrate.NewStore(h.dir)
+	run, err := store.New("rate-limit-api", "careful", fixedNow)
+	require.NoError(t, err)
+	run.Status = orchestrate.Stopped
+	run.StopReason = "reviewer-2 needs you: Should the check include generated files?"
+	run.Pending = "reviewer-2"
+	run.Blocker = &orchestrate.Blocker{
+		Role:     "reviewer-2",
+		Agent:    "rate-limit-api-reviewer-2-phase1",
+		Question: "Should the check include generated files?",
+		Remedy:   "Answer yes to include them.",
+	}
+	require.NoError(t, store.Save(run))
+
+	out := h.mustRun("status", "rate-limit-api")
+	assert.Contains(t, out, "stopped: reviewer-2 needs you: Should the check include generated files?")
+	assert.Contains(t, out, "blocked: reviewer-2 in Herdr agent rate-limit-api-reviewer-2-phase1")
+	assert.Contains(t, out, "question: Should the check include generated files?")
+	assert.Contains(t, out, "remedy: Answer yes to include them.")
+	assert.Contains(t, out, "next: Answer the reviewer, then resume.")
+	assert.Contains(t, out, "open: herdr agent focus rate-limit-api-reviewer-2-phase1")
+	assert.Contains(t, out, "resume: good-vibes implement rate-limit-api --run "+run.ID)
+}
+
+func TestStatusBlockerOmitsOpenOutsideTheMultiplexer(t *testing.T) {
+	t.Parallel()
+	h := newHarness(t)
+	h.mustRun("init")
+	h.designedChange()
+
+	store := orchestrate.NewStore(h.dir)
+	run, err := store.New("rate-limit-api", "careful", fixedNow)
+	require.NoError(t, err)
+	run.Status = orchestrate.Stopped
+	run.Blocker = &orchestrate.Blocker{Role: "worker", Question: "Which target?"}
+	require.NoError(t, store.Save(run))
+
+	out := h.mustRun("status", "rate-limit-api")
+	assert.Contains(t, out, "blocked: worker")
+	assert.Contains(t, out, "question: Which target?")
+	assert.NotContains(t, out, "open:")
+}
+
+func TestStatusBlockerFallsBackToPending(t *testing.T) {
+	t.Parallel()
+	h := newHarness(t)
+	h.mustRun("init")
+	h.designedChange()
+
+	store := orchestrate.NewStore(h.dir)
+	run, err := store.New("rate-limit-api", "careful", fixedNow)
+	require.NoError(t, err)
+	run.Status = orchestrate.Stopped
+	run.StopReason = "worker is blocked"
+	run.Pending = "worker"
+	require.NoError(t, store.Save(run))
+
+	out := h.mustRun("status", "rate-limit-api")
+	assert.Contains(t, out, "stopped: worker is blocked")
+	assert.Contains(t, out, "blocked: worker needs you")
+	assert.NotContains(t, out, "question:")
+	assert.NotContains(t, out, "open:")
+}
+
 func TestStatusShowsTheCloseoutState(t *testing.T) {
 	t.Parallel()
 	h := newHarness(t)

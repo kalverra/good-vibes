@@ -75,6 +75,10 @@ type View struct {
 	// Pending is the role whose turn is blocked, qualified with -p<n> for a
 	// lane.
 	Pending string
+	// Blocker is the resolved blocked turn: who needs a person and what they
+	// must answer. It is nil for an older run that saved only Pending and a
+	// stop reason.
+	Blocker *Blocker
 	// Review is the newest phase or task verdict in the run folder.
 	Review *Review
 	// Final is the final gate when the run saved a final lineup.
@@ -202,6 +206,7 @@ type Lane struct {
 	Status         string
 	Verify         string
 	Pending        string
+	Blocker        *Blocker
 	Worktree       string
 	Landed         bool
 	Review         *Review
@@ -210,6 +215,20 @@ type Lane struct {
 	MaxVerifyFails int
 	// Checks are the lane cursor's last verify rows.
 	Checks []orchestrate.CheckState
+}
+
+// Blocker is one resolved blocked turn. Role is qualified with -p<n> for a
+// lane, Lane is that lane's number or 0 for the sequential lane, and Phase,
+// Task, and Step come from the cursor that saved it.
+type Blocker struct {
+	Role     string
+	Agent    string
+	Question string
+	Remedy   string
+	Lane     int
+	Phase    int
+	Task     int
+	Step     string
 }
 
 // Segment is a run of adjacent phases in the same state. An active phase is
@@ -308,6 +327,7 @@ func LoadAt(cfg config.Config, project, slug, runID string, now time.Time) (*Vie
 			view.InFlight = *run.InFlight
 		}
 		view.Pending = pendingRole(run)
+		view.Blocker = resolveBlocker(run)
 		view.Review = reviews.review()
 		view.Checks = checkRows(run.Checks, run.Status, runDir, now)
 		view.Final = finalGateOf(policy, run, reviews, runDir, now)
@@ -581,6 +601,7 @@ func (v *View) buildLanes(
 			Status:         saved.Status,
 			Verify:         saved.Verify,
 			Pending:        saved.Pending,
+			Blocker:        blockerOf(saved.Cursor, i+1),
 			Landed:         v.Run.Group.Landed > i,
 			Usage:          v.usage(orchestrate.LaneScope(i)),
 			Checks:         checkRows(saved.Checks, v.Run.Status, runDir, now),
@@ -877,13 +898,63 @@ func pendingRole(run *orchestrate.Run) string {
 		if lane.Pending == "" {
 			continue
 		}
-		suffix := fmt.Sprintf("-p%d", lane.Phase)
-		if len(lane.Pending) >= len(suffix) && lane.Pending[len(lane.Pending)-len(suffix):] == suffix {
-			return lane.Pending
-		}
-		return lane.Pending + suffix
+		return QualifyRole(lane.Pending, lane.Phase)
 	}
 	return ""
+}
+
+// resolveBlocker returns the run-level blocked turn. The sequential cursor
+// supplies it directly; in a group the first blocked lane in design order
+// stands in for the run, matching the first stop that owns the run reason.
+func resolveBlocker(run *orchestrate.Run) *Blocker {
+	if run == nil {
+		return nil
+	}
+	if blocker := blockerOf(run.Cursor, 0); blocker != nil {
+		return blocker
+	}
+	if run.Group == nil {
+		return nil
+	}
+	for i, lane := range run.Group.Lanes {
+		if blocker := blockerOf(lane.Cursor, i+1); blocker != nil {
+			return blocker
+		}
+	}
+	return nil
+}
+
+// blockerOf copies one cursor's saved blocker into a view blocker, qualifying
+// its role with the lane's phase.
+func blockerOf(cursor orchestrate.Cursor, lane int) *Blocker {
+	saved := cursor.Blocker
+	if saved == nil {
+		return nil
+	}
+	role := saved.Role
+	if lane > 0 {
+		role = QualifyRole(role, cursor.Phase)
+	}
+	return &Blocker{
+		Role:     role,
+		Agent:    saved.Agent,
+		Question: saved.Question,
+		Remedy:   saved.Remedy,
+		Lane:     lane,
+		Phase:    cursor.Phase,
+		Task:     cursor.Task,
+		Step:     cursor.Step,
+	}
+}
+
+// QualifyRole adds the lane's phase suffix once. A role that already carries
+// the suffix is returned unchanged.
+func QualifyRole(role string, phase int) string {
+	suffix := fmt.Sprintf("-p%d", phase)
+	if len(role) >= len(suffix) && role[len(role)-len(suffix):] == suffix {
+		return role
+	}
+	return role + suffix
 }
 
 // loadDesign reads the copy's design file. A missing design is not an error.

@@ -95,8 +95,8 @@ flowchart LR
   TICKET[ticket: external context] --> CLI2
 ```
 
-`runview` is the only reader that assembles a run's state; status, watch, the Herdr feed, and the dashboard render that
-view. `docshape` names the flow's headings and one hint rule; config, docs, change, check, lens, and orchestrate share it.
+`runview` assembles the one read model every view and the feed render, including the resolved blocker; an older run keeps the stop-reason fallback.
+`docshape` names the flow's headings and one hint rule; config, docs, change, check, lens, and orchestrate share it.
 
 ## Invariants
 

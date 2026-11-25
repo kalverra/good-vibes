@@ -716,6 +716,83 @@ func TestSequentialTaskStates(t *testing.T) {
 	}
 }
 
+func TestResolvesSequentialBlocker(t *testing.T) {
+	t.Parallel()
+	root, cfg := fixtureWithRun(t, func(run *orchestrate.Run) {
+		run.Group = nil
+		run.Phase = 2
+		run.Task = 2
+		run.Step = orchestrate.StepTaskReview
+		run.Pending = "reviewer-1"
+		run.Blocker = &orchestrate.Blocker{
+			Role:     "reviewer-1",
+			Agent:    "deep-lens-reviewer-1",
+			Question: "Should the check include generated files?",
+			Remedy:   "Reply with yes or no.",
+		}
+	})
+
+	view, err := Load(cfg, root, fixtureSlug, "")
+	require.NoError(t, err)
+	require.NotNil(t, view.Blocker)
+	assert.Equal(t, Blocker{
+		Role:     "reviewer-1",
+		Agent:    "deep-lens-reviewer-1",
+		Question: "Should the check include generated files?",
+		Remedy:   "Reply with yes or no.",
+		Lane:     0,
+		Phase:    2,
+		Task:     2,
+		Step:     orchestrate.StepTaskReview,
+	}, *view.Blocker)
+	assert.Equal(t, "reviewer-1", view.Pending)
+}
+
+func TestResolvesFirstLaneBlockerWithPhaseSuffix(t *testing.T) {
+	t.Parallel()
+	root, cfg := fixtureWithRun(t, func(run *orchestrate.Run) {
+		require.NotNil(t, run.Group)
+		run.Blocker = nil
+		run.Group.Lanes[0].Blocker = &orchestrate.Blocker{
+			Role:     "worker",
+			Agent:    "worker-p2",
+			Question: "Which migration order?",
+		}
+		run.Group.Lanes[1].Blocker = &orchestrate.Blocker{
+			Role:     "reviewer-1",
+			Question: "A later lane question.",
+		}
+	})
+
+	view, err := Load(cfg, root, fixtureSlug, "")
+	require.NoError(t, err)
+	require.NotNil(t, view.Blocker)
+	assert.Equal(t, "worker-p2", view.Blocker.Role, "the qualifier is added once")
+	assert.Equal(t, "worker-p2", view.Lanes[0].Blocker.Role, "the lane keeps its own qualified role")
+	assert.Equal(t, 1, view.Blocker.Lane)
+	assert.Equal(t, 2, view.Blocker.Phase)
+	assert.Equal(t, "Which migration order?", view.Blocker.Question)
+	assert.Equal(t, "reviewer-1-p3", view.Lanes[1].Blocker.Role)
+	assert.Equal(t, "reviewer-1-p3", view.Pending, "the existing pending fallback is unchanged")
+}
+
+func TestPendingOnlyKeepsNoBlocker(t *testing.T) {
+	t.Parallel()
+	root, cfg := fixtureWithRun(t, func(run *orchestrate.Run) {
+		run.Group = nil
+		run.Phase = 2
+		run.Task = 2
+		run.Step = orchestrate.StepTaskReview
+		run.Pending = "reviewer-1"
+		run.Blocker = nil
+	})
+
+	view, err := Load(cfg, root, fixtureSlug, "")
+	require.NoError(t, err)
+	assert.Nil(t, view.Blocker, "an older run shows the pending-role fallback")
+	assert.Equal(t, "reviewer-1", view.Pending)
+}
+
 func TestCloseoutStepMarksNoTask(t *testing.T) {
 	t.Parallel()
 	root, cfg := fixtureWithRun(t, func(run *orchestrate.Run) {

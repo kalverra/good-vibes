@@ -298,7 +298,7 @@ Complexity: high (carries one resolved blocker through runview, feed, CLI, live 
 navigation without reintroducing stop-text inference) Risk: high (persistent and wire state affect every run view, while
 pane focus and notification behavior need manual desktop verification)
 
-- [ ] Resolve sequential and lane blockers in `runview`, add optional run and lane blockers to the feed without a
+- [x] Resolve sequential and lane blockers in `runview`, add optional run and lane blockers to the feed without a
       version bump, and render question, remedy, supported open action, and resume in status, stopped reports, watch,
       and the dashboard. Keep old-run fallbacks and existing attach/resume semantics. Update
       `docs/concepts/orchestrated-runs.md`, `docs/reference/commands.md`, and the run-state reference; amend

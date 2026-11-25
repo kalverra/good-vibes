@@ -57,6 +57,9 @@ func (c *command) printRunReport(cfg config.Config, dir string, run *orchestrate
 		TasksTotal: view.TasksTotal,
 		Phases:     len(view.Phases),
 	})
+	if run.Status == orchestrate.Stopped {
+		report.Recovery = reportRecovery(view.Blocker, view.Pending, c.app.Environ)
+	}
 	details := ""
 	if path, ok := runSummaryPath(dir, run, nil); ok {
 		details = relative(dir, path)

@@ -464,6 +464,9 @@ The stop reason is short: `worker needs you: <question>` when the turn wrote a r
 agent <name>` without one. The run id and resume command stay in the next-step line. The request file lives inside the
 lane worktree and is ignored run metadata, never part of a checkpoint or review diff.
 
+`runview` resolves the saved blocker once for every reader. A sequential run takes its cursor's blocker; a group takes the first blocked lane in design order and adds the `-p<n>` suffix. `status`, the stopped report, `watch`, and the dashboard show the role, agent, question, remedy, and resume command. The multiplexer adds `open: herdr agent focus <agent>`, while the desktop leaves opening to the panel.
+The feed carries the same optional blocker on the run and each lane, so an older panel ignores it; a run with only `Pending` and a stop reason keeps the old fallback.
+
 ### Reviewer prompts
 
 Reviewers get the design, the diff packet, and a one-line verify summary that names each check's duration, skipped

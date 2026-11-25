@@ -477,6 +477,89 @@ func TestBuildLanesLandedAndPending(t *testing.T) {
 	}
 }
 
+func TestBuildBlockers(t *testing.T) {
+	t.Parallel()
+
+	t.Run("a sequential run carries its resolved blocker", func(t *testing.T) {
+		t.Parallel()
+		root, cfg := fixture(t)
+
+		document, err := feed.Build(cfg, root, "stopped-change")
+		require.NoError(t, err)
+		require.Len(t, document.Changes, 1)
+		run := document.Changes[0].Run
+		require.NotNil(t, run)
+		require.NotNil(t, run.Blocker)
+		assert.Equal(t, feed.Blocker{
+			Role:     "worker",
+			Agent:    "worker-p1",
+			Question: "Which queue backend should this target?",
+			Remedy:   "Answer the worker, then resume.",
+			Phase:    1,
+			Task:     2,
+		}, *run.Blocker)
+		assert.Equal(t, "worker", run.Pending, "the old pending field stays")
+	})
+
+	t.Run("a pending-only record keeps no blocker", func(t *testing.T) {
+		t.Parallel()
+		root, cfg := fixture(t)
+		store := orchestrate.NewStore(root)
+		run, err := store.Load("20261102-090000-stopped-change")
+		require.NoError(t, err)
+		run.Blocker = nil
+		require.NoError(t, store.Save(run))
+
+		document, err := feed.Build(cfg, root, "stopped-change")
+		require.NoError(t, err)
+		require.Len(t, document.Changes, 1)
+		wire := document.Changes[0].Run
+		require.NotNil(t, wire)
+		assert.Nil(t, wire.Blocker, "an older run keeps only pending and the stop reason")
+		assert.Equal(t, "worker", wire.Pending)
+		assert.Equal(t, "worker is blocked", wire.StopReason)
+	})
+
+	t.Run("a group lane carries its own blocker and the run takes the first", func(t *testing.T) {
+		t.Parallel()
+		root, cfg := fixture(t)
+		store := orchestrate.NewStore(root)
+		run, err := store.Load("20261102-100000-running-change")
+		require.NoError(t, err)
+		require.NotNil(t, run.Group)
+		run.Pending = ""
+		run.Blocker = nil
+		run.Group.Lanes[0].Pending = ""
+		run.Group.Lanes[1].Pending = ""
+		run.Group.Lanes[0].Blocker = &orchestrate.Blocker{
+			Role:     "worker",
+			Agent:    "running-change-worker-p2",
+			Question: "Which index should this migration add?",
+		}
+		run.Group.Lanes[1].Blocker = &orchestrate.Blocker{
+			Role:     "reviewer-1",
+			Question: "Later lane question?",
+		}
+		require.NoError(t, store.Save(run))
+
+		document, err := feed.Build(cfg, root, "running-change")
+		require.NoError(t, err)
+		require.Len(t, document.Changes, 1)
+		wire := document.Changes[0].Run
+		require.NotNil(t, wire)
+		require.NotNil(t, wire.Blocker)
+		assert.Equal(t, "worker-p2", wire.Blocker.Role)
+		assert.Equal(t, 1, wire.Blocker.Lane)
+		assert.Equal(t, 2, wire.Blocker.Phase)
+		require.Len(t, wire.Lanes, 2)
+		require.NotNil(t, wire.Lanes[0].Blocker)
+		assert.Equal(t, "worker-p2", wire.Lanes[0].Blocker.Role)
+		require.NotNil(t, wire.Lanes[1].Blocker)
+		assert.Equal(t, "reviewer-1-p3", wire.Lanes[1].Blocker.Role)
+		assert.Equal(t, "Later lane question?", wire.Lanes[1].Blocker.Question)
+	})
+}
+
 func TestBuildTelemetryRollups(t *testing.T) {
 	t.Parallel()
 	root, cfg := fixture(t)

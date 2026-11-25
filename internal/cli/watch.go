@@ -37,6 +37,9 @@ type watchSettings struct {
 	interval time.Duration
 	width    int
 	color    bool
+	// environ names the host so the frame shows an agent-focus command only
+	// where the multiplexer supports one.
+	environ []string
 }
 
 // watchCmd renders a live, read-only view of one run.
@@ -104,6 +107,7 @@ good-vibes watch --run 20261102-150405-rate-limit-api`,
 				interval: interval,
 				width:    width,
 				color:    tty,
+				environ:  c.app.Environ,
 			})
 		},
 	}
@@ -139,7 +143,13 @@ func watchLoop(
 				"\nCtrl-C to quit\n",
 			)
 		} else {
-			text := watch.Render(frame.view, frame.tail, settings.width, settings.color)
+			text := watch.Render(
+				frame.view,
+				frame.tail,
+				settings.width,
+				settings.color,
+				blockerOpenHint(settings.environ, frame.view.Blocker),
+			)
 			if !settings.animate {
 				_, _ = fmt.Fprint(out, text)
 				return nil

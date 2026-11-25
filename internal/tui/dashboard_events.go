@@ -96,6 +96,9 @@ func (m *dashModel) applyPosition(event orchestrate.Event) {
 	if event.Change != "" {
 		m.change = event.Change
 	}
+	if event.RunID != "" {
+		m.runID = event.RunID
+	}
 	if event.Mode != "" && m.profile == "" {
 		m.profile = event.Mode
 	}
@@ -462,6 +465,7 @@ func (m *dashModel) applyFinish(event orchestrate.Event) {
 		m.stopped = true
 		m.finished = true
 		m.stopReason = event.Detail
+		m.blocker = blockerFromEvent(event)
 		m.stopTaskClock()
 		m.stage = stageFailed
 		m.passing = -1
@@ -471,6 +475,27 @@ func (m *dashModel) applyFinish(event orchestrate.Event) {
 		m.stage = stageApproved
 		m.passing = -1
 		m.pushLog("gv", "run complete")
+	}
+}
+
+// blockerFromEvent maps the stopping lane's event blocker into the view shape
+// a display renders, qualifying the role with the lane phase.
+func blockerFromEvent(event orchestrate.Event) *runview.Blocker {
+	if event.Blocker == nil {
+		return nil
+	}
+	role := event.Blocker.Role
+	if event.Lane > 0 {
+		role = runview.QualifyRole(role, event.Phase)
+	}
+	return &runview.Blocker{
+		Role:     role,
+		Agent:    event.Blocker.Agent,
+		Question: event.Blocker.Question,
+		Remedy:   event.Blocker.Remedy,
+		Lane:     event.Lane,
+		Phase:    event.Phase,
+		Task:     event.Task,
 	}
 }
 

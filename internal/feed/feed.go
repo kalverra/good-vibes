@@ -171,18 +171,21 @@ type Run struct {
 	Status     string `json:"status"`
 	StopReason string `json:"stop_reason"`
 	// Pending is the role whose turn was blocked, if any.
-	Pending        string  `json:"pending"`
-	Phase          int     `json:"phase"`
-	PhaseName      string  `json:"phase_name"`
-	Task           int     `json:"task"`
-	TaskText       string  `json:"task_text"`
-	Round          int     `json:"round"`
-	MaxRounds      int     `json:"max_rounds"`
-	Attempt        int     `json:"attempt"`
-	VerifyFails    int     `json:"verify_fails"`
-	MaxVerifyFails int     `json:"max_verify_fails"`
-	Verify         string  `json:"verify"`
-	Review         *Review `json:"review"`
+	Pending string `json:"pending"`
+	// Blocker is the resolved blocked turn, or null when the run saved none.
+	// It is additive; an older panel that does not know the field ignores it.
+	Blocker        *Blocker `json:"blocker,omitempty"`
+	Phase          int      `json:"phase"`
+	PhaseName      string   `json:"phase_name"`
+	Task           int      `json:"task"`
+	TaskText       string   `json:"task_text"`
+	Round          int      `json:"round"`
+	MaxRounds      int      `json:"max_rounds"`
+	Attempt        int      `json:"attempt"`
+	VerifyFails    int      `json:"verify_fails"`
+	MaxVerifyFails int      `json:"max_verify_fails"`
+	Verify         string   `json:"verify"`
+	Review         *Review  `json:"review"`
 	// Checks are the sequential cursor's last verify rows.
 	Checks         []Check `json:"checks"`
 	Started        string  `json:"started"`
@@ -252,6 +255,20 @@ type Check struct {
 	ReusedFrom string `json:"reused_from,omitempty"`
 }
 
+// Blocker is one resolved blocked turn: who needs a person, where their agent
+// is, and what to answer. Lane is 1-based in a parallel group and 0 for the
+// sequential lane. Role is qualified with the lane's phase.
+type Blocker struct {
+	Role     string `json:"role"`
+	Agent    string `json:"agent,omitempty"`
+	Question string `json:"question,omitempty"`
+	Remedy   string `json:"remedy,omitempty"`
+	Lane     int    `json:"lane,omitempty"`
+	Phase    int    `json:"phase"`
+	Task     int    `json:"task"`
+	Step     string `json:"step,omitempty"`
+}
+
 // Lane is one phase's saved position in a parallel group. Worktree is empty
 // once the lane has landed, because landing removes its worktree.
 type Lane struct {
@@ -271,8 +288,10 @@ type Lane struct {
 	Status         string `json:"status"`
 	Verify         string `json:"verify"`
 	Pending        string `json:"pending"`
-	Worktree       string `json:"worktree"`
-	Landed         bool   `json:"landed"`
+	// Blocker is this lane's resolved blocked turn, or null.
+	Blocker  *Blocker `json:"blocker,omitempty"`
+	Worktree string   `json:"worktree"`
+	Landed   bool     `json:"landed"`
 	// Checks are the lane cursor's last verify rows.
 	Checks []Check `json:"checks"`
 	// Usage is the lane's active time, spend, and tokens. It is null when the
@@ -573,6 +592,7 @@ func buildRun(cfg config.Config, project, slug string, view *runview.View) *Run 
 		Status:         string(run.Status),
 		StopReason:     run.StopReason,
 		Pending:        view.Pending,
+		Blocker:        blockerFromView(view.Blocker),
 		Phase:          position.Phase,
 		PhaseName:      position.PhaseName,
 		Task:           position.Task,
@@ -669,6 +689,7 @@ func buildLanes(cfg config.Config, run *orchestrate.Run, view *runview.View) []L
 			Status:         seen.Status,
 			Verify:         seen.Verify,
 			Pending:        seen.Pending,
+			Blocker:        blockerFromView(seen.Blocker),
 			Worktree:       seen.Worktree,
 			Landed:         seen.Landed,
 			Checks:         checksFromView(seen.Checks),
@@ -681,6 +702,24 @@ func buildLanes(cfg config.Config, run *orchestrate.Run, view *runview.View) []L
 		})
 	}
 	return lanes
+}
+
+// blockerFromView converts a resolved view blocker to the wire. It returns nil
+// when the run saved no blocker, so an older run's JSON stays unchanged.
+func blockerFromView(blocker *runview.Blocker) *Blocker {
+	if blocker == nil {
+		return nil
+	}
+	return &Blocker{
+		Role:     blocker.Role,
+		Agent:    blocker.Agent,
+		Question: blocker.Question,
+		Remedy:   blocker.Remedy,
+		Lane:     blocker.Lane,
+		Phase:    blocker.Phase,
+		Task:     blocker.Task,
+		Step:     blocker.Step,
+	}
 }
 
 // wireUsage converts an orchestrate.Usage to a feed wire block. It returns nil
