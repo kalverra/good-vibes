@@ -14,6 +14,7 @@ import (
 	"github.com/kalverra/good-vibes/internal/change"
 	"github.com/kalverra/good-vibes/internal/config"
 	"github.com/kalverra/good-vibes/internal/docs"
+	"github.com/kalverra/good-vibes/internal/docshape"
 	"github.com/kalverra/good-vibes/internal/frontmatter"
 	"github.com/kalverra/good-vibes/internal/fsx"
 	"github.com/kalverra/good-vibes/internal/markdown"
@@ -81,7 +82,7 @@ func TestProposalTemplateIsAValidProposal(t *testing.T) {
 	assert.Equal(t, change.StatusProposed, proposal.Meta.Status)
 	assert.Equal(t, "2026-10-28", proposal.Meta.Created)
 	assert.Equal(t, "Rate limit the API", markdown.Title(proposal.Body))
-	for _, section := range change.ProposalSections {
+	for _, section := range docshape.ProposalSections() {
 		assert.True(t, markdown.HasSection(proposal.Body, section), "missing %s", section)
 	}
 }

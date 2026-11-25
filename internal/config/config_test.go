@@ -13,9 +13,8 @@ import (
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
-	"github.com/kalverra/good-vibes/internal/change"
-	"github.com/kalverra/good-vibes/internal/check"
 	"github.com/kalverra/good-vibes/internal/config"
+	"github.com/kalverra/good-vibes/internal/docshape"
 )
 
 func load(t *testing.T, opts config.Options) config.Loaded {
@@ -452,10 +451,10 @@ func TestLoadRejectsBadLenses(t *testing.T) {
 // that builtinSectionTitles keeps pace with their section lists.
 func TestBuiltinLensTitlesCoverFlowSections(t *testing.T) {
 	t.Parallel()
-	titles := append([]string{}, change.ProposalSections...)
-	titles = append(titles, check.DesignSections...)
-	titles = append(titles, change.CloseoutSections...)
-	titles = append(titles, "Goals", "Reviews", change.SummaryDocsHeading)
+	titles := docshape.ProposalSections()
+	titles = append(titles, docshape.DesignSections()...)
+	titles = append(titles, docshape.CloseoutSections()...)
+	titles = append(titles, docshape.GoalsAlias, docshape.Reviews, docshape.SummaryDocsChecked)
 	for _, title := range titles {
 		t.Run(title, func(t *testing.T) {
 			t.Parallel()

@@ -9,6 +9,7 @@ import (
 	"path/filepath"
 	"strings"
 
+	"github.com/kalverra/good-vibes/internal/docshape"
 	"github.com/kalverra/good-vibes/internal/frontmatter"
 	"github.com/kalverra/good-vibes/internal/markdown"
 )
@@ -34,31 +35,31 @@ type recordField struct {
 
 var recordFields = []recordField{
 	{
-		heading: SectionContext,
+		heading: docshape.Context,
 		active:  fromProposal,
 		closed:  true,
 		field:   func(r *Record) *string { return &r.Context },
 	},
 	{
-		heading: SectionDecision,
+		heading: docshape.Decision,
 		active:  fromProposal,
 		closed:  true,
 		field:   func(r *Record) *string { return &r.Decision },
 	},
 	{
-		heading: SectionOverview,
+		heading: docshape.Overview,
 		active:  fromCloseout,
 		closed:  true,
 		field:   func(r *Record) *string { return &r.Overview },
 	},
 	{
-		heading: SectionConsequences,
+		heading: docshape.Consequences,
 		active:  fromCloseout,
 		closed:  true,
 		field:   func(r *Record) *string { return &r.Consequences },
 	},
 	{
-		heading: SummaryPhasesHeading,
+		heading: docshape.SummaryPhases,
 		active:  fromSummary,
 		field:   func(r *Record) *string { return &r.Phases },
 	},

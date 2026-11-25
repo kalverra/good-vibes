@@ -12,6 +12,7 @@ import (
 	"github.com/kalverra/good-vibes/internal/change"
 	"github.com/kalverra/good-vibes/internal/config"
 	"github.com/kalverra/good-vibes/internal/docs"
+	"github.com/kalverra/good-vibes/internal/docshape"
 	"github.com/kalverra/good-vibes/internal/markdown"
 )
 
@@ -255,7 +256,7 @@ func TestCloseoutSectionsRequiresOverviewMermaid(t *testing.T) {
 				return
 			}
 			require.NoError(t, err)
-			require.Len(t, sections, len(change.CloseoutSections))
+			require.Len(t, sections, len(docshape.CloseoutSections()))
 			assert.Contains(t, sections[0], "```mermaid")
 		})
 	}
@@ -376,7 +377,7 @@ func TestDoneCarriesExtraProposalSectionsIntoADR(t *testing.T) {
 			Root: "docs",
 			Lint: config.LintConfig{Existing: "error", Changed: "error", SummaryMax: docs.DefaultSummaryMax},
 			Types: map[string]config.DocType{
-				"decision": {Dir: "decisions", RequiredSections: change.ProposalSections},
+				"decision": {Dir: "decisions", RequiredSections: docshape.ProposalSections()},
 			},
 		}
 		scan, err := docs.NewTree(store.Root, cfg).Scan()

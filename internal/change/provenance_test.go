@@ -9,6 +9,7 @@ import (
 
 	"github.com/kalverra/good-vibes/internal/change"
 	"github.com/kalverra/good-vibes/internal/docs"
+	"github.com/kalverra/good-vibes/internal/docshape"
 )
 
 func TestBuildDoneProvenanceGitDiffDirs(t *testing.T) {
@@ -103,7 +104,7 @@ func TestBuildDoneProvenanceDocsCheckedSummary(t *testing.T) {
 	ch, err := store.Create("rate-limit-api", []byte(proposalText))
 	require.NoError(t, err)
 
-	writeFile(t, ch.SummaryPath(), "# Summary\n\n## "+change.SummaryDocsHeading+"\n\n"+
+	writeFile(t, ch.SummaryPath(), "# Summary\n\n## "+docshape.SummaryDocsChecked+"\n\n"+
 		"- `docs/reference/config.md` — verified defaults\n"+
 		"- docs/concepts/limits.md: checked\n"+
 		"- docs/decisions/rate-limit-api.md\n"+

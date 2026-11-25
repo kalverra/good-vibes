@@ -181,7 +181,7 @@ phases back through the PR renderer.
 Complexity: low (moves named constants into a new package and repoints known callers, with no state or new behavior)
 Risk: low (compiler plus full-text check, golden, PR body, and summary tests catch any renamed heading)
 
-- [ ] Add `internal/docshape` with the heading constants, the section lists, `Headings`, `IsStandardProposal`, and
+- [x] Add `internal/docshape` with the heading constants, the section lists, `Headings`, `IsStandardProposal`, and
       `IsLensReserved`. Move `change-record`'s heading constants and `ProposalSections`, `CloseoutSections`, and
       `check.DesignSections` into it, and repoint `change`, `check`, and `docs/lint.go` (Goals alias through
       `Headings`), with `docshape` unit tests

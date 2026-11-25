@@ -16,6 +16,7 @@ import (
 	"github.com/kalverra/good-vibes/internal/config"
 	"github.com/kalverra/good-vibes/internal/docs"
 	"github.com/kalverra/good-vibes/internal/docs/generated"
+	"github.com/kalverra/good-vibes/internal/docshape"
 	"github.com/kalverra/good-vibes/internal/frontmatter"
 	"github.com/kalverra/good-vibes/internal/gitx"
 	"github.com/kalverra/good-vibes/internal/lens"
@@ -30,9 +31,6 @@ const (
 	Error Severity = "error"
 	Warn  Severity = "warn"
 )
-
-// DesignSections are the sections every design must have.
-var DesignSections = []string{"Context", "Approach", "Verification", "Risks", "TODO"}
 
 // Finding is one rule violation.
 type Finding struct {
@@ -443,15 +441,15 @@ func proposalFindings(c *change.Change, proposal *change.Proposal, cfg config.Co
 	if finding, ok := levelFinding(path, "risk", proposal.Meta.Risk, proposalKeyLine(path, "risk:")); ok {
 		findings = append(findings, finding)
 	}
-	for _, section := range change.ProposalSections {
-		if section == "Goals and non-goals" {
-			if !markdown.HasSection(proposal.Body, "Goals and non-goals") &&
-				!markdown.HasSection(proposal.Body, "Goals") {
-				add("proposal", `missing "## Goals and non-goals" section`)
+	for _, section := range docshape.ProposalSections() {
+		found := false
+		for _, heading := range docshape.Headings(section) {
+			if markdown.HasSection(proposal.Body, heading) {
+				found = true
+				break
 			}
-			continue
 		}
-		if !markdown.HasSection(proposal.Body, section) {
+		if !found {
 			add("proposal", fmt.Sprintf(`missing "## %s" section`, section))
 		}
 	}
@@ -496,7 +494,7 @@ func designFindings(c *change.Change, status change.Status, lenses lens.Set) []F
 	add := func(rule, message string) {
 		findings = append(findings, Finding{Path: path, Rule: rule, Severity: Error, Message: message})
 	}
-	for _, section := range DesignSections {
+	for _, section := range docshape.DesignSections() {
 		if !markdown.HasSection(design.Body, section) {
 			add("design", fmt.Sprintf(`missing "## %s" section`, section))
 		}

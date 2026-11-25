@@ -18,10 +18,6 @@ import (
 // DateLayout is the created date format used in proposal front matter.
 const DateLayout = "2006-01-02"
 
-// ProposalSections are the sections every proposal must have, in order.
-// `done` builds an ADR from them.
-var ProposalSections = []string{SectionContext, SectionGoals, SectionDecision}
-
 // Proposal is a parsed proposal.md.
 type Proposal struct {
 	Path string

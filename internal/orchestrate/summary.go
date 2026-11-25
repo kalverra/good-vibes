@@ -8,6 +8,7 @@ import (
 
 	"github.com/kalverra/good-vibes/internal/change"
 	"github.com/kalverra/good-vibes/internal/closing"
+	"github.com/kalverra/good-vibes/internal/docshape"
 	"github.com/kalverra/good-vibes/internal/fsx"
 )
 
@@ -141,7 +142,7 @@ func writeSummaryModels(b *strings.Builder, usage Usage) {
 // writeSummaryPhases renders each phase's tasks, totals, checkpoints, and the
 // Done section of its handoff.
 func writeSummaryPhases(b *strings.Builder, run *Run, todo *change.Todo, handoffs map[int]string) {
-	b.WriteString("## " + change.SummaryPhasesHeading + "\n\n")
+	b.WriteString("## " + docshape.SummaryPhases + "\n\n")
 	if todo == nil || len(todo.Phases) == 0 {
 		b.WriteString("None.\n\n")
 		return
@@ -280,7 +281,7 @@ func writeSummaryDocs(b *strings.Builder, run *Run) {
 	if run.Gate == nil || len(run.Gate.Checked) == 0 {
 		return
 	}
-	b.WriteString("## " + change.SummaryDocsHeading + "\n\n")
+	b.WriteString("## " + docshape.SummaryDocsChecked + "\n\n")
 	for _, check := range run.Gate.Checked {
 		switch {
 		case check.Updated:

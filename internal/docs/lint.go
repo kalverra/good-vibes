@@ -9,6 +9,7 @@ import (
 	"unicode/utf8"
 
 	"github.com/kalverra/good-vibes/internal/config"
+	"github.com/kalverra/good-vibes/internal/docshape"
 	"github.com/kalverra/good-vibes/internal/markdown"
 )
 
@@ -215,16 +216,19 @@ func summaryProblem(summary string, limit int) string {
 	return ""
 }
 
-// lintSections requires every named level-two section.
+// lintSections requires every named level-two section. A section's accepted
+// headings come from docshape.Headings, so the Goals alias reads the same here
+// as everywhere else.
 func lintSections(body string, sections []string, add func(rule, message string)) {
 	for _, section := range sections {
-		if section == "Goals and non-goals" {
-			if !markdown.HasSection(body, "Goals and non-goals") && !markdown.HasSection(body, "Goals") {
-				add("section", `missing "## Goals and non-goals" section`)
+		found := false
+		for _, heading := range docshape.Headings(section) {
+			if markdown.HasSection(body, heading) {
+				found = true
+				break
 			}
-			continue
 		}
-		if !markdown.HasSection(body, section) {
+		if !found {
 			add("section", fmt.Sprintf(`missing "## %s" section`, section))
 		}
 	}

@@ -8,6 +8,7 @@ import (
 	"strings"
 
 	"github.com/kalverra/good-vibes/internal/docs"
+	"github.com/kalverra/good-vibes/internal/docshape"
 	"github.com/kalverra/good-vibes/internal/fsx"
 	"github.com/kalverra/good-vibes/internal/markdown"
 )
@@ -311,7 +312,7 @@ func summaryDocsChecked(c *Change) (string, error) {
 		}
 		return "", fmt.Errorf("read run summary: %w", err)
 	}
-	body, ok := markdown.SectionBody(string(content), SummaryDocsHeading)
+	body, ok := markdown.SectionBody(string(content), docshape.SummaryDocsChecked)
 	if !ok {
 		return "", nil
 	}
@@ -328,22 +329,24 @@ func renderADR(
 	docsChecked string,
 	provenance DoneProvenance,
 ) ([]byte, error) {
-	sections := make([]docs.Section, 0, len(ProposalSections)+len(closeout)+1)
-	for _, name := range ProposalSections {
-		body, ok := markdown.SectionBody(proposal.Body, name)
-		heading := name
-		if !ok && name == SectionGoals {
-			body, ok = markdown.SectionBody(proposal.Body, SectionGoalsAlias)
+	sections := make([]docs.Section, 0, len(docshape.ProposalSections())+len(closeout)+1)
+	for _, name := range docshape.ProposalSections() {
+		var body string
+		var ok bool
+		for _, heading := range docshape.Headings(name) {
+			if body, ok = markdown.SectionBody(proposal.Body, heading); ok {
+				break
+			}
 		}
 		if !ok {
 			return nil, fmt.Errorf("%s is missing the %q section", c.ProposalPath(), name)
 		}
-		sections = append(sections, docs.Section{Heading: heading, Body: body})
+		sections = append(sections, docs.Section{Heading: name, Body: body})
 	}
 	// Keep a repo's own proposal sections, such as a lens, in the lasting
 	// record. They follow the standard ones in document order.
 	for _, name := range markdown.Sections(proposal.Body) {
-		if isStandardProposalSection(name) {
+		if docshape.IsStandardProposal(name) {
 			continue
 		}
 		body, ok := markdown.SectionBody(proposal.Body, name)
@@ -352,11 +355,12 @@ func renderADR(
 		}
 		sections = append(sections, docs.Section{Heading: name, Body: body})
 	}
+	closeoutHeadings := docshape.CloseoutSections()
 	for i, body := range closeout {
-		sections = append(sections, docs.Section{Heading: CloseoutSections[i], Body: body})
+		sections = append(sections, docs.Section{Heading: closeoutHeadings[i], Body: body})
 	}
 	if docsChecked != "" {
-		sections = append(sections, docs.Section{Heading: SummaryDocsHeading, Body: docsChecked})
+		sections = append(sections, docs.Section{Heading: docshape.SummaryDocsChecked, Body: docsChecked})
 	}
 	return docs.RenderDecision(docs.Decision{
 		ID:       ADRID(c.Slug),
@@ -365,21 +369,6 @@ func renderADR(
 		Related:  provenance.Related,
 		Sections: sections,
 	})
-}
-
-// isStandardProposalSection reports whether a level-two heading is one
-// renderADR already copies from ProposalSections. SectionGoalsAlias is the
-// accepted alias for SectionGoals.
-func isStandardProposalSection(name string) bool {
-	if strings.EqualFold(name, SectionGoalsAlias) {
-		return true
-	}
-	for _, section := range ProposalSections {
-		if strings.EqualFold(name, section) {
-			return true
-		}
-	}
-	return false
 }
 
 // requireFree fails when path already exists.

@@ -10,6 +10,7 @@ import (
 	"regexp"
 	"strings"
 
+	"github.com/kalverra/good-vibes/internal/docshape"
 	"github.com/kalverra/good-vibes/internal/markdown"
 )
 
@@ -21,16 +22,6 @@ const CloseoutFile = "closeout.md"
 //
 //go:embed closeout_guide.md
 var CloseoutGuide string
-
-// CloseoutSections are the sections every close-out must have, in order.
-// `done` appends them to the ADR after the proposal's sections.
-var CloseoutSections = []string{
-	SectionOverview,
-	SectionConsequences,
-	SectionAlternatives,
-	SectionImplementationNotes,
-	SectionFollowUps,
-}
 
 // htmlComment matches template hints, which do not count as content.
 var htmlComment = regexp.MustCompile(`(?s)<!--.*?-->`)
@@ -60,22 +51,23 @@ func (c *Change) LoadCloseout() (*Closeout, error) {
 // Sections returns the body of each required section, in order. A missing or
 // empty section is an error that names every problem at once.
 func (c *Closeout) Sections() ([]string, error) {
-	bodies := make([]string, 0, len(CloseoutSections))
+	sections := docshape.CloseoutSections()
+	bodies := make([]string, 0, len(sections))
 	var problems []string
-	for _, name := range CloseoutSections {
+	for _, name := range sections {
 		body, ok := markdown.SectionBody(c.Body, name)
 		body = strings.TrimSpace(htmlComment.ReplaceAllString(body, ""))
 		switch {
 		case !ok:
 			problems = append(problems, fmt.Sprintf(`missing "## %s"`, name))
-		case name == SectionOverview && body == "":
+		case name == docshape.Overview && body == "":
 			problems = append(
 				problems,
 				`"## Overview" is empty; include a mermaid diagram visualizing the overall changes`,
 			)
 		case body == "":
 			problems = append(problems, fmt.Sprintf(`"## %s" is empty; write "None." if nothing applies`, name))
-		case name == SectionOverview && !markdown.HasFence(body, "mermaid"):
+		case name == docshape.Overview && !markdown.HasFence(body, "mermaid"):
 			problems = append(problems, `"## Overview" must include a mermaid diagram visualizing the overall changes`)
 		}
 		bodies = append(bodies, body)

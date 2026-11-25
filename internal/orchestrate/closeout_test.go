@@ -11,6 +11,7 @@ import (
 
 	"github.com/kalverra/good-vibes/internal/change"
 	"github.com/kalverra/good-vibes/internal/closing"
+	"github.com/kalverra/good-vibes/internal/docshape"
 	"github.com/kalverra/good-vibes/internal/fsx"
 	"github.com/kalverra/good-vibes/internal/harness"
 	"github.com/kalverra/good-vibes/internal/orchestrate"
@@ -62,7 +63,7 @@ func TestRunWritesCloseout(t *testing.T) {
 	body := readFile(t, filepath.Join(runWorktree(t, dir), "changes", runSlug, change.CloseoutFile))
 	assert.NotContains(t, body, "draft: true")
 	assert.Contains(t, body, "# Close-out")
-	for _, section := range change.CloseoutSections {
+	for _, section := range docshape.CloseoutSections() {
 		assert.Contains(t, body, "## "+section)
 	}
 
@@ -259,7 +260,7 @@ func TestRunCloseoutRepairsOnce(t *testing.T) {
 	assert.Equal(t, "worker-session", turns[1].Session, "the repair turn continues the same session")
 
 	body := readFile(t, filepath.Join(runWorktree(t, dir), "changes", runSlug, change.CloseoutFile))
-	for _, section := range change.CloseoutSections {
+	for _, section := range docshape.CloseoutSections() {
 		assert.Contains(t, body, "## "+section)
 	}
 }
