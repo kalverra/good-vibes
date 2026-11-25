@@ -88,6 +88,7 @@
 - [Recover stopped runs past the last task](resume-final-gate.md): Make the resume path aware of post-task run stages (the final gate and parallel-group integration) instead of treating an all-checked TODO as finished.
 - [Compute one resume plan for the preview and the run](resume-plan.md): The orchestrator exports one resume plan built from the saved run, the config, and the person's overrides.
 - [Reuse check results the tree already earned](reuse-check-results.md): First, the binary runs every check, whether a gate or an agent asked for it, in one fixed environment per run: the same working directory, temp directory, and tool cache settings.
+- [Find recurring review issues across runs](review-analysis.md): The binary gathers the facts and the agent reasons over them.
 - [Phase-level review cadence and vertical task scoping](review-cadence.md): Make review cadence a plain setting that defaults to phase.
 - [Hand reviewers the diff as files, not prompt text](review-diff-files.md): Hand reviewers the diff as files, not prompt text
 - [Lock passing reviews into binary checks](review-gate-checks.md): Lock passing reviews into the binary's own checks alongside task completion.
