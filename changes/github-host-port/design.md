@@ -94,8 +94,8 @@ The `gh` fallback now also runs after an alias that resolves somewhere else. Tod
 
 `gitx` keeps only git reads. Add `Repo.RemoteURL(remote string) (string, bool)`, which defaults `remote` to `origin` and
 returns `"", false` outside a repo or for a missing remote. Delete `GitHubBaseURL`, the moved parsers,
-`resolveSSHHostname`, the `resolveSSHHost` field, and `SetSSHHostResolver`. Rename `permalink.go` to `history.go`, since
-only `LastCommitWithPath` is left in it.
+`resolveSSHHostname`, the `resolveSSHHost` field, and `SetSSHHostResolver`. Move `LastCommitWithPath` into the existing
+`history.go` and delete `permalink.go`, since only that function is left in it.
 
 ### cli
 
@@ -212,7 +212,7 @@ Complexity: medium (spans cli, publish, gitx, and the test harness; must keep th
 lookup) Risk: medium (link output is checked only through fakes once the real gh path leaves cli tests; the adapter
 tests and the manual alias check carry the rest)
 
-- [ ] Embed `Links` in `publish.Provider`, add `c.forgeLinks`, and switch `resolvePRBodyLinksAt` and
+- [x] Embed `Links` in `publish.Provider`, add `c.forgeLinks`, and switch `resolvePRBodyLinksAt` and
       `renderPRForRevision` to take `publish.Links`. Delete `ghRepoViewURL`, `prLinkOptions`, `gitx.GitHubBaseURL`,
       `resolveSSHHost`, and `SetSSHHostResolver`, and rename `gitx/permalink.go` to `history.go`. Make
       `fakePublishProvider` answer link questions. Add cli tests for both link modes, nil links, a non-repo dir, and

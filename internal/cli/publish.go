@@ -245,7 +245,7 @@ func (c *command) publishCurrentBranch(
 		Dir:         dir,
 		Draft:       draft,
 		RenderPR: func(_ context.Context, item publish.PlannedItem) (string, string, error) {
-			return renderPRForRevision(cfg, dir, item.Branch, remote, item.Slug, run)
+			return renderPRForRevision(cfg, dir, item.Branch, remote, prov, item.Slug, run)
 		},
 	})
 	if err != nil {
@@ -278,6 +278,12 @@ func (c *command) publishRuns(
 	if err != nil {
 		return nil, err
 	}
+	// A dry run and a disabled provider both leave prov nil; links still
+	// resolve so the rendered body matches a real publish.
+	links := publish.Links(prov)
+	if prov == nil {
+		links = c.forgeLinks(cfg.Publish)
+	}
 
 	candidates, runBySlug := buildPublishCandidates(change.NewStore(cfg.ChangesDir(dir)), runs)
 	runStore := orchestrate.NewStore(dir)
@@ -291,7 +297,7 @@ func (c *command) publishRuns(
 		Draft:         draft,
 		DryRun:        dryRun,
 		RenderPR: func(_ context.Context, item publish.PlannedItem) (string, string, error) {
-			return renderPRForRevision(cfg, dir, item.Branch, remote, item.Slug, runBySlug[item.Slug])
+			return renderPRForRevision(cfg, dir, item.Branch, remote, links, item.Slug, runBySlug[item.Slug])
 		},
 		OnPublished: func(_ context.Context, item publish.PlannedItem, headSHA string, pr *publish.PR) error {
 			run := runBySlug[item.Slug]
@@ -442,6 +448,25 @@ func validateRunReadyForPR(run *orchestrate.Run) error {
 	return nil
 }
 
+// forgeLinks returns the source of forge links for PR bodies. It keeps link
+// lookup on when publishing is disabled, so an empty provider still resolves
+// GitHub links.
+func (c *command) forgeLinks(cfg config.PublishConfig) publish.Links {
+	if c.app.PublishProvider != nil {
+		prov, err := c.app.PublishProvider(cfg)
+		if err != nil || prov == nil {
+			return nil
+		}
+		return prov
+	}
+	switch cfg.Provider {
+	case "", "github":
+		return publish.NewGitHubProvider()
+	default:
+		return nil
+	}
+}
+
 func (c *command) resolvePublishProvider(cfg config.PublishConfig, dryRun bool) (publish.Provider, error) {
 	if c.app.PublishProvider != nil {
 		return c.app.PublishProvider(cfg)
@@ -489,6 +514,7 @@ func renderPRForRevision(
 	dir string,
 	rev string,
 	remote string,
+	links publish.Links,
 	slug string,
 	run *orchestrate.Run,
 ) (title, body string, err error) {
@@ -496,8 +522,8 @@ func renderPRForRevision(
 	if err != nil {
 		return "", "", err
 	}
-	links := resolvePRBodyLinksAt(dir, remote, rev, rec.Paths, prLinkOptions{requireAbsolute: true})
-	body = change.RenderPRBody(rec, links)
+	bodyLinks := resolvePRBodyLinksAt(context.Background(), links, dir, remote, rev, rec.Paths, true)
+	body = change.RenderPRBody(rec, bodyLinks)
 	fallback := ""
 	if run != nil {
 		fallback = run.Title

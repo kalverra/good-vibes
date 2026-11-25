@@ -42,6 +42,7 @@ type Links interface {
 
 // Provider creates, updates, and links pull requests on a remote forge.
 type Provider interface {
+	Links
 	Name() string
 	EnsureReady(ctx context.Context, dir string) error
 	FindPR(ctx context.Context, dir, head string) (*PR, error)

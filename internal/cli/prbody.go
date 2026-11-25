@@ -2,19 +2,15 @@ package cli
 
 import (
 	"context"
-	"fmt"
-	"net/url"
 	"os"
-	"os/exec"
 	"path/filepath"
-	"strings"
-	"time"
 
 	"github.com/spf13/cobra"
 
 	"github.com/kalverra/good-vibes/internal/change"
 	"github.com/kalverra/good-vibes/internal/config"
 	"github.com/kalverra/good-vibes/internal/gitx"
+	"github.com/kalverra/good-vibes/internal/publish"
 )
 
 func (c *command) prBodyCmd() *cobra.Command {
@@ -28,8 +24,8 @@ func (c *command) prBodyCmd() *cobra.Command {
 			"Resolves GitHub permalinks when a GitHub remote is configured, and\n" +
 			"falls back to repo-relative paths offline.",
 		Args: cobra.ExactArgs(1),
-		RunE: func(_ *cobra.Command, args []string) error {
-			return c.runPRBody(args[0], remote)
+		RunE: func(cmd *cobra.Command, args []string) error {
+			return c.runPRBody(cmd.Context(), args[0], remote)
 		},
 	}
 
@@ -37,7 +33,7 @@ func (c *command) prBodyCmd() *cobra.Command {
 	return cmd
 }
 
-func (c *command) runPRBody(slug, remote string) error {
+func (c *command) runPRBody(ctx context.Context, slug, remote string) error {
 	loaded, dir, err := c.load()
 	if err != nil {
 		return err
@@ -47,7 +43,7 @@ func (c *command) runPRBody(slug, remote string) error {
 	if err != nil {
 		return err
 	}
-	links := resolvePRBodyLinks(dir, remote, rec.Paths)
+	links := resolvePRBodyLinksAt(ctx, c.forgeLinks(loaded.Config.Publish), dir, remote, "", rec.Paths, false)
 
 	writef(c.app.Stdout, "%s", change.RenderPRBody(rec, links))
 	return nil
@@ -65,34 +61,24 @@ func recordLayout(cfg config.Config, dir string) change.Layout {
 	return layout
 }
 
-const ghRepoViewTimeout = 5 * time.Second
-
-type prLinkOptions struct {
-	requireAbsolute bool
-	ghRepoURL       func(dir string) (string, bool)
-}
-
-func resolvePRBodyLinks(dir, remote string, paths change.RecordPaths) change.PRBodyLinks {
-	return resolvePRBodyLinksAt(dir, remote, "", paths, prLinkOptions{})
-}
-
+// resolvePRBodyLinksAt resolves PR body links through links. A nil links value
+// or a non-repo dir means no forge URL, so links fall back to repo-relative
+// paths unless requireAbsolute asks for none.
 func resolvePRBodyLinksAt(
+	ctx context.Context,
+	links publish.Links,
 	dir, remote, rev string,
 	paths change.RecordPaths,
-	opts prLinkOptions,
+	requireAbsolute bool,
 ) change.PRBodyLinks {
 	repo := gitx.New(dir)
-	baseURL, hasGitHub := repo.GitHubBaseURL(remote)
-	if !hasGitHub {
-		ghLookup := opts.ghRepoURL
-		if ghLookup == nil && repo.IsRepo() {
-			ghLookup = ghRepoViewURL
-		}
-		if ghLookup != nil {
-			baseURL, hasGitHub = ghLookup(dir)
-		}
+	var baseURL string
+	var hasGitHub bool
+	if links != nil && repo.IsRepo() {
+		remoteURL, _ := repo.RemoteURL(remote)
+		baseURL, hasGitHub = links.RepoURL(ctx, dir, remoteURL)
 	}
-	if !hasGitHub && opts.requireAbsolute {
+	if !hasGitHub && requireAbsolute {
 		return change.PRBodyLinks{}
 	}
 	linkRev := rev
@@ -107,7 +93,7 @@ func resolvePRBodyLinksAt(
 		if hasGitHub {
 			sha, ok, err := repo.LastCommitWithPath(linkRev, relPath)
 			if err == nil && ok {
-				return fmt.Sprintf("%s/blob/%s/%s", baseURL, sha, relPath)
+				return links.Permalink(baseURL, sha, relPath)
 			}
 			return ""
 		}
@@ -129,21 +115,4 @@ func resolvePRBodyLinksAt(
 		Design:   resolve(paths.Design),
 		ADR:      resolve(paths.ADR),
 	}
-}
-
-func ghRepoViewURL(dir string) (string, bool) {
-	ctx, cancel := context.WithTimeout(context.Background(), ghRepoViewTimeout)
-	defer cancel()
-	cmd := exec.CommandContext(ctx, "gh", "repo", "view", "--json", "url", "-q", ".url")
-	cmd.Dir = dir
-	out, err := cmd.Output()
-	if err != nil {
-		return "", false
-	}
-	raw := strings.TrimRight(strings.TrimSpace(string(out)), "/")
-	u, err := url.Parse(raw)
-	if err != nil || (u.Scheme != "https" && u.Scheme != "http") || u.Host == "" || strings.Trim(u.Path, "/") == "" {
-		return "", false
-	}
-	return raw, true
 }

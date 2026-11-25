@@ -7,7 +7,9 @@ import (
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
+	"github.com/kalverra/good-vibes/internal/config"
 	"github.com/kalverra/good-vibes/internal/fsx"
+	"github.com/kalverra/good-vibes/internal/publish"
 )
 
 func initTestGitRepo(t *testing.T, dir string) {
@@ -134,6 +136,9 @@ func TestPRBodyClosedChangeOfflineWithoutRemote(t *testing.T) {
 
 	h := newHarness(t)
 	h.mustRun("init")
+	h.publishProvider = func(config.PublishConfig) (publish.Provider, error) {
+		return newFakePublishProvider(), nil
+	}
 	initTestGitRepo(t, h.dir)
 
 	require.NoError(t, fsx.WriteFile(h.path("docs/decisions/offline-feat.md"), []byte(`---
@@ -161,6 +166,47 @@ Link only files present on disk.
 	assert.Contains(t, out, "[ADR](docs/decisions/offline-feat.md)")
 	assert.NotContains(t, out, "[Proposal]")
 	assert.NotContains(t, out, "[Design]")
+}
+
+func TestPRBodyPermalinksWithPublishProviderDisabled(t *testing.T) {
+	t.Parallel()
+
+	h := newHarness(t)
+	h.mustRun("init")
+	require.NoError(
+		t,
+		fsx.WriteFile(h.path("good-vibes.toml"), []byte("[publish]\nprovider = \"\"\n")),
+	)
+	initTestGitRepo(t, h.dir)
+	gitIn(t, h.dir, "remote", "add", "origin", "https://github.com/acme/widget.git")
+
+	require.NoError(t, fsx.WriteFile(h.path("docs/decisions/disabled-feat.md"), []byte(`---
+id: disabled-feat
+title: Disabled publish
+type: decision
+summary: Links still resolve.
+---
+
+# Disabled publish
+
+## Context
+
+Publishing is turned off.
+
+## Decision
+
+Keep GitHub links in the PR body.
+`)))
+	gitIn(t, h.dir, "add", ".")
+	gitIn(t, h.dir, "commit", "-m", "Add disabled-feat ADR")
+	adrSHA := gitIn(t, h.dir, "rev-parse", "HEAD")
+
+	out := h.mustRun("pr-body", "disabled-feat")
+	assert.Contains(
+		t,
+		out,
+		"[ADR](https://github.com/acme/widget/blob/"+adrSHA+"/docs/decisions/disabled-feat.md)",
+	)
 }
 
 func TestPRBodyErrors(t *testing.T) {

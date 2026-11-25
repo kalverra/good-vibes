@@ -117,6 +117,14 @@ func newFakeProvider() *fakeProvider {
 
 func (p *fakeProvider) Name() string { return "fake" }
 
+func (p *fakeProvider) RepoURL(context.Context, string, string) (string, bool) {
+	return "", false
+}
+
+func (p *fakeProvider) Permalink(base, sha, relPath string) string {
+	return base + "/blob/" + sha + "/" + relPath
+}
+
 func (p *fakeProvider) EnsureReady(_ context.Context, _ string) error {
 	return p.readyErr
 }

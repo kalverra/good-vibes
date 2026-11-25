@@ -128,3 +128,44 @@ func (r *Repo) decisionCommits(decisionsDirRel, prefix string) (map[string][]str
 	}
 	return byCommit, nil
 }
+
+// LastCommitWithPath returns the full commit SHA of rev when relPath exists at
+// rev, or the most recent commit in rev's history that touched relPath without
+// deleting it (e.g. before good-vibes done deleted it). It returns "", false,
+// nil when rev does not exist or relPath never existed in rev's history.
+func (r *Repo) LastCommitWithPath(rev, relPath string) (string, bool, error) {
+	if rev == "" {
+		rev = "HEAD"
+	}
+	slashPath := path.Clean(filepath.ToSlash(relPath))
+	if slashPath == "" || slashPath == "." || slashPath == ".." || strings.HasPrefix(slashPath, "../") {
+		return "", false, nil
+	}
+
+	revHash, ok, err := r.RefHash(rev)
+	if err != nil || !ok {
+		return "", false, err
+	}
+
+	blobPath := slashPath
+	if prefix, err := r.projectPrefix(); err == nil && prefix != "" {
+		blobPath = prefix + "/" + slashPath
+	}
+	if _, ok, err := r.BlobAt(revHash, blobPath); err != nil {
+		return "", false, err
+	} else if ok {
+		return revHash, true, nil
+	}
+
+	out, ok, err := r.runOptional(
+		"log", "-n", "1", "--diff-filter=d", "--format=%H", revHash, "--", filepath.FromSlash(slashPath),
+	)
+	if err != nil || !ok {
+		return "", false, err
+	}
+	sha := strings.TrimSpace(string(out))
+	if sha == "" {
+		return "", false, nil
+	}
+	return sha, true, nil
+}

@@ -25,6 +25,10 @@ type fakePublishProvider struct {
 	updated      []publish.PRRequest
 	stackCalls   []stackLinkCall
 	linkStackErr error
+	// repoURL, when set, is the web URL RepoURL reports.
+	repoURL string
+	// repoURLCalls counts RepoURL questions, so a test can prove none ran.
+	repoURLCalls int
 }
 
 type stackLinkCall struct {
@@ -40,6 +44,20 @@ func newFakePublishProvider() *fakePublishProvider {
 }
 
 func (f *fakePublishProvider) Name() string { return "fake" }
+
+// RepoURL answers offline unless repoURL is set, so tests never touch gh or
+// ssh through the fake.
+func (f *fakePublishProvider) RepoURL(_ context.Context, _, _ string) (string, bool) {
+	f.repoURLCalls++
+	if f.repoURL == "" {
+		return "", false
+	}
+	return f.repoURL, true
+}
+
+func (f *fakePublishProvider) Permalink(base, sha, relPath string) string {
+	return base + "/blob/" + sha + "/" + relPath
+}
 
 func (f *fakePublishProvider) EnsureReady(context.Context, string) error { return nil }
 

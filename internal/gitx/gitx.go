@@ -62,9 +62,6 @@ type Repo struct {
 	root      memo[string]
 	commonDir memo[string]
 	prefix    memo[string]
-
-	// resolveSSHHost overrides `ssh -G <host>` in tests.
-	resolveSSHHost func(host string) (string, bool)
 }
 
 // New returns a repo rooted at dir.
